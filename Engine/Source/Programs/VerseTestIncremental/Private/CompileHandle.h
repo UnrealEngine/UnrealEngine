@@ -20,7 +20,8 @@ extern ICompileSession* GCurrentCompileSession;
 class TCompileHandleUntyped
 {
 public:
-	uint64 HandleId = 0;
+	/** Names the query that fills the handle. Zero for a null handle. */
+	FIoHash Identity;
 
 	const void* GetUntyped() const;
 
@@ -111,7 +112,7 @@ public:
 template <typename T>
 TCompileHandle<T>::TCompileHandle(const TOutputHandle<T>& OutputHandle)
 {
-	HandleId = OutputHandle.HandleId;
+	Identity = OutputHandle.Identity;
 }
 
 template <typename T>

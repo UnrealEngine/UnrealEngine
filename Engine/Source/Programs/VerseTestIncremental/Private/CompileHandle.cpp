@@ -13,58 +13,58 @@ ICompileSession* GCurrentCompileSession = nullptr;
 // Suspends the calling query until the handle is finalized.
 static void WaitUntilFinalized(const TCompileHandleUntyped& Handle)
 {
-	check(Handle.HandleId != 0);
+	check(!Handle.Identity.IsZero());
 	check(GCurrentCompileSession != nullptr);
 
-	if (GCurrentCompileSession->GetDataItemState(Handle.HandleId) != EDataItemState::Finalized)
+	if (GCurrentCompileSession->GetDataItemState(Handle.Identity) != EDataItemState::Finalized)
 	{
 		// The context is only null for the host, which cannot suspend.
-		checkf(GCurrentCompileContext != nullptr, TEXT("Handle %llu was read by the host before it was finalized."), Handle.HandleId);
+		checkf(GCurrentCompileContext != nullptr, TEXT("Handle %ls was read by the host before it was finalized."), *LexToString(Handle.Identity));
 		GCurrentCompileContext->Suspend(Handle);
 	}
 }
 
 const void* TCompileHandleUntyped::GetUntyped() const
 {
-	if (HandleId == 0)
+	if (Identity.IsZero())
 	{
 		return nullptr;
 	}
 
 	WaitUntilFinalized(*this);
-	return GCurrentCompileSession->GetDataItem(HandleId);
+	return GCurrentCompileSession->GetDataItem(Identity);
 }
 
 bool TCompileHandleUntyped::IsEmpty() const
 {
 	WaitUntilFinalized(*this);
-	return GCurrentCompileSession->IsDataItemEmpty(HandleId);
+	return GCurrentCompileSession->IsDataItemEmpty(Identity);
 }
 
 FMemoryView TCompileHandleUntyped::GetBytes() const
 {
 	WaitUntilFinalized(*this);
-	return GCurrentCompileSession->GetDataItemBytes(HandleId);
+	return GCurrentCompileSession->GetDataItemBytes(Identity);
 }
 
 FIoHash TCompileHandleUntyped::GetContentHash() const
 {
 	WaitUntilFinalized(*this);
-	return GCurrentCompileSession->GetDataItemContentHash(HandleId);
+	return GCurrentCompileSession->GetDataItemContentHash(Identity);
 }
 
 void FOutputHandleUntyped::Finalize() const
 {
-	check(HandleId != 0);
+	check(!Identity.IsZero());
 	check(GCurrentCompileContext != nullptr);
-	GCurrentCompileContext->FinalizeHandle(HandleId);
+	GCurrentCompileContext->FinalizeHandle(Identity);
 }
 
 void FOutputHandleUntyped::FinalizeEmpty() const
 {
-	check(HandleId != 0);
+	check(!Identity.IsZero());
 	check(GCurrentCompileContext != nullptr);
-	GCurrentCompileContext->FinalizeEmptyHandle(HandleId);
+	GCurrentCompileContext->FinalizeEmptyHandle(Identity);
 }
 
 FMutableMemoryView FOutputHandleUntyped::AllocateBytes(uint64 Size) const
@@ -74,10 +74,10 @@ FMutableMemoryView FOutputHandleUntyped::AllocateBytes(uint64 Size) const
 
 void* FOutputHandleUntyped::AllocateUntyped(uint64 Size, uint64 Alignment, const FDataItemType* Type) const
 {
-	check(HandleId != 0);
+	check(!Identity.IsZero());
 	check(GCurrentCompileSession != nullptr);
 	check(GCurrentCompileContext != nullptr);
-	void* Memory = GCurrentCompileSession->AllocateDataItem(HandleId, Size, Alignment, Type);
-	GCurrentCompileContext->NotifyHandleAllocated(HandleId);
+	void* Memory = GCurrentCompileSession->AllocateDataItem(Identity, Size, Alignment, Type);
+	GCurrentCompileContext->NotifyHandleAllocated(Identity);
 	return Memory;
 }

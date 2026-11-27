@@ -44,27 +44,32 @@
 DEFINE_LOG_CATEGORY_STATIC(LogVerseTestIncremental, Display, All);
 
 // Reflected for Ness so that they can be held in typed slots.
-NESS_REFLECT_STRUCT(, FFileSystemCounters, void, NumFileReads, NumBytesRead, NumDirectoryScans, NumExistenceChecks);
-
 struct FBuildRecord
 {
-	int32 Index = 0;
 	bool bSucceeded = false;
 	int32 NumErrors = 0;
 	int32 NumWarnings = 0;
 	int32 NumPackages = 0;
 	int32 NumSnippets = 0;
-	FFileSystemCounters FileSystem;
 };
-NESS_REFLECT_STRUCT(, FBuildRecord, void, Index, bSucceeded, NumErrors, NumWarnings, NumPackages, NumSnippets, FileSystem);
+NESS_REFLECT_STRUCT(, FBuildRecord, void, bSucceeded, NumErrors, NumWarnings, NumPackages, NumSnippets);
+
+// One `build` command: the result it got, and what the session did to get it. Not part of any query's output.
+struct FBuildCommand
+{
+	FBuildRecord Record;
+	FFileSystemCounters FileSystem;
+	FQueryCounters Queries;
+};
 
 struct FReadRecord
 {
 	bool bRead = false;
 	int32 NumBytes = 0;
 	FIoHash ContentHash;
+	FIoHash ContentIdentity;
 };
-NESS_REFLECT_STRUCT(, FReadRecord, void, bRead, NumBytes, ContentHash);
+NESS_REFLECT_STRUCT(, FReadRecord, void, bRead, NumBytes, ContentHash, ContentIdentity);
 
 static bool ReadLine(FString& OutLine)
 {
@@ -110,6 +115,8 @@ public:
 		, CompileSession(*FileSystem)
 		, BuildManager(MakeBuildManager())
 	{
+		check(Current == nullptr);
+		Current = this;
 		FindSearchDirectories();
 	}
 
@@ -266,9 +273,9 @@ public:
 
 	bool HasFailedBuild() const
 	{
-		for (const FBuildRecord& Record : Builds)
+		for (const FBuildCommand& Build : Builds)
 		{
-			if (!Record.bSucceeded)
+			if (!Build.Record.bSucceeded)
 			{
 				return true;
 			}
@@ -310,29 +317,44 @@ private:
 			return;
 		}
 
-		const TCompileHandle<FBuildRecord> Handle = CompileSession.ExecuteEntrypoint(&FSession::BuildQuery, this);
+		UE_LOGF(LogVerseTestIncremental, Display, "Build %d", Builds.Num() + 1);
+
+		const FQueryCounters QueriesBefore = CompileSession.GetQueryCounters();
+		const FFileSystemCounters FileSystemBefore = FileSystem->GetCounters();
+		const TCompileHandle<FBuildRecord> Handle = CompileSession.RequestQuery(&FSession::BuildQuery, ProjectFilePath);
+		if (CompileSession.GetDataItemState(Handle.Identity) == EDataItemState::Finalized)
+		{
+			UE_LOGF(LogVerseTestIncremental, Display, "Already computed, nothing runs.");
+		}
 		CompileSession.Execute();
 
-		const FBuildRecord& Record = *Handle.Get();
-		Builds.Add(Record);
-		PrintBuild(Record);
+		FBuildCommand Build;
+		Build.Record = *Handle.Get();
+		Build.FileSystem = FileSystem->GetCounters() - FileSystemBefore;
+		Build.Queries = CompileSession.GetQueryCounters() - QueriesBefore;
+		Builds.Add(Build);
+
+		PrintBuild(Build.Record);
+		PrintFileSystemCounters(Build.FileSystem);
+		PrintQueryCounters(Build.Queries);
 		UE_LOGF(LogVerseTestIncremental, Display, "  Content hash %ls", *LexToString(Handle.GetContentHash()));
+		UE_LOGF(LogVerseTestIncremental, Display, "  Query identity %ls", *LexToString(Handle.Identity));
 	}
 
-	static void BuildQuery(ICompileContext& Context, TOutputHandle<FBuildRecord> OutHandle, FSession* Session)
+	// The project path is what names a build. The host session is reached through Current, as a pointer cannot be
+	// part of a query's identity.
+	static void BuildQuery(ICompileContext& Context, TOutputHandle<FBuildRecord> OutHandle, uLang::CUTF8String ProjectPath)
 	{
+		check(Current != nullptr && Current->ProjectFilePath == ProjectPath);
 		FBuildRecord Record;
-		Session->RunBuild(Record);
+		Current->RunBuild(Record);
 		*OutHandle.Allocate() = Record;
 	}
 
+	static inline const FQueryRegistration BuildQueryRegistration{&FSession::BuildQuery, "BuildQuery", 1};
+
 	void RunBuild(FBuildRecord& Record)
 	{
-		Record.Index = Builds.Num() + 1;
-		UE_LOGF(LogVerseTestIncremental, Display, "Build %d", Record.Index);
-
-		const FFileSystemCounters CountersBefore = FileSystem->GetCounters();
-
 		uLang::TSRef<uLang::CDiagnostics> Diagnostics = uLang::TSRef<uLang::CDiagnostics>::New();
 		Diagnostics->OnGlitchEvent().Subscribe([](const uLang::TSRef<uLang::SGlitch>& Glitch)
 		{
@@ -369,7 +391,6 @@ private:
 		Record.NumErrors = Diagnostics->GetErrorNum();
 		Record.NumWarnings = Diagnostics->GetWarningNum();
 		Record.bSucceeded = bCompiled && Record.NumErrors == 0;
-		Record.FileSystem = FileSystem->GetCounters() - CountersBefore;
 
 		LastProject = Project;
 	}
@@ -407,7 +428,13 @@ private:
 		const FString* FoundPath = SearchPaths.FindByPredicate([](const FString& SearchPath) { return FPaths::FileExists(SearchPath); });
 		const uLang::CUTF8String FullPath = uLang::FilePathUtils::NormalizePath(ToUtf8String(FoundPath != nullptr ? *FoundPath : SearchPaths[0]));
 
-		const TCompileHandle<FReadRecord> Handle = CompileSession.ExecuteEntrypoint(&FSession::ReadQuery, FullPath);
+		const FQueryCounters QueriesBefore = CompileSession.GetQueryCounters();
+		const FFileSystemCounters FileSystemBefore = FileSystem->GetCounters();
+		const TCompileHandle<FReadRecord> Handle = CompileSession.RequestQuery(&FSession::ReadQuery, FullPath);
+		if (CompileSession.GetDataItemState(Handle.Identity) == EDataItemState::Finalized)
+		{
+			UE_LOGF(LogVerseTestIncremental, Display, "Already computed, nothing runs.");
+		}
 		CompileSession.Execute();
 		const FReadRecord* Record = Handle.Get();
 
@@ -419,7 +446,11 @@ private:
 		{
 			UE_LOGF(LogVerseTestIncremental, Display, "Could not read `%s`", FullPath.AsCString());
 		}
+		PrintFileSystemCounters(FileSystem->GetCounters() - FileSystemBefore);
+		PrintQueryCounters(CompileSession.GetQueryCounters() - QueriesBefore);
 		UE_LOGF(LogVerseTestIncremental, Display, "  Content hash %ls", *LexToString(Record->ContentHash));
+		UE_LOGF(LogVerseTestIncremental, Display, "  File data identity %ls", *LexToString(Record->ContentIdentity));
+		UE_LOGF(LogVerseTestIncremental, Display, "  Query identity %ls", *LexToString(Handle.Identity));
 	}
 
 	static void ReadQuery(ICompileContext& Context, TOutputHandle<FReadRecord> OutHandle, uLang::CUTF8String Path)
@@ -428,11 +459,20 @@ private:
 
 		const TCompileHandleUntyped Contents = Context.ReadFile(Path);
 		Record->ContentHash = Contents.GetContentHash();
+		Record->ContentIdentity = Contents.Identity;
 		if (!Contents.IsEmpty())
 		{
 			Record->bRead = true;
 			Record->NumBytes = static_cast<int32>(Contents.GetBytes().GetSize());
 		}
+	}
+
+	static inline const FQueryRegistration ReadQueryRegistration{&FSession::ReadQuery, "ReadQuery", 1};
+
+	static void PrintQueryCounters(const FQueryCounters& Counters)
+	{
+		UE_LOGF(LogVerseTestIncremental, Display, "  Queries: %llu run, %llu requests reused a finished result, %llu reused one in progress",
+			Counters.NumRun, Counters.NumReusedFinished, Counters.NumReusedInProgress);
 	}
 
 	static void PrintBuild(const FBuildRecord& Record)
@@ -442,11 +482,15 @@ private:
 			Record.NumErrors, Record.NumErrors == 1 ? "" : "s",
 			Record.NumWarnings, Record.NumWarnings == 1 ? "" : "s");
 		UE_LOGF(LogVerseTestIncremental, Display, "  Project: %d packages, %d source files", Record.NumPackages, Record.NumSnippets);
+	}
+
+	static void PrintFileSystemCounters(const FFileSystemCounters& Counters)
+	{
 		UE_LOGF(LogVerseTestIncremental, Display, "  File system: %llu file reads (%llu bytes), %llu directory scans, %llu existence checks",
-			Record.FileSystem.NumFileReads,
-			Record.FileSystem.NumBytesRead,
-			Record.FileSystem.NumDirectoryScans,
-			Record.FileSystem.NumExistenceChecks);
+			Counters.NumFileReads,
+			Counters.NumBytesRead,
+			Counters.NumDirectoryScans,
+			Counters.NumExistenceChecks);
 	}
 
 	void PrintFiles() const
@@ -482,15 +526,17 @@ private:
 			return;
 		}
 
-		UE_LOGF(LogVerseTestIncremental, Display, "Build  Result      Files     Reads       Bytes");
-		for (const FBuildRecord& Record : Builds)
+		UE_LOGF(LogVerseTestIncremental, Display, "Build  Result      Files     Reads       Bytes   Queries");
+		for (int32 Index = 0; Index < Builds.Num(); ++Index)
 		{
-			UE_LOGF(LogVerseTestIncremental, Display, "%5d  %-9s  %6d  %8llu  %10llu",
-				Record.Index,
-				Record.bSucceeded ? "succeeded" : "failed",
-				Record.NumSnippets,
-				Record.FileSystem.NumFileReads,
-				Record.FileSystem.NumBytesRead);
+			const FBuildCommand& Build = Builds[Index];
+			UE_LOGF(LogVerseTestIncremental, Display, "%5d  %-9s  %6d  %8llu  %10llu  %8llu",
+				Index + 1,
+				Build.Record.bSucceeded ? "succeeded" : "failed",
+				Build.Record.NumSnippets,
+				Build.FileSystem.NumFileReads,
+				Build.FileSystem.NumBytesRead,
+				Build.Queries.NumRun);
 		}
 	}
 
@@ -507,6 +553,9 @@ private:
 		UE_LOGF(LogVerseTestIncremental, Display, "  exit           End the session.");
 	}
 
+	// The one host session, for BuildQuery
+	static inline FSession* Current = nullptr;
+
 	uLang::TSRef<FCompileFileSystem> FileSystem;
 
 	// Lives as long as the host, so results survive between commands.
@@ -522,7 +571,7 @@ private:
 	// Absolute path of the open project file.
 	uLang::CUTF8String ProjectFilePath;
 	uLang::TSPtr<uLang::CSourceFileProject> LastProject;
-	TArray<FBuildRecord> Builds;
+	TArray<FBuildCommand> Builds;
 };
 
 static void PrintUsage()

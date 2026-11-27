@@ -12,7 +12,7 @@
 #include "NessCtti.h"
 #include "NessDeclare.h"
 #include "NessIndex.h"
-#include "NessIoHash.h"
+#include "NessCoreBindings.h"
 #include "NessTypes.h"
 #include "UObject/NameTypes.h"
 

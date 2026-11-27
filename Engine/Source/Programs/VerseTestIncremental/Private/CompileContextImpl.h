@@ -18,11 +18,11 @@ public:
 
 	virtual ICompileSession& GetSession() override;
 
-	virtual void NotifyHandleAllocated(uint64 HandleId) override;
+	virtual void NotifyHandleAllocated(const FIoHash& Identity) override;
 
-	virtual void FinalizeHandle(uint64 HandleId) override;
+	virtual void FinalizeHandle(const FIoHash& Identity) override;
 
-	virtual void FinalizeEmptyHandle(uint64 HandleId) override;
+	virtual void FinalizeEmptyHandle(const FIoHash& Identity) override;
 
 	virtual void Suspend(const TCompileHandleUntyped& WaitingOnHandle) override;
 
@@ -30,13 +30,13 @@ public:
 	void FinalizeAllocatedHandles();
 
 	// Allocated by this query, not yet finalized
-	TArray<uint64> AllocatedHandleIds;
+	TArray<FIoHash> AllocatedIdentities;
 
 	// Handles finalized since the fiber was last resumed
-	TArray<uint64> FilledHandleIds;
+	TArray<FIoHash> FilledIdentities;
 
-	// Handle the query suspended on, 0 if none
-	uint64 WaitingOnHandleId = 0;
+	// Handle the query suspended on, zero if none
+	FIoHash WaitingOnIdentity;
 
 private:
 	ICompileSession& Session;

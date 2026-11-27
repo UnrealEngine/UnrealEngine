@@ -22,40 +22,40 @@ ICompileSession& FCompileContext::GetSession()
 	return Session;
 }
 
-void FCompileContext::NotifyHandleAllocated(uint64 HandleId)
+void FCompileContext::NotifyHandleAllocated(const FIoHash& Identity)
 {
-	AllocatedHandleIds.Add(HandleId);
+	AllocatedIdentities.Add(Identity);
 }
 
-void FCompileContext::FinalizeHandle(uint64 HandleId)
+void FCompileContext::FinalizeHandle(const FIoHash& Identity)
 {
-	const int32 NumRemoved = AllocatedHandleIds.RemoveSingleSwap(HandleId);
-	checkf(NumRemoved == 1, TEXT("Handle %llu was finalized twice, or by a query that did not allocate it."), HandleId);
+	const int32 NumRemoved = AllocatedIdentities.RemoveSingleSwap(Identity);
+	checkf(NumRemoved == 1, TEXT("Handle %ls was finalized twice, or by a query that did not allocate it."), *LexToString(Identity));
 
-	Session.FinalizeDataItem(HandleId);
-	FilledHandleIds.Add(HandleId);
+	Session.FinalizeDataItem(Identity);
+	FilledIdentities.Add(Identity);
 }
 
-void FCompileContext::FinalizeEmptyHandle(uint64 HandleId)
+void FCompileContext::FinalizeEmptyHandle(const FIoHash& Identity)
 {
-	Session.FinalizeEmptyDataItem(HandleId);
-	FilledHandleIds.Add(HandleId);
+	Session.FinalizeEmptyDataItem(Identity);
+	FilledIdentities.Add(Identity);
 }
 
 void FCompileContext::FinalizeAllocatedHandles()
 {
-	for (const uint64 HandleId : AllocatedHandleIds)
+	for (const FIoHash& Identity : AllocatedIdentities)
 	{
-		Session.FinalizeDataItem(HandleId);
-		FilledHandleIds.Add(HandleId);
+		Session.FinalizeDataItem(Identity);
+		FilledIdentities.Add(Identity);
 	}
-	AllocatedHandleIds.Reset();
+	AllocatedIdentities.Reset();
 }
 
 void FCompileContext::Suspend(const TCompileHandleUntyped& WaitingOnHandle)
 {
-	check(WaitingOnHandle.HandleId != 0);
-	checkf(!AllocatedHandleIds.Contains(WaitingOnHandle.HandleId), TEXT("A query read handle %llu, which it allocated and has not finalized."), WaitingOnHandle.HandleId);
-	WaitingOnHandleId = WaitingOnHandle.HandleId;
+	check(!WaitingOnHandle.Identity.IsZero());
+	checkf(!AllocatedIdentities.Contains(WaitingOnHandle.Identity), TEXT("A query read handle %ls, which it allocated and has not finalized."), *LexToString(WaitingOnHandle.Identity));
+	WaitingOnIdentity = WaitingOnHandle.Identity;
 	FFiber::Suspend();
 }

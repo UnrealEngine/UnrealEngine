@@ -7,6 +7,7 @@
 #include "Fiber.h"
 
 #include "Containers/Array.h"
+#include "Containers/Map.h"
 #include "HAL/Platform.h"
 #include "Templates/UniquePtr.h"
 
@@ -17,7 +18,7 @@ struct FExecutingQuery
 	FExecutingQuery(FPendingQuery&& InQuery, ICompileSession& Session)
 		: Query(MoveTemp(InQuery))
 		, Context(Session)
-		, Fiber([this]() { Query.Run(Context); })
+		, Fiber([this]() { Query.Run(Context, MakeMemoryView(Query.Arguments)); })
 	{
 	}
 
@@ -41,23 +42,29 @@ public:
 
 	virtual ICompileFileSystem& GetFileSystem() override { return FileSystem; }
 
-	virtual uint64 CreateDataItemSlot() override;
+	virtual bool HasDataItem(const FIoHash& Identity) override;
 
-	virtual void* AllocateDataItem(uint64 HandleId, uint64 Size, uint64 Alignment, const FDataItemType* Type) override;
+	virtual void CreateDataItemSlot(const FIoHash& Identity) override;
 
-	virtual void FinalizeDataItem(uint64 HandleId) override;
+	virtual FQueryCounters GetQueryCounters() const override { return QueryCounters; }
 
-	virtual void FinalizeEmptyDataItem(uint64 HandleId) override;
+	virtual void CountReusedRequest(const FIoHash& Identity) override;
 
-	virtual EDataItemState GetDataItemState(uint64 HandleId) override;
+	virtual void* AllocateDataItem(const FIoHash& Identity, uint64 Size, uint64 Alignment, const FDataItemType* Type) override;
 
-	virtual void* GetDataItem(uint64 HandleId) override;
+	virtual void FinalizeDataItem(const FIoHash& Identity) override;
 
-	virtual bool IsDataItemEmpty(uint64 HandleId) override;
+	virtual void FinalizeEmptyDataItem(const FIoHash& Identity) override;
 
-	virtual FMemoryView GetDataItemBytes(uint64 HandleId) override;
+	virtual EDataItemState GetDataItemState(const FIoHash& Identity) override;
 
-	virtual FIoHash GetDataItemContentHash(uint64 HandleId) override;
+	virtual void* GetDataItem(const FIoHash& Identity) override;
+
+	virtual bool IsDataItemEmpty(const FIoHash& Identity) override;
+
+	virtual FMemoryView GetDataItemBytes(const FIoHash& Identity) override;
+
+	virtual FIoHash GetDataItemContentHash(const FIoHash& Identity) override;
 
 protected:
 	virtual void EnqueueQuery(FPendingQuery&& Query) override;
@@ -69,10 +76,13 @@ private:
 	void StartReadyPendingQueries();
 
 	// WaitingForDependency -> ReadyToExecute, for those waiting on one of the handles
-	void WakeWaitingQueries(const TArray<uint64>& FilledHandleIds);
+	void WakeWaitingQueries(const TArray<FIoHash>& FilledIdentities);
 
 	struct FDataItem
 	{
+		// Identity of the query that fills the slot
+		FIoHash Identity;
+
 		void* Memory = nullptr;
 		uint64 Size = 0;
 
@@ -88,17 +98,22 @@ private:
 		FIoHash ContentHash;
 	};
 
-	FDataItem& GetDataItemSlot(uint64 HandleId);
+	FDataItem& GetDataItemSlot(const FIoHash& Identity);
 
 	ICompileFileSystem& FileSystem;
 
-	/** Indexed by handle id - 1. */
+	FQueryCounters QueryCounters;
+
+	/** In the order the queries were first asked for. */
 	TArray<FDataItem> DataItems;
+
+	/** Index into DataItems of the slot of each query ever asked for, by the query's identity. */
+	TMap<FIoHash, int32> DataItemIndices;
 
 	/** Recorded but not yet run. */
 	TArray<FPendingQuery> PendingQueries;
 
-	// Suspended until WaitingOnHandleId is filled
+	// Suspended until WaitingOnIdentity is filled
 	TArray<TUniquePtr<FExecutingQuery>> WaitingForDependency;
 
 	// Can be resumed now
