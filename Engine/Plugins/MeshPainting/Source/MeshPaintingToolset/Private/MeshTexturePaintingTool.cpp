@@ -14,6 +14,7 @@
 #include "Editor/UnrealEdEngine.h"
 #include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "Framework/Application/SlateApplication.h"
 #include "IMeshPaintComponentAdapter.h"
 #include "InteractiveToolManager.h"
 #include "Materials/MaterialInterface.h"
@@ -636,7 +637,8 @@ void UMeshTexturePaintingTool::UpdateResult()
 FInputRayHit UMeshTexturePaintingTool::CanBeginClickDragSequence(const FInputDeviceRay& PressPos)
 {
 	// Let Ctrl+click reach the level editor so it can toggle selection, including on meshes we can paint.
-	if (GetCtrlToggle())
+	// GetCtrlToggle() is only refreshed by hover, so it is stale if Ctrl was pressed without moving the mouse.
+	if (FSlateApplication::IsInitialized() && FSlateApplication::Get().GetModifierKeys().IsControlDown())
 	{
 		return FInputRayHit();
 	}

@@ -5,6 +5,7 @@
 #include "Components/MeshComponent.h"
 #include "IMeshPaintComponentAdapter.h"
 #include "ComponentReregisterContext.h"
+#include "Framework/Application/SlateApplication.h"
 #include "ToolDataVisualizer.h"
 #include "MeshPaintHelpers.h"
 #include "BaseGizmos/BrushStampIndicator.h"
@@ -426,7 +427,8 @@ void UMeshVertexPaintingTool::UpdateResult()
 FInputRayHit UMeshVertexPaintingTool::CanBeginClickDragSequence(const FInputDeviceRay& PressPos)
 {
 	// Let Ctrl+click reach the level editor so it can toggle selection, including on meshes we can paint.
-	if (GetCtrlToggle())
+	// GetCtrlToggle() is only refreshed by hover, so it is stale if Ctrl was pressed without moving the mouse.
+	if (FSlateApplication::IsInitialized() && FSlateApplication::Get().GetModifierKeys().IsControlDown())
 	{
 		return FInputRayHit();
 	}
