@@ -60,6 +60,11 @@
 
 #include "/Engine/Private/AmbientLightingVolumes/AmbientLightingVolumeCommon.ush"
 
+// Disable light function atlas on mobile renderer while we figure out performance difference.
+#ifdef MOBILE_USE_LIGHT_FUNCTION_ATLAS
+#undef MOBILE_USE_LIGHT_FUNCTION_ATLAS
+#endif // MOBILE_USE_LIGHT_FUNCTION_ATLAS
+
 // Light function sampled from the light function atlas instead of evaluating the light function material inline. Only compiled for the default light function material.
 // Not using USE_LIGHT_FUNCTION_ATLAS because DeferredLightingCommon.ush would then also apply it in AccumulateDynamicLighting while here we have specialised LightFeatureFade to account for and the dir light atlas index is pass as an explicit parameter..
 #ifndef MOBILE_USE_LIGHT_FUNCTION_ATLAS

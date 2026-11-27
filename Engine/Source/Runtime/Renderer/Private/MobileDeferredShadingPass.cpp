@@ -602,11 +602,12 @@ static void GetLightMaterial(const FCachedLightMaterial& DefaultLightMaterial, c
 // rather than evaluating its light function material inline. Non-compatible materials and lights without an atlas slot keep the material path.
 static bool MobileLightUsesLightFunctionAtlas(const FViewInfo& View, const FLightSceneProxy* Proxy)
 {
-	return View.Family->EngineShowFlags.LightFunctions
-		&& LightFunctionAtlas::IsEnabled(View, LightFunctionAtlas::ELightFunctionAtlasSystem::DeferredLighting)
-		&& Proxy->GetLightFunctionMaterial() != nullptr
-		&& Proxy->HasValidLightFunctionAtlasSlot()
-		&& CanLightUsesAtlasForUnbatchedLight(ERHIFeatureLevel::ES3_1, Proxy);
+	return false; // Disabled for now while we figure out issues with performance on mobile.
+	//	&& View.Family->EngineShowFlags.LightFunctions
+	//	&& LightFunctionAtlas::IsEnabled(View, LightFunctionAtlas::ELightFunctionAtlasSystem::DeferredLighting)
+	//	&& Proxy->GetLightFunctionMaterial() != nullptr
+	//	&& Proxy->HasValidLightFunctionAtlasSlot()
+	//	&& CanLightUsesAtlasForUnbatchedLight(ERHIFeatureLevel::ES3_1, Proxy);
 }
 
 uint8 PassShadingModelStencilValue(bool bEnableShadingModelSupport)
