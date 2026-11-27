@@ -83,7 +83,7 @@ private:
 	};
 
 	// Free area description, stored in place, sorted by Len in a Red-Black tree
-	struct FFreeArea : public TRedBlackTreeIntrusiveNode<FFreeArea>
+	struct FFreeArea : public UE::Private::TRedBlackTreeIntrusiveNode<FFreeArea>
 	{
 		uint32 StartSlot;
 		uint32 Len;
@@ -122,7 +122,7 @@ private:
 		}
 	};
 
-	TRedBlackTree<FFreeArea, FFreeAreaCompare> FreeAreas;
+	UE::Private::TRedBlackTree<FFreeArea, FFreeAreaCompare> FreeAreas;
 
 	FPlatformMemory::FPlatformVirtualMemoryBlock MemoryBlock;
 	uint8* Base = nullptr;

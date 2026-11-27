@@ -5,8 +5,8 @@
 #include "CoreTypes.h"
 #include "PlatformMemory.h"
 #include "PlatformMutex.h"
-#include "PtrToRecordTable.h"
 #include "SlotHeap.h"
+#include "Runtime/Core/Private/HAL/PtrToRecordTable.h"
 
 
 //

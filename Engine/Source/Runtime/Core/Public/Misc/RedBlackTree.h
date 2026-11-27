@@ -6,6 +6,10 @@
 #include "Misc/AssertionMacros.h"
 
 
+namespace UE
+{
+namespace Private
+{
 enum class ERBColor
 {
 	Red = 0,
@@ -592,3 +596,5 @@ private:
 		return Node && Node->Color == (int)ERBColor::Red;
 	}
 };
+}	//namespace Private
+}	//namespace UE

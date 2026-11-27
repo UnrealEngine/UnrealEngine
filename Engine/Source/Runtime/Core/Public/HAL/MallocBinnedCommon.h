@@ -7,7 +7,7 @@
 #include "HAL/MemoryBase.h"
 #include "HAL/PlatformMutex.h"
 #include "HAL/PlatformTLS.h"
-#include "HAL/PtrToRecordTable.h"
+#include "Runtime/Core/Private/HAL/PtrToRecordTable.h"
 #include "Async/UniqueLock.h"
 #include "Async/WordMutex.h"
 #include "Misc/ScopeLock.h"
