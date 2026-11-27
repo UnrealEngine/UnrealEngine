@@ -865,17 +865,6 @@ FString FVisualLoggerHelpers::GenerateFilename(const FString& TempFileName, cons
 #endif // UE_DEBUG_RECORDING_ENABLED
 
 #if UE_DEBUG_VISUALIZER_TOOL_ENABLED || UE_DEBUG_RECORDING_USING_VLOG
-bool FVisualLoggerHelpers::IsFrameTag(const int32 Tag)
-{
-	return Tag == DEPRECATED_VISUAL_LOGGER_MAGIC_NUMBER || Tag == VISUAL_LOGGER_MAGIC_NUMBER_OLD_CUSTOM_VERSION
-		|| Tag == VISUAL_LOGGER_MAGIC_NUMBER_CUSTOM_VERSION_CONTAINER;
-}
-
-bool FVisualLoggerHelpers::IsOldCustomVersionFrameTag(const int32 Tag)
-{
-	return Tag == VISUAL_LOGGER_MAGIC_NUMBER_OLD_CUSTOM_VERSION;
-}
-
 FArchive& FVisualLoggerHelpers::Serialize(FArchive& Ar, TArray<FVisualLogDevice::FVisualLogEntryItem>& RecordedLogs)
 {
 	//!!!!!!!!!!!!!!!! Warning !!!!!!!!!!!!!!!
@@ -890,16 +879,12 @@ FArchive& FVisualLoggerHelpers::Serialize(FArchive& Ar, TArray<FVisualLogDevice:
 	if (Ar.IsLoading())
 	{
 		TArray<FVisualLogDevice::FVisualLogEntryItem> CurrentFrame;
-		// AtEnd stays false on a failed read short of the end, so the error flag is what ends the loop on a file with trailing bytes
-		while (!Ar.AtEnd() && !Ar.IsError())
+		while (Ar.AtEnd() == false)
 		{
-			// a failed tag read must not leave a valid tag behind
-			int32 FrameTag = 0;
+			int32 FrameTag = VISUAL_LOGGER_MAGIC_NUMBER_LATEST;
 			Ar << FrameTag;
-			if (!IsFrameTag(FrameTag))
+			if (FrameTag != DEPRECATED_VISUAL_LOGGER_MAGIC_NUMBER && FrameTag != VISUAL_LOGGER_MAGIC_NUMBER_OLD_CUSTOM_VERSION && FrameTag != VISUAL_LOGGER_MAGIC_NUMBER_CUSTOM_VERSION_CONTAINER)
 			{
-				// bytes where a frame should start: the archive is damaged from here on
-				Ar.SetError();
 				break;
 			}
 
@@ -915,16 +900,11 @@ FArchive& FVisualLoggerHelpers::Serialize(FArchive& Ar, TArray<FVisualLogDevice:
 				Ar.SetCustomVersion(FUE5MainStreamObjectVersion::GUID, FUE5MainStreamObjectVersion::BeforeCustomVersionWasAdded, TEXT("VisualLogger"));
 				Ar.SetCustomVersion(FFortniteMainBranchObjectVersion::GUID, FFortniteMainBranchObjectVersion::BeforeCustomVersionWasAdded, TEXT("VisualLogger"));
 
-				if (IsOldCustomVersionFrameTag(FrameTag))
+				if (FrameTag == VISUAL_LOGGER_MAGIC_NUMBER_OLD_CUSTOM_VERSION)
 				{
 					int32 ArchiveOldVer = -1;
 					Ar << ArchiveOldVer;
-					// file input can be damaged, so a bad version is an archive error, not an invariant
-					if (Ar.IsError() || ArchiveOldVer < 0)
-					{
-						Ar.SetError();
-						break;
-					}
+					check(ArchiveOldVer >= 0);
 
 					Ar.SetCustomVersion(EVisualLoggerVersion::GUID, ArchiveOldVer, TEXT("VisualLogger"));
 				}
@@ -935,11 +915,7 @@ FArchive& FVisualLoggerHelpers::Serialize(FArchive& Ar, TArray<FVisualLogDevice:
 			}
 
 			Ar << CurrentFrame;
-			// a frame cut short by the damage holds partly read entries
-			if (!Ar.IsError())
-			{
-				RecordedLogs.Append(CurrentFrame);
-			}
+			RecordedLogs.Append(CurrentFrame);
 			CurrentFrame.Reset();
 		}
 	}

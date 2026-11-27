@@ -543,17 +543,6 @@ void FGameplayDebuggerCategory_Navmesh::OnDataPackReplicated(int32 DataPackId)
 	MarkRenderStateDirty();
 }
 
-void FGameplayDebuggerCategory_Navmesh::DescribeState(TArray<FGameplayDebuggerStateValue>& OutState) const
-{
-	OutState.Add({ TEXT("NavDataName"), DataPack.NavDataName });
-	OutState.Add({ TEXT("bCanCycleNavigationData"), LexToString(DataPack.bCanCycleNavigationData) });
-	OutState.Add({ TEXT("bCanChangeReference"), LexToString(DataPack.bCanChangeReference) });
-	OutState.Add({ TEXT("bIsUsingPlayerActor"), LexToString(DataPack.bIsUsingPlayerActor) });
-	// empty while no location is locked
-	OutState.Add({ TEXT("LockedReferenceLocation"), FNavigationSystem::IsValidLocation(DataPack.LockedReferenceLocation)
-		? DataPack.LockedReferenceLocation.ToString() : FString() });
-}
-
 FDebugRenderSceneProxy* FGameplayDebuggerCategory_Navmesh::CreateDebugSceneProxy(const UPrimitiveComponent* InComponent, FDebugDrawDelegateHelper*& OutDelegateHelper)
 {
 	FNavMeshSceneProxy* NavMeshSceneProxy = new FNavMeshSceneProxy(InComponent, &NavmeshRenderData, true);

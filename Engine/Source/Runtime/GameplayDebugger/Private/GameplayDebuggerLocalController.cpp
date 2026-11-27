@@ -668,11 +668,6 @@ void UGameplayDebuggerLocalController::OnActivationReleasedWithModifier()
 	ToggleActivation(ESelectionMode::LocalPlayer);
 }
 
-void UGameplayDebuggerLocalController::ToggleActivation()
-{
-	ToggleActivation(ESelectionMode::BestPawnCandidate);
-}
-
 void UGameplayDebuggerLocalController::ToggleActivation(const ESelectionMode SelectionMode)
 {
 	if (CachedReplicator)
@@ -851,7 +846,46 @@ void UGameplayDebuggerLocalController::OnSelectActorTick()
 	APlayerController* OwnerPC = CachedReplicator ? CachedReplicator->GetReplicationOwner().Get() : nullptr;
 	if (OwnerPC)
 	{
-		AActor* BestCandidate = FindDebugActorCandidate();
+		FVector ViewLocation = FVector::ZeroVector;
+		FVector ViewDirection = FVector::ForwardVector;
+		if (!CachedReplicator->GetViewPoint(ViewLocation, ViewDirection))
+		{
+			AGameplayDebuggerPlayerManager::GetViewPoint(*OwnerPC, ViewLocation, ViewDirection);
+		}
+
+		const UGameplayDebuggerUserSettings* Settings = GetDefault<UGameplayDebuggerUserSettings>();
+		const FVector::FReal MaxScanDistance = Settings->MaxViewDistance;
+		const FVector::FReal MinViewDirDot = FMath::Cos(FMath::DegreesToRadians(Settings->MaxViewAngle));
+
+		AActor* BestCandidate = nullptr;
+		FVector::FReal BestScore = MinViewDirDot;
+
+		for (APawn* TestPawn : TActorRange<APawn>(OwnerPC->GetWorld()))
+		{
+			if (!TestPawn->IsHidden() && TestPawn->GetActorEnableCollision() &&
+				!TestPawn->IsA(ASpectatorPawn::StaticClass()) &&
+				TestPawn != OwnerPC->GetPawn())
+			{
+				FVector DirToPawn = (TestPawn->GetActorLocation() - ViewLocation);
+				FVector::FReal DistToPawn = DirToPawn.Size();
+				if (FMath::IsNearlyZero(DistToPawn))
+				{
+					DirToPawn = ViewDirection;
+					DistToPawn = 1.;
+				}
+				else
+				{
+					DirToPawn /= DistToPawn;
+				}
+
+				const FVector::FReal ViewDot = FVector::DotProduct(ViewDirection, DirToPawn);
+				if (DistToPawn < MaxScanDistance && ViewDot > BestScore)
+				{
+					BestScore = ViewDot;
+					BestCandidate = TestPawn;
+				}
+			}
+		}
 
 		// cache to avoid multiple RPC with the same actor
 		if (DebugActorCandidate != BestCandidate)
@@ -860,57 +894,6 @@ void UGameplayDebuggerLocalController::OnSelectActorTick()
 			CachedReplicator->SetDebugActor(BestCandidate, true);
 		}
 	}
-}
-
-AActor* UGameplayDebuggerLocalController::FindDebugActorCandidate() const
-{
-	APlayerController* OwnerPC = CachedReplicator ? CachedReplicator->GetReplicationOwner().Get() : nullptr;
-	if (!OwnerPC)
-	{
-		return nullptr;
-	}
-
-	FVector ViewLocation = FVector::ZeroVector;
-	FVector ViewDirection = FVector::ForwardVector;
-	if (!CachedReplicator->GetViewPoint(ViewLocation, ViewDirection))
-	{
-		AGameplayDebuggerPlayerManager::GetViewPoint(*OwnerPC, ViewLocation, ViewDirection);
-	}
-
-	const UGameplayDebuggerUserSettings* Settings = GetDefault<UGameplayDebuggerUserSettings>();
-	const FVector::FReal MaxScanDistance = Settings->MaxViewDistance;
-	const FVector::FReal MinViewDirDot = FMath::Cos(FMath::DegreesToRadians(Settings->MaxViewAngle));
-
-	AActor* BestCandidate = nullptr;
-	FVector::FReal BestScore = MinViewDirDot;
-
-	for (APawn* TestPawn : TActorRange<APawn>(OwnerPC->GetWorld()))
-	{
-		if (!TestPawn->IsHidden() && TestPawn->GetActorEnableCollision()
-			&& !TestPawn->IsA(ASpectatorPawn::StaticClass())
-			&& TestPawn != OwnerPC->GetPawn())
-		{
-			FVector DirToPawn = (TestPawn->GetActorLocation() - ViewLocation);
-			FVector::FReal DistToPawn = DirToPawn.Size();
-			if (FMath::IsNearlyZero(DistToPawn))
-			{
-				DirToPawn = ViewDirection;
-				DistToPawn = 1.;
-			}
-			else
-			{
-				DirToPawn /= DistToPawn;
-			}
-
-			const FVector::FReal ViewDot = FVector::DotProduct(ViewDirection, DirToPawn);
-			if (DistToPawn < MaxScanDistance && ViewDot > BestScore)
-			{
-				BestScore = ViewDot;
-				BestCandidate = TestPawn;
-			}
-		}
-	}
-	return BestCandidate;
 }
 
 void UGameplayDebuggerLocalController::ToggleSlotState(int32 SlotIdx)
@@ -926,35 +909,23 @@ void UGameplayDebuggerLocalController::ToggleSlotState(int32 SlotIdx)
 			CachedReplicator->SetCategoryEnabled(CategoryId, bNewEnabled);
 
 			// Save new enabled state to disk
-			UGameplayDebuggerRuntimeSettings::SetCategoryRemembered(CachedReplicator->GetCategory(CategoryId)->GetCategoryName(), bNewEnabled);
+			const FName CategoryName = CachedReplicator->GetCategory(CategoryId)->GetCategoryName();
+			UGameplayDebuggerRuntimeSettings* RuntimeSettings = GetMutableDefault<UGameplayDebuggerRuntimeSettings>();
+
+			if (bNewEnabled)
+			{
+				RuntimeSettings->EnabledCategories.Add(CategoryName);
+			}
+			else
+			{
+				RuntimeSettings->EnabledCategories.Remove(CategoryName);
+			}
+
+			RuntimeSettings->SaveConfig();
 		}
 		// removed call to MarkComponentsRenderStateDirty since CachedReplicator->SetCategoryEnabled
 		// calls it already 
 	}
-}
-
-void UGameplayDebuggerLocalController::SelectDebugActor(AActor* Actor)
-{
-	checkSlow(CachedReplicator);
-	DebugActorCandidate = Actor;
-	CachedReplicator->SetDebugActor(Actor, /*bSelectInEditor*/true);
-}
-
-void UGameplayDebuggerLocalController::SetActiveRowIndex(const int32 RowIndex)
-{
-	checkfSlow(RowIndex >= 0 && RowIndex < FMath::DivideAndRoundUp(NumCategorySlots, NumCategoriesPerRow), TEXT("row %d of %d")
-		, RowIndex, FMath::DivideAndRoundUp(NumCategorySlots, NumCategoriesPerRow));
-	ActiveRowIdx = RowIndex;
-}
-
-int32 UGameplayDebuggerLocalController::FindSlotIndex(const int32 CategoryId) const
-{
-	return SlotCategoryIds.IndexOfByPredicate([CategoryId](const TArray<int32>& SlotIds) { return SlotIds.Contains(CategoryId); });
-}
-
-FString UGameplayDebuggerLocalController::GetSlotName(const int32 SlotIndex) const
-{
-	return SlotNames.IsValidIndex(SlotIndex) ? SlotNames[SlotIndex] : FString();
 }
 
 FString UGameplayDebuggerLocalController::GetKeyDescriptionShort(const FKey& KeyBind) const

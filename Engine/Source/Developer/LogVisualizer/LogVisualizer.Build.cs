@@ -16,14 +16,6 @@ public class LogVisualizer : ModuleRules
 
 		PublicIncludePathModuleNames.Add("WorkspaceMenuStructure");
 
-		// the scripting subsystem header derives from both, so dependants of its public header need them too
-		PublicDependencyModuleNames.AddRange(
-			new string[] {
-				"EditorSubsystem",
-				"ToolsetCore",
-			}
-		);
-
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",

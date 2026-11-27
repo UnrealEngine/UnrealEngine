@@ -39,12 +39,6 @@ void FGameplayDebuggerExtension_HUD::OnDeactivated()
 	SetDebugMessagesEnabled(bPrevDebugMessagesEnabled);
 }
 
-void FGameplayDebuggerExtension_HUD::DescribeState(TArray<FGameplayDebuggerStateValue>& OutState) const
-{
-	OutState.Add({ TEXT("GameHUD"), LexToString(bIsGameHUDEnabled != 0) });
-	OutState.Add({ TEXT("DebugMessages"), LexToString(bAreDebugMessagesEnabled != 0) });
-}
-
 FString FGameplayDebuggerExtension_HUD::GetDescription() const
 {
 	if (!bIsCachedDescriptionValid)

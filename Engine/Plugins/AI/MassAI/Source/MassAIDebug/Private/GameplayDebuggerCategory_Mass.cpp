@@ -126,44 +126,26 @@ FGameplayDebuggerCategory_Mass::FGameplayDebuggerCategory_Mass()
 	bDebugLocalEntityManager = false;
 	bShowViewers = false;
 
-	SetDataPackReplication<FRepData>(&RepData);
-
-	BindKeyPress(EKeys::A.GetFName(), FGameplayDebuggerInputModifier::Shift, TEXT("Archetypes")
-		, this, &FGameplayDebuggerCategory_Mass::OnToggleArchetypes, EGameplayDebuggerInputMode::Replicated);
-	BindKeyPress(EKeys::S.GetFName(), FGameplayDebuggerInputModifier::Shift, TEXT("Shapes")
-		, this, &FGameplayDebuggerCategory_Mass::OnToggleShapes, EGameplayDebuggerInputMode::Replicated);
-	BindKeyPress(EKeys::G.GetFName(), FGameplayDebuggerInputModifier::Shift, TEXT("AgentFragments")
-		, this, &FGameplayDebuggerCategory_Mass::OnToggleAgentFragments, EGameplayDebuggerInputMode::Replicated);
-	BindKeyPress(EKeys::P.GetFName(), FGameplayDebuggerInputModifier::Shift, TEXT("PickEntity")
-		, this, &FGameplayDebuggerCategory_Mass::OnPickEntity, EGameplayDebuggerInputMode::Replicated);
-	BindKeyPress(EKeys::D.GetFName(), FGameplayDebuggerInputModifier::Shift, TEXT("EntityDetails")
-		, this, &FGameplayDebuggerCategory_Mass::OnToggleEntityDetails, EGameplayDebuggerInputMode::Replicated);
-	BindKeyPress(EKeys::O.GetFName(), FGameplayDebuggerInputModifier::Shift, TEXT("NearEntityOverview")
-		, this, &FGameplayDebuggerCategory_Mass::OnToggleNearEntityOverview, EGameplayDebuggerInputMode::Replicated);
-	BindKeyPress(EKeys::V.GetFName(), FGameplayDebuggerInputModifier::Shift, TEXT("NearEntityAvoidance")
-		, this, &FGameplayDebuggerCategory_Mass::OnToggleNearEntityAvoidance, EGameplayDebuggerInputMode::Replicated);
-	BindKeyPress(EKeys::N.GetFName(), FGameplayDebuggerInputModifier::Shift, TEXT("NearEntityPath")
-		, this, &FGameplayDebuggerCategory_Mass::OnToggleNearEntityPath, EGameplayDebuggerInputMode::Replicated);
-	BindKeyPress(EKeys::K.GetFName(), FGameplayDebuggerInputModifier::Shift, TEXT("EntityLookAt")
-		, this, &FGameplayDebuggerCategory_Mass::OnToggleEntityLookAt, EGameplayDebuggerInputMode::Replicated);
-	BindKeyPress(EKeys::E.GetFName(), FGameplayDebuggerInputModifier::Shift, TEXT("CycleDescriptionVerbosity")
-		, this, &FGameplayDebuggerCategory_Mass::OnCycleEntityDescription, EGameplayDebuggerInputMode::Replicated);
+	BindKeyPress(EKeys::A.GetFName(), FGameplayDebuggerInputModifier::Shift, this, &FGameplayDebuggerCategory_Mass::OnToggleArchetypes, EGameplayDebuggerInputMode::Replicated);
+	BindKeyPress(EKeys::S.GetFName(), FGameplayDebuggerInputModifier::Shift, this, &FGameplayDebuggerCategory_Mass::OnToggleShapes, EGameplayDebuggerInputMode::Replicated);
+	BindKeyPress(EKeys::G.GetFName(), FGameplayDebuggerInputModifier::Shift, this, &FGameplayDebuggerCategory_Mass::OnToggleAgentFragments, EGameplayDebuggerInputMode::Replicated);
+	BindKeyPress(EKeys::P.GetFName(), FGameplayDebuggerInputModifier::Shift, this, &FGameplayDebuggerCategory_Mass::OnPickEntity, EGameplayDebuggerInputMode::Replicated);
+	BindKeyPress(EKeys::D.GetFName(), FGameplayDebuggerInputModifier::Shift, this, &FGameplayDebuggerCategory_Mass::OnToggleEntityDetails, EGameplayDebuggerInputMode::Replicated);
+	BindKeyPress(EKeys::O.GetFName(), FGameplayDebuggerInputModifier::Shift, this, &FGameplayDebuggerCategory_Mass::OnToggleNearEntityOverview, EGameplayDebuggerInputMode::Replicated);
+	BindKeyPress(EKeys::V.GetFName(), FGameplayDebuggerInputModifier::Shift, this, &FGameplayDebuggerCategory_Mass::OnToggleNearEntityAvoidance, EGameplayDebuggerInputMode::Replicated);
+	BindKeyPress(EKeys::N.GetFName(), FGameplayDebuggerInputModifier::Shift, this, &FGameplayDebuggerCategory_Mass::OnToggleNearEntityPath, EGameplayDebuggerInputMode::Replicated);
+	BindKeyPress(EKeys::K.GetFName(), FGameplayDebuggerInputModifier::Shift, this, &FGameplayDebuggerCategory_Mass::OnToggleEntityLookAt, EGameplayDebuggerInputMode::Replicated);
+	BindKeyPress(EKeys::E.GetFName(), FGameplayDebuggerInputModifier::Shift, this, &FGameplayDebuggerCategory_Mass::OnCycleEntityDescription, EGameplayDebuggerInputMode::Replicated);
 	ToggleDebugLocalEntityManagerInputIndex = GetNumInputHandlers();
-	BindKeyPress(EKeys::L.GetFName(), FGameplayDebuggerInputModifier::Shift, TEXT("DebugLocalEntityManager")
-		, this, &FGameplayDebuggerCategory_Mass::OnToggleDebugLocalEntityManager, EGameplayDebuggerInputMode::Local);
-	BindKeyPress(EKeys::Add.GetFName(), FGameplayDebuggerInputModifier::Shift, TEXT("SearchRangeUp")
-		, this, &FGameplayDebuggerCategory_Mass::OnIncreaseSearchRange, EGameplayDebuggerInputMode::Replicated);
-	BindKeyPress(EKeys::Subtract.GetFName(), FGameplayDebuggerInputModifier::Shift, TEXT("SearchRangeDown")
-		, this, &FGameplayDebuggerCategory_Mass::OnDecreaseSearchRange, EGameplayDebuggerInputMode::Replicated);
+	BindKeyPress(EKeys::L.GetFName(), FGameplayDebuggerInputModifier::Shift, this, &FGameplayDebuggerCategory_Mass::OnToggleDebugLocalEntityManager, EGameplayDebuggerInputMode::Local);
+	BindKeyPress(EKeys::Add.GetFName(), FGameplayDebuggerInputModifier::Shift, this, &FGameplayDebuggerCategory_Mass::OnIncreaseSearchRange, EGameplayDebuggerInputMode::Replicated);
+	BindKeyPress(EKeys::Subtract.GetFName(), FGameplayDebuggerInputModifier::Shift, this, &FGameplayDebuggerCategory_Mass::OnDecreaseSearchRange, EGameplayDebuggerInputMode::Replicated);
 	TogglePickedActorAsViewerInputIndex = GetNumInputHandlers();
-	BindKeyPress(EKeys::U.GetFName(), FGameplayDebuggerInputModifier::Ctrl, TEXT("TogglePickedActorAsViewer")
-		, this, &FGameplayDebuggerCategory_Mass::OnTogglePickedActorAsViewer, EGameplayDebuggerInputMode::Replicated);
+	BindKeyPress(EKeys::U.GetFName(), FGameplayDebuggerInputModifier::Ctrl, this, &FGameplayDebuggerCategory_Mass::OnTogglePickedActorAsViewer, EGameplayDebuggerInputMode::Replicated);
 	ToggleDrawViewersInputIndex = GetNumInputHandlers();
-	BindKeyPress(EKeys::U.GetFName(), FGameplayDebuggerInputModifier::Shift, TEXT("DrawViewers")
-		, this, &FGameplayDebuggerCategory_Mass::OnToggleDrawViewers, EGameplayDebuggerInputMode::Replicated);
+	BindKeyPress(EKeys::U.GetFName(), FGameplayDebuggerInputModifier::Shift, this, &FGameplayDebuggerCategory_Mass::OnToggleDrawViewers, EGameplayDebuggerInputMode::Replicated);
 	ClearViewersInputIndex = GetNumInputHandlers();
-	BindKeyPress(EKeys::U.GetFName(), FGameplayDebuggerInputModifier::Shift + FGameplayDebuggerInputModifier::Ctrl, TEXT("ClearActorViewers")
-		, this, &FGameplayDebuggerCategory_Mass::OnClearActorViewers, EGameplayDebuggerInputMode::Replicated);
+	BindKeyPress(EKeys::U.GetFName(), FGameplayDebuggerInputModifier::Shift + FGameplayDebuggerInputModifier::Ctrl, this, &FGameplayDebuggerCategory_Mass::OnClearActorViewers, EGameplayDebuggerInputMode::Replicated);
 
 	if (ConsoleCommands.Num() == 0)
 	{
@@ -199,9 +181,6 @@ FGameplayDebuggerCategory_Mass::FGameplayDebuggerCategory_Mass()
 	ConsoleCommandHandles.Add(FDelegateHandlePair(&OnClearActorViewersBroadcast, OnClearActorViewersBroadcast.AddLambda([this](UWorld* InWorld) { if (InWorld == GetWorldFromReplicator()) { OnClearActorViewers(); }})));
 
 	OnEntitySelectedHandle = FMassDebugger::OnEntitySelectedDelegate.AddRaw(this, &FGameplayDebuggerCategory_Mass::OnEntitySelected);
-
-	// a client reads defaults, not zeros, until the authority's first pack arrives
-	FillRepData();
 }
 
 FGameplayDebuggerCategory_Mass::~FGameplayDebuggerCategory_Mass()
@@ -293,47 +272,6 @@ TSharedRef<FGameplayDebuggerCategory> FGameplayDebuggerCategory_Mass::MakeInstan
 	return MakeShared<FGameplayDebuggerCategory_Mass>();
 }
 
-void FGameplayDebuggerCategory_Mass::FRepData::Serialize(FArchive& Ar)
-{
-	Ar << bShowArchetypes << bShowShapes << bShowAgentFragments << bShowEntityDetails << bShowNearEntityOverview << bShowNearEntityAvoidance
-		<< bShowNearEntityPath << bShowEntityLookAt << bShowViewers;
-	uint8 VerbosityByte = static_cast<uint8>(Verbosity);
-	Ar << VerbosityByte;
-	Verbosity = static_cast<EEntityDescriptionVerbosity>(VerbosityByte);
-	Ar << SearchRange << Entity.Index << Entity.SerialNumber;
-}
-
-void FGameplayDebuggerCategory_Mass::DescribeState(TArray<FGameplayDebuggerStateValue>& OutState) const
-{
-	OutState.Add({ TEXT("Archetypes"), LexToString(RepData.bShowArchetypes) });
-	OutState.Add({ TEXT("Shapes"), LexToString(RepData.bShowShapes) });
-	OutState.Add({ TEXT("AgentFragments"), LexToString(RepData.bShowAgentFragments) });
-	OutState.Add({ TEXT("EntityDetails"), LexToString(RepData.bShowEntityDetails) });
-	OutState.Add({ TEXT("NearEntityOverview"), LexToString(RepData.bShowNearEntityOverview) });
-	OutState.Add({ TEXT("NearEntityAvoidance"), LexToString(RepData.bShowNearEntityAvoidance) });
-	OutState.Add({ TEXT("NearEntityPath"), LexToString(RepData.bShowNearEntityPath) });
-	OutState.Add({ TEXT("EntityLookAt"), LexToString(RepData.bShowEntityLookAt) });
-	OutState.Add({ TEXT("DrawViewers"), LexToString(RepData.bShowViewers) });
-	const auto VerbosityName = [](const EEntityDescriptionVerbosity Verbosity)
-	{
-		switch (Verbosity)
-		{
-		case EEntityDescriptionVerbosity::Hidden:
-			return TEXT("Hidden");
-		case EEntityDescriptionVerbosity::Minimal:
-			return TEXT("Minimal");
-		default:
-			return TEXT("Full");
-		}
-	};
-	OutState.Add({ TEXT("DescriptionVerbosity"), VerbosityName(RepData.Verbosity) });
-	OutState.Add({ TEXT("SearchRange"), FString::Printf(TEXT("%.0f"), RepData.SearchRange) });
-	// empty while no entity is picked
-	OutState.Add({ TEXT("CachedEntity"), RepData.Entity.IsSet() ? RepData.Entity.DebugGetDescription() : FString() });
-	// this side's own flag: the Local handler flips it here, not on the authority
-	OutState.Add({ TEXT("DebugLocalEntityManager"), LexToString(bDebugLocalEntityManager) });
-}
-
 void FGameplayDebuggerCategory_Mass::CollectData(APlayerController* OwnerPC, AActor* DebugActor)
 {
 	constexpr float ViewerCylinderMarkLength = 1500.f;
@@ -343,9 +281,6 @@ void FGameplayDebuggerCategory_Mass::CollectData(APlayerController* OwnerPC, AAc
 	{
 		ResetReplicatedData();
 	}
-
-	// filled before any early return, so the legend and script state follow the toggles even with no entity subsystem
-	FillRepData();
 
 	// we only want to display this if there are local/remote roles in play
 	if (IsCategoryAuth() != IsCategoryLocal())
@@ -1050,36 +985,16 @@ void FGameplayDebuggerCategory_Mass::CollectData(APlayerController* OwnerPC, AAc
 	{
 		AddTextLine(FString::Printf(TEXT("%d actor/entity pairs"), ActorSubsystem->DebugGetRegisteredActorCount()));
 	}
-
-	// the picked entity is settled, or dropped, above
-	FillRepData();
-}
-
-void FGameplayDebuggerCategory_Mass::FillRepData()
-{
-	RepData.bShowArchetypes = bShowArchetypes;
-	RepData.bShowShapes = bShowShapes;
-	RepData.bShowAgentFragments = bShowAgentFragments;
-	RepData.bShowEntityDetails = bShowEntityDetails;
-	RepData.bShowNearEntityOverview = bShowNearEntityOverview;
-	RepData.bShowNearEntityAvoidance = bShowNearEntityAvoidance;
-	RepData.bShowNearEntityPath = bShowNearEntityPath;
-	RepData.bShowEntityLookAt = bShowEntityLookAt;
-	RepData.bShowViewers = bShowViewers;
-	RepData.Verbosity = EntityDescriptionVerbosity;
-	RepData.SearchRange = SearchRange;
-	RepData.Entity = CachedEntity;
 }
 
 void FGameplayDebuggerCategory_Mass::DrawData(APlayerController* OwnerPC, FGameplayDebuggerCanvasContext& CanvasContext)
 {
-	const auto HideOrShow = [](const bool bShown) { return bShown ? TEXT("Hide") : TEXT("Show"); };
-	CanvasContext.Printf(TEXT("\n[{yellow}%s{white}] %s Archetypes"), *GetInputHandlerDescription(0), HideOrShow(RepData.bShowArchetypes));
-	CanvasContext.Printf(TEXT("[{yellow}%s{white}] %s Shapes"), *GetInputHandlerDescription(1), HideOrShow(RepData.bShowShapes));
-	CanvasContext.Printf(TEXT("[{yellow}%s{white}] %s Agent Fragments"), *GetInputHandlerDescription(2), HideOrShow(RepData.bShowAgentFragments));
-	if (RepData.bShowAgentFragments)
+	CanvasContext.Printf(TEXT("\n[{yellow}%s{white}] %s Archetypes"), *GetInputHandlerDescription(0), bShowArchetypes ? TEXT("Hide") : TEXT("Show"));
+	CanvasContext.Printf(TEXT("[{yellow}%s{white}] %s Shapes"), *GetInputHandlerDescription(1), bShowShapes ? TEXT("Hide") : TEXT("Show"));
+	CanvasContext.Printf(TEXT("[{yellow}%s{white}] %s Agent Fragments"), *GetInputHandlerDescription(2), bShowAgentFragments ? TEXT("Hide") : TEXT("Show"));
+	if (bShowAgentFragments)
 	{
-		CanvasContext.Printf(TEXT("[{yellow}%s{white}] %s Entity Details"), *GetInputHandlerDescription(4), HideOrShow(RepData.bShowEntityDetails));
+		CanvasContext.Printf(TEXT("[{yellow}%s{white}] %s Entity Details"), *GetInputHandlerDescription(4), bShowEntityDetails ? TEXT("Hide") : TEXT("Show"));
 	}
 	else
 	{
@@ -1087,14 +1002,14 @@ void FGameplayDebuggerCategory_Mass::DrawData(APlayerController* OwnerPC, FGamep
 	}
 	CanvasContext.Printf(TEXT("[{yellow}%s{white}] Pick Entity"), *GetInputHandlerDescription(3));
 	CanvasContext.Printf(TEXT("[{yellow}%s{white}] Toggle Picked Actor as Viewer"), *GetInputHandlerDescription(TogglePickedActorAsViewerInputIndex));
-	CanvasContext.Printf(TEXT("[{yellow}%s{white}] %s LOD Viewers"), *GetInputHandlerDescription(ToggleDrawViewersInputIndex), HideOrShow(RepData.bShowViewers));
+	CanvasContext.Printf(TEXT("[{yellow}%s{white}] %s LOD Viewers"), *GetInputHandlerDescription(ToggleDrawViewersInputIndex), bShowViewers ? TEXT("Hide") : TEXT("Show"));
 	CanvasContext.Printf(TEXT("[{yellow}%s{white}] Reset Actor LOD Viewers"), *GetInputHandlerDescription(ClearViewersInputIndex));
-	CanvasContext.Printf(TEXT("[{yellow}%s{white}] %s Entity Overview"), *GetInputHandlerDescription(5), HideOrShow(RepData.bShowNearEntityOverview));
-	CanvasContext.Printf(TEXT("[{yellow}%s{white}] %s Entity Avoidance"), *GetInputHandlerDescription(6), HideOrShow(RepData.bShowNearEntityAvoidance));
-	CanvasContext.Printf(TEXT("[{yellow}%s{white}] %s Entity Path"), *GetInputHandlerDescription(7), HideOrShow(RepData.bShowNearEntityPath));
-	CanvasContext.Printf(TEXT("[{yellow}%s{white}] %s Entity LookAt"), *GetInputHandlerDescription(8), HideOrShow(RepData.bShowEntityLookAt));
+	CanvasContext.Printf(TEXT("[{yellow}%s{white}] %s Entity Overview"), *GetInputHandlerDescription(5), bShowNearEntityOverview ? TEXT("Hide") : TEXT("Show"));
+	CanvasContext.Printf(TEXT("[{yellow}%s{white}] %s Entity Avoidance"), *GetInputHandlerDescription(6), bShowNearEntityAvoidance ? TEXT("Hide") : TEXT("Show"));
+	CanvasContext.Printf(TEXT("[{yellow}%s{white}] %s Entity Path"), *GetInputHandlerDescription(7), bShowNearEntityPath ? TEXT("Hide") : TEXT("Show"));
+	CanvasContext.Printf(TEXT("[{yellow}%s{white}] %s Entity LookAt"), *GetInputHandlerDescription(8), bShowEntityLookAt ? TEXT("Hide") : TEXT("Show"));
 
-	switch (RepData.Verbosity)
+	switch (EntityDescriptionVerbosity)
 	{
 	case EEntityDescriptionVerbosity::Hidden: CanvasContext.Printf(TEXT("[{yellow}%s{white}] Cycle Description Verbosity (none)"), *GetInputHandlerDescription(9)); break;
 	case EEntityDescriptionVerbosity::Minimal: CanvasContext.Printf(TEXT("[{yellow}%s{white}] Cycle Description Verbosity (minimal)"), *GetInputHandlerDescription(9));	break;
@@ -1199,12 +1114,6 @@ void FGameplayDebuggerCategory_Mass::OnToggleDebugLocalEntityManager()
 	ResetReplicatedData();
 	bDebugLocalEntityManager = !bDebugLocalEntityManager;
 	bAllowLocalDataCollection = bDebugLocalEntityManager;
-
-	// back to remote: the authority resends a pack only when its content changes, so the retained bytes are applied again
-	if (!bDebugLocalEntityManager)
-	{
-		ReapplyReplicatedDataPacks();
-	}
 
 	const EGameplayDebuggerInputMode NewInputMode = bDebugLocalEntityManager ? EGameplayDebuggerInputMode::Local : EGameplayDebuggerInputMode::Replicated;
 	for (int32 HandlerIndex = 0; HandlerIndex < GetNumInputHandlers(); ++HandlerIndex)

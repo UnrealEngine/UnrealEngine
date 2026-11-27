@@ -326,8 +326,7 @@ void FGameplayDebuggerCategory_AI::DrawData(APlayerController* OwnerPC, FGamepla
 		DrawOverheadInfo(*SelectedActor, CanvasContext);
 	}
 
-	// the path is drawn into the world for one frame, which a text capture has no frame to show it in
-	if (FGameplayDebuggerCategoryTweakables::bDrawPaths && DataPack.bIsUsingPathFollowing && !CanvasContext.IsCapturing())
+	if (FGameplayDebuggerCategoryTweakables::bDrawPaths && DataPack.bIsUsingPathFollowing)
 	{
 		DrawPath(MyWorld);
 	}

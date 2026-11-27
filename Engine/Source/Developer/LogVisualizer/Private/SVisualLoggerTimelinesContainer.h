@@ -72,7 +72,7 @@ public:
 
 protected:
 	void OnNewRowHandler(const FVisualLoggerDBRow& DBRow);
-	void OnRowRemovedHandler(const FName& RowName);
+	void OnNewItemHandler(const FVisualLoggerDBRow& BDRow, int32 ItemIndex);
 	void OnObjectSelectionChanged(const TArray<FName>& RowNames);
 	void OnRowChangedVisibility(const FName&);
 
@@ -83,6 +83,8 @@ protected:
 
 	TArray<TSharedPtr<SLogVisualizerTimeline> > TimelineItems;
 	TArray<TSharedPtr<SLogVisualizerTimeline> > CachedSelectedTimelines;
+	double CachedMinTime;
+	double CachedMaxTime;
 
 	FText CurrentSearchText;
 };
