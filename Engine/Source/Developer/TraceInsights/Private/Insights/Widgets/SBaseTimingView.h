@@ -20,6 +20,8 @@
 #include "InsightsCore/Timing/ViewModels/TimingTrackViewport.h"
 #include "InsightsCore/Timing/ViewModels/TooltipDrawState.h"
 
+#define UE_API TRACEINSIGHTS_API
+
 class FExtender;
 class FGraphTrack;
 class FMenuBuilder;
@@ -57,7 +59,18 @@ class SQuickFind;
 /**
  * The base class of the timing view widget. It holds the generic state of a timing view: the viewport, the tracks,
  * the time ruler, the main graph track, the input, hover and selection state, auto-scroll, panning and zooming, the
- * delegates of ITimingViewSession, the command list and Quick Find.
+ * delegates of ITimingViewSession, the command list and Quick Find. A derived class adds its own tracks, menu entries
+ * and commands through the protected hooks, and provides the analysis session, the settings and the message log
+ * through the protected services.
+ *
+ * Contracts for a host and a derived class:
+ * - Call Reset(true) once after constructing the view, and Reset() when the session changes. Construct does not
+ *   reset the view: until the first Reset, the view has no tracks, has not loaded its settings and has not called
+ *   OnBeginSession on the extenders.
+ * - Do not store the analysis session in the view; the view gets it from GetAnalysisSession() each time it needs it.
+ * - A derived class sets _Clipping = EWidgetClipping::ClipToBounds in its own arguments, and passes SimplifiedMode to
+ *   Construct.
+ * - A derived class that unregisters per-view extenders in its destructor calls ShutdownSession first.
  */
 class SBaseTimingView : public SCompoundWidget, public Timing::ITimingViewSession
 {
@@ -86,7 +99,10 @@ public:
 		double AutoScrollMinDelay = 0.3;
 	};
 
-	/** Identifies a member of FSettings that the view saves when it changes. DefaultZoomLevel is never saved. */
+	/**
+	 * Identifies a member of FSettings that the view saves when it changes. Each value is the name of the member it
+	 * identifies, without the b prefix of a bool member. DefaultZoomLevel is never saved.
+	 */
 	enum class ESetting : uint8
 	{
 		AutoHideEmptyTracks,
@@ -99,10 +115,10 @@ public:
 	};
 
 	/** Default constructor. */
-	SBaseTimingView();
+	UE_API SBaseTimingView();
 
 	/** Virtual destructor. */
-	virtual ~SBaseTimingView();
+	UE_API virtual ~SBaseTimingView();
 
 	SLATE_BEGIN_ARGS(SBaseTimingView)
 		: _SimplifiedMode(false)
@@ -117,40 +133,36 @@ public:
 	SLATE_END_ARGS()
 
 	/**
-	 * Construct this widget
+	 * Construct this widget. It calls CreateMainGraphTrack, builds the toolbars, creates the command list
+	 * (BindCommands) and registers the Quick Find tab spawner. It does not reset the view; call Reset(true) after it.
 	 *
-	 * @param	InArgs	The declaration data for this widget
+	 * @param InArgs     The declaration data for this widget
+	 * @param InViewName The name of the view (see GetName). It must be unique among the live views: the id of the
+	 *                   view's Quick Find tab is made from it.
 	 */
-	void Construct(const FArguments& InArgs, FName InViewName);
+	UE_API void Construct(const FArguments& InArgs, FName InViewName);
 
 	/** Gets the name of the view. */
 	virtual const FName& GetName() const override { return ViewName; }
-
-	bool IsCompactModeEnabled() const;
-	void ToggleCompactMode();
-
-	bool IsAutoHideEmptyTracksEnabled() const;
-	void ToggleAutoHideEmptyTracks();
-
-	bool IsPanningOnScreenEdgesEnabled() const;
-	void TogglePanningOnScreenEdges();
-
-	bool IsSmoothZoomingEnabled() const;
-	void ToggleSmoothZooming();
-
-	bool QuickFind_CanExecute() const;
-	void QuickFind_Execute();
 
 	/** Gets the time ruler track. It includes the custom time markers (ones user can drag with mouse). */
 	TSharedRef<FTimeRulerTrack> GetTimeRulerTrack() { return TimeRulerTrack; }
 	const TSharedRef<const FTimeRulerTrack> GetTimeRulerTrack() const { return TimeRulerTrack; }
 
-	/** Gets the default (custom) time marker (for backward compatibility). */
+	/** Gets the default time marker: the time marker that GetTimeMarker and SetTimeMarker read and set. */
 	TSharedRef<FTimeMarker> GetDefaultTimeMarker() { return DefaultTimeMarker; }
 	const TSharedRef<const FTimeMarker> GetDefaultTimeMarker() const { return DefaultTimeMarker; }
 
-	/** Resets internal widget's data to the default one. */
-	void Reset(bool bIsFirstReset = false);
+	/**
+	 * Starts a new session of the view. Unless bIsFirstReset is true, it first calls OnEndSession on the extenders;
+	 * last, it calls OnBeginSession on the extenders. In between, it loads and applies the settings (LoadSettings),
+	 * removes every track and overlay widget, adds the time ruler track and the default tracks (AddDefaultTracks),
+	 * and resets the viewport, the time marker, the event filter and the input, selection and hover state.
+	 * Call Reset(true) once after constructing the view, and Reset() when the session changes.
+	 *
+	 * @param bIsFirstReset True for the first reset after construction, when there is no session to end.
+	 */
+	UE_API void Reset(bool bIsFirstReset = false);
 
 	/**
 	 * Ticks this widget.  Override in derived classes, but always call the parent implementation.
@@ -159,9 +171,9 @@ public:
 	 * @param  InCurrentTime  Current absolute real time
 	 * @param  InDeltaTime  Real time passed since last tick
 	 */
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
-	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+	UE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 
 	/**
 	 * The system calls this method to notify the widget that a mouse button was pressed within it. This event is bubbled.
@@ -171,7 +183,7 @@ public:
 	 *
 	 * @return Whether the event was handled along with possible requests for the system to take action.
 	 */
-	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
 	/**
 	 * The system calls this method to notify the widget that a mouse button was release within it. This event is bubbled.
@@ -181,7 +193,7 @@ public:
 	 *
 	 * @return Whether the event was handled along with possible requests for the system to take action.
 	 */
-	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
 	/**
 	 * Called when a mouse button is double clicked.  Override this in derived classes.
@@ -191,7 +203,7 @@ public:
 	 *
 	 * @return  Returns whether the event was handled, along with other possible actions
 	 */
-	virtual FReply OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
 	/**
 	 * The system calls this method to notify the widget that a mouse moved within it. This event is bubbled.
@@ -201,7 +213,7 @@ public:
 	 *
 	 * @return Whether the event was handled along with possible requests for the system to take action.
 	 */
-	virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
 	/**
 	 * The system will use this event to notify a widget that the cursor has entered it. This event is NOT bubbled.
@@ -209,14 +221,14 @@ public:
 	 * @param MyGeometry The Geometry of the widget receiving the event
 	 * @param MouseEvent Information about the input event
 	 */
-	virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
 	/**
 	 * The system will use this event to notify a widget that the cursor has left it. This event is NOT bubbled.
 	 *
 	 * @param MouseEvent Information about the input event
 	 */
-	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
+	UE_API virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
 
 	/**
 	 * Called when the mouse wheel is spun. This event is bubbled.
@@ -225,7 +237,7 @@ public:
 	 *
 	 * @return  Returns whether the event was handled, along with other possible actions
 	 */
-	virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
 	/**
 	 * Called when the user is dropping something onto a widget; terminates drag and drop.
@@ -235,7 +247,7 @@ public:
 	 *
 	 * @return A reply that indicated whether this event was handled.
 	 */
-	virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	UE_API virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 
 	/**
 	 * Called during drag and drop when the drag enters a widget.
@@ -254,14 +266,14 @@ public:
 	 *
 	 * @return A reply that indicated whether the contents of the DragDropEvent can potentially be processed by this widget.
 	 */
-	virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	UE_API virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 
 	/**
 	 * Called during drag and drop when the drag leaves a widget.
 	 *
 	 * @param DragDropEvent   The drag and drop event.
 	 */
-	virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
+	UE_API virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
 
 	/**
 	 * Called during drag and drop when the mouse is being dragged over a widget.
@@ -271,18 +283,18 @@ public:
 	 *
 	 * @return A reply that indicated whether this event was handled.
 	 */
-	virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	UE_API virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 
 	/**
 	 * Called when the system wants to know which cursor to display for this Widget.  This event is bubbled.
 	 *
 	 * @return  The cursor requested (can be None.)
 	 */
-	virtual FCursorReply OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const override;
+	UE_API virtual FCursorReply OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const override;
 
 	virtual bool SupportsKeyboardFocus() const override { return true; }
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
-	virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	UE_API virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// ITimingViewSession interface
@@ -295,20 +307,20 @@ public:
 
 	virtual void AddScrollableTrack(TSharedPtr<FBaseTimingTrack> Track) override { AddTrack(Track, ETimingTrackLocation::Scrollable); }
 	virtual bool RemoveScrollableTrack(TSharedPtr<FBaseTimingTrack> Track) override { return RemoveTrack(Track); }
-	virtual void InvalidateScrollableTracksOrder() override;
+	UE_API virtual void InvalidateScrollableTracksOrder() override;
 
 	virtual void AddForegroundTrack(TSharedPtr<FBaseTimingTrack> Track) override { AddTrack(Track, ETimingTrackLocation::Foreground); }
 	virtual bool RemoveForegroundTrack(TSharedPtr<FBaseTimingTrack> Track) override { return RemoveTrack(Track); }
 
-	virtual void AddTrack(TSharedPtr<FBaseTimingTrack> Track, ETimingTrackLocation Location) override;
-	virtual bool RemoveTrack(TSharedPtr<FBaseTimingTrack> Track) override;
+	UE_API virtual void AddTrack(TSharedPtr<FBaseTimingTrack> Track, ETimingTrackLocation Location) override;
+	UE_API virtual bool RemoveTrack(TSharedPtr<FBaseTimingTrack> Track) override;
 
-	virtual TSharedPtr<FBaseTimingTrack> FindTrack(uint64 InTrackId) override;
-	virtual void EnumerateTracks(TFunctionRef<void(TSharedPtr<FBaseTimingTrack> Track)> Callback) override;
+	UE_API virtual TSharedPtr<FBaseTimingTrack> FindTrack(uint64 InTrackId) override;
+	UE_API virtual void EnumerateTracks(TFunctionRef<void(TSharedPtr<FBaseTimingTrack> Track)> Callback) override;
 
-	virtual double GetTimeMarker() const override;
-	virtual void SetTimeMarker(double InTimeMarker) override;
-	virtual void SetAndCenterOnTimeMarker(double InTimeMarker) override;
+	UE_API virtual double GetTimeMarker() const override;
+	UE_API virtual void SetTimeMarker(double InTimeMarker) override;
+	UE_API virtual void SetAndCenterOnTimeMarker(double InTimeMarker) override;
 
 	virtual Timing::FSelectionChangedDelegate& OnSelectionChanged() override { return OnSelectionChangedDelegate; }
 	virtual Timing::FTimeMarkerChangedDelegate& OnTimeMarkerChanged() override { return OnTimeMarkerChangedDelegate; }
@@ -332,19 +344,26 @@ public:
 
 	virtual void ResetEventFilter() override { SetEventFilter(nullptr); }
 
-	virtual void PreventThrottling() override;
-	virtual void AddOverlayWidget(const TSharedRef<SWidget>& InWidget) override;
+	UE_API virtual void PreventThrottling() override;
+	UE_API virtual void AddOverlayWidget(const TSharedRef<SWidget>& InWidget) override;
 
 	virtual const TArray<TUniquePtr<ITimingEventRelation>>& GetCurrentRelations() const override { return CurrentRelations; }
 	virtual TArray<TUniquePtr<ITimingEventRelation>>& EditCurrentRelations() override { return CurrentRelations; }
 	virtual void AddRelation(TUniquePtr<ITimingEventRelation>& Relation) override { CurrentRelations.Add(MoveTemp(Relation)); }
-	virtual void ClearRelations() override;
+	UE_API virtual void ClearRelations() override;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	// The callback should return 'true' to continue the enumeration.
-	void EnumerateAllTracks(TFunctionRef<bool(const TSharedPtr<FBaseTimingTrack>&)> Callback);
+	/**
+	 * Calls Callback for each track of the top docked, scrollable, bottom docked and foreground lists, in that order
+	 * and in display order within each list. The callback returns true to continue the enumeration.
+	 */
+	UE_API void EnumerateAllTracks(TFunctionRef<bool(const TSharedPtr<FBaseTimingTrack>&)> Callback);
 
+	/**
+	 * Gets the tracks at one location (Scrollable, TopDocked, BottomDocked or Foreground), in display order.
+	 * For any other value, it returns an empty list.
+	 */
 	const TArray<TSharedPtr<FBaseTimingTrack>>& GetTrackList(ETimingTrackLocation TrackLocation) const
 	{
 		static const TArray<TSharedPtr<FBaseTimingTrack>> EmptyTrackList;
@@ -358,73 +377,130 @@ public:
 		}
 	}
 
-	static const TCHAR* GetLocationName(ETimingTrackLocation Location);
+	/**
+	 * Moves a track to NewLocation, then calls HandleTrackVisibilityChanged. Does nothing if NewLocation is not one of
+	 * the track's valid locations or is its current location.
+	 */
+	UE_API void ChangeTrackLocation(TSharedRef<FBaseTimingTrack> Track, ETimingTrackLocation NewLocation);
 
-	void ChangeTrackLocation(TSharedRef<FBaseTimingTrack> Track, ETimingTrackLocation NewLocation);
-	bool CanChangeTrackLocation(TSharedRef<FBaseTimingTrack> Track, ETimingTrackLocation NewLocation) const;
-	bool CheckTrackLocation(TSharedRef<FBaseTimingTrack> Track, ETimingTrackLocation Location) const;
-
-	void UpdateScrollableTracksOrder();
+	/** Returns true if NewLocation is one of the valid locations of the track. */
+	UE_API bool CanChangeTrackLocation(TSharedRef<FBaseTimingTrack> Track, ETimingTrackLocation NewLocation) const;
 
 	/**
 	 * Updates the view after the visibility of one or more tracks changed: clears the hovered and selected track and
 	 * event, broadcasting each change, hides the tooltip, then broadcasts OnTrackVisibilityChanged. Call it after
 	 * changing track visibility. An override calls the base implementation first.
 	 */
-	virtual void HandleTrackVisibilityChanged();
+	UE_API virtual void HandleTrackVisibilityChanged();
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
+	/** Gets the viewport: the visible time range, the horizontal scale and the vertical scroll position. */
 	const FTimingTrackViewport& GetViewport() const { return Viewport; }
 
+	/**
+	 * Gets the position of the mouse cursor in the local space of the widget, as of the last mouse move, or the last
+	 * mouse button press or release that no track handled. It is zero after a Reset and after the cursor leaves the
+	 * widget while the widget does not capture the mouse.
+	 */
 	const FVector2D& GetMousePosition() const { return MousePosition; }
 
+	/** Gets the start time of the time selection, in seconds. */
 	double GetSelectionStartTime() const { return SelectionStartTime; }
+	/** Gets the end time of the time selection, in seconds. */
 	double GetSelectionEndTime() const { return SelectionEndTime; }
 
+	/** Returns true while the user changes the time selection with the mouse. */
 	bool IsSelecting() const { return bIsSelecting; }
 
+	/** Returns true if Time is in the time selection, its start and end time included. */
 	bool IsTimeSelectedInclusive(double Time) const { return Time >= SelectionStartTime && Time <= SelectionEndTime; }
 
-	void SetAutoScroll(bool bOnOff);
-	void ApplyAutoScroll();
+	/**
+	 * Turns auto-scroll on or off, and calls SaveSetting with ESetting::AutoScroll. Turning it on cancels the zoom
+	 * animation.
+	 */
+	UE_API void SetAutoScroll(bool bOnOff);
 
-	void ScrollAtPosY(float ScrollPosY);
-	void BringIntoViewY(float InTopY, float InBottomY);
-	void BringScrollableTrackIntoView(const FBaseTimingTrack& Track);
-	void BringScrollableTrackIntoViewDelayed(TSharedPtr<FBaseTimingTrack> Track, int32 LaneDepth = -1);
-	void ScrollAtTime(double StartTime);
-	void CenterOnTimeInterval(double IntervalStartTime, double IntervalDuration);
-	void ZoomOnTimeInterval(double IntervalStartTime, double IntervalDuration);
-	void BringIntoView(double StartTime, double EndTime);
-	void SelectTimeInterval(double IntervalStartTime, double IntervalDuration);
-	void SelectToTimeMarker(double InTimeMarker);
+	/** Scrolls vertically so that a track of the scrollable area is in view. The track must be in the scrollable area. */
+	UE_API void BringScrollableTrackIntoView(const FBaseTimingTrack& Track);
+	/**
+	 * Scrolls a track of the scrollable area into view in the next ticks, once the layout of the tracks has settled.
+	 * With a LaneDepth of 0 or more, it scrolls to that lane of the track instead of to the whole track.
+	 */
+	UE_API void BringScrollableTrackIntoViewDelayed(TSharedPtr<FBaseTimingTrack> Track, int32 LaneDepth = -1);
+	/**
+	 * Scrolls horizontally, at the current zoom level, so that the time interval is centered in the viewport, or
+	 * starts at its left edge if it is longer than the viewport, then keeps the viewport within the horizontal scroll
+	 * limits. Cancels the zoom animation.
+	 */
+	UE_API void CenterOnTimeInterval(double IntervalStartTime, double IntervalDuration);
+	/**
+	 * Zooms and scrolls horizontally so that the time interval fills the viewport, within the zoom limits, then keeps
+	 * the viewport within the horizontal scroll limits. Cancels the zoom animation.
+	 */
+	UE_API void ZoomOnTimeInterval(double IntervalStartTime, double IntervalDuration);
+	/** Sets the time selection to the time interval, adjusted by SnapTimeInterval, and broadcasts OnSelectionChanged. */
+	UE_API void SelectTimeInterval(double IntervalStartTime, double IntervalDuration);
+	/** Selects the time between the time marker and InTimeMarker, then moves the time marker to InTimeMarker. */
+	UE_API void SelectToTimeMarker(double InTimeMarker);
 
+	/** Gets the track under the mouse cursor, or null. */
 	const TSharedPtr<FBaseTimingTrack> GetHoveredTrack() const { return HoveredTrack; }
+	/** Gets the event under the mouse cursor, or null. */
 	const TSharedPtr<const ITimingEvent> GetHoveredEvent() const { return HoveredEvent; }
 
+	/** Gets the selected track, or null. */
 	const TSharedPtr<FBaseTimingTrack> GetSelectedTrack() const { return SelectedTrack; }
+	/** Gets the selected event, or null. */
 	const TSharedPtr<const ITimingEvent> GetSelectedEvent() const { return SelectedEvent; }
 
-	void SelectTimingTrack(const TSharedPtr<FBaseTimingTrack> InTrack, bool bBringTrackIntoView);
-	void SelectTimingEvent(const TSharedPtr<const ITimingEvent> InEvent, bool bBringEventIntoViewHorizontally, bool bBringEventIntoViewVertically = false);
+	/**
+	 * Selects a track, or clears the track selection with null. If the selected track changes, it broadcasts
+	 * OnSelectedTrackChanged; with bBringTrackIntoView, it first scrolls a track of the scrollable area (or its parent
+	 * track) into view.
+	 */
+	UE_API void SelectTimingTrack(const TSharedPtr<FBaseTimingTrack> InTrack, bool bBringTrackIntoView);
+	/**
+	 * Selects an event, or clears the event selection with null. If the selected event changes, it brings the new
+	 * event into view as asked (vertically on the next tick), then lets the event's track update its stats, calls
+	 * OnTimingEventSelected and broadcasts OnSelectedEventChanged.
+	 */
+	UE_API void SelectTimingEvent(const TSharedPtr<const ITimingEvent> InEvent, bool bBringEventIntoViewHorizontally, bool bBringEventIntoViewVertically = false);
 
+	/** Gets the event filter of the view's tracks, or null when there is none. */
 	const TSharedPtr<ITimingEventFilter> GetEventFilter() const { return TimingEventFilter; }
-	void SetEventFilter(const TSharedPtr<ITimingEventFilter> InEventFilter);
+	/** Sets the event filter of the view's tracks (null for none) and invalidates the tracks so they are updated. */
+	UE_API void SetEventFilter(const TSharedPtr<ITimingEventFilter> InEventFilter);
 
-	bool IsFilterByEventType(const uint64 EventType) const;
+	/** Returns true if the event filter is an FTimingEventFilterByEventType for EventType. */
+	UE_API bool IsFilterByEventType(const uint64 EventType) const;
 
-	const TSharedPtr<FBaseTimingTrack> GetTrackAt(float InPosX, float InPosY) const;
-
+	/** Gets the command list with the view's commands. It is created by Construct (BindCommands). */
 	TSharedPtr<FUICommandList> GetCommandList() { return CommandList; }
 
-	void CloseQuickFindTab();
+	/** Closes the view's Quick Find tab, if it is open. */
+	UE_API void CloseQuickFindTab();
 
+	/**
+	 * Gets the applied Quick Find filter: a copy of the Quick Find filter, made by its Filter All action and set on
+	 * the tracks the view has at that time. It is null until then and after Clear Filters.
+	 */
 	TSharedPtr<UE::Insights::FFilterConfigurator> GetFilterConfigurator() { return FilterConfigurator; }
 
+	/** Gets all the tracks of the view, by track id. */
 	const TMap<uint64, TSharedPtr<FBaseTimingTrack>>& GetAllTracks() const { return AllTracks; }
 
 protected:
+	/** Returns true if the view hides empty tracks. */
+	UE_API bool IsAutoHideEmptyTracksEnabled() const;
+
+	/**
+	 * Opens the view's Quick Find tab. The first time, it creates the Quick Find filters: start time, end time,
+	 * duration and track, then those of ExtendQuickFindFilters, then those of the extenders.
+	 */
+	UE_API void QuickFind_Execute();
+
 	virtual FVector2D ComputeDesiredSize(float) const override
 	{
 		return FVector2D(16.0f, 16.0f);
@@ -432,10 +508,10 @@ protected:
 
 	/**
 	 * Creates the command list and maps the view's commands into it. Called once by Construct. An override calls
-	 * the base implementation first, which creates the list and registers FBaseTimingViewCommands, and then maps
+	 * the base implementation first, which registers FBaseTimingViewCommands and creates the list, and then maps
 	 * its own commands.
 	 */
-	virtual void BindCommands();
+	UE_API virtual void BindCommands();
 
 	/**
 	 * Ends the session for the extenders before the view is destroyed: clears the track lists, the selected event
@@ -443,7 +519,209 @@ protected:
 	 * A derived class that registers per-view extenders calls it first in its destructor, before it unregisters
 	 * them; the base destructor calls it too. Call it only from a destructor: the view must not be reset after it.
 	 */
-	void ShutdownSession();
+	UE_API void ShutdownSession();
+
+	/**
+	 * Makes the View Mode menu of the toolbar: its View Mode section, then the sections of ExtendViewModeMenu, then
+	 * its Misc Settings section.
+	 */
+	UE_API TSharedRef<SWidget> MakeViewModeMenu();
+
+	/**
+	 * Opens the view's context menu at the screen position of MouseEvent: the hovered track's section and entries,
+	 * then the view's section, then the entries of the extenders (ExtendGlobalContextMenu), with the extensions of
+	 * ExtendContextMenu.
+	 */
+	UE_API void ShowContextMenu(const FPointerEvent& MouseEvent);
+
+	/** Clears the selected event, then selects the first event that matches the filter (see FindNextEvent). */
+	UE_API void FindFirstEvent(bool bUseCustomFilter);
+	/**
+	 * Finds the closest event before the selected event (or the last event, with none selected) that matches the
+	 * filter, then calls PostFindEvent with it. The filter is CustomFilterConfigurator if bUseCustomFilter is true,
+	 * else the Quick Find filter; call it with false only after QuickFind_Execute has run.
+	 */
+	UE_API void FindPrevEvent(bool bUseCustomFilter);
+	/**
+	 * Finds the closest event after the selected event (or the first event, with none selected) that matches the
+	 * filter, then calls PostFindEvent with it. The filter is CustomFilterConfigurator if bUseCustomFilter is true,
+	 * else the Quick Find filter; call it with false only after QuickFind_Execute has run.
+	 */
+	UE_API void FindNextEvent(bool bUseCustomFilter);
+	/** Clears the selected event, then selects the last event that matches the filter (see FindPrevEvent). */
+	UE_API void FindLastEvent(bool bUseCustomFilter);
+	/**
+	 * Shows the result of a search. For an event, it selects the event, zooms on it, scrolls it into view and
+	 * selects its track. For null, it sends "No event found!" to the message log named by GetLogListingName, if any.
+	 */
+	UE_API void PostFindEvent(TSharedPtr<const ITimingEvent> BestMatchEvent);
+
+	/**
+	 * Creates the main graph track. Called once by Construct, after the view name and simplified mode are set and
+	 * before any extender is called. If it returns null, the view has no Show Main Graph Track command entry or
+	 * binding. The view does not add the track: AddDefaultTracks adds it on each Reset. The default returns null.
+	 */
+	virtual TSharedPtr<FGraphTrack> CreateMainGraphTrack() { return nullptr; }
+
+	/**
+	 * Adds entries to the view's toolbars. Called once by Construct, after the extenders' ExtendMenuToolbars, so
+	 * the entries come last. The default adds nothing.
+	 */
+	virtual void ExtendToolbars(FToolBarBuilder& LeftToolbar, FToolBarBuilder& RightToolbar) {}
+
+	/**
+	 * Adds the tracks every session of this view starts with, including the main graph track if the view has one.
+	 * A view whose CreateMainGraphTrack returns a track resets and adds it here.
+	 * Called by Reset after the time ruler track is added, and before the extenders' OnBeginSession. It runs before
+	 * the view applies the loaded auto-scroll, panning and smooth zoom settings and before it resets its input,
+	 * selection and hover state; do not read that state here. The default adds nothing.
+	 */
+	virtual void AddDefaultTracks() {}
+
+	/**
+	 * Returns true if the view, after a Reset, looks for the first event of its visible tracks and scrolls to it
+	 * when it starts late in the session. Called by Tick on each tick until that search ends; a false result or
+	 * auto-scroll ends it. The default returns false.
+	 */
+	virtual bool ShouldAutoNavigateToFirstData() const { return false; }
+
+	/**
+	 * Adjusts a time interval that is about to become the selection, in place. Called by SelectTimeInterval.
+	 * The default leaves it unchanged.
+	 */
+	virtual void SnapTimeInterval(double& StartTime, double& EndTime) const {}
+
+	/**
+	 * Gets the start time of the viewport for one auto-scroll update. DefaultStartTime puts the end of the session
+	 * at the right edge of the viewport plus the auto-scroll offset. Return it unchanged for no alignment, or a time
+	 * that aligns the viewport with a frame (see FSettings::AutoScrollFrameAlignment). The default returns it
+	 * unchanged. The Auto-Scroll Options menu offers the frame alignment values in any case; without an override
+	 * they have no effect.
+	 */
+	UE_API virtual double AlignAutoScrollStartTime(double DefaultStartTime) const;
+
+	/**
+	 * Called when an event becomes the selected event, after its track has updated its stats and handled the
+	 * selection, and before the view broadcasts OnSelectedEventChanged. Not called when the selection is cleared.
+	 * The default does nothing.
+	 */
+	virtual void OnTimingEventSelected(const ITimingEvent& InEvent) {}
+
+	/**
+	 * Adds lines to the view's debug info box, after the view's first three lines and before its graph track line.
+	 * Add at most GetExtraDebugInfoLineCount() lines. Called by OnPaint while IsDebugInfoEnabled() is true.
+	 * The default adds nothing.
+	 */
+	virtual void GetExtraDebugInfoLines(TArray<FString>& OutLines) const {}
+
+	/**
+	 * Gets the number of lines that GetExtraDebugInfoLines() can add; the debug box keeps room for them.
+	 * The default returns 0.
+	 */
+	virtual int32 GetExtraDebugInfoLineCount() const { return 0; }
+
+	/**
+	 * Called after a left click in the view has selected the hovered track and event. InEvent is the event under the
+	 * mouse cursor, or null for a click on empty space. The default does nothing. If no event is selected when it
+	 * returns, the view then clears the time selection.
+	 */
+	virtual void OnTimingEventClicked(const TSharedPtr<const ITimingEvent>& InEvent, const FPointerEvent& MouseEvent) {}
+
+	/**
+	 * Snaps the time of the time marker the user is dragging and returns the snapped time. Called by OnMouseMove
+	 * while scrubbing. ScaleX is the horizontal scale of the viewport, in pixels per second. The default returns
+	 * Time unchanged.
+	 */
+	virtual double SnapScrubbingTime(double Time, double ScaleX) const { return Time; }
+
+	/**
+	 * Adds sections to the View Mode menu, between its View Mode and Misc Settings sections. The default adds
+	 * nothing.
+	 */
+	virtual void ExtendViewModeMenu(FMenuBuilder& MenuBuilder) {}
+
+	/**
+	 * Adds menu extensions for the view's context menu. Called each time the context menu opens, before it is
+	 * built. Anchor entries on the extension hooks of the view's own entries: "QuickFind", "GoToTime" and the
+	 * section "TimingViewMisc", whose After hook places entries after the view's last entry. Entries at "QuickFind"
+	 * and "GoToTime" go inside the view's section, so do not begin a section there (FMenuBuilder::BeginSection
+	 * checks that no section is open); to add a section, use the After hook of "TimingViewMisc". The extender
+	 * applies to the whole menu, including the hovered track's entries and submenus. The default adds nothing.
+	 */
+	virtual void ExtendContextMenu(TSharedRef<FExtender> Extender) {}
+
+	/**
+	 * Adds filters to the Quick Find filter list, after the view's start time, end time, duration and track filters
+	 * and before the filters of the extenders. Called once, when Quick Find opens for the first time. The default
+	 * adds nothing.
+	 */
+	virtual void ExtendQuickFindFilters(FFilterConfigurator& InOutFilterConfigurator) {}
+
+	/**
+	 * Called by Find Previous, Next, Max and Min when no event is selected, for each node of the filter being searched
+	 * that has a selected filter, depth first; the first non-null result is the track searched first. Null means the
+	 * view has no priority track for this filter; the walk continues. The default returns null.
+	 */
+	virtual TSharedPtr<const FBaseTimingTrack> GetPriorityTrackForFilter(const FFilter& Filter) const { return nullptr; }
+
+	/**
+	 * Gets the analysis session the view shows, or null when there is none.
+	 * The view reads the session duration and IsAnalysisComplete() from it and passes it to the extenders in Tick.
+	 * Called at least once per tick; do not store the result across a Reset(). The default returns null.
+	 * While it returns null, the view does not update its valid time range or re-sort its scrollable tracks.
+	 */
+	UE_API virtual TSharedPtr<const TraceServices::IAnalysisSession> GetAnalysisSession() const;
+
+	/** Returns true if the view draws its debug info box over the tracks. The default returns false. */
+	UE_API virtual bool IsDebugInfoEnabled() const;
+
+	/**
+	 * Gets the name of the message log listing that receives the view's notifications, such as "No event found!"
+	 * from the Find commands. With NAME_None the view sends no notification. The default returns NAME_None.
+	 */
+	UE_API virtual FName GetLogListingName() const;
+
+	/**
+	 * Fills the settings a session of this view starts with. Called by Reset. OutSettings holds the default values
+	 * on entry; leave a member unchanged to keep its default. The default leaves every member unchanged.
+	 */
+	UE_API virtual void LoadSettings(FSettings& OutSettings) const;
+
+	/**
+	 * Saves one setting after the user or a caller of a setter sets it. Save only the member named by Setting; the
+	 * other members hold the view's current values, except DefaultZoomLevel, which is never saved and holds its
+	 * default. The view calls this on every set, also when the value did not change (for example SetAutoScroll(false)
+	 * on each tick while panning), so save only when the value differs from the stored one. Reset also calls it when
+	 * it applies a loaded value that differs from the view's initial state; the value passed then equals the loaded
+	 * one. The default saves nothing.
+	 */
+	UE_API virtual void SaveSetting(ESetting Setting, const FSettings& Settings);
+
+private:
+	bool IsCompactModeEnabled() const;
+	void ToggleCompactMode();
+
+	void ToggleAutoHideEmptyTracks();
+
+	bool IsPanningOnScreenEdgesEnabled() const;
+	void TogglePanningOnScreenEdges();
+
+	bool IsSmoothZoomingEnabled() const;
+	void ToggleSmoothZooming();
+
+	bool QuickFind_CanExecute() const;
+
+	static const TCHAR* GetLocationName(ETimingTrackLocation Location);
+	bool CheckTrackLocation(TSharedRef<FBaseTimingTrack> Track, ETimingTrackLocation Location) const;
+	void UpdateScrollableTracksOrder();
+
+	void ApplyAutoScroll();
+	void ScrollAtPosY(float ScrollPosY);
+	void BringIntoViewY(float InTopY, float InBottomY);
+	void ScrollAtTime(double StartTime);
+	void BringIntoView(double StartTime, double EndTime);
+
+	const TSharedPtr<FBaseTimingTrack> GetTrackAt(float InPosX, float InPosY) const;
 
 	TSharedRef<SWidget> MakeAutoScrollOptionsMenu();
 
@@ -458,9 +736,6 @@ protected:
 
 	TSharedRef<SWidget> MakePluginTracksFilterMenu();
 
-	TSharedRef<SWidget> MakeViewModeMenu();
-
-	void ShowContextMenu(const FPointerEvent& MouseEvent);
 	void CreateTrackLocationMenu(FMenuBuilder& MenuBuilder, TSharedRef<FBaseTimingTrack> Track);
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -536,13 +811,8 @@ protected:
 
 	void SetTrackPosY(FBaseTimingTrack& Track, float TrackPosY) const;
 
-	void FindFirstEvent(bool bUseCustomFilter);
-	void FindPrevEvent(bool bUseCustomFilter);
-	void FindNextEvent(bool bUseCustomFilter);
-	void FindLastEvent(bool bUseCustomFilter);
 	void FindMaxEvent();
 	void FindMinEvent();
-	void PostFindEvent(TSharedPtr<const ITimingEvent> BestMatchEvent);
 	TSharedPtr<const FBaseTimingTrack> FindPriorityTrack(FFilterConfiguratorNode& Node);
 	void FilterAllTracks();
 	void ClearFilters();
@@ -559,144 +829,6 @@ protected:
 	  */
 	void UpdateFilters();
 
-	/**
-	 * Creates the main graph track. Called once by Construct, after the view name and simplified mode are set and
-	 * before any extender is called. If it returns null, the view has no Show Main Graph Track command entry or
-	 * binding. The view does not add the track: AddDefaultTracks adds it on each Reset. The default returns null.
-	 */
-	virtual TSharedPtr<FGraphTrack> CreateMainGraphTrack() { return nullptr; }
-
-	/**
-	 * Adds entries to the view's toolbars. Called once by Construct, after the extenders' ExtendMenuToolbars, so
-	 * the entries come last. The default adds nothing.
-	 */
-	virtual void ExtendToolbars(FToolBarBuilder& LeftToolbar, FToolBarBuilder& RightToolbar) {}
-
-	/**
-	 * Adds the tracks every session of this view starts with, including the main graph track if the view has one.
-	 * Called by Reset after the time ruler track is added, and before the extenders' OnBeginSession. It runs before
-	 * the view applies the loaded auto-scroll, panning and smooth zoom settings and before it resets its input,
-	 * selection and hover state; do not read that state here. The default adds nothing.
-	 */
-	virtual void AddDefaultTracks() {}
-
-	/**
-	 * Returns true if the view, after a Reset, looks for the first event of its visible tracks and scrolls to it
-	 * when it starts late in the session. Called by Tick on each tick until that search ends; a false result or
-	 * auto-scroll ends it. The default returns false.
-	 */
-	virtual bool ShouldAutoNavigateToFirstData() const { return false; }
-
-	/**
-	 * Adjusts a time interval that is about to become the selection, in place. Called by SelectTimeInterval.
-	 * The default leaves it unchanged.
-	 */
-	virtual void SnapTimeInterval(double& StartTime, double& EndTime) const {}
-
-	/**
-	 * Gets the start time of the viewport for one auto-scroll update. DefaultStartTime puts the end of the session
-	 * at the right edge of the viewport plus the auto-scroll offset. Return it unchanged for no alignment, or a time
-	 * that aligns the viewport with a frame (see FSettings::AutoScrollFrameAlignment). The default returns it
-	 * unchanged.
-	 */
-	virtual double AlignAutoScrollStartTime(double DefaultStartTime) const;
-
-	/**
-	 * Called when an event becomes the selected event, after its track has updated its stats and handled the
-	 * selection, and before the view broadcasts OnSelectedEventChanged. Not called when the selection is cleared.
-	 * The default does nothing.
-	 */
-	virtual void OnTimingEventSelected(const ITimingEvent& InEvent) {}
-
-	/**
-	 * Adds lines to the view's debug info box, after the view's first three lines and before its graph track line.
-	 * Add at most GetExtraDebugInfoLineCount() lines. Called by OnPaint while IsDebugInfoEnabled() is true.
-	 * The default adds nothing.
-	 */
-	virtual void GetExtraDebugInfoLines(TArray<FString>& OutLines) const {}
-
-	/**
-	 * Gets the number of lines that GetExtraDebugInfoLines() can add; the debug box keeps room for them.
-	 * The default returns 0.
-	 */
-	virtual int32 GetExtraDebugInfoLineCount() const { return 0; }
-
-	/**
-	 * Called after a left click in the view has selected the hovered track and event. InEvent is the event under the
-	 * mouse cursor, or null for a click on empty space. The default does nothing. If no event is selected when it
-	 * returns, the view then clears the time selection.
-	 */
-	virtual void OnTimingEventClicked(const TSharedPtr<const ITimingEvent>& InEvent, const FPointerEvent& MouseEvent) {}
-
-	/**
-	 * Snaps the time of the time marker the user is dragging and returns the snapped time. Called by OnMouseMove
-	 * while scrubbing. ScaleX is the horizontal scale of the viewport, in pixels per second. The default returns
-	 * Time unchanged.
-	 */
-	virtual double SnapScrubbingTime(double Time, double ScaleX) const { return Time; }
-
-	/**
-	 * Adds sections to the View Mode menu, between its View Mode and Misc Settings sections. The default adds
-	 * nothing.
-	 */
-	virtual void ExtendViewModeMenu(FMenuBuilder& MenuBuilder) {}
-
-	/**
-	 * Adds menu extensions for the view's context menu. Called each time the context menu opens, before it is
-	 * built. Anchor entries on the extension hooks of the view's own entries: "QuickFind", "GoToTime" and the
-	 * section "TimingViewMisc", whose After hook places entries after the view's last entry. Entries at "QuickFind"
-	 * and "GoToTime" go inside the view's section, so do not begin a section there (FMenuBuilder::BeginSection
-	 * checks that no section is open); to add a section, use the After hook of "TimingViewMisc". The extender
-	 * applies to the whole menu, including the hovered track's entries and submenus. The default adds nothing.
-	 */
-	virtual void ExtendContextMenu(TSharedRef<FExtender> Extender) {}
-
-	/**
-	 * Adds filters to the Quick Find filter list, after the view's start time, end time, duration and track filters
-	 * and before the filters of the extenders. Called once, when Quick Find opens for the first time. The default
-	 * adds nothing.
-	 */
-	virtual void ExtendQuickFindFilters(FFilterConfigurator& InOutFilterConfigurator) {}
-
-	/**
-	 * Called by Find Previous, Next, Max and Min when no event is selected, for each node of the filter being searched
-	 * that has a selected filter, depth first; the first non-null result is the track searched first. Null means the
-	 * view has no priority track for this filter; the walk continues. The default returns null.
-	 */
-	virtual TSharedPtr<const FBaseTimingTrack> GetPriorityTrackForFilter(const FFilter& Filter) const { return nullptr; }
-
-	/**
-	 * Gets the analysis session the view shows, or null when there is none.
-	 * The view reads the session duration and IsAnalysisComplete() from it and passes it to the extenders in Tick.
-	 * Called at least once per tick; do not store the result across a Reset(). The default returns null.
-	 */
-	virtual TSharedPtr<const TraceServices::IAnalysisSession> GetAnalysisSession() const;
-
-	/** Returns true if the view draws its debug info box over the tracks. The default returns false. */
-	virtual bool IsDebugInfoEnabled() const;
-
-	/**
-	 * Gets the name of the message log listing that receives the view's notifications, such as "No event found!"
-	 * from the Find commands. With NAME_None the view sends no notification. The default returns NAME_None.
-	 */
-	virtual FName GetLogListingName() const;
-
-	/**
-	 * Fills the settings a session of this view starts with. Called by Reset. OutSettings holds the default values
-	 * on entry; leave a member unchanged to keep its default. The default leaves every member unchanged.
-	 */
-	virtual void LoadSettings(FSettings& OutSettings) const;
-
-	/**
-	 * Saves one setting after the user or a caller of a setter sets it. Save only the member named by Setting; the
-	 * other members hold the view's current values, except DefaultZoomLevel, which is never saved and holds its
-	 * default. The view calls this on every set, also when the value did not change (for example SetAutoScroll(false)
-	 * on each tick while panning), so save only when the value differs from the stored one. The default saves
-	 * nothing.
-	 */
-	virtual void SaveSetting(ESetting Setting, const FSettings& Settings);
-
-private:
 	/** Gets the view's current values of the members of FSettings that ESetting names. */
 	FSettings GetCurrentSettings() const;
 
@@ -716,6 +848,7 @@ protected:
 	  */
 	TMap<uint64, TSharedPtr<FBaseTimingTrack>> AllTracks;
 
+private:
 	TArray<TSharedPtr<FBaseTimingTrack>> TopDockedTracks; /**< tracks docked on top, in the order to be displayed (top to bottom) */
 	TArray<TSharedPtr<FBaseTimingTrack>> BottomDockedTracks; /**< tracks docked on bottom, in the order to be displayed (top to bottom) */
 	TArray<TSharedPtr<FBaseTimingTrack>> ScrollableTracks; /**< tracks in scrollable area, in the order to be displayed (top to bottom) */
@@ -729,14 +862,16 @@ protected:
 	/** The time ruler track. It includes the custom time markers (ones user can drag with mouse). */
 	TSharedRef<FTimeRulerTrack> TimeRulerTrack;
 
-	/** The default time marker (for backward compatibility). */
+	/** The default time marker: the time marker of GetTimeMarker and SetTimeMarker. */
 	TSharedRef<FTimeMarker> DefaultTimeMarker;
 
-	/** A graph track for frame times and CPU/GPU timing graphs. */
+protected:
+	/** The main graph track, or null when CreateMainGraphTrack returns null. */
 	TSharedPtr<FGraphTrack> GraphTrack;
 
 	////////////////////////////////////////////////////////////
 
+private:
 	/** The extension overlay containing external sub-widgets */
 	TSharedPtr<SOverlay> ExtensionOverlay;
 
@@ -748,9 +883,11 @@ protected:
 
 	////////////////////////////////////////////////////////////
 
-	/** The current mouse position. */
+protected:
+	/** The position of the mouse cursor (see GetMousePosition). */
 	FVector2D MousePosition;
 
+private:
 	/** Mouse position during the call on mouse button down. */
 	FVector2D MousePositionOnButtonDown;
 	double ViewportStartTimeOnButtonDown = 0.0;
@@ -773,6 +910,7 @@ protected:
 	/** True if the viewport scrolls automatically. */
 	bool bAutoScroll = false;
 
+protected:
 	/**
 	 * Frame Alignment. Controls if auto-scroll should align center of the viewport with start of a frame or not.
 	 * Valid options: -1 to disable frame alignment or the type of frame to align with (0 = Game or 1 = Rendering; see ETraceFrameType).
@@ -786,6 +924,7 @@ protected:
 	 */
 	double AutoScrollViewportOffsetPercent = 0.0;
 
+private:
 	/** Minimum time between two auto-scroll updates, in [seconds]. */
 	double AutoScrollMinDelay = 0.0;
 
@@ -836,15 +975,26 @@ protected:
 	/** True, if the user is currently changing the selection. */
 	bool bIsSelecting = false;
 
+protected:
+	/**
+	 * The time selection, in seconds. SelectTimeInterval sets it and broadcasts OnSelectionChanged; a direct write
+	 * broadcasts nothing.
+	 */
 	double SelectionStartTime = 0.0;
 	double SelectionEndTime = 0.0;
 
+	/** The track and the event the view last found under the mouse cursor, or null. */
 	TSharedPtr<FBaseTimingTrack> HoveredTrack;
 	TSharedPtr<const ITimingEvent> HoveredEvent;
 
+	/**
+	 * The selected track and event, or null. SelectTimingTrack and SelectTimingEvent change them and broadcast the
+	 * change; a direct write broadcasts nothing.
+	 */
 	TSharedPtr<FBaseTimingTrack> SelectedTrack;
 	TSharedPtr<const ITimingEvent> SelectedEvent;
 
+private:
 	TSharedPtr<FBaseTimingTrack> DelayedVisibleTrack;
 	int32 DelayedVisibleTrackLaneDepth = -1;
 	float DelayedVisibleTrackLastScrollHeight = 0.0f;
@@ -903,17 +1053,32 @@ protected:
 	Timing::FTrackAddedDelegate OnTrackAddedDelegate;
 	Timing::FTrackRemovedDelegate OnTrackRemovedDelegate;
 
+protected:
+	/** The view's command list, created by BindCommands. */
 	TSharedPtr<FUICommandList> CommandList;
 
+private:
 	TArray<TUniquePtr<ITimingEventRelation>> CurrentRelations;
 
 	TSharedPtr<FQuickFind> QuickFindVm;
 	TSharedPtr<FFilterConfigurator> FilterConfigurator;
-	// Temporary custom filter to run timer search queries from context menus.
+
+protected:
+	/**
+	 * A filter that a derived class sets to run a search from its context menu.
+	 * FindFirstEvent, FindPrevEvent, FindNextEvent and FindLastEvent read it when bUseCustomFilter is true.
+	 */
 	TSharedPtr<FFilterConfigurator> CustomFilterConfigurator;
+
+private:
 	FName QuickFindTabId;
 	bool bUpdateFilters = true;
+
+protected:
+	/** True if the view is in simplified mode (FArguments::SimplifiedMode). Set by Construct. */
 	bool bIsSimplifiedMode = false;
+
+private:
 	bool bAutoNavToFirstData = true;
 	// While true, the one-time auto-navigation to the first data
 	// holds its position and is NOT overridden by the elastic horizontal scroll-limit snapping.
@@ -926,9 +1091,10 @@ protected:
 	TSharedPtr<SQuickFind> QuickFindWidgetSharedPtr;
 	TWeakPtr<SQuickFind> QuickFindWidgetWeakPtr;
 
-private:
 	/** True once ShutdownSession has run. It is never reset: only destruction follows. */
 	bool bIsSessionShutDown = false;
 };
 
 } // namespace UE::Insights
+
+#undef UE_API

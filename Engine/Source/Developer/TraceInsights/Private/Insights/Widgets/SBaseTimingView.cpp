@@ -3180,7 +3180,7 @@ void SBaseTimingView::SetAutoScroll(bool bOnOff)
 		CancelAutoZooming();
 	}
 
-	// Persistent option. Save it to the config file.
+	// Persistent option.
 	SaveSetting(ESetting::AutoScroll, GetCurrentSettings());
 }
 
@@ -3190,7 +3190,7 @@ void SBaseTimingView::SetAutoScrollFrameAlignment(int32 FrameType)
 {
 	AutoScrollFrameAlignment = FrameType;
 
-	// Persistent option. Save it to the config file.
+	// Persistent option.
 	SaveSetting(ESetting::AutoScrollFrameAlignment, GetCurrentSettings());
 }
 
@@ -3207,7 +3207,7 @@ void SBaseTimingView::SetAutoScrollViewportOffset(double Percent)
 {
 	AutoScrollViewportOffsetPercent = Percent;
 
-	// Persistent option. Save it to the config file.
+	// Persistent option.
 	SaveSetting(ESetting::AutoScrollViewportOffsetPercent, GetCurrentSettings());
 }
 
@@ -3224,7 +3224,7 @@ void SBaseTimingView::SetAutoScrollDelay(double Delay)
 {
 	AutoScrollMinDelay = Delay;
 
-	// Persistent option. Save it to the config file.
+	// Persistent option.
 	SaveSetting(ESetting::AutoScrollMinDelay, GetCurrentSettings());
 }
 
@@ -4533,7 +4533,7 @@ void SBaseTimingView::ToggleAutoHideEmptyTracks()
 		}
 	}
 
-	// Persistent option. Save it to the config file.
+	// Persistent option.
 	SaveSetting(ESetting::AutoHideEmptyTracks, GetCurrentSettings());
 }
 
@@ -4550,7 +4550,7 @@ void SBaseTimingView::TogglePanningOnScreenEdges()
 {
 	bAllowPanningOnScreenEdges = !bAllowPanningOnScreenEdges;
 
-	// Persistent option. Save it to the config file.
+	// Persistent option.
 	SaveSetting(ESetting::AllowPanningOnScreenEdges, GetCurrentSettings());
 }
 
@@ -4567,7 +4567,7 @@ void SBaseTimingView::ToggleSmoothZooming()
 {
 	bIsSmoothZoomingEnabled = !bIsSmoothZoomingEnabled;
 
-	// Persistent option. Save it to the config file.
+	// Persistent option.
 	SaveSetting(ESetting::SmoothZooming, GetCurrentSettings());
 }
 

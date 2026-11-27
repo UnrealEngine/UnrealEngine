@@ -3,35 +3,23 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Delegates/Delegate.h"
-#include "Input/CursorReply.h"
 #include "Input/Reply.h"
 #include "Layout/Geometry.h"
-#include "Styling/SlateTypes.h"
-#include "Templates/Function.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
-#include "Widgets/SCompoundWidget.h"
 #include "Widgets/SWidget.h"
 
 // TraceInsightsCore
 #include "InsightsCore/Timing/ViewModels/BaseTimingTrack.h"
-#include "InsightsCore/Timing/ViewModels/ITimingViewSession.h"
-#include "InsightsCore/Timing/ViewModels/TimingEvent.h"
-#include "InsightsCore/Timing/ViewModels/TimingEventsTrack.h"
-#include "InsightsCore/Timing/ViewModels/TimingTrackViewport.h"
 #include "InsightsCore/Timing/ViewModels/TimingViewDrawHelper.h"
 
 // TraceInsights
-#include "Insights/TimingProfiler/ViewModels/TimerNode.h"
 #include "Insights/Widgets/SBaseTimingView.h"
 
 class FExtender;
 class FGraphTrack;
 class FMenuBuilder;
 class FToolBarBuilder;
-class FUICommandList;
 class SDockTab;
-class FSpawnTabArgs;
 
 namespace TraceServices
 {
@@ -44,19 +32,9 @@ namespace UE::Insights
 	class FFilterConfigurator;
 	enum class ETimingEventsColoringMode : uint32;
 	class SLogView;
-	class FFilterConfiguratorNode;
 	class SPanelHelpButton;
 	struct FPanelHelpContent;
-	class FTimeRulerTrack;
-	class FTimeMarker;
 }
-
-namespace UE::Insights::Timing
-{
-	class ITimingViewExtender;
-}
-
-class FTimingViewDrawHelper;
 
 namespace UE::Insights::LoadingProfiler
 {
@@ -137,14 +115,12 @@ public:
 
 	void CreateVerseTimerNameModeMenu(FMenuBuilder& MenuBuilder);
 
-	void SnapToFrameBound(double& StartTime, double& EndTime) const;
 	//bool AreTimeMarkersVisible() { return MarkersTrack->IsVisible(); }
 	void SetTimeMarkersVisible(bool bOnOff);
 	//bool IsDrawOnlyBookmarksEnabled() { return MarkersTrack->IsBookmarksTrack(); }
 	void SetDrawOnlyBookmarks(bool bOnOff);
 
 	TSharedPtr<FTimingGraphTrack> GetMainTimingGraphTrack();
-	void ToggleGraphSeries(const TSharedPtr<const ITimingEvent> InEvent);
 
 	void ToggleEventFilterByEventType(const uint64 EventType);
 
@@ -241,7 +217,9 @@ protected:
 
 	void PopulateRegionNameSuggestionList(const FString& Text, TArray<FString>& OutSuggestions);
 	void PopulateRegionCategorySuggestionList(const FString& Text, TArray<FString>& OutSuggestions);
+	void SnapToFrameBound(double& StartTime, double& EndTime) const;
 	ETraceFrameType GetFrameTypeToSnapTo() const;
+	void ToggleGraphSeries(const TSharedPtr<const ITimingEvent> InEvent);
 	bool IsInTimingProfiler() const;
 	TSharedPtr<SLogView> GetLogView() const;
 
