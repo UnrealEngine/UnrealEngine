@@ -3012,9 +3012,13 @@ void FPhysicsAssetEditorSharedData::MakeNewConstraints(int32 ParentBodyIndex, co
 	// check we have valid bodies
 	check(ParentBodyIndex < PhysicsAsset->SkeletalBodySetups.Num());
 
+	const FScopedTransaction Transaction(LOCTEXT("CreateConstraints", "Create Constraints"));
+
 	TArray<int32> NewlyCreatedConstraints;
 	if (ensure(FPhysicsAssetUtils::CanCreateConstraints()))
 	{
+		PhysicsAsset->Modify();
+
 		for (const int32 ChildBodyIndex : ChildBodyIndices)
 		{
 			check(ChildBodyIndex < PhysicsAsset->SkeletalBodySetups.Num());
