@@ -451,7 +451,8 @@ void MemoryFile::EnsureCommitted(const DetouredHandle& handle, u64 size)
 		if (!isLocalOnly)
 		{
 			toCommit = AlignUp(toCommit, u64(commitStepSize));
-			Rpc_CommitSharedMemory(memoryView, g_sharedMemoryAllocator, memoryHandle, toCommit);
+			if (!Rpc_CommitSharedMemory(memoryView, g_sharedMemoryAllocator, memoryHandle, toCommit))
+				FatalError(1347, L"Host is out of shared memory, failed to commit %llu bytes for %ls. CommittedSize: %llu RequestedSize: %llu", toCommit, HandleToName(handle), committedSize, size);
 		}
 		else
 		{

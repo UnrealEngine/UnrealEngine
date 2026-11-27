@@ -57,7 +57,7 @@ namespace uba
 		#undef UBA_PROCESS_MESSAGE
 	};
 
-	inline constexpr u32 ProcessMessageVersion = 1365;
+	inline constexpr u32 ProcessMessageVersion = 1366;
 
 	inline constexpr u32 UserInfoMaxSize = 32 * 1024;
 	enum class UserInfoResult : u8 { NotFound, Found, TooLarge, Error };

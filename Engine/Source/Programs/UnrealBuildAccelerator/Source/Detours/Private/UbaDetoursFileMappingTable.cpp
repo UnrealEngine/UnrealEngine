@@ -497,10 +497,10 @@ namespace uba
 		return handle;
 	}
 
-	void Rpc_CommitSharedMemory(SharedMemoryView& view, SharedMemoryAllocatorHandle allocatorHandle, SharedMemoryHandle handle, u64 size)
+	bool Rpc_CommitSharedMemory(SharedMemoryView& view, SharedMemoryAllocatorHandle allocatorHandle, SharedMemoryHandle handle, u64 size)
 	{
 		if (!handle.IsValid())
-			return;
+			return true;
 		RPC_MESSAGE(CommitSharedMemory, commitSharedMemory)
 		writer.WriteU64(handle.ToU64());
 		writer.WriteU64(size);
@@ -508,7 +508,11 @@ namespace uba
 		u64 start = view.GetMappedSize();
 		view.AddRequestedMemory(allocatorHandle, reader);
 		RPC_MESSAGE_END
-		memset(view.GetMemory() + start, 0, view.GetMappedSize() - start);
+		u64 mappedSize = view.GetMappedSize();
+		if (mappedSize == start) // Host is out of shared memory
+			return false;
+		memset(view.GetMemory() + start, 0, mappedSize - start);
+		return true;
 	}
 
 	void Rpc_GetSharedMemory(SharedMemoryView& view, SharedMemoryAllocatorHandle allocatorHandle, u8* allocatorMem, SharedMemoryHandle handle, u64 offset, u64 size, const tchar* hint, SharedMemoryMapType type)

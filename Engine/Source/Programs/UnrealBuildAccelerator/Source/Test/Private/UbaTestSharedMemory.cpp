@@ -115,6 +115,132 @@ namespace uba
 		return true;
 	}
 
+	UBA_TEST(SharedMemory, ExhaustedCapacity)
+	{
+		TrackSystemUsage tsu(logger);
+		FileMappingBackend backend;
+
+		constexpr u64 MB = 1024 * 1024;
+		constexpr u64 Block = 16 * MB; // Large enough to not be gathered from holes while there is address space left
+
+		auto readSlices = [&](SharedMemoryAllocator& mem, SharedMemoryHandle handle, Vector<u64>& out)
+			{
+				StackBinaryWriter<256> writer;
+				mem.WriteViewSlices(writer, handle);
+				BinaryReader reader(writer.GetData(), 0, writer.GetPosition());
+				out.resize(reader.ReadU32() * 2);
+				for (u64& v : out)
+					v = reader.Read7BitEncoded();
+			};
+
+		// A free block at the end of the address space only needs the difference committed
+		{
+			SharedMemoryAllocator mem(logger, backend);
+			CHECK_TRUE(mem.Init(4 * Block, Block));
+			SharedMemoryHandle handles[3];
+			for (auto& h : handles)
+			{
+				h = mem.CreateHandle(logger, TC("Fill"));
+				mem.ExtendMemory(h, Block, TC("Fill"), false);
+			}
+			mem.CloseHandle(logger, handles[2], TC("Fill"));
+
+			SharedMemoryHandle large = mem.CreateHandle(logger, TC("Large"));
+			mem.ExtendMemory(large, 2 * Block, TC("Large"), false);
+			Vector<u64> slices;
+			readSlices(mem, large, slices);
+			CHECK_TRUE(slices.size() == 2 && slices[0] == 2 * Block && slices[1] == 2 * Block);
+
+			mem.CloseHandle(logger, large, TC("Large"));
+			mem.CloseHandle(logger, handles[1], TC("Fill"));
+			mem.CloseHandle(logger, handles[0], TC("Fill"));
+		}
+
+		// A request that does not fit in the address space left is assembled from the rest of it plus free blocks
+		{
+			SharedMemoryAllocator mem(logger, backend);
+			CHECK_TRUE(mem.Init(4 * Block, Block));
+			SharedMemoryHandle handles[3];
+			for (auto& h : handles)
+			{
+				h = mem.CreateHandle(logger, TC("Fill"));
+				mem.ExtendMemory(h, Block, TC("Fill"), false);
+			}
+			mem.CloseHandle(logger, handles[0], TC("Fill"));
+
+			SharedMemoryHandle large = mem.CreateHandle(logger, TC("Large"));
+			mem.ExtendMemory(large, 2 * Block, TC("Large"), false);
+			Vector<u64> slices;
+			readSlices(mem, large, slices);
+			CHECK_TRUE(slices.size() == 4);
+			CHECK_TRUE(slices[0] == 3 * Block && slices[1] == Block);
+			CHECK_TRUE(slices[2] == 0 && slices[3] == Block);
+
+			// Address space is used up, so the next one comes from free blocks only
+			mem.CloseHandle(logger, large, TC("Large"));
+			SharedMemoryHandle large2 = mem.CreateHandle(logger, TC("Large2"));
+			mem.ExtendMemory(large2, 2 * Block, TC("Large2"), false);
+			readSlices(mem, large2, slices);
+			CHECK_TRUE(slices.size() == 4);
+			CHECK_TRUE(slices[0] == 3 * Block && slices[1] == Block);
+			CHECK_TRUE(slices[2] == 0 && slices[3] == Block);
+
+			mem.CloseHandle(logger, large2, TC("Large2"));
+			mem.CloseHandle(logger, handles[2], TC("Fill"));
+			mem.CloseHandle(logger, handles[1], TC("Fill"));
+		}
+
+		// An extend that can't be satisfied fails without changing the handle, and works once memory is freed
+		{
+			SharedMemoryAllocator mem(logger, backend);
+			CHECK_TRUE(mem.Init(4 * Block, Block));
+			SharedMemoryHandle handles[4];
+			for (auto& h : handles)
+			{
+				h = mem.CreateHandle(logger, TC("Fill"));
+				mem.ExtendMemory(h, Block, TC("Fill"), false);
+			}
+			mem.CloseHandle(logger, handles[1], TC("Fill"));
+
+			Vector<u64> slices;
+			{
+				// Takes the free block after the last slice before failing
+				StackBinaryWriter<256> writer;
+				CHECK_TRUE(!mem.ExtendMemory(writer, handles[0], 2 * Block, TC("Grow"), false));
+				CHECK_TRUE(writer.GetPosition() == 0);
+				CHECK_TRUE(mem.GetUsed() == 3 * Block);
+				readSlices(mem, handles[0], slices);
+				CHECK_TRUE(slices.size() == 2 && slices[0] == 0 && slices[1] == Block);
+			}
+			{
+				// Takes the free block as a new slice before failing
+				StackBinaryWriter<256> writer;
+				CHECK_TRUE(!mem.ExtendMemory(writer, handles[2], 2 * Block, TC("Grow"), false));
+				CHECK_TRUE(writer.GetPosition() == 0);
+				CHECK_TRUE(mem.GetUsed() == 3 * Block);
+				readSlices(mem, handles[2], slices);
+				CHECK_TRUE(slices.size() == 2 && slices[0] == 2 * Block && slices[1] == Block);
+			}
+
+			mem.CloseHandle(logger, handles[3], TC("Fill"));
+			{
+				StackBinaryWriter<256> writer;
+				CHECK_TRUE(mem.ExtendMemory(writer, handles[0], 2 * Block, TC("Grow"), false));
+				BinaryReader reader(writer.GetData(), 0, writer.GetPosition());
+				CHECK_TRUE(reader.ReadU32() == 2);
+				CHECK_TRUE(reader.Read7BitEncoded() == Block && reader.Read7BitEncoded() == Block);
+				CHECK_TRUE(reader.Read7BitEncoded() == 3 * Block && reader.Read7BitEncoded() == Block);
+				readSlices(mem, handles[0], slices);
+				CHECK_TRUE(slices.size() == 4 && slices[0] == 0 && slices[1] == 2 * Block && slices[2] == 3 * Block && slices[3] == Block);
+			}
+
+			mem.CloseHandle(logger, handles[2], TC("Fill"));
+			mem.CloseHandle(logger, handles[0], TC("Fill"));
+		}
+
+		return true;
+	}
+
 	UBA_TEST(SharedMemory, IsFileBacked)
 	{
 		TrackSystemUsage tsu(logger);

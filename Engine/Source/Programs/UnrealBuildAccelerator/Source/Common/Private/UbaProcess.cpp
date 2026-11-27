@@ -2251,7 +2251,7 @@ namespace uba
 		SharedMemoryHandle h = m_session.m_sharedMemory.CreateHandle(m_session.m_logger, hint.data);
 		writer.Write7BitEncoded(h.ToU64());
 		if (initialSize)
-			m_session.m_sharedMemory.ExtendMemory(writer, h, initialSize, TC("HandleCreate"), false); // memset happens in detoured process
+			WriteExtendedSharedMemory(writer, h, initialSize, TC("HandleCreate"));
 
 		SCOPED_FUTEX(m_shared.writtenFilesLock, lock);
 		m_shared.sharedMemoryHandles.insert(h);
@@ -2262,8 +2262,23 @@ namespace uba
 	{
 		SharedMemoryHandle h = SharedMemoryHandle::FromU64(reader.ReadU64());
 		u64 size = reader.ReadU64();
-		m_session.m_sharedMemory.ExtendMemory(writer, h, size, TC("HandleCommit"), false); // memset happens in detoured process
+		WriteExtendedSharedMemory(writer, h, size, TC("HandleCommit"));
 		return true;
+	}
+
+	void ProcessImpl::WriteExtendedSharedMemory(BinaryWriter& writer, SharedMemoryHandle h, u64 size, const tchar* hint)
+	{
+		// memset happens in detoured process
+		SharedMemoryAllocator& mem = m_session.m_sharedMemory;
+		if (mem.ExtendMemory(writer, h, size, hint, false))
+			return;
+
+		// Address space is exhausted. Free unused file mappings now instead of after the gc delay and retry once.
+		// If that is not enough only this process fails, so the session survives and can still write its trace
+		if (m_session.GcFileMappings(true) && mem.ExtendMemory(writer, h, size, hint, false))
+			return;
+		m_session.m_logger.Error(TC("Out of shared memory address space committing %llu bytes (Capacity: %llu, Used: %llu)"), size, mem.GetCapacity(), mem.GetUsed());
+		writer.WriteU32(0); // No slices tells the detoured process the commit failed
 	}
 
 	bool ProcessImpl::HandleGetSharedMemory(BinaryReader& reader, BinaryWriter& writer)

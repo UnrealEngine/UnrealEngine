@@ -102,6 +102,7 @@ namespace uba
 		#define UBA_PROCESS_MESSAGE(M) bool Handle##M(BinaryReader& reader, BinaryWriter& writer);
 		UBA_PROCESS_MESSAGES
 		#undef UBA_PROCESS_MESSAGE
+		void WriteExtendedSharedMemory(BinaryWriter& writer, SharedMemoryHandle h, u64 size, const tchar* hint);
 		bool WriteCreateProcessResponse(ProcessHandle h, BinaryWriter& writer, bool isChild);
 
 		#if PLATFORM_WINDOWS

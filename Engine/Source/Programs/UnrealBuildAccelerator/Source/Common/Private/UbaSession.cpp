@@ -1160,44 +1160,50 @@ namespace uba
 	void Session::ThreadGcFileMappings()
 	{
 		while (!m_fileMappingGcDone.IsSet(1000))
+			GcFileMappings(false);
+	}
+
+	bool Session::GcFileMappings(bool force)
+	{
+		bool freed = false;
+		u64 now = GetTime();
+		SCOPED_FUTEX(m_fileMappingsThatCanBeFreedLock, lock);
+
+		for (auto i=m_fileMappingsThatCanBeFreed.begin(), e=m_fileMappingsThatCanBeFreed.end(); i!=e;)
 		{
-			u64 now = GetTime();
-			SCOPED_FUTEX(m_fileMappingsThatCanBeFreedLock, lock);
+			auto inc = MakeGuard([&]() { ++i;  });
+			if (!force && i->second > now)
+				continue;
 
-			for (auto i=m_fileMappingsThatCanBeFreed.begin(), e=m_fileMappingsThatCanBeFreed.end(); i!=e;)
+			SCOPED_FUTEX(m_fileMappingTableLookupLock, lookupLock);
+			auto findIt = m_fileMappingTableLookup.find(i->first);
+			UBA_ASSERT(findIt != m_fileMappingTableLookup.end());
+			FileMappingEntry& entry = findIt->second;
+			lookupLock.Leave();
+
+			SCOPED_FUTEX(entry.lock, entryLock);
+			if (entry.refCount)
+				continue;
+
+			if (entry.memoryHandle.IsValid() && entry.canBeFreed)
 			{
-				auto inc = MakeGuard([&]() { ++i;  });
-				if (i->second > now)
-					continue;
-
-				SCOPED_FUTEX(m_fileMappingTableLookupLock, lookupLock);
-				auto findIt = m_fileMappingTableLookup.find(i->first);
-				UBA_ASSERT(findIt != m_fileMappingTableLookup.end());
-				FileMappingEntry& entry = findIt->second;
-				lookupLock.Leave();
-
-				SCOPED_FUTEX(entry.lock, entryLock);
-				if (entry.refCount)
-					continue;
-
-				if (entry.memoryHandle.IsValid() && entry.canBeFreed)
+				// There is a chance something might be evicted and re-added in between and when reloaded, loaded into non-freeable memory
+				if (entry.canBeFreed)
 				{
-					// There is a chance something might be evicted and re-added in between and when reloaded, loaded into non-freeable memory
-					if (entry.canBeFreed)
-					{
-						m_sharedMemory.CloseHandle(m_logger, entry.memoryHandle, TC("GarbageCollect"));
-						--m_independentMappingActive;
-						entry.handled = false;
-						entry.memoryHandle = {};
-					}
+					m_sharedMemory.CloseHandle(m_logger, entry.memoryHandle, TC("GarbageCollect"));
+					--m_independentMappingActive;
+					entry.handled = false;
+					entry.memoryHandle = {};
+					freed = true;
 				}
-
-				inc.Cancel();
-
-				i = m_fileMappingsThatCanBeFreed.erase(i);
-				e = m_fileMappingsThatCanBeFreed.end();
 			}
+
+			inc.Cancel();
+
+			i = m_fileMappingsThatCanBeFreed.erase(i);
+			e = m_fileMappingsThatCanBeFreed.end();
 		}
+		return freed;
 	}
 
 	bool Session::PopulateOverlayFiles(DirectoryTableOverlay& overlay, StringView overlayFiles)
@@ -3294,20 +3300,26 @@ namespace uba
 				auto wf = shared.writtenFiles.find(fileNameKey);
 				if (wf != shared.writtenFiles.end() && !wf->second.backedName.empty())
 					out.fileName.Append(wf->second.backedName);
-				else if (fileName.StartsWith(shared.m_tempPath) && (IsWindows || !process.m_startInfo.rules->KeepTempOutputFile(fileName)))
-				{
-					out.fileName.Append(shared.m_tempPath);
-					if constexpr (IsWindows)
-						out.fileName.Append(KeyToString(fileNameKey));
-					else
-						out.fileName.AppendValue(wantsOnCloseId);
-				}
 				else
 				{
-					// A replacement needs its own backing even while the unlinked inode is open.
-					Guid g;
-					CreateGuid(g);
-					out.fileName.Append(m_sessionOutputDir).Append(GuidToString(g).data);
+					bool useTempPath = fileName.StartsWith(shared.m_tempPath);
+					if constexpr (!IsWindows)
+						useTempPath = useTempPath && !process.m_startInfo.rules->KeepTempOutputFile(fileName);
+					if (useTempPath)
+					{
+						out.fileName.Append(shared.m_tempPath);
+						if constexpr (IsWindows)
+							out.fileName.Append(KeyToString(fileNameKey));
+						else
+							out.fileName.AppendValue(wantsOnCloseId);
+					}
+					else
+					{
+						// A replacement needs its own backing even while the unlinked inode is open.
+						Guid g;
+						CreateGuid(g);
+						out.fileName.Append(m_sessionOutputDir).Append(GuidToString(g).data);
+					}
 				}
 				if (open != shared.openOutputs.end())
 					open->second.backing = out.fileName.data;
@@ -3509,7 +3521,10 @@ namespace uba
 		// open→unlink→close pattern (GNU tac mkstemp+unlink): an entry in deletedFiles here means unlink fired AFTER our open.
 		// Treat the close as a delete — skip writtenFile registration, let the trailing overlay branch record the delete.
 		bool unlinkedWhileOpen = false;
-		if ((IsWindows || !m_runningRemote) && !msg.deleteOnClose && msg.newName.IsEmpty())
+		bool checkUnlinked = !m_runningRemote;
+		if constexpr (IsWindows)
+			checkUnlinked = true;
+		if (checkUnlinked && !msg.deleteOnClose && msg.newName.IsEmpty())
 		{
 			OverlayEditScope scope(shared.overlay);
 			auto delIt = shared.deletedFiles.find(activeFile.name.c_str());

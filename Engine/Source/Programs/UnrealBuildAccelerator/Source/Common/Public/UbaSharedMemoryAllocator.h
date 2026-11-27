@@ -65,7 +65,7 @@ namespace uba
 		void ClearHandle(SharedMemoryHandle handle);
 		void CloseHandle(Logger& logger, SharedMemoryHandle handle, const tchar* hint);
 
-		void ExtendMemory(BinaryWriter& out, SharedMemoryHandle handle, u64 size, const tchar* hint = TC(""), bool zeroMemory = true);
+		bool ExtendMemory(BinaryWriter& out, SharedMemoryHandle handle, u64 size, const tchar* hint = TC(""), bool zeroMemory = true); // Returns false and writes nothing when the address space is exhausted. The other overloads assert
 		void ExtendMemory(SharedMemoryHandle handle, u64 size, const tchar* hint = TC(""), bool zeroMemory = true);
 		void ExtendMemory(SharedMemoryView& view, SharedMemoryHandle handle, u64 size, const tchar* hint = TC(""), bool zeroMemory = true);
 		void TrimMemory(SharedMemoryHandle handle, u64 usedSize);
@@ -110,7 +110,7 @@ namespace uba
 
 		InternalHandle& GetHandle(SharedMemoryHandle h);
 		void ReleaseHandle(SharedMemoryHandle h);
-		void ExtendHandle(InternalHandle& handle, u64 size, const tchar* hint, bool zeroMemory);
+		bool ExtendHandle(InternalHandle& handle, u64 size, const tchar* hint, bool zeroMemory, bool canFail);
 		void ClearHandle(InternalHandle& handle);
 		Slice AllocateNoLock(u64 desiredSize, u64 preferredOffset, bool allowSmaller, const tchar* hint);
 		void FreeNoLock(Slice slice);

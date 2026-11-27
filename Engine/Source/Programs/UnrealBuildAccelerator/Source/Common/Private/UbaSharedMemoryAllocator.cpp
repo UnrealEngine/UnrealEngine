@@ -334,7 +334,7 @@ namespace uba
 		ReleaseHandle(handle);
 	}
 
-	void SharedMemoryAllocator::ExtendMemory(BinaryWriter& out, SharedMemoryHandle handle, u64 size, const tchar* hint, bool zeroMemory)
+	bool SharedMemoryAllocator::ExtendMemory(BinaryWriter& out, SharedMemoryHandle handle, u64 size, const tchar* hint, bool zeroMemory)
 	{
 		UBA_ASSERT(handle.internalHandle);
 		auto& h = GetHandle(handle);
@@ -344,7 +344,8 @@ namespace uba
 
 		u32 sliceCount = u32(slices.size());
 		u64 lastSliceSize = sliceCount ? slices.back().size : 0;
-		ExtendHandle(h, size, hint, zeroMemory);
+		if (!ExtendHandle(h, size, hint, zeroMemory, true))
+			return false;
 		u32 newCount = u32(slices.size());
 		bool extendedLastSlice = sliceCount && slices[sliceCount - 1].size != lastSliceSize;
 
@@ -360,6 +361,7 @@ namespace uba
 			out.Write7BitEncoded(slices[i].offset);
 			out.Write7BitEncoded(slices[i].size);
 		}
+		return true;
 	}
 
 	void SharedMemoryAllocator::ExtendMemory(SharedMemoryHandle handle, u64 size, const tchar* hint, bool zeroMemory)
@@ -368,7 +370,7 @@ namespace uba
 		UBA_ASSERT(handle.internalHandle);
 		auto& h = GetHandle(handle);
 		UBA_REF_COUNT(ExtendMemory);
-		ExtendHandle(h, size, hint, zeroMemory);
+		ExtendHandle(h, size, hint, zeroMemory, false);
 	}
 
 	void SharedMemoryAllocator::ExtendMemory(SharedMemoryView& view, SharedMemoryHandle handle, u64 size, const tchar* hint, bool zeroMemory)
@@ -380,7 +382,7 @@ namespace uba
 		auto& slices = h.slices;
 		u32 sliceCount = u32(slices.size());
 		u64 lastSliceSize = sliceCount ? slices.back().size : 0;
-		ExtendHandle(h, size, hint, zeroMemory);
+		ExtendHandle(h, size, hint, zeroMemory, false);
 
 		view.m_trackBackendIo = m_trackBackendIo;
 		if (sliceCount && slices[sliceCount - 1].size != lastSliceSize)
@@ -930,13 +932,14 @@ namespace uba
 		--m_handleCount;
 	}
 
-	void SharedMemoryAllocator::ExtendHandle(InternalHandle& handle, u64 size, const tchar* hint, bool zeroMemory)
+	bool SharedMemoryAllocator::ExtendHandle(InternalHandle& handle, u64 size, const tchar* hint, bool zeroMemory, bool canFail)
 	{
 		size = AlignUp(size, PageSize);
 		u64 left = size;
 		// Large writes such as PCH files are consumed in similarly large blocks later. Do not
 		// assemble those extensions from unrelated small holes; that turns every compression
 		// block into a gather. Small allocations still use the aggressive best-fit fallback.
+		// Large ones are only gathered once the address space is exhausted.
 		constexpr u64 ContiguousAllocationThreshold = 8ull * 1024 * 1024;
 		bool allowSmaller = size < ContiguousAllocationThreshold;
 
@@ -957,6 +960,23 @@ namespace uba
 			// contiguous without reserving any memory exclusively for it.
 			u64 preferredOffset = slices.empty() ? InvalidValue : slices.back().offset + slices.back().size;
 			Slice slice = AllocateNoLock(left, preferredOffset, allowSmaller, hint);
+			if (!slice.size)
+			{
+				UBA_SHIPPING_ASSERTF(canFail, TC("Not enough space in capacity for commit (Capacity: %llu, Reserved: %llu, Committed: %llu, Used: %llu, Requested: %llu, Left: %llu, %s)"), m_capacity, m_reserved, m_committed, u64(m_used), size, left, hint);
+				// Out of address space. Give back what this call took so the handle is unchanged and the caller can free memory and retry
+				for (u32 i = sliceCount, e = u32(slices.size()); i != e; ++i)
+					FreeNoLock(slices[i]);
+				slices.resize(sliceCount);
+				if (sliceCount && slices.back().size != lastSliceSize)
+				{
+					FreeNoLock({ slices.back().offset + lastSliceSize, slices.back().size - lastSliceSize });
+					slices.back().size = lastSliceSize;
+				}
+				#if UBA_TRACK_SHARED_MEMORY_ALLOCATIONS
+				handle.committed -= size;
+				#endif
+				return false;
+			}
 			// All slices reference the allocator's permanent mapping, so adjacent backing
 			// ranges can remain one logical slice regardless of how they were allocated.
 			if (slice.offset == preferredOffset)
@@ -977,6 +997,7 @@ namespace uba
 			for (u32 i = sliceCount, e = u32(slices.size()); i != e; ++i)
 				ZeroMemory(m_memory + slices[i].offset, slices[i].size);
 		}
+		return true;
 	}
 
 	void SharedMemoryAllocator::ClearHandle(InternalHandle& handle)
@@ -1041,9 +1062,31 @@ namespace uba
 			}
 
 			UBA_ASSERT(m_memory);
-			// No block is big enough, create new one
-			u64 toCommit = Min(AlignUp(desiredSize, m_commitStepSize), m_capacity);
-			UBA_SHIPPING_ASSERTF(m_reserved + toCommit <= m_capacity, TC("Not enough space in capacity for commit (Capacity: %llu, Reserved: %llu Requested: %llu, %s)"), m_capacity, m_reserved, toCommit, hint);
+			// No block is big enough, create new one. A free block ending at m_reserved is coalesced below, so only the difference needs to be committed
+			u64 tailFree = 0;
+			if (!isEmpty)
+			{
+				auto lastIt = m_freeMemory.rbegin();
+				if (lastIt->first + lastIt->second == m_reserved)
+					tailFree = lastIt->second;
+			}
+			u64 toCommit = Min(AlignUp(desiredSize - tailFree, m_commitStepSize), m_capacity);
+			if (m_reserved + toCommit > m_capacity)
+			{
+				// Address space can't fit the request in one block. Hand out the rest of the address space and then the largest free blocks, ExtendHandle loops until the request is covered
+				if (m_reserved == m_capacity && !isEmpty)
+				{
+					u64 offset = it->offset;
+					u64 size = it->size;
+					m_freeMemoryBySize.erase(it);
+					m_freeMemory.erase(offset);
+					m_used += size;
+					return { offset, size };
+				}
+				if (m_reserved == m_capacity)
+					return { 0, 0 };
+				toCommit = m_capacity - m_reserved;
+			}
 			if (m_tempFile == InvalidFileHandle)
 			{
 				bool res;
