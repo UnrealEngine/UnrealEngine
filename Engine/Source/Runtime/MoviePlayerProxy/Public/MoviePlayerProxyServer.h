@@ -33,6 +33,6 @@ public:
 	virtual bool IsMovieHandBackFrame() const { return false; }
 
 	/** Return once nothing the loading thread started before the pause is still running. Commands it already queued still need the caller's flush. Game thread only. */
-	virtual void WaitForRenderingPausedForViewportResize() {}
+	virtual void WaitForRenderingSuspended() {}
 };
 

@@ -966,7 +966,7 @@ void FDefaultGameMoviePlayer::SetIsSlateThreadAllowed(bool bInIsSlateThreadAllow
 	}
 }
 
-void FDefaultGameMoviePlayer::WaitForRenderingPausedForViewportResize()
+void FDefaultGameMoviePlayer::WaitForRenderingSuspended()
 {
 	check(IsInGameThread());
 
@@ -985,7 +985,7 @@ void FDefaultGameMoviePlayer::WaitForRenderingPausedForViewportResize()
 
 	if (bWaited)
 	{
-		UE_LOGF(LogMoviePlayer, Verbose, "Viewport resize waited for the movie's loading thread to finish its draw. frame=%llu", (unsigned long long)GFrameCounter);
+		UE_LOGF(LogMoviePlayer, Verbose, "Suspending rendering waited for the movie's loading thread to finish its draw. frame=%llu", (unsigned long long)GFrameCounter);
 	}
 }
 
@@ -996,11 +996,11 @@ void FDefaultGameMoviePlayer::Tick( FRHICommandListImmediate& RHICmdList, float 
 	{
 		FScopeLock SyncMechanismLock(&SyncMechanismCriticalSection);
 
-		if (SyncMechanism && FMoviePlayerProxy::IsRenderingSuspendedForViewportResize())
+		if (SyncMechanism && FMoviePlayerProxy::IsRenderingSuspended())
 		{
-			// The streamer tick and EndFrame use the RHI mid-resize, but a teardown inside the resize still waits on this ack.
+			// The streamer tick and EndFrame must not use the RHI while rendering is suspended (mid-resize, or while the RHI is suspended), but a teardown while suspended still waits on this ack.
 			SyncMechanism->ResetSlateDrawPassEnqueued();
-			UE_LOGF(LogMoviePlayer, Verbose, "Viewport resize pause: the render tick skipped the movie's streamer tick and EndFrame. frame=%u", GFrameNumberRenderThread);
+			UE_LOGF(LogMoviePlayer, Verbose, "Rendering suspended: the render tick skipped the movie's streamer tick and EndFrame. frame=%u", GFrameNumberRenderThread);
 		}
 		else if (SyncMechanism)
 		{

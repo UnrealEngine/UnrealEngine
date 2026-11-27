@@ -221,10 +221,10 @@ void FSlateLoadingSynchronizationMechanism::SlateThreadRunMainLoop()
 			// Tick engine stuff.
 			if (MovieStreamer.IsValid())
 			{
-				// Raised before the pause check, so a resize either sees it and waits or this thread sees the pause.
+				// Raised before the suspend check, so SuspendRendering either sees it and waits or this thread sees the suspend.
 				bStreamerTickInFlight = true;
 
-				if (!FMoviePlayerProxy::IsRenderingSuspendedForViewportResize())
+				if (!FMoviePlayerProxy::IsRenderingSuspended())
 				{
 					MovieStreamer->TickPreEngine();
 					MovieStreamer->TickPostEngine();
@@ -243,8 +243,8 @@ void FSlateLoadingSynchronizationMechanism::SlateThreadRunMainLoop()
 			FScopeLock ScopeLock(MainSlateRenderer->GetResourceCriticalSection());
 			FScopeLock RenderCycleLock(&RenderCycleCS);
 
-			// No pass is flagged while paused, so a teardown inside the resize has nothing to wait on.
-			if (!FMoviePlayerProxy::IsRenderingSuspendedForViewportResize())
+			// No pass is flagged while suspended, so a teardown while suspended has nothing to wait on.
+			if (!FMoviePlayerProxy::IsRenderingSuspended())
 			{
 				// Opt-in behavior (MoviePlayer.FrameExactLoadingThread): the movie moves on exactly once right before each draw, so every picture is shown once. Otherwise the render thread ticks it whenever it gets to it, which can land before or after the draw and drop or repeat a picture.
 				if (IsFrameExactLoadingThread())

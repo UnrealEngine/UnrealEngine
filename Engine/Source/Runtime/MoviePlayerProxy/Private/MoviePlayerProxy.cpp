@@ -7,7 +7,7 @@
 IMPLEMENT_MODULE(FDefaultModuleImpl, MoviePlayerProxy);
 
 IMoviePlayerProxyServer* FMoviePlayerProxy::Server = nullptr;
-std::atomic<int32> FMoviePlayerProxy::ViewportResizeSuspendCount(0);
+std::atomic<int32> FMoviePlayerProxy::SuspendCount(0);
 
 void FMoviePlayerProxy::BlockingStarted()
 {
@@ -60,29 +60,29 @@ bool FMoviePlayerProxy::IsMovieHandBackFrame()
 	return (Server != nullptr) ? Server->IsMovieHandBackFrame() : false;
 }
 
-void FMoviePlayerProxy::SuspendRenderingForViewportResize()
+void FMoviePlayerProxy::SuspendRendering()
 {
 	check(IsInGameThread());
 
 	// Raised before the wait, so any draw or streamer tick that starts after this sees the pause.
-	ViewportResizeSuspendCount.fetch_add(1);
+	SuspendCount.fetch_add(1);
 
 	if (Server != nullptr)
 	{
-		Server->WaitForRenderingPausedForViewportResize();
+		Server->WaitForRenderingSuspended();
 	}
 }
 
-void FMoviePlayerProxy::ResumeRenderingAfterViewportResize()
+void FMoviePlayerProxy::ResumeRendering()
 {
 	check(IsInGameThread());
 
-	verify(ViewportResizeSuspendCount.fetch_sub(1) > 0);
+	verify(SuspendCount.fetch_sub(1) > 0);
 }
 
-bool FMoviePlayerProxy::IsRenderingSuspendedForViewportResize()
+bool FMoviePlayerProxy::IsRenderingSuspended()
 {
-	return ViewportResizeSuspendCount.load() > 0;
+	return SuspendCount.load() > 0;
 }
 
 void FMoviePlayerProxy::RegisterServer(IMoviePlayerProxyServer* InServer)

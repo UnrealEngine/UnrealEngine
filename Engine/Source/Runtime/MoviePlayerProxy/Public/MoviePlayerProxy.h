@@ -41,11 +41,11 @@ public:
 	/** True on the frame the movie hands the screen back to the game after the game drew underneath it (MoviePlayer.DetachedHoldExtraFrames), so that frame shows the game picture. */
 	static MOVIEPLAYERPROXY_API bool IsMovieHandBackFrame();
 
-	/** A movie presenting while the game thread runs could otherwise draw into a backbuffer mid-resize. Game thread only, nests, pair with Resume. */
-	static MOVIEPLAYERPROXY_API void SuspendRenderingForViewportResize();
-	static MOVIEPLAYERPROXY_API void ResumeRenderingAfterViewportResize();
+	/** Stops the movie's loading thread drawing and waits for a draw in flight, e.g. so it can't draw into a backbuffer mid-resize or present while the RHI is suspended. Game thread only, nests, pair with ResumeRendering. */
+	static MOVIEPLAYERPROXY_API void SuspendRendering();
+	static MOVIEPLAYERPROXY_API void ResumeRendering();
 	/** Any thread. */
-	static MOVIEPLAYERPROXY_API bool IsRenderingSuspendedForViewportResize();
+	static MOVIEPLAYERPROXY_API bool IsRenderingSuspended();
 
 	/** Call this to hook up a server. */
 	static MOVIEPLAYERPROXY_API void RegisterServer(IMoviePlayerProxyServer* InServer);
@@ -57,7 +57,7 @@ private:
 	static IMoviePlayerProxyServer* Server;
 
 	/** Kept here rather than in the server, so a resume pairs its suspend even if a server registers or unregisters in between. */
-	static std::atomic<int32> ViewportResizeSuspendCount;
+	static std::atomic<int32> SuspendCount;
 };
 
 /**

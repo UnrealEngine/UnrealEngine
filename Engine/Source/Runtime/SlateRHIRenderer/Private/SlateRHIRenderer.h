@@ -216,7 +216,16 @@ private:
 	TArray<FSceneInterface*> ActiveScenes;
 	int32 CurrentSceneIndex = -1;
 	FDelegateHandle SceneRemovedHandle;
-	
+
+	/** While the RHI is suspended, the slate loading threads (preload screen, movie player) must not queue presents. */
+	void OnApplicationWillEnterBackground();
+	void OnApplicationHasEnteredForeground();
+	FDelegateHandle WillEnterBackgroundHandle;
+	FDelegateHandle HasEnteredForegroundHandle;
+
+	/** Set while the loading threads are suspended for an RHI suspend: the preload screen's rendering state to restore. */
+	TOptional<bool> PreLoadRenderingEnabledBeforeRHISuspend;
+
 	/** Version that increments when it is okay to clean up older cached resources */
 	uint32 ResourceVersion = 0;
 

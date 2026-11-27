@@ -232,6 +232,16 @@ void FPreLoadScreenSlateSynchMechanism::RunMainLoop_SlateThread()
 
 		if (IsSlateMainLoopRunning_AnyThread())
 		{
+			// Take the Slate resource lock before RenderCycleCS. The game thread can hold the resource lock (e.g. while drawing
+			// viewports) and then wait for RenderCycleCS (FPreLoadScreenManager::SuspendRendering), so the opposite order can
+			// deadlock. DrawWindow takes the resource lock again, which is fine as it's recursive.
+			FSlateRenderer* MainSlateRenderer = FSlateApplication::IsInitialized() ? FSlateApplication::Get().GetRenderer() : nullptr;
+			FCriticalSection* ResourceCS = MainSlateRenderer ? MainSlateRenderer->GetResourceCriticalSection() : nullptr;
+			if (ResourceCS)
+			{
+				ResourceCS->Lock();
+			}
+
 			FScopeLock RenderCycleLock(&RenderCycleCS);
 
 			bool bRenderCommandEnqeued = false;
@@ -260,6 +270,12 @@ void FPreLoadScreenSlateSynchMechanism::RunMainLoop_SlateThread()
 						}
 					);
 				}
+			}
+
+			// Don't hold the resource lock while waiting for the render thread.
+			if (ResourceCS)
+			{
+				ResourceCS->Unlock();
 			}
 
 			if (bRenderCommandEnqeued)

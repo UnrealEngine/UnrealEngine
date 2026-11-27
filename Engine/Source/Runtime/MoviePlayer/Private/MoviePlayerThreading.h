@@ -52,7 +52,7 @@ public:
 	/** The main loop could not be initialized */
 	void SlateThreadInitFailed();
 
-	/** Never blocks, so a resize waiting on it can keep pumping messages between tries. */
+	/** Never blocks, so a caller suspending rendering can keep pumping messages between tries. */
 	bool IsLoadingThreadIdle();
 
 private:

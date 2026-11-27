@@ -13,6 +13,7 @@ static TAutoConsoleVariable<int32> CVarSlateForceNonSharedPostRenderTargets(
 	TEXT("When set to 1, the Slate post render targets are (re)allocated with bGPUSharedFlag off. Shared textures cannot be fast cleared reliably on some platforms."),
 	ECVF_Default);
 
+#include "Misc/CoreDelegates.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
 #include "Modules/ModuleManager.h"
@@ -567,10 +568,10 @@ void FSlateViewportInfo::ResizeViewport(FIntPoint ExtentToResizeTo, bool bInFull
 	{
 		// FlushRenderingCommands below isn't enough on its own, since the preload screen's or movie player's slate
 		// loading thread can enqueue a draw against this viewport between the flush and the resize.
-		const bool bPreviousPreLoadRenderingEnabled = FPreLoadScreenManager::SuspendRenderingForViewportResize();
-		ON_SCOPE_EXIT{ FPreLoadScreenManager::ResumeRenderingAfterViewportResize(bPreviousPreLoadRenderingEnabled); };
-		FMoviePlayerProxy::SuspendRenderingForViewportResize();
-		ON_SCOPE_EXIT{ FMoviePlayerProxy::ResumeRenderingAfterViewportResize(); };
+		const bool bPreviousPreLoadRenderingEnabled = FPreLoadScreenManager::SuspendRendering();
+		ON_SCOPE_EXIT{ FPreLoadScreenManager::ResumeRendering(bPreviousPreLoadRenderingEnabled); };
+		FMoviePlayerProxy::SuspendRendering();
+		ON_SCOPE_EXIT{ FMoviePlayerProxy::ResumeRendering(); };
 
 		// Prevent the texture update logic to use the RHI while the viewport is resized. 
 		// This could happen if a streaming IO request completes and throws a callback.
@@ -723,6 +724,16 @@ bool FSlateRHIRenderer::Initialize()
 	{
 		SceneRemovedHandle = GetRendererModule().GetSceneRemovedEvent().AddRaw(this, &FSlateRHIRenderer::OnSceneRemoved);
 	}
+
+	if (!WillEnterBackgroundHandle.IsValid())
+	{
+		WillEnterBackgroundHandle = FCoreDelegates::ApplicationWillEnterBackgroundDelegate.AddRaw(this, &FSlateRHIRenderer::OnApplicationWillEnterBackground);
+	}
+
+	if (!HasEnteredForegroundHandle.IsValid())
+	{
+		HasEnteredForegroundHandle = FCoreDelegates::ApplicationHasEnteredForegroundDelegate.AddRaw(this, &FSlateRHIRenderer::OnApplicationHasEnteredForeground);
+	}
 	return true;
 }
 
@@ -733,6 +744,14 @@ void FSlateRHIRenderer::Destroy()
 		GetRendererModule().GetSceneRemovedEvent().Remove(SceneRemovedHandle);
 		SceneRemovedHandle.Reset();
 	}
+
+	FCoreDelegates::ApplicationWillEnterBackgroundDelegate.Remove(WillEnterBackgroundHandle);
+	WillEnterBackgroundHandle.Reset();
+	FCoreDelegates::ApplicationHasEnteredForegroundDelegate.Remove(HasEnteredForegroundHandle);
+	HasEnteredForegroundHandle.Reset();
+
+	// Don't leave the loading threads suspended if the renderer goes away during an RHI suspend.
+	OnApplicationHasEnteredForeground();
 
 	ResourceManager->ReleaseResources();
 	SlateFontServices->ReleaseResources();
@@ -760,6 +779,29 @@ void FSlateRHIRenderer::Destroy()
 
 	CurrentSceneIndex = -1;
 	ActiveScenes.Empty();
+}
+
+void FSlateRHIRenderer::OnApplicationWillEnterBackground()
+{
+	// Only on platforms that have begun suspending the RHI by now. The slate loading threads check RHIIsRenderingSuspended()
+	// before they draw, but a draw that already passed that check can still queue a present after the RHI's flush. Wait for
+	// such a draw here, as a viewport resize does, so the flush that suspends the RHI drains it.
+	if (GDynamicRHI && GDynamicRHI->RHIIsRenderingSuspended() && !PreLoadRenderingEnabledBeforeRHISuspend.IsSet())
+	{
+		PreLoadRenderingEnabledBeforeRHISuspend = FPreLoadScreenManager::SuspendRendering();
+		FMoviePlayerProxy::SuspendRendering();
+	}
+}
+
+void FSlateRHIRenderer::OnApplicationHasEnteredForeground()
+{
+	// Platforms that suspend the RHI broadcast this once it has resumed.
+	if (PreLoadRenderingEnabledBeforeRHISuspend.IsSet())
+	{
+		FMoviePlayerProxy::ResumeRendering();
+		FPreLoadScreenManager::ResumeRendering(*PreLoadRenderingEnabledBeforeRHISuspend);
+		PreLoadRenderingEnabledBeforeRHISuspend.Reset();
+	}
 }
 
 /** Returns a draw buffer that can be used by Slate windows to draw window elements */

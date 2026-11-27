@@ -531,7 +531,7 @@ void FPreLoadScreenManager::EnableRendering(bool bEnabled)
     bRenderingEnabled = bEnabled;
 }
 
-bool FPreLoadScreenManager::SuspendRenderingForViewportResize()
+bool FPreLoadScreenManager::SuspendRendering()
 {
 	check(IsInGameThread());
 
@@ -551,7 +551,7 @@ bool FPreLoadScreenManager::SuspendRenderingForViewportResize()
 	return bPreviousRenderingEnabled;
 }
 
-void FPreLoadScreenManager::ResumeRenderingAfterViewportResize(bool bPreviousRenderingEnabled)
+void FPreLoadScreenManager::ResumeRendering(bool bPreviousRenderingEnabled)
 {
 	check(IsInGameThread());
 
