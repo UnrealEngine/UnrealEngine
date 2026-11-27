@@ -28,6 +28,7 @@ using Xunit;
 
 namespace UnrealToolbox.Tests
 {
+	[Collection(AvaloniaDispatcherCollection.Name)]
 	public class FlightPlanParameterTests : IDisposable
 	{
 		[Theory]

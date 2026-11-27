@@ -18,6 +18,7 @@ using Xunit;
 
 namespace UnrealToolbox.Tests
 {
+	[Collection(AvaloniaDispatcherCollection.Name)]
 	public class ToolsWindowViewModelTests
 	{
 		sealed class FakeCatalogItem : IToolCatalogItem

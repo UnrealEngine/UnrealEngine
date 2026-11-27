@@ -28,6 +28,7 @@ namespace UnrealToolbox.Tests
 	/// lazy workspace enumeration the Workspace picker drives, and the manual refresh that re-queries on demand,
 	/// unaffected by the lazy load's once-only guard and limited to one query at a time.
 	/// </summary>
+	[Collection(AvaloniaDispatcherCollection.Name)]
 	public class DeployLegFormTests
 	{
 		/// <summary>A Perforce environment with exactly the variables a test declares; anything else reads as unset.</summary>

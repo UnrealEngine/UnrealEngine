@@ -17,6 +17,7 @@ using Xunit;
 
 namespace UnrealToolbox.Tests
 {
+	[Collection(AvaloniaDispatcherCollection.Name)]
 	public class JourneyBarstackTests
 	{
 		// FORT-1155365 attachment 4776125, copied unchanged.

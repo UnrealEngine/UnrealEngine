@@ -18,6 +18,7 @@ using Xunit;
 
 namespace UnrealToolbox.Tests
 {
+	[Collection(AvaloniaDispatcherCollection.Name)]
 	public class JourneyAttentionTests
 	{
 		const string Warning = "Low diskspace, holding SuperClean, free up 32.00 GBytes to resume";

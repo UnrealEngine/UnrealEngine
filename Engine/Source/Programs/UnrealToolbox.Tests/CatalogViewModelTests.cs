@@ -16,6 +16,7 @@ using Xunit;
 namespace UnrealToolbox.Tests
 {
 	/// <summary>Catalog reloads publish only the latest complete snapshot on the UI thread.</summary>
+	[Collection(AvaloniaDispatcherCollection.Name)]
 	public class CatalogViewModelTests
 	{
 		[AvaloniaFact]

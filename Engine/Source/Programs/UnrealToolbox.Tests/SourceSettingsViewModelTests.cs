@@ -13,6 +13,7 @@ using Xunit;
 
 namespace UnrealToolbox.Tests
 {
+	[Collection(AvaloniaDispatcherCollection.Name)]
 	public class SourceSettingsViewModelTests
 	{
 		[AvaloniaFact]

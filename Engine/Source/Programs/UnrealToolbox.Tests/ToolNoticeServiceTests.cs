@@ -21,6 +21,7 @@ using Xunit;
 
 namespace UnrealToolbox.Tests
 {
+	[Collection(AvaloniaDispatcherCollection.Name)]
 	public class ToolNoticeServiceTests : IDisposable
 	{
 		static readonly ToolSourceInfo s_source = new ToolSourceInfo(ToolSourceKind.External, "Test Marketplace");

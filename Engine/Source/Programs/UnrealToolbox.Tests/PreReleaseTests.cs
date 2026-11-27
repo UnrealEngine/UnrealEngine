@@ -25,6 +25,7 @@ using Xunit;
 
 namespace UnrealToolbox.Tests
 {
+	[Collection(AvaloniaDispatcherCollection.Name)]
 	public sealed class PreReleaseTests : IDisposable
 	{
 		readonly string _directory = Path.Combine(Path.GetTempPath(), "ToolboxPreReleaseTests", Guid.NewGuid().ToString("N"));

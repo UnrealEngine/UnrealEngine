@@ -24,6 +24,7 @@ namespace UnrealToolbox.Tests
 	/// <see cref="System.ComponentModel.INotifyPropertyChanged.PropertyChanged"/> for each
 	/// <c>[NotifyPropertyChangedFor]</c> dependent, so the derived bindings still update.
 	/// </summary>
+	[Collection(AvaloniaDispatcherCollection.Name)]
 	public class UnrealOnboardViewModelTests
 	{
 		[Fact]

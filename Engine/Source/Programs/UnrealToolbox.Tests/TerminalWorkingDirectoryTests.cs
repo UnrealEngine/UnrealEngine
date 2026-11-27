@@ -13,6 +13,7 @@ using TerminalTestItem = UnrealToolbox.Tests.ToolsWindowItemViewModelTests.FakeC
 
 namespace UnrealToolbox.Tests
 {
+	[Collection(AvaloniaDispatcherCollection.Name)]
 	public class TerminalWorkingDirectoryTests : IDisposable
 	{
 		readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("UnrealToolbox-TerminalDirectory-");

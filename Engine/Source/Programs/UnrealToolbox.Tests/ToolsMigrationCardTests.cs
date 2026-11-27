@@ -17,6 +17,7 @@ using Xunit;
 namespace UnrealToolbox.Tests
 {
 	// A mapped UGS tool is moved to Toolbox only from its card, and each tool shows a single card.
+	[Collection(AvaloniaDispatcherCollection.Name)]
 	public class ToolsMigrationCardTests : IDisposable
 	{
 		readonly string _directory = Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", nameof(ToolsMigrationCardTests), Guid.NewGuid().ToString("N"));

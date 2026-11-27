@@ -24,6 +24,7 @@ using Xunit;
 
 namespace UnrealToolbox.Tests
 {
+	[Collection(AvaloniaDispatcherCollection.Name)]
 	public class MacPlatformCompatibilityTests
 	{
 		[Fact]

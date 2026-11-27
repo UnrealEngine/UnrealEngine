@@ -18,6 +18,7 @@ using Xunit;
 
 namespace UnrealToolbox.Tests
 {
+	[Collection(AvaloniaDispatcherCollection.Name)]
 	public class ToolLaunchSettingsTests : IDisposable
 	{
 		readonly DirectoryReference _tempRoot;

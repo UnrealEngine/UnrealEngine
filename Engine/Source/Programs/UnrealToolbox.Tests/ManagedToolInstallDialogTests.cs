@@ -16,6 +16,7 @@ using Xunit;
 
 namespace UnrealToolbox.Tests
 {
+	[Collection(AvaloniaDispatcherCollection.Name)]
 	public class ManagedToolInstallDialogTests : IDisposable
 	{
 		readonly string _tempRoot = Path.Combine(

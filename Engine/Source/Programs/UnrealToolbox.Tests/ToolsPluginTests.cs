@@ -19,6 +19,7 @@ using Xunit;
 
 namespace UnrealToolbox.Tests
 {
+	[Collection(AvaloniaDispatcherCollection.Name)]
 	public partial class ToolsPluginTests
 	{
 		[AvaloniaTheory]

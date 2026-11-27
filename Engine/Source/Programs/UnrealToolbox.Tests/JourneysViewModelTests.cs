@@ -27,6 +27,7 @@ namespace UnrealToolbox.Tests
 	/// <c>HistoryChanged</c> keeps a row current without a parallel rebuild; and rows release their subscriptions when
 	/// removed/disposed.
 	/// </summary>
+	[Collection(AvaloniaDispatcherCollection.Name)]
 	public class JourneysViewModelTests
 	{
 		[AvaloniaFact]

@@ -15,6 +15,7 @@ using Xunit;
 
 namespace UnrealToolbox.Tests
 {
+	[Collection(AvaloniaDispatcherCollection.Name)]
 	public sealed class ToolCloseUiTests
 	{
 		[AvaloniaTheory]

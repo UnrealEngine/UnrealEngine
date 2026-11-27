@@ -27,6 +27,7 @@ namespace UnrealToolbox.Tests
 	/// Visible to this assembly via [InternalsVisibleTo("UnrealToolbox.Tests")] in
 	/// UnrealToolbox/AssemblyInfo.cs.
 	/// </summary>
+	[Collection(AvaloniaDispatcherCollection.Name)]
 	public class ToolsWindowItemViewModelTests
 	{
 		static readonly byte[] s_marketplaceIcon = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAAQSURBVBhXY1Bo+P+fARkAACcVAp/R/Pj0AAAAAElFTkSuQmCC");

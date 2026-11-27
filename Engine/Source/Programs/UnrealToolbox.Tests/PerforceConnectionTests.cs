@@ -14,6 +14,7 @@ using Xunit;
 
 namespace UnrealToolbox.Tests
 {
+	[Collection(AvaloniaDispatcherCollection.Name)]
 	public class PerforceConnectionTests : IDisposable
 	{
 		readonly string _root = Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", nameof(PerforceConnectionTests), Guid.NewGuid().ToString("N"));

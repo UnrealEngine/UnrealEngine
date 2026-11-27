@@ -29,6 +29,7 @@ namespace UnrealToolbox.Tests
 	/// The plain xUnit tests cover non-Avalonia behavior. AvaloniaFact tests run under the headless
 	/// Avalonia platform and construct representative controls and windows.
 	/// </summary>
+	[Collection(AvaloniaDispatcherCollection.Name)]
 	public class SmokeTests
 	{
 		[AvaloniaFact]
