@@ -111,6 +111,46 @@ struct FPyScopedSlowTask
 	static bool ValidateInternalState(FPyScopedSlowTask* InSelf);
 };
 
+/**
+ * The objects of a class, gathered once from the UObject hash instead of by walking every object.
+ * Entries are weak, as Python can hold the iterator across a garbage collection.
+ */
+class FPyObjectSnapshotIterator
+{
+public:
+	explicit FPyObjectSnapshotIterator(const UClass* InClass)
+	{
+		ForEachObjectOfClass(InClass, [this](UObject* Object) { Objects.Emplace(Object); }, /*bIncludeDerivedClasses*/ true, RF_NoFlags, GetObjectIteratorDefaultInternalExclusionFlags(EInternalObjectFlags::None));
+		++(*this);
+	}
+
+	/** True while there is a current entry */
+	explicit operator bool() const
+	{
+		return Objects.IsValidIndex(Index);
+	}
+
+	/** The current object, or null if it was destroyed after the iterator stopped on it */
+	UObject* operator*() const
+	{
+		return Objects[Index].Get();
+	}
+
+	/** Moves to the next object that still exists */
+	void operator++()
+	{
+		do
+		{
+			++Index;
+		}
+		while (Objects.IsValidIndex(Index) && !Objects[Index].IsValid());
+	}
+
+private:
+	TArray<FWeakObjectPtr> Objects;
+	int32 Index = INDEX_NONE;
+};
+
 /** Type for iterating Unreal Object instances */
 template <typename ObjectType, typename SelfType>
 struct TPyObjectIterator
@@ -119,7 +159,7 @@ struct TPyObjectIterator
 	PyObject_HEAD
 
 	/** Internal iterator instance (created lazily due to having a custom constructor) */
-	FPersistentThreadSafeObjectIterator* Iterator;
+	FPyObjectSnapshotIterator* Iterator;
 
 	/** Optional value used when filtering the iterator */
 	ObjectType* IteratorFilter;
@@ -148,16 +188,27 @@ struct TPyObjectIterator
 	{
 		Deinit(InSelf);
 
-		InSelf->Iterator = new FPersistentThreadSafeObjectIterator(InClass);
+		InSelf->Iterator = new FPyObjectSnapshotIterator(InClass);
 		InSelf->IteratorFilter = InIteratorFilter;
 
-		FPersistentThreadSafeObjectIterator& Iter = *InSelf->Iterator;
+		FPyObjectSnapshotIterator& Iter = *InSelf->Iterator;
 		while (Iter && !SelfType::PassesFilter(InSelf))
 		{
 			++Iter;
 		}
 
 		return 0;
+	}
+
+	/** Moves to the next object that passes the filter */
+	static void Advance(SelfType* InSelf)
+	{
+		FPyObjectSnapshotIterator& Iter = *InSelf->Iterator;
+		do
+		{
+			++Iter;
+		}
+		while (Iter && !SelfType::PassesFilter(InSelf));
 	}
 
 	/** Deinitialize this instance (called via Init and Free to restore the instance to its New state) */
@@ -196,15 +247,16 @@ struct TPyObjectIterator
 			return nullptr;
 		}
 
-		FPersistentThreadSafeObjectIterator& Iter = *InSelf->Iterator;
+		FPyObjectSnapshotIterator& Iter = *InSelf->Iterator;
+		while (Iter && !*Iter)
+		{
+			// Destroyed since the last call stopped on it
+			Advance(InSelf);
+		}
 		if (Iter)
 		{
 			PyObject* PyIterObj = SelfType::GetIterValue(InSelf);
-			do
-			{
-				++Iter;
-			}
-			while (Iter && !SelfType::PassesFilter(InSelf));
+			Advance(InSelf);
 			return PyIterObj;
 		}
 
@@ -215,7 +267,7 @@ struct TPyObjectIterator
 	/** Convert the current iterator value to a Python object (internal: define this in a derived type to "override" GetIterValue behavior) */
 	static PyObject* GetIterValue(SelfType* InSelf)
 	{
-		FPersistentThreadSafeObjectIterator& Iter = *InSelf->Iterator;
+		FPyObjectSnapshotIterator& Iter = *InSelf->Iterator;
 		return PyConversion::Pythonize(*Iter);
 	}
 
