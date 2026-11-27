@@ -47,5 +47,11 @@ public class ModelContextProtocolEditor : ModuleRules
 				"TypedElementFramework",
 				"TypedElementRuntime"
 			});
+
+		// ModelContextProtocolLoopingIterate.cpp compiles changed commandlet source with Live Coding
+		if (Target.bWithLiveCoding)
+		{
+			PrivateDependencyModuleNames.Add("LiveCoding");
+		}
 	}
 }
