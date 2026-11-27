@@ -1553,51 +1553,86 @@ void FCompressedAnimSequence::SerializeCompressedData(FArchive& Ar, bool bDDCDat
 			FByteBulkData OptionalBulk;
 #endif
 			bool bUseMapping = FPlatformProperties::SupportsMemoryMappedFiles() && FPlatformProperties::SupportsMemoryMappedAnimation();
-			OptionalBulk.Serialize(Ar, DataOwner, -1, bUseMapping);
+			OptionalBulk.Serialize(Ar, DataOwner, -1, bUseMapping ? EBulkDataMappingMode::MapOrDeferLoad : EBulkDataMappingMode::None);
 
-			if (!bUseMapping)
+#if !WITH_EDITOR
+			if (!OptionalBulk.IsBulkDataLoaded() && OptionalBulk.IsUsingIODispatcher() && OptionalBulk.CanLoadFromDisk())
+			{
+				const int32 BulkDataSize = IntCastChecked<int32>(OptionalBulk.GetBulkDataSize());
+				CompressedByteStream.SetNumUninitialized(BulkDataSize);
+				TSharedPtr<IBulkDataIORequest> ReadRequest(OptionalBulk.CreateStreamingRequest(AIOP_High, static_cast<FBulkDataIoCompletionCallback*>(nullptr), CompressedByteStream.GetData()));
+
+				FExternalReadCallback ReadCallback = [this, ReadRequest, DataOwner](double RemainingTime)
+				{
+					if (RemainingTime < 0.0 && !ReadRequest->PollCompletion())
+					{
+						return false;
+					}
+					else if (RemainingTime >= 0.0 && !ReadRequest->WaitCompletion(static_cast<float>(RemainingTime)))
+					{
+						return false;
+					}
+
+					if (ReadRequest->GetSize() != CompressedByteStream.Num())
+					{
+						UE_LOGF(LogAnimation, Error, "Failed to read compressed bone data for AnimSequence '%ls'; returning ref pose.", *GetPathNameSafe(DataOwner));
+						CompressedDataStructure = nullptr;
+						BoneCompressionCodec = nullptr;
+						CompressedByteStream.Empty(0);
+						CompressedTrackToSkeletonMapTable.Empty(0);
+					}
+					return true;
+				};
+				if (!Ar.AttachExternalReadDependency(ReadCallback))
+				{
+					ReadRequest->WaitCompletion(0.0f);
+					bBoneDataLoadSuccessful = ReadRequest->GetSize() == CompressedByteStream.Num();
+				}
+			}
+			else
+#endif
 			{
 				OptionalBulk.ForceBulkDataResident();
-			}
 
-			LoadedBulkDataSize = OptionalBulk.GetBulkDataSize();
+				LoadedBulkDataSize = OptionalBulk.GetBulkDataSize();
 
-			FOwnedBulkDataPtr* OwnedPtr = OptionalBulk.StealFileMapping();
+				FOwnedBulkDataPtr* OwnedPtr = OptionalBulk.StealFileMapping();
 
-			bool bIsDataPresent;
-			if (LoadedBulkDataSize == 0)
-			{
-				// If we have no bone data, there is nothing to load
-				bIsDataPresent = true;
-			}
-			else
-			{
-				// We expect some data
-				bIsDataPresent = OwnedPtr->GetPointer() != nullptr;
-			}
-
-			if (ensureMsgf(bIsDataPresent, TEXT("Compressed animation data failed to load")))
-			{
-#if WITH_EDITOR
-				check(!bUseMapping && !OwnedPtr->GetMappedHandle());
-				CompressedByteStream.Empty(LoadedBulkDataSize);
-				CompressedByteStream.AddUninitialized(LoadedBulkDataSize);
-				if (LoadedBulkDataSize)
+				bool bIsDataPresent;
+				if (LoadedBulkDataSize == 0)
 				{
-					FMemory::Memcpy(&CompressedByteStream[0], OwnedPtr->GetPointer(), LoadedBulkDataSize);
+					// If we have no bone data, there is nothing to load
+					bIsDataPresent = true;
 				}
-#else
-				CompressedByteStream.AcceptOwnedBulkDataPtr(OwnedPtr, LoadedBulkDataSize);
-#endif
-			}
-			else
-			{
-				// Memory mapping failed, this is unexpected
-				// We'll clear everything and output a warning below
-				bBoneDataLoadSuccessful = false;
-			}
+				else
+				{
+					// We expect some data
+					bIsDataPresent = OwnedPtr->GetPointer() != nullptr;
+				}
 
-			delete OwnedPtr;
+				if (ensureMsgf(bIsDataPresent, TEXT("Compressed animation data failed to load")))
+				{
+#if WITH_EDITOR
+					check(!bUseMapping && !OwnedPtr->GetMappedHandle());
+					CompressedByteStream.Empty(LoadedBulkDataSize);
+					CompressedByteStream.AddUninitialized(LoadedBulkDataSize);
+					if (LoadedBulkDataSize)
+					{
+						FMemory::Memcpy(&CompressedByteStream[0], OwnedPtr->GetPointer(), LoadedBulkDataSize);
+					}
+#else
+					CompressedByteStream.AcceptOwnedBulkDataPtr(OwnedPtr, LoadedBulkDataSize);
+#endif
+				}
+				else
+				{
+					// Memory mapping failed, this is unexpected
+					// We'll clear everything and output a warning below
+					bBoneDataLoadSuccessful = false;
+				}
+
+				delete OwnedPtr;
+			}
 		}
 		else
 		{
