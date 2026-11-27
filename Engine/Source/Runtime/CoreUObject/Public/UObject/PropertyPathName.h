@@ -59,18 +59,17 @@ class FPropertyPathName
 
 	struct FSegment
 	{
-		FName Name;
-		int32 Index = INDEX_NONE;
+		FName NameWithIndex;
 		FPropertyTypeName Type;
 
 		inline FPropertyPathNameSegment Unpack() const
 		{
-			return {Name, Type, Index};
+			return FPropertyPathNameSegment().SetNameWithIndex(NameWithIndex).SetType(Type);
 		}
 
 		inline static FSegment Pack(const FPropertyPathNameSegment& Segment)
 		{
-			return {Segment.Name, Segment.Index, Segment.Type};
+			return {Segment.PackNameWithIndex(), Segment.Type};
 		}
 
 		bool operator==(const FSegment& Segment) const;
@@ -114,7 +113,7 @@ public:
 	{
 		if (!Segments.IsEmpty())
 		{
-			Segments.Last().Index = Index;
+			Segments.Last().NameWithIndex.SetNumber(NAME_EXTERNAL_TO_INTERNAL(Index));
 		}
 	}
 

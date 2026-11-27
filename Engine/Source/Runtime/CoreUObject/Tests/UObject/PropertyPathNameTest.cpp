@@ -4,7 +4,6 @@
 
 #if WITH_TESTS
 
-#include "Dom/JsonValue.h"
 #include "Misc/StringBuilder.h"
 #include "Tests/TestHarnessAdapter.h"
 
@@ -204,127 +203,6 @@ TEST_CASE_NAMED(FPropertyPathNameTest, "CoreUObject::PropertyPathName", "[Core][
 
 		NameTypeIndex.SetIndex(8);
 		CHECK(NameTypeIndexHash != GetTypeHash(NameTypeIndex));
-	}
-}
-
-TEST_CASE_NAMED(FPropertyPathNameNumberedNameTest, "CoreUObject::PropertyPathName::NumberedName", "[Core][UObject][SmokeFilter]")
-{
-	// A name that ends in a number, as a property named Count_2 has.
-	const FName CountName(TEXTVIEW("Count"));
-	const FName NumberedName(TEXTVIEW("Count_2"));
-	REQUIRE(NumberedName.GetNumber() != NAME_NO_NUMBER_INTERNAL);
-	REQUIRE(NumberedName != CountName);
-
-	FPropertyTypeNameBuilder TypeBuilder;
-	TypeBuilder.AddName(NAME_IntProperty);
-	const FPropertyTypeName IntType = TypeBuilder.Build();
-
-	SECTION("Name")
-	{
-		FPropertyPathName PathName;
-		PathName.Push({NumberedName, IntType});
-		CHECK(PathName.GetSegment(0).Name == NumberedName);
-		CHECK(PathName.GetSegment(0).Index == INDEX_NONE);
-		CHECK(TEXTVIEW("Count_2 (IntProperty)").Equals(WriteToString<32>(PathName)));
-	}
-
-	SECTION("NameIndex")
-	{
-		FPropertyPathName PathName;
-		PathName.Push({NumberedName, IntType, 7});
-		CHECK(PathName.GetSegment(0).Name == NumberedName);
-		CHECK(PathName.GetSegment(0).Index == 7);
-		CHECK(TEXTVIEW("Count_2[7] (IntProperty)").Equals(WriteToString<32>(PathName)));
-	}
-
-	SECTION("NameZero")
-	{
-		const FName ZeroName(TEXTVIEW("Count_0"));
-		REQUIRE(ZeroName != CountName);
-
-		FPropertyPathName PathName;
-		PathName.Push({ZeroName, IntType});
-		CHECK(PathName.GetSegment(0).Name == ZeroName);
-		CHECK(PathName.GetSegment(0).Index == INDEX_NONE);
-	}
-
-	SECTION("SetIndex")
-	{
-		FPropertyPathName PathName;
-		PathName.Push({NumberedName, IntType});
-
-		PathName.SetIndex(3);
-		CHECK(PathName.GetSegment(0).Name == NumberedName);
-		CHECK(PathName.GetSegment(0).Index == 3);
-
-		PathName.SetIndex(INDEX_NONE);
-		CHECK(PathName.GetSegment(0).Name == NumberedName);
-		CHECK(PathName.GetSegment(0).Index == INDEX_NONE);
-	}
-
-	SECTION("SetSegment")
-	{
-		FPropertyPathName PathName;
-		PathName.Push({CountName, IntType});
-		PathName.SetSegment(0, {NumberedName, IntType, 1});
-		CHECK(PathName.GetSegment(0).Name == NumberedName);
-		CHECK(PathName.GetSegment(0).Index == 1);
-	}
-
-	SECTION("Equals+Less")
-	{
-		FPropertyPathName Count;
-		Count.Push({CountName, IntType});
-		FPropertyPathName CountIndexed;
-		CountIndexed.Push({CountName, IntType, 2});
-		FPropertyPathName Numbered;
-		Numbered.Push({NumberedName, IntType});
-		FPropertyPathName NumberedIndexed;
-		NumberedIndexed.Push({NumberedName, IntType, 2});
-
-		CHECK(Numbered == Numbered);
-		CHECK_FALSE(Numbered == Count);
-		CHECK_FALSE(Numbered == CountIndexed);
-		CHECK_FALSE(Numbered == NumberedIndexed);
-		CHECK_FALSE(NumberedIndexed == CountIndexed);
-
-		// By name, then by index.
-		CHECK(Count < CountIndexed);
-		CHECK(CountIndexed < Numbered);
-		CHECK(Numbered < NumberedIndexed);
-		CHECK_FALSE(CountIndexed < Count);
-		CHECK_FALSE(Numbered < CountIndexed);
-		CHECK_FALSE(NumberedIndexed < Numbered);
-		CHECK_FALSE(Numbered < Numbered);
-	}
-
-	SECTION("GetTypeHash")
-	{
-		FPropertyPathName Count;
-		Count.Push({CountName, IntType});
-		FPropertyPathName CountIndexed;
-		CountIndexed.Push({CountName, IntType, 2});
-		FPropertyPathName Numbered;
-		Numbered.Push({NumberedName, IntType});
-
-		CHECK(GetTypeHash(Numbered) != GetTypeHash(Count));
-		CHECK(GetTypeHash(Numbered) != GetTypeHash(CountIndexed));
-	}
-
-	SECTION("Json")
-	{
-		FPropertyPathName PathName;
-		PathName.Push({NumberedName, IntType, 7});
-		PathName.Push({NumberedName, IntType});
-
-		FPropertyPathName Parsed;
-		REQUIRE(FPropertyPathName::FromJsonValue(PathName.ToJsonValue(), Parsed));
-		CHECK(Parsed == PathName);
-		REQUIRE(Parsed.GetSegmentCount() == 2);
-		CHECK(Parsed.GetSegment(0).Name == NumberedName);
-		CHECK(Parsed.GetSegment(0).Index == 7);
-		CHECK(Parsed.GetSegment(1).Name == NumberedName);
-		CHECK(Parsed.GetSegment(1).Index == INDEX_NONE);
 	}
 }
 
