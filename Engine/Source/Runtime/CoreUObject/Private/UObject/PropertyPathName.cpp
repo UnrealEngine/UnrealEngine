@@ -14,7 +14,7 @@ namespace UE
 
 inline bool FPropertyPathName::FSegment::operator==(const FSegment& Segment) const
 {
-	return NameWithIndex == Segment.NameWithIndex && Type == Segment.Type;
+	return Name == Segment.Name && Index == Segment.Index && Type == Segment.Type;
 }
 
 inline bool FPropertyPathName::FSegment::operator<(const FSegment& Segment) const
@@ -24,9 +24,13 @@ inline bool FPropertyPathName::FSegment::operator<(const FSegment& Segment) cons
 
 inline int32 FPropertyPathName::FSegment::Compare(const FSegment& Segment) const
 {
-	if (int32 CompareNameWithIndex = NameWithIndex.Compare(Segment.NameWithIndex))
+	if (int32 CompareName = Name.Compare(Segment.Name))
 	{
-		return CompareNameWithIndex;
+		return CompareName;
+	}
+	if (Index != Segment.Index)
+	{
+		return Index < Segment.Index ? -1 : 1;
 	}
 	return (Type == Segment.Type) ? 0 : (Type < Segment.Type ? -1 : 1);
 }
@@ -135,10 +139,11 @@ bool FPropertyPathName::FromJsonValue(const TSharedPtr<FJsonValue>& JsonValue, F
 	uint32 Hash = 0;
 	for (const FPropertyPathName::FSegment& Segment : Path.Segments)
 	{
-		Hash = HashCombineFast(Hash, GetTypeHash(Segment.NameWithIndex));
-		Hash = HashCombineFast(Hash, GetTypeHash(Segment.Type));
+		Hash = HashMixStep(Hash, GetTypeHash(Segment.Name));
+		Hash = HashMixStep(Hash, ::GetTypeHash(Segment.Index));
+		Hash = HashMixStep(Hash, GetTypeHash(Segment.Type));
 	}
-	return Hash;
+	return HashMixFinalize(Hash);
 }
 
 TSharedRef<FJsonValue> FPropertyPathNameSegment::ToJsonValue() const
