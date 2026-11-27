@@ -1891,12 +1891,12 @@ public:
 	NAVIGATIONSYSTEM_API bool AdjustLocationWithFilter(const FVector& StartLoc, FVector& OutAdjustedLocation, const FNavigationQueryFilter& Filter, const UObject* Querier = NULL) const;
 	
 	/** Check if navmesh is defined (either built/streamed or recognized as empty tile by generator) in given radius.
-	  * @returns true if ALL tiles inside are ready
+	  * @returns true if ALL tiles inside are ready; false when the radius extends into tile MAX_int32 - 1 or past the int32 tile grid
 	  */
 	NAVIGATIONSYSTEM_API bool HasCompleteDataInRadius(const FVector& TestLocation, FVector::FReal TestRadius) const;
 	
 	/** Check if navmesh is defined (either built/streamed or recognized as empty tile by generator) within given radius around the given segment.
-	* @returns true if ALL tiles inside are ready
+	* @returns true if ALL tiles inside are ready; false when the area extends into tile MAX_int32 - 1 or past the int32 tile grid
 	*/
 	NAVIGATIONSYSTEM_API bool HasCompleteDataAroundSegment(const FVector& StartLocation, const FVector& EndLocation, FVector::FReal TestRadius) const;
 

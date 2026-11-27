@@ -243,6 +243,8 @@ struct FRcTileBox
 			return;
 		}
 
+		// Must not exceed ceil(MaxAsFloat): ARecastNavMesh::HasCompleteDataAroundSegment checks the ceiled range is in the int32 grid,
+		// then loops over this box
 		auto CalcMaxCoordExclusive = [](const FVector::FReal MaxAsFloat, const int32 MinCoord) -> int32
 		{
 			FVector::FReal UnusedIntPart;

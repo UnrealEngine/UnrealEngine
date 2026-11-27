@@ -128,6 +128,31 @@ namespace UE::NavMesh::Private
 		const dtTileRef TileRef = DetourMesh.encodePolyId(Salt, TileIndex, 0);
 		return FNavTileRef(TileRef);
 	}
+
+	/**
+	 * The inclusive tile range RcBounds touches, its min floored and its max ceiled, as int32 tile coordinates (X, then Recast Z as Y).
+	 * Unset when a coordinate is below MIN_int32, where FRcTileBox would clamp it and misplace the box, or at MAX_int32 or above, where an
+	 * inclusive loop over the range would overflow its counter; with the max ceiled, an area extending into tile MAX_int32 - 1 never reads as ready.
+	 * Unset, after an ensure, for non-finite bounds: a NaN query location is a caller bug that a "not ready" answer alone would hide.
+	 */
+	TOptional<FIntRect> GetTileRangeInGrid(const FBox& RcBounds, const FVector& RcNavOrigin, const FVector::FReal TileSize)
+	{
+		if (!ensureMsgf(!RcBounds.ContainsNaN(), TEXT("%hs: non-finite query bounds %s"), __FUNCTION__, *RcBounds.ToString()))
+		{
+			return {};
+		}
+		const FVector::FReal MinX = FMath::FloorToDouble((RcBounds.Min.X - RcNavOrigin.X) / TileSize);
+		const FVector::FReal MaxX = FMath::CeilToDouble((RcBounds.Max.X - RcNavOrigin.X) / TileSize);
+		const FVector::FReal MinY = FMath::FloorToDouble((RcBounds.Min.Z - RcNavOrigin.Z) / TileSize);
+		const FVector::FReal MaxY = FMath::CeilToDouble((RcBounds.Max.Z - RcNavOrigin.Z) / TileSize);
+		constexpr FVector::FReal MinCoordinate = static_cast<FVector::FReal>(MIN_int32);
+		constexpr FVector::FReal MaxCoordinate = static_cast<FVector::FReal>(MAX_int32 - 1);
+		if (MinX < MinCoordinate || MaxX > MaxCoordinate || MinY < MinCoordinate || MaxY > MaxCoordinate)
+		{
+			return {};
+		}
+		return FIntRect(static_cast<int32>(MinX), static_cast<int32>(MinY), static_cast<int32>(MaxX), static_cast<int32>(MaxY));
+	}
 #endif // WITH_RECAST
 } // namespace UE::NavMesh::Private
 
@@ -5244,18 +5269,19 @@ bool ARecastNavMesh::HasCompleteDataInRadius(const FVector& TestLocation, FVecto
 	const FVector RcNavOrigin(NavParams->orig[0], NavParams->orig[1], NavParams->orig[2]);
 
 	const FBox RcBounds = Unreal2RecastBox(FBox::BuildAABB(TestLocation, FVector(TestRadius, TestRadius, 0)));
+	const TOptional<FIntRect> TileRange = UE::NavMesh::Private::GetTileRangeInGrid(RcBounds, RcNavOrigin, NavTileSize);
+	if (!TileRange.IsSet())
+	{
+		return false;
+	}
 	const FVector RcTestLocation = Unreal2RecastPoint(TestLocation);
 
-	const int32 MinTileX = IntCastChecked<int32>(FMath::FloorToInt((RcBounds.Min.X - RcNavOrigin.X) / NavTileSize));
-	const int32 MaxTileX = IntCastChecked<int32>(FMath::CeilToInt((RcBounds.Max.X - RcNavOrigin.X) / NavTileSize));
-	const int32 MinTileY = IntCastChecked<int32>(FMath::FloorToInt((RcBounds.Min.Z - RcNavOrigin.Z) / NavTileSize));
-	const int32 MaxTileY = IntCastChecked<int32>(FMath::CeilToInt((RcBounds.Max.Z - RcNavOrigin.Z) / NavTileSize));
 	const FVector RcTileExtent2D(NavTileSize * 0.5f, 0.f, NavTileSize * 0.5f);
 	const FVector::FReal RadiusSq = FMath::Square(TestRadius);
 
-	for (int32 TileX = MinTileX; TileX <= MaxTileX; TileX++)
+	for (int32 TileX = TileRange->Min.X; TileX <= TileRange->Max.X; TileX++)
 	{
-		for (int32 TileY = MinTileY; TileY <= MaxTileY; TileY++)
+		for (int32 TileY = TileRange->Min.Y; TileY <= TileRange->Max.Y; TileY++)
 		{
 			const FVector RcTileCenter(
 				RcNavOrigin.X + ((static_cast<FVector::FReal>(TileX) + 0.5) * NavTileSize),
@@ -5291,6 +5317,12 @@ bool ARecastNavMesh::HasCompleteDataAroundSegment(const FVector& StartLocation, 
 	CapsuleBox += StartLocation;
 	CapsuleBox += EndLocation;
 	CapsuleBox = CapsuleBox.ExpandBy(FVector(TestRadius, TestRadius, 0));
+	// FRcTileBox's range lies within this one; FRcTileBox clamps an out-of-grid coordinate with a warning, and a max clamped to MAX_int32
+	// would overflow the loop below
+	if (!UE::NavMesh::Private::GetTileRangeInGrid(Unreal2RecastBox(CapsuleBox), RcNavOrigin, NavTileSize).IsSet())
+	{
+		return false;
+	}
 	const FRcTileBox TileBox(CapsuleBox, RcNavOrigin, NavTileSize);
 
 	const FVector RcStartLocation = Unreal2RecastPoint(StartLocation);
