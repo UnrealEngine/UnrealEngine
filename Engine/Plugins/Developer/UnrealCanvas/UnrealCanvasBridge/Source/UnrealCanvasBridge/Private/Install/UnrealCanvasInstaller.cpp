@@ -209,6 +209,7 @@ namespace UE::UnrealCanvasBridge
 		ProgressMessage = FText::Format(LOCTEXT("Downloading", "Downloading Unreal Canvas {0}"),
 			FText::FromString(PendingVersion));
 		OutputTail.Empty();
+		Checklist.Reset();
 
 		DownloadedZipPath = FPaths::Combine(InstallRoot, FString::Printf(TEXT("%s%s.zip"),
 			DownloadFilePrefix, *FGuid::NewGuid().ToString(EGuidFormats::Digits)));
@@ -322,6 +323,7 @@ namespace UE::UnrealCanvasBridge
 		ProgressMessage = LOCTEXT("Starting", "Starting install");
 		OutputTail.Empty();
 		PendingOutput.Empty();
+		Checklist.Reset();
 
 		// The currently-running build must survive pruning even if it is the oldest.
 		FString ProtectArg;
@@ -374,6 +376,7 @@ namespace UE::UnrealCanvasBridge
 	// FUnrealCanvasChildProcess::AppendOutput. The asset phase uses that class; this
 	// bootstrap phase was never moved onto it. Any change to the progress wire format
 	// must be made in BOTH places until it is. See the note on FUnrealCanvasChildProcess.
+	// The plan and item events are read by the one TryParseInstallEvent both drains call.
 	void FUnrealCanvasInstaller::DrainOutput()
 	{
 		if (!ReadPipe)
@@ -404,8 +407,16 @@ namespace UE::UnrealCanvasBridge
 				ProgressMessage = Message.IsEmpty()
 					? LOCTEXT("Working", "Installing")
 					: FText::FromString(Message);
+				continue;
 			}
-			else if (!Line.IsEmpty())
+
+			FUnrealCanvasInstallEvent Event;
+			const EUnrealCanvasInstallLineKind Kind = TryParseInstallEvent(Line, Event);
+			if (Kind == EUnrealCanvasInstallLineKind::Event)
+			{
+				Checklist.ApplyEvent(Event);
+			}
+			else if (Kind == EUnrealCanvasInstallLineKind::NotEvent && !Line.IsEmpty())
 			{
 				OutputTail += Line + TEXT("\n");
 				if (OutputTail.Len() > OutputTailLimit)
@@ -446,6 +457,7 @@ namespace UE::UnrealCanvasBridge
 		DrainOutput();
 		FPlatformProcess::ClosePipe(ReadPipe, WritePipe);
 		ReadPipe = WritePipe = nullptr;
+		Checklist.MarkRunEnded(ReturnCode == 0);
 
 		if (ReturnCode == 0)
 		{
