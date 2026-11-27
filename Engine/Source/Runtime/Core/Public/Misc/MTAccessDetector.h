@@ -868,18 +868,11 @@ private:
 
 		if (LocalState.ReaderNum != CurrentThreadReaderNum)
 		{
-			if (CurrentThreadReaderNum == 0)
-			{
-				ensureMsgf(UE::Private::FMTAccessDetectorOptions::SuppressCheckFailure(),
-					TEXT("Either a race detected (%u reader(s) on another thread(s) while acquiring write access on the current thread) or the access detector was trivially relocated:\nCurrent thread %u callstack:\n%s"),
-					LocalState.ReaderNum, CurrentThreadId, *GetCurrentThreadCallstack());
-			}
-			else
-			{
-				ensureMsgf(UE::Private::FMTAccessDetectorOptions::SuppressCheckFailure(),
-					TEXT("Data race detected: %d reader(s) on another thread(s) while acquiring write access.\nCurrent thread %u callstack:\n%s"),
-					LocalState.ReaderNum - CurrentThreadReaderNum, CurrentThreadId, *GetCurrentThreadCallstack());
-			}
+			// without any reader on the current thread, the detector can also have been trivially relocated: its readers are registered by address
+			ensureMsgf(UE::Private::FMTAccessDetectorOptions::SuppressCheckFailure(),
+				TEXT("%s: %u reader(s) on another thread(s) while acquiring write access.\nCurrent thread %u callstack:\n%s"),
+				CurrentThreadReaderNum == 0 ? TEXT("Either a data race detected or the access detector was trivially relocated") : TEXT("Data race detected"),
+				LocalState.ReaderNum - CurrentThreadReaderNum, CurrentThreadId, *GetCurrentThreadCallstack());
 
 			bSuccess = false;
 		}
