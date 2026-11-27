@@ -17,13 +17,13 @@ class ICompileFileSystem;
 
 enum class EDataItemState : uint8
 {
-	// Nothing allocated
-	Empty,
+	// Not filled in yet
+	Pending,
 
 	// The owning query is still writing it
 	Allocated,
 
-	// Readable
+	// Readable. Empty if it was finalized with no value.
 	Finalized,
 };
 
@@ -60,8 +60,65 @@ public:
 		return OutHandle;
 	}
 
+	// For a query that outputs raw bytes
+	template <typename... TParams, typename... TArgs>
+	TCompileHandleUntyped ExecuteEntrypoint(void (*Function)(ICompileContext&, FOutputHandleUntyped, TParams...), TArgs&&... Args)
+	{
+		FOutputHandleUntyped OutHandle = CreateOutputHandleUntyped();
+		RecordQuery(Function, OutHandle, Forward<TArgs>(Args)...);
+		return OutHandle;
+	}
+
 	template <typename TOut, typename... TParams, typename... TArgs>
 	void RecordQuery(void (*Function)(ICompileContext&, TOutputHandle<TOut>, TParams...), TOutputHandle<TOut> OutHandle, TArgs&&... Args)
+	{
+		RecordQueryWithHandle(Function, OutHandle, Forward<TArgs>(Args)...);
+	}
+
+	template <typename... TParams, typename... TArgs>
+	void RecordQuery(void (*Function)(ICompileContext&, FOutputHandleUntyped, TParams...), FOutputHandleUntyped OutHandle, TArgs&&... Args)
+	{
+		RecordQueryWithHandle(Function, OutHandle, Forward<TArgs>(Args)...);
+	}
+
+	FOutputHandleUntyped CreateOutputHandleUntyped()
+	{
+		FOutputHandleUntyped OutHandle;
+		OutHandle.HandleId = CreateDataItemSlot();
+		return OutHandle;
+	}
+
+	virtual void Execute() = 0;
+
+	virtual ICompileFileSystem& GetFileSystem() = 0;
+
+	virtual uint64 CreateDataItemSlot() = 0;
+
+	virtual void* AllocateDataItem(uint64 HandleId, uint64 Size, uint64 Alignment, void (*Destroy)(void*)) = 0;
+
+	virtual void FinalizeDataItem(uint64 HandleId) = 0;
+
+	/** Pending to finalized, with no value. */
+	virtual void FinalizeEmptyDataItem(uint64 HandleId) = 0;
+
+	virtual EDataItemState GetDataItemState(uint64 HandleId) = 0;
+
+	/** The slot must be finalized. Null if it is empty. */
+	virtual void* GetDataItem(uint64 HandleId) = 0;
+
+	/** The slot must be finalized. */
+	virtual bool IsDataItemEmpty(uint64 HandleId) = 0;
+
+	/** The slot must be finalized. No bytes if it is empty. */
+	virtual FMemoryView GetDataItemBytes(uint64 HandleId) = 0;
+
+protected:
+	virtual void EnqueueQuery(FPendingQuery&& Query) = 0;
+
+private:
+	// Shared by the RecordQuery overloads
+	template <typename TOutHandle, typename... TParams, typename... TArgs>
+	void RecordQueryWithHandle(void (*Function)(ICompileContext&, TOutHandle, TParams...), TOutHandle OutHandle, TArgs&&... Args)
 	{
 		TTuple<std::decay_t<TParams>...> Arguments(Forward<TArgs>(Args)...);
 
@@ -80,25 +137,6 @@ public:
 		EnqueueQuery(MoveTemp(Query));
 	}
 
-	virtual void Execute() = 0;
-
-	virtual ICompileFileSystem& GetFileSystem() = 0;
-
-	virtual uint64 CreateDataItemSlot() = 0;
-
-	virtual void* AllocateDataItem(uint64 HandleId, uint64 Size, uint64 Alignment, void (*Destroy)(void*)) = 0;
-
-	virtual void FinalizeDataItem(uint64 HandleId) = 0;
-
-	virtual EDataItemState GetDataItemState(uint64 HandleId) = 0;
-
-	/** The slot must be finalized. */
-	virtual void* GetDataItem(uint64 HandleId) = 0;
-
-protected:
-	virtual void EnqueueQuery(FPendingQuery&& Query) = 0;
-
-private:
 	template <typename TArgument>
 	static void AddInputHandle(FPendingQuery& Query, const TArgument& Argument)
 	{

@@ -47,9 +47,15 @@ public:
 
 	virtual void FinalizeDataItem(uint64 HandleId) override;
 
+	virtual void FinalizeEmptyDataItem(uint64 HandleId) override;
+
 	virtual EDataItemState GetDataItemState(uint64 HandleId) override;
 
 	virtual void* GetDataItem(uint64 HandleId) override;
+
+	virtual bool IsDataItemEmpty(uint64 HandleId) override;
+
+	virtual FMemoryView GetDataItemBytes(uint64 HandleId) override;
 
 protected:
 	virtual void EnqueueQuery(FPendingQuery&& Query) override;
@@ -66,8 +72,15 @@ private:
 	struct FDataItem
 	{
 		void* Memory = nullptr;
+		uint64 Size = 0;
+
+		// Null for raw bytes
 		void (*Destroy)(void*) = nullptr;
-		EDataItemState State = EDataItemState::Empty;
+
+		EDataItemState State = EDataItemState::Pending;
+
+		// Finalized with no value. Not the same as zero bytes.
+		bool bEmpty = false;
 	};
 
 	FDataItem& GetDataItemSlot(uint64 HandleId);

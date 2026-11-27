@@ -22,11 +22,11 @@ FCompileSession::~FCompileSession()
 
 	for (const FDataItem& DataItem : DataItems)
 	{
-		if (DataItem.Memory != nullptr)
+		if (DataItem.Destroy != nullptr)
 		{
 			DataItem.Destroy(DataItem.Memory);
-			FMemory::Free(DataItem.Memory);
 		}
+		FMemory::Free(DataItem.Memory);
 	}
 }
 
@@ -119,9 +119,10 @@ uint64 FCompileSession::CreateDataItemSlot()
 void* FCompileSession::AllocateDataItem(uint64 HandleId, uint64 Size, uint64 Alignment, void (*Destroy)(void*))
 {
 	FDataItem& DataItem = GetDataItemSlot(HandleId);
-	checkf(DataItem.State == EDataItemState::Empty, TEXT("Handle %llu was allocated twice."), HandleId);
+	checkf(DataItem.State == EDataItemState::Pending, TEXT("Handle %llu was allocated twice, or after it was finalized as empty."), HandleId);
 
 	DataItem.Memory = FMemory::MallocZeroed(Size, static_cast<uint32>(Alignment));
+	DataItem.Size = Size;
 	DataItem.Destroy = Destroy;
 	DataItem.State = EDataItemState::Allocated;
 	return DataItem.Memory;
@@ -135,6 +136,15 @@ void FCompileSession::FinalizeDataItem(uint64 HandleId)
 	DataItem.State = EDataItemState::Finalized;
 }
 
+void FCompileSession::FinalizeEmptyDataItem(uint64 HandleId)
+{
+	FDataItem& DataItem = GetDataItemSlot(HandleId);
+	checkf(DataItem.State == EDataItemState::Pending, TEXT("Handle %llu was finalized as empty after it was allocated or finalized."), HandleId);
+
+	DataItem.State = EDataItemState::Finalized;
+	DataItem.bEmpty = true;
+}
+
 EDataItemState FCompileSession::GetDataItemState(uint64 HandleId)
 {
 	return GetDataItemSlot(HandleId).State;
@@ -145,6 +155,20 @@ void* FCompileSession::GetDataItem(uint64 HandleId)
 	const FDataItem& DataItem = GetDataItemSlot(HandleId);
 	checkf(DataItem.State == EDataItemState::Finalized, TEXT("Handle %llu was read before it was finalized."), HandleId);
 	return DataItem.Memory;
+}
+
+bool FCompileSession::IsDataItemEmpty(uint64 HandleId)
+{
+	const FDataItem& DataItem = GetDataItemSlot(HandleId);
+	checkf(DataItem.State == EDataItemState::Finalized, TEXT("Handle %llu was read before it was finalized."), HandleId);
+	return DataItem.bEmpty;
+}
+
+FMemoryView FCompileSession::GetDataItemBytes(uint64 HandleId)
+{
+	const FDataItem& DataItem = GetDataItemSlot(HandleId);
+	checkf(DataItem.State == EDataItemState::Finalized, TEXT("Handle %llu was read before it was finalized."), HandleId);
+	return FMemoryView(DataItem.Memory, DataItem.Size);
 }
 
 FCompileSession::FDataItem& FCompileSession::GetDataItemSlot(uint64 HandleId)

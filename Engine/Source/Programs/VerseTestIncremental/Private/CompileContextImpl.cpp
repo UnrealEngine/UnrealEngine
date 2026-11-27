@@ -36,6 +36,12 @@ void FCompileContext::FinalizeHandle(uint64 HandleId)
 	FilledHandleIds.Add(HandleId);
 }
 
+void FCompileContext::FinalizeEmptyHandle(uint64 HandleId)
+{
+	Session.FinalizeEmptyDataItem(HandleId);
+	FilledHandleIds.Add(HandleId);
+}
+
 void FCompileContext::FinalizeAllocatedHandles()
 {
 	for (const uint64 HandleId : AllocatedHandleIds)

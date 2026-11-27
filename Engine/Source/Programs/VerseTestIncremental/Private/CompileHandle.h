@@ -3,6 +3,7 @@
 #pragma once
 
 #include "HAL/Platform.h"
+#include "Memory/MemoryView.h"
 
 #include <new>
 
@@ -11,6 +12,7 @@ class ICompileSession;
 /** Handles resolve through this. */
 extern ICompileSession* GCurrentCompileSession;
 
+/** Reads a slot as raw bytes. */
 class TCompileHandleUntyped
 {
 public:
@@ -18,10 +20,28 @@ public:
 
 	const void* GetUntyped() const;
 
+	/** Finalized with no value. Reads the handle, like Get. */
+	bool IsEmpty() const;
+
+	/** No bytes if the handle is empty. */
+	FMemoryView GetBytes() const;
+};
+
+/** Fills a slot with raw bytes. */
+class FOutputHandleUntyped : public TCompileHandleUntyped
+{
+public:
+	/** Fills the pending slot with Size zeroed bytes. Call once. Readers do not see it until it is finalized. */
+	FMutableMemoryView AllocateBytes(uint64 Size) const;
+
+	/** Publishes the value to readers; do not write to it afterwards. Done automatically when the query returns. */
+	void Finalize() const;
+
+	/** Publishes the slot with no value. Call in place of allocating. */
+	void FinalizeEmpty() const;
+
 protected:
 	void* AllocateUntyped(uint64 Size, uint64 Alignment, void (*Destroy)(void*)) const;
-
-	void FinalizeUntyped() const;
 };
 
 template <typename T>
@@ -35,18 +55,21 @@ public:
 
 	TCompileHandle(const TOutputHandle<T>& OutputHandle);
 
+	/** Null if the handle is empty. */
 	const T* Get() const;
+
+	// The memory holds a T, not bytes that mean anything to a reader.
+	FMemoryView GetBytes() const = delete;
 };
 
 template <typename T>
-class TOutputHandle : public TCompileHandleUntyped
+class TOutputHandle : public FOutputHandleUntyped
 {
 public:
-	/** Fills the empty slot with a default constructed T. Call once. Readers do not see it until it is finalized. */
+	/** Fills the pending slot with a default constructed T. Call once. Readers do not see it until it is finalized. */
 	T* Allocate() const;
 
-	/** Publishes the value to readers; do not write to it afterwards. Done automatically when the query returns. */
-	void Finalize() const { FinalizeUntyped(); }
+	FMutableMemoryView AllocateBytes(uint64 Size) const = delete;
 };
 
 template <typename T>

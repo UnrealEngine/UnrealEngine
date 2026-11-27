@@ -6,7 +6,6 @@
 #include "CompileFileSystem.h"
 #include "FileQueries.h"
 
-#include "Containers/StringConv.h"
 #include "HAL/UnrealMemory.h"
 #include "Misc/AssertionMacros.h"
 
@@ -57,39 +56,30 @@ public:
 	{
 		checkf(GCurrentCompileContext != nullptr, TEXT("FCompileFileSystem::FileRead called outside a query."));
 
-		const FFileContents* Contents = GCurrentCompileContext->ReadFile(uLang::CUTF8String(FilePath)).Get();
-		if (!Contents->bValid)
+		const TCompileHandleUntyped Contents = GCurrentCompileContext->ReadFile(uLang::CUTF8String(FilePath));
+		if (Contents.IsEmpty())
 		{
 			return false;
 		}
 
-		if (!Contents->Bytes.IsEmpty())
+		const FMemoryView Bytes = Contents.GetBytes();
+		if (!Bytes.IsEmpty())
 		{
-			FMemory::Memcpy(Allocator(static_cast<size_t>(Contents->Bytes.Num())), Contents->Bytes.GetData(), Contents->Bytes.Num());
+			FMemory::Memcpy(Allocator(static_cast<size_t>(Bytes.GetSize())), Bytes.GetData(), Bytes.GetSize());
 		}
 		return true;
 	}
 
 	// The actual read, used by the file queries
-	virtual TValueOrError<TArray<uint8>, FString> ReadFile(const uLang::CUTF8String& Filename) override
+	virtual bool ReadFile(const uLang::CUTF8String& Filename, FAllocator Allocator) override
 	{
 		++NumFileReads;
 
-		// Not called when the file is empty.
-		TArray<uint8> Bytes;
-		const bool bRead = Inner->FileRead(Filename.AsCString(), [&Bytes](size_t NumBytes) -> void*
+		return Inner->FileRead(Filename.AsCString(), [this, &Allocator](size_t NumBytes) -> void*
 		{
-			Bytes.SetNumUninitialized(static_cast<int32>(NumBytes));
-			return Bytes.GetData();
+			NumBytesRead += static_cast<uint64>(NumBytes);
+			return Allocator(static_cast<uint64>(NumBytes));
 		});
-
-		if (!bRead)
-		{
-			return MakeError(FString::Printf(TEXT("Could not open `%s`."), UTF8_TO_TCHAR(Filename.AsCString())));
-		}
-
-		NumBytesRead += static_cast<uint64>(Bytes.Num());
-		return MakeValue(MoveTemp(Bytes));
 	}
 
 	virtual bool FileWrite(const char* FilePath, const char* Output, const size_t ByteSize, const EWriteFlags WriteFlags = EWriteFlags::None) override

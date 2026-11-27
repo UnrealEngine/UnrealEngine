@@ -420,11 +420,11 @@ private:
 	{
 		FReadRecord* Record = OutHandle.Allocate();
 
-		const FFileContents* Contents = Context.ReadFile(Path).Get();
-		if (Contents->bValid)
+		const TCompileHandleUntyped Contents = Context.ReadFile(Path);
+		if (!Contents.IsEmpty())
 		{
 			Record->bRead = true;
-			Record->NumBytes = Contents->Bytes.Num();
+			Record->NumBytes = static_cast<int32>(Contents.GetBytes().GetSize());
 		}
 	}
 

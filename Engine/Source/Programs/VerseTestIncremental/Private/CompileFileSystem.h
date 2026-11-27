@@ -2,9 +2,8 @@
 
 #pragma once
 
-#include "Containers/Array.h"
-#include "Containers/UnrealString.h"
-#include "Templates/ValueOrError.h"
+#include "HAL/Platform.h"
+#include "Templates/Function.h"
 
 #include "uLang/Common/Text/UTF8String.h"
 
@@ -13,6 +12,9 @@ class ICompileFileSystem
 public:
 	virtual ~ICompileFileSystem() = default;
 
-	/** Returns the file's bytes, or an error message. */
-	virtual TValueOrError<TArray<uint8>, FString> ReadFile(const uLang::CUTF8String& Filename) = 0;
+	/** Returns the memory to read NumBytes into. */
+	using FAllocator = TFunctionRef<void*(uint64 NumBytes)>;
+
+	/** False if the file cannot be opened. Allocator is not called for a zero-length file. */
+	virtual bool ReadFile(const uLang::CUTF8String& Filename, FAllocator Allocator) = 0;
 };

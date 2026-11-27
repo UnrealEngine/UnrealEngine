@@ -4,7 +4,7 @@
 
 #include "CompileFileSystem.h"
 
-#include "Containers/StringConv.h"
+#include "Containers/Array.h"
 #include "Logging/LogMacros.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogVerseFileQueries, Display, All);
@@ -14,36 +14,57 @@ void FileHashQuery(ICompileContext& Context, TOutputHandle<FIoHash> OutHandle, u
 	FIoHash* Hash = OutHandle.Allocate();
 
 	// Until hashes are supplied from outside, the only way to get one is to read the file.
-	const TValueOrError<TArray<uint8>, FString> Result = Context.GetFileSystem().ReadFile(Path);
-	if (Result.HasValue())
+	TArray<uint8> Bytes;
+	const bool bRead = Context.GetFileSystem().ReadFile(Path, [&Bytes](uint64 NumBytes) -> void*
 	{
-		*Hash = FIoHash::HashBuffer(Result.GetValue().GetData(), static_cast<uint64>(Result.GetValue().Num()));
+		Bytes.SetNumUninitialized(static_cast<int32>(NumBytes));
+		return Bytes.GetData();
+	});
+
+	if (bRead)
+	{
+		*Hash = FIoHash::HashBuffer(Bytes.GetData(), static_cast<uint64>(Bytes.Num()));
 	}
 }
 
-void ReadFileAtHashQuery(ICompileContext& Context, TOutputHandle<FFileContents> OutHandle, uLang::CUTF8String Path, TCompileHandle<FIoHash> ExpectedHash)
+void ReadFileQuery(ICompileContext& Context, FOutputHandleUntyped OutHandle, uLang::CUTF8String Path, TCompileHandle<FIoHash> ExpectedHash)
 {
-	FFileContents* Contents = OutHandle.Allocate();
-
 	const FIoHash Expected = *ExpectedHash.Get();
 	if (Expected.IsZero())
 	{
-		Contents->Error = FString::Printf(TEXT("Could not open `%s`."), UTF8_TO_TCHAR(Path.AsCString()));
+		OutHandle.FinalizeEmpty();
 		return;
 	}
 
-	TValueOrError<TArray<uint8>, FString> Result = Context.GetFileSystem().ReadFile(Path);
-	if (!Result.HasValue())
+	// The file is read straight into the slot.
+	FMutableMemoryView Contents;
+	bool bAllocated = false;
+	const bool bRead = Context.GetFileSystem().ReadFile(Path, [&OutHandle, &Contents, &bAllocated](uint64 NumBytes) -> void*
 	{
-		Contents->Error = Result.StealError();
+		Contents = OutHandle.AllocateBytes(NumBytes);
+		bAllocated = true;
+		return Contents.GetData();
+	});
+
+	if (!bRead)
+	{
+		// The file went away after it was hashed. Stands in for aborting the query.
+		UE_LOGF(LogVerseFileQueries, Error, "Could not read `%s`, which was hashed earlier.", Path.AsCString());
+		if (!bAllocated)
+		{
+			OutHandle.FinalizeEmpty();
+		}
 		return;
 	}
 
-	Contents->bValid = true;
-	Contents->Bytes = Result.StealValue();
+	if (!bAllocated)
+	{
+		// A zero-length file
+		Contents = OutHandle.AllocateBytes(0);
+	}
 
 	// Detect if the file changed after it was hashed as that would inject nondeterminism. Only logged for now.
-	const FIoHash ActualHash = FIoHash::HashBuffer(Contents->Bytes.GetData(), static_cast<uint64>(Contents->Bytes.Num()));
+	const FIoHash ActualHash = FIoHash::HashBuffer(Contents);
 	if (ActualHash != Expected)
 	{
 		UE_LOGF(LogVerseFileQueries, Error, "`%s` was read at hash %ls, but its hash was %ls when requested.", Path.AsCString(), *LexToString(ActualHash), *LexToString(Expected));

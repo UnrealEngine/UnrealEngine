@@ -22,6 +22,8 @@ public:
 
 	virtual void FinalizeHandle(uint64 HandleId) override;
 
+	virtual void FinalizeEmptyHandle(uint64 HandleId) override;
+
 	virtual void Suspend(const TCompileHandleUntyped& WaitingOnHandle) override;
 
 	// Finalizes what the query allocated and did not finalize itself
