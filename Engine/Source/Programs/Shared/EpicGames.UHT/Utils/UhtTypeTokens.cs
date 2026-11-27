@@ -375,6 +375,25 @@ namespace EpicGames.UHT.Utils
 		}
 
 		/// <summary>
+		/// Return the full declaration without the given outer wrapper, i.e. TNonNullPtr&lt;C&gt; for TVerseTask&lt;TNonNullPtr&lt;C&gt;&gt;
+		/// and TVerseTask.  Unlike DeclarationTokens, the other wrappers that don't create a property, such as TNonNullPtr, are
+		/// kept.  If the full declaration isn't wrapped by the wrapper, it is returned unchanged.
+		/// </summary>
+		/// <param name="wrapper">Name of the wrapper template, i.e. TVerseTask or TVerseCall</param>
+		/// <returns>Tokens of the wrapped declaration</returns>
+		public readonly ReadOnlyMemory<UhtToken> GetFullDeclarationTokensWithoutWrapper(string wrapper)
+		{
+			// The tokenizer doesn't combine '>' symbols, so the declaration ends with the wrapper's own '>'
+			ReadOnlyMemory<UhtToken> tokens = FullDeclarationTokens;
+			ReadOnlySpan<UhtToken> span = tokens.Span;
+			if (span.Length >= 3 && span[0].IsIdentifier(wrapper) && span[1].IsSymbol('<') && span[^1].IsSymbol('>'))
+			{
+				return tokens[2..^1];
+			}
+			return tokens;
+		}
+
+		/// <summary>
 		/// Construct a new instance of a type tokens
 		/// </summary>
 		/// <param name="typeTokens">Complete type tokens</param>

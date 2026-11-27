@@ -54,9 +54,9 @@ public sealed class UhtVerseEnum(UhtVerseType outer, string name, int lineNumber
 	/// Return a default source name for this type
 	/// </summary>
 	/// <returns>A full path for the source name</returns>
-	public override string? GetDefaultUEBindingSourceName()
+	public override UhtVerseBinding GetDefaultUEBinding()
 	{
-		return $"::E{Name}";
+		return UhtVerseBinding.MakeVerse($"::E{Name}");
 	}
 
 	/// <summary>
@@ -71,7 +71,7 @@ public sealed class UhtVerseEnum(UhtVerseType outer, string name, int lineNumber
 		StringBuilder builder = borrow.StringBuilder;
 		string newLine = Environment.NewLine;
 
-		string ueSourceName = GetUEBindingSourceNameOrDefault();
+		string ueSourceName = GetUEBindingOrDefault().SourceName;
 		ReadOnlySpan<char> cppNamespace = ueSourceName.ExtractNamespaceFromQualifiedCppName().TrimStart("::");
 		ReadOnlySpan<char> cppName = ueSourceName.ExtractNameFromQualifiedCppName();
 		builder.Append(newLine);

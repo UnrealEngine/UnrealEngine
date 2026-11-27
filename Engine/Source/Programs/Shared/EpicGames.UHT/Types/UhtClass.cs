@@ -1971,10 +1971,12 @@ namespace EpicGames.UHT.Types
 			{
 				case UhtClassType.Class:
 					{
+						// Don't allow actor classes to be declared EditInlineNew.  Verse classes are the exception: like the classes
+						// the runtime generates for Verse (FSolClassGenerator::Prepare), which validates the flag, every Verse class is
+						// EditInlineNew (see UhtClassParser), including the Verse classes derived from actors.
 						if (ClassFlags.HasAnyFlags(EClassFlags.EditInlineNew))
-						{
-							// don't allow actor classes to be declared EditInlineNew
-							if (IsChildOf(Session.AActor))
+						{                           
+							if (!IsVerseField && IsChildOf(Session.AActor))
 							{
 								this.LogError("Invalid class attribute: Creating actor instances via the property window is not allowed");
 							}

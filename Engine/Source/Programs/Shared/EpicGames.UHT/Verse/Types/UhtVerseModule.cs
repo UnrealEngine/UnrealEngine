@@ -182,7 +182,7 @@ public sealed class UhtVerseModule : UhtVerseModuleBase
 	public UhtClass CreateClass(UhtHeaderFile headerFile)
 	{
 		UhtSession session = headerFile.Session;
-		string ueSourceName = GetUEBindingSourceNameOrDefault();
+		string ueSourceName = GetUEBindingOrDefault().SourceName;
 
 		// Like a VMODULE (UhtClassParser and UhtFieldSpecifiers.VerseCommonSpecifier), the class is in the VNI package
 		UhtPackage package = Module.CreatePackage(Module.VerseUEVNIPackageName.ToString());
@@ -310,7 +310,7 @@ public sealed class UhtVerseModule : UhtVerseModuleBase
 
 	#region UE type binding support
 	/// <inheritdoc/>
-	public override string? GetUEBindingSourceName()
+	public override UhtVerseBinding GetUEBinding()
 	{
 		using BorrowStringBuilder borrowStringBuilder = new(StringBuilderCache.Small);
 		StringBuilder builder = borrowStringBuilder.StringBuilder;
@@ -322,7 +322,7 @@ public sealed class UhtVerseModule : UhtVerseModuleBase
 			builder.Append('_');
 		}
 		builder.Append("module_impl");
-		return builder.ToString();
+		return UhtVerseBinding.MakeVerse(builder.ToString());
 	}
 
 	/// <summary>

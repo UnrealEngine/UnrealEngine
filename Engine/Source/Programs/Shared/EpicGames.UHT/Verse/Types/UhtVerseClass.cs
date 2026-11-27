@@ -238,28 +238,28 @@ public sealed class UhtVerseClass : UhtVerseType
 
 	#region UE type binding support
 	/// <inheritdoc/>
-	public override string? GetUEBindingSourceName()
+	public override UhtVerseBinding GetUEBinding()
 	{
-		string? ueSourceName = base.GetUEBindingSourceName();
-		if (ueSourceName != null)
+		UhtVerseBinding binding = base.GetUEBinding();
+		if (binding.Type == UhtVerseBindingType.Verse)
 		{
 			// Interface names in UHT need to have the U prefix since the ueSourceName is the name of the proxy interface and
 			// not the actual UE name.
 			if (ClassKind == UhtVerseClassKind.Interface)
 			{
-				ueSourceName = ueSourceName.PrefixQualifiedCppName('U');
+				binding = UhtVerseBinding.MakeVerse(binding.SourceName.PrefixQualifiedCppName('U'));
 			}
 		}
-		return ueSourceName;
+		return binding;
 	}
 
 	/// <summary>
 	/// Return a default source name for this type
 	/// </summary>
 	/// <returns>A full path for the source name</returns>
-	public override string? GetDefaultUEBindingSourceName()
+	public override UhtVerseBinding GetDefaultUEBinding()
 	{
-		return TypeKind == UhtVerseTypeKind.Interface ? $"verse::U{Name}" : $"verse::{Name}";
+		return UhtVerseBinding.MakeVerse(TypeKind == UhtVerseTypeKind.Interface ? $"verse::U{Name}" : $"verse::{Name}");
 	}
 
 	/// <inheritdoc/>
@@ -309,7 +309,7 @@ public sealed class UhtVerseClass : UhtVerseType
 		StringBuilder builder = borrow.StringBuilder;
 		string newLine = Environment.NewLine;
 
-		string ueSourceName = type.GetUEBindingSourceNameOrDefault();
+		string ueSourceName = type.GetUEBindingOrDefault().SourceName;
 		ReadOnlySpan<char> cppNamespace = ueSourceName.ExtractNamespaceFromQualifiedCppName().TrimStart("::");
 		ReadOnlySpan<char> cppName = ueSourceName.ExtractNameFromQualifiedCppName();
 		builder.Append(newLine);
@@ -346,7 +346,7 @@ public sealed class UhtVerseClass : UhtVerseType
 						break;
 					}
 				}
-				ReadOnlySpan<char> superName = superClass != null ? superClass.GetUEBindingSourceNameOrDefault() : "UObject";
+				ReadOnlySpan<char> superName = superClass != null ? superClass.GetUEBindingOrDefault().SourceName : "UObject";
 				builder.Append($"UCLASS({GetUhtSpecifiers(type)}){newLine}class {cppName} : public {superName}");
 				AppendSuperInterfaces(type, builder);
 				break;
@@ -471,7 +471,7 @@ public sealed class UhtVerseClass : UhtVerseType
 			{
 				if (baseClass.ClassKind == UhtVerseClassKind.Interface)
 				{
-					ReadOnlySpan<char> baseInterface = baseClass.GetUEBindingSourceNameOrDefault().ReplacePrefixedQualifiedCppName('I');
+					ReadOnlySpan<char> baseInterface = baseClass.GetUEBindingOrDefault().SourceName.ReplacePrefixedQualifiedCppName('I');
 					builder.Append($"{(hasInterfaces ? ", " : " VINTERFACES(")}{baseInterface}");
 					hasInterfaces = true;
 				}

@@ -1070,16 +1070,11 @@ static class UhtCodeGeneratorFunction
 			{
 				builder.Append(", std::forward<decltype(").Append(property.SourceName).Append(")>(").Append(property.SourceName).Append(')');
 			}
-			if (returnProperty != null)
+			// The wrapper returns TIfNoRuntimeError<R> for a complete result, while the stub returns R.  The wrapper and the stub
+			// of a coroutine both return the TVerseTask<R>.
+			if (returnProperty != null && !isSuspends && !functionObj.Session.IsIncompleteReturn(returnProperty))
 			{
-				if (functionObj.Session.IsIncompleteReturn(returnProperty))
-				{
-					builder.Append(");\r\n");
-				}
-				else
-				{
-					builder.Append(").GetValue();\r\n");
-				}
+				builder.Append(").GetValue();\r\n");
 			}
 			else
 			{
@@ -1094,13 +1089,29 @@ static class UhtCodeGeneratorFunction
 			UhtProperty? returnProperty = functionObj.ReturnProperty;
 			bool isSuspends = functionObj.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseSuspends);
 
-			if (returnProperty != null)
+			// The result of a coroutine is declared as TVerseTask<R> (UhtPropertyParser) or is R when the function is created from
+			// its Verse definition (UhtVerseFunction.CreateFunction).  In both cases, the result is R, including any wrapper
+			// such as TNonNullPtr.
+			if (isSuspends)
+			{
+				builder.Append("TVerseTask<");
+				if (returnProperty != null)
+				{
+					builder.AppendTokens(returnProperty.TypeTokens.GetFullDeclarationTokensWithoutWrapper("TVerseTask"));
+				}
+				else
+				{
+					builder.Append("void");
+				}
+				builder.Append("> ");
+			}
+			else if (returnProperty != null)
 			{
 				builder.AppendTokens(returnProperty.TypeTokens.AllTokens).Append(' ');
 			}
 			else
 			{
-				builder.Append(isSuspends ? "TVerseTask<void> " : "void ");
+				builder.Append("void ");
 			}
 
 			builder.Append($"{implementationName}(");
@@ -1306,10 +1317,10 @@ static class UhtCodeGeneratorFunction
 						adjustedReturnProperty = optionalProperty.ValueProperty;
 					}
 
-					// We have to strip the TVerseCall<> from the macro arguments
+					// We have to strip the TVerseCall<> from the macro arguments, but not the other wrappers such as TNonNullPtr
 					ReadOnlySpan<UhtToken> resultTokens =
 						adjustedReturnProperty.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TVerseCall)
-						? adjustedReturnProperty.TypeTokens.DeclarationTokens.Span
+						? adjustedReturnProperty.TypeTokens.GetFullDeclarationTokensWithoutWrapper("TVerseCall").Span
 						: adjustedReturnProperty.TypeTokens.FullDeclarationTokens.Span;
 
 					// The result argument of an incomplete result is passed by reference, but the macro needs the value type
@@ -1594,7 +1605,8 @@ static class UhtCodeGeneratorFunction
 			}
 			else
 			{
-				builder.AppendTokens(returnProperty.TypeTokens.AllTokens);
+				// The result of a coroutine is the R of TVerseTask<R> (see AppendVerseNativeCallableStubSignature)
+				builder.AppendTokens(isSuspends ? returnProperty.TypeTokens.GetFullDeclarationTokensWithoutWrapper("TVerseTask") : returnProperty.TypeTokens.AllTokens);
 			}
 
 			if (isSuspends || isIfNoRuntimeError)
@@ -1634,10 +1646,12 @@ static class UhtCodeGeneratorFunction
 			}
 			else
 			{
-				builder.AppendTokens(returnProperty.TypeTokens.FullDeclarationTokens);
+				// The result of a coroutine is the R of TVerseTask<R> (see AppendVerseNativeCallableStubSignature)
+				builder.AppendTokens(isSuspends ? returnProperty.TypeTokens.GetFullDeclarationTokensWithoutWrapper("TVerseTask") : returnProperty.TypeTokens.FullDeclarationTokens);
 			}
 
-			builder.Append(isSuspends ? '>' : '(').AppendVerseFunctionArgs(functionObj, false, true, property => builder.AppendTokens(property.TypeTokens.FullDeclarationTokens), () => builder.Append("FDecidesContext")).Append(")>");
+			// A coroutine is FVerseResult(TVerseCall<R>, Params...), so its parameters follow the TVerseCall
+			builder.Append(isSuspends ? '>' : '(').AppendVerseFunctionArgs(functionObj, isSuspends, true, property => builder.AppendTokens(property.TypeTokens.FullDeclarationTokens), () => builder.Append("FDecidesContext")).Append(")>");
 			return builder;
 		}
 

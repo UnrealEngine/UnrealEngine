@@ -854,6 +854,7 @@ namespace EpicGames.UHT.Utils
 		/// </summary>
 		public IReadOnlyList<UhtModule> Modules => _modules;
 		private readonly List<UhtModule> _modules = [];
+		private readonly Dictionary<string, UhtPackage> _scriptPackagesByName = new(StringComparer.Ordinal);
 
 		/// <summary>
 		/// Collection of sources files from the manifest.
@@ -1449,6 +1450,17 @@ namespace EpicGames.UHT.Utils
 		public bool TryGetStructDefaultValue(StringView name, out UhtStructDefaultValue structDefaultValue)
 		{
 			return Tables!.StructDefaultValueTable.TryGet(name, out structDefaultValue);
+		}
+
+		/// <summary>
+		/// Return the script package with the given name, i.e. the package /Script/ModularTestVerse of the module
+		/// ModularTestVerse for the name ModularTestVerse
+		/// </summary>
+		/// <param name="packageName">Name of the package without the /Script/ prefix</param>
+		/// <returns>The package or null if no module processed by UHT has a package with the name</returns>
+		public UhtPackage? FindScriptPackage(string packageName)
+		{
+			return _scriptPackagesByName.GetValueOrDefault($"/Script/{packageName}");
 		}
 
 		/// <summary>
@@ -2146,9 +2158,10 @@ namespace EpicGames.UHT.Utils
 					{
 						verseModuleLookup.Add(module.Module.VersePackageName, module);
 					}
+					_scriptPackagesByName.TryAdd(module.ScriptPackage.SourceName, module.ScriptPackage);
 				}
 
-				foreach(UhtModule module in _modules)
+				foreach (UhtModule module in _modules)
 				{
 					foreach (string name in module.Module.ModuleDependencies)
 					{

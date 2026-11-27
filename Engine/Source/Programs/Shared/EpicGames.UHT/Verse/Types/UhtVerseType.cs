@@ -368,6 +368,107 @@ public record struct UhtVerseFindAliasResult(object? Container, UhtVerseExpressi
 }
 
 /// <summary>
+/// Represents the type of binding found on the verse type
+/// </summary>
+public enum UhtVerseBindingType
+{
+	/// <summary>
+	/// No binding was found
+	/// </summary>
+	None,
+
+	/// <summary>
+	/// @import_as("/Script/...")
+	/// </summary>
+	Script,
+
+	/// <summary>
+	/// @import_as("/*...") or @cpp_name
+	/// </summary>
+	Verse,
+}
+
+/// <summary>
+/// Represents the binding for a given type
+/// </summary>
+public record struct UhtVerseBinding
+{
+	/// <summary>
+	/// The type of the binding
+	/// </summary>
+	public readonly UhtVerseBindingType Type { get; }
+
+	/// <summary>
+	/// The source name of the binding.
+	/// </summary>
+	public readonly string SourceName { get; }
+
+	/// <summary>
+	/// When the binding type is Script, then this contains the package of the source name
+	/// </summary>
+	public readonly string PackageName { get; }
+
+	/// <summary>
+	/// Return true if we have a binding
+	/// </summary>
+	public readonly bool IsSet => Type != UhtVerseBindingType.None;
+
+	/// <summary>
+	/// Return no binding
+	/// </summary>
+	/// <returns></returns>
+	public static UhtVerseBinding MakeNone() => new(UhtVerseBindingType.None, "", "");
+
+	/// <summary>
+	/// Return a verse binding
+	/// </summary>
+	/// <param name="sourceName">Source name of the verse binding including namespaces</param>
+	/// <returns></returns>
+	/// <exception cref="UhtIceException"></exception>
+	public static UhtVerseBinding MakeVerse(string sourceName)
+	{
+		if (String.IsNullOrEmpty(sourceName))
+		{
+			throw new UhtIceException("Attempt to construct a Verse binding but the source name is empty");
+		}
+		return new(UhtVerseBindingType.Verse, "", sourceName);
+	}
+
+	/// <summary>
+	/// Return a verse binding
+	/// </summary>
+	/// <param name="packageName">Name of the package containing the type</param>
+	/// <param name="sourceName">Source name of the verse binding including namespaces</param>
+	/// <returns></returns>
+	/// <exception cref="UhtIceException"></exception>
+	public static UhtVerseBinding MakeScript(string packageName, string sourceName)
+	{
+		if (String.IsNullOrEmpty(packageName))
+		{
+			throw new UhtIceException("Attempt to construct a Script binding but the package name is empty");
+		}
+		if (String.IsNullOrEmpty(sourceName))
+		{
+			throw new UhtIceException("Attempt to construct a Script binding but the source name is empty");
+		}
+		return new(UhtVerseBindingType.Script, packageName, sourceName);
+	}
+
+	/// <summary>
+	/// Construct a verse binding
+	/// </summary>
+	/// <param name="type">Type of binding</param>
+	/// <param name="packageName">Package name for script bindings</param>
+	/// <param name="sourceName">Source name</param>
+	private UhtVerseBinding(UhtVerseBindingType type, string packageName, string sourceName)
+	{
+		Type = type;
+		PackageName = packageName;
+		SourceName = sourceName;
+	}
+}
+
+/// <summary>
 /// Base class for all types parsed from Verse source
 /// </summary>
 /// <remarks>
@@ -727,44 +828,82 @@ public abstract class UhtVerseType : UhtResolvable, IUhtMessageSite
 
 	#region UE type binding support
 	/// <summary>
-	/// The UE C++ name of the definition.  If VNI is disabled for the containing module, this is the
-	/// @cpp_name.  If VNI is enabled, this is the @import_as if and only if it begins with "/*.".
-	/// Null if there is no applicable name.
+	/// Get the binding information from either the @cpp_name or @import_as attribute.
 	/// </summary>
-	public virtual string? GetUEBindingSourceName()
+	public virtual UhtVerseBinding GetUEBinding()
 	{
+		const string VersePrefix = "/*.";
+		const string ScriptPrefix = "/Script/";
+
+		// If this module parses verse source, then try to get the name from the @cpp_name attribute
 		if (Module.EnableVerseParser)
 		{
-			return this.CppName;
+			string? cppName = this.CppName;
+			if (!String.IsNullOrEmpty(cppName))
+			{
+				return UhtVerseBinding.MakeVerse(cppName);
+			}
 		}
-		else
+
+		// If @cpp_name isn't found, then we try @import_as.  However, @import_as is currently found in two forms.
+		// 1) "/Script/..." references a UE type and will always return a valid binding regardless of verse scripts being parsed
+		// 2) "/*..." references a Verse type and will be ignored if verse scripts being parsed.
+		string? importAs = this.ImportAs;
+		if (String.IsNullOrEmpty(importAs))
 		{
-			string? importAs = this.ImportAs;
-			return importAs != null && importAs.StartsWith("/*.", StringComparison.Ordinal) ? importAs[3..] : null;
+			return UhtVerseBinding.MakeNone();
 		}
+		if (importAs.StartsWith(VersePrefix, StringComparison.Ordinal))
+		{
+			if (Module.EnableVerseParser)
+			{
+				this.LogError($"Verse type has '@import_as(\"{importAs}\")' needs to be replaced by a '@cpp_name' attribute.");
+				return UhtVerseBinding.MakeNone();
+			}
+			if (importAs.Length == VersePrefix.Length)
+			{
+				this.LogError($"Verse type has '@import_as(\"{importAs}\")' attribute that doesn't a type.");
+				return UhtVerseBinding.MakeNone();
+			}
+			return UhtVerseBinding.MakeVerse(importAs[(VersePrefix.Length)..]);
+		}
+
+		// A UE type is named by its path, /Script/<package>.<type>.  Only the types of the script packages of modules are known.
+		if (importAs.StartsWith(ScriptPrefix, StringComparison.Ordinal))
+		{
+			string path = importAs[(ScriptPrefix.Length)..];
+			int separator = path.LastIndexOf('.');
+			if (separator <= 0 || separator == path.Length - 1)
+			{
+				this.LogError($"Verse type has '@import_as(\"{importAs}\")' attribute that doesn't name a package and a type.  Use '@import_as(\"{ScriptPrefix}<package>.<type>\")'.");
+				return UhtVerseBinding.MakeNone();
+			}
+			return UhtVerseBinding.MakeScript(path[..separator], path[(separator + 1)..]);
+		}
+		return UhtVerseBinding.MakeNone();
 	}
 
 	/// <summary>
-	/// Return a default source name for this type
+	/// Return a default binding for this type.
 	/// </summary>
-	/// <returns>A full path for the source name</returns>
-	public virtual string? GetDefaultUEBindingSourceName()
+	/// <returns>Either no binding or the default verse binding</returns>
+	public virtual UhtVerseBinding GetDefaultUEBinding()
 	{
-		return null;
+		return UhtVerseBinding.MakeNone();
 	}
 
 	/// <summary>
-	/// Return existing binding name or a default binding name
+	/// Return existing binding name or a default binding
 	/// </summary>
-	/// <returns>The type's binding name</returns>
-	public string GetUEBindingSourceNameOrDefault()
+	/// <returns>The type's binding</returns>
+	public UhtVerseBinding GetUEBindingOrDefault()
 	{
-		string? name = GetUEBindingSourceName() ?? GetDefaultUEBindingSourceName();
-		if (name == null)
+		UhtVerseBinding binding = GetUEBinding();
+		if (!binding.IsSet)
 		{
-			throw new UhtIceException("Attempt to fetch Verse's default binding name for a type that doesn't have one");
+			binding = GetDefaultUEBinding();
 		}
-		return name;
+		return binding;
 	}
 
 	/// <summary>
@@ -772,70 +911,99 @@ public abstract class UhtVerseType : UhtResolvable, IUhtMessageSite
 	/// </summary>
 	public virtual void BindToUEType()
 	{
+		const UhtFindOptions FindOptions = UhtFindOptions.SelfOnly | UhtFindOptions.Class | UhtFindOptions.ScriptStruct | UhtFindOptions.Enum;
+		UhtVerseTypeKind typeKind = TypeKind;
+
 		// If we aren't native, then ignore the request
 		if (!this.IsNative)
 		{
 			return;
 		}
 
-		const UhtFindOptions FindOptions = UhtFindOptions.SelfOnly | UhtFindOptions.Class | UhtFindOptions.ScriptStruct | UhtFindOptions.Enum;
-		UhtVerseTypeKind typeKind = TypeKind;
-
-		// Get the source name.
-		string? ueSourceName = GetUEBindingSourceName();
-
-		// If no source name was found on the verse declaration, use the default name
-		ueSourceName ??= GetDefaultUEBindingSourceName();
-
-		// If we still don't have anything, then this isn't a verse type we are concerned about.
-		if (String.IsNullOrEmpty(ueSourceName))
+		// Get the binding.  We only care about verse bindings
+		UhtVerseBinding binding = GetUEBindingOrDefault();
+		if (!binding.IsSet)
 		{
 			return;
 		}
+		string ueSourceName = binding.SourceName;
 
-		// Try to get the referenced type
-		UhtType? ueType = null;
-		if (Module.VersePackage != null)
+		// Get the package containing the type
+		UhtPackage? package = binding.Type == UhtVerseBindingType.Script ? Session.FindScriptPackage(binding.PackageName) : Module.VersePackage;
+		if (package == null)
 		{
-			UhtTokenList tokens = UhtTokenList.FromQualifiedName(this, ueSourceName);
-			ueType = Session.SourceSymbolTable.FindType(null, Module.VersePackage, FindOptions, tokens, null);
-		}
-
-		// If we couldn't find a UE type for the verse types
-		if (ueType == null)
-		{
-			// If the missing definition is a module, then ignore the issue
-			if (!TypeKind.IsModule)
-			{
-				this.LogError($"Verse definition \"{Name}\" references the UE type \"{GetUEBindingSourceName()}\" that doesn't exist the module \"{Module.ShortName}\".  Expected the following code: {GetCppDeclaration()}");
-			}
+			this.LogError($"Verse definition \"{Name}\" is imported from the UE type \"{binding.SourceName}\" (@import_as(\"{this.ImportAs}\")) but the package \"/Script/{binding.PackageName}\" isn't the package of a module processed by UHT");
 			return;
 		}
 
-		UhtField? fieldObj = ueType as UhtField;
-		if (fieldObj == null || !fieldObj.IsVerseField)
-		{
-			this.LogError($"Verse definition \"{Name}\" references the UE type \"{ueSourceName}\" that isn't a UCLASS, USTRUCT, or UENUM or isn't marked as a verse type.  Expected the following code: {GetCppDeclaration()}");
-			return;
-		}
+		// Try to get the referenced type.
+		// package named by the binding.
+		UhtTokenList tokens = UhtTokenList.FromQualifiedName(this, ueSourceName);
+		UhtField? ueField = Session.SourceSymbolTable.FindType(null, package, FindOptions, tokens, null) as UhtField;
 
-		// Set the field type for this verse type
-		UEFieldType = fieldObj;
-		fieldObj.VerseType = this;
-		fieldObj.VerseName = Name;
-		fieldObj.VerseModuleWithSlashes = this.Path;
-		if (typeKind == UhtVerseTypeKind.RootModule)
+		// Based on the binding type, we need to perform some validation and modification of the UE type
+		switch (binding.Type)
 		{
-			((UhtClass)fieldObj).ClassExportFlags |= UhtClassExportFlags.VerseIsRootModule;
-		}
-		fieldObj.EngineName = GetVerseTypeEngineName(fieldObj);
+			case UhtVerseBindingType.None:
+				break;
 
-		if (typeKind == UhtVerseTypeKind.Class || typeKind == UhtVerseTypeKind.Interface || typeKind == UhtVerseTypeKind.Struct || typeKind.IsModule)
-		{
-			fieldObj.MetaData.Add(UhtNames.DisplayName, Name);
-		}
+			case UhtVerseBindingType.Script:
+				{
+					if (ueField == null)
+					{
+						this.LogError($"Verse definition \"{Name}\" is imported from the UE type \"{ueSourceName}\" (@import_as(\"{this.ImportAs}\")) that doesn't exist");
+						return;
+					}
 
-		// The notification of the properties that the engine name has changed will be done in ResolveVerseProperties instead of here.
+					if (ueField.IsVerseField)
+					{
+						this.LogError($"Verse definition \"{Name}\" references the UE type \"{ueSourceName}\" that isn't a UCLASS, USTRUCT, or UENUM or is a verse type.");
+						return;
+					}
+					UEFieldType = ueField;
+				}
+				break;
+
+			case UhtVerseBindingType.Verse:
+				{
+
+					// If we couldn't find a UE type for the verse types
+					if (ueField == null)
+					{
+						// If the missing definition is a module, then ignore the issue
+						if (!TypeKind.IsModule)
+						{
+							this.LogError($"Verse definition \"{Name}\" references the UE type \"{binding.SourceName}\" that doesn't exist the module \"{Module.ShortName}\".  Expected the following code: {GetCppDeclaration()}");
+						}
+						return;
+					}
+
+					if (!ueField.IsVerseField)
+					{
+						this.LogError($"Verse definition \"{Name}\" references the UE type \"{ueSourceName}\" that isn't a UCLASS, USTRUCT, or UENUM or isn't marked as a verse type.  Expected the following code: {GetCppDeclaration()}");
+						return;
+					}
+
+					// Set the field type for this verse type
+					UEFieldType = ueField;
+					ueField.VerseType = this;
+					ueField.VerseName = Name;
+					ueField.VerseModuleWithSlashes = this.Path;
+					if (typeKind == UhtVerseTypeKind.RootModule)
+					{
+						((UhtClass)ueField).ClassExportFlags |= UhtClassExportFlags.VerseIsRootModule;
+					}
+					ueField.EngineName = GetVerseTypeEngineName(ueField);
+
+					if (typeKind == UhtVerseTypeKind.Class || typeKind == UhtVerseTypeKind.Interface || typeKind == UhtVerseTypeKind.Struct || typeKind.IsModule)
+					{
+						ueField.MetaData.Add(UhtNames.DisplayName, Name);
+					}
+
+					// The notification of the properties that the engine name has changed will be done in ResolveVerseProperties instead of here.
+				}
+				break;
+		}
 	}
 
 	/// <summary>

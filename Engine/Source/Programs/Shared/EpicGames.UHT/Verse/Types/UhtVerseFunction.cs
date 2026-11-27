@@ -410,9 +410,10 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 			UhtProperty clone = (UhtProperty)returnProperty.Clone(wrapper);
 			if (clone.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TVerseCall))
 			{
-				// Like UhtVerseProperty.CreateFunctionProperty without a wrapper, the type is the declaration within TVerseCall<...>
+				// Like UhtVerseProperty.CreateFunctionProperty without a wrapper, the type is the R of TVerseCall<R>, including any
+				// other wrapper such as TNonNullPtr
 				using BorrowStringBuilder borrow = new(StringBuilderCache.Small);
-				string declaration = borrow.StringBuilder.AppendTokens(clone.TypeTokens.DeclarationTokens).ToString();
+				string declaration = borrow.StringBuilder.AppendTokens(clone.TypeTokens.GetFullDeclarationTokensWithoutWrapper("TVerseCall")).ToString();
 				clone.TypeTokens = UhtVerseProperty.GatherTypeTokens(wrapper, declaration);
 				clone.PropertyExportFlags &= ~UhtPropertyExportFlags.TVerseCall;
 			}
@@ -652,16 +653,21 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 		{
 			builder.Append("static ");
 		}
+
 		// Like VNI (WriteFunctionReturn), only native_callable functions with an incomplete result return EVerseNativeCallResult
-		builder.Append(isSuspends ? "FVerseResult" : isIncompleteResult ? (isNativeCallable ? "EVerseNativeCallResult" : "void") : resultType);
+		// Like the header parser, verse_callable coroutines return FVerseResult and take the result as a TVerseCall<R> argument,
+		// while native_callable coroutines return TVerseTask<R>
+		builder.Append(isSuspends ? (isNativeCallable ? $"TVerseTask<{resultType}>" : "FVerseResult") :
+			isIncompleteResult ? (isNativeCallable ? "EVerseNativeCallResult" : "void") : resultType);
 		builder.Append($" {functionName}(");
 
 		UhtFirstAppend firstAppend = new(builder);
-		if (isSuspends)
+		if (isSuspends && !isNativeCallable)
 		{
 			builder.Append($"TVerseCall<{resultType}> Call");
 			firstAppend.AppendNotFirst(", ");
 		}
+
 		// Like VNI, tuple patterns are flattened into their elements
 		IReadOnlyList<UhtVerseParameter> cppParameters = CppParameters;
 		IReadOnlyList<UhtVerseParameter> declaredParameters = baseFunction.CppParameters;
