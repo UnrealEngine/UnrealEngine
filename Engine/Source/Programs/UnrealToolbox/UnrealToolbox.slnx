@@ -19,4 +19,6 @@
   <Project Path="../UnrealToolbox.Cli/UnrealToolbox.Cli.csproj" />
   <Project Path="UnrealToolbox.csproj" />
   <Project Path="../UnrealToolbox.Tests/UnrealToolbox.Tests.csproj" />
+  <Project Path="../UnrealToolbox.Tests/Fixtures/LauncherChild/LauncherChild.csproj" />
+  <Project Path="../UnrealToolbox.Tests/Fixtures/TerminalParent/TerminalParent.csproj" />
 </Solution>

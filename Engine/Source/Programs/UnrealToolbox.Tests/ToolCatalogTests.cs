@@ -314,7 +314,7 @@ namespace UnrealToolbox.Tests
 				Directory.CreateSymbolicLink(path, target);
 				created = true;
 			}
-			catch (UnauthorizedAccessException)
+			catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
 			{
 			}
 			Assert.SkipUnless(created, "The current user cannot create directory symbolic links.");

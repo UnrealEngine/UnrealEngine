@@ -816,6 +816,21 @@ namespace UnrealToolbox.Tests
 					{
 					}
 				}
+				else
+				{
+					// Until the loader initializes the child, MainModule can be unreadable or name ntdll.dll rather than its
+					// executable, and the close workflow would see a different application.
+					string? imageName = Path.GetFileName(ProcessUtils.GetProcessImageName(Process.Id));
+					Stopwatch readiness = Stopwatch.StartNew();
+					while (!String.Equals(Path.GetFileName(TryGetMainModulePath(Process)), imageName, StringComparison.OrdinalIgnoreCase))
+					{
+						if (readiness.Elapsed > TimeSpan.FromSeconds(5))
+						{
+							throw new InvalidOperationException("The disposable close fixture's main module never named its executable.");
+						}
+						Thread.Sleep(1);
+					}
+				}
 				string? executable = OperatingSystem.IsWindows() ? ProcessUtils.GetProcessImageName(Process.Id) : Process.MainModule?.FileName;
 				Identity = new ToolProcessSnapshot.ProcessInfo(Process.ProcessName, executable, Process.Id, Process.StartTime.ToUniversalTime());
 			}
@@ -834,6 +849,18 @@ namespace UnrealToolbox.Tests
 				Process.WaitForExit(5000);
 			}
 			Process.Dispose();
+		}
+
+		static string? TryGetMainModulePath(Process process)
+		{
+			try
+			{
+				return process.MainModule?.FileName;
+			}
+			catch (Win32Exception)
+			{
+				return null;
+			}
 		}
 	}
 }
