@@ -990,6 +990,12 @@ TArrayView<uint8> FAudioChunkCache::GetChunk(const FChunkKey& InKey, const TShar
 			if (bBlockForLoadCompletion)
 			{
 				FoundElement->WaitForAsyncLoadCompletion(false);
+
+				// A wait that gave up cancelled the read, so there is nothing to hand out or to consume.
+				if (!FoundElement->bIsLoaded)
+				{
+					return TArrayView<uint8>();
+				}
 			}
 			else
 			{
