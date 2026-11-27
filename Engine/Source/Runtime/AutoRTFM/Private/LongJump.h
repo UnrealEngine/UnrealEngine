@@ -15,6 +15,18 @@
 #define AUTORTFM_USE_SAVE_RESTORE_CONTEXT 0
 #endif
 
+// The builtins save the frame pointer, stack pointer, and resume address;
+// the compiler handles live values across the jump.
+#if !AUTORTFM_USE_SAVE_RESTORE_CONTEXT && defined(__clang__)
+#if !AUTORTFM_PLATFORM_WINDOWS && defined(__x86_64__) && !defined(__SHSTK__) \
+	&& !AUTORTFM_TSAN_ENABLED && !AUTORTFM_ASAN_ENABLED && !__has_feature(memory_sanitizer)
+#define AUTORTFM_USE_BUILTIN_SETJMP 1
+#endif
+#endif
+#ifndef AUTORTFM_USE_BUILTIN_SETJMP
+#define AUTORTFM_USE_BUILTIN_SETJMP 0
+#endif
+
 namespace AutoRTFM
 {
 
@@ -41,6 +53,9 @@ private:
 	static constexpr size_t ContextSize = 256;
 	static constexpr size_t ContextAlignment = 16;
 	alignas(ContextAlignment) std::byte Context[ContextSize];
+#elif AUTORTFM_USE_BUILTIN_SETJMP
+	// __builtin_setjmp needs five pointer-sized words.
+	void* JmpBuf[5];
 #else
 	jmp_buf JmpBuf;
 #endif
@@ -58,6 +73,8 @@ void FLongJump::TryCatch(const TTryFunctor& TryFunctor, const TCatchFunctor& Cat
 
 #if AUTORTFM_USE_SAVE_RESTORE_CONTEXT
 	if (!SaveContext(Context))
+#elif AUTORTFM_USE_BUILTIN_SETJMP
+	if (!__builtin_setjmp(JmpBuf))
 #elif AUTORTFM_PLATFORM_WINDOWS
 	if (!setjmp(JmpBuf))
 #elif AUTORTFM_TSAN_ENABLED
@@ -87,11 +104,18 @@ void FLongJump::TryCatch(const TTryFunctor& TryFunctor, const TCatchFunctor& Cat
 	}
 }
 
+#if AUTORTFM_USE_BUILTIN_SETJMP
+// __builtin_longjmp must not be called from the same function that calls __builtin_setjmp, so Throw()
+// must never be inlined into a function that also inlines TryCatch().
+UE_AUTORTFM_FORCENOINLINE
+#endif
 inline void FLongJump::Throw()
 {
 	AUTORTFM_ASSERT(bIsSet);
 #if AUTORTFM_USE_SAVE_RESTORE_CONTEXT
 	RestoreContext(Context);
+#elif AUTORTFM_USE_BUILTIN_SETJMP
+	__builtin_longjmp(JmpBuf, 1);
 #elif AUTORTFM_PLATFORM_WINDOWS
 	longjmp(JmpBuf, 1);
 #elif AUTORTFM_TSAN_ENABLED
