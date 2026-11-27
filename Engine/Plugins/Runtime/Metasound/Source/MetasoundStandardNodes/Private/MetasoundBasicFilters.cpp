@@ -237,7 +237,8 @@ namespace Metasound
 			PreviousResonance = CurrentResonance;
 		}
 
-		const TArrayView<const float> AudioInputView = AudioInput->GetView();
+		// The processor carries state, so an absent input runs through it as silence.
+		const TArrayView<const float> AudioInputView = AudioInput->GetViewOrSilence();
 		LadderFilter.ProcessAudio(AudioInputView.GetData(), AudioInputView.Num(), AudioOutput->GetOrCreateView().GetData());
 	}
 
@@ -432,7 +433,8 @@ namespace Metasound
 			PreviousBandStopControl = CurrentBandStopControl;
 		}
 
-		const TArrayView<const float> AudioInputView = AudioInput->GetView();
+		// The processor carries state, so an absent input runs through it as silence.
+		const TArrayView<const float> AudioInputView = AudioInput->GetViewOrSilence();
 		StateVariableFilter.ProcessAudio(
 			AudioInputView.GetData()
 			, AudioInputView.Num()
@@ -568,7 +570,8 @@ namespace Metasound
 	void FOnePoleLowPassFilterOperator::Execute()
 	{
 		float ClampedFreq = FMath::Clamp(*Frequency, 0.0f, SampleRate);
-		const TArrayView<const float> AudioInputView = AudioInput->GetView();
+		// The processor carries state, so an absent input runs through it as silence.
+		const TArrayView<const float> AudioInputView = AudioInput->GetViewOrSilence();
 		OnePoleLowPassFilter.StartFrequencyInterpolation(ClampedFreq, AudioInputView.Num());
 		OnePoleLowPassFilter.ProcessAudioBuffer(AudioInputView.GetData(), AudioOutput->GetOrCreateView().GetData(), AudioInputView.Num());
 		OnePoleLowPassFilter.StopFrequencyInterpolation();
@@ -699,7 +702,8 @@ namespace Metasound
 	void FOnePoleHighPassFilterOperator::Execute()
 	{
 		float ClampedFreq = FMath::Clamp(*Frequency, 0.0f, SampleRate);
-		const TArrayView<const float> AudioInputView = AudioInput->GetView();
+		// The processor carries state, so an absent input runs through it as silence.
+		const TArrayView<const float> AudioInputView = AudioInput->GetViewOrSilence();
 		OnePoleHighPassFilter.StartFrequencyInterpolation(ClampedFreq, AudioInputView.Num());
 		OnePoleHighPassFilter.ProcessAudioBuffer(AudioInputView.GetData(), AudioOutput->GetOrCreateView().GetData(), AudioInputView.Num());
 		OnePoleHighPassFilter.StopFrequencyInterpolation();
@@ -917,7 +921,8 @@ namespace Metasound
 			PreviousFilterType = *FilterType;
 		}
 
-		const TArrayView<const float> AudioInputView = AudioInput->GetView();
+		// The processor carries state, so an absent input runs through it as silence.
+		const TArrayView<const float> AudioInputView = AudioInput->GetViewOrSilence();
 		BiquadFilter.ProcessAudio(AudioInputView.GetData(), AudioInputView.Num(), AudioOutput->GetOrCreateView().GetData());
 	}
 

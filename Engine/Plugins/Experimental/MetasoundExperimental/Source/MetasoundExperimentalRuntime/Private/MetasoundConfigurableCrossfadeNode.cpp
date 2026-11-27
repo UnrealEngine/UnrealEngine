@@ -236,7 +236,12 @@ namespace Metasound::Experimental
 					if (CurrentGains[Index] != 0.0f || PrevGains[Index] != 0.0f)
 					{
 						// Mix in and fade to the target gain values
-						Audio::ArrayMixIn(InputValues[Index]->GetView(), OutView, PrevGains[Index], CurrentGains[Index]);
+						// An absent input is silence, which mixes in as nothing.
+						const TArrayView<const float> InView = InputValues[Index]->GetView();
+						if (!InView.IsEmpty())
+						{
+							Audio::ArrayMixIn(InView, OutView, PrevGains[Index], CurrentGains[Index]);
+						}
 					}
 				}
 

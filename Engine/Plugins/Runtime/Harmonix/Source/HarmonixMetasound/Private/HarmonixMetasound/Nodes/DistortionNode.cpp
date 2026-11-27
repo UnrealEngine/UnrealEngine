@@ -371,7 +371,8 @@ namespace HarmonixMetasound
 			}
 
 			// Take the views fresh for this block; a view is only good for the block it was taken in.
-			const Metasound::TStackAudioBufferViews<1> InputBufferView { AudioIn->GetView() };
+			// The distortion's filters carry state, so an absent input runs through them as silence.
+			const Metasound::TStackAudioBufferViews<1> InputBufferView { AudioIn->GetViewOrSilence() };
 			const Metasound::TStackAudioBufferWriteViews<1> OutputBufferView { AudioOut->GetOrCreateView() };
 
 			Distortion.Process(InputBufferView, OutputBufferView);

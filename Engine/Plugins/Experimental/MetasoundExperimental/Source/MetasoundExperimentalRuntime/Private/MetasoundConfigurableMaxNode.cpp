@@ -133,8 +133,9 @@ namespace Metasound::Experimental
 		{
 			if constexpr (std::is_same_v<ValueType, FAudioBuffer>)
 			{
-				const TArrayView<const float> AView = InputA->GetView();
-				const TArrayView<const float> BView = InputB->GetView();
+				// An absent input is silence, and silence still takes part in the comparison.
+				const TArrayView<const float> AView = InputA->GetViewOrSilence();
+				const TArrayView<const float> BView = InputB->GetViewOrSilence();
 				const TArrayView<float> OutView = OutputValue->GetOrCreateView();
 				const int32 NumSamples = AView.Num();
 

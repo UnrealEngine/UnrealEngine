@@ -115,9 +115,10 @@ namespace Metasound
 		{
 			static void GetClamped(const FAudioBuffer& InValue, const FAudioBuffer& InMin, const FAudioBuffer& InMax, FAudioBuffer& OutClamped)
 			{
-				const TArrayView<const float> InBuffer = InValue.GetView();
-				const TArrayView<const float> MinBuffer = InMin.GetView();
-				const TArrayView<const float> MaxBuffer = InMax.GetView();
+				// An absent input is silence, and a clamp of silence still has to honour the bounds.
+				const TArrayView<const float> InBuffer = InValue.GetViewOrSilence();
+				const TArrayView<const float> MinBuffer = InMin.GetViewOrSilence();
+				const TArrayView<const float> MaxBuffer = InMax.GetViewOrSilence();
 				const int32 NumSamples = InBuffer.Num();
 
 				// Views give the lengths, raw pointers walk the samples: TArrayView::operator[] range checks on

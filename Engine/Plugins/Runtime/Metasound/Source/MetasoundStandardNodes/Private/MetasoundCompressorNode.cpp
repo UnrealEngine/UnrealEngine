@@ -296,7 +296,8 @@ namespace Metasound
 					return;
 				}
 
-				const TArrayView<const float> InputBuffer = AudioInput->GetView();
+				// The processor carries state, so an absent input runs through it as silence.
+				const TArrayView<const float> InputBuffer = AudioInput->GetViewOrSilence();
 				FMemory::Memcpy(AudioOutput->GetOrCreateView().GetData(), InputBuffer.GetData(), InputBuffer.Num() * sizeof(float));
 				if (!bEnvelopeOutputIsZero)
 				{

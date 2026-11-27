@@ -206,7 +206,8 @@ namespace Metasound::Experimental
 		{
 			if constexpr (bIsAudioRateDelayTime)
 			{
-				const TArrayView<const float> DelayTimes = Inputs.DelayTime->GetView();
+				// An absent delay time is silence, which is no delay.
+				const TArrayView<const float> DelayTimes = Inputs.DelayTime->GetViewOrSilence();
 				if (!DelayTimes.IsValidIndex(InFrameIndex))
 				{
 					// Both buffers are block sized, so an out of range frame is a programmer error. Reported once per site rather
@@ -235,7 +236,8 @@ namespace Metasound::Experimental
 		// Renders the frames between a pair of Reset triggers, mixing the dry input with the delayed and fed-back signal.
 		void ExecuteInternal(int32 StartFrame, int32 EndFrame)
 		{
-			const TArrayView<const float> InputAudioView = Inputs.Audio->GetView();
+			// The delay line carries state, so an absent input runs through it as silence.
+			const TArrayView<const float> InputAudioView = Inputs.Audio->GetViewOrSilence();
 
 			// Views give the length, raw pointers walk the samples: TArrayView::operator[] range checks on every access,
 			// which is not worth paying per sample in a render loop.

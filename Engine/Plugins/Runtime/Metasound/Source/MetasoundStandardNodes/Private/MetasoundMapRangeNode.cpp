@@ -253,7 +253,8 @@ namespace Metasound
 
 			void DoMapping()
 			{
-				const TArrayView<const float> InBuffer = Value->GetView();
+				// An absent input is silence, which still maps into the output range.
+				const TArrayView<const float> InBuffer = Value->GetViewOrSilence();
 				const int32 NumSamples = InBuffer.Num();
 
 				float* OutBufferPtr = OutputValue->GetOrCreateView().GetData();

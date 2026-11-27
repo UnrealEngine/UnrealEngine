@@ -118,10 +118,15 @@ namespace Metasound::Experimental
 		{
 			if constexpr (std::is_same_v<ValueType, FAudioBuffer>)
 			{
-				TArrayView<const float> InView = Input->GetView();
-				TArrayView<float> OutView = OutputValue->GetOrCreateView();
-
-				Audio::ArrayAbs(InView, OutView);
+				const TArrayView<const float> InView = Input->GetView();
+				if (InView.IsEmpty())
+				{
+					OutputValue->Zero();
+				}
+				else
+				{
+					Audio::ArrayAbs(InView, OutputValue->GetOrCreateView());
+				}
 			}
 			else if constexpr (std::is_same_v<ValueType, FTime>)
 			{

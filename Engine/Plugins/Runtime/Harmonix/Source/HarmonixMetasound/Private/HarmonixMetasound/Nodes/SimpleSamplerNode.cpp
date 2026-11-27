@@ -148,7 +148,8 @@ namespace HarmonixMetasound::SimpleSamplerNode
 
 			int32 GetNumFrames() const
 			{
-				return AudioInputs.IsEmpty() ? 0 : AudioInputs[0]->GetView().Num();
+				// The sampler copies and captures by block length, so an absent input is a block of silence.
+				return AudioInputs.IsEmpty() ? 0 : AudioInputs[0]->GetViewOrSilence().Num();
 			}
 		};
 
@@ -325,7 +326,7 @@ namespace HarmonixMetasound::SimpleSamplerNode
 				const int32 NumChannelsToCopy = FMath::Min(OutputViews.Num(), Inputs.GetNumChannels());
 				for (int32 ChannelIndex = 0; ChannelIndex < NumChannelsToCopy; ++ChannelIndex)
 				{
-					const TArrayView<const float> InputView = Inputs.AudioInputs[ChannelIndex]->GetView();
+					const TArrayView<const float> InputView = Inputs.AudioInputs[ChannelIndex]->GetViewOrSilence();
 					FMemory::Memcpy(OutputViews[ChannelIndex].GetData() + StartFrameIndexInBlock, InputView.GetData() + StartFrameIndexInBlock, sizeof(float) * NumFrames);
 				}
 			}
@@ -621,7 +622,7 @@ namespace HarmonixMetasound::SimpleSamplerNode
 			const int32 NumChannelsToCapture = FMath::Min(CaptureBuffer.GetNumValidChannels(), Inputs.GetNumChannels());
 			for (int32 ChannelIndex = 0; ChannelIndex < NumChannelsToCapture; ++ChannelIndex)
 			{
-				const TArrayView<const float> InputView = Inputs.AudioInputs[ChannelIndex]->GetView();
+				const TArrayView<const float> InputView = Inputs.AudioInputs[ChannelIndex]->GetViewOrSilence();
 				FMemory::Memcpy(CaptureBuffer.GetValidChannelData(ChannelIndex) + CaptureBuffer.GetNumValidFrames(), InputView.GetData() + FirstFrameInBlockToCapture, NumFramesToCapture * sizeof(float));
 			}
 

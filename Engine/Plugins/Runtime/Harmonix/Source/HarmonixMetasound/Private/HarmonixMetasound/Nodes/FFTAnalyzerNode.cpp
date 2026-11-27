@@ -203,7 +203,8 @@ namespace HarmonixMetasound
 			}
 			
 			RefreshParams();
-			FFTAnalyzer.Process(Inputs.Audio->GetView(), *ResultsOut);
+			// The analyzer carries state, so an absent input is analysed as silence.
+			FFTAnalyzer.Process(Inputs.Audio->GetViewOrSilence(), *ResultsOut);
 		}
 
 	private:

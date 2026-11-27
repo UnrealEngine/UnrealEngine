@@ -147,9 +147,10 @@ namespace Metasound::Experimental
 		{
 			if constexpr (std::is_same_v<ValueType, FAudioBuffer>)
 			{
-				const TArrayView<const float> InView = InputValue->GetView();
-				const TArrayView<const float> MinView = InputMinValue->GetView();
-				const TArrayView<const float> MaxView = InputMaxValue->GetView();
+				// An absent input is silence, and a clamp of silence still has to honour the bounds.
+				const TArrayView<const float> InView = InputValue->GetViewOrSilence();
+				const TArrayView<const float> MinView = InputMinValue->GetViewOrSilence();
+				const TArrayView<const float> MaxView = InputMaxValue->GetViewOrSilence();
 				const TArrayView<float> OutView = OutputValue->GetOrCreateView();
 				const int32 NumSamples = InView.Num();
 

@@ -208,7 +208,8 @@ namespace Metasound
 			UpdateParams(false);
 		}
 
-		const TArrayView<const float> InputView = AudioInput->GetView();
+		// The processor carries state, so an absent input runs through it as silence.
+		const TArrayView<const float> InputView = AudioInput->GetViewOrSilence();
 		const TArrayView<float> OutputLeftBufferView = AudioLeftOutput->GetOrCreateView();
 		const TArrayView<float> OutputRightBufferView = AudioRightOutput->GetOrCreateView();
 

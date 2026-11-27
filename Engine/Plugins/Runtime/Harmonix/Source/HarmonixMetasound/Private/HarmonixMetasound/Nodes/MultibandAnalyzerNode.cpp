@@ -340,7 +340,8 @@ namespace HarmonixMetasound::Nodes::MultibandAnalyzer
 
 		void Execute()
 		{
-			const TArrayView<const float> AudioView = Inputs.Audio->GetView();
+			// The analyzer carries state, so an absent input is analysed as silence.
+			const TArrayView<const float> AudioView = Inputs.Audio->GetViewOrSilence();
 			const int32 NumFrames = AudioView.Num();
 
 			if (!*Inputs.Enable)

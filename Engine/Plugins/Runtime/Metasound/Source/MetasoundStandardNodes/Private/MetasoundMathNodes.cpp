@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Algo/AnyOf.h"
 #include "CoreMinimal.h"
 #include "DSP/BufferVectorOperations.h"
 #include "DSP/FloatArrayMath.h"
@@ -942,7 +943,8 @@ namespace Metasound
 
 		static void Calculate(TMathOpAdd& InInstanceData, const FAudioBufferReadRef& InPrimaryOperand, const TArray<FFloatReadRef>& InAdditionalOperands, FAudioBufferWriteRef& OutResult)
 		{
-			const TArrayView<const float> PrimaryView = InPrimaryOperand->GetView();
+			// An absent input is silence, and the constant still adds to it.
+			const TArrayView<const float> PrimaryView = InPrimaryOperand->GetViewOrSilence();
 			const TArrayView<float> OutResultView = OutResult->GetOrCreateView().Left(PrimaryView.Num());
 			FMemory::Memcpy(OutResultView.GetData(), PrimaryView.GetData(), sizeof(float) * OutResultView.Num());
 
@@ -1129,6 +1131,15 @@ namespace Metasound
 		static void Calculate(TMathOpMultiply& InInstanceData, const FAudioBufferReadRef& InPrimaryOperand, const TArray<FAudioBufferReadRef>& InAdditionalOperands, FAudioBufferWriteRef& OutResult)
 		{
 			if (!ensure(!InAdditionalOperands.IsEmpty()))
+			{
+				OutResult->Zero();
+				return;
+			}
+
+			// A product with silence is silence.
+			const bool bAnyOperandAbsent = InPrimaryOperand->GetView().IsEmpty()
+				|| Algo::AnyOf(InAdditionalOperands, [](const FAudioBufferReadRef& InOperand) { return InOperand->GetView().IsEmpty(); });
+			if (bAnyOperandAbsent)
 			{
 				OutResult->Zero();
 				return;

@@ -207,7 +207,8 @@ namespace Metasound::Experimental
 		{
 			if constexpr (std::is_same_v<FromType, FAudioBuffer> && std::is_same_v<ToType, FAudioBuffer>)
 			{
-				const TArrayView<const float> InView = InputValue->GetView();
+				// An absent input converts as silence.
+				const TArrayView<const float> InView = InputValue->GetViewOrSilence();
 				const TArrayView<float> OutView = OutputValue->GetOrCreateView();
 
 				// Both buffers are sized from the same operator settings, so a mismatch means the copy below would

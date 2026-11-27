@@ -261,7 +261,8 @@ namespace Metasound
 		{
 			using namespace DelayNodePrivate;
 
-			const TArrayView<const float> InputAudioView = AudioInput->GetView();
+			// The delay line carries state, so an absent input runs through it as silence.
+			const TArrayView<const float> InputAudioView = AudioInput->GetViewOrSilence();
 
 			// Views give the length, raw pointers walk the samples: TArrayView::operator[] range checks on
 			// every access, which is not worth paying per sample in a render loop.

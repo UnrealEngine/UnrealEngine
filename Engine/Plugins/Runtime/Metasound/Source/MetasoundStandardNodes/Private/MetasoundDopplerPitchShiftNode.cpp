@@ -84,7 +84,8 @@ namespace Metasound
 	{
 		DelayPitchShifter.SetDelayLength(*DelayLength);
 		DelayPitchShifter.SetPitchShift(*PitchShift);
-		const TArrayView<const float> AudioInputView = AudioInput->GetView();
+		// The processor carries state, so an absent input runs through it as silence.
+		const TArrayView<const float> AudioInputView = AudioInput->GetViewOrSilence();
 		DelayPitchShifter.ProcessAudio(DelayBuffer, AudioInputView.GetData(), AudioInputView.Num(), AudioOutput->GetOrCreateView().GetData());
 	}
 

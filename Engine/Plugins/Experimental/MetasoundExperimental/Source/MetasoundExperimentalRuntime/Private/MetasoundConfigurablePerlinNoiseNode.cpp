@@ -185,7 +185,8 @@ namespace Metasound::Experimental
 				}
 
 				// PerlinValueNoise1DBuffer reads one X per output frame, and its own size check is inverted.
-				const TArrayView<const float> XView = XBuffer->GetView();
+				// An absent X is silence, which still samples the noise at zero.
+				const TArrayView<const float> XView = XBuffer->GetViewOrSilence();
 				const TArrayView<float> NoiseView = OutputNormalized->GetOrCreateView();
 				check(XView.Num() >= NoiseView.Num());
 

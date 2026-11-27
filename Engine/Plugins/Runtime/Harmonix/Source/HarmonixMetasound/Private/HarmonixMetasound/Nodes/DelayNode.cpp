@@ -85,7 +85,8 @@ namespace HarmonixMetasound::DelayNode
 			 *  taken in, so keep the result local to the function that uses them. */
 			Metasound::TStackAudioBufferViews<Constants::NumChannels> MakeViews() const
 			{
-				return { AudioLeft->GetView(), AudioRight->GetView() };
+				// The delay lines carry state, so an absent input runs through them as silence.
+				return { AudioLeft->GetViewOrSilence(), AudioRight->GetViewOrSilence() };
 			}
 		};
 

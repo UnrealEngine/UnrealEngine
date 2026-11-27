@@ -254,7 +254,7 @@ namespace HarmonixMetasound::TapeSSNode
 				*Outputs.InputAudioInUse = true;
 				for (int32 ChannelIndex = 0; ChannelIndex < Outputs.AudioOutputs.Num(); ++ChannelIndex)
 				{
-					const TArrayView<const float> InputView = Inputs.AudioInputs[ChannelIndex]->GetView();
+					const TArrayView<const float> InputView = Inputs.AudioInputs[ChannelIndex]->GetViewOrSilence();
 					const TArrayView<float> OutputView = Outputs.AudioOutputs[ChannelIndex]->GetOrCreateView();
 					check(InputView.Num() == OutputView.Num());
 					FMemory::Memcpy(OutputView.GetData(), InputView.GetData(), sizeof(float) * OutputView.Num());
@@ -275,7 +275,7 @@ namespace HarmonixMetasound::TapeSSNode
 
 			for (int32 ChannelIndex = 0; ChannelIndex < Inputs.AudioInputs.Num(); ++ChannelIndex)
 			{
-				const TArrayView<const float> InputView = Inputs.AudioInputs[ChannelIndex]->GetView();
+				const TArrayView<const float> InputView = Inputs.AudioInputs[ChannelIndex]->GetViewOrSilence();
 				const TArrayView<float> OutputView = Outputs.AudioOutputs[ChannelIndex]->GetOrCreateView();
 				check(InputView.Num() == OutputView.Num());
 				ChannelInputPointers[ChannelIndex] = InputView.GetData();

@@ -192,7 +192,8 @@ namespace Metasound
 		}
 
 		// Process the audio through the envelope follower
-		const TArrayView<const float> AudioInputView = AudioInput->GetView();
+		// The processor carries state, so an absent input runs through it as silence.
+		const TArrayView<const float> AudioInputView = AudioInput->GetViewOrSilence();
 		EnvelopeFollower.ProcessAudio(AudioInputView.GetData(), AudioInputView.Num(), EnvelopeAudioOutput->GetOrCreateView().GetData());
 		if (const float* MaxElement = Algo::MaxElement(EnvelopeFollower.GetEnvelopeValues()))
 		{

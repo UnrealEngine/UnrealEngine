@@ -142,7 +142,8 @@ namespace Metasound
 			Flanger.SetModulationDepth(*ModulationDepth);
 			Flanger.SetMixLevel(*MixLevel);
 
-			const TArrayView<const float> AudioInView = AudioIn->GetView();
+			// The processor carries state, so an absent input runs through it as silence.
+			const TArrayView<const float> AudioInView = AudioIn->GetViewOrSilence();
 
 			Flanger.ProcessAudio(AudioInView, AudioInView.Num(), AudioOut->GetOrCreateView());
 		}

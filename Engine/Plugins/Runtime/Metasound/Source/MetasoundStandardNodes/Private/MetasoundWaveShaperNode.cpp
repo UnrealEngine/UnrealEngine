@@ -114,7 +114,8 @@ namespace Metasound
 
 	void FWaveShaperOperator::Execute()
 	{
-		const TArrayView<const float> InputAudio = AudioInput->GetView();
+		// The shaper reads its input by block length, so an absent input is a block of silence.
+		const TArrayView<const float> InputAudio = AudioInput->GetViewOrSilence();
 		const TArrayView<float> OutputAudio = AudioOutput->GetOrCreateView();
 		const int32 NumFrames = InputAudio.Num();
 

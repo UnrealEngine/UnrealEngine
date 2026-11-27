@@ -502,7 +502,8 @@ class FSubharmonizerOperator : public TExecutableOperator<FSubharmonizerOperator
 	{
 		UpdateParams();
 		
-		const TArrayView<const float> InputBuffer = AudioIn->GetView();
+		// The processor carries state, so an absent input runs through it as silence.
+		const TArrayView<const float> InputBuffer = AudioIn->GetViewOrSilence();
 
 		// The scratch buffers hold the previous block, and the tail of a short one would survive the filter chain
 		// below into the output. Measured against the block size, not the scratch length: the scratch buffers are

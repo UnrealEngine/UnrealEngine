@@ -226,8 +226,9 @@ namespace Metasound
 			RightDelayBuffer.SetEasedDelayMsec(PrevDelayTimeMsec * (1.0f - PrevDelayRatio));
 		}
 
-		const TArrayView<const float> LeftInputView = LeftAudioInput->GetView();
-		const TArrayView<const float> RightInputView = RightAudioInput->GetView();
+		// The delay lines carry state, so an absent input runs through them as silence.
+		const TArrayView<const float> LeftInputView = LeftAudioInput->GetViewOrSilence();
+		const TArrayView<const float> RightInputView = RightAudioInput->GetViewOrSilence();
 
 		const int32 NumFrames = LeftInputView.Num();
 

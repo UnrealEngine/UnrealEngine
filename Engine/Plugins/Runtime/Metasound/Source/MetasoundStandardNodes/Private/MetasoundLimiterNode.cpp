@@ -223,7 +223,8 @@ namespace Metasound
 				PrevKneeMode = *KneeModeInput;
 			}
 
-			const TArrayView<const float> AudioInputView = AudioInput->GetView();
+			// The processor carries state, so an absent input runs through it as silence.
+			const TArrayView<const float> AudioInputView = AudioInput->GetViewOrSilence();
 			Limiter.ProcessAudio(AudioInputView.GetData(), AudioInputView.Num(), AudioOutput->GetOrCreateView().GetData());
 		}
 

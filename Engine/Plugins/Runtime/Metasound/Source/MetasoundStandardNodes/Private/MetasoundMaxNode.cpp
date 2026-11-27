@@ -104,8 +104,9 @@ namespace Metasound
 		{
 			static void GetMax(const FAudioBuffer& InA, const FAudioBuffer& InB, FAudioBuffer& OutMax)
 			{
-				const TArrayView<const float> ABuffer = InA.GetView();
-				const TArrayView<const float> BBuffer = InB.GetView();
+				// An absent input is silence, and silence still takes part in the comparison.
+				const TArrayView<const float> ABuffer = InA.GetViewOrSilence();
+				const TArrayView<const float> BBuffer = InB.GetViewOrSilence();
 				const int32 NumSamples = ABuffer.Num();
 
 				float* OutMaxBufferPtr = OutMax.GetOrCreateView().GetData();
