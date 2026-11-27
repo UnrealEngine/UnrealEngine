@@ -27,7 +27,9 @@
 #include "Materials/MaterialExpressionSparseVolumeTextureSample.h"
 #include "Materials/MaterialExpressionTextureBase.h"
 #include "Materials/MaterialExpressionTextureSample.h"
+#include "Materials/MaterialInstanceConstant.h"
 #include "MeshDescriptionToDynamicMesh.h"
+#include "Misc/PackageName.h"
 #include "Parameterization/PatchBasedMeshUVGenerator.h"
 #include "Sampling/MeshMapBaker.h"
 #include "Sampling/MeshPropertyMapEvaluator.h"
@@ -1283,6 +1285,220 @@ namespace UE::InterchangeUsdPipeline::Private
 		}
 	}
 
+	bool IsTwoSided(const UInterchangeBaseMaterialFactoryNode& MaterialFactoryNode)
+	{
+		bool bIsTwoSided = false;
+		if (const UInterchangeMaterialInstanceFactoryNode* InstanceFactoryNode = Cast<UInterchangeMaterialInstanceFactoryNode>(&MaterialFactoryNode))
+		{
+			InstanceFactoryNode->GetCustomTwoSided(bIsTwoSided);
+		}
+		else if (const UInterchangeMaterialFactoryNode* MaterialNode = Cast<UInterchangeMaterialFactoryNode>(&MaterialFactoryNode))
+		{
+			MaterialNode->GetCustomTwoSided(bIsTwoSided);
+		}
+		return bIsTwoSided;
+	}
+
+	void MakeTwoSided(UInterchangeBaseMaterialFactoryNode& MaterialFactoryNode)
+	{
+		using namespace UsdUnreal::MaterialUtils;
+
+		if (UInterchangeMaterialInstanceFactoryNode* InstanceFactoryNode = Cast<UInterchangeMaterialInstanceFactoryNode>(&MaterialFactoryNode))
+		{
+			// Instances of the UsdPreviewSurface reference materials can switch to their two-sided versions instead, so that they
+			// keep using the shaders of their parent (a TwoSided override would make them compile shaders of their own)
+			FString ParentPath;
+			if (InstanceFactoryNode->GetCustomParent(ParentPath) && IsReferencePreviewSurfaceMaterial(FSoftObjectPath{ParentPath}))
+			{
+				InstanceFactoryNode->SetCustomParent(GetTwoSidedVersionOfReferencePreviewSurfaceMaterial(FSoftObjectPath{ParentPath}).ToString());
+			}
+			else
+			{
+				InstanceFactoryNode->SetCustomTwoSided(true);
+			}
+		}
+		else if (UInterchangeMaterialFactoryNode* MaterialNode = Cast<UInterchangeMaterialFactoryNode>(&MaterialFactoryNode))
+		{
+			MaterialNode->SetCustomTwoSided(true);
+		}
+	}
+
+	// Creates a two-sided copy of MaterialFactoryNode, or a two-sided instance of it if it isn't a material instance
+	UInterchangeMaterialInstanceFactoryNode* CreateTwoSidedMaterial(
+		const UInterchangeBaseMaterialFactoryNode& MaterialFactoryNode,
+		UInterchangeBaseNodeContainer& NodeContainer
+	)
+	{
+		using namespace UE::Interchange;
+
+		UInterchangeMaterialInstanceFactoryNode* TwoSidedNode = NewObject<UInterchangeMaterialInstanceFactoryNode>(&NodeContainer);
+		if (const UInterchangeMaterialInstanceFactoryNode* InstanceFactoryNode = Cast<UInterchangeMaterialInstanceFactoryNode>(&MaterialFactoryNode))
+		{
+			UObject* Object = nullptr;
+			TwoSidedNode->CopyWithObject(InstanceFactoryNode, Object);
+
+			// This also copied the reference to the existing asset of the material, if it has one (e.g. when reimporting), which the
+			// material factory would then update instead of creating our copy
+			TwoSidedNode->SetCustomReferenceObject(FSoftObjectPath{});
+		}
+		else
+		{
+			TwoSidedNode->SetCustomParent(MaterialFactoryNode.GetUniqueID());
+			TwoSidedNode->AddFactoryDependencyUid(MaterialFactoryNode.GetUniqueID());
+			TwoSidedNode->SetCustomInstanceClassName(UMaterialInstanceConstant::StaticClass()->GetPathName());
+			if (FString SubPath; MaterialFactoryNode.GetCustomSubPath(SubPath))
+			{
+				TwoSidedNode->SetCustomSubPath(SubPath);
+			}
+
+			// The copies of material instances get these too. They include the prim path, which USD Pregen uses to find which
+			// of its assets the material belongs to
+			UInterchangeUserDefinedAttributesAPI::DuplicateAllUserDefinedAttribute(&MaterialFactoryNode, TwoSidedNode, false);
+		}
+
+		const FString TwoSidedName = MaterialFactoryNode.GetAssetName() + USD::TwoSidedSuffix;
+		NodeContainer.SetupNode(
+			TwoSidedNode,
+			MaterialFactoryNode.GetUniqueID() + USD::TwoSidedMaterialUidSuffix,
+			TwoSidedName,
+			EInterchangeNodeContainerType::FactoryData
+		);
+		TwoSidedNode->SetAssetName(TwoSidedName);
+
+		MakeTwoSided(*TwoSidedNode);
+		return TwoSidedNode;
+	}
+
+	// In USD double-sidedness is a property of the mesh instead of its material, so the translator gives the slots of double-sided
+	// meshes material UIDs with TwoSidedMaterialUidSuffix, which no node has. Once ProcessMeshNodes has added all the material slots
+	// to this, it makes the materials of those slots two-sided, or if something else also uses one of them it keeps it as it is and
+	// gives those slots a two-sided copy of it instead
+	struct FTwoSidedMaterialGenerator
+	{
+		// A slot of a double-sided mesh, which the translator gave the UID of its material with TwoSidedMaterialUidSuffix
+		struct FDoubleSidedSlot
+		{
+			UInterchangeFactoryBaseNode* Node;
+			FString SlotName;
+
+			// The UID of the translated material, without the suffix
+			FString MaterialUid;
+		};
+		TArray<FDoubleSidedSlot> DoubleSidedSlots;
+
+		// The UIDs of the materials that the other slots use, and of the parents of the material instance factory nodes
+		TSet<FString> UsedMaterialUids;
+
+		void AddSlots(UInterchangeFactoryBaseNode* Node, const TMap<FString, FString>& SlotNameToMaterialUid, const UInterchangeBaseNodeContainer& NodeContainer)
+		{
+			using namespace UE::Interchange;
+
+			for (const TPair<FString, FString>& SlotNameAndMaterialUid : SlotNameToMaterialUid)
+			{
+				// The generic pipelines keep these UIDs as they are, as no node has them. We check that because our two-sided
+				// copies of materials have the suffix too
+				const FString& MaterialUid = SlotNameAndMaterialUid.Value;
+				if (MaterialUid.EndsWith(USD::TwoSidedMaterialUidSuffix) && !NodeContainer.GetNode(MaterialUid))
+				{
+					DoubleSidedSlots.Add({Node, SlotNameAndMaterialUid.Key, MaterialUid.LeftChop(USD::TwoSidedMaterialUidSuffix.Len())});
+				}
+				else
+				{
+					UsedMaterialUids.Add(MaterialUid);
+				}
+			}
+		}
+
+		void CreateTwoSidedMaterials(UInterchangeBaseNodeContainer& NodeContainer) const
+		{
+			using namespace UE::Interchange;
+
+			// What the double-sided slots of each translated material use instead: The UID of a material factory node, or the path
+			// to an existing material
+			TMap<FString, FString> MaterialUidToTwoSidedUid;
+			for (const FDoubleSidedSlot& Slot : DoubleSidedSlots)
+			{
+				if (MaterialUidToTwoSidedUid.Contains(Slot.MaterialUid))
+				{
+					continue;
+				}
+
+				// Unless we can make it two-sided, they get what the generic pipelines would have given them without the suffix
+				if (!NodeContainer.GetNode(Slot.MaterialUid))
+				{
+					MaterialUidToTwoSidedUid.Add(Slot.MaterialUid, Slot.MaterialUid);
+					continue;
+				}
+				const FString MaterialFactoryNodeUid = UInterchangeBaseMaterialFactoryNode::GetMaterialFactoryNodeUidFromMaterialNodeUid(Slot.MaterialUid);
+				FString& TwoSidedUid = MaterialUidToTwoSidedUid.Add(Slot.MaterialUid, MaterialFactoryNodeUid);
+
+				UInterchangeBaseMaterialFactoryNode* MaterialFactoryNode = Cast<UInterchangeBaseMaterialFactoryNode>(NodeContainer.GetFactoryNode(MaterialFactoryNodeUid));
+				const bool bIsMaterialOrInstance = MaterialFactoryNode
+												   && (MaterialFactoryNode->IsA<UInterchangeMaterialFactoryNode>()
+													   || MaterialFactoryNode->IsA<UInterchangeMaterialInstanceFactoryNode>());
+
+				// We leave alone the materials that are two-sided already, and the other types of material factory nodes (like the
+				// references to existing materials that the user picked)
+				if (!bIsMaterialOrInstance || IsTwoSided(*MaterialFactoryNode))
+				{
+					continue;
+				}
+
+				if (MaterialFactoryNode->IsEnabled())
+				{
+					if (UsedMaterialUids.Contains(MaterialFactoryNodeUid))
+					{
+						TwoSidedUid = CreateTwoSidedMaterial(*MaterialFactoryNode, NodeContainer)->GetUniqueID();
+					}
+					else
+					{
+						MakeTwoSided(*MaterialFactoryNode);
+					}
+				}
+				// The material pipeline is reusing an existing asset for this material instead (e.g. when reimporting). If we made
+				// a two-sided copy of it in a previous import it will be right next to it, so we reuse that one too
+				else if (FSoftObjectPath ExistingMaterial; MaterialFactoryNode->GetCustomReferenceObject(ExistingMaterial) && ExistingMaterial.IsValid())
+				{
+					const FString TwoSidedName = ExistingMaterial.GetAssetName() + USD::TwoSidedSuffix;
+					const FString TwoSidedPath = FPackageName::GetLongPackagePath(ExistingMaterial.GetLongPackageName()) / TwoSidedName + TEXT(".") + TwoSidedName;
+					if (LoadObject<UMaterialInterface>(nullptr, *TwoSidedPath, nullptr, LOAD_NoWarn | LOAD_Quiet))
+					{
+						TwoSidedUid = TwoSidedPath;
+					}
+					// Otherwise we make a new two-sided copy, unless the existing asset is two-sided already. The copy also gets the
+					// disabled state of the material factory node, so we have to enable it again
+					else if (const UMaterialInterface* ExistingAsset = Cast<UMaterialInterface>(ExistingMaterial.TryLoad());
+							 ExistingAsset && !ExistingAsset->IsTwoSided())
+					{
+						UInterchangeMaterialInstanceFactoryNode* TwoSidedNode = CreateTwoSidedMaterial(*MaterialFactoryNode, NodeContainer);
+						TwoSidedNode->SetEnabled(true);
+						TwoSidedNode->SetCustomIsMaterialImportEnabled(true);
+						TwoSidedUid = TwoSidedNode->GetUniqueID();
+					}
+				}
+			}
+
+			for (const FDoubleSidedSlot& Slot : DoubleSidedSlots)
+			{
+				const FString& TwoSidedUid = MaterialUidToTwoSidedUid.FindChecked(Slot.MaterialUid);
+				if (UInterchangeMeshFactoryNode* MeshFactoryNode = Cast<UInterchangeMeshFactoryNode>(Slot.Node))
+				{
+					MeshFactoryNode->SetSlotMaterialDependencyUid(Slot.SlotName, TwoSidedUid);
+				}
+				else if (UInterchangeMeshActorFactoryNode* MeshActorFactoryNode = Cast<UInterchangeMeshActorFactoryNode>(Slot.Node))
+				{
+					MeshActorFactoryNode->SetSlotMaterialDependencyUid(Slot.SlotName, TwoSidedUid);
+				}
+
+				// The generic pipelines add these for the other slots, so that materials are created before what uses them
+				if (NodeContainer.GetFactoryNode(TwoSidedUid))
+				{
+					Slot.Node->AddFactoryDependencyUid(TwoSidedUid);
+				}
+			}
+		}
+	};
+
 	void ProcessMeshNodes(
 		UInterchangeBaseNodeContainer* NodeContainer,
 		bool bGenerateCompatibleMaterials,
@@ -1292,13 +1508,14 @@ namespace UE::InterchangeUsdPipeline::Private
 	{
 		using namespace UE::Interchange;
 
-		// Collect the nodes in a separate container because GeneratePrimvarCompatibleMaterials may add additional nodes
-		// to the node container itself, which we can't do while we iterate over it
+		// Collect the nodes in a separate container because CreateTwoSidedMaterials and GeneratePrimvarCompatibleMaterials may
+		// add additional nodes to the node container itself, which we can't do while we iterate over it
 		TMap<UInterchangeMeshFactoryNode*, TArray<const UInterchangeMeshNode*>> MeshFactoryNodeToMeshNodes;
 		TArray<UInterchangeMeshActorFactoryNode*> MeshActorFactoryNodes;
+		FTwoSidedMaterialGenerator TwoSidedMaterialGenerator;
 
 		NodeContainer->IterateNodes(
-			[NodeContainer, &MeshFactoryNodeToMeshNodes, &MeshActorFactoryNodes, ImportPrimvar, SubdivisionLevel](
+			[NodeContainer, &MeshFactoryNodeToMeshNodes, &MeshActorFactoryNodes, ImportPrimvar, SubdivisionLevel, &TwoSidedMaterialGenerator](
 				const FString& NodeUid,
 				UInterchangeBaseNode* BaseNode
 			)
@@ -1366,12 +1583,27 @@ namespace UE::InterchangeUsdPipeline::Private
 						}
 #endif	  // WITH_EDITORONLY_DATA
 					}
+
+					TMap<FString, FString> SlotNameToMaterialUid;
+					MeshFactoryNode->GetSlotMaterialDependencies(SlotNameToMaterialUid);
+					TwoSidedMaterialGenerator.AddSlots(MeshFactoryNode, SlotNameToMaterialUid, *NodeContainer);
 				}
 				else if (UInterchangeMeshActorFactoryNode* MeshActorFactoryNode = Cast<UInterchangeMeshActorFactoryNode>(BaseNode))
 				{
+					TMap<FString, FString> MaterialDependencies;
+					MeshActorFactoryNode->GetSlotMaterialDependencies(MaterialDependencies);
+					TwoSidedMaterialGenerator.AddSlots(MeshActorFactoryNode, MaterialDependencies, *NodeContainer);
+
 					// Also collect our mesh actor factory nodes: We may have added component material overrides on them
 					// that need to be made compatible as well
 					MeshActorFactoryNodes.Add(MeshActorFactoryNode);
+				}
+				else if (const UInterchangeMaterialInstanceFactoryNode* InstanceFactoryNode = Cast<UInterchangeMaterialInstanceFactoryNode>(BaseNode))
+				{
+					if (FString ParentUid; InstanceFactoryNode->GetCustomParent(ParentUid))
+					{
+						TwoSidedMaterialGenerator.UsedMaterialUids.Add(MoveTemp(ParentUid));
+					}
 				}
 			}
 		);
@@ -1402,6 +1634,9 @@ namespace UE::InterchangeUsdPipeline::Private
 
 			MeshFactoryNodeToPrimvarToUVIndex.Add(MeshFactoryNode, MoveTemp(PrimvarToUVIndex));
 		}
+
+		// Do this first, so that the primvar-compatible materials we generate are copies of the two-sided materials when needed
+		TwoSidedMaterialGenerator.CreateTwoSidedMaterials(*NodeContainer);
 
 		if (!bGenerateCompatibleMaterials)
 		{

@@ -87,13 +87,10 @@ void UInterchangeOpenUSDChaosClothAssetPipeline::ExecutePipeline(
 																								  // instance will already cover it
 						}
 
+						// We keep the TwoSided override, as it matches our two-sided reference material. Setting it to false would
+						// make the material instance one-sided regardless of its parent
 						bool bIsTwoSided = false;
-						if (MaterialFactoryNode->GetCustomTwoSided(bIsTwoSided) && bIsTwoSided)
-						{
-							bIsTwoSided = true;
-							MaterialFactoryNode->SetCustomTwoSided(false);	  // Clear the value from the node as our different reference material
-																			  // will already handle it
-						}
+						MaterialFactoryNode->GetCustomTwoSided(bIsTwoSided);
 
 						if (bIsTwoSided && bIsTranslucent)
 						{

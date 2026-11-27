@@ -470,10 +470,20 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeChaosClothAssetFactory::
 			{
 				MaterialPaths.Add(ReferencedObject);
 			}
+			// The dependency value may be a content path to an existing material rather than a factory node UID
+			else if (FSoftObjectPath ContentPath(MaterialFactoryNodeUid); !MaterialFactoryNode && ContentPath.IsValid())
+			{
+				MaterialPaths.Add(ContentPath);
+			}
 			else if (ExistingMaterialPaths.IsValidIndex(MaterialIndex))
 			{
 				// Reimport fallback: reuse the material from the existing asset
 				MaterialPaths.Add(ExistingMaterialPaths[MaterialIndex]);
+			}
+			else
+			{
+				// Keep the material paths aligned with the material indices of the render sections
+				MaterialPaths.AddDefaulted();
 			}
 		}
 

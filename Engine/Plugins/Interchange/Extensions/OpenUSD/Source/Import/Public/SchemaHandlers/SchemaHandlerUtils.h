@@ -280,6 +280,7 @@ namespace UE::Interchange::USD
 	 * This function may also just return MaterialNode in case it is already a two-sided material, or if there's nothing that can be done
 	 * (e.g. in case MaterialNode is an UInterchangeMaterialReferenceNode)
 	 */
+	UE_DEPRECATED(6.0, "The USD Pipeline now creates the two-sided materials of double-sided meshes (see UE::Interchange::USD::TwoSidedMaterialUidSuffix)")
 	UE_API UInterchangeBaseNode* GetOrCreateTwoSidedMaterial(UInterchangeBaseNode* MaterialNode, UInterchangeBaseNodeContainer& NodeContainer);
 
 	/**

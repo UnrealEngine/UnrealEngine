@@ -1468,15 +1468,6 @@ namespace UE::Interchange::USD
 				if (UInterchangeBaseNode* MaterialNode = TranslateMaterialNode(MaterialPrim, UsdContext, AccumulatedInfo))
 				{
 					MaterialUid = MaterialNode->GetUniqueID();
-
-					if (Slot.bMeshIsDoubleSided)
-					{
-						if (UInterchangeBaseNode* TwoSidedMaterial = GetOrCreateTwoSidedMaterial(MaterialNode, *UsdContext.GetNodeContainer()))
-						{
-							AccumulatedInfo.PrimAssetNodes.Add(TwoSidedMaterial);
-							MaterialUid = TwoSidedMaterial->GetUniqueID();
-						}
-					}
 				}
 
 				if (TArray<FUsdMaterialXShaderGraph::FGeomProp>* FoundGeomProps = UsdContext.MaterialUidToGeomProps.Find(MaterialUid))
@@ -1501,6 +1492,32 @@ namespace UE::Interchange::USD
 		return MaterialUid;
 	}
 
+	// Whether MeshOrSceneNode is the mesh node of a double-sided mesh, or the scene node of a prim that uses one
+	bool IsDoubleSided(const UInterchangeBaseNode* MeshOrSceneNode, const UInterchangeBaseNodeContainer& NodeContainer)
+	{
+		if (const UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(MeshOrSceneNode))
+		{
+			FString AssetInstanceUid;
+			SceneNode->GetCustomAssetInstanceUid(AssetInstanceUid);
+			MeshOrSceneNode = NodeContainer.GetNode(AssetInstanceUid);
+		}
+
+		bool bIsDoubleSided = false;
+		return MeshOrSceneNode && MeshOrSceneNode->GetBooleanAttribute(DoubleSidedAttributeKey, bIsDoubleSided) && bIsDoubleSided;
+	}
+
+	// The material UID that a slot of a double-sided mesh uses instead of MaterialUid, which the USD Pipeline then replaces with a
+	// two-sided version of the material. Only the materials we translate from Material prims need that: The DisplayColor materials
+	// of double-sided meshes are two-sided already, and the slots with UnrealMaterial assignments use those existing materials as is
+	FString GetDoubleSidedSlotMaterialUid(const UsdUtils::FUsdPrimMaterialSlot& Slot, const FString& MaterialUid)
+	{
+		if (Slot.AssignmentType == UsdUtils::EPrimAssignmentType::MaterialPrim && !MaterialUid.IsEmpty())
+		{
+			return MaterialUid + TwoSidedMaterialUidSuffix;
+		}
+		return MaterialUid;
+	}
+
 	template<typename MeshOrSceneNodeType>
 	void SetSlotMaterialDependencies(
 		MeshOrSceneNodeType* MeshOrSceneNode,
@@ -1511,9 +1528,11 @@ namespace UE::Interchange::USD
 	{
 		const TArray<FString> UniqueSlotNames = ComputeUniqueSlotNames(MaterialAssignments, UsdContext);
 
+		const bool bIsDoubleSided = IsDoubleSided(MeshOrSceneNode, *UsdContext.GetNodeContainer());
 		for (int32 SlotIndex = 0; SlotIndex < MaterialAssignments.Slots.Num(); ++SlotIndex)
 		{
-			FString MaterialUid = TranslateMaterialSlot(MaterialAssignments.Slots[SlotIndex], MeshOrSceneNode, AccumulatedInfo, UsdContext);
+			const UsdUtils::FUsdPrimMaterialSlot& Slot = MaterialAssignments.Slots[SlotIndex];
+			FString MaterialUid = TranslateMaterialSlot(Slot, MeshOrSceneNode, AccumulatedInfo, UsdContext);
 
 			constexpr bool bIsAssetNode = std::is_base_of_v<UInterchangeMeshNode, MeshOrSceneNodeType>;
 			if (bIsAssetNode)
@@ -1521,6 +1540,11 @@ namespace UE::Interchange::USD
 				// We only assign "base" (as in, non-override) materials directly to the meshes themselves.
 				// All scene overrides (with the instance hash suffixes) are assigned directly to components
 				MaterialUid = UsdUtils::RemoveMaterialInstanceHash(MaterialUid);
+			}
+
+			if (bIsDoubleSided)
+			{
+				MaterialUid = GetDoubleSidedSlotMaterialUid(Slot, MaterialUid);
 			}
 
 			MeshOrSceneNode->SetSlotMaterialDependencyUid(UniqueSlotNames[SlotIndex], *MaterialUid);
@@ -1545,6 +1569,7 @@ namespace UE::Interchange::USD
 		
 		TMap<FString, FString> MeshSlotNamesToMaterialUids;
 		AssetNode->GetSlotMaterialDependencies(MeshSlotNamesToMaterialUids);
+		const bool bIsDoubleSided = IsDoubleSided(AssetNode, *UsdContext.GetNodeContainer());
 
 		// Keyed by the owner's slot names, as those are the ones the mesh's sections carry
 		const TArray<FString> OwnerSlotNames = ComputeUniqueSlotNames(OwnerAssignments, UsdContext);
@@ -1562,7 +1587,11 @@ namespace UE::Interchange::USD
 			}
 
 			// What this prim actually binds for the same section
-			const FString InstanceMaterialUid = TranslateMaterialSlot(InstanceAssignments.Slots[SlotIndex], SceneNode, AccumulatedInfo, UsdContext);
+			FString InstanceMaterialUid = TranslateMaterialSlot(InstanceAssignments.Slots[SlotIndex], SceneNode, AccumulatedInfo, UsdContext);
+			if (bIsDoubleSided)
+			{
+				InstanceMaterialUid = GetDoubleSidedSlotMaterialUid(InstanceAssignments.Slots[SlotIndex], InstanceMaterialUid);
+			}
 
 			if (!InstanceMaterialUid.IsEmpty() && !InstanceMaterialUid.Equals(*MeshMaterialUid, ESearchCase::CaseSensitive))
 			{

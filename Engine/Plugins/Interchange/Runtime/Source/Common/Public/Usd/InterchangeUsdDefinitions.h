@@ -48,6 +48,15 @@ namespace UE::Interchange::USD
 	// Additional suffix we add to the UID of all primvar-compatible materials
 	inline const FString CompatibleMaterialUidSuffix = TEXT("_USD_CompatibleMaterial_");
 
+	// Boolean attribute that the translator adds to the mesh nodes of double-sided meshes, so that their slots (and the material
+	// overrides of the prims that use them) get the material UIDs with TwoSidedMaterialUidSuffix
+	inline const FString DoubleSidedAttributeKey = TEXT("USD_DoubleSided");
+
+	// Suffix the translator adds to the material UIDs of the slots of double-sided meshes, which don't match any node: The USD
+	// Pipeline replaces them with the UIDs of two-sided versions of those materials. The two-sided copies of materials that it
+	// makes get this suffix added to their UIDs too, while their asset names use TwoSidedSuffix
+	inline const FString TwoSidedMaterialUidSuffix = TEXT("_USD_TwoSidedMaterial");
+
 	// Some tokens we add to the material parameter name for USD material nodes. Put here because we need to use the
 	// same tokens on the translator and the USD Pipeline, when computing primvar-compatible materials
 	inline const FString UseTextureParameterPrefix = TEXT("Use");

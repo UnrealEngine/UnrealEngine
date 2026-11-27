@@ -24,6 +24,7 @@
 #include "UsdWrappers/UsdSkelSkeletonQuery.h"
 #include "UsdWrappers/UsdSkelSkinningQuery.h"
 #include "UsdWrappers/UsdStage.h"
+#include "UsdWrappers/VtValue.h"
 
 #include "InterchangeMeshNode.h"
 #include "InterchangeResult.h"
@@ -359,6 +360,17 @@ namespace UE::GeomGprimSchemaHandler::Private
 					UE::Interchange::USD::PrimvarIsTexCoord2fAttributePrefix + PrimvarName,
 					TexCoord2fPrimvars.Contains(PrimvarName)
 				);
+			}
+
+			// Double-sided meshes need two-sided materials, so SetSlotMaterialDependencies and SetSceneNodeMaterialOverrides give the
+			// slots of the mesh nodes we flag here material UIDs that the USD Pipeline will replace with two-sided materials
+			if (UE::FUsdAttribute DoubleSidedAttr = MeshPrim.GetAttribute(TEXT("doubleSided")))
+			{
+				UE::FVtValue Value;
+				if (DoubleSidedAttr.Get(Value) && Value.Get<bool>())
+				{
+					MeshNode->AddBooleanAttribute(UE::Interchange::USD::DoubleSidedAttributeKey, true);
+				}
 			}
 
 			SetSlotMaterialDependencies(MeshNode, PrototypeAssignments, AccumulatedInfo, UsdContext);
