@@ -143,6 +143,18 @@ struct FLandscapeEditDataInterface : public FLandscapeTextureDataInterface
 	LANDSCAPE_API void SetHeightData(int32 X1, int32 Y1, int32 X2, int32 Y2, const uint16* InData, int32 InStride, bool InCalcNormals, const uint16* InNormalData = nullptr, const uint16* InHeightAlphaBlendData = nullptr, const uint8* InHeightRaiseLowerData = nullptr, bool InCreateComponents = false, UTexture2D* InHeightmap = nullptr, UTexture2D* InXYOffsetmapTexture = nullptr,
 					   bool InUpdateBounds = true, bool InUpdateCollision = true, bool InGenerateMips = true);
 
+	/**
+	 * Writes heights to a single component, leaving alone the other components that store a copy of the vertices on its edges (neighboring
+	 *  components each store their own copy of the vertices on the edge they share). This is only correct when those copies already hold the
+	 *  same heights, e.g. for a new component whose edge data was read from its neighbors : use SetHeightData otherwise, which writes every copy
+	 * @param InComponent : the only component to write to
+	 * @param X1, Y1, X2, Y2 : the region InData covers, X2 and Y2 included. The part of it outside InComponent is ignored
+	 * @param InData : one height per vertex of the region, row by row
+	 * @param InStride : the number of heights per row of InData, 0 for the width of the region
+	 * @param InNormalData : one normal per vertex of the region, laid out like InData, or null to leave the normals of the component as they are
+	 */
+	LANDSCAPE_API void SetComponentHeightData(const ULandscapeComponent* InComponent, int32 X1, int32 Y1, int32 X2, int32 Y2, const uint16* InData, int32 InStride, const uint16* InNormalData = nullptr);
+
 	// Helper accessor
 	LANDSCAPE_API FORCEINLINE uint16 GetHeightMapData(const ULandscapeComponent* Component, int32 TexU, int32 TexV, FColor* TextureData = NULL);
 	// Helper accessor
@@ -158,10 +170,12 @@ struct FLandscapeEditDataInterface : public FLandscapeTextureDataInterface
 	void GetHeightFlagsDataTempl(int32& X1, int32& Y1, int32& X2, int32& Y2, TStoreData& StoreData);
 	// Without data interpolation, able to get normal data
 	template<typename TStoreData>
-	void GetHeightDataTemplFast(const int32 X1, const int32 Y1, const int32 X2, const int32 Y2, TStoreData& StoreData, UTexture2D* InHeightmap = nullptr, TStoreData* NormalData = NULL);
+	void GetHeightDataTemplFast(const int32 X1, const int32 Y1, const int32 X2, const int32 Y2, TStoreData& StoreData, UTexture2D* InHeightmap = nullptr, TStoreData* NormalData = NULL, const ULandscapeComponent* InOnlyComponent = nullptr);
 	// Implementation for fixed array
 	LANDSCAPE_API void GetHeightData(int32& X1, int32& Y1, int32& X2, int32& Y2, uint16* Data, int32 Stride);
 	LANDSCAPE_API void GetHeightDataFast(const int32 X1, const int32 Y1, const int32 X2, const int32 Y2, uint16* Data, int32 Stride, uint16* NormalData = NULL, UTexture2D* InHeightmap = nullptr);
+	// Reads the heights a single component stores, ignoring the copies its neighbors store of the vertices on its edges (see SetComponentHeightData). The part of the region outside InComponent is left as it is
+	LANDSCAPE_API void GetComponentHeightDataFast(const ULandscapeComponent* InComponent, const int32 X1, const int32 Y1, const int32 X2, const int32 Y2, uint16* Data, int32 Stride, uint16* NormalData = nullptr);
 	LANDSCAPE_API void GetHeightAlphaBlendData(int32& X1, int32& Y1, int32& X2, int32& Y2, uint16* Data, int32 Stride);
 	LANDSCAPE_API void GetHeightFlagsData(int32& X1, int32& Y1, int32& X2, int32& Y2, uint8* Data, int32 Stride);
 	// Implementation for sparse array
@@ -254,6 +268,13 @@ private:
 	// Generic Height Data access
 	template<typename TStoreData, typename TGetHeightMapDataFunction>
 	void GetHeightDataInternal(int32& ValidX1, int32& ValidY1, int32& ValidX2, int32& ValidY2, TStoreData& StoreData, TGetHeightMapDataFunction GetHeightMapDataFunction);
+
+	// Calls InFunction(Component, TexU, TexV, LandscapeX, LandscapeY) for every component's copy of the vertices of the region on a component edge, the copy the edit layers merge keeps last
+	template<typename TFunction>
+	void ForEachComponentEdgeVertexInMergeOrder(const int32 X1, const int32 Y1, const int32 X2, const int32 Y2, TFunction&& InFunction);
+
+	// SetHeightData, restricted to InOnlyComponent when it is not null
+	void SetHeightDataInternal(int32 X1, int32 Y1, int32 X2, int32 Y2, const uint16* InData, int32 InStride, bool InCalcNormals, const uint16* InNormalData, const uint16* InHeightAlphaBlendData, const uint8* InHeightFlagsData, bool InCreateComponents, UTexture2D* InHeightmap, const ULandscapeComponent* InOnlyComponent);
 
 	FORCEINLINE const FColor& GetHeightMapColor(const ULandscapeComponent* Component, int32 TexU, int32 TexV, FColor* TextureData);
 

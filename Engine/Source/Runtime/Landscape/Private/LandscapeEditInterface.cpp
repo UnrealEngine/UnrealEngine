@@ -264,6 +264,17 @@ bool FLandscapeEditDataInterface::GetComponentsInRegion(int32 X1, int32 Y1, int3
 void FLandscapeEditDataInterface::SetHeightData(int32 X1, int32 Y1, int32 X2, int32 Y2, const uint16* InData, int32 InStride, bool InCalcNormals, const uint16* InNormalData, const uint16* InHeightAlphaBlendData, const uint8* InHeightFlagsData, bool InCreateComponents, UTexture2D* InHeightmap, UTexture2D* InXYOffsetmapTexture,
 											   bool InUpdateBounds, bool InUpdateCollision, bool InGenerateMips)
 {
+	SetHeightDataInternal(X1, Y1, X2, Y2, InData, InStride, InCalcNormals, InNormalData, InHeightAlphaBlendData, InHeightFlagsData, InCreateComponents, InHeightmap, /*InOnlyComponent = */nullptr);
+}
+
+void FLandscapeEditDataInterface::SetComponentHeightData(const ULandscapeComponent* InComponent, int32 X1, int32 Y1, int32 X2, int32 Y2, const uint16* InData, int32 InStride, const uint16* InNormalData)
+{
+	check(InComponent != nullptr);
+	SetHeightDataInternal(X1, Y1, X2, Y2, InData, InStride, /*InCalcNormals = */false, InNormalData, /*InHeightAlphaBlendData = */nullptr, /*InHeightFlagsData = */nullptr, /*InCreateComponents = */false, /*InHeightmap = */nullptr, InComponent);
+}
+
+void FLandscapeEditDataInterface::SetHeightDataInternal(int32 X1, int32 Y1, int32 X2, int32 Y2, const uint16* InData, int32 InStride, bool InCalcNormals, const uint16* InNormalData, const uint16* InHeightAlphaBlendData, const uint8* InHeightFlagsData, bool InCreateComponents, UTexture2D* InHeightmap, const ULandscapeComponent* InOnlyComponent)
+{
 	TRACE_CPUPROFILER_EVENT_SCOPE(FLandscapeEditDataInterface::SetHeightData);
 
 	const int32 NumVertsX = 1 + X2 - X1;
@@ -275,9 +286,9 @@ void FLandscapeEditDataInterface::SetHeightData(int32 X1, int32 Y1, int32 X2, in
 	}
 
 	check(ComponentSizeQuads > 0);
-	// Find component range for this block of data
+	// Neighboring components each store their own copy of the vertices on the edge they share, and a write has to update all of them
 	int32 ComponentIndexX1, ComponentIndexY1, ComponentIndexX2, ComponentIndexY2;
-	ALandscape::CalcComponentIndicesNoOverlap(X1, Y1, X2, Y2, ComponentSizeQuads, ComponentIndexX1, ComponentIndexY1, ComponentIndexX2, ComponentIndexY2);
+	ALandscape::CalcComponentIndicesOverlap(X1, Y1, X2, Y2, ComponentSizeQuads, ComponentIndexX1, ComponentIndexY1, ComponentIndexX2, ComponentIndexY2);
 
 	FVector* VertexNormals = nullptr;
 	if (InCalcNormals)
@@ -328,6 +339,11 @@ void FLandscapeEditDataInterface::SetHeightData(int32 X1, int32 Y1, int32 X2, in
 				{
 					continue;
 				}
+			}
+
+			if ((InOnlyComponent != nullptr) && (Component != InOnlyComponent))
+			{
+				continue;
 			}
 
 			UTexture2D* Heightmap = InHeightmap != nullptr ? InHeightmap : Component->GetHeightmap(GetEditLayer());
@@ -449,29 +465,29 @@ void FLandscapeEditDataInterface::SetHeightData(int32 X1, int32 Y1, int32 X2, in
 }
 
 template<typename TStoreData>
-void FLandscapeEditDataInterface::GetHeightDataTemplFast(const int32 X1, const int32 Y1, const int32 X2, const int32 Y2, TStoreData& StoreData, UTexture2D* InHeightmap, TStoreData* NormalData /*= nullptr*/)
+void FLandscapeEditDataInterface::GetHeightDataTemplFast(const int32 X1, const int32 Y1, const int32 X2, const int32 Y2, TStoreData& StoreData, UTexture2D* InHeightmap, TStoreData* NormalData /*= nullptr*/, const ULandscapeComponent* InOnlyComponent /*= nullptr*/)
 {
 	if (!LandscapeInfo) return;
 	int32 ComponentIndexX1, ComponentIndexY1, ComponentIndexX2, ComponentIndexY2;
-	ALandscape::CalcComponentIndicesNoOverlap(X1, Y1, X2, Y2, ComponentSizeQuads, ComponentIndexX1, ComponentIndexY1, ComponentIndexX2, ComponentIndexY2);
+	ALandscape::CalcComponentIndicesOverlap(X1, Y1, X2, Y2, ComponentSizeQuads, ComponentIndexX1, ComponentIndexY1, ComponentIndexX2, ComponentIndexY2);
 
-	for( int32 ComponentIndexY=ComponentIndexY1;ComponentIndexY<=ComponentIndexY2;ComponentIndexY++ )
+	// A vertex on a component edge is stored by each component sharing it : visit the components in reverse so that the upper-left one wins, as in the
+	//  edit layers merge (see FMergeRenderBatch::ComputeComponentLinearIndex)
+	for (int32 ComponentIndexY = ComponentIndexY2; ComponentIndexY >= ComponentIndexY1; --ComponentIndexY)
 	{
-		for( int32 ComponentIndexX=ComponentIndexX1;ComponentIndexX<=ComponentIndexX2;ComponentIndexX++ )
-		{		
+		for (int32 ComponentIndexX = ComponentIndexX2; ComponentIndexX >= ComponentIndexX1; --ComponentIndexX)
+		{
 			ULandscapeComponent* Component = LandscapeInfo->XYtoComponentMap.FindRef(FIntPoint(ComponentIndexX, ComponentIndexY));
 
-			if (Component == nullptr)
+			if ((Component == nullptr) || ((InOnlyComponent != nullptr) && (Component != InOnlyComponent)))
 			{
 				continue;
 			}
 
 			UTexture2D* Heightmap = InHeightmap != nullptr ? InHeightmap : Component->GetHeightmap(GetEditLayer());
 
-			FLandscapeTextureDataInfo* TexDataInfo = nullptr;
-			FColor* HeightmapTextureData = nullptr;
-			TexDataInfo = GetTextureDataInfo(Heightmap);
-			HeightmapTextureData = (FColor*)TexDataInfo->GetMipData(/*InMipIndex = */0);
+			FLandscapeTextureDataInfo* TexDataInfo = GetTextureDataInfo(Heightmap);
+			const FColor* HeightmapTextureData = (const FColor*)TexDataInfo->GetMipData(/*InMipIndex = */0);
 
 			// Find coordinates of box that lies inside component
 			int32 ComponentX1 = FMath::Clamp<int32>(X1-ComponentIndexX*ComponentSizeQuads, 0, ComponentSizeQuads);
@@ -511,7 +527,7 @@ void FLandscapeEditDataInterface::GetHeightDataTemplFast(const int32 X1, const i
 
 							int32 TexX = HeightmapOffsetX + (SubsectionSizeQuads+1) * SubIndexX + SubX;
 							int32 TexY = HeightmapOffsetY + (SubsectionSizeQuads+1) * SubIndexY + SubY;
-							FColor& TexData = HeightmapTextureData[ TexX + TexY * SizeU ];
+							const FColor& TexData = HeightmapTextureData[ TexX + TexY * SizeU ];
 
 							uint16 Height = (((uint16)TexData.R) << 8) | TexData.G;
 							StoreData.Store(LandscapeX, LandscapeY, Height);
@@ -1296,6 +1312,70 @@ void FLandscapeEditDataInterface::GetHeightDataInternal(int32& ValidX1, int32& V
 		ValidY1 = Y1;
 		ValidY2 = Y2;
 	}
+
+	// The loop above stores the vertices on a component edge from the lower-right component, and those on the border of the region from the components the region covers only
+	ForEachComponentEdgeVertexInMergeOrder(X1, Y1, X2, Y2, [&StoreData, &GetHeightMapDataFunction](const ULandscapeComponent* InComponent, int32 InTexU, int32 InTexV, int32 InLandscapeX, int32 InLandscapeY)
+	{
+		StoreData.Store(InLandscapeX, InLandscapeY, GetHeightMapDataFunction(InComponent, InTexU, InTexV, /*TextureData = */nullptr));
+	});
+}
+
+template<typename TFunction>
+void FLandscapeEditDataInterface::ForEachComponentEdgeVertexInMergeOrder(const int32 X1, const int32 Y1, const int32 X2, const int32 Y2, TFunction&& InFunction)
+{
+	int32 ComponentIndexX1, ComponentIndexY1, ComponentIndexX2, ComponentIndexY2;
+	ALandscape::CalcComponentIndicesOverlap(X1, Y1, X2, Y2, ComponentSizeQuads, ComponentIndexX1, ComponentIndexY1, ComponentIndexX2, ComponentIndexY2);
+
+	// The texel of a component vertex : a vertex on a subsection edge is stored by both subsections, with the same value, so either one does
+	const auto GetTexel = [this](int32 InLocal)
+	{
+		const int32 SubIndex = FMath::Min(InLocal / SubsectionSizeQuads, ComponentNumSubsections - 1);
+		return (SubsectionSizeQuads + 1) * SubIndex + InLocal - SubsectionSizeQuads * SubIndex;
+	};
+
+	// In reverse so that the upper-left component that stores a vertex comes last, as in the edit layers merge (see FMergeRenderBatch::ComputeComponentLinearIndex)
+	for (int32 ComponentIndexY = ComponentIndexY2; ComponentIndexY >= ComponentIndexY1; --ComponentIndexY)
+	{
+		for (int32 ComponentIndexX = ComponentIndexX2; ComponentIndexX >= ComponentIndexX1; --ComponentIndexX)
+		{
+			const ULandscapeComponent* Component = LandscapeInfo->XYtoComponentMap.FindRef(FIntPoint(ComponentIndexX, ComponentIndexY));
+			if (Component == nullptr)
+			{
+				continue;
+			}
+
+			const int32 ComponentX1 = FMath::Clamp<int32>(X1 - ComponentIndexX * ComponentSizeQuads, 0, ComponentSizeQuads);
+			const int32 ComponentY1 = FMath::Clamp<int32>(Y1 - ComponentIndexY * ComponentSizeQuads, 0, ComponentSizeQuads);
+			const int32 ComponentX2 = FMath::Clamp<int32>(X2 - ComponentIndexX * ComponentSizeQuads, 0, ComponentSizeQuads);
+			const int32 ComponentY2 = FMath::Clamp<int32>(Y2 - ComponentIndexY * ComponentSizeQuads, 0, ComponentSizeQuads);
+			const auto CallForVertex = [&](int32 InLocalX, int32 InLocalY)
+			{
+				InFunction(Component, GetTexel(InLocalX), GetTexel(InLocalY), ComponentIndexX * ComponentSizeQuads + InLocalX, ComponentIndexY * ComponentSizeQuads + InLocalY);
+			};
+
+			for (int32 LocalY = ComponentY1; LocalY <= ComponentY2; ++LocalY)
+			{
+				if ((LocalY == 0) || (LocalY == ComponentSizeQuads))
+				{
+					for (int32 LocalX = ComponentX1; LocalX <= ComponentX2; ++LocalX)
+					{
+						CallForVertex(LocalX, LocalY);
+					}
+				}
+				else
+				{
+					if (ComponentX1 == 0)
+					{
+						CallForVertex(/*InLocalX = */0, LocalY);
+					}
+					if (ComponentX2 == ComponentSizeQuads)
+					{
+						CallForVertex(ComponentSizeQuads, LocalY);
+					}
+				}
+			}
+		}
+	}
 }
 
 namespace
@@ -1416,6 +1496,26 @@ void FLandscapeEditDataInterface::GetHeightDataFast(const int32 X1, const int32 
 	else
 	{
 		GetHeightDataTemplFast(X1, Y1, X2, Y2, ArrayStoreData, InHeightmap);
+	}
+}
+
+void FLandscapeEditDataInterface::GetComponentHeightDataFast(const ULandscapeComponent* InComponent, const int32 X1, const int32 Y1, const int32 X2, const int32 Y2, uint16* Data, int32 Stride, uint16* NormalData)
+{
+	check(InComponent != nullptr);
+	if (Stride == 0)
+	{
+		Stride = (1 + X2 - X1);
+	}
+
+	TArrayDataAccess<uint16> ArrayStoreData(X1, Y1, Data, Stride);
+	if (NormalData != nullptr)
+	{
+		TArrayDataAccess<uint16> ArrayNormalData(X1, Y1, NormalData, Stride);
+		GetHeightDataTemplFast(X1, Y1, X2, Y2, ArrayStoreData, /*InHeightmap = */nullptr, &ArrayNormalData, InComponent);
+	}
+	else
+	{
+		GetHeightDataTemplFast<TArrayDataAccess<uint16>>(X1, Y1, X2, Y2, ArrayStoreData, /*InHeightmap = */nullptr, /*NormalData = */nullptr, InComponent);
 	}
 }
 
@@ -2633,12 +2733,14 @@ template<typename TStoreData>
 void FLandscapeEditDataInterface::GetWeightDataTemplFast(ULandscapeLayerInfoObject* LayerInfo, const int32 X1, const int32 Y1, const int32 X2, const int32 Y2, TStoreData& StoreData)
 {
 	int32 ComponentIndexX1, ComponentIndexY1, ComponentIndexX2, ComponentIndexY2;
-	ALandscape::CalcComponentIndicesNoOverlap(X1, Y1, X2, Y2, ComponentSizeQuads, ComponentIndexX1, ComponentIndexY1, ComponentIndexX2, ComponentIndexY2);
+	ALandscape::CalcComponentIndicesOverlap(X1, Y1, X2, Y2, ComponentSizeQuads, ComponentIndexX1, ComponentIndexY1, ComponentIndexX2, ComponentIndexY2);
 
-	for( int32 ComponentIndexY=ComponentIndexY1;ComponentIndexY<=ComponentIndexY2;ComponentIndexY++ )
+	// A vertex on a component edge is stored by each component sharing it : visit the components in reverse so that the upper-left one wins, as in the
+	//  edit layers merge (see FMergeRenderBatch::ComputeComponentLinearIndex)
+	for (int32 ComponentIndexY = ComponentIndexY2; ComponentIndexY >= ComponentIndexY1; --ComponentIndexY)
 	{
-		for( int32 ComponentIndexX=ComponentIndexX1;ComponentIndexX<=ComponentIndexX2;ComponentIndexX++ )
-		{		
+		for (int32 ComponentIndexX = ComponentIndexX2; ComponentIndexX >= ComponentIndexX1; --ComponentIndexX)
+		{
 			ULandscapeComponent* Component = LandscapeInfo->XYtoComponentMap.FindRef(FIntPoint(ComponentIndexX,ComponentIndexY));
 
 			if( !Component )
@@ -2648,7 +2750,7 @@ void FLandscapeEditDataInterface::GetWeightDataTemplFast(ULandscapeLayerInfoObje
 
 			UTexture2D* WeightmapTexture = nullptr;
 			FLandscapeTextureDataInfo* TexDataInfo = nullptr;
-			uint8* WeightmapTextureData = nullptr;
+			const uint8* WeightmapTextureData = nullptr;
 			uint8 WeightmapChannelOffset = 0;
 			TArray<FLandscapeTextureDataInfo*> TexDataInfos; // added for whole weight case...
 
@@ -2663,7 +2765,7 @@ void FLandscapeEditDataInterface::GetWeightDataTemplFast(ULandscapeLayerInfoObje
 					{
 						WeightmapTexture = ComponentWeightmapTextures[ComponentWeightmapLayerAllocations[LayerIdx].WeightmapTextureIndex];
 						TexDataInfo = GetTextureDataInfo(WeightmapTexture);
-						WeightmapTextureData = (uint8*)TexDataInfo->GetMipData(/*InMipIndex = */0);
+						WeightmapTextureData = (const uint8*)TexDataInfo->GetMipData(/*InMipIndex = */0);
 						WeightmapChannelOffset = ChannelOffsets[ComponentWeightmapLayerAllocations[LayerIdx].WeightmapTextureChannel];
 						break;
 					}
@@ -2735,11 +2837,17 @@ void FLandscapeEditDataInterface::GetWeightDataTemplFast(ULandscapeLayerInfoObje
 							{
 								StoreData.PreInit(LandscapeInfo->Layers.Num());
 
+								// The component visited last owns the vertex : clear the layers that another component sharing it stored and this one doesn't have
+								for (int32 LayerInfoIdx = 0; LayerInfoIdx < LandscapeInfo->Layers.Num(); ++LayerInfoIdx)
+								{
+									StoreData.Store(LandscapeX, LandscapeY, /*Weight = */0, LayerInfoIdx);
+								}
+
 								for( int32 LayerIdx=0;LayerIdx<ComponentWeightmapLayerAllocations.Num();LayerIdx++ )
 								{
 									int32 Idx = ComponentWeightmapLayerAllocations[LayerIdx].WeightmapTextureIndex;
 									UTexture2D* ComponentWeightmapTexture = ComponentWeightmapTextures[Idx];
-									uint8* ComponentWeightmapTextureData = (uint8*)TexDataInfos[Idx]->GetMipData(/*InMipIndex = */0);
+									const uint8* ComponentWeightmapTextureData = (const uint8*)TexDataInfos[Idx]->GetMipData(/*InMipIndex = */0);
 									uint8 ComponentWeightmapChannelOffset = ChannelOffsets[ComponentWeightmapLayerAllocations[LayerIdx].WeightmapTextureChannel];
 
 									// Find the texture data corresponding to this vertex
@@ -3358,7 +3466,7 @@ void FLandscapeEditDataInterface::GetWeightDataTempl(ULandscapeLayerInfoObject* 
 								{
 									int32 Idx = ComponentWeightmapLayerAllocations[LayerIdx].WeightmapTextureIndex;
 									UTexture2D* ComponentWeightmapTexture = ComponentWeightmapTextures[Idx];
-									uint8* ComponentWeightmapTextureData = (uint8*)TexDataInfos[Idx]->GetMipData(/*InMipIndex = */0);
+									const uint8* ComponentWeightmapTextureData = (const uint8*)TexDataInfos[Idx]->GetMipData(/*InMipIndex = */0);
 									uint8 ComponentWeightmapChannelOffset = ChannelOffsets[ComponentWeightmapLayerAllocations[LayerIdx].WeightmapTextureChannel];
 
 									// Find the texture data corresponding to this vertex
@@ -3412,6 +3520,16 @@ void FLandscapeEditDataInterface::GetWeightDataTempl(ULandscapeLayerInfoObject* 
 		ValidX2 = X2;
 		ValidY1 = Y1;
 		ValidY2 = Y2;
+	}
+
+	// The loop above stores the vertices on a component edge from the lower-right component, and those on the border of the region from the components the region covers only.
+	//  A component that doesn't have the layer gives its vertices a weight of 0, as the merge does
+	if (LayerInfo != nullptr)
+	{
+		ForEachComponentEdgeVertexInMergeOrder(X1, Y1, X2, Y2, [this, LayerInfo, &StoreData](const ULandscapeComponent* InComponent, int32 InTexU, int32 InTexV, int32 InLandscapeX, int32 InLandscapeY)
+		{
+			StoreData.Store(InLandscapeX, InLandscapeY, GetWeightMapData(InComponent, LayerInfo, InTexU, InTexV));
+		});
 	}
 }
 

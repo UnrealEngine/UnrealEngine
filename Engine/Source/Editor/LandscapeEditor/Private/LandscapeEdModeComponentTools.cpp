@@ -740,7 +740,8 @@ public:
 									}
 
 									FLandscapeEditDataInterface LandscapeEdit(LandscapeInfo, LayerGuid);
-									LandscapeEdit.SetHeightData(ComponentBase.X, ComponentBase.Y, ComponentBase.X + ComponentVerts - 1, ComponentBase.Y + ComponentVerts - 1, ComponentExtrapolatedCachedData.GetData(), /*InStride = */0, /*InCalcNormals = */false);
+									// Only the new component is written : its edge heights were extrapolated from its neighbors' own, so the neighbors are neither modified nor dirtied
+									LandscapeEdit.SetComponentHeightData(LandscapeComponent, ComponentBase.X, ComponentBase.Y, ComponentBase.X + ComponentVerts - 1, ComponentBase.Y + ComponentVerts - 1, ComponentExtrapolatedCachedData.GetData(), /*InStride = */0);
 								}
 							}
 
