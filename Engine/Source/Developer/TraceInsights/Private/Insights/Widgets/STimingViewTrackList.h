@@ -11,7 +11,7 @@
 #include "InsightsCore/Timing/ViewModels/BaseTimingTrack.h"
 
 class SSearchBox;
-namespace UE::Insights::TimingProfiler { class STimingView; }
+namespace UE::Insights { class SBaseTimingView; }
 
 // A widget representing all the series in a graph track, allowing management of their visibility
 class STimingViewTrackList : public SCompoundWidget
@@ -21,7 +21,7 @@ public:
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, const TSharedRef<UE::Insights::TimingProfiler::STimingView>& InTimingView, ETimingTrackLocation InTrackLocation);
+	void Construct(const FArguments& InArgs, const TSharedRef<UE::Insights::SBaseTimingView>& InTimingView, ETimingTrackLocation InTrackLocation);
 
 private:
 	// Generate a row for the list
@@ -32,7 +32,7 @@ private:
 
 private:
 	// The timing view widget we are operating on
-	TWeakPtr<UE::Insights::TimingProfiler::STimingView> TimingView;
+	TWeakPtr<UE::Insights::SBaseTimingView> TimingView;
 
 	// The location of tracks we are operating on (scrollable tracks, top docked tracks, etc.)
 	ETimingTrackLocation TrackLocation;

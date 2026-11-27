@@ -15,7 +15,7 @@
 #include "InsightsCore/Timing/ViewModels/BaseTimingTrack.h"
 
 // TraceInsights
-#include "Insights/Widgets/STimingView.h"
+#include "Insights/Widgets/SBaseTimingView.h"
 
 #define LOCTEXT_NAMESPACE "STimingViewTrackList"
 
@@ -29,7 +29,7 @@ class STimingViewTrackListEntry : public STableRow<TSharedPtr<FBaseTimingTrack>>
 public:
 	SLATE_BEGIN_ARGS(STimingViewTrackListEntry) {}
 
-	SLATE_ARGUMENT(TSharedPtr<UE::Insights::TimingProfiler::STimingView>, TimingView)
+	SLATE_ARGUMENT(TSharedPtr<UE::Insights::SBaseTimingView>, TimingView)
 	SLATE_ARGUMENT(ETimingTrackLocation, TrackLocation)
 	SLATE_ARGUMENT(TSharedPtr<FBaseTimingTrack>, Track)
 
@@ -94,7 +94,7 @@ public:
 	}
 
 	// The widget containing the track we represent
-	TWeakPtr<UE::Insights::TimingProfiler::STimingView> TimingView;
+	TWeakPtr<UE::Insights::SBaseTimingView> TimingView;
 
 	// The location of the track we represent
 	ETimingTrackLocation TrackLocation;
@@ -110,7 +110,7 @@ public:
 // STimingViewTrackList
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void STimingViewTrackList::Construct(const FArguments& InArgs, const TSharedRef<UE::Insights::TimingProfiler::STimingView>& InTimingView, ETimingTrackLocation InTrackLocation)
+void STimingViewTrackList::Construct(const FArguments& InArgs, const TSharedRef<UE::Insights::SBaseTimingView>& InTimingView, ETimingTrackLocation InTrackLocation)
 {
 	TimingView = InTimingView;
 	TrackLocation = InTrackLocation;
