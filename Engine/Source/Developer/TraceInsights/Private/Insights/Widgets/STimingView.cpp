@@ -159,22 +159,13 @@ STimingView::STimingView()
 	, LoadingSharedState(MakeShared<LoadingProfiler::FLoadingSharedState>(this))
 	, FileActivitySharedState(MakeShared<FFileActivitySharedState>(this))
 	, TimingRegionsSharedState(MakeShared<FTimingRegionsSharedState>(this))
-	, TimeRulerTrack(MakeShared<FTimeRulerTrack>())
-	, DefaultTimeMarker(MakeShared<FTimeMarker>())
 	, MarkersTrack(MakeShared<FMarkersTimingTrack>())
-	, WhiteBrush(FAppStyle::Get().GetBrush("WhiteBrush"))
-	, MainFont(FAppStyle::Get().GetFontStyle("SmallFont"))
 {
-	DefaultTimeMarker->SetName(TEXT(""));
-	DefaultTimeMarker->SetColor(FLinearColor(0.85f, 0.5f, 0.03f, 0.5f));
-
 	IModularFeatures::Get().RegisterModularFeature(Timing::TimingViewExtenderFeatureName, FrameSharedState.Get());
 	IModularFeatures::Get().RegisterModularFeature(Timing::TimingViewExtenderFeatureName, ThreadTimingSharedState.Get());
 	IModularFeatures::Get().RegisterModularFeature(Timing::TimingViewExtenderFeatureName, LoadingSharedState.Get());
 	IModularFeatures::Get().RegisterModularFeature(Timing::TimingViewExtenderFeatureName, FileActivitySharedState.Get());
 	IModularFeatures::Get().RegisterModularFeature(Timing::TimingViewExtenderFeatureName, TimingRegionsSharedState.Get());
-
-	ExtensionOverlay = SNew(SOverlay).Visibility(EVisibility::SelfHitTestInvisible);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -638,7 +629,7 @@ void STimingView::Reset(bool bIsFirstReset)
 	OverscrollTop = 0.0f;
 	OverscrollBottom = 0.0f;
 
-	bIsSmoothZoomingEnabled = Settings.bIsSmoothZoomingEnabled;
+	bIsSmoothZoomingEnabled = Settings.bSmoothZooming;
 	bIsAutoZooming = false;
 	ZoomOriginScaleX = 0.0;
 	ZoomTargetScaleX = 0.0;
@@ -6838,7 +6829,7 @@ void STimingView::LoadSettings(FSettings& OutSettings) const
 	OutSettings.DefaultZoomLevel = Settings.GetDefaultZoomLevel();
 	OutSettings.bAutoHideEmptyTracks = Settings.IsAutoHideEmptyTracksEnabled();
 	OutSettings.bAllowPanningOnScreenEdges = Settings.IsPanningOnScreenEdgesEnabled();
-	OutSettings.bIsSmoothZoomingEnabled = Settings.IsSmoothZoomingEnabled();
+	OutSettings.bSmoothZooming = Settings.IsSmoothZoomingEnabled();
 	OutSettings.bAutoScroll = Settings.IsAutoScrollEnabled();
 	OutSettings.AutoScrollFrameAlignment = Settings.GetAutoScrollFrameAlignment();
 	OutSettings.AutoScrollViewportOffsetPercent = Settings.GetAutoScrollViewportOffsetPercent();
@@ -6859,7 +6850,7 @@ void STimingView::SaveSetting(ESetting Setting, const FSettings& Settings)
 		InsightsSettings.SetAndSavePanningOnScreenEdges(Settings.bAllowPanningOnScreenEdges);
 		break;
 	case ESetting::SmoothZooming:
-		InsightsSettings.SetAndSaveSmoothZooming(Settings.bIsSmoothZoomingEnabled);
+		InsightsSettings.SetAndSaveSmoothZooming(Settings.bSmoothZooming);
 		break;
 	case ESetting::AutoScroll:
 		InsightsSettings.SetAndSaveAutoScroll(Settings.bAutoScroll);
@@ -6883,7 +6874,7 @@ STimingView::FSettings STimingView::GetCurrentSettings() const
 	FSettings Settings;
 	Settings.bAutoHideEmptyTracks = IsAutoHideEmptyTracksEnabled();
 	Settings.bAllowPanningOnScreenEdges = bAllowPanningOnScreenEdges;
-	Settings.bIsSmoothZoomingEnabled = bIsSmoothZoomingEnabled;
+	Settings.bSmoothZooming = bIsSmoothZoomingEnabled;
 	Settings.bAutoScroll = bAutoScroll;
 	Settings.AutoScrollFrameAlignment = AutoScrollFrameAlignment;
 	Settings.AutoScrollViewportOffsetPercent = AutoScrollViewportOffsetPercent;

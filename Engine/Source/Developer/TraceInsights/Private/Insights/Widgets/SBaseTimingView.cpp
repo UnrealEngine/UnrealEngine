@@ -1,0 +1,77 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "SBaseTimingView.h"
+
+#include "Styling/AppStyle.h"
+#include "Widgets/SOverlay.h"
+
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/TimeMarker.h"
+#include "InsightsCore/Timing/ViewModels/TimeRulerTrack.h"
+
+namespace UE::Insights
+{
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+SBaseTimingView::SBaseTimingView()
+	: TimeRulerTrack(MakeShared<FTimeRulerTrack>())
+	, DefaultTimeMarker(MakeShared<FTimeMarker>())
+	, WhiteBrush(FAppStyle::Get().GetBrush("WhiteBrush"))
+	, MainFont(FAppStyle::Get().GetFontStyle("SmallFont"))
+{
+	DefaultTimeMarker->SetName(TEXT(""));
+	DefaultTimeMarker->SetColor(FLinearColor(0.85f, 0.5f, 0.03f, 0.5f));
+
+	ExtensionOverlay = SNew(SOverlay).Visibility(EVisibility::SelfHitTestInvisible);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+SBaseTimingView::~SBaseTimingView()
+{
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+double SBaseTimingView::AlignAutoScrollStartTime(double DefaultStartTime) const
+{
+	return DefaultStartTime;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TSharedPtr<const TraceServices::IAnalysisSession> SBaseTimingView::GetAnalysisSession() const
+{
+	return nullptr;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool SBaseTimingView::IsDebugInfoEnabled() const
+{
+	return false;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FName SBaseTimingView::GetLogListingName() const
+{
+	return NAME_None;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SBaseTimingView::LoadSettings(FSettings& OutSettings) const
+{
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SBaseTimingView::SaveSetting(ESetting Setting, const FSettings& Settings)
+{
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+} // namespace UE::Insights
