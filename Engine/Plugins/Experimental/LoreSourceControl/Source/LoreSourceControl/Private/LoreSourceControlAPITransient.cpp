@@ -137,17 +137,19 @@ bool RunCheckIn(
 		return false;
 	}
 
-	// Read the repository, the workspace branch and its local latest.
+	// Read the repository, the workspace branch and revision, and the branch's local latest.
 	FLoreRepositoryId Repository;
 	FLoreBranchId Branch;
+	FLoreHash WorkspaceRevision;
 	FLoreHash LocalLatest;
 	{
-		const auto Handler = [&Repository, &Branch, &LocalLatest](FLoreEventView Event, uint64 UserContext)
+		const auto Handler = [&Repository, &Branch, &WorkspaceRevision, &LocalLatest](FLoreEventView Event, uint64 UserContext)
 		{
 			if (FLoreRepositoryStatusRevisionEventDataView RevisionEvent = Event.AsRepositoryStatusRevision())
 			{
 				Repository = RevisionEvent.GetRepository();
 				Branch = RevisionEvent.GetBranch();
+				WorkspaceRevision = RevisionEvent.GetRevision();
 				LocalLatest = RevisionEvent.GetRevisionLocal();
 			}
 		};
@@ -669,6 +671,12 @@ bool RunCheckIn(
 			.SetKey(TEXT("committed-by"))
 			.SetValue(FLoreMetadata::MakeString(Identity));
 
+		// Without it the commit lands on the loaded revision's branch, which is the parent branch while the workspace's branch is at its branch point.
+		Entries.AddDefaulted_GetRef()
+			.SetEntryId(Entries.Num() - 1)
+			.SetKey(TEXT("branch"))
+			.SetValue(FLoreMetadata::MakeContext(Branch));
+
 		const FString CompatibilityVersion = FLoreSourceControlModule::Get().GetCompatibilityVersion();
 		if (!CompatibilityVersion.IsEmpty())
 		{
@@ -776,12 +784,45 @@ bool RunCheckIn(
 			return false;
 		}
 
+		// A push that reports the branch's previous latest published nothing, so the caller must keep the files.
+		if (PushedRevision == LocalLatest)
+		{
+			OutErrors.Add(LOCTEXT("TransientCheckInNotPublished", "Cannot check in, the push published no new revision.").ToString());
+			return false;
+		}
+
 		if (bFastForwardMerged)
 		{
 			OutMessages.Add(FText::Format(LOCTEXT("TransientCheckInMerged", "Revision {0} was merged onto the branch's latest by the remote."), FText::FromString(PushedRevision.ToString())).ToString());
 		}
 
 		OutRevisionId = PushedRevision.ToString();
+	}
+
+	// Move the local latest back to the workspace's revision, leaving the workspace behind the remote as a check-in from elsewhere would.
+	// Horde clones a workspace whose local latest is ahead of its revision again instead of cleaning it.
+	{
+		const auto Handler = [](FLoreEventView Event, uint64 UserContext)
+		{
+		};
+
+		const FLoreGlobalArgs Globals = MakeGlobalArgs(CorrelationId, Identity);
+
+		FLoreRevisionGraphBranchSyncArgs Args{};
+		Args
+			.SetStore(Store)
+			.SetRepository(Repository)
+			.SetBranch(Branch)
+			.SetTarget(FLoreRevisionIdentifier::MakeHash(WorkspaceRevision))
+			.SetForce(true);
+
+		FLoreEventCallbackConfig Callback(Handler, 0, ELoreFoldChannels::Warnings | ELoreFoldChannels::Errors);
+
+		// Not fatal: the revision is published.
+		FLoreResult Result = LoreCore::LoreRevisionGraphBranchSync(Globals, Args, Callback);
+		OutMessages.Append(MoveTemp(Result.Messages));
+		OutWarnings.Append(MoveTemp(Result.Warnings));
+		OutWarnings.Append(MoveTemp(Result.Errors));
 	}
 
 	return true;
