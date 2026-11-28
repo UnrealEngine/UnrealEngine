@@ -287,7 +287,10 @@ private:
 
 	TMap<FAllocatedVTDescription, FAllocatedVirtualTexture*> AllocatedVTs;
 	TArray<IAllocatedVirtualTexture*> AllocatedVTsToMap;
-	TMap<uint32, IAllocatedVirtualTexture*> PersistentVTMap;
+
+	/** AllocatedVTs by persistent hash. The hash isn't unique, so each entry holds every AllocatedVT that shares it. */
+	using FPersistentVTBucket = TArray<IAllocatedVirtualTexture*, TInlineAllocator<2>>;
+	TMap<uint32, FPersistentVTBucket> PersistentVTMap;
 
 	bool bUpdating = false;
 	bool bFlushCaches;

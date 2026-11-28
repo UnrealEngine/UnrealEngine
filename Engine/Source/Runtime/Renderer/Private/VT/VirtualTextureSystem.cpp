@@ -660,10 +660,10 @@ IAllocatedVirtualTexture* FVirtualTextureSystem::AllocateVirtualTexture(FRHIComm
 	}
 
 	// Add to deterministic map that should apply across runs.
-	// Note that this may overwrite a duplicate old mapping whenever a new AllocatedVT is recreated after its producers have been recreated.
-	// In contrast AllocatedVTs maintains the duplicate entries temporarily until the older entry is deleted.
-	PersistentVTMap.Add(TPair<uint32, IAllocatedVirtualTexture*>(AllocatedVT->GetPersistentHash(), AllocatedVT));
-	
+	// The persistent hash isn't unique. Different AllocatedVTs can collide, for example when their producers are textures with the same name in different packages.
+	// A new AllocatedVT that is recreated after its producers have been recreated also shares its hash with the old one until the old one is deleted.
+	PersistentVTMap.FindOrAdd(AllocatedVT->GetPersistentHash()).Add(AllocatedVT);
+
 	return AllocatedVT;
 }
 
@@ -726,11 +726,15 @@ void FVirtualTextureSystem::DestroyPendingVirtualTextures(bool bForceDestroyAll)
 		verify(AllocatedVTsToMap.Remove(AllocatedVT) <= 1);
 		verify(AllocatedVTs.Remove(AllocatedVT->GetDescription()) == 1);
 		
-		// persistent entry might have already been reallocated
-		IAllocatedVirtualTexture** Found = PersistentVTMap.Find(AllocatedVT->GetPersistentHash());
-		if (Found != nullptr && *Found == AllocatedVT)
+		const uint32 PersistentHash = AllocatedVT->GetPersistentHash();
+		FPersistentVTBucket* Bucket = PersistentVTMap.Find(PersistentHash);
+		if (ensure(Bucket != nullptr))
 		{
-			PersistentVTMap.Remove(AllocatedVT->GetPersistentHash());
+			verify(Bucket->RemoveSingleSwap(AllocatedVT) == 1);
+			if (Bucket->IsEmpty())
+			{
+				PersistentVTMap.Remove(PersistentHash);
+			}
 		}
 		
 		AllocatedVT->Destroy(this);
@@ -3362,8 +3366,8 @@ void FVirtualTextureSystem::AddRequestedTilesTask(const FAddRequestedTilesParame
 	{
 		const uint32 PersistentHash = Buffer[Index++];
 
-		IAllocatedVirtualTexture** AllocatedVTPtr = PersistentVTMap.Find(PersistentHash);
-		IAllocatedVirtualTexture* AllocatedVT = AllocatedVTPtr != nullptr ? *AllocatedVTPtr : nullptr;
+		// More than one AllocatedVT can share the hash. We can't tell which one was recorded, so we request the pages on each of them.
+		FPersistentVTBucket const* Bucket = PersistentVTMap.Find(PersistentHash);
 
 		// Keep processing requests from this allocated virtual texture as long as they have the repeat bit set.
 		bool bRepeat = true;
@@ -3375,7 +3379,7 @@ void FVirtualTextureSystem::AddRequestedTilesTask(const FAddRequestedTilesParame
 			// Repeat flag is set in first bit of second dword.
 			bRepeat = (PackedPriorityAndRepeat & 1u) != 0u;
 
-			if (AllocatedVT == nullptr || AllocatedVT->GetSpaceID() >= VIRTUALTEXTURE_MAX_FEEDBACK_SPACES)
+			if (Bucket == nullptr)
 			{
 				continue;
 			}
@@ -3384,24 +3388,41 @@ void FVirtualTextureSystem::AddRequestedTilesTask(const FAddRequestedTilesParame
 			const uint32 SourceLevel = FMath::Max<uint32>(SourceLevelPlusFixedOffset, UE::HLSL::VirtualTextureFeedbackBias) - UE::HLSL::VirtualTextureFeedbackBias;
 			const uint32 SourceMaxLevel = (uint32)(PageRequest >> 28) & 0x0f;
 			const uint32 SourceLocalAddress = (uint32)(PageRequest & 0xffffff);
-
-			// Deal with the case of texture size being reduced from recording to playback due to LOD bias in cook.
-			const uint32 MaxLevel = AllocatedVT->GetMaxLevel();
-			const uint32 TextureSizeBias = SourceMaxLevel > MaxLevel ? SourceMaxLevel - MaxLevel : 0;
-			const uint32 Level = FMath::Clamp((int32)SourceLevel - (int32)TextureSizeBias + (int32)ViewLevelBias, 0, MaxLevel);
-
-			const uint32 LocalAddress = SourceLocalAddress >> (TextureSizeBias * 2u);
-			const uint32 BaseAddress = AllocatedVT->GetVirtualAddress();
-			const uint32 Address = BaseAddress + LocalAddress;
-			const uint32 PageX = FMath::ReverseMortonCode2(Address) >> Level;
-			const uint32 PageY = FMath::ReverseMortonCode2(Address >> 1) >> Level;
-
-			const uint32 SpaceId = AllocatedVT->GetSpaceID();
-
-			const uint32 PageId = PageX | (PageY << 12) | ((Level + UE::HLSL::VirtualTextureFeedbackBias) << 24) | (SpaceId << 28);
 			const uint32 Priority = PackedPriorityAndRepeat >> 16;
 
-			RequestedPageList->Add(PageId, Priority);
+			for (IAllocatedVirtualTexture const* AllocatedVT : *Bucket)
+			{
+				if (AllocatedVT->GetSpaceID() >= VIRTUALTEXTURE_MAX_FEEDBACK_SPACES)
+				{
+					continue;
+				}
+
+				// Deal with the case of texture size being reduced from recording to playback due to LOD bias in cook.
+				const uint32 MaxLevel = AllocatedVT->GetMaxLevel();
+				const uint32 TextureSizeBias = SourceMaxLevel > MaxLevel ? SourceMaxLevel - MaxLevel : 0;
+				const uint32 Level = FMath::Clamp((int32)SourceLevel - (int32)TextureSizeBias + (int32)ViewLevelBias, 0, MaxLevel);
+
+				const uint32 LocalAddress = SourceLocalAddress >> (TextureSizeBias * 2u);
+				const uint32 BaseAddress = AllocatedVT->GetVirtualAddress();
+				const uint32 Address = BaseAddress + LocalAddress;
+				const uint32 AddressX = FMath::ReverseMortonCode2(Address);
+				const uint32 AddressY = FMath::ReverseMortonCode2(Address >> 1);
+
+				// The request may have been recorded from a larger AllocatedVT that shares the hash. Don't let it land in a neighboring allocation.
+				if (AddressX - AllocatedVT->GetVirtualPageX() >= AllocatedVT->GetWidthInTiles() || AddressY - AllocatedVT->GetVirtualPageY() >= AllocatedVT->GetHeightInTiles())
+				{
+					continue;
+				}
+
+				const uint32 PageX = AddressX >> Level;
+				const uint32 PageY = AddressY >> Level;
+
+				const uint32 SpaceId = AllocatedVT->GetSpaceID();
+
+				const uint32 PageId = PageX | (PageY << 12) | ((Level + UE::HLSL::VirtualTextureFeedbackBias) << 24) | (SpaceId << 28);
+
+				RequestedPageList->Add(PageId, Priority);
+			}
 		}
 	}
 }
