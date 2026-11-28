@@ -25,11 +25,9 @@ void FQueryRegistration::Register(UPTRINT Function, const ANSICHAR* Name, uint32
 		checkf(FCStringAnsi::Strcmp(Existing.Value.Name, Name) != 0, TEXT("Two queries are registered as `%hs`."), Name);
 	}
 
-	FIoHashBuilder Builder;
-	Builder.Update(Name, static_cast<uint64>(FCStringAnsi::Strlen(Name)));
-	Builder.Update(&Version, sizeof(Version));
+	const FIoHash BaseIdentity = FIoHash::HashBuffer(Name, static_cast<uint64>(FCStringAnsi::Strlen(Name)));
 
-	Infos.Add(Function, FQueryInfo{Name, Version, Builder.Finalize()});
+	Infos.Add(Function, FQueryInfo{Name, Version, BaseIdentity});
 }
 
 const FQueryInfo& FindQueryInfoByAddress(UPTRINT Function)

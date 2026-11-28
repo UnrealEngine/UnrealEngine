@@ -89,6 +89,9 @@ private:
 		// Null for raw bytes
 		const FDataItemType* Type = nullptr;
 
+		// Saved form of a typed value, set when finalized. Unused for raw bytes.
+		TArray64<uint8> SavedBlob;
+
 		EDataItemState State = EDataItemState::Pending;
 
 		// Finalized with no value. Not the same as zero bytes.

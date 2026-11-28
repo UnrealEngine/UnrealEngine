@@ -9,10 +9,10 @@ struct FQueryInfo
 {
 	const ANSICHAR* Name = nullptr;
 
-	// Bump when the query's code changes what it produces
+	// Bump when the query's code changes
 	uint32 Version = 0;
 
-	// Hash of the name and version. The start of the identity of every execution of this query.
+	// Hash of the name. The start of the identity of every execution of this query.
 	FIoHash BaseIdentity;
 };
 

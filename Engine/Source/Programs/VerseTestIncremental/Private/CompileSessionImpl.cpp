@@ -168,8 +168,8 @@ void FCompileSession::FinalizeDataItem(const FIoHash& Identity)
 	}
 	else
 	{
-		// Only the hash is kept, the blob is dropped
-		const TArray64<uint8> Blob = DataItem.Type->Save(DataItem.Memory);
+		DataItem.SavedBlob = DataItem.Type->Save(DataItem.Memory);
+		const TArray64<uint8>& Blob = DataItem.SavedBlob;
 		DataItem.ContentHash = FIoHash::HashBuffer(Blob.GetData(), static_cast<uint64>(Blob.Num()));
 
 		if (CVarPedanticContentHash.GetValueOnAnyThread())
