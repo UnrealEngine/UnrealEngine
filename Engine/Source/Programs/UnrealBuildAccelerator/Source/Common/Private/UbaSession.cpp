@@ -3190,40 +3190,8 @@ namespace uba
 			if (StartsWith(env, "TMPDIR="))
 				return;
 
-			if (!StartsWith(env, "PATH="))
-			{
-				m_environmentVariables.insert(m_environmentVariables.end(), env, env + TStrlen(env) + 1);
-				return;
-			}
-
-			TString paths;
-
-			const char* start = env + 5;
-			const char* it = start;
-			bool isLast = false;
-			while (!isLast)
-			{
-				if (*it != ':')
-				{
-					if (*it)
-					{
-						++it;
-						continue;
-					}
-					isLast = true;
-				}
-
-				const char* s = start;
-				const char* e = it;
-				start = ++it;
-
-				if (StartsWith(s, "/mnt/"))
-					continue;
-				if (!paths.empty())
-					paths += ":";
-				paths.append(s, e - s);
-			}
-			AddEnvironmentVariableNoLock(TCV("PATH"), paths);
+			// Build tools can live on mounted volumes. Preserve the caller's PATH and search order.
+			m_environmentVariables.insert(m_environmentVariables.end(), env, env + TStrlen(env) + 1);
 		};
 
 		if (m_environmentMemory.empty())

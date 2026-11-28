@@ -1943,6 +1943,29 @@ namespace uba
 	}
 	#endif
 
+	#if !PLATFORM_WINDOWS
+	UBA_TEST(Session, MountedToolPath)
+	{
+		bool success = true;
+		NetworkServer server(success, { logger.m_writer });
+		CHECK_TRUE(success);
+		StorageImpl storage({ testRootDir.data, logger.m_writer, server });
+		SessionServerCreateInfo info(storage, server, logger.m_writer);
+		info.rootDir = testRootDir.data;
+		StackBinaryWriter<128> env;
+		env.WriteString(TCV("PATH=/mnt/toolchain/bin:/usr/bin:/mnt/build/bin"));
+		SessionServer session(info, env.GetData(), u32(env.GetPosition()));
+
+		ProcessStartInfo pi;
+		pi.application = TC("/bin/sh");
+		pi.arguments = TC("-c 'test \"$PATH\" = /mnt/toolchain/bin:/usr/bin:/mnt/build/bin'");
+		pi.workingDir = testRootDir.data;
+		ProcessHandle process = session.RunProcess(pi, false, false);
+		CHECK_TRUE(process.IsValid() && process.GetExitCode() == 0);
+		return true;
+	}
+	#endif
+
 	// Credentials in the host environment stay local: remote helpers must not see them, local processes still do.
 	// The variables are set before the session starts because the environment is captured at the first process.
 	struct TestEnvironmentSecrets
