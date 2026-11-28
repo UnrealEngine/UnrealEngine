@@ -7,6 +7,7 @@
 #include "ExecutionManager.h"
 #include "MassEngineTypes.h"
 #include "EntityMassHelper.h"
+#include "MeshBodyInstance.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "Physics/MassEnginePhysicsFragments.h"
 #include "Physics/PhysicsReplicationCache.h"
@@ -18,6 +19,65 @@
 #include "SceneGraphMassCVarNames.h"
 #include "SceneGraphMassWorldSupport.h"
 #include "TransformEntityComponent.h"
+
+namespace verse
+{
+	FTransform3d GetValidRigidBodyTransform(UObject* InOwner, ECollisionEnabled::Type InCollisionEnabled, const FTransform3d& InTransform);
+}
+
+namespace UE::SceneGraphPhysics
+{
+	void ConfigureMeshBodyInstance(FBodyInstance& BodyInstance, const UBodySetup* BodySetup)
+	{
+		// The shapes define the mass properties of a mesh part, whatever its Collidable and Queryable settings, so that
+		// a part without collision can be simulated with its authored mass
+		BodyInstance.bComputeMassFromAllShapes = true;
+
+		// The initial collision profile comes from the settings in the mesh editor, stored on DefaultInstance
+		if (BodySetup)
+		{
+			if (BodySetup->DefaultInstance.GetCollisionProfileName() != UCollisionProfile::CustomCollisionProfileName)
+			{
+				BodyInstance.SetCollisionProfileName(BodySetup->DefaultInstance.GetCollisionProfileName());
+			}
+			else
+			{
+				BodyInstance.SetResponseToChannels(BodySetup->DefaultInstance.GetResponseToChannels());
+				BodyInstance.SetObjectType(BodySetup->DefaultInstance.GetObjectType());
+			}
+		}
+
+		BodyInstance.SetInstanceNotifyRBCollision(true);
+	}
+
+	void InitMeshBodyInstance(FBodyInstance& BodyInstance, UBodySetup& BodySetup, const FTransform& Transform, UObject* SourceObject,
+		FPhysScene& PhysicsScene, IPhysicsBodyInstanceOwner* BodyInstanceOwner)
+	{
+		// Here we make sure we don't have zero scale. This still results in a body being made and placed in
+		// world (very small) but is consistent with a body scaled to zero.
+		const FTransform ValidatedBodyTransform = verse::GetValidRigidBodyTransform(SourceObject, BodyInstance.GetCollisionEnabled(), Transform);
+
+		// @Todo figure out if we want to expose similar concept as mobility
+		const FInitBodySpawnParams SpawnParams(
+			false,		// bStaticPhysics
+			false);		// bPhysicsTypeDeterminesSimulation
+
+		BodyInstance.InitBody(&BodySetup, ValidatedBodyTransform,
+			nullptr,	// PrimitiveComponent
+			SourceObject,
+			&PhysicsScene,
+			SpawnParams,
+			BodyInstanceOwner);
+	}
+
+	void BuildMeshCollisionSettingsFragment(const FCollisionResponseContainer& CollisionResponse, ECollisionEnabled::Type CollisionEnabled, bool bCanAffectNavigation,
+		FMassPhysicsCollisionSettingsFragment& OutFragment)
+	{
+		OutFragment.CollisionResponse = CollisionResponse;
+		OutFragment.CollisionType = CollisionEnabled;
+		OutFragment.bCanAffectNavigation = bCanAffectNavigation;
+	}
+} // UE::SceneGraphPhysics
 
 namespace verse
 {
@@ -179,9 +239,8 @@ namespace verse
 		verse::entity* Entity = VerseRigidBody.GetOwner()->GetEntity();
 
 		FMassPhysicsCollisionSettingsFragment CollisionSettingsFragment;
-		CollisionSettingsFragment.CollisionResponse = VerseRigidBody.GetCollisionResponseToChannels();
-		CollisionSettingsFragment.CollisionType = VerseRigidBody.GetCollisionEnabled();
-		CollisionSettingsFragment.bCanAffectNavigation = VerseRigidBody.GetCanAffectNavigation();
+		UE::SceneGraphPhysics::BuildMeshCollisionSettingsFragment(VerseRigidBody.GetCollisionResponseToChannels(), VerseRigidBody.GetCollisionEnabled(),
+			VerseRigidBody.GetCanAffectNavigation(), CollisionSettingsFragment);
 
 		UE_LOGF(LogMassEngine, Verbose, "Updating collision settings for '%ls' with collision type '%ls', can affect navigation '%s'"
 			, *GetNameSafe(VerseRigidBody.GetOwner()->GetEntity())
@@ -243,28 +302,11 @@ namespace verse
 	{
 		FBodyInstance& BodyInstance = GetBodyInstance();
 
-		// The shapes define the mass properties of a mesh part, whatever its Collidable and Queryable settings, so that
-		// a part without collision can be simulated with its authored mass
-		BodyInstance.bComputeMassFromAllShapes = true;
-
-		// The initial collision profile comes from the settings in the mesh editor, stored on DefaultInstance
-		if (const UBodySetup* ResolvedBodySetup = BodySetup.Get())
-		{
-			if (ResolvedBodySetup->DefaultInstance.GetCollisionProfileName() != UCollisionProfile::CustomCollisionProfileName)
-			{
-				BodyInstance.SetCollisionProfileName(ResolvedBodySetup->DefaultInstance.GetCollisionProfileName());
-			}
-			else
-			{
-				BodyInstance.SetResponseToChannels(ResolvedBodySetup->DefaultInstance.GetResponseToChannels());
-				BodyInstance.SetObjectType(ResolvedBodySetup->DefaultInstance.GetObjectType());
-			}
-		}
+		// What every mesh body starts from, loaded or presented from its metadata
+		UE::SceneGraphPhysics::ConfigureMeshBodyInstance(BodyInstance, BodySetup.Get());
 
 		// Remember what content asked for before ApplyInteractionTraceResponse can override it.
 		AuthoredInteractionResponse = BodyInstance.GetResponseToChannels().GetResponse(ECC_GameTraceChannel1 /*FCC_Trace_Interaction*/);
-
-		BodyInstance.SetInstanceNotifyRBCollision(true);
 	}
 
 	FVerseRigidBody::~FVerseRigidBody()
@@ -466,22 +508,8 @@ namespace verse
 			return;
 		}
 
-		// Here we make sure we don't have zero scale. This still results in a body being made and placed in
-		// world (very small) but is consistent with a body scaled to zero.
-		const FTransform3d ValidatedBodyTransform = GetValidRigidBodyTransform(Owner, BodyInstance.GetCollisionEnabled(), BodyTransform);
-
 		// Create the body.
-		// @Todo figure out if we want to expose similar concept as mobility
-		const FInitBodySpawnParams SpawnParams(
-			false,		// bStaticPhysics
-			false);		// bPhysicsTypeDeterminesSimulation
-
-		BodyInstance.InitBody(ResolvedBodySetup, ValidatedBodyTransform,
-			nullptr,	// PrimitiveComponent 
-			Owner,		// SourceObject
-			PhysicsScene->GetFPhysScene(),
-			SpawnParams,
-			BodyInstanceOwner);
+		UE::SceneGraphPhysics::InitMeshBodyInstance(BodyInstance, *ResolvedBodySetup, BodyTransform, Owner, *PhysicsScene->GetFPhysScene(), BodyInstanceOwner);
 
 		if (Chaos::FSingleParticlePhysicsProxy* ProxyHandle = BodyInstance.GetPhysicsActor())
 		{
