@@ -94,7 +94,25 @@ namespace UE::Mutable::Private
 
 	FExternalTask CodeGenerator::GenerateExternal_Operation(const FExternalGenerationOptions& Options, const Ptr<const NodeExternalOperation>& ExternalNode)
 	{
-		return Tasks::Launch(UE_SOURCE_LOCATION, [Options, ExternalNode, this]()
+		// Mesh inputs are generated here and passed as prerequisites so that the task never blocks a worker thread waiting for them.
+		TArray<FMeshTask> MeshInputTasks;
+		for (const Ptr<Node>& Input : ExternalNode->Inputs)
+		{
+			if (Input->GetType()->IsA(NodeMesh::GetStaticType()))
+			{
+				FMeshGenerationStaticOptions MeshStaticOptions = Options.MeshStaticOptions.IsSet() ?
+					Options.MeshStaticOptions.GetValue() :
+					FMeshGenerationStaticOptions(0, 0);
+
+				FMeshOptionsTask MeshDynamicOptions = Options.MeshDynamicOptions.IsSet() ?
+					Options.MeshDynamicOptions.GetValue() :
+					UE::Tasks::MakeCompletedTask<FMeshGenerationDynamicOptions>();
+
+				MeshInputTasks.Add(GenerateMesh(MeshStaticOptions, MeshDynamicOptions, static_pointer_cast<NodeMesh>(Input)));
+			}
+		}
+
+		return Tasks::Launch(UE_SOURCE_LOCATION, [Options, ExternalNode, MeshInputTasks, this]() mutable
 	{
 			FExternalGenerationResult Result;
 
@@ -132,24 +150,14 @@ namespace UE::Mutable::Private
     			
 		External->Inputs.Reserve(NumInputs);
 		
+		int32 NextMeshInputTask = 0;
 		for (int32 Index = 0; Index < NumInputs; ++Index)
 		{
 			const Ptr<Node>& Input = ExternalNode->Inputs[Index];
     				
 			if (Input->GetType()->IsA(NodeMesh::GetStaticType()))
 			{
-				FMeshGenerationStaticOptions MeshStaticOptions = Options.MeshStaticOptions.IsSet() ?
-					Options.MeshStaticOptions.GetValue() :
-					FMeshGenerationStaticOptions(0, 0);
-
-				FMeshOptionsTask MeshDynamicOptions = Options.MeshDynamicOptions.IsSet() ?
-					Options.MeshDynamicOptions.GetValue() :
-					UE::Tasks::MakeCompletedTask<FMeshGenerationDynamicOptions>();
-    					
-				FMeshTask Task = GenerateMesh(MeshStaticOptions, MeshDynamicOptions, static_pointer_cast<NodeMesh>(Input));
-
-				WaitTask(Task);
-				FMeshGenerationResult MeshResult = Task.GetResult();
+				FMeshGenerationResult MeshResult = MeshInputTasks[NextMeshInputTask++].GetResult();
 
 					External->Inputs.Emplace(External.get(), MeshResult.MeshOp);
 				
@@ -235,7 +243,8 @@ namespace UE::Mutable::Private
 			Result.Op = External;
 			
 			return Result;
-		});
+		},
+		MeshInputTasks);
 	}
 
 
