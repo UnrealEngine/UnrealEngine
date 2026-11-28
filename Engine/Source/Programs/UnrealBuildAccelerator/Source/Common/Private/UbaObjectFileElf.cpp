@@ -52,6 +52,10 @@ namespace uba
 	#define STT_FUNC	2		// Symbol is a code object
 	#define STT_SECTION	3		// Symbol associated with a section
 
+	#define SHN_LORESERVE   0xff00	// First reserved section index
+	#define SHN_COMMON      0xfff2	// Common symbol, whose value is its alignment
+	#define SHN_XINDEX      0xffff	// Section index is in the SHT_SYMTAB_SHNDX table
+
 	#define STB_LOCAL	0		// Local symbol
 	#define STB_GLOBAL	1		// Global symbol
 	#define STB_WEAK	2		// Weak symbol
@@ -92,6 +96,27 @@ namespace uba
 		if (symbolType == STT_SECTION && symbol.st_shndx != 65535)
 			return sectionNamesTable + sections[symbol.st_shndx].sh_name;
 		return "";
+	}
+
+	// ELF records no alignment for a symbol, so this is what lld assumes when it reserves a copy relocation: the
+	// alignment of the symbol's section, lowered to the largest power of two that divides the symbol's value. A
+	// dependent's copy of an over-aligned global is only as aligned as the import stub says, and code compiled
+	// against the global's type uses aligned vector stores on it.
+	u32 GetDataAlignment(const Elf64SectionHeader* sections, u64 sectionCount, const Elf64Sym& symbol, const u32* extendedIndices, u64 symbolIndex)
+	{
+		u64 sectionIndex = symbol.st_shndx;
+		if (sectionIndex == SHN_COMMON)
+			return u32(symbol.st_value);
+		if (sectionIndex == SHN_XINDEX && extendedIndices)
+			sectionIndex = extendedIndices[symbolIndex];
+		else if (sectionIndex >= SHN_LORESERVE)
+			return 0;
+		if (sectionIndex == 0 || sectionIndex >= sectionCount)
+			return 0;
+		u64 alignment = sections[sectionIndex].sh_addralign;
+		if (symbol.st_value)
+			alignment = Min(alignment, symbol.st_value & (~symbol.st_value + 1));
+		return u32(alignment);
 	}
 
 	bool ObjectFileElf::Parse(Logger& logger, ObjectFileParseMode parseMode, const tchar* hint)
@@ -150,6 +175,11 @@ namespace uba
 				UBA_ASSERT(section.sh_entsize == sizeof(Elf64Sym));
 				auto symbols = (Elf64Sym*)(m_data + section.sh_offset);
 				u64 symbolCount = section.sh_size / sizeof(Elf64Sym);
+
+				const u32* extendedIndices = nullptr;
+				for (u64 k=0; k!=sectionCount; ++k)
+					if (sections[k].sh_type == SHT_SYMTAB_SHNDX && sections[k].sh_link == i)
+						extendedIndices = (const u32*)(m_data + sections[k].sh_offset);
 				for (u64 j=0; j!=symbolCount; ++j)
 				{
 					auto& symbol = symbols[j];
@@ -168,13 +198,16 @@ namespace uba
 					// platforms (e.g. Sony), breaking export promotion.
 					bool isHidden = !(symbolVisibility == STV_DEFAULT || symbolVisibility == STV_PROTECTED);
 
+					bool isData = symbolType == STT_OBJECT;
+					u32 alignment = isData ? GetDataAlignment(sections, sectionCount, symbol, extendedIndices, j) : 0;
+
 					if (symbolBinding == STB_GLOBAL)
 					{
 						if (symbolType != STT_NOTYPE)
 						{
 							std::string tmp = symbolName;
 							StringKey key = ToStringKeyRaw(tmp.data(), tmp.size());
-							m_exports.emplace(key, ExportInfo{std::move(tmp), u8(symbolType == STT_OBJECT), 0, symbol.st_size, u8(isHidden)});
+							m_exports.emplace(key, ExportInfo{std::move(tmp), u8(isData), 0, symbol.st_size, u8(isHidden), alignment});
 						}
 						else
 							m_imports.emplace(symbolName);
@@ -185,7 +218,7 @@ namespace uba
 						{
 							std::string tmp = symbolName;
 							StringKey key = ToStringKeyRaw(tmp.data(), tmp.size());
-							m_exports.emplace(key, ExportInfo{std::move(tmp), u8(symbolType == STT_OBJECT), 0, symbol.st_size, u8(isHidden)});
+							m_exports.emplace(key, ExportInfo{std::move(tmp), u8(isData), 0, symbol.st_size, u8(isHidden), alignment});
 						}
 					}
 					else if (symbolBinding == STB_LOCAL)
@@ -194,7 +227,7 @@ namespace uba
 							continue;
 						std::string tmp = symbolName;
 						StringKey key = ToStringKeyRaw(tmp.data(), tmp.size());
-						m_exports.emplace(key, ExportInfo{std::move(tmp), u8(symbolType == STT_OBJECT), 0, symbol.st_size, u8(isHidden)});
+						m_exports.emplace(key, ExportInfo{std::move(tmp), u8(isData), 0, symbol.st_size, u8(isHidden), alignment});
 					}
 				}
 			}

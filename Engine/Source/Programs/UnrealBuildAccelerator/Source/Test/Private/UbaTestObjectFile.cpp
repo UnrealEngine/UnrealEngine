@@ -2,6 +2,7 @@
 
 #include "UbaTest.h"
 #include "UbaTestObjectFile.h"
+#include "UbaElf.h"
 #include "UbaHash.h"
 #include "UbaObjectFile.h"
 
@@ -115,5 +116,101 @@ namespace uba
 			{ "?func@@YAXXZ", false },
 		};
 		return CheckExports(logger, objectFile->GetExplicitExports(), expected, sizeof(expected) / sizeof(expected[0]));
+	}
+
+	UBA_TEST(ObjectFile, ElfDataExportAlignment)
+	{
+		(void)subCtx;
+
+		// A relocatable object with an over-aligned global at the start of its section, a global partway into a
+		// section, a common symbol, a global whose section index is in the extended index table, and a function.
+		struct TestElfSym { u32 name; u8 info; u8 other; u16 section; u64 value; u64 size; };
+		static_assert(sizeof(TestElfSym) == 24);
+		constexpr u8 Global = 1 << 4;
+		constexpr u8 Object = 1;
+		constexpr u8 Func = 2;
+		constexpr u32 NoBits = 8; // SHT_NOBITS
+
+		const char sectionNames[] = "\0.shstrtab\0.strtab\0.symtab\0.symtab_shndx\0.bss.Big\0.data.Mixed";
+		const char symbolNames[] = "\0Big\0Mixed\0Common\0Extended\0Function";
+		const TestElfSym symbols[] =
+		{
+			{},
+			{ 1, Global | Object, 0, 6, 0, 256 },
+			{ 5, Global | Object, 0, 7, 16, 8 },
+			{ 11, Global | Object, 0, 0xfff2, 32, 8 },
+			{ 18, Global | Object, 0, 0xffff, 0, 512 },
+			{ 27, Global | Func, 0, 7, 0, 4 },
+		};
+		const u32 extendedIndices[] = { 0, 0, 0, 0, 6, 0 };
+
+		constexpr u32 SectionCount = 8;
+		u64 sectionNamesOffset = sizeof(Elf64FileHeader) + SectionCount * sizeof(Elf64SectionHeader);
+		u64 symbolNamesOffset = sectionNamesOffset + sizeof(sectionNames);
+		u64 symbolsOffset = (symbolNamesOffset + sizeof(symbolNames) + 7) & ~7ull;
+		u64 extendedIndicesOffset = symbolsOffset + sizeof(symbols);
+		Vector<u8> obj;
+		obj.resize(extendedIndicesOffset + sizeof(extendedIndices));
+
+		Elf64FileHeader header = {};
+		memcpy(header.e_ident, ELFMAG, SELFMAG);
+		header.e_ident[EI_CLASS] = ELFCLASS64;
+		header.e_ident[5] = 1; // Little endian
+		header.e_ident[6] = 1; // Version
+		header.e_type = 1; // Relocatable
+		header.e_machine = 62; // x86-64
+		header.e_version = 1;
+		header.e_shoff = sizeof(Elf64FileHeader);
+		header.e_ehsize = sizeof(Elf64FileHeader);
+		header.e_shentsize = sizeof(Elf64SectionHeader);
+		header.e_shnum = SectionCount;
+		header.e_shstrndx = 1;
+		WriteTest(obj, 0, header);
+
+		auto writeSection = [&](u32 index, u32 name, u32 type, u64 offset, u64 size, u32 link, u64 alignment, u64 entrySize)
+			{
+				Elf64SectionHeader section = {};
+				section.sh_name = name;
+				section.sh_type = type;
+				section.sh_offset = offset;
+				section.sh_size = size;
+				section.sh_link = link;
+				section.sh_addralign = alignment;
+				section.sh_entsize = entrySize;
+				WriteTest(obj, sizeof(Elf64FileHeader) + index * sizeof(Elf64SectionHeader), section);
+			};
+		writeSection(1, 1, SHT_STRTAB, sectionNamesOffset, sizeof(sectionNames), 0, 1, 0);
+		writeSection(2, 11, SHT_STRTAB, symbolNamesOffset, sizeof(symbolNames), 0, 1, 0);
+		writeSection(3, 19, SHT_SYMTAB, symbolsOffset, sizeof(symbols), 2, 8, sizeof(TestElfSym));
+		writeSection(4, 27, SHT_SYMTAB_SHNDX, extendedIndicesOffset, sizeof(extendedIndices), 3, 4, sizeof(u32));
+		writeSection(5, 0, NoBits, 0, 0, 0, 1, 0);
+		writeSection(6, 41, NoBits, 0, 768, 0, 128, 0);
+		writeSection(7, 50, SHT_PROGBITS, 0, 0, 0, 64, 0);
+		memcpy(obj.data() + sectionNamesOffset, sectionNames, sizeof(sectionNames));
+		memcpy(obj.data() + symbolNamesOffset, symbolNames, sizeof(symbolNames));
+		memcpy(obj.data() + symbolsOffset, symbols, sizeof(symbols));
+		memcpy(obj.data() + extendedIndicesOffset, extendedIndices, sizeof(extendedIndices));
+
+		ObjectFile* objectFile = ObjectFile::Parse(logger, ObjectFileParseMode_All, obj.data(), obj.size(), TC("aligned.o"));
+		CHECK_TRUE(objectFile != nullptr);
+		auto deleteObjectFile = MakeGuard([&]() { delete objectFile; });
+
+		struct ExpectedAlignment { const char* name; bool isData; u32 alignment; };
+		const ExpectedAlignment expected[] =
+		{
+			{ "Big", true, 128 },
+			{ "Mixed", true, 16 },
+			{ "Common", true, 32 },
+			{ "Extended", true, 128 },
+			{ "Function", false, 0 },
+		};
+		for (const ExpectedAlignment& e : expected)
+		{
+			const ExportInfo* info = FindExport(objectFile->GetExports(), e.name);
+			CHECK_TRUEF(info != nullptr, TC("Export %S missing"), e.name);
+			CHECK_TRUEF((info->isData != 0) == e.isData, TC("Export %S isData mismatch: %u"), e.name, u32(info->isData));
+			CHECK_TRUEF(info->alignment == e.alignment, TC("Export %S alignment %u, expected %u"), e.name, info->alignment, e.alignment);
+		}
+		return true;
 	}
 }
