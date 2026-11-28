@@ -38,7 +38,7 @@ namespace UE::MeshPaintingGpu
 
 		// The dab pass paints in place, so it loads the working texture and the stroke layer color through unordered access
 		// views, in the working format. PF_A32B32G32R32F serves every kind of source, GetWorkingTextureFormat falls back to it
-		// when the GPU can't load PF_A16B16G16R16. The layer mask is PF_R32_FLOAT, whose typed loads every SM5 GPU supports.
+		// when the GPU can't load PF_A16B16G16R16. The layer mask falls back to PF_R32_FLOAT, whose typed loads every SM5 GPU supports.
 		static const bool bHasTypedUAVLoads = []() -> bool
 		{
 			if (!RHIIsTypedUAVLoadSupported(PF_A32B32G32R32F))
@@ -62,7 +62,17 @@ namespace UE::MeshPaintingGpu
 
 	EPixelFormat GetWorkingTextureFormat(const bool bInFloatSource)
 	{
-		return ChooseWorkingTextureFormat(bInFloatSource, RHIIsTypedUAVLoadSupported(PF_A16B16G16R16), RHIIsTypedUAVLoadSupported(PF_A32B32G32R32F));
+		// The 16 bit working format comes with a 16 bit stroke mask, so the GPU has to load both.
+		const bool bHasUnorm16TypedUAVLoad = RHIIsTypedUAVLoadSupported(PF_A16B16G16R16) && RHIIsTypedUAVLoadSupported(PF_G16);
+		return ChooseWorkingTextureFormat(bInFloatSource, bHasUnorm16TypedUAVLoad, RHIIsTypedUAVLoadSupported(PF_A32B32G32R32F));
+	}
+
+	EPixelFormat GetLayerMaskFormat(const EPixelFormat InWorkingFormat)
+	{
+		// Each pass composes the working texture again from the stored mask. A mask coarser than the working texture would
+		// round away paint a pass wrote, and the next pass on the texel would take it back out. A 16 bit mask is as fine as
+		// a 16 bit working texture, where the difference is at most one step of the texture. A float one needs a float mask.
+		return (InWorkingFormat == PF_A16B16G16R16) ? PF_G16 : PF_R32_FLOAT;
 	}
 
 	void ReadTextureRect_RenderThread(FRHICommandListImmediate& InOutRHICmdList, FRHITexture* InTexture, FIntRect const& InRect, TArray<FLinearColor>& OutTexels)

@@ -29,6 +29,12 @@ namespace UE::MeshPaintingGpu
 	EPixelFormat GetWorkingTextureFormat(const bool bInFloatSource);
 
 	/**
+	 * The format of the stroke layer mask for a working texture format: 16 bit unorm with a 16 bit unorm working texture,
+	 * float with a float one. The mask is never coarser than the working texture, and the two are unorm or float together.
+	 */
+	EPixelFormat GetLayerMaskFormat(const EPixelFormat InWorkingFormat);
+
+	/**
 	 * Reads a rect of mip 0 back from the GPU and waits for it. Texels are returned row by row, as stored (no gamma conversion).
 	 * Supports the formats the paint backend uses: PF_R32_FLOAT, PF_A32B32G32R32F, PF_A16B16G16R16 and PF_R8G8.
 	 */

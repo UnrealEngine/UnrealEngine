@@ -60,12 +60,20 @@ namespace UE::MeshPaintingGpu
 		virtual void GetPaintedTargets(TArray<FMeshPaintTargetKey>& OutKeys) const override;
 		virtual TArray<FMeshPaintSample> Sample(TConstArrayView<FVector> InLocations, const float InMaxDistance) const override;
 
+		/** Bytes of GPU textures the running stroke holds, on top of the working textures. */
+		uint64 GetStrokeMemorySize() const;
+
 	private:
 		struct FTexture
 		{
 			FGpuWorkingTexture* WorkingTexture = nullptr;
 			/** GPU textures of the stroke: the texture as it was when the stroke began, and the stroke layer. */
 			TSharedPtr<FStrokeTextures, ESPMode::ThreadSafe> StrokeTextures;
+			/** The color of the first dab of the stroke on this texture. */
+			FVector4f StrokeColor = FVector4f::Zero();
+			bool bHasStrokeColor = false;
+			/** Set once a dab has another color than StrokeColor. The stroke stores a layer color per texel from then on. */
+			bool bHasLayerColor = false;
 			/** Tiles a dab pass wrote to. A dab can reach a tile without changing any of its texels. */
 			TBitArray<> DirtyTiles;
 			bool bHasDirtyTiles = false;

@@ -33,13 +33,27 @@ Texture2D<float4> AtlasPositionTexture;
 Texture2D<float4> AtlasNormalTexture;
 // The texture as it was when the stroke began.
 Texture2D<float4> StartTexture;
-// The three textures below are painted in place. A thread reads and writes only its own texel, so it never sees the write
+// The declared type of a texture written through an unordered access view has to match its format, unorm or float.
+// The working texture, the layer color and the mask are unorm or float together.
+#if MESHPAINT_UNORM
+#define MESHPAINT_COLOR_TYPE UNORM float4
+#define MESHPAINT_MASK_TYPE UNORM float
+#else
+#define MESHPAINT_COLOR_TYPE float4
+#define MESHPAINT_MASK_TYPE float
+#endif
+
+// The textures below are painted in place. A thread reads and writes only its own texel, so it never sees the write
 // of another thread.
-RWTexture2D<float4> RWWorkingTexture;
+RWTexture2D<MESHPAINT_COLOR_TYPE> RWWorkingTexture;
 // The paint of the stroke so far, its color and its mask. Reading them needs typed loads through an unordered access view.
-// The working format is picked among the formats that have them, and CanRunGpuBackend checks there is one.
-RWTexture2D<float4> RWLayerColorTexture;
-RWTexture2D<float> RWLayerMaskTexture;
+// The formats are picked among those that have them, and CanRunGpuBackend checks there is one.
+#if MESHPAINT_LAYER_COLOR
+RWTexture2D<MESHPAINT_COLOR_TYPE> RWLayerColorTexture;
+#endif
+RWTexture2D<MESHPAINT_MASK_TYPE> RWLayerMaskTexture;
+// The color of every dab of the stroke so far, while they all share one. The layer color is then not stored.
+float4 StrokeColor;
 
 StructuredBuffer<uint> TileBuffer;
 StructuredBuffer<FMeshPaintDabData> DabBuffer;
@@ -121,7 +135,7 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		return;
 	}
 
-	// No triangle covers the texel, so no dab can reach it, and its three textures already hold what they should.
+	// No triangle covers the texel, so no dab can reach it, and its textures already hold what they should.
 	const float4 AtlasPosition = AtlasPositionTexture.Load(int3(Texel, 0));
 	if (AtlasPosition.a <= 0.0f)
 	{
@@ -129,7 +143,11 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	}
 
 	const float4 Start = StartTexture.Load(int3(Texel, 0));
+#if MESHPAINT_LAYER_COLOR
 	float4 LayerColor = RWLayerColorTexture[Texel];
+#else
+	float4 LayerColor = StrokeColor;
+#endif
 	float Mask = RWLayerMaskTexture[Texel];
 
 	if (bFill != 0)
@@ -166,6 +184,8 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	}
 
 	RWWorkingTexture[Texel] = MeshPaintComposeStrokeResult(Start, LayerColor, Mask, WriteMask);
+#if MESHPAINT_LAYER_COLOR
 	RWLayerColorTexture[Texel] = LayerColor;
+#endif
 	RWLayerMaskTexture[Texel] = Mask;
 }

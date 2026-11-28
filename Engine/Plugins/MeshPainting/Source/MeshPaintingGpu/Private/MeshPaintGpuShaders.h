@@ -44,6 +44,12 @@ namespace UE::MeshPaintingGpu
 		static constexpr int32 ThreadGroupSize = 8;
 		static_assert(GAtlasTileSize % ThreadGroupSize == 0, "A tile must be a whole number of thread groups.");
 
+		/** Set when the stroke stores a color per texel of its layer. Without it the whole layer has the stroke color. */
+		class FLayerColorDim : SHADER_PERMUTATION_BOOL("MESHPAINT_LAYER_COLOR");
+		/** Set when the working texture, the layer color and the stroke mask are 16 bit unorm textures and not float ones. */
+		class FUnormDim : SHADER_PERMUTATION_BOOL("MESHPAINT_UNORM");
+		using FPermutationDomain = TShaderPermutationDomain<FLayerColorDim, FUnormDim>;
+
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 			SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, AtlasPositionTexture)
 			SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, AtlasNormalTexture)
@@ -60,6 +66,7 @@ namespace UE::MeshPaintingGpu
 			SHADER_PARAMETER(FVector3f, AtlasBoundsMin)
 			SHADER_PARAMETER(FVector3f, AtlasBoundsExtent)
 			SHADER_PARAMETER(FVector4f, WriteMask)
+			SHADER_PARAMETER(FVector4f, StrokeColor)
 			SHADER_PARAMETER(FIntPoint, TextureSize)
 			SHADER_PARAMETER(uint32, NumTilesPerRow)
 			SHADER_PARAMETER(uint32, NumDabs)

@@ -43,9 +43,9 @@ namespace UE::MeshPaintingGpu
 	{
 		/** The working texture as it was when the stroke began. */
 		TRefCountPtr<IPooledRenderTarget> Start;
-		/** Color of the stroke layer, in the format of the working texture. */
+		/** Color of the stroke layer, in the format of the working texture. Null while every dab of the stroke had the same color. */
 		TRefCountPtr<IPooledRenderTarget> LayerColor;
-		/** Mask of the stroke layer. */
+		/** Mask of the stroke layer, in the format GetLayerMaskFormat picks. */
 		TRefCountPtr<IPooledRenderTarget> LayerMask;
 	};
 
@@ -74,6 +74,10 @@ namespace UE::MeshPaintingGpu
 		float FalloffStrength = 0.0f;
 		float BrushFlow = 1.0f;
 		FVector4f WriteMask = FVector4f::Zero();
+		/** The color of the stroke layer while it has one color. */
+		FVector4f StrokeColor = FVector4f::Zero();
+		/** The stroke stores a layer color per texel, because its dabs differ in color. */
+		bool bHasLayerColor = false;
 		float BackfaceCosine = -2.0f;
 		/** Paints every reachable texel of the tiles with the color of the first dab, at FalloffStrength. */
 		bool bFill = false;
@@ -117,9 +121,12 @@ namespace UE::MeshPaintingGpu
 			};
 			TMap<FStrokeTextures*, FStrokeGraphTextures> StrokeGraphTextures;
 
-			const TShaderMapRef<FMeshPaintDabBatchCS> Shader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 			for (FDabPass const& Pass : InBatch.Passes)
 			{
+				FMeshPaintDabBatchCS::FPermutationDomain Permutation;
+				Permutation.Set<FMeshPaintDabBatchCS::FLayerColorDim>(Pass.bHasLayerColor);
+				Permutation.Set<FMeshPaintDabBatchCS::FUnormDim>(Pass.Format == PF_A16B16G16R16);
+				const TShaderMapRef<FMeshPaintDabBatchCS> Shader(GetGlobalShaderMap(GMaxRHIShaderPlatform), Permutation);
 				const FRDGTextureRef WorkingTexture = RegisterTexture(Pass.WorkingResource->GetRenderTargetTexture(), TEXT("MeshPaint.Working"));
 
 				FStrokeGraphTextures* Stroke = StrokeGraphTextures.Find(Pass.StrokeTextures.Get());
@@ -129,8 +136,11 @@ namespace UE::MeshPaintingGpu
 					if (Pass.StrokeTextures->Start.IsValid())
 					{
 						Stroke->Start = GraphBuilder.RegisterExternalTexture(Pass.StrokeTextures->Start);
-						Stroke->LayerColor = GraphBuilder.RegisterExternalTexture(Pass.StrokeTextures->LayerColor);
 						Stroke->LayerMask = GraphBuilder.RegisterExternalTexture(Pass.StrokeTextures->LayerMask);
+						if (Pass.StrokeTextures->LayerColor.IsValid())
+						{
+							Stroke->LayerColor = GraphBuilder.RegisterExternalTexture(Pass.StrokeTextures->LayerColor);
+						}
 					}
 					else
 					{
@@ -138,18 +148,26 @@ namespace UE::MeshPaintingGpu
 						const FRDGTextureDesc StartDesc = FRDGTextureDesc::Create2D(Pass.Size, Pass.Format, FClearValueBinding::None, TexCreate_ShaderResource);
 						// The layers are only used as unordered access views, but RDG leaves an extracted texture in a shader
 						// resource state.
-						const FRDGTextureDesc LayerColorDesc = FRDGTextureDesc::Create2D(Pass.Size, Pass.Format, FClearValueBinding::None, TexCreate_UAV | TexCreate_ShaderResource);
-						const FRDGTextureDesc LayerMaskDesc = FRDGTextureDesc::Create2D(Pass.Size, PF_R32_FLOAT, FClearValueBinding::None, TexCreate_UAV | TexCreate_ShaderResource);
+						const FRDGTextureDesc LayerMaskDesc = FRDGTextureDesc::Create2D(Pass.Size, GetLayerMaskFormat(Pass.Format), FClearValueBinding::None, TexCreate_UAV | TexCreate_ShaderResource);
 						Stroke->Start = GraphBuilder.CreateTexture(StartDesc, TEXT("MeshPaint.StrokeStart"));
-						Stroke->LayerColor = GraphBuilder.CreateTexture(LayerColorDesc, TEXT("MeshPaint.StrokeLayerColor"));
 						Stroke->LayerMask = GraphBuilder.CreateTexture(LayerMaskDesc, TEXT("MeshPaint.StrokeLayerMask"));
 						AddCopyTexturePass(GraphBuilder, WorkingTexture, Stroke->Start);
-						AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Stroke->LayerColor), FLinearColor::Transparent);
 						AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Stroke->LayerMask), 0.0f);
 						GraphBuilder.QueueTextureExtraction(Stroke->Start, &Pass.StrokeTextures->Start);
-						GraphBuilder.QueueTextureExtraction(Stroke->LayerColor, &Pass.StrokeTextures->LayerColor);
 						GraphBuilder.QueueTextureExtraction(Stroke->LayerMask, &Pass.StrokeTextures->LayerMask);
+						UE_LOGF(LogMeshPaintGpu, Verbose, "Stroke textures of %d x %d: a start copy in %ls and a mask in %ls.", Pass.Size.X, Pass.Size.Y, GetPixelFormatString(Pass.Format), GetPixelFormatString(LayerMaskDesc.Format));
 					}
+				}
+
+				if (Pass.bHasLayerColor && Stroke->LayerColor == nullptr)
+				{
+					// The first pass with a dab of another color. Every texel the stroke painted so far has the stroke color, and
+					// the color of a texel it has not painted is never read.
+					const FRDGTextureDesc LayerColorDesc = FRDGTextureDesc::Create2D(Pass.Size, Pass.Format, FClearValueBinding::None, TexCreate_UAV | TexCreate_ShaderResource);
+					Stroke->LayerColor = GraphBuilder.CreateTexture(LayerColorDesc, TEXT("MeshPaint.StrokeLayerColor"));
+					AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Stroke->LayerColor), FLinearColor(Pass.StrokeColor));
+					GraphBuilder.QueueTextureExtraction(Stroke->LayerColor, &Pass.StrokeTextures->LayerColor);
+					UE_LOGF(LogMeshPaintGpu, Verbose, "Stroke textures of %d x %d: a layer color in %ls, the dabs differ in color.", Pass.Size.X, Pass.Size.Y, GetPixelFormatString(Pass.Format));
 				}
 
 				const FRDGBufferRef TileBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("MeshPaint.Tiles"), sizeof(uint32), Pass.Tiles.Num(), Pass.Tiles.GetData(), Pass.Tiles.Num() * sizeof(uint32));
@@ -163,10 +181,11 @@ namespace UE::MeshPaintingGpu
 				PassParameters->AtlasNormalTexture = RegisterTexture(Pass.AtlasNormal, TEXT("MeshPaint.AtlasNormal"));
 				PassParameters->StartTexture = Stroke->Start;
 				// A texel is read and written only by its own thread, and only in the tiles of the pass, so the pass paints the
-				// three textures in place. RDG still puts a barrier between two passes on them, which a later pass that
+				// textures in place. RDG still puts a barrier between two passes on them, which a later pass that
 				// reaches the same texels needs.
 				PassParameters->RWWorkingTexture = GraphBuilder.CreateUAV(WorkingTexture);
-				PassParameters->RWLayerColorTexture = GraphBuilder.CreateUAV(Stroke->LayerColor);
+				PassParameters->RWLayerColorTexture = Pass.bHasLayerColor ? GraphBuilder.CreateUAV(Stroke->LayerColor) : nullptr;
+				PassParameters->StrokeColor = Pass.StrokeColor;
 				PassParameters->RWLayerMaskTexture = GraphBuilder.CreateUAV(Stroke->LayerMask);
 				PassParameters->TileBuffer = GraphBuilder.CreateSRV(TileBuffer);
 				PassParameters->DabBuffer = GraphBuilder.CreateSRV(DabBuffer);
@@ -577,6 +596,20 @@ namespace UE::MeshPaintingGpu
 			InOutTexture.StrokeTextures = MakeShared<FStrokeTextures, ESPMode::ThreadSafe>();
 		}
 
+		// A stroke nearly always has one color, and its layer then needs no color texture.
+		for (FMeshPaintDabData const& Dab : InPassTemplate.Dabs)
+		{
+			if (!InOutTexture.bHasStrokeColor)
+			{
+				InOutTexture.StrokeColor = Dab.Color;
+				InOutTexture.bHasStrokeColor = true;
+			}
+			else if (Dab.Color != InOutTexture.StrokeColor)
+			{
+				InOutTexture.bHasLayerColor = true;
+			}
+		}
+
 		int32 NumTiles = 0;
 		FDabPass* Pass = nullptr;
 		for (TConstSetBitIterator<> TileIt(InTiles); TileIt; ++TileIt)
@@ -585,11 +618,30 @@ namespace UE::MeshPaintingGpu
 			{
 				Pass = &InOutBatch.Passes.Add_GetRef(InPassTemplate);
 				Pass->StrokeTextures = InOutTexture.StrokeTextures;
+				Pass->StrokeColor = InOutTexture.StrokeColor;
+				Pass->bHasLayerColor = InOutTexture.bHasLayerColor;
 			}
 			Pass->Tiles.Add((uint32)TileIt.GetIndex());
 			++NumTiles;
 		}
 		return NumTiles;
+	}
+
+	uint64 FTextureGpuBackend::GetStrokeMemorySize() const
+	{
+		uint64 MemorySize = 0;
+		for (FTexture const& Texture : Textures)
+		{
+			if (!Texture.StrokeTextures.IsValid())
+			{
+				continue;
+			}
+			// The start copy, the layer color if the stroke has one, and the layer mask.
+			const uint64 NumTexels = (uint64)Texture.WorkingTexture->Size.X * (uint64)Texture.WorkingTexture->Size.Y;
+			const uint64 ColorBytes = (uint64)GPixelFormats[Texture.WorkingTexture->Format].BlockBytes;
+			MemorySize += NumTexels * (ColorBytes * (Texture.bHasLayerColor ? 2 : 1) + (uint64)GPixelFormats[GetLayerMaskFormat(Texture.WorkingTexture->Format)].BlockBytes);
+		}
+		return MemorySize;
 	}
 
 	UStaticMeshComponent* FTextureGpuBackend::GetGpuPaintedComponent(UMeshComponent* InComponent)
