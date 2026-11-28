@@ -191,7 +191,8 @@ public:
 		 * AlignAutoScrollStartTime, with the view's viewport, its current auto-scroll frame alignment and viewport offset
 		 * (see FSettings::AutoScrollFrameAlignment and FSettings::AutoScrollViewportOffsetPercent) and the
 		 * DefaultStartTime of AlignAutoScrollStartTime.
-		 * Return DefaultStartTime for no alignment. Without it the view does no frame alignment.
+		 * Also called when the frame alignment is negative (None in the menu); return DefaultStartTime then, and for no
+		 * alignment. Without it the view does no frame alignment.
 		 */
 		SLATE_EVENT(FOnAlignAutoScrollStartTime, OnAlignAutoScrollStartTime)
 		/**
