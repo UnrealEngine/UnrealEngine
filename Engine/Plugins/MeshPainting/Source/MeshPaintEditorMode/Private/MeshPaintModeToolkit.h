@@ -24,6 +24,7 @@ public:
 	virtual FText GetBaseToolkitName() const override;
 	virtual void GetToolPaletteNames(TArray<FName>& PaletteNames) const override;
 	virtual FText GetToolPaletteDisplayName(FName Palette) const override;
+	virtual void BuildToolPalette(FName Palette, class FToolBarBuilder& ToolbarBuilder) override;
 
 	virtual FText GetActiveToolDisplayName() const override;
 	virtual FText GetActiveToolMessage() const override;

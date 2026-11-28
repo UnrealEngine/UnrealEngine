@@ -90,4 +90,14 @@ namespace UE::MeshPaintingCore
 	{
 		return SeamGutterTexels;
 	}
+
+	TSharedPtr<const FMeshPaintBrushAlpha> FMeshPaintSession::FindOrAddBrushAlpha(UTexture2D const* InTexture)
+	{
+		return BrushAlphaCache.FindOrAdd(InTexture);
+	}
+
+	int32 FMeshPaintSession::GetNumBrushAlphas() const
+	{
+		return BrushAlphaCache.Num();
+	}
 }

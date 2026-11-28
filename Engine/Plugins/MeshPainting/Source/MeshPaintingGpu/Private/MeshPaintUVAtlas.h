@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/ArrayView.h"
+#include "Containers/BitArray.h"
 #include "CoreTypes.h"
 #include "Math/Box.h"
 #include "Math/IntPoint.h"
@@ -54,15 +55,20 @@ namespace UE::MeshPaintingGpu
 		virtual FRHITexture* GetPositionTexture() const override;
 		virtual FRHITexture* GetNormalTexture() const override;
 		virtual FBox3f GetLocalBounds() const override;
+		virtual float GetLocalTexelWorldSize() const override;
 		virtual void FindTiles(TConstArrayView<FSphere3f> InLocalSpheres, TBitArray<>& InOutTiles) const override;
+		virtual void GetCoveredTiles(TBitArray<>& OutTiles) const override;
 		virtual uint64 GetMemorySize() const override;
 		//~ End IMeshPaintPositionSource Interface.
 
 	private:
 		FIntPoint Size = FIntPoint::ZeroValue;
 		FBox3f LocalBounds = FBox3f(ForceInit);
+		float LocalTexelWorldSize = 0.0f;
 		/** The tiles with a reachable texel in each cell of a local space grid, built from the decoded texel positions. */
 		FMeshPaintTileGrid TileGrid;
+		/** The tiles with a reachable texel. */
+		TBitArray<> CoveredTiles;
 		FTextureRHIRef PositionTexture;
 		FTextureRHIRef NormalTexture;
 	};

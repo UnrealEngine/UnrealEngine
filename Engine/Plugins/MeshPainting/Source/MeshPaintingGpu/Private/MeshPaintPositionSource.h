@@ -43,11 +43,17 @@ namespace UE::MeshPaintingGpu
 		/** The box positions are normalised to. */
 		virtual FBox3f GetLocalBounds() const = 0;
 
+		/** World size of a texel in local space, from the surface area of the triangles and the area of their UVs. 0 when unknown. */
+		virtual float GetLocalTexelWorldSize() const = 0;
+
 		/**
 		 * Sets the bit of every tile that has a reachable texel inside any of the local space spheres, and may set a few near them.
 		 * InOutTiles has one bit per tile of the texture, x + y * tiles per row, with tiles of GAtlasTileSize texels.
 		 */
 		virtual void FindTiles(TConstArrayView<FSphere3f> InLocalSpheres, TBitArray<>& InOutTiles) const = 0;
+
+		/** Sets OutTiles to the tiles that have a reachable texel, with the same layout as FindTiles. */
+		virtual void GetCoveredTiles(TBitArray<>& OutTiles) const = 0;
 
 		/** Memory held, in bytes, on the GPU and for culling on the CPU. The session budget counts both. */
 		virtual uint64 GetMemorySize() const = 0;

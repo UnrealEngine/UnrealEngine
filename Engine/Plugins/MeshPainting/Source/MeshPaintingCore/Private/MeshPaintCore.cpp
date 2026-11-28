@@ -3,6 +3,7 @@
 #include "MeshPaintCore.h"
 
 #include "Components/MeshComponent.h"
+#include "Engine/Texture2D.h"
 #include "IMeshPaintComponentAdapter.h"
 #include "IndexTypes.h"
 #include "MeshPaintBrushMath.h"
@@ -65,11 +66,33 @@ namespace UE::MeshPaintingCore
 						continue;
 					}
 
-					States[TargetIndex] = InOutBackend.BeginTarget(Targets[TargetIndex]) ? EState::Begun : EState::Unpaintable;
+					BeginTarget(InOutBackend, TargetIndex);
+				}
+			}
+
+			TConstArrayView<FMeshPaintTargetKey> GetTargets() const
+			{
+				return Targets;
+			}
+
+			/** Begins every target that wasn't begun yet. */
+			void BeginAll(IMeshPaintTargetBackend& InOutBackend)
+			{
+				for (int32 TargetIndex = 0; TargetIndex < Targets.Num(); ++TargetIndex)
+				{
+					if (States[TargetIndex] == EState::NotBegun && Targets[TargetIndex].Component.IsValid())
+					{
+						BeginTarget(InOutBackend, TargetIndex);
+					}
 				}
 			}
 
 		private:
+			void BeginTarget(IMeshPaintTargetBackend& InOutBackend, const int32 InTargetIndex)
+			{
+				States[InTargetIndex] = InOutBackend.BeginTarget(Targets[InTargetIndex]) ? EState::Begun : EState::Unpaintable;
+			}
+
 			enum class EState : uint8
 			{
 				NotBegun,
@@ -95,9 +118,22 @@ namespace UE::MeshPaintingCore
 			, Backend(CreateBackend(InTarget, InBrush.LODIndex, InSession))
 			, Transaction(MakeUnique<Private::FNestableTransaction>(InDescription))
 		{
+			HandOverBrushAlpha();
 		}
 
+		/** Gives the alpha texture of the brush to the backend, which takes what it needs from it now. */
+		void HandOverBrushAlpha()
+		{
+			UTexture2D* AlphaTexture = Brush.Alpha.Get();
+			bHasBrushAlpha = AlphaTexture != nullptr;
+			// The brush is copied out of sight of the garbage collector, so the stroke must not keep the texture past this point.
+			Brush.Alpha = nullptr;
+			Backend->SetBrushAlpha(AlphaTexture, Targets.GetTargets());
+		}
+
+		/** Its Alpha is always null, the backend holds what it took from the texture. */
 		FMeshPaintBrush Brush;
+		bool bHasBrushAlpha = false;
 		Private::FTargetSet Targets;
 		TUniquePtr<IMeshPaintTargetBackend> Backend;
 		TUniquePtr<Private::FNestableTransaction> Transaction;
@@ -123,7 +159,7 @@ void FMeshPaintStroke::ApplyDabs(TConstArrayView<FMeshPaintDab> InDabs)
 		return;
 	}
 
-	const double BoundsRadius = UE::MeshPaintingCore::GetBrushBoundsRadius(UE::MeshPaintingCore::MakeBrushFalloff(State->Brush));
+	const double BoundsRadius = UE::MeshPaintingCore::GetBrushBoundsRadius(UE::MeshPaintingCore::MakeBrushFalloff(State->Brush), State->bHasBrushAlpha);
 	for (FMeshPaintDab const& Dab : InDabs)
 	{
 		State->Targets.BeginInSphere(*State->Backend, Dab.Location, BoundsRadius);
@@ -132,11 +168,23 @@ void FMeshPaintStroke::ApplyDabs(TConstArrayView<FMeshPaintDab> InDabs)
 	State->Backend->ApplyDabs(InDabs, State->Brush);
 }
 
+bool FMeshPaintStroke::Fill()
+{
+	if (!bActive)
+	{
+		return false;
+	}
+
+	State->Targets.BeginAll(*State->Backend);
+	return State->Backend->Fill(State->Brush);
+}
+
 void FMeshPaintStroke::SetBrush(FMeshPaintBrush const& InBrush)
 {
 	const int32 LODIndex = State->Brush.LODIndex;
 	State->Brush = InBrush;
 	State->Brush.LODIndex = LODIndex;
+	State->HandOverBrushAlpha();
 }
 
 void FMeshPaintStroke::UpdatePreview()

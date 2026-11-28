@@ -17,6 +17,8 @@
 #include "MeshPaintHelpers.h"
 #include "MeshPaintModeHelpers.h"
 #include "MeshTexturePaintingTool.h"
+#include "IDetailPropertyRow.h"
+#include "MeshPaintStrokeToolBase.h"
 #include "MeshTextureStrokeTool.h"
 #include "MeshVertexPaintingTool.h"
 #include "ContentBrowserDelegates.h"
@@ -566,6 +568,36 @@ void FTextureStrokePaintingSettingsCustomization::CustomizeDetails(IDetailLayout
 		Channels.Add(Channel);
 	}
 	AddColorChannelsRow(ColorCategory, Channels);
+
+	// The reset of Radius sets the radius suggested for the current targets, which the tool keeps in SuggestedRadius.
+	TSharedRef<IPropertyHandle> Radius = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMeshPaintStrokeBrushProperties, Radius), UMeshPaintStrokeBrushProperties::StaticClass());
+	if (IDetailPropertyRow* RadiusRow = DetailLayout.EditDefaultProperty(Radius))
+	{
+		TArray<TWeakObjectPtr<UObject>> CustomizedObjects;
+		DetailLayout.GetObjectsBeingCustomized(CustomizedObjects);
+		TWeakObjectPtr<UMeshPaintStrokeBrushProperties> WeakProperties = CustomizedObjects.Num() == 1 ? Cast<UMeshPaintStrokeBrushProperties>(CustomizedObjects[0].Get()) : nullptr;
+
+		RadiusRow->OverrideResetToDefault(FResetToDefaultOverride::Create(
+			FIsResetToDefaultVisible::CreateLambda([WeakProperties](TSharedPtr<IPropertyHandle> InHandle)
+			{
+				UMeshPaintStrokeBrushProperties const* Properties = WeakProperties.Get();
+				float Value = 0.0f;
+				if (Properties == nullptr || !InHandle.IsValid() || InHandle->GetValue(Value) != FPropertyAccess::Success)
+				{
+					return false;
+				}
+				return !FMath::IsNearlyEqual(Value, Properties->SuggestedRadius, 1.e-3f);
+			}),
+			FResetToDefaultHandler::CreateLambda([WeakProperties](TSharedPtr<IPropertyHandle> InHandle)
+			{
+				UMeshPaintStrokeBrushProperties const* Properties = WeakProperties.Get();
+				if (Properties == nullptr || !InHandle.IsValid())
+				{
+					return;
+				}
+				InHandle->SetValue(Properties->SuggestedRadius);
+			})));
+	}
 }
 
 FReply FTextureStrokePaintingSettingsCustomization::OnSwapColorsClicked(TSharedRef<IPropertyHandle> InPaintColor, TSharedRef<IPropertyHandle> InEraseColor)

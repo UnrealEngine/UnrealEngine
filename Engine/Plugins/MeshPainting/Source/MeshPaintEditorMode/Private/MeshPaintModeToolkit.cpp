@@ -1,8 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MeshPaintModeToolkit.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "MeshPaintMode.h"
+#include "MeshPaintModeCommands.h"
+#include "MeshPaintTargetBackend.h"
 #include "InteractiveToolManager.h"
 
 #define LOCTEXT_NAMESPACE "MeshPaintModeToolkit"
@@ -62,6 +65,44 @@ FText FMeshPaintModeToolkit::GetToolPaletteDisplayName(FName Palette) const
 		return LOCTEXT("MeshPaintMode_TextureAsset", "Textures");
 	}
 	return FText();
+}
+
+void FMeshPaintModeToolkit::BuildToolPalette(FName Palette, FToolBarBuilder& ToolbarBuilder)
+{
+	TWeakObjectPtr<UEdMode> const Mode = GetScriptableEditorMode();
+	if (Palette != UMeshPaintMode::MeshPaintMode_TextureColorV2 || !Mode.IsValid())
+	{
+		FModeToolkit::BuildToolPalette(Palette, ToolbarBuilder);
+		return;
+	}
+
+	TMap<FName, TArray<TSharedPtr<FUICommandInfo>>> const ModeCommands = Mode->GetModeCommands();
+	TArray<TSharedPtr<FUICommandInfo>> const* PaletteCommands = ModeCommands.Find(Palette);
+	if (PaletteCommands == nullptr)
+	{
+		return;
+	}
+
+	// The paint button is disabled without a GPU backend, the tooltip says why.
+	TSharedPtr<FUICommandInfo> const PaintCommand = FMeshPaintEditorModeCommands::Get().PaintTextureColorV2;
+	for (TSharedPtr<FUICommandInfo> const& Command : *PaletteCommands)
+	{
+		if (Command != PaintCommand)
+		{
+			ToolbarBuilder.AddToolBarButton(Command);
+			continue;
+		}
+
+		TAttribute<FText> const ToolTip = TAttribute<FText>::CreateLambda([PaintCommand]()
+		{
+			if (!UE::MeshPaintingCore::IsRegisteredBackendAvailable(EMeshPaintStrokeTarget::MeshPaintTexture))
+			{
+				return LOCTEXT("PaintTextureColorV2_NeedsGpu", "Needs a GPU that can run the paint shaders.");
+			}
+			return PaintCommand->GetDescription();
+		});
+		ToolbarBuilder.AddToolBarButton(Command, NAME_None, TAttribute<FText>(), ToolTip);
+	}
 }
 
 FText FMeshPaintModeToolkit::GetActiveToolDisplayName() const 

@@ -48,6 +48,7 @@ StructuredBuffer<FMeshPaintTargetData> TargetBuffer;
 // Radius, InnerRadius, Depth, InnerDepth.
 float4 FalloffParams;
 float FalloffStrength;
+float BrushFlow;
 float3 AtlasBoundsMin;
 float3 AtlasBoundsExtent;
 // 1 for the channels the brush writes.
@@ -56,7 +57,16 @@ int2 TextureSize;
 uint NumTilesPerRow;
 uint NumDabs;
 uint NumTargets;
-uint bOnlyFrontFacing;
+// GetBackfaceCosine of the brush. Below -1 nothing is culled.
+float BackfaceCosine;
+// Every reachable texel takes the color of the first dab at FalloffStrength, without the dab loop.
+uint bFill;
+// Replaces the round falloff when bHasBrushAlpha is set. The white texture otherwise.
+Texture2D<float> BrushAlphaTexture;
+// Trilinear, clamped.
+SamplerState BrushAlphaSampler;
+float BrushAlphaMip;
+uint bHasBrushAlpha;
 
 // Same mapping as EncodeOctahedralNormal in MeshPaintUVAtlas.cpp.
 float3 DecodeAtlasNormal(float2 Encoded)
@@ -78,10 +88,13 @@ float3 TransformRows(float4 Rows[3], float4 Vector)
 // Amount of paint a dab puts on a surface point of a target.
 float ComputeDabAmount(FMeshPaintBrushFalloff Falloff, FMeshPaintDabData Dab, FMeshPaintTargetData Target, float3 LocalPosition, float3 LocalNormal)
 {
-	if (bOnlyFrontFacing != 0)
+	if (BackfaceCosine >= -1.0f)
 	{
+		// The inverse transpose doesn't keep the length of the normal, and the angle must be the world angle. At a cosine of 0,
+		// the default, only the sign of the dot product matters, which the length doesn't change.
 		const float3 WorldNormal = TransformRows(Target.NormalToWorld, float4(LocalNormal, 0.0f));
-		if (dot(WorldNormal, Dab.Normal.xyz) <= 0.0f)
+		const float NormalDot = (BackfaceCosine == 0.0f) ? dot(WorldNormal, Dab.Normal.xyz) : dot(normalize(WorldNormal), Dab.Normal.xyz);
+		if (!MeshPaintIsFacingBrush(NormalDot, BackfaceCosine))
 		{
 			return 0.0f;
 		}
@@ -89,6 +102,10 @@ float ComputeDabAmount(FMeshPaintBrushFalloff Falloff, FMeshPaintDabData Dab, FM
 
 	const float3 Offset = TransformRows(Target.LocalToWorld, float4(LocalPosition, 1.0f)) - Dab.Location.xyz;
 	const float2 InPlane = float2(dot(Offset, Dab.AxisX.xyz), dot(Offset, Dab.AxisY.xyz));
+	if (bHasBrushAlpha != 0)
+	{
+		return MeshPaintComputeBrushAlphaCoverage(Falloff, BrushAlphaTexture, BrushAlphaSampler, BrushAlphaMip, float3(InPlane, dot(Offset, Dab.Normal.xyz)));
+	}
 	return MeshPaintComputeBrushFalloff(Falloff, length(InPlane), abs(dot(Offset, Dab.Normal.xyz)));
 }
 
@@ -115,29 +132,37 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	float4 LayerColor = RWLayerColorTexture[Texel];
 	float Mask = RWLayerMaskTexture[Texel];
 
-	FMeshPaintBrushFalloff Falloff;
-	Falloff.Radius = FalloffParams.x;
-	Falloff.InnerRadius = FalloffParams.y;
-	Falloff.Depth = FalloffParams.z;
-	Falloff.InnerDepth = FalloffParams.w;
-	Falloff.Strength = FalloffStrength;
-
-	// A position source with several candidate positions per texel would take the largest coverage over them too.
-	const float3 LocalPosition = AtlasBoundsMin + AtlasPosition.rgb * AtlasBoundsExtent;
-	const float3 LocalNormal = DecodeAtlasNormal(AtlasNormalTexture.Load(int3(Texel, 0)).rg);
-
-	for (uint DabIndex = 0; DabIndex < NumDabs; ++DabIndex)
+	if (bFill != 0)
 	{
-		const FMeshPaintDabData Dab = DabBuffer[DabIndex];
+		// No falloff, no facing test and no flow.
+		MeshPaintAccumulateStrokeLayer(DabBuffer[0].Color, FalloffStrength, 1.0f, LayerColor, Mask);
+	}
+	else
+	{
+		FMeshPaintBrushFalloff Falloff;
+		Falloff.Radius = FalloffParams.x;
+		Falloff.InnerRadius = FalloffParams.y;
+		Falloff.Depth = FalloffParams.z;
+		Falloff.InnerDepth = FalloffParams.w;
+		Falloff.Strength = FalloffStrength;
 
-		// A texel that several targets share takes the dab once, with the largest coverage any of them gives it.
-		float Coverage = 0.0f;
-		for (uint TargetIndex = 0; TargetIndex < NumTargets; ++TargetIndex)
+		// A position source with several candidate positions per texel would take the largest coverage over them too.
+		const float3 LocalPosition = AtlasBoundsMin + AtlasPosition.rgb * AtlasBoundsExtent;
+		const float3 LocalNormal = DecodeAtlasNormal(AtlasNormalTexture.Load(int3(Texel, 0)).rg);
+
+		for (uint DabIndex = 0; DabIndex < NumDabs; ++DabIndex)
 		{
-			Coverage = max(Coverage, ComputeDabAmount(Falloff, Dab, TargetBuffer[TargetIndex], LocalPosition, LocalNormal));
-		}
+			const FMeshPaintDabData Dab = DabBuffer[DabIndex];
 
-		MeshPaintAccumulateStrokeLayer(Dab.Color, Coverage, LayerColor, Mask);
+			// A texel that several targets share takes the dab once, with the largest coverage any of them gives it.
+			float Coverage = 0.0f;
+			for (uint TargetIndex = 0; TargetIndex < NumTargets; ++TargetIndex)
+			{
+				Coverage = max(Coverage, ComputeDabAmount(Falloff, Dab, TargetBuffer[TargetIndex], LocalPosition, LocalNormal));
+			}
+
+			MeshPaintAccumulateStrokeLayer(Dab.Color, Coverage, BrushFlow, LayerColor, Mask);
+		}
 	}
 
 	RWWorkingTexture[Texel] = MeshPaintComposeStrokeResult(Start, LayerColor, Mask, WriteMask);

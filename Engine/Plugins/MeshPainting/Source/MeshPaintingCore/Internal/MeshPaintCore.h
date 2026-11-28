@@ -16,6 +16,7 @@
 #define UE_API MESHPAINTINGCORE_API
 
 class UMeshComponent;
+class UTexture2D;
 
 /** The data a stroke writes to. Paint always stays on the data owned by each mesh component. */
 UENUM(meta = (PythonType))
@@ -76,6 +77,22 @@ struct FMeshPaintBrush
 	/** When painting LOD 0 vertex colors, remap the result onto the other LODs at the end of the stroke. This overwrites custom per LOD colors. */
 	UPROPERTY(meta = (PythonReadWrite))
 	bool bPropagateToLODs = true;
+
+	/** Share of the stroke opacity each dab adds, from 0 to 1. Below 1 the paint builds up where dabs overlap. Texture strokes only, vertex color strokes ignore it. */
+	UPROPERTY(meta = (PythonReadWrite))
+	float Flow = 1.0f;
+
+	/** Largest angle, in degrees, between a surface and the dab normal that still takes paint. Used when bOnlyFrontFacing is set. Texture strokes only, vertex color strokes ignore it. */
+	UPROPERTY(meta = (PythonReadWrite))
+	float BackfaceAngle = 90.0f;
+
+	/** Optional grayscale mask (red channel) that replaces the round falloff over a square of side 2 * Radius. */
+	UPROPERTY(meta = (PythonReadWrite))
+	TObjectPtr<UTexture2D> Alpha = nullptr;
+
+	/** Rotation of the brush alpha around the dab normal, in degrees. */
+	UPROPERTY(meta = (PythonReadWrite))
+	float AlphaAngle = 0.0f;
 };
 
 /** One brush application. */
@@ -95,6 +112,10 @@ struct FMeshPaintDab
 	/** Paint the brush erase color instead of the paint color. */
 	UPROPERTY(meta = (PythonReadWrite))
 	bool bErase = false;
+
+	/** Direction the top of the brush alpha points to, projected onto the dab plane. Zero lets the backend pick. */
+	UPROPERTY(meta = (PythonReadWrite))
+	FVector Tangent = FVector::ZeroVector;
 };
 
 /** Result of tracing a ray against paintable geometry. */
@@ -168,6 +189,9 @@ public:
 	{
 		ApplyDabs(MakeArrayView(&InDab, 1));
 	}
+
+	/** Fills every component of the stroke with the paint color at the brush strength. Call End after it. */
+	UE_API bool Fill();
 
 	/** Changes the brush used by the following dabs. The vertex color LOD is fixed when the stroke starts. */
 	UE_API void SetBrush(FMeshPaintBrush const& InBrush);

@@ -14,6 +14,8 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+class UTexture2D;
+
 namespace UE::MeshPaintingCore
 {
 	class FMeshPaintSession;
@@ -65,8 +67,24 @@ public:
 	 */
 	virtual bool BeginTarget(FMeshPaintTargetKey const& InKey) = 0;
 
+	/**
+	 * Sets the alpha texture of the brush for the following dabs, in place of FMeshPaintBrush::Alpha, which backends never read.
+	 * The texture is only valid during the call: a backend takes what it needs then and never reads the texture again.
+	 * Null paints the round brush. A backend without alpha support ignores it.
+	 * @param InTargets	Every target the stroke may begin, so a backend can tell now which of its paths will need the alpha.
+	 */
+	virtual void SetBrushAlpha(UTexture2D* InTexture, TConstArrayView<FMeshPaintTargetKey> InTargets)
+	{
+	}
+
 	/** Applies the dabs, in order, to every begun target they overlap. */
 	virtual void ApplyDabs(TConstArrayView<FMeshPaintDab> InDabs, FMeshPaintBrush const& InBrush) = 0;
+
+	/** Paints every texel or vertex of the begun targets with the brush paint color at its strength. Returns false if the backend has no fill. */
+	virtual bool Fill(FMeshPaintBrush const& InBrush)
+	{
+		return false;
+	}
 
 	/** Makes the current result visible. Interactive callers call this once per frame, headless callers never. */
 	virtual void UpdatePreview() = 0;

@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "BaseTools/BaseBrushTool.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "InteractiveToolBuilder.h"
@@ -13,6 +12,7 @@
 #include "MeshPaintDabPlacement.h"
 #include "MeshPaintInteractions.h"
 #include "MeshPaintSeamGutter.h"
+#include "MeshPaintStrokeToolBase.h"
 #include "Templates/PimplPtr.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/ObjectMacros.h"
@@ -28,6 +28,7 @@ class IMeshPaintComponentAdapter;
 class UMeshComponent;
 class UMeshPaintingSubsystem;
 class UTexture;
+class UTexture2D;
 enum class EToolShutdownType : uint8;
 struct FToolBuilderState;
 
@@ -52,10 +53,10 @@ public:
 
 /**
  * Properties of the stroke based texture color paint tool.
- * Radius, strength and falloff come from the brush base. Strength is the opacity of a whole stroke.
+ * Radius, strength and hardness come from the brush base. Strength is the opacity of a whole stroke.
  */
 UCLASS(MinimalAPI)
-class UMeshTextureStrokeToolProperties : public UBrushBaseProperties
+class UMeshTextureStrokeToolProperties : public UMeshPaintStrokeBrushProperties
 {
 	GENERATED_BODY()
 
@@ -84,13 +85,33 @@ public:
 	UPROPERTY(EditAnywhere, Category = ColorPainting, meta = (DisplayName = "Alpha"))
 	bool bWriteAlpha = false;
 
-	/** Only paint surfaces that face the same way as the surface under the brush. Stops paint bleeding through thin geometry. */
-	UPROPERTY(EditAnywhere, Category = Brush, meta = (DisplayName = "Ignore Back-Facing"))
-	bool bOnlyFrontFacing = true;
+	/** How much of the stroke's opacity each dab adds. Lower values build up where the stroke overlaps itself. */
+	UPROPERTY(EditAnywhere, Category = Brush, meta = (ClampMin = "0", ClampMax = "1"))
+	float Flow = 1.0f;
 
 	/** Distance between two dabs of a stroke, as a fraction of the brush radius. Lower values give a smoother stroke and cost more. */
 	UPROPERTY(EditAnywhere, Category = Brush, meta = (DisplayName = "Spacing", UIMin = "0.05", UIMax = "2.0", ClampMin = "0.05", ClampMax = "2.0"))
 	float DabSpacing = 0.25f;
+
+	/** Only paint surfaces that face the same way as the surface under the brush. Shown as the checkbox of Backface Culling. */
+	UPROPERTY(EditAnywhere, Category = Brush, meta = (InlineEditConditionToggle))
+	bool bOnlyFrontFacing = true;
+
+	/** When checked, surfaces turned further than this angle from the surface under the brush take no paint. Stops paint bleeding through thin geometry. */
+	UPROPERTY(EditAnywhere, Category = Brush, meta = (DisplayName = "Backface Culling", ClampMin = "1", ClampMax = "180", EditCondition = "bOnlyFrontFacing"))
+	float BackfaceAngle = 90.0f;
+
+	/** Optional grayscale texture that shapes the brush. Hardness has no effect with one. */
+	UPROPERTY(EditAnywhere, Category = TexturePainting, meta = (DisplayName = "Brush Alpha", TransientToolProperty))
+	TObjectPtr<UTexture2D> Alpha = nullptr;
+
+	/** Rotation of the brush alpha. */
+	UPROPERTY(EditAnywhere, Category = TexturePainting, meta = (DisplayName = "Angle", ClampMin = "0", ClampMax = "360"))
+	float AlphaAngle = 0.0f;
+
+	/** Turns the brush alpha to follow the direction of the stroke. */
+	UPROPERTY(EditAnywhere, Category = TexturePainting, meta = (DisplayName = "Follow Path"))
+	bool bFollowPath = false;
 
 	/** Texels painted past the edge of each UV island, to hide seams. */
 	UPROPERTY(EditAnywhere, Category = TexturePainting, meta = (DisplayName = "Seam Gutter", ClampMin = "0", ClampMax = "2", UIMin = "0", UIMax = "2"))
@@ -111,7 +132,7 @@ public:
  * and it is committed as one undo step when the drag ends.
  */
 UCLASS(MinimalAPI)
-class UMeshTextureStrokeTool : public UBaseBrushTool, public IMeshPaintSelectionInterface
+class UMeshTextureStrokeTool : public UMeshPaintStrokeToolBase, public IMeshPaintSelectionInterface
 {
 	GENERATED_BODY()
 
@@ -123,6 +144,9 @@ public:
 
 	/** Swaps the paint color and the erase color. */
 	UE_API void SwapColors();
+
+	/** Fills the mesh paint textures of the selection with the paint color at the brush strength, as one undo step. Does nothing during a drag. */
+	UE_API void FillSelection();
 
 protected:
 	// Begin UInteractiveTool Interface.
@@ -136,7 +160,7 @@ protected:
 	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 	// End UInteractiveTool Interface.
 
-	// Begin UBaseBrushTool Interface.
+	// Begin UMeshPaintStrokeToolBase Interface.
 	UE_API virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& PressPos) override;
 	UE_API virtual void OnBeginDrag(const FRay& Ray) override;
 	UE_API virtual void OnUpdateDrag(const FRay& Ray) override;
@@ -145,7 +169,7 @@ protected:
 	UE_API virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
 	UE_API virtual bool HitTest(const FRay& Ray, FHitResult& OutHit) override;
 	UE_API virtual double EstimateMaximumTargetDimension() override;
-	// End UBaseBrushTool Interface.
+	// End UMeshPaintStrokeToolBase Interface.
 
 	// Begin IMeshPaintSelectionInterface Interface.
 	UE_API virtual bool IsMeshAdapterSupported(TSharedPtr<IMeshPaintComponentAdapter> MeshAdapter) const override;
@@ -159,12 +183,14 @@ private:
 	TArray<UMeshComponent*> GetTargetComponents() const;
 	FMeshPaintBrush MakeBrush() const;
 	double GetDabSpacing() const;
+	/** Reads the view up from the current view state, so it follows the camera during a drag. */
+	UE::MeshPaintingToolset::FMeshPaintDabOrientation GetDabOrientation() const;
 
 	/** Traces the rays against the paint targets. Returns one hit per ray. */
 	TArray<FMeshPaintTraceHit> TraceRays(TConstArrayView<FRay> InRays);
 
-	/** Turns the cursor move since the last call into dabs of the running stroke. */
-	void ApplyPendingInput();
+	/** Turns the cursor move since the last call into dabs of the running stroke. At the end of the stroke the dab still waiting for a direction is applied too. */
+	void ApplyPendingInput(const bool bInEndOfStroke = false);
 	void EndStroke();
 	void CancelStroke();
 	void NotifyIfPaintedWithoutPreview(TConstArrayView<FMeshPaintTraceHit> InHits);
@@ -198,6 +224,8 @@ private:
 	double LastHitDistance = 0.0;
 	bool bHasLastRay = false;
 	bool bLastRayHit = false;
+	/** A drag is running, even after Escape dropped its stroke. Escape is captured while this is set. */
+	bool bInDrag = false;
 	/** Shift was held when the drag started. */
 	bool bStrokeErases = false;
 	/** The cursor is over a paint target. */

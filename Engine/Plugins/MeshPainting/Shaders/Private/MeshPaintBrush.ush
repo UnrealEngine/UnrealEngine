@@ -1,9 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 // Brush falloff and blend math of the mesh paint core.
-// This mirrors ComputeBrushFalloff, BlendLerp, AccumulateStrokeLayer and ComposeStrokeResult in MeshPaintBrushMath.h
-// statement for statement. Change both together,
-// the Editor.MeshPainting.Gpu.BrushFalloffParity test compares the falloff, and the TextureBackend.Parity and Opacity tests the rest.
+// This mirrors ComputeBrushDepthFalloff, ComputeBrushFalloff, ComputeBrushAlphaCoverage, IsFacingBrush, BlendLerp,
+// AccumulateStrokeLayer and ComposeStrokeResult in MeshPaintBrushMath.h statement for statement. Change both together,
+// the Editor.MeshPainting.Gpu.BrushFalloffParity test compares the falloff, and the TextureBackend.Parity, Opacity, Flow,
+// CullingAngle and Alpha tests the rest.
 
 #pragma once
 
@@ -18,6 +19,22 @@ struct FMeshPaintBrushFalloff
 	float InnerDepth;
 	float Strength;
 };
+
+// Returns the depth factor of the falloff, from 0 to 1, at a distance from the dab plane. Mirrors ComputeBrushDepthFalloff.
+float MeshPaintComputeBrushDepthFalloff(FMeshPaintBrushFalloff Falloff, float Depth)
+{
+	if (Depth > Falloff.Depth)
+	{
+		return 0.0f;
+	}
+
+	const float DepthRange = Falloff.Depth - Falloff.InnerDepth;
+	if (Depth > Falloff.InnerDepth && DepthRange > 0.0f)
+	{
+		return 1.0f - (Depth - Falloff.InnerDepth) / DepthRange;
+	}
+	return 1.0f;
+}
 
 // Returns the amount of paint, from 0 to the brush strength, at a point given by its distance from the brush axis and
 // its distance from the dab plane.
@@ -34,26 +51,42 @@ float MeshPaintComputeBrushFalloff(FMeshPaintBrushFalloff Falloff, float RadialD
 	{
 		Amount *= 1.0f - (RadialDistance - Falloff.InnerRadius) / RadialRange;
 	}
-	const float DepthRange = Falloff.Depth - Falloff.InnerDepth;
-	if (Depth > Falloff.InnerDepth && DepthRange > 0.0f)
-	{
-		Amount *= 1.0f - (Depth - Falloff.InnerDepth) / DepthRange;
-	}
+	Amount *= MeshPaintComputeBrushDepthFalloff(Falloff, Depth);
 
 	return max(Amount, 0.0f) * Falloff.Strength;
 }
 
-// Adds a dab to the stroke layer of a texel. Mirrors AccumulateStrokeLayer.
-// Coverage is MeshPaintComputeBrushFalloff of the dab at the texel.
-void MeshPaintAccumulateStrokeLayer(float4 DabColor, float Coverage, inout float4 LayerColor, inout float Mask)
+// Returns the amount of paint of a brush with an alpha at a brush space position, AxisX, AxisY, then the distance along the
+// dab normal. Mirrors ComputeBrushAlphaCoverage, the trilinear sampler filters as FMeshPaintBrushAlpha::Sample does.
+float MeshPaintComputeBrushAlphaCoverage(FMeshPaintBrushFalloff Falloff, Texture2D<float> AlphaTexture, SamplerState AlphaSampler, float AlphaMip, float3 BrushPosition)
 {
-	const float Rise = max(Coverage - Mask, 0.0f);
+	const float Depth = abs(BrushPosition.z);
+	if (abs(BrushPosition.x) > Falloff.Radius || abs(BrushPosition.y) > Falloff.Radius || Depth > Falloff.Depth)
+	{
+		return 0.0f;
+	}
+
+	const float2 UV = float2(BrushPosition.x / Falloff.Radius * 0.5f + 0.5f, 0.5f - BrushPosition.y / Falloff.Radius * 0.5f);
+	return AlphaTexture.SampleLevel(AlphaSampler, UV, AlphaMip) * MeshPaintComputeBrushDepthFalloff(Falloff, Depth) * Falloff.Strength;
+}
+
+// Adds a dab to the stroke layer of a texel. Mirrors AccumulateStrokeLayer.
+// Coverage is MeshPaintComputeBrushFalloff of the dab at the texel. Flow is the share of the way to it the mask rises.
+void MeshPaintAccumulateStrokeLayer(float4 DabColor, float Coverage, float Flow, inout float4 LayerColor, inout float Mask)
+{
+	const float Rise = max(Coverage - Mask, 0.0f) * saturate(Flow);
 	const float NewMask = Mask + Rise;
 	if (NewMask > 0.0f)
 	{
 		LayerColor = lerp(LayerColor, DabColor, Rise / NewMask);
 	}
 	Mask = NewMask;
+}
+
+// Whether a surface takes paint. Mirrors IsFacingBrush. NormalDot is its unit normal dotted with the dab normal.
+bool MeshPaintIsFacingBrush(float NormalDot, float BackfaceCosine)
+{
+	return NormalDot > BackfaceCosine;
 }
 
 // Interpolates a channel toward the target by an amount.

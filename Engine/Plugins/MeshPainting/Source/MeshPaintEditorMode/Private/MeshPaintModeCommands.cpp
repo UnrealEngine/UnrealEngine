@@ -95,9 +95,8 @@ void FMeshPaintEditorModeCommands::RegisterCommands()
 	};
 	Commands.Add(UMeshPaintMode::MeshPaintMode_TextureColor, TextureColorCommands);
 
-	// No fill yet: the stroke tool has no bucket fill.
 	TArray<TSharedPtr<FUICommandInfo>> TextureColorV2Commands = {
-		PaintTextureColorV2, SwapColor, SaveTexture, ExportTexture, Add, RemoveTexture, Copy, Paste, GetVertexColors, FixTexture
+		PaintTextureColorV2, SwapColor, FillTexture, SaveTexture, ExportTexture, Add, RemoveTexture, Copy, Paste, GetVertexColors, FixTexture
 	};
 	Commands.Add(UMeshPaintMode::MeshPaintMode_TextureColorV2, TextureColorV2Commands);
 

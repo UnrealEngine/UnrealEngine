@@ -12,13 +12,17 @@
 #include "UObject/ObjectKey.h"
 
 class IMeshPaintComponentAdapter;
+class UStaticMeshComponent;
 class UTexture;
+class UTexture2D;
 
 namespace UE::MeshPaintingGpu
 {
 	class FMeshPaintUVAtlas;
+	struct FDabPass;
 	struct FDabPassBatch;
 	struct FStrokeTextures;
+	struct FBrushAlphaRenderState;
 	struct FGpuWorkingTexture;
 
 	/**
@@ -32,12 +36,24 @@ namespace UE::MeshPaintingGpu
 	class FTextureGpuBackend final : public IMeshPaintTargetBackend
 	{
 	public:
+		/** How long each SetBrush keeps every mip of a streamed brush alpha resident. A timed request, so it lapses by itself. */
+		static constexpr float BrushAlphaResidentSeconds = 5.0f;
+
 		/** @param InSession	Optional session of an interactive caller: its paint adapters are shared and it gets a preview. */
 		explicit FTextureGpuBackend(UE::MeshPaintingCore::FMeshPaintSession* InSession = nullptr);
 		virtual ~FTextureGpuBackend() override;
 
 		virtual bool BeginTarget(FMeshPaintTargetKey const& InKey) override;
+		/**
+		 * The passes sample the texture's own render resource, its RHI texture taken on the render thread. The inner CPU backend
+		 * decodes the alpha now if a target of the stroke will go to it. A texture the GPU can't sample paints the round brush.
+		 */
+		virtual void SetBrushAlpha(UTexture2D* InTexture, TConstArrayView<FMeshPaintTargetKey> InTargets) override;
+
+		/** The component as the GPU paints it, or null when the backend hands it to its inner CPU backend. */
+		static UStaticMeshComponent* GetGpuPaintedComponent(UMeshComponent* InComponent);
 		virtual void ApplyDabs(TConstArrayView<FMeshPaintDab> InDabs, FMeshPaintBrush const& InBrush) override;
+		virtual bool Fill(FMeshPaintBrush const& InBrush) override;
 		virtual void UpdatePreview() override;
 		virtual void Commit(FMeshPaintCommitCompletion InOnComplete) override;
 		virtual void Cancel() override;
@@ -75,6 +91,9 @@ namespace UE::MeshPaintingGpu
 		/** True if the stroke changed at least one texel of the texture. Blocks on the GPU the first time after new dabs. */
 		bool HasTextureChanged(FTexture const& InTexture) const;
 		void ApplyDabsToTexture(const int32 InTextureIndex, TConstArrayView<FMeshPaintDab> InDabs, FMeshPaintBrush const& InBrush, FDabPassBatch& InOutBatch);
+		void FillTexture(const int32 InTextureIndex, FMeshPaintBrush const& InBrush, FDabPassBatch& InOutBatch);
+		/** Adds copies of the pass that together run over the tiles, and records the tiles as written. Returns the number of tiles. */
+		int32 AddDabPasses(FTexture& InOutTexture, FDabPass const& InPassTemplate, TBitArray<> const& InTiles, FDabPassBatch& InOutBatch);
 		/** Lets go of the working textures. With bInDropPaint the paint they hold is discarded. */
 		void ReleaseTextures(const bool bInDropPaint);
 
@@ -88,5 +107,13 @@ namespace UE::MeshPaintingGpu
 		TUniquePtr<IMeshPaintTargetBackend> CpuBackend;
 		/** Textures of the targets given to the CPU backend. */
 		TSet<TObjectKey<UTexture>> CpuTextures;
+		/** The RHI texture of the brush alpha, set on the render thread. Null for the round brush. */
+		TSharedPtr<FBrushAlphaRenderState, ESPMode::ThreadSafe> BrushAlphaRenderState;
+		/** The last alpha texture the GPU could not sample, so the stroke says why once. */
+		TObjectKey<UTexture2D> UnusableBrushAlpha;
+		/** The brush has an alpha, and whether the inner CPU backend was given it. */
+		bool bBrushAlphaSet = false;
+		bool bCpuBrushAlphaSet = false;
+		bool bWarnedRoundBrushOnCpu = false;
 	};
 }

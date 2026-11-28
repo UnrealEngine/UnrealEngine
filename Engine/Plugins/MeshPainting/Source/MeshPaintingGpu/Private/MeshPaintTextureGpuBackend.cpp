@@ -22,8 +22,11 @@
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "RenderingThread.h"
+#include "RenderResource.h"
 #include "RenderTargetPool.h"
+#include "RenderUtils.h"
 #include "RHIGlobals.h"
+#include "RHIStaticStates.h"
 #include "TextureResource.h"
 
 namespace UE::MeshPaintingGpu
@@ -46,6 +49,13 @@ namespace UE::MeshPaintingGpu
 		TRefCountPtr<IPooledRenderTarget> LayerMask;
 	};
 
+	/** The RHI texture of a brush alpha. Only the render thread touches it after creation. */
+	struct FBrushAlphaRenderState
+	{
+		FTextureRHIRef Texture;
+		bool bWarnedMissingTexture = false;
+	};
+
 	/** One compute dispatch, described on the game thread. */
 	struct FDabPass
 	{
@@ -62,8 +72,16 @@ namespace UE::MeshPaintingGpu
 		TArray<FMeshPaintTargetData> Targets;
 		FVector4f FalloffParams = FVector4f::Zero();
 		float FalloffStrength = 0.0f;
+		float BrushFlow = 1.0f;
 		FVector4f WriteMask = FVector4f::Zero();
-		bool bOnlyFrontFacing = false;
+		float BackfaceCosine = -2.0f;
+		/** Paints every reachable texel of the tiles with the color of the first dab, at FalloffStrength. */
+		bool bFill = false;
+		/** Replaces the round falloff when it holds a texture. */
+		TSharedPtr<FBrushAlphaRenderState, ESPMode::ThreadSafe> BrushAlpha;
+		/** With the largest texel world size of the targets, gives the mip of the alpha once its size is known on the render thread. */
+		float BrushRadius = 0.0f;
+		float LargestTexelWorldSize = 0.0f;
 	};
 
 	/** The GPU work of one ApplyDabs call. The passes run in order, in one render graph. */
@@ -155,6 +173,7 @@ namespace UE::MeshPaintingGpu
 				PassParameters->TargetBuffer = GraphBuilder.CreateSRV(TargetBuffer);
 				PassParameters->FalloffParams = Pass.FalloffParams;
 				PassParameters->FalloffStrength = Pass.FalloffStrength;
+				PassParameters->BrushFlow = Pass.BrushFlow;
 				PassParameters->AtlasBoundsMin = Pass.AtlasBoundsMin;
 				PassParameters->AtlasBoundsExtent = Pass.AtlasBoundsExtent;
 				PassParameters->WriteMask = Pass.WriteMask;
@@ -162,7 +181,26 @@ namespace UE::MeshPaintingGpu
 				PassParameters->NumTilesPerRow = (uint32)NumTilesPerRow;
 				PassParameters->NumDabs = (uint32)Pass.Dabs.Num();
 				PassParameters->NumTargets = (uint32)Pass.Targets.Num();
-				PassParameters->bOnlyFrontFacing = Pass.bOnlyFrontFacing ? 1 : 0;
+				PassParameters->BackfaceCosine = Pass.BackfaceCosine;
+				PassParameters->bFill = Pass.bFill ? 1u : 0u;
+				// The round brush never samples the alpha, but the pass needs a texture bound.
+				FRHITexture* BrushAlphaTexture = Pass.BrushAlpha.IsValid() ? Pass.BrushAlpha->Texture.GetReference() : nullptr;
+				if (Pass.BrushAlpha.IsValid() && BrushAlphaTexture == nullptr && !Pass.BrushAlpha->bWarnedMissingTexture)
+				{
+					Pass.BrushAlpha->bWarnedMissingTexture = true;
+					UE_LOGF(LogMeshPaintGpu, Log, "The brush alpha has no GPU texture yet, the stroke paints the round brush.");
+				}
+				float BrushAlphaMip = 0.0f;
+				if (BrushAlphaTexture != nullptr)
+				{
+					// The RHI texture holds the resident mips, its mip 0 is the largest of them.
+					const FIntPoint AlphaSize = BrushAlphaTexture->GetDesc().Extent;
+					BrushAlphaMip = UE::MeshPaintingCore::ComputeBrushAlphaMip(Pass.BrushRadius, FMath::Max(AlphaSize.X, AlphaSize.Y), Pass.LargestTexelWorldSize);
+				}
+				PassParameters->BrushAlphaTexture = RegisterTexture((BrushAlphaTexture != nullptr) ? BrushAlphaTexture : GWhiteTexture->TextureRHI.GetReference(), TEXT("MeshPaint.BrushAlpha"));
+				PassParameters->BrushAlphaSampler = TStaticSamplerState<SF_Trilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+				PassParameters->BrushAlphaMip = BrushAlphaMip;
+				PassParameters->bHasBrushAlpha = (BrushAlphaTexture != nullptr) ? 1u : 0u;
 
 				constexpr int32 GroupsPerTile = GAtlasTileSize / FMeshPaintDabBatchCS::ThreadGroupSize;
 				FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("MeshPaintDabBatch (%d dabs, %d tiles)", Pass.Dabs.Num(), Pass.Tiles.Num()), Shader, PassParameters, FIntVector(Pass.Tiles.Num() * GroupsPerTile, GroupsPerTile, 1));
@@ -193,7 +231,7 @@ namespace UE::MeshPaintingGpu
 			const UE::MeshPaintingCore::FBrushFrame Frame = UE::MeshPaintingCore::MakeBrushFrame(InBrush, InDab);
 			FVector AxisX;
 			FVector AxisY;
-			Frame.Normal.FindBestAxisVectors(AxisX, AxisY);
+			UE::MeshPaintingCore::MakeBrushAxes(Frame.Normal, InDab.Tangent, InBrush.AlphaAngle, AxisX, AxisY);
 
 			FMeshPaintDabData Data;
 			Data.AxisX = FVector4f(FVector3f(AxisX), 0.0f);
@@ -230,6 +268,22 @@ namespace UE::MeshPaintingGpu
 				}
 			}
 			return Rect;
+		}
+
+		/** A pass on the texture and the atlas, with the brush settings that dabs and fills share. Dabs, targets and tiles are left to the caller. */
+		static FDabPass MakePassTemplate(FGpuWorkingTexture const& InWorkingTexture, FMeshPaintUVAtlas const& InAtlas, FMeshPaintBrush const& InBrush)
+		{
+			FDabPass Pass;
+			Pass.WorkingResource = InWorkingTexture.RenderTarget->GameThread_GetRenderTargetResource();
+			Pass.Size = InWorkingTexture.Size;
+			Pass.Format = InWorkingTexture.Format;
+			Pass.AtlasPosition = InAtlas.GetPositionTexture();
+			Pass.AtlasNormal = InAtlas.GetNormalTexture();
+			Pass.AtlasBoundsMin = InAtlas.GetLocalBounds().Min;
+			Pass.AtlasBoundsExtent = InAtlas.GetLocalBounds().Max - InAtlas.GetLocalBounds().Min;
+			Pass.FalloffStrength = UE::MeshPaintingCore::MakeBrushFalloff(InBrush).Strength;
+			Pass.WriteMask = FVector4f(InBrush.bWriteRed ? 1.0f : 0.0f, InBrush.bWriteGreen ? 1.0f : 0.0f, InBrush.bWriteBlue ? 1.0f : 0.0f, InBrush.bWriteAlpha ? 1.0f : 0.0f);
+			return Pass;
 		}
 	}
 
@@ -282,13 +336,7 @@ namespace UE::MeshPaintingGpu
 
 		UTexture* PaintTexture = Component->GetMeshPaintTexture();
 
-		// The position atlas is shared by every component of a mesh, which only holds when a component shows the mesh as it is, under one transform.
-		// Spline meshes deform it and instanced meshes have a transform per instance, so those are painted on the CPU.
-		UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(Component);
-		if (StaticMeshComponent != nullptr && (StaticMeshComponent->IsA<USplineMeshComponent>() || StaticMeshComponent->IsA<UInstancedStaticMeshComponent>()))
-		{
-			StaticMeshComponent = nullptr;
-		}
+		UStaticMeshComponent* StaticMeshComponent = GetGpuPaintedComponent(Component);
 		if (StaticMeshComponent == nullptr || PaintTexture == nullptr)
 		{
 			return BeginCpuTarget(InKey, PaintTexture);
@@ -324,6 +372,12 @@ namespace UE::MeshPaintingGpu
 			FGpuWorkingTexture* WorkingTexture = Session.AcquireWorkingTexture(PaintTexture);
 			if (WorkingTexture == nullptr)
 			{
+				// The inner CPU backend only decodes the alpha for components of a class it always paints.
+				if (bBrushAlphaSet && !bCpuBrushAlphaSet && !bWarnedRoundBrushOnCpu)
+				{
+					bWarnedRoundBrushOnCpu = true;
+					UE_LOGF(LogMeshPaintGpu, Log, "%ls is painted on the CPU in this stroke, with the round brush instead of the brush alpha.", *Component->GetPathName());
+				}
 				// Another stroke has the GPU copy, or the source can't be decoded, which the CPU backend reports.
 				return BeginCpuTarget(InKey, PaintTexture);
 			}
@@ -381,7 +435,8 @@ namespace UE::MeshPaintingGpu
 		}
 
 		const FBrushFalloff Falloff = MakeBrushFalloff(InBrush);
-		const double BoundsRadius = GetBrushBoundsRadius(Falloff);
+		const bool bHasBrushAlpha = BrushAlphaRenderState.IsValid();
+		const double BoundsRadius = GetBrushBoundsRadius(Falloff, bHasBrushAlpha);
 		const int32 NumTextureTiles = Texture.DirtyTiles.Num();
 		int32 NumDispatchedTiles = 0;
 		// Allocated once per call and cleared for each use. Targets of one atlas share its tiles, so a tile two of them reach runs once.
@@ -396,6 +451,7 @@ namespace UE::MeshPaintingGpu
 			for (FMeshPaintUVAtlas const* Atlas : AtlasOrder)
 			{
 				TArray<FMeshPaintTargetData> TargetData;
+				float LargestTexelWorldSize = 0.0f;
 				Tiles.SetRange(0, NumTextureTiles, false);
 				for (FTarget& Target : Targets)
 				{
@@ -425,55 +481,34 @@ namespace UE::MeshPaintingGpu
 					Target.bPainted = true;
 					TargetData.Add(Private::MakeTargetData(ComponentToWorld, WorldToComponent, Origin));
 					Tiles.CombineWithBitwiseOR(TargetTiles, EBitwiseOperatorFlags::MaintainSize);
+					if (bHasBrushAlpha)
+					{
+						LargestTexelWorldSize = FMath::Max(LargestTexelWorldSize, Atlas->GetLocalTexelWorldSize() * (float)GetAverageScale(ComponentToWorld));
+					}
 				}
 				if (TargetData.IsEmpty())
 				{
 					continue;
 				}
 
-				TArray<FMeshPaintDabData> DabData;
-				DabData.Reserve(Dabs.Num());
+				FDabPass PassTemplate = Private::MakePassTemplate(WorkingTexture, *Atlas, InBrush);
+				PassTemplate.Dabs.Reserve(Dabs.Num());
 				for (FMeshPaintDab const& Dab : Dabs)
 				{
-					DabData.Add(Private::MakeDabData(InBrush, Dab, Origin));
+					PassTemplate.Dabs.Add(Private::MakeDabData(InBrush, Dab, Origin));
+				}
+				PassTemplate.Targets = MoveTemp(TargetData);
+				PassTemplate.FalloffParams = FVector4f(Falloff.Radius, Falloff.InnerRadius, Falloff.Depth, Falloff.InnerDepth);
+				PassTemplate.BrushFlow = InBrush.Flow;
+				PassTemplate.BackfaceCosine = GetBackfaceCosine(InBrush);
+				if (bHasBrushAlpha)
+				{
+					PassTemplate.BrushAlpha = BrushAlphaRenderState;
+					PassTemplate.BrushRadius = Falloff.Radius;
+					PassTemplate.LargestTexelWorldSize = LargestTexelWorldSize;
 				}
 
-				Texture.DirtyTiles.CombineWithBitwiseOR(Tiles, EBitwiseOperatorFlags::MaintainSize);
-				Texture.PreviewTiles.CombineWithBitwiseOR(Tiles, EBitwiseOperatorFlags::MaintainSize);
-				Texture.bHasDirtyTiles = true;
-				if (!Texture.bChanged)
-				{
-					Texture.bChangeChecked = false;
-				}
-
-				FDabPass* Pass = nullptr;
-				for (TConstSetBitIterator<> TileIt(Tiles); TileIt; ++TileIt)
-				{
-					if (Pass == nullptr || Pass->Tiles.Num() == GMaxTilesPerPass)
-					{
-						Pass = &InOutBatch.Passes.AddDefaulted_GetRef();
-						Pass->WorkingResource = WorkingTexture.RenderTarget->GameThread_GetRenderTargetResource();
-						if (!Texture.StrokeTextures.IsValid())
-						{
-							Texture.StrokeTextures = MakeShared<FStrokeTextures, ESPMode::ThreadSafe>();
-						}
-						Pass->StrokeTextures = Texture.StrokeTextures;
-						Pass->Size = WorkingTexture.Size;
-						Pass->Format = WorkingTexture.Format;
-						Pass->AtlasPosition = Atlas->GetPositionTexture();
-						Pass->AtlasNormal = Atlas->GetNormalTexture();
-						Pass->AtlasBoundsMin = Atlas->GetLocalBounds().Min;
-						Pass->AtlasBoundsExtent = Atlas->GetLocalBounds().Max - Atlas->GetLocalBounds().Min;
-						Pass->Dabs = DabData;
-						Pass->Targets = TargetData;
-						Pass->FalloffParams = FVector4f(Falloff.Radius, Falloff.InnerRadius, Falloff.Depth, Falloff.InnerDepth);
-						Pass->FalloffStrength = Falloff.Strength;
-						Pass->WriteMask = FVector4f(InBrush.bWriteRed ? 1.0f : 0.0f, InBrush.bWriteGreen ? 1.0f : 0.0f, InBrush.bWriteBlue ? 1.0f : 0.0f, InBrush.bWriteAlpha ? 1.0f : 0.0f);
-						Pass->bOnlyFrontFacing = InBrush.bOnlyFrontFacing;
-					}
-					Pass->Tiles.Add((uint32)TileIt.GetIndex());
-					++NumDispatchedTiles;
-				}
+				NumDispatchedTiles += AddDabPasses(Texture, PassTemplate, Tiles, InOutBatch);
 			}
 		}
 
@@ -481,8 +516,175 @@ namespace UE::MeshPaintingGpu
 			InDabs.Num(), *GetPathNameSafe(WorkingTexture.Texture.Get()), NumDispatchedTiles, NumTextureTiles);
 	}
 
+	void FTextureGpuBackend::FillTexture(const int32 InTextureIndex, FMeshPaintBrush const& InBrush, FDabPassBatch& InOutBatch)
+	{
+		FTexture& Texture = Textures[InTextureIndex];
+		FGpuWorkingTexture const& WorkingTexture = *Texture.WorkingTexture;
+		const int32 NumTextureTiles = Texture.DirtyTiles.Num();
+		TBitArray<> Tiles(false, NumTextureTiles);
+
+		// One pass per atlas, as for dabs. Filling the texels of an atlas twice gives the same result as once, because the
+		// stroke layer mask never rises above the strength.
+		TArray<FMeshPaintUVAtlas const*, TInlineAllocator<4>> AtlasOrder;
+		for (FTarget const& Target : Targets)
+		{
+			if (Target.TextureIndex == InTextureIndex && Target.Key.Component.IsValid())
+			{
+				AtlasOrder.AddUnique(Target.Atlas.Get());
+			}
+		}
+
+		int32 NumDispatchedTiles = 0;
+		for (FMeshPaintUVAtlas const* Atlas : AtlasOrder)
+		{
+			Atlas->GetCoveredTiles(Tiles);
+			if (!Tiles.Contains(true))
+			{
+				continue;
+			}
+
+			FDabPass PassTemplate = Private::MakePassTemplate(WorkingTexture, *Atlas, InBrush);
+			PassTemplate.bFill = true;
+			// The shader reads the fill color from the first dab. The target is not read, but a buffer can't be empty.
+			PassTemplate.Dabs.Add(Private::MakeDabData(InBrush, FMeshPaintDab(), FVector::ZeroVector));
+			PassTemplate.Targets.AddDefaulted();
+
+			for (FTarget& Target : Targets)
+			{
+				if (Target.TextureIndex == InTextureIndex && Target.Atlas.Get() == Atlas && Target.Key.Component.IsValid())
+				{
+					Target.bPainted = true;
+				}
+			}
+			NumDispatchedTiles += AddDabPasses(Texture, PassTemplate, Tiles, InOutBatch);
+		}
+
+		UE_LOGF(LogMeshPaintGpu, Verbose, "GPU texture backend: the fill of %ls dispatched %d of its %d tiles.",
+			*GetPathNameSafe(WorkingTexture.Texture.Get()), NumDispatchedTiles, NumTextureTiles);
+	}
+
+	int32 FTextureGpuBackend::AddDabPasses(FTexture& InOutTexture, FDabPass const& InPassTemplate, TBitArray<> const& InTiles, FDabPassBatch& InOutBatch)
+	{
+		InOutTexture.DirtyTiles.CombineWithBitwiseOR(InTiles, EBitwiseOperatorFlags::MaintainSize);
+		InOutTexture.PreviewTiles.CombineWithBitwiseOR(InTiles, EBitwiseOperatorFlags::MaintainSize);
+		InOutTexture.bHasDirtyTiles = true;
+		if (!InOutTexture.bChanged)
+		{
+			InOutTexture.bChangeChecked = false;
+		}
+		if (!InOutTexture.StrokeTextures.IsValid())
+		{
+			InOutTexture.StrokeTextures = MakeShared<FStrokeTextures, ESPMode::ThreadSafe>();
+		}
+
+		int32 NumTiles = 0;
+		FDabPass* Pass = nullptr;
+		for (TConstSetBitIterator<> TileIt(InTiles); TileIt; ++TileIt)
+		{
+			if (Pass == nullptr || Pass->Tiles.Num() == GMaxTilesPerPass)
+			{
+				Pass = &InOutBatch.Passes.Add_GetRef(InPassTemplate);
+				Pass->StrokeTextures = InOutTexture.StrokeTextures;
+			}
+			Pass->Tiles.Add((uint32)TileIt.GetIndex());
+			++NumTiles;
+		}
+		return NumTiles;
+	}
+
+	UStaticMeshComponent* FTextureGpuBackend::GetGpuPaintedComponent(UMeshComponent* InComponent)
+	{
+		// The position atlas is shared by every component of a mesh, which only holds when a component shows the mesh as it is, under one transform.
+		// Spline meshes deform it and instanced meshes have a transform per instance, so those are painted on the CPU.
+		UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(InComponent);
+		if (StaticMeshComponent == nullptr || StaticMeshComponent->IsA<USplineMeshComponent>() || StaticMeshComponent->IsA<UInstancedStaticMeshComponent>())
+		{
+			return nullptr;
+		}
+		return StaticMeshComponent;
+	}
+
+	/**
+	 * An alpha no material uses would otherwise keep only its smallest mips. Only the timed request is used, never
+	 * bForceMiplevelsToBeResident, so nothing needs a release: once SetBrush stops renewing it, it lapses by itself.
+	 * There is no wait, the first dabs may sample fewer mips. A texture with every mip in gets no request, so painting
+	 * doesn't cut short a longer request made by someone else.
+	 */
+	static void RequestBrushAlphaMips(UTexture2D& InOutTexture)
+	{
+		FStreamableRenderResourceState const& State = InOutTexture.GetStreamableResourceState();
+		if (!InOutTexture.IsStreamable() || !State.IsValid() || State.NumResidentLODs >= State.MaxNumLODs)
+		{
+			return;
+		}
+		InOutTexture.SetForceMipLevelsToBeResident(FTextureGpuBackend::BrushAlphaResidentSeconds);
+	}
+
+	void FTextureGpuBackend::SetBrushAlpha(UTexture2D* InTexture, TConstArrayView<FMeshPaintTargetKey> InTargets)
+	{
+		// The inner CPU backend decodes now, while the texture is valid, and only when the stroke has a target for it.
+		const bool bHasCpuTargets = InTargets.ContainsByPredicate([](FMeshPaintTargetKey const& InKey)
+		{
+			UMeshComponent* Component = InKey.Component.Get();
+			return Component != nullptr && GetGpuPaintedComponent(Component) == nullptr;
+		});
+		CpuBackend->SetBrushAlpha(bHasCpuTargets ? InTexture : nullptr, InTargets);
+		bBrushAlphaSet = InTexture != nullptr;
+		bCpuBrushAlphaSet = bBrushAlphaSet && bHasCpuTargets;
+
+		if (InTexture == nullptr)
+		{
+			BrushAlphaRenderState.Reset();
+			return;
+		}
+
+		TCHAR const* Reason = nullptr;
+		FTextureResource* Resource = InTexture->GetResource();
+		if (InTexture->IsCurrentlyVirtualTextured())
+		{
+			Reason = TEXT("it is virtual textured");
+		}
+		else if (InTexture->IsDefaultTexture())
+		{
+			Reason = TEXT("it is still being built");
+		}
+		else if (Resource == nullptr)
+		{
+			Reason = TEXT("it has no render resource");
+		}
+		if (Reason != nullptr)
+		{
+			BrushAlphaRenderState.Reset();
+			if (UnusableBrushAlpha != TObjectKey<UTexture2D>(InTexture))
+			{
+				UnusableBrushAlpha = InTexture;
+				UE_LOGF(LogMeshPaintGpu, Log, "The GPU can't sample the brush alpha %ls, %ls. The stroke paints the round brush on the GPU.", *InTexture->GetPathName(), Reason);
+			}
+			return;
+		}
+
+		RequestBrushAlphaMips(*InTexture);
+
+		// Taken again each time the brush is set, so a texture that streamed in more mips is sampled at its best. A resource
+		// is released by a later render command, so it is still valid when this one runs.
+		if (!BrushAlphaRenderState.IsValid())
+		{
+			BrushAlphaRenderState = MakeShared<FBrushAlphaRenderState, ESPMode::ThreadSafe>();
+		}
+		ENQUEUE_RENDER_COMMAND(MeshPaintTakeBrushAlpha)([RenderState = BrushAlphaRenderState, Resource](FRHICommandListImmediate&)
+		{
+			RenderState->Texture = Resource->TextureRHI;
+		});
+	}
+
 	void FTextureGpuBackend::ApplyDabs(TConstArrayView<FMeshPaintDab> InDabs, FMeshPaintBrush const& InBrush)
 	{
+		// A dab without flow changes no texel, as in the CPU backend, so there is nothing to dispatch.
+		if (!(InBrush.Flow > 0.0f))
+		{
+			return;
+		}
+
 		CpuBackend->ApplyDabs(InDabs, InBrush);
 		if (InDabs.IsEmpty() || Targets.IsEmpty())
 		{
@@ -503,6 +705,33 @@ namespace UE::MeshPaintingGpu
 		{
 			Private::RunDabPasses_RenderThread(RHICmdList, Batch);
 		});
+	}
+
+	bool FTextureGpuBackend::Fill(FMeshPaintBrush const& InBrush)
+	{
+		CpuBackend->Fill(InBrush);
+
+		// A fill at strength 0 changes no texel, and its targets must not count as painted, or the stroke would record an undo entry.
+		if (!(UE::MeshPaintingCore::MakeBrushFalloff(InBrush).Strength > 0.0f) || Targets.IsEmpty())
+		{
+			return true;
+		}
+
+		FDabPassBatch Batch;
+		for (int32 TextureIndex = 0; TextureIndex < Textures.Num(); ++TextureIndex)
+		{
+			FillTexture(TextureIndex, InBrush, Batch);
+		}
+		if (Batch.Passes.IsEmpty())
+		{
+			return true;
+		}
+
+		ENQUEUE_RENDER_COMMAND(MeshPaintFill)([Batch = MoveTemp(Batch)](FRHICommandListImmediate& RHICmdList)
+		{
+			Private::RunDabPasses_RenderThread(RHICmdList, Batch);
+		});
+		return true;
 	}
 
 	bool FTextureGpuBackend::HasTextureChanged(FTexture const& InTexture) const
@@ -721,6 +950,8 @@ namespace UE::MeshPaintingGpu
 		Textures.Reset();
 		Targets.Reset();
 		CpuTextures.Reset();
+		// Passes still queued hold their own reference.
+		BrushAlphaRenderState.Reset();
 	}
 
 	void FTextureGpuBackend::GetPaintedTargets(TArray<FMeshPaintTargetKey>& OutKeys) const

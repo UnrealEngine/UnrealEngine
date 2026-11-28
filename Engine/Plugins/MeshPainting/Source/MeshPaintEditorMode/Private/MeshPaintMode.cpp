@@ -24,6 +24,7 @@
 #include "MeshPaintAdapterFactory.h"
 #include "MeshPaintHelpers.h"
 #include "MeshPaintModeHelpers.h"
+#include "MeshPaintStrokeToolBase.h"
 #include "MeshPaintTargetBackend.h"
 #include "MeshTexturePaintingTool.h"
 #include "MeshTextureStrokeTool.h"
@@ -1061,7 +1062,8 @@ bool UMeshPaintMode::CanCycleTextures() const
 
 void UMeshPaintMode::ChangeBrushRadius(int32 Direction)
 {
-	if (UBaseBrushTool* Tool = Cast<UBaseBrushTool>(GetToolManager()->GetActiveTool(EToolSide::Left)))
+	UInteractiveTool* ActiveTool = GetToolManager()->GetActiveTool(EToolSide::Left);
+	if (UBaseBrushTool* Tool = Cast<UBaseBrushTool>(ActiveTool))
 	{
 		FScopedTransaction Transaction(LOCTEXT("LevelMeshPainter_ChangeBrushRadius", "Changed Brush Radius"));
 		if (Direction > 0)
@@ -1073,11 +1075,24 @@ void UMeshPaintMode::ChangeBrushRadius(int32 Direction)
 			Tool->DecreaseBrushSizeAction();
 		}
 	}
+	else if (UMeshPaintStrokeToolBase* StrokeTool = Cast<UMeshPaintStrokeToolBase>(ActiveTool))
+	{
+		FScopedTransaction Transaction(LOCTEXT("LevelMeshPainter_ChangeBrushRadius", "Changed Brush Radius"));
+		if (Direction > 0)
+		{
+			StrokeTool->IncreaseBrushRadiusAction();
+		}
+		else
+		{
+			StrokeTool->DecreaseBrushRadiusAction();
+		}
+	}
 }
 
 void UMeshPaintMode::ChangeBrushStrength(int32 Direction)
 {
-	if (UBaseBrushTool* Tool = Cast<UBaseBrushTool>(GetToolManager()->GetActiveTool(EToolSide::Left)))
+	UInteractiveTool* ActiveTool = GetToolManager()->GetActiveTool(EToolSide::Left);
+	if (UBaseBrushTool* Tool = Cast<UBaseBrushTool>(ActiveTool))
 	{
 		FScopedTransaction Transaction(LOCTEXT("LevelMeshPainter_ChangeBrushStrength", "Changed Brush Strength"));
 		if (Direction > 0)
@@ -1089,11 +1104,24 @@ void UMeshPaintMode::ChangeBrushStrength(int32 Direction)
 			Tool->DecreaseBrushStrengthAction();
 		}
 	}
+	else if (UMeshPaintStrokeToolBase* StrokeTool = Cast<UMeshPaintStrokeToolBase>(ActiveTool))
+	{
+		FScopedTransaction Transaction(LOCTEXT("LevelMeshPainter_ChangeBrushStrength", "Changed Brush Strength"));
+		if (Direction > 0)
+		{
+			StrokeTool->IncreaseBrushStrengthAction();
+		}
+		else
+		{
+			StrokeTool->DecreaseBrushStrengthAction();
+		}
+	}
 }
 
 void UMeshPaintMode::ChangeBrushFalloff(int32 Direction)
 {
-	if (UBaseBrushTool* Tool = Cast<UBaseBrushTool>(GetToolManager()->GetActiveTool(EToolSide::Left)))
+	UInteractiveTool* ActiveTool = GetToolManager()->GetActiveTool(EToolSide::Left);
+	if (UBaseBrushTool* Tool = Cast<UBaseBrushTool>(ActiveTool))
 	{
 		FScopedTransaction Transaction(LOCTEXT("LevelMeshPainter_ChangeBrushFalloff", "Changed Brush Falloff"));
 		if (Direction > 0)
@@ -1105,12 +1133,25 @@ void UMeshPaintMode::ChangeBrushFalloff(int32 Direction)
 			Tool->DecreaseBrushFalloffAction();
 		}
 	}
+	else if (UMeshPaintStrokeToolBase* StrokeTool = Cast<UMeshPaintStrokeToolBase>(ActiveTool))
+	{
+		// More falloff is a softer brush, which the stroke tools express as less hardness.
+		FScopedTransaction Transaction(LOCTEXT("LevelMeshPainter_ChangeBrushFalloff", "Changed Brush Falloff"));
+		if (Direction > 0)
+		{
+			StrokeTool->MakeBrushSofterAction();
+		}
+		else
+		{
+			StrokeTool->MakeBrushHarderAction();
+		}
+	}
 }
 
 bool UMeshPaintMode::CanChangeBrush() const
 {
-	UBaseBrushTool* Tool = Cast<UBaseBrushTool>(GetToolManager()->GetActiveTool(EToolSide::Left));
-	return Tool != nullptr;
+	UInteractiveTool const* ActiveTool = GetToolManager()->GetActiveTool(EToolSide::Left);
+	return Cast<UBaseBrushTool>(ActiveTool) != nullptr || Cast<UMeshPaintStrokeToolBase>(ActiveTool) != nullptr;
 }
 
 FString UMeshPaintMode::GetPaintToolNameForPalette(const FName InPaletteName)
@@ -1177,6 +1218,12 @@ void UMeshPaintMode::UpdateOnPaletteChange(FName NewPaletteName)
 
 void UMeshPaintMode::FillTexture()
 {
+	if (UMeshTextureStrokeTool* TextureStrokeTool = Cast<UMeshTextureStrokeTool>(GetToolManager()->GetActiveTool(EToolSide::Left)))
+	{
+		TextureStrokeTool->FillSelection();
+		return;
+	}
+
 	if (UMeshTexturePaintingTool* TexturePaintingTool = Cast<UMeshTexturePaintingTool>(GetToolManager()->GetActiveTool(EToolSide::Left)))
 	{
 		TexturePaintingTool->FloodCurrentPaintTexture();
