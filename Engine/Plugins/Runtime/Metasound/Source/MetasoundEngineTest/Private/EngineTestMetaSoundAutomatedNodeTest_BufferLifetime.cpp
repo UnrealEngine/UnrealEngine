@@ -9,7 +9,6 @@
 #include "EngineTestMetaSoundAutomatedNodeTest.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
-#include "Interfaces/IPluginManager.h"
 #include "Math/UnrealMathUtility.h"
 #include "MetasoundAudioBuffer.h"
 #include "MetasoundChannelAgnosticType.h"
@@ -67,20 +66,6 @@ namespace Metasound::EngineTest::BufferLifetime
 			case EInputPattern::GoesAbsentMidRun: return InBlock < NumBlocks / 2;
 			default: return false;
 		}
-	}
-
-	// Temporary: project plugin nodes (FortMetasound, for one) are skipped until they handle absent inputs.
-	bool IsEnginePluginNode(const Frontend::FNodeRegistryKey& InRegistryKey)
-	{
-#if WITH_EDITORONLY_DATA
-		const FName PluginName = Frontend::INodeClassRegistry::GetChecked().GetOwningPluginName(InRegistryKey);
-		if (!PluginName.IsNone())
-		{
-			const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName.ToString());
-			return !Plugin.IsValid() || Plugin->GetLoadedFrom() == EPluginLoadedFrom::Engine;
-		}
-#endif // WITH_EDITORONLY_DATA
-		return true;
 	}
 
 	// Nodes whose failures are known and triaged. They report as warnings so the sweep keeps guarding the rest.
@@ -561,11 +546,6 @@ bool FMetasoundAutomatedNodeTest_BufferLifetime::RunTest(const FString& InBatchT
 
 	auto RunChecks = [this](const FNodeRegistryKey& RegistryKey, const INode& InNode)
 	{
-		if (!IsEnginePluginNode(RegistryKey))
-		{
-			return;
-		}
-
 		const Audio::FAudioBufferTableRef BufferTable = Audio::FAudioBufferTableRef::Acquire(64, DefaultOperatorSettings.GetNumFramesPerBlock());
 		FOperatorSettings OperatorSettings = DefaultOperatorSettings;
 		OperatorSettings.SetAudioBufferTable(BufferTable.Get());
