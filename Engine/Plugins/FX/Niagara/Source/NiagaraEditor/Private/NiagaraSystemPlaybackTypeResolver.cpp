@@ -427,20 +427,20 @@ namespace NiagaraSystemPlaybackTypeResolverPrivate
 		if (bIsEmitter)
 		{
 			const FName NAME_LifeCycleMode("Life Cycle Mode");
-			const FInputValue LifeCycleMode = ReadInput(Context, NAME_LifeCycleMode);
-			Classification.LifeCycleMode = DescribeInput(LifeCycleMode);
-			if (ReportNotConstant(Result, EmitterName, Node, NAME_LifeCycleMode, LifeCycleMode))
+			const FInputValue LifeCycleModeInput = ReadInput(Context, NAME_LifeCycleMode);
+			Classification.LifeCycleMode = DescribeInput(LifeCycleModeInput);
+			if (ReportNotConstant(Result, EmitterName, Node, NAME_LifeCycleMode, LifeCycleModeInput))
 			{
 				return Classification;
 			}
-			if (LifeCycleMode.EnumName == TEXT("System"))
+			if (LifeCycleModeInput.EnumName == TEXT("System"))
 			{
 				Classification.bFollowsSystem = true;
 				return Classification;
 			}
-			if (LifeCycleMode.EnumName != TEXT("Self"))
+			if (LifeCycleModeInput.EnumName != TEXT("Self"))
 			{
-				AddReason(Result, ENiagaraPlaybackTypeReasonCode::InputUnreadable, EmitterName, FString::Printf(TEXT("%s has unknown Life Cycle Mode %d."), *Node.GetFunctionName(), LifeCycleMode.IntValue));
+				AddReason(Result, ENiagaraPlaybackTypeReasonCode::InputUnreadable, EmitterName, FString::Printf(TEXT("%s has unknown Life Cycle Mode %d."), *Node.GetFunctionName(), LifeCycleModeInput.IntValue));
 				return Classification;
 			}
 
@@ -450,26 +450,26 @@ namespace NiagaraSystemPlaybackTypeResolverPrivate
 		}
 
 		const FName NAME_LoopBehavior("Loop Behavior");
-		const FInputValue LoopBehavior = ReadInput(Context, NAME_LoopBehavior);
-		Classification.LoopBehavior = DescribeInput(LoopBehavior);
-		if (ReportNotConstant(Result, EmitterName, Node, NAME_LoopBehavior, LoopBehavior))
+		const FInputValue LoopBehaviorInput = ReadInput(Context, NAME_LoopBehavior);
+		Classification.LoopBehavior = DescribeInput(LoopBehaviorInput);
+		if (ReportNotConstant(Result, EmitterName, Node, NAME_LoopBehavior, LoopBehaviorInput))
 		{
 			return Classification;
 		}
 
 		const ENiagaraPlaybackTypeReasonCode FiniteCode = bIsEmitter ? ENiagaraPlaybackTypeReasonCode::EmitterFinite : ENiagaraPlaybackTypeReasonCode::SystemStateFinite;
 		const ENiagaraPlaybackTypeReasonCode InfiniteCode = bIsEmitter ? ENiagaraPlaybackTypeReasonCode::EmitterInfiniteLoop : ENiagaraPlaybackTypeReasonCode::SystemStateInfinite;
-		if (LoopBehavior.EnumName == TEXT("Infinite"))
+		if (LoopBehaviorInput.EnumName == TEXT("Infinite"))
 		{
 			Classification.Class = ELifeCycleClass::Endless;
 			AddReason(Result, InfiniteCode, EmitterName, FString::Printf(TEXT("%s loops forever."), *Node.GetFunctionName()));
 		}
-		else if (LoopBehavior.EnumName == TEXT("Multiple"))
+		else if (LoopBehaviorInput.EnumName == TEXT("Multiple"))
 		{
 			Classification.Class = ELifeCycleClass::Finite;
 			AddReason(Result, FiniteCode, EmitterName, FString::Printf(TEXT("%s loops multiple times."), *Node.GetFunctionName()));
 		}
-		else if (LoopBehavior.EnumName == TEXT("Once"))
+		else if (LoopBehaviorInput.EnumName == TEXT("Once"))
 		{
 			const FName NAME_LoopDurationMode("Loop Duration Mode");
 			const FInputValue LoopDurationMode = ReadInput(Context, NAME_LoopDurationMode);
@@ -500,7 +500,7 @@ namespace NiagaraSystemPlaybackTypeResolverPrivate
 		}
 		else
 		{
-			AddReason(Result, ENiagaraPlaybackTypeReasonCode::InputUnreadable, EmitterName, FString::Printf(TEXT("%s has unknown Loop Behavior %d."), *Node.GetFunctionName(), LoopBehavior.IntValue));
+			AddReason(Result, ENiagaraPlaybackTypeReasonCode::InputUnreadable, EmitterName, FString::Printf(TEXT("%s has unknown Loop Behavior %d."), *Node.GetFunctionName(), LoopBehaviorInput.IntValue));
 		}
 		return Classification;
 	}

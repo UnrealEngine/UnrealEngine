@@ -2543,7 +2543,7 @@ void FNiagaraSystemToolkitParameterPanelViewModel::OnParameterRenamedExternally(
 
 				FVersionedNiagaraEmitter VersionedEmitter = EmitterHandleViewModel->GetEmitterHandle()->GetInstance();
 				FVersionedNiagaraEmitterData* EmitterData = VersionedEmitter.GetEmitterData();
-				UNiagaraGraph* Graph = EmitterData ? static_cast<UNiagaraScriptSource*>(EmitterData->GraphSource)->NodeGraph : nullptr;
+				UNiagaraGraph* Graph = EmitterData ? static_cast<UNiagaraScriptSource*>(EmitterData->GraphSource)->NodeGraph.Get() : nullptr;
 				if (Graph == nullptr || IsParameterReferencedByGraph(Graph, InOldVar))
 				{
 					continue;
@@ -2618,7 +2618,7 @@ void FNiagaraSystemToolkitParameterPanelViewModel::OnParameterRemovedExternally(
 
 				FVersionedNiagaraEmitter VersionedEmitter = EmitterHandleViewModel->GetEmitterHandle()->GetInstance();
 				FVersionedNiagaraEmitterData* EmitterData = VersionedEmitter.GetEmitterData();
-				UNiagaraGraph* Graph = EmitterData ? static_cast<UNiagaraScriptSource*>(EmitterData->GraphSource)->NodeGraph : nullptr;
+				UNiagaraGraph* Graph = EmitterData ? static_cast<UNiagaraScriptSource*>(EmitterData->GraphSource)->NodeGraph.Get() : nullptr;
 				if (Graph == nullptr || IsParameterReferencedByGraph(Graph, InOldVar))
 				{
 					continue;

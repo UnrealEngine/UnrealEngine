@@ -229,7 +229,7 @@ namespace NiagaraEditApiCompilationPrivate
 		}
 
 		const UNiagaraScriptSource* ScriptSource = Cast<UNiagaraScriptSource>(CompiledScript.Script->GetLatestSource());
-		const UNiagaraGraph* Graph = ScriptSource ? ScriptSource->NodeGraph : nullptr;
+		const UNiagaraGraph* Graph = ScriptSource ? ScriptSource->NodeGraph.Get() : nullptr;
 		bool bFoundStackCall = false;
 		for (const FGuid& CallGuid : CallGuids)
 		{
@@ -268,7 +268,7 @@ namespace NiagaraEditApiCompilationPrivate
 					OutLocation.FunctionPath.Add(FunctionCall->NodeGuid);
 				}
 				const UNiagaraScriptSource* FunctionSource = FunctionCall->GetFunctionScriptSource();
-				Graph = FunctionSource ? FunctionSource->NodeGraph : nullptr;
+				Graph = FunctionSource ? FunctionSource->NodeGraph.Get() : nullptr;
 			}
 			else
 			{

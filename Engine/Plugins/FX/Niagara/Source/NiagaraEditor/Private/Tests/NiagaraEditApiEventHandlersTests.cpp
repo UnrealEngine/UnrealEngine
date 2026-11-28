@@ -158,8 +158,8 @@ void FNiagaraEditApiEventHandlersSpec::Define()
 		}
 
 		FScopedCVar<bool> EnforceAccess(TEXT("Editor.Scripting.EnforceEditorPropertyAccess"), true);
-		FPythonCommandEx Command;
-		Command.ExecutionMode = EPythonCommandExecutionMode::ExecuteFile;
+		FPythonCommandEx PythonCommand;
+		PythonCommand.ExecutionMode = EPythonCommandExecutionMode::ExecuteFile;
 		const FString PythonSource = FString::Printf(TEXT(
 			"import unreal\n"
 			"system = unreal.find_object(None, '%s')\n"
@@ -185,10 +185,10 @@ void FNiagaraEditApiEventHandlersSpec::Define()
 			"else:\n"
 			"    raise AssertionError('A removed handler remained editable')\n"), *System->GetPathName());
 		// Isolate console state and keep assertions enabled regardless of interpreter settings.
-		Command.Command = FString::Printf(TEXT("exec(compile(\"%s\", \"<NiagaraEventHandlerTest>\", \"exec\", optimize=0), {})"), *PythonSource.ReplaceCharWithEscapedChar());
-		if (!TestTrue(TEXT("Python can discover and edit handlers"), Python->ExecPythonCommandEx(Command)))
+		PythonCommand.Command = FString::Printf(TEXT("exec(compile(\"%s\", \"<NiagaraEventHandlerTest>\", \"exec\", optimize=0), {})"), *PythonSource.ReplaceCharWithEscapedChar());
+		if (!TestTrue(TEXT("Python can discover and edit handlers"), Python->ExecPythonCommandEx(PythonCommand)))
 		{
-			for (const FPythonLogOutputEntry& Entry : Command.LogOutput)
+			for (const FPythonLogOutputEntry& Entry : PythonCommand.LogOutput)
 			{
 				AddError(Entry.Output);
 			}
