@@ -24,6 +24,7 @@ def main():
     subprocess.run([str(args.go.resolve()), "build", "-ldflags=-s -w", "-o", str(root / "probe"),
                     str(Path(__file__).with_suffix(".go"))], env=env, check=True)
     (root / "file").write_text("payload")
+    file_stat = (root / "file").stat()
     (root / "dir").mkdir()
     (root / "dir/child").write_text("child")
     for name, target in (("link", "file"), ("chain", "link"), ("dangling", "missing"),
@@ -31,7 +32,8 @@ def main():
         (root / name).symlink_to(target)
     results = []
     for mode in ("native", "local", "agent"):
-        command = [str(root / "probe")]
+        owner = f"{file_stat.st_uid}:{file_stat.st_gid}" if mode == "native" else f"{os.getuid()}:{os.getgid()}"
+        command = [str(root / "probe"), owner]
         if mode != "native":
             command = [str(args.uba.resolve()), f"-dir={root / ('store-' + mode)}",
                        f"-workdir={root}", mode, *command]

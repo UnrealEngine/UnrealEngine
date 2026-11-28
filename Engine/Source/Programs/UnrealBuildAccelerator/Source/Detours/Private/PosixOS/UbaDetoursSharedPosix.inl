@@ -2099,6 +2099,8 @@ namespace uba
 		sbOut->st_dev     = info.volumeSerial;
 		sbOut->st_ino     = info.fileIndex;
 		sbOut->st_nlink   = 1;
+		sbOut->st_uid     = g_virtualUid;
+		sbOut->st_gid     = g_virtualGid;
 		sbOut->st_mode    = (mode_t)info.attributes;
 		sbOut->st_size    = reportedSize;
 		sbOut->st_blksize = 4096;
@@ -2197,6 +2199,8 @@ namespace uba
 		sxOut->stx_mask    = STATX_BASIC_STATS;
 		sxOut->stx_blksize = 4096;
 		sxOut->stx_nlink   = 1;
+		sxOut->stx_uid     = g_virtualUid;
+		sxOut->stx_gid     = g_virtualGid;
 		sxOut->stx_mode    = (u16)info.attributes;
 		sxOut->stx_ino     = info.fileIndex;
 		sxOut->stx_size    = reportedSize;
