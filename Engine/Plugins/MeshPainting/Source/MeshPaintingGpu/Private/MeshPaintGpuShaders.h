@@ -52,7 +52,6 @@ namespace UE::MeshPaintingGpu
 
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 			SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, AtlasPositionTexture)
-			SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, AtlasNormalTexture)
 			SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, StartTexture)
 			SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWWorkingTexture)
 			SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWLayerColorTexture)

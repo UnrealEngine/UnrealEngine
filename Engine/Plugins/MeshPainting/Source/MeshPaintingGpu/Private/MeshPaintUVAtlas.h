@@ -53,7 +53,6 @@ namespace UE::MeshPaintingGpu
 		virtual FIntPoint GetSize() const override;
 		virtual int32 GetNumCandidates() const override;
 		virtual FRHITexture* GetPositionTexture() const override;
-		virtual FRHITexture* GetNormalTexture() const override;
 		virtual FBox3f GetLocalBounds() const override;
 		virtual float GetLocalTexelWorldSize() const override;
 		virtual void FindTiles(TConstArrayView<FSphere3f> InLocalSpheres, TBitArray<>& InOutTiles) const override;
@@ -70,6 +69,5 @@ namespace UE::MeshPaintingGpu
 		/** The tiles with a reachable texel. */
 		TBitArray<> CoveredTiles;
 		FTextureRHIRef PositionTexture;
-		FTextureRHIRef NormalTexture;
 	};
 }

@@ -29,8 +29,8 @@ struct FMeshPaintTargetData
 	float4 NormalToWorld[3];
 };
 
+// RGB: position normalised to the atlas bounds. A: 0 for a texel no triangle reaches, otherwise the normal code.
 Texture2D<float4> AtlasPositionTexture;
-Texture2D<float4> AtlasNormalTexture;
 // The texture as it was when the stroke began.
 Texture2D<float4> StartTexture;
 // The declared type of a texture written through an unordered access view has to match its format, unorm or float.
@@ -82,11 +82,13 @@ SamplerState BrushAlphaSampler;
 float BrushAlphaMip;
 uint bHasBrushAlpha;
 
-// Same mapping as EncodeOctahedralNormal in MeshPaintUVAtlas.cpp.
-float3 DecodeAtlasNormal(float2 Encoded)
+// Same mapping as EncodeOctahedralNormal in MeshPaintUVAtlas.cpp. The code is the alpha of an atlas texel, as
+// EncodeAtlasNormalCode in MeshPaintPositionSource.h packs it, and is not 0.
+float3 DecodeAtlasNormal(uint Code)
 {
-	// 0..254 maps to -1..1, so that 0 is stored exactly.
-	const float2 Oct = (round(Encoded * 255.0f) - 127.0f) / 127.0f;
+	// Each coordinate has 255 steps: 0..254 maps to -1..1, so that 0 is stored exactly.
+	const uint Packed = Code - 1;
+	const float2 Oct = (float2(Packed % 255, Packed / 255) - 127.0f) / 127.0f;
 	float3 Normal = float3(Oct, 1.0f - abs(Oct.x) - abs(Oct.y));
 	const float Fold = max(-Normal.z, 0.0f);
 	Normal.x += (Normal.x >= 0.0f) ? -Fold : Fold;
@@ -137,7 +139,9 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 
 	// No triangle covers the texel, so no dab can reach it, and its textures already hold what they should.
 	const float4 AtlasPosition = AtlasPositionTexture.Load(int3(Texel, 0));
-	if (AtlasPosition.a <= 0.0f)
+	// The texture is 16 bit unorm, so this is the stored integer.
+	const uint AtlasNormalCode = (uint)round(AtlasPosition.a * 65535.0f);
+	if (AtlasNormalCode == 0)
 	{
 		return;
 	}
@@ -166,7 +170,7 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 
 		// A position source with several candidate positions per texel would take the largest coverage over them too.
 		const float3 LocalPosition = AtlasBoundsMin + AtlasPosition.rgb * AtlasBoundsExtent;
-		const float3 LocalNormal = DecodeAtlasNormal(AtlasNormalTexture.Load(int3(Texel, 0)).rg);
+		const float3 LocalNormal = DecodeAtlasNormal(AtlasNormalCode);
 
 		for (uint DabIndex = 0; DabIndex < NumDabs; ++DabIndex)
 		{

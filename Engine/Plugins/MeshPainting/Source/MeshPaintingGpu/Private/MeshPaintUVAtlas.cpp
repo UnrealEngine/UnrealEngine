@@ -13,9 +13,6 @@ namespace UE::MeshPaintingGpu
 {
 	namespace Private
 	{
-		constexpr uint16 CoverageInside = 65535;
-		constexpr uint16 CoverageGutter = 32768;
-
 		/** Same mapping as the shader side DecodeAtlasNormal in MeshPaintDabBatch.usf. */
 		static FVector2f EncodeOctahedralNormal(FVector3f const& InNormal)
 		{
@@ -58,7 +55,6 @@ namespace UE::MeshPaintingGpu
 				Bounds.Max = Bounds.Min + BoundsExtent;
 
 				PositionData.SetNumZeroed((int64)Size.X * Size.Y * 4);
-				NormalData.SetNumZeroed((int64)Size.X * Size.Y * 2);
 			}
 
 			void Rasterize()
@@ -90,10 +86,8 @@ namespace UE::MeshPaintingGpu
 			int32 GutterTexels = 0;
 			FBox3f Bounds;
 			FVector3f BoundsExtent;
-			/** RGBA16 per texel: normalised position and coverage. */
+			/** RGBA16 per texel: normalised position, and the normal code, which is 0 for a texel no triangle reaches. */
 			TArray64<uint16> PositionData;
-			/** RG8 per texel: octahedral normal. */
-			TArray64<uint8> NormalData;
 
 		private:
 			void RasterizeTriangle(const int32 InTriangleIndex, const double InGutter)
@@ -130,7 +124,7 @@ namespace UE::MeshPaintingGpu
 				const double InvArea = 1.0 / Area;
 
 				const FVector2f OctNormal = EncodeOctahedralNormal(Normal);
-				const uint8 EncodedNormal[2] = { QuantizeSigned8(OctNormal.X), QuantizeSigned8(OctNormal.Y) };
+				const uint16 NormalCode = EncodeAtlasNormalCode(QuantizeSigned8(OctNormal.X), QuantizeSigned8(OctNormal.Y));
 
 				const FVector2D BoundsMin = FVector2D::Min(P0, FVector2D::Min(P1, P2));
 				const FVector2D BoundsMax = FVector2D::Max(P0, FVector2D::Max(P1, P2));
@@ -184,9 +178,7 @@ namespace UE::MeshPaintingGpu
 						PositionTexel[0] = (uint16)FMath::Clamp(FMath::RoundToInt32(Normalized.X * 65535.0f), 0, 65535);
 						PositionTexel[1] = (uint16)FMath::Clamp(FMath::RoundToInt32(Normalized.Y * 65535.0f), 0, 65535);
 						PositionTexel[2] = (uint16)FMath::Clamp(FMath::RoundToInt32(Normalized.Z * 65535.0f), 0, 65535);
-						PositionTexel[3] = bInside ? CoverageInside : CoverageGutter;
-						NormalData[TexelIndex * 2 + 0] = EncodedNormal[0];
-						NormalData[TexelIndex * 2 + 1] = EncodedNormal[1];
+						PositionTexel[3] = NormalCode;
 					}
 				}
 			}
@@ -304,12 +296,6 @@ namespace UE::MeshPaintingGpu
 				.SetInitialState(ERHIAccess::SRVMask);
 			AtlasPtr->PositionTexture = RHICmdList.CreateTexture(PositionDesc);
 			RHICmdList.UpdateTexture2D(AtlasPtr->PositionTexture, 0, Region, (uint32)InSize.X * 8, (uint8 const*)BuilderPtr->PositionData.GetData());
-
-			const FRHITextureCreateDesc NormalDesc = FRHITextureCreateDesc::Create2D(TEXT("MeshPaint.AtlasNormal"), InSize, PF_R8G8)
-				.SetFlags(ETextureCreateFlags::ShaderResource)
-				.SetInitialState(ERHIAccess::SRVMask);
-			AtlasPtr->NormalTexture = RHICmdList.CreateTexture(NormalDesc);
-			RHICmdList.UpdateTexture2D(AtlasPtr->NormalTexture, 0, Region, (uint32)InSize.X * 2, BuilderPtr->NormalData.GetData());
 		});
 		// The builder's arrays are read by the render command.
 		FlushRenderingCommands();
@@ -330,11 +316,6 @@ namespace UE::MeshPaintingGpu
 	FRHITexture* FMeshPaintUVAtlas::GetPositionTexture() const
 	{
 		return PositionTexture;
-	}
-
-	FRHITexture* FMeshPaintUVAtlas::GetNormalTexture() const
-	{
-		return NormalTexture;
 	}
 
 	FBox3f FMeshPaintUVAtlas::GetLocalBounds() const
@@ -359,6 +340,6 @@ namespace UE::MeshPaintingGpu
 
 	uint64 FMeshPaintUVAtlas::GetMemorySize() const
 	{
-		return (uint64)Size.X * (uint64)Size.Y * (8 + 2) + TileGrid.GetMemorySize() + CoveredTiles.GetAllocatedSize();
+		return (uint64)Size.X * (uint64)Size.Y * 8 + TileGrid.GetMemorySize() + CoveredTiles.GetAllocatedSize();
 	}
 }

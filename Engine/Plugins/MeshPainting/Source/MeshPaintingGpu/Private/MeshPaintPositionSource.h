@@ -19,6 +19,18 @@ namespace UE::MeshPaintingGpu
 	 */
 	inline constexpr int32 GAtlasTileSize = 8;
 
+	/** Steps of each of the two octahedral coordinates of an atlas normal: 0..254 maps to -1..1, so that 0 is stored exactly. */
+	inline constexpr int32 GAtlasNormalSteps = 255;
+
+	/**
+	 * Packs the two quantised octahedral coordinates of a normal, each below GAtlasNormalSteps, into the 16 bit alpha of an
+	 * atlas texel. 0 is never returned, it marks a texel no triangle reaches. Must match DecodeAtlasNormal in MeshPaintDabBatch.usf.
+	 */
+	inline constexpr uint16 EncodeAtlasNormalCode(const uint8 InOctX, const uint8 InOctY)
+	{
+		return (uint16)(1 + (int32)InOctX + (int32)InOctY * GAtlasNormalSteps);
+	}
+
 	/**
 	 * Where the texels of a paint texture are on a surface, in the local space of that surface.
 	 * A texel can have several candidate positions when several surface points map to it. The paint pass gives the texel
@@ -34,11 +46,11 @@ namespace UE::MeshPaintingGpu
 
 		virtual int32 GetNumCandidates() const = 0;
 
-		/** RGB: position normalised to the local bounds. A: 0 for a texel no triangle reaches, 0.5 for a gutter texel, 1 for a texel inside a triangle. PF_A16B16G16R16. */
+		/**
+		 * PF_A16B16G16R16. RGB: position normalised to the local bounds. A: 0 for a texel no triangle reaches, otherwise
+		 * the face normal in local space as EncodeAtlasNormalCode packs it.
+		 */
 		virtual FRHITexture* GetPositionTexture() const = 0;
-
-		/** Octahedral encoded face normal in local space. PF_R8G8. */
-		virtual FRHITexture* GetNormalTexture() const = 0;
 
 		/** The box positions are normalised to. */
 		virtual FBox3f GetLocalBounds() const = 0;

@@ -64,7 +64,6 @@ namespace UE::MeshPaintingGpu
 		FIntPoint Size = FIntPoint::ZeroValue;
 		EPixelFormat Format = PF_Unknown;
 		FTextureRHIRef AtlasPosition;
-		FTextureRHIRef AtlasNormal;
 		FVector3f AtlasBoundsMin = FVector3f::ZeroVector;
 		FVector3f AtlasBoundsExtent = FVector3f::OneVector;
 		TArray<uint32> Tiles;
@@ -178,7 +177,6 @@ namespace UE::MeshPaintingGpu
 
 				FMeshPaintDabBatchCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMeshPaintDabBatchCS::FParameters>();
 				PassParameters->AtlasPositionTexture = RegisterTexture(Pass.AtlasPosition, TEXT("MeshPaint.AtlasPosition"));
-				PassParameters->AtlasNormalTexture = RegisterTexture(Pass.AtlasNormal, TEXT("MeshPaint.AtlasNormal"));
 				PassParameters->StartTexture = Stroke->Start;
 				// A texel is read and written only by its own thread, and only in the tiles of the pass, so the pass paints the
 				// textures in place. RDG still puts a barrier between two passes on them, which a later pass that
@@ -297,7 +295,6 @@ namespace UE::MeshPaintingGpu
 			Pass.Size = InWorkingTexture.Size;
 			Pass.Format = InWorkingTexture.Format;
 			Pass.AtlasPosition = InAtlas.GetPositionTexture();
-			Pass.AtlasNormal = InAtlas.GetNormalTexture();
 			Pass.AtlasBoundsMin = InAtlas.GetLocalBounds().Min;
 			Pass.AtlasBoundsExtent = InAtlas.GetLocalBounds().Max - InAtlas.GetLocalBounds().Min;
 			Pass.FalloffStrength = UE::MeshPaintingCore::MakeBrushFalloff(InBrush).Strength;
