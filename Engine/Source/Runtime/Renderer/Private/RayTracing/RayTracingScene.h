@@ -163,12 +163,12 @@ public:
 
 	void PostRender(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePassFlags = ERDGPassFlags::Compute);
 
-	// Reset transient state/resources
+	// Reset transient state/resources. Called after every render of the scene.
 	void Reset();
 
 	void EndFrame();
 
-	// Prevent cached instances being added/freed (via validation checks) until Reset() or EndFrame()
+	// Prevent cached instances being added/freed (via validation checks) until Reset()
 	// Must be done before adding transient instances.
 	void LockCachedInstances()
 	{
@@ -386,6 +386,11 @@ private:
 	bool bInstanceDebugDataEnabled = false;
 
 	bool bInitializationDataBuilt = false;
+
+	// Set by Update(), cleared by Reset(). Backs IsCreated(), which must not see a scene built by an earlier render.
+	bool bCreatedThisRender = false;
+
+	// Set by Update(), cleared by EndFrame(). Keeps resources alive while any render of the engine frame uses ray tracing.
 	bool bUsedThisFrame = false;
 
 	// Adding/freeing cached instances is not allowed when this bool is set (used for validation)

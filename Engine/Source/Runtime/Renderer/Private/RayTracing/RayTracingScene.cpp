@@ -618,6 +618,7 @@ void FRayTracingScene::Update(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Sc
 
 	checkf(bInitializationDataBuilt, TEXT("BuildInitializationData(...) must be called before Update(...)."));
 
+	bCreatedThisRender = true;
 	bUsedThisFrame = true;
 
 	// Before Build() and SubmitStats() read NumActiveInstances.
@@ -1418,7 +1419,7 @@ void FRayTracingScene::PostRender(FRDGBuilder& GraphBuilder, ERDGPassFlags Compu
 
 bool FRayTracingScene::IsCreated() const
 {
-	return bUsedThisFrame;
+	return bCreatedThisRender;
 }
 
 FRHIRayTracingScene* FRayTracingScene::GetRHIRayTracingScene(ERayTracingSceneLayer InLayer, FViewHandle InViewHandle) const
@@ -1848,11 +1849,14 @@ void FRayTracingScene::Reset()
 	InitTask = {};
 
 	bCachedInstancesLocked = false;
+	bInitializationDataBuilt = false;
+	bCreatedThisRender = false;
 }
 
 void FRayTracingScene::EndFrame()
 {
-	Reset();
+	checkf(!bCreatedThisRender && !bCachedInstancesLocked && TransientViewIndices.IsEmpty(),
+		TEXT("FRayTracingScene was not Reset() after a render."));
 
 	// Release the resources if ray tracing wasn't used
 	if (!bUsedThisFrame)
@@ -1876,7 +1880,6 @@ void FRayTracingScene::EndFrame()
 	}
 
 	bUsedThisFrame = false;
-	bInitializationDataBuilt = false;
 }
 
 bool FRayTracingScene::SetInstanceExtraDataBufferEnabled(bool bInEnabled)

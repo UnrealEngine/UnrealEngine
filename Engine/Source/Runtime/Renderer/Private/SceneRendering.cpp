@@ -5155,7 +5155,7 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 #if RHI_RAYTRACING
 	GraphBuilder.AddPostExecuteCallback([this]
 		{
-			Scene->RayTracingScene.Reset();;
+			Scene->RayTracingScene.Reset();
 		});
 #endif // RHI_RAYTRACING
 
@@ -5471,8 +5471,6 @@ static void CleanupViewFamilies_RenderThread(FRHICommandListImmediate& RHICmdLis
 	}
 
 #if RHI_RAYTRACING
-	Scene->RayTracingScene.EndFrame();
-	Scene->RayTracingSBT.EndFrame();
 	Nanite::GRayTracingManager.EndFrame();
 #endif
 

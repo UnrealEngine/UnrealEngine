@@ -2243,6 +2243,9 @@ void FScene::EndFrame(FRHICommandListImmediate& RHICmdList)
 
 #if RHI_RAYTRACING
 	ReleaseUnusedPersistentSBTs();
+
+	RayTracingScene.EndFrame();
+	RayTracingSBT.EndFrame();
 #endif
 }
 
