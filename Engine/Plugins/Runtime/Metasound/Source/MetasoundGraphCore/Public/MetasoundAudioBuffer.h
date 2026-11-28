@@ -267,6 +267,21 @@ namespace Metasound
 		return Views;
 	}
 
+	/** As MakeAudioBufferViews, but an absent buffer reads as a full block of silence, for DSP that needs every channel's samples. */
+	template<int32 MaxInlineChannels = 8, typename RangeType>
+	TStackAudioBufferViews<MaxInlineChannels> MakeAudioBufferViewsOrSilence(const RangeType& InBuffers)
+	{
+		TStackAudioBufferViews<MaxInlineChannels> Views;
+		Views.Reserve(InBuffers.Num());
+		PRAGMA_DISABLE_INTERNAL_WARNINGS
+		for (const auto& Buffer : InBuffers)
+		{
+			Views.Add(Buffer->GetViewOrSilence());
+		}
+		PRAGMA_ENABLE_INTERNAL_WARNINGS
+		return Views;
+	}
+
 	/** Gathers the write views of a range of audio buffer references, for the DSP routines that write a set
 	 *  of channels. Build it per Execute: views are taken fresh each block and must not be cached. */
 	template<int32 MaxInlineChannels = 8, typename RangeType>
