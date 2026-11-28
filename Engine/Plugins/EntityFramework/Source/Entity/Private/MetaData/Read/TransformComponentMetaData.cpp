@@ -89,7 +89,8 @@ bool Read::BuildTransformComponentValues(const FEntityMetaDataComposedRecord& In
 
 bool Read::IsLocalTransformField(FName InField)
 {
-	return Rules::GetVerseNameOfRecordKey(InField) == verse::transform_component::GetLocalTransformVerseName();
+	// Case-sensitive: a subclass field may differ from the local transform's name only by case (Rules::TVerseNameKeyFuncs)
+	return Rules::GetVerseNameOfRecordKey(InField).IsEqual(verse::transform_component::GetLocalTransformVerseName(), ENameCase::CaseSensitive);
 }
 
 } // namespace UE::EntityMetaData

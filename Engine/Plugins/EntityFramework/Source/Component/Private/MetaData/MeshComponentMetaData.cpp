@@ -39,6 +39,9 @@ namespace verse
 	 */
 	struct FMeshComponentRecordMappings
 	{
+		/** Verse names, matched case-sensitively: a subclass field may differ from a recorded name only by case (TVerseNameKeyFuncs). */
+		using FVerseNameSet = TSet<FName, TMapKeyKeyFuncs<UE::EntityMetaData::Rules::TVerseNameKeyFuncs<FName>>>;
+
 		/**
 		 * How a reader fills FEntityMetaDataMeshComponentValues from a mesh component's composed payload (BuildMeshComponentValues) or a live
 		 * component (ReadLiveMeshComponentValues).
@@ -77,9 +80,9 @@ namespace verse
 		 *
 		 * When: computed on first use, after the mapping has been registered.
 		 */
-		static const TSet<FName>& GetRecordedVisualizationProperties()
+		static const FVerseNameSet& GetRecordedVisualizationProperties()
 		{
-			static const TSet<FName> Properties = []()
+			static const FVerseNameSet Properties = []()
 			{
 				TArray<FName> Sources;
 				if (const UE::EntityMetaData::Rules::FPayloadMapping* Mapping = UE::EntityMetaData::Rules::FindPayloadMapping(UE::EntityMetaData::Rules::GetMeshVisualizationMappingName()))
@@ -87,7 +90,7 @@ namespace verse
 					Mapping->GetSourceProperties(Sources);
 				}
 				Sources.AddUnique(GetVisibilityProperty());
-				return TSet<FName>(Sources);
+				return FVerseNameSet(Sources);
 			}();
 			return Properties;
 		}
