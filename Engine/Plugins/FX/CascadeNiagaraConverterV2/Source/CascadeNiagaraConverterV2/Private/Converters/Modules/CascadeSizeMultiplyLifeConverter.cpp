@@ -68,7 +68,7 @@ private:
 
 		// Chain stacked Size By Life modules: the first scales RibbonWidth (which a Size Scale may have written), each
 		// later one scales the ScaledRibbonWidth the previous Size By Life wrote.
-		Emitter->NextModuleInstanceIndex(TEXT("SizeChain"));
+		[[maybe_unused]] const int32 SizeChainIndex = Emitter->NextModuleInstanceIndex(TEXT("SizeChain"));
 		const bool bFirst = Emitter->NextModuleInstanceIndex(TEXT("RibbonSizeMultiplyLife")) == 0;
 		const TCHAR* SourceAttribute = bFirst ? TEXT("Particles.RibbonWidth") : TEXT("Particles.ScaledRibbonWidth");
 
