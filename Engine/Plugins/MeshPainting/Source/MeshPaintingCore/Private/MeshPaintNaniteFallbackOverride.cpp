@@ -111,7 +111,7 @@ void FMeshPaintNaniteFallbackOverride::SetOverriddenMeshes(TArray<UStaticMesh*> 
 	{
 		UStaticMesh* SourceStaticMesh = SourceStaticMeshes[Index];
 		FGeometryMesh& GeometryMesh = GeometryMeshes.Add(SourceStaticMesh);
-		GeometryMesh.StaticMesh.Reset(NewGeometryMeshes[Index]);
+		GeometryMesh.StaticMesh = NewGeometryMeshes[Index];
 		GeometryMesh.SourcePostMeshBuildHandle = SourceStaticMesh->OnPostMeshBuild().AddRaw(this, &FMeshPaintNaniteFallbackOverride::OnSourceMeshBuilt);
 	}
 }
@@ -132,12 +132,25 @@ UStaticMesh* FMeshPaintNaniteFallbackOverride::FindGeometryMesh(UStaticMesh* InS
 	}
 
 	FGeometryMesh const* GeometryMesh = ActiveInstance->GeometryMeshes.Find(InStaticMesh);
-	if (!GeometryMesh || GeometryMesh->bIsStale || !GeometryMesh->StaticMesh.IsValid() || !GeometryMesh->StaticMesh->GetRenderData())
+	if (!GeometryMesh || GeometryMesh->bIsStale || GeometryMesh->StaticMesh == nullptr || !GeometryMesh->StaticMesh->GetRenderData())
 	{
 		return InStaticMesh;
 	}
 
-	return GeometryMesh->StaticMesh.Get();
+	return GeometryMesh->StaticMesh;
+}
+
+void FMeshPaintNaniteFallbackOverride::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	for (TPair<TWeakObjectPtr<UStaticMesh>, FGeometryMesh>& Pair : GeometryMeshes)
+	{
+		Collector.AddReferencedObject(Pair.Value.StaticMesh);
+	}
+}
+
+FString FMeshPaintNaniteFallbackOverride::GetReferencerName() const
+{
+	return TEXT("FMeshPaintNaniteFallbackOverride");
 }
 
 bool FMeshPaintNaniteFallbackOverride::CanOverrideMesh(UStaticMesh const* InStaticMesh)
@@ -227,7 +240,7 @@ void FMeshPaintNaniteFallbackOverride::ReleaseGeometryMesh(UStaticMesh* InSource
 	{
 		InSourceStaticMesh->OnPostMeshBuild().Remove(InGeometryMesh.SourcePostMeshBuildHandle);
 	}
-	InGeometryMesh.StaticMesh.Reset();
+	InGeometryMesh.StaticMesh = nullptr;
 }
 
 void FMeshPaintNaniteFallbackOverride::OnSourceMeshBuilt(UStaticMesh* InSourceStaticMesh)

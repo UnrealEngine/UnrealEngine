@@ -6,7 +6,8 @@
 #include "Containers/Map.h"
 #include "CoreTypes.h"
 #include "Delegates/IDelegateInstance.h"
-#include "UObject/StrongObjectPtr.h"
+#include "UObject/GCObject.h"
+#include "UObject/ObjectPtr.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
@@ -22,11 +23,11 @@ class UStaticMesh;
  * assets are never modified. One instance is active at a time, the static mesh adapter and texture paint toolset
  * find its duplicates through FindGeometryMesh.
  */
-class FMeshPaintNaniteFallbackOverride
+class FMeshPaintNaniteFallbackOverride : public FGCObject
 {
 public:
 	UE_API FMeshPaintNaniteFallbackOverride();
-	UE_API ~FMeshPaintNaniteFallbackOverride();
+	UE_API virtual ~FMeshPaintNaniteFallbackOverride() override;
 
 	FMeshPaintNaniteFallbackOverride(FMeshPaintNaniteFallbackOverride const&) = delete;
 	FMeshPaintNaniteFallbackOverride& operator=(FMeshPaintNaniteFallbackOverride const&) = delete;
@@ -40,10 +41,15 @@ public:
 	/** Mesh whose LOD0 texture painting should read geometry from in place of InStaticMesh. Returns InStaticMesh when it has no duplicate. */
 	static UE_API UStaticMesh* FindGeometryMesh(UStaticMesh* InStaticMesh);
 
+	//~ Begin FGCObject Interface.
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual FString GetReferencerName() const override;
+	//~ End FGCObject Interface.
+
 private:
 	struct FGeometryMesh
 	{
-		TStrongObjectPtr<UStaticMesh> StaticMesh;
+		TObjectPtr<UStaticMesh> StaticMesh;
 		FDelegateHandle SourcePostMeshBuildHandle;
 		bool bIsStale = false;
 	};

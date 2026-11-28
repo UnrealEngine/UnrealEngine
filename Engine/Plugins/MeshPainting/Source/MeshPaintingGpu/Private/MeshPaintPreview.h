@@ -10,13 +10,11 @@
 #include "Misc/Guid.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
-#include "UObject/StrongObjectPtr.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 class UMeshComponent;
 class UTextureRenderTarget2D;
-class UVirtualTextureAdapter;
 
 namespace UE::MeshPaintingGpu
 {
@@ -79,10 +77,8 @@ namespace UE::MeshPaintingGpu
 		{
 			TWeakObjectPtr<UTexture> PaintTexture;
 			FGpuWorkingTexture* WorkingTexture = nullptr;
-			/** The render target the adapter was made for. A new one means the adapter has to be made again. */
+			/** The render target the preview texture was made for. A new one means it has to be made again. */
 			TWeakObjectPtr<UTextureRenderTarget2D> RenderTarget;
-			/** Null when the paint texture is not virtual textured: the render target is then shown directly. */
-			TStrongObjectPtr<UVirtualTextureAdapter> Adapter;
 			TArray<TUniquePtr<IMeshPaintPreviewBinding>> Bindings;
 			/** Source id of the working texture when the whole preview was last drawn. */
 			FGuid ShownSourceId;
@@ -95,11 +91,11 @@ namespace UE::MeshPaintingGpu
 		void RemovePreview(const int32 InPreviewIndex);
 		void FlushTiles(FPreview const& InPreview, TBitArray<> const& InTiles) const;
 		void FlushAll(FPreview const& InPreview) const;
-		void UpdateDummyTexture();
+		void UpdatePlaceholderTexture();
 
 		UE::MeshPaintingCore::FMeshPaintSession& Session;
 		TArray<FPreview> Previews;
-		/** Keeps the mesh paint virtual texture space bound while the painted texture rebuilds after a commit. */
-		TStrongObjectPtr<UTexture> DummyTexture;
+		/** True while this state counts on the placeholder texture of the GPU subsystem, which is while it has previews. */
+		bool bHoldsPlaceholder = false;
 	};
 }

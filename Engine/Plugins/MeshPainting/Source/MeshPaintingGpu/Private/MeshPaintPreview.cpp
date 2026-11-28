@@ -8,11 +8,10 @@
 #include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Math/Box2D.h"
-#include "MeshPaintGpuSession.h"
+#include "MeshPaintGpuSubsystem.h"
 #include "MeshPaintGpuUtils.h"
 #include "MeshPaintPositionSource.h"
 #include "UObject/Package.h"
-#include "VT/MeshPaintVirtualTexture.h"
 #include "VT/VirtualTextureAdapter.h"
 #include "VT/VirtualTextureBuildSettings.h"
 
@@ -96,7 +95,6 @@ namespace UE::MeshPaintingGpu
 		{
 			RemovePreview(Previews.Num() - 1);
 		}
-		DummyTexture.Reset();
 	}
 
 	FMeshPaintPreviewState::FPreview* FMeshPaintPreviewState::FindPreview(UTexture const* InPaintTexture)
@@ -109,9 +107,9 @@ namespace UE::MeshPaintingGpu
 
 	UTexture* FMeshPaintPreviewState::GetPreviewTexture(FPreview const& InPreview) const
 	{
-		if (InPreview.Adapter.IsValid())
+		if (InPreview.WorkingTexture->PreviewAdapter != nullptr)
 		{
-			return InPreview.Adapter.Get();
+			return InPreview.WorkingTexture->PreviewAdapter;
 		}
 		return InPreview.WorkingTexture->RenderTarget.Get();
 	}
@@ -120,7 +118,7 @@ namespace UE::MeshPaintingGpu
 	{
 		UTexture* PaintTexture = InOutPreview.PaintTexture.Get();
 		InOutPreview.RenderTarget = InOutPreview.WorkingTexture->RenderTarget.Get();
-		InOutPreview.Adapter.Reset();
+		InOutPreview.WorkingTexture->PreviewAdapter = nullptr;
 
 		if (PaintTexture != nullptr)
 		{
@@ -142,14 +140,14 @@ namespace UE::MeshPaintingGpu
 			Adapter->TileSize = BuildSettings.TileSize;
 			Adapter->TileBorderSize = BuildSettings.TileBorderSize;
 			Adapter->UpdateResource();
-			InOutPreview.Adapter.Reset(Adapter);
+			InOutPreview.WorkingTexture->PreviewAdapter = Adapter;
 
 			// The flush acquires the adapter's virtual texture. It has to happen before a component uses the adapter, or the
 			// first use would allocate it from the render thread and take over the shared mesh paint page table.
 			FlushAll(InOutPreview);
 		}
 
-		UE_LOGF(LogMeshPaintGpu, Verbose, "Preview of %ls through %ls.", *GetPathNameSafe(PaintTexture), InOutPreview.Adapter.IsValid() ? TEXT("a virtual texture adapter") : TEXT("its render target"));
+		UE_LOGF(LogMeshPaintGpu, Verbose, "Preview of %ls through %ls.", *GetPathNameSafe(PaintTexture), (InOutPreview.WorkingTexture->PreviewAdapter != nullptr) ? TEXT("a virtual texture adapter") : TEXT("its render target"));
 	}
 
 	void FMeshPaintPreviewState::BindComponents(FPreview& InOutPreview)
@@ -185,21 +183,25 @@ namespace UE::MeshPaintingGpu
 		{
 			Binding->Remove();
 		}
-		--Preview.WorkingTexture->HoldCount;
+		// Without the subsystem the editor is shutting down, and the working texture went with it.
+		if (UMeshPaintGpuSubsystem::Get() != nullptr && --Preview.WorkingTexture->HoldCount == 0)
+		{
+			Preview.WorkingTexture->PreviewAdapter = nullptr;
+		}
 		Previews.RemoveAt(InPreviewIndex);
-		UpdateDummyTexture();
+		UpdatePlaceholderTexture();
 	}
 
 	void FMeshPaintPreviewState::FlushTiles(FPreview const& InPreview, TBitArray<> const& InTiles) const
 	{
-		if (!InPreview.Adapter.IsValid())
+		if (InPreview.WorkingTexture->PreviewAdapter == nullptr)
 		{
 			return;
 		}
 
 		const FIntPoint Size = InPreview.WorkingTexture->Size;
 		// The pages of the adapter, as its render resource clamps and aligns the size it was given.
-		const int32 PageSize = FVirtualTextureBuildSettings::ClampAndAlignTileSize(InPreview.Adapter->TileSize);
+		const int32 PageSize = FVirtualTextureBuildSettings::ClampAndAlignTileSize(InPreview.WorkingTexture->PreviewAdapter->TileSize);
 		// The virtual texture system grows each resident page by its border, at the page's mip, before testing it against the
 		// flushed rectangle, and evicts pages of every mip. A page whose border reaches a painted tile is flushed without
 		// growing the rectangle here.
@@ -216,12 +218,12 @@ namespace UE::MeshPaintingGpu
 		const FVector2f InvSize(1.0f / (float)Size.X, 1.0f / (float)Size.Y);
 		for (FIntRect const& Rect : Rects)
 		{
-			InPreview.Adapter->Flush(FBox2f(FVector2f(Rect.Min) * InvSize, FVector2f(Rect.Max) * InvSize));
+			InPreview.WorkingTexture->PreviewAdapter->Flush(FBox2f(FVector2f(Rect.Min) * InvSize, FVector2f(Rect.Max) * InvSize));
 		}
 
 		if (UE_LOG_ACTIVE(LogMeshPaintGpu, Verbose))
 		{
-			const int32 PageBorder = FVirtualTextureBuildSettings::ClampAndAlignTileBorderSize(InPreview.Adapter->TileBorderSize);
+			const int32 PageBorder = FVirtualTextureBuildSettings::ClampAndAlignTileBorderSize(InPreview.WorkingTexture->PreviewAdapter->TileBorderSize);
 			// The floor of the pages re-produced: the pages that hold a painted tile. The rest is the cost of the page borders
 			// and of merging.
 			const int32 NumTilesPerRow = FMath::DivideAndRoundUp(Size.X, GAtlasTileSize);
@@ -246,38 +248,34 @@ namespace UE::MeshPaintingGpu
 
 	void FMeshPaintPreviewState::FlushAll(FPreview const& InPreview) const
 	{
-		if (InPreview.Adapter.IsValid())
+		if (InPreview.WorkingTexture->PreviewAdapter != nullptr)
 		{
-			InPreview.Adapter->Flush(FBox2f(FVector2f(0.0f, 0.0f), FVector2f(1.0f, 1.0f)));
+			InPreview.WorkingTexture->PreviewAdapter->Flush(FBox2f(FVector2f(0.0f, 0.0f), FVector2f(1.0f, 1.0f)));
 		}
 	}
 
-	void FMeshPaintPreviewState::UpdateDummyTexture()
+	void FMeshPaintPreviewState::UpdatePlaceholderTexture()
 	{
-		if (Previews.IsEmpty())
-		{
-			DummyTexture.Reset();
-			return;
-		}
-		if (DummyTexture.IsValid())
+		const bool bNeedsPlaceholder = !Previews.IsEmpty();
+		if (bNeedsPlaceholder == bHoldsPlaceholder)
 		{
 			return;
 		}
+		bHoldsPlaceholder = bNeedsPlaceholder;
 
-		// When the only mesh paint virtual texture of the scene is painted, it is released for a frame or two each time a
-		// commit rebuilds it. With no mesh paint texture left, the shared page table would be unbound and the adapter could
-		// not be sampled. A tiny extra texture keeps the space alive while previews exist.
-		//
-		// It has to be built like a real mesh paint texture. They are all sampled through one page table and one physical
-		// texture, taken from whichever was allocated last. A texture too small to be block compressed is built in another
-		// pixel format and lands in another physical pool: once allocated, it would point that binding at a pool none of
-		// the painted textures are in, and they would all show their fallback color until one of them is rebuilt.
-		const uint32 TextureSize = MeshPaintVirtualTexture::GetAlignedTextureSize(1);
-		const uint32 NumMips = FMath::FloorLog2(TextureSize) + 1;
-		UMeshPaintVirtualTexture* Texture = NewObject<UMeshPaintVirtualTexture>(GetTransientPackage(), NAME_None, RF_Transient);
-		Texture->Source.Init(TextureSize, TextureSize, 1, NumMips, TSF_BGRA8);
-		Texture->UpdateResource();
-		DummyTexture.Reset(Texture);
+		UMeshPaintGpuSubsystem* GpuSubsystem = UMeshPaintGpuSubsystem::Get();
+		if (GpuSubsystem == nullptr)
+		{
+			return;
+		}
+		if (bNeedsPlaceholder)
+		{
+			GpuSubsystem->AcquirePlaceholderTexture();
+		}
+		else
+		{
+			GpuSubsystem->ReleasePlaceholderTexture();
+		}
 	}
 
 	void FMeshPaintPreviewState::Show(FGpuWorkingTexture& InOutWorkingTexture, TBitArray<> const& InTiles)
@@ -295,7 +293,7 @@ namespace UE::MeshPaintingGpu
 			Preview->PaintTexture = PaintTexture;
 			Preview->WorkingTexture = &InOutWorkingTexture;
 			++InOutWorkingTexture.HoldCount;
-			UpdateDummyTexture();
+			UpdatePlaceholderTexture();
 			CreatePreviewTexture(*Preview);
 			Preview->ShownSourceId = InOutWorkingTexture.SourceId;
 		}
@@ -316,7 +314,12 @@ namespace UE::MeshPaintingGpu
 
 	void FMeshPaintPreviewState::Tick()
 	{
-		FMeshPaintGpuSession& GpuSession = FMeshPaintGpuSession::Get();
+		UMeshPaintGpuSubsystem* GpuSubsystem = UMeshPaintGpuSubsystem::Get();
+		if (GpuSubsystem == nullptr)
+		{
+			return;
+		}
+		UMeshPaintGpuSubsystem& GpuSession = *GpuSubsystem;
 		for (int32 PreviewIndex = Previews.Num() - 1; PreviewIndex >= 0; --PreviewIndex)
 		{
 			FPreview& Preview = Previews[PreviewIndex];
@@ -388,6 +391,7 @@ namespace UE::MeshPaintingGpu
 
 	UTexture* FMeshPaintPreviewState::GetPlaceholderTexture() const
 	{
-		return DummyTexture.Get();
+		UMeshPaintGpuSubsystem const* GpuSubsystem = UMeshPaintGpuSubsystem::Get();
+		return (bHoldsPlaceholder && GpuSubsystem != nullptr) ? GpuSubsystem->GetPlaceholderTexture() : nullptr;
 	}
 }

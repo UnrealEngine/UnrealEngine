@@ -12,7 +12,7 @@
 #include "IMeshPaintComponentAdapter.h"
 #include "ImageCore.h"
 #include "MeshPaintBrushMath.h"
-#include "MeshPaintGpuSession.h"
+#include "MeshPaintGpuSubsystem.h"
 #include "MeshPaintGpuShaders.h"
 #include "MeshPaintGpuUtils.h"
 #include "MeshPaintPreview.h"
@@ -362,7 +362,7 @@ namespace UE::MeshPaintingGpu
 			return false;
 		}
 
-		FMeshPaintGpuSession& Session = FMeshPaintGpuSession::Get();
+		UMeshPaintGpuSubsystem& Session = UMeshPaintGpuSubsystem::GetChecked();
 		int32 TextureIndex = Textures.IndexOfByPredicate([PaintTexture](FTexture const& InTexture)
 		{
 			return InTexture.WorkingTexture->Texture.Get() == PaintTexture;
@@ -761,7 +761,7 @@ namespace UE::MeshPaintingGpu
 		// Dabs are culled by tile, so a dab that faces the back of the surface, or that is too far above it, still runs a pass.
 		// Only the texels tell whether it painted.
 		const FIntRect DirtyRect = Private::GetTilesRect(InTexture.DirtyTiles, WorkingTexture.Size);
-		const TArray<FLinearColor> PaintedTexels = FMeshPaintGpuSession::Get().ReadRect(WorkingTexture, DirtyRect);
+		const TArray<FLinearColor> PaintedTexels = UMeshPaintGpuSubsystem::GetChecked().ReadRect(WorkingTexture, DirtyRect);
 		if (PaintedTexels.Num() != DirtyRect.Width() * DirtyRect.Height())
 		{
 			return true;
@@ -810,7 +810,7 @@ namespace UE::MeshPaintingGpu
 		CpuBackend->Commit(FMeshPaintCommitCompletion());
 		CpuTextures.Reset();
 
-		FMeshPaintGpuSession& Session = FMeshPaintGpuSession::Get();
+		UMeshPaintGpuSubsystem& Session = UMeshPaintGpuSubsystem::GetChecked();
 		for (FTexture& Texture : Textures)
 		{
 			FGpuWorkingTexture& WorkingTexture = *Texture.WorkingTexture;
@@ -905,7 +905,7 @@ namespace UE::MeshPaintingGpu
 
 	void FTextureGpuBackend::ReleaseTextures(const bool bInDropPaint)
 	{
-		FMeshPaintGpuSession& Session = FMeshPaintGpuSession::Get();
+		UMeshPaintGpuSubsystem& Session = UMeshPaintGpuSubsystem::GetChecked();
 		for (FTexture& Texture : Textures)
 		{
 			if (Texture.StrokeTextures.IsValid())
@@ -983,7 +983,7 @@ namespace UE::MeshPaintingGpu
 			Surfaces.Add({ Target.Key.Component.Get(), Target.Adapter.Get() });
 		}
 
-		FMeshPaintGpuSession const& Session = FMeshPaintGpuSession::Get();
+		UMeshPaintGpuSubsystem const& Session = UMeshPaintGpuSubsystem::GetChecked();
 		for (int32 LocationIndex = 0; LocationIndex < InLocations.Num(); ++LocationIndex)
 		{
 			FVector const& Location = InLocations[LocationIndex];

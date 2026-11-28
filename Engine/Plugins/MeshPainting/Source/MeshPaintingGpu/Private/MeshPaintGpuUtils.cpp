@@ -4,6 +4,7 @@
 
 #include "Algo/Unique.h"
 #include "Containers/Map.h"
+#include "MeshPaintGpuSubsystem.h"
 #include "Misc/App.h"
 #include "PixelFormat.h"
 #include "RenderingThread.h"
@@ -19,6 +20,12 @@ namespace UE::MeshPaintingGpu
 	bool CanRunGpuBackend()
 	{
 		if (!FApp::CanEverRender() || GUsingNullRHI || GMaxRHIFeatureLevel < ERHIFeatureLevel::SM5)
+		{
+			return false;
+		}
+
+		// The working textures live on the editor subsystem.
+		if (UMeshPaintGpuSubsystem::Get() == nullptr)
 		{
 			return false;
 		}

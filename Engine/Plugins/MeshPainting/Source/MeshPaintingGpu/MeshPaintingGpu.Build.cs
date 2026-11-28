@@ -11,6 +11,7 @@ namespace UnrealBuildTool.Rules
 				new string[] {
 					"Core",
 					"CoreUObject",
+					"EditorSubsystem",
 					"Engine",
 					"ImageCore",
 					"MeshPaintingCore",
