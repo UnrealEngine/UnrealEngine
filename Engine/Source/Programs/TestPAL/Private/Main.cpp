@@ -1937,7 +1937,7 @@ int32 ThreadTraceTest(const TCHAR* CommandLine)
 	return 0;
 }
 
-#if PLATFORM_LINUX
+#if PLATFORM_LINUX || PLATFORM_WINDOWS
 
 namespace TestPAL::StackWalk
 {
@@ -2006,15 +2006,15 @@ FORCENOINLINE int32 Outer()
 
 } // namespace TestPAL::StackWalk
 
-#endif // PLATFORM_LINUX
+#endif // PLATFORM_LINUX || PLATFORM_WINDOWS
 
 int32 StackWalkIgnoreCountTest(const TCHAR* CommandLine)
 {
-	// Only Linux anchors the dump on the caller's own address, which is what makes IgnoreCount mean the same thing
-	// regardless of how many frames the stack walker itself contributes.  The other platforms still count frames, so
-	// what they report depends on whether the compiler left those frames in place, and Mac additionally reports mangled
-	// names for programs.  Asserting either here would be asserting a toolchain, not an IgnoreCount.
-#if PLATFORM_LINUX
+	// Linux anchors the dump on the caller's own address, and Windows keeps every frame it counts in place, which is
+	// what makes IgnoreCount mean the same thing regardless of how the stack walker itself was compiled.  The other
+	// platforms still count frames the compiler is free to remove, and Mac additionally reports mangled names for
+	// programs.  Asserting either here would be asserting a toolchain, not an IgnoreCount.
+#if PLATFORM_LINUX || PLATFORM_WINDOWS
 	FPlatformCrashContext::SetHandler(nullptr);
 	FPlatformMisc::SetGracefulTerminationHandler();
 

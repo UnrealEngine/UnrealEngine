@@ -281,7 +281,7 @@ struct FGenericPlatformStackWalk
 	 * @param   Flags				Used to pass additional information (see StackWalkFlags)
 	 * @param	Context				Optional thread context information
 	 */ 
-	static CORE_API void StackWalkAndDumpEx( ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, int32 IgnoreCount, uint32 Flags, void* Context = nullptr );
+	CORE_API FORCENOINLINE static void StackWalkAndDumpEx( ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, int32 IgnoreCount, uint32 Flags, void* Context = nullptr );  // FORCENOINLINE so it can be counted during StackTrace
 	/**
 	 * Walks the stack and appends the human readable string to the passed in one.
 	 * @warning: The code assumes that HumanReadableString is large enough to contain the information.

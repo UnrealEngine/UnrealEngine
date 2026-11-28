@@ -230,8 +230,22 @@ void FGenericPlatformStackWalk::StackWalkAndDump( ANSICHAR* HumanReadableString,
 
 void FGenericPlatformStackWalk::StackWalkAndDumpEx(ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, int32 IgnoreCount, uint32 Flags, void* Context)
 {
+	// If the callstack is for the executing thread, ignore this function
+	if (Context == nullptr)
+	{
+		IgnoreCount++;
+	}
 	// generic implementation ignores extra flags
-	return FPlatformStackWalk::StackWalkAndDump(HumanReadableString, HumanReadableStringSize, IgnoreCount, Context);
+	FPlatformStackWalk::StackWalkAndDump(HumanReadableString, HumanReadableStringSize, IgnoreCount, Context);
+	// If we incremented IgnoreCount, make sure we have instructions after StackWalkAndDump so the compiler
+	// can not remove this function from the callstack using Tail Call Elimination. This is only a read as,
+	// unlike the platform implementations, nothing here prevents multiple threads from walking their stack at once.
+	if (Context == nullptr)
+	{
+		static volatile int32 ForceCompilerToReturnHere = 0;
+		const int32 Unused = ForceCompilerToReturnHere;
+		(void)Unused;
+	}
 }
 
 void FGenericPlatformStackWalk::StackWalkAndDumpEx(ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, const void* ProgramCounter, uint32 Flags, void* Context)
