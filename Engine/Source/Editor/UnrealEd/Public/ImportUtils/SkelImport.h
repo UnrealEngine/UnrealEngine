@@ -7,6 +7,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Streaming/NoRefStreamingLODBias.h"
 #include "Containers/IndirectArray.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "ReferenceSkeleton.h"
@@ -54,14 +55,14 @@ struct FStreamableRenderAssetData
 	void Save(const USkeletalMesh* SkeletalMesh)
 	{
 		NumCinematicMipLevels = SkeletalMesh->NumCinematicMipLevels;
-		NoRefStreamingLODBias = SkeletalMesh->GetNoRefStreamingLODBias();
+		NoRefStreamingLODBias = SkeletalMesh->GetPartial<FNoRefStreamingLODBias>().Get();
 		NeverStream = SkeletalMesh->NeverStream;
 		bGlobalForceMipLevelsToBeResident = SkeletalMesh->bGlobalForceMipLevelsToBeResident;
 	}
 	void Restore(USkeletalMesh* SkeletalMesh) const
 	{
 		SkeletalMesh->NumCinematicMipLevels = NumCinematicMipLevels;
-		SkeletalMesh->SetNoRefStreamingLODBias(NoRefStreamingLODBias);
+		SkeletalMesh->GetPartial<FNoRefStreamingLODBias>().Set(NoRefStreamingLODBias);
 		SkeletalMesh->NeverStream = NeverStream;
 		SkeletalMesh->bGlobalForceMipLevelsToBeResident = bGlobalForceMipLevelsToBeResident;
 	}

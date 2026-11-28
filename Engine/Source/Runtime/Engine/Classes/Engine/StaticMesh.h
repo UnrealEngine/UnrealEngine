@@ -19,6 +19,7 @@
 #include "Interfaces/Interface_AsyncCompilation.h"
 #include "MeshUVChannelInfo.h"
 #include "Engine/StreamableRenderAsset.h"
+#include "Engine/TextureStreamingTypes.h"
 #include "Tasks/Task.h"
 #include "Templates/UniquePtr.h"
 #include "StaticMeshSourceData.h"

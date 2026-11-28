@@ -10,6 +10,7 @@ TextureStreamingHelpers.h: Definitions of classes used for texture streaming.
 #include "Stats/Stats.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/MemStack.h"
+#include "RenderAssetUpdate.h"
 #include "Engine/TextureDefines.h"
 #include "Streaming/RenderAssetStreamingStats.h"
 #include "ProfilingDebugging/CsvProfilerConfig.h"
@@ -39,7 +40,6 @@ DECLARE_CYCLE_STAT_EXTERN(TEXT("UpdateStreamingState Time"), STAT_UpdateStreamin
 DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Streaming Volumes"),STAT_VolumeStreamingChecks,STATGROUP_StreamingDetails, );
 
 
-DECLARE_LOG_CATEGORY_EXTERN(LogContentStreaming, Log, All);
 
 extern float GLightmapStreamingFactor;
 extern float GShadowmapStreamingFactor;

@@ -7,11 +7,12 @@ RenderAssetUpdate.cpp: Base class of helpers to stream in and out texture/mesh L
 #include "RenderAssetUpdate.h"
 #include "Engine/StreamableRenderAsset.h"
 #include "RenderingThread.h"
-#include "Streaming/TextureStreamingHelpers.h"
 #include "UObject/UObjectIterator.h"
 #include "HAL/LowLevelMemStats.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "UObject/Package.h"
+
+DEFINE_LOG_CATEGORY(LogContentStreaming);
 
 float GStreamingFlushTimeOut = 3.00f;
 static FAutoConsoleVariableRef CVarStreamingFlushTimeOut(
@@ -27,7 +28,7 @@ static TAutoConsoleVariable<int32> CVarStreamingStressTestExtraAsyncLatency(
 	TEXT("An extra latency in milliseconds for each async task when doing the stress test."),
 	ECVF_Cheat);
 
-ENGINE_API bool GEnableAssetUpdateAbandons = false;
+bool GEnableAssetUpdateAbandons = false;
 static FAutoConsoleVariableRef CVarEnableAssetUpdateAbandons(
 	TEXT("r.Streaming.EnableAssetUpdateAbandons"),
 	GEnableAssetUpdateAbandons,

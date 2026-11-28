@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Engine/SkeletalMeshLODSettings.h"
+#include "Streaming/NoRefStreamingLODBias.h"
 #include "Engine/DataAsset.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetCommon.h"
@@ -211,7 +212,7 @@ int32 USkeletalMeshLODSettings::SetLODSettingsToMesh(USkeletalMesh* InMesh) cons
 		InMesh->SetMinLod(MinLod);
 		InMesh->SetQualityLevelMinLod(MinQualityLevelLod);
 		InMesh->SetDisableBelowMinLodStripping(DisableBelowMinLodStripping);
-		InMesh->SetNoRefStreamingLODBias(NoRefStreamingLODBias);
+		InMesh->GetPartial<FNoRefStreamingLODBias>().Set(NoRefStreamingLODBias);
 #if WITH_EDITORONLY_DATA
 		InMesh->SetOverrideLODStreamingSettings(bOverrideLODStreamingSettings);
 		InMesh->SetSupportLODStreaming(bSupportLODStreaming);
@@ -239,7 +240,7 @@ int32 USkeletalMeshLODSettings::SetLODSettingsFromMesh(USkeletalMesh* InMesh)
 		MinLod = InMesh->GetMinLod();
 		MinQualityLevelLod = InMesh->GetQualityLevelMinLod();
 		DisableBelowMinLodStripping = InMesh->GetDisableBelowMinLodStripping();
-		NoRefStreamingLODBias = InMesh->GetNoRefStreamingLODBias();
+		NoRefStreamingLODBias = InMesh->GetPartial<FNoRefStreamingLODBias>().Get();
 #if WITH_EDITORONLY_DATA
 		bOverrideLODStreamingSettings = InMesh->GetOverrideLODStreamingSettings();
 		bSupportLODStreaming = InMesh->GetSupportLODStreaming();

@@ -15,6 +15,8 @@
 #include "Engine/TextureDefines.h"
 #include "MaterialValueType.h"
 #include "Engine/StreamableRenderAsset.h"
+#include "Engine/TextureStreamingTypes.h"
+#include "PerQualityLevelProperties.h"
 #include "UObject/PerPlatformProperties.h"
 #include "ImageCore.h"
 #if WITH_EDITORONLY_DATA

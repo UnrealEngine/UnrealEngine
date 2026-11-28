@@ -8,6 +8,8 @@
 #include "Engine/AssetUserData.h"
 #include "Interface_AssetUserData.generated.h"
 
+#define UE_API ENGINECORE_API
+
 template <typename T> class TSubclassOf;
 
 class UAssetUserData;
@@ -23,7 +25,7 @@ class IInterface_AssetUserData
 {
 	GENERATED_IINTERFACE_BODY()
 
-	ENGINE_API virtual void AddAssetUserData(UAssetUserData* InUserData);
+	UE_API virtual void AddAssetUserData(UAssetUserData* InUserData);
 	
 	/**
 	* Returns an instance of the provided AssetUserData class if it's contained in the target asset.
@@ -33,7 +35,7 @@ class IInterface_AssetUserData
 	* @return	The instance of the UAssetUserData class contained, or null if it doesn't exist
 	*/
 	UFUNCTION(BlueprintCallable, Category=AssetUserData, meta=(DeterminesOutputType="InUserDataClass"))
-	ENGINE_API virtual UAssetUserData* GetAssetUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass);
+	UE_API virtual UAssetUserData* GetAssetUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass);
 
 	/**
 	* Checks whether or not an instance of the provided AssetUserData class is contained.
@@ -43,7 +45,7 @@ class IInterface_AssetUserData
 	* @return	Whether or not an instance of InUserDataClass was found
 	*/
 	UFUNCTION(BlueprintCallable, Category=AssetUserData)
-	ENGINE_API virtual bool HasAssetUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass);
+	UE_API virtual bool HasAssetUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass);
 
 	/**
 	* Creates and adds an instance of the provided AssetUserData class to the target asset.
@@ -53,9 +55,9 @@ class IInterface_AssetUserData
 	* @return	Whether or not an instance of InUserDataClass was succesfully added
 	*/
 	UFUNCTION(BlueprintCallable, Category=AssetUserData)
-	ENGINE_API virtual bool AddAssetUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass);
+	UE_API virtual bool AddAssetUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass);
 
-	ENGINE_API virtual const TArray<UAssetUserData*>* GetAssetUserDataArray() const;
+	UE_API virtual const TArray<UAssetUserData*>* GetAssetUserDataArray() const;
 
 	template<typename T>
 	T* GetAssetUserData()
@@ -75,13 +77,14 @@ class IInterface_AssetUserData
 		return HasAssetUserDataOfClass(T::StaticClass());
 	}
 
-	ENGINE_API virtual void RemoveUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass);
+	UE_API virtual void RemoveUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass);
 
 #if WITH_EDITOR
 protected:
 	/** Iterates all UAssetUserData subclass CDOs and adds instances for any that report IsDefaultDataForAsset. */
-	ENGINE_API void AddDefaultAssetUserData();
+	UE_API void AddDefaultAssetUserData();
 #endif
 
 };
 
+#undef UE_API

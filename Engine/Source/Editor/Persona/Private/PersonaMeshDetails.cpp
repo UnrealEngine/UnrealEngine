@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PersonaMeshDetails.h"
+#include "Streaming/NoRefStreamingLODBias.h"
 #include "PersonaUtils.h"
 #include "StaticMeshResources.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -3600,7 +3601,7 @@ void FPersonaMeshDetails::CustomizeLODSettingsCategories(IDetailLayoutBuilder& D
 		.Text(LOCTEXT("NoRefStreamingLODBias", "NoRef Streaming LOD Bias"))
 	]
 	.ValueContent()
-	.MinDesiredWidth(float(SkelMesh->GetNoRefStreamingLODBias().PerQuality.Num() + 1) * 125.f)
+	.MinDesiredWidth(float(SkelMesh->GetPartial<FNoRefStreamingLODBias>().Get().PerQuality.Num() + 1) * 125.f)
 	.MaxDesiredWidth(float((int32)EPerQualityLevels::Num + 1) * 125.f)
 	[
 		SNew(SPerQualityLevelPropertiesWidget)
@@ -3879,7 +3880,7 @@ void FPersonaMeshDetails::OnNoRefStreamingLODBiasChanged(int32 NewValue, FName Q
 	{
 		FSkinnedMeshComponentRecreateRenderStateContext ReregisterContext(SkelMesh);
 		NewValue = FMath::Clamp<int32>(NewValue, -1, SkelMesh->GetLODNum() - 1);
-		FPerQualityLevelInt NoRefStreamingLODBias = SkelMesh->GetNoRefStreamingLODBias();
+		FPerQualityLevelInt NoRefStreamingLODBias = SkelMesh->GetPartial<FNoRefStreamingLODBias>().Get();
 		int32 QLKey = QualityLevelProperty::FNameToQualityLevel(QualityLevel);
 		if (QualityLevel == NAME_None || QLKey == INDEX_NONE)
 		{
@@ -3893,7 +3894,7 @@ void FPersonaMeshDetails::OnNoRefStreamingLODBiasChanged(int32 NewValue, FName Q
 				*ValuePtr = NewValue;
 			}
 		}
-		SkelMesh->SetNoRefStreamingLODBias(MoveTemp(NoRefStreamingLODBias));
+		SkelMesh->GetPartial<FNoRefStreamingLODBias>().Set(MoveTemp(NoRefStreamingLODBias));
 		SkelMesh->Modify();
 	}
 	RequestLayoutUpdate();
@@ -3914,8 +3915,8 @@ int32 FPersonaMeshDetails::GetNoRefStreamingLODBias(FName QualityLevel) const
 	}
 
 	int32 QLKey = QualityLevelProperty::FNameToQualityLevel(QualityLevel);
-	const int32* ValuePtr = (QualityLevel == NAME_None) ? nullptr : SkelMesh->GetNoRefStreamingLODBias().PerQuality.Find(QLKey);
-	return (ValuePtr != nullptr) ? *ValuePtr : SkelMesh->GetNoRefStreamingLODBias().Default;
+	const int32* ValuePtr = (QualityLevel == NAME_None) ? nullptr : SkelMesh->GetPartial<FNoRefStreamingLODBias>().Get().PerQuality.Find(QLKey);
+	return (ValuePtr != nullptr) ? *ValuePtr : SkelMesh->GetPartial<FNoRefStreamingLODBias>().Get().Default;
 }
 
 TSharedRef<SWidget> FPersonaMeshDetails::GetNoRefStreamingLODBiasWidget(FName QualityLevelName) const
@@ -3938,12 +3939,12 @@ bool FPersonaMeshDetails::AddNoRefStreamingLODBiasOverride(FName QualityLevelNam
 	check(SkelMesh);
 	SkelMesh->Modify();
 	int32 QLKey = QualityLevelProperty::FNameToQualityLevel(QualityLevelName);
-	if (SkelMesh->GetNoRefStreamingLODBias().PerQuality.Find(QLKey) == nullptr)
+	if (SkelMesh->GetPartial<FNoRefStreamingLODBias>().Get().PerQuality.Find(QLKey) == nullptr)
 	{
-		FPerQualityLevelInt NoRefStreamingLODBias = SkelMesh->GetNoRefStreamingLODBias();
+		FPerQualityLevelInt NoRefStreamingLODBias = SkelMesh->GetPartial<FNoRefStreamingLODBias>().Get();
 		int32 Value = NoRefStreamingLODBias.Default;
 		NoRefStreamingLODBias.PerQuality.Add(QLKey, Value);
-		SkelMesh->SetNoRefStreamingLODBias(MoveTemp(NoRefStreamingLODBias));
+		SkelMesh->GetPartial<FNoRefStreamingLODBias>().Set(MoveTemp(NoRefStreamingLODBias));
 		OnNoRefStreamingLODBiasChanged(Value, QualityLevelName);
 		return true;
 	}
@@ -3957,12 +3958,12 @@ bool FPersonaMeshDetails::RemoveNoRefStreamingLODBiasOverride(FName QualityLevel
 	check(SkelMesh);
 	SkelMesh->Modify();
 
-	FPerQualityLevelInt NoRefStreamingLODBias = SkelMesh->GetNoRefStreamingLODBias();
+	FPerQualityLevelInt NoRefStreamingLODBias = SkelMesh->GetPartial<FNoRefStreamingLODBias>().Get();
 	int32 QL = QualityLevelProperty::FNameToQualityLevel(QualityLevelName);
 	if (QL != INDEX_NONE && NoRefStreamingLODBias.PerQuality.Remove(QL) != 0)
 	{
 		int32 Value = NoRefStreamingLODBias.Default;
-		SkelMesh->SetNoRefStreamingLODBias(MoveTemp(NoRefStreamingLODBias));
+		SkelMesh->GetPartial<FNoRefStreamingLODBias>().Set(MoveTemp(NoRefStreamingLODBias));
 		OnNoRefStreamingLODBiasChanged(Value, QualityLevelName);
 		return true;
 	}
@@ -3979,7 +3980,7 @@ TArray<FName> FPersonaMeshDetails::GetNoRefStreamingLODBiasOverrideNames() const
 		return OverrideNames;
 	}
 	
-	for (const TPair<int32, int32>& Pair : SkelMesh->GetNoRefStreamingLODBias().PerQuality)
+	for (const TPair<int32, int32>& Pair : SkelMesh->GetPartial<FNoRefStreamingLODBias>().Get().PerQuality)
 	{
 		OverrideNames.Add(QualityLevelProperty::QualityLevelToFName(Pair.Key));
 	}

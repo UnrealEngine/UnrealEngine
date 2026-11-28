@@ -9,6 +9,8 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "Engine/StreamableRenderAsset.h"
+#include "Engine/TextureStreamingTypes.h"
+#include "PerQualityLevelProperties.h"
 #include "Interfaces/Interface_AsyncCompilation.h"
 #include "ReferenceSkeleton.h"
 #include "UObject/PerPlatformProperties.h"

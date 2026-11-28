@@ -9,9 +9,15 @@ public class EngineCore : ModuleRules
 	{
 		PublicDependencyModuleNames.AddRange([
 			"Core",
+			"CoreUObject",
 			"RHI",
 			"RenderCore",
 			"RenderScene",
+		]);
+
+		PrivateDependencyModuleNames.AddRange([
+			"ImageCore",
+			"TraceLog",
 		]);
 	}
 }

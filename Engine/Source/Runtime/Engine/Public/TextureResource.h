@@ -18,6 +18,7 @@
 #include "Serialization/BulkData.h"
 #include "Serialization/DerivedData.h"
 #include "Engine/TextureDefines.h"
+#include "Textures/TextureResource.h"
 #include "UnrealClient.h"
 #include "Templates/UniquePtr.h"
 #include "VirtualTexturing.h"
@@ -33,6 +34,12 @@ class FTexture3DResource;
 class FTexture2DArrayResource;
 class FVirtualTexture2DResource;
 struct IPooledRenderTarget;
+
+#if STATS
+/** The Stat_ FName corresponding to each TEXTUREGROUP */
+extern FName GTextureGroupStatFNames[TEXTUREGROUP_MAX];
+#endif
+
 enum class EVTProducerPriority : uint8;
 
 /** Maximum number of slices in texture source art. */
@@ -88,103 +95,6 @@ struct FTexture2DMipMap
 	/** Place mip-map data in the derived data cache associated with the provided key. */
 	int64 StoreInDerivedDataCache(FStringView Key, FStringView Name, bool bReplaceExisting);
 #endif // #if WITH_EDITORONLY_DATA
-};
-
-/** 
- * The rendering resource which represents a texture.
- */
-class FTextureResource : public FTexture
-{
-public:
-
-	FTextureResource() {}
-	virtual ~FTextureResource() = default;
-
-	/**
-	* Returns true if the resource is proxying another one.
-	*/
-	virtual bool IsProxy() const { return false; }
-
-	// Dynamic cast methods.
-	virtual FTexture2DResource* GetTexture2DResource() { return nullptr; }
-	virtual FTexture3DResource* GetTexture3DResource() { return nullptr; }
-	virtual FTexture2DArrayResource* GetTexture2DArrayResource() { return nullptr; }
-	virtual FStreamableTextureResource* GetStreamableTextureResource() { return nullptr; }
-	virtual FVirtualTexture2DResource* GetVirtualTexture2DResource() { return nullptr; }
-	// Dynamic cast methods (const).
-	virtual const FTexture2DResource* GetTexture2DResource() const { return nullptr; }
-	virtual const FTexture3DResource* GetTexture3DResource() const { return nullptr; }
-	virtual const FTexture2DArrayResource* GetTexture2DArrayResource() const { return nullptr; }
-	virtual const FStreamableTextureResource* GetStreamableTextureResource() const { return nullptr; }
-	virtual const FVirtualTexture2DResource* GetVirtualTexture2DResource() const { return nullptr; }
-
-	// Current mip count. We use "current" to specify that it is not computed from SizeX() which is the size when fully streamed in.
-	inline int32 GetCurrentMipCount() const
-	{
-		return TextureRHI.IsValid() ? TextureRHI->GetNumMips() : 0;
-	}
-
-	inline bool IsTextureRHIPartiallyResident() const
-	{
-		return TextureRHI.IsValid() && !!(TextureRHI->GetFlags() & TexCreate_Virtual);
-	}
-
-	inline FRHITexture* GetTexture2DRHI() const
-	{
-		return TextureRHI.IsValid() ? TextureRHI->GetTexture2D() : nullptr;
-	}
-
-	inline FRHITexture* GetTexture3DRHI() const
-	{
-		return TextureRHI.IsValid() ? TextureRHI->GetTexture3D() : nullptr;
-	}
-
-	inline FRHITexture* GetTexture2DArrayRHI() const
-	{
-		return TextureRHI.IsValid() ? TextureRHI->GetTexture2DArray() : nullptr;
-	}
-
-	void SetTextureReference(FRHITextureReference* TextureReference)
-	{
-		TextureReferenceRHI = TextureReference;
-	}
-
-	/**
-	 * For a resource created before RHI initialization, when the owner's texture reference has no RHI object yet:
-	 * InitRHI picks the reference up from here once it does.
-	 */
-	void SetPendingTextureReference(const FTextureReference* InTextureReference)
-	{
-		PendingTextureReference = InTextureReference;
-	}
-
-	FRHITextureReference* GetTextureReference() const
-	{
-		return TextureReferenceRHI;
-	}
-
-#if STATS
-	/* The Stat_ FName corresponding to each TEXTUREGROUP */
-	static FName TextureGroupStatFNames[TEXTUREGROUP_MAX];
-#endif
-
-protected :
-	// A FRHITextureReference to update whenever the FTexture::TextureRHI changes.
-	// It allows to prevent dereferencing the UAsset pointers when updating a texture resource.
-	FTextureReferenceRHIRef TextureReferenceRHI;
-
-	/** Takes the owner's texture reference RHI object if the resource was created before it existed. Call from InitRHI. */
-	void ResolvePendingTextureReference()
-	{
-		if (!TextureReferenceRHI.IsValid() && PendingTextureReference)
-		{
-			TextureReferenceRHI = PendingTextureReference->TextureReferenceRHI;
-		}
-		PendingTextureReference = nullptr;
-	}
-
-private:
-	const FTextureReference* PendingTextureReference = nullptr;
 };
 
 class FVirtualTexture2DResource : public FTextureResource

@@ -10,6 +10,7 @@
 #include "HAL/IConsoleManager.h"
 #include "RHIDefinitions.h"
 #include "SceneTypes.h"
+#include "Engine/StreamableRenderAsset.h"
 #include "TextureStreamingTypes.generated.h"
 
 class IMaterial;
@@ -287,18 +288,6 @@ public:
 	EMaterialQualityLevel::Type GetQualityLevel() { return QualityLevel; }
 	ERHIFeatureLevel::Type GetFeatureLevel() { return FeatureLevel; }
 };
-
-enum class ELODStreamingCallbackResult
-{
-	Success,
-	TimedOut,
-	AssetRemoved,
-	ComponentRemoved,
-	StreamingDisabled,
-	NotImplemented
-};
-
-typedef TFunction<void(IPrimitiveComponent*, UStreamableRenderAsset*, ELODStreamingCallbackResult)> FLODStreamingCallback;
 
 /**
  * A Map that gives the (smallest) texture coordinate scale used when sampling each texture register of a shader.

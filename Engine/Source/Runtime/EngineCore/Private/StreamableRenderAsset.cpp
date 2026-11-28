@@ -1,28 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Engine/StreamableRenderAsset.h"
-#include "Components/PrimitiveComponent.h"
 #include "Containers/Ticker.h"
-#include "ContentStreaming.h"
 #include "RenderAssetUpdate.h"
 #include "RenderingThread.h"
-#include "Streaming/SimpleStreamableAssetManager.h"
+#include "Streaming/RenderAssetStreamingHost.h"
 #include "AutoRTFM.h"
 #include "Misc/App.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StreamableRenderAsset)
-
-const TCHAR* GNoRefBiasQualityLevelCVarName = TEXT("r.Streaming.NoRefLODBiasQualityLevel");
-const TCHAR* GNoRefBiasQualityLevelScalabilitySection = TEXT("ViewDistanceQuality");
-static int32 GNoRefBiasQualityLevel = -1;
-static FAutoConsoleVariableRef CVarNoRefBiasQualityLevel(
-	GNoRefBiasQualityLevelCVarName,
-	GNoRefBiasQualityLevel,
-	TEXT("The quality level for the no-ref mesh streaming LOD bias"),
-	ECVF_Scalability);
-
 
 const TCHAR* GUseStreamableManagerIsFullyStreamedInCVarName = TEXT("r.Streaming.UseStreamableManagerIsFullyStreamedIn");
 static bool GUseStreamableManagerIsFullyStreamedIn = true;
@@ -39,22 +27,24 @@ namespace StreamableRenderAsset
 #endif
 }
 
-extern bool TrackRenderAssetEvent(struct FStreamingRenderAsset* StreamingRenderAsset, UStreamableRenderAsset* RenderAsset, bool bForceMipLevelsToBeResident, const FRenderAssetStreamingManager* Manager);
+static IRenderAssetStreamingHost* GRenderAssetStreamingHost;
+
+void UStreamableRenderAsset::SetStreamingHost(IRenderAssetStreamingHost* Host)
+{
+	GRenderAssetStreamingHost = Host;
+}
 
 UStreamableRenderAsset::UStreamableRenderAsset(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 	check(sizeof(FStreamableRenderResourceState) == sizeof(uint64));
 
-	if (FSimpleStreamableAssetManager::IsEnabled())
+	if (GRenderAssetStreamingHost)
 	{
 		// Pre-publish: no other thread has a reference to this asset yet, so ordering is trivial.
 		// The wrapper's operator= performs a release-store (default), which is more than enough.
-		SSAMAssetHandle = FSimpleStreamableAssetManager::AllocateAssetHandle();
+		SSAMAssetHandle = GRenderAssetStreamingHost->AllocateHandle();
 	}
-
-	SetNoRefStreamingLODBias(-1);
-	NoRefStreamingLODBias.SetQualityLevelCVarForCooking(GNoRefBiasQualityLevelCVarName, GNoRefBiasQualityLevelScalabilitySection);
 }
 
 UStreamableRenderAsset::~UStreamableRenderAsset() = default;
@@ -118,14 +108,6 @@ void UStreamableRenderAsset::RemoveMipLevelChangeCallback(IPrimitiveComponent* C
 			MipChangeCallbacks[Idx].CallbackDone(Component, this, ELODStreamingCallbackResult::ComponentRemoved);
 			MipChangeCallbacks.RemoveAtSwap(Idx--);
 		}
-	}
-}
-
-void UStreamableRenderAsset::RemoveMipLevelChangeCallback(UPrimitiveComponent* Component)
-{
-	if (Component)
-	{
-		RemoveMipLevelChangeCallback(Component->GetPrimitiveComponentInterface());
 	}
 }
 
@@ -358,11 +340,11 @@ void UStreamableRenderAsset::LinkStreaming()
 {
 	// Note that this must be called after InitResource() otherwise IsStreamable will always be false.
 	EStreamableRenderAssetType RenderAssetType = GetRenderAssetType();
-	if (!IsTemplate() && RenderResourceSupportsStreaming() && IStreamingManager::Get().IsRenderAssetStreamingEnabled(RenderAssetType))
+	if (!IsTemplate() && RenderResourceSupportsStreaming() && GRenderAssetStreamingHost && GRenderAssetStreamingHost->IsStreamingEnabled(RenderAssetType))
 	{
 		if (StreamingIndex == INDEX_NONE)
 		{
-			IStreamingManager::Get().GetRenderAssetStreamingManager().AddStreamingRenderAsset(this);
+			GRenderAssetStreamingHost->Link(this);
 		}
 	}
 	else
@@ -375,7 +357,7 @@ void UStreamableRenderAsset::UnlinkStreaming()
 {
 	if (StreamingIndex != INDEX_NONE)
 	{
-		IStreamingManager::Get().GetRenderAssetStreamingManager().RemoveStreamingRenderAsset(this);
+		GRenderAssetStreamingHost->Unlink(this);
 
 		// Reset the timer effect from SetForceMipLevelsToBeResident()
 		ForceMipLevelsToBeResidentTimestamp = 0;
@@ -405,17 +387,17 @@ bool UStreamableRenderAsset::IsFullyStreamedIn()
 	if (Package
 		&& Package->bIsCookedForEditor
 		&& CachedSRRState.NumNonOptionalLODs < CachedSRRState.MaxNumLODs
-		&& IStreamingManager::Get().IsRenderAssetStreamingEnabled(EStreamableRenderAssetType::None))
+		&& GRenderAssetStreamingHost && GRenderAssetStreamingHost->IsStreamingEnabled(EStreamableRenderAssetType::None))
 	{
-		return IStreamingManager::Get().GetRenderAssetStreamingManager().IsFullyStreamedIn(this);
+		return GRenderAssetStreamingHost->IsFullyStreamedIn(this);
 	}
 #else
 	// In a non-editor build, use IRenderAssetStreamingManager::IsFullyStreamedIn if r.Streaming.UseStreamableManagerIsFullyStreamedIn is true.
 	// This will ensure that a forcing a texture to fully stream in will always allow this test to be valid, excluding optional mips.
 	if (GUseStreamableManagerIsFullyStreamedIn
-		&& IStreamingManager::Get().IsRenderAssetStreamingEnabled(EStreamableRenderAssetType::None))
+		&& GRenderAssetStreamingHost && GRenderAssetStreamingHost->IsStreamingEnabled(EStreamableRenderAssetType::None))
 	{
-		return IStreamingManager::Get().GetRenderAssetStreamingManager().IsFullyStreamedIn(this);
+		return GRenderAssetStreamingHost->IsFullyStreamedIn(this);
 	}
 #endif
 
@@ -463,7 +445,7 @@ void UStreamableRenderAsset::WaitForStreaming(ETickStreamingFlags Flags)
 	if (IsStreamable())
 	{
 		// Update the streamer state for this asset and execute new requests if needed. For example force loading to all LODs.
-		IStreamingManager::Get().GetRenderAssetStreamingManager().UpdateIndividualRenderAsset(this);
+		GRenderAssetStreamingHost->Update(this);
 		// Wait for any action to complete.
 		WaitForPendingInitOrStreaming(Flags);
 	}
@@ -479,11 +461,11 @@ void UStreamableRenderAsset::BeginDestroy()
 	// Safely unlink the asset from list of streamable.
 	UnlinkStreaming();
 
-	// Remove from the list of tracked assets if necessary
-	TrackRenderAssetEvent(nullptr, this, false, nullptr);
-
-	if (FSimpleStreamableAssetManager::IsEnabled())
+	if (GRenderAssetStreamingHost)
 	{
+		// Remove from the list of tracked assets if necessary
+		GRenderAssetStreamingHost->Untrack(this);
+
 		// Atomically capture-and-clear the SSAM handle and queue it for release. With SSAM
 		// enabled the handle is always valid here: the ctor allocates one, and UnregisterAsset
 		// preserves the "alive asset has a valid handle" invariant by swapping in a fresh
@@ -504,7 +486,7 @@ void UStreamableRenderAsset::BeginDestroy()
 
 		AutoRTFM::OnCommit([Captured]
 		{
-			FSimpleStreamableAssetManager::QueueRegisteredAssetHandleRelease(Captured);
+			GRenderAssetStreamingHost->ReleaseHandle(Captured);
 		});
 	}
 }
@@ -519,9 +501,9 @@ bool UStreamableRenderAsset::IsReadyForFinishDestroy()
 	if (PendingUpdate)
 	{
 		bool bCanBeReleased = false;
-		if (GEnableAssetUpdateAbandons && PendingUpdate->CanAbandon())
+		if (GEnableAssetUpdateAbandons && GRenderAssetStreamingHost && PendingUpdate->CanAbandon())
 		{
-			IStreamingManager::Get().GetRenderAssetStreamingManager().OnRenderAssetUpdateAbandoned(this, PendingUpdate);
+			GRenderAssetStreamingHost->OnUpdateAbandoned(this, PendingUpdate);
 			bCanBeReleased = true;
 		}
 		else if(FRenderAssetUpdateHelper::TickRenderAssetUpdateForGarbageCollection(PendingUpdate))
@@ -538,8 +520,4 @@ bool UStreamableRenderAsset::IsReadyForFinishDestroy()
 	return !PendingUpdate.IsValid();
 }
 
-int32 UStreamableRenderAsset::GetCurrentNoRefStreamingLODBias() const
-{
-	return GetNoRefStreamingLODBias().GetValue(GNoRefBiasQualityLevel);
-}
 

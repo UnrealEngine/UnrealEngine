@@ -13,6 +13,8 @@
 #include "TextureDefines.generated.h"
 #endif // WITH_ENGINE
 
+#define UE_API ENGINECORE_API
+
 enum EPixelFormat : uint8;
 
 /**
@@ -383,7 +385,7 @@ struct FTextureSourceFormatInfo
 	int32 NumComponents;
 	int32 BytesPerPixel;
 };
-extern ENGINE_API FTextureSourceFormatInfo GTextureSourceFormats[TSF_MAX];		// Maps members of ETextureSourceFormat to a FTextureSourceFormatInfo describing the format.
+extern UE_API FTextureSourceFormatInfo GTextureSourceFormats[TSF_MAX];		// Maps members of ETextureSourceFormat to a FTextureSourceFormatInfo describing the format.
 
 // This needs to be mirrored in EditorFactories.cpp.
 // TC_EncodedReflectionCapture is no longer used and could be deleted
@@ -589,3 +591,4 @@ inline bool ShouldUseGreyScaleEditorVisualization(TextureCompressionSettings Com
 } // TextureDefines
 } // UE
 
+#undef UE_API

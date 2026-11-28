@@ -72,7 +72,6 @@ DECLARE_MEMORY_STAT_POOL(TEXT("Mesh LOD Bytes Evicted"), STAT_StreamingOverview1
 
 DEFINE_STAT(STAT_RenderAssetStreaming_GameThreadUpdateTime);
 
-DEFINE_LOG_CATEGORY(LogContentStreaming);
 
 int32 FRenderAssetStreamingSettings::ExtraIOLatency = 0;
 int32 FRenderAssetStreamingSettings::ExtraIOLatencyRayTracing = 0;

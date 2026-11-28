@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StaticMeshEditorTools.h"
+#include "Streaming/NoRefStreamingLODBias.h"
 #include "Framework/Commands/UIAction.h"
 #include "Textures/SlateIcon.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -3728,7 +3729,7 @@ void FLevelOfDetailSettingsLayout::AddToDetailsPanel( IDetailLayoutBuilder& Deta
 			.Text(LOCTEXT("NoRefStreamingLODBias", "NoRef Streaming LOD Bias"))
 		]
 		.ValueContent()
-		.MinDesiredWidth(float(StaticMesh->GetNoRefStreamingLODBias().PerQuality.Num() + 1) * 125.f)
+		.MinDesiredWidth(float(StaticMesh->GetPartial<FNoRefStreamingLODBias>().Get().PerQuality.Num() + 1) * 125.f)
 		.MaxDesiredWidth(float((int32)EPerQualityLevels::Num + 1) * 125.f)
 		[
 			SNew(SPerQualityLevelPropertiesWidget)
@@ -4896,7 +4897,7 @@ void FLevelOfDetailSettingsLayout::OnNoRefStreamingLODBiasChanged(int32 NewValue
 	{
 		FStaticMeshComponentRecreateRenderStateContext ReregisterContext(StaticMesh, false);
 		NewValue = FMath::Clamp<int32>(NewValue, -1, MAX_STATIC_MESH_LODS - 1);
-		FPerQualityLevelInt NoRefStreamingLODBias = StaticMesh->GetNoRefStreamingLODBias();
+		FPerQualityLevelInt NoRefStreamingLODBias = StaticMesh->GetPartial<FNoRefStreamingLODBias>().Get();
 		int32 QLKey = QualityLevelProperty::FNameToQualityLevel(QualityLevel);
 		if (QualityLevel == NAME_None || QLKey == INDEX_NONE)
 		{
@@ -4910,7 +4911,7 @@ void FLevelOfDetailSettingsLayout::OnNoRefStreamingLODBiasChanged(int32 NewValue
 				*ValuePtr = NewValue;
 			}
 		}
-		StaticMesh->SetNoRefStreamingLODBias(MoveTemp(NoRefStreamingLODBias));
+		StaticMesh->GetPartial<FNoRefStreamingLODBias>().Set(MoveTemp(NoRefStreamingLODBias));
 		StaticMesh->Modify();
 	}
 	StaticMeshEditor.RefreshViewport();
@@ -4943,8 +4944,8 @@ int32 FLevelOfDetailSettingsLayout::GetNoRefStreamingLODBias(FName QualityLevel)
 	check(StaticMesh);
 
 	int32 QLKey = QualityLevelProperty::FNameToQualityLevel(QualityLevel);
-	const int32* ValuePtr = (QualityLevel == NAME_None) ? nullptr : StaticMesh->GetNoRefStreamingLODBias().PerQuality.Find(QLKey);
-	return (ValuePtr != nullptr) ? *ValuePtr : StaticMesh->GetNoRefStreamingLODBias().Default;
+	const int32* ValuePtr = (QualityLevel == NAME_None) ? nullptr : StaticMesh->GetPartial<FNoRefStreamingLODBias>().Get().PerQuality.Find(QLKey);
+	return (ValuePtr != nullptr) ? *ValuePtr : StaticMesh->GetPartial<FNoRefStreamingLODBias>().Get().Default;
 }
 
 TSharedRef<SWidget> FLevelOfDetailSettingsLayout::GetNoRefStreamingLODBiasWidget(FName QualityLevelName) const
@@ -4967,12 +4968,12 @@ bool FLevelOfDetailSettingsLayout::AddNoRefStreamingLODBiasOverride(FName Qualit
 	check(StaticMesh);
 	StaticMesh->Modify();
 	int32 QLKey = QualityLevelProperty::FNameToQualityLevel(QualityLevelName);
-	if (StaticMesh->GetNoRefStreamingLODBias().PerQuality.Find(QLKey) == nullptr)
+	if (StaticMesh->GetPartial<FNoRefStreamingLODBias>().Get().PerQuality.Find(QLKey) == nullptr)
 	{
-		FPerQualityLevelInt NoRefStreamingLODBias = StaticMesh->GetNoRefStreamingLODBias();
+		FPerQualityLevelInt NoRefStreamingLODBias = StaticMesh->GetPartial<FNoRefStreamingLODBias>().Get();
 		int32 Value = NoRefStreamingLODBias.Default;
 		NoRefStreamingLODBias.PerQuality.Add(QLKey, Value);
-		StaticMesh->SetNoRefStreamingLODBias(MoveTemp(NoRefStreamingLODBias));
+		StaticMesh->GetPartial<FNoRefStreamingLODBias>().Set(MoveTemp(NoRefStreamingLODBias));
 		OnNoRefStreamingLODBiasChanged(Value, QualityLevelName);
 		return true;
 	}
@@ -4986,12 +4987,12 @@ bool FLevelOfDetailSettingsLayout::RemoveNoRefStreamingLODBiasOverride(FName Qua
 	check(StaticMesh);
 	StaticMesh->Modify();
 
-	FPerQualityLevelInt NoRefStreamingLODBias = StaticMesh->GetNoRefStreamingLODBias();
+	FPerQualityLevelInt NoRefStreamingLODBias = StaticMesh->GetPartial<FNoRefStreamingLODBias>().Get();
 	int32 QL = QualityLevelProperty::FNameToQualityLevel(QualityLevelName);
 	if (QL != INDEX_NONE && NoRefStreamingLODBias.PerQuality.Remove(QL) != 0)
 	{
 		int32 Value = NoRefStreamingLODBias.Default;
-		StaticMesh->SetNoRefStreamingLODBias(MoveTemp(NoRefStreamingLODBias));
+		StaticMesh->GetPartial<FNoRefStreamingLODBias>().Set(MoveTemp(NoRefStreamingLODBias));
 		OnNoRefStreamingLODBiasChanged(Value, QualityLevelName);
 		return true;
 	}
@@ -5004,7 +5005,7 @@ TArray<FName> FLevelOfDetailSettingsLayout::GetNoRefStreamingLODBiasOverrideName
 	check(StaticMesh);
 
 	TArray<FName> OverrideNames;
-	for (const TPair<int32, int32>& Pair : StaticMesh->GetNoRefStreamingLODBias().PerQuality)
+	for (const TPair<int32, int32>& Pair : StaticMesh->GetPartial<FNoRefStreamingLODBias>().Get().PerQuality)
 	{
 		OverrideNames.Add(QualityLevelProperty::QualityLevelToFName(Pair.Key));
 	}

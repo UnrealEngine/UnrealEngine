@@ -6,18 +6,23 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "Misc/App.h"
-#include "Engine/TextureStreamingTypes.h"
 #include "Serialization/BulkData.h"
 #include "Templates/RefCounting.h"
 #include "Streaming/SimpleStreamableAssetManagerHandle.h"
 #include "Streaming/StreamableRenderResourceState.h"
-#include "PerQualityLevelProperties.h"
 
 #include "StreamableRenderAsset.generated.h"
+
+#define UE_API ENGINECORE_API
+
+class IPrimitiveComponent;
+class IRenderAssetStreamingHost;
 
 #define STREAMABLERENDERASSET_NODEFAULT(FuncName) LowLevelFatalError(TEXT("UStreamableRenderAsset::%s has no default implementation"), TEXT(#FuncName))
  // Allows yield to lower priority threads
 #define RENDER_ASSET_STREAMING_SLEEP_DT (0.010f)
+
+class UStreamableRenderAsset;
 
 enum class EStreamableRenderAssetType : uint8
 {
@@ -28,7 +33,19 @@ enum class EStreamableRenderAssetType : uint8
 	LandscapeMeshMobile UE_DEPRECATED(5.1, "LandscapeMeshMobile is now deprecated and will be removed."),
 };
 
-UCLASS(Abstract, MinimalAPI)
+enum class ELODStreamingCallbackResult
+{
+	Success,
+	TimedOut,
+	AssetRemoved,
+	ComponentRemoved,
+	StreamingDisabled,
+	NotImplemented
+};
+
+typedef TFunction<void(IPrimitiveComponent*, UStreamableRenderAsset*, ELODStreamingCallbackResult)> FLODStreamingCallback;
+
+UCLASS(Abstract, MinimalAPI, Partial)
 class UStreamableRenderAsset : public UObject
 {
 	GENERATED_UCLASS_BODY()
@@ -36,7 +53,7 @@ class UStreamableRenderAsset : public UObject
 public:
 
 	/** Destructor */
-	ENGINE_API virtual ~UStreamableRenderAsset();
+	UE_API virtual ~UStreamableRenderAsset();
 
 	/** Get an integer representation of the LOD group */
 	virtual int32 GetLODGroupForStreaming() const
@@ -63,10 +80,10 @@ public:
 	}
 
 	/** Tries to cancel a pending LOD change request. Requests cannot be canceled if they are in the finalization phase. */
-	ENGINE_API void CancelPendingStreamingRequest();
+	UE_API void CancelPendingStreamingRequest();
 
 	/** Whether a stream in / out request is pending. Only one request can exists at anytime for a streamable asset. This also includes the resource initialization! */
-	ENGINE_API bool HasPendingInitOrStreaming() const;
+	UE_API bool HasPendingInitOrStreaming() const;
 
 	UE_DEPRECATED(5.8, "HasPendingInitOrStreaming with the optional bool argument is deprecated. bWaitForLODTransition is unused. Remove it from the arguments list.")
 	bool HasPendingInitOrStreaming(bool /*bWaitForLODTransition*/) const
@@ -120,7 +137,7 @@ public:
 	*
 	* @return true if either transient or serialized override requests miplevels to be resident, false otherwise
 	*/
-	ENGINE_API virtual bool ShouldMipLevelsBeForcedResident() const;
+	UE_API virtual bool ShouldMipLevelsBeForcedResident() const;
 
 	/**
 	* Register a callback to get notified when a certain mip or LOD is resident or evicted.
@@ -130,7 +147,7 @@ public:
 	* @param bOnStreamIn Whether to get notified when the specified level is resident or evicted
 	* @param Callback The callback to call
 	*/
-	ENGINE_API void RegisterMipLevelChangeCallback(IPrimitiveComponent* Component, int32 LODIdx, float TimeoutSecs, bool bOnStreamIn, FLODStreamingCallback&& Callback);
+	UE_API void RegisterMipLevelChangeCallback(IPrimitiveComponent* Component, int32 LODIdx, float TimeoutSecs, bool bOnStreamIn, FLODStreamingCallback&& Callback);
 
 	/**
 	* Register a set of callbacks to get notified when new mips/LODs start streaming in and when streaming is complete.
@@ -141,25 +158,24 @@ public:
 	* @param TimeoutDoneSecs Timeout in seconds for streaming to be done
 	* @param CallbackStreamingDone The callback to call when the desired mip/LOD level has been streamed in or when the timeout period has elapsed. This callback will not be called if the start timeout has expired.
 	*/
-	ENGINE_API void RegisterMipLevelChangeCallback(IPrimitiveComponent* Component, float TimeoutStartSecs, FLODStreamingCallback&& CallbackStreamingStart, float TimeoutDoneSecs, FLODStreamingCallback&& CallbackStreamingDone);
+	UE_API void RegisterMipLevelChangeCallback(IPrimitiveComponent* Component, float TimeoutStartSecs, FLODStreamingCallback&& CallbackStreamingStart, float TimeoutDoneSecs, FLODStreamingCallback&& CallbackStreamingDone);
 
 	/**
 	* Remove mip level change callbacks registered by a component.
 	* @param Component The context component
 	*/
-	ENGINE_API void RemoveMipLevelChangeCallback(IPrimitiveComponent* Component);
-	ENGINE_API void RemoveMipLevelChangeCallback(UPrimitiveComponent* Component);
+	UE_API void RemoveMipLevelChangeCallback(IPrimitiveComponent* Component);
 
 	/**
 	* Not thread safe and must be called on GT timeline but not necessarily on GT (e.g. ParallelFor called from GT).
 	*/
-	ENGINE_API void RemoveAllMipLevelChangeCallbacks();
+	UE_API void RemoveAllMipLevelChangeCallbacks();
 
 	/**
 	* Invoke registered mip level change callbacks.
 	* @param DeferredTickCBAssets Non-null if not called on GT. An array that collects assets with CBs that need to be called later on GT
 	*/
-	ENGINE_API void TickMipLevelChangeCallbacks(TArray<UStreamableRenderAsset*>* DeferredTickCBAssets);
+	UE_API void TickMipLevelChangeCallbacks(TArray<UStreamableRenderAsset*>* DeferredTickCBAssets);
 
 	/**
 	* Tells the streaming system that it should force all mip-levels to be resident for a number of seconds.
@@ -167,7 +183,7 @@ public:
 	* @param CinematicTextureGroups	Bitfield indicating which texture groups that use extra high-resolution mips
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Rendering")
-	ENGINE_API void SetForceMipLevelsToBeResident(float Seconds, int32 CinematicLODGroupMask = 0);
+	UE_API void SetForceMipLevelsToBeResident(float Seconds, int32 CinematicLODGroupMask = 0);
 
 	/**
 	* Returns the combined LOD bias based on texture LOD group and LOD bias.
@@ -197,12 +213,12 @@ public:
 	inline bool IsStreamable() const { return StreamingIndex != INDEX_NONE; }
 
 	/** Links texture to the texture streaming manager. */
-	ENGINE_API void LinkStreaming();
+	UE_API void LinkStreaming();
 	/** Unlinks texture from the texture streaming manager. */
-	ENGINE_API void UnlinkStreaming();
+	UE_API void UnlinkStreaming();
 
 	/** Whether all miplevels of this texture have been fully streamed in, LOD settings permitting. Note that if optional mips are not mounted it will always return false. */
-	ENGINE_API bool IsFullyStreamedIn();
+	UE_API bool IsFullyStreamedIn();
 
 	inline int32 GetStreamingIndex() const { return StreamingIndex; }
 
@@ -214,12 +230,12 @@ public:
 	FRIEND_ENUM_CLASS_FLAGS(ETickStreamingFlags);
 
 	/** Wait for any pending operation (like InitResource and Streaming) to complete. */
-	ENGINE_API void WaitForPendingInitOrStreaming(ETickStreamingFlags Flags = ETickStreamingFlags::None);
+	UE_API void WaitForPendingInitOrStreaming(ETickStreamingFlags Flags = ETickStreamingFlags::None);
 
 	/** Wait for any pending operation and make sure that the asset streamer has performed requested ops on this asset. */
-	ENGINE_API void WaitForStreaming(ETickStreamingFlags Flags = ETickStreamingFlags::None);
+	UE_API void WaitForStreaming(ETickStreamingFlags Flags = ETickStreamingFlags::None);
 
-	ENGINE_API void TickStreaming(ETickStreamingFlags Flags = ETickStreamingFlags::None, TArray<UStreamableRenderAsset*>* DeferredTickCBAssets = nullptr);
+	UE_API void TickStreaming(ETickStreamingFlags Flags = ETickStreamingFlags::None, TArray<UStreamableRenderAsset*>* DeferredTickCBAssets = nullptr);
 
 	UE_DEPRECATED(5.8, "WaitForPendingInitOrStreaming with a single optional bool argument is deprecated. bWaitForLODTransition is unused. Call WaitForPendingInitOrStreaming with the optional ETickStreamingFlags argument.")
 	void WaitForPendingInitOrStreaming(bool /*bWaitForLODTransition*/)
@@ -260,20 +276,11 @@ public:
 
 	virtual EStreamableRenderAssetType GetRenderAssetType() const { return EStreamableRenderAssetType::None; }
 
-	ENGINE_API virtual void BeginDestroy() override;
-	ENGINE_API virtual bool IsReadyForFinishDestroy() override;
+	UE_API virtual void BeginDestroy() override;
+	UE_API virtual bool IsReadyForFinishDestroy() override;
 
-	const FPerQualityLevelInt& GetNoRefStreamingLODBias() const
-	{
-		return NoRefStreamingLODBias;
-	}
-
-	void SetNoRefStreamingLODBias(FPerQualityLevelInt NewValue)
-	{
-		NoRefStreamingLODBias = MoveTemp(NewValue);
-	}
-
-	ENGINE_API int32 GetCurrentNoRefStreamingLODBias() const;
+	/** Plugs in what streams the assets. Without a host no asset is streamed. */
+	UE_API static void SetStreamingHost(IRenderAssetStreamingHost* Host);
 
 protected:
 	
@@ -332,9 +339,6 @@ public:
 	int32 NumCinematicMipLevels;
 
 protected:
-	UPROPERTY()
-	FPerQualityLevelInt NoRefStreamingLODBias;
-
 	/** FStreamingRenderAsset index used by the texture streaming system. */
 	UPROPERTY(transient, duplicatetransient, NonTransactional)
 	int32 StreamingIndex = INDEX_NONE;
@@ -400,3 +404,5 @@ protected:
 };
 
 ENUM_CLASS_FLAGS(UStreamableRenderAsset::ETickStreamingFlags);
+
+#undef UE_API

@@ -13,21 +13,23 @@ RenderAssetUpdate.h: Base class of helpers to stream in and out texture/mesh LOD
 #include "Streaming/StreamableRenderResourceState.h"
 #include <atomic>
 
-#define UE_API ENGINE_API
+#define UE_API ENGINECORE_API
+
+UE_API DECLARE_LOG_CATEGORY_EXTERN(LogContentStreaming, Log, All);
 
 class UStreamableRenderAsset;
 
 /** SRA stands for StreamableRenderAsset */
 #define SRA_UPDATE_CALLBACK(FunctionName) [this](const FContext& C){ FunctionName(C); }
 
-ENGINE_API bool IsAssetStreamingSuspended();
+UE_API bool IsAssetStreamingSuspended();
 
-extern ENGINE_API bool GEnableAssetUpdateAbandons;
+extern UE_API bool GEnableAssetUpdateAbandons;
 
 class FRenderAssetUpdate;
 namespace FRenderAssetUpdateHelper
 {
-	bool TickRenderAssetUpdateForGarbageCollection(TRefCountPtr<FRenderAssetUpdate> RenderAssetUpdate);
+	UE_API bool TickRenderAssetUpdateForGarbageCollection(TRefCountPtr<FRenderAssetUpdate> RenderAssetUpdate);
 }
 
 /**
@@ -301,7 +303,7 @@ protected:
 	}
 };
 
-ENGINE_API void SuspendRenderAssetStreaming();
-ENGINE_API void ResumeRenderAssetStreaming();
+UE_API void SuspendRenderAssetStreaming();
+UE_API void ResumeRenderAssetStreaming();
 
 #undef UE_API

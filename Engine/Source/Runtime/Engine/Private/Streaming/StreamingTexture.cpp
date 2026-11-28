@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Streaming/StreamingTexture.h"
+#include "Streaming/NoRefStreamingLODBias.h"
 #include "Streaming/SimpleStreamableAssetManager.h"
 #include "Streaming/StreamingManagerTexture.h"
 #include "Engine/TextureStreamingTypes.h"
@@ -230,7 +231,7 @@ void FStreamingRenderAsset::UpdateDynamicData(TConstArrayView<int32> NumStreamed
 		int32 LocalNoRefBias = 0;
 		if (RenderAssetType == EStreamableRenderAssetType::StaticMesh || RenderAssetType == EStreamableRenderAssetType::SkeletalMesh)
 		{
-			LocalNoRefBias = RenderAsset->GetCurrentNoRefStreamingLODBias();
+			LocalNoRefBias = RenderAsset->GetPartial<FNoRefStreamingLODBias>().GetCurrent();
 			if (LocalNoRefBias < 0)
 			{
 				LocalNoRefBias = GDefaultNoRefBias;

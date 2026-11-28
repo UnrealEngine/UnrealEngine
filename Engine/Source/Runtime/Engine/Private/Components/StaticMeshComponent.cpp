@@ -772,7 +772,7 @@ void UStaticMeshComponent::NotifyIfStaticMeshChanged()
 		{
 			if (bMipLevelCallbackRegistered)
 			{
-				KnownStaticMesh->RemoveMipLevelChangeCallback(this);
+				KnownStaticMesh->RemoveMipLevelChangeCallback(GetPrimitiveComponentInterface());
 				bMipLevelCallbackRegistered = false;
 			}
 		}
@@ -1861,7 +1861,7 @@ void UStaticMeshComponent::BeginDestroy()
 {
 	if (bMipLevelCallbackRegistered && GetStaticMesh())
 	{
-		GetStaticMesh()->RemoveMipLevelChangeCallback(this);
+		GetStaticMesh()->RemoveMipLevelChangeCallback(GetPrimitiveComponentInterface());
 		bMipLevelCallbackRegistered = false;
 	}
 

@@ -5192,7 +5192,7 @@ void USkinnedMeshComponent::BeginDestroy()
 {
 	if (GetSkinnedAsset() && bMipLevelCallbackRegistered)
 	{
-		GetSkinnedAsset()->RemoveMipLevelChangeCallback(this);
+		GetSkinnedAsset()->RemoveMipLevelChangeCallback(GetPrimitiveComponentInterface());
 		bMipLevelCallbackRegistered = false;
 	}
 

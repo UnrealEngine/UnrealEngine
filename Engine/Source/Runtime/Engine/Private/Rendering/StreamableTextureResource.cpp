@@ -160,7 +160,7 @@ FStreamableTextureResource::FStreamableTextureResource(UTexture* InOwner, const 
 	bUsePartiallyResidentMips = bAllowPartiallyResidentMips && InPostInitState.bSupportsStreaming && CanCreateWithPartiallyResidentMips(CreationFlags);
 #endif
 
-	STAT(LODGroupStatName = TextureGroupStatFNames[LODGroup]);
+	STAT(LODGroupStatName = GTextureGroupStatFNames[LODGroup]);
 	STAT(bIsNeverStream = InOwner->NeverStream);
 }
 

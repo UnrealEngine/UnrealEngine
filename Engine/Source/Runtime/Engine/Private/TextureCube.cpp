@@ -401,7 +401,7 @@ public:
 				Mip.BulkData.Unlock();
 			}
 		}
-		STAT( LODGroupStatName = TextureGroupStatFNames[InOwner->LODGroup] );
+		STAT( LODGroupStatName = GTextureGroupStatFNames[InOwner->LODGroup] );
 	}
 
 	/**
