@@ -923,6 +923,20 @@ void AWorldPartitionHLOD::UpdateHLODBuildReportContent()
 	HLODBuildReport += LINE_TERMINATOR;
 }
 
+FStringView AWorldPartitionHLOD::GetHLODBuildReportDetails() const
+{
+	const int32 HeaderPos = HLODBuildReport.Find(HLODBuildDetailsSectionHeader);
+	if (HeaderPos == INDEX_NONE)
+	{
+		return FStringView();
+	}
+
+	const int32 DetailsPos = HeaderPos + FCString::Strlen(HLODBuildDetailsSectionHeader);
+	const int32 EndPos = HLODBuildReport.Find(HLOD_REPORT_END, ESearchCase::CaseSensitive, ESearchDir::FromEnd);
+	const int32 DetailsLen = (EndPos >= DetailsPos ? EndPos : HLODBuildReport.Len()) - DetailsPos;
+	return FStringView(HLODBuildReport).Mid(DetailsPos, DetailsLen).TrimStartAndEnd();
+}
+
 TArray<UObject*> AWorldPartitionHLOD::ExportHLODAssets(const FExportHLODAssetsParams& ExportHLODAssetsParams, FString& OutErrorMessage) const
 {
 	TArray<UObject*> ExportedAssets;

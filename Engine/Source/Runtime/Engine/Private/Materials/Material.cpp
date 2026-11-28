@@ -2177,8 +2177,11 @@ bool UMaterial::SetMaterialUsage(EMaterialUsage Usage)
 				// If the flag is missing in the editor, set it, and recompile shaders.
 				SetUsageByFlag(Usage, true);
 
-				// Compile and force the Id to be regenerated, since we changed the material in a way that changes compilation
-				CacheResourceShadersForRendering(true);
+				// Mutate the Id deterministically per usage, so an unsaved material keeps the same Id in every session
+				FGuid UsageTransformationGuid(0x3BD47C08u, 0x91E25AF6u, 0x6A80D13Bu, 0xE49C72D5u);
+				UsageTransformationGuid.D ^= static_cast<uint32>(Usage) * 0x9E3779B9u;
+				ReleaseResourcesAndMutateDDCKey(UsageTransformationGuid);
+				CacheResourceShadersForRendering(false);
 			}
 
 			// Mark the package dirty so that hopefully it will be saved with the new usage flag.
@@ -5029,10 +5032,9 @@ void UMaterial::PostLoad()
 
 		if (GIsEditor)
 		{
-			// Force this material to recompile because its expressions have changed
-			// We're not providing a deterministic transformation guid because there could be many different ways expression
-			// could change. Each conversion code removing such expression would need its own guid.
-			ReleaseResourcesAndMutateDDCKey();
+			// Expressions changed: mutate with a fixed guid, so the StateId is the same in every session until resaved
+			static const FGuid RemovedNullExpressionsTransformationGuid(0x7E03AE12, 0x94C64B51, 0xB3F29DA7, 0x5C18D064);
+			ReleaseResourcesAndMutateDDCKey(RemovedNullExpressionsTransformationGuid);
 		}
 	}
 #endif // WITH_EDITOR

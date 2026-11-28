@@ -150,6 +150,12 @@ public:
 	ENGINE_API void UpdateHLODBuildReportHeader();
 	ENGINE_API void UpdateHLODBuildReportContent();
 
+	/**
+	 * Returns the build details section of the HLOD build report: what the rebuild policies reported on the last build.
+	 * Empty if the actor was never built. The view is only valid until the report is updated.
+	 */
+	ENGINE_API FStringView GetHLODBuildReportDetails() const;
+
 	ENGINE_API const FHLODRebuildPolicyDataSet& GetHLODRebuildPolicyDataSet() const;
 	ENGINE_API void SetHLODRebuildPolicyDataSet(const FHLODRebuildPolicyDataSet& InHLODRebuildPolicyDataSet);
 
