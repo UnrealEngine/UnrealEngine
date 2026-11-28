@@ -5,7 +5,7 @@ using System.IO;
 
 public class BLAKE3 : ModuleRules
 {
-	protected readonly string Version = "1.3.1";
+	protected readonly string Version = "1.8.7";
 	protected string VersionPath { get => Path.Combine(ModuleDirectory, Version); }
 	protected string LibraryPath { get => Path.Combine(PlatformModuleDirectory, Version, "lib"); }
 

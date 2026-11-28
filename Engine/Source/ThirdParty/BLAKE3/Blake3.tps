@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <TpsData xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
-  <Name>BLAKE3 v1.3.1</Name>
+  <Name>BLAKE3 v1.8.7</Name>
   <Location>//UE5/Main/Engine/Source/ThirdParty/BLAKE3</Location>
   <Function>Fast and secure hash functions</Function>
   <Eula>https://github.com/BLAKE3-team/BLAKE3</Eula>

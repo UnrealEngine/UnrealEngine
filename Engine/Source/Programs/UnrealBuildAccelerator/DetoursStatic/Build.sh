@@ -63,7 +63,7 @@ src_shared_core=(
 # Intentionally excluded: UbaSharedMemoryView.cpp (Linux stub), UbaEvent.cpp (pulls pthread types).
 # BLAKE3 recompiled portable-only: prebuilt .a's CPUID dispatcher reads g_cpu_features in .data; our linker script packs .data into .text
 # and objcopy --only-section=.text extracts only .text, so the merge fails address-dependently at high stub_base addresses.
-blake3_inc="$engine_root/Engine/Source/ThirdParty/BLAKE3/1.3.1/c"
+blake3_inc="$engine_root/Engine/Source/ThirdParty/BLAKE3/1.8.7/c"
 blake3_srcs=(
     "$blake3_inc/blake3.c"
     "$blake3_inc/blake3_dispatch.c"
