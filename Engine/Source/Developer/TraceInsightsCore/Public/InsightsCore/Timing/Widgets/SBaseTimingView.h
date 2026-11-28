@@ -52,6 +52,7 @@ class FFilterConfiguratorNode;
 class FQuickFind;
 class FTimeMarker;
 class FTimeRulerTrack;
+class ITimingViewFeature;
 class SQuickFind;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -61,7 +62,11 @@ class SQuickFind;
  * the time ruler, the main graph track, the input, hover and selection state, auto-scroll, panning and zooming, the
  * delegates of ITimingViewSession, the command list and Quick Find. A derived class adds its own tracks, menu entries
  * and commands through the protected hooks, and provides the analysis session, the settings and the message log
- * through the protected services.
+ * through the protected services. A host can provide the services instead through the delegates of FArguments: the
+ * default implementation of each service calls its delegate if it is bound; without it, the view has no session, no
+ * debug info box and no message log, starts with the default settings, saves nothing and does no frame alignment. An
+ * override of a service replaces the default implementation, so the delegate is called only if the override calls
+ * the base implementation.
  *
  * Contracts for a host and a derived class:
  * - Call Reset(true) once after constructing the view, and Reset() when the session changes. Construct does not
@@ -114,6 +119,14 @@ public:
 		AutoScrollMinDelay,
 	};
 
+	/** The delegate types of the service events of FArguments. */
+	DECLARE_DELEGATE_RetVal(TSharedPtr<const TraceServices::IAnalysisSession>, FOnGetAnalysisSession);
+	DECLARE_DELEGATE_RetVal(bool, FOnIsDebugInfoEnabled);
+	DECLARE_DELEGATE_RetVal(FName, FOnGetLogListingName);
+	DECLARE_DELEGATE_OneParam(FOnLoadSettings, FSettings& /*OutSettings*/);
+	DECLARE_DELEGATE_TwoParams(FOnSaveSetting, ESetting /*Setting*/, const FSettings& /*Settings*/);
+	DECLARE_DELEGATE_RetVal_FourParams(double, FOnAlignAutoScrollStartTime, const FTimingTrackViewport& /*Viewport*/, int32 /*FrameAlignment*/, double /*ViewportOffsetPercent*/, double /*DefaultStartTime*/);
+
 	/** Default constructor. */
 	UE_API SBaseTimingView();
 
@@ -130,6 +143,42 @@ public:
 		 * ITimingViewExtender::IsAllowedInSimplifiedMode. Read once, in Construct.
 		 */
 		SLATE_ARGUMENT(bool, SimplifiedMode)
+		/**
+		 * Gets the analysis session the view shows, or null when there is none. Called by the default
+		 * GetAnalysisSession, at least once per tick. Pass a getter; do not capture the session. Without it the view
+		 * has no session.
+		 */
+		SLATE_EVENT(FOnGetAnalysisSession, OnGetAnalysisSession)
+		/**
+		 * Returns true if the view draws its debug info box over the tracks. Called by the default IsDebugInfoEnabled,
+		 * on each paint. Without it the view draws no debug info box.
+		 */
+		SLATE_EVENT(FOnIsDebugInfoEnabled, OnIsDebugInfoEnabled)
+		/**
+		 * Gets the name of the message log listing that receives the view's notifications. Called by the default
+		 * GetLogListingName, when a Find command finds no event. Without it (or with NAME_None) the view sends no
+		 * notification.
+		 */
+		SLATE_EVENT(FOnGetLogListingName, OnGetLogListingName)
+		/**
+		 * Fills the settings a session of the view starts with. Called by the default LoadSettings, on each Reset, with
+		 * the default values in OutSettings; leave a member unchanged to keep its default. Without it the defaults apply.
+		 */
+		SLATE_EVENT(FOnLoadSettings, OnLoadSettings)
+		/**
+		 * Saves one setting. Called by the default SaveSetting, with its arguments: save only the member named by
+		 * Setting, and only when its value differs from the stored one (see SaveSetting). Without it no setting is
+		 * saved.
+		 */
+		SLATE_EVENT(FOnSaveSetting, OnSaveSetting)
+		/**
+		 * Gets the start time of the viewport for one auto-scroll update. Called by the default
+		 * AlignAutoScrollStartTime, with the view's viewport, its current auto-scroll frame alignment and viewport offset
+		 * (see FSettings::AutoScrollFrameAlignment and FSettings::AutoScrollViewportOffsetPercent) and the
+		 * DefaultStartTime of AlignAutoScrollStartTime.
+		 * Return DefaultStartTime for no alignment. Without it the view does no frame alignment.
+		 */
+		SLATE_EVENT(FOnAlignAutoScrollStartTime, OnAlignAutoScrollStartTime)
 	SLATE_END_ARGS()
 
 	/**
@@ -137,8 +186,8 @@ public:
 	 * (BindCommands) and registers the Quick Find tab spawner. It does not reset the view; call Reset(true) after it.
 	 *
 	 * @param InArgs     The declaration data for this widget
-	 * @param InViewName The name of the view (see GetName). It must be unique among the live views: the id of the
-	 *                   view's Quick Find tab is made from it.
+	 * @param InViewName The name of the view (see GetName). The id of the view's Quick Find tab is made from
+	 *                   it, with a numeric suffix if that id is already registered or the name is None.
 	 */
 	UE_API void Construct(const FArguments& InArgs, FName InViewName);
 
@@ -479,6 +528,13 @@ public:
 	/** Gets the command list with the view's commands. It is created by Construct (BindCommands). */
 	TSharedPtr<FUICommandList> GetCommandList() { return CommandList; }
 
+	/**
+	 * Adds a feature to the view (see ITimingViewFeature). The view keeps it until the view is destroyed. A feature
+	 * added before the view creates its command list binds its commands in BindCommands; a feature added later binds
+	 * them at once. Add each feature once, and not from a feature's callbacks.
+	 */
+	UE_API void AddFeature(TSharedRef<ITimingViewFeature> InFeature);
+
 	/** Closes the view's Quick Find tab, if it is open. */
 	UE_API void CloseQuickFindTab();
 
@@ -508,8 +564,8 @@ protected:
 
 	/**
 	 * Creates the command list and maps the view's commands into it. Called once by Construct. An override calls
-	 * the base implementation first, which registers FBaseTimingViewCommands and creates the list, and then maps
-	 * its own commands.
+	 * the base implementation first, which registers FBaseTimingViewCommands, creates the list, maps the generic
+	 * commands and then the commands of the features added so far, and then maps its own commands.
 	 */
 	UE_API virtual void BindCommands();
 
@@ -530,7 +586,7 @@ protected:
 	/**
 	 * Opens the view's context menu at the screen position of MouseEvent: the hovered track's section and entries,
 	 * then the view's section, then the entries of the extenders (ExtendGlobalContextMenu), with the extensions of
-	 * ExtendContextMenu.
+	 * the features (ITimingViewFeature::ExtendContextMenu) and of ExtendContextMenu.
 	 */
 	UE_API void ShowContextMenu(const FPointerEvent& MouseEvent);
 
@@ -594,9 +650,10 @@ protected:
 	/**
 	 * Gets the start time of the viewport for one auto-scroll update. DefaultStartTime puts the end of the session
 	 * at the right edge of the viewport plus the auto-scroll offset. Return it unchanged for no alignment, or a time
-	 * that aligns the viewport with a frame (see FSettings::AutoScrollFrameAlignment). The default returns it
-	 * unchanged. The Auto-Scroll Options menu offers the frame alignment values in any case; without an override
-	 * they have no effect.
+	 * that aligns the viewport with a frame (see FSettings::AutoScrollFrameAlignment). The default calls the
+	 * OnAlignAutoScrollStartTime delegate if it is bound, else it returns DefaultStartTime unchanged. The Auto-Scroll
+	 * Options menu offers the frame alignment values in any case; without an override or that delegate they have no
+	 * effect.
 	 */
 	UE_API virtual double AlignAutoScrollStartTime(double DefaultStartTime) const;
 
@@ -642,7 +699,8 @@ protected:
 
 	/**
 	 * Adds menu extensions for the view's context menu. Called each time the context menu opens, before it is
-	 * built. Anchor entries on the extension hooks of the view's own entries: "QuickFind", "GoToTime" and the
+	 * built. The view's features have added their extensions to Extender before this is called.
+	 * Anchor entries on the extension hooks of the view's own entries: "QuickFind", "GoToTime" and the
 	 * section "TimingViewMisc", whose After hook places entries after the view's last entry. Entries at "QuickFind"
 	 * and "GoToTime" go inside the view's section, so do not begin a section there (FMenuBuilder::BeginSection
 	 * checks that no section is open); to add a section, use the After hook of "TimingViewMisc". The extender
@@ -667,23 +725,29 @@ protected:
 	/**
 	 * Gets the analysis session the view shows, or null when there is none.
 	 * The view reads the session duration and IsAnalysisComplete() from it and passes it to the extenders in Tick.
-	 * Called at least once per tick; do not store the result across a Reset(). The default returns null.
+	 * Called at least once per tick; do not store the result across a Reset(). The default calls the
+	 * OnGetAnalysisSession delegate if it is bound, else it returns null.
 	 * While it returns null, the view does not update its valid time range or re-sort its scrollable tracks.
 	 */
 	UE_API virtual TSharedPtr<const TraceServices::IAnalysisSession> GetAnalysisSession() const;
 
-	/** Returns true if the view draws its debug info box over the tracks. The default returns false. */
+	/**
+	 * Returns true if the view draws its debug info box over the tracks. The default calls the OnIsDebugInfoEnabled
+	 * delegate if it is bound, else it returns false.
+	 */
 	UE_API virtual bool IsDebugInfoEnabled() const;
 
 	/**
 	 * Gets the name of the message log listing that receives the view's notifications, such as "No event found!"
-	 * from the Find commands. With NAME_None the view sends no notification. The default returns NAME_None.
+	 * from the Find commands. With NAME_None the view sends no notification. The default calls the
+	 * OnGetLogListingName delegate if it is bound, else it returns NAME_None.
 	 */
 	UE_API virtual FName GetLogListingName() const;
 
 	/**
 	 * Fills the settings a session of this view starts with. Called by Reset. OutSettings holds the default values
-	 * on entry; leave a member unchanged to keep its default. The default leaves every member unchanged.
+	 * on entry; leave a member unchanged to keep its default. The default calls the OnLoadSettings delegate if it is
+	 * bound, else it leaves every member unchanged.
 	 */
 	UE_API virtual void LoadSettings(FSettings& OutSettings) const;
 
@@ -693,7 +757,7 @@ protected:
 	 * default. The view calls this on every set, also when the value did not change (for example SetAutoScroll(false)
 	 * on each tick while panning), so save only when the value differs from the stored one. Reset also calls it when
 	 * it applies a loaded value that differs from the view's initial state; the value passed then equals the loaded
-	 * one. The default saves nothing.
+	 * one. The default calls the OnSaveSetting delegate if it is bound, else it saves nothing.
 	 */
 	UE_API virtual void SaveSetting(ESetting Setting, const FSettings& Settings);
 
@@ -1051,11 +1115,22 @@ private:
 	Timing::FTrackAddedDelegate OnTrackAddedDelegate;
 	Timing::FTrackRemovedDelegate OnTrackRemovedDelegate;
 
+	/** The service delegates of FArguments, set by Construct. */
+	FOnGetAnalysisSession OnGetAnalysisSessionDelegate;
+	FOnIsDebugInfoEnabled OnIsDebugInfoEnabledDelegate;
+	FOnGetLogListingName OnGetLogListingNameDelegate;
+	FOnLoadSettings OnLoadSettingsDelegate;
+	FOnSaveSetting OnSaveSettingDelegate;
+	FOnAlignAutoScrollStartTime OnAlignAutoScrollStartTimeDelegate;
+
 protected:
 	/** The view's command list, created by BindCommands. */
 	TSharedPtr<FUICommandList> CommandList;
 
 private:
+	/** The features of the view, in the order they were added (AddFeature). */
+	TArray<TSharedRef<ITimingViewFeature>> Features;
+
 	TArray<TUniquePtr<ITimingEventRelation>> CurrentRelations;
 
 	TSharedPtr<FQuickFind> QuickFindVm;

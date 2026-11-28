@@ -50,6 +50,7 @@
 #include "InsightsCore/Timing/ViewModels/TimingEventsTrack.h"
 #include "InsightsCore/Timing/ViewModels/TimingViewDrawHelper.h"
 #include "InsightsCore/Timing/Widgets/BaseTimingViewCommands.h"
+#include "InsightsCore/Timing/Widgets/ITimingViewFeature.h"
 #include "InsightsCore/Timing/Widgets/SQuickFind.h"
 #include "InsightsCore/Timing/Widgets/STimingViewTrackList.h"
 
@@ -151,6 +152,13 @@ void SBaseTimingView::Construct(const FArguments& InArgs, FName InViewName)
 	ViewName = InViewName;
 
 	bIsSimplifiedMode = InArgs._SimplifiedMode;
+
+	OnGetAnalysisSessionDelegate = InArgs._OnGetAnalysisSession;
+	OnIsDebugInfoEnabledDelegate = InArgs._OnIsDebugInfoEnabled;
+	OnGetLogListingNameDelegate = InArgs._OnGetLogListingName;
+	OnLoadSettingsDelegate = InArgs._OnLoadSettings;
+	OnSaveSettingDelegate = InArgs._OnSaveSetting;
+	OnAlignAutoScrollStartTimeDelegate = InArgs._OnAlignAutoScrollStartTime;
 
 	GraphTrack = CreateMainGraphTrack();
 
@@ -301,7 +309,19 @@ void SBaseTimingView::Construct(const FArguments& InArgs, FName InViewName)
 
 	BindCommands();
 
-	QuickFindTabId = FName(TEXT("InsightsQuickFind_") + ViewName.ToString());
+	// RegisterNomadTabSpawner replaces a spawner with the same id, and the destructor unregisters the id,
+	// so the id must not be shared with another live view. A view named None always gets a suffix.
+	const FString QuickFindTabIdBase = TEXT("InsightsQuickFind_") + ViewName.ToString();
+	QuickFindTabId = FName(QuickFindTabIdBase);
+	if (ViewName.IsNone() || FGlobalTabmanager::Get()->HasTabSpawner(QuickFindTabId))
+	{
+		int32 Suffix = 1;
+		do
+		{
+			QuickFindTabId = FName(FString::Printf(TEXT("%s_%d"), *QuickFindTabIdBase, Suffix++));
+		}
+		while (FGlobalTabmanager::Get()->HasTabSpawner(QuickFindTabId));
+	}
 	FTabSpawnerEntry& TabSpawnerEntry = FGlobalTabmanager::Get()->RegisterNomadTabSpawner(QuickFindTabId,
 		FOnSpawnTab::CreateSP(this, &SBaseTimingView::SpawnQuickFindTab),
 		FCanSpawnTab::CreateSP(this, &SBaseTimingView::CanSpawnQuickFindTab))
@@ -2858,6 +2878,10 @@ void SBaseTimingView::ShowContextMenu(const FPointerEvent& MouseEvent)
 	const FBaseTimingViewCommands& BaseCommands = FBaseTimingViewCommands::Get();
 
 	TSharedRef<FExtender> MenuExtender = MakeShared<FExtender>();
+	for (const TSharedRef<ITimingViewFeature>& Feature : Features)
+	{
+		Feature->ExtendContextMenu(SharedThis(this), MenuExtender);
+	}
 	ExtendContextMenu(MenuExtender);
 
 	const bool bShouldCloseWindowAfterMenuSelection = true;
@@ -3165,6 +3189,23 @@ void SBaseTimingView::BindCommands()
 		BaseCommands.QuickFind,
 		FExecuteAction::CreateSP(this, &SBaseTimingView::QuickFind_Execute),
 		FCanExecuteAction::CreateSP(this, &SBaseTimingView::QuickFind_CanExecute));
+
+	for (const TSharedRef<ITimingViewFeature>& Feature : Features)
+	{
+		Feature->BindCommands(SharedThis(this), *CommandList);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SBaseTimingView::AddFeature(TSharedRef<ITimingViewFeature> InFeature)
+{
+	Features.Add(InFeature);
+
+	if (CommandList.IsValid())
+	{
+		InFeature->BindCommands(SharedThis(this), *CommandList);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -5237,6 +5278,10 @@ SBaseTimingView::FSettings SBaseTimingView::GetCurrentSettings() const
 
 double SBaseTimingView::AlignAutoScrollStartTime(double DefaultStartTime) const
 {
+	if (OnAlignAutoScrollStartTimeDelegate.IsBound())
+	{
+		return OnAlignAutoScrollStartTimeDelegate.Execute(Viewport, AutoScrollFrameAlignment, AutoScrollViewportOffsetPercent, DefaultStartTime);
+	}
 	return DefaultStartTime;
 }
 
@@ -5244,6 +5289,10 @@ double SBaseTimingView::AlignAutoScrollStartTime(double DefaultStartTime) const
 
 TSharedPtr<const TraceServices::IAnalysisSession> SBaseTimingView::GetAnalysisSession() const
 {
+	if (OnGetAnalysisSessionDelegate.IsBound())
+	{
+		return OnGetAnalysisSessionDelegate.Execute();
+	}
 	return nullptr;
 }
 
@@ -5251,6 +5300,10 @@ TSharedPtr<const TraceServices::IAnalysisSession> SBaseTimingView::GetAnalysisSe
 
 bool SBaseTimingView::IsDebugInfoEnabled() const
 {
+	if (OnIsDebugInfoEnabledDelegate.IsBound())
+	{
+		return OnIsDebugInfoEnabledDelegate.Execute();
+	}
 	return false;
 }
 
@@ -5258,6 +5311,10 @@ bool SBaseTimingView::IsDebugInfoEnabled() const
 
 FName SBaseTimingView::GetLogListingName() const
 {
+	if (OnGetLogListingNameDelegate.IsBound())
+	{
+		return OnGetLogListingNameDelegate.Execute();
+	}
 	return NAME_None;
 }
 
@@ -5265,12 +5322,14 @@ FName SBaseTimingView::GetLogListingName() const
 
 void SBaseTimingView::LoadSettings(FSettings& OutSettings) const
 {
+	OnLoadSettingsDelegate.ExecuteIfBound(OutSettings);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void SBaseTimingView::SaveSetting(ESetting Setting, const FSettings& Settings)
 {
+	OnSaveSettingDelegate.ExecuteIfBound(Setting, Settings);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

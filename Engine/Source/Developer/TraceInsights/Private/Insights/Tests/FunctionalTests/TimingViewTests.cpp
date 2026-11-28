@@ -14,6 +14,7 @@
 #include "Framework/MultiBox/MultiBox.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/MultiBox/MultiBoxDefs.h"
+#include "Framework/MultiBox/MultiBoxExtender.h"
 #include "Input/Events.h"
 #include "InputCoreTypes.h"
 #include "Internationalization/Internationalization.h"
@@ -40,6 +41,7 @@
 #include "InsightsCore/Timing/ViewModels/TimingEvent.h"
 #include "InsightsCore/Timing/ViewModels/TimingEventsTrack.h"
 #include "InsightsCore/Timing/Widgets/BaseTimingViewCommands.h"
+#include "InsightsCore/Timing/Widgets/ITimingViewFeature.h"
 
 // TraceInsights
 #include "Insights/InsightsManager.h"
@@ -974,6 +976,196 @@ bool FTimingViewQuickFindFilterOrderTest::RunTest(const FString& Parameters)
 	TestStartsWith(*this, TEXT("Quick Find filter keys when the extenders add their filters"), Extender.QuickFindFilterKeys, Expected);
 
 	DestroyTestView(*this, View);
+	return !HasAnyErrors();
+}
+
+// Two live views with the same name get different Quick Find tab ids: the second id has the suffix "_1". Destroying
+// the first view keeps the second view's tab spawner, and Quick Find of the second view opens the second view's tab.
+// A view named None always gets the suffix.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTimingViewQuickFindTabIdTest, TestNames::GetTimingInsightsName() + TEXT("TimingView.QuickFindTabId"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+bool FTimingViewQuickFindTabIdTest::RunTest(const FString& Parameters)
+{
+	using namespace TimingViewTests;
+
+	TGuardValue<bool> DownSamplingGuard(FTimingEventsTrack::bUseDownSampling, FTimingEventsTrack::bUseDownSampling);
+	const FName FirstTabId = FTimingViewTestExtender::GetQuickFindTabId();
+	const FName SecondTabId(FirstTabId.ToString() + TEXT("_1"));
+	const FName UnnamedTabId(TEXT("InsightsQuickFind_None_1"));
+
+	TSharedPtr<STimingViewTestView> FirstView = CreateTestView();
+	TSharedPtr<STimingViewTestView> SecondView = CreateTestView();
+	TestTrue(TEXT("The first view registers the plain tab id"), FGlobalTabmanager::Get()->HasTabSpawner(FirstTabId));
+	TestTrue(TEXT("The second view registers the tab id with a suffix"), FGlobalTabmanager::Get()->HasTabSpawner(SecondTabId));
+
+	DestroyTestView(*this, FirstView);
+	TestFalse(TEXT("Destroying the first view unregisters its tab id"), FGlobalTabmanager::Get()->HasTabSpawner(FirstTabId));
+	TestTrue(TEXT("Destroying the first view keeps the second view's tab spawner"), FGlobalTabmanager::Get()->HasTabSpawner(SecondTabId));
+
+	SecondView->OpenQuickFindForTest();
+	TestTrue(TEXT("Quick Find of the second view opens its tab"), FGlobalTabmanager::Get()->FindExistingLiveTab(FTabId(SecondTabId)).IsValid());
+	SecondView->CloseQuickFindTab();
+	TestFalse(TEXT("Quick Find of the second view closes its tab"), FGlobalTabmanager::Get()->FindExistingLiveTab(FTabId(SecondTabId)).IsValid());
+
+	DestroyTestView(*this, SecondView);
+	TestFalse(TEXT("Destroying the second view unregisters its tab id"), FGlobalTabmanager::Get()->HasTabSpawner(SecondTabId));
+
+	TSharedPtr<STimingViewTestView> UnnamedView = SNew(STimingViewTestView, NAME_None);
+	UnnamedView->Reset(true);
+	TestTrue(TEXT("A view named None registers the tab id with a suffix"), FGlobalTabmanager::Get()->HasTabSpawner(UnnamedTabId));
+	TestFalse(TEXT("A view named None does not register the plain tab id"), FGlobalTabmanager::Get()->HasTabSpawner(FName(TEXT("InsightsQuickFind_None"))));
+	DestroyTestView(*this, UnnamedView);
+	TestFalse(TEXT("Destroying the view named None unregisters its tab id"), FGlobalTabmanager::Get()->HasTabSpawner(UnnamedTabId));
+
+	return !HasAnyErrors();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+namespace TimingViewTests
+{
+
+/**
+ * A feature that records its calls in an event log, with the state of the command list it binds into. Its context
+ * menu entry, labelled with its name, goes at the After hook of "TimingViewMisc", where the view adds Trim and Save As.
+ */
+class FTimingViewTestFeature : public ITimingViewFeature
+{
+public:
+	FTimingViewTestFeature(const FString& InName, const TSharedRef<TArray<FString>>& InEvents)
+		: Name(InName)
+		, Events(InEvents)
+	{
+	}
+
+	/** State seen by the last BindCommands. */
+	int32 NumBindCommandsCalls = 0;
+	bool bBoundIntoViewCommandList = false;
+	bool bGenericCommandsMappedAtBind = false;
+	bool bDerivedCommandMappedAtBind = false;
+
+	virtual void BindCommands(const TSharedRef<SBaseTimingView>& InView, FUICommandList& InCommandList) override
+	{
+		++NumBindCommandsCalls;
+		Events->Add(TEXT("BindCommands:") + Name);
+		bBoundIntoViewCommandList = InView->GetCommandList().Get() == &InCommandList;
+
+		const FBaseTimingViewCommands& BaseCommands = FBaseTimingViewCommands::Get();
+		bGenericCommandsMappedAtBind =
+			InCommandList.IsActionMapped(BaseCommands.AutoHideEmptyTracks) &&
+			InCommandList.IsActionMapped(BaseCommands.PanningOnScreenEdges) &&
+			InCommandList.IsActionMapped(BaseCommands.ToggleSmoothZooming) &&
+			InCommandList.IsActionMapped(BaseCommands.ToggleCompactMode) &&
+			InCommandList.IsActionMapped(BaseCommands.QuickFind);
+		bDerivedCommandMappedAtBind = TimingProfiler::FTimingViewCommands::IsRegistered() &&
+			InCommandList.IsActionMapped(TimingProfiler::FTimingViewCommands::Get().AddPointAnnotation);
+	}
+
+	virtual void ExtendContextMenu(const TSharedRef<SBaseTimingView>& InView, TSharedRef<FExtender> InExtender) override
+	{
+		Events->Add(TEXT("ExtendContextMenu:") + Name);
+		InExtender->AddMenuExtension("TimingViewMisc", EExtensionHook::After, nullptr, FMenuExtensionDelegate::CreateLambda(
+			[EntryLabel = Name](FMenuBuilder& MenuBuilder)
+			{
+				MenuBuilder.AddMenuEntry(FText::FromString(EntryLabel), FText(), FSlateIcon(), FUIAction());
+			}));
+	}
+
+private:
+	const FString Name;
+	const TSharedRef<TArray<FString>> Events;
+};
+
+/** The test view with a feature added before Construct. It records its BindCommands and ExtendContextMenu calls in the event log. */
+class STimingViewFeatureTestView : public STimingViewTestView
+{
+public:
+	SLATE_BEGIN_ARGS(STimingViewFeatureTestView) {}
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs, FName InViewName, const TSharedRef<TArray<FString>>& InEvents, const TSharedRef<ITimingViewFeature>& InFeature)
+	{
+		Events = InEvents;
+		AddFeature(InFeature);
+		STimingViewTestView::Construct(STimingViewTestView::FArguments(), InViewName);
+	}
+
+protected:
+	virtual void BindCommands() override
+	{
+		Events->Add(TEXT("View.BindCommands:Begin"));
+		STimingViewTestView::BindCommands();
+		Events->Add(TEXT("View.BindCommands:End"));
+	}
+
+	virtual void ExtendContextMenu(TSharedRef<FExtender> Extender) override
+	{
+		Events->Add(TEXT("View.ExtendContextMenu"));
+		STimingViewTestView::ExtendContextMenu(Extender);
+	}
+
+private:
+	TSharedPtr<TArray<FString>> Events;
+};
+
+} // namespace TimingViewTests
+
+// A feature added before Construct binds its commands inside BindCommands, after the generic commands and before the
+// commands of the derived view; a feature added after Construct binds them at once, in AddFeature. Each time the
+// context menu opens, the features extend it in the order they were added, before the view's ExtendContextMenu, so
+// their entries at a hook the view also uses come first, in that order. The view calls no feature while it is
+// destroyed, and releases its features.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTimingViewFeaturesTest, TestNames::GetTimingInsightsName() + TEXT("TimingView.Features"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+bool FTimingViewFeaturesTest::RunTest(const FString& Parameters)
+{
+	using namespace TimingViewTests;
+
+	// The view is not in a window, so the menu is built but cannot be shown.
+	AddExpectedMessage(TEXT("Menu could not be pushed"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, false);
+
+	TGuardValue<bool> DownSamplingGuard(FTimingEventsTrack::bUseDownSampling, FTimingEventsTrack::bUseDownSampling);
+	FTimingViewTestExtender Extender;
+	const TSharedRef<TArray<FString>> Events = MakeShared<TArray<FString>>();
+	const TSharedRef<FTimingViewTestFeature> DeferredFeature = MakeShared<FTimingViewTestFeature>(TEXT("Test Feature Deferred"), Events);
+	const TSharedRef<FTimingViewTestFeature> ImmediateFeature = MakeShared<FTimingViewTestFeature>(TEXT("Test Feature Immediate"), Events);
+
+	TSharedPtr<STimingViewTestView> View = SNew(STimingViewFeatureTestView, TimingViewTestName, Events, DeferredFeature);
+	View->Reset(true);
+	TestEqualLists(*this, TEXT("Calls during Construct"), *Events,
+		{ TEXT("View.BindCommands:Begin"), TEXT("BindCommands:Test Feature Deferred"), TEXT("View.BindCommands:End") });
+	TestTrue(TEXT("The feature added before Construct binds into the view's command list"), DeferredFeature->bBoundIntoViewCommandList);
+	TestTrue(TEXT("The feature added before Construct binds after the generic commands are mapped"), DeferredFeature->bGenericCommandsMappedAtBind);
+	TestFalse(TEXT("The feature added before Construct binds before the derived view maps its commands"), DeferredFeature->bDerivedCommandMappedAtBind);
+
+	Events->Reset();
+	View->AddFeature(ImmediateFeature);
+	TestEqualLists(*this, TEXT("Calls during AddFeature after Construct"), *Events, { TEXT("BindCommands:Test Feature Immediate") });
+	TestTrue(TEXT("The feature added after Construct binds into the view's command list"), ImmediateFeature->bBoundIntoViewCommandList);
+	TestTrue(TEXT("The feature added after Construct binds after the derived view maps its commands"), ImmediateFeature->bDerivedCommandMappedAtBind);
+	TestEqual(TEXT("The feature added before Construct binds once"), DeferredFeature->NumBindCommandsCalls, 1);
+	TestEqual(TEXT("The feature added after Construct binds once"), ImmediateFeature->NumBindCommandsCalls, 1);
+
+	Events->Reset();
+	View->ShowContextMenuForTest();
+	TestEqualLists(*this, TEXT("Calls when the context menu opens"), *Events,
+		{ TEXT("ExtendContextMenu:Test Feature Deferred"), TEXT("ExtendContextMenu:Test Feature Immediate"), TEXT("View.ExtendContextMenu") });
+	if (TestTrue(TEXT("The extenders get the context menu"), Extender.ContextMenu.IsValid()))
+	{
+		const TArray<FString> Entries = DescribeMenuEntries(*Extender.ContextMenu, *Extender.ContextMenuLabels);
+		AddInfo(FString::Printf(TEXT("Context menu with features: [%s]"), *FString::Join(Entries, TEXT(", "))));
+		const int32 DeferredIndex = Entries.IndexOfByKey(FString(TEXT("Entry:Test Feature Deferred")));
+		const int32 ImmediateIndex = Entries.IndexOfByKey(FString(TEXT("Entry:Test Feature Immediate")));
+		const int32 TrimAndSaveAsIndex = Entries.IndexOfByKey(FString(TEXT("Cmd:TrimAndSaveAs")));
+		TestTrue(TEXT("The features' entries come in the order the features were added, before the view's entry at the same hook"),
+			DeferredIndex != INDEX_NONE && DeferredIndex < ImmediateIndex && ImmediateIndex < TrimAndSaveAsIndex);
+	}
+
+	Events->Reset();
+	DestroyTestView(*this, View);
+	TestEqual(TEXT("The view calls no feature while it is destroyed"), Events->Num(), 0);
+	TestEqual(TEXT("The view releases the feature added before Construct"), DeferredFeature.GetSharedReferenceCount(), 1);
+	TestEqual(TEXT("The view releases the feature added after Construct"), ImmediateFeature.GetSharedReferenceCount(), 1);
+	TestFalse(TEXT("The Quick Find tab spawner is unregistered"), FGlobalTabmanager::Get()->HasTabSpawner(FTimingViewTestExtender::GetQuickFindTabId()));
+
 	return !HasAnyErrors();
 }
 
