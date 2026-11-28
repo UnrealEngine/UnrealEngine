@@ -15,6 +15,7 @@
 #include "HAL/LowLevelMemTracker.h"
 #include "IO/IoChunkId.h"
 #include "IO/IoContainerHeader.h"
+#include "IO/IoDirectoryIndex.h"
 #include "IO/IoDispatcher.h"
 #include "IO/IoStatus.h"
 #include "Experimental/IO/IoStatusError.h"
@@ -51,6 +52,13 @@ static FAutoConsoleVariableRef CVar_ReadBlockSize(
 	TEXT("iostore.FileReadBlockSize"),
 	GReadBlockSize,
 	TEXT("Block size used when reading files from I/O store containers through the I/O store platform file")
+);
+
+static bool GTrimIoStoreDirectoryIndex = true;
+static FAutoConsoleVariableRef CVar_TrimIoStoreDirectoryIndex(
+	TEXT("iostore.TrimIoStoreDirectoryIndex"),
+	GTrimIoStoreDirectoryIndex,
+	TEXT("Trim the in-memory directory index of containers mounted by the I/O store platform file to only external files, matching the files the pak platform file indexes from .pak files. When false package files are kept in the index.")
 );
 
 static int64 GetReadBlockSize()
@@ -169,6 +177,32 @@ static bool IterateDirectory(const FIoDirectoryIndexReader& DirectoryIndex, FIoD
 	}
 
 	return true;
+}
+
+// Temporary solution until a trimmed directory index is serialized into the TOC.
+static FIoStatus TrimIoStoreDirectoryIndex(const FIoDirectoryIndexReader& FullDirectoryIndex, TConstArrayView<FIoChunkId> ChunkIds, FIoDirectoryIndexReader& OutDirectoryIndex)
+{
+	const FString& MountPoint = FullDirectoryIndex.GetMountPoint();
+
+	FIoDirectoryIndexWriter Writer;
+	Writer.SetMountPoint(MountPoint);
+
+	TStringBuilder<512> FullPath;
+	IterateDirectory(FullDirectoryIndex, FIoDirectoryIndexHandle::RootDirectory(), FStringView(), true,
+		[&Writer, &FullPath, &MountPoint, ChunkIds](FStringView RelativePath, bool bDirectory, uint32 TocEntryIndex)
+		{
+			if (!bDirectory && ChunkIds.IsValidIndex(int32(TocEntryIndex)) && ChunkIds[int32(TocEntryIndex)].GetChunkType() == EIoChunkType::ExternalFile)
+			{
+				FullPath.Reset();
+				FullPath << MountPoint << RelativePath;
+				Writer.SetFileUserData(Writer.AddFile(FullPath.ToView()), TocEntryIndex);
+			}
+			return true;
+		});
+
+	TArray<uint8> Buffer;
+	Writer.Flush(Buffer, FAES::FAESKey());
+	return OutDirectoryIndex.Initialize(Buffer, FAES::FAESKey());
 }
 
 static void BroadcastSignatureError(const FIoSignatureError& Error)
@@ -340,7 +374,7 @@ int64 FIoStoreFileHandle::Size()
 
 bool FIoStoreFileHandle::ReadBlock(int64 Offset, int64 Length)
 {
-	LLM_SCOPE(ELLMTag::FileSystem);
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/PakFile"));
 
 	const bool bIsBuffered = BufferedSize > 0 && Offset >= BlockOffset && Offset + Length <= BlockOffset + BufferedSize;
 	if (bIsBuffered)
@@ -540,7 +574,7 @@ IAsyncReadRequest* FIoStoreAsyncReadFileHandle::ReadRequest(
 	FAsyncFileCallBack* CompleteCallback,
 	uint8* UserSuppliedMemory)
 {
-	LLM_SCOPE(ELLMTag::FileSystem);
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/PakFile"));
 
 	if (BytesToRead == MAX_int64)
 	{
@@ -1245,7 +1279,7 @@ bool FIoStorePlatformFile::ShouldBeUsed(IPlatformFile* Inner, const TCHAR* CmdLi
 
 bool FIoStorePlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* CmdLine)
 {
-	LLM_SCOPE(ELLMTag::FileSystem);
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/PakFile"));
 	check(Inner != nullptr);
 
 	LowerLevel = Inner;
@@ -1576,15 +1610,19 @@ void FIoStorePlatformFile::GetIostoreContainerFilenames(const FString& InContain
 {
 	if (FSharedMountedContainer Container = FindContainer(InContainerName))
 	{
-		UE::IoStore::Private::IterateDirectory(*Container->DirectoryIndex, FIoDirectoryIndexHandle::RootDirectory(), FStringView(), true,
-			[&OutFileList](FStringView RelativePath, bool bDirectory, uint32)
-			{
-				if (!bDirectory)
+		FIoStoreReader IoStoreReader;
+		if (IoStoreReader.Initialize(*FPaths::ChangeExtension(Container->Path, FString()), UE::FEncryptionKeyManager::Get().GetAllKeys()).IsOk())
+		{
+			UE::IoStore::Private::IterateDirectory(IoStoreReader.GetDirectoryIndexReader(), FIoDirectoryIndexHandle::RootDirectory(), FStringView(), true,
+				[&OutFileList](FStringView RelativePath, bool bDirectory, uint32)
 				{
-					OutFileList.Emplace(RelativePath);
-				}
-				return true;
-			});
+					if (!bDirectory)
+					{
+						OutFileList.Emplace(RelativePath);
+					}
+					return true;
+				});
+		}
 	}
 }
 
@@ -1605,9 +1643,17 @@ void FIoStorePlatformFile::ForeachPackageInIostore(TFunctionRef<bool(FName)> Pre
 	TArray<FSharedMountedContainer, TInlineAllocator<64>> Containers;
 	MountedContainers.Get(Containers);
 
+	const TMap<FGuid, FAES::FAESKey> Keys = UE::FEncryptionKeyManager::Get().GetAllKeys();
+
 	for (const FSharedMountedContainer& Container : Containers)
 	{
-		const FIoDirectoryIndexReader& DirectoryIndex = *Container->DirectoryIndex;
+		FIoStoreReader IoStoreReader;
+		if (!IoStoreReader.Initialize(*FPaths::ChangeExtension(Container->Path, FString()), Keys).IsOk())
+		{
+			continue;
+		}
+
+		const FIoDirectoryIndexReader& DirectoryIndex = IoStoreReader.GetDirectoryIndexReader();
 		const bool bContinue = UE::IoStore::Private::IterateDirectory(DirectoryIndex, FIoDirectoryIndexHandle::RootDirectory(), DirectoryIndex.GetMountPoint(), true,
 			[&Predicate](FStringView Filename, bool bDirectory, uint32)
 			{
@@ -1869,7 +1915,7 @@ void FIoStorePlatformFile::OnEncryptionKeyAdded(const FGuid& KeyGuid, const FAES
 
 TIoStatusOr<IPakFile*> FIoStorePlatformFile::MountContainer(const FString& Path, int32 Order, UE::IoStore::ETocMountOptions MountOptions)
 {
-	LLM_SCOPE(ELLMTag::FileSystem);
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/PakFile"));
 	TRACE_CPUPROFILER_EVENT_SCOPE(FIoStorePlatformFile::MountContainer);
 
 	if (!bInitialized)
@@ -1949,7 +1995,7 @@ TIoStatusOr<IPakFile*> FIoStorePlatformFile::MountContainer(
 	int32 Order,
 	UE::IoStore::ETocMountOptions MountOptions)
 {
-	LLM_SCOPE(ELLMTag::FileSystem);
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/PakFile"));
 
 	const FString UTocPath = FPaths::ChangeExtension(Path, FPakFileExt::ContainerToc);
 
@@ -1967,6 +2013,17 @@ TIoStatusOr<IPakFile*> FIoStorePlatformFile::MountContainer(
 		{
 			UE_LOGF(LogPakFile, Error, "Mount container '%ls' failed, reason '%ls'", *UTocPath, *Status.ToString());
 			return Status;
+		}
+
+		if (UE::IoStore::Private::GTrimIoStoreDirectoryIndex)
+		{
+			TUniquePtr<FIoDirectoryIndexReader> TrimmedDirectoryIndex = MakeUnique<FIoDirectoryIndexReader>();
+			if (FIoStatus Status = UE::IoStore::Private::TrimIoStoreDirectoryIndex(*DirectoryIndex, Toc->ChunkIds, *TrimmedDirectoryIndex); !Status.IsOk())
+			{
+				UE_LOGF(LogPakFile, Error, "Mount container '%ls' failed, reason '%ls'", *UTocPath, *Status.ToString());
+				return Status;
+			}
+			DirectoryIndex = MoveTemp(TrimmedDirectoryIndex);
 		}
 	}
 
