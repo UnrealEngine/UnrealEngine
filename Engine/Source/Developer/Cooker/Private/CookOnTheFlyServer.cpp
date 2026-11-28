@@ -20,6 +20,7 @@
 #include "AssetRegistry/AssetRegistryHelpers.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/AssetRegistryState.h"
+#include "AssetRegistry/ParallelSort.h"
 #include "Async/Async.h"
 #include "Async/ParallelFor.h"
 #include "Commandlets/AssetRegistryGenerator.h"
@@ -9015,7 +9016,7 @@ void UCookOnTheFlyServer::WriteReferencedSet(const ITargetPlatform* InTargetPlat
 {
 	const FString MetadataFilename = GetCookMetadataOutputFolderInternal(InTargetPlatform) / UE::Cook::GetReferencedSetFilename();
 
-	CookedPackageNames.Sort(FNameLexicalLess());
+	Algo::ParallelSort(CookedPackageNames, FNameLexicalLess());
 
 	TStringBuilder<256> OplogKeyStr;
 	auto NormalizeOplogKey = [&OplogKeyStr](FName PackageName)
