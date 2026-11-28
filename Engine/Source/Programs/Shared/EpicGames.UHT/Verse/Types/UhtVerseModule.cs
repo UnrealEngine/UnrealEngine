@@ -199,7 +199,7 @@ public sealed class UhtVerseModule : UhtVerseModuleBase
 		// Like UhtVerseType.BindToUEType when applying Verse types
 		classObj.VerseType = this;
 		classObj.VerseName = Name;
-		classObj.VerseModuleWithSlashes = this.Path;
+		classObj.VerseModuleWithSlashes = this.PathWithSlashes;
 		if (TypeKind == UhtVerseTypeKind.RootModule)
 		{
 			classObj.ClassExportFlags |= UhtClassExportFlags.VerseIsRootModule;

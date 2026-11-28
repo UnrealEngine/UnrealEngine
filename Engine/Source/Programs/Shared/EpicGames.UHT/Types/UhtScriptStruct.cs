@@ -1177,20 +1177,27 @@ namespace EpicGames.UHT.Types
 			return lineNumber;
 		}
 
+		/// <summary>
+		/// True if the structure is parametric.  When the structure is bound to a Verse definition (VerseType), the definition is
+		/// parametric if it has type parameters.  Otherwise, the structure is marked as parametric (UhtFieldSpecifiers).
+		/// </summary>
+		private bool IsVerseParametric => VerseType is UhtVerseClass verseClass ?
+			verseClass.TypeParameters != null : ScriptStructExportFlags.HasAnyFlags(UhtScriptStructExportFlags.VerseParametric);
+
 		/// <inheritdoc/>
 		protected override void AppendVerseMyScope(StringBuilder builder, UhtVerseNameMode mode, bool isTopLevel)
 		{
-			if (!isTopLevel || (mode.IsQualified && ScriptStructExportFlags.HasAnyFlags(UhtScriptStructExportFlags.VerseParametric)))
+			if (!isTopLevel || (mode.IsQualified && IsVerseParametric))
 			{
-				builder.Append('/').Append(VerseName);
+				builder.Append('/').Append(VerseDefinitionName);
 			}
 		}
 
 		/// <inheritdoc/>
 		protected override void AppendVerseName(StringBuilder builder, UhtVerseNameMode mode)
 		{
-			builder.Append(VerseName);
-			if (mode.IsQualified && ScriptStructExportFlags.HasAnyFlags(UhtScriptStructExportFlags.VerseParametric))
+			builder.Append(VerseDefinitionName);
+			if (mode.IsQualified && IsVerseParametric)
 			{
 				builder.Append("(t)");
 			}

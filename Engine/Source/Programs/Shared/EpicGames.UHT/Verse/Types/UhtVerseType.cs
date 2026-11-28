@@ -961,6 +961,7 @@ public abstract class UhtVerseType : UhtResolvable, IUhtMessageSite
 						return;
 					}
 					UEFieldType = ueField;
+					ueField.VerseType = this;
 				}
 				break;
 
@@ -988,7 +989,7 @@ public abstract class UhtVerseType : UhtResolvable, IUhtMessageSite
 					UEFieldType = ueField;
 					ueField.VerseType = this;
 					ueField.VerseName = Name;
-					ueField.VerseModuleWithSlashes = this.Path;
+					ueField.VerseModuleWithSlashes = this.PathWithSlashes;
 					if (typeKind == UhtVerseTypeKind.RootModule)
 					{
 						((UhtClass)ueField).ClassExportFlags |= UhtClassExportFlags.VerseIsRootModule;
@@ -1148,14 +1149,24 @@ static class UhtVerseTypeExtensions
 		public bool IsScope => definition.TypeKind.IsScope;
 
 		/// <summary>
-		/// Return the path to the definition without the definition name itself
+		/// Return the path (with slashes) to the definition without the definition name itself
 		/// </summary>
-		public string Path => definition.Outer != null ? definition.Outer.GetPath(UhtVersePathSettings.WithPackageModulesAndSlashes) : "";
+		public string PathWithSlashes => definition.Outer != null ? definition.Outer.GetPath(UhtVersePathSettings.WithPackageModulesAndSlashes) : "";
 
 		/// <summary>
-		/// Return the full path including the name of the definition
+		/// Return the path (with underscores) to the definition without the definition name itself
 		/// </summary>
-		public string FullPath => definition.GetPath(UhtVersePathSettings.WithPackageModulesAndSlashes);
+		public string PathWithUnderscores => definition.Outer != null ? definition.Outer.GetPath(UhtVersePathSettings.WithPackageModulesAndUnderscores) : "";
+
+		/// <summary>
+		/// Return the full path (with slashes) including the name of the definition
+		/// </summary>
+		public string FullPathWithSlashes => definition.GetPath(UhtVersePathSettings.WithPackageModulesAndSlashes);
+
+		/// <summary>
+		/// Return the full path (with underscores) including the name of the definition
+		/// </summary>
+		public string FullPathWithUnderscores => definition.GetPath(UhtVersePathSettings.WithPackageModulesAndUnderscores);
 
 		/// <summary>
 		/// Get the path based on the settings

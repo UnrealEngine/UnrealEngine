@@ -287,6 +287,15 @@ namespace EpicGames.UHT.Types
 		/// <exception cref="UhtException"></exception>
 		private void AppendVerseScopeInternal(StringBuilder builder, UhtVerseNameMode mode, bool isTopLevel)
 		{
+			// When the field is bound to a Verse definition, the scope comes from the definition.  This includes UE types imported
+			// with @import_as("/Script/..."), which aren't Verse fields.
+			if (VerseType != null)
+			{
+				AppendVerseDefinitionScope(builder, VerseType, mode);
+				AppendVerseMyScope(builder, mode, isTopLevel);
+				return;
+			}
+
 			if (!IsVerseField)
 			{
 				throw new UhtException(this, "Attempt to write the Verse name on a field that isn't part of Verse");
@@ -316,6 +325,39 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
+		/// Append the scope of a field bound to a Verse definition.  Like the scope generated from the C++ outers and
+		/// VerseModuleWithSlashes (which UhtVerseType.BindToUEType sets to the path of the definition), this is the Verse path of
+		/// the definition's module followed by the path of the definition's outer definitions, including the package modules
+		/// but not the root module.  The modules are separated by '_' when the mode uses underscores.
+		/// </summary>
+		/// <param name="builder">Destination builder</param>
+		/// <param name="verseType">Verse definition bound to the field</param>
+		/// <param name="mode">Controls how the name is generated</param>
+		private static void AppendVerseDefinitionScope(StringBuilder builder, UhtVerseType verseType, UhtVerseNameMode mode)
+		{
+			string modulePath = mode.UseUnderscores ? verseType.PathWithUnderscores : verseType.PathWithSlashes;
+			if (mode.IncludeVersePath)
+			{
+				builder.Append(verseType.Module.Module.VersePath);
+				if (!String.IsNullOrEmpty(modulePath))
+				{
+					builder.Append('/');
+					builder.Append(modulePath);
+				}
+			}
+			else
+			{
+				builder.Append(modulePath);
+			}
+		}
+
+		/// <summary>
+		/// The Verse name of the field.  When the field is bound to a Verse definition (VerseType), this is the name of the
+		/// definition.  Otherwise, it is VerseName.
+		/// </summary>
+		protected string? VerseDefinitionName => VerseType != null ? VerseType.Name : VerseName;
+
+		/// <summary>
 		/// Helper method that appends only this path contribution to the verse path.
 		/// </summary>
 		/// <param name="builder"></param>
@@ -325,7 +367,7 @@ namespace EpicGames.UHT.Types
 		{
 			if (!isTopLevel)
 			{
-				builder.Append('/').Append(VerseName);
+				builder.Append('/').Append(VerseDefinitionName);
 			}
 		}
 
@@ -336,7 +378,7 @@ namespace EpicGames.UHT.Types
 		/// <param name="mode">Controls how the name is generated</param>
 		protected virtual void AppendVerseName(StringBuilder builder, UhtVerseNameMode mode)
 		{
-			builder.Append(VerseName);
+			builder.Append(VerseDefinitionName);
 		}
 
 		/// <summary>
