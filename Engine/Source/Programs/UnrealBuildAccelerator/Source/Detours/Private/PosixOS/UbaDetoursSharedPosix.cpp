@@ -797,16 +797,25 @@ namespace uba
 
 		fixedArgv = argv;
 
-		auto prefixArgv = [&](u32 prefixCount, u32 skipCount)
+		// Mac execvp has already mapped the executable for ld. Preserve the caller's script name there.
+		const char* requestedPath = IsMac && isExec && !fixupPath ? argv[0] : path;
+		auto setInterpreter = [&](const char* interpreter, const char* script)
 			{
-				UBA_ASSERT(fixedArgv != tempArgv.data());
-				u32 count = 0;
-				for (int i = skipCount; argv[i]; ++i)
-					++count;
-				tempArgv.resize(count + prefixCount + 1);
-				for (int i = skipCount; argv[i]; ++i)
-					tempArgv[i - skipCount + prefixCount] = argv[i];
-				tempArgv[count + prefixCount] = nullptr;
+				if (tempArgv.empty())
+				{
+					u32 count = 0;
+					while (argv[count])
+						++count;
+					tempArgv.resize(Max(count, 1u) + 2);
+					if (count)
+						memcpy(tempArgv.data() + 2, argv + 1, count * sizeof(*argv)); // Includes the terminator
+					else
+						tempArgv[2] = nullptr;
+				}
+				else
+					tempArgv.insert(tempArgv.begin(), nullptr);
+				tempArgv[0] = interpreter;
+				tempArgv[1] = script;
 				fixedArgv = (char* const*)tempArgv.data();
 			};
 
@@ -851,10 +860,8 @@ namespace uba
 			u32 plen = result.count;
 			if (plen >= 3 && result.data[plen-3] == '.' && result.data[plen-2] == 's' && result.data[plen-1] == 'h')
 			{
-				prefixArgv(2, 1);
-				tempArgv[0] = "/bin/bash";
-				tempArgv[1] = path; // the .sh script (still in result.data)
-				path = "/bin/bash";
+				setInterpreter("/bin/bash", path);
+				requestedPath = path = "/bin/bash";
 			}
 		}
 		else if (path && strchr(path, '/'))
@@ -948,14 +955,15 @@ namespace uba
 		logFile = temp.Append("UBA_LOGFILE=").ReadString(reader).ToStringAndClear();
 		RPC_MESSAGE_END;
 
-		// Shebang? Skip the basename-mismatch heuristic for UBA-staged binaries whose
-		// realApplication basename is a hash: /1111/ (patched), /output/ + /exec_libs/ (writtenFiles).
-		StringView sv(realApplication);
-		if (!sv.GetFileName().Equals(ToView(path).GetFileName()) && !sv.Contains("/1111/") && !sv.Contains("/output/") && !sv.Contains("/exec_libs/")) // TODO: breaks if app is both patched and a shebang
+		// Staging can rename any executable. The session returns the interpreter's logical name for scripts.
+		if (!StringView(virtualApplication).GetFileName().Equals(ToView(path).GetFileName(), false))
 		{
 			DEBUG_LOG("Application is a shebang (%s -> %s)", path, virtualApplication.c_str());
-			prefixArgv(1, 0);
-			tempArgv[0] = virtualApplication.c_str();
+			// A caller can already supply the resolved script path, including a kernel pass-through path.
+			const char* script = argv[0];
+			if (requestedPath && *requestedPath && (fixupPath || strchr(requestedPath, '/')) && (!script || !Equals(script, path, false)))
+				script = requestedPath;
+			setInterpreter(virtualApplication.c_str(), script);
 		}
 
 		#if PLATFORM_LINUX

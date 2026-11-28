@@ -3373,10 +3373,12 @@ UBA_EXPORT int UBA_WRAPPER(execve)(const char* pathname, char* const _Nullable a
 
 UBA_EXPORT int UBA_WRAPPER(execvp)(const char* file, char* const argv[])
 {
-	// TODO: devirt shouldn't be needed here, but fixes Mac ld — find and fix the deeper issue.
+	#if PLATFORM_MAC
+	// Keep the Mac ld workaround before Internal_exec's detour bypass.
 	StringBuffer<> temp(file);
 	DevirtualizePath(temp);
 	file = temp.data;
+	#endif
 	return Internal_exec("execvp", file, argv, environ, false);
 }
 

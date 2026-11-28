@@ -1943,6 +1943,33 @@ namespace uba
 	}
 	#endif
 
+	#if PLATFORM_LINUX
+	UBA_TEST(Session, ScriptInterpreterInOutputDirectory)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer&, const tchar* wd, const RunProcessFunction& runProcess, uintptr_t)
+			{
+				char root[] = "/tmp/uba-interp-XXXXXX";
+				CHECK_TRUE(mkdtemp(root));
+				auto cleanup = MakeGuard([&]() { DeleteAllFiles(logger, root); });
+				StringBuffer<> interpreter(root);
+				interpreter.Append(TCV("/output"));
+				CHECK_TRUE(CreateDirectoryW(interpreter.data));
+				interpreter.Append(TCV("/bash"));
+				CHECK_TRUE(symlink("/bin/bash", interpreter.data) == 0);
+				StringBuffer<> script(TCV("#!"));
+				script.Append(interpreter).Append(TCV("\nIFS= read -r -d '' exe < /proc/$$/cmdline && [[ $exe == */output/bash && $1 == arg ]]\n"));
+				CHECK_TRUE(CreateTestFile(logger, ToView(wd), TCV("tool"), script, 0755));
+				ProcessStartInfo pi;
+				pi.application = TC("/bin/bash");
+				pi.arguments = TC("-c 'exec -a ignored ./tool arg'");
+				pi.workingDir = wd;
+				auto p = runProcess(pi);
+				CHECK_TRUE(p.IsValid() && p.WaitForExit(GetTimeoutTime()) && p.GetExitCode() == 0);
+				return true;
+			});
+	}
+	#endif
+
 	#if !PLATFORM_WINDOWS
 	UBA_TEST(Session, MountedToolPath)
 	{
