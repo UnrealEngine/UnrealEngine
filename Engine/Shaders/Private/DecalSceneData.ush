@@ -107,6 +107,26 @@ float GetDecalScreenSizeFade(FProjectedDecalData Decal)
 	return saturate((CurrentScreenSize - FadeCoeff) / FadeRange);
 }
 
+float4 GetDecalBoxClipPosition(float4 ClipPosition, float ScreenSizeFade)
+{
+	if (ScreenSizeFade <= 0.0f)
+	{
+		// Zero area triangles, nothing rasterizes.
+		return float4(0.0f, 0.0f, 0.0f, 1.0f);
+	}
+
+	if (IsOrthoProjection())
+	{
+		ClipPosition.z = clamp(ClipPosition.z, 0.0f, ClipPosition.w);
+	}
+	else
+	{
+		// Far side only (inverted Z), the near plane must keep clipping. No-op with an infinite far plane.
+		ClipPosition.z = max(ClipPosition.z, 0.0f);
+	}
+	return ClipPosition;
+}
+
 /**
  * The primitive data materials see for a decal. The decal's local space is the unit box [-1, 1] with the decal size
  * folded into the decal transform, as the former DecalPrimitiveData.ush. For instanced decal primitives the decal

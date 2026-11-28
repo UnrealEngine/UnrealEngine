@@ -391,6 +391,76 @@ static void AddProjectedDecalShaderTypes(EDecalRenderStage InDecalRenderStage, F
 	}
 }
 
+/** Adds the mesh decal shader types of a decal render stage. */
+static void AddMeshDecalShaderTypes(EDecalRenderStage InDecalRenderStage, FMaterialShaderTypes& OutShaderTypes)
+{
+	OutShaderTypes.AddShaderType<FMeshDecalsVS>();
+	if (InDecalRenderStage == EDecalRenderStage::Emissive)
+	{
+		OutShaderTypes.AddShaderType<FMeshDecalsEmissivePS>();
+	}
+	else if (InDecalRenderStage == EDecalRenderStage::AmbientOcclusion)
+	{
+		OutShaderTypes.AddShaderType<FMeshDecalsAmbientOcclusionPS>();
+	}
+	else
+	{
+		OutShaderTypes.AddShaderType<FMeshDecalsPS>();
+	}
+}
+
+void GetProjectedDecalBoxRenderState(
+	FMeshBatch const& InMeshBatch,
+	ERasterizerFillMode& OutFillMode,
+	ERasterizerCullMode& OutCullMode,
+	FRHIDepthStencilState*& OutDepthStencilState)
+{
+	OutFillMode = FM_Solid;
+	OutCullMode = GetProjectedDecalCullMode(FMeshPassProcessor::ComputeMeshOverrideSettings(InMeshBatch));
+	OutDepthStencilState = GetProjectedDecalDepthStencilState(EDecalRenderTargetMode::DBuffer);
+}
+
+void GetDecalShaderInstructionCounts(
+	const EShaderPlatform InShaderPlatform,
+	FMaterial const& InMaterial,
+	FVertexFactoryType const* InVertexFactoryType,
+	int32& OutNumVSInstructions,
+	int32& OutNumPSInstructions)
+{
+	OutNumVSInstructions = 0;
+	OutNumPSInstructions = 0;
+
+	const FDecalBlendDesc DecalBlendDesc = DecalRendering::ComputeDecalBlendDesc(InShaderPlatform, InMaterial);
+	const bool bProjectedDecal = InVertexFactoryType == FDecalSceneProxy::GetBoxVertexFactoryType();
+
+	// A decal draws once in its base stage, and once more in each of the emissive and ambient occlusion stages it is compatible with.
+	const EDecalRenderStage DecalRenderStages[] = { DecalRendering::GetBaseRenderStage(DecalBlendDesc), EDecalRenderStage::Emissive, EDecalRenderStage::AmbientOcclusion };
+	for (const EDecalRenderStage DecalRenderStage : DecalRenderStages)
+	{
+		if (DecalRenderStage == EDecalRenderStage::None || !DecalRendering::IsCompatibleWithRenderStage(DecalBlendDesc, DecalRenderStage))
+		{
+			continue;
+		}
+
+		FMaterialShaderTypes ShaderTypes;
+		if (bProjectedDecal)
+		{
+			AddProjectedDecalShaderTypes(DecalRenderStage, ShaderTypes);
+		}
+		else
+		{
+			AddMeshDecalShaderTypes(DecalRenderStage, ShaderTypes);
+		}
+
+		FMaterialShaders Shaders;
+		if (InMaterial.TryGetShaders(ShaderTypes, InVertexFactoryType, Shaders))
+		{
+			OutNumVSInstructions += Shaders.Shaders[SF_Vertex]->GetNumInstructions();
+			OutNumPSInstructions += Shaders.Shaders[SF_Pixel]->GetNumInstructions();
+		}
+	}
+}
+
 class FMeshDecalMeshProcessor : public FMeshPassProcessor
 {
 public:
@@ -580,20 +650,7 @@ bool FMeshDecalMeshProcessor::Process(
 	FVertexFactoryType* VertexFactoryType = VertexFactory->GetType();
 
 	FMaterialShaderTypes ShaderTypes;
-	ShaderTypes.AddShaderType<FMeshDecalsVS>();
-
-	if (PassDecalStage == EDecalRenderStage::Emissive)
-	{
-		ShaderTypes.AddShaderType<FMeshDecalsEmissivePS>();
-	}
-	else if (PassDecalStage == EDecalRenderStage::AmbientOcclusion)
-	{
-		ShaderTypes.AddShaderType<FMeshDecalsAmbientOcclusionPS>();
-	}
-	else
-	{
-		ShaderTypes.AddShaderType<FMeshDecalsPS>();
-	}
+	AddMeshDecalShaderTypes(PassDecalStage, ShaderTypes);
 
 	FMaterialShaders Shaders;
 	if (!MaterialResource.TryGetShaders(ShaderTypes, VertexFactoryType, Shaders))

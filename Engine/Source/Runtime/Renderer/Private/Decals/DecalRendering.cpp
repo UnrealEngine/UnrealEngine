@@ -534,7 +534,7 @@ void AddDecalPass(
 
 	FSceneViewFamily const& ViewFamily = *InView.Family;
 
-	// Debug view framework does not yet support decals.
+	// The debug view mode pass replaces the decal passes, its complexity modes draw the decals themselves.
 	if (!ViewFamily.EngineShowFlags.Decals || ViewFamily.UseDebugViewPS())
 	{
 		return;

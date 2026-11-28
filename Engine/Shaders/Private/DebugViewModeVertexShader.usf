@@ -12,6 +12,14 @@
 #include "/Engine/Generated/Material.ush"
 #include "/Engine/Generated/VertexFactory.ush"
 
+#ifndef DEBUG_VIEW_PROJECTED_DECAL
+#define DEBUG_VIEW_PROJECTED_DECAL 0
+#endif
+
+#if DEBUG_VIEW_PROJECTED_DECAL
+#include "DecalSceneData.ush"
+#endif
+
 #include "DebugViewModeCommon.ush"
 // struct FDebugVSToPS
 
@@ -47,6 +55,18 @@ void Main(
 		float4 RasterizedWorldPosition = VertexFactoryGetRasterizedWorldPosition(Input, VFIntermediates, WorldPos);
 		Output.Position = INVARIANT(mul(RasterizedWorldPosition, ResolvedView.TranslatedWorldToClip));
 	}
+
+#if DEBUG_VIEW_PROJECTED_DECAL
+	// The box of a projected decal covers the pixels its decal shader runs on, as ProjectedDecal.usf draws it.
+	{
+	#if HAS_PRIMITIVE_UNIFORM_BUFFER
+		const float ScreenSizeFade = GetDecalScreenSizeFade(GetProjectedDecalData(VertexParameters.SceneData.Primitive, VertexParameters.SceneData.InstanceData));
+	#else
+		const float ScreenSizeFade = 1.0f;
+	#endif
+		Output.Position = GetDecalBoxClipPosition(Output.Position, ScreenSizeFade);
+	}
+#endif
 
 #if USE_GLOBAL_CLIP_PLANE
 	OutGlobalClipPlaneDistance = dot(ResolvedView.GlobalClippingPlane, float4(WorldPos.xyz, 1));

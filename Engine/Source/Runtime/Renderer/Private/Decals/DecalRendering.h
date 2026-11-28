@@ -5,16 +5,21 @@
 #include "Containers/ContainersFwd.h"
 #include "HAL/Platform.h"
 #include "RenderGraphFwd.h"
+#include "RHIDefinitions.h"
 #include "RHIFeatureLevel.h"
 #include "RHIShaderPlatform.h"
 
+class FMaterial;
+class FRHIDepthStencilState;
 class FSceneViewFamily;
+class FVertexFactoryType;
 class FViewInfo;
 enum class EDecalRenderStage : uint8;
 enum class EDecalRenderTargetMode : uint8;
 enum class EShadingPath;
 struct FDBufferTextures;
 struct FGraphicsPipelineRenderTargetsInfo;
+struct FMeshBatch;
 struct FSceneTextures;
 struct FSceneTexturesConfig;
 
@@ -57,6 +62,24 @@ EDecalRenderStage GetMeshDecalPassRenderStage(
 	ERHIFeatureLevel::Type InFeatureLevel, 
 	EDecalRenderTargetMode InRenderTargetMode, 
 	EShadingPath InShadingPath);
+
+/**
+ * Render state that rasterizes the box of a projected decal over the pixels its decal shader runs on, for passes that
+ * draw the box with their own shaders. Without the receive-decal stencil test of the GBuffer decal passes.
+ */
+void GetProjectedDecalBoxRenderState(
+	FMeshBatch const& InMeshBatch,
+	ERasterizerFillMode& OutFillMode,
+	ERasterizerCullMode& OutCullMode,
+	FRHIDepthStencilState*& OutDepthStencilState);
+
+/** Instruction counts of the shaders that draw a decal material, summed over the render stages the decal draws in. */
+void GetDecalShaderInstructionCounts(
+	EShaderPlatform InShaderPlatform,
+	FMaterial const& InMaterial,
+	FVertexFactoryType const* InVertexFactoryType,
+	int32& OutNumVSInstructions,
+	int32& OutNumPSInstructions);
 
 /** Keeps GBufferA for the next frame, when DBuffer decal normal reprojection is enabled (r.Decal.NormalReprojectionEnabled). */
 void ExtractNormalsForNextFrameReprojection(

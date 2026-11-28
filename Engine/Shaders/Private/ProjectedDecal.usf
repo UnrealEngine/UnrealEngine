@@ -134,27 +134,15 @@ void MainVS(
 	Output.FactoryInterpolants = VertexFactoryGetInterpolantsVSToPS(Input, VFIntermediates, VertexParameters);
 	Output.MeshDecalInterpolants = (FMeshDecalInterpolants)0;
 
-	// Cached draw commands cannot ask for depth clamp, clamp the box into the depth range so views with a finite far
-	// plane (orthographic, custom perspective projections) still rasterize the back faces behind the far plane.
-	if (IsOrthoProjection())
-	{
-		Output.Position.z = clamp(Output.Position.z, 0.0f, Output.Position.w);
-	}
-	else
-	{
-		// Far side only (inverted Z), the near plane must keep clipping. No-op with an infinite far plane.
-		Output.Position.z = max(Output.Position.z, 0.0f);
-	}
-
 #if HAS_PRIMITIVE_UNIFORM_BUFFER
 	const FProjectedDecalData Decal = GetProjectedDecalData(VertexParameters.SceneData.Primitive, VertexParameters.SceneData.InstanceData);
 	const float ScreenSizeFade = GetDecalScreenSizeFade(Decal);
-	if (ScreenSizeFade <= 0.0f)
-	{
-		// Zero area triangles, nothing rasterizes.
-		Output.Position = float4(0.0f, 0.0f, 0.0f, 1.0f);
-	}
+#else
+	const float ScreenSizeFade = 1.0f;
+#endif
+	Output.Position = GetDecalBoxClipPosition(Output.Position, ScreenSizeFade);
 
+#if HAS_PRIMITIVE_UNIFORM_BUFFER
 #if !PROJECTED_DECAL_COMPACT_INTERPOLANTS
 	// from SvPosition to decal space (for position), used like this: mul(float4(SvPosition.xyz, 1), SvPositionToDecal)
 	const float4x4 TranslatedWorldToDecal = DFFastToTranslatedWorld(Decal.WorldToDecal, ResolvedView.PreViewTranslation);

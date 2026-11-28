@@ -14,6 +14,7 @@ DebugViewModeRendering.cpp: Contains definitions for rendering debug viewmodes.
 #include "DebugViewModeHelpers.h"
 #include "DebugViewModeInterface.h"
 #include "DebugViewModeParameters.h"
+#include "Decals/DecalRendering.h"
 #include "DepthRendering.h"
 #include "Engine/Engine.h"
 #include "Engine/EngineTypes.h"
@@ -49,6 +50,7 @@ DebugViewModeRendering.cpp: Contains definitions for rendering debug viewmodes.
 #include "RHIResources.h"
 #include "SceneInterface.h"
 #include "ScenePrivate.h"
+#include "SceneProxies/DecalSceneProxy.h"
 #include "SceneRendering.h"
 #include "SceneRenderTargetParameters.h"
 #include "SceneTextures.h"
@@ -534,13 +536,47 @@ void FDebugViewModeVS::SetCommonDefinitions(const FMaterialShaderPermutationPara
 
 }
 
-void FDebugViewModeVS::ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+void FDebugViewModeVS::ModifyCompilationEnvironment(const FMeshMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 {
 	SetCommonDefinitions(Parameters, OutEnvironment);
+	const bool bProjectedDecal = Parameters.VertexFactoryType == FDecalSceneProxy::GetBoxVertexFactoryType();
+	OutEnvironment.SetDefine(TEXT("DEBUG_VIEW_PROJECTED_DECAL"), bProjectedDecal ? 1u : 0u);
 	FMeshMaterialShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 }
 
 IMPLEMENT_MATERIAL_SHADER_TYPE(,FDebugViewModeVS,TEXT("/Engine/Private/DebugViewModeVertexShader.usf"),TEXT("Main"),SF_Vertex);
+
+template <typename TShaderType>
+static const FShaderType* GetDebugViewModeShaderType()
+{
+	return &TShaderType::GetStaticType();
+}
+
+/** The decal box vertex factory compiles for the shader types registered with it only. */
+static const struct FDebugViewModeDecalBoxShaderTypeRegistration
+{
+	FDebugViewModeDecalBoxShaderTypeRegistration()
+	{
+		for (const FDecalSceneProxy::FGetBoxShaderType GetShaderType : ShaderTypes)
+		{
+			FDecalSceneProxy::RegisterBoxShaderType(GetShaderType);
+		}
+	}
+
+	~FDebugViewModeDecalBoxShaderTypeRegistration()
+	{
+		for (const FDecalSceneProxy::FGetBoxShaderType GetShaderType : ShaderTypes)
+		{
+			FDecalSceneProxy::UnregisterBoxShaderType(GetShaderType);
+		}
+	}
+
+	const FDecalSceneProxy::FGetBoxShaderType ShaderTypes[2] =
+	{
+		&GetDebugViewModeShaderType<FDebugViewModeVS>,
+		&GetDebugViewModeShaderType<FDebugViewModePS>,
+	};
+} GDebugViewModeDecalBoxShaderTypeRegistration;
 
 BEGIN_SHADER_PARAMETER_STRUCT(FDebugViewModePassParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
@@ -922,6 +958,15 @@ static int32 ComputeMeshStreamingDeficit(const FPrimitiveSceneProxy* PrimitiveSc
 #endif
 }
 
+/** Whether the mode accumulates shader cost (shader complexity and quad overdraw modes), the modes that draw projected decals. */
+static bool IsComplexityMode(EDebugViewShaderMode InDebugViewMode)
+{
+	return InDebugViewMode == DVSM_ShaderComplexity
+		|| InDebugViewMode == DVSM_ShaderComplexityContainedQuadOverhead
+		|| InDebugViewMode == DVSM_ShaderComplexityBleedingQuadOverhead
+		|| InDebugViewMode == DVSM_QuadComplexity;
+}
+
 void FDebugViewModeMeshProcessor::AddMeshBatch(const FMeshBatch& RESTRICT MeshBatch, uint64 BatchElementMask, const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy, int32 StaticMeshId)
 {
 	// Like the base pass: visibility also adds the primitives that only render to custom depth.
@@ -938,6 +983,13 @@ void FDebugViewModeMeshProcessor::AddMeshBatch(const FMeshBatch& RESTRICT MeshBa
 	}
 
 	const FMaterial* Material = BatchMaterial;
+
+	// The box of a projected decal is not a surface, it only stands for the pixels the decal shader runs on.
+	const bool bProjectedDecal = PrimitiveSceneProxy && PrimitiveSceneProxy->IsProjectedDecal();
+	if (bProjectedDecal && !IsComplexityMode(DebugViewMode))
+	{
+		return;
+	}
 
 	FVertexFactoryType* VertexFactoryType = MeshBatch.VertexFactory->GetType();
 
@@ -959,8 +1011,8 @@ void FDebugViewModeMeshProcessor::AddMeshBatch(const FMeshBatch& RESTRICT MeshBa
 	Shaders.TryGetPixelShader(DebugViewModePassShaders.PixelShader);
 
 	const FMeshDrawingPolicyOverrideSettings OverrideSettings = ComputeMeshOverrideSettings(MeshBatch);
-	const ERasterizerFillMode MeshFillMode = ComputeMeshFillMode(*BatchMaterial, OverrideSettings);
-	const ERasterizerCullMode MeshCullMode = ComputeMeshCullMode(*BatchMaterial, OverrideSettings);
+	ERasterizerFillMode MeshFillMode = ComputeMeshFillMode(*BatchMaterial, OverrideSettings);
+	ERasterizerCullMode MeshCullMode = ComputeMeshCullMode(*BatchMaterial, OverrideSettings);
 	const bool bDitheredLODTransition = MeshBatch.bDitheredLODTransition && MeshBatch.CachedLODDither != FMeshBatch::EDitherState::None;
 
 	FMeshPassProcessorRenderState DrawRenderState;
@@ -973,6 +1025,14 @@ void FDebugViewModeMeshProcessor::AddMeshBatch(const FMeshBatch& RESTRICT MeshBa
 	DebugViewModeInterface->SetDrawRenderState(DebugViewMode, BatchMaterial->GetBlendMode(), InterfaceRenderState, bHasDepthPrepassForMaskedMaterial, bDitheredLODTransition);
 	DrawRenderState.SetBlendState(InterfaceRenderState.BlendState);
 	DrawRenderState.SetDepthStencilState(InterfaceRenderState.DepthStencilState);
+
+	if (bProjectedDecal)
+	{
+		// Decal materials are translucent, so the box draws after the opaque meshes of the pass wrote their depth.
+		FRHIDepthStencilState* DepthStencilState = nullptr;
+		GetProjectedDecalBoxRenderState(MeshBatch, MeshFillMode, MeshCullMode, DepthStencilState);
+		DrawRenderState.SetDepthStencilState(DepthStencilState);
+	}
 
 	int32 DebugLODIndex = MeshBatch.VisualizeLODIndex;
 	switch (LODSource)
@@ -1041,7 +1101,13 @@ void FDebugViewModeMeshProcessor::UpdateInstructionCount(FDebugViewModeShaderEle
 
 	if (Scene)
 	{
-		if (Scene->GetShadingPath() == EShadingPath::Deferred)
+		if (InBatchMaterial->IsDeferredDecal())
+		{
+			// Decal materials have no base pass shaders, their cost is that of the decal shaders.
+			GetDecalShaderInstructionCounts(ShaderPlatform, *InBatchMaterial, InVertexFactoryType, OutShaderElementData.NumVSInstructions, OutShaderElementData.NumPSInstructions);
+			OutShaderElementData.NumCSInstructions = 0;
+		}
+		else if (Scene->GetShadingPath() == EShadingPath::Deferred)
 		{
 			FMaterialShaderTypes ShaderTypes;
 			ShaderTypes.AddShaderType<TBasePassVS<TUniformLightMapPolicy<LMP_NO_LIGHTMAP>>>();

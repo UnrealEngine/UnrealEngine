@@ -50,7 +50,7 @@ void FDecalSceneProxy::UnregisterBoxShaderType(FGetBoxShaderType InGetShaderType
  * Vertex factory of the projected decal box. A local vertex factory with its own type, so that decal materials compile
  * the projected decal shaders for it whatever their mesh usage flags say, without opening the local vertex factory to them.
  * It compiles for the registered shader types only, any other mesh material shader type that accepts decal materials
- * (base pass, runtime virtual texture, debug view modes) would otherwise add unused shaders to every decal material.
+ * (base pass, runtime virtual texture) would otherwise add unused shaders to every decal material.
  */
 class FDecalBoxVertexFactory final : public FLocalVertexFactory
 {
@@ -709,8 +709,7 @@ FPrimitiveViewRelevance FDecalSceneProxy::GetViewRelevance(const FSceneView* Vie
 {
 	FPrimitiveViewRelevance Result;
 
-	// Shader complexity mode does not support decals.
-	Result.bDrawRelevance = IsShown(View) && View->Family->EngineShowFlags.Decals && !View->Family->EngineShowFlags.ShaderComplexity;
+	Result.bDrawRelevance = IsShown(View) && View->Family->EngineShowFlags.Decals;
 	Result.bShadowRelevance = false;
 	Result.bStaticRelevance = true;
 	Result.bDynamicRelevance = false;
