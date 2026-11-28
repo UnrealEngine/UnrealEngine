@@ -224,7 +224,7 @@ bool FLevelSequenceEditorNodeGroupTests::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLevelSequenceEditorNodeGroupErrorTests,
-	"AI.Sequencer.LevelSequenceEditorTools.NodeGroups.ScriptErrors",
+	"AI.Sequencer.LevelSequenceEditorTools.ScriptErrors.NodeGroups",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 
 bool FLevelSequenceEditorNodeGroupErrorTests::RunTest(const FString& Parameters)
