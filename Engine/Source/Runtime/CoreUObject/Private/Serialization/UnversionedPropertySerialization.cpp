@@ -3,6 +3,7 @@
 #include "Serialization/UnversionedPropertySerialization.h"
 #include "AutoRTFM.h"
 #include "Serialization/UnversionedPropertySerializationTest.h"
+#include "Serialization/CookedPropertyOrder.h"
 #include "Containers/Set.h"
 #include "CoreGlobals.h"
 #include "Cooker/CookDependency.h"
@@ -421,11 +422,7 @@ struct FUnversionedStructSchema
 		AppendClassMetaData(Struct, HashBuilder);
 #endif
 		TArray<FUnversionedPropertySerializer, TInlineAllocator<256>> Serializers;
-		for (FProperty* Property = Struct->PropertyLink; Property; Property = Property->PropertyLinkNext)
-		{
-#if WITH_EDITORONLY_DATA
-			if (!bSkipEditorOnly || !Property->IsEditorOnlyProperty())
-#endif
+		auto AddProperty = [&](FProperty* Property)
 			{
 #if WITH_EDITORONLY_DATA
 				Property->AppendSchemaHash(HashBuilder, bSkipEditorOnly);
@@ -433,6 +430,25 @@ struct FUnversionedStructSchema
 				for (int32 ArrayIdx = 0, ArrayDim = Property->ArrayDim; ArrayIdx < ArrayDim; ++ArrayIdx)
 				{
 					Serializers.Add(FUnversionedPropertySerializer(Property, ArrayIdx));
+				}
+			};
+		TArray<FProperty*> CookedOrder;
+		if (UE::CookedPropertyOrder::GetPropertyOrder(Struct, bSkipEditorOnly, CookedOrder))
+		{
+			for (FProperty* Property : CookedOrder)
+			{
+				AddProperty(Property);
+			}
+		}
+		else
+		{
+			for (FProperty* Property = Struct->PropertyLink; Property; Property = Property->PropertyLinkNext)
+			{
+#if WITH_EDITORONLY_DATA
+				if (!bSkipEditorOnly || !Property->IsEditorOnlyProperty())
+#endif
+				{
+					AddProperty(Property);
 				}
 			}
 		}
@@ -677,6 +693,8 @@ using FUnversionedSchemaIterator = const FUnversionedPropertySerializer*;
 struct FLinkWalkingSchemaIterator
 {
 	FProperty* Property = nullptr;
+	/** Null terminated cooked order from UE::CookedPropertyOrder, walked instead of the link when set. */
+	FProperty* const* Order = nullptr;
 	uint32 ArrayIndex = 0;
 	bool bSkipEditorOnly = true;
 
@@ -688,13 +706,19 @@ struct FLinkWalkingSchemaIterator
 	{
 	}
 
+	explicit FLinkWalkingSchemaIterator(FProperty* const* InOrder)
+		: Property(*InOrder)
+		, Order(InOrder)
+	{
+	}
+
 	FORCEINLINE void operator++()
 	{
 		check(Property);
 
 		if (ArrayIndex + 1 == Property->ArrayDim)
 		{
-			Property = SkipEditorOnlyProperties(Property->PropertyLinkNext, bSkipEditorOnly);
+			Property = Order ? *++Order : SkipEditorOnlyProperties(Property->PropertyLinkNext, bSkipEditorOnly);
 			ArrayIndex = 0;
 		}
 		else
@@ -738,6 +762,66 @@ struct FLinkWalkingSchemaIterator
 
 using FUnversionedSchemaIterator = FLinkWalkingSchemaIterator;
 
+/**
+ * Without the cached schema, a struct's UE::CookedPropertyOrder order lives in its unused schema slot, so the order
+ * table costs one atomic load per struct serialize. LinkOrder marks a struct that keeps its link order.
+ */
+static FProperty* const LinkOrder[1] = { nullptr };
+
+static std::atomic<const FUnversionedStructSchema*>& GetCookedOrderSlot(const UStruct* Struct, bool bSkipEditorOnly)
+{
+#if WITH_EDITORONLY_DATA
+	return bSkipEditorOnly ? Struct->UnversionedGameSchema : Struct->UnversionedEditorSchema;
+#else
+	return Struct->UnversionedGameSchema;
+#endif
+}
+
+static void DeleteCookedOrder(const FUnversionedStructSchema* SlotValue)
+{
+	FProperty* const* Order = reinterpret_cast<FProperty* const*>(SlotValue);
+	if (Order && Order != LinkOrder)
+	{
+		FMemory::Free(const_cast<FProperty**>(Order));
+	}
+}
+
+static FORCENOINLINE const FUnversionedStructSchema* CreateCookedOrder(const UStruct* Struct, bool bSkipEditorOnly, std::atomic<const FUnversionedStructSchema*>& Slot)
+{
+	FProperty* const* Order = LinkOrder;
+	TArray<FProperty*> Properties;
+	if (UE::CookedPropertyOrder::GetPropertyOrder(Struct, bSkipEditorOnly, Properties))
+	{
+		FProperty** NullTerminated = static_cast<FProperty**>(FMemory::Malloc((Properties.Num() + 1) * sizeof(FProperty*)));
+		FMemory::Memcpy(NullTerminated, Properties.GetData(), Properties.Num() * sizeof(FProperty*));
+		NullTerminated[Properties.Num()] = nullptr;
+		Order = NullTerminated;
+	}
+
+	const FUnversionedStructSchema* Created = reinterpret_cast<const FUnversionedStructSchema*>(Order);
+	const FUnversionedStructSchema* Existing = nullptr;
+	if (!Slot.compare_exchange_strong(Existing, Created, std::memory_order_acq_rel))
+	{
+		DeleteCookedOrder(Created);
+		return Existing;
+	}
+	return Created;
+}
+
+/** Null if the struct keeps its link order. */
+static FProperty* const* GetOrCreateCookedOrder(const UStruct* Struct, bool bSkipEditorOnly)
+{
+	std::atomic<const FUnversionedStructSchema*>& Slot = GetCookedOrderSlot(Struct, bSkipEditorOnly);
+	const FUnversionedStructSchema* SlotValue = Slot.load(std::memory_order_acquire);
+	if (!SlotValue)
+	{
+		// AutoRTFM cannot undo atomic swaps; the order depends only on the struct, so it is kept if a transaction aborts
+		AutoRTFM::Open([Struct, bSkipEditorOnly, &Slot, &SlotValue]() { SlotValue = CreateCookedOrder(Struct, bSkipEditorOnly, Slot); });
+	}
+	FProperty* const* Order = reinterpret_cast<FProperty* const*>(SlotValue);
+	return Order == LinkOrder ? nullptr : Order;
+}
+
 #endif // CACHE_UNVERSIONED_PROPERTY_SCHEMA
 
 struct FUnversionedSchemaRange
@@ -749,7 +833,14 @@ struct FUnversionedSchemaRange
 		Begin = Schema.Serializers;
 		End = Schema.Serializers + Schema.Num;	
 #else
-		Begin = FUnversionedSchemaIterator(Struct->PropertyLink, bSkipEditorOnly);
+		if (FProperty* const* Order = GetOrCreateCookedOrder(Struct, bSkipEditorOnly))
+		{
+			Begin = FUnversionedSchemaIterator(Order);
+		}
+		else
+		{
+			Begin = FUnversionedSchemaIterator(Struct->PropertyLink, bSkipEditorOnly);
+		}
 		// End is default-initialized
 #endif
 	}
@@ -1137,6 +1228,11 @@ void DestroyUnversionedSchema(const UStruct* Struct)
 	{
 		UE::UnversionedSchemaPrivate::GReplayEpoch.fetch_add(1);
 	}
+#endif
+#else
+	DeleteCookedOrder(GetCookedOrderSlot(Struct, true).exchange(nullptr, std::memory_order_acq_rel));
+#if WITH_EDITORONLY_DATA
+	DeleteCookedOrder(GetCookedOrderSlot(Struct, false).exchange(nullptr, std::memory_order_acq_rel));
 #endif
 #endif
 }

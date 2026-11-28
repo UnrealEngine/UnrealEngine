@@ -46,8 +46,12 @@ void FCookTestProject::SaveAsset(const TCHAR* Name, int32 Value, const TCHAR* Re
 	UCookTestAsset* Asset = FindOrCreateAsset(Name);
 	Asset->Value = Value;
 	Asset->Reference = Reference ? FindOrCreateAsset(Reference) : nullptr;
+	SaveAsset(Asset);
+}
 
-	const FString Filename = ContentDir / Name + FPackageName::GetAssetPackageExtension();
+void FCookTestProject::SaveAsset(UObject* Asset)
+{
+	const FString Filename = FPackageName::LongPackageNameToFilename(Asset->GetPackage()->GetName(), FPackageName::GetAssetPackageExtension());
 	FSavePackageArgs SaveArgs;
 	SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
 	verify(UPackage::SavePackage(Asset->GetPackage(), Asset, *Filename, SaveArgs));
@@ -62,7 +66,7 @@ TArray<FName> FCookTestProject::Cook(std::initializer_list<const TCHAR*> Names)
 	FCookEnvironment Environment;
 	Environment.CreatePackageWriter = [this](const ITargetPlatform*) { return Store.CreateWriter(); };
 	UCookOnTheFlyServer Server(Host, MoveTemp(Environment));
-	Server.Initialize(ECookMode::CookByTheBook, ECookInitializationFlags::None, RootDir / TEXT("Cooked"));
+	Server.Initialize(ECookMode::CookByTheBook, bUnversioned ? ECookInitializationFlags::Unversioned : ECookInitializationFlags::None, RootDir / TEXT("Cooked"));
 
 	UCookOnTheFlyServer::FCookByTheBookStartupOptions Options;
 	Options.TargetPlatforms.Add(GetTargetPlatformManagerRef().FindTargetPlatform(TEXT("Windows")));

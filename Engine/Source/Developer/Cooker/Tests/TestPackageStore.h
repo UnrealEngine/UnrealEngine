@@ -5,6 +5,7 @@
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "HAL/CriticalSection.h"
+#include "Memory/SharedBuffer.h"
 #include "Serialization/CompactBinary.h"
 #include "Serialization/PackageWriter.h"
 #include "UObject/NameTypes.h"
@@ -20,6 +21,10 @@ public:
 	struct FPackage
 	{
 		TMap<FName, FCbObject> Attachments;
+		// The cooked package file (header and exports) of the last successful commit; what a patch would diff.
+		FSharedBuffer Data;
+		// Size of the package header at the start of Data.
+		uint64 HeaderSize = 0;
 		IPackageWriter::ECommitStatus Status = IPackageWriter::ECommitStatus::NotCommitted;
 	};
 

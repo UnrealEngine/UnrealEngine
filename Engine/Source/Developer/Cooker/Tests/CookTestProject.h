@@ -10,6 +10,7 @@
 #include "UObject/NameTypes.h"
 
 class UCookOnTheFlyServer;
+class UObject;
 
 namespace UE::Cook::Tests
 {
@@ -24,12 +25,17 @@ public:
 	// Saves /CookerTests/<Name> holding Value and a hard reference to /CookerTests/<Reference>.
 	void SaveAsset(const TCHAR* Name, int32 Value, const TCHAR* Reference = nullptr);
 
+	// Saves the package of Asset, a top level object in /CookerTests/.
+	void SaveAsset(UObject* Asset);
+
 	// Cooks the named assets and what they reference with a new server. Returns the packages it committed, sorted.
 	TArray<FName> Cook(std::initializer_list<const TCHAR*> Names);
 
 	// Called by Cook when the cook has started, before its first tick.
 	TFunction<void(UCookOnTheFlyServer&)> OnCookStarted;
 	FTestPackageStore Store;
+	// Cooks save unversioned properties, the way a shipping cook does.
+	bool bUnversioned = false;
 
 private:
 	FString RootDir;

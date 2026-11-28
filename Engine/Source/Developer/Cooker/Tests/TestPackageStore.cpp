@@ -5,6 +5,7 @@
 #include "TestPackageStore.h"
 
 #include "Async/Future.h"
+#include "Memory/CompositeBuffer.h"
 #include "Misc/ScopeLock.h"
 #include "Serialization/BasePackageWriter.h"
 #include "Serialization/PackageWriterToSharedBuffer.h"
@@ -160,8 +161,16 @@ public:
 		{
 			Package.Attachments.Add(Attachment.Key, Attachment.Value);
 		}
-		if (Info.Status == ECommitStatus::Success)
+		// One output per package and no bulk data, which the tests do not need; a commit without a package keeps the data
+		if (Info.Status == ECommitStatus::Success && !Record.Packages.IsEmpty())
 		{
+			TArray<FSharedBuffer> Parts;
+			for (const FWritePackageRecord& Part : Record.Packages)
+			{
+				Parts.Add(Part.Buffer);
+			}
+			Package.Data = FCompositeBuffer(Parts).ToShared();
+			Package.HeaderSize = Record.Packages[0].Info.HeaderSize;
 			Store.Committed.Add(Info.PackageName);
 		}
 	}

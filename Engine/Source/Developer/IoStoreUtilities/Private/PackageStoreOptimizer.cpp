@@ -8,6 +8,7 @@
 #include "Serialization/BulkData.h"
 #include "Serialization/LargeMemoryWriter.h"
 #include "Serialization/MemoryReader.h"
+#include "UObject/CookedScriptPathAliases.h"
 #include "UObject/NameBatchSerialization.h"
 #include "Containers/Map.h"
 #include "Experimental/Graph/GraphConvert.h"
@@ -1630,6 +1631,69 @@ void FPackageStoreOptimizer::FindScriptObjects(TMap<FPackageObjectIndex, FScript
 		for (UObject* InnerObject : InnerObjects)
 		{
 			FindScriptObjectsRecursive(OutScriptObjectsMap, GlobalImportIndex, InnerObject);
+		}
+	}
+
+	// Moved script objects that cook under their old path, see CookedScriptPathAliases.h
+	for (FName AliasedPackageName : UE::CookedScriptPathAliases::GetAliasedPackages())
+	{
+		UPackage* AliasedPackage = FindObjectFast<UPackage>(nullptr, AliasedPackageName);
+		if (!AliasedPackage)
+		{
+			continue;
+		}
+
+		InnerObjects.Reset();
+		GetObjectsWithOuter(AliasedPackage, InnerObjects, EGetObjectsFlags::None);
+		for (UObject* Object : InnerObjects)
+		{
+			FName CookedPackageName;
+			FName CookedObjectName;
+			if (!Object->HasAllFlags(RF_Public) ||
+				!UE::CookedScriptPathAliases::FindCookedPath(AliasedPackageName, Object->GetFName(), CookedPackageName, CookedObjectName))
+			{
+				continue;
+			}
+
+			FString OuterFullName = CookedPackageName.ToString();
+			OuterFullName.ToLowerInline();
+			const FPackageObjectIndex OuterIndex = FPackageObjectIndex::FromScriptPath(OuterFullName);
+			if (!OutScriptObjectsMap.Contains(OuterIndex))
+			{
+				UE_LOGF(LogPackageStoreOptimizer, Warning, "Skipping cooked alias of %ls: package %ls is not a script package", *Object->GetPathName(), *OuterFullName);
+				continue;
+			}
+
+			FString FullName = OuterFullName / CookedObjectName.ToString();
+			FullName.ToLowerInline();
+			const FPackageObjectIndex GlobalImportIndex = FPackageObjectIndex::FromScriptPath(FullName);
+			if (const FScriptObjectData* Existing = OutScriptObjectsMap.Find(GlobalImportIndex))
+			{
+				UE_LOGF(LogPackageStoreOptimizer, Fatal, "Import name hash collision \"%ls\" and \"%ls\"", *FullName, *Existing->FullName);
+			}
+
+			FPackageObjectIndex CDOClassIndex;
+			const FString CookedObjectString = CookedObjectName.ToString();
+			if (CookedObjectString.StartsWith(TEXT("Default__"), ESearchCase::CaseSensitive))
+			{
+				FString CDOClassFullName = OuterFullName / CookedObjectString.RightChop(9);
+				CDOClassFullName.ToLowerInline();
+				CDOClassIndex = FPackageObjectIndex::FromScriptPath(CDOClassFullName);
+			}
+
+			FScriptObjectData& ScriptImport = OutScriptObjectsMap.Add(GlobalImportIndex);
+			ScriptImport.GlobalIndex = GlobalImportIndex;
+			ScriptImport.FullName = FullName;
+			ScriptImport.OuterIndex = OuterIndex;
+			ScriptImport.ObjectName = CookedObjectName;
+			ScriptImport.CDOClassIndex = CDOClassIndex;
+
+			TArray<UObject*> AliasInnerObjects;
+			GetObjectsWithOuter(Object, AliasInnerObjects, EGetObjectsFlags::None);
+			for (UObject* InnerObject : AliasInnerObjects)
+			{
+				FindScriptObjectsRecursive(OutScriptObjectsMap, GlobalImportIndex, InnerObject);
+			}
 		}
 	}
 }

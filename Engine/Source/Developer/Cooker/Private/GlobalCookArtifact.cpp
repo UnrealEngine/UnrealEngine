@@ -23,7 +23,9 @@
 #include "Misc/ConfigAccessTracking.h"
 #include "Misc/StringBuilder.h"
 #include "Modules/ModuleManager.h"
+#include "Serialization/CookedPropertyOrder.h"
 #include "Templates/UniquePtr.h"
+#include "UObject/CookedScriptPathAliases.h"
 #include "UObject/ICookInfo.h"
 #include "UObject/NameTypes.h"
 
@@ -44,6 +46,9 @@ static const TCHAR* TEXT_CookSettings(TEXT("CookSettings"));
 static const TCHAR* TEXT_CookInProgress(TEXT("CookInProgress"));
 static FName ExecutableHashName(TEXT("ExecutableHash"));
 static FName ExecutableHashInvalidModuleName(TEXT("ExecutableHashInvalidModule"));
+// Temporary cooked layout lists, stored only when set so that cooks without them are not invalidated
+static FName CookedScriptPathAliasesName(TEXT("CookedScriptPathAliases"));
+static FName CookedPropertyOrderName(TEXT("CookedPropertyOrder"));
 
 // TODO: Move into GlobalCookArtifact.cpp after review
 FConfigFile FGlobalCookArtifact::CalculateCurrentSettings(ICookInfo& CookInfo, const ITargetPlatform* TargetPlatform)
@@ -124,6 +129,18 @@ FConfigFile FGlobalCookArtifact::CalculateCurrentSettings(ICookInfo& CookInfo, c
 		CookSettingStrings.Add(NAME_CookMode, TEXT("CookOnTheFly"));
 	}
 
+	// A hash, since the list of moved types can be long
+	const FString Aliases = UE::CookedScriptPathAliases::GetAliasesString();
+	if (!Aliases.IsEmpty())
+	{
+		CookSettingStrings.Add(CookedScriptPathAliasesName, FString(WriteToString<64>(FXxHash64::HashBuffer(*Aliases, Aliases.Len() * sizeof(TCHAR)))));
+	}
+	FString PropertyMoves = UE::CookedPropertyOrder::GetMovesString();
+	if (!PropertyMoves.IsEmpty())
+	{
+		CookSettingStrings.Add(CookedPropertyOrderName, MoveTemp(PropertyMoves));
+	}
+
 	CookSettingStrings.Add(FName(TEXT_CookInProgress), TEXT("true"));
 
 	FConfigSection ConfigSection;
@@ -170,6 +187,16 @@ void FGlobalCookArtifact::CompareSettings(UE::Cook::Artifact::FCompareSettingsCo
 				*TargetPlatform->PlatformName(), *CurrentSetting.Key.ToString(),
 				PreviousSetting ? *PreviousSetting->GetValue() : TEXT(""),
 				*CurrentSetting.Value.GetValue());
+			Context.RequestFullRecook(true);
+			return;
+		}
+	}
+	for (FName ListName : { CookedScriptPathAliasesName, CookedPropertyOrderName })
+	{
+		if (!CurrentSettings->Find(ListName) && PreviousSettings->Find(ListName))
+		{
+			UE_LOGF(LogCook, Display, "Cook invalidated for platform %ls because the [%ls] list was removed. Clearing previously cooked packages.",
+				*TargetPlatform->PlatformName(), *ListName.ToString());
 			Context.RequestFullRecook(true);
 			return;
 		}

@@ -42,6 +42,7 @@
 #include "UObject/ArchiveCookContext.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/Class.h"
+#include "UObject/CookedScriptPathAliases.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/GCScopeLock.h"
 #include "UObject/GarbageCollection.h"
@@ -1648,7 +1649,16 @@ void FObjectImportSortHelper::SortImports(FLinkerSave* Linker)
 	{
 		if (Import.XObject)
 		{
-			ObjectToFullNameMap.Add(Import.XObject, Import.XObject->GetFullName());
+			if (Linker->IsCooking())
+			{
+				TStringBuilder<256> CookedFullName;
+				UE::CookedScriptPathAliases::AppendCookedFullName(Import.XObject, CookedFullName);
+				ObjectToFullNameMap.Add(Import.XObject, FString(CookedFullName));
+			}
+			else
+			{
+				ObjectToFullNameMap.Add(Import.XObject, Import.XObject->GetFullName());
+			}
 		}
 	}
 

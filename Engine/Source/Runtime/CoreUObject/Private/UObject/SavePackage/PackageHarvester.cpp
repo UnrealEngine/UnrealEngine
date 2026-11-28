@@ -9,6 +9,7 @@
 #include "Misc/PackageAccessTracking.h"
 #include "Misc/PackageName.h"
 #include "Serialization/ArchiveSerializedPropertyChain.h"
+#include "UObject/CookedScriptPathAliases.h"
 #include "UObject/OverridableManager.h"
 #include "UObject/PropertyPortFlags.h"
 #include "UObject/SavePackage/SaveContext.h"
@@ -885,13 +886,22 @@ void FPackageHarvester::ProcessImport(TObjectPtr<UObject> InObjPtr,
 		}
 	}
 
-	// Harvest the import name
-	HarvestPackageHeaderName(ObjName);
-
-	// Recurse into outer, package override and non native class
-	if (ObjOuter)
+	// Harvest the import name, and recurse into outer, package override and non native class
+	FName CookedObjectName;
+	UPackage* CookedOuter = SaveContext.IsCooking() ? UE::CookedScriptPathAliases::FindCookedOuter(InObject, CookedObjectName) : nullptr;
+	if (CookedOuter)
 	{
-		*this << ObjOuter;
+		// The import is saved under its old path; only the old names go in the name map
+		HarvestPackageHeaderName(CookedObjectName);
+		*this << CookedOuter;
+	}
+	else
+	{
+		HarvestPackageHeaderName(ObjName);
+		if (ObjOuter)
+		{
+			*this << ObjOuter;
+		}
 	}
 	UPackage* Package = InObject->GetExternalPackage();
 	if (Package && Package != InObject)
@@ -922,8 +932,18 @@ void FPackageHarvester::ProcessImport(TObjectPtr<UObject> InObjPtr,
 	}	
 	else
 	{
-		HarvestPackageHeaderName(ObjClass->GetFName());
-		HarvestPackageHeaderName(ObjClass->GetOuter()->GetFName());
+		FName CookedClassPackageName;
+		FName CookedClassName;
+		if (SaveContext.IsCooking() && UE::CookedScriptPathAliases::FindCookedPath(ObjClass->GetOuter()->GetFName(), ObjClass->GetFName(), CookedClassPackageName, CookedClassName))
+		{
+			HarvestPackageHeaderName(CookedClassName);
+			HarvestPackageHeaderName(CookedClassPackageName);
+		}
+		else
+		{
+			HarvestPackageHeaderName(ObjClass->GetFName());
+			HarvestPackageHeaderName(ObjClass->GetOuter()->GetFName());
+		}
 	}
 
 #if WITH_EDITORONLY_DATA

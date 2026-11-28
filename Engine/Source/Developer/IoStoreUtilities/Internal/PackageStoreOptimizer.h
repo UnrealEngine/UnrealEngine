@@ -256,14 +256,14 @@ public:
 	void Initialize(const FIoBuffer& ScriptObjectsBuffer);
 
 	FPackageStorePackage* CreateMissingPackage(const FName& Name) const;
-	FPackageStorePackage* CreatePackageFromCookedHeader(const FName& Name, const FIoBuffer& CookedHeaderBuffer) const;
+	IOSTOREUTILITIES_API FPackageStorePackage* CreatePackageFromCookedHeader(const FName& Name, const FIoBuffer& CookedHeaderBuffer) const;
 	/**
 	 * Creates the package chunk from the optimized header and the cooked export data, followed by the inline bulkdata
 	 * section. The cooked inline bulkdata payloads are either passed in InlineBulkDataBuffer or follow the export data
 	 * in CookedExportsBuffer, as in a loose cooked .uexp file.
 	 */
-	FIoBuffer CreatePackageBuffer(const FPackageStorePackage* Package, const FIoBuffer& CookedExportsBuffer, const FIoBuffer& InlineBulkDataBuffer = FIoBuffer()) const;
-	FPackageStoreEntryResource CreatePackageStoreEntry(const FPackageStorePackage* Package, const FPackageStorePackage* OptionalSegmentPackage) const;
+	IOSTOREUTILITIES_API FIoBuffer CreatePackageBuffer(const FPackageStorePackage* Package, const FIoBuffer& CookedExportsBuffer, const FIoBuffer& InlineBulkDataBuffer = FIoBuffer()) const;
+	IOSTOREUTILITIES_API FPackageStoreEntryResource CreatePackageStoreEntry(const FPackageStorePackage* Package, const FPackageStorePackage* OptionalSegmentPackage) const;
 	IOSTOREUTILITIES_API FIoBuffer CreateScriptObjectsBuffer() const;
 	void LoadScriptObjectsBuffer(const FIoBuffer& ScriptObjectsBuffer);
 

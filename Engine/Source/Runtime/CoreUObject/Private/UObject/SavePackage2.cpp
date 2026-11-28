@@ -3,6 +3,7 @@
 #include "AutoRTFM.h"
 #include "Async/EventCount.h"
 #include "Tasks/TickingPipe.h"
+#include "UObject/CookedScriptPathAliases.h"
 #include "UObject/SavePackage.h"
 #include "UObject/SavePackageInternal.h"
 #include "UObject/LinkerLoad.h"
@@ -963,6 +964,39 @@ ESavePackageResult ValidateIllegalReferences(FSaveContext& SaveContext, TArray<U
 	}
 }
 
+/** Names an import is saved with: its old ones when a cook saves it under the path it had before it moved module. */
+struct FCookedImportNames
+{
+	FName ObjectName;
+	FName PackageName;
+	FName ClassName;
+	FName ClassPackageName;
+};
+
+static FCookedImportNames GetCookedImportNames(FSaveContext& SaveContext, UObject* Import)
+{
+	const UClass* Class = Import->GetClass();
+	FCookedImportNames Names{ Import->GetFName(), Import->GetPackage()->GetFName(), Class->GetFName(), Class->GetOuter()->GetFName() };
+	if (!SaveContext.IsCooking())
+	{
+		return Names;
+	}
+
+	UObject* TopLevelObject = Import;
+	while (TopLevelObject->GetOuter() && TopLevelObject->GetOuter()->GetOuter())
+	{
+		TopLevelObject = TopLevelObject->GetOuter();
+	}
+	FName CookedObjectName;
+	if (TopLevelObject != Import->GetPackage() && UE::CookedScriptPathAliases::FindCookedPath(Names.PackageName, TopLevelObject->GetFName(), Names.PackageName, CookedObjectName)
+		&& TopLevelObject == Import)
+	{
+		Names.ObjectName = CookedObjectName;
+	}
+	UE::CookedScriptPathAliases::FindCookedPath(Class->GetOuter()->GetFName(), Class->GetFName(), Names.ClassPackageName, Names.ClassName);
+	return Names;
+}
+
 ESavePackageResult ValidateImports(FSaveContext& SaveContext)
 {
 	using namespace UE::SavePackageUtilities;
@@ -1069,14 +1103,15 @@ ESavePackageResult ValidateImports(FSaveContext& SaveContext)
 	{
 		TObjectPtr<UPackage> ImportPackage = Import.GetPackage();
 		// All names should be properly harvested at this point
-		ensureAlwaysMsgf(SaveContext.NameExists(Import.GetFName())
-			, TEXT("Missing import name %s while saving package %s. Did you rename an import during serialization?"), *Import->GetName(), *PackageName);
-		ensureAlwaysMsgf(SaveContext.NameExists(ImportPackage.GetFName())
-			, TEXT("Missing import package name %s while saving package %s. Did you rename an import during serialization?"), *ImportPackage->GetName(), *PackageName);
-		ensureAlwaysMsgf(SaveContext.NameExists(Import.GetClass()->GetFName())
-			, TEXT("Missing import class name %s while saving package %s"), *Import->GetClass()->GetName(), *PackageName);
-		ensureAlwaysMsgf(SaveContext.NameExists(Import.GetClass()->GetOuter()->GetFName())
-			, TEXT("Missing import class package name %s while saving package %s"), *Import.GetClass()->GetOuter()->GetName(), *PackageName);
+		FCookedImportNames Names = GetCookedImportNames(SaveContext, Import);
+		ensureAlwaysMsgf(SaveContext.NameExists(Names.ObjectName)
+			, TEXT("Missing import name %s while saving package %s. Did you rename an import during serialization?"), *Names.ObjectName.ToString(), *PackageName);
+		ensureAlwaysMsgf(SaveContext.NameExists(Names.PackageName)
+			, TEXT("Missing import package name %s while saving package %s. Did you rename an import during serialization?"), *Names.PackageName.ToString(), *PackageName);
+		ensureAlwaysMsgf(SaveContext.NameExists(Names.ClassName)
+			, TEXT("Missing import class name %s while saving package %s"), *Names.ClassName.ToString(), *PackageName);
+		ensureAlwaysMsgf(SaveContext.NameExists(Names.ClassPackageName)
+			, TEXT("Missing import class package name %s while saving package %s"), *Names.ClassPackageName.ToString(), *PackageName);
 
 		// if an import outer is an export and that import doesn't have a specific package set then, there's an error
 		const bool bWrongImport = Import->GetOuter()
@@ -1505,6 +1540,19 @@ AUTORTFM_DISABLE ESavePackageResult BuildLinker(FSaveContext& SaveContext)
 			FName ReplacedName = NAME_None;
 			FObjectImport& ObjectImport = Linker->ImportMap.Add_GetRef(FObjectImport(Import, ImportClass));
 
+			if (SaveContext.IsCooking())
+			{
+				// Moved script types keep their old cooked path while their destination package is listed
+				UE::CookedScriptPathAliases::FindCookedOuter(Import, ReplacedName);
+				FName CookedClassPackageName;
+				FName CookedClassName;
+				if (UE::CookedScriptPathAliases::FindCookedPath(ImportClass->GetOuter()->GetFName(), ImportClass->GetFName(), CookedClassPackageName, CookedClassName))
+				{
+					ObjectImport.ClassPackage = CookedClassPackageName;
+					ObjectImport.ClassName = CookedClassName;
+				}
+			}
+
 			// flag the import as optional
 			if (ImportClass->HasAnyClassFlags(CLASS_Optional))
 			{
@@ -1730,7 +1778,9 @@ AUTORTFM_DISABLE ESavePackageResult BuildLinker(FSaveContext& SaveContext)
 				// Set the package index.
 				if (Import.XObject->GetOuter())
 				{
-					Import.OuterIndex = Linker->MapObject(Import.XObject->GetOuter());
+					FName CookedObjectName;
+					UPackage* CookedOuter = SaveContext.IsCooking() ? UE::CookedScriptPathAliases::FindCookedOuter(Import.XObject, CookedObjectName) : nullptr;
+					Import.OuterIndex = Linker->MapObject(CookedOuter ? CookedOuter : Import.XObject->GetOuter());
 
 					// if the import has a package set, set it up
 					if (UPackage* ImportPackage = Import.XObject->GetExternalPackage())

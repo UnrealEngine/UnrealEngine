@@ -103,6 +103,7 @@
 #include "Misc/PathViews.h"
 #include "UObject/LinkerLoad.h"
 #include "IO/IoPriorityQueue.h"
+#include "UObject/CookedScriptPathAliases.h"
 #include "UObject/CoreRedirects.h"
 #include "Serialization/ZenPackageHeader.h"
 #include "Trace/Trace.h"
@@ -2789,6 +2790,17 @@ public:
 					ScriptObjects.Add(SubObjectGlobalImportIndex, SubObject);
 				}
 			}, EGetObjectsFlags::IncludeNestedObjects);
+
+		AddCookedScriptPathAliases(Object);
+	}
+
+	/** Lets cooked packages find a moved script object under its old path, see CookedScriptPathAliases.h. */
+	void AddCookedScriptPathAliases(UObject* Object)
+	{
+		UE::CookedScriptPathAliases::ForEachCookedPath(Object, [this](FStringView CookedPath, UObject* PathObject)
+			{
+				ScriptObjects.Add(FPackageObjectIndex::FromScriptPath(CookedPath), PathObject);
+			});
 	}
 
 	void RemoveUnreachableScriptObjects()
@@ -7519,6 +7531,18 @@ FString FCookedScriptObjectsDebug::GetPathName(FPackageObjectIndex Index) const
 
 void FGlobalImportStore::RegistrationComplete()
 {
+	// Objects registered before the redirects were loaded get their cooked aliases now
+	for (FName AliasedPackageName : UE::CookedScriptPathAliases::GetAliasedPackages())
+	{
+		if (UPackage* AliasedPackage = FindObjectFast<UPackage>(nullptr, AliasedPackageName))
+		{
+			ForEachObjectWithOuter(AliasedPackage, [this](UObject* Object)
+				{
+					AddCookedScriptPathAliases(Object);
+				}, EGetObjectsFlags::None);
+		}
+	}
+
 #if WITH_EDITOR
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FindAllScriptObjects);
