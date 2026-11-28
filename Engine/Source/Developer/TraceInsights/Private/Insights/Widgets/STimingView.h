@@ -11,9 +11,7 @@
 // TraceInsightsCore
 #include "InsightsCore/Timing/ViewModels/BaseTimingTrack.h"
 #include "InsightsCore/Timing/ViewModels/TimingViewDrawHelper.h"
-
-// TraceInsights
-#include "Insights/Widgets/SBaseTimingView.h"
+#include "InsightsCore/Timing/Widgets/SBaseTimingView.h"
 
 class FExtender;
 class FGraphTrack;
@@ -129,9 +127,9 @@ public:
 
 private:
 	// TODO: STimingView here reaches into a specific extender by type, and does so through
-	// FTraceInsightsModule — both of which run against the ITimingViewExtender contract. When
-	// STimingView is eventually split into a trace-agnostic base class (TraceInsightsCore) and a
-	// TimingProfiler-specific derived class, annotations belong in the base as a generic feature.
+	// FTraceInsightsModule — both of which run against the ITimingViewExtender contract.
+	// Annotations should become a generic feature of the trace-agnostic base class SBaseTimingView
+	// (TraceInsightsCore).
 	// The intended direction is to register the annotations extender as an IModularFeatures
 	// implementation alongside other plugin extenders (see GetExtenders) and drive it through
 	// generic ITimingViewExtender hooks or a dedicated interface, removing both the type-specific

@@ -225,7 +225,7 @@ TSharedPtr<FGraphTrack> STimingView::CreateMainGraphTrack()
 void STimingView::ExtendToolbars(FToolBarBuilder& LeftToolbar, FToolBarBuilder& RightToolbar)
 {
 	// The help content describes this view as hosted by the Timing Profiler.
-	if (ViewName == FInsightsManagerTabs::TimingProfilerTabId)
+	if (GetName() == FInsightsManagerTabs::TimingProfilerTabId)
 	{
 		RightToolbar.BeginSection("PanelHelp");
 		RightToolbar.AddWidget(
@@ -494,7 +494,7 @@ void STimingView::AddGoToFrameMenuEntry(FMenuBuilder& MenuBuilder)
 void STimingView::AddScrollLogViewMenuEntry(FMenuBuilder& MenuBuilder)
 {
 	TSharedPtr<SLogView> LogView = GetLogView();
-	const double MousePosTime = Viewport.SlateUnitsToTime(static_cast<float>(MousePosition.X));
+	const double MousePosTime = Viewport.SlateUnitsToTime(static_cast<float>(GetMousePosition().X));
 	const FText MousePosTimeText = FText::FromString(FormatTimeAuto(MousePosTime, 2));
 	const FText Label = FText::Format(LOCTEXT("ContextMenu_ScrollLogView_Fmt", "Scroll Log View (\u2192 {0})"), MousePosTimeText);
 	MenuBuilder.AddMenuEntry(
@@ -1325,7 +1325,7 @@ void STimingView::GoToTime_Execute()
 
 bool STimingView::TrimAndSaveAs_CanExecute() const
 {
-	if (SelectionStartTime >= SelectionEndTime)
+	if (GetSelectionStartTime() >= GetSelectionEndTime())
 	{
 		return false;
 	}
@@ -1352,14 +1352,14 @@ bool STimingView::TrimAndSaveAs_CanExecute() const
 
 void STimingView::TrimAndSaveAs_Execute()
 {
-	if (SelectionStartTime >= SelectionEndTime)
+	if (GetSelectionStartTime() >= GetSelectionEndTime())
 	{
 		return;
 	}
 
 	TraceServices::FTrimParameters TrimParams;
-	TrimParams.StartTime = SelectionStartTime;
-	TrimParams.EndTime = SelectionEndTime;
+	TrimParams.StartTime = GetSelectionStartTime();
+	TrimParams.EndTime = GetSelectionEndTime();
 
 	//////////////////////////////////////////////////
 
@@ -1486,7 +1486,7 @@ TSharedPtr<const FBaseTimingTrack> STimingView::GetPriorityTrackForFilter(const 
 	if (Filter.GetKey() == static_cast<int32>(EFilterField::RegionName) ||
 		Filter.GetKey() == static_cast<int32>(EFilterField::RegionCategory))
 	{
-		for (auto& Entry : AllTracks)
+		for (auto& Entry : GetAllTracks())
 		{
 			if (Entry.Value->IsVisible() &&
 				Entry.Value->Is<FTimingRegionsTrack>())
@@ -1589,7 +1589,7 @@ void STimingView::FindEventInstance_Execute(ESelectEventType EventType)
 
 bool STimingView::FindEventInstanceInSelection_CanExecute() const
 {
-	return FindEventInstance_CanExecute() && SelectionEndTime > SelectionStartTime;
+	return FindEventInstance_CanExecute() && GetSelectionEndTime() > GetSelectionStartTime();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1614,10 +1614,10 @@ void STimingView::SelectEventInstance(uint32 TimerId, ESelectEventType Type, boo
 	double IntervalStart = 0.0;
 	double IntervalEnd = std::numeric_limits<double>::max();
 
-	if (bUseSelection && SelectionEndTime > SelectionStartTime)
+	if (bUseSelection && GetSelectionEndTime() > GetSelectionStartTime())
 	{
-		IntervalStart = SelectionStartTime;
-		IntervalEnd = SelectionEndTime;
+		IntervalStart = GetSelectionStartTime();
+		IntervalEnd = GetSelectionEndTime();
 	}
 
 	const double MaxValidTime = Viewport.GetMaxValidTime();
@@ -1791,7 +1791,7 @@ void STimingView::AddPointAnnotation_Execute()
 		return;
 	}
 
-	const double Time = Viewport.SlateUnitsToTime(static_cast<float>(MousePosition.X));
+	const double Time = Viewport.SlateUnitsToTime(static_cast<float>(GetMousePosition().X));
 	FUserAnnotationsTimingViewExtender::FAnnotationContext Ctx =
 		FUserAnnotationsTimingViewExtender::BuildPointContext(*this, Time);
 	AnnotationExt->ShowAnnotationDialog(Store, Ctx);
@@ -1801,7 +1801,7 @@ void STimingView::AddPointAnnotation_Execute()
 
 bool STimingView::AddPointAnnotation_CanExecute() const
 {
-	if (SelectionEndTime > SelectionStartTime) // Only when no range selection active
+	if (GetSelectionEndTime() > GetSelectionStartTime()) // Only when no range selection active
 	{
 		return false;
 	}
@@ -1828,13 +1828,13 @@ void STimingView::AddRangeAnnotation_Execute()
 	}
 
 	FUserAnnotationsTimingViewExtender::FAnnotationContext Ctx =
-		FUserAnnotationsTimingViewExtender::BuildRangeContext(*this, SelectionStartTime, SelectionEndTime);
+		FUserAnnotationsTimingViewExtender::BuildRangeContext(*this, GetSelectionStartTime(), GetSelectionEndTime());
 	AnnotationExt->ShowAnnotationDialog(Store, Ctx);
 }
 
 bool STimingView::AddRangeAnnotation_CanExecute() const
 {
-	if (SelectionEndTime <= SelectionStartTime)
+	if (GetSelectionEndTime() <= GetSelectionStartTime())
 	{
 		return false;
 	}

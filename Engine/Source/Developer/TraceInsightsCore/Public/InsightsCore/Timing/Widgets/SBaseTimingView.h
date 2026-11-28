@@ -20,7 +20,7 @@
 #include "InsightsCore/Timing/ViewModels/TimingTrackViewport.h"
 #include "InsightsCore/Timing/ViewModels/TooltipDrawState.h"
 
-#define UE_API TRACEINSIGHTS_API
+#define UE_API TRACEINSIGHTSCORE_API
 
 class FExtender;
 class FGraphTrack;
@@ -832,15 +832,16 @@ private:
 	/** Gets the view's current values of the members of FSettings that ESetting names. */
 	FSettings GetCurrentSettings() const;
 
-protected:
 	////////////////////////////////////////////////////////////
 
 	/** The name of the view. */
 	FName ViewName;
 
+protected:
 	/** The track's viewport. Encapsulates info about position and scale. */
 	FTimingTrackViewport Viewport;
 
+private:
 	////////////////////////////////////////////////////////////
 
 	/** All created tracks.
@@ -848,7 +849,6 @@ protected:
 	  */
 	TMap<uint64, TSharedPtr<FBaseTimingTrack>> AllTracks;
 
-private:
 	TArray<TSharedPtr<FBaseTimingTrack>> TopDockedTracks; /**< tracks docked on top, in the order to be displayed (top to bottom) */
 	TArray<TSharedPtr<FBaseTimingTrack>> BottomDockedTracks; /**< tracks docked on bottom, in the order to be displayed (top to bottom) */
 	TArray<TSharedPtr<FBaseTimingTrack>> ScrollableTracks; /**< tracks in scrollable area, in the order to be displayed (top to bottom) */
@@ -883,11 +883,9 @@ private:
 
 	////////////////////////////////////////////////////////////
 
-protected:
 	/** The position of the mouse cursor (see GetMousePosition). */
 	FVector2D MousePosition;
 
-private:
 	/** Mouse position during the call on mouse button down. */
 	FVector2D MousePositionOnButtonDown;
 	double ViewportStartTimeOnButtonDown = 0.0;
@@ -975,7 +973,6 @@ private:
 	/** True, if the user is currently changing the selection. */
 	bool bIsSelecting = false;
 
-protected:
 	/**
 	 * The time selection, in seconds. SelectTimeInterval sets it and broadcasts OnSelectionChanged; a direct write
 	 * broadcasts nothing.
@@ -983,6 +980,7 @@ protected:
 	double SelectionStartTime = 0.0;
 	double SelectionEndTime = 0.0;
 
+protected:
 	/** The track and the event the view last found under the mouse cursor, or null. */
 	TSharedPtr<FBaseTimingTrack> HoveredTrack;
 	TSharedPtr<const ITimingEvent> HoveredEvent;

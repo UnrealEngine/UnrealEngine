@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SQuickFind.h"
+#include "InsightsCore/Timing/Widgets/SQuickFind.h"
 
 #include "SlateOptMacros.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
@@ -17,9 +17,7 @@
 #include "InsightsCore/Common/InsightsCoreStyle.h"
 #include "InsightsCore/Filter/ViewModels/FilterConfigurator.h"
 #include "InsightsCore/Filter/Widgets/SFilterConfigurator.h"
-
-// TraceInsights
-#include "Insights/ViewModels/QuickFind.h"
+#include "InsightsCore/Timing/ViewModels/QuickFind.h"
 
 #define LOCTEXT_NAMESPACE "SQuickFind"
 

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SBaseTimingView.h"
+#include "InsightsCore/Timing/Widgets/SBaseTimingView.h"
 
 #include "Features/IModularFeatures.h"
 #include "Fonts/FontMeasure.h"
@@ -42,6 +42,7 @@
 #include "InsightsCore/Timing/ViewModels/GraphSeries.h"
 #include "InsightsCore/Timing/ViewModels/GraphTrack.h"
 #include "InsightsCore/Timing/ViewModels/ITimingViewExtender.h"
+#include "InsightsCore/Timing/ViewModels/QuickFind.h"
 #include "InsightsCore/Timing/ViewModels/TimeMarker.h"
 #include "InsightsCore/Timing/ViewModels/TimeRulerTrack.h"
 #include "InsightsCore/Timing/ViewModels/TimingEvent.h"
@@ -49,11 +50,8 @@
 #include "InsightsCore/Timing/ViewModels/TimingEventsTrack.h"
 #include "InsightsCore/Timing/ViewModels/TimingViewDrawHelper.h"
 #include "InsightsCore/Timing/Widgets/BaseTimingViewCommands.h"
-
-// TraceInsights
-#include "Insights/ViewModels/QuickFind.h"
-#include "Insights/Widgets/SQuickFind.h"
-#include "Insights/Widgets/STimingViewTrackList.h"
+#include "InsightsCore/Timing/Widgets/SQuickFind.h"
+#include "InsightsCore/Timing/Widgets/STimingViewTrackList.h"
 
 #include <limits>
 

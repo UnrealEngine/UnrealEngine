@@ -15,12 +15,12 @@
 #include "InsightsCore/Timing/ViewModels/TimingTrackViewport.h"
 #include "InsightsCore/Timing/ViewModels/TimingViewLayout.h"
 #include "InsightsCore/Timing/ViewModels/TooltipDrawState.h"
+#include "InsightsCore/Timing/Widgets/SBaseTimingView.h"
 
 // TraceInsights
 #include "Insights/InsightsStyle.h"
 #include "Insights/TimingProfiler/Models/UserAnnotationStore.h"
 #include "Insights/TimingProfiler/TimingProfilerManager.h"
-#include "Insights/Widgets/STimingView.h"
 
 namespace UE::Insights::TimingProfiler
 {
@@ -987,13 +987,13 @@ FReply FUserAnnotationsTimingTrack::OnMouseButtonDoubleClick(const FGeometry& My
 		return FReply::Unhandled();
 	}
 
-	// STimingView is the only implementer of ITimingViewSession; no RTTI available here.
-	STimingView* TimingView = static_cast<STimingView*>(Session);
+	// Every ITimingViewSession is an SBaseTimingView (the only class that implements the interface); no RTTI available here.
+	SBaseTimingView* TimingView = static_cast<SBaseTimingView*>(Session);
 	const FTimingTrackViewport& Viewport = TimingView->GetViewport();
 
 	const FVector2f LocalPos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 
-	// Ignore double-clicks outside this row; LocalPos.Y and GetPosY()/GetHeight() share STimingView widget-local space (same as GetTrackAt).
+	// Ignore double-clicks outside this row; LocalPos.Y and GetPosY()/GetHeight() share the timing view's widget-local space (same as GetTrackAt).
 	if (LocalPos.Y < GetPosY() || LocalPos.Y >= GetPosY() + GetHeight())
 	{
 		return FReply::Unhandled();

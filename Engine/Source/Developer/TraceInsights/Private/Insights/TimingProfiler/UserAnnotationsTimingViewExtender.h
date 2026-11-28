@@ -15,6 +15,7 @@
 class FTooltipDrawState;
 
 namespace UE::Insights { class FTraceMetadataFile; }
+namespace UE::Insights { class SBaseTimingView; }
 
 namespace UE::Insights::TimingProfiler
 {
@@ -53,7 +54,7 @@ public:
 	/**
 	 * Drive the sidecar load for every registered session that hasn't loaded yet. Called
 	 * by the annotations panel each frame so panels in Memory/Asset Loading Insights
-	 * populate even when their STimingView's extender Tick gate (`if (Session)`) hasn't
+	 * populate even when their timing view's extender Tick gate (`if (Session)`) hasn't
 	 * fired yet.
 	 */
 	void EnsureAllSessionsLoaded();
@@ -109,13 +110,13 @@ public:
 	static void ShowDeletionUndoToast(TWeakPtr<FUserAnnotationStore> InWeakStore, int32 NumDeleted);
 
 	/** Build a FAnnotationContext for a point annotation at the given time. */
-	static FAnnotationContext BuildPointContext(STimingView& TimingView, double Time);
+	static FAnnotationContext BuildPointContext(UE::Insights::SBaseTimingView& TimingView, double Time);
 
 	/** Build a FAnnotationContext for a range annotation over the given selection. */
-	static FAnnotationContext BuildRangeContext(STimingView& TimingView, double StartTime, double EndTime);
+	static FAnnotationContext BuildRangeContext(UE::Insights::SBaseTimingView& TimingView, double StartTime, double EndTime);
 
 	/** Build a FAnnotationContext for an event annotation on the hovered event. */
-	static FAnnotationContext BuildEventContext(STimingView& TimingView, const ITimingEvent& Event);
+	static FAnnotationContext BuildEventContext(UE::Insights::SBaseTimingView& TimingView, const ITimingEvent& Event);
 
 	/** Snap a time value to the nearest visible user annotation for the given session. */
 	double Snap(const UE::Insights::Timing::ITimingViewSession& InSession, double Time, double SnapTolerance) const;

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "STimingViewTrackList.h"
+#include "InsightsCore/Timing/Widgets/STimingViewTrackList.h"
 
 #include "Framework/Application/SlateApplication.h"
 #include "Styling/AppStyle.h"
@@ -13,9 +13,7 @@
 
 // TraceInsightsCore
 #include "InsightsCore/Timing/ViewModels/BaseTimingTrack.h"
-
-// TraceInsights
-#include "Insights/Widgets/SBaseTimingView.h"
+#include "InsightsCore/Timing/Widgets/SBaseTimingView.h"
 
 #define LOCTEXT_NAMESPACE "STimingViewTrackList"
 

@@ -38,6 +38,7 @@
 #include "InsightsCore/Timing/ViewModels/TimingEvent.h"
 #include "InsightsCore/Timing/ViewModels/TimingTrackViewport.h"
 #include "InsightsCore/Timing/ViewModels/TimingViewLayout.h"
+#include "InsightsCore/Timing/Widgets/SBaseTimingView.h"
 
 // TraceAnalysis
 #include "TraceServices/Model/AnalysisSession.h"
@@ -67,7 +68,7 @@ namespace
 	static const TCHAR* AnnotationsSettingsSection = TEXT("Insights.TimingProfiler.Annotations");
 	static const TCHAR* AnnotationsSettingsBaseName = TEXT("UnrealInsightsSettings");
 
-	/** Map STimingView's view name → panel "Source" column label. */
+	/** Map a timing view's name → panel "Source" column label. */
 	FString GetSourceLabelFromViewName(FName ViewName)
 	{
 		if (ViewName == FInsightsManagerTabs::TimingProfilerTabId)
@@ -284,7 +285,7 @@ void FUserAnnotationsTimingViewExtender::Tick(const UE::Insights::Timing::FTimin
 
 void FUserAnnotationsTimingViewExtender::EnsureAllSessionsLoaded()
 {
-	// Works around STimingView's extender-Tick gate (`if (Session)`) which skips early
+	// Works around the timing view's extender Tick gate (`if (Session)`) which skips early
 	// frames on Memory/Asset Loading windows. Panel drives the load so its list populates
 	// without needing Timing Insights clicked first.
 	for (auto& Pair : PerSessionDataMap)
@@ -519,8 +520,8 @@ bool FUserAnnotationsTimingViewExtender::ExtendGlobalContextMenu(
 		return false;
 	}
 
-	// ITimingViewSession is implemented by STimingView.
-	STimingView& TimingView = static_cast<STimingView&>(InSession);
+	// Every ITimingViewSession is an SBaseTimingView (the only class that implements the interface).
+	SBaseTimingView& TimingView = static_cast<SBaseTimingView&>(InSession);
 	const double MousePosTime = TimingView.GetViewport().SlateUnitsToTime(
 		static_cast<float>(TimingView.GetMousePosition().X));
 
@@ -769,7 +770,7 @@ bool FUserAnnotationsTimingViewExtender::ExtendGlobalContextMenu(
 					// Clear the ruler highlight only if it matches the deleted annotation's span.
 					if (PerSessionDataMap.Contains(SessionPtr) && RemovedSelEnd > RemovedSelStart)
 					{
-						STimingView* TV = static_cast<STimingView*>(SessionPtr);
+						SBaseTimingView* TV = static_cast<SBaseTimingView*>(SessionPtr);
 						const double Epsilon = 1e-6;
 						if (FMath::IsNearlyEqual(TV->GetSelectionStartTime(), RemovedSelStart, Epsilon)
 							&& FMath::IsNearlyEqual(TV->GetSelectionEndTime(), RemovedSelEnd, Epsilon))
@@ -1718,7 +1719,7 @@ FUserAnnotationsTimingViewExtender::FAnnotationContext FUserAnnotationsTimingVie
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FUserAnnotationsTimingViewExtender::FAnnotationContext FUserAnnotationsTimingViewExtender::BuildPointContext(
-	STimingView& TimingView, double Time)
+	SBaseTimingView& TimingView, double Time)
 {
 	FAnnotationContext Ctx;
 	Ctx.Time = Time;
@@ -1738,7 +1739,7 @@ FUserAnnotationsTimingViewExtender::FAnnotationContext FUserAnnotationsTimingVie
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FUserAnnotationsTimingViewExtender::FAnnotationContext FUserAnnotationsTimingViewExtender::BuildRangeContext(
-	STimingView& TimingView, double StartTime, double EndTime)
+	SBaseTimingView& TimingView, double StartTime, double EndTime)
 {
 	FAnnotationContext Ctx;
 	Ctx.Time = StartTime;
@@ -1760,7 +1761,7 @@ FUserAnnotationsTimingViewExtender::FAnnotationContext FUserAnnotationsTimingVie
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FUserAnnotationsTimingViewExtender::FAnnotationContext FUserAnnotationsTimingViewExtender::BuildEventContext(
-	STimingView& TimingView, const ITimingEvent& Event)
+	SBaseTimingView& TimingView, const ITimingEvent& Event)
 {
 	FAnnotationContext Ctx;
 	Ctx.SourceLabel = GetSourceLabelFromViewName(TimingView.GetName());

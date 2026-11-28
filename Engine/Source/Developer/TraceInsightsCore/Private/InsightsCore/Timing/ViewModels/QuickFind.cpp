@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "QuickFind.h"
+#include "InsightsCore/Timing/ViewModels/QuickFind.h"
 
 namespace UE::Insights
 {
