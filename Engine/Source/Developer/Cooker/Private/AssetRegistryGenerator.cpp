@@ -6,6 +6,7 @@
 #include "Algo/StableSort.h"
 #include "Algo/Unique.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Async/ParallelFor.h"
 #include "CollectionManagerModule.h"
 #include "CollectionManagerTypes.h"
 #include "Cooker/AssetRegistryGeneratorHost.h"
@@ -2265,37 +2266,87 @@ bool FAssetRegistryGenerator::SaveAssetRegistry(const FString& SandboxPath, bool
 			FString SandboxPathWithoutExtension = FPaths::ChangeExtension(SandboxPath, TEXT(""));
 			FString SandboxPathExtension = FPaths::GetExtension(SandboxPath);
 
-			for (TMap<int32, TSet<int32>>::ElementType& ChunkBucketElement : ChunkBuckets)
+			struct FChunkBucketRegistry
 			{
-				// Prune out the development only packages, and any assets that belong in a different chunk asset registry
-				FAssetRegistryState NewState;
-				NewState.InitializeFromExistingAndPrune(State, CookedPackages, TSet<FName>(), ChunkBucketElement.Value, SaveOptions);
+				int32 BucketKey = 0;
+				const TSet<int32>* ChunkIds = nullptr;
+				FString Filename;
+				FAssetRegistryState PrunedState;
+				int32 NumAssets = 0;
+				int64 SerializedSize = 0;
+			};
+			const FString PlatformSandboxPathWithoutExtension =
+				SandboxPathWithoutExtension.Replace(TEXT("[Platform]"), *TargetPlatform->PlatformName());
+			TArray<FChunkBucketRegistry> BucketRegistries;
+			BucketRegistries.Reserve(ChunkBuckets.Num());
+			for (const TPair<int32, TSet<int32>>& ChunkBucketElement : ChunkBuckets)
+			{
+				FChunkBucketRegistry& Registry = BucketRegistries.AddDefaulted_GetRef();
+				Registry.BucketKey = ChunkBucketElement.Key;
+				Registry.ChunkIds = &ChunkBucketElement.Value;
+				Registry.Filename = PlatformSandboxPathWithoutExtension + ChunkBucketNames[ChunkBucketElement.Key]
+					+ TEXT(".") + SandboxPathExtension;
+			}
 
+			// Pruning and serializing a bucket only reads State, so buckets run concurrently. Each pruning pass
+			// allocates maps sized by the whole registry and a pruned state lives until it is saved, so buckets
+			// are handled in groups that bound how many of either exist at once.
+			const int32 MaxConcurrentBuckets = 8;
+			for (int32 GroupStart = 0; GroupStart < BucketRegistries.Num(); GroupStart += MaxConcurrentBuckets)
+			{
+				const TArrayView<FChunkBucketRegistry> Group =
+					MakeArrayView(BucketRegistries).Mid(GroupStart, MaxConcurrentBuckets);
+
+				// Prune out the development only packages, and any assets that belong in a different chunk asset registry
+				ParallelFor(TEXT("PruneChunkBucketAssetRegistries"), Group.Num(), 1,
+					[this, Group, &CookedPackages, &SaveOptions](int32 Index)
+					{
+						LLM_SCOPE_BYTAG(Cooker_GeneratedAssetRegistry);
+						FChunkBucketRegistry& Registry = Group[Index];
+						Registry.PrunedState.InitializeFromExistingAndPrune(State, CookedPackages, TSet<FName>(),
+							*Registry.ChunkIds, SaveOptions);
+					});
+
+				// Encryption data comes from the Host, which is only called from this thread.
 				if (!TargetPlatform->HasSecurePackageFormat())
 				{
-					InjectEncryptionData(NewState);
+					for (FChunkBucketRegistry& Registry : Group)
+					{
+						InjectEncryptionData(Registry.PrunedState);
+					}
 				}
 
-				// Create runtime registry data
-				FArrayWriter SerializedAssetRegistry;
-				SerializedAssetRegistry.SetFilterEditorOnly(true);
+				ParallelFor(TEXT("SaveChunkBucketAssetRegistries"), Group.Num(), 1,
+					[Group, &SaveOptions](int32 Index)
+					{
+						LLM_SCOPE_BYTAG(Cooker_GeneratedAssetRegistry);
+						FChunkBucketRegistry& Registry = Group[Index];
 
-				NewState.Save(SerializedAssetRegistry, SaveOptions);
+						// Create runtime registry data
+						FArrayWriter SerializedAssetRegistry;
+						SerializedAssetRegistry.SetFilterEditorOnly(true);
 
-				// Save the generated registry
-				FString PlatformSandboxPath = SandboxPathWithoutExtension.Replace(TEXT("[Platform]"), *TargetPlatform->PlatformName());
-				PlatformSandboxPath += ChunkBucketNames[ChunkBucketElement.Key] + TEXT(".") + SandboxPathExtension;
+						Registry.PrunedState.Save(SerializedAssetRegistry, SaveOptions);
 
-				FFileHelper::SaveArrayToFile(SerializedAssetRegistry, *PlatformSandboxPath);
+						// Save the generated registry
+						FFileHelper::SaveArrayToFile(SerializedAssetRegistry, *Registry.Filename);
 
+						Registry.NumAssets = Registry.PrunedState.GetNumAssets();
+						Registry.SerializedSize = SerializedAssetRegistry.Num();
+						Registry.PrunedState.Reset();
+					});
+			}
+
+			for (const FChunkBucketRegistry& Registry : BucketRegistries)
+			{
 				FString FilenameForLog;
-				if (ChunkBucketElement.Key != GenericChunkBucket)
+				if (Registry.BucketKey != GenericChunkBucket)
 				{
-					check(ChunkBucketElement.Key < FinalChunkManifests.Num());
-					check(FinalChunkManifests[ChunkBucketElement.Key]);
-					FilenameForLog = FString::Printf(TEXT("[chunkbucket %i] "), ChunkBucketElement.Key);
+					check(Registry.BucketKey < FinalChunkManifests.Num());
+					check(FinalChunkManifests[Registry.BucketKey]);
+					FilenameForLog = FString::Printf(TEXT("[chunkbucket %i] "), Registry.BucketKey);
 				}
-				UE_LOGF(LogAssetRegistryGenerator, Display, "Generated asset registry %lsnum assets %d, size is %5.2fkb", *FilenameForLog, NewState.GetNumAssets(), (float)SerializedAssetRegistry.Num() / 1024.f);
+				UE_LOGF(LogAssetRegistryGenerator, Display, "Generated asset registry %lsnum assets %d, size is %5.2fkb", *FilenameForLog, Registry.NumAssets, (float)Registry.SerializedSize / 1024.f);
 			}
 		}
 		// If no chunk manifests have been generated (e.g. cook on the fly)
@@ -2762,14 +2813,33 @@ void FAssetRegistryGenerator::SubtractParentChunkPackagesFromChildChunks(const F
 		return;
 	}
 	FChunkPackageSet& NodeManifest = *FinalChunkManifests[Node.ChunkID];
-	for (FName PackageName : CumulativeParentPackages)
+	auto RecordRemovedPackage = [&Node, &OutPackagesMovedBetweenChunks](FName PackageName)
 	{
-		// Remove any assets belonging to our parents.
-		if (NodeManifest.Remove(PackageName) > 0)
+		OutPackagesMovedBetweenChunks[Node.ChunkID].Add(PackageName);
+		UE_LOGF(LogAssetRegistryGenerator, Verbose, "Removed %ls from chunk %i because it is duplicated in another chunk.",
+			*PackageName.ToString(), Node.ChunkID);
+	};
+
+	// Remove any assets belonging to our parents, iterating whichever of the two sets is smaller.
+	if (CumulativeParentPackages.Num() <= NodeManifest.Num())
+	{
+		for (FName PackageName : CumulativeParentPackages)
 		{
-			OutPackagesMovedBetweenChunks[Node.ChunkID].Add(PackageName);
-			UE_LOGF(LogAssetRegistryGenerator, Verbose, "Removed %ls from chunk %i because it is duplicated in another chunk.",
-				*PackageName.ToString(), Node.ChunkID);
+			if (NodeManifest.Remove(PackageName) > 0)
+			{
+				RecordRemovedPackage(PackageName);
+			}
+		}
+	}
+	else
+	{
+		for (FChunkPackageSet::TIterator It(NodeManifest); It; ++It)
+		{
+			if (CumulativeParentPackages.Contains(It->Key))
+			{
+				RecordRemovedPackage(It->Key);
+				It.RemoveCurrent();
+			}
 		}
 	}
 
@@ -2818,9 +2888,12 @@ bool FAssetRegistryGenerator::CheckChunkAssetsAreNotInChild(const FChunkDependen
 		if (FinalChunkManifests.Num() > ChildNode.ChunkID && FinalChunkManifests[ChildNode.ChunkID])
 		{
 			FChunkPackageSet& ChildManifest = *FinalChunkManifests[ChildNode.ChunkID];
-			for (const TPair<FName,FString>& ParentPair : ParentManifest)
+			const bool bParentIsSmaller = ParentManifest.Num() <= ChildManifest.Num();
+			const FChunkPackageSet& SmallerManifest = bParentIsSmaller ? ParentManifest : ChildManifest;
+			const FChunkPackageSet& LargerManifest = bParentIsSmaller ? ChildManifest : ParentManifest;
+			for (const TPair<FName, FString>& SmallerPair : SmallerManifest)
 			{
-				if (ChildManifest.Find(ParentPair.Key))
+				if (LargerManifest.Contains(SmallerPair.Key))
 				{
 					return false;
 				}
