@@ -62,11 +62,11 @@ class SQuickFind;
  * the time ruler, the main graph track, the input, hover and selection state, auto-scroll, panning and zooming, the
  * delegates of ITimingViewSession, the command list and Quick Find. A derived class adds its own tracks, menu entries
  * and commands through the protected hooks, and provides the analysis session, the settings and the message log
- * through the protected services. A host can provide the services instead through the delegates of FArguments: the
- * default implementation of each service calls its delegate if it is bound; without it, the view has no session, no
- * debug info box and no message log, starts with the default settings, saves nothing and does no frame alignment. An
- * override of a service replaces the default implementation, so the delegate is called only if the override calls
- * the base implementation.
+ * through the services (virtual functions; GetAnalysisSession is public, the others are protected). A host can
+ * provide the services instead through the delegates of FArguments: the default implementation of each service calls
+ * its delegate if it is bound; without it, the view has no session, no debug info box and no message log, starts with
+ * the default settings, saves nothing and does no frame alignment. An override of a service replaces the default
+ * implementation, so the delegate is called only if the override calls the base implementation.
  *
  * Contracts for a host and a derived class:
  * - Call Reset(true) once after constructing the view, and Reset() when the session changes. Construct does not
@@ -575,6 +575,15 @@ public:
 	/** Gets all the tracks of the view, by track id. */
 	const TMap<uint64, TSharedPtr<FBaseTimingTrack>>& GetAllTracks() const { return AllTracks; }
 
+	/**
+	 * Gets the analysis session the view shows, or null when there is none.
+	 * The view reads the session duration and IsAnalysisComplete() from it and passes it to the extenders in Tick.
+	 * Called at least once per tick, and by features each time they need the session; do not store the result across a
+	 * Reset(). The default calls the OnGetAnalysisSession delegate if it is bound, else it returns null.
+	 * While it returns null, the view does not update its valid time range or re-sort its scrollable tracks.
+	 */
+	UE_API virtual TSharedPtr<const TraceServices::IAnalysisSession> GetAnalysisSession() const;
+
 protected:
 	/** Returns true if the view hides empty tracks. */
 	UE_API bool IsAutoHideEmptyTracksEnabled() const;
@@ -750,15 +759,6 @@ protected:
 	 * view has no priority track for this filter; the walk continues. The default returns null.
 	 */
 	virtual TSharedPtr<const FBaseTimingTrack> GetPriorityTrackForFilter(const FFilter& Filter) const { return nullptr; }
-
-	/**
-	 * Gets the analysis session the view shows, or null when there is none.
-	 * The view reads the session duration and IsAnalysisComplete() from it and passes it to the extenders in Tick.
-	 * Called at least once per tick; do not store the result across a Reset(). The default calls the
-	 * OnGetAnalysisSession delegate if it is bound, else it returns null.
-	 * While it returns null, the view does not update its valid time range or re-sort its scrollable tracks.
-	 */
-	UE_API virtual TSharedPtr<const TraceServices::IAnalysisSession> GetAnalysisSession() const;
 
 	/**
 	 * Returns true if the view draws its debug info box over the tracks. The default calls the OnIsDebugInfoEnabled

@@ -95,9 +95,6 @@ public:
 	/** The content of this panel's help button popover (as hosted by the Timing Profiler). */
 	static FPanelHelpContent GetPanelHelpContent();
 
-	bool GoToFrame_CanExecute() const;
-	void GoToFrame_Execute();
-
 	bool TrimAndSaveAs_CanExecute() const;
 	void TrimAndSaveAs_Execute();
 
@@ -208,7 +205,8 @@ protected:
 	void SetVerseTimerNameDisplayMode(EVerseTimerNameDisplayMode Mode);
 	bool CheckVerseTimerNameDisplayMode(EVerseTimerNameDisplayMode Mode);
 
-	void AddGoToFrameMenuEntry(FMenuBuilder& MenuBuilder);
+	/** Shows the frame track of FrameType if it is hidden. The Go To Frame feature calls it when it navigates to a frame. */
+	void ShowFrameTrack(ETraceFrameType FrameType);
 	void AddScrollLogViewMenuEntry(FMenuBuilder& MenuBuilder);
 	void AddTrimAndSaveAsMenuEntry(FMenuBuilder& MenuBuilder);
 

@@ -42,6 +42,7 @@
 #include "InsightsCore/Timing/ViewModels/TimingEventsTrack.h"
 #include "InsightsCore/Timing/Widgets/BaseTimingViewCommands.h"
 #include "InsightsCore/Timing/Widgets/ITimingViewFeature.h"
+#include "InsightsCore/Timing/Widgets/SBaseTimingView.h"
 
 // TraceInsights
 #include "Insights/InsightsManager.h"
@@ -50,6 +51,7 @@
 #include "Insights/TimingProfiler/GraphTracks/TimingGraphTrack.h"
 #include "Insights/TimingProfiler/TimingProfilerCommands.h"
 #include "Insights/TimingProfiler/Tracks/MarkersTimingTrack.h"
+#include "Insights/TimingProfiler/Widgets/GoToFrameTimingViewFeature.h"
 #include "Insights/Widgets/STimingView.h"
 
 #include <limits>
@@ -1165,6 +1167,108 @@ bool FTimingViewFeaturesTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("The view releases the feature added before Construct"), DeferredFeature.GetSharedReferenceCount(), 1);
 	TestEqual(TEXT("The view releases the feature added after Construct"), ImmediateFeature.GetSharedReferenceCount(), 1);
 	TestFalse(TEXT("The Quick Find tab spawner is unregistered"), FGlobalTabmanager::Get()->HasTabSpawner(FTimingViewTestExtender::GetQuickFindTabId()));
+
+	return !HasAnyErrors();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+namespace TimingViewTests
+{
+
+static const FName GoToFrameTestViewName(TEXT("TimingViewGoToFrameAutomationTest"));
+
+/**
+ * A view with no TraceInsights subclass, as a plugin's view is. It can add the Go To Frame feature before Construct. It
+ * records the commands of its context menu up to the end of the view's "TimingViewMisc" section.
+ */
+class SGoToFrameTestBaseView : public SBaseTimingView
+{
+public:
+	SLATE_BEGIN_ARGS(SGoToFrameTestBaseView)
+		{
+			_Clipping = EWidgetClipping::ClipToBounds;
+		}
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs, FName InViewName, bool bInAddGoToFrameBeforeConstruct)
+	{
+		if (bInAddGoToFrameBeforeConstruct)
+		{
+			AddFeature(MakeShared<TimingProfiler::FGoToFrameTimingViewFeature>());
+		}
+		SBaseTimingView::Construct(SBaseTimingView::FArguments(), InViewName);
+	}
+
+	/** Opens the context menu and returns the names of its commands, up to the end of the "TimingViewMisc" section. */
+	TArray<FString> GetContextMenuCommandsForTest()
+	{
+		ContextMenuCommands.Reset();
+		ShowContextMenu(FPointerEvent());
+		return ContextMenuCommands;
+	}
+
+protected:
+	virtual void ExtendContextMenu(TSharedRef<FExtender> Extender) override
+	{
+		Extender->AddMenuExtension("TimingViewMisc", EExtensionHook::After, nullptr, FMenuExtensionDelegate::CreateSP(this, &SGoToFrameTestBaseView::RecordContextMenuCommands));
+	}
+
+private:
+	void RecordContextMenuCommands(FMenuBuilder& MenuBuilder)
+	{
+		for (const TSharedRef<const FMultiBlock>& Block : MenuBuilder.GetMultiBox()->GetBlocks())
+		{
+			if (const TSharedPtr<const FUICommandInfo> Action = Block->GetAction())
+			{
+				ContextMenuCommands.Add(Action->GetCommandName().ToString());
+			}
+		}
+	}
+
+	TArray<FString> ContextMenuCommands;
+};
+
+} // namespace TimingViewTests
+
+// The public Go To Frame feature works on a view with no TraceInsights subclass, added before or after Construct: it
+// maps the Go to Frame command of TimingViewCommands (Ctrl+G by default) into the view's command list, and its context
+// menu entry comes between Quick Find and Go To Time.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTimingViewGoToFrameFeatureTest, TestNames::GetTimingInsightsName() + TEXT("TimingView.GoToFrameFeature"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+bool FTimingViewGoToFrameFeatureTest::RunTest(const FString& Parameters)
+{
+	using namespace TimingViewTests;
+
+	// The views are not in a window, so the menus are built but cannot be shown.
+	AddExpectedMessage(TEXT("Menu could not be pushed"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2, false);
+
+	TGuardValue<bool> DownSamplingGuard(FTimingEventsTrack::bUseDownSampling, FTimingEventsTrack::bUseDownSampling);
+	for (const bool bAddBeforeConstruct : { true, false })
+	{
+		const TCHAR* What = bAddBeforeConstruct ? TEXT("Added before Construct") : TEXT("Added after Construct");
+		TSharedPtr<SGoToFrameTestBaseView> View = SNew(SGoToFrameTestBaseView, GoToFrameTestViewName, bAddBeforeConstruct);
+		View->Reset(true);
+		if (!bAddBeforeConstruct)
+		{
+			View->AddFeature(MakeShared<TimingProfiler::FGoToFrameTimingViewFeature>());
+		}
+
+		const TSharedPtr<FUICommandList> CommandList = View->GetCommandList();
+		if (TestTrue(FString::Printf(TEXT("%s: the view has a command list"), What), CommandList.IsValid())
+			&& TestTrue(FString::Printf(TEXT("%s: TimingViewCommands is registered"), What), TimingProfiler::FTimingViewCommands::IsRegistered()))
+		{
+			const TSharedPtr<FUICommandInfo>& GoToFrame = TimingProfiler::FTimingViewCommands::Get().GoToFrame;
+			TestTrue(FString::Printf(TEXT("%s: Go to Frame is mapped"), What), CommandList->IsActionMapped(GoToFrame));
+			TestTrue(FString::Printf(TEXT("%s: Go to Frame default chord is Ctrl+G"), What),
+				GoToFrame->GetDefaultChord(EMultipleKeyBindingIndex::Primary) == FInputChord(EModifierKey::Control, EKeys::G));
+		}
+
+		TestEqualLists(*this, What, View->GetContextMenuCommandsForTest(), { TEXT("QuickFind"), TEXT("GoToFrame"), TEXT("GoToTime") });
+
+		const TWeakPtr<SGoToFrameTestBaseView> WeakView = View;
+		View.Reset();
+		TestFalse(FString::Printf(TEXT("%s: the view is destroyed"), What), WeakView.IsValid());
+	}
 
 	return !HasAnyErrors();
 }

@@ -59,7 +59,7 @@
 #include "Insights/TimingProfiler/ViewModels/TimerFilters.h"
 #include "Insights/TimingProfiler/ViewModels/TimingRegionsSharedState.h"
 #include "Insights/TimingProfiler/ViewModels/VerseTimerName.h"
-#include "Insights/TimingProfiler/Widgets/SGoToFrameDialog.h"
+#include "Insights/TimingProfiler/Widgets/GoToFrameTimingViewFeature.h"
 #include "Insights/TimingProfiler/Widgets/STimersView.h"
 #include "Insights/TimingProfiler/Widgets/STimingProfilerWindow.h"
 #include "Insights/TimingProfilerCommon.h"
@@ -203,6 +203,9 @@ FPanelHelpContent STimingView::GetPanelHelpContent()
 
 void STimingView::Construct(const FArguments& InArgs, FName InViewName)
 {
+	AddFeature(MakeShared<FGoToFrameTimingViewFeature>(
+		FGoToFrameTimingViewFeature::FOnShowFrameTrack::CreateSP(this, &STimingView::ShowFrameTrack)));
+
 	SBaseTimingView::Construct(
 		SBaseTimingView::FArguments()
 		.SimplifiedMode(FInsightsManager::Get()->IsInSimplifiedMode()),
@@ -469,22 +472,8 @@ FReply STimingView::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKe
 
 void STimingView::ExtendContextMenu(TSharedRef<FExtender> Extender)
 {
-	Extender->AddMenuExtension("GoToTime", EExtensionHook::Before, nullptr, FMenuExtensionDelegate::CreateSP(this, &STimingView::AddGoToFrameMenuEntry));
 	Extender->AddMenuExtension("GoToTime", EExtensionHook::After, nullptr, FMenuExtensionDelegate::CreateSP(this, &STimingView::AddScrollLogViewMenuEntry));
 	Extender->AddMenuExtension("TimingViewMisc", EExtensionHook::After, nullptr, FMenuExtensionDelegate::CreateSP(this, &STimingView::AddTrimAndSaveAsMenuEntry));
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void STimingView::AddGoToFrameMenuEntry(FMenuBuilder& MenuBuilder)
-{
-	const FTimingViewCommands& Commands = FTimingViewCommands::Get();
-
-	MenuBuilder.AddMenuEntry(Commands.GoToFrame,
-		FName("GoToFrame"),
-		TAttribute<FText>(),
-		TAttribute<FText>(),
-		FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.FramesTrack"));
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -538,11 +527,6 @@ void STimingView::BindCommands()
 	FTimingViewCommands::Register();
 
 	const FTimingViewCommands& Commands = FTimingViewCommands::Get();
-
-	CommandList->MapAction(
-		Commands.GoToFrame,
-		FExecuteAction::CreateSP(this, &STimingView::GoToFrame_Execute),
-		FCanExecuteAction::CreateSP(this, &STimingView::GoToFrame_CanExecute));
 
 	CommandList->MapAction(
 		Commands.TrimAndSaveAs,
@@ -1176,79 +1160,20 @@ void STimingView::ExtendQuickFindFilters(FFilterConfigurator& InOutFilterConfigu
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool STimingView::GoToFrame_CanExecute() const
+void STimingView::ShowFrameTrack(ETraceFrameType FrameType)
 {
-	return true;
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void STimingView::GoToFrame_Execute()
-{
-	using namespace UE::Insights::TimingProfiler;
-
-	// Spawn container window
-	TSharedRef<SWindow> Window = SNew(SWindow)
-		.Title(LOCTEXT("GoToFrameTitle", "Go to Frame"))
-		.SizingRule(ESizingRule::Autosized)
-		.SupportsMaximize(false)
-		.SupportsMinimize(false);
-
-	// Retrieve saved preferences
-	const FInsightsSettings& Settings = FInsightsManager::GetSettings();
-
-	// Spawn window contents
-	TSharedRef<SGoToFrameDialog> Dialog = SNew(SGoToFrameDialog)
-		.ParentWindow(Window)
-		.InitialFrameType(Settings.GetGoToFrameType())
-		.InitialFrameNumber(Settings.GetGoToFrameFrameNumber())
-		.InitialSelectTimeRange(Settings.IsGoToFrameSelectTimeRangeEnabled())
-		.InitialZoomTimingView(Settings.IsGoToFrameZoomTimingViewEnabled())
-		.OnGetAnalysisSession_Lambda([]() { return FInsightsManager::Get()->GetSession(); })
-		.OnNavigate_Lambda([this](double StartTime, double EndTime, uint64 FrameNumber, bool bSelectTimeRange, bool bZoomTimingView, ETraceFrameType FrameType)
+	// When navigating to a Game Frame, ensure Game Frames track is visible. Same for Render Frames.
+	if (TSharedPtr<FFrameSharedState> FrameState = GetFrameSharedState())
+	{
+		if (TSharedPtr<FFrameTimingTrack> Track = FrameState->GetFrameTrack((uint32)FrameType))
 		{
-			// Whenever navigate is called with valid parameters, save the values to disk
-			FInsightsSettings& MutableSettings = FInsightsManager::GetSettings();
-			MutableSettings.SetGoToFrameType(FrameType);
-			MutableSettings.SetGoToFrameFrameNumber((int64)FrameNumber);
-			MutableSettings.SetGoToFrameSelectTimeRange(bSelectTimeRange);
-			MutableSettings.SetGoToFrameZoomTimingView(bZoomTimingView);
-			MutableSettings.SaveToConfig();
-
-			// When navigating to a Game Frame, ensure Game Frames track is visible. Same for Render Frames.
-			if (TSharedPtr<FFrameSharedState> FrameState = GetFrameSharedState())
+			if (!Track->IsVisible())
 			{
-				if (TSharedPtr<FFrameTimingTrack> Track = FrameState->GetFrameTrack((uint32)FrameType))
-				{
-					if (!Track->IsVisible())
-					{
-						Track->Show();
-						HandleTrackVisibilityChanged();
-					}
-				}
+				Track->Show();
+				HandleTrackVisibilityChanged();
 			}
-
-			// Zoom or center based on navigate parameters
-			const double Duration = EndTime - StartTime;
-			if (bZoomTimingView)
-			{
-				ZoomOnTimeInterval(StartTime - Duration * 0.1, Duration * 1.2);
-			}
-			else
-			{
-				CenterOnTimeInterval(StartTime, Duration);
-			}
-
-			if (bSelectTimeRange)
-			{
-				SelectTimeInterval(StartTime, Duration);
-			}
-		});
-
-	// Spawn the modal and focus the frame number input field. The modal will keep focus while opened.
-	Window->SetContent(Dialog);
-	Window->SetWidgetToFocusOnActivate(Dialog->GetFrameNumberBox());
-	FSlateApplication::Get().AddModalWindow(Window, SharedThis(this));
+		}
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

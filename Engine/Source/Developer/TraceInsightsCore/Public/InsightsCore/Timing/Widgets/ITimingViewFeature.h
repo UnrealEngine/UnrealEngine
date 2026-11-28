@@ -22,6 +22,8 @@ class SBaseTimingView;
  * A feature belongs to the one view it is added to. A Timing::ITimingViewExtender, by contrast, is a modular feature:
  * every view calls the registered extenders. The view calls its features at fixed points and passes itself to each
  * call. A feature uses the view only through the view's public API and through what it was given when it was created.
+ * A feature that needs the analysis session calls the view's GetAnalysisSession() each time; it never stores the
+ * session.
  *
  * Lifetime: the view keeps a shared reference to each feature until the view is destroyed. A feature must not keep a
  * shared reference to its view, because that makes a cycle. Bind delegates weakly (CreateSP, TWeakPtr), both to the

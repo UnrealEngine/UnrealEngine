@@ -248,8 +248,9 @@ void SGoToFrameDialog::ExecuteNavigation()
 	if (Session.IsValid())
 	{
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-		const TraceServices::IFrameProvider& FrameProvider = TraceServices::ReadFrameProvider(*Session.Get());
-		const TraceServices::FFrame* Frame = FrameProvider.GetFrame(FrameType, FrameNumber);
+		// A session that was not created by the analysis service may have no frame provider.
+		const TraceServices::IFrameProvider* FrameProvider = Session->ReadProvider<TraceServices::IFrameProvider>(TraceServices::GetFrameProviderName());
+		const TraceServices::FFrame* Frame = FrameProvider ? FrameProvider->GetFrame(FrameType, FrameNumber) : nullptr;
 		if (Frame != nullptr)
 		{
 			FrameStartTime = Frame->StartTime;

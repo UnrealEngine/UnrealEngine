@@ -49,6 +49,7 @@
 #include "Insights/Common/TraceMetadataFile.h"
 #include "Insights/InsightsManager.h"
 #include "Insights/IUnrealInsightsModule.h"
+#include "Insights/SpatialProfiler/Widgets/SSpatialInsightsWindow.h"
 #include "Insights/TimingProfiler/Models/UserAnnotation.h"
 #include "Insights/TimingProfiler/Models/UserAnnotationStore.h"
 #include "Insights/TimingProfiler/Tracks/ThreadTimingTrack.h"
@@ -84,6 +85,18 @@ namespace
 			return TEXT("Asset Loading");
 		}
 		return FString();
+	}
+
+	/**
+	 * Returns true for the timing views of the Insights windows, which show the trace FInsightsManager has open;
+	 * the annotations belong to that trace.
+	 */
+	bool IsInsightsHostView(FName ViewName)
+	{
+		return ViewName == FInsightsManagerTabs::TimingProfilerTabId ||
+			ViewName == FInsightsManagerTabs::LoadingProfilerTabId ||
+			ViewName == FInsightsManagerTabs::MemoryProfilerTabId ||
+			ViewName == SpatialProfiler::SpatialProfilerTabId;
 	}
 
 	/** HMS format at microsecond precision — matches other Insights panels. */
@@ -224,6 +237,13 @@ namespace
 
 void FUserAnnotationsTimingViewExtender::OnBeginSession(UE::Insights::Timing::ITimingViewSession& InSession)
 {
+	// A view that is not an Insights host view gets no per-session data and no annotations track, so the other
+	// callbacks ignore it.
+	if (!IsInsightsHostView(InSession.GetName()))
+	{
+		return;
+	}
+
 	FPerSessionData& Data = PerSessionDataMap.Add(&InSession);
 
 	Data.MetadataFile = MakeShared<FTraceMetadataFile>();
@@ -251,6 +271,12 @@ void FUserAnnotationsTimingViewExtender::OnBeginSession(UE::Insights::Timing::IT
 void FUserAnnotationsTimingViewExtender::OnEndSession(UE::Insights::Timing::ITimingViewSession& InSession)
 {
 	FPerSessionData* Data = PerSessionDataMap.Find(&InSession);
+	if (!Data && !IsInsightsHostView(InSession.GetName()))
+	{
+		// OnBeginSession skipped this view.
+		return;
+	}
+
 	if (Data)
 	{
 		if (Data->Track.IsValid())
