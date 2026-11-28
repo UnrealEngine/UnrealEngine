@@ -82,6 +82,9 @@ namespace uba
 	void InitFileHandles();
 
 	// Returns absolute path; nullptr if dirfd has no g_fileHandles entry (caller passthroughs).
+	#if PLATFORM_LINUX
+	int Shared_fchownat(int dirfd, const char* path, uid_t owner, gid_t group, int flags, int& error);
+	#endif
 	const char* ResolvePath(int dirfd, const char* pathname, StringBufferBase& temp);
 
 	// "/proc/self/fd/<N>" → tracked originalName, else returns pathname unchanged.

@@ -423,6 +423,15 @@ inline int Real_symlink(int& outError, const char* target, const char* linkpath)
 #endif
 }
 
+#if PLATFORM_LINUX
+inline int Real_fchownat(int& error, int dirfd, const char* path, uid_t owner, gid_t group, int flags)
+{
+	long r = RawSyscallDirect(SYS_fchownat, dirfd, (long)path, owner, group, flags).r1;
+	if (r < 0) { error = int(-r); return -1; }
+	return 0;
+}
+#endif
+
 inline int Real_fchmodat(int& outError, int dirfd, const char* path, unsigned int mode, int flags)
 {
 #if PLATFORM_LINUX

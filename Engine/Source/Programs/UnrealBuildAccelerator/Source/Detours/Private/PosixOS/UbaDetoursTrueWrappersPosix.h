@@ -72,6 +72,8 @@
 	DETOURED_FUNCTION(getpwuid_r) \
 	DETOURED_FUNCTION(getpwnam) \
 	DETOURED_FUNCTION(getpwnam_r) \
+	DETOURED_FUNCTION(lchown) \
+	DETOURED_FUNCTION(fchownat) \
 	DETOURED_FUNCTION(symlinkat) \
 	DETOURED_FUNCTION(dup3) \
 	DETOURED_FUNCTION(clone) \

@@ -316,6 +316,7 @@ sym_names_to_lookup=(
     GlibcUnlink GlibcUnlinkat
     GlibcRename GlibcRenameat GlibcRenameat2
     GlibcLink GlibcLinkat
+    GlibcLchown GlibcFchownat
     GlibcSymlink GlibcSymlinkat
     GlibcReadlink GlibcReadlinkat
     GlibcTruncate GlibcFtruncate

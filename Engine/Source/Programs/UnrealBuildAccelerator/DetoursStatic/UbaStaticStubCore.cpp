@@ -1136,6 +1136,18 @@ u64 SyscallDispatch(u64* saved)
 			WriteSavedFromKernelRet(saved, rc < 0 ? -(s64)errno : 0);
 			break;
 		}
+		case SYS_lchown:
+		case SYS_fchownat:
+		{
+			if (!__atomic_load_n(&g_initDone, __ATOMIC_ACQUIRE)) break;
+			handled = 1;
+			int error = 0;
+			int rc = trap == SYS_lchown
+				? Shared_fchownat(AT_FDCWD, (const char*)a1, (uid_t)a2, (gid_t)a3, AT_SYMLINK_NOFOLLOW, error)
+				: Shared_fchownat((int)a1, (const char*)a2, (uid_t)a3, (gid_t)a4, (int)a5, error);
+			WriteSavedFromKernelRet(saved, rc < 0 ? -error : 0);
+			break;
+		}
 		case SYS_nr_fchmodat:
 		{
 			handled = 1;

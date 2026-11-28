@@ -945,6 +945,18 @@ static int VRunVerb(const char* arg)
 		return found ? 0 : VErr("fdopendir_readdir %s missing in %s", wantName, p);
 	}
 	#if PLATFORM_LINUX
+	if (VEq(arg,nL,"preservelinkowner"))
+		return lchown(v, getuid(), getgid()) == 0 ? 0 : VErr("preservelinkowner %s", v);
+	if (VEq(arg,nL,"preserveowner"))
+	{
+		char dir[512], name[256]; VSplit(v, dir, sizeof(dir), name, sizeof(name));
+		int fd = open(dir, O_RDONLY);
+		if (fd < 0) return VErr("preserveowner open %s", dir);
+		int res = fchownat(fd, name, getuid(), getgid(), AT_SYMLINK_NOFOLLOW);
+		int error = errno;
+		close(fd);
+		return res == 0 ? 0 : VErr("preserveowner %s/%s errno=%d", dir, name, error);
+	}
 	if (VEq(arg,nL,"sessiontagowner"))
 	{
 		const char* tag = getenv("UBA_SESSION_PROCESS");

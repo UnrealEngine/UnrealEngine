@@ -190,6 +190,79 @@ namespace uba
 		return temp.data;
 	}
 
+	#if PLATFORM_LINUX
+	int Shared_fchownat(int dirfd, const char* path, uid_t owner, gid_t group, int flags, int& error)
+	{
+		if (flags & ~(AT_SYMLINK_NOFOLLOW | AT_EMPTY_PATH))
+		{
+			error = EINVAL;
+			return -1;
+		}
+		if (!path) { error = EFAULT; return -1; }
+		if (!*path && !(flags & AT_EMPTY_PATH))
+			return Real_fchownat(error, dirfd, path, owner, group, flags);
+
+		auto preserveOwner = [&](mode_t mode)
+			{
+				// Worker backing files can be shared. Their owner and privilege bits must stay intact.
+				if ((owner != uid_t(-1) && owner != g_virtualUid) || (group != gid_t(-1) && group != g_virtualGid)
+					|| (S_ISREG(mode) && (mode & (S_ISUID | S_ISGID))))
+				{
+					error = EPERM;
+					return -1;
+				}
+				return 0;
+			};
+
+		StringBuffer<> absolute;
+		if (*path != '/' && dirfd != AT_FDCWD)
+		{
+			ScopedReadLock lock(g_fileHandlesLock);
+			auto it = g_fileHandles.find(dirfd);
+			FileObject* fo = it == g_fileHandles.end() ? nullptr : it->second.fileObject;
+			if (!fo || !fo->fileInfo || !fo->fileInfo->originalName)
+			{
+				lock.Leave();
+				return Real_fchownat(error, dirfd, path, owner, group, flags);
+			}
+			if (!fo->isDirectory)
+			{
+				lock.Leave();
+				if (*path) { error = ENOTDIR; return -1; }
+				if (!g_runningRemote)
+					return Real_fchownat(error, dirfd, path, owner, group, flags);
+				struct stat attr;
+				return Real_fstat(error, dirfd, &attr) == 0 ? preserveOwner(attr.st_mode) : -1;
+			}
+			absolute.Append(fo->fileInfo->originalName);
+			lock.Leave();
+			VirtualizePath(absolute);
+			absolute.EnsureEndsWithSlash();
+		}
+		else if (*path != '/')
+			absolute.Append(g_virtualWorkingDir);
+		absolute.Append(path);
+		if (!g_runningRemote && !IsVfsEnabled())
+			return Real_fchownat(error, AT_FDCWD, absolute.data, owner, group, flags);
+
+		StringBuffer<> fixed;
+		FixPath(fixed, absolute);
+		bool mapped = DevirtualizePath(fixed);
+		if ((!g_runningRemote && !mapped) || !CanDetour2(fixed))
+			return Real_fchownat(error, AT_FDCWD, absolute.data, owner, group, flags);
+
+		bool needsDir = absolute.EndsWith("/") || absolute.EndsWith("/.");
+		DirectoryTableEntryInformation info;
+		if (!Rpc_GetEntryInformation(info, ToFilenameKey(fixed), fixed, false, needsDir || !(flags & AT_SYMLINK_NOFOLLOW)))
+		{
+			error = ENOENT;
+			return -1;
+		}
+		if (needsDir && !IsDirectory(info.attributes)) { error = ENOTDIR; return -1; }
+		return preserveOwner(info.attributes);
+	}
+	#endif
+
 	// =========================================================================
 	// GetFileAccessFlags / ToFilenameKey — pure helpers, no globals touched.
 	// =========================================================================

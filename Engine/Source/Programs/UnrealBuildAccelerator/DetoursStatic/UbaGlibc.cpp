@@ -242,6 +242,20 @@ int GlibcFstatat(long arg1, long arg2, void* arg3, void* arg4, int arg5)
 static bool InitDone() { return __atomic_load_n(&g_initDone, __ATOMIC_ACQUIRE) != 0; }
 
 extern "C" __attribute__((used))
+int GlibcFchownat(int dirfd, const char* path, uid_t owner, gid_t group, int flags)
+{
+	if (InitDone())
+		return Shared_fchownat(dirfd, path, owner, group, flags, errno);
+	return Real_fchownat(errno, dirfd, path, owner, group, flags);
+}
+
+extern "C" __attribute__((used))
+int GlibcLchown(const char* path, uid_t owner, gid_t group)
+{
+	return GlibcFchownat(AT_FDCWD, path, owner, group, AT_SYMLINK_NOFOLLOW);
+}
+
+extern "C" __attribute__((used))
 int GlibcSymlink(const char* target, const char* path)
 {
 	if (!InitDone()) return Real_symlinkat(errno, target, AT_FDCWD, path);
@@ -384,7 +398,7 @@ int GlibcFchdir(int fd)
 extern "C" __attribute__((section(".text.uba_handlers"), used))
 const GlibcHandlerTable g_glibcHandlerTable = {
 	/* magic    */ kGlibcHandlerTableMagic,
-	/* count    */ 49,
+	/* count    */ 51,
 	/* reserved */ 0,
 	/* entries  */ {
 		// --- Real handlers (mapped via kGlibcAliasTable in the patcher) ---
@@ -412,6 +426,8 @@ const GlibcHandlerTable g_glibcHandlerTable = {
 		{ "link",              0, GlibcEntry_HandlerHook },
 		{ "linkat",            0, GlibcEntry_HandlerHook },
 		{ "symlink",           0, GlibcEntry_HandlerHook },
+		{ "lchown",            0, GlibcEntry_HandlerHook },
+		{ "fchownat",          0, GlibcEntry_HandlerHook },
 		{ "symlinkat",         0, GlibcEntry_HandlerHook },
 		{ "readlink",          0, GlibcEntry_HandlerHook },
 		{ "readlinkat",        0, GlibcEntry_HandlerHook },

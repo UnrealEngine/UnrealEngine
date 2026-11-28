@@ -430,6 +430,8 @@ namespace uba
 			{ "link",       { "__link",       "link",                               nullptr } },
 			{ "linkat",     { "__linkat",     "linkat",                             nullptr } },
 			{ "symlink",    { "__symlink",    "symlink",                            nullptr } },
+			{ "lchown",    { "__lchown",    "lchown",                           nullptr } },
+			{ "fchownat",  { "__fchownat",  "fchownat",                         nullptr } },
 			{ "symlinkat",  { "__symlinkat",  "symlinkat",                          nullptr } },
 			{ "readlink",   { "__readlink",   "readlink",                           nullptr } },
 			{ "readlinkat", { "__readlinkat", "readlinkat",                         nullptr } },

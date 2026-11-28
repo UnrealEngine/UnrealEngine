@@ -964,6 +964,14 @@ extern "C" u64 GoSyscallHandlerInline(u64* saved)
 		result = Shared_symlinkat("symlink(go)", (const char*)a1, AT_FDCWD, (const char*)a2, errOut);
 		handled = true;
 		break;
+	case SYS_lchown:
+		result = Shared_fchownat(AT_FDCWD, (const char*)a1, (uid_t)a2, (gid_t)a3, AT_SYMLINK_NOFOLLOW, errOut);
+		handled = true;
+		break;
+	case SYS_fchownat:
+		result = Shared_fchownat((int)a1, (const char*)a2, (uid_t)a3, (gid_t)a4, (int)a5, errOut);
+		handled = true;
+		break;
 	case SYS_symlinkat:
 		result = Shared_symlinkat("symlinkat(go)", (const char*)a1, (int)a2, (const char*)a3, errOut);
 		handled = true;
@@ -1073,6 +1081,10 @@ __asm__(
 "    cmpq  $332, %rax\n"          // SYS_statx
 "    je    .Lhrs6_slow\n"
 "    cmpq  $88,  %rax\n"          // SYS_symlink
+"    je    .Lhrs6_slow\n"
+"    cmpq  $94, %rax\n"           // SYS_lchown
+"    je    .Lhrs6_slow\n"
+"    cmpq  $260, %rax\n"          // SYS_fchownat
 "    je    .Lhrs6_slow\n"
 "    cmpq  $266, %rax\n"          // SYS_symlinkat
 "    je    .Lhrs6_slow\n"
@@ -1199,7 +1211,7 @@ __asm__(
 "    # rax = handled flag (0 = passthrough, 1 = synthesized return).\n"
 "\n"
 "    # 9. Stash handled into the dedicated slot at rsp+128 (above the 15 regs\n"
-"    #    + alignment pad).  Handled flag travels back via %r8 in step 11.\n"
+"    #    + alignment pad).  Handled flag travels back via %r11 in step 11.\n"
 "    movq %rax, 128(%rsp)\n"
 "\n"
 "    # 10. Discard pad and pop the 15 saved regs.\n"
@@ -1220,16 +1232,12 @@ __asm__(
 "    popq %rbx\n"
 "    popq %rax\n"                     // rax = Go trap, or synthesized r1 if handled
 "\n"
-"    # 11. Pop handled flag into %r8 (caller-saved in Go ABI; clobbering it\n"
-"    #     across syscall.Syscall6 is safe).  Then pop the saved Go rsp,\n"
-"    #     switching back to the Go goroutine stack.  Release the lock now\n"
-"    #     so the Go-stack second sigprocmask doesn't hold it.\n"
-"    popq %r8\n"
+"    # 11. Use r11 for the handled flag; r8 is the fifth syscall argument.\n"
+"    popq %r11\n"
 "    popq %rsp\n"
 "    movl $0, g_goBridgeLock(%rip)\n"
 "\n"
 "    # 12. rt_sigprocmask(SIG_SETMASK, &saved_mask_on_go_stack, NULL, 8).\n"
-"    pushq %r8\n"
 "    pushq %rax\n"
 "    pushq %rcx\n"
 "    pushq %rdx\n"
@@ -1239,7 +1247,7 @@ __asm__(
 "    pushq %r11\n"
 "    movq $14, %rax\n"
 "    movl $2, %edi\n"
-"    leaq 64(%rsp), %rsi\n"           // saved mask is 64 bytes above post-push rsp
+"    leaq 56(%rsp), %rsi\n"           // saved mask is 56 bytes above post-push rsp
 "    xorl %edx, %edx\n"
 "    movl $8, %r10d\n"
 "    syscall\n"
@@ -1250,12 +1258,11 @@ __asm__(
 "    popq %rdx\n"
 "    popq %rcx\n"
 "    popq %rax\n"
-"    popq %r8\n"
 "\n"
 "    # 13. Free the Go-stack 64 B (7 saved regs + saved-mask slot).\n"
 "    addq $64, %rsp\n"
 "\n"
-"    # 14. Dispatch on r8.  Handled (r8 != 0): rax/rbx/rcx already hold the\n"
+"    # 14. Dispatch on r11. Handled (r11 != 0): rax/rbx/rcx already hold the\n"
 "    #     synthesized return values; zero XMM15 then ret to Go's caller.\n"
 "    #     Passthrough: jump into the existing direct-SYSCALL fast lane\n"
 "    #     (which translates Go ABI to Linux syscall ABI, runs SYSCALL,\n"
@@ -1266,7 +1273,7 @@ __asm__(
 "    # headers (chromium devtools-frontend 'index out of range' lazybuf panic).\n"
 "    vzeroupper\n"
 "    pxor  %xmm15, %xmm15\n"
-"    testq %r8, %r8\n"
+"    testq %r11, %r11\n"
 "    jnz   .Lhrs6_handled\n"
 "    jmp   .Lhrs6_direct_syscall\n"
 ".Lhrs6_handled:\n"

@@ -195,6 +195,7 @@ namespace uba
 	{
 		return TestSessionTagRootEnvironment(logger, testRootDir, true);
 	}
+	VN(PreserveOwnerAt, TC("mkdir=dir mkdir=dir/sub symlink=missing,dir/link preserveowner=dir,sub preserveowner=dir,link preservelinkowner=dir/link write=dir/file,payload mustfail=preserveowner=dir,missing mustfail=preserveowner=dir,file/ mustfail=preserveowner=dir/file,../sub mustfail=preserveowner=dir,link/"))
 	VN(FortifiedReadlink, TC("mkdir=chkdir symlink=/missing-target,chkdir/link readlinkchk=chkdir/link,/missing-target"))
 	VN(ProcFdReadlink, TC("write=file,payload mkdir=dir procfdlink=file procfdlink=dir"))
 	VN(ProcFdReadlinkInput, TC("write=file,payload mkdir=dir"), TC("procfdlink=file procfdlink=dir"))

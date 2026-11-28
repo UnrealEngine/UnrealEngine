@@ -2752,6 +2752,18 @@ UBA_EXPORT int UBA_WRAPPER(symlink)(const char* symlinkContent, const char* syml
 }
 
 #if PLATFORM_LINUX
+UBA_EXPORT int UBA_WRAPPER(lchown)(const char* path, uid_t owner, gid_t group)
+{
+	UBA_INIT_DETOUR(lchown, path, owner, group);
+	return Shared_fchownat(AT_FDCWD, path, owner, group, AT_SYMLINK_NOFOLLOW, errno);
+}
+
+UBA_EXPORT int UBA_WRAPPER(fchownat)(int dirfd, const char* path, uid_t owner, gid_t group, int flags)
+{
+	UBA_INIT_DETOUR(fchownat, dirfd, path, owner, group, flags);
+	return Shared_fchownat(dirfd, path, owner, group, flags, errno);
+}
+
 UBA_EXPORT int UBA_WRAPPER(symlinkat)(const char* target, int dirfd, const char* linkpath)
 {
 	UBA_INIT_DETOUR(symlinkat, target, dirfd, linkpath);
@@ -3613,6 +3625,12 @@ UBA_EXPORT long UBA_WRAPPER(syscall)(long number, ...)
 	case SYS_symlink:
 		return Shared_symlinkat("syscall(symlink)", (const char*)a1, AT_FDCWD, (const char*)a2, errno);
 #endif
+#ifdef SYS_lchown
+	case SYS_lchown:
+		return Shared_fchownat(AT_FDCWD, (const char*)a1, (uid_t)(uintptr_t)a2, (gid_t)(uintptr_t)a3, AT_SYMLINK_NOFOLLOW, errno);
+#endif
+	case SYS_fchownat:
+		return Shared_fchownat((int)(intptr_t)a1, (const char*)a2, (uid_t)(uintptr_t)a3, (gid_t)(uintptr_t)a4, (int)(uintptr_t)a5, errno);
 	case SYS_symlinkat:
 		return Shared_symlinkat("syscall(symlinkat)", (const char*)a1, (int)(intptr_t)a2, (const char*)a3, errno);
 
