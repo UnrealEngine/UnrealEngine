@@ -128,7 +128,7 @@ Byte Code (6 Ops)
 Optimized bytecode (27 bytes)
 56 01 00 00 ad 02 00 00 00 04 00 54 01 00 04 00
 04 00 00 00 00 00 00 00 00 00 00
-FusedOpFormed(max_f2i_CC): no
+FusedOpFormed(max_f2i_CC): yes
 # VectorVM golden snapshot: max_f2i_CC
 # Regenerate with -VVMUpdateGolden or vm.Tests.UpdateGolden 1 (see Tests/README.md)
 OptimizerErrorFlags: 0x00000000
@@ -163,11 +163,10 @@ Constant Table
 Byte Code (5 Ops)
 -------------------------------
 0	| R[0] = acquireindex(C[2]);
-1	| O[0] = max(C[0], C[1]);
-2	| O[0] = f2i(O[0]);
+2	| O[0] = max_f2i(C[0], C[1]);
 3	| outputdata_int32(0, 0, R[0], O[0]);
 4	| done();
 -------------------------------
-Optimized bytecode (32 bytes)
-56 02 00 00 1e 00 00 01 00 03 00 47 03 00 03 00
-54 01 00 03 00 03 00 00 00 00 00 00 00 00 00 00
+Optimized bytecode (27 bytes)
+56 02 00 00 ad 00 00 01 00 03 00 54 01 00 03 00
+03 00 00 00 00 00 00 00 00 00 00

@@ -1411,7 +1411,7 @@ Optimized bytecode (33 bytes)
 56 04 00 00 88 05 00 00 00 01 00 02 00 03 00 07
 00 53 01 00 07 00 07 00 00 00 00 00 00 00 00 00
 00
-FusedOpFormed(mad_mad1_CCCCC): no
+FusedOpFormed(mad_mad1_CCCCC): yes
 # VectorVM golden snapshot: mad_mad1_CCCCC
 # Regenerate with -VVMUpdateGolden or vm.Tests.UpdateGolden 1 (see Tests/README.md)
 OptimizerErrorFlags: 0x00000000
@@ -1446,12 +1446,11 @@ Constant Table
 Byte Code (5 Ops)
 -------------------------------
 0	| R[0] = acquireindex(C[5]);
-1	| O[0] = mad(C[0], C[1], C[2]);
-2	| O[0] = mad(O[0], C[3], C[4]);
+2	| O[0] = mad_mad1(C[0], C[1], C[2], C[3], C[4]);
 3	| outputdata_float(0, 0, R[0], O[0]);
 4	| done();
 -------------------------------
-Optimized bytecode (38 bytes)
-56 05 00 00 05 00 00 01 00 02 00 06 00 05 06 00
-03 00 04 00 06 00 53 01 00 06 00 06 00 00 00 00
-00 00 00 00 00 00
+Optimized bytecode (33 bytes)
+56 05 00 00 88 00 00 01 00 02 00 03 00 04 00 06
+00 53 01 00 06 00 06 00 00 00 00 00 00 00 00 00
+00

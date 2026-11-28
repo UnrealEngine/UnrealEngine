@@ -304,7 +304,7 @@ Byte Code (6 Ops)
 Optimized bytecode (29 bytes)
 56 02 00 00 70 03 00 00 00 01 00 05 00 54 01 00
 05 00 05 00 00 00 00 00 00 00 00 00 00
-FusedOpFormed(cmplti_logic_and_CCC): no
+FusedOpFormed(cmplti_logic_and_CCC): yes
 # VectorVM golden snapshot: cmplti_logic_and_CCC
 # Regenerate with -VVMUpdateGolden or vm.Tests.UpdateGolden 1 (see Tests/README.md)
 OptimizerErrorFlags: 0x00000000
@@ -339,12 +339,10 @@ Constant Table
 Byte Code (5 Ops)
 -------------------------------
 0	| R[0] = acquireindex(C[3]);
-1	| O[0] = cmplti(C[0], C[1]);
-2	| O[0] = logic_and(O[0], C[2]);
+2	| O[0] = cmplti_logic_and(C[0], C[1], C[2]);
 3	| outputdata_int32(0, 0, R[0], O[0]);
 4	| done();
 -------------------------------
-Optimized bytecode (34 bytes)
-56 03 00 00 37 00 00 01 00 04 00 43 04 00 02 00
-04 00 54 01 00 04 00 04 00 00 00 00 00 00 00 00
-00 00
+Optimized bytecode (29 bytes)
+56 03 00 00 70 00 00 01 00 02 00 04 00 54 01 00
+04 00 04 00 00 00 00 00 00 00 00 00 00

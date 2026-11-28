@@ -660,7 +660,7 @@ Byte Code (6 Ops)
 Optimized bytecode (31 bytes)
 56 03 00 00 69 04 00 00 00 01 00 02 00 06 00 53
 01 00 06 00 06 00 00 00 00 00 00 00 00 00 00
-FusedOpFormed(cmpeqi_select_CCCC): no
+FusedOpFormed(cmpeqi_select_CCCC): yes
 # VectorVM golden snapshot: cmpeqi_select_CCCC
 # Regenerate with -VVMUpdateGolden or vm.Tests.UpdateGolden 1 (see Tests/README.md)
 OptimizerErrorFlags: 0x00000000
@@ -695,12 +695,10 @@ Constant Table
 Byte Code (5 Ops)
 -------------------------------
 0	| R[0] = acquireindex(C[4]);
-1	| O[0] = cmpeqi(C[0], C[1]);
-2	| O[0] = select(O[0], C[2], C[3]);
+2	| O[0] = cmpeqi_select(C[0], C[1], C[2], C[3]);
 3	| outputdata_float(0, 0, R[0], O[0]);
 4	| done();
 -------------------------------
-Optimized bytecode (36 bytes)
-56 04 00 00 3b 00 00 01 00 05 00 2b 05 00 02 00
-03 00 05 00 53 01 00 05 00 05 00 00 00 00 00 00
-00 00 00 00
+Optimized bytecode (31 bytes)
+56 04 00 00 69 00 00 01 00 02 00 03 00 05 00 53
+01 00 05 00 05 00 00 00 00 00 00 00 00 00 00

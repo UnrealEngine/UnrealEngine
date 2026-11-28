@@ -1287,11 +1287,11 @@ bool FVVMOptimizerStep13SameInputTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-VVM_AUTOMATION_TEST(FVVMOptimizerStep13StopsTest, "VectorVM.Optimizer.Step13StopsWhenInstructionOneIsAnOp", GTestFlags)
-bool FVVMOptimizerStep13StopsTest::RunTest(const FString& Parameters)
+VVM_AUTOMATION_TEST(FVVMOptimizerStep13FusesTest, "VectorVM.Optimizer.Step13FusesWhenInstructionOneIsAnOp", GTestFlags)
+bool FVVMOptimizerStep13FusesTest::RunTest(const FString& Parameters)
 {
 	// One input: after Step 9 hoists acquireindex and its dependency chain, instruction 1 is the mul.
-	// The probe compares it with itself, matches, and ends Step 13 before any pair is recorded.
+	// Step 13 used to compare it with itself, match, and stop before recording any pair; it now fuses mul+add.
 	{
 		FProgramBuilder Builder(TEXT("one_input_chain"));
 		Builder.AddInput(EV::Float, 0, 0);
@@ -1301,10 +1301,10 @@ bool FVVMOptimizerStep13StopsTest::RunTest(const FString& Parameters)
 		Builder.Asm.AcquireIndex(0, Reg(3), 4);
 		Builder.OutputAll(4, Reg(2), false);
 		const FOptimizedProgram Optimized = OptimizeAndCompare(Builder.Finish(), GExactTolerance);
-		VVM_CHECK(!Optimized.ContainsOp(EOp::mul_add));
+		VVM_CHECK(Optimized.ContainsOp(EOp::mul_add));
 		CheckGolden(TEXT("Step13/one_input_chain"), Optimized);
 	}
-	// Two inputs: instruction 1 is an input, the probe does not match, and mul+add fuses.
+	// Two inputs: instruction 1 is an input, and mul+add fuses.
 	{
 		FProgramBuilder Builder(TEXT("two_input_chain"));
 		Builder.AddInput(EV::Float, 0, 0);
