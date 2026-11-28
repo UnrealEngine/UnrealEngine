@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Insights/TimingProfiler/Widgets/SGoToTimeDialog.h"
+#include "InsightsCore/Timing/Widgets/SGoToTimeDialog.h"
 
 #include "Framework/Application/SlateApplication.h"
 #include "Input/Events.h"

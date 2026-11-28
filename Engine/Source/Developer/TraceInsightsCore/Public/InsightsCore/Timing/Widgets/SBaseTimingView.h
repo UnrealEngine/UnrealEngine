@@ -119,6 +119,19 @@ public:
 		AutoScrollMinDelay,
 	};
 
+	/** The persistent options of the Go To Time dialog. The default values apply when no options are loaded. */
+	struct FGoToTimeSettings
+	{
+		/** The time the dialog shows, in seconds; negative for none. */
+		double Time = -1.0;
+		/** The duration of the time range that the view selects and zooms on, in seconds. */
+		double TimeRangeDuration = 1.0;
+		/** Whether the view zooms on the time range; else it centers on the time. */
+		bool bZoomTimingView = true;
+		/** Whether the view selects the time range. */
+		bool bSelectTimeRange = true;
+	};
+
 	/** The delegate types of the service events of FArguments. */
 	DECLARE_DELEGATE_RetVal(TSharedPtr<const TraceServices::IAnalysisSession>, FOnGetAnalysisSession);
 	DECLARE_DELEGATE_RetVal(bool, FOnIsDebugInfoEnabled);
@@ -126,6 +139,8 @@ public:
 	DECLARE_DELEGATE_OneParam(FOnLoadSettings, FSettings& /*OutSettings*/);
 	DECLARE_DELEGATE_TwoParams(FOnSaveSetting, ESetting /*Setting*/, const FSettings& /*Settings*/);
 	DECLARE_DELEGATE_RetVal_FourParams(double, FOnAlignAutoScrollStartTime, const FTimingTrackViewport& /*Viewport*/, int32 /*FrameAlignment*/, double /*ViewportOffsetPercent*/, double /*DefaultStartTime*/);
+	DECLARE_DELEGATE_OneParam(FOnLoadGoToTimeSettings, FGoToTimeSettings& /*OutSettings*/);
+	DECLARE_DELEGATE_OneParam(FOnSaveGoToTimeSettings, const FGoToTimeSettings& /*Settings*/);
 
 	/** Default constructor. */
 	UE_API SBaseTimingView();
@@ -179,6 +194,17 @@ public:
 		 * Return DefaultStartTime for no alignment. Without it the view does no frame alignment.
 		 */
 		SLATE_EVENT(FOnAlignAutoScrollStartTime, OnAlignAutoScrollStartTime)
+		/**
+		 * Fills the options the Go To Time dialog opens with. Called by the default LoadGoToTimeSettings, each time the
+		 * dialog opens, with the default values in OutSettings; leave a member unchanged to keep its default. Without it
+		 * the defaults apply.
+		 */
+		SLATE_EVENT(FOnLoadGoToTimeSettings, OnLoadGoToTimeSettings)
+		/**
+		 * Saves the options of the Go To Time dialog. Called by the default SaveGoToTimeSettings, on each navigation
+		 * from the dialog, with every member. Without it the options are not saved.
+		 */
+		SLATE_EVENT(FOnSaveGoToTimeSettings, OnSaveGoToTimeSettings)
 	SLATE_END_ARGS()
 
 	/**
@@ -532,6 +558,8 @@ public:
 	 * Adds a feature to the view (see ITimingViewFeature). The view keeps it until the view is destroyed. A feature
 	 * added before the view creates its command list binds its commands in BindCommands; a feature added later binds
 	 * them at once. Add each feature once, and not from a feature's callbacks.
+	 * Construct adds the view's Go To Time feature, after the features added before Construct, so an extension that
+	 * such a feature adds after "QuickFind" comes before the Go To Time entry.
 	 */
 	UE_API void AddFeature(TSharedRef<ITimingViewFeature> InFeature);
 
@@ -705,6 +733,7 @@ protected:
 	 * and "GoToTime" go inside the view's section, so do not begin a section there (FMenuBuilder::BeginSection
 	 * checks that no section is open); to add a section, use the After hook of "TimingViewMisc". The extender
 	 * applies to the whole menu, including the hovered track's entries and submenus. The default adds nothing.
+	 * An extension after "QuickFind" comes after the Go To Time entry and its extensions.
 	 */
 	virtual void ExtendContextMenu(TSharedRef<FExtender> Extender) {}
 
@@ -760,6 +789,19 @@ protected:
 	 * one. The default calls the OnSaveSetting delegate if it is bound, else it saves nothing.
 	 */
 	UE_API virtual void SaveSetting(ESetting Setting, const FSettings& Settings);
+
+	/**
+	 * Fills the options the Go To Time dialog opens with. Called each time the dialog opens. OutSettings holds the
+	 * default values on entry; leave a member unchanged to keep its default. The default calls the
+	 * OnLoadGoToTimeSettings delegate if it is bound, else it leaves every member unchanged.
+	 */
+	UE_API virtual void LoadGoToTimeSettings(FGoToTimeSettings& OutSettings) const;
+
+	/**
+	 * Saves the options of the Go To Time dialog. Called on each navigation from the dialog, with every member, also
+	 * when none changed. The default calls the OnSaveGoToTimeSettings delegate if it is bound, else it saves nothing.
+	 */
+	UE_API virtual void SaveGoToTimeSettings(const FGoToTimeSettings& Settings);
 
 private:
 	bool IsCompactModeEnabled() const;
@@ -1122,6 +1164,8 @@ private:
 	FOnLoadSettings OnLoadSettingsDelegate;
 	FOnSaveSetting OnSaveSettingDelegate;
 	FOnAlignAutoScrollStartTime OnAlignAutoScrollStartTimeDelegate;
+	FOnLoadGoToTimeSettings OnLoadGoToTimeSettingsDelegate;
+	FOnSaveGoToTimeSettings OnSaveGoToTimeSettingsDelegate;
 
 protected:
 	/** The view's command list, created by BindCommands. */

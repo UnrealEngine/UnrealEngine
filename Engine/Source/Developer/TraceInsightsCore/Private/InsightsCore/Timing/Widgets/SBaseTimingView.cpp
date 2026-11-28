@@ -50,6 +50,7 @@
 #include "InsightsCore/Timing/ViewModels/TimingEventsTrack.h"
 #include "InsightsCore/Timing/ViewModels/TimingViewDrawHelper.h"
 #include "InsightsCore/Timing/Widgets/BaseTimingViewCommands.h"
+#include "InsightsCore/Timing/Widgets/GoToTimeTimingViewFeature.h"
 #include "InsightsCore/Timing/Widgets/ITimingViewFeature.h"
 #include "InsightsCore/Timing/Widgets/SQuickFind.h"
 #include "InsightsCore/Timing/Widgets/STimingViewTrackList.h"
@@ -159,8 +160,14 @@ void SBaseTimingView::Construct(const FArguments& InArgs, FName InViewName)
 	OnLoadSettingsDelegate = InArgs._OnLoadSettings;
 	OnSaveSettingDelegate = InArgs._OnSaveSetting;
 	OnAlignAutoScrollStartTimeDelegate = InArgs._OnAlignAutoScrollStartTime;
+	OnLoadGoToTimeSettingsDelegate = InArgs._OnLoadGoToTimeSettings;
+	OnSaveGoToTimeSettingsDelegate = InArgs._OnSaveGoToTimeSettings;
 
 	GraphTrack = CreateMainGraphTrack();
+
+	AddFeature(MakeShared<FGoToTimeTimingViewFeature>(
+		FOnLoadGoToTimeSettings::CreateSP(this, &SBaseTimingView::LoadGoToTimeSettings),
+		FOnSaveGoToTimeSettings::CreateSP(this, &SBaseTimingView::SaveGoToTimeSettings)));
 
 	FSlimHorizontalToolBarBuilder LeftToolbar(nullptr, FMultiBoxCustomization::None);
 	LeftToolbar.SetStyle(&FInsightsCoreStyle::Get(), "SecondaryToolbar");
@@ -2908,12 +2915,6 @@ void SBaseTimingView::ShowContextMenu(const FPointerEvent& MouseEvent)
 			TAttribute<FText>(),
 			FSlateIcon(FInsightsCoreStyle::GetStyleSetName(), "Icons.Find"));
 
-		MenuBuilder.AddMenuEntry(BaseCommands.GoToTime,
-			FName("GoToTime"),
-			TAttribute<FText>(),
-			TAttribute<FText>(),
-			FSlateIcon(FInsightsCoreStyle::GetStyleSetName(), "Icons.TimersView"));
-
 		if (HoveredEvent)
 		{
 			double RangeStart = HoveredEvent->GetStartTime();
@@ -5330,6 +5331,20 @@ void SBaseTimingView::LoadSettings(FSettings& OutSettings) const
 void SBaseTimingView::SaveSetting(ESetting Setting, const FSettings& Settings)
 {
 	OnSaveSettingDelegate.ExecuteIfBound(Setting, Settings);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SBaseTimingView::LoadGoToTimeSettings(FGoToTimeSettings& OutSettings) const
+{
+	OnLoadGoToTimeSettingsDelegate.ExecuteIfBound(OutSettings);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SBaseTimingView::SaveGoToTimeSettings(const FGoToTimeSettings& Settings)
+{
+	OnSaveGoToTimeSettingsDelegate.ExecuteIfBound(Settings);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

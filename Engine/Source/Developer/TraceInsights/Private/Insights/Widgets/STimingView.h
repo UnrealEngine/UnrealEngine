@@ -98,9 +98,6 @@ public:
 	bool GoToFrame_CanExecute() const;
 	void GoToFrame_Execute();
 
-	bool GoToTime_CanExecute() const;
-	void GoToTime_Execute();
-
 	bool TrimAndSaveAs_CanExecute() const;
 	void TrimAndSaveAs_Execute();
 
@@ -196,6 +193,8 @@ protected:
 	virtual FName GetLogListingName() const override;
 	virtual void LoadSettings(FSettings& OutSettings) const override;
 	virtual void SaveSetting(ESetting Setting, const FSettings& Settings) override;
+	virtual void LoadGoToTimeSettings(FGoToTimeSettings& OutSettings) const override;
+	virtual void SaveGoToTimeSettings(const FGoToTimeSettings& Settings) override;
 
 	void CreateDepthLimitMenu(FMenuBuilder& MenuBuilder);
 	uint32 GetNextEventDepthLimitMax(uint32 InDepthLimitMax) const;

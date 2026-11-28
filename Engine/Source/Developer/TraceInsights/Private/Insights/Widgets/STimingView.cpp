@@ -37,7 +37,6 @@
 #include "InsightsCore/Timing/ViewModels/GraphTrack.h"
 #include "InsightsCore/Timing/ViewModels/ITimingViewExtender.h"
 #include "InsightsCore/Timing/ViewModels/TimingEvent.h"
-#include "InsightsCore/Timing/Widgets/BaseTimingViewCommands.h"
 
 // TraceInsights
 #include "Insights/Common/InsightsAnalytics.h"
@@ -61,7 +60,6 @@
 #include "Insights/TimingProfiler/ViewModels/TimingRegionsSharedState.h"
 #include "Insights/TimingProfiler/ViewModels/VerseTimerName.h"
 #include "Insights/TimingProfiler/Widgets/SGoToFrameDialog.h"
-#include "Insights/TimingProfiler/Widgets/SGoToTimeDialog.h"
 #include "Insights/TimingProfiler/Widgets/STimersView.h"
 #include "Insights/TimingProfiler/Widgets/STimingProfilerWindow.h"
 #include "Insights/TimingProfilerCommon.h"
@@ -539,13 +537,7 @@ void STimingView::BindCommands()
 
 	FTimingViewCommands::Register();
 
-	const FBaseTimingViewCommands& BaseCommands = FBaseTimingViewCommands::Get();
 	const FTimingViewCommands& Commands = FTimingViewCommands::Get();
-
-	CommandList->MapAction(
-		BaseCommands.GoToTime,
-		FExecuteAction::CreateSP(this, &STimingView::GoToTime_Execute),
-		FCanExecuteAction::CreateSP(this, &STimingView::GoToTime_CanExecute));
 
 	CommandList->MapAction(
 		Commands.GoToFrame,
@@ -1261,68 +1253,6 @@ void STimingView::GoToFrame_Execute()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool STimingView::GoToTime_CanExecute() const
-{
-	return true;
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void STimingView::GoToTime_Execute()
-{
-	using namespace UE::Insights::TimingProfiler;
-
-	// Spawn container window
-	TSharedRef<SWindow> Window = SNew(SWindow)
-		.Title(LOCTEXT("GoToTimeTitle", "Go to Time"))
-		.SizingRule(ESizingRule::Autosized)
-		.SupportsMaximize(false)
-		.SupportsMinimize(false);
-
-	// Retrieve saved preferences
-	const FInsightsSettings& Settings = FInsightsManager::GetSettings();
-
-	// Spawn window contents
-	TSharedRef<SGoToTimeDialog> Dialog = SNew(SGoToTimeDialog)
-		.ParentWindow(Window)
-		.InitialTime(Settings.GetGoToTimeTime())
-		.InitialSelectTimeRange(Settings.IsGoToTimeSelectTimeRangeEnabled())
-		.InitialZoomTimingView(Settings.IsGoToTimeZoomTimingViewEnabled())
-		.InitialTimeRangeDuration(Settings.GetGoToTimeTimeRangeDuration())
-		.OnNavigate_Lambda([this](double TargetTime, bool bSelectTimeRange, bool bZoomTimingView, double TimeRangeDuration)
-		{
-			// Whenever navigate is called with valid parameters, save the values to disk
-			FInsightsSettings& MutableSettings = FInsightsManager::GetSettings();
-			MutableSettings.SetGoToTimeTime(TargetTime);
-			MutableSettings.SetGoToTimeSelectTimeRange(bSelectTimeRange);
-			MutableSettings.SetGoToTimeZoomTimingView(bZoomTimingView);
-			MutableSettings.SetGoToTimeTimeRangeDuration(TimeRangeDuration);
-			MutableSettings.SaveToConfig();
-
-			// TargetTime is the start of the interval
-			if (bSelectTimeRange)
-			{
-				SelectTimeInterval(TargetTime, TimeRangeDuration);
-			}
-
-			if (bZoomTimingView)
-			{
-				ZoomOnTimeInterval(TargetTime - TimeRangeDuration * 0.1, TimeRangeDuration * 1.2);
-			}
-			else
-			{
-				CenterOnTimeInterval(TargetTime, 0.0);
-			}
-		});
-
-	// Spawn the modal and focus the timestamp input field. The modal will keep focus while opened.
-	Window->SetContent(Dialog);
-	Window->SetWidgetToFocusOnActivate(Dialog->GetTimeBox());
-	FSlateApplication::Get().AddModalWindow(Window, SharedThis(this));
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
 bool STimingView::TrimAndSaveAs_CanExecute() const
 {
 	if (GetSelectionStartTime() >= GetSelectionEndTime())
@@ -1752,6 +1682,29 @@ void STimingView::SaveSetting(ESetting Setting, const FSettings& Settings)
 		InsightsSettings.SetAndSaveAutoScrollMinDelay(Settings.AutoScrollMinDelay);
 		break;
 	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::LoadGoToTimeSettings(FGoToTimeSettings& OutSettings) const
+{
+	const FInsightsSettings& Settings = FInsightsManager::GetSettings();
+	OutSettings.Time = Settings.GetGoToTimeTime();
+	OutSettings.bSelectTimeRange = Settings.IsGoToTimeSelectTimeRangeEnabled();
+	OutSettings.bZoomTimingView = Settings.IsGoToTimeZoomTimingViewEnabled();
+	OutSettings.TimeRangeDuration = Settings.GetGoToTimeTimeRangeDuration();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingView::SaveGoToTimeSettings(const FGoToTimeSettings& Settings)
+{
+	FInsightsSettings& MutableSettings = FInsightsManager::GetSettings();
+	MutableSettings.SetGoToTimeTime(Settings.Time);
+	MutableSettings.SetGoToTimeSelectTimeRange(Settings.bSelectTimeRange);
+	MutableSettings.SetGoToTimeZoomTimingView(Settings.bZoomTimingView);
+	MutableSettings.SetGoToTimeTimeRangeDuration(Settings.TimeRangeDuration);
+	MutableSettings.SaveToConfig();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
