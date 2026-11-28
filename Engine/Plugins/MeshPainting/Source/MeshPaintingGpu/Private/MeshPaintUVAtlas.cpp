@@ -42,9 +42,10 @@ namespace UE::MeshPaintingGpu
 		class FUVAtlasBuilder
 		{
 		public:
-			FUVAtlasBuilder(FUVAtlasGeometry const& InGeometry, const FIntPoint InSize)
+			FUVAtlasBuilder(FUVAtlasGeometry const& InGeometry, const FIntPoint InSize, const int32 InGutterTexels)
 				: Geometry(InGeometry)
 				, Size(InSize)
+				, GutterTexels(InGutterTexels)
 			{
 				Bounds = FBox3f(ForceInit);
 				for (const uint32 Index : Geometry.Indices)
@@ -67,9 +68,13 @@ namespace UE::MeshPaintingGpu
 				{
 					RasterizeTriangle(TriangleIndex, 0.0);
 				}
+				if (GutterTexels <= 0)
+				{
+					return;
+				}
 				for (int32 TriangleIndex = 0; TriangleIndex < NumTriangles; ++TriangleIndex)
 				{
-					RasterizeTriangle(TriangleIndex, (double)GAtlasGutterTexels);
+					RasterizeTriangle(TriangleIndex, (double)GutterTexels);
 				}
 			}
 
@@ -81,6 +86,7 @@ namespace UE::MeshPaintingGpu
 
 			FUVAtlasGeometry const& Geometry;
 			FIntPoint Size;
+			int32 GutterTexels = 0;
 			FBox3f Bounds;
 			FVector3f BoundsExtent;
 			/** RGBA16 per texel: normalised position and coverage. */
@@ -184,9 +190,57 @@ namespace UE::MeshPaintingGpu
 				}
 			}
 		};
+
+		/** The grid takes the decoded positions, which are what the shader sees, so culling agrees with the paint pass. */
+		static FMeshPaintTileGrid BuildTileGrid(FUVAtlasBuilder const& InBuilder)
+		{
+			const FIntPoint Size = InBuilder.Size;
+			const FIntPoint NumTiles(FMath::DivideAndRoundUp(Size.X, GAtlasTileSize), FMath::DivideAndRoundUp(Size.Y, GAtlasTileSize));
+			const auto IsReachable = [&InBuilder](const int64 InTexelIndex) -> bool
+			{
+				return InBuilder.PositionData[InTexelIndex * 4 + 3] != 0;
+			};
+
+			// The grid sizes its cells from the number of reachable tiles, so they are counted before the first one is added.
+			TBitArray<> ReachableTiles(false, NumTiles.X * NumTiles.Y);
+			for (int32 Y = 0; Y < Size.Y; ++Y)
+			{
+				for (int32 X = 0; X < Size.X; ++X)
+				{
+					if (IsReachable((int64)Y * Size.X + X))
+					{
+						ReachableTiles[(Y / GAtlasTileSize) * NumTiles.X + X / GAtlasTileSize] = true;
+					}
+				}
+			}
+
+			FMeshPaintTileGrid::FBuilder GridBuilder(InBuilder.Bounds, ReachableTiles.Num(), ReachableTiles.CountSetBits());
+			TArray<FVector3f> Positions;
+			Positions.Reserve(GAtlasTileSize * GAtlasTileSize);
+			for (TConstSetBitIterator<> TileIt(ReachableTiles); TileIt; ++TileIt)
+			{
+				const int32 Tile = TileIt.GetIndex();
+				const FIntPoint Origin((Tile % NumTiles.X) * GAtlasTileSize, (Tile / NumTiles.X) * GAtlasTileSize);
+				const FIntPoint End(FMath::Min(Origin.X + GAtlasTileSize, Size.X), FMath::Min(Origin.Y + GAtlasTileSize, Size.Y));
+				Positions.Reset();
+				for (int32 Y = Origin.Y; Y < End.Y; ++Y)
+				{
+					for (int32 X = Origin.X; X < End.X; ++X)
+					{
+						const int64 TexelIndex = (int64)Y * Size.X + X;
+						if (IsReachable(TexelIndex))
+						{
+							Positions.Add(InBuilder.DecodePosition(TexelIndex));
+						}
+					}
+				}
+				GridBuilder.AddTile(Tile, Positions);
+			}
+			return GridBuilder.Build();
+		}
 	}
 
-	TSharedPtr<FMeshPaintUVAtlas> FMeshPaintUVAtlas::Bake(FUVAtlasGeometry const& InGeometry, const FIntPoint InSize)
+	TSharedPtr<FMeshPaintUVAtlas> FMeshPaintUVAtlas::Bake(FUVAtlasGeometry const& InGeometry, const FIntPoint InSize, const int32 InGutterTexels)
 	{
 		check(IsInGameThread());
 
@@ -202,25 +256,13 @@ namespace UE::MeshPaintingGpu
 			}
 		}
 
-		Private::FUVAtlasBuilder Builder(InGeometry, InSize);
+		Private::FUVAtlasBuilder Builder(InGeometry, InSize, FMath::Clamp(InGutterTexels, 0, UE::MeshPaintingCore::GMaxSeamGutterTexels));
 		Builder.Rasterize();
 
 		TSharedPtr<FMeshPaintUVAtlas> Atlas = MakeShared<FMeshPaintUVAtlas>();
 		Atlas->Size = InSize;
 		Atlas->LocalBounds = Builder.Bounds;
-		Atlas->NumTiles = FIntPoint(FMath::DivideAndRoundUp(InSize.X, GAtlasTileSize), FMath::DivideAndRoundUp(InSize.Y, GAtlasTileSize));
-		Atlas->TileBounds.Init(FBox3f(ForceInit), Atlas->NumTiles.X * Atlas->NumTiles.Y);
-		for (int32 Y = 0; Y < InSize.Y; ++Y)
-		{
-			for (int32 X = 0; X < InSize.X; ++X)
-			{
-				const int64 TexelIndex = (int64)Y * InSize.X + X;
-				if (Builder.PositionData[TexelIndex * 4 + 3] != 0)
-				{
-					Atlas->TileBounds[(Y / GAtlasTileSize) * Atlas->NumTiles.X + (X / GAtlasTileSize)] += Builder.DecodePosition(TexelIndex);
-				}
-			}
-		}
+		Atlas->TileGrid = Private::BuildTileGrid(Builder);
 
 		FMeshPaintUVAtlas* AtlasPtr = Atlas.Get();
 		Private::FUVAtlasBuilder const* BuilderPtr = &Builder;
@@ -271,29 +313,13 @@ namespace UE::MeshPaintingGpu
 		return LocalBounds;
 	}
 
-	void FMeshPaintUVAtlas::FindTiles(TConstArrayView<FSphere3f> InLocalSpheres, TArray<int32>& InOutTiles) const
+	void FMeshPaintUVAtlas::FindTiles(TConstArrayView<FSphere3f> InLocalSpheres, TBitArray<>& InOutTiles) const
 	{
-		for (int32 TileIndex = 0; TileIndex < TileBounds.Num(); ++TileIndex)
-		{
-			FBox3f const& Box = TileBounds[TileIndex];
-			if (!Box.IsValid)
-			{
-				continue;
-			}
-
-			for (FSphere3f const& Sphere : InLocalSpheres)
-			{
-				if (FMath::SphereAABBIntersection(Sphere.Center, FMath::Square(Sphere.W), Box))
-				{
-					InOutTiles.AddUnique(TileIndex);
-					break;
-				}
-			}
-		}
+		TileGrid.FindTiles(InLocalSpheres, InOutTiles);
 	}
 
 	uint64 FMeshPaintUVAtlas::GetMemorySize() const
 	{
-		return (uint64)Size.X * (uint64)Size.Y * (8 + 2);
+		return (uint64)Size.X * (uint64)Size.Y * (8 + 2) + TileGrid.GetMemorySize();
 	}
 }

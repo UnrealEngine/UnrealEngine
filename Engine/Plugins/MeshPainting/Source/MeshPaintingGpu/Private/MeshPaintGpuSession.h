@@ -12,6 +12,7 @@
 #include "Math/Color.h"
 #include "Math/IntPoint.h"
 #include "Math/IntRect.h"
+#include "MeshPaintSeamGutter.h"
 #include "Misc/Guid.h"
 #include "PixelFormat.h"
 #include "Templates/SharedPointer.h"
@@ -34,7 +35,7 @@ namespace UE::MeshPaintingGpu
 	struct FGpuWorkingTexture
 	{
 		TWeakObjectPtr<UTexture> Texture;
-		/** PF_A16B16G16R16 for 8 and 16 bit sources, which round trips them exactly, and PF_A32B32G32R32F for float sources. */
+		/** In the format GetWorkingTextureFormat picks for the source. */
 		TStrongObjectPtr<UTextureRenderTarget2D> RenderTarget;
 		FIntPoint Size = FIntPoint::ZeroValue;
 		EPixelFormat Format = PF_Unknown;
@@ -81,17 +82,31 @@ namespace UE::MeshPaintingGpu
 		/**
 		 * Returns the position atlas for the LOD 0 geometry of a component, baking it the first time.
 		 * An atlas baked from a full detail Nanite duplicate is preferred over one baked from the fallback mesh.
-		 * @param InAdapter	LOD 0 paint adapter of the component.
+		 * Each gutter width is its own atlas, so switching back to a width that was used before doesn't bake again.
 		 */
-		TSharedPtr<FMeshPaintUVAtlas> FindOrBakeAtlas(UStaticMeshComponent const* InComponent, IMeshPaintComponentAdapter const& InAdapter, const int32 InUVChannel, const FIntPoint InSize);
+		TSharedPtr<FMeshPaintUVAtlas> FindOrBakeAtlas(
+			UStaticMeshComponent const* InComponent, 
+			IMeshPaintComponentAdapter const& InAdapter, 
+			const int32 InUVChannel, 
+			const FIntPoint InSize,
+			const int32 InGutterTexels = UE::MeshPaintingCore::GDefaultSeamGutterTexels);
 
 		/** Drops the atlases baked from a mesh. Called when the mesh is rebuilt. */
 		void InvalidateMesh(UStaticMesh const* InSourceMesh);
 
 		void ReleaseAll();
 
-		/** GPU memory held, in bytes. */
+		/** Memory held, in bytes. Mostly GPU textures, plus the CPU culling data of the atlases. */
 		uint64 GetMemorySize() const;
+
+		/**
+		 * For tests: working textures uploaded from now on use this format instead of the one GetWorkingTextureFormat picks,
+		 * until it is set back to PF_Unknown. The GPU must load the format through unordered access views.
+		 */
+		void SetWorkingFormatOverrideForTests(const EPixelFormat InFormat)
+		{
+			WorkingFormatOverrideForTests = InFormat;
+		}
 
 	private:
 		struct FAtlasEntry
@@ -99,6 +114,7 @@ namespace UE::MeshPaintingGpu
 			TWeakObjectPtr<UStaticMesh> SourceMesh;
 			int32 UVChannel = 0;
 			FIntPoint Size = FIntPoint::ZeroValue;
+			int32 GutterTexels = UE::MeshPaintingCore::GDefaultSeamGutterTexels;
 			bool bFullDetail = false;
 			TSharedPtr<FMeshPaintUVAtlas> Atlas;
 			uint64 LastUse = 0;
@@ -111,5 +127,6 @@ namespace UE::MeshPaintingGpu
 		TArray<FAtlasEntry> Atlases;
 		TMap<TObjectKey<UStaticMesh>, FDelegateHandle> MeshBuildHandles;
 		uint64 UseCounter = 0;
+		EPixelFormat WorkingFormatOverrideForTests = PF_Unknown;
 	};
 }

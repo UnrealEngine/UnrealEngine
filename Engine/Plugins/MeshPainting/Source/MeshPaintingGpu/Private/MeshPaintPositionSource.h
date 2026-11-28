@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Containers/BitArray.h"
 #include "CoreTypes.h"
 #include "Math/Box.h"
 #include "Math/IntPoint.h"
@@ -13,11 +13,11 @@ class FRHITexture;
 
 namespace UE::MeshPaintingGpu
 {
-	/** Dab passes run over tiles of this many texels, and tiles are the unit of dab culling and of dirty tracking. */
-	inline constexpr int32 GAtlasTileSize = 64;
-
-	/** Texels this close to a triangle, and covered by none, are painted too so filtering doesn't pull unpainted texels in along UV seams. */
-	inline constexpr int32 GAtlasGutterTexels = 1;
+	/**
+	 * Dab passes run over tiles of this many texels, and tiles are the unit of dab culling and of dirty tracking.
+	 * One tile is one thread group of the dab pass. A small tile only runs the dab loop where the brush can reach.
+	 */
+	inline constexpr int32 GAtlasTileSize = 8;
 
 	/**
 	 * Where the texels of a paint texture are on a surface, in the local space of that surface.
@@ -43,10 +43,13 @@ namespace UE::MeshPaintingGpu
 		/** The box positions are normalised to. */
 		virtual FBox3f GetLocalBounds() const = 0;
 
-		/** Appends the tiles (x + y * tiles per row) that have a reachable texel inside any of the local space spheres. A tile is appended once. */
-		virtual void FindTiles(TConstArrayView<FSphere3f> InLocalSpheres, TArray<int32>& InOutTiles) const = 0;
+		/**
+		 * Sets the bit of every tile that has a reachable texel inside any of the local space spheres, and may set a few near them.
+		 * InOutTiles has one bit per tile of the texture, x + y * tiles per row, with tiles of GAtlasTileSize texels.
+		 */
+		virtual void FindTiles(TConstArrayView<FSphere3f> InLocalSpheres, TBitArray<>& InOutTiles) const = 0;
 
-		/** GPU memory held, in bytes. */
+		/** Memory held, in bytes, on the GPU and for culling on the CPU. The session budget counts both. */
 		virtual uint64 GetMemorySize() const = 0;
 	};
 }

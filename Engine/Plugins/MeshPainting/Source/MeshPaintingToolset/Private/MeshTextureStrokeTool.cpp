@@ -195,6 +195,12 @@ void UMeshTextureStrokeTool::OnBeginDrag(const FRay& Ray)
 	// The whole stroke paints or erases, whatever happens to Shift during the drag.
 	bStrokeErases = GetShiftToggle();
 
+	// Read when a stroke starts, like the brush, so a change during a drag applies from the next stroke.
+	if (StrokeProperties != nullptr)
+	{
+		Session->SetSeamGutterTexels(StrokeProperties->SeamGutter);
+	}
+
 	Stroke = MakePimpl<FMeshPaintStroke>(Components, EMeshPaintStrokeTarget::MeshPaintTexture, MakeBrush(), LOCTEXT("TextureStrokeTransaction", "Texture Paint"), Session.Get());
 	DabPlacer.Reset();
 

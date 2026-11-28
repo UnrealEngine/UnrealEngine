@@ -4,6 +4,7 @@
 
 #include "Components/MeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Containers/Set.h"
 #include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Math/Box2D.h"
@@ -197,30 +198,50 @@ namespace UE::MeshPaintingGpu
 		}
 
 		const FIntPoint Size = InPreview.WorkingTexture->Size;
-		const int32 NumTilesPerRow = FMath::DivideAndRoundUp(Size.X, GAtlasTileSize);
-		FIntRect Rect;
-		bool bHasRect = false;
-		for (TConstSetBitIterator<> TileIt(InTiles); TileIt; ++TileIt)
-		{
-			const FIntPoint Origin((TileIt.GetIndex() % NumTilesPerRow) * GAtlasTileSize, (TileIt.GetIndex() / NumTilesPerRow) * GAtlasTileSize);
-			const FIntRect TileRect(Origin, FIntPoint(FMath::Min(Origin.X + GAtlasTileSize, Size.X), FMath::Min(Origin.Y + GAtlasTileSize, Size.Y)));
-			if (bHasRect)
-			{
-				Rect.Union(TileRect);
-			}
-			else
-			{
-				Rect = TileRect;
-				bHasRect = true;
-			}
-		}
-		if (!bHasRect)
+		// The pages of the adapter, as its render resource clamps and aligns the size it was given.
+		const int32 PageSize = FVirtualTextureBuildSettings::ClampAndAlignTileSize(InPreview.Adapter->TileSize);
+		// The virtual texture system grows each resident page by its border, at the page's mip, before testing it against the
+		// flushed rectangle, and evicts pages of every mip. A page whose border reaches a painted tile is flushed without
+		// growing the rectangle here.
+		constexpr int32 BorderTexels = 0;
+		TArray<FIntRect> Rects;
+		BuildPageFlushRects(InTiles, Size, GAtlasTileSize, PageSize, BorderTexels, Rects);
+		if (Rects.IsEmpty())
 		{
 			return;
 		}
 
+		// On a layout of many small islands the painted tiles are scattered, and a single rectangle around them would re-produce
+		// nearly every page of the texture on each update.
 		const FVector2f InvSize(1.0f / (float)Size.X, 1.0f / (float)Size.Y);
-		InPreview.Adapter->Flush(FBox2f(FVector2f(Rect.Min) * InvSize, FVector2f(Rect.Max) * InvSize));
+		for (FIntRect const& Rect : Rects)
+		{
+			InPreview.Adapter->Flush(FBox2f(FVector2f(Rect.Min) * InvSize, FVector2f(Rect.Max) * InvSize));
+		}
+
+		if (UE_LOG_ACTIVE(LogMeshPaintGpu, Verbose))
+		{
+			const int32 PageBorder = FVirtualTextureBuildSettings::ClampAndAlignTileBorderSize(InPreview.Adapter->TileBorderSize);
+			// The floor of the pages re-produced: the pages that hold a painted tile. The rest is the cost of the page borders
+			// and of merging.
+			const int32 NumTilesPerRow = FMath::DivideAndRoundUp(Size.X, GAtlasTileSize);
+			const int32 NumPagesPerRow = FMath::DivideAndRoundUp(Size.X, PageSize);
+			TSet<int32> PaintedPages;
+			for (TConstSetBitIterator<> TileIt(InTiles); TileIt; ++TileIt)
+			{
+				const FIntPoint TileOrigin((TileIt.GetIndex() % NumTilesPerRow) * GAtlasTileSize, (TileIt.GetIndex() / NumTilesPerRow) * GAtlasTileSize);
+				const FIntPoint TileLast(FMath::Min(TileOrigin.X + GAtlasTileSize, Size.X) - 1, FMath::Min(TileOrigin.Y + GAtlasTileSize, Size.Y) - 1);
+				for (int32 PageY = TileOrigin.Y / PageSize; PageY <= TileLast.Y / PageSize; ++PageY)
+				{
+					for (int32 PageX = TileOrigin.X / PageSize; PageX <= TileLast.X / PageSize; ++PageX)
+					{
+						PaintedPages.Add(PageX + PageY * NumPagesPerRow);
+					}
+				}
+			}
+			UE_LOGF(LogMeshPaintGpu, Verbose, "Preview of %ls: %d flushes re-produce %d pages at mip 0, %d pages hold painted tiles, of its %d pages.", *GetPathNameSafe(InPreview.PaintTexture.Get()), Rects.Num(),
+				CountPagesReproducedByFlush(Rects, Size, PageSize, PageBorder), PaintedPages.Num(), FMath::DivideAndRoundUp(Size.X, PageSize) * FMath::DivideAndRoundUp(Size.Y, PageSize));
+		}
 	}
 
 	void FMeshPaintPreviewState::FlushAll(FPreview const& InPreview) const

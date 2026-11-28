@@ -3,10 +3,14 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
+#include "Containers/BitArray.h"
 #include "CoreTypes.h"
 #include "Logging/LogMacros.h"
 #include "Math/Color.h"
+#include "Math/IntPoint.h"
 #include "Math/IntRect.h"
+#include "PixelFormat.h"
 
 class FRHICommandListImmediate;
 class FRHITexture;
@@ -15,8 +19,14 @@ DECLARE_LOG_CATEGORY_EXTERN(LogMeshPaintGpu, Log, All);
 
 namespace UE::MeshPaintingGpu
 {
-	/** False without a GPU that can run the paint shaders, for example in a commandlet or with -nullrhi. */
+	/** False without a GPU that can run the paint shaders. */
 	bool CanRunGpuBackend();
+
+	/** The format of the working texture and the stroke layer color for a source, given what the GPU can load through an unordered access view. */
+	EPixelFormat ChooseWorkingTextureFormat(const bool bInFloatSource, const bool bInHasUnorm16TypedUAVLoad, const bool bInHasFloat32TypedUAVLoad);
+
+	/** ChooseWorkingTextureFormat for the capabilities of this GPU. Call it once the RHI is initialized. */
+	EPixelFormat GetWorkingTextureFormat(const bool bInFloatSource);
 
 	/**
 	 * Reads a rect of mip 0 back from the GPU and waits for it. Texels are returned row by row, as stored (no gamma conversion).
@@ -29,4 +39,14 @@ namespace UE::MeshPaintingGpu
 
 	/** Reads all of mip 0. */
 	TArray<FLinearColor> ReadTexture(FRHITexture* InTexture);
+
+	/**
+	 * Rectangles in texels to flush from a virtual texture after the set tiles changed. They cover every set tile, grown by
+	 * InBorderTexels and clamped to the texture, and stay inside the pages that hold a set tile.
+	 * InTiles holds one bit per tile of InTileSize texels, index x + y * tiles per row.
+	 */
+	void BuildPageFlushRects(TBitArray<> const& InTiles, const FIntPoint InTextureSize, const int32 InTileSize, const int32 InPageSize, const int32 InBorderTexels, TArray<FIntRect>& OutRects);
+
+	/** Number of mip 0 pages a virtual texture flush of these rectangles would reproduce. */
+	int32 CountPagesReproducedByFlush(TConstArrayView<FIntRect> InRects, const FIntPoint InTextureSize, const int32 InPageSize, const int32 InPageBorderTexels);
 }

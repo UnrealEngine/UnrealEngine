@@ -6,6 +6,7 @@
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "CoreTypes.h"
+#include "MeshPaintSeamGutter.h"
 #include "MeshPaintStrokeUtils.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
@@ -70,10 +71,16 @@ namespace UE::MeshPaintingCore
 		/** Adds the state of a backend. The session owns it and destroys it when the session ends. */
 		UE_API IMeshPaintSessionState& AddState(const FName InKey, TUniquePtr<IMeshPaintSessionState> InState);
 
+		/** Sets the seam gutter width in texels, clamped to 0..GMaxSeamGutterTexels. Only the GPU texture backend uses it, CPU texture painting keeps its 1 texel gutter. */
+		UE_API void SetSeamGutterTexels(const int32 InTexels);
+		/** Get the seam gutter width. */
+		UE_API int32 GetSeamGutterTexels() const;
+
 	private:
 		TArray<TWeakObjectPtr<UMeshComponent>> Components;
 		Private::FAdapterCache AdapterCache;
 		TMap<FName, TUniquePtr<IMeshPaintSessionState>> States;
+		int32 SeamGutterTexels = GDefaultSeamGutterTexels;
 	};
 }
 

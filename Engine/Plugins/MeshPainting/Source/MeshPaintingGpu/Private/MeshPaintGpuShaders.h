@@ -48,11 +48,9 @@ namespace UE::MeshPaintingGpu
 			SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, AtlasPositionTexture)
 			SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, AtlasNormalTexture)
 			SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, StartTexture)
-			SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, LayerColorTexture)
-			SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, LayerMaskTexture)
-			SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, OutResult)
-			SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, OutLayerColor)
-			SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, OutLayerMask)
+			SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWWorkingTexture)
+			SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWLayerColorTexture)
+			SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWLayerMaskTexture)
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, TileBuffer)
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FMeshPaintDabData>, DabBuffer)
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FMeshPaintTargetData>, TargetBuffer)
@@ -79,6 +77,7 @@ namespace UE::MeshPaintingGpu
 			// The shader takes its tile layout from the code that builds the dispatch, so the two can't drift apart.
 			OutEnvironment.SetDefine(TEXT("MESHPAINT_TILE_SIZE"), GAtlasTileSize);
 			OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
+			OutEnvironment.CompilerFlags.Add(CFLAG_AllowTypedUAVLoads);
 		}
 	};
 }

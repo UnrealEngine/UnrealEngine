@@ -12,6 +12,7 @@
 #include "MeshPaintCore.h"
 #include "MeshPaintDabPlacement.h"
 #include "MeshPaintInteractions.h"
+#include "MeshPaintSeamGutter.h"
 #include "Templates/PimplPtr.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/ObjectMacros.h"
@@ -90,6 +91,10 @@ public:
 	/** Distance between two dabs of a stroke, as a fraction of the brush radius. Lower values give a smoother stroke and cost more. */
 	UPROPERTY(EditAnywhere, Category = Brush, meta = (DisplayName = "Spacing", UIMin = "0.05", UIMax = "2.0", ClampMin = "0.05", ClampMax = "2.0"))
 	float DabSpacing = 0.25f;
+
+	/** Texels painted past the edge of each UV island, to hide seams. */
+	UPROPERTY(EditAnywhere, Category = TexturePainting, meta = (DisplayName = "Seam Gutter", ClampMin = "0", ClampMax = "2", UIMin = "0", UIMax = "2"))
+	int32 SeamGutter = UE::MeshPaintingCore::GDefaultSeamGutterTexels;
 
 	/**
 	 * Paint selected Nanite meshes against a temporary full detail copy.

@@ -33,12 +33,13 @@ Texture2D<float4> AtlasPositionTexture;
 Texture2D<float4> AtlasNormalTexture;
 // The texture as it was when the stroke began.
 Texture2D<float4> StartTexture;
-// The paint of the stroke so far: its color and its mask.
-Texture2D<float4> LayerColorTexture;
-Texture2D<float> LayerMaskTexture;
-RWTexture2D<float4> OutResult;
-RWTexture2D<float4> OutLayerColor;
-RWTexture2D<float> OutLayerMask;
+// The three textures below are painted in place. A thread reads and writes only its own texel, so it never sees the write
+// of another thread.
+RWTexture2D<float4> RWWorkingTexture;
+// The paint of the stroke so far, its color and its mask. Reading them needs typed loads through an unordered access view.
+// The working format is picked among the formats that have them, and CanRunGpuBackend checks there is one.
+RWTexture2D<float4> RWLayerColorTexture;
+RWTexture2D<float> RWLayerMaskTexture;
 
 StructuredBuffer<uint> TileBuffer;
 StructuredBuffer<FMeshPaintDabData> DabBuffer;
@@ -103,40 +104,43 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		return;
 	}
 
-	const float4 Start = StartTexture.Load(int3(Texel, 0));
-	float4 LayerColor = LayerColorTexture.Load(int3(Texel, 0));
-	float Mask = LayerMaskTexture.Load(int3(Texel, 0));
-
+	// No triangle covers the texel, so no dab can reach it, and its three textures already hold what they should.
 	const float4 AtlasPosition = AtlasPositionTexture.Load(int3(Texel, 0));
-	if (AtlasPosition.a > 0.0f)
+	if (AtlasPosition.a <= 0.0f)
 	{
-		FMeshPaintBrushFalloff Falloff;
-		Falloff.Radius = FalloffParams.x;
-		Falloff.InnerRadius = FalloffParams.y;
-		Falloff.Depth = FalloffParams.z;
-		Falloff.InnerDepth = FalloffParams.w;
-		Falloff.Strength = FalloffStrength;
-
-		// A position source with several candidate positions per texel would take the largest coverage over them too.
-		const float3 LocalPosition = AtlasBoundsMin + AtlasPosition.rgb * AtlasBoundsExtent;
-		const float3 LocalNormal = DecodeAtlasNormal(AtlasNormalTexture.Load(int3(Texel, 0)).rg);
-
-		for (uint DabIndex = 0; DabIndex < NumDabs; ++DabIndex)
-		{
-			const FMeshPaintDabData Dab = DabBuffer[DabIndex];
-
-			// A texel that several targets share takes the dab once, with the largest coverage any of them gives it.
-			float Coverage = 0.0f;
-			for (uint TargetIndex = 0; TargetIndex < NumTargets; ++TargetIndex)
-			{
-				Coverage = max(Coverage, ComputeDabAmount(Falloff, Dab, TargetBuffer[TargetIndex], LocalPosition, LocalNormal));
-			}
-
-			MeshPaintAccumulateStrokeLayer(Dab.Color, Coverage, LayerColor, Mask);
-		}
+		return;
 	}
 
-	OutResult[Texel] = MeshPaintComposeStrokeResult(Start, LayerColor, Mask, WriteMask);
-	OutLayerColor[Texel] = LayerColor;
-	OutLayerMask[Texel] = Mask;
+	const float4 Start = StartTexture.Load(int3(Texel, 0));
+	float4 LayerColor = RWLayerColorTexture[Texel];
+	float Mask = RWLayerMaskTexture[Texel];
+
+	FMeshPaintBrushFalloff Falloff;
+	Falloff.Radius = FalloffParams.x;
+	Falloff.InnerRadius = FalloffParams.y;
+	Falloff.Depth = FalloffParams.z;
+	Falloff.InnerDepth = FalloffParams.w;
+	Falloff.Strength = FalloffStrength;
+
+	// A position source with several candidate positions per texel would take the largest coverage over them too.
+	const float3 LocalPosition = AtlasBoundsMin + AtlasPosition.rgb * AtlasBoundsExtent;
+	const float3 LocalNormal = DecodeAtlasNormal(AtlasNormalTexture.Load(int3(Texel, 0)).rg);
+
+	for (uint DabIndex = 0; DabIndex < NumDabs; ++DabIndex)
+	{
+		const FMeshPaintDabData Dab = DabBuffer[DabIndex];
+
+		// A texel that several targets share takes the dab once, with the largest coverage any of them gives it.
+		float Coverage = 0.0f;
+		for (uint TargetIndex = 0; TargetIndex < NumTargets; ++TargetIndex)
+		{
+			Coverage = max(Coverage, ComputeDabAmount(Falloff, Dab, TargetBuffer[TargetIndex], LocalPosition, LocalNormal));
+		}
+
+		MeshPaintAccumulateStrokeLayer(Dab.Color, Coverage, LayerColor, Mask);
+	}
+
+	RWWorkingTexture[Texel] = MeshPaintComposeStrokeResult(Start, LayerColor, Mask, WriteMask);
+	RWLayerColorTexture[Texel] = LayerColor;
+	RWLayerMaskTexture[Texel] = Mask;
 }

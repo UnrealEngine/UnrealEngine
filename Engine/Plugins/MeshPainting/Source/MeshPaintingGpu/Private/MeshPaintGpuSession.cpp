@@ -6,6 +6,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
 #include "IMeshPaintComponentAdapter.h"
 #include "MeshPaintGpuUtils.h"
 #include "MeshPaintNaniteFallbackOverride.h"
@@ -23,7 +24,7 @@ namespace UE::MeshPaintingGpu
 		static TAutoConsoleVariable<int32> CVarSessionBudgetMB(
 			TEXT("MeshPaint.Gpu.SessionBudgetMB"),
 			1024,
-			TEXT("GPU memory, in MB, that the mesh paint session may keep between strokes for working textures and position atlases.\n")
+			TEXT("Memory, in MB, that the mesh paint session may keep between strokes for working textures and position atlases, including the CPU culling data of the atlases.\n")
 			TEXT("The least recently used ones are released above it. What a running stroke uses is never released."));
 
 		static FAutoConsoleCommand ReleaseSessionCommand(
@@ -125,6 +126,13 @@ namespace UE::MeshPaintingGpu
 				return nullptr;
 			}
 
+			const EPixelFormat Format = (WorkingFormatOverrideForTests != PF_Unknown) ? WorkingFormatOverrideForTests : GetWorkingTextureFormat(Private::IsFloatSourceFormat(SourceFormat));
+			// CanRunGpuBackend makes sure there always is one.
+			if (!ensure(Format != PF_Unknown))
+			{
+				return nullptr;
+			}
+
 			if (WorkingTexture == nullptr)
 			{
 				WorkingTexture = WorkingTextures.Emplace_GetRef(MakeUnique<FGpuWorkingTexture>()).Get();
@@ -132,11 +140,11 @@ namespace UE::MeshPaintingGpu
 			}
 
 			const FIntPoint Size((int32)Image.SizeX, (int32)Image.SizeY);
-			const EPixelFormat Format = Private::IsFloatSourceFormat(SourceFormat) ? PF_A32B32G32R32F : PF_A16B16G16R16;
 			if (!WorkingTexture->RenderTarget.IsValid() || WorkingTexture->Size != Size || WorkingTexture->Format != Format)
 			{
 				UTextureRenderTarget2D* RenderTarget = NewObject<UTextureRenderTarget2D>(GetTransientPackage(), NAME_None, RF_Transient);
 				RenderTarget->ClearColor = FLinearColor::Transparent;
+				RenderTarget->bCanCreateUAV = true;
 				const bool bForceLinearGamma = true;
 				RenderTarget->InitCustomFormat(Size.X, Size.Y, Format, bForceLinearGamma);
 				RenderTarget->UpdateResourceImmediate(true);
@@ -211,7 +219,8 @@ namespace UE::MeshPaintingGpu
 		return Texels;
 	}
 
-	TSharedPtr<FMeshPaintUVAtlas> FMeshPaintGpuSession::FindOrBakeAtlas(UStaticMeshComponent const* InComponent, IMeshPaintComponentAdapter const& InAdapter, const int32 InUVChannel, const FIntPoint InSize)
+	TSharedPtr<FMeshPaintUVAtlas> FMeshPaintGpuSession::FindOrBakeAtlas(UStaticMeshComponent const* InComponent, IMeshPaintComponentAdapter const& InAdapter, const int32 InUVChannel, const FIntPoint InSize,
+		const int32 InGutterTexels)
 	{
 		check(IsInGameThread());
 
@@ -223,12 +232,14 @@ namespace UE::MeshPaintingGpu
 
 		// The adapter reads the full detail duplicate of a Nanite mesh when the mode built one.
 		const bool bFullDetail = FMeshPaintNaniteFallbackOverride::FindGeometryMesh(SourceMesh) != SourceMesh;
+		// Clamped before the lookup, so widths the bake clamps to the same value share one atlas.
+		const int32 GutterTexels = FMath::Clamp(InGutterTexels, 0, UE::MeshPaintingCore::GMaxSeamGutterTexels);
 
 		int32 ReplacedIndex = INDEX_NONE;
 		for (int32 EntryIndex = 0; EntryIndex < Atlases.Num(); ++EntryIndex)
 		{
 			FAtlasEntry& Entry = Atlases[EntryIndex];
-			if (Entry.SourceMesh.Get() != SourceMesh || Entry.UVChannel != InUVChannel || Entry.Size != InSize)
+			if (Entry.SourceMesh.Get() != SourceMesh || Entry.UVChannel != InUVChannel || Entry.Size != InSize || Entry.GutterTexels != GutterTexels)
 			{
 				continue;
 			}
@@ -258,13 +269,15 @@ namespace UE::MeshPaintingGpu
 		Geometry.Positions = Positions;
 		Geometry.UVs = UVs;
 		Geometry.Indices = InAdapter.GetMeshIndices();
-		TSharedPtr<FMeshPaintUVAtlas> Atlas = FMeshPaintUVAtlas::Bake(Geometry, InSize);
+		const double BakeStartSeconds = FPlatformTime::Seconds();
+		TSharedPtr<FMeshPaintUVAtlas> Atlas = FMeshPaintUVAtlas::Bake(Geometry, InSize, GutterTexels);
 		if (!Atlas.IsValid())
 		{
 			return nullptr;
 		}
-		UE_LOGF(LogMeshPaintGpu, Log, "Baked a %ls position atlas for %ls (%d x %d, UV channel %d, %d triangles).",
-			bFullDetail ? TEXT("full detail") : TEXT("render LOD 0"), *SourceMesh->GetPathName(), InSize.X, InSize.Y, InUVChannel, Geometry.Indices.Num() / 3);
+		UE_LOGF(LogMeshPaintGpu, Log, "Baked a %ls position atlas for %ls (%d x %d, UV channel %d, %d triangles, %d texel gutter) in %.3f s, it holds %.2f MB.",
+			bFullDetail ? TEXT("full detail") : TEXT("render LOD 0"), *SourceMesh->GetPathName(), InSize.X, InSize.Y, InUVChannel, Geometry.Indices.Num() / 3, GutterTexels,
+			FPlatformTime::Seconds() - BakeStartSeconds, (double)Atlas->GetMemorySize() / (1024.0 * 1024.0));
 
 		if (ReplacedIndex != INDEX_NONE)
 		{
@@ -274,6 +287,7 @@ namespace UE::MeshPaintingGpu
 		NewEntry.SourceMesh = SourceMesh;
 		NewEntry.UVChannel = InUVChannel;
 		NewEntry.Size = InSize;
+		NewEntry.GutterTexels = GutterTexels;
 		NewEntry.bFullDetail = bFullDetail;
 		NewEntry.Atlas = Atlas;
 		NewEntry.LastUse = ++UseCounter;

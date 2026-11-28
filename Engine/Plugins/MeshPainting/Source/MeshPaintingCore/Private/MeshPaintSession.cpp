@@ -80,4 +80,14 @@ namespace UE::MeshPaintingCore
 		check(!States.Contains(InKey));
 		return *States.Add(InKey, MoveTemp(InState));
 	}
+
+	void FMeshPaintSession::SetSeamGutterTexels(const int32 InTexels)
+	{
+		SeamGutterTexels = FMath::Clamp(InTexels, 0, GMaxSeamGutterTexels);
+	}
+
+	int32 FMeshPaintSession::GetSeamGutterTexels() const
+	{
+		return SeamGutterTexels;
+	}
 }
