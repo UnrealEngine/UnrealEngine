@@ -53,6 +53,7 @@ namespace UE::MeshPaintingGpu
 				// A flat mesh has no extent along one axis. Keep the normalisation finite.
 				BoundsExtent = (Bounds.Max - Bounds.Min).ComponentMax(FVector3f(UE_SMALL_NUMBER));
 				Bounds.Max = Bounds.Min + BoundsExtent;
+				SameSurfaceTolerance = 2.0f * BoundsExtent.GetMax() / 65535.0f;
 
 				PositionData.SetNumZeroed((int64)Size.X * Size.Y * 4);
 			}
@@ -88,8 +89,15 @@ namespace UE::MeshPaintingGpu
 			FVector3f BoundsExtent;
 			/** RGBA16 per texel: normalised position, and the normal code, which is 0 for a texel no triangle reaches. */
 			TArray64<uint16> PositionData;
+			/** Covered texels that a later triangle maps to another surface point. */
+			int32 NumOverlappingTexels = 0;
 
 		private:
+			/** Local distance under which two triangles map a texel to the same surface point. */
+			float SameSurfaceTolerance = 0.0f;
+			/** Counts each overlapping texel once. Allocated by the first one. */
+			TBitArray<> OverlappingTexels;
+
 			void RasterizeTriangle(const int32 InTriangleIndex, const double InGutter)
 			{
 				FVector3f Local[3];
@@ -139,7 +147,9 @@ namespace UE::MeshPaintingGpu
 					{
 						const int64 TexelIndex = (int64)Y * Size.X + X;
 						uint16* PositionTexel = &PositionData[TexelIndex * 4];
-						if (PositionTexel[3] != 0)
+						// Every covered texel is taken before the gutter pass starts, so only a covered texel can be taken here.
+						const bool bTaken = PositionTexel[3] != 0;
+						if (bTaken && InGutter > 0.0)
 						{
 							continue;
 						}
@@ -174,6 +184,25 @@ namespace UE::MeshPaintingGpu
 
 						const float Barycentric0 = (float)(1.0 - Barycentric1 - Barycentric2);
 						const FVector3f Position = Local[0] * Barycentric0 + Local[1] * (float)Barycentric1 + Local[2] * (float)Barycentric2;
+						if (bTaken)
+						{
+							// Triangles that share an edge both cover the texels along it, at nearly the same point. Another
+							// surface point means the earlier triangle keeps a texel this one maps to as well. The tolerance is
+							// two quantization steps of the largest axis, so the float noise of a flat axis doesn't count.
+							if (!DecodePosition(TexelIndex).Equals(Position, SameSurfaceTolerance))
+							{
+								if (OverlappingTexels.IsEmpty())
+								{
+									OverlappingTexels.Init(false, (int32)((int64)Size.X * Size.Y));
+								}
+								if (!OverlappingTexels[(int32)TexelIndex])
+								{
+									OverlappingTexels[(int32)TexelIndex] = true;
+									++NumOverlappingTexels;
+								}
+							}
+							continue;
+						}
 						const FVector3f Normalized = (Position - Bounds.Min) / BoundsExtent;
 						PositionTexel[0] = (uint16)FMath::Clamp(FMath::RoundToInt32(Normalized.X * 65535.0f), 0, 65535);
 						PositionTexel[1] = (uint16)FMath::Clamp(FMath::RoundToInt32(Normalized.Y * 65535.0f), 0, 65535);
@@ -284,6 +313,7 @@ namespace UE::MeshPaintingGpu
 		Atlas->LocalTexelWorldSize = Private::ComputeLocalTexelWorldSize(InGeometry, InSize);
 		Atlas->CoveredTiles = Private::FindReachableTiles(Builder);
 		Atlas->TileGrid = Private::BuildTileGrid(Builder, Atlas->CoveredTiles);
+		Atlas->NumOverlappingTexels = Builder.NumOverlappingTexels;
 
 		FMeshPaintUVAtlas* AtlasPtr = Atlas.Get();
 		Private::FUVAtlasBuilder const* BuilderPtr = &Builder;

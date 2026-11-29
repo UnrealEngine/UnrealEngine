@@ -126,7 +126,20 @@ namespace UE::MeshPaintingToolset
 	class FDefaultTextureOverride final
 	{
 	public:
+		/** Which materials ApplyOrRemoveTextureOverride overrides. */
+		enum class EMaterialFilter : uint8
+		{
+			/** Every material that samples the source texture. */
+			All,
+			/**
+			 * Skips a material instance with its own static permutation that holds the source texture as a texture parameter value,
+			 * itself or through a parent instance. Overriding it would write the override texture into those saved values.
+			 */
+			SkipInstancesHoldingSourceTexture,
+		};
+
 		UE_API void ApplyOrRemoveTextureOverride(UMeshComponent* InMeshComponent, UTexture* SourceTexture, UTexture* OverrideTexture, FMaterialUpdateContext& MaterialUpdateContext) const;
+		UE_API void ApplyOrRemoveTextureOverride(UMeshComponent* InMeshComponent, UTexture* SourceTexture, UTexture* OverrideTexture, FMaterialUpdateContext& MaterialUpdateContext, const EMaterialFilter InMaterialFilter) const;
 		UE_DEPRECATED(5.7, "Use the version that takes a FMaterialUpdateContext.")
 		UE_API void ApplyOrRemoveTextureOverride(UMeshComponent* InMeshComponent, UTexture* SourceTexture, UTexture* OverrideTexture) const;
 

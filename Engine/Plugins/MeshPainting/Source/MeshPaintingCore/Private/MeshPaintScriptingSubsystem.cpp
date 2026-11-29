@@ -3,9 +3,11 @@
 #include "MeshPaintScriptingSubsystem.h"
 
 #include "Components/StaticMeshComponent.h"
+#include "Engine/Texture2D.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "MeshPaintDataOps.h"
 #include "MeshPaintStrokeUtils.h"
+#include "MeshPaintTextureAssets.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MeshPaintScriptingSubsystem)
 
@@ -26,6 +28,64 @@ namespace UE::MeshPaintingCore::Private
 		}
 		return true;
 	}
+
+	/** Raises, and returns false, if the brush settings are out of range. */
+	bool ValidateBrush(FMeshPaintBrush const& InBrush)
+	{
+		if (InBrush.Radius <= 0.0f)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("brush.radius must be greater than 0, got %f."), InBrush.Radius));
+			return false;
+		}
+		if (InBrush.LODIndex < 0)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("brush.lod_index must not be negative, got %d."), InBrush.LODIndex));
+			return false;
+		}
+		return true;
+	}
+
+	/** Raises, and returns false, if the search distance is negative. */
+	bool ValidateMaxDistance(const float InMaxDistance)
+	{
+		if (InMaxDistance < 0.0f)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("max_distance must not be negative, got %f."), InMaxDistance));
+			return false;
+		}
+		return true;
+	}
+
+	/** Raises, and returns false, if the texture is null or can't be painted, or the UV channel is negative. */
+	bool ValidateTextureTarget(UTexture2D const* InTexture, const int32 InUVChannel)
+	{
+		if (!IsValid(InTexture))
+		{
+			UKismetSystemLibrary::RaiseScriptError(TEXT("texture is None."));
+			return false;
+		}
+		if (InUVChannel < 0)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("uv_channel must not be negative, got %d."), InUVChannel));
+			return false;
+		}
+		const ETextureAssetPaintSupport Support = GetTextureAssetPaintSupport(InTexture);
+		if (Support != ETextureAssetPaintSupport::Paintable)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("texture can't be painted: %s"), *GetTextureAssetPaintSupportText(Support).ToString()));
+			return false;
+		}
+		return true;
+	}
+
+	/** Returns the number of components the dabs painted. */
+	int32 ApplyAndEndStroke(FMeshPaintStroke& InOutStroke, TConstArrayView<FMeshPaintDab> InDabs)
+	{
+		InOutStroke.ApplyDabs(InDabs);
+		const int32 NumPaintedComponents = InOutStroke.GetPaintedComponents().Num();
+		InOutStroke.End();
+		return NumPaintedComponents;
+	}
 }
 
 int32 UMeshPaintScriptingSubsystem::PaintStroke(const TArray<UMeshComponent*>& Components, EMeshPaintStrokeTarget Target, const FMeshPaintBrush& Brush, const TArray<FMeshPaintDab>& Dabs)
@@ -34,23 +94,40 @@ int32 UMeshPaintScriptingSubsystem::PaintStroke(const TArray<UMeshComponent*>& C
 	{
 		return 0;
 	}
-	if (Brush.Radius <= 0.0f)
+	if (Target == EMeshPaintStrokeTarget::TextureAsset)
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("brush.radius must be greater than 0, got %f."), Brush.Radius));
+		UKismetSystemLibrary::RaiseScriptError(TEXT("use paint_texture_stroke for texture assets."));
 		return 0;
 	}
-	if (Brush.LODIndex < 0)
+	if (!UE::MeshPaintingCore::Private::ValidateBrush(Brush))
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("brush.lod_index must not be negative, got %d."), Brush.LODIndex));
 		return 0;
 	}
 
 	FMeshPaintStroke Stroke(Components, Target, Brush, LOCTEXT("PaintStrokeTransaction", "Mesh Paint Stroke"));
-	Stroke.ApplyDabs(Dabs);
+	return UE::MeshPaintingCore::Private::ApplyAndEndStroke(Stroke, Dabs);
+}
 
-	const int32 NumPaintedComponents = Stroke.GetPaintedComponents().Num();
-	Stroke.End();
-	return NumPaintedComponents;
+int32 UMeshPaintScriptingSubsystem::PaintTextureStroke(const TArray<UMeshComponent*>& Components, UTexture2D* Texture, int32 UVChannel, const FMeshPaintBrush& Brush, const TArray<FMeshPaintDab>& Dabs)
+{
+	if (!UE::MeshPaintingCore::Private::ValidateComponents(Components))
+	{
+		return 0;
+	}
+	if (!UE::MeshPaintingCore::Private::ValidateBrush(Brush))
+	{
+		return 0;
+	}
+	if (!UE::MeshPaintingCore::Private::ValidateTextureTarget(Texture, UVChannel))
+	{
+		return 0;
+	}
+
+	FMeshPaintTextureTarget TextureTarget;
+	TextureTarget.Texture = Texture;
+	TextureTarget.UVChannel = UVChannel;
+	FMeshPaintStroke Stroke(Components, TextureTarget, Brush, LOCTEXT("PaintTextureStrokeTransaction", "Mesh Paint Texture Stroke"));
+	return UE::MeshPaintingCore::Private::ApplyAndEndStroke(Stroke, Dabs);
 }
 
 TArray<FMeshPaintTraceHit> UMeshPaintScriptingSubsystem::TraceForPaint(const TArray<UMeshComponent*>& Components, const TArray<FVector>& RayStarts, const TArray<FVector>& RayEnds) const
@@ -74,9 +151,13 @@ TArray<FMeshPaintSample> UMeshPaintScriptingSubsystem::SamplePaint(const TArray<
 	{
 		return {};
 	}
-	if (MaxDistance < 0.0f)
+	if (Target == EMeshPaintStrokeTarget::TextureAsset)
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("max_distance must not be negative, got %f."), MaxDistance));
+		UKismetSystemLibrary::RaiseScriptError(TEXT("use sample_texture_paint for texture assets."));
+		return {};
+	}
+	if (!UE::MeshPaintingCore::Private::ValidateMaxDistance(MaxDistance))
+	{
 		return {};
 	}
 	if (LODIndex < 0)
@@ -86,6 +167,27 @@ TArray<FMeshPaintSample> UMeshPaintScriptingSubsystem::SamplePaint(const TArray<
 	}
 
 	return UE::MeshPaintingCore::SampleComponents(Components, Target, Locations, MaxDistance, LODIndex);
+}
+
+TArray<FMeshPaintSample> UMeshPaintScriptingSubsystem::SampleTexturePaint(const TArray<UMeshComponent*>& Components, UTexture2D* Texture, int32 UVChannel, const TArray<FVector>& Locations, float MaxDistance) const
+{
+	if (!UE::MeshPaintingCore::Private::ValidateComponents(Components))
+	{
+		return {};
+	}
+	if (!UE::MeshPaintingCore::Private::ValidateMaxDistance(MaxDistance))
+	{
+		return {};
+	}
+	if (!UE::MeshPaintingCore::Private::ValidateTextureTarget(Texture, UVChannel))
+	{
+		return {};
+	}
+
+	FMeshPaintTextureTarget TextureTarget;
+	TextureTarget.Texture = Texture;
+	TextureTarget.UVChannel = UVChannel;
+	return UE::MeshPaintingCore::SampleComponents(Components, TextureTarget, Locations, MaxDistance);
 }
 
 int32 UMeshPaintScriptingSubsystem::AddMeshPaintTextures(const TArray<UMeshComponent*>& Components)

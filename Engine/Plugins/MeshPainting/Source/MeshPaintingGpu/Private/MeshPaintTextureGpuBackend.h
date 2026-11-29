@@ -5,11 +5,14 @@
 #include "Containers/Array.h"
 #include "Containers/BitArray.h"
 #include "Containers/Set.h"
+#include "Math/Box.h"
 #include "MeshPaintStrokeUtils.h"
 #include "MeshPaintTargetBackend.h"
+#include "MeshPaintTextureAssets.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/ObjectKey.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 class IMeshPaintComponentAdapter;
 class UStaticMeshComponent;
@@ -41,6 +44,8 @@ namespace UE::MeshPaintingGpu
 
 		/** @param InSession	Optional session of an interactive caller: its paint adapters are shared and it gets a preview. */
 		explicit FTextureGpuBackend(UE::MeshPaintingCore::FMeshPaintSession* InSession = nullptr);
+		/** Paints the texture of InParams for TextureAsset, and the components' mesh paint textures for MeshPaintTexture. */
+		FTextureGpuBackend(const EMeshPaintStrokeTarget InTarget, UE::MeshPaintingCore::FMeshPaintBackendParams const& InParams);
 		virtual ~FTextureGpuBackend() override;
 
 		virtual bool BeginTarget(FMeshPaintTargetKey const& InKey) override;
@@ -79,6 +84,10 @@ namespace UE::MeshPaintingGpu
 			bool bHasDirtyTiles = false;
 			/** Tiles written since the preview was last updated. */
 			TBitArray<> PreviewTiles;
+			/** World box of the paint applied since the preview was last updated. Handed to the working texture by UpdatePreview. */
+			FBox PreviewWorldBounds = FBox(ForceInit);
+			/** World box of all the paint of the stroke, handed to the working texture when the stroke ends, for the redraw of the commit. */
+			FBox StrokeWorldBounds = FBox(ForceInit);
 			/** Whether the dirty tiles really differ from the texture source. Found out on demand, because it needs a readback. */
 			mutable bool bChangeChecked = false;
 			mutable bool bChanged = false;
@@ -92,6 +101,8 @@ namespace UE::MeshPaintingGpu
 			TSharedPtr<FMeshPaintUVAtlas> Atlas;
 			int32 TextureIndex = INDEX_NONE;
 			int32 UVChannel = 0;
+			/** The sections that take paint, every section for a mesh paint texture. */
+			UE::MeshPaintingCore::FMeshPaintTextureSections Sections;
 			bool bPainted = false;
 		};
 
@@ -106,6 +117,12 @@ namespace UE::MeshPaintingGpu
 		void ReleaseTextures(const bool bInDropPaint);
 
 		UE::MeshPaintingCore::FMeshPaintSession* PaintSession = nullptr;
+		/** The stroke paints TargetTexture, mapped with TargetUVChannel, instead of the components' mesh paint textures. */
+		bool bTextureAsset = false;
+		TWeakObjectPtr<UTexture2D> TargetTexture;
+		int32 TargetUVChannel = 0;
+		/** The stroke said once why TargetTexture can't be painted. */
+		bool bWarnedUnpaintableTexture = false;
 		UE::MeshPaintingCore::Private::FAdapterCache OwnAdapterCache;
 		/** The cache of the session, or the backend's own. */
 		UE::MeshPaintingCore::Private::FAdapterCache& AdapterCache;

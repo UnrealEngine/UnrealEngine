@@ -21,6 +21,14 @@ namespace UE::MeshPaintingCore::Private
 	{
 	}
 
+	FTextureCpuBackend::FTextureCpuBackend(const EMeshPaintStrokeTarget InTarget, FMeshPaintBackendParams const& InParams)
+		: FTextureCpuBackend(InParams.Session)
+	{
+		bTextureAsset = InTarget == EMeshPaintStrokeTarget::TextureAsset;
+		TargetTexture = InParams.Texture;
+		TargetUVChannel = InParams.UVChannel;
+	}
+
 	bool FTextureCpuBackend::BeginTarget(FMeshPaintTargetKey const& InKey)
 	{
 		UMeshComponent* Component = InKey.Component.Get();
@@ -33,23 +41,67 @@ namespace UE::MeshPaintingCore::Private
 			return true;
 		}
 
-		UTexture* Texture = Component->GetMeshPaintTexture();
-		if (Texture == nullptr)
+		UTexture* Texture = nullptr;
+		int32 UVChannel = 0;
+		if (bTextureAsset)
 		{
-			return false;
+			UTexture2D* AssetTexture = TargetTexture.Get();
+			if (AssetTexture == nullptr)
+			{
+				return false;
+			}
+			const ETextureAssetPaintSupport Support = GetTextureAssetPaintSupport(AssetTexture);
+			if (Support != ETextureAssetPaintSupport::Paintable)
+			{
+				if (!bWarnedUnpaintableTexture)
+				{
+					bWarnedUnpaintableTexture = true;
+					UE_LOGF(LogMeshPaintCore, Warning, "Can't paint %ls: %ls", *AssetTexture->GetPathName(), *GetTextureAssetPaintSupportText(Support).ToString());
+				}
+				return false;
+			}
+			Texture = AssetTexture;
+			UVChannel = TargetUVChannel;
+		}
+		else
+		{
+			Texture = Component->GetMeshPaintTexture();
+			if (Texture == nullptr)
+			{
+				return false;
+			}
+			UVChannel = Component->GetMeshPaintTextureCoordinateIndex();
 		}
 
-		// Texture color painting always uses LOD 0 geometry.
+		// Texture painting always uses LOD 0 geometry.
 		TSharedPtr<IMeshPaintComponentAdapter> Adapter = AdapterCache.FindOrCreate(Component, 0);
-		if (!Adapter.IsValid() || !Adapter->SupportsTextureColorPaint())
+		if (!Adapter.IsValid())
+		{
+			return false;
+		}
+		const bool bSupportsPaint = bTextureAsset ? Adapter->SupportsTexturePaint() : Adapter->SupportsTextureColorPaint();
+		if (!bSupportsPaint)
 		{
 			return false;
 		}
 
-		const int32 UVChannel = Component->GetMeshPaintTextureCoordinateIndex();
 		if (UVChannel < 0 || UVChannel >= Adapter->GetNumUVChannels())
 		{
 			return false;
+		}
+
+		FMeshPaintTextureSections Sections;
+		if (bTextureAsset)
+		{
+			Sections = FindSectionsSamplingTexture(Component, Texture);
+			if (Sections.SectionIndices.IsEmpty())
+			{
+				return false;
+			}
+		}
+		else
+		{
+			Sections.bAllSections = true;
 		}
 
 		int32 TextureIndex = Textures.IndexOfByPredicate([Texture](FWorkingTexture const& InWorkingTexture)
@@ -73,6 +125,7 @@ namespace UE::MeshPaintingCore::Private
 		NewTarget.Adapter = MoveTemp(Adapter);
 		NewTarget.TextureIndex = TextureIndex;
 		NewTarget.UVChannel = UVChannel;
+		NewTarget.Sections = MoveTemp(Sections);
 		return true;
 	}
 
@@ -102,6 +155,12 @@ namespace UE::MeshPaintingCore::Private
 
 		const FVector2D BoundsMin = FVector2D::Min(P0, FVector2D::Min(P1, P2));
 		const FVector2D BoundsMax = FVector2D::Max(P0, FVector2D::Max(P1, P2));
+		// UVs outside 0..1 are not painted. A triangle that lies wholly outside the texture must not spill its gutter onto the
+		// texels along the border either. The GPU atlas leaves the same triangles out.
+		if (BoundsMin.X >= (double)Width || BoundsMin.Y >= (double)Height || BoundsMax.X <= 0.0 || BoundsMax.Y <= 0.0)
+		{
+			return false;
+		}
 		const int32 MinX = FMath::Max(0, FMath::FloorToInt32(BoundsMin.X - InGutter - 0.5));
 		const int32 MinY = FMath::Max(0, FMath::FloorToInt32(BoundsMin.Y - InGutter - 0.5));
 		const int32 MaxX = FMath::Min(Width - 1, FMath::CeilToInt32(BoundsMax.X + InGutter - 0.5));
@@ -204,6 +263,10 @@ namespace UE::MeshPaintingCore::Private
 		TArray<FRasterTriangle> RasterTriangles;
 		for (const uint32 TriangleIndex : FindTrianglesInSphere(Adapter, ComponentToWorld, InFrame.Location, GetBrushBoundsRadius(InFrame.Falloff, InFrame.Alpha.IsValid())))
 		{
+			if (!InOutTarget.Sections.HasTriangle((int32)TriangleIndex))
+			{
+				continue;
+			}
 			const FRasterTriangle RasterTriangle = MakeRasterTriangle(InOutTarget, ComponentToWorld, TextureSize, TriangleIndex);
 
 			if (BackfaceCosine >= -1.0f)
@@ -295,6 +358,10 @@ namespace UE::MeshPaintingCore::Private
 		double UVArea = 0.0;
 		for (int32 FirstIndex = 0; FirstIndex + 2 < Indices.Num(); FirstIndex += 3)
 		{
+			if (!InTarget.Sections.HasTriangle(FirstIndex / 3))
+			{
+				continue;
+			}
 			FVector Positions[3];
 			FVector2D UVs[3];
 			for (int32 Corner = 0; Corner < 3; ++Corner)
@@ -422,6 +489,10 @@ namespace UE::MeshPaintingCore::Private
 			const int32 NumTriangles = Target.Adapter->GetMeshIndices().Num() / 3;
 			for (int32 TriangleIndex = 0; TriangleIndex < NumTriangles; ++TriangleIndex)
 			{
+				if (!Target.Sections.HasTriangle(TriangleIndex))
+				{
+					continue;
+				}
 				const FRasterTriangle RasterTriangle = MakeRasterTriangle(Target, ComponentToWorld, TextureSize, (uint32)TriangleIndex);
 				Target.bPainted |= RasterizeTriangleWithGutter(RasterTriangle, GetFillCoverage, nullptr, WorkingTexture);
 			}
@@ -509,6 +580,10 @@ namespace UE::MeshPaintingCore::Private
 			}
 
 			FTarget const& Target = Targets[Closest.SurfaceIndex];
+			if (!Target.Sections.HasTriangle(Closest.TriangleIndex))
+			{
+				continue;
+			}
 			FVector2D UV = FVector2D::ZeroVector;
 			for (int32 Corner = 0; Corner < 3; ++Corner)
 			{

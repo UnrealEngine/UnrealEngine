@@ -10,6 +10,7 @@
 #include "MeshPaintBrushMath.h"
 #include "MeshPaintStrokeUtils.h"
 #include "MeshPaintTargetBackend.h"
+#include "MeshPaintTextureAssets.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/WeakObjectPtr.h"
@@ -20,7 +21,7 @@ class UTexture;
 namespace UE::MeshPaintingCore::Private
 {
 	/**
-	 * Paints mesh paint textures on the CPU by rasterizing the triangles under each dab in UV space.
+	 * Paints mesh paint textures, or the sections of a texture asset's meshes that sample it, on the CPU by rasterizing the triangles under each dab in UV space.
 	 * Meant for scripted strokes and as a fallback. It has no preview: the result only shows after Commit.
 	 */
 	class FTextureCpuBackend final : public IMeshPaintTargetBackend
@@ -28,6 +29,8 @@ namespace UE::MeshPaintingCore::Private
 	public:
 		/** @param InSession	Optional session whose paint adapters are shared. */
 		explicit FTextureCpuBackend(FMeshPaintSession* InSession = nullptr);
+		/** Paints the texture of InParams for TextureAsset, and the components' mesh paint textures for MeshPaintTexture. */
+		FTextureCpuBackend(const EMeshPaintStrokeTarget InTarget, FMeshPaintBackendParams const& InParams);
 
 		virtual bool BeginTarget(FMeshPaintTargetKey const& InKey) override;
 		/** Decodes the alpha now, through the session when there is one. */
@@ -76,6 +79,8 @@ namespace UE::MeshPaintingCore::Private
 			TSharedPtr<IMeshPaintComponentAdapter> Adapter;
 			int32 TextureIndex = INDEX_NONE;
 			int32 UVChannel = 0;
+			/** The triangles of the target that take paint. A mesh paint texture target has every section. */
+			UE::MeshPaintingCore::FMeshPaintTextureSections Sections;
 			bool bPainted = false;
 			/** World size of a texel before the component transform. Below 0 until a brush alpha needs it. */
 			float LocalTexelWorldSize = -1.0f;
@@ -110,6 +115,12 @@ namespace UE::MeshPaintingCore::Private
 		TArray<FTarget> Targets;
 		TArray<FWorkingTexture> Textures;
 		FMeshPaintSession* Session = nullptr;
+		/** The stroke paints TargetTexture, mapped with TargetUVChannel, instead of the components' mesh paint textures. */
+		bool bTextureAsset = false;
+		TWeakObjectPtr<UTexture2D> TargetTexture;
+		int32 TargetUVChannel = 0;
+		/** An unpaintable TargetTexture is reported once, not once per component. */
+		bool bWarnedUnpaintableTexture = false;
 		/** Decodes the alpha of a backend without a session. */
 		FBrushAlphaCache OwnBrushAlphaCache;
 		TSharedPtr<const FMeshPaintBrushAlpha> BrushAlpha;

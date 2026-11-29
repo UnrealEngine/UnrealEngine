@@ -107,18 +107,27 @@ public:
 
 namespace UE::MeshPaintingCore
 {
-	/**
-	 * Creates the backend that paints a kind of target on the CPU.
-	 * @param InLODIndex	Vertex color LOD to paint and sample. Ignored by texture targets, which always use LOD 0 geometry.
-	 * @param InSession		Optional session whose paint adapters the backend shares. It must outlive the backend.
-	 */
-	[[nodiscard]] MESHPAINTINGCORE_API TUniquePtr<IMeshPaintTargetBackend> CreateCpuBackend(const EMeshPaintStrokeTarget InTarget, const int32 InLODIndex, FMeshPaintSession* InSession = nullptr);
+	/** What a backend is created with, on top of the kind of target. */
+	struct FMeshPaintBackendParams
+	{
+		/** Vertex color LOD to paint and sample. Ignored by texture targets, which always use LOD 0 geometry. */
+		int32 LODIndex = 0;
+		/** Optional session whose paint adapters the backend shares. It must outlive the backend. */
+		FMeshPaintSession* Session = nullptr;
+		/** Only for TextureAsset. Read during creation, a backend keeps it weakly. */
+		UTexture2D* Texture = nullptr;
+		/** Only for TextureAsset: the UV channel the texture is mapped with. */
+		int32 UVChannel = 0;
+	};
+
+	/** Creates the backend that paints a kind of target on the CPU. */
+	[[nodiscard]] MESHPAINTINGCORE_API TUniquePtr<IMeshPaintTargetBackend> CreateCpuBackend(const EMeshPaintStrokeTarget InTarget, FMeshPaintBackendParams const& InParams);
 
 	/**
 	 * Creates a backend for a kind of target. Returns null when the backend can't run here, for example without a GPU.
-	 * @param InLODIndex	Same meaning as for CreateCpuBackend.
+	 * A factory registered for several targets tells them apart by InTarget.
 	 */
-	using FMeshPaintBackendFactory = TFunction<TUniquePtr<IMeshPaintTargetBackend>(const int32 InLODIndex, FMeshPaintSession* InSession)>;
+	using FMeshPaintBackendFactory = TFunction<TUniquePtr<IMeshPaintTargetBackend>(const EMeshPaintStrokeTarget InTarget, FMeshPaintBackendParams const& InParams)>;
 
 	/**
 	 * Registers the backend that CreateBackend prefers over the CPU backend for a kind of target. Game thread only.
@@ -135,5 +144,5 @@ namespace UE::MeshPaintingCore
 	 * caller has a session, which is how interactive callers ask for a preview, or MeshPaint.Core.UseRegisteredBackends is set.
 	 * The CPU backend is used otherwise.
 	 */
-	[[nodiscard]] MESHPAINTINGCORE_API TUniquePtr<IMeshPaintTargetBackend> CreateBackend(const EMeshPaintStrokeTarget InTarget, const int32 InLODIndex, FMeshPaintSession* InSession = nullptr);
+	[[nodiscard]] MESHPAINTINGCORE_API TUniquePtr<IMeshPaintTargetBackend> CreateBackend(const EMeshPaintStrokeTarget InTarget, FMeshPaintBackendParams const& InParams);
 }

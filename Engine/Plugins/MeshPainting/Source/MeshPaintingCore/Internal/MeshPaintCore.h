@@ -18,7 +18,7 @@
 class UMeshComponent;
 class UTexture2D;
 
-/** The data a stroke writes to. Paint always stays on the data owned by each mesh component. */
+/** The data a stroke writes to. */
 UENUM(meta = (PythonType))
 enum class EMeshPaintStrokeTarget : uint8
 {
@@ -26,6 +26,21 @@ enum class EMeshPaintStrokeTarget : uint8
 	VertexColor,
 	/** The component's mesh paint texture, either its own MeshPaintTexture or the shared MeshPaintTextureAsset. */
 	MeshPaintTexture,
+	/** A texture asset sampled by the materials of the components, named by the stroke. */
+	TextureAsset,
+};
+
+/** The texture a TextureAsset stroke paints and the UV channel it is mapped with. */
+USTRUCT(meta = (PythonType))
+struct FMeshPaintTextureTarget
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (PythonReadWrite))
+	TObjectPtr<UTexture2D> Texture = nullptr;
+
+	UPROPERTY(meta = (PythonReadWrite))
+	int32 UVChannel = 0;
 };
 
 /** Brush settings shared by every dab of a stroke. */
@@ -177,6 +192,8 @@ class FMeshPaintStroke
 public:
 	/** @param InSession	Optional session of an interactive caller. It gives the stroke a preview and must outlive the stroke. */
 	UE_API FMeshPaintStroke(TConstArrayView<UMeshComponent*> InComponents, const EMeshPaintStrokeTarget InTarget, FMeshPaintBrush const& InBrush, FText const& InDescription, UE::MeshPaintingCore::FMeshPaintSession* InSession = nullptr);
+	/** A TextureAsset stroke that paints the texture of InTextureTarget, mapped with its UV channel. A null texture paints nothing. */
+	UE_API FMeshPaintStroke(TConstArrayView<UMeshComponent*> InComponents, FMeshPaintTextureTarget const& InTextureTarget, FMeshPaintBrush const& InBrush, FText const& InDescription, UE::MeshPaintingCore::FMeshPaintSession* InSession = nullptr);
 	UE_API ~FMeshPaintStroke();
 
 	FMeshPaintStroke(FMeshPaintStroke const&) = delete;
@@ -232,6 +249,9 @@ namespace UE::MeshPaintingCore
 
 	/** Reads the painted value at the surface point closest to each location, searching up to InMaxDistance. Returns one sample per location. */
 	UE_API TArray<FMeshPaintSample> SampleComponents(TConstArrayView<UMeshComponent*> InComponents, const EMeshPaintStrokeTarget InTarget, TConstArrayView<FVector> InLocations, const float InMaxDistance, const int32 InLODIndex = 0);
+
+	/** Same, for a TextureAsset target: reads the texture of InTextureTarget on the sections whose material samples it, mapped with its UV channel. */
+	UE_API TArray<FMeshPaintSample> SampleComponents(TConstArrayView<UMeshComponent*> InComponents, FMeshPaintTextureTarget const& InTextureTarget, TConstArrayView<FVector> InLocations, const float InMaxDistance);
 }
 
 #undef UE_API

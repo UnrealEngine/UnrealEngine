@@ -2,12 +2,12 @@
 
 #include "MeshPaintTextureGpuBackend.h"
 
-#include "Components/InstancedStaticMeshComponent.h"
-#include "Components/SplineMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/Texture.h"
 #include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "GlobalRenderResources.h"
 #include "GlobalShader.h"
 #include "IMeshPaintComponentAdapter.h"
 #include "ImageCore.h"
@@ -18,6 +18,7 @@
 #include "MeshPaintPreview.h"
 #include "MeshPaintSeamGutter.h"
 #include "MeshPaintSession.h"
+#include "MeshPaintTextureAssets.h"
 #include "MeshPaintUVAtlas.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
@@ -308,9 +309,17 @@ namespace UE::MeshPaintingGpu
 	}
 
 	FTextureGpuBackend::FTextureGpuBackend(UE::MeshPaintingCore::FMeshPaintSession* InSession)
-		: PaintSession(InSession)
-		, AdapterCache((InSession != nullptr) ? InSession->GetAdapterCache() : OwnAdapterCache)
-		, CpuBackend(UE::MeshPaintingCore::CreateCpuBackend(EMeshPaintStrokeTarget::MeshPaintTexture, 0, InSession))
+		: FTextureGpuBackend(EMeshPaintStrokeTarget::MeshPaintTexture, UE::MeshPaintingCore::FMeshPaintBackendParams{ .Session = InSession })
+	{
+	}
+
+	FTextureGpuBackend::FTextureGpuBackend(const EMeshPaintStrokeTarget InTarget, UE::MeshPaintingCore::FMeshPaintBackendParams const& InParams)
+		: PaintSession(InParams.Session)
+		, bTextureAsset(InTarget == EMeshPaintStrokeTarget::TextureAsset)
+		, TargetTexture(InParams.Texture)
+		, TargetUVChannel(InParams.UVChannel)
+		, AdapterCache((InParams.Session != nullptr) ? InParams.Session->GetAdapterCache() : OwnAdapterCache)
+		, CpuBackend(UE::MeshPaintingCore::CreateCpuBackend(InTarget, InParams))
 	{
 	}
 
@@ -354,7 +363,35 @@ namespace UE::MeshPaintingGpu
 			return true;
 		}
 
-		UTexture* PaintTexture = Component->GetMeshPaintTexture();
+		// The rules and their order follow the CPU backend, so both backends accept and refuse the same components. Where UVs
+		// overlap they paint different texels: the atlas holds one surface point per texel, the CPU rasterizes every triangle.
+		UTexture* PaintTexture = nullptr;
+		int32 UVChannel = 0;
+		if (bTextureAsset)
+		{
+			UTexture2D* AssetTexture = TargetTexture.Get();
+			if (AssetTexture == nullptr)
+			{
+				return false;
+			}
+			const UE::MeshPaintingCore::ETextureAssetPaintSupport Support = UE::MeshPaintingCore::GetTextureAssetPaintSupport(AssetTexture);
+			if (Support != UE::MeshPaintingCore::ETextureAssetPaintSupport::Paintable)
+			{
+				if (!bWarnedUnpaintableTexture)
+				{
+					bWarnedUnpaintableTexture = true;
+					UE_LOGF(LogMeshPaintGpu, Warning, "Can't paint %ls: %ls", *AssetTexture->GetPathName(), *UE::MeshPaintingCore::GetTextureAssetPaintSupportText(Support).ToString());
+				}
+				return false;
+			}
+			PaintTexture = AssetTexture;
+			UVChannel = TargetUVChannel;
+		}
+		else
+		{
+			PaintTexture = Component->GetMeshPaintTexture();
+			UVChannel = Component->GetMeshPaintTextureCoordinateIndex();
+		}
 
 		UStaticMeshComponent* StaticMeshComponent = GetGpuPaintedComponent(Component);
 		if (StaticMeshComponent == nullptr || PaintTexture == nullptr)
@@ -362,17 +399,35 @@ namespace UE::MeshPaintingGpu
 			return BeginCpuTarget(InKey, PaintTexture);
 		}
 
-		// Texture color painting always uses LOD 0 geometry.
+		// Texture painting always uses LOD 0 geometry.
 		TSharedPtr<IMeshPaintComponentAdapter> Adapter = AdapterCache.FindOrCreate(Component, 0);
-		if (!Adapter.IsValid() || !Adapter->SupportsTextureColorPaint())
+		if (!Adapter.IsValid())
+		{
+			return false;
+		}
+		const bool bSupportsPaint = bTextureAsset ? Adapter->SupportsTexturePaint() : Adapter->SupportsTextureColorPaint();
+		if (!bSupportsPaint)
 		{
 			return false;
 		}
 
-		const int32 UVChannel = Component->GetMeshPaintTextureCoordinateIndex();
 		if (UVChannel < 0 || UVChannel >= Adapter->GetNumUVChannels())
 		{
 			return false;
+		}
+
+		UE::MeshPaintingCore::FMeshPaintTextureSections Sections;
+		if (bTextureAsset)
+		{
+			Sections = UE::MeshPaintingCore::FindSectionsSamplingTexture(Component, PaintTexture);
+			if (Sections.SectionIndices.IsEmpty())
+			{
+				return false;
+			}
+		}
+		else
+		{
+			Sections.bAllSections = true;
 		}
 
 		if (CpuTextures.Contains(PaintTexture))
@@ -402,6 +457,7 @@ namespace UE::MeshPaintingGpu
 				return BeginCpuTarget(InKey, PaintTexture);
 			}
 
+			WorkingTexture->bTextureAsset = bTextureAsset;
 			FTexture& NewTexture = Textures.AddDefaulted_GetRef();
 			NewTexture.WorkingTexture = WorkingTexture;
 			const FIntPoint NumTiles(FMath::DivideAndRoundUp(WorkingTexture->Size.X, GAtlasTileSize), FMath::DivideAndRoundUp(WorkingTexture->Size.Y, GAtlasTileSize));
@@ -411,10 +467,16 @@ namespace UE::MeshPaintingGpu
 		}
 
 		const int32 GutterTexels = (PaintSession != nullptr) ? PaintSession->GetSeamGutterTexels() : UE::MeshPaintingCore::GDefaultSeamGutterTexels;
-		TSharedPtr<FMeshPaintUVAtlas> Atlas = Session.FindOrBakeAtlas(StaticMeshComponent, *Adapter, UVChannel, Textures[TextureIndex].WorkingTexture->Size, GutterTexels);
+		TSharedPtr<FMeshPaintUVAtlas> Atlas = Session.FindOrBakeAtlas(StaticMeshComponent, *Adapter, UVChannel, Textures[TextureIndex].WorkingTexture->Size, GutterTexels, &Sections);
 		if (!Atlas.IsValid())
 		{
 			return false;
+		}
+		// Once per atlas, not per stroke: the atlas is shared by the strokes until it is evicted or baked again.
+		if (Atlas->ClaimOverlapWarning())
+		{
+			UE_LOGF(LogMeshPaintGpu, Warning, "The UVs of %ls overlap in channel %d for the surfaces that use %ls (%d texels). Paint on the GPU only reaches the first surface mapped to a texel.",
+				*GetPathNameSafe(StaticMeshComponent->GetStaticMesh()), UVChannel, *PaintTexture->GetPathName(), Atlas->GetNumOverlappingTexels());
 		}
 
 		UE_LOGF(LogMeshPaintGpu, Verbose, "GPU texture backend: painting %ls.", *Component->GetPathName());
@@ -425,6 +487,7 @@ namespace UE::MeshPaintingGpu
 		NewTarget.Atlas = MoveTemp(Atlas);
 		NewTarget.TextureIndex = TextureIndex;
 		NewTarget.UVChannel = UVChannel;
+		NewTarget.Sections = MoveTemp(Sections);
 		return true;
 	}
 
@@ -457,6 +520,13 @@ namespace UE::MeshPaintingGpu
 		const FBrushFalloff Falloff = MakeBrushFalloff(InBrush);
 		const bool bHasBrushAlpha = BrushAlphaRenderState.IsValid();
 		const double BoundsRadius = GetBrushBoundsRadius(Falloff, bHasBrushAlpha);
+		// Where a preview has to invalidate runtime virtual textures.
+		for (FMeshPaintDab const& Dab : InDabs)
+		{
+			const FBox DabBounds = FBox::BuildAABB(Dab.Location, FVector(BoundsRadius));
+			Texture.PreviewWorldBounds += DabBounds;
+			Texture.StrokeWorldBounds += DabBounds;
+		}
 		const int32 NumTextureTiles = Texture.DirtyTiles.Num();
 		int32 NumDispatchedTiles = 0;
 		// Allocated once per call and cleared for each use. Targets of one atlas share its tiles, so a tile two of them reach runs once.
@@ -574,6 +644,9 @@ namespace UE::MeshPaintingGpu
 				if (Target.TextureIndex == InTextureIndex && Target.Atlas.Get() == Atlas && Target.Key.Component.IsValid())
 				{
 					Target.bPainted = true;
+					const FBox ComponentBounds = Target.Key.Component->Bounds.GetBox();
+					Texture.PreviewWorldBounds += ComponentBounds;
+					Texture.StrokeWorldBounds += ComponentBounds;
 				}
 			}
 			NumDispatchedTiles += AddDabPasses(Texture, PassTemplate, Tiles, InOutBatch);
@@ -649,12 +722,7 @@ namespace UE::MeshPaintingGpu
 	{
 		// The position atlas is shared by every component of a mesh, which only holds when a component shows the mesh as it is, under one transform.
 		// Spline meshes deform it and instanced meshes have a transform per instance, so those are painted on the CPU.
-		UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(InComponent);
-		if (StaticMeshComponent == nullptr || StaticMeshComponent->IsA<USplineMeshComponent>() || StaticMeshComponent->IsA<UInstancedStaticMeshComponent>())
-		{
-			return nullptr;
-		}
-		return StaticMeshComponent;
+		return UE::MeshPaintingCore::GetPlainStaticMeshComponent(InComponent);
 	}
 
 	/**
@@ -852,6 +920,8 @@ namespace UE::MeshPaintingGpu
 		{
 			if (Texture.PreviewTiles.Contains(true))
 			{
+				Texture.WorkingTexture->PreviewWorldBounds += Texture.PreviewWorldBounds;
+				Texture.PreviewWorldBounds = FBox(ForceInit);
 				PreviewState.Show(*Texture.WorkingTexture, Texture.PreviewTiles);
 				Texture.PreviewTiles.SetRange(0, Texture.PreviewTiles.Num(), false);
 			}
@@ -959,8 +1029,9 @@ namespace UE::MeshPaintingGpu
 	void FTextureGpuBackend::ReleaseTextures(const bool bInDropPaint)
 	{
 		UMeshPaintGpuSubsystem& Session = UMeshPaintGpuSubsystem::GetChecked();
-		for (FTexture& Texture : Textures)
+		for (int32 TextureIndex = 0; TextureIndex < Textures.Num(); ++TextureIndex)
 		{
+			FTexture& Texture = Textures[TextureIndex];
 			if (Texture.StrokeTextures.IsValid())
 			{
 				// The stroke textures are released on the render thread, where they were created. When the paint is dropped,
@@ -988,6 +1059,12 @@ namespace UE::MeshPaintingGpu
 						StrokeTextures.Reset();
 					});
 			}
+			// The redraw of what follows covers the whole stroke, a commit or a cancel. A preview of another session, or the
+			// next tick after a stroke without a session, redraws it as well.
+			if (Texture.bHasDirtyTiles && Texture.WorkingTexture->HoldCount > 0)
+			{
+				Texture.WorkingTexture->PreviewWorldBounds += Texture.StrokeWorldBounds;
+			}
 			if (PaintSession != nullptr)
 			{
 				// Committing rounds the painted tiles to the source format, and dropping the paint restores them. Either way
@@ -997,6 +1074,20 @@ namespace UE::MeshPaintingGpu
 				{
 					PreviewState.Refresh(*Texture.WorkingTexture, Texture.DirtyTiles);
 				}
+			}
+			// A previewed texture is likely painted again soon. Holding its atlases keeps the budget from evicting them, which
+			// would bake them again at the start of the next stroke.
+			if (Texture.WorkingTexture->HoldCount > 0)
+			{
+				TArray<TSharedPtr<FMeshPaintUVAtlas>, TInlineAllocator<4>> TextureAtlases;
+				for (FTarget const& Target : Targets)
+				{
+					if (Target.TextureIndex == TextureIndex)
+					{
+						TextureAtlases.AddUnique(Target.Atlas);
+					}
+				}
+				Session.HoldAtlases(*Texture.WorkingTexture, TextureAtlases);
 			}
 			Session.ReleaseWorkingTexture(Texture.WorkingTexture);
 		}
@@ -1054,6 +1145,10 @@ namespace UE::MeshPaintingGpu
 			}
 
 			FTarget const& Target = Targets[Closest.SurfaceIndex];
+			if (!Target.Sections.HasTriangle(Closest.TriangleIndex))
+			{
+				continue;
+			}
 			FVector2D UV = FVector2D::ZeroVector;
 			for (int32 Corner = 0; Corner < 3; ++Corner)
 			{

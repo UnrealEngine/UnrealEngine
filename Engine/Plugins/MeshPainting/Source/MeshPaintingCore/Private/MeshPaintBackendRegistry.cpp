@@ -51,22 +51,22 @@ namespace UE::MeshPaintingCore
 		Private::GetBackendFactories().Remove(InTarget);
 	}
 
-	TUniquePtr<IMeshPaintTargetBackend> CreateBackend(const EMeshPaintStrokeTarget InTarget, const int32 InLODIndex, FMeshPaintSession* InSession)
+	TUniquePtr<IMeshPaintTargetBackend> CreateBackend(const EMeshPaintStrokeTarget InTarget, FMeshPaintBackendParams const& InParams)
 	{
 		check(IsInGameThread());
 
 		// A caller with a session wants what the registered backends add, such as a preview.
-		if (InSession != nullptr || Private::CVarUseRegisteredBackends.GetValueOnGameThread() != 0)
+		if (InParams.Session != nullptr || Private::CVarUseRegisteredBackends.GetValueOnGameThread() != 0)
 		{
 			if (Private::FRegisteredBackend const* Registered = Private::GetBackendFactories().Find(InTarget))
 			{
-				if (TUniquePtr<IMeshPaintTargetBackend> Backend = Registered->Factory(InLODIndex, InSession))
+				if (TUniquePtr<IMeshPaintTargetBackend> Backend = Registered->Factory(InTarget, InParams))
 				{
 					return Backend;
 				}
 			}
 		}
 
-		return CreateCpuBackend(InTarget, InLODIndex, InSession);
+		return CreateCpuBackend(InTarget, InParams);
 	}
 }

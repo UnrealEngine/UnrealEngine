@@ -81,6 +81,8 @@ namespace UE::MeshPaintingCore::Private
 	{
 		/** Index into the surfaces searched, INDEX_NONE when nothing is within the search distance. */
 		int32 SurfaceIndex = INDEX_NONE;
+		/** The closest triangle, among the triangles of the surface's adapter. */
+		int32 TriangleIndex = INDEX_NONE;
 		/** Vertices of the closest triangle. */
 		int32 VertexIndices[3] = { 0, 0, 0 };
 		/** Weights of those vertices at the closest point. */

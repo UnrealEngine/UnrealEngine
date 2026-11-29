@@ -8,10 +8,9 @@
 #include "Engine/World.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
-#include "Materials/MaterialExpressionTextureCoordinate.h"
-#include "Materials/MaterialExpressionTextureSampleParameter.h"
 #include "Materials/MaterialInstance.h"
 #include "MeshPaintingCoreTypes.h"
+#include "MeshPaintTextureAssets.h"
 #include "ObjectCacheContext.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UnrealType.h"
@@ -24,129 +23,20 @@
 //////////////////////////////////////////////////////////////////////////
 // IMeshPaintGeometryAdapter
 
-static bool IsTextureSuitableForTexturePainting(const TWeakObjectPtr<UTexture> TexturePtr)
+static bool IsTextureSuitableForTexturePainting(UTexture const* InTexture)
 {
-	return (TexturePtr.Get() != nullptr &&
-		!TexturePtr->IsNormalMap() &&
-		!TexturePtr->HasHDRSource() && // Currently HDR textures are not supported to paint on.
-		TexturePtr->GetPartial<FTextureBuildData>().Source.IsValid() &&
-		TexturePtr->GetPartial<FTextureBuildData>().Source.GetFormat() != TSF_G16 && // Currently 16 bit textures are not supported to paint on.
-		TexturePtr->GetPartial<FTextureBuildData>().Source.GetBytesPerPixel() > 0 && // Textures' sources must have a known count of bytes per pixel
-		(TexturePtr->GetPartial<FTextureBuildData>().Source.GetBytesPerPixel() <= UE::MeshPaintingCore::GetMaxSupportedBytesPerPixelForPainting())); // Textures' sources must fit in FColor struct to be supported.
-}
-
-static void AddPaintableTextureFromMaterialExpression(UMaterialInterface const* InMaterial, UMaterialExpressionTextureBase const* InExpression, int32& OutDefaultIndex, TArray<struct FPaintableTexture>& InOutTextureList)
-{
-	if (InExpression == nullptr || !IsTextureSuitableForTexturePainting(InExpression->Texture))
-	{
-		return;
-	}
-
-	// Default UV channel to index 0. 
-	FPaintableTexture PaintableTexture(InExpression->Texture, 0);
-
-	// Texture Samples can have UV's specified, check the first node for whether it has a custom UV channel set. 
-	// We only check the first as the Mesh paint mode does not support painting with UV's modified in the shader.
-	if (UMaterialExpressionTextureSample const* TextureSampleExpression = Cast<UMaterialExpressionTextureSample>(InExpression))
-	{
-		if (UMaterialExpressionTextureCoordinate const* TextureCoordsExpression = Cast<UMaterialExpressionTextureCoordinate>(TextureSampleExpression->Coordinates.Expression))
-		{
-			// Store the uv channel, this is set when the texture is selected. 
-			PaintableTexture.UVChannelIndex = TextureCoordsExpression->CoordinateIndex;
-		}
-		else
-		{
-			PaintableTexture.UVChannelIndex = TextureSampleExpression->ConstCoordinate;
-		}
-
-		// Handle texture parameter expressions.
-		if (UMaterialExpressionTextureSampleParameter const* TextureSampleParameterExpression = Cast<UMaterialExpressionTextureSampleParameter>(TextureSampleExpression))
-		{
-			// Grab the overridden texture if it exists.  
-			InMaterial->GetTextureParameterValue(TextureSampleParameterExpression->ParameterName, PaintableTexture.Texture);
-		}
-	}
-
-	// Note that the same texture will be added again if its UV channel differs. 
-	const int32 TextureIndex = InOutTextureList.AddUnique(PaintableTexture);
-
-	// Cache the first default index, if there is no previous info this will be used as the selected texture.
-	if ((OutDefaultIndex == INDEX_NONE) && InExpression->IsDefaultMeshpaintTexture)
-	{
-		OutDefaultIndex = TextureIndex;
-	}
+	return (IsValid(InTexture) &&
+		!InTexture->IsNormalMap() &&
+		!InTexture->HasHDRSource() && // Currently HDR textures are not supported to paint on.
+		InTexture->GetPartial<FTextureBuildData>().Source.IsValid() &&
+		InTexture->GetPartial<FTextureBuildData>().Source.GetFormat() != TSF_G16 && // Currently 16 bit textures are not supported to paint on.
+		InTexture->GetPartial<FTextureBuildData>().Source.GetBytesPerPixel() > 0 && // Textures' sources must have a known count of bytes per pixel
+		(InTexture->GetPartial<FTextureBuildData>().Source.GetBytesPerPixel() <= UE::MeshPaintingCore::GetMaxSupportedBytesPerPixelForPainting())); // Textures' sources must fit in FColor struct to be supported.
 }
 
 void IMeshPaintComponentAdapter::DefaultQueryPaintableTextures(int32 MaterialIndex, const UMeshComponent* MeshComponent, int32& OutDefaultIndex, TArray<struct FPaintableTexture>& InOutTextureList)
 {
-	OutDefaultIndex = INDEX_NONE;
-
-	// We already know the material we are painting on, take it off the static mesh component
-	UMaterialInterface const* Material = MeshComponent->GetMaterial(MaterialIndex);
-
-	while (Material != nullptr)
-	{
-		if (Material != NULL)
-		{
-			// First iterate top level material expressions.
-			for (UMaterialExpression* MaterialExpression : Material->GetMaterial()->GetExpressions())
-			{
-				if (UMaterialExpressionTextureBase* TextureExpression = Cast<UMaterialExpressionTextureBase>(MaterialExpression))
-				{
-					AddPaintableTextureFromMaterialExpression(Material, TextureExpression, OutDefaultIndex, InOutTextureList);
-				}
-			}
-
-			// Now iterate material expressions from material functions.
-			TArray<UMaterialFunctionInterface*> MaterialFunctions;
-			Material->GetDependentFunctions(MaterialFunctions);
-			for (UMaterialFunctionInterface* MaterialFunction : MaterialFunctions)
-			{
-				for (UMaterialExpression* MaterialExpression : MaterialFunction->GetExpressions())
-				{
-					if (UMaterialExpressionTextureBase* TextureExpression = Cast<UMaterialExpressionTextureBase>(MaterialExpression))
-					{
-						AddPaintableTextureFromMaterialExpression(Material, TextureExpression, OutDefaultIndex, InOutTextureList);
-					}
-				}
-			}
-		}
-		
-		// Make sure to include all texture parameters.
-		TMap<FMaterialParameterInfo, FMaterialParameterMetadata> ParameterValues;
-		Material->GetAllParametersOfType(EMaterialParameterType::Texture, ParameterValues);
-
-		for (auto& ParameterElem : ParameterValues)
-		{
-			const TWeakObjectPtr<UTexture> TexturePtr = ParameterElem.Value.Value.Texture;
-
-			if (IsTextureSuitableForTexturePainting(TexturePtr))
-			{
-				FPaintableTexture PaintableTexture;
-
-				// Default UV channel to index 0.
-				PaintableTexture = FPaintableTexture(TexturePtr.Get(), 0);
-				InOutTextureList.AddUnique(PaintableTexture);
-			}
-		}
-
-		if (UMaterialInstance const* MaterialInstance = Cast<UMaterialInstance>(Material))
-		{
-			Material = MaterialInstance->Parent ? Cast<UMaterialInstance>(MaterialInstance->Parent) : nullptr;
-		}
-		else
-		{
-			// This prevents an infinite loop when `Material` isn't a material instance.
-			break;
-		}
-	}
-
-	// If the component has a mesh paint texture, then add it here.
-	if (UTexture* MeshPaintTexture = MeshComponent->GetMeshPaintTexture())
-	{
-		const int32 CoordinateIndex = MeshComponent->GetMeshPaintTextureCoordinateIndex();
-		InOutTextureList.AddUnique(FPaintableTexture(MeshPaintTexture, CoordinateIndex, true));
-	}
+	UE::MeshPaintingCore::QueryMaterialTextures(MeshComponent, MaterialIndex, &IsTextureSuitableForTexturePainting, OutDefaultIndex, InOutTextureList);
 }
 
 void IMeshPaintComponentAdapter::ApplyOrRemoveTextureOverride(UTexture* SourceTexture, UTexture* OverrideTexture) const
@@ -422,6 +312,27 @@ namespace UE::MeshPaintingToolset
 
 	void FDefaultTextureOverride::ApplyOrRemoveTextureOverride(UMeshComponent* InMeshComponent, UTexture* SourceTexture, UTexture* OverrideTexture, FMaterialUpdateContext& MaterialUpdateContext) const
 	{
+		ApplyOrRemoveTextureOverride(InMeshComponent, SourceTexture, OverrideTexture, MaterialUpdateContext, EMaterialFilter::All);
+	}
+
+	/** True if the instance, or one of its parent instances, holds the texture as a texture parameter value. */
+	static bool DoesInstanceChainHoldTexture(UMaterialInstance const* InInstance, UTexture const* InTexture)
+	{
+		for (UMaterialInstance const* Instance = InInstance; Instance != nullptr; Instance = Cast<UMaterialInstance>(Instance->Parent))
+		{
+			for (FTextureParameterValue const& ParameterValue : Instance->TextureParameterValues)
+			{
+				if (ParameterValue.ParameterValue == InTexture)
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	void FDefaultTextureOverride::ApplyOrRemoveTextureOverride(UMeshComponent* InMeshComponent, UTexture* SourceTexture, UTexture* OverrideTexture, FMaterialUpdateContext& MaterialUpdateContext, const EMaterialFilter InMaterialFilter) const
+	{
 		check(IsInGameThread());
 
 		const ERHIFeatureLevel::Type FeatureLevel = InMeshComponent->GetWorld()->GetFeatureLevel();
@@ -444,6 +355,15 @@ namespace UE::MeshPaintingToolset
 			}
 			if (MaterialInstance)
 			{
+				// UMaterialInstance::OverrideTexture swaps a parameter value the instance holds itself to the override texture, so
+				// while the override is up the saved value of the instance holds the transient override texture. It is restored on
+				// removal, but a save or a transaction while the override is up would capture the transient texture. When a parent
+				// instance holds the source texture, the saved value of the parent holds the override texture while it is up, and the
+				// removal never clears the slot override of the instance.
+				if (InMaterialFilter == EMaterialFilter::SkipInstancesHoldingSourceTexture && DoesInstanceChainHoldTexture(MaterialInstance, SourceTexture))
+				{
+					continue;
+				}
 				MaterialsToOverride.Add(MaterialInstance);
 			}
 			else if (UMaterial* BaseMaterial = Material->GetMaterial())

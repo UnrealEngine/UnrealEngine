@@ -161,6 +161,7 @@ namespace UE::MeshPaintingCore::Private
 
 				BestSquaredDistance = SquaredDistance;
 				Closest.SurfaceIndex = SurfaceIndex;
+				Closest.TriangleIndex = (int32)TriangleIndex;
 				Closest.Location = ClosestPoint;
 				for (int32 Corner = 0; Corner < 3; ++Corner)
 				{

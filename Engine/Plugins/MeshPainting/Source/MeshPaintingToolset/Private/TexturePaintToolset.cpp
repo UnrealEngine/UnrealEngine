@@ -13,6 +13,7 @@
 
 #include "IMeshPaintComponentAdapter.h"
 #include "MeshPaintNaniteFallbackOverride.h"
+#include "MeshPaintTextureAssets.h"
 
 #include "Engine/TextureRenderTarget2D.h"
 #include "CanvasTypes.h"
@@ -378,29 +379,7 @@ void UTexturePaintToolset::FindMaterialIndicesUsingTexture(const UTexture* Textu
 {
 	checkf(Texture && MeshComponent, TEXT("Invalid Texture of MeshComponent"));
 
-	const bool bIsMeshPaintTexture = MeshComponent->GetMeshPaintTexture() == Texture;
-
-	const int32 NumMaterials = MeshComponent->GetNumMaterials();
-	for (int32 MaterialIndex = 0; MaterialIndex < NumMaterials; ++MaterialIndex)
-	{
-		const UMaterialInterface* MaterialInterface = MeshComponent->GetMaterial(MaterialIndex);
-		if (MaterialInterface)
-		{
-			bool bUsesTexture = false;
-			if (bIsMeshPaintTexture)
-			{
-				bUsesTexture = MaterialInterface->HasMeshPaintTexture();
-			}
-			else
-			{
-				bUsesTexture = DoesMaterialUseTexture(MaterialInterface, Texture);
-			}
-			if (bUsesTexture)
-			{
-				OutIndices.AddUnique(MaterialIndex);
-			}
-		}
-	}
+	UE::MeshPaintingCore::FindMaterialIndicesSamplingTexture(MeshComponent, Texture, OutIndices);
 }
 
 void UTexturePaintToolset::RetrieveMeshSectionsForTextures(const UMeshComponent* MeshComponent, int32 LODIndex, TArray<const UTexture*> Textures, TArray<FTexturePaintMeshSectionInfo>& OutSectionInfo)
@@ -422,28 +401,13 @@ void UTexturePaintToolset::RetrieveMeshSectionsForMaterialIndices(const UMeshCom
 {
 	if (const UStaticMeshComponent* StaticMeshComponent = Cast<const UStaticMeshComponent>(MeshComponent))
 	{
-		const UStaticMesh* StaticMesh = StaticMeshComponent->GetStaticMesh();
-
-		if (StaticMesh)
+		const UE::MeshPaintingCore::FMeshPaintTextureSections Sections = UE::MeshPaintingCore::FindStaticMeshSections(StaticMeshComponent, LODIndex, MaterialIndices);
+		for (UE::MeshPaintingCore::FMeshPaintTriangleRange const& Range : Sections.TriangleRanges)
 		{
-			//@TODO: Find a better way to move this generically to the adapter
-			UStaticMesh* ComponentStaticMesh = StaticMeshComponent->GetStaticMesh();
-			const UStaticMesh* GeometryStaticMesh = (LODIndex == 0) ? FMeshPaintNaniteFallbackOverride::FindGeometryMesh(ComponentStaticMesh) : ComponentStaticMesh;
-			check(GeometryStaticMesh->GetNumLODs() > (int32)LODIndex);
-			const FStaticMeshLODResources& LODModel = GeometryStaticMesh->GetRenderData()->LODResources[LODIndex];
-			const int32 NumSections = LODModel.Sections.Num();
-
 			FTexturePaintMeshSectionInfo Info;
-			for ( const FStaticMeshSection& Section : LODModel.Sections)
-			{
-				const bool bSectionUsesTexture = MaterialIndices.Contains(Section.MaterialIndex);
-				if (bSectionUsesTexture)
-				{
-					Info.FirstIndex = (Section.FirstIndex / 3);
-					Info.LastIndex = Info.FirstIndex + Section.NumTriangles;
-					OutSectionInfo.Add(Info);
-				}
-			}
+			Info.FirstIndex = Range.FirstTriangle;
+			Info.LastIndex = Range.FirstTriangle + Range.NumTriangles;
+			OutSectionInfo.Add(Info);
 		}
 	}
 	else if (const USkeletalMeshComponent* SkeletalMeshComponent = Cast<const USkeletalMeshComponent>(MeshComponent))

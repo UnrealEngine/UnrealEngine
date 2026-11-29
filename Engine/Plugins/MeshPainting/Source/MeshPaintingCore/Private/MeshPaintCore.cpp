@@ -18,14 +18,15 @@
 
 namespace UE::MeshPaintingCore
 {
-	TUniquePtr<IMeshPaintTargetBackend> CreateCpuBackend(const EMeshPaintStrokeTarget InTarget, const int32 InLODIndex, FMeshPaintSession* InSession)
+	TUniquePtr<IMeshPaintTargetBackend> CreateCpuBackend(const EMeshPaintStrokeTarget InTarget, FMeshPaintBackendParams const& InParams)
 	{
 		switch (InTarget)
 		{
 		case EMeshPaintStrokeTarget::VertexColor:
-			return MakeUnique<Private::FVertexColorBackend>(InLODIndex, InSession);
+			return MakeUnique<Private::FVertexColorBackend>(InParams.LODIndex, InParams.Session);
 		case EMeshPaintStrokeTarget::MeshPaintTexture:
-			return MakeUnique<Private::FTextureCpuBackend>(InSession);
+		case EMeshPaintStrokeTarget::TextureAsset:
+			return MakeUnique<Private::FTextureCpuBackend>(InTarget, InParams);
 		default:
 			checkNoEntry();
 			return nullptr;
@@ -112,13 +113,27 @@ namespace UE::MeshPaintingCore
 
 	struct FStrokeState
 	{
-		FStrokeState(TConstArrayView<UMeshComponent*> InComponents, const EMeshPaintStrokeTarget InTarget, FMeshPaintBrush const& InBrush, FText const& InDescription, FMeshPaintSession* InSession)
+		FStrokeState(TConstArrayView<UMeshComponent*> InComponents, const EMeshPaintStrokeTarget InTarget, FMeshPaintTextureTarget const& InTextureTarget, FMeshPaintBrush const& InBrush, FText const& InDescription, FMeshPaintSession* InSession)
 			: Brush(InBrush)
 			, Targets(InComponents)
-			, Backend(CreateBackend(InTarget, InBrush.LODIndex, InSession))
+			, Backend(CreateBackend(InTarget, MakeBackendParams(InTextureTarget, InBrush, InSession)))
 			, Transaction(MakeUnique<Private::FNestableTransaction>(InDescription))
 		{
+			if (InTarget == EMeshPaintStrokeTarget::TextureAsset && InTextureTarget.Texture == nullptr)
+			{
+				UE_LOGF(LogMeshPaintCore, Warning, "A texture asset stroke was started without a texture, it paints nothing.");
+			}
 			HandOverBrushAlpha();
+		}
+
+		static FMeshPaintBackendParams MakeBackendParams(FMeshPaintTextureTarget const& InTextureTarget, FMeshPaintBrush const& InBrush, FMeshPaintSession* InSession)
+		{
+			FMeshPaintBackendParams Params;
+			Params.LODIndex = InBrush.LODIndex;
+			Params.Session = InSession;
+			Params.Texture = InTextureTarget.Texture.Get();
+			Params.UVChannel = InTextureTarget.UVChannel;
+			return Params;
 		}
 
 		/** Gives the alpha texture of the brush to the backend, which takes what it needs from it now. */
@@ -143,7 +158,12 @@ namespace UE::MeshPaintingCore
 }
 
 FMeshPaintStroke::FMeshPaintStroke(TConstArrayView<UMeshComponent*> InComponents, const EMeshPaintStrokeTarget InTarget, FMeshPaintBrush const& InBrush, FText const& InDescription, UE::MeshPaintingCore::FMeshPaintSession* InSession)
-	: State(MakeUnique<UE::MeshPaintingCore::FStrokeState>(InComponents, InTarget, InBrush, InDescription, InSession))
+	: State(MakeUnique<UE::MeshPaintingCore::FStrokeState>(InComponents, InTarget, FMeshPaintTextureTarget(), InBrush, InDescription, InSession))
+{
+}
+
+FMeshPaintStroke::FMeshPaintStroke(TConstArrayView<UMeshComponent*> InComponents, FMeshPaintTextureTarget const& InTextureTarget, FMeshPaintBrush const& InBrush, FText const& InDescription, UE::MeshPaintingCore::FMeshPaintSession* InSession)
+	: State(MakeUnique<UE::MeshPaintingCore::FStrokeState>(InComponents, EMeshPaintStrokeTarget::TextureAsset, InTextureTarget, InBrush, InDescription, InSession))
 {
 }
 
@@ -359,15 +379,33 @@ namespace UE::MeshPaintingCore
 		return Hits;
 	}
 
+	namespace Private
+	{
+		static TArray<FMeshPaintSample> SampleComponentsWithCpuBackend(TConstArrayView<UMeshComponent*> InComponents, const EMeshPaintStrokeTarget InTarget, FMeshPaintBackendParams const& InParams, TConstArrayView<FVector> InLocations, const float InMaxDistance)
+		{
+			// A backend that receives no dabs reads the committed data and modifies nothing. The CPU backend does that without GPU work.
+			const TUniquePtr<IMeshPaintTargetBackend> Backend = CreateCpuBackend(InTarget, InParams);
+			FTargetSet Targets(InComponents);
+			for (FVector const& Location : InLocations)
+			{
+				Targets.BeginInSphere(*Backend, Location, FMath::Max(InMaxDistance, 0.0f));
+			}
+			return Backend->Sample(InLocations, InMaxDistance);
+		}
+	}
+
 	TArray<FMeshPaintSample> SampleComponents(TConstArrayView<UMeshComponent*> InComponents, const EMeshPaintStrokeTarget InTarget, TConstArrayView<FVector> InLocations, const float InMaxDistance, const int32 InLODIndex)
 	{
-		// A backend that receives no dabs reads the committed data and modifies nothing. The CPU backend does that without GPU work.
-		const TUniquePtr<IMeshPaintTargetBackend> Backend = CreateCpuBackend(InTarget, InLODIndex);
-		Private::FTargetSet Targets(InComponents);
-		for (FVector const& Location : InLocations)
-		{
-			Targets.BeginInSphere(*Backend, Location, FMath::Max(InMaxDistance, 0.0f));
-		}
-		return Backend->Sample(InLocations, InMaxDistance);
+		FMeshPaintBackendParams Params;
+		Params.LODIndex = InLODIndex;
+		return Private::SampleComponentsWithCpuBackend(InComponents, InTarget, Params, InLocations, InMaxDistance);
+	}
+
+	TArray<FMeshPaintSample> SampleComponents(TConstArrayView<UMeshComponent*> InComponents, FMeshPaintTextureTarget const& InTextureTarget, TConstArrayView<FVector> InLocations, const float InMaxDistance)
+	{
+		FMeshPaintBackendParams Params;
+		Params.Texture = InTextureTarget.Texture.Get();
+		Params.UVChannel = InTextureTarget.UVChannel;
+		return Private::SampleComponentsWithCpuBackend(InComponents, EMeshPaintStrokeTarget::TextureAsset, Params, InLocations, InMaxDistance);
 	}
 }

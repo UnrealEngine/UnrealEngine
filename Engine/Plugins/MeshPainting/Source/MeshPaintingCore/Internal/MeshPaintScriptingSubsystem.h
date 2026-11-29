@@ -8,6 +8,7 @@
 #include "MeshPaintScriptingSubsystem.generated.h"
 
 class UMeshComponent;
+class UTexture2D;
 
 /**
  * Mesh painting for Python, independent of the mesh paint mode and the editor selection.
@@ -26,7 +27,15 @@ public:
 	 * @return The number of components that received paint.
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "MeshPainting")
-	int32 PaintStroke(const TArray<UMeshComponent*>& Components, EMeshPaintStrokeTarget Target, const FMeshPaintBrush& Brush, const TArray<FMeshPaintDab>& Dabs);
+	MESHPAINTINGCORE_API int32 PaintStroke(const TArray<UMeshComponent*>& Components, EMeshPaintStrokeTarget Target, const FMeshPaintBrush& Brush, const TArray<FMeshPaintDab>& Dabs);
+
+	/**
+	 * Paints the dabs onto a texture asset sampled by the materials of the components, as one undoable transaction.
+	 * Only the mesh sections whose material samples the texture take paint, mapped with UV channel UVChannel.
+	 * @return The number of components that received paint.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "MeshPainting")
+	MESHPAINTINGCORE_API int32 PaintTextureStroke(const TArray<UMeshComponent*>& Components, UTexture2D* Texture, int32 UVChannel, const FMeshPaintBrush& Brush, const TArray<FMeshPaintDab>& Dabs);
 
 	/**
 	 * Traces rays from RayStarts[i] to RayEnds[i] against the paint geometry of the components.
@@ -42,7 +51,17 @@ public:
 	 * @return One sample per location.
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "MeshPainting")
-	TArray<FMeshPaintSample> SamplePaint(const TArray<UMeshComponent*>& Components, EMeshPaintStrokeTarget Target, const TArray<FVector>& Locations, float MaxDistance = 10.0f, int32 LODIndex = 0) const;
+	MESHPAINTINGCORE_API TArray<FMeshPaintSample> SamplePaint(const TArray<UMeshComponent*>& Components, EMeshPaintStrokeTarget Target, const TArray<FVector>& Locations, float MaxDistance = 10.0f, int32 LODIndex = 0) const;
+
+	/**
+	 * Reads a texture asset at the surface point of the components closest to each location.
+	 * Only the mesh sections whose material samples the texture are searched, mapped with UV channel UVChannel.
+	 * A texture that can't be painted, a normal map for example, is refused with a script error and no sample.
+	 * @param MaxDistance	How far from each location to search for a surface.
+	 * @return One sample per location.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "MeshPainting")
+	MESHPAINTINGCORE_API TArray<FMeshPaintSample> SampleTexturePaint(const TArray<UMeshComponent*>& Components, UTexture2D* Texture, int32 UVChannel, const TArray<FVector>& Locations, float MaxDistance = 10.0f) const;
 
 	/**
 	 * Adds a mesh paint texture to the static mesh components that support texture color painting and don't have one, as one undoable transaction.

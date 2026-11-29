@@ -60,6 +60,31 @@ namespace UE::MeshPaintingGpu
 		virtual uint64 GetMemorySize() const override;
 		//~ End IMeshPaintPositionSource Interface.
 
+		/**
+		 * Texels that a triangle covers, but that an earlier triangle covers with another surface point, which wins them. Paint
+		 * only reaches those texels through the earlier surface. Triangles that share an edge don't count.
+		 * Only positions are compared: two surfaces at the same place with opposite normals, like a double sided card with stacked
+		 * UVs, are not counted.
+		 */
+		int32 GetNumOverlappingTexels() const
+		{
+			return NumOverlappingTexels;
+		}
+
+		/**
+		 * True the first time it is called on an atlas with overlapping texels, so the overlap is reported once for the life of
+		 * the atlas, however many strokes use it. Game thread only.
+		 */
+		bool ClaimOverlapWarning()
+		{
+			if (NumOverlappingTexels <= 0 || bOverlapWarned)
+			{
+				return false;
+			}
+			bOverlapWarned = true;
+			return true;
+		}
+
 	private:
 		FIntPoint Size = FIntPoint::ZeroValue;
 		FBox3f LocalBounds = FBox3f(ForceInit);
@@ -68,6 +93,8 @@ namespace UE::MeshPaintingGpu
 		FMeshPaintTileGrid TileGrid;
 		/** The tiles with a reachable texel. */
 		TBitArray<> CoveredTiles;
+		int32 NumOverlappingTexels = 0;
+		bool bOverlapWarned = false;
 		FTextureRHIRef PositionTexture;
 	};
 }

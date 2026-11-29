@@ -9,6 +9,7 @@
 #include "Delegates/IDelegateInstance.h"
 #include "EditorSubsystem.h"
 #include "ImageCore.h"
+#include "Math/Box.h"
 #include "Math/Color.h"
 #include "Math/IntPoint.h"
 #include "Math/IntRect.h"
@@ -31,6 +32,11 @@ class UStaticMeshComponent;
 class UTexture;
 class UTextureRenderTarget2D;
 class UVirtualTextureAdapter;
+
+namespace UE::MeshPaintingCore
+{
+	struct FMeshPaintTextureSections;
+}
 
 namespace UE::MeshPaintingGpu
 {
@@ -59,10 +65,19 @@ namespace UE::MeshPaintingGpu
 		EGammaSpace SourceGammaSpace = EGammaSpace::sRGB;
 		/** Set when the render target holds paint that was dropped. */
 		bool bStale = false;
+		/** The texture is painted as a texture asset, not as a mesh paint texture. Set by the backend in BeginTarget. */
+		bool bTextureAsset = false;
 		/** Number of strokes using it. It is never evicted while this is above zero. */
 		int32 UseCount = 0;
 		/** Number of previews showing it. It is never evicted while this is above zero either. */
 		int32 HoldCount = 0;
+		/**
+		 * The atlases the texture was last painted through, kept while a preview holds it so the budget doesn't evict them and the
+		 * next stroke doesn't bake them again. Plain C++ objects, they need no reporting to the garbage collector.
+		 */
+		TArray<TSharedPtr<FMeshPaintUVAtlas>> HeldAtlases;
+		/** World box of the paint applied since the preview last drew it. Filled by the backend, emptied by the preview. */
+		FBox PreviewWorldBounds = FBox(ForceInit);
 		uint64 LastUse = 0;
 	};
 }
@@ -113,13 +128,28 @@ public:
 	 * Returns the position atlas for the LOD 0 geometry of a component, baking it the first time.
 	 * An atlas baked from a full detail Nanite duplicate is preferred over one baked from the fallback mesh.
 	 * Each gutter width is its own atlas, so switching back to a width that was used before doesn't bake again.
+	 * @param InSections	Bakes only the triangles of these sections. Null, or every section, bakes the whole mesh, which is the
+	 *						atlas mesh paint textures share. Each other section set is its own atlas, an empty one has none.
 	 */
 	TSharedPtr<FMeshPaintUVAtlas> FindOrBakeAtlas(
 		UStaticMeshComponent const* InComponent,
 		IMeshPaintComponentAdapter const& InAdapter,
 		const int32 InUVChannel,
 		const FIntPoint InSize,
-		const int32 InGutterTexels = UE::MeshPaintingCore::GDefaultSeamGutterTexels);
+		const int32 InGutterTexels = UE::MeshPaintingCore::GDefaultSeamGutterTexels,
+		UE::MeshPaintingCore::FMeshPaintTextureSections const* InSections = nullptr);
+
+	/** Number of atlases baked since the editor started. Used by tests. */
+	int32 GetNumAtlasBakes() const
+	{
+		return NumAtlasBakes;
+	}
+
+	/**
+	 * Replaces the atlases a working texture holds. Only atlases still in the cache are kept: one dropped while a stroke painted
+	 * through it, by a mesh rebuild, ReleaseAll or a full detail bake, would stay alive without being counted.
+	 */
+	void HoldAtlases(FGpuWorkingTexture& InOutWorkingTexture, TConstArrayView<TSharedPtr<FMeshPaintUVAtlas>> InAtlases);
 
 	/** Drops the atlases baked from a mesh. Called when the mesh is rebuilt. */
 	void InvalidateMesh(UStaticMesh const* InSourceMesh);
@@ -157,6 +187,8 @@ private:
 		int32 UVChannel = 0;
 		FIntPoint Size = FIntPoint::ZeroValue;
 		int32 GutterTexels = UE::MeshPaintingCore::GDefaultSeamGutterTexels;
+		/** The sections baked, ascending. Empty means every section. */
+		TArray<int32> SectionIndices;
 		bool bFullDetail = false;
 		TSharedPtr<FMeshPaintUVAtlas> Atlas;
 		uint64 LastUse = 0;
@@ -169,6 +201,7 @@ private:
 	TArray<FAtlasEntry> Atlases;
 	TMap<TObjectKey<UStaticMesh>, FDelegateHandle> MeshBuildHandles;
 	uint64 UseCounter = 0;
+	int32 NumAtlasBakes = 0;
 	EPixelFormat WorkingFormatOverrideForTests = PF_Unknown;
 
 	UPROPERTY(Transient)
