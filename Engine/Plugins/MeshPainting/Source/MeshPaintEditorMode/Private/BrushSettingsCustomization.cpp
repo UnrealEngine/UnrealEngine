@@ -19,7 +19,9 @@
 #include "MeshTexturePaintingTool.h"
 #include "IDetailPropertyRow.h"
 #include "MeshPaintStrokeToolBase.h"
+#include "MeshTextureAssetStrokeTool.h"
 #include "MeshTextureStrokeTool.h"
+#include "AssetRegistry/AssetData.h"
 #include "MeshVertexPaintingTool.h"
 #include "ContentBrowserDelegates.h"
 #include "GeometryCollection/GeometryCollectionComponent.h"
@@ -625,25 +627,26 @@ void FTextureColorPaintingSettingsCustomization::CustomizeDetails(IDetailLayoutB
 }
 
 
-TSharedRef<IDetailCustomization> FTextureAssetPaintingSettingsCustomization::MakeInstance()
+/**
+ * Adds the UV channel row and the paint texture row of a texture asset paint tool, for the brush tool and the stroke tool alike.
+ * @param InGetUVChannel			UV channel shown in the row.
+ * @param InSetUVChannel			Writes a UV channel typed in the row. The bool is true when the value is committed.
+ * @param InGetMinMaxUVChannels		X: UV channels every target has. Y: UV channels the target with the most has.
+ */
+static void AddTextureAssetRows(
+	IDetailLayoutBuilder& InOutDetailLayout,
+	IDetailCategoryBuilder& InOutTextureCategory,
+	TSharedRef<IPropertyHandle> const& InUVChannel,
+	TSharedRef<IPropertyHandle> const& InPaintTexture,
+	FOnShouldFilterAsset const& InShouldFilterAsset,
+	TFunction<int32()> InGetUVChannel,
+	TFunction<void(int32, bool)> InSetUVChannel,
+	TFunction<FIntPoint()> InGetMinMaxUVChannels)
 {
-	return MakeShareable(new FTextureAssetPaintingSettingsCustomization);
-}
-
-void FTextureAssetPaintingSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
-{
-	FTexturePaintingSettingsCustomization::CustomizeDetails(DetailLayout);
-
-	IDetailCategoryBuilder& WorldChannelCategory = DetailLayout.EditCategory(TEXT("WorldChannels"));
-	WorldChannelCategory.SetSortOrder(3);
-	IDetailCategoryBuilder& TextureCategory = DetailLayout.EditCategory(TEXT("TexturePainting"));
-	TextureCategory.SetSortOrder(4);
-
-	TSharedRef<IPropertyHandle> UVChannel = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMeshTextureAssetPaintingToolProperties, UVChannel));
-	DetailLayout.EditDefaultProperty(UVChannel)->CustomWidget()
+	InOutDetailLayout.EditDefaultProperty(InUVChannel)->CustomWidget()
 	.NameContent()
 	[
-		UVChannel->CreatePropertyNameWidget()
+		InUVChannel->CreatePropertyNameWidget()
 	]
 	.ValueContent()
 	[
@@ -654,28 +657,22 @@ void FTextureAssetPaintingSettingsCustomization::CustomizeDetails(IDetailLayoutB
 			SNew(SNumericEntryBox<int32>)
 			.Font(IDetailLayoutBuilder::GetDetailFont())
 			.AllowSpin(true)
-			.Value_Lambda([]() -> int32 
-			{ 
-				return UMeshPaintMode::GetTextureAssetToolProperties() ? UMeshPaintMode::GetTextureAssetToolProperties()->UVChannel : 0; 
+			.Value_Lambda([InGetUVChannel]() -> int32
+			{
+				return InGetUVChannel();
 			})
 			.MinValue(0)
-			.MaxValue_Lambda([]() -> int32 
+			.MaxValue_Lambda([InGetMinMaxUVChannels]() -> int32
 			{
-				return FMath::Max(0, GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>()->GetMinMaxUVChannelsToPaint()[1] - 1);
+				return FMath::Max(0, InGetMinMaxUVChannels().Y - 1);
 			})
-			.OnValueChanged(SNumericEntryBox<int32>::FOnValueChanged::CreateLambda([=](int32 Value)
+			.OnValueChanged(SNumericEntryBox<int32>::FOnValueChanged::CreateLambda([InSetUVChannel](int32 Value)
 			{
-				if (UMeshPaintMode::GetTextureAssetToolProperties())
-				{
-					UMeshPaintMode::GetTextureAssetToolProperties()->UVChannel = Value;
-				}
+				InSetUVChannel(Value, false);
 			}))
-			.OnValueCommitted(SNumericEntryBox<int32>::FOnValueCommitted::CreateLambda([](int32 Value, ETextCommit::Type CommitType)
+			.OnValueCommitted(SNumericEntryBox<int32>::FOnValueCommitted::CreateLambda([InSetUVChannel](int32 Value, ETextCommit::Type CommitType)
 			{
-				if (UMeshPaintMode::GetTextureAssetToolProperties())
-				{
-					UMeshPaintMode::GetTextureAssetToolProperties()->UVChannel = Value;
-				}
+				InSetUVChannel(Value, true);
 			}))
 		]
 		+ SHorizontalBox::Slot()
@@ -685,25 +682,24 @@ void FTextureAssetPaintingSettingsCustomization::CustomizeDetails(IDetailLayoutB
 			SNew(SImage)
 			.Image(FCoreStyle::Get().GetBrush("Icons.Warning"))
 			.ColorAndOpacity(FLinearColor::Yellow)
-			.Visibility_Lambda([this]()
+			.Visibility_Lambda([InGetUVChannel, InGetMinMaxUVChannels]()
 			{
-				const int32 UVChannel = UMeshPaintMode::GetTextureAssetToolProperties() ? UMeshPaintMode::GetTextureAssetToolProperties()->UVChannel : 0;
-				const int32 NumSafeUVChannels = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>()->GetMinMaxUVChannelsToPaint()[0];
+				const int32 UVChannel = InGetUVChannel();
+				const int32 NumSafeUVChannels = InGetMinMaxUVChannels().X;
 				const bool bIsSafe = UVChannel < NumSafeUVChannels;
 				return bIsSafe ? EVisibility::Hidden : EVisibility::Visible;
 			})
-			.ToolTipText_Lambda([this]() 
+			.ToolTipText_Lambda([]()
 			{
 				return LOCTEXT("UVChannelWarning", "Some selected components do not support the selected UV channel.\nThey will not receive painting.");
 			})
 		]
 	];
 
-	TSharedRef<IPropertyHandle> TextureProperty = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMeshTextureAssetPaintingToolProperties, PaintTexture));
-	TextureProperty->MarkHiddenByCustomization();
+	InPaintTexture->MarkHiddenByCustomization();
 
 	TSharedPtr<SHorizontalBox> TextureWidget;
-	FDetailWidgetRow& Row = TextureCategory.AddCustomRow(NSLOCTEXT("TexturePaintSetting", "TextureSearchString", "Texture"))
+	InOutTextureCategory.AddCustomRow(NSLOCTEXT("TexturePaintSetting", "TextureSearchString", "Texture"))
 	.NameContent()
 	[
 		SNew(STextBlock)
@@ -721,12 +717,98 @@ void FTextureAssetPaintingSettingsCustomization::CustomizeDetails(IDetailLayoutB
 	TextureWidget->AddSlot()
 	[
 		SNew(SObjectPropertyEntryBox)
-		.PropertyHandle(TextureProperty)
+		.PropertyHandle(InPaintTexture)
 		.AllowedClass(UTexture2D::StaticClass())
-		.OnShouldFilterAsset(FOnShouldFilterAsset::CreateUObject(Cast<UMeshTextureAssetPaintingTool>(UMeshPaintMode::GetMeshPaintMode()->GetToolManager()->GetActiveTool(EToolSide::Left)), &UMeshTextureAssetPaintingTool::ShouldFilterTextureAsset))
+		.OnShouldFilterAsset(InShouldFilterAsset)
 		.DisplayUseSelected(false)
-		.ThumbnailPool(DetailLayout.GetThumbnailPool())
+		.ThumbnailPool(InOutDetailLayout.GetThumbnailPool())
 	];
+}
+
+TSharedRef<IDetailCustomization> FTextureAssetPaintingSettingsCustomization::MakeInstance()
+{
+	return MakeShareable(new FTextureAssetPaintingSettingsCustomization);
+}
+
+void FTextureAssetPaintingSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
+{
+	FTexturePaintingSettingsCustomization::CustomizeDetails(DetailLayout);
+
+	IDetailCategoryBuilder& WorldChannelCategory = DetailLayout.EditCategory(TEXT("WorldChannels"));
+	WorldChannelCategory.SetSortOrder(3);
+	IDetailCategoryBuilder& TextureCategory = DetailLayout.EditCategory(TEXT("TexturePainting"));
+	TextureCategory.SetSortOrder(4);
+
+	TSharedRef<IPropertyHandle> UVChannel = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMeshTextureAssetPaintingToolProperties, UVChannel));
+	TSharedRef<IPropertyHandle> TextureProperty = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMeshTextureAssetPaintingToolProperties, PaintTexture));
+	AddTextureAssetRows(
+		DetailLayout,
+		TextureCategory,
+		UVChannel,
+		TextureProperty,
+		FOnShouldFilterAsset::CreateUObject(Cast<UMeshTextureAssetPaintingTool>(UMeshPaintMode::GetMeshPaintMode()->GetToolManager()->GetActiveTool(EToolSide::Left)), &UMeshTextureAssetPaintingTool::ShouldFilterTextureAsset),
+		[]() -> int32
+		{
+			return UMeshPaintMode::GetTextureAssetToolProperties() ? UMeshPaintMode::GetTextureAssetToolProperties()->UVChannel : 0;
+		},
+		[](int32 Value, bool bInCommitted)
+		{
+			if (UMeshPaintMode::GetTextureAssetToolProperties())
+			{
+				UMeshPaintMode::GetTextureAssetToolProperties()->UVChannel = Value;
+			}
+		},
+		[]() -> FIntPoint
+		{
+			return GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>()->GetMinMaxUVChannelsToPaint();
+		});
+}
+
+TSharedRef<IDetailCustomization> FTextureAssetStrokePaintingSettingsCustomization::MakeInstance()
+{
+	return MakeShareable(new FTextureAssetStrokePaintingSettingsCustomization);
+}
+
+void FTextureAssetStrokePaintingSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
+{
+	// The color, brush and texture painting rows come from the customization of UMeshTextureStrokeToolProperties.
+	IDetailCategoryBuilder& TextureCategory = DetailLayout.EditCategory(TEXT("TexturePainting"));
+
+	// The properties can be shown outside the mode, from a script for example. The rows then filter every asset out.
+	TWeakObjectPtr<UMeshTextureAssetStrokeTool> WeakTool;
+	UMeshPaintMode const* Mode = UMeshPaintMode::GetMeshPaintMode();
+	if (Mode != nullptr && Mode->GetToolManager() != nullptr)
+	{
+		WeakTool = Cast<UMeshTextureAssetStrokeTool>(Mode->GetToolManager()->GetActiveTool(EToolSide::Left));
+	}
+
+	TSharedRef<IPropertyHandle> UVChannel = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMeshTextureAssetStrokeToolProperties, UVChannel));
+	TSharedRef<IPropertyHandle> TextureProperty = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMeshTextureAssetStrokeToolProperties, PaintTexture));
+	AddTextureAssetRows(
+		DetailLayout,
+		TextureCategory,
+		UVChannel,
+		TextureProperty,
+		FOnShouldFilterAsset::CreateLambda([WeakTool](FAssetData const& InAssetData)
+		{
+			UMeshTextureAssetStrokeTool const* Tool = WeakTool.Get();
+			return Tool == nullptr || Tool->ShouldFilterTextureAsset(InAssetData);
+		}),
+		[WeakTool]() -> int32
+		{
+			UMeshTextureAssetStrokeTool const* Tool = WeakTool.Get();
+			return Tool != nullptr ? Tool->GetUVChannel() : 0;
+		},
+		[UVChannel](int32 Value, bool bInCommitted)
+		{
+			// Through the handle, so the change is undoable and the tool hears of it.
+			UVChannel->SetValue(Value, bInCommitted ? EPropertyValueSetFlags::DefaultFlags : EPropertyValueSetFlags::InteractiveChange);
+		},
+		[WeakTool]() -> FIntPoint
+		{
+			UMeshTextureAssetStrokeTool const* Tool = WeakTool.Get();
+			return Tool != nullptr ? Tool->GetMinMaxUVChannels() : FIntPoint::ZeroValue;
+		});
 }
 
 

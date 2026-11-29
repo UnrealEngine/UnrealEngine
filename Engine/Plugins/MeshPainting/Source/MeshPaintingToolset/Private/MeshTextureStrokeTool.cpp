@@ -64,12 +64,12 @@ UInteractiveTool* UMeshTextureStrokeToolBuilder::BuildTool(const FToolBuilderSta
  * Tool
  */
 
-UMeshTextureStrokeTool::UMeshTextureStrokeTool()
+UMeshTextureStrokeToolBase::UMeshTextureStrokeToolBase()
 {
 	PropertyClass = UMeshTextureStrokeToolProperties::StaticClass();
 }
 
-void UMeshTextureStrokeTool::Setup()
+void UMeshTextureStrokeToolBase::Setup()
 {
 	Super::Setup();
 
@@ -79,9 +79,9 @@ void UMeshTextureStrokeTool::Setup()
 	// Outside a drag it is left to the editor.
 	USingleKeyCaptureBehavior* CancelStrokeBehavior = NewObject<USingleKeyCaptureBehavior>(this);
 	CancelStrokeBehavior->Initialize(static_cast<IClickDragBehaviorTarget*>(this), UE::MeshPaintingToolset::Private::CancelStrokeModifier, EKeys::Escape);
-	CancelStrokeBehavior->ModifierCheckFunc = [WeakTool = TWeakObjectPtr<UMeshTextureStrokeTool>(this)](FInputDeviceState const& InInput)
+	CancelStrokeBehavior->ModifierCheckFunc = [WeakTool = TWeakObjectPtr<UMeshTextureStrokeToolBase>(this)](FInputDeviceState const& InInput)
 	{
-		UMeshTextureStrokeTool const* Tool = WeakTool.Get();
+		UMeshTextureStrokeToolBase const* Tool = WeakTool.Get();
 		return Tool != nullptr && Tool->bInDrag;
 	};
 	AddInputBehavior(CancelStrokeBehavior);
@@ -94,12 +94,10 @@ void UMeshTextureStrokeTool::Setup()
 		MeshPaintingSubsystem->Refresh();
 	}
 
-	GetToolManager()->DisplayMessage(
-		LOCTEXT("OnStartTextureStrokeTool", "Paint colors to the Mesh Paint Texture object stored on mesh components. Hold Shift to paint the erase color."),
-		EToolMessageLevel::UserNotification);
+	GetToolManager()->DisplayMessage(GetStartMessage(), EToolMessageLevel::UserNotification);
 }
 
-void UMeshTextureStrokeTool::Shutdown(EToolShutdownType ShutdownType)
+void UMeshTextureStrokeToolBase::Shutdown(EToolShutdownType ShutdownType)
 {
 	// A stroke that is still running belongs to a drag that never ended, so its paint is dropped.
 	CancelStroke();
@@ -118,7 +116,7 @@ void UMeshTextureStrokeTool::Shutdown(EToolShutdownType ShutdownType)
 	Super::Shutdown(ShutdownType);
 }
 
-void UMeshTextureStrokeTool::Render(IToolsContextRenderAPI* RenderAPI)
+void UMeshTextureStrokeToolBase::Render(IToolsContextRenderAPI* RenderAPI)
 {
 	Super::Render(RenderAPI);
 
@@ -128,7 +126,7 @@ void UMeshTextureStrokeTool::Render(IToolsContextRenderAPI* RenderAPI)
 	}
 }
 
-void UMeshTextureStrokeTool::OnTick(float DeltaTime)
+void UMeshTextureStrokeToolBase::OnTick(float DeltaTime)
 {
 	Super::OnTick(DeltaTime);
 
@@ -154,7 +152,7 @@ void UMeshTextureStrokeTool::OnTick(float DeltaTime)
 	Session->Tick();
 }
 
-void UMeshTextureStrokeTool::OnPropertyModified(UObject* PropertySet, FProperty* Property)
+void UMeshTextureStrokeToolBase::OnPropertyModified(UObject* PropertySet, FProperty* Property)
 {
 	Super::OnPropertyModified(PropertySet, Property);
 
@@ -168,7 +166,7 @@ void UMeshTextureStrokeTool::OnPropertyModified(UObject* PropertySet, FProperty*
 	}
 }
 
-FInputRayHit UMeshTextureStrokeTool::CanBeginClickDragSequence(const FInputDeviceRay& PressPos)
+FInputRayHit UMeshTextureStrokeToolBase::CanBeginClickDragSequence(const FInputDeviceRay& PressPos)
 {
 	// Let Ctrl+click reach the level editor so it can toggle selection, including on meshes we can paint.
 	// GetCtrlToggle() is only refreshed by hover, so it is stale if Ctrl was pressed without moving the mouse.
@@ -180,7 +178,7 @@ FInputRayHit UMeshTextureStrokeTool::CanBeginClickDragSequence(const FInputDevic
 	return Super::CanBeginClickDragSequence(PressPos);
 }
 
-void UMeshTextureStrokeTool::OnBeginDrag(const FRay& Ray)
+void UMeshTextureStrokeToolBase::OnBeginDrag(const FRay& Ray)
 {
 	Super::OnBeginDrag(Ray);
 	bInDrag = true;
@@ -203,7 +201,7 @@ void UMeshTextureStrokeTool::OnBeginDrag(const FRay& Ray)
 		Session->SetSeamGutterTexels(StrokeProperties->SeamGutter);
 	}
 
-	Stroke = MakePimpl<FMeshPaintStroke>(Components, EMeshPaintStrokeTarget::MeshPaintTexture, MakeBrush(), LOCTEXT("TextureStrokeTransaction", "Texture Paint"), Session.Get());
+	Stroke = MakeStroke(Components, MakeBrush(), LOCTEXT("TextureStrokeTransaction", "Texture Paint"));
 	DabPlacer.Reset();
 
 	// The press point gets the first dab on the next tick.
@@ -214,7 +212,7 @@ void UMeshTextureStrokeTool::OnBeginDrag(const FRay& Ray)
 	LastHitDistance = 0.0;
 }
 
-void UMeshTextureStrokeTool::OnUpdateDrag(const FRay& Ray)
+void UMeshTextureStrokeToolBase::OnUpdateDrag(const FRay& Ray)
 {
 	// The base class is not called: it traces on every mouse event to move the brush indicator, and the tick does that from the traces of the stroke.
 	if (Stroke.IsValid())
@@ -223,7 +221,7 @@ void UMeshTextureStrokeTool::OnUpdateDrag(const FRay& Ray)
 	}
 }
 
-void UMeshTextureStrokeTool::OnEndDrag(const FRay& Ray)
+void UMeshTextureStrokeToolBase::OnEndDrag(const FRay& Ray)
 {
 	Super::OnEndDrag(Ray);
 	bInDrag = false;
@@ -235,14 +233,14 @@ void UMeshTextureStrokeTool::OnEndDrag(const FRay& Ray)
 	EndStroke();
 }
 
-void UMeshTextureStrokeTool::OnCancelDrag()
+void UMeshTextureStrokeToolBase::OnCancelDrag()
 {
 	Super::OnCancelDrag();
 	bInDrag = false;
 	CancelStroke();
 }
 
-void UMeshTextureStrokeTool::OnUpdateModifierState(int ModifierID, bool bIsOn)
+void UMeshTextureStrokeToolBase::OnUpdateModifierState(int ModifierID, bool bIsOn)
 {
 	if (ModifierID == UE::MeshPaintingToolset::Private::CancelStrokeModifier)
 	{
@@ -256,7 +254,7 @@ void UMeshTextureStrokeTool::OnUpdateModifierState(int ModifierID, bool bIsOn)
 	Super::OnUpdateModifierState(ModifierID, bIsOn);
 }
 
-bool UMeshTextureStrokeTool::HitTest(const FRay& Ray, FHitResult& OutHit)
+bool UMeshTextureStrokeToolBase::HitTest(const FRay& Ray, FHitResult& OutHit)
 {
 	const TArray<FMeshPaintTraceHit> Hits = TraceRays(MakeArrayView(&Ray, 1));
 	bBrushOnSurface = Hits.Num() == 1 && Hits[0].bHit;
@@ -277,7 +275,7 @@ bool UMeshTextureStrokeTool::HitTest(const FRay& Ray, FHitResult& OutHit)
 	return true;
 }
 
-double UMeshTextureStrokeTool::EstimateMaximumTargetDimension()
+double UMeshTextureStrokeToolBase::EstimateMaximumTargetDimension()
 {
 	if (UMeshPaintingSubsystem const* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>())
 	{
@@ -296,12 +294,12 @@ double UMeshTextureStrokeTool::EstimateMaximumTargetDimension()
 	return Super::EstimateMaximumTargetDimension();
 }
 
-bool UMeshTextureStrokeTool::IsMeshAdapterSupported(TSharedPtr<IMeshPaintComponentAdapter> MeshAdapter) const
+bool UMeshTextureStrokeToolBase::IsMeshAdapterSupported(TSharedPtr<IMeshPaintComponentAdapter> MeshAdapter) const
 {
 	return MeshAdapter.IsValid() && MeshAdapter->SupportsTextureColorPaint();
 }
 
-void UMeshTextureStrokeTool::GetModifiedTexturesToSave(TArray<UObject*>& OutTexturesToSave) const
+void UMeshTextureStrokeToolBase::GetModifiedTexturesToSave(TArray<UObject*>& OutTexturesToSave) const
 {
 	// Every modified texture of the selection, as the first generation tool does. A list of what this tool painted would
 	// be lost when the tool restarts, which happens whenever the palette tab is left and entered again.
@@ -315,7 +313,7 @@ void UMeshTextureStrokeTool::GetModifiedTexturesToSave(TArray<UObject*>& OutText
 	}
 }
 
-void UMeshTextureStrokeTool::SwapColors()
+void UMeshTextureStrokeToolBase::SwapColors()
 {
 	if (StrokeProperties == nullptr)
 	{
@@ -326,7 +324,7 @@ void UMeshTextureStrokeTool::SwapColors()
 	Swap(StrokeProperties->PaintColor, StrokeProperties->EraseColor);
 }
 
-void UMeshTextureStrokeTool::FillSelection()
+void UMeshTextureStrokeToolBase::FillSelection()
 {
 	// The stroke of a drag owns the working textures and the open transaction until the drag ends.
 	if (Stroke.IsValid())
@@ -348,15 +346,39 @@ void UMeshTextureStrokeTool::FillSelection()
 	// The fill never samples the alpha, and handing it over would decode it for a spline or instanced mesh.
 	FMeshPaintBrush FillBrush = MakeBrush();
 	FillBrush.Alpha = nullptr;
-	FMeshPaintStroke FillStroke(Components, EMeshPaintStrokeTarget::MeshPaintTexture, FillBrush, LOCTEXT("FillTextureTransaction", "Fill Texture"), Session.Get());
-	FillStroke.Fill();
-	FillStroke.UpdatePreview();
-	FillStroke.End();
+	TPimplPtr<FMeshPaintStroke> FillStroke = MakeStroke(Components, FillBrush, LOCTEXT("FillTextureTransaction", "Fill Texture"));
+	if (!FillStroke.IsValid())
+	{
+		return;
+	}
+
+	FillStroke->Fill();
+	FillStroke->UpdatePreview();
+	FillStroke->End();
 
 	GetToolManager()->PostInvalidation();
 }
 
-void UMeshTextureStrokeTool::RecacheTargets(UMeshPaintingSubsystem& InOutSubsystem)
+TPimplPtr<FMeshPaintStroke> UMeshTextureStrokeToolBase::MakeStroke(TConstArrayView<UMeshComponent*> InComponents, FMeshPaintBrush const& InBrush, FText const& InDescription)
+{
+	return MakePimpl<FMeshPaintStroke>(InComponents, EMeshPaintStrokeTarget::MeshPaintTexture, InBrush, InDescription, Session.Get());
+}
+
+bool UMeshTextureStrokeToolBase::IsTargetComponent(UMeshComponent* InComponent, TSharedPtr<IMeshPaintComponentAdapter> const& InAdapter) const
+{
+	return IsMeshAdapterSupported(InAdapter);
+}
+
+void UMeshTextureStrokeToolBase::OnTargetsRecached()
+{
+}
+
+FText UMeshTextureStrokeToolBase::GetStartMessage() const
+{
+	return LOCTEXT("OnStartTextureStrokeTool", "Paint colors to the Mesh Paint Texture object stored on mesh components. Hold Shift to paint the erase color.");
+}
+
+void UMeshTextureStrokeToolBase::RecacheTargets(UMeshPaintingSubsystem& InOutSubsystem)
 {
 	// Must run before any paint geometry is built, so that it is built from the duplicates.
 	if (NaniteFallbackOverride.IsValid())
@@ -383,7 +405,7 @@ void UMeshTextureStrokeTool::RecacheTargets(UMeshPaintingSubsystem& InOutSubsyst
 	TargetComponents.Reset();
 	for (UMeshComponent* MeshComponent : InOutSubsystem.GetPaintableMeshComponents())
 	{
-		if (IsMeshAdapterSupported(InOutSubsystem.GetAdapterForComponent(MeshComponent)))
+		if (IsTargetComponent(MeshComponent, InOutSubsystem.GetAdapterForComponent(MeshComponent)))
 		{
 			TargetComponents.Add(MeshComponent);
 		}
@@ -400,9 +422,11 @@ void UMeshTextureStrokeTool::RecacheTargets(UMeshPaintingSubsystem& InOutSubsyst
 		Session->SetComponents(GetTargetComponents());
 		Session->InvalidateGeometry();
 	}
+
+	OnTargetsRecached();
 }
 
-TArray<UMeshComponent*> UMeshTextureStrokeTool::GetTargetComponents() const
+TArray<UMeshComponent*> UMeshTextureStrokeToolBase::GetTargetComponents() const
 {
 	TArray<UMeshComponent*> Components;
 	Components.Reserve(TargetComponents.Num());
@@ -416,7 +440,7 @@ TArray<UMeshComponent*> UMeshTextureStrokeTool::GetTargetComponents() const
 	return Components;
 }
 
-FMeshPaintBrush UMeshTextureStrokeTool::MakeBrush() const
+FMeshPaintBrush UMeshTextureStrokeToolBase::MakeBrush() const
 {
 	FMeshPaintBrush Brush;
 	Brush.Radius = BrushProperties->Radius;
@@ -440,13 +464,13 @@ FMeshPaintBrush UMeshTextureStrokeTool::MakeBrush() const
 	return Brush;
 }
 
-double UMeshTextureStrokeTool::GetDabSpacing() const
+double UMeshTextureStrokeToolBase::GetDabSpacing() const
 {
 	const float SpacingFraction = (StrokeProperties != nullptr) ? FMath::Clamp(StrokeProperties->DabSpacing, 0.05f, 2.0f) : 0.25f;
 	return (double)BrushProperties->Radius * SpacingFraction;
 }
 
-TArray<FMeshPaintTraceHit> UMeshTextureStrokeTool::TraceRays(TConstArrayView<FRay> InRays)
+TArray<FMeshPaintTraceHit> UMeshTextureStrokeToolBase::TraceRays(TConstArrayView<FRay> InRays)
 {
 	TArray<FMeshPaintTraceHit> Hits;
 
@@ -473,7 +497,7 @@ TArray<FMeshPaintTraceHit> UMeshTextureStrokeTool::TraceRays(TConstArrayView<FRa
 	return Hits;
 }
 
-void UMeshTextureStrokeTool::TraceTowardRay(FRay const& InNewRay, const double InSpacing, TArray<FMeshPaintTraceHit>& InOutHits)
+void UMeshTextureStrokeToolBase::TraceTowardRay(FRay const& InNewRay, const double InSpacing, TArray<FMeshPaintTraceHit>& InOutHits)
 {
 	// The new ray is traced first: how far its hit is from the last one tells how many rays are needed in between.
 	TArray<FMeshPaintTraceHit> NewHits = TraceRays(MakeArrayView(&InNewRay, 1));
@@ -513,7 +537,7 @@ void UMeshTextureStrokeTool::TraceTowardRay(FRay const& InNewRay, const double I
 	InOutHits.Append(MoveTemp(NewHits));
 }
 
-UE::MeshPaintingToolset::FMeshPaintDabOrientation UMeshTextureStrokeTool::GetDabOrientation() const
+UE::MeshPaintingToolset::FMeshPaintDabOrientation UMeshTextureStrokeToolBase::GetDabOrientation() const
 {
 	UE::MeshPaintingToolset::FMeshPaintDabOrientation Orientation;
 	if (StrokeProperties != nullptr)
@@ -527,7 +551,7 @@ UE::MeshPaintingToolset::FMeshPaintDabOrientation UMeshTextureStrokeTool::GetDab
 	return Orientation;
 }
 
-void UMeshTextureStrokeTool::ApplyPendingInput(const bool bInEndOfStroke)
+void UMeshTextureStrokeToolBase::ApplyPendingInput(const bool bInEndOfStroke)
 {
 	if (!Stroke.IsValid() || (PendingRays.IsEmpty() && !bInEndOfStroke))
 	{
@@ -563,7 +587,7 @@ void UMeshTextureStrokeTool::ApplyPendingInput(const bool bInEndOfStroke)
 	GetToolManager()->PostInvalidation();
 }
 
-void UMeshTextureStrokeTool::EndStroke()
+void UMeshTextureStrokeToolBase::EndStroke()
 {
 	if (!Stroke.IsValid())
 	{
@@ -581,7 +605,7 @@ void UMeshTextureStrokeTool::EndStroke()
 	GetToolManager()->PostInvalidation();
 }
 
-void UMeshTextureStrokeTool::CancelStroke()
+void UMeshTextureStrokeToolBase::CancelStroke()
 {
 	if (!Stroke.IsValid())
 	{
@@ -597,7 +621,7 @@ void UMeshTextureStrokeTool::CancelStroke()
 	GetToolManager()->PostInvalidation();
 }
 
-void UMeshTextureStrokeTool::NotifyIfPaintedWithoutPreview(TConstArrayView<FMeshPaintTraceHit> InHits)
+void UMeshTextureStrokeToolBase::NotifyIfPaintedWithoutPreview(TConstArrayView<FMeshPaintTraceHit> InHits)
 {
 	if (bNotifiedPaintWithoutPreview)
 	{
@@ -618,6 +642,15 @@ void UMeshTextureStrokeTool::NotifyIfPaintedWithoutPreview(TConstArrayView<FMesh
 			return;
 		}
 	}
+}
+
+/*
+ * Mesh paint texture tool
+ */
+
+UMeshTextureStrokeTool::UMeshTextureStrokeTool()
+{
+	PropertyClass = UMeshTextureStrokeToolProperties::StaticClass();
 }
 
 #undef LOCTEXT_NAMESPACE

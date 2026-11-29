@@ -45,6 +45,7 @@
 #include "MeshPaintHelpers.h"
 #include "MeshPaintMode.h"
 #include "MeshPaintVisualize.h"
+#include "MeshTextureAssetStrokeTool.h"
 #include "MeshTexturePaintingTool.h"
 #include "MeshVertexPaintingTool.h"
 #include "InterchangeAssetImportData.h"
@@ -122,11 +123,15 @@ void UMeshPaintModeSubsystem::SetViewportColorMode(EMeshPaintActiveMode ActiveMo
 
 				if (ActiveMode == EMeshPaintActiveMode::Texture)
 				{
-					UMeshTextureAssetPaintingTool const* TextureTool = Cast<UMeshTextureAssetPaintingTool>(ActiveTool);
-					if (TextureTool != nullptr)
+					if (UMeshTextureAssetPaintingTool const* TextureTool = Cast<UMeshTextureAssetPaintingTool>(ActiveTool))
 					{
 						SelectedTexture = TextureTool->GetSelectedPaintTextureWithOverride();
 						UVChannel = TextureTool->GetSelectedUVChannel(nullptr);
+					}
+					else if (UMeshTextureAssetStrokeTool const* TextureAssetStrokeTool = Cast<UMeshTextureAssetStrokeTool>(ActiveTool))
+					{
+						SelectedTexture = TextureAssetStrokeTool->GetPaintTexture();
+						UVChannel = TextureAssetStrokeTool->GetUVChannel();
 					}
 				}
 

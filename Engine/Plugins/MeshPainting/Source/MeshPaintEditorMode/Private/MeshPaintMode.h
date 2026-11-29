@@ -51,11 +51,13 @@ public:
 	static FName MeshPaintMode_TextureColor;
 	static FName MeshPaintMode_TextureColorV2;
 	static FName MeshPaintMode_TextureAsset;
+	static FName MeshPaintMode_TextureAssetV2;
 	static FString VertexColorPaintToolName;
 	static FString VertexWeightPaintToolName;
 	static FString TextureColorPaintToolName;
 	static FString TextureColorV2PaintToolName;
 	static FString TextureAssetPaintToolName;
+	static FString TextureAssetV2PaintToolName;
 
 	/** Returns the instance of ComponentClass found in the current Editor selection */
 	template<typename ComponentClass>

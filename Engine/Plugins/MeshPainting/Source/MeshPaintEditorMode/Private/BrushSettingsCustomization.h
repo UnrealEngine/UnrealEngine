@@ -102,3 +102,16 @@ public:
 	/** IPropertyTypeCustomization interface */
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
 };
+
+/**
+ * Details of the stroke based texture asset paint tool: the UV channel and paint texture rows.
+ * The other rows come from FTextureStrokePaintingSettingsCustomization, registered for the base properties class.
+ */
+class FTextureAssetStrokePaintingSettingsCustomization : public IDetailCustomization
+{
+public:
+	static TSharedRef<IDetailCustomization> MakeInstance();
+
+	/** IDetailCustomization interface */
+	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
+};

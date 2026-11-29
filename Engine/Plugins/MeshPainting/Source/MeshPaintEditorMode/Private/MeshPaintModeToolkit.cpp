@@ -39,6 +39,7 @@ void FMeshPaintModeToolkit::GetToolPaletteNames(TArray<FName>& PaletteNames) con
 	PaletteNames.Add(UMeshPaintMode::MeshPaintMode_TextureColor);
 	PaletteNames.Add(UMeshPaintMode::MeshPaintMode_TextureColorV2);
 	PaletteNames.Add(UMeshPaintMode::MeshPaintMode_TextureAsset);
+	PaletteNames.Add(UMeshPaintMode::MeshPaintMode_TextureAssetV2);
 }
 
 
@@ -64,13 +65,19 @@ FText FMeshPaintModeToolkit::GetToolPaletteDisplayName(FName Palette) const
 	{
 		return LOCTEXT("MeshPaintMode_TextureAsset", "Textures");
 	}
+	if (Palette == UMeshPaintMode::MeshPaintMode_TextureAssetV2)
+	{
+		return LOCTEXT("MeshPaintMode_TextureAssetV2", "Textures V2");
+	}
 	return FText();
 }
 
 void FMeshPaintModeToolkit::BuildToolPalette(FName Palette, FToolBarBuilder& ToolbarBuilder)
 {
 	TWeakObjectPtr<UEdMode> const Mode = GetScriptableEditorMode();
-	if (Palette != UMeshPaintMode::MeshPaintMode_TextureColorV2 || !Mode.IsValid())
+	const bool bTextureColorV2 = Palette == UMeshPaintMode::MeshPaintMode_TextureColorV2;
+	const bool bTextureAssetV2 = Palette == UMeshPaintMode::MeshPaintMode_TextureAssetV2;
+	if ((!bTextureColorV2 && !bTextureAssetV2) || !Mode.IsValid())
 	{
 		FModeToolkit::BuildToolPalette(Palette, ToolbarBuilder);
 		return;
@@ -84,7 +91,9 @@ void FMeshPaintModeToolkit::BuildToolPalette(FName Palette, FToolBarBuilder& Too
 	}
 
 	// The paint button is disabled without a GPU backend, the tooltip says why.
-	TSharedPtr<FUICommandInfo> const PaintCommand = FMeshPaintEditorModeCommands::Get().PaintTextureColorV2;
+	FMeshPaintEditorModeCommands const& Commands = FMeshPaintEditorModeCommands::Get();
+	TSharedPtr<FUICommandInfo> const PaintCommand = bTextureAssetV2 ? Commands.PaintTextureAssetV2 : Commands.PaintTextureColorV2;
+	const EMeshPaintStrokeTarget Target = bTextureAssetV2 ? EMeshPaintStrokeTarget::TextureAsset : EMeshPaintStrokeTarget::MeshPaintTexture;
 	for (TSharedPtr<FUICommandInfo> const& Command : *PaletteCommands)
 	{
 		if (Command != PaintCommand)
@@ -93,9 +102,9 @@ void FMeshPaintModeToolkit::BuildToolPalette(FName Palette, FToolBarBuilder& Too
 			continue;
 		}
 
-		TAttribute<FText> const ToolTip = TAttribute<FText>::CreateLambda([PaintCommand]()
+		TAttribute<FText> const ToolTip = TAttribute<FText>::CreateLambda([PaintCommand, Target]()
 		{
-			if (!UE::MeshPaintingCore::IsRegisteredBackendAvailable(EMeshPaintStrokeTarget::MeshPaintTexture))
+			if (!UE::MeshPaintingCore::IsRegisteredBackendAvailable(Target))
 			{
 				return LOCTEXT("PaintTextureColorV2_NeedsGpu", "Needs a GPU that can run the paint shaders.");
 			}

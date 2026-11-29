@@ -39,6 +39,7 @@ public:
 	TSharedPtr<FUICommandInfo> PaintTextureColor;
 	TSharedPtr<FUICommandInfo> PaintTextureColorV2;
 	TSharedPtr<FUICommandInfo> PaintTextureAsset;
+	TSharedPtr<FUICommandInfo> PaintTextureAssetV2;
 
 	TSharedPtr<FUICommandInfo> SwapColor;
 	TSharedPtr<FUICommandInfo> FillVertex;

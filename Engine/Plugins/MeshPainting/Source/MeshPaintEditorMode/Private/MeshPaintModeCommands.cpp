@@ -51,6 +51,16 @@ void FMeshPaintEditorModeCommands::RegisterCommands()
 		EUserInterfaceActionType::ToggleButton,
 		FInputChord());
 	UI_COMMAND(PaintTextureAsset, "Paint", "Paint texture assets used by the mesh material", EUserInterfaceActionType::ToggleButton, FInputChord());
+	// Made by hand like PaintTextureColorV2, it shares the Textures icon.
+	FUICommandInfo::MakeCommandInfo(
+		AsShared(),
+		PaintTextureAssetV2,
+		TEXT("PaintTextureAssetV2"),
+		LOCTEXT("PaintTextureAssetV2", "Paint"),
+		LOCTEXT("PaintTextureAssetV2_ToolTip", "Paint texture assets used by the mesh material with strokes that show while they are painted"),
+		FSlateIcon(GetStyleSetName(), "MeshPaint.PaintTextureAsset"),
+		EUserInterfaceActionType::ToggleButton,
+		FInputChord());
 	UI_COMMAND(SwapColor, "Swap", "Switches the foreground and background colors used for painting", EUserInterfaceActionType::Button, FInputChord(EKeys::X));
 	UI_COMMAND(FillVertex, "Fill", "Fills the selected meshes with the paint color", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(FillTexture, "Fill", "Fills the selected textures with the paint color", EUserInterfaceActionType::Button, FInputChord());
@@ -104,6 +114,11 @@ void FMeshPaintEditorModeCommands::RegisterCommands()
 		PaintTextureAsset, SwapColor, FillTexture, SaveTexture
 	};
 	Commands.Add(UMeshPaintMode::MeshPaintMode_TextureAsset, TextureAssetCommands);
+
+	TArray<TSharedPtr<FUICommandInfo>> TextureAssetV2Commands = {
+		PaintTextureAssetV2, SwapColor, FillTexture, SaveTexture
+	};
+	Commands.Add(UMeshPaintMode::MeshPaintMode_TextureAssetV2, TextureAssetV2Commands);
 }
 
 #undef LOCTEXT_NAMESPACE
