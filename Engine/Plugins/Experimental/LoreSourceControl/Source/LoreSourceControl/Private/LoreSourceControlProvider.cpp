@@ -267,6 +267,9 @@ void FLoreSourceControlProvider::Close()
 	// Wait until all changes on personal branch are backed up.
 	WaitUntilBackedUp();
 
+	// Wait until the results of all completed commands are returned.
+	WaitUntilResultsReturned();
+
 	FLoreSourceControlModule::Get().GetCheckoutStatusCache().Destroy(/*LoreRepositoryRoot=*/FString());
 	FLoreSourceControlModule::Get().GetClientInfo().Reset();
 
@@ -800,6 +803,7 @@ void FLoreSourceControlProvider::Tick()
 
 	TickTasks();
 	TickInternal();
+	TickResults();
 
 	if (!bLoreProjectFound)
 	{
@@ -1124,14 +1128,14 @@ void FLoreSourceControlProvider::TickInternal()
 				}
 			}
 
-			// Command might want to automatically return their results
+			// Command might want to automatically return their results.
+			// Tick returns them at an appropriate moment.
 			if (Command.bAutoReturnResults)
 			{
-				Command.ReturnResults();
+				CompletedQueue.Add(&Command);
 			}
-
 			// Commands that are left in the array during a tick need to be deleted
-			if (Command.bAutoDelete)
+			else if (Command.bAutoDelete)
 			{
 				// Only delete commands that are not running 'synchronously'
 				delete &Command;
@@ -1147,6 +1151,23 @@ void FLoreSourceControlProvider::TickInternal()
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FLoreSourceControlProvider::Tick::BroadcastStateUpdate);
 		OnSourceControlStateChanged.Broadcast();
+	}
+}
+
+void FLoreSourceControlProvider::TickResults()
+{
+	check(IsInGameThread());
+
+	// Completion delegates can issue synchronous commands, which fill the completed queue again.
+	TArray<FLoreSourceControlCommand*> Commands = MoveTemp(CompletedQueue);
+	for (FLoreSourceControlCommand* Command : Commands)
+	{
+		Command->ReturnResults();
+
+		if (Command->bAutoDelete)
+		{
+			delete Command;
+		}
 	}
 }
 
@@ -1457,7 +1478,7 @@ ECommandResult::Type FLoreSourceControlProvider::ExecuteSynchronousCommand(FLore
 	}
 
 	// Tick the command queue now that the progress dialog is cleaned up.
-	// This will also return results for any asynchronous operations that happened to be in the queue and have completed.
+	// This will also process any asynchronous operations that happened to be in the queue and have completed, deferring their results to the next tick.
 	// Only wait until the synchronous operation is no longer in the queue - don't wait on long running asynchronous operations.
 	while (CommandQueue.Contains(&InCommand))
 	{
@@ -1670,6 +1691,18 @@ void FLoreSourceControlProvider::WaitUntilBackedUp()
 	WaitUntilIdle();
 }
 
+void FLoreSourceControlProvider::WaitUntilResultsReturned()
+{
+	check(IsInGameThread());
+
+	// Completion delegates can issue new commands, whose results are left in the completed queue again.
+	while (CompletedQueue.Num() > 0)
+	{
+		TickResults();
+		WaitUntilIdle();
+	}
+}
+
 void FLoreSourceControlProvider::WaitUntilIdle()
 {
 	using namespace LoreSourceControlProgress;
@@ -1709,7 +1742,7 @@ void FLoreSourceControlProvider::WaitUntilIdle()
 		ProgressDialog.Reset();
 
 		// Tick the command queue now that the progress dialog is cleaned up.
-		// This will clear up the CommandQueue and start returning results for the asynchronous operations that happened to be in the queue.
+		// This will clear up the CommandQueue, deferring the results of the asynchronous operations that happened to be in the queue to the next tick.
 		while (CommandQueue.Num() > 0)
 		{
 			TickTasks();

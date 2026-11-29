@@ -139,6 +139,9 @@ private:
 	/** Wait until all changes on personal branch are backed up */
 	void WaitUntilBackedUp();
 
+	/** Wait until the results of all completed commands are returned */
+	void WaitUntilResultsReturned();
+
 	/** Wait until all commands have finished executing */
 	void WaitUntilIdle();
 
@@ -153,6 +156,9 @@ private:
 
 	/** Ticks internal progress */
 	void TickInternal();
+
+	/** Ticks the returns of completed command results */
+	void TickResults();
 
 	/** Update SourceControlCvars necessary for Lore */
 	void UpdateCVars(const bool bInIsLore);
@@ -206,6 +212,9 @@ private:
 
 	/** Queue for commands given by the main thread */
 	TArray<FLoreSourceControlCommand*> CommandQueue;
+
+	/** Queue for completed commands, whose results are not returned yet */
+	TArray<FLoreSourceControlCommand*> CompletedQueue;
 
 	/** For notifying when the source control states in the cache have changed */
 	FSourceControlStateChanged OnSourceControlStateChanged;
