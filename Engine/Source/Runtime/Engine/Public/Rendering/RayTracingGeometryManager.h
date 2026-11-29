@@ -66,11 +66,6 @@ public:
 	ENGINE_API bool IsGeometryGroupReferenced(RayTracing::FGeometryGroupHandle GeometryGroup) const;
 #endif
 
-	ENGINE_API virtual bool IsGeometryVisible(RayTracing::FGeometryHandle GeometryHandle) const override;
-	ENGINE_API virtual void AddVisibleGeometry(RayTracing::FGeometryHandle GeometryHandle) override;
-	ENGINE_API void ResetVisibleGeometries(); // TODO: Temp - is it needed?
-	int32 GetNumVisibleGeometries() const { return VisibleGeometryHandles.Num(); }
-
 	ENGINE_API static bool IsCompactionEnabled();
 
 #if WITH_DEV_AUTOMATION_TESTS || WITH_EDITOR
@@ -362,9 +357,6 @@ private:
 	// Total size of the BLASes currently being streamed.
 	// Used to keep track of how much TotalResidentSize will increase when the requests complete.
 	int64 TotalStreamingSize = 0;
-
-	// Feedback
-	TSet<RayTracing::FGeometryHandle> VisibleGeometryHandles;
 
 	bool bRenderedFrame = false;
 

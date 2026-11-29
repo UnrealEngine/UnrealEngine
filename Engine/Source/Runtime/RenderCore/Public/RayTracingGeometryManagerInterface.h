@@ -66,9 +66,6 @@ public:
 	virtual void Update(FRHICommandList& RHICmdList) = 0;
 	virtual void Tick(FRHICommandList& RHICmdList) = 0;
 
-	virtual bool IsGeometryVisible(RayTracing::FGeometryHandle GeometryHandle) const = 0;
-	virtual void AddVisibleGeometry(RayTracing::FGeometryHandle GeometryHandle) = 0;
-
 protected:
 
 	static uint32 GetHandleVersion(const RayTracing::FGeometryManagerHandle& Handle)

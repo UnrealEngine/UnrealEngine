@@ -830,7 +830,7 @@ void FRayTracingDynamicGeometryUpdateManager::AddDispatchCommands(
 	}
 }
 
-void FRayTracingDynamicGeometryUpdateManager::ClassifyRequests(bool bUseTracingFeedback, bool bVertexBufferRequired)
+void FRayTracingDynamicGeometryUpdateManager::ClassifyRequests(const TSet<RayTracing::FGeometryHandle>* VisibleGeometries, bool bVertexBufferRequired)
 {
 	const uint32 MaxUpdatePrimitivesPerFrame = uint32(CVarRTDynGeomMaxUpdatePrimitivesPerFrame.GetValueOnRenderThread());
 	const uint32 MaxForceBuildPrimitivesPerFrame = uint32(CVarRTDynGeomForceBuildMaxUpdatePrimitivesPerFrame.GetValueOnRenderThread());
@@ -905,7 +905,7 @@ void FRayTracingDynamicGeometryUpdateManager::ClassifyRequests(bool bUseTracingF
 		{
 			UpdateRequest.bSkipped = true;
 		}
-		else if (bUseTracingFeedback && !GRayTracingGeometryManager->IsGeometryVisible(RayTracingGeometry->GetGeometryHandle()))
+		else if (VisibleGeometries && !VisibleGeometries->Contains(RayTracingGeometry->GetGeometryHandle()))
 		{
 			UpdateRequest.bSkipped = true;
 			bSkippedByFeedback = true;
@@ -1037,7 +1037,7 @@ void FRayTracingDynamicGeometryUpdateManager::ClassifyRequests(bool bUseTracingF
 
 	INC_DWORD_STAT_BY(STAT_RayTracingDynamicUpdatePrimitives, NumUpdatedPrimitives);
 
-	if (bUseTracingFeedback)
+	if (VisibleGeometries)
 	{
 		INC_DWORD_STAT_BY(STAT_RayTracingDynamicFeedbackSkippedPrimitives, NumFeedbackSkippedPrimitives);
 		CSV_CUSTOM_STAT(RayTracing, DynamicGeometryFeedbackSkippedPrimitives, int32(NumFeedbackSkippedPrimitives), ECsvCustomStatOp::Accumulate);
@@ -1282,7 +1282,7 @@ void FRayTracingDynamicGeometryUpdateManager::AddRequestsToBuildList(FRDGBuilder
 	INC_DWORD_STAT_BY(STAT_RayTracingDynamicBuildPrimitives, NumBuildPrimitives);
 }
 
-void FRayTracingDynamicGeometryUpdateManager::ScheduleUpdates(FRDGBuilder& GraphBuilder, bool bUseTracingFeedback, bool bInRecordDebugUpdateOutcomes)
+void FRayTracingDynamicGeometryUpdateManager::ScheduleUpdates(FRDGBuilder& GraphBuilder, const TSet<RayTracing::FGeometryHandle>* VisibleGeometries, bool bInRecordDebugUpdateOutcomes)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRayTracingDynamicGeometryUpdateManager::ScheduleUpdates);
 
@@ -1310,7 +1310,7 @@ void FRayTracingDynamicGeometryUpdateManager::ScheduleUpdates(FRDGBuilder& Graph
 		}
 	}
 
-	ClassifyRequests(bUseTracingFeedback, bVertexBufferRequired);
+	ClassifyRequests(VisibleGeometries, bVertexBufferRequired);
 
 	if (bVertexBufferRequired)
 	{

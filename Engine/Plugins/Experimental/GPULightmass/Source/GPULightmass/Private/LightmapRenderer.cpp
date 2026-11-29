@@ -1114,7 +1114,7 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 								StaticMeshInstanceRenderStates.Elements.Num() + InstanceGroupRenderStates.Elements.Num() + LandscapeIndex
 							);
 							
-							DynamicGeometryUpdateManager.ScheduleUpdates(GraphBuilder, /*bUseTracingFeedback*/ false);
+							DynamicGeometryUpdateManager.ScheduleUpdates(GraphBuilder, /*VisibleGeometries*/ nullptr);
 
 							FRDGBufferRef DynamicGeometryScratchBuffer;
 							DynamicGeometryUpdateManager.AddDynamicGeometryUpdatePass(

@@ -1038,10 +1038,6 @@ bool FDeferredShadingSceneRenderer::DispatchRayTracingWorldUpdates(FRDGBuilder& 
 				ScreenMessageWriter.DrawLine(Message, 10, FColor::Orange);
 			});
 	}
-	else
-	{
-		((FRayTracingGeometryManager*)GRayTracingGeometryManager)->ResetVisibleGeometries();
-	}
 
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, RayTracingScene, "RayTracingScene");

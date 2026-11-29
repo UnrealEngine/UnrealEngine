@@ -2236,10 +2236,15 @@ void RayTracingDebug::DisplayTracingFeedback(const FRayTracingFeedbackStatus& Fe
 		static const FText Message = NSLOCTEXT("Renderer", "RayTracingDebugVizFeedbackDisabled", "Ray tracing feedback is disabled (r.RayTracing.Scene.UseTracingFeedback).");
 		Writer.DrawLine(Message);
 	}
+	else if (!FeedbackStatus.bHasResults)
+	{
+		static const FText Message = NSLOCTEXT("Renderer", "RayTracingDebugVizFeedbackNoResults", "Feedback set: no readback yet, so feedback skips no dynamic refit.");
+		Writer.DrawLine(Message, 10, FColor::White);
+	}
 	else
 	{
-		Writer.DrawLine(FText::FromString(FString::Printf(TEXT("Feedback set: %d geometries when this renderer scheduled the scene's dynamic updates%s"),
-			FeedbackStatus.NumVisibleGeometries, FeedbackStatus.bFrozen ? TEXT(" (frozen)") : TEXT(""))), 10, FColor::White);
+		Writer.DrawLine(FText::FromString(FString::Printf(TEXT("Feedback set: %d geometries, replaced %llu frames before this renderer scheduled the scene's dynamic updates%s"),
+			FeedbackStatus.NumVisibleGeometries, FeedbackStatus.Age, FeedbackStatus.bFrozen ? TEXT(" (frozen)") : TEXT(""))), 10, FColor::White);
 
 		if (FeedbackStatus.NumVisibleGeometries == 0)
 		{

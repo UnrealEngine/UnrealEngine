@@ -6,7 +6,9 @@
 
 #if RHI_RAYTRACING
 
+#include "Containers/Set.h"
 #include "Misc/Optional.h"
+#include "RayTracingGeometryManagerTypes.h"
 #include "RHI.h"
 #include "RHIUtilities.h"
 #include "RenderGraphDefinitions.h"
@@ -85,8 +87,11 @@ public:
 	/** Starts an update batch and returns the current shared buffer generation ID which is used for validation. */
 	RENDERER_API int64 BeginUpdate();
 
-	/** bRecordDebugUpdateOutcomes: record why each skipped request was skipped, for FindDebugUpdateOutcome. */
-	RENDERER_API void ScheduleUpdates(FRDGBuilder& GraphBuilder, bool bUseTracingFeedback, bool bRecordDebugUpdateOutcomes = false);
+	/**
+	 * VisibleGeometries: when not null, updates of geometries missing from the set are skipped (ray tracing feedback). Builds are never skipped.
+	 * bRecordDebugUpdateOutcomes: record why each skipped request was skipped, for FindDebugUpdateOutcome.
+	 */
+	RENDERER_API void ScheduleUpdates(FRDGBuilder& GraphBuilder, const TSet<RayTracing::FGeometryHandle>* VisibleGeometries, bool bRecordDebugUpdateOutcomes = false);
 
 	enum class EDebugUpdateOutcome : uint8
 	{
@@ -167,7 +172,7 @@ private:
 
 	void EndUpdate();
 
-	void ClassifyRequests(bool bUseTracingFeedback, bool bVertexBufferRequired);
+	void ClassifyRequests(const TSet<RayTracing::FGeometryHandle>* VisibleGeometries, bool bVertexBufferRequired);
 	void AddRequestsToBuildList(FRDGBuilder& GraphBuilder);
 
 	void AddDispatchCommands(

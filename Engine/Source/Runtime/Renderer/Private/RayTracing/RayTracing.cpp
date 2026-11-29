@@ -2471,8 +2471,9 @@ namespace RayTracing
 			DynamicGeometryUpdateManager->SetGatheredPrimitives(GatheredPrimitives);
 		}
 
+		RayTracingScene.ProcessFeedbackReadbacks();
 		RayTracingScene.CaptureTracingFeedbackStatus();
-		DynamicGeometryUpdateManager->ScheduleUpdates(GraphBuilder, RayTracingScene.IsRayTracingFeedbackEnabled(), /*bRecordDebugUpdateOutcomes*/ RayTracingScene.IsInstanceDebugDataEnabled());
+		DynamicGeometryUpdateManager->ScheduleUpdates(GraphBuilder, RayTracingScene.GetVisibleGeometries(), /*bRecordDebugUpdateOutcomes*/ RayTracingScene.IsInstanceDebugDataEnabled());
 
 		// AddDynamicInstancesToRayTracingScene depends on these tasks because it derives each instance's mask and flags from the ray tracing mesh commands they build.
 		// TODO: Could potentially move this off the render thread

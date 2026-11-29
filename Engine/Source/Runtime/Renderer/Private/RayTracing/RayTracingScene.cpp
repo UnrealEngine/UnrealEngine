@@ -99,6 +99,7 @@ bool CanUseRayTracingFeedback(EShaderPlatform ShaderPlatform)
 
 bool IsRayTracingFeedbackEnabled(const FSceneViewFamily& ViewFamily)
 {
+	// Ray traced overlays (path tracer, debug view modes) don't mark hits, so feedback would skip updates of geometry they trace.
 	return !HasRayTracedOverlay(ViewFamily) && CanUseRayTracingFeedback(ViewFamily.GetShaderPlatform());
 }
 
@@ -208,6 +209,7 @@ UE_RAYTRACING_SCENE_DECLARE_DWORD_STAT(51, PersistentInstanceGroups,        "Per
 UE_RAYTRACING_SCENE_DECLARE_FLOAT_STAT(52, PersistentLaneUtilization,       "   Lane Utilization (%)");
 
 UE_RAYTRACING_SCENE_DECLARE_DWORD_STAT(60, FeedbackVisibleGeometries,       "Feedback Visible Geometries");
+UE_RAYTRACING_SCENE_DECLARE_DWORD_STAT(61, FeedbackAge,                     "   Age (Frames)");
 
 #undef UE_RAYTRACING_SCENE_DECLARE_DWORD_STAT
 #undef UE_RAYTRACING_SCENE_DECLARE_FLOAT_STAT
@@ -249,6 +251,7 @@ namespace UE::RayTracingScene::Private
 		uint64 InstanceUploadBytes = 0;
 
 		uint64 NumFeedbackVisibleGeometries = 0;
+		uint64 MaxFeedbackAge = 0;
 	};
 
 	static FFrameStats GFrameStats;
@@ -315,6 +318,7 @@ namespace UE::RayTracingScene::Private
 		UE_RAYTRACING_SCENE_SET_FLOAT_STAT(52, PersistentLaneUtilization, NumPersistentThreads > 0 ? 100.0 * double(Stats.NumPersistentTLASInstances) / double(NumPersistentThreads) : 0.0);
 
 		UE_RAYTRACING_SCENE_SET_DWORD_STAT(60, FeedbackVisibleGeometries, Stats.NumFeedbackVisibleGeometries);
+		UE_RAYTRACING_SCENE_SET_DWORD_STAT(61, FeedbackAge, Stats.MaxFeedbackAge);
 
 		GFrameStats = {};
 		++GStatsFrame;
@@ -470,12 +474,13 @@ void FRayTracingScene::SubmitStats(const RayTracing::FGatherStats& GatherStats)
 	{
 		Stats.NumGeometryTableSlots += GeometryTable.GetNumSlots();
 		Stats.NumUsedGeometryTableSlots += GeometryTable.GetNumLiveSlots();
-	}
 
-	// Every renderer captures its own snapshot of the process-wide set, so take the max over all of them, not only the scene's first renderer.
-	if (TracingFeedbackStatus.bEnabled)
-	{
-		Stats.NumFeedbackVisibleGeometries = FMath::Max(Stats.NumFeedbackVisibleGeometries, uint64(TracingFeedbackStatus.NumVisibleGeometries));
+		// The set is per scene, so it's counted once per scene, from the status of the scene's first renderer this frame.
+		if (TracingFeedbackStatus.bEnabled)
+		{
+			Stats.NumFeedbackVisibleGeometries += TracingFeedbackStatus.NumVisibleGeometries;
+			Stats.MaxFeedbackAge = FMath::Max(Stats.MaxFeedbackAge, TracingFeedbackStatus.Age);
+		}
 	}
 
 	for (const FLayer& Layer : Layers)
@@ -1234,49 +1239,6 @@ void FRayTracingScene::FinishTracingFeedback(FRDGBuilder& GraphBuilder, ERDGPass
 		}
 	}
 
-	// process ready results
-	const bool bFrozen = IsTracingFeedbackFrozen();
-
-	while (FeedbackReadbackNumPending > 0)
-	{
-		uint32 ReadbackIndex = (FeedbackReadbackWriteIndex + MaxReadbackBuffers - FeedbackReadbackNumPending) % MaxReadbackBuffers;
-		FRHIGPUBufferReadback* GeometryHandleReadbackBuffer = FeedbackReadback[ReadbackIndex].GeometryHandleReadbackBuffer;
-		FRHIGPUBufferReadback* GeometryCountReadbackBuffer = FeedbackReadback[ReadbackIndex].GeometryCountReadbackBuffer;
-
-		if (GeometryHandleReadbackBuffer->IsReady() && GeometryCountReadbackBuffer->IsReady())
-		{
-			FeedbackReadbackNumPending--;
-
-			// A frozen set still drains the ready readbacks, so the ring keeps cycling, but adds nothing from them.
-			if (!bFrozen)
-			{
-				const uint32* GeometryCountPtr = (const uint32*)GeometryCountReadbackBuffer->Lock(sizeof(uint32));
-				const uint32 GeometryCount = GeometryCountPtr[0];
-				GeometryCountReadbackBuffer->Unlock();
-
-				const uint32* GeometryHandlesPtr = (const uint32*)GeometryHandleReadbackBuffer->Lock(sizeof(uint32) * GeometryCount);
-
-				for (uint32 Index = 0; Index < GeometryCount; Index++)
-				{
-					const RayTracing::FGeometryHandle GeometryHandle = RayTracing::FGeometryHandle(GeometryHandlesPtr[Index]);
-					if (ensure(!GeometryHandle.IsNull()))
-					{
-						GRayTracingGeometryManager->AddVisibleGeometry(GeometryHandle);
-					}
-				}
-
-				GeometryHandleReadbackBuffer->Unlock();
-			}
-
-			GeometryHandleReadbackBuffer->ResetReady();
-			GeometryCountReadbackBuffer->ResetReady();
-		}
-		else
-		{
-			break;
-		}
-	}
-
 	if (FeedbackReadbackNumPending < MaxReadbackBuffers)
 	{
 		// copy feedback to readback buffer
@@ -1300,6 +1262,71 @@ void FRayTracingScene::FinishTracingFeedback(FRDGBuilder& GraphBuilder, ERDGPass
 	}
 }
 
+void FRayTracingScene::ProcessFeedbackReadbacks()
+{
+	// Readbacks are still consumed while frozen, so the ring keeps moving. Without results there's nothing to freeze yet.
+	const bool bFrozen = bHasVisibleGeometries && IsTracingFeedbackFrozen();
+	bool bReceivedResults = false;
+
+	while (FeedbackReadbackNumPending > 0)
+	{
+		uint32 ReadbackIndex = (FeedbackReadbackWriteIndex + MaxReadbackBuffers - FeedbackReadbackNumPending) % MaxReadbackBuffers;
+		FRHIGPUBufferReadback* GeometryHandleReadbackBuffer = FeedbackReadback[ReadbackIndex].GeometryHandleReadbackBuffer;
+		FRHIGPUBufferReadback* GeometryCountReadbackBuffer = FeedbackReadback[ReadbackIndex].GeometryCountReadbackBuffer;
+
+		if (GeometryHandleReadbackBuffer->IsReady() && GeometryCountReadbackBuffer->IsReady())
+		{
+			FeedbackReadbackNumPending--;
+
+			// A frozen set still drains the ready readbacks, so the ring keeps cycling, but adds nothing from them.
+			if (!bFrozen)
+			{
+				// Several readbacks can complete at once; their union replaces the previous results.
+				if (!bReceivedResults)
+				{
+					VisibleGeometries.Reset();
+					VisibleGeometriesFrame = GFrameCounterRenderThread;
+					bHasVisibleGeometries = true;
+					bReceivedResults = true;
+				}
+
+				const uint32* GeometryCountPtr = (const uint32*)GeometryCountReadbackBuffer->Lock(sizeof(uint32));
+				const uint32 GeometryCount = GeometryCountPtr[0];
+				GeometryCountReadbackBuffer->Unlock();
+
+				const uint32* GeometryHandlesPtr = (const uint32*)GeometryHandleReadbackBuffer->Lock(sizeof(uint32) * GeometryCount);
+
+				for (uint32 Index = 0; Index < GeometryCount; Index++)
+				{
+					const RayTracing::FGeometryHandle GeometryHandle = RayTracing::FGeometryHandle(GeometryHandlesPtr[Index]);
+					if (ensure(!GeometryHandle.IsNull()))
+					{
+						VisibleGeometries.Add(GeometryHandle);
+					}
+				}
+
+				GeometryHandleReadbackBuffer->Unlock();
+			}
+
+			GeometryHandleReadbackBuffer->ResetReady();
+			GeometryCountReadbackBuffer->ResetReady();
+		}
+		else
+		{
+			break;
+		}
+	}
+}
+
+void FRayTracingScene::ResetVisibleGeometries()
+{
+	if (!IsTracingFeedbackFrozen())
+	{
+		VisibleGeometries.Empty();
+		bHasVisibleGeometries = false;
+	}
+}
+
 bool FRayTracingScene::IsTracingFeedbackFrozen()
 {
 	return CVarRayTracingSceneTracingFeedbackFreeze.GetValueOnAnyThread();
@@ -1311,9 +1338,11 @@ void FRayTracingScene::CaptureTracingFeedbackStatus()
 	TracingFeedbackStatus.bEnabled = bTracingFeedbackEnabled;
 	TracingFeedbackStatus.bFrozen = IsTracingFeedbackFrozen();
 
-	if (bTracingFeedbackEnabled)
+	if (bTracingFeedbackEnabled && bHasVisibleGeometries)
 	{
-		TracingFeedbackStatus.NumVisibleGeometries = static_cast<const FRayTracingGeometryManager*>(GRayTracingGeometryManager)->GetNumVisibleGeometries();
+		TracingFeedbackStatus.bHasResults = true;
+		TracingFeedbackStatus.NumVisibleGeometries = VisibleGeometries.Num();
+		TracingFeedbackStatus.Age = GFrameCounterRenderThread - VisibleGeometriesFrame;
 	}
 }
 
@@ -1897,6 +1926,8 @@ bool FRayTracingScene::SetTracingFeedbackEnabled(bool bInEnabled)
 
 	if (bChanged)
 	{
+		ResetVisibleGeometries();
+
 		const uint8 NumLayers = uint8(ERayTracingSceneLayer::NUM);
 
 		if (bTracingFeedbackEnabled)
@@ -1975,6 +2006,8 @@ void FRayTracingScene::ReleaseFeedbackReadbackBuffers()
 
 	FeedbackReadbackWriteIndex = 0;
 	FeedbackReadbackNumPending = 0;
+
+	ResetVisibleGeometries();
 }
 
 #endif // RHI_RAYTRACING

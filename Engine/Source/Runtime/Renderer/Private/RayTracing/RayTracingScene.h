@@ -51,7 +51,9 @@ enum class ERayTracingSceneLayer : uint8
 struct FRayTracingFeedbackStatus
 {
 	int32 NumVisibleGeometries = 0;
+	uint64 Age = 0;
 	bool bEnabled = false;
+	bool bHasResults = false;
 	bool bFrozen = false;
 };
 
@@ -183,6 +185,16 @@ public:
 	bool IsInstanceDebugDataEnabled() const { return bInstanceDebugDataEnabled; }
 
 	static bool IsTracingFeedbackFrozen();
+
+	// Dynamic geometries hit by rays according to the latest completed feedback readback of this scene.
+	// Returns null when feedback is disabled or no readback has completed yet, in which case no dynamic update may be skipped.
+	const TSet<RayTracing::FGeometryHandle>* GetVisibleGeometries() const
+	{
+		return (bTracingFeedbackEnabled && bHasVisibleGeometries) ? &VisibleGeometries : nullptr;
+	}
+
+	// Consumes the completed feedback readbacks. Call right before GetVisibleGeometries() is used, to pick up readbacks that completed since PostRender().
+	void ProcessFeedbackReadbacks();
 
 	// Records the feedback state for the debug view and stats. Call where the dynamic geometry updates are scheduled.
 	void CaptureTracingFeedbackStatus();
@@ -423,6 +435,13 @@ private:
 	uint32 FeedbackReadbackNumPending = 0;
 
 	FRayTracingFeedbackStatus TracingFeedbackStatus;
+
+	// Replaced only when a feedback readback completes, so frames without a completed readback keep using the previous results.
+	TSet<RayTracing::FGeometryHandle> VisibleGeometries;
+	uint64 VisibleGeometriesFrame = 0;
+	bool bHasVisibleGeometries = false;
+
+	void ResetVisibleGeometries();
 
 	struct FStatsReadbackView
 	{
