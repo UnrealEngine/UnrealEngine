@@ -63,6 +63,14 @@ namespace UE::MeshPaintingCore
 		}
 	}
 
+	void FMeshPaintSession::ReleasePaintTexture(UTexture const* InTexture)
+	{
+		for (TPair<FName, TUniquePtr<IMeshPaintSessionState>> const& State : States)
+		{
+			State.Value->OnPaintTextureReleased(InTexture);
+		}
+	}
+
 	Private::FAdapterCache& FMeshPaintSession::GetAdapterCache()
 	{
 		return AdapterCache;

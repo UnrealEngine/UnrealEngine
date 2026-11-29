@@ -3,15 +3,27 @@
 #include "MeshPaintPreview.h"
 
 #include "Components/MeshComponent.h"
+#include "Components/RuntimeVirtualTextureComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Containers/Set.h"
 #include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "Engine/World.h"
+#include "IMeshPaintComponentAdapter.h"
+#include "MaterialShared.h"
+#include "Math/Box.h"
 #include "Math/Box2D.h"
+#include "Math/BoxSphereBounds.h"
 #include "MeshPaintGpuSubsystem.h"
 #include "MeshPaintGpuUtils.h"
 #include "MeshPaintPositionSource.h"
+#include "Materials/MaterialInterface.h"
+#include "Misc/Optional.h"
+#include "Misc/ScopeExit.h"
+#include "ObjectCacheContext.h"
+#include "RHIGlobals.h"
 #include "UObject/Package.h"
+#include "UObject/UObjectIterator.h"
 #include "VT/VirtualTextureAdapter.h"
 #include "VT/VirtualTextureBuildSettings.h"
 #include "RenderCooker/TextureBuildData.h"
@@ -63,14 +75,146 @@ namespace UE::MeshPaintingGpu
 				return StaticMeshComponent != nullptr && StaticMeshComponent->MeshPaintTextureOverride != InPreviewTexture;
 			}
 
-			virtual bool IsForComponent(UMeshComponent const* InComponent) const override
+			virtual bool BindsObject(UObject const* InObject) const override
 			{
-				return Component.Get() == InComponent;
+				return Component.Get() == InObject;
 			}
 
 		private:
 			TWeakObjectPtr<UMeshComponent> Component;
 			TWeakObjectPtr<UTexture> AppliedTexture;
+		};
+
+		/** Shows a preview texture on every material that samples the paint texture, through the global texture override. */
+		class FMeshPaintMaterialBinding final : public IMeshPaintPreviewBinding
+		{
+		public:
+			/** @param InSession  The session of the preview, which outlives it. Its first live component gives the feature level at each Apply. */
+			FMeshPaintMaterialBinding(UTexture* InPaintTexture, UE::MeshPaintingCore::FMeshPaintSession const& InSession)
+				: PaintTexture(InPaintTexture)
+				, Session(InSession)
+			{
+				Override.Emplace();
+			}
+
+			/**
+			 * While the session has no live component the materials show the paint texture, and NeedsReapply stays true, so a later
+			 * tick tries again. Instances that hold the paint texture as a parameter value are skipped, they show the stroke once it
+			 * is committed.
+			 */
+			virtual void Apply(UTexture* InPreviewTexture) override
+			{
+				// The old override comes down first, whatever follows. The materials hold it as a raw pointer, and the old preview
+				// texture is not kept alive once it is replaced. The global override state also counts each registration, and an
+				// override registered twice by one requester outlives its destructor.
+				Remove();
+				// A null override would clear the mesh paint texture override of the component as well.
+				if (InPreviewTexture == nullptr)
+				{
+					return;
+				}
+				UTexture* Texture = PaintTexture.Get();
+				UMeshComponent* FeatureLevelSource = FindFeatureLevelSource();
+				if (Texture == nullptr || FeatureLevelSource == nullptr)
+				{
+					return;
+				}
+				{
+					FMaterialUpdateContext MaterialUpdateContext;
+					Override->ApplyOrRemoveTextureOverride(FeatureLevelSource, Texture, InPreviewTexture, MaterialUpdateContext,
+						UE::MeshPaintingToolset::FDefaultTextureOverride::EMaterialFilter::SkipInstancesHoldingSourceTexture);
+				}
+				AppliedTexture = InPreviewTexture;
+
+				if (!bCheckedShown)
+				{
+					bCheckedShown = true;
+					if (!IsShownOnAnyMaterial(Texture, InPreviewTexture, FeatureLevelSource->GetWorld()->GetFeatureLevel()))
+					{
+						UE_LOGF(LogMeshPaintGpu, Warning, "The stroke on %ls shows when it is committed: its materials take the texture from a material instance parameter, which the live preview can't replace yet.", *GetPathNameSafe(Texture));
+					}
+				}
+			}
+
+			virtual void Remove() override
+			{
+				// The destructor of the override takes down exactly what it registered. Applying a null override instead would
+				// also clear the mesh paint texture override of the component, which a mesh paint texture preview may own.
+				Override.Reset();
+				Override.Emplace();
+				AppliedTexture.Reset();
+			}
+
+			virtual bool IsStillValid(UTexture const* InPaintTexture) const override
+			{
+				return PaintTexture.IsValid();
+			}
+
+			virtual bool NeedsReapply(UTexture const* InPreviewTexture) const override
+			{
+				return AppliedTexture.Get() != InPreviewTexture;
+			}
+
+			virtual bool BindsObject(UObject const* InObject) const override
+			{
+				return PaintTexture.Get() == InObject;
+			}
+
+		private:
+			UMeshComponent* FindFeatureLevelSource() const
+			{
+				for (UMeshComponent* Component : Session.GetComponents())
+				{
+					if (Component->GetWorld() != nullptr)
+					{
+						return Component;
+					}
+				}
+				return nullptr;
+			}
+
+			/**
+			 * True if a material that samples the paint texture shows the preview texture, as the game thread evaluates its texture
+			 * parameters with their transient overrides. The global override matches a material's texture slots by their default
+			 * texture, so a material that takes the texture from an instance parameter shows none.
+			 */
+			static bool IsShownOnAnyMaterial(UTexture* InPaintTexture, UTexture const* InPreviewTexture, const ERHIFeatureLevel::Type InFeatureLevel)
+			{
+				const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform_Checked(InFeatureLevel);
+				FObjectCacheContextScope ObjectCacheScope;
+				for (UMaterialInterface* Material : ObjectCacheScope.GetContext().GetMaterialsAffectedByTexture(InPaintTexture))
+				{
+					FMaterialResource const* Resource = Material->GetMaterialResource(ShaderPlatform);
+					if (Resource == nullptr)
+					{
+						continue;
+					}
+					FUniformExpressionSet const& UniformExpressions = Resource->GetUniformExpressions();
+					for (int32 TypeIndex = 0; TypeIndex < NumMaterialTextureParameterTypes; ++TypeIndex)
+					{
+						const EMaterialTextureParameterType Type = (EMaterialTextureParameterType)TypeIndex;
+						const int32 NumParameters = Resource->GetUniformTextureExpressions(Type).Num();
+						for (int32 ParameterIndex = 0; ParameterIndex < NumParameters; ++ParameterIndex)
+						{
+							UTexture* Value = nullptr;
+							UniformExpressions.GetGameThreadTextureValue(Type, ParameterIndex, Material, *Resource, Value, /*bAllowOverride*/ true);
+							if (Value == InPreviewTexture)
+							{
+								return true;
+							}
+						}
+					}
+				}
+				return false;
+			}
+
+			TWeakObjectPtr<UTexture> PaintTexture;
+			UE::MeshPaintingCore::FMeshPaintSession const& Session;
+			TWeakObjectPtr<UTexture> AppliedTexture;
+			/** The check that the preview shows anywhere runs once, at the first Apply that registers. */
+			bool bCheckedShown = false;
+			/** Its address is its identity in the global override state, so it is never moved, only reset and emplaced again. */
+			TOptional<UE::MeshPaintingToolset::FDefaultTextureOverride> Override;
 		};
 	}
 
@@ -151,10 +295,23 @@ namespace UE::MeshPaintingGpu
 		UE_LOGF(LogMeshPaintGpu, Verbose, "Preview of %ls through %ls.", *GetPathNameSafe(PaintTexture), (InOutPreview.WorkingTexture->PreviewAdapter != nullptr) ? TEXT("a virtual texture adapter") : TEXT("its render target"));
 	}
 
-	void FMeshPaintPreviewState::BindComponents(FPreview& InOutPreview)
+	void FMeshPaintPreviewState::UpdateBindings(FPreview& InOutPreview)
 	{
 		UTexture* PaintTexture = InOutPreview.PaintTexture.Get();
 		UTexture* PreviewTexture = GetPreviewTexture(InOutPreview);
+
+		// The override of a texture asset is global, so one binding shows it on every material, in the session or not.
+		if (InOutPreview.bTextureAsset)
+		{
+			if (!InOutPreview.Bindings.IsEmpty() || PaintTexture == nullptr || Session.GetComponents().IsEmpty())
+			{
+				return;
+			}
+			TUniquePtr<IMeshPaintPreviewBinding>& Binding = InOutPreview.Bindings.Emplace_GetRef(MakeUnique<Private::FMeshPaintMaterialBinding>(PaintTexture, Session));
+			Binding->Apply(PreviewTexture);
+			return;
+		}
+
 		// Every component of the session that shows the texture, not only the ones a dab reached: a shared texture would
 		// otherwise look painted on some components and not on others until the stroke ends.
 		for (UMeshComponent* Component : Session.GetComponents())
@@ -165,7 +322,7 @@ namespace UE::MeshPaintingGpu
 			}
 			const bool bAlreadyBound = InOutPreview.Bindings.ContainsByPredicate([Component](TUniquePtr<IMeshPaintPreviewBinding> const& InBinding)
 			{
-				return InBinding->IsForComponent(Component);
+				return InBinding->BindsObject(Component);
 			});
 			if (bAlreadyBound)
 			{
@@ -188,6 +345,9 @@ namespace UE::MeshPaintingGpu
 		if (UMeshPaintGpuSubsystem::Get() != nullptr && --Preview.WorkingTexture->HoldCount == 0)
 		{
 			Preview.WorkingTexture->PreviewAdapter = nullptr;
+			// The atlases were only held for the preview, and the bounds only gathered for it.
+			Preview.WorkingTexture->HeldAtlases.Reset();
+			Preview.WorkingTexture->PreviewWorldBounds = FBox(ForceInit);
 		}
 		Previews.RemoveAt(InPreviewIndex);
 		UpdatePlaceholderTexture();
@@ -257,7 +417,11 @@ namespace UE::MeshPaintingGpu
 
 	void FMeshPaintPreviewState::UpdatePlaceholderTexture()
 	{
-		const bool bNeedsPlaceholder = !Previews.IsEmpty();
+		// Only a mesh paint texture is sampled through the shared mesh paint virtual texture space.
+		const bool bNeedsPlaceholder = Previews.ContainsByPredicate([](FPreview const& InPreview)
+		{
+			return !InPreview.bTextureAsset;
+		});
 		if (bNeedsPlaceholder == bHoldsPlaceholder)
 		{
 			return;
@@ -293,14 +457,23 @@ namespace UE::MeshPaintingGpu
 			Preview = &Previews.AddDefaulted_GetRef();
 			Preview->PaintTexture = PaintTexture;
 			Preview->WorkingTexture = &InOutWorkingTexture;
+			Preview->bTextureAsset = InOutWorkingTexture.bTextureAsset;
 			++InOutWorkingTexture.HoldCount;
 			UpdatePlaceholderTexture();
 			CreatePreviewTexture(*Preview);
 			Preview->ShownSourceId = InOutWorkingTexture.SourceId;
 		}
 
-		BindComponents(*Preview);
+		// Materials may have changed since the last stroke, as V1 finds at the start of each stroke.
+		if (!Preview->bShownInStroke)
+		{
+			Preview->bShownInStroke = true;
+			UpdateWritesToRuntimeVirtualTexture(*Preview);
+		}
+
+		UpdateBindings(*Preview);
 		FlushTiles(*Preview, InTiles);
+		InvalidateRuntimeVirtualTextures(*Preview);
 	}
 
 	void FMeshPaintPreviewState::Refresh(FGpuWorkingTexture const& InWorkingTexture, TBitArray<> const& InTiles)
@@ -308,6 +481,9 @@ namespace UE::MeshPaintingGpu
 		if (FPreview* Preview = FindPreview(InWorkingTexture.Texture.Get()))
 		{
 			FlushTiles(*Preview, InTiles);
+			InvalidateRuntimeVirtualTextures(*Preview);
+			// Called when a stroke ends, the next Show starts another one.
+			Preview->bShownInStroke = false;
 			// A commit gives the texture a new source id, and these tiles are all that changed with it.
 			Preview->ShownSourceId = InWorkingTexture.SourceId;
 		}
@@ -333,6 +509,10 @@ namespace UE::MeshPaintingGpu
 
 			// While a stroke paints the texture, the working copy is the stroke's. It is brought in line when the stroke ends.
 			const bool bInUseByStroke = Preview.WorkingTexture->UseCount > 0;
+			if (!bInUseByStroke)
+			{
+				Preview.bShownInStroke = false;
+			}
 
 			// The paint texture changed behind the session's back: an undo, a paste, another tool.
 			if (!bInUseByStroke && (Preview.WorkingTexture->bStale || PaintTexture->GetPartial<FTextureBuildData>().Source.GetId() != Preview.WorkingTexture->SourceId))
@@ -354,6 +534,7 @@ namespace UE::MeshPaintingGpu
 			if (!bInUseByStroke && Preview.WorkingTexture->SourceId != Preview.ShownSourceId)
 			{
 				FlushAll(Preview);
+				InvalidateRuntimeVirtualTextures(Preview);
 				Preview.ShownSourceId = Preview.WorkingTexture->SourceId;
 			}
 
@@ -381,13 +562,112 @@ namespace UE::MeshPaintingGpu
 					Binding.Apply(PreviewTexture);
 				}
 			}
-			BindComponents(Preview);
+			UpdateBindings(Preview);
+		}
+	}
+
+	void FMeshPaintPreviewState::OnPaintTextureReleased(UTexture const* InTexture)
+	{
+		// A null texture would match the previews whose texture is gone.
+		if (InTexture == nullptr)
+		{
+			return;
+		}
+		const int32 PreviewIndex = Previews.IndexOfByPredicate([InTexture](FPreview const& InPreview)
+		{
+			return InPreview.PaintTexture.Get() == InTexture;
+		});
+		if (PreviewIndex == INDEX_NONE)
+		{
+			return;
+		}
+		// A stroke still paints the texture and shows through the preview until it ends.
+		if (Previews[PreviewIndex].WorkingTexture->UseCount > 0)
+		{
+			return;
+		}
+		RemovePreview(PreviewIndex);
+	}
+
+	void FMeshPaintPreviewState::InvalidateRuntimeVirtualTextures(FPreview const& InPreview)
+	{
+		FBox& PreviewWorldBounds = InPreview.WorkingTexture->PreviewWorldBounds;
+		ON_SCOPE_EXIT
+		{
+			PreviewWorldBounds = FBox(ForceInit);
+		};
+		if (!InPreview.bWritesToRuntimeVirtualTexture)
+		{
+			return;
+		}
+
+		// Without bounds from the backend, as for a commit or a change made behind the session's back, the whole session is redrawn.
+		FBox Bounds = PreviewWorldBounds;
+		if (!Bounds.IsValid)
+		{
+			for (UMeshComponent const* Component : Session.GetComponents())
+			{
+				Bounds += Component->Bounds.GetBox();
+			}
+		}
+		if (!Bounds.IsValid)
+		{
+			return;
+		}
+
+		// Runtime virtual textures of other worlds, such as a play in editor world, don't show the painted components.
+		TSet<UWorld const*, DefaultKeyFuncs<UWorld const*>, TInlineSetAllocator<2>> Worlds;
+		for (UMeshComponent const* Component : Session.GetComponents())
+		{
+			Worlds.Add(Component->GetWorld());
+		}
+
+		const FBoxSphereBounds WorldBounds(Bounds);
+		LastRuntimeVirtualTextureUpdate.WorldBounds = Bounds;
+		LastRuntimeVirtualTextureUpdate.Components.Reset();
+		for (TObjectIterator<URuntimeVirtualTextureComponent> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
+		{
+			if (Worlds.Contains(It->GetWorld()))
+			{
+				It->Invalidate(WorldBounds, EVTInvalidatePriority::High);
+				LastRuntimeVirtualTextureUpdate.Components.Add(*It);
+			}
+		}
+		++NumRuntimeVirtualTextureUpdates;
+	}
+
+	void FMeshPaintPreviewState::UpdateWritesToRuntimeVirtualTexture(FPreview& InOutPreview)
+	{
+		InOutPreview.bWritesToRuntimeVirtualTexture = false;
+		UTexture* PaintTexture = InOutPreview.PaintTexture.Get();
+		if (!InOutPreview.bTextureAsset || PaintTexture == nullptr)
+		{
+			return;
+		}
+		FObjectCacheContextScope ObjectCacheScope;
+		for (UMaterialInterface* Material : ObjectCacheScope.GetContext().GetMaterialsAffectedByTexture(PaintTexture))
+		{
+			if (Material->WritesToRuntimeVirtualTexture())
+			{
+				InOutPreview.bWritesToRuntimeVirtualTexture = true;
+				return;
+			}
 		}
 	}
 
 	int32 FMeshPaintPreviewState::GetNumPreviews() const
 	{
 		return Previews.Num();
+	}
+
+	int32 FMeshPaintPreviewState::GetNumRuntimeVirtualTextureUpdates() const
+	{
+		return NumRuntimeVirtualTextureUpdates;
+	}
+
+	FMeshPaintPreviewState::FRuntimeVirtualTextureUpdate const& FMeshPaintPreviewState::GetLastRuntimeVirtualTextureUpdate() const
+	{
+		return LastRuntimeVirtualTextureUpdate;
 	}
 
 	UTexture* FMeshPaintPreviewState::GetPlaceholderTexture() const

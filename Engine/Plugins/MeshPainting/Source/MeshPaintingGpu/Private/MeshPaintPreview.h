@@ -6,6 +6,7 @@
 #include "Containers/BitArray.h"
 #include "CoreTypes.h"
 #include "Engine/Texture.h"
+#include "Math/Box.h"
 #include "MeshPaintSession.h"
 #include "Misc/Guid.h"
 #include "Templates/UniquePtr.h"
@@ -14,6 +15,7 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 
 class UMeshComponent;
+class URuntimeVirtualTextureComponent;
 class UTextureRenderTarget2D;
 
 namespace UE::MeshPaintingGpu
@@ -22,7 +24,7 @@ namespace UE::MeshPaintingGpu
 
 	/**
 	 * How a preview texture reaches the renderer in place of the texture being painted.
-	 * A mesh paint texture is bound per component. A texture that materials sample will be bound per material.
+	 * A mesh paint texture is bound per component. A texture asset is bound on every material that samples it.
 	 */
 	class IMeshPaintPreviewBinding
 	{
@@ -38,8 +40,8 @@ namespace UE::MeshPaintingGpu
 		/** True if something else removed or replaced what Apply set. */
 		virtual bool NeedsReapply(UTexture const* InPreviewTexture) const = 0;
 
-		/** True if this binding is the one for a component. */
-		virtual bool IsForComponent(UMeshComponent const* InComponent) const = 0;
+		/** True if this binding is the one for an object: a component, or the paint texture for a binding that is not per component. */
+		virtual bool BindsObject(UObject const* InObject) const = 0;
 	};
 
 	/**
@@ -50,6 +52,13 @@ namespace UE::MeshPaintingGpu
 	{
 	public:
 		static const FName StateName;
+
+		/** What one invalidation of runtime virtual textures sent. Used by tests. */
+		struct FRuntimeVirtualTextureUpdate
+		{
+			FBox WorldBounds = FBox(ForceInit);
+			TArray<TWeakObjectPtr<URuntimeVirtualTextureComponent>> Components;
+		};
 
 		/** The preview state of a session, added to it the first time. */
 		static FMeshPaintPreviewState& FindOrAdd(UE::MeshPaintingCore::FMeshPaintSession& InOutSession);
@@ -65,9 +74,16 @@ namespace UE::MeshPaintingGpu
 
 		//~ Begin IMeshPaintSessionState Interface.
 		virtual void Tick() override;
+		virtual void OnPaintTextureReleased(UTexture const* InTexture) override;
 		//~ End IMeshPaintSessionState Interface.
 
 		int32 GetNumPreviews() const;
+
+		/** Number of times a preview change invalidated runtime virtual textures. Used by tests. */
+		int32 GetNumRuntimeVirtualTextureUpdates() const;
+
+		/** The last invalidation of runtime virtual textures. Used by tests. */
+		FRuntimeVirtualTextureUpdate const& GetLastRuntimeVirtualTextureUpdate() const;
 
 		/** The texture that keeps the mesh paint virtual texture space bound while previews exist. Null when there are none. */
 		UTexture* GetPlaceholderTexture() const;
@@ -82,20 +98,32 @@ namespace UE::MeshPaintingGpu
 			TArray<TUniquePtr<IMeshPaintPreviewBinding>> Bindings;
 			/** Source id of the working texture when the whole preview was last drawn. */
 			FGuid ShownSourceId;
+			/** A texture asset preview, bound on the materials, not per component. Copied from the working texture when the preview is made. */
+			bool bTextureAsset = false;
+			/** A material that samples the texture asset writes to a runtime virtual texture, which a preview change has to invalidate. Found again at the first Show of each stroke. */
+			bool bWritesToRuntimeVirtualTexture = false;
+			/** Set by the first Show of a stroke, cleared once no stroke uses the working texture. */
+			bool bShownInStroke = false;
 		};
 
 		FPreview* FindPreview(UTexture const* InPaintTexture);
 		UTexture* GetPreviewTexture(FPreview const& InPreview) const;
 		void CreatePreviewTexture(FPreview& InOutPreview);
-		void BindComponents(FPreview& InOutPreview);
+		void UpdateBindings(FPreview& InOutPreview);
 		void RemovePreview(const int32 InPreviewIndex);
 		void FlushTiles(FPreview const& InPreview, TBitArray<> const& InTiles) const;
 		void FlushAll(FPreview const& InPreview) const;
 		void UpdatePlaceholderTexture();
+		/** Invalidates runtime virtual textures where the preview changed, if its materials write to one, and empties the bounds of the change. */
+		void InvalidateRuntimeVirtualTextures(FPreview const& InPreview);
+		/** Finds again whether a material that samples a texture asset writes to a runtime virtual texture. */
+		void UpdateWritesToRuntimeVirtualTexture(FPreview& InOutPreview);
 
 		UE::MeshPaintingCore::FMeshPaintSession& Session;
 		TArray<FPreview> Previews;
-		/** True while this state counts on the placeholder texture of the GPU subsystem, which is while it has previews. */
+		int32 NumRuntimeVirtualTextureUpdates = 0;
+		FRuntimeVirtualTextureUpdate LastRuntimeVirtualTextureUpdate;
+		/** True while this state counts on the placeholder texture of the GPU subsystem, which is while it has mesh paint texture previews. */
 		bool bHoldsPlaceholder = false;
 	};
 }

@@ -18,6 +18,7 @@
 #define UE_API MESHPAINTINGCORE_API
 
 class UMeshComponent;
+class UTexture;
 class UTexture2D;
 
 namespace UE::MeshPaintingCore
@@ -35,6 +36,11 @@ namespace UE::MeshPaintingCore
 
 		/** The paint geometry of the session's components may have changed. */
 		virtual void OnGeometryInvalidated()
+		{
+		}
+
+		/** The caller stopped painting a texture: let go of what is kept for it. */
+		virtual void OnPaintTextureReleased(UTexture const* InTexture)
 		{
 		}
 	};
@@ -65,6 +71,12 @@ namespace UE::MeshPaintingCore
 
 		/** Call when paint geometry may have changed: a mesh was rebuilt, components were replaced, the geometry source was switched. */
 		UE_API void InvalidateGeometry();
+
+		/**
+		 * Tells the backends the caller stopped painting a texture, so its preview and what the preview holds are released.
+		 * A release while a stroke uses the texture is ignored, not deferred, so release it after the stroke ends.
+		 */
+		UE_API void ReleasePaintTexture(UTexture const* InTexture);
 
 		/** Paint adapters shared by the strokes and queries of the session. Building one copies the mesh and builds a BVH. */
 		UE_API Private::FAdapterCache& GetAdapterCache();
