@@ -93,6 +93,11 @@ namespace Metasound
 		return DeliveredTable != nullptr && NumSamples > 0;
 	}
 
+	bool FAudioBuffer::IsAbsent() const
+	{
+		return IsUnwrittenBuffer() || GetView().IsEmpty();
+	}
+
 	FAudioBuffer::FAudioBuffer(const FAudioBuffer& InOther)
 	{
 		*this = InOther;

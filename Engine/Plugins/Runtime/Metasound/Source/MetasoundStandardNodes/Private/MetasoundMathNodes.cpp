@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Algo/AllOf.h"
 #include "Algo/AnyOf.h"
 #include "CoreMinimal.h"
 #include "DSP/BufferVectorOperations.h"
@@ -806,6 +807,13 @@ namespace Metasound
 				return;
 			}
 
+			// With every operand absent, the result is too.
+			if (InPrimaryOperand->IsAbsent() && Algo::AllOf(InAdditionalOperands, [](const FAudioBufferReadRef& InOperand) { return InOperand->IsAbsent(); }))
+			{
+				OutResult->Zero();
+				return;
+			}
+
 			const TArrayView<const float> PrimaryDataView = InPrimaryOperand->GetViewOrSilence();
 			const TArrayView<float> OutDataView = OutResult->GetOrCreateView();
 			const int32 NumSamples = PrimaryDataView.Num();
@@ -1002,6 +1010,13 @@ namespace Metasound
 				return;
 			}
 
+			// With every operand absent, the result is too.
+			if (InPrimaryOperand->IsAbsent() && Algo::AllOf(InAdditionalOperands, [](const FAudioBufferReadRef& InOperand) { return InOperand->IsAbsent(); }))
+			{
+				OutResult->Zero();
+				return;
+			}
+
 			const TArrayView<const float> PrimaryDataView = InPrimaryOperand->GetViewOrSilence();
 			const TArrayView<float> OutDataView = OutResult->GetOrCreateView();
 			const int32 NumSamples = PrimaryDataView.Num();
@@ -1137,8 +1152,8 @@ namespace Metasound
 			}
 
 			// A product with silence is silence.
-			const bool bAnyOperandAbsent = InPrimaryOperand->GetView().IsEmpty()
-				|| Algo::AnyOf(InAdditionalOperands, [](const FAudioBufferReadRef& InOperand) { return InOperand->GetView().IsEmpty(); });
+			const bool bAnyOperandAbsent = InPrimaryOperand->IsAbsent()
+				|| Algo::AnyOf(InAdditionalOperands, [](const FAudioBufferReadRef& InOperand) { return InOperand->IsAbsent(); });
 			if (bAnyOperandAbsent)
 			{
 				OutResult->Zero();
@@ -1292,9 +1307,11 @@ namespace Metasound
 				TargetGain *= FMath::Clamp(*Operand, MinGain, MaxGain);
 			}
 
-			// Nothing in, or silent now and last block: the sweep already left the output absent, and no fade is owed.
-			if (InPrimaryOperand->GetView().IsEmpty() || (TargetGain == 0.0f && InInstanceData.LastGain == 0.0f))
+			// Nothing in, or silent now and last block, and no fade is owed. Released rather than left, because a row
+			// kept past the block would repeat the last one.
+			if (InPrimaryOperand->IsAbsent() || (TargetGain == 0.0f && InInstanceData.LastGain == 0.0f))
 			{
+				OutResult->Zero();
 				InInstanceData.LastGain = TargetGain;
 				return;
 			}

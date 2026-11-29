@@ -96,7 +96,7 @@ namespace Metasound::Test::AbsentInputs
 			{ TEXT("DynamicFilterSidechain"), DynamicFilterClass(),       "Sidechain",  "Audio", "Audio" },
 			{ TEXT("SwitchAndRamp"),          SwitchAndRampClass(),       "In Audio",   "Out Audio", NAME_None, NAME_None, true, false },
 			{ TEXT("Abs"),                    AbsAudioClass(),            "Input",      "Value",     NAME_None, NAME_None, true, false, false },
-			{ TEXT("Crossfade"),              CrossfadeAudioClass(),      "In 0",       "Out",       NAME_None, NAME_None, true, false },
+			{ TEXT("Crossfade"),              CrossfadeAudioClass(),      "In 0",       "Out",       NAME_None, NAME_None, true, false, false },
 			{ TEXT("BandSplitter"),           BandSplitterMonoClass(),    "In",         "Band 0 Out", NAME_None, NAME_None, true, false },
 		};
 

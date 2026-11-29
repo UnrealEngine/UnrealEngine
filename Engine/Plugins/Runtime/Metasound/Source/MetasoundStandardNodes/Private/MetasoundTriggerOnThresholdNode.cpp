@@ -110,7 +110,8 @@ namespace Metasound
 		template <typename PREDICATE>
 		static void Generate(const PREDICATE& ValueTester, const FAudioBuffer& Input, const float& Threshold, float& LastSample, FTriggerWriteRef& Out)
 		{
-			const TArrayView<const float> InputBuffer = Input.GetView();
+			// An absent input is silence crossing the threshold too, not a block to skip.
+			const TArrayView<const float> InputBuffer = Input.GetViewOrSilence();
 			const int32 NumFrames = InputBuffer.Num();
 			const float* InputBufferPtr = InputBuffer.GetData();
 
@@ -134,7 +135,7 @@ namespace Metasound
 
 		static void GenerateAbs(const FAudioBuffer& Input, const float& Threshold, bool& bTriggered, FTriggerWriteRef& Out)
 		{
-			const TArrayView<const float> InputBuffer = Input.GetView();
+			const TArrayView<const float> InputBuffer = Input.GetViewOrSilence();
 			const int32 NumFrames = InputBuffer.Num();
 			const float* InputBufferPtr = InputBuffer.GetData();
 			const float ThresholdSqr = Threshold * Threshold;

@@ -210,7 +210,8 @@ namespace Metasound::Experimental
 
 			if constexpr (bIsAudio)
 			{
-				const TArrayView<const float> FrameValues = ValueInput->GetView();
+				// An absent input is silence crossing the threshold too, not a block to skip.
+				const TArrayView<const float> FrameValues = ValueInput->GetViewOrSilence();
 				for (int32 Frame = 0; Frame < FrameValues.Num(); ++Frame)
 				{
 					if (!InPassesThreshold(LastValue, Threshold) && InPassesThreshold(FrameValues[Frame], Threshold))
@@ -256,7 +257,7 @@ namespace Metasound::Experimental
 
 			if constexpr (bIsAudio)
 			{
-				const TArrayView<const float> FrameValues = ValueInput->GetView();
+				const TArrayView<const float> FrameValues = ValueInput->GetViewOrSilence();
 				for (int32 Frame = 0; Frame < FrameValues.Num(); ++Frame)
 				{
 					TestValue(FrameValues[Frame], Frame);

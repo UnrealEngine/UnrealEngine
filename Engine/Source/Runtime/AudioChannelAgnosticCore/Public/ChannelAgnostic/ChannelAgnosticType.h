@@ -95,6 +95,21 @@ namespace Audio
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		UE_API void Zero();
 
+		// Every channel released or never written, so a node reading it can leave its own output absent.
+		UE_EXPERIMENTAL(6.0,"AudioChannelAgnosticCore is experimental and in flux")
+		[[nodiscard]]
+		bool IsFullyAbsent() const
+		{
+			for (int32 Index = 0; Index < NumChannelsPrivate; ++Index)
+			{
+				if (Table != nullptr && ChannelHandles.IsValidIndex(Index) && !Table->GetView(ChannelHandles[Index]).IsEmpty())
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
 		
 	protected:
 		[[nodiscard]] const FAudioBufferHandle& GetChannelHandle(const int32 InChannelIndex) const

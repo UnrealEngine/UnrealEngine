@@ -130,6 +130,10 @@ namespace Metasound
 			// What a node gates its fast path on.
 			[[nodiscard]] METASOUNDGRAPHCORE_API bool IsTableBacked() const;
 
+			// No samples this block: the row was released, or nothing ever wrote the buffer. GetView() still reads
+			// silence for the latter, so this, not an empty view, is what a node checks to leave its own output absent.
+			[[nodiscard]] METASOUNDGRAPHCORE_API bool IsAbsent() const;
+
 			inline void SetPredictedConsumers(int32 InPredictedConsumers)
 			{
 				PredictedConsumers = InPredictedConsumers;

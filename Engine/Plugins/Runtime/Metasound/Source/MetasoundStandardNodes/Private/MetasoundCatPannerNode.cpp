@@ -236,7 +236,11 @@ namespace Metasound
 				};
 
 			
-			const TArrayView<const float> InputBuffer = InputAudio->GetView();
+			// Never written reads as silence, but is absent: the output channels stay released.
+			const TArrayView<const float> InputBuffer = InputAudio->IsAbsent() ? TArrayView<const float>() : InputAudio->GetView();
+
+			// Channels ApplyGain skips stay released, not left: a row kept past the block would repeat the last one.
+			OutputPannedAudio->Zero();
 			const int32 NumChannels = OutputPannedAudio->NumChannels();
 			for (int32 i = 0; i < NumChannels; ++i)
 			{

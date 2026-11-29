@@ -279,7 +279,7 @@ namespace Metasound::Test::BufferLifetimes
 		UTEST_TRUE("Got the output", Gained.IsSet());
 
 		AddInfo(FString::Printf(TEXT("Gained view: %d frames"), (*Gained)->GetView().Num()));
-		UTEST_TRUE("Forwarding from an unwritten vertex leaves the output absent", (*Gained)->GetView().IsEmpty());
+		UTEST_TRUE("Forwarding from an unwritten vertex leaves the output absent", (*Gained)->IsAbsent());
 
 		return true;
 	}

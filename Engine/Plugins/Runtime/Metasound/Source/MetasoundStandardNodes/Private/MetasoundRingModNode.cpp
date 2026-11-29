@@ -116,7 +116,7 @@ namespace Metasound
 			const TArrayView<const float> ModulatorView = AudioInputModulator->GetView();
 
 			// Either operand absent is silence. Zero releases a row, or clears inline storage.
-			if (CarrierView.IsEmpty() || ModulatorView.IsEmpty())
+			if (AudioInputCarrier->IsAbsent() || AudioInputModulator->IsAbsent())
 			{
 				AudioOutput->Zero();
 				return;

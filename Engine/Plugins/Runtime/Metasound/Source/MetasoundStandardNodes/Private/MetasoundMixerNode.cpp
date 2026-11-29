@@ -276,7 +276,7 @@ namespace Metasound
 				for (uint32 ChanIndex = 0; ChanIndex < NumChannels; ++ChanIndex)
 				{
 					const FAudioBufferReadRef* InputPtr = Inputs[InputIndex * NumChannels + ChanIndex].GetPtrOrNull();
-					InputViews.Add(InputPtr ? (*InputPtr)->GetView() : TArrayView<const float>());
+					InputViews.Add((InputPtr && !(*InputPtr)->IsAbsent()) ? (*InputPtr)->GetView() : TArrayView<const float>());
 				}
 			}
 
@@ -290,6 +290,8 @@ namespace Metasound
 			{
 				if (!ChannelHasAudio(InputViews, Idx))
 				{
+					// Released, not just skipped: a row kept past the block would otherwise repeat the last block.
+					Outputs[Idx]->Zero();
 					OutputViews.Add(TArrayView<float>());
 					continue;
 				}

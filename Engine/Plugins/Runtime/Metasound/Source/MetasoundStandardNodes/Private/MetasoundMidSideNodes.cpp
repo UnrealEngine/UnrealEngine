@@ -153,7 +153,7 @@ namespace Metasound
 			/* Generate Mid-Side Output */
 
 			// Stateless, so with both inputs absent there is nothing to write.
-			if (AudioInputLeft->GetView().IsEmpty() && AudioInputRight->GetView().IsEmpty())
+			if (AudioInputLeft->IsAbsent() && AudioInputRight->IsAbsent())
 			{
 				AudioOutputMid->Zero();
 				AudioOutputSide->Zero();
@@ -405,7 +405,7 @@ namespace Metasound
 			/* Generate Mid-Side Output */
 
 			// Stateless, so with both inputs absent there is nothing to write.
-			if (AudioInputMid->GetView().IsEmpty() && AudioInputSide->GetView().IsEmpty())
+			if (AudioInputMid->IsAbsent() && AudioInputSide->IsAbsent())
 			{
 				AudioOutputLeft->Zero();
 				AudioOutputRight->Zero();

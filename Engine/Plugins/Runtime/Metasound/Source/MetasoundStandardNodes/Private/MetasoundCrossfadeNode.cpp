@@ -105,8 +105,18 @@ namespace Metasound
 				}
 			}
 
-			// Zero the output buffer so we can mix into it
+			// Zero the output buffer so we can mix into it. With every mixed input absent, it stays released.
 			OutAudioBuffer.Zero();
+			bool bAnyInputAudio = false;
+			for (int32 i = 0; i < NumInputs; ++i)
+			{
+				bAnyInputAudio |= (CurrentGains[i] != 0.0f || PrevGains[i] != 0.0f) && !InAudioBuffersValues[i]->IsAbsent();
+			}
+			if (!bAnyInputAudio)
+			{
+				PrevGains = CurrentGains;
+				return;
+			}
 			const TArrayView<float> OutAudioBufferView = OutAudioBuffer.GetOrCreateView();
 
 			// Now write to the scratch buffers w/ fade buffer fast given the new inputs
@@ -117,12 +127,10 @@ namespace Metasound
 				{
 					// Copy the input to the output
 					const FAudioBufferReadRef& InBuff = InAudioBuffersValues[i];
-					const TArrayView<const float> BufferView = (*InBuff).GetView();
-
 					// An absent input is silence, which mixes in as nothing.
-					if (!BufferView.IsEmpty())
+					if (!InBuff->IsAbsent())
 					{
-						Audio::ArrayMixIn(BufferView, OutAudioBufferView, PrevGains[i], CurrentGains[i]);
+						Audio::ArrayMixIn(InBuff->GetView(), OutAudioBufferView, PrevGains[i], CurrentGains[i]);
 					}
 				}
 			}

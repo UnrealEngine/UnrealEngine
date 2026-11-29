@@ -140,6 +140,19 @@ namespace Metasound
 	{
 		float CurrentPanningAmount = FMath::Clamp(*PanningAmount, -1.0f, 1.0f);
 
+		// Panned silence is silence. The gains still move, so a returning input doesn't fade from a stale pan.
+		if (AudioInput->IsAbsent())
+		{
+			AudioLeftOutput->Zero();
+			AudioRightOutput->Zero();
+			if (!FMath::IsNearlyEqual(PrevPanningAmount, CurrentPanningAmount))
+			{
+				ComputePanGains(CurrentPanningAmount, PrevLeftPan, PrevRightPan);
+				PrevPanningAmount = *PanningAmount;
+			}
+			return;
+		}
+
 		// The pan reads its input by block length, so an absent input is a block of silence.
 		const TArrayView<const float> InputBufferView = AudioInput->GetViewOrSilence();
 		const int32 InputSampleCount = InputBufferView.Num();

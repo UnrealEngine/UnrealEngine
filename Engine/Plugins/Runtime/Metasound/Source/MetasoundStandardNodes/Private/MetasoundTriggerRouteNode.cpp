@@ -225,6 +225,15 @@ namespace Metasound
 				);
 			}
 
+			// Routing an absent input is absent; a copy would write a block of zeros.
+			if constexpr (std::is_same_v<ValueType, FAudioBuffer>)
+			{
+				if (InputValues[CurrentIndex]->IsAbsent())
+				{
+					OutputValue->Zero();
+					return;
+				}
+			}
 			*OutputValue = *InputValues[CurrentIndex];
 		}
 

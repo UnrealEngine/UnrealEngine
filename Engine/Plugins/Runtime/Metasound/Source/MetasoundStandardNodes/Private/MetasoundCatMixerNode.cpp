@@ -314,9 +314,11 @@ namespace Metasound
 				const float PrevGainValue = PrevGains[i];
 				const float GainValue = *Gains[i];
 
-				// Silent now and last block, so nothing to transcode or mix.
-				if (PrevGainValue == 0.0f && GainValue == 0.0f)
+				// Silent now and last block, or absent, so nothing to transcode or mix. A transcode of an absent input
+				// would write zeros and stop the absence propagating.
+				if ((PrevGainValue == 0.0f && GainValue == 0.0f) || Input->IsFullyAbsent())
 				{
+					PrevGains[i] = GainValue;
 					continue;
 				}
 				{

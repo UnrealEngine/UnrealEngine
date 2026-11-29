@@ -226,8 +226,18 @@ namespace Metasound::Experimental
 					}
 				}
 
-				// Zero the output buffer so we can mix into it
+				// Zero the output buffer so we can mix into it. With every mixed input absent, it stays released.
 				OutputValue->Zero();
+				bool bAnyInputAudio = false;
+				for (int32 Index = 0; Index < NumInputs; ++Index)
+				{
+					bAnyInputAudio |= (CurrentGains[Index] != 0.0f || PrevGains[Index] != 0.0f) && !InputValues[Index]->IsAbsent();
+				}
+				if (!bAnyInputAudio)
+				{
+					PrevGains = CurrentGains;
+					return;
+				}
 				const TArrayView<float> OutView = OutputValue->GetOrCreateView();
 
 				for (int32 Index = 0; Index < NumInputs; ++Index)
@@ -237,10 +247,9 @@ namespace Metasound::Experimental
 					{
 						// Mix in and fade to the target gain values
 						// An absent input is silence, which mixes in as nothing.
-						const TArrayView<const float> InView = InputValues[Index]->GetView();
-						if (!InView.IsEmpty())
+						if (!InputValues[Index]->IsAbsent())
 						{
-							Audio::ArrayMixIn(InView, OutView, PrevGains[Index], CurrentGains[Index]);
+							Audio::ArrayMixIn(InputValues[Index]->GetView(), OutView, PrevGains[Index], CurrentGains[Index]);
 						}
 					}
 				}
