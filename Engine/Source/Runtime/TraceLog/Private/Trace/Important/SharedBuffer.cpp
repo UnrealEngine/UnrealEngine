@@ -87,6 +87,12 @@ FNextSharedBuffer Writer_NextSharedBuffer(FSharedBuffer* Buffer, int32 RegionSta
 			Buffer->Next = NextBuffer;
 			Buffer->Final = RegionStart >> FSharedBuffer::CursorShift;
 			AtomicStoreRelease(&GSharedBuffer, NextBuffer);
+#if TRACE_PRIVATE_STATISTICS
+			if (Buffer != &GNullSharedBuffer)
+			{
+				AtomicAddRelaxed(&GTraceStatistics.BytesEmitted, uint64(Buffer->Size - Buffer->Final));
+			}
+#endif
 		}
 		else
 		{
@@ -104,9 +110,6 @@ FNextSharedBuffer Writer_NextSharedBuffer(FSharedBuffer* Buffer, int32 RegionSta
 			}
 		}
 
-#if TRACE_PRIVATE_STATISTICS
-		AtomicAddRelaxed(&GTraceStatistics.BytesEmitted, uint64(-AtomicLoadRelaxed(&(Buffer->Cursor)) >> FSharedBuffer::CursorShift));
-#endif
 		AtomicAddRelease(&(Buffer->Cursor), int32(FSharedBuffer::RefBit));
 
 		// Try and allocate some space in the next buffer.  The next buffer may have insufficient
