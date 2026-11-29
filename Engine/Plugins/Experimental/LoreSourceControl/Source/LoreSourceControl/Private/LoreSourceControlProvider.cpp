@@ -133,38 +133,15 @@ static EConflictResults::Type ShowConflictDialog(FLoreSourceControlProvider* InL
 
 		TArray<FString> ConflictFiles;
 
-		if (InCommand.Files.Num() > 0)
-		{
-			TArray<FSourceControlStateRef> States;
-			InLoreSourceControlProvider->GetState(InCommand.Files, States, EStateCacheUsage::Use);
+		TArray<FSourceControlStateRef> States;
+		InLoreSourceControlProvider->GetState(InCommand.Files, States, EStateCacheUsage::Use);
 
-			for (const FSourceControlStateRef& StateRef : States)
+		for (const FSourceControlStateRef& StateRef : States)
+		{
+			if (StateRef->IsCheckedOutOther())
 			{
-				const bool bChangedByYou = StateRef->IsAdded() || StateRef->IsModified() || StateRef->IsDeleted() || StateRef->IsConflicted();
-				const bool bLockedByOther = StateRef->IsCheckedOutOther();
-
-				if (bChangedByYou && bLockedByOther)
-				{
-					ConflictFiles.Add(StateRef->GetFilename());
-				}
+				ConflictFiles.Add(StateRef->GetFilename());
 			}
-		}
-		else
-		{
-			InLoreSourceControlProvider->GetCachedStateByPredicate(
-				[&ConflictFiles](const FSourceControlStateRef& StateRef)
-				{
-					const bool bChangedByYou = StateRef->IsAdded() || StateRef->IsModified() || StateRef->IsDeleted() || StateRef->IsConflicted();
-					const bool bLockedByOther = StateRef->IsCheckedOutOther();
-
-					if (bChangedByYou && bLockedByOther)
-					{
-						ConflictFiles.Add(StateRef->GetFilename());
-					}
-
-					return false;
-				}
-			);
 		}
 
 		ensure(ConflictFiles.Num() > 0);
