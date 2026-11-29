@@ -28,11 +28,11 @@
 #include "Modules/ModuleManager.h"
 #include "Misc/SecureHash.h"
 #include "AnalyticsEventAttribute.h"
-#include "RenderCooker/TextureBuildData.h"
 
 
 #if WITH_ENGINE
 #include "AudioCompressionSettings.h"
+#include "RenderCooker/TextureBuildData.h"
 #include "Sound/SoundWave.h"
 #include "TextureResource.h"
 #endif

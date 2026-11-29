@@ -14,13 +14,13 @@
 #include "Misc/MonitoredProcess.h"
 #include "Logging/MessageLog.h"
 #include "AnalyticsEventAttribute.h"
-#include "RenderCooker/TextureBuildData.h"
 
 #if PLATFORM_WINDOWS
 #include "Windows/WindowsHWrapper.h"
 #endif
 #if WITH_ENGINE
 #include "Engine/Texture.h"
+#include "RenderCooker/TextureBuildData.h"
 #include "Sound/SoundWave.h"
 #include "TextureResource.h"
 #include "AudioCompressionSettings.h"
