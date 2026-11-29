@@ -56,6 +56,7 @@ static class UhtCodeGeneratorPartial
 					builder.Append("\tstatic void GetLifetimeReplicatedPropsPartial(void* Memory, TArray<FLifetimeProperty>& OutLifetimeProps) { static_cast<const ")
 						.Append(partial.SourceName).Append("*>(Memory)->GetLifetimeReplicatedProps(OutLifetimeProps); } \\\r\n");
 				}
+				builder.AppendPartialAccessorDecls(partial);
 				if (partial.Interfaces.Any())
 				{
 					// The owner's UObject is at the start of the owner, so it can be found without the owner type being complete
@@ -190,6 +191,8 @@ static class UhtCodeGeneratorPartial
 				builder.Append($"static_assert(sizeof({partialFullName}) == sizeof({basePartialFullName}) && alignof({partialFullName}) == alignof({basePartialFullName}), ");
 				builder.Append($"\"Partial '{partial.SourceName}' overrides '{partial.BasePartial.SourceName}' and can't add data members\");\r\n\r\n");
 			}
+
+			builder.AppendPartialAccessorDefs(partial);
 
 			// Forward declare the partial class for partial function compilation
 			if (partial.Functions.Count > 0)

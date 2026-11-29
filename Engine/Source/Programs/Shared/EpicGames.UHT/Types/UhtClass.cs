@@ -1243,6 +1243,8 @@ namespace EpicGames.UHT.Types
 					Dictionary<string, List<GetterSetterToResolve>>? getterSettersToResolve = null;
 					foreach (UhtProperty property in Properties)
 					{
+						AddGetterSettersToResolve(ref getterSettersToResolve, property);
+
 						if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.FieldNotify))
 						{
 							ClassExportFlags |= UhtClassExportFlags.HasFieldNotify;
@@ -1251,40 +1253,6 @@ namespace EpicGames.UHT.Types
 						if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.Net))
 						{
 							ClassExportFlags |= UhtClassExportFlags.SelfHasReplicatedProperties;
-						}
-
-						if (!property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterSpecifiedNone))
-						{
-							if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterSpecified))
-							{
-								// if it's Auto, it will be generated so no need to look for a user implementation
-								if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterSpecifiedAuto))
-								{
-									property.PropertyExportFlags |= UhtPropertyExportFlags.GetterFound;
-									property.Getter = "Get" + property.SourceName;
-								}
-								else
-								{
-									getterSettersToResolve = AddGetterSetter(getterSettersToResolve, property.Getter ?? $"Get{property.SourceName}", property, false);
-								}
-							}
-						}
-
-						if (!property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.SetterSpecifiedNone))
-						{
-							if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.SetterSpecified))
-							{
-								// if it's Auto, it will be generated so no need to look for a user implementation
-								if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.SetterSpecifiedAuto))
-								{
-									property.PropertyExportFlags |= UhtPropertyExportFlags.SetterFound;
-									property.Setter = "Set" + property.SourceName;
-								}
-								else
-								{
-									getterSettersToResolve = AddGetterSetter(getterSettersToResolve, property.Setter ?? $"Set{property.SourceName}", property, true);
-								}
-							}
 						}
 					}
 
@@ -1348,53 +1316,111 @@ namespace EpicGames.UHT.Types
 						}
 					}
 
-					// If we have any getters/setters to resolve 
-					if (getterSettersToResolve != null)
+					MatchGetterSetters(getterSettersToResolve, Declarations);
+					break;
+			}
+		}
+
+		/// <summary>
+		/// Match the getters and setters the properties ask for with the declarations of the type declaring them
+		/// </summary>
+		/// <param name="properties">Properties of the type</param>
+		/// <param name="declarations">Declarations recorded in the type</param>
+		/// <returns>True if any property asks for a getter or setter</returns>
+		internal static bool ResolveGetterSetters(IEnumerable<UhtProperty> properties, IList<UhtDeclaration>? declarations)
+		{
+			Dictionary<string, List<GetterSetterToResolve>>? getterSettersToResolve = null;
+			foreach (UhtProperty property in properties)
+			{
+				AddGetterSettersToResolve(ref getterSettersToResolve, property);
+			}
+			MatchGetterSetters(getterSettersToResolve, declarations);
+			return getterSettersToResolve != null;
+		}
+
+		private static void AddGetterSettersToResolve(ref Dictionary<string, List<GetterSetterToResolve>>? getterSettersToResolve, UhtProperty property)
+		{
+			if (!property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterSpecifiedNone))
+			{
+				if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterSpecified))
+				{
+					// if it's Auto, it will be generated so no need to look for a user implementation
+					if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterSpecifiedAuto))
 					{
-						if (Declarations != null)
+						property.PropertyExportFlags |= UhtPropertyExportFlags.GetterFound;
+						property.Getter = "Get" + property.SourceName;
+					}
+					else
+					{
+						getterSettersToResolve = AddGetterSetter(getterSettersToResolve, property.Getter ?? $"Get{property.SourceName}", property, false);
+					}
+				}
+			}
+
+			if (!property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.SetterSpecifiedNone))
+			{
+				if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.SetterSpecified))
+				{
+					// if it's Auto, it will be generated so no need to look for a user implementation
+					if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.SetterSpecifiedAuto))
+					{
+						property.PropertyExportFlags |= UhtPropertyExportFlags.SetterFound;
+						property.Setter = "Set" + property.SourceName;
+					}
+					else
+					{
+						getterSettersToResolve = AddGetterSetter(getterSettersToResolve, property.Setter ?? $"Set{property.SourceName}", property, true);
+					}
+				}
+			}
+		}
+
+		private static void MatchGetterSetters(Dictionary<string, List<GetterSetterToResolve>>? getterSettersToResolve, IList<UhtDeclaration>? declarations)
+		{
+			if (getterSettersToResolve != null)
+			{
+				if (declarations != null)
+				{
+					foreach (UhtDeclaration declaration in declarations)
+					{
+
+						// Locate the index of the name
+						int nameIndex = 0;
+						for (; nameIndex < declaration.Tokens.Length - 1; ++nameIndex)
 						{
-							foreach (UhtDeclaration declaration in Declarations)
+							if (declaration.Tokens[nameIndex + 1].IsValue('('))
 							{
+								break;
+							}
+						}
 
-								// Locate the index of the name
-								int nameIndex = 0;
-								for (; nameIndex < declaration.Tokens.Length - 1; ++nameIndex)
+						string name = declaration.Tokens[nameIndex].Value.ToString();
+						if (getterSettersToResolve.TryGetValue(name, out List<GetterSetterToResolve>? getterSetters))
+						{
+							for (int index = 0; index < getterSetters.Count; ++index)
+							{
+								GetterSetterToResolve gs = getterSetters[index];
+								if (!gs.Found)
 								{
-									if (declaration.Tokens[nameIndex + 1].IsValue('('))
+									if (TryMatchGetterSetter(gs.Property, gs.Setter, declaration, nameIndex))
 									{
-										break;
-									}
-								}
-
-								string name = declaration.Tokens[nameIndex].Value.ToString();
-								if (getterSettersToResolve.TryGetValue(name, out List<GetterSetterToResolve>? getterSetters))
-								{
-									for (int index = 0; index < getterSetters.Count; ++index)
-									{
-										GetterSetterToResolve gs = getterSetters[index];
-										if (!gs.Found)
+										gs.Found = true;
+										getterSetters[index] = gs;
+										gs.Property.PropertyExportFlags |= gs.Setter ? UhtPropertyExportFlags.SetterFound : UhtPropertyExportFlags.GetterFound;
+										if (gs.Setter)
 										{
-											if (TryMatchGetterSetter(gs.Property, gs.Setter, declaration, nameIndex))
-											{
-												gs.Found = true;
-												getterSetters[index] = gs;
-												gs.Property.PropertyExportFlags |= gs.Setter ? UhtPropertyExportFlags.SetterFound : UhtPropertyExportFlags.GetterFound;
-												if (gs.Setter)
-												{
-													gs.Property.Setter = name;
-												}
-												else
-												{
-													gs.Property.Getter = name;
-												}
-											}
+											gs.Property.Setter = name;
+										}
+										else
+										{
+											gs.Property.Getter = name;
 										}
 									}
 								}
 							}
 						}
 					}
-					break;
+				}
 			}
 		}
 
@@ -2453,33 +2479,41 @@ namespace EpicGames.UHT.Types
 					}
 				}
 
-				// Check for getter/setter
-				if (property.PropertyExportFlags.HasExactFlags(UhtPropertyExportFlags.GetterSpecified | UhtPropertyExportFlags.GetterSpecifiedNone | UhtPropertyExportFlags.GetterFound | UhtPropertyExportFlags.GetterSpecifiedAuto, UhtPropertyExportFlags.GetterSpecified))
+				ValidateGetterSetterFound(property);
+			}
+		}
+
+		/// <summary>
+		/// Log an error for each getter and setter the property asks for that wasn't found
+		/// </summary>
+		/// <param name="property">Property to validate</param>
+		internal static void ValidateGetterSetterFound(UhtProperty property)
+		{
+			if (property.PropertyExportFlags.HasExactFlags(UhtPropertyExportFlags.GetterSpecified | UhtPropertyExportFlags.GetterSpecifiedNone | UhtPropertyExportFlags.GetterFound | UhtPropertyExportFlags.GetterSpecifiedAuto, UhtPropertyExportFlags.GetterSpecified))
+			{
+				using BorrowStringBuilder borrower = new(StringBuilderCache.Small);
+				StringBuilder builder = borrower.StringBuilder;
+				string expectedName = property.Getter ?? $"Get{property.SourceName}";
+				builder.AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg);
+				if (property.IsStaticArray)
 				{
-					using BorrowStringBuilder borrower = new(StringBuilderCache.Small);
-					StringBuilder builder = borrower.StringBuilder;
-					string expectedName = property.Getter ?? $"Get{property.SourceName}";
-					builder.AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg);
-					if (property.IsStaticArray)
-					{
-						builder.Append($"*/[{property.ArrayDimensions}]");
-					}
-					string expectedType = builder.ToString();
-					property.LogError($"Property '{property.SourceName}' expected a getter function '[const] {expectedType} [&] {expectedName}() const', but it was not found");
+					builder.Append($"*/[{property.ArrayDimensions}]");
 				}
-				if (property.PropertyExportFlags.HasExactFlags(UhtPropertyExportFlags.SetterSpecified | UhtPropertyExportFlags.SetterSpecifiedNone | UhtPropertyExportFlags.SetterFound | UhtPropertyExportFlags.SetterSpecifiedAuto, UhtPropertyExportFlags.SetterSpecified))
+				string expectedType = builder.ToString();
+				property.LogError($"Property '{property.SourceName}' expected a getter function '[const] {expectedType} [&] {expectedName}() const', but it was not found");
+			}
+			if (property.PropertyExportFlags.HasExactFlags(UhtPropertyExportFlags.SetterSpecified | UhtPropertyExportFlags.SetterSpecifiedNone | UhtPropertyExportFlags.SetterFound | UhtPropertyExportFlags.SetterSpecifiedAuto, UhtPropertyExportFlags.SetterSpecified))
+			{
+				using BorrowStringBuilder borrower = new(StringBuilderCache.Small);
+				StringBuilder builder = borrower.StringBuilder;
+				string expectedName = property.Setter ?? $"Set{property.SourceName}";
+				builder.AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg);
+				if (property.IsStaticArray)
 				{
-					using BorrowStringBuilder borrower = new(StringBuilderCache.Small);
-					StringBuilder builder = borrower.StringBuilder;
-					string expectedName = property.Setter ?? $"Set{property.SourceName}";
-					builder.AppendPropertyText(property, UhtPropertyTextType.GetterSetterArg);
-					if (property.IsStaticArray)
-					{
-						builder.Append($"*/[{property.ArrayDimensions}]");
-					}
-					string expectedType = builder.ToString();
-					property.LogError($"Property '{property.SourceName}' expected a setter function 'void {expectedName}([const] {expectedType} [&] InArg)', but it was not found");
+					builder.Append($"*/[{property.ArrayDimensions}]");
 				}
+				string expectedType = builder.ToString();
+				property.LogError($"Property '{property.SourceName}' expected a setter function 'void {expectedName}([const] {expectedType} [&] InArg)', but it was not found");
 			}
 		}
 

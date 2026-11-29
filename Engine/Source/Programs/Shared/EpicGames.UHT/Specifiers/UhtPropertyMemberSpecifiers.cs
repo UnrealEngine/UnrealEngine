@@ -425,9 +425,9 @@ namespace EpicGames.UHT.Parsers
 		private static void GetterSpecifier(UhtSpecifierContext specifierContext, StringView? value)
 		{
 			UhtPropertySpecifierContext context = (UhtPropertySpecifierContext)specifierContext;
-			if (context.PropertySettings.Outer is not UhtClass)
+			if (context.PropertySettings.Outer is not UhtClass and not UhtPartial)
 			{
-				context.MessageSite.LogError("Only class members can have Setters");
+				context.MessageSite.LogError("Only class and partial members can have Getters");
 			}
 			context.PropertySettings.PropertyExportFlags |= UhtPropertyExportFlags.GetterSpecified;
 			if (value != null)
@@ -455,9 +455,9 @@ namespace EpicGames.UHT.Parsers
 		private static void SetterSpecifier(UhtSpecifierContext specifierContext, StringView? value)
 		{
 			UhtPropertySpecifierContext context = (UhtPropertySpecifierContext)specifierContext;
-			if (context.PropertySettings.Outer is not UhtClass)
+			if (context.PropertySettings.Outer is not UhtClass and not UhtPartial)
 			{
-				context.MessageSite.LogError("Only class members can have Getters");
+				context.MessageSite.LogError("Only class and partial members can have Setters");
 			}
 			context.PropertySettings.PropertyExportFlags |= UhtPropertyExportFlags.SetterSpecified;
 			if (value != null)

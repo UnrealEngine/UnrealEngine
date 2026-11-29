@@ -139,6 +139,12 @@ namespace EpicGames.UHT.Types
 		public IList<UhtDeclaration>? Declarations => _declarations;
 
 		/// <summary>
+		/// True if any property of the partial asks for a native getter or setter
+		/// </summary>
+		[JsonIgnore]
+		public bool HasPropertyAccessors { get; private set; }
+
+		/// <summary>
 		/// C++ code has BeginDestroy declared
 		/// </summary>
 		[UhtElement]
@@ -315,6 +321,11 @@ namespace EpicGames.UHT.Types
 							}
 						}
 					}
+					break;
+
+				case UhtResolvePhase.Final:
+					// Getters and setters are member functions of the partial
+					HasPropertyAccessors = UhtClass.ResolveGetterSetters(Properties, Declarations);
 					break;
 			}
 		}
@@ -601,11 +612,14 @@ namespace EpicGames.UHT.Types
 					}
 				}
 
-				// The owner class generates the native accessors and field notifications, and it doesn't for partial properties yet
-				if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterSpecified | UhtPropertyExportFlags.GetterSpecifiedAuto | UhtPropertyExportFlags.SetterSpecified | UhtPropertyExportFlags.SetterSpecifiedAuto))
+				// The accessors are member functions of the partial. Nothing generates them, so they have to be written
+				if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterSpecifiedAuto | UhtPropertyExportFlags.SetterSpecifiedAuto))
 				{
-					property.LogError($"Partial '{SourceName}' property '{property.SourceName}' can't specify Getter or Setter, partials don't support native property accessors");
+					property.LogError($"Partial '{SourceName}' property '{property.SourceName}' can't specify Getter=Auto or Setter=Auto, declare the accessor in the partial instead");
 				}
+				UhtClass.ValidateGetterSetterFound(property);
+
+				// The owner class generates the field notifications, and it doesn't for partial properties yet
 				if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.FieldNotify))
 				{
 					property.LogError($"Partial '{SourceName}' property '{property.SourceName}' can't be FieldNotify, partials don't support field notifications");
@@ -805,7 +819,8 @@ namespace EpicGames.UHT.Types
 						virtualOwnerName = classObj.SourceName;
 					}
 				}
-				if (virtualOwnerName != null)
+				// A property accessor is called by the generated wrapper of its property
+				if (virtualOwnerName != null && !Properties.Any(x => name.Equals(x.Getter, StringComparison.Ordinal) || name.Equals(x.Setter, StringComparison.Ordinal)))
 				{
 					this.LogError(declaration.Tokens[0].InputLine, $"Partial '{SourceName}' declares '{name}', which doesn't override the virtual function of '{virtualOwnerName}' and is never called by it. " +
 						$"Override '{name}' in '{OwnerClassName}' and forward to the partial with GetPartial<{SourceName}>()");

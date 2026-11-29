@@ -2916,3 +2916,80 @@ TEST_CASE("Partials Const Owner", "[CoreUObject][Partials][UHT]")
 		CHECK(Obj->GetPartial<FConstOwnerPartial>().PartialValue == 42);
 	}
 }
+
+// Partial properties are registered on the owner class, so the container of a reflected access is the owner object.
+// The accessors are members of the partial.
+TEST_CASE("Partials NativeAccessors", "[CoreUObject][Partials][UHT]")
+{
+	UClass* Class = UTestPartialObject::StaticClass();
+	FProperty* ValueProperty = Class->FindPropertyByName("AccessorValue");
+	FProperty* ObjectProperty = Class->FindPropertyByName("AccessorObject");
+	FProperty* PlainProperty = Class->FindPropertyByName("PlainValue");
+	REQUIRE(ValueProperty != nullptr);
+	REQUIRE(ObjectProperty != nullptr);
+	REQUIRE(PlainProperty != nullptr);
+
+	SECTION("Only properties asking for accessors have them")
+	{
+		CHECK(ValueProperty->HasSetter());
+		CHECK(ValueProperty->HasGetter());
+		CHECK(ObjectProperty->HasSetter());
+		CHECK(ObjectProperty->HasGetter());
+		CHECK(!PlainProperty->HasSetter());
+		CHECK(!PlainProperty->HasGetter());
+	}
+
+	SECTION("Reflected write goes through the setter")
+	{
+		UTestPartialObject* Obj = NewObject<UTestPartialObject>();
+		FTestAccessorPartial& Partial = Obj->GetPartial<FTestAccessorPartial>();
+
+		int32 NewValue = 77;
+		ValueProperty->SetValue_InContainer(Obj, &NewValue);
+		CHECK(Partial.SetterCalls == 1);
+		CHECK(Partial.GetRawValue() == 77);
+		CHECK(Obj->NativeValue == 77);
+
+		TObjectPtr<UObject> NewObjectValue = Obj;
+		ObjectProperty->SetValue_InContainer(Obj, &NewObjectValue);
+		CHECK(Partial.SetterCalls == 2);
+		CHECK(Partial.GetRawObject() == Obj);
+	}
+
+	SECTION("Reflected read goes through the getter")
+	{
+		UTestPartialObject* Obj = NewObject<UTestPartialObject>();
+		FTestAccessorPartial& Partial = Obj->GetPartial<FTestAccessorPartial>();
+
+		int32 ReadValue = 0;
+		ValueProperty->GetValue_InContainer(Obj, &ReadValue);
+		CHECK(Partial.GetterCalls == 1);
+		CHECK(ReadValue == 5);
+
+		TObjectPtr<UObject> ReadObject = Obj;
+		ObjectProperty->GetValue_InContainer(Obj, &ReadObject);
+		CHECK(Partial.GetterCalls == 2);
+		CHECK(ReadObject == nullptr);
+
+		FProperty* DescProperty = Class->FindPropertyByName("Desc");
+		REQUIRE(DescProperty != nullptr);
+		FString ReadDesc;
+		DescProperty->GetValue_InContainer(Obj, &ReadDesc);
+		CHECK(Partial.GetterCalls == 3);
+		CHECK(ReadDesc == "Partial");
+	}
+
+	SECTION("Accessors work on an object of a derived class")
+	{
+		UDerivedTestPartialObject* Obj = NewObject<UDerivedTestPartialObject>();
+		FTestAccessorPartial& Partial = Obj->GetPartial<FTestAccessorPartial>();
+
+		int32 NewValue = 11;
+		ValueProperty->SetValue_InContainer(Obj, &NewValue);
+		int32 ReadValue = 0;
+		ValueProperty->GetValue_InContainer(Obj, &ReadValue);
+		CHECK(Partial.SetterCalls == 1);
+		CHECK(Partial.GetterCalls == 1);
+		CHECK(ReadValue == 11);
+	}
+}

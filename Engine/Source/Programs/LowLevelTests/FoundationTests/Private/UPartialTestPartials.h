@@ -177,6 +177,64 @@ struct FTestEmptyPartial
 	GENERATED_BODY()
 };
 
+// Native accessors are members of the partial. Reflected reads and writes on the owner object go through them
+UPARTIAL(UTestPartialObject)
+struct FTestAccessorPartial
+{
+	GENERATED_BODY()
+
+	int32 GetRawValue() const { return AccessorValue; }
+	UObject* GetRawObject() const { return AccessorObject; }
+
+	int32 SetterCalls = 0;
+	mutable int32 GetterCalls = 0;
+
+private:
+	UPROPERTY(Setter = SetAccessorValue, Getter = GetAccessorValue)
+	int32 AccessorValue = 5;
+
+	UPROPERTY(Setter, Getter)
+	TObjectPtr<UObject> AccessorObject;
+
+	UPROPERTY()
+	int32 PlainValue = 6;
+
+	UPROPERTY(Getter = GetDesc)
+	FString Desc = "Partial";
+
+	// Named like a virtual function of UObject, which is fine for an accessor since the wrapper of the property calls it
+	FString GetDesc() const
+	{
+		++GetterCalls;
+		return Desc;
+	}
+
+	void SetAccessorValue(int32 InValue)
+	{
+		++SetterCalls;
+		AccessorValue = InValue;
+		GetOwner().NativeValue = InValue;
+	}
+
+	int32 GetAccessorValue() const
+	{
+		++GetterCalls;
+		return AccessorValue;
+	}
+
+	void SetAccessorObject(UObject* InObject)
+	{
+		++SetterCalls;
+		AccessorObject = InObject;
+	}
+
+	UObject* GetAccessorObject() const
+	{
+		++GetterCalls;
+		return AccessorObject;
+	}
+};
+
 // Non-public reflected members: the generated statics must be able to take their offsets,
 // and the generated lifetime wrappers must reach a non-public constructor and BeginDestroy
 UPARTIAL(UTestPartialObject)
