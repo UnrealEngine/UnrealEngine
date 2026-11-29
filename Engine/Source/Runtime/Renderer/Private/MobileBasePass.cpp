@@ -240,6 +240,16 @@ bool MobileBasePass::GetShaders(
 	}
 }
 
+EMobileLocalLightSetting MobileBasePass::GetLocalLightSetting(const FMaterial& Material, EShaderPlatform Platform)
+{
+	// Must match TMobileBasePassPS::ShouldCompilePermutation, lit translucency has only the local light permutation
+	if (Material.GetShadingModels().IsLit() && IsTranslucentBlendMode(Material))
+	{
+		return GetMobileForwardLocalLightSetting(Platform);
+	}
+	return EMobileLocalLightSetting::LOCAL_LIGHTS_DISABLED;
+}
+
 // Force instantination for FMobileSingleLayerWaterPolicy as it's used in a different translation unit
 template bool MobileBasePass::GetShaders<FMobileSingleLayerWaterPolicy>(
 	const FMobileSingleLayerWaterPolicy& RESTRICT LightMapPolicy,
@@ -902,15 +912,12 @@ bool FMobileBasePassMeshProcessor::Process(
 		TMobileBasePassPSPolicyParamType<LightMapPolicyType>> BasePassShaders;
 
 	EMobileLocalLightSetting LocalLightSetting = EMobileLocalLightSetting::LOCAL_LIGHTS_DISABLED;
-	if (Scene && PrimitiveSceneProxy && ShadingModels.IsLit())
+	// Translucency always uses the local light permutation, so cached translucent commands don't depend on light state.
+	// Particle lights have no primitive interactions.
+	if (ShadingModels.IsLit() && !bPassUsesDeferredShading &&
+		(bTranslucentBasePass || (Scene && PrimitiveSceneProxy && (MobileForwardEnableParticleLights(ShaderPlatform) || PrimitiveSceneProxy->GetPrimitiveSceneInfo()->NumMobileDynamicLocalLights > 0))))
 	{
-		// Translucency always uses the local light permutation, so cached translucent commands don't depend on light state.
-		// Particle lights have no primitive interactions.
-		if (!bPassUsesDeferredShading &&
-			(bTranslucentBasePass || MobileForwardEnableParticleLights(Scene->GetShaderPlatform()) || PrimitiveSceneProxy->GetPrimitiveSceneInfo()->NumMobileDynamicLocalLights > 0))
-		{
-			LocalLightSetting = GetMobileForwardLocalLightSetting(Scene->GetShaderPlatform());
-		}
+		LocalLightSetting = GetMobileForwardLocalLightSetting(ShaderPlatform);
 	}
 
 	if (!MobileBasePass::GetShaders(

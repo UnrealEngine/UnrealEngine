@@ -563,6 +563,9 @@ float3 SubstrateForwardLighting(
 				////
 
 			#if !DISABLE_FORWARD_LOCAL_LIGHTS && (FORWARD_SHADING || TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING) && (!SHADING_PATH_MOBILE || ENABLE_CLUSTERED_LIGHTS) // Forbidden for Single Layer Water
+				BRANCH
+				if (ForwardLightStruct.NumLocalLights > 0)
+				{
 				// Basic implementation for FORWARD_LOCAL_LIGHTS where local lights are reloaded per BSDF layer. It is fast by default when layer==1.
 				const FCulledLightsGridHeader CulledLightsGridHeader = GetCulledLightsGridHeader(GridIndex);
 
@@ -708,6 +711,7 @@ float3 SubstrateForwardLighting(
 						SubstrateBSDFContext,
 						BSDFEvaluate);
 				#endif // SUBSTRATE_MOBILE_TRANSLUCENCY_VOLUMETRIC
+				}
 				}
 
 			#endif // !DISABLE_FORWARD_LOCAL_LIGHTS

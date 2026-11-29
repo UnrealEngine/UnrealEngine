@@ -341,6 +341,9 @@ namespace MobileBasePass
 		TShaderRef<TMobileBasePassVSPolicyParamType<LightMapPolicyType>>& VertexShader,
 		TShaderRef<TMobileBasePassPSPolicyParamType<LightMapPolicyType>>& PixelShader);
 
+	// Permutation for draws that don't track light-primitive interactions
+	EMobileLocalLightSetting GetLocalLightSetting(const FMaterial& Material, EShaderPlatform Platform);
+
 	const FLightSceneInfo* GetDirectionalLightInfo(const FScene* Scene, const FPrimitiveSceneProxy* PrimitiveSceneProxy);
 
 	bool StaticCanReceiveCSM(const FLightSceneInfo* LightSceneInfo, const FPrimitiveSceneProxy* PrimitiveSceneProxy);
@@ -377,7 +380,9 @@ public:
 		// Deferred shading does not need SkyLight and LocalLight permutations
 		// TODO: skip skylight permutations for deferred	
 		bool bEnableLocalLights = LocalLightSetting != EMobileLocalLightSetting::LOCAL_LIGHTS_DISABLED;
-		const bool bShouldCacheByLocalLights = !bEnableLocalLights || (bIsLit && (SupportedLocalLightsType == LocalLightSetting));
+		// Lit translucency always uses the local light permutation, see MobileBasePass::GetLocalLightSetting
+		const bool bAlwaysLocalLights = bIsLit && bIsTranslucent && SupportedLocalLightsType != EMobileLocalLightSetting::LOCAL_LIGHTS_DISABLED;
+		const bool bShouldCacheByLocalLights = bEnableLocalLights ? (bIsLit && (SupportedLocalLightsType == LocalLightSetting)) : !bAlwaysLocalLights;
 
 		return TMobileBasePassPSBaseType<LightMapPolicyType>::ShouldCompilePermutation(Parameters) && 
 				bShouldCacheByLocalLights && 

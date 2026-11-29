@@ -397,6 +397,10 @@ void FMaterialStatsUtils::GetRepresentativeShaderTypesAndDescriptions(TMap<FName
 		}
 		else
 		{			
+			// Lit translucency has only the local light permutation when local lights are enabled
+			const bool bLocalLights = IsTranslucentBlendMode(*TargetMaterial) && FReadOnlyCVARCache::MobileForwardLocalLights(TargetMaterial->GetShaderPlatform()) > 0;
+			auto GetPSName = [bLocalLights](FName Name) { return bLocalLights ? FName(*WriteToString<128>(Name, TEXT("LocalLights"))) : Name; };
+
 			if (IsStaticLightingAllowed() && TargetMaterial->IsUsedWithStaticLighting())
 			{
 				static auto* CVarAllowDistanceFieldShadows = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Mobile.AllowDistanceFieldShadows"));
@@ -408,7 +412,7 @@ void FMaterialStatsUtils::GetRepresentativeShaderTypesAndDescriptions(TMap<FName
 						TEXT("TMobileBasePassPSFMobileDistanceFieldShadowsAndLQLightMapPolicy");
 					
 					ShaderTypeNamesAndDescriptions.FindOrAdd(FLocalVertexFactoryName)
-							.Add(FRepresentativeShaderInfo(ERepresentativeShader::StationarySurface, TMobileBasePassPSFMobileDistanceFieldShadowsAndLQLightMapPolicyName,
+							.Add(FRepresentativeShaderInfo(ERepresentativeShader::StationarySurface, GetPSName(TMobileBasePassPSFMobileDistanceFieldShadowsAndLQLightMapPolicyName),
 								TEXT("Mobile base pass shader with distance field shadows")));
 				}
 				else //no shadows & lightmapped
@@ -417,13 +421,13 @@ void FMaterialStatsUtils::GetRepresentativeShaderTypesAndDescriptions(TMap<FName
 						TEXT("TMobileBasePassPSTLightMapPolicyLQ");
 										
 					ShaderTypeNamesAndDescriptions.FindOrAdd(FLocalVertexFactoryName)
-						.Add(FRepresentativeShaderInfo(ERepresentativeShader::StationarySurface, TMobileBasePassPSTLightMapPolicyLQName,
+						.Add(FRepresentativeShaderInfo(ERepresentativeShader::StationarySurface, GetPSName(TMobileBasePassPSTLightMapPolicyLQName),
 							TEXT("Mobile base pass shader with static lighting")));
 				}
 			}
 			// dynamically lit shader NoLightmapPolicy
 			ShaderTypeNamesAndDescriptions.FindOrAdd(FLocalVertexFactoryName)
-				.Add(FRepresentativeShaderInfo(ERepresentativeShader::DynamicallyLitObject, TMobileBasePassPSFNoLightMapPolicyName,
+				.Add(FRepresentativeShaderInfo(ERepresentativeShader::DynamicallyLitObject, GetPSName(TMobileBasePassPSFNoLightMapPolicyName),
 					TEXT("Mobile base pass shader with only dynamic lighting")));
 		}
 

@@ -238,7 +238,7 @@ bool FEditorPrimitivesBasePassMeshProcessor::ProcessMobileShadingPath(const FMes
 	typedef FUniformLightMapPolicy LightMapPolicyType;
 
 	const FVertexFactory* VertexFactory = MeshBatch.VertexFactory;
-	const EMobileLocalLightSetting LocalLightSetting = EMobileLocalLightSetting::LOCAL_LIGHTS_DISABLED;
+	const EMobileLocalLightSetting LocalLightSetting = MobileBasePass::GetLocalLightSetting(Material, ShaderPlatform);
 
 	TMeshProcessorShaders<
 		TMobileBasePassVSPolicyParamType<LightMapPolicyType>,
