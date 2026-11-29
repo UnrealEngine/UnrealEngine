@@ -249,6 +249,12 @@ public:
 	void GetRuntimeContentDependencies(TArray<FName, AllocatorType>& OutDependencies) const;
 
 	bool HasSaveResults() const;
+	/**
+	 * Whether the save found nothing to cook, but the package has objects that declare their references as used in
+	 * game. The runtime dependencies then record those references.
+	 */
+	bool HasUsedInGameReferences() const;
+	void SetHasUsedInGameReferences(bool bValue);
 	FName GetPackageName() const;
 
 	/**
@@ -321,6 +327,7 @@ private:
 	FIoChunkId IoStoreChunkId;
 	FName PackageName;
 	bool bHasSaveResults = false;
+	bool bHasUsedInGameReferences = false;
 	bool bValid = false;
 
 	friend bool ::LoadFromCompactBinary(FCbObjectView ObjectView, FPackageArtifacts& CookAttachments);

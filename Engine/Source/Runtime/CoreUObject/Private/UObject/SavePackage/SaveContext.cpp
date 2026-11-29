@@ -421,10 +421,34 @@ static void FindInvalidObjectNameForImport(UObject* Object, UObject*& OutNearest
 
 } // namespace UE::SavePackageUtilities
 
+void FSaveContext::MoveCookDependenciesToResult(FSavePackageResultStruct& ResultData)
+{
+#if WITH_EDITOR
+	for (const FSoftObjectPath& RuntimeDependency : ObjectSaveContext.CookRuntimeDependencies)
+	{
+		FName PackageDependency = RuntimeDependency.GetLongPackageFName();
+		if (!PackageDependency.IsNone())
+		{
+			ResultData.SoftPackageReferences.Add(PackageDependency);
+		}
+	}
+	ResultData.BuildResultDependencies = MoveTemp(ObjectSaveContext.BuildResultDependencies);
+#endif
+}
+
 FSavePackageResultStruct FSaveContext::GetFinalResult()
 {
 	using namespace UE::SavePackageUtilities;
 
+	if (Result == ESavePackageResult::ContainsEditorOnlyDataButUsedInGameReferences)
+	{
+		// Nothing is saved, but the caller still needs the references that are used in game and the dependencies
+		// that determined them.
+		FSavePackageResultStruct ResultData(Result);
+		ResultData.SoftPackageReferences = MoveTemp(*UsedInGameReferencesOfExcludedObjects);
+		MoveCookDependenciesToResult(ResultData);
+		return ResultData;
+	}
 	if (Result != ESavePackageResult::Success)
 	{
 		return Result;
@@ -446,18 +470,9 @@ FSavePackageResultStruct FSaveContext::GetFinalResult()
 	ResultData.SoftPackageReferences = SoftPackageReferenceList.Array();
 	const TSet<FName>& UntrackedPackageReferenceList = GetUntrackedSoftPackageReferenceList();
 	ResultData.UntrackedSoftPackageReferences = UntrackedPackageReferenceList.Array();
+	MoveCookDependenciesToResult(ResultData);
 
 #if WITH_EDITOR
-	for (const FSoftObjectPath& RuntimeDependency : ObjectSaveContext.CookRuntimeDependencies)
-	{
-		FName PackageDependency = RuntimeDependency.GetLongPackageFName();
-		if (!PackageDependency.IsNone())
-		{
-			ResultData.SoftPackageReferences.Add(PackageDependency);
-		}
-	}
-	ResultData.BuildResultDependencies = MoveTemp(ObjectSaveContext.BuildResultDependencies);
-
 	if (IsCooking())
 	{
 		UE_COOK_RESULTPROJECTION_SCOPED(UE::Cook::ResultProjection::PackageAndClass);

@@ -980,6 +980,10 @@ IPackageWriter::ECommitStatus PackageResultToCommitStatus(ESavePackageResult Res
 	{
 		return IPackageWriter::ECommitStatus::NothingToCook;
 	}
+	else if (Result == ESavePackageResult::ContainsEditorOnlyDataButUsedInGameReferences)
+	{
+		return IPackageWriter::ECommitStatus::NothingToCookButHasUsedInGameReferences;
+	}
 	else
 	{
 		return IPackageWriter::ECommitStatus::Error;

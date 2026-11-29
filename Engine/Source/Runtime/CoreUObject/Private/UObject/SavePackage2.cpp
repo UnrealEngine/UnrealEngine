@@ -431,6 +431,39 @@ ESavePackageResult RoutePresave(FSaveContext& SaveContext, TConstArrayView<UObje
 	return ReturnSuccessOrCancel();
 }
 
+/**
+ * Records in the SaveContext the packages referenced by the objects of the package that return true from
+ * HasNonEditorOnlyReferences, if the package has any. The harvest of a cook save does not visit the references of
+ * those objects when the target platform excludes them.
+ */
+void HarvestReferencesOfExcludedObjects(FSaveContext& SaveContext)
+{
+	// HasNonEditorOnlyReferences is called outside of the iteration so that it does not run under the UObject hash
+	// lock.
+	TArray<UObject*> Objects;
+	GetObjectsWithPackage(SaveContext.GetPackage(), Objects, EGetObjectsFlags::IncludeNestedObjects, RF_Transient);
+
+	TSet<FName> PackageNames;
+	FPackageHarvesterForUncookedPackagesDuringCook Collector(SaveContext, PackageNames);
+	bool bAnyObjectHasUsedInGameReferences = false;
+	for (UObject* Object : Objects)
+	{
+		if (!Object->HasNonEditorOnlyReferences() || SaveContext.IsTransient(Object))
+		{
+			continue;
+		}
+		bAnyObjectHasUsedInGameReferences = true;
+		UE::FScopedObjectSerializeContext ObjectSerializeContext(Object, Collector);
+		Object->Serialize(Collector);
+	}
+
+	if (bAnyObjectHasUsedInGameReferences)
+	{
+		PackageNames.Remove(SaveContext.GetPackage()->GetFName());
+		SaveContext.SetUsedInGameReferencesOfExcludedObjects(PackageNames.Array());
+	}
+}
+
 AUTORTFM_DISABLE ESavePackageResult HarvestPackage(FSaveContext& SaveContext)
 {
 	using namespace UE::SavePackageUtilities;
@@ -606,6 +639,13 @@ AUTORTFM_DISABLE ESavePackageResult HarvestPackage(FSaveContext& SaveContext)
 	if (SaveContext.IsCooking())
 	{
 		SaveContext.AddExportedClassesToDependencies();
+
+		// A cook save with no exports writes nothing, but its result still reports these references.
+		FHarvestedRealm& GameRealm = SaveContext.GetHarvestedRealm(ESaveRealm::Game);
+		if (GameRealm.GetExports().IsEmpty() && GameRealm.GetCellExports().IsEmpty())
+		{
+			HarvestReferencesOfExcludedObjects(SaveContext);
+		}
 	}
 
 	// Contractually all BuildResultDependencies (which come from PreSave or from Serialize) must be
@@ -715,7 +755,13 @@ ESavePackageResult ValidateExports(FSaveContext& SaveContext)
 	if (SaveContext.GetExports().Num() == 0 && SaveContext.GetCellExports().Num() == 0)
 	{
 		UE_CLOGF(SaveContext.IsGenerateSaveError(), LogSavePackage, Verbose, "No exports found (or all exports are editor-only) for %ls. Package will not be saved.", SaveContext.GetFilename());
-		return SaveContext.IsCooking() ? ESavePackageResult::ContainsEditorOnlyData : ESavePackageResult::Error;
+		if (!SaveContext.IsCooking())
+		{
+			return ESavePackageResult::Error;
+		}
+		return SaveContext.HasUsedInGameReferencesOfExcludedObjects()
+			? ESavePackageResult::ContainsEditorOnlyDataButUsedInGameReferences
+			: ESavePackageResult::ContainsEditorOnlyData;
 	}
 
 	// Validate that if an asset was provided it had the proper flags to be present in the exports.

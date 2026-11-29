@@ -104,6 +104,11 @@ enum class ESavePackageResult
 	EmptyRealm,
 	/** SavePackage is blocked by an asynchronous operation, so it quickly aborted. Can only be returned if SAVE_AllowTimeout is present in SaveFlags */
 	Timeout,
+	/**
+	 * [When cooking] Package was not saved because it contained editor-only data, but it has objects that return
+	 * true from HasNonEditorOnlyReferences. The result reports the packages those objects reference.
+	 */
+	ContainsEditorOnlyDataButUsedInGameReferences,
 };
 
 inline bool IsSuccessful(ESavePackageResult Result)

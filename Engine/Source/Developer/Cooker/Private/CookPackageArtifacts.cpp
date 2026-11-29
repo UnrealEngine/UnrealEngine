@@ -1510,6 +1510,16 @@ bool FPackageArtifacts::HasSaveResults() const
 	return bHasSaveResults;
 }
 
+bool FPackageArtifacts::HasUsedInGameReferences() const
+{
+	return bHasUsedInGameReferences;
+}
+
+void FPackageArtifacts::SetHasUsedInGameReferences(bool bValue)
+{
+	bHasUsedInGameReferences = bValue;
+}
+
 bool FPackageArtifacts::HasKeyMatch(const ITargetPlatform* TargetPlatform, FGenerationHelper* GenerationHelper)
 {
 	return bValid && SaveBuildDependencies.HasKeyMatch(PackageName, TargetPlatform, GenerationHelper);
@@ -1560,6 +1570,7 @@ void FPackageArtifacts::Empty()
 	RuntimeDependencies.Empty();
 	PackageName = FName();
 	bHasSaveResults = false;
+	bHasUsedInGameReferences = false;
 	bValid = false;
 }
 
@@ -1586,6 +1597,13 @@ bool LoadFromCompactBinary(FCbObjectView ObjectView, UE::Cook::FPackageArtifacts
 		if (FieldView.GetName().Equals(UTF8TEXTVIEW("HasSaveResults")))
 		{
 			if (!LoadFromCompactBinary(FieldView++, Artifacts.bHasSaveResults))
+			{
+				return false;
+			}
+		}
+		if (FieldView.GetName().Equals(UTF8TEXTVIEW("HasUsedInGameReferences")))
+		{
+			if (!LoadFromCompactBinary(FieldView++, Artifacts.bHasUsedInGameReferences))
 			{
 				return false;
 			}
@@ -1645,6 +1663,10 @@ FCbWriter& operator<<(FCbWriter& Writer, const UE::Cook::FPackageArtifacts& Arti
 	Writer.BeginObject();
 	Writer << "Version" << PackageArtifactsVersion;
 	Writer << "HasSaveResults" << Artifacts.bHasSaveResults;
+	if (Artifacts.bHasUsedInGameReferences)
+	{
+		Writer << "HasUsedInGameReferences" << Artifacts.bHasUsedInGameReferences;
+	}
 	if (Artifacts.SaveBuildDependencies.IsValid())
 	{
 		Writer << "SaveBuildDependencies" << Artifacts.SaveBuildDependencies;
@@ -2050,6 +2072,13 @@ void FIncrementalCookAttachments::Fetch(TArrayView<FPackageIncrementalCookId> Pa
 				if (LoadFromCompactBinary(MoveTemp(Attachment), InProgressResult.Result.Artifacts))
 				{
 					InProgressResult.Result.Artifacts.PackageName = PackageName;
+				}
+				// The PackageWriter reports NothingToCook for every package that has no cooked data.
+				if (InProgressResult.Result.CommitStatus == IPackageWriter::ECommitStatus::NothingToCook
+					&& InProgressResult.Result.Artifacts.HasUsedInGameReferences())
+				{
+					InProgressResult.Result.CommitStatus =
+						IPackageWriter::ECommitStatus::NothingToCookButHasUsedInGameReferences;
 				}
 			}
 			else if (AttachmentKey == BuildDefinitionsAttachmentKey)

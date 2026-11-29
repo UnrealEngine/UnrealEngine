@@ -1228,6 +1228,16 @@ public:
 
 	FSavePackageResultStruct GetFinalResult();
 
+	void SetUsedInGameReferencesOfExcludedObjects(TArray<FName>&& PackageNames)
+	{
+		UsedInGameReferencesOfExcludedObjects.Emplace(MoveTemp(PackageNames));
+	}
+
+	bool HasUsedInGameReferencesOfExcludedObjects() const
+	{
+		return UsedInGameReferencesOfExcludedObjects.IsSet();
+	}
+
 	FObjectSaveContextData& GetObjectSaveContext()
 	{
 		return ObjectSaveContext;
@@ -1344,6 +1354,8 @@ private:
 	void SetupHarvestingRealms();
 	ESaveableStatus GetSaveableStatusNoOuter(TObjectPtr<UObject> Obj,
 		UE::SavePackageUtilities::FObjectStatus& ObjectStatus);
+	/** Moves the runtime and build dependencies that objects declared for the cook into ResultData. */
+	void MoveCookDependenciesToResult(FSavePackageResultStruct& ResultData);
 
 	friend class FPackageHarvester;
 
@@ -1388,6 +1400,10 @@ private:
 
 	// Set of AssetDatas created for the Assets saved into the package
 	TArray<FAssetData> SavedAssets;
+
+	// Set when the package has objects that are excluded from the save but return true from
+	// HasNonEditorOnlyReferences: the packages those objects reference, which can be none.
+	TOptional<TArray<FName>> UsedInGameReferencesOfExcludedObjects;
 
 	// Overridden properties for each export that should be treated as transient, and nulled out when serializing
 	TMap<UObject*, TSet<FProperty*>> TransientPropertyOverrides;

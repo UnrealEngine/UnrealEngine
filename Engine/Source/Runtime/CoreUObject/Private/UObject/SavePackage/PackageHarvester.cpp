@@ -1886,3 +1886,69 @@ ESaveableStatus FPackageHarvester::GetSaveableStatusForRealm(UObject* Obj, ESave
 
 	return ESaveableStatus::Success;
 }
+
+FPackageHarvesterForUncookedPackagesDuringCook::FPackageHarvesterForUncookedPackagesDuringCook(
+	FSaveContext& SaveContext, TSet<FName>& OutPackageNames)
+	: FArchiveSavePackageCollector(SaveContext.GetArchiveSavePackageData(), SaveContext.IsFilterEditorOnly(),
+		SaveContext.IsSaveUnversionedProperties(), SaveContext.IsCooking())
+	, PackageNames(OutPackageNames)
+	, bAllowsEditorObjects(SaveContext.GetTargetPlatform()->AllowsEditorObjects())
+{
+}
+
+FArchive& FPackageHarvesterForUncookedPackagesDuringCook::operator<<(UObject*& Value)
+{
+	FObjectPtr ObjectPtr(Value);
+	return *this << ObjectPtr;
+}
+
+FArchive& FPackageHarvesterForUncookedPackagesDuringCook::operator<<(FObjectPtr& Value)
+{
+	if (Value && !IsEditorOnlyPropertyReference())
+	{
+		PackageNames.Add(Value.GetPackage().GetFName());
+	}
+	return *this;
+}
+
+FArchive& FPackageHarvesterForUncookedPackagesDuringCook::operator<<(FWeakObjectPtr& Value)
+{
+	// Cook saves treat weak pointers as hard references.
+	UObject* Object = Value.Get(true /* bEvenIfGarbage */);
+	return *this << Object;
+}
+
+FArchive& FPackageHarvesterForUncookedPackagesDuringCook::operator<<(FSoftObjectPath& Value)
+{
+	if (!Value.IsValid())
+	{
+		return *this;
+	}
+
+	// Applies the save-time redirects to Value, so that the package collected below is the redirected one.
+	Value.SerializePath(*this);
+
+	FName ReferencingPackageName;
+	FName ReferencingPropertyName;
+	ESoftObjectPathCollectType CollectType = ESoftObjectPathCollectType::AlwaysCollect;
+	ESoftObjectPathSerializeType SerializeType = ESoftObjectPathSerializeType::AlwaysSerialize;
+	FSoftObjectPathThreadContext::Get().GetSerializationOptions(ReferencingPackageName, ReferencingPropertyName,
+		CollectType, SerializeType, this);
+
+	const bool bEditorOnlyCollect = CollectType == ESoftObjectPathCollectType::EditorOnlyCollect
+		&& !bAllowsEditorObjects;
+	if (UE::SoftObjectPath::IsCollectable(CollectType) && !bEditorOnlyCollect)
+	{
+		PackageNames.Add(Value.GetLongPackageFName());
+	}
+	return *this;
+}
+
+bool FPackageHarvesterForUncookedPackagesDuringCook::IsEditorOnlyPropertyReference() const
+{
+#if WITH_EDITORONLY_DATA
+	return IsEditorOnlyPropertyOnTheStack() && !bAllowsEditorObjects;
+#else
+	return false;
+#endif
+}

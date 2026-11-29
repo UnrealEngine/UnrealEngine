@@ -2705,8 +2705,10 @@ FRequestCluster::FGraphSearch::FExploreEdgesContext::TryProcessOplogDependencies
 			|| (Cluster.COTFS.RequiredReachability == ERequiredReachability::TargetPlatform
 				&& PackagePlatformData.IsAsyncCommitComplete())))
 	{
-		bool bOplogEntryIsSuccess = PlatformAttachments.CommitStatus == IPackageWriter::ECommitStatus::Success;
-		if (bWasSkipped || bOplogEntryIsSuccess)
+		bool bOplogEntryHasRuntimeDependencies =
+			(PlatformAttachments.CommitStatus == IPackageWriter::ECommitStatus::Success)
+			| (PlatformAttachments.CommitStatus == IPackageWriter::ECommitStatus::NothingToCookButHasUsedInGameReferences);
+		if (bWasSkipped || bOplogEntryHasRuntimeDependencies)
 		{
 			Result = ETryProcessOplogResult::ReadableAndAdded;
 			Cluster.COTFS.RuntimeDependencyCacheUsedFromOplogNum += bLogRuntimeDependencyCache ? 1 : 0;

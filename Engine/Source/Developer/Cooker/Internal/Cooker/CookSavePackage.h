@@ -130,7 +130,11 @@ private:
 	FImportsCheckerData ImportsCheckerData;
 	int32 PlatformIndex = -1;
 	EReachability CommitType = static_cast<EReachability>(0);
-	bool bPlatformSetupSuccessful = false;
+	/**
+	 * Whether SetupPlatform decided to save the package for the platform: Success if so, otherwise NothingToCook or
+	 * Error for why not. Success describes only the setup, not the save or the commit.
+	 */
+	IPackageWriter::ECommitStatus PlatformSetupResult = IPackageWriter::ECommitStatus::NotCommitted;
 	bool bEndianSwap = false;
 	/** Whether SetupWorldForPlatform initialized the World, and whether it had to initialize the world as a whole. */
 	bool bWorldInitializedForPlatform = false;

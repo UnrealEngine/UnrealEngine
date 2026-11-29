@@ -226,3 +226,29 @@ private:
 	TMap<UObject*, TSet<FProperty*>> TransientPropertyOverrides;
 	FExportingRealmsArray CurrentExportHarvestingRealms;
 };
+
+/**
+ * A harvester used during cook saves for packages with no objects that need to be cooked for the target platform.
+ * It implements the handling of HasNonEditorOnlyReferences=true objects for that case. It collects the runtime
+ * dependencies that the cooker needs to respect for those objects, and the other cooker data (e.g. build dependencies)
+ * that the objects report.
+ */
+class FPackageHarvesterForUncookedPackagesDuringCook
+	: public UE::SavePackageUtilities::Private::FArchiveSavePackageCollector
+{
+public:
+	FPackageHarvesterForUncookedPackagesDuringCook(FSaveContext& SaveContext, TSet<FName>& OutPackageNames);
+
+	// FArchiveUObject implementation
+	virtual FArchive& operator<<(UObject*& Value) override;
+	virtual FArchive& operator<<(FObjectPtr& Value) override;
+	virtual FArchive& operator<<(FWeakObjectPtr& Value) override;
+	virtual FArchive& operator<<(FSoftObjectPath& Value) override;
+
+private:
+	/** Whether the reference being serialized is in an editor-only property that the target platform does not keep. */
+	bool IsEditorOnlyPropertyReference() const;
+
+	TSet<FName>& PackageNames;
+	bool bAllowsEditorObjects;
+};

@@ -154,6 +154,8 @@ public:
 		NothingToCook,
 		Error,
 		NotCommitted,
+		/** Nothing was cooked, but the package has references that are used in game and that the cook follows. */
+		NothingToCookButHasUsedInGameReferences,
 	};
 	struct FCommitPackageInfo
 	{
