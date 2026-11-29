@@ -74,6 +74,14 @@ void FDefaultAssetRegistryGeneratorHost::EnumerateContentEncryptionGroups(TFunct
 {
 }
 
+void FDefaultAssetRegistryGeneratorHost::GetCollectionNames(TArray<FName>& OutNames) const
+{
+}
+
+void FDefaultAssetRegistryGeneratorHost::GetAssetsInCollection(FName CollectionName, TArray<FSoftObjectPath>& OutAssets) const
+{
+}
+
 void FDefaultAssetRegistryGeneratorHost::PreSaveAssetRegistry(const ITargetPlatform* TargetPlatform, const TSet<FName>& CookedPackages)
 {
 }

@@ -9,6 +9,7 @@
 class FName;
 class ITargetPlatform;
 struct FGuid;
+struct FSoftObjectPath;
 namespace UE::Cook { class ICookInfo; }
 
 namespace UE::Cook
@@ -37,6 +38,10 @@ public:
 	virtual TSet<int32> GetEncryptedChunkIDsForPackage(FName PackageName) const = 0;
 	virtual int32 GetContentEncryptionGroupChunkID(FName GroupName) const = 0;
 	virtual void EnumerateContentEncryptionGroups(TFunctionRef<void(FName GroupName, const TSet<FName>& PackageNames, const TSet<FString>& NonAssetFiles)> Visitor) = 0;
+
+	/** The project's asset collections, which the cooked asset registry can tag assets with. */
+	virtual void GetCollectionNames(TArray<FName>& OutNames) const = 0;
+	virtual void GetAssetsInCollection(FName CollectionName, TArray<FSoftObjectPath>& OutAssets) const = 0;
 
 	virtual void PreSaveAssetRegistry(const ITargetPlatform* TargetPlatform, const TSet<FName>& CookedPackages) = 0;
 	virtual void PostSaveAssetRegistry() = 0;

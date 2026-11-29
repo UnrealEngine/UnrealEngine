@@ -24,7 +24,6 @@ public class Cooker : ModuleRules
 			"Analytics",
 			"AnalyticsET",
 			"ApplicationCore",
-			"CollectionManager",
 			"CookMetadata",
 			"CookOnTheFly",
 			"CookOnTheFlyNetServer",

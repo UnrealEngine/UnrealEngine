@@ -28,6 +28,8 @@ public:
 	UE_API TSet<int32> GetEncryptedChunkIDsForPackage(FName PackageName) const override;
 	UE_API int32 GetContentEncryptionGroupChunkID(FName GroupName) const override;
 	UE_API void EnumerateContentEncryptionGroups(TFunctionRef<void(FName GroupName, const TSet<FName>& PackageNames, const TSet<FString>& NonAssetFiles)> Visitor) override;
+	UE_API void GetCollectionNames(TArray<FName>& OutNames) const override;
+	UE_API void GetAssetsInCollection(FName CollectionName, TArray<FSoftObjectPath>& OutAssets) const override;
 	UE_API void PreSaveAssetRegistry(const ITargetPlatform* TargetPlatform, const TSet<FName>& CookedPackages) override;
 	UE_API void PostSaveAssetRegistry() override;
 

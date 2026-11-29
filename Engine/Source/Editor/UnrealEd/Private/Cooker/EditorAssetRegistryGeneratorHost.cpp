@@ -2,9 +2,13 @@
 
 #include "Cooker/EditorAssetRegistryGeneratorHost.h"
 
+#include "CollectionManagerModule.h"
+#include "CollectionManagerTypes.h"
 #include "Engine/AssetManager.h"
 #include "Engine/ContentEncryptionConfig.h"
 #include "GameDelegates.h"
+#include "ICollectionContainer.h"
+#include "ICollectionManager.h"
 #include "Templates/Function.h"
 
 namespace UE::Cook
@@ -73,6 +77,21 @@ void FEditorAssetRegistryGeneratorHost::EnumerateContentEncryptionGroups(TFuncti
 	{
 		Visitor(Group.Key, Group.Value.PackageNames, Group.Value.NonAssetFiles);
 	}
+}
+
+void FEditorAssetRegistryGeneratorHost::GetCollectionNames(TArray<FName>& OutNames) const
+{
+	TArray<FCollectionNameType> Collections;
+	FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer()->GetCollections(Collections);
+	for (const FCollectionNameType& Collection : Collections)
+	{
+		OutNames.AddUnique(Collection.Name);
+	}
+}
+
+void FEditorAssetRegistryGeneratorHost::GetAssetsInCollection(FName CollectionName, TArray<FSoftObjectPath>& OutAssets) const
+{
+	FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer()->GetAssetsInCollection(CollectionName, ECollectionShareType::CST_All, OutAssets);
 }
 
 void FEditorAssetRegistryGeneratorHost::PreSaveAssetRegistry(const ITargetPlatform* TargetPlatform, const TSet<FName>& CookedPackages)

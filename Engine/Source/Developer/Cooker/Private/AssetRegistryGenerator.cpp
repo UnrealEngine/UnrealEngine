@@ -7,8 +7,6 @@
 #include "Algo/Unique.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Async/ParallelFor.h"
-#include "CollectionManagerModule.h"
-#include "CollectionManagerTypes.h"
 #include "Cooker/AssetRegistryGeneratorHost.h"
 #include "Cooker/CookPackageData.h"
 #include "Cooker/CookPlatformManager.h"
@@ -24,8 +22,6 @@
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/PlatformFileManager.h"
 #include "Hash/xxhash.h"
-#include "ICollectionContainer.h"
-#include "ICollectionManager.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/App.h"
@@ -1296,32 +1292,30 @@ void FAssetRegistryGenerator::UpdateCollectionAssetData()
 	// Build the list of collections we should tag for each asset
 	TMap<FSoftObjectPath, TArray<FName>> AssetPathsToCollectionTags;
 	{
-		const TSharedRef<ICollectionContainer>& CollectionContainer = FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer();
-
-		TArray<FCollectionNameType> CollectionNamesToTag;
-		CollectionContainer->GetCollections(CollectionNamesToTag);
+		TArray<FName> CollectionNamesToTag;
+		Host.GetCollectionNames(CollectionNamesToTag);
 		if (bTagAllCollections)
 		{
-			CollectionNamesToTag.RemoveAll([&CollectionsToIncludeOrExclude](const FCollectionNameType& CollectionNameAndType)
+			CollectionNamesToTag.RemoveAll([&CollectionsToIncludeOrExclude](FName CollectionName)
 			{
-				return CollectionsToIncludeOrExclude.Contains(CollectionNameAndType.Name.ToString());
+				return CollectionsToIncludeOrExclude.Contains(CollectionName.ToString());
 			});
 		}
 		else
 		{
-			CollectionNamesToTag.RemoveAll([&CollectionsToIncludeOrExclude](const FCollectionNameType& CollectionNameAndType)
+			CollectionNamesToTag.RemoveAll([&CollectionsToIncludeOrExclude](FName CollectionName)
 			{
-				return !CollectionsToIncludeOrExclude.Contains(CollectionNameAndType.Name.ToString());
+				return !CollectionsToIncludeOrExclude.Contains(CollectionName.ToString());
 			});
 		}
 		
 		TArray<FSoftObjectPath> TmpAssetPaths;
-		for (const FCollectionNameType& CollectionNameToTag : CollectionNamesToTag)
+		for (FName CollectionNameToTag : CollectionNamesToTag)
 		{
-			const FName CollectionTagName = *FString::Printf(TEXT("%s%s"), FAssetData::GetCollectionTagPrefix(), *CollectionNameToTag.Name.ToString());
+			const FName CollectionTagName = *FString::Printf(TEXT("%s%s"), FAssetData::GetCollectionTagPrefix(), *CollectionNameToTag.ToString());
 
 			TmpAssetPaths.Reset();
-			CollectionContainer->GetAssetsInCollection(CollectionNameToTag.Name, CollectionNameToTag.Type, TmpAssetPaths);
+			Host.GetAssetsInCollection(CollectionNameToTag, TmpAssetPaths);
 
 			for (const FSoftObjectPath& AssetPath : TmpAssetPaths)
 			{
