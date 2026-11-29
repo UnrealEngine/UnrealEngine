@@ -6,6 +6,9 @@
 #include "NNEDenoiserParameters.h"
 #include "NNEDenoiserShadersMappedCopyCS.h"
 #include "NNETypes.h"
+#include "PixelFormat.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
 #include "RHICommandList.h"
 #include "RHIGPUReadback.h"
 #include "RHIResources.h"
@@ -163,6 +166,31 @@ namespace UE::NNEDenoiser::Private
 				unimplemented();
 		}
 		return EDataType::None;
-	} 
+	}
+
+	/**
+	 * Returns the texture a per-pixel pass writing OutputTexture through a UAV should bind as its SRV input,
+	 * or nullptr if the pass should use its in-place permutation and read OutputTexture through the UAV.
+	 * RDG can't keep one texture in SRV and UAV state within a pass, so an aliased input whose format
+	 * lacks typed UAV loads is copied to a transient texture instead.
+	 */
+	inline FRDGTextureRef GetPerPixelPassInputTexture(FRDGBuilder& GraphBuilder, FRDGTextureRef InputTexture, FRDGTextureRef OutputTexture)
+	{
+		if (InputTexture != OutputTexture)
+		{
+			return InputTexture;
+		}
+
+		if (UE::PixelFormat::HasCapabilities(OutputTexture->Desc.Format, EPixelFormatCapabilities::TypedUAVLoad))
+		{
+			return nullptr;
+		}
+
+		// Not expected to run: the formats this plugin handles (see GetDenoiserShaderDataType) support typed UAV loads
+		// on every GPU that can path trace. Kept as a safety net for platforms that don't, at the cost of a copy.
+		FRDGTextureRef InputCopy = GraphBuilder.CreateTexture(OutputTexture->Desc, TEXT("NNEDenoiser.InPlaceInputCopy"));
+		AddCopyTexturePass(GraphBuilder, InputTexture, InputCopy);
+		return InputCopy;
+	}
 
 }

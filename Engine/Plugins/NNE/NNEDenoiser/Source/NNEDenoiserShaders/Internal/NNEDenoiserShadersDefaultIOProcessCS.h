@@ -33,7 +33,9 @@ namespace UE::NNEDenoiserShaders::Internal
 		SHADER_USE_PARAMETER_STRUCT(FDefaultIOProcessCS, FGlobalShader)
 
 		class FDefaultIOProcessInputKind : SHADER_PERMUTATION_ENUM_CLASS("INPUT_KIND_INDEX", EDefaultIOProcessInputKind);
-		using FPermutationDomain = TShaderPermutationDomain<FDefaultIOProcessInputKind>;
+		/** Reads the input from OutputTexture, leaving InputTexture unbound. Requires typed UAV load support for the format. */
+		class FInPlace : SHADER_PERMUTATION_BOOL("IN_PLACE");
+		using FPermutationDomain = TShaderPermutationDomain<FDefaultIOProcessInputKind, FInPlace>;
 
 	public:
 

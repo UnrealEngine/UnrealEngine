@@ -52,14 +52,17 @@ void AddPreOrPostProcess(
 	const FIntVector Size = InputTexture->Desc.GetSize();
 	check(Size == OutputTexture->Desc.GetSize());
 
+	FRDGTextureRef SourceTexture = GetPerPixelPassInputTexture(GraphBuilder, InputTexture, OutputTexture);
+
 	FDefaultIOProcessCS::FParameters *ShaderParameters = GraphBuilder.AllocParameters<FDefaultIOProcessCS::FParameters>();
 	ShaderParameters->Width = Size.X;
 	ShaderParameters->Height = Size.Y;
-	ShaderParameters->InputTexture = InputTexture;
+	ShaderParameters->InputTexture = SourceTexture;
 	ShaderParameters->OutputTexture = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(OutputTexture));
 
 	FDefaultIOProcessCS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FDefaultIOProcessCS::FDefaultIOProcessInputKind>(GetInputKind(TensorName));
+	PermutationVector.Set<FDefaultIOProcessCS::FInPlace>(SourceTexture == nullptr);
 
 	FIntVector ThreadGroupCount = FIntVector(
 		FMath::DivideAndRoundUp(Size.X, FDefaultIOProcessConstants::THREAD_GROUP_SIZE),

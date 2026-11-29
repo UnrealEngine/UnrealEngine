@@ -34,7 +34,12 @@ void IOProcess(in const uint3 DispatchThreadID : SV_DispatchThreadID)
 		return;
 	}
 
+#if IN_PLACE
+	// Input and output alias: read through the UAV, binding the same texture as SRV too is illegal
+	const float4 Color = OutputTexture[DispatchThreadID.xy];
+#else
 	const float4 Color = InputTexture.Load(int3(DispatchThreadID.x, DispatchThreadID.y, 0));
+#endif
 
 	OutputTexture[DispatchThreadID.xy] = float4(GetProcessedValue(Color.rgb), Color.a);
 }

@@ -2,6 +2,7 @@
 
 #include "NNEDenoiserTransferFunctionOidn.h"
 #include "NNEDenoiserShadersTransferFunctionOidnCS.h"
+#include "NNEDenoiserUtils.h"
 #include "Algo/Transform.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
@@ -65,10 +66,12 @@ void ApplyTransferFunction(
 	const FIntVector Size = InputTexture->Desc.GetSize();
 	check(Size == OutputTexture->Desc.GetSize());
 
+	FRDGTextureRef SourceTexture = GetPerPixelPassInputTexture(GraphBuilder, InputTexture, OutputTexture);
+
 	FTransferFunctionOidnCS::FParameters *ShaderParameters = GraphBuilder.AllocParameters<FTransferFunctionOidnCS::FParameters>();
 	ShaderParameters->Width = Size.X;
 	ShaderParameters->Height = Size.Y;
-	ShaderParameters->InputTexture = InputTexture;
+	ShaderParameters->InputTexture = SourceTexture;
 	ShaderParameters->InputScaleBuffer = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(InputScaleBuffer, EPixelFormat::PF_R32_FLOAT));
 	ShaderParameters->NormScale = NormScale;
 	ShaderParameters->InvNormScale = InvNormScale;
@@ -76,6 +79,7 @@ void ApplyTransferFunction(
 
 	FTransferFunctionOidnCS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FTransferFunctionOidnCS::FTransferFunctionOidnMode>(Forward ? ETransferFunctionOidnMode::Forwward : ETransferFunctionOidnMode::Inverse);
+	PermutationVector.Set<FTransferFunctionOidnCS::FInPlace>(SourceTexture == nullptr);
 
 	FIntVector ThreadGroupCount = FIntVector(
 		FMath::DivideAndRoundUp(Size.X, FTransferFunctionOidnConstants::THREAD_GROUP_SIZE),

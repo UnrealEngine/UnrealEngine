@@ -30,7 +30,9 @@ namespace UE::NNEDenoiserShaders::Internal
 		SHADER_USE_PARAMETER_STRUCT(FTransferFunctionOidnCS, FGlobalShader)
 
 		class FTransferFunctionOidnMode : SHADER_PERMUTATION_ENUM_CLASS("MODE", ETransferFunctionOidnMode);
-		using FPermutationDomain = TShaderPermutationDomain<FTransferFunctionOidnMode>;
+		/** Reads the input from OutputTexture, leaving InputTexture unbound. Requires typed UAV load support for the format. */
+		class FInPlace : SHADER_PERMUTATION_BOOL("IN_PLACE");
+		using FPermutationDomain = TShaderPermutationDomain<FTransferFunctionOidnMode, FInPlace>;
 
 	public:
 
