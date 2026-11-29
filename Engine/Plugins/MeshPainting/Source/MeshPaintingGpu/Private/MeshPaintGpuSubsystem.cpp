@@ -307,7 +307,7 @@ TSharedPtr<UE::MeshPaintingGpu::FMeshPaintUVAtlas> UMeshPaintGpuSubsystem::FindO
 {
 	check(IsInGameThread());
 
-	UStaticMesh* SourceMesh = (InComponent != nullptr) ? InComponent->GetStaticMesh() : nullptr;
+	UStaticMesh* SourceMesh = (InComponent != nullptr) ? InComponent->GetStaticMesh().Get() : nullptr;
 	if (SourceMesh == nullptr)
 	{
 		return nullptr;

@@ -29,11 +29,11 @@ namespace UE::MeshPaintingCore
 			for (int32 Y = 0; Y < OutSize.Y; ++Y)
 			{
 				const int32 MinY = (int32)((int64)Y * InSize.Y / OutSize.Y);
-				const int32 MaxY = (int32)((int64)(Y + 1) * InSize.Y / OutSize.Y);
+				const int32 MaxY = (int32)(((int64)Y + 1) * InSize.Y / OutSize.Y);
 				for (int32 X = 0; X < OutSize.X; ++X)
 				{
 					const int32 MinX = (int32)((int64)X * InSize.X / OutSize.X);
-					const int32 MaxX = (int32)((int64)(X + 1) * InSize.X / OutSize.X);
+					const int32 MaxX = (int32)(((int64)X + 1) * InSize.X / OutSize.X);
 					double Sum = 0.0;
 					for (int32 SourceY = MinY; SourceY < MaxY; ++SourceY)
 					{
