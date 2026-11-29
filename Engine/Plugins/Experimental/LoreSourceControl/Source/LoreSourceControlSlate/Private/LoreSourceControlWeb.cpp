@@ -9,6 +9,8 @@
 #include "IWebBrowserSingleton.h"
 #include "IWebBrowserSchemeHandler.h"
 
+DEFINE_LOG_CATEGORY_STATIC(LogLoreSourceControlWeb, Log, All);
+
 namespace LoreSourceControlWeb
 {
 
@@ -44,7 +46,7 @@ public:
 			const FString RelativePath = InUrl.RightChop(CustomSchemeUrl.Len());
 			const FString AbsolutePath = FPaths::Combine(DataRoot, RelativePath);
 
-			if (ensure(FFileHelper::LoadFileToArray(FileData, *AbsolutePath)))
+			if (FFileHelper::LoadFileToArray(FileData, *AbsolutePath))
 			{
 				StatusCode = 200;
 			}
@@ -55,6 +57,8 @@ public:
 				const int32 Utf8Length = FPlatformString::ConvertedLength<UTF8CHAR>(*Content404, Content404.Len());
 				FileData.SetNumUninitialized(Utf8Length);
 				FPlatformString::Convert((UTF8CHAR*)FileData.GetData(), FileData.Num(), *Content404, Content404.Len());
+				
+				UE_LOGF(LogLoreSourceControlWeb, Warning, "File not found for %ls: %ls", *InUrl, *AbsolutePath);
 			}
 
 			BytesLeft = FileData.Num();

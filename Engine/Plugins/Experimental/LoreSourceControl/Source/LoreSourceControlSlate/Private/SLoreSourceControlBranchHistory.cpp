@@ -26,8 +26,6 @@
 
 #define LOCTEXT_NAMESPACE "SLoreSourceControlBranchHistory"
 
-DEFINE_LOG_CATEGORY_STATIC(LogLoreBranchHistory, Log, All);
-
 /** Widget: BranchHistory */
 class SLoreSourceControlBranchHistoryWidget
 	: public SCompoundWidget
