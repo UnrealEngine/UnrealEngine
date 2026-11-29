@@ -77,7 +77,7 @@ namespace Audio
 
 	void FVariablePoleFilter::Reset()
 	{
-		for (int32 FilterId = 1; FilterId < NumFilters; FilterId++)
+		for (int32 FilterId = 0; FilterId < NumFilters; FilterId++)
 		{
 			Filters[FilterId].Reset();
 		}
