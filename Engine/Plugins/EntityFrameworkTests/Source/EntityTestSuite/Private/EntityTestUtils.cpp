@@ -275,8 +275,11 @@ void FSetupEntityNetTests::BeforeEach()
 
 void FSetupEntityNetTests::AfterEach()
 {
-	// Pop cvars back to their original values
-	TempCVars.Empty();
+	// The same CVar can be overridden more than once in one test.
+	while (!TempCVars.IsEmpty())
+	{
+		TempCVars.Pop(EAllowShrinking::No);
+	}
 
 	UE::SceneGraphUtil::SetIsTestingRuntimeFlow(false);
 

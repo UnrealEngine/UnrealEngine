@@ -3,6 +3,7 @@
 #pragma once
 
 #include "HAL/Platform.h"
+#include "HAL/IConsoleManager.h"
 #include "Engine/NetDriver.h"
 #include "UObject/UObjectIterator.h"
 
@@ -14,7 +15,6 @@
 #include "Templates/SubclassOf.h"
 #include "Tests/EnsureScope.h"
 
-class IConsoleVariable;
 class UGameInstance;
 class UReplicationSystem;
 class UObjectReplicationBridge;
@@ -65,9 +65,7 @@ int32 NumObjects(UWorld* World)
 	return Count;
 }
 
-/*
- * Used to set a cvar and restore it to it's original value when destroyed
- */
+/** Nested overrides of the same CVar must be destroyed in reverse order. */
 class [[nodiscard]] FScopedCVarOverrideInt
 {
 public:
@@ -82,6 +80,7 @@ public:
 private:
 	IConsoleVariable* Variable = nullptr;
 	int32 SavedValue = 0;
+	EConsoleVariableFlags SavedPriority = ECVF_SetByConstructor;
 };
 
 class [[nodiscard]] FScopedCVarOverrideFloat
@@ -98,6 +97,7 @@ public:
 private:
 	IConsoleVariable* Variable = nullptr;
 	float SavedValue = 0;
+	EConsoleVariableFlags SavedPriority = ECVF_SetByConstructor;
 };
 
 /**

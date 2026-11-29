@@ -917,22 +917,42 @@ bool FTestWorlds::IsServerObjectReplicated(const UObject* ServerObject) const
 
 //------------------------------------------------------------------------
 
+template<typename ValueType>
+static void RestoreCVarOverride(IConsoleVariable* Variable, ValueType SavedValue, EConsoleVariableFlags SavedPriority)
+{
+	if (Variable == nullptr)
+	{
+		return;
+	}
+
+	if (SavedPriority != ECVF_SetByConsole)
+	{
+		if (Variable->GetHistorySize() != 0)
+		{
+			Variable->Unset(ECVF_SetByConsole);
+			return;
+		}
+
+		// A CVar backed by a getter and setter has no history to unset.
+		Variable->ClearFlags(ECVF_SetByMask);
+	}
+	Variable->Set(SavedValue, SavedPriority);
+}
+
 FScopedCVarOverrideInt::FScopedCVarOverrideInt(const TCHAR* VariableName, int32 Value)
 	: Variable(IConsoleManager::Get().FindConsoleVariable(VariableName, false /* false to avoid frequent find warnings */ ))
 {
 	if (Variable)
 	{
 		SavedValue = Variable->GetInt();
+		SavedPriority = static_cast<EConsoleVariableFlags>(Variable->GetFlags() & ECVF_SetByMask);
 		Variable->Set(Value, ECVF_SetByConsole /* Use highest priority so we override even console setters */);
 	}
 }
 
 FScopedCVarOverrideInt::~FScopedCVarOverrideInt()
 {
-	if (Variable)
-	{
-		Variable->Set(SavedValue, ECVF_SetByConsole);
-	}
+	RestoreCVarOverride(Variable, SavedValue, SavedPriority);
 }
 
 //------------------------------------------------------------------------
@@ -943,16 +963,14 @@ FScopedCVarOverrideFloat::FScopedCVarOverrideFloat(const TCHAR* VariableName, fl
 	if (Variable)
 	{
 		SavedValue = Variable->GetFloat();
+		SavedPriority = static_cast<EConsoleVariableFlags>(Variable->GetFlags() & ECVF_SetByMask);
 		Variable->Set(Value, ECVF_SetByConsole /* Use highest priority so we override even console setters */);
 	}
 }
 
 FScopedCVarOverrideFloat::~FScopedCVarOverrideFloat()
 {
-	if (Variable)
-	{
-		Variable->Set(SavedValue, ECVF_SetByConsole);
-	}
+	RestoreCVarOverride(Variable, SavedValue, SavedPriority);
 }
 
 
