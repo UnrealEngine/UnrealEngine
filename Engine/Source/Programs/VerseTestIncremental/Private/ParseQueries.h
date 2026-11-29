@@ -3,9 +3,11 @@
 #pragma once
 
 #include "CompileContext.h"
+#include "GlitchRecord.h"
 #include "NessCtti.h"
 #include "VstSerializer.h"
 
+#include "Containers/Array.h"
 #include "HAL/Platform.h"
 
 #include "uLang/Common/Text/UTF8String.h"
@@ -19,6 +21,16 @@ struct FParseSettings
 };
 NESS_REFLECT_STRUCT(, FParseSettings, void, VerseVersion, UploadedAtFNVersion);
 
+// A snippet and what was reported while producing it. After a failed parse Vst is a snippet with no children.
+struct FParsedSnippet
+{
+	Verse::Vst::TNodePtr<Verse::Vst::Snippet> Vst;
+	TArray<FGlitchRecord> Glitches;
+
+	bool HasErrors() const;
+};
+NESS_REFLECT_STRUCT(, FParsedSnippet, void, Vst, Glitches);
+
 // The file's text, parsed. Empty if the file cannot be read or is UTF-16.
-// Parser only: no toolchain injections or Vst filters run. Glitches are dropped for now.
-void ParseSnippetQuery(ICompileContext& Context, TOutputHandle<Verse::Vst::TNodePtr<Verse::Vst::Snippet>> OutHandle, uLang::CUTF8String Path, FParseSettings Settings);
+// Parser only: no toolchain injections or Vst filters run.
+void ParseSnippetQuery(ICompileContext& Context, TOutputHandle<FParsedSnippet> OutHandle, uLang::CUTF8String Path, FParseSettings Settings);

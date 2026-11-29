@@ -2,21 +2,106 @@
 
 #include "NessBlob.h"
 
+#include "IO/IoHash.h"
+#include "Misc/AssertionMacros.h"
 #include "Misc/StringBuilder.h"
 #include "NessBuild.h"
 #include "NessBuildSchema.h"
 #include "NessLoad.h"
+#include "NessLoadMember.h"
 #include "NessMount.h"
 #include "NessRead.h"
 #include "NessSave.h"
+#include "NessSpecify.h"
 #include "NessWrite.h"
 #include "Templates/UnrealTemplate.h"
+
+#include "uLang/Common/Text/UTF8String.h"
 
 FNessGlobals& GetNessGlobals()
 {
 	static FNessGlobals Globals;
 	return Globals;
 }
+
+// Registrations link themselves here during static init, so this must not need dynamic initialization.
+static constinit Ness::FStaticRegistrations GNessStaticRegistrations;
+
+Ness::FStaticRegistrations& FNessRuntime::GetStaticRegistrations()
+{
+	return GNessStaticRegistrations;
+}
+
+void BindRegisteredNessTypes()
+{
+	Ness::DrainAndBind(GNessStaticRegistrations);
+}
+
+// FIoHash: one member, a range of the 20 bytes.
+struct FIoHashNessBinding : Ness::ICustomBinding
+{
+	using Type = FIoHash;
+	const Ness::FMemberId MemberIds[1];
+
+	static constexpr uint64 NumBytes = sizeof(FIoHash::ByteArray);
+
+	template <class Ids>
+	FIoHashNessBinding(Ness::TCustomSpecifier<Ids, 1>& Spec)
+		: MemberIds{Ids::IndexMember("Bytes")}
+	{
+		Spec.Members[0] = Ness::FMemberSpec(Ness::ESizeType::U8, Ness::FMemberSpec(Ness::SpecU8));
+	}
+
+	void Save(Ness::FMemberBuilder& Dst, const FIoHash& Src, const FIoHash* Default, const Ness::FSaveContext& Context) const
+	{
+		const uint8* Bytes = Src.GetBytes();
+		Dst.AddRange(MemberIds[0], Ness::BuildLeafRange(Context.Scratch, Ness::ESizeType::U8, Bytes, NumBytes));
+	}
+
+	void Load(FIoHash& Dst, Ness::FStructLoadView Src, Ness::ECustomLoadMethod Method) const
+	{
+		const Ness::FLeafRangeLoadView Bytes = Ness::FMemberLoader(Src).GrabRange().AsLeaves();
+		check(Bytes.Num() == NumBytes);
+
+		int32 Index = 0;
+		for (const uint8 Byte : Bytes.As<uint8>())
+		{
+			Dst.GetBytes()[Index++] = Byte;
+		}
+	}
+
+	static bool Diff(const FIoHash& A, const FIoHash& B, const Ness::FBindContext&) { return A != B; }
+};
+
+// uLang::CUTF8String: one member, a range of the UTF-8 code units, with no terminator.
+struct FULangStringNessBinding : Ness::ICustomBinding
+{
+	using Type = uLang::CUTF8String;
+	const Ness::FMemberId MemberIds[1];
+
+	template <class Ids>
+	FULangStringNessBinding(Ness::TCustomSpecifier<Ids, 1>& Spec)
+		: MemberIds{Ids::IndexMember("Text")}
+	{
+		Spec.Members[0] = Ness::FMemberSpec(Ness::ESizeType::S32, Ness::FMemberSpec(Ness::SpecUtf8));
+	}
+
+	void Save(Ness::FMemberBuilder& Dst, const uLang::CUTF8String& Src, const uLang::CUTF8String* Default, const Ness::FSaveContext& Context) const
+	{
+		const UTF8CHAR* Text = reinterpret_cast<const UTF8CHAR*>(Src.AsCString());
+		Dst.AddRange(MemberIds[0], Ness::BuildLeafRange(Context.Scratch, Ness::ESizeType::S32, Text, static_cast<uint64>(Src.ByteLen())));
+	}
+
+	void Load(uLang::CUTF8String& Dst, Ness::FStructLoadView Src, Ness::ECustomLoadMethod Method) const
+	{
+		const auto Text = Ness::FMemberLoader(Src).GrabRange().AsLeaves().As<UTF8CHAR>();
+		Dst = uLang::CUTF8String(uLang::CUTF8StringView(reinterpret_cast<const char*>(Text.begin()), static_cast<size_t>(Text.Num())));
+	}
+
+	static bool Diff(const uLang::CUTF8String& A, const uLang::CUTF8String& B, const Ness::FBindContext&) { return A != B; }
+};
+NESS_BLOB_BIND_CUSTOM_STRUCT(FIoHashNessBinding);
+NESS_BLOB_BIND_CUSTOM_STRUCT(FULangStringNessBinding);
 
 // Layout: uint32 size of names, names (each null terminated), padding to 4 bytes,
 // uint32 struct schema count, uint32 size of schemas, schemas, uint32 schema index of the struct, members.

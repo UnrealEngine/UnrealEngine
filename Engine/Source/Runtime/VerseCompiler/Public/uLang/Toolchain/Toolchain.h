@@ -91,6 +91,10 @@ namespace uLang
 
     VERSECOMPILER_API TSRef<CToolchain> CreateToolchain(const SToolchainParams& Params);
 
+    // HACK_VMSWITCH - remove this once VerseVM is fully brought up
+    // Rewrites the snippet in place. Reads _TargetVM, _bUObjectLeniency and _bQualifyIdentifiers.
+    VERSECOMPILER_API void HackVerseVMFilter(const Verse::Vst::TNodeRef<Verse::Vst::Snippet>& Vst, const SBuildContext& BuildContext);
+
     enum class ECompilerResult : uint32_t
     {
         Compile_NoOp                = (0x00),

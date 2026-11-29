@@ -6,7 +6,10 @@
 #include "CompileFileSystemImpl.h"
 #include "CompileSessionImpl.h"
 #include "FileQueries.h"
+#include "FilterQueries.h"
+#include "GlitchRecord.h"
 #include "NessCtti.h"
+#include "ParseQueries.h"
 
 #include "AutoRTFM/Defines.h"
 #include "Containers/Array.h"
@@ -35,7 +38,10 @@
 #include "uLang/HostServices/FileSystem.h"
 #include "uLang/Parser/ParserPass.h"
 #include "uLang/SemanticAnalyzer/SemanticAnalyzerPass.h"
+#include "uLang/SourceProject/PackageRole.h"
 #include "uLang/SourceProject/SourceFileProject.h"
+#include "uLang/SourceProject/UploadedAtFNVersion.h"
+#include "uLang/SourceProject/VerseVersion.h"
 #include "uLang/Toolchain/CommandLine.h"
 #include "uLang/Toolchain/ProgramBuildManager.h"
 
@@ -51,8 +57,21 @@ struct FBuildRecord
 	int32 NumWarnings = 0;
 	int32 NumPackages = 0;
 	int32 NumSnippets = 0;
+
+	// Everything the build reported, in the order it was reported
+	TArray<FGlitchRecord> Glitches;
 };
-NESS_REFLECT_STRUCT(, FBuildRecord, void, bSucceeded, NumErrors, NumWarnings, NumPackages, NumSnippets);
+NESS_REFLECT_STRUCT(, FBuildRecord, void, bSucceeded, NumErrors, NumWarnings, NumPackages, NumSnippets, Glitches);
+
+// The build-wide inputs of a build. Per-package settings are read from the project.
+struct FBuildSettings
+{
+	bool bTargetVerseVM = true;
+	bool bUObjectLeniency = false;
+	bool bQualifyIdentifiers = false;
+	uint32 UploadedAtFNVersion = VerseFN::UploadedAtFNVersion::Latest;
+};
+NESS_REFLECT_STRUCT(, FBuildSettings, void, bTargetVerseVM, bUObjectLeniency, bQualifyIdentifiers, UploadedAtFNVersion);
 
 // One `build` command: the result it got, and what the session did to get it. Not part of any query's output.
 struct FBuildCommand
@@ -321,7 +340,7 @@ private:
 
 		const FQueryCounters QueriesBefore = CompileSession.GetQueryCounters();
 		const FFileSystemCounters FileSystemBefore = FileSystem->GetCounters();
-		const TCompileHandle<FBuildRecord> Handle = CompileSession.RequestQuery(&FSession::BuildQuery, ProjectFilePath);
+		const TCompileHandle<FBuildRecord> Handle = CompileSession.RequestQuery(&FSession::BuildQuery, ProjectFilePath, FBuildSettings());
 		if (CompileSession.GetDataItemState(Handle.Identity) == EDataItemState::Finalized)
 		{
 			UE_LOGF(LogVerseTestIncremental, Display, "Already computed, nothing runs.");
@@ -343,31 +362,73 @@ private:
 
 	// The project path is what names a build. The host session is reached through Current, as a pointer cannot be
 	// part of a query's identity.
-	static void BuildQuery(ICompileContext& Context, TOutputHandle<FBuildRecord> OutHandle, uLang::CUTF8String ProjectPath)
+	static void BuildQuery(ICompileContext& Context, TOutputHandle<FBuildRecord> OutHandle, uLang::CUTF8String ProjectPath, FBuildSettings Settings)
 	{
 		check(Current != nullptr && Current->ProjectFilePath == ProjectPath);
 		FBuildRecord Record;
-		Current->RunBuild(Record);
+		Current->RunBuild(Context, Settings, Record);
 		*OutHandle.Allocate() = Record;
 	}
 
-	static inline const FQueryRegistration BuildQueryRegistration{&FSession::BuildQuery, "BuildQuery", 1};
+	// 1 - initial version
+	// 2 - takes FBuildSettings, and gives the toolchain Vsts from the parse and filter queries
+	// 3 - reports the glitches of the parse and filter queries, and does not compile after a syntax error
+	// 4 - FBuildRecord carries every glitch of the build
+	static inline const FQueryRegistration BuildQueryRegistration{&FSession::BuildQuery, "BuildQuery", 4};
 
-	void RunBuild(FBuildRecord& Record)
+	// Gives every source snippet its Vst from the parse and filter queries, so that the toolchain does not parse it,
+	// and reports the glitches of those queries to Diagnostics.
+	// A snippet whose file cannot be parsed is left alone, for the toolchain to report. Digests are left alone too.
+	static void SetSnippetVsts(ICompileContext& Context, const uLang::CSourceProject& Project, const FBuildSettings& Settings, uLang::CDiagnostics& Diagnostics)
+	{
+		const FVstFilterSettings FilterSettings{Settings.bTargetVerseVM, Settings.bUObjectLeniency, Settings.bQualifyIdentifiers};
+
+		for (const uLang::CSourceProject::SPackage& Package : Project._Packages)
+		{
+			const uLang::CSourcePackage::SSettings& PackageSettings = Package._Package->GetSettings();
+			if (PackageSettings._Role == uLang::ExternalPackageRole && Package._Package->_Digest.IsSet())
+			{
+				continue;
+			}
+
+			// As CToolchain::FillInVst works them out
+			const FParseSettings ParseSettings{
+				PackageSettings._VerseVersion.Get(Verse::Version::Default),
+				PackageSettings.GetUploadedAtFNVersion(Settings.UploadedAtFNVersion)};
+			const bool bFilter = PackageSettings._VerseScope != uLang::EVerseScope::PublicUser;
+
+			Package._Package->_RootModule->VisitAll([&Context, &ParseSettings, &FilterSettings, &Diagnostics, bFilter](const uLang::CSourceModule& Module)
+			{
+				for (const uLang::TSRef<uLang::ISourceSnippet>& SourceSnippet : Module._SourceSnippets)
+				{
+					TCompileHandle<FParsedSnippet> Parsed = Context.Execute(ParseSnippetQuery, SourceSnippet->GetPath(), ParseSettings);
+					if (bFilter)
+					{
+						Parsed = Context.Execute(FilterSnippetQuery, Parsed, FilterSettings);
+					}
+
+					const FParsedSnippet* Snippet = Parsed.Get();
+					if (Snippet == nullptr)
+					{
+						continue;
+					}
+
+					for (const FGlitchRecord& Glitch : Snippet->Glitches)
+					{
+						Diagnostics.AppendGlitch(MakeGlitch(Glitch));
+					}
+
+					// The toolchain clones it, so the one in the handle is not changed.
+					SourceSnippet->SetVst(Snippet->Vst.AsRef());
+				}
+				return true;
+			});
+		}
+	}
+
+	void RunBuild(ICompileContext& Context, const FBuildSettings& Settings, FBuildRecord& Record)
 	{
 		uLang::TSRef<uLang::CDiagnostics> Diagnostics = uLang::TSRef<uLang::CDiagnostics>::New();
-		Diagnostics->OnGlitchEvent().Subscribe([](const uLang::TSRef<uLang::SGlitch>& Glitch)
-		{
-			const uLang::CUTF8String Message = Glitch->AsFormattedString();
-			if (Glitch->_Result.IsError())
-			{
-				UE_LOGF(LogVerseTestIncremental, Error, "  %s", Message.AsCString());
-			}
-			else
-			{
-				UE_LOGF(LogVerseTestIncremental, Warning, "  %s", Message.AsCString());
-			}
-		});
 
 		uLang::TSRef<uLang::CSourceFileProject> Project = uLang::TSRef<uLang::CSourceFileProject>::New(ProjectFilePath, FileSystem, Diagnostics);
 		Record.NumPackages = Project->_Packages.Num();
@@ -381,16 +442,35 @@ private:
 			Params._bGenerateDigests = false;
 			Params._bGenerateCode = false;
 			Params._LinkType = uLang::SBuildParams::ELinkParam::Skip;
-			Params._TargetVM = uLang::SBuildParams::EWhichVM::VerseVM;
+			Params._TargetVM = Settings.bTargetVerseVM ? uLang::SBuildParams::EWhichVM::VerseVM : uLang::SBuildParams::EWhichVM::BPVM;
+			Params._bUObjectLeniency = Settings.bUObjectLeniency;
+			Params._bQualifyIdentifiers = Settings.bQualifyIdentifiers;
+			Params._UploadedAtFNVersion = Settings.UploadedAtFNVersion;
 
-			BuildManager->SetSourceProject(Project);
-			const uLang::SBuildResults Results = BuildManager->Build(Params, Diagnostics);
-			bCompiled = !Results.HasFailure();
+			SetSnippetVsts(Context, *Project, Settings, *Diagnostics);
+
+			// As CToolchain::BuildProject, nothing is compiled if a snippet has a syntax error.
+			if (!Diagnostics->HasErrors())
+			{
+				// CProgramBuildManager::Build, with the toolchain told to use the Vsts set above
+				uLang::SBuildContext BuildContext(Diagnostics);
+				BuildContext._Params = Params;
+				BuildContext.bCloneValidSnippetVsts = true;
+
+				BuildManager->SetSourceProject(Project);
+				BuildManager->ResetSemanticProgram();
+				const uLang::SBuildResults Results = BuildManager->BuildProject(*Project, BuildContext);
+				bCompiled = !Results.HasFailure();
+			}
 		}
 
 		Record.NumErrors = Diagnostics->GetErrorNum();
 		Record.NumWarnings = Diagnostics->GetWarningNum();
 		Record.bSucceeded = bCompiled && Record.NumErrors == 0;
+		for (const uLang::TSRef<uLang::SGlitch>& Glitch : Diagnostics->GetGlitches())
+		{
+			Record.Glitches.Add(MakeGlitchRecord(*Glitch));
+		}
 
 		LastProject = Project;
 	}
@@ -467,6 +547,7 @@ private:
 		}
 	}
 
+	// 1 - initial version
 	static inline const FQueryRegistration ReadQueryRegistration{&FSession::ReadQuery, "ReadQuery", 1};
 
 	static void PrintQueryCounters(const FQueryCounters& Counters)
@@ -477,6 +558,20 @@ private:
 
 	static void PrintBuild(const FBuildRecord& Record)
 	{
+		for (const FGlitchRecord& GlitchRecord : Record.Glitches)
+		{
+			const uLang::TSRef<uLang::SGlitch> Glitch = MakeGlitch(GlitchRecord);
+			const uLang::CUTF8String Message = Glitch->AsFormattedString();
+			if (Glitch->_Result.IsError())
+			{
+				UE_LOGF(LogVerseTestIncremental, Error, "  %s", Message.AsCString());
+			}
+			else
+			{
+				UE_LOGF(LogVerseTestIncremental, Warning, "  %s", Message.AsCString());
+			}
+		}
+
 		UE_LOGF(LogVerseTestIncremental, Display, "  %s: %d error%s, %d warning%s",
 			Record.bSucceeded ? "SUCCEEDED" : "FAILED",
 			Record.NumErrors, Record.NumErrors == 1 ? "" : "s",
@@ -624,6 +719,8 @@ AUTORTFM_DISABLE int main(int ArgC, char* ArgV[])
 			Script = ToFString(Value);
 		}
 	}
+
+	BindRegisteredNessTypes();
 
 	FSession Session;
 

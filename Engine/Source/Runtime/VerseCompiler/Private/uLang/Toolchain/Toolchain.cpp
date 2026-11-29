@@ -187,11 +187,12 @@ namespace Private_ToolchainImpl
         }
     }
 
-    // HACK_VMSWITCH - remove this once VerseVM is fully brought up
-    void HackVerseVMFilter(const Verse::Vst::TNodeRef<Verse::Vst::Snippet>& Vst, const SBuildContext& BuildContext)
-    {
-        HackVerseVMFilterInternal(Vst, BuildContext);
-    }
+}
+
+// HACK_VMSWITCH - remove this once VerseVM is fully brought up
+void HackVerseVMFilter(const Verse::Vst::TNodeRef<Verse::Vst::Snippet>& Vst, const SBuildContext& BuildContext)
+{
+    Private_ToolchainImpl::HackVerseVMFilterInternal(Vst, BuildContext);
 }
 
 /* Public toolchain API
@@ -303,7 +304,8 @@ void CToolchain::FillInVst(Verse::Vst::Project* VstProject, SBuildResults& Build
             {
                 // If we have a valid cached VST, then we can just clone it and skip the file-parse
                 // We should still call the post-parse API injection in case someone is depending on that.
-                if (!Source && BuildContext.bCloneValidSnippetVsts && VstSnippet && SourceSnippet->IsSnippetValid(*VstSnippet->Get()))
+                if (!Source && BuildContext.bCloneValidSnippetVsts && VstSnippet
+                    && ((*VstSnippet)->_SnippetVersion == Verse::Vst::Snippet::AlwaysValidVersion || SourceSnippet->IsSnippetValid(*VstSnippet->Get())))
                 {
                     Verse::Vst::TNodeRef<Verse::Vst::Snippet> ClonedSnippet = (*VstSnippet)->CloneNode().As<Verse::Vst::Snippet>();
                     SourceSnippet->SetVst(ClonedSnippet);
@@ -618,7 +620,7 @@ ECompilerResult CToolchain::ParseSnippet(const Verse::Vst::TNodeRef<Verse::Vst::
             if (SnippetPackage
                 && SnippetPackage->_VerseScope != uLang::EVerseScope::PublicUser)
             {
-                Private_ToolchainImpl::HackVerseVMFilter(OutVst, BuildContext);
+                HackVerseVMFilter(OutVst, BuildContext);
             }
 
             for (const TSRef<IPostVstFilter>& VstFilter : _Params.PostVstFilters)

@@ -10,7 +10,9 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogVerseFileQueries, Display, All);
 
+// 1 - initial version
 static const FQueryRegistration GFileHashQueryRegistration(&FileHashQuery, "FileHashQuery", 1);
+// 1 - initial version
 static const FQueryRegistration GReadFileQueryRegistration(&ReadFileQuery, "ReadFileQuery", 1);
 
 void FileHashQuery(ICompileContext& Context, TOutputHandle<FIoHash> OutHandle, uLang::CUTF8String Path)

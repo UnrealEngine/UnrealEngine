@@ -1166,6 +1166,9 @@ namespace Vst
         // A place to remember what source version this snippet represents.
         uint64_t _SnippetVersion = 0;
 
+        // A snippet with this version is valid for any source version: its owner tracks staleness itself.
+        static constexpr uint64_t AlwaysValidVersion = UINT64_MAX;
+
         // Where this snippet came from - usually this is the fully qualified path of the associated text file
         CUTF8String _Path;
 

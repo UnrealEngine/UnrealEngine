@@ -2,7 +2,13 @@
 
 #include "VstSerializer.h"
 
+#include "NessBlob.h"
+
 #include "Misc/AssertionMacros.h"
+#include "NessBuild.h"
+#include "NessLoadMember.h"
+#include "NessSave.h"
+#include "NessSpecify.h"
 #include "Templates/UnrealTemplate.h"
 
 #include "uLang/Common/Text/UTF8String.h"
@@ -24,6 +30,7 @@ using uLang::CUTF8String;
 using uLang::CUTF8StringView;
 
 constexpr uint32 Magic = 0x54535656; // "VVST"
+// 1 - initial version
 constexpr uint32 FormatVersion = 1;
 
 // Type, Tag, Whence and the two newline counts
@@ -490,7 +497,7 @@ private:
 			case NodeType::Lambda: return MakeNode<Lambda>(Whence);
 			case NodeType::Macro: return MakeNode<Macro>(Whence);
 			case NodeType::Commas: return MakeNode<Commas>(Whence);
-			case NodeType::Escape: return MakeNode<Escape>(Whence);
+			case NodeType::Escape: return MakeNode<Verse::Vst::Escape>(Whence);
 			case NodeType::Where: return MakeNode<Where>(Whence);
 			case NodeType::Definition: return MakeNode<Definition>(Whence);
 			case NodeType::MarkupTag: return MakeNode<MarkupTag>(Whence);
@@ -546,3 +553,32 @@ Verse::Vst::TNodePtr<Verse::Vst::Snippet> LoadVstSnippet(FMemoryView Blob)
 	}
 	return Root.As<Snippet>();
 }
+
+// Verse::Vst::TNodePtr<Snippet>: one member, a range of the bytes SaveVstSnippet writes. No bytes for a null pointer.
+struct FVstSnippetNessBinding : Ness::ICustomBinding
+{
+	using Type = Verse::Vst::TNodePtr<Verse::Vst::Snippet>;
+	const Ness::FMemberId MemberIds[1];
+
+	template <class Ids>
+	FVstSnippetNessBinding(Ness::TCustomSpecifier<Ids, 1>& Spec)
+		: MemberIds{Ids::IndexMember("Bytes")}
+	{
+		Spec.Members[0] = Ness::FMemberSpec(Ness::ESizeType::S32, Ness::FMemberSpec(Ness::SpecU8));
+	}
+
+	void Save(Ness::FMemberBuilder& Dst, const Type& Src, const Type* Default, const Ness::FSaveContext& Context) const
+	{
+		const TArray64<uint8> Blob = Src.IsValid() ? SaveVstSnippet(*Src) : TArray64<uint8>();
+		Dst.AddRange(MemberIds[0], Ness::BuildLeafRange(Context.Scratch, Ness::ESizeType::S32, Blob.GetData(), static_cast<uint64>(Blob.Num())));
+	}
+
+	void Load(Type& Dst, Ness::FStructLoadView Src, Ness::ECustomLoadMethod Method) const
+	{
+		const auto Bytes = Ness::FMemberLoader(Src).GrabRange().AsLeaves().As<uint8>();
+		Dst = Bytes.Num() == 0 ? Type() : LoadVstSnippet(FMemoryView(Bytes.begin(), static_cast<uint64>(Bytes.Num())));
+	}
+
+	static bool Diff(const Type& A, const Type& B, const Ness::FBindContext&) { return A != B; }
+};
+NESS_BLOB_BIND_CUSTOM_STRUCT(FVstSnippetNessBinding);

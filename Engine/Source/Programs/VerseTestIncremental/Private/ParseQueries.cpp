@@ -7,11 +7,23 @@
 #include "Memory/MemoryView.h"
 
 #include "uLang/CompilerPasses/CompilerTypes.h"
+#include "uLang/Diagnostics/Diagnostics.h"
 #include "uLang/Parser/ParserPass.h"
 
-static const FQueryRegistration GParseSnippetQueryRegistration(&ParseSnippetQuery, "ParseSnippetQuery", 1);
+// 1 - initial version
+// 2 - marks the snippet as always valid, so that the toolchain uses it without parsing again
+// 3 - outputs FParsedSnippet: the Vst with the glitches the parser reported
+static const FQueryRegistration GParseSnippetQueryRegistration(&ParseSnippetQuery, "ParseSnippetQuery", 3);
 
-void ParseSnippetQuery(ICompileContext& Context, TOutputHandle<Verse::Vst::TNodePtr<Verse::Vst::Snippet>> OutHandle, uLang::CUTF8String Path, FParseSettings Settings)
+bool FParsedSnippet::HasErrors() const
+{
+	return Glitches.ContainsByPredicate([](const FGlitchRecord& Glitch)
+	{
+		return uLang::GetDiagnosticInfo(static_cast<uLang::EDiagnostic>(Glitch.Id)).Severity == uLang::EDiagnosticSeverity::Error;
+	});
+}
+
+void ParseSnippetQuery(ICompileContext& Context, TOutputHandle<FParsedSnippet> OutHandle, uLang::CUTF8String Path, FParseSettings Settings)
 {
 	const TCompileHandleUntyped Contents = Context.ReadFile(Path);
 	if (Contents.IsEmpty())
@@ -43,10 +55,16 @@ void ParseSnippetQuery(ICompileContext& Context, TOutputHandle<Verse::Vst::TNode
 	const uLang::CUTF8String Text(uLang::CUTF8StringView(reinterpret_cast<const char*>(Data), static_cast<size_t>(Size)));
 
 	const Verse::Vst::TNodeRef<Verse::Vst::Snippet> Snippet = Verse::Vst::TNodeRef<Verse::Vst::Snippet>::New(Path);
+	Snippet->_SnippetVersion = Verse::Vst::Snippet::AlwaysValidVersion;
 
-	const uLang::SBuildContext BuildContext;
+	const uLang::SBuildContext BuildContext(uLang::TSRef<uLang::CDiagnostics>::New());
 	const uLang::CParserPass Parser;
 	Parser.ProcessSnippet(Snippet, Text, BuildContext, Settings.VerseVersion, Settings.UploadedAtFNVersion);
 
-	*OutHandle.Allocate() = Snippet;
+	FParsedSnippet* Parsed = OutHandle.Allocate();
+	Parsed->Vst = Snippet;
+	for (const uLang::TSRef<uLang::SGlitch>& Glitch : BuildContext._Diagnostics->GetGlitches())
+	{
+		Parsed->Glitches.Add(MakeGlitchRecord(*Glitch));
+	}
 }

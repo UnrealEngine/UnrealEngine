@@ -7,13 +7,16 @@
 #include "HAL/Platform.h"
 #include "Memory/MemoryView.h"
 #include "NessBind.h"
-#include "NessBindCtti.h"
+#include "NessBindCpp.h"
+#include "NessBindMember.h"
 #include "NessBindUECore.h"
 #include "NessCtti.h"
 #include "NessDeclare.h"
 #include "NessIndex.h"
+#include "NessRegister.h"
 #include "NessCoreBindings.h"
 #include "NessTypes.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/NameTypes.h"
 
 #include <type_traits>
@@ -59,7 +62,16 @@ struct FNessRuntime
 	static Ness::FEnumDeclarations& GetEnums() { return GetNessGlobals().Enums; }
 	static Ness::FSchemaBindings& GetSchemas() { return GetNessGlobals().Schemas; }
 	static Ness::FCustomBindings& GetCustoms() { return GetNessGlobals().Customs; }
+	static Ness::FStaticRegistrations& GetStaticRegistrations();
 };
+
+// Binds the custom bindings that registered themselves during static init. Call once, before the first save or load.
+void BindRegisteredNessTypes();
+
+// Registers a hand-written custom binding of BINDING::Type, which must be named with Ness::TTypename.
+// Use at namespace scope in a .cpp file.
+#define NESS_BLOB_BIND_CUSTOM_STRUCT(BINDING) \
+	static Ness::TResidentStructRegistration<Ness::TCustomBinding<BINDING::Type, BINDING>, FNessRuntime, &Ness::BindNamedCustomStruct<BINDING, FNessRuntime>> UE_JOIN(GNessCustomStruct, __COUNTER__)
 
 // One self-contained allocation: names, schemas, then the struct's members.
 TArray64<uint8> SaveNessBlobUntyped(const void* Struct, Ness::FSplitStructId Id);
@@ -67,8 +79,31 @@ TArray64<uint8> SaveNessBlobUntyped(const void* Struct, Ness::FSplitStructId Id)
 // Struct must be a constructed instance of the type that was saved. False if the blob does not validate.
 bool LoadNessBlobUntyped(FMemoryView Blob, void* Struct);
 
-// Binds a struct reflected with NESS_REFLECT_STRUCT, and the reflected structs it has as direct members, for the
-// life of the process. Ness does not bind those by itself.
+template <Ness::CttiReflected T>
+void BindNessStructOnce();
+
+// Binds what a member of a reflected struct needs: the member's type if it is a reflected struct, or the element
+// type if the member is a TArray of them.
+template <typename TMember>
+struct TBindNessMember
+{
+	static void Bind()
+	{
+		if constexpr (Ness::CttiReflected<TMember>)
+		{
+			BindNessStructOnce<TMember>();
+		}
+	}
+};
+
+template <typename TElement, typename TAllocator>
+struct TBindNessMember<TArray<TElement, TAllocator>>
+{
+	static void Bind() { TBindNessMember<TElement>::Bind(); }
+};
+
+// Binds a struct reflected with NESS_REFLECT_STRUCT, and the reflected structs it has as members or in TArray
+// members, for the life of the process. Ness does not bind those by itself.
 template <Ness::CttiReflected T>
 void BindNessStructOnce()
 {
@@ -78,10 +113,7 @@ void BindNessStructOnce()
 		{
 			Ness::ForEachVar<Ness::CttiOf<T>>([]<class Var>()
 			{
-				if constexpr (Ness::CttiReflected<typename Var::Type>)
-				{
-					BindNessStructOnce<typename Var::Type>();
-				}
+				TBindNessMember<typename Var::Type>::Bind();
 			});
 		}
 	};
@@ -89,17 +121,11 @@ void BindNessStructOnce()
 	static Ness::TScopedStructBinding<T, FNessRuntime> Binding;
 }
 
-// Makes T ready to save and load. T is a reflected struct, or a type with a custom Ness binding.
+// Makes T ready to save and load. T is a reflected struct, or a type whose custom binding is registered.
 template <typename T>
 void BindNessTypeOnce()
 {
-	using CustomBinding = typename Ness::TCustomBind<T>::Type;
-	if constexpr (!std::is_void_v<CustomBinding>)
-	{
-		// The same binding Ness makes when it meets T as a member
-		Ness::BindCustomStructOnce<T, CustomBinding, FNessRuntime>();
-	}
-	else
+	if constexpr (Ness::CttiReflected<T>)
 	{
 		BindNessStructOnce<T>();
 	}
