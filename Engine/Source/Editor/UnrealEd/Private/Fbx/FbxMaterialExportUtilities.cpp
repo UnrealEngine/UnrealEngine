@@ -45,6 +45,7 @@
 
 #include "InterchangeAssetImportData.h"
 #include "Rendering/SkeletalMeshModel.h"
+#include "TextureImportData.h"
 
 THIRD_PARTY_INCLUDES_START
 #include <fbxsdk.h>
@@ -415,7 +416,7 @@ namespace UnFbx
 					UTexture* Texture = nullptr;
 					if (bPrimaryPropertyIsMap && MaterialInterface->GetTextureParameterValue(*(ParameterPropertyName + TEXT("Map")), Texture, true))
 					{
-						FString TextureSourceFullPath = Texture->AssetImportData->GetFirstFilename();
+						FString TextureSourceFullPath = Texture->GetPartial<FTextureImportData>().AssetImportData->GetFirstFilename();
 						//Create a fbx property
 						FbxFileTexture* lTexture = FbxFileTexture::Create(Scene, "EnvSamplerTex");
 						lTexture->SetFileName(TCHAR_TO_UTF8(*TextureSourceFullPath));
@@ -528,7 +529,7 @@ namespace UnFbx
 				{
 					if (UMaterialExpressionTextureBase* TextureBaseExpr = Cast<UMaterialExpressionTextureBase>(LerpExpr->B.Expression))
 					{
-						FString TextureSourceFullPath = TextureBaseExpr->Texture->AssetImportData->GetFirstFilename();
+						FString TextureSourceFullPath = TextureBaseExpr->Texture->GetPartial<FTextureImportData>().AssetImportData->GetFirstFilename();
 						//Create a fbx property
 						FbxFileTexture* lTexture = FbxFileTexture::Create(Scene, "EnvSamplerTex");
 						lTexture->SetFileName(TCHAR_TO_UTF8(*TextureSourceFullPath));
@@ -557,7 +558,7 @@ namespace UnFbx
 					//Then Texture and Constant is targetting the FbxProperty.
 					if (UMaterialExpressionTextureBase* TextureBaseExpr = Cast<UMaterialExpressionTextureBase>(MaterialExpression))
 					{
-						FString TextureSourceFullPath = TextureBaseExpr->Texture->AssetImportData->GetFirstFilename();
+						FString TextureSourceFullPath = TextureBaseExpr->Texture->GetPartial<FTextureImportData>().AssetImportData->GetFirstFilename();
 						//Create a fbx property
 						FbxFileTexture* lTexture = FbxFileTexture::Create(Scene, "EnvSamplerTex");
 						lTexture->SetFileName(TCHAR_TO_UTF8(*TextureSourceFullPath));

@@ -10,6 +10,10 @@
 #include "ImageCoreUtils.h"
 #include "Logging/StructuredLog.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 // RemoveAndShrinkGeometry edits imported skeletal mesh data, which is editor-only.
 #if WITH_EDITOR
 #include "MeshDescription.h"
@@ -202,7 +206,7 @@ bool TryConvertHiddenFaceMapTexturesToImages(TConstArrayView<FHiddenFaceMapTextu
 		
 		FHiddenFaceMapImage& DestinationMap = OutImages.AddDefaulted_GetRef();
 
-		if (!SourceMap.Texture->Source.GetMipImage(DestinationMap.Image, 0)
+		if (!SourceMap.Texture->GetPartial<FTextureBuildData>().Source.GetMipImage(DestinationMap.Image, 0)
 			|| DestinationMap.Image.GetNumPixels() == 0)
 		{
 			OutFailureReason = FText::Format(LOCTEXT("FailedToGetMipData", "Failed to get mip data from hidden face map {0}"), FText::FromString(SourceMap.Texture->GetPathName()));
@@ -331,7 +335,7 @@ void UpdateHiddenFaceMapTextureFromImage(const FImage& Image, TNotNull<UTexture2
 {
 	Texture->PreEditChange(nullptr);
 
-	Texture->Source.Init(Image);
+	Texture->GetPartial<FTextureBuildData>().Source.Init(Image);
 	// Hidden face maps are linear
 	Texture->SRGB = false;
 

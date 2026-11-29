@@ -20,6 +20,7 @@
 #include "UObject/Package.h"
 #include "VT/MeshPaintVirtualTexture.h"
 #include "VT/VirtualTextureAdapter.h"
+#include "RenderCooker/TextureBuildData.h"
 
 namespace UE::MeshPaintingGpu
 {
@@ -147,7 +148,7 @@ UTexture* UMeshPaintGpuSubsystem::AcquirePlaceholderTexture()
 	const uint32 TextureSize = MeshPaintVirtualTexture::GetAlignedTextureSize(1);
 	const uint32 NumMips = FMath::FloorLog2(TextureSize) + 1;
 	UMeshPaintVirtualTexture* Texture = NewObject<UMeshPaintVirtualTexture>(GetTransientPackage(), NAME_None, RF_Transient);
-	Texture->Source.Init(TextureSize, TextureSize, 1, NumMips, TSF_BGRA8);
+	Texture->GetPartial<FTextureBuildData>().Source.Init(TextureSize, TextureSize, 1, NumMips, TSF_BGRA8);
 	Texture->UpdateResource();
 	PlaceholderTexture = Texture;
 	return PlaceholderTexture;
@@ -186,7 +187,7 @@ UMeshPaintGpuSubsystem::FGpuWorkingTexture* UMeshPaintGpuSubsystem::AcquireWorki
 		return nullptr;
 	}
 
-	const FGuid SourceId = InTexture->Source.GetId();
+	const FGuid SourceId = InTexture->GetPartial<FTextureBuildData>().Source.GetId();
 	const bool bNeedsUpload = WorkingTexture == nullptr || WorkingTexture->bStale || WorkingTexture->SourceId != SourceId;
 	if (bNeedsUpload)
 	{

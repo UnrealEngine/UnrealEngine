@@ -34,6 +34,7 @@
 #include "ImageCoreUtils.h"
 #include "Styling/SlateIconFinder.h"
 #include "TextureAssetActionsBP.h"
+#include "RenderCooker/TextureBuildData.h"
 
 #define LOCTEXT_NAMESPACE "TextureAssetActions"
 
@@ -663,12 +664,12 @@ TSharedRef<SWidget> STextureAssetList::CreateAssetLine(int index, const UTexture
 
 bool ResizeTextureSourceToPowerOfTwo(UTexture * Texture)
 {
-	if ( Texture->Source.AreAllBlocksPowerOfTwo() )
+	if ( Texture->GetPartial<FTextureBuildData>().Source.AreAllBlocksPowerOfTwo() )
 	{
 		return false;
 	}
 
-	const FIntPoint BeforeSourceSize = Texture->Source.GetLogicalSize();
+	const FIntPoint BeforeSourceSize = Texture->GetPartial<FTextureBuildData>().Source.GetLogicalSize();
 
 	if ( ! UE::TextureUtilitiesCommon::Experimental::ResizeTextureSourceDataToNearestPowerOfTwo(Texture) )
 	{
@@ -678,7 +679,7 @@ bool ResizeTextureSourceToPowerOfTwo(UTexture * Texture)
 		return false;
 	}
 	
-	const FIntPoint AfterSourceSize = Texture->Source.GetLogicalSize();
+	const FIntPoint AfterSourceSize = Texture->GetPartial<FTextureBuildData>().Source.GetLogicalSize();
 
 	UE_LOGF(LogTexture, Display, "Texture (%ls) did resize Before Size=%dx%d After Size=%dx%d", *Texture->GetName(),
 		BeforeSourceSize.X,BeforeSourceSize.Y,AfterSourceSize.X,AfterSourceSize.Y);
@@ -688,9 +689,9 @@ bool ResizeTextureSourceToPowerOfTwo(UTexture * Texture)
 
 	// if Texture was set to MipGen = NoMipMaps, change to FromTextureGroup ?
 	// assume that since we changed to Pow2, we want mips and streaming
-	if ( Texture->MipGenSettings == TMGS_NoMipmaps )
+	if ( Texture->GetPartial<FTextureBuildData>().MipGenSettings == TMGS_NoMipmaps )
 	{
-		Texture->MipGenSettings = TMGS_FromTextureGroup;
+		Texture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_FromTextureGroup;
 	}
 	Texture->NeverStream = false;
 	
@@ -720,7 +721,7 @@ bool ResizeTextureSource(UTexture * Texture,int TargetSize)
 	int32 BeforeSizeY;
 	Texture->GetBuiltTextureSize(RunningPlatform, BeforeSizeX, BeforeSizeY);
 	
-	const FIntPoint BeforeSourceSize = Texture->Source.GetLogicalSize();
+	const FIntPoint BeforeSourceSize = Texture->GetPartial<FTextureBuildData>().Source.GetLogicalSize();
 	UE_LOGF(LogTexture, Display, "Texture (%ls) Resizing to <= %d Source Size=%dx%d Built Size=%dx%d", *Texture->GetName() , TargetSize,
 		BeforeSourceSize.X,BeforeSourceSize.Y,BeforeSizeX,BeforeSizeY);
 
@@ -732,7 +733,7 @@ bool ResizeTextureSource(UTexture * Texture,int TargetSize)
 		return false;
 	}
 	
-	const FIntPoint AfterSourceSize = Texture->Source.GetLogicalSize();
+	const FIntPoint AfterSourceSize = Texture->GetPartial<FTextureBuildData>().Source.GetLogicalSize();
 
 	Texture->LODBias = 0;
 	
@@ -900,12 +901,12 @@ static ETextureSourceFormat GetReducedTextureSourceFormat(const TextureCompressi
 
 bool ConvertTo8bitTextureSource(UTexture * Texture,bool NormalMapsKeep16bits)
 {
-	if ( Texture->Source.GetNumLayers() > 1 )
+	if ( Texture->GetPartial<FTextureBuildData>().Source.GetNumLayers() > 1 )
 	{
 		return false;
 	}
 
-	ETextureSourceFormat InTSF = Texture->Source.GetFormat();
+	ETextureSourceFormat InTSF = Texture->GetPartial<FTextureBuildData>().Source.GetFormat();
 	ETextureSourceFormat OutTSF = GetReducedTextureSourceFormat(Texture->CompressionSettings,InTSF,NormalMapsKeep16bits);
 	if ( InTSF == OutTSF )
 	{
@@ -1014,15 +1015,15 @@ static EAssetActionStatus GetTextureFilterStatus(UTexture * Texture, ETextureAct
 		// rendertarget, dynamic, or unknown
 		Status = EAssetActionStatus::WrongType;
 	}
-	else if ( ! Texture->Source.IsValid() )
+	else if ( ! Texture->GetPartial<FTextureBuildData>().Source.IsValid() )
 	{
 		Status = EAssetActionStatus::NoSource;
 	}
-	else if ( Texture->Source.GetNumLayers() != 1 ) // only 1 layer textures
+	else if ( Texture->GetPartial<FTextureBuildData>().Source.GetNumLayers() != 1 ) // only 1 layer textures
 	{
 		Status = EAssetActionStatus::HasLayers;
 	}
-	else if ( Texture->Source.GetNumMips() != 1 && Texture->MipGenSettings == TMGS_LeaveExistingMips )
+	else if ( Texture->GetPartial<FTextureBuildData>().Source.GetNumMips() != 1 && Texture->GetPartial<FTextureBuildData>().MipGenSettings == TMGS_LeaveExistingMips )
 	{
 		Status = EAssetActionStatus::HasMipsLeaveExisting;
 	}
@@ -1031,8 +1032,8 @@ static EAssetActionStatus GetTextureFilterStatus(UTexture * Texture, ETextureAct
 		// don't prep Description text until after Source IsValid check
 
 		// GetLogicalSize = sum of udim blocks
-		const FIntPoint SourceSize = Texture->Source.GetLogicalSize();
-		const ETextureSourceFormat InTSF = Texture->Source.GetFormat();
+		const FIntPoint SourceSize = Texture->GetPartial<FTextureBuildData>().Source.GetLogicalSize();
+		const ETextureSourceFormat InTSF = Texture->GetPartial<FTextureBuildData>().Source.GetFormat();
 
 		DescriptionString = FString::Printf(TEXT("%dx%d %s"),SourceSize.X,SourceSize.Y,
 			ERawImageFormat::GetName( FImageCoreUtils::ConvertToRawImageFormat(InTSF) ));
@@ -1040,7 +1041,7 @@ static EAssetActionStatus GetTextureFilterStatus(UTexture * Texture, ETextureAct
 		{
 			DescriptionString += FString(TEXT(" VT"));
 		}
-		if ( Texture->Source.GetSourceCompression() == ETextureSourceCompressionFormat::TSCF_JPEG )
+		if ( Texture->GetPartial<FTextureBuildData>().Source.GetSourceCompression() == ETextureSourceCompressionFormat::TSCF_JPEG )
 		{
 			DescriptionString += FString(TEXT(" JPEG"));
 		}
@@ -1055,7 +1056,7 @@ static EAssetActionStatus GetTextureFilterStatus(UTexture * Texture, ETextureAct
 				// Resize only supports 2d and Cube for now, no arrays or volumes
 				Status = EAssetActionStatus::WrongType;
 			}
-			else if ( Action == ETextureAction::ResizePow2 && Texture->Source.AreAllBlocksPowerOfTwo() )
+			else if ( Action == ETextureAction::ResizePow2 && Texture->GetPartial<FTextureBuildData>().Source.AreAllBlocksPowerOfTwo() )
 			{
 				Status = EAssetActionStatus::AlreadyPow2;
 			}
@@ -1076,7 +1077,7 @@ static EAssetActionStatus GetTextureFilterStatus(UTexture * Texture, ETextureAct
 			{
 				Status = EAssetActionStatus::Already8bit;
 			}
-			else if ( Texture->Source.GetSourceCompression() == ETextureSourceCompressionFormat::TSCF_JPEG )
+			else if ( Texture->GetPartial<FTextureBuildData>().Source.GetSourceCompression() == ETextureSourceCompressionFormat::TSCF_JPEG )
 			{
 				// JPEG is already 8 bit; we don't want to try to change RGB JPEG to G8, just leave it alone
 				Status = EAssetActionStatus::DontChangeJPEG;
@@ -1093,13 +1094,13 @@ static EAssetActionStatus GetTextureFilterStatus(UTexture * Texture, ETextureAct
 		}
 		else if ( Action == ETextureAction::JPEG )
 		{
-			if ( Class != ETextureClass::TwoD || Texture->Source.GetNumBlocks() > 1 || Texture->Source.GetNumSlices() > 1 )
+			if ( Class != ETextureClass::TwoD || Texture->GetPartial<FTextureBuildData>().Source.GetNumBlocks() > 1 || Texture->GetPartial<FTextureBuildData>().Source.GetNumSlices() > 1 )
 			{
 				// JPEG only supports 2d
 				// Blocked/UDIM doesn't support JPEG
 				Status = EAssetActionStatus::WrongType;
 			}
-			else if ( Texture->Source.GetSourceCompression() == ETextureSourceCompressionFormat::TSCF_JPEG )
+			else if ( Texture->GetPartial<FTextureBuildData>().Source.GetSourceCompression() == ETextureSourceCompressionFormat::TSCF_JPEG )
 			{
 				// Already JPEG
 				Status = EAssetActionStatus::DontChangeJPEG;

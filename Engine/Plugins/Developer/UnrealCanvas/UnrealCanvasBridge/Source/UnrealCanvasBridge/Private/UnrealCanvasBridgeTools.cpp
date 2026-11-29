@@ -132,6 +132,7 @@
 #include "Materials/MaterialExpressionTextureSample.h"
 
 #include <cmath>
+#include "RenderCooker/TextureBuildData.h"
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -4253,7 +4254,7 @@ static void ImportEquirectTexture(const FString& TempPngPath, const FString& Ass
 		// - sRGB=true matches Unreal Canvas's PNG output, which is sRGB.
 		Tex->AddressX            = TextureAddress::TA_Wrap;
 		Tex->AddressY            = TextureAddress::TA_Clamp;
-		Tex->MipGenSettings      = TextureMipGenSettings::TMGS_NoMipmaps;
+		Tex->GetPartial<FTextureBuildData>().MipGenSettings      = TextureMipGenSettings::TMGS_NoMipmaps;
 		Tex->SRGB                = true;
 		Tex->CompressionSettings = TextureCompressionSettings::TC_Default;
 		Tex->UpdateResource();
@@ -4381,7 +4382,7 @@ static void ImportEquirectAsCubemap(const FString& TempHdrPath, const FString& A
 		// time, darkening the IBL contribution and shifting hue (double-gamma).
 		// No mips: IBL convolution generates its own filtered mips on capture.
 		Cube->SRGB                = false;
-		Cube->MipGenSettings      = TextureMipGenSettings::TMGS_NoMipmaps;
+		Cube->GetPartial<FTextureBuildData>().MipGenSettings      = TextureMipGenSettings::TMGS_NoMipmaps;
 		Cube->UpdateResource();
 		Cube->PostEditChange();
 		Cube->MarkPackageDirty();

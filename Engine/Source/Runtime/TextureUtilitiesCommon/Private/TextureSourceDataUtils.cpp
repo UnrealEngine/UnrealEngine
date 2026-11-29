@@ -8,6 +8,9 @@
 //	then the whole file is wrapped in WITH_EDITOR
 
 #include "ImageCoreUtils.h"
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
 #include "Engine/Texture.h"
 #include "HAL/UnrealMemory.h"
 #include "EngineLogs.h"
@@ -31,7 +34,7 @@ namespace Private
 		if ( Texture->GetTextureClass() == ETextureClass::Cube ||
 			Texture->GetTextureClass() == ETextureClass::CubeArray )
 		{
-			if ( Texture->Source.IsLongLatCubemap() )
+			if ( Texture->GetPartial<FTextureBuildData>().Source.IsLongLatCubemap() )
 			{
 				// wrap X, clamp Y
 				return Filter | EResizeImageFilter::Flag_WrapX;
@@ -46,7 +49,7 @@ namespace Private
 		{
 			// see ComputeAddressMode
 
-			if ( Texture->bPreserveBorder )
+			if ( Texture->GetPartial<FTextureBuildData>().bPreserveBorder )
 			{
 				// clamp
 				return Filter;
@@ -70,25 +73,25 @@ namespace Private
 	// use ResizeImage instead of DownsizeImageUsingTextureSettings ?
 	static bool UseResizeImageInsteadOfTextureSettings(UTexture * Texture)
 	{
-		if ( Texture->Source.IsLongLatCubemap() )
+		if ( Texture->GetPartial<FTextureBuildData>().Source.IsLongLatCubemap() )
 		{
 			// longlat needs to wrap X and clamp Y which the TextureSettings resize can't do
 			return true;
 		}
 
-		if ( Texture->PowerOfTwoMode == ETexturePowerOfTwoSetting::StretchToPowerOfTwo ||
-			Texture->PowerOfTwoMode == ETexturePowerOfTwoSetting::StretchToSquarePowerOfTwo )
+		if ( Texture->GetPartial<FTextureBuildData>().PowerOfTwoMode == ETexturePowerOfTwoSetting::StretchToPowerOfTwo ||
+			Texture->GetPartial<FTextureBuildData>().PowerOfTwoMode == ETexturePowerOfTwoSetting::StretchToSquarePowerOfTwo )
 		{
-			if ( ! Texture->Source.AreAllBlocksPowerOfTwo() )
+			if ( ! Texture->GetPartial<FTextureBuildData>().Source.AreAllBlocksPowerOfTwo() )
 			{
 				// stretching required, ResizeImage instead
 				return true;
 			}
 		}
 
-		if ( Texture->MipGenSettings == TMGS_NoMipmaps ||
-			Texture->MipGenSettings == TMGS_LeaveExistingMips ||
-			Texture->MipGenSettings == TMGS_Angular )
+		if ( Texture->GetPartial<FTextureBuildData>().MipGenSettings == TMGS_NoMipmaps ||
+			Texture->GetPartial<FTextureBuildData>().MipGenSettings == TMGS_LeaveExistingMips ||
+			Texture->GetPartial<FTextureBuildData>().MipGenSettings == TMGS_Angular )
 		{
 			// TextureSettings mip gen is ill defined in this case, don't use it
 			return true;
@@ -100,14 +103,14 @@ namespace Private
 	// resize so that the largest dimension is <= MaxSize
 	static bool ResizeTexture2D(UTexture* Texture, int32 MaxSize, const ITargetPlatform* TargetPlatform)
 	{
-		check( Texture->Source.GetNumLayers() == 1 );
-		check( Texture->Source.GetNumBlocks() == 1 );
+		check( Texture->GetPartial<FTextureBuildData>().Source.GetNumLayers() == 1 );
+		check( Texture->GetPartial<FTextureBuildData>().Source.GetNumBlocks() == 1 );
 		const int32 LayerIndex = 0;
 
 		// We want to reduce the asset size so ignore the imported mip(s) (??)
 		const int32 MipIndex = 0;
 		FImage Image;
-		if (!Texture->Source.GetMipImage(Image, MipIndex))
+		if (!Texture->GetPartial<FTextureBuildData>().Source.GetMipImage(Image, MipIndex))
 		{
 			UE_LOGF(LogTexture,Error,"ResizeTexture2D: Texture GetMipImage failed [%ls]",
 				*Texture->GetFullName());
@@ -120,12 +123,12 @@ namespace Private
 			int32 TargetSizeY = Image.SizeY;
 			
 			// stretch to pow2 like TextureCompressorModule
-			if ( Texture->PowerOfTwoMode == ETexturePowerOfTwoSetting::StretchToPowerOfTwo )
+			if ( Texture->GetPartial<FTextureBuildData>().PowerOfTwoMode == ETexturePowerOfTwoSetting::StretchToPowerOfTwo )
 			{
 				TargetSizeX = FMath::RoundUpToPowerOfTwo(Image.SizeX);
 				TargetSizeY = FMath::RoundUpToPowerOfTwo(Image.SizeY);				
 			}
-			else if ( Texture->PowerOfTwoMode == ETexturePowerOfTwoSetting::StretchToSquarePowerOfTwo )
+			else if ( Texture->GetPartial<FTextureBuildData>().PowerOfTwoMode == ETexturePowerOfTwoSetting::StretchToSquarePowerOfTwo )
 			{
 				TargetSizeX = TargetSizeY = FMath::RoundUpToPowerOfTwo( FMath::Max(Image.SizeX,Image.SizeY) );
 			}
@@ -164,10 +167,10 @@ namespace Private
 
 		Texture->PreEditChange(nullptr);
 
-		Texture->Source.Init(Image);
+		Texture->GetPartial<FTextureBuildData>().Source.Init(Image);
 
 		// if gamma was Pow22 it is now sRGB
-		Texture->bUseLegacyGamma = false;
+		Texture->GetPartial<FTextureBuildData>().bUseLegacyGamma = false;
 
 		// PostEditChange is called outside by our caller
 
@@ -185,23 +188,23 @@ namespace Private
 	// resize so that the largest dimension is == MaxSize
 	static bool ResizeTextureToNearestPow2(UTexture* Texture)
 	{
-		check( Texture->Source.GetNumLayers() == 1 );
-		check( Texture->Source.GetNumBlocks() == 1 );
+		check( Texture->GetPartial<FTextureBuildData>().Source.GetNumLayers() == 1 );
+		check( Texture->GetPartial<FTextureBuildData>().Source.GetNumBlocks() == 1 );
 		const int32 LayerIndex = 0;
 
 		// discard imported mips :
 		const int32 MipIndex = 0;
 
 		FImage Image;
-		if (!Texture->Source.GetMipImage(Image, MipIndex))
+		if (!Texture->GetPartial<FTextureBuildData>().Source.GetMipImage(Image, MipIndex))
 		{
 			UE_LOGF(LogTexture,Error,"ResizeTexture2D: Texture GetMipImage failed [%ls]",
 				*Texture->GetFullName());
 			return false;
 		}
 
-		check( Image.SizeX == Texture->Source.GetSizeX() );
-		check( Image.SizeY == Texture->Source.GetSizeY() );
+		check( Image.SizeX == Texture->GetPartial<FTextureBuildData>().Source.GetSizeX() );
+		check( Image.SizeY == Texture->GetPartial<FTextureBuildData>().Source.GetSizeY() );
 
 		int32 TargetSizeX,TargetSizeY;
 
@@ -224,10 +227,10 @@ namespace Private
 		
 		Texture->PreEditChange(nullptr);
 
-		Texture->Source.Init(Image);
+		Texture->GetPartial<FTextureBuildData>().Source.Init(Image);
 
 		// if gamma was Pow22 it is now sRGB
-		Texture->bUseLegacyGamma = false;
+		Texture->GetPartial<FTextureBuildData>().bUseLegacyGamma = false;
 
 		// PostEditChange is called outside by our caller
 
@@ -258,34 +261,34 @@ namespace Private
 	static bool ResizeTexture2DBlocked(UTexture* Texture, int32 TotalMaxSize, const ITargetPlatform* TargetPlatform)
 	{
 		// does not support layers
-		check( Texture->Source.GetNumLayers() == 1 );
+		check( Texture->GetPartial<FTextureBuildData>().Source.GetNumLayers() == 1 );
 		const int32 NumLayers = 1;
 		const int32 LayerIndex = 0;
 		
-		check( Texture->Source.GetNumBlocks() > 1 );
+		check( Texture->GetPartial<FTextureBuildData>().Source.GetNumBlocks() > 1 );
 
 		// MaxSize is applied to the total UDIM size
 
-		FIntPoint LogicalSourceSize = Texture->Source.GetLogicalSize();
+		FIntPoint LogicalSourceSize = Texture->GetPartial<FTextureBuildData>().Source.GetLogicalSize();
 		check( LogicalSourceSize.X > TotalMaxSize || LogicalSourceSize.Y > TotalMaxSize );
 
 		double ResizeRatio = double(TotalMaxSize) / FMath::Max(LogicalSourceSize.X,LogicalSourceSize.Y);
 		check( ResizeRatio < 1.0 );
 
 		TArray<FTextureSourceBlock> ResizedSourceBlocks;
-		ResizedSourceBlocks.Reserve(Texture->Source.GetNumBlocks());
+		ResizedSourceBlocks.Reserve(Texture->GetPartial<FTextureBuildData>().Source.GetNumBlocks());
 	
 		TArray<FImage> ResizedBlocks;
-		ResizedBlocks.Reserve(Texture->Source.GetNumBlocks());
+		ResizedBlocks.Reserve(Texture->GetPartial<FTextureBuildData>().Source.GetNumBlocks());
 
 		bool MadeAnyChanges = false;
 
-		for (int32 BlockIndex = 0; BlockIndex < Texture->Source.GetNumBlocks(); ++BlockIndex)
+		for (int32 BlockIndex = 0; BlockIndex < Texture->GetPartial<FTextureBuildData>().Source.GetNumBlocks(); ++BlockIndex)
 		{
 			// We want to reduce the asset size so ignore the imported mip(s)
 			FImage SourceMip0;
 			const int32 MipIndex = 0;
-			if (!Texture->Source.GetMipImage(SourceMip0, BlockIndex, LayerIndex, MipIndex))
+			if (!Texture->GetPartial<FTextureBuildData>().Source.GetMipImage(SourceMip0, BlockIndex, LayerIndex, MipIndex))
 			{
 				UE_LOGF(LogTexture,Error,"ResizeTexture2DBlocked: Texture GetMipImage failed [%ls]",
 					*Texture->GetFullName());
@@ -307,7 +310,7 @@ namespace Private
 			MadeAnyChanges = MadeAnyChanges || MadeChanges;
 
 			FTextureSourceBlock& ResizedSourceBlock = ResizedSourceBlocks.AddDefaulted_GetRef();
-			Texture->Source.GetBlock(BlockIndex, ResizedSourceBlock);
+			Texture->GetPartial<FTextureBuildData>().Source.GetBlock(BlockIndex, ResizedSourceBlock);
 		
 			FImage& ResizedBlock = ResizedBlocks.AddDefaulted_GetRef();
 			ResizedBlock = MoveTemp(SourceMip0);
@@ -327,8 +330,8 @@ namespace Private
 
 		UE::Serialization::FEditorBulkData::FSharedBufferWithID ResizedImageBufferWithID = MakeSharedBufferForImageDatas(ResizedBlocks);
 
-		const ETextureSourceFormat SourceFormat = Texture->Source.GetFormat();
-		Texture->Source.InitBlocked(
+		const ETextureSourceFormat SourceFormat = Texture->GetPartial<FTextureBuildData>().Source.GetFormat();
+		Texture->GetPartial<FTextureBuildData>().Source.InitBlocked(
 			&SourceFormat, // array of formats per layer
 			ResizedSourceBlocks.GetData(),
 			NumLayers,
@@ -337,7 +340,7 @@ namespace Private
 		);
 
 		// if gamma was Pow22 it is now sRGB
-		Texture->bUseLegacyGamma = false;
+		Texture->GetPartial<FTextureBuildData>().bUseLegacyGamma = false;
 
 		return true;
 	}
@@ -345,11 +348,11 @@ namespace Private
 	static bool ResizeTextureToNearestPow2Blocked(UTexture* Texture)
 	{
 		// does not support layers
-		check( Texture->Source.GetNumLayers() == 1 );
+		check( Texture->GetPartial<FTextureBuildData>().Source.GetNumLayers() == 1 );
 		const int32 NumLayers = 1;
 		const int32 LayerIndex = 0;
 		
-		const int32 NumBlocks = Texture->Source.GetNumBlocks();
+		const int32 NumBlocks = Texture->GetPartial<FTextureBuildData>().Source.GetNumBlocks();
 		check( NumBlocks > 1 );
 	
 		// Resize to Pow2 acts on each UDIM block, not the net size
@@ -363,7 +366,7 @@ namespace Private
 		// get the largest of all blocks (same as VT builder)
 		for (int32 BlockIndex = 0; BlockIndex < NumBlocks; ++BlockIndex)
 		{
-			Texture->Source.GetBlock(BlockIndex, SourceBlocks[BlockIndex]);
+			Texture->GetPartial<FTextureBuildData>().Source.GetBlock(BlockIndex, SourceBlocks[BlockIndex]);
 
 			BlockMaxSizeX = FMath::Max(BlockMaxSizeX, SourceBlocks[BlockIndex].SizeX );
 			BlockMaxSizeY = FMath::Max(BlockMaxSizeY, SourceBlocks[BlockIndex].SizeY );
@@ -393,7 +396,7 @@ namespace Private
 
 			// Drops any imported mip data (yuck?)
 			const int32 MipIndex = 0;
-			if (!Texture->Source.GetMipImage(SourceMip0, BlockIndex, LayerIndex, MipIndex))
+			if (!Texture->GetPartial<FTextureBuildData>().Source.GetMipImage(SourceMip0, BlockIndex, LayerIndex, MipIndex))
 			{
 				UE_LOGF(LogTexture,Error,"ResizeTexture2DBlocked: Texture GetMipImage failed [%ls]",
 					*Texture->GetFullName());
@@ -419,8 +422,8 @@ namespace Private
 
 		UE::Serialization::FEditorBulkData::FSharedBufferWithID ResizedImageBufferWithID = MakeSharedBufferForImageDatas(ResizedBlocks);
 
-		const ETextureSourceFormat SourceFormat = Texture->Source.GetFormat();
-		Texture->Source.InitBlocked(
+		const ETextureSourceFormat SourceFormat = Texture->GetPartial<FTextureBuildData>().Source.GetFormat();
+		Texture->GetPartial<FTextureBuildData>().Source.InitBlocked(
 			&SourceFormat, // array of formats per layer
 			SourceBlocks.GetData(),
 			NumLayers,
@@ -429,7 +432,7 @@ namespace Private
 		);
 
 		// if gamma was Pow22 it is now sRGB
-		Texture->bUseLegacyGamma = false;
+		Texture->GetPartial<FTextureBuildData>().bUseLegacyGamma = false;
 
 		return true;
 	}
@@ -438,14 +441,14 @@ namespace Private
 
 static bool IsTextureResizeSupported(UTexture * Texture)
 {
-	if ( ! ensure( Texture->Source.IsValid() ) )
+	if ( ! ensure( Texture->GetPartial<FTextureBuildData>().Source.IsValid() ) )
 	{
 		return false;
 	}
 
 	// Check if we don't know how to resize that texture
 
-	if ( Texture->Source.GetNumMips() > 1 && Texture->MipGenSettings == TMGS_LeaveExistingMips )
+	if ( Texture->GetPartial<FTextureBuildData>().Source.GetNumMips() > 1 && Texture->GetPartial<FTextureBuildData>().MipGenSettings == TMGS_LeaveExistingMips )
 	{
 		//	should not do this if MipGen == LeaveExisting ; or maybe warn?
 		// return false;
@@ -457,27 +460,27 @@ static bool IsTextureResizeSupported(UTexture * Texture)
 	}
 
 	// we only support 1 layer currently
-	if (Texture->Source.GetNumLayers() != 1)
+	if (Texture->GetPartial<FTextureBuildData>().Source.GetNumLayers() != 1)
 	{
 		return false;
 	}
 	
-	if (!(Texture->Source.GetTextureClass() == ETextureClass::Cube || Texture->Source.GetTextureClass() == ETextureClass::TwoD))
+	if (!(Texture->GetPartial<FTextureBuildData>().Source.GetTextureClass() == ETextureClass::Cube || Texture->GetPartial<FTextureBuildData>().Source.GetTextureClass() == ETextureClass::TwoD))
 	{
 		// array, cubearray, volume, not supported
 		return false;
 	}
 
-	if (Texture->Source.GetTextureClass() == ETextureClass::Cube)
+	if (Texture->GetPartial<FTextureBuildData>().Source.GetTextureClass() == ETextureClass::Cube)
 	{
-		if (Texture->Source.IsLongLatCubemap())
+		if (Texture->GetPartial<FTextureBuildData>().Source.IsLongLatCubemap())
 		{
-			if (Texture->Source.GetNumSlices() != 1)
+			if (Texture->GetPartial<FTextureBuildData>().Source.GetNumSlices() != 1)
 			{
 				return false;
 			}
 		}
-		else if (Texture->Source.GetNumSlices() != 6)
+		else if (Texture->GetPartial<FTextureBuildData>().Source.GetNumSlices() != 6)
 		{
 			return false;
 		}
@@ -493,12 +496,12 @@ TEXTUREUTILITIESCOMMON_API bool ResizeTextureSourceDataToNearestPowerOfTwo(UText
 		return false;
 	}
 
-	if ( Texture->Source.AreAllBlocksPowerOfTwo() )
+	if ( Texture->GetPartial<FTextureBuildData>().Source.AreAllBlocksPowerOfTwo() )
 	{
 		return false;
 	}
 	
-	if (Texture->Source.GetNumBlocks() == 1)
+	if (Texture->GetPartial<FTextureBuildData>().Source.GetNumBlocks() == 1)
 	{
 		return Private::ResizeTextureToNearestPow2(Texture);
 	}
@@ -516,13 +519,13 @@ TEXTUREUTILITIESCOMMON_API bool DownsizeTextureSourceData(UTexture* Texture, int
 		return false;
 	}
 
-	FIntPoint SourceSize = Texture->Source.GetLogicalSize();
+	FIntPoint SourceSize = Texture->GetPartial<FTextureBuildData>().Source.GetLogicalSize();
 	if (SourceSize.X <= TargetSourceSize && SourceSize.Y <= TargetSourceSize)
 	{
 		return false;
 	}
 
-	if (Texture->Source.GetNumBlocks() == 1)
+	if (Texture->GetPartial<FTextureBuildData>().Source.GetNumBlocks() == 1)
 	{
 		return Private::ResizeTexture2D(Texture, TargetSourceSize, TargetPlatform);
 	}
@@ -535,7 +538,7 @@ TEXTUREUTILITIESCOMMON_API bool DownsizeTextureSourceData(UTexture* Texture, int
 
 TEXTUREUTILITIESCOMMON_API bool DownsizeTextureSourceDataNearRenderingSize(UTexture* Texture, const ITargetPlatform* TargetPlatform, int32 AdditionalSourceSizeLimit)
 {
-	if ( ! Texture->Source.IsValid() )
+	if ( ! Texture->GetPartial<FTextureBuildData>().Source.IsValid() )
 	{
 		return false;
 	}
@@ -547,7 +550,7 @@ TEXTUREUTILITIESCOMMON_API bool DownsizeTextureSourceDataNearRenderingSize(UText
 	int32 TargetSizeInGame = FMath::Max(BeforeSizeX, BeforeSizeY);
 	
 	int32 TargetSourceSize = TargetSizeInGame;
-	if (Texture->Source.IsLongLatCubemap())
+	if (Texture->GetPartial<FTextureBuildData>().Source.IsLongLatCubemap())
 	{
 		// The function return the max size of the generated cube from the source long lat
 		TargetSourceSize = UE::TextureBuildUtilities::ComputeLongLatCubemapExtents(TargetSizeInGame,0);
@@ -590,18 +593,18 @@ TEXTUREUTILITIESCOMMON_API bool DownsizeTextureSourceDataNearRenderingSize(UText
 
 TEXTUREUTILITIESCOMMON_API bool ChangeTextureSourceFormat(UTexture* Texture, ETextureSourceFormat NewFormat)
 {
-	if ( ! Texture->Source.IsValid() )
+	if ( ! Texture->GetPartial<FTextureBuildData>().Source.IsValid() )
 	{
 		return false;
 	}
 
 	// we only support 1 layer currently
-	if (Texture->Source.GetNumLayers() != 1)
+	if (Texture->GetPartial<FTextureBuildData>().Source.GetNumLayers() != 1)
 	{
 		return false;
 	}
 	
-	ETextureSourceFormat OldFormat = Texture->Source.GetFormat(0);
+	ETextureSourceFormat OldFormat = Texture->GetPartial<FTextureBuildData>().Source.GetFormat(0);
 	if ( OldFormat == NewFormat )
 	{
 		return false;
@@ -610,12 +613,12 @@ TEXTUREUTILITIESCOMMON_API bool ChangeTextureSourceFormat(UTexture* Texture, ETe
 	ERawImageFormat::Type NewRIF = FImageCoreUtils::ConvertToRawImageFormat(NewFormat);
 	EGammaSpace NewGamma = ( Texture->SRGB && ERawImageFormat::GetFormatNeedsGammaSpace(NewRIF) ) ? EGammaSpace::sRGB : EGammaSpace::Linear;
 
-	if ( Texture->Source.GetNumBlocks() == 1 && Texture->Source.GetNumMips() == 1 )
+	if ( Texture->GetPartial<FTextureBuildData>().Source.GetNumBlocks() == 1 && Texture->GetPartial<FTextureBuildData>().Source.GetNumMips() == 1 )
 	{
 		const int32 MipIndex = 0;
 
 		FImage SourceMip;
-		if (!Texture->Source.GetMipImage(SourceMip, MipIndex))
+		if (!Texture->GetPartial<FTextureBuildData>().Source.GetMipImage(SourceMip, MipIndex))
 		{
 			UE_LOGF(LogTexture,Error,"ChangeTextureSourceFormat: Texture GetMipImage failed [%ls]",
 				*Texture->GetFullName());
@@ -627,7 +630,7 @@ TEXTUREUTILITIESCOMMON_API bool ChangeTextureSourceFormat(UTexture* Texture, ETe
 		
 		Texture->PreEditChange(nullptr);
 
-		Texture->Source.Init(NewMip);
+		Texture->GetPartial<FTextureBuildData>().Source.Init(NewMip);
 	}
 	else // blocks and/or mips
 	{
@@ -635,7 +638,7 @@ TEXTUREUTILITIESCOMMON_API bool ChangeTextureSourceFormat(UTexture* Texture, ETe
 		int32 NumLayers = 1;
 		int32 LayerIndex = 0;
 
-		int32 NumBlocks = Texture->Source.GetNumBlocks();
+		int32 NumBlocks = Texture->GetPartial<FTextureBuildData>().Source.GetNumBlocks();
 		check( NumBlocks >= 1 );
 
 		TArray<FTextureSourceBlock> NewBlocks;
@@ -647,7 +650,7 @@ TEXTUREUTILITIESCOMMON_API bool ChangeTextureSourceFormat(UTexture* Texture, ETe
 		for (int32 BlockIndex = 0; BlockIndex < NumBlocks; ++BlockIndex)
 		{
 			FTextureSourceBlock Block;
-			Texture->Source.GetBlock(BlockIndex,Block);
+			Texture->GetPartial<FTextureBuildData>().Source.GetBlock(BlockIndex,Block);
 
 			// NewBlocks has sizes, they don't change
 			NewBlocks.Add(Block);
@@ -655,7 +658,7 @@ TEXTUREUTILITIESCOMMON_API bool ChangeTextureSourceFormat(UTexture* Texture, ETe
 			for(int32 MipIndex=0; MipIndex < Block.NumMips;MipIndex++)
 			{
 				FImage SourceMip;
-				if ( ! Texture->Source.GetMipImage(SourceMip, BlockIndex, LayerIndex, MipIndex) )
+				if ( ! Texture->GetPartial<FTextureBuildData>().Source.GetMipImage(SourceMip, BlockIndex, LayerIndex, MipIndex) )
 				{
 					UE_LOGF(LogTexture,Error,"ChangeTextureSourceFormat: Texture GetMipImage failed [%ls]",
 						*Texture->GetFullName());
@@ -673,7 +676,7 @@ TEXTUREUTILITIESCOMMON_API bool ChangeTextureSourceFormat(UTexture* Texture, ETe
 		
 		Texture->PreEditChange(nullptr);
 
-		Texture->Source.InitBlocked(
+		Texture->GetPartial<FTextureBuildData>().Source.InitBlocked(
 			&NewFormat, // array of formats per layer
 			NewBlocks.GetData(),
 			NumLayers,
@@ -683,14 +686,14 @@ TEXTUREUTILITIESCOMMON_API bool ChangeTextureSourceFormat(UTexture* Texture, ETe
 	}
 
 	// if gamma was Pow22 it is now sRGB
-	Texture->bUseLegacyGamma = false;
+	Texture->GetPartial<FTextureBuildData>().bUseLegacyGamma = false;
 	
 	// this counts as a reimport :
 	UE::TextureUtilitiesCommon::ApplyDefaultsForNewlyImportedTextures(Texture,true);
 
 	Texture->PostEditChange();
 
-	check( Texture->Source.GetGammaSpace(0) == NewGamma );
+	check( Texture->GetPartial<FTextureBuildData>().Source.GetGammaSpace(0) == NewGamma );
 
 	return true;
 }
@@ -698,36 +701,36 @@ TEXTUREUTILITIESCOMMON_API bool ChangeTextureSourceFormat(UTexture* Texture, ETe
 // calls Pre/PostEditChange :
 TEXTUREUTILITIESCOMMON_API bool CompressTextureSourceWithJPEG(UTexture* Texture,int32 Quality)
 {
-	if ( ! Texture->Source.IsValid() )
+	if ( ! Texture->GetPartial<FTextureBuildData>().Source.IsValid() )
 	{
 		return false;
 	}
 
 	// we only support 1 layer currently
-	if (Texture->Source.GetNumLayers() != 1)
+	if (Texture->GetPartial<FTextureBuildData>().Source.GetNumLayers() != 1)
 	{
 		return false;
 	}
 	
-	if (Texture->Source.GetNumBlocks() != 1 )
+	if (Texture->GetPartial<FTextureBuildData>().Source.GetNumBlocks() != 1 )
 	{
 		// JPEG does not support UDIM/blocks ; fix me?
 		return false;
 	}
 	
-	if (Texture->Source.GetSourceCompression() == ETextureSourceCompressionFormat::TSCF_JPEG )
+	if (Texture->GetPartial<FTextureBuildData>().Source.GetSourceCompression() == ETextureSourceCompressionFormat::TSCF_JPEG )
 	{
 		// already JPEG
 		return false;
 	}
 	
-	if ( Texture->Source.GetNumSlices() != 1 )
+	if ( Texture->GetPartial<FTextureBuildData>().Source.GetNumSlices() != 1 )
 	{
 		// 1 mip, 1 slice only
 		return false;
 	}
 
-	ETextureSourceFormat Format = Texture->Source.GetFormat(0);
+	ETextureSourceFormat Format = Texture->GetPartial<FTextureBuildData>().Source.GetFormat(0);
 	if ( Format != TSF_G8 && Format != TSF_BGRA8 )
 	{
 		// must be 8 bit
@@ -739,7 +742,7 @@ TEXTUREUTILITIESCOMMON_API bool CompressTextureSourceWithJPEG(UTexture* Texture,
 	// okay, looks good, do it!
 
 	FImage Image;
-	if ( ! Texture->Source.GetMipImage(Image,0) )
+	if ( ! Texture->GetPartial<FTextureBuildData>().Source.GetMipImage(Image,0) )
 	{
 		UE_LOGF(LogTexture,Error,"CompressTextureSourceWithJPEG: Texture GetMipImage failed [%ls]",
 			*Texture->GetFullName());
@@ -760,7 +763,7 @@ TEXTUREUTILITIESCOMMON_API bool CompressTextureSourceWithJPEG(UTexture* Texture,
 
 	// Format stays BGRA8 or G8
 	const int32 NumMips = 1;
-	Texture->Source.InitWithCompressedSourceData(Image.SizeX,Image.SizeY,NumMips,Format,
+	Texture->GetPartial<FTextureBuildData>().Source.InitWithCompressedSourceData(Image.SizeX,Image.SizeY,NumMips,Format,
 		JPEGData,
 		ETextureSourceCompressionFormat::TSCF_JPEG);
 

@@ -67,6 +67,10 @@
 #include "MuR/SkeletalMeshConversionUtils.h"
 #include "MuR/LOD.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectInstance)
 
 #if WITH_EDITOR
@@ -2156,9 +2160,9 @@ void SetTexturePropertiesFromMutableImageProps(UTexture2D* Texture, const FMutab
 	}
 
 #if WITH_EDITORONLY_DATA
-	Texture->MipGenSettings = Props.MipGenSettings;
+	Texture->GetPartial<FTextureBuildData>().MipGenSettings = Props.MipGenSettings;
 
-	Texture->bFlipGreenChannel = Props.FlipGreenChannel;
+	Texture->GetPartial<FTextureBuildData>().bFlipGreenChannel = Props.FlipGreenChannel;
 #endif
 
 	Texture->LODGroup = Props.LODGroup;

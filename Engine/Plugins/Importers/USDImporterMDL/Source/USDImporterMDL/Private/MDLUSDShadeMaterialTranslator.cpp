@@ -3,6 +3,10 @@
 #include "MDLUSDShadeMaterialTranslator.h"
 #include "Engine/Level.h"
 
+#if WITH_EDITORONLY_DATA
+#include "TextureImportData.h"
+#endif
+
 #if USE_USD_SDK && WITH_EDITOR
 
 #include "MDLUSDLog.h"
@@ -281,7 +285,7 @@ void FMdlUsdShadeMaterialTranslator::CreateAssets()
 				// the MDLImporter to easily use our cached textures (it does have a ResourcesDir on UMDLImporterOptions but
 				// those seem to be file directory paths instead?). This means each MDL material must be allowed to create and
 				// generate new textures for itself, which we must guarantee don't collide with anything inside the asset cache.
-				const FString FilePath = Texture->AssetImportData ? Texture->AssetImportData->GetFirstFilename() : TEXT("");
+				const FString FilePath = Texture->GetPartial<FTextureImportData>().AssetImportData ? Texture->GetPartial<FTextureImportData>().AssetImportData->GetFirstFilename() : TEXT("");
 				const FString PrefixedTextureHash = HashPrefix + MaterialHash
 													+ UsdUtils::GetTextureHash(
 														FilePath,

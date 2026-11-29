@@ -41,6 +41,10 @@
 #include "Engine/TextureLightProfile.h"
 #include "Model/Mix/MixSettings.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #if WITH_EDITOR
 #include "Editor.h"
 #endif
@@ -783,7 +787,7 @@ RawBufferPtr TextureHelper::RawFromTexture(UTexture2D* Texture, const BufferDesc
 
 	//For editor we are using the source texture until we support the compressed Formats
 #if WITH_EDITOR
-	if (Texture->Source.IsValid())
+	if (Texture->GetPartial<FTextureBuildData>().Source.IsValid())
 	{
 		// Possibly the data was stored in TextureSource rather than PlatformData
 		// The difference is the source data (residing in Utexture) is editor only and can be saved to disk
@@ -792,7 +796,7 @@ RawBufferPtr TextureHelper::RawFromTexture(UTexture2D* Texture, const BufferDesc
 		// This is legal because we might not be cooking our data.
 
 		TArray64<uint8> MipDataSrc;
-		Texture->Source.GetMipData(MipDataSrc, 0);
+		Texture->GetPartial<FTextureBuildData>().Source.GetMipData(MipDataSrc, 0);
 		DataSize = MipDataSrc.Num();
 		RawData = new uint8[DataSize];
 		FMemory::Memcpy(RawData, MipDataSrc.GetData(), DataSize);

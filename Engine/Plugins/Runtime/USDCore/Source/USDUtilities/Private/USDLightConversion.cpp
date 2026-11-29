@@ -28,6 +28,10 @@
 #include "Misc/Paths.h"
 #include "RenderUtils.h"
 
+#if WITH_EDITORONLY_DATA
+#include "TextureImportData.h"
+#endif
+
 #if USE_USD_SDK
 
 #include "USDIncludesStart.h"
@@ -646,7 +650,7 @@ bool UnrealToUsd::ConvertSkyLightComponent(const USkyLightComponent& LightCompon
 	{
 		if (UTextureCube* TextureCube = LightComponent.Cubemap)
 		{
-			if (UAssetImportData* AssetImportData = TextureCube->AssetImportData)
+			if (UAssetImportData* AssetImportData = TextureCube->GetPartial<FTextureImportData>().AssetImportData)
 			{
 				FString FilePath = AssetImportData->GetFirstFilename();
 				if (!FPaths::FileExists(FilePath))

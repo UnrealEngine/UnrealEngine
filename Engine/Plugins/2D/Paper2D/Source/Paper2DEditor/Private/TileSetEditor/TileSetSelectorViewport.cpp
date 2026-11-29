@@ -7,6 +7,7 @@
 #include "Slate/SceneViewport.h"
 #include "TileSetEditor/TileSetEditorCommands.h"
 #include "TileSetEditor/TileSetEditorViewportClient.h"
+#include "RenderCooker/TextureBuildData.h"
 
 #define LOCTEXT_NAMESPACE "TileSetEditor"
 
@@ -104,7 +105,7 @@ void STileSetSelectorViewport::OnFocusViewportToSelection()
 		const FIntPoint ViewportSize = SceneViewport->GetSize();
 		if (UTexture* Texture = TileSetBeingEdited->GetTileSheetTexture())
 		{
-			const FIntPoint TextureSize(Texture->Source.GetSizeX(), Texture->Source.GetSizeY());
+			const FIntPoint TextureSize(Texture->GetPartial<FTextureBuildData>().Source.GetSizeX(), Texture->GetPartial<FTextureBuildData>().Source.GetSizeY());
 
 			const float CopiesInX = ViewportSize.X / (float)TextureSize.X;
 			const float CopiesInY = ViewportSize.Y / (float)TextureSize.Y;

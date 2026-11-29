@@ -19,6 +19,7 @@
 #include "Engine/StaticMesh.h"
 #include "Misc/CoreMisc.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "RenderCooker/TextureSource.h"
 
 
 namespace UE::MetaHuman

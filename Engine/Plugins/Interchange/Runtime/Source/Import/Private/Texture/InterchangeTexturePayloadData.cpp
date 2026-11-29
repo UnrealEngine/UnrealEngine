@@ -34,7 +34,7 @@ int64 UE::Interchange::FImportImage::GetMipSize(int32 InMipIndex) const
 	check(InMipIndex < NumMips);
 	const int32 MipSizeX = FMath::Max(SizeX >> InMipIndex, 1);
 	const int32 MipSizeY = FMath::Max(SizeY >> InMipIndex, 1);
-	return (int64)MipSizeX * MipSizeY * FTextureSource::GetBytesPerPixel(Format);
+	return (int64)MipSizeX * MipSizeY * ERawImageFormat::GetBytesPerPixel(FImageCoreUtils::ConvertToRawImageFormat(Format));
 }
 
 int64 UE::Interchange::FImportImage::ComputeBufferSize() const

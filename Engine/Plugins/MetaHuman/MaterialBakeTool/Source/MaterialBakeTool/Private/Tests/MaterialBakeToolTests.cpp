@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Misc/AutomationTest.h"
+#include "RenderCooker/TextureBuildData.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -218,10 +219,10 @@ namespace UE::MaterialBakeTool::Tests
 
 		TArray<FColor> Pixels;
 		Pixels.Init(Color, 4 * 4);
-		Texture->Source.Init(4, 4, 1, 1, TSF_BGRA8, reinterpret_cast<const uint8*>(Pixels.GetData()));
+		Texture->GetPartial<FTextureBuildData>().Source.Init(4, 4, 1, 1, TSF_BGRA8, reinterpret_cast<const uint8*>(Pixels.GetData()));
 		Texture->SRGB = false;
 		Texture->CompressionSettings = TC_VectorDisplacementmap;
-		Texture->MipGenSettings = TMGS_NoMipmaps;
+		Texture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
 		Texture->UpdateResource();
 
 		const TArray<UTexture*> TexturesToFinish = { Texture };
@@ -430,13 +431,13 @@ namespace UE::MaterialBakeTool::Tests
 		}
 
 		TArray64<uint8> MipData;
-		if (!Test.TestTrue(TEXT("Read texture source mip 0"), Texture->Source.GetMipData(MipData, 0)))
+		if (!Test.TestTrue(TEXT("Read texture source mip 0"), Texture->GetPartial<FTextureBuildData>().Source.GetMipData(MipData, 0)))
 		{
 			return false;
 		}
 
-		const int64 PixelCount = Texture->Source.GetSizeX() * Texture->Source.GetSizeY();
-		const ETextureSourceFormat Format = Texture->Source.GetFormat();
+		const int64 PixelCount = Texture->GetPartial<FTextureBuildData>().Source.GetSizeX() * Texture->GetPartial<FTextureBuildData>().Source.GetSizeY();
+		const ETextureSourceFormat Format = Texture->GetPartial<FTextureBuildData>().Source.GetFormat();
 		if (Format == TSF_BGRA8)
 		{
 			const FColor* Colors = reinterpret_cast<const FColor*>(MipData.GetData());
@@ -631,7 +632,7 @@ bool FMaterialBakeToolHighPrecisionTest::RunTest(const FString& Parameters)
 	UTexture2D* Texture = Result.Textures.FindRef(TEXT("T_HighPrecision"));
 	if (TestNotNull(TEXT("T_HighPrecision"), Texture))
 	{
-		TestTrue(TEXT("HDR compression stores float16 source"), Texture->Source.GetFormat() == TSF_RGBA16F);
+		TestTrue(TEXT("HDR compression stores float16 source"), Texture->GetPartial<FTextureBuildData>().Source.GetFormat() == TSF_RGBA16F);
 		TestAllPixels(*this, TEXT("T_HighPrecision"), Texture, FLinearColor(Roughness, 0.0f, 0.0f, 1.0f), HalfFloatTolerance);
 	}
 	return true;
@@ -1195,13 +1196,13 @@ bool FMaterialBakeToolTextureSettingsTest::RunTest(const FString& Parameters)
 
 	TestTrue(TEXT("Normalmap compression derives CharacterNormalMap"), Normal->LODGroup.GetValue() == TEXTUREGROUP_CharacterNormalMap);
 	TestTrue(TEXT("Other compression derives Character"), Mask->LODGroup.GetValue() == TEXTUREGROUP_Character);
-	TestTrue(TEXT("Default mip settings"), Mask->MipGenSettings.GetValue() == TMGS_FromTextureGroup);
+	TestTrue(TEXT("Default mip settings"), Mask->GetPartial<FTextureBuildData>().MipGenSettings.GetValue() == TMGS_FromTextureGroup);
 	TestTrue(TEXT("Default address X"), Mask->AddressX.GetValue() == TA_Wrap);
 	TestFalse(TEXT("Default is not virtual texture streaming"), static_cast<bool>(Mask->VirtualTextureStreaming));
 
 	TestTrue(TEXT("Overridden texture group"), Custom->LODGroup.GetValue() == TEXTUREGROUP_CharacterSpecular);
 	TestTrue(TEXT("Virtual texture streaming"), static_cast<bool>(Custom->VirtualTextureStreaming));
-	TestTrue(TEXT("Mip settings"), Custom->MipGenSettings.GetValue() == TMGS_Sharpen2);
+	TestTrue(TEXT("Mip settings"), Custom->GetPartial<FTextureBuildData>().MipGenSettings.GetValue() == TMGS_Sharpen2);
 	TestTrue(TEXT("Address X"), Custom->AddressX.GetValue() == TA_Clamp);
 	TestTrue(TEXT("Address Y"), Custom->AddressY.GetValue() == TA_Mirror);
 
@@ -2115,10 +2116,10 @@ namespace UE::MaterialBakeTool::Tests
 			Pixels.Add(FColor(Value, Value, Value, 255));
 		}
 
-		Texture->Source.Init(Width, Height, 1, 1, TSF_BGRA8, reinterpret_cast<const uint8*>(Pixels.GetData()));
+		Texture->GetPartial<FTextureBuildData>().Source.Init(Width, Height, 1, 1, TSF_BGRA8, reinterpret_cast<const uint8*>(Pixels.GetData()));
 		Texture->SRGB = false;
 		Texture->CompressionSettings = TC_VectorDisplacementmap;
-		Texture->MipGenSettings = bWithMips ? TMGS_SimpleAverage : TMGS_NoMipmaps;
+		Texture->GetPartial<FTextureBuildData>().MipGenSettings = bWithMips ? TMGS_SimpleAverage : TMGS_NoMipmaps;
 		Texture->Filter = TF_Nearest;
 		Texture->UpdateResource();
 

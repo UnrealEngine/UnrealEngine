@@ -6,6 +6,10 @@
 #include "Misc/PackageName.h"
 #include "UObject/Package.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 UE::AssetUtils::ECreateTexture2DResult UE::AssetUtils::SaveGeneratedTexture2DAsset(
 	UTexture2D* GeneratedTexture,
 	FTexture2DAssetOptions& Options,
@@ -20,7 +24,7 @@ UE::AssetUtils::ECreateTexture2DResult UE::AssetUtils::SaveGeneratedTexture2DAss
 	{
 		return ECreateTexture2DResult::InvalidInputTexture;
 	}
-	if (ensure(GeneratedTexture->Source.IsValid()) == false)
+	if (ensure(GeneratedTexture->GetPartial<FTextureBuildData>().Source.IsValid()) == false)
 	{
 		return ECreateTexture2DResult::InvalidInputTexture;
 	}

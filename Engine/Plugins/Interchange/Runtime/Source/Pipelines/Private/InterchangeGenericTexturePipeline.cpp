@@ -27,6 +27,10 @@
 #include "Nodes/InterchangeUserDefinedAttribute.h"
 #include "Misc/Paths.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeGenericTexturePipeline)
 
 #if WITH_EDITOR
@@ -107,7 +111,7 @@ namespace UE::Interchange::Private
 
 				if (bFlipNormalMapGreenChannel)
 				{
-					Texture->bFlipGreenChannel = true;
+					Texture->GetPartial<FTextureBuildData>().bFlipGreenChannel = true;
 				}
 			}
 			// this will rebuild the texture if it changed to normal map
@@ -563,30 +567,30 @@ void UInterchangeGenericTexturePipeline::ExecutePostFactoryPipeline(const UInter
 			}
 			// Apply after the reimport strategy, before the texture build. LUT samples are data.
 			Texture->SRGB = false;
-			Texture->SourceColorSettings = FTextureSourceColorSettings();
-			Texture->MipGenSettings = TMGS_NoMipmaps;
+			Texture->GetPartial<FTextureBuildData>().SourceColorSettings = FTextureSourceColorSettings();
+			Texture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
 			Texture->LODGroup = TEXTUREGROUP_ColorLookupTable;
 			Texture->LODBias = 0;
-			Texture->MaxTextureSize = 0;
-			Texture->PowerOfTwoMode = ETexturePowerOfTwoSetting::None;
-			Texture->ResizeDuringBuildX = 0;
-			Texture->ResizeDuringBuildY = 0;
+			Texture->GetPartial<FTextureBuildData>().MaxTextureSize = 0;
+			Texture->GetPartial<FTextureBuildData>().PowerOfTwoMode = ETexturePowerOfTwoSetting::None;
+			Texture->GetPartial<FTextureBuildData>().ResizeDuringBuildX = 0;
+			Texture->GetPartial<FTextureBuildData>().ResizeDuringBuildY = 0;
 			Texture->Downscale = FPerPlatformFloat(1.0f);
 			Texture->NeverStream = true;
 			Texture->Filter = TF_Nearest;
 			Texture->AddressMode = TA_Clamp;
-			Texture->AdjustBrightness = 1.0f;
-			Texture->AdjustBrightnessCurve = 1.0f;
-			Texture->AdjustVibrance = 0.0f;
-			Texture->AdjustSaturation = 1.0f;
-			Texture->AdjustRGBCurve = 1.0f;
-			Texture->AdjustHue = 0.0f;
-			Texture->AdjustMinAlpha = 0.0f;
-			Texture->AdjustMaxAlpha = 1.0f;
-			Texture->bChromaKeyTexture = false;
-			Texture->bFlipGreenChannel = false;
-			Texture->bDoScaleMipsForAlphaCoverage = false;
-			Texture->CompositeTextureMode = CTM_Disabled;
+			Texture->GetPartial<FTextureBuildData>().AdjustBrightness = 1.0f;
+			Texture->GetPartial<FTextureBuildData>().AdjustBrightnessCurve = 1.0f;
+			Texture->GetPartial<FTextureBuildData>().AdjustVibrance = 0.0f;
+			Texture->GetPartial<FTextureBuildData>().AdjustSaturation = 1.0f;
+			Texture->GetPartial<FTextureBuildData>().AdjustRGBCurve = 1.0f;
+			Texture->GetPartial<FTextureBuildData>().AdjustHue = 0.0f;
+			Texture->GetPartial<FTextureBuildData>().AdjustMinAlpha = 0.0f;
+			Texture->GetPartial<FTextureBuildData>().AdjustMaxAlpha = 1.0f;
+			Texture->GetPartial<FTextureBuildData>().bChromaKeyTexture = false;
+			Texture->GetPartial<FTextureBuildData>().bFlipGreenChannel = false;
+			Texture->GetPartial<FTextureBuildData>().bDoScaleMipsForAlphaCoverage = false;
+			Texture->GetPartial<FTextureBuildData>().CompositeTextureMode = CTM_Disabled;
 			break;
 		}
 	}
@@ -807,10 +811,10 @@ void UInterchangeGenericTexturePipeline::PostImportTextureAssetImport(UObject* C
 	// LUTs still need shared post-import work, but their samples must not be treated as normal maps.
 	if (!bIsLookupTable && bFlipNormalMapGreenChannel && Texture->IsNormalMap())
 	{
-		Texture->bFlipGreenChannel = true;
+		Texture->GetPartial<FTextureBuildData>().bFlipGreenChannel = true;
 	}
 
-	FTextureSource& Source = Texture->Source;
+	FTextureSource& Source = Texture->GetPartial<FTextureBuildData>().Source;
 
 	bool bRunNormapMapDetection = !bIsLookupTable && !bIsAReimport && bDetectNormalMapTexture && !Texture->IsNormalMap();
 
@@ -826,7 +830,7 @@ void UInterchangeGenericTexturePipeline::PostImportTextureAssetImport(UObject* C
 	// Lock the mip outside of everything. We allow nested locks so this just makes sure
 	// that we don't decompress the mip data multiple times. Since the mips are all shared
 	// this is locking all of them even if it only exposes the one mip.
-	FTextureSource::FMipLock LockedMip0(FTextureSource::ELockState::ReadOnly, &Texture->Source, 0);
+	FTextureSource::FMipLock LockedMip0(FTextureSource::ELockState::ReadOnly, &Texture->GetPartial<FTextureBuildData>().Source, 0);
 	if (!LockedMip0.IsValid())
 	{
 		UE_LOGF(LogInterchangePipeline, Error, "PostImport Texture failed to lock mip data, actions (like normal map detection) not performed on %ls", *Texture->GetPathName());

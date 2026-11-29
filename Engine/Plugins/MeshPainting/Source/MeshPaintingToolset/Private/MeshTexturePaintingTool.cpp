@@ -37,6 +37,10 @@
 #include "UnrealEdGlobals.h"
 #include "UObject/UObjectIterator.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 extern UNREALED_API class UEditorEngine* GEditor;
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MeshTexturePaintingTool)
@@ -798,8 +802,8 @@ void UMeshTexturePaintingTool::StartPaintingTexture(UMeshComponent* InMeshCompon
 	{
 		if (!bStartedPainting)
 		{
-			const int32 TextureWidth = Texture2D->Source.GetSizeX();
-			const int32 TextureHeight = Texture2D->Source.GetSizeY();
+			const int32 TextureWidth = Texture2D->GetPartial<FTextureBuildData>().Source.GetSizeX();
+			const int32 TextureHeight = Texture2D->GetPartial<FTextureBuildData>().Source.GetSizeY();
 
 			check(TextureData != nullptr);
 
@@ -862,8 +866,8 @@ void UMeshTexturePaintingTool::StartPaintingTexture(UMeshComponent* InMeshCompon
 			UTexture2D* Texture2DPaintBrush = TextureProperties->PaintBrush;
 			if (Texture2DPaintBrush)
 			{
-				const int32 PaintBrushTextureWidth = Texture2DPaintBrush->Source.GetSizeX();
-				const int32 PaintBrushTextureHeight = Texture2DPaintBrush->Source.GetSizeY();
+				const int32 PaintBrushTextureWidth = Texture2DPaintBrush->GetPartial<FTextureBuildData>().Source.GetSizeX();
+				const int32 PaintBrushTextureHeight = Texture2DPaintBrush->GetPartial<FTextureBuildData>().Source.GetSizeY();
 				if (TextureData->PaintBrushRenderTargetTexture == nullptr ||
 					TextureData->PaintBrushRenderTargetTexture->GetSurfaceWidth() != PaintBrushTextureWidth ||
 					TextureData->PaintBrushRenderTargetTexture->GetSurfaceHeight() != PaintBrushTextureHeight)
@@ -1290,7 +1294,7 @@ void UMeshTexturePaintingTool::FinishPaintingTexture()
 
 			// Encode back to the source format and gamma space, so painting doesn't change the format of the texture.
 			FImageInfo SourceInfo;
-			if (!TextureData->PaintingTexture2D->Source.GetMipImageInfo(SourceInfo, 0, 0, 0))
+			if (!TextureData->PaintingTexture2D->GetPartial<FTextureBuildData>().Source.GetMipImageInfo(SourceInfo, 0, 0, 0))
 			{
 				SourceInfo.Format = ERawImageFormat::BGRA8;
 				SourceInfo.GammaSpace = PaintingTexture2D->SRGB ? EGammaSpace::sRGB : EGammaSpace::Linear;
@@ -1303,7 +1307,7 @@ void UMeshTexturePaintingTool::FinishPaintingTexture()
 			TextureData->PaintingTexture2D->PreEditChange(nullptr);
 
 			// Store source art
-			TextureData->PaintingTexture2D->Source.Init(SourceImage);
+			TextureData->PaintingTexture2D->GetPartial<FTextureBuildData>().Source.Init(SourceImage);
 
 			TextureData->PaintingTexture2D->bHasBeenPaintedInEditor = true;
 
@@ -1382,8 +1386,8 @@ void UMeshTexturePaintingTool::SetAllTextureOverrides(FMaterialUpdateContext& Ma
 		// Create the render target to paint on.
 		FPaintTexture2DData* TextureData = AddPaintTargetData(Texture2D);
 
-		const int32 TextureWidth = Texture2D->Source.GetSizeX();
-		const int32 TextureHeight = Texture2D->Source.GetSizeY();
+		const int32 TextureWidth = Texture2D->GetPartial<FTextureBuildData>().Source.GetSizeX();
+		const int32 TextureHeight = Texture2D->GetPartial<FTextureBuildData>().Source.GetSizeY();
 
 		if (TextureData->PaintRenderTargetTexture == nullptr ||
 			TextureData->PaintRenderTargetTexture->GetSurfaceWidth() != TextureWidth ||

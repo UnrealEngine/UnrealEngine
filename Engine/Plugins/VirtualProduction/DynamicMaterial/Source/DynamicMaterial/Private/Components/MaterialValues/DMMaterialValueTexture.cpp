@@ -4,6 +4,10 @@
 #include "Engine/Texture.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #if WITH_EDITOR
 #include "Components/MaterialValuesDynamic/DMMaterialValueTextureDynamic.h"
 #include "DMDefs.h"
@@ -32,7 +36,7 @@ namespace UE::DynamicMaterial::Private
 			return false;
 		}
 
-		if (InTexture->CompressionNoAlpha)
+		if (InTexture->GetPartial<FTextureBuildData>().CompressionNoAlpha)
 		{
 			return false;
 		}

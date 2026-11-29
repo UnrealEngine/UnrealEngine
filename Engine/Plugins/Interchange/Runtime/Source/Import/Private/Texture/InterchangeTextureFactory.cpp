@@ -54,6 +54,11 @@
 #include "UDIMUtilities.h"
 #include "UObject/ObjectMacros.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#include "TextureImportData.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeTextureFactory)
 
 #if WITH_EDITORONLY_DATA
@@ -1022,7 +1027,7 @@ namespace UE::Interchange::Private::InterchangeTextureFactory
 
 		ResizeImportImageIfNeeded(Texture,Image,1,BufferAndId);
 
-		Texture->Source.InitWithCompressedSourceData(
+		Texture->GetPartial<FTextureBuildData>().Source.InitWithCompressedSourceData(
 			Image.SizeX,
 			Image.SizeY,
 			Image.NumMips,
@@ -1041,7 +1046,7 @@ namespace UE::Interchange::Private::InterchangeTextureFactory
 			if (Image.MipGenSettings.IsSet())
 			{
 				// if the source has mips we keep the mips by default, unless the user changes that
-				Texture->MipGenSettings = Image.MipGenSettings.GetValue();
+				Texture->GetPartial<FTextureBuildData>().MipGenSettings = Image.MipGenSettings.GetValue();
 			}
 		}
 	}
@@ -1053,7 +1058,7 @@ namespace UE::Interchange::Private::InterchangeTextureFactory
 			// note: ResizeImportImageIfNeeded not done
 			//	no size limit for UDIM
 
-			Texture2D->Source.InitBlocked(
+			Texture2D->GetPartial<FTextureBuildData>().Source.InitBlocked(
 				&BlockedImage.Format,
 				BlockedImage.BlocksData.GetData(),
 				/*InNumLayers=*/ 1,
@@ -1073,7 +1078,7 @@ namespace UE::Interchange::Private::InterchangeTextureFactory
 				if (BlockedImage.MipGenSettings.IsSet())
 				{
 					// if the source has mips we keep the mips by default, unless the user changes that
-					Texture2D->MipGenSettings = BlockedImage.MipGenSettings.GetValue();
+					Texture2D->GetPartial<FTextureBuildData>().MipGenSettings = BlockedImage.MipGenSettings.GetValue();
 				}
 			}
 		}
@@ -1113,7 +1118,7 @@ namespace UE::Interchange::Private::InterchangeTextureFactory
 			ResizeImportImageIfNeeded(Texture,SlicedImage,SlicedImage.NumSlice,BufferAndId);
 		}
 
-		Texture->Source.InitLayered(
+		Texture->GetPartial<FTextureBuildData>().Source.InitLayered(
 			SlicedImage.SizeX,
 			SlicedImage.SizeY,
 			SlicedImage.NumSlice,
@@ -1132,7 +1137,7 @@ namespace UE::Interchange::Private::InterchangeTextureFactory
 			if (SlicedImage.MipGenSettings.IsSet())
 			{
 				// if the source has mips we keep the mips by default, unless the user changes that
-				Texture->MipGenSettings = SlicedImage.MipGenSettings.GetValue();
+				Texture->GetPartial<FTextureBuildData>().MipGenSettings = SlicedImage.MipGenSettings.GetValue();
 			}
 		}
 	}
@@ -1965,7 +1970,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeTextureFactory::BeginImp
 			LightProfile->AddressX = TA_Clamp;
 			LightProfile->AddressY = TA_Clamp;
 #if WITH_EDITORONLY_DATA
-			LightProfile->MipGenSettings = TMGS_NoMipmaps;
+			LightProfile->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
 #endif
 			LightProfile->LODGroup = TEXTUREGROUP_IESLightProfile;
 		}
@@ -2324,7 +2329,7 @@ void UInterchangeTextureFactory::SetupObject_GameThread(const FSetupObjectParams
 		}
 		else
 		{
-			UInterchangeAssetImportData* InterchangeAssetImportData = Cast<UInterchangeAssetImportData>(Texture->AssetImportData);
+			UInterchangeAssetImportData* InterchangeAssetImportData = Cast<UInterchangeAssetImportData>(Texture->GetPartial<FTextureImportData>().AssetImportData);
 			UInterchangeFactoryBaseNode* PreviousNode = nullptr;
 			if (InterchangeAssetImportData)
 			{
@@ -2363,7 +2368,7 @@ void UInterchangeTextureFactory::SetupObject_GameThread(const FSetupObjectParams
 	{
 		//We must call the Update of the asset source file in the main thread because UAssetImportData::Update execute some delegate we do not control
 		UE::Interchange::FFactoryCommon::FSetImportAssetDataParameters SetImportAssetDataParameters(Texture
-																						 , Texture->AssetImportData
+																						 , Texture->GetPartial<FTextureImportData>().AssetImportData
 																						 , Arguments.SourceData
 																						 , Arguments.NodeUniqueID
 																						 , Arguments.NodeContainer
@@ -2371,13 +2376,13 @@ void UInterchangeTextureFactory::SetupObject_GameThread(const FSetupObjectParams
 																						 , Arguments.Translator);
 		SetImportAssetDataParameters.SourceFiles = MoveTemp(SourceFiles);
 
-		Texture->AssetImportData = UE::Interchange::FFactoryCommon::SetImportAssetData(SetImportAssetDataParameters);
+		Texture->GetPartial<FTextureImportData>().AssetImportData = UE::Interchange::FFactoryCommon::SetImportAssetData(SetImportAssetDataParameters);
 		
 		if (AlternateTexturePath.IsSet())
 		{
 			// A file different from the source data has been used to create the texture.
 			// Set this file's path as the first file name
-			Texture->AssetImportData->AddFileName(AlternateTexturePath.GetValue(), 0);
+			Texture->GetPartial<FTextureImportData>().AssetImportData->AddFileName(AlternateTexturePath.GetValue(), 0);
 		}
 	}
 #endif
@@ -2494,7 +2499,7 @@ bool UInterchangeTextureFactory::GetSourceFilenames(const UObject* Object, TArra
 #if WITH_EDITORONLY_DATA
 	if (const UTexture* Texture = Cast<UTexture>(Object))
 	{
-		return UE::Interchange::FFactoryCommon::GetSourceFilenames(Texture->AssetImportData.Get(), OutSourceFilenames);
+		return UE::Interchange::FFactoryCommon::GetSourceFilenames(Texture->GetPartial<FTextureImportData>().AssetImportData.Get(), OutSourceFilenames);
 	}
 #endif
 
@@ -2506,7 +2511,7 @@ bool UInterchangeTextureFactory::SetSourceFilename(const UObject* Object, const 
 #if WITH_EDITORONLY_DATA
 	if (const UTexture* Texture = Cast<UTexture>(Object))
 	{
-		return UE::Interchange::FFactoryCommon::SetSourceFilename(Texture->AssetImportData.Get(), SourceFilename, SourceIndex);
+		return UE::Interchange::FFactoryCommon::SetSourceFilename(Texture->GetPartial<FTextureImportData>().AssetImportData.Get(), SourceFilename, SourceIndex);
 	}
 #endif
 
@@ -2518,7 +2523,7 @@ void UInterchangeTextureFactory::BackupSourceData(const UObject* Object) const
 #if WITH_EDITORONLY_DATA
 	if (const UTexture* Texture = Cast<UTexture>(Object))
 	{
-		UE::Interchange::FFactoryCommon::BackupSourceData(Texture->AssetImportData.Get());
+		UE::Interchange::FFactoryCommon::BackupSourceData(Texture->GetPartial<FTextureImportData>().AssetImportData.Get());
 	}
 #endif
 }
@@ -2528,7 +2533,7 @@ void UInterchangeTextureFactory::ReinstateSourceData(const UObject* Object) cons
 #if WITH_EDITORONLY_DATA
 	if (const UTexture* Texture = Cast<UTexture>(Object))
 	{
-		UE::Interchange::FFactoryCommon::ReinstateSourceData(Texture->AssetImportData.Get());
+		UE::Interchange::FFactoryCommon::ReinstateSourceData(Texture->GetPartial<FTextureImportData>().AssetImportData.Get());
 	}
 #endif
 }
@@ -2538,7 +2543,7 @@ void UInterchangeTextureFactory::ClearBackupSourceData(const UObject* Object) co
 #if WITH_EDITORONLY_DATA
 	if (const UTexture* Texture = Cast<UTexture>(Object))
 	{
-		UE::Interchange::FFactoryCommon::ClearBackupSourceData(Texture->AssetImportData.Get());
+		UE::Interchange::FFactoryCommon::ClearBackupSourceData(Texture->GetPartial<FTextureImportData>().AssetImportData.Get());
 	}
 #endif
 }

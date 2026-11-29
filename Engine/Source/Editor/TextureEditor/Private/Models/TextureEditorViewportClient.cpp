@@ -29,6 +29,7 @@
 #include "EngineModule.h"
 #include "RendererInterface.h"
 #include "TextureResource.h"
+#include "RenderCooker/TextureBuildData.h"
 
 static TAutoConsoleVariable<int32> CVarEnableVTFeedback(
 	TEXT("r.VT.UpdateFeedbackTextureEditor"),
@@ -397,10 +398,10 @@ void FTextureEditorViewportClient::Draw(FViewport* Viewport, FCanvas* Canvas)
 		TileItem.BlendMode = TextureEditorPinned->GetColourChannelBlendMode();
 		TileItem.BatchedElementParameters = BatchedElementParameters;
 
-		if (bIsVirtualTexture && Texture->Source.GetNumBlocks() > 1)
+		if (bIsVirtualTexture && Texture->GetPartial<FTextureBuildData>().Source.GetNumBlocks() > 1)
 		{
 			// Adjust UVs to display entire UDIM range, accounting for UE inverted V-axis
-			const FIntPoint BlockSize = Texture->Source.GetSizeInBlocks();
+			const FIntPoint BlockSize = Texture->GetPartial<FTextureBuildData>().Source.GetSizeInBlocks();
 			TileItem.UV0 = FVector2D(0.0f, 1.0f - (float)BlockSize.Y);
 			TileItem.UV1 = FVector2D((float)BlockSize.X, 1.0f);
 		}
@@ -462,7 +463,7 @@ void FTextureEditorViewportClient::Draw(FViewport* Viewport, FCanvas* Canvas)
 	}
 
 	// If we have compression deferred, make it clear they are viewing unencoded data.
-	if (Texture->DeferCompression)
+	if (Texture->GetPartial<FTextureBuildData>().DeferCompression)
 	{
 		const FText Message = NSLOCTEXT("TextureEditor", "CompressionDeferred", "Compression Deferred: Viewing unencoded data!");
 		DrawText(ReportingLineX, ReportingLineY, Message, FLinearColor::Yellow);

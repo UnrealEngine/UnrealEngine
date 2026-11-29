@@ -24,6 +24,10 @@
 #include "ImageCoreUtils.h"
 #include "Math/GuardedInt.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #if WITH_EDITOR
 #include "AsyncCompilationHelpers.h"
 #endif
@@ -168,9 +172,9 @@ bool UVolumeTexture::UpdateSourceFromSourceTexture()
 
 	Modify(true);
 
-	if (Source2DTexture && Source2DTileSizeX > 0 && Source2DTileSizeY > 0 && Source2DTexture->Source.IsValid())
+	if (Source2DTexture && Source2DTileSizeX > 0 && Source2DTileSizeY > 0 && Source2DTexture->GetPartial<FTextureBuildData>().Source.IsValid())
 	{
-		FTextureSource& InitialSource = Source2DTexture->Source;
+		FTextureSource& InitialSource = Source2DTexture->GetPartial<FTextureBuildData>().Source;
 		const int32 Num2DTileX = InitialSource.GetSizeX() / Source2DTileSizeX;
 		const int32 Num2DTileY = InitialSource.GetSizeY() / Source2DTileSizeY;
 		const int32 TileSizeZ = FMath::Min<int32>(Num2DTileX * Num2DTileY, MAX_VOLUME_TEXTURE_DEPTH);
@@ -211,7 +215,7 @@ bool UVolumeTexture::UpdateSourceFromSourceTexture()
 						}
 					}
 
-					Source.Init(Source2DTileSizeX, Source2DTileSizeY, TileSizeZ, 1, InitialSource.GetFormat(), NewData);
+					GetPartial<FTextureBuildData>().Source.Init(Source2DTileSizeX, Source2DTileSizeY, TileSizeZ, 1, InitialSource.GetFormat(), NewData);
 					bSourceValid = true;
 
 					FMemory::Free(NewData);
@@ -226,8 +230,8 @@ bool UVolumeTexture::UpdateSourceFromSourceTexture()
 	}
 	else
 	{
-		Source = FTextureSource();
-		Source.SetOwner(this);
+		GetPartial<FTextureBuildData>().Source = FTextureSource();
+		GetPartial<FTextureBuildData>().Source.SetOwner(this);
 		// Source2DTexture = nullptr; // ??
 
 		if (GetPlatformData())
@@ -284,7 +288,7 @@ ENGINE_API bool UVolumeTexture::UpdateSourceFromFunction(TFunction<void(int32, i
 	}
 
 	// Init the final source data from the temp buffer
-	Source.Init(SizeX, SizeY, SizeZ, 1, Format, NewData);
+	GetPartial<FTextureBuildData>().Source.Init(SizeX, SizeY, SizeZ, 1, Format, NewData);
 	
 	// Free temp buffers
 	FMemory::Free(NewData);
@@ -338,9 +342,9 @@ void UVolumeTexture::PostLoad()
 void UVolumeTexture::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 #if WITH_EDITOR
-	int32 SizeX = Source.GetSizeX();
-	int32 SizeY = Source.GetSizeY();
-	int32 SizeZ = Source.GetNumSlices();
+	int32 SizeX = GetPartial<FTextureBuildData>().Source.GetSizeX();
+	int32 SizeY = GetPartial<FTextureBuildData>().Source.GetSizeY();
+	int32 SizeZ = GetPartial<FTextureBuildData>().Source.GetNumSlices();
 #else
 	int32 SizeX = 0;
 	int32 SizeY = 0;
@@ -580,10 +584,10 @@ void UVolumeTexture::SetDefaultSource2DTileSize()
 	Source2DTileSizeX = 0;
 	Source2DTileSizeY = 0;
 
-	if (Source2DTexture && Source2DTexture->Source.IsValid())
+	if (Source2DTexture && Source2DTexture->GetPartial<FTextureBuildData>().Source.IsValid())
 	{
-		const int32 SourceSizeX = Source2DTexture->Source.GetSizeX();
-		const int32 SourceSizeY = Source2DTexture->Source.GetSizeY();
+		const int32 SourceSizeX = Source2DTexture->GetPartial<FTextureBuildData>().Source.GetSizeX();
+		const int32 SourceSizeY = Source2DTexture->GetPartial<FTextureBuildData>().Source.GetSizeY();
 		if (SourceSizeX > 0 && SourceSizeY > 0)
 		{
 			const int32 NumPixels = SourceSizeX * SourceSizeY;

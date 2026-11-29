@@ -52,6 +52,7 @@
 #include "MuT/NodeMaterialExternal.h"
 #include "MuT/NodeMaterialSkeletalMeshBreak.h"
 #include "MuT/NodeMaterialSkeletalMeshObjectBreak.h"
+#include "RenderCooker/TextureBuildData.h"
 
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
@@ -656,8 +657,8 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 				if (bParameterFound && ReferenceTexture)
 				{
 					const uint32 LODBias = ComputeLODBiasForTexture(GenerationContext, *ReferenceTexture, nullptr, MaterialOptions.ReferenceTextureSize);
-					TextureSize.X = FMath::Max(ReferenceTexture->Source.GetSizeX() >> LODBias, 1);
-					TextureSize.Y = FMath::Max(ReferenceTexture->Source.GetSizeY() >> LODBias, 1);
+					TextureSize.X = FMath::Max(ReferenceTexture->GetPartial<FTextureBuildData>().Source.GetSizeX() >> LODBias, 1);
+					TextureSize.Y = FMath::Max(ReferenceTexture->GetPartial<FTextureBuildData>().Source.GetSizeY() >> LODBias, 1);
 
 					ResizeNode->SizeX = TextureSize.X;
 					ResizeNode->SizeY = TextureSize.Y;
@@ -1180,11 +1181,11 @@ FGeneratedImageProperties GenerateImageProperties(const UCustomizableObjectNode*
 		Props.Filter = ReferenceTexture->Filter;
 		Props.SRGB = ReferenceTexture->SRGB;
 		Props.LODBias = 0;
-		Props.MipGenSettings = ReferenceTexture->MipGenSettings;
+		Props.MipGenSettings = ReferenceTexture->GetPartial<FTextureBuildData>().MipGenSettings;
 		Props.LODGroup = ReferenceTexture->LODGroup;
 		Props.AddressX = ReferenceTexture->AddressX;
 		Props.AddressY = ReferenceTexture->AddressY;
-		Props.bFlipGreenChannel = ReferenceTexture->bFlipGreenChannel;
+		Props.bFlipGreenChannel = ReferenceTexture->GetPartial<FTextureBuildData>().bFlipGreenChannel;
 
 		// MaxTextureSize setting. Based on the ReferenceTexture and Platform settings.
 		const UTextureLODSettings& TextureLODSettings = GenerationContext.CompilationContext->Options.TargetPlatform->GetTextureLODSettings();
@@ -1192,7 +1193,7 @@ FGeneratedImageProperties GenerateImageProperties(const UCustomizableObjectNode*
 
 		// ReferenceTexture source size. Textures contributing to this Image should be equal to or smaller than TextureSize. 
 		// The LOD Bias applied to the root node will be applied on top of it.
-		Props.TextureSize = (int32)FMath::Max3(ReferenceTexture->Source.GetSizeX(), ReferenceTexture->Source.GetSizeY(), 1LL);
+		Props.TextureSize = (int32)FMath::Max3(ReferenceTexture->GetPartial<FTextureBuildData>().Source.GetSizeX(), ReferenceTexture->GetPartial<FTextureBuildData>().Source.GetSizeY(), 1LL);
 
 		// TODO: Remove once the base LODBias added to root gets removed.
 		// Keep the Base LODBias that will be applied to the root. Used when generatin texture parameters to compensate the base LODBias. 
@@ -1236,13 +1237,13 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMipMapAndForm
 	const uint32 BaseLODBias = ComputeLODBiasForTexture(GenerationContext, *ReferenceTexture);
 	UE::Mutable::Private::NodeImagePtr LastImage = ResizeTextureByNumMips(ImageNode, BaseLODBias);
 
-	if (ReferenceTexture->MipGenSettings != TextureMipGenSettings::TMGS_NoMipmaps)
+	if (ReferenceTexture->GetPartial<FTextureBuildData>().MipGenSettings != TextureMipGenSettings::TMGS_NoMipmaps)
 	{
 		UE::Mutable::Private::EMipmapFilterType MipGenerationFilterType = Invoke([&]()
 			{
 				if (ReferenceTexture)
 				{
-					switch (ReferenceTexture->MipGenSettings)
+					switch (ReferenceTexture->GetPartial<FTextureBuildData>().MipGenSettings)
 					{
 					case TextureMipGenSettings::TMGS_SimpleAverage: return UE::Mutable::Private::EMipmapFilterType::SimpleAverage;
 					case TextureMipGenSettings::TMGS_Unfiltered:    return UE::Mutable::Private::EMipmapFilterType::Unfiltered;
@@ -1264,13 +1265,13 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMipMapAndForm
 	}
 
 	// Apply composite image. This needs to be computed after mipmaps generation. 	
-	if (ReferenceTexture && ReferenceTexture->GetCompositeTexture() && ReferenceTexture->CompositeTextureMode != CTM_Disabled)
+	if (ReferenceTexture && ReferenceTexture->GetPartial<FTextureBuildData>().GetCompositeTexture() && ReferenceTexture->GetPartial<FTextureBuildData>().CompositeTextureMode != CTM_Disabled)
 	{
 		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageNormalComposite> CompositedImage = new UE::Mutable::Private::NodeImageNormalComposite();
 		CompositedImage->Base = LastImage;
-		CompositedImage->Power = ReferenceTexture->CompositePower;
+		CompositedImage->Power = ReferenceTexture->GetPartial<FTextureBuildData>().CompositePower;
 
-		UE::Mutable::Private::ECompositeImageMode CompositeImageMode = [CompositeTextureMode = ReferenceTexture->CompositeTextureMode]() -> UE::Mutable::Private::ECompositeImageMode
+		UE::Mutable::Private::ECompositeImageMode CompositeImageMode = [CompositeTextureMode = ReferenceTexture->GetPartial<FTextureBuildData>().CompositeTextureMode]() -> UE::Mutable::Private::ECompositeImageMode
 			{
 				switch (CompositeTextureMode)
 				{
@@ -1287,7 +1288,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMipMapAndForm
 
 		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageConstant> CompositeNormalImage = new UE::Mutable::Private::NodeImageConstant();
 
-		UTexture2D* ReferenceCompositeNormalTexture = Cast<UTexture2D>(ReferenceTexture->GetCompositeTexture());
+		UTexture2D* ReferenceCompositeNormalTexture = Cast<UTexture2D>(ReferenceTexture->GetPartial<FTextureBuildData>().GetCompositeTexture());
 		if (ReferenceCompositeNormalTexture)
 		{
 			// GenerationContext.ArrayTextureUnrealToMutableTask.Add(FTextureUnrealToMutableTask(CompositeNormalImage, ReferenceCompositeNormalTexture, Node, true));

@@ -15,6 +15,10 @@
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/EnterpriseObjectVersion.h"
 
+#if WITH_EDITORONLY_DATA
+#include "TextureImportData.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DatasmithAssetImportData)
 
 #if WITH_EDITORONLY_DATA
@@ -180,7 +184,7 @@ UAssetImportData* Datasmith::GetAssetImportData(UObject* Asset)
 	}
 	else if (UTexture* Texture = Cast<UTexture>(Asset))
 	{
-		return Texture->AssetImportData;
+		return Texture->GetPartial<FTextureImportData>().AssetImportData;
 	}
 	else if (UMaterialInterface* Material = Cast<UMaterialInterface>(Asset))
 	{

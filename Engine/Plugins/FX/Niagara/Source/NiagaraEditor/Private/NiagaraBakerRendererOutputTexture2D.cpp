@@ -10,6 +10,7 @@
 #include "CanvasItem.h"
 #include "NiagaraBakerSettings.h"
 #include "TextureResource.h"
+#include "RenderCooker/TextureBuildData.h"
 
 TArray<FNiagaraBakerOutputBinding> FNiagaraBakerRendererOutputTexture2D::GetRendererBindings(UNiagaraBakerOutput* InBakerOutput) const
 {
@@ -193,9 +194,9 @@ void FNiagaraBakerRendererOutputTexture2D::BakeFrame(FNiagaraBakerFeedbackContex
 			const bool bIsPoT = FMath::IsPowerOfTwo(BakerOutput->FrameSize.X) && FMath::IsPowerOfTwo(BakerOutput->FrameSize.Y);
 
 			OutputTexture->PreEditChange(nullptr);
-			OutputTexture->Source.Init(BakerOutput->FrameSize.X, BakerOutput->FrameSize.Y, 1, 1, TSF_RGBA16F, (const uint8*)(FrameResults.GetData()));
-			OutputTexture->PowerOfTwoMode = ETexturePowerOfTwoSetting::None;
-			OutputTexture->MipGenSettings = bIsPoT ? TextureMipGenSettings::TMGS_FromTextureGroup : TextureMipGenSettings::TMGS_NoMipmaps;
+			OutputTexture->GetPartial<FTextureBuildData>().Source.Init(BakerOutput->FrameSize.X, BakerOutput->FrameSize.Y, 1, 1, TSF_RGBA16F, (const uint8*)(FrameResults.GetData()));
+			OutputTexture->GetPartial<FTextureBuildData>().PowerOfTwoMode = ETexturePowerOfTwoSetting::None;
+			OutputTexture->GetPartial<FTextureBuildData>().MipGenSettings = bIsPoT ? TextureMipGenSettings::TMGS_FromTextureGroup : TextureMipGenSettings::TMGS_NoMipmaps;
 			OutputTexture->AddressX = BakerOutput->bSetTextureAddressX ? BakerOutput->TextureAddressX : OutputTexture->AddressX;
 			OutputTexture->AddressY = BakerOutput->bSetTextureAddressY ? BakerOutput->TextureAddressY : OutputTexture->AddressY;
 			OutputTexture->PostEditChange();
@@ -222,9 +223,9 @@ void FNiagaraBakerRendererOutputTexture2D::EndBake(FNiagaraBakerFeedbackContext&
 			const bool bIsPoT = FMath::IsPowerOfTwo(BakerOutput->AtlasTextureSize.X) && FMath::IsPowerOfTwo(BakerOutput->AtlasTextureSize.Y);
 
 			OutputTexture->PreEditChange(nullptr);
-			OutputTexture->Source.Init(BakerOutput->AtlasTextureSize.X, BakerOutput->AtlasTextureSize.Y, 1, 1, TSF_RGBA16F, (const uint8*)(BakeAtlasTextureData.GetData()));
-			OutputTexture->PowerOfTwoMode = ETexturePowerOfTwoSetting::None;
-			OutputTexture->MipGenSettings = bIsPoT ? TextureMipGenSettings::TMGS_FromTextureGroup : TextureMipGenSettings::TMGS_NoMipmaps;
+			OutputTexture->GetPartial<FTextureBuildData>().Source.Init(BakerOutput->AtlasTextureSize.X, BakerOutput->AtlasTextureSize.Y, 1, 1, TSF_RGBA16F, (const uint8*)(BakeAtlasTextureData.GetData()));
+			OutputTexture->GetPartial<FTextureBuildData>().PowerOfTwoMode = ETexturePowerOfTwoSetting::None;
+			OutputTexture->GetPartial<FTextureBuildData>().MipGenSettings = bIsPoT ? TextureMipGenSettings::TMGS_FromTextureGroup : TextureMipGenSettings::TMGS_NoMipmaps;
 			OutputTexture->AddressX = BakerOutput->bSetTextureAddressX ? BakerOutput->TextureAddressX : OutputTexture->AddressX;
 			OutputTexture->AddressY = BakerOutput->bSetTextureAddressY ? BakerOutput->TextureAddressY : OutputTexture->AddressY;
 			OutputTexture->UpdateResource();

@@ -110,6 +110,10 @@ Landscape.cpp: Terrain rendering
 #include "Engine/Texture2DArray.h"
 #include "Modules/ModuleManager.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #if WITH_EDITOR
 #include "Cooker/CookEvents.h"
 #include "Cooker/CookDependencyContext.h"
@@ -691,7 +695,7 @@ FGuid ALandscapeProxy::GetNaniteContentId() const
 
 					// TODO [jonathan.bard] : technically, this is not good, we would need to only check the hash of AllocInfo.WeightmapTextureChannel. We'll leave it as is, though, for 
 					//  as long as we don't store the source weightmaps individually, so that this function stays fast : 
-					FGuid VisibilityWeightmapGuid = VisibilityWeightmap->Source.GetId();
+					FGuid VisibilityWeightmapGuid = VisibilityWeightmap->GetPartial<FTextureBuildData>().Source.GetId();
 					ContentStateAr << VisibilityWeightmapGuid;
 				}
 			}
@@ -1475,7 +1479,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		auto DropMipChain = [](UTexture2D* InTexture)
 		{
-			if (InTexture->Source.GetNumMips() <= 1)
+			if (InTexture->GetPartial<FTextureBuildData>().Source.GetNumMips() <= 1)
 			{
 				return;
 			}
@@ -1484,7 +1488,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			UE::Landscape::Private::ReadTextureSourceMip(InTexture, 0, TopMipData);
 
 			InTexture->PreEditChange(nullptr);
-			InTexture->Source.Init(InTexture->Source.GetSizeX(), InTexture->Source.GetSizeY(), 1, 1, InTexture->Source.GetFormat(), TopMipData.GetData());
+			InTexture->GetPartial<FTextureBuildData>().Source.Init(InTexture->GetPartial<FTextureBuildData>().Source.GetSizeX(), InTexture->GetPartial<FTextureBuildData>().Source.GetSizeY(), 1, 1, InTexture->GetPartial<FTextureBuildData>().Source.GetFormat(), TopMipData.GetData());
 			InTexture->UpdateResource();
 
 			InTexture->PostEditChange();
@@ -2896,9 +2900,9 @@ void ULandscapeComponent::CopyComponentDataToEditLayer(const FGuid& InSourceEdit
 
 		// Calling modify here makes sure that async texture compilation finishes so we can Lock the mip
 		DestinationHeightmap->Modify();
-		FColor* Mip0Data = (FColor*)DestinationHeightmap->Source.LockMip(0);
+		FColor* Mip0Data = (FColor*)DestinationHeightmap->GetPartial<FTextureBuildData>().Source.LockMip(0);
 		FMemory::Memcpy(Mip0Data, ExistingMip0Data.GetData(), ExistingMip0Data.Num());
-		DestinationHeightmap->Source.UnlockMip(0);
+		DestinationHeightmap->GetPartial<FTextureBuildData>().Source.UnlockMip(0);
 
 		DestinationHeightmap->UpdateResource();
 		DestinationHeightmap->ClearFlags(RF_Transactional);
@@ -2925,8 +2929,8 @@ void ULandscapeComponent::CopyComponentDataToEditLayer(const FGuid& InSourceEdit
 		{
 			// No need for mip chain on edit layers : 
 			check(LandscapeProxy);
-			UTexture2D* DestLayerWeightmapTexture = LandscapeProxy->CreateLandscapeTexture(ComponentWeightmap->Source.GetSizeX(), ComponentWeightmap->Source.GetSizeY(), TEXTUREGROUP_Terrain_Weightmap,
-				ComponentWeightmap->Source.GetFormat(), /*OptionalOverrideOuter = */ nullptr, /*bCompress = */false, /*bMipChain = */false);
+			UTexture2D* DestLayerWeightmapTexture = LandscapeProxy->CreateLandscapeTexture(ComponentWeightmap->GetPartial<FTextureBuildData>().Source.GetSizeX(), ComponentWeightmap->GetPartial<FTextureBuildData>().Source.GetSizeY(), TEXTUREGROUP_Terrain_Weightmap,
+				ComponentWeightmap->GetPartial<FTextureBuildData>().Source.GetFormat(), /*OptionalOverrideOuter = */ nullptr, /*bCompress = */false, /*bMipChain = */false);
 
 			// Only copy Mip0 as other mips will get regenerated
 			TArray64<uint8> ExistingMip0Data;
@@ -2937,9 +2941,9 @@ void ULandscapeComponent::CopyComponentDataToEditLayer(const FGuid& InSourceEdit
 
 			// Calling modify here makes sure that async texture compilation finishes so we can Lock the mip
 			DestLayerWeightmapTexture->Modify();
-			FColor* Mip0Data = (FColor*)DestLayerWeightmapTexture->Source.LockMip(0);
+			FColor* Mip0Data = (FColor*)DestLayerWeightmapTexture->GetPartial<FTextureBuildData>().Source.LockMip(0);
 			FMemory::Memcpy(Mip0Data, ExistingMip0Data.GetData(), ExistingMip0Data.Num());
-			DestLayerWeightmapTexture->Source.UnlockMip(0);
+			DestLayerWeightmapTexture->GetPartial<FTextureBuildData>().Source.UnlockMip(0);
 
 			DestLayerComponentData->WeightmapData.Textures[TextureIndex] = DestLayerWeightmapTexture;
 
@@ -3063,16 +3067,16 @@ void ULandscapeComponent::AddDefaultLayerData(const FGuid& InLayerGuid, const TA
 		if (LayerHeightmap == nullptr)
 		{
 			// No mipchain required as these layer weight maps are used in layer compositing to generate a final set of weight maps to be used for rendering
-			UTexture2D* NewLayerHeightmap = GetLandscapeProxy()->CreateLandscapeTexture(ComponentHeightmap->Source.GetSizeX(), ComponentHeightmap->Source.GetSizeY(), TEXTUREGROUP_Terrain_Heightmap, ComponentHeightmap->Source.GetFormat(), /* OptionalOverrideOuter = */ nullptr, /* bCompress = */ false, /* bMipChain = */ false);
+			UTexture2D* NewLayerHeightmap = GetLandscapeProxy()->CreateLandscapeTexture(ComponentHeightmap->GetPartial<FTextureBuildData>().Source.GetSizeX(), ComponentHeightmap->GetPartial<FTextureBuildData>().Source.GetSizeY(), TEXTUREGROUP_Terrain_Heightmap, ComponentHeightmap->GetPartial<FTextureBuildData>().Source.GetFormat(), /* OptionalOverrideOuter = */ nullptr, /* bCompress = */ false, /* bMipChain = */ false);
 			LayerHeightmap = &InOutCreatedHeightmapTextures.Add(ComponentHeightmap, NewLayerHeightmap);
 
 			// Init Mip0 to be at 32768 which is equal to "0"
-			TArrayView<FColor> Mip0Data((FColor*)NewLayerHeightmap->Source.LockMip(0), NewLayerHeightmap->Source.GetSizeX() * NewLayerHeightmap->Source.GetSizeY());
+			TArrayView<FColor> Mip0Data((FColor*)NewLayerHeightmap->GetPartial<FTextureBuildData>().Source.LockMip(0), NewLayerHeightmap->GetPartial<FTextureBuildData>().Source.GetSizeX() * NewLayerHeightmap->GetPartial<FTextureBuildData>().Source.GetSizeY());
 
 			for (ULandscapeComponent* ComponentUsingHeightmap : InComponentsUsingHeightmap)
 			{
-				int32 HeightmapComponentOffsetX = FMath::RoundToInt32(NewLayerHeightmap->Source.GetSizeX() * ComponentUsingHeightmap->HeightmapScaleBias.Z);
-				int32 HeightmapComponentOffsetY = FMath::RoundToInt32(NewLayerHeightmap->Source.GetSizeY() * ComponentUsingHeightmap->HeightmapScaleBias.W);
+				int32 HeightmapComponentOffsetX = FMath::RoundToInt32(NewLayerHeightmap->GetPartial<FTextureBuildData>().Source.GetSizeX() * ComponentUsingHeightmap->HeightmapScaleBias.Z);
+				int32 HeightmapComponentOffsetY = FMath::RoundToInt32(NewLayerHeightmap->GetPartial<FTextureBuildData>().Source.GetSizeY() * ComponentUsingHeightmap->HeightmapScaleBias.W);
 
 				for (int32 SubsectionY = 0; SubsectionY < NumSubsections; SubsectionY++)
 				{
@@ -3090,7 +3094,7 @@ void ULandscapeComponent::AddDefaultLayerData(const FGuid& InLayerGuid, const TA
 								const int32 TexX = (SubsectionSizeQuads + 1) * SubsectionX + SubX;
 								const int32 TexY = (SubsectionSizeQuads + 1) * SubsectionY + SubY;
 
-								const int32 HeightTexDataIdx = (HeightmapComponentOffsetX + TexX) + (HeightmapComponentOffsetY + TexY) * NewLayerHeightmap->Source.GetSizeX();
+								const int32 HeightTexDataIdx = (HeightmapComponentOffsetX + TexX) + (HeightmapComponentOffsetY + TexY) * NewLayerHeightmap->GetPartial<FTextureBuildData>().Source.GetSizeX();
 
 								// Copy default height and normal data. Normals will be calculated later
 								Mip0Data[HeightTexDataIdx] = DefaultHeightColor;
@@ -3100,7 +3104,7 @@ void ULandscapeComponent::AddDefaultLayerData(const FGuid& InLayerGuid, const TA
 				}
 			}
 
-			NewLayerHeightmap->Source.UnlockMip(0);
+			NewLayerHeightmap->GetPartial<FTextureBuildData>().Source.UnlockMip(0);
 			ULandscapeTextureHash::UpdateHash(NewLayerHeightmap, ELandscapeTextureUsage::EditLayerData, ELandscapeTextureType::Heightmap);
 			NewLayerHeightmap->UpdateResource();
 		}
@@ -7501,7 +7505,7 @@ void ULandscapeComponent::SerializeStateHashes(FArchive& Ar)
 	Ar << HeightmapGuid;
 	for (auto WeightmapTexture : WeightmapTextures)
 	{
-		FGuid WeightmapGuid = WeightmapTexture->Source.GetId();
+		FGuid WeightmapGuid = WeightmapTexture->GetPartial<FTextureBuildData>().Source.GetId();
 		Ar << WeightmapGuid;
 	}
 

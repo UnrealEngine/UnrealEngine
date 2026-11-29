@@ -10,6 +10,10 @@ LandscapeDataAccess.h: Classes for the editor to access to Landscape data
 #include "Engine/Texture2D.h"
 #include "Templates/PimplPtr.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #define LANDSCAPE_VALIDATE_DATA_ACCESS 1
 #define LANDSCAPE_ZSCALE		(1.0f/128.0f)
 #define LANDSCAPE_INV_ZSCALE	128.0f
@@ -179,14 +183,14 @@ public:
 
 	void* LockMip(UTexture2D* Texture, int32 MipLevel)
 	{
-		check(Texture->Source.IsValid());
-		check(MipLevel < Texture->Source.GetNumMips());
+		check(Texture->GetPartial<FTextureBuildData>().Source.IsValid());
+		check(MipLevel < Texture->GetPartial<FTextureBuildData>().Source.GetNumMips());
 
 		TArray<FLockedMipDataInfo>* MipInfo = LockedMipInfoMap.Find(Texture);
 		if( MipInfo == nullptr )
 		{
 			MipInfo = &LockedMipInfoMap.Add(Texture, TArray<FLockedMipDataInfo>() );
-			for (int32 i = 0; i < Texture->Source.GetNumMips(); ++i)
+			for (int32 i = 0; i < Texture->GetPartial<FTextureBuildData>().Source.GetNumMips(); ++i)
 			{
 				MipInfo->Add(FLockedMipDataInfo());
 			}
@@ -194,7 +198,7 @@ public:
 
 		if( (*MipInfo)[MipLevel].MipData.Num() == 0 )
 		{
-			verify( Texture->Source.GetMipData((*MipInfo)[MipLevel].MipData, MipLevel) );
+			verify( Texture->GetPartial<FTextureBuildData>().Source.GetMipData((*MipInfo)[MipLevel].MipData, MipLevel) );
 		}
 		(*MipInfo)[MipLevel].LockCount++;
 

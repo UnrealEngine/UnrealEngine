@@ -23,6 +23,10 @@
 #include "UObject/UObjectIterator.h"
 #include "VT/MeshPaintVirtualTexture.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MeshPaintHelpers)
 
 
@@ -88,7 +92,7 @@ UTexture* UMeshPaintingSubsystem::CreateMeshPaintTexture(UObject* Outer,  uint32
 	const uint32 TextureNumMips = FMath::FloorLog2(AlignedTextureSize) + 1;
 
 	UMeshPaintVirtualTexture* NewTexture = NewObject<UMeshPaintVirtualTexture>(Outer);
-	NewTexture->Source.Init(AlignedTextureSize, AlignedTextureSize, 1, TextureNumMips, TSF_BGRA8);
+	NewTexture->GetPartial<FTextureBuildData>().Source.Init(AlignedTextureSize, AlignedTextureSize, 1, TextureNumMips, TSF_BGRA8);
 	NewTexture->UpdateResource();
 
 	return NewTexture;
@@ -106,7 +110,7 @@ void UMeshPaintingSubsystem::CreateComponentMeshPaintTexture(UStaticMeshComponen
 		StaticMeshComponent->Modify();
 
 		UMeshPaintVirtualTexture* NewTexture = NewObject<UMeshPaintVirtualTexture>(StaticMeshComponent);
-		NewTexture->Source.Init(InImage);
+		NewTexture->GetPartial<FTextureBuildData>().Source.Init(InImage);
 		NewTexture->UpdateResource();
 
 		StaticMeshComponent->SetMeshPaintTexture(NewTexture);
@@ -1437,7 +1441,7 @@ void UMeshPaintingSubsystem::SetCopiedTexture(UTexture* InTexture)
 {
 	if (InTexture != nullptr)
 	{
-		InTexture->Source.GetMipImage(CopiedTextureData, 0);
+		InTexture->GetPartial<FTextureBuildData>().Source.GetMipImage(CopiedTextureData, 0);
 	}
 }
 

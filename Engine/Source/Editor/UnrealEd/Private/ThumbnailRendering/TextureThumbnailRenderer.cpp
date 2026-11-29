@@ -19,6 +19,7 @@
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
 #include "TextureResource.h"
+#include "RenderCooker/TextureBuildData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TextureThumbnailRenderer)
 
@@ -177,12 +178,12 @@ void UTextureThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, uint32 W
 				CanvasTile.BlendMode = bUseTranslucentBlend ? (ESimpleElementBlendMode)(SE_BLEND_RGBA_MASK_START+0xF) : SE_BLEND_Opaque;
 			}
 			CanvasTile.BatchedElementParameters = BatchedElementParameters;
-			if (bIsVirtualTexture && Texture->Source.GetNumBlocks() > 1)
+			if (bIsVirtualTexture && Texture->GetPartial<FTextureBuildData>().Source.GetNumBlocks() > 1)
 			{
 				// Adjust UVs to display entire UDIM range, acounting for UE inverted V-axis
 				// We're not actually rendering a VT here, but the editor-only texture we're using is still using the UDIM tile layout
 				// So we use inverted Y-axis, but then normalize back to [0,1)
-				const FIntPoint BlockSize = Texture->Source.GetSizeInBlocks();
+				const FIntPoint BlockSize = Texture->GetPartial<FTextureBuildData>().Source.GetSizeInBlocks();
 				const float RcpBlockSizeY = 1.0f / (float)BlockSize.Y;
 				CanvasTile.UV0.Y = (1.0f - (float)BlockSize.Y) * RcpBlockSizeY;
 				CanvasTile.UV1.Y = RcpBlockSizeY;

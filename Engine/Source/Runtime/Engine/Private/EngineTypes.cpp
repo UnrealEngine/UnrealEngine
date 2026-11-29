@@ -7,6 +7,10 @@
 #include "Hash/xxhash.h"
 #include "Serialization/MemoryHasher.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #if WITH_EDITOR
 #include "Engine/Texture2D.h"
 #endif
@@ -207,7 +211,7 @@ void SerializeNaniteSettingsForDDC(FArchive& Ar, FMeshNaniteSettings& NaniteSett
 	{
 		if (IsValid(DisplacementMap.Texture))
 		{
-			FGuid TextureId = DisplacementMap.Texture->Source.GetId();
+			FGuid TextureId = DisplacementMap.Texture->GetPartial<FTextureBuildData>().Source.GetId();
 			Ar << TextureId;
 			Ar << DisplacementMap.Texture->AddressX;
 			Ar << DisplacementMap.Texture->AddressY;

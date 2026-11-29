@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+#include "RenderCooker/TextureBuildData.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -48,7 +49,7 @@ namespace UE::Landscape::Test
 		// The build started by the import must not read the source while it is replaced
 		InTexture->BlockOnAnyAsyncBuild();
 		const uint8 TruncatedPayload = 0;
-		FTextureSource& Source = InTexture->Source;
+		FTextureSource& Source = InTexture->GetPartial<FTextureBuildData>().Source;
 		Source.Init(Source.GetSizeX(), Source.GetSizeY(), /*NewNumSlices = */1, Source.GetNumMips(), Source.GetFormat(),
 			UE::Serialization::FEditorBulkData::FSharedBufferWithID(FSharedBuffer::Clone(&TruncatedPayload, sizeof(TruncatedPayload))));
 		check(Source.IsValid());
@@ -56,18 +57,18 @@ namespace UE::Landscape::Test
 
 	static bool IsTextureSourceReadable(UTexture2D* InTexture)
 	{
-		if (InTexture->Source.LockMipReadOnly(0) == nullptr)
+		if (InTexture->GetPartial<FTextureBuildData>().Source.LockMipReadOnly(0) == nullptr)
 		{
 			return false;
 		}
-		InTexture->Source.UnlockMip(0);
+		InTexture->GetPartial<FTextureBuildData>().Source.UnlockMip(0);
 		return true;
 	}
 
 	static TArray64<uint8> GetTopMip(UTexture2D* InTexture)
 	{
 		TArray64<uint8> MipData;
-		InTexture->Source.GetMipData(MipData, 0);
+		InTexture->GetPartial<FTextureBuildData>().Source.GetMipData(MipData, 0);
 		return MipData;
 	}
 
@@ -76,7 +77,7 @@ namespace UE::Landscape::Test
 		const TArray64<uint8> MipData = GetTopMip(InHeightmap);
 		check(!MipData.IsEmpty());
 		const FColor* Texels = reinterpret_cast<const FColor*>(MipData.GetData());
-		const int32 Stride = InHeightmap->Source.GetSizeX();
+		const int32 Stride = InHeightmap->GetPartial<FTextureBuildData>().Source.GetSizeX();
 
 		TArray<uint16> Heights;
 		Heights.Reserve(SizeVerts * SizeVerts);

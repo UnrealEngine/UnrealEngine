@@ -26,6 +26,10 @@
 #include "UObject/StrongObjectPtr.h"
 #include "ImageCoreUtils.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #if WITH_EDITOR
 #include "AsyncCompilationHelpers.h"
 #endif
@@ -104,7 +108,7 @@ UTexture2DArray::UTexture2DArray(const FObjectInitializer& ObjectInitializer)
 {
 #if WITH_EDITORONLY_DATA
 	SRGB = true;
-	MipGenSettings = TMGS_NoMipmaps;
+	GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
 #endif
 }
 
@@ -213,7 +217,7 @@ void UTexture2DArray::UpdateResourceWithParams(EUpdateResourceFlags InFlags)
 #endif // #if WITH_EDITOR
 	
 #if WITH_EDITORONLY_DATA
-	bSourceGeneratedFromSourceTexturesArray = !Source.GetNumSlices() || SourceTextures.Num();
+	bSourceGeneratedFromSourceTexturesArray = !GetPartial<FTextureBuildData>().Source.GetNumSlices() || SourceTextures.Num();
 #endif
 
 	Super::UpdateResourceWithParams(InFlags);
@@ -355,7 +359,7 @@ ENGINE_API bool UTexture2DArray::CheckArrayTexturesCompatibility()
 {
 	for (UTexture2D* SourceTexture : SourceTextures)
 	{
-		if (!SourceTexture || !SourceTexture->Source.IsValid())
+		if (!SourceTexture || !SourceTexture->GetPartial<FTextureBuildData>().Source.IsValid())
 		{
 			// Do not create array till all texture slots are filled.
 			return false;
@@ -376,10 +380,10 @@ ENGINE_API bool UTexture2DArray::UpdateSourceFromSourceTextures(bool bCreatingNe
 	{
 		Modify();
 
-		int32 SizeX = SourceTextures[0]->Source.GetSizeX();
-		int32 SizeY = SourceTextures[0]->Source.GetSizeY();
-		ETextureSourceFormat Format = SourceTextures[0]->Source.Format;
-		bool bSRGB = SourceTextures[0]->Source.GetGammaSpace(0) == EGammaSpace::sRGB;
+		int32 SizeX = SourceTextures[0]->GetPartial<FTextureBuildData>().Source.GetSizeX();
+		int32 SizeY = SourceTextures[0]->GetPartial<FTextureBuildData>().Source.GetSizeY();
+		ETextureSourceFormat Format = SourceTextures[0]->GetPartial<FTextureBuildData>().Source.Format;
+		bool bSRGB = SourceTextures[0]->GetPartial<FTextureBuildData>().Source.GetGammaSpace(0) == EGammaSpace::sRGB;
 
 		bool bMismatchedSize = false;
 		bool bMismatchedAspectRatio = false;
@@ -388,29 +392,29 @@ ENGINE_API bool UTexture2DArray::UpdateSourceFromSourceTextures(bool bCreatingNe
 
 		for (int32 SourceTextureIndex = 1; SourceTextureIndex < SourceTextures.Num(); ++SourceTextureIndex)
 		{
-			if (SourceTextures[SourceTextureIndex]->Source.GetSizeX() != SizeX || SourceTextures[SourceTextureIndex]->Source.GetSizeY() != SizeY)
+			if (SourceTextures[SourceTextureIndex]->GetPartial<FTextureBuildData>().Source.GetSizeX() != SizeX || SourceTextures[SourceTextureIndex]->GetPartial<FTextureBuildData>().Source.GetSizeY() != SizeY)
 			{
 				bMismatchedSize = true;
-				if (SourceTextures[SourceTextureIndex]->Source.GetSizeX() * SizeY != SourceTextures[SourceTextureIndex]->Source.GetSizeY() * SizeX)
+				if (SourceTextures[SourceTextureIndex]->GetPartial<FTextureBuildData>().Source.GetSizeX() * SizeY != SourceTextures[SourceTextureIndex]->GetPartial<FTextureBuildData>().Source.GetSizeY() * SizeX)
 				{
 					bMismatchedAspectRatio = true;
 				}
 				// Dimensions of the texture array source are set to the maximum SizeX and SizeY among the array element's sources in order to minimize quality loss.
-				SizeX = FMath::Max(SizeX, SourceTextures[SourceTextureIndex]->Source.GetSizeX());
-				SizeY = FMath::Max(SizeY, SourceTextures[SourceTextureIndex]->Source.GetSizeY());
+				SizeX = FMath::Max(SizeX, SourceTextures[SourceTextureIndex]->GetPartial<FTextureBuildData>().Source.GetSizeX());
+				SizeY = FMath::Max(SizeY, SourceTextures[SourceTextureIndex]->GetPartial<FTextureBuildData>().Source.GetSizeY());
 			}
 
-			if ((SourceTextures[SourceTextureIndex]->Source.GetGammaSpace(0) == EGammaSpace::sRGB) != bSRGB)
+			if ((SourceTextures[SourceTextureIndex]->GetPartial<FTextureBuildData>().Source.GetGammaSpace(0) == EGammaSpace::sRGB) != bSRGB)
 			{
 				bMismatchedGammaSpace = true;
 				bSRGB = false;
 				Format = TSF_RGBA32F;
 			}
 
-			if (Format != SourceTextures[SourceTextureIndex]->Source.Format)
+			if (Format != SourceTextures[SourceTextureIndex]->GetPartial<FTextureBuildData>().Source.Format)
 			{
 				bMismatchedFormats = true;
-				Format = FImageCoreUtils::GetCommonSourceFormat(Format, SourceTextures[SourceTextureIndex]->Source.Format);
+				Format = FImageCoreUtils::GetCommonSourceFormat(Format, SourceTextures[SourceTextureIndex]->GetPartial<FTextureBuildData>().Source.Format);
 			}
 		}
 
@@ -437,8 +441,8 @@ ENGINE_API bool UTexture2DArray::UpdateSourceFromSourceTextures(bool bCreatingNe
 		if (bCreatingNewTexture)
 		{
 			CompressionSettings = SourceTextures[0]->CompressionSettings;
-			MipGenSettings = TMGS_NoMipmaps;
-			PowerOfTwoMode = ETexturePowerOfTwoSetting::None;
+			GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
+			GetPartial<FTextureBuildData>().PowerOfTwoMode = ETexturePowerOfTwoSetting::None;
 			LODGroup = SourceTextures[0]->LODGroup;
 			NeverStream = true;
 		}
@@ -447,14 +451,14 @@ ENGINE_API bool UTexture2DArray::UpdateSourceFromSourceTextures(bool bCreatingNe
 
 		// Create the source texture for this Texture2DArray.
 		// Currently only single-mip Texture2DArray's are supported, therefore only the first mip is copied from each element source.
-		Source.Init(SizeX, SizeY, ArraySize, 1, Format);
+		GetPartial<FTextureBuildData>().Source.Init(SizeX, SizeY, ArraySize, 1, Format);
 
-		uint8* DestMipData = Source.LockMip(0);
-		int64 MipSizeBytes = Source.CalcMipSize(0) / ArraySize;
+		uint8* DestMipData = GetPartial<FTextureBuildData>().Source.LockMip(0);
+		int64 MipSizeBytes = GetPartial<FTextureBuildData>().Source.CalcMipSize(0) / ArraySize;
 
 		for (int32 SourceTexIndex = 0; SourceTexIndex < SourceTextures.Num(); ++SourceTexIndex)
 		{
-			FTextureSource& TextureSource = SourceTextures[SourceTexIndex]->Source;
+			FTextureSource& TextureSource = SourceTextures[SourceTexIndex]->GetPartial<FTextureBuildData>().Source;
 			void* DestSliceData = DestMipData + MipSizeBytes * SourceTexIndex;
 			if (TextureSource.SizeX == SizeX && TextureSource.SizeY == SizeY && TextureSource.Format == Format)
 			{
@@ -466,7 +470,7 @@ ENGINE_API bool UTexture2DArray::UpdateSourceFromSourceTextures(bool bCreatingNe
 			else
 			{
 				FImage SourceImage;
-				SourceTextures[SourceTexIndex]->Source.GetMipImage(SourceImage, 0);
+				SourceTextures[SourceTexIndex]->GetPartial<FTextureBuildData>().Source.GetMipImage(SourceImage, 0);
 
 				if (TextureSource.Format != Format)
 				{
@@ -488,7 +492,7 @@ ENGINE_API bool UTexture2DArray::UpdateSourceFromSourceTextures(bool bCreatingNe
 			}
 		}
 
-		Source.UnlockMip(0);
+		GetPartial<FTextureBuildData>().Source.UnlockMip(0);
 
 		ValidateSettingsAfterImportOrEdit();
 		SetLightingGuid();
@@ -504,8 +508,8 @@ ENGINE_API void UTexture2DArray::InvalidateTextureSource()
 
 	SetPlatformData(nullptr);
 
-	Source = FTextureSource();
-	Source.SetOwner(this);
+	GetPartial<FTextureBuildData>().Source = FTextureSource();
+	GetPartial<FTextureBuildData>().Source.SetOwner(this);
 	
 	UpdateResource();
 }
@@ -543,7 +547,7 @@ void UTexture2DArray::PostLoad()
 	}
 #endif // #if WITH_EDITOR
 #if WITH_EDITORONLY_DATA
-	bSourceGeneratedFromSourceTexturesArray = !Source.GetNumSlices() || SourceTextures.Num();
+	bSourceGeneratedFromSourceTexturesArray = !GetPartial<FTextureBuildData>().Source.GetNumSlices() || SourceTextures.Num();
 #endif
 
 	Super::PostLoad();
@@ -552,9 +556,9 @@ void UTexture2DArray::PostLoad()
 void UTexture2DArray::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 #if WITH_EDITOR
-	int32 SizeX = Source.GetSizeX();
-	int32 SizeY = Source.GetSizeY();
-	int32 ArraySize = Source.GetNumSlices();
+	int32 SizeX = GetPartial<FTextureBuildData>().Source.GetSizeX();
+	int32 SizeY = GetPartial<FTextureBuildData>().Source.GetSizeY();
+	int32 ArraySize = GetPartial<FTextureBuildData>().Source.GetNumSlices();
 #else
 	int32 SizeX = 0;
 	int32 SizeY = 0;
@@ -616,7 +620,7 @@ ENGINE_API void UTexture2DArray::PostEditChangeProperty(FPropertyChangedEvent & 
 		for (int i=0;i<SourceTextures.Num();i++)
 		{
 			UTexture2D * SourceTexture = SourceTextures[i];
-			if (SourceTexture && !SourceTexture->Source.IsValid())
+			if (SourceTexture && !SourceTexture->GetPartial<FTextureBuildData>().Source.IsValid())
 			{
 				UE_LOGF(LogTexture, Warning, "Texture has no Source, cannot be used [%ls]", *SourceTexture->GetFullName());
 				SourceTextures[i] = nullptr;

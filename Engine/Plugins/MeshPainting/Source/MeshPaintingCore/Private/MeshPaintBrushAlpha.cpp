@@ -7,6 +7,10 @@
 #include "Math/UnrealMathUtility.h"
 #include "MeshPaintStrokeUtils.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 namespace UE::MeshPaintingCore
 {
 	namespace Private
@@ -136,7 +140,7 @@ namespace UE::MeshPaintingCore::Private
 		}
 
 		const TObjectKey<UTexture2D> Key(InTexture);
-		const FGuid SourceId = InTexture->Source.GetId();
+		const FGuid SourceId = InTexture->GetPartial<FTextureBuildData>().Source.GetId();
 		const bool bSRGB = InTexture->SRGB;
 		if (FEntry const* Entry = Entries.Find(Key))
 		{

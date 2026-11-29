@@ -37,6 +37,7 @@
 #include "VT/VirtualTextureChunkDDCStreaming.h"
 #include "VT/VirtualTextureDataBuilder.h"
 #include "ProfilingDebugging/CookStats.h"
+#include "RenderCooker/TextureBuildData.h"
 
 #if ENABLE_COOK_STATS
 namespace TextureCookStats
@@ -135,7 +136,7 @@ static FText ComposeTextureBuildText(ETextureClass TextureClass, const FString& 
 
 static FText ComposeTextureBuildText(const UTexture& Texture, const FTextureBuildSettings& BuildSettings, ETextureEncodeSpeed InEncodeSpeed, int64 RequiredMemoryEstimate, bool bIsVT)
 {
-	return ComposeTextureBuildText(Texture.GetTextureClass(), Texture.GetPathName(), Texture.Source.GetSizeX(), Texture.Source.GetSizeY(), Texture.Source.GetNumSlices(), Texture.Source.GetNumBlocks(), Texture.Source.GetNumLayers(), BuildSettings, InEncodeSpeed, RequiredMemoryEstimate, bIsVT);
+	return ComposeTextureBuildText(Texture.GetTextureClass(), Texture.GetPathName(), Texture.GetPartial<FTextureBuildData>().Source.GetSizeX(), Texture.GetPartial<FTextureBuildData>().Source.GetSizeY(), Texture.GetPartial<FTextureBuildData>().Source.GetNumSlices(), Texture.GetPartial<FTextureBuildData>().Source.GetNumBlocks(), Texture.GetPartial<FTextureBuildData>().Source.GetNumLayers(), BuildSettings, InEncodeSpeed, RequiredMemoryEstimate, bIsVT);
 }
 
 static bool ValidateTexture2DPlatformData(const FTexturePlatformData& TextureData, const UTexture2D& Texture, bool bFromDDC)
@@ -208,14 +209,14 @@ void FTextureSourceData::Init(UTexture& InTexture, TextureMipGenSettings InMipGe
 {
 	check( bValid == false ); // we set to true at the end, acts as our return value
 	
-	if ( ! InTexture.Source.IsValid() )
+	if ( ! InTexture.GetPartial<FTextureBuildData>().Source.IsValid() )
 	{
 		UE_LOGF(LogTexture, Warning, "FTextureSourceData::Init on Invalid texture: %ls", *InTexture.GetPathName());
 		return;
 	}
 
-	const int32 NumBlocks = InTexture.Source.GetNumBlocks();
-	const int32 NumLayers = InTexture.Source.GetNumLayers();
+	const int32 NumBlocks = InTexture.GetPartial<FTextureBuildData>().Source.GetNumBlocks();
+	const int32 NumLayers = InTexture.GetPartial<FTextureBuildData>().Source.GetNumLayers();
 	if (NumBlocks < 1 || NumLayers < 1)
 	{
 		UE_LOGF(LogTexture, Warning, "Texture has no source data: %ls", *InTexture.GetPathName());
@@ -226,7 +227,7 @@ void FTextureSourceData::Init(UTexture& InTexture, TextureMipGenSettings InMipGe
 	// if Texture Source did not already have SourceLayerColorInfo, we will update it in GetSourceMips (when we have decompressed data)
 	
 	TArray<FTextureSourceLayerColorInfo> SourceLayerColorInfo;
-	InTexture.Source.GetLayerColorInfo(SourceLayerColorInfo);
+	InTexture.GetPartial<FTextureBuildData>().Source.GetLayerColorInfo(SourceLayerColorInfo);
 
 	check( SourceLayerColorInfo.Num() == 0 || SourceLayerColorInfo.Num() == NumLayers );
 	LayerChannelMinMax.SetNum( SourceLayerColorInfo.Num() );
@@ -241,9 +242,9 @@ void FTextureSourceData::Init(UTexture& InTexture, TextureMipGenSettings InMipGe
 	{
 		FTextureSourceLayerData& LayerData = Layers.AddDefaulted_GetRef();
 
-		LayerData.ImageFormat = FImageCoreUtils::ConvertToRawImageFormat( InTexture.Source.GetFormat(LayerIndex) );
+		LayerData.ImageFormat = FImageCoreUtils::ConvertToRawImageFormat( InTexture.GetPartial<FTextureBuildData>().Source.GetFormat(LayerIndex) );
 
-		LayerData.SourceGammaSpace = InTexture.Source.GetGammaSpace(LayerIndex);
+		LayerData.SourceGammaSpace = InTexture.GetPartial<FTextureBuildData>().Source.GetGammaSpace(LayerIndex);
 	}
 
 	Blocks.Reserve(NumBlocks);
@@ -252,7 +253,7 @@ void FTextureSourceData::Init(UTexture& InTexture, TextureMipGenSettings InMipGe
 	for (int32 BlockIndex = 0; BlockIndex < NumBlocks; ++BlockIndex)
 	{
 		FTextureSourceBlock SourceBlock;
-		InTexture.Source.GetBlock(BlockIndex, SourceBlock);
+		InTexture.GetPartial<FTextureBuildData>().Source.GetBlock(BlockIndex, SourceBlock);
 
 		if (SourceBlock.NumMips > 0 && SourceBlock.NumSlices > 0)
 		{
@@ -687,15 +688,15 @@ public:
 
 	const FCompressedBuffer* FindSource(bool bInComposite, const FGuid& BulkDataId)
 	{
-		FTextureSource* Source = &Texture->Source;
+		FTextureSource* Source = &Texture->GetPartial<FTextureBuildData>().Source;
 		FCompressedBuffer* Buffer = &SourceBuffer;
 		if (bInComposite)
 		{
-			if (!Texture->GetCompositeTexture())
+			if (!Texture->GetPartial<FTextureBuildData>().GetCompositeTexture())
 			{
 				return nullptr;
 			}
-			Source = &Texture->GetCompositeTexture()->Source;
+			Source = &Texture->GetPartial<FTextureBuildData>().GetCompositeTexture()->GetPartial<FTextureBuildData>().Source;
 			Buffer = &CompositeSourceBuffer;
 		}
 
@@ -1104,7 +1105,7 @@ static void DDC1_BuildTexture(
 		uint32 ExtData;
 		
 		TArray<FImage> EmptyImageArray;
-		TArray<FImage> & CompositeImageArray = (InTexture.GetCompositeTexture() != nullptr && CompositeTextureData.Blocks.Num() && CompositeTextureData.Blocks[0].MipsPerLayer.Num()) ? CompositeTextureData.Blocks[0].MipsPerLayer[0] : EmptyImageArray;
+		TArray<FImage> & CompositeImageArray = (InTexture.GetPartial<FTextureBuildData>().GetCompositeTexture() != nullptr && CompositeTextureData.Blocks.Num() && CompositeTextureData.Blocks[0].MipsPerLayer.Num()) ? CompositeTextureData.Blocks[0].MipsPerLayer[0] : EmptyImageArray;
 
 		// Compress the texture by calling texture compressor directly.
 		TArray<FCompressedImage2D> CompressedMips;
@@ -1235,7 +1236,7 @@ static int64 GetBuildRequiredMemoryEstimate(UTexture* InTexture, const FTextureB
 {
 	// Thunk to our computation functions that don't rely on Texture.h.
 
-	const FTextureSource & Source = InTexture->Source;
+	const FTextureSource & Source = InTexture->GetPartial<FTextureBuildData>().Source;
 
 	if (InBuildSettingsPerLayer[0].bVirtualStreamable)
 	{
@@ -1298,7 +1299,7 @@ FTextureCacheDerivedDataWorker::FTextureCacheDerivedDataWorker(
 
 	if (InSettingsPerLayerFetchFirst)
 	{
-		BuildSettingsPerLayerFetchFirst.SetNum(InTexture->Source.GetNumLayers());
+		BuildSettingsPerLayerFetchFirst.SetNum(InTexture->GetPartial<FTextureBuildData>().Source.GetNumLayers());
 		for (int32 LayerIndex = 0; LayerIndex < BuildSettingsPerLayerFetchFirst.Num(); ++LayerIndex)
 		{
 			BuildSettingsPerLayerFetchFirst[LayerIndex] = InSettingsPerLayerFetchFirst[LayerIndex];
@@ -1309,7 +1310,7 @@ FTextureCacheDerivedDataWorker::FTextureCacheDerivedDataWorker(
 		}
 	}
 	
-	BuildSettingsPerLayerFetchOrBuild.SetNum(InTexture->Source.GetNumLayers());
+	BuildSettingsPerLayerFetchOrBuild.SetNum(InTexture->GetPartial<FTextureBuildData>().Source.GetNumLayers());
 	for (int32 LayerIndex = 0; LayerIndex < BuildSettingsPerLayerFetchOrBuild.Num(); ++LayerIndex)
 	{
 		BuildSettingsPerLayerFetchOrBuild[LayerIndex] = InSettingsPerLayerFetchOrBuild[LayerIndex];
@@ -1337,12 +1338,12 @@ FTextureCacheDerivedDataWorker::FTextureCacheDerivedDataWorker(
 	}
 
 	// At this point, the texture *MUST* have a valid GUID.
-	if (!Texture.Source.GetId().IsValid())
+	if (!Texture.GetPartial<FTextureBuildData>().Source.GetId().IsValid())
 	{
 		UE_LOGF(LogTexture, Warning, "Building texture with an invalid GUID: %ls", *TexturePathName);
-		Texture.Source.ForceGenerateGuid();
+		Texture.GetPartial<FTextureBuildData>().Source.ForceGenerateGuid();
 	}
-	check(Texture.Source.GetId().IsValid());
+	check(Texture.GetPartial<FTextureBuildData>().Source.GetId().IsValid());
 
 	// Dump any existing mips.
 	DerivedData->Reset();
@@ -1371,7 +1372,7 @@ FTextureCacheDerivedDataWorker::FTextureCacheDerivedDataWorker(
 		BuildSettings.ResizeDuringBuildY,
 		bAllowAsyncLoading);
 
-	bool bNeedsCompositeData = Texture.GetCompositeTexture() && Texture.CompositeTextureMode != CTM_Disabled && Texture.GetCompositeTexture()->Source.IsValid();
+	bool bNeedsCompositeData = Texture.GetPartial<FTextureBuildData>().GetCompositeTexture() && Texture.GetPartial<FTextureBuildData>().CompositeTextureMode != CTM_Disabled && Texture.GetPartial<FTextureBuildData>().GetCompositeTexture()->GetPartial<FTextureBuildData>().Source.IsValid();
 	if (BuildSettings.bCPUAccessible)
 	{
 		// CPU accessible textures don't run image processing and thus don't need the composite data.
@@ -1380,7 +1381,7 @@ FTextureCacheDerivedDataWorker::FTextureCacheDerivedDataWorker(
 
 	if (bNeedsCompositeData)
 	{
-		bool bMatchingBlocks = Texture.GetCompositeTexture()->Source.GetNumBlocks() == Texture.Source.GetNumBlocks();
+		bool bMatchingBlocks = Texture.GetPartial<FTextureBuildData>().GetCompositeTexture()->GetPartial<FTextureBuildData>().Source.GetNumBlocks() == Texture.GetPartial<FTextureBuildData>().Source.GetNumBlocks();
 		
 		if (!bMatchingBlocks)
 		{
@@ -1390,7 +1391,7 @@ FTextureCacheDerivedDataWorker::FTextureCacheDerivedDataWorker(
 
 		if ( bMatchingBlocks )
 		{
-			CompositeTextureData.Init(*Texture.GetCompositeTexture(),
+			CompositeTextureData.Init(*Texture.GetPartial<FTextureBuildData>().GetCompositeTexture(),
 				(TextureMipGenSettings)BuildSettings.MipGenSettings,
 				BuildSettings.bCubemap,
 				BuildSettings.bTextureArray,
@@ -1749,19 +1750,19 @@ static bool DDC1_LoadAndValidateTextureData(
 
 	// There can be a stall here waiting on the BulkData mutex if it is serializing to the undo buffer on the main thread.
 
-	bool bNeedsGetSourceMips = TextureData.IsValid() && Texture.Source.HasPayloadData();
+	bool bNeedsGetSourceMips = TextureData.IsValid() && Texture.GetPartial<FTextureBuildData>().Source.HasPayloadData();
 
 	if ( bNeedsGetSourceMips )
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(GetSourceMips);
-		TextureData.GetSourceMips(Texture.Source, ImageWrapper);
+		TextureData.GetSourceMips(Texture.GetPartial<FTextureBuildData>().Source, ImageWrapper);
 	}
 
-	if (CompositeTextureData.IsValid() && Texture.GetCompositeTexture() && Texture.GetCompositeTexture()->Source.HasPayloadData())
+	if (CompositeTextureData.IsValid() && Texture.GetPartial<FTextureBuildData>().GetCompositeTexture() && Texture.GetPartial<FTextureBuildData>().GetCompositeTexture()->GetPartial<FTextureBuildData>().Source.HasPayloadData())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(GetCompositeSourceMips);
-		check( Texture.GetCompositeTexture()->Source.IsValid() );
-		CompositeTextureData.GetSourceMips(Texture.GetCompositeTexture()->Source, ImageWrapper);
+		check( Texture.GetPartial<FTextureBuildData>().GetCompositeTexture()->GetPartial<FTextureBuildData>().Source.IsValid() );
+		CompositeTextureData.GetSourceMips(Texture.GetPartial<FTextureBuildData>().GetCompositeTexture()->GetPartial<FTextureBuildData>().Source, ImageWrapper);
 	}
 
 	return DDC1_IsTextureDataValid(TextureData, CompositeTextureData);
@@ -2209,17 +2210,17 @@ void FTextureCacheDerivedDataWorker::Finalize()
 
 	if (!bSucceeded)
 	{
-		if ( !Texture.Source.HasPayloadData() )
+		if ( !Texture.GetPartial<FTextureBuildData>().Source.HasPayloadData() )
 		{
 			UE_LOGF(LogTexture, Warning, "Unable to build texture source data, no available payload for %ls. This may happen if it was duplicated from cooked data.", *TexturePathName);
 			return;
 		}
 
 		// note: GetSourceMips will not even try if TextureData.bValid was set to false
-		TextureData.GetSourceMips(Texture.Source, ImageWrapper);
-		if (Texture.GetCompositeTexture() && Texture.GetCompositeTexture()->Source.IsValid())
+		TextureData.GetSourceMips(Texture.GetPartial<FTextureBuildData>().Source, ImageWrapper);
+		if (Texture.GetPartial<FTextureBuildData>().GetCompositeTexture() && Texture.GetPartial<FTextureBuildData>().GetCompositeTexture()->GetPartial<FTextureBuildData>().Source.IsValid())
 		{
-			CompositeTextureData.GetSourceMips(Texture.GetCompositeTexture()->Source, ImageWrapper);
+			CompositeTextureData.GetSourceMips(Texture.GetPartial<FTextureBuildData>().GetCompositeTexture()->GetPartial<FTextureBuildData>().Source, ImageWrapper);
 		}
 
 		if (DDC1_IsTextureDataValid(TextureData, CompositeTextureData) == false)
@@ -2637,7 +2638,7 @@ public:
 
 			FEncodedTextureDescription TextureDescription;
 			InBuildSettings.GetEncodedTextureDescriptionFromSourceMips(&TextureDescription, InBuildSettings.BaseTextureFormat,
-				InTexture->Source.GetSizeX(), InTexture->Source.GetSizeY(), InTexture->Source.GetNumSlices(), InTexture->Source.GetNumMips(),
+				InTexture->GetPartial<FTextureBuildData>().Source.GetSizeX(), InTexture->GetPartial<FTextureBuildData>().Source.GetSizeY(), InTexture->GetPartial<FTextureBuildData>().Source.GetNumSlices(), InTexture->GetPartial<FTextureBuildData>().Source.GetNumMips(),
 				true);
 
 			// We use LODBias=0 here because the editor doesn't strip the top mips - so we could need them to view even if they aren't deployed.
@@ -2708,7 +2709,7 @@ public:
 		}
 		
 		// we don't support VT layers here (no SettingsPerLayer)
-		check( Texture.Source.GetNumLayers() == 1 );
+		check( Texture.GetPartial<FTextureBuildData>().Source.GetNumLayers() == 1 );
 
 		// Debug string.
 		FSharedString TexturePath;
@@ -2828,13 +2829,13 @@ public:
 		DefinitionBuilder.AddConstant(UTF8TEXTVIEW("Settings"), SaveTextureBuildSettings(Texture, Settings, 0, bUseCompositeTexture));
 
 		// Texture.Source must be uncompressed for TextureBuildFunction
-		Texture.Source.RemoveCompression();
-		check( ! Texture.Source.IsSourceCompressed() );
-		DefinitionBuilder.AddInputBulkData(UTF8TEXTVIEW("Source"), Texture.Source.GetPersistentId());
+		Texture.GetPartial<FTextureBuildData>().Source.RemoveCompression();
+		check( ! Texture.GetPartial<FTextureBuildData>().Source.IsSourceCompressed() );
+		DefinitionBuilder.AddInputBulkData(UTF8TEXTVIEW("Source"), Texture.GetPartial<FTextureBuildData>().Source.GetPersistentId());
 
-		if (Texture.GetCompositeTexture() && bUseCompositeTexture)
+		if (Texture.GetPartial<FTextureBuildData>().GetCompositeTexture() && bUseCompositeTexture)
 		{
-			FTextureSource & CompositeSource = Texture.GetCompositeTexture()->Source;
+			FTextureSource & CompositeSource = Texture.GetPartial<FTextureBuildData>().GetCompositeTexture()->GetPartial<FTextureBuildData>().Source;
 			CompositeSource.RemoveCompression();
 			check( ! CompositeSource.IsSourceCompressed() );
 			DefinitionBuilder.AddInputBulkData(UTF8TEXTVIEW("CompositeSource"), CompositeSource.GetPersistentId());
@@ -2957,8 +2958,8 @@ public:
 	{
 		bOutUseCompositeTexture = false;
 
-		const int32 NumBlocks = Texture.Source.GetNumBlocks();
-		const int32 NumLayers = Texture.Source.GetNumLayers();
+		const int32 NumBlocks = Texture.GetPartial<FTextureBuildData>().Source.GetNumBlocks();
+		const int32 NumLayers = Texture.GetPartial<FTextureBuildData>().Source.GetNumLayers();
 		if (NumBlocks < 1 || NumLayers < 1)
 		{
 			UE_LOGF(LogTexture, Error, "Texture has no source data: %ls", *Texture.GetPathName());
@@ -2967,7 +2968,7 @@ public:
 
 		for (int LayerIndex = 0; LayerIndex < NumLayers; ++LayerIndex)
 		{
-			ETextureSourceFormat TSF = Texture.Source.GetFormat(LayerIndex);
+			ETextureSourceFormat TSF = Texture.GetPartial<FTextureBuildData>().Source.GetFormat(LayerIndex);
 			ERawImageFormat::Type RawFormat = FImageCoreUtils::ConvertToRawImageFormat(TSF);
 
 			if ( RawFormat == ERawImageFormat::Invalid )
@@ -2987,7 +2988,7 @@ public:
 		for (int32 BlockIndex = 0; BlockIndex < NumBlocks; ++BlockIndex)
 		{
 			FTextureSourceBlock SourceBlock;
-			Texture.Source.GetBlock(BlockIndex, SourceBlock);
+			Texture.GetPartial<FTextureBuildData>().Source.GetBlock(BlockIndex, SourceBlock);
 			if (SourceBlock.NumMips > 0 && SourceBlock.NumSlices > 0)
 			{
 				BlockSizes.Emplace(SourceBlock.SizeX, SourceBlock.SizeY);
@@ -3007,12 +3008,12 @@ public:
 			}
 		}
 		
-		bool bCompositeTextureViable = Texture.GetCompositeTexture() && Texture.CompositeTextureMode != CTM_Disabled && Texture.GetCompositeTexture()->Source.IsValid();
+		bool bCompositeTextureViable = Texture.GetPartial<FTextureBuildData>().GetCompositeTexture() && Texture.GetPartial<FTextureBuildData>().CompositeTextureMode != CTM_Disabled && Texture.GetPartial<FTextureBuildData>().GetCompositeTexture()->GetPartial<FTextureBuildData>().Source.IsValid();
 		if (bInCPUAccessible)
 		{
 			bCompositeTextureViable = false;
 		}
-		bool bMatchingBlocks = bCompositeTextureViable && (Texture.GetCompositeTexture()->Source.GetNumBlocks() == Texture.Source.GetNumBlocks());
+		bool bMatchingBlocks = bCompositeTextureViable && (Texture.GetPartial<FTextureBuildData>().GetCompositeTexture()->GetPartial<FTextureBuildData>().Source.GetNumBlocks() == Texture.GetPartial<FTextureBuildData>().Source.GetNumBlocks());
 		
 		if (bCompositeTextureViable)
 		{
@@ -3069,10 +3070,10 @@ public:
 			Key.DecodeBuildDefinitionKey = DecodeBuildDefinitionKey->GetKey().Hash;
 		}
 		Key.BuildDefinitionKey = BuildDefinition.GetKey().Hash;
-		Key.SourceGuid = Texture.Source.GetId();
-		if (bUseCompositeTexture && Texture.GetCompositeTexture())
+		Key.SourceGuid = Texture.GetPartial<FTextureBuildData>().Source.GetId();
+		if (bUseCompositeTexture && Texture.GetPartial<FTextureBuildData>().GetCompositeTexture())
 		{
-			Key.CompositeSourceGuid = Texture.GetCompositeTexture()->Source.GetId();
+			Key.CompositeSourceGuid = Texture.GetPartial<FTextureBuildData>().GetCompositeTexture()->GetPartial<FTextureBuildData>().Source.GetId();
 		}
 		//UE_LOGF(LogTexture, Display, "GetKey[%ls] -> %ls / %ls / %ls / %ls", *Texture.GetPathName(), *LexToString(Key.BuildDefinitionKey), *LexToString(Key.TilingBuildDefinitionKey), *LexToString(Key.DeTilingBuildDefinitionKey), *LexToString(Key.DecodeBuildDefinitionKey));
 		return Key;
@@ -3135,7 +3136,7 @@ public:
 		//
 		// We always consume an unpacked texture (i.e. extended data == nullptr)
 		//
-		const FTextureSource& Source = InTexture->Source;
+		const FTextureSource& Source = InTexture->GetPartial<FTextureBuildData>().Source;
 		int32 InputTextureMip0SizeX, InputTextureMip0SizeY, InputTextureMip0NumSlices;
 		int32 InputTextureNumMips = TextureCompressorModule->GetMipCountForBuildSettings(Source.GetSizeX(), Source.GetSizeY(), Source.GetNumSlices(), Source.GetNumMips(), InBuildSettings, InputTextureMip0SizeX, InputTextureMip0SizeY, InputTextureMip0NumSlices);
 		int32 InputTextureNumStreamingMips = GetNumStreamingMipsDirect(InputTextureNumMips, InBuildSettings.bCubemap, InBuildSettings.bVolume, InBuildSettings.bTextureArray, nullptr, EngineParameters);
@@ -3148,7 +3149,7 @@ public:
 
 		UE::DerivedData::FBuildDefinitionBuilder DefinitionBuilder = InBuild.CreateDefinition(InDefinitionDebugName, InBuildFunctionName);
 
-		AddParentBuildOutputsAsInputs(DefinitionBuilder, InParentBuildKey, InTexture->CompressionCacheId, InputTextureNumMips, InputTextureNumStreamingMips);
+		AddParentBuildOutputsAsInputs(DefinitionBuilder, InParentBuildKey, InTexture->GetPartial<FTextureBuildData>().CompressionCacheId, InputTextureNumMips, InputTextureNumStreamingMips);
 
 		// The tiling build generates the extended data - however it needs the LODBias to do so.
 		FCbWriter Writer;
@@ -3177,7 +3178,7 @@ public:
 		// We have the same outputs as inputs, and everything comes from the build
 
 		const FTextureEngineParameters EngineParameters = GenerateTextureEngineParameters();
-		const FTextureSource& Source = InTexture->Source;
+		const FTextureSource& Source = InTexture->GetPartial<FTextureBuildData>().Source;
 		int32 InputTextureMip0SizeX, InputTextureMip0SizeY, InputTextureMip0NumSlices;
 		int32 InputTextureNumMips = TextureCompressorModule->GetMipCountForBuildSettings(Source.GetSizeX(), Source.GetSizeY(), Source.GetNumSlices(), Source.GetNumMips(), InBuildSettings, InputTextureMip0SizeX, InputTextureMip0SizeY, InputTextureMip0NumSlices);
 		int32 InputTextureNumStreamingMips = GetNumStreamingMipsDirect(InputTextureNumMips, InBuildSettings.bCubemap, InBuildSettings.bVolume, InBuildSettings.bTextureArray, nullptr, EngineParameters);
@@ -3186,7 +3187,7 @@ public:
 
 		const UE::DerivedData::FBuildKey InParentBuildKey = InParentBuildDefinition.GetKey();
 
-		AddParentBuildOutputsAsInputs(DefinitionBuilder, InParentBuildKey, InTexture->CompressionCacheId, InputTextureNumMips, InputTextureNumStreamingMips);
+		AddParentBuildOutputsAsInputs(DefinitionBuilder, InParentBuildKey, InTexture->GetPartial<FTextureBuildData>().CompressionCacheId, InputTextureNumMips, InputTextureNumStreamingMips);
 
 		return DefinitionBuilder.Build();
 	}
@@ -3203,7 +3204,7 @@ public:
 		// This consumes an encoded texture and converts it back to RGBA8/RGBA16F
 		//
 		const FTextureEngineParameters EngineParameters = GenerateTextureEngineParameters();
-		const FTextureSource& Source = InTexture->Source;
+		const FTextureSource& Source = InTexture->GetPartial<FTextureBuildData>().Source;
 		int32 InputTextureMip0SizeX, InputTextureMip0SizeY, InputTextureMip0NumSlices;
 		int32 InputTextureNumMips = TextureCompressorModule->GetMipCountForBuildSettings(Source.GetSizeX(), Source.GetSizeY(), Source.GetNumSlices(), Source.GetNumMips(), InBuildSettings, InputTextureMip0SizeX, InputTextureMip0SizeY, InputTextureMip0NumSlices);
 		int32 InputTextureNumStreamingMips = GetNumStreamingMipsDirect(InputTextureNumMips, InBuildSettings.bCubemap, InBuildSettings.bVolume, InBuildSettings.bTextureArray, nullptr, EngineParameters);
@@ -3213,7 +3214,7 @@ public:
 		UE::DerivedData::FBuildDefinitionBuilder DefinitionBuilder = InBuild.CreateDefinition(InDefinitionDebugName, BaseTextureFormat->GetDecodeBuildFunctionName());
 
 		const UE::DerivedData::FBuildKey InParentBuildKey = InParentBuildDefinition.GetKey();
-		AddParentBuildOutputsAsInputs(DefinitionBuilder, InParentBuildKey, InTexture->CompressionCacheId, InputTextureNumMips, InputTextureNumStreamingMips);
+		AddParentBuildOutputsAsInputs(DefinitionBuilder, InParentBuildKey, InTexture->GetPartial<FTextureBuildData>().CompressionCacheId, InputTextureNumMips, InputTextureNumStreamingMips);
 
 
 		{
@@ -3333,7 +3334,7 @@ FTexturePlatformData::FStructuredDerivedDataKey CreateTextureDerivedDataKey(
 		bool bUseCompositeTexture = false;
 		if (FTextureBuildTask::IsTextureValidForBuilding(Texture, CacheFlags, Settings.bCPUAccessible, bUseCompositeTexture))
 		{
-			check( Texture.Source.GetNumLayers() == 1 ); // no SettingsPerLayer here
+			check( Texture.GetPartial<FTextureBuildData>().Source.GetNumLayers() == 1 ); // no SettingsPerLayer here
 			FBuildDefinition Definition = FTextureBuildTask::CreateDefinition(Build, Texture, TexturePath.ToView(), FunctionName, *UseSettings, bUseCompositeTexture);
 			FBuildDefinition* ParentDefinition = &Definition;
 			TOptional<FBuildDefinition> TilingDefinition;
@@ -3357,7 +3358,7 @@ FTexturePlatformData::FStructuredDerivedDataKey CreateTextureDerivedDataKey(
 				// Get the texture description with alpha - for our purposes (detecting needs decode) alpha present/no doesn't matter so we can get it all beforehand.
 				FEncodedTextureDescription TextureDescription;
 				UseSettings->GetEncodedTextureDescriptionFromSourceMips(&TextureDescription, UseSettings->BaseTextureFormat, 
-					Texture.Source.GetSizeX(), Texture.Source.GetSizeY(), Texture.Source.GetNumSlices(), Texture.Source.GetNumMips(),
+					Texture.GetPartial<FTextureBuildData>().Source.GetSizeX(), Texture.GetPartial<FTextureBuildData>().Source.GetSizeY(), Texture.GetPartial<FTextureBuildData>().Source.GetNumSlices(), Texture.GetPartial<FTextureBuildData>().Source.GetNumMips(),
 					true);
 
 				// We use LODBias=0 here because the editor doesn't strip the top mips - so we could need them to view even if they aren't deployed.

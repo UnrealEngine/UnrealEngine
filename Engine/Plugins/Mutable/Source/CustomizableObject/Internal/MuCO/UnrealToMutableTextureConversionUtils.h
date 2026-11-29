@@ -7,6 +7,10 @@
 #include "MuR/ComponentId.h"
 #include "MuR/ManagedPointer.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #define UE_API CUSTOMIZABLEOBJECT_API
 
 // Flags that can influence the mesh conversion

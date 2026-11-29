@@ -44,6 +44,10 @@
 #include "UsdWrappers/UsdPrim.h"
 #include "UsdWrappers/UsdStage.h"
 
+#if WITH_EDITORONLY_DATA
+#include "TextureImportData.h"
+#endif
+
 #if USE_USD_SDK
 
 #include "USDIncludesStart.h"
@@ -895,7 +899,7 @@ namespace UE::UsdXformableTranslatorImpl::Private
 							// its source path. Unfortunately we can only do this check in the editor for now,
 							// but this should only be relevant during workflows with card editing, which shouldn't
 							// happen at runtime anyway (see UE-200918)
-							if (UAssetImportData* ImportData = Texture->AssetImportData)
+							if (UAssetImportData* ImportData = Texture->GetPartial<FTextureImportData>().AssetImportData)
 							{
 								if (!FPaths::IsSamePath(TexturePath, ImportData->GetFirstFilename()))
 								{

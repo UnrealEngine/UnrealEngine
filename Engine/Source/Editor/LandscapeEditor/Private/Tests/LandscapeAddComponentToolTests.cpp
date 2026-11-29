@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+#include "RenderCooker/TextureBuildData.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -446,14 +447,14 @@ TEST_CLASS_WITH_FLAGS(LandscapeAddComponentTool, "Editor.Landscape.AddComponentT
 
 		// A build of the texture must not read the source while it is written
 		Heightmap->BlockOnAnyAsyncBuild();
-		FColor* Texels = reinterpret_cast<FColor*>(Heightmap->Source.LockMip(0));
+		FColor* Texels = reinterpret_cast<FColor*>(Heightmap->GetPartial<FTextureBuildData>().Source.LockMip(0));
 		if (Texels == nullptr)
 		{
 			Assert.Fail(TEXT("The edit layer heightmap could not be locked"));
 			return false;
 		}
-		const int32 SizeU = Heightmap->Source.GetSizeX();
-		const int32 SizeV = Heightmap->Source.GetSizeY();
+		const int32 SizeU = Heightmap->GetPartial<FTextureBuildData>().Source.GetSizeX();
+		const int32 SizeV = Heightmap->GetPartial<FTextureBuildData>().Source.GetSizeY();
 		const FIntPoint TexelOffset(
 			static_cast<int32>(Component->HeightmapScaleBias.Z * SizeU),
 			static_cast<int32>(Component->HeightmapScaleBias.W * SizeV));
@@ -461,7 +462,7 @@ TEST_CLASS_WITH_FLAGS(LandscapeAddComponentTool, "Editor.Landscape.AddComponentT
 		constexpr uint16 DisagreeingHeight = 50000;
 		Texel.R = static_cast<uint8>(DisagreeingHeight >> 8);
 		Texel.G = static_cast<uint8>(DisagreeingHeight & 0xFF);
-		Heightmap->Source.UnlockMip(0);
+		Heightmap->GetPartial<FTextureBuildData>().Source.UnlockMip(0);
 
 		// The merge reads the texture resource, not its source
 		Heightmap->UpdateResource();

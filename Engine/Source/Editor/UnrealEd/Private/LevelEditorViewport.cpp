@@ -120,6 +120,7 @@
 #include "Subsystems/EditorElementSubsystem.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 #include "ViewportInteractions/ViewportInteractionsUtilities.h"
+#include "RenderCooker/TextureBuildData.h"
 
 DEFINE_LOG_CATEGORY(LogEditorViewport);
 
@@ -709,7 +710,7 @@ static bool TryAndCreateMaterialInput( UMaterial* UnrealMaterial, EMaterialKind 
 		return false;
 	}
 
-	bool bTextureHasAlpha = !UnrealTexture->CompressionNoAlpha;
+	bool bTextureHasAlpha = !UnrealTexture->GetPartial<FTextureBuildData>().CompressionNoAlpha;
 	if ( bTextureHasAlpha )
 	{
 		if ( const UTexture2D* Texture2D = Cast<UTexture2D>(UnrealTexture) )

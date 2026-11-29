@@ -20,6 +20,10 @@
 
 #include "Chaos/PhysicalMaterials.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PhysicalMaterialMask)
 
 DEFINE_LOG_CATEGORY_STATIC(LogPhysicalMaterialMask, Log, All);
@@ -336,17 +340,17 @@ void UPhysicalMaterialMask::GenerateMaskData(TArray<uint32>& OutMaskData, int32&
 
 	if (MaskTexture)
 	{
-		const uint8* TextureData = MaskTexture->Source.LockMipReadOnly(0);
+		const uint8* TextureData = MaskTexture->GetPartial<FTextureBuildData>().Source.LockMipReadOnly(0);
 		if (TextureData)
 		{
-			const int32 TextureDataSize = MaskTexture->Source.CalcMipSize(0);
+			const int32 TextureDataSize = MaskTexture->GetPartial<FTextureBuildData>().Source.CalcMipSize(0);
 
 			if (TextureDataSize > 0)
 			{
-				OutSizeX = MaskTexture->Source.GetSizeX();
-				OutSizeY = MaskTexture->Source.GetSizeY();
+				OutSizeX = MaskTexture->GetPartial<FTextureBuildData>().Source.GetSizeX();
+				OutSizeY = MaskTexture->GetPartial<FTextureBuildData>().Source.GetSizeY();
 
-				ETextureSourceFormat TextureDataSourceFormat = MaskTexture->Source.GetFormat();
+				ETextureSourceFormat TextureDataSourceFormat = MaskTexture->GetPartial<FTextureBuildData>().Source.GetFormat();
 				switch (TextureDataSourceFormat)
 				{
 				case TSF_BGRA8:
@@ -370,7 +374,7 @@ void UPhysicalMaterialMask::GenerateMaskData(TArray<uint32>& OutMaskData, int32&
 			}
 		}
 
-		MaskTexture->Source.UnlockMip(0);
+		MaskTexture->GetPartial<FTextureBuildData>().Source.UnlockMip(0);
 	}
 #endif // WITH_EDITOR
 

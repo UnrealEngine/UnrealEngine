@@ -22,6 +22,7 @@
 #include "MetaHumanCharacterEditorSettings.h"
 #include "MetaHumanFaceTextureSynthesizer.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
+#include "RenderCooker/TextureBuildData.h"
 
 
 extern UNREALED_API UEditorEngine* GEditor;
@@ -104,7 +105,7 @@ namespace UE::MetaHuman
 
 		// Set its properties
 		Texture->CompressionSettings = TextureTypeToCompressionSettings[static_cast<int32>(InType)];
-		Texture->AlphaCoverageThresholds.W = 1.0f;
+		Texture->GetPartial<FTextureBuildData>().AlphaCoverageThresholds.W = 1.0f;
 
 		// Set new default settings that are desired for textures. This is the default for new textures
 		Texture->SetModernSettingsForNewOrChangedTexture();
@@ -353,7 +354,7 @@ UTexture2D* FMetaHumanCharacterTextureSynthesis::CreateFaceTextureEditable(EFace
 		if (InTextureType == EFaceTextureType::Basecolor)
 		{
 			// Disable MIPs for albedo as the texture will be updated when the skin tone changes
-			Texture->MipGenSettings = TMGS_NoMipmaps;
+			Texture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
 		}
 	}
 
@@ -393,14 +394,14 @@ UTexture2D* FMetaHumanCharacterTextureSynthesis::CreateFaceTextureFromSource(EFa
 	{
 		Texture->PreEditChange(nullptr);
 
-		Texture->Source.Init(InTextureImage);
+		Texture->GetPartial<FTextureBuildData>().Source.Init(InTextureImage);
 		
 		Texture->SetModernSettingsForNewOrChangedTexture();
 
 		UE::MetaHuman::SetFaceTextureProperties(InTextureType, Texture);
 
 		// Enable Mips as the texture is being created from source
-		Texture->MipGenSettings = TMGS_FromTextureGroup;
+		Texture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_FromTextureGroup;
 
 		// Enable virtual texture streaming for texture if needed
 		Texture->VirtualTextureStreaming = bShouldEnableVTStreaming;

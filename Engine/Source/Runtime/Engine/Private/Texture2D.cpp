@@ -57,6 +57,10 @@
 #include "Interfaces/ITargetPlatform.h"
 #endif
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Texture2D)
 
 #define LOCTEXT_NAMESPACE "UTexture2D"
@@ -617,9 +621,9 @@ float UTexture2D::GetAverageBrightness(bool bIgnoreTrueBlack, bool bUseGrayscale
 
 	TArray64<uint8> RawData;
 	// use the source art if it exists
-	if (Source.IsValid() && Source.GetFormat() == TSF_BGRA8)
+	if (GetPartial<FTextureBuildData>().Source.IsValid() && GetPartial<FTextureBuildData>().Source.GetFormat() == TSF_BGRA8)
 	{
-		Source.GetMipData(RawData, 0);
+		GetPartial<FTextureBuildData>().Source.GetMipData(RawData, 0);
 	}
 	else
 	{
@@ -628,8 +632,8 @@ float UTexture2D::GetAverageBrightness(bool bIgnoreTrueBlack, bool bUseGrayscale
 
 	if (RawData.Num() > 0)
 	{
-		int32 SizeX = Source.GetSizeX();
-		int32 SizeY = Source.GetSizeY();
+		int32 SizeX = GetPartial<FTextureBuildData>().Source.GetSizeX();
+		int32 SizeY = GetPartial<FTextureBuildData>().Source.GetSizeY();
 		double PixelSum = 0.0f;
 		int32 Divisor = SizeX * SizeY;
 		const FColor* ColorData = (const FColor*)RawData.GetData();
@@ -647,7 +651,7 @@ float UTexture2D::GetAverageBrightness(bool bIgnoreTrueBlack, bool bUseGrayscale
 				FLinearColor CurrentColor;
 				if (SRGB == true)
 				{
-					CurrentColor = bUseLegacyGamma ? FLinearColor::FromPow22Color(*ColorData) : FLinearColor(*ColorData);
+					CurrentColor = GetPartial<FTextureBuildData>().bUseLegacyGamma ? FLinearColor::FromPow22Color(*ColorData) : FLinearColor(*ColorData);
 				}
 				else
 				{
@@ -694,7 +698,7 @@ FIntPoint UTexture2D::GetImportedSize() const
 {
 	if (!GetPackage()->HasAnyPackageFlags(PKG_Cooked))
 	{
-		return Source.GetLogicalSize();
+		return GetPartial<FTextureBuildData>().Source.GetLogicalSize();
 	}
 	return ImportedSize;
 }
@@ -705,7 +709,7 @@ void UTexture2D::PostLoad()
 #if WITH_EDITOR
 	if (!GetPackage()->HasAnyPackageFlags(PKG_Cooked))
 	{
-		ImportedSize = Source.GetLogicalSize();
+		ImportedSize = GetPartial<FTextureBuildData>().Source.GetLogicalSize();
 	}
 
 	if (FApp::CanEverRender())
@@ -1035,10 +1039,10 @@ bool UTexture2D::GetSourceArtCRC(uint32& OutSourceCRC)
 	TArray64<uint8> RawData;
 #if WITH_EDITOR
 	// use the source art if it exists
-	if (Source.IsValid())
+	if (GetPartial<FTextureBuildData>().Source.IsValid())
 	{
 		// Decompress source art.
-		Source.GetMipData(RawData, 0);
+		GetPartial<FTextureBuildData>().Source.GetMipData(RawData, 0);
 	}
 	else
 	{
@@ -1060,7 +1064,7 @@ bool UTexture2D::HasSameSourceArt(UTexture2D* InTexture)
 
 #if WITH_EDITOR
 
-	if ( ! Source.IsValid() || ! InTexture->Source.IsValid() )
+	if ( ! GetPartial<FTextureBuildData>().Source.IsValid() || ! InTexture->GetPartial<FTextureBuildData>().Source.IsValid() )
 	{
 		return false;
 	}
@@ -1071,15 +1075,15 @@ bool UTexture2D::HasSameSourceArt(UTexture2D* InTexture)
 	int32 SizeY = 0;
 
 	// Need to handle UDIM here?
-	if ((Source.GetSizeX() == InTexture->Source.GetSizeX()) && 
-		(Source.GetSizeY() == InTexture->Source.GetSizeY()) &&
-		(Source.GetNumMips() == InTexture->Source.GetNumMips()) &&
-		(Source.GetNumMips() == 1) &&
-		(Source.GetFormat() == InTexture->Source.GetFormat()) &&
+	if ((GetPartial<FTextureBuildData>().Source.GetSizeX() == InTexture->GetPartial<FTextureBuildData>().Source.GetSizeX()) && 
+		(GetPartial<FTextureBuildData>().Source.GetSizeY() == InTexture->GetPartial<FTextureBuildData>().Source.GetSizeY()) &&
+		(GetPartial<FTextureBuildData>().Source.GetNumMips() == InTexture->GetPartial<FTextureBuildData>().Source.GetNumMips()) &&
+		(GetPartial<FTextureBuildData>().Source.GetNumMips() == 1) &&
+		(GetPartial<FTextureBuildData>().Source.GetFormat() == InTexture->GetPartial<FTextureBuildData>().Source.GetFormat()) &&
 		(SRGB == InTexture->SRGB))
 	{
-		Source.GetMipData(RawData1, 0);
-		InTexture->Source.GetMipData(RawData2, 0);
+		GetPartial<FTextureBuildData>().Source.GetMipData(RawData1, 0);
+		InTexture->GetPartial<FTextureBuildData>().Source.GetMipData(RawData2, 0);
 	}
 
 	if ((RawData1.Num() > 0) && (RawData1.Num() == RawData2.Num()))
@@ -1408,8 +1412,8 @@ int32 UTexture2D::Blueprint_GetSizeX() const
 		//	MaxTextureSize, PadForPow2, Downscale, etc. are not applied
 
 		const UTextureLODSettings* LODSettings = UDeviceProfileManager::Get().GetActiveProfile()->GetTextureLODSettings();
-		const int32 CookedLODBias = LODSettings->CalculateLODBias(Source.SizeX, Source.SizeY, GetMinTextureSize(), GetMaxTextureSize(), LODGroup, LODBias, 0, MipGenSettings, IsCurrentlyVirtualTextured(), IsStreamable());
-		return FMath::Max<int32>(Source.SizeX >> CookedLODBias, 1);
+		const int32 CookedLODBias = LODSettings->CalculateLODBias(GetPartial<FTextureBuildData>().Source.SizeX, GetPartial<FTextureBuildData>().Source.SizeY, GetMinTextureSize(), GetMaxTextureSize(), LODGroup, LODBias, 0, GetPartial<FTextureBuildData>().MipGenSettings, IsCurrentlyVirtualTextured(), IsStreamable());
+		return FMath::Max<int32>(GetPartial<FTextureBuildData>().Source.SizeX >> CookedLODBias, 1);
 	}
 #endif
 	return GetSizeX();
@@ -1471,8 +1475,8 @@ int32 UTexture2D::Blueprint_GetSizeY() const
 	if (!GetSizeY())
 	{
 		const UTextureLODSettings* LODSettings = UDeviceProfileManager::Get().GetActiveProfile()->GetTextureLODSettings();
-		const int32 CookedLODBias = LODSettings->CalculateLODBias(Source.SizeX, Source.SizeY, GetMinTextureSize(), GetMaxTextureSize(), LODGroup, LODBias, 0, MipGenSettings, IsCurrentlyVirtualTextured(), IsStreamable());
-		return FMath::Max<int32>(Source.SizeY >> CookedLODBias, 1);
+		const int32 CookedLODBias = LODSettings->CalculateLODBias(GetPartial<FTextureBuildData>().Source.SizeX, GetPartial<FTextureBuildData>().Source.SizeY, GetMinTextureSize(), GetMaxTextureSize(), LODGroup, LODBias, 0, GetPartial<FTextureBuildData>().MipGenSettings, IsCurrentlyVirtualTextured(), IsStreamable());
+		return FMath::Max<int32>(GetPartial<FTextureBuildData>().Source.SizeY >> CookedLODBias, 1);
 	}
 #endif
 	return GetSizeY();

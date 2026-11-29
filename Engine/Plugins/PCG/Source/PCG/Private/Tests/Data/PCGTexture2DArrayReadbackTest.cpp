@@ -10,6 +10,7 @@
 #include "TextureResource.h"
 #include "RenderingThread.h"
 #include "HAL/PlatformProcess.h"
+#include "RenderCooker/TextureBuildData.h"
 
 namespace PCGTexture2DArrayReadbackTest
 {
@@ -64,7 +65,7 @@ bool FPCGTexture2DArrayReadbackTest::RunTest(const FString& Parameters)
 		}
 
 		TextureArray->SRGB = 0;
-		TextureArray->MipGenSettings = TMGS_NoMipmaps;
+		TextureArray->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
 
 		{
 			// Mip 0 BulkData stores all slices contiguously (slice-major).
@@ -162,7 +163,7 @@ bool FPCGTexture2DArrayReadbackFloatTest::RunTest(const FString& Parameters)
 		}
 
 		TextureArray->SRGB = 0;
-		TextureArray->MipGenSettings = TMGS_NoMipmaps;
+		TextureArray->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
 
 		{
 			// PF_A32B32G32R32F mip 0 BulkData is one FLinearColor per texel, all slices contiguous (slice-major).

@@ -4,6 +4,10 @@
 
 #include "Engine/Texture.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 //////////////////////////////////////////////////////////////////////////
 // FAlphaBitmap
 
@@ -22,13 +26,13 @@ struct FAlphaBitmap
 #if WITH_EDITORONLY_DATA
 		// use the source art if it exists
 		FTextureSource* TextureSource = nullptr;
-		if ((SourceTexture != nullptr) && SourceTexture->Source.IsValid())
+		if ((SourceTexture != nullptr) && SourceTexture->GetPartial<FTextureBuildData>().Source.IsValid())
 		{
-			switch (SourceTexture->Source.GetFormat())
+			switch (SourceTexture->GetPartial<FTextureBuildData>().Source.GetFormat())
 			{
 			case TSF_G8:
 			case TSF_BGRA8:
-				TextureSource = &(SourceTexture->Source);
+				TextureSource = &(SourceTexture->GetPartial<FTextureBuildData>().Source);
 				break;
 			default:
 				break;

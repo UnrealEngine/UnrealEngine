@@ -2,6 +2,8 @@
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR && WITH_OCIO
 
+#include "RenderCooker/TextureBuildData.h"
+#include "TextureImportData.h"
 #include "Engine/VolumeTexture.h"
 #include "InterchangeAssetImportData.h"
 #include "InterchangeVolumeTextureNode.h"
@@ -35,11 +37,11 @@ namespace UE::Interchange::Private
 
 		bool ReadFirstSourceTexel(UVolumeTexture* LUT, FLinearColor& OutColor)
 		{
-			if (!LUT || LUT->Source.GetFormat() != TSF_RGBA32F)
+			if (!LUT || LUT->GetPartial<FTextureBuildData>().Source.GetFormat() != TSF_RGBA32F)
 			{
 				return false;
 			}
-			FTextureSource::FMipLock Mip(FTextureSource::ELockState::ReadOnly, &LUT->Source, 0);
+			FTextureSource::FMipLock Mip(FTextureSource::ELockState::ReadOnly, &LUT->GetPartial<FTextureBuildData>().Source, 0);
 			if (!Mip.IsValid() || Mip.Image.AsRGBA32F().IsEmpty())
 			{
 				return false;
@@ -125,24 +127,24 @@ namespace UE::Interchange::Private
 			return false;
 		}
 		TestTrue(TEXT("No custom asset subclass is required"), LUT->GetClass() == UVolumeTexture::StaticClass());
-		TestNotNull(TEXT("Standard Interchange reimport data is stored"), Cast<UInterchangeAssetImportData>(LUT->AssetImportData));
-		TestEqual(TEXT("Source X dimension"), int32(LUT->Source.GetSizeX()), 2);
-		TestEqual(TEXT("Source Y dimension"), int32(LUT->Source.GetSizeY()), 2);
-		TestEqual(TEXT("Source Z dimension"), LUT->Source.GetNumSlices(), 2);
-		TestEqual(TEXT("Full float source format"), LUT->Source.GetFormat(), TSF_RGBA32F);
+		TestNotNull(TEXT("Standard Interchange reimport data is stored"), Cast<UInterchangeAssetImportData>(LUT->GetPartial<FTextureImportData>().AssetImportData));
+		TestEqual(TEXT("Source X dimension"), int32(LUT->GetPartial<FTextureBuildData>().Source.GetSizeX()), 2);
+		TestEqual(TEXT("Source Y dimension"), int32(LUT->GetPartial<FTextureBuildData>().Source.GetSizeY()), 2);
+		TestEqual(TEXT("Source Z dimension"), LUT->GetPartial<FTextureBuildData>().Source.GetNumSlices(), 2);
+		TestEqual(TEXT("Full float source format"), LUT->GetPartial<FTextureBuildData>().Source.GetFormat(), TSF_RGBA32F);
 		FLinearColor FirstTexel;
 		TestTrue(TEXT("Source payload is readable"), ReadFirstSourceTexel(LUT, FirstTexel));
 		TestEqual(TEXT("Negative source RGB is preserved"), FirstTexel.R, -0.25f);
 		TestEqual(TEXT("Source alpha is one"), FirstTexel.A, 1.0f);
 		TestEqual(TEXT("In-range data defaults to half runtime precision"), LUT->CompressionSettings, TC_HDR);
 		TestFalse(TEXT("sRGB conversion is disabled"), LUT->SRGB);
-		TestEqual(TEXT("No source color conversion"), LUT->SourceColorSettings.ColorSpace, ETextureColorSpace::TCS_None);
-		TestEqual(TEXT("No generated mips"), LUT->MipGenSettings, TMGS_NoMipmaps);
+		TestEqual(TEXT("No source color conversion"), LUT->GetPartial<FTextureBuildData>().SourceColorSettings.ColorSpace, ETextureColorSpace::TCS_None);
+		TestEqual(TEXT("No generated mips"), LUT->GetPartial<FTextureBuildData>().MipGenSettings, TMGS_NoMipmaps);
 		TestEqual(TEXT("Nearest source filtering"), LUT->Filter, TF_Nearest);
 		TestEqual(TEXT("Clamp addressing"), LUT->AddressMode, TA_Clamp);
 		TestTrue(TEXT("LUT never streams"), LUT->NeverStream);
 		TestEqual(TEXT("LUT texture group"), LUT->LODGroup, TEXTUREGROUP_ColorLookupTable);
-		TestEqual(TEXT("No size reduction"), LUT->MaxTextureSize, 0);
+		TestEqual(TEXT("No size reduction"), LUT->GetPartial<FTextureBuildData>().MaxTextureSize, 0);
 
 		UVolumeTexture* OriginalPointer = LUT;
 		FProperty* CompressionProperty = FindFProperty<FProperty>(UVolumeTexture::StaticClass(), GET_MEMBER_NAME_CHECKED(UTexture, CompressionSettings));
@@ -155,12 +157,12 @@ namespace UE::Interchange::Private
 		// Complete the previous build before changing properties that its completion code may inspect.
 		LUT->PreEditChange(nullptr);
 		LUT->SRGB = true;
-		LUT->SourceColorSettings.ColorSpace = ETextureColorSpace::TCS_sRGB;
-		LUT->AdjustBrightness = 0.5f;
-		LUT->bFlipGreenChannel = true;
-		LUT->MaxTextureSize = 2;
+		LUT->GetPartial<FTextureBuildData>().SourceColorSettings.ColorSpace = ETextureColorSpace::TCS_sRGB;
+		LUT->GetPartial<FTextureBuildData>().AdjustBrightness = 0.5f;
+		LUT->GetPartial<FTextureBuildData>().bFlipGreenChannel = true;
+		LUT->GetPartial<FTextureBuildData>().MaxTextureSize = 2;
 		LUT->Downscale = FPerPlatformFloat(2.0f);
-		LUT->MipGenSettings = TMGS_FromTextureGroup;
+		LUT->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_FromTextureGroup;
 		LUT->AddressMode = TA_Wrap;
 		LUT->NeverStream = false;
 		LUT->PostEditChange();
@@ -170,17 +172,17 @@ namespace UE::Interchange::Private
 		TestTrue(TEXT("Reimport preserves object identity and references"), ReimportedObjects.Contains(OriginalPointer));
 		TestEqual(TEXT("Reimport preserves artist-selected full precision"), LUT->CompressionSettings, TC_HDR_F32);
 		TestFalse(TEXT("Reimport disables sRGB"), LUT->SRGB);
-		TestEqual(TEXT("Reimport disables color conversion"), LUT->SourceColorSettings.ColorSpace, ETextureColorSpace::TCS_None);
-		TestEqual(TEXT("Reimport resets brightness adjustment"), LUT->AdjustBrightness, 1.0f);
-		TestFalse(TEXT("Reimport disables green-channel inversion"), LUT->bFlipGreenChannel);
-		TestEqual(TEXT("Reimport removes size cap"), LUT->MaxTextureSize, 0);
+		TestEqual(TEXT("Reimport disables color conversion"), LUT->GetPartial<FTextureBuildData>().SourceColorSettings.ColorSpace, ETextureColorSpace::TCS_None);
+		TestEqual(TEXT("Reimport resets brightness adjustment"), LUT->GetPartial<FTextureBuildData>().AdjustBrightness, 1.0f);
+		TestFalse(TEXT("Reimport disables green-channel inversion"), LUT->GetPartial<FTextureBuildData>().bFlipGreenChannel);
+		TestEqual(TEXT("Reimport removes size cap"), LUT->GetPartial<FTextureBuildData>().MaxTextureSize, 0);
 		TestEqual(TEXT("Reimport removes downscale"), LUT->Downscale.Default, 1.0f);
-		TestEqual(TEXT("Reimport disables mip generation"), LUT->MipGenSettings, TMGS_NoMipmaps);
+		TestEqual(TEXT("Reimport disables mip generation"), LUT->GetPartial<FTextureBuildData>().MipGenSettings, TMGS_NoMipmaps);
 		TestEqual(TEXT("Reimport restores clamp addressing"), LUT->AddressMode, TA_Clamp);
 		TestTrue(TEXT("Reimport disables streaming"), LUT->NeverStream);
-		TestEqual(TEXT("Reimport updates X dimension"), int32(LUT->Source.GetSizeX()), 3);
-		TestEqual(TEXT("Reimport updates Y dimension"), int32(LUT->Source.GetSizeY()), 3);
-		TestEqual(TEXT("Reimport updates Z dimension"), LUT->Source.GetNumSlices(), 3);
+		TestEqual(TEXT("Reimport updates X dimension"), int32(LUT->GetPartial<FTextureBuildData>().Source.GetSizeX()), 3);
+		TestEqual(TEXT("Reimport updates Y dimension"), int32(LUT->GetPartial<FTextureBuildData>().Source.GetSizeY()), 3);
+		TestEqual(TEXT("Reimport updates Z dimension"), LUT->GetPartial<FTextureBuildData>().Source.GetNumSlices(), 3);
 		ReadFirstSourceTexel(LUT, FirstTexel);
 		TestEqual(TEXT("Reimport replaces source values"), FirstTexel.R, 0.125f);
 
@@ -191,7 +193,7 @@ namespace UE::Interchange::Private
 		LUT->PostEditChangeProperty(CompressionChangedEvent);
 		LUT->BlockOnAnyAsyncBuild();
 		TestEqual(TEXT("In-range asset can return to half precision"), LUT->CompressionSettings, TC_HDR);
-		const FGuid SourceIdBeforeOverflow = LUT->Source.GetId();
+		const FGuid SourceIdBeforeOverflow = LUT->GetPartial<FTextureBuildData>().Source.GetId();
 		const FLinearColor TexelBeforeOverflow = FirstTexel;
 		Write(MakeCube(2, 0.0f, 70000.0f));
 		ImportParameters.ReimportAsset = LUT;
@@ -200,12 +202,12 @@ namespace UE::Interchange::Private
 		ReimportedObjects = OverflowResult->GetImportedObjects();
 		TestTrue(TEXT("Half precision rejection reports its structured error"), HasStructuredError(OverflowResult, TEXT("exceeds the largest finite half value")));
 		TestTrue(TEXT("Half precision reimport produces no imported object"), ReimportedObjects.IsEmpty());
-		TestEqual(TEXT("Overflow rejection keeps source identity"), LUT->Source.GetId(), SourceIdBeforeOverflow);
+		TestEqual(TEXT("Overflow rejection keeps source identity"), LUT->GetPartial<FTextureBuildData>().Source.GetId(), SourceIdBeforeOverflow);
 		ReadFirstSourceTexel(LUT, FirstTexel);
 		TestEqual(TEXT("Overflow rejection keeps source values"), FirstTexel, TexelBeforeOverflow);
 
-		const FGuid SourceIdBeforeFailure = LUT->Source.GetId();
-		const int64 SourceSizeBeforeFailure = LUT->Source.CalcMipSize(0);
+		const FGuid SourceIdBeforeFailure = LUT->GetPartial<FTextureBuildData>().Source.GetId();
+		const int64 SourceSizeBeforeFailure = LUT->GetPartial<FTextureBuildData>().Source.CalcMipSize(0);
 		const FLinearColor TexelBeforeFailure = FirstTexel;
 		Write(TEXT("LUT_3D_SIZE 3\n0 0 0\n"));
 		FScopedSourceData MalformedSourceData(SourceFilename);
@@ -213,8 +215,8 @@ namespace UE::Interchange::Private
 		ReimportedObjects = MalformedResult->GetImportedObjects();
 		TestTrue(TEXT("Malformed reimport reports its structured OCIO error"), HasStructuredError(MalformedResult, TEXT("OpenColorIO could not read")));
 		TestTrue(TEXT("Malformed reimport produces no imported object"), ReimportedObjects.IsEmpty());
-		TestEqual(TEXT("Failed import keeps source identity"), LUT->Source.GetId(), SourceIdBeforeFailure);
-		TestEqual(TEXT("Failed import keeps source byte size"), LUT->Source.CalcMipSize(0), SourceSizeBeforeFailure);
+		TestEqual(TEXT("Failed import keeps source identity"), LUT->GetPartial<FTextureBuildData>().Source.GetId(), SourceIdBeforeFailure);
+		TestEqual(TEXT("Failed import keeps source byte size"), LUT->GetPartial<FTextureBuildData>().Source.CalcMipSize(0), SourceSizeBeforeFailure);
 		ReadFirstSourceTexel(LUT, FirstTexel);
 		TestEqual(TEXT("Failed import keeps previous values"), FirstTexel, TexelBeforeFailure);
 
@@ -236,7 +238,7 @@ namespace UE::Interchange::Private
 			TestEqual(TEXT("Fresh out-of-half import selects full precision"), FullLUT->CompressionSettings, TC_HDR_F32);
 			ReadFirstSourceTexel(FullLUT, FirstTexel);
 			{
-				FTextureSource::FMipLock Mip(FTextureSource::ELockState::ReadOnly, &FullLUT->Source, 0);
+				FTextureSource::FMipLock Mip(FTextureSource::ELockState::ReadOnly, &FullLUT->GetPartial<FTextureBuildData>().Source, 0);
 				TestTrue(TEXT("Out-of-half source remains finite and exact"), Mip.IsValid() && Mip.Image.AsRGBA32F()[1].R == 70000.0f);
 			}
 		}

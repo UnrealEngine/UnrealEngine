@@ -11,6 +11,14 @@
 #include "ObjectTools.h"
 #include "PackageTools.h"
 
+#if WITH_EDITORONLY_DATA
+#include "TextureImportData.h"
+#endif
+
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 namespace Generator
 {
 	FMaterialTextureFactory::FMaterialTextureFactory()
@@ -83,7 +91,7 @@ namespace Generator
 			bool bOperationCanceled = false;
 			Texture = static_cast<UTexture2D*>(Factory->FactoryCreateFile(UTexture2D::StaticClass(), Package, *TextureName, Flags,
 			                                                              Property.Path, TEXT("MDL"), nullptr, bOperationCanceled));
-			Texture->AssetImportData->Update(Property.Path);
+			Texture->GetPartial<FTextureImportData>().AssetImportData->Update(Property.Path);
 			FAssetRegistryModule::AssetCreated(Texture);
 			Texture->MarkPackageDirty();
 		}
@@ -102,8 +110,8 @@ namespace Generator
 			}
 
 			Texture = Factory->CreateTexture2D(Package, *TextureName, Flags);
-			Texture->Source.Init(*Source);
-			Texture->Source.Compress();
+			Texture->GetPartial<FTextureBuildData>().Source.Init(*Source);
+			Texture->GetPartial<FTextureBuildData>().Source.Compress();
 
 			delete Source;
 			Source = nullptr;
@@ -133,7 +141,7 @@ namespace Generator
 	{
 		TextureMipGenSettings MipGenSettings = Property.MipGenSettings;
 
-		if (!Texture->Source.AreAllBlocksPowerOfTwo())
+		if (!Texture->GetPartial<FTextureBuildData>().Source.AreAllBlocksPowerOfTwo())
 		{
 			MipGenSettings = TMGS_NoMipmaps;
 
@@ -149,23 +157,23 @@ namespace Generator
 		const bool bIsSRGB = Texture->IsNormalMap() ? false : Property.bIsSRGB;
 
 		const bool bSettingsChanged =
-			(Texture->MipGenSettings != MipGenSettings || Texture->CompressionNoAlpha != Property.bCompressionNoAlpha ||
+			(Texture->GetPartial<FTextureBuildData>().MipGenSettings != MipGenSettings || Texture->GetPartial<FTextureBuildData>().CompressionNoAlpha != Property.bCompressionNoAlpha ||
 				Texture->CompressionSettings != Property.CompressionSettings || Texture->Filter != Property.Filter ||
 				Texture->AddressY != Property.Address || Texture->AddressX != Property.Address ||
-				Texture->SRGB != bIsSRGB || Texture->bFlipGreenChannel != Property.bFlipGreenChannel);
+				Texture->SRGB != bIsSRGB || Texture->GetPartial<FTextureBuildData>().bFlipGreenChannel != Property.bFlipGreenChannel);
 
 		if (bSettingsChanged)
 		{
 			Texture->PreEditChange(nullptr);
-			Texture->MipGenSettings = MipGenSettings;
-			Texture->CompressionNoAlpha = Property.bCompressionNoAlpha;
+			Texture->GetPartial<FTextureBuildData>().MipGenSettings = MipGenSettings;
+			Texture->GetPartial<FTextureBuildData>().CompressionNoAlpha = Property.bCompressionNoAlpha;
 			Texture->CompressionSettings = Property.CompressionSettings;
 			Texture->Filter = Property.Filter;
 			Texture->AddressY = Property.Address;
 			Texture->AddressX = Property.Address;
 			Texture->LODGroup = Property.LODGroup;
 			Texture->SRGB = bIsSRGB;
-			Texture->bFlipGreenChannel = Property.bFlipGreenChannel;
+			Texture->GetPartial<FTextureBuildData>().bFlipGreenChannel = Property.bFlipGreenChannel;
 			Texture->PostEditChange();
 		}
 	}

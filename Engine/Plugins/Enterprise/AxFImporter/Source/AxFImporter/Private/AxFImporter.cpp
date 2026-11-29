@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AxFImporter.h"
+#include "RenderCooker/TextureBuildData.h"
+#include "TextureImportData.h"
 
 #ifdef USE_AXFSDK
 
@@ -1886,7 +1888,7 @@ private:
 
 								if (Texture)
 								{
-									Texture->AssetImportData->Update(Filename);
+									Texture->GetPartial<FTextureImportData>().AssetImportData->Update(Filename);
 									FAssetRegistryModule::AssetCreated(Texture);
 
 									TArray<uint8> Pixels;
@@ -1896,7 +1898,7 @@ private:
 										Pixels[PixelIndex] = PropertyValue[PixelIndex];
 									}
 
-									Texture->Source.Init(
+									Texture->GetPartial<FTextureBuildData>().Source.Init(
 										Count,
 										1,
 										/*NumSlices=*/ 1,
@@ -1905,7 +1907,7 @@ private:
 										(const uint8*)Pixels.GetData()
 									);
 
-									Texture->MipGenSettings = TMGS_NoMipmaps;
+									Texture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
 									Texture->CompressionSettings = TC_Alpha;
 									Texture->SRGB = false;
 									Texture->Filter = TF_Nearest;
@@ -2043,7 +2045,7 @@ private:
 
 						if (Texture)
 						{
-							Texture->AssetImportData->Update(Filename);
+							Texture->GetPartial<FTextureImportData>().AssetImportData->Update(Filename);
 							FAssetRegistryModule::AssetCreated(Texture);
 
 							FAxFTextureSource TextureSource;
@@ -2088,7 +2090,7 @@ private:
 								Texture->CompressionSettings = bIsNormal ? TC_Normalmap : (bHDRCompress ? TC_HDR_Compressed : TC_HDR);
 							}
 
-							Texture->MipGenSettings = bMipmaps ? TMGS_FromTextureGroup : TMGS_NoMipmaps;
+							Texture->GetPartial<FTextureBuildData>().MipGenSettings = bMipmaps ? TMGS_FromTextureGroup : TMGS_NoMipmaps;
 							Texture->SRGB = false;
 							Texture->Filter = bFiltered ? TF_Default : TF_Nearest;
 
@@ -2291,7 +2293,7 @@ private:
 			PixelsCompressed.Init(0, TextureSource.Width * TextureSource.Height * 4);
 		}
 
-		Texture->Source.Init(
+		Texture->GetPartial<FTextureBuildData>().Source.Init(
 			TextureSource.Width,
 			TextureSource.Height,
 			/*NumSlices=*/ 1,
@@ -2377,7 +2379,7 @@ private:
 	void SetTextureSource(UTexture2D* Texture, FAxFTextureSource TextureSource)
 	{
 		//@todo Oodle : just make TSF_RGBA32F , no conversion
-		Texture->Source.Init(
+		Texture->GetPartial<FTextureBuildData>().Source.Init(
 			TextureSource.Width,
 			TextureSource.Height,
 			/*NumSlices=*/ 1,

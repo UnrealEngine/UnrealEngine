@@ -81,6 +81,10 @@
 
 #include <functional>
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 TAutoConsoleVariable<bool> CVarShadersSDCEEnabled(
 	TEXT("r.Shaders.SDCE"),
 	true,
@@ -7736,7 +7740,7 @@ int32 FHLSLMaterialTranslator::TextureSample(
 				// Using Source size because we care about the aspect ratio of each block (each block of multi-block texture must have same aspect ratio)
 				// We can still combine multi-block textures of different block aspect ratios, as long as each block has the same ratio
 				// This is because we only need to overlay VT pages from within a given block
-				const float TextureAspectRatio = (float)Texture->Source.GetSizeX() / (float)Texture->Source.GetSizeY();
+				const float TextureAspectRatio = (float)Texture->GetPartial<FTextureBuildData>().Source.GetSizeX() / (float)Texture->GetPartial<FTextureBuildData>().Source.GetSizeY();
 
 				SampleInfo.AspectRatio = TextureAspectRatio;
 				

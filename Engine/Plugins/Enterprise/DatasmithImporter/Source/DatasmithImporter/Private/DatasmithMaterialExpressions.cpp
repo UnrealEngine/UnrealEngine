@@ -75,6 +75,10 @@
 #include "Templates/UnrealTypeTraits.h"
 #include "Materials/MaterialExpressionCustomOutput.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #define MAXIMUM_IOR 16
 #define METAL_IOR 8
 #define MIXEDMETAL_IOR 4
@@ -1139,7 +1143,7 @@ UMaterialExpression* FDatasmithMaterialExpressions::AddTextureExpression(UTextur
 		bool bIsLinearColor = !Texture->SRGB;
 
 		// Keeping the check for Bytes/Pixel because not sure how it fits into the check for IsLinearColor
-		if (bIsLinearColor && Texture->Source.GetBytesPerPixel() > 4 && Slot != EDatasmithTextureSlot::NORMAL)
+		if (bIsLinearColor && Texture->GetPartial<FTextureBuildData>().Source.GetBytesPerPixel() > 4 && Slot != EDatasmithTextureSlot::NORMAL)
 		{
 			ToBeConnected = Power(UnrealMaterial, ToBeConnected, nullptr, 2.2);
 		}

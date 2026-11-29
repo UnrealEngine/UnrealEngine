@@ -11,6 +11,10 @@
 #include "MeshPaintAdapterFactory.h"
 #include "StaticMeshResources.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 DEFINE_LOG_CATEGORY(LogMeshPaintCore);
 
 namespace UE::MeshPaintingCore::Private
@@ -100,17 +104,17 @@ namespace UE::MeshPaintingCore::Private
 
 	bool DecodeTextureSource(UTexture* InTexture, FImage& OutImage, ERawImageFormat::Type& OutSourceFormat, EGammaSpace& OutSourceGammaSpace)
 	{
-		if (InTexture == nullptr || !InTexture->Source.IsValid())
+		if (InTexture == nullptr || !InTexture->GetPartial<FTextureBuildData>().Source.IsValid())
 		{
 			return false;
 		}
-		if (InTexture->Source.GetNumBlocks() != 1 || InTexture->Source.GetNumLayers() != 1 || InTexture->Source.GetNumSlices() != 1)
+		if (InTexture->GetPartial<FTextureBuildData>().Source.GetNumBlocks() != 1 || InTexture->GetPartial<FTextureBuildData>().Source.GetNumLayers() != 1 || InTexture->GetPartial<FTextureBuildData>().Source.GetNumSlices() != 1)
 		{
 			return false;
 		}
 
 		FImage SourceImage;
-		if (!InTexture->Source.GetMipImage(SourceImage, 0))
+		if (!InTexture->GetPartial<FTextureBuildData>().Source.GetMipImage(SourceImage, 0))
 		{
 			return false;
 		}

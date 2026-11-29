@@ -11,6 +11,10 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 using namespace UE::Geometry;
 
 static bool ReadTexture_PlatformData(
@@ -44,17 +48,17 @@ static bool ReadTexture_PlatformData(
 	// in the Editor, if we have source data, we can temporarily change the texture type and rebuild the PlatformData.
 	// However at Runtime we cannot, and so we can only error-out if we do not have a readable compression type.
 #if WITH_EDITOR
-	const TextureMipGenSettings InitialMipGenSettings = TextureMap->MipGenSettings;
+	const TextureMipGenSettings InitialMipGenSettings = TextureMap->GetPartial<FTextureBuildData>().MipGenSettings;
 	bool bNeedToRevertTextureChanges = false;
 	if (InitialMipGenSettings != TextureMipGenSettings::TMGS_NoMipmaps || InitialCompressionSettings != TextureCompressionSettings::TC_VectorDisplacementmap)
 	{
-		if (!TextureMap->Source.IsValid())
+		if (!TextureMap->GetPartial<FTextureBuildData>().Source.IsValid())
 		{
 			return false;
 		}
 
 		TextureMap->CompressionSettings = TextureCompressionSettings::TC_VectorDisplacementmap;
-		TextureMap->MipGenSettings = TextureMipGenSettings::TMGS_NoMipmaps;
+		TextureMap->GetPartial<FTextureBuildData>().MipGenSettings = TextureMipGenSettings::TMGS_NoMipmaps;
 		TextureMap->UpdateResource();
 		bNeedToRevertTextureChanges = true;
 	}
@@ -85,7 +89,7 @@ static bool ReadTexture_PlatformData(
 	if (bNeedToRevertTextureChanges)
 	{
 		TextureMap->CompressionSettings = InitialCompressionSettings;
-		TextureMap->MipGenSettings = InitialMipGenSettings;
+		TextureMap->GetPartial<FTextureBuildData>().MipGenSettings = InitialMipGenSettings;
 		TextureMap->UpdateResource();
 	}
 #endif
@@ -99,7 +103,7 @@ static bool ReadTexture_SourceData(
 	UTexture2D* TextureMap,
 	TImageBuilder<FVector4f>& DestImage)
 {
-	if ( ! TextureMap->Source.IsValid() )
+	if ( ! TextureMap->GetPartial<FTextureBuildData>().Source.IsValid() )
 	{
 		return false;
 	}
@@ -108,7 +112,7 @@ static bool ReadTexture_SourceData(
 	// also fixes an issue where not all texture source formats are supported
 	if constexpr (false)
 	{
-		const FTextureSource& TextureSource = TextureMap->Source;
+		const FTextureSource& TextureSource = TextureMap->GetPartial<FTextureBuildData>().Source;
 		const int32 Width = TextureSource.GetSizeX();
 		const int32 Height = TextureSource.GetSizeY();
 
@@ -135,7 +139,7 @@ static bool ReadTexture_SourceData(
 		return false;
 	}
 
-	FTextureSource& TextureSource = TextureMap->Source;
+	FTextureSource& TextureSource = TextureMap->GetPartial<FTextureBuildData>().Source;
 
 	const int32 Width = TextureSource.GetSizeX();
 	const int32 Height = TextureSource.GetSizeY();
@@ -144,7 +148,7 @@ static bool ReadTexture_SourceData(
 	const int64 Num = Dimensions.Num(); //< number of pixels
 
 	TArray64<uint8> SourceData;
-	verify( TextureMap->Source.GetMipData(SourceData, 0, 0, 0) );
+	verify( TextureMap->GetPartial<FTextureBuildData>().Source.GetMipData(SourceData, 0, 0, 0) );
 	const ETextureSourceFormat SourceFormat = TextureSource.GetFormat();
 	const int32 BytesPerPixel = TextureSource.GetBytesPerPixel();
 	const uint8* SourceDataPtr = SourceData.GetData();
@@ -293,7 +297,7 @@ bool UE::AssetUtils::ReadTexture(
 
 	const bool bPlatformDataHasMips = TextureMap->GetPlatformData()->Mips.Num() != 0;
 
-	if (TextureMap->Source.IsValid() && (bPreferPlatformData == false || bPlatformDataHasMips == false))
+	if (TextureMap->GetPartial<FTextureBuildData>().Source.IsValid() && (bPreferPlatformData == false || bPlatformDataHasMips == false))
 	{
 		return ReadTexture_SourceData(TextureMap, DestImageOut);
 	}
@@ -313,9 +317,9 @@ bool UE::AssetUtils::ConvertToSingleChannel(UTexture2D* TextureMap)
 	bool bHasMips = TextureMap->GetPlatformData()->Mips.Num() != 0;
 	ensure(bHasVTData != bHasMips);		// should be one or the other
 
-	if (ensure(TextureMap->Source.IsValid()) && bHasVTData == false)
+	if (ensure(TextureMap->GetPartial<FTextureBuildData>().Source.IsValid()) && bHasVTData == false)
 	{
-		FTextureSource& TextureSource = TextureMap->Source;
+		FTextureSource& TextureSource = TextureMap->GetPartial<FTextureBuildData>().Source;
 		int32 Width = TextureSource.GetSizeX();
 		int32 Height = TextureSource.GetSizeY();
 		int64 Num = Width * Height;
@@ -334,7 +338,7 @@ bool UE::AssetUtils::ConvertToSingleChannel(UTexture2D* TextureMap)
 		NewSourceData.SetNum(Width * Height);
 
 		TArray64<uint8> SourceData;
-		verify( TextureMap->Source.GetMipData(SourceData, 0, 0, 0) );
+		verify( TextureMap->GetPartial<FTextureBuildData>().Source.GetMipData(SourceData, 0, 0, 0) );
 		int32 BytesPerPixel = TextureSource.GetBytesPerPixel();
 		check(BytesPerPixel == sizeof(FColor));
 		const uint8* SourceDataPtr = SourceData.GetData();

@@ -28,6 +28,10 @@
 #include "Components/BillboardComponent.h"
 #include "HAL/PlatformApplicationMisc.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LandscapeGizmoActor)
 
 class FLandscapeGizmoMeshRenderProxy : public FMaterialRenderProxy
@@ -926,8 +930,8 @@ void ALandscapeGizmoActiveActor::SampleData(int32 SizeX, int32 SizeY)
 		//DataTexture->Modify();
 
 		TextureScale = FVector2D( (float)SizeX / FMath::Max(ALandscapeGizmoActiveActor::DataTexSize, SizeX), (float)SizeY / FMath::Max(ALandscapeGizmoActiveActor::DataTexSize, SizeY));
-		uint8* TexData = GizmoTexture->Source.LockMip(0);
-		int32 GizmoTexSizeX = GizmoTexture->Source.GetSizeX();
+		uint8* TexData = GizmoTexture->GetPartial<FTextureBuildData>().Source.LockMip(0);
+		int32 GizmoTexSizeX = GizmoTexture->GetPartial<FTextureBuildData>().Source.GetSizeX();
 		for (int32 Y = 0; Y < TexSizeY; ++Y)
 		{
 			for (int32 X = 0; X < TexSizeX; ++X)
@@ -974,7 +978,7 @@ void ALandscapeGizmoActiveActor::SampleData(int32 SizeX, int32 SizeY)
 		FUpdateTextureRegion2D Region(0, 0, 0, 0, TexSizeX, TexSizeY);
 		GizmoTexture->UpdateTextureRegions(0, 1, &Region, GizmoTexSizeX, sizeof(uint8), TexData);
 		FlushRenderingCommands();
-		GizmoTexture->Source.UnlockMip(0);
+		GizmoTexture->GetPartial<FTextureBuildData>().Source.UnlockMip(0);
 
 		ReregisterAllComponents();
 	}

@@ -73,6 +73,7 @@
 #include "Materials/MaterialExpressionTextureBase.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "RenderingThread.h"
+#include "RenderCooker/TextureBuildData.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterBuild"
 
@@ -1953,11 +1954,11 @@ void FMetaHumanCharacterEditorBuild::DownsizeTexture(TNotNull<class UTexture*> I
 	int32 BeforeSizeX;
 	int32 BeforeSizeY;
 
-	if (InTexture->Source.IsValid())
+	if (InTexture->GetPartial<FTextureBuildData>().Source.IsValid())
 	{
 		// When the source is available, use its size
-		BeforeSizeX = InTexture->Source.GetSizeX();
-		BeforeSizeY = InTexture->Source.GetSizeY();
+		BeforeSizeX = InTexture->GetPartial<FTextureBuildData>().Source.GetSizeX();
+		BeforeSizeY = InTexture->GetPartial<FTextureBuildData>().Source.GetSizeY();
 	}
 	else
 	{
@@ -1965,7 +1966,7 @@ void FMetaHumanCharacterEditorBuild::DownsizeTexture(TNotNull<class UTexture*> I
 		InTexture->GetBuiltTextureSize(InTargetPlatform, BeforeSizeX, BeforeSizeY);
 	}
 
-	const FIntPoint BeforeSourceSize = InTexture->Source.GetLogicalSize();
+	const FIntPoint BeforeSourceSize = InTexture->GetPartial<FTextureBuildData>().Source.GetLogicalSize();
 
 	if (BeforeSizeX > InTargetResolution && BeforeSizeY > InTargetResolution)
 	{

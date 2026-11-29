@@ -11,6 +11,10 @@
 #include "DeviceProfiles/DeviceProfile.h"
 #include "DeviceProfiles/DeviceProfileManager.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Texture2DDynamic)
 
 /*-----------------------------------------------------------------------------
@@ -187,10 +191,10 @@ UTexture2DDynamic* UTexture2DDynamic::Create(int32 InSizeX, int32 InSizeY, const
 			// Disable compression
 			NewTexture->CompressionSettings		= TC_Default;
 #if WITH_EDITORONLY_DATA
-			NewTexture->CompressionNone			= true;
-			NewTexture->MipGenSettings			= TMGS_NoMipmaps;
-			NewTexture->CompressionNoAlpha		= true;
-			NewTexture->DeferCompression		= false;
+			NewTexture->GetPartial<FTextureBuildData>().CompressionNone			= true;
+			NewTexture->GetPartial<FTextureBuildData>().MipGenSettings			= TMGS_NoMipmaps;
+			NewTexture->GetPartial<FTextureBuildData>().CompressionNoAlpha		= true;
+			NewTexture->GetPartial<FTextureBuildData>().DeferCompression		= false;
 #endif // #if WITH_EDITORONLY_DATA
 			if ( InCreateInfo.bIsResolveTarget )
 			{

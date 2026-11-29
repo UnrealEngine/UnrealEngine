@@ -18,6 +18,10 @@
 #include "LandscapeSplinesComponent.h"
 #include "LandscapeSplineControlPoint.h"
 #include "LandscapePrivate.h"
+
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
 #if WITH_EDITOR
 #include "ScopedTransaction.h"
 #include "Raster.h"
@@ -181,7 +185,7 @@ private:
 
 	bool Initialize(ULandscapeLayerInfoObject* InLayerInfo, int32 InLandscapeMinX, int32 InLandscapeMinY)
 	{
-		FTextureSource& TextureSource = InLayerInfo->GetSplineFalloffModulationTexture()->Source;
+		FTextureSource& TextureSource = InLayerInfo->GetSplineFalloffModulationTexture()->GetPartial<FTextureBuildData>().Source;
 		if (!TextureSource.IsValid() || !TextureSource.GetMipImage(Image, /*MipIndex = */0))
 		{
 			UE_LOGF(LogLandscape, Error, "Invalid source data for spline falloff modulation texture (%ls) of layer %ls. Alpha modulation will be disabled.",

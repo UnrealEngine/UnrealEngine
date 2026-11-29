@@ -14,6 +14,7 @@
 #include "UObject/Package.h"
 #include "VT/VirtualTextureAdapter.h"
 #include "VT/VirtualTextureBuildSettings.h"
+#include "RenderCooker/TextureBuildData.h"
 
 namespace UE::MeshPaintingGpu
 {
@@ -334,7 +335,7 @@ namespace UE::MeshPaintingGpu
 			const bool bInUseByStroke = Preview.WorkingTexture->UseCount > 0;
 
 			// The paint texture changed behind the session's back: an undo, a paste, another tool.
-			if (!bInUseByStroke && (Preview.WorkingTexture->bStale || PaintTexture->Source.GetId() != Preview.WorkingTexture->SourceId))
+			if (!bInUseByStroke && (Preview.WorkingTexture->bStale || PaintTexture->GetPartial<FTextureBuildData>().Source.GetId() != Preview.WorkingTexture->SourceId))
 			{
 				if (FGpuWorkingTexture* Refreshed = GpuSession.AcquireWorkingTexture(PaintTexture))
 				{

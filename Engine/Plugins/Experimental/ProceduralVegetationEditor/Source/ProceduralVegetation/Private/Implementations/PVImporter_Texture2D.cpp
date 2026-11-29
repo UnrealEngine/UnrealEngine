@@ -22,6 +22,7 @@
 #include "SpatialAlgo/PCGMarchingSquares.h"
 #include "CompGeom/Delaunay2.h"
 #include "Selections/MeshConnectedComponents.h"
+#include "RenderCooker/TextureBuildData.h"
 
 namespace PV::Texture2DImport::Internal
 {
@@ -62,7 +63,7 @@ namespace PV::Texture2DImport::Internal
 	)
 	{
 #if WITH_EDITOR
-		FTextureSource& InTextureSource = InTexture2D.Source;
+		FTextureSource& InTextureSource = InTexture2D.GetPartial<FTextureBuildData>().Source;
 		if (!InTextureSource.IsValid())
 		{
 			return false;

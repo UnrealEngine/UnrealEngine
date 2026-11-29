@@ -30,6 +30,7 @@
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "UObject/Package.h"
+#include "RenderCooker/TextureBuildData.h"
 
 namespace
 {
@@ -180,12 +181,12 @@ namespace
 		// (runtime mip chain) is regenerated from Source on PostEditChange and on
 		// load, so without Source the saved asset would deserialize as a blank
 		// 1x1 fallback.
-		Tex->Source.Init(Width, Height, /*NumSlices=*/1, /*NumMips=*/1,
+		Tex->GetPartial<FTextureBuildData>().Source.Init(Width, Height, /*NumSlices=*/1, /*NumMips=*/1,
 		                 ETextureSourceFormat::TSF_BGRA8, Raw.GetData());
 		Tex->SRGB = true;
 		Tex->Filter = TextureFilter::TF_Default;
 		Tex->LODGroup = TEXTUREGROUP_UI;
-		Tex->MipGenSettings = TMGS_NoMipmaps;
+		Tex->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
 		// TC_EditorIcon = BGRA8 uncompressed, honors sRGB. Cutouts feed image-gen
 		// conditioning where alpha quality matters; DXT/BC compression would mush
 		// the matte edges that the generator keys off.

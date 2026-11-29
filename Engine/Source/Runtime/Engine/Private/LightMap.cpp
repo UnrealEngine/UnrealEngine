@@ -33,6 +33,10 @@
 #include "Engine/InstancedStaticMesh.h"
 #include "Templates/Greater.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #define VISUALIZE_PACKING 0
 
 DEFINE_LOG_CATEGORY_STATIC(LogLightMap, Log, All);
@@ -169,8 +173,8 @@ static void DumpLightmapSizeOnDisk()
 	{
 		ULightMapTexture2D* Lightmap = *It;
 		UE_LOGF(LogLightMap,Log,"%f,%d,%f,%ls",
-			Lightmap->Source.GetSizeOnDisk() / 1024.0f,
-			Lightmap->Source.IsSourceCompressed(),
+			Lightmap->GetPartial<FTextureBuildData>().Source.GetSizeOnDisk() / 1024.0f,
+			Lightmap->GetPartial<FTextureBuildData>().Source.IsSourceCompressed(),
 			Lightmap->CalcTextureMemorySizeEnum(TMC_AllMips) / 1024.0f,
 			*Lightmap->GetPathName()
 			);
@@ -765,7 +769,7 @@ void FLightMapPendingTexture::PostEncode()
 		
 		PostEncode(Texture);
 
-		GNumLightmapTotalTexels += Texture->Source.GetSizeX() * Texture->Source.GetSizeY();
+		GNumLightmapTotalTexels += Texture->GetPartial<FTextureBuildData>().Source.GetSizeX() * Texture->GetPartial<FTextureBuildData>().Source.GetSizeY();
 		GNumLightmapTextures++;
 
 
@@ -795,7 +799,7 @@ void FLightMapPendingTexture::PostEncode()
 			const uint32 Index = VirtualTexture->GetLayerForType(ELightMapVirtualTextureType::ShadowMask);
 
 			// Update VT shadow map format now, since it will change based on number of valid shadow channels
-			VirtualTexture->LayerSettings[Index].Format = ShadowMapTexture->Source.GetFormat();
+			VirtualTexture->LayerSettings[Index].Format = ShadowMapTexture->GetPartial<FTextureBuildData>().Source.GetFormat();
 		}
 
 		VirtualTexture->BuildLightmapData(true);
@@ -1440,7 +1444,7 @@ bool FLightMapPendingTexture::NeedsStaticShadowTexture() const
 
 void FLightMapPendingTexture::EncodeSkyOcclusionTexture(UTexture* Texture, uint32 LayerIndex, const FColor& TextureColor)
 {
-	const int32 NumMips = Texture->Source.GetNumMips();
+	const int32 NumMips = Texture->GetPartial<FTextureBuildData>().Source.GetNumMips();
 	check(NumMips > 0);
 
 	FTextureFormatSettings FormatSettings;
@@ -1449,15 +1453,15 @@ void FLightMapPendingTexture::EncodeSkyOcclusionTexture(UTexture* Texture, uint3
 	FormatSettings.CompressionNone = !GCompressLightmaps;
 	Texture->SetLayerFormatSettings(LayerIndex, FormatSettings);
 
-	int32 TextureSizeX = Texture->Source.GetSizeX();
-	int32 TextureSizeY = Texture->Source.GetSizeY();
+	int32 TextureSizeX = Texture->GetPartial<FTextureBuildData>().Source.GetSizeX();
+	int32 TextureSizeY = Texture->GetPartial<FTextureBuildData>().Source.GetSizeY();
 
 	// Lock all mip levels.
 	FColor* MipData[MAX_TEXTURE_MIP_COUNT] = { 0 };
 	int8* MipCoverageData[MAX_TEXTURE_MIP_COUNT] = { 0 };
 	for (int32 MipIndex = 0; MipIndex < NumMips; ++MipIndex)
 	{
-		MipData[MipIndex] = (FColor*)Texture->Source.LockMip(0, LayerIndex, MipIndex);
+		MipData[MipIndex] = (FColor*)Texture->GetPartial<FTextureBuildData>().Source.LockMip(0, LayerIndex, MipIndex);
 
 		const int32 MipSizeX = FMath::Max(1, TextureSizeX >> MipIndex);
 		const int32 MipSizeY = FMath::Max(1, TextureSizeY >> MipIndex);
@@ -1511,14 +1515,14 @@ void FLightMapPendingTexture::EncodeSkyOcclusionTexture(UTexture* Texture, uint3
 	// Unlock all mip levels.
 	for (int32 MipIndex = 0; MipIndex < NumMips; ++MipIndex)
 	{
-		Texture->Source.UnlockMip(0, LayerIndex, MipIndex);
+		Texture->GetPartial<FTextureBuildData>().Source.UnlockMip(0, LayerIndex, MipIndex);
 		FMemory::Free(MipCoverageData[MipIndex]);
 	}
 }
 
 void FLightMapPendingTexture::EncodeAOMaskTexture(UTexture* Texture, uint32 LayerIndex, const FColor& TextureColor)
 {
-	const int32 NumMips = Texture->Source.GetNumMips();
+	const int32 NumMips = Texture->GetPartial<FTextureBuildData>().Source.GetNumMips();
 	check(NumMips > 0);
 
 	FTextureFormatSettings FormatSettings;
@@ -1528,15 +1532,15 @@ void FLightMapPendingTexture::EncodeAOMaskTexture(UTexture* Texture, uint32 Laye
 	FormatSettings.CompressionSettings = TC_Alpha; // BC4
 	Texture->SetLayerFormatSettings(LayerIndex, FormatSettings);
 
-	int32 TextureSizeX = Texture->Source.GetSizeX();
-	int32 TextureSizeY = Texture->Source.GetSizeY();
+	int32 TextureSizeX = Texture->GetPartial<FTextureBuildData>().Source.GetSizeX();
+	int32 TextureSizeY = Texture->GetPartial<FTextureBuildData>().Source.GetSizeY();
 
 	// Lock all mip levels.
 	uint8* MipData[MAX_TEXTURE_MIP_COUNT] = { 0 };
 	int8* MipCoverageData[MAX_TEXTURE_MIP_COUNT] = { 0 };
 	for (int32 MipIndex = 0; MipIndex < NumMips; ++MipIndex)
 	{
-		MipData[MipIndex] = (uint8*)Texture->Source.LockMip(0, LayerIndex, MipIndex);
+		MipData[MipIndex] = (uint8*)Texture->GetPartial<FTextureBuildData>().Source.LockMip(0, LayerIndex, MipIndex);
 
 		const int32 MipSizeX = FMath::Max(1, TextureSizeX >> MipIndex);
 		const int32 MipSizeY = FMath::Max(1, TextureSizeY >> MipIndex);
@@ -1587,14 +1591,14 @@ void FLightMapPendingTexture::EncodeAOMaskTexture(UTexture* Texture, uint32 Laye
 	// Unlock all mip levels.
 	for (int32 MipIndex = 0; MipIndex < NumMips; ++MipIndex)
 	{
-		Texture->Source.UnlockMip(0, LayerIndex, MipIndex);
+		Texture->GetPartial<FTextureBuildData>().Source.UnlockMip(0, LayerIndex, MipIndex);
 		FMemory::Free(MipCoverageData[MipIndex]);
 	}
 }
 
 void FLightMapPendingTexture::EncodeShadowMapTexture(const TArray<TArray<FFourDistanceFieldSamples>>& MipData, UTexture* Texture, uint32 LayerIndex)
 {
-	const int32 NumMips = Texture->Source.GetNumMips();
+	const int32 NumMips = Texture->GetPartial<FTextureBuildData>().Source.GetNumMips();
 	check(NumMips > 0);
 	check(NumMips == MipData.Num());
 
@@ -1603,16 +1607,16 @@ void FLightMapPendingTexture::EncodeShadowMapTexture(const TArray<TArray<FFourDi
 	FormatSettings.CompressionNone = true;
 	Texture->SetLayerFormatSettings(LayerIndex, FormatSettings);
 
-	const ETextureSourceFormat SourceFormat = Texture->Source.GetFormat(LayerIndex);
+	const ETextureSourceFormat SourceFormat = Texture->GetPartial<FTextureBuildData>().Source.GetFormat(LayerIndex);
 	check(SourceFormat == TSF_G8 || SourceFormat == TSF_BGRA8);
 
-	const int32 TextureSizeX = Texture->Source.GetSizeX();
-	const int32 TextureSizeY = Texture->Source.GetSizeY();
+	const int32 TextureSizeX = Texture->GetPartial<FTextureBuildData>().Source.GetSizeX();
+	const int32 TextureSizeY = Texture->GetPartial<FTextureBuildData>().Source.GetSizeY();
 
 	// Copy the mip-map data into the UShadowMapTexture2D's mip-map array.
 	for (int32 MipIndex = 0; MipIndex < MipData.Num(); MipIndex++)
 	{
-		uint8* DestMipData = (uint8*)Texture->Source.LockMip(0, LayerIndex, MipIndex);
+		uint8* DestMipData = (uint8*)Texture->GetPartial<FTextureBuildData>().Source.LockMip(0, LayerIndex, MipIndex);
 		uint32 MipSizeX = FMath::Max<uint32>(1, GetSizeX() >> MipIndex);
 		uint32 MipSizeY = FMath::Max<uint32>(1, GetSizeY() >> MipIndex);
 
@@ -1633,13 +1637,13 @@ void FLightMapPendingTexture::EncodeShadowMapTexture(const TArray<TArray<FFourDi
 			}
 		}
 
-		Texture->Source.UnlockMip(0, LayerIndex, MipIndex);
+		Texture->GetPartial<FTextureBuildData>().Source.UnlockMip(0, LayerIndex, MipIndex);
 	}
 }
 
 void FLightMapPendingTexture::EncodeCoefficientTexture(int32 CoefficientIndex, UTexture* Texture, uint32 LayerIndex, const FColor& TextureColor, bool bEncodeVirtualTexture)
 {
-	const int32 NumMips = Texture->Source.GetNumMips();
+	const int32 NumMips = Texture->GetPartial<FTextureBuildData>().Source.GetNumMips();
 	check(NumMips > 0);
 
 	FTextureFormatSettings FormatSettings;
@@ -1653,8 +1657,8 @@ void FLightMapPendingTexture::EncodeCoefficientTexture(int32 CoefficientIndex, U
 		Texture->SetLayerFormatSettings(LayerIndex + 1, FormatSettings);
 	}
 
-	const int32 TextureSizeX = Texture->Source.GetSizeX();
-	const int32 TextureSizeY = Texture->Source.GetSizeY();
+	const int32 TextureSizeX = Texture->GetPartial<FTextureBuildData>().Source.GetSizeX();
+	const int32 TextureSizeY = Texture->GetPartial<FTextureBuildData>().Source.GetSizeY();
 
 	// Lock all mip levels.
 	FColor* MipData0[MAX_TEXTURE_MIP_COUNT] = { 0 };
@@ -1668,13 +1672,13 @@ void FLightMapPendingTexture::EncodeCoefficientTexture(int32 CoefficientIndex, U
 			const int32 MipSizeX = FMath::Max(1, TextureSizeX >> MipIndex);
 			const int32 MipSizeY = FMath::Max(1, TextureSizeY >> MipIndex);
 
-			MipData0[MipIndex] = (FColor*)Texture->Source.LockMip(0, LayerIndex, MipIndex);
+			MipData0[MipIndex] = (FColor*)Texture->GetPartial<FTextureBuildData>().Source.LockMip(0, LayerIndex, MipIndex);
 			MipCoverageData0[MipIndex] = (int8*)FMemory::Malloc(MipSizeX * MipSizeY);
 
 			if (bEncodeVirtualTexture)
 			{
 				// 2 coefficients are stored on adjacent VT layers
-				MipData1[MipIndex] = (FColor*)Texture->Source.LockMip(0, LayerIndex + 1, MipIndex);
+				MipData1[MipIndex] = (FColor*)Texture->GetPartial<FTextureBuildData>().Source.LockMip(0, LayerIndex + 1, MipIndex);
 				MipCoverageData1[MipIndex] = (int8*)FMemory::Malloc(MipSizeX * MipSizeY);
 			}
 			else
@@ -1823,11 +1827,11 @@ void FLightMapPendingTexture::EncodeCoefficientTexture(int32 CoefficientIndex, U
 	// Unlock all mip levels.
 	for (int32 MipIndex = 0; MipIndex < NumMips; ++MipIndex)
 	{
-		Texture->Source.UnlockMip(0, LayerIndex, MipIndex);
+		Texture->GetPartial<FTextureBuildData>().Source.UnlockMip(0, LayerIndex, MipIndex);
 		FMemory::Free(MipCoverageData0[MipIndex]);
 		if (bEncodeVirtualTexture)
 		{
-			Texture->Source.UnlockMip(0, LayerIndex + 1, MipIndex);
+			Texture->GetPartial<FTextureBuildData>().Source.UnlockMip(0, LayerIndex + 1, MipIndex);
 			FMemory::Free(MipCoverageData1[MipIndex]);
 		}
 	}
@@ -1863,8 +1867,8 @@ void FLightMapPendingTexture::StartEncoding(const FStaticLightingBuildContext* L
 	if (SkyOcclusionTexture != nullptr)
 	{
 		auto Texture = SkyOcclusionTexture;
-		Texture->Source.Init2DWithMipChain(GetSizeX(), GetSizeY(), SkyOcclusionFormat);
-		Texture->MipGenSettings = TMGS_LeaveExistingMips;
+		Texture->GetPartial<FTextureBuildData>().Source.Init2DWithMipChain(GetSizeX(), GetSizeY(), SkyOcclusionFormat);
+		Texture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_LeaveExistingMips;
 		Texture->Filter	= GUseBilinearLightmaps ? TF_Default : TF_Nearest;
 		Texture->LODGroup = TEXTUREGROUP_Lightmap;
 		Texture->LightmapFlags = ELightMapFlags( LightmapFlags );
@@ -1874,8 +1878,8 @@ void FLightMapPendingTexture::StartEncoding(const FStaticLightingBuildContext* L
 	if (AOMaterialMaskTexture != nullptr)
 	{
 		auto Texture = AOMaterialMaskTexture;
-		Texture->Source.Init2DWithMipChain(GetSizeX(), GetSizeY(), AOMaskFormat);
-		Texture->MipGenSettings = TMGS_LeaveExistingMips;
+		Texture->GetPartial<FTextureBuildData>().Source.Init2DWithMipChain(GetSizeX(), GetSizeY(), AOMaskFormat);
+		Texture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_LeaveExistingMips;
 		Texture->Filter	= GUseBilinearLightmaps ? TF_Default : TF_Nearest;
 		Texture->LODGroup = TEXTUREGROUP_Lightmap;
 		Texture->LightmapFlags = ELightMapFlags( LightmapFlags );
@@ -1890,8 +1894,8 @@ void FLightMapPendingTexture::StartEncoding(const FStaticLightingBuildContext* L
 		// TODO - Unify these?  Currently the values match
 		ShadowMapTexture->ShadowmapFlags = EShadowMapFlags(LightmapFlags);
 
-		ShadowMapTexture->Source.Init2DWithMipChain(GetSizeX(), GetSizeY(), ShadowMapFormat);
-		ShadowMapTexture->MipGenSettings = TMGS_LeaveExistingMips;
+		ShadowMapTexture->GetPartial<FTextureBuildData>().Source.Init2DWithMipChain(GetSizeX(), GetSizeY(), ShadowMapFormat);
+		ShadowMapTexture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_LeaveExistingMips;
 
 		EncodeShadowMapTexture(ShadowMipData, ShadowMapTexture, 0u);
 	}
@@ -1905,8 +1909,8 @@ void FLightMapPendingTexture::StartEncoding(const FStaticLightingBuildContext* L
 			continue;
 		}
 
-		Texture->Source.Init2DWithMipChain(GetSizeX(), GetSizeY() * 2, BaseFormat);	// Top/bottom atlased
-		Texture->MipGenSettings = TMGS_LeaveExistingMips;
+		Texture->GetPartial<FTextureBuildData>().Source.Init2DWithMipChain(GetSizeX(), GetSizeY() * 2, BaseFormat);	// Top/bottom atlased
+		Texture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_LeaveExistingMips;
 		Texture->Filter	= GUseBilinearLightmaps ? TF_Default : TF_Nearest;
 		Texture->LODGroup = TEXTUREGROUP_Lightmap;
 		Texture->LightmapFlags = ELightMapFlags( LightmapFlags );
@@ -1949,21 +1953,21 @@ void FLightMapPendingTexture::StartEncoding(const FStaticLightingBuildContext* L
 				LayerFormat[ShadowMaskLayer] = CoefficientIndex < LQ_LIGHTMAP_COEF_INDEX ? ShadowMapFormat : TSF_G8;
 			}
 
-			VirtualTexture->Source.InitLayered2DWithMipChain(GetSizeX(), GetSizeY(), NumVirtualTextureLayers[CoefficientIndex], LayerFormat.GetData());
-			VirtualTexture->MipGenSettings = TMGS_LeaveExistingMips;
+			VirtualTexture->GetPartial<FTextureBuildData>().Source.InitLayered2DWithMipChain(GetSizeX(), GetSizeY(), NumVirtualTextureLayers[CoefficientIndex], LayerFormat.GetData());
+			VirtualTexture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_LeaveExistingMips;
 			VirtualTexture->SRGB = 0;
 			VirtualTexture->Filter = GUseBilinearLightmaps ? TF_Default : TF_Nearest;
 			VirtualTexture->LODGroup = TEXTUREGROUP_Lightmap;
-			VirtualTexture->CompressionNoAlpha = false;
-			VirtualTexture->CompressionNone = !GCompressLightmaps;
-			VirtualTexture->LossyCompressionAmount = CVarVTEnableLossyCompressLightmaps.GetValueOnAnyThread() ? TLCA_Default : TLCA_None;
+			VirtualTexture->GetPartial<FTextureBuildData>().CompressionNoAlpha = false;
+			VirtualTexture->GetPartial<FTextureBuildData>().CompressionNone = !GCompressLightmaps;
+			VirtualTexture->GetPartial<FTextureBuildData>().LossyCompressionAmount = CVarVTEnableLossyCompressLightmaps.GetValueOnAnyThread() ? TLCA_Default : TLCA_None;
 
 			// VirtualTexture->OodleTextureSdkVersion will be set to latest by default constructor
 			//  dynamic/generated textures use latest OodleTextureSdkVersion
 
 			FTextureFormatSettings DefaultFormatSettings;
 			VirtualTexture->GetDefaultFormatSettings(DefaultFormatSettings);
-			VirtualTexture->LayerFormatSettings.Init(DefaultFormatSettings, NumVirtualTextureLayers[CoefficientIndex]);
+			VirtualTexture->GetPartial<FTextureBuildData>().LayerFormatSettings.Init(DefaultFormatSettings, NumVirtualTextureLayers[CoefficientIndex]);
 
 			EncodeCoefficientTexture(CoefficientIndex, VirtualTexture, 0u, TextureColor, true);
 

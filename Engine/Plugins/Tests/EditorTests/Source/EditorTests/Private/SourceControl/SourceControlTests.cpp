@@ -22,6 +22,7 @@
 #include "PackageTools.h"
 
 #include "Tests/SourceControlAutomationCommon.h"
+#include "RenderCooker/TextureBuildData.h"
 
 static void GetProviders(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutTestCommands)
 {
@@ -531,7 +532,7 @@ bool FEditTextureLatentCommand::Update()
 	{
 		UTexture2D* Texture = FindObject<UTexture2D>(Package, TEXT("SourceControlTest"));
 		check(Texture);
-		Texture->AdjustBrightness = FMath::FRand();
+		Texture->GetPartial<FTextureBuildData>().AdjustBrightness = FMath::FRand();
 		Package->SetDirtyFlag(true);
 		FSavePackageArgs SaveArgs;
 		SaveArgs.TopLevelFlags = RF_Standalone;

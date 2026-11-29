@@ -16,6 +16,7 @@
 #include "Factories/MaterialInstanceConstantFactoryNew.h"
 
 #include "TextureResource.h"
+#include "RenderCooker/TextureBuildData.h"
 
 
 
@@ -95,8 +96,8 @@ namespace
 		Texture->Filter = SourceTexture->Filter;
 		Texture->LODBias = SourceTexture->LODBias;
 
-		Texture->MipGenSettings = SourceTexture->MipGenSettings;
-		Texture->CompressionNone = SourceTexture->CompressionNone;
+		Texture->GetPartial<FTextureBuildData>().MipGenSettings = SourceTexture->GetPartial<FTextureBuildData>().MipGenSettings;
+		Texture->GetPartial<FTextureBuildData>().CompressionNone = SourceTexture->GetPartial<FTextureBuildData>().CompressionNone;
 
 		Texture->LODGroup = SourceTexture->LODGroup;
 		Texture->AddressX = SourceTexture->AddressX;
@@ -108,7 +109,7 @@ namespace
 UTexture2D* FUnrealBakeHelpers::BakeHelper_CreateAssetTexture(UTexture2D* SourceTexture, const UTexture* OrgTex,
 																TMap<UObject*, UObject*>* ReplacementMap, FResourceBakingData& InOutPackageData)
 {
-	const bool bIsMutableTexture = !SourceTexture->Source.IsValid();
+	const bool bIsMutableTexture = !SourceTexture->GetPartial<FTextureBuildData>().Source.IsValid();
 	if (!bIsMutableTexture)
 	{
 		return Cast<UTexture2D>(BakeHelper_DuplicateAsset(SourceTexture, ReplacementMap,false, InOutPackageData));
@@ -168,7 +169,7 @@ UTexture2D* FUnrealBakeHelpers::BakeHelper_CreateAssetTexture(UTexture2D* Source
 		return DupTex;
 	}
 	
-	DupTex->Source.Init(SourceTextureSizeX, SourceTextureSizeY, 1, 1, PixelFormat);
+	DupTex->GetPartial<FTextureBuildData>().Source.Init(SourceTextureSizeX, SourceTextureSizeY, 1, 1, PixelFormat);
 
 	// Create a mutable image from the platform data.
 	UE::Mutable::Private::EImageFormat MutableFormat = UnrealToMutablePixelFormat(SourceTexture->GetPlatformData()->PixelFormat, SourceTexture->HasAlphaChannel());
@@ -203,14 +204,14 @@ UTexture2D* FUnrealBakeHelpers::BakeHelper_CreateAssetTexture(UTexture2D* Source
 	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage> UncompressedImage = ImOp.ImagePixelFormat(Quality, PlatformImage.Get(), UncompressedMutableFormat);
 
 	// Copy the decompressed data to the texture source data
-	int32 SourceDataSize = DupTex->Source.CalcMipSize(MipIndex);
+	int32 SourceDataSize = DupTex->GetPartial<FTextureBuildData>().Source.CalcMipSize(MipIndex);
 
 	TArrayView<uint8> UncompressedView = UncompressedImage->DataStorage.GetLOD(0);
 	
 	// If this doesn't match, more cases have to be added to the switch above.
 	check(UncompressedView.Num() == SourceDataSize);
 
-	uint8* Dest = DupTex->Source.LockMip(MipIndex);
+	uint8* Dest = DupTex->GetPartial<FTextureBuildData>().Source.LockMip(MipIndex);
 	check(Dest);
 	FMemory::Memcpy(Dest, UncompressedView.GetData(), SourceDataSize);
 
@@ -228,7 +229,7 @@ UTexture2D* FUnrealBakeHelpers::BakeHelper_CreateAssetTexture(UTexture2D* Source
 	}
 
 	Dest = nullptr;
-	DupTex->Source.UnlockMip(MipIndex);
+	DupTex->GetPartial<FTextureBuildData>().Source.UnlockMip(MipIndex);
 
 	bool bNeeds_TC_Grayscale = PixelFormat == TSF_G8 || PixelFormat == TSF_G16;
 	bool bDoNotCompress = SourceTexturePixelFormat == PF_R8G8B8A8;
@@ -252,7 +253,7 @@ UTexture2D* FUnrealBakeHelpers::BakeHelper_CreateAssetTexture(UTexture2D* Source
 		{
 			// In this case keep the RGBA format instead of compressing to DXT
 			Settings.CompressionNone = true;
-			DupTex->CompressionNone = true;
+			DupTex->GetPartial<FTextureBuildData>().CompressionNone = true;
 		}
 
 		if (bIsNormalMap)

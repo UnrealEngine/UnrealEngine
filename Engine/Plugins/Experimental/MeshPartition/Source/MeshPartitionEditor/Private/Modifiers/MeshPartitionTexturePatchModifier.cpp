@@ -28,6 +28,7 @@
 
 #include <bit>
 #include <limits>
+#include "RenderCooker/TextureBuildData.h"
 
 #define ENABLE_VECTOR_INTRINSICS 1
 
@@ -150,8 +151,8 @@ void FReadTextureAdapter::ReadTextures(const UTexturePatchEntry& Channel)
 	{
 		// instead of hashing the actual contents of the ScalarField, we will just use the texture source's already-computed hash
 		// this includes unused channel data, but that's unlikely to be a big issue
-		TextureAsset.Source.UseHashAsGuid();
-		return TextureAsset.Source.GetId();
+		TextureAsset.GetPartial<FTextureBuildData>().Source.UseHashAsGuid();
+		return TextureAsset.GetPartial<FTextureBuildData>().Source.GetId();
 	};
 
 	if (IsTextureAssetValid(Channel.TextureAsset))
@@ -2143,7 +2144,7 @@ void UTexturePatchModifier::GatherDependencies(MeshPartition::IDependencyInterfa
 			Dependencies += Entry.TextureChannelIndex;
 
 			// double-check the scalar field is in sync with the texture asset
-			ensure(FieldData.GetScalarFieldHash() == (Entry.TextureAsset ? Entry.TextureAsset->Source.GetId() : FGuid()));
+			ensure(FieldData.GetScalarFieldHash() == (Entry.TextureAsset ? Entry.TextureAsset->GetPartial<FTextureBuildData>().Source.GetId() : FGuid()));
 
 			// use the value curve if it is present
 			if (Entry.bUseValueCurve && Entry.ValueCurve)
@@ -2166,7 +2167,7 @@ void UTexturePatchModifier::GatherDependencies(MeshPartition::IDependencyInterfa
 				break;
 			case MeshPartition::ETexturePatchAlphaMode::ThisAlphaChannel:
 				// double-check the alpha field is in sync with the texture asset
-				ensure(FieldData.GetAlphaFieldHash() == (Entry.TextureAsset ? Entry.TextureAsset->Source.GetId() : FGuid()));
+				ensure(FieldData.GetAlphaFieldHash() == (Entry.TextureAsset ? Entry.TextureAsset->GetPartial<FTextureBuildData>().Source.GetId() : FGuid()));
 				if (FieldData.GetAlphaField())
 				{
 					Dependencies += FieldData.GetAlphaFieldHash();
@@ -2176,7 +2177,7 @@ void UTexturePatchModifier::GatherDependencies(MeshPartition::IDependencyInterfa
 			case MeshPartition::ETexturePatchAlphaMode::OtherAlphaChannel:
 				Dependencies.AddPackageDependency(Entry.AlphaTextureAsset);
 				// double-check the alpha field is in sync with the texture asset
-				ensure(FieldData.GetAlphaFieldHash() == (Entry.AlphaTextureAsset ? Entry.AlphaTextureAsset->Source.GetId() : FGuid()));
+				ensure(FieldData.GetAlphaFieldHash() == (Entry.AlphaTextureAsset ? Entry.AlphaTextureAsset->GetPartial<FTextureBuildData>().Source.GetId() : FGuid()));
 				if (FieldData.GetAlphaField())
 				{
 					Dependencies += FieldData.GetAlphaFieldHash();

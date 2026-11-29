@@ -60,6 +60,10 @@
 #include "Sampling/MeshPropertyMapEvaluator.h"
 #include "VT/MeshPaintVirtualTexture.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MeshPaintModeHelpers)
 
 DEFINE_LOG_CATEGORY_STATIC(LogMeshPaintModeHelpers, Log, All);
@@ -216,7 +220,7 @@ void UMeshPaintModeSubsystem::ImportVertexColorsFromTexture(UMeshComponent* Mesh
 		const FString FileName = Filenames[0];
 		UTexture2D* ColorTexture = ImportObject<UTexture2D>(GEngine, NAME_None, RF_Public, *FileName, nullptr, nullptr, TEXT("NOMIPMAPS=1 NOCOMPRESSION=1"));
 
-		if (ColorTexture && ColorTexture->Source.GetFormat() == TSF_BGRA8)
+		if (ColorTexture && ColorTexture->GetPartial<FTextureBuildData>().Source.GetFormat() == TSF_BGRA8)
 		{
 			// Have a valid texture, now need user to specify options for importing
 			TSharedRef<SWindow> Window = SNew(SWindow)
@@ -281,7 +285,7 @@ void UMeshPaintModeSubsystem::ImportVertexColorsFromTexture(UMeshComponent* Mesh
 		{
 			// Unable to import file
 		}
-		else if (ColorTexture && ColorTexture->Source.GetFormat() != TSF_BGRA8)
+		else if (ColorTexture && ColorTexture->GetPartial<FTextureBuildData>().Source.GetFormat() != TSF_BGRA8)
 		{
 			// Able to import file but incorrect format
 		}
@@ -398,14 +402,14 @@ void UMeshPaintModeSubsystem::ImportMeshPaintTextureFromVertexColors(UMeshCompon
 		ExistingAsset->SetFlags(RF_Transactional);
 		ExistingAsset->Modify();
 		ExistingAsset->PreEditChange(nullptr);
-		ExistingAsset->Source.Init(ConvertedImage);
+		ExistingAsset->GetPartial<FTextureBuildData>().Source.Init(ConvertedImage);
 		ExistingAsset->PostEditChange();
 	}
 	else
 	{
 		// Update the component owned texture.
 		UMeshPaintVirtualTexture* NewTexture = NewObject<UMeshPaintVirtualTexture>(StaticMeshComponent);
-		NewTexture->Source.Init(ConvertedImage);
+		NewTexture->GetPartial<FTextureBuildData>().Source.Init(ConvertedImage);
 		NewTexture->UpdateResource();
 
 		StaticMeshComponent->Modify();
@@ -421,7 +425,7 @@ void UMeshPaintModeSubsystem::ImportVertexColorsToSkeletalMesh(USkeletalMesh* Sk
 	// Extract color data from texture
 	// todo: better to use GetMipImage rather than GetMipData
 	TArray64<uint8> SrcMipData;
-	verify( Texture->Source.GetMipData(SrcMipData, 0) );
+	verify( Texture->GetPartial<FTextureBuildData>().Source.GetMipData(SrcMipData, 0) );
 	const uint8* MipData = SrcMipData.GetData();
 
 	TUniquePtr< FSkinnedMeshComponentRecreateRenderStateContext > RecreateRenderStateContext;
@@ -548,7 +552,7 @@ void UMeshPaintModeSubsystem::ImportVertexColorsToStaticMesh(UStaticMesh* Static
 	// Extract color data from texture
 	// todo: better to use GetMipImage rather than GetMipData
 	TArray64<uint8> SrcMipData;
-	verify( Texture->Source.GetMipData(SrcMipData, 0) );
+	verify( Texture->GetPartial<FTextureBuildData>().Source.GetMipData(SrcMipData, 0) );
 	const uint8* MipData = SrcMipData.GetData();
 
 	TUniquePtr< FStaticMeshComponentRecreateRenderStateContext > RecreateRenderStateContext = MakeUnique<FStaticMeshComponentRecreateRenderStateContext>(StaticMesh);
@@ -594,7 +598,7 @@ void UMeshPaintModeSubsystem::ImportVertexColorsToStaticMeshComponent(UStaticMes
 	// Extract color data from texture
 	// todo: better to use GetMipImage rather than GetMipData
 	TArray64<uint8> SrcMipData;
-	verify( Texture->Source.GetMipData(SrcMipData, 0) );
+	verify( Texture->GetPartial<FTextureBuildData>().Source.GetMipData(SrcMipData, 0) );
 	const uint8* MipData = SrcMipData.GetData();
 
 	TUniquePtr< FComponentReregisterContext > ComponentReregisterContext;
@@ -971,7 +975,7 @@ bool UMeshPaintModeSubsystem::CanFixTextureColors(const TArray<UMeshComponent*>&
 			{
 				if (StaticMeshComponent->CanMeshPaintTextureColors())
 				{
-					if (StaticMeshComponent->GetMeshPaintTextureResolution() != Texture->Source.GetSizeX())
+					if (StaticMeshComponent->GetMeshPaintTextureResolution() != Texture->GetPartial<FTextureBuildData>().Source.GetSizeX())
 					{
 						return true;
 					}
@@ -991,16 +995,16 @@ void UMeshPaintModeSubsystem::FixTextureColors(const TArray<UMeshComponent*>& Co
 			if (UTexture* Texture = StaticMeshComponent->GetMeshPaintTexture())
 			{
 				int32 TextureResolution = StaticMeshComponent->GetMeshPaintTextureResolution();
-				if (TextureResolution != Texture->Source.GetSizeX())
+				if (TextureResolution != Texture->GetPartial<FTextureBuildData>().Source.GetSizeX())
 				{
 					FImage Image;
-					if (Texture->Source.GetMipImage(Image, 0))
+					if (Texture->GetPartial<FTextureBuildData>().Source.GetMipImage(Image, 0))
 					{
 						FImage ResizedImage(TextureResolution, TextureResolution, Image.NumSlices, Image.Format, Image.GammaSpace);
 						FImageCore::ResizeImage(Image, ResizedImage);
 
 						Texture->Modify();
-						Texture->Source.Init(ResizedImage);
+						Texture->GetPartial<FTextureBuildData>().Source.Init(ResizedImage);
 						Texture->PostEditChange();
 					}
 				}

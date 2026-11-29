@@ -23,6 +23,10 @@
 #include "RenderCaptureInterface.h"
 
 #if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
+#if WITH_EDITORONLY_DATA
 #include "DerivedDataRequestOwner.h"
 #endif
 
@@ -60,13 +64,13 @@ void FGroomTextureBuilder::AllocateFollicleTextureResources(UTexture2D* Out, con
 	Out->PreEditChange(nullptr);
 #endif
 
+#if WITH_EDITORONLY_DATA
 	FTextureFormatSettings FormatSettings;
 	FormatSettings.CompressionNone = true;
 	FormatSettings.CompressionSettings = TC_Masks;
 	FormatSettings.SRGB = false;
 
-#if WITH_EDITORONLY_DATA
-	Out->Source.Init(Resolution.X, Resolution.Y, 1, MipCount, ETextureSourceFormat::TSF_BGRA8, nullptr);
+	Out->GetPartial<FTextureBuildData>().Source.Init(Resolution.X, Resolution.Y, 1, MipCount, ETextureSourceFormat::TSF_BGRA8, nullptr);
 #endif // #if WITH_EDITORONLY_DATA
 	Out->LODGroup = TEXTUREGROUP_EffectsNotFiltered; // Mipmap filtering, no compression
 #if WITH_EDITORONLY_DATA
@@ -267,7 +271,7 @@ static void InternalBuildFollicleTexture_CPU(const TArray<FFollicleInfo>& InInfo
 	const FIntPoint Resolution(OutTexture->GetSizeX(), OutTexture->GetSizeY());
 	check(OutTexture->GetSizeX() == OutTexture->GetSizeY());
 
-	uint8* OutData = OutTexture->Source.LockMip(0);
+	uint8* OutData = OutTexture->GetPartial<FTextureBuildData>().Source.LockMip(0);
 	FMemory::Memzero(OutData, Resolution.X * Resolution.Y * sizeof(uint32));
 	FPixel* Pixels = (FPixel*)OutData;
 	for (const FFollicleInfo& Info : InInfos)
@@ -298,8 +302,8 @@ static void InternalBuildFollicleTexture_CPU(const TArray<FFollicleInfo>& InInfo
 			++GroupIndex;
 		}
 	}
-	OutTexture->Source.UnlockMip(0);
-	OutTexture->DeferCompression = true; // This forces reloading data when the asset is saved
+	OutTexture->GetPartial<FTextureBuildData>().Source.UnlockMip(0);
+	OutTexture->GetPartial<FTextureBuildData>().DeferCompression = true; // This forces reloading data when the asset is saved
 	OutTexture->MarkPackageDirty();
 #endif // #if WITH_EDITORONLY_DATA
 }
@@ -639,12 +643,12 @@ static void InternalAllocateStrandsTexture(UTexture2D* Out, const FIntPoint& Res
 	Out->PreEditChange(nullptr);
 #endif
 
+#if WITH_EDITORONLY_DATA
 	FTextureFormatSettings FormatSettings;
 	FormatSettings.SRGB = false;
 	FormatSettings.CompressionNone = true;
 	FormatSettings.CompressionSettings = TC_Masks;
-#if WITH_EDITORONLY_DATA
-	Out->Source.Init(Resolution.X, Resolution.Y, 1, MipCount, SourceFormat, nullptr);
+	Out->GetPartial<FTextureBuildData>().Source.Init(Resolution.X, Resolution.Y, 1, MipCount, SourceFormat, nullptr);
 	Out->SetLayerFormatSettings(0, FormatSettings);
 #endif // #if WITH_EDITORONLY_DATA
 
@@ -1286,10 +1290,10 @@ static void CopyReadbackToTexture(TUniquePtr<FRHIGPUTextureReadback>& In, UTextu
 {
 #if WITH_EDITORONLY_DATA
 	uint32 BytePerPixels = 0;
-	uint32 Width = Out->Source.GetSizeX();
-	uint32 Height = Out->Source.GetSizeY();
+	uint32 Width = Out->GetPartial<FTextureBuildData>().Source.GetSizeX();
+	uint32 Height = Out->GetPartial<FTextureBuildData>().Source.GetSizeY();
 
-	ETextureSourceFormat SrcFormat = Out->Source.GetFormat();
+	ETextureSourceFormat SrcFormat = Out->GetPartial<FTextureBuildData>().Source.GetFormat();
 	switch (SrcFormat)
 	{
 	case TSF_BGRA8:
@@ -1301,10 +1305,10 @@ static void CopyReadbackToTexture(TUniquePtr<FRHIGPUTextureReadback>& In, UTextu
 	int32 RowPitchInPixels = 0;
 	void* LockedData = In->Lock(RowPitchInPixels); // This forces a GPU stall
 	uint8* InDataRGBA8 = (uint8*)LockedData;
-	Out->Source.Init(Width, Height, 1, 1, SrcFormat, InDataRGBA8);
+	Out->GetPartial<FTextureBuildData>().Source.Init(Width, Height, 1, 1, SrcFormat, InDataRGBA8);
 	In->Unlock();
 
-	Out->DeferCompression = true; // This forces reloading data when the asset is saved
+	Out->GetPartial<FTextureBuildData>().DeferCompression = true; // This forces reloading data when the asset is saved
 	Out->MarkPackageDirty();
 #endif // WITH_EDITORONLY_DATA
 }

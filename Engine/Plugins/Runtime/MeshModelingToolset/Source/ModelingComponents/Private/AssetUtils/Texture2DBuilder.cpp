@@ -3,6 +3,10 @@
 #include "AssetUtils/Texture2DBuilder.h"
 #include "TextureResource.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 using namespace UE::Geometry;
 
 
@@ -98,7 +102,7 @@ bool FTexture2DBuilder::InitializeAndReplaceExistingTexture(UTexture2D* Existing
 		NewTexture->CompressionSettings = SourceTexture->CompressionSettings;
 		NewTexture->LODGroup = SourceTexture->LODGroup;
 #if WITH_EDITOR
-		NewTexture->MipGenSettings = SourceTexture->MipGenSettings;
+		NewTexture->GetPartial<FTextureBuildData>().MipGenSettings = SourceTexture->GetPartial<FTextureBuildData>().MipGenSettings;
 #endif
 		NewTexture->UpdateResource();
 
@@ -264,20 +268,20 @@ void FTexture2DBuilder::UpdateSourceData()
 	{
 		const FColor* SourceMipData = (bIsEditable) ? CurrentMipData :
 			reinterpret_cast<const FColor*>(RawTexture2D->GetPlatformData()->Mips[0].BulkData.Lock(LOCK_READ_ONLY));
-		RawTexture2D->Source.Init2DWithMipChain(Dimensions.GetWidth(), Dimensions.GetHeight(), TSF_BGRA8);
-		uint8* DestData = RawTexture2D->Source.LockMip(0);
+		RawTexture2D->GetPartial<FTextureBuildData>().Source.Init2DWithMipChain(Dimensions.GetWidth(), Dimensions.GetHeight(), TSF_BGRA8);
+		uint8* DestData = RawTexture2D->GetPartial<FTextureBuildData>().Source.LockMip(0);
 		FMemory::Memcpy(DestData, SourceMipData, Dimensions.GetWidth() * Dimensions.GetHeight() * 4 * sizeof(uint8));
 	}
 	else
 	{
 		const FFloat16Color* SourceMipData = (bIsEditable) ? CurrentMipDataFloat16 :
 			reinterpret_cast<const FFloat16Color*>(RawTexture2D->GetPlatformData()->Mips[0].BulkData.Lock(LOCK_READ_ONLY));
-		RawTexture2D->Source.Init2DWithMipChain(Dimensions.GetWidth(), Dimensions.GetHeight(), TSF_RGBA16F);
-		uint8* DestData = RawTexture2D->Source.LockMip(0);
+		RawTexture2D->GetPartial<FTextureBuildData>().Source.Init2DWithMipChain(Dimensions.GetWidth(), Dimensions.GetHeight(), TSF_RGBA16F);
+		uint8* DestData = RawTexture2D->GetPartial<FTextureBuildData>().Source.LockMip(0);
 		FMemory::Memcpy((void*)DestData, (void*)SourceMipData, Dimensions.GetWidth() * Dimensions.GetHeight() * sizeof(FFloat16Color));
 	}
 
-	RawTexture2D->Source.UnlockMip(0);
+	RawTexture2D->GetPartial<FTextureBuildData>().Source.UnlockMip(0);
 	if (bIsEditable == false)
 	{
 		RawTexture2D->GetPlatformData()->Mips[0].BulkData.Unlock();
@@ -423,12 +427,12 @@ bool FTexture2DBuilder::CopyImageToSourceData(const TImageBuilder<FVector4f>& So
 		ensure(false);		// not currently supported
 	}
 
-	RawTexture2D->Source.Init2DWithMipChain(Dimensions.GetWidth(), Dimensions.GetHeight(), SourceDataFormat);
+	RawTexture2D->GetPartial<FTextureBuildData>().Source.Init2DWithMipChain(Dimensions.GetWidth(), Dimensions.GetHeight(), SourceDataFormat);
 
 	const int64 Num = Dimensions.Num();
 	if (SourceDataFormat == TSF_BGRA8)
 	{
-		FColor* DestData = reinterpret_cast<FColor*>(RawTexture2D->Source.LockMip(0));
+		FColor* DestData = reinterpret_cast<FColor*>(RawTexture2D->GetPartial<FTextureBuildData>().Source.LockMip(0));
 		for (int64 i = 0; i < Num; ++i)
 		{
 			FVector4f Pixel = SourceImage.GetPixel(i);
@@ -438,7 +442,7 @@ bool FTexture2DBuilder::CopyImageToSourceData(const TImageBuilder<FVector4f>& So
 	}
 	else if (SourceDataFormat == TSF_RGBA16F)
 	{
-		FFloat16Color* DestData = reinterpret_cast<FFloat16Color*>(RawTexture2D->Source.LockMip(0));
+		FFloat16Color* DestData = reinterpret_cast<FFloat16Color*>(RawTexture2D->GetPartial<FTextureBuildData>().Source.LockMip(0));
 		for (int64 i = 0; i < Num; ++i)
 		{
 			FVector4f Pixel = SourceImage.GetPixel(i);
@@ -447,7 +451,7 @@ bool FTexture2DBuilder::CopyImageToSourceData(const TImageBuilder<FVector4f>& So
 		}
 	}
 
-	RawTexture2D->Source.UnlockMip(0);
+	RawTexture2D->GetPartial<FTextureBuildData>().Source.UnlockMip(0);
 #endif
 	return false;
 }

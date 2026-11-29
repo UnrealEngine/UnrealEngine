@@ -9,6 +9,10 @@
 #include "Sampling/MeshCurvatureMapEvaluator.h"
 #include "Sampling/MeshHeightMapEvaluator.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BakeMeshAttributeTool)
 
 using namespace UE::Geometry;
@@ -315,7 +319,7 @@ int UBakeMeshAttributeTool::SelectColorTextureToBake(const TArray<UTexture*>& Te
 
 #if WITH_EDITORONLY_DATA
 			// Texture has multiple channels
-			ETextureSourceFormat Format = Tex->Source.GetFormat();
+			ETextureSourceFormat Format = Tex->GetPartial<FTextureBuildData>().Source.GetFormat();
 			if (Format == TSF_BGRA8 || Format == TSF_BGRE8 || Format == TSF_RGBA16 || Format == TSF_RGBA16F || Format == TSF_RGBA32F)
 			{
 				++TextureVotes[TextureIndex];

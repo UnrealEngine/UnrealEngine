@@ -38,6 +38,7 @@
 
 #include "Utils/PVAttributes.h"
 #include "Utils/PVDynamicMeshVertexAttribute.h"
+#include "RenderCooker/TextureBuildData.h"
 
 namespace PV::MeshBuilder::Internal
 {
@@ -4540,7 +4541,7 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 static bool IsDisplacementTextureValid(const TObjectPtr<UTexture2D>& Texture)
 {
 #if WITH_EDITOR
-	return Texture && Texture->Source.IsValid();
+	return Texture && Texture->GetPartial<FTextureBuildData>().Source.IsValid();
 #else
 	return false;
 #endif
@@ -4615,8 +4616,8 @@ void FPVMeshBuilder::GetLocalDynamicMeshData(FManagedArrayCollection& Collection
 		&& MeshBuilderParams.Displacement.Strength > 0.0f)
 	{
 #if WITH_EDITOR
-		DisplacementWidth = MeshBuilderParams.Displacement.Texture->Source.GetSizeX();
-		DisplacementHeight = MeshBuilderParams.Displacement.Texture->Source.GetSizeY();
+		DisplacementWidth = MeshBuilderParams.Displacement.Texture->GetPartial<FTextureBuildData>().Source.GetSizeX();
+		DisplacementHeight = MeshBuilderParams.Displacement.Texture->GetPartial<FTextureBuildData>().Source.GetSizeY();
 #endif
 		if (MeshBuilderParams.Displacement.Texture->SRGB)
 		{
@@ -4696,7 +4697,7 @@ bool FPVMeshBuilder::ExtractDisplacementData(const TObjectPtr<UTexture2D>& Textu
 		return false;
 	}
 
-	FTextureSource& Source = Texture->Source;
+	FTextureSource& Source = Texture->GetPartial<FTextureBuildData>().Source;
 	if (!Source.IsValid())
 	{
 		OutError = FString::Printf(TEXT("ExtractDisplacementData: No source data found on texture %s."), *Texture->GetName());

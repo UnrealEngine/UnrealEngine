@@ -10,6 +10,7 @@
 #include "RenderUtils.h"
 #include "ImageCoreUtils.h"
 #include "ImageUtils.h"
+#include "RenderCooker/TextureBuildData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EditorTextureMapFunctions)
 
@@ -134,11 +135,11 @@ FGeometryScriptChannelPackResult UGeometryScriptLibrary_EditorTextureMapFunction
 
 		if (OutputSourceFormat == TSF_Invalid)
 		{
-			OutputSourceFormat = Texture->Source.GetFormat();
+			OutputSourceFormat = Texture->GetPartial<FTextureBuildData>().Source.GetFormat();
 		}
 		else
 		{
-			OutputSourceFormat = FImageCoreUtils::GetCommonSourceFormat(OutputSourceFormat, Texture->Source.GetFormat());
+			OutputSourceFormat = FImageCoreUtils::GetCommonSourceFormat(OutputSourceFormat, Texture->GetPartial<FTextureBuildData>().Source.GetFormat());
 		}
 
 		// Verify input textures have the requested channel
@@ -534,8 +535,8 @@ FGeometryScriptChannelPackResult UGeometryScriptLibrary_EditorTextureMapFunction
 
 	{
 		Result.Output->SRGB = bOutputSRGB;
-		Result.Output->CompressionNone = true;
-		Result.Output->MipGenSettings = TMGS_NoMipmaps;
+		Result.Output->GetPartial<FTextureBuildData>().CompressionNone = true;
+		Result.Output->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
 		Result.Output->CompressionSettings = TC_Default;
 
 		const int32 SizeX = Dimensions.GetWidth();
@@ -553,73 +554,73 @@ FGeometryScriptChannelPackResult UGeometryScriptLibrary_EditorTextureMapFunction
 		case ERawImageFormat::G8:
 			{
 				const uint8* SourceMipData = reinterpret_cast<const uint8*>(RawMipData);
-				Result.Output->Source.Init2DWithMipChain(SizeX, SizeY, TSF_G8);
-				uint8* DestData = Result.Output->Source.LockMip(0);
+				Result.Output->GetPartial<FTextureBuildData>().Source.Init2DWithMipChain(SizeX, SizeY, TSF_G8);
+				uint8* DestData = Result.Output->GetPartial<FTextureBuildData>().Source.LockMip(0);
 				FMemory::Memcpy(DestData, SourceMipData, SizeX * SizeY * sizeof(uint8)); // TODO If it's gray, should this be multiplied by 3?
 			} break;
 
 		case ERawImageFormat::G16:
 			{
 				const uint16* SourceMipData = reinterpret_cast<const uint16*>(RawMipData);
-				Result.Output->Source.Init2DWithMipChain(SizeX, SizeY, TSF_G16);
-				uint8* DestData = Result.Output->Source.LockMip(0);
+				Result.Output->GetPartial<FTextureBuildData>().Source.Init2DWithMipChain(SizeX, SizeY, TSF_G16);
+				uint8* DestData = Result.Output->GetPartial<FTextureBuildData>().Source.LockMip(0);
 				FMemory::Memcpy(DestData, SourceMipData, SizeX * SizeY * sizeof(uint16)); // TODO If it's gray, should this be multiplied by 3?
 			} break;
 
 		case ERawImageFormat::BGRA8:
 			{
 				const FColor* SourceMipData = reinterpret_cast<const FColor*>(RawMipData);
-				Result.Output->Source.Init2DWithMipChain(SizeX, SizeY, TSF_BGRA8);
-				uint8* DestData = Result.Output->Source.LockMip(0);
-				FMemory::Memcpy(DestData, SourceMipData, Result.Output->Source.CalcMipSize(0));
+				Result.Output->GetPartial<FTextureBuildData>().Source.Init2DWithMipChain(SizeX, SizeY, TSF_BGRA8);
+				uint8* DestData = Result.Output->GetPartial<FTextureBuildData>().Source.LockMip(0);
+				FMemory::Memcpy(DestData, SourceMipData, Result.Output->GetPartial<FTextureBuildData>().Source.CalcMipSize(0));
 			} break;
 
 		case ERawImageFormat::BGRE8:
 			{
 				const FColor* SourceMipData = reinterpret_cast<const FColor*>(RawMipData);
-				Result.Output->Source.Init2DWithMipChain(SizeX, SizeY, TSF_BGRE8);
-				uint8* DestData = Result.Output->Source.LockMip(0);
-				FMemory::Memcpy(DestData, SourceMipData, Result.Output->Source.CalcMipSize(0));
+				Result.Output->GetPartial<FTextureBuildData>().Source.Init2DWithMipChain(SizeX, SizeY, TSF_BGRE8);
+				uint8* DestData = Result.Output->GetPartial<FTextureBuildData>().Source.LockMip(0);
+				FMemory::Memcpy(DestData, SourceMipData, Result.Output->GetPartial<FTextureBuildData>().Source.CalcMipSize(0));
 			} break;
 
 		case ERawImageFormat::RGBA16:
 			{
 				const uint16* SourceMipData = reinterpret_cast<const uint16*>(RawMipData);
-				Result.Output->Source.Init2DWithMipChain(SizeX, SizeY, TSF_RGBA16);
-				uint8* DestData = Result.Output->Source.LockMip(0);
-				FMemory::Memcpy(DestData, SourceMipData, Result.Output->Source.CalcMipSize(0));
+				Result.Output->GetPartial<FTextureBuildData>().Source.Init2DWithMipChain(SizeX, SizeY, TSF_RGBA16);
+				uint8* DestData = Result.Output->GetPartial<FTextureBuildData>().Source.LockMip(0);
+				FMemory::Memcpy(DestData, SourceMipData, Result.Output->GetPartial<FTextureBuildData>().Source.CalcMipSize(0));
 			} break;
 
 		case ERawImageFormat::RGBA16F:
 			{
 				const FFloat16* SourceMipData = reinterpret_cast<const FFloat16*>(RawMipData);
-				Result.Output->Source.Init2DWithMipChain(SizeX, SizeY, TSF_RGBA16F);
-				uint8* DestData = Result.Output->Source.LockMip(0);
-				FMemory::Memcpy(DestData, SourceMipData, Result.Output->Source.CalcMipSize(0));
+				Result.Output->GetPartial<FTextureBuildData>().Source.Init2DWithMipChain(SizeX, SizeY, TSF_RGBA16F);
+				uint8* DestData = Result.Output->GetPartial<FTextureBuildData>().Source.LockMip(0);
+				FMemory::Memcpy(DestData, SourceMipData, Result.Output->GetPartial<FTextureBuildData>().Source.CalcMipSize(0));
 			} break;
 
 		case ERawImageFormat::RGBA32F:
 			{
 				const FLinearColor* SourceMipData = reinterpret_cast<const FLinearColor*>(RawMipData);
-				Result.Output->Source.Init2DWithMipChain(SizeX, SizeY, TSF_RGBA32F);
-				uint8* DestData = Result.Output->Source.LockMip(0);
-				FMemory::Memcpy(DestData, SourceMipData, Result.Output->Source.CalcMipSize(0));
+				Result.Output->GetPartial<FTextureBuildData>().Source.Init2DWithMipChain(SizeX, SizeY, TSF_RGBA32F);
+				uint8* DestData = Result.Output->GetPartial<FTextureBuildData>().Source.LockMip(0);
+				FMemory::Memcpy(DestData, SourceMipData, Result.Output->GetPartial<FTextureBuildData>().Source.CalcMipSize(0));
 			} break;
 
 		case ERawImageFormat::R16F:
 			{
 				const FFloat16* SourceMipData = reinterpret_cast<const FFloat16*>(RawMipData);
-				Result.Output->Source.Init2DWithMipChain(SizeX, SizeY, TSF_R16F);
-				uint8* DestData = Result.Output->Source.LockMip(0);
-				FMemory::Memcpy(DestData, SourceMipData, Result.Output->Source.CalcMipSize(0));
+				Result.Output->GetPartial<FTextureBuildData>().Source.Init2DWithMipChain(SizeX, SizeY, TSF_R16F);
+				uint8* DestData = Result.Output->GetPartial<FTextureBuildData>().Source.LockMip(0);
+				FMemory::Memcpy(DestData, SourceMipData, Result.Output->GetPartial<FTextureBuildData>().Source.CalcMipSize(0));
 			} break;
 
 		case ERawImageFormat::R32F:
 			{
 				const float* SourceMipData = reinterpret_cast<const float*>(RawMipData);
-				Result.Output->Source.Init2DWithMipChain(SizeX, SizeY, TSF_R32F);
-				uint8* DestData = Result.Output->Source.LockMip(0);
-				FMemory::Memcpy(DestData, SourceMipData, Result.Output->Source.CalcMipSize(0));
+				Result.Output->GetPartial<FTextureBuildData>().Source.Init2DWithMipChain(SizeX, SizeY, TSF_R32F);
+				uint8* DestData = Result.Output->GetPartial<FTextureBuildData>().Source.LockMip(0);
+				FMemory::Memcpy(DestData, SourceMipData, Result.Output->GetPartial<FTextureBuildData>().Source.CalcMipSize(0));
 			} break;
 
 		default:
@@ -628,7 +629,7 @@ FGeometryScriptChannelPackResult UGeometryScriptLibrary_EditorTextureMapFunction
 			} break;
 		}
 
-		Result.Output->Source.UnlockMip(0);
+		Result.Output->GetPartial<FTextureBuildData>().Source.UnlockMip(0);
 		Result.Output->GetPlatformData()->Mips[0].BulkData.Unlock();
 		Result.Output->UpdateResource();
 	}

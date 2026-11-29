@@ -29,6 +29,10 @@
 #include "RHIStaticStates.h"
 #include "TextureResource.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 namespace UE::MeshPaintingGpu
 {
 	/** The loop over dabs runs per texel, so a call with more dabs is split into several passes. */
@@ -871,7 +875,7 @@ namespace UE::MeshPaintingGpu
 
 			// Something else wrote the texture during the stroke. The paint is merged into the new content, but the tiles the
 			// stroke didn't touch still hold the old content on the GPU.
-			const bool bSourceChangedDuringStroke = PaintTexture->Source.GetId() != WorkingTexture.SourceId;
+			const bool bSourceChangedDuringStroke = PaintTexture->GetPartial<FTextureBuildData>().Source.GetId() != WorkingTexture.SourceId;
 
 			// Whatever goes wrong below, the working texture no longer matches the source.
 			WorkingTexture.bStale = true;
@@ -914,7 +918,7 @@ namespace UE::MeshPaintingGpu
 
 			PaintTexture->SetFlags(RF_Transactional);
 			PaintTexture->PreEditChange(nullptr);
-			PaintTexture->Source.Init(FImageView(EncodedImage));
+			PaintTexture->GetPartial<FTextureBuildData>().Source.Init(FImageView(EncodedImage));
 			if (UTexture2D* Texture2D = Cast<UTexture2D>(PaintTexture))
 			{
 				Texture2D->bHasBeenPaintedInEditor = true;
@@ -934,7 +938,7 @@ namespace UE::MeshPaintingGpu
 				RectTexels.Append(&CommittedTexels[(int64)Y * Width + DirtyRect.Min.X], DirtyRect.Width());
 			}
 			Session.UploadRect(WorkingTexture, DirtyRect, RectTexels);
-			WorkingTexture.SourceId = PaintTexture->Source.GetId();
+			WorkingTexture.SourceId = PaintTexture->GetPartial<FTextureBuildData>().Source.GetId();
 			WorkingTexture.bStale = bSourceChangedDuringStroke;
 		}
 

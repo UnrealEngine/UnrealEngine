@@ -6,6 +6,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/Texture.h"
+#include "Engine/TextureSourceBlock.h"
 #include "Memory/SharedBuffer.h"
 
 #define UE_API INTERCHANGEIMPORT_API

@@ -19,6 +19,7 @@
 #include "Engine/Texture2D.h"
 
 #include "UObject/ObjectPtr.h"
+#include "RenderCooker/TextureBuildData.h"
 
 namespace UE::Dataflow::Private
 {
@@ -78,7 +79,7 @@ namespace UE::Dataflow::Private
 #endif
 
 #if WITH_EDITORONLY_DATA
-				NewTexture->Source.Init(ConvertedImage);
+				NewTexture->GetPartial<FTextureBuildData>().Source.Init(ConvertedImage);
 #endif
 				NewTexture->UpdateResource();
 

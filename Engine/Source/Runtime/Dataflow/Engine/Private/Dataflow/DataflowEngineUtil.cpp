@@ -12,6 +12,10 @@
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "ImageCore.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 namespace UE::Dataflow
 {
 
@@ -453,10 +457,10 @@ namespace UE::Dataflow
 				return true;
 			}
 #if WITH_EDITORONLY_DATA
-			if (InTexture.Source.IsValid())
+			if (InTexture.GetPartial<FTextureBuildData>().Source.IsValid())
 			{
 				FImage MipImage;
-				if (InTexture.Source.GetMipImage(MipImage, 0))
+				if (InTexture.GetPartial<FTextureBuildData>().Source.GetMipImage(MipImage, 0))
 				{
 					MipImage.CopyTo(OutImage, ERawImageFormat::RGBA32F, EGammaSpace::Linear);
 					return true;

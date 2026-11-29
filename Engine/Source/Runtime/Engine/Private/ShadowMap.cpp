@@ -18,6 +18,10 @@
 #include "GameFramework/WorldSettings.h"
 #include "Templates/Greater.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #if WITH_EDITOR
 
 	#include "Modules/ModuleManager.h"
@@ -326,20 +330,20 @@ void FShadowMapPendingTexture::StartEncoding(const FStaticLightingBuildContext* 
 		TArray< TArray<FFourDistanceFieldSamples> > MipData;
 		const int32 NumChannelsUsed = FShadowMap2D::EncodeSingleTexture(LightingContext, *this, Texture, MipData);
 
-		Texture->Source.Init2DWithMipChain(GetSizeX(), GetSizeY(), NumChannelsUsed == 1 ? TSF_G8 : TSF_BGRA8);
-		Texture->MipGenSettings = TMGS_LeaveExistingMips;
+		Texture->GetPartial<FTextureBuildData>().Source.Init2DWithMipChain(GetSizeX(), GetSizeY(), NumChannelsUsed == 1 ? TSF_G8 : TSF_BGRA8);
+		Texture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_LeaveExistingMips;
 
 		// Uncompressed G8 or BGRA8 platform data :
 		Texture->CompressionSettings = NumChannelsUsed == 1 ? TC_Grayscale : TC_Default;
-		Texture->CompressionNone = true;
+		Texture->GetPartial<FTextureBuildData>().CompressionNone = true;
 		
 		// outer MipLock
-		FTextureSource::FMipLock Mip0Lock(FTextureSource::ELockState::ReadWrite,&Texture->Source,0);
+		FTextureSource::FMipLock Mip0Lock(FTextureSource::ELockState::ReadWrite,&Texture->GetPartial<FTextureBuildData>().Source,0);
 
 		// Copy the mip-map data into the UShadowMapTexture2D's mip-map array.
 		for(int32 MipIndex = 0;MipIndex < MipData.Num();MipIndex++)
 		{
-			uint8* DestMipData = (uint8*)Texture->Source.LockMip(MipIndex);
+			uint8* DestMipData = (uint8*)Texture->GetPartial<FTextureBuildData>().Source.LockMip(MipIndex);
 			uint32 MipSizeX = FMath::Max<uint32>(1, GetSizeX() >> MipIndex);
 			uint32 MipSizeY = FMath::Max<uint32>(1, GetSizeY() >> MipIndex);
 
@@ -361,7 +365,7 @@ void FShadowMapPendingTexture::StartEncoding(const FStaticLightingBuildContext* 
 				}
 			}
 
-			Texture->Source.UnlockMip(MipIndex);
+			Texture->GetPartial<FTextureBuildData>().Source.UnlockMip(MipIndex);
 		}
 	}
 

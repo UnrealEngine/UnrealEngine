@@ -10,6 +10,7 @@
 #include "Components/SplineComponent.h"
 #include "Curves/CurveFloat.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "RenderCooker/TextureBuildData.h"
 
 namespace UE::MeshPartition
 {
@@ -164,11 +165,11 @@ void FDependencyHash::operator+=(const UStaticMesh& InMesh)
 
 void FDependencyHash::operator+=(const UTexture& InTexture)
 {
-	if (InTexture.Source.IsValid())
+	if (InTexture.GetPartial<FTextureBuildData>().Source.IsValid())
 	{
 		// we use source ID as a fast alternative to hashing the texture contents
 		// const_cast<UTexture*>(&InTexture)->Source.UseHashAsGuid();		// TODO: do we do this to ensure we're getting a proper hash?  break const..
-		FGuid SourceId = InTexture.Source.GetId();
+		FGuid SourceId = InTexture.GetPartial<FTextureBuildData>().Source.GetId();
 		HashArchive << SourceId;
 	}
 	else

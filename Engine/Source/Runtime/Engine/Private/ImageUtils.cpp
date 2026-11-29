@@ -24,6 +24,10 @@ ImageUtils.cpp: Image utility functions.
 #include "DDSFile.h"
 #include "TextureResource.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #ifdef LoadImage // Seems like some windows include is leaking through (LoadImage define can be set to LoadImageW)
 #undef LoadImage
 #endif
@@ -164,7 +168,7 @@ bool FImageUtils::ExportTextureSourceToDDS(TArray64<uint8> & OutData, UTexture *
 {
 #if WITH_EDITORONLY_DATA	
 
-	const FTextureSource & Source = Texture->Source;
+	const FTextureSource & Source = Texture->GetPartial<FTextureBuildData>().Source;
 
 	if ( ! Source.IsValid() )
 	{
@@ -689,13 +693,13 @@ UTexture2D* FImageUtils::CreateTexture2D(int32 SrcWidth, int32 SrcHeight, const 
 	UTexture2D* Tex2D;
 
 	Tex2D = NewObject<UTexture2D>(Outer, FName(*Name), Flags);
-	Tex2D->Source.Init(SrcWidth, SrcHeight, /*NumSlices=*/ 1, /*NumMips=*/ 1, TSF_BGRA8);
+	Tex2D->GetPartial<FTextureBuildData>().Source.Init(SrcWidth, SrcHeight, /*NumSlices=*/ 1, /*NumMips=*/ 1, TSF_BGRA8);
 	
 	// if bUseAlpha is off, alpha is changed to 255
 	uint8 AlphaOr = InParams.bUseAlpha ? 0 : 0xFF;
 
 	// Create base mip for the texture we created.
-	uint8* MipData = Tex2D->Source.LockMip(0);
+	uint8* MipData = Tex2D->GetPartial<FTextureBuildData>().Source.LockMip(0);
 	for( int32 y=0; y<SrcHeight; y++ )
 	{
 		// when UseAlpha is true, this could/should just be a memcpy of the whole array
@@ -710,23 +714,23 @@ UTexture2D* FImageUtils::CreateTexture2D(int32 SrcWidth, int32 SrcHeight, const 
 			SrcPtr++;
 		}
 	}
-	Tex2D->Source.UnlockMip(0);
+	Tex2D->GetPartial<FTextureBuildData>().Source.UnlockMip(0);
 
 	// Set the Source Guid/Hash if specified
 	if (InParams.SourceGuidHash.IsValid())
 	{
-		Tex2D->Source.SetId(InParams.SourceGuidHash, true);
+		Tex2D->GetPartial<FTextureBuildData>().Source.SetId(InParams.SourceGuidHash, true);
 	}
 
 	// Set compression options.
 	Tex2D->SRGB = InParams.bSRGB;
 	Tex2D->CompressionSettings = InParams.CompressionSettings;
-	Tex2D->MipGenSettings = InParams.MipGenSettings;
+	Tex2D->GetPartial<FTextureBuildData>().MipGenSettings = InParams.MipGenSettings;
 	if( !InParams.bUseAlpha )
 	{
-		Tex2D->CompressionNoAlpha = true;
+		Tex2D->GetPartial<FTextureBuildData>().CompressionNoAlpha = true;
 	}
-	Tex2D->DeferCompression	= InParams.bDeferCompression;
+	Tex2D->GetPartial<FTextureBuildData>().DeferCompression	= InParams.bDeferCompression;
 	if (InParams.TextureGroup != TEXTUREGROUP_MAX)
 	{
 		Tex2D->LODGroup = InParams.TextureGroup;
@@ -771,7 +775,7 @@ UTexture * FImageUtils::CreateTexture(ETextureClass TextureClass, const FImageVi
 		return nullptr;
 	}
 	
-	Tex->Source.Init(Image);
+	Tex->GetPartial<FTextureBuildData>().Source.Init(Image);
 	
 	Tex->SetModernSettingsForNewOrChangedTexture();
 
@@ -1330,7 +1334,7 @@ bool FImageUtils::ExportTexture2DAsHDR(UTexture2D* Tex, FArchive& Ar)
 bool FImageUtils::GetTexture2DSourceImage(UTexture2D* Texture, FImage & OutImage)
 {
 #if WITH_EDITORONLY_DATA	
-	return Texture->Source.GetMipImage(OutImage,0);
+	return Texture->GetPartial<FTextureBuildData>().Source.GetMipImage(OutImage,0);
 #else
 
 	UE_LOGF(LogImageUtils,Warning,"GetTexture2DSourceImage from PlatformData not implemented yet");

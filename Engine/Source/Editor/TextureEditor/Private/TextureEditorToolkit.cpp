@@ -61,6 +61,7 @@
 #include "TextureCompressorModule.h"
 #include "TextureBuildUtilities.h"
 #include "TextureFormatManager.h"
+#include "RenderCooker/TextureBuildData.h"
 
 #define LOCTEXT_NAMESPACE "FTextureEditorToolkit"
 
@@ -125,7 +126,7 @@ static EPixelFormatChannelFlags GetPixelFormatChannelFlagForButton(ETextureChann
 //	 after changing properties ; if false the PlatformData should be left as-is
 static bool CanRecompressTexture(UTexture * Texture)
 {
-	if ( ! Texture->Source.IsValid() )
+	if ( ! Texture->GetPartial<FTextureBuildData>().Source.IsValid() )
 	{
 		return false;
 	}
@@ -197,21 +198,21 @@ FTextureEditorToolkit::~FTextureEditorToolkit( )
 	// restore any temporary encoding settings we may have changed
 	Texture->bMarkAsEditorStreamingPool = false;
 
-	if ( Texture->DeferCompression || 
-		Texture->OverrideRunningPlatformName != NAME_None ||
+	if ( Texture->GetPartial<FTextureBuildData>().DeferCompression || 
+		Texture->GetPartial<FTextureBuildData>().OverrideRunningPlatformName != NAME_None ||
 		CustomEncoding->bUseCustomEncode )
 	{
 		Texture->BlockOnAnyAsyncBuild(); // PreEditChange , but don't mark as modified ; same as Modify(false)
 	
-		Texture->DeferCompression = false;
+		Texture->GetPartial<FTextureBuildData>().DeferCompression = false;
 
 		// we could leave OverrideRunningPlatformName set (like CompressFinal)
 		//	it will stay set for this Editor session, it is not serialized
 		// for now let's clear it for consistency's sake
-		Texture->OverrideRunningPlatformName = NAME_None;
+		Texture->GetPartial<FTextureBuildData>().OverrideRunningPlatformName = NAME_None;
 
 		CustomEncoding->bUseCustomEncode = false;
-		Texture->TextureEditorCustomEncoding = nullptr;
+		Texture->GetPartial<FTextureBuildData>().TextureEditorCustomEncoding = nullptr;
 	
 		// Texture->CompressFinal intentionally not changed
 		//	it will stay set for this Editor session, it is not serialized
@@ -282,7 +283,7 @@ void FTextureEditorToolkit::HandleAssetEditorClosed(UObject* InObject, IAssetEdi
 		// editor toolkit and that expects Texture->TextureEditorCustomEncoding to be cleared (see the check below)
 		// normally this happens in ~FTextureEditorToolkit() destructor, but if the same exact asset is used
 		// for Save As, then need to reset this weak pointer explicitly on editor toolkit closing.
-		InTexture->TextureEditorCustomEncoding.Reset();
+		InTexture->GetPartial<FTextureBuildData>().TextureEditorCustomEncoding.Reset();
 	}
 }
 
@@ -308,11 +309,11 @@ void FTextureEditorToolkit::InitTextureEditor( const EToolkitMode::Type Mode, co
 	check( CustomEncoding->bUseCustomEncode == false );
 
 	// OpenAssetEditor should ensure that we never have two toolkits open for the same asset!
-	check(Texture->TextureEditorCustomEncoding == nullptr);
+	check(Texture->GetPartial<FTextureBuildData>().TextureEditorCustomEncoding == nullptr);
 
 	// We save this as a separate object so that the engine can reference the type
 	// without needing the texture editor module.
-	Texture->TextureEditorCustomEncoding = CustomEncoding;
+	Texture->GetPartial<FTextureBuildData>().TextureEditorCustomEncoding = CustomEncoding;
 
 	// initialize view options
 	bIsRedChannel = true;
@@ -327,7 +328,7 @@ void FTextureEditorToolkit::InitTextureEditor( const EToolkitMode::Type Mode, co
 	switch (Texture->CompressionSettings)
 	{
 	default:
-		bIsAlphaChannel = !Texture->CompressionNoAlpha;
+		bIsAlphaChannel = !Texture->GetPartial<FTextureBuildData>().CompressionNoAlpha;
 		break;
 	case TC_Normalmap:
 	case TC_Grayscale:
@@ -429,7 +430,7 @@ void FTextureEditorToolkit::InitTextureEditor( const EToolkitMode::Type Mode, co
 	// for the current editor session, but since it's already getting built this is
 	// fine. This doesn't need the normal Modify() / PreEditChange/PostEditChange incantations
 	// because it's transient, and any async build was completed above.
-	Texture->CompressFinal = ( Texture->Source.IsValid() && ( Texture->Source.GetTotalTopMipPixelCount() <= (int64)4096*4096  ) );
+	Texture->GetPartial<FTextureBuildData>().CompressFinal = ( Texture->GetPartial<FTextureBuildData>().Source.IsValid() && ( Texture->GetPartial<FTextureBuildData>().Source.GetTotalTopMipPixelCount() <= (int64)4096*4096  ) );
 
 	PostTextureRecode();
 
@@ -753,8 +754,8 @@ void FTextureEditorToolkit::PopulateQuickInfo( )
 										FEncodedTextureExtendedData TextureExtendedData;
 										bool bHaveEncodedTextureDescription = BuildSettings.GetEncodedTextureDescriptionFromSourceMips(
 											&TextureDescription, TextureFormat, 
-											Texture->Source.GetSizeX(), Texture->Source.GetSizeY(), Texture->Source.GetNumSlices(),
-											Texture->Source.GetNumMips(), Formats->bHasTransparentAlpha);
+											Texture->GetPartial<FTextureBuildData>().Source.GetSizeX(), Texture->GetPartial<FTextureBuildData>().Source.GetSizeY(), Texture->GetPartial<FTextureBuildData>().Source.GetNumSlices(),
+											Texture->GetPartial<FTextureBuildData>().Source.GetNumMips(), Formats->bHasTransparentAlpha);
 
 										if (bHaveEncodedTextureDescription)
 										{
@@ -771,7 +772,7 @@ void FTextureEditorToolkit::PopulateQuickInfo( )
 												UDeviceProfileManager::Get().FindProfile(TargetPlatform->CookingDeviceProfileName())->GetTextureLODSettings();
 											int32 FirstMipToSerialize = LODSettings->CalculateLODBias(
 												TextureDescription.TopMipSizeX, TextureDescription.TopMipSizeY, Texture->GetMinTextureSize(), Texture->GetMaxTextureSize(),
-												Texture->LODGroup, Texture->LODBias, 0, Texture->MipGenSettings, false, Texture->IsStreamable());
+												Texture->LODGroup, Texture->LODBias, 0, Texture->GetPartial<FTextureBuildData>().MipGenSettings, false, Texture->IsStreamable());
 
 											int32 StrippedNumMips = TextureDescription.NumMips;
 											const int32 LastMip = FMath::Max(StrippedNumMips - 1, 0);
@@ -791,7 +792,7 @@ void FTextureEditorToolkit::PopulateQuickInfo( )
 												const int32 FirstMipWidth  = TextureDescription.GetMipWidth(FirstMipToSerialize);
 												const int32 FirstMipHeight = TextureDescription.GetMipHeight(FirstMipToSerialize);
 
-												OptionalMipCount = LODSettings->CalculateNumOptionalMips(Texture->LODGroup, FirstMipWidth, FirstMipHeight, StrippedNumMips, FirstInlineMip, Texture->MipGenSettings);
+												OptionalMipCount = LODSettings->CalculateNumOptionalMips(Texture->LODGroup, FirstMipWidth, FirstMipHeight, StrippedNumMips, FirstInlineMip, Texture->GetPartial<FTextureBuildData>().MipGenSettings);
 
 												// OptionalMips must be streaming mips.
 												check(OptionalMipCount <= FirstInlineMip);
@@ -977,13 +978,13 @@ void FTextureEditorToolkit::PopulateQuickInfo( )
 			} // end if encode speed supported
 		} // end if results metadata valid
 
-		if (Texture->Source.IsValid() &&
-			Texture->Source.HasLayerColorInfo())
+		if (Texture->GetPartial<FTextureBuildData>().Source.IsValid() &&
+			Texture->GetPartial<FTextureBuildData>().Source.HasLayerColorInfo())
 		{
 			// Make a 1x1 image with our min color to use for alpha detection.
 			
 			TArray<FTextureSourceLayerColorInfo> LayerColorInfo;
-			Texture->Source.GetLayerColorInfo(LayerColorInfo);
+			Texture->GetPartial<FTextureBuildData>().Source.GetLayerColorInfo(LayerColorInfo);
 
 			FImageView View(&LayerColorInfo[0].ColorMin, 1, 1);
 
@@ -996,7 +997,7 @@ void FTextureEditorToolkit::PopulateQuickInfo( )
 		{
 			SourceMipsAlphaDetectedText->SetText(FText::Format(NSLOCTEXT("TextureEditor", "QuickInfo_SourceAlphaDetected", "Source Alpha Detected: {0}"),
 				NSLOCTEXT("TextureEditor", "Unknown", "Unknown")));
-			DetectSourceAlphaButton->SetVisibility(Texture->Source.IsValid() ? EVisibility::Visible : EVisibility::Collapsed);
+			DetectSourceAlphaButton->SetVisibility(Texture->GetPartial<FTextureBuildData>().Source.IsValid() ? EVisibility::Visible : EVisibility::Collapsed);
 		}
 	} // end if valid platform data
 
@@ -1015,12 +1016,12 @@ void FTextureEditorToolkit::PopulateQuickInfo( )
 
 	// this is the size of just one block :
 	//	use GetLogicalSize for all blocks
-	const int32 ImportedWidth = Texture->Source.IsValid() ? Texture->Source.GetSizeX() : SurfaceWidth;
-	const int32 ImportedHeight = Texture->Source.IsValid() ? Texture->Source.GetSizeY() : SurfaceHeight;
-	const int32 ImportedDepth = Texture->Source.IsValid() ? (bIsVolume ? Texture->Source.GetNumSlices() : 0) : SurfaceDepth;
+	const int32 ImportedWidth = Texture->GetPartial<FTextureBuildData>().Source.IsValid() ? Texture->GetPartial<FTextureBuildData>().Source.GetSizeX() : SurfaceWidth;
+	const int32 ImportedHeight = Texture->GetPartial<FTextureBuildData>().Source.IsValid() ? Texture->GetPartial<FTextureBuildData>().Source.GetSizeY() : SurfaceHeight;
+	const int32 ImportedDepth = Texture->GetPartial<FTextureBuildData>().Source.IsValid() ? (bIsVolume ? Texture->GetPartial<FTextureBuildData>().Source.GetNumSlices() : 0) : SurfaceDepth;
 
-	const int32 ImportedNumBlocks = Texture->Source.GetNumBlocks();
-	const FIntPoint ImportedSizeInBlocks = Texture->Source.GetSizeInBlocks();
+	const int32 ImportedNumBlocks = Texture->GetPartial<FTextureBuildData>().Source.GetNumBlocks();
+	const FIntPoint ImportedSizeInBlocks = Texture->GetPartial<FTextureBuildData>().Source.GetSizeInBlocks();
 
 	const FStreamableRenderResourceState SRRState = Texture->GetStreamableResourceState();
 	const int32 ActualMipBias = SRRState.IsValid() ? (SRRState.ResidentFirstLODIdx() + SRRState.AssetLODBias) : Texture->GetCachedLODBias();
@@ -1045,7 +1046,7 @@ void FTextureEditorToolkit::PopulateQuickInfo( )
 	if (bIsCube)
 	{
 		InGameCubemapInfo = NSLOCTEXT("TextureEditor", "QuickInfo_PerCubeSide", "*6 (Cubemap)");
-		ImportedCubemapInfo = Texture->Source.IsLongLatCubemap() ? NSLOCTEXT("TextureEditor", "QuickInfo_LongLat", " (LongLat)") : InGameCubemapInfo;
+		ImportedCubemapInfo = Texture->GetPartial<FTextureBuildData>().Source.IsLongLatCubemap() ? NSLOCTEXT("TextureEditor", "QuickInfo_LongLat", " (LongLat)") : InGameCubemapInfo;
 		if (GetFace() >= 0)
 		{
 			DisplayedCubemapInfo = NSLOCTEXT("TextureEditor", "QuickInfo_CubemapFace", " (Cubemap face)");
@@ -2650,7 +2651,7 @@ EPixelFormat FTextureEditorToolkit::GetPixelFormat() const
 
 TOptional<int32> FTextureEditorToolkit::GetMaxLayer() const
 {
-	return FMath::Max(Texture->Source.GetNumLayers() - 1, 1);
+	return FMath::Max(Texture->GetPartial<FTextureBuildData>().Source.GetNumLayers() - 1, 1);
 }
 
 TOptional<int32> FTextureEditorToolkit::GetMaxSlice() const
@@ -2871,10 +2872,10 @@ void FTextureEditorToolkit::HandleCompressNowActionExecute( )
 
 	// turn off deferred compression and compress the texture
 
-	if (Texture->DeferCompression)
+	if (Texture->GetPartial<FTextureBuildData>().DeferCompression)
 	{
 		Texture->BlockOnAnyAsyncBuild(); // PreEditChange , but don't mark as modified ; same as Modify(false)
-		Texture->DeferCompression = false;
+		Texture->GetPartial<FTextureBuildData>().DeferCompression = false;
 		//Texture->Source.Compress(); // <- done in UTexture::PreSave
 		Texture->PostEditChange();
 
@@ -2887,7 +2888,7 @@ void FTextureEditorToolkit::HandleCompressNowActionExecute( )
 
 bool FTextureEditorToolkit::HandleCompressNowActionCanExecute( ) const
 {
-	return (Texture->DeferCompression != 0);
+	return (Texture->GetPartial<FTextureBuildData>().DeferCompression != 0);
 }
 
 
@@ -2953,7 +2954,7 @@ FReply FTextureEditorToolkit::HandleMipMapPlusButtonClicked()
 
 void FTextureEditorToolkit::HandleLayerEntryBoxChanged(int32 NewLayer)
 {
-	SpecifiedLayer = FMath::Clamp<int32>(NewLayer, 0, Texture->Source.GetNumLayers() - 1);
+	SpecifiedLayer = FMath::Clamp<int32>(NewLayer, 0, Texture->GetPartial<FTextureBuildData>().Source.GetNumLayers() - 1);
 	PopulateQuickInfo();
 }
 
@@ -2965,7 +2966,7 @@ TOptional<int32> FTextureEditorToolkit::HandleLayerEntryBoxValue() const
 
 bool FTextureEditorToolkit::HasLayers() const
 {
-	return Texture->Source.GetNumLayers() > 1;
+	return Texture->GetPartial<FTextureBuildData>().Source.GetNumLayers() > 1;
 }
 
 bool FTextureEditorToolkit::HasSlices() const
@@ -3789,11 +3790,11 @@ TSharedRef<SWidget> FTextureEditorToolkit::MakePlatformSelectorWidget()
 	}
 
 	TSharedPtr InitialSelection = AvailablePlatforms[0];
-	if (Texture->OverrideRunningPlatformName != NAME_None)
+	if (Texture->GetPartial<FTextureBuildData>().OverrideRunningPlatformName != NAME_None)
 	{
 		for (int32 PlatIndex = 1; PlatIndex < AvailablePlatforms.Num(); PlatIndex++)
 		{
-			if (AvailablePlatformNames[PlatIndex] == Texture->OverrideRunningPlatformName)
+			if (AvailablePlatformNames[PlatIndex] == Texture->GetPartial<FTextureBuildData>().OverrideRunningPlatformName)
 			{
 				InitialSelection = AvailablePlatforms[PlatIndex];
 				ViewingPlatform = AvailablePlatformNames[PlatIndex];
@@ -3832,10 +3833,10 @@ TSharedRef<SWidget> FTextureEditorToolkit::MakePlatformSelectorWidget()
 							if (Index != INDEX_NONE)
 							{
 								ViewingPlatform = AvailablePlatformNames[Index];
-								if( ViewingPlatform != Texture->OverrideRunningPlatformName )
+								if( ViewingPlatform != Texture->GetPartial<FTextureBuildData>().OverrideRunningPlatformName )
 								{
 									Texture->BlockOnAnyAsyncBuild(); // PreEditChange , but don't mark as modified ; same as Modify(false)
-									Texture->OverrideRunningPlatformName = ViewingPlatform;
+									Texture->GetPartial<FTextureBuildData>().OverrideRunningPlatformName = ViewingPlatform;
 									Texture->PostEditChange();
 								}
 							}
@@ -4016,14 +4017,14 @@ void FTextureEditorToolkit::PackagingSettingsChanged(TSharedPtr<FString> Selecti
 FReply FTextureEditorToolkit::DetectSourceAlphaButton_Clicked()
 {
 	if (!Texture ||
-		!Texture->Source.IsValid() ||
+		!Texture->GetPartial<FTextureBuildData>().Source.IsValid() ||
 		!Texture->IsAsyncCacheComplete())
 	{
 		return FReply::Handled();
 	}
 
 	Texture->PreEditChange(nullptr);
-	Texture->Source.UpdateChannelLinearMinMax();
+	Texture->GetPartial<FTextureBuildData>().Source.UpdateChannelLinearMinMax();
 	Texture->PostEditChange();
 	OodleCompressedPreviewDDCKey.Set<FString>(FString());
 	PopulateQuickInfo();

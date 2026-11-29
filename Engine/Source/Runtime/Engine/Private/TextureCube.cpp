@@ -21,6 +21,10 @@
 #include "UObject/StrongObjectPtr.h"
 #include "ImageUtils.h"
 #include "UObject/ReleaseObjectVersion.h"
+
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
 #if WITH_EDITOR
 #include "Cooker/CookEvents.h"
 #endif
@@ -149,11 +153,11 @@ void UTextureCube::Serialize(FArchive& Ar)
 	}
 
 #if WITH_EDITORONLY_DATA
-	if (Ar.IsLoading() && Source.GetNumSlices() == 1 && MaxTextureSize == 0 && Ar.CustomVer(FReleaseObjectVersion::GUID) < FReleaseObjectVersion::LonglatTextureCubeDefaultMaxResolution)
+	if (Ar.IsLoading() && GetPartial<FTextureBuildData>().Source.GetNumSlices() == 1 && GetPartial<FTextureBuildData>().MaxTextureSize == 0 && Ar.CustomVer(FReleaseObjectVersion::GUID) < FReleaseObjectVersion::LonglatTextureCubeDefaultMaxResolution)
 	{
 		// Previously default maximum resolution for cubemaps generated from long-lat sources was set to 512 pixels in the texture building code.
 		// This value is now explicitly set for cubemaps loaded from earlier versions of the stream in order to avoid texture rebuild.
-		MaxTextureSize = 512;
+		GetPartial<FTextureBuildData>().MaxTextureSize = 512;
 		UE_LOGF(LogTexture, Log, "Default maximum texture size for cubemaps generated from long-lat sources has been changed from 512 to unlimited. In order to preserve old behavior for '%ls', its maximum texture size has been explicitly set to 512.", *GetPathName());
 	}
 #endif // #if WITH_EDITORONLY_DATA
@@ -183,10 +187,10 @@ void UTextureCube::PostLoad()
 void UTextureCube::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 #if WITH_EDITOR
-	int32 SizeX = Source.GetSizeX();
-	int32 SizeY = Source.GetSizeY();
+	int32 SizeX = GetPartial<FTextureBuildData>().Source.GetSizeX();
+	int32 SizeY = GetPartial<FTextureBuildData>().Source.GetSizeY();
 	// Our source may be a LongLat cubemap which is a single texture
-	const TCHAR* SourceFaceCount = Source.IsLongLatCubemap() ? TEXT("") : TEXT("x6");
+	const TCHAR* SourceFaceCount = GetPartial<FTextureBuildData>().Source.IsLongLatCubemap() ? TEXT("") : TEXT("x6");
 #else
 	int32 SizeX = 0;
 	int32 SizeY = 0;

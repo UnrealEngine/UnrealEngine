@@ -16,6 +16,7 @@
 #include "Engine/Texture.h"
 #include "Logging/StructuredLog.h"
 #include "Engine/Texture.h"
+#include "RenderCooker/TextureBuildData.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
 
@@ -301,7 +302,7 @@ bool FMetaHumanCharacterEditorCloudRequests::GenerateTexturesFromResponse(TShare
 					{
 						// we're deleting the source and just keeping the platformdata
 						Texture->BlockOnAnyAsyncBuild();
-						Texture->Source.Reset();
+						Texture->GetPartial<FTextureBuildData>().Source.Reset();
 
 						InMetaHumanCharacter->SynthesizedFaceTextures[TextureType] = Texture;
 						bNeedToUpdateFaceMaterial = true;
@@ -389,7 +390,7 @@ bool FMetaHumanCharacterEditorCloudRequests::GenerateBodyTexturesFromResponse(TS
 					if (Texture != nullptr)
 					{
 						Texture->BlockOnAnyAsyncBuild();
-						Texture->Source.Reset();
+						Texture->GetPartial<FTextureBuildData>().Source.Reset();
 
 						InMetaHumanCharacter->BodyTextures[TextureType] = Texture;
 						bNeedToUpdateBodyMaterial = true;

@@ -17,6 +17,10 @@
 #include "GroomBindingCommon.h"
 #include "StaticMeshCompiler.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #define ALLOW_CURVE_SHUFFLING 0
 
 namespace FHairStrandsDecimation

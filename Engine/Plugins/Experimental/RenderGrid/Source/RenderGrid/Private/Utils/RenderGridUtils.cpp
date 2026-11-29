@@ -17,6 +17,10 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 
 bool UE::RenderGrid::Private::FRenderGridUtils::IsImage(const FString& ImagePath)
 {
@@ -124,7 +128,7 @@ UTexture2D* UE::RenderGrid::Private::FRenderGridUtils::DataToTexture2D(int32 Wid
 	Texture2D->bNoTiling = true;
 
 #if WITH_EDITORONLY_DATA
-	Texture2D->MipGenSettings = TMGS_NoMipmaps;
+	Texture2D->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
 #endif
 
 	void* TextureData = Texture2D->GetPlatformData()->Mips[0].BulkData.Lock(LOCK_READ_WRITE);
@@ -153,7 +157,7 @@ UTexture2D* UE::RenderGrid::Private::FRenderGridUtils::DataToExistingTexture2D(i
 	Texture2D->bNoTiling = true;
 
 #if WITH_EDITORONLY_DATA
-	Texture2D->MipGenSettings = TMGS_NoMipmaps;
+	Texture2D->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
 #endif
 
 	void* TextureData = Texture2D->GetPlatformData()->Mips[0].BulkData.Lock(LOCK_READ_WRITE);

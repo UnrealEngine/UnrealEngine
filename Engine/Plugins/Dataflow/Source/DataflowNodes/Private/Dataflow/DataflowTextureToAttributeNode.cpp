@@ -10,6 +10,10 @@
 #include "ImageCore.h"
 #include "Async/ParallelFor.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 
 #if WITH_EDITOR
 #include "UObject/UObjectGlobals.h"
@@ -36,10 +40,10 @@ namespace UE::Dataflow
 				return true;
 			}
 #if WITH_EDITORONLY_DATA
-			if (InTexture.Source.IsValid())
+			if (InTexture.GetPartial<FTextureBuildData>().Source.IsValid())
 			{
 				FImage MipImage;
-				if (InTexture.Source.GetMipImage(MipImage, 0))
+				if (InTexture.GetPartial<FTextureBuildData>().Source.GetMipImage(MipImage, 0))
 				{
 					MipImage.CopyTo(OutImage, ERawImageFormat::RGBA32F, EGammaSpace::Linear);
 					return true;

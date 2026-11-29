@@ -16,6 +16,7 @@
 #include "Misc/Guid.h"
 #include "ShaderCompiler.h"
 #include "TextureCompiler.h"
+#include "RenderCooker/TextureBuildData.h"
 
 /** Helpers shared by the landscape tests */
 namespace UE::Landscape::TestUtils
@@ -68,15 +69,15 @@ namespace UE::Landscape::TestUtils
 			// Several components can share one heightmap texture
 			UTexture2D* Heightmap = InComponent->GetHeightmap(InEditLayerGuid);
 			TArray64<uint8> MipData;
-			if ((Heightmap == nullptr) || !Heightmap->Source.GetMipData(MipData, 0) || MipData.IsEmpty())
+			if ((Heightmap == nullptr) || !Heightmap->GetPartial<FTextureBuildData>().Source.GetMipData(MipData, 0) || MipData.IsEmpty())
 			{
 				bAllRead = false;
 				return;
 			}
 
 			const FColor* Texels = reinterpret_cast<const FColor*>(MipData.GetData());
-			const int32 SizeU = Heightmap->Source.GetSizeX();
-			const int32 SizeV = Heightmap->Source.GetSizeY();
+			const int32 SizeU = Heightmap->GetPartial<FTextureBuildData>().Source.GetSizeX();
+			const int32 SizeV = Heightmap->GetPartial<FTextureBuildData>().Source.GetSizeY();
 			const FIntPoint TexelOffset(
 				static_cast<int32>(InComponent->HeightmapScaleBias.Z * SizeU),
 				static_cast<int32>(InComponent->HeightmapScaleBias.W * SizeV));

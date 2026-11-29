@@ -12,6 +12,10 @@
 #include "SkeletalMeshTypes.h"
 #include "Logging/StructuredLog.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 UMetaHumanSkeletalMeshEditorPipeline::UMetaHumanSkeletalMeshEditorPipeline()
 {
 	Specification = CreateDefaultSubobject<UMetaHumanCharacterEditorPipelineSpecification>("Specification");
@@ -44,7 +48,7 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanSkeletalMeshEditorPipelin
 
 	if (HeadHiddenFaceMapTexture.Texture)
 	{
-		if (HeadHiddenFaceMapTexture.Texture->Source.IsValid())
+		if (HeadHiddenFaceMapTexture.Texture->GetPartial<FTextureBuildData>().Source.IsValid())
 		{
 			SkelMeshBuildOutput.HeadHiddenFaceMap = HeadHiddenFaceMapTexture;
 		}
@@ -57,7 +61,7 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanSkeletalMeshEditorPipelin
 						
 	if (BodyHiddenFaceMapTexture.Texture)
 	{
-		if (BodyHiddenFaceMapTexture.Texture->Source.IsValid())
+		if (BodyHiddenFaceMapTexture.Texture->GetPartial<FTextureBuildData>().Source.IsValid())
 		{
 			SkelMeshBuildOutput.BodyHiddenFaceMap = BodyHiddenFaceMapTexture;
 		}

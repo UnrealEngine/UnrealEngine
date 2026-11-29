@@ -15,6 +15,10 @@
 #include "TextureResource.h"
 #include "UObject/StrongObjectPtr.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #if WITH_EDITOR
 
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGTextureDataOffsetTilingRotation, FPCGTestBaseClass, "Plugins.PCG.Texture.OffsetTilingRotation", PCGTestsCommon::TestFlags)
@@ -32,7 +36,7 @@ bool FPCGTextureDataOffsetTilingRotation::RunTest(const FString& Parameters)
 	UTexture2D* Texture2D = UTexture2D::CreateTransient(TextureSize, TextureSize, EPixelFormat::PF_B8G8R8A8);
 	Texture2D->CompressionSettings = TextureCompressionSettings::TC_VectorDisplacementmap;
 	Texture2D->SRGB = 0;
-	Texture2D->MipGenSettings = TMGS_NoMipmaps;
+	Texture2D->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
 	Texture2D->UpdateResource();
 
 	void* RawTextureData = Texture2D->GetPlatformData()->Mips[0].BulkData.Lock(LOCK_READ_WRITE);

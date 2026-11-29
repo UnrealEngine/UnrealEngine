@@ -10,6 +10,7 @@
 
 #include "Atlasing/PaperAtlasTextureHelpers.h"
 #include "Atlasing/PaperAtlasHelpers.h"
+#include "RenderCooker/TextureBuildData.h"
 
 //////////////////////////////////////////////////////////////////////////
 // FPaperAtlasGenerator
@@ -201,7 +202,7 @@ void FPaperAtlasGenerator::HandleAssetChangedEvent(UPaperSpriteAtlas* Atlas)
 		AtlasTexture->Filter = Atlas->Filter;
 		AtlasTexture->AddressX = TextureAddress::TA_Clamp;
 		AtlasTexture->AddressY = TextureAddress::TA_Clamp;
-		AtlasTexture->MipGenSettings = TextureMipGenSettings::TMGS_LeaveExistingMips;
+		AtlasTexture->GetPartial<FTextureBuildData>().MipGenSettings = TextureMipGenSettings::TMGS_LeaveExistingMips;
 
 		// Allocate enough space for all mips
 		TArray<uint8> AtlasTextureData;
@@ -235,7 +236,7 @@ void FPaperAtlasGenerator::HandleAssetChangedEvent(UPaperSpriteAtlas* Atlas)
 		}
 
 
-		AtlasTexture->Source.Init(AtlasWidth, AtlasHeight, /*NumSlices=*/ 1, Atlas->MipCount, ETextureSourceFormat::TSF_BGRA8, AtlasTextureData.GetData());
+		AtlasTexture->GetPartial<FTextureBuildData>().Source.Init(AtlasWidth, AtlasHeight, /*NumSlices=*/ 1, Atlas->MipCount, ETextureSourceFormat::TSF_BGRA8, AtlasTextureData.GetData());
 		AtlasTexture->PostEditChange();
 	}
 

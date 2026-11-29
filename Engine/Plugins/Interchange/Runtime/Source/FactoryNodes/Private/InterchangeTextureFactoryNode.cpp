@@ -4,6 +4,10 @@
 
 #include "ColorManagement/ColorSpace.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeTextureFactoryNode)
 
 
@@ -28,8 +32,8 @@ bool UInterchangeTextureFactoryNode::ApplyCustomColorSpaceToAsset(UObject* Asset
 	{
 		if(ETextureColorSpace ValueData; GetCustomColorSpace(ValueData))
 		{
-			Texture->SourceColorSettings.ColorSpace = ValueData;
-			Texture->SourceColorSettings.UpdateColorSpaceChromaticities();
+			Texture->GetPartial<FTextureBuildData>().SourceColorSettings.ColorSpace = ValueData;
+			Texture->GetPartial<FTextureBuildData>().SourceColorSettings.UpdateColorSpaceChromaticities();
 
 			return true;
 		}
@@ -41,7 +45,7 @@ bool UInterchangeTextureFactoryNode::FillCustomColorSpaceFromAsset(UObject* Asse
 {
 	if(UTexture* TypedObject = Cast<UTexture>(Asset))
 	{
-		if(SetCustomColorSpace(TypedObject->SourceColorSettings.ColorSpace, false))
+		if(SetCustomColorSpace(TypedObject->GetPartial<FTextureBuildData>().SourceColorSettings.ColorSpace, false))
 		{
 			return true;
 		}

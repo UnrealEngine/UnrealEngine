@@ -14,6 +14,10 @@
 #include "NiagaraSystemStaticBuffers.h"
 #include "NiagaraTypes.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataInterfaceCurveBase)
 
 #define LOCTEXT_NAMESPACE "NiagaraDataInterfaceCurveBase"
@@ -396,10 +400,10 @@ void UNiagaraDataInterfaceCurveBase::UpdateExposedTexture()
 	if (ExposedTexture == nullptr)
 	{
 		ExposedTexture = NewObject<UTexture2D>(this);
-		ExposedTexture->Source.Init(CurveWidth, 1, 1, 1, ETextureSourceFormat::TSF_RGBA16F, reinterpret_cast<const uint8*>(Texels.GetData()));
+		ExposedTexture->GetPartial<FTextureBuildData>().Source.Init(CurveWidth, 1, 1, 1, ETextureSourceFormat::TSF_RGBA16F, reinterpret_cast<const uint8*>(Texels.GetData()));
 		ExposedTexture->SRGB = false;
-		ExposedTexture->CompressionNone = true;
-		ExposedTexture->MipGenSettings = TMGS_NoMipmaps;
+		ExposedTexture->GetPartial<FTextureBuildData>().CompressionNone = true;
+		ExposedTexture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
 		ExposedTexture->AddressX = TA_Clamp;
 		ExposedTexture->AddressY = TA_Clamp;
 		ExposedTexture->LODGroup = TEXTUREGROUP_EffectsNotFiltered;
@@ -410,7 +414,7 @@ void UNiagaraDataInterfaceCurveBase::UpdateExposedTexture()
 	else
 	{
 		ExposedTexture->PreEditChange(nullptr);
-		ExposedTexture->Source.Init(CurveWidth, 1, 1, 1, ETextureSourceFormat::TSF_RGBA16F, reinterpret_cast<const uint8*>(Texels.GetData()));
+		ExposedTexture->GetPartial<FTextureBuildData>().Source.Init(CurveWidth, 1, 1, 1, ETextureSourceFormat::TSF_RGBA16F, reinterpret_cast<const uint8*>(Texels.GetData()));
 		ExposedTexture->PostEditChange();
 
 		// PostEditChange() will assign a random GUID to the texture, which leads to non-deterministic builds.

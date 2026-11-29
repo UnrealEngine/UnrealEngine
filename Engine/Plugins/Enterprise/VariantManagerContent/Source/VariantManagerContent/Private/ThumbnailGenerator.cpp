@@ -17,6 +17,10 @@
 #include "RendererInterface.h"
 #include "TextureResource.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #if WITH_EDITOR
 #include "Editor.h"
 #include "RendererInterface.h"
@@ -98,9 +102,9 @@ namespace ThumbnailGeneratorImpl
 			{
 				// Set via Source or else it won't be saved to disk. This is adapted from FImageUtils::CreateTexture2D,
 				// so we don't have to match it's signature with a TArray<FColor>
-				Texture->Source.Init( Width, Height, /*NumSlices=*/ 1, /*NumMips=*/ 1, TSF_BGRA8 );
+				Texture->GetPartial<FTextureBuildData>().Source.Init( Width, Height, /*NumSlices=*/ 1, /*NumMips=*/ 1, TSF_BGRA8 );
 
-				uint8* MipData = Texture->Source.LockMip( 0 );
+				uint8* MipData = Texture->GetPartial<FTextureBuildData>().Source.LockMip( 0 );
 				for ( uint32 Y = 0; Y < Height; Y++ )
 				{
 					uint64 Index = ( Height - 1 - Y ) * Width * sizeof( FColor );
@@ -108,12 +112,12 @@ namespace ThumbnailGeneratorImpl
 
 					FMemory::Memcpy( DestPtr, reinterpret_cast< const uint8* >( Bytes ) + Index, Width * sizeof( FColor ) );
 				}
-				Texture->Source.UnlockMip( 0 );
+				Texture->GetPartial<FTextureBuildData>().Source.UnlockMip( 0 );
 
 				Texture->SRGB = true;
 				Texture->CompressionSettings = TC_EditorIcon;
-				Texture->MipGenSettings = TMGS_FromTextureGroup;
-				Texture->DeferCompression = true;
+				Texture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_FromTextureGroup;
+				Texture->GetPartial<FTextureBuildData>().DeferCompression = true;
 				Texture->PostEditChange();
 			}
 			else

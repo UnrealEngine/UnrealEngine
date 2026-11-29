@@ -25,6 +25,10 @@
 #include "Misc/FileHelper.h"
 #include "TextureCompiler.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 DEFINE_LOG_CATEGORY(ExportLogs);
 bool TextureExporter::IsPackageNameValid(FString Path, FString AssetName)
 {
@@ -256,7 +260,7 @@ AsyncInt TextureExporter::ExportRawAsUAsset(RawBufferPtr RawObj,const FExportMap
 		NewTexture->LODGroup = Setting.LODGroup;
 		NewTexture->CompressionSettings = Setting.Compression;
 
-		NewTexture->Source.Init(WidthToUse, HeightToUse, 1,1, SourceFormat, RawBufferData);
+		NewTexture->GetPartial<FTextureBuildData>().Source.Init(WidthToUse, HeightToUse, 1,1, SourceFormat, RawBufferData);
 		NewTexture->UpdateResource();
 		FAssetRegistryModule::AssetCreated(NewTexture);
 		Package->FullyLoad();

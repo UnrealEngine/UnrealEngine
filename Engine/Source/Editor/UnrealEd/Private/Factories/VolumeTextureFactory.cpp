@@ -4,6 +4,7 @@
 #include "Styling/SlateBrush.h"
 #include "Brushes/SlateDynamicImageBrush.h"
 #include "Engine/VolumeTexture.h"
+#include "RenderCooker/TextureBuildData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VolumeTextureFactory)
 
@@ -30,15 +31,15 @@ bool UVolumeTextureFactory::ConfigureProperties()
 UObject* UVolumeTextureFactory::FactoryCreateNew(UClass* Class,UObject* InParent,FName Name,EObjectFlags Flags,UObject* Context,FFeedbackContext* Warn)
 {
 	UVolumeTexture* NewVolumeTexture = NewObject<UVolumeTexture>(InParent, Name, Flags);
-	NewVolumeTexture->MipGenSettings = TMGS_FromTextureGroup;
+	NewVolumeTexture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_FromTextureGroup;
 	NewVolumeTexture->NeverStream = true;
-	NewVolumeTexture->CompressionNone = false;
+	NewVolumeTexture->GetPartial<FTextureBuildData>().CompressionNone = false;
 
 	if (InitialTexture)
 	{
 		NewVolumeTexture->SRGB = InitialTexture->SRGB;
 
-		const FTextureSource& Source = InitialTexture->Source;
+		const FTextureSource& Source = InitialTexture->GetPartial<FTextureBuildData>().Source;
 		const int32 NumPixels = Source.GetSizeX() * Source.GetSizeY();
 
 		if (NumPixels > 0)
@@ -65,7 +66,7 @@ UObject* UVolumeTextureFactory::FactoryCreateNew(UClass* Class,UObject* InParent
 	{
 		// Initialize the texture with a single texel of data
 		const uint8 Texel[] = { 0, 0, 0, 255 };
-		NewVolumeTexture->Source.Init(1, 1, 1, 1, TSF_BGRA8, Texel);
+		NewVolumeTexture->GetPartial<FTextureBuildData>().Source.Init(1, 1, 1, 1, TSF_BGRA8, Texel);
 		NewVolumeTexture->UpdateResource();
 	}
 

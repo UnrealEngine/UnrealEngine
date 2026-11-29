@@ -83,6 +83,10 @@
 #include "MetaHumanCommonDataUtils.h"
 #include "DNA.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 extern UNREALED_API UEditorEngine* GEditor;
 
 #define LOCTEXT_NAMESPACE "MetaHumanDefaultEditorPipelineBase"
@@ -789,10 +793,10 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(const FBuildCollection
 									if (FaceSkinMaterial->GetTextureParameterValue(FHashedMaterialParameterInfo(TextureToDownsize.ParameterName), Texture)
 										&& IsValid(Texture))
 									{
-										Texture->MipGenSettings = TMGS_Blur2;
+										Texture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_Blur2;
 										FMetaHumanCharacterEditorBuild::DownsizeTexture(Texture, 2048, RunningPlatform);
 
-										Texture->MipGenSettings = TMGS_Sharpen2;
+										Texture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_Sharpen2;
 										FMetaHumanCharacterEditorBuild::DownsizeTexture(Texture, TextureToDownsize.FinalResolution, RunningPlatform);
 									}
 								}
@@ -1681,7 +1685,7 @@ bool UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 		FGroomTextureBuilder::AllocateFollicleTextureResources(FollicleMap, FIntPoint(Resolution), MipCount);
 
 		// Blur the lower mips, as this looks better
-		FollicleMap->MipGenSettings = TMGS_Blur5;
+		FollicleMap->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_Blur5;
 		
 		// Need Pre/PostEditChange around updating the texture's image data
 		{

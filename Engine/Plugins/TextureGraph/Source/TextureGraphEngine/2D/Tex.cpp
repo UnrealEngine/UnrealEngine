@@ -50,6 +50,10 @@
 #undef WITH_LIBJPEGTURBO
 #include "turbojpeg.h"
 #include "TextureCompiler.h"
+
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
 #pragma pop_macro("DLLEXPORT")
 
 DECLARE_CYCLE_STAT(TEXT("Tex_InitRT"), STAT_Tex_InitRT, STATGROUP_TextureGraphEngine);
@@ -1113,10 +1117,10 @@ AsyncTiledBlobRef Tex::ToBlob(int32 NumRows, int32 NumCols, uint32 Width /* = 0 
 	int32 CheckSizeY = Height;
 
 #if WITH_EDITOR
-	if (Texture->Source.IsValid())
+	if (Texture->GetPartial<FTextureBuildData>().Source.IsValid())
 	{
-		CheckSizeX = Texture->Source.GetSizeX();
-		CheckSizeY = Texture->Source.GetSizeY();
+		CheckSizeX = Texture->GetPartial<FTextureBuildData>().Source.GetSizeX();
+		CheckSizeY = Texture->GetPartial<FTextureBuildData>().Source.GetSizeY();
 	} 
 #endif 
 
@@ -1290,9 +1294,9 @@ bool Tex::LoadAsset(FSoftObjectPath& SoftPath, const DesiredImageProperties* Pro
 
 	// override descriptor based on source properties
 #if WITH_EDITOR
-	check(Texture->Source.IsValid());
-	Desc.Width = Texture->Source.GetSizeX();
-	Desc.Height = Texture->Source.GetSizeY();
+	check(Texture->GetPartial<FTextureBuildData>().Source.IsValid());
+	Desc.Width = Texture->GetPartial<FTextureBuildData>().Source.GetSizeX();
+	Desc.Height = Texture->GetPartial<FTextureBuildData>().Source.GetSizeY();
 #else
 	Desc.Width = Texture->GetSizeX();
 	Desc.Height = Texture->GetSizeY();
@@ -1303,7 +1307,7 @@ bool Tex::LoadAsset(FSoftObjectPath& SoftPath, const DesiredImageProperties* Pro
 #if WITH_EDITOR
 	EPixelFormat OutPixelFormat;
 	uint32 OutNumChannels;
-	const bool ValidConversion = TextureHelper::GetPixelFormatFromTextureSourceFormat(Texture->Source.GetFormat(0), OutPixelFormat, OutNumChannels);
+	const bool ValidConversion = TextureHelper::GetPixelFormatFromTextureSourceFormat(Texture->GetPartial<FTextureBuildData>().Source.GetFormat(0), OutPixelFormat, OutNumChannels);
 	check(ValidConversion);
 	Desc.NumChannels = OutNumChannels;
 	Desc.Format = OutPixelFormat;

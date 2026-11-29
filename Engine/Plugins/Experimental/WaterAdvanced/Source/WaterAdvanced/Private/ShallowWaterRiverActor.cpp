@@ -70,6 +70,10 @@
 
 #include "EngineUtils.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #if WITH_EDITOR
 #include "Editor.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -192,7 +196,7 @@ void UShallowWaterRiverComponent::ConvertToVirtualTextures()
 
 	if (BakedWaterSurfaceTexture != NULL && !BakedWaterSurfaceTexture->VirtualTextureStreaming && bUseVirtualTextures)
 	{	
-		SimRes = FVector2D(BakedWaterSurfaceTexture->Source.GetSizeX(), BakedWaterSurfaceTexture->Source.GetSizeY());
+		SimRes = FVector2D(BakedWaterSurfaceTexture->GetPartial<FTextureBuildData>().Source.GetSizeX(), BakedWaterSurfaceTexture->GetPartial<FTextureBuildData>().Source.GetSizeY());
 
 		// Runs from PostLoad, before anything builds a system, and WaterComponent rivers legitimately have none
 		// at all - Rebuild() re-pushes SimRes when it next builds one.
@@ -207,7 +211,7 @@ void UShallowWaterRiverComponent::ConvertToVirtualTextures()
 		HasChanged = true;
 	}
 	else if (BakedWaterSurfaceTexture != NULL && BakedWaterSurfaceTexture->VirtualTextureStreaming && 
-		BakedWaterSurfaceTexture->PowerOfTwoMode != ETexturePowerOfTwoSetting::StretchToPowerOfTwo && bUseVirtualTextures)
+		BakedWaterSurfaceTexture->GetPartial<FTextureBuildData>().PowerOfTwoMode != ETexturePowerOfTwoSetting::StretchToPowerOfTwo && bUseVirtualTextures)
 	{
 		InitializeVirtualTexture(BakedWaterSurfaceTexture);
 		UE_LOGF(LogShallowWater, Warning, "Baked water surface texture wrong power of two mode - converting.  Recommended resave.");
@@ -225,7 +229,7 @@ void UShallowWaterRiverComponent::ConvertToVirtualTextures()
 			HasChanged = true;
 		}
 		else if (BakedWaterSurfaceNormalTexture != NULL && BakedWaterSurfaceNormalTexture->VirtualTextureStreaming &&
-			BakedWaterSurfaceNormalTexture->PowerOfTwoMode != ETexturePowerOfTwoSetting::StretchToPowerOfTwo && bUseVirtualTextures)
+			BakedWaterSurfaceNormalTexture->GetPartial<FTextureBuildData>().PowerOfTwoMode != ETexturePowerOfTwoSetting::StretchToPowerOfTwo && bUseVirtualTextures)
 		{
 			InitializeVirtualTexture(BakedWaterSurfaceNormalTexture);
 			UE_LOGF(LogShallowWater, Warning, "Baked water surface normal texture wrong power of two mode - converting.  Recommended resave.");
@@ -242,7 +246,7 @@ void UShallowWaterRiverComponent::ConvertToVirtualTextures()
 		HasChanged = true;
 	}
 	else if (BakedWaterHeightTexture != NULL && BakedWaterHeightTexture->VirtualTextureStreaming &&
-		BakedWaterHeightTexture->PowerOfTwoMode != ETexturePowerOfTwoSetting::StretchToPowerOfTwo && bUseVirtualTextures)
+		BakedWaterHeightTexture->GetPartial<FTextureBuildData>().PowerOfTwoMode != ETexturePowerOfTwoSetting::StretchToPowerOfTwo && bUseVirtualTextures)
 	{
 		InitializeVirtualTexture(BakedWaterHeightTexture);
 		UE_LOGF(LogShallowWater, Warning, "Baked water height texture wrong power of two mode - converting.  Recommended resave.");
@@ -2175,7 +2179,7 @@ void UShallowWaterRiverComponent::BuildBakedSurfaceTextures(const TArray<FFloat1
 		// Opt out of Oodle RDO (on for Final encodes at lambda 20): it can collapse a 4x4 block of the low-amplitude
 		// depth channel to one value, and depth drives a hard opacity mask, so that reads as a hole in the water.
 		// Inert while both textures are uncompressed; kept so a return to block compression can't reintroduce it.
-		Texture->LossyCompressionAmount = TLCA_None;
+		Texture->GetPartial<FTextureBuildData>().LossyCompressionAmount = TLCA_None;
 		Texture->CompressionSettings = Compression;
 		Texture->UpdateResource();
 		if (bVirtualTexture)
@@ -2195,7 +2199,7 @@ void UShallowWaterRiverComponent::BuildBakedSurfaceTextures(const TArray<FFloat1
 	// NAME_None (not a fixed name): migration runs during async PostLoad while the legacy same-named subobjects
 	// are still loading, and a fixed name would make NewObject try to replace a not-fully-loaded object (assert).
 	BakedWaterHeightTexture = NewObject<UTexture2D>(this, NAME_None, TextureObjectFlags);
-	BakedWaterHeightTexture->Source.Init(SizeX, SizeY, 1, 1, TSF_R16F, reinterpret_cast<const uint8*>(HeightSource.GetData()));
+	BakedWaterHeightTexture->GetPartial<FTextureBuildData>().Source.Init(SizeX, SizeY, 1, 1, TSF_R16F, reinterpret_cast<const uint8*>(HeightSource.GetData()));
 	FinalizeBakedTexture(BakedWaterHeightTexture, TC_HalfFloat, bUseVirtualTextures);
 
 	// Packed: uncompressed RGBA8 (R=depth normalized, G/B=velXY biased into [0,1], A=foam). Not block compressed -
@@ -2219,7 +2223,7 @@ void UShallowWaterRiverComponent::BuildBakedSurfaceTextures(const TArray<FFloat1
 	}
 
 	BakedWaterSurfaceTexture = NewObject<UTexture2D>(this, NAME_None, TextureObjectFlags);
-	BakedWaterSurfaceTexture->Source.Init(SizeX, SizeY, 1, 1, TSF_RGBA16F, reinterpret_cast<const uint8*>(PackedSource.GetData()));
+	BakedWaterSurfaceTexture->GetPartial<FTextureBuildData>().Source.Init(SizeX, SizeY, 1, 1, TSF_RGBA16F, reinterpret_cast<const uint8*>(PackedSource.GetData()));
 	FinalizeBakedTexture(BakedWaterSurfaceTexture, TC_VectorDisplacementmap, bUseVirtualTextures);
 }
 
@@ -2235,8 +2239,8 @@ void UShallowWaterRiverComponent::ApplyBakedNormalTextureSettings(UTexture2D* Te
 
 	if (bUseVirtualTextures)
 	{
-		Texture->MipGenSettings = TextureMipGenSettings::TMGS_SimpleAverage;
-		Texture->PowerOfTwoMode = ETexturePowerOfTwoSetting::StretchToPowerOfTwo;
+		Texture->GetPartial<FTextureBuildData>().MipGenSettings = TextureMipGenSettings::TMGS_SimpleAverage;
+		Texture->GetPartial<FTextureBuildData>().PowerOfTwoMode = ETexturePowerOfTwoSetting::StretchToPowerOfTwo;
 		Texture->VirtualTextureStreaming = true;
 	}
 
@@ -2263,7 +2267,7 @@ void UShallowWaterRiverComponent::MigrateBakedNormalTextureEncoding()
 	FTextureCompilingManager::Get().FinishCompilation({ BakedWaterSurfaceNormalTexture });
 
 	FImage SourceImage;
-	if (!BakedWaterSurfaceNormalTexture->Source.IsValid() || !BakedWaterSurfaceNormalTexture->Source.GetMipImage(SourceImage, 0))
+	if (!BakedWaterSurfaceNormalTexture->GetPartial<FTextureBuildData>().Source.IsValid() || !BakedWaterSurfaceNormalTexture->GetPartial<FTextureBuildData>().Source.GetMipImage(SourceImage, 0))
 	{
 		UE_LOGF(LogShallowWater, Warning, "%ls has a legacy baked water surface normal texture with no readable Source to transcode - please re-bake.", *GetName());
 		return;
@@ -2292,7 +2296,7 @@ void UShallowWaterRiverComponent::MigrateBakedNormalTextureEncoding()
 	// Source.Init queues no build of its own, so the transcoded source and TC_Normalmap land in one rebuild.
 	BakedWaterSurfaceNormalTexture->Modify();
 	BakedWaterSurfaceNormalTexture->PreEditChange(nullptr);
-	BakedWaterSurfaceNormalTexture->Source.Init(LinearImage.SizeX, LinearImage.SizeY, 1, 1, TSF_RGBA16F, reinterpret_cast<const uint8*>(Encoded.GetData()));
+	BakedWaterSurfaceNormalTexture->GetPartial<FTextureBuildData>().Source.Init(LinearImage.SizeX, LinearImage.SizeY, 1, 1, TSF_RGBA16F, reinterpret_cast<const uint8*>(Encoded.GetData()));
 	ApplyBakedNormalTextureSettings(BakedWaterSurfaceNormalTexture);
 
 	UE_LOGF(LogShallowWater, Log, "%ls: transcoded a legacy signed-XYZ baked water surface normal texture to encoded XY (BC5).", *GetName());
@@ -2336,10 +2340,10 @@ void UShallowWaterRiverComponent::MigrateBakedTexturesToSplitLayout()
 	// Foam isn't stored in the sparse data - recover it from the legacy foam texture's editor Source (the
 	// authored, uncompressed pixels) when present and dimensionally matching; otherwise foam migrates as 0.
 	TArray<FFloat16> FoamValues;
-	if (BakedFoamTexture != nullptr && BakedFoamTexture->Source.IsValid())
+	if (BakedFoamTexture != nullptr && BakedFoamTexture->GetPartial<FTextureBuildData>().Source.IsValid())
 	{
 		FImage FoamImage;
-		if (BakedFoamTexture->Source.GetMipImage(FoamImage, 0) && FoamImage.SizeX == SizeX && FoamImage.SizeY == SizeY)
+		if (BakedFoamTexture->GetPartial<FTextureBuildData>().Source.GetMipImage(FoamImage, 0) && FoamImage.SizeX == SizeX && FoamImage.SizeY == SizeY)
 		{
 			FImage LinearFoam;
 			FoamImage.CopyTo(LinearFoam, ERawImageFormat::RGBA32F, EGammaSpace::Linear);
@@ -3050,7 +3054,7 @@ void UShallowWaterRiverComponent::BuildPaintTexturesFromRTs(UTextureRenderTarget
 			SimPaintTexture->PreEditChange(nullptr);
 			SimPaintTexture->SRGB = false;
 			SimPaintTexture->CompressionSettings = TC_HDR;
-			SimPaintTexture->MipGenSettings = TMGS_NoMipmaps;
+			SimPaintTexture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
 			SimPaintTexture->PostEditChange();
 			FTextureCompilingManager::Get().FinishCompilation({ SimPaintTexture });
 		}
@@ -3074,7 +3078,7 @@ void UShallowWaterRiverComponent::BuildPaintTexturesFromRTs(UTextureRenderTarget
 			FImage PaintImage;
 			if (FoamFalloffDistance > 0.f
 				&& ComputeSimTransform(PaintDomainOrigin, PaintDomainWorldSize, PaintDomainSimRes)
-				&& MaterialPaintTexture->Source.GetMipImage(PaintImage, 0))
+				&& MaterialPaintTexture->GetPartial<FTextureBuildData>().Source.GetMipImage(PaintImage, 0))
 			{
 				PaintImage.ChangeFormat(ERawImageFormat::RGBA32F, EGammaSpace::Linear);
 				TArrayView64<FLinearColor> Pixels = PaintImage.AsRGBA32F();
@@ -3097,7 +3101,7 @@ void UShallowWaterRiverComponent::BuildPaintTexturesFromRTs(UTextureRenderTarget
 				}
 
 				PaintImage.ChangeFormat(ERawImageFormat::RGBA16F, EGammaSpace::Linear);
-				MaterialPaintTexture->Source.Init(PaintImage);
+				MaterialPaintTexture->GetPartial<FTextureBuildData>().Source.Init(PaintImage);
 				bExtrapolatedPaintedFoam = true;
 			}
 
@@ -3114,8 +3118,8 @@ void UShallowWaterRiverComponent::BuildPaintTexturesFromRTs(UTextureRenderTarget
 				// Apply the VT settings in the SAME edit as BC7 so there is one rebuild (mirrors
 				// InitializeVirtualTexture, inlined here to avoid a second PreEditChange/PostEditChange cycle and
 				// the reentrant re-registration it caused).
-				MaterialPaintTexture->MipGenSettings = TextureMipGenSettings::TMGS_SimpleAverage;
-				MaterialPaintTexture->PowerOfTwoMode = ETexturePowerOfTwoSetting::StretchToPowerOfTwo;
+				MaterialPaintTexture->GetPartial<FTextureBuildData>().MipGenSettings = TextureMipGenSettings::TMGS_SimpleAverage;
+				MaterialPaintTexture->GetPartial<FTextureBuildData>().PowerOfTwoMode = ETexturePowerOfTwoSetting::StretchToPowerOfTwo;
 				MaterialPaintTexture->VirtualTextureStreaming = true;
 				MaterialPaintTexture->PostEditChange();
 				MaterialPaintTexture->WaitForStreaming(UStreamableRenderAsset::ETickStreamingFlags::SendCompletionEvents);
@@ -3154,7 +3158,7 @@ void UShallowWaterRiverComponent::RebuildMaterialPaintFromSeed()
 	// Same seed rule as EnsureInputPaintCanvases: the companion when present, else the mask itself, which is then
 	// guaranteed to be non-VT and unextrapolated.
 	UTexture2D* Seed = MaterialPaintSeedTexture ? MaterialPaintSeedTexture.Get() : MaterialPaintTexture.Get();
-	if (Seed == nullptr || !Seed->Source.IsValid())
+	if (Seed == nullptr || !Seed->GetPartial<FTextureBuildData>().Source.IsValid())
 	{
 		return;
 	}
@@ -3173,7 +3177,7 @@ void UShallowWaterRiverComponent::RebuildMaterialPaintFromSeed()
 	UTextureRenderTarget2D* SeedCanvas = NewObject<UTextureRenderTarget2D>(this, NAME_None, RF_Transient);
 	SeedCanvas->ClearColor = FLinearColor(0, 0, 0, 0);
 	SeedCanvas->bAutoGenerateMips = false;
-	SeedCanvas->InitCustomFormat(Seed->Source.GetSizeX(), Seed->Source.GetSizeY(), PF_FloatRGBA, /*bForceLinearGamma=*/true);
+	SeedCanvas->InitCustomFormat(Seed->GetPartial<FTextureBuildData>().Source.GetSizeX(), Seed->GetPartial<FTextureBuildData>().Source.GetSizeY(), PF_FloatRGBA, /*bForceLinearGamma=*/true);
 	SeedCanvas->UpdateResourceImmediate(true);
 
 	UCanvas* Canvas = nullptr;
@@ -3194,18 +3198,18 @@ void UShallowWaterRiverComponent::StoreBakedFoamSource(const TArray<FFloat16>& F
 	// NAME_None for the same reason as the other baked textures (no collision with a still-loading same-named
 	// subobject). Not RF_Public: only this component references it.
 	BakedFoamSourceTexture = NewObject<UTexture2D>(this, NAME_None, RF_NoFlags);
-	BakedFoamSourceTexture->Source.Init(SizeX, SizeY, 1, 1, TSF_R16F, reinterpret_cast<const uint8*>(FoamValues.GetData()));
+	BakedFoamSourceTexture->GetPartial<FTextureBuildData>().Source.Init(SizeX, SizeY, 1, 1, TSF_R16F, reinterpret_cast<const uint8*>(FoamValues.GetData()));
 	BakedFoamSourceTexture->SRGB = false;
 	BakedFoamSourceTexture->CompressionSettings = TC_HalfFloat;
-	BakedFoamSourceTexture->MipGenSettings = TMGS_NoMipmaps;
-	BakedFoamSourceTexture->LossyCompressionAmount = TLCA_None;
+	BakedFoamSourceTexture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
+	BakedFoamSourceTexture->GetPartial<FTextureBuildData>().LossyCompressionAmount = TLCA_None;
 	BakedFoamSourceTexture->NeverStream = true;
 	BakedFoamSourceTexture->UpdateResource();
 }
 
 void UShallowWaterRiverComponent::ReapplyBakedFoamFalloff()
 {
-	if (BakedWaterSurfaceTexture == nullptr || !BakedWaterSurfaceTexture->Source.IsValid()
+	if (BakedWaterSurfaceTexture == nullptr || !BakedWaterSurfaceTexture->GetPartial<FTextureBuildData>().Source.IsValid()
 		|| FMath::IsNearlyEqual(BakedFoamFalloffDistance, FoamFalloffDistance))
 	{
 		return;
@@ -3220,7 +3224,7 @@ void UShallowWaterRiverComponent::ReapplyBakedFoamFalloff()
 	}
 
 	FImage Packed;
-	if (!BakedWaterSurfaceTexture->Source.GetMipImage(Packed, 0))
+	if (!BakedWaterSurfaceTexture->GetPartial<FTextureBuildData>().Source.GetMipImage(Packed, 0))
 	{
 		return;
 	}
@@ -3232,8 +3236,8 @@ void UShallowWaterRiverComponent::ReapplyBakedFoamFalloff()
 
 	TArray<float> Foam;
 	FImage RawFoam;
-	if (BakedFoamSourceTexture != nullptr && BakedFoamSourceTexture->Source.IsValid()
-		&& BakedFoamSourceTexture->Source.GetMipImage(RawFoam, 0) && RawFoam.SizeX == SizeX && RawFoam.SizeY == SizeY)
+	if (BakedFoamSourceTexture != nullptr && BakedFoamSourceTexture->GetPartial<FTextureBuildData>().Source.IsValid()
+		&& BakedFoamSourceTexture->GetPartial<FTextureBuildData>().Source.GetMipImage(RawFoam, 0) && RawFoam.SizeX == SizeX && RawFoam.SizeY == SizeY)
 	{
 		RawFoam.ChangeFormat(ERawImageFormat::R32F, EGammaSpace::Linear);
 		const TArrayView64<float> RawPixels = RawFoam.AsR32F();
@@ -3273,7 +3277,7 @@ void UShallowWaterRiverComponent::ReapplyBakedFoamFalloff()
 	// it. The source is float, so depth/velocity in RGB come back exactly as baked.
 	BakedWaterSurfaceTexture->Modify();
 	BakedWaterSurfaceTexture->PreEditChange(nullptr);
-	BakedWaterSurfaceTexture->Source.Init(Packed);
+	BakedWaterSurfaceTexture->GetPartial<FTextureBuildData>().Source.Init(Packed);
 	BakedWaterSurfaceTexture->PostEditChange();
 	BakedWaterSurfaceTexture->WaitForStreaming(UStreamableRenderAsset::ETickStreamingFlags::SendCompletionEvents);
 	BakedWaterSurfaceTexture->BlockOnAnyAsyncBuild();
@@ -3647,8 +3651,8 @@ void UShallowWaterRiverComponent::EndInputPaintPreview()
 void UShallowWaterRiverComponent::InitializeVirtualTexture(TObjectPtr<UTexture2D> InTexture)
 {	
 	InTexture->Modify();
-	InTexture->MipGenSettings = TextureMipGenSettings::TMGS_SimpleAverage;
-	InTexture->PowerOfTwoMode = ETexturePowerOfTwoSetting::StretchToPowerOfTwo;
+	InTexture->GetPartial<FTextureBuildData>().MipGenSettings = TextureMipGenSettings::TMGS_SimpleAverage;
+	InTexture->GetPartial<FTextureBuildData>().PowerOfTwoMode = ETexturePowerOfTwoSetting::StretchToPowerOfTwo;
 	InTexture->VirtualTextureStreaming = true;
 
 	InTexture->UpdateResource();	

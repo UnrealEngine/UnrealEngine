@@ -28,6 +28,7 @@
 #include "PixelFormat.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
+#include "RenderCooker/TextureBuildData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialBakeTool)
 
@@ -654,14 +655,14 @@ namespace UE::MaterialBakeTool::Private
 			Texture->PreEditChange(nullptr);
 		}
 
-		Texture->Source.Init(Output.Size.X, Output.Size.Y, /*NumSlices*/ 1, /*NumMips*/ 1, SourceFormat, Packed.GetData());
+		Texture->GetPartial<FTextureBuildData>().Source.Init(Output.Size.X, Output.Size.Y, /*NumSlices*/ 1, /*NumMips*/ 1, SourceFormat, Packed.GetData());
 		Texture->SRGB = Output.bSRGB;
 
 		if (Output.bTransient)
 		{
 			// Keep uncompressed but preserve the source precision so downstream sampling is exact.
 			Texture->CompressionSettings = Packed.bFloat ? TC_HDR : TC_VectorDisplacementmap;
-			Texture->MipGenSettings = TMGS_NoMipmaps;
+			Texture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
 		}
 		else
 		{
@@ -670,7 +671,7 @@ namespace UE::MaterialBakeTool::Private
 				? Output.LODGroup.GetValue()
 				: UMaterialBakeAsset::LODGroupFromCompression(Output.Compression);
 			Texture->VirtualTextureStreaming = Output.bVirtualTextureStreaming;
-			Texture->MipGenSettings = Output.MipGenSettings;
+			Texture->GetPartial<FTextureBuildData>().MipGenSettings = Output.MipGenSettings;
 			Texture->AddressX = Output.AddressX;
 			Texture->AddressY = Output.AddressY;
 		}

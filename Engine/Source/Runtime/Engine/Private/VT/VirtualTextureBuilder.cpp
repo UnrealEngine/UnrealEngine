@@ -11,6 +11,10 @@
 #include "VirtualTexturing.h"
 #include "VT/VirtualTexture.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #if WITH_EDITOR
 #include "ComponentRecreateRenderStateContext.h"
 #include "Interfaces/ITargetPlatform.h"
@@ -130,7 +134,7 @@ static void BuildVirtualTexture2D(UVirtualTexture2D* Texture, FVirtualTextureBui
 	Texture->Settings.Init();
 	Texture->Settings.TileSize = BuildDesc.TileSize;
 	Texture->Settings.TileBorderSize = BuildDesc.TileBorderSize;
-	Texture->LossyCompressionAmount = BuildDesc.LossyCompressionAmount;
+	Texture->GetPartial<FTextureBuildData>().LossyCompressionAmount = BuildDesc.LossyCompressionAmount;
 
 	Texture->bSinglePhysicalSpace = BuildDesc.bSinglePhysicalSpace;
 
@@ -139,7 +143,7 @@ static void BuildVirtualTexture2D(UVirtualTexture2D* Texture, FVirtualTextureBui
 		Texture->SetLayerFormatSettings(Layer, BuildDesc.LayerFormatSettings[Layer]);
 	}
 
-	Texture->Source.InitLayered(BuildDesc.InSizeX, BuildDesc.InSizeY, 1, BuildDesc.LayerCount, 1, BuildDesc.LayerFormats.GetData(), BuildDesc.InData);
+	Texture->GetPartial<FTextureBuildData>().Source.InitLayered(BuildDesc.InSizeX, BuildDesc.InSizeY, 1, BuildDesc.LayerCount, 1, BuildDesc.LayerFormats.GetData(), BuildDesc.InData);
 	Texture->PostEditChange();
 
 	if (bWaitForCompilation)

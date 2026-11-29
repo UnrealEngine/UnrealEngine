@@ -21,6 +21,7 @@
 #include "Interfaces/IMainFrameModule.h"
 #include "IDesktopPlatform.h"
 #include "DesktopPlatformModule.h"
+#include "RenderCooker/TextureBuildData.h"
 
 #ifndef WITH_FREETYPE
 	#define WITH_FREETYPE	0
@@ -791,7 +792,7 @@ UTexture2D* UTrueTypeFontFactory::CreateTextureFromDC( UFont* Font, HDC dc, cons
 
 	// note RF_Public because font textures can be referenced directly by material expressions
 	Texture->SetFlags(RF_Public);
-	Texture->Source.Init(BitmapWidth, BitmapHeight, 1, 1, TSF_BGRA8);
+	Texture->GetPartial<FTextureBuildData>().Source.Init(BitmapWidth, BitmapHeight, 1, 1, TSF_BGRA8);
 
 	// Copy the LODGroup from the font factory to the new texture
 	// By default, this should be TEXTUREGROUP_UI for fonts!
@@ -853,11 +854,11 @@ UTexture2D* UTrueTypeFontFactory::CreateTextureFromDC( UFont* Font, HDC dc, cons
 		}
 	}
 
-	uint8* MipData = Texture->Source.LockMip(0);
+	uint8* MipData = Texture->GetPartial<FTextureBuildData>().Source.LockMip(0);
 	if( !ImportOptions->Data.bEnableAntialiasing )
 	{
-		int32 SizeX = Texture->Source.GetSizeX();
-		int32 SizeY = Texture->Source.GetSizeY();
+		int32 SizeX = Texture->GetPartial<FTextureBuildData>().Source.GetSizeX();
+		int32 SizeY = Texture->GetPartial<FTextureBuildData>().Source.GetSizeY();
 
 		for( int32 i=0; i<SizeX; i++ )
 		{
@@ -904,8 +905,8 @@ UTexture2D* UTrueTypeFontFactory::CreateTextureFromDC( UFont* Font, HDC dc, cons
 	}
 	else
 	{
-		int32 SizeX = Texture->Source.GetSizeX();
-		int32 SizeY = Texture->Source.GetSizeY();
+		int32 SizeX = Texture->GetPartial<FTextureBuildData>().Source.GetSizeX();
+		int32 SizeY = Texture->GetPartial<FTextureBuildData>().Source.GetSizeY();
 
 		for( int32 i=0; i<SizeX; i++ )
 		{
@@ -931,7 +932,7 @@ UTexture2D* UTrueTypeFontFactory::CreateTextureFromDC( UFont* Font, HDC dc, cons
 			}
 		}
 	}
-	Texture->Source.UnlockMip(0);
+	Texture->GetPartial<FTextureBuildData>().Source.UnlockMip(0);
 	MipData = NULL;
 	
 	// convert bitmap font alpha channel to distance field
@@ -939,9 +940,9 @@ UTexture2D* UTrueTypeFontFactory::CreateTextureFromDC( UFont* Font, HDC dc, cons
 	{
 		// Initialize distance field generator with high res source bitmap texels
 		FTextureAlphaToDistanceField DistanceFieldTex(
-			Texture->Source.LockMip(0),
-			Texture->Source.GetSizeX(),
-			Texture->Source.GetSizeY(),
+			Texture->GetPartial<FTextureBuildData>().Source.LockMip(0),
+			Texture->GetPartial<FTextureBuildData>().Source.GetSizeX(),
+			Texture->GetPartial<FTextureBuildData>().Source.GetSizeY(),
 			PF_B8G8R8A8
 			);
 		// estimate scan radius based on half font height scaled by bitmap scale factor
@@ -949,17 +950,17 @@ UTexture2D* UTrueTypeFontFactory::CreateTextureFromDC( UFont* Font, HDC dc, cons
 		// generate downsampled distance field using high res source bitmap
 		DistanceFieldTex.Generate(ImportOptions->Data.DistanceFieldScaleFactor,ScanRadius);
 		check(DistanceFieldTex.GetResultTextureSize() > 0);
-		Texture->Source.UnlockMip(0);	
+		Texture->GetPartial<FTextureBuildData>().Source.UnlockMip(0);	
 		// resize/update texture using distance field values
-		Texture->Source.Init(
+		Texture->GetPartial<FTextureBuildData>().Source.Init(
 			DistanceFieldTex.GetResultSizeX(),
 			DistanceFieldTex.GetResultSizeY(),
 			/*NumSlices=*/ 1,
 			/*NumMips=*/ 1,
 			TSF_BGRA8
 			);
-		FMemory::Memcpy(Texture->Source.LockMip(0),DistanceFieldTex.GetResultTexture(),DistanceFieldTex.GetResultTextureSize());		
-		Texture->Source.UnlockMip(0);		
+		FMemory::Memcpy(Texture->GetPartial<FTextureBuildData>().Source.LockMip(0),DistanceFieldTex.GetResultTexture(),DistanceFieldTex.GetResultTextureSize());		
+		Texture->GetPartial<FTextureBuildData>().Source.UnlockMip(0);		
 		// use PF_G8 for all distance field textures for better precision than DXT5
 		Texture->CompressionSettings = TC_DistanceFieldFont;
 		// disable gamma correction since storing alpha in linear color for PF_G8
@@ -978,7 +979,7 @@ UTexture2D* UTrueTypeFontFactory::CreateTextureFromDC( UFont* Font, HDC dc, cons
 		}
 	}	
 	
-	Texture->MipGenSettings = TMGS_NoMipmaps;
+	Texture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
 	Texture->PostEditChange();
 
 	return Texture;
@@ -1703,7 +1704,7 @@ UTexture2D* UTrueTypeFontFactory::CreateTextureFromBitmap( UFont* Font, uint8* B
 
 	// note RF_Public because font textures can be referenced directly by material expressions
 	Texture->SetFlags(RF_Public);
-	Texture->Source.Init(BitmapWidth, BitmapHeight, 1, 1, TSF_BGRA8);
+	Texture->GetPartial<FTextureBuildData>().Source.Init(BitmapWidth, BitmapHeight, 1, 1, TSF_BGRA8);
 
 	// Copy the LODGroup from the font factory to the new texture
 	// By default, this should be TEXTUREGROUP_UI for fonts!
@@ -1723,11 +1724,11 @@ UTexture2D* UTrueTypeFontFactory::CreateTextureFromBitmap( UFont* Font, uint8* B
 
 	uint32* SourceData = (uint32*)BitmapData;
 
-	uint8* MipData = Texture->Source.LockMip(0);
+	uint8* MipData = Texture->GetPartial<FTextureBuildData>().Source.LockMip(0);
 	if( !ImportOptions->Data.bEnableAntialiasing )
 	{
-		int32 SizeX = Texture->Source.GetSizeX();
-		int32 SizeY = Texture->Source.GetSizeY();
+		int32 SizeX = Texture->GetPartial<FTextureBuildData>().Source.GetSizeX();
+		int32 SizeY = Texture->GetPartial<FTextureBuildData>().Source.GetSizeY();
 
 		for( int32 i=0; i<SizeX; i++ )
 		{
@@ -1774,8 +1775,8 @@ UTexture2D* UTrueTypeFontFactory::CreateTextureFromBitmap( UFont* Font, uint8* B
 	}
 	else
 	{
-		int32 SizeX = Texture->Source.GetSizeX();
-		int32 SizeY = Texture->Source.GetSizeY();
+		int32 SizeX = Texture->GetPartial<FTextureBuildData>().Source.GetSizeX();
+		int32 SizeY = Texture->GetPartial<FTextureBuildData>().Source.GetSizeY();
 
 		for( int32 i=0; i<SizeX; i++ )
 		{
@@ -1801,7 +1802,7 @@ UTexture2D* UTrueTypeFontFactory::CreateTextureFromBitmap( UFont* Font, uint8* B
 			}
 		}
 	}
-	Texture->Source.UnlockMip(0);
+	Texture->GetPartial<FTextureBuildData>().Source.UnlockMip(0);
 	MipData = NULL;
 	
 	// convert bitmap font alpha channel to distance field
@@ -1809,9 +1810,9 @@ UTexture2D* UTrueTypeFontFactory::CreateTextureFromBitmap( UFont* Font, uint8* B
 	{
 		// Initialize distance field generator with high res source bitmap texels
 		FTextureAlphaToDistanceField DistanceFieldTex(
-			Texture->Source.LockMip(0),
-			Texture->Source.GetSizeX(),
-			Texture->Source.GetSizeY(),
+			Texture->GetPartial<FTextureBuildData>().Source.LockMip(0),
+			Texture->GetPartial<FTextureBuildData>().Source.GetSizeX(),
+			Texture->GetPartial<FTextureBuildData>().Source.GetSizeY(),
 			PF_B8G8R8A8
 			);
 		// estimate scan radius based on half font height scaled by bitmap scale factor
@@ -1819,17 +1820,17 @@ UTexture2D* UTrueTypeFontFactory::CreateTextureFromBitmap( UFont* Font, uint8* B
 		// generate downsampled distance field using high res source bitmap
 		DistanceFieldTex.Generate(ImportOptions->Data.DistanceFieldScaleFactor,ScanRadius);
 		check(DistanceFieldTex.GetResultTextureSize() > 0);
-		Texture->Source.UnlockMip(0);	
+		Texture->GetPartial<FTextureBuildData>().Source.UnlockMip(0);	
 		// resize/update texture using distance field values
-		Texture->Source.Init(
+		Texture->GetPartial<FTextureBuildData>().Source.Init(
 			DistanceFieldTex.GetResultSizeX(),
 			DistanceFieldTex.GetResultSizeY(),
 			/*NumSlices=*/ 1,
 			/*NumMips=*/ 1,
 			TSF_BGRA8
 			);
-		FMemory::Memcpy(Texture->Source.LockMip(0),DistanceFieldTex.GetResultTexture(),DistanceFieldTex.GetResultTextureSize());		
-		Texture->Source.UnlockMip(0);		
+		FMemory::Memcpy(Texture->GetPartial<FTextureBuildData>().Source.LockMip(0),DistanceFieldTex.GetResultTexture(),DistanceFieldTex.GetResultTextureSize());		
+		Texture->GetPartial<FTextureBuildData>().Source.UnlockMip(0);		
 		// use PF_G8 for all distance field textures for better precision than DXT5
 		Texture->CompressionSettings = TC_DistanceFieldFont;
 		// disable gamma correction since storing alpha in linear color for PF_G8
@@ -1848,7 +1849,7 @@ UTexture2D* UTrueTypeFontFactory::CreateTextureFromBitmap( UFont* Font, uint8* B
 		}
 	}	
 	
-	Texture->MipGenSettings = TMGS_NoMipmaps;
+	Texture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
 	Texture->PostEditChange();
 
 	return Texture;

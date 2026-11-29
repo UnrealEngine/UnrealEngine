@@ -39,6 +39,7 @@
 #include "DerivedDataValueId.h"
 #include "IO/IoHash.h"
 #include "Serialization/MemoryReader.h"
+#include "RenderCooker/TextureSource.h"
 
 namespace UE::MetaHuman::Private
 {

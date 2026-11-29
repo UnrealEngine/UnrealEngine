@@ -57,6 +57,7 @@
 #include "StaticLightingBuildContext.h"
 #include "Engine/InstancedStaticMesh.h"
 #include "JsonObjectConverter.h"
+#include "RenderCooker/TextureBuildData.h"
 
 extern FSwarmDebugOptions GSwarmDebugOptions;
 
@@ -305,7 +306,7 @@ void CopyLightProfile( const ULightComponent* In, Lightmass::FLightData& Out, TA
 
 	if(In->IESTexture)
 	{
-		FTextureSource& Source = In->IESTexture->Source;
+		FTextureSource& Source = In->IESTexture->GetPartial<FTextureBuildData>().Source;
 
 		// The current IES importer only uses this input format
 		// even if we change the actual texture format this shouldn't change
@@ -1216,7 +1217,7 @@ void FLightmassExporter::WriteLights( int32 Channel )
 		//TArray< FFloat16Color > SourceTexture;
 		if( Light->SourceTexture )
 		{
-			FTextureSource& Source = Light->SourceTexture->Source;
+			FTextureSource& Source = Light->SourceTexture->GetPartial<FTextureBuildData>().Source;
 
 			if( Source.IsValid() )
 			{

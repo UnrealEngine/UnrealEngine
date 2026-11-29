@@ -6,6 +6,10 @@
 #include "Engine/Texture.h"
 #include "Materials/MaterialInterface.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(USDAssetOptions)
 
 void UsdUtils::AddAnalyticsAttributes(const FUsdMaterialBakingOptions& Options, TArray<FAnalyticsEventAttribute>& InOutAttributes)
@@ -92,7 +96,7 @@ FIntPoint UsdUtils::GetAutomaticTextureSize(const UMaterialInterface& Material, 
 		// Fall back to the size of the source data it was imported with in that case
 		if (TextureSize.X < 1 || TextureSize.Y < 1)
 		{
-			TextureSize = Texture->Source.GetLogicalSize();
+			TextureSize = Texture->GetPartial<FTextureBuildData>().Source.GetLogicalSize();
 		}
 #endif	  // WITH_EDITORONLY_DATA
 

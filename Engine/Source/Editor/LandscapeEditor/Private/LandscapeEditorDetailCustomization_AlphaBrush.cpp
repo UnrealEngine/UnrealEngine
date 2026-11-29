@@ -27,6 +27,7 @@
 #include "TextureCompiler.h"
 #include "TextureResource.h"
 #include "Editor.h"
+#include "RenderCooker/TextureBuildData.h"
 
 #define LOCTEXT_NAMESPACE "LandscapeEditor.Brushes.Alpha"
 
@@ -251,7 +252,7 @@ void FLandscapeEditorDetailCustomization_AlphaBrush::CustomizeDetails(IDetailLay
 
 					const UTexture2D* Texture = Cast<UTexture2D>(AssetData.GetAsset());
 
-					return (Texture == nullptr) || !Texture->Source.IsValid();
+					return (Texture == nullptr) || !Texture->GetPartial<FTextureBuildData>().Source.IsValid();
 				})
 				.AllowClear(false)
 			]

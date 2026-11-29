@@ -5,6 +5,7 @@
 #include "Misc/FileHelper.h"
 #include "DistanceFieldImage.h"
 #include "SvgDistanceFieldGenerate.h"
+#include "RenderCooker/TextureBuildData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SvgDistanceFieldGenerator)
 
@@ -22,7 +23,7 @@ UTexture2D* USvgDistanceFieldGenerator::GenerateTextureFromSvgFile(const FString
 			Texture->PreEditChange(nullptr);
 			Texture->SRGB = Image.bSRGB;
 			Texture->CompressionSettings = Image.CompressionSettings;
-			Texture->MipGenSettings = Image.MipGenSettings;
+			Texture->GetPartial<FTextureBuildData>().MipGenSettings = Image.MipGenSettings;
 			Texture->PostEditChange();
 			return Texture;
 		}

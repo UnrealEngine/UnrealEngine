@@ -18,6 +18,10 @@
 #include "ShaderCore.h"
 #include "ShaderCompilerCore.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #if WITH_EDITOR
 #include "Algo/AllOf.h"
 #include "Algo/ForEach.h"
@@ -454,10 +458,10 @@ bool FBatchTextureCopy::ProcessTextureCopies()
 	for (const TPair<FTextureCopyRequest, FTextureCopyChannelMapping>& CopyRequest : CopyRequests)
 	{
 		FSourceDataMipNumber& SourceData = Sources.Add(CopyRequest.Key.Source);
-		SourceData.MipNumber = CopyRequest.Key.Source->Source.GetNumMips();
+		SourceData.MipNumber = CopyRequest.Key.Source->GetPartial<FTextureBuildData>().Source.GetNumMips();
 
 		FDestinationDataMipNumber& DestinationData = Destinations.Add(CopyRequest.Key.Destination);
-		DestinationData.MipNumber = CopyRequest.Key.Destination->Source.GetNumMips();
+		DestinationData.MipNumber = CopyRequest.Key.Destination->GetPartial<FTextureBuildData>().Source.GetNumMips();
 		DestinationData.TextureUsage = CopyRequest.Key.TextureUsage;
 		DestinationData.TextureType = CopyRequest.Key.TextureType;
 	}
@@ -476,7 +480,7 @@ bool FBatchTextureCopy::ProcessTextureCopies()
 
 		for (int32 MipLevel = 0; MipLevel < MipNumber; ++MipLevel)
 		{
-			DestinationDataPtr.Add(Destination.Key->Source.LockMip(MipLevel));
+			DestinationDataPtr.Add(Destination.Key->GetPartial<FTextureBuildData>().Source.LockMip(MipLevel));
 		}
 	}
 
@@ -492,10 +496,10 @@ bool FBatchTextureCopy::ProcessTextureCopies()
 
 		for (int32 MipLevel = 0; MipLevel < MipNumber; ++MipLevel)
 		{
-			const int64 MipSizeInBytes = CopyRequest.Key.Source->Source.CalcMipSize(MipLevel);
+			const int64 MipSizeInBytes = CopyRequest.Key.Source->GetPartial<FTextureBuildData>().Source.CalcMipSize(MipLevel);
 			
-			const int32 MipSize = CopyRequest.Key.Destination->Source.GetSizeX() >> MipLevel;
-			check(MipSize == (CopyRequest.Key.Destination->Source.GetSizeY() >> MipLevel));
+			const int32 MipSize = CopyRequest.Key.Destination->GetPartial<FTextureBuildData>().Source.GetSizeX() >> MipLevel;
+			check(MipSize == (CopyRequest.Key.Destination->GetPartial<FTextureBuildData>().Source.GetSizeY() >> MipLevel));
 
 			int32 MipSizeSquare = FMath::Square(MipSize);
 			FSharedBuffer MipSrcData = SourceDataMipNumber->MipData->GetMipData(0, 0, MipLevel);
@@ -533,7 +537,7 @@ bool FBatchTextureCopy::ProcessTextureCopies()
 		
 		for (int32 MipLevel = 0; MipLevel < MipNumber; ++MipLevel)
 		{
-			Destination.Key->Source.UnlockMip(MipLevel);
+			Destination.Key->GetPartial<FTextureBuildData>().Source.UnlockMip(MipLevel);
 		}
 
 		ULandscapeTextureHash::UpdateHash(CastChecked<UTexture2D>(Destination.Key), Destination.Value.TextureUsage, Destination.Value.TextureType);

@@ -11,6 +11,10 @@
 #include "Rendering/NaniteResources.h"
 #include "RenderUtils.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NaniteDisplacedMesh)
 
 #if WITH_EDITOR
@@ -1211,7 +1215,7 @@ FIoHash UNaniteDisplacedMesh::CreateDerivedDataKeyHash(const ITargetPlatform* Ta
 	{
 		if (FNaniteDisplacedMeshParams::CanUseAssetForDisplacement(DisplacementMap.Texture))
 		{
-			FGuid TextureId = DisplacementMap.Texture->Source.GetId();
+			FGuid TextureId = DisplacementMap.Texture->GetPartial<FTextureBuildData>().Source.GetId();
 			Writer << TextureId;
 			Writer << DisplacementMap.Texture->AddressX;
 			Writer << DisplacementMap.Texture->AddressY;
@@ -1478,7 +1482,7 @@ FString UNaniteDisplacedMesh::GetDerivedDataKeyDescription(const ITargetPlatform
 		const FNaniteDisplacedMeshDisplacementMap& Map = Parameters.DisplacementMaps[i];
 		if (FNaniteDisplacedMeshParams::CanUseAssetForDisplacement(Map.Texture))
 		{
-			const FGuid TextureId = Map.Texture->Source.GetId();
+			const FGuid TextureId = Map.Texture->GetPartial<FTextureBuildData>().Source.GetId();
 			Out += FString::Printf(TEXT("disp_map[%d].texture_id      = %s\n"), i, *TextureId.ToString());
 			Out += FString::Printf(TEXT("disp_map[%d].address_x       = %d\n"), i, (int32)Map.Texture->AddressX);
 			Out += FString::Printf(TEXT("disp_map[%d].address_y       = %d\n"), i, (int32)Map.Texture->AddressY);

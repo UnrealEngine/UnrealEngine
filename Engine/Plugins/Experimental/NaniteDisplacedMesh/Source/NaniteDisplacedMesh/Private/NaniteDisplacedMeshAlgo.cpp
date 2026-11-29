@@ -5,6 +5,9 @@
 #if WITH_EDITOR
 
 #include "Async/ParallelFor.h"
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
 #include "EngineLogs.h"
 #include "NaniteDisplacedMesh.h"
 #include "Image/DisplacementMap.h"
@@ -375,10 +378,10 @@ bool UE::NaniteDisplacedMesh::DisplaceNaniteMesh(
 
 		if (DisplacementMap.Texture)
 		{
-			if (IsValid(DisplacementMap.Texture) && DisplacementMap.Texture->Source.IsValid())
+			if (IsValid(DisplacementMap.Texture) && DisplacementMap.Texture->GetPartial<FTextureBuildData>().Source.IsValid())
 			{
 				FImage FirstMipImage;
-				if (DisplacementMap.Texture->Source.GetMipImage(FirstMipImage, 0))
+				if (DisplacementMap.Texture->GetPartial<FTextureBuildData>().Source.GetMipImage(FirstMipImage, 0))
 				{
 					DisplacementMaps.Add(UE::Geometry::FDisplacementMap(
 						MoveTemp(FirstMipImage.RawData),

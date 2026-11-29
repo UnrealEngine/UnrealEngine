@@ -65,6 +65,10 @@
 #endif
 #include "StaticMeshResources.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 static TAutoConsoleVariable<bool> CVarFxCascadeUseVelocityForMotionBlur(
 	TEXT("fx.Cascade.UseVelocityForMotionBlur"),
 	true,
@@ -1294,7 +1298,7 @@ bool UParticleModuleRequired::GenerateLODModuleValues(UParticleModule* SourceMod
 void UParticleModuleRequired::CacheDerivedData()
 {
 #if WITH_EDITORONLY_DATA
-	const FString KeyString = FSubUVDerivedData::GetDDCKeyString(CutoutTexture->Source.GetId(), SubImages_Horizontal, SubImages_Vertical, (int32)BoundingMode, AlphaThreshold, (int32)OpacitySourceMode);
+	const FString KeyString = FSubUVDerivedData::GetDDCKeyString(CutoutTexture->GetPartial<FTextureBuildData>().Source.GetId(), SubImages_Horizontal, SubImages_Vertical, (int32)BoundingMode, AlphaThreshold, (int32)OpacitySourceMode);
 	const UE::FSharedString Name(GetPathName());
 	bool bHit = false;
 

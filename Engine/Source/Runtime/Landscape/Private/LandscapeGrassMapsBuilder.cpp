@@ -23,6 +23,10 @@
 #include "LandscapeTextureHash.h"
 #include "SceneInterface.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #define LOCTEXT_NAMESPACE "Landscape"
 
 #define GRASS_DEBUG_TRANSITION(StateRef, StageBefore, StageAfter) \
@@ -178,7 +182,7 @@ uint32 ComputeGrassMapGenerationHash(const ULandscapeComponent* Component, UMate
 	// hash the weightmap textures
 	for (UTexture2D* Weightmap : Component->GetWeightmapTextures())
 	{
-		check(Weightmap->Source.IsValid());
+		check(Weightmap->GetPartial<FTextureBuildData>().Source.IsValid());
 		Hash = FCrc::TypeCrc32(ULandscapeTextureHash::GetHash(Weightmap), Hash);
 	}
 #endif // WITH_EDITOR

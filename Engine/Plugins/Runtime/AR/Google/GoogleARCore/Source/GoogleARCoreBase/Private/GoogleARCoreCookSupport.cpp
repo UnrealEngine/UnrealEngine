@@ -17,6 +17,10 @@
 
 #include "png.h" // todo: remove png.h
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #if PLATFORM_MAC
 #include <sys/stat.h>
 #include <unistd.h>
@@ -48,9 +52,9 @@ bool FGoogleARCoreSessionConfigCookSupport::SaveTextureToPNG(UTexture2D *Tex, co
 	TArray64<uint8> MipData;
 	bool Ret = true;
 
-	if (Tex->Source.GetMipData(MipData, 0))
+	if (Tex->GetPartial<FTextureBuildData>().Source.GetMipData(MipData, 0))
 	{
-		if (Tex->Source.GetFormat() != TSF_BGRA8 )
+		if (Tex->GetPartial<FTextureBuildData>().Source.GetFormat() != TSF_BGRA8 )
 		{
 			UE_LOGF(
 				LogGoogleARCore, Error,
@@ -60,8 +64,8 @@ bool FGoogleARCoreSessionConfigCookSupport::SaveTextureToPNG(UTexture2D *Tex, co
 			return false;
 		}
 
-		int32 Width = Tex->Source.GetSizeX();
-		int32 Height = Tex->Source.GetSizeY();
+		int32 Width = Tex->GetPartial<FTextureBuildData>().Source.GetSizeX();
+		int32 Height = Tex->GetPartial<FTextureBuildData>().Source.GetSizeY();
 
 		png_structp PngPtr = png_create_write_struct(PNG_LIBPNG_VER_STRING, nullptr, nullptr, nullptr);
 
@@ -98,7 +102,7 @@ bool FGoogleARCoreSessionConfigCookSupport::SaveTextureToPNG(UTexture2D *Tex, co
 						for (int32 c = 0; c < 3; c++)
 						{
 							int32 RealChannel = c;
-							if (Tex->Source.GetFormat() == TSF_BGRA8)
+							if (Tex->GetPartial<FTextureBuildData>().Source.GetFormat() == TSF_BGRA8)
 							{
 								if (RealChannel == 0) {
 									RealChannel = 2;

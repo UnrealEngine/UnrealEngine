@@ -10,6 +10,10 @@ and also ignores normal data channels on the heightmaps.
 #include "LandscapePrivate.h"
 #include "Engine/Texture2D.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LandscapeTextureHash)
 
 #if WITH_EDITORONLY_DATA
@@ -45,7 +49,7 @@ void ULandscapeTextureHash::SetInitialStateOnPostLoad(UTexture2D* LandscapeTextu
 		TextureHash = NewObject<ULandscapeTextureHash>(LandscapeTexture);
 		LandscapeTexture->AddAssetUserData(TextureHash);
 
-		FGuid LandscapeTextureSourceId = LandscapeTexture->Source.GetId();
+		FGuid LandscapeTextureSourceId = LandscapeTexture->GetPartial<FTextureBuildData>().Source.GetId();
 		TextureHash->TextureHashGUID = LandscapeTextureSourceId;
 		TextureHash->LastSourceID = LandscapeTextureSourceId;
 		TextureHash->TextureType = TextureType;
@@ -58,7 +62,7 @@ void ULandscapeTextureHash::CheckHashIsUpToDate(UTexture2D* LandscapeTexture)
 {
 	ULandscapeTextureHash* TextureHash = LandscapeTexture->GetAssetUserData<ULandscapeTextureHash>();
 	check(TextureHash != nullptr);
-	check(LandscapeTexture->Source.GetId() == TextureHash->LastSourceID);
+	check(LandscapeTexture->GetPartial<FTextureBuildData>().Source.GetId() == TextureHash->LastSourceID);
 }
 
 FGuid ULandscapeTextureHash::CalculateTextureHashGUID(UTexture2D* LandscapeTexture, ELandscapeTextureType TextureType, bool& bOutHashIsValid)
@@ -70,15 +74,15 @@ FGuid ULandscapeTextureHash::CalculateTextureHashGUID(UTexture2D* LandscapeTextu
 uint64 ULandscapeTextureHash::CalculateTextureHash64(UTexture2D* LandscapeTexture, ELandscapeTextureType TextureType, bool& bOutHashIsValid)
 {
 	const int32 MipIndex = 0;
-	const int64 MipSizeInBytes = LandscapeTexture->Source.CalcMipSize(MipIndex);
+	const int64 MipSizeInBytes = LandscapeTexture->GetPartial<FTextureBuildData>().Source.CalcMipSize(MipIndex);
 	const int64 MipSizeInPixels = MipSizeInBytes / 4;
 	uint64 Hash;
-	const FColor* MipData = (const FColor*)LandscapeTexture->Source.LockMipReadOnly(MipIndex);
+	const FColor* MipData = (const FColor*)LandscapeTexture->GetPartial<FTextureBuildData>().Source.LockMipReadOnly(MipIndex);
 	if (MipData) // this can be null if the texture data is corrupted and fails to decompress
 	{
 		bOutHashIsValid = true;
 		Hash = CalculateTextureHash64(MipData, MipSizeInPixels, TextureType);
-		LandscapeTexture->Source.UnlockMip(MipIndex);
+		LandscapeTexture->GetPartial<FTextureBuildData>().Source.UnlockMip(MipIndex);
 	}
 	else
 	{
@@ -247,7 +251,7 @@ void ULandscapeTextureHash::SetHash64(UTexture2D* LandscapeTexture, uint64 NewHa
 		check(TextureHash->TextureUsage == TextureUsage || TextureHash->TextureUsage == ELandscapeTextureUsage::Unknown);
 		check(TextureHash->TextureType == TextureType || TextureHash->TextureType == ELandscapeTextureType::Unknown);
 	}
-	FGuid LandscapeTextureSourceId = LandscapeTexture->Source.GetId();
+	FGuid LandscapeTextureSourceId = LandscapeTexture->GetPartial<FTextureBuildData>().Source.GetId();
 
 	// cached hashes take precedence -- this ensure that if the texture is brought back to a recently serialized state, it will have exactly the same hash that it was serialized with
 	FGuid NewHashGUID;
@@ -269,7 +273,7 @@ void ULandscapeTextureHash::UpdateHash(UTexture2D* LandscapeTexture, ELandscapeT
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ULandscapeTextureHash::UpdateHash);
 
-	FGuid LandscapeTextureSourceId = LandscapeTexture->Source.GetId();
+	FGuid LandscapeTextureSourceId = LandscapeTexture->GetPartial<FTextureBuildData>().Source.GetId();
 
 	bool bNewlyCreated = false;
 	ULandscapeTextureHash* TextureHash = LandscapeTexture->GetAssetUserData<ULandscapeTextureHash>();
@@ -343,10 +347,10 @@ FGuid ULandscapeTextureHash::GetHash(UTexture2D* LandscapeTexture)
 	if ((TextureHash == nullptr) || (TextureHash->TextureUsage != ELandscapeTextureUsage::FinalData) || (TextureHash->TextureType == ELandscapeTextureType::Unknown))
 	{
 		// fallback to using the Source ID (matches old behavior)
-		check(LandscapeTexture->Source.IsValid());
-		return LandscapeTexture->Source.GetId();
+		check(LandscapeTexture->GetPartial<FTextureBuildData>().Source.IsValid());
+		return LandscapeTexture->GetPartial<FTextureBuildData>().Source.GetId();
 	}
-	if (LandscapeTexture->Source.GetId() != TextureHash->LastSourceID)
+	if (LandscapeTexture->GetPartial<FTextureBuildData>().Source.GetId() != TextureHash->LastSourceID)
 	{
 		// NOTE: this can happen in WP mode when a final data texture is transacted for undo/redo.
 		// It can also happen when we are using non-WP mode when directly modifying the final texture source on the CPU (as we don't rehash on all CPU modifications)
@@ -364,7 +368,7 @@ void ULandscapeTextureHash::Serialize(FArchive& Ar)
 	if (bUpdateRecentlySerializedHashes && Ar.IsSaving())
 	{
 		UTexture2D* ParentTexture = Cast<UTexture2D>(GetOuter());
-		if (ParentTexture && (ParentTexture->Source.GetId() != LastSourceID))
+		if (ParentTexture && (ParentTexture->GetPartial<FTextureBuildData>().Source.GetId() != LastSourceID))
 		{
 			// The stored hash is out of date (it was modified without explicitly updating the hash)  Update it before serializing!
 			// This won't take change thresholds into account, but that's as good as we can do in these cases.

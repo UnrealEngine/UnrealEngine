@@ -5,6 +5,9 @@
 #if USE_USD_SDK
 
 #include "UnrealUSDWrapper.h"
+#if WITH_EDITORONLY_DATA
+#include "TextureImportData.h"
+#endif
 #include "USDAssetCache2.h"
 #include "USDAssetCache3.h"
 #include "USDAssetImportData.h"
@@ -1389,7 +1392,7 @@ namespace UE::UsdShadeConversion::Private
 				// in case we later do an Actions->Import
 				UUsdAssetImportData* ImportData = NewObject<UUsdAssetImportData>(Texture);
 				ImportData->UpdateFilenameOnly(ResolvedTexturePath);
-				Texture->AssetImportData = ImportData;
+				Texture->GetPartial<FTextureImportData>().AssetImportData = ImportData;
 			}
 		}
 #endif	  // WITH_EDITOR

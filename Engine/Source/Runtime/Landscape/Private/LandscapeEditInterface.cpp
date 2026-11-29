@@ -16,6 +16,10 @@ LandscapeEditInterface.cpp: Landscape editing interface
 #include "LandscapeComponent.h"
 #include "LandscapeLayerInfoObject.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #if WITH_EDITOR
 
 #include "LandscapeDataAccess.h"
@@ -354,8 +358,8 @@ void FLandscapeEditDataInterface::SetHeightDataInternal(int32 X1, int32 Y1, int3
 			FColor* HeightmapTextureData = (FColor*)TexDataInfo->GetMipData(/*InMipIndex = */0);
 
 			// Find the texture data corresponding to this vertex
-			int32 SizeU = Heightmap->Source.GetSizeX();
-			int32 SizeV = Heightmap->Source.GetSizeY();
+			int32 SizeU = Heightmap->GetPartial<FTextureBuildData>().Source.GetSizeX();
+			int32 SizeV = Heightmap->GetPartial<FTextureBuildData>().Source.GetSizeY();
 			int32 HeightmapOffsetX = static_cast<int32>(Component->HeightmapScaleBias.Z * SizeU);
 			int32 HeightmapOffsetY = static_cast<int32>(Component->HeightmapScaleBias.W * SizeV);
 
@@ -520,8 +524,8 @@ void FLandscapeEditDataInterface::GetHeightDataTemplFast(const int32 X1, const i
 							int32 LandscapeY = SubIndexY*SubsectionSizeQuads + ComponentIndexY*ComponentSizeQuads + SubY;
 
 							// Find the texture data corresponding to this vertex
-							int32 SizeU = Heightmap->Source.GetSizeX();
-							int32 SizeV = Heightmap->Source.GetSizeY();
+							int32 SizeU = Heightmap->GetPartial<FTextureBuildData>().Source.GetSizeX();
+							int32 SizeV = Heightmap->GetPartial<FTextureBuildData>().Source.GetSizeY();
 							int32 HeightmapOffsetX = static_cast<int32>(Component->HeightmapScaleBias.Z * SizeU);
 							int32 HeightmapOffsetY = static_cast<int32>(Component->HeightmapScaleBias.W * SizeV);
 
@@ -835,7 +839,7 @@ const FColor& FLandscapeEditDataInterface::GetHeightMapColor(const ULandscapeCom
 	}
 
 	// All Heightmaps of component have the same texture size
-	const FTextureSource& HeightmapTextureSource = Heightmap->Source;
+	const FTextureSource& HeightmapTextureSource = Heightmap->GetPartial<FTextureBuildData>().Source;
 	const int32 SizeU = HeightmapTextureSource.GetSizeX();
 	const int32 SizeV = HeightmapTextureSource.GetSizeY();
 	const int32 HeightmapOffsetX = static_cast<int32>(Component->HeightmapScaleBias.Z * SizeU);
@@ -1714,7 +1718,7 @@ void ULandscapeComponent::FillLayer(ULandscapeLayerInfoObject* LayerInfo, FLands
 			UTexture2D* WeightmapTexture = ComponentWeightmapTextures[TextureIdx];
 			FLandscapeTextureDataInfo* WeightmapDataInfo = LandscapeEdit.GetTextureDataInfo(WeightmapTexture);
 
-			const int32 NumMips = WeightmapTexture->Source.GetNumMips();
+			const int32 NumMips = WeightmapTexture->GetPartial<FTextureBuildData>().Source.GetNumMips();
 			TArray<FColor*> WeightmapTextureMipData;
 			WeightmapTextureMipData.AddUninitialized(NumMips);
 			for (int32 MipIdx = 0; MipIdx < NumMips; MipIdx++)
@@ -1724,7 +1728,7 @@ void ULandscapeComponent::FillLayer(ULandscapeLayerInfoObject* LayerInfo, FLands
 
 			ULandscapeComponent::UpdateWeightmapMips(NumSubsections, SubsectionSizeQuads, WeightmapTexture, WeightmapTextureMipData, 0, 0, MAX_int32, MAX_int32, WeightmapDataInfo);
 
-			WeightmapDataInfo->AddMipUpdateRegion(0, 0, 0, WeightmapTexture->Source.GetSizeX() - 1, WeightmapTexture->Source.GetSizeY() - 1);
+			WeightmapDataInfo->AddMipUpdateRegion(0, 0, 0, WeightmapTexture->GetPartial<FTextureBuildData>().Source.GetSizeX() - 1, WeightmapTexture->GetPartial<FTextureBuildData>().Source.GetSizeY() - 1);
 		}
 	}
 
@@ -1892,7 +1896,7 @@ void ULandscapeComponent::ReplaceLayerInternal(ULandscapeLayerInfoObject* FromLa
 			UTexture2D* WeightmapTexture = ComponentWeightmapTextures[FromLayerAllocation.WeightmapTextureIndex];
 			FLandscapeTextureDataInfo* WeightmapDataInfo = FromTexDataInfo;
 
-			const int32 NumMips = WeightmapTexture->Source.GetNumMips();
+			const int32 NumMips = WeightmapTexture->GetPartial<FTextureBuildData>().Source.GetNumMips();
 			TArray<FColor*> WeightmapTextureMipData;
 			WeightmapTextureMipData.AddUninitialized(NumMips);
 			for (int32 MipIdx = 0; MipIdx < NumMips; MipIdx++)
@@ -1902,7 +1906,7 @@ void ULandscapeComponent::ReplaceLayerInternal(ULandscapeLayerInfoObject* FromLa
 
 			ULandscapeComponent::UpdateWeightmapMips(NumSubsections, SubsectionSizeQuads, WeightmapTexture, WeightmapTextureMipData, 0, 0, MAX_int32, MAX_int32, WeightmapDataInfo);
 
-			WeightmapDataInfo->AddMipUpdateRegion(0, 0, 0, WeightmapTexture->Source.GetSizeX() - 1, WeightmapTexture->Source.GetSizeY() - 1);
+			WeightmapDataInfo->AddMipUpdateRegion(0, 0, 0, WeightmapTexture->GetPartial<FTextureBuildData>().Source.GetSizeX() - 1, WeightmapTexture->GetPartial<FTextureBuildData>().Source.GetSizeY() - 1);
 		}
 
 		if (FromTexDataInfo != ToTexDataInfo)
@@ -1910,7 +1914,7 @@ void ULandscapeComponent::ReplaceLayerInternal(ULandscapeLayerInfoObject* FromLa
 			UTexture2D* WeightmapTexture = ComponentWeightmapTextures[ToLayerAllocation.WeightmapTextureIndex];
 			FLandscapeTextureDataInfo* WeightmapDataInfo = ToTexDataInfo;
 
-			const int32 NumMips = WeightmapTexture->Source.GetNumMips();
+			const int32 NumMips = WeightmapTexture->GetPartial<FTextureBuildData>().Source.GetNumMips();
 			TArray<FColor*> WeightmapTextureMipData;
 			WeightmapTextureMipData.AddUninitialized(NumMips);
 			for (int32 MipIdx = 0; MipIdx < NumMips; MipIdx++)
@@ -1920,7 +1924,7 @@ void ULandscapeComponent::ReplaceLayerInternal(ULandscapeLayerInfoObject* FromLa
 
 			ULandscapeComponent::UpdateWeightmapMips(NumSubsections, SubsectionSizeQuads, WeightmapTexture, WeightmapTextureMipData, 0, 0, MAX_int32, MAX_int32, WeightmapDataInfo);
 
-			WeightmapDataInfo->AddMipUpdateRegion(0, 0, 0, WeightmapTexture->Source.GetSizeX() - 1, WeightmapTexture->Source.GetSizeY() - 1);
+			WeightmapDataInfo->AddMipUpdateRegion(0, 0, 0, WeightmapTexture->GetPartial<FTextureBuildData>().Source.GetSizeX() - 1, WeightmapTexture->GetPartial<FTextureBuildData>().Source.GetSizeY() - 1);
 		}
 	}
 
@@ -2817,8 +2821,8 @@ void FLandscapeEditDataInterface::GetWeightDataTemplFast(ULandscapeLayerInfoObje
 								if( WeightmapTexture )
 								{
 									// Find the texture data corresponding to this vertex
-									int32 SizeU = WeightmapTexture->Source.GetSizeX();
-									int32 SizeV = WeightmapTexture->Source.GetSizeY();
+									int32 SizeU = WeightmapTexture->GetPartial<FTextureBuildData>().Source.GetSizeX();
+									int32 SizeV = WeightmapTexture->GetPartial<FTextureBuildData>().Source.GetSizeY();
 									int32 WeightmapOffsetX = static_cast<int32>(Component->WeightmapScaleBias.Z * SizeU);
 									int32 WeightmapOffsetY = static_cast<int32>(Component->WeightmapScaleBias.W * SizeV);
 
@@ -2851,8 +2855,8 @@ void FLandscapeEditDataInterface::GetWeightDataTemplFast(ULandscapeLayerInfoObje
 									uint8 ComponentWeightmapChannelOffset = ChannelOffsets[ComponentWeightmapLayerAllocations[LayerIdx].WeightmapTextureChannel];
 
 									// Find the texture data corresponding to this vertex
-									int32 SizeU = ComponentWeightmapTexture->Source.GetSizeX();
-									int32 SizeV = ComponentWeightmapTexture->Source.GetSizeY();
+									int32 SizeU = ComponentWeightmapTexture->GetPartial<FTextureBuildData>().Source.GetSizeX();
+									int32 SizeV = ComponentWeightmapTexture->GetPartial<FTextureBuildData>().Source.GetSizeY();
 									int32 WeightmapOffsetX = static_cast<int32>(Component->WeightmapScaleBias.Z * SizeU);
 									int32 WeightmapOffsetY = static_cast<int32>(Component->WeightmapScaleBias.W * SizeV);
 
@@ -2905,8 +2909,8 @@ uint8 FLandscapeEditDataInterface::GetWeightMapData(const ULandscapeComponent* C
 
 	if (Texture && TextureData)
 	{
-		const int32 SizeU = Texture->Source.GetSizeX();
-		const int32 SizeV = Texture->Source.GetSizeY();
+		const int32 SizeU = Texture->GetPartial<FTextureBuildData>().Source.GetSizeX();
+		const int32 SizeV = Texture->GetPartial<FTextureBuildData>().Source.GetSizeY();
 		const int32 WeightmapOffsetX = static_cast<int32>(Component->WeightmapScaleBias.Z * SizeU);
 		const int32 WeightmapOffsetY = static_cast<int32>(Component->WeightmapScaleBias.W * SizeV);
 
@@ -3470,8 +3474,8 @@ void FLandscapeEditDataInterface::GetWeightDataTempl(ULandscapeLayerInfoObject* 
 									uint8 ComponentWeightmapChannelOffset = ChannelOffsets[ComponentWeightmapLayerAllocations[LayerIdx].WeightmapTextureChannel];
 
 									// Find the texture data corresponding to this vertex
-									int32 SizeU = ComponentWeightmapTexture->Source.GetSizeX();
-									int32 SizeV = ComponentWeightmapTexture->Source.GetSizeY();
+									int32 SizeU = ComponentWeightmapTexture->GetPartial<FTextureBuildData>().Source.GetSizeX();
+									int32 SizeV = ComponentWeightmapTexture->GetPartial<FTextureBuildData>().Source.GetSizeY();
 									int32 WeightmapOffsetX = static_cast<int32>(Component->WeightmapScaleBias.Z * SizeU);
 									int32 WeightmapOffsetY = static_cast<int32>(Component->WeightmapScaleBias.W * SizeV);
 
@@ -3595,8 +3599,8 @@ void FLandscapeTextureDataInterface::CopyTextureChannel(UTexture2D* Dest, int32 
 {
 	FLandscapeTextureDataInfo* DestDataInfo = GetTextureDataInfo(Dest);
 	FLandscapeTextureDataInfo* SrcDataInfo = GetTextureDataInfo(Src);
-	int32 MipSize = Dest->Source.GetSizeX();
-	check(Dest->Source.GetSizeX() == Dest->Source.GetSizeY() && Src->Source.GetSizeX() == Dest->Source.GetSizeX());
+	int32 MipSize = Dest->GetPartial<FTextureBuildData>().Source.GetSizeX();
+	check(Dest->GetPartial<FTextureBuildData>().Source.GetSizeX() == Dest->GetPartial<FTextureBuildData>().Source.GetSizeY() && Src->GetPartial<FTextureBuildData>().Source.GetSizeX() == Dest->GetPartial<FTextureBuildData>().Source.GetSizeX());
 
 	int32 NumMips = DestDataInfo->NumMips();
 	int32 SrcMips = SrcDataInfo->NumMips();
@@ -3635,8 +3639,8 @@ void FLandscapeTextureDataInterface::CopyTextureChannel(UTexture2D* Dest, int32 
 void FLandscapeTextureDataInterface::CopyTextureFromHeightmap(UTexture2D* Dest, int32 DestChannel, ULandscapeComponent* Comp, int32 SrcChannel)
 {
 	FLandscapeTextureDataInfo* DestDataInfo = GetTextureDataInfo(Dest);
-	int32 MipSize = Dest->Source.GetSizeX();
-	check(Dest->Source.GetSizeX() == Dest->Source.GetSizeY());
+	int32 MipSize = Dest->GetPartial<FTextureBuildData>().Source.GetSizeX();
+	check(Dest->GetPartial<FTextureBuildData>().Source.GetSizeX() == Dest->GetPartial<FTextureBuildData>().Source.GetSizeY());
 
 	for( int32 MipIdx=0;MipIdx<DestDataInfo->NumMips();MipIdx++ )
 	{
@@ -3715,8 +3719,8 @@ void FLandscapeTextureDataInterface::CopyTextureFromWeightmap(FLandscapeTextureD
 void FLandscapeTextureDataInterface::ZeroTextureChannel(UTexture2D* Dest, int32 DestChannel)
 {
 	FLandscapeTextureDataInfo* DestDataInfo = GetTextureDataInfo(Dest);
-	int32 MipSize = Dest->Source.GetSizeX();
-	check(Dest->Source.GetSizeX() == Dest->Source.GetSizeY());
+	int32 MipSize = Dest->GetPartial<FTextureBuildData>().Source.GetSizeX();
+	check(Dest->GetPartial<FTextureBuildData>().Source.GetSizeX() == Dest->GetPartial<FTextureBuildData>().Source.GetSizeY());
 
 	for( int32 MipIdx=0;MipIdx<DestDataInfo->NumMips();MipIdx++ )
 	{
@@ -3736,8 +3740,8 @@ template<typename TData>
 void FLandscapeTextureDataInterface::SetTextureValueTempl(UTexture2D* Dest, TData Value)
 {
 	FLandscapeTextureDataInfo* DestDataInfo = GetTextureDataInfo(Dest);
-	int32 MipSize = Dest->Source.GetSizeX();
-	check(Dest->Source.GetSizeX() == Dest->Source.GetSizeY());
+	int32 MipSize = Dest->GetPartial<FTextureBuildData>().Source.GetSizeX();
+	check(Dest->GetPartial<FTextureBuildData>().Source.GetSizeX() == Dest->GetPartial<FTextureBuildData>().Source.GetSizeY());
 
 	for( int32 MipIdx=0;MipIdx<DestDataInfo->NumMips();MipIdx++ )
 	{
@@ -3768,7 +3772,7 @@ bool FLandscapeTextureDataInterface::EqualTextureValueTempl(UTexture2D* Src, TDa
 {
 	FLandscapeTextureDataInfo* DestDataInfo = GetTextureDataInfo(Src);
 	TData* DestTextureData = (TData*)DestDataInfo->GetMipData(/*InMipIndex = */0);
-	int32 Size = Src->Source.GetSizeX() * Src->Source.GetSizeY();
+	int32 Size = Src->GetPartial<FTextureBuildData>().Source.GetSizeX() * Src->GetPartial<FTextureBuildData>().Source.GetSizeY();
 
 	for( int32 i = 0 ;i < Size; ++i )
 	{
@@ -3958,8 +3962,8 @@ void FLandscapeEditDataInterface::GetEditToolTextureData(const int32 X1, const i
 							if (Component && SelectTextureData)
 							{
 								// Find the texture data corresponding to this vertex
-								int32 SizeU = EditToolTexture->Source.GetSizeX();
-								int32 SizeV = EditToolTexture->Source.GetSizeY();
+								int32 SizeU = EditToolTexture->GetPartial<FTextureBuildData>().Source.GetSizeX();
+								int32 SizeV = EditToolTexture->GetPartial<FTextureBuildData>().Source.GetSizeY();
 								int32 WeightmapOffsetX = static_cast<int32>(Component->WeightmapScaleBias.Z * (float)SizeU);
 								int32 WeightmapOffsetY = static_cast<int32>(Component->WeightmapScaleBias.W * (float)SizeV);
 
@@ -4021,8 +4025,8 @@ void FLandscapeEditDataInterface::SetEditToolTextureData(int32 X1, int32 Y1, int
 			uint8* SelectTextureData = (uint8*)TexDataInfo->GetMipData(/*InMipIndex = */0);
 
 			// Find the texture data corresponding to this vertex
-			int32 SizeU = EditToolTexture->Source.GetSizeX();
-			int32 SizeV = EditToolTexture->Source.GetSizeY();
+			int32 SizeU = EditToolTexture->GetPartial<FTextureBuildData>().Source.GetSizeX();
+			int32 SizeV = EditToolTexture->GetPartial<FTextureBuildData>().Source.GetSizeY();
 			int32 WeightmapOffsetX = static_cast<int32>(Component->WeightmapScaleBias.Z * SizeU);
 			int32 WeightmapOffsetY = static_cast<int32>(Component->WeightmapScaleBias.W * SizeV);
 
@@ -4096,7 +4100,7 @@ FLandscapeTextureDataInfo::FLandscapeTextureDataInfo(UTexture2D* InTexture, bool
 	, TextureUsage(InTextureUsage)
 	, TextureType(InTextureType)
 {
-	MipInfo.AddDefaulted(Texture->Source.GetNumMips());
+	MipInfo.AddDefaulted(Texture->GetPartial<FTextureBuildData>().Source.GetNumMips());
 	Texture->SetFlags(RF_Transactional);
 	Texture->TemporarilyDisableStreaming();
 
@@ -4145,7 +4149,7 @@ void* FLandscapeTextureDataInfo::GetMipData(int32 InMipIndex)
 
 bool FLandscapeTextureDataInfo::UpdateTextureData()
 {
-	const bool bCompressed = !Texture->CompressionNone;
+	const bool bCompressed = !Texture->GetPartial<FTextureBuildData>().CompressionNone;
 
 	bool bNeedToWaitForUpdate = false;
 	int32 DataSize = sizeof(FColor);
@@ -4175,8 +4179,8 @@ bool FLandscapeTextureDataInfo::UpdateTextureData()
 				bNeedToFinishCompilation = false;
 			}
 
-			const uint32 SrcSizeX = (Texture->Source.GetSizeX()) >> MipIndex;
-			const uint32 SrcSizeY = (Texture->Source.GetSizeY()) >> MipIndex;
+			const uint32 SrcSizeX = (Texture->GetPartial<FTextureBuildData>().Source.GetSizeX()) >> MipIndex;
+			const uint32 SrcSizeY = (Texture->GetPartial<FTextureBuildData>().Source.GetSizeY()) >> MipIndex;
 			const uint32 SrcPitch = (SrcSizeX * DataSize);
 			const uint32 BufferSize = SrcSizeX * SrcSizeY * DataSize;
 
@@ -4209,7 +4213,7 @@ FLandscapeTextureDataInfo::~FLandscapeTextureDataInfo()
 	{
 		if(MipInfo[MipIndex].MipData != nullptr)
 		{
-			Texture->Source.UnlockMip(MipIndex);
+			Texture->GetPartial<FTextureBuildData>().Source.UnlockMip(MipIndex);
 			MipInfo[MipIndex].MipData = nullptr;
 		}
 	}

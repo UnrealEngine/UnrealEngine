@@ -44,6 +44,10 @@
 THIRD_PARTY_INCLUDES_START
 #include <nanosvg.h>
 #include <nanosvgrast.h>
+
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
 THIRD_PARTY_INCLUDES_END
 
 #define LOCTEXT_NAMESPACE "SVGImporterUtils"
@@ -626,7 +630,7 @@ UTexture2D* FSVGImporterUtils::CreateSVGTexture(const FString& InSVGString, UObj
 	SVGTexture->GetPlatformData()->SetNumSlices(1);
 	SVGTexture->GetPlatformData()->PixelFormat = EPixelFormat::PF_B8G8R8A8;
 
-	SVGTexture->Source.Init(TextureDim, TextureDim, 1, 1, ETextureSourceFormat::TSF_BGRA8, PixelData.GetData());
+	SVGTexture->GetPartial<FTextureBuildData>().Source.Init(TextureDim, TextureDim, 1, 1, ETextureSourceFormat::TSF_BGRA8, PixelData.GetData());
 	SVGTexture->UpdateResource();
 
 	return SVGTexture;

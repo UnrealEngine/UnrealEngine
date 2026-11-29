@@ -11,6 +11,7 @@
 #include "Engine/TextureCube.h"
 #include "Widgets/Layout/SBox.h"
 #include "SWarningOrErrorBox.h"
+#include "RenderCooker/TextureBuildData.h"
 
 #define LOCTEXT_NAMESPACE "TextureCubeArrayDetails"
 
@@ -105,9 +106,9 @@ const FTextureSource* FindFirstValidSource(const UTextureCubeArray* Tex)
 	const FTextureSource* FirstValidSource = nullptr;
 	for (const TObjectPtr<UTextureCube>& SourceTexture : Tex->SourceTextures)
 	{
-		if (SourceTexture && SourceTexture->Source.IsValid())
+		if (SourceTexture && SourceTexture->GetPartial<FTextureBuildData>().Source.IsValid())
 		{
-			FirstValidSource = &SourceTexture->Source;
+			FirstValidSource = &SourceTexture->GetPartial<FTextureBuildData>().Source;
 			break;
 		}
 	}
@@ -132,9 +133,9 @@ bool FTextureCubeArrayDetails::ShouldFilterCubeAsset(const FAssetData& AssetData
 	const FTextureSource* ReferenceSource = nullptr;
 	for (int32 i = 0; i < SourceTextures.Num(); ++i)
 	{
-		if (i != ElementIndex && SourceTextures[i] && SourceTextures[i]->Source.IsValid())
+		if (i != ElementIndex && SourceTextures[i] && SourceTextures[i]->GetPartial<FTextureBuildData>().Source.IsValid())
 		{
-			ReferenceSource = &SourceTextures[i]->Source;
+			ReferenceSource = &SourceTextures[i]->GetPartial<FTextureBuildData>().Source;
 			break;
 		}
 	}
@@ -187,14 +188,14 @@ EVisibility FTextureCubeArrayDetails::GetErrorVisibility() const
 
 	for (const TObjectPtr<UTextureCube>& Tex : TextureCubeArrayPtr->SourceTextures)
 	{
-		if (!Tex || !Tex->Source.IsValid())
+		if (!Tex || !Tex->GetPartial<FTextureBuildData>().Source.IsValid())
 		{
 			continue;
 		}
 
-		if (Tex->Source.GetSizeX() != FirstValidSource->GetSizeX() ||
-			Tex->Source.GetSizeY() != FirstValidSource->GetSizeY() ||
-			Tex->Source.GetNumSlices() != FirstValidSource->GetNumSlices())
+		if (Tex->GetPartial<FTextureBuildData>().Source.GetSizeX() != FirstValidSource->GetSizeX() ||
+			Tex->GetPartial<FTextureBuildData>().Source.GetSizeY() != FirstValidSource->GetSizeY() ||
+			Tex->GetPartial<FTextureBuildData>().Source.GetNumSlices() != FirstValidSource->GetNumSlices())
 		{
 			return EVisibility::Visible;
 		}
@@ -216,7 +217,7 @@ FText FTextureCubeArrayDetails::GetErrorText() const
 	const UTextureCube* FirstValid = nullptr;
 	for (const TObjectPtr<UTextureCube>& Tex : SourceTextures)
 	{
-		if (Tex && Tex->Source.IsValid())
+		if (Tex && Tex->GetPartial<FTextureBuildData>().Source.IsValid())
 		{
 			FirstValid = Tex;
 			break;
@@ -228,9 +229,9 @@ FText FTextureCubeArrayDetails::GetErrorText() const
 		return FText::GetEmpty();
 	}
 
-	const int32 ExpectedSizeX = (int32)FirstValid->Source.GetSizeX();
-	const int32 ExpectedSizeY = (int32)FirstValid->Source.GetSizeY();
-	const int32 ExpectedSlices = FirstValid->Source.GetNumSlices();
+	const int32 ExpectedSizeX = (int32)FirstValid->GetPartial<FTextureBuildData>().Source.GetSizeX();
+	const int32 ExpectedSizeY = (int32)FirstValid->GetPartial<FTextureBuildData>().Source.GetSizeY();
+	const int32 ExpectedSlices = FirstValid->GetPartial<FTextureBuildData>().Source.GetNumSlices();
 	const TCHAR* ExpectedType = ExpectedSlices == 6 ? TEXT("Cubemap") : TEXT("LongLat");
 
 	// Get first mismatched texture, and indices of additional mismatches.  The dialog could get huge and become difficult
@@ -241,14 +242,14 @@ FText FTextureCubeArrayDetails::GetErrorText() const
 	for (int32 SourceTextureIndex = 0; SourceTextureIndex < SourceTextures.Num(); SourceTextureIndex++)
 	{
 		const TObjectPtr<UTextureCube>& Tex = SourceTextures[SourceTextureIndex];
-		if (!Tex || !Tex->Source.IsValid())
+		if (!Tex || !Tex->GetPartial<FTextureBuildData>().Source.IsValid())
 		{
 			continue;
 		}
 
-		if (Tex->Source.GetSizeX() != ExpectedSizeX ||
-			Tex->Source.GetSizeY() != ExpectedSizeY ||
-			Tex->Source.GetNumSlices() != ExpectedSlices)
+		if (Tex->GetPartial<FTextureBuildData>().Source.GetSizeX() != ExpectedSizeX ||
+			Tex->GetPartial<FTextureBuildData>().Source.GetSizeY() != ExpectedSizeY ||
+			Tex->GetPartial<FTextureBuildData>().Source.GetNumSlices() != ExpectedSlices)
 		{
 			if (!FirstMismatch)
 			{
@@ -280,9 +281,9 @@ FText FTextureCubeArrayDetails::GetErrorText() const
 		FText::AsNumber(ExpectedSizeY),
 		FText::FromString(ExpectedType),
 		FText::FromString(FirstValid->GetName()),
-		FText::AsNumber(FirstMismatch->Source.GetSizeX()),
-		FText::AsNumber(FirstMismatch->Source.GetSizeY()),
-		FText::FromString(FirstMismatch->Source.GetNumSlices() == 6 ? TEXT("Cubemap") : TEXT("LongLat")),
+		FText::AsNumber(FirstMismatch->GetPartial<FTextureBuildData>().Source.GetSizeX()),
+		FText::AsNumber(FirstMismatch->GetPartial<FTextureBuildData>().Source.GetSizeY()),
+		FText::FromString(FirstMismatch->GetPartial<FTextureBuildData>().Source.GetNumSlices() == 6 ? TEXT("Cubemap") : TEXT("LongLat")),
 		FText::FromString(FirstMismatch->GetName()),
 		FText::FromString(MismatchedIndices.GetData()));
 }

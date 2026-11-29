@@ -12,6 +12,7 @@
 #include "WorldPartition/WorldPartitionLog.h"
 #include "WorldPartition/WorldPartitionMiniMap.h"
 #include "WorldPartition/WorldPartitionMiniMapHelper.h"
+#include "RenderCooker/TextureBuildData.h"
 
 static FAutoConsoleCommand ExportMinimapForInsightsCmd(
 	TEXT("wp.Editor.ExportMinimapForInsights"),
@@ -54,15 +55,15 @@ static FAutoConsoleCommand ExportMinimapForInsightsCmd(
 			return;
 		}
 
-		const int32 NumBlocks = MiniMapTexture->Source.GetNumBlocks();
+		const int32 NumBlocks = MiniMapTexture->GetPartial<FTextureBuildData>().Source.GetNumBlocks();
 		if (NumBlocks <= 0)
 		{
 			UE_LOGF(LogWorldPartition, Error, "Minimap texture source has no blocks.");
 			return;
 		}
 
-		const FIntPoint LogicalSize = MiniMapTexture->Source.GetLogicalSize();
-		const FIntPoint BlockGrid = MiniMapTexture->Source.GetSizeInBlocks();
+		const FIntPoint LogicalSize = MiniMapTexture->GetPartial<FTextureBuildData>().Source.GetLogicalSize();
+		const FIntPoint BlockGrid = MiniMapTexture->GetPartial<FTextureBuildData>().Source.GetSizeInBlocks();
 		if (LogicalSize.X <= 0 || LogicalSize.Y <= 0 || BlockGrid.X <= 0 || BlockGrid.Y <= 0)
 		{
 			UE_LOGF(LogWorldPartition, Error, "Minimap texture has invalid logical size (%dx%d) or block grid (%dx%d).", LogicalSize.X, LogicalSize.Y, BlockGrid.X, BlockGrid.Y);
@@ -80,7 +81,7 @@ static FAutoConsoleCommand ExportMinimapForInsightsCmd(
 		for (int32 BlockIndex = 0; BlockIndex < NumBlocks; ++BlockIndex)
 		{
 			FTextureSourceBlock Block;
-			MiniMapTexture->Source.GetBlock(BlockIndex, Block);
+			MiniMapTexture->GetPartial<FTextureBuildData>().Source.GetBlock(BlockIndex, Block);
 
 			if (Block.SizeX != BlockSizeX || Block.SizeY != BlockSizeY)
 			{
@@ -89,7 +90,7 @@ static FAutoConsoleCommand ExportMinimapForInsightsCmd(
 			}
 
 			FImage BlockImage;
-			if (!MiniMapTexture->Source.GetMipImage(BlockImage, BlockIndex, /*LayerIndex=*/0, /*MipIndex=*/0))
+			if (!MiniMapTexture->GetPartial<FTextureBuildData>().Source.GetMipImage(BlockImage, BlockIndex, /*LayerIndex=*/0, /*MipIndex=*/0))
 			{
 				UE_LOGF(LogWorldPartition, Error, "Failed to read source block %d.", BlockIndex);
 				return;

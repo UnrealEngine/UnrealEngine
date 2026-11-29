@@ -20,6 +20,10 @@
 #include "StaticMeshResources.h"
 #include "VT/MeshPaintVirtualTexture.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 namespace UE::MeshPaintingCore
 {
 	namespace Private
@@ -318,7 +322,7 @@ namespace UE::MeshPaintingCore
 		const uint32 TextureNumMips = FMath::FloorLog2(TextureSize) + 1;
 
 		UMeshPaintVirtualTexture* NewTexture = NewObject<UMeshPaintVirtualTexture>(InStaticMeshComponent);
-		NewTexture->Source.Init(TextureSize, TextureSize, 1, TextureNumMips, TSF_BGRA8);
+		NewTexture->GetPartial<FTextureBuildData>().Source.Init(TextureSize, TextureSize, 1, TextureNumMips, TSF_BGRA8);
 		NewTexture->UpdateResource();
 
 		InStaticMeshComponent->SetMeshPaintTexture(NewTexture);

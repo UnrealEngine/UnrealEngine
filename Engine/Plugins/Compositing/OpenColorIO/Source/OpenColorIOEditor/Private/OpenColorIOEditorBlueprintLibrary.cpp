@@ -9,6 +9,7 @@
 #include "OpenColorIOColorSpace.h"
 #include "OpenColorIOConfiguration.h"
 #include "TextureCompiler.h"
+#include "RenderCooker/TextureBuildData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OpenColorIOEditorBlueprintLibrary)
 
@@ -47,15 +48,15 @@ bool UOpenColorIOEditorBlueprintLibrary::ApplyColorSpaceTransformToTextureCompre
 	if (IsValid(InOutTexture) && IsValid(ConversionSettings.ConfigurationSource))
 	{
 		FImage ImageMip0;
-		if (InOutTexture->Source.GetMipImage(ImageMip0, 0))
+		if (InOutTexture->GetPartial<FTextureBuildData>().Source.GetMipImage(ImageMip0, 0))
 		{
 			bool bTransformSucceeded = ConversionSettings.ConfigurationSource->TransformImage(ConversionSettings, ImageMip0);
 			if (bTransformSucceeded)
 			{
 				InOutTexture->PreEditChange(nullptr);
-				void* TargetData = InOutTexture->Source.LockMip(0);
+				void* TargetData = InOutTexture->GetPartial<FTextureBuildData>().Source.LockMip(0);
 				FMemory::Memcpy(TargetData, ImageMip0.RawData.GetData(), ImageMip0.GetImageSizeBytes());
-				InOutTexture->Source.UnlockMip(0);
+				InOutTexture->GetPartial<FTextureBuildData>().Source.UnlockMip(0);
 				InOutTexture->CompressionSettings = TargetCompression;
 				InOutTexture->PostEditChange();
 

@@ -74,6 +74,7 @@
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
+#include "RenderCooker/TextureBuildData.h"
 
 #define LOCTEXT_NAMESPACE "FontEditor"
 
@@ -1047,13 +1048,13 @@ bool FFontEditor::ImportPage(int32 PageNum, const TCHAR* FileName)
 			UTexture2D* Texture = Font->Textures[PageNum];
 			
 			// Make sure the sizes are the same
-			if (Texture->Source.GetSizeX() == NewPage->Source.GetSizeX() && Texture->Source.GetSizeY() == NewPage->Source.GetSizeY())
+			if (Texture->GetPartial<FTextureBuildData>().Source.GetSizeX() == NewPage->GetPartial<FTextureBuildData>().Source.GetSizeX() && Texture->GetPartial<FTextureBuildData>().Source.GetSizeY() == NewPage->GetPartial<FTextureBuildData>().Source.GetSizeY())
 			{
 				// Set the new texture's settings to match the old texture
-				NewPage->CompressionNoAlpha = Texture->CompressionNoAlpha;
-				NewPage->CompressionNone = Texture->CompressionNone;
-				NewPage->MipGenSettings = Texture->MipGenSettings;
-				NewPage->CompressionNoAlpha = Texture->CompressionNoAlpha;
+				NewPage->GetPartial<FTextureBuildData>().CompressionNoAlpha = Texture->GetPartial<FTextureBuildData>().CompressionNoAlpha;
+				NewPage->GetPartial<FTextureBuildData>().CompressionNone = Texture->GetPartial<FTextureBuildData>().CompressionNone;
+				NewPage->GetPartial<FTextureBuildData>().MipGenSettings = Texture->GetPartial<FTextureBuildData>().MipGenSettings;
+				NewPage->GetPartial<FTextureBuildData>().CompressionNoAlpha = Texture->GetPartial<FTextureBuildData>().CompressionNoAlpha;
 				NewPage->NeverStream = Texture->NeverStream;
 				NewPage->CompressionSettings = Texture->CompressionSettings;
 				NewPage->Filter = Texture->Filter;

@@ -44,6 +44,7 @@
 #include "Utilities/GLTFProxyMaterialUtilities.h"
 
 #include <atomic>
+#include "RenderCooker/TextureBuildData.h"
 
 using UE::ModelContextProtocol::MakeErrorResult;
 using UE::ModelContextProtocol::MakeTextResult;
@@ -196,7 +197,7 @@ namespace
 			OutError = TEXT("Could not create a texture.");
 			return nullptr;
 		}
-		Texture->Source.Init(Image);
+		Texture->GetPartial<FTextureBuildData>().Source.Init(Image);
 		// Displacement and other data maps are linear.
 		Texture->SRGB = false;
 		return Texture;

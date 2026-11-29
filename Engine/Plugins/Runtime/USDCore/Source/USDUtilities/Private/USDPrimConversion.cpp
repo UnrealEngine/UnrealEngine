@@ -71,6 +71,10 @@
 #include "Tracks/MovieSceneVectorTrack.h"
 #include "Tracks/MovieSceneVisibilityTrack.h"
 
+#if WITH_EDITORONLY_DATA
+#include "TextureImportData.h"
+#endif
+
 #if USE_USD_SDK
 
 #include "USDIncludesStart.h"
@@ -7140,9 +7144,9 @@ bool UnrealToUsd::ConvertDrawModeComponent(
 				if (FaceTexture)
 				{
 #if WITH_EDITOR
-					if (FaceTexture->AssetImportData)
+					if (FaceTexture->GetPartial<FTextureImportData>().AssetImportData)
 					{
-						FString TextureSourcePath = FaceTexture->AssetImportData->GetFirstFilename();
+						FString TextureSourcePath = FaceTexture->GetPartial<FTextureImportData>().AssetImportData->GetFirstFilename();
 						FString ResolvedPath = UsdUtils::GetResolvedAssetPath(Attr);
 
 						// Avoid authoring anything unless they point at different files because in the general case the

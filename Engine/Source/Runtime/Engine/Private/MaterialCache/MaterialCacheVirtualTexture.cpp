@@ -23,6 +23,10 @@
 #include "VT/UploadingVirtualTexture.h"
 #include "TextureDerivedDataTask.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialCacheVirtualTexture)
 
 class FMaterialCacheVirtualTextureResource : public FTextureResource
@@ -133,8 +137,8 @@ UMaterialCacheVirtualTexture::UMaterialCacheVirtualTexture(const FObjectInitiali
 	VirtualTextureStreaming = false;
 
 #if WITH_EDITORONLY_DATA
-	CompressionNone = true;
-	CompressionForceAlpha = true;
+	GetPartial<FTextureBuildData>().CompressionNone = true;
+	GetPartial<FTextureBuildData>().CompressionForceAlpha = true;
 #endif // WITH_EDITORONLY_DATA
 }
 

@@ -8,6 +8,10 @@
 #include "RHIResourceUtils.h"
 
 #if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
+#if WITH_EDITORONLY_DATA
 #include "DerivedDataCacheKey.h"
 #endif
 
@@ -524,7 +528,7 @@ void FSubUVDerivedData::GetFeedback(UTexture2D* SubUVTexture, int32 SubImages_Ho
 #if WITH_EDITORONLY_DATA
 	if (SubUVTexture)
 	{
-		const ETextureSourceFormat SourceFormat = SubUVTexture->Source.GetFormat();
+		const ETextureSourceFormat SourceFormat = SubUVTexture->GetPartial<FTextureBuildData>().Source.GetFormat();
 		if (!IsSupportedFormat(SourceFormat))
 		{
 			FString SupportedFormatsString;
@@ -548,7 +552,7 @@ void FSubUVDerivedData::GetFeedback(UTexture2D* SubUVTexture, int32 SubImages_Ho
 				)
 			);
 		}
-		if (SubUVTexture->Source.GetNumMips() == 0)
+		if (SubUVTexture->GetPartial<FTextureBuildData>().Source.GetNumMips() == 0)
 		{
 			OutErrors.Add(LOCTEXT("CutoutNoMipNotSupported", "Image does not have a 0th Mip Level."));
 		}
@@ -581,14 +585,14 @@ void FSubUVDerivedData::Build(UTexture2D* SubUVTexture, int32 SubImages_Horizont
 		DefaultFrame.BoundingVertices.Add(FVector2D(1, 0));
 	}
 
-	if (SubUVTexture && SubUVTexture->Source.IsValid())
+	if (SubUVTexture && SubUVTexture->GetPartial<FTextureBuildData>().Source.IsValid())
 	{
 		TArray64<uint8> MipData;
-		ETextureSourceFormat SourceFormat = SubUVTexture->Source.GetFormat();
-		bool bSuccess = IsSupportedFormat(SourceFormat) && SubUVTexture->Source.GetMipData(MipData, 0);
+		ETextureSourceFormat SourceFormat = SubUVTexture->GetPartial<FTextureBuildData>().Source.GetFormat();
+		bool bSuccess = IsSupportedFormat(SourceFormat) && SubUVTexture->GetPartial<FTextureBuildData>().Source.GetMipData(MipData, 0);
 
-		const int32 TextureSizeX = SubUVTexture->Source.GetSizeX();
-		const int32 TextureSizeY = SubUVTexture->Source.GetSizeY();
+		const int32 TextureSizeX = SubUVTexture->GetPartial<FTextureBuildData>().Source.GetSizeX();
+		const int32 TextureSizeY = SubUVTexture->GetPartial<FTextureBuildData>().Source.GetSizeY();
 		const int32 SubImageSizeX = TextureSizeX / SubImages_Horizontal;
 		const int32 SubImageSizeY = TextureSizeY / SubImages_Vertical;
 		const float SubImageSizeXFloat = TextureSizeX / (float)SubImages_Horizontal;

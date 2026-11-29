@@ -5,6 +5,7 @@
 #include "Styling/SlateBrush.h"
 #include "Brushes/SlateDynamicImageBrush.h"
 #include "Engine/TextureCubeArray.h"
+#include "RenderCooker/TextureBuildData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TextureCubeArrayFactory)
 
@@ -68,14 +69,14 @@ bool UTextureCubeArrayFactory::CheckArrayTexturesCompatibility()
 	bool bError = false;
 	for (int32 TextureIndex = 0; TextureIndex < InitialTextures.Num(); ++TextureIndex)
 	{
-		FTextureSource& TextureSource = InitialTextures[TextureIndex]->Source;
+		FTextureSource& TextureSource = InitialTextures[TextureIndex]->GetPartial<FTextureBuildData>().Source;
 		const int32 FormatDataSize = TextureSource.GetBytesPerPixel();
 		const int32 SizeX = TextureSource.GetSizeX();
 		const int32 SizeY = TextureSource.GetSizeY();
 
 		for (int32 TextureCmpIndex = TextureIndex + 1; TextureCmpIndex < InitialTextures.Num(); ++TextureCmpIndex)
 		{
-			FTextureSource& TextureSourceCmp = InitialTextures[TextureCmpIndex]->Source;
+			FTextureSource& TextureSourceCmp = InitialTextures[TextureCmpIndex]->GetPartial<FTextureBuildData>().Source;
 			if (TextureSourceCmp.GetSizeX() != SizeX || TextureSourceCmp.GetSizeY() != SizeY)
 			{
 				UE_LOGF(LogTexture, Warning, "TextureCubeArray creation failed. Textures have different sizes.");

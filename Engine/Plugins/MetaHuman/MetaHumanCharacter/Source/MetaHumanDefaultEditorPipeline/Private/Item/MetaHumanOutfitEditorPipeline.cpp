@@ -15,6 +15,10 @@
 
 #include "Logging/StructuredLog.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 UMetaHumanOutfitEditorPipeline::UMetaHumanOutfitEditorPipeline()
 {
 	Specification = CreateDefaultSubobject<UMetaHumanCharacterEditorPipelineSpecification>("Specification");
@@ -167,7 +171,7 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanOutfitEditorPipeline::Bui
 
 	if (HeadHiddenFaceMapTexture.Texture)
 	{
-		if (HeadHiddenFaceMapTexture.Texture->Source.IsValid())
+		if (HeadHiddenFaceMapTexture.Texture->GetPartial<FTextureBuildData>().Source.IsValid())
 		{
 			for (TPair<FMetaHumanPaletteItemKey, FMetaHumanOutfitGeneratedAssets>& Pair : OutfitBuildOutput.CharacterAssets)
 			{
@@ -183,7 +187,7 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanOutfitEditorPipeline::Bui
 						
 	if (BodyHiddenFaceMapTexture.Texture)
 	{
-		if (BodyHiddenFaceMapTexture.Texture->Source.IsValid())
+		if (BodyHiddenFaceMapTexture.Texture->GetPartial<FTextureBuildData>().Source.IsValid())
 		{
 			for (TPair<FMetaHumanPaletteItemKey, FMetaHumanOutfitGeneratedAssets>& Pair : OutfitBuildOutput.CharacterAssets)
 			{

@@ -27,6 +27,10 @@ LandscapeEdit.h: Classes for the editor to access to Landscape data
 
 #include "Landscape.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 class ULandscapeComponent;
 class ULandscapeInfo;
 class ULandscapeLayerInfoObject;
@@ -66,12 +70,12 @@ struct FLandscapeTextureDataInfo
 
 	int32 GetMipSizeX(int32 InMipIndex) const
 	{
-		return FMath::Max(Texture->Source.GetSizeX() >> InMipIndex, 1);
+		return FMath::Max(Texture->GetPartial<FTextureBuildData>().Source.GetSizeX() >> InMipIndex, 1);
 	}
 
 	int32 GetMipSizeY(int32 InMipIndex) const
 	{
-		return FMath::Max(Texture->Source.GetSizeY() >> InMipIndex, 1);
+		return FMath::Max(Texture->GetPartial<FTextureBuildData>().Source.GetSizeY() >> InMipIndex, 1);
 	}
 
 private:

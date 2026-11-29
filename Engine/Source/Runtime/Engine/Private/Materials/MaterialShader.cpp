@@ -49,6 +49,10 @@
 #include "Hash/Blake3.h"
 #include "Serialization/PropertyMetadata.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #if WITH_ODSC
 #include "ODSC/ODSCManager.h"
 #endif
@@ -699,7 +703,7 @@ void GetTextureAddressForSamplerSource(const UTexture* InTexture, ESamplerSource
 	OutStaticAddressY = TA_Wrap;
 	OutStaticAddressZ = TA_Wrap;
 
-	if (InTexture && InTexture->Source.GetNumBlocks() > 1)
+	if (InTexture && InTexture->GetPartial<FTextureBuildData>().Source.GetNumBlocks() > 1)
 	{
 		// UDIM (multi-block) texture are forced to use wrap address mode
 		// This is important for supporting VT stacks made from UDIMs with differing number of blocks, as this requires wrapping vAddress for certain layers

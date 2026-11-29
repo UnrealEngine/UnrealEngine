@@ -3,6 +3,7 @@
 #if WITH_EDITOR
 
 #include "VirtualTextureDataBuilder.h"
+#include "RenderCooker/TextureSource.h"
 #include "IImageWrapperModule.h"
 #include "Modules/ModuleManager.h"
 #include "Modules/ModuleManager.h"

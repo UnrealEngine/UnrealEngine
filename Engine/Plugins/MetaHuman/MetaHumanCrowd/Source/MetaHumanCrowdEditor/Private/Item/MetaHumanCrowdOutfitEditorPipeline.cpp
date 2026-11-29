@@ -26,6 +26,7 @@
 #include "IO/IoHash.h"
 #include "MeshDescription.h"
 #include "UObject/Package.h"
+#include "RenderCooker/TextureBuildData.h"
 
 namespace UE::MetaHuman::Private
 {
@@ -342,7 +343,7 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdOutfitEditorPipeline
 			RuntimePipeline->SourceOutfitItem->GetEditorPipeline());
 		if (SourceEditorPipeline
 			&& SourceEditorPipeline->BodyHiddenFaceMapTexture.Texture
-			&& SourceEditorPipeline->BodyHiddenFaceMapTexture.Texture->Source.IsValid())
+			&& SourceEditorPipeline->BodyHiddenFaceMapTexture.Texture->GetPartial<FTextureBuildData>().Source.IsValid())
 		{
 			OutfitBuildOutput.BodyHiddenFaceMap = SourceEditorPipeline->BodyHiddenFaceMapTexture;
 		}

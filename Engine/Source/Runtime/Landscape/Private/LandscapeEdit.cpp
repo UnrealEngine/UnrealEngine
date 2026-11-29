@@ -108,6 +108,10 @@ LandscapeEdit.cpp: Landscape editing
 #include "Async/ParallelFor.h"
 #include "Templates/Greater.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 DEFINE_LOG_CATEGORY(LogLandscape);
 DEFINE_LOG_CATEGORY(LogLandscapeBP);
 
@@ -1171,8 +1175,8 @@ void ALandscapeProxy::RepairInvalidTextures()
 
 bool IsValidLandscapeTextureSourceData(const UTexture& InTexture)
 {
-	FIntPoint SourceDataSize = InTexture.Source.GetLogicalSize();
-	return ((SourceDataSize.X * SourceDataSize.Y) > 0) == InTexture.Source.HasPayloadData();
+	FIntPoint SourceDataSize = InTexture.GetPartial<FTextureBuildData>().Source.GetLogicalSize();
+	return ((SourceDataSize.X * SourceDataSize.Y) > 0) == InTexture.GetPartial<FTextureBuildData>().Source.HasPayloadData();
 }
 
 TArray<UTexture*> ULandscapeComponent::RepairInvalidTextures()
@@ -1587,8 +1591,8 @@ void ULandscapeComponent::UpdateCollisionHeightData(const FColor* const Heightma
 
 	CollisionHeightData = (uint16*)CollisionComp->CollisionHeightData.Lock(LOCK_READ_WRITE);
 
-	const int32 HeightmapSizeU = GetHeightmap()->Source.GetSizeX();
-	const int32 HeightmapSizeV = GetHeightmap()->Source.GetSizeY();
+	const int32 HeightmapSizeU = GetHeightmap()->GetPartial<FTextureBuildData>().Source.GetSizeX();
+	const int32 HeightmapSizeV = GetHeightmap()->GetPartial<FTextureBuildData>().Source.GetSizeY();
 
 	// Handle Material WPO baked into heightfield collision
 	const bool bUsingGrassMapHeights = Proxy->bBakeMaterialPositionOffsetIntoCollision && GrassData->HasData() && !IsGrassMapOutdated();
@@ -2002,7 +2006,7 @@ void ULandscapeComponent::UpdateCollisionLayerData(const FColor* const* const We
 				ComponentY2 = FMath::Clamp(ComponentY2, 0, ComponentSizeQuads);
 			}
 
-			const int32 WeightmapSizeU = ComponentWeightmapsTexture[0]->Source.GetSizeX();
+			const int32 WeightmapSizeU = ComponentWeightmapsTexture[0]->GetPartial<FTextureBuildData>().Source.GetSizeX();
 						
 			// gmartin: WeightmapScaleBias not handled?			
 			UpdateDominantLayerBuffer(ComponentX1, ComponentY1, ComponentX2, ComponentY2, CollisionMipLevel, WeightmapSizeU, VisibilityLayerIdx, CandidateDataPtrs, CollisionComp->ComponentLayerInfos, DominantLayerData);
@@ -2334,8 +2338,8 @@ void ULandscapeComponent::GenerateHeightmapMips(TArray<FColor*>& HeightmapTextur
 		ComponentY2 = ComponentSizeQuads;
 	}
 
-	int32 HeightmapSizeU = GetHeightmap()->Source.GetSizeX();
-	int32 HeightmapSizeV = GetHeightmap()->Source.GetSizeY();
+	int32 HeightmapSizeU = GetHeightmap()->GetPartial<FTextureBuildData>().Source.GetSizeX();
+	int32 HeightmapSizeV = GetHeightmap()->GetPartial<FTextureBuildData>().Source.GetSizeY();
 
 	const int32 HeightmapOffsetX = FMath::RoundToInt32(HeightmapScaleBias.Z * (float)HeightmapSizeU);
 	const int32 HeightmapOffsetY = FMath::RoundToInt32(HeightmapScaleBias.W * (float)HeightmapSizeV);
@@ -2552,26 +2556,26 @@ void ULandscapeComponent::GenerateHeightmapMips(TArray<FColor*>& HeightmapTextur
 
 void ULandscapeComponent::CreateEmptyTextureMips(UTexture2D* Texture, ELandscapeTextureUsage TextureUsage, ELandscapeTextureType TextureType, bool bClear /*= false*/)
 {
-	check( Texture->Source.IsValid() );
-	ETextureSourceFormat Format = Texture->Source.GetFormat();
-	int32 SizeU = Texture->Source.GetSizeX();
-	int32 SizeV = Texture->Source.GetSizeY();
+	check( Texture->GetPartial<FTextureBuildData>().Source.IsValid() );
+	ETextureSourceFormat Format = Texture->GetPartial<FTextureBuildData>().Source.GetFormat();
+	int32 SizeU = Texture->GetPartial<FTextureBuildData>().Source.GetSizeX();
+	int32 SizeV = Texture->GetPartial<FTextureBuildData>().Source.GetSizeY();
 
 	if (bClear)
 	{
-		Texture->Source.Init2DWithMipChain(SizeU, SizeV, Format);
-		int32 NumMips = Texture->Source.GetNumMips();
+		Texture->GetPartial<FTextureBuildData>().Source.Init2DWithMipChain(SizeU, SizeV, Format);
+		int32 NumMips = Texture->GetPartial<FTextureBuildData>().Source.GetNumMips();
 		if (NumMips > 0)
 		{
-			Texture->Source.LockMip(0); // taking an outer lock ensures we don't do expensive re-hashing until all mip modification is complete
+			Texture->GetPartial<FTextureBuildData>().Source.LockMip(0); // taking an outer lock ensures we don't do expensive re-hashing until all mip modification is complete
 			for (int32 MipIndex = 0; MipIndex < NumMips; ++MipIndex)
 			{
-				uint8* MipData = Texture->Source.LockMip(MipIndex);
+				uint8* MipData = Texture->GetPartial<FTextureBuildData>().Source.LockMip(MipIndex);
 				check( MipData );
-				FMemory::Memzero(MipData, Texture->Source.CalcMipSize(MipIndex));
-				Texture->Source.UnlockMip(MipIndex);
+				FMemory::Memzero(MipData, Texture->GetPartial<FTextureBuildData>().Source.CalcMipSize(MipIndex));
+				Texture->GetPartial<FTextureBuildData>().Source.UnlockMip(MipIndex);
 			}
-			Texture->Source.UnlockMip(0); // release outer lock
+			Texture->GetPartial<FTextureBuildData>().Source.UnlockMip(0); // release outer lock
 			ULandscapeTextureHash::UpdateHash(Texture, TextureUsage, TextureType);
 		}
 	}
@@ -2579,12 +2583,12 @@ void ULandscapeComponent::CreateEmptyTextureMips(UTexture2D* Texture, ELandscape
 	{
 		TArray64<uint8> TopMipData;
 		UE::Landscape::Private::ReadTextureSourceMip(Texture, 0, TopMipData);
-		Texture->Source.Init2DWithMipChain(SizeU, SizeV, Format);
-		int32 NumMips = Texture->Source.GetNumMips();
-		uint8* MipData = Texture->Source.LockMip(0);
+		Texture->GetPartial<FTextureBuildData>().Source.Init2DWithMipChain(SizeU, SizeV, Format);
+		int32 NumMips = Texture->GetPartial<FTextureBuildData>().Source.GetNumMips();
+		uint8* MipData = Texture->GetPartial<FTextureBuildData>().Source.LockMip(0);
 		check( MipData );
 		FMemory::Memcpy(MipData, TopMipData.GetData(), TopMipData.Num());
-		Texture->Source.UnlockMip(0);
+		Texture->GetPartial<FTextureBuildData>().Source.UnlockMip(0);
 		ULandscapeTextureHash::CheckHashIsUpToDate(Texture);	
 	}
 }
@@ -2595,9 +2599,9 @@ void ULandscapeComponent::GenerateMipsTempl(int32 InNumSubsections, int32 InSubs
 	// Stores pointers to the locked mip data
 	TArray<DataType*> MipData;
 	MipData.Add(BaseMipData);
-	for (int32 MipIndex = 1; MipIndex < Texture->Source.GetNumMips(); ++MipIndex)
+	for (int32 MipIndex = 1; MipIndex < Texture->GetPartial<FTextureBuildData>().Source.GetNumMips(); ++MipIndex)
 	{
-		MipData.Add((DataType*)Texture->Source.LockMip(MipIndex));
+		MipData.Add((DataType*)Texture->GetPartial<FTextureBuildData>().Source.LockMip(MipIndex));
 	}
 
 	// Update the newly created mips
@@ -2606,7 +2610,7 @@ void ULandscapeComponent::GenerateMipsTempl(int32 InNumSubsections, int32 InSubs
 	// Unlock all the new mips, but not the base mip's data
 	for (int32 i = 1; i < MipData.Num(); i++)
 	{
-		Texture->Source.UnlockMip(i);
+		Texture->GetPartial<FTextureBuildData>().Source.UnlockMip(i);
 	}
 
 	// Note that we do not need to update the heightmap hash here (even if it was a heightmap) because the hash is only based on mip 0, which we don't change in this function
@@ -2674,8 +2678,8 @@ namespace
 template<typename DataType>
 void ULandscapeComponent::UpdateMipsTempl(int32 InNumSubsections, int32 InSubsectionSizeQuads, UTexture2D* Texture, TArray<DataType*>& TextureMipData, int32 ComponentX1/*=0*/, int32 ComponentY1/*=0*/, int32 ComponentX2/*=MAX_int32*/, int32 ComponentY2/*=MAX_int32*/, struct FLandscapeTextureDataInfo* TextureDataInfo/*=nullptr*/)
 {
-	int32 WeightmapSizeU = Texture->Source.GetSizeX();
-	int32 WeightmapSizeV = Texture->Source.GetSizeY();
+	int32 WeightmapSizeU = Texture->GetPartial<FTextureBuildData>().Source.GetSizeX();
+	int32 WeightmapSizeV = Texture->GetPartial<FTextureBuildData>().Source.GetSizeY();
 
 	// Find the maximum mip where each texel's data comes from just one subsection.
 	int32 MaxWholeSubsectionMip = FMath::FloorLog2(InSubsectionSizeQuads + 1) - 1;
@@ -3253,7 +3257,7 @@ void ALandscapeProxy::Import(const FGuid& InGuid, int32 InMinX, int32 InMinY, in
 			while (MipSizeU > 1 && MipSizeV > 1 && MipSubsectionSizeQuads >= 1)
 			{
 				int32 MipIndex = HeightmapInfo.HeightmapTextureMipData.Num();
-				FColor* HeightmapTextureData = (FColor*)HeightmapInfo.HeightmapTexture->Source.LockMip(MipIndex);
+				FColor* HeightmapTextureData = (FColor*)HeightmapInfo.HeightmapTexture->GetPartial<FTextureBuildData>().Source.LockMip(MipIndex);
 				FMemory::Memzero(HeightmapTextureData, MipSizeU*MipSizeV*sizeof(FColor));
 				HeightmapInfo.HeightmapTextureMipData.Add(HeightmapTextureData);
 
@@ -3504,7 +3508,7 @@ void ALandscapeProxy::Import(const FGuid& InGuid, int32 InMinX, int32 InMinY, in
 				{
 					// We couldn't find a suitable place for these layers, so lets make a new one.
 					UTexture2D* const WeightmapTexture = CreateLandscapeTexture(WeightmapSize, WeightmapSize, TEXTUREGROUP_Terrain_Weightmap, TSF_BGRA8);
-					FColor* const MipData = (FColor*)WeightmapTexture->Source.LockMip(0);
+					FColor* const MipData = (FColor*)WeightmapTexture->GetPartial<FTextureBuildData>().Source.LockMip(0);
 
 					const int32 ThisAllocationLayers = FMath::Min<int32>(RemainingLayers, 4);
 					new(TextureAllocations) FWeightmapTextureAllocation(ComponentX, ComponentY, ThisAllocationLayers, WeightmapTexture, MipData);
@@ -3607,7 +3611,7 @@ void ALandscapeProxy::Import(const FGuid& InGuid, int32 InMinX, int32 InMinY, in
 		// Generate mips for weightmaps
 		ULandscapeComponent::GenerateWeightmapMips(NumSubsections, SubsectionSizeQuads, WeightmapTexture, BaseMipData);
 
-		WeightmapTexture->Source.UnlockMip(0);
+		WeightmapTexture->GetPartial<FTextureBuildData>().Source.UnlockMip(0);
 
 		WeightmapTexture->BeginCachePlatformData();
 		WeightmapTexture->ClearAllCachedCookedPlatformData();
@@ -3639,13 +3643,13 @@ void ALandscapeProxy::Import(const FGuid& InGuid, int32 InMinX, int32 InMinY, in
 		// Add remaining mips down to 1x1 to heightmap texture. These do not represent quads and are just a simple averages of the previous mipmaps. 
 		// These mips are not used for sampling in the vertex shader but could be sampled in the pixel shader.
 		int32 Mip = HeightmapInfo.HeightmapTextureMipData.Num();
-		int32 MipSizeU = (HeightmapInfo.HeightmapTexture->Source.GetSizeX()) >> Mip;
-		int32 MipSizeV = (HeightmapInfo.HeightmapTexture->Source.GetSizeY()) >> Mip;
+		int32 MipSizeU = (HeightmapInfo.HeightmapTexture->GetPartial<FTextureBuildData>().Source.GetSizeX()) >> Mip;
+		int32 MipSizeV = (HeightmapInfo.HeightmapTexture->GetPartial<FTextureBuildData>().Source.GetSizeY()) >> Mip;
 		while (MipSizeU > 1 && MipSizeV > 1)
 		{
-			HeightmapInfo.HeightmapTextureMipData.Add((FColor*)HeightmapInfo.HeightmapTexture->Source.LockMip(Mip));
-			const int32 PrevMipSizeU = (HeightmapInfo.HeightmapTexture->Source.GetSizeX()) >> (Mip - 1);
-			const int32 PrevMipSizeV = (HeightmapInfo.HeightmapTexture->Source.GetSizeY()) >> (Mip - 1);
+			HeightmapInfo.HeightmapTextureMipData.Add((FColor*)HeightmapInfo.HeightmapTexture->GetPartial<FTextureBuildData>().Source.LockMip(Mip));
+			const int32 PrevMipSizeU = (HeightmapInfo.HeightmapTexture->GetPartial<FTextureBuildData>().Source.GetSizeX()) >> (Mip - 1);
+			const int32 PrevMipSizeV = (HeightmapInfo.HeightmapTexture->GetPartial<FTextureBuildData>().Source.GetSizeY()) >> (Mip - 1);
 
 			for (int32 Y = 0; Y < MipSizeV; Y++)
 			{
@@ -3671,7 +3675,7 @@ void ALandscapeProxy::Import(const FGuid& InGuid, int32 InMinX, int32 InMinY, in
 
 		for (int32 i = 0; i < HeightmapInfo.HeightmapTextureMipData.Num(); i++)
 		{
-			HeightmapInfo.HeightmapTexture->Source.UnlockMip(i);
+			HeightmapInfo.HeightmapTexture->GetPartial<FTextureBuildData>().Source.UnlockMip(i);
 		}
 		ULandscapeTextureHash::UpdateHash(HeightmapInfo.HeightmapTexture, ELandscapeTextureUsage::FinalData, ELandscapeTextureType::Heightmap);
 		HeightmapInfo.HeightmapTexture->BeginCachePlatformData();
@@ -5602,8 +5606,8 @@ ALandscapeProxy* ULandscapeInfo::MoveComponentsToProxy(const TArray<ULandscapeCo
 	for (ULandscapeComponent* Component : TargetSelectedComponents)
 	{
 		// Search neighbor only
-		const int32 SearchX = Component->GetHeightmap()->Source.GetSizeX() / NeedHeightmapSize - 1;
-		const int32 SearchY = Component->GetHeightmap()->Source.GetSizeY() / NeedHeightmapSize - 1;
+		const int32 SearchX = Component->GetHeightmap()->GetPartial<FTextureBuildData>().Source.GetSizeX() / NeedHeightmapSize - 1;
+		const int32 SearchY = Component->GetHeightmap()->GetPartial<FTextureBuildData>().Source.GetSizeY() / NeedHeightmapSize - 1;
 		const FIntPoint ComponentBase = Component->GetSectionBase() / Component->ComponentSizeQuads;
 
 		for (int32 Y = -SearchY; Y <= SearchY; ++Y)
@@ -7299,7 +7303,7 @@ TArray<UTexture*> ULandscapeComponent::ReallocateWeightmaps(FLandscapeEditDataIn
 			else
 			{
 				// sanity check - only final weightmaps are allowed more than one mip after creation
-				check(CurrentWeightmapTexture->Source.GetNumMips() == 1);
+				check(CurrentWeightmapTexture->GetPartial<FTextureBuildData>().Source.GetNumMips() == 1);
 			}
 
 			CurrentWeightmapTexture->PostEditChange();
@@ -7314,7 +7318,7 @@ TArray<UTexture*> ULandscapeComponent::ReallocateWeightmaps(FLandscapeEditDataIn
 		else
 		{
 			// sanity check - only final weightmaps are allowed more than one mip (except if we load old data with CVarStripLayerTextureMipsOnLoad set to false)
-			check(!CVarStripLayerTextureMipsOnLoad->GetBool() || (CurrentWeightmapTexture->Source.GetNumMips() == 1) || bIsFinalWeightmap);
+			check(!CVarStripLayerTextureMipsOnLoad->GetBool() || (CurrentWeightmapTexture->GetPartial<FTextureBuildData>().Source.GetNumMips() == 1) || bIsFinalWeightmap);
 		}
 
 		NewComponentWeightmapTexturesUsage.Add(CurrentWeightmapUsage);
@@ -7372,7 +7376,7 @@ TArray<UTexture*> ULandscapeComponent::ReallocateWeightmaps(FLandscapeEditDataIn
 			UTexture2D* WeightmapTexture = NewWeightmapTextures[Idx];
 			FLandscapeTextureDataInfo* WeightmapDataInfo = DataInterface->GetTextureDataInfo(WeightmapTexture);
 
-			int32 NumMips = WeightmapTexture->Source.GetNumMips();
+			int32 NumMips = WeightmapTexture->GetPartial<FTextureBuildData>().Source.GetNumMips();
 			TArray<FColor*> WeightmapTextureMipData;
 			WeightmapTextureMipData.AddUninitialized(NumMips);
 			for (int32 MipIdx = 0; MipIdx < NumMips; MipIdx++)
@@ -7502,7 +7506,7 @@ void ULandscapeComponent::InitHeightmapData(TArray<FColor>& Heights, bool bUpdat
 	// Handling old Height map....
 	if (HeightmapTexture && HeightmapTexture->GetOutermost() != GetTransientPackage()
 		&& HeightmapTexture->GetOutermost() == GetOutermost()
-		&& HeightmapTexture->Source.GetSizeX() >= ComponentSizeVerts) // if Height map is not valid...
+		&& HeightmapTexture->GetPartial<FTextureBuildData>().Source.GetSizeX() >= ComponentSizeVerts) // if Height map is not valid...
 	{
 		HeightmapTexture->SetFlags(RF_Transactional);
 		HeightmapTexture->Modify();
@@ -7528,7 +7532,7 @@ void ULandscapeComponent::InitHeightmapData(TArray<FColor>& Heights, bool bUpdat
 	int32 Mip = 0;
 	while (MipSizeU > 1 && MipSizeV > 1 && MipSubsectionSizeQuads >= 1)
 	{
-		FColor* HeightmapTextureData = (FColor*)GetHeightmap()->Source.LockMip(Mip);
+		FColor* HeightmapTextureData = (FColor*)GetHeightmap()->GetPartial<FTextureBuildData>().Source.LockMip(Mip);
 		if (Mip == 0)
 		{
 			FMemory::Memcpy(HeightmapTextureData, Heights.GetData(), MipSizeU*MipSizeV*sizeof(FColor));
@@ -7557,7 +7561,7 @@ void ULandscapeComponent::InitHeightmapData(TArray<FColor>& Heights, bool bUpdat
 	UTexture2D* Heightmap = GetHeightmap();
 	for (int32 i = 0; i < HeightmapTextureMipData.Num(); i++)
 	{
-		Heightmap->Source.UnlockMip(i);
+		Heightmap->GetPartial<FTextureBuildData>().Source.UnlockMip(i);
 	}
 	ULandscapeTextureHash::UpdateHash(Heightmap, ELandscapeTextureUsage::FinalData, ELandscapeTextureType::Heightmap);
 	Heightmap->PostEditChange();
@@ -7585,7 +7589,7 @@ void ULandscapeComponent::InitWeightmapData(TArray<ULandscapeLayerInfoObject*>& 
 	{
 		if (WeightmapTextures[Idx] && WeightmapTextures[Idx]->GetOutermost() != GetTransientPackage()
 			&& WeightmapTextures[Idx]->GetOutermost() == GetOutermost()
-			&& WeightmapTextures[Idx]->Source.GetSizeX() == ComponentSizeVerts)
+			&& WeightmapTextures[Idx]->GetPartial<FTextureBuildData>().Source.GetSizeX() == ComponentSizeVerts)
 		{
 			WeightmapTextures[Idx]->SetFlags(RF_Transactional);
 			WeightmapTextures[Idx]->Modify();
@@ -7615,7 +7619,7 @@ void ULandscapeComponent::InitWeightmapData(TArray<ULandscapeLayerInfoObject*>& 
 	{
 		// Calling modify here makes sure that async texture compilation finishes (triggered by ReallocateWeightmaps) so we can Lock the mip
 		WeightmapTextures[WeightmapIdx]->Modify();
-		WeightmapDataPtrs[WeightmapIdx] = WeightmapTextures[WeightmapIdx]->Source.LockMip(0);
+		WeightmapDataPtrs[WeightmapIdx] = WeightmapTextures[WeightmapIdx]->GetPartial<FTextureBuildData>().Source.LockMip(0);
 	}
 
 	for (int32 LayerIdx = 0; LayerIdx < WeightmapLayerAllocations.Num(); ++LayerIdx)
@@ -7633,7 +7637,7 @@ void ULandscapeComponent::InitWeightmapData(TArray<ULandscapeLayerInfoObject*>& 
 	for (int32 Idx = 0; Idx < WeightmapTextures.Num(); Idx++)
 	{
 		UTexture2D* WeightmapTexture = WeightmapTextures[Idx];
-		WeightmapTexture->Source.UnlockMip(0);
+		WeightmapTexture->GetPartial<FTextureBuildData>().Source.UnlockMip(0);
 	}
 
 	for (int32 Idx = 0; Idx < WeightmapTextures.Num(); Idx++)
@@ -7643,7 +7647,7 @@ void ULandscapeComponent::InitWeightmapData(TArray<ULandscapeLayerInfoObject*>& 
 			const bool bShouldDirtyPackage = true;
 			FLandscapeTextureDataInfo WeightmapDataInfo(WeightmapTexture, bShouldDirtyPackage);
 
-			int32 NumMips = WeightmapTexture->Source.GetNumMips();
+			int32 NumMips = WeightmapTexture->GetPartial<FTextureBuildData>().Source.GetNumMips();
 			TArray<FColor*> WeightmapTextureMipData;
 			WeightmapTextureMipData.AddUninitialized(NumMips);
 			for (int32 MipIdx = 0; MipIdx < NumMips; MipIdx++)
@@ -8030,17 +8034,17 @@ UTexture2D* ALandscapeProxy::CreateLandscapeTexture(int32 InSizeX, int32 InSizeY
 	UTexture2D* NewTexture = NewObject<UTexture2D>(TexOuter, GenerateUniqueLandscapeTextureName(TexOuter, InLODGroup));
 	if (bMipChain)
 	{
-		NewTexture->Source.Init2DWithMipChain(InSizeX, InSizeY, InFormat);
+		NewTexture->GetPartial<FTextureBuildData>().Source.Init2DWithMipChain(InSizeX, InSizeY, InFormat);
 	}
 	else
 	{
-		NewTexture->Source.Init(InSizeX, InSizeY, 1, 1, InFormat);
+		NewTexture->GetPartial<FTextureBuildData>().Source.Init(InSizeX, InSizeY, 1, 1, InFormat);
 	}
 	
 	NewTexture->SRGB = false;
-	NewTexture->CompressionNone = !bCompress;
-	NewTexture->CompressionQuality = TCQ_Highest;
-	NewTexture->MipGenSettings = bMipChain ? TMGS_LeaveExistingMips : TMGS_NoMipmaps;
+	NewTexture->GetPartial<FTextureBuildData>().CompressionNone = !bCompress;
+	NewTexture->GetPartial<FTextureBuildData>().CompressionQuality = TCQ_Highest;
+	NewTexture->GetPartial<FTextureBuildData>().MipGenSettings = bMipChain ? TMGS_LeaveExistingMips : TMGS_NoMipmaps;
 	NewTexture->AddressX = TA_Clamp;
 	NewTexture->AddressY = TA_Clamp;
 	NewTexture->LODGroup = InLODGroup;
@@ -8054,11 +8058,11 @@ UTexture2DArray* ALandscapeProxy::CreateLandscapeTextureArray(int32 InSizeX, int
 	UTexture2DArray* NewTextureArray = NewObject<UTexture2DArray>(TexOuter);
 	
 	const int32 NumMips = FMath::FloorLog2(FMath::Max(InSizeX, InSizeY)) + 1;
-	NewTextureArray->Source.Init(InSizeX, InSizeY, Slices, NumMips, InFormat);
+	NewTextureArray->GetPartial<FTextureBuildData>().Source.Init(InSizeX, InSizeY, Slices, NumMips, InFormat);
 
 	NewTextureArray->SRGB = false;
-	NewTextureArray->CompressionNone = true;
-	NewTextureArray->MipGenSettings = TMGS_LeaveExistingMips;
+	NewTextureArray->GetPartial<FTextureBuildData>().CompressionNone = true;
+	NewTextureArray->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_LeaveExistingMips;
 	NewTextureArray->AddressX = TA_Clamp;
 	NewTextureArray->AddressY = TA_Clamp;
 	NewTextureArray->LODGroup = InLODGroup;
@@ -8074,14 +8078,14 @@ UTexture2D* ALandscapeProxy::CreateLandscapeToolTexture(int32 InSizeX, int32 InS
 	int32 BytesPerPixel = FTextureSource::GetBytesPerPixel(InFormat);
 	int32 ZeroBufferSize = BytesPerPixel * InSizeX * InSizeY;
 	uint8* ZeroBuffer = reinterpret_cast<uint8*>(FMemory::MallocZeroed(ZeroBufferSize));
-	NewTexture->Source.Init(InSizeX, InSizeY, 1, 1, InFormat, ZeroBuffer);
+	NewTexture->GetPartial<FTextureBuildData>().Source.Init(InSizeX, InSizeY, 1, 1, InFormat, ZeroBuffer);
 	FMemory::Free(ZeroBuffer);
 
 	// Note : for TSF_G8, use TC_Grayscale even though CompressionNone is set to true, otherwise, the texture ends up being created as BGRA instead 
 	NewTexture->CompressionSettings = (InFormat == TSF_G8) ? TC_Grayscale : TC_Default;
 	NewTexture->SRGB = false;
-	NewTexture->CompressionNone = true;
-	NewTexture->MipGenSettings = TMGS_NoMipmaps;
+	NewTexture->GetPartial<FTextureBuildData>().CompressionNone = true;
+	NewTexture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
 	NewTexture->AddressX = TA_Clamp;
 	NewTexture->AddressY = TA_Clamp;
 	NewTexture->LODGroup = InLODGroup;
@@ -8322,7 +8326,7 @@ bool ALandscapeProxy::LandscapeExportHeightmapToRenderTarget(UTextureRenderTarge
 		}
 
 		FIntPoint ComponentSectionBase = Component->GetSectionBase();
-		FIntPoint ComponentHeightmapTextureSize(Component->GetHeightmap()->Source.GetSizeX(), Component->GetHeightmap()->Source.GetSizeY());
+		FIntPoint ComponentHeightmapTextureSize(Component->GetHeightmap()->GetPartial<FTextureBuildData>().Source.GetSizeX(), Component->GetHeightmap()->GetPartial<FTextureBuildData>().Source.GetSizeY());
 		int32 SubsectionSizeVerts = Component->SubsectionSizeQuads + 1;
 		float HeightmapSubsectionOffsetU = (float)(SubsectionSizeVerts) / (float)ComponentHeightmapTextureSize.X;
 		float HeightmapSubsectionOffsetV = (float)(SubsectionSizeVerts) / (float)ComponentHeightmapTextureSize.Y;

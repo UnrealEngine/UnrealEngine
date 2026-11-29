@@ -40,6 +40,7 @@
 
 #include "ActorFactories/ActorFactory.h"
 #include "AssetSelection.h"
+#include "RenderCooker/TextureBuildData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CreateNewAssetUtilityFunctions)
 
@@ -604,7 +605,7 @@ UTexture2D* UGeometryScriptLibrary_CreateNewAssetFunctions::CreateNewTexture2DAs
 		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, Error);
 		return nullptr;
 	}
-	if (!FromTexture->Source.IsValid())
+	if (!FromTexture->GetPartial<FTextureBuildData>().Source.IsValid())
 	{
 		const FText Error = FText::Format(LOCTEXT("CreateNewTexture2DAsset_NoSourceData", "CreateNewTexture2DAsset: FromTexture '{0}' has no editor source data. To import an image file as an Asset, use AssetImportTask."),
 			FText::FromString(FromTexture->GetPathName()));

@@ -18,6 +18,10 @@
 #include "Engine/Texture2DArray.h"
 #include "Misc/StringBuilder.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGTextureData)
 
 PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfoTexture2DSingleBase, UPCGTexture2DSingleBaseData)
@@ -681,12 +685,12 @@ void UPCGTextureData::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 	if (FPCGGraphCache::IsGatheringCacheSize() && 
 		FPCGGraphCache::CacheSizeDetailLevel() == 0 &&
 		::IsValid(DuplicateTexture) && 
-		DuplicateTexture->Source.IsValid() && 
-		DuplicateTexture->Source.GetNumMips() > 0)
+		DuplicateTexture->GetPartial<FTextureBuildData>().Source.IsValid() && 
+		DuplicateTexture->GetPartial<FTextureBuildData>().Source.GetNumMips() > 0)
 	{
-		DuplicateTexture->Source.LockMipReadOnly(0);
-		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(DuplicateTexture->Source.CalcMipSize(0));
-		DuplicateTexture->Source.UnlockMip(0);
+		DuplicateTexture->GetPartial<FTextureBuildData>().Source.LockMipReadOnly(0);
+		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(DuplicateTexture->GetPartial<FTextureBuildData>().Source.CalcMipSize(0));
+		DuplicateTexture->GetPartial<FTextureBuildData>().Source.UnlockMip(0);
 	}
 #endif
 }
@@ -1191,7 +1195,7 @@ bool UPCGTextureData::PrepareCPUDuplicateTexture()
 		}
 
 		DuplicateTexture->PreEditChange(nullptr);
-		DuplicateTexture->MipGenSettings = TextureMipGenSettings::TMGS_NoMipmaps;
+		DuplicateTexture->GetPartial<FTextureBuildData>().MipGenSettings = TextureMipGenSettings::TMGS_NoMipmaps;
 		DuplicateTexture->CompressionSettings = TextureCompressionSettings::TC_VectorDisplacementmap; // Non-compressed format (B8G8R8A8) needed to keep the texture CPU-accessible.
 		DuplicateTexture->SRGB = false;
 		DuplicateTexture->PostEditChange();

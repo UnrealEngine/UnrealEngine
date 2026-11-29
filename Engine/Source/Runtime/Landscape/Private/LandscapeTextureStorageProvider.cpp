@@ -12,6 +12,10 @@ LandscapeTextureStorageProvider.cpp: Alternative Texture Storage for Landscape T
 #include "LandscapePrivate.h"
 #include "ProfilingDebugging/IoStoreTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
 #include "Trace/Trace.inl"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LandscapeTextureStorageProvider)
@@ -574,9 +578,9 @@ namespace UE::Landscape::Private
 ULandscapeTextureStorageProviderFactory* ULandscapeTextureStorageProviderFactory::ApplyTo(UTexture2D* InTargetTexture, const FVector& InLandsapeGridScale, const UE::Landscape::FHeightmapCompressionSettings& InCompressionSettings, int32 InNumSubsections, int32 InSubsectionSizeQuads)
 {
 	check(InTargetTexture);
-	check(InTargetTexture->Source.IsValid())
+	check(InTargetTexture->GetPartial<FTextureBuildData>().Source.IsValid())
 
-	check(InTargetTexture->Source.GetFormat() == TSF_BGRA8);
+	check(InTargetTexture->GetPartial<FTextureBuildData>().Source.GetFormat() == TSF_BGRA8);
 
 	// try to get an existing factory
 	ULandscapeTextureStorageProviderFactory* Factory= InTargetTexture->GetAssetUserData<ULandscapeTextureStorageProviderFactory>();
@@ -597,9 +601,9 @@ void ULandscapeTextureStorageProviderFactory::UpdateCompressedDataFromSource(UTe
 {
 	check(this->Texture == InTargetTexture);
 
-	int32 Width = InTargetTexture->Source.GetSizeX();
-	int32 Height = InTargetTexture->Source.GetSizeY();
-	int32 MipCount = InTargetTexture->Source.GetNumMips();
+	int32 Width = InTargetTexture->GetPartial<FTextureBuildData>().Source.GetSizeX();
+	int32 Height = InTargetTexture->GetPartial<FTextureBuildData>().Source.GetSizeY();
+	int32 MipCount = InTargetTexture->GetPartial<FTextureBuildData>().Source.GetNumMips();
 
 	// need this to properly calculate normals
 	this->LandscapeGridScale = InLandsapeGridScale;

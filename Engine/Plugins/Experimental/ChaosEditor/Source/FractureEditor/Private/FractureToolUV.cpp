@@ -22,6 +22,7 @@
 #include "FractureToolBackgroundTask.h"
 
 #include "FractureAutoUV.h"
+#include "RenderCooker/TextureBuildData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(FractureToolUV)
 
@@ -397,7 +398,7 @@ bool UFractureToolAutoUV::SaveGeneratedTexture(UE::Geometry::TImageBuilder<FVect
 	}
 	AutoUVSettings->Result = GeneratedTexture;
 	check(GeneratedTexture);
-	check(GeneratedTexture->Source.IsValid());	// texture needs to have valid source data to be savd
+	check(GeneratedTexture->GetPartial<FTextureBuildData>().Source.IsValid());	// texture needs to have valid source data to be savd
 
 	if (bNeedsNewPackage)
 	{

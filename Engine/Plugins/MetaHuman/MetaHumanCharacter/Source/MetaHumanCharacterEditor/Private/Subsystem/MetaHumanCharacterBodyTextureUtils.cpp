@@ -13,6 +13,7 @@
 #include "UObject/Package.h"
 #include "TextureCompiler.h"
 #include "Logging/StructuredLog.h"
+#include "RenderCooker/TextureBuildData.h"
 
 namespace UE::MetaHuman
 {
@@ -158,7 +159,7 @@ namespace UE::MetaHuman
 
 		// Set its properties
 		Texture->CompressionSettings = TextureTypeToCompressionSettings[static_cast<int32>(InTextureType)];
-		Texture->AlphaCoverageThresholds.W = 1.0f;
+		Texture->GetPartial<FTextureBuildData>().AlphaCoverageThresholds.W = 1.0f;
 
 		Texture->SetModernSettingsForNewOrChangedTexture();
 
@@ -325,12 +326,12 @@ UTexture2D* FMetaHumanCharacterBodyTextureUtils::CreateBodyTextureFromSource(EBo
 	{
 		Texture->PreEditChange(nullptr);
 
-		Texture->Source.Init(InTextureImage);
+		Texture->GetPartial<FTextureBuildData>().Source.Init(InTextureImage);
 		
 		UE::MetaHuman::SetBodyTextureProperties(InTextureType, Texture);
 
 		// Enable Mips as the texture is being created from source
-		Texture->MipGenSettings = TMGS_FromTextureGroup;
+		Texture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_FromTextureGroup;
 
 		// Enable virtual texture streaming if supported for this texture type
 		Texture->VirtualTextureStreaming = bEnableVTStreaming;

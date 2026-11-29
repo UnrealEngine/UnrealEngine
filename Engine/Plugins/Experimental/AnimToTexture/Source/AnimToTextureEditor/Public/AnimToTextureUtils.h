@@ -7,6 +7,7 @@
 #include "TextureResource.h"
 #include "Engine/Texture.h"
 #include "Engine/Texture2D.h"
+#include "RenderCooker/TextureBuildData.h"
 
 namespace AnimToTexture_Private
 {
@@ -262,13 +263,13 @@ inline bool AnimToTexture_Private::WriteToTexture(
 	Mip->BulkData.Unlock();
 
 	// Initialize a new texture
-	Texture->Source.Init(Width, Height, 1, 1, TextureSettings::TextureSourceFormat, PixelsData);
+	Texture->GetPartial<FTextureBuildData>().Source.Init(Width, Height, 1, 1, TextureSettings::TextureSourceFormat, PixelsData);
 	
 	// Set parameters
 	Texture->SRGB = 0;
 	Texture->Filter = TextureFilter::TF_Nearest;
 	Texture->CompressionSettings = TextureSettings::CompressionSettings;
-	Texture->MipGenSettings = TextureMipGenSettings::TMGS_NoMipmaps;
+	Texture->GetPartial<FTextureBuildData>().MipGenSettings = TextureMipGenSettings::TMGS_NoMipmaps;
 
 	// Update and Mark to Save.
 	Texture->PostEditChange();

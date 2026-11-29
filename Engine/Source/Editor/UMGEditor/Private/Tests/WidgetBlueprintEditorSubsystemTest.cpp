@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+#include "RenderCooker/TextureBuildData.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -3613,7 +3614,7 @@ void FWidgetBlueprintEditorSubsystemSpec_Thumbnail::Define()
 		TestEqual(TEXT("Thumbnail object name"), Thumbnail->GetName(), FString(TEXT("Thumbnail")));
 		TestTrue(TEXT("Has pixels"), Thumbnail->GetSizeX() > 0 && Thumbnail->GetSizeY() > 0);
 		TestFalse(TEXT("Saved with the blueprint"), Thumbnail->HasAnyFlags(RF_Transient));
-		TestTrue(TEXT("Has source data to save"), Thumbnail->Source.IsValid());
+		TestTrue(TEXT("Has source data to save"), Thumbnail->GetPartial<FTextureBuildData>().Source.IsValid());
 		TestTrue(TEXT("Dirties the package"), Blueprint->GetPackage()->IsDirty());
 	});
 
@@ -3638,7 +3639,7 @@ void FWidgetBlueprintEditorSubsystemSpec_Thumbnail::Define()
 
 		UTexture2D* Thumbnail = UWidgetBlueprintEditorSubsystem::Get()->CaptureWidgetThumbnail(Blueprint);
 		FImage Image;
-		if (!TestNotNull(TEXT("Thumbnail"), Thumbnail) || !TestTrue(TEXT("Read the thumbnail pixels"), Thumbnail->Source.GetMipImage(Image, 0)))
+		if (!TestNotNull(TEXT("Thumbnail"), Thumbnail) || !TestTrue(TEXT("Read the thumbnail pixels"), Thumbnail->GetPartial<FTextureBuildData>().Source.GetMipImage(Image, 0)))
 		{
 			return;
 		}
@@ -3718,7 +3719,7 @@ void FWidgetBlueprintEditorSubsystemSpec_Thumbnail::Define()
 		const double Scale = 256.0 / FMath::Max(DefaultSize.X, DefaultSize.Y);
 		const FString ExpectedSize = FString::Printf(TEXT("%dx%d"),
 			FMath::RoundToInt32(DefaultSize.X * Scale), FMath::RoundToInt32(DefaultSize.Y * Scale));
-		TestEqual(TEXT("Size"), FString::Printf(TEXT("%lldx%lld"), Thumbnail->Source.GetSizeX(), Thumbnail->Source.GetSizeY()), ExpectedSize);
+		TestEqual(TEXT("Size"), FString::Printf(TEXT("%lldx%lld"), Thumbnail->GetPartial<FTextureBuildData>().Source.GetSizeX(), Thumbnail->GetPartial<FTextureBuildData>().Source.GetSizeY()), ExpectedSize);
 	});
 
 	It("Replaces the previous thumbnail on a second capture", [this]()
@@ -3787,7 +3788,7 @@ void FWidgetBlueprintEditorSubsystemSpec_Thumbnail::Define()
 		UTexture2D* Thumbnail = ReloadedBlueprint->ThumbnailImage;
 		if (TestNotNull(TEXT("Thumbnail survives the reload"), Thumbnail))
 		{
-			TestTrue(TEXT("Thumbnail keeps its pixels"), Thumbnail->Source.GetSizeX() > 0 && Thumbnail->Source.GetSizeY() > 0);
+			TestTrue(TEXT("Thumbnail keeps its pixels"), Thumbnail->GetPartial<FTextureBuildData>().Source.GetSizeX() > 0 && Thumbnail->GetPartial<FTextureBuildData>().Source.GetSizeY() > 0);
 		}
 	});
 
@@ -3802,7 +3803,7 @@ void FWidgetBlueprintEditorSubsystemSpec_Thumbnail::Define()
 		FWidgetBlueprintEditorUtils::SetImageAsAssetThumbnail(Blueprint, FImage(1024, 512, ERawImageFormat::BGRA8, EGammaSpace::sRGB));
 		if (TestNotNull(TEXT("Thumbnail"), Blueprint->ThumbnailImage.Get()))
 		{
-			const FTextureSource& Source = Blueprint->ThumbnailImage->Source;
+			const FTextureSource& Source = Blueprint->ThumbnailImage->GetPartial<FTextureBuildData>().Source;
 			TestEqual(TEXT("Size"), FString::Printf(TEXT("%lldx%lld"), Source.GetSizeX(), Source.GetSizeY()), FString(TEXT("256x128")));
 		}
 	});
@@ -3826,7 +3827,7 @@ void FWidgetBlueprintEditorSubsystemSpec_Thumbnail::Define()
 
 		FImage Thumbnail;
 		if (!TestNotNull(TEXT("Thumbnail"), Blueprint->ThumbnailImage.Get())
-			|| !TestTrue(TEXT("Read the thumbnail pixels"), Blueprint->ThumbnailImage->Source.GetMipImage(Thumbnail, 0)))
+			|| !TestTrue(TEXT("Read the thumbnail pixels"), Blueprint->ThumbnailImage->GetPartial<FTextureBuildData>().Source.GetMipImage(Thumbnail, 0)))
 		{
 			return;
 		}

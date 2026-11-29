@@ -8,6 +8,9 @@
 
 #if WITH_EDITOR
 #include "Camera/CameraTypes.h"
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
 #include "Components/SceneCaptureComponent2D.h"
 #include "Engine/Scene.h"
 #include "Engine/TextureRenderTarget2D.h"
@@ -128,7 +131,7 @@ void FWorldPartitionMiniMapHelper::CaptureBoundsMiniMapToTexture(UWorld* InWorld
 		FText ErrorMessage;
 		if (RenderTargetTexture->UpdateTexture(InOutMiniMapTexture, CTF_Default, /*InAlphaOverride = */nullptr, /*InTextureChangingDelegate =*/ [](UTexture*) {}, &ErrorMessage))
 		{
-			check(InOutMiniMapTexture->Source.GetFormat() == TSF_BGRA8);
+			check(InOutMiniMapTexture->GetPartial<FTextureBuildData>().Source.GetFormat() == TSF_BGRA8);
 		}
 		else
 		{

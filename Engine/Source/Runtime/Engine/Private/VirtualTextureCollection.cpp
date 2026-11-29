@@ -16,6 +16,10 @@
 #include "ImageUtils.h"
 #include "UObject/UObjectIterator.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #if WITH_EDITOR
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
@@ -1285,10 +1289,10 @@ void UVirtualTextureCollection::ValidateVirtualCollection()
 			
 		if (Format == TSF_Invalid)
 		{
-			Format         = Texture->Source.GetFormat(0);
+			Format         = Texture->GetPartial<FTextureBuildData>().Source.GetFormat(0);
 			FormatSettings = TextureFormat;
 		}
-		else if (Format != Texture->Source.GetFormat(0) || FormatSettings != TextureFormat)
+		else if (Format != Texture->GetPartial<FTextureBuildData>().Source.GetFormat(0) || FormatSettings != TextureFormat)
 		{
 			FormatCollectionError(TEXT("Mismatched format settings, all textures in a (virtual) collection must share the same format settings"), TextureIndex);
 		}

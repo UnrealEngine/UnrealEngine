@@ -20,6 +20,10 @@
 #include "Components/ComponentInterfaceIterator.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #define LOCTEXT_NAMESPACE "ObjectCache"
 
 LLM_DEFINE_TAG(ObjectReverseLookupCache);
@@ -453,9 +457,9 @@ void Validate()
 		for (TObjectIterator<UTexture> It(RF_ClassDefaultObject, GetObjectCacheInternalFlagsExclusion()); It; ++It)
 		{
 			UTexture* Texture = *It;
-			if (Texture->GetCompositeTexture() != nullptr && Texture->GetCompositeTexture() != Texture)
+			if (Texture->GetPartial<FTextureBuildData>().GetCompositeTexture() != nullptr && Texture->GetPartial<FTextureBuildData>().GetCompositeTexture() != Texture)
 			{
-				TempLookup.Update(*It, { It->GetCompositeTexture() });
+				TempLookup.Update(*It, { It->GetPartial<FTextureBuildData>().GetCompositeTexture() });
 			}
 		}
 		ErrorCount += TempLookup.Compare(GTextureToTextureLookupCache);
@@ -683,7 +687,7 @@ namespace ObjectCacheContextImpl {
 		{
 			UTexture* Texture = *It;
 
-			if (Texture != InTexture && Texture->GetCompositeTexture() == InTexture && Texture->CompositeTextureMode != CTM_Disabled)
+			if (Texture != InTexture && Texture->GetPartial<FTextureBuildData>().GetCompositeTexture() == InTexture && Texture->GetPartial<FTextureBuildData>().CompositeTextureMode != CTM_Disabled)
 			{
 				OutAffectedTextures.Add(Texture);
 			}
@@ -1100,7 +1104,7 @@ TObjectCacheIterator<UTexture> FObjectCacheContext::GetTexturesAffectedByTexture
 	TRACE_CPUPROFILER_EVENT_SCOPE(FObjectCacheContext::GetTexturesAffectedByTexture);
 
 	// Filter out if CompositeTextureMode is not active
-	auto Predicate = [](UTexture* Texture) { return Texture->CompositeTextureMode != CTM_Disabled; };
+	auto Predicate = [](UTexture* Texture) { return Texture->GetPartial<FTextureBuildData>().CompositeTextureMode != CTM_Disabled; };
 
 	if (ShouldUseLookupTable(EObjectReverseLookupMask::TextureToTextureLookupCache))
 	{
@@ -1597,13 +1601,13 @@ void FObjectCacheEventSinkPrivate::NotifyCompositeTextureChanged_Concurrent(UTex
 
 #if WITH_EDITOR
 	// Stop tracking textures that are being destroyed
-	if (Texture->HasAnyFlags(RF_BeginDestroyed) || Texture->GetCompositeTexture() == nullptr || Texture->GetCompositeTexture() == Texture)
+	if (Texture->HasAnyFlags(RF_BeginDestroyed) || Texture->GetPartial<FTextureBuildData>().GetCompositeTexture() == nullptr || Texture->GetPartial<FTextureBuildData>().GetCompositeTexture() == Texture)
 	{
 		GTextureToTextureLookupCache.Update(Texture, {});
 	}
 	else
 	{
-		GTextureToTextureLookupCache.Update(Texture, { Texture->GetCompositeTexture() });
+		GTextureToTextureLookupCache.Update(Texture, { Texture->GetPartial<FTextureBuildData>().GetCompositeTexture() });
 	}
 #endif
 }

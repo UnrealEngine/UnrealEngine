@@ -98,6 +98,10 @@ namespace StaticMeshComponentCookHelpers
 #include "StaticMeshComponentHelper.h"
 #include "MaterialCache/MaterialCacheVirtualTexture.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StaticMeshComponent)
 
 #define LOCTEXT_NAMESPACE "StaticMeshComponent"
@@ -831,10 +835,10 @@ static UTexture* RecreateMeshPaintTexture(UTexture* InTexture, UPrimitiveCompone
 	UMeshPaintVirtualTexture* NewTexture = nullptr;
 	
 	FImage Image;
-	if (InTexture->Source.GetMipImage(Image, 0))
+	if (InTexture->GetPartial<FTextureBuildData>().Source.GetMipImage(Image, 0))
 	{
 		NewTexture = NewObject<UMeshPaintVirtualTexture>(InComponent);
-		NewTexture->Source.Init(Image);
+		NewTexture->GetPartial<FTextureBuildData>().Source.Init(Image);
 		NewTexture->UpdateResource();
 	}
 

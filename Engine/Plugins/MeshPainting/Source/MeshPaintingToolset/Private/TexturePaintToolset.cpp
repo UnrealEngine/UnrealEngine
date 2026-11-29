@@ -22,6 +22,10 @@
 #include "RenderingThread.h"
 #include "TextureResource.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TexturePaintToolset)
 
 void UTexturePaintToolset::CopyTextureToRenderTargetTexture(UTexture* SourceTexture, UTextureRenderTarget2D* RenderTargetTexture, ERHIFeatureLevel::Type FeatureLevel)
@@ -310,23 +314,23 @@ EPixelFormat UTexturePaintToolset::GetTempUncompressedTexturePixelFormat()
 
 UTexture2D* UTexturePaintToolset::CreateScratchUncompressedTexture(UTexture2D* SourceTexture)
 {
-	check(SourceTexture->Source.IsValid());
+	check(SourceTexture->GetPartial<FTextureBuildData>().Source.IsValid());
 
 	// Decompress PNG image and convert to BGRA8 for painting.
 	FImage SourceImage;
-	SourceTexture->Source.GetMipImage(SourceImage, 0);
+	SourceTexture->GetPartial<FTextureBuildData>().Source.GetMipImage(SourceImage, 0);
 	SourceImage.ChangeFormat(ERawImageFormat::BGRA8, SourceImage.GetGammaSpace());
 
 	// Allocate the new texture
 	UTexture2D* NewTexture2D = NewObject<UTexture2D>(GetTransientPackage(), NAME_None, RF_Transient | RF_Transactional);
 
 	// Fill in the base mip for the texture we created
-	NewTexture2D->Source.Init(SourceImage);
+	NewTexture2D->GetPartial<FTextureBuildData>().Source.Init(SourceImage);
 
 	// Set options
 	NewTexture2D->SRGB = SourceTexture->SRGB;
-	NewTexture2D->CompressionNone = true;
-	NewTexture2D->MipGenSettings = TMGS_NoMipmaps;
+	NewTexture2D->GetPartial<FTextureBuildData>().CompressionNone = true;
+	NewTexture2D->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
 	NewTexture2D->CompressionSettings = TC_Default;
 
 	// Update the remote texture data
@@ -340,7 +344,7 @@ void UTexturePaintToolset::SetupInitialRenderTargetData(UTexture2D* InTextureSou
 	check(InTextureSource != nullptr);
 	check(InRenderTarget != nullptr);
 
-	if (InTextureSource->Source.IsValid())
+	if (InTextureSource->GetPartial<FTextureBuildData>().Source.IsValid())
 	{
 		// Great, we have source data!  We'll use that as our image source.
 

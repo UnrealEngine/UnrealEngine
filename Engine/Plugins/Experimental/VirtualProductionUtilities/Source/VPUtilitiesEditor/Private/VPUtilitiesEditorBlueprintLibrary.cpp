@@ -15,6 +15,7 @@
 #include "FileHelpers.h"
 #include "Engine/Texture2D.h"
 #include "OSCServer.h"
+#include "TextureImportData.h"
 
 AVPEditorTickableActorBase* UVPUtilitiesEditorBlueprintLibrary::SpawnVPEditorTickableActor(UObject* ContextObject, const TSubclassOf<AVPEditorTickableActorBase> ActorClass, const FVector Location, const FRotator Rotation)
 {
@@ -98,7 +99,7 @@ UTexture* UVPUtilitiesEditorBlueprintLibrary::ImportSnapshotTexture(FString File
 		UnrealTexture = Cast<UTexture>(TextureFactory->FactoryCreateBinary(UTexture2D::StaticClass(), Package, *TextureName, RF_Standalone | RF_Public, NULL, *Extension, PtrTexture, PtrTexture + TextureData.Num(), GWarn));
 		if (UnrealTexture != nullptr)
 		{
-			UnrealTexture->AssetImportData->Update(FileName);
+			UnrealTexture->GetPartial<FTextureImportData>().AssetImportData->Update(FileName);
 
 			Package->MarkPackageDirty();
 

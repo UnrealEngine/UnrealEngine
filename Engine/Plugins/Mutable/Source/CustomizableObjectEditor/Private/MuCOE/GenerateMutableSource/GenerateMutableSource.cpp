@@ -50,6 +50,7 @@
 #include "Hash/CityHash.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeGroupProjectorParameter.h"
 #include "MuCOE/Nodes/CONodeSwitch.h"
+#include "RenderCooker/TextureBuildData.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
@@ -1269,7 +1270,7 @@ uint32 ComputeLODBiasForTexture(const FMutableGraphGenerationContext& Generation
 	}
 
 	// Max size and number of mips from Texture. 
-	const int32 SourceSize = (int32)FMath::Max3(Texture.Source.GetSizeX(),Texture.Source.GetSizeY(),(int64)1);
+	const int32 SourceSize = (int32)FMath::Max3(Texture.GetPartial<FTextureBuildData>().Source.GetSizeX(),Texture.GetPartial<FTextureBuildData>().Source.GetSizeY(),(int64)1);
 	const int32 NumMipsSource = FMath::CeilLogTwo(SourceSize) + 1;
 
 	// When the BaseTextureSize is known, skip mips until the texture is equal or smaller.
@@ -1292,7 +1293,7 @@ uint32 ComputeLODBiasForTexture(const FMutableGraphGenerationContext& Generation
 	if (ReferenceTexture)
 	{
 		// Max size and number of mips from ReferenceTexture. 
-		const int32 MaxRefSourceSize = (uint32)FMath::Max3(ReferenceTexture->Source.GetSizeX(), ReferenceTexture->Source.GetSizeY(), (int64)1);
+		const int32 MaxRefSourceSize = (uint32)FMath::Max3(ReferenceTexture->GetPartial<FTextureBuildData>().Source.GetSizeX(), ReferenceTexture->GetPartial<FTextureBuildData>().Source.GetSizeY(), (int64)1);
 		const int32 NumMipsRefSource = FMath::CeilLogTwo(MaxRefSourceSize) + 1;
 
 		// Find the LODBias to apply to stay within the MaxTextureSize limit of the TargetPlatform
@@ -1303,7 +1304,7 @@ uint32 ComputeLODBiasForTexture(const FMutableGraphGenerationContext& Generation
 
 		// Additional LODBias of the Texture
 		const int32 ReferenceTextureLODBias = LODSettings.CalculateLODBias(ReferenceTextureSize, ReferenceTextureSize, 0, 0, ReferenceTexture->LODGroup,
-			ReferenceTexture->LODBias, 0, ReferenceTexture->MipGenSettings, ReferenceTexture->IsCurrentlyVirtualTextured(), ReferenceTexture->IsStreamable());
+			ReferenceTexture->LODBias, 0, ReferenceTexture->GetPartial<FTextureBuildData>().MipGenSettings, ReferenceTexture->IsCurrentlyVirtualTextured(), ReferenceTexture->IsStreamable());
 
 		return FMath::Max(NumMipsSource - NumMipsRefSource + PlatformLODBias + ReferenceTextureLODBias, 0);
 	}
@@ -1315,7 +1316,7 @@ uint32 ComputeLODBiasForTexture(const FMutableGraphGenerationContext& Generation
 	const int64 TextureSize = SourceSize >> PlatformLODBias;
 
 	// Additional LODBias of the Texture
-	const int32 TextureLODBias = LODSettings.CalculateLODBias(TextureSize, TextureSize, 0, 0, Texture.LODGroup, Texture.LODBias, 0, Texture.MipGenSettings, Texture.IsCurrentlyVirtualTextured(), Texture.IsStreamable());
+	const int32 TextureLODBias = LODSettings.CalculateLODBias(TextureSize, TextureSize, 0, 0, Texture.LODGroup, Texture.LODBias, 0, Texture.GetPartial<FTextureBuildData>().MipGenSettings, Texture.IsCurrentlyVirtualTextured(), Texture.IsStreamable());
 
 	return FMath::Max(PlatformLODBias + TextureLODBias, 0);
 }
@@ -1328,16 +1329,16 @@ int32 GetMaxTextureSize(const UTexture2D& ReferenceTexture, const UTextureLODSet
 
 	if (TextureGroupSettings.MaxLODSize > 0)
 	{
-		return ReferenceTexture.MaxTextureSize == 0 ? TextureGroupSettings.MaxLODSize : FMath::Min(TextureGroupSettings.MaxLODSize, ReferenceTexture.MaxTextureSize);
+		return ReferenceTexture.GetPartial<FTextureBuildData>().MaxTextureSize == 0 ? TextureGroupSettings.MaxLODSize : FMath::Min(TextureGroupSettings.MaxLODSize, ReferenceTexture.GetPartial<FTextureBuildData>().MaxTextureSize);
 	}
 
-	return ReferenceTexture.MaxTextureSize;
+	return ReferenceTexture.GetPartial<FTextureBuildData>().MaxTextureSize;
 }
 
 
 int32 GetTextureSizeInGame(const UTexture2D& Texture, const UTextureLODSettings& LODSettings)
 {
-	const int32 SourceSize = (uint32)FMath::Max3(Texture.Source.GetSizeX(), Texture.Source.GetSizeY(), (int64)1);
+	const int32 SourceSize = (uint32)FMath::Max3(Texture.GetPartial<FTextureBuildData>().Source.GetSizeX(), Texture.GetPartial<FTextureBuildData>().Source.GetSizeY(), (int64)1);
 	const int32 NumMipsSource = FMath::CeilLogTwo(SourceSize) + 1;
 
 	// Max size allowed on the TargetPlatform
@@ -1350,7 +1351,7 @@ int32 GetTextureSizeInGame(const UTexture2D& Texture, const UTextureLODSettings&
 	const int32 MaxTextureSizeAllowed = SourceSize >> PlatformLODBias;
 
 	// Calculate the LODBias specific for this texture 
-	const int32 TextureLODBias = LODSettings.CalculateLODBias(MaxTextureSizeAllowed, MaxTextureSizeAllowed, 0, 0, Texture.LODGroup, Texture.LODBias, 0, Texture.MipGenSettings, Texture.IsCurrentlyVirtualTextured(), Texture.IsStreamable());
+	const int32 TextureLODBias = LODSettings.CalculateLODBias(MaxTextureSizeAllowed, MaxTextureSizeAllowed, 0, 0, Texture.LODGroup, Texture.LODBias, 0, Texture.GetPartial<FTextureBuildData>().MipGenSettings, Texture.IsCurrentlyVirtualTextured(), Texture.IsStreamable());
 
 	return MaxTextureSizeAllowed >> TextureLODBias;
 }
@@ -1369,7 +1370,7 @@ void GetCookedTextureSize(const FMutableGraphGenerationContext& GenerationContex
 	const ITargetPlatform* TargetPlatform = GenerationContext.CompilationContext->Options.TargetPlatform;
 
 	// We replicate the same two-step computation the Texture Editor's Platforms Sizes.
-	FIntPoint CookedTopMip(Texture->Source.GetSizeX(), Texture->Source.GetSizeY());
+	FIntPoint CookedTopMip(Texture->GetPartial<FTextureBuildData>().Source.GetSizeX(), Texture->GetPartial<FTextureBuildData>().Source.GetSizeY());
 
 	TArray<TArray<FTextureBuildSettings>> BuildSettingsPerFormatPerLayer;
 	Texture->GetTargetPlatformBuildSettings(TargetPlatform, BuildSettingsPerFormatPerLayer);
@@ -1381,8 +1382,8 @@ void GetCookedTextureSize(const FMutableGraphGenerationContext& GenerationContex
 
 		int32 OutSizeX = 0, OutSizeY = 0, OutNumSlices = 0, OutMipCount = 0;
 		if (BuildSettings.GetOutputMipInfo(
-			Texture->Source.GetSizeX(), Texture->Source.GetSizeY(),
-			Texture->Source.GetNumSlices(), Texture->Source.GetNumMips(),
+			Texture->GetPartial<FTextureBuildData>().Source.GetSizeX(), Texture->GetPartial<FTextureBuildData>().Source.GetSizeY(),
+			Texture->GetPartial<FTextureBuildData>().Source.GetNumSlices(), Texture->GetPartial<FTextureBuildData>().Source.GetNumMips(),
 			OutSizeX, OutSizeY, OutNumSlices, OutMipCount))
 		{
 			CookedTopMip.X = OutSizeX;
@@ -1397,7 +1398,7 @@ void GetCookedTextureSize(const FMutableGraphGenerationContext& GenerationContex
 		Texture->GetMinTextureSize(), Texture->GetMaxTextureSize(),
 		Texture->LODGroup, Texture->LODBias,
 		bSkipCinematicMips ? Texture->NumCinematicMipLevels : 0, // 0 will return cooked texture size with cinematic mips
-		Texture->MipGenSettings,
+		Texture->GetPartial<FTextureBuildData>().MipGenSettings,
 		false, Texture->IsStreamable());
 
 	OutTextureSizeX = FMath::Max(CookedTopMip.X >> LODBias, 1);
@@ -1414,8 +1415,8 @@ void GetLayoutBlockSizeInPixels(const FMutableGraphGenerationContext& Generation
 	{
 		const uint32 LODBias = ComputeLODBiasForTexture(GenerationContext, *ReferenceTexture);
 
-		int32 TextureSizeX = FMath::Max(ReferenceTexture->Source.GetSizeX() >> LODBias, 1);
-		int32 TextureSizeY = FMath::Max(ReferenceTexture->Source.GetSizeY() >> LODBias, 1);
+		int32 TextureSizeX = FMath::Max(ReferenceTexture->GetPartial<FTextureBuildData>().Source.GetSizeX() >> LODBias, 1);
+		int32 TextureSizeY = FMath::Max(ReferenceTexture->GetPartial<FTextureBuildData>().Source.GetSizeY() >> LODBias, 1);
 
 		BlockSizeX = FMath::DivideAndRoundUp(TextureSizeX, NumBlocksX);
 		BlockSizeY = FMath::DivideAndRoundUp(TextureSizeY, NumBlocksY);
@@ -1428,12 +1429,12 @@ UE::Mutable::Private::FImageDesc GenerateImageDescriptor(UTexture* Texture)
 	check(Texture);
 	UE::Mutable::Private::FImageDesc ImageDesc;
 
-	ImageDesc.m_size[0] = Texture->Source.GetSizeX();
-	ImageDesc.m_size[1] = Texture->Source.GetSizeY();
-	ImageDesc.m_lods = Texture->Source.GetNumMips();
+	ImageDesc.m_size[0] = Texture->GetPartial<FTextureBuildData>().Source.GetSizeX();
+	ImageDesc.m_size[1] = Texture->GetPartial<FTextureBuildData>().Source.GetSizeY();
+	ImageDesc.m_lods = Texture->GetPartial<FTextureBuildData>().Source.GetNumMips();
 
 	UE::Mutable::Private::EImageFormat MutableFormat = UE::Mutable::Private::EImageFormat::RGBA_UByte;
-	ETextureSourceFormat SourceFormat = Texture->Source.GetFormat();
+	ETextureSourceFormat SourceFormat = Texture->GetPartial<FTextureBuildData>().Source.GetFormat();
 	switch (SourceFormat)
 	{
 	case ETextureSourceFormat::TSF_G8:

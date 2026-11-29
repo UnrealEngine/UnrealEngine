@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TextureDerivedDataBuildUtils.h"
+#include "RenderCooker/TextureBuildData.h"
 
 #if WITH_EDITOR
 #include "ColorManagement/ColorSpace.h"
@@ -254,7 +255,7 @@ static void WriteBuildSettings(FCbWriter& Writer, const FTextureBuildSettings& B
 
 static void WriteSource(FCbWriter& Writer, const UTexture& Texture, int32 LayerIndex, const FTextureBuildSettings& BuildSettings)
 {
-	const FTextureSource& Source = Texture.Source;
+	const FTextureSource& Source = Texture.GetPartial<FTextureBuildData>().Source;
 
 	Writer.BeginObject();
 
@@ -358,10 +359,10 @@ FCbObject SaveTextureBuildSettings(const UTexture& Texture, const FTextureBuildS
 		Writer.AddUuid("SharedLinearEncodingVersion", GetTextureSLEDerivedDataVersion());
 	}
 	
-	if (Texture.CompressionCacheId.IsValid())
+	if (Texture.GetPartial<FTextureBuildData>().CompressionCacheId.IsValid())
 	{
 		// Not actually read by the worker - just used to make a different key
-		Writer.AddUuid("CompressionCacheId", Texture.CompressionCacheId);
+		Writer.AddUuid("CompressionCacheId", Texture.GetPartial<FTextureBuildData>().CompressionCacheId);
 	}
 
 	if (uint16 TextureFormatVersion = TextureFormat->GetVersion(BuildSettings.TextureFormatName, &BuildSettings))
@@ -375,12 +376,12 @@ FCbObject SaveTextureBuildSettings(const UTexture& Texture, const FTextureBuildS
 	Writer.SetName("Source");
 	WriteSource(Writer, Texture, LayerIndex, BuildSettings);
 
-	if (bUseCompositeTexture && Texture.GetCompositeTexture())
+	if (bUseCompositeTexture && Texture.GetPartial<FTextureBuildData>().GetCompositeTexture())
 	{
-		check( Texture.GetCompositeTexture()->Source.IsValid() ); // should have been checked to set bUseCompositeTexture
+		check( Texture.GetPartial<FTextureBuildData>().GetCompositeTexture()->GetPartial<FTextureBuildData>().Source.IsValid() ); // should have been checked to set bUseCompositeTexture
 
 		Writer.SetName("CompositeSource");
-		WriteSource(Writer, *Texture.GetCompositeTexture(), LayerIndex, BuildSettings);
+		WriteSource(Writer, *Texture.GetPartial<FTextureBuildData>().GetCompositeTexture(), LayerIndex, BuildSettings);
 	}
 
 	Writer.EndObject();

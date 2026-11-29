@@ -74,6 +74,7 @@
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceBool.h"
 #include "MuCOE/Nodes/CONodeConditional.h"
 #include "MuT/UnrealPixelFormatOverride.h"
+#include "RenderCooker/TextureBuildData.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
@@ -165,7 +166,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 						const UTextureLODSettings& TextureLODSettings = GenerationContext.CompilationContext->Options.TargetPlatform->GetTextureLODSettings();
 						const FTextureLODGroup& LODGroupInfo = TextureLODSettings.GetTextureLODGroup(BaseTexture->LODGroup);
 
-						ConstantImageNode->SourceDataDescriptor.bNoMipmaps = BaseTexture->MipGenSettings == TextureMipGenSettings::TMGS_NoMipmaps;
+						ConstantImageNode->SourceDataDescriptor.bNoMipmaps = BaseTexture->GetPartial<FTextureBuildData>().MipGenSettings == TextureMipGenSettings::TMGS_NoMipmaps;
 						ConstantImageNode->SourceDataDescriptor.OptionalMaxLODSize = LODGroupInfo.OptionalMaxLODSize;
 						ConstantImageNode->SourceDataDescriptor.OptionalLODBias = LODGroupInfo.OptionalLODBias;
 						ConstantImageNode->SourceDataDescriptor.NumNonOptionalLODs = CompilationOptions.MinDiskMips;

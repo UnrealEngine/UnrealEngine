@@ -12,6 +12,7 @@
 #include "Materials/MaterialExpressionTextureSampleParameter.h"
 #include "MaterialShared.h"
 #include "TexturePaintHelpers.h"
+#include "RenderCooker/TextureBuildData.h"
 
 //////////////////////////////////////////////////////////////////////////
 // IMeshPaintGeometryAdapter
@@ -57,7 +58,7 @@ void IMeshPaintGeometryAdapter::DefaultQueryPaintableTextures(int32 MaterialInde
 				!TextureBase->Texture->IsNormalMap() && 
 				!TextureBase->Texture->VirtualTextureStreaming &&
 				!TextureBase->Texture->HasHDRSource() && // Currently HDR textures are not supported to paint on.
-				(TextureBase->Texture->Source.GetBytesPerPixel() <= TexturePaintHelpers::GetMaxSupportedBytesPerPixelForPainting())) // Textures' sources must fit in FColor struct to be supported.
+				(TextureBase->Texture->GetPartial<FTextureBuildData>().Source.GetBytesPerPixel() <= TexturePaintHelpers::GetMaxSupportedBytesPerPixelForPainting())) // Textures' sources must fit in FColor struct to be supported.
 			{
 				// Default UV channel to index 0. 
 				PaintableTexture = FPaintableTexture(TextureBase->Texture, 0);

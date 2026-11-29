@@ -14,6 +14,10 @@
 #include "SceneView.h"
 #include "TextureResource.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 namespace UE::PostProcessRenderInputs::Private
 {
 	static const FTexture* GetTextureResource(const UTexture* Texture)
@@ -143,8 +147,8 @@ namespace UE::PostProcessRenderInputs::Private
 		{
 			// Platform configuration isn't resolved here, so TMGS_FromTextureGroup doesn't warn.
 			if (ContributingCubemap.AmbientCubemap &&
-				ContributingCubemap.AmbientCubemap->MipGenSettings != TMGS_FromTextureGroup &&
-				ContributingCubemap.AmbientCubemap->MipGenSettings != TMGS_Angular)
+				ContributingCubemap.AmbientCubemap->GetPartial<FTextureBuildData>().MipGenSettings != TMGS_FromTextureGroup &&
+				ContributingCubemap.AmbientCubemap->GetPartial<FTextureBuildData>().MipGenSettings != TMGS_Angular)
 			{
 				return true;
 			}

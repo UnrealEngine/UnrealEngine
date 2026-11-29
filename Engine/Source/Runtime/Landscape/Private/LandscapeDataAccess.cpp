@@ -6,6 +6,10 @@
 #include "LandscapeProxy.h"
 #include "Misc/ScopeRWLock.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #if WITH_EDITOR
 
 namespace UE::Landscape::Private
@@ -16,17 +20,17 @@ namespace UE::Landscape::Private
 	static bool GetTextureSourceMipData(UTexture2D* InTexture, int32 InMipIndex, TArray64<uint8>& OutMipData)
 	{
 		FReadScopeLock ReadLock(GTextureSourceLock);
-		return InTexture->Source.GetMipData(OutMipData, InMipIndex);
+		return InTexture->GetPartial<FTextureBuildData>().Source.GetMipData(OutMipData, InMipIndex);
 	}
 
 	static bool IsTextureSourceReadable(UTexture2D* InTexture)
 	{
 		// A missing or undecodable payload fails for every mip, so mip 0 stands for the chain. A payload truncated after mip 0 isn't handled.
-		if (InTexture->Source.LockMipReadOnly(0) == nullptr)
+		if (InTexture->GetPartial<FTextureBuildData>().Source.LockMipReadOnly(0) == nullptr)
 		{
 			return false;
 		}
-		InTexture->Source.UnlockMip(0);
+		InTexture->GetPartial<FTextureBuildData>().Source.UnlockMip(0);
 		return true;
 	}
 
@@ -34,7 +38,7 @@ namespace UE::Landscape::Private
 	{
 		TArray64<uint8> Data;
 		Data.AddZeroed(InNumBytes);
-		if ((InTexture->LODGroup == TEXTUREGROUP_Terrain_Heightmap) && (InTexture->Source.GetFormat() == TSF_BGRA8))
+		if ((InTexture->LODGroup == TEXTUREGROUP_Terrain_Heightmap) && (InTexture->GetPartial<FTextureBuildData>().Source.GetFormat() == TSF_BGRA8))
 		{
 			TArrayView64<FColor> Texels(reinterpret_cast<FColor*>(Data.GetData()), Data.Num() / sizeof(FColor));
 			for (FColor& Texel : Texels)
@@ -48,9 +52,9 @@ namespace UE::Landscape::Private
 	static TArray64<uint8> MakeDefaultMipChain(const UTexture2D* InTexture)
 	{
 		int64 NumBytes = 0;
-		for (int32 MipIndex = 0; MipIndex < InTexture->Source.GetNumMips(); ++MipIndex)
+		for (int32 MipIndex = 0; MipIndex < InTexture->GetPartial<FTextureBuildData>().Source.GetNumMips(); ++MipIndex)
 		{
-			NumBytes += InTexture->Source.CalcMipSize(MipIndex);
+			NumBytes += InTexture->GetPartial<FTextureBuildData>().Source.CalcMipSize(MipIndex);
 		}
 		return MakeDefaultData(InTexture, NumBytes);
 	}
@@ -60,7 +64,7 @@ namespace UE::Landscape::Private
 		// Replacing a source and waiting for its build is game thread only (see FTextureSource::LockMipInternal), and so is the proxy's reaction to it
 		check(IsInGameThread());
 
-		FTextureSource& Source = InTexture->Source;
+		FTextureSource& Source = InTexture->GetPartial<FTextureBuildData>().Source;
 		if ((Source.GetSizeX() <= 0) || (Source.GetSizeY() <= 0) || (Source.GetNumMips() <= 0) || (Source.GetFormat() == TSF_Invalid))
 		{
 			UE_LOGF(LogLandscape, Error, "Landscape texture '%ls' has no source data, and no dimensions to reset it with.", *InTexture->GetPathName());
@@ -121,7 +125,7 @@ namespace UE::Landscape::Private
 		{
 			// Only the game thread can reset the source, since it has to wait for the texture build. A parallel game thread worker (e.g. the PCG
 			// landscape cache's ParallelFor) gets default data and leaves the source to the next game thread reader
-			OutMipData = MakeDefaultData(InTexture, InTexture->Source.CalcMipSize(InMipIndex));
+			OutMipData = MakeDefaultData(InTexture, InTexture->GetPartial<FTextureBuildData>().Source.CalcMipSize(InMipIndex));
 		}
 	}
 
@@ -129,25 +133,25 @@ namespace UE::Landscape::Private
 	{
 		// FMipData can't be reassigned, hence the two reads
 		{
-			FTextureSource::FMipData MipData = InTexture->Source.GetMipData(nullptr);
+			FTextureSource::FMipData MipData = InTexture->GetPartial<FTextureBuildData>().Source.GetMipData(nullptr);
 			if (MipData.IsValid())
 			{
 				return MipData;
 			}
 		}
 		ResetTextureSourceIfUnreadable(InTexture);
-		FTextureSource::FMipData MipData = InTexture->Source.GetMipData(nullptr);
+		FTextureSource::FMipData MipData = InTexture->GetPartial<FTextureBuildData>().Source.GetMipData(nullptr);
 		checkf(MipData.IsValid(), TEXT("Failed to read the mips of landscape texture '%s'"), *InTexture->GetPathName());
 		return MipData;
 	}
 
 	uint8* LockTextureSourceMip(UTexture2D* InTexture, int32 InMipIndex)
 	{
-		uint8* MipData = InTexture->Source.LockMip(InMipIndex);
+		uint8* MipData = InTexture->GetPartial<FTextureBuildData>().Source.LockMip(InMipIndex);
 		if (MipData == nullptr)
 		{
 			ResetTextureSourceIfUnreadable(InTexture);
-			MipData = InTexture->Source.LockMip(InMipIndex);
+			MipData = InTexture->GetPartial<FTextureBuildData>().Source.LockMip(InMipIndex);
 		}
 		checkf(MipData != nullptr, TEXT("Failed to lock mip %d of landscape texture '%s'"), InMipIndex, *InTexture->GetPathName());
 		return MipData;
@@ -156,11 +160,11 @@ namespace UE::Landscape::Private
 	const uint8* LockTextureSourceMipReadOnly(UTexture2D* InTexture, int32 InMipIndex, EUnreadableTextureSourceReset InResetMode, bool* bOutWasReset)
 	{
 		bool bWasReset = false;
-		const uint8* MipData = InTexture->Source.LockMipReadOnly(InMipIndex);
+		const uint8* MipData = InTexture->GetPartial<FTextureBuildData>().Source.LockMipReadOnly(InMipIndex);
 		if (MipData == nullptr)
 		{
 			bWasReset = ResetTextureSourceIfUnreadable(InTexture, InResetMode);
-			MipData = InTexture->Source.LockMipReadOnly(InMipIndex);
+			MipData = InTexture->GetPartial<FTextureBuildData>().Source.LockMipReadOnly(InMipIndex);
 		}
 		checkf(MipData != nullptr, TEXT("Failed to lock mip %d of landscape texture '%s'"), InMipIndex, *InTexture->GetPathName());
 		if (bOutWasReset != nullptr)
@@ -176,13 +180,13 @@ struct FLandscapeComponentDataInterface::FLockedMips
 {
 	void* LockMip(UTexture2D* InTexture, int32 InMipLevel)
 	{
-		check(InMipLevel < InTexture->Source.GetNumMips());
+		check(InMipLevel < InTexture->GetPartial<FTextureBuildData>().Source.GetNumMips());
 
 		TArray<FLockedMipDataInfo>* MipInfo = LockedMipInfoMap.Find(InTexture);
 		if (MipInfo == nullptr)
 		{
 			MipInfo = &LockedMipInfoMap.Add(InTexture);
-			MipInfo->AddDefaulted(InTexture->Source.GetNumMips());
+			MipInfo->AddDefaulted(InTexture->GetPartial<FTextureBuildData>().Source.GetNumMips());
 		}
 
 		FLockedMipDataInfo& LockedMipInfo = (*MipInfo)[InMipLevel];
@@ -229,9 +233,9 @@ FLandscapeComponentDataInterfaceBase::FLandscapeComponentDataInterfaceBase(ULand
 	check(IsInParallelGameThread() || IsInGameThread());
 
 	UTexture2D* HeightMapTexture = InComponent->GetHeightmap(bInWorkOnEditingLayer);
-	HeightmapStride = HeightMapTexture->Source.GetSizeX() >> InMipLevel;
-	HeightmapComponentOffsetX = FMath::RoundToInt((HeightMapTexture->Source.GetSizeX() >> InMipLevel) * InComponent->HeightmapScaleBias.Z);
-	HeightmapComponentOffsetY = FMath::RoundToInt((HeightMapTexture->Source.GetSizeY() >> InMipLevel) * InComponent->HeightmapScaleBias.W);
+	HeightmapStride = HeightMapTexture->GetPartial<FTextureBuildData>().Source.GetSizeX() >> InMipLevel;
+	HeightmapComponentOffsetX = FMath::RoundToInt((HeightMapTexture->GetPartial<FTextureBuildData>().Source.GetSizeX() >> InMipLevel) * InComponent->HeightmapScaleBias.Z);
+	HeightmapComponentOffsetY = FMath::RoundToInt((HeightMapTexture->GetPartial<FTextureBuildData>().Source.GetSizeY() >> InMipLevel) * InComponent->HeightmapScaleBias.W);
 	HeightmapSubsectionOffset = (InComponent->SubsectionSizeQuads + 1) >> InMipLevel;
 
 	ComponentSizeQuads = InComponent->ComponentSizeQuads;
@@ -250,7 +254,7 @@ FLandscapeComponentDataInterface::FLandscapeComponentDataInterface(ULandscapeCom
 	check(IsInParallelGameThread() || IsInGameThread());
 
 	UTexture2D* HeightMapTexture = InComponent->GetHeightmap(bWorkOnEditingLayer);
-	if (MipLevel < HeightMapTexture->Source.GetNumMips())
+	if (MipLevel < HeightMapTexture->GetPartial<FTextureBuildData>().Source.GetNumMips())
 	{
 		HeightMipData = (FColor*)LockedMips->LockMip(HeightMapTexture, MipLevel);
 	}
@@ -390,13 +394,13 @@ void FLandscapeComponentDataInterface::GetWorldPositionTangents(int32 LocalX, in
 int32 FLandscapeComponentDataInterface::GetHeightmapSizeX(int32 MipIndex) const
 {
 	check(IsInParallelGameThread() || IsInGameThread());
-	return Component->GetHeightmap(bWorkOnEditingLayer)->Source.GetSizeX() >> MipIndex;
+	return Component->GetHeightmap(bWorkOnEditingLayer)->GetPartial<FTextureBuildData>().Source.GetSizeX() >> MipIndex;
 }
 
 int32 FLandscapeComponentDataInterface::GetHeightmapSizeY(int32 MipIndex) const
 {
 	check(IsInParallelGameThread() || IsInGameThread());
-	return Component->GetHeightmap(bWorkOnEditingLayer)->Source.GetSizeY() >> MipIndex;
+	return Component->GetHeightmap(bWorkOnEditingLayer)->GetPartial<FTextureBuildData>().Source.GetSizeY() >> MipIndex;
 }
 
 #endif // WITH_EDITOR

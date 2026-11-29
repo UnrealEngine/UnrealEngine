@@ -9,6 +9,10 @@
 #include "Image/ImageBuilder.h"
 #include "Misc/AutomationTest.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 // Tests for UE-402042: texture sampling must clamp pixel indices (UV = 1, non-finite UVs)
 // instead of failing fatal range checks.
 
@@ -70,7 +74,7 @@ bool FGeometryScriptTextureSampleUVClampTest::RunTest(const FString& Parameters)
 		Texture->CompressionSettings = TextureCompressionSettings::TC_VectorDisplacementmap;
 		Texture->SRGB = false;
 #if WITH_EDITORONLY_DATA
-		Texture->MipGenSettings = TextureMipGenSettings::TMGS_NoMipmaps;
+		Texture->GetPartial<FTextureBuildData>().MipGenSettings = TextureMipGenSettings::TMGS_NoMipmaps;
 #endif
 		FTexture2DMipMap& Mip = Texture->GetPlatformData()->Mips[0];
 		FColor* const Pixels = static_cast<FColor*>(Mip.BulkData.Lock(LOCK_READ_WRITE));

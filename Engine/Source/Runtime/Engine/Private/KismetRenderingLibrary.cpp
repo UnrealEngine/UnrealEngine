@@ -33,6 +33,10 @@
 #include "SceneInterface.h"
 #include "ShaderPipelineCache.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(KismetRenderingLibrary)
 
 #if WITH_EDITOR
@@ -643,7 +647,7 @@ UTexture* RenderTargetCreateStaticTextureEditorOnly(UTextureRenderTarget* InRend
 
 		// Update Compression and Mip settings
 		NewTex->CompressionSettings = InCompressionSettings;
-		NewTex->MipGenSettings = InMipSettings;
+		NewTex->GetPartial<FTextureBuildData>().MipGenSettings = InMipSettings;
 		NewTex->PostEditChange();
 
 		// Notify the asset registry

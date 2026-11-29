@@ -23,6 +23,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "RenderingThread.h"
 #include "Interfaces/ITextureFormat.h"
+#include "RenderCooker/TextureBuildData.h"
 
 #if WITH_EDITORONLY_DATA
 #include "DerivedDataCache.h"
@@ -444,11 +445,11 @@ void GetTextureDerivedDataKeySuffix(const UTexture& Texture, const FTextureBuild
 	
 	FString CompositeTextureStr;
 
-	if(IsValid(Texture.GetCompositeTexture()) && Texture.CompositeTextureMode != CTM_Disabled && Texture.GetCompositeTexture()->Source.IsValid())
+	if(IsValid(Texture.GetPartial<FTextureBuildData>().GetCompositeTexture()) && Texture.GetPartial<FTextureBuildData>().CompositeTextureMode != CTM_Disabled && Texture.GetPartial<FTextureBuildData>().GetCompositeTexture()->GetPartial<FTextureBuildData>().Source.IsValid())
 	{
 		// CompositeTextureMode output changed so force a new DDC key value :
 		CompositeTextureStr += TEXT("_Composite090802022_");
-		CompositeTextureStr += Texture.GetCompositeTexture()->Source.GetIdString();
+		CompositeTextureStr += Texture.GetPartial<FTextureBuildData>().GetCompositeTexture()->GetPartial<FTextureBuildData>().Source.GetIdString();
 	}
 
 	// child texture formats may need to know the mip dimensions in order to generate the ddc
@@ -458,7 +459,7 @@ void GetTextureDerivedDataKeySuffix(const UTexture& Texture, const FTextureBuild
 	if (BuildSettings.bVirtualStreamable == false)
 	{
 		MipCount = ITextureCompressorModule::GetMipCountForBuildSettings(
-			Texture.Source.GetSizeX(), Texture.Source.GetSizeY(), Texture.Source.GetNumSlices(), Texture.Source.GetNumMips(), 
+			Texture.GetPartial<FTextureBuildData>().Source.GetSizeX(), Texture.GetPartial<FTextureBuildData>().Source.GetSizeY(), Texture.GetPartial<FTextureBuildData>().Source.GetNumSlices(), Texture.GetPartial<FTextureBuildData>().Source.GetNumMips(), 
 			BuildSettings, 
 			Mip0Dimensions.X, Mip0Dimensions.Y, Mip0Dimensions.Z);
 	}
@@ -467,14 +468,14 @@ void GetTextureDerivedDataKeySuffix(const UTexture& Texture, const FTextureBuild
 	KeyBuilder.Appendf(TEXT("%s_%s%s%s_%02u_%s"),
 		*BuildSettings.TextureFormatName.GetPlainNameString(),
 		Version == 0 ? TEXT("") : *FString::Printf(TEXT("%d_"), Version),
-		*Texture.Source.GetIdString(),
+		*Texture.GetPartial<FTextureBuildData>().Source.GetIdString(),
 		*CompositeTextureStr,
 		(uint32)NUM_INLINE_DERIVED_MIPS,
 		(TextureFormat == NULL) ? TEXT("") : *TextureFormat->GetDerivedDataKeyString(BuildSettings, MipCount, Mip0Dimensions)
 		);
 
 	// Add key data for extra layers beyond the first
-	const int32 NumLayers = Texture.Source.GetNumLayers();
+	const int32 NumLayers = Texture.GetPartial<FTextureBuildData>().Source.GetNumLayers();
 	for (int32 LayerIndex = 1; LayerIndex < NumLayers; ++LayerIndex)
 	{
 		const FTextureBuildSettings& LayerBuildSettings = BuildSettingsPerLayer[LayerIndex];
@@ -501,7 +502,7 @@ void GetTextureDerivedDataKeySuffix(const UTexture& Texture, const FTextureBuild
 		KeyBuilder.Appendf(TEXT("VT%s_"), TEXTURE_VT_DERIVEDDATA_VER);
 	}
 
-	if ( Texture.Source.GetNumBlocks() > 1 && Texture.Source.CalcMipOffset(0,0,0) != 0 )
+	if ( Texture.GetPartial<FTextureBuildData>().Source.GetNumBlocks() > 1 && Texture.GetPartial<FTextureBuildData>().Source.CalcMipOffset(0,0,0) != 0 )
 	{
 		// bug introduced in CL 32770500 4/5/2024 , incorrectly assumed CalcMipOffset(0,0,0) == 0
 		// fix 09/10/2024
@@ -528,9 +529,9 @@ void GetTextureDerivedDataKeySuffix(const UTexture& Texture, const FTextureBuild
 	FMemoryWriter Ar(TempBytes, /*bIsPersistent=*/ true);
 	SerializeForKey(Ar, BuildSettings);
 
-	if (Texture.CompressionCacheId.IsValid())
+	if (Texture.GetPartial<FTextureBuildData>().CompressionCacheId.IsValid())
 	{
-		FGuid TempGuid = Texture.CompressionCacheId;
+		FGuid TempGuid = Texture.GetPartial<FTextureBuildData>().CompressionCacheId;
 		Ar << TempGuid;
 	}
 
@@ -738,7 +739,7 @@ static void ModifyMaxTextureResolutionBuildSettingsForPlatformLimit(
 	check( ! OutSettings.bVirtualStreamable );
 	check( OutSettings.TextureFormatName != NAME_None );
 	
-	if (!Texture.Source.IsValid() ||
+	if (!Texture.GetPartial<FTextureBuildData>().Source.IsValid() ||
 		OutSettings.BaseTextureFormat == nullptr) // can happen with missing format dlls.
 	{
 		// Nothing to do - texture can't be built.
@@ -845,7 +846,7 @@ static void ModifyMaxTextureResolutionBuildSettingsForPlatformLimit(
 		// after scaling to MaxTextureResolution, LODBiasNoCinematics will be applied
 			
 		const UTextureLODSettings& LODSettings = TargetPlatform->GetTextureLODSettings();
- 		const uint32 LODBiasNoCinematics = FMath::Max<int32>(LODSettings.CalculateLODBias(BuiltSizeX, BuiltSizeY, Texture.GetMinTextureSize(), Texture.GetMaxTextureSize(), Texture.LODGroup, Texture.LODBias, 0, Texture.MipGenSettings, OutSettings.bVirtualStreamable, Texture.IsStreamable()), 0);
+ 		const uint32 LODBiasNoCinematics = FMath::Max<int32>(LODSettings.CalculateLODBias(BuiltSizeX, BuiltSizeY, Texture.GetMinTextureSize(), Texture.GetMaxTextureSize(), Texture.LODGroup, Texture.LODBias, 0, Texture.GetPartial<FTextureBuildData>().MipGenSettings, OutSettings.bVirtualStreamable, Texture.IsStreamable()), 0);
 
 		int64 MaxTextureResolutionUp = ((int64)OutSettings.MaxTextureResolution)<<LODBiasNoCinematics;
 
@@ -889,7 +890,7 @@ static void FinalizeBuildSettingsForLayer(
 	// If we have channel boundary information, use that to determine whether we expect to have
 	// a non opaque alpha.
 	TArray<FTextureSourceLayerColorInfo> LayerColorInfo;
-	Texture.Source.GetLayerColorInfo(LayerColorInfo);
+	Texture.GetPartial<FTextureBuildData>().Source.GetLayerColorInfo(LayerColorInfo);
 	if (LayerIndex < LayerColorInfo.Num())
 	{
 		const FTextureSourceLayerColorInfo& LayerChannelBounds = LayerColorInfo[LayerIndex];
@@ -1068,7 +1069,7 @@ static void FinalizeBuildSettingsForLayer(
 
 ENGINE_API ETextureEncodeSpeed UTexture::GetDesiredEncodeSpeed() const
 {
-	if ( CompressFinal )
+	if ( GetPartial<FTextureBuildData>().CompressFinal )
 	{
 		return ETextureEncodeSpeed::Final;
 	}
@@ -1149,23 +1150,23 @@ static void GetTextureBuildSettings(
 	}
 	OutBuildSettings.RepresentsEncodeSpeedNoSend = (uint8)InEncodeSpeed;
 
-	OutBuildSettings.ColorAdjustment.AdjustBrightness = Texture.AdjustBrightness;
-	OutBuildSettings.ColorAdjustment.AdjustBrightnessCurve = Texture.AdjustBrightnessCurve;
-	OutBuildSettings.ColorAdjustment.AdjustVibrance = Texture.AdjustVibrance;
-	OutBuildSettings.ColorAdjustment.AdjustSaturation = Texture.AdjustSaturation;
-	OutBuildSettings.ColorAdjustment.AdjustRGBCurve = Texture.AdjustRGBCurve;
-	OutBuildSettings.ColorAdjustment.AdjustHue = Texture.AdjustHue;
-	OutBuildSettings.ColorAdjustment.AdjustMinAlpha = Texture.AdjustMinAlpha;
-	OutBuildSettings.ColorAdjustment.AdjustMaxAlpha = Texture.AdjustMaxAlpha;
-	OutBuildSettings.bUseLegacyGamma = Texture.bUseLegacyGamma;
-	OutBuildSettings.bPreserveBorder = Texture.bPreserveBorder;
+	OutBuildSettings.ColorAdjustment.AdjustBrightness = Texture.GetPartial<FTextureBuildData>().AdjustBrightness;
+	OutBuildSettings.ColorAdjustment.AdjustBrightnessCurve = Texture.GetPartial<FTextureBuildData>().AdjustBrightnessCurve;
+	OutBuildSettings.ColorAdjustment.AdjustVibrance = Texture.GetPartial<FTextureBuildData>().AdjustVibrance;
+	OutBuildSettings.ColorAdjustment.AdjustSaturation = Texture.GetPartial<FTextureBuildData>().AdjustSaturation;
+	OutBuildSettings.ColorAdjustment.AdjustRGBCurve = Texture.GetPartial<FTextureBuildData>().AdjustRGBCurve;
+	OutBuildSettings.ColorAdjustment.AdjustHue = Texture.GetPartial<FTextureBuildData>().AdjustHue;
+	OutBuildSettings.ColorAdjustment.AdjustMinAlpha = Texture.GetPartial<FTextureBuildData>().AdjustMinAlpha;
+	OutBuildSettings.ColorAdjustment.AdjustMaxAlpha = Texture.GetPartial<FTextureBuildData>().AdjustMaxAlpha;
+	OutBuildSettings.bUseLegacyGamma = Texture.GetPartial<FTextureBuildData>().bUseLegacyGamma;
+	OutBuildSettings.bPreserveBorder = Texture.GetPartial<FTextureBuildData>().bPreserveBorder;
 
 	// in Texture , the fields bDoScaleMipsForAlphaCoverage and AlphaCoverageThresholds are independent
 	// but in the BuildSettings bDoScaleMipsForAlphaCoverage is only on if thresholds are valid (not all zero)
-	if ( Texture.bDoScaleMipsForAlphaCoverage && Texture.AlphaCoverageThresholds != FVector4(0,0,0,0) )
+	if ( Texture.GetPartial<FTextureBuildData>().bDoScaleMipsForAlphaCoverage && Texture.GetPartial<FTextureBuildData>().AlphaCoverageThresholds != FVector4(0,0,0,0) )
 	{
-		OutBuildSettings.bDoScaleMipsForAlphaCoverage = Texture.bDoScaleMipsForAlphaCoverage;
-		OutBuildSettings.AlphaCoverageThresholds = (FVector4f)Texture.AlphaCoverageThresholds;
+		OutBuildSettings.bDoScaleMipsForAlphaCoverage = Texture.GetPartial<FTextureBuildData>().bDoScaleMipsForAlphaCoverage;
+		OutBuildSettings.AlphaCoverageThresholds = (FVector4f)Texture.GetPartial<FTextureBuildData>().AlphaCoverageThresholds;
 	}
 	else
 	{
@@ -1173,8 +1174,8 @@ static void GetTextureBuildSettings(
 		OutBuildSettings.AlphaCoverageThresholds = FVector4f(0,0,0,0);
 	}
 
-	OutBuildSettings.bUseNewMipFilter = Texture.bUseNewMipFilter;
-	OutBuildSettings.bNormalizeNormals = Texture.bNormalizeNormals && Texture.IsNormalMap();
+	OutBuildSettings.bUseNewMipFilter = Texture.GetPartial<FTextureBuildData>().bUseNewMipFilter;
+	OutBuildSettings.bNormalizeNormals = Texture.GetPartial<FTextureBuildData>().bNormalizeNormals && Texture.IsNormalMap();
 	OutBuildSettings.bComputeBokehAlpha = (Texture.LODGroup == TEXTUREGROUP_Bokeh);
 	OutBuildSettings.bReplicateAlpha = false;
 	OutBuildSettings.bReplicateRed = false;
@@ -1183,18 +1184,18 @@ static void GetTextureBuildSettings(
 	OutBuildSettings.bTextureArray = false;
 	OutBuildSettings.DiffuseConvolveMipLevel = 0;
 	OutBuildSettings.bLongLatSource = false;
-	OutBuildSettings.SourceEncodingOverride = static_cast<uint8>(Texture.SourceColorSettings.EncodingOverride);
-	OutBuildSettings.bHasColorSpaceDefinition = Texture.SourceColorSettings.ColorSpace != ETextureColorSpace::TCS_None;
-	OutBuildSettings.RedChromaticityCoordinate = FVector2f(Texture.SourceColorSettings.RedChromaticityCoordinate);
-	OutBuildSettings.GreenChromaticityCoordinate = FVector2f(Texture.SourceColorSettings.GreenChromaticityCoordinate);
-	OutBuildSettings.BlueChromaticityCoordinate = FVector2f(Texture.SourceColorSettings.BlueChromaticityCoordinate);
-	OutBuildSettings.WhiteChromaticityCoordinate = FVector2f(Texture.SourceColorSettings.WhiteChromaticityCoordinate);
-	OutBuildSettings.ChromaticAdaptationMethod = static_cast<uint8>(Texture.SourceColorSettings.ChromaticAdaptationMethod);
+	OutBuildSettings.SourceEncodingOverride = static_cast<uint8>(Texture.GetPartial<FTextureBuildData>().SourceColorSettings.EncodingOverride);
+	OutBuildSettings.bHasColorSpaceDefinition = Texture.GetPartial<FTextureBuildData>().SourceColorSettings.ColorSpace != ETextureColorSpace::TCS_None;
+	OutBuildSettings.RedChromaticityCoordinate = FVector2f(Texture.GetPartial<FTextureBuildData>().SourceColorSettings.RedChromaticityCoordinate);
+	OutBuildSettings.GreenChromaticityCoordinate = FVector2f(Texture.GetPartial<FTextureBuildData>().SourceColorSettings.GreenChromaticityCoordinate);
+	OutBuildSettings.BlueChromaticityCoordinate = FVector2f(Texture.GetPartial<FTextureBuildData>().SourceColorSettings.BlueChromaticityCoordinate);
+	OutBuildSettings.WhiteChromaticityCoordinate = FVector2f(Texture.GetPartial<FTextureBuildData>().SourceColorSettings.WhiteChromaticityCoordinate);
+	OutBuildSettings.ChromaticAdaptationMethod = static_cast<uint8>(Texture.GetPartial<FTextureBuildData>().SourceColorSettings.ChromaticAdaptationMethod);
 	
 	check( OutBuildSettings.MaxTextureResolution == FTextureBuildSettings::MaxTextureResolutionDefault );
-	if (Texture.MaxTextureSize > 0)
+	if (Texture.GetPartial<FTextureBuildData>().MaxTextureSize > 0)
 	{
-		OutBuildSettings.MaxTextureResolution = Texture.MaxTextureSize;
+		OutBuildSettings.MaxTextureResolution = Texture.GetPartial<FTextureBuildData>().MaxTextureSize;
 	}
 
 	ETextureClass TextureClass = Texture.GetTextureClass();
@@ -1207,8 +1208,8 @@ static void GetTextureBuildSettings(
 	{
 		OutBuildSettings.bCubemap = true;
 		OutBuildSettings.DiffuseConvolveMipLevel = GDiffuseConvolveMipLevel;
-		check( Texture.Source.GetNumSlices() == 1 || Texture.Source.GetNumSlices() == 6 );
-		OutBuildSettings.bLongLatSource = Texture.Source.IsLongLatCubemap();
+		check( Texture.GetPartial<FTextureBuildData>().Source.GetNumSlices() == 1 || Texture.GetPartial<FTextureBuildData>().Source.GetNumSlices() == 6 );
+		OutBuildSettings.bLongLatSource = Texture.GetPartial<FTextureBuildData>().Source.IsLongLatCubemap();
 	}
 	else if ( TextureClass == ETextureClass::Array )
 	{
@@ -1220,8 +1221,8 @@ static void GetTextureBuildSettings(
 		OutBuildSettings.bTextureArray = true;
 		// beware IsLongLatCubemap
 		// ambiguous with longlat cube arrays with multiple of 6 array size
-		OutBuildSettings.bLongLatSource = Texture.Source.IsLongLatCubemap();
-		check( ((Texture.Source.GetNumSlices()%6)==0) || OutBuildSettings.bLongLatSource );
+		OutBuildSettings.bLongLatSource = Texture.GetPartial<FTextureBuildData>().Source.IsLongLatCubemap();
+		check( ((Texture.GetPartial<FTextureBuildData>().Source.GetNumSlices()%6)==0) || OutBuildSettings.bLongLatSource );
 	}
 	else if ( TextureClass == ETextureClass::Volume )
 	{
@@ -1299,10 +1300,10 @@ static void GetTextureBuildSettings(
 	}
 	if (bVirtualTextureStreaming && MipGenSettings == TMGS_LeaveExistingMips)
 	{
-		for (int32 BlockIndex = 0; BlockIndex < Texture.Source.GetNumBlocks(); BlockIndex++)
+		for (int32 BlockIndex = 0; BlockIndex < Texture.GetPartial<FTextureBuildData>().Source.GetNumBlocks(); BlockIndex++)
 		{
 			FTextureSourceBlock Block;
-			Texture.Source.GetBlock(BlockIndex, Block);
+			Texture.GetPartial<FTextureBuildData>().Source.GetBlock(BlockIndex, Block);
 
 			int32 ExpectedNumMips = FImageCoreUtils::GetMipCountFromDimensions(Block.SizeX, Block.SizeY, 0, false);
 			if (Block.NumMips != ExpectedNumMips)
@@ -1317,47 +1318,47 @@ static void GetTextureBuildSettings(
 			}
 		}
 	}
-	if ( Texture.Source.GetNumBlocks() > 1 && !bVirtualTextureStreaming )
+	if ( Texture.GetPartial<FTextureBuildData>().Source.GetNumBlocks() > 1 && !bVirtualTextureStreaming )
 	{
 		UE_LOGF(LogTexture, Warning, "Texture '%ls' has UDIM Blocks, but Virtual Texturing is off for platform '%ls'. Only the first UDIM block will be built for the platform.",
 			*Texture.GetPathName(),
 			*TargetPlatform.IniPlatformName());
 	}
 
-	const FIntPoint SourceSize = Texture.Source.GetLogicalSize();
+	const FIntPoint SourceSize = Texture.GetPartial<FTextureBuildData>().Source.GetLogicalSize();
 
 	OutBuildSettings.MipGenSettings = MipGenSettings;
 	OutBuildSettings.bDownsampleWithAverage = bDownsampleWithAverage;
 	OutBuildSettings.bSharpenWithoutColorShift = bSharpenWithoutColorShift;
 	OutBuildSettings.bBorderColorBlack = bBorderColorBlack;
-	OutBuildSettings.bFlipGreenChannel = Texture.bFlipGreenChannel;
+	OutBuildSettings.bFlipGreenChannel = Texture.GetPartial<FTextureBuildData>().bFlipGreenChannel;
 	
 	// these are set even if Texture.CompositeTexture == null
 	//	we should not do that, but keep it the same for now to preserve DDC keys
-	OutBuildSettings.CompositeTextureMode = Texture.CompositeTextureMode;
-	OutBuildSettings.CompositePower = Texture.CompositePower;
+	OutBuildSettings.CompositeTextureMode = Texture.GetPartial<FTextureBuildData>().CompositeTextureMode;
+	OutBuildSettings.CompositePower = Texture.GetPartial<FTextureBuildData>().CompositePower;
 
-	if ( Texture.GetCompositeTexture() && !Texture.GetCompositeTexture()->Source.IsValid() )
+	if ( Texture.GetPartial<FTextureBuildData>().GetCompositeTexture() && !Texture.GetPartial<FTextureBuildData>().GetCompositeTexture()->GetPartial<FTextureBuildData>().Source.IsValid() )
 	{
 		// have a CompositeTexture but it has no source, don't use it :
 		OutBuildSettings.CompositeTextureMode = CTM_Disabled;
 	}
 
-	OutBuildSettings.LODBias = TextureLODSettings.CalculateLODBias(SourceSize.X, SourceSize.Y, Texture.GetMinTextureSize(), Texture.GetMaxTextureSize(), Texture.LODGroup, Texture.LODBias, Texture.NumCinematicMipLevels, Texture.MipGenSettings, bVirtualTextureStreaming, Texture.IsStreamable());
-	OutBuildSettings.LODBiasWithCinematicMips = TextureLODSettings.CalculateLODBias(SourceSize.X, SourceSize.Y, Texture.GetMinTextureSize(), Texture.GetMaxTextureSize(), Texture.LODGroup, Texture.LODBias, 0, Texture.MipGenSettings, bVirtualTextureStreaming, Texture.IsStreamable());
-	OutBuildSettings.PowerOfTwoMode = Texture.PowerOfTwoMode;
-	OutBuildSettings.PaddingColor = Texture.PaddingColor;
-	OutBuildSettings.bPadWithBorderColor = Texture.bPadWithBorderColor;
-	OutBuildSettings.ResizeDuringBuildX = Texture.ResizeDuringBuildX;
-	OutBuildSettings.ResizeDuringBuildY = Texture.ResizeDuringBuildY;
-	OutBuildSettings.ChromaKeyColor = Texture.ChromaKeyColor;
-	OutBuildSettings.bChromaKeyTexture = Texture.bChromaKeyTexture;
-	OutBuildSettings.ChromaKeyThreshold = Texture.ChromaKeyThreshold;
-	OutBuildSettings.CompressionQuality = Texture.CompressionQuality - 1; // translate from enum's 0 .. 5 to desired compression (-1 .. 4, where -1 is default while 0 .. 4 are actual quality setting override)
+	OutBuildSettings.LODBias = TextureLODSettings.CalculateLODBias(SourceSize.X, SourceSize.Y, Texture.GetMinTextureSize(), Texture.GetMaxTextureSize(), Texture.LODGroup, Texture.LODBias, Texture.NumCinematicMipLevels, Texture.GetPartial<FTextureBuildData>().MipGenSettings, bVirtualTextureStreaming, Texture.IsStreamable());
+	OutBuildSettings.LODBiasWithCinematicMips = TextureLODSettings.CalculateLODBias(SourceSize.X, SourceSize.Y, Texture.GetMinTextureSize(), Texture.GetMaxTextureSize(), Texture.LODGroup, Texture.LODBias, 0, Texture.GetPartial<FTextureBuildData>().MipGenSettings, bVirtualTextureStreaming, Texture.IsStreamable());
+	OutBuildSettings.PowerOfTwoMode = Texture.GetPartial<FTextureBuildData>().PowerOfTwoMode;
+	OutBuildSettings.PaddingColor = Texture.GetPartial<FTextureBuildData>().PaddingColor;
+	OutBuildSettings.bPadWithBorderColor = Texture.GetPartial<FTextureBuildData>().bPadWithBorderColor;
+	OutBuildSettings.ResizeDuringBuildX = Texture.GetPartial<FTextureBuildData>().ResizeDuringBuildX;
+	OutBuildSettings.ResizeDuringBuildY = Texture.GetPartial<FTextureBuildData>().ResizeDuringBuildY;
+	OutBuildSettings.ChromaKeyColor = Texture.GetPartial<FTextureBuildData>().ChromaKeyColor;
+	OutBuildSettings.bChromaKeyTexture = Texture.GetPartial<FTextureBuildData>().bChromaKeyTexture;
+	OutBuildSettings.ChromaKeyThreshold = Texture.GetPartial<FTextureBuildData>().ChromaKeyThreshold;
+	OutBuildSettings.CompressionQuality = Texture.GetPartial<FTextureBuildData>().CompressionQuality - 1; // translate from enum's 0 .. 5 to desired compression (-1 .. 4, where -1 is default while 0 .. 4 are actual quality setting override)
 	OutBuildSettings.bOodlePreserveExtremes = Texture.bOodlePreserveExtremes;
 
 	// do remap here before we send to TBW's which may not have access to config :
-	OutBuildSettings.OodleTextureSdkVersion = ConditionalRemapOodleTextureSdkVersion(Texture.OodleTextureSdkVersion,&TargetPlatform);
+	OutBuildSettings.OodleTextureSdkVersion = ConditionalRemapOodleTextureSdkVersion(Texture.GetPartial<FTextureBuildData>().OodleTextureSdkVersion,&TargetPlatform);
 
 	// figure out the default astcenc version for the platform. Leave as NAME_None
 	// if not specified
@@ -1372,7 +1373,7 @@ static void GetTextureBuildSettings(
 	}
 
 	// if LossyCompressionAmount is Default, inherit from LODGroup :
-	if ( Texture.LossyCompressionAmount == TLCA_Default )
+	if ( Texture.GetPartial<FTextureBuildData>().LossyCompressionAmount == TLCA_Default )
 	{
 		const FTextureLODGroup& LODGroup = TextureLODSettings.GetTextureLODGroup(Texture.LODGroup);
 		OutBuildSettings.LossyCompressionAmount = LODGroup.LossyCompressionAmount;
@@ -1383,7 +1384,7 @@ static void GetTextureBuildSettings(
 	}
 	else
 	{
-		OutBuildSettings.LossyCompressionAmount = Texture.LossyCompressionAmount.GetValue();
+		OutBuildSettings.LossyCompressionAmount = Texture.GetPartial<FTextureBuildData>().LossyCompressionAmount.GetValue();
 		if (OutBuildResultMetadata)
 		{
 			OutBuildResultMetadata->RDOSource = FTexturePlatformData::FTextureEncodeResultMetadata::OodleRDOSource::Texture;
@@ -1421,7 +1422,7 @@ static void GetTextureBuildSettings(
 	{
 		const UTexture2D *Texture2D = Cast<UTexture2D>(&Texture);
 		checkf(Texture2D, TEXT("Virtual texturing is only supported on 2D textures"));
-		if (Texture.Source.GetNumBlocks() > 1)
+		if (Texture.GetPartial<FTextureBuildData>().Source.GetNumBlocks() > 1)
 		{
 			// Multi-block textures (UDIM) interpret UVs outside [0,1) range as different blocks, so wrapping within a given block doesn't make sense
 			// We want to make sure address mode is set to clamp here, otherwise border pixels along block edges will have artifacts
@@ -1500,7 +1501,7 @@ static void GetBuildSettingsForTargetPlatform(
 	// exposed as other target platforms, we are fine with it only using [0].
 	//check(PlatformFormats.Num() == 1);
 
-	const int32 NumLayers = Texture.Source.GetNumLayers();
+	const int32 NumLayers = Texture.GetPartial<FTextureBuildData>().Source.GetNumLayers();
 	check(PlatformFormats[0].Num() == NumLayers);
 
 	OutSettingPerLayer.Reserve(NumLayers);
@@ -1544,7 +1545,7 @@ static void GetBuildSettingsForRunningPlatform(
 		check(TargetPlatform != NULL);
 
 		bool bNeedsDecode = false;
-		if (Texture.OverrideRunningPlatformName != NAME_None)
+		if (Texture.GetPartial<FTextureBuildData>().OverrideRunningPlatformName != NAME_None)
 		{
 			if (Texture.VirtualTextureStreaming)
 			{
@@ -1552,7 +1553,7 @@ static void GetBuildSettingsForRunningPlatform(
 			}
 			else if (Texture.Availability == ETextureAvailability::GPU) // only makes sense if encoded!
 			{
-				ITargetPlatform* OverridePlatform = TPM->FindTargetPlatform(Texture.OverrideRunningPlatformName);
+				ITargetPlatform* OverridePlatform = TPM->FindTargetPlatform(Texture.GetPartial<FTextureBuildData>().OverrideRunningPlatformName);
 				if (OverridePlatform)
 				{
 					UE_LOGF(LogTexture, Display, "Overriding running platform for texture %ls from %ls to %ls", *Texture.GetPathName(), *TargetPlatform->PlatformName(), *OverridePlatform->PlatformName());
@@ -1580,7 +1581,7 @@ static void GetBuildSettingsPerFormat(
 	TArray< TArray<FTexturePlatformData::FTextureEncodeResultMetadata> >* OutResultMetadataPerFormat // can be nullptr if not capturing metadata
 	)
 {
-	const int32 NumLayers = Texture.Source.GetNumLayers();
+	const int32 NumLayers = Texture.GetPartial<FTextureBuildData>().Source.GetNumLayers();
 
 	TArray< TArray<FName> > PlatformFormats;
 	Texture.GetPlatformTextureFormatNamesWithPrefix(TargetPlatform,PlatformFormats);
@@ -1739,7 +1740,7 @@ FGuid UTexture::BuildLightingGuidFromHash()
 #if !WITH_EDITOR
 	return FGuid::NewGuid();
 #else
-	if (!Source.IsValid())
+	if (!GetPartial<FTextureBuildData>().Source.IsValid())
 	{
 		return FGuid::NewDeterministicGuid(GetPathName());
 	}
@@ -1765,7 +1766,7 @@ FGuid UTexture::BuildLightingGuidFromHash()
 	TArray<FTextureBuildSettings> BuildSettings;
 	GetBuildSettingsForTargetPlatform(*this, SettingsPlatform, ETextureEncodeSpeed::Final,
 		BuildSettings, nullptr /* OutResultMetadataPerLayer */);
-	if (BuildSettings.IsEmpty() || BuildSettings.Num() < Source.GetNumLayers())
+	if (BuildSettings.IsEmpty() || BuildSettings.Num() < GetPartial<FTextureBuildData>().Source.GetNumLayers())
 	{
 		return FGuid::NewDeterministicGuid(GetPathName());
 	}
@@ -1811,7 +1812,7 @@ void FTexturePlatformData::Cache(
 	// Flush any existing async task and ignore results.
 	CancelCache();
 
-	if ( InTexture.Source.GetNumLayers() == 0 )
+	if ( InTexture.GetPartial<FTextureBuildData>().Source.GetNumLayers() == 0 )
 	{
 		UE_LOGF(LogTexture, Error, "Attempt to cache texture with zero layers [%ls]", *InTexture.GetName());
 		return;
@@ -1821,7 +1822,7 @@ void FTexturePlatformData::Cache(
 
 	ETextureCacheFlags Flags = ETextureCacheFlags(InFlags);
 
-	if (IsUsingNewDerivedData() && InTexture.Source.GetNumLayers() == 1 && !InSettingsPerLayerFetchOrBuild->bVirtualStreamable)
+	if (IsUsingNewDerivedData() && InTexture.GetPartial<FTextureBuildData>().Source.GetNumLayers() == 1 && !InSettingsPerLayerFetchOrBuild->bVirtualStreamable)
 	{
 		COOK_STAT(auto Timer = TextureCookStats::UsageStats.TimeSyncWork());
 		COOK_STAT(Timer.TrackCyclesOnly());
@@ -2599,7 +2600,7 @@ bool FTexturePlatformData::TryLoadMipsWithSizes(int32 FirstMipToLoad, void** Out
 			Mip.BulkData.Lock(LOCK_READ_ONLY);
 			Mip.BulkData.Unlock();
 		}
-	}
+}
 
 	// Load remaining mips (if any) from bulk data.
 	for (int32 MipIndex = FirstMipToLoad; MipIndex < LoadableMips; ++MipIndex)
@@ -2965,7 +2966,7 @@ static void SerializePlatformData(
 		const int32 Height = PlatformData->SizeY;
 		const int32 LODGroup = Texture->LODGroup;
 		const int32 LODBias = Texture->LODBias;
-		const TextureMipGenSettings MipGenSetting = Texture->MipGenSettings;
+		const TextureMipGenSettings MipGenSetting = Texture->GetPartial<FTextureBuildData>().MipGenSettings;
 		const int32 LastMip = FMath::Max(NumMips - 1, 0);
 		const int32 FirstMipTailMip = NumMips - (int32)PlatformData->GetNumMipsInTail();
 		check(FirstMipTailMip >= 0);
@@ -3035,7 +3036,7 @@ static void SerializePlatformData(
 				const int32 FirstMipWidth  = PlatformData->Mips[FirstMipToSerialize].SizeX;
 				const int32 FirstMipHeight = PlatformData->Mips[FirstMipToSerialize].SizeY;
 
-				OptionalMips = Ar.CookingTarget()->GetTextureLODSettings().CalculateNumOptionalMips(LODGroup, FirstMipWidth, FirstMipHeight, NumMips, FirstInlineMip, Texture->MipGenSettings);
+				OptionalMips = Ar.CookingTarget()->GetTextureLODSettings().CalculateNumOptionalMips(LODGroup, FirstMipWidth, FirstMipHeight, NumMips, FirstInlineMip, Texture->GetPartial<FTextureBuildData>().MipGenSettings);
 				bDuplicateNonOptionalMips = Ar.CookingTarget()->GetTextureLODSettings().TextureLODGroups[LODGroup].DuplicateNonOptionalMips;
 
 				// OptionalMips must be streaming mips.
@@ -3054,7 +3055,7 @@ static void SerializePlatformData(
 			{
 				// Use FindChecked because this was previously added and set to false.
 				const FString PlatformName = Ar.CookingTarget()->PlatformName();
-				Texture->DidSerializeStreamingMipsForPlatform.FindChecked(PlatformName) = true;
+				Texture->GetPartial<FTextureBuildData>().DidSerializeStreamingMipsForPlatform.FindChecked(PlatformName) = true;
 			}
 		#endif
 		}
@@ -3092,7 +3093,7 @@ static void SerializePlatformData(
 		// Add in diff keys for change detection/blame.
 		{
 			// Did the source change?
-			CookTags->Add(Texture, "Diff_10_Tex2D_Source", Texture->Source.GetIdString());
+			CookTags->Add(Texture, "Diff_10_Tex2D_Source", Texture->GetPartial<FTextureBuildData>().Source.GetIdString());
 
 			// Did the settings change?
 			if (const UE::DerivedData::FCacheKeyProxy* CacheKey = PlatformData->DerivedDataKey.TryGet<UE::DerivedData::FCacheKeyProxy>())
@@ -3602,12 +3603,12 @@ void UTextureCube::GetMipData(int32 FirstMipToLoad, void** OutMipData)
 #if WITH_EDITORONLY_DATA
 bool UTexture::RequiresVirtualTexturing() const
 {
-	if ( ! Source.IsValid() )
+	if ( ! GetPartial<FTextureBuildData>().Source.IsValid() )
 	{
 		return false;
 	}
 
-	if ( Source.GetNumLayers() > 1 )
+	if ( GetPartial<FTextureBuildData>().Source.GetNumLayers() > 1 )
 	{
 		return true;
 	}
@@ -3640,7 +3641,7 @@ int32 UTexture::CalculateLODBias(bool bWithCinematicMipBias) const
 
 bool UTexture::CanBuildPlatformData(const ITargetPlatformSettings * TargetPlatform) const
 {
-	if ( ! Source.IsValid() )
+	if ( ! GetPartial<FTextureBuildData>().Source.IsValid() )
 	{
 		return false;
 	}
@@ -3719,9 +3720,9 @@ void UTexture::CachePlatformData(bool bAsyncCache, bool bAllowAsyncBuild, bool b
 			}
 
 			// If we're open in a texture editor, then we might have custom build settings.
-			if (TextureEditorCustomEncoding.IsValid())
+			if (GetPartial<FTextureBuildData>().TextureEditorCustomEncoding.IsValid())
 			{
-				TSharedPtr<FTextureEditorCustomEncode> CustomEncoding = TextureEditorCustomEncoding.Pin();
+				TSharedPtr<FTextureEditorCustomEncode> CustomEncoding = GetPartial<FTextureBuildData>().TextureEditorCustomEncoding.Pin();
 				if (CustomEncoding.IsValid() && // (threading) could have been destroyed between weak ptr IsValid and Pin
 					CustomEncoding->bUseCustomEncode)
 				{
@@ -3752,7 +3753,7 @@ void UTexture::CachePlatformData(bool bAsyncCache, bool bAllowAsyncBuild, bool b
 				}
 			}
 
-			check(BuildSettingsFetchOrBuild.Num() == Source.GetNumLayers());
+			check(BuildSettingsFetchOrBuild.Num() == GetPartial<FTextureBuildData>().Source.GetNumLayers());
 
 			// The only time we don't cache is if we a) have existing data and b) it matches what we want.
 			bPerformCache = true;
@@ -3762,7 +3763,7 @@ void UTexture::CachePlatformData(bool bAsyncCache, bool bAllowAsyncBuild, bool b
 
 				// Check if our keys match. If we have two, they both have to match, otherwise a change that only affects one
 				// might not cause a rebuild, leading to confusion in the texture editor.
-				if (IsUsingNewDerivedData() && (Source.GetNumLayers() == 1) && !BuildSettingsFetchOrBuild[0].bVirtualStreamable)
+				if (IsUsingNewDerivedData() && (GetPartial<FTextureBuildData>().Source.GetNumLayers() == 1) && !BuildSettingsFetchOrBuild[0].bVirtualStreamable)
 				{
 					// DDC2 version
 					using namespace UE::DerivedData;
@@ -3901,7 +3902,7 @@ void UTexture::BeginCacheForCookedPlatformData( const ITargetPlatform *TargetPla
 		for (int32 i=0; i<BuildSettingsToCacheFetchOrBuild.Num(); i++)
 		{
 			TArray<FTextureBuildSettings>& LayerBuildSettingsFetchOrBuild = BuildSettingsToCacheFetchOrBuild[i];
-			check(LayerBuildSettingsFetchOrBuild.Num() == Source.GetNumLayers());
+			check(LayerBuildSettingsFetchOrBuild.Num() == GetPartial<FTextureBuildData>().Source.GetNumLayers());
 
 			FString DerivedDataKeyFetchOrBuild;
 			GetTextureDerivedDataKey(*this, LayerBuildSettingsFetchOrBuild.GetData(), DerivedDataKeyFetchOrBuild);
@@ -3988,7 +3989,7 @@ void UTexture::ClearCachedCookedPlatformData( const ITargetPlatform* TargetPlatf
 		// FTargetPlatformSet track what platforms the data is valid for. Once all are cleared, wipe...
 		for (int32 SettingsIndex = 0; SettingsIndex < BuildSettingsForPlatform.Num(); ++SettingsIndex)
 		{
-			check(BuildSettingsForPlatform[SettingsIndex].Num() == Source.GetNumLayers());
+			check(BuildSettingsForPlatform[SettingsIndex].Num() == GetPartial<FTextureBuildData>().Source.GetNumLayers());
 
 			FString DerivedDataKey;
 			GetTextureDerivedDataKey(*this, BuildSettingsForPlatform[SettingsIndex].GetData(), DerivedDataKey);
@@ -4059,7 +4060,7 @@ bool UTexture::IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPla
 
 	for (const TArray<FTextureBuildSettings>& FormatBuildSettings : BuildSettingsAllFormats)
 	{
-		check(FormatBuildSettings.Num() == Source.GetNumLayers());
+		check(FormatBuildSettings.Num() == GetPartial<FTextureBuildData>().Source.GetNumLayers());
 
 		FString DerivedDataKey;
 		GetTextureDerivedDataKey(*this, FormatBuildSettings.GetData(), DerivedDataKey);
@@ -4069,7 +4070,7 @@ bool UTexture::IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPla
 		// begin cache hasn't been called
 		if (!PlatformData)
 		{
-			if (!HasAnyFlags(RF_ClassDefaultObject) && Source.SizeX != 0 && Source.SizeY != 0)
+			if (!HasAnyFlags(RF_ClassDefaultObject) && GetPartial<FTextureBuildData>().Source.SizeX != 0 && GetPartial<FTextureBuildData>().Source.SizeY != 0)
 			{
 				// In case an UpdateResource happens, cooked platform data might be cleared and we might need to reschedule
 				BeginCacheForCookedPlatformData(TargetPlatform);
@@ -4208,7 +4209,7 @@ void UTexture::ForceRebuildPlatformData()
 		TArray<FTexturePlatformData::FTextureEncodeResultMetadata> ResultMetadataFetchOrBuild;
 		GetBuildSettingsForRunningPlatform(*this, EncodeSpeed, BuildSettingsFetchOrBuild, &ResultMetadataFetchOrBuild);
 		
-		check(BuildSettingsFetchOrBuild.Num() == Source.GetNumLayers());
+		check(BuildSettingsFetchOrBuild.Num() == GetPartial<FTextureBuildData>().Source.GetNumLayers());
 
 		PlatformDataLink->Cache(
 			*this,
@@ -4316,7 +4317,7 @@ void UTexture::SerializeCookedPlatformData(FArchive& Ar, const bool bSerializeMi
 
 				for (int32 SettingIndex = 0; SettingIndex < BuildSettingsToCacheFetchOrBuild.Num(); SettingIndex++)
 				{
-					check(BuildSettingsToCacheFetchOrBuild[SettingIndex].Num() == Source.GetNumLayers());
+					check(BuildSettingsToCacheFetchOrBuild[SettingIndex].Num() == GetPartial<FTextureBuildData>().Source.GetNumLayers());
 
 					// CookedPlatformData is keyed off of the fetchorbuild key.
 					FString DerivedDataKeyFetchOrBuild;
@@ -4342,7 +4343,7 @@ void UTexture::SerializeCookedPlatformData(FArchive& Ar, const bool bSerializeMi
 
 			// set DidSerializeStreamingMipsForPlatform to false, then it will change to true if any SerializeCooked makes streaming mips
 			const FString PlatformName = Ar.CookingTarget()->PlatformName();
-			DidSerializeStreamingMipsForPlatform.Add( PlatformName, false );
+			GetPartial<FTextureBuildData>().DidSerializeStreamingMipsForPlatform.Add( PlatformName, false );
 
 			// this iteration is over NumLayers :
 			for (FTexturePlatformData* PlatformDataToSave : PlatformDataToSerialize)
@@ -4622,7 +4623,7 @@ void UTexture::GetTargetPlatformBuildSettings(const ITargetPlatform* TargetPlatf
 	OutSettingPerSupportedFormatPerLayer.SetNum(NumFormats);
 	for ( int32 FormatIndex = 0; FormatIndex < NumFormats; ++FormatIndex)
 	{
-		const int32 NumLayers = Source.GetNumLayers();
+		const int32 NumLayers = GetPartial<FTextureBuildData>().Source.GetNumLayers();
 		check(PlatformFormats[FormatIndex].Num() == NumLayers);
 
 		OutSettingPerSupportedFormatPerLayer[FormatIndex].Reserve(NumLayers);

@@ -48,6 +48,7 @@
 
 #include "Async/ParallelFor.h"
 #include "Rendering/SkeletalMeshModel.h"
+#include "RenderCooker/TextureBuildData.h"
 
 extern void PropagateVertexPaintToAsset(USkeletalMesh* SkeletalMesh, int32 LODIndex);
 
@@ -955,7 +956,7 @@ void MeshPaintHelpers::ImportVertexColorsFromTexture(UMeshComponent* MeshCompone
 		const FString FileName = Filenames[0];
 		UTexture2D* ColorTexture = ImportObject<UTexture2D>(GEngine, NAME_None, RF_Public, *FileName, nullptr, nullptr, TEXT("NOMIPMAPS=1 NOCOMPRESSION=1"));
 
-		if (ColorTexture && ColorTexture->Source.GetFormat() == TSF_BGRA8)
+		if (ColorTexture && ColorTexture->GetPartial<FTextureBuildData>().Source.GetFormat() == TSF_BGRA8)
 		{
 			// Have a valid texture, now need user to specify options for importing
 			TSharedRef<SWindow> Window = SNew(SWindow)
@@ -1020,7 +1021,7 @@ void MeshPaintHelpers::ImportVertexColorsFromTexture(UMeshComponent* MeshCompone
 		{
 			// Unable to import file
 		}
-		else if (ColorTexture && ColorTexture->Source.GetFormat() != TSF_BGRA8)
+		else if (ColorTexture && ColorTexture->GetPartial<FTextureBuildData>().Source.GetFormat() != TSF_BGRA8)
 		{
 			// Able to import file but incorrect format
 		}
@@ -1372,7 +1373,7 @@ void MeshPaintHelpers::ImportVertexColorsToStaticMesh(UStaticMesh* StaticMesh, c
 	// Extract color data from texture
 	// todo: use GetMipImage instead of GetMipData
 	TArray64<uint8> SrcMipData;
-	verify( Texture->Source.GetMipData(SrcMipData, 0) );
+	verify( Texture->GetPartial<FTextureBuildData>().Source.GetMipData(SrcMipData, 0) );
 	const uint8* MipData = SrcMipData.GetData();
 
 	TUniquePtr< FStaticMeshComponentRecreateRenderStateContext > RecreateRenderStateContext = MakeUnique<FStaticMeshComponentRecreateRenderStateContext>(StaticMesh);
@@ -1418,7 +1419,7 @@ void MeshPaintHelpers::ImportVertexColorsToStaticMeshComponent(UStaticMeshCompon
 	// Extract color data from texture
 	// todo: use GetMipImage instead of GetMipData
 	TArray64<uint8> SrcMipData;
-	verify( Texture->Source.GetMipData(SrcMipData, 0) );
+	verify( Texture->GetPartial<FTextureBuildData>().Source.GetMipData(SrcMipData, 0) );
 	const uint8* MipData = SrcMipData.GetData();
 
 	TUniquePtr< FComponentReregisterContext > ComponentReregisterContext;
@@ -1489,7 +1490,7 @@ void MeshPaintHelpers::ImportVertexColorsToSkeletalMesh(USkeletalMesh* SkeletalM
 	// Extract color data from texture
 	// todo: use GetMipImage instead of GetMipData
 	TArray64<uint8> SrcMipData;
-	verify( Texture->Source.GetMipData(SrcMipData, 0) );
+	verify( Texture->GetPartial<FTextureBuildData>().Source.GetMipData(SrcMipData, 0) );
 	const uint8* MipData = SrcMipData.GetData();
 
 	TUniquePtr< FSkinnedMeshComponentRecreateRenderStateContext > RecreateRenderStateContext;

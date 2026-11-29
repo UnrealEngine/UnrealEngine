@@ -8,6 +8,10 @@
 #include "Async/TaskGraphInterfaces.h"
 #include "Curves/CurveLinearColor.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CurveLinearColorAtlas)
 
 
@@ -20,7 +24,7 @@ UCurveLinearColorAtlas::UCurveLinearColorAtlas(const FObjectInitializer& ObjectI
 	TextureSize = 256;
 
 #if WITH_EDITORONLY_DATA
-	MipGenSettings = TMGS_NoMipmaps;
+	GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
 #endif
 	Filter = TextureFilter::TF_Bilinear;
 	SRGB = false;
@@ -41,18 +45,18 @@ bool UCurveLinearColorAtlas::CanEditChange(const FProperty* InProperty) const
 	}
 
 	if (bDisableAllAdjustments &&
-		(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UTexture, AdjustBrightness) ||
-		 InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UTexture, AdjustBrightnessCurve) ||
-		 InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UTexture, AdjustBrightness) ||
-		 InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UTexture, AdjustSaturation) ||
-		 InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UTexture, AdjustVibrance) ||
-		 InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UTexture, AdjustRGBCurve) ||
-		 InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UTexture, AdjustHue) ||
-		 InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UTexture, AdjustMinAlpha) ||
-		 InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UTexture, AdjustMaxAlpha) ||
-		 InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UTexture, bChromaKeyTexture) ||
-		 InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UTexture, ChromaKeyThreshold) ||
-		 InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UTexture, ChromaKeyColor)))
+		(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(FTextureBuildData, AdjustBrightness) ||
+		 InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(FTextureBuildData, AdjustBrightnessCurve) ||
+		 InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(FTextureBuildData, AdjustBrightness) ||
+		 InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(FTextureBuildData, AdjustSaturation) ||
+		 InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(FTextureBuildData, AdjustVibrance) ||
+		 InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(FTextureBuildData, AdjustRGBCurve) ||
+		 InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(FTextureBuildData, AdjustHue) ||
+		 InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(FTextureBuildData, AdjustMinAlpha) ||
+		 InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(FTextureBuildData, AdjustMaxAlpha) ||
+		 InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(FTextureBuildData, bChromaKeyTexture) ||
+		 InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(FTextureBuildData, ChromaKeyThreshold) ||
+		 InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(FTextureBuildData, ChromaKeyColor)))
 	{
 		return false;
 	}
@@ -111,45 +115,45 @@ void UCurveLinearColorAtlas::PostEditChangeProperty(struct FPropertyChangedEvent
 		}
 		else if (bDisableAllAdjustments)
 		{
-			if (PropertyName == GET_MEMBER_NAME_CHECKED(UTexture, AdjustBrightness))
+			if (PropertyName == GET_MEMBER_NAME_CHECKED(FTextureBuildData, AdjustBrightness))
 			{
-				AdjustBrightness = 0.0f;
+				GetPartial<FTextureBuildData>().AdjustBrightness = 0.0f;
 			}
-			else if (PropertyName == GET_MEMBER_NAME_CHECKED(UTexture, AdjustBrightnessCurve))
+			else if (PropertyName == GET_MEMBER_NAME_CHECKED(FTextureBuildData, AdjustBrightnessCurve))
 			{
-				AdjustBrightnessCurve = 0.0f;
+				GetPartial<FTextureBuildData>().AdjustBrightnessCurve = 0.0f;
 			}
-			else if (PropertyName == GET_MEMBER_NAME_CHECKED(UTexture, AdjustBrightness))
+			else if (PropertyName == GET_MEMBER_NAME_CHECKED(FTextureBuildData, AdjustBrightness))
 			{
-				AdjustBrightness = 0.0f;
+				GetPartial<FTextureBuildData>().AdjustBrightness = 0.0f;
 			}
-			else if (PropertyName == GET_MEMBER_NAME_CHECKED(UTexture, AdjustSaturation))
+			else if (PropertyName == GET_MEMBER_NAME_CHECKED(FTextureBuildData, AdjustSaturation))
 			{
-				AdjustSaturation = 0.0f;
+				GetPartial<FTextureBuildData>().AdjustSaturation = 0.0f;
 			}
-			else if (PropertyName == GET_MEMBER_NAME_CHECKED(UTexture, AdjustVibrance))
+			else if (PropertyName == GET_MEMBER_NAME_CHECKED(FTextureBuildData, AdjustVibrance))
 			{
-				AdjustVibrance = 0.0f;
+				GetPartial<FTextureBuildData>().AdjustVibrance = 0.0f;
 			}
-			else if (PropertyName == GET_MEMBER_NAME_CHECKED(UTexture, AdjustRGBCurve))
+			else if (PropertyName == GET_MEMBER_NAME_CHECKED(FTextureBuildData, AdjustRGBCurve))
 			{
-				AdjustRGBCurve = 0.0f;
+				GetPartial<FTextureBuildData>().AdjustRGBCurve = 0.0f;
 			}
-			else if (PropertyName == GET_MEMBER_NAME_CHECKED(UTexture, AdjustHue))
+			else if (PropertyName == GET_MEMBER_NAME_CHECKED(FTextureBuildData, AdjustHue))
 			{
-				AdjustHue = 0.0f;
+				GetPartial<FTextureBuildData>().AdjustHue = 0.0f;
 			}
-			else if (PropertyName == GET_MEMBER_NAME_CHECKED(UTexture, AdjustMinAlpha))
+			else if (PropertyName == GET_MEMBER_NAME_CHECKED(FTextureBuildData, AdjustMinAlpha))
 			{
-				AdjustMinAlpha = 0.0f;
+				GetPartial<FTextureBuildData>().AdjustMinAlpha = 0.0f;
 			}
-			else if (PropertyName == GET_MEMBER_NAME_CHECKED(UTexture, AdjustMaxAlpha))
+			else if (PropertyName == GET_MEMBER_NAME_CHECKED(FTextureBuildData, AdjustMaxAlpha))
 			{
-				AdjustMaxAlpha = 0.0f;
+				GetPartial<FTextureBuildData>().AdjustMaxAlpha = 0.0f;
 			}
-			else if (PropertyName == GET_MEMBER_NAME_CHECKED(UTexture, bChromaKeyTexture))
+			else if (PropertyName == GET_MEMBER_NAME_CHECKED(FTextureBuildData, bChromaKeyTexture))
 			{
-				bChromaKeyTexture = false;
+				GetPartial<FTextureBuildData>().bChromaKeyTexture = false;
 			}
 		}
 	}
@@ -167,25 +171,25 @@ void UCurveLinearColorAtlas::CacheAndResetColorAdjustments()
 
 	bHasCachedColorAdjustments = true;
 
-	CachedColorAdjustments.bChromaKeyTexture = bChromaKeyTexture;
-	CachedColorAdjustments.AdjustBrightness = AdjustBrightness;
-	CachedColorAdjustments.AdjustBrightnessCurve = AdjustBrightnessCurve;
-	CachedColorAdjustments.AdjustVibrance = AdjustVibrance;
-	CachedColorAdjustments.AdjustSaturation = AdjustSaturation;
-	CachedColorAdjustments.AdjustRGBCurve = AdjustRGBCurve;
-	CachedColorAdjustments.AdjustHue = AdjustHue;
-	CachedColorAdjustments.AdjustMinAlpha = AdjustMinAlpha;
-	CachedColorAdjustments.AdjustMaxAlpha = AdjustMaxAlpha;
+	CachedColorAdjustments.bChromaKeyTexture = GetPartial<FTextureBuildData>().bChromaKeyTexture;
+	CachedColorAdjustments.AdjustBrightness = GetPartial<FTextureBuildData>().AdjustBrightness;
+	CachedColorAdjustments.AdjustBrightnessCurve = GetPartial<FTextureBuildData>().AdjustBrightnessCurve;
+	CachedColorAdjustments.AdjustVibrance = GetPartial<FTextureBuildData>().AdjustVibrance;
+	CachedColorAdjustments.AdjustSaturation = GetPartial<FTextureBuildData>().AdjustSaturation;
+	CachedColorAdjustments.AdjustRGBCurve = GetPartial<FTextureBuildData>().AdjustRGBCurve;
+	CachedColorAdjustments.AdjustHue = GetPartial<FTextureBuildData>().AdjustHue;
+	CachedColorAdjustments.AdjustMinAlpha = GetPartial<FTextureBuildData>().AdjustMinAlpha;
+	CachedColorAdjustments.AdjustMaxAlpha = GetPartial<FTextureBuildData>().AdjustMaxAlpha;
 
-	AdjustBrightness = 1.0f;
-	AdjustBrightnessCurve = 1.0f;
-	AdjustVibrance = 0.0f;
-	AdjustSaturation = 1.0f;
-	AdjustRGBCurve = 1.0f;
-	AdjustHue = 0.0f;
-	AdjustMinAlpha = 0.0f;
-	AdjustMaxAlpha = 1.0f;
-	bChromaKeyTexture = false;
+	GetPartial<FTextureBuildData>().AdjustBrightness = 1.0f;
+	GetPartial<FTextureBuildData>().AdjustBrightnessCurve = 1.0f;
+	GetPartial<FTextureBuildData>().AdjustVibrance = 0.0f;
+	GetPartial<FTextureBuildData>().AdjustSaturation = 1.0f;
+	GetPartial<FTextureBuildData>().AdjustRGBCurve = 1.0f;
+	GetPartial<FTextureBuildData>().AdjustHue = 0.0f;
+	GetPartial<FTextureBuildData>().AdjustMinAlpha = 0.0f;
+	GetPartial<FTextureBuildData>().AdjustMaxAlpha = 1.0f;
+	GetPartial<FTextureBuildData>().bChromaKeyTexture = false;
 }
 
 void UCurveLinearColorAtlas::RestoreCachedColorAdjustments()
@@ -194,15 +198,15 @@ void UCurveLinearColorAtlas::RestoreCachedColorAdjustments()
 	{
 		Modify();
 
-		AdjustBrightness = CachedColorAdjustments.AdjustBrightness;
-		AdjustBrightnessCurve = CachedColorAdjustments.AdjustBrightnessCurve;
-		AdjustVibrance = CachedColorAdjustments.AdjustVibrance;
-		AdjustSaturation = CachedColorAdjustments.AdjustSaturation;
-		AdjustRGBCurve = CachedColorAdjustments.AdjustRGBCurve;
-		AdjustHue = CachedColorAdjustments.AdjustHue;
-		AdjustMinAlpha = CachedColorAdjustments.AdjustMinAlpha;
-		AdjustMaxAlpha = CachedColorAdjustments.AdjustMaxAlpha;
-		bChromaKeyTexture = CachedColorAdjustments.bChromaKeyTexture;
+		GetPartial<FTextureBuildData>().AdjustBrightness = CachedColorAdjustments.AdjustBrightness;
+		GetPartial<FTextureBuildData>().AdjustBrightnessCurve = CachedColorAdjustments.AdjustBrightnessCurve;
+		GetPartial<FTextureBuildData>().AdjustVibrance = CachedColorAdjustments.AdjustVibrance;
+		GetPartial<FTextureBuildData>().AdjustSaturation = CachedColorAdjustments.AdjustSaturation;
+		GetPartial<FTextureBuildData>().AdjustRGBCurve = CachedColorAdjustments.AdjustRGBCurve;
+		GetPartial<FTextureBuildData>().AdjustHue = CachedColorAdjustments.AdjustHue;
+		GetPartial<FTextureBuildData>().AdjustMinAlpha = CachedColorAdjustments.AdjustMinAlpha;
+		GetPartial<FTextureBuildData>().AdjustMaxAlpha = CachedColorAdjustments.AdjustMaxAlpha;
+		GetPartial<FTextureBuildData>().bChromaKeyTexture = CachedColorAdjustments.bChromaKeyTexture;
 	}
 }
 #endif
@@ -310,18 +314,18 @@ void UCurveLinearColorAtlas::UpdateTextures()
 
 	PreEditChange(nullptr);
 
-	if (Source.GetSizeX() != TextureSize ||
-		Source.GetSizeY() != TextureHeight ||
-		Source.GetFormat() != TSF_RGBA16F )
+	if (GetPartial<FTextureBuildData>().Source.GetSizeX() != TextureSize ||
+		GetPartial<FTextureBuildData>().Source.GetSizeY() != TextureHeight ||
+		GetPartial<FTextureBuildData>().Source.GetFormat() != TSF_RGBA16F )
 	{
-		Source.Init(TextureSize, TextureHeight, 1, 1, TSF_RGBA16F);
+		GetPartial<FTextureBuildData>().Source.Init(TextureSize, TextureHeight, 1, 1, TSF_RGBA16F);
 	}
 
 	const int32 TextureNumPixels = TextureSize * TextureHeight;
-	FFloat16Color * SrcData = (FFloat16Color *) Source.LockMip(0);
+	FFloat16Color * SrcData = (FFloat16Color *) GetPartial<FTextureBuildData>().Source.LockMip(0);
 
 	TArrayView<FFloat16Color> SrcDataArrayView(SrcData,TextureNumPixels);
-	check( Source.CalcMipSize(0) == SrcDataArrayView.NumBytes() );
+	check( GetPartial<FTextureBuildData>().Source.CalcMipSize(0) == SrcDataArrayView.NumBytes() );
 
 	for (uint32 i = 0; i < NumCurves; ++i)
 	{
@@ -339,7 +343,7 @@ void UCurveLinearColorAtlas::UpdateTextures()
 		}
 	}
 
-	Source.UnlockMip(0);
+	GetPartial<FTextureBuildData>().Source.UnlockMip(0);
 	PostEditChange();
 }
 #endif // WITH_EDITOR

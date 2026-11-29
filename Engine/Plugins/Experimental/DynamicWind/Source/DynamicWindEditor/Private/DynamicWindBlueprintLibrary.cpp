@@ -21,6 +21,7 @@
 #include "EditorFramework/AssetImportData.h"
 #include "DesktopPlatformModule.h"
 #include "Framework/Application/SlateApplication.h"
+#include "RenderCooker/TextureBuildData.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogDynamicWindBlueprintLibrary, Log, All);
 
@@ -88,7 +89,7 @@ bool UDynamicWindBlueprintLibrary::ConvertPivotPainterTreeToSkeletalMesh(
 	}
 
 	FImage PivotImage;
-	TreePivotPosTexture->Source.GetMipImage(PivotImage, 0);
+	TreePivotPosTexture->GetPartial<FTextureBuildData>().Source.GetMipImage(PivotImage, 0);
 
 	// Ask about which pixels are used from the pivot texture. Then use that to build the skeleton.
 	struct FPivot

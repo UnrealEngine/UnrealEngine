@@ -91,6 +91,8 @@ THIRD_PARTY_INCLUDES_END
 #include "IDetailsView.h"
 
 #include "SpeedTreeImportData.h"
+#include "RenderCooker/TextureBuildData.h"
+#include "TextureImportData.h"
 
 using namespace SpeedTreeDataBuffer;
 
@@ -540,7 +542,7 @@ UTexture* CreateSpeedTreeMaterialTexture(UObject* Parent,const FString& Filename
 				Texture->PostEditChange();
 			}
 		}
-		Texture->AssetImportData->Update(FilenamePath);
+		Texture->GetPartial<FTextureImportData>().AssetImportData->Update(FilenamePath);
 
 		// Notify the asset registry
 		FAssetRegistryModule::AssetCreated(Texture);
@@ -1105,10 +1107,10 @@ UMaterialInterface* CreateSpeedTreeMaterial8(UObject* Parent, FString MaterialFu
 			if (DiffuseTexture)
 			{
 				// this helps prevent mipmapping from eating away tiny leaves
-				if (!FMath::IsNearlyEqual(DiffuseTexture->AdjustMinAlpha, 0.1f))
+				if (!FMath::IsNearlyEqual(DiffuseTexture->GetPartial<FTextureBuildData>().AdjustMinAlpha, 0.1f))
 				{
 					DiffuseTexture->PreEditChange(nullptr);
-					DiffuseTexture->AdjustMinAlpha = 0.1f;
+					DiffuseTexture->GetPartial<FTextureBuildData>().AdjustMinAlpha = 0.1f;
 					DiffuseTexture->PostEditChange();
 				}
 
@@ -1481,10 +1483,10 @@ UMaterialInterface* CreateSpeedTreeMaterial9(UObject* Parent, FString MaterialFu
 		if (Texture)
 		{
 			// this helps prevent mipmapping from eating away tiny leaves
-			if (!FMath::IsNearlyEqual(Texture->AdjustMinAlpha, 0.05f))
+			if (!FMath::IsNearlyEqual(Texture->GetPartial<FTextureBuildData>().AdjustMinAlpha, 0.05f))
 			{
 				Texture->PreEditChange(nullptr);
-				Texture->AdjustMinAlpha = 0.05f;
+				Texture->GetPartial<FTextureBuildData>().AdjustMinAlpha = 0.05f;
 				Texture->PostEditChange();
 			}
 

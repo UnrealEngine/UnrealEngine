@@ -14,6 +14,10 @@
 
 #include <atomic>
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 namespace PCGTextureHelpers
 {
 	namespace Private
@@ -284,7 +288,7 @@ namespace PCGTextureHelpers
 		const ETextureSourceFormat SourceFormat = Private::GetTextureSourceFormat(InImage.Format);
 
 		InTexture.Modify();
-		InTexture.Source.Init(InImage.Width, InImage.Height, /*NewNumSlices=*/1, /*NewNumMips=*/1, SourceFormat, InImage.Data.GetData());
+		InTexture.GetPartial<FTextureBuildData>().Source.Init(InImage.Width, InImage.Height, /*NewNumSlices=*/1, /*NewNumMips=*/1, SourceFormat, InImage.Data.GetData());
 
 		Private::ApplyCompressionSettings(InTexture, SourceFormat);
 

@@ -8,6 +8,10 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "VirtualTextureEnum.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #if ALLOW_OTHER_PLATFORM_CONFIG
 #include "UObject/UObjectIterator.h"
 #endif
@@ -223,7 +227,7 @@ int32 UTextureLODSettings::CalculateLODBias(const UTexture* Texture, bool bIncCi
 	int32 TextureMaxSize = 0;
 
 #if WITH_EDITORONLY_DATA
-	MipGenSetting = Texture->MipGenSettings;
+	MipGenSetting = Texture->GetPartial<FTextureBuildData>().MipGenSettings;
 	TextureMinSize = Texture->GetMinTextureSize();
 	TextureMaxSize = Texture->GetMaxTextureSize();
 #endif // #if WITH_EDITORONLY_DATA
@@ -402,7 +406,7 @@ const FTextureLODGroup& UTextureLODSettings::GetTextureLODGroup(TextureGroup Gro
 #if WITH_EDITORONLY_DATA
 void UTextureLODSettings::GetMipGenSettings(const UTexture& Texture, TextureMipGenSettings& OutMipGenSettings, float& OutSharpen, uint32& OutKernelSize, bool& bOutDownsampleWithAverage, bool& bOutSharpenWithoutColorShift, bool &bOutBorderColorBlack) const
 {
-	TextureMipGenSettings Setting = (TextureMipGenSettings)Texture.MipGenSettings;
+	TextureMipGenSettings Setting = (TextureMipGenSettings)Texture.GetPartial<FTextureBuildData>().MipGenSettings;
 
 	bOutBorderColorBlack = false;
 
@@ -461,7 +465,7 @@ void UTextureLODSettings::GetDownscaleOptions(const UTexture& Texture, const ITa
 	ETextureDownscaleOptions GroupDownscaleOptions = TextureLODGroups[Texture.LODGroup].DownscaleOptions;
 	if (GroupDownscaleOptions == ETextureDownscaleOptions::Default)
 	{
-		if ( Texture.bUseNewMipFilter )
+		if ( Texture.GetPartial<FTextureBuildData>().bUseNewMipFilter )
 		{
 			// leave Default alone
 		}

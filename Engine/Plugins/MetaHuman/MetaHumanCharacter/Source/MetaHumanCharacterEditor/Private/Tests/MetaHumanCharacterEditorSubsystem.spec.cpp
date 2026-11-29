@@ -29,6 +29,7 @@
 #include "MetaHumanInvisibleDrivingActor.h"
 #include "Engine/Engine.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "RenderCooker/TextureBuildData.h"
 
 
 #if WITH_AUTOMATION_TESTS
@@ -89,7 +90,7 @@ BEGIN_DEFINE_SPEC(FMetaHumanCharacterEditorSubsystemTest, "MetaHumanCreator.Edit
 			{
 				const UTexture2D* FaceTexture = *FaceTexturePtr;
 				TestNotNull(TEXT("Face Texture is not null"), FaceTexture);
-				TestTrue(TEXT("Face Texture Source"), FaceTexture && FaceTexture->Source.IsValid());
+				TestTrue(TEXT("Face Texture Source"), FaceTexture && FaceTexture->GetPartial<FTextureBuildData>().Source.IsValid());
 				TestTrue(TEXT("Face Texture in metadata"), Algo::ContainsBy(InGeneratedAssets.Metadata, FaceTexture, &FMetaHumanGeneratedAssetMetadata::Object));
 			}
 		}
@@ -104,7 +105,7 @@ BEGIN_DEFINE_SPEC(FMetaHumanCharacterEditorSubsystemTest, "MetaHumanCreator.Edit
 			{
 				const UTexture2D* BodyTexture = *BodyTexturePtr;
 				TestNotNull(TEXT("Body Texture is not null"), BodyTexture);
-				TestTrue(TEXT("Body Texture Source"), BodyTexture && BodyTexture->Source.IsValid());
+				TestTrue(TEXT("Body Texture Source"), BodyTexture && BodyTexture->GetPartial<FTextureBuildData>().Source.IsValid());
 				// TODO: Body textures are not currently tracked in GeneratedAssets.Metadata
 				//TestTrue(TEXT("Body Texture in metadata"), Algo::ContainsBy(InGeneratedAssets.Metadata, BodyTexture, &FMetaHumanGeneratedAssetMetadata::Object));
 			}

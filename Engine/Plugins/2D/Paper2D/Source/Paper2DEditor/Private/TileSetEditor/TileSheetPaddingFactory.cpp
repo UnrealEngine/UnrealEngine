@@ -5,6 +5,7 @@
 #include "PaperTileSet.h"
 #include "PaperSpriteAtlas.h"
 #include "Atlasing/PaperAtlasTextureHelpers.h"
+#include "RenderCooker/TextureBuildData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TileSheetPaddingFactory)
 
@@ -32,7 +33,7 @@ UObject* UTileSheetPaddingFactory::FactoryCreateNew(UClass* Class, UObject* InPa
 	UTexture* SourceTexture = SourceTileSet->GetTileSheetTexture();
 	check(SourceTexture);
 
-	if (SourceTexture->Source.GetFormat() != TSF_BGRA8)
+	if (SourceTexture->GetPartial<FTextureBuildData>().Source.GetFormat() != TSF_BGRA8)
 	{
 		UE_LOGF(LogPaper2DEditor, Error, "Tile sheet texture '%ls' is not BGRA8, cannot create a padded texture from it", *SourceTexture->GetName());
 		return nullptr;
@@ -60,8 +61,8 @@ UObject* UTileSheetPaddingFactory::FactoryCreateNew(UClass* Class, UObject* InPa
 	//@TODO: Copy more state across (or start by duplicating the texture maybe?)
 	Result->LODGroup = SourceTexture->LODGroup;
 	Result->CompressionSettings = SourceTexture->CompressionSettings;
-	Result->MipGenSettings = bPadToPowerOf2 ? TMGS_FromTextureGroup : TMGS_NoMipmaps;
-	Result->DeferCompression = true;
+	Result->GetPartial<FTextureBuildData>().MipGenSettings = bPadToPowerOf2 ? TMGS_FromTextureGroup : TMGS_NoMipmaps;
+	Result->GetPartial<FTextureBuildData>().DeferCompression = true;
 
 	const uint32 TextureDataSize = NewTextureWidth * NewTextureHeight * sizeof(FColor);
 
@@ -89,7 +90,7 @@ UObject* UTileSheetPaddingFactory::FactoryCreateNew(UClass* Class, UObject* InPa
 		}
 	}
 
-	Result->Source.Init(NewTextureWidth, NewTextureHeight, 1, 1, TSF_BGRA8, NewTextureData.GetData());
+	Result->GetPartial<FTextureBuildData>().Source.Init(NewTextureWidth, NewTextureHeight, 1, 1, TSF_BGRA8, NewTextureData.GetData());
 
 	Result->UpdateResource();
 	Result->PostEditChange();

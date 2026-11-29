@@ -1,8 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Custom/MaterialXUSDShadeMaterialTranslator.h"
+
 #if USE_USD_SDK
 #include "USDAssetCache3.h"
+#if WITH_EDITORONLY_DATA
+#include "TextureImportData.h"
+#endif
 #include "USDAssetUserData.h"
 #include "USDClassesModule.h"
 #include "USDConversionUtils.h"
@@ -192,7 +196,7 @@ namespace UE::USDMaterialXTranslator::Private
 					}
 					else if (UTexture* Texture = Cast<UTexture>(ImportedObject))
 					{
-						const FString FilePath = Texture->AssetImportData ? Texture->AssetImportData->GetFirstFilename() : TEXT("");
+						const FString FilePath = Texture->GetPartial<FTextureImportData>().AssetImportData ? Texture->GetPartial<FTextureImportData>().AssetImportData->GetFirstFilename() : TEXT("");
 						PrefixedAssetHash = HashPrefix
 											+ UsdUtils::GetTextureHash(
 												FilePath,

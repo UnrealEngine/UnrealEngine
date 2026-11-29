@@ -22,6 +22,10 @@
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #if WITH_EDITOR
 #include "AsyncCompilationHelpers.h"
 #endif
@@ -365,7 +369,7 @@ UTextureCubeArray::UTextureCubeArray(const FObjectInitializer& ObjectInitializer
 {
 #if WITH_EDITORONLY_DATA
 	SRGB = true;
-	MipGenSettings = TMGS_NoMipmaps;
+	GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
 #endif
 }
 
@@ -473,7 +477,7 @@ void UTextureCubeArray::UpdateResourceWithParams(EUpdateResourceFlags InFlags)
 #endif // #if WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
-	bSourceGeneratedFromSourceTexturesArray = !Source.GetNumSlices() || SourceTextures.Num();
+	bSourceGeneratedFromSourceTexturesArray = !GetPartial<FTextureBuildData>().Source.GetNumSlices() || SourceTextures.Num();
 #endif
 
 	Super::UpdateResourceWithParams(InFlags);
@@ -615,7 +619,7 @@ ENGINE_API bool UTextureCubeArray::CheckArrayTexturesCompatibility()
 	for (int32 TextureIndex = 0; TextureIndex < SourceTextures.Num(); ++TextureIndex)
 	{
 		// Do not create array till all texture slots are filled.
-		if (!SourceTextures[TextureIndex] || ! SourceTextures[TextureIndex]->Source.IsValid())
+		if (!SourceTextures[TextureIndex] || ! SourceTextures[TextureIndex]->GetPartial<FTextureBuildData>().Source.IsValid())
 		{
 			return false;
 		}
@@ -625,7 +629,7 @@ ENGINE_API bool UTextureCubeArray::CheckArrayTexturesCompatibility()
 		SourceTextures[TextureIndex]->GetPlatformData();
 	}
 
-	const FTextureSource& TextureSource = SourceTextures[0]->Source;
+	const FTextureSource& TextureSource = SourceTextures[0]->GetPartial<FTextureBuildData>().Source;
 	const FString TextureName = SourceTextures[0]->GetName();
 	const int32 SizeX = TextureSource.GetSizeX();
 	const int32 SizeY = TextureSource.GetSizeY();
@@ -636,7 +640,7 @@ ENGINE_API bool UTextureCubeArray::CheckArrayTexturesCompatibility()
 	bool bError = false;
 	for (int32 TextureCmpIndex =1; TextureCmpIndex < SourceTextures.Num(); ++TextureCmpIndex)
 	{
-		const FTextureSource& TextureSourceCmp = SourceTextures[TextureCmpIndex]->Source;
+		const FTextureSource& TextureSourceCmp = SourceTextures[TextureCmpIndex]->GetPartial<FTextureBuildData>().Source;
 		const FString TextureNameCmp = SourceTextures[TextureCmpIndex]->GetName();
 
 		check( TextureSourceCmp.IsValid() );
@@ -667,18 +671,18 @@ ENGINE_API bool UTextureCubeArray::CheckLastTextureCompatibility()
 
 	// Reject an explicitly invalid last texture
 	const UTextureCube* LastTexture = SourceTextures.Last();
-	if (!LastTexture->Source.IsValid())
+	if (!LastTexture->GetPartial<FTextureBuildData>().Source.IsValid())
 	{
 		return false;
 	}
-	const FTextureSource& LastSource = LastTexture->Source;
+	const FTextureSource& LastSource = LastTexture->GetPartial<FTextureBuildData>().Source;
 
 	// Check if the last matches the first valid
 	for (UTextureCube* SourceTexture : SourceTextures)
 	{
-		if (SourceTexture && SourceTexture->Source.IsValid())
+		if (SourceTexture && SourceTexture->GetPartial<FTextureBuildData>().Source.IsValid())
 		{
-			const FTextureSource& FirstValidSource = SourceTexture->Source;
+			const FTextureSource& FirstValidSource = SourceTexture->GetPartial<FTextureBuildData>().Source;
 			return
 				FirstValidSource.GetSizeX() == LastSource.GetSizeX() &&
 				FirstValidSource.GetSizeY() == LastSource.GetSizeY() &&
@@ -699,11 +703,11 @@ ENGINE_API bool UTextureCubeArray::UpdateSourceFromSourceTextures(bool bCreating
 		// is set (CheckArrayTexturesCompatibility will return false if there are any null elements).
 		for (UTextureCube* SourceTexture : SourceTextures)
 		{
-			if (SourceTexture && SourceTexture->Source.IsValid())
+			if (SourceTexture && SourceTexture->GetPartial<FTextureBuildData>().Source.IsValid())
 			{
 				CompressionSettings = SourceTexture->CompressionSettings;
-				MipGenSettings = TMGS_NoMipmaps;
-				PowerOfTwoMode = ETexturePowerOfTwoSetting::None;
+				GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
+				GetPartial<FTextureBuildData>().PowerOfTwoMode = ETexturePowerOfTwoSetting::None;
 				LODGroup = SourceTexture->LODGroup;
 				NeverStream = true;
 				break;
@@ -718,7 +722,7 @@ ENGINE_API bool UTextureCubeArray::UpdateSourceFromSourceTextures(bool bCreating
 	
 	Modify();
 
-	const FTextureSource& InitialSource = SourceTextures[0]->Source;
+	const FTextureSource& InitialSource = SourceTextures[0]->GetPartial<FTextureBuildData>().Source;
 	check( InitialSource.IsValid() ); // checked by CheckArrayTexturesCompatibility
 
 	// X,Y,Z size of the array.
@@ -736,7 +740,7 @@ ENGINE_API bool UTextureCubeArray::UpdateSourceFromSourceTextures(bool bCreating
 
 	for (int32 SourceTextureIndex = 1; SourceTextureIndex < SourceTextures.Num(); ++SourceTextureIndex)
 	{
-		const FTextureSource& OtherSource = SourceTextures[SourceTextureIndex]->Source;
+		const FTextureSource& OtherSource = SourceTextures[SourceTextureIndex]->GetPartial<FTextureBuildData>().Source;
 
 		if ((OtherSource.GetGammaSpace(0) == EGammaSpace::sRGB) != bSRGB)
 		{
@@ -766,18 +770,18 @@ ENGINE_API bool UTextureCubeArray::UpdateSourceFromSourceTextures(bool bCreating
 
 	// Create the source texture for this UTexture.
 	// Only copy the first mip from the source textures to array texture.
-	Source.Init(SizeX, SizeY, ArraySize * NumSlices, 1, Format);
-	Source.bLongLatCubemap = (NumSlices == 1);
+	GetPartial<FTextureBuildData>().Source.Init(SizeX, SizeY, ArraySize * NumSlices, 1, Format);
+	GetPartial<FTextureBuildData>().Source.bLongLatCubemap = (NumSlices == 1);
 
 	// this path sets bLongLatCubemap for CubeArray
 	//  most paths do not, so it is not reliable
 
-	uint8* DestMipData = Source.LockMip(0);
-	const int64 MipSizePerElement = Source.CalcMipSize(0) / ArraySize;
+	uint8* DestMipData = GetPartial<FTextureBuildData>().Source.LockMip(0);
+	const int64 MipSizePerElement = GetPartial<FTextureBuildData>().Source.CalcMipSize(0) / ArraySize;
 
 	for (int32 SourceTexIndex = 0; SourceTexIndex < SourceTextures.Num(); ++SourceTexIndex)
 	{
-		FTextureSource& TextureSource = SourceTextures[SourceTexIndex]->Source;
+		FTextureSource& TextureSource = SourceTextures[SourceTexIndex]->GetPartial<FTextureBuildData>().Source;
 		check( TextureSource.IsValid() ); // checked by CheckArrayTexturesCompatibility
 		void* DestSliceData = DestMipData + MipSizePerElement * SourceTexIndex;
 
@@ -809,7 +813,7 @@ ENGINE_API bool UTextureCubeArray::UpdateSourceFromSourceTextures(bool bCreating
 		}
 	}
 
-	Source.UnlockMip(0);
+	GetPartial<FTextureBuildData>().Source.UnlockMip(0);
 
 	SetLightingGuid();
 	ValidateSettingsAfterImportOrEdit();
@@ -824,8 +828,8 @@ ENGINE_API void UTextureCubeArray::InvalidateTextureSource()
 
 	SetPlatformData(nullptr);
 
-	Source = FTextureSource();
-	Source.SetOwner(this);
+	GetPartial<FTextureBuildData>().Source = FTextureSource();
+	GetPartial<FTextureBuildData>().Source.SetOwner(this);
 
 	UpdateResource();
 }
@@ -863,7 +867,7 @@ void UTextureCubeArray::PostLoad()
 	}
 #endif // #if WITH_EDITOR
 #if WITH_EDITORONLY_DATA
-	bSourceGeneratedFromSourceTexturesArray = !Source.GetNumSlices() || SourceTextures.Num();
+	bSourceGeneratedFromSourceTexturesArray = !GetPartial<FTextureBuildData>().Source.GetNumSlices() || SourceTextures.Num();
 #endif
 
 	Super::PostLoad();
@@ -872,12 +876,12 @@ void UTextureCubeArray::PostLoad()
 void UTextureCubeArray::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 #if WITH_EDITOR
-	int32 SizeX = Source.GetSizeX();
-	int32 SizeY = Source.GetSizeY();
+	int32 SizeX = GetPartial<FTextureBuildData>().Source.GetSizeX();
+	int32 SizeY = GetPartial<FTextureBuildData>().Source.GetSizeY();
 	// Our sources may be LongLat cubemaps which are single textures
-	bool bSourceIsLongLat = Source.IsLongLatCubemap();
+	bool bSourceIsLongLat = GetPartial<FTextureBuildData>().Source.IsLongLatCubemap();
 	const TCHAR* SourceFaceCount = bSourceIsLongLat ? TEXT("") : TEXT("x6"); 
-	int32 ArraySize = bSourceIsLongLat ? Source.GetNumSlices() : Source.GetNumSlices() / 6;
+	int32 ArraySize = bSourceIsLongLat ? GetPartial<FTextureBuildData>().Source.GetNumSlices() : GetPartial<FTextureBuildData>().Source.GetNumSlices() / 6;
 #else
 	int32 SizeX = 0;
 	int32 SizeY = 0;
@@ -943,7 +947,7 @@ ENGINE_API void UTextureCubeArray::PostEditChangeProperty(FPropertyChangedEvent&
 			UTextureCube * SourceTexture = SourceTextures[i];
 			if (SourceTexture)
 			{
-				if (SourceTexture->Source.IsValid())
+				if (SourceTexture->GetPartial<FTextureBuildData>().Source.IsValid())
 				{
 					NumValid++;
 				}

@@ -14,6 +14,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/Texture2D.h"
 #include "Logging/StructuredLog.h"
+#include "RenderCooker/TextureBuildData.h"
 
 UMetaHumanCrowdSkeletalClothingEditorPipeline::UMetaHumanCrowdSkeletalClothingEditorPipeline()
 {
@@ -62,7 +63,7 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdSkeletalClothingEdit
 			RuntimePipeline->SourceSkeletalClothingItem->GetEditorPipeline());
 		if (SourceEditorPipeline
 			&& SourceEditorPipeline->BodyHiddenFaceMapTexture.Texture
-			&& SourceEditorPipeline->BodyHiddenFaceMapTexture.Texture->Source.IsValid())
+			&& SourceEditorPipeline->BodyHiddenFaceMapTexture.Texture->GetPartial<FTextureBuildData>().Source.IsValid())
 		{
 			ClothingBuildOutput.BodyHiddenFaceMap = SourceEditorPipeline->BodyHiddenFaceMapTexture;
 		}

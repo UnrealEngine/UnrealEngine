@@ -21,6 +21,10 @@ LandscapeLight.cpp: Static lighting for LandscapeComponents
 #include "UnrealEngine.h"
 #include "Materials/Material.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #if WITH_EDITOR
 
 #include "ComponentReregisterContext.h"
@@ -223,8 +227,8 @@ namespace
 	void GetLODData(ULandscapeComponent* LandscapeComponent, int32 X, int32 Y, int32 HeightmapOffsetX, int32 HeightmapOffsetY, int32 LODValue, int32 HeightmapStride, FColor& OutHeight)
 	{
 		int32 ComponentSize = ((LandscapeComponent->SubsectionSizeQuads + 1) * LandscapeComponent->NumSubsections) >> LODValue;
-		int32 LODHeightmapSizeX = LandscapeComponent->GetHeightmap()->Source.GetSizeX() >> LODValue;
-		int32 LODHeightmapSizeY = LandscapeComponent->GetHeightmap()->Source.GetSizeY() >> LODValue;
+		int32 LODHeightmapSizeX = LandscapeComponent->GetHeightmap()->GetPartial<FTextureBuildData>().Source.GetSizeX() >> LODValue;
+		int32 LODHeightmapSizeY = LandscapeComponent->GetHeightmap()->GetPartial<FTextureBuildData>().Source.GetSizeY() >> LODValue;
 		float Ratio = (float)(LODHeightmapSizeX) / (HeightmapStride);
 
 		int32 CurrentHeightmapOffsetX = FMath::RoundToInt32(LODHeightmapSizeX * LandscapeComponent->HeightmapScaleBias.Z);
@@ -313,8 +317,8 @@ namespace
 		{
 			check(LandscapeComponent);
 			// Need Upscaling
-			int32 HeightmapStride = LandscapeComponent->GetHeightmap()->Source.GetSizeX() >> InLOD;
-			int32 HeightDataSize = HeightmapStride * LandscapeComponent->GetHeightmap()->Source.GetSizeY() >> InLOD;
+			int32 HeightmapStride = LandscapeComponent->GetHeightmap()->GetPartial<FTextureBuildData>().Source.GetSizeX() >> InLOD;
+			int32 HeightDataSize = HeightmapStride * LandscapeComponent->GetHeightmap()->GetPartial<FTextureBuildData>().Source.GetSizeY() >> InLOD;
 
 			CompHeightData.Empty(HeightDataSize);
 			CompHeightData.AddZeroed(HeightDataSize);

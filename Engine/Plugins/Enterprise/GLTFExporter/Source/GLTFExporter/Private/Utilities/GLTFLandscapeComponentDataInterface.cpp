@@ -7,6 +7,10 @@
 #include "LandscapeLayerInfoObject.h"
 #include "TextureResource.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 FGLTFLandscapeComponentDataInterface::FGLTFLandscapeComponentDataInterface(const ULandscapeComponent& Component, int32 ExportLOD)
 	: Component(Component)
 	, MipLevel(ExportLOD)
@@ -16,9 +20,9 @@ FGLTFLandscapeComponentDataInterface::FGLTFLandscapeComponentDataInterface(const
 #if WITH_EDITOR
 	if (HeightMapTexture)
 	{
-		if (MipLevel < HeightMapTexture->Source.GetNumMips())
+		if (MipLevel < HeightMapTexture->GetPartial<FTextureBuildData>().Source.GetNumMips())
 		{
-			HeightMapTexture->Source.GetMipData(HeightMipDataSource, MipLevel);
+			HeightMapTexture->GetPartial<FTextureBuildData>().Source.GetMipData(HeightMipDataSource, MipLevel);
 			HeightMipData = (FColor*)HeightMipDataSource.GetData();
 		}
 	}
@@ -149,12 +153,12 @@ bool FGLTFLandscapeComponentDataInterface::GetWeightmapTextureData(ULandscapeLay
 	OutData.AddUninitialized(FMath::Square(WeightmapSize));
 	
 #if WITH_EDITOR
-	if (MipLevel >= WeightMapTexture->Source.GetNumMips())
+	if (MipLevel >= WeightMapTexture->GetPartial<FTextureBuildData>().Source.GetNumMips())
 	{
 		return false;
 	}
 	TArray64<uint8> MipData;
-	WeightMapTexture->Source.GetMipData(MipData, MipLevel);
+	WeightMapTexture->GetPartial<FTextureBuildData>().Source.GetMipData(MipData, MipLevel);
 	const FColor* WeightMipData = (FColor*)MipData.GetData();
 #else
 	FTexturePlatformData* PlatformData = WeightMapTexture->GetPlatformData();

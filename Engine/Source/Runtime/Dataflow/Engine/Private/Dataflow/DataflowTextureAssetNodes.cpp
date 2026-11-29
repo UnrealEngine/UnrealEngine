@@ -8,6 +8,10 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Misc/PackageName.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowTextureAssetNodes)
 
 
@@ -41,7 +45,7 @@ namespace DataflowTextureAssetNodes::Private
 #endif
 
 #if WITH_EDITORONLY_DATA
-		InTexture.Source.Init(ConvertedImage);
+		InTexture.GetPartial<FTextureBuildData>().Source.Init(ConvertedImage);
 #endif
 		InTexture.UpdateResource();
 
@@ -270,10 +274,10 @@ void FDataflowTextureToImageNode::Evaluate(UE::Dataflow::FContext& Context, cons
 				CpuCopy->CopyTo(TempImage, ERawImageFormat::RGBA32F, EGammaSpace::Linear);
 			}
 #if WITH_EDITORONLY_DATA
-			else if (InTextureAsset->Source.IsValid())
+			else if (InTextureAsset->GetPartial<FTextureBuildData>().Source.IsValid())
 			{
 				FImage MipImage;
-				InTextureAsset->Source.GetMipImage(MipImage, 0);
+				InTextureAsset->GetPartial<FTextureBuildData>().Source.GetMipImage(MipImage, 0);
 				MipImage.CopyTo(TempImage, ERawImageFormat::RGBA32F, EGammaSpace::Linear);
 			}
 #endif

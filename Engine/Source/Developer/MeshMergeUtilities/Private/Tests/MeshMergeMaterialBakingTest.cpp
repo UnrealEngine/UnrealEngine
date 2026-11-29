@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Misc/AutomationTest.h"
+#include "RenderCooker/TextureBuildData.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -220,13 +221,13 @@ namespace UE::MeshMergeUtilities::Tests
 		if (MergedMaterial->GetTextureParameterValue(FName(*TextureParameterName), BaseColorTexture, /*bOveriddenOnly=*/ true) && BaseColorTexture != nullptr)
 		{
 			TArray64<uint8> MipData;
-			if (BaseColorTexture->Source.GetFormat() != TSF_BGRA8 || !BaseColorTexture->Source.GetMipData(MipData, 0))
+			if (BaseColorTexture->GetPartial<FTextureBuildData>().Source.GetFormat() != TSF_BGRA8 || !BaseColorTexture->GetPartial<FTextureBuildData>().Source.GetMipData(MipData, 0))
 			{
 				Test.AddError(FString::Printf(TEXT("%s: the baked base color texture could not be read"), UVLayoutCase.Name));
 				return false;
 			}
 
-			BaseColorSize = FIntPoint(BaseColorTexture->Source.GetSizeX(), BaseColorTexture->Source.GetSizeY());
+			BaseColorSize = FIntPoint(BaseColorTexture->GetPartial<FTextureBuildData>().Source.GetSizeX(), BaseColorTexture->GetPartial<FTextureBuildData>().Source.GetSizeY());
 			BaseColorTexels.Reserve(BaseColorSize.X * BaseColorSize.Y);
 			for (int64 ByteIndex = 0; ByteIndex + 3 < MipData.Num(); ByteIndex += 4)
 			{

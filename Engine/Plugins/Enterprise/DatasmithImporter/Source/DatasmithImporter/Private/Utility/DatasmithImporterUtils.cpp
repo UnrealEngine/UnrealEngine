@@ -64,6 +64,7 @@
 #include "Misc/SecureHash.h"
 #include "Serialization/MemoryWriter.h"
 #include "UObject/ObjectRedirector.h"
+#include "TextureImportData.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
 
@@ -694,9 +695,9 @@ namespace FDatasmithImporterUtilsHelper
 		PointLightElement->SetSourceLength( PointLightComponent->SourceLength );
 		PointLightElement->SetAttenuationRadius( PointLightComponent->AttenuationRadius );
 
-		if( PointLightComponent->IESTexture != nullptr && PointLightComponent->IESTexture->AssetImportData != nullptr )
+		if( PointLightComponent->IESTexture != nullptr && PointLightComponent->IESTexture->GetPartial<FTextureImportData>().AssetImportData != nullptr )
 		{
-			PointLightElement->SetIesFile( *PointLightComponent->IESTexture->AssetImportData->GetFirstFilename() );
+			PointLightElement->SetIesFile( *PointLightComponent->IESTexture->GetPartial<FTextureImportData>().AssetImportData->GetFirstFilename() );
 			PointLightElement->SetUseIesBrightness( PointLightComponent->bUseIESBrightness );
 			PointLightElement->SetIesBrightnessScale( PointLightComponent->IESBrightnessScale );
 			// #ueent_todo: What about IES file rotation
@@ -716,9 +717,9 @@ namespace FDatasmithImporterUtilsHelper
 		AreaLightElement->SetTemperature( AreaLightActor->Temperature );
 		AreaLightElement->SetUseTemperature( AreaLightActor->Temperature != 6500.0f );
 
-		if( AreaLightActor->IESTexture != nullptr && AreaLightActor->IESTexture->AssetImportData != nullptr )
+		if( AreaLightActor->IESTexture != nullptr && AreaLightActor->IESTexture->GetPartial<FTextureImportData>().AssetImportData != nullptr )
 		{
-			AreaLightElement->SetIesFile( *AreaLightActor->IESTexture->AssetImportData->GetFirstFilename() );
+			AreaLightElement->SetIesFile( *AreaLightActor->IESTexture->GetPartial<FTextureImportData>().AssetImportData->GetFirstFilename() );
 			AreaLightElement->SetUseIesBrightness( AreaLightActor->bUseIESBrightness );
 			AreaLightElement->SetIesBrightnessScale( AreaLightActor->IESBrightnessScale );
 			AreaLightElement->SetIesRotation( AreaLightActor->Rotation.Quaternion() );

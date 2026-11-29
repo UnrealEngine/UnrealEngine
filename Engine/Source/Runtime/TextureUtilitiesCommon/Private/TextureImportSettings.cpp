@@ -8,6 +8,10 @@
 #include "ImageCoreUtils.h"
 #include "Engine/Texture.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TextureImportSettings)
 
 UTextureImportSettings::UTextureImportSettings(const FObjectInitializer& ObjectInitializer)
@@ -133,13 +137,13 @@ namespace UE::TextureUtilitiesCommon
 			//	but we aren't allowed to do that here because we may be running on task threads in an Interchange mass-reimport
 			
 			if ( Texture->GetTextureClass() == ETextureClass::TwoD &&
-				Texture->MipGenSettings == TMGS_NoMipmaps &&
+				Texture->GetPartial<FTextureBuildData>().MipGenSettings == TMGS_NoMipmaps &&
 				( Texture->CompressionSettings == TC_EditorIcon || Texture->CompressionSettings == TC_Default ) &&
-				Texture->Source.IsValid() &&
+				Texture->GetPartial<FTextureBuildData>().Source.IsValid() &&
 				Texture->LODGroup != TEXTUREGROUP_UI )
 			{
 				// AreAllBlocksPowerOfTwo only checks XY but we are on TwoD class here only
-				bool bIsPowerOfTwo = Texture->Source.AreAllBlocksPowerOfTwo() || ( Texture->PowerOfTwoMode != ETexturePowerOfTwoSetting::None );
+				bool bIsPowerOfTwo = Texture->GetPartial<FTextureBuildData>().Source.AreAllBlocksPowerOfTwo() || ( Texture->GetPartial<FTextureBuildData>().PowerOfTwoMode != ETexturePowerOfTwoSetting::None );
 
 				if ( bIsPowerOfTwo )
 				{
@@ -147,7 +151,7 @@ namespace UE::TextureUtilitiesCommon
 						*Texture->GetName() );	
 
 					// change to standard defaults for pow2 textures
-					Texture->MipGenSettings = TMGS_FromTextureGroup;
+					Texture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_FromTextureGroup;
 					Texture->CompressionSettings = TC_Default;
 					Texture->NeverStream = false;
 				}
@@ -170,10 +174,10 @@ namespace UE::TextureUtilitiesCommon
 		//	OutBuildSettings.bNormalizeNormals = Texture.bNormalizeNormals && Texture.IsNormalMap();
 		//if ( Texture->CompressionSettings == TC_Normalmap )
 		{
-			Texture->bNormalizeNormals = Settings->bEnableNormalizeNormals;
+			Texture->GetPartial<FTextureBuildData>().bNormalizeNormals = Settings->bEnableNormalizeNormals;
 		}
 
-		Texture->bUseNewMipFilter = Settings->bEnableFastMipFilter;
+		Texture->GetPartial<FTextureBuildData>().bUseNewMipFilter = Settings->bEnableFastMipFilter;
 
 		// the pipeline before here will have set floating point textures to TC_HDR
 		//	could alternatively check Texture->HasHDRSource
@@ -187,7 +191,7 @@ namespace UE::TextureUtilitiesCommon
 			else if ( Settings->CompressedFormatForFloatTextures == ETextureImportFloatingPointFormat::HDR_F32_or_F16 )
 			{
 				// set output format to match source format
-				ETextureSourceFormat TSF = Texture->Source.GetFormat();
+				ETextureSourceFormat TSF = Texture->GetPartial<FTextureBuildData>().Source.GetFormat();
 				if ( TSF == TSF_RGBA32F )
 				{
 					Texture->CompressionSettings = 	TC_HDR_F32;	
@@ -221,25 +225,25 @@ namespace UE::TextureUtilitiesCommon
 
 		if ( Settings->bDoAutomaticTextureSettingsForNonPow2Textures )
 		{
-			if ( Texture->Source.GetNumBlocks() == 1 && ! Texture->Source.IsBlockPowerOfTwo(0) )
+			if ( Texture->GetPartial<FTextureBuildData>().Source.GetNumBlocks() == 1 && ! Texture->GetPartial<FTextureBuildData>().Source.IsBlockPowerOfTwo(0) )
 			{
 				// try to set some better default options for non-pow2 textures
 
 				// if Texture is not pow2 , change to TMGS_NoMipMaps (if it was default)
 				//   this used to be done by Texture2d.cpp ; it is now optional
 				//	 you can set it back to having mips if you want
-				if ( Texture->MipGenSettings == TMGS_FromTextureGroup && Texture->GetTextureClass() == ETextureClass::TwoD )
+				if ( Texture->GetPartial<FTextureBuildData>().MipGenSettings == TMGS_FromTextureGroup && Texture->GetTextureClass() == ETextureClass::TwoD )
 				{
-					Texture->MipGenSettings = TMGS_NoMipmaps;		
+					Texture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;		
 				}
 		
-				if ( ! Texture->Source.IsLongLatCubemap() )
+				if ( ! Texture->GetPartial<FTextureBuildData>().Source.IsLongLatCubemap() )
 				{
 					// if Texture is not multiple of 4, change TC to EditorIcon ("UserInterface2D")
 					//	if you do not do this, you might see "Texture forced to uncompressed because size is not a multiple of 4"
 					//  this needs to match the logic in Texture.cpp : GetDefaultTextureFormatName
-					int32 SizeX = Texture->Source.GetSizeX();
-					int32 SizeY = Texture->Source.GetSizeY();
+					int32 SizeX = Texture->GetPartial<FTextureBuildData>().Source.GetSizeX();
+					int32 SizeY = Texture->GetPartial<FTextureBuildData>().Source.GetSizeY();
 					if ( (SizeX&3) != 0 || (SizeY&3) != 0 )
 					{
 						if ( Texture->CompressionSettings == TC_Default ) // AutoDXT/BC1
@@ -278,10 +282,10 @@ namespace UE::TextureUtilitiesCommon
 		// old texture. 
 		// Using source size gives one small caveat. It looks at the size before mipmap power of two padding adjustment.
 		// Textures with more than 1 block (UDIM textures) must be imported as VT
-		if (Texture->Source.GetNumBlocks() > 1 ||
-			( (int64) Texture->Source.GetSizeX() * Texture->Source.GetSizeY() ) >= VirtualTextureAutoEnableThresholdPixels ||
-			Texture->Source.GetSizeX() > UTexture::GetMaximumDimensionOfNonVT() ||
-			Texture->Source.GetSizeY() > UTexture::GetMaximumDimensionOfNonVT() )
+		if (Texture->GetPartial<FTextureBuildData>().Source.GetNumBlocks() > 1 ||
+			( (int64) Texture->GetPartial<FTextureBuildData>().Source.GetSizeX() * Texture->GetPartial<FTextureBuildData>().Source.GetSizeY() ) >= VirtualTextureAutoEnableThresholdPixels ||
+			Texture->GetPartial<FTextureBuildData>().Source.GetSizeX() > UTexture::GetMaximumDimensionOfNonVT() ||
+			Texture->GetPartial<FTextureBuildData>().Source.GetSizeY() > UTexture::GetMaximumDimensionOfNonVT() )
 		{
 			return true;
 		}

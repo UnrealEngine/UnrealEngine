@@ -23,6 +23,7 @@
 #include "Misc/PackageName.h"
 #include "TextureCompiler.h"
 #include "TextureResource.h"
+#include "RenderCooker/TextureBuildData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BlueprintMaterialTextureNodesBPLibrary)
 
@@ -77,13 +78,13 @@ FLinearColor UBlueprintMaterialTextureNodesBPLibrary::Texture2D_SampleUV_EditorO
 			}
 		}
 		//Read Texture Source if platform data is unavailable
-		else if ( Texture->Source.IsValid() )
+		else if ( Texture->GetPartial<FTextureBuildData>().Source.IsValid() )
 		{
-			FTextureSource& TextureSource = Texture->Source;
+			FTextureSource& TextureSource = Texture->GetPartial<FTextureBuildData>().Source;
 
 			// gets a copy of the whole mip to sample one pixel :
 			TArray64<uint8> SourceData;
-			verify( Texture->Source.GetMipData(SourceData, Mip) );
+			verify( Texture->GetPartial<FTextureBuildData>().Source.GetMipData(SourceData, Mip) );
 			ETextureSourceFormat SourceFormat = TextureSource.GetFormat();
 			int32 Index = ((Y * MipWidth) + X) * TextureSource.GetBytesPerPixel();
 			const uint8* PixelPtr = SourceData.GetData() + Index;

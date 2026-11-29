@@ -4,6 +4,9 @@
 
 #include "CoreMinimal.h"
 #include "Engine/Texture.h"
+#if WITH_EDITOR
+#include "RenderCooker/TextureBuildData.h"
+#endif
 #include "VirtualTextureBuilder.generated.h"
 
 enum class EShadingPath;

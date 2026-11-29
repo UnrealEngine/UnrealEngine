@@ -33,6 +33,10 @@
 #include "OpenColorIODerivedDataVersion.h"
 #include "OpenColorIOShader.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 namespace
 {
 	// Returns the (native) config wrapper from the configuration object.
@@ -304,7 +308,7 @@ TObjectPtr<UTexture> UOpenColorIOColorTransform::CreateTexture3DLUT(const FStrin
 
 	//Initializes source data with the raw LUT. If it's found in DDC, the resulting platform data will be fetched from there. 
 	//If not, the source data will be used to generate the platform data.
-	OutTexture->MipGenSettings = TMGS_NoMipmaps;
+	OutTexture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
 	OutTexture->SRGB = 0;
 	OutTexture->LODGroup = TEXTUREGROUP_ColorLookupTable;
 	if (Settings->bUse32fLUT)
@@ -314,13 +318,13 @@ TObjectPtr<UTexture> UOpenColorIOColorTransform::CreateTexture3DLUT(const FStrin
 	}
 	else
 	{
-		OutTexture->CompressionNone = true;
+		OutTexture->GetPartial<FTextureBuildData>().CompressionNone = true;
 	}
 	OutTexture->Filter = InFilter;
 	OutTexture->AddressMode = TextureAddress::TA_Clamp;
-	OutTexture->Source.Init(InLutLength, InLutLength, InLutLength, /*NumMips=*/ 1, TSF_RGBA32F, nullptr);
+	OutTexture->GetPartial<FTextureBuildData>().Source.Init(InLutLength, InLutLength, InLutLength, /*NumMips=*/ 1, TSF_RGBA32F, nullptr);
 
-	FLinearColor* MipData = reinterpret_cast<FLinearColor*>(OutTexture->Source.LockMip(0));
+	FLinearColor* MipData = reinterpret_cast<FLinearColor*>(OutTexture->GetPartial<FTextureBuildData>().Source.LockMip(0));
 	for (uint32 Z = 0; Z < InLutLength; ++Z)
 	{
 		for (uint32 Y = 0; Y < InLutLength; Y++)
@@ -337,12 +341,12 @@ TObjectPtr<UTexture> UOpenColorIOColorTransform::CreateTexture3DLUT(const FStrin
 			}
 		}
 	}
-	OutTexture->Source.UnlockMip(0);
+	OutTexture->GetPartial<FTextureBuildData>().Source.UnlockMip(0);
 
 	//Generate a Guid from the identifier received from the library and our DDC version.
 	FGuid LutGuid;
 	GetOpenColorIOLUTKeyGuid(InProcessorIdentifier, InName, LutGuid);
-	OutTexture->Source.SetId(LutGuid, true);
+	OutTexture->GetPartial<FTextureBuildData>().Source.SetId(LutGuid, true);
 
 	//Process our new texture to be usable in rendering pipeline.
 	OutTexture->UpdateResource();
@@ -356,7 +360,7 @@ TObjectPtr<UTexture> UOpenColorIOColorTransform::CreateTexture1DLUT(const FStrin
 	const UOpenColorIOSettings* Settings = GetDefault<UOpenColorIOSettings>();
 
 	TObjectPtr<UTexture2D> OutTexture = NewObject<UTexture2D>(this, InName);
-	OutTexture->MipGenSettings = TMGS_NoMipmaps;
+	OutTexture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
 	OutTexture->SRGB = 0;
 	OutTexture->LODGroup = TEXTUREGROUP_ColorLookupTable;
 	if (Settings->bUse32fLUT)
@@ -366,7 +370,7 @@ TObjectPtr<UTexture> UOpenColorIOColorTransform::CreateTexture1DLUT(const FStrin
 	}
 	else
 	{
-		OutTexture->CompressionNone = true;
+		OutTexture->GetPartial<FTextureBuildData>().CompressionNone = true;
 	}
 	OutTexture->Filter = InFilter;
 	OutTexture->AddressX = TextureAddress::TA_Clamp;
@@ -374,13 +378,13 @@ TObjectPtr<UTexture> UOpenColorIOColorTransform::CreateTexture1DLUT(const FStrin
 
 	if (bRedChannelOnly)
 	{
-		OutTexture->Source.Init(InTextureWidth, InTextureHeight, /*NumSlices=*/ 1, /*NumMips=*/ 1, TSF_R32F, reinterpret_cast<const uint8*>(InSourceData));
+		OutTexture->GetPartial<FTextureBuildData>().Source.Init(InTextureWidth, InTextureHeight, /*NumSlices=*/ 1, /*NumMips=*/ 1, TSF_R32F, reinterpret_cast<const uint8*>(InSourceData));
 	}
 	else
 	{
-		OutTexture->Source.Init(InTextureWidth, InTextureHeight, /*NumSlices=*/ 1, /*NumMips=*/ 1, TSF_RGBA32F, nullptr);
+		OutTexture->GetPartial<FTextureBuildData>().Source.Init(InTextureWidth, InTextureHeight, /*NumSlices=*/ 1, /*NumMips=*/ 1, TSF_RGBA32F, nullptr);
 
-		FLinearColor* MipData = reinterpret_cast<FLinearColor*>(OutTexture->Source.LockMip(0));
+		FLinearColor* MipData = reinterpret_cast<FLinearColor*>(OutTexture->GetPartial<FTextureBuildData>().Source.LockMip(0));
 		for (uint32 Y = 0; Y < InTextureHeight; Y++)
 		{
 			FLinearColor* Row = &MipData[Y * InTextureWidth];
@@ -394,13 +398,13 @@ TObjectPtr<UTexture> UOpenColorIOColorTransform::CreateTexture1DLUT(const FStrin
 				TargetColor.A = 1.0f;
 			}
 		}
-		OutTexture->Source.UnlockMip(0);
+		OutTexture->GetPartial<FTextureBuildData>().Source.UnlockMip(0);
 	}
 
 	//Generate a Guid from the identifier received from the library and our DDC version.
 	FGuid LutGuid;
 	GetOpenColorIOLUTKeyGuid(InProcessorIdentifier, InName, LutGuid);
-	OutTexture->Source.SetId(LutGuid, true);
+	OutTexture->GetPartial<FTextureBuildData>().Source.SetId(LutGuid, true);
 
 	//Process our new texture to be usable in rendering pipeline.
 	OutTexture->UpdateResource();

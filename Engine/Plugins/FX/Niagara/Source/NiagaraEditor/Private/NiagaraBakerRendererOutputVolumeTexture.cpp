@@ -23,6 +23,7 @@
 
 #include "VolumeCache.h"
 #include "VolumeCacheFactory.h"
+#include "RenderCooker/TextureBuildData.h"
 
 TArray<FNiagaraBakerOutputBinding> FNiagaraBakerRendererOutputVolumeTexture::GetRendererBindings(UNiagaraBakerOutput* InBakerOutput) const
 {
@@ -481,9 +482,9 @@ void FNiagaraBakerRendererOutputVolumeTexture::BakeFrame(FNiagaraBakerFeedbackCo
 			if (UVolumeTexture* OutputTexture = UNiagaraBakerOutput::GetOrCreateAsset<UVolumeTexture, UVolumeTextureFactory>(AssetFullName))
 			{
 				OutputTexture->PreEditChange(nullptr);
-				OutputTexture->Source.Init(TextureSize.X, TextureSize.Y, TextureSize.Z, 1, TSF_RGBA16F, (const uint8*)(TextureData.GetData()));
-				OutputTexture->PowerOfTwoMode = ETexturePowerOfTwoSetting::None;
-				OutputTexture->MipGenSettings = TextureMipGenSettings::TMGS_NoMipmaps;
+				OutputTexture->GetPartial<FTextureBuildData>().Source.Init(TextureSize.X, TextureSize.Y, TextureSize.Z, 1, TSF_RGBA16F, (const uint8*)(TextureData.GetData()));
+				OutputTexture->GetPartial<FTextureBuildData>().PowerOfTwoMode = ETexturePowerOfTwoSetting::None;
+				OutputTexture->GetPartial<FTextureBuildData>().MipGenSettings = TextureMipGenSettings::TMGS_NoMipmaps;
 				OutputTexture->PostEditChange();
 			}
 		}
@@ -531,9 +532,9 @@ void FNiagaraBakerRendererOutputVolumeTexture::EndBake(FNiagaraBakerFeedbackCont
 		if (UVolumeTexture* OutputTexture = UNiagaraBakerOutput::GetOrCreateAsset<UVolumeTexture, UVolumeTextureFactory>(AssetFullName))
 		{
 			OutputTexture->PreEditChange(nullptr);
-			OutputTexture->Source.Init(BakeAtlasTextureSize.X, BakeAtlasTextureSize.Y, BakeAtlasTextureSize.Z, 1, TSF_RGBA16F, (const uint8*)(BakeAtlasTextureData.GetData()));
-			OutputTexture->PowerOfTwoMode = ETexturePowerOfTwoSetting::None;
-			OutputTexture->MipGenSettings = TextureMipGenSettings::TMGS_NoMipmaps;
+			OutputTexture->GetPartial<FTextureBuildData>().Source.Init(BakeAtlasTextureSize.X, BakeAtlasTextureSize.Y, BakeAtlasTextureSize.Z, 1, TSF_RGBA16F, (const uint8*)(BakeAtlasTextureData.GetData()));
+			OutputTexture->GetPartial<FTextureBuildData>().PowerOfTwoMode = ETexturePowerOfTwoSetting::None;
+			OutputTexture->GetPartial<FTextureBuildData>().MipGenSettings = TextureMipGenSettings::TMGS_NoMipmaps;
 			OutputTexture->UpdateResource();
 			OutputTexture->PostEditChange();
 			OutputTexture->MarkPackageDirty();

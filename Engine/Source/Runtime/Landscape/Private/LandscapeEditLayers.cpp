@@ -50,6 +50,10 @@ LandscapeEditLayers.cpp: Landscape editing layers mode
 #include "RHIResourceUtils.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #if WITH_EDITOR
 #include "AssetCompilingManager.h"
 #include "LandscapeEditorModule.h"
@@ -4576,7 +4580,7 @@ int32 ALandscape::PerformLayersHeightmapsBatchedMerge(const FUpdateLayersContent
 				check(!ComponentCopyInfo.Texture->IsDefaultTexture() && !ComponentCopyInfo.Texture->HasPendingInitOrStreaming() && ComponentCopyInfo.Texture->IsFullyStreamedIn());
 
 				// Effective area of the texture affecting this component (because of texture sharing) :
-				ComponentCopyInfo.TextureOffset = FIntPoint(static_cast<int32>(Component->HeightmapScaleBias.Z * ComponentCopyInfo.Texture->Source.GetSizeX()), static_cast<int32>(Component->HeightmapScaleBias.W * ComponentCopyInfo.Texture->Source.GetSizeY()));
+				ComponentCopyInfo.TextureOffset = FIntPoint(static_cast<int32>(Component->HeightmapScaleBias.Z * ComponentCopyInfo.Texture->GetPartial<FTextureBuildData>().Source.GetSizeX()), static_cast<int32>(Component->HeightmapScaleBias.W * ComponentCopyInfo.Texture->GetPartial<FTextureBuildData>().Source.GetSizeY()));
 		
 				RenderBatch->ComputeSubsectionRects(Component, /*OutSubsectionRects = */ComponentCopyInfo.SourceSubsectionRects, /*OutSubsectionRectsWithDuplicateBorders = */ComponentCopyInfo.DestinationSubsectionRects);
 				check(ComponentCopyInfo.SourceSubsectionRects.Num() == TotalNumSubsections);
@@ -4682,7 +4686,7 @@ int32 ALandscape::PerformLayersHeightmapsBatchedMerge(const FUpdateLayersContent
 						SourceSectionRect.Max.Y >>= MipIndex;
 
 						// Effective area of the texture affecting this component (because of texture sharing) :
-						FIntPoint TextureOffset = FIntPoint(static_cast<int32>(Component->HeightmapScaleBias.Z * ComponentHeightmap->Source.GetSizeX()), static_cast<int32>(Component->HeightmapScaleBias.W * ComponentHeightmap->Source.GetSizeY()));
+						FIntPoint TextureOffset = FIntPoint(static_cast<int32>(Component->HeightmapScaleBias.Z * ComponentHeightmap->GetPartial<FTextureBuildData>().Source.GetSizeX()), static_cast<int32>(Component->HeightmapScaleBias.W * ComponentHeightmap->GetPartial<FTextureBuildData>().Source.GetSizeY()));
 						TextureOffset.X >>= MipIndex;
 						TextureOffset.Y >>= MipIndex;
 
@@ -5111,8 +5115,8 @@ void ALandscape::UpdateWeightDirtyData(ULandscapeComponent* InLandscapeComponent
 	const int32 Y2 = Y1 + ComponentSizeQuads;
 	const int32 ComponentWidth = ComponentSizeQuads + 1;
 	const int32 DirtyDataSize = ComponentWidth * ComponentWidth;
-	const int32 SizeU = InWeightmap->Source.GetSizeX();
-	const int32 SizeV = InWeightmap->Source.GetSizeY();
+	const int32 SizeU = InWeightmap->GetPartial<FTextureBuildData>().Source.GetSizeX();
+	const int32 SizeV = InWeightmap->GetPartial<FTextureBuildData>().Source.GetSizeY();
 	const uint8 DirtyWeight = 1 << 1;
 
 	TUniquePtr<uint8[]> DirtyData = MakeUnique<uint8[]>(DirtyDataSize);
@@ -5183,8 +5187,8 @@ void ALandscape::OnDirtyWeightmap(FTextureToComponentHelper const& MapHelper, UT
 
 					if (bDumpDiff)
 					{
-						const int32 SizeU = InWeightmap->Source.GetSizeX() >> InMipLevel;
-						const int32 SizeV = InWeightmap->Source.GetSizeY() >> InMipLevel;
+						const int32 SizeU = InWeightmap->GetPartial<FTextureBuildData>().Source.GetSizeX() >> InMipLevel;
+						const int32 SizeV = InWeightmap->GetPartial<FTextureBuildData>().Source.GetSizeY() >> InMipLevel;
 
 						FString WorldName = GetWorld()->GetName();
 						FString ParentLandscapeActorName = GetActorLabel();
@@ -5264,8 +5268,8 @@ void ALandscape::UpdateHeightDirtyData(ULandscapeComponent* InLandscapeComponent
 	const int32 ComponentWidth = ComponentSizeQuads + 1;
 	const int32 DirtyDataSize = ComponentWidth * ComponentWidth;
 	TUniquePtr<uint8[]> DirtyData = MakeUnique<uint8[]>(DirtyDataSize);
-	const int32 SizeU = InHeightmap->Source.GetSizeX();
-	const int32 SizeV = InHeightmap->Source.GetSizeY();
+	const int32 SizeU = InHeightmap->GetPartial<FTextureBuildData>().Source.GetSizeX();
+	const int32 SizeV = InHeightmap->GetPartial<FTextureBuildData>().Source.GetSizeY();
 	const int32 HeightmapOffsetX = static_cast<int32>(InLandscapeComponent->HeightmapScaleBias.Z * SizeU);
 	const int32 HeightmapOffsetY = static_cast<int32>(InLandscapeComponent->HeightmapScaleBias.W * SizeV);
 	const uint8 DirtyHeight = 1 << 0;
@@ -5330,8 +5334,8 @@ void ALandscape::OnDirtyHeightmap(FTextureToComponentHelper const& MapHelper, UT
 				FString FilePattern = FString::Format(TEXT("{0}/LandscapeLayers/{1}/{2}/{3}/Heightmaps/{4}-{5}-{6}[mip{7}]"), 
 					{ FPaths::ProjectSavedDir(), CurrentTime.ToString(), WorldName, ParentLandscapeActorName, ActorName, Component->GetDebugName(), InHeightmap->GetName(), InMipLevel });
 
-				const int32 SizeU = InHeightmap->Source.GetSizeX() >> InMipLevel;
-				const int32 SizeV = InHeightmap->Source.GetSizeY() >> InMipLevel;
+				const int32 SizeU = InHeightmap->GetPartial<FTextureBuildData>().Source.GetSizeX() >> InMipLevel;
+				const int32 SizeV = InHeightmap->GetPartial<FTextureBuildData>().Source.GetSizeY() >> InMipLevel;
 				const int32 HeightmapOffsetX = static_cast<int32>(Component->HeightmapScaleBias.Z * SizeU);
 				const int32 HeightmapOffsetY = static_cast<int32>(Component->HeightmapScaleBias.W * SizeV);
 				const int32 ComponentWidth = ((SubsectionSizeQuads + 1) * NumSubsections) >> InMipLevel;
@@ -5490,9 +5494,9 @@ bool ALandscape::ResolveLayersTexture(
 							}
 
 							// convert the lock to a read/write lock (first have to release the existing read-only lock, then acquire a new read/write lock)
-							InOutputTexture->Source.UnlockMip(MipIndex);
+							InOutputTexture->GetPartial<FTextureBuildData>().Source.UnlockMip(MipIndex);
 							OldMipDataReadOnly = nullptr;
-							MipDataWriteable = (FColor*) InOutputTexture->Source.LockMip(MipIndex);
+							MipDataWriteable = (FColor*) InOutputTexture->GetPartial<FTextureBuildData>().Source.LockMip(MipIndex);
 							check(!bLockedForWrite);
 							bLockedForWrite = true;
 
@@ -5524,14 +5528,14 @@ bool ALandscape::ResolveLayersTexture(
 						else
 						{
 							// release the read-only lock
-							InOutputTexture->Source.UnlockMip(MipIndex);
+							InOutputTexture->GetPartial<FTextureBuildData>().Source.UnlockMip(MipIndex);
 						}
 					}
 				}
 				else if (bLockedForWrite)
 				{
 					// If we locked mip 0, lock the rest too, even though FTextureSource isn't tracking mip-level locking.
-					MipDataWriteable = (FColor*) InOutputTexture->Source.LockMip(MipIndex);
+					MipDataWriteable = (FColor*) InOutputTexture->GetPartial<FTextureBuildData>().Source.LockMip(MipIndex);
 					bLockedForWrite = true;
 				}
 
@@ -5564,7 +5568,7 @@ bool ALandscape::ResolveLayersTexture(
 			{
 				if (NewMipsData[MipIndex].Num() > 0)
 				{
-					InOutputTexture->Source.UnlockMip(MipIndex);
+					InOutputTexture->GetPartial<FTextureBuildData>().Source.UnlockMip(MipIndex);
 				}
 			}
 
@@ -5593,7 +5597,7 @@ bool ALandscape::ResolveLayersTexture(
 					| (((TextureData[Index].B == 0) ? 1 : 0) << 2)
 					| (((TextureData[Index].A == 0) ? 1 : 0) << 3);
 			}
-			InOutputTexture->Source.UnlockMip(0);
+			InOutputTexture->GetPartial<FTextureBuildData>().Source.UnlockMip(0);
 		}
 
 		// Process component flags from all result contexts.
@@ -6002,7 +6006,7 @@ int32 ALandscape::PerformLayersWeightmapsBatchedMerge(FUpdateLayersContentContex
 							}
 							check(*CPUReadback != nullptr);
 
-							FIntPoint WeightmapResolution(Weightmap->Source.GetSizeX(), Weightmap->Source.GetSizeY());
+							FIntPoint WeightmapResolution(Weightmap->GetPartial<FTextureBuildData>().Source.GetSizeX(), Weightmap->GetPartial<FTextureBuildData>().Source.GetSizeY());
 							MinWeightmapResolution = MinWeightmapResolution.ComponentMin(WeightmapResolution);
 							MaxWeightmapResolution = MaxWeightmapResolution.ComponentMax(WeightmapResolution);
 						}
@@ -7733,7 +7737,7 @@ namespace
 				continue;
 			}
 
-			const uint8* MipDataPtr = Texture->Source.LockMipReadOnly(0);
+			const uint8* MipDataPtr = Texture->GetPartial<FTextureBuildData>().Source.LockMipReadOnly(0);
 
 			if (MipDataPtr == nullptr)
 			{
@@ -7755,7 +7759,7 @@ namespace
 				++LayerIdx;
 			}
 
-			Texture->Source.UnlockMip(0);
+			Texture->GetPartial<FTextureBuildData>().Source.UnlockMip(0);
 		}
 
 		if (bWasModified)
@@ -8632,8 +8636,8 @@ uint32 ULandscapeComponent::ComputeLayerHash(bool InReturnEditingHash) const
 {
 	UTexture2D* Heightmap = GetHeightmap(InReturnEditingHash);
 	const uint8* MipData = UE::Landscape::Private::LockTextureSourceMipReadOnly(Heightmap, 0);
-	uint32 Hash = FCrc::MemCrc32(MipData, Heightmap->Source.GetSizeX() * Heightmap->Source.GetSizeY() * sizeof(FColor));
-	Heightmap->Source.UnlockMip(0);
+	uint32 Hash = FCrc::MemCrc32(MipData, Heightmap->GetPartial<FTextureBuildData>().Source.GetSizeX() * Heightmap->GetPartial<FTextureBuildData>().Source.GetSizeY() * sizeof(FColor));
+	Heightmap->GetPartial<FTextureBuildData>().Source.UnlockMip(0);
 
 	// Copy to sort
 	const TArray<UTexture2D*>& Weightmaps = GetWeightmapTextures(InReturnEditingHash);
@@ -8656,7 +8660,7 @@ uint32 ULandscapeComponent::ComputeLayerHash(bool InReturnEditingHash) const
 			UTexture2D* Weightmap = Weightmaps[AllocationInfo.WeightmapTextureIndex];
 			MipData = UE::Landscape::Private::LockTextureSourceMipReadOnly(Weightmap, 0) + ChannelOffsets[AllocationInfo.WeightmapTextureChannel];
 			TArray<uint8> ChannelData;
-			ChannelData.AddDefaulted(Weightmap->Source.GetSizeX() * Weightmap->Source.GetSizeY());
+			ChannelData.AddDefaulted(Weightmap->GetPartial<FTextureBuildData>().Source.GetSizeX() * Weightmap->GetPartial<FTextureBuildData>().Source.GetSizeY());
 			int32 TexSize = (SubsectionSizeQuads + 1) * NumSubsections;
 			for (int32 TexY = 0; TexY < TexSize; TexY++)
 			{
@@ -8669,7 +8673,7 @@ uint32 ULandscapeComponent::ComputeLayerHash(bool InReturnEditingHash) const
 			}
 
 			Hash = FCrc::MemCrc32(ChannelData.GetData(), Weightmap->GetSizeX() * Weightmap->GetSizeY(), Hash);
-			Weightmap->Source.UnlockMip(0);
+			Weightmap->GetPartial<FTextureBuildData>().Source.UnlockMip(0);
 		}
 	}
 

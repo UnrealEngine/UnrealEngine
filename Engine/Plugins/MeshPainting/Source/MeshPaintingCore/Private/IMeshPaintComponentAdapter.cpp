@@ -17,6 +17,10 @@
 #include "UObject/UnrealType.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 //////////////////////////////////////////////////////////////////////////
 // IMeshPaintGeometryAdapter
 
@@ -25,10 +29,10 @@ static bool IsTextureSuitableForTexturePainting(const TWeakObjectPtr<UTexture> T
 	return (TexturePtr.Get() != nullptr &&
 		!TexturePtr->IsNormalMap() &&
 		!TexturePtr->HasHDRSource() && // Currently HDR textures are not supported to paint on.
-		TexturePtr->Source.IsValid() &&
-		TexturePtr->Source.GetFormat() != TSF_G16 && // Currently 16 bit textures are not supported to paint on.
-		TexturePtr->Source.GetBytesPerPixel() > 0 && // Textures' sources must have a known count of bytes per pixel
-		(TexturePtr->Source.GetBytesPerPixel() <= UE::MeshPaintingCore::GetMaxSupportedBytesPerPixelForPainting())); // Textures' sources must fit in FColor struct to be supported.
+		TexturePtr->GetPartial<FTextureBuildData>().Source.IsValid() &&
+		TexturePtr->GetPartial<FTextureBuildData>().Source.GetFormat() != TSF_G16 && // Currently 16 bit textures are not supported to paint on.
+		TexturePtr->GetPartial<FTextureBuildData>().Source.GetBytesPerPixel() > 0 && // Textures' sources must have a known count of bytes per pixel
+		(TexturePtr->GetPartial<FTextureBuildData>().Source.GetBytesPerPixel() <= UE::MeshPaintingCore::GetMaxSupportedBytesPerPixelForPainting())); // Textures' sources must fit in FColor struct to be supported.
 }
 
 static void AddPaintableTextureFromMaterialExpression(UMaterialInterface const* InMaterial, UMaterialExpressionTextureBase const* InExpression, int32& OutDefaultIndex, TArray<struct FPaintableTexture>& InOutTextureList)

@@ -10,6 +10,7 @@
 #include "LevelEditorViewport.h"
 #include "NiagaraEditorModule.h"
 #include "Stats/Stats.h"
+#include "RenderCooker/TextureBuildData.h"
 
 
 
@@ -106,7 +107,7 @@ void FGlobalDistanceFieldCapture::OnReadbackComplete()
 		}
 
 		// Overwrite the volume texture with the new data
-		VolumeTex->Source.Init(Size.X, Size.Y, Size.Z, 1, Format, PixelData);
+		VolumeTex->GetPartial<FTextureBuildData>().Source.Init(Size.X, Size.Y, Size.Z, 1, Format, PixelData);
 		VolumeTex->Source2DTexture = nullptr; // we're no longer sourced from a 2D texture
 		VolumeTex->SetLightingGuid();
 		VolumeTex->UpdateResource();

@@ -22,6 +22,7 @@
 #include "Misc/AutomationTest.h"
 #include "RenderingThread.h"
 #include "UObject/UnrealType.h"
+#include "RenderCooker/TextureBuildData.h"
 
 namespace PCGDownsampleTextureTestHelpers
 {
@@ -39,7 +40,7 @@ namespace PCGDownsampleTextureTestHelpers
 		// would read a placeholder resource (wrong extent) before compilation finished.
 		UTexture2D* Texture = UTexture2D::CreateTransient(Size, Size, EPixelFormat::PF_B8G8R8A8);
 		Texture->SRGB = 0;
-		Texture->MipGenSettings = TMGS_NoMipmaps;
+		Texture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
 
 		FColor* MipData = reinterpret_cast<FColor*>(Texture->GetPlatformData()->Mips[0].BulkData.Lock(LOCK_READ_WRITE));
 		for (int32 Texel = 0; Texel < Size * Size; ++Texel)
@@ -60,7 +61,7 @@ namespace PCGDownsampleTextureTestHelpers
 	{
 		UTexture2DArray* TextureArray = UTexture2DArray::CreateTransient(Size, Size, NumSlices, EPixelFormat::PF_B8G8R8A8);
 		TextureArray->SRGB = 0;
-		TextureArray->MipGenSettings = TMGS_NoMipmaps;
+		TextureArray->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
 
 		// Mip 0 BulkData stores all slices contiguously (slice-major).
 		FColor* MipData = reinterpret_cast<FColor*>(TextureArray->GetPlatformData()->Mips[0].BulkData.Lock(LOCK_READ_WRITE));

@@ -123,6 +123,7 @@
 
 #include "Exporters/Exporter.h"
 #include "MaterialPropertyEx.h"
+#include "TextureImportData.h"
 
 namespace UnFbx
 {
@@ -1388,9 +1389,9 @@ bool FFbxExporter::FillFbxTextureProperty(const char *PropertyName, const FExpre
 			if (MaterialInput.Expression->IsA(UMaterialExpressionTextureSample::StaticClass()))
 			{
 				UMaterialExpressionTextureSample *TextureSample = Cast<UMaterialExpressionTextureSample>(MaterialInput.Expression);
-				if (TextureSample && TextureSample->Texture && TextureSample->Texture->AssetImportData)
+				if (TextureSample && TextureSample->Texture && TextureSample->Texture->GetPartial<FTextureImportData>().AssetImportData)
 				{
-					FString TextureSourceFullPath = TextureSample->Texture->AssetImportData->GetFirstFilename();
+					FString TextureSourceFullPath = TextureSample->Texture->GetPartial<FTextureImportData>().AssetImportData->GetFirstFilename();
 					//Create a fbx property
 					FbxFileTexture* lTexture = FbxFileTexture::Create(Scene, "EnvSamplerTex");
 					lTexture->SetFileName(TCHAR_TO_UTF8(*TextureSourceFullPath));
@@ -1510,7 +1511,7 @@ FbxSurfaceMaterial* FFbxExporter::ExportNamedMaterial(const FName MaterialName, 
 		FName ParameterName = ParameterInfo.Name;
 		UTexture* Value;
 		//Query the material instance parameter overridden value
-		if (MaterialInterface->GetTextureParameterValue(ParameterInfo, Value) && Value && Value->AssetImportData)
+		if (MaterialInterface->GetTextureParameterValue(ParameterInfo, Value) && Value && Value->GetPartial<FTextureImportData>().AssetImportData)
 		{
 			//This lambda extract the source file path and create the fbx file texture node and connect it to the fbx material
 			auto SetTextureProperty = [&FbxMaterial, &Value](const char* FbxPropertyName, FbxScene* InScene)->bool
@@ -1519,7 +1520,7 @@ FbxSurfaceMaterial* FFbxExporter::ExportNamedMaterial(const FName MaterialName, 
 				if (FbxColorProperty.IsValid())
 				{
 					const FString TextureName = Value->GetName();
-					const FString TextureSourceFullPath = Value->AssetImportData->GetFirstFilename();
+					const FString TextureSourceFullPath = Value->GetPartial<FTextureImportData>().AssetImportData->GetFirstFilename();
 					if(!TextureSourceFullPath.IsEmpty())
 					{
 						//Create a fbx property

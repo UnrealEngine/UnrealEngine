@@ -48,6 +48,7 @@
 
 #include "UObject/Object.h"
 #include "MeshPartitionCompiledSection.h"
+#include "RenderCooker/TextureBuildData.h"
 
 namespace UE::MeshPartition
 {
@@ -759,9 +760,9 @@ UTexture* FChannelTextureRenderer::AllocateSectionTextureResource(int32 InSizeX,
 		}
 
 		SectionTexture->SRGB = false;
-		SectionTexture->CompressionNone = false;
+		SectionTexture->GetPartial<FTextureBuildData>().CompressionNone = false;
 		SectionTexture->CompressionSettings = TC_Alpha;
-		SectionTexture->MipGenSettings = TMGS_LeaveExistingMips;
+		SectionTexture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_LeaveExistingMips;
 		SectionTexture->Filter = TF_Bilinear; // Use TF_Nearest to see the channel texels 
 		SectionTexture->AddressX = TA_Clamp;
 		SectionTexture->AddressY = TA_Clamp;
@@ -1204,7 +1205,7 @@ void FChannelTextureRenderer::DownloadSectionTextureToAsset(UTexture* InAllocate
 			FReadSurfaceDataFlags ReadDataFlags;
 			ReadDataFlags.SetLinearToGamma(false);
 
-			AssetSrcTexture->Source.Init(
+			AssetSrcTexture->GetPartial<FTextureBuildData>().Source.Init(
 				RHISrcTexture->GetSizeX(),
 				RHISrcTexture->GetSizeY(),
 				NumSlices,
@@ -1219,7 +1220,7 @@ void FChannelTextureRenderer::DownloadSectionTextureToAsset(UTexture* InAllocate
 				int32 MipSizeX = FMath::Max((int32) RHISrcTexture->GetSizeX() >> MipIndex, 1);
 				int32 MipSizeY = FMath::Max((int32) RHISrcTexture->GetSizeY() >> MipIndex, 1);
 
-				int64 AllocatedSize = AssetSrcTexture->Source.CalcMipSize(MipIndex);
+				int64 AllocatedSize = AssetSrcTexture->GetPartial<FTextureBuildData>().Source.CalcMipSize(MipIndex);
 
 				// Collect each slice pixels
 				TArray<uint8> MultiSlicePixels;
@@ -1242,11 +1243,11 @@ void FChannelTextureRenderer::DownloadSectionTextureToAsset(UTexture* InAllocate
 
 				if (CollectedSize && CollectedSize == AllocatedSize)
 				{
-					void* BulkDataDest = AssetSrcTexture->Source.LockMip(MipIndex);
+					void* BulkDataDest = AssetSrcTexture->GetPartial<FTextureBuildData>().Source.LockMip(MipIndex);
 
 					FMemory::Memcpy(BulkDataDest, MultiSlicePixels.GetData(), AllocatedSize);
 
-					AssetSrcTexture->Source.UnlockMip(MipIndex);
+					AssetSrcTexture->GetPartial<FTextureBuildData>().Source.UnlockMip(MipIndex);
 				}
 				else
 				{

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LODUtilities.h"
+#include "RenderCooker/TextureBuildData.h"
 
 #if WITH_EDITOR
 
@@ -4754,7 +4755,7 @@ bool FLODUtilities::StripLODGeometry(USkeletalMesh* SkeletalMesh, const int32 LO
 	}
 
 	//Check the texture mask source data, it must be valid
-	FTextureSource& InitialSource = TextureMask->Source;
+	FTextureSource& InitialSource = TextureMask->GetPartial<FTextureBuildData>().Source;
 	const int32 ResX = InitialSource.GetSizeX();
 	const int32 ResY = InitialSource.GetSizeY();
 	const int32 FormatDataSize = InitialSource.GetBytesPerPixel();

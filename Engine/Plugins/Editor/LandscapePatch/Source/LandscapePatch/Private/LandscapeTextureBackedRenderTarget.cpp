@@ -14,6 +14,7 @@
 #include "TextureResource.h"
 #include "UObject/ObjectSaveContext.h"
 #include "RenderCaptureInterface.h"
+#include "RenderCooker/TextureBuildData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LandscapeTextureBackedRenderTarget)
 
@@ -177,7 +178,7 @@ void ULandscapeTextureBackedRenderTargetBase::SetResolution(int32 SizeXIn, int32
 		InternalTexture->Modify();
 		const ETextureSourceFormat TextureFormat = GetInternalTextureFormat();
 		check(TextureFormat != TSF_Invalid);
-		InternalTexture->Source.Init(SizeX, SizeY, 1, 1, TextureFormat);
+		InternalTexture->GetPartial<FTextureBuildData>().Source.Init(SizeX, SizeY, 1, 1, TextureFormat);
 		InternalTexture->UpdateResource();
 		
 		OnInternalTextureReinitialized();
@@ -197,7 +198,7 @@ void ULandscapeTextureBackedRenderTargetBase::Initialize(const FLinearColor& InC
 
 	const ETextureSourceFormat TextureFormat = GetInternalTextureFormat();
 	check(TextureFormat != TSF_Invalid);
-	InternalTexture->Source.Init(SizeX, SizeY, 1, 1, TextureFormat);
+	InternalTexture->GetPartial<FTextureBuildData>().Source.Init(SizeX, SizeY, 1, 1, TextureFormat);
 	InternalTexture->UpdateResource();
 
 	OnInternalTextureReinitialized();
@@ -232,7 +233,7 @@ void ULandscapeWeightTextureBackedRenderTarget::SetUseAlphaChannel(bool bUseAlph
 		InternalTexture->Modify();
 		const ETextureSourceFormat TextureFormat = GetInternalTextureFormat();
 		check(TextureFormat != TSF_Invalid); // The texture format is always known for weightmaps
-		InternalTexture->Source.Init(SizeX, SizeY, 1, 1, TextureFormat);
+		InternalTexture->GetPartial<FTextureBuildData>().Source.Init(SizeX, SizeY, 1, 1, TextureFormat);
 		InternalTexture->UpdateResource();
 
 		OnInternalTextureReinitialized();
@@ -404,7 +405,7 @@ bool ULandscapeTextureBackedRenderTargetBase::CopyToInternalTexture()
 	FText ErrorMessage;
 	if (RenderTarget->UpdateTexture(InternalTexture, CTF_Default, /*InAlphaOverride = */nullptr, /*InTextureChangingDelegate =*/ [](UTexture*) {}, &ErrorMessage))
 	{
-		check(InternalTexture->Source.GetFormat() == TextureFormat); // If the internal texture was not of the proper format before, it should definitely be now
+		check(InternalTexture->GetPartial<FTextureBuildData>().Source.GetFormat() == TextureFormat); // If the internal texture was not of the proper format before, it should definitely be now
 		InternalTexture->UpdateResource();
 	}
 	else
@@ -704,14 +705,14 @@ UTexture2D* ULandscapeTextureBackedRenderTargetBase::CreateInternalTexture()
 		Texture->SetFlags(RF_Transactional);
 	}
 	Texture->SRGB = false;
-	Texture->MipGenSettings = TMGS_NoMipmaps;
+	Texture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
 	Texture->AddressX = TA_Clamp;
 	Texture->AddressY = TA_Clamp;
 	// Don't use block compression :
-	Texture->CompressionNone = true;
+	Texture->GetPartial<FTextureBuildData>().CompressionNone = true;
 	// If we don't do this, then each newly created empty texture created will request the DDC to re-compile it,
 	// which is problematic if the texture is being recreated over and over in a construction script.
-	Texture->Source.UseHashAsGuid();
+	Texture->GetPartial<FTextureBuildData>().Source.UseHashAsGuid();
 
 	return Texture;
 }

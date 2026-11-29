@@ -11,6 +11,10 @@
 
 #include "Elements/PCGSampleTexture.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #if WITH_EDITOR
 class PCGSampleTextureTestBase : public FPCGTestBaseClass
 {
@@ -32,7 +36,7 @@ protected:
 		
 		constexpr int32 SizeX = 4;
 		constexpr int32 SizeY = 4;
-		Texture->Source.Init(
+		Texture->GetPartial<FTextureBuildData>().Source.Init(
 			SizeX,
 			SizeY,
 			1,
@@ -41,14 +45,14 @@ protected:
 		);
 
 		Texture->SRGB = false;
-		Texture->CompressionNone = true;
-		Texture->MipGenSettings = TMGS_NoMipmaps;
+		Texture->GetPartial<FTextureBuildData>().CompressionNone = true;
+		Texture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
 		Texture->AddressX = TA_Clamp;
 		Texture->AddressY = TA_Clamp;
 
-		const uint32 BPP = Texture->Source.GetBytesPerPixel();
+		const uint32 BPP = Texture->GetPartial<FTextureBuildData>().Source.GetBytesPerPixel();
 
-		uint8* TexData = Texture->Source.LockMip(0);
+		uint8* TexData = Texture->GetPartial<FTextureBuildData>().Source.LockMip(0);
 		FMemory::Memzero(TexData, SizeX * SizeY * sizeof(uint8) * BPP);
 
 		for (int32 Y = 0; Y < SizeY; ++Y)
@@ -63,7 +67,7 @@ protected:
 			}
 		}
 		
-		Texture->Source.UnlockMip(0);
+		Texture->GetPartial<FTextureBuildData>().Source.UnlockMip(0);
 		Texture->UpdateResource();
 
 		UPCGTextureData* TextureData = NewObject<UPCGTextureData>();

@@ -9,6 +9,10 @@
 #include "MeshPaintBrushMath.h"
 #include "MeshPaintSession.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 namespace UE::MeshPaintingCore::Private
 {
 	FTextureCpuBackend::FTextureCpuBackend(FMeshPaintSession* InSession)
@@ -451,7 +455,7 @@ namespace UE::MeshPaintingCore::Private
 
 			Texture->SetFlags(RF_Transactional);
 			Texture->PreEditChange(nullptr);
-			Texture->Source.Init(FImageView(EncodedImage));
+			Texture->GetPartial<FTextureBuildData>().Source.Init(FImageView(EncodedImage));
 			if (UTexture2D* Texture2D = Cast<UTexture2D>(Texture))
 			{
 				Texture2D->bHasBeenPaintedInEditor = true;

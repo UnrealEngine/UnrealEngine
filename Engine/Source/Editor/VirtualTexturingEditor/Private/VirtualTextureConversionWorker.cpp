@@ -27,6 +27,7 @@
 #include "AssetRegistry/AssetRegistryHelpers.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "UObject/UObjectIterator.h"
+#include "RenderCooker/TextureBuildData.h"
 
 #define LOCTEXT_NAMESPACE "AssetVTConversion"
 
@@ -161,7 +162,7 @@ void FVirtualTextureConversionWorker::FindAllTexturesAndMaterials_Iteration(TSet
 			// since we're not changing the original texture, we don't need to bring in any additional dependencies
 			// Non-power-2 textures won't convert to VT, don't bring any dependencies for them
 			if (!Tex2D->GetPathName().StartsWith("/Engine/") &&
-				(Tex2D->Source.AreAllBlocksPowerOfTwo() || Tex2D->PowerOfTwoMode != ETexturePowerOfTwoSetting::None))
+				(Tex2D->GetPartial<FTextureBuildData>().Source.AreAllBlocksPowerOfTwo() || Tex2D->GetPartial<FTextureBuildData>().PowerOfTwoMode != ETexturePowerOfTwoSetting::None))
 			{
 				// Also get any preview materials that reference the given texture
 				// We need to convert these to ensure any active material editors remain valid
@@ -487,7 +488,7 @@ void FVirtualTextureConversionWorker::FilterList(int32 SizeThreshold)
 	{
 		bool DoInclude;
 
-		if ( !Texture->Source.AreAllBlocksPowerOfTwo() && Texture->PowerOfTwoMode == ETexturePowerOfTwoSetting::None )
+		if ( !Texture->GetPartial<FTextureBuildData>().Source.AreAllBlocksPowerOfTwo() && Texture->GetPartial<FTextureBuildData>().PowerOfTwoMode == ETexturePowerOfTwoSetting::None )
 		{
 			// not pow2, reject
 			DoInclude = false;
@@ -495,7 +496,7 @@ void FVirtualTextureConversionWorker::FilterList(int32 SizeThreshold)
 		else 
 		{
 			// don't use Texture->GetSizeX() as it can be Default texture
-			FIntPoint Size = Texture->Source.GetLogicalSize();
+			FIntPoint Size = Texture->GetPartial<FTextureBuildData>().Source.GetLogicalSize();
 			uint64 TexturePixelCount = (uint64) Size.X * Size.Y;
 
 			DoInclude = ( TexturePixelCount >= (uint64)SizeThreshold * SizeThreshold );

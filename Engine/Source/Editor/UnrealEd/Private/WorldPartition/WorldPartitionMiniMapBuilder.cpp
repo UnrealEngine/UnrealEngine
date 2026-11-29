@@ -28,6 +28,7 @@
 #include "WorldPartition/WorldPartitionMiniMapHelper.h"
 #include "WorldPartition/WorldPartitionMiniMapVolume.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
+#include "RenderCooker/TextureBuildData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionMiniMapBuilder)
 
@@ -80,8 +81,8 @@ bool UWorldPartitionMiniMapBuilder::PreRun(UWorld* World, FPackageSourceControlH
 		WorldMiniMap->MiniMapTexture = Factory->CreateTexture2D(WorldMiniMap, TEXT("MinimapTexture"), RF_TextExportTransient);
 		WorldMiniMap->MiniMapTexture->PreEditChange(nullptr);
 		
-		WorldMiniMap->MiniMapTexture->Source.Init(MinimapImageSizeX, MinimapImageSizeY, 1, 1, TSF_BGRA8);
-		WorldMiniMap->MiniMapTexture->MipGenSettings = TMGS_SimpleAverage;
+		WorldMiniMap->MiniMapTexture->GetPartial<FTextureBuildData>().Source.Init(MinimapImageSizeX, MinimapImageSizeY, 1, 1, TSF_BGRA8);
+		WorldMiniMap->MiniMapTexture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_SimpleAverage;
 		WorldMiniMap->MiniMapWorldBounds = IterativeWorldBounds;
 	}
 
@@ -130,8 +131,8 @@ bool UWorldPartitionMiniMapBuilder::RunInternal(UWorld* World, const FCellInfo& 
 		FString TextureName = FString::Format(TEXT("MinimapTile_{0}_{1}_{2}"), { InCellInfo.Location.X, InCellInfo.Location.Y, InCellInfo.Location.Z });
 
 		UTexture2D* TileTexture = NewObject<UTexture2D>(GetTransientPackage(), FName(TextureName), RF_Transient);
-		TileTexture->Source.Init(CaptureWidthPixels, CaptureHeightPixels, 1, 1, TSF_BGRA8);
-		TileTexture->PowerOfTwoMode = ETexturePowerOfTwoSetting::PadToPowerOfTwo;
+		TileTexture->GetPartial<FTextureBuildData>().Source.Init(CaptureWidthPixels, CaptureHeightPixels, 1, 1, TSF_BGRA8);
+		TileTexture->GetPartial<FTextureBuildData>().PowerOfTwoMode = ETexturePowerOfTwoSetting::PadToPowerOfTwo;
 
 		FWorldPartitionMiniMapHelper::CaptureBoundsMiniMapToTexture(World, GetTransientPackage(), CaptureWidthPixels, CaptureHeightPixels, TileTexture, TextureName, ClampedBounds, WorldMiniMap->CaptureSource, WorldMiniMap->CaptureWarmupFrames,
 			[World]()
@@ -140,17 +141,17 @@ bool UWorldPartitionMiniMapBuilder::RunInternal(UWorld* World, const FCellInfo& 
 			});
 
 		// Copy captured image to VT minimap
-		const uint32 BPP = TileTexture->Source.GetBytesPerPixel();
+		const uint32 BPP = TileTexture->GetPartial<FTextureBuildData>().Source.GetBytesPerPixel();
 		const uint32 CopyWidthBytes = CaptureWidthPixels * BPP;
 
-		const uint8* SrcDataPtr = TileTexture->Source.LockMipReadOnly(0);
+		const uint8* SrcDataPtr = TileTexture->GetPartial<FTextureBuildData>().Source.LockMipReadOnly(0);
 		check(SrcDataPtr);
 
 		// PreEditChange was called before in PreRun
-		uint8* const MiniMapDstPtr = WorldMiniMap->MiniMapTexture->Source.LockMip(0);
+		uint8* const MiniMapDstPtr = WorldMiniMap->MiniMapTexture->GetPartial<FTextureBuildData>().Source.LockMip(0);
 		check(MiniMapDstPtr);
 
-		const uint32 DstDataStrideBytes = WorldMiniMap->MiniMapTexture->Source.GetSizeX() * BPP;
+		const uint32 DstDataStrideBytes = WorldMiniMap->MiniMapTexture->GetPartial<FTextureBuildData>().Source.GetSizeX() * BPP;
 		uint8* const DstDataPtr = MiniMapDstPtr + (DstMin.Y * DstDataStrideBytes) + (DstMin.X * BPP);
 		check(DstDataPtr);
 
@@ -160,10 +161,10 @@ bool UWorldPartitionMiniMapBuilder::RunInternal(UWorld* World, const FCellInfo& 
 			const uint8* SrcCopy = SrcDataPtr + CopyWidthBytes * RowIdx;
 			
 			check(DstCopy >= DstDataPtr);
-			check(DstCopy + CopyWidthBytes <= DstDataPtr + WorldMiniMap->MiniMapTexture->Source.CalcMipSize(0));
+			check(DstCopy + CopyWidthBytes <= DstDataPtr + WorldMiniMap->MiniMapTexture->GetPartial<FTextureBuildData>().Source.CalcMipSize(0));
 
 			check(SrcCopy >= SrcDataPtr);
-			check(SrcCopy + CopyWidthBytes <= SrcDataPtr + TileTexture->Source.CalcMipSize(0));
+			check(SrcCopy + CopyWidthBytes <= SrcDataPtr + TileTexture->GetPartial<FTextureBuildData>().Source.CalcMipSize(0));
 
 			FMemory::Memcpy(DstCopy, SrcCopy, CopyWidthBytes);
 		}
@@ -173,11 +174,11 @@ bool UWorldPartitionMiniMapBuilder::RunInternal(UWorld* World, const FCellInfo& 
 		{
 			const FString DirectoryPath = FPaths::ConvertRelativePathToFull(FPaths::ProjectIntermediateDir() + TEXT("Minimap"));
 			FString MinimapDebugImagePath = DirectoryPath / World->GetName() + "_" + TextureName + ".bmp";
-			FFileHelper::CreateBitmap(*MinimapDebugImagePath, TileTexture->Source.GetSizeX(), TileTexture->Source.GetSizeY(), (FColor*)SrcDataPtr);
+			FFileHelper::CreateBitmap(*MinimapDebugImagePath, TileTexture->GetPartial<FTextureBuildData>().Source.GetSizeX(), TileTexture->GetPartial<FTextureBuildData>().Source.GetSizeY(), (FColor*)SrcDataPtr);
 		}
 
-		WorldMiniMap->MiniMapTexture->Source.UnlockMip(0);
-		TileTexture->Source.UnlockMip(0);
+		WorldMiniMap->MiniMapTexture->GetPartial<FTextureBuildData>().Source.UnlockMip(0);
+		TileTexture->GetPartial<FTextureBuildData>().Source.UnlockMip(0);
 	}
 
 	return true;
@@ -201,13 +202,13 @@ bool UWorldPartitionMiniMapBuilder::PostRun(UWorld* World, FPackageSourceControl
 			const FString DirectoryPath = FPaths::ConvertRelativePathToFull(FPaths::ProjectIntermediateDir() + TEXT("Minimap"));
 			FString MinimapDebugImagePath = DirectoryPath / World->GetName() + "-Minimap.bmp";
 
-			const void* MiniMapSourcePtr = WorldMiniMap->MiniMapTexture->Source.LockMipReadOnly(0);
-			FFileHelper::CreateBitmap(*MinimapDebugImagePath, WorldMiniMap->MiniMapTexture->Source.GetSizeX(), WorldMiniMap->MiniMapTexture->Source.GetSizeY(), (const FColor*)MiniMapSourcePtr);
-			WorldMiniMap->MiniMapTexture->Source.UnlockMip(0);
+			const void* MiniMapSourcePtr = WorldMiniMap->MiniMapTexture->GetPartial<FTextureBuildData>().Source.LockMipReadOnly(0);
+			FFileHelper::CreateBitmap(*MinimapDebugImagePath, WorldMiniMap->MiniMapTexture->GetPartial<FTextureBuildData>().Source.GetSizeX(), WorldMiniMap->MiniMapTexture->GetPartial<FTextureBuildData>().Source.GetSizeY(), (const FColor*)MiniMapSourcePtr);
+			WorldMiniMap->MiniMapTexture->GetPartial<FTextureBuildData>().Source.UnlockMip(0);
 		}
 
-		WorldMiniMap->MiniMapTexture->PowerOfTwoMode = ETexturePowerOfTwoSetting::PadToPowerOfTwo;	// Required for VTs
-		WorldMiniMap->MiniMapTexture->AdjustMinAlpha = 1.f;
+		WorldMiniMap->MiniMapTexture->GetPartial<FTextureBuildData>().PowerOfTwoMode = ETexturePowerOfTwoSetting::PadToPowerOfTwo;	// Required for VTs
+		WorldMiniMap->MiniMapTexture->GetPartial<FTextureBuildData>().AdjustMinAlpha = 1.f;
 		WorldMiniMap->MiniMapTexture->LODGroup = TEXTUREGROUP_UI;
 		WorldMiniMap->MiniMapTexture->VirtualTextureStreaming = true;
 		//WorldMiniMap->MiniMapTexture->UpdateResource(); // @@?? <- UpdateResource before PostEditChange looks wrong
@@ -231,8 +232,8 @@ bool UWorldPartitionMiniMapBuilder::PostRun(UWorld* World, FPackageSourceControl
 	{
 		constexpr int32 NonVTMaxDimension = 2048;
 
-		const int32 SrcSizeX = static_cast<int32>(WorldMiniMap->MiniMapTexture->Source.GetSizeX());
-		const int32 SrcSizeY = static_cast<int32>(WorldMiniMap->MiniMapTexture->Source.GetSizeY());
+		const int32 SrcSizeX = static_cast<int32>(WorldMiniMap->MiniMapTexture->GetPartial<FTextureBuildData>().Source.GetSizeX());
+		const int32 SrcSizeY = static_cast<int32>(WorldMiniMap->MiniMapTexture->GetPartial<FTextureBuildData>().Source.GetSizeY());
 		const int32 MaxSrcDimension = FMath::Max(SrcSizeX, SrcSizeY);
 
 		const double NonVTScale = (MaxSrcDimension > NonVTMaxDimension) ? ((double)NonVTMaxDimension / (double)MaxSrcDimension) : 1.0;
@@ -240,7 +241,7 @@ bool UWorldPartitionMiniMapBuilder::PostRun(UWorld* World, FPackageSourceControl
 		const int32 NonVTSizeY = FMath::Max(1, FMath::RoundToInt(SrcSizeY * NonVTScale));
 
 		FImage SrcImage;
-		const bool bGotSrcImage = WorldMiniMap->MiniMapTexture->Source.GetMipImage(SrcImage, 0);
+		const bool bGotSrcImage = WorldMiniMap->MiniMapTexture->GetPartial<FTextureBuildData>().Source.GetMipImage(SrcImage, 0);
 		check(bGotSrcImage);
 
 		FImage NonVTImage;
@@ -249,11 +250,11 @@ bool UWorldPartitionMiniMapBuilder::PostRun(UWorld* World, FPackageSourceControl
 		TStrongObjectPtr<UTextureFactory> Factory(NewObject<UTextureFactory>());
 		WorldMiniMap->MiniMapNonVTTexture = Factory->CreateTexture2D(WorldMiniMap, TEXT("MinimapNonVTTexture"), RF_TextExportTransient);
 		WorldMiniMap->MiniMapNonVTTexture->PreEditChange(nullptr);
-		WorldMiniMap->MiniMapNonVTTexture->Source.Init(NonVTImage);
-		WorldMiniMap->MiniMapNonVTTexture->PowerOfTwoMode = ETexturePowerOfTwoSetting::PadToPowerOfTwo;
-		WorldMiniMap->MiniMapNonVTTexture->AdjustMinAlpha = 1.f;
+		WorldMiniMap->MiniMapNonVTTexture->GetPartial<FTextureBuildData>().Source.Init(NonVTImage);
+		WorldMiniMap->MiniMapNonVTTexture->GetPartial<FTextureBuildData>().PowerOfTwoMode = ETexturePowerOfTwoSetting::PadToPowerOfTwo;
+		WorldMiniMap->MiniMapNonVTTexture->GetPartial<FTextureBuildData>().AdjustMinAlpha = 1.f;
 		WorldMiniMap->MiniMapNonVTTexture->LODGroup = TEXTUREGROUP_UI;
-		WorldMiniMap->MiniMapNonVTTexture->MipGenSettings = TMGS_SimpleAverage;
+		WorldMiniMap->MiniMapNonVTTexture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_SimpleAverage;
 		WorldMiniMap->MiniMapNonVTTexture->VirtualTextureStreaming = false;
 		WorldMiniMap->MiniMapNonVTTexture->PostEditChange();
 

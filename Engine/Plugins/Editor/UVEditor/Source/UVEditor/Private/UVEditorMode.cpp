@@ -64,6 +64,7 @@
 #include "UObject/ObjectSaveContext.h"
 #include "Materials/Material.h"
 #include "UVEditorUXPropertySets.h"
+#include "RenderCooker/TextureBuildData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UVEditorMode)
 
@@ -276,12 +277,12 @@ void UUVEditorUDIMProperties::InitializeAssets(const TArray<TObjectPtr<UUVEditor
 void UUVEditorUDIMProperties::UpdateActiveUDIMsFromTexture()
 {
 	ActiveUDIMs.Empty();
-	if (UDIMSourceTexture && UDIMSourceTexture->IsCurrentlyVirtualTextured() && UDIMSourceTexture->Source.GetNumBlocks() > 1)
+	if (UDIMSourceTexture && UDIMSourceTexture->IsCurrentlyVirtualTextured() && UDIMSourceTexture->GetPartial<FTextureBuildData>().Source.GetNumBlocks() > 1)
 	{
-		for (int32 Block = 0; Block < UDIMSourceTexture->Source.GetNumBlocks(); ++Block)
+		for (int32 Block = 0; Block < UDIMSourceTexture->GetPartial<FTextureBuildData>().Source.GetNumBlocks(); ++Block)
 		{
 			FTextureSourceBlock SourceBlock;
-			UDIMSourceTexture->Source.GetBlock(Block, SourceBlock);
+			UDIMSourceTexture->GetPartial<FTextureBuildData>().Source.GetBlock(Block, SourceBlock);
 
 			ActiveUDIMs.Add(FUDIMSpecifier({ UE::TextureUtilitiesCommon::GetUDIMIndex(SourceBlock.BlockX, SourceBlock.BlockY),
 				                             SourceBlock.BlockX, SourceBlock.BlockY, FMath::Min(SourceBlock.SizeX, SourceBlock.SizeY) }));

@@ -8,6 +8,10 @@
 #include "Engine/Texture.h"
 #include "TextureResource.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 void UCineCameraRigRailHelpers::CreateOrUpdateSplineHeatmapTexture(UTexture2D*& Texture, const TArray<float>& DataValues, const float LowValue, const float MidValue, const float HighValue)
 {
 #if WITH_EDITOR
@@ -31,7 +35,7 @@ void UCineCameraRigRailHelpers::CreateOrUpdateSplineHeatmapTexture(UTexture2D*& 
 		Texture = UTexture2D::CreateTransient(Width, Height, EPixelFormat::PF_B8G8R8A8);
 		Texture->SRGB = false;
 		Texture->Filter = TextureFilter::TF_Bilinear;
-		Texture->MipGenSettings = TextureMipGenSettings::TMGS_NoMipmaps;
+		Texture->GetPartial<FTextureBuildData>().MipGenSettings = TextureMipGenSettings::TMGS_NoMipmaps;
 		Texture->CompressionSettings = TextureCompressionSettings::TC_VectorDisplacementmap;
 		Texture->UpdateResource();
 	}

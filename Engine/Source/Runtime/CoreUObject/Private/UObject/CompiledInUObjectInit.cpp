@@ -405,6 +405,11 @@ void FCompiledInObjectRegistry::AddAndHashObjects()
 			// Partial fields are not in their class's lists until ConstructUClassPartials runs, so link them separately
 			for (UE::CoreUObject::Private::FPartialClass* Partial : Reg.Objects.Partials)
 			{
+				// Partials compiled out of this configuration (e.g. editor-only) are null
+				if (!Partial)
+				{
+					continue;
+				}
 				// The class of the partial can be in another module
 				Linker.LinkCompiledInObjectPointer(Partial->Class);
 				for (FField* Prop = Partial->FirstProperty; Prop; Prop = Prop->Next)
@@ -432,6 +437,10 @@ void FCompiledInObjectRegistry::AddAndHashObjects()
 			{
 				for (UE::CoreUObject::Private::FPartialClass* Partial : Generated.Objects.Partials)
 				{
+					if (!Partial)
+					{
+						continue;
+					}
 					UClass* PartialClass = Partial->Class;
 					// A class added by an earlier module load keeps its layout, LinkToClass reports the late partial
 					if (!PartialClass->Partials && PartialClass->HasAnyFlags(RF_NeedInitialization))

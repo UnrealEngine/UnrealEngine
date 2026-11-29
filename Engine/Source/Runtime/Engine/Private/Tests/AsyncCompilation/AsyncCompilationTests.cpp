@@ -5,6 +5,9 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
 #include "AssetCompilingManager.h"
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
 #include "AsyncCompilationHelpers.h"
 #include "AutoRTFM.h"
 #include "Engine/StaticMesh.h"
@@ -129,11 +132,11 @@ public:
 		constexpr int32 Size = 64;
 
 		UTexture2D* Texture = NewObject<UTexture2D>(GetTransientPackage());
-		Texture->Source.Init2DWithMipChain(Size, Size, ETextureSourceFormat::TSF_BGRA8);
-		if (uint8* MipData = Texture->Source.LockMip(0))
+		Texture->GetPartial<FTextureBuildData>().Source.Init2DWithMipChain(Size, Size, ETextureSourceFormat::TSF_BGRA8);
+		if (uint8* MipData = Texture->GetPartial<FTextureBuildData>().Source.LockMip(0))
 		{
 			FMemory::Memset(MipData, static_cast<uint8>(0x40 + Index), Size * Size * 4);
-			Texture->Source.UnlockMip(0);
+			Texture->GetPartial<FTextureBuildData>().Source.UnlockMip(0);
 		}
 		return Texture;
 	}

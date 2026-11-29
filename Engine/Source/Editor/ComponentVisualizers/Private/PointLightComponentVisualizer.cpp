@@ -21,6 +21,7 @@
 #include "Templates/Casts.h"
 #include "Templates/Function.h"
 #include "UObject/ObjectPtr.h"
+#include "RenderCooker/TextureBuildData.h"
 
 
 
@@ -267,7 +268,7 @@ bool FTextureLightProfileVisualizer::UpdateIntensitiesCache(UTextureLightProfile
 	using namespace TextureLightProfileVisualizerImpl;
 
 	// Only RGBA16F is supported for IES light profiles
-	if ( !TextureLightProfile || ! TextureLightProfile->Source.IsValid() || TextureLightProfile->Source.GetFormat() != TSF_RGBA16F )
+	if ( !TextureLightProfile || ! TextureLightProfile->GetPartial<FTextureBuildData>().Source.IsValid() || TextureLightProfile->GetPartial<FTextureBuildData>().Source.GetFormat() != TSF_RGBA16F )
 	{
 		CachedLightProfile = nullptr;
 		IntensitiesCache.Empty();
@@ -289,9 +290,9 @@ bool FTextureLightProfileVisualizer::UpdateIntensitiesCache(UTextureLightProfile
 	const FVector StartPos = LightTM.GetTranslation();
 
 	TArray64< uint8 > MipData;
-	verify( TextureLightProfile->Source.GetMipData( MipData, 0 ) );
+	verify( TextureLightProfile->GetPartial<FTextureBuildData>().Source.GetMipData( MipData, 0 ) );
 
-	FTextureLightProfileData TextureLightProfileData{ MipData, (int32)TextureLightProfile->Source.GetSizeX(), (int32)TextureLightProfile->Source.GetSizeY(), (int32)TextureLightProfile->Source.GetBytesPerPixel() };
+	FTextureLightProfileData TextureLightProfileData{ MipData, (int32)TextureLightProfile->GetPartial<FTextureBuildData>().Source.GetSizeX(), (int32)TextureLightProfile->GetPartial<FTextureBuildData>().Source.GetSizeY(), (int32)TextureLightProfile->GetPartial<FTextureBuildData>().Source.GetBytesPerPixel() };
 
 	int32 NumIntensities = ( FPolarCoordinates::MaxAltitude / FPolarSampler::Step ) * ( FPolarCoordinates::MaxAzimuth / FPolarSampler::Step );
 

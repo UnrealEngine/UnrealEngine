@@ -18,6 +18,7 @@
 #include "UObject/StrongObjectPtr.h"
 
 #include <limits>
+#include "RenderCooker/TextureBuildData.h"
 #endif
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
@@ -165,7 +166,7 @@ bool FMetaHumanHiddenGeometryInvalidMapsTest::RunTest(const FString& InParams)
 
 	FImage Image(1, 1, ERawImageFormat::G8, EGammaSpace::Linear);
 	Image.AsG8()[0] = 0;
-	Texture->Source.Init(Image);
+	Texture->GetPartial<FTextureBuildData>().Source.Init(Image);
 
 	const float NaN = std::numeric_limits<float>::quiet_NaN();
 	const float Infinity = std::numeric_limits<float>::infinity();
@@ -235,7 +236,7 @@ bool FMetaHumanHiddenGeometryPreflightTest::RunTest(const FString& InParams)
 	TStrongObjectPtr<UTexture2D> Texture(NewObject<UTexture2D>());
 	FImage Image(1, 1, ERawImageFormat::G8, EGammaSpace::Linear);
 	Image.AsG8()[0] = 0;
-	Texture->Source.Init(Image);
+	Texture->GetPartial<FTextureBuildData>().Source.Init(Image);
 	TArray<FHiddenFaceMapTexture> Maps;
 	Maps.AddDefaulted_GetRef().Texture = Texture.Get();
 	Mesh->AddLODInfo();

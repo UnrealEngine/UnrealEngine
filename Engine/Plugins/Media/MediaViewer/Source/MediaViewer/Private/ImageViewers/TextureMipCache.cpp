@@ -4,6 +4,10 @@
 
 #include "Engine/Texture.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 namespace UE::MediaViewer::Private
 {
 
@@ -14,14 +18,14 @@ FTextureMipCache::FTextureMipCache()
 
 FTextureMipCache::FTextureMipCache(TNotNull<UTexture*> InTexture)
 {
-	if (!InTexture->Source.IsValid())
+	if (!InTexture->GetPartial<FTextureBuildData>().Source.IsValid())
 	{
 		Invalidate();
 		return;
 	}
 
 	TextureWeak = InTexture;
-	Mips.SetNumZeroed(InTexture->Source.GetNumMips());
+	Mips.SetNumZeroed(InTexture->GetPartial<FTextureBuildData>().Source.GetNumMips());
 }
 
 const FImage* FTextureMipCache::GetMipImage(int32 InMipLevel) const
@@ -54,7 +58,7 @@ void FTextureMipCache::Invalidate()
 		return;
 	}
 
-	Mips.SetNumZeroed(Texture->Source.GetNumMips());
+	Mips.SetNumZeroed(Texture->GetPartial<FTextureBuildData>().Source.GetNumMips());
 }
 
 void FTextureMipCache::CreateMipImage(int32 InMipLevel)
@@ -67,7 +71,7 @@ void FTextureMipCache::CreateMipImage(int32 InMipLevel)
 		return;
 	}
 
-	Mips[InMipLevel].State = Texture->Source.GetMipImage(Mips[InMipLevel].Image, InMipLevel)
+	Mips[InMipLevel].State = Texture->GetPartial<FTextureBuildData>().Source.GetMipImage(Mips[InMipLevel].Image, InMipLevel)
 		? EMipState::Cached
 		: EMipState::Failed;	
 }

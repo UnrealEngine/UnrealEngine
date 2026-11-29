@@ -23,6 +23,10 @@
 #include "StaticMeshEditorSubsystem.h"
 #include "UObject/UObjectIterator.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 DEFINE_LOG_CATEGORY(LogDataprep);
 
 #define LOCTEXT_NAMESPACE "DataprepOperationsLibrary"
@@ -747,7 +751,7 @@ void UDataprepOperationsLibrary::SetCollisionComplexity(const TArray<UObject*>& 
 
 void UDataprepOperationsLibrary::ResizeTextures(const TArray<UTexture2D*>& InTextures, int32 InMaxSize)
 {
-	static const FName MaxTextureSizeName = GET_MEMBER_NAME_CHECKED(UTexture, MaxTextureSize);
+	static const FName MaxTextureSizeName = GET_MEMBER_NAME_CHECKED(FTextureBuildData, MaxTextureSize);
 	FProperty* MaxTextureSizeProperty = FindFProperty<FProperty>( UTexture::StaticClass(), MaxTextureSizeName );
 	FPropertyChangedEvent PropertyChangedEvent(MaxTextureSizeProperty);
 
@@ -760,9 +764,9 @@ void UDataprepOperationsLibrary::ResizeTextures(const TArray<UTexture2D*>& InTex
 		if (!FMath::IsPowerOfTwo(TextureWidth) || !FMath::IsPowerOfTwo(TextureHeight))
 		{
 			// Need to specify power of two mode for non-pot textures
-			Texture->PowerOfTwoMode = ETexturePowerOfTwoSetting::PadToPowerOfTwo;
+			Texture->GetPartial<FTextureBuildData>().PowerOfTwoMode = ETexturePowerOfTwoSetting::PadToPowerOfTwo;
 		}
-		Texture->MaxTextureSize = InMaxSize;
+		Texture->GetPartial<FTextureBuildData>().MaxTextureSize = InMaxSize;
 		Texture->PostEditChangeProperty(PropertyChangedEvent);
 	}
 }

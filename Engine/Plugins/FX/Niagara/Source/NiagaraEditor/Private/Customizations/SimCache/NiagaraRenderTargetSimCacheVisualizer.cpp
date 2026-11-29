@@ -20,6 +20,7 @@
 #include "SEnumCombo.h"
 #include "SEditorViewport.h"
 #include "TextureResource.h"
+#include "RenderCooker/TextureBuildData.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraRenderTargetSimCacheVisualizer"
 
@@ -83,7 +84,7 @@ public:
 		if (Texture == nullptr || Texture->GetSizeX() != TextureSize.X || Texture->GetSizeY() != TextureSize.Y || Texture->GetPixelFormat() != TextureFormat )
 		{
 			Texture.Reset(UTexture2D::CreateTransient(TextureSize.X, TextureSize.Y, TextureFormat));
-			Texture->MipGenSettings = TMGS_NoMipmaps;
+			Texture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
 			Texture->UpdateResource();
 		}
 

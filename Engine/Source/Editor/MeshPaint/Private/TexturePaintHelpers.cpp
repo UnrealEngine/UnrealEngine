@@ -19,6 +19,7 @@
 #include "CanvasItem.h"
 #include "MeshPaintTypes.h"
 #include "PixelFormat.h"
+#include "RenderCooker/TextureBuildData.h"
 
 void TexturePaintHelpers::CopyTextureToRenderTargetTexture(UTexture* SourceTexture, UTextureRenderTarget2D* RenderTargetTexture, ERHIFeatureLevel::Type FeatureLevel)
 {
@@ -333,15 +334,15 @@ EPixelFormat TexturePaintHelpers::GetTempUncompressedTexturePixelFormat()
 
 UTexture2D* TexturePaintHelpers::CreateTempUncompressedTexture(UTexture2D* SourceTexture)
 {
-	check(SourceTexture->Source.IsValid());
+	check(SourceTexture->GetPartial<FTextureBuildData>().Source.IsValid());
 
 	// Decompress PNG image
 	TArray64<uint8> RawData;
-	SourceTexture->Source.GetMipData(RawData, 0);
+	SourceTexture->GetPartial<FTextureBuildData>().Source.GetMipData(RawData, 0);
 
 	// We are using the source art so grab the original width/height
-	const int32 Width = SourceTexture->Source.GetSizeX();
-	const int32 Height = SourceTexture->Source.GetSizeY();
+	const int32 Width = SourceTexture->GetPartial<FTextureBuildData>().Source.GetSizeX();
+	const int32 Height = SourceTexture->GetPartial<FTextureBuildData>().Source.GetSizeY();
 	const bool bUseSRGB = SourceTexture->SRGB;
 
 	check(Width > 0 && Height > 0 && RawData.Num() > 0);
@@ -368,8 +369,8 @@ UTexture2D* TexturePaintHelpers::CreateTempUncompressedTexture(UTexture2D* Sourc
 
 	// Set options
 	NewTexture2D->SRGB = bUseSRGB;
-	NewTexture2D->CompressionNone = true;
-	NewTexture2D->MipGenSettings = TMGS_NoMipmaps;
+	NewTexture2D->GetPartial<FTextureBuildData>().CompressionNone = true;
+	NewTexture2D->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
 	NewTexture2D->CompressionSettings = TC_Default;
 
 	// Update the remote texture data
@@ -382,7 +383,7 @@ void TexturePaintHelpers::SetupInitialRenderTargetData(UTexture2D* InTextureSour
 	check(InTextureSource != nullptr);
 	check(InRenderTarget != nullptr);
 
-	if (InTextureSource->Source.IsValid())
+	if (InTextureSource->GetPartial<FTextureBuildData>().Source.IsValid())
 	{
 		// Great, we have source data!  We'll use that as our image source.
 

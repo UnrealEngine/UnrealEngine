@@ -28,6 +28,10 @@
 #include "Widgets/SMediaSourceOverlay.h"
 #include "Widgets/Text/STextBlock.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MediaSourceImageViewer)
 
 #define LOCTEXT_NAMESPACE "MediaSourceImageViewer"
@@ -353,7 +357,7 @@ FMediaSourceImageViewer::FMediaSourceImageViewer(const FGuid& InId, TNotNull<UMe
 
 			if (UMediaTexture* MediaTexture = Player->GetMediaTexture())
 			{
-				MediaTexture->MipGenSettings = TextureMipGenSettings::TMGS_Unfiltered;
+				MediaTexture->GetPartial<FTextureBuildData>().MipGenSettings = TextureMipGenSettings::TMGS_Unfiltered;
 
 				ImageInfo.Size.X = MediaTexture->GetSurfaceWidth();
 				ImageInfo.Size.Y = MediaTexture->GetSurfaceHeight();
@@ -693,7 +697,7 @@ void FMediaSourceImageViewer::PaintImage(FMediaImageSlatePaintParams& InPaintPar
 			ImageInfo.Size.X = MediaTexture->GetSurfaceWidth();
 			ImageInfo.Size.Y = MediaTexture->GetSurfaceHeight();
 
-			MediaTexture->MipGenSettings = MediaSourceSettings.MipGenType;
+			MediaTexture->GetPartial<FTextureBuildData>().MipGenSettings = MediaSourceSettings.MipGenType;
 		}
 	}
 

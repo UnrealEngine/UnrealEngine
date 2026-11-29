@@ -13,6 +13,10 @@
 #include "VirtualTexturing.h"
 #include "VT/VirtualTextureBuildSettings.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MeshPaintVirtualTexture)
 
 static TAutoConsoleVariable<bool> CVarMeshPaintVirtualTextureSupport(
@@ -294,10 +298,10 @@ UMeshPaintVirtualTexture::UMeshPaintVirtualTexture(const FObjectInitializer& Obj
 	AddressY = TA_Clamp;
 
 #if WITH_EDITORONLY_DATA
-	CompressionNone = !MeshPaintVirtualTexture::UseCompressedTextureFormat();
+	GetPartial<FTextureBuildData>().CompressionNone = !MeshPaintVirtualTexture::UseCompressedTextureFormat();
 
 	// Force alpha channel so that we the platform format is consistent for all content.
-	CompressionForceAlpha = true;
+	GetPartial<FTextureBuildData>().CompressionForceAlpha = true;
 #endif
 }
 

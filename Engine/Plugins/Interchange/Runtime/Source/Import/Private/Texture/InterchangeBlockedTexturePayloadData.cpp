@@ -3,6 +3,7 @@
 #include "Texture/InterchangeBlockedTexturePayloadData.h"
 
 #include "Async/ParallelFor.h"
+#include "ImageCoreUtils.h"
 
 namespace UE::Interchange
 {
@@ -15,7 +16,7 @@ namespace UE::Interchange
 			int64 Height = Block.SizeY;
 			for (int32 CurrentMip = 0; CurrentMip < Block.NumMips; ++CurrentMip)
 			{
-				Size += Width * Height * FTextureSource::GetBytesPerPixel(Format) * Block.NumSlices;
+				Size += Width * Height * ERawImageFormat::GetBytesPerPixel(FImageCoreUtils::ConvertToRawImageFormat(Format)) * Block.NumSlices;
 				Width  = FMath::Max(Width>>1,1);
 				Height = FMath::Max(Height>>1,1);
 			}

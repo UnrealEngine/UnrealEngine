@@ -21,6 +21,7 @@
 #include "RenderUtils.h"
 #include "Misc/MessageDialog.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "RenderCooker/TextureBuildData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LandscapeEditorObject)
 
@@ -525,11 +526,11 @@ bool ULandscapeEditorObject::LoadAlphaTextureSourceData(UTexture2D* InTexture, T
 {
 	check(InTexture != nullptr);
 
-	if (InTexture && InTexture->Source.IsValid() 
+	if (InTexture && InTexture->GetPartial<FTextureBuildData>().Source.IsValid() 
 		&& !CVarLandscapeSimulateAlphaBrushTextureLoadFailure.GetValueOnGameThread()) // For debug purposes, we can also simulate a loading failure for the alpha brush texture
 	{
 		FImage SourceImage;
-		if (InTexture->Source.GetMipImage(SourceImage, 0) && (SourceImage.Format != ERawImageFormat::Invalid))
+		if (InTexture->GetPartial<FTextureBuildData>().Source.GetMipImage(SourceImage, 0) && (SourceImage.Format != ERawImageFormat::Invalid))
 		{
 			OutSourceDataSizeX = SourceImage.SizeX;
 			OutSourceDataSizeY = SourceImage.SizeY;

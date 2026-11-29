@@ -9,6 +9,10 @@
 #include "ImageUtils.h"
 #include "Async/ParallelFor.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #if WITH_EDITOR
 
 namespace UnrealToMutableImageConversion_Internal
@@ -25,9 +29,9 @@ EUnrealToMutableConversionError ApplyCompositeTexture(
         const ECompositeTextureMode CompositeTextureMode,
         const float CompositePower)
 {
-    const int32 SizeX = CompositeTexture->Source.GetSizeX();
-    const int32 SizeY = CompositeTexture->Source.GetSizeY();
-    const ETextureSourceFormat SourceFormat = CompositeTexture->Source.GetFormat();
+    const int32 SizeX = CompositeTexture->GetPartial<FTextureBuildData>().Source.GetSizeX();
+    const int32 SizeY = CompositeTexture->GetPartial<FTextureBuildData>().Source.GetSizeY();
+    const ETextureSourceFormat SourceFormat = CompositeTexture->GetPartial<FTextureBuildData>().Source.GetFormat();
 
     const ERawImageFormat::Type RawFormat = ConvertFormatSourceToRaw(SourceFormat);
 
@@ -38,7 +42,7 @@ EUnrealToMutableConversionError ApplyCompositeTexture(
 
     FImage CompositeImage(SizeX, SizeY, 1, RawFormat, EGammaSpace::Linear);
     
-    if(!CompositeTexture->Source.GetMipData(CompositeImage.RawData, 0))
+    if(!CompositeTexture->GetPartial<FTextureBuildData>().Source.GetMipData(CompositeImage.RawData, 0))
     {
         return EUnrealToMutableConversionError::Unknown;
     }
@@ -175,12 +179,12 @@ void BlurNormalForComposite(FImageView& Image)
 
 FMutableSourceTextureData::FMutableSourceTextureData(const UTexture2D& Texture)
 {
-	Source = Texture.Source.CopyTornOff();
-	bFlipGreenChannel = Texture.bFlipGreenChannel;
-	bHasAlphaChannel = Texture.AdjustMinAlpha != Texture.AdjustMaxAlpha &&
+	Source = Texture.GetPartial<FTextureBuildData>().Source.CopyTornOff();
+	bFlipGreenChannel = Texture.GetPartial<FTextureBuildData>().bFlipGreenChannel;
+	bHasAlphaChannel = Texture.GetPartial<FTextureBuildData>().AdjustMinAlpha != Texture.GetPartial<FTextureBuildData>().AdjustMaxAlpha &&
 		Texture.CompressionSettings != TC_Normalmap &&
-		!Texture.CompressionNoAlpha;
-	bCompressionForceAlpha = Texture.CompressionForceAlpha;
+		!Texture.GetPartial<FTextureBuildData>().CompressionNoAlpha;
+	bCompressionForceAlpha = Texture.GetPartial<FTextureBuildData>().CompressionForceAlpha;
 	bIsNormalComposite = false; // TODO?
 }
 

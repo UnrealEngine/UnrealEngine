@@ -9,6 +9,10 @@
 #include "Components/SpotLightComponent.h"
 
 #if WITH_EDITORONLY_DATA
+#include "TextureImportData.h"
+#endif
+
+#if WITH_EDITORONLY_DATA
 #include "InterchangeAssetImportData.h"
 #include "InterchangeTextureLightProfileFactoryNode.h"
 #endif
@@ -67,9 +71,9 @@ FGLTFJsonLightIES* FGLTFLightIESConverter::Convert(const ULightComponent* LightC
 
 	LightIES->Name = TextureLightProfile->GetName();
 
-	if (TextureLightProfile->AssetImportData)
+	if (TextureLightProfile->GetPartial<FTextureImportData>().AssetImportData)
 	{
-		UInterchangeAssetImportData* InterchangeAssetImportData = Cast<UInterchangeAssetImportData>(TextureLightProfile->AssetImportData.Get());
+		UInterchangeAssetImportData* InterchangeAssetImportData = Cast<UInterchangeAssetImportData>(TextureLightProfile->GetPartial<FTextureImportData>().AssetImportData.Get());
 		if (UInterchangeTextureLightProfileFactoryNode* LightProfileFactoryNode = Cast<UInterchangeTextureLightProfileFactoryNode>(InterchangeAssetImportData->GetNodeContainer()->GetFactoryNode(InterchangeAssetImportData->NodeUniqueID)))
 		{
 			const TSharedPtr<FGLTFMemoryArchive> IESFileContent = MakeShared<FGLTFMemoryArchive>();

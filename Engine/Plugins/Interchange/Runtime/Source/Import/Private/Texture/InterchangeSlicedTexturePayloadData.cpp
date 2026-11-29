@@ -4,6 +4,7 @@
 
 #include "Math/GuardedInt.h"
 #include "CoreMinimal.h"
+#include "ImageCoreUtils.h"
 
 void UE::Interchange::FImportSlicedImage::Init(int32 InSizeX, int32 InSizeY, int32 InNumSlice, int32 InNumMips, ETextureSourceFormat InFormat, bool InSRGB)
 {
@@ -48,7 +49,7 @@ uint8* UE::Interchange::FImportSlicedImage::GetMipData(int32 InMipIndex, int32 I
 
 int64 UE::Interchange::FImportSlicedImage::GetMipSize(int32 InMipIndex) const
 {
-	const int64 BytesPerPixel = FTextureSource::GetBytesPerPixel(Format);
+	const int64 BytesPerPixel = ERawImageFormat::GetBytesPerPixel(FImageCoreUtils::ConvertToRawImageFormat(Format));
 
 	int32 MipSizeX = FMath::Max<int32>(SizeX >> InMipIndex, 1);
 	int32 MipSizeY = FMath::Max<int32>(SizeY >> InMipIndex, 1);

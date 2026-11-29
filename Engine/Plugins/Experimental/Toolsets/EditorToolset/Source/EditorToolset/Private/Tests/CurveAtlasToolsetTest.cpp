@@ -10,6 +10,10 @@
 #include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #if WITH_DEV_AUTOMATION_TESTS
 
 namespace CurveAtlasToolsetTest
@@ -122,7 +126,7 @@ namespace CurveAtlasToolsetTest
 		static FLinearColor ReadAtlasPixel(UCurveLinearColorAtlas* Atlas, int32 Row, int32 Column)
 		{
 			TArray64<uint8> MipData;
-			if (!Atlas || !Atlas->Source.GetMipData(MipData, 0))
+			if (!Atlas || !Atlas->GetPartial<FTextureBuildData>().Source.GetMipData(MipData, 0))
 			{
 				return FLinearColor::Black;
 			}
@@ -302,8 +306,8 @@ void FCurveAtlasToolsetSpec::Define()
 			UCurveAtlasToolset::AddGradient(Atlas, Sandbox.CreateRamp());
 			UCurveAtlasToolset::AddGradient(Atlas, Sandbox.CreateRamp());
 
-			TestEqual(TEXT("Texture width is the atlas texture size"), (int32)Atlas->Source.GetSizeX(), 32);
-			TestEqual(TEXT("Texture height is the gradient count"), (int32)Atlas->Source.GetSizeY(), 2);
+			TestEqual(TEXT("Texture width is the atlas texture size"), (int32)Atlas->GetPartial<FTextureBuildData>().Source.GetSizeX(), 32);
+			TestEqual(TEXT("Texture height is the gradient count"), (int32)Atlas->GetPartial<FTextureBuildData>().Source.GetSizeY(), 2);
 		});
 
 		It(TEXT("removes a gradient and shifts later rows up"), [this]()
@@ -333,7 +337,7 @@ void FCurveAtlasToolsetSpec::Define()
 			UCurveAtlasToolset::RemoveGradient(Atlas, Only);
 
 			TestEqual(TEXT("No rows remain"), UCurveAtlasToolset::GetGradients(Atlas).Num(), 0);
-			TestEqual(TEXT("Texture keeps a single placeholder row"), (int32)Atlas->Source.GetSizeY(), 1);
+			TestEqual(TEXT("Texture keeps a single placeholder row"), (int32)Atlas->GetPartial<FTextureBuildData>().Source.GetSizeY(), 1);
 		});
 
 		It(TEXT("reorders gradients"), [this]()
@@ -367,7 +371,7 @@ void FCurveAtlasToolsetSpec::Define()
 
 			TestTrue(TEXT("Clearing does not raise"), Error.IsEmpty());
 			TestEqual(TEXT("No rows remain"), UCurveAtlasToolset::GetGradients(Atlas).Num(), 0);
-			TestEqual(TEXT("Texture collapses to a single row"), (int32)Atlas->Source.GetSizeY(), 1);
+			TestEqual(TEXT("Texture collapses to a single row"), (int32)Atlas->GetPartial<FTextureBuildData>().Source.GetSizeY(), 1);
 		});
 
 		It(TEXT("SetGradients raises on a null entry"), [this]()

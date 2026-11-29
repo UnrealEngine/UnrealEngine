@@ -18,6 +18,10 @@
 #include "Modules/ModuleManager.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraSpriteRendererProperties)
 
 #if WITH_EDITORONLY_DATA
@@ -799,7 +803,7 @@ void UNiagaraSpriteRendererProperties::CacheDerivedData()
 		{
 			const FIntVector2 DerivedSubImageSize = bCutoutIgnoreSubUV ? FIntVector2(1, 1) : FIntVector2((int32)SubImageSize.X, (int32)SubImageSize.Y);
 
-			const FString KeyString = FSubUVDerivedData::GetDDCKeyString(CutoutTexture->Source.GetId(), DerivedSubImageSize.X, DerivedSubImageSize.Y, (int32)BoundingMode, AlphaThreshold, (int32)OpacitySourceMode);
+			const FString KeyString = FSubUVDerivedData::GetDDCKeyString(CutoutTexture->GetPartial<FTextureBuildData>().Source.GetId(), DerivedSubImageSize.X, DerivedSubImageSize.Y, (int32)BoundingMode, AlphaThreshold, (int32)OpacitySourceMode);
 			const UE::FSharedString Name(GetPathName());
 			bool bHit = false;
 

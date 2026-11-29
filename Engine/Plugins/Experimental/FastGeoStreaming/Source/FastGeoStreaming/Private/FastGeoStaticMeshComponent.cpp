@@ -20,6 +20,10 @@
 #include "StaticMeshSceneProxy.h"
 #include "VT/MeshPaintVirtualTexture.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #if WITH_EDITOR
 #include "ObjectCacheEventSink.h"
 #include "WorldPartition/HLOD/HLODActor.h"
@@ -325,10 +329,10 @@ void FFastGeoStaticMeshComponentBase::InitializeSceneProxyDescFromComponent(UAct
 		{
 			// Original texture is owned by component, so fork here.
 			FImage Image;
-			if (Texture->Source.GetMipImage(Image, 0))
+			if (Texture->GetPartial<FTextureBuildData>().Source.GetMipImage(Image, 0))
 			{
 				UMeshPaintVirtualTexture* NewTexture = NewObject<UMeshPaintVirtualTexture>(GetOwnerContainer());
-				NewTexture->Source.Init(Image);
+				NewTexture->GetPartial<FTextureBuildData>().Source.Init(Image);
 				NewTexture->UpdateResource();
 
 				SceneProxyDesc.MeshPaintTexture = NewTexture;

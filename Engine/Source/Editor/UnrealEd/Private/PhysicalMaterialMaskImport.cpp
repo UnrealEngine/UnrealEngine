@@ -46,6 +46,8 @@
 #include "Engine/Texture.h"
 #include "Factories/TextureFactory.h"
 #include "ScopedTransaction.h"
+#include "RenderCooker/TextureBuildData.h"
+#include "TextureImportData.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogPhysicalMaterialMaskImport, Log, All);
 
@@ -180,11 +182,11 @@ UTexture* FPhysicalMaterialMaskImport::ImportMaskTextureFile(UPhysicalMaterialMa
 		{
 			Texture->PreEditChange(nullptr);
 			Texture->SRGB = false;
-			Texture->CompressionNone = true;
+			Texture->GetPartial<FTextureBuildData>().CompressionNone = true;
 			Texture->CompressionSettings = TC_Masks;
-			Texture->MipGenSettings = TMGS_NoMipmaps;
+			Texture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
 			Texture->Filter = TF_Nearest;
-			Texture->AssetImportData->Update(TextureFilename);
+			Texture->GetPartial<FTextureImportData>().AssetImportData->Update(TextureFilename);
 			Texture->PostEditChange();
 		}
 

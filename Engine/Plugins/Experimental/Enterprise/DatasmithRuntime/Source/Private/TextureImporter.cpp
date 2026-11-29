@@ -17,6 +17,14 @@
 #include "RHI.h"
 
 #if WITH_EDITORONLY_DATA
+#include "TextureImportData.h"
+#endif
+
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
+#if WITH_EDITORONLY_DATA
 #include "EditorFramework/AssetImportData.h"
 #endif
 
@@ -82,12 +90,12 @@ namespace DatasmithRuntime
 #if WITH_EDITORONLY_DATA
 		FAssetImportInfo Info;
 		Info.Insert(FAssetImportInfo::FSourceFile(TextureElement->GetFile()));
-		Texture2D->AssetImportData->SourceData = MoveTemp(Info);
+		Texture2D->GetPartial<FTextureImportData>().AssetImportData->SourceData = MoveTemp(Info);
 
 		const float RGBCurve = TextureElement->GetRGBCurve();
 		if (FMath::IsNearlyEqual(RGBCurve, 1.0f) == false && RGBCurve > 0.f)
 		{
-			Texture2D->AdjustRGBCurve = RGBCurve;
+			Texture2D->GetPartial<FTextureBuildData>().AdjustRGBCurve = RGBCurve;
 		}
 #endif
 
@@ -139,11 +147,11 @@ namespace DatasmithRuntime
 #if WITH_EDITORONLY_DATA
 		FAssetImportInfo Info;
 		Info.Insert(FAssetImportInfo::FSourceFile(TextureElement->GetFile()));
-		Texture->AssetImportData->SourceData = MoveTemp(Info);
+		Texture->GetPartial<FTextureImportData>().AssetImportData->SourceData = MoveTemp(Info);
 #endif
 
 #if WITH_EDITOR
-		Texture->Source.Init(
+		Texture->GetPartial<FTextureBuildData>().Source.Init(
 			TextureData.Width,
 			TextureData.Height,
 			/*NumSlices=*/ 1,
@@ -160,7 +168,7 @@ namespace DatasmithRuntime
 		Texture->AddressY = TA_Clamp;
 		Texture->CompressionSettings = TC_HDR;
 #if WITH_EDITORONLY_DATA
-		Texture->MipGenSettings = TMGS_NoMipmaps;
+		Texture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
 #endif
 		Texture->Brightness = TextureData.Brightness;
 		Texture->TextureMultiplier = TextureData.TextureMultiplier;

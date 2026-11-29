@@ -16,6 +16,10 @@
 #include "ImageCoreUtils.h"
 #include "RendererInterface.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TextureRenderTarget)
 
 /*-----------------------------------------------------------------------------
@@ -33,7 +37,7 @@ UTextureRenderTarget::UTextureRenderTarget(const FObjectInitializer& ObjectIniti
 	bCanCreateUAV = false;
 	bTargetArraySlicesIndependently = false;
 #if WITH_EDITORONLY_DATA
-	CompressionNone = true;
+	GetPartial<FTextureBuildData>().CompressionNone = true;
 #endif // #if WITH_EDITORONLY_DATA
 }
 
@@ -218,12 +222,12 @@ bool UTextureRenderTarget::UpdateTexture(UTexture* InTexture, EConstructTextureF
 	const int32 NumMips = 1; // There's only support for mip 0 ATM
 
 	bool bTextureChanging = false;
-	bTextureChanging |= InTexture->Source.GetSizeX() != SizeX;
-	bTextureChanging |= InTexture->Source.GetSizeY() != SizeY;
-	bTextureChanging |= InTexture->Source.GetVolumeSizeZ() != SizeZ;
+	bTextureChanging |= InTexture->GetPartial<FTextureBuildData>().Source.GetSizeX() != SizeX;
+	bTextureChanging |= InTexture->GetPartial<FTextureBuildData>().Source.GetSizeY() != SizeY;
+	bTextureChanging |= InTexture->GetPartial<FTextureBuildData>().Source.GetVolumeSizeZ() != SizeZ;
 	// Note : for FTextureSource, NumSlices means NumSurfaces (e.g. 6 * GetNumSlices() for a cube map array) : 
-	bTextureChanging |= InTexture->Source.GetNumSlices() != NumSurfaces;
-	bTextureChanging |= InTexture->Source.GetFormat() != OutTextureSourceFormat;
+	bTextureChanging |= InTexture->GetPartial<FTextureBuildData>().Source.GetNumSlices() != NumSurfaces;
+	bTextureChanging |= InTexture->GetPartial<FTextureBuildData>().Source.GetFormat() != OutTextureSourceFormat;
 	bTextureChanging |= InTexture->CompressionSettings != CompressionSettingsForTexture;
 
 	FXxHash64 OldDataHash;
@@ -232,10 +236,10 @@ bool UTextureRenderTarget::UpdateTexture(UTexture* InTexture, EConstructTextureF
 	const bool bHashContent = !bTextureChanging;
 	if (bHashContent)
 	{
-		const uint8* OldData = InTexture->Source.LockMipReadOnly(0);
-		const int32 OldDataSize = InTexture->Source.CalcMipSize(0);
+		const uint8* OldData = InTexture->GetPartial<FTextureBuildData>().Source.LockMipReadOnly(0);
+		const int32 OldDataSize = InTexture->GetPartial<FTextureBuildData>().Source.CalcMipSize(0);
 		OldDataHash = FXxHash64::HashBuffer(OldData, OldDataSize);
-		InTexture->Source.UnlockMip(0);
+		InTexture->GetPartial<FTextureBuildData>().Source.UnlockMip(0);
 	}
 
 	// Temp storage that will be used for the texture init.
@@ -431,7 +435,7 @@ bool UTextureRenderTarget::UpdateTexture(UTexture* InTexture, EConstructTextureF
 		InTexture->PreEditChange(nullptr);
 
 		// init to the same size as the render target
-		InTexture->Source.Init(ReadImage);
+		InTexture->GetPartial<FTextureBuildData>().Source.Init(ReadImage);
 		InTexture->CompressionSettings = CompressionSettingsForTexture;
 		InTexture->SRGB = ReadImage.GammaSpace == EGammaSpace::sRGB;
 
@@ -489,23 +493,23 @@ UTexture* UTextureRenderTarget::ConstructTexture(UObject* InOuter, const FString
 
 	Result->SRGB = (InFlags & CTF_SRGB) != 0;
 
-	Result->MipGenSettings = TMGS_FromTextureGroup;
+	Result->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_FromTextureGroup;
 
 	if ((InFlags & CTF_AllowMips) == 0)
 	{
-		Result->MipGenSettings = TMGS_NoMipmaps;
+		Result->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
 	}
 
 	if (InFlags & CTF_Compress)
 	{
 		// Set compression options.
-		Result->DeferCompression = (InFlags & CTF_DeferCompression) ? true : false;
+		Result->GetPartial<FTextureBuildData>().DeferCompression = (InFlags & CTF_DeferCompression) ? true : false;
 	}
 	else
 	{
 		// Disable compression
-		Result->CompressionNone = true;
-		Result->DeferCompression = false;
+		Result->GetPartial<FTextureBuildData>().CompressionNone = true;
+		Result->GetPartial<FTextureBuildData>().DeferCompression = false;
 	}
 
 	Result->SetModernSettingsForNewOrChangedTexture();

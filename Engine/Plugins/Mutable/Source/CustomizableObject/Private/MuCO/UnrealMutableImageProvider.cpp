@@ -30,6 +30,10 @@
 #include "IO/IoBuffer.h"
 #include "Experimental/IO/IoStatusError.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 namespace
 {
 	void ConvertTextureUnrealPlatformToMutable(UE::Mutable::Private::FImage* OutResult, UTexture2D* Texture, uint8 MipmapsToSkip)
@@ -167,7 +171,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetI
 	}
 	
 #if WITH_EDITOR
-	FTextureSource Source = Texture->Source.CopyTornOff();
+	FTextureSource Source = Texture->GetPartial<FTextureBuildData>().Source.CopyTornOff();
 	
 	const int32 MipIndex = FMath::Min(static_cast<int32>(MipmapsToSkip), Source.GetNumMips() - 1);
 	check(MipIndex >= 0);
@@ -334,7 +338,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetR
 		return Invoke(TrivialReturn);
 	}
 	
-	const int32 MipIndex = FMath::Min(static_cast<int32>(MipmapsToSkip), Texture2D->Source.CopyTornOff().GetNumMips() - 1);
+	const int32 MipIndex = FMath::Min(static_cast<int32>(MipmapsToSkip), Texture2D->GetPartial<FTextureBuildData>().Source.CopyTornOff().GetNumMips() - 1);
 	check(MipIndex >= 0);
 
 	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage> Image = UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FImage>();
@@ -384,7 +388,7 @@ UE::Mutable::Private::FExtendedImageDesc FUnrealMutableResourceProvider::GetImag
 	}
 	
 #if WITH_EDITOR
-	const FTextureSource& Source = Texture->Source.CopyTornOff();
+	const FTextureSource& Source = Texture->GetPartial<FTextureBuildData>().Source.CopyTornOff();
 
 	const UE::Mutable::Private::FImageSize ImageSize = UE::Mutable::Private::FImageSize(Source.GetSizeX(), Source.GetSizeY());
 	const uint8 LODs = 1;

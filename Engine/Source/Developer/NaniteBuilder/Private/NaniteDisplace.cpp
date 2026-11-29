@@ -9,6 +9,7 @@
 #include "Engine/EngineTypes.h"
 #include "Engine/Texture2D.h"
 #include "ImageCoreUtils.h"
+#include "RenderCooker/TextureBuildData.h"
 
 namespace Nanite
 {
@@ -170,10 +171,10 @@ void TessellateAndDisplace(
 	{
 		if ( DisplacementMap.Texture )
 		{
-			if ( IsValid( DisplacementMap.Texture ) && DisplacementMap.Texture->Source.IsValid() )
+			if ( IsValid( DisplacementMap.Texture ) && DisplacementMap.Texture->GetPartial<FTextureBuildData>().Source.IsValid() )
 			{
 				FImage FirstMipImage;
-				if ( DisplacementMap.Texture->Source.GetMipImage( FirstMipImage, 0 ) )
+				if ( DisplacementMap.Texture->GetPartial<FTextureBuildData>().Source.GetMipImage( FirstMipImage, 0 ) )
 				{
 					DisplacementMaps.Add( FDisplacementMap(
 						MoveTemp( FirstMipImage.RawData ),

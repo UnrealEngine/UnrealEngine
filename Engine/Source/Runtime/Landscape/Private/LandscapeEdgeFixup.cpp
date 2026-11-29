@@ -12,6 +12,10 @@
 #include "Streaming/TextureMipDataProvider.h"
 #include "LandscapeTextureHash.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 
 // enables verbose debug spew
 //#define ENABLE_LANDSCAPE_EDGE_FIXUP_DEBUG_SPEW 1
@@ -301,7 +305,7 @@ TSharedPtr<FHeightmapTextureEdgeSnapshot> FHeightmapTextureEdgeSnapshot::CreateE
 	TRACE_CPUPROFILER_EVENT_SCOPE(ULandscapeHeightmapTextureEdgeSnapshot::CreateEdgeSnapshotFromHeightmapSource);	
 	using namespace UE::Landscape;
 
-	FTextureSource& Source = InHeightmap->Source;
+	FTextureSource& Source = InHeightmap->GetPartial<FTextureBuildData>().Source;
 	check(Source.GetSizeX() == Source.GetSizeY());
 
 	// Don't reset an unreadable source here: the caller holds the shared landscape group lock, which this heightmap's streaming takes to patch mip edges
@@ -1507,8 +1511,8 @@ ULandscapeHeightmapTextureEdgeFixup* ULandscapeHeightmapTextureEdgeFixup::FindOr
 #if WITH_EDITORONLY_DATA
 	if (Fixup == nullptr)
 	{
-		check(InHeightmapTexture->Source.IsValid())
-		check(InHeightmapTexture->Source.GetFormat() == TSF_BGRA8);
+		check(InHeightmapTexture->GetPartial<FTextureBuildData>().Source.IsValid())
+		check(InHeightmapTexture->GetPartial<FTextureBuildData>().Source.GetFormat() == TSF_BGRA8);
 
 		// create a new Fixup, and attach it to the texture via User Data (and as outer)
 		Fixup = NewObject<ULandscapeHeightmapTextureEdgeFixup>(InHeightmapTexture);	

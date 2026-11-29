@@ -7,6 +7,10 @@
 #include "TextureResource.h"
 #include "UObject/Package.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #if WITH_OPENCV
 
 #include "PreOpenCVHeaders.h"
@@ -228,14 +232,14 @@ UTexture2D* FOpenCVHelper::TextureFromCvMat(cv::Mat& Mat, const FString* Package
 
 		if (Mat.isContinuous())
 		{
-			Texture->Source.Init(Mat.cols, Mat.rows, NumSlices, NumMips, SourceFormat, Mat.data);
+			Texture->GetPartial<FTextureBuildData>().Source.Init(Mat.cols, Mat.rows, NumSlices, NumMips, SourceFormat, Mat.data);
 		}
 		else
 		{
 			// Mat is not contiguous, create a contiguous copy for the UE API
 			cv::Mat ContiguousMat;
 			Mat.copyTo(ContiguousMat);
-			Texture->Source.Init(Mat.cols, Mat.rows, NumSlices, NumMips, SourceFormat, ContiguousMat.data);
+			Texture->GetPartial<FTextureBuildData>().Source.Init(Mat.cols, Mat.rows, NumSlices, NumMips, SourceFormat, ContiguousMat.data);
 		}
 
 		auto IsPowerOfTwo = [](int32 Value)
@@ -245,7 +249,7 @@ UTexture2D* FOpenCVHelper::TextureFromCvMat(cv::Mat& Mat, const FString* Package
 
 		if (!IsPowerOfTwo(Mat.cols) || !IsPowerOfTwo(Mat.rows))
 		{
-			Texture->MipGenSettings = TMGS_NoMipmaps;
+			Texture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
 		}
 
 		Texture->SRGB = 0;
@@ -255,7 +259,7 @@ UTexture2D* FOpenCVHelper::TextureFromCvMat(cv::Mat& Mat, const FString* Package
 		if (Mat.channels() == 1)
 		{
 			Texture->CompressionSettings = TextureCompressionSettings::TC_Grayscale;
-			Texture->CompressionNoAlpha = true;
+			Texture->GetPartial<FTextureBuildData>().CompressionNoAlpha = true;
 		}
 
 		Texture->SetLayerFormatSettings(0, FormatSettings);
@@ -278,7 +282,7 @@ UTexture2D* FOpenCVHelper::TextureFromCvMat(cv::Mat& Mat, const FString* Package
 		}
 
 #if WITH_EDITORONLY_DATA
-		Texture->MipGenSettings = TMGS_NoMipmaps;
+		Texture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
 #endif
 		Texture->NeverStream = true;
 		Texture->SRGB = 0;
@@ -287,7 +291,7 @@ UTexture2D* FOpenCVHelper::TextureFromCvMat(cv::Mat& Mat, const FString* Package
 		{
 			Texture->CompressionSettings = TextureCompressionSettings::TC_Grayscale;
 #if WITH_EDITORONLY_DATA
-			Texture->CompressionNoAlpha = true;
+			Texture->GetPartial<FTextureBuildData>().CompressionNoAlpha = true;
 #endif
 		}
 

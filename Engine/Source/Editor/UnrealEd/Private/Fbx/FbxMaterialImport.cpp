@@ -29,6 +29,7 @@
 #include "Factories/MaterialImportHelpers.h"
 #include "MaterialEditorModule.h"
 #include "Engine/RendererSettings.h"
+#include "TextureImportData.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogFbxMaterialImport, Log, All);
 
@@ -158,7 +159,7 @@ UTexture* UnFbx::FFbxImporter::ImportTexture(FbxFileTexture* FbxTexture, bool bS
 			}
 
 			//Make sure the AssetImportData point on the texture file and not on the fbx files since the factory point on the fbx file
-			UnrealTexture->AssetImportData->Update(IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*FinalFilePath));
+			UnrealTexture->GetPartial<FTextureImportData>().AssetImportData->Update(IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*FinalFilePath));
 
 			// Notify the asset registry
 			FAssetRegistryModule::AssetCreated(UnrealTexture);

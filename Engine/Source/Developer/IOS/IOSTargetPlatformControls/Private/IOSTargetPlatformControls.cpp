@@ -14,6 +14,7 @@
 #include "Misc/MonitoredProcess.h"
 #include "Logging/MessageLog.h"
 #include "AnalyticsEventAttribute.h"
+#include "RenderCooker/TextureBuildData.h"
 
 #if PLATFORM_WINDOWS
 #include "Windows/WindowsHWrapper.h"
@@ -491,7 +492,7 @@ void FIOSTargetPlatformControls::GetTextureFormats( const UTexture* Texture, TAr
 {
 	check(Texture);
 
-	const int32 NumLayers = Texture->Source.GetNumLayers();
+	const int32 NumLayers = Texture->GetPartial<FTextureBuildData>().Source.GetNumLayers();
 	
 	TArray<FName>& TextureFormatNames = OutFormats.AddDefaulted_GetRef();
 	TextureFormatNames.Reserve(NumLayers);

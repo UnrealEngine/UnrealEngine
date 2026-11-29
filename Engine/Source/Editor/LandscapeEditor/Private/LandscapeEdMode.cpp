@@ -72,6 +72,7 @@
 #include "Settings/EditorExperimentalSettings.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "VisualLogger/VisualLogger.h"
+#include "RenderCooker/TextureBuildData.h"
 
 #define LOCTEXT_NAMESPACE "Landscape"
 
@@ -630,7 +631,7 @@ void FEdModeLandscape::Enter()
 		CurrentGizmoActor->GizmoTexture = NewObject<UTexture2D>(GetTransientPackage(), NAME_None, RF_Transient);
 		if (CurrentGizmoActor->GizmoTexture)
 		{
-			CurrentGizmoActor->GizmoTexture->Source.Init(
+			CurrentGizmoActor->GizmoTexture->GetPartial<FTextureBuildData>().Source.Init(
 				ALandscapeGizmoActiveActor::DataTexSize,
 				ALandscapeGizmoActiveActor::DataTexSize,
 				1,
@@ -638,12 +639,12 @@ void FEdModeLandscape::Enter()
 				TSF_G8
 				);
 			CurrentGizmoActor->GizmoTexture->SRGB = false;
-			CurrentGizmoActor->GizmoTexture->CompressionNone = true;
-			CurrentGizmoActor->GizmoTexture->MipGenSettings = TMGS_NoMipmaps;
+			CurrentGizmoActor->GizmoTexture->GetPartial<FTextureBuildData>().CompressionNone = true;
+			CurrentGizmoActor->GizmoTexture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
 			CurrentGizmoActor->GizmoTexture->AddressX = TA_Clamp;
 			CurrentGizmoActor->GizmoTexture->AddressY = TA_Clamp;
 			CurrentGizmoActor->GizmoTexture->LODGroup = TEXTUREGROUP_Terrain_Weightmap;
-			uint8* TexData = CurrentGizmoActor->GizmoTexture->Source.LockMip(0);
+			uint8* TexData = CurrentGizmoActor->GizmoTexture->GetPartial<FTextureBuildData>().Source.LockMip(0);
 			FMemory::Memset(TexData, 0, SquaredDataTex*sizeof(uint8));
 			// Restore Sampled Data if exist...
 			if (CurrentGizmoActor->CachedScaleXY > 0.0f)
@@ -675,7 +676,7 @@ void FEdModeLandscape::Enter()
 					}
 				}
 			}
-			CurrentGizmoActor->GizmoTexture->Source.UnlockMip(0);
+			CurrentGizmoActor->GizmoTexture->GetPartial<FTextureBuildData>().Source.UnlockMip(0);
 			CurrentGizmoActor->GizmoTexture->PostEditChange();
 			FlushRenderingCommands();
 		}
@@ -3759,8 +3760,8 @@ void FEdModeLandscape::DeleteLandscapeComponents(ULandscapeInfo* LandscapeInfo, 
 	// Search neighbor only
 	for (ULandscapeComponent* Component : ComponentsToDelete)
 	{
-		int32 SearchX = Component->GetHeightmap()->Source.GetSizeX() / NeedHeightmapSize;
-		int32 SearchY = Component->GetHeightmap()->Source.GetSizeY() / NeedHeightmapSize;
+		int32 SearchX = Component->GetHeightmap()->GetPartial<FTextureBuildData>().Source.GetSizeX() / NeedHeightmapSize;
+		int32 SearchY = Component->GetHeightmap()->GetPartial<FTextureBuildData>().Source.GetSizeY() / NeedHeightmapSize;
 		FIntPoint ComponentBase = Component->GetSectionBase() / Component->ComponentSizeQuads;
 
 		for (int32 Y = 0; Y < SearchY; ++Y)

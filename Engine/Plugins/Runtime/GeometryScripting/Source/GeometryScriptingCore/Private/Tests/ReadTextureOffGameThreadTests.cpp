@@ -9,6 +9,10 @@
 #include "Misc/AutomationTest.h"
 #include "TextureResource.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 // Tests for UE-402042: reading a texture off the game thread must fail cleanly instead of
 // waiting on the texture compile, which is fatal off the game thread.
 
@@ -26,7 +30,7 @@ bool FGeometryScriptReadTextureOffGameThreadTest::RunTest(const FString& Paramet
 	Texture->CompressionSettings = TextureCompressionSettings::TC_VectorDisplacementmap;
 	Texture->SRGB = false;
 #if WITH_EDITORONLY_DATA
-	Texture->MipGenSettings = TextureMipGenSettings::TMGS_NoMipmaps;
+	Texture->GetPartial<FTextureBuildData>().MipGenSettings = TextureMipGenSettings::TMGS_NoMipmaps;
 #endif
 	FTexture2DMipMap& Mip = Texture->GetPlatformData()->Mips[0];
 	FColor* const Pixels = static_cast<FColor*>(Mip.BulkData.Lock(LOCK_READ_WRITE));

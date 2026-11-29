@@ -28,6 +28,10 @@
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #if WITH_DEV_AUTOMATION_TESTS
 
 namespace TextureToolsetTest
@@ -234,8 +238,8 @@ void FTextureToolsetSpec::Define()
 					return;
 				}
 				// Source dimensions are available without rendering, unlike GetSize.
-				TestEqual(TEXT("Source width"), Texture->Source.GetSizeX(), int64(6));
-				TestEqual(TEXT("Source height"), Texture->Source.GetSizeY(), int64(10));
+				TestEqual(TEXT("Source width"), Texture->GetPartial<FTextureBuildData>().Source.GetSizeX(), int64(6));
+				TestEqual(TEXT("Source height"), Texture->GetPartial<FTextureBuildData>().Source.GetSizeY(), int64(10));
 			});
 		});
 
@@ -320,7 +324,7 @@ void FTextureToolsetSpec::Define()
 						{
 							TestTrue(TEXT("Import with the flag succeeds"), Replaced->Error.IsEmpty());
 							TestTrue(TEXT("Same object, so references stay valid"), Sandbox->Resolve(Replaced->Value) == Original);
-							TestEqual(TEXT("Source comes from the new file"), Original->Source.GetSizeX(), int64(8));
+							TestEqual(TEXT("Source comes from the new file"), Original->GetPartial<FTextureBuildData>().Source.GetSizeX(), int64(8));
 						});
 				});
 		});

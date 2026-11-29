@@ -14,6 +14,10 @@
 #include "Materials/MaterialInstanceConstant.h"
 #include "Nodes/InterchangeSourceNode.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 DEFINE_LOG_CATEGORY(LogAxFInterchangePipeline);
 
 // Helper structure to differentiate scalar from vector parameters stored in
@@ -336,7 +340,7 @@ void UAxFInterchangePipeline::ExecutePostFactoryPipeline(
 	UTexture2D* Texture2D = Cast<UTexture2D>(CreatedAsset);
 	if (Texture2D != nullptr)
 	{
-		ETextureSourceFormat Format = Texture2D->Source.GetFormat();
+		ETextureSourceFormat Format = Texture2D->GetPartial<FTextureBuildData>().Source.GetFormat();
 		if (Format == TSF_BGRA8 || Format == TSF_G8 || Format == TSF_RGBA16)
 		{
 			Texture2D->CompressionSettings = TC_BC7;
@@ -357,11 +361,11 @@ void UAxFInterchangePipeline::ExecutePostFactoryPipeline(
 				*Texture2D->GetName());
 		}
 
-		Texture2D->MipGenSettings = TMGS_FromTextureGroup;
-		Texture2D->PowerOfTwoMode = ETexturePowerOfTwoSetting::StretchToPowerOfTwo;
+		Texture2D->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_FromTextureGroup;
+		Texture2D->GetPartial<FTextureBuildData>().PowerOfTwoMode = ETexturePowerOfTwoSetting::StretchToPowerOfTwo;
 		if (ParameterName == TEXT("Normal") || ParameterName == TEXT("ClearCoatNormal"))
 		{
-			Texture2D->bFlipGreenChannel = true;
+			Texture2D->GetPartial<FTextureBuildData>().bFlipGreenChannel = true;
 			Texture2D->CompressionSettings = TC_Normalmap;
 		}
 		Texture2D->SRGB = 0;

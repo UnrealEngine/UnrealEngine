@@ -317,7 +317,7 @@ public:
 	 * Returns true if the Downscale and DownscaleOptions properties should be editable in the UI.
 	 * Currently downscaling is only supported for 2d textures without mipmaps.
 	 */
-	virtual bool AreDownscalePropertiesEditable() const override { return MipGenSettings == TMGS_NoMipmaps || MipGenSettings == TMGS_FromTextureGroup; }
+	virtual bool AreDownscalePropertiesEditable() const override { return GetMipGenSettings() == TMGS_NoMipmaps || GetMipGenSettings() == TMGS_FromTextureGroup; }
 #endif
 
 	friend struct FRenderAssetStreamingManager;

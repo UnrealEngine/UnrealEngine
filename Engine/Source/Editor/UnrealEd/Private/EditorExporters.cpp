@@ -100,6 +100,7 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Framework/Docking/TabManager.h"
 #include "Framework/Notifications/NotificationManager.h"
+#include "RenderCooker/TextureBuildData.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogEditorExporters, Log, All);
 
@@ -1234,7 +1235,7 @@ static void AddActorToOBJs(AActor* Actor, TArray<FOBJGeom*>& Objects, TSet<UMate
 				{
 					TexIndex = AllocInfo.WeightmapTextureIndex;
 
-					ComponentWeightmapTextures[TexIndex]->Source.GetMipData(RawVisData, 0);
+					ComponentWeightmapTextures[TexIndex]->GetPartial<FTextureBuildData>().Source.GetMipData(RawVisData, 0);
 					VisDataMap = RawVisData.GetData() + ChannelOffsets[AllocInfo.WeightmapTextureChannel];
 				}
 			}

@@ -36,6 +36,8 @@
 #include "InterchangeSourceData.h"
 #include "InterchangeTexture2DFactoryNode.h"
 #include "InterchangeTextureNode.h"
+#include "RenderCooker/TextureBuildData.h"
+#include "TextureImportData.h"
 
 #define LOCTEXT_NAMESPACE "DatasmithTextureImport"
 
@@ -301,14 +303,14 @@ UTexture* FDatasmithTextureImporter::CreateTexture(const TSharedPtr<IDatasmithTe
 		}
 
 		// Update import data
-		Texture->AssetImportData->Update(Filename, &Hash);
+		Texture->GetPartial<FTextureImportData>().AssetImportData->Update(Filename, &Hash);
 
 		// Notify the asset registry
 		FAssetRegistryModule::AssetCreated(Texture);
 
 		if (FMath::IsNearlyEqual(RGBCurve, 1.0f) == false && RGBCurve > 0.f)
 		{
-			Texture->AdjustRGBCurve = RGBCurve;
+			Texture->GetPartial<FTextureBuildData>().AdjustRGBCurve = RGBCurve;
 		}
 
 		// Double check that the texture color space matches what we requested
@@ -364,7 +366,7 @@ UTexture* FDatasmithTextureImporter::CreateIESTexture(const TSharedPtr<IDatasmit
 							*Extension, PtrTexture,	PtrTexture + TextureData.Num(), GWarn);
 	if (IESTexture != nullptr)
 	{
-		IESTexture->AssetImportData->Update(Filename);
+		IESTexture->GetPartial<FTextureImportData>().AssetImportData->Update(Filename);
 
 		// Notify the asset registry
 		FAssetRegistryModule::AssetCreated(IESTexture);

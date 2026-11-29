@@ -3,6 +3,10 @@
 #include "Materials/Translation/VirtualTextureTranslation.h"
 #include "Materials/Translation/MaterialModuleData.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #if WITH_EDITOR
 
 #include "Engine/Texture.h"
@@ -1529,8 +1533,8 @@ static MIR::FValueRef EmitPageTable(FMaterialEmitter& Em, MIR::FValueRef Texture
 	float AspectRatio = 1.0f;
 	if (TextureObject)
 	{
-		const int32 SizeX = TextureObject->Source.GetSizeX();
-		const int32 SizeY = TextureObject->Source.GetSizeY();
+		const int32 SizeX = TextureObject->GetPartial<FTextureBuildData>().Source.GetSizeX();
+		const int32 SizeY = TextureObject->GetPartial<FTextureBuildData>().Source.GetSizeY();
 		if (SizeX > 0 && SizeY > 0)
 		{
 			AspectRatio = static_cast<float>(SizeX) / static_cast<float>(SizeY);

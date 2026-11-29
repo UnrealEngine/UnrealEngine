@@ -29,6 +29,7 @@
 #include "TextureResource.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
+#include "RenderCooker/TextureBuildData.h"
 
 //----------------------------------------------------------------------//
 // UAsyncImageExport
@@ -90,7 +91,7 @@ void UAsyncImageExport::Activate()
 	}
 	else
 	{
-		FTextureSource& TextureSource = TextureToExport->Source;
+		FTextureSource& TextureSource = TextureToExport->GetPartial<FTextureBuildData>().Source;
 
 		check( TextureSource.IsValid() );
 

@@ -27,6 +27,7 @@
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "IAssetTools.h"
 #include "AssetRegistry/AssetRegistryHelpers.h"
+#include "RenderCooker/TextureBuildData.h"
 
 #define LOCTEXT_NAMESPACE "SConvertToVirtualTexture"
 
@@ -430,7 +431,7 @@ void SConvertToVirtualTexture::UpdateList()
 		bool DoInclude;
 
 		// don't use Texture->GetSizeX() as it can be Default texture
-		FIntPoint Size = Texture->Source.GetLogicalSize();
+		FIntPoint Size = Texture->GetPartial<FTextureBuildData>().Source.GetLogicalSize();
 		uint64 TexturePixelCount = (uint64) Size.X * Size.Y;
 
 		DoInclude = ( TexturePixelCount >= (uint64)SizeThreshold * SizeThreshold );
@@ -448,7 +449,7 @@ void SConvertToVirtualTexture::UpdateList()
 		FConversionStatus* Status = new(AssetStatus) FConversionStatus();
 		Status->UserSelected = Worker.UserTextures.Contains(Texture);
 		Status->UnderSized = CheckUnderSized(Texture,ThresholdValue,bBackwards);
-		Status->NonPowerOf2 = !Texture->Source.AreAllBlocksPowerOfTwo() && Texture->PowerOfTwoMode == ETexturePowerOfTwoSetting::None;
+		Status->NonPowerOf2 = !Texture->GetPartial<FTextureBuildData>().Source.AreAllBlocksPowerOfTwo() && Texture->GetPartial<FTextureBuildData>().PowerOfTwoMode == ETexturePowerOfTwoSetting::None;
 	}
 
 	for (UTexture2D* Texture : Worker.MaterialRejectedTextures)
@@ -457,7 +458,7 @@ void SConvertToVirtualTexture::UpdateList()
 		FConversionStatus* Status = new(AssetStatus) FConversionStatus();
 		Status->UserSelected = Worker.UserTextures.Contains(Texture);
 		Status->UnderSized = CheckUnderSized(Texture,ThresholdValue,bBackwards);
-		Status->NonPowerOf2 = !Texture->Source.AreAllBlocksPowerOfTwo() && Texture->PowerOfTwoMode == ETexturePowerOfTwoSetting::None;
+		Status->NonPowerOf2 = !Texture->GetPartial<FTextureBuildData>().Source.AreAllBlocksPowerOfTwo() && Texture->GetPartial<FTextureBuildData>().PowerOfTwoMode == ETexturePowerOfTwoSetting::None;
 		Status->InvalidMaterialUsage = true;
 	}
 

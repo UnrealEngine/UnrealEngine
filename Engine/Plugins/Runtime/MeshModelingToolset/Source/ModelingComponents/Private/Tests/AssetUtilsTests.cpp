@@ -9,6 +9,10 @@
 #include "Logging/MessageLog.h"
 #include "Misc/AutomationTest.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #if WITH_DEV_AUTOMATION_TESTS
 #if WITH_EDITOR
 
@@ -114,9 +118,9 @@ TStrongObjectPtr<UTexture2D> GetTexture(const int32 Width, const int32 Height, c
 	TStrongObjectPtr Texture(UTexture2D::CreateTransient(Width, Height, GetPixelFormat(SourceFormat)));
 	if (Texture)
 	{
-		Texture->Source.Init(Width, Height, 1, 1, SourceFormat, Pixels.GetData());
+		Texture->GetPartial<FTextureBuildData>().Source.Init(Width, Height, 1, 1, SourceFormat, Pixels.GetData());
 
-		Texture->MipGenSettings = TMGS_NoMipmaps;
+		Texture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_NoMipmaps;
 		Texture->CompressionSettings = TC_Default;
 		Texture->SRGB = bSRGB;
 

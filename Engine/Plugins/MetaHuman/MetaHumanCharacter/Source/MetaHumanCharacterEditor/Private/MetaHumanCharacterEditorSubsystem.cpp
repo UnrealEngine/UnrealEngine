@@ -93,6 +93,7 @@
 #include "MetaHumanCoreTechMeshUtils.h"
 #include "Subsystem/MetaHumanCharacterMeshImportContext.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#include "RenderCooker/TextureBuildData.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
 
@@ -1303,7 +1304,7 @@ bool UMetaHumanCharacterEditorSubsystem::TryAddObjectToEdit(UMetaHumanCharacter*
 		TArray<UTexture*> TexturesToFinish;
 		for (const TPair<EFaceTextureType, TObjectPtr<UTexture2D>>& Pair : InCharacter->SynthesizedFaceTextures)
 		{
-			if (Pair.Value && Pair.Value->Source.IsValid())
+			if (Pair.Value && Pair.Value->GetPartial<FTextureBuildData>().Source.IsValid())
 			{
 				TexturesToFinish.Add(Pair.Value);
 			}
@@ -1311,7 +1312,7 @@ bool UMetaHumanCharacterEditorSubsystem::TryAddObjectToEdit(UMetaHumanCharacter*
 
 		for (const TPair<EBodyTextureType, TObjectPtr<UTexture2D>>& Pair : InCharacter->BodyTextures)
 		{
-			if (Pair.Value && Pair.Value->Source.IsValid())
+			if (Pair.Value && Pair.Value->GetPartial<FTextureBuildData>().Source.IsValid())
 			{
 				TexturesToFinish.Add(Pair.Value);
 			}
@@ -1322,17 +1323,17 @@ bool UMetaHumanCharacterEditorSubsystem::TryAddObjectToEdit(UMetaHumanCharacter*
 		// Remove any texture object sources since these are preview data and will not get cooked
 		for (const TPair<EFaceTextureType, TObjectPtr<UTexture2D>>& Pair : InCharacter->SynthesizedFaceTextures)
 		{
-			if (Pair.Value && Pair.Value->Source.IsValid())
+			if (Pair.Value && Pair.Value->GetPartial<FTextureBuildData>().Source.IsValid())
 			{
-				Pair.Value->Source.Reset();
+				Pair.Value->GetPartial<FTextureBuildData>().Source.Reset();
 			}
 		}
 
 		for (const TPair<EBodyTextureType, TObjectPtr<UTexture2D>>& Pair : InCharacter->BodyTextures)
 		{
-			if (Pair.Value && Pair.Value->Source.IsValid())
+			if (Pair.Value && Pair.Value->GetPartial<FTextureBuildData>().Source.IsValid())
 			{
-				Pair.Value->Source.Reset();
+				Pair.Value->GetPartial<FTextureBuildData>().Source.Reset();
 			}
 		}
 	}
@@ -2180,7 +2181,7 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 				// source to be empty, effectively making textures black on reload.
 				
 				// Textures generated for the assembly should contain the source data
-				if (!ensureMsgf(Pair.Value->Source.IsValid(), TEXT("Texture generated for assembly without source data.")))
+				if (!ensureMsgf(Pair.Value->GetPartial<FTextureBuildData>().Source.IsValid(), TEXT("Texture generated for assembly without source data.")))
 				{
 					const TFuture<FSharedBuffer>& TextureDataFuture = InCharacter->GetSynthesizedFaceTextureDataAsync(Pair.Key);
 					const FSharedBuffer& Payload = TextureDataFuture.Get();
@@ -2206,7 +2207,7 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 						return false;
 					}
 
-					Pair.Value->Source.Init(ImageView);
+					Pair.Value->GetPartial<FTextureBuildData>().Source.Init(ImageView);
 				}
 
 				OutGeneratedAssets.Metadata.Emplace(Pair.Value, TEXT("Face/Textures"), TextureName);
@@ -2259,8 +2260,8 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 				const FSharedBuffer& Payload = PayloadData.Get();
 				if (!Payload.IsNull())
 				{
-					ensureAlwaysMsgf(Pair.Value->Source.IsValid(), TEXT("Texture generated for assembly without source data."));
-					if (!Pair.Value->Source.IsValid())
+					ensureAlwaysMsgf(Pair.Value->GetPartial<FTextureBuildData>().Source.IsValid(), TEXT("Texture generated for assembly without source data."));
+					if (!Pair.Value->GetPartial<FTextureBuildData>().Source.IsValid())
 					{
 						const FImageView ImageView(
 							const_cast<void*>(Payload.GetData()),
@@ -2276,7 +2277,7 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 							return false;
 						}
 
-						Pair.Value->Source.Init(ImageView);
+						Pair.Value->GetPartial<FTextureBuildData>().Source.Init(ImageView);
 					}
 
 					OutGeneratedAssets.Metadata.Emplace(Pair.Value, TEXT("Body/Textures"), TextureName);

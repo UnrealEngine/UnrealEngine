@@ -14,6 +14,7 @@
 #include "WorldPartition/WorldPartitionHelpers.h"
 #include "WorldPartition/WorldPartitionActorDescUtils.h"
 #include "MeshPartitionModifierComponentDesc.h"
+#include "RenderCooker/TextureBuildData.h"
 
 namespace UE::MeshPartition::Utils
 {
@@ -226,9 +227,9 @@ namespace UE::MeshPartition::Utils
 
 	void FHashArchive::operator += (const UTexture& Texture)
 	{
-		if (Texture.Source.IsValid())
+		if (Texture.GetPartial<FTextureBuildData>().Source.IsValid())
 		{
-			FGuid SourceId = Texture.Source.GetId();
+			FGuid SourceId = Texture.GetPartial<FTextureBuildData>().Source.GetId();
 			*this << SourceId;
 		}
 		else

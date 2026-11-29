@@ -11,6 +11,10 @@
 #endif
 #include "ComponentReregisterContext.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SubUVAnimation)
 
 USubUVAnimation::USubUVAnimation(const FObjectInitializer& ObjectInitializer)
@@ -63,7 +67,7 @@ void USubUVAnimation::CacheDerivedData()
 		UE_LOGF(LogParticles, Warning, "SubUVAnimation %ls set with a NULL texture, particle geometry will be a quad by default.", *GetName());
 	}
 
-	FGuid SubUVGuid = SubUVTexture ? SubUVTexture->Source.GetId() : FGuid(0, 0, 0, 0);
+	FGuid SubUVGuid = SubUVTexture ? SubUVTexture->GetPartial<FTextureBuildData>().Source.GetId() : FGuid(0, 0, 0, 0);
 	const FString KeyString = FSubUVDerivedData::GetDDCKeyString(SubUVGuid, SubImages_Horizontal, SubImages_Vertical, (int32)BoundingMode, AlphaThreshold, (int32)OpacitySourceMode);
 	const UE::FSharedString Name(GetPathName());
 	bool bHit = false;

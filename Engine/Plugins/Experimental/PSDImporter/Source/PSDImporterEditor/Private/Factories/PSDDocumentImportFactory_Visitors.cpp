@@ -17,6 +17,7 @@
 #include "Subsystems/EditorAssetSubsystem.h"
 #include "UObject/Object.h"
 #include "UObject/SoftObjectPtr.h"
+#include "RenderCooker/TextureBuildData.h"
 
 namespace UE::PSDImporter::Private
 {
@@ -217,8 +218,8 @@ void FPSDDocumentImportFactory_Visitors::OnImportLayer(const FLayerInputType& In
 						Layer->Texture = LayerTexture;
 
 						LayerTexture->PreEditChange(nullptr);
-						LayerTexture->Source.Init(InLayerImage);
-						LayerTexture->Source.Compress();
+						LayerTexture->GetPartial<FTextureBuildData>().Source.Init(InLayerImage);
+						LayerTexture->GetPartial<FTextureBuildData>().Source.Compress();
 
 						UPSDLayerTextureUserData* LayerTextureUserData = LayerTexture->GetAssetUserData<UPSDLayerTextureUserData>();
 						if (!LayerTextureUserData)
@@ -269,8 +270,8 @@ void FPSDDocumentImportFactory_Visitors::OnImportLayer(const FLayerInputType& In
 								Layer->Mask = MaskTexture;
 
 								MaskTexture->PreEditChange(nullptr);
-								MaskTexture->Source.Init(InMaskImage);
-								MaskTexture->Source.Compress();
+								MaskTexture->GetPartial<FTextureBuildData>().Source.Init(InMaskImage);
+								MaskTexture->GetPartial<FTextureBuildData>().Source.Compress();
 
 								UPSDLayerTextureUserData* MaskTextureUserData = MaskTexture->GetAssetUserData<UPSDLayerTextureUserData>();
 								if (!MaskTextureUserData)
@@ -327,8 +328,8 @@ void FPSDDocumentImportFactory_Visitors::OnImportLayer(const FLayerInputType& In
 					}
 
 					ThumbnailTexture->PreEditChange(nullptr);
-					ThumbnailTexture->Source.Init(ThumbnailImage);
-					ThumbnailTexture->Source.Compress();
+					ThumbnailTexture->GetPartial<FTextureBuildData>().Source.Init(ThumbnailImage);
+					ThumbnailTexture->GetPartial<FTextureBuildData>().Source.Compress();
 					ThumbnailTexture->PostEditChange();
 				}
 			}

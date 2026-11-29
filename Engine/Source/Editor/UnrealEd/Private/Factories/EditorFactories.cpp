@@ -276,6 +276,8 @@
 #include "FileHelpers.h"
 #include "StaticMeshOperations.h"
 #include "UObject/OverridableManager.h"
+#include "RenderCooker/TextureBuildData.h"
+#include "TextureImportData.h"
 
 
 DEFINE_LOG_CATEGORY(LogEditorFactories);
@@ -457,14 +459,14 @@ UObject* UTexture2DFactoryNew::FactoryCreateNew( UClass* InClass, UObject* InPar
 
 	UTexture2D* Object = NewObject<UTexture2D>(InParent, InClass, InName, Flags);
 
-	Object->Source.Init2DWithMipChain(Width, Height, TSF_BGRA8);
+	Object->GetPartial<FTextureBuildData>().Source.Init2DWithMipChain(Width, Height, TSF_BGRA8);
 
 	//Set the source art to be white as default.
-	if( Object->Source.IsValid() )
+	if( Object->GetPartial<FTextureBuildData>().Source.IsValid() )
 	{
 		// scope MipLock
 		{
-			FTextureSource::FMipLock MipLock(FTextureSource::ELockState::ReadWrite,&Object->Source,0);
+			FTextureSource::FMipLock MipLock(FTextureSource::ELockState::ReadWrite,&Object->GetPartial<FTextureBuildData>().Source,0);
 
 			if ( MipLock.IsValid() )
 			{
@@ -3345,7 +3347,7 @@ UTexture* UTextureFactory::ImportTextureUDIM(UClass* Class, UObject* InParent, F
 	}
 
 	UTexture2D* Texture = CreateTexture2D(InParent, Name, Flags);
-	Texture->Source.InitBlocked(&Format, SourceBlocks.GetData(), 1, SourceBlocks.Num(), SourceImageData.GetData());
+	Texture->GetPartial<FTextureBuildData>().Source.InitBlocked(&Format, SourceBlocks.GetData(), 1, SourceBlocks.Num(), SourceImageData.GetData());
 	Texture->CompressionSettings = TCSettings;
 
 	if (ColorSpaceMode == ETextureSourceColorSpace::Auto)
@@ -3364,7 +3366,7 @@ UTexture* UTextureFactory::ImportTextureUDIM(UClass* Class, UObject* InParent, F
 
 	for (int32 FileIndex = 0; FileIndex < SourceFileNames.Num(); ++FileIndex)
 	{
-		Texture->AssetImportData->AddFileName(SourceFileNames[FileIndex], FileIndex);
+		Texture->GetPartial<FTextureImportData>().AssetImportData->AddFileName(SourceFileNames[FileIndex], FileIndex);
 	}
 
 	return Texture;
@@ -3472,11 +3474,11 @@ UTexture * UTextureFactory::ImportDDS(const uint8* Buffer,int64 Length,UObject* 
 		MipCount = MAX_TEXTURE_MIP_COUNT;
 	}
 
-	Texture->Source.Init(DDS->Width,DDS->Height,NumSlices,MipCount,TSFormat);
+	Texture->GetPartial<FTextureBuildData>().Source.Init(DDS->Width,DDS->Height,NumSlices,MipCount,TSFormat);
 
 	for(int MipIndex=0;MipIndex<MipCount;MipIndex++)
 	{
-		FTextureSource::FMipLock MipLock(FTextureSource::ELockState::ReadWrite,&(Texture->Source),MipIndex);
+		FTextureSource::FMipLock MipLock(FTextureSource::ELockState::ReadWrite,&(Texture->GetPartial<FTextureBuildData>().Source),MipIndex);
 
 		if ( DDS->Dimension == 3 )
 		{
@@ -3553,7 +3555,7 @@ UTexture * UTextureFactory::ImportDDS(const uint8* Buffer,int64 Length,UObject* 
 	if ( MipCount > 1)
 	{
 		// if the source has mips we keep the mips by default, unless the user changes that
-		Texture->MipGenSettings = TMGS_LeaveExistingMips;
+		Texture->GetPartial<FTextureBuildData>().MipGenSettings = TMGS_LeaveExistingMips;
 	}
 	
 	return Texture;
@@ -3653,7 +3655,7 @@ UTexture* UTextureFactory::ImportTexture(UClass* Class, UObject* InParent, FName
 					UTextureCube* TextureCube = CreateTextureCube(InParent, Name, Flags);
 					if ( TextureCube )
 					{
-						TextureCube->Source.Init(
+						TextureCube->GetPartial<FTextureBuildData>().Source.Init(
 							HdrImageWrapper->GetWidth(),
 							HdrImageWrapper->GetHeight(),
 							/*NumSlices=*/ 1,
@@ -3700,7 +3702,7 @@ UTexture* UTextureFactory::ImportTexture(UClass* Class, UObject* InParent, FName
 			UTextureLightProfile* Texture = Cast<UTextureLightProfile>( CreateOrOverwriteAsset(UTextureLightProfile::StaticClass(), InParent, Name, Flags) );
 			if ( Texture )
 			{
-				Texture->Source.Init(
+				Texture->GetPartial<FTextureBuildData>().Source.Init(
 					IESConverter.GetWidth(),
 					IESConverter.GetHeight(),
 					/*NumSlices=*/ 1,
@@ -3748,7 +3750,7 @@ UTexture* UTextureFactory::ImportTexture(UClass* Class, UObject* InParent, FName
 
 			if (Image.RawDataCompressionFormat == ETextureSourceCompressionFormat::TSCF_None)
 			{
-				Texture->Source.Init(
+				Texture->GetPartial<FTextureBuildData>().Source.Init(
 					Image.SizeX,
 					Image.SizeY,
 					/*NumSlices=*/ 1,
@@ -3759,7 +3761,7 @@ UTexture* UTextureFactory::ImportTexture(UClass* Class, UObject* InParent, FName
 			}
 			else
 			{
-				Texture->Source.InitWithCompressedSourceData(
+				Texture->GetPartial<FTextureBuildData>().Source.InitWithCompressedSourceData(
 					Image.SizeX,
 					Image.SizeY,
 					Image.NumMips,
@@ -4030,23 +4032,23 @@ UObject* UTextureFactory::FactoryCreateBinary
 		ExistingNumCinematicMipLevels = ExistingTexture->NumCinematicMipLevels;
 		ExistingNeverStream = ExistingTexture->NeverStream;
 		ExistingSRGB		= ExistingTexture->SRGB;
-		ExistingPreserveBorder = ExistingTexture->bPreserveBorder;
-		ExistingNoCompression = ExistingTexture->CompressionNone;
-		ExistingNoAlpha = ExistingTexture->CompressionNoAlpha;
-		ExistingDeferCompression = ExistingTexture->DeferCompression;
-		ExistingFlipGreenChannel = ExistingTexture->bFlipGreenChannel;
-		ExistingbDoScaleMipsForAlphaCoverage = ExistingTexture->bDoScaleMipsForAlphaCoverage;
-		ExistingAlphaCoverageThresholds = ExistingTexture->AlphaCoverageThresholds;
-		ExistingbUseNewMipFilter = ExistingTexture->bUseNewMipFilter;
-		ExistingAdjustBrightness = ExistingTexture->AdjustBrightness;
-		ExistingAdjustBrightnessCurve = ExistingTexture->AdjustBrightnessCurve;
-		ExistingAdjustVibrance = ExistingTexture->AdjustVibrance;
-		ExistingAdjustSaturation = ExistingTexture->AdjustSaturation;
-		ExistingAdjustRGBCurve = ExistingTexture->AdjustRGBCurve;
-		ExistingAdjustHue = ExistingTexture->AdjustHue;
-		ExistingAdjustMinAlpha = ExistingTexture->AdjustMinAlpha;
-		ExistingAdjustMaxAlpha = ExistingTexture->AdjustMaxAlpha;
-		ExistingMipGenSettings = ExistingTexture->MipGenSettings;
+		ExistingPreserveBorder = ExistingTexture->GetPartial<FTextureBuildData>().bPreserveBorder;
+		ExistingNoCompression = ExistingTexture->GetPartial<FTextureBuildData>().CompressionNone;
+		ExistingNoAlpha = ExistingTexture->GetPartial<FTextureBuildData>().CompressionNoAlpha;
+		ExistingDeferCompression = ExistingTexture->GetPartial<FTextureBuildData>().DeferCompression;
+		ExistingFlipGreenChannel = ExistingTexture->GetPartial<FTextureBuildData>().bFlipGreenChannel;
+		ExistingbDoScaleMipsForAlphaCoverage = ExistingTexture->GetPartial<FTextureBuildData>().bDoScaleMipsForAlphaCoverage;
+		ExistingAlphaCoverageThresholds = ExistingTexture->GetPartial<FTextureBuildData>().AlphaCoverageThresholds;
+		ExistingbUseNewMipFilter = ExistingTexture->GetPartial<FTextureBuildData>().bUseNewMipFilter;
+		ExistingAdjustBrightness = ExistingTexture->GetPartial<FTextureBuildData>().AdjustBrightness;
+		ExistingAdjustBrightnessCurve = ExistingTexture->GetPartial<FTextureBuildData>().AdjustBrightnessCurve;
+		ExistingAdjustVibrance = ExistingTexture->GetPartial<FTextureBuildData>().AdjustVibrance;
+		ExistingAdjustSaturation = ExistingTexture->GetPartial<FTextureBuildData>().AdjustSaturation;
+		ExistingAdjustRGBCurve = ExistingTexture->GetPartial<FTextureBuildData>().AdjustRGBCurve;
+		ExistingAdjustHue = ExistingTexture->GetPartial<FTextureBuildData>().AdjustHue;
+		ExistingAdjustMinAlpha = ExistingTexture->GetPartial<FTextureBuildData>().AdjustMinAlpha;
+		ExistingAdjustMaxAlpha = ExistingTexture->GetPartial<FTextureBuildData>().AdjustMaxAlpha;
+		ExistingMipGenSettings = ExistingTexture->GetPartial<FTextureBuildData>().MipGenSettings;
 		ExistingVirtualTextureStreaming = ExistingTexture->VirtualTextureStreaming;
 	}
 
@@ -4081,7 +4083,7 @@ UObject* UTextureFactory::FactoryCreateBinary
 		Texture = ImportTexture(Class, InParent, TextureName, Flags, Type, Buffer, BufferEnd, Warn);
 		if (Texture)
 		{
-			Texture->AssetImportData->Update(CurrentFilename, FileHash.IsValid() ? &FileHash : nullptr);
+			Texture->GetPartial<FTextureImportData>().AssetImportData->Update(CurrentFilename, FileHash.IsValid() ? &FileHash : nullptr);
 		}
 	}
 
@@ -4102,7 +4104,7 @@ UObject* UTextureFactory::FactoryCreateBinary
 	//	Source.Init does UseHashAsGuid
 	if (bUseHashAsGuid)
 	{
-		Texture->Source.UseHashAsGuid();
+		Texture->GetPartial<FTextureBuildData>().Source.UseHashAsGuid();
 	}
 
 	//Replace the reference for the new texture with the existing one so that all current users still have valid references.
@@ -4150,21 +4152,21 @@ UObject* UTextureFactory::FactoryCreateBinary
 		}
 	}
 
-	Texture->CompressionNone				= NoCompression;
-	Texture->CompressionNoAlpha				= NoAlpha;
-	Texture->DeferCompression				= bDeferCompression;
-	Texture->bDoScaleMipsForAlphaCoverage	= bDoScaleMipsForAlphaCoverage;
-	Texture->AlphaCoverageThresholds		= AlphaCoverageThresholds;
-	Texture->bUseNewMipFilter				= bUseNewMipFilter;
+	Texture->GetPartial<FTextureBuildData>().CompressionNone				= NoCompression;
+	Texture->GetPartial<FTextureBuildData>().CompressionNoAlpha				= NoAlpha;
+	Texture->GetPartial<FTextureBuildData>().DeferCompression				= bDeferCompression;
+	Texture->GetPartial<FTextureBuildData>().bDoScaleMipsForAlphaCoverage	= bDoScaleMipsForAlphaCoverage;
+	Texture->GetPartial<FTextureBuildData>().AlphaCoverageThresholds		= AlphaCoverageThresholds;
+	Texture->GetPartial<FTextureBuildData>().bUseNewMipFilter				= bUseNewMipFilter;
 	// these get changed by SetModernSettingsForNewOrChangedTexture anyway
 
-	if(Texture->MipGenSettings == TMGS_FromTextureGroup)
+	if(Texture->GetPartial<FTextureBuildData>().MipGenSettings == TMGS_FromTextureGroup)
 	{
 		// unless the loader suggest a different setting
-		Texture->MipGenSettings = MipGenSettings;
+		Texture->GetPartial<FTextureBuildData>().MipGenSettings = MipGenSettings;
 	}
 	
-	Texture->bPreserveBorder		= bPreserveBorder;
+	Texture->GetPartial<FTextureBuildData>().bPreserveBorder		= bPreserveBorder;
 					
 	if ( UE::TextureUtilitiesCommon::ShouldTextureBeVirtualByAutoImportSize(Texture) )
 	{
@@ -4177,7 +4179,7 @@ UObject* UTextureFactory::FactoryCreateBinary
 		{
 			UE_LOGF(LogEditorFactories, Warning, "Texture [%ls] is too large for non-VT (%lld x %lld) but is not a UTexture2D.",
 				*Texture->GetName(),
-				Texture->Source.GetSizeX() , Texture->Source.GetSizeY());
+				Texture->GetPartial<FTextureBuildData>().Source.GetSizeX() , Texture->GetPartial<FTextureBuildData>().Source.GetSizeY());
 		}
 	}
 	else
@@ -4188,14 +4190,14 @@ UObject* UTextureFactory::FactoryCreateBinary
 		// if Texture is too large and should be VT but VT is not enabled, warn about that	
 		if ( ! CVarVirtualTexturesEnabled->GetValueOnAnyThread() )
 		{
-			int32 MaxDimension = FMath::Max( Texture->Source.GetSizeX() , Texture->Source.GetSizeY() );
+			int32 MaxDimension = FMath::Max( Texture->GetPartial<FTextureBuildData>().Source.GetSizeX() , Texture->GetPartial<FTextureBuildData>().Source.GetSizeY() );
 			bool bLargeTextureMustBeVT = MaxDimension > UTexture::GetMaximumDimensionOfNonVT();
 			if ( bLargeTextureMustBeVT )
 			{
 				UE_LOGF(LogEditorFactories, Warning, "Texture is too large for non-VT (%lld x %lld) but VT is not enabled in this project.",
-					Texture->Source.GetSizeX() , Texture->Source.GetSizeY());
+					Texture->GetPartial<FTextureBuildData>().Source.GetSizeX() , Texture->GetPartial<FTextureBuildData>().Source.GetSizeY());
 			}
-			else if ( Texture->Source.GetNumBlocks() > 1 )
+			else if ( Texture->GetPartial<FTextureBuildData>().Source.GetNumBlocks() > 1 )
 			{
 				UE_LOGF(LogEditorFactories, Warning, "Texture has blocks which requires VT but VT is not enabled in this project.");
 			}
@@ -4220,28 +4222,28 @@ UObject* UTextureFactory::FactoryCreateBinary
 		Texture->NumCinematicMipLevels = ExistingNumCinematicMipLevels;
 		Texture->NeverStream	= ExistingNeverStream;
 		Texture->SRGB			= ExistingSRGB;
-		Texture->bPreserveBorder = ExistingPreserveBorder;
-		Texture->CompressionNone = ExistingNoCompression;
-		Texture->CompressionNoAlpha = ExistingNoAlpha;
-		Texture->DeferCompression = ExistingDeferCompression;
-		Texture->bDoScaleMipsForAlphaCoverage = ExistingbDoScaleMipsForAlphaCoverage;
-		Texture->AlphaCoverageThresholds = ExistingAlphaCoverageThresholds;
-		Texture->bUseNewMipFilter = ExistingbUseNewMipFilter;
-		Texture->bFlipGreenChannel = ExistingFlipGreenChannel;
-		Texture->AdjustBrightness = ExistingAdjustBrightness;
-		Texture->AdjustBrightnessCurve = ExistingAdjustBrightnessCurve;
-		Texture->AdjustVibrance = ExistingAdjustVibrance;
-		Texture->AdjustSaturation = ExistingAdjustSaturation;
-		Texture->AdjustRGBCurve = ExistingAdjustRGBCurve;
-		Texture->AdjustHue = ExistingAdjustHue;
-		Texture->AdjustMinAlpha = ExistingAdjustMinAlpha;
-		Texture->AdjustMaxAlpha = ExistingAdjustMaxAlpha;
-		Texture->MipGenSettings = ExistingMipGenSettings;
+		Texture->GetPartial<FTextureBuildData>().bPreserveBorder = ExistingPreserveBorder;
+		Texture->GetPartial<FTextureBuildData>().CompressionNone = ExistingNoCompression;
+		Texture->GetPartial<FTextureBuildData>().CompressionNoAlpha = ExistingNoAlpha;
+		Texture->GetPartial<FTextureBuildData>().DeferCompression = ExistingDeferCompression;
+		Texture->GetPartial<FTextureBuildData>().bDoScaleMipsForAlphaCoverage = ExistingbDoScaleMipsForAlphaCoverage;
+		Texture->GetPartial<FTextureBuildData>().AlphaCoverageThresholds = ExistingAlphaCoverageThresholds;
+		Texture->GetPartial<FTextureBuildData>().bUseNewMipFilter = ExistingbUseNewMipFilter;
+		Texture->GetPartial<FTextureBuildData>().bFlipGreenChannel = ExistingFlipGreenChannel;
+		Texture->GetPartial<FTextureBuildData>().AdjustBrightness = ExistingAdjustBrightness;
+		Texture->GetPartial<FTextureBuildData>().AdjustBrightnessCurve = ExistingAdjustBrightnessCurve;
+		Texture->GetPartial<FTextureBuildData>().AdjustVibrance = ExistingAdjustVibrance;
+		Texture->GetPartial<FTextureBuildData>().AdjustSaturation = ExistingAdjustSaturation;
+		Texture->GetPartial<FTextureBuildData>().AdjustRGBCurve = ExistingAdjustRGBCurve;
+		Texture->GetPartial<FTextureBuildData>().AdjustHue = ExistingAdjustHue;
+		Texture->GetPartial<FTextureBuildData>().AdjustMinAlpha = ExistingAdjustMinAlpha;
+		Texture->GetPartial<FTextureBuildData>().AdjustMaxAlpha = ExistingAdjustMaxAlpha;
+		Texture->GetPartial<FTextureBuildData>().MipGenSettings = ExistingMipGenSettings;
 		Texture->VirtualTextureStreaming = ExistingVirtualTextureStreaming;
 	}
 	else
 	{
-		Texture->bFlipGreenChannel = (bFlipNormalMapGreenChannel && Texture->IsNormalMap());
+		Texture->GetPartial<FTextureBuildData>().bFlipGreenChannel = (bFlipNormalMapGreenChannel && Texture->IsNormalMap());
 		// save user option
 		GConfig->SetBool( TEXT("/Script/UnrealEd.EditorEngine"), TEXT("FlipNormalMapGreenChannel"), bFlipNormalMapGreenChannel, GEngineIni );
 	}
@@ -4250,12 +4252,12 @@ UObject* UTextureFactory::FactoryCreateBinary
 
 	if (!bUsingExistingSettings)
 	{
-		FTextureSource::FMipLock LockedMip(FTextureSource::ELockState::ReadOnly, &Texture->Source, 0);
+		FTextureSource::FMipLock LockedMip(FTextureSource::ELockState::ReadOnly, &Texture->GetPartial<FTextureBuildData>().Source, 0);
 		if (LockedMip.IsValid() && UE::NormalMapIdentification::HandleAssetPostImport(Texture, LockedMip.Image))
 		{
 			UE_LOGF(LogEditorFactories,Display,"Auto-detected normal map");
 
-			Texture->bFlipGreenChannel = bFlipNormalMapGreenChannel;
+			Texture->GetPartial<FTextureBuildData>().bFlipGreenChannel = bFlipNormalMapGreenChannel;
 		}
 	}
 	
@@ -4526,7 +4528,7 @@ bool UTextureExporterDDS::SupportsObject(UObject* Object) const
 		return false;
 	}
 	
-	if ( !Texture->Source.IsValid() )
+	if ( !Texture->GetPartial<FTextureBuildData>().Source.IsValid() )
 	{
 		if ( Texture->GetTextureClass() == ETextureClass::RenderTarget )
 		{
@@ -4538,10 +4540,10 @@ bool UTextureExporterDDS::SupportsObject(UObject* Object) const
 		}
 	}
 
-	if ( Texture->Source.GetFormat() == TSF_BGRE8 )
+	if ( Texture->GetPartial<FTextureBuildData>().Source.GetFormat() == TSF_BGRE8 )
 	{
 		// exclude BGRE export from DDS, use HDR files if possible
-		if ( Texture->Source.GetNumSlices() == 1 )
+		if ( Texture->GetPartial<FTextureBuildData>().Source.GetNumSlices() == 1 )
 		{
 			// HDR can handle it, say I won't
 			return false;
@@ -4581,8 +4583,8 @@ bool UTextureExporterDDS::ExportBinary( UObject* Object, const TCHAR* Type, FArc
 
 		// FileIndex for layers for VT :
 	
-		int NumBlocks = Texture->Source.GetNumBlocks();
-		int NumLayers = Texture->Source.GetNumLayers();
+		int NumBlocks = Texture->GetPartial<FTextureBuildData>().Source.GetNumBlocks();
+		int NumLayers = Texture->GetPartial<FTextureBuildData>().Source.GetNumLayers();
 
 		int NumFiles = NumBlocks * NumLayers;
 		check( FileIndex < NumFiles );
@@ -4621,7 +4623,7 @@ UVirtualTextureBuilderExporterDDS::UVirtualTextureBuilderExporterDDS(const FObje
 static bool ExportTextureSourceGeneric( UObject* Object,FArchive& Ar, const TCHAR * ImageFormat, FFeedbackContext* Warn, int FileIndex=0)
 {
 	// supports export of the source texture for Texture2D and TextureCube generated from long-lat image
-	if (!Object->IsA(UTexture2D::StaticClass()) && !(Object->IsA(UTextureCube::StaticClass()) && Cast<UTextureCube>(Object)->Source.IsLongLatCubemap()))
+	if (!Object->IsA(UTexture2D::StaticClass()) && !(Object->IsA(UTextureCube::StaticClass()) && Cast<UTextureCube>(Object)->GetPartial<FTextureBuildData>().Source.IsLongLatCubemap()))
 	{
 		return false;
 	}
@@ -4631,14 +4633,14 @@ static bool ExportTextureSourceGeneric( UObject* Object,FArchive& Ar, const TCHA
 		return false;
 	}
 
-	if ( !Texture->Source.IsValid() )
+	if ( !Texture->GetPartial<FTextureBuildData>().Source.IsValid() )
 	{
 		Warn->Logf(ELogVerbosity::Error, TEXT("ExportTexture failed : source not valid"));
 		return false;
 	}
 	
-	int NumBlocks = Texture->Source.GetNumBlocks();
-	int NumLayers = Texture->Source.GetNumLayers();
+	int NumBlocks = Texture->GetPartial<FTextureBuildData>().Source.GetNumBlocks();
+	int NumLayers = Texture->GetPartial<FTextureBuildData>().Source.GetNumLayers();
 
 	int NumFiles = NumBlocks * NumLayers;
 	check( FileIndex < NumFiles );
@@ -4648,7 +4650,7 @@ static bool ExportTextureSourceGeneric( UObject* Object,FArchive& Ar, const TCHA
 	UE_LOGF(LogEditorFactories, Display, "Exporting Texture as %ls Layer %d/%d Block %d/%d", ImageFormat, LayerIndex,NumLayers, BlockIndex,NumBlocks);
 
 	FImage Image;
-	if ( ! Texture->Source.GetMipImage(Image,BlockIndex,LayerIndex,0) )
+	if ( ! Texture->GetPartial<FTextureBuildData>().Source.GetMipImage(Image,BlockIndex,LayerIndex,0) )
 	{
 		Warn->Logf(ELogVerbosity::Error, TEXT("ExportTexture failed : could not GetMipImage"));
 		return false;
@@ -4697,7 +4699,7 @@ bool UTextureExporterGeneric::SupportsObject(UObject* Object) const
 		UTexture2D * Texture2D = Cast<UTexture2D>(Texture);
 		if ( Texture2D != nullptr )
 		{
-			if ( ! Texture->Source.IsValid() )
+			if ( ! Texture->GetPartial<FTextureBuildData>().Source.IsValid() )
 			{
 				return false;
 			}
@@ -4717,13 +4719,13 @@ int32 UTextureExporterGeneric::GetFileCount(UObject* Object) const
 		return 0;
 	}
 
-	if ( Texture->Source.IsValid() )
+	if ( Texture->GetPartial<FTextureBuildData>().Source.IsValid() )
 	{
 		// standard textures will have NumBlocks == NumLayers == 1
 		// VT can have them > 1
 		// UDIM gives you NumBlocks
-		int NumBlocks = Texture->Source.GetNumBlocks();
-		int NumLayers = Texture->Source.GetNumLayers();
+		int NumBlocks = Texture->GetPartial<FTextureBuildData>().Source.GetNumBlocks();
+		int NumLayers = Texture->GetPartial<FTextureBuildData>().Source.GetNumLayers();
 		int FileCount = NumBlocks * NumLayers;
 		check( FileCount > 0 );
 		return FileCount;
@@ -4754,8 +4756,8 @@ FString UTextureExporterGeneric::GetUniqueFilename( UObject* Object, const TCHAR
 			return Filename;
 		}
 
-		int NumBlocks = Texture->Source.GetNumBlocks();
-		int NumLayers = Texture->Source.GetNumLayers();
+		int NumBlocks = Texture->GetPartial<FTextureBuildData>().Source.GetNumBlocks();
+		int NumLayers = Texture->GetPartial<FTextureBuildData>().Source.GetNumLayers();
 		check( FileCount == NumBlocks * NumLayers );
 		
 		// this must match ExportTexture2DGeneric :
@@ -4776,7 +4778,7 @@ FString UTextureExporterGeneric::GetUniqueFilename( UObject* Object, const TCHAR
 		if ( NumBlocks > 1 )
 		{
 			FTextureSourceBlock Block;
-			Texture->Source.GetBlock(BlockIndex,Block);
+			Texture->GetPartial<FTextureBuildData>().Source.GetBlock(BlockIndex,Block);
 			int UDIMCoordinate = 1001 + Block.BlockX + Block.BlockY*10;
 			OutName += FString::Printf(TEXT(".%d"), UDIMCoordinate);
 		}
@@ -4803,7 +4805,7 @@ bool UTextureExporterGeneric::ExportBinary( UObject* Object, const TCHAR* Type, 
 		return false;
 	}
 
-	if ( ! Texture->Source.IsValid() || ! SupportsTexture(Texture) )
+	if ( ! Texture->GetPartial<FTextureBuildData>().Source.IsValid() || ! SupportsTexture(Texture) )
 	{
 		// can be hit if the Exporter was supplied explicitly (eg. by a script) instead of
 		// going through FindExporter/SupportsObject, so this is not a code bug - fail gracefully
@@ -4831,7 +4833,7 @@ UTextureExporterBMP::UTextureExporterBMP(const FObjectInitializer& ObjectInitial
 bool UTextureExporterBMP::SupportsTexture(UTexture* Texture) const
 {
 	// U8 formats only :
-	return Texture->Source.GetFormat() == TSF_BGRA8 || Texture->Source.GetFormat() == TSF_G8;
+	return Texture->GetPartial<FTextureBuildData>().Source.GetFormat() == TSF_BGRA8 || Texture->GetPartial<FTextureBuildData>().Source.GetFormat() == TSF_G8;
 }
 
 UVirtualTextureBuilderExporterBMP::UVirtualTextureBuilderExporterBMP(const FObjectInitializer& ObjectInitializer)
@@ -4852,7 +4854,7 @@ UTextureExporterHDR::UTextureExporterHDR(const FObjectInitializer& ObjectInitial
 bool UTextureExporterHDR::SupportsTexture(UTexture* Texture) const
 {
 	// only BGRE is allowed to go out to HDR now (lossless)
-	bool bSupportsObject = Texture->Source.GetFormat() == TSF_BGRE8;
+	bool bSupportsObject = Texture->GetPartial<FTextureBuildData>().Source.GetFormat() == TSF_BGRE8;
 	return bSupportsObject;
 }
 
@@ -4873,7 +4875,7 @@ UTextureExporterPNG::UTextureExporterPNG(const FObjectInitializer& ObjectInitial
 
 bool UTextureExporterPNG::SupportsTexture(UTexture* Texture) const
 {
-	ETextureSourceFormat TSF = Texture->Source.GetFormat();
+	ETextureSourceFormat TSF = Texture->GetPartial<FTextureBuildData>().Source.GetFormat();
 	ERawImageFormat::Type RawFormat = FImageCoreUtils::ConvertToRawImageFormat(TSF);
 	// supports all non-HDR formats :
 	return ! ERawImageFormat::IsHDR(RawFormat);
@@ -4896,7 +4898,7 @@ UTextureExporterEXR::UTextureExporterEXR(const FObjectInitializer& ObjectInitial
 
 bool UTextureExporterEXR::SupportsTexture(UTexture* Texture) const
 {
-	ETextureSourceFormat TSF = Texture->Source.GetFormat();
+	ETextureSourceFormat TSF = Texture->GetPartial<FTextureBuildData>().Source.GetFormat();
 	ERawImageFormat::Type RawFormat = FImageCoreUtils::ConvertToRawImageFormat(TSF);
 	// supports all HDR formats :
 	return ERawImageFormat::IsHDR(RawFormat);
@@ -5036,7 +5038,7 @@ bool UTextureCubeExporterHDR::ExportBinary(UObject* Object, const TCHAR* Type, F
 
 	if (TexCube != nullptr)
 	{
-		if (TexCube->Source.IsLongLatCubemap() && TexCube->Source.GetFormat() == TSF_BGRE8)
+		if (TexCube->GetPartial<FTextureBuildData>().Source.IsLongLatCubemap() && TexCube->GetPartial<FTextureBuildData>().Source.GetFormat() == TSF_BGRE8)
 		{
 			// export the source HDR long-lat texture if available
 			return ExportTextureSourceGeneric(TexCube, Ar, Type, Warn, FileIndex);
@@ -5088,17 +5090,17 @@ bool UTextureExporterJPEG::SupportsObject(UObject* Object) const
 		{
 			// we do NOT do lossy recompression
 			
-			if (Texture->Source.GetNumBlocks() > 1 )
+			if (Texture->GetPartial<FTextureBuildData>().Source.GetNumBlocks() > 1 )
 			{
 				// does not support UDIM
 				return false;
 			}
 
 			// Check it has JPEG BulkData :
-			if ( (Texture->Source.GetSourceCompression() == TSCF_JPEG || Texture->Source.GetSourceCompression() == TSCF_UEJPEG) &&
-				Texture->Source.GetSizeOnDisk() > 0 )
+			if ( (Texture->GetPartial<FTextureBuildData>().Source.GetSourceCompression() == TSCF_JPEG || Texture->GetPartial<FTextureBuildData>().Source.GetSourceCompression() == TSCF_UEJPEG) &&
+				Texture->GetPartial<FTextureBuildData>().Source.GetSizeOnDisk() > 0 )
 			{
-				ETextureSourceFormat TSF = Texture->Source.GetFormat();
+				ETextureSourceFormat TSF = Texture->GetPartial<FTextureBuildData>().Source.GetFormat();
 				ERawImageFormat::Type RawFormat = FImageCoreUtils::ConvertToRawImageFormat(TSF);
 				check( RawFormat == ERawImageFormat::G8 || RawFormat == ERawImageFormat::BGRA8 );
 
@@ -5118,8 +5120,8 @@ bool UTextureExporterJPEG::ExportBinary(UObject* Object, const TCHAR* Type, FArc
 		return false;
 	}
 
-	if ( (Texture->Source.GetSourceCompression() != TSCF_JPEG && Texture->Source.GetSourceCompression() != TSCF_UEJPEG) ||
-			Texture->Source.GetSizeOnDisk() <= 0 )
+	if ( (Texture->GetPartial<FTextureBuildData>().Source.GetSourceCompression() != TSCF_JPEG && Texture->GetPartial<FTextureBuildData>().Source.GetSourceCompression() != TSCF_UEJPEG) ||
+			Texture->GetPartial<FTextureBuildData>().Source.GetSizeOnDisk() <= 0 )
 	{
 		// can be hit if the Exporter was supplied explicitly (eg. by a script) instead of
 		// going through FindExporter/SupportsObject, so this is not a code bug - fail gracefully
@@ -5131,8 +5133,8 @@ bool UTextureExporterJPEG::ExportBinary(UObject* Object, const TCHAR* Type, FArc
 	
 	UE_LOGF(LogEditorFactories, Display, "Exporting Texture as JPEG stored bits (no lossy decompress or recompress).");
 
-	Texture->Source.OperateOnLoadedBulkData( [&](const FSharedBuffer& BulkDataBuffer) {
-		if (Texture->Source.GetSourceCompression() == TSCF_JPEG)
+	Texture->GetPartial<FTextureBuildData>().Source.OperateOnLoadedBulkData( [&](const FSharedBuffer& BulkDataBuffer) {
+		if (Texture->GetPartial<FTextureBuildData>().Source.GetSourceCompression() == TSCF_JPEG)
 		{
 			Ar.Serialize(const_cast<void*>(BulkDataBuffer.GetData()), BulkDataBuffer.GetSize());
 		}
@@ -5173,16 +5175,16 @@ bool UTextureExporterUEJPEG::SupportsObject(UObject* Object) const
 		{
 			// we do NOT do lossy recompression
 			
-			if (Texture->Source.GetNumBlocks() > 1 )
+			if (Texture->GetPartial<FTextureBuildData>().Source.GetNumBlocks() > 1 )
 			{
 				// does not support UDIM
 				return false;
 			}
 
 			// Check it has JPEG BulkData :
-			if ( Texture->Source.GetSourceCompression() == TSCF_UEJPEG && Texture->Source.GetSizeOnDisk() > 0 )
+			if ( Texture->GetPartial<FTextureBuildData>().Source.GetSourceCompression() == TSCF_UEJPEG && Texture->GetPartial<FTextureBuildData>().Source.GetSizeOnDisk() > 0 )
 			{
-				ETextureSourceFormat TSF = Texture->Source.GetFormat();
+				ETextureSourceFormat TSF = Texture->GetPartial<FTextureBuildData>().Source.GetFormat();
 				ERawImageFormat::Type RawFormat = FImageCoreUtils::ConvertToRawImageFormat(TSF);
 				check( RawFormat == ERawImageFormat::G8 || RawFormat == ERawImageFormat::BGRA8 );
 
@@ -5202,7 +5204,7 @@ bool UTextureExporterUEJPEG::ExportBinary(UObject* Object, const TCHAR* Type, FA
 		return false;
 	}
 
-	if ( Texture->Source.GetSourceCompression() != TSCF_UEJPEG || Texture->Source.GetSizeOnDisk() <= 0 )
+	if ( Texture->GetPartial<FTextureBuildData>().Source.GetSourceCompression() != TSCF_UEJPEG || Texture->GetPartial<FTextureBuildData>().Source.GetSizeOnDisk() <= 0 )
 	{
 		// can be hit if the Exporter was supplied explicitly (eg. by a script) instead of
 		// going through FindExporter/SupportsObject, so this is not a code bug - fail gracefully
@@ -5214,7 +5216,7 @@ bool UTextureExporterUEJPEG::ExportBinary(UObject* Object, const TCHAR* Type, FA
 	
 	UE_LOGF(LogEditorFactories, Display, "Exporting Texture as UE-JPEG stored bits (no lossy decompress or recompress).");
 
-	Texture->Source.OperateOnLoadedBulkData( [&](const FSharedBuffer& BulkDataBuffer) {
+	Texture->GetPartial<FTextureBuildData>().Source.OperateOnLoadedBulkData( [&](const FSharedBuffer& BulkDataBuffer) {
 		Ar.Serialize(const_cast<void*>(BulkDataBuffer.GetData()), BulkDataBuffer.GetSize());
 	} );
 	return true;
@@ -5231,7 +5233,7 @@ UTextureExporterTGA::UTextureExporterTGA(const FObjectInitializer& ObjectInitial
 
 bool UTextureExporterTGA::SupportsTexture(UTexture* Texture) const
 {
-	ETextureSourceFormat TSF = Texture->Source.GetFormat();
+	ETextureSourceFormat TSF = Texture->GetPartial<FTextureBuildData>().Source.GetFormat();
 	
 	// U8 formats only :
 	return TSF == TSF_BGRA8 || TSF == TSF_G8;
@@ -5488,7 +5490,7 @@ bool UReimportTextureFactory::CanReimport( UObject* Obj, TArray<FString>& OutFil
 	UTexture* pTex = Cast<UTexture>(Obj);
 	if( pTex && !pTex->IsA<UTextureRenderTarget>() && !pTex->IsA<UCurveLinearColorAtlas>())
 	{
-		pTex->AssetImportData->ExtractFilenames(OutFilenames);
+		pTex->GetPartial<FTextureImportData>().AssetImportData->ExtractFilenames(OutFilenames);
 		return true;
 	}
 	return false;
@@ -5499,7 +5501,7 @@ void UReimportTextureFactory::SetReimportPaths( UObject* Obj, const TArray<FStri
 	UTexture* pTex = Cast<UTexture>(Obj);
 	if(pTex && ensure(NewReimportPaths.Num() == 1))
 	{
-		pTex->AssetImportData->UpdateFilenameOnly(NewReimportPaths[0]);
+		pTex->GetPartial<FTextureImportData>().AssetImportData->UpdateFilenameOnly(NewReimportPaths[0]);
 	}
 }
 
@@ -5519,7 +5521,7 @@ EReimportResult::Type UReimportTextureFactory::Reimport( UObject* Obj )
 	
 	TGuardValue<decltype(pOriginalTex)> OriginalTexGuardValue(pOriginalTex, pTex);
 
-	const FString ResolvedSourceFilePath = pTex->AssetImportData->GetFirstFilename();
+	const FString ResolvedSourceFilePath = pTex->GetPartial<FTextureImportData>().AssetImportData->GetFirstFilename();
 	if (!ResolvedSourceFilePath.Len())
 	{
 		// Since this is a new system most textures don't have paths, so logging has been commented out
@@ -5551,10 +5553,10 @@ EReimportResult::Type UReimportTextureFactory::Reimport( UObject* Obj )
 	// Also preset the factory with the settings of the current texture.
 	// These will be used during the import and compression process.        
 	CompressionSettings   = pTex->CompressionSettings;
-	NoCompression         = pTex->CompressionNone;
-	NoAlpha               = pTex->CompressionNoAlpha;
-	bDeferCompression     = pTex->DeferCompression;
-	MipGenSettings		  = pTex->MipGenSettings;
+	NoCompression         = pTex->GetPartial<FTextureBuildData>().CompressionNone;
+	NoAlpha               = pTex->GetPartial<FTextureBuildData>().CompressionNoAlpha;
+	bDeferCompression     = pTex->GetPartial<FTextureBuildData>().DeferCompression;
+	MipGenSettings		  = pTex->GetPartial<FTextureBuildData>().MipGenSettings;
 
 	float Brightness = 0.f;
 	float TextureMultiplier = 1.f;
@@ -5584,7 +5586,7 @@ EReimportResult::Type UReimportTextureFactory::Reimport( UObject* Obj )
 
 		UE_LOGF(LogEditorFactories, Log, "-- imported successfully" );
 
-		pTex->AssetImportData->Update(ResolvedSourceFilePath);
+		pTex->GetPartial<FTextureImportData>().AssetImportData->Update(ResolvedSourceFilePath);
 
 		// Try to find the outer package so we can dirty it up
 		if (pTex->GetOuter())
@@ -7814,19 +7816,19 @@ struct FScopedTextureSourceExtracts
 
 			if (Texture)
 			{
-				check(Texture->Source.GetNumLayers() == 1 && Texture->Source.GetNumBlocks() == 1);
+				check(Texture->GetPartial<FTextureBuildData>().Source.GetNumLayers() == 1 && Texture->GetPartial<FTextureBuildData>().Source.GetNumBlocks() == 1);
 
 				if (Format == TSF_Invalid)
 				{
-					Format = Texture->Source.GetFormat();
+					Format = Texture->GetPartial<FTextureBuildData>().Source.GetFormat();
 				}
 
-				if (Format != Texture->Source.GetFormat())
+				if (Format != Texture->GetPartial<FTextureBuildData>().Source.GetFormat())
 				{
 					bMismatchedFormat = true;
 				}
 
-				const uint8* DataPtr = Texture->Source.LockMipReadOnly(0);
+				const uint8* DataPtr = Texture->GetPartial<FTextureBuildData>().Source.LockMipReadOnly(0);
 				if (DataPtr)
 				{
 					DataArray.Add(DataPtr);
@@ -7835,10 +7837,10 @@ struct FScopedTextureSourceExtracts
 					FTextureSourceBlock& Block = Blocks.Last();
 					Block.BlockX = BlockXY.X;
 					Block.BlockY = BlockXY.Y;
-					Block.SizeX = Texture->Source.GetSizeX();
-					Block.SizeY = Texture->Source.GetSizeY();
+					Block.SizeX = Texture->GetPartial<FTextureBuildData>().Source.GetSizeX();
+					Block.SizeY = Texture->GetPartial<FTextureBuildData>().Source.GetSizeY();
 					Block.NumSlices = 1;
-					Block.NumMips = Texture->Source.GetNumMips();
+					Block.NumMips = Texture->GetPartial<FTextureBuildData>().Source.GetNumMips();
 				}
 			}
 		}
@@ -7858,7 +7860,7 @@ struct FScopedTextureSourceExtracts
 			UTexture2D* Texture = Textures[TextureIndex];
 			if (Texture)
 			{
-				Texture->Source.UnlockMip(0);
+				Texture->GetPartial<FTextureBuildData>().Source.UnlockMip(0);
 			}
 		}
 	}
@@ -7947,7 +7949,7 @@ UTexture2D* UUDIMTextureFunctionLibrary::MakeUDIMVirtualTextureFromTexture2Ds(FS
 	}
 
 	ETextureSourceFormat Format = SourceExtracts.Format;
-	NewTexture->Source.InitBlocked(&Format, SourceExtracts.Blocks.GetData(), 1, SourceExtracts.Blocks.Num(), SourceExtracts.DataArray.GetData());
+	NewTexture->GetPartial<FTextureBuildData>().Source.InitBlocked(&Format, SourceExtracts.Blocks.GetData(), 1, SourceExtracts.Blocks.Num(), SourceExtracts.DataArray.GetData());
 
 	UTexture2D* FirstSourceTexture = SourceTextures[0];
 	UTexture2D* SettingsSource = ExistingTexture && bKeepExistingSettings ? ExistingTexture : FirstSourceTexture;
@@ -7961,23 +7963,23 @@ UTexture2D* UUDIMTextureFunctionLibrary::MakeUDIMVirtualTextureFromTexture2Ds(FS
 	NewTexture->NumCinematicMipLevels = SettingsSource->NumCinematicMipLevels;
 	NewTexture->NeverStream = SettingsSource->NeverStream;
 	NewTexture->SRGB = SettingsSource->SRGB;
-	NewTexture->bPreserveBorder = SettingsSource->bPreserveBorder;
-	NewTexture->CompressionNone = SettingsSource->CompressionNone;
-	NewTexture->CompressionNoAlpha = SettingsSource->CompressionNoAlpha;
-	NewTexture->DeferCompression = SettingsSource->DeferCompression;
-	NewTexture->bFlipGreenChannel = SettingsSource->bFlipGreenChannel;
-	NewTexture->bDoScaleMipsForAlphaCoverage = SettingsSource->bDoScaleMipsForAlphaCoverage;
-	NewTexture->AlphaCoverageThresholds = SettingsSource->AlphaCoverageThresholds;
-	NewTexture->bUseNewMipFilter = SettingsSource->bUseNewMipFilter;
-	NewTexture->AdjustBrightness = SettingsSource->AdjustBrightness;
-	NewTexture->AdjustBrightnessCurve = SettingsSource->AdjustBrightnessCurve;
-	NewTexture->AdjustVibrance = SettingsSource->AdjustVibrance;
-	NewTexture->AdjustSaturation = SettingsSource->AdjustSaturation;
-	NewTexture->AdjustRGBCurve = SettingsSource->AdjustRGBCurve;
-	NewTexture->AdjustHue = SettingsSource->AdjustHue;
-	NewTexture->AdjustMinAlpha = SettingsSource->AdjustMinAlpha;
-	NewTexture->AdjustMaxAlpha = SettingsSource->AdjustMaxAlpha;
-	NewTexture->MipGenSettings = SettingsSource->MipGenSettings;
+	NewTexture->GetPartial<FTextureBuildData>().bPreserveBorder = SettingsSource->GetPartial<FTextureBuildData>().bPreserveBorder;
+	NewTexture->GetPartial<FTextureBuildData>().CompressionNone = SettingsSource->GetPartial<FTextureBuildData>().CompressionNone;
+	NewTexture->GetPartial<FTextureBuildData>().CompressionNoAlpha = SettingsSource->GetPartial<FTextureBuildData>().CompressionNoAlpha;
+	NewTexture->GetPartial<FTextureBuildData>().DeferCompression = SettingsSource->GetPartial<FTextureBuildData>().DeferCompression;
+	NewTexture->GetPartial<FTextureBuildData>().bFlipGreenChannel = SettingsSource->GetPartial<FTextureBuildData>().bFlipGreenChannel;
+	NewTexture->GetPartial<FTextureBuildData>().bDoScaleMipsForAlphaCoverage = SettingsSource->GetPartial<FTextureBuildData>().bDoScaleMipsForAlphaCoverage;
+	NewTexture->GetPartial<FTextureBuildData>().AlphaCoverageThresholds = SettingsSource->GetPartial<FTextureBuildData>().AlphaCoverageThresholds;
+	NewTexture->GetPartial<FTextureBuildData>().bUseNewMipFilter = SettingsSource->GetPartial<FTextureBuildData>().bUseNewMipFilter;
+	NewTexture->GetPartial<FTextureBuildData>().AdjustBrightness = SettingsSource->GetPartial<FTextureBuildData>().AdjustBrightness;
+	NewTexture->GetPartial<FTextureBuildData>().AdjustBrightnessCurve = SettingsSource->GetPartial<FTextureBuildData>().AdjustBrightnessCurve;
+	NewTexture->GetPartial<FTextureBuildData>().AdjustVibrance = SettingsSource->GetPartial<FTextureBuildData>().AdjustVibrance;
+	NewTexture->GetPartial<FTextureBuildData>().AdjustSaturation = SettingsSource->GetPartial<FTextureBuildData>().AdjustSaturation;
+	NewTexture->GetPartial<FTextureBuildData>().AdjustRGBCurve = SettingsSource->GetPartial<FTextureBuildData>().AdjustRGBCurve;
+	NewTexture->GetPartial<FTextureBuildData>().AdjustHue = SettingsSource->GetPartial<FTextureBuildData>().AdjustHue;
+	NewTexture->GetPartial<FTextureBuildData>().AdjustMinAlpha = SettingsSource->GetPartial<FTextureBuildData>().AdjustMinAlpha;
+	NewTexture->GetPartial<FTextureBuildData>().AdjustMaxAlpha = SettingsSource->GetPartial<FTextureBuildData>().AdjustMaxAlpha;
+	NewTexture->GetPartial<FTextureBuildData>().MipGenSettings = SettingsSource->GetPartial<FTextureBuildData>().MipGenSettings;
 	NewTexture->VirtualTextureStreaming = true;
 
 	if (ExistingTexture)

@@ -23,6 +23,10 @@
 #include "UObject/ObjectRedirector.h"
 #include "UObject/Package.h"
 
+#if WITH_EDITORONLY_DATA
+#include "RenderCooker/TextureBuildData.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(USDAssetCache2)
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -108,7 +112,7 @@ namespace UE::AssetCache::Private
 #if WITH_EDITOR
 			if (bOnDisk)
 			{
-				return static_cast<uint64>(Texture->Source.GetSizeOnDisk());
+				return static_cast<uint64>(Texture->GetPartial<FTextureBuildData>().Source.GetSizeOnDisk());
 			}
 			else
 #endif	  // WITH_EDITOR

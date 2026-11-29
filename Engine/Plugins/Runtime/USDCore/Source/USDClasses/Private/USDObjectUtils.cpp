@@ -23,6 +23,10 @@
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 
+#if WITH_EDITORONLY_DATA
+#include "TextureImportData.h"
+#endif
+
 UAssetImportData* UsdUnreal::ObjectUtils::GetBaseAssetImportData(UObject* Asset)
 {
 	UAssetImportData* ImportData = nullptr;
@@ -71,7 +75,7 @@ UAssetImportData* UsdUnreal::ObjectUtils::GetBaseAssetImportData(UObject* Asset)
 	}
 	else if (UTexture* Texture = Cast<UTexture>(Asset))
 	{
-		ImportData = Texture->AssetImportData;
+		ImportData = Texture->GetPartial<FTextureImportData>().AssetImportData;
 	}
 	else if (UGeometryCache* GeometryCache = Cast<UGeometryCache>(Asset))
 	{
@@ -125,7 +129,7 @@ void UsdUnreal::ObjectUtils::SetAssetImportData(UObject* Asset, UAssetImportData
 	}
 	else if (UTexture* Texture = Cast<UTexture>(Asset))
 	{
-		Texture->AssetImportData = ImportData;
+		Texture->GetPartial<FTextureImportData>().AssetImportData = ImportData;
 	}
 	else if (UGeometryCache* GeometryCache = Cast<UGeometryCache>(Asset))
 	{

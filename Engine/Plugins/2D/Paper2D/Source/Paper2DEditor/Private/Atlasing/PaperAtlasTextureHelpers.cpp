@@ -6,6 +6,7 @@
 #include "PaperSpriteAtlas.h"
 
 #include "ImageCore.h"
+#include "RenderCooker/TextureBuildData.h"
 
 //////////////////////////////////////////////////////////////////////////
 // 
@@ -33,7 +34,7 @@ bool FPaperAtlasTextureHelpers::ReadSpriteTexture(UTexture* SourceTexture, const
 	}
 
 	check(SourceTexture);
-	FTextureSource& SourceData = SourceTexture->Source;
+	FTextureSource& SourceData = SourceTexture->GetPartial<FTextureBuildData>().Source;
 	FImage SourceMip0;
 	const int32 MipIndex = 0;
 	if (SourceData.GetMipImage(SourceMip0, MipIndex))

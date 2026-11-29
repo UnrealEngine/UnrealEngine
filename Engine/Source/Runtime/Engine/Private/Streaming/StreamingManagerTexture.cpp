@@ -3533,7 +3533,7 @@ bool FRenderAssetStreamingManager::HandleInvestigateRenderAssetCommand(const TCH
 					{
 						// UI specific Bias : see UTextureLODSettings::CalculateLODBias(), included in CachedCombinedLODBias.
 						extern int32 GUITextureLODBias;
-						if (StreamingRenderAsset.LODGroup == TEXTUREGROUP_UI && GUITextureLODBias)
+												if (StreamingRenderAsset.LODGroup == TEXTUREGROUP_UI && GUITextureLODBias)
 						{
 							BiasDesc += FString::Printf(TEXT(" [UI:%d]"), GUITextureLODBias);
 							CumuBias += GUITextureLODBias;
