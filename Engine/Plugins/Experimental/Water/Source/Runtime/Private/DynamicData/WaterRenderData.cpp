@@ -3,18 +3,122 @@
 #include "DynamicData/WaterRenderData.h"
 
 #include "CoreMinimal.h"
+#include "HAL/IConsoleManager.h"
 #include "PixelFormat.h"
+#include "RHIGlobals.h"
+#include "WaterModule.h"
 
 namespace WaterAtlasLayout
 {
+	// Formula: PageResUsable = ScreenWidth / (PixelsPerTexel * ClipmapRes * tan(FovH/2))
+	// Example (1080p, 90deg FOV, ClipmapRes=16): PPT=4 -> PageResTotal=40, PPT=8 -> 24, PPT=16 -> 16 (old default).
+	static float GNormalsPixelsPerTexel = 4.0f;
+	static FAutoConsoleVariableRef CVarNormalsPixelsPerTexel(
+		TEXT("r.Water.Atlas.Normal.PixelsPerTexel"),
+		GNormalsPixelsPerTexel,
+		TEXT("Target screen-space diameter (pixels) of one normals texel. Smaller = finer normals levels below the shape (geometry-matched) resolution."),
+		ECVF_RenderThreadSafe);
+
+	static float GOverrideMinTexelSize = 0.0f;
+	static FAutoConsoleVariableRef CVarOverrideMinTexelSize(
+		TEXT("r.Water.Atlas.Displacement.OverrideMinTexelSize"),
+		GOverrideMinTexelSize,
+		TEXT("When > 0, overrides the minimum displacement texel size (world units). When 0, the texel size is tied to the LOD0 water geometry quad edge length."),
+		ECVF_RenderThreadSafe);
+
 	// Hard floor (world units, 1mm) on any derived texel size: the bootstrap shape texel before the first water mesh reports its geometry density,
 	// and the finest normals target when the camera hugs the surface.
 	static constexpr float MinTexelSizeFloorWorld = 0.1f;
+
+	static float GFarDistance = 400000.0f;
+	static FAutoConsoleVariableRef CVarFarDistance(
+		TEXT("r.Water.Atlas.FarDistance"),
+		GFarDistance,
+		TEXT("Far viewing distance (world units) used to determine the number of active atlas LODs."),
+		ECVF_RenderThreadSafe);
+
+	static bool GAtlasEnable = false;
+	static FAutoConsoleVariableRef CVarAtlasEnable(
+		TEXT("r.Water.Atlas.Enable"),
+		GAtlasEnable,
+		TEXT("Enable water atlas allocation and frame preparation. Rendering integration is provided by the atlas owner."),
+		ECVF_RenderThreadSafe);
+
+	static bool GEnableNormalsPages = true;
+	static FAutoConsoleVariableRef CVarEnableNormalsPages(
+		TEXT("r.Water.Atlas.Normal.Enable"),
+		GEnableNormalsPages,
+		TEXT("Normals pages (pixel-rate shading normals, RGB10A2 world normals atlas). When off, the whole normals ladder is disabled - no allocation, page culling, generation, or sampling (vertex normals everywhere) - bounding the entire normals-page cost for profiling. Changing this reallocates the atlas."),
+		ECVF_RenderThreadSafe);
+
+	static bool GMotionVectorsEnable = true;
+	static FAutoConsoleVariableRef CVarMotionVectors(
+		TEXT("r.Water.Atlas.MotionVectors"),
+		GMotionVectorsEnable,
+		TEXT("Retain the previous frame for atlas instances that request history. Doubles their atlas allocation."),
+		ECVF_RenderThreadSafe);
+
+	static float GZoneOverlapHeadroom = 0.5f;
+	static FAutoConsoleVariableRef CVarZoneOverlapHeadroom(
+		TEXT("r.Water.Atlas.ZoneOverlapHeadroom"),
+		GZoneOverlapHeadroom,
+		TEXT("Extra atlas page capacity, as a fraction of the summed per-view capacity, reserved per water zone stacked in XY beyond the first\n")
+		TEXT("(measured on the registered water zones' bounds: 2 stacked zones -> 1 + h, 3 -> 1 + 2h; zones side by side -> no headroom).\n")
+		TEXT("Stacked zones (e.g. a lake under the landscape beneath an ocean) each hold their own pages for the same tile. Changing this reallocates the atlases."),
+		ECVF_RenderThreadSafe);
+
+	static_assert(WATER_NORMALS_PAGE_RES_TOTAL % 8 == 0, "Generation remaps 64-thread groups onto 8x8 texel blocks");
 
 	bool IsAtlasFormatSupported(EPixelFormat InFormat)
 	{
 		const EPixelFormatCapabilities RequiredCaps = InFormat == NormalsAtlasFormat ? EPixelFormatCapabilities::TypedUAVStore : EPixelFormatCapabilities::TypedUAVLoad | EPixelFormatCapabilities::TypedUAVStore;
 		return UE::PixelFormat::HasCapabilities(InFormat, RequiredCaps);
+	}
+
+	bool IsAtlasEnabled()
+	{
+		if (!GAtlasEnable || !GRHIGlobals.IsRHIInitialized)
+		{
+			return false;
+		}
+
+		// RHI capabilities are fixed for the process. Do not cache before RHI initialization.
+		static const bool bFormatsSupported = []()
+		{
+			const bool bDisplacementSupported = IsAtlasFormatSupported(DisplacementAtlasFormat);
+			const bool bNormalsSupported = IsAtlasFormatSupported(NormalsAtlasFormat);
+			if (!bDisplacementSupported || !bNormalsSupported)
+			{
+				UE_LOGF(LogWater, Warning, "Water atlases disabled: required typed UAV capabilities are unavailable (PF_FloatRGBA load/store: %d, PF_A2B10G10R10 store: %d).",
+					bDisplacementSupported, bNormalsSupported);
+			}
+			
+			return bDisplacementSupported && bNormalsSupported;
+		}();
+
+		return bFormatsSupported;
+	}
+
+	bool AreNormalsPagesEnabled()
+	{
+		return GEnableNormalsPages;
+	}
+
+	bool AreMotionVectorsEnabled()
+	{
+		return GMotionVectorsEnable;
+	}
+
+	float GetMinShapeTexelSize(float GeometryQuadEdgeLength)
+	{
+		const float Override = GOverrideMinTexelSize;
+		if (Override > 0.0f)
+		{
+			return Override;
+		}
+
+		// Bootstrap fallback until the first water mesh has reported its geometry density.
+		return GeometryQuadEdgeLength > 0.0f ? GeometryQuadEdgeLength : MinTexelSizeFloorWorld;
 	}
 
 	int32 GetDisplacementPageResTotal(float MinShapeTexelSize, float LOD0Distance)
@@ -64,6 +168,15 @@ namespace WaterAtlasLayout
 
 		const float Target = Height * 2.0f * TanHalfFovH * PixelsPerTexel / ScreenWidth;
 		return FMath::Max(Target, MinTexelSizeFloorWorld);
+	}
+
+	FWaterAtlasSettings ReadWaterAtlasSettings()
+	{
+		FWaterAtlasSettings Settings;
+		Settings.NormalsPixelsPerTexel = GNormalsPixelsPerTexel;
+		Settings.FarDistance = GFarDistance;
+		Settings.bNormalsPagesEnabled = AreNormalsPagesEnabled();
+		return Settings;
 	}
 
 	// Rungs per octave of the normals anchor's quantization ladder (absolute, base 1 cm). Quantization
@@ -199,10 +312,34 @@ namespace WaterAtlasLayout
 		return FMath::Max(WATER_ATLAS_WIDTH_PAGES, (PageCount + WATER_ATLAS_WIDTH_PAGES - 1u) / WATER_ATLAS_WIDTH_PAGES * WATER_ATLAS_WIDTH_PAGES);
 	}
 
+	float GetZoneOverlapCapacityScale(int32 MaxStackedZones)
+	{
+		return 1.0f + FMath::Max(GZoneOverlapHeadroom, 0.0f) * (float)FMath::Max(MaxStackedZones - 1, 0);
+	}
+
 	uint32 ComputeActiveHashTableSize(uint32 ActiveAtlasPageCapacity)
 	{
 		// 2x for a healthy hash table size to minimize collisions.
 		return ActiveAtlasPageCapacity * 2u;
+	}
+
+	FWaterDataAtlasParams ComputeCurrentAtlasParams(float MaxScreenWidth, float MaxTanHalfFovH, int32 NumViews, float MinShapeTexelSize, float LOD0Distance, int32 GeometryMaxLOD, float ZoneOverlapScale)
+	{
+		FWaterDataAtlasParams Params;
+		// PixelsPerTexel drives the per-frame normals ladder (GetNormalsLadderConfig), not the shape page
+		// resolution, so it deliberately does not force a reallocation here.
+		Params.MinShapeTexelSize = MinShapeTexelSize;
+		Params.LOD0Distance = LOD0Distance;
+		Params.GeometryMaxLOD = GeometryMaxLOD;
+		Params.FarDistance = GFarDistance;
+		Params.MaxScreenWidth = MaxScreenWidth;
+		Params.MaxTanHalfFovH = MaxTanHalfFovH;
+		Params.NumViews = NumViews;
+		// The normals toggle is an allocation property (whether the normals atlas exists), so toggling it must reallocate.
+		Params.bNormalsPagesEnabled = AreNormalsPagesEnabled();
+		Params.bMotionVectorsEnabled = AreMotionVectorsEnabled();
+		Params.ZoneOverlapScale = ZoneOverlapScale;
+		return Params;
 	}
 }
 

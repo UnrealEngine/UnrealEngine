@@ -1,0 +1,34 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreTypes.h"
+#include "RenderGraphFwd.h"
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
+#include "DynamicData/WaterRenderTargetInputDispatch.h"
+#include "Math/Vector.h"
+
+class FWaterInputProxy;
+struct FWaterRenderTargetPlacement;
+
+namespace WaterRenderTarget
+{
+	inline constexpr uint32 TileSize = 8;
+	uint32 AlignResolution(uint32 Resolution);
+}
+
+/** One input's clipped coverage. The list can be reused across updates of the same placement in one graph. */
+struct FWaterRenderTargetVisibleInput
+{
+	const FWaterInputProxy* Proxy = nullptr;
+	FWaterRenderTargetInputDispatchData RenderTarget;
+};
+
+/** Cull ordered inputs to the world coverage and build their tile lists; preserves the supplied compositing order. */
+TArray<FWaterRenderTargetVisibleInput> BuildWaterRenderTargetInputs(
+	FRDGBuilder& GraphBuilder,
+	const FWaterRenderTargetPlacement& Placement,
+	uint32 Resolution,
+	TConstArrayView<const FWaterInputProxy*> Inputs,
+	TConstArrayView<FVector> ObserverPositions);

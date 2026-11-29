@@ -18,6 +18,7 @@
 #include "WaterCommon.h"
 #include "WaterModule.h"
 #include "WaterViewDataDefinitions.h"
+#include "DynamicData/WaterPopulatePagesForPositionsCS.h"
 
 DECLARE_GPU_STAT_NAMED(FWaterDataAtlasStorage_PopulatePagesForView, TEXT("FWaterDataAtlasStorage::PopulatePagesForView"));
 
@@ -152,9 +153,6 @@ public:
 	DECLARE_GLOBAL_SHADER(FWaterPageCullCS);
 	SHADER_USE_PARAMETER_STRUCT(FWaterPageCullCS, FGlobalShader);
 
-	// Atlas rendering is not integrated yet; do not compile these shaders for existing projects.
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return false; }
-
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FWaterPageCullCommonParameters, Common)
 		SHADER_PARAMETER(uint32, InMaxTheoreticalPageCount)
@@ -171,9 +169,6 @@ class FWaterPageCullDeferredCS : public FGlobalShader
 public:
 	DECLARE_GLOBAL_SHADER(FWaterPageCullDeferredCS);
 	SHADER_USE_PARAMETER_STRUCT(FWaterPageCullDeferredCS, FGlobalShader);
-
-	// Atlas rendering is not integrated yet; do not compile these shaders for existing projects.
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return false; }
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FWaterPageCullCommonParameters, Common)
@@ -206,9 +201,6 @@ public:
 	DECLARE_GLOBAL_SHADER(FWaterPageHashTableClearCS);
 	SHADER_USE_PARAMETER_STRUCT(FWaterPageHashTableClearCS, FGlobalShader);
 
-	// Atlas rendering is not integrated yet; do not compile these shaders for existing projects.
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return false; }
-
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER(uint32, InHashTableSize)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, OutHashTable)
@@ -216,38 +208,6 @@ public:
 	END_SHADER_PARAMETER_STRUCT()
 };
 IMPLEMENT_GLOBAL_SHADER(FWaterPageHashTableClearCS, "/Plugin/Water/Private/DynamicData/WaterPageHashTableClear.usf", "MainCS", SF_Compute);
-
-// Compute shader that inserts tiles for a set of translated-world positions (each tagged with a water zone) into the hash table.
-// One thread per position; idempotent (already-present tiles are skipped).
-class FWaterPopulatePagesForPositionsCS : public FGlobalShader
-{
-public:
-	DECLARE_GLOBAL_SHADER(FWaterPopulatePagesForPositionsCS);
-	SHADER_USE_PARAMETER_STRUCT(FWaterPopulatePagesForPositionsCS, FGlobalShader);
-
-	// Atlas rendering is not integrated yet; do not compile these shaders for existing projects.
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return false; }
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER(uint32, InOwnerViewKey)
-		SHADER_PARAMETER(uint32, InOwnerViewIndex)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float4>, InPositions)
-		SHADER_PARAMETER(uint32, InNumPositions)
-		SHADER_PARAMETER(float, InPageExtentLOD0)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FWaterLadderGridAnchorParameters, LadderGridAnchors)
-		SHADER_PARAMETER(uint32, InAtlasPageCapacity)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint32>, OutAtlasArgs)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint32>, RWHashTable)
-		SHADER_PARAMETER(uint32, HashTableSize)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint4>, OutHashTablePayload)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint32>, OutSlotToAtlasPage)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint32>, OutAtlasPageToSlot)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint32>, OutZonePageCount)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint32>, OutZonePageList)
-		SHADER_PARAMETER(uint32, InZonePageListStride)
-	END_SHADER_PARAMETER_STRUCT()
-};
-IMPLEMENT_GLOBAL_SHADER(FWaterPopulatePagesForPositionsCS, "/Plugin/Water/Private/DynamicData/WaterPopulatePagesForPositions.usf", "MainCS", SF_Compute);
 
 // ---- FWaterDataAtlasStorage -------------------------------------------------------
 

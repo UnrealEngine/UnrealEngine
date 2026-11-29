@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/StaticArray.h"
+#include "ConvexVolume.h"
 #include "CoreMinimal.h"
 #include "PixelFormat.h"
 #include "RenderGraphFwd.h"
@@ -36,6 +37,9 @@ namespace WaterAtlasLayout
 	// Game thread only - render-thread code must use the value snapshotted at Initialize().
 	int32 GetDisplacementPageResTotal(float MinShapeTexelSize, float LOD0Distance);
 
+	// Minimum shape displacement texel size (world units): OverrideMinTexelSize cvar if > 0, else the geometry quad edge length passed in, else a hardcoded 1mm floor.
+	float GetMinShapeTexelSize(float GeometryQuadEdgeLength);
+
 	// Minimum LOD0 page extent: MinShapeTexelSize * usable texels.
 	float GetMinShapePageExtent(uint32 PageResTotal, float MinShapeTexelSize);
 
@@ -66,6 +70,7 @@ namespace WaterAtlasLayout
 		float FarDistance = 0.0f;
 		bool  bNormalsPagesEnabled = false;
 	};
+	FWaterAtlasSettings ReadWaterAtlasSettings();
 
 	// Inputs to a per-view ladder derivation: the view, the atlas allocation snapshots, and the frame's settings latch.
 	struct FLadderContext
@@ -122,6 +127,53 @@ namespace WaterAtlasLayout
 
 	// Rounds a page count up to whole atlas rows (at least one row).
 	uint32 RoundUpToAtlasRows(uint32 PageCount);
+
+	// Page capacity multiplier covering zones stacked in XY (each holds its own pages for a shared tile):
+	// 1 + r.Water.Atlas.ZoneOverlapHeadroom * (MaxStackedZones - 1), so 1 for a single zone or zones side by side.
+	float GetZoneOverlapCapacityScale(int32 MaxStackedZones);
+
+	// All quantities that determine the atlas allocation. If any change, the atlas must be re-initialized.
+	struct FWaterDataAtlasParams
+	{
+		// Effective min shape texel size (override cvar or geometry-derived)
+		float MinShapeTexelSize = 0.f;
+		// Water geometry LOD0 range - anchors the texel-size ladder thresholds
+		float LOD0Distance = 0.f;
+		// Water quadtree's coarsest LOD - caps the shape extent ladder
+		int32 GeometryMaxLOD = -1;
+		float FarDistance = 0.f;
+		// Worst case over the persistent observers, so the values are stable across the frame's view families.
+		float MaxScreenWidth = 0.f;
+		float MaxTanHalfFovH = 0.f;
+		int32 NumViews = 0;
+		// Gates the whole normals ladder.
+		bool bNormalsPagesEnabled = true;
+		// Gates shape double-buffering, an allocation property.
+		bool bMotionVectorsEnabled = false;
+		// Capacity headroom for overlapping zones.
+		float ZoneOverlapScale = 1.0f;
+
+		bool operator==(const FWaterDataAtlasParams& Other) const
+		{
+			return MinShapeTexelSize == Other.MinShapeTexelSize && LOD0Distance == Other.LOD0Distance && ZoneOverlapScale == Other.ZoneOverlapScale
+				&& GeometryMaxLOD == Other.GeometryMaxLOD && FarDistance == Other.FarDistance
+				&& MaxScreenWidth == Other.MaxScreenWidth && MaxTanHalfFovH == Other.MaxTanHalfFovH && NumViews == Other.NumViews
+				&& bNormalsPagesEnabled == Other.bNormalsPagesEnabled && bMotionVectorsEnabled == Other.bMotionVectorsEnabled;
+		}
+		bool operator!=(const FWaterDataAtlasParams& Other) const { return !(*this == Other); }
+	};
+
+	// Compute current allocation params from CVars + observer-set worst cases.
+	FWaterDataAtlasParams ComputeCurrentAtlasParams(float MaxScreenWidth, float MaxTanHalfFovH, int32 NumViews, float MinShapeTexelSize, float LOD0Distance, int32 GeometryMaxLOD, float ZoneOverlapScale);
+
+	// Returns true when requested by r.Water.Atlas.Enable and both atlas formats are supported.
+	bool IsAtlasEnabled();
+
+	// Normals-page toggle, enables/disables the whole normals ladder.
+	bool AreNormalsPagesEnabled();
+
+	// Motion-vector toggle, gates shape atlas double-buffering.
+	bool AreMotionVectorsEnabled();
 }
 
 // Render-thread registry shared by one atlas frame's view snapshots. Indices never move or get reused within that frame.
@@ -210,6 +262,34 @@ struct FWaterDataAtlasData
 	uint32 GetZonePageListStride() const { return AtlasPageCapacity; }
 };
 
+// Layout constants of the previous frame's shape atlas.
+struct FWaterDataAtlasPrevFrameData
+{
+	// Primary writer of the retained atlas; used by view-independent consumers such as queries.
+	uint32 OwnerViewKey = 0;
+
+	// Retains the packed writer indices used by the previous frame's hash table.
+	TSharedRef<FWaterAtlasViewIndices> ViewIndices = MakeShared<FWaterAtlasViewIndices>();
+
+	// Writers whose pages exist in the retained atlas. A view can use history only if its key is present.
+	TArray<uint32, TInlineAllocator<4>> WriterViewKeys;
+
+	WaterAtlasLayout::FLadderConfig Ladder;
+	uint32 AtlasPageCapacity = 0;
+
+	// Anchor view's grid anchors and translation origin of the retained frame.
+	WaterAtlasLayout::FWaterLadderGridAnchors LadderGridAnchors;
+	FVector3d PreViewTranslation = FVector3d::ZeroVector;
+
+	// World-time step (s) from the retained frame to the current one.
+	float DeltaSeconds = 0.0f;
+
+	// Storage allocation epoch of the retained frame; a mismatch means its GPU resources were replaced since.
+	uint32 AllocationEpoch = 0;
+
+	uint32 GetHashTableSize() const { return WaterAtlasLayout::ComputeActiveHashTableSize(AtlasPageCapacity); }
+};
+
 // Static water info of one zone. Slices are per-view windows within this zone.
 struct FWaterZoneStaticInfo
 {
@@ -218,4 +298,48 @@ struct FWaterZoneStaticInfo
 	FVector4d SliceAABBs[WATER_INFO_MAX_SLICES] = { FVector4d(0, 0, 0, 0), FVector4d(0, 0, 0, 0), FVector4d(0, 0, 0, 0), FVector4d(0, 0, 0, 0) };
 	int32 NumSlices = 0;
 	FVector2f HeightExtents = FVector2f::ZeroVector;
+};
+
+/** Per-frame CPU data for culling water inputs before generation. */
+struct FWaterInputsCullData
+{
+	struct FView
+	{
+		/** World-space view frustum, mirroring the GPU page cull's BoxCullFrustum test. */
+		FConvexVolume Frustum;
+
+		FVector2D ObserverXY = FVector2D::ZeroVector;
+
+		/** Full 3D view origin, for the max-distance input fade (the page cull itself is planar). */
+		FVector ObserverPosition = FVector::ZeroVector;
+
+		/** Half-extent of the clipmap's coarsest ring around the observer (plus grid-snap slack).
+		 *  No page can exist beyond this regardless of the frustum. */
+		double CoverageHalfExtent = 0.0;
+	};
+
+	TArray<FView, TInlineAllocator<4>> Views;
+
+	/** World XY positions that force-populate pages. Inputs near these stay alive even when offscreen. */
+	TArray<FVector2D> RequestPositionsXY;
+
+	/** Water zone of each request position (parallel to RequestPositionsXY); INDEX_NONE keeps inputs of any zone alive. */
+	TArray<int32> RequestZoneIndices;
+
+	/** Conservative extent of the page containing a request position (coarsest LOD page extent). */
+	double RequestPageExtent = 0.0;
+
+	/** False when a page requestor could not enumerate its positions on the CPU - culling must then be
+	 *  skipped for the frame, since pages could be requested anywhere. */
+	bool bEnabled = true;
+
+	/** Clears per-frame contents, keeping array allocations for reuse. */
+	void Reset()
+	{
+		Views.Reset();
+		RequestPositionsXY.Reset();
+		RequestZoneIndices.Reset();
+		RequestPageExtent = 0.0;
+		bEnabled = true;
+	}
 };

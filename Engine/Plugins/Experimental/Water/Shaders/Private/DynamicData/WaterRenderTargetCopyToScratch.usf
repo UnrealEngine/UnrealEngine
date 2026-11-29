@@ -1,0 +1,19 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Formats such as PF_R8 do not support UAV reads on all platforms. Copy to scratch before an input reads and blends existing values.
+#include "/Engine/Private/Common.ush"
+#include "WaterRenderTargetTiles.ush"
+
+Texture2DArray<float> SourceTexture;
+RWBuffer<float> OutSourceTiles;
+
+[numthreads(64, 1, 1)]
+void MainCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupIndex)
+{
+	uint2 TexelCoord;
+	uint ScratchIndex;
+	if (GetWaterRenderTargetTexel(GroupId, GroupThreadIndex, TexelCoord, ScratchIndex))
+	{
+		OutSourceTiles[ScratchIndex] = SourceTexture.Load(int4(TexelCoord, SliceIndex, 0));
+	}
+}

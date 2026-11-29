@@ -43,8 +43,16 @@ enum class EWaterDataAtlasStats : uint8
 	Normals,
 };
 
+// Page texture format and gutter of one atlas allocation.
+struct FWaterDataAtlasPageFormat
+{
+	// Requested format; the caller must verify the required RHI capabilities before allocating.
+	EPixelFormat Format = PF_FloatRGBA;
+	uint32 GutterTexels = 0;
+};
+
 // Static description of one data atlas instance: naming, page format policy and ladder policy.
-// The caller supplies the ladder policy and owns the meaning of the stored data.
+// The caller supplies the page format and ladder policy and owns the meaning of the stored data.
 struct FWaterDataAtlasDesc
 {
 	// Short name for logs, RDG event names and derived GPU resource names ("Displacement" -> "Water.Atlas.Displacement" etc). Must be a static literal.
@@ -54,8 +62,13 @@ struct FWaterDataAtlasDesc
 
 	EWaterPageKind PageKind = EWaterPageKind::Shape;
 
+	FWaterDataAtlasPageFormat PageFormat;
+
 	// Per-view ladder derivation (unclamped; the storage clamps to the allocation reservation).
 	WaterAtlasLayout::FLadderConfig (*ComputeLadder)(const WaterAtlasLayout::FLadderContext&) = nullptr;
+
+	// Page resolution (texels per page side including gutter, multiple of 8). 0 = derive from the water geometry density.
+	int32 FixedPageResTotal = 0;
 
 	// Whether per-view ladders clamp their anchor to the allocation reservation. True for demand-driven
 	// anchors (normals: the reservation is a refinement floor; finer would need more pages than were
@@ -63,6 +76,8 @@ struct FWaterDataAtlasDesc
 	// altitude, and only its ring count clamps to the allocation).
 	bool bClampAnchorToReservation = false;
 
+	// Whether this atlas may retain the previous frame's data.
+	bool bKeepPrevFrame = false;
 };
 
 // XY/Z bounds of one water zone's inputs, driving that zone's page culls. Zones absent from a cull get no pages from it.
@@ -97,4 +112,30 @@ struct FWaterDataAtlasRDGSRVs
 	FRDGTextureSRVRef AtlasSRV = nullptr;
 	FRDGBufferSRVRef HashTableSRV = nullptr;
 	FRDGBufferSRVRef SlotToAtlasPageSRV = nullptr;
+};
+
+// Implemented by any render-thread system that needs displacement atlas pages pre-populated for specific
+// world-space positions before the generation pass runs. Register with the displacement FWaterDataAtlas
+// via AddPageRequestor_RT / RemovePageRequestor_RT.
+class IWaterDataAtlasPageRequestor
+{
+public:
+	struct FPageRequestData
+	{
+		FRDGBufferRef Buffer = nullptr;  // Buffer<float4>: xy = position in the atlas snapshot's translated world space, z = water zone index (as float; < 0 skips), w unused
+		uint32 NumPositions = 0;
+
+		// CPU copy of the positions (absolute world), used by the CPU input cull to keep overlapping inputs alive.
+		// A requestor that cannot enumerate its positions leaves bCullPositionsValid false, which
+		// disables input culling for the frame (any input might be needed).
+		TArray<FVector2D> CullPositionsXY;
+		// Zone of each cull position (parallel to CullPositionsXY); empty means any zone.
+		TArray<int32> CullPositionZones;
+		bool bCullPositionsValid = false;
+	};
+
+	virtual ~IWaterDataAtlasPageRequestor() = default;
+
+	// Returns the positions buffer and count for this frame, or an unset TOptional if there are no requests.
+	virtual TOptional<FPageRequestData> GetPageRequestData_RT(FRDGBuilder& GraphBuilder, const FWaterDataAtlasData& InAtlasData) = 0;
 };

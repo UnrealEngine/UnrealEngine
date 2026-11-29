@@ -1,0 +1,29 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "/Engine/Private/ComputeShaderUtils.ush"
+
+Buffer<uint> TileDispatchArgs;
+Buffer<uint> TileIndices;
+int2 TexelMin;
+int2 TexelMax;
+uint SliceIndex;
+uint Resolution;
+
+bool GetWaterRenderTargetTexel(uint3 GroupId, uint GroupThreadIndex, out uint2 TexelCoord, out uint ScratchIndex)
+{
+	TexelCoord = 0;
+	ScratchIndex = 0;
+	const uint TileSlot = GetUnWrappedDispatchGroupId(GroupId);
+	if (TileSlot >= TileDispatchArgs[3])
+	{
+		return false;
+	}
+
+	const uint TileIndex = TileIndices[TileSlot];
+	const uint TilesPerSide = Resolution / 8;
+	TexelCoord = uint2(TileIndex % TilesPerSide, TileIndex / TilesPerSide) * 8 + uint2(GroupThreadIndex % 8, GroupThreadIndex / 8);
+	ScratchIndex = TileSlot * 64 + GroupThreadIndex;
+	return all(TexelCoord >= uint2(TexelMin)) && all(TexelCoord < uint2(TexelMax));
+}
