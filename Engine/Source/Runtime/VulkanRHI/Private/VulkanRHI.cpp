@@ -442,6 +442,13 @@ bool FVulkanDynamicRHIModule::IsSupported(ERHIFeatureLevel::Type FeatureLevel)
 		{
 			return !GIsEditor;
 		}
+#if !PLATFORM_SUPPORTS_BINDLESS_RENDERING
+		else if (FeatureLevel >= ERHIFeatureLevel::SM6)
+		{
+			// Vulkan requires bindless in SM6
+			return false;
+		}
+#endif
 		else if (!FVulkanPlatform::SupportsProfileChecks())
 		{
 			return true;

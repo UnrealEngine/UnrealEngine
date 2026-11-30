@@ -2248,7 +2248,7 @@ class FVulkanEXTDescriptorBuffer : public FVulkanDeviceExtension
 {
 public:
 	FVulkanEXTDescriptorBuffer(FVulkanDevice* InDevice)
-		: FVulkanDeviceExtension(InDevice, VK_EXT_DESCRIPTOR_BUFFER_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED, VULKAN_EXTENSION_NOT_PROMOTED)
+		: FVulkanDeviceExtension(InDevice, VK_EXT_DESCRIPTOR_BUFFER_EXTENSION_NAME, PLATFORM_SUPPORTS_BINDLESS_RENDERING, VULKAN_EXTENSION_NOT_PROMOTED)
 	{
 		// Sync2 is a prereq
 		bEnabledInCode = bEnabledInCode && (GVulkanAllowSync2BarriersCVar.GetValueOnAnyThread() != 0);
@@ -2350,7 +2350,7 @@ class FVulkanEXTDescriptorHeapExtension : public FVulkanDeviceExtension
 public:
 
 	FVulkanEXTDescriptorHeapExtension(FVulkanDevice* InDevice)
-		: FVulkanDeviceExtension(InDevice, VK_EXT_DESCRIPTOR_HEAP_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED)
+		: FVulkanDeviceExtension(InDevice, VK_EXT_DESCRIPTOR_HEAP_EXTENSION_NAME, PLATFORM_SUPPORTS_BINDLESS_RENDERING, VULKAN_EXTENSION_NOT_PROMOTED)
 	{
 	}
 
