@@ -94,6 +94,9 @@ Perception<public> := module:
         # Handle that removes this emitter from the broadphase. Only set while the emitter is registered.
         var Registration<private>:?cancelable = false
 
+        # The handle that events about this emitter use, once it has been created.
+        HandleCache<internal>:hearing_emitter_component_handle_cache = hearing_emitter_component_handle_cache{}
+
         # True between OnBeginSimulation and OnEndSimulation. The setter only registers the emitter while this is true.
         var Simulating<private>:logic = false
 
@@ -158,6 +161,12 @@ Perception<public> := module:
         # Where the noise was made, which is not necessarily where the actor is standing.
         var ActorNoisePosition<private><native>:vector3 = vector3{}
 
+        # Incremented by the bridge before and after each noise is delivered, so the hearing data built for it is only reused by the detectors that hear that noise.
+        var ActorNoiseId<private><native>:int = 0
+
+        # The hearing data built for the noise with this id.
+        var CachedNoiseData<private>:?tuple(int, hearing_data) = false
+
         # This emitter only attributes a noise to an actor, so it does not register with the broadphase.
         # The bridge finds listeners by querying with the noise's own radius.
         ParticipatesInBroadphase<override>()<transacts>:logic = false
@@ -165,10 +174,15 @@ Perception<public> := module:
         # Returns the loudness and position the bridge stored. The inherited version describes a Verse-authored
         # emitter, which does not fit a noise raised from the engine.
         GetPassiveHearingData<override>()<transacts>:hearing_data =
-            hearing_data:
-                Loudness  := ActorLoudness
-                Position  := ActorNoisePosition
-                SoundTags := PassiveEmissionSoundTags
+            if (Cached := CachedNoiseData?, Cached(0) = ActorNoiseId):
+                Cached(1)
+            else:
+                Data := hearing_data:
+                    Loudness  := ActorLoudness
+                    Position  := ActorNoisePosition
+                    SoundTags := PassiveEmissionSoundTags
+                set CachedNoiseData = option{(ActorNoiseId, Data)}
+                Data
 
     @doc("Marks an entity as something that can hear.")
     @available{MinUploadedAtFNVersion := 4310}
@@ -196,6 +210,8 @@ Perception<public> := module:
         # Delivery is deferred. OnSpatialChange runs inside a transaction so it can only queue events,
         # and OnSimulate delivers them from outside the transaction.
         Queue<private>:sense_dispatch_queue = sense_dispatch_queue{}
+        # The handle that every event from this detector uses, created on first use.
+        var CachedHandle<private>:?hearing_detector_handle = false
 
         OnSimulate<override>()<suspends>:void =
             loop:
@@ -262,7 +278,7 @@ Perception<public> := module:
             # Replay the open detections so a subscriber that joins mid-detection still receives the Active.
             # This does nothing for the first subscriber, as nothing is open yet.
             for (HeardEmitter -> Data : CurrentHeard):
-                EnqueueEventTo(Sub, HeardEmitter, sense_detection_state.Active, Data)
+                EnqueueEventTo(Sub, HeardEmitter, sense_detection_state.Active, Data, false)
             sense_cancelable{Host := Self, Id := Sub.Id}
 
         # Registers with the broadphase if not already registered, so it is safe to call repeatedly.
@@ -290,7 +306,7 @@ Perception<public> := module:
             if (HearingEmitter := hearing_emitter_component[Emitter]):
                 case (State):
                     sense_detection_state.Active =>
-                        set SpatialOverlap = ConcatenateMaps(SpatialOverlap, map{HearingEmitter => true})
+                        if (set SpatialOverlap[HearingEmitter] = true) {}
                         # Audibility is checked at the moment of overlap. If the flag changes later, OnPassiveEmissionChanged handles it.
                         if (HearingEmitter.PassiveEmissionEnabled?):
                             OpenPassive(HearingEmitter)
@@ -304,7 +320,7 @@ Perception<public> := module:
         OpenPassive<private>(HearingEmitter:hearing_emitter_component)<transacts>:void =
             if (not CurrentHeard[HearingEmitter]):
                 Data := HearingEmitter.GetPassiveHearingData()
-                set CurrentHeard = ConcatenateMaps(CurrentHeard, map{HearingEmitter => Data})
+                if (set CurrentHeard[HearingEmitter] = Data) {}
                 EnqueueEvent(HearingEmitter, sense_detection_state.Active, Data)
 
         # Ends a passive detection. This checks the cached entry rather than the flag, because an Active that
@@ -379,28 +395,55 @@ Perception<public> := module:
         # Creates the event that is delivered to a subscriber.
         BuildEvent<private>(HearingEmitter:hearing_emitter_component, State:sense_detection_state, Data:hearing_data)<transacts>:hearing_detection_event =
             hearing_detection_event:
-                Emitter        := component_handle(hearing_emitter_component){Entity := option{HearingEmitter.Entity}, Component := option{HearingEmitter}}
-                Detector       := hearing_detector_handle{Entity := option{Entity}, Component := option{Self}}
+                Emitter        := GetEmitterHandle(HearingEmitter)
+                Detector       := GetHandle()
                 DetectedEntity := HearingEmitter.GetRepresentedEntity()
                 DetectionState := State
                 HearingData    := Data
 
-        # Creates a hearing_detection_event for a state change and offers it to every subscriber.
+        # Returns the handle that events about HearingEmitter use, creating it on first use.
+        GetEmitterHandle<private>(HearingEmitter:hearing_emitter_component)<transacts>:component_handle(hearing_emitter_component) =
+            if (Cached := HearingEmitter.HandleCache.Handle?):
+                Cached
+            else:
+                Made := component_handle(hearing_emitter_component){Entity := option{HearingEmitter.Entity}, Component := option{HearingEmitter}}
+                set HearingEmitter.HandleCache.Handle = option{Made}
+                Made
+
+        # Returns the handle that events from this detector use.
+        GetHandle<private>()<transacts>:hearing_detector_handle =
+            if (Cached := CachedHandle?):
+                Cached
+            else:
+                Made := hearing_detector_handle{Entity := option{Entity}, Component := option{Self}}
+                set CachedHandle = option{Made}
+                Made
+
+        # Offers a state change to every subscriber. An event that one subscriber did not keep is passed to the next, so it is not built again.
         EnqueueEvent<private>(HearingEmitter:hearing_emitter_component, State:sense_detection_state, Data:hearing_data)<transacts>:void =
+            var Spare:?hearing_detection_event = false
             for (Sub : Subscriptions):
-                EnqueueEventTo(Sub, HearingEmitter, State, Data)
+                set Spare = EnqueueEventTo(Sub, HearingEmitter, State, Data, Spare)
 
         # Offers one event to one subscription. How each state is handled:
         #   Active:   delivered if the filter accepts it and the subscriber has not already been told Active.
         #   Inactive: the Active the subscriber was sent is resent with the state and data updated, without checking the filter.
         #   Instant:  delivered if the filter accepts it, and never recorded as delivered.
-        EnqueueEventTo<private>(Sub:hearing_subscription, HearingEmitter:hearing_emitter_component, State:sense_detection_state, Data:hearing_data)<transacts>:void =
+        # Spare is an event for the same change that an earlier subscriber did not keep. Returns the event this subscriber did not keep, if any.
+        EnqueueEventTo<private>(Sub:hearing_subscription, HearingEmitter:hearing_emitter_component, State:sense_detection_state, Data:hearing_data, Spare:?hearing_detection_event)<transacts>:?hearing_detection_event =
             case (State):
                 sense_detection_state.Active =>
-                    Event := BuildEvent(HearingEmitter, State, Data)
-                    if (not Sub.Delivered[HearingEmitter], Sub.Filter[Event]):
-                        set Sub.Delivered = ConcatenateMaps(Sub.Delivered, map{HearingEmitter => Event})
-                        Queue.Enqueue(Sub.Receiver, Event)
+                    if (Sub.Delivered[HearingEmitter]):
+                        Spare
+                    else:
+                        Event := if (Built := Spare?) then Built else BuildEvent(HearingEmitter, State, Data)
+                        # A filter only reads the event, so a rejected event can be reused. A kept event is sent again later as the Inactive, so only this subscriber can have it.
+                        if (Sub.Filter[Event]):
+                            if (set Sub.Delivered[HearingEmitter] = Event) {}
+                            Queue.Enqueue(Sub.Receiver, Event)
+                            false
+                        else:
+                            option{Event}
                 sense_detection_state.Inactive =>
                     if (Held := Sub.Delivered[HearingEmitter]):
                         var Remaining:[hearing_emitter_component]hearing_detection_event = map{}
@@ -409,12 +452,15 @@ Perception<public> := module:
                                 set Remaining = ConcatenateMaps(Remaining, map{K => V})
                         set Sub.Delivered = Remaining
                         Queue.EnqueueUpdated(Sub.Receiver, Held, hearing_detection_end{Event := Held, Data := Data})
+                    Spare
                 sense_detection_state.Instant =>
-                    Event := BuildEvent(HearingEmitter, State, Data)
+                    Event := if (Built := Spare?) then Built else BuildEvent(HearingEmitter, State, Data)
                     if (Sub.Filter[Event]):
                         Queue.Enqueue(Sub.Receiver, Event)
+                    # Instant events are never stored or changed after delivery, so all subscribers can share one.
+                    option{Event}
                 # Ignore any other state.
-                _ => {}
+                _ => Spare
 
     @doc("Handle to a `hearing_detector_component`. Use to read the current `hearing_data` for an emitter during an active detection.")
     @available{MinUploadedAtFNVersion := 4310}
@@ -423,6 +469,12 @@ Perception<public> := module:
             }Fails if the detector is not currently detecting the given emitter.")
         GetCurrentHearingData<public>(Emitter:component_handle(hearing_emitter_component))<decides><transacts>:hearing_data =
             GetComponent[].GetCurrentHearingData[Emitter.GetComponent[]]
+
+    # Holds the handle that events about one hearing emitter use, once an event first needs it.
+    # A separate class declared after hearing_emitter_component, because the emitter cannot have a field of this type itself (Verse error V3509).
+    @available{MinUploadedAtFNVersion := 4420}
+    hearing_emitter_component_handle_cache<internal> := class:
+        var Handle<internal>:?component_handle(hearing_emitter_component) = false
 
     @doc("Perception event for hearing. `DetectionState` is `Active` or `Inactive` for passive sources, and `Instant` for one-shot pulses sent by `Emit`.")
     @available{MinUploadedAtFNVersion := 4310}

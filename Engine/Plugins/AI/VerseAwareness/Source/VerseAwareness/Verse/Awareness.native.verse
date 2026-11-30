@@ -352,6 +352,10 @@ Perception<public> := module:
 
         # Drops each lost detection the modifiers do not keep, entity by entity, and signals `ForgetDetectEvent` for it and `ForgetEntityEvent` for entities left with none.
         Reevaluate<private>():void =
+            # Only lost detections can be forgotten, so if there are none there is nothing to do.
+            Lost := for (Entry : Records, not Entry.Detected?) { Entry }
+            if (Lost.Length = 0):
+                return
             Now := GetTime()
             Before := GetKnownEntities()
             var Kept:[sense_detection_event]awareness_record = map{}

@@ -46,5 +46,8 @@ namespace verse
 
 		/** Backing store for the Verse `ActorNoisePosition`. Written alongside ActorLoudness, for the same reason. */
 		TPtr<::FVVector3> ActorNoisePosition;
+
+		/** Backing store for the Verse `ActorNoiseId`. Incremented before and after each noise is delivered, so its hearing data is only reused during that delivery. */
+		TPtr<int64> ActorNoiseId;
 	};
 }

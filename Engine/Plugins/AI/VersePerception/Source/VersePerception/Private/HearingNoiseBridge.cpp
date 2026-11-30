@@ -245,6 +245,8 @@ void UHearingNoiseBridge::HandleNoiseEvent(const FAINoiseEvent& Event, UWorld* N
 			Emitter->ActorLoudness.Set(static_cast<double>(ReachToDecibels(Reach)), Emitter);
 			// The noise's own location, not the instigator's. FromFVector: Verse vector3 is wound oppositely.
 			Emitter->ActorNoisePosition.Set(VerseSpatialMath::FromFVector(Event.NoiseLocation), Emitter);
+			// New id, so the hearing data the first detector builds for this noise is reused by the other detectors.
+			Emitter->ActorNoiseId.Set(Emitter->ActorNoiseId.Get() + 1, Emitter);
 		}
 	});
 
@@ -307,6 +309,12 @@ void UHearingNoiseBridge::HandleNoiseEvent(const FAINoiseEvent& Event, UWorld* N
 		}
 		++Delivered;
 	}
+
+	// Increment the id again, so a later read, from content or another noise, builds fresh data instead of reusing this noise's.
+	AutoRTFM::Transact([Emitter]
+	{
+		Emitter->ActorNoiseId.Set(Emitter->ActorNoiseId.Get() + 1, Emitter);
+	});
 
 	if (Delivered > 0)
 	{

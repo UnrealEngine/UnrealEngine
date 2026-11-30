@@ -75,6 +75,9 @@ Perception<public> := module:
 
         # Handle that unregisters this emitter from the sight sense. Only set while the emitter is registered.
         var Registration<private>:?cancelable = false
+
+        # The handle that events about this emitter use, once it has been created.
+        HandleCache<internal>:sight_emitter_component_handle_cache = sight_emitter_component_handle_cache{}
         # True once registered, so repeated calls to EnsureRegistered (from OnBeginSimulation and the setter) do nothing.
         var Registered<private>:logic = false
 
@@ -217,6 +220,8 @@ Perception<public> := module:
         var Simulating<private>:logic = false
         # Events waiting for delivery. They are added as detections change, and OnSimulate delivers them.
         Queue<private>:sense_dispatch_queue = sense_dispatch_queue{}
+        # The handle that every event from this detector uses, created on first use.
+        var CachedHandle<private>:?sight_detector_handle = false
 
         # If subscriptions survived the entity leaving the scene, register this detector again on re-entry.
         OnBeginSimulation<override>():void =
@@ -279,7 +284,7 @@ Perception<public> := module:
             # Replay the current sightings so a subscriber that joins mid-sighting still receives the Active.
             # This does nothing for the first subscriber, as nothing is in sight yet.
             for (SightedEmitter -> Data : CurrentSightings):
-                EnqueueEventTo(Sub, SightedEmitter, sense_detection_state.Active, Data)
+                EnqueueEventTo(Sub, SightedEmitter, sense_detection_state.Active, Data, false)
             sense_cancelable{Host := Self, Id := Sub.Id}
 
         # Registers with the sight sense if not already registered, so it is safe to call repeatedly.
@@ -321,7 +326,7 @@ Perception<public> := module:
                 set Sighted = true
             # OnSightChange only fires when a detection starts or ends, so refresh the cached data here.
             if (Sighted?):
-                set CurrentSightings = ConcatenateMaps(CurrentSightings, map{SightEmitter => Data})
+                if (set CurrentSightings[SightEmitter] = Data) {}
             var AnyAccepts:logic = false
             # Filters share this instance because they cannot keep it. Each subscriber that is sent the event gets its own.
             FilterEvent := BuildEvent(SightEmitter, sense_detection_state.Active, Data)
@@ -339,7 +344,7 @@ Perception<public> := module:
                 if (Wanted?, not Holding?):
                     # A separate instance, because it is resent later as the Inactive that ends this subscriber's detection.
                     ActiveEvent := BuildEvent(SightEmitter, sense_detection_state.Active, Data)
-                    set Sub.Delivered = ConcatenateMaps(Sub.Delivered, map{SightEmitter => ActiveEvent})
+                    if (set Sub.Delivered[SightEmitter] = ActiveEvent) {}
                     Queue.Enqueue(Sub.Receiver, ActiveEvent)
                 if (Holding?, not Wanted?):
                     EndDelivered(Sub, SightEmitter, Data)
@@ -351,7 +356,7 @@ Perception<public> := module:
                 Data := SightEmitter.GetSightData(DetectorPosition)
                 case (State):
                     sense_detection_state.Active =>
-                        set CurrentSightings = ConcatenateMaps(CurrentSightings, map{SightEmitter => Data})
+                        if (set CurrentSightings[SightEmitter] = Data) {}
                     sense_detection_state.Inactive =>
                         var Remaining:[sight_emitter_component]sight_data = map{}
                         for (K -> V : CurrentSightings):
@@ -366,32 +371,62 @@ Perception<public> := module:
         # Both delivery and the filter check use this, so they always see the same event.
         BuildEvent<private>(SightEmitter:sight_emitter_component, State:sense_detection_state, Data:sight_data)<transacts>:sight_detection_event =
             sight_detection_event:
-                Emitter        := component_handle(sight_emitter_component){Entity := option{SightEmitter.Entity}, Component := option{SightEmitter}}
-                Detector       := sight_detector_handle{Entity := option{Entity}, Component := option{Self}}
+                Emitter        := GetEmitterHandle(SightEmitter)
+                Detector       := GetHandle()
                 DetectedEntity := SightEmitter.GetRepresentedEntity()
                 DetectionState := State
                 SightData      := Data
 
-        # Offers a state change to every subscription, each of which builds and queues its own event.
+        # Returns the handle that events about SightEmitter use, creating it on first use.
+        GetEmitterHandle<private>(SightEmitter:sight_emitter_component)<transacts>:component_handle(sight_emitter_component) =
+            if (Cached := SightEmitter.HandleCache.Handle?):
+                Cached
+            else:
+                Made := component_handle(sight_emitter_component){Entity := option{SightEmitter.Entity}, Component := option{SightEmitter}}
+                set SightEmitter.HandleCache.Handle = option{Made}
+                Made
+
+        # Returns the handle that events from this detector use.
+        GetHandle<private>()<transacts>:sight_detector_handle =
+            if (Cached := CachedHandle?):
+                Cached
+            else:
+                Made := sight_detector_handle{Entity := option{Entity}, Component := option{Self}}
+                set CachedHandle = option{Made}
+                Made
+
+        # Offers a state change to every subscription. An event that one subscription did not keep is passed to the next, so it is not built again.
         EnqueueEvent<private>(SightEmitter:sight_emitter_component, State:sense_detection_state, Data:sight_data)<transacts>:void =
+            var Spare:?sight_detection_event = false
             for (Sub : Subscriptions):
-                EnqueueEventTo(Sub, SightEmitter, State, Data)
+                set Spare = EnqueueEventTo(Sub, SightEmitter, State, Data, Spare)
 
         # Offers one event to one subscription.
         # Inactive skips the filter, because the filter's result is often the reason sight was lost.
-        EnqueueEventTo<private>(Sub:sight_subscription, SightEmitter:sight_emitter_component, State:sense_detection_state, Data:sight_data)<transacts>:void =
+        # Spare is an event for the same change that an earlier subscription did not keep. Returns the event this subscription did not keep, if any.
+        EnqueueEventTo<private>(Sub:sight_subscription, SightEmitter:sight_emitter_component, State:sense_detection_state, Data:sight_data, Spare:?sight_detection_event)<transacts>:?sight_detection_event =
             case (State):
                 sense_detection_state.Active =>
-                    Event := BuildEvent(SightEmitter, State, Data)
-                    if (not Sub.Delivered[SightEmitter], Sub.Filter[Event]):
-                        set Sub.Delivered = ConcatenateMaps(Sub.Delivered, map{SightEmitter => Event})
-                        Queue.Enqueue(Sub.Receiver, Event)
+                    if (Sub.Delivered[SightEmitter]):
+                        Spare
+                    else:
+                        Event := if (Built := Spare?) then Built else BuildEvent(SightEmitter, State, Data)
+                        # A filter only reads the event, so a rejected event can be reused. A kept event is sent again later as the Inactive, so only this subscription can have it.
+                        if (Sub.Filter[Event]):
+                            if (set Sub.Delivered[SightEmitter] = Event) {}
+                            Queue.Enqueue(Sub.Receiver, Event)
+                            false
+                        else:
+                            option{Event}
                 sense_detection_state.Inactive =>
                     EndDelivered(Sub, SightEmitter, Data)
+                    Spare
                 _ =>
-                    Event := BuildEvent(SightEmitter, State, Data)
+                    Event := if (Built := Spare?) then Built else BuildEvent(SightEmitter, State, Data)
                     if (Sub.Filter[Event]):
                         Queue.Enqueue(Sub.Receiver, Event)
+                    # Instant events are never stored or changed after delivery, so all subscriptions can share one.
+                    option{Event}
 
         # Resends the Active that `Sub` was sent for `SightEmitter` as the Inactive that ends it, carrying `Data`. Does nothing if none was sent.
         EndDelivered<private>(Sub:sight_subscription, SightEmitter:sight_emitter_component, Data:sight_data)<transacts>:void =
@@ -440,6 +475,12 @@ Perception<public> := module:
             }Fails if the detector is not currently detecting the given emitter.")
         GetCurrentSightData<public>(Emitter:component_handle(sight_emitter_component))<decides><transacts>:sight_data =
             GetComponent[].GetCurrentSightData[Emitter.GetComponent[]]
+
+    # Holds the handle that events about one sight emitter use, once an event first needs it.
+    # A separate class declared after sight_emitter_component, because the emitter cannot have a field of this type itself (Verse error V3509).
+    @available{MinUploadedAtFNVersion := 4420}
+    sight_emitter_component_handle_cache<internal> := class:
+        var Handle<internal>:?component_handle(sight_emitter_component) = false
 
     @doc("Perception event for Sight.")
     @available{MinUploadedAtFNVersion := 4310}
