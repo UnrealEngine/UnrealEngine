@@ -49,6 +49,23 @@ namespace
 		TEXT("A transform further ahead of the newest payload lands on its own. Default 2; 0 lands every replicated transform at once."),
 		ECVF_Default);
 
+	int32 GCadenceTransformResimsWithPayload = 1;
+	FAutoConsoleVariableRef CVarCadenceTransformResimsWithPayload(
+		TEXT("cadence.VariableFrame.TransformResimsWithPayload"),
+		GCadenceTransformResimsWithPayload,
+		TEXT("Variable frame, client. 1 (default): a replicated transform of a predicted object whose copy travels along the <predicts> payload is kept out of the history while it is ahead of the payload stream and queues no resim of its own.\n")
+		TEXT("It lands once a payload is past its stamp, with the vars it was written from, and one older than the newest payload lands in that payload's slot, so no resim starts before it.\n")
+		TEXT("0: such a transform waits for the payload's copy (cadence.VariableFrame.TransformWaitsForPayloadSteps) and queues its own resim when it lands."),
+		ECVF_Default);
+
+	float GCadenceTransformWaitsForPayloadSeconds = 0.25f;
+	FAutoConsoleVariableRef CVarCadenceTransformWaitsForPayloadSeconds(
+		TEXT("cadence.VariableFrame.TransformWaitsForPayloadSeconds"),
+		GCadenceTransformWaitsForPayloadSeconds,
+		TEXT("Variable frame, client, with cadence.VariableFrame.TransformResimsWithPayload at 1: how long the <predicts> payload stream may stay silent before a replicated transform that waits for it is queued on its own.\n")
+		TEXT("While payloads keep arriving the transform waits for the stream to reach its frame, for twice this long from its own arrival at most. Default 0.25; at 0 it is queued on the frame after it arrives."),
+		ECVF_Default);
+
 	int32 GCadenceStateCacheRestoreDependentTransforms = 1;
 	FAutoConsoleVariableRef CVarCadenceStateCacheRestoreDependentTransforms(
 		TEXT("cadence.StateCache.RestoreDependentTransforms"),
@@ -317,8 +334,12 @@ void UCadenceStateCacheSubsystem::HandleCadenceEngagementChanged(bool bRunning)
 				ApplyKeptStateThroughSource(Object, Pair.Value);
 			}
 		}
+		/** The same for the transforms kept aside for the payload stream: the captures they would land in went with the history. */
+		ApplyTransformsAwaitingPayloadThroughSource();
 		NewestReceivedServerFrame.Reset();
 		NewestPayloadServerFrame = INDEX_NONE;
+		NewestPayloadLandingFrame = TNumericLimits<uint64>::Max();
+		NewestPayloadSeconds = 0.0;
 		/** The baselines and arrival statistics belong to the run that ends; the next run judges silence from its own real states. */
 		for (TPair<int32, FRegisteredSource>& Pair : Sources)
 		{
@@ -934,6 +955,11 @@ void UCadenceStateCacheSubsystem::RemoveSource(int32 SourceId)
 		{
 			ApplyKeptStateThroughSource(RemovedObject, *Kept);
 			LeftToPayloadStates.Remove(TObjectKey<const UObject>(RemovedObject));
+		}
+		/** The same for a transform kept aside for the payload stream: the resim it waits for is dropped below. */
+		if (RemovedObject != nullptr)
+		{
+			ApplyTransformsAwaitingPayloadThroughSource(RemovedObject);
 		}
 		/**
 		 * A correction dropped here never reaches the object,
@@ -2042,6 +2068,10 @@ bool UCadenceStateCacheSubsystem::ConsumeAuthoritativeState(const UObject* Objec
 {
 	check(IsInGameThread());
 	UE::Cadence::FCadencePerfScope ReceiveScope(PerfCounters, UE::Cadence::EPerfPhase::Receive);
+	/** The landing frame and the arrival serial a transform out of its wait hands in are this call's alone: an arrival one of its reports nests is its own. */
+	const TOptional<uint64> KeptPayloadFrame = KeptTransformPayloadFrame;
+	const uint64 KeptArrivalSerial = KeptTransformArrivalSerial;
+	TGuardValue<TOptional<uint64>> OwnLandingGuard(KeptTransformPayloadFrame, TOptional<uint64>());
 
 	if (Object == nullptr)
 	{
@@ -2134,9 +2164,9 @@ bool UCadenceStateCacheSubsystem::ConsumeAuthoritativeState(const UObject* Objec
 		return Arrived;
 	};
 	/** A state turned away with no slot to land in is still the server's newest, and the stock path applies it: the source's last real state follows it. An owner push that is turned away is dropped and applied by nothing, so it is left out. */
-	auto DeclineUnlanded = [this, Object, Provenance, &Decline, &ArrivedOver]()
+	auto DeclineUnlanded = [this, Object, Provenance, &Decline, &ArrivedOver, &KeptPayloadFrame]()
 	{
-		if (Provenance != ECadenceProvenance::StatePush)
+		if (Provenance != ECadenceProvenance::StatePush && !KeptPayloadFrame.IsSet())
 		{
 			NoteUnlandedServerSummary(Object, ArrivedOver);
 		}
@@ -2194,7 +2224,7 @@ bool UCadenceStateCacheSubsystem::ConsumeAuthoritativeState(const UObject* Objec
 	}
 
 	/** A replicated transform of a predicted object whose summary also travels along the <predicts> payload is left to the payload's copy of the write while the payload stream is a few steps short of its frame at most: that copy lands with the vars the transform was written from, so one slot holds the whole state and the alignment step integrates it once. */
-	if (Provenance == ECadenceProvenance::Replication && GCadenceTransformWaitsForPayloadSteps > 0.0f && Reg->bArrivesAlongPayload && !bLandingLeftToPayloadState
+	if (GCadenceTransformResimsWithPayload == 0 && Provenance == ECadenceProvenance::Replication && GCadenceTransformWaitsForPayloadSteps > 0.0f && Reg->bArrivesAlongPayload && !bLandingLeftToPayloadState && !KeptPayloadFrame.IsSet()
 		&& NewestPayloadServerFrame != INDEX_NONE && ServerFrame > NewestPayloadServerFrame && UCadenceSubsystem::IsVariableFrame(GetWorld()) && !IsPlayedBack(*Reg))
 	{
 		if (StampStepsFromTo(NewestPayloadServerFrame, ServerFrame) <= static_cast<double>(GCadenceTransformWaitsForPayloadSteps))
@@ -2226,11 +2256,22 @@ bool UCadenceStateCacheSubsystem::ConsumeAuthoritativeState(const UObject* Objec
 		}
 	}
 
+	/**
+	 * cadence.VariableFrame.TransformResimsWithPayload, for the transforms that wait covered:
+	 * the payload decides where a resim starts, so a replicated transform never starts one before the newest payload, nor on its own ahead of it.
+	 * Later than the payload stream, it is kept aside and lands once the stream is past its frame (QueueTransformsThePayloadReached).
+	 * Older, it lands in the newest payload's slot, once its own slot is known not to hold it already.
+	 */
+	const bool bResimsWithPayload = GCadenceTransformResimsWithPayload != 0 && Provenance == ECadenceProvenance::Replication && Reg->bArrivesAlongPayload && !bLandingLeftToPayloadState
+		&& NewestPayloadServerFrame != INDEX_NONE && UCadenceSubsystem::IsVariableFrame(GetWorld()) && !IsPlayedBack(*Reg);
+	/** One at the stream's own frame waits as well: the payload of that stamp may be the pass before its write. */
+	const bool bLaterThanPayload = bResimsWithPayload && !KeptPayloadFrame.IsSet() && ServerFrame >= NewestPayloadServerFrame;
+
 	/** The fields the source is judged on. */
 	const ECadenceStateFields ComparedFields = Reg->Source->GetComparedFields();
 
 	/** A frame between two captures lands in the capture after it; the alignment step bridges the rest. */
-	const int64 Ordinal = CapturePoints.FindLandingOrdinal(LocalFrame);
+	int64 Ordinal = CapturePoints.FindLandingOrdinal(LocalFrame);
 	if (Ordinal != INDEX_NONE)
 	{
 		LocalFrame = CapturePoints.PointAt(Ordinal)->Frame;
@@ -2275,6 +2316,7 @@ bool UCadenceStateCacheSubsystem::ConsumeAuthoritativeState(const UObject* Objec
 	 * The reports channel names the repeat.
 	 */
 	FStateFrameEntry* LandedSlot = SlotAtOrdinal(Reg->Ring, Ordinal, LocalFrame);
+	/** A real state already in the capture: a repeat when it is this one, and one a transform out of the wait leaves alone when a later replicated write of its stamp put it there. */
 	const bool bSlotHoldsReal = LandedSlot != nullptr && IsLandedSlot(*LandedSlot) && LandedSlot->SummaryServerFrame != INDEX_NONE;
 	if (bSlotHoldsReal && LandedSlot->SummaryServerFrame > ServerFrame)
 	{
@@ -2285,8 +2327,9 @@ bool UCadenceStateCacheSubsystem::ConsumeAuthoritativeState(const UObject* Objec
 		}
 	}
 	FStateDivergence RepeatDivergence;
+	const bool bLaterWriteOfStampLanded = KeptPayloadFrame.IsSet() && bSlotHoldsReal && LandedSlot->SummaryProvenance == ECadenceProvenance::Replication && LandedSlot->SummaryArrivalSerial > KeptArrivalSerial;
 	if (bSlotHoldsReal && LandedSlot->SummaryServerFrame == ServerFrame
-		&& !DivergesPastThresholds(LandedSlot->State.Summary, ArrivedOver(LandedSlot->State.Summary), Scale != nullptr, LinearVelocity != nullptr, AngularVelocity != nullptr, ComparedFields, RepeatDivergence))
+		&& (bLaterWriteOfStampLanded || !DivergesPastThresholds(LandedSlot->State.Summary, ArrivedOver(LandedSlot->State.Summary), Scale != nullptr, LinearVelocity != nullptr, AngularVelocity != nullptr, ComparedFields, RepeatDivergence)))
 	{
 		/**
 		 * Replication repeating a landed state takes the frame over, in the slot and in the record,
@@ -2295,6 +2338,11 @@ bool UCadenceStateCacheSubsystem::ConsumeAuthoritativeState(const UObject* Objec
 		if (Provenance == ECadenceProvenance::Replication)
 		{
 			LandedSlot->SummaryProvenance = ECadenceProvenance::Replication;
+			/** A new arrival that repeats the slot is the server's later word of this stamp: a write kept before it is behind it. */
+			if (!KeptPayloadFrame.IsSet())
+			{
+				LandedSlot->SummaryArrivalSerial = NextSummaryArrivalSerial++;
+			}
 			FCadenceReceivedFrame* Received = NewestReceivedServerFrame.Find(Key);
 			if (Received != nullptr && Received->ServerFrame == ServerFrame)
 			{
@@ -2352,8 +2400,59 @@ bool UCadenceStateCacheSubsystem::ConsumeAuthoritativeState(const UObject* Objec
 	{
 		Reg->bArrivesAlongPayload = true;
 	}
-	NoteAuthoritativeStamp(LocalFrame, ServerFrame);
-	const uint64 OldestClearedTimeoutCorrection = NoteRealArrival(*Reg, LocalFrame, /*bOpaque*/ false);
+	/** Ahead of the payload stream it stays out of the history, so nothing is stamped, written or made a boundary before the vars it was written from arrive. */
+	if (bLaterThanPayload && LandedSlot != nullptr)
+	{
+		FLeftToPayloadState Arrived;
+		Arrived.ServerFrame = ServerFrame;
+		Arrived.Location = Location;
+		Arrived.Rotation = Rotation;
+		Arrived.Scale = (Scale != nullptr) ? TOptional<FVector>(*Scale) : TOptional<FVector>();
+		Arrived.LinearVelocity = (LinearVelocity != nullptr) ? TOptional<FVector>(*LinearVelocity) : TOptional<FVector>();
+		Arrived.AngularVelocity = (AngularVelocity != nullptr) ? TOptional<FVector>(*AngularVelocity) : TOptional<FVector>();
+		Arrived.bSleeping = (bSleeping != nullptr) ? TOptional<bool>(*bSleeping) : TOptional<bool>();
+		const FCadenceBodyState PredictedHere = LandedSlot->State.Summary;
+		const bool bDivergedPastOwnChange = DivergesPastOwnChange(*Reg, Ordinal, LocalFrame, PredictedHere, ArrivedOver(PredictedHere), Scale != nullptr);
+		UE_CLOGF(bLog, LogCadence, Log, "[statecache] recv %ls sf=%d lf=%llu: kept aside for the payload stream, at sf=%d", *GetNameSafe(Object), ServerFrame, static_cast<unsigned long long>(LocalFrame), NewestPayloadServerFrame);
+		KeepTransformAsideForPayload(Object, SourceId, Ordinal, LocalFrame, Arrived, bDivergedPastOwnChange);
+		return true;
+	}
+	/**
+	 * No resim starts before the payload a replicated transform is queued with: the newest for one that arrives older than it,
+	 * the one that reached its frame for one that waited. A transform in an earlier capture than that payload's
+	 * lands in the payload's slot under its own stamp, which the alignment step integrates from.
+	 * A newer transform of the object in that slot supersedes it.
+	 */
+	bool bLandsInPayloadSlot = false;
+	const uint64 PayloadLandingFrame = KeptPayloadFrame.Get(NewestPayloadLandingFrame);
+	/** Snapped to its capture again: a label taken while that capture was still open may name none by now. */
+	const int64 PayloadOrdinal = (bResimsWithPayload && !bLaterThanPayload && PayloadLandingFrame != TNumericLimits<uint64>::Max()) ? CapturePoints.FindLandingOrdinal(PayloadLandingFrame) : INDEX_NONE;
+	const uint64 PayloadCaptureFrame = (PayloadOrdinal != INDEX_NONE) ? CapturePoints.PointAt(PayloadOrdinal)->Frame : TNumericLimits<uint64>::Max();
+	if (PayloadOrdinal != INDEX_NONE && LocalFrame < PayloadCaptureFrame)
+	{
+		const FStateFrameEntry* PayloadSlot = SlotAtOrdinal(Reg->Ring, PayloadOrdinal, PayloadCaptureFrame);
+		if (PayloadSlot != nullptr && IsLandedSlot(*PayloadSlot) && PayloadSlot->SummaryServerFrame != INDEX_NONE)
+		{
+			/** A second write under the stamp the slot holds lands when the compare tells it from the first, as in its own slot. */
+			FStateDivergence SameStampDivergence;
+			if (PayloadSlot->SummaryServerFrame > ServerFrame || (PayloadSlot->SummaryServerFrame == ServerFrame
+				&& ((KeptPayloadFrame.IsSet() && PayloadSlot->SummaryProvenance == ECadenceProvenance::Replication && PayloadSlot->SummaryArrivalSerial > KeptArrivalSerial) || !DivergesPastThresholds(PayloadSlot->State.Summary, ArrivedOver(PayloadSlot->State.Summary), Scale != nullptr, LinearVelocity != nullptr, AngularVelocity != nullptr, ComparedFields, SameStampDivergence))))
+			{
+				return DropOlder(TEXT("a newer write holds the payload's slot"), PayloadSlot->SummaryServerFrame);
+			}
+		}
+		Ordinal = PayloadOrdinal;
+		LocalFrame = PayloadCaptureFrame;
+		bLandsInPayloadSlot = true;
+	}
+	/** The frame of a payload's slot keeps the payload's stamp, the slot written below carrying this state's own; a payload that landed nothing there left the frame without one, which the alignment step needs. */
+	const FCadenceFrameMeta* PayloadFrameMeta = bLandsInPayloadSlot ? FrameMetas.Find(LocalFrame) : nullptr;
+	if (!bLandsInPayloadSlot || PayloadFrameMeta == nullptr || PayloadFrameMeta->AuthoritativeStamp == INDEX_NONE)
+	{
+		NoteAuthoritativeStamp(LocalFrame, ServerFrame);
+	}
+	/** A transform that waited was counted as an arrival when it came. */
+	const uint64 OldestClearedTimeoutCorrection = KeptPayloadFrame.IsSet() ? TNumericLimits<uint64>::Max() : NoteRealArrival(*Reg, LocalFrame, /*bOpaque*/ false);
 	const bool bClearedTimeoutCorrection = OldestClearedTimeoutCorrection != TNumericLimits<uint64>::Max();
 
 	const FStateFrameEntry* PredictedSlot = SlotAtOrdinal(Reg->Ring, Ordinal, LocalFrame);
@@ -2401,8 +2500,8 @@ bool UCadenceStateCacheSubsystem::ConsumeAuthoritativeState(const UObject* Objec
 	const FCadenceBodyState Merge = (MergeSlot != nullptr) ? MergeSlot->State.Summary : Predicted;
 	const FCadenceBodyState Target = ArrivedOver(Merge);
 
-	/** The baseline a later silence is judged against: the newest real state, whatever slot it landed in. */
-	if (Reg->LastRealSummaryFrame == TNumericLimits<uint64>::Max() || LocalFrame >= Reg->LastRealSummaryFrame)
+	/** The baseline a later silence is judged against: the newest real state, whatever slot it landed in; not a copy behind a frame the object already received. */
+	if (!bOlderThanReceived && (Reg->LastRealSummaryFrame == TNumericLimits<uint64>::Max() || LocalFrame >= Reg->LastRealSummaryFrame))
 	{
 		Reg->LastRealSummary = Target;
 		Reg->LastRealSummaryFrame = LocalFrame;
@@ -2473,8 +2572,9 @@ bool UCadenceStateCacheSubsystem::ConsumeAuthoritativeState(const UObject* Objec
 	 * and so is every capture taken since.
 	 * Replication alone: it is what tells a client what a state follows, and a payload copy of the frame knows nothing of it.
 	 * Not a state kept for the payload's copy: it lands after its batch, and the dependent in place may be a later frame's.
+	 * Nor a transform that lands out of its wait, for the same reason: they were moved in the batch it arrived in.
 	 */
-	if (Provenance == ECadenceProvenance::Replication && !bLandingLeftToPayloadState && Ordinal != INDEX_NONE)
+	if (Provenance == ECadenceProvenance::Replication && !bLandingLeftToPayloadState && !KeptPayloadFrame.IsSet() && Ordinal != INDEX_NONE)
 	{
 		MoveDependentTransforms(SourceId, Ordinal);
 		/** Looked up again: the source read its dependent, a callout that can register or unregister sources. */
@@ -2491,6 +2591,7 @@ bool UCadenceStateCacheSubsystem::ConsumeAuthoritativeState(const UObject* Objec
 	{
 		Written->AuthoritativeStamp = ServerFrame;
 		Written->SummaryServerFrame = ServerFrame;
+		Written->SummaryArrivalSerial = KeptPayloadFrame.IsSet() ? KeptArrivalSerial : NextSummaryArrivalSerial++;
 		Written->bSummaryDiverged |= bDiverged;
 	}
 	/** A landed summary is a resim boundary: only the recapture after the frame before it restores the server's state, so a coalesced group ends before it unless it folds over landed states; its lag sizes the landing window. */
@@ -2749,7 +2850,7 @@ int32 UCadenceStateCacheSubsystem::AgeOutPendingGTResims(uint64 OldestRestorable
 			continue;
 		}
 		/** A state still kept from before the first predicted write (frame 0) is no state that disagreed with the prediction: it is left to the misprediction timeout. */
-		const bool bLandsSummary = Reg->LastRealSummaryFrame != 0;
+		const bool bLandsSummary = Reg->LastRealSummaryFrame != 0 && !HasTransformAwaitingPayload(Target.Object.Get());
 		const bool bLandsOpaque = Reg->LastRealOpaqueFrame != 0;
 		const bool bSummaryStomped = bLandsSummary && ApplyMispredictTimeoutCorrection(SourceId, /*bOpaque*/ false, LiveFrame, TEXT("aged out of the history"));
 		const bool bOpaqueStomped = bLandsOpaque && ApplyMispredictTimeoutCorrection(SourceId, /*bOpaque*/ true, LiveFrame, TEXT("aged out of the history"));
@@ -3174,6 +3275,11 @@ int32 UCadenceStateCacheSubsystem::CorrectTimedOutPredictions(uint64 HeadFrame)
 		{
 			return false;
 		}
+		/** A transform that waits for the payload stream is the newest real state while the object still shows its prediction: its own resim settles that, not a timeout correction to the state that waits. */
+		if (!bOpaque && HasTransformAwaitingPayload(TrackedObjectsById.FindRef(SourceId).Get()))
+		{
+			return false;
+		}
 		const ICadenceStateSource& Source = *Reg->Source;
 		auto Differs = [Reg, &Source, bOpaque](const FStateFrameEntry& Slot)
 		{
@@ -3323,6 +3429,7 @@ int32 UCadenceStateCacheSubsystem::CorrectTimedOutPredictions(uint64 HeadFrame)
 void UCadenceStateCacheSubsystem::TakePendingGTResims(TArray<FCadenceGTResimTarget>& OutTargets)
 {
 	check(IsInGameThread());
+	QueueTransformsThePayloadReached();
 	OutTargets = MoveTemp(PendingGTResims);
 	PendingGTResims.Reset();
 	PendingGTResimIndex.Reset();
@@ -3362,6 +3469,19 @@ void UCadenceStateCacheSubsystem::DiscardPendingGTResims()
 	check(IsInGameThread());
 	PendingGTResims.Reset();
 	PendingGTResimIndex.Reset();
+	/**
+	 * A transform that waits for the payload stream was claimed when it arrived, and the resim it was left to will not run: its source takes it.
+	 * One older than the object's newest received frame is dropped: applied, it would take the object back behind a write that came after it.
+	 */
+	for (int32 Index = TransformsAwaitingPayload.Num() - 1; Index >= 0; --Index)
+	{
+		const FCadenceReceivedFrame* Newest = NewestReceivedServerFrame.Find(TransformsAwaitingPayload[Index].Object);
+		if (Newest != nullptr && Newest->ServerFrame > TransformsAwaitingPayload[Index].State.ServerFrame)
+		{
+			RemoveTransformAwaitingPayloadAt(Index);
+		}
+	}
+	ApplyTransformsAwaitingPayloadThroughSource();
 }
 
 uint64 UCadenceStateCacheSubsystem::GetOldestRestorableFrame(uint64 HeadFrame) const
@@ -3592,10 +3712,342 @@ bool UCadenceStateCacheSubsystem::TryConsumeAuthoritativeOpaqueState(const UObje
 void UCadenceStateCacheSubsystem::NotePayloadServerFrame(int64 ServerFrame)
 {
 	check(IsInGameThread());
+	/** Any payload shows the stream alive, also one that stamps a frame the stream already reached. */
+	const UWorld* World = GetWorld();
+	if (ServerFrame > 0 && World != nullptr)
+	{
+		NewestPayloadSeconds = World->GetRealTimeSeconds();
+		bPayloadSinceLastPass = true;
+	}
 	if (ServerFrame > 0 && ServerFrame > static_cast<int64>(NewestPayloadServerFrame))
 	{
 		NewestPayloadServerFrame = static_cast<int32>(ServerFrame);
+		/** The capture a state of that frame lands in, as the payload's own vars do. */
+		uint64 LocalFrame = 0;
+		if (GCadenceTransformResimsWithPayload != 0 && MapServerFrameToLocal(ServerFrame, LocalFrame))
+		{
+			const int64 Ordinal = CapturePoints.FindLandingOrdinal(LocalFrame);
+			NewestPayloadLandingFrame = (Ordinal != INDEX_NONE) ? CapturePoints.PointAt(Ordinal)->Frame : LocalFrame;
+		}
+		/** The first payload past a waiting transform's frame is the one it is queued with, whatever payload follows before the driver takes its targets. */
+		for (FTransformAwaitingPayload& Awaiting : TransformsAwaitingPayload)
+		{
+			if (Awaiting.ReachedLandingFrame == TNumericLimits<uint64>::Max() && Awaiting.IsReachedBy(NewestPayloadServerFrame))
+			{
+				Awaiting.ReachedLandingFrame = NewestPayloadLandingFrame;
+			}
+		}
 	}
+}
+
+void UCadenceStateCacheSubsystem::QueueTransformsThePayloadReached()
+{
+	check(IsInGameThread());
+	const UWorld* World = GetWorld();
+	/** Every pass, also with nothing waiting: a payload is stamped by the first pass after it, not by one that finds a transform long after the stream went silent. */
+	if (World != nullptr && bPayloadSinceLastPass)
+	{
+		NewestPayloadSeconds = World->GetRealTimeSeconds();
+		bPayloadSinceLastPass = false;
+	}
+	/** A listener of a landing can drive this pass again: the due list is the outer pass's, so the inner one waits for the next frame. */
+	if (TransformsAwaitingPayload.IsEmpty() || World == nullptr || bLandingDueTransforms)
+	{
+		return;
+	}
+	TGuardValue<bool> PassGuard(bLandingDueTransforms, true);
+	const double WaitSeconds = static_cast<double>(GCadenceTransformWaitsForPayloadSeconds);
+	/** Real time: not dilated, and running while the world is paused. */
+	const double NowSeconds = World->GetRealTimeSeconds();
+
+	/** The newest per object among those due that one payload capture reached, or whose wait ran out, the later arrival under one stamp: it supersedes an older one, whose slot would start the resim before that payload. */
+	TArray<FTransformAwaitingPayload, TInlineAllocator<4>>& Due = DueTransforms;
+	Due.Reset();
+	/** Where each object's due transform of one payload capture sits in Due. */
+	TMap<TPair<TObjectKey<const UObject>, uint64>, int32, TInlineSetAllocator<4>> DueIndex;
+	/** One pass, however many are due: the ones that stay move down over the ones taken off, and the list is cut once. */
+	int32 NumKept = 0;
+	for (int32 Index = 0; Index < TransformsAwaitingPayload.Num(); ++Index)
+	{
+		FTransformAwaitingPayload& Awaiting = TransformsAwaitingPayload[Index];
+		if (Awaiting.ArrivedAtRealSeconds < 0.0)
+		{
+			Awaiting.ArrivedAtRealSeconds = NowSeconds;
+		}
+		const bool bReached = Awaiting.IsReachedBy(NewestPayloadServerFrame);
+		/**
+		 * While payloads keep arriving the stream will reach its frame, so only the stream's silence ends the wait, counted from the transform's arrival at the earliest.
+		 * A frame no payload reaches is judged then, as a move made outside <predicts> code on a server that sends no payload is.
+		 */
+		const bool bStreamSilent = NowSeconds - FMath::Max(Awaiting.ArrivedAtRealSeconds, NewestPayloadSeconds) > WaitSeconds;
+		/** Payloads that never reach its frame do not hold it for ever: twice the wait from its own arrival ends it, whatever the stream does. */
+		const bool bWaitedOut = NowSeconds - Awaiting.ArrivedAtRealSeconds > 2.0 * WaitSeconds;
+		if (!bReached && !bStreamSilent && !bWaitedOut)
+		{
+			if (NumKept != Index)
+			{
+				TransformsAwaitingPayload[NumKept] = Awaiting;
+			}
+			++NumKept;
+			continue;
+		}
+		UncountTransformAwaitingPayload(Awaiting);
+		int32& DueAt = DueIndex.FindOrAdd(TPair<TObjectKey<const UObject>, uint64>(Awaiting.Object, Awaiting.ReachedLandingFrame), INDEX_NONE);
+		if (DueAt == INDEX_NONE)
+		{
+			DueAt = Due.Add(Awaiting);
+		}
+		else if (Awaiting.State.ServerFrame >= Due[DueAt].State.ServerFrame)
+		{
+			Due[DueAt] = Awaiting;
+		}
+	}
+	TransformsAwaitingPayload.SetNum(NumKept, EAllowShrinking::No);
+
+	const bool bLog = GCadenceStateCacheDebugLog != 0;
+	/** Read once: the driver aged its requests out against it before it took them, and a request queued here is not aged out again. */
+	const uint64 OldestRestorable = OldestRestorableFrameHeld();
+	for (int32 DuePos = 0; DuePos < Due.Num(); ++DuePos)
+	{
+		/** Copied: a landing's listeners can remove a source, which marks that object's entries here. */
+		const FTransformAwaitingPayload Awaiting = Due[DuePos];
+		const UObject* Object = Awaiting.Object.ResolveObjectPtr();
+		if (Object == nullptr || Awaiting.bTakenBySource)
+		{
+			continue;
+		}
+		Due[DuePos].bTakenBySource = true;
+		const FLeftToPayloadState& State = Awaiting.State;
+		Counters.NumReplicationQueuedAfterPayloadWait += Awaiting.IsReachedBy(NewestPayloadServerFrame) ? 0 : 1;
+		const int32 SourceId = FindSourceIdForObject(Object);
+		FRegisteredSource* Reg = (SourceId != INDEX_NONE) ? Sources.Find(SourceId) : nullptr;
+		UObject* Tracked = (SourceId != INDEX_NONE) ? TrackedObjectsById.FindRef(SourceId).Get() : nullptr;
+		/** The capture it is queued from: its payload's when that is a later one than its own. */
+		const bool bLandsInPayloadCapture = Awaiting.ReachedLandingFrame != TNumericLimits<uint64>::Max() && Awaiting.ReachedLandingFrame > Awaiting.LocalFrame;
+		const uint64 LandingFrame = bLandsInPayloadCapture ? Awaiting.ReachedLandingFrame : Awaiting.LocalFrame;
+		/** Nothing resimulates it any more: it was claimed when it arrived, so the source takes it here. */
+		if (Reg == nullptr || !Reg->Source.IsValid() || Tracked == nullptr || IsOlderThanHistory(Awaiting.LocalFrame) || LandingFrame < OldestRestorable || IsPlayedBack(*Reg))
+		{
+			ApplyAwaitingTransformThroughSource(Object, State, Awaiting.LocalFrame);
+			continue;
+		}
+		/** It lands now, for the first time, and its resim starts at the landing. */
+		UE_CLOGF(bLog, LogCadence, Log, "[statecache] recv %ls sf=%d: the wait is over for its capture lf=%llu, landing it at lf=%llu, kept aside until now", *GetNameSafe(Object), State.ServerFrame, static_cast<unsigned long long>(Awaiting.LocalFrame), static_cast<unsigned long long>(LandingFrame));
+		/** One that differs for real, landing past the object's request: the compare at that request's capture does not see it, so the request is not to be skipped. */
+		const int32* RequestBefore = Awaiting.bDivergedPastOwnChange ? PendingGTResimIndex.Find(TObjectKey<const UObject>(Tracked)) : nullptr;
+		const bool bHadRequest = RequestBefore != nullptr && PendingGTResims.IsValidIndex(*RequestBefore) && PendingGTResims[*RequestBefore].Object.Get() == Tracked;
+		const uint64 RequestFrameBefore = bHadRequest ? PendingGTResims[*RequestBefore].LocalFrame : TNumericLimits<uint64>::Max();
+		TGuardValue<TOptional<uint64>> LandingGuard(KeptTransformPayloadFrame, TOptional<uint64>(Awaiting.ReachedLandingFrame));
+		TGuardValue<uint64> SerialGuard(KeptTransformArrivalSerial, Awaiting.ArrivalSerial);
+		if (!ConsumeAuthoritativeState(Object, State.ServerFrame, State.Location, State.Rotation, State.Scale.GetPtrOrNull(), State.LinearVelocity.GetPtrOrNull(), State.AngularVelocity.GetPtrOrNull(), State.bSleeping.GetPtrOrNull(), ECadenceProvenance::Replication))
+		{
+			ApplyAwaitingTransformThroughSource(Object, State, Awaiting.LocalFrame);
+		}
+		else if (bHadRequest)
+		{
+			/** Only a landing a slot holds, and at the capture it really took: one dropped behind a newer write leaves the object's request as it was. */
+			const FRegisteredSource* Landed = Sources.Find(SourceId);
+			const FStateFrameEntry* LandedSlot = (Landed != nullptr) ? FindLandingSlot(Landed->Ring, LandingFrame) : nullptr;
+			if (LandedSlot != nullptr && LandedSlot->SummaryServerFrame == State.ServerFrame && RequestFrameBefore < LandedSlot->Frame)
+			{
+				QueueGTResim(Tracked, LandedSlot->Frame, /*bReplaysInput*/ false, /*bLandsLater*/ true);
+			}
+		}
+	}
+	Due.Reset();
+}
+
+void UCadenceStateCacheSubsystem::ApplyTransformsAwaitingPayloadThroughSource(const UObject* Object)
+{
+	const TObjectKey<const UObject> Key(Object);
+	const FTransformAwaitingPayload* Newest = nullptr;
+	/** The server's later word: the newer stamp, and under one stamp the later arrival. */
+	auto IsLaterWrite = [](const FTransformAwaitingPayload& Write, const FTransformAwaitingPayload& Than)
+	{
+		return Write.State.ServerFrame > Than.State.ServerFrame || (Write.State.ServerFrame == Than.State.ServerFrame && Write.ArrivalSerial > Than.ArrivalSerial);
+	};
+	/** Those the pass in progress took off the list and has not landed yet are this object's as well. */
+	for (FTransformAwaitingPayload& Awaiting : DueTransforms)
+	{
+		if (Awaiting.Object == Key && !Awaiting.bTakenBySource)
+		{
+			Awaiting.bTakenBySource = true;
+			Newest = (Newest == nullptr || IsLaterWrite(Awaiting, *Newest)) ? &Awaiting : Newest;
+		}
+	}
+	for (const FTransformAwaitingPayload& Awaiting : TransformsAwaitingPayload)
+	{
+		if (Awaiting.Object == Key && (Newest == nullptr || IsLaterWrite(Awaiting, *Newest)))
+		{
+			Newest = &Awaiting;
+		}
+	}
+	if (Newest == nullptr)
+	{
+		return;
+	}
+	FLeftToPayloadState State = Newest->State;
+	const uint64 NewestLocalFrame = Newest->LocalFrame;
+	const uint64 NewestArrivalSerial = Newest->ArrivalSerial;
+	for (int32 Index = TransformsAwaitingPayload.Num() - 1; Index >= 0; --Index)
+	{
+		if (TransformsAwaitingPayload[Index].Object == Key)
+		{
+			RemoveTransformAwaitingPayloadAt(Index);
+		}
+	}
+	/** A replicated write of its stamp that arrived after it holds its capture: that one is the server's last word, and nothing replays it once the source is gone, so the object takes it in place of the waiting one. */
+	const int32 SourceId = FindSourceIdForObject(Object);
+	FRegisteredSource* Reg = (SourceId != INDEX_NONE) ? Sources.Find(SourceId) : nullptr;
+	const FStateFrameEntry* Landed = (Reg != nullptr) ? FindSlot(Reg->Ring, NewestLocalFrame) : nullptr;
+	if (Landed != nullptr && IsLandedSlot(*Landed) && Landed->SummaryServerFrame == State.ServerFrame && Landed->SummaryProvenance == ECadenceProvenance::Replication && Landed->SummaryArrivalSerial > NewestArrivalSerial)
+	{
+		State.Location = Landed->State.Summary.X;
+		State.Rotation = Landed->State.Summary.R;
+		State.Scale = Landed->State.Summary.S;
+		State.LinearVelocity = Landed->State.Summary.V;
+		State.AngularVelocity = Landed->State.Summary.W;
+		State.bSleeping = Landed->State.Summary.bSleeping;
+	}
+	ApplyAwaitingTransformThroughSource(Object, State, NewestLocalFrame);
+}
+
+void UCadenceStateCacheSubsystem::ApplyAwaitingTransformThroughSource(const UObject* Object, const FLeftToPayloadState& State, uint64 LocalFrame)
+{
+	const FCadenceReceivedFrame* Newest = NewestReceivedServerFrame.Find(TObjectKey<const UObject>(Object));
+	if (Newest != nullptr && Newest->ServerFrame > State.ServerFrame)
+	{
+		return;
+	}
+	/** Only what the source took is on the object: an attached or invalid source keeps what it has, and nothing is recorded for it. */
+	if (!ApplyKeptStateThroughSource(Object, State))
+	{
+		return;
+	}
+	/** The object shows it now and no slot holds it: it is the last real state a later silence is judged against, as any server state the cache has no slot for. */
+	NoteUnlandedServerSummary(Object, [&State](const FCadenceBodyState& Before)
+	{
+		FCadenceBodyState After = Before;
+		After.X = State.Location;
+		After.R = State.Rotation;
+		After.S = State.Scale.Get(After.S);
+		After.V = State.LinearVelocity.Get(After.V);
+		After.W = State.AngularVelocity.Get(After.W);
+		After.bSleeping = State.bSleeping.Get(After.bSleeping);
+		return After;
+	});
+	/** The object ends on it at its own capture: an older payload copy that arrives later is behind it and does not become the last real state again. */
+	FCadenceReceivedFrame& Received = NewestReceivedServerFrame.FindOrAdd(TObjectKey<const UObject>(Object));
+	if (State.ServerFrame >= Received.ServerFrame)
+	{
+		Received.ServerFrame = State.ServerFrame;
+		Received.Provenance = ECadenceProvenance::Replication;
+	}
+	const int32 SourceId = FindSourceIdForObject(Object);
+	if (FRegisteredSource* Reg = (SourceId != INDEX_NONE) ? Sources.Find(SourceId) : nullptr; Reg != nullptr && Reg->LastRealSummary.IsSet() && (Reg->LastRealSummaryFrame == TNumericLimits<uint64>::Max() || LocalFrame > Reg->LastRealSummaryFrame))
+	{
+		Reg->LastRealSummaryFrame = LocalFrame;
+	}
+}
+
+void UCadenceStateCacheSubsystem::KeepTransformAsideForPayload(const UObject* Object, int32 SourceId, int64 Ordinal, uint64 LocalFrame, const FLeftToPayloadState& Arrived, bool bDivergedPastOwnChange)
+{
+	LLM_SCOPE_BYTAG(Cadence_StateCache);
+	const TObjectKey<const UObject> Key(Object);
+	const UWorld* World = GetWorld();
+	FTransformAwaitingPayload& Awaiting = AddTransformAwaitingPayload(Key, LocalFrame);
+	Awaiting.State = Arrived;
+	Awaiting.bDivergedPastOwnChange = bDivergedPastOwnChange;
+	Awaiting.ArrivalSerial = NextSummaryArrivalSerial++;
+	++Counters.NumReplicationAwaitingPayload;
+
+	/** The server spoke about this source now, so the wait is no silence to the timeout judge; a timeout correction the arrival clears is resimulated from, as for a state with no slot. */
+	if (FRegisteredSource* Reg = Sources.Find(SourceId))
+	{
+		const uint64 OldestClearedTimeoutCorrection = NoteRealArrival(*Reg, LocalFrame, /*bOpaque*/ false);
+		UObject* Tracked = TrackedObjectsById.FindRef(SourceId).Get();
+		if (OldestClearedTimeoutCorrection != TNumericLimits<uint64>::Max() && Tracked != nullptr)
+		{
+			QueueGTResim(Tracked, OldestClearedTimeoutCorrection, /*bReplaysInput*/ false, /*bLandsLater*/ false, /*bAlwaysResims*/ true);
+		}
+	}
+
+	/** In the batch it arrived in the dependent in place is its frame's; when it lands that may be a later frame's. */
+	MoveDependentTransforms(SourceId, Ordinal);
+
+	/** Last: a listener may change the registry. */
+	if (UE::Cadence::Reports::IsEnabled())
+	{
+		FCadenceCorrectionReport Left;
+		Left.World = World;
+		Left.Object = Object;
+		Left.LocalFrame = LocalFrame;
+		Left.ServerFrame = Arrived.ServerFrame;
+		Left.Dropped = ECadenceDroppedArrival::LeftToPayload;
+		UE::Cadence::Reports::BroadcastCorrection(Left);
+	}
+}
+
+bool UCadenceStateCacheSubsystem::DivergesPastOwnChange(FRegisteredSource& Reg, int64 Ordinal, uint64 LocalFrame, const FCadenceBodyState& Predicted, const FCadenceBodyState& Target, bool bScaleCarried)
+{
+	/** The compare at a landing is up to a frame apart in time, so a right prediction differs from the server's state by as much as it changed itself since the capture before. */
+	const ECadenceStateFields ComparedFields = Reg.Source->GetComparedFields();
+	const FStateFrameEntry* CaptureSlot = SlotAtOrdinal(Reg.Ring, Ordinal, LocalFrame);
+	const FStateFrameEntry* CaptureBefore = (Ordinal != INDEX_NONE && Ordinal > CapturePoints.Oldest()) ? SlotAtOrdinal(Reg.Ring, Ordinal - 1, CapturePoints.PointAt(Ordinal - 1)->Frame) : nullptr;
+	const FCadenceBodyState PredictedHere = (CaptureSlot != nullptr) ? CaptureSlot->PredictedSummary.Get(Predicted) : Predicted;
+	FStateDivergence FromPrediction;
+	DivergesPastThresholds(PredictedHere, Target, bScaleCarried, /*bLinearVelocityCarried*/ false, /*bAngularVelocityCarried*/ false, ComparedFields, FromPrediction);
+	FStateDivergence OwnChange;
+	if (CaptureBefore != nullptr)
+	{
+		DivergesPastThresholds(CaptureBefore->PredictedSummary.Get(CaptureBefore->State.Summary), PredictedHere, bScaleCarried, /*bLinearVelocityCarried*/ false, /*bAngularVelocityCarried*/ false, ComparedFields, OwnChange);
+	}
+	return (EnumHasAnyFlags(ComparedFields, ECadenceStateFields::Position) && FromPrediction.PosErrCm > OwnChange.PosErrCm + GCadenceStatePosThreshold)
+		|| (EnumHasAnyFlags(ComparedFields, ECadenceStateFields::Rotation) && FromPrediction.RotErrDeg > OwnChange.RotErrDeg + GCadenceStateRotThreshold)
+		|| (bScaleCarried && EnumHasAnyFlags(ComparedFields, ECadenceStateFields::Scale) && FromPrediction.ScaleErr > OwnChange.ScaleErr + GCadenceStateScaleThreshold);
+}
+
+void UCadenceStateCacheSubsystem::ApplyTransformsAwaitingPayloadThroughSource()
+{
+	while (!TransformsAwaitingPayload.IsEmpty())
+	{
+		if (const UObject* Object = TransformsAwaitingPayload.Last().Object.ResolveObjectPtr())
+		{
+			ApplyTransformsAwaitingPayloadThroughSource(Object);
+		}
+		else
+		{
+			RemoveTransformAwaitingPayloadAt(TransformsAwaitingPayload.Num() - 1);
+		}
+	}
+}
+
+bool UCadenceStateCacheSubsystem::HasTransformAwaitingPayload(const UObject* Object) const
+{
+	return Object != nullptr && NumAwaitingPayloadOf.Contains(TObjectKey<const UObject>(Object));
+}
+
+UCadenceStateCacheSubsystem::FTransformAwaitingPayload& UCadenceStateCacheSubsystem::AddTransformAwaitingPayload(const TObjectKey<const UObject>& Object, uint64 LocalFrame)
+{
+	++NumAwaitingPayloadOf.FindOrAdd(Object);
+	FTransformAwaitingPayload& Awaiting = TransformsAwaitingPayload.AddDefaulted_GetRef();
+	Awaiting.Object = Object;
+	Awaiting.LocalFrame = LocalFrame;
+	return Awaiting;
+}
+
+void UCadenceStateCacheSubsystem::UncountTransformAwaitingPayload(const FTransformAwaitingPayload& Awaiting)
+{
+	if (--NumAwaitingPayloadOf.FindChecked(Awaiting.Object) == 0)
+	{
+		NumAwaitingPayloadOf.Remove(Awaiting.Object);
+	}
+}
+
+void UCadenceStateCacheSubsystem::RemoveTransformAwaitingPayloadAt(int32 Index)
+{
+	UncountTransformAwaitingPayload(TransformsAwaitingPayload[Index]);
+	TransformsAwaitingPayload.RemoveAt(Index, EAllowShrinking::No);
 }
 
 void UCadenceStateCacheSubsystem::LandStatesThePayloadLeftOut()
@@ -3647,7 +4099,7 @@ void UCadenceStateCacheSubsystem::LandKeptState(const UObject* Object, const FLe
 	}
 }
 
-void UCadenceStateCacheSubsystem::ApplyKeptStateThroughSource(const UObject* Object, const FLeftToPayloadState& Kept)
+bool UCadenceStateCacheSubsystem::ApplyKeptStateThroughSource(const UObject* Object, const FLeftToPayloadState& Kept)
 {
 	/** An attached or invalid source is the stock path's alone and keeps what it has. */
 	const FRegisteredSource* Reg = FindSource(Object);
@@ -3655,7 +4107,7 @@ void UCadenceStateCacheSubsystem::ApplyKeptStateThroughSource(const UObject* Obj
 	FCadenceBodyState State;
 	if (!Source.IsValid() || !Source->IsValid_GameThread() || Source->IsAttached_GameThread() || !Source->ReadState_GameThread(State))
 	{
-		return;
+		return false;
 	}
 	State.X = Kept.Location;
 	State.R = Kept.Rotation;
@@ -3663,10 +4115,12 @@ void UCadenceStateCacheSubsystem::ApplyKeptStateThroughSource(const UObject* Obj
 	State.V = Kept.LinearVelocity.Get(State.V);
 	State.W = Kept.AngularVelocity.Get(State.W);
 	State.bSleeping = Kept.bSleeping.Get(State.bSleeping);
-	if (Source->RestoreState_GameThread(State))
+	if (!Source->RestoreState_GameThread(State))
 	{
-		Source->OnRewound_GameThread();
+		return false;
 	}
+	Source->OnRewound_GameThread();
+	return true;
 }
 
 bool UCadenceStateCacheSubsystem::MapServerFrameToLocal(int64 ServerFrame, uint64& OutLocalFrame, bool bAtOrBefore) const

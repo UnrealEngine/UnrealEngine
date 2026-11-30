@@ -14,7 +14,9 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMisc.h"
 #include "IVersePredictsModule.h"
+#include "Math/NumericLimits.h"
 #include "Misc/AutomationTest.h"
+#include "Net/ReplicatedMovementHandler.h"
 #include "ReplicationEntityComponent.h"
 #include "SimulationEntity.h"
 #include "Tests/NetTestHelpers.h"
@@ -46,6 +48,11 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictsDeltaTimeVarsTest, UE::Cadence::Tests::FSpecB
 	TArray<FCadenceResimReport> ClientResims;
 	FDelegateHandle CorrectionHandle;
 	FDelegateHandle ResimHandle;
+	FDelegateHandle FieldsReceivedHandle;
+
+	/** The newest stamp a <predicts> payload reached the client with, and the newest client frame a payload's vars landed in. */
+	uint64 NewestPayloadStamp = 0;
+	uint64 NewestVarsLandingFrame = 0;
 
 	static constexpr int32 MaxSetupTicks = 300;
 	/** Frames each side holds its packets back under Cadence, so a landing rewinds several frames. */
@@ -56,6 +63,14 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictsDeltaTimeVarsTest, UE::Cadence::Tests::FSpecB
 	static constexpr int32 MeasuredFrames = 150;
 	/** Frames every resimulated step folds in the coalesced cases: fewer than a landing's lag back, so the next landings fall in captures a step passed over. */
 	static constexpr int32 FoldedGroupFrames = 4;
+	/** Seconds the moving entity moves before it rests, so the client predicted its transform within the history a later state lands in. */
+	static constexpr double MovingSeconds = 1.0;
+	/** Seconds of server time a state has to reach the client and settle: several times the fixture's lag. */
+	static constexpr double SettleWithinSeconds = 1.0;
+	/** How far the resting entity is raised, on the axis the probe's handler leaves alone. */
+	static constexpr double RaisedCm = 500.0;
+	/** Server steps a late replicated transform is behind the newest payload. */
+	static constexpr int32 LateSteps = 2;
 
 	/** What the client's resims did over a measured window. */
 	struct FWindow
@@ -80,6 +95,8 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictsDeltaTimeVarsTest, UE::Cadence::Tests::FSpecB
 		ClientMoving = nullptr;
 		ClientCorrections.Reset();
 		ClientResims.Reset();
+		NewestPayloadStamp = 0;
+		NewestVarsLandingFrame = 0;
 
 		SetupNetTests.SetReplicationSystem(EReplicationSystem::Iris);
 		SetupNetTests.BeforeEach();
@@ -159,6 +176,10 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictsDeltaTimeVarsTest, UE::Cadence::Tests::FSpecB
 			if (Fixture.ClientContext.World != nullptr && Report.World == Fixture.ClientContext.World)
 			{
 				ClientCorrections.Add(Report);
+				if (Report.bOpaque && Report.Dropped == ECadenceDroppedArrival::None)
+				{
+					NewestVarsLandingFrame = FMath::Max(NewestVarsLandingFrame, Report.LocalFrame);
+				}
 			}
 		});
 		ResimHandle = UE::Cadence::Reports::OnResim().AddLambda([this](const FCadenceResimReport& Report)
@@ -166,6 +187,13 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictsDeltaTimeVarsTest, UE::Cadence::Tests::FSpecB
 			if (Fixture.ClientContext.World != nullptr && Report.World == Fixture.ClientContext.World)
 			{
 				ClientResims.Add(Report);
+			}
+		});
+		FieldsReceivedHandle = IVersePredictsModule::ClientOnFieldsReceived.AddLambda([this](const UObject* WorldContext, UObject& /*Object*/, TArrayView<FPredictsReceivedField> /*Fields*/, uint64 ServerFrame)
+		{
+			if (WorldContext != nullptr && Fixture.ClientContext.World != nullptr && WorldContext->GetWorld() == Fixture.ClientContext.World)
+			{
+				NewestPayloadStamp = FMath::Max(NewestPayloadStamp, ServerFrame);
 			}
 		});
 
@@ -232,10 +260,120 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictsDeltaTimeVarsTest, UE::Cadence::Tests::FSpecB
 	double Travel(UWorld* World, verse::predicts_deltatime_probe* Probe) { return ReadOn(World, [Probe]() { return Probe->ReadTravel(verse::FExecutionContext::GetActiveContext()).Get(0.0); }); }
 	int32 Wraps(UWorld* World, verse::predicts_deltatime_probe* Probe) { return static_cast<int32>(ReadOn(World, [Probe]() { return static_cast<double>(Probe->ReadWraps(verse::FExecutionContext::GetActiveContext()).Get(0)); })); }
 	double StructTravel(UWorld* World, verse::predicts_deltatime_probe* Probe) { return ReadOn(World, [Probe]() { return Probe->ReadStructTravelForward(verse::FExecutionContext::GetActiveContext()).Get(0.0); }); }
+	double Timer(UWorld* World, verse::predicts_deltatime_probe* Probe) { return ReadOn(World, [Probe]() { return Probe->ReadTimer(verse::FExecutionContext::GetActiveContext()).Get(0.0); }); }
 
 	const UCadenceSubsystem* ClientDriver() const
 	{
 		return Fixture.ClientContext.World != nullptr ? Fixture.ClientContext.World->GetSubsystem<UCadenceSubsystem>() : nullptr;
+	}
+
+	/** Seconds the server world has simulated: the waits of the resting-entity cases are written against it, since ticks and frames differ between the two sides. */
+	double ServerSeconds() const
+	{
+		return Fixture.ServerContext.World->GetTimeSeconds();
+	}
+
+	/** A bound on the ticks Seconds can take at the shortest frames, so a stalled clock ends a wait instead of hanging it. */
+	static int32 MaxTicksFor(double Seconds)
+	{
+		return static_cast<int32>(Seconds / UE::Cadence::Tests::FFrameTimes::MinSeconds) + 60;
+	}
+
+	void TickForSeconds(double Seconds)
+	{
+		const double Until = ServerSeconds() + Seconds;
+		for (int32 Guard = MaxTicksFor(Seconds); ServerSeconds() < Until && Guard > 0; --Guard)
+		{
+			Fixture.Tick();
+		}
+	}
+
+	/** Ticks until Predicate holds, giving up once MaxSeconds of server time passed. Returns the predicate's last value. */
+	bool TickUntilWithin(TFunctionRef<bool()> Predicate, double MaxSeconds)
+	{
+		const double Until = ServerSeconds() + MaxSeconds;
+		for (int32 Guard = MaxTicksFor(MaxSeconds); Guard > 0 && !Predicate() && ServerSeconds() < Until; --Guard)
+		{
+			Fixture.Tick();
+		}
+		return Predicate();
+	}
+
+	static verse::transform_component* TransformOf(const verse::predicts_deltatime_probe* Probe)
+	{
+		verse::entity* Entity = Probe != nullptr ? Probe->GetEntity() : nullptr;
+		return Entity != nullptr ? Entity->GetComponentByType<verse::transform_component>() : nullptr;
+	}
+
+	/** The fixture's server frames are shorter than a physics step, which keeps a replicated transform within the wait for the payload's copy; 0 lands it when it arrives, where a server that ticks once a step puts it. */
+	bool LandReplicatedTransformsOnArrival()
+	{
+		Fixture.CVars.SetString(TEXT("cadence.VariableFrame.TransformWaitsForPayloadSteps"), TEXT("0"));
+		const IConsoleVariable* WaitCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("cadence.VariableFrame.TransformWaitsForPayloadSteps"));
+		return TestTrue(TEXT("cadence.VariableFrame.TransformWaitsForPayloadSteps reads 0"), WaitCVar != nullptr && WaitCVar->GetFloat() == 0.0f);
+	}
+
+	/** Moves the entity for MovingSeconds, so the client predicts its transform, then stops the moves on the server and waits for the client's entity to rest where the server's did. The vars keep integrating, so the payload keeps coming. */
+	bool MoveThenRest()
+	{
+		CallOn(Fixture.ServerContext.World, [this]()
+		{
+			ServerParked->SetIntegrate(verse::FExecutionContext::GetActiveContext(), true);
+			ServerMoving->SetIntegrate(verse::FExecutionContext::GetActiveContext(), true);
+		});
+		TickForSeconds(MovingSeconds);
+		CallOn(Fixture.ServerContext.World, [this]() { ServerMoving->SetMoveEntity(verse::FExecutionContext::GetActiveContext(), false); });
+
+		const verse::transform_component* ServerTransform = TransformOf(ServerMoving);
+		const verse::transform_component* ClientTransform = TransformOf(ClientMoving);
+		if (!TestTrue(TEXT("both sides have the moving entity's transform"), ServerTransform != nullptr && ClientTransform != nullptr))
+		{
+			return false;
+		}
+		const auto ApartCm = [ServerTransform, ClientTransform]()
+		{
+			return FVector::Dist(ClientTransform->GetLocalFTransform().GetLocation(), ServerTransform->GetLocalFTransform().GetLocation());
+		};
+		const bool bRested = TickUntilWithin([&ApartCm]() { return ApartCm() < 1.0; }, SettleWithinSeconds);
+		return TestTrue(FString::Printf(TEXT("the client's entity came to rest where the server's did within %.1f s (%.1f cm apart)"), SettleWithinSeconds, ApartCm()), bRested);
+	}
+
+	/** Whether the client's state cache judged a state of Stamp for Object against a prediction since the reports were last reset: a source nothing predicted reports none. */
+	bool JudgedAgainstPrediction(const UObject* Object, int32 Stamp) const
+	{
+		return ClientCorrections.ContainsByPredicate([Object, Stamp](const FCadenceCorrectionReport& Report)
+		{
+			return Report.Object == Object && Report.ServerFrame == Stamp && !Report.bOpaque && Report.Dropped == ECadenceDroppedArrival::None;
+		});
+	}
+
+	/** Whether a resim replayed from a frame the client judged the state of Stamp for Object at, since the reports were last reset: the resim that state asked for, and no other object's. */
+	bool ResimStartedAtStateOf(const UObject* Object, int32 Stamp) const
+	{
+		for (const FCadenceCorrectionReport& Report : ClientCorrections)
+		{
+			if (Report.Object == Object && Report.ServerFrame == Stamp && !Report.bOpaque && !Report.bTimeoutCorrected && Report.Dropped == ECadenceDroppedArrival::None
+				&& ClientResims.ContainsByPredicate([&Report](const FCadenceResimReport& Resim) { return !Resim.bSkipped && Resim.RewindFrame == Report.LocalFrame; }))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Raises the resting entity on the server from the spec, outside any handler, so replication is the move's only channel: the payload carries no copy of it. Returns the move's stamp. */
+	int32 RaiseServerEntityOutsideHandler(verse::transform_component* ServerTransform, double& OutRaisedUp)
+	{
+		const FTransform Resting = ServerTransform->GetLocalFTransform();
+		OutRaisedUp = Resting.GetLocation().Z + RaisedCm;
+		ClientCorrections.Reset();
+		ClientResims.Reset();
+		CallOn(Fixture.ServerContext.World, [ServerTransform, &Resting]()
+		{
+			ServerTransform->SetLocalFTransform(FTransform(Resting.GetRotation(), Resting.GetLocation() + FVector(0.0, 0.0, RaisedCm), Resting.GetScale3D()));
+		});
+		const IReplicatedMovementHandler* ServerHandler = Fixture.ServerContext.World->GetReplicatedMovementHandler();
+		return ServerHandler != nullptr ? ServerHandler->GetCurrentReplicatedServerFrame() : INDEX_NONE;
 	}
 
 	/** Starts the vars integrating on the server, the frame-length-dependent ones and the struct var too when asked, lets the first landings settle, then measures MeasuredFrames frames. */
@@ -292,6 +430,7 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictsDeltaTimeVarsTest, UE::Cadence::Tests::FSpecB
 	/** The integrating vars confirm the prediction at every landing but the one after a wrap, which each side times on its own clock, and the first after they started. */
 	void ExpectConfirmed(const FWindow& Window)
 	{
+		AddInfo(FString::Printf(TEXT("CADENCEWINDOW|%s"), *Describe(Window)));
 		TestTrue(FString::Printf(TEXT("the landings compared the vars (%s)"), *Describe(Window)), Window.OpaqueLandings > 0);
 		TestTrue(FString::Printf(TEXT("at most a resim per wrap plus one replayed (%s)"), *Describe(Window)), Window.Replayed <= Window.Wraps + 1);
 		TestTrue(FString::Printf(TEXT("the confirming landings skipped their resims (%s)"), *Describe(Window)), Window.Skipped > 0);
@@ -305,8 +444,10 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictsDeltaTimeVarsTest, UE::Cadence::Tests::FSpecB
 	{
 		UE::Cadence::Reports::OnCorrection().Remove(CorrectionHandle);
 		UE::Cadence::Reports::OnResim().Remove(ResimHandle);
+		IVersePredictsModule::ClientOnFieldsReceived.Remove(FieldsReceivedHandle);
 		CorrectionHandle.Reset();
 		ResimHandle.Reset();
+		FieldsReceivedHandle.Reset();
 		ServerParkedEntity = nullptr;
 		ServerMovingEntity = nullptr;
 		ServerParked = nullptr;
@@ -449,6 +590,171 @@ void FPredictsDeltaTimeVarsTest::Define()
 				return;
 			}
 			ExpectConfirmed(Window);
+		});
+
+		It("moving entity confirms at default judge", [this]()
+		{
+			FWindow Window;
+			if (!SetUpWorlds(FFrameTimes::EMode::VariableIndependent, nullptr, -1, -1, /*bMoveEntity*/ true) || !LandReplicatedTransformsOnArrival() || !RunWindow(Window))
+			{
+				return;
+			}
+			/** The transform replicates a frame ahead of the vars it was written from: judged with them, in their slot, the confirming landings skip. */
+			ExpectConfirmed(Window);
+		});
+
+		It("moving entity confirms under slow frames", [this]()
+		{
+			FWindow Window;
+			if (!SetUpWorlds(FFrameTimes::EMode::VariableSlow, nullptr, -1, -1, /*bMoveEntity*/ true) || !RunWindow(Window))
+			{
+				return;
+			}
+			/** A client frame takes in the payloads of several server frames, in two captures: each transform is queued with the payload of its own frame, so its resim starts where its vars' does and the default judge skips. */
+			ExpectConfirmed(Window);
+		});
+
+		It("late replicated transform resims from payload", [this]()
+		{
+			if (!SetUpWorlds(FFrameTimes::EMode::VariableIndependent, nullptr, -1, -1, /*bMoveEntity*/ true) || !MoveThenRest())
+			{
+				return;
+			}
+			/** Long enough for the stamp below to be newer than the entity's last move, short enough for its transform to still be the replay's to recompute. */
+			TickForSeconds(0.15);
+			UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(Fixture.ClientContext.World);
+			ENTITY_TEST_NOT_NULL(TEXT("the client has a Cadence state cache"), StateCache);
+			verse::transform_component* ClientTransform = TransformOf(ClientMoving);
+			ENTITY_TEST_NOT_NULL(TEXT("the client's entity has a transform"), ClientTransform);
+
+			/** A stamp behind the newest payload's, in a slot of its own before the one that payload landed in. */
+			int64 PayloadStep = 0;
+			double PayloadFraction = 0.0;
+			UCadenceSubsystem::DecodeStamp(static_cast<int64>(NewestPayloadStamp), PayloadStep, PayloadFraction);
+			const int32 LateStamp = static_cast<int32>(UCadenceSubsystem::EncodeStamp(PayloadStep - LateSteps, PayloadFraction));
+			const uint64 PayloadFrame = NewestVarsLandingFrame;
+			uint64 LateFrame = 0;
+			if (!TestTrue(FString::Printf(TEXT("the stamp %d, %d steps behind the newest payload's %llu, maps to a client frame before the one that payload landed in (%llu)"), LateStamp, LateSteps, static_cast<unsigned long long>(NewestPayloadStamp), static_cast<unsigned long long>(PayloadFrame)),
+				NewestPayloadStamp > 0 && StateCache->MapServerFrameToLocal(LateStamp, LateFrame) && LateFrame < PayloadFrame))
+			{
+				return;
+			}
+
+			const FTransform Resting = ClientTransform->GetLocalFTransform();
+			const FVector Raised = Resting.GetLocation() + FVector(0.0, 0.0, RaisedCm);
+			const FVector Scale = Resting.GetScale3D();
+			ClientCorrections.Reset();
+			ClientResims.Reset();
+			bool bTaken = false;
+			{
+				UE::Cadence::Tests::FScopedGWorld ClientGWorld(Fixture.ClientContext.World);
+				bTaken = StateCache->TryConsumeAuthoritativeState(ClientTransform, LateStamp, Raised, Resting.GetRotation(), &Scale, nullptr, nullptr, nullptr);
+			}
+			if (!TestTrue(FString::Printf(TEXT("the state cache took a replicated transform of stamp %d"), LateStamp), bTaken))
+			{
+				return;
+			}
+			const bool bRaised = TickUntilWithin([ClientTransform, &Raised]() { return FMath::IsNearlyEqual(ClientTransform->GetLocalFTransform().GetLocation().Z, Raised.Z, 1.0); }, SettleWithinSeconds);
+			TestTrue(FString::Printf(TEXT("the client's entity took the server's transform within %.1f s (up %.1f, the server's %.1f)"), SettleWithinSeconds, ClientTransform->GetLocalFTransform().GetLocation().Z, Raised.Z), bRaised);
+			TestTrue(FString::Printf(TEXT("the client judged the transform, stamp %d, against its prediction: it was still the replay's to recompute"), LateStamp), JudgedAgainstPrediction(ClientTransform, LateStamp));
+
+			uint64 EarliestRewind = TNumericLimits<uint64>::Max();
+			bool bReplayed = false;
+			for (const FCadenceResimReport& Resim : ClientResims)
+			{
+				EarliestRewind = FMath::Min(EarliestRewind, Resim.RewindFrame);
+				bReplayed |= !Resim.bSkipped;
+			}
+			TestTrue(TEXT("a resim applied the transform"), bReplayed);
+			TestTrue(FString::Printf(TEXT("no resim rewound before the slot the newest payload landed in (earliest rewind %llu, the payload's slot %llu, the transform's own slot %llu)"),
+				static_cast<unsigned long long>(EarliestRewind), static_cast<unsigned long long>(PayloadFrame), static_cast<unsigned long long>(LateFrame)),
+				EarliestRewind != TNumericLimits<uint64>::Max() && EarliestRewind >= PayloadFrame);
+		});
+
+		It("move outside a handler lands", [this]()
+		{
+			if (!SetUpWorlds(FFrameTimes::EMode::VariableIndependent, nullptr, -1, -1, /*bMoveEntity*/ true) || !MoveThenRest())
+			{
+				return;
+			}
+			verse::transform_component* ServerTransform = TransformOf(ServerMoving);
+			verse::transform_component* ClientTransform = TransformOf(ClientMoving);
+			ENTITY_TEST_NOT_NULL(TEXT("the server's entity has a transform"), ServerTransform);
+			ENTITY_TEST_NOT_NULL(TEXT("the client's entity has a transform"), ClientTransform);
+
+			/** Away from a wrap of the probe's timer, whose resim would otherwise carry the move with it: the resim asserted below is the move's own. */
+			const bool bMidTimer = TickUntilWithin([this]()
+			{
+				const double ServerTimer = Timer(Fixture.ServerContext.World, ServerMoving);
+				return ServerTimer > 0.3 && ServerTimer < 0.7;
+			}, 2.0);
+			if (!TestTrue(TEXT("the probe's timer came mid-way between two wraps within 2.0 s"), bMidTimer))
+			{
+				return;
+			}
+			const UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(Fixture.ClientContext.World);
+			ENTITY_TEST_NOT_NULL(TEXT("the client has a Cadence state cache"), StateCache);
+			const uint64 AwaitingBefore = StateCache->GetCounters().NumReplicationAwaitingPayload;
+			double RaisedUp = 0.0;
+			const int32 MoveStamp = RaiseServerEntityOutsideHandler(ServerTransform, RaisedUp);
+
+			const bool bRaised = TickUntilWithin([ClientTransform, RaisedUp]() { return FMath::IsNearlyEqual(ClientTransform->GetLocalFTransform().GetLocation().Z, RaisedUp, 1.0); }, SettleWithinSeconds);
+			TestTrue(FString::Printf(TEXT("the client's entity took the server's move within %.1f s (up %.1f, the server's %.1f)"), SettleWithinSeconds, ClientTransform->GetLocalFTransform().GetLocation().Z, RaisedUp), bRaised);
+			const uint64 AwaitingAfter = StateCache->GetCounters().NumReplicationAwaitingPayload;
+			TestTrue(FString::Printf(TEXT("the move waited for the payload stream before it landed (%llu waited before it, %llu after)"), static_cast<unsigned long long>(AwaitingBefore), static_cast<unsigned long long>(AwaitingAfter)), AwaitingAfter > AwaitingBefore);
+			TestTrue(FString::Printf(TEXT("the client judged the move, stamp %d, against its prediction: its transform was still the replay's to recompute"), MoveStamp), JudgedAgainstPrediction(ClientTransform, MoveStamp));
+			TestTrue(FString::Printf(TEXT("a resim replayed from the frame the move, stamp %d, was judged at, once the payload stream reached it"), MoveStamp), ResimStartedAtStateOf(ClientTransform, MoveStamp));
+		});
+
+		It("move with no payload lands", [this]()
+		{
+			if (!SetUpWorlds(FFrameTimes::EMode::VariableIndependent, nullptr, -1, -1, /*bMoveEntity*/ true) || !MoveThenRest())
+			{
+				return;
+			}
+			verse::transform_component* ServerTransform = TransformOf(ServerMoving);
+			verse::transform_component* ClientTransform = TransformOf(ClientMoving);
+			ENTITY_TEST_NOT_NULL(TEXT("the server's entity has a transform"), ServerTransform);
+			ENTITY_TEST_NOT_NULL(TEXT("the client's entity has a transform"), ClientTransform);
+			const UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(Fixture.ClientContext.World);
+			ENTITY_TEST_NOT_NULL(TEXT("the client has a Cadence state cache"), StateCache);
+
+			/** Nothing changes a var from here, so no payload leaves the server: the last ones are let through before the move. */
+			CallOn(Fixture.ServerContext.World, [this]()
+			{
+				ServerParked->SetIntegrate(verse::FExecutionContext::GetActiveContext(), false);
+				ServerMoving->SetIntegrate(verse::FExecutionContext::GetActiveContext(), false);
+			});
+			TickForSeconds(0.2);
+			const uint64 PayloadStampBefore = NewestPayloadStamp;
+			const uint64 QueuedAfterWaitBefore = StateCache->GetCounters().NumReplicationQueuedAfterPayloadWait;
+			double RaisedUp = 0.0;
+			const int32 MoveStamp = RaiseServerEntityOutsideHandler(ServerTransform, RaisedUp);
+
+			const bool bRaised = TickUntilWithin([ClientTransform, RaisedUp]() { return FMath::IsNearlyEqual(ClientTransform->GetLocalFTransform().GetLocation().Z, RaisedUp, 1.0); }, SettleWithinSeconds);
+			TestTrue(FString::Printf(TEXT("the client's entity took the server's move within %.1f s (up %.1f, the server's %.1f)"), SettleWithinSeconds, ClientTransform->GetLocalFTransform().GetLocation().Z, RaisedUp), bRaised);
+			TestTrue(FString::Printf(TEXT("no payload reached the client after the move (newest stamp %llu before, %llu after)"), static_cast<unsigned long long>(PayloadStampBefore), static_cast<unsigned long long>(NewestPayloadStamp)), NewestPayloadStamp == PayloadStampBefore);
+			TestTrue(FString::Printf(TEXT("the client judged the move, stamp %d, against its prediction: its transform was still the replay's to recompute"), MoveStamp), JudgedAgainstPrediction(ClientTransform, MoveStamp));
+			TestTrue(FString::Printf(TEXT("a resim replayed from the frame the move, stamp %d, was judged at, once its wait for the payload ran out"), MoveStamp), ResimStartedAtStateOf(ClientTransform, MoveStamp));
+			const uint64 QueuedAfterWait = StateCache->GetCounters().NumReplicationQueuedAfterPayloadWait;
+			TestTrue(FString::Printf(TEXT("the wait running out queued the move's resim, not its landing (%llu queued after their wait before the move, %llu after)"), static_cast<unsigned long long>(QueuedAfterWaitBefore), static_cast<unsigned long long>(QueuedAfterWait)), QueuedAfterWait > QueuedAfterWaitBefore);
+		});
+
+		It("cvar off resims at every landing", [this]()
+		{
+			FWindow Window;
+			if (!SetUpWorlds(FFrameTimes::EMode::VariableIndependent, nullptr, -1, -1, /*bMoveEntity*/ true) || !LandReplicatedTransformsOnArrival())
+			{
+				return;
+			}
+			Fixture.CVars.SetInt(TEXT("cadence.VariableFrame.TransformResimsWithPayload"), 0);
+			const IConsoleVariable* RuleCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("cadence.VariableFrame.TransformResimsWithPayload"));
+			if (!TestTrue(TEXT("cadence.VariableFrame.TransformResimsWithPayload reads 0"), RuleCVar != nullptr && RuleCVar->GetInt() == 0) || !RunWindow(Window))
+			{
+				return;
+			}
+			/** With the cvar off the transform queues its own resim in its own slot, which no confirming landing can skip. */
+			TestTrue(FString::Printf(TEXT("the transform's own resims keep most landings from skipping (%s)"), *Describe(Window)), Window.Replayed > Window.Wraps + 1 && Window.Replayed > Window.Skipped);
 		});
 
 		It("with resims folded into coalesced steps, a landing in a capture a step passed over is judged against the vars blended to its instant and confirms the prediction", [this]()

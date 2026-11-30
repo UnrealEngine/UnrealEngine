@@ -341,6 +341,17 @@ namespace UE::Cadence::Tests::Private::ReportsSpec
 		Actor->SetActorLocation(Location);
 		return Actor;
 	}
+
+	/** What the <predicts> payload stream has done when a spec's replicated transform arrives. */
+	enum class EPayloadStream : uint8
+	{
+		/** No payload has ever arrived in the world. */
+		Never,
+		/** Payloads arrive, none of them with a copy of the object's transform. */
+		NotForObject,
+		/** The object's transform came along a payload. */
+		WithObjectCopy,
+	};
 }
 
 /** cadence.Debug.Reports: what a client reports when it compares server state with its prediction, and when it resimulates. */
@@ -368,6 +379,9 @@ BEGIN_DEFINE_CADENCE_SPEC(FCadenceReportsSpec, UE::Cadence::Tests::FWorldsSpecBa
 	 * OutCapturedX holds, per capture frame, the X its capture read.
 	 */
 	void CaptureMovingDependents(TConstArrayView<TSharedPtr<UE::Cadence::Tests::Private::ReportsSpec::FDependentSource>> Sources, TMap<uint64, double>& OutCapturedX);
+
+	/** A tracked client actor at Location with a dozen captures behind it and the payload stream standing at OutPayloadServer, 8 frames back, where the actor's payload copy landed; false, with an error, if any of that fails. */
+	bool SetUpPayloadStream(const FVector& Location, AActor*& OutActor, int32& OutPayloadServer, int32* OutSourceId = nullptr, UE::Cadence::Tests::Private::ReportsSpec::EPayloadStream Stream = UE::Cadence::Tests::Private::ReportsSpec::EPayloadStream::WithObjectCopy);
 
 	/**
 	 * The frames from FirstFrame up to the live slot, that slot left out, at which Object's source holds a capture.
@@ -482,6 +496,53 @@ TSharedPtr<UE::Cadence::Tests::Private::ReportsSpec::FDependentSource> FCadenceR
 		return nullptr;
 	}
 	return Source;
+}
+
+bool FCadenceReportsSpec::SetUpPayloadStream(const FVector& Location, AActor*& OutActor, int32& OutPayloadServer, int32* OutSourceId, UE::Cadence::Tests::Private::ReportsSpec::EPayloadStream Stream)
+{
+	using namespace UE::Cadence::Tests::Private::ReportsSpec;
+
+	/** The first frames predate the clocks' stamps: the captures below are taken once a frame carries one, so each of them does. */
+	uint64 PayloadLocal = 0;
+	for (int32 Step = 0; !FindStampedFrame(0, PayloadLocal, OutPayloadServer) && Step < 60; ++Step)
+	{
+		Fixture.Tick(1);
+	}
+	OutActor = SpawnTrackableActor(*Fixture.ClientContext.World, Location);
+	if (OutActor == nullptr)
+	{
+		AddError(TEXT("Couldn't spawn an actor on the client"));
+		return false;
+	}
+	const TSharedPtr<FDependentSource> Source = MakeShared<FDependentSource>(OutActor);
+	const int32 SourceId = StateCache->RegisterSource(Source.ToSharedRef(), OutActor);
+	if (SourceId == INDEX_NONE)
+	{
+		AddError(TEXT("Couldn't track a source with a dependent on the client"));
+		return false;
+	}
+	if (OutSourceId != nullptr)
+	{
+		*OutSourceId = SourceId;
+	}
+	TMap<uint64, double> CapturedX;
+	CaptureMovingDependents(MakeArrayView(&Source, 1), CapturedX);
+	if (!TestTrue(TEXT("A stamped client frame 8 frames back, for the payload stream"), FindStampedFrame(8, PayloadLocal, OutPayloadServer)))
+	{
+		return false;
+	}
+	if (Stream == EPayloadStream::WithObjectCopy)
+	{
+		/** A payload copy: the source's state arrives along the payload from here, and the stream stands at that frame. Its own resim is left out. */
+		StateCache->TryConsumeAuthoritativeState(OutActor, OutPayloadServer, Location, FQuat::Identity, nullptr, nullptr, nullptr, nullptr, IReplicatedMovementHandler::EChannel::Payload);
+	}
+	else if (Stream == EPayloadStream::NotForObject)
+	{
+		StateCache->NotePayloadServerFrame(OutPayloadServer);
+	}
+	TArray<FCadenceGTResimTarget> Queued;
+	StateCache->TakePendingGTResims(Queued);
+	return true;
 }
 
 void FCadenceReportsSpec::CaptureMovingDependents(TConstArrayView<TSharedPtr<UE::Cadence::Tests::Private::ReportsSpec::FDependentSource>> Sources, TMap<uint64, double>& OutCapturedX)
@@ -2350,6 +2411,14 @@ void FCadenceReportsSpec::Define()
 			 * A change of dependent filed meanwhile holds from its own frame on.
 			 * The captures before it, the kept state's included, keep what they recorded.
 			 */
+			/** The wait this test judges is the one cadence.VariableFrame.TransformResimsWithPayload 0 keeps: with it on, the state lands in its batch and nothing is kept. */
+			Fixture.CVars.SetInt(TEXT("cadence.VariableFrame.TransformResimsWithPayload"), 0);
+			const IConsoleVariable* ResimsWithPayloadCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("cadence.VariableFrame.TransformResimsWithPayload"));
+			CADENCE_TEST_NOT_NULL(TEXT("cadence.VariableFrame.TransformResimsWithPayload exists"), ResimsWithPayloadCVar);
+			if (!TestTrue(TEXT("cadence.VariableFrame.TransformResimsWithPayload reads 0"), ResimsWithPayloadCVar->GetInt() == 0))
+			{
+				return;
+			}
 			/** Wide enough for the fixture's frames whatever their length: how long a state is kept is not what this test judges. */
 			Fixture.CVars.SetString(TEXT("cadence.VariableFrame.TransformWaitsForPayloadSteps"), TEXT("4"));
 			const IConsoleVariable* WaitCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("cadence.VariableFrame.TransformWaitsForPayloadSteps"));
@@ -2436,6 +2505,1410 @@ void FCadenceReportsSpec::Define()
 
 			ReplayFrom(RewindFrame);
 			CheckRestores(*Source, Frames, Expected);
+		});
+
+		It("transform the stream has passed lands in the payload's capture", [this]()
+		{
+			/**
+			 * A replicated transform ahead of the payload stream is kept aside and lands once the stream is past its frame.
+			 * A stream that goes past that frame without a payload for it, as when nothing changed in that frame, lands the transform again
+			 * in the capture the newest payload landed in: its resim starts there, not before.
+			 */
+			/** The first frames predate the clocks' stamps: the captures below are taken once a frame carries one, so each of them does. */
+			uint64 PayloadLocal = 0;
+			int32 PayloadServer = 0;
+			for (int32 Step = 0; !FindStampedFrame(0, PayloadLocal, PayloadServer) && Step < 60; ++Step)
+			{
+				Fixture.Tick(1);
+			}
+			const FVector Location(100.0, 300.0, 50.0);
+			const FVector OtherLocation(100.0, 600.0, 50.0);
+			AActor* Actor = nullptr;
+			AActor* OtherActor = nullptr;
+			const TSharedPtr<FDependentSource> Sources[] = { TrackDependentSource(Location, Actor), TrackDependentSource(OtherLocation, OtherActor) };
+			if (!Sources[0].IsValid() || !Sources[1].IsValid())
+			{
+				return;
+			}
+			TMap<uint64, double> CapturedX;
+			CaptureMovingDependents(Sources, CapturedX);
+			/** Three frames, oldest first: the payload stream's, the transform's right after it, and the one the stream goes on to. */
+			uint64 TransformLocal = 0;
+			uint64 LaterLocal = 0;
+			int32 TransformServer = 0;
+			int32 LaterServer = 0;
+			if (!TestTrue(TEXT("A stamped client frame 8 frames back, for the payload stream"), FindStampedFrame(8, PayloadLocal, PayloadServer))
+				|| !TestTrue(TEXT("A stamped client frame 7 frames back, for the transform"), FindStampedFrame(7, TransformLocal, TransformServer))
+				|| !TestTrue(TEXT("A stamped client frame 3 frames back, for the later payload"), FindStampedFrame(3, LaterLocal, LaterServer)))
+			{
+				return;
+			}
+			const uint64 TransformFrame = StateCache->SnapToCaptureFrame(TransformLocal);
+			const uint64 LaterFrame = StateCache->SnapToCaptureFrame(LaterLocal);
+			if (!TestTrue(FString::Printf(TEXT("The three server frames come in order (%d, %d, %d) and the transform's capture %llu is before the later payload's %llu"), PayloadServer, TransformServer, LaterServer,
+				static_cast<unsigned long long>(TransformFrame), static_cast<unsigned long long>(LaterFrame)), PayloadServer < TransformServer && TransformServer < LaterServer && TransformFrame < LaterFrame))
+			{
+				return;
+			}
+			const auto ResimOf = [](const TArray<FCadenceGTResimTarget>& Targets, const AActor* Of)
+			{
+				return Targets.FindByPredicate([Of](const FCadenceGTResimTarget& Target) { return Target.Object.Get() == Of; });
+			};
+			/** A payload copy: the source's state arrives along the payload from here, and the stream stands at that frame. Its own resim is left out. */
+			StateCache->TryConsumeAuthoritativeState(Actor, PayloadServer, Location, FQuat::Identity, nullptr, nullptr, nullptr, nullptr, IReplicatedMovementHandler::EChannel::Payload);
+			TArray<FCadenceGTResimTarget> Queued;
+			StateCache->TakePendingGTResims(Queued);
+			Corrections.Reset();
+			const FVector Moved = Location + FVector(0.0, 0.0, 500.0);
+			TestTrue(TEXT("The replicated transform of the next frame is claimed"), StateCache->TryConsumeAuthoritativeState(Actor, TransformServer, Moved, FQuat::Identity, nullptr, nullptr, nullptr, nullptr));
+			/** Kept aside it is reported as left to the payload and lands nowhere yet; otherwise it lands in its own capture. */
+			const ECadenceDroppedArrival ExpectedOnArrival = ECadenceDroppedArrival::LeftToPayload;
+			if (!TestTrue(TEXT("It is reported once for its own capture when it arrives"), Corrections.Num() == 1 && Corrections[0].Dropped == ExpectedOnArrival && Corrections[0].ServerFrame == TransformServer && Corrections[0].LocalFrame == TransformFrame))
+			{
+				return;
+			}
+			StateCache->TakePendingGTResims(Queued);
+			if (!TestNull(TEXT("It queues no resim while the payload stream is short of its frame"), ResimOf(Queued, Actor)))
+			{
+				return;
+			}
+			/** Another object's payload copy takes the stream past the transform's frame, to a later capture. */
+			StateCache->TryConsumeAuthoritativeState(OtherActor, LaterServer, OtherLocation, FQuat::Identity, nullptr, nullptr, nullptr, nullptr, IReplicatedMovementHandler::EChannel::Payload);
+			StateCache->TakePendingGTResims(Queued);
+			const FCadenceGTResimTarget* Resim = ResimOf(Queued, Actor);
+			CADENCE_TEST_NOT_NULL(TEXT("The stream going past its frame queues the transform's resim"), Resim);
+			TestEqual(TEXT("The resim starts at the capture the newest payload landed in, not at the transform's own"), Resim->LocalFrame, LaterFrame);
+			FCadenceBodyState Landed;
+			const bool bRead = StateCache->ReadCachedState(Actor, LaterFrame, Landed);
+			TestTrue(FString::Printf(TEXT("That capture holds the transform (up %.1f, moved to %.1f)"), Landed.X.Z, Moved.Z), bRead && FMath::IsNearlyEqual(Landed.X.Z, Moved.Z, 0.1));
+		});
+
+		It("newer write stands over passed transform", [this]()
+		{
+			/**
+			 * A replicated transform waits ahead of the payload stream. The payload's copy of a newer write of the same object arrives next,
+			 * then another object's payload takes the stream on to a later capture, all before the driver takes its targets.
+			 * The payload that reached the waiting transform's frame is the newer write's: the transform is behind it, and is not landed again past it.
+			 */
+			/** The first frames predate the clocks' stamps: the captures below are taken once a frame carries one, so each of them does. */
+			uint64 PayloadLocal = 0;
+			int32 PayloadServer = 0;
+			for (int32 Step = 0; !FindStampedFrame(0, PayloadLocal, PayloadServer) && Step < 60; ++Step)
+			{
+				Fixture.Tick(1);
+			}
+			const FVector Location(100.0, 300.0, 50.0);
+			const FVector OtherLocation(100.0, 600.0, 50.0);
+			AActor* Actor = nullptr;
+			AActor* OtherActor = nullptr;
+			const TSharedPtr<FDependentSource> Sources[] = { TrackDependentSource(Location, Actor), TrackDependentSource(OtherLocation, OtherActor) };
+			if (!Sources[0].IsValid() || !Sources[1].IsValid())
+			{
+				return;
+			}
+			TMap<uint64, double> CapturedX;
+			CaptureMovingDependents(Sources, CapturedX);
+			/** Four frames, oldest first: the payload stream's, the waiting transform's right after it, the newer write's, and the one the stream goes on to. */
+			uint64 TransformLocal = 0;
+			uint64 NewerLocal = 0;
+			uint64 LaterLocal = 0;
+			int32 TransformServer = 0;
+			int32 NewerServer = 0;
+			int32 LaterServer = 0;
+			if (!TestTrue(TEXT("A stamped client frame 8 frames back, for the payload stream"), FindStampedFrame(8, PayloadLocal, PayloadServer))
+				|| !TestTrue(TEXT("A stamped client frame 7 frames back, for the waiting transform"), FindStampedFrame(7, TransformLocal, TransformServer))
+				|| !TestTrue(TEXT("A stamped client frame 5 frames back, for the newer write"), FindStampedFrame(5, NewerLocal, NewerServer))
+				|| !TestTrue(TEXT("A stamped client frame 3 frames back, for the later payload"), FindStampedFrame(3, LaterLocal, LaterServer)))
+			{
+				return;
+			}
+			const uint64 TransformFrame = StateCache->SnapToCaptureFrame(TransformLocal);
+			const uint64 NewerFrame = StateCache->SnapToCaptureFrame(NewerLocal);
+			const uint64 LaterFrame = StateCache->SnapToCaptureFrame(LaterLocal);
+			if (!TestTrue(FString::Printf(TEXT("The four server frames come in order (%d, %d, %d, %d) and so do the captures of the last three (%llu, %llu, %llu)"), PayloadServer, TransformServer, NewerServer, LaterServer,
+				static_cast<unsigned long long>(TransformFrame), static_cast<unsigned long long>(NewerFrame), static_cast<unsigned long long>(LaterFrame)),
+				PayloadServer < TransformServer && TransformServer < NewerServer && NewerServer < LaterServer && TransformFrame < NewerFrame && NewerFrame < LaterFrame))
+			{
+				return;
+			}
+			/** A payload copy: the source's state arrives along the payload from here, and the stream stands at that frame. Its own resim is left out. */
+			StateCache->TryConsumeAuthoritativeState(Actor, PayloadServer, Location, FQuat::Identity, nullptr, nullptr, nullptr, nullptr, IReplicatedMovementHandler::EChannel::Payload);
+			TArray<FCadenceGTResimTarget> Queued;
+			StateCache->TakePendingGTResims(Queued);
+			const FVector Moved = Location + FVector(0.0, 0.0, 500.0);
+			TestTrue(TEXT("The replicated transform of the next frame is claimed"), StateCache->TryConsumeAuthoritativeState(Actor, TransformServer, Moved, FQuat::Identity, nullptr, nullptr, nullptr, nullptr));
+			/** Two payloads before the driver's next pass: the copy of a newer write of the object, then another object's, on a later capture. */
+			const FVector MovedAgain = Location + FVector(0.0, 0.0, 900.0);
+			StateCache->TryConsumeAuthoritativeState(Actor, NewerServer, MovedAgain, FQuat::Identity, nullptr, nullptr, nullptr, nullptr, IReplicatedMovementHandler::EChannel::Payload);
+			StateCache->TryConsumeAuthoritativeState(OtherActor, LaterServer, OtherLocation, FQuat::Identity, nullptr, nullptr, nullptr, nullptr, IReplicatedMovementHandler::EChannel::Payload);
+			StateCache->TakePendingGTResims(Queued);
+			FCadenceBodyState AtNewer;
+			FCadenceBodyState AtLater;
+			const bool bReadNewer = StateCache->ReadCachedState(Actor, NewerFrame, AtNewer);
+			const bool bReadLater = StateCache->ReadCachedState(Actor, LaterFrame, AtLater);
+			TestTrue(FString::Printf(TEXT("The newer write's capture holds it (up %.1f, moved to %.1f)"), AtNewer.X.Z, MovedAgain.Z), bReadNewer && FMath::IsNearlyEqual(AtNewer.X.Z, MovedAgain.Z, 0.1));
+			TestTrue(FString::Printf(TEXT("The later payload's capture does not hold the older transform (up %.1f, the older transform at %.1f)"), AtLater.X.Z, Moved.Z), bReadLater && !FMath::IsNearlyEqual(AtLater.X.Z, Moved.Z, 0.1));
+		});
+
+		It("later transform of a batch reaches the object", [this]()
+		{
+			/**
+			 * Two replicated transforms of one object wait ahead of the payload stream, in two captures: the first where the client predicted it, the second elsewhere.
+			 * A payload then reaches each of their frames before the driver's next pass, as when a client frame takes in several server frames.
+			 * The second transform is the newer server state: the object ends on it.
+			 */
+			/** The first frames predate the clocks' stamps: the captures below are taken once a frame carries one, so each of them does. */
+			uint64 PayloadLocal = 0;
+			int32 PayloadServer = 0;
+			for (int32 Step = 0; !FindStampedFrame(0, PayloadLocal, PayloadServer) && Step < 60; ++Step)
+			{
+				Fixture.Tick(1);
+			}
+			const FVector Location(100.0, 300.0, 50.0);
+			const FVector OtherLocation(100.0, 600.0, 50.0);
+			AActor* Actor = nullptr;
+			AActor* OtherActor = nullptr;
+			const TSharedPtr<FDependentSource> Sources[] = { TrackDependentSource(Location, Actor), TrackDependentSource(OtherLocation, OtherActor) };
+			if (!Sources[0].IsValid() || !Sources[1].IsValid())
+			{
+				return;
+			}
+			TMap<uint64, double> CapturedX;
+			CaptureMovingDependents(Sources, CapturedX);
+			/** Three frames, oldest first: the payload stream's, the first transform's right after it, and the second transform's. */
+			uint64 FirstLocal = 0;
+			uint64 SecondLocal = 0;
+			int32 FirstServer = 0;
+			int32 SecondServer = 0;
+			if (!TestTrue(TEXT("A stamped client frame 8 frames back, for the payload stream"), FindStampedFrame(8, PayloadLocal, PayloadServer))
+				|| !TestTrue(TEXT("A stamped client frame 7 frames back, for the first transform"), FindStampedFrame(7, FirstLocal, FirstServer))
+				|| !TestTrue(TEXT("A stamped client frame 4 frames back, for the second transform"), FindStampedFrame(4, SecondLocal, SecondServer)))
+			{
+				return;
+			}
+			const uint64 FirstFrame = StateCache->SnapToCaptureFrame(FirstLocal);
+			const uint64 SecondFrame = StateCache->SnapToCaptureFrame(SecondLocal);
+			if (!TestTrue(FString::Printf(TEXT("The three server frames come in order (%d, %d, %d) and the first transform's capture %llu is before the second's %llu"), PayloadServer, FirstServer, SecondServer,
+				static_cast<unsigned long long>(FirstFrame), static_cast<unsigned long long>(SecondFrame)), PayloadServer < FirstServer && FirstServer < SecondServer && FirstFrame < SecondFrame))
+			{
+				return;
+			}
+			/** A payload copy: the source's state arrives along the payload from here, and the stream stands at that frame. Its own resim is left out. */
+			StateCache->TryConsumeAuthoritativeState(Actor, PayloadServer, Location, FQuat::Identity, nullptr, nullptr, nullptr, nullptr, IReplicatedMovementHandler::EChannel::Payload);
+			TArray<FCadenceGTResimTarget> Queued;
+			StateCache->TakePendingGTResims(Queued);
+			const FVector Moved = Location + FVector(0.0, 0.0, 500.0);
+			StateCache->TryConsumeAuthoritativeState(Actor, FirstServer, Location, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			StateCache->TryConsumeAuthoritativeState(Actor, SecondServer, Moved, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			/** Two payloads before the driver's next pass, each reaching one of the transforms in its capture. */
+			StateCache->TryConsumeAuthoritativeState(OtherActor, FirstServer, OtherLocation, FQuat::Identity, nullptr, nullptr, nullptr, nullptr, IReplicatedMovementHandler::EChannel::Payload);
+			StateCache->TryConsumeAuthoritativeState(OtherActor, SecondServer, OtherLocation, FQuat::Identity, nullptr, nullptr, nullptr, nullptr, IReplicatedMovementHandler::EChannel::Payload);
+			/** A transform is reached by a payload past its stamp: one more, just past the second. */
+			StateCache->NotePayloadServerFrame(SecondServer + 1);
+			/** The case is the landing in the payload's capture: that payload has to map past the second transform's own capture. */
+			uint64 PastLocal = 0;
+			TestTrue(TEXT("The payload past the second transform lands in a later capture than the transform's own"), StateCache->MapServerFrameToLocal(SecondServer + 1, PastLocal) && StateCache->SnapToCaptureFrame(PastLocal) > SecondFrame);
+			Resims.Reset();
+			Fixture.Tick(3);
+			const UWorld* ClientWorld = Fixture.ClientContext.World;
+			const FCadenceResimReport* Resim = Resims.FindByPredicate([ClientWorld](const FCadenceResimReport& Report) { return Report.World == ClientWorld; });
+			CADENCE_TEST_NOT_NULL(TEXT("A resim report from the client"), Resim);
+			TestFalse(TEXT("The pass was not skipped on the first transform's capture, which matched the prediction"), Resim->bSkipped);
+			TestTrue(FString::Printf(TEXT("The object took the second transform in the pass that queued both (up %.1f, the second transform at %.1f)"), Actor->GetActorLocation().Z, Moved.Z), FMath::IsNearlyEqual(Actor->GetActorLocation().Z, Moved.Z, 1.0));
+		});
+
+		It("waiting transform lands when resim goes off", [this]()
+		{
+			/**
+			 * A replicated transform waits ahead of the payload stream when cadence.GTResim.Enable goes to 0: the resim it was left to will not run.
+			 * It was claimed when it landed, so the object takes it then, and nothing of it is left to queue once the resim is back on.
+			 */
+			/** The first frames predate the clocks' stamps: the captures below are taken once a frame carries one, so each of them does. */
+			uint64 PayloadLocal = 0;
+			int32 PayloadServer = 0;
+			for (int32 Step = 0; !FindStampedFrame(0, PayloadLocal, PayloadServer) && Step < 60; ++Step)
+			{
+				Fixture.Tick(1);
+			}
+			const FVector Location(100.0, 300.0, 50.0);
+			AActor* Actor = nullptr;
+			const TSharedPtr<FDependentSource> Source = TrackDependentSource(Location, Actor);
+			if (!Source.IsValid())
+			{
+				return;
+			}
+			TMap<uint64, double> CapturedX;
+			CaptureMovingDependents(MakeArrayView(&Source, 1), CapturedX);
+			/** Two frames, oldest first: the payload stream's and the transform's. */
+			uint64 TransformLocal = 0;
+			int32 TransformServer = 0;
+			if (!TestTrue(TEXT("A stamped client frame 8 frames back, for the payload stream"), FindStampedFrame(8, PayloadLocal, PayloadServer))
+				|| !TestTrue(TEXT("A stamped client frame 4 frames back, for the transform"), FindStampedFrame(4, TransformLocal, TransformServer))
+				|| !TestTrue(FString::Printf(TEXT("The transform's server frame %d is past the payload stream's %d"), TransformServer, PayloadServer), PayloadServer < TransformServer))
+			{
+				return;
+			}
+			/** A payload copy: the source's state arrives along the payload from here, and the stream stands at that frame. Its own resim is left out. */
+			StateCache->TryConsumeAuthoritativeState(Actor, PayloadServer, Location, FQuat::Identity, nullptr, nullptr, nullptr, nullptr, IReplicatedMovementHandler::EChannel::Payload);
+			TArray<FCadenceGTResimTarget> Queued;
+			StateCache->TakePendingGTResims(Queued);
+			const FVector Moved = Location + FVector(0.0, 0.0, 500.0);
+			const uint64 AwaitingBefore = StateCache->GetCounters().NumReplicationAwaitingPayload;
+			StateCache->TryConsumeAuthoritativeState(Actor, TransformServer, Moved, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			if (!TestTrue(TEXT("The replicated transform of the later frame waits for the payload stream"), StateCache->GetCounters().NumReplicationAwaitingPayload == AwaitingBefore + 1))
+			{
+				return;
+			}
+			Fixture.CVars.SetInt(TEXT("cadence.GTResim.Enable"), 0);
+			if (!TestFalse(TEXT("The game-thread resim reads off"), UCadenceSubsystem::IsGameThreadResimEnabled()))
+			{
+				return;
+			}
+			Fixture.Tick(3);
+			TestTrue(FString::Printf(TEXT("The object took the waiting transform when the resim it was left to could not run (up %.1f, the transform at %.1f)"), Actor->GetActorLocation().Z, Moved.Z), FMath::IsNearlyEqual(Actor->GetActorLocation().Z, Moved.Z, 1.0));
+
+			/** The resim back on, for longer than a wait takes to run out: no transform is left waiting, so none is queued. */
+			Fixture.CVars.SetInt(TEXT("cadence.GTResim.Enable"), 1);
+			if (!TestTrue(TEXT("The game-thread resim reads on again"), UCadenceSubsystem::IsGameThreadResimEnabled()))
+			{
+				return;
+			}
+			const UWorld* ClientWorld = Fixture.ClientContext.World;
+			const uint64 QueuedAfterWaitBefore = StateCache->GetCounters().NumReplicationQueuedAfterPayloadWait;
+			Resims.Reset();
+			constexpr double BackOnSeconds = 0.5;
+			const double BackOnUntil = ClientWorld->GetTimeSeconds() + BackOnSeconds;
+			for (int32 Step = 0; ClientWorld->GetTimeSeconds() < BackOnUntil && Step < 600; ++Step)
+			{
+				Fixture.Tick(1);
+			}
+			TestTrue(FString::Printf(TEXT("No waiting transform was queued in the %.1f s after the resim came back on"), BackOnSeconds), StateCache->GetCounters().NumReplicationQueuedAfterPayloadWait == QueuedAfterWaitBefore);
+			TestFalse(TEXT("No resim ran on the client in that time"), Resims.ContainsByPredicate([ClientWorld](const FCadenceResimReport& Report) { return Report.World == ClientWorld; }));
+			TestTrue(FString::Printf(TEXT("The object stayed on the transform (up %.1f, the transform at %.1f)"), Actor->GetActorLocation().Z, Moved.Z), FMath::IsNearlyEqual(Actor->GetActorLocation().Z, Moved.Z, 1.0));
+
+			/** A payload copy of a frame before the transform's arrives late: the object ended on the transform, so the copy is behind it and does not take the object back. */
+			if (!TestTrue(FString::Printf(TEXT("A server frame between the payload stream's %d and the transform's %d"), PayloadServer, TransformServer), PayloadServer + 1 < TransformServer))
+			{
+				return;
+			}
+			StateCache->TryConsumeAuthoritativeState(Actor, TransformServer - 1, Location, FQuat::Identity, nullptr, nullptr, nullptr, nullptr, IReplicatedMovementHandler::EChannel::Payload);
+			/** Past the misprediction timeout's limit, so a last real state put back behind the transform would be delivered. */
+			const double PastLimitUntil = ClientWorld->GetRealTimeSeconds() + 1.5;
+			for (int32 Step = 0; ClientWorld->GetRealTimeSeconds() < PastLimitUntil && Step < 1200; ++Step)
+			{
+				Fixture.Tick(1);
+			}
+			TestTrue(FString::Printf(TEXT("The object stayed on the transform its source took when an older payload copy arrived (up %.1f, the transform at %.1f)"), Actor->GetActorLocation().Z, Moved.Z), FMath::IsNearlyEqual(Actor->GetActorLocation().Z, Moved.Z, 1.0));
+		});
+
+		It("transform waits while payloads arrive", [this]()
+		{
+			/**
+			 * A replicated transform waits ahead of the payload stream while payloads keep arriving, each short of its frame.
+			 * The stream is alive and will reach it, so the transform is not queued on its own however long that takes.
+			 * Once the stream has been silent for cadence.VariableFrame.TransformWaitsForPayloadSeconds, it is.
+			 */
+			/** The wait the two phases below are timed against: set here, whatever the environment holds. */
+			Fixture.CVars.SetString(TEXT("cadence.VariableFrame.TransformWaitsForPayloadSeconds"), TEXT("0.25"));
+			const IConsoleVariable* WaitCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("cadence.VariableFrame.TransformWaitsForPayloadSeconds"));
+			CADENCE_TEST_NOT_NULL(TEXT("cadence.VariableFrame.TransformWaitsForPayloadSeconds exists"), WaitCVar);
+			if (!TestTrue(TEXT("cadence.VariableFrame.TransformWaitsForPayloadSeconds reads 0.25"), WaitCVar->GetFloat() == 0.25f))
+			{
+				return;
+			}
+			/** The first frames predate the clocks' stamps: the captures below are taken once a frame carries one, so each of them does. */
+			uint64 PayloadLocal = 0;
+			int32 PayloadServer = 0;
+			for (int32 Step = 0; !FindStampedFrame(0, PayloadLocal, PayloadServer) && Step < 60; ++Step)
+			{
+				Fixture.Tick(1);
+			}
+			const FVector Location(100.0, 300.0, 50.0);
+			AActor* Actor = nullptr;
+			const TSharedPtr<FDependentSource> Source = TrackDependentSource(Location, Actor);
+			if (!Source.IsValid())
+			{
+				return;
+			}
+			TMap<uint64, double> CapturedX;
+			CaptureMovingDependents(MakeArrayView(&Source, 1), CapturedX);
+			/** Three frames, oldest first: the payload stream's, the one the later payloads stamp, and the transform's. */
+			uint64 ShortLocal = 0;
+			uint64 TransformLocal = 0;
+			int32 ShortServer = 0;
+			int32 TransformServer = 0;
+			if (!TestTrue(TEXT("A stamped client frame 8 frames back, for the payload stream"), FindStampedFrame(8, PayloadLocal, PayloadServer))
+				|| !TestTrue(TEXT("A stamped client frame 6 frames back, for the later payloads"), FindStampedFrame(6, ShortLocal, ShortServer))
+				|| !TestTrue(TEXT("A stamped client frame 3 frames back, for the transform"), FindStampedFrame(3, TransformLocal, TransformServer))
+				|| !TestTrue(FString::Printf(TEXT("The three server frames come in order (%d, %d, %d)"), PayloadServer, ShortServer, TransformServer), PayloadServer < ShortServer && ShortServer < TransformServer))
+			{
+				return;
+			}
+			/** A payload copy: the source's state arrives along the payload from here, and the stream stands at that frame. Its own resim is left out. */
+			StateCache->TryConsumeAuthoritativeState(Actor, PayloadServer, Location, FQuat::Identity, nullptr, nullptr, nullptr, nullptr, IReplicatedMovementHandler::EChannel::Payload);
+			TArray<FCadenceGTResimTarget> Queued;
+			StateCache->TakePendingGTResims(Queued);
+			const FVector Moved = Location + FVector(0.0, 0.0, 500.0);
+			const uint64 AwaitingBefore = StateCache->GetCounters().NumReplicationAwaitingPayload;
+			StateCache->TryConsumeAuthoritativeState(Actor, TransformServer, Moved, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			if (!TestTrue(TEXT("The replicated transform waits for the payload stream"), StateCache->GetCounters().NumReplicationAwaitingPayload == AwaitingBefore + 1))
+			{
+				return;
+			}
+			const UWorld* ClientWorld = Fixture.ClientContext.World;
+			const uint64 QueuedAfterWaitBefore = StateCache->GetCounters().NumReplicationQueuedAfterPayloadWait;
+			/** Longer than the wait and short of twice the wait, where it ends whatever the stream does, with a payload in every tick that stamps a frame short of the transform's. */
+			constexpr double FedSeconds = 0.4;
+			const double FedFromRealSeconds = ClientWorld->GetRealTimeSeconds();
+			const double FedUntil = ClientWorld->GetTimeSeconds() + FedSeconds;
+			for (int32 Step = 0; ClientWorld->GetTimeSeconds() < FedUntil && Step < 600; ++Step)
+			{
+				StateCache->NotePayloadServerFrame(ShortServer);
+				Fixture.Tick(1);
+			}
+			const double FedRealSeconds = ClientWorld->GetRealTimeSeconds() - FedFromRealSeconds;
+			TestTrue(FString::Printf(TEXT("The payloads were fed for longer than the wait in real time, which the wait is counted in (%.2f s)"), FedRealSeconds), FedRealSeconds > 0.25);
+			if (!TestTrue(FString::Printf(TEXT("The transform was not queued on its own in %.1f s of payloads short of its frame"), FedSeconds), StateCache->GetCounters().NumReplicationQueuedAfterPayloadWait == QueuedAfterWaitBefore))
+			{
+				return;
+			}
+			/** No more payloads: the wait runs out. */
+			constexpr double SilentSeconds = 1.0;
+			const double SilentUntil = ClientWorld->GetTimeSeconds() + SilentSeconds;
+			for (int32 Step = 0; ClientWorld->GetTimeSeconds() < SilentUntil && StateCache->GetCounters().NumReplicationQueuedAfterPayloadWait == QueuedAfterWaitBefore && Step < 1200; ++Step)
+			{
+				Fixture.Tick(1);
+			}
+			TestTrue(FString::Printf(TEXT("The transform was queued once the payload stream had fallen silent, within %.1f s"), SilentSeconds), StateCache->GetCounters().NumReplicationQueuedAfterPayloadWait == QueuedAfterWaitBefore + 1);
+			Fixture.Tick(3);
+			TestTrue(FString::Printf(TEXT("The object took the transform (up %.1f, the transform at %.1f)"), Actor->GetActorLocation().Z, Moved.Z), FMath::IsNearlyEqual(Actor->GetActorLocation().Z, Moved.Z, 1.0));
+		});
+
+		It("transform kept aside lands once with its payload", [this]()
+		{
+			/** A replicated transform ahead of the payload stream is in no slot while it waits, so its capture still holds the prediction. The stream reaching its frame lands it: one compare and one correction report for the one server state. */
+			const FVector Location(100.0, 300.0, 50.0);
+			AActor* Actor = nullptr;
+			int32 PayloadServer = 0;
+			uint64 TransformLocal = 0;
+			int32 TransformServer = 0;
+			if (!SetUpPayloadStream(Location, Actor, PayloadServer)
+				|| !TestTrue(TEXT("A stamped client frame 4 frames back, for the transform"), FindStampedFrame(4, TransformLocal, TransformServer))
+				|| !TestTrue(FString::Printf(TEXT("The transform's server frame %d is past the payload stream's %d"), TransformServer, PayloadServer), PayloadServer < TransformServer))
+			{
+				return;
+			}
+			const uint64 TransformFrame = StateCache->SnapToCaptureFrame(TransformLocal);
+			const auto IsAuthoritativeAt = [this, Actor](uint64 Frame)
+			{
+				TArray<UObject*> Authoritative;
+				StateCache->GetAuthoritativeObjectsAtFrame(Frame, Authoritative);
+				return Authoritative.Contains(Actor);
+			};
+			const auto ResimOf = [](const TArray<FCadenceGTResimTarget>& Targets, const AActor* Of)
+			{
+				return Targets.FindByPredicate([Of](const FCadenceGTResimTarget& Target) { return Target.Object.Get() == Of; });
+			};
+			const FVector Moved = Location + FVector(0.0, 0.0, 500.0);
+			const FCadenceStateCacheCounters Before = StateCache->GetCounters();
+			Corrections.Reset();
+			TestTrue(TEXT("The replicated transform of the later frame is claimed"), StateCache->TryConsumeAuthoritativeState(Actor, TransformServer, Moved, FQuat::Identity, nullptr, nullptr, nullptr, nullptr));
+			if (!TestTrue(TEXT("It is reported as left to the payload, once"), Corrections.Num() == 1 && Corrections[0].Dropped == ECadenceDroppedArrival::LeftToPayload && Corrections[0].ServerFrame == TransformServer)
+				|| !TestFalse(TEXT("Its capture holds no server state of the object while it waits"), IsAuthoritativeAt(TransformFrame))
+				|| !TestTrue(TEXT("Nothing was compared while it waits"), StateCache->GetCounters().NumCompares == Before.NumCompares))
+			{
+				return;
+			}
+			FCadenceBodyState Waiting;
+			const bool bReadWaiting = StateCache->ReadCachedState(Actor, TransformFrame, Waiting);
+			TestTrue(FString::Printf(TEXT("Its capture still holds the prediction (up %.1f, predicted at %.1f)"), Waiting.X.Z, Location.Z), bReadWaiting && FMath::IsNearlyEqual(Waiting.X.Z, Location.Z, 0.1));
+			TArray<FCadenceGTResimTarget> Queued;
+			StateCache->TakePendingGTResims(Queued);
+			if (!TestNull(TEXT("It queues no resim while the payload stream is short of its frame"), ResimOf(Queued, Actor)))
+			{
+				return;
+			}
+			/** The stream goes past its stamp: the transform lands in the capture that payload lands in, its own or the next. */
+			uint64 PastLocal = 0;
+			if (!TestTrue(TEXT("The stamp just past the transform's maps to a client frame"), StateCache->MapServerFrameToLocal(TransformServer + 1, PastLocal)))
+			{
+				return;
+			}
+			const uint64 LandingFrame = FMath::Max(TransformFrame, StateCache->SnapToCaptureFrame(PastLocal));
+			Corrections.Reset();
+			StateCache->NotePayloadServerFrame(TransformServer + 1);
+			StateCache->TakePendingGTResims(Queued);
+			const FCadenceGTResimTarget* Resim = ResimOf(Queued, Actor);
+			CADENCE_TEST_NOT_NULL(TEXT("The stream going past its stamp queues the transform's resim"), Resim);
+			TestEqual(TEXT("The resim starts at the capture the transform landed in"), Resim->LocalFrame, LandingFrame);
+			TestTrue(TEXT("That capture holds the server state now"), IsAuthoritativeAt(LandingFrame));
+			TestTrue(TEXT("One correction report for the one server state"), Corrections.Num() == 1 && Corrections[0].Dropped == ECadenceDroppedArrival::None && Corrections[0].ServerFrame == TransformServer && Corrections[0].LocalFrame == LandingFrame);
+			TestTrue(TEXT("One compare for the one server state"), StateCache->GetCounters().NumCompares == Before.NumCompares + 1);
+		});
+
+		It("transform written after its frame's pass lands with the next payload", [this]()
+		{
+			/** A write an input handler makes after a frame's <predicts> pass replicates under that frame's stamp, while its vars and the payload's copy of it travel with the next pass. Kept aside, the transform is not released by the payload of its own stamp, the pass before its write. The next payload's copy lands with the vars, and the kept one is behind it. */
+			const FVector Location(100.0, 300.0, 50.0);
+			AActor* Actor = nullptr;
+			int32 PayloadServer = 0;
+			uint64 TransformLocal = 0;
+			uint64 CopyLocal = 0;
+			int32 TransformServer = 0;
+			int32 CopyServer = 0;
+			if (!SetUpPayloadStream(Location, Actor, PayloadServer)
+				|| !TestTrue(TEXT("A stamped client frame 7 frames back, for the transform"), FindStampedFrame(7, TransformLocal, TransformServer))
+				|| !TestTrue(TEXT("A stamped client frame 4 frames back, for the next pass"), FindStampedFrame(4, CopyLocal, CopyServer)))
+			{
+				return;
+			}
+			const uint64 TransformFrame = StateCache->SnapToCaptureFrame(TransformLocal);
+			const uint64 CopyFrame = StateCache->SnapToCaptureFrame(CopyLocal);
+			if (!TestTrue(FString::Printf(TEXT("The three server frames come in order (%d, %d, %d) and the transform's capture %llu is before the next pass's %llu"), PayloadServer, TransformServer, CopyServer,
+				static_cast<unsigned long long>(TransformFrame), static_cast<unsigned long long>(CopyFrame)), PayloadServer < TransformServer && TransformServer < CopyServer && TransformFrame < CopyFrame))
+			{
+				return;
+			}
+			const auto IsAuthoritativeAt = [this, Actor](uint64 Frame)
+			{
+				TArray<UObject*> Authoritative;
+				StateCache->GetAuthoritativeObjectsAtFrame(Frame, Authoritative);
+				return Authoritative.Contains(Actor);
+			};
+			const auto ResimOf = [](const TArray<FCadenceGTResimTarget>& Targets, const AActor* Of)
+			{
+				return Targets.FindByPredicate([Of](const FCadenceGTResimTarget& Target) { return Target.Object.Get() == Of; });
+			};
+			const FVector Moved = Location + FVector(0.0, 0.0, 500.0);
+			StateCache->TryConsumeAuthoritativeState(Actor, TransformServer, Moved, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			/** The payload of the transform's own stamp: the pass before its write. */
+			StateCache->NotePayloadServerFrame(TransformServer);
+			TArray<FCadenceGTResimTarget> Queued;
+			StateCache->TakePendingGTResims(Queued);
+			if (!TestNull(TEXT("The payload of its own stamp does not queue the transform's resim"), ResimOf(Queued, Actor))
+				|| !TestFalse(TEXT("Its capture holds no server state of the object"), IsAuthoritativeAt(TransformFrame)))
+			{
+				return;
+			}
+			/** The next pass: the payload's copy of the write, where its vars land. */
+			Corrections.Reset();
+			StateCache->TryConsumeAuthoritativeState(Actor, CopyServer, Moved, FQuat::Identity, nullptr, nullptr, nullptr, nullptr, IReplicatedMovementHandler::EChannel::Payload);
+			StateCache->TakePendingGTResims(Queued);
+			const FCadenceGTResimTarget* Resim = ResimOf(Queued, Actor);
+			CADENCE_TEST_NOT_NULL(TEXT("The payload's copy queues the resim"), Resim);
+			TestEqual(TEXT("The resim starts at the capture the copy landed in"), Resim->LocalFrame, CopyFrame);
+			TestTrue(TEXT("The kept transform is dropped as behind the copy"), Corrections.ContainsByPredicate([TransformServer](const FCadenceCorrectionReport& Correction) { return Correction.ServerFrame == TransformServer && Correction.Dropped == ECadenceDroppedArrival::Older; }));
+			TestFalse(TEXT("The transform's own capture never held it"), IsAuthoritativeAt(TransformFrame));
+			FCadenceBodyState Landed;
+			const bool bRead = StateCache->ReadCachedState(Actor, CopyFrame, Landed);
+			TestTrue(FString::Printf(TEXT("The copy's capture holds the write (up %.1f, moved to %.1f)"), Landed.X.Z, Moved.Z), bRead && FMath::IsNearlyEqual(Landed.X.Z, Moved.Z, 0.1));
+		});
+
+		It("payload copy under the same stamp lands and the kept transform is a repeat", [this]()
+		{
+			/** A tick handler's write replicates under the stamp its payload carries, the payload a packet later. The transform kept aside does not count as received, so the payload's copy lands with the vars; once a payload is past the stamp the kept one is a repeat of what its capture holds. */
+			const FVector Location(100.0, 300.0, 50.0);
+			AActor* Actor = nullptr;
+			int32 PayloadServer = 0;
+			uint64 TransformLocal = 0;
+			int32 TransformServer = 0;
+			if (!SetUpPayloadStream(Location, Actor, PayloadServer)
+				|| !TestTrue(TEXT("A stamped client frame 4 frames back, for the transform"), FindStampedFrame(4, TransformLocal, TransformServer))
+				|| !TestTrue(FString::Printf(TEXT("The transform's server frame %d is past the payload stream's %d"), TransformServer, PayloadServer), PayloadServer < TransformServer))
+			{
+				return;
+			}
+			const uint64 TransformFrame = StateCache->SnapToCaptureFrame(TransformLocal);
+			const FVector Moved = Location + FVector(0.0, 0.0, 500.0);
+			StateCache->TryConsumeAuthoritativeState(Actor, TransformServer, Moved, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			Corrections.Reset();
+			TestTrue(TEXT("The payload's copy of the same stamp is claimed"), StateCache->TryConsumeAuthoritativeState(Actor, TransformServer, Moved, FQuat::Identity, nullptr, nullptr, nullptr, nullptr, IReplicatedMovementHandler::EChannel::Payload));
+			if (!TestTrue(TEXT("The copy lands in the transform's capture"), Corrections.Num() == 1 && Corrections[0].Dropped == ECadenceDroppedArrival::None && Corrections[0].ServerFrame == TransformServer && Corrections[0].LocalFrame == TransformFrame))
+			{
+				return;
+			}
+			TArray<FCadenceGTResimTarget> Queued;
+			StateCache->TakePendingGTResims(Queued);
+			TestTrue(TEXT("The copy queues the resim, at its capture"), Queued.ContainsByPredicate([Actor, TransformFrame](const FCadenceGTResimTarget& Target) { return Target.Object.Get() == Actor && Target.LocalFrame == TransformFrame; }));
+			/** A payload past the stamp ends the kept transform's wait. */
+			const uint64 ComparesBefore = StateCache->GetCounters().NumCompares;
+			Corrections.Reset();
+			StateCache->NotePayloadServerFrame(TransformServer + 1);
+			StateCache->TakePendingGTResims(Queued);
+			TestTrue(TEXT("The kept transform is a repeat of what its capture holds"), Corrections.Num() == 1 && Corrections[0].Dropped == ECadenceDroppedArrival::Repeat && Corrections[0].ServerFrame == TransformServer);
+			TestTrue(TEXT("It is not compared a second time"), StateCache->GetCounters().NumCompares == ComparesBefore);
+			TestFalse(TEXT("It queues no second resim"), Queued.ContainsByPredicate([Actor](const FCadenceGTResimTarget& Target) { return Target.Object.Get() == Actor; }));
+		});
+
+		It("kept transform that differs from the payload copy of its stamp lands with the next payload", [this]()
+		{
+			/** The payload's copy under a stamp is the object's state at that frame's <predicts> pass; replication's is the frame's last state, a write after the pass included. Where the two differ, the copy stays in the capture of its pass and replication's state lands with the payload past its stamp, where the vars of that later write land. */
+			const FVector Location(100.0, 300.0, 50.0);
+			AActor* Actor = nullptr;
+			int32 PayloadServer = 0;
+			uint64 TransformLocal = 0;
+			uint64 LaterLocal = 0;
+			int32 TransformServer = 0;
+			int32 LaterServer = 0;
+			if (!SetUpPayloadStream(Location, Actor, PayloadServer)
+				|| !TestTrue(TEXT("A stamped client frame 7 frames back, for the transform"), FindStampedFrame(7, TransformLocal, TransformServer))
+				|| !TestTrue(TEXT("A stamped client frame 3 frames back, for the later payload"), FindStampedFrame(3, LaterLocal, LaterServer)))
+			{
+				return;
+			}
+			const uint64 TransformFrame = StateCache->SnapToCaptureFrame(TransformLocal);
+			const uint64 LaterFrame = StateCache->SnapToCaptureFrame(LaterLocal);
+			if (!TestTrue(FString::Printf(TEXT("The three server frames come in order (%d, %d, %d) and the transform's capture %llu is before the later payload's %llu"), PayloadServer, TransformServer, LaterServer,
+				static_cast<unsigned long long>(TransformFrame), static_cast<unsigned long long>(LaterFrame)), PayloadServer < TransformServer && TransformServer < LaterServer && TransformFrame < LaterFrame))
+			{
+				return;
+			}
+			const FVector AfterThePass = Location + FVector(0.0, 0.0, 500.0);
+			const FVector AtThePass = Location + FVector(0.0, 0.0, 900.0);
+			StateCache->TryConsumeAuthoritativeState(Actor, TransformServer, AfterThePass, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			StateCache->TryConsumeAuthoritativeState(Actor, TransformServer, AtThePass, FQuat::Identity, nullptr, nullptr, nullptr, nullptr, IReplicatedMovementHandler::EChannel::Payload);
+			StateCache->NotePayloadServerFrame(LaterServer);
+			TArray<FCadenceGTResimTarget> Queued;
+			StateCache->TakePendingGTResims(Queued);
+			FCadenceBodyState AtOwn;
+			FCadenceBodyState AtLater;
+			const bool bReadOwn = StateCache->ReadCachedState(Actor, TransformFrame, AtOwn);
+			const bool bReadLater = StateCache->ReadCachedState(Actor, LaterFrame, AtLater);
+			TestTrue(FString::Printf(TEXT("The capture of its pass keeps the payload's copy (up %.1f, the copy at %.1f)"), AtOwn.X.Z, AtThePass.Z), bReadOwn && FMath::IsNearlyEqual(AtOwn.X.Z, AtThePass.Z, 0.1));
+			TestTrue(FString::Printf(TEXT("The later payload's capture holds replication's state (up %.1f, replication's at %.1f)"), AtLater.X.Z, AfterThePass.Z), bReadLater && FMath::IsNearlyEqual(AtLater.X.Z, AfterThePass.Z, 0.1));
+			TestTrue(TEXT("A resim of the object is queued"), Queued.ContainsByPredicate([Actor](const FCadenceGTResimTarget& Target) { return Target.Object.Get() == Actor; }));
+		});
+
+		It("several transforms of one object ahead of the stream start no resim", [this]()
+		{
+			/** A handler moves an object every tick and replication runs three frames ahead of the payload stream: no replicated transform queues a resim or lands another early, and each is resolved by the payload's copy of its own write. */
+			const FVector Location(100.0, 300.0, 50.0);
+			AActor* Actor = nullptr;
+			int32 PayloadServer = 0;
+			uint64 Locals[3] = { 0, 0, 0 };
+			int32 Servers[3] = { 0, 0, 0 };
+			if (!SetUpPayloadStream(Location, Actor, PayloadServer)
+				|| !TestTrue(TEXT("A stamped client frame 7 frames back, for the first transform"), FindStampedFrame(7, Locals[0], Servers[0]))
+				|| !TestTrue(TEXT("A stamped client frame 5 frames back, for the second transform"), FindStampedFrame(5, Locals[1], Servers[1]))
+				|| !TestTrue(TEXT("A stamped client frame 3 frames back, for the third transform"), FindStampedFrame(3, Locals[2], Servers[2])))
+			{
+				return;
+			}
+			const uint64 Frames[3] = { StateCache->SnapToCaptureFrame(Locals[0]), StateCache->SnapToCaptureFrame(Locals[1]), StateCache->SnapToCaptureFrame(Locals[2]) };
+			if (!TestTrue(FString::Printf(TEXT("The four server frames come in order (%d, %d, %d, %d) and so do the three captures (%llu, %llu, %llu)"), PayloadServer, Servers[0], Servers[1], Servers[2],
+				static_cast<unsigned long long>(Frames[0]), static_cast<unsigned long long>(Frames[1]), static_cast<unsigned long long>(Frames[2])),
+				PayloadServer < Servers[0] && Servers[0] < Servers[1] && Servers[1] < Servers[2] && Frames[0] < Frames[1] && Frames[1] < Frames[2]))
+			{
+				return;
+			}
+			const auto IsAuthoritativeAt = [this, Actor](uint64 Frame)
+			{
+				TArray<UObject*> Authoritative;
+				StateCache->GetAuthoritativeObjectsAtFrame(Frame, Authoritative);
+				return Authoritative.Contains(Actor);
+			};
+			const auto ResimOf = [](const TArray<FCadenceGTResimTarget>& Targets, const AActor* Of)
+			{
+				return Targets.FindByPredicate([Of](const FCadenceGTResimTarget& Target) { return Target.Object.Get() == Of; });
+			};
+			const FVector Moves[3] = { Location + FVector(0.0, 0.0, 300.0), Location + FVector(0.0, 0.0, 600.0), Location + FVector(0.0, 0.0, 900.0) };
+			const uint64 ComparesBefore = StateCache->GetCounters().NumCompares;
+			TArray<FCadenceGTResimTarget> Queued;
+			/** The three replicated transforms, each arriving while the ones before it still wait. */
+			for (int32 Index = 0; Index < 3; ++Index)
+			{
+				TestTrue(FString::Printf(TEXT("Replicated transform %d is claimed"), Index + 1), StateCache->TryConsumeAuthoritativeState(Actor, Servers[Index], Moves[Index], FQuat::Identity, nullptr, nullptr, nullptr, nullptr));
+				StateCache->TakePendingGTResims(Queued);
+				if (!TestNull(FString::Printf(TEXT("Replicated transform %d queues no resim, and lands none of those before it"), Index + 1), ResimOf(Queued, Actor))
+					|| !TestFalse(FString::Printf(TEXT("No capture holds a server state of the object after replicated transform %d"), Index + 1), IsAuthoritativeAt(Frames[0]) || IsAuthoritativeAt(Frames[1]) || IsAuthoritativeAt(Frames[2])))
+				{
+					return;
+				}
+			}
+			/** The payloads follow, one write each: each copy lands in its own capture and queues the resim there, and the replicated transform before it is a repeat. */
+			for (int32 Index = 0; Index < 3; ++Index)
+			{
+				Corrections.Reset();
+				StateCache->TryConsumeAuthoritativeState(Actor, Servers[Index], Moves[Index], FQuat::Identity, nullptr, nullptr, nullptr, nullptr, IReplicatedMovementHandler::EChannel::Payload);
+				StateCache->TakePendingGTResims(Queued);
+				const FCadenceGTResimTarget* Resim = ResimOf(Queued, Actor);
+				if (!TestNotNull(FString::Printf(TEXT("Payload copy %d queues a resim"), Index + 1), Resim))
+				{
+					return;
+				}
+				TestEqual(FString::Printf(TEXT("The resim of payload copy %d starts at its own capture, not at an earlier transform's"), Index + 1), Resim->LocalFrame, Frames[Index]);
+				TestTrue(FString::Printf(TEXT("Payload copy %d lands in its own capture"), Index + 1), IsAuthoritativeAt(Frames[Index]));
+				TestFalse(FString::Printf(TEXT("No later capture holds a server state after payload copy %d"), Index + 1), (Index < 1 && IsAuthoritativeAt(Frames[1])) || (Index < 2 && IsAuthoritativeAt(Frames[2])));
+				const int32 ResolvedServer = (Index > 0) ? Servers[Index - 1] : INDEX_NONE;
+				TestTrue(FString::Printf(TEXT("The replicated transform before payload copy %d is a repeat of what its capture holds"), Index + 1),
+					Index == 0 || Corrections.ContainsByPredicate([ResolvedServer](const FCadenceCorrectionReport& Correction) { return Correction.ServerFrame == ResolvedServer && Correction.Dropped == ECadenceDroppedArrival::Repeat; }));
+			}
+			/** A payload past the last stamp resolves the last replicated transform the same way. */
+			StateCache->NotePayloadServerFrame(Servers[2] + 1);
+			StateCache->TakePendingGTResims(Queued);
+			TestNull(TEXT("The last replicated transform queues no resim either"), ResimOf(Queued, Actor));
+			TestTrue(TEXT("Three compares for the three server states, the payload copies'"), StateCache->GetCounters().NumCompares == ComparesBefore + 3);
+		});
+
+		for (const UE::Cadence::Tests::Private::ReportsSpec::EPayloadStream Stream : { UE::Cadence::Tests::Private::ReportsSpec::EPayloadStream::Never, UE::Cadence::Tests::Private::ReportsSpec::EPayloadStream::NotForObject })
+		{
+			const bool bNoPayloadAtAll = Stream == UE::Cadence::Tests::Private::ReportsSpec::EPayloadStream::Never;
+			It(bNoPayloadAtAll ? TEXT("transform lands on arrival when no payload is ever sent") : TEXT("transform lands on arrival when payloads never carry the object's transform"), [this, Stream]()
+			{
+				/** With no payload copy to wait for, a replicated transform of a predicted object lands when it arrives and queues its resim at once: nothing is kept. */
+				const FVector Location(100.0, 300.0, 50.0);
+				AActor* Actor = nullptr;
+				int32 PayloadServer = 0;
+				uint64 TransformLocal = 0;
+				int32 TransformServer = 0;
+				if (!SetUpPayloadStream(Location, Actor, PayloadServer, nullptr, Stream)
+					|| !TestTrue(TEXT("A stamped client frame 4 frames back, for the transform"), FindStampedFrame(4, TransformLocal, TransformServer))
+					|| !TestTrue(FString::Printf(TEXT("The transform's server frame %d is past the stamp 8 frames back, %d"), TransformServer, PayloadServer), PayloadServer < TransformServer))
+				{
+					return;
+				}
+				const uint64 TransformFrame = StateCache->SnapToCaptureFrame(TransformLocal);
+				const FVector Moved = Location + FVector(0.0, 0.0, 500.0);
+				const uint64 AwaitingBefore = StateCache->GetCounters().NumReplicationAwaitingPayload;
+				const UWorld* ClientWorld = Fixture.ClientContext.World;
+				Corrections.Reset();
+				Resims.Reset();
+				TestTrue(TEXT("The replicated transform is claimed"), StateCache->TryConsumeAuthoritativeState(Actor, TransformServer, Moved, FQuat::Identity, nullptr, nullptr, nullptr, nullptr));
+				TestTrue(TEXT("It lands in its own capture when it arrives"), Corrections.Num() == 1 && Corrections[0].Dropped == ECadenceDroppedArrival::None && Corrections[0].ServerFrame == TransformServer && Corrections[0].LocalFrame == TransformFrame);
+				TestTrue(TEXT("Nothing waits for a payload"), StateCache->GetCounters().NumReplicationAwaitingPayload == AwaitingBefore);
+				/** The resim it queued is the driver's to take: the next tick runs it. */
+				Fixture.Tick(1);
+				TestTrue(TEXT("Its resim ran in the next tick"), Resims.ContainsByPredicate([ClientWorld](const FCadenceResimReport& Report) { return Report.World == ClientWorld && !Report.bSkipped; }));
+				TestTrue(FString::Printf(TEXT("The object took the transform (up %.1f, the transform at %.1f)"), Actor->GetActorLocation().Z, Moved.Z), FMath::IsNearlyEqual(Actor->GetActorLocation().Z, Moved.Z, 1.0));
+			});
+		}
+
+		It("move outside a handler lands with the first payload past its stamp", [this]()
+		{
+			/** The object's transform came by payload before, and these two writes are carried by none: each lands with the first payload past its stamp and is judged there, so the one that matches the prediction replays nothing and the one that differs moves the object. */
+			const FVector Location(100.0, 300.0, 50.0);
+			AActor* Actor = nullptr;
+			int32 PayloadServer = 0;
+			uint64 Locals[4] = { 0, 0, 0, 0 };
+			int32 Servers[4] = { 0, 0, 0, 0 };
+			if (!SetUpPayloadStream(Location, Actor, PayloadServer)
+				|| !TestTrue(TEXT("A stamped client frame 7 frames back, for the write that matches"), FindStampedFrame(7, Locals[0], Servers[0]))
+				|| !TestTrue(TEXT("A stamped client frame 6 frames back, for the payload past it"), FindStampedFrame(6, Locals[1], Servers[1]))
+				|| !TestTrue(TEXT("A stamped client frame 4 frames back, for the write that differs"), FindStampedFrame(4, Locals[2], Servers[2]))
+				|| !TestTrue(TEXT("A stamped client frame 3 frames back, for the payload past it"), FindStampedFrame(3, Locals[3], Servers[3]))
+				|| !TestTrue(FString::Printf(TEXT("The five server frames come in order (%d, %d, %d, %d, %d)"), PayloadServer, Servers[0], Servers[1], Servers[2], Servers[3]),
+					PayloadServer < Servers[0] && Servers[0] < Servers[1] && Servers[1] < Servers[2] && Servers[2] < Servers[3]))
+			{
+				return;
+			}
+			const UWorld* ClientWorld = Fixture.ClientContext.World;
+			const auto ResimOf = [](const TArray<FCadenceGTResimTarget>& Targets, const AActor* Of)
+			{
+				return Targets.FindByPredicate([Of](const FCadenceGTResimTarget& Target) { return Target.Object.Get() == Of; });
+			};
+			TArray<FCadenceGTResimTarget> Queued;
+			/** The write that matches the prediction: not released by the payload of its own stamp, landed by the one past it, and the pass it queues is skipped. */
+			StateCache->TryConsumeAuthoritativeState(Actor, Servers[0], Location, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			StateCache->NotePayloadServerFrame(Servers[0]);
+			StateCache->TakePendingGTResims(Queued);
+			if (!TestNull(TEXT("The payload of its own stamp does not queue the matching write"), ResimOf(Queued, Actor)))
+			{
+				return;
+			}
+			Corrections.Reset();
+			Resims.Reset();
+			StateCache->NotePayloadServerFrame(Servers[1]);
+			Fixture.Tick(2);
+			TestTrue(TEXT("The matching write landed with the payload past its stamp"), Corrections.ContainsByPredicate([Actor, MatchingServer = Servers[0]](const FCadenceCorrectionReport& Correction) { return Correction.Object == Actor && Correction.ServerFrame == MatchingServer && Correction.Dropped == ECadenceDroppedArrival::None; }));
+			TestFalse(TEXT("No resim of the client replayed for a write that matches the prediction"), Resims.ContainsByPredicate([ClientWorld](const FCadenceResimReport& Report) { return Report.World == ClientWorld && !Report.bSkipped; }));
+			TestTrue(FString::Printf(TEXT("The object stayed where it was predicted (up %.1f, predicted at %.1f)"), Actor->GetActorLocation().Z, Location.Z), FMath::IsNearlyEqual(Actor->GetActorLocation().Z, Location.Z, 1.0));
+			/** The write that differs: the same wait, then a resim that replays and puts the object on it. */
+			const FVector Moved = Location + FVector(0.0, 0.0, 500.0);
+			StateCache->TryConsumeAuthoritativeState(Actor, Servers[2], Moved, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			StateCache->NotePayloadServerFrame(Servers[2]);
+			StateCache->TakePendingGTResims(Queued);
+			if (!TestNull(TEXT("The payload of its own stamp does not queue the differing write"), ResimOf(Queued, Actor)))
+			{
+				return;
+			}
+			Resims.Reset();
+			StateCache->NotePayloadServerFrame(Servers[3]);
+			Fixture.Tick(2);
+			TestTrue(TEXT("A resim of the client replayed for the write that differs"), Resims.ContainsByPredicate([ClientWorld](const FCadenceResimReport& Report) { return Report.World == ClientWorld && !Report.bSkipped; }));
+			TestTrue(FString::Printf(TEXT("The object took the write that differs (up %.1f, the write at %.1f)"), Actor->GetActorLocation().Z, Moved.Z), FMath::IsNearlyEqual(Actor->GetActorLocation().Z, Moved.Z, 1.0));
+		});
+
+		It("transforms keep landing after the payload stream stops for good", [this]()
+		{
+			/** The payload stream ran and then stops, while the server keeps moving the object for 300 ticks: every replicated transform lands within twice the wait of its arrival, the object ends on the last one, and nothing is left waiting. */
+			Fixture.CVars.SetString(TEXT("cadence.VariableFrame.TransformWaitsForPayloadSeconds"), TEXT("0.25"));
+			const FVector Location(100.0, 300.0, 50.0);
+			AActor* Actor = nullptr;
+			int32 PayloadServer = 0;
+			if (!SetUpPayloadStream(Location, Actor, PayloadServer))
+			{
+				return;
+			}
+			const UWorld* ClientWorld = Fixture.ClientContext.World;
+			/** Each transform sent, with the real time it was sent at. */
+			TArray<TPair<int32, double>> Sent;
+			int32 NewestLanded = INDEX_NONE;
+			double WorstLandingLagSeconds = 0.0;
+			/** The transforms sent that no landing has reached or passed yet: the ones that wait. */
+			int32 NumWaiting = 0;
+			int32 MaxNumWaiting = 0;
+			FVector LastSent = Location;
+			const auto NoteLandings = [this, Actor, ClientWorld, &Sent, &NewestLanded, &WorstLandingLagSeconds, &NumWaiting, &MaxNumWaiting]()
+			{
+				for (const FCadenceCorrectionReport& Correction : Corrections)
+				{
+					if (Correction.Object == Actor && Correction.Dropped == ECadenceDroppedArrival::None && !Correction.bTimeoutCorrected && Correction.ServerFrame > NewestLanded)
+					{
+						NewestLanded = Correction.ServerFrame;
+					}
+				}
+				Corrections.Reset();
+				/** The oldest transform newer than the newest landed is the one that has waited longest. */
+				NumWaiting = 0;
+				for (const TPair<int32, double>& Entry : Sent)
+				{
+					if (Entry.Key > NewestLanded)
+					{
+						WorstLandingLagSeconds = (NumWaiting == 0) ? FMath::Max(WorstLandingLagSeconds, ClientWorld->GetRealTimeSeconds() - Entry.Value) : WorstLandingLagSeconds;
+						++NumWaiting;
+					}
+				}
+				MaxNumWaiting = FMath::Max(MaxNumWaiting, NumWaiting);
+			};
+			Corrections.Reset();
+			constexpr int32 NumMovingTicks = 300;
+			for (int32 Tick = 0; Tick < NumMovingTicks; ++Tick)
+			{
+				uint64 NewestLocal = 0;
+				int32 NewestServer = 0;
+				if (FindStampedFrame(3, NewestLocal, NewestServer) && NewestServer > PayloadServer && (Sent.IsEmpty() || NewestServer > Sent.Last().Key))
+				{
+					LastSent = Location + FVector(0.0, 0.0, 2.0 * (Sent.Num() + 1));
+					StateCache->TryConsumeAuthoritativeState(Actor, NewestServer, LastSent, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+					Sent.Emplace(NewestServer, ClientWorld->GetRealTimeSeconds());
+				}
+				Fixture.Tick(1);
+				NoteLandings();
+			}
+			/** The server stops moving it: the last transforms land within the wait. */
+			const double DrainUntil = ClientWorld->GetRealTimeSeconds() + 1.0;
+			for (int32 Step = 0; ClientWorld->GetRealTimeSeconds() < DrainUntil && Step < 1200; ++Step)
+			{
+				Fixture.Tick(1);
+				NoteLandings();
+			}
+			if (!TestTrue(FString::Printf(TEXT("The server moved the object in at least 100 of the %d ticks (%d transforms sent)"), NumMovingTicks, Sent.Num()), Sent.Num() >= 100))
+			{
+				return;
+			}
+			TestTrue(FString::Printf(TEXT("No transform waited longer than twice the wait of 0.25 s, and a frame, to be passed by a landing (worst %.2f s)"), WorstLandingLagSeconds), WorstLandingLagSeconds < 0.6);
+			TestEqual(TEXT("The newest transform landed is the last one sent"), NewestLanded, Sent.Last().Key);
+			AddInfo(FString::Printf(TEXT("CADENCEWAITING|sent=%d|maxWaiting=%d|waitingAtEnd=%d|worstLandingLagSeconds=%.3f"), Sent.Num(), MaxNumWaiting, NumWaiting, WorstLandingLagSeconds));
+			TestTrue(FString::Printf(TEXT("The transforms waiting at once stay bounded by the wait (%d at most) and none waits at the end (%d)"), MaxNumWaiting, NumWaiting), MaxNumWaiting <= 64 && NumWaiting == 0);
+			TestTrue(FString::Printf(TEXT("The object ended on the last transform (up %.1f, the last at %.1f)"), Actor->GetActorLocation().Z, LastSent.Z), FMath::IsNearlyEqual(Actor->GetActorLocation().Z, LastSent.Z, 1.0));
+			/** A payload past every stamp would release whatever still waited: nothing does. */
+			StateCache->NotePayloadServerFrame(Sent.Last().Key + 100000);
+			TArray<FCadenceGTResimTarget> Queued;
+			StateCache->TakePendingGTResims(Queued);
+			Fixture.Tick(2);
+			NoteLandings();
+			TestFalse(TEXT("Nothing was left waiting for a payload"), Queued.ContainsByPredicate([Actor](const FCadenceGTResimTarget& Target) { return Target.Object.Get() == Actor; }));
+		});
+
+		It("second write under one stamp is the one that lands", [this]()
+		{
+			/** Two writes of one server frame reach the client as two replicated transforms under one stamp, both ahead of the payload stream. The stream then passes their frame in a later capture: the later arrival is the frame's last state, and the object ends on it. */
+			const FVector Location(100.0, 300.0, 50.0);
+			AActor* Actor = nullptr;
+			int32 PayloadServer = 0;
+			uint64 TransformLocal = 0;
+			uint64 LaterLocal = 0;
+			int32 TransformServer = 0;
+			int32 LaterServer = 0;
+			if (!SetUpPayloadStream(Location, Actor, PayloadServer)
+				|| !TestTrue(TEXT("A stamped client frame 7 frames back, for the two transforms"), FindStampedFrame(7, TransformLocal, TransformServer))
+				|| !TestTrue(TEXT("A stamped client frame 3 frames back, for the later payload"), FindStampedFrame(3, LaterLocal, LaterServer)))
+			{
+				return;
+			}
+			const uint64 TransformFrame = StateCache->SnapToCaptureFrame(TransformLocal);
+			const uint64 LaterFrame = StateCache->SnapToCaptureFrame(LaterLocal);
+			if (!TestTrue(FString::Printf(TEXT("The three server frames come in order (%d, %d, %d) and the transforms' capture %llu is before the later payload's %llu"), PayloadServer, TransformServer, LaterServer,
+				static_cast<unsigned long long>(TransformFrame), static_cast<unsigned long long>(LaterFrame)), PayloadServer < TransformServer && TransformServer < LaterServer && TransformFrame < LaterFrame))
+			{
+				return;
+			}
+			const FVector First = Location + FVector(0.0, 0.0, 500.0);
+			const FVector Second = Location + FVector(0.0, 0.0, 900.0);
+			StateCache->TryConsumeAuthoritativeState(Actor, TransformServer, First, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			StateCache->TryConsumeAuthoritativeState(Actor, TransformServer, Second, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			StateCache->NotePayloadServerFrame(LaterServer);
+			TArray<FCadenceGTResimTarget> Queued;
+			StateCache->TakePendingGTResims(Queued);
+			TestTrue(TEXT("The stream going past the stamp queued the object's resim"), Queued.ContainsByPredicate([Actor](const FCadenceGTResimTarget& Target) { return Target.Object.Get() == Actor; }));
+			FCadenceBodyState Landed;
+			const bool bRead = StateCache->ReadCachedState(Actor, LaterFrame, Landed);
+			TestTrue(FString::Printf(TEXT("The later payload's capture holds the second write (up %.1f, the first at %.1f, the second at %.1f)"), Landed.X.Z, First.Z, Second.Z), bRead && FMath::IsNearlyEqual(Landed.X.Z, Second.Z, 0.1));
+		});
+
+		It("newer write stands when a waiting transform goes to its source", [this]()
+		{
+			/** A replicated transform waits ahead of the payload stream. A newer write of the object is turned away to the stock path, which applies it. The source then goes: the waiting transform is behind what the object holds, so it is not applied over it. */
+			const FVector Location(100.0, 300.0, 50.0);
+			AActor* Actor = nullptr;
+			int32 PayloadServer = 0;
+			int32 SourceId = INDEX_NONE;
+			uint64 TransformLocal = 0;
+			uint64 NewerLocal = 0;
+			int32 TransformServer = 0;
+			int32 NewerServer = 0;
+			if (!SetUpPayloadStream(Location, Actor, PayloadServer, &SourceId)
+				|| !TestTrue(TEXT("A stamped client frame 6 frames back, for the waiting transform"), FindStampedFrame(6, TransformLocal, TransformServer))
+				|| !TestTrue(TEXT("A stamped client frame 3 frames back, for the newer write"), FindStampedFrame(3, NewerLocal, NewerServer))
+				|| !TestTrue(FString::Printf(TEXT("The three server frames come in order (%d, %d, %d)"), PayloadServer, TransformServer, NewerServer), PayloadServer < TransformServer && TransformServer < NewerServer))
+			{
+				return;
+			}
+			const FVector Moved = Location + FVector(0.0, 0.0, 500.0);
+			const FVector MovedAgain = Location + FVector(0.0, 0.0, 900.0);
+			const uint64 AwaitingBefore = StateCache->GetCounters().NumReplicationAwaitingPayload;
+			StateCache->TryConsumeAuthoritativeState(Actor, TransformServer, Moved, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			if (!TestTrue(TEXT("The replicated transform waits for the payload stream"), StateCache->GetCounters().NumReplicationAwaitingPayload == AwaitingBefore + 1))
+			{
+				return;
+			}
+			/** With state replication off the cache turns the newer write away, and the caller applies it as the stock path does. */
+			Fixture.CVars.SetInt(TEXT("cadence.StateReplication.Enable"), 0);
+			const bool bClaimed = StateCache->TryConsumeAuthoritativeState(Actor, NewerServer, MovedAgain, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			Fixture.CVars.SetInt(TEXT("cadence.StateReplication.Enable"), 1);
+			if (!TestFalse(TEXT("The newer write is turned away to the stock path"), bClaimed))
+			{
+				return;
+			}
+			Actor->SetActorLocation(MovedAgain);
+			StateCache->UnregisterSource(SourceId);
+			Fixture.Tick(1);
+			TestTrue(FString::Printf(TEXT("The object keeps the newer write when its source goes (up %.1f, the waiting transform at %.1f, the newer write at %.1f)"), Actor->GetActorLocation().Z, Moved.Z, MovedAgain.Z), FMath::IsNearlyEqual(Actor->GetActorLocation().Z, MovedAgain.Z, 1.0));
+		});
+
+		It("waiting transform goes to its source when another object's landing removes that source", [this]()
+		{
+			/** Two objects have a transform waiting and the payload stream passes both in one pass. A listener of the first landing removes the second object's source: that object still takes its transform, which was claimed when it arrived. */
+			const FVector FirstLocation(100.0, 300.0, 50.0);
+			const FVector SecondLocation(400.0, 300.0, 50.0);
+			AActor* FirstActor = nullptr;
+			AActor* SecondActor = nullptr;
+			int32 FirstPayloadServer = 0;
+			int32 SecondPayloadServer = 0;
+			int32 SecondSourceId = INDEX_NONE;
+			uint64 TransformLocal = 0;
+			int32 TransformServer = 0;
+			if (!SetUpPayloadStream(FirstLocation, FirstActor, FirstPayloadServer)
+				|| !SetUpPayloadStream(SecondLocation, SecondActor, SecondPayloadServer, &SecondSourceId)
+				|| !TestTrue(TEXT("Two objects"), FirstActor != SecondActor)
+				|| !TestTrue(TEXT("A stamped client frame 3 frames back, for the transforms"), FindStampedFrame(3, TransformLocal, TransformServer))
+				|| !TestTrue(FString::Printf(TEXT("The transforms' server frame %d is past both payload streams (%d, %d)"), TransformServer, FirstPayloadServer, SecondPayloadServer), FirstPayloadServer < TransformServer && SecondPayloadServer < TransformServer))
+			{
+				return;
+			}
+			const FVector FirstMoved = FirstLocation + FVector(0.0, 0.0, 500.0);
+			const FVector SecondMoved = SecondLocation + FVector(0.0, 0.0, 700.0);
+			const uint64 AwaitingBefore = StateCache->GetCounters().NumReplicationAwaitingPayload;
+			StateCache->TryConsumeAuthoritativeState(FirstActor, TransformServer, FirstMoved, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			StateCache->TryConsumeAuthoritativeState(SecondActor, TransformServer, SecondMoved, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			if (!TestTrue(TEXT("Both replicated transforms wait for the payload stream"), StateCache->GetCounters().NumReplicationAwaitingPayload == AwaitingBefore + 2))
+			{
+				return;
+			}
+			bool bRemoved = false;
+			const FDelegateHandle Handle = UE::Cadence::Reports::OnCorrection().AddLambda([this, FirstActor, SecondSourceId, &bRemoved](const FCadenceCorrectionReport& Report)
+			{
+				if (!bRemoved && Report.Object == FirstActor && Report.Dropped == ECadenceDroppedArrival::None)
+				{
+					bRemoved = true;
+					StateCache->UnregisterSource(SecondSourceId);
+				}
+			});
+			StateCache->NotePayloadServerFrame(TransformServer + 1);
+			TArray<FCadenceGTResimTarget> Queued;
+			StateCache->TakePendingGTResims(Queued);
+			UE::Cadence::Reports::OnCorrection().Remove(Handle);
+			TestTrue(TEXT("The first object's landing was reported and its listener removed the second object's source"), bRemoved);
+			TestTrue(FString::Printf(TEXT("The second object took its waiting transform (up %.1f, the transform at %.1f)"), SecondActor->GetActorLocation().Z, SecondMoved.Z), FMath::IsNearlyEqual(SecondActor->GetActorLocation().Z, SecondMoved.Z, 1.0));
+		});
+
+		It("earlier write under one stamp does not land over a later one that landed while it waited", [this]()
+		{
+			/** A transform waits; the stream passes its stamp; a second write under the same stamp arrives before the driver's pass and lands. The first one, out of its wait, leaves it alone. */
+			const FVector Location(100.0, 300.0, 50.0);
+			AActor* Actor = nullptr;
+			int32 PayloadServer = 0;
+			uint64 TransformLocal = 0;
+			int32 TransformServer = 0;
+			if (!SetUpPayloadStream(Location, Actor, PayloadServer)
+				|| !TestTrue(TEXT("A stamped client frame 5 frames back, for the two writes"), FindStampedFrame(5, TransformLocal, TransformServer))
+				|| !TestTrue(FString::Printf(TEXT("Their server frame %d is past the payload stream's %d"), TransformServer, PayloadServer), PayloadServer < TransformServer))
+			{
+				return;
+			}
+			const FVector First = Location + FVector(0.0, 0.0, 500.0);
+			const FVector Second = Location + FVector(0.0, 0.0, 900.0);
+			const uint64 AwaitingBefore = StateCache->GetCounters().NumReplicationAwaitingPayload;
+			StateCache->TryConsumeAuthoritativeState(Actor, TransformServer, First, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			if (!TestTrue(TEXT("The first write waits for the payload stream"), StateCache->GetCounters().NumReplicationAwaitingPayload == AwaitingBefore + 1))
+			{
+				return;
+			}
+			StateCache->NotePayloadServerFrame(TransformServer + 1);
+			StateCache->TryConsumeAuthoritativeState(Actor, TransformServer, Second, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			TestTrue(TEXT("The second write, behind the stream by now, does not wait"), StateCache->GetCounters().NumReplicationAwaitingPayload == AwaitingBefore + 1);
+			Fixture.Tick(4);
+			TestTrue(FString::Printf(TEXT("The object ends on the second write (up %.1f, the first at %.1f, the second at %.1f)"), Actor->GetActorLocation().Z, First.Z, Second.Z), FMath::IsNearlyEqual(Actor->GetActorLocation().Z, Second.Z, 1.0));
+		});
+
+		It("transform that waits when TransformResimsWithPayload goes to 0 lands and leaves a newer one standing", [this]()
+		{
+			/** The rule is switched off while a transform waits and a newer transform of the object arrives under the path before. The waiting one still lands when its wait runs out, and not over the newer one. */
+			const FVector Location(100.0, 300.0, 50.0);
+			AActor* Actor = nullptr;
+			int32 PayloadServer = 0;
+			uint64 TransformLocal = 0;
+			uint64 NewerLocal = 0;
+			int32 TransformServer = 0;
+			int32 NewerServer = 0;
+			if (!SetUpPayloadStream(Location, Actor, PayloadServer)
+				|| !TestTrue(TEXT("A stamped client frame 2 frames back, for the transform"), FindStampedFrame(2, TransformLocal, TransformServer))
+				|| !TestTrue(FString::Printf(TEXT("The transform's server frame %d is past the payload stream's %d"), TransformServer, PayloadServer), PayloadServer < TransformServer))
+			{
+				return;
+			}
+			const FVector Moved = Location + FVector(0.0, 0.0, 500.0);
+			const FVector MovedAgain = Location + FVector(0.0, 0.0, 900.0);
+			const uint64 AwaitingBefore = StateCache->GetCounters().NumReplicationAwaitingPayload;
+			StateCache->TryConsumeAuthoritativeState(Actor, TransformServer, Moved, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			if (!TestTrue(TEXT("The replicated transform waits for the payload stream"), StateCache->GetCounters().NumReplicationAwaitingPayload == AwaitingBefore + 1))
+			{
+				return;
+			}
+			Fixture.CVars.SetInt(TEXT("cadence.VariableFrame.TransformResimsWithPayload"), 0);
+			Fixture.Tick(2);
+			if (!TestTrue(TEXT("A stamped client frame for the newer transform"), FindStampedFrame(0, NewerLocal, NewerServer)) || !TestTrue(TEXT("It is newer than the waiting one"), NewerServer > TransformServer))
+			{
+				return;
+			}
+			StateCache->TryConsumeAuthoritativeState(Actor, NewerServer, MovedAgain, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			const UWorld* ClientWorld = Fixture.ClientContext.World;
+			const double Until = ClientWorld->GetRealTimeSeconds() + 1.5;
+			for (int32 Step = 0; ClientWorld->GetRealTimeSeconds() < Until && Step < 1200; ++Step)
+			{
+				Fixture.Tick(1);
+			}
+			TestTrue(FString::Printf(TEXT("The object ends on the newer transform (up %.1f, the waiting one at %.1f, the newer at %.1f)"), Actor->GetActorLocation().Z, Moved.Z, MovedAgain.Z), FMath::IsNearlyEqual(Actor->GetActorLocation().Z, MovedAgain.Z, 1.0));
+		});
+
+		It("waiting transform that lands past the object's request keeps that request from being skipped", [this]()
+		{
+			/** A payload copy that differs queues a request at its capture. A transform of a later frame waits, differs for real and lands past that request: the compare at the request's capture does not see it, so the request is marked. */
+			const FVector Location(100.0, 300.0, 50.0);
+			AActor* Actor = nullptr;
+			int32 PayloadServer = 0;
+			uint64 EarlierLocal = 0;
+			uint64 TransformLocal = 0;
+			int32 EarlierServer = 0;
+			int32 TransformServer = 0;
+			if (!SetUpPayloadStream(Location, Actor, PayloadServer)
+				|| !TestTrue(TEXT("A stamped client frame 7 frames back, for the payload copy"), FindStampedFrame(7, EarlierLocal, EarlierServer))
+				|| !TestTrue(TEXT("A stamped client frame 3 frames back, for the transform"), FindStampedFrame(3, TransformLocal, TransformServer))
+				|| !TestTrue(FString::Printf(TEXT("The three server frames come in order (%d, %d, %d)"), PayloadServer, EarlierServer, TransformServer), PayloadServer < EarlierServer && EarlierServer < TransformServer))
+			{
+				return;
+			}
+			const uint64 EarlierFrame = StateCache->SnapToCaptureFrame(EarlierLocal);
+			const uint64 TransformFrame = StateCache->SnapToCaptureFrame(TransformLocal);
+			if (!TestTrue(TEXT("The payload copy's capture is before the transform's"), EarlierFrame < TransformFrame))
+			{
+				return;
+			}
+			StateCache->TryConsumeAuthoritativeState(Actor, EarlierServer, Location + FVector(0.0, 0.0, 200.0), FQuat::Identity, nullptr, nullptr, nullptr, nullptr, IReplicatedMovementHandler::EChannel::Payload);
+			const uint64 AwaitingBefore = StateCache->GetCounters().NumReplicationAwaitingPayload;
+			StateCache->TryConsumeAuthoritativeState(Actor, TransformServer, Location + FVector(0.0, 0.0, 700.0), FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			if (!TestTrue(TEXT("The replicated transform waits for the payload stream"), StateCache->GetCounters().NumReplicationAwaitingPayload == AwaitingBefore + 1))
+			{
+				return;
+			}
+			StateCache->NotePayloadServerFrame(TransformServer + 1);
+			TArray<FCadenceGTResimTarget> Queued;
+			StateCache->TakePendingGTResims(Queued);
+			const FCadenceGTResimTarget* Request = Queued.FindByPredicate([Actor](const FCadenceGTResimTarget& Target) { return Target.Object.Get() == Actor; });
+			CADENCE_TEST_NOT_NULL(TEXT("The object has one request"), Request);
+			TestEqual(TEXT("It starts at the payload copy's capture"), Request->LocalFrame, EarlierFrame);
+			TestTrue(TEXT("It is marked as landing later too, so a match at its own capture does not skip it"), Request->bLandsLater);
+		});
+
+		It("timeout correction stays while a transform stamped after its capture waits, and gives way when that transform lands", [this]()
+		{
+			/** The timeout took a prediction back. A replicated transform for the object then waits for the payload stream: the object stays on the corrected state while it waits, not on the old prediction again, and takes the server's when the transform lands. */
+			Fixture.CVars.SetString(TEXT("cadence.VariableFrame.TransformWaitsForPayloadSeconds"), TEXT("0.5"));
+			const FVector Location(100.0, 300.0, 50.0);
+			AActor* Actor = nullptr;
+			int32 PayloadServer = 0;
+			uint64 TransformLocal = 0;
+			int32 TransformServer = 0;
+			const FVector OtherLocation(400.0, 300.0, 50.0);
+			AActor* OtherActor = nullptr;
+			int32 OtherPayloadServer = 0;
+			if (!SetUpPayloadStream(Location, Actor, PayloadServer) || !SetUpPayloadStream(OtherLocation, OtherActor, OtherPayloadServer))
+			{
+				return;
+			}
+			/** Heard a second time, with the same state: the timeout judges a source that cannot say what the server sends only once it was heard twice. */
+			Fixture.Tick(2);
+			uint64 AgainLocal = 0;
+			int32 AgainServer = 0;
+			if (!TestTrue(TEXT("A stamped client frame for the object's second state"), FindStampedFrame(0, AgainLocal, AgainServer)) || !TestTrue(TEXT("It is past the first"), AgainServer > PayloadServer))
+			{
+				return;
+			}
+			PayloadServer = AgainServer;
+			StateCache->TryConsumeAuthoritativeState(Actor, AgainServer, Location, FQuat::Identity, nullptr, nullptr, nullptr, nullptr, IReplicatedMovementHandler::EChannel::Payload);
+			Fixture.Tick(2);
+			const FVector Mispredicted = Location + FVector(0.0, 0.0, 900.0);
+			const FVector Moved = Location + FVector(0.0, 0.0, 500.0);
+			Actor->SetActorLocation(Mispredicted);
+			const UWorld* ClientWorld = Fixture.ClientContext.World;
+			Corrections.Reset();
+			auto TimeoutCorrected = [this, Actor]() { return Corrections.ContainsByPredicate([Actor](const FCadenceCorrectionReport& Correction) { return Correction.Object == Actor && Correction.bTimeoutCorrected; }); };
+			const double CorrectedUntil = ClientWorld->GetRealTimeSeconds() + 3.0;
+			for (int32 Step = 0; ClientWorld->GetRealTimeSeconds() < CorrectedUntil && !TimeoutCorrected() && Step < 2400; ++Step)
+			{
+				/** The server keeps speaking, of another object: it is known past the misprediction, so the silence about this one counts. */
+				uint64 HeardLocal = 0;
+				int32 HeardServer = 0;
+				if (FindStampedFrame(0, HeardLocal, HeardServer) && HeardServer > PayloadServer)
+				{
+					PayloadServer = HeardServer;
+					StateCache->TryConsumeAuthoritativeState(OtherActor, HeardServer, OtherLocation, FQuat::Identity, nullptr, nullptr, nullptr, nullptr, IReplicatedMovementHandler::EChannel::Payload);
+				}
+				Fixture.Tick(1);
+			}
+			Fixture.Tick(4);
+			if (!TestTrue(TEXT("The timeout took the unconfirmed prediction back within 3 s"), TimeoutCorrected())
+				|| !TestTrue(FString::Printf(TEXT("The object is back on the last real state (up %.1f, that state at %.1f)"), Actor->GetActorLocation().Z, Location.Z), FMath::IsNearlyEqual(Actor->GetActorLocation().Z, Location.Z, 1.0))
+				|| !TestTrue(TEXT("A stamped client frame for the transform"), FindStampedFrame(0, TransformLocal, TransformServer))
+				|| !TestTrue(FString::Printf(TEXT("The transform's server frame %d is past the payload stream's %d"), TransformServer, PayloadServer), PayloadServer < TransformServer))
+			{
+				return;
+			}
+			const uint64 AwaitingBefore = StateCache->GetCounters().NumReplicationAwaitingPayload;
+			const uint64 QueuedAfterWaitBefore = StateCache->GetCounters().NumReplicationQueuedAfterPayloadWait;
+			StateCache->TryConsumeAuthoritativeState(Actor, TransformServer, Moved, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			if (!TestTrue(TEXT("The replicated transform waits for the payload stream"), StateCache->GetCounters().NumReplicationAwaitingPayload == AwaitingBefore + 1))
+			{
+				return;
+			}
+			double FarthestWhileWaiting = 0.0;
+			for (int32 Step = 0; Step < 6 && StateCache->GetCounters().NumReplicationQueuedAfterPayloadWait == QueuedAfterWaitBefore; ++Step)
+			{
+				Fixture.Tick(1);
+				if (StateCache->GetCounters().NumReplicationQueuedAfterPayloadWait == QueuedAfterWaitBefore)
+				{
+					FarthestWhileWaiting = FMath::Max(FarthestWhileWaiting, FMath::Abs(Actor->GetActorLocation().Z - Location.Z));
+				}
+			}
+			TestTrue(FString::Printf(TEXT("While the transform waits the object stays on the corrected state (%.1f cm from it at the farthest, its old prediction %.1f cm away)"), FarthestWhileWaiting, Mispredicted.Z - Location.Z), FarthestWhileWaiting < 1.0);
+			const double LandedUntil = ClientWorld->GetRealTimeSeconds() + 2.0;
+			for (int32 Step = 0; ClientWorld->GetRealTimeSeconds() < LandedUntil && StateCache->GetCounters().NumReplicationQueuedAfterPayloadWait == QueuedAfterWaitBefore && Step < 2400; ++Step)
+			{
+				Fixture.Tick(1);
+			}
+			Fixture.Tick(3);
+			TestTrue(FString::Printf(TEXT("The object took the transform when it landed (up %.1f, the transform at %.1f)"), Actor->GetActorLocation().Z, Moved.Z), FMath::IsNearlyEqual(Actor->GetActorLocation().Z, Moved.Z, 1.0));
+		});
+
+		It("later write under one stamp lands over one that landed before any payload came", [this]()
+		{
+			/** A write lands the stock way while no payload has ever arrived. Payloads then start, short of its stamp, and a second write under that stamp waits for them: it is the later one and lands when the stream is past it. */
+			const FVector Location(100.0, 300.0, 50.0);
+			AActor* Actor = nullptr;
+			int32 PayloadServer = 0;
+			uint64 TransformLocal = 0;
+			int32 TransformServer = 0;
+			if (!SetUpPayloadStream(Location, Actor, PayloadServer, nullptr, UE::Cadence::Tests::Private::ReportsSpec::EPayloadStream::Never)
+				|| !TestTrue(TEXT("A stamped client frame 4 frames back, for the two writes"), FindStampedFrame(4, TransformLocal, TransformServer))
+				|| !TestTrue(FString::Printf(TEXT("Their server frame %d is past the frame the payloads will start at, %d"), TransformServer, PayloadServer), PayloadServer < TransformServer))
+			{
+				return;
+			}
+			const FVector First = Location + FVector(0.0, 0.0, 500.0);
+			const FVector Second = Location + FVector(0.0, 0.0, 900.0);
+			const uint64 AwaitingBefore = StateCache->GetCounters().NumReplicationAwaitingPayload;
+			StateCache->TryConsumeAuthoritativeState(Actor, TransformServer, First, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			if (!TestTrue(TEXT("With no payload ever the first write does not wait"), StateCache->GetCounters().NumReplicationAwaitingPayload == AwaitingBefore))
+			{
+				return;
+			}
+			/** The object's transform comes along a payload from here, of a frame short of the writes'. */
+			StateCache->TryConsumeAuthoritativeState(Actor, PayloadServer, Location, FQuat::Identity, nullptr, nullptr, nullptr, nullptr, IReplicatedMovementHandler::EChannel::Payload);
+			StateCache->TryConsumeAuthoritativeState(Actor, TransformServer, Second, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			if (!TestTrue(TEXT("The second write waits for the payload stream"), StateCache->GetCounters().NumReplicationAwaitingPayload == AwaitingBefore + 1))
+			{
+				return;
+			}
+			StateCache->NotePayloadServerFrame(TransformServer + 1);
+			Fixture.Tick(4);
+			TestTrue(FString::Printf(TEXT("The object ends on the second write (up %.1f, the first at %.1f, the second at %.1f)"), Actor->GetActorLocation().Z, First.Z, Second.Z), FMath::IsNearlyEqual(Actor->GetActorLocation().Z, Second.Z, 1.0));
+		});
+
+		for (const bool bKeptWrite : { false, true })
+		{
+			It(bKeptWrite ? "write repeated under one stamp after a later one was kept leaves the kept one behind it" : "write repeated under one stamp, with no other write kept, is a repeat", [this, bKeptWrite]()
+			{
+				/** A write lands; a second write under its stamp may wait for the payload stream; the stream passes the stamp and the server's first value arrives again, a repeat of what the capture holds and the server's last word. A kept one, out of its wait, is behind it. */
+				const FVector Location(100.0, 300.0, 50.0);
+				AActor* Actor = nullptr;
+				int32 PayloadServer = 0;
+				uint64 TransformLocal = 0;
+				int32 TransformServer = 0;
+				if (!SetUpPayloadStream(Location, Actor, PayloadServer, nullptr, UE::Cadence::Tests::Private::ReportsSpec::EPayloadStream::Never)
+					|| !TestTrue(TEXT("A stamped client frame 4 frames back, for the three writes"), FindStampedFrame(4, TransformLocal, TransformServer))
+					|| !TestTrue(FString::Printf(TEXT("Their server frame %d is past the frame the payloads will start at, %d"), TransformServer, PayloadServer), PayloadServer < TransformServer))
+				{
+					return;
+				}
+				const FVector First = Location + FVector(0.0, 0.0, 500.0);
+				const FVector Second = Location + FVector(0.0, 0.0, 900.0);
+				const uint64 AwaitingBefore = StateCache->GetCounters().NumReplicationAwaitingPayload;
+				Corrections.Reset();
+				StateCache->TryConsumeAuthoritativeState(Actor, TransformServer, First, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+				if (!TestTrue(TEXT("With no payload ever the first write does not wait"), StateCache->GetCounters().NumReplicationAwaitingPayload == AwaitingBefore))
+				{
+					return;
+				}
+				StateCache->TryConsumeAuthoritativeState(Actor, PayloadServer, Location, FQuat::Identity, nullptr, nullptr, nullptr, nullptr, IReplicatedMovementHandler::EChannel::Payload);
+				if (bKeptWrite)
+				{
+					StateCache->TryConsumeAuthoritativeState(Actor, TransformServer, Second, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+					if (!TestTrue(TEXT("The second write waits for the payload stream"), StateCache->GetCounters().NumReplicationAwaitingPayload == AwaitingBefore + 1))
+					{
+						return;
+					}
+				}
+				StateCache->NotePayloadServerFrame(TransformServer + 1);
+				const uint64 AwaitingAtRepeat = StateCache->GetCounters().NumReplicationAwaitingPayload;
+				StateCache->TryConsumeAuthoritativeState(Actor, TransformServer, First, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+				TestTrue(TEXT("The repeat of the first write, behind the stream by now, does not wait"), StateCache->GetCounters().NumReplicationAwaitingPayload == AwaitingAtRepeat);
+				Fixture.Tick(4);
+				int32 NumRepeats = 0;
+				for (const FCadenceCorrectionReport& Correction : Corrections)
+				{
+					NumRepeats += (Correction.ServerFrame == TransformServer && Correction.Dropped == ECadenceDroppedArrival::Repeat) ? 1 : 0;
+				}
+				AddInfo(FString::Printf(TEXT("REPEATEDWRITE|kept %d|the object ends up %.1f; the payload's copy at %.1f, the repeated write at %.1f, the kept one at %.1f; %d repeat(s) reported for the stamp"), bKeptWrite ? 1 : 0, Actor->GetActorLocation().Z, Location.Z, First.Z, Second.Z, NumRepeats));
+				TestEqual(TEXT("The repeated write is reported as a repeat, and so is the kept one once it is out of its wait"), NumRepeats, bKeptWrite ? 2 : 1);
+				TestFalse(FString::Printf(TEXT("The kept write, older than the repeat, does not land over it (up %.1f, the kept one at %.1f)"), Actor->GetActorLocation().Z, Second.Z), FMath::IsNearlyEqual(Actor->GetActorLocation().Z, Second.Z, 1.0));
+			});
+		}
+
+		It("source removed while a write waits behind a later one of its stamp leaves the object on the later one", [this]()
+		{
+			/** A write lands; a second under its stamp waits for the payload stream; the first value arrives again, the later arrival, and holds the capture. The source goes before anything replays: the object takes the later arrival, not the waiting one. */
+			const FVector Location(100.0, 300.0, 50.0);
+			AActor* Actor = nullptr;
+			int32 PayloadServer = 0;
+			int32 SourceId = INDEX_NONE;
+			uint64 TransformLocal = 0;
+			int32 TransformServer = 0;
+			if (!SetUpPayloadStream(Location, Actor, PayloadServer, &SourceId, UE::Cadence::Tests::Private::ReportsSpec::EPayloadStream::Never)
+				|| !TestTrue(TEXT("A stamped client frame 4 frames back, for the three writes"), FindStampedFrame(4, TransformLocal, TransformServer))
+				|| !TestTrue(FString::Printf(TEXT("Their server frame %d is past the frame the payloads will start at, %d"), TransformServer, PayloadServer), PayloadServer < TransformServer))
+			{
+				return;
+			}
+			const FVector First = Location + FVector(0.0, 0.0, 500.0);
+			const FVector Second = Location + FVector(0.0, 0.0, 900.0);
+			const uint64 AwaitingBefore = StateCache->GetCounters().NumReplicationAwaitingPayload;
+			StateCache->TryConsumeAuthoritativeState(Actor, TransformServer, First, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			StateCache->TryConsumeAuthoritativeState(Actor, PayloadServer, Location, FQuat::Identity, nullptr, nullptr, nullptr, nullptr, IReplicatedMovementHandler::EChannel::Payload);
+			StateCache->TryConsumeAuthoritativeState(Actor, TransformServer, Second, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			if (!TestTrue(TEXT("The second write waits for the payload stream"), StateCache->GetCounters().NumReplicationAwaitingPayload == AwaitingBefore + 1))
+			{
+				return;
+			}
+			StateCache->NotePayloadServerFrame(TransformServer + 1);
+			StateCache->TryConsumeAuthoritativeState(Actor, TransformServer, First, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			StateCache->UnregisterSource(SourceId);
+			Fixture.Tick(1);
+			AddInfo(FString::Printf(TEXT("REPEATEDWRITE|source removed|the object ends up %.1f; the waiting write at %.1f, the later arrival of the stamp at %.1f"), Actor->GetActorLocation().Z, Second.Z, First.Z));
+			TestTrue(FString::Printf(TEXT("The object holds the later arrival of the stamp when its source goes (up %.1f, the waiting write at %.1f, the later arrival at %.1f)"), Actor->GetActorLocation().Z, Second.Z, First.Z), FMath::IsNearlyEqual(Actor->GetActorLocation().Z, First.Z, 1.0));
+		});
+
+		It("stale payloads do not hold a transform past twice the wait", [this]()
+		{
+			/** A replicated transform waits ahead of the payload stream while payloads keep arriving that never reach its frame. Twice cadence.VariableFrame.TransformWaitsForPayloadSeconds after it arrived it is queued on its own, whatever the stream does. */
+			Fixture.CVars.SetString(TEXT("cadence.VariableFrame.TransformWaitsForPayloadSeconds"), TEXT("0.25"));
+			const FVector Location(100.0, 300.0, 50.0);
+			AActor* Actor = nullptr;
+			int32 PayloadServer = 0;
+			uint64 ShortLocal = 0;
+			uint64 TransformLocal = 0;
+			int32 ShortServer = 0;
+			int32 TransformServer = 0;
+			if (!SetUpPayloadStream(Location, Actor, PayloadServer)
+				|| !TestTrue(TEXT("A stamped client frame 6 frames back, for the later payloads"), FindStampedFrame(6, ShortLocal, ShortServer))
+				|| !TestTrue(TEXT("A stamped client frame 3 frames back, for the transform"), FindStampedFrame(3, TransformLocal, TransformServer))
+				|| !TestTrue(FString::Printf(TEXT("The three server frames come in order (%d, %d, %d)"), PayloadServer, ShortServer, TransformServer), PayloadServer < ShortServer && ShortServer < TransformServer))
+			{
+				return;
+			}
+			const FVector Moved = Location + FVector(0.0, 0.0, 500.0);
+			StateCache->TryConsumeAuthoritativeState(Actor, TransformServer, Moved, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			const UWorld* ClientWorld = Fixture.ClientContext.World;
+			const uint64 QueuedAfterWaitBefore = StateCache->GetCounters().NumReplicationQueuedAfterPayloadWait;
+			const double ArrivedAt = ClientWorld->GetRealTimeSeconds();
+			constexpr double FedSeconds = 1.0;
+			for (int32 Step = 0; ClientWorld->GetRealTimeSeconds() < ArrivedAt + FedSeconds && StateCache->GetCounters().NumReplicationQueuedAfterPayloadWait == QueuedAfterWaitBefore && Step < 1200; ++Step)
+			{
+				StateCache->NotePayloadServerFrame(ShortServer);
+				Fixture.Tick(1);
+			}
+			const double WaitedSeconds = ClientWorld->GetRealTimeSeconds() - ArrivedAt;
+			TestTrue(FString::Printf(TEXT("The transform was queued on its own after twice the wait of 0.25 s, with a payload short of its frame in every tick (waited %.2f s)"), WaitedSeconds),
+				StateCache->GetCounters().NumReplicationQueuedAfterPayloadWait == QueuedAfterWaitBefore + 1 && WaitedSeconds > 0.5 && WaitedSeconds < 0.7);
+			Fixture.Tick(3);
+			TestTrue(FString::Printf(TEXT("The object took the transform (up %.1f, the transform at %.1f)"), Actor->GetActorLocation().Z, Moved.Z), FMath::IsNearlyEqual(Actor->GetActorLocation().Z, Moved.Z, 1.0));
+		});
+
+		It("waiting transform is no silence to the timeout", [this]()
+		{
+			/** The client predicts a move and the server's transform that confirms it waits ahead of a payload stream gone silent. It is server word in no slot: the timeout does not take the object back to the older state it last landed. */
+			/** A wait longer than the timeout's limit (the delivery lag and 150 ms), so the judge has the time to act inside it. */
+			Fixture.CVars.SetString(TEXT("cadence.VariableFrame.TransformWaitsForPayloadSeconds"), TEXT("1.0"));
+			const FVector Location(100.0, 300.0, 50.0);
+			AActor* Actor = nullptr;
+			int32 PayloadServer = 0;
+			uint64 TransformLocal = 0;
+			int32 TransformServer = 0;
+			if (!SetUpPayloadStream(Location, Actor, PayloadServer)
+				|| !TestTrue(TEXT("A stamped client frame 3 frames back, for the transform"), FindStampedFrame(3, TransformLocal, TransformServer))
+				|| !TestTrue(FString::Printf(TEXT("The transform's server frame %d is past the payload stream's %d"), TransformServer, PayloadServer), PayloadServer < TransformServer))
+			{
+				return;
+			}
+			const FVector Moved = Location + FVector(0.0, 0.0, 500.0);
+			/** The prediction the kept transform confirms: without the server's word the timeout would have it to take back. */
+			Actor->SetActorLocation(Moved);
+			Fixture.Tick(2);
+			if (!TestTrue(TEXT("A stamped client frame for the transform, after the predicted move"), FindStampedFrame(1, TransformLocal, TransformServer))
+				|| !TestTrue(FString::Printf(TEXT("The transform's server frame %d is past the payload stream's %d"), TransformServer, PayloadServer), PayloadServer < TransformServer))
+			{
+				return;
+			}
+			const uint64 AwaitingBefore = StateCache->GetCounters().NumReplicationAwaitingPayload;
+			StateCache->TryConsumeAuthoritativeState(Actor, TransformServer, Moved, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			if (!TestTrue(TEXT("The replicated transform waits for the payload stream"), StateCache->GetCounters().NumReplicationAwaitingPayload == AwaitingBefore + 1))
+			{
+				return;
+			}
+			const UWorld* ClientWorld = Fixture.ClientContext.World;
+			const uint64 QueuedAfterWaitBefore = StateCache->GetCounters().NumReplicationQueuedAfterPayloadWait;
+			Corrections.Reset();
+			constexpr double SilentSeconds = 3.0;
+			const double SilentUntil = ClientWorld->GetRealTimeSeconds() + SilentSeconds;
+			for (int32 Step = 0; ClientWorld->GetRealTimeSeconds() < SilentUntil && StateCache->GetCounters().NumReplicationQueuedAfterPayloadWait == QueuedAfterWaitBefore && Step < 1200; ++Step)
+			{
+				Fixture.Tick(1);
+			}
+			TestTrue(FString::Printf(TEXT("The transform was queued once the payload stream had been silent, within %.1f s"), SilentSeconds), StateCache->GetCounters().NumReplicationQueuedAfterPayloadWait == QueuedAfterWaitBefore + 1);
+			Fixture.Tick(3);
+			TestFalse(TEXT("No timeout correction of the object while the transform waited or when it landed"), Corrections.ContainsByPredicate([Actor](const FCadenceCorrectionReport& Correction) { return Correction.Object == Actor && Correction.bTimeoutCorrected; }));
+			TestTrue(FString::Printf(TEXT("The object took the transform (up %.1f, the transform at %.1f)"), Actor->GetActorLocation().Z, Moved.Z), FMath::IsNearlyEqual(Actor->GetActorLocation().Z, Moved.Z, 1.0));
+		});
+
+		It("waiting transform is not delivered by the timeout while it waits", [this]()
+		{
+			/** The client's prediction differs from the transform that waits: the timeout does not deliver the kept state as its own correction inside the wait, the landing does, once. */
+			/** A wait longer than the timeout's limit (the delivery lag and 150 ms), so the judge has the time to act inside it. */
+			Fixture.CVars.SetString(TEXT("cadence.VariableFrame.TransformWaitsForPayloadSeconds"), TEXT("1.0"));
+			const FVector Location(100.0, 300.0, 50.0);
+			AActor* Actor = nullptr;
+			int32 PayloadServer = 0;
+			uint64 TransformLocal = 0;
+			int32 TransformServer = 0;
+			if (!SetUpPayloadStream(Location, Actor, PayloadServer))
+			{
+				return;
+			}
+			const FVector Moved = Location + FVector(0.0, 0.0, 500.0);
+			const FVector Mispredicted = Location + FVector(0.0, 0.0, 900.0);
+			Actor->SetActorLocation(Mispredicted);
+			Fixture.Tick(2);
+			if (!TestTrue(TEXT("A stamped client frame for the transform, after the predicted move"), FindStampedFrame(1, TransformLocal, TransformServer))
+				|| !TestTrue(FString::Printf(TEXT("The transform's server frame %d is past the payload stream's %d"), TransformServer, PayloadServer), PayloadServer < TransformServer))
+			{
+				return;
+			}
+			const uint64 AwaitingBefore = StateCache->GetCounters().NumReplicationAwaitingPayload;
+			StateCache->TryConsumeAuthoritativeState(Actor, TransformServer, Moved, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			if (!TestTrue(TEXT("The replicated transform waits for the payload stream"), StateCache->GetCounters().NumReplicationAwaitingPayload == AwaitingBefore + 1))
+			{
+				return;
+			}
+			const UWorld* ClientWorld = Fixture.ClientContext.World;
+			const uint64 QueuedAfterWaitBefore = StateCache->GetCounters().NumReplicationQueuedAfterPayloadWait;
+			Corrections.Reset();
+			constexpr double SilentSeconds = 3.0;
+			const double SilentUntil = ClientWorld->GetRealTimeSeconds() + SilentSeconds;
+			int32 NumTimeoutCorrectionsWhileWaiting = 0;
+			for (int32 Step = 0; ClientWorld->GetRealTimeSeconds() < SilentUntil && StateCache->GetCounters().NumReplicationQueuedAfterPayloadWait == QueuedAfterWaitBefore && Step < 1200; ++Step)
+			{
+				/** The tick that releases the transform included: a correction the timeout made in it is one made before the landing. */
+				Fixture.Tick(1);
+				NumTimeoutCorrectionsWhileWaiting += Corrections.ContainsByPredicate([Actor](const FCadenceCorrectionReport& Correction) { return Correction.Object == Actor && Correction.bTimeoutCorrected; }) ? 1 : 0;
+			}
+			TestTrue(FString::Printf(TEXT("The transform was queued once the payload stream had been silent, within %.1f s"), SilentSeconds), StateCache->GetCounters().NumReplicationQueuedAfterPayloadWait == QueuedAfterWaitBefore + 1);
+			TestEqual(TEXT("No timeout correction of the object while the transform waited"), NumTimeoutCorrectionsWhileWaiting, 0);
+			Fixture.Tick(3);
+			TestTrue(FString::Printf(TEXT("The object took the transform (up %.1f, the transform at %.1f)"), Actor->GetActorLocation().Z, Moved.Z), FMath::IsNearlyEqual(Actor->GetActorLocation().Z, Moved.Z, 1.0));
+		});
+
+		It("waiting transform outlasts a frame longer than the wait", [this]()
+		{
+			/** Packets are received before a frame's real time is added, so after a hitch the frame's whole length would count against a transform that arrived in it: its wait starts at the first pass that sees it. */
+			const FVector Location(100.0, 300.0, 50.0);
+			AActor* Actor = nullptr;
+			int32 PayloadServer = 0;
+			uint64 TransformLocal = 0;
+			int32 TransformServer = 0;
+			if (!SetUpPayloadStream(Location, Actor, PayloadServer)
+				|| !TestTrue(TEXT("A stamped client frame 3 frames back, for the transform"), FindStampedFrame(3, TransformLocal, TransformServer))
+				|| !TestTrue(FString::Printf(TEXT("The transform's server frame %d is past the payload stream's %d"), TransformServer, PayloadServer), PayloadServer < TransformServer))
+			{
+				return;
+			}
+			const FVector Moved = Location + FVector(0.0, 0.0, 500.0);
+			const uint64 AwaitingBefore = StateCache->GetCounters().NumReplicationAwaitingPayload;
+			StateCache->TryConsumeAuthoritativeState(Actor, TransformServer, Moved, FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			if (!TestTrue(TEXT("The replicated transform waits for the payload stream"), StateCache->GetCounters().NumReplicationAwaitingPayload == AwaitingBefore + 1))
+			{
+				return;
+			}
+			const uint64 QueuedAfterWaitBefore = StateCache->GetCounters().NumReplicationQueuedAfterPayloadWait;
+			/** The wait is set, not read: shorter than the 0.3 s frame below. */
+			Fixture.CVars.SetString(TEXT("cadence.VariableFrame.TransformWaitsForPayloadSeconds"), TEXT("0.25"));
+			Fixture.TickTimes(0.3f, 0.3f);
+			TestEqual(TEXT("The frame it arrived in, longer than the wait, does not end its wait"), StateCache->GetCounters().NumReplicationQueuedAfterPayloadWait, QueuedAfterWaitBefore);
+			const UWorld* ClientWorld = Fixture.ClientContext.World;
+			const double SilentUntil = ClientWorld->GetRealTimeSeconds() + 1.0;
+			for (int32 Step = 0; ClientWorld->GetRealTimeSeconds() < SilentUntil && StateCache->GetCounters().NumReplicationQueuedAfterPayloadWait == QueuedAfterWaitBefore && Step < 1200; ++Step)
+			{
+				Fixture.Tick(1);
+			}
+			TestEqual(TEXT("The stream's silence ends it afterwards"), StateCache->GetCounters().NumReplicationQueuedAfterPayloadWait, QueuedAfterWaitBefore + 1);
 		});
 	});
 }
