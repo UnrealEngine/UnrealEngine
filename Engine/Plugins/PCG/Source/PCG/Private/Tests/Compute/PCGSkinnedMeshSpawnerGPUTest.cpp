@@ -29,6 +29,7 @@
 #include "Engine/SkinnedAsset.h"
 #include "Engine/SkeletalMesh.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/ScopedCVar.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectIterator.h"
@@ -94,30 +95,24 @@ namespace PCGSkinnedMeshSpawnerGPUTest
 			Accessor->GetRange<FString>(OutValues, 0, *Keys, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible));
 	}
 
-	/** Scoped integer cvar override, restored on destruction. Console priority so a value set manually in the session cannot silently win over the test. */
+	/** Uses the engine's temporary override so both value and priority are restored, and reports overrides blocked by console priority. */
 	struct FScopedCVarInt
 	{
-		FScopedCVarInt(const TCHAR* InName, int32 InValue)
+		FScopedCVarInt(FAutomationTestBase& Test, const TCHAR* InName, int32 InValue)
+			: Override(InName, InValue)
 		{
-			CVar = IConsoleManager::Get().FindConsoleVariable(InName);
-			if (ensureMsgf(CVar, TEXT("Console variable %s not found, test would silently run in the default mode."), InName))
+			IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(InName);
+			if (CVar == nullptr)
 			{
-				// String round-trip restores float cvars exactly (GetInt would truncate).
-				RestoreValue = CVar->GetString();
-				CVar->Set(InValue, ECVF_SetByConsole);
+				Test.AddError(FString::Printf(TEXT("Console variable %s not found."), InName));
+				return;
 			}
+
+			Test.TestEqual(FString::Printf(TEXT("%s test override took effect (check for a higher-priority console override)"), InName),
+				CVar->GetFloat(), static_cast<float>(InValue));
 		}
 
-		~FScopedCVarInt()
-		{
-			if (CVar)
-			{
-				CVar->Set(*RestoreValue, ECVF_SetByConsole);
-			}
-		}
-
-		IConsoleVariable* CVar = nullptr;
-		FString RestoreValue;
+		FScopedCVar<int32> Override;
 	};
 
 	/** Enables culling cells on the spawner. The properties are edit-only, so set them through reflection. */
@@ -721,7 +716,7 @@ bool FPCGSkinnedMeshSpawnerGPUCullingCellsTest::RunTest(const FString& Parameter
 
 	auto RunWithStorageMode = [this, &MakePositions](int32 InStorageMode, int32& OutInstanceCount) -> bool
 	{
-		FScopedCVarInt StorageScope(TEXT("pcg.RuntimeGeneration.ISM.CullingCellStorage"), InStorageMode);
+		FScopedCVarInt StorageScope(*this, TEXT("pcg.RuntimeGeneration.ISM.CullingCellStorage"), InStorageMode);
 
 		FPCGGPUGraphTestRunner Runner;
 
