@@ -69,6 +69,7 @@ void UCadenceTestOwnerInputComponent::InputMappingActionTriggered(const UInputAc
 	Raise.Action = InputAction;
 	Raise.Value = InputValue;
 	Raise.Event = TriggerEvent;
+	Raise.ElapsedTime = ElapsedTime;
 
 	const UWorld* World = GetWorld();
 	const UCadenceInputSubsystem* CadenceInput = World ? World->GetSubsystem<UCadenceInputSubsystem>() : nullptr;
@@ -77,6 +78,20 @@ void UCadenceTestOwnerInputComponent::InputMappingActionTriggered(const UInputAc
 	{
 		Raise.bScheduled = true;
 		Raise.Kind = InProgress->Kind;
+		Raise.ServerFrame = InProgress->ServerFrame;
+		Raise.StepFraction = InProgress->StepFraction;
+		int64 DrainedStep = 0;
+		double DrainedFraction = 0.0;
+		if (CadenceInput->GetSubStepDrainedInstant(DrainedStep, DrainedFraction))
+		{
+			Raise.DrainedInstant = static_cast<double>(DrainedStep) + DrainedFraction;
+		}
+	}
+	if (OnServerRaise)
+	{
+		/** By value: the listener can raise more, which grows the record. */
+		const FCadenceTestOwnerInputRaise Recorded = Raise;
+		OnServerRaise(Recorded);
 	}
 }
 

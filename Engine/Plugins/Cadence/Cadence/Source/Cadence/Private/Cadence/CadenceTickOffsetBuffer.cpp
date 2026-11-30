@@ -40,6 +40,12 @@ void FCadenceInputArrivalSlack::NoteEvent(uint64 Frame, uint64 LastAppliedFrame)
 	Sample(Frame, LastAppliedFrame);
 }
 
+void FCadenceInputArrivalSlack::NoteEventInAppliedStep(uint64 Frame)
+{
+	NewestArrivedFrame = (NewestArrivedFrame == NoFrame) ? Frame : FMath::Max(NewestArrivedFrame, Frame);
+	PendingSlack = PendingSlack.IsSet() ? FMath::Min(PendingSlack.GetValue(), 0) : 0;
+}
+
 bool FCadenceInputArrivalSlack::Consume(int32& OutSlackSteps)
 {
 	if (!PendingSlack.IsSet())

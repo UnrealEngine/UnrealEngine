@@ -17,9 +17,16 @@ struct FCadenceTestOwnerInputRaise
 	TWeakObjectPtr<const UInputAction> Action;
 	FVector Value = FVector::ZeroVector;
 	ETriggerEvent Event = ETriggerEvent::None;
+	/** The elapsed time the event was raised with: for an end, how long its activation lasted. */
+	float ElapsedTime = 0.0f;
 	/** Whether Cadence's scheduler made the raise (cadence.Input.ScheduleOwnerInput); false for the component's own raise. */
 	bool bScheduled = false;
 	ECadenceOwnerInputRaiseKind Kind = ECadenceOwnerInputRaiseKind::Whole;
+	/** The step and the fraction of it Cadence raised the event for; unset for the component's own raise. */
+	int32 ServerFrame = INDEX_NONE;
+	float StepFraction = 0.0f;
+	/** The instant, in steps, the server's frame had drained its sub-step input to when it raised the event; negative before the first drain. */
+	double DrainedInstant = -1.0;
 };
 
 /**
@@ -46,6 +53,9 @@ public:
 
 	/** Server: every event raised to the player's listeners, in order. */
 	TArray<FCadenceTestOwnerInputRaise> ServerRaises;
+
+	/** Server: called from inside each raise once it is recorded, as a listener of the player's input would be. */
+	TFunction<void(const FCadenceTestOwnerInputRaise&)> OnServerRaise;
 
 protected:
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;

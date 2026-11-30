@@ -348,6 +348,14 @@ public:
 	/** Server, sub-step input: fires the queued parts due before (EndStep, EndFraction), the frame's end, ahead of its tick. */
 	CADENCE_API void FireDueSubStepInput(double FrameStartInstant, int64 EndStep, double EndFraction);
 
+	/** Server, sub-step input: the frame end FireDueSubStepInput last drained to; false before the first frame. */
+	bool GetSubStepDrainedInstant(int64& OutStep, double& OutFraction) const
+	{
+		OutStep = SubStepDrainedStep;
+		OutFraction = SubStepDrainedFraction;
+		return SubStepDrainedStep != INDEX_NONE;
+	}
+
 	/** Server, weighted levels: after the frame's step, the level each weighted action ended on reaches its sinks before any state is captured. */
 	CADENCE_API void FireSubStepFrameEndLevels();
 
@@ -721,8 +729,24 @@ private:
 
 		/** How FireOwnerRaiser raises it through an owner's component: a part, or under weighted levels the frame's mean or its frame-end level. */
 		ECadenceOwnerInputRaiseKind OwnerRaiseKind = ECadenceOwnerInputRaiseKind::Part;
+
+		/** Whether the client frame's last event ended its activation, known where its events arrived one by one: a tap ends last, a release with a new press goes on. Unset for a part read from a step's entry. */
+		TOptional<bool> bEndedLast;
+
+		/** The time the ended activation lasted, kept when a new press of the same client frame replaces the part's entry and its elapsed time. */
+		TOptional<float> EndedElapsedTime;
 	};
 	TArray<FPendingSubStepInput> PendingSubStepInput;
+
+	/** Server, sub-step input: the frame end the queued parts were last drained to (INDEX_NONE = never); a step is applied whole before it, its parts only up to here. */
+	int64 SubStepDrainedStep = INDEX_NONE;
+	double SubStepDrainedFraction = 0.0;
+
+	/** Whether cadence.Input.HoldOwnerInputToInstant was on when a drain or an owner's input last looked: going off, what is held is raised and the owners' state dropped. */
+	bool bHeldOwnerInputWhenLastSeen = false;
+
+	/** Server, sub-step input: drops what is queued, drained to and held as a level, when the subsystem goes. */
+	void ResetSubStepState();
 
 	/** Server, weighted levels: per player and action, the level the last frame ended on and the part that fires after the step. */
 	struct FSubStepLevelKey
@@ -767,6 +791,13 @@ private:
 		/** The server step whose raises of frames older than the ring share one step's cumulative bound, and the magnitudes taken from it. */
 		uint64 LateRaiseStep = TNumericLimits<uint64>::Max();
 		FVector LateRaiseUsed = FVector::ZeroVector;
+
+		/** Whether the client frame being folded was held to its instant, set as the frame is folded; a full entry asks it of the frame's later events. */
+		bool bFrameHeld = false;
+
+		/** The stamp the client frame being folded arrived with (Max = none), which FrameNumber and FrameFraction leave when the frame is taken after the one before it. */
+		uint64 StampedFrameNumber = TNumericLimits<uint64>::Max();
+		uint8 StampedFrameFraction = 0;
 	};
 	TMap<FSubStepLevelKey, FOwnerRaiser> OwnerRaisers;
 
@@ -784,6 +815,20 @@ private:
 
 	/** Server, scheduled owner input: fires Part's events through the player's raiser instead of the Enhanced Input sinks; false when the action has none. */
 	bool FireOwnerRaiser(const FPendingSubStepInput& Part, bool bLog);
+
+	/** Whether FireOwnerRaiser would raise this player's action through an owner's component: the input the hold applies to. */
+	bool IsOwnerRaised(const FSubStepLevelKey& Key) const;
+
+	/** Server, on disengage: raises what the owners' components still have queued, as late input is, and drops their levels and frames; the next engagement counts its steps anew. */
+	void RaiseAndResetOwnerSubStepState();
+	/** Raises and drops what the hold queued once cadence.Input.HoldOwnerInputToInstant is seen to have gone off; whether it did so now. */
+	bool RaiseHeldOwnerInputOnceSwitchedOff();
+
+	/** Server, scheduled owner input: queues a client frame of a step already applied as one part at its instant, Frame being the frame's events so far; it replaces what is queued at that instant. */
+	void QueueHeldOwnerFrame(const APlayerState& Source, const UInputAction& InputAction, uint64 ServerFrame, float Fraction, const FCadenceInputEntry& Frame, bool bEndedLast);
+
+	/** Server, weighted levels: an event about to be raised whole becomes the level its action holds, after what its frame's mean left to raise after the step. */
+	void NoteWholeRaiseLevel(const APlayerState& Source, const UInputAction& InputAction, uint64 ServerFrame, float Fraction, const FCadenceInputEntry& Event);
 
 	/** Server, scheduled owner input: raises one event through Raiser with Raise, whose Raiser it sets, as the raise in progress. */
 	void RaiseOwnerInput(UCadenceInputReplicationComponent& Raiser, const UInputAction* InputAction, const FVector& InputValue, ETriggerEvent TriggerEvent, float ElapsedTime, FCadenceOwnerInputRaise Raise);

@@ -372,6 +372,17 @@ namespace
 		TEXT("0: the component raises it from its own frame tick, whole step."),
 		ECVF_Default);
 
+	int32 GCadenceInputHoldOwnerInputToInstant = 1;
+	FAutoConsoleVariableRef CVarCadenceInputHoldOwnerInputToInstant(
+		TEXT("cadence.Input.HoldOwnerInputToInstant"),
+		GCadenceInputHoldOwnerInputToInstant,
+		TEXT("Server, with cadence.Input.ScheduleOwnerInput. 1 (default): a player's own input that arrives for a step the server has applied but for an\n")
+		TEXT("instant of it the server has not reached is held to that instant, as input that arrived before the step is.\n")
+		TEXT("0: it is raised at once and whole, as every input for an applied step is, and counts as a late arrival; an owner's frames keep the\n")
+		TEXT("stamps they were sent with, weighted levels are weighed and nothing is reset on disengage, as before the hold. Set it before a session:\n")
+		TEXT("switched during one, input already held is still raised at its instant."),
+		ECVF_Default);
+
 	int32 GCadenceInputReconcileAutonomous = 1;
 	FAutoConsoleVariableRef CVarCadenceInputReconcileAutonomous(
 		TEXT("cadence.Input.ReconcileAutonomous"),
@@ -789,6 +800,93 @@ void UCadenceInputSubsystem::HandleEngagementChanged(bool bRunning)
 	{
 		RefreshCapacities(*Cadence);
 	}
+	/** The next engagement counts its steps anew: nothing an owner's input is queued for, drained to or held at applies to it. */
+	if (!bRunning && (GCadenceInputHoldOwnerInputToInstant != 0 || bHeldOwnerInputWhenLastSeen))
+	{
+		bHeldOwnerInputWhenLastSeen = false;
+		RaiseAndResetOwnerSubStepState();
+	}
+}
+
+bool UCadenceInputSubsystem::RaiseHeldOwnerInputOnceSwitchedOff()
+{
+	const bool bHoldsOwnerInput = GCadenceInputHoldOwnerInputToInstant != 0;
+	const bool bSwitchedOff = bHeldOwnerInputWhenLastSeen && !bHoldsOwnerInput;
+	bHeldOwnerInputWhenLastSeen = bHoldsOwnerInput;
+	if (bSwitchedOff)
+	{
+		RaiseAndResetOwnerSubStepState();
+	}
+	return bSwitchedOff;
+}
+
+void UCadenceInputSubsystem::ResetSubStepState()
+{
+	PendingSubStepInput.Reset();
+	SubStepLevels.Reset();
+	SubStepDrainedStep = INDEX_NONE;
+	SubStepDrainedFraction = 0.0;
+}
+
+bool UCadenceInputSubsystem::IsOwnerRaised(const FSubStepLevelKey& Key) const
+{
+	const FOwnerRaiser* Owner = OwnerRaisers.Find(Key);
+	return Owner != nullptr && Owner->Component.IsValid();
+}
+
+void UCadenceInputSubsystem::RaiseAndResetOwnerSubStepState()
+{
+	/** Taken out first: a raise can reach this subsystem again. The other clients were already sent these, so the server raises them too. */
+	TArray<FPendingSubStepInput> Queued;
+	for (TPair<FSubStepLevelKey, FSubStepLevel>& Pair : SubStepLevels)
+	{
+		if (Pair.Value.bFrameEndPending && IsOwnerRaised(Pair.Key))
+		{
+			Queued.Add(Pair.Value.FrameEnd);
+		}
+	}
+	for (int32 Index = 0; Index < PendingSubStepInput.Num(); )
+	{
+		if (IsOwnerRaised(FSubStepLevelKey{ PendingSubStepInput[Index].SourcePlayerId, PendingSubStepInput[Index].Action.Get() }))
+		{
+			Queued.Add(PendingSubStepInput[Index]);
+			PendingSubStepInput.RemoveAt(Index, EAllowShrinking::No);
+		}
+		else
+		{
+			++Index;
+		}
+	}
+	for (auto It = SubStepLevels.CreateIterator(); It; ++It)
+	{
+		if (IsOwnerRaised(It.Key()))
+		{
+			It.RemoveCurrent();
+		}
+	}
+	/** The component stays: a level the ring still holds forward is raised through it, as it was. */
+	for (TPair<FSubStepLevelKey, FOwnerRaiser>& Pair : OwnerRaisers)
+	{
+		const TWeakObjectPtr<UCadenceInputReplicationComponent> Component = Pair.Value.Component;
+		Pair.Value = FOwnerRaiser();
+		Pair.Value.Component = Component;
+	}
+	SubStepDrainedStep = INDEX_NONE;
+	SubStepDrainedFraction = 0.0;
+
+	/** A world being torn down disengages too: nothing is raised into handlers of a world on its way out. */
+	const UWorld* World = GetWorld();
+	if (World == nullptr || World->bIsTearingDown)
+	{
+		return;
+	}
+	const bool bLog = GCadenceDebugLogServerInput != 0;
+	for (FPendingSubStepInput& Part : Queued)
+	{
+		/** Through FireSubStepPart: a part whose component an earlier raise destroyed goes to the sinks, as a due part does. */
+		Part.OwnerRaiseKind = ECadenceOwnerInputRaiseKind::Whole;
+		FireSubStepPart(Part, bLog);
+	}
 }
 
 void UCadenceInputSubsystem::HandleHistoryBudgetChanged()
@@ -854,6 +952,7 @@ void UCadenceInputSubsystem::Deinitialize()
 	OwnerRaisers.Reset();
 	RemoteFrames.Reset();
 	LastForwardedSendIndex.Reset();
+	ResetSubStepState();
 	ApplyContexts.Reset();
 	WireStamps.Reset();
 	DispatchInstances.Reset();
@@ -1800,6 +1899,11 @@ void UCadenceInputSubsystem::RemovePerActionState(int32 SourcePlayerId)
 			}
 		}
 	};
+	/** A queued part an owner's component was to raise has nothing left to raise it: dropped rather than left to fall to the sinks; every other part stays. */
+	if (GCadenceInputHoldOwnerInputToInstant != 0 || bHeldOwnerInputWhenLastSeen)
+	{
+		PendingSubStepInput.RemoveAll([this, SourcePlayerId](const FPendingSubStepInput& Queued) { return Queued.SourcePlayerId == SourcePlayerId && OwnerRaisers.Contains(FSubStepLevelKey{ SourcePlayerId, Queued.Action.Get() }); });
+	}
 	RemoveFor(SubStepLevels);
 	RemoveFor(OwnerRaisers);
 	RemoveFor(RemoteFrames);
@@ -2017,6 +2121,10 @@ void UCadenceInputSubsystem::FireDueSubStepInput(double FrameStartInstant, int64
 {
 	check(IsInGameThread());
 	UE::Cadence::FCadencePerfScope ApplyScope(PerfCounters, UE::Cadence::EPerfPhase::InputApply);
+	/** The hold switched off during a session: what it holds is raised now, as late input is, and none of its state is left for the path before. */
+	RaiseHeldOwnerInputOnceSwitchedOff();
+	SubStepDrainedStep = EndStep;
+	SubStepDrainedFraction = EndFraction;
 	if (PendingSubStepInput.IsEmpty())
 	{
 		return;
@@ -2058,6 +2166,9 @@ void UCadenceInputSubsystem::FireWeightedSubStepInput(TConstArrayView<FPendingSu
 	TMap<FSubStepLevelKey, TArray<FCadenceInputLevelChange, TInlineAllocator<8>>> Changes;
 	TMap<FSubStepLevelKey, int32> LastIndex;
 	TMap<FSubStepLevelKey, ETriggerEvent> Masks;
+	/** The actions whose due parts end an activation and go on past it: one mean and one mask cannot hold both sides of the end. */
+	TSet<FSubStepLevelKey> EndsAndGoesOn;
+	const bool bHoldsToInstant = GCadenceInputHoldOwnerInputToInstant != 0;
 	for (int32 Index = 0; Index < Due.Num(); ++Index)
 	{
 		const FPendingSubStepInput& Part = Due[Index];
@@ -2076,15 +2187,41 @@ void UCadenceInputSubsystem::FireWeightedSubStepInput(TConstArrayView<FPendingSu
 		const FSubStepLevelKey Key{ Part.SourcePlayerId, Action };
 		Changes.FindOrAdd(Key).Add({ static_cast<double>(Part.Frame) + static_cast<double>(Part.Fraction), Part.Entry.Value.Get<FVector>() });
 		LastIndex.FindOrAdd(Key) = Index;
-		Masks.FindOrAdd(Key, ETriggerEvent::None) |= Part.Entry.TriggerEventMask;
+		ETriggerEvent& Mask = Masks.FindOrAdd(Key, ETriggerEvent::None);
+		/** Only input an owner's component raises is held, so only it has parts on both sides of an end to tell apart; the Cadence Input flow is weighed as it was. */
+		if (bHoldsToInstant && EnumHasAnyFlags(Mask, EndEvents) && IsOwnerRaised(Key))
+		{
+			EndsAndGoesOn.Add(Key);
+		}
+		Mask |= Part.Entry.TriggerEventMask;
 	}
 
 	for (TPair<FSubStepLevelKey, TArray<FCadenceInputLevelChange, TInlineAllocator<8>>>& Pair : Changes)
 	{
+		/** Fired part by part, as the owner raised them: the end comes before what follows it, and the level left is the last part's. */
+		if (EndsAndGoesOn.Contains(Pair.Key))
+		{
+			FSubStepLevel& Ended = SubStepLevels.FindOrAdd(Pair.Key);
+			Ended.Last = Due[LastIndex.FindChecked(Pair.Key)];
+			Ended.bHasLast = true;
+			Ended.bFrameEndPending = false;
+			for (const FPendingSubStepInput& Part : Due)
+			{
+				if (FSubStepLevelKey{ Part.SourcePlayerId, Part.Action.Get() } == Pair.Key)
+				{
+					FireSubStepPart(Part, bLog);
+				}
+			}
+			continue;
+		}
 		TArray<FCadenceInputLevelChange, TInlineAllocator<8>>& Timeline = Pair.Value;
 		Timeline.Sort([](const FCadenceInputLevelChange& A, const FCadenceInputLevelChange& B) { return A.Instant < B.Instant; });
 		FSubStepLevel& State = SubStepLevels.FindOrAdd(Pair.Key);
-		const FVector HeldBefore = State.bHasLast ? State.Last.Entry.Value.Get<FVector>() : FVector::ZeroVector;
+		/** An ended activation leaves no level: a release's value is zero and a tap's part has both edges; a new press given its step's end edge still holds. */
+		const bool bLastEnded = EnumHasAnyFlags(State.Last.Entry.TriggerEventMask, EndEvents) && State.Last.bEndedLast.Get(State.Last.Entry.Value.Get<FVector>().IsNearlyZero() || EnumHasAnyFlags(State.Last.Entry.TriggerEventMask, ETriggerEvent::Started));
+		const bool bOwnerRaised = bHoldsToInstant && IsOwnerRaised(Pair.Key);
+		const bool bLevelHeld = State.bHasLast && !(bOwnerRaised && bLastEnded);
+		const FVector HeldBefore = bLevelHeld ? State.Last.Entry.Value.Get<FVector>() : FVector::ZeroVector;
 		const FVector Weighted = CadenceWeighInputOverSpan(HeldBefore, Timeline, FrameStartInstant, FrameEndInstant, /*bCumulative*/ false);
 
 		/** The step integrates the frame's mean; the end edges wait for the frame-end part. */
@@ -2093,14 +2230,20 @@ void UCadenceInputSubsystem::FireWeightedSubStepInput(TConstArrayView<FPendingSu
 
 		/** Fired whole, as the owner raised it: a one-frame tap ending the activation the last part began, and a fresh press unless presses are weighted. */
 		const FVector LastValue = LastPart.Entry.Value.Get<FVector>();
-		const bool bTap = State.bHasLast && EnumHasAnyFlags(State.Last.Entry.TriggerEventMask, ETriggerEvent::Started) && EnumHasAnyFlags(Mask, ETriggerEvent::Completed | ETriggerEvent::Canceled) && LastValue.IsNearlyZero();
+		const bool bTap = bLevelHeld && EnumHasAnyFlags(State.Last.Entry.TriggerEventMask, ETriggerEvent::Started) && EnumHasAnyFlags(Mask, ETriggerEvent::Completed | ETriggerEvent::Canceled) && LastValue.IsNearlyZero();
 		const bool bFreshPress = HeldBefore.IsNearlyZero() && Timeline.Num() == 1 && EnumHasAnyFlags(Mask, ETriggerEvent::Started);
-		if (bTap || (bFreshPress && !CadenceIsSubStepWeightPressEnabled()))
+		/** One part with both edges is a client frame's tap: it has no level to weigh, however presses are weighted. */
+		const bool bOnePartTap = bOwnerRaised && Timeline.Num() == 1 && EnumHasAnyFlags(Mask, ETriggerEvent::Started) && EnumHasAnyFlags(Mask, EndEvents);
+		if (bTap || bOnePartTap || (bFreshPress && !CadenceIsSubStepWeightPressEnabled()))
 		{
 			FireSubStepPart(LastPart, bLog);
-			State.Last = LastPart;
-			State.bHasLast = true;
-			State.bFrameEndPending = false;
+			/** A handler of that raise can have removed the entry (a disengage) or moved it (an owner's input raised whole): found again by its key, and left alone when it is gone. */
+			if (FSubStepLevel* Fired = SubStepLevels.Find(Pair.Key))
+			{
+				Fired->Last = LastPart;
+				Fired->bHasLast = true;
+				Fired->bFrameEndPending = false;
+			}
 			continue;
 		}
 		FPendingSubStepInput Fired = LastPart;
@@ -2109,15 +2252,21 @@ void UCadenceInputSubsystem::FireWeightedSubStepInput(TConstArrayView<FPendingSu
 		Fired.OwnerRaiseKind = ECadenceOwnerInputRaiseKind::WeightedMean;
 		FireSubStepPart(Fired, bLog);
 
+		/** Found again after the raise, as above: an entry a handler removed takes no level from this frame. */
+		FSubStepLevel* After = SubStepLevels.Find(Pair.Key);
+		if (After == nullptr)
+		{
+			continue;
+		}
 		/** After the step the sinks hold what the frame ended on, so no captured state carries the mean. */
-		State.Last = LastPart;
-		State.bHasLast = true;
+		After->Last = LastPart;
+		After->bHasLast = true;
 		/** The frame-end level carries Triggered only while it is a level; a release is its end edge alone. */
 		const ETriggerEvent EndEdges = Mask & (ETriggerEvent::Completed | ETriggerEvent::Canceled);
-		State.FrameEnd = LastPart;
-		State.FrameEnd.OwnerRaiseKind = ECadenceOwnerInputRaiseKind::FrameEndLevel;
-		State.FrameEnd.Entry.TriggerEventMask = EndEdges | ((LastValue.IsNearlyZero() && EndEdges != ETriggerEvent::None) ? ETriggerEvent::None : ETriggerEvent::Triggered);
-		State.bFrameEndPending = !Weighted.Equals(LastValue) || EndEdges != ETriggerEvent::None;
+		After->FrameEnd = LastPart;
+		After->FrameEnd.OwnerRaiseKind = ECadenceOwnerInputRaiseKind::FrameEndLevel;
+		After->FrameEnd.Entry.TriggerEventMask = EndEdges | ((LastValue.IsNearlyZero() && EndEdges != ETriggerEvent::None) ? ETriggerEvent::None : ETriggerEvent::Triggered);
+		After->bFrameEndPending = !Weighted.Equals(LastValue) || EndEdges != ETriggerEvent::None;
 	}
 }
 
@@ -2126,13 +2275,19 @@ void UCadenceInputSubsystem::FireSubStepFrameEndLevels()
 	check(IsInGameThread());
 	UE::Cadence::FCadencePerfScope ApplyScope(PerfCounters, UE::Cadence::EPerfPhase::InputApply);
 	const bool bLog = GCadenceDebugLogServerInput != 0;
+	/** Taken out first: a handler of one raise can remove or move the entries the others are in. */
+	TArray<FPendingSubStepInput, TInlineAllocator<8>> FrameEnds;
 	for (TPair<FSubStepLevelKey, FSubStepLevel>& Pair : SubStepLevels)
 	{
 		if (Pair.Value.bFrameEndPending)
 		{
 			Pair.Value.bFrameEndPending = false;
-			FireSubStepPart(Pair.Value.FrameEnd, bLog);
+			FrameEnds.Add(Pair.Value.FrameEnd);
 		}
+	}
+	for (const FPendingSubStepInput& FrameEnd : FrameEnds)
+	{
+		FireSubStepPart(FrameEnd, bLog);
 	}
 }
 
@@ -3336,6 +3491,11 @@ bool UCadenceInputSubsystem::ScheduleOwnerInput(const APlayerState& Source, cons
 	check(IsInGameThread());
 	UE::Cadence::FCadencePerfScope IngestScope(PerfCounters, UE::Cadence::EPerfPhase::InputIngest);
 	const UWorld* World = GetWorld();
+	/** Before this input is raised at once, by Cadence or by its component: what the hold queued is older. A handler of that raise can destroy the component or end the engagement, and nothing more is raised through either. */
+	if (RaiseHeldOwnerInputOnceSwitchedOff() && !IsValid(&Raiser))
+	{
+		return true;
+	}
 	if (!SchedulesOwnerInput() || !IsInputEnabled() || !CadenceIsSubStepInputEnabled() || Input.ServerFrame < 0 || !IsInputSourcePlayer(&Source)
 		|| UCadenceSubsystem::GetActiveFor(World) == nullptr || !UCadenceSubsystem::IsVariableFrame(World))
 	{
@@ -3360,12 +3520,31 @@ bool UCadenceInputSubsystem::ScheduleOwnerInput(const APlayerState& Source, cons
 		return true;
 	}
 	Accepted.TriggerEvent = static_cast<ETriggerEvent>(TriggerMask);
+	FOwnerRaiser& Owner = OwnerRaisers.FindOrAdd(FSubStepLevelKey{ SourcePlayerId, &InputAction });
+	Owner.Component = &Raiser;
+	const uint64 StampedFrame = static_cast<uint64>(Accepted.ServerFrame);
+	const uint8 StampedFraction = Accepted.ServerFrameFraction;
+	const bool bHoldsToInstant = GCadenceInputHoldOwnerInputToInstant != 0;
+	/** A frame taken after the one before it stands where another frame may be stamped: that one is a later frame, not the same one. */
+	const bool bLastFrameMoved = Owner.bHasFrame && (Owner.StampedFrameNumber != Owner.FrameNumber || Owner.StampedFrameFraction != Owner.FrameFraction);
+	if (bHoldsToInstant && Owner.bHasFrame && StampedFrame == Owner.StampedFrameNumber && StampedFraction == Owner.StampedFrameFraction)
+	{
+		/** Another event of the client frame that arrived last: it is where that frame was taken. */
+		Accepted.ServerFrame = static_cast<int32>(Owner.FrameNumber);
+		Accepted.ServerFrameFraction = Owner.FrameFraction;
+	}
+	else if (bHoldsToInstant && Owner.bHasFrame && (StampedFrame < Owner.FrameNumber || (StampedFrame == Owner.FrameNumber && StampedFraction < Owner.FrameFraction + (bLastFrameMoved ? 1 : 0))))
+	{
+		/** The owner's frames arrive in the order it made them: one stamped before the frame that arrived last (its tick offset moved back, or the clamp above) takes the instant after that frame's, inside the lead. */
+		const bool bNextFraction = Owner.FrameFraction < MAX_uint8;
+		const bool bNextStep = !bNextFraction && (CurrentStep == 0 || Owner.FrameNumber < CurrentStep + static_cast<uint64>(GetMaxInputFrameLead()));
+		Accepted.ServerFrame = static_cast<int32>(Owner.FrameNumber + (bNextStep ? 1 : 0));
+		Accepted.ServerFrameFraction = bNextFraction ? static_cast<uint8>(Owner.FrameFraction + 1) : (bNextStep ? static_cast<uint8>(0) : Owner.FrameFraction);
+	}
 	const uint64 ServerFrame = static_cast<uint64>(Accepted.ServerFrame);
 	const float Fraction = Accepted.GetStepFraction();
 	const bool bCumulative = IsCumulativeAction(&InputAction);
 	const double CumulativeBound = bCumulative ? CumulativeStepBound(&InputAction) : 0.0;
-	FOwnerRaiser& Owner = OwnerRaisers.FindOrAdd(FSubStepLevelKey{ SourcePlayerId, &InputAction });
-	Owner.Component = &Raiser;
 	/** One event as the frame entry the Cadence Input client would have recorded, for the project's validation to judge as it judges the Cadence flow's entries. */
 	auto MakeEvent = [&InputAction, &Accepted]()
 	{
@@ -3379,9 +3558,19 @@ bool UCadenceInputSubsystem::ScheduleOwnerInput(const APlayerState& Source, cons
 	/** The owner hears back only when the server changed what it sent: its prediction stands otherwise. */
 	auto Changed = [&Input, &Accepted]() { return !Accepted.InputValue.Equals(Input.InputValue, UE_KINDA_SMALL_NUMBER) || Accepted.ServerFrame != Input.ServerFrame || Accepted.TriggerEvent != Input.TriggerEvent; };
 	/** The arrival of an event the validation let through is a slack sample; one the server refuses says nothing about the buffer. */
-	auto NoteArrival = [this, SourcePlayerId, ServerFrame]()
+	auto NoteArrival = [this, SourcePlayerId, ServerFrame](bool bInTimeInAppliedStep)
 	{
-		if (FSourceBuffer* Arrived = SourceBuffers.Find(SourcePlayerId))
+		FSourceBuffer* Arrived = SourceBuffers.Find(SourcePlayerId);
+		if (Arrived == nullptr)
+		{
+			return;
+		}
+		/** An event the server still raises at its own instant was not late, whatever its step's number says. */
+		if (bInTimeInAppliedStep)
+		{
+			Arrived->EventArrivalSlack.NoteEventInAppliedStep(ServerFrame);
+		}
+		else
 		{
 			Arrived->EventArrivalSlack.NoteEvent(ServerFrame, Arrived->LastAppliedFrame);
 		}
@@ -3391,7 +3580,16 @@ bool UCadenceInputSubsystem::ScheduleOwnerInput(const APlayerState& Source, cons
 	/** The ring holds a lead of steps ahead of the server's step and the rest of its capacity behind it, the boundary excluded so the oldest late frame and the furthest lead never share a slot; an older frame is raised whole instead. */
 	const uint64 LateDepth = static_cast<uint64>(FMath::Max<int64>(1, static_cast<int64>(RemoteRingCapacity()) - GetMaxInputFrameLead()));
 	const bool bOverAge = CurrentStep >= ServerFrame + LateDepth;
-	const bool bLate = bOverAge || (SourceBuffer != nullptr && SourceBuffer->LastAppliedFrame != TNumericLimits<uint64>::Max() && ServerFrame <= SourceBuffer->LastAppliedFrame);
+	const bool bStepApplied = SourceBuffer != nullptr && SourceBuffer->LastAppliedFrame != TNumericLimits<uint64>::Max() && ServerFrame <= SourceBuffer->LastAppliedFrame;
+	/** A step is applied before the frame that only starts it: an instant past what that frame drained to is still ahead, and is raised there rather than now. */
+	const bool bInstantAhead = SubStepDrainedStep != INDEX_NONE && !CadenceSubStepIsDue(static_cast<int64>(ServerFrame), Fraction, SubStepDrainedStep, SubStepDrainedFraction);
+	/** A cumulative entry with every part it can hold folds a further client frame's amount into its last one, which no longer bounds a part queued for that frame. */
+	const FCadenceInputEntry* Existing = ReadEntry(SourcePlayerId, ServerFrame, &InputAction);
+	const bool bSameClientFrame = Owner.bHasFrame && Owner.FrameNumber == ServerFrame && Owner.FrameFraction == Accepted.ServerFrameFraction;
+	const bool bEntryFull = bCumulative && Existing != nullptr && Existing->SubStepParts.Num() >= UE::Cadence::MaxSubStepPartsPerEntry && !(bSameClientFrame && Owner.bFrameHeld);
+	/** Such a frame, and an action the cap leaves without a ring and so without an entry, is raised at once under the late bound. */
+	const bool bHeld = bHoldsToInstant && !bOverAge && bStepApplied && bInstantAhead && !bEntryFull && !SourceBuffer->IsRefusedByActionCap(&InputAction);
+	const bool bLate = bOverAge || (bStepApplied && !bHeld);
 	TOptional<FVector> LateUsedBefore;
 	if (bCumulative && bLate)
 	{
@@ -3421,7 +3619,7 @@ bool UCadenceInputSubsystem::ScheduleOwnerInput(const APlayerState& Source, cons
 			Raiser.Server_PatchOwnerInput(&InputAction, MakeRejectedVerseEntry(Accepted));
 			return true;
 		}
-		NoteArrival();
+		NoteArrival(/*bInTimeInAppliedStep*/ false);
 		Accepted.InputValue = LateEvent.Value.Get<FVector>();
 		Accepted.TriggerEvent = LateEvent.TriggerEventMask;
 		SpendLateBudget();
@@ -3432,15 +3630,17 @@ bool UCadenceInputSubsystem::ScheduleOwnerInput(const APlayerState& Source, cons
 		FCadenceOwnerInputRaise WholeRaise;
 		WholeRaise.StepFraction = Fraction;
 		WholeRaise.ServerFrame = static_cast<int32>(ServerFrame);
+		if (bHoldsToInstant)
+		{
+			NoteWholeRaiseLevel(Source, InputAction, ServerFrame, Fraction, LateEvent);
+		}
 		RaiseOwnerInput(Raiser, &InputAction, Accepted.InputValue, Accepted.TriggerEvent, Accepted.ElapsedTime, WholeRaise);
 		return true;
 	}
 
 	/** A cumulative action's bound is a step's: this event gets what the step's earlier client frames left of it, so the sum the server applies, the events the other clients get and the owner's record agree. */
-	const FCadenceInputEntry* Existing = ReadEntry(SourcePlayerId, ServerFrame, &InputAction);
 	if (bCumulative && Existing != nullptr)
 	{
-		const bool bSameClientFrame = Owner.bHasFrame && Owner.FrameNumber == ServerFrame && Owner.FrameFraction == Accepted.ServerFrameFraction;
 		const TConstArrayView<FCadenceInputEntry::FSubStepPart> Parts = bSameClientFrame ? TConstArrayView<FCadenceInputEntry::FSubStepPart>(Owner.PartsBeforeFrame) : TConstArrayView<FCadenceInputEntry::FSubStepPart>(Existing->SubStepParts);
 		FVector Used = FVector::ZeroVector;
 		for (const FCadenceInputEntry::FSubStepPart& Part : Parts)
@@ -3457,14 +3657,18 @@ bool UCadenceInputSubsystem::ScheduleOwnerInput(const APlayerState& Source, cons
 		Raiser.Server_PatchOwnerInput(&InputAction, MakeRejectedVerseEntry(Accepted));
 		return true;
 	}
-	NoteArrival();
+	NoteArrival(bHeld);
 
 	/** The observers and the owner get this event as the server applies it, with the value and the event the bounds and the validation left, not the ones the owner sent. */
 	Accepted.InputValue = Event.Value.Get<FVector>();
 	Accepted.TriggerEvent = Event.TriggerEventMask;
 	SpendLateBudget();
 	const bool bChanged = Changed();
+	const bool bStepWasActive = Existing != nullptr && IsEntryActive(*Existing);
 	FCadenceInputEntry Merged = MergeSubStepClientFrame(Owner, Existing, Event, ServerFrame, Accepted.ServerFrameFraction, Fraction, bCumulative);
+	Owner.bFrameHeld = bHeld;
+	Owner.StampedFrameNumber = StampedFrame;
+	Owner.StampedFrameFraction = StampedFraction;
 
 	/** A frame the server already ran is raised below, as the component raises a late arrival; its level still holds forward from the ring. */
 	IngestEntry(SourcePlayerId, ServerFrame, &InputAction, Merged);
@@ -3477,11 +3681,28 @@ bool UCadenceInputSubsystem::ScheduleOwnerInput(const APlayerState& Source, cons
 	{
 		Raiser.Server_PatchOwnerInput(&InputAction, Accepted);
 	}
-	if (bLate)
+	if (bHeld)
+	{
+		/** As a step's entry records its parts: a cumulative frame with an amount or an edge, a level frame with an edge or a change of level. */
+		const bool bEdge = EnumHasAnyFlags(Owner.Frame.TriggerEventMask, EdgeEvents);
+		const bool bLevelChanged = !Owner.bHasPrevFrame || Owner.PrevFrame.Value.Get<FVector>() != Owner.Frame.Value.Get<FVector>() || (Owner.PrevFrame.TriggerEventMask & LevelEvents) != (Owner.Frame.TriggerEventMask & LevelEvents);
+		/** A level the server let lapse (cadence.Input.MaxHeldForwardFrames) is not in the step it applied: the owner's first frame for that step brings it back, though it changes nothing for the owner. */
+		const FCadenceInputEntry* AppliedAtStep = FindAppliedEntry(SourcePlayerId, ServerFrame, &InputAction);
+		const bool bResumesLevel = !bStepWasActive && IsEntryActive(Owner.Frame) && (AppliedAtStep == nullptr || !IsEntryActive(*AppliedAtStep));
+		if (bEdge || (bCumulative ? Owner.Frame.Value.IsNonZero() : (bLevelChanged || bResumesLevel)))
+		{
+			QueueHeldOwnerFrame(Source, InputAction, ServerFrame, Fraction, Owner.Frame, EnumHasAnyFlags(Event.TriggerEventMask, EndEvents));
+		}
+	}
+	else if (bLate)
 	{
 		FCadenceOwnerInputRaise WholeRaise;
 		WholeRaise.StepFraction = Fraction;
 		WholeRaise.ServerFrame = static_cast<int32>(ServerFrame);
+		if (bHoldsToInstant)
+		{
+			NoteWholeRaiseLevel(Source, InputAction, ServerFrame, Fraction, Event);
+		}
 		RaiseOwnerInput(Raiser, &InputAction, Accepted.InputValue, Accepted.TriggerEvent, Accepted.ElapsedTime, WholeRaise);
 	}
 	return true;
@@ -3554,6 +3775,84 @@ FCadenceInputEntry UCadenceInputSubsystem::MergeSubStepClientFrame(FSubStepFrame
 	return Merged;
 }
 
+void UCadenceInputSubsystem::NoteWholeRaiseLevel(const APlayerState& Source, const UInputAction& InputAction, uint64 ServerFrame, float Fraction, const FCadenceInputEntry& Event)
+{
+	/** Only an action FireWeightedSubStepInput weighs keeps a level. */
+	if (!CadenceIsSubStepWeightLevelsEnabled() || InputAction.ValueType == EInputActionValueType::Boolean || IsCumulativeAction(&InputAction) || CadenceIsPerPartAction(&InputAction))
+	{
+		return;
+	}
+	LLM_SCOPE_BYTAG(Cadence_Input);
+	const FSubStepLevelKey Key{ Source.GetPlayerId(), &InputAction };
+	FSubStepLevel* State = &SubStepLevels.FindOrAdd(Key);
+	/** What the frame's mean left to raise after the step, the level it ended on or the edge that ended it, is raised before this event rather than dropped or raised after it. */
+	if (State->bFrameEndPending)
+	{
+		State->bFrameEndPending = false;
+		const FPendingSubStepInput FrameEnd = State->FrameEnd;
+		FireSubStepPart(FrameEnd, GCadenceDebugLogServerInput != 0);
+		/** A handler of that raise can have changed the map. */
+		State = &SubStepLevels.FindOrAdd(Key);
+	}
+	/** The events of one client frame are raised one by one and are one level: a press keeps its Started for the tap it may end as. */
+	if (State->bHasLast && State->Last.Frame == ServerFrame && State->Last.Fraction == Fraction)
+	{
+		CadenceMergeInputEntry(State->Last.Entry, Event, /*bCumulative*/ false);
+	}
+	else
+	{
+		State->Last = FPendingSubStepInput();
+		State->Last.Player = &Source;
+		State->Last.SourcePlayerId = Source.GetPlayerId();
+		State->Last.Frame = ServerFrame;
+		State->Last.Fraction = Fraction;
+		State->Last.Action = &InputAction;
+		State->Last.Entry = Event;
+		State->Last.Entry.SubStepParts.Reset();
+	}
+	State->Last.bEndedLast = EnumHasAnyFlags(Event.TriggerEventMask, EndEvents);
+	State->bHasLast = true;
+}
+
+void UCadenceInputSubsystem::QueueHeldOwnerFrame(const APlayerState& Source, const UInputAction& InputAction, uint64 ServerFrame, float Fraction, const FCadenceInputEntry& Frame, bool bEndedLast)
+{
+	LLM_SCOPE_BYTAG(Cadence_Input);
+	const int32 SourcePlayerId = Source.GetPlayerId();
+	/** One part per client frame, as a step's entry keeps them: an earlier event of the frame queued the part, or the step carried a level to this instant, and the frame's events so far replace either. */
+	FPendingSubStepInput* Part = PendingSubStepInput.FindByPredicate([SourcePlayerId, &InputAction, ServerFrame, Fraction](const FPendingSubStepInput& Queued)
+	{
+		return Queued.SourcePlayerId == SourcePlayerId && Queued.Frame == ServerFrame && Queued.Fraction == Fraction && Queued.Action.Get() == &InputAction;
+	});
+	if (Part == nullptr)
+	{
+		/** Parts fire in queue order: the frame goes ahead of its action's first part stamped after it, however the two arrived. */
+		const int32 LaterIndex = PendingSubStepInput.IndexOfByPredicate([SourcePlayerId, &InputAction, ServerFrame, Fraction](const FPendingSubStepInput& Queued)
+		{
+			return Queued.SourcePlayerId == SourcePlayerId && Queued.Action.Get() == &InputAction && CadenceSubStepIsDue(static_cast<int64>(ServerFrame), Fraction, static_cast<int64>(Queued.Frame), static_cast<double>(Queued.Fraction));
+		});
+		Part = (LaterIndex != INDEX_NONE) ? &PendingSubStepInput.InsertDefaulted_GetRef(LaterIndex) : &PendingSubStepInput.AddDefaulted_GetRef();
+		Part->Player = &Source;
+		Part->SourcePlayerId = SourcePlayerId;
+		Part->Frame = ServerFrame;
+		Part->Fraction = Fraction;
+		Part->Action = &InputAction;
+	}
+	Part->OwnerRaiseKind = ECadenceOwnerInputRaiseKind::Part;
+	/** A press that replaces the part of a release it shares a client frame with: the end is still raised with its own activation's time. */
+	if (!bEndedLast && Part->bEndedLast.Get(false))
+	{
+		Part->EndedElapsedTime = Part->Entry.ElapsedProcessedTime;
+	}
+	Part->bEndedLast = bEndedLast;
+	Part->Entry = Frame;
+	Part->Entry.SubStepParts.Reset();
+	/** As QueueSubStepInput queues a cumulative part: an amount of its own fires Triggered even where its events had none. */
+	if (IsCumulativeAction(&InputAction) && Frame.Value.IsNonZero())
+	{
+		Part->Entry.TriggerEventMask |= ETriggerEvent::Triggered;
+	}
+}
+
 bool UCadenceInputSubsystem::FireOwnerRaiser(const FPendingSubStepInput& Part, bool bLog)
 {
 	const UInputAction* Action = Part.Action.Get();
@@ -3565,9 +3864,25 @@ bool UCadenceInputSubsystem::FireOwnerRaiser(const FPendingSubStepInput& Part, b
 	}
 	const FVector Value = Part.Entry.Value.Get<FVector>();
 	const bool bRelease = Value.IsNearlyZero() && EnumHasAnyFlags(Part.Entry.TriggerEventMask, ETriggerEvent::Completed | ETriggerEvent::Canceled);
+	/** A release and a new press in one part: the end is the earlier activation's, raised first with no value, and the press after it stands. */
+	const bool bEndsThenGoesOn = Part.bEndedLast.IsSet() && !Part.bEndedLast.GetValue() && EnumHasAnyFlags(Part.Entry.TriggerEventMask, EndEvents) && EnumHasAnyFlags(Part.Entry.TriggerEventMask, ETriggerEvent::Started);
+	if (bEndsThenGoesOn)
+	{
+		for (const ETriggerEvent Event : FiringOrder)
+		{
+			if (EnumHasAnyFlags(Part.Entry.TriggerEventMask & EndEvents, Event))
+			{
+				FCadenceOwnerInputRaise Raise;
+				Raise.StepFraction = Part.Fraction;
+				Raise.Kind = Part.OwnerRaiseKind;
+				Raise.ServerFrame = static_cast<int32>(Part.Frame);
+				RaiseOwnerInput(*Component, Action, FVector::ZeroVector, Event, Part.EndedElapsedTime.Get(Part.Entry.ElapsedProcessedTime), Raise);
+			}
+		}
+	}
 	for (const ETriggerEvent Event : FiringOrder)
 	{
-		if (!EnumHasAnyFlags(Part.Entry.TriggerEventMask, Event) || (bRelease && Event == ETriggerEvent::Triggered))
+		if (!EnumHasAnyFlags(Part.Entry.TriggerEventMask, Event) || (bRelease && Event == ETriggerEvent::Triggered) || (bEndsThenGoesOn && EnumHasAnyFlags(EndEvents, Event)))
 		{
 			continue;
 		}

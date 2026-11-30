@@ -22,6 +22,9 @@ struct FCadenceInputArrivalSlack
 	/** An input event that is sent until it arrived once arrived for Frame: always a sample. */
 	CADENCE_API void NoteEvent(uint64 Frame, uint64 LastAppliedFrame);
 
+	/** An input event arrived for an instant of Frame the server had not reached, though it had applied the step: a sample of 0, in time with no whole step spare. */
+	CADENCE_API void NoteEventInAppliedStep(uint64 Frame);
+
 	/** The least slack sampled since the last call; false when there was none. */
 	CADENCE_API bool Consume(int32& OutSlackSteps);
 
