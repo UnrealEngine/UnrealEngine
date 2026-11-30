@@ -768,9 +768,13 @@ static HRESULT CreatePipelineStateFromStream(ID3D12PipelineState*& PSO, ID3D12De
 
 			if (SUCCEEDED(hr))
 			{
-				// Try to save the PSO to the library for another time.
-				hr = Library->StorePipeline(Name, PSO);
-				check(hr != E_INVALIDARG);
+				// Try to save the PSO to the library for another time. The PSO is valid even if this fails.
+				const HRESULT StoreResult = Library->StorePipeline(Name, PSO);
+				check(StoreResult != E_INVALIDARG);
+				if (FAILED(StoreResult))
+				{
+					UE_LOGF(LogD3D12RHI, Warning, "Failed to store pipeline state with combined hash %ls in the pipeline library, error %x.", Name, StoreResult);
+				}
 			}
 		}
 	}
@@ -818,6 +822,11 @@ static HRESULT CreatePipelineStateFromTypedStream(ID3D12PipelineState*& PSO, FD3
 	return CreatePipelineStateFromStream(PSO, Device2, &StreamDesc, Library, Name);
 }
 
+static bool IsFatalPipelineCreationResult(HRESULT hr)
+{
+	return hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_HUNG || hr == E_OUTOFMEMORY;
+}
+
 static inline void FastHashName(wchar_t Name[17], uint64 Hash)
 {
 	for (int32 i = 0; i < 16; i++)
@@ -854,8 +863,8 @@ static void CreatePipelineStateWrapper(ID3D12PipelineState** PSO, FD3D12Adapter*
 			// Always dump the graphics PSO state - internal driver compiler error can still return DXGI_ERROR_DEVICE_REMOVED
 			DumpGraphicsPSO(CreationArgs->Desc.Desc, Name);
 
-			// Catch GPU crashes explicitly.
-			if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_HUNG)
+			// Catch GPU crashes and out of memory errors explicitly.
+			if (IsFatalPipelineCreationResult(hr))
 			{
 				VERIFYD3D12RESULT_EX(hr, pDevice2);
 			}
@@ -871,8 +880,8 @@ static void CreatePipelineStateWrapper(ID3D12PipelineState** PSO, FD3D12Adapter*
 			// Always dump the graphics PSO state - internal driver compiler error can still return DXGI_ERROR_DEVICE_REMOVED
 			DumpGraphicsPSO(CreationArgs->Desc.Desc, Name);
 
-			// Catch GPU crashes explicitly.
-			if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_HUNG)
+			// Catch GPU crashes and out of memory errors explicitly.
+			if (IsFatalPipelineCreationResult(hr))
 			{
 				VERIFYD3D12RESULT_EX(hr, pDevice2);
 			}
@@ -900,7 +909,7 @@ static void CreatePipelineStateWrapper(ID3D12PipelineState** PSO, FD3D12Adapter*
 	if (FAILED(hr))
 	{
 		// First check if D3D device removed, hung or out of memory and handle that separately 
-		if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_HUNG)
+		if (IsFatalPipelineCreationResult(hr))
 		{
 			VERIFYD3D12RESULT_EX(hr, pDevice2);
 		}
