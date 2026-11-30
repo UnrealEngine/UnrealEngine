@@ -6,6 +6,7 @@
 #include "Algo/AllOf.h"
 #include "Algo/Transform.h"
 #include "DSP/Ambisonics.h"
+#include "DSP/FloatArrayMath.h"
 #include "DSP/MultiMono.h"
 #include "DSP/SphericalHarmonicCalculator.h"
 #include "DSP/Vbap.h"
@@ -265,24 +266,42 @@ namespace Audio
 					};
 			}
 
+			if (Coders.Num() == 1)
+			{
+				return [Coder = Coders[0]](const FTranscodeParams& InTranscode)
+					{
+						Coder.Get<1>()({ InTranscode.SourceChannels.Slice(static_cast<int32>(Coder.Get<0>().Offset), static_cast<int32>(Coder.Get<0>().Count)), InTranscode.DestinationChannels, InTranscode.Table, InTranscode.NumFrames });
+					};
+			}
+
 			return [Coders](const FTranscodeParams& InTranscode)
 				{
-					for (const FCoderInfo& i : Coders)
+					// Each coder writes the whole destination, so every one renders into scratch and the parts are summed in.
+					// Scratch takes no readers and the destination is never forwarded into, so no source row is left with a
+					// reader it doesn't have.
+					const int32 NumDestinations = InTranscode.DestinationChannels.Num();
+					TArray<FAudioBufferHandle, TInlineAllocator<MaxStackMultiMonoChannels>> Scratch;
+					TArray<FAudioBufferHandle*, TInlineAllocator<MaxStackMultiMonoChannels>> ScratchPointers;
+					Scratch.Reserve(NumDestinations);
+					for (int32 Index = 0; Index < NumDestinations; ++Index)
 					{
-						// Pull out stuff from tuple.
-						const int32 CompositeChannelOffset = i.Get<0>().Offset;
-						const int32 CompositeNumChannels = i.Get<0>().Count;
-						const FTranscoder& Coder = i.Get<1>();
+						ScratchPointers.Add(&Scratch.Emplace_GetRef(InTranscode.Table.CreateHandle(0)));
+						InTranscode.Table.Release(*InTranscode.DestinationChannels[Index]);
+					}
 
-						const FTranscodeParams Contained
+					for (const FCoderInfo& Coder : Coders)
+					{
+						Coder.Get<1>()({ InTranscode.SourceChannels.Slice(static_cast<int32>(Coder.Get<0>().Offset), static_cast<int32>(Coder.Get<0>().Count)), ScratchPointers, InTranscode.Table, InTranscode.NumFrames });
+
+						// An absent part adds nothing, and a destination no part reaches stays absent.
+						for (int32 Index = 0; Index < NumDestinations; ++Index)
 						{
-							InTranscode.SourceChannels.Slice(CompositeChannelOffset, CompositeNumChannels),
-							InTranscode.DestinationChannels,
-							InTranscode.Table,
-							InTranscode.NumFrames
-						};
-
-						Coder(Contained);
+							if (const TArrayView<const float> Part = InTranscode.Table.GetView(Scratch[Index]); !Part.IsEmpty())
+							{
+								ArrayAddInPlace(Part, InTranscode.Table.GetOrCreateView(*InTranscode.DestinationChannels[Index]));
+							}
+							InTranscode.Table.Release(Scratch[Index]);
+						}
 					}
 				};
 		}	

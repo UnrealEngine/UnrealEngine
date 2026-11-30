@@ -297,11 +297,12 @@ namespace Metasound::WaveCollectionPlayer
 
 			const int32 NumSrcChannels = SourceRows->NumChannels();
 			Audio::ChannelAgnosticTranscoder::FTranscoder* Transcoder = Transcoders.Find(NumSrcChannels);
-			if (!Transcoder)
+			if (!Transcoder || !*Transcoder)
 			{
 				// Either the container introduced a new channel count mid-block, or the
 				// construction-time scan missed one. Skip rather than crash; the operator
-				// rebuilds the transcoder map on the next proxy-swap.
+				// rebuilds the transcoder map on the next proxy-swap. An empty one is a
+				// pairing the resolver has no transcode for, and calling it asserts.
 				return;
 			}
 
