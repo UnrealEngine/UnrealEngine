@@ -23,6 +23,23 @@ UParticleModule* FFXModuleConverterArgs::FindModule(const UClass* InClass) const
 	return nullptr;
 }
 
+UParticleModule* FFXModuleConverterArgs::FindEnabledModuleAfter(const UClass* InClass) const
+{
+	if (InClass == nullptr || !AllModules.IsValidIndex(ModuleIndex))
+	{
+		return nullptr;
+	}
+	for (int32 Index = ModuleIndex + 1; Index < AllModules.Num(); ++Index)
+	{
+		UParticleModule* Module = AllModules[Index];
+		if (Module != nullptr && Module->bEnabled && Module->IsA(InClass))
+		{
+			return Module;
+		}
+	}
+	return nullptr;
+}
+
 FFXConverterRegistry& FFXConverterRegistry::Get()
 {
 	static FFXConverterRegistry Instance;

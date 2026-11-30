@@ -3,6 +3,8 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "CascadeToNiagaraConverterV2.h"
+#include "Converters/IFXConverters.h"
+#include "Converters/Modules/CascadeSizeShared.h"
 #include "Tests/CascadeConvMaterialTestUtils.h"
 #include "Tools/CascadeConvConversionReport.h"
 
@@ -22,7 +24,9 @@
 #include "Particles/Size/ParticleModuleSize.h"
 #include "Particles/Size/ParticleModuleSizeMultiplyLife.h"
 #include "Particles/Size/ParticleModuleSizeScale.h"
+#include "Particles/Size/ParticleModuleSizeScaleBySpeed.h"
 #include "Particles/Spawn/ParticleModuleSpawn.h"
+#include "Particles/TypeData/ParticleModuleTypeDataGpu.h"
 #include "Particles/TypeData/ParticleModuleTypeDataMesh.h"
 #include "Particles/TypeData/ParticleModuleTypeDataRibbon.h"
 #include "PreviewScene.h"
@@ -219,6 +223,100 @@ bool FCascadeConvSizeByLifeTwiceTest::RunTest(const FString& Parameters)
 
 		CascadeConvMaterialTests::CleanupAssets(Folder);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCascadeConvSizeByLifeThenSizeScaleTest, "CascadeConvV2.Size.SizeByLifeThenSizeScale",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCascadeConvSizeByLifeThenSizeScaleTest::RunTest(const FString& Parameters)
+{
+	using namespace CascadeConvSizeTestsPrivate;
+
+	for (const bool bMesh : { false, true })
+	{
+		const TCHAR* AttributeName = bMesh ? TEXT("Scale") : TEXT("SpriteSize");
+		const FString Folder = TEXT("/Game/__CascadeConvMaterialTests/") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		UParticleSystem* Source = NewObject<UParticleSystem>(CreatePackage(*(Folder / TEXT("Source"))), TEXT("Source"), RF_Public | RF_Standalone);
+
+		UParticleSpriteEmitter* Puffs = NewObject<UParticleSpriteEmitter>(Source);
+		Puffs->SetEmitterName(TEXT("Puffs"));
+		Puffs->CreateLODLevel(0);
+		UParticleLODLevel* Lod = Puffs->GetLODLevel(0);
+		Lod->SpawnModule->Rate.Distribution = MakeFloat(Lod->SpawnModule, 30.0f);
+		if (bMesh)
+		{
+			Lod->TypeDataModule = NewObject<UParticleModuleTypeDataMesh>(Source);
+		}
+
+		UParticleModuleLifetime* Lifetime = NewObject<UParticleModuleLifetime>(Source);
+		Lifetime->Lifetime.Distribution = MakeFloat(Lifetime, 2.0f);
+		UParticleModuleSize* Size = NewObject<UParticleModuleSize>(Source);
+		Size->StartSize.Distribution = MakeVector(Size, 10.0f);
+		UParticleModuleSizeMultiplyLife* SizeByLife = NewObject<UParticleModuleSizeMultiplyLife>(Source);
+		SizeByLife->LifeMultiplier.Distribution = MakeVector(SizeByLife, 3.0f);
+		UParticleModuleSizeScale* SizeScale = NewObject<UParticleModuleSizeScale>(Source);
+		SizeScale->SizeScale.Distribution = MakeVector(SizeScale, 2.0f);
+		Lod->Modules.Append({ Lifetime, Size, SizeByLife, SizeScale });
+		Source->Emitters.Add(Puffs);
+
+		FCascadeConvConversionReport Report;
+		UNiagaraSystem* Converted = FCascadeToNiagaraConverterV2::ConvertSystem(Source, TEXT("_SizeByLifeThenScale"), &Report, FCascadeConvOptions());
+		if (!TestNotNull(FString::Printf(TEXT("%s: system created"), AttributeName), Converted))
+		{
+			CascadeConvMaterialTests::CleanupAssets(Folder);
+			return false;
+		}
+		Converted->RequestCompile(false);
+		Converted->WaitForCompilationComplete(true);
+
+		// Cascade: Size Scale runs last and sets Size = base size 10 * 2, discarding Size By Life's * 3.
+		const TArray<float> Sizes = SimulateAttribute(Converted, TEXT("Puffs"), AttributeName);
+		TestTrue(FString::Printf(TEXT("%s: Puffs has live particles (%d values)"), AttributeName, Sizes.Num()), Sizes.Num() > 0);
+		for (int32 Index = 0; Index < Sizes.Num(); ++Index)
+		{
+			TestTrue(FString::Printf(TEXT("%s: Puffs component %d is %f, expected 20"), AttributeName, Index, Sizes[Index]), FMath::IsNearlyEqual(Sizes[Index], 20.0f, 0.01f));
+		}
+
+		CascadeConvMaterialTests::CleanupAssets(Folder);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCascadeConvGpuSizeOverrideTest, "CascadeConvV2.Size.GpuSizeOverride",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCascadeConvGpuSizeOverrideTest::RunTest(const FString& Parameters)
+{
+	UParticleSystem* Source = NewObject<UParticleSystem>(GetTransientPackage());
+	UParticleModuleTypeDataGpu* Gpu = NewObject<UParticleModuleTypeDataGpu>(Source);
+	UParticleModuleSizeScale* SizeScale = NewObject<UParticleModuleSizeScale>(Source);
+	UParticleModuleSizeMultiplyLife* SizeByLife = NewObject<UParticleModuleSizeMultiplyLife>(Source);
+	UParticleModuleSizeScaleBySpeed* BySpeed = NewObject<UParticleModuleSizeScaleBySpeed>(Source);
+
+	// The module that overrides Modules[Index] on a GPU emitter, or nullptr.
+	const TFunction<const UParticleModule*(TArray<UParticleModule*>, int32)> Overriding = [Gpu](TArray<UParticleModule*> Modules, int32 Index)
+	{
+		FFXModuleConverterArgs Args;
+		Args.CascadeModule = Modules[Index];
+		Args.TypeDataModule = Gpu;
+		Args.AllModules = Modules;
+		Args.ModuleIndex = Index;
+		return CascadeConvSize::FindOverridingSizeModule(Args);
+	};
+
+	// GPU Size By Life and Size Scale each replace the compiled size curve, so the last one wins.
+	TestTrue(TEXT("Size Scale before Size By Life is replaced"), Overriding({ SizeScale, SizeByLife }, 0) == SizeByLife);
+	TestNull(TEXT("Size By Life after Size Scale is kept"), Overriding({ SizeScale, SizeByLife }, 1));
+	// Initial Size resets the compiled GPU size curve.
+	UParticleModuleSize* InitialSize = NewObject<UParticleModuleSize>(Source);
+	TestTrue(TEXT("Size By Life before Initial Size is reset"), Overriding({ SizeByLife, InitialSize }, 0) == InitialSize);
+	// Size Scale By Speed is a separate GPU factor that multiplies in.
+	TestNull(TEXT("Size By Life before Size Scale By Speed is kept"), Overriding({ SizeByLife, BySpeed }, 0));
+	TestNull(TEXT("Size Scale By Speed before Size Scale is kept"), Overriding({ BySpeed, SizeScale }, 0));
+	// The same module object listed twice applies once, from its last entry.
+	TestTrue(TEXT("First entry of a repeated Size Scale is replaced"), Overriding({ SizeScale, SizeScale }, 0) == SizeScale);
+	TestNull(TEXT("Last entry of a repeated Size Scale is kept"), Overriding({ SizeScale, SizeScale }, 1));
 	return true;
 }
 

@@ -2,6 +2,7 @@
 
 #include "Converters/IFXConverters.h"
 #include "Converters/FXConverterFactories.h"
+#include "Converters/Modules/CascadeSizeShared.h"
 #include "Conversion/CascadeNiagaraConverterPaths.h"
 #include "Conversion/CascadeNiagaraDistributions.h"
 #include "Conversion/CascadeNiagaraScriptInputs.h"
@@ -23,6 +24,11 @@ public:
 	{
 		UParticleModuleSizeMultiplyLife* Module = CastChecked<UParticleModuleSizeMultiplyLife>(Args.CascadeModule);
 		UCascadeConvEmitterContext* Emitter = Args.EmitterContext;
+
+		if (CascadeConvSize::SkipIfSizeOverridden(Args))
+		{
+			return;
+		}
 
 		if (UNiagaraRendererProperties* RibbonRenderer = Emitter->FindRenderer(TEXT("RibbonRenderer")))
 		{

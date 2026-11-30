@@ -157,8 +157,9 @@ namespace
 			}
 		}
 
-		for (UParticleModule* Module : Modules)
+		for (int32 ModuleIndex = 0; ModuleIndex < Modules.Num(); ++ModuleIndex)
 		{
+			UParticleModule* Module = Modules[ModuleIndex];
 			if (Module == nullptr || !Module->bEnabled)
 			{
 				continue;
@@ -176,6 +177,7 @@ namespace
 			Args.RequiredModule = Required;
 			Args.TypeDataModule = TypeData;
 			Args.AllModules = Modules;
+			Args.ModuleIndex = ModuleIndex;
 			Args.EmitterContext = EmitterCtx;
 
 			ModuleConverter->Convert(Args);

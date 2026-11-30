@@ -2,6 +2,7 @@
 
 #include "Converters/IFXConverters.h"
 #include "Converters/FXConverterFactories.h"
+#include "Converters/Modules/CascadeSizeShared.h"
 #include "Conversion/CascadeNiagaraConverterPaths.h"
 #include "Conversion/CascadeNiagaraScriptInputs.h"
 #include "Core/CascadeNiagaraConversionContexts.h"
@@ -23,6 +24,11 @@ public:
 
 		UParticleModuleSizeScaleBySpeed* Module = CastChecked<UParticleModuleSizeScaleBySpeed>(Args.CascadeModule);
 		UCascadeConvEmitterContext* Emitter = Args.EmitterContext;
+
+		if (CascadeConvSize::SkipIfSizeOverridden(Args))
+		{
+			return;
+		}
 
 		const FVector2D SpeedScale = Module->SpeedScale;
 		const FVector2D MaxScale = Module->MaxScale;

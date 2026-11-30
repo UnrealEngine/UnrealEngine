@@ -17,10 +17,15 @@ struct FFXModuleConverterArgs
 	UParticleModuleRequired* RequiredModule = nullptr;
 	UParticleModuleTypeDataBase* TypeDataModule = nullptr; // may be null
 	TArrayView<UParticleModule*> AllModules;
+	/** Index of this entry in AllModules; the same module object can appear more than once. */
+	int32 ModuleIndex = INDEX_NONE;
 	UCascadeConvEmitterContext* EmitterContext = nullptr;
 
 	/** Find the first module in AllModules that is of (or derives from) InClass. */
 	UParticleModule* FindModule(const UClass* InClass) const;
+
+	/** The first enabled module of (or derived from) InClass after ModuleIndex in AllModules, so run after this one in Cascade. */
+	UParticleModule* FindEnabledModuleAfter(const UClass* InClass) const;
 };
 
 /** Converts a single Cascade UParticleModule to Niagara module scripts / set-parameter actions. */
