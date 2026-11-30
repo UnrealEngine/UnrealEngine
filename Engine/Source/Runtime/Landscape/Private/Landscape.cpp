@@ -8118,76 +8118,6 @@ TSet<ULandscapeLayerInfoObject*> ALandscapeProxy::GetValidTargetLayerObjects() c
 	return ValidLayerInfoObjects;
 }
 
-namespace UE::Landscape::Private
-{
-	/**
-	 * Raises a script error and returns true unless InLayerInfo can be assigned to the target layer InName. A layer info carries the name of the
-	 * one target layer it is for, which also keeps it from being assigned to two target layers of a landscape.
-	 */
-	static bool RaiseIfLayerInfoDoesNotFitTargetLayer(FName InName, const ULandscapeLayerInfoObject& InLayerInfo)
-	{
-		if (InLayerInfo.GetLayerName() != InName)
-		{
-			RaiseScriptError(FString::Printf(TEXT("[InvalidArgument:Arg] (InLayerInfo) layer info '%s' is for layer '%s', not '%s'"),
-				*InLayerInfo.GetName(), *InLayerInfo.GetLayerName().ToString(), *InName.ToString()));
-			return true;
-		}
-		return false;
-	}
-
-	/**
-	 * Weight data is edited through the landscape info, and an edit would miss the components of an unloaded streaming proxy.
-	 * @return the landscape info of InLandscape, null after raising a script error when it has none or when a streaming proxy is unloaded
-	 */
-	static ULandscapeInfo* FindFullyLoadedLandscapeInfoOrRaise(const ALandscape& InLandscape, const TCHAR* InAction)
-	{
-		ULandscapeInfo* LandscapeInfo = InLandscape.GetLandscapeInfo();
-		if (LandscapeInfo == nullptr)
-		{
-			RaiseScriptError(FString::Printf(TEXT("landscape '%s' has no landscape info; it has not been registered with the world."), *InLandscape.GetActorNameOrLabel()));
-			return nullptr;
-		}
-
-		const FIntRect CompleteExtent = LandscapeInfo->GetCompleteLandscapeExtent();
-		if (LandscapeInfo->HasUnloadedComponentsInRegion(CompleteExtent.Min.X, CompleteExtent.Min.Y, CompleteExtent.Max.X, CompleteExtent.Max.Y))
-		{
-			RaiseScriptError(FString::Printf(TEXT("landscape '%s' has unloaded streaming proxies. Load the whole landscape before %s."),
-				*InLandscape.GetActorNameOrLabel(), InAction));
-			return nullptr;
-		}
-
-		return LandscapeInfo;
-	}
-
-	/** Raises a script error and returns true when InLandscape has no target layer named InName */
-	static bool RaiseIfInvalidTargetLayer(const ALandscape& InLandscape, FName InName)
-	{
-		if (!InLandscape.HasTargetLayer(InName))
-		{
-			RaiseScriptError(FString::Printf(TEXT("[InvalidArgument:Arg] (InName) landscape '%s' has no target layer named '%s'. Call GetTargetLayerNames() to list them."),
-				*InLandscape.GetActorNameOrLabel(), *InName.ToString()));
-			return true;
-		}
-
-		return false;
-	}
-
-	/**
-	 * Raises and returns true for the visibility layer, which holds the landscape's holes. The editor doesn't let a user remove it or change its layer info :
-	 *  the landscape recognizes its weight data by the layer info ALandscapeProxy::VisibilityLayer
-	 */
-	static bool RaiseIfVisibilityLayer(FName InName, const TCHAR* InRestriction)
-	{
-		if ((ALandscapeProxy::VisibilityLayer != nullptr) && (InName == ALandscapeProxy::VisibilityLayer->GetLayerName()))
-		{
-			RaiseScriptError(FString::Printf(TEXT("[InvalidArgument:Arg] (InName) '%s' is the visibility layer, %s"), *InName.ToString(), InRestriction));
-			return true;
-		}
-
-		return false;
-	}
-} // namespace UE::Landscape::Private
-
 TArray<FName> ALandscape::GetTargetLayerNames_Script(bool bInIncludeVisibilityLayer) const
 {
 	// Unlike GetTargetLayerNames, which only lists the target layers that have a layer info, this lists all of them : a script has to see
@@ -8203,26 +8133,31 @@ TArray<FName> ALandscape::GetTargetLayerNames_Script(bool bInIncludeVisibilityLa
 	return TargetLayerNames;
 }
 
-ULandscapeLayerInfoObject* ALandscape::GetTargetLayerInfo_Script(FName InName) const
+ULandscapeLayerInfoObject* ALandscape::GetTargetLayerInfo_Script(FName InTargetLayerName) const
 {
-	if (UE::Landscape::Private::RaiseIfInvalidTargetLayer(*this, InName))
+	using namespace UE::Landscape;
+
+	const TValueOrScriptError<const FLandscapeTargetLayerSettings*> TargetLayer = FindTargetLayerSettings(*this, InTargetLayerName);
+	if (RaiseIfError(TargetLayer))
 	{
 		return nullptr;
 	}
 
-	return GetTargetLayers().FindChecked(InName).LayerInfoObj;
+	return TargetLayer.GetValue()->LayerInfoObj;
 }
 
-void ALandscape::SetTargetLayerInfo_Script(FName InName, ULandscapeLayerInfoObject* InLayerInfo)
+void ALandscape::SetTargetLayerInfo_Script(FName InTargetLayerName, ULandscapeLayerInfoObject* InLayerInfo)
 {
-	using namespace UE::Landscape::Private;
+	using namespace UE::Landscape;
 
-	if (UE::Landscape::RaiseIfNotEditorWorld(this))
+	if (RaiseIfError(ValidateIsEditorWorld(this)))
 	{
 		return;
 	}
 
-	if (RaiseIfInvalidTargetLayer(*this, InName) || RaiseIfVisibilityLayer(InName, TEXT("whose layer info cannot be changed")))
+	const TValueOrScriptError<const FLandscapeTargetLayerSettings*> TargetLayer = FindTargetLayerSettings(*this, InTargetLayerName);
+	if (RaiseIfError(TargetLayer)
+		|| RaiseIfError(ValidateTargetLayerArgIsNotVisibilityLayer(InTargetLayerName)))
 	{
 		return;
 	}
@@ -8230,16 +8165,16 @@ void ALandscape::SetTargetLayerInfo_Script(FName InName, ULandscapeLayerInfoObje
 	if (InLayerInfo == nullptr)
 	{
 		// Clearing the layer info would delete the weight data painted with it : a script has to ask for that by removing the target layer
-		UE::Landscape::RaiseScriptError(TEXT("[InvalidArgument:Arg] (InLayerInfo) Value: None is not allowed. Call RemoveTargetLayer() and AddTargetLayer() to clear a layer info."));
+		RaiseScriptArgError(TEXTVIEW("InLayerInfo"), TEXT("Value: None is not allowed. Call RemoveTargetLayer() and AddTargetLayer() to clear a layer info."));
 		return;
 	}
 
-	if (RaiseIfLayerInfoDoesNotFitTargetLayer(InName, *InLayerInfo))
+	if (RaiseIfError(ValidateLayerInfoArgFitsTargetLayerName(InTargetLayerName, *InLayerInfo)))
 	{
 		return;
 	}
 
-	ULandscapeLayerInfoObject* CurrentLayerInfo = GetTargetLayers().FindChecked(InName).LayerInfoObj;
+	ULandscapeLayerInfoObject* CurrentLayerInfo = TargetLayer.GetValue()->LayerInfoObj;
 	if (CurrentLayerInfo == InLayerInfo)
 	{
 		return;
@@ -8247,87 +8182,376 @@ void ALandscape::SetTargetLayerInfo_Script(FName InName, ULandscapeLayerInfoObje
 
 	if (CurrentLayerInfo == nullptr)
 	{
-		UpdateTargetLayer(InName, FLandscapeTargetLayerSettings(InLayerInfo));
+		UpdateTargetLayer(InTargetLayerName, FLandscapeTargetLayerSettings(InLayerInfo));
 		OnTargetLayersChangedDelegate.Broadcast();
 		return;
 	}
 
 	// UpdateTargetLayer only replaces the settings : the weight data painted with the current layer info has to move to the new one
-	if (ULandscapeInfo* LandscapeInfo = FindFullyLoadedLandscapeInfoOrRaise(*this, TEXT("changing a layer info")))
+	const TValueOrScriptError<ULandscapeInfo*> LandscapeInfo = FindLandscapeInfo(*this);
+	if (RaiseIfError(LandscapeInfo) || RaiseIfError(ValidateLandscapeIsFullyLoaded(*this, TEXT("changing a layer info"))))
 	{
-		LandscapeInfo->ReplaceLayer(CurrentLayerInfo, InLayerInfo);
-		OnTargetLayersChangedDelegate.Broadcast();
+		return;
 	}
+
+	LandscapeInfo.GetValue()->ReplaceLayer(CurrentLayerInfo, InLayerInfo);
+	OnTargetLayersChangedDelegate.Broadcast();
 }
 
-void ALandscape::AddTargetLayer_Script(FName InName, ULandscapeLayerInfoObject* InLayerInfo)
+void ALandscape::AddTargetLayer_Script(FName InTargetLayerName, ULandscapeLayerInfoObject* InLayerInfo)
 {
-	using namespace UE::Landscape::Private;
+	using namespace UE::Landscape;
 
-	if (UE::Landscape::RaiseIfNotEditorWorld(this))
+	if (RaiseIfError(ValidateIsEditorWorld(this)))
 	{
 		return;
 	}
 
 	// AddTargetLayer generates a name for NAME_None, which no landscape material samples
-	if (UE::Landscape::RaiseIfEqual(InName, NAME_None, TEXTVIEW("InName")))
+	if (RaiseIfError(ValidateArgNotEqual(InTargetLayerName, NAME_None, TEXTVIEW("InTargetLayerName"))))
 	{
 		return;
 	}
 
-	if (HasTargetLayer(InName))
+	if (HasTargetLayer(InTargetLayerName))
 	{
-		UE::Landscape::RaiseScriptError(FString::Printf(TEXT("[InvalidArgument:Arg] (InName) landscape '%s' already has a target layer named '%s'"),
-			*GetActorNameOrLabel(), *InName.ToString()));
+		RaiseScriptArgError(TEXTVIEW("InTargetLayerName"), FString::Printf(TEXT("landscape '%s' already has a target layer named '%s'"),
+			*GetActorNameOrLabel(), *InTargetLayerName.ToString()));
 		return;
 	}
 
 	// A target layer can be added without a layer info
-	if ((InLayerInfo != nullptr) && (RaiseIfLayerInfoDoesNotFitTargetLayer(InName, *InLayerInfo) || RaiseIfVisibilityLayer(InName, TEXT("which cannot be given a layer info"))))
+	if ((InLayerInfo != nullptr)
+		&& (RaiseIfError(ValidateLayerInfoArgFitsTargetLayerName(InTargetLayerName, *InLayerInfo))
+			|| RaiseIfError(ValidateTargetLayerArgIsNotVisibilityLayer(InTargetLayerName))))
 	{
 		return;
 	}
 
-	AddTargetLayer(InName, FLandscapeTargetLayerSettings(InLayerInfo));
+	AddTargetLayer(InTargetLayerName, FLandscapeTargetLayerSettings(InLayerInfo));
 	OnTargetLayersChangedDelegate.Broadcast();
 }
 
-void ALandscape::RemoveTargetLayer_Script(FName InName)
+void ALandscape::RemoveTargetLayer_Script(FName InTargetLayerName)
 {
-	using namespace UE::Landscape::Private;
+	using namespace UE::Landscape;
 
-	if (UE::Landscape::RaiseIfNotEditorWorld(this))
+	if (RaiseIfError(ValidateIsEditorWorld(this)))
 	{
 		return;
 	}
 
-	if (RaiseIfInvalidTargetLayer(*this, InName))
+	const TValueOrScriptError<const FLandscapeTargetLayerSettings*> TargetLayer = FindTargetLayerSettings(*this, InTargetLayerName);
+	if (RaiseIfError(TargetLayer))
 	{
 		return;
 	}
 
-	if (RaiseIfVisibilityLayer(InName, TEXT("which cannot be removed")))
+	if (RaiseIfError(ValidateTargetLayerArgIsNotVisibilityLayer(InTargetLayerName)))
 	{
 		return;
 	}
 
-	ULandscapeLayerInfoObject* LayerInfo = GetTargetLayers().FindChecked(InName).LayerInfoObj;
+	ULandscapeLayerInfoObject* LayerInfo = TargetLayer.GetValue()->LayerInfoObj;
 	if (LayerInfo == nullptr)
 	{
-		RemoveTargetLayer(InName);
+		RemoveTargetLayer(InTargetLayerName);
 		OnTargetLayersChangedDelegate.Broadcast();
 		return;
 	}
 
-	ULandscapeInfo* LandscapeInfo = FindFullyLoadedLandscapeInfoOrRaise(*this, TEXT("removing a target layer"));
-	if (LandscapeInfo == nullptr)
+	const TValueOrScriptError<ULandscapeInfo*> LandscapeInfo = FindLandscapeInfo(*this);
+	if (RaiseIfError(LandscapeInfo) || RaiseIfError(ValidateLandscapeIsFullyLoaded(*this, TEXT("removing a target layer"))))
 	{
 		return;
 	}
 
 	// Deletes the weight data painted with the layer info and calls RemoveTargetLayer on the landscape actor
-	LandscapeInfo->DeleteLayer(LayerInfo, InName);
+	LandscapeInfo.GetValue()->DeleteLayer(LayerInfo, InTargetLayerName);
 	OnTargetLayersChangedDelegate.Broadcast();
+}
+
+namespace UE::Landscape::Private
+{
+	/** @return a script error unless a stored height maps to a world-space height along the actor's Z axis alone, i.e. the landscape is upright with a non-zero Z scale */
+	static FSuccessOrScriptError ValidateIsWorldZAligned(const ALandscape& InLandscape)
+	{
+		const FRotator Rotation = InLandscape.GetActorRotation();
+		if (!FMath::IsNearlyZero(Rotation.Pitch) || !FMath::IsNearlyZero(Rotation.Roll))
+		{
+			return FScriptError(FString::Printf(TEXT("landscape '%s' is tilted (pitch %g, roll %g). Heights in world space need an upright landscape."),
+				*InLandscape.GetActorNameOrLabel(), Rotation.Pitch, Rotation.Roll));
+		}
+
+		if (FMath::IsNearlyZero(InLandscape.GetActorScale3D().Z))
+		{
+			return FScriptError(FString::Printf(TEXT("landscape '%s' has a zero Z scale, so it has no height range."), *InLandscape.GetActorNameOrLabel()));
+		}
+
+		return MakeValue();
+	}
+
+	/** @return a script error unless InValues holds one value per vertex of InRegion, none of them NaN, which the clamp of the conversion would store as the maximum */
+	template <typename ValueType>
+	static FSuccessOrScriptError ValidateDataFitsRegion(const TArray<ValueType>& InValues, const FIntRect& InRegion, FStringView InArgName)
+	{
+		const FIntPoint Size = InRegion.Max - InRegion.Min + FIntPoint(1, 1);
+		if (InValues.Num() != Size.X * Size.Y)
+		{
+			return FScriptError::ForArg(InArgName, FString::Printf(TEXT("has %d values but InRegion %s is %dx%d vertices and needs %d"),
+				InValues.Num(), *InRegion.ToString(), Size.X, Size.Y, Size.X * Size.Y));
+		}
+
+		const int32 NaNIndex = InValues.IndexOfByPredicate([](ValueType InValue) { return FMath::IsNaN(InValue); });
+		if (NaNIndex != INDEX_NONE)
+		{
+			return FScriptError::ForArg(InArgName, FString::Printf(TEXT("has NaN at index %d"), NaNIndex));
+		}
+
+		return MakeValue();
+	}
+
+	/** Reads the heights of InRegion from the edit layer InEditLayerGuid, or from the merged result for an invalid guid : a component falls back to its final textures for an edit layer it doesn't know */
+	static TArray<double> ReadWorldHeights(const ALandscape& InLandscape, const FGuid& InEditLayerGuid, const FIntRect& InRegion)
+	{
+		const FIntPoint Size = InRegion.Max - InRegion.Min + FIntPoint(1, 1);
+		TArray<uint16> StoredHeights;
+		StoredHeights.AddZeroed(Size.X * Size.Y);
+
+		FLandscapeEditDataInterface LandscapeEdit(InLandscape.GetLandscapeInfo(), InEditLayerGuid);
+		// The interface calls Modify() on every texture it locks, which would dirty the packages for a read
+		LandscapeEdit.SetShouldDirtyPackage(false);
+		LandscapeEdit.GetHeightDataFast(InRegion.Min.X, InRegion.Min.Y, InRegion.Max.X, InRegion.Max.Y, StoredHeights.GetData(), /*Stride = */0);
+
+		const double ActorZ = InLandscape.GetActorLocation().Z;
+		const double ScaleZ = InLandscape.GetActorScale3D().Z;
+		TArray<double> Heights;
+		Heights.Reserve(StoredHeights.Num());
+		for (const uint16 StoredHeight : StoredHeights)
+		{
+			Heights.Add(ActorZ + LandscapeDataAccess::GetLocalHeight(StoredHeight) * ScaleZ);
+		}
+		return Heights;
+	}
+
+	/** Reads the weights of InLayerInfo over InRegion from the edit layer InEditLayerGuid, or from the merged result for an invalid guid */
+	static TArray<float> ReadWeights(const ALandscape& InLandscape, const FGuid& InEditLayerGuid, ULandscapeLayerInfoObject* InLayerInfo, const FIntRect& InRegion)
+	{
+		const FIntPoint Size = InRegion.Max - InRegion.Min + FIntPoint(1, 1);
+		TArray<uint8> StoredWeights;
+		StoredWeights.AddZeroed(Size.X * Size.Y);
+
+		FLandscapeEditDataInterface LandscapeEdit(InLandscape.GetLandscapeInfo(), InEditLayerGuid);
+		// The interface calls Modify() on every texture it locks, which would dirty the packages for a read
+		LandscapeEdit.SetShouldDirtyPackage(false);
+		LandscapeEdit.GetWeightDataFast(InLayerInfo, InRegion.Min.X, InRegion.Min.Y, InRegion.Max.X, InRegion.Max.Y, StoredWeights.GetData(), /*Stride = */0);
+
+		TArray<float> Weights;
+		Weights.Reserve(StoredWeights.Num());
+		for (const uint8 StoredWeight : StoredWeights)
+		{
+			Weights.Add(StoredWeight / 255.0f);
+		}
+		return Weights;
+	}
+} // namespace UE::Landscape::Private
+
+FIntRect ALandscape::GetLoadedExtent_Script() const
+{
+	using namespace UE::Landscape;
+
+	FIntRect LoadedExtent;
+	const ULandscapeInfo* LandscapeInfo = GetLandscapeInfo();
+	if ((LandscapeInfo == nullptr) || !LandscapeInfo->GetLandscapeExtent(LoadedExtent))
+	{
+		RaiseScriptError(FString::Printf(TEXT("landscape '%s' has no loaded components."), *GetActorNameOrLabel()));
+		return FIntRect();
+	}
+
+	return LoadedExtent;
+}
+
+FIntRect ALandscape::GetCompleteExtent_Script() const
+{
+	using namespace UE::Landscape;
+
+	const TValueOrScriptError<FIntRect> CompleteExtent = FindCompleteLandscapeExtent(*this);
+	if (RaiseIfError(CompleteExtent))
+	{
+		return FIntRect();
+	}
+
+	return CompleteExtent.GetValue();
+}
+
+TArray<double> ALandscape::GetEditLayerHeightData_Script(FName InEditLayerName, const FIntRect& InRegion) const
+{
+	using namespace UE::Landscape;
+	using namespace UE::Landscape::Private;
+
+	const TValueOrScriptError<const ULandscapeEditLayerBase*> EditLayer = FindReadableEditLayer(*this, InEditLayerName);
+	if (RaiseIfError(EditLayer))
+	{
+		return TArray<double>();
+	}
+
+	if (RaiseIfError(ValidateIsWorldZAligned(*this)) || RaiseIfError(ValidateRegionArgIsLoaded(*this, InRegion)))
+	{
+		return TArray<double>();
+	}
+
+	return ReadWorldHeights(*this, EditLayer.GetValue()->GetGuid(), InRegion);
+}
+
+void ALandscape::SetEditLayerHeightData_Script(FName InEditLayerName, const FIntRect& InRegion, const TArray<double>& InHeights)
+{
+	using namespace UE::Landscape;
+	using namespace UE::Landscape::Private;
+
+	if (RaiseIfError(ValidateIsEditorWorld(this)))
+	{
+		return;
+	}
+
+	const TValueOrScriptError<const ULandscapeEditLayerBase*> EditLayerResult = FindWritableEditLayer(*this, InEditLayerName);
+	if (RaiseIfError(EditLayerResult))
+	{
+		return;
+	}
+
+	const ULandscapeEditLayerBase* EditLayer = EditLayerResult.GetValue();
+	if (RaiseIfError(EditLayer->ValidateNotLocked()) || RaiseIfError(ValidateIsWorldZAligned(*this))
+		|| RaiseIfError(ValidateRegionArgIsLoaded(*this, InRegion))
+		|| RaiseIfError(ValidateDataFitsRegion(InHeights, InRegion, TEXTVIEW("InHeights"))))
+	{
+		return;
+	}
+
+	const double ActorZ = GetActorLocation().Z;
+	const double ScaleZ = GetActorScale3D().Z;
+	TArray<uint16> StoredHeights;
+	StoredHeights.Reserve(InHeights.Num());
+	for (const double Height : InHeights)
+	{
+		StoredHeights.Add(LandscapeDataAccess::GetTexHeight(static_cast<float>((Height - ActorZ) / ScaleZ)));
+	}
+
+	// Same sequence as the Import/Export tool : the merge is requested once the accessor has flushed its textures
+	const FScopedSetLandscapeEditingLayer Scope(this, EditLayer->GetGuid(), [this] { RequestLayersContentUpdate(ELandscapeLayerUpdateMode::Update_Heightmap_All); });
+	FHeightmapAccessor</*bInUseInterp = */false> HeightmapAccessor(GetLandscapeInfo());
+	HeightmapAccessor.SetData(InRegion.Min.X, InRegion.Min.Y, InRegion.Max.X, InRegion.Max.Y, StoredHeights.GetData());
+}
+
+TArray<double> ALandscape::GetMergedHeightData_Script(const FIntRect& InRegion)
+{
+	using namespace UE::Landscape;
+	using namespace UE::Landscape::Private;
+
+	if (RaiseIfError(ValidateIsEditorWorld(this))
+		|| RaiseIfError(ValidateIsWorldZAligned(*this))
+		|| RaiseIfError(ValidateRegionArgIsLoaded(*this, InRegion))
+		|| RaiseIfError(ValidateLandscapeMergedResultIsAvailable(*this)))
+	{
+		return TArray<double>();
+	}
+
+	// A script doesn't let the landscape tick between a write and a read, so the pending merge is run here
+	ForceUpdateLayersContent();
+	return ReadWorldHeights(*this, FGuid(), InRegion);
+}
+
+TArray<float> ALandscape::GetEditLayerWeightData_Script(FName InEditLayerName, FName InTargetLayerName, const FIntRect& InRegion) const
+{
+	using namespace UE::Landscape;
+	using namespace UE::Landscape::Private;
+
+	const TValueOrScriptError<ULandscapeLayerInfoObject*> LayerInfo = FindTargetLayerInfo(*this, InTargetLayerName);
+	if (RaiseIfError(LayerInfo))
+	{
+		return TArray<float>();
+	}
+
+	const TValueOrScriptError<const ULandscapeEditLayerBase*> EditLayer = FindReadableEditLayer(*this, InEditLayerName);
+	if (RaiseIfError(EditLayer))
+	{
+		return TArray<float>();
+	}
+
+	if (RaiseIfError(ValidateRegionArgIsLoaded(*this, InRegion)))
+	{
+		return TArray<float>();
+	}
+
+	return ReadWeights(*this, EditLayer.GetValue()->GetGuid(), LayerInfo.GetValue(), InRegion);
+}
+
+void ALandscape::SetEditLayerWeightData_Script(FName InEditLayerName, FName InTargetLayerName, const FIntRect& InRegion, const TArray<float>& InWeights)
+{
+	using namespace UE::Landscape;
+	using namespace UE::Landscape::Private;
+
+	if (RaiseIfError(ValidateIsEditorWorld(this)))
+	{
+		return;
+	}
+
+	const TValueOrScriptError<ULandscapeLayerInfoObject*> LayerInfoResult = FindTargetLayerInfo(*this, InTargetLayerName);
+	if (RaiseIfError(LayerInfoResult))
+	{
+		return;
+	}
+
+	const TValueOrScriptError<const ULandscapeEditLayerBase*> EditLayerResult = FindWritableEditLayer(*this, InEditLayerName);
+	if (RaiseIfError(EditLayerResult))
+	{
+		return;
+	}
+
+	ULandscapeLayerInfoObject* LayerInfo = LayerInfoResult.GetValue();
+	const ULandscapeEditLayerBase* EditLayer = EditLayerResult.GetValue();
+	if (RaiseIfError(EditLayer->ValidateNotLocked()) || RaiseIfError(ValidateRegionArgIsLoaded(*this, InRegion))
+		|| RaiseIfError(ValidateDataFitsRegion(InWeights, InRegion, TEXTVIEW("InWeights"))))
+	{
+		return;
+	}
+
+	TArray<uint8> StoredWeights;
+	StoredWeights.Reserve(InWeights.Num());
+	for (const float Weight : InWeights)
+	{
+		StoredWeights.Add(static_cast<uint8>(FMath::RoundToInt(FMath::Clamp(Weight, 0.0f, 1.0f) * 255.0f)));
+	}
+
+	const FScopedSetLandscapeEditingLayer Scope(this, EditLayer->GetGuid(), [this] { RequestLayersContentUpdate(ELandscapeLayerUpdateMode::Update_Weightmap_All); });
+	TAlphamapAccessor</*bInUseInterp = */false> AlphamapAccessor(GetLandscapeInfo(), LayerInfo);
+	AlphamapAccessor.SetData(InRegion.Min.X, InRegion.Min.Y, InRegion.Max.X, InRegion.Max.Y, StoredWeights.GetData(), ELandscapeLayerPaintingRestriction::None);
+}
+
+TArray<float> ALandscape::GetMergedWeightData_Script(FName InTargetLayerName, const FIntRect& InRegion)
+{
+	using namespace UE::Landscape;
+	using namespace UE::Landscape::Private;
+
+	if (RaiseIfError(ValidateIsEditorWorld(this)))
+	{
+		return TArray<float>();
+	}
+
+	const TValueOrScriptError<ULandscapeLayerInfoObject*> LayerInfo = FindTargetLayerInfo(*this, InTargetLayerName);
+	if (RaiseIfError(LayerInfo))
+	{
+		return TArray<float>();
+	}
+
+	if (RaiseIfError(ValidateRegionArgIsLoaded(*this, InRegion))
+		|| RaiseIfError(ValidateLandscapeMergedResultIsAvailable(*this)))
+	{
+		return TArray<float>();
+	}
+
+	// A script doesn't let the landscape tick between a write and a read, so the pending merge is run here
+	ForceUpdateLayersContent();
+	return ReadWeights(*this, FGuid(), LayerInfo.GetValue(), InRegion);
 }
 #endif
 

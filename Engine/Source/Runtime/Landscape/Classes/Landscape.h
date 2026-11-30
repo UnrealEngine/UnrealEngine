@@ -390,34 +390,40 @@ public:
 	UE_INTERNAL LANDSCAPE_API TArray<FName> GetTargetLayerNames_Script(bool bInIncludeVisibilityLayer = false) const;
 
 	/**
-	 * @param InName : the name of the target layer
+	 * Raises a script error when the landscape has no target layer of that name.
+	 * @param InTargetLayerName : the name of the target layer
 	 * @return the layer info asset assigned to the target layer, null when it has none yet
 	 */
 	UFUNCTION(meta = (PythonCallable, ScriptName = "GetTargetLayerInfo"))
-	UE_INTERNAL LANDSCAPE_API ULandscapeLayerInfoObject* GetTargetLayerInfo_Script(FName InName) const;
+	UE_INTERNAL LANDSCAPE_API ULandscapeLayerInfoObject* GetTargetLayerInfo_Script(FName InTargetLayerName) const;
 
 	/**
-	 * Assigns a layer info asset to an existing target layer. Weight data painted with the previous asset moves to the new one. The visibility layer's layer info cannot be changed.
-	 * @param InName : the name of the target layer
+	 * Assigns a layer info asset to an existing target layer. Weight data painted with the previous asset moves to the new one. A layer info
+	 *  asset is for one layer name, so it cannot serve target layers of different names.
+	 * Raises a script error for an unknown target layer, the visibility layer, a null layer info, a layer info for another layer name and a
+	 *  landscape with unloaded streaming proxies.
+	 * @param InTargetLayerName : the name of the target layer
 	 * @param InLayerInfo : the layer info asset to assign, whose layer name must be the name of the target layer
 	 */
 	UFUNCTION(meta = (PythonCallable, ScriptName = "SetTargetLayerInfo"))
-	UE_INTERNAL LANDSCAPE_API void SetTargetLayerInfo_Script(FName InName, ULandscapeLayerInfoObject* InLayerInfo);
+	UE_INTERNAL LANDSCAPE_API void SetTargetLayerInfo_Script(FName InTargetLayerName, ULandscapeLayerInfoObject* InLayerInfo);
 
 	/**
 	 * Adds a target layer. Weight data can only be written once the target layer has a layer info asset.
-	 * @param InName : the name of the new target layer, which must be a layer the landscape material samples to have any effect
+	 * @param InTargetLayerName : the name of the new target layer, which must be a layer the landscape material samples to have any effect
 	 * @param InLayerInfo : the layer info asset to assign, null to add the target layer without one
 	 */
 	UFUNCTION(meta = (PythonCallable, ScriptName = "AddTargetLayer"))
-	UE_INTERNAL LANDSCAPE_API void AddTargetLayer_Script(FName InName, ULandscapeLayerInfoObject* InLayerInfo = nullptr);
+	UE_INTERNAL LANDSCAPE_API void AddTargetLayer_Script(FName InTargetLayerName, ULandscapeLayerInfoObject* InLayerInfo = nullptr);
 
 	/**
-	 * Removes a target layer and its weight data on every edit layer. The visibility layer cannot be removed.
-	 * @param InName : the name of the target layer
+	 * Removes a target layer and its weight data on every edit layer : adding a target layer of the same name afterwards does not bring the
+	 *  weights back.
+	 * Raises a script error for an unknown target layer, the visibility layer and a landscape with unloaded streaming proxies.
+	 * @param InTargetLayerName : the name of the target layer
 	 */
 	UFUNCTION(meta = (PythonCallable, ScriptName = "RemoveTargetLayer"))
-	UE_INTERNAL LANDSCAPE_API void RemoveTargetLayer_Script(FName InName);
+	UE_INTERNAL LANDSCAPE_API void RemoveTargetLayer_Script(FName InTargetLayerName);
 
 	/**
 	 * Creates a new edit layer on top of the edit layer stack
@@ -429,20 +435,120 @@ public:
 	UE_INTERNAL LANDSCAPE_API ULandscapeEditLayerBase* CreateEditLayer_Script(FName InName = NAME_None, TSubclassOf<ULandscapeEditLayerBase> InEditLayerClass = nullptr);
 
 	/**
-	 * Deletes an edit layer and its data. The last edit layer of a landscape cannot be deleted, nor can a locked edit layer
-	 * @param InEditLayer : the edit layer to delete, which must be one of this landscape's
+	 * Deletes an edit layer and its data.
+	 * Raises a script error for an edit layer of another landscape, the only edit layer of the landscape and a locked edit layer.
+	 * @param InEditLayer : the edit layer to delete
 	 */
 	UFUNCTION(meta = (PythonCallable, ScriptName = "DeleteEditLayer"))
 	UE_INTERNAL LANDSCAPE_API void DeleteEditLayer_Script(const ULandscapeEditLayerBase* InEditLayer);
 
 	/**
-	 * Moves an edit layer to another position in the edit layer stack, shifting the edit layers in between, locked or not. Raises if the edit
-	 *  layer to move is locked and its index would change
-	 * @param InEditLayer : the edit layer to move, which must be one of this landscape's
+	 * Moves an edit layer to another position in the edit layer stack, shifting the edit layers in between, locked or not.
+	 * Raises a script error for an edit layer of another landscape, an index outside the stack, and a locked edit layer whose index would change.
+	 * @param InEditLayer : the edit layer to move
 	 * @param InNewIndex : the new index of the edit layer in the list GetEditLayers returns : 0 is the bottom of the stack, merged first
 	 */
 	UFUNCTION(meta = (PythonCallable, ScriptName = "ReorderEditLayer"))
 	UE_INTERNAL LANDSCAPE_API void ReorderEditLayer_Script(const ULandscapeEditLayerBase* InEditLayer, int32 InNewIndex);
+
+	/**
+	 * Returns the vertices covered by the loaded components, as the region the height and weight data functions take.
+	 * A region is in landscape vertex coordinates : vertex (X, Y) sits at (X, Y, 0) in the landscape actor's local space, one unit per quad, and
+	 *  both Min and Max are inside the region, so it holds (Max.X - Min.X + 1) * (Max.Y - Min.Y + 1) vertices. Min is not always (0, 0).
+	 * A world position converts to these coordinates with the landscape actor's transform : GetActorTransform().InverseTransformPosition(WorldPosition)
+	 *  gives (X, Y) as fractional vertex coordinates, and TransformPosition converts back. The landscape of a World Composition level can have
+	 *  a section offset of its own, and its coordinates are then shifted by that offset.
+	 * Raises a script error when no component is loaded.
+	 * @return the region between the lowest and the highest loaded vertex, which contains unloaded vertices when the loaded components do not
+	 *  form a rectangle
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "GetLoadedExtent"))
+	UE_INTERNAL LANDSCAPE_API FIntRect GetLoadedExtent_Script() const;
+
+	/**
+	 * Returns the vertices covered by the whole landscape, including the streaming proxies of a World Partition landscape that are not loaded.
+	 *  A streaming proxy that is not loaded counts for its whole World Partition grid cell, so the region can extend past the last vertex of
+	 *  the landscape until that proxy is loaded.
+	 * Outside World Partition, the landscape does not know about the levels that are not loaded : the region covers the loaded components
+	 *  only, and the vertices of an unloaded level that lie inside a region read and write as those of a deleted component, without an error.
+	 * Raises a script error when the landscape has no components.
+	 * @return the region of the whole landscape, in the coordinates GetLoadedExtent describes
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "GetCompleteExtent"))
+	UE_INTERNAL LANDSCAPE_API FIntRect GetCompleteExtent_Script() const;
+
+	/**
+	 * Reads the heights stored on one edit layer. The bottom edit layer holds the terrain height ; on any other edit layer, the landscape
+	 *  actor's Z means no change and the edit layer adds (height - actor Z) to the edit layers below.
+	 * Vertices of deleted components read as the lowest representable height.
+	 * Raises a script error for an edit layer without stored data (a computed one), a landscape that is tilted or has a zero Z scale, and a
+	 *  region that is not entirely inside the landscape and loaded.
+	 * @param InEditLayerName : the name of the edit layer to read
+	 * @param InRegion : the vertices to read, in the coordinates GetLoadedExtent describes
+	 * @return the world-space heights in cm, one per vertex, row by row from InRegion.Min : index = (Y - Min.Y) * (Max.X - Min.X + 1) + (X - Min.X)
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "GetEditLayerHeightData"))
+	UE_INTERNAL LANDSCAPE_API TArray<double> GetEditLayerHeightData_Script(FName InEditLayerName, const FIntRect& InRegion) const;
+
+	/**
+	 * Replaces the heights stored on one edit layer. The merged result updates when the landscape ticks or on the next read of it.
+	 * Raises a script error for a locked or computed edit layer, a landscape that is tilted or has a zero Z scale, a region that is not
+	 *  entirely inside the landscape and loaded, a wrong number of heights and a NaN.
+	 * @param InEditLayerName : the name of the edit layer to write
+	 * @param InRegion : the vertices to write, in the coordinates GetLoadedExtent describes
+	 * @param InHeights : the world-space heights in cm, in the layout GetEditLayerHeightData returns. They are stored in steps of
+	 *  (actor Z scale / 128) cm and clamped to the representable range, actor Z - 256 * Z scale to actor Z + 255.992 * Z scale (one step
+	 *  below + 256)
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "SetEditLayerHeightData"))
+	UE_INTERNAL LANDSCAPE_API void SetEditLayerHeightData_Script(FName InEditLayerName, const FIntRect& InRegion, const TArray<double>& InHeights);
+
+	/**
+	 * Reads the heights of the merged result of all edit layers, which is what the landscape renders. A pending merge is run first, so the
+	 *  result is current right after a write. It cannot be written : it is rebuilt from the edit layers.
+	 * Raises a script error without rendering (commandlet or -NullRHI), and as GetEditLayerHeightData.
+	 * @param InRegion : the vertices to read, in the coordinates GetLoadedExtent describes
+	 * @return the world-space heights in cm, in the layout GetEditLayerHeightData returns
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "GetMergedHeightData"))
+	UE_INTERNAL LANDSCAPE_API TArray<double> GetMergedHeightData_Script(const FIntRect& InRegion);
+
+	/**
+	 * Reads the weights of one target layer stored on one edit layer.
+	 * Raises a script error for a target layer without a layer info, an edit layer without stored data (a computed one) and a region that is
+	 *  not entirely inside the landscape and loaded.
+	 * @param InEditLayerName : the name of the edit layer to read
+	 * @param InTargetLayerName : the name of the target layer
+	 * @param InRegion : the vertices to read, in the coordinates GetLoadedExtent describes
+	 * @return the weights, 0 to 1, in the layout GetEditLayerHeightData returns
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "GetEditLayerWeightData"))
+	UE_INTERNAL LANDSCAPE_API TArray<float> GetEditLayerWeightData_Script(FName InEditLayerName, FName InTargetLayerName, const FIntRect& InRegion) const;
+
+	/**
+	 * Replaces the weights of one target layer stored on one edit layer. The edit layer stores the weights as given and the other target
+	 *  layers keep theirs : blending between target layers (the blend method of their layer info) applies to the merged result only, so a
+	 *  target layer that should replace others needs zeros written to them. The merged result updates when the landscape ticks or on the
+	 *  next read of it.
+	 * Raises a script error for a target layer without a layer info, a locked or computed edit layer, a region that is not entirely inside
+	 *  the landscape and loaded, a wrong number of weights and a NaN.
+	 * @param InEditLayerName : the name of the edit layer to write
+	 * @param InTargetLayerName : the name of the target layer
+	 * @param InRegion : the vertices to write, in the coordinates GetLoadedExtent describes
+	 * @param InWeights : the weights, in the layout GetEditLayerHeightData returns. They are clamped to 0 to 1 and stored in 255 steps
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "SetEditLayerWeightData"))
+	UE_INTERNAL LANDSCAPE_API void SetEditLayerWeightData_Script(FName InEditLayerName, FName InTargetLayerName, const FIntRect& InRegion, const TArray<float>& InWeights);
+
+	/**
+	 * Reads the weights of one target layer in the merged result of all edit layers. A pending merge is run first.
+	 * Raises a script error without rendering (commandlet or -NullRHI), and as GetEditLayerWeightData.
+	 * @param InTargetLayerName : the name of the target layer
+	 * @param InRegion : the vertices to read, in the coordinates GetLoadedExtent describes
+	 * @return the weights, 0 to 1, in the layout GetEditLayerHeightData returns
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "GetMergedWeightData"))
+	UE_INTERNAL LANDSCAPE_API TArray<float> GetMergedWeightData_Script(FName InTargetLayerName, const FIntRect& InRegion);
 #endif // WITH_EDITOR
 
 	/**
@@ -544,11 +650,11 @@ public:
 
 	/**
 	 * Gets an edit layer by name. Raises a script error when no edit layer has that name.
-	 * @param InLayerName : the name of the edit layer, compared case-insensitively
+	 * @param InEditLayerName : the name of the edit layer, compared case-insensitively
 	 * @return the edit layer of that name
 	 */
 	UFUNCTION(meta = (PythonCallable, ScriptName = "GetEditLayer"))
-	UE_INTERNAL LANDSCAPE_API ULandscapeEditLayerBase* GetEditLayer_Script(FName InLayerName) const;
+	UE_INTERNAL LANDSCAPE_API ULandscapeEditLayerBase* GetEditLayer_Script(FName InEditLayerName) const;
 
 	LANDSCAPE_API const ULandscapeEditLayerBase* FindEditLayerOfTypeConst(const TSubclassOf<ULandscapeEditLayerBase>& InLayerClass) const;
 	LANDSCAPE_API ULandscapeEditLayerBase* FindEditLayerOfType(const TSubclassOf<ULandscapeEditLayerBase>& InLayerClass) const;

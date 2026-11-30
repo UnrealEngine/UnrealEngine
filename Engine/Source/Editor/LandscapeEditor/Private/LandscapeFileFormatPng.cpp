@@ -187,6 +187,12 @@ FLandscapeFileInfo FLandscapeWeightmapFileFormat_Png::Validate(const TCHAR* Weig
 		Result.ErrorMessage = LOCTEXT("Import_LayerColorPng", "The imported layer is not Grayscale. Results in-Editor will not be consistent with the source file.");
 	}
 
+	if ( Result.ResultCode != ELandscapeImportResult::Warning && !IsU8Channels(Image.Format) )
+	{
+		Result.ResultCode = ELandscapeImportResult::Warning;
+		Result.ErrorMessage = LOCTEXT("Import_LayerFileHighBitDepth", "The layer file does not appear to be an 8-bit png. The import *can* continue, but its values will be converted to 8 bits.");
+	}
+
 	FLandscapeFileResolution ImportResolution;
 	ImportResolution.Width = Image.SizeX;
 	ImportResolution.Height = Image.SizeY;

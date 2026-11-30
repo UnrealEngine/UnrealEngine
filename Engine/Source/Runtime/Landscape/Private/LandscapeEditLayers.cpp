@@ -8138,15 +8138,18 @@ ULandscapeEditLayerBase* ALandscape::GetEditLayer(const FName& InLayerName) cons
 	return const_cast<ULandscapeEditLayerBase*>(GetEditLayerConst(InLayerName));
 }
 
-ULandscapeEditLayerBase* ALandscape::GetEditLayer_Script(FName InLayerName) const
+ULandscapeEditLayerBase* ALandscape::GetEditLayer_Script(FName InEditLayerName) const
 {
-	ULandscapeEditLayerBase* EditLayer = GetEditLayer(InLayerName);
-	if (EditLayer == nullptr)
+	using namespace UE::Landscape;
+
+	const TValueOrScriptError<const ULandscapeEditLayerBase*> EditLayer = FindEditLayer(*this, InEditLayerName);
+	if (RaiseIfError(EditLayer))
 	{
-		UE::Landscape::RaiseScriptError(FString::Printf(TEXT("[InvalidArgument:Arg] (InLayerName) landscape '%s' has no edit layer named '%s'. Call GetEditLayers() to list them."),
-			*GetActorNameOrLabel(), *InLayerName.ToString()));
+		return nullptr;
 	}
-	return EditLayer;
+
+	// Same cast as GetEditLayer : the edit layers of a const landscape are not const
+	return const_cast<ULandscapeEditLayerBase*>(EditLayer.GetValue());
 }
 
 const ULandscapeEditLayerBase* ALandscape::FindEditLayerOfTypeConst(const TSubclassOf<ULandscapeEditLayerBase>& InLayerClass) const
@@ -8993,7 +8996,9 @@ bool ALandscape::ReorderLayer(int32 InStartingLayerIndex, int32 InDestinationLay
 
 ULandscapeEditLayerBase* ALandscape::CreateEditLayer_Script(FName InName, TSubclassOf<ULandscapeEditLayerBase> InEditLayerClass)
 {
-	if (UE::Landscape::RaiseIfNotEditorWorld(this))
+	using namespace UE::Landscape;
+
+	if (RaiseIfError(ValidateIsEditorWorld(this)))
 	{
 		return nullptr;
 	}
@@ -9001,7 +9006,7 @@ ULandscapeEditLayerBase* ALandscape::CreateEditLayer_Script(FName InName, TSubcl
 	const TSubclassOf<ULandscapeEditLayerBase> EditLayerClass = InEditLayerClass ? InEditLayerClass : TSubclassOf<ULandscapeEditLayerBase>(ULandscapeEditLayer::StaticClass());
 	if (EditLayerClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
 	{
-		UE::Landscape::RaiseScriptError(FString::Printf(TEXT("[InvalidArgument:Arg] (InEditLayerClass) %s is abstract or deprecated. Use a concrete class such as LandscapeEditLayer."),
+		RaiseScriptArgError(TEXTVIEW("InEditLayerClass"), FString::Printf(TEXT("%s is abstract or deprecated. Use a concrete class such as LandscapeEditLayer."),
 			*EditLayerClass->GetName()));
 		return nullptr;
 	}
@@ -9009,14 +9014,14 @@ ULandscapeEditLayerBase* ALandscape::CreateEditLayer_Script(FName InName, TSubcl
 	// CreateLayer doesn't enforce single-instance edit layer classes : only the editor UI does
 	if (!EditLayerClass.GetDefaultObject()->SupportsMultiple() && !GetLayersOfTypeConst(EditLayerClass).IsEmpty())
 	{
-		UE::Landscape::RaiseScriptError(FString::Printf(TEXT("[InvalidArgument:Arg] (InEditLayerClass) landscape '%s' already has an edit layer of class %s, and only one is allowed"),
+		RaiseScriptArgError(TEXTVIEW("InEditLayerClass"), FString::Printf(TEXT("landscape '%s' already has an edit layer of class %s, and only one is allowed"),
 			*GetActorNameOrLabel(), *EditLayerClass->GetName()));
 		return nullptr;
 	}
 
 	if (IsMaxLayersReached())
 	{
-		UE::Landscape::RaiseScriptError(FString::Printf(TEXT("landscape '%s' already has the maximum number of edit layers (%d, set in the Landscape project settings)."),
+		RaiseScriptError(FString::Printf(TEXT("landscape '%s' already has the maximum number of edit layers (%d, set in the Landscape project settings)."),
 			*GetActorNameOrLabel(), GetDefault<ULandscapeSettings>()->MaxNumberOfLayers));
 		return nullptr;
 	}
@@ -9025,7 +9030,7 @@ ULandscapeEditLayerBase* ALandscape::CreateEditLayer_Script(FName InName, TSubcl
 	// only NAME_None is left for CreateLayer to generate a name for
 	if (!InName.IsNone() && !IsLayerNameUnique(InName))
 	{
-		UE::Landscape::RaiseScriptError(FString::Printf(TEXT("[InvalidArgument:Arg] (InName) landscape '%s' already has an edit layer named '%s'"),
+		RaiseScriptArgError(TEXTVIEW("InName"), FString::Printf(TEXT("landscape '%s' already has an edit layer named '%s'"),
 			*GetActorNameOrLabel(), *InName.ToString()));
 		return nullptr;
 	}
@@ -9033,7 +9038,7 @@ ULandscapeEditLayerBase* ALandscape::CreateEditLayer_Script(FName InName, TSubcl
 	const int32 EditLayerIndex = CreateLayer(InName, EditLayerClass);
 	if (EditLayerIndex == INDEX_NONE)
 	{
-		UE::Landscape::RaiseScriptError(FString::Printf(TEXT("landscape '%s' could not create the edit layer."), *GetActorNameOrLabel()));
+		RaiseScriptError(FString::Printf(TEXT("landscape '%s' could not create the edit layer."), *GetActorNameOrLabel()));
 		return nullptr;
 	}
 
@@ -9042,26 +9047,20 @@ ULandscapeEditLayerBase* ALandscape::CreateEditLayer_Script(FName InName, TSubcl
 
 void ALandscape::DeleteEditLayer_Script(const ULandscapeEditLayerBase* InEditLayer)
 {
-	if (UE::Landscape::RaiseIfNotEditorWorld(this))
+	using namespace UE::Landscape;
+
+	if (RaiseIfError(ValidateIsEditorWorld(this)))
 	{
 		return;
 	}
 
-	// Checked before the lookup : a layer whose edit layer object failed to load would match a null argument
-	if (UE::Landscape::RaiseIfNull(InEditLayer, TEXTVIEW("InEditLayer")))
+	const TValueOrScriptError<int32> EditLayerIndex = FindEditLayerIndex(*this, InEditLayer);
+	if (RaiseIfError(EditLayerIndex))
 	{
 		return;
 	}
 
-	const int32 EditLayerIndex = GetLayerIndex(InEditLayer);
-	if (EditLayerIndex == INDEX_NONE)
-	{
-		UE::Landscape::RaiseScriptError(FString::Printf(TEXT("[InvalidArgument:Arg] (InEditLayer) '%s' is not an edit layer of landscape '%s'. Call GetEditLayers() to list them."),
-			*InEditLayer->GetLayerName().ToString(), *GetActorNameOrLabel()));
-		return;
-	}
-
-	if (InEditLayer->RaiseIfLocked())
+	if (RaiseIfError(InEditLayer->ValidateNotLocked()))
 	{
 		return;
 	}
@@ -9069,45 +9068,41 @@ void ALandscape::DeleteEditLayer_Script(const ULandscapeEditLayerBase* InEditLay
 	// DeleteLayer would leave the landscape without any edit layer
 	if (LandscapeEditLayers.Num() <= 1)
 	{
-		UE::Landscape::RaiseScriptError(FString::Printf(TEXT("[InvalidArgument:Arg] (InEditLayer) '%s' is the only edit layer of landscape '%s', which can't be deleted"),
+		RaiseScriptArgError(TEXTVIEW("InEditLayer"), FString::Printf(TEXT("'%s' is the only edit layer of landscape '%s', which can't be deleted"),
 			*InEditLayer->GetLayerName().ToString(), *GetActorNameOrLabel()));
 		return;
 	}
 
-	if (!DeleteLayer(EditLayerIndex))
+	if (!DeleteLayer(EditLayerIndex.GetValue()))
 	{
-		UE::Landscape::RaiseScriptError(FString::Printf(TEXT("landscape '%s' could not delete edit layer '%s'."), *GetActorNameOrLabel(), *InEditLayer->GetLayerName().ToString()));
+		RaiseScriptError(FString::Printf(TEXT("landscape '%s' could not delete edit layer '%s'."), *GetActorNameOrLabel(), *InEditLayer->GetLayerName().ToString()));
 	}
 }
 
 void ALandscape::ReorderEditLayer_Script(const ULandscapeEditLayerBase* InEditLayer, int32 InNewIndex)
 {
-	if (UE::Landscape::RaiseIfNotEditorWorld(this))
+	using namespace UE::Landscape;
+
+	if (RaiseIfError(ValidateIsEditorWorld(this)))
 	{
 		return;
 	}
 
-	// Checked before the lookup : a layer whose edit layer object failed to load would match a null argument
-	if (UE::Landscape::RaiseIfNull(InEditLayer, TEXTVIEW("InEditLayer")))
+	const TValueOrScriptError<int32> EditLayerIndexResult = FindEditLayerIndex(*this, InEditLayer);
+	if (RaiseIfError(EditLayerIndexResult))
 	{
 		return;
 	}
 
-	const int32 EditLayerIndex = GetLayerIndex(InEditLayer);
-	if (EditLayerIndex == INDEX_NONE)
-	{
-		UE::Landscape::RaiseScriptError(FString::Printf(TEXT("[InvalidArgument:Arg] (InEditLayer) '%s' is not an edit layer of landscape '%s'. Call GetEditLayers() to list them."),
-			*InEditLayer->GetLayerName().ToString(), *GetActorNameOrLabel()));
-		return;
-	}
+	const int32 EditLayerIndex = EditLayerIndexResult.GetValue();
 
-	if (UE::Landscape::RaiseIfNotInRange(InNewIndex, 0, LandscapeEditLayers.Num() - 1, TEXTVIEW("InNewIndex")))
+	if (RaiseIfError(ValidateArgInRange(InNewIndex, FInt32Range::Inclusive(0, LandscapeEditLayers.Num() - 1), TEXTVIEW("InNewIndex"))))
 	{
 		return;
 	}
 
 	// ReorderLayer returns false for an edit layer that is already in place, which is not an error for a script
-	if ((InNewIndex != EditLayerIndex) && !InEditLayer->RaiseIfLocked())
+	if ((InNewIndex != EditLayerIndex) && !RaiseIfError(InEditLayer->ValidateNotLocked()))
 	{
 		verify(ReorderLayer(EditLayerIndex, InNewIndex));
 	}

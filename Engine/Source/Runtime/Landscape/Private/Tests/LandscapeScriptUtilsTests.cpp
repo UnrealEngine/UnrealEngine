@@ -3,61 +3,52 @@
 #include "LandscapeScriptUtils.h"
 #include "LandscapeEditTypes.h"
 #include "LandscapeLayerInfoObject.h"
-#include "Math/IntPoint.h"
-#include "Math/IntVector.h"
 #include "Math/Plane.h"
 #include "Math/Quat.h"
+#include "Math/Range.h"
 #include "Math/Rotator.h"
 #include "Math/Vector.h"
-#include "Math/Vector2D.h"
-#include "Math/Vector4.h"
 #include "Misc/AutomationTest.h"
 
 #include <limits>
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLandscapeScriptUtilsValueRangeTest,
-	"Landscape.ScriptUtils.ValueRange",
+namespace UE::Landscape::Tests::Private
+{
+	/** @return the text a script would get from a result, empty when the result holds no error */
+	template<typename ValueType>
+	static FString GetErrorText(const UE::Landscape::TValueOrScriptError<ValueType>& Result)
+	{
+		return Result.HasValue() ? FString() : Result.GetError().ToString();
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLandscapeScriptUtilsFiniteValueTest,
+	"Landscape.ScriptUtils.FiniteValue",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
-bool FLandscapeScriptUtilsValueRangeTest::RunTest(const FString& Parameters)
+bool FLandscapeScriptUtilsFiniteValueTest::RunTest(const FString& Parameters)
 {
-	// The predicates under test are the building blocks of the RaiseIf functions
+	// The predicate under test is the building block of the Validate functions
 	using namespace UE::Landscape::Private;
 
-	UTEST_TRUE("Float in range", IsValueInRange(0.5f, 0.0f, 1.0f));
-	UTEST_TRUE("Float on bounds", IsValueInRange(1.0f, 0.0f, 1.0f) && IsValueInRange(0.0f, 0.0f, 1.0f));
-	UTEST_FALSE("Float above range", IsValueInRange(1.5f, 0.0f, 1.0f));
+	UTEST_TRUE("Float is finite", IsFiniteValue(0.5f));
 	UTEST_FALSE("Float NaN", IsFiniteValue(std::numeric_limits<float>::quiet_NaN()));
 	UTEST_FALSE("Double infinity", IsFiniteValue(std::numeric_limits<double>::infinity()));
 	UTEST_TRUE("Integer is finite", IsFiniteValue(int32(7)));
-	UTEST_TRUE("Integer in range", IsValueInRange(int32(7), 0, 10));
-	UTEST_FALSE("Integer below range", IsValueInRange(int32(-1), 0, 10));
 
-	UTEST_TRUE("Vector in range", IsValueInRange(FVector(5.0, 5.0, 5.0), FVector::ZeroVector, FVector(10.0)));
-	UTEST_FALSE("Vector one component above range", IsValueInRange(FVector(5.0, 11.0, 5.0), FVector::ZeroVector, FVector(10.0)));
-	UTEST_FALSE("Vector one component below range", IsValueInRange(FVector(5.0, -1.0, 5.0), FVector::ZeroVector, FVector(10.0)));
+	UTEST_TRUE("Vector is finite", IsFiniteValue(FVector(5.0, 5.0, 5.0)));
 	// Assigned after construction: the vector constructor has its own NaN diagnostic, which logs an error in Debug builds
 	FVector VectorWithInfiniteComponent = FVector::ZeroVector;
 	VectorWithInfiniteComponent.Y = std::numeric_limits<double>::infinity();
 	UTEST_FALSE("Vector with infinite component", IsFiniteValue(VectorWithInfiniteComponent));
-	UTEST_FALSE("Vector equal to the maximum of inverted bounds", IsValueInRange(FVector::ZeroVector, FVector(1.0), FVector::ZeroVector));
-	UTEST_FALSE("Float equal to the maximum of inverted bounds", IsValueInRange(0.0f, 1.0f, 0.0f));
-	UTEST_TRUE("Vector2D in range", IsValueInRange(FVector2D(1.0, 2.0), FVector2D::ZeroVector, FVector2D(10.0)));
-	UTEST_TRUE("Vector4 in range", IsValueInRange(FVector4(1.0, 2.0, 3.0, 4.0), FVector4(0.0, 0.0, 0.0, 0.0), FVector4(10.0, 10.0, 10.0, 10.0)));
-	UTEST_TRUE("IntVector in range", IsValueInRange(FIntVector(1, 2, 3), FIntVector::ZeroValue, FIntVector(10)));
-	UTEST_FALSE("IntPoint above range", IsValueInRange(FIntPoint(11, 2), FIntPoint::ZeroValue, FIntPoint(10)));
 
 	// The W component is assigned after construction: the plane constructor has its own NaN diagnostic
 	FPlane PlaneWithInfiniteW(0.0, 0.0, 1.0, 0.0);
 	PlaneWithInfiniteW.W = std::numeric_limits<double>::infinity();
 	UTEST_TRUE("Plane is finite", IsFiniteValue(FPlane(0.0, 0.0, 1.0, 5.0)));
 	UTEST_FALSE("Plane with infinite W", IsFiniteValue(PlaneWithInfiniteW));
-	UTEST_TRUE("Plane in range", IsValueInRange(FPlane(0.5, 0.5, 0.5, 0.5), FPlane(0.0, 0.0, 0.0, 0.0), FPlane(1.0, 1.0, 1.0, 1.0)));
-	UTEST_FALSE("Plane with W above range", IsValueInRange(FPlane(0.5, 0.5, 0.5, 5.0), FPlane(0.0, 0.0, 0.0, 0.0), FPlane(1.0, 1.0, 1.0, 1.0)));
-	UTEST_FALSE("Plane with W below range", IsValueInRange(FPlane(0.5, 0.5, 0.5, -5.0), FPlane(0.0, 0.0, 0.0, 0.0), FPlane(1.0, 1.0, 1.0, 1.0)));
-	UTEST_FALSE("Plane with X above range", IsValueInRange(FPlane(5.0, 0.5, 0.5, 0.5), FPlane(0.0, 0.0, 0.0, 0.0), FPlane(1.0, 1.0, 1.0, 1.0)));
 
 	UTEST_TRUE("Color is finite", IsFiniteValue(FLinearColor::Red));
 	UTEST_FALSE("Color with NaN component", IsFiniteValue(FLinearColor(0.0f, std::numeric_limits<float>::quiet_NaN(), 0.0f, 1.0f)));
@@ -68,106 +59,162 @@ bool FLandscapeScriptUtilsValueRangeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLandscapeScriptUtilsRaiseIfTest,
-	"Landscape.ScriptUtils.RaiseIf",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLandscapeScriptUtilsValidateTest,
+	"Landscape.ScriptUtils.Validate",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
-bool FLandscapeScriptUtilsRaiseIfTest::RunTest(const FString& Parameters)
+bool FLandscapeScriptUtilsValidateTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::Landscape;
+	using UE::Landscape::Tests::Private::GetErrorText;
 
 	const float NaN = std::numeric_limits<float>::quiet_NaN();
 
-	UTEST_FALSE("Finite quat does not raise", RaiseIfNotFinite(FQuat::Identity, TEXTVIEW("InRotation")));
-	UTEST_FALSE("Integer does not raise", RaiseIfNotFinite(int32(3), TEXTVIEW("InLODIndex")));
-	UTEST_FALSE("Float in range does not raise", RaiseIfNotInRange(0.5f, 0, 1, TEXTVIEW("InOpacity")));
-	UTEST_FALSE("Float on bound does not raise", RaiseIfNotInRange(1.0f, 0, 1, TEXTVIEW("InOpacity")));
-	UTEST_FALSE("Integer in range does not raise", RaiseIfNotInRange(int32(3), 0, 7, TEXTVIEW("InLODIndex")));
-	UTEST_FALSE("Vector in range does not raise",
-		RaiseIfNotInRange(FVector(1.0, 2.0, 3.0), FVector::ZeroVector, FVector(10.0), TEXTVIEW("InScale")));
+	UTEST_TRUE("Finite quat is valid", ValidateArgFinite(FQuat::Identity, TEXTVIEW("InRotation")).HasValue());
+	UTEST_TRUE("Integer is valid", ValidateArgFinite(int32(3), TEXTVIEW("InLODIndex")).HasValue());
+	UTEST_EQUAL("NaN is an error", GetErrorText(ValidateArgFinite(NaN, TEXTVIEW("InOpacity"))), TEXT("[InvalidArgument:Arg] (InOpacity) Value: nan is not finite"));
 
-	// There is no script frame here, so each raise is an error in the log. A logged error counts against one expected pattern only,
-	// so every pattern is a whole message.
-	AddExpectedErrorPlain(TEXT("[InvalidArgument:Arg] (InOpacity) Value: nan is not finite"), EAutomationExpectedErrorFlags::Contains, 2);
-	AddExpectedErrorPlain(TEXT("[InvalidArgument:Arg] (InOpacity) Value: 1.5, valid range: [0.0, 1.0]"), EAutomationExpectedErrorFlags::Contains, 1);
-	AddExpectedErrorPlain(TEXT("[InvalidArgument:Arg] (InScale) Value: X=1.000 Y=11.000 Z=3.000, valid range: ["), EAutomationExpectedErrorFlags::Contains, 1);
+	UTEST_TRUE("Float in range is valid", ValidateArgInRange(0.5f, FFloatRange::Inclusive(0.0f, 1.0f), TEXTVIEW("InOpacity")).HasValue());
+	UTEST_TRUE("Float on inclusive bounds is valid", ValidateArgInRange(1.0f, FFloatRange::Inclusive(0.0f, 1.0f), TEXTVIEW("InOpacity")).HasValue()
+		&& ValidateArgInRange(0.0f, FFloatRange::Inclusive(0.0f, 1.0f), TEXTVIEW("InOpacity")).HasValue());
+	UTEST_TRUE("Integer in range is valid", ValidateArgInRange(int32(3), FInt32Range::Inclusive(0, 7), TEXTVIEW("InLODIndex")).HasValue());
+	UTEST_TRUE("Unsigned 64-bit integer in range is valid", ValidateArgInRange(uint64(3), TRange<uint64>::AtLeast(1), TEXTVIEW("InCount")).HasValue());
+	UTEST_TRUE("Any finite value is in a range without bounds", ValidateArgInRange(-1.0e9f, FFloatRange::All(), TEXTVIEW("InOffset")).HasValue());
 
-	UTEST_TRUE("NaN raises", RaiseIfNotFinite(NaN, TEXTVIEW("InOpacity")));
-	UTEST_TRUE("NaN raises once from the range check", RaiseIfNotInRange(NaN, 0, 1, TEXTVIEW("InOpacity")));
-	UTEST_TRUE("Float above range raises", RaiseIfNotInRange(1.5f, 0, 1, TEXTVIEW("InOpacity")));
-	UTEST_TRUE("Vector with one component above range raises",
-		RaiseIfNotInRange(FVector(1.0, 11.0, 3.0), FVector::ZeroVector, FVector(10.0), TEXTVIEW("InScale")));
+	UTEST_EQUAL("NaN is the finite error from the range check",
+		GetErrorText(ValidateArgInRange(NaN, FFloatRange::Inclusive(0.0f, 1.0f), TEXTVIEW("InOpacity"))), TEXT("[InvalidArgument:Arg] (InOpacity) Value: nan is not finite"));
+	UTEST_EQUAL("NaN is the finite error from a range without bounds",
+		GetErrorText(ValidateArgInRange(NaN, FFloatRange::All(), TEXTVIEW("InOffset"))), TEXT("[InvalidArgument:Arg] (InOffset) Value: nan is not finite"));
+	UTEST_EQUAL("Float above range is an error",
+		GetErrorText(ValidateArgInRange(1.5f, FFloatRange::Inclusive(0.0f, 1.0f), TEXTVIEW("InOpacity"))),
+		TEXT("[InvalidArgument:Arg] (InOpacity) Value: 1.5, valid range: [0.0, 1.0]"));
+	UTEST_EQUAL("Integer below range is an error",
+		GetErrorText(ValidateArgInRange(int32(-1), FInt32Range::Inclusive(0, 7), TEXTVIEW("InLODIndex"))),
+		TEXT("[InvalidArgument:Arg] (InLODIndex) Value: -1, valid range: [0, 7]"));
+	UTEST_EQUAL("Float equal to the maximum of inverted bounds is an error",
+		GetErrorText(ValidateArgInRange(0.0f, FFloatRange::Inclusive(1.0f, 0.0f), TEXTVIEW("InOpacity"))),
+		TEXT("[InvalidArgument:Arg] (InOpacity) Value: 0.0, valid range: [1.0, 0.0]"));
 
-	UTEST_FALSE("Float on minimum does not raise", RaiseIfLessThan(0.0f, 0, TEXTVIEW("InFalloff")));
-	UTEST_FALSE("Integer on maximum does not raise", RaiseIfGreaterThan(int32(7), 7, TEXTVIEW("InLODCount")));
-	UTEST_FALSE("Vector above minimum does not raise", RaiseIfLessThan(FVector(1.0, 2.0, 3.0), FVector::ZeroVector, TEXTVIEW("InExtent")));
-	UTEST_FALSE("Vector on minimum does not raise", RaiseIfLessThan(FVector::ZeroVector, FVector::ZeroVector, TEXTVIEW("InExtent")));
-	UTEST_FALSE("Vector on maximum does not raise", RaiseIfGreaterThan(FVector(10.0), FVector(10.0), TEXTVIEW("InExtent")));
-	UTEST_FALSE("IntPoint inside bounds does not raise",
-		RaiseIfLessThan(FIntPoint(1, 2), FIntPoint::ZeroValue, TEXTVIEW("InSize")) || RaiseIfGreaterThan(FIntPoint(1, 2), FIntPoint(10), TEXTVIEW("InSize")));
+	// An argument error keeps the argument name apart from the message
+	const FSuccessOrScriptError AboveRange = ValidateArgInRange(1.5f, FFloatRange::Inclusive(0.0f, 1.0f), TEXTVIEW("InOpacity"));
+	UTEST_TRUE("Error of a value out of range", AboveRange.HasError());
+	UTEST_TRUE("Error of a value out of range is an argument error", AboveRange.GetError().IsArgError());
+	UTEST_EQUAL("Argument name of the error", AboveRange.GetError().ArgName, TEXT("InOpacity"));
+	UTEST_EQUAL("Message of the error", AboveRange.GetError().Message, TEXT("Value: 1.5, valid range: [0.0, 1.0]"));
 
-	AddExpectedErrorPlain(TEXT("[InvalidArgument:Arg] (InFalloff) Value: -0.5, minimum: 0.0"), EAutomationExpectedErrorFlags::Contains, 1);
-	AddExpectedErrorPlain(TEXT("[InvalidArgument:Arg] (InFalloff) Value: nan is not finite"), EAutomationExpectedErrorFlags::Contains, 1);
-	AddExpectedErrorPlain(TEXT("[InvalidArgument:Arg] (InLODCount) Value: 8, maximum: 7"), EAutomationExpectedErrorFlags::Contains, 1);
-	AddExpectedErrorPlain(TEXT("[InvalidArgument:Arg] (InExtent) Value: X=1.000 Y=-2.000 Z=3.000, minimum: "), EAutomationExpectedErrorFlags::Contains, 1);
-	AddExpectedErrorPlain(TEXT("[InvalidArgument:Arg] (InExtent) Value: X=1.000 Y=12.000 Z=3.000, maximum: "), EAutomationExpectedErrorFlags::Contains, 1);
+	UTEST_TRUE("Float on minimum is valid", ValidateArgInRange(0.0f, FFloatRange::AtLeast(0.0f), TEXTVIEW("InFalloff")).HasValue());
+	UTEST_TRUE("Integer on maximum is valid", ValidateArgInRange(int32(7), FInt32Range::AtMost(7), TEXTVIEW("InLODCount")).HasValue());
+	UTEST_EQUAL("Float below minimum is an error",
+		GetErrorText(ValidateArgInRange(-0.5f, FFloatRange::AtLeast(0.0f), TEXTVIEW("InFalloff"))), TEXT("[InvalidArgument:Arg] (InFalloff) Value: -0.5, minimum: 0.0"));
+	UTEST_EQUAL("Integer above maximum is an error",
+		GetErrorText(ValidateArgInRange(int32(8), FInt32Range::AtMost(7), TEXTVIEW("InLODCount"))), TEXT("[InvalidArgument:Arg] (InLODCount) Value: 8, maximum: 7"));
+	UTEST_TRUE("Infinity is an error from the minimum check",
+		GetErrorText(ValidateArgInRange(std::numeric_limits<float>::infinity(), FFloatRange::AtLeast(0.0f), TEXTVIEW("InRadius")))
+			.StartsWith(TEXT("[InvalidArgument:Arg] (InRadius) Value: ")));
+	UTEST_TRUE("Negative infinity is an error from the maximum check",
+		GetErrorText(ValidateArgInRange(-std::numeric_limits<float>::infinity(), FFloatRange::AtMost(1.0f), TEXTVIEW("InRadius")))
+			.StartsWith(TEXT("[InvalidArgument:Arg] (InRadius) Value: ")));
+	UTEST_EQUAL("NaN is the finite error from the minimum check",
+		GetErrorText(ValidateArgInRange(NaN, FFloatRange::AtLeast(0.0f), TEXTVIEW("InFalloff"))), TEXT("[InvalidArgument:Arg] (InFalloff) Value: nan is not finite"));
 
-	// Each of these arguments raises twice, with a message whose value text is not worth pinning down
-	AddExpectedErrorPlain(TEXT("[InvalidArgument:Arg] (InRadius) Value: "), EAutomationExpectedErrorFlags::Contains, 2);
-	AddExpectedErrorPlain(TEXT("[InvalidArgument:Arg] (InSize) Value: "), EAutomationExpectedErrorFlags::Contains, 2);
+	UTEST_TRUE("Float above an exclusive minimum is valid", ValidateArgInRange(0.5f, FFloatRange::GreaterThan(0.0f), TEXTVIEW("InRadius")).HasValue());
+	UTEST_EQUAL("Float on an exclusive minimum is an error",
+		GetErrorText(ValidateArgInRange(0.0f, FFloatRange::GreaterThan(0.0f), TEXTVIEW("InRadius"))),
+		TEXT("[InvalidArgument:Arg] (InRadius) Value: 0.0, must be greater than 0.0"));
+	UTEST_EQUAL("Integer on an exclusive maximum is an error",
+		GetErrorText(ValidateArgInRange(int32(7), FInt32Range::LessThan(7), TEXTVIEW("InLODIndex"))),
+		TEXT("[InvalidArgument:Arg] (InLODIndex) Value: 7, must be less than 7"));
+	UTEST_EQUAL("Float on the exclusive side of a half-open range is an error",
+		GetErrorText(ValidateArgInRange(0.0f, FFloatRange(FFloatRange::BoundsType::Exclusive(0.0f), FFloatRange::BoundsType::Inclusive(1.0f)), TEXTVIEW("InOpacity"))),
+		TEXT("[InvalidArgument:Arg] (InOpacity) Value: 0.0, valid range: (0.0, 1.0]"));
+	UTEST_EQUAL("Float on the bounds of an exclusive range is an error",
+		GetErrorText(ValidateArgInRange(1.0f, FFloatRange::Exclusive(0.0f, 1.0f), TEXTVIEW("InOpacity"))),
+		TEXT("[InvalidArgument:Arg] (InOpacity) Value: 1.0, valid range: (0.0, 1.0)"));
 
-	UTEST_TRUE("Float below minimum raises", RaiseIfLessThan(-0.5f, 0, TEXTVIEW("InFalloff")));
-	UTEST_TRUE("Infinity raises from the minimum check", RaiseIfLessThan(std::numeric_limits<float>::infinity(), 0, TEXTVIEW("InRadius")));
-	UTEST_TRUE("Negative infinity raises from the maximum check", RaiseIfGreaterThan(-std::numeric_limits<float>::infinity(), 1, TEXTVIEW("InRadius")));
-	UTEST_TRUE("IntPoint with one component below minimum raises", RaiseIfLessThan(FIntPoint(1, -1), FIntPoint::ZeroValue, TEXTVIEW("InSize")));
-	UTEST_TRUE("IntPoint with one component above maximum raises", RaiseIfGreaterThan(FIntPoint(1, 11), FIntPoint(10), TEXTVIEW("InSize")));
-	UTEST_TRUE("NaN raises once from the minimum check", RaiseIfLessThan(NaN, 0, TEXTVIEW("InFalloff")));
-	UTEST_TRUE("Integer above maximum raises", RaiseIfGreaterThan(int32(8), 7, TEXTVIEW("InLODCount")));
-	UTEST_TRUE("Vector with one component below minimum raises",
-		RaiseIfLessThan(FVector(1.0, -2.0, 3.0), FVector::ZeroVector, TEXTVIEW("InExtent")));
-	UTEST_TRUE("Vector with one component above maximum raises",
-		RaiseIfGreaterThan(FVector(1.0, 12.0, 3.0), FVector(10.0), TEXTVIEW("InExtent")));
+	UTEST_TRUE("Different enum value is valid",
+		ValidateArgNotEqual(ELandscapeToolTargetType::Heightmap, ELandscapeToolTargetType::Invalid, TEXTVIEW("InType")).HasValue());
+	UTEST_TRUE("Different integer is valid", ValidateArgNotEqual(int32(3), INDEX_NONE, TEXTVIEW("InLayerIndex")).HasValue());
+	UTEST_TRUE("Same integer is valid", ValidateArgEqual(int32(4), 4, TEXTVIEW("InChannelCount")).HasValue());
+	UTEST_TRUE("Same vector is valid", ValidateArgEqual(FVector::OneVector, FVector(1.0), TEXTVIEW("InScale")).HasValue());
 
-	UTEST_FALSE("Different enum value does not raise",
-		RaiseIfEqual(ELandscapeToolTargetType::Heightmap, ELandscapeToolTargetType::Invalid, TEXTVIEW("InType")));
-	UTEST_FALSE("Different integer does not raise", RaiseIfEqual(int32(3), INDEX_NONE, TEXTVIEW("InLayerIndex")));
-	UTEST_FALSE("Same integer does not raise", RaiseIfNotEqual(int32(4), 4, TEXTVIEW("InChannelCount")));
-	UTEST_FALSE("Same vector does not raise", RaiseIfNotEqual(FVector::OneVector, FVector(1.0), TEXTVIEW("InScale")));
-
-	AddExpectedErrorPlain(TEXT("[InvalidArgument:Arg] (InType) Value: Invalid is not allowed"), EAutomationExpectedErrorFlags::Contains, 1);
-	AddExpectedErrorPlain(TEXT("[InvalidArgument:Arg] (InLayerIndex) Value: -1 is not allowed"), EAutomationExpectedErrorFlags::Contains, 1);
-	AddExpectedErrorPlain(TEXT("[InvalidArgument:Arg] (InChannelCount) Value: 3, expected: 4"), EAutomationExpectedErrorFlags::Contains, 1);
-
-	UTEST_TRUE("Same enum value raises",
-		RaiseIfEqual(ELandscapeToolTargetType::Invalid, ELandscapeToolTargetType::Invalid, TEXTVIEW("InType")));
-	UTEST_TRUE("Same integer raises", RaiseIfEqual(int32(INDEX_NONE), INDEX_NONE, TEXTVIEW("InLayerIndex")));
-	UTEST_TRUE("Different integer raises", RaiseIfNotEqual(int32(3), 4, TEXTVIEW("InChannelCount")));
+	UTEST_EQUAL("Same enum value is an error",
+		GetErrorText(ValidateArgNotEqual(ELandscapeToolTargetType::Invalid, ELandscapeToolTargetType::Invalid, TEXTVIEW("InType"))),
+		TEXT("[InvalidArgument:Arg] (InType) Value: Invalid is not allowed"));
+	UTEST_EQUAL("Same integer is an error",
+		GetErrorText(ValidateArgNotEqual(int32(INDEX_NONE), INDEX_NONE, TEXTVIEW("InLayerIndex"))), TEXT("[InvalidArgument:Arg] (InLayerIndex) Value: -1 is not allowed"));
+	UTEST_EQUAL("Different integer is an error",
+		GetErrorText(ValidateArgEqual(int32(3), 4, TEXTVIEW("InChannelCount"))), TEXT("[InvalidArgument:Arg] (InChannelCount) Value: 3, expected: 4"));
 
 	ULandscapeLayerInfoObject* Object = NewObject<ULandscapeLayerInfoObject>();
 	const ULandscapeLayerInfoObject* ConstObject = Object;
 	const TObjectPtr<ULandscapeLayerInfoObject> ObjectPtr = Object;
 	const TWeakObjectPtr<ULandscapeLayerInfoObject> WeakObjectPtr = Object;
-	AddExpectedErrorPlain(TEXT("is not in the editor world. PIE and preview worlds are not supported."), EAutomationExpectedErrorFlags::Contains, 2);
-	UTEST_TRUE("Object that is in no world raises", RaiseIfNotEditorWorld(Object));
-	UTEST_TRUE("Null object raises", RaiseIfNotEditorWorld(nullptr));
+#if WITH_EDITOR
+	const FSuccessOrScriptError NotInAnyWorld = ValidateIsEditorWorld(Object);
+	UTEST_TRUE("Object that is in no world is an error",
+		GetErrorText(NotInAnyWorld).EndsWith(TEXT("is not in the editor world. PIE and preview worlds are not supported.")));
+	UTEST_FALSE("Error of an object that is in no world is not an argument error", NotInAnyWorld.GetError().IsArgError());
+	UTEST_TRUE("Null object is an error",
+		GetErrorText(ValidateIsEditorWorld(nullptr)).EndsWith(TEXT("is not in the editor world. PIE and preview worlds are not supported.")));
+#endif // WITH_EDITOR
 
-	UTEST_FALSE("Pointer to an object does not raise", RaiseIfNull(Object, TEXTVIEW("InLayerInfo")));
-	UTEST_FALSE("Pointer to a const object does not raise", RaiseIfNull(ConstObject, TEXTVIEW("InLayerInfo")));
-	UTEST_FALSE("TObjectPtr to an object does not raise", RaiseIfNull(ObjectPtr, TEXTVIEW("InLayerInfo")));
-	UTEST_FALSE("TWeakObjectPtr to an object does not raise", RaiseIfNull(WeakObjectPtr, TEXTVIEW("InLayerInfo")));
-
-	AddExpectedErrorPlain(TEXT("[InvalidArgument:Arg] (InLayerInfo) Value: None is not allowed"), EAutomationExpectedErrorFlags::Contains, 3);
-	AddExpectedErrorPlain(TEXT("[InvalidArgument:Arg] (InDestroyedLayerInfo) Value: None is not allowed"), EAutomationExpectedErrorFlags::Contains, 1);
+	UTEST_TRUE("Pointer to an object is valid", ValidateArgNotNull(Object, TEXTVIEW("InLayerInfo")).HasValue());
+	UTEST_TRUE("Pointer to a const object is valid", ValidateArgNotNull(ConstObject, TEXTVIEW("InLayerInfo")).HasValue());
+	UTEST_TRUE("TObjectPtr to an object is valid", ValidateArgNotNull(ObjectPtr, TEXTVIEW("InLayerInfo")).HasValue());
+	UTEST_TRUE("TWeakObjectPtr to an object is valid", ValidateArgNotNull(WeakObjectPtr, TEXTVIEW("InLayerInfo")).HasValue());
 
 	const ULandscapeLayerInfoObject* NullObject = nullptr;
-	UTEST_TRUE("Null pointer raises", RaiseIfNull(NullObject, TEXTVIEW("InLayerInfo")));
-	UTEST_TRUE("Null TObjectPtr raises", RaiseIfNull(TObjectPtr<ULandscapeLayerInfoObject>(), TEXTVIEW("InLayerInfo")));
-	UTEST_TRUE("Null TWeakObjectPtr raises", RaiseIfNull(TWeakObjectPtr<ULandscapeLayerInfoObject>(), TEXTVIEW("InLayerInfo")));
+	UTEST_EQUAL("Null pointer is an error",
+		GetErrorText(ValidateArgNotNull(NullObject, TEXTVIEW("InLayerInfo"))), TEXT("[InvalidArgument:Arg] (InLayerInfo) Value: None is not allowed"));
+	UTEST_EQUAL("Null TObjectPtr is an error",
+		GetErrorText(ValidateArgNotNull(TObjectPtr<ULandscapeLayerInfoObject>(), TEXTVIEW("InLayerInfo"))), TEXT("[InvalidArgument:Arg] (InLayerInfo) Value: None is not allowed"));
+	UTEST_EQUAL("Null TWeakObjectPtr is an error",
+		GetErrorText(ValidateArgNotNull(TWeakObjectPtr<ULandscapeLayerInfoObject>(), TEXTVIEW("InLayerInfo"))), TEXT("[InvalidArgument:Arg] (InLayerInfo) Value: None is not allowed"));
 
 	// A destroyed object is only seen as null through a weak pointer : the other two still hold its address until it is garbage collected
 	Object->MarkAsGarbage();
-	UTEST_TRUE("TWeakObjectPtr to a destroyed object raises", RaiseIfNull(WeakObjectPtr, TEXTVIEW("InDestroyedLayerInfo")));
-	UTEST_FALSE("Pointer to a destroyed object does not raise", RaiseIfNull(Object, TEXTVIEW("InDestroyedLayerInfo")));
+	UTEST_EQUAL("TWeakObjectPtr to a destroyed object is an error",
+		GetErrorText(ValidateArgNotNull(WeakObjectPtr, TEXTVIEW("InDestroyedLayerInfo"))), TEXT("[InvalidArgument:Arg] (InDestroyedLayerInfo) Value: None is not allowed"));
+	UTEST_TRUE("Pointer to a destroyed object is valid", ValidateArgNotNull(Object, TEXTVIEW("InDestroyedLayerInfo")).HasValue());
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLandscapeScriptUtilsRaiseTest,
+	"Landscape.ScriptUtils.Raise",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FLandscapeScriptUtilsRaiseTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Landscape;
+
+	// Nothing is reported until an error is raised
+	const FSuccessOrScriptError NotFinite = ValidateArgFinite(std::numeric_limits<float>::quiet_NaN(), TEXTVIEW("InOpacity"));
+	const TValueOrScriptError<int32> NoValue = FScriptError(TEXT("the value could not be found."));
+	UTEST_TRUE("A result with an error holds no value", NotFinite.HasError() && !NotFinite.HasValue() && NoValue.HasError() && !NoValue.HasValue());
+
+	UTEST_FALSE("A result without an error raises nothing", RaiseIfError(ValidateArgFinite(0.5f, TEXTVIEW("InOpacity"))));
+	const TValueOrScriptError<int32> Value = MakeValue(3);
+	UTEST_FALSE("A result with a value raises nothing", RaiseIfError(Value));
+	UTEST_EQUAL("A result with a value holds it", Value.GetValue(), 3);
+
+	// There is no script frame here, so each raise is an error in the log. A logged error counts against one expected pattern only,
+	// so every pattern is a whole message.
+	AddExpectedErrorPlain(TEXT("[InvalidArgument:Arg] (InOpacity) Value: nan is not finite"), EAutomationExpectedErrorFlags::Contains, 1);
+	AddExpectedErrorPlain(TEXT("the value could not be found."), EAutomationExpectedErrorFlags::Contains, 2);
+
+	UTEST_TRUE("A validation error is raised", RaiseIfError(NotFinite));
+	UTEST_TRUE("The error of a value result is raised", RaiseIfError(NoValue));
+	RaiseScriptError(TEXT("the value could not be found."));
+
+	// An error passes from one result type to another, and the result it came from keeps it
+	const TValueOrScriptError<int32> Source = FScriptError::ForArg(TEXTVIEW("InName"), TEXT("has no value"));
+	const TValueOrScriptError<FString> Passed = Source;
+	UTEST_EQUAL("A passed error keeps its text", Passed.GetError().ToString(), TEXT("[InvalidArgument:Arg] (InName) has no value"));
+	UTEST_TRUE("The result an error was passed on from still holds it", Source.HasError());
+	const FSuccessOrScriptError PassedFromValidation = FSuccessOrScriptError(NotFinite);
+	const TValueOrScriptError<int32> PassedToValue = PassedFromValidation;
+	UTEST_TRUE("A validation still holds its error after passing it on", PassedFromValidation.HasError() && PassedToValue.HasError());
 
 	return true;
 }
@@ -181,6 +228,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLandscapeScriptUtilsPropertyClampTest,
 bool FLandscapeScriptUtilsPropertyClampTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::Landscape;
+	using UE::Landscape::Tests::Private::GetErrorText;
 
 	const UClass* Class = ULandscapeLayerInfoObject::StaticClass();
 	// Hardness is clamped to [0, 1], the tiling only has a minimum of 0.01 and the color mask has no clamp metadata
@@ -188,25 +236,25 @@ bool FLandscapeScriptUtilsPropertyClampTest::RunTest(const FString& Parameters)
 	const FName Tiling = ULandscapeLayerInfoObject::GetSplineFalloffModulationTilingMemberName();
 	const FName ColorMask = ULandscapeLayerInfoObject::GetSplineFalloffModulationColorMaskMemberName();
 
-	UTEST_FALSE("In range does not raise", RaiseIfNotInPropertyRange(Class, Hardness, 0.5f, TEXTVIEW("InHardness")));
-	UTEST_FALSE("On bounds does not raise", RaiseIfNotInPropertyRange(Class, Hardness, 0.0f, TEXTVIEW("InHardness"))
-		|| RaiseIfNotInPropertyRange(Class, Hardness, 1.0f, TEXTVIEW("InHardness")));
-	UTEST_FALSE("Float on a minimum that is not exact in binary does not raise",
-		RaiseIfNotInPropertyRange(Class, Tiling, 0.01f, TEXTVIEW("InTiling")));
-	UTEST_FALSE("No maximum does not raise", RaiseIfNotInPropertyRange(Class, Tiling, 1.0e9f, TEXTVIEW("InTiling")));
-	UTEST_FALSE("No clamp metadata does not raise", RaiseIfNotInPropertyRange(Class, ColorMask, 1000, TEXTVIEW("InColorMask")));
+	UTEST_TRUE("In range is valid", ValidateArgInPropertyRange(Class, Hardness, 0.5f, TEXTVIEW("InHardness")).HasValue());
+	UTEST_TRUE("On bounds is valid", ValidateArgInPropertyRange(Class, Hardness, 0.0f, TEXTVIEW("InHardness")).HasValue()
+		&& ValidateArgInPropertyRange(Class, Hardness, 1.0f, TEXTVIEW("InHardness")).HasValue());
+	UTEST_TRUE("Float on a minimum that is not exact in binary is valid",
+		ValidateArgInPropertyRange(Class, Tiling, 0.01f, TEXTVIEW("InTiling")).HasValue());
+	UTEST_TRUE("No maximum is valid", ValidateArgInPropertyRange(Class, Tiling, 1.0e9f, TEXTVIEW("InTiling")).HasValue());
+	UTEST_TRUE("No clamp metadata is valid", ValidateArgInPropertyRange(Class, ColorMask, 1000, TEXTVIEW("InColorMask")).HasValue());
 
-	AddExpectedErrorPlain(TEXT("[InvalidArgument:Arg] (InHardness) Value: 1.5, valid range: [0.0, 1.0]"), EAutomationExpectedErrorFlags::Contains, 1);
-	AddExpectedErrorPlain(TEXT("[InvalidArgument:Arg] (InHardness) Value: -0.5, valid range: [0.0, 1.0]"), EAutomationExpectedErrorFlags::Contains, 1);
-	AddExpectedErrorPlain(TEXT("[InvalidArgument:Arg] (InTiling) Value: 0.0, minimum: 0.01"), EAutomationExpectedErrorFlags::Contains, 1);
-	AddExpectedErrorPlain(TEXT("[InvalidArgument:Arg] (InHardness) Value: nan is not finite"), EAutomationExpectedErrorFlags::Contains, 1);
+	UTEST_EQUAL("Above maximum is an error", GetErrorText(ValidateArgInPropertyRange(Class, Hardness, 1.5f, TEXTVIEW("InHardness"))),
+		TEXT("[InvalidArgument:Arg] (InHardness) Value: 1.5, valid range: [0.0, 1.0]"));
+	UTEST_EQUAL("Below minimum is an error", GetErrorText(ValidateArgInPropertyRange(Class, Hardness, -0.5f, TEXTVIEW("InHardness"))),
+		TEXT("[InvalidArgument:Arg] (InHardness) Value: -0.5, valid range: [0.0, 1.0]"));
+	UTEST_EQUAL("Below a minimum with no maximum is an error", GetErrorText(ValidateArgInPropertyRange(Class, Tiling, 0.0f, TEXTVIEW("InTiling"))),
+		TEXT("[InvalidArgument:Arg] (InTiling) Value: 0.0, minimum: 0.01"));
+	UTEST_EQUAL("NaN is an error", GetErrorText(ValidateArgInPropertyRange(Class, Hardness, std::numeric_limits<float>::quiet_NaN(), TEXTVIEW("InHardness"))),
+		TEXT("[InvalidArgument:Arg] (InHardness) Value: nan is not finite"));
 
-	UTEST_TRUE("Above maximum raises", RaiseIfNotInPropertyRange(Class, Hardness, 1.5f, TEXTVIEW("InHardness")));
-	UTEST_TRUE("Below minimum raises", RaiseIfNotInPropertyRange(Class, Hardness, -0.5f, TEXTVIEW("InHardness")));
-	UTEST_TRUE("Below a minimum with no maximum raises", RaiseIfNotInPropertyRange(Class, Tiling, 0.0f, TEXTVIEW("InTiling")));
-	UTEST_TRUE("NaN raises", RaiseIfNotInPropertyRange(Class, Hardness, std::numeric_limits<float>::quiet_NaN(), TEXTVIEW("InHardness")));
-
-	// Hardness is private, so the member pointer overload is reached through the script setter that uses it
+	// Hardness is private, so the member pointer overload is reached through the script setter that uses it. There is no script frame
+	// here, so each error a script setter raises is an error in the log
 	AddExpectedErrorPlain(TEXT("[InvalidArgument:Arg] (InHardness) Value: 2.0, valid range: [0.0, 1.0]"), EAutomationExpectedErrorFlags::Contains, 1);
 	ULandscapeLayerInfoObject* LayerInfo = NewObject<ULandscapeLayerInfoObject>();
 	LayerInfo->SetHardness_Script(0.25f, /*bInModify = */false);

@@ -177,8 +177,9 @@ public:
 		OutData.Empty(DestWidth * DestHeight);
 		OutData.AddUninitialized(DestWidth * DestHeight);
 
-		const float XScale = (float)(SrcWidth - 1) / (DestWidth - 1);
-		const float YScale = (float)(SrcHeight - 1) / (DestHeight - 1);
+		// A destination of a single vertex along an axis takes the first source vertex along that axis
+		const float XScale = (DestWidth > 1) ? (float)(SrcWidth - 1) / (DestWidth - 1) : 0.0f;
+		const float YScale = (DestHeight > 1) ? (float)(SrcHeight - 1) / (DestHeight - 1) : 0.0f;
 		for (int32 Y = 0; Y < DestHeight; ++Y)
 		{
 			for (int32 X = 0; X < DestWidth; ++X)

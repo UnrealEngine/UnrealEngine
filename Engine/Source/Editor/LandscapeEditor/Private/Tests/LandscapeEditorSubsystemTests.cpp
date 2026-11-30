@@ -12,6 +12,8 @@
 #include "EditorWorldUtils.h"
 #include "Engine/World.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformFile.h"
+#include "HAL/PlatformFileManager.h"
 #include "Landscape.h"
 #include "LandscapeComponent.h"
 #include "LandscapeEdMode.h"
@@ -45,6 +47,8 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 	TUniquePtr<FScopedEditorWorld> ScopedEditorWorld;
 	ULandscapeEditorSubsystem* Subsystem = nullptr;
 	ALandscape* Landscape = nullptr;
+	/** Every vertex of the fixture landscape: 2x2 components of 1 section with 7 quads. */
+	const FIntRect WholeRegion = FIntRect(0, 0, 14, 14);
 
 	/**
 	 * Every function that takes a landscape, labelled with its compiler-checked name and bound to default arguments so the
@@ -55,19 +59,23 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 	{
 		ULandscapeEditorSubsystem* S = Subsystem;
 		const FName EditLayerName = TEXT("Layer");
-		const FName PaintLayerName = TEXT("Grass");
+		const FName TargetLayerName = TEXT("Grass");
+		const FIntRect Region = WholeRegion;
 		const FString FilePath = TestFilePath(TEXT("Default.png"));
 		return {
 			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, DeleteLandscape), [S](ALandscape* L) { S->DeleteLandscape(L); } },
-			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, GetLandscapeResolution), [S](ALandscape* L) { S->GetLandscapeResolution(L); } },
-			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, ExportHeightmapToFile), [S, EditLayerName, FilePath](ALandscape* L) { S->ExportHeightmapToFile(L, EditLayerName, FilePath, true); } },
-			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, ExportWeightmapToFile), [S, EditLayerName, PaintLayerName, FilePath](ALandscape* L) { S->ExportWeightmapToFile(L, EditLayerName, PaintLayerName, FilePath, true); } },
-			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, GetHeightmapData), [S, EditLayerName](ALandscape* L) { S->GetHeightmapData(L, EditLayerName); } },
-			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, SetHeightmapData), [S, EditLayerName](ALandscape* L) { S->SetHeightmapData(L, EditLayerName, TArray<double>()); } },
-			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, GetWeightmapData), [S, EditLayerName, PaintLayerName](ALandscape* L) { S->GetWeightmapData(L, EditLayerName, PaintLayerName); } },
-			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, SetWeightmapData), [S, EditLayerName, PaintLayerName](ALandscape* L) { S->SetWeightmapData(L, EditLayerName, PaintLayerName, TArray<float>()); } },
-			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, ImportHeightmapFromFile), [S, EditLayerName, FilePath](ALandscape* L) { S->ImportHeightmapFromFile(L, EditLayerName, FilePath, false, false); } },
-			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, ImportWeightmapFromFile), [S, EditLayerName, PaintLayerName, FilePath](ALandscape* L) { S->ImportWeightmapFromFile(L, EditLayerName, PaintLayerName, FilePath, false, false); } },
+			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, ExportEditLayerHeightmap),
+				[S, EditLayerName, Region, FilePath](ALandscape* L) { S->ExportEditLayerHeightmap(L, EditLayerName, Region, FilePath); } },
+			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, ExportMergedHeightmap),
+				[S, Region, FilePath](ALandscape* L) { S->ExportMergedHeightmap(L, Region, FilePath); } },
+			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, ExportEditLayerWeightmap),
+				[S, EditLayerName, TargetLayerName, Region, FilePath](ALandscape* L) { S->ExportEditLayerWeightmap(L, EditLayerName, TargetLayerName, Region, FilePath); } },
+			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, ExportMergedWeightmap),
+				[S, TargetLayerName, Region, FilePath](ALandscape* L) { S->ExportMergedWeightmap(L, TargetLayerName, Region, FilePath); } },
+			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, ImportHeightmap),
+				[S, EditLayerName, Region, FilePath](ALandscape* L) { S->ImportHeightmap(L, EditLayerName, Region, FilePath, false, false); } },
+			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, ImportWeightmap),
+				[S, EditLayerName, TargetLayerName, Region, FilePath](ALandscape* L) { S->ImportWeightmap(L, EditLayerName, TargetLayerName, Region, FilePath, false, false); } },
 		};
 	}
 
@@ -165,10 +173,10 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 		{
 			if (const UFunction* Function = FindPythonCallable(FunctionName))
 			{
-				const FObjectProperty* LandscapeParam = CastField<FObjectProperty>(Function->FindPropertyByName(TEXT("Landscape")));
+				const FObjectProperty* LandscapeParam = CastField<FObjectProperty>(Function->FindPropertyByName(TEXT("InLandscape")));
 				if (LandscapeParam == nullptr || LandscapeParam->PropertyClass != ALandscape::StaticClass())
 				{
-					Assert.Fail(FString::Printf(TEXT("%s has no ALandscape* parameter named Landscape."), FunctionName));
+					Assert.Fail(FString::Printf(TEXT("%s has no ALandscape* parameter named InLandscape."), FunctionName));
 				}
 			}
 		}
@@ -179,9 +187,9 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 		for (const TPair<const TCHAR*, TFunction<void(ALandscape*)>>& Function : GetAllLandscapeFunctionsWithDefaultParams())
 		{
 			const FString RaisedError = Capture([&Function] { Function.Value(nullptr); });
-			if (!RaisedError.StartsWith(TEXT("landscape is None")))
+			if (!RaisedError.StartsWith(TEXT("[InvalidArgument:Arg] (InLandscape) landscape is None")))
 			{
-				Assert.Fail(FString::Printf(TEXT("%s: Python adds the class name, so the message itself must not carry a prefix. Got \"%s\"."),
+				Assert.Fail(FString::Printf(TEXT("%s: Python adds the class name, so the message itself must start with the argument it is about. Got \"%s\"."),
 					Function.Key, *RaisedError));
 			}
 		}
@@ -976,7 +984,7 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 		ASSERT_THAT(IsTrue(Created->GetLandscapeMaterial() == Material));
 		ASSERT_THAT(IsTrue(Created->GetActorRelativeScale3D().Equals(FVector(100.0, 100.0, 50.0))));
 
-		ASSERT_THAT(IsTrue(GetValue<FIntPoint>([this, Created] { return Subsystem->GetLandscapeResolution(Created); }) == FIntPoint(15, 22)));
+		ASSERT_THAT(IsTrue(GetValue<FIntRect>([Created] { return Created->GetLoadedExtent_Script(); }) == FIntRect(0, 0, 14, 21)));
 		const FBox Bounds = Created->GetLoadedBounds();
 		ASSERT_THAT(IsTrue(FVector2D(Bounds.GetCenter()).Equals(FVector2D(1000.0, 2000.0), 0.01), TEXT("Location is the centre of the landscape.")));
 		ASSERT_THAT(IsTrue(FVector2D(Bounds.GetSize()).Equals(FVector2D(1400.0, 2100.0), 0.01)));
@@ -1043,10 +1051,10 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 	TEST_METHOD(GetLandscapeLayout_DescribesTestLandscape)
 	{
 		// The fixture landscape is 2x2 components of 1 section with 7 quads, centred on the origin at scale 100.
-		const FIntPoint Resolution = GetValue<FIntPoint>([this] { return Subsystem->GetLandscapeResolution(Landscape); });
-		ASSERT_THAT(IsTrue(Resolution == FIntPoint(15, 15)));
-		// A script derives the component count from the resolution and the component size.
-		ASSERT_THAT(IsTrue((Resolution - FIntPoint(1, 1)) / Landscape->ComponentSizeQuads == FIntPoint(2, 2)));
+		const FIntRect Extent = GetValue<FIntRect>([this] { return Landscape->GetLoadedExtent_Script(); });
+		ASSERT_THAT(IsTrue(Extent == WholeRegion));
+		// A script derives the component count from the extent and the component size.
+		ASSERT_THAT(IsTrue((Extent.Max - Extent.Min) / Landscape->ComponentSizeQuads == FIntPoint(2, 2)));
 	}
 
 	TEST_METHOD(LandscapeGetLoadedBounds_IsReflectedForPython)
@@ -1284,7 +1292,7 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 	{
 		// The C++ function generates a name for NAME_None, which no landscape material samples.
 		const int32 InitialCount = GetTargetLayerNamesOf(Landscape).Num();
-		ExpectRaised([this] { Landscape->AddTargetLayer_Script(NAME_None, nullptr); }, TEXT("(InName) Value: None is not allowed"));
+		ExpectRaised([this] { Landscape->AddTargetLayer_Script(NAME_None, nullptr); }, TEXT("(InTargetLayerName) Value: None is not allowed"));
 		ASSERT_THAT(AreEqual(InitialCount, GetTargetLayerNamesOf(Landscape).Num()));
 	}
 
@@ -1430,263 +1438,525 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 		ASSERT_THAT(IsTrue(FPackageName::IsValidLongPackageName(Folder / TEXT("Grass_LayerInfo")), Folder));
 	}
 
-	TEST_METHOD(ExportHeightmapToFile_WritesEditLayerAndMergedHeights)
+	TEST_METHOD(GetLoadedExtent_AndGetCompleteExtent_DescribeTestLandscape)
+	{
+		ASSERT_THAT(IsTrue(GetValue<FIntRect>([this] { return Landscape->GetLoadedExtent_Script(); }) == WholeRegion));
+		ASSERT_THAT(IsTrue(GetValue<FIntRect>([this] { return Landscape->GetCompleteExtent_Script(); }) == WholeRegion));
+
+		ALandscape* EmptyLandscape = ScopedEditorWorld->GetWorld()->SpawnActor<ALandscape>();
+		ASSERT_THAT(IsNotNull(EmptyLandscape));
+		ExpectRaised([EmptyLandscape] { EmptyLandscape->GetLoadedExtent_Script(); }, TEXT("has no loaded components"));
+		ExpectRaised([EmptyLandscape] { EmptyLandscape->GetCompleteExtent_Script(); }, TEXT("has no components"));
+	}
+
+	TEST_METHOD(ExportEditLayerHeightmap_AndExportMergedHeightmap_WriteTheRegion)
 	{
 		const FString EditLayerFile = TestFilePath(TEXT("Layer.png"));
-		ExpectNotRaised([this, &EditLayerFile] { Subsystem->ExportHeightmapToFile(Landscape, TEXT("Layer"), EditLayerFile, true); });
+		ExpectNotRaised([this, &EditLayerFile] { Subsystem->ExportEditLayerHeightmap(Landscape, TEXT("Layer"), WholeRegion, EditLayerFile); });
 		ASSERT_THAT(IsTrue(IFileManager::Get().FileExists(*EditLayerFile)));
 		FLandscapeTiledImage ExportedImage;
 		ASSERT_THAT(IsTrue(ExportedImage.Load<uint16>(*EditLayerFile).ResultCode != ELandscapeImportResult::Error));
 		ASSERT_THAT(IsTrue(ExportedImage.GetResolution() == FIntPoint(15, 15)));
 
 		const FString MergedFile = TestFilePath(TEXT("Merged.r16"));
-		ExpectNotRaised([this, &MergedFile] { Subsystem->ExportHeightmapToFile(Landscape, NAME_None, MergedFile, true); });
+		ExpectNotRaised([this, &MergedFile] { Subsystem->ExportMergedHeightmap(Landscape, FIntRect(2, 3, 5, 6), MergedFile); });
 		ASSERT_THAT(IsTrue(IFileManager::Get().FileExists(*MergedFile)));
-		ASSERT_THAT(AreEqual(static_cast<int64>(15 * 15 * sizeof(uint16)), IFileManager::Get().FileSize(*MergedFile)));
+		ASSERT_THAT(AreEqual(static_cast<int64>(4 * 4 * sizeof(uint16)), IFileManager::Get().FileSize(*MergedFile)));
 	}
 
-	TEST_METHOD(ExportHeightmapToFile_RaisesForUnknownExtension)
+	TEST_METHOD(ExportMergedHeightmap_WritesTheMergedHeights)
+	{
+		// A second edit layer adds 100 cm everywhere, so the merged result differs from both layers.
+		SetEditLayerHeights(TEXT("Layer"), MakeHeightRamp());
+		CreateEditLayer(TEXT("Detail"), nullptr, INDEX_NONE);
+		TArray<double> Offset;
+		Offset.Init(100.0, 15 * 15);
+		SetEditLayerHeights(TEXT("Detail"), Offset);
+
+		const FString File = TestFilePath(TEXT("Merged.png"));
+		ExpectNotRaised([this, &File] { Subsystem->ExportMergedHeightmap(Landscape, WholeRegion, File); });
+
+		CreateEditLayer(TEXT("Copy"), nullptr, INDEX_NONE);
+		ExpectNotRaised([this, &File] { Subsystem->ImportHeightmap(Landscape, TEXT("Copy"), WholeRegion, File, false, false); });
+		const TArray<double> Expected = MakeHeights(FIntPoint(15, 15), [](int32 X, int32) { return X * 100.0 + 100.0; });
+		AssertNearlyEqualArrays(Expected, GetEditLayerHeights(TEXT("Copy")), 0.01, TEXT("Heights imported from the merged export"));
+	}
+
+	TEST_METHOD(ExportEditLayerHeightmap_RaisesForUnknownExtensionAndRelativePath)
 	{
 		const FString File = TestFilePath(TEXT("Layer.txt"));
-		ExpectRaised([this, &File] { Subsystem->ExportHeightmapToFile(Landscape, TEXT("Layer"), File, true); }, TEXT("has no heightmap file format for extension '.txt'"));
+		ExpectRaised([this, &File] { Subsystem->ExportEditLayerHeightmap(Landscape, TEXT("Layer"), WholeRegion, File); }, TEXT("has no heightmap file format for extension '.txt'"));
+		ASSERT_THAT(IsFalse(IFileManager::Get().FileExists(*File)));
+
+		// A relative path resolves against the working directory, outside the folder the fixture cleans up : a file that a failed run left
+		// there must not fail the next one
+		const TCHAR* RelativeFile = TEXT("LandscapeEditorSubsystemTest_Relative.png");
+		IFileManager::Get().Delete(RelativeFile, /*RequireExists = */false, /*EvenReadOnly = */false, /*Quiet = */true);
+		ON_SCOPE_EXIT
+		{
+			IFileManager::Get().Delete(RelativeFile, /*RequireExists = */false, /*EvenReadOnly = */false, /*Quiet = */true);
+		};
+		ExpectRaised([this, RelativeFile] { Subsystem->ExportEditLayerHeightmap(Landscape, TEXT("Layer"), WholeRegion, RelativeFile); }, TEXT("is a relative path"));
+		ExpectRaised([this, RelativeFile] { Subsystem->ExportMergedHeightmap(Landscape, WholeRegion, RelativeFile); }, TEXT("is a relative path"));
+		ASSERT_THAT(IsFalse(IFileManager::Get().FileExists(RelativeFile)));
+	}
+
+	TEST_METHOD(ExportEditLayerHeightmap_RaisesForUnknownEditLayerAndRegionOutsideTheLandscape)
+	{
+		ExpectRaised([this] { Subsystem->ExportEditLayerHeightmap(Landscape, TEXT("Missing"), WholeRegion, TestFilePath(TEXT("Missing.png"))); }, TEXT("no edit layer named 'Missing'"));
+		// The merged result is no longer selected by an empty edit layer name.
+		ExpectRaised([this] { Subsystem->ExportEditLayerHeightmap(Landscape, NAME_None, WholeRegion, TestFilePath(TEXT("None.png"))); }, TEXT("no edit layer named 'None'"));
+
+		const FString File = TestFilePath(TEXT("Outside.png"));
+		ExpectRaised([this, &File] { Subsystem->ExportEditLayerHeightmap(Landscape, TEXT("Layer"), FIntRect(0, 0, 15, 14), File); }, TEXT("(InRegion)"));
+		ExpectRaised([this, &File] { Subsystem->ExportMergedHeightmap(Landscape, FIntRect(-1, 0, 14, 14), File); }, TEXT("(InRegion)"));
 		ASSERT_THAT(IsFalse(IFileManager::Get().FileExists(*File)));
 	}
 
-	TEST_METHOD(ExportHeightmapToFile_RaisesForUnknownEditLayer)
-	{
-		ExpectRaised([this] { Subsystem->ExportHeightmapToFile(Landscape, TEXT("Missing"), TestFilePath(TEXT("Missing.png")), true); }, TEXT("no edit layer named 'Missing'"));
-	}
-
-	TEST_METHOD(ExportHeightmapToFile_RaisesForTiledExportWithoutWorldPartition)
-	{
-		ExpectRaised([this] { Subsystem->ExportHeightmapToFile(Landscape, TEXT("Layer"), TestFilePath(TEXT("Tiled.png")), false); }, TEXT("needs a World Partition landscape"));
-	}
-
-	TEST_METHOD(ExportHeightmapToFile_RaisesWhenTheFileCannotBeWritten)
+	TEST_METHOD(ExportEditLayerHeightmap_RaisesWhenTheFileCannotBeWritten)
 	{
 		// A folder in the file's place makes the file format's write fail; the formats report nothing themselves.
 		const FString File = TestFilePath(TEXT("Blocked.png"));
 		ASSERT_THAT(IsTrue(IFileManager::Get().MakeDirectory(*File, /*Tree = */true)));
-		ExpectRaised([this, &File] { Subsystem->ExportHeightmapToFile(Landscape, TEXT("Layer"), File, true); }, TEXT("could not be written"));
+		ExpectRaised([this, &File] { Subsystem->ExportEditLayerHeightmap(Landscape, TEXT("Layer"), WholeRegion, File); }, TEXT("could not be written"));
 	}
 
-	TEST_METHOD(ImportHeightmapFromFile_RoundTripsThroughExport)
+	TEST_METHOD(ExportEditLayerHeightmap_AndExportMergedWeightmap_RaiseWhenTheExistingFileCannotBeReplaced)
+	{
+		// The export leaves a read-only file in place, and that file must not pass for the result of the export.
+		IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+
+		const FString HeightFile = TestFilePath(TEXT("ReadOnlyHeight.png"));
+		ExpectNotRaised([this, &HeightFile] { Subsystem->ExportEditLayerHeightmap(Landscape, TEXT("Layer"), WholeRegion, HeightFile); });
+		AddUnblendedTargetLayer(TEXT("Grass"));
+		const FString WeightFile = TestFilePath(TEXT("ReadOnlyWeight.png"));
+		ExpectNotRaised([this, &WeightFile] { Subsystem->ExportMergedWeightmap(Landscape, TEXT("Grass"), WholeRegion, WeightFile); });
+
+		// The fixture can't delete its folder while it holds a read-only file.
+		ON_SCOPE_EXIT
+		{
+			PlatformFile.SetReadOnly(*HeightFile, false);
+			PlatformFile.SetReadOnly(*WeightFile, false);
+		};
+		ASSERT_THAT(IsTrue(PlatformFile.SetReadOnly(*HeightFile, true)));
+		ASSERT_THAT(IsTrue(PlatformFile.SetReadOnly(*WeightFile, true)));
+
+		ExpectRaised([this, &HeightFile] { Subsystem->ExportEditLayerHeightmap(Landscape, TEXT("Layer"), WholeRegion, HeightFile); }, TEXT("can't be replaced"));
+		ExpectRaised([this, &WeightFile] { Subsystem->ExportMergedWeightmap(Landscape, TEXT("Grass"), WholeRegion, WeightFile); }, TEXT("can't be replaced"));
+	}
+
+	TEST_METHOD(ImportHeightmap_RoundTripsThroughExport)
 	{
 		const FString File = ExportHeightRamp(TEXT("RoundTrip.png"));
 		CreateEditLayer(TEXT("Detail"), nullptr, INDEX_NONE);
-		ExpectNotRaised([this, &File] { Subsystem->ImportHeightmapFromFile(Landscape, TEXT("Detail"), File, false, false); });
-		AssertNearlyEqualArrays(GetHeightmapData(TEXT("Layer")), GetHeightmapData(TEXT("Detail")), 0.01, TEXT("Heights imported from the exported file"));
+		ExpectNotRaised([this, &File] { Subsystem->ImportHeightmap(Landscape, TEXT("Detail"), WholeRegion, File, false, false); });
+		AssertNearlyEqualArrays(GetEditLayerHeights(TEXT("Layer")), GetEditLayerHeights(TEXT("Detail")), 0.01, TEXT("Heights imported from the exported file"));
 	}
 
-	TEST_METHOD(ImportHeightmapFromFile_FlipsRowsOnRequest)
+	TEST_METHOD(ImportHeightmap_WritesOnlyTheRegion)
 	{
-		// A ramp along Y, so a vertical flip is visible: row Y becomes row 14 - Y.
-		const TArray<double> Heights = MakeHeights(FIntPoint(15, 15), [](int32, int32 Y) { return Y * 100.0; });
-		ExpectNotRaised([this, &Heights] { Subsystem->SetHeightmapData(Landscape, TEXT("Layer"), Heights); });
-		const FString File = TestFilePath(TEXT("Flip.png"));
-		ExpectNotRaised([this, &File] { Subsystem->ExportHeightmapToFile(Landscape, TEXT("Layer"), File, true); });
+		// Columns 4 to 6 of rows 5 and 6 of the ramp, exported and imported back at another place.
+		SetEditLayerHeights(TEXT("Layer"), MakeHeightRamp());
+		const FString File = TestFilePath(TEXT("Region.png"));
+		ExpectNotRaised([this, &File] { Subsystem->ExportEditLayerHeightmap(Landscape, TEXT("Layer"), FIntRect(4, 5, 6, 6), File); });
+		FLandscapeTiledImage ExportedImage;
+		ASSERT_THAT(IsTrue(ExportedImage.Load<uint16>(*File).ResultCode != ELandscapeImportResult::Error));
+		ASSERT_THAT(IsTrue(ExportedImage.GetResolution() == FIntPoint(3, 2)));
 
 		CreateEditLayer(TEXT("Detail"), nullptr, INDEX_NONE);
-		ExpectNotRaised([this, &File] { Subsystem->ImportHeightmapFromFile(Landscape, TEXT("Detail"), File, false, true); });
-		const TArray<double> Flipped = MakeHeights(FIntPoint(15, 15), [](int32, int32 Y) { return (14 - Y) * 100.0; });
-		AssertNearlyEqualArrays(Flipped, GetHeightmapData(TEXT("Detail")), 0.01, TEXT("Heights imported with bFlipY"));
+		ExpectNotRaised([this, &File] { Subsystem->ImportHeightmap(Landscape, TEXT("Detail"), FIntRect(10, 0, 12, 1), File, false, false); });
+		const TArray<double> Expected = MakeHeights(FIntPoint(15, 15), [](int32 X, int32 Y) { return (X >= 10 && X <= 12 && Y <= 1) ? (X - 6) * 100.0 : 0.0; });
+		AssertNearlyEqualArrays(Expected, GetEditLayerHeights(TEXT("Detail")), 0.01, TEXT("Heights imported into a region"));
 	}
 
-	TEST_METHOD(ImportHeightmapFromFile_ResamplesToFitWhenAsked)
+	TEST_METHOD(ImportHeightmap_FlipsRowsOnRequest)
+	{
+		// A ramp along Y, so a vertical flip is visible: row Y becomes row 14 - Y.
+		SetEditLayerHeights(TEXT("Layer"), MakeHeights(FIntPoint(15, 15), [](int32, int32 Y) { return Y * 100.0; }));
+		const FString File = TestFilePath(TEXT("Flip.png"));
+		ExpectNotRaised([this, &File] { Subsystem->ExportEditLayerHeightmap(Landscape, TEXT("Layer"), WholeRegion, File); });
+
+		CreateEditLayer(TEXT("Detail"), nullptr, INDEX_NONE);
+		ExpectNotRaised([this, &File] { Subsystem->ImportHeightmap(Landscape, TEXT("Detail"), WholeRegion, File, false, true); });
+		const TArray<double> Flipped = MakeHeights(FIntPoint(15, 15), [](int32, int32 Y) { return (14 - Y) * 100.0; });
+		AssertNearlyEqualArrays(Flipped, GetEditLayerHeights(TEXT("Detail")), 0.01, TEXT("Heights imported with bFlipY"));
+	}
+
+	TEST_METHOD(ImportHeightmap_ResamplesToFitWhenAsked)
 	{
 		const FString File = ExportHeightRamp(TEXT("Resample.png"));
 		// An 8x8-vertex landscape far from the fixture, so the 15x15 file does not fit.
 		ALandscape* Small = CreateLandscapeThroughSubsystem(FVector(100000.0, 0.0, 0.0), FVector(100.0), FIntPoint(1, 1), 1, 7, nullptr);
 		ASSERT_THAT(IsNotNull(Small));
+		const FIntRect SmallRegion(0, 0, 7, 7);
 
-		ExpectRaised([this, Small, &File] { Subsystem->ImportHeightmapFromFile(Small, TEXT("Layer"), File, false, false); }, TEXT("is 15x15 but the loaded components are 8x8 vertices"));
-		ExpectNotRaised([this, Small, &File] { Subsystem->ImportHeightmapFromFile(Small, TEXT("Layer"), File, true, false); });
+		ExpectRaised([this, Small, SmallRegion, &File] { Subsystem->ImportHeightmap(Small, TEXT("Layer"), SmallRegion, File, false, false); }, TEXT("is 15x15 but InRegion"));
+		ExpectNotRaised([this, Small, SmallRegion, &File] { Subsystem->ImportHeightmap(Small, TEXT("Layer"), SmallRegion, File, true, false); });
 
 		// 14 quads resampled to 7 put every other source vertex on a destination vertex, so the ramp rises 200 cm per vertex.
 		const TArray<double> Expected = MakeHeights(FIntPoint(8, 8), [](int32 X, int32) { return X * 200.0; });
-		const TArray<double> Heights = GetValue<TArray<double>>([this, Small] { return Subsystem->GetHeightmapData(Small, TEXT("Layer")); });
+		const TArray<double> Heights = GetValue<TArray<double>>([Small, SmallRegion] { return Small->GetEditLayerHeightData_Script(TEXT("Layer"), SmallRegion); });
 		AssertNearlyEqualArrays(Expected, Heights, 0.01, TEXT("Heights resampled from 15x15 to 8x8"));
 	}
 
-	TEST_METHOD(ImportHeightmapFromFile_IsUndoable)
+	TEST_METHOD(ImportHeightmap_ResamplesToARegionOfOneRowOrOneColumn)
+	{
+		CreateEditLayer(TEXT("Detail"), nullptr, INDEX_NONE);
+
+		// Along the axis on which the region is a single vertex, the resampled data is the first row or column of the file. The heights of
+		// the file differ on both axes, so no other row or column gives the expected data.
+		SetEditLayerHeights(TEXT("Layer"), MakeHeights(FIntPoint(15, 15), [](int32 X, int32 Y) { return X * 100.0 + Y * 1000.0; }));
+		const FString File = TestFilePath(TEXT("ResampleRowOrColumn.png"));
+		ExpectNotRaised([this, &File] { Subsystem->ExportEditLayerHeightmap(Landscape, TEXT("Layer"), WholeRegion, File); });
+
+		const FIntRect Row(0, 3, 14, 3);
+		ExpectRaised([this, Row, &File] { Subsystem->ImportHeightmap(Landscape, TEXT("Detail"), Row, File, false, false); }, TEXT("is 15x15 but InRegion"));
+		ExpectNotRaised([this, Row, &File] { Subsystem->ImportHeightmap(Landscape, TEXT("Detail"), Row, File, true, false); });
+		AssertNearlyEqualArrays(MakeHeights(FIntPoint(15, 1), [](int32 X, int32) { return X * 100.0; }),
+			GetValue<TArray<double>>([this, Row] { return Landscape->GetEditLayerHeightData_Script(TEXT("Detail"), Row); }), 0.01,
+			TEXT("Heights resampled from 15x15 to one row"));
+
+		const FIntRect Column(5, 0, 5, 14);
+		ExpectNotRaised([this, Column, &File] { Subsystem->ImportHeightmap(Landscape, TEXT("Detail"), Column, File, true, false); });
+		AssertNearlyEqualArrays(MakeHeights(FIntPoint(1, 15), [](int32, int32 Y) { return Y * 1000.0; }),
+			GetValue<TArray<double>>([this, Column] { return Landscape->GetEditLayerHeightData_Script(TEXT("Detail"), Column); }), 0.01,
+			TEXT("Heights resampled from 15x15 to one column"));
+	}
+
+	TEST_METHOD(ImportHeightmap_IsUndoableInTheCallersTransaction)
 	{
 		const FString File = ExportHeightRamp(TEXT("Undo.png"));
 		CreateEditLayer(TEXT("Detail"), nullptr, INDEX_NONE);
-		ExpectNotRaised([this, &File] { Subsystem->ImportHeightmapFromFile(Landscape, TEXT("Detail"), File, false, false); });
+		const int32 InitialQueueLength = GEditor->Trans->GetQueueLength();
+		ExpectNotRaised([this, &File] { Subsystem->ImportHeightmap(Landscape, TEXT("Layer"), WholeRegion, File, false, false); });
+		ASSERT_THAT(AreEqual(InitialQueueLength, GEditor->Trans->GetQueueLength(), TEXT("The import records into the caller's transaction and opens none.")));
 
+		{
+			const FScopedTransaction Transaction(INVTEXT("Script"));
+			ExpectNotRaised([this, &File] { Subsystem->ImportHeightmap(Landscape, TEXT("Detail"), WholeRegion, File, false, false); });
+		}
+		AssertNearlyEqualArrays(MakeHeightRamp(), GetEditLayerHeights(TEXT("Detail")), 0.01, TEXT("Heights imported inside the transaction"));
 		GEditor->UndoTransaction();
-		const TArray<double> Heights = GetHeightmapData(TEXT("Detail"));
+		const TArray<double> Heights = GetEditLayerHeights(TEXT("Detail"));
 		ASSERT_THAT(IsTrue(Algo::AllOf(Heights, [](double Height) { return FMath::IsNearlyEqual(Height, 0.0, 0.01); }), TEXT("Undo restores the flat edit layer.")));
 	}
 
-	TEST_METHOD(ImportHeightmapFromFile_RaisesForMissingFileUnknownExtensionAndLockedLayer)
+	TEST_METHOD(ImportHeightmap_RaisesForMissingFileUnknownExtensionRelativePathAndLockedLayer)
 	{
-		ExpectRaised([this] { Subsystem->ImportHeightmapFromFile(Landscape, TEXT("Layer"), TestFilePath(TEXT("Missing.png")), false, false); }, TEXT("does not exist"));
-		ExpectRaised([this] { Subsystem->ImportHeightmapFromFile(Landscape, TEXT("Layer"), TestFilePath(TEXT("Layer.txt")), false, false); }, TEXT("has no heightmap file format"));
+		ExpectRaised([this] { Subsystem->ImportHeightmap(Landscape, TEXT("Layer"), WholeRegion, TestFilePath(TEXT("Missing.png")), false, false); }, TEXT("does not exist"));
+		ExpectRaised([this] { Subsystem->ImportHeightmap(Landscape, TEXT("Layer"), WholeRegion, TestFilePath(TEXT("Layer.txt")), false, false); }, TEXT("has no heightmap file format"));
+		ExpectRaised([this] { Subsystem->ImportHeightmap(Landscape, TEXT("Layer"), WholeRegion, TEXT("Relative.png"), false, false); }, TEXT("is a relative path"));
 
 		const FString File = ExportHeightRamp(TEXT("Locked.png"));
+		ExpectRaised([this, &File] { Subsystem->ImportHeightmap(Landscape, TEXT("Layer"), FIntRect(0, 0, 14, 15), File, false, false); }, TEXT("(InRegion)"));
 		LockEditLayer(TEXT("Layer"));
-		ExpectRaised([this, &File] { Subsystem->ImportHeightmapFromFile(Landscape, TEXT("Layer"), File, false, false); }, TEXT("edit layer 'Layer' is locked"));
+		ExpectRaised([this, &File] { Subsystem->ImportHeightmap(Landscape, TEXT("Layer"), WholeRegion, File, false, false); }, TEXT("edit layer 'Layer' is locked"));
 	}
 
-	TEST_METHOD(ImportHeightmapFromFile_ReadsTileSetFromPattern)
+	TEST_METHOD(ImportHeightmap_RaisesForFileOfTheWrongBitDepth)
+	{
+		// An 8-bit weightmap file: the heightmap format would convert it and report a warning, which a script never sees.
+		AddUnblendedTargetLayer(TEXT("Grass"));
+		SetEditLayerWeights(TEXT("Layer"), TEXT("Grass"), MakeWeightRamp());
+		const FString WeightFile = TestFilePath(TEXT("EightBit.png"));
+		ExpectNotRaised([this, &WeightFile] { Subsystem->ExportEditLayerWeightmap(Landscape, TEXT("Layer"), TEXT("Grass"), WholeRegion, WeightFile); });
+		ExpectRaised([this, &WeightFile] { Subsystem->ImportHeightmap(Landscape, TEXT("Layer"), WholeRegion, WeightFile, false, false); }, TEXT("Set bInIgnoreWarnings to import it anyway"));
+		ASSERT_THAT(IsTrue(Algo::AllOf(GetEditLayerHeights(TEXT("Layer")), [](double Height) { return FMath::IsNearlyEqual(Height, 0.0, 0.01); }),
+			TEXT("A refused import leaves the heights alone.")));
+
+		// And a 16-bit heightmap file as a weightmap.
+		const FString HeightFile = ExportHeightRamp(TEXT("SixteenBit.png"));
+		ExpectRaised([this, &HeightFile] { Subsystem->ImportWeightmap(Landscape, TEXT("Layer"), TEXT("Grass"), WholeRegion, HeightFile, false, false); },
+			TEXT("does not appear to be an 8-bit png"));
+		AssertNearlyEqualArrays(MakeWeightRamp(), GetEditLayerWeights(TEXT("Layer"), TEXT("Grass")), 0.5f / 255.0f, TEXT("Weights after a refused import"));
+	}
+
+	TEST_METHOD(ImportHeightmap_AndImportWeightmap_ImportFileOfTheWrongBitDepthWhenWarningsAreIgnored)
+	{
+		AddUnblendedTargetLayer(TEXT("Grass"));
+		TArray<float> FullWeights;
+		FullWeights.Init(1.0f, 15 * 15);
+		SetEditLayerWeights(TEXT("Layer"), TEXT("Grass"), FullWeights);
+		const FString WeightFile = TestFilePath(TEXT("EightBit.png"));
+		ExpectNotRaised([this, &WeightFile] { Subsystem->ExportEditLayerWeightmap(Landscape, TEXT("Layer"), TEXT("Grass"), WholeRegion, WeightFile); });
+
+		// The 8-bit maximum converts to the 16-bit maximum, the top of the height range: 255.992 * Scale.Z above the actor.
+		ExpectNotRaised([this, &WeightFile] { Subsystem->ImportHeightmap(Landscape, TEXT("Layer"), WholeRegion, WeightFile, false, false, /*bIgnoreWarnings = */true); });
+		const TArray<double> Heights = GetEditLayerHeights(TEXT("Layer"));
+		ASSERT_THAT(IsTrue(Algo::AllOf(Heights, [](double Height) { return Height > 25000.0; }), TEXT("The converted file was imported.")));
+
+		// The 16-bit ramp rises 100 cm per vertex from mid height, which is under one 8-bit step, so every weight lands on about a half.
+		const FString HeightFile = ExportHeightRamp(TEXT("SixteenBit.png"));
+		ExpectNotRaised([this, &HeightFile] { Subsystem->ImportWeightmap(Landscape, TEXT("Layer"), TEXT("Grass"), WholeRegion, HeightFile, false, false, /*bIgnoreWarnings = */true); });
+		const TArray<float> Weights = GetEditLayerWeights(TEXT("Layer"), TEXT("Grass"));
+		ASSERT_THAT(IsTrue(Algo::AllOf(Weights, [](float Weight) { return Weight > 0.45f && Weight < 0.6f; }), TEXT("The converted file was imported.")));
+	}
+
+	TEST_METHOD(ImportHeightmap_ReadsTileSetFromPattern)
 	{
 		// One exported file named as tile 0,0 is a one-tile set, which exercises the pattern path without a World Partition landscape.
 		ExportHeightRamp(TEXT("Tiles_x0_y0.png"));
 		CreateEditLayer(TEXT("Detail"), nullptr, INDEX_NONE);
-		ExpectNotRaised([this] { Subsystem->ImportHeightmapFromFile(Landscape, TEXT("Detail"), TestFilePath(TEXT("Tiles_x<x>_y<y>.png")), false, false); });
-		AssertNearlyEqualArrays(MakeHeightRamp(), GetHeightmapData(TEXT("Detail")), 0.01, TEXT("Heights imported from a tile pattern"));
+		ExpectNotRaised([this] { Subsystem->ImportHeightmap(Landscape, TEXT("Detail"), WholeRegion, TestFilePath(TEXT("Tiles_x<x>_y<y>.png")), false, false); });
+		AssertNearlyEqualArrays(MakeHeightRamp(), GetEditLayerHeights(TEXT("Detail")), 0.01, TEXT("Heights imported from a tile pattern"));
 
-		ExpectRaised([this] { Subsystem->ImportHeightmapFromFile(Landscape, TEXT("Detail"), TestFilePath(TEXT("Missing_x<x>_y<y>.png")), false, false); },
+		ExpectRaised([this] { Subsystem->ImportHeightmap(Landscape, TEXT("Detail"), WholeRegion, TestFilePath(TEXT("Missing_x<x>_y<y>.png")), false, false); },
 			TEXT("a tile set is named with <x> and <y>"));
 	}
 
-	TEST_METHOD(ImportHeightmapFromFile_ReadsRewrittenFileWithinOneFrame)
+	TEST_METHOD(ImportHeightmap_ReadsRewrittenFileWithinOneFrame)
 	{
 		// The editor caches decoded landscape images per path until the directory watcher ticks, so a script that reuses one file name
 		// within a frame must still get the file it just wrote.
 		const FString File = ExportHeightRamp(TEXT("Reused.png"));
 		CreateEditLayer(TEXT("Detail"), nullptr, INDEX_NONE);
-		ExpectNotRaised([this, &File] { Subsystem->ImportHeightmapFromFile(Landscape, TEXT("Detail"), File, false, false); });
+		ExpectNotRaised([this, &File] { Subsystem->ImportHeightmap(Landscape, TEXT("Detail"), WholeRegion, File, false, false); });
 
 		TArray<double> Flat;
 		Flat.Init(300.0, 15 * 15);
-		ExpectNotRaised([this, &Flat] { Subsystem->SetHeightmapData(Landscape, TEXT("Layer"), Flat); });
-		ExpectNotRaised([this, &File] { Subsystem->ExportHeightmapToFile(Landscape, TEXT("Layer"), File, true); });
-		ExpectNotRaised([this, &File] { Subsystem->ImportHeightmapFromFile(Landscape, TEXT("Detail"), File, false, false); });
-		AssertNearlyEqualArrays(Flat, GetHeightmapData(TEXT("Detail")), 0.01, TEXT("Heights imported from the rewritten file"));
+		SetEditLayerHeights(TEXT("Layer"), Flat);
+		ExpectNotRaised([this, &File] { Subsystem->ExportEditLayerHeightmap(Landscape, TEXT("Layer"), WholeRegion, File); });
+		ExpectNotRaised([this, &File] { Subsystem->ImportHeightmap(Landscape, TEXT("Detail"), WholeRegion, File, false, false); });
+		AssertNearlyEqualArrays(Flat, GetEditLayerHeights(TEXT("Detail")), 0.01, TEXT("Heights imported from the rewritten file"));
 	}
 
-	TEST_METHOD(ImportWeightmapFromFile_RoundTripsThroughExport)
+	TEST_METHOD(ImportWeightmap_RoundTripsThroughExport)
 	{
 		AddUnblendedTargetLayer(TEXT("Grass"));
 		const TArray<float> Weights = MakeWeightRamp();
-		ExpectNotRaised([this, &Weights] { Subsystem->SetWeightmapData(Landscape, TEXT("Layer"), TEXT("Grass"), Weights); });
+		SetEditLayerWeights(TEXT("Layer"), TEXT("Grass"), Weights);
 		const FString File = TestFilePath(TEXT("GrassRoundTrip.png"));
-		ExpectNotRaised([this, &File] { Subsystem->ExportWeightmapToFile(Landscape, TEXT("Layer"), TEXT("Grass"), File, true); });
+		ExpectNotRaised([this, &File] { Subsystem->ExportEditLayerWeightmap(Landscape, TEXT("Layer"), TEXT("Grass"), WholeRegion, File); });
 
 		CreateEditLayer(TEXT("Detail"), nullptr, INDEX_NONE);
-		ExpectNotRaised([this, &File] { Subsystem->ImportWeightmapFromFile(Landscape, TEXT("Detail"), TEXT("Grass"), File, false, false); });
-		const TArray<float> ReadBack = GetValue<TArray<float>>([this] { return Subsystem->GetWeightmapData(Landscape, TEXT("Detail"), TEXT("Grass")); });
-		AssertNearlyEqualArrays(Weights, ReadBack, 0.5f / 255.0f, TEXT("Weights imported from the exported file"));
+		ExpectNotRaised([this, &File] { Subsystem->ImportWeightmap(Landscape, TEXT("Detail"), TEXT("Grass"), WholeRegion, File, false, false); });
+		AssertNearlyEqualArrays(Weights, GetEditLayerWeights(TEXT("Detail"), TEXT("Grass")), 0.5f / 255.0f, TEXT("Weights imported from the exported file"));
+
+		// The merged export holds the same weights, since the target layer does not weight-blend and Detail adds nothing a clamp would hide.
+		const FString MergedFile = TestFilePath(TEXT("GrassMerged.png"));
+		ExpectNotRaised([this, &MergedFile] { Subsystem->ExportMergedWeightmap(Landscape, TEXT("Grass"), WholeRegion, MergedFile); });
+		ASSERT_THAT(IsTrue(IFileManager::Get().FileExists(*MergedFile)));
 	}
 
-	TEST_METHOD(ImportWeightmapFromFile_RaisesForTargetLayerWithoutLayerInfo)
+	TEST_METHOD(ImportWeightmap_RaisesForTargetLayerWithoutLayerInfo)
 	{
 		AddTargetLayer(TEXT("Grass"), nullptr);
 		const FString File = ExportHeightRamp(TEXT("AnyFile.png"));
-		ExpectRaised([this, &File] { Subsystem->ImportWeightmapFromFile(Landscape, TEXT("Layer"), TEXT("Grass"), File, false, false); }, TEXT("target layer 'Grass' has no layer info"));
+		ExpectRaised([this, &File] { Subsystem->ImportWeightmap(Landscape, TEXT("Layer"), TEXT("Grass"), WholeRegion, File, false, false); }, TEXT("target layer 'Grass' has no layer info"));
 	}
 
-	TEST_METHOD(ExportWeightmapToFile_WritesTargetLayerWeights)
+	TEST_METHOD(ExportEditLayerWeightmap_WritesTargetLayerWeights)
 	{
 		AddTargetLayer(TEXT("Grass"), CreateTransientLayerInfo(TEXT("Grass")));
 		const FString File = TestFilePath(TEXT("Grass.png"));
-		ExpectNotRaised([this, &File] { Subsystem->ExportWeightmapToFile(Landscape, TEXT("Layer"), TEXT("Grass"), File, true); });
-		ASSERT_THAT(IsTrue(IFileManager::Get().FileExists(*File)));
+		ExpectNotRaised([this, &File] { Subsystem->ExportEditLayerWeightmap(Landscape, TEXT("Layer"), TEXT("Grass"), FIntRect(1, 1, 8, 4), File); });
+		FLandscapeTiledImage ExportedImage;
+		ASSERT_THAT(IsTrue(ExportedImage.Load<uint8>(*File).ResultCode != ELandscapeImportResult::Error));
+		ASSERT_THAT(IsTrue(ExportedImage.GetResolution() == FIntPoint(8, 4)));
 	}
 
-	TEST_METHOD(ExportWeightmapToFile_RaisesForTargetLayerWithoutLayerInfo)
+	TEST_METHOD(ExportEditLayerWeightmap_AndExportMergedWeightmap_RaiseForTargetLayerWithoutLayerInfo)
 	{
 		AddTargetLayer(TEXT("Grass"), nullptr);
-		ExpectRaised([this] { Subsystem->ExportWeightmapToFile(Landscape, TEXT("Layer"), TEXT("Grass"), TestFilePath(TEXT("Grass.png")), true); },
+		ExpectRaised([this] { Subsystem->ExportEditLayerWeightmap(Landscape, TEXT("Layer"), TEXT("Grass"), WholeRegion, TestFilePath(TEXT("Grass.png"))); },
+			TEXT("target layer 'Grass' has no layer info"));
+		ExpectRaised([this] { Subsystem->ExportMergedWeightmap(Landscape, TEXT("Grass"), WholeRegion, TestFilePath(TEXT("Grass.png"))); },
 			TEXT("target layer 'Grass' has no layer info"));
 	}
 
-	TEST_METHOD(GetHeightmapData_ReadsFlatNewLandscapeAtActorHeight)
+	TEST_METHOD(GetEditLayerHeightData_ReadsFlatNewLandscapeAtActorHeight)
 	{
-		const TArray<double> Heights = GetHeightmapData(TEXT("Layer"));
+		const TArray<double> Heights = GetEditLayerHeights(TEXT("Layer"));
 		ASSERT_THAT(AreEqual(15 * 15, Heights.Num()));
 		ASSERT_THAT(IsTrue(Algo::AllOf(Heights, [](double Height) { return FMath::IsNearlyEqual(Height, 0.0, 0.01); }), TEXT("A new landscape is flat at the actor's Z.")));
 	}
 
-	TEST_METHOD(SetHeightmapData_RoundTripsThroughGetHeightmapData)
+	TEST_METHOD(SetEditLayerHeightData_RoundTripsThroughGetEditLayerHeightData)
 	{
 		const TArray<double> Ramp = MakeHeightRamp();
-		ExpectNotRaised([this, &Ramp] { Subsystem->SetHeightmapData(Landscape, TEXT("Layer"), Ramp); });
-		AssertNearlyEqualArrays(Ramp, GetHeightmapData(TEXT("Layer")), 0.01, TEXT("Heights read back from the edit layer"));
+		SetEditLayerHeights(TEXT("Layer"), Ramp);
+		AssertNearlyEqualArrays(Ramp, GetEditLayerHeights(TEXT("Layer")), 0.01, TEXT("Heights read back from the edit layer"));
 	}
 
-	TEST_METHOD(SetHeightmapData_IsUndoable)
+	TEST_METHOD(SetEditLayerHeightData_WritesOnlyTheRegion)
 	{
-		ExpectNotRaised([this] { Subsystem->SetHeightmapData(Landscape, TEXT("Layer"), MakeHeightRamp()); });
-		GEditor->UndoTransaction();
-		const TArray<double> Heights = GetHeightmapData(TEXT("Layer"));
-		ASSERT_THAT(IsTrue(Algo::AllOf(Heights, [](double Height) { return FMath::IsNearlyEqual(Height, 0.0, 0.01); }), TEXT("Undo restores the flat landscape.")));
+		// 3x2 vertices from (4, 5): the array's first value belongs to the region's Min, and rows run along X.
+		const FIntRect Region(4, 5, 6, 6);
+		const TArray<double> Patch = { 100.0, 200.0, 300.0, 400.0, 500.0, 600.0 };
+		ExpectNotRaised([this, Region, &Patch] { Landscape->SetEditLayerHeightData_Script(TEXT("Layer"), Region, Patch); });
+
+		AssertNearlyEqualArrays(Patch, GetValue<TArray<double>>([this, Region] { return Landscape->GetEditLayerHeightData_Script(TEXT("Layer"), Region); }), 0.01,
+			TEXT("Heights read back from the region"));
+		const TArray<double> Expected = MakeHeights(FIntPoint(15, 15), [](int32 X, int32 Y)
+		{
+			return (X >= 4 && X <= 6 && Y >= 5 && Y <= 6) ? ((Y - 5) * 3 + (X - 4) + 1) * 100.0 : 0.0;
+		});
+		AssertNearlyEqualArrays(Expected, GetEditLayerHeights(TEXT("Layer")), 0.01, TEXT("Heights of the whole landscape after a region write"));
+		AssertNearlyEqualArrays(Patch, GetValue<TArray<double>>([this, Region] { return Landscape->GetMergedHeightData_Script(Region); }), 0.01,
+			TEXT("Merged heights of the region"));
+
+		// A single vertex is a region whose Min and Max are equal.
+		const FIntRect Vertex(9, 2, 9, 2);
+		ExpectNotRaised([this, Vertex] { Landscape->SetEditLayerHeightData_Script(TEXT("Layer"), Vertex, { 700.0 }); });
+		AssertNearlyEqualArrays(TArray<double>({ 700.0 }), GetValue<TArray<double>>([this, Vertex] { return Landscape->GetEditLayerHeightData_Script(TEXT("Layer"), Vertex); }),
+			0.01, TEXT("Height of one vertex"));
+
+		// The landscape's last vertex, and its last row and column, which only the components on the max edges store.
+		const FIntRect LastVertex(14, 14, 14, 14);
+		ExpectNotRaised([this, LastVertex] { Landscape->SetEditLayerHeightData_Script(TEXT("Layer"), LastVertex, { 800.0 }); });
+		AssertNearlyEqualArrays(TArray<double>({ 800.0 }),
+			GetValue<TArray<double>>([this, LastVertex] { return Landscape->GetEditLayerHeightData_Script(TEXT("Layer"), LastVertex); }), 0.01,
+			TEXT("Height of the last vertex"));
+		AssertNearlyEqualArrays(TArray<double>({ 800.0 }),
+			GetValue<TArray<double>>([this, LastVertex] { return Landscape->GetMergedHeightData_Script(LastVertex); }), 0.01,
+			TEXT("Merged height of the last vertex"));
+
+		const TArray<double> ExpectedLastLine = MakeHeights(FIntPoint(15, 1), [](int32 X, int32) { return (X == 14) ? 800.0 : 0.0; });
+		AssertNearlyEqualArrays(ExpectedLastLine,
+			GetValue<TArray<double>>([this] { return Landscape->GetEditLayerHeightData_Script(TEXT("Layer"), FIntRect(0, 14, 14, 14)); }), 0.01,
+			TEXT("Heights of the last row"));
+		AssertNearlyEqualArrays(ExpectedLastLine,
+			GetValue<TArray<double>>([this] { return Landscape->GetEditLayerHeightData_Script(TEXT("Layer"), FIntRect(14, 0, 14, 14)); }), 0.01,
+			TEXT("Heights of the last column"));
 	}
 
-	TEST_METHOD(GetHeightmapData_ReadsMergedResultAfterWrites)
+	TEST_METHOD(HeightAndWeightData_RaiseForRegionOutsideTheLandscape)
+	{
+		AddUnblendedTargetLayer(TEXT("Grass"));
+		const TArray<FIntRect> InvalidRegions = { FIntRect(0, 0, 15, 14), FIntRect(0, -1, 14, 14), FIntRect(5, 5, 4, 5), FIntRect(100, 100, 101, 101) };
+		for (const FIntRect& Region : InvalidRegions)
+		{
+			const FString Context = Region.ToString();
+			ExpectRaised([this, Region] { Landscape->GetEditLayerHeightData_Script(TEXT("Layer"), Region); }, TEXT("(InRegion)"), *Context);
+			ExpectRaised([this, Region] { Landscape->SetEditLayerHeightData_Script(TEXT("Layer"), Region, { 0.0 }); }, TEXT("(InRegion)"), *Context);
+			ExpectRaised([this, Region] { Landscape->GetMergedHeightData_Script(Region); }, TEXT("(InRegion)"), *Context);
+			ExpectRaised([this, Region] { Landscape->GetEditLayerWeightData_Script(TEXT("Layer"), TEXT("Grass"), Region); }, TEXT("(InRegion)"), *Context);
+			ExpectRaised([this, Region] { Landscape->SetEditLayerWeightData_Script(TEXT("Layer"), TEXT("Grass"), Region, { 0.0f }); }, TEXT("(InRegion)"), *Context);
+			ExpectRaised([this, Region] { Landscape->GetMergedWeightData_Script(TEXT("Grass"), Region); }, TEXT("(InRegion)"), *Context);
+		}
+	}
+
+	TEST_METHOD(HeightAndWeightData_RaiseForUnknownEditLayer)
+	{
+		AddUnblendedTargetLayer(TEXT("Grass"));
+		ExpectRaised([this] { Landscape->GetEditLayerHeightData_Script(TEXT("Missing"), WholeRegion); }, TEXT("no edit layer named 'Missing'"));
+		ExpectRaised([this] { Landscape->SetEditLayerHeightData_Script(TEXT("Missing"), WholeRegion, MakeHeightRamp()); }, TEXT("no edit layer named 'Missing'"));
+		ExpectRaised([this] { Landscape->GetEditLayerWeightData_Script(TEXT("Missing"), TEXT("Grass"), WholeRegion); }, TEXT("no edit layer named 'Missing'"));
+		ExpectRaised([this] { Landscape->SetEditLayerWeightData_Script(TEXT("Missing"), TEXT("Grass"), WholeRegion, MakeWeightRamp()); }, TEXT("no edit layer named 'Missing'"));
+		// The merged result has functions of its own and is not selected by an empty edit layer name.
+		ExpectRaised([this] { Landscape->GetEditLayerHeightData_Script(NAME_None, WholeRegion); }, TEXT("no edit layer named 'None'"));
+	}
+
+	TEST_METHOD(SetEditLayerHeightData_IsUndoableInTheCallersTransaction)
+	{
+		const int32 InitialQueueLength = GEditor->Trans->GetQueueLength();
+		SetEditLayerHeights(TEXT("Layer"), MakeHeightRamp());
+		ASSERT_THAT(AreEqual(InitialQueueLength, GEditor->Trans->GetQueueLength(), TEXT("The script functions record into the caller's transaction and open none.")));
+
+		{
+			const FScopedTransaction Transaction(INVTEXT("Script"));
+			TArray<double> Flat;
+			Flat.Init(300.0, 15 * 15);
+			SetEditLayerHeights(TEXT("Layer"), Flat);
+		}
+		GEditor->UndoTransaction();
+		AssertNearlyEqualArrays(MakeHeightRamp(), GetEditLayerHeights(TEXT("Layer")), 0.01, TEXT("Undo restores the heights from before the transaction"));
+	}
+
+	TEST_METHOD(GetMergedHeightData_ReadsMergedResultAfterWrites)
 	{
 		// A second edit layer adds 100 cm everywhere, so the merged result differs from both layers.
-		ExpectNotRaised([this] { Subsystem->SetHeightmapData(Landscape, TEXT("Layer"), MakeHeightRamp()); });
+		SetEditLayerHeights(TEXT("Layer"), MakeHeightRamp());
 		CreateEditLayer(TEXT("Detail"), nullptr, INDEX_NONE);
 		TArray<double> Offset;
 		Offset.Init(100.0, 15 * 15);
-		ExpectNotRaised([this, &Offset] { Subsystem->SetHeightmapData(Landscape, TEXT("Detail"), Offset); });
+		SetEditLayerHeights(TEXT("Detail"), Offset);
 
 		// Nothing ticks between the writes and the read, so the read itself has to run the pending merge.
 		ASSERT_THAT(IsFalse(Landscape->IsUpToDate(), TEXT("The writes should leave a merge pending.")));
 		const TArray<double> Expected = MakeHeights(FIntPoint(15, 15), [](int32 X, int32) { return X * 100.0 + 100.0; });
-		AssertNearlyEqualArrays(Expected, GetHeightmapData(NAME_None), 0.01, TEXT("Merged heights"));
+		AssertNearlyEqualArrays(Expected, GetMergedHeights(), 0.01, TEXT("Merged heights"));
 		ASSERT_THAT(IsTrue(Landscape->IsUpToDate()));
 	}
 
-	TEST_METHOD(GetHeightmapData_ReadsMergedResultInsideTransaction)
+	TEST_METHOD(GetMergedHeightData_ReadsMergedResultInsideTransaction)
 	{
 		// Scripted editors run a whole script in one transaction, and the engine defers landscape client updates (collision, navigation,
 		// foliage) while one is open. The merged textures are still resolved, so the read must not wait for those.
 		const FScopedTransaction Transaction(INVTEXT("Script"));
-		ExpectNotRaised([this] { Subsystem->SetHeightmapData(Landscape, TEXT("Layer"), MakeHeightRamp()); });
-		AssertNearlyEqualArrays(MakeHeightRamp(), GetHeightmapData(NAME_None), 0.01, TEXT("Merged heights inside a transaction"));
+		SetEditLayerHeights(TEXT("Layer"), MakeHeightRamp());
+		AssertNearlyEqualArrays(MakeHeightRamp(), GetMergedHeights(), 0.01, TEXT("Merged heights inside a transaction"));
 	}
 
-	TEST_METHOD(SetHeightmapData_RaisesForWrongSizeAndNaN)
+	TEST_METHOD(SetEditLayerHeightData_RaisesForWrongSizeAndNaN)
 	{
-		ExpectRaised([this] { Subsystem->SetHeightmapData(Landscape, TEXT("Layer"), { 1.0, 2.0, 3.0 }); }, TEXT("Heights has 3 values but the loaded components are 15x15 vertices"));
+		ExpectRaised([this] { Landscape->SetEditLayerHeightData_Script(TEXT("Layer"), WholeRegion, { 1.0, 2.0, 3.0 }); }, TEXT("(InHeights) has 3 values but InRegion"));
+		ExpectRaised([this] { Landscape->SetEditLayerHeightData_Script(TEXT("Layer"), FIntRect(0, 0, 1, 1), MakeHeightRamp()); }, TEXT("is 2x2 vertices and needs 4"));
 
 		// The clamp in the conversion would store NaN as the maximum height.
 		TArray<double> Heights = MakeHeightRamp();
 		Heights[7] = std::numeric_limits<double>::quiet_NaN();
-		ExpectRaised([this, &Heights] { Subsystem->SetHeightmapData(Landscape, TEXT("Layer"), Heights); }, TEXT("Heights has NaN at index 7"));
+		ExpectRaised([this, &Heights] { Landscape->SetEditLayerHeightData_Script(TEXT("Layer"), WholeRegion, Heights); }, TEXT("(InHeights) has NaN at index 7"));
 	}
 
-	TEST_METHOD(SetHeightmapData_RaisesForLockedEditLayer)
+	TEST_METHOD(SetEditLayerHeightData_RaisesForLockedEditLayer)
 	{
 		LockEditLayer(TEXT("Layer"));
-		ExpectRaised([this] { Subsystem->SetHeightmapData(Landscape, TEXT("Layer"), MakeHeightRamp()); }, TEXT("edit layer 'Layer' is locked"));
+		ExpectRaised([this] { Landscape->SetEditLayerHeightData_Script(TEXT("Layer"), WholeRegion, MakeHeightRamp()); }, TEXT("edit layer 'Layer' is locked"));
+		ExpectNotRaised([this] { Landscape->GetEditLayerHeightData_Script(TEXT("Layer"), WholeRegion); });
 	}
 
-	TEST_METHOD(SetHeightmapData_RaisesForTiltedLandscapeAndZeroZScale)
+	TEST_METHOD(HeightData_RaisesForTiltedLandscapeAndZeroZScale)
 	{
 		Landscape->SetActorRotation(FRotator(10.0, 0.0, 0.0));
-		ExpectRaised([this] { Subsystem->SetHeightmapData(Landscape, TEXT("Layer"), MakeHeightRamp()); }, TEXT("is tilted"));
-		ExpectRaised([this] { Subsystem->GetHeightmapData(Landscape, TEXT("Layer")); }, TEXT("is tilted"));
+		ExpectRaised([this] { Landscape->SetEditLayerHeightData_Script(TEXT("Layer"), WholeRegion, MakeHeightRamp()); }, TEXT("is tilted"));
+		ExpectRaised([this] { Landscape->GetEditLayerHeightData_Script(TEXT("Layer"), WholeRegion); }, TEXT("is tilted"));
+		ExpectRaised([this] { Landscape->GetMergedHeightData_Script(WholeRegion); }, TEXT("is tilted"));
 
 		Landscape->SetActorRotation(FRotator::ZeroRotator);
 		Landscape->SetActorScale3D(FVector(100.0, 100.0, 0.0));
-		ExpectRaised([this] { Subsystem->SetHeightmapData(Landscape, TEXT("Layer"), MakeHeightRamp()); }, TEXT("has a zero Z scale"));
-		ExpectRaised([this] { Subsystem->GetHeightmapData(Landscape, TEXT("Layer")); }, TEXT("has a zero Z scale"));
+		ExpectRaised([this] { Landscape->SetEditLayerHeightData_Script(TEXT("Layer"), WholeRegion, MakeHeightRamp()); }, TEXT("has a zero Z scale"));
+		ExpectRaised([this] { Landscape->GetEditLayerHeightData_Script(TEXT("Layer"), WholeRegion); }, TEXT("has a zero Z scale"));
+		ExpectRaised([this] { Landscape->GetMergedHeightData_Script(WholeRegion); }, TEXT("has a zero Z scale"));
 	}
 
-	TEST_METHOD(SetHeightmapData_RaisesForComputedEditLayer)
+	TEST_METHOD(SetEditLayerHeightData_RaisesForComputedEditLayer)
 	{
 		// A splines layer keeps textures of its own, so it can be read, but no tool paints it: its content comes from the splines.
 		CreateEditLayer(TEXT("Splines"), ULandscapeEditLayerSplines::StaticClass(), INDEX_NONE);
-		ExpectRaised([this] { Subsystem->SetHeightmapData(Landscape, TEXT("Splines"), MakeHeightRamp()); }, TEXT("is computed and can't be written"));
-		ExpectNotRaised([this] { Subsystem->GetHeightmapData(Landscape, TEXT("Splines")); });
+		ExpectRaised([this] { Landscape->SetEditLayerHeightData_Script(TEXT("Splines"), WholeRegion, MakeHeightRamp()); }, TEXT("is computed and can't be written"));
+		ExpectNotRaised([this] { Landscape->GetEditLayerHeightData_Script(TEXT("Splines"), WholeRegion); });
 	}
 
-	TEST_METHOD(SetHeightmapData_ConvertsWorldHeightsThroughActorZAndZScale)
+	TEST_METHOD(HeightAndWeightData_RaiseForNonEditorWorld)
+	{
+		UWorld* PreviewWorld = UWorld::CreateWorld(EWorldType::EditorPreview, false);
+		ASSERT_THAT(IsNotNull(PreviewWorld));
+		ON_SCOPE_EXIT
+		{
+			PreviewWorld->DestroyWorld(false);
+		};
+
+		ALandscape* PreviewLandscape = PreviewWorld->SpawnActor<ALandscape>();
+		ASSERT_THAT(IsNotNull(PreviewLandscape));
+		ExpectRaised([PreviewLandscape] { PreviewLandscape->SetEditLayerHeightData_Script(TEXT("Layer"), FIntRect(0, 0, 0, 0), { 0.0 }); }, TEXT("is not in the editor world"));
+		ExpectRaised([PreviewLandscape] { PreviewLandscape->SetEditLayerWeightData_Script(TEXT("Layer"), TEXT("Grass"), FIntRect(0, 0, 0, 0), { 0.0f }); }, TEXT("is not in the editor world"));
+		ExpectRaised([PreviewLandscape] { PreviewLandscape->GetMergedHeightData_Script(FIntRect(0, 0, 0, 0)); }, TEXT("is not in the editor world"));
+		ExpectRaised([PreviewLandscape] { PreviewLandscape->GetMergedWeightData_Script(TEXT("Grass"), FIntRect(0, 0, 0, 0)); }, TEXT("is not in the editor world"));
+	}
+
+	TEST_METHOD(SetEditLayerHeightData_ConvertsWorldHeightsThroughActorZAndZScale)
 	{
 		// At Z scale 200 the storable step is 200 / 128 = 1.5625 cm, which divides the ramp's 100 cm, so the round trip is exact.
 		ALandscape* Raised = CreateLandscapeThroughSubsystem(FVector(100000.0, 0.0, 5000.0), FVector(100.0, 100.0, 200.0), FIntPoint(1, 1), 1, 7, nullptr);
 		ASSERT_THAT(IsNotNull(Raised));
-		const TArray<double> Flat = GetValue<TArray<double>>([this, Raised] { return Subsystem->GetHeightmapData(Raised, TEXT("Layer")); });
+		const FIntRect RaisedRegion(0, 0, 7, 7);
+		const TArray<double> Flat = GetValue<TArray<double>>([Raised, RaisedRegion] { return Raised->GetEditLayerHeightData_Script(TEXT("Layer"), RaisedRegion); });
 		ASSERT_THAT(IsTrue(Algo::AllOf(Flat, [](double Height) { return FMath::IsNearlyEqual(Height, 5000.0, 0.01); }), TEXT("A new landscape is flat at the actor's Z.")));
 
 		const TArray<double> Heights = MakeHeights(FIntPoint(8, 8), [](int32 X, int32) { return 5000.0 + X * 100.0; });
-		ExpectNotRaised([this, Raised, &Heights] { Subsystem->SetHeightmapData(Raised, TEXT("Layer"), Heights); });
-		AssertNearlyEqualArrays(Heights, GetValue<TArray<double>>([this, Raised] { return Subsystem->GetHeightmapData(Raised, TEXT("Layer")); }), 0.01,
+		ExpectNotRaised([Raised, RaisedRegion, &Heights] { Raised->SetEditLayerHeightData_Script(TEXT("Layer"), RaisedRegion, Heights); });
+		AssertNearlyEqualArrays(Heights, GetValue<TArray<double>>([Raised, RaisedRegion] { return Raised->GetEditLayerHeightData_Script(TEXT("Layer"), RaisedRegion); }), 0.01,
 			TEXT("Heights on a raised landscape with Z scale 200"));
 
 		// The stored value the write produced: 100 cm is 64 steps of 1.5625 cm above the mid value, so the scale went into the conversion.
@@ -1698,41 +1968,68 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 		ASSERT_THAT(AreEqual(32768 + 64, static_cast<int32>(Stored[1])));
 	}
 
-	TEST_METHOD(SetWeightmapData_RoundTripsThroughGetWeightmapData)
+	TEST_METHOD(SetEditLayerWeightData_RoundTripsThroughGetEditLayerWeightData)
 	{
 		// A target layer that does not weight-blend keeps its weights in the merged result, so that can be checked against the same values.
 		AddUnblendedTargetLayer(TEXT("Grass"));
 		const TArray<float> Weights = MakeWeightRamp();
-		ExpectNotRaised([this, &Weights] { Subsystem->SetWeightmapData(Landscape, TEXT("Layer"), TEXT("Grass"), Weights); });
+		SetEditLayerWeights(TEXT("Layer"), TEXT("Grass"), Weights);
+		AssertNearlyEqualArrays(Weights, GetEditLayerWeights(TEXT("Layer"), TEXT("Grass")), 0.5f / 255.0f, TEXT("Weights read back from the edit layer"));
 
-		const TArray<float> ReadBack = GetValue<TArray<float>>([this] { return Subsystem->GetWeightmapData(Landscape, TEXT("Layer"), TEXT("Grass")); });
-		AssertNearlyEqualArrays(Weights, ReadBack, 0.5f / 255.0f, TEXT("Weights read back from the edit layer"));
-
-		const TArray<float> Merged = GetValue<TArray<float>>([this] { return Subsystem->GetWeightmapData(Landscape, NAME_None, TEXT("Grass")); });
+		const TArray<float> Merged = GetValue<TArray<float>>([this] { return Landscape->GetMergedWeightData_Script(TEXT("Grass"), WholeRegion); });
 		AssertNearlyEqualArrays(Weights, Merged, 0.5f / 255.0f, TEXT("Merged weights"));
 	}
 
-	TEST_METHOD(SetWeightmapData_IsUndoable)
+	TEST_METHOD(SetEditLayerWeightData_WritesOnlyTheRegion)
+	{
+		AddUnblendedTargetLayer(TEXT("Grass"));
+		const FIntRect Region(2, 3, 3, 5);
+		const TArray<float> Patch = { 1.0f, 0.2f, 0.4f, 0.6f, 0.8f, 1.0f };
+		ExpectNotRaised([this, Region, &Patch] { Landscape->SetEditLayerWeightData_Script(TEXT("Layer"), TEXT("Grass"), Region, Patch); });
+		AssertNearlyEqualArrays(Patch, GetValue<TArray<float>>([this, Region] { return Landscape->GetEditLayerWeightData_Script(TEXT("Layer"), TEXT("Grass"), Region); }),
+			0.5f / 255.0f, TEXT("Weights read back from the region"));
+
+		const TArray<float> Whole = GetEditLayerWeights(TEXT("Layer"), TEXT("Grass"));
+		ASSERT_THAT(AreEqual(15 * 15, Whole.Num()));
+		int32 NumPainted = 0;
+		for (const float Weight : Whole)
+		{
+			NumPainted += (Weight > 0.0f) ? 1 : 0;
+		}
+		ASSERT_THAT(AreEqual(6, NumPainted, TEXT("Only the six vertices of the region are painted.")));
+		ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(Whole[3 * 15 + 2], 1.0f, 0.5f / 255.0f), TEXT("The first value went to the region's Min.")));
+	}
+
+	TEST_METHOD(SetEditLayerWeightData_IsUndoableInTheCallersTransaction)
 	{
 		AddUnblendedTargetLayer(TEXT("Grass"));
 
 		TArray<float> Weights;
 		Weights.Init(1.0f, 15 * 15);
-		ExpectNotRaised([this, &Weights] { Subsystem->SetWeightmapData(Landscape, TEXT("Layer"), TEXT("Grass"), Weights); });
+		{
+			const FScopedTransaction Transaction(INVTEXT("Script"));
+			SetEditLayerWeights(TEXT("Layer"), TEXT("Grass"), Weights);
+		}
 		GEditor->UndoTransaction();
 
-		const TArray<float> ReadBack = GetValue<TArray<float>>([this] { return Subsystem->GetWeightmapData(Landscape, TEXT("Layer"), TEXT("Grass")); });
+		const TArray<float> ReadBack = GetEditLayerWeights(TEXT("Layer"), TEXT("Grass"));
 		ASSERT_THAT(IsTrue(Algo::AllOf(ReadBack, [](float Weight) { return Weight == 0.0f; }), TEXT("Undo clears the written weights.")));
 	}
 
-	TEST_METHOD(SetWeightmapData_RaisesForTargetLayerWithoutLayerInfoAndForWrongSize)
+	TEST_METHOD(SetEditLayerWeightData_RaisesForTargetLayerWithoutLayerInfoAndForWrongSize)
 	{
+		ExpectRaised([this] { Landscape->GetEditLayerWeightData_Script(TEXT("Layer"), TEXT("Missing"), WholeRegion); }, TEXT("no target layer named 'Missing'"));
+
 		AddTargetLayer(TEXT("Grass"), nullptr);
-		ExpectRaised([this] { Subsystem->SetWeightmapData(Landscape, TEXT("Layer"), TEXT("Grass"), { 1.0f }); }, TEXT("target layer 'Grass' has no layer info"));
-		ExpectRaised([this] { Subsystem->GetWeightmapData(Landscape, TEXT("Layer"), TEXT("Grass")); }, TEXT("target layer 'Grass' has no layer info"));
+		ExpectRaised([this] { Landscape->SetEditLayerWeightData_Script(TEXT("Layer"), TEXT("Grass"), WholeRegion, { 1.0f }); }, TEXT("target layer 'Grass' has no layer info"));
+		ExpectRaised([this] { Landscape->GetEditLayerWeightData_Script(TEXT("Layer"), TEXT("Grass"), WholeRegion); }, TEXT("target layer 'Grass' has no layer info"));
+		ExpectRaised([this] { Landscape->GetMergedWeightData_Script(TEXT("Grass"), WholeRegion); }, TEXT("target layer 'Grass' has no layer info"));
 
 		ExpectNotRaised([this] { Landscape->SetTargetLayerInfo_Script(TEXT("Grass"), CreateTransientLayerInfo(TEXT("Grass"))); });
-		ExpectRaised([this] { Subsystem->SetWeightmapData(Landscape, TEXT("Layer"), TEXT("Grass"), { 1.0f }); }, TEXT("Weights has 1 values"));
+		ExpectRaised([this] { Landscape->SetEditLayerWeightData_Script(TEXT("Layer"), TEXT("Grass"), WholeRegion, { 1.0f }); }, TEXT("(InWeights) has 1 values"));
+
+		LockEditLayer(TEXT("Layer"));
+		ExpectRaised([this] { Landscape->SetEditLayerWeightData_Script(TEXT("Layer"), TEXT("Grass"), WholeRegion, MakeWeightRamp()); }, TEXT("edit layer 'Layer' is locked"));
 	}
 
 	/**
@@ -1875,7 +2172,7 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 	/** Path of a scratch file under the automation transient folder; the folder is deleted after each test. */
 	FString TestFilePath(const TCHAR* Filename) const
 	{
-		return FPaths::AutomationTransientDir() / TEXT("LandscapeEditorSubsystem") / Filename;
+		return FPaths::ConvertRelativePathToFull(FPaths::AutomationTransientDir() / TEXT("LandscapeEditorSubsystem") / Filename);
 	}
 
 	/** Reads the target layer names from ALandscape directly, not through the subsystem, so assertions don't depend on the code under test. */
@@ -1948,21 +2245,46 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 		AddTargetLayer(PaintLayerName, LayerInfo);
 	}
 
-	TArray<double> GetHeightmapData(FName EditLayerName)
+	/** Heights of the whole fixture landscape on one edit layer. */
+	TArray<double> GetEditLayerHeights(FName EditLayerName)
 	{
-		return GetValue<TArray<double>>([this, EditLayerName] { return Subsystem->GetHeightmapData(Landscape, EditLayerName); });
+		return GetValue<TArray<double>>([this, EditLayerName] { return Landscape->GetEditLayerHeightData_Script(EditLayerName, WholeRegion); });
+	}
+
+	/** Merged heights of the whole fixture landscape. */
+	TArray<double> GetMergedHeights()
+	{
+		return GetValue<TArray<double>>([this] { return Landscape->GetMergedHeightData_Script(WholeRegion); });
+	}
+
+	/** Writes the heights of the whole fixture landscape on one edit layer. */
+	void SetEditLayerHeights(FName EditLayerName, const TArray<double>& Heights)
+	{
+		ExpectNotRaised([this, EditLayerName, &Heights] { Landscape->SetEditLayerHeightData_Script(EditLayerName, WholeRegion, Heights); });
+	}
+
+	/** Weights of one target layer over the whole fixture landscape on one edit layer. */
+	TArray<float> GetEditLayerWeights(FName EditLayerName, FName TargetLayerName)
+	{
+		return GetValue<TArray<float>>([this, EditLayerName, TargetLayerName] { return Landscape->GetEditLayerWeightData_Script(EditLayerName, TargetLayerName, WholeRegion); });
+	}
+
+	/** Writes the weights of one target layer over the whole fixture landscape on one edit layer. */
+	void SetEditLayerWeights(FName EditLayerName, FName TargetLayerName, const TArray<float>& Weights)
+	{
+		ExpectNotRaised([this, EditLayerName, TargetLayerName, &Weights] { Landscape->SetEditLayerWeightData_Script(EditLayerName, TargetLayerName, WholeRegion, Weights); });
 	}
 
 	/** Writes the height ramp to the fixture's base edit layer and exports it; returns the file path. */
 	FString ExportHeightRamp(const TCHAR* Filename)
 	{
-		ExpectNotRaised([this] { Subsystem->SetHeightmapData(Landscape, TEXT("Layer"), MakeHeightRamp()); });
+		SetEditLayerHeights(TEXT("Layer"), MakeHeightRamp());
 		const FString File = TestFilePath(Filename);
-		ExpectNotRaised([this, &File] { Subsystem->ExportHeightmapToFile(Landscape, TEXT("Layer"), File, true); });
+		ExpectNotRaised([this, &File] { Subsystem->ExportEditLayerHeightmap(Landscape, TEXT("Layer"), WholeRegion, File); });
 		return File;
 	}
 
-	/** Heights for a Resolution.X by Resolution.Y vertex grid, HeightAt(X, Y) per vertex, in the row-major order the subsystem's arrays use. */
+	/** Heights for a Resolution.X by Resolution.Y vertex grid, HeightAt(X, Y) per vertex, in the row-major order the height and weight data arrays use. */
 	static TArray<double> MakeHeights(FIntPoint Resolution, TFunctionRef<double(int32 X, int32 Y)> HeightAt)
 	{
 		TArray<double> Heights;

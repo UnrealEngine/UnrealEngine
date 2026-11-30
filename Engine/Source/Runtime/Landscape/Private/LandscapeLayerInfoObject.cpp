@@ -77,11 +77,13 @@ void ULandscapeLayerInfoObject::SetBlendGroup(const FName& InBlendGroup, bool bI
 
 void ULandscapeLayerInfoObject::SetBlendGroup_Script(FName InBlendGroup, bool bInModify)
 {
+	using namespace UE::Landscape;
+
 	if (BlendMethod != ELandscapeTargetLayerBlendMethod::PremultipliedAlphaBlending)
 	{
-		UE::Landscape::RaiseScriptError(FString::Printf(
-			TEXT("[InvalidArgument:Arg] (InBlendGroup) the blend group is only used by the blend method PremultipliedAlphaBlending, and this layer info uses %s. Call SetBlendMethod first."),
-			*UE::Landscape::ArgValueToString(BlendMethod)));
+		RaiseScriptArgError(TEXTVIEW("InBlendGroup"), FString::Printf(
+			TEXT("the blend group is only used by the blend method PremultipliedAlphaBlending, and this layer info uses %s. Call SetBlendMethod first."),
+			*ArgValueToString(BlendMethod)));
 		return;
 	}
 
@@ -142,7 +144,9 @@ void ULandscapeLayerInfoObject::SetHardness(float InHardness, bool bInModify, EP
 
 void ULandscapeLayerInfoObject::SetHardness_Script(float InHardness, bool bInModify)
 {
-	if (UE::Landscape::RaiseIfNotInPropertyRange<&ULandscapeLayerInfoObject::Hardness>(InHardness, TEXTVIEW("InHardness")))
+	using namespace UE::Landscape;
+
+	if (RaiseIfError(ValidateArgInPropertyRange<&ULandscapeLayerInfoObject::Hardness>(InHardness, TEXTVIEW("InHardness"))))
 	{
 		return;
 	}
@@ -171,7 +175,9 @@ void ULandscapeLayerInfoObject::SetLayerUsageDebugColor(const FLinearColor& InLa
 
 void ULandscapeLayerInfoObject::SetLayerUsageDebugColor_Script(const FLinearColor& InColor, bool bInModify)
 {
-	if (UE::Landscape::RaiseIfNotFinite(InColor, TEXTVIEW("InColor")))
+	using namespace UE::Landscape;
+
+	if (RaiseIfError(ValidateArgFinite(InColor, TEXTVIEW("InColor"))))
 	{
 		return;
 	}
@@ -197,7 +203,9 @@ void ULandscapeLayerInfoObject::SetMinimumCollisionRelevanceWeight(float InMinim
 
 void ULandscapeLayerInfoObject::SetMinimumCollisionRelevanceWeight_Script(float InWeight, bool bInModify)
 {
-	if (UE::Landscape::RaiseIfNotInPropertyRange<&ULandscapeLayerInfoObject::MinimumCollisionRelevanceWeight>(InWeight, TEXTVIEW("InWeight")))
+	using namespace UE::Landscape;
+
+	if (RaiseIfError(ValidateArgInPropertyRange<&ULandscapeLayerInfoObject::MinimumCollisionRelevanceWeight>(InWeight, TEXTVIEW("InWeight"))))
 	{
 		return;
 	}
@@ -252,7 +260,9 @@ void ULandscapeLayerInfoObject::SetSplineFalloffModulationTiling(float InSplineF
 
 void ULandscapeLayerInfoObject::SetSplineFalloffModulationTiling_Script(float InTiling, bool bInModify)
 {
-	if (UE::Landscape::RaiseIfNotInPropertyRange<&ULandscapeLayerInfoObject::SplineFalloffModulationTiling>(InTiling, TEXTVIEW("InTiling")))
+	using namespace UE::Landscape;
+
+	if (RaiseIfError(ValidateArgInPropertyRange<&ULandscapeLayerInfoObject::SplineFalloffModulationTiling>(InTiling, TEXTVIEW("InTiling"))))
 	{
 		return;
 	}
@@ -277,7 +287,9 @@ void ULandscapeLayerInfoObject::SetSplineFalloffModulationBias(float InSplineFal
 
 void ULandscapeLayerInfoObject::SetSplineFalloffModulationBias_Script(float InBias, bool bInModify)
 {
-	if (UE::Landscape::RaiseIfNotInPropertyRange<&ULandscapeLayerInfoObject::SplineFalloffModulationBias>(InBias, TEXTVIEW("InBias")))
+	using namespace UE::Landscape;
+
+	if (RaiseIfError(ValidateArgInPropertyRange<&ULandscapeLayerInfoObject::SplineFalloffModulationBias>(InBias, TEXTVIEW("InBias"))))
 	{
 		return;
 	}
@@ -302,7 +314,9 @@ void ULandscapeLayerInfoObject::SetSplineFalloffModulationScale(float InSplineFa
 
 void ULandscapeLayerInfoObject::SetSplineFalloffModulationScale_Script(float InScale, bool bInModify)
 {
-	if (UE::Landscape::RaiseIfNotInPropertyRange<&ULandscapeLayerInfoObject::SplineFalloffModulationScale>(InScale, TEXTVIEW("InScale")))
+	using namespace UE::Landscape;
+
+	if (RaiseIfError(ValidateArgInPropertyRange<&ULandscapeLayerInfoObject::SplineFalloffModulationScale>(InScale, TEXTVIEW("InScale"))))
 	{
 		return;
 	}

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/StringFwd.h"
 #include "Landscape.h"
 #include "LandscapeEditLayerRenderer.h"
 #include "LandscapeEditTypes.h"
@@ -10,6 +11,12 @@
 #include "LandscapeEditLayer.generated.h"
 
 enum class ELandscapeToolTargetType : uint8;
+
+namespace UE::Landscape
+{
+	// Defined in the Internal header LandscapeScriptUtils.h, which a public header cannot include
+	template<typename ValueType> class TValueOrScriptError;
+}
 
 struct FOnLandscapeEditLayerDataChangedParams
 {
@@ -320,6 +327,19 @@ public:
 	* @return the mask of the target types currently enabled on this edit layer 
 	*/
 	LANDSCAPE_API virtual ELandscapeToolTargetTypeFlags GetEnabledTargetTypeMask() const;
+
+	/**
+	 * @param InType : the target type a script passed
+	 * @param InArgName : the C++ parameter name of InType in the script function, reported as written
+	 * @return the script error for a layer that has no alpha for the target type
+	 */
+	UE_INTERNAL LANDSCAPE_API UE::Landscape::TValueOrScriptError<void> ValidateAlphaIsSupported(ELandscapeToolTargetType InType, FStringView InArgName) const;
+
+	/** @return the script error for a layer that was deleted from the landscape that owned it, which a script can still hold */
+	UE_INTERNAL LANDSCAPE_API UE::Landscape::TValueOrScriptError<void> ValidateNotRemovedFromLandscape() const;
+
+	/** @return the script error for a locked layer, for the changes the editor UI refuses on a locked layer */
+	UE_INTERNAL LANDSCAPE_API UE::Landscape::TValueOrScriptError<void> ValidateNotLocked() const;
 #endif // WITH_EDITOR
 
 protected:
@@ -333,12 +353,6 @@ protected:
 
 	/** Internal function that returns a reference to the alpha value corresponding to a given target type (HeightmapAlpha, WeightmapAlpha, ...) */
 	float& GetAlphaForTargetTypeRef(ELandscapeToolTargetType InType);
-	/** Raises a script error and returns true when the layer has no alpha for the target type */
-	bool RaiseIfAlphaIsUnsupported(ELandscapeToolTargetType InType) const;
-	/** Raises a script error and returns true when the layer was deleted from the landscape that owned it */
-	bool RaiseIfRemovedFromLandscape() const;
-	/** Raises a script error and returns true when the layer is locked, for the changes the editor UI refuses on a locked layer */
-	bool RaiseIfLocked() const;
 	/** Internal function that returns the alpha FProperty corresponding to a given target type (HeightmapAlpha, WeightmapAlpha, ...)  */
 	FProperty* GetAlphaPropertyForTargetType(ELandscapeToolTargetType InType) const;
 	/** Internal function meant to be called whenever the edit layer data changes, broadcast the OnLayerDataChanged event */

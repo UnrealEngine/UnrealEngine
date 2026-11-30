@@ -42,57 +42,62 @@ void ULandscapeEditLayerBase::SetAlphaForTargetType(ELandscapeToolTargetType InT
 	BroadcastOnLayerDataChanged(FPropertyChangedEvent(AlphaProperty, InChangeType), /*bInUserTriggered = */true, /*bInRequiresLandscapeUpdate =*/ true, bHasValueChanged);
 }
 
-bool ULandscapeEditLayerBase::RaiseIfAlphaIsUnsupported(ELandscapeToolTargetType InType) const
+UE::Landscape::FSuccessOrScriptError ULandscapeEditLayerBase::ValidateAlphaIsSupported(ELandscapeToolTargetType InType, FStringView InArgName) const
 {
+	using namespace UE::Landscape;
+
 	if (SupportsAlphaForTargetType(InType))
 	{
-		return false;
+		return MakeValue();
 	}
 
-	UE::Landscape::RaiseScriptError(FString::Printf(TEXT("[InvalidArgument:Arg] (InType) edit layer '%s' of type %s has no %s alpha"),
-		*GetLayerName().ToString(), *GetClass()->GetName(), *UE::Landscape::ArgValueToString(InType)));
-	return true;
+	return FScriptError::ForArg(InArgName, FString::Printf(TEXT("edit layer '%s' of type %s has no %s alpha"),
+		*GetLayerName().ToString(), *GetClass()->GetName(), *ArgValueToString(InType)));
 }
 
-bool ULandscapeEditLayerBase::RaiseIfRemovedFromLandscape() const
+UE::Landscape::FSuccessOrScriptError ULandscapeEditLayerBase::ValidateNotRemovedFromLandscape() const
 {
+	using namespace UE::Landscape;
+
 	// Deleting a layer leaves its owning landscape set, so a script can still hold a layer the landscape no longer has
 	if (!OwningLandscape.IsValid() || OwningLandscape->GetEditLayersConst().Contains(this))
 	{
-		return false;
+		return MakeValue();
 	}
 
-	UE::Landscape::RaiseScriptError(FString::Printf(TEXT("edit layer '%s' was removed from landscape '%s'."),
+	return FScriptError(FString::Printf(TEXT("edit layer '%s' was removed from landscape '%s'."),
 		*GetLayerName().ToString(), *OwningLandscape->GetActorNameOrLabel()));
-	return true;
 }
 
-bool ULandscapeEditLayerBase::RaiseIfLocked() const
+UE::Landscape::FSuccessOrScriptError ULandscapeEditLayerBase::ValidateNotLocked() const
 {
+	using namespace UE::Landscape;
+
 	if (!IsLocked())
 	{
-		return false;
+		return MakeValue();
 	}
 
-	UE::Landscape::RaiseScriptError(FString::Printf(TEXT("edit layer '%s' is locked. Call SetLocked(false) on it first."), *GetLayerName().ToString()));
-	return true;
+	return FScriptError(FString::Printf(TEXT("edit layer '%s' is locked. Call SetLocked(false) on it first."), *GetLayerName().ToString()));
 }
 
 void ULandscapeEditLayerBase::SetAlphaForTargetType_Script(ELandscapeToolTargetType InType, float InNewValue, bool bInModify)
 {
-	if (RaiseIfRemovedFromLandscape() || RaiseIfAlphaIsUnsupported(InType))
+	using namespace UE::Landscape;
+
+	if (RaiseIfError(ValidateNotRemovedFromLandscape()) || RaiseIfError(ValidateAlphaIsSupported(InType, TEXTVIEW("InType"))))
 	{
 		return;
 	}
 
 	const FFloatInterval AlphaInterval = GetAlphaRangeForTargetType(InType);
-	if (UE::Landscape::RaiseIfNotInRange(InNewValue, AlphaInterval.Min, AlphaInterval.Max, TEXTVIEW("InNewValue")))
+	if (RaiseIfError(ValidateArgInRange(InNewValue, FFloatRange::Inclusive(AlphaInterval.Min, AlphaInterval.Max), TEXTVIEW("InNewValue"))))
 	{
 		return;
 	}
 
 	// Setting the current value changes nothing, so it's allowed on a locked edit layer
-	if ((InNewValue != GetAlphaForTargetType(InType)) && RaiseIfLocked())
+	if ((InNewValue != GetAlphaForTargetType(InType)) && RaiseIfError(ValidateNotLocked()))
 	{
 		return;
 	}
@@ -107,7 +112,9 @@ float ULandscapeEditLayerBase::GetAlphaForTargetType(ELandscapeToolTargetType In
 
 float ULandscapeEditLayerBase::GetAlphaForTargetType_Script(ELandscapeToolTargetType InType) const
 {
-	if (RaiseIfAlphaIsUnsupported(InType))
+	using namespace UE::Landscape;
+
+	if (RaiseIfError(ValidateAlphaIsSupported(InType, TEXTVIEW("InType"))))
 	{
 		return 0.0f;
 	}
@@ -178,8 +185,10 @@ FFloatInterval ULandscapeEditLayerBase::GetAlphaRangeForTargetType(ELandscapeToo
 
 FFloatInterval ULandscapeEditLayerBase::GetAlphaRangeForTargetType_Script(ELandscapeToolTargetType InType) const
 {
+	using namespace UE::Landscape;
+
 	// GetAlphaRangeForTargetType returns a default interval for a target type the layer has no alpha for
-	if (RaiseIfAlphaIsUnsupported(InType))
+	if (RaiseIfError(ValidateAlphaIsSupported(InType, TEXTVIEW("InType"))))
 	{
 		return FFloatInterval(0.0f, 0.0f);
 	}
@@ -241,14 +250,16 @@ void ULandscapeEditLayerBase::SetLayerName(FName InName, bool bInModify)
 
 void ULandscapeEditLayerBase::SetLayerName_Script(FName InName, bool bInModify)
 {
+	using namespace UE::Landscape;
+
 	if (!OwningLandscape.IsValid())
 	{
-		UE::Landscape::RaiseScriptError(
+		RaiseScriptError(
 			FString::Printf(TEXT("edit layer '%s' does not belong to a landscape, so it cannot be renamed."), *LayerName.ToString()));
 		return;
 	}
 
-	if (RaiseIfRemovedFromLandscape())
+	if (RaiseIfError(ValidateNotRemovedFromLandscape()))
 	{
 		return;
 	}
@@ -258,14 +269,14 @@ void ULandscapeEditLayerBase::SetLayerName_Script(FName InName, bool bInModify)
 		return;
 	}
 
-	if (RaiseIfLocked())
+	if (RaiseIfError(ValidateNotLocked()))
 	{
 		return;
 	}
 
 	if (!OwningLandscape->IsLayerNameUnique(InName))
 	{
-		UE::Landscape::RaiseScriptError(FString::Printf(TEXT("landscape '%s' already has an edit layer named '%s'."),
+		RaiseScriptError(FString::Printf(TEXT("landscape '%s' already has an edit layer named '%s'."),
 			*OwningLandscape->GetActorNameOrLabel(), *InName.ToString()));
 		return;
 	}
@@ -303,13 +314,15 @@ void ULandscapeEditLayerBase::SetVisible(bool bInVisible, bool bInModify)
 
 void ULandscapeEditLayerBase::SetVisible_Script(bool bInVisible, bool bInModify)
 {
-	if (RaiseIfRemovedFromLandscape())
+	using namespace UE::Landscape;
+
+	if (RaiseIfError(ValidateNotRemovedFromLandscape()))
 	{
 		return;
 	}
 
 	// Setting the current value changes nothing, so it's allowed on a locked edit layer
-	if ((bInVisible != IsVisible()) && RaiseIfLocked())
+	if ((bInVisible != IsVisible()) && RaiseIfError(ValidateNotLocked()))
 	{
 		return;
 	}
@@ -342,7 +355,9 @@ void ULandscapeEditLayerBase::SetLocked(bool bInLocked, bool bInModify)
 
 void ULandscapeEditLayerBase::SetLocked_Script(bool bInLocked, bool bInModify)
 {
-	if (RaiseIfRemovedFromLandscape())
+	using namespace UE::Landscape;
+
+	if (RaiseIfError(ValidateNotRemovedFromLandscape()))
 	{
 		return;
 	}

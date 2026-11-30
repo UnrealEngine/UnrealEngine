@@ -5,6 +5,7 @@
 #include "Containers/UnrealString.h"
 #include "EditorSubsystem.h"
 #include "Math/IntPoint.h"
+#include "Math/IntRect.h"
 #include "Math/Rotator.h"
 #include "Math/Vector.h"
 #include "Misc/CoreMiscDefines.h"
@@ -20,8 +21,10 @@ class UMaterialInterface;
  * Script API for editing landscapes in the editor world.
  * Edit layers and target (paint) layers are identified by name, which is unique within a landscape and compared case-insensitively.
  * Every function raises a script error (a Python RuntimeError) on invalid input instead of returning a status.
- * Every write is one undo transaction. A script that itself runs inside a transaction (editor scripting tools may wrap a whole script
- * in one) cannot undo until that transaction has ended; undo from the editor's Edit menu, or after the script returns.
+ * CreateLandscape and DeleteLandscape are one undo transaction each. A script that itself runs inside a transaction (editor scripting
+ * tools may wrap a whole script in one) cannot undo until that transaction has ended; undo from the editor's Edit menu, or after the
+ * script returns. The import functions open no transaction of their own.
+ * Height and weight data is read and written through the landscape itself (GetEditLayerHeightData, SetEditLayerHeightData, ...).
  * The API is experimental: it may change or be removed in a later release without deprecation.
  */
 UCLASS(MinimalAPI)
@@ -36,44 +39,37 @@ public:
 
 	/**
 	 * Creates a flat landscape in the current level and returns it. It has one edit layer named "Layer" and one target layer, without
-	 * layer info, per layer the material samples. It is created flat at Location.Z; heights are written afterwards.
+	 * layer info, per layer the material samples. It is created flat at InLocation.Z; heights are written afterwards.
 	 * The merged landscape textures update over the following frames.
-	 * The vertex resolution per axis is ComponentCount * SectionsPerComponent * QuadsPerSection + 1 (see GetLandscapeResolution).
-	 * The usual layout is 63 quads per section and 1 section per component, so the resolution is 63 * ComponentCount + 1:
+	 * The vertex resolution per axis is InComponentCount * InSectionsPerComponent * InQuadsPerSection + 1 (see the landscape's GetLoadedExtent).
+	 * The usual layout is 63 quads per section and 1 section per component, so the resolution is 63 * InComponentCount + 1:
 	 * 8 components give 505 vertices, 16 give 1009, 32 give 2017, 64 give 4033. Pick the layout from the resolution you want, not the other way round.
-	 * @param Location					World-space centre of the landscape, in cm. The actor itself sits at the landscape's min XY corner.
-	 * @param Rotation					Actor rotation. Usually zero; the landscape is laid out in its local XY plane.
-	 * @param Scale						Actor scale. X and Y are the size of one quad in cm; Z sets the representable height range,
-	 *									which is Location.Z - 256 * Scale.Z to Location.Z + 256 * Scale.Z; heights written outside it are clamped.
-	 * @param ComponentCount			Components per axis, 1 to the Landscape project setting MaxComponents, with at most 8192 vertices per axis.
-	 * @param SectionsPerComponent		1 or 2.
-	 * @param QuadsPerSection			7, 15, 31, 63, 127 or 255.
-	 * @param Material					None uses the project's default landscape material, if any.
-	 * @param WorldPartitionGridSize	Components per streaming proxy per axis, 1 to 16, in a World Partition world. Ignored elsewhere.
+	 * @param InLocation					World-space centre of the landscape, in cm. The actor itself sits at the landscape's min XY corner.
+	 * @param InRotation					Actor rotation. Usually zero; the landscape is laid out in its local XY plane.
+	 * @param InScale						Actor scale. X and Y are the size of one quad in cm; Z sets the representable height range,
+	 *									which is InLocation.Z - 256 * InScale.Z to InLocation.Z + 255.992 * InScale.Z (one step of InScale.Z / 128 below
+	 *									+ 256); heights written outside it are clamped.
+	 * @param InComponentCount			Components per axis, 1 to the Landscape project setting MaxComponents, with at most 8192 vertices per axis.
+	 * @param InSectionsPerComponent		1 or 2.
+	 * @param InQuadsPerSection			7, 15, 31, 63, 127 or 255.
+	 * @param InMaterial					None uses the project's default landscape material, if any.
+	 * @param InWorldPartitionGridSize	Components per streaming proxy per axis, 1 to 16, in a World Partition world. Ignored elsewhere.
 	 *									In a World Partition world the landscape may have at most 16 components per axis (larger ones use regions, which are not supported here).
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Landscape|Create")
 	LANDSCAPEEDITOR_API ALandscape* CreateLandscape(
-		FVector Location,
-		FRotator Rotation,
-		FVector Scale,
-		FIntPoint ComponentCount,
-		int32 SectionsPerComponent,
-		int32 QuadsPerSection,
-		UMaterialInterface* Material = nullptr,
-		int32 WorldPartitionGridSize = 2);
+		FVector InLocation,
+		FRotator InRotation,
+		FVector InScale,
+		FIntPoint InComponentCount,
+		int32 InSectionsPerComponent,
+		int32 InQuadsPerSection,
+		UMaterialInterface* InMaterial = nullptr,
+		int32 InWorldPartitionGridSize = 2);
 
 	/** Deletes the landscape actor and all of its streaming proxies. Raises if any part of a World Partition landscape is not loaded. */
 	UFUNCTION(meta = (PythonCallable), Category = "Landscape|Create")
-	LANDSCAPEEDITOR_API void DeleteLandscape(ALandscape* Landscape);
-
-	/**
-	 * Returns the vertex resolution per axis of the loaded components.
-	 * The number of components per axis is (Resolution - 1) / ComponentSizeQuads, a property of the landscape. The world-space bounds of
-	 * the loaded components come from the landscape's GetLoadedBounds.
-	 */
-	UFUNCTION(meta = (PythonCallable), Category = "Landscape")
-	LANDSCAPEEDITOR_API FIntPoint GetLandscapeResolution(ALandscape* Landscape) const;
+	LANDSCAPEEDITOR_API void DeleteLandscape(ALandscape* InLandscape);
 
 	/**
 	 * Analyses the material and returns the names of the landscape layers it samples, i.e. the target layers a landscape using it should have.
@@ -83,126 +79,105 @@ public:
 	 * with its AddTargetLayer.
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Landscape|TargetLayers")
-	static LANDSCAPEEDITOR_API TArray<FName> RetrieveTargetLayerNamesFromMaterial(UMaterialInterface* Material);
+	static LANDSCAPEEDITOR_API TArray<FName> RetrieveTargetLayerNamesFromMaterial(UMaterialInterface* InMaterial);
 
 	/**
-	 * Creates a layer info asset named <PaintLayerName>_LayerInfo and returns it. The asset is not saved; save it with EditorAssetLibrary.
+	 * Creates a layer info asset named <InPaintLayerName>_LayerInfo and returns it. The asset is not saved; save it with EditorAssetLibrary.
 	 * Its blend method comes from the Landscape project settings. Raises if the asset already exists.
 	 * Assign it to a target layer of that name with the landscape's AddTargetLayer or SetTargetLayerInfo. Its settings (blend method,
 	 * physical material, hardness, debug colour, ...) are read and written through the layer info's own getters and setters; the asset is
 	 * shared by every landscape that uses it, and its setters mark it dirty without saving it.
-	 * @param FolderPath	Content folder such as "/Game/Landscape". Empty uses GetTargetLayerInfoDefaultFolder().
+	 * @param InFolderPath	Content folder such as "/Game/Landscape". Empty uses GetTargetLayerInfoDefaultFolder().
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Landscape|TargetLayers")
-	LANDSCAPEEDITOR_API ULandscapeLayerInfoObject* CreateTargetLayerInfo(FName PaintLayerName, const FString& FolderPath = TEXT(""));
+	LANDSCAPEEDITOR_API ULandscapeLayerInfoObject* CreateTargetLayerInfo(FName InPaintLayerName, const FString& InFolderPath = TEXT(""));
 
 	/** Returns the folder the editor creates layer info assets in for the current level, e.g. "/Game/Maps/MyMap_sharedassets". */
 	UFUNCTION(meta = (PythonCallable), Category = "Landscape|TargetLayers")
 	LANDSCAPEEDITOR_API FString GetTargetLayerInfoDefaultFolder() const;
 
 	/**
-	 * Writes the heights of an edit layer, or of the merged result, to a 16-bit .png, .r16 or .raw file.
-	 * The file holds stored values, 32768 + (Height - Location.Z) * 128 / Scale.Z, not centimetres. Only loaded components are written;
-	 * unloaded streaming proxies are skipped without an error. A pending merge is run first (see GetHeightmapData).
-	 * Raises for an extension without a heightmap format, a file that could not be written, a tiled export outside World Partition, or a
-	 * merged export without rendering.
-	 * @param EditLayerName		Edit layer to export, or empty ("" or "None" from Python) for the merged result.
-	 * @param FilePath			Destination; the extension picks the format. The folder is created if needed.
-	 * @param bSingleFile		False writes one file per streaming proxy, <file>_x<N>_y<M>.<ext> with N, M in proxy grid units from the min corner, as the
-	 *							Import/Export tool does; it needs a World Partition landscape. A tile holds its proxy's quads: the row and column shared with
-	 *							the next proxy belong to that proxy's file, and the landscape's last row and column are not written.
+	 * Writes the heights stored on one edit layer to a 16-bit .png, .r16 or .raw file, one pixel per vertex of the region.
+	 * The file holds stored values, 32768 + (Height - InLocation.Z) * 128 / InScale.Z, not centimetres. Its first row is the region's min Y row.
+	 * Raises for an unknown or computed edit layer, a region that is not entirely inside the landscape and loaded, a relative path, an
+	 * extension without a heightmap format, or a file that could not be written.
+	 * @param InEditLayerName		Edit layer to export.
+	 * @param InRegion			Vertices to export, in the coordinates the landscape's GetLoadedExtent describes. Min and Max are both exported.
+	 * @param InFilePath			Absolute destination path; the extension picks the format. The folder is created if needed.
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Landscape|Files")
-	LANDSCAPEEDITOR_API void ExportHeightmapToFile(ALandscape* Landscape, FName EditLayerName, const FString& FilePath, bool bSingleFile = true);
+	LANDSCAPEEDITOR_API void ExportEditLayerHeightmap(ALandscape* InLandscape, FName InEditLayerName, const FIntRect& InRegion, const FString& InFilePath);
 
 	/**
-	 * Writes one target layer's weights on an edit layer, or in the merged result, to an 8-bit .png, .r8 or .raw file (0 to 255).
-	 * Only loaded components are written. A pending merge is run first (see GetHeightmapData).
-	 * Raises as ExportHeightmapToFile, and if the target layer has no layer info.
-	 * @param EditLayerName		Edit layer to export, or empty ("" or "None" from Python) for the merged result.
-	 * @param PaintLayerName	Target layer, as listed by GetTargetLayerNames.
-	 * @param FilePath			Destination; the extension picks the format. The folder is created if needed.
-	 * @param bSingleFile		False writes one file per streaming proxy, named and trimmed as ExportHeightmapToFile describes.
+	 * Writes the heights of the merged result of all edit layers to a file, as ExportEditLayerHeightmap does for one edit layer.
+	 * A pending merge is run first, so the file is current right after a write.
+	 * Raises as ExportEditLayerHeightmap, and without rendering (commandlet or -NullRHI).
+	 * @param InRegion			Vertices to export, in the coordinates the landscape's GetLoadedExtent describes.
+	 * @param InFilePath			Absolute destination path; the extension picks the format. The folder is created if needed.
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Landscape|Files")
-	LANDSCAPEEDITOR_API void ExportWeightmapToFile(ALandscape* Landscape, FName EditLayerName, FName PaintLayerName, const FString& FilePath, bool bSingleFile = true);
+	LANDSCAPEEDITOR_API void ExportMergedHeightmap(ALandscape* InLandscape, const FIntRect& InRegion, const FString& InFilePath);
 
 	/**
-	 * Replaces an edit layer's heights with a 16-bit .png, .r16 or .raw file holding stored values as ExportHeightmapToFile writes them.
-	 * The merged result updates when the landscape ticks or on the next merged read. A single-file export imports exactly; the tiles of a
-	 * per-proxy export are one row and column short and only import with bResample, which is not exact. A non-square .r16 or .r8 file carries
-	 * no size and cannot be imported.
-	 * Raises for a missing or unreadable file, an extension without a heightmap format, a size mismatch without bResample, a locked or computed
-	 * edit layer, or a World Partition landscape with unloaded streaming proxies.
-	 * @param EditLayerName		Edit layer to write; see GetHeightmapData for the meaning of heights on edit layers above the bottom one.
-	 * @param FilePath			One file, or a tile set named with <x> and <y> in place of the tile numbers (e.g. "D:/Terrain/tiles_x<x>_y<y>.png"),
-	 *							tile 0,0 at the min corner, all tiles the same size.
-	 * @param bResample			Resample the image to the resolution of the loaded components (GetLandscapeResolution) when it differs, instead of raising.
-	 * @param bFlipY			Flip the rows of each file, for files whose first row is the landscape's max Y edge. Tiles keep their numbered positions.
+	 * Writes one target layer's weights stored on one edit layer to an 8-bit .png, .r8 or .raw file (0 to 255), one pixel per vertex of
+	 * the region.
+	 * Raises as ExportEditLayerHeightmap, and if the target layer has no layer info.
+	 * @param InEditLayerName		Edit layer to export.
+	 * @param InTargetLayerName	Target layer, as listed by the landscape's GetTargetLayerNames.
+	 * @param InRegion			Vertices to export, in the coordinates the landscape's GetLoadedExtent describes.
+	 * @param InFilePath			Absolute destination path; the extension picks the format. The folder is created if needed.
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Landscape|Files")
-	LANDSCAPEEDITOR_API void ImportHeightmapFromFile(ALandscape* Landscape, FName EditLayerName, const FString& FilePath, bool bResample = false, bool bFlipY = false);
+	LANDSCAPEEDITOR_API void ExportEditLayerWeightmap(ALandscape* InLandscape, FName InEditLayerName, FName InTargetLayerName, const FIntRect& InRegion,
+		const FString& InFilePath);
 
 	/**
-	 * Replaces one target layer's weights on an edit layer with an 8-bit .png, .r8 or .raw file (0 to 255), or a tile set.
-	 * The weights are stored as given; see SetWeightmapData for blending. The merged result updates when the landscape ticks or on the next
-	 * merged read.
-	 * Raises as ImportHeightmapFromFile, and if the target layer has no layer info.
-	 * @param EditLayerName		Edit layer to write.
-	 * @param PaintLayerName	Target layer, as listed by GetTargetLayerNames.
-	 * @param FilePath			One file, or a tile set named with <x> and <y> in place of the tile numbers, as ImportHeightmapFromFile describes.
-	 * @param bResample			Resample the image to the resolution of the loaded components (GetLandscapeResolution) when it differs, instead of raising.
-	 * @param bFlipY			Flip the rows of each file, for files whose first row is the landscape's max Y edge.
+	 * Writes one target layer's weights in the merged result of all edit layers to a file, as ExportEditLayerWeightmap does for one edit layer.
+	 * A pending merge is run first.
+	 * Raises as ExportEditLayerWeightmap, and without rendering (commandlet or -NullRHI).
+	 * @param InTargetLayerName	Target layer, as listed by the landscape's GetTargetLayerNames.
+	 * @param InRegion			Vertices to export, in the coordinates the landscape's GetLoadedExtent describes.
+	 * @param InFilePath			Absolute destination path; the extension picks the format. The folder is created if needed.
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Landscape|Files")
-	LANDSCAPEEDITOR_API void ImportWeightmapFromFile(ALandscape* Landscape, FName EditLayerName, FName PaintLayerName, const FString& FilePath, bool bResample = false, bool bFlipY = false);
+	LANDSCAPEEDITOR_API void ExportMergedWeightmap(ALandscape* InLandscape, FName InTargetLayerName, const FIntRect& InRegion, const FString& InFilePath);
 
 	/**
-	 * Returns the heights of an edit layer, or of the merged result, in world-space cm.
-	 * Layout: one value per vertex of the loaded components, index = Y * Resolution.X + X, with Resolution from GetLandscapeResolution.
-	 * Origin: vertex 0,0 is the loaded components' min vertex in landscape-local axes (the min corner of GetLoadedBounds when unrotated).
-	 * Holes: vertices of deleted components read as Location.Z - 256 * Scale.Z (weight 0); writes ignore them.
-	 * Edit layers: the bottom layer and the merged result hold the terrain height; on any other layer, Location.Z means no change
-	 * and the layer adds (Height - Location.Z) to the layers below.
-	 * Merged result: a pending merge is run first, so it is current right after a write. It needs a rendering editor.
-	 * Raises for a tilted landscape, a zero Z scale, an unloaded World Partition proxy, or a merged read in a commandlet or with -NullRHI.
-	 * @param EditLayerName		Edit layer to read, or empty ("" or "None" from Python; Python None does not convert) for the merged result.
-	 * @return Heights in cm, in the layout above.
+	 * Replaces the heights of a region of one edit layer with a 16-bit .png, .r16 or .raw file holding stored values as
+	 * ExportEditLayerHeightmap writes them. The merged result updates when the landscape ticks or on the next read of it.
+	 * The write is not wrapped in a transaction; open one around the call to make it undoable.
+	 * A non-square .r16 or .r8 file carries no size and cannot be imported.
+	 * Raises for a missing or unreadable file, a relative path, an extension without a heightmap format, a file the format warns about
+	 * without bInIgnoreWarnings (one that is not 16-bit greyscale), a size that differs from the region without bInResample, a locked or
+	 * computed edit layer, or a region that is not entirely inside the landscape and loaded.
+	 * @param InEditLayerName		Edit layer to write. The bottom edit layer holds the terrain height; any other adds to the edit layers below.
+	 * @param InRegion			Vertices to write, in the coordinates the landscape's GetLoadedExtent describes. The file's first row goes to the
+	 *							region's min Y row.
+	 * @param InFilePath			Absolute path of one file, or of a tile set named with <x> and <y> in place of the tile numbers
+	 *							(e.g. "D:/Terrain/tiles_x<x>_y<y>.png"), tile 0,0 at the min corner, all tiles the same size.
+	 * @param bInResample			Resample the image to the size of the region when it differs, instead of raising.
+	 * @param bInFlipY			Flip the rows of each file, for files whose first row is the max Y edge. Tiles keep their numbered positions.
+	 * @param bInIgnoreWarnings	Import a file the format warns about, such as an 8-bit or colour image that it has to convert, instead of
+	 *							raising. The warning is logged.
 	 */
-	UFUNCTION(meta = (PythonCallable), Category = "Landscape|Data")
-	LANDSCAPEEDITOR_API TArray<double> GetHeightmapData(ALandscape* Landscape, FName EditLayerName) const;
+	UFUNCTION(meta = (PythonCallable), Category = "Landscape|Files")
+	LANDSCAPEEDITOR_API void ImportHeightmap(ALandscape* InLandscape, FName InEditLayerName, const FIntRect& InRegion, const FString& InFilePath,
+		bool bInResample = false, bool bInFlipY = false, bool bInIgnoreWarnings = false);
 
 	/**
-	 * Replaces an edit layer's heights. The merged result updates when the landscape ticks or on the next merged read.
-	 * Raises for a locked or computed edit layer, a tilted landscape or a zero Z scale, a wrong number of values, a NaN, or a World Partition
-	 * landscape with unloaded streaming proxies.
-	 * @param EditLayerName		Edit layer to write; see GetHeightmapData for the meaning of heights on edit layers above the bottom one.
-	 * @param Heights			World-space cm, one per vertex in the layout GetHeightmapData returns. Stored in steps of Scale.Z / 128 cm and clamped to
-	 *							the range documented on CreateLandscape.
+	 * Replaces one target layer's weights over a region of one edit layer with an 8-bit .png, .r8 or .raw file (0 to 255), or a tile set.
+	 * The weights are stored as given and the other target layers keep theirs. The merged result updates when the landscape ticks or on the
+	 * next read of it. The write is not wrapped in a transaction; open one around the call to make it undoable.
+	 * Raises as ImportHeightmap (the format warns about a file that is not 8-bit greyscale), and if the target layer has no layer info.
+	 * @param InEditLayerName		Edit layer to write.
+	 * @param InTargetLayerName	Target layer, as listed by the landscape's GetTargetLayerNames.
+	 * @param InRegion			Vertices to write, in the coordinates the landscape's GetLoadedExtent describes.
+	 * @param InFilePath			Absolute path of one file, or of a tile set named with <x> and <y> in place of the tile numbers.
+	 * @param bInResample			Resample the image to the size of the region when it differs, instead of raising.
+	 * @param bInFlipY			Flip the rows of each file, for files whose first row is the max Y edge.
+	 * @param bInIgnoreWarnings	Import a file the format warns about instead of raising. The warning is logged.
 	 */
-	UFUNCTION(meta = (PythonCallable), Category = "Landscape|Data")
-	LANDSCAPEEDITOR_API void SetHeightmapData(ALandscape* Landscape, FName EditLayerName, const TArray<double>& Heights);
-
-	/**
-	 * Returns one target layer's weights on an edit layer, or in the merged result, 0 to 1, in the layout GetHeightmapData returns.
-	 * Raises if the target layer has no layer info or any part of a World Partition landscape is not loaded; merged reads as GetHeightmapData.
-	 * @param EditLayerName		Edit layer to read, or empty for the merged result.
-	 * @param PaintLayerName	Target layer, as listed by GetTargetLayerNames.
-	 * @return Weights 0 to 1, one per vertex.
-	 */
-	UFUNCTION(meta = (PythonCallable), Category = "Landscape|Data")
-	LANDSCAPEEDITOR_API TArray<float> GetWeightmapData(ALandscape* Landscape, FName EditLayerName, FName PaintLayerName) const;
-
-	/**
-	 * Replaces one target layer's weights on an edit layer. The edit layer stores the weights as given and the other target layers keep theirs;
-	 * weight blending between target layers (the layer infos' blend methods) applies only to the merged result, so a layer that should replace
-	 * others needs zeros written to them. The merged result updates when the landscape ticks or on the next merged read.
-	 * Raises if the target layer has no layer info, for a locked or computed edit layer, a wrong number of values, a NaN, or a World Partition
-	 * landscape with unloaded streaming proxies.
-	 * @param EditLayerName		Edit layer to write.
-	 * @param PaintLayerName	Target layer, as listed by GetTargetLayerNames.
-	 * @param Weights			0 to 1, one per vertex in the layout GetHeightmapData returns; clamped and stored in 255 steps.
-	 */
-	UFUNCTION(meta = (PythonCallable), Category = "Landscape|Data")
-	LANDSCAPEEDITOR_API void SetWeightmapData(ALandscape* Landscape, FName EditLayerName, FName PaintLayerName, const TArray<float>& Weights);
+	UFUNCTION(meta = (PythonCallable), Category = "Landscape|Files")
+	LANDSCAPEEDITOR_API void ImportWeightmap(ALandscape* InLandscape, FName InEditLayerName, FName InTargetLayerName, const FIntRect& InRegion, const FString& InFilePath,
+		bool bInResample = false, bool bInFlipY = false, bool bInIgnoreWarnings = false);
 };
