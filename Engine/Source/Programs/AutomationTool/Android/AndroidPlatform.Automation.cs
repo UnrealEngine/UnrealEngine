@@ -2908,7 +2908,10 @@ public class AndroidPlatform : Platform
 				string CookFlavor = SC.FinalCookPlatform.IndexOf("_") > 0 ? SC.FinalCookPlatform.Substring(SC.FinalCookPlatform.IndexOf("_")) : "";
 				string SOName = GetSONameWithoutArchitecture(Params, SC.StageExecutables[0]);
 				Deploy.SetAndroidPluginData(GetDeploymentArchitectures(Params, SC), CollectPluginDataPaths(SC));
-				Deploy.PrepForUATPackageOrDeploy(Params.RawProjectPath, Params.ShortProjectName, SC.ProjectRoot, SOName, SC.LocalRoot + "/Engine", Params.Distribution, CookFlavor, SC.StageTargets[0].Receipt.Configuration, !SC.Archive && !Params.SkipStage, !SC.Archive, false, SC.Archive);
+				// Non-archive deploys push the staged files to the device directly and never install an OBB, so the APK must not expect one.
+				// The exception is -skipstage with bPackageDataInsideApk, where the APK embeds the OBB left by the previous stage.
+				bool bIsDataDeploy = !SC.Archive && (!Params.SkipStage || !Deploy.GetPackageDataInsideApk());
+				Deploy.PrepForUATPackageOrDeploy(Params.RawProjectPath, Params.ShortProjectName, SC.ProjectRoot, SOName, SC.LocalRoot + "/Engine", Params.Distribution, CookFlavor, SC.StageTargets[0].Receipt.Configuration, bIsDataDeploy, !SC.Archive, false, SC.Archive);
 			}
 
 			// now we can use the apk to get more info
@@ -3457,7 +3460,10 @@ public class AndroidPlatform : Platform
                 string CookFlavor = SC.FinalCookPlatform.IndexOf("_") > 0 ? SC.FinalCookPlatform.Substring(SC.FinalCookPlatform.IndexOf("_")) : "";
 				string SOName = GetSONameWithoutArchitecture(Params, SC.StageExecutables[0]);
 				Deploy.SetAndroidPluginData(GetDeploymentArchitectures(Params, SC), CollectPluginDataPaths(SC));
-				Deploy.PrepForUATPackageOrDeploy(Params.RawProjectPath, Params.ShortProjectName, SC.ProjectRoot, SOName, SC.LocalRoot + "/Engine", Params.Distribution, CookFlavor, SC.StageTargets[0].Receipt.Configuration, !SC.Archive && !Params.SkipStage, !SC.Archive, false, SC.Archive);
+				// Non-archive deploys push the staged files to the device directly and never install an OBB, so the APK must not expect one.
+				// The exception is -skipstage with bPackageDataInsideApk, where the APK embeds the OBB left by the previous stage.
+				bool bIsDataDeploy = !SC.Archive && (!Params.SkipStage || !Deploy.GetPackageDataInsideApk());
+				Deploy.PrepForUATPackageOrDeploy(Params.RawProjectPath, Params.ShortProjectName, SC.ProjectRoot, SOName, SC.LocalRoot + "/Engine", Params.Distribution, CookFlavor, SC.StageTargets[0].Receipt.Configuration, bIsDataDeploy, !SC.Archive, false, SC.Archive);
             }
 
             // now we can use the apk to get more info
