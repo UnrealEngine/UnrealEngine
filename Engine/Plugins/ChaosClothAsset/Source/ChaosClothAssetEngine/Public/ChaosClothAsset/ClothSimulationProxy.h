@@ -62,9 +62,6 @@ namespace UE::Chaos::ClothAsset
 		/** Start the simulation if it isn't paused or suspended and return true, or simply update the existing simulation data and return false otherwise. */
 		UE_API bool Tick_GameThread(float DeltaTime);
 
-		/** Wait for the parallel task to complete if one was running, and update the simulation data. */
-		UE_API virtual void CompleteParallelSimulation_GameThread() override;
-
 		/** Prepare the proxy before the simulation is setup. For specialized usage when not calling Tick_GameThread.
 		 * @param bForceWaitForInitialization will ignore the value of p.ChaosClothAsset.WaitForAsyncClothInitialization and force waiting for any in flight initialization, guaranteeing successful preprocessing..*/
 		UE_API virtual void PreProcess_GameThread(float DeltaTime, bool bForceWaitForInitialization = false) override;
@@ -87,7 +84,7 @@ namespace UE::Chaos::ClothAsset
 		UE_API virtual void ForcePendingReset_GameThread() override;
 
 		/** Hard reset the simulation after config changes. */
-		UE_API void HardResetSimulation_GameThread();
+		UE_API virtual void HardResetSimulation_GameThread() override;
 
 		/**
 		 * Return a map of all simulation data as used by the skeletal rendering code.
@@ -102,16 +99,16 @@ namespace UE::Chaos::ClothAsset
 
 		int32 GetNumCloths() const { return NumCloths; }
 
-		/** Counts of the collision primitives in use, by type. Published per frame with the counters above. */
-		UE_API FClothCollisionCounts GetColliderCounts() const;
 		int32 GetNumLinearSolveIterations() const { return LastLinearSolveIterations; }
 		float GetLinearSolveError() const { return LastLinearSolveError; }
 		UE_DEPRECATED(5.6, "CacheData is reset after the context is updated, making this method unreliable.")
-		bool HasCacheData() const { return CacheData.IsValid(); }
+		bool HasCacheData() const { return PendingCacheFrame.IsValid(); }
 
 	protected:
 		UE_API void PostConstructorInternal(bool bAsyncInitialization);
 		UE_API virtual void Tick() override;
+		UE_API virtual void OnParallelSimulationCompleted_GameThread() override;
+		UE_API virtual void ExecuteParallelTask(UE::Chaos::Deformable::EDeformableSimulationProxyTaskType Type) override;
 		UE_API void WriteSimulationData(TMap<int32, FClothSimulData>* OutClothSimulDataOverride = nullptr);
 		UE_API void InitializeConfigs();
 
@@ -125,9 +122,10 @@ namespace UE::Chaos::ClothAsset
 		// Thread-safe part of Initialization.
 		UE_API void ExecuteInitialization();
 		// Wait for any in-flight initialization and complete the initialization process. Can't be done in parallel.
-		UE_API void CompleteInitialization_GameThread();
+		UE_API virtual void CompleteInitialization_GameThread() override;
 
 		UE_API bool ShouldEnableSolver(bool bSolverCurrentlyEnabled) const;
+		UE_API virtual void ApplyCacheFrame(UE::Chaos::Deformable::FDeformableCacheFrame& CacheFrame) override;
 		UE_API void UpdateClothLODs();
 
 		// Resolve the adapter's gathered group compositions into ordered cloth indices whenever the cloths are (re)created.
@@ -139,12 +137,6 @@ namespace UE::Chaos::ClothAsset
 			Tick();
 		}
 		// End FDataflowPhysicsSolverProxy overrides
-
-		// Internal physics thread object
-		friend class FClothSimulationProxyParallelTask;
-
-		// Allow FSKMClothingSimulation to call private methods like Tick()
-		friend class FSKMClothingSimulation;
 
 		// Owner component
 		const IClothComponentAdapter& ClothComponentAdapter;
@@ -165,12 +157,7 @@ namespace UE::Chaos::ClothAsset
 		TArray<TUniquePtr<::Chaos::FClothingSimulationConfig>> Configs;
 		TArray<TUniquePtr<::Chaos::FClothingSimulationCollider>> Colliders;
 
-		// One resolved recomposition group per simulation data slot, rebuilt whenever the cloths are (re)created
-		struct FSimulationGroup
-		{
-			int32 SimulationGroupId = INDEX_NONE;
-			TArray<int32> ClothIndices;  // Indices into Cloths in bind order; INDEX_NONE marks an unresolvable model that invalidates the group
-		};
+		// One resolved recomposition group per simulation data slot, its piece indices index Cloths, rebuilt whenever the cloths are (re)created
 		TArray<FSimulationGroup> SimulationGroups;
 
 		TUniquePtr<::Chaos::FClothVisualizationNoGC> Visualization;
@@ -188,16 +175,10 @@ namespace UE::Chaos::ClothAsset
 			EnableSolverForSimulateRecord = 1, // Normal simulation. Also used when Recording.
 			DisableSolverForPlayback = 2, // Solver is disabled. Used when live playing back cache.
 		};
-		TUniquePtr<FClothingSimulationCacheData> CacheData;
 		ESolverMode SolverMode = ESolverMode::Default;
 
 		// Properties that must be readable from all threads
 		std::atomic<int32> NumCloths;
-		std::atomic<int32> NumColliderSpheres{0};
-		std::atomic<int32> NumColliderSphereConnections{0};
-		std::atomic<int32> NumColliderConvexes{0};
-		std::atomic<int32> NumColliderBoxes{0};
-		std::atomic<int32> NumColliderExtrudedTaperedCapsules{0};
 		std::atomic<int32> LastLinearSolveIterations; // For single cloth only.
 		std::atomic<float> LastLinearSolveError; // For single cloth only.
 

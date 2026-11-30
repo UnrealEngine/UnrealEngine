@@ -6,7 +6,7 @@
 #include "Math/Quat.isph"
 #include "Math/Transform.isph"
 
-export void TransformClothSimulData(uniform FVector3f Positions[],
+export void TransformSimulData(uniform FVector3f Positions[],
 									uniform FVector3f Normals[],
 									const uniform FTransform &ReferenceSpaceTransform,
 									const uniform double LocalSpaceScale,
@@ -51,7 +51,7 @@ inline bool VectorIsFinite(const FVector3f& Vec)
 		&& (intbits(Vec.V[2]) & 0x7f800000) != 0x7f800000;
 }
 
-export uniform bool TransformClothSimulDataAndCheckFinite(uniform FVector3f Positions[],
+export uniform bool TransformSimulDataAndCheckFinite(uniform FVector3f Positions[],
 									uniform FVector3f Normals[],
 									const uniform FTransform &ReferenceSpaceTransform,
 									const uniform double LocalSpaceScale,

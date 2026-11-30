@@ -7,6 +7,7 @@
 #include "ChaosCloth/ChaosClothingSimulationMesh.h"
 #include "ChaosCloth/ChaosClothingSimulationConfig.h"
 #include "ChaosCloth/ChaosClothingSimulation.h"
+#include "ChaosCloth/ChaosClothingSolverUtils.h"
 #include "ChaosCloth/ChaosClothPrivate.h"
 #include "Chaos/SoftsEvolution.h"
 #include "Chaos/PBDEvolution.h"
@@ -65,8 +66,6 @@ static bool bClothSolverParallelClothPreUpdate = true;
 static bool bClothSolverParallelClothUpdate = true;
 static bool bClothSolverParallelClothPostUpdate = true;
 static bool bClothSolverDisableTimeDependentNumIterations = false;
-static bool bClothSolverUseVelocityScale = true;
-static float ClothSolverMaxVelocity = 0.f;
 
 #if !UE_BUILD_SHIPPING
 static int32 ClothSolverDebugHitchLength = 0;
@@ -83,12 +82,6 @@ FAutoConsoleVariableRef CVarClothSolverDisableCollision(TEXT("p.ChaosCloth.Solve
 #endif
 
 FAutoConsoleVariableRef CVarClothSolverDisableTimeDependentNumIterations(TEXT("p.ChaosCloth.Solver.DisableTimeDependentNumIterations"), bClothSolverDisableTimeDependentNumIterations, TEXT("Make the number of iterations independent from the time step."));
-FAutoConsoleVariableRef CVarClothSolverUseVelocityScale(TEXT("p.ChaosCloth.Solver.UseVelocityScale"), bClothSolverUseVelocityScale, TEXT("Use the velocity scale to compensate for clamping to MaxPhysicsDelta, in order to avoid miscalculating velocities during hitches."));
-FAutoConsoleVariableRef CVarClothSolverMaxVelocity(TEXT("p.ChaosCloth.Solver.MaxVelocity"), ClothSolverMaxVelocity, TEXT("Maximum relative velocity of the cloth particles relatively to their animated positions equivalent. 0 to disable."));
-
-// The rotation reference bone velocity is reference frame motion, not cloth motion, so the pre-simulation rotation should leave it alone
-static float ClothSolverRemoveFakeCentripetalAcceleration = 0.f;
-FAutoConsoleVariableRef CVarClothSolverRemoveFakeCentripetalAcceleration(TEXT("p.ChaosCloth.Solver.RemoveFakeCentripetalAcceleration"), ClothSolverRemoveFakeCentripetalAcceleration, TEXT("Fraction of the rotation reference bone velocity kept out of the pre-simulation rotation of the cloth velocities. 0 (default) rotates all of it as before. 1 removes the fake centripetal acceleration that appears when the rotation reference bone turns while its translation direction does not, but also changes the result whenever it turns while translating. Values in between blend."));
 
 // Temporary hack to return to previous broken acceleration clamping behavior.
 static bool bClothSolverBrokenAccelerationClampingToZero = false;
@@ -1175,220 +1168,46 @@ void FClothingSimulationSolver::SetReferenceVelocityScale(uint32 GroupId,
 	EFictitiousForcesModel FictitiousForcesModel
 )
 {
-	const FRigidTransform3 OldReferenceSpaceTransform(OldReferenceSpaceTransforms.ReferenceBoneTransform.GetTranslation(), OldReferenceSpaceTransforms.RotationReferenceBoneTransform.GetRotation());
-	const FRigidTransform3 ReferenceSpaceTransform(ReferenceSpaceTransforms.ReferenceBoneTransform.GetTranslation(), ReferenceSpaceTransforms.RotationReferenceBoneTransform.GetRotation());
+	ClothingSolverUtils::FReferenceVelocityScaleSolverState SolverState;
+	SolverState.OldLocalSpaceLocation = OldLocalSpaceLocation;
+	SolverState.OldLocalSpaceScale = OldLocalSpaceScale;
+	SolverState.LocalSpaceLocation = LocalSpaceLocation;
+	SolverState.LocalSpaceScale = LocalSpaceScale;
+	SolverState.LocalSpaceRotation = LocalSpaceRotation;
+	SolverState.DeltaTime = DeltaTime;
+	SolverState.SolverVelocityScale = ClothingSolverUtils::GetSolverVelocityScale(VelocityScale);
+	SolverState.bBrokenAccelerationClampingToZero = bClothSolverBrokenAccelerationClampingToZero;
+	SolverState.bClampFictitiousAngularScale = PBDEvolution != nullptr;
 
-	FRigidTransform3 OldRootBoneLocalTransform = OldReferenceSpaceTransform;
-	OldRootBoneLocalTransform.AddToTranslation(-OldLocalSpaceLocation);
-	check(OldLocalSpaceScale > UE_SMALL_NUMBER);
-	const FReal OldLocalSpaceScaleInv = 1. / OldLocalSpaceScale;
-	OldRootBoneLocalTransform.ScaleTranslation(OldLocalSpaceScaleInv);
+	const ClothingSolverUtils::FReferenceVelocityScaleResult Result = ClothingSolverUtils::CalculateReferenceVelocityScale(
+		SolverState,
+		OldReferenceSpaceTransforms.ReferenceBoneTransform,
+		OldReferenceSpaceTransforms.RotationReferenceBoneTransform,
+		ReferenceSpaceTransforms.ReferenceBoneTransform,
+		ReferenceSpaceTransforms.RotationReferenceBoneTransform,
+		InOutAppliedReferenceVelocity,
+		InOutAppliedRotationBoneVelocity,
+		InOutAppliedReferenceAngularVelocity,
+		VelocityScaleSpace,
+		LinearVelocityScale,
+		MaxLinearVelocity,
+		MaxLinearAcceleration,
+		AngularVelocityScale,
+		MaxAngularVelocity,
+		MaxAngularAcceleration,
+		FictitiousAngularScale,
+		MaxVelocityScale,
+		FictitiousForcesModel);
 
-	const FVec3 OldAppliedReferenceVelocity(InOutAppliedReferenceVelocity); // In world space
-	const FVec3 OldAppliedReferenceAngularVelocity(InOutAppliedReferenceAngularVelocity); // In world space
-
-	const FReal SolverVelocityScale = bClothSolverUseVelocityScale ? VelocityScale : (FReal)1.;
-
-	auto CalculateClampedVelocityScale = [MaxVelocityScale, SolverVelocityScale](FRealSingle InVelocityScale)
-	{
-		FReal CombinedVelocityScale = SolverVelocityScale * InVelocityScale;
-		if (CombinedVelocityScale <= FMath::Min((FReal)1., (FReal)MaxVelocityScale))
-		{
-			// When combined velocity scale is <= 1 (or smaller max velocity scale), just use it.
-			return CombinedVelocityScale;
-		}
-		// Otherwise, clamp SolverVelocityScale (what's calculated when doing delta time smoothing) to 1, and apply MaxVelocityScale clamp on the user supplied value.
-		return FMath::Clamp(SolverVelocityScale, (FReal)0., (FReal)1.) * FMath::Clamp(InVelocityScale, (FReal)0., (FReal)MaxVelocityScale);
-	};
-
-	// Calculate deltas
-	const FRotation3 OldReferenceSpaceRotationInverse = OldReferenceSpaceTransform.GetRotation().Inverse();
-	const FVec3 WorldDeltaTranslation = FRigidTransform3::SubtractTranslations(ReferenceSpaceTransform, OldReferenceSpaceTransform);
-	const FRotation3 FullDeltaRotationQ = OldReferenceSpaceRotationInverse * ReferenceSpaceTransform.GetRotation();
-	FReal FullDeltaAngle = FullDeltaRotationQ.GetAngle();
-	const FVec3 FullAxis = FullDeltaRotationQ.GetRotationAxis();
-	if (FullDeltaAngle > (FReal)PI)
-	{
-		FullDeltaAngle -= (FReal)2. * (FReal)PI;
-	}	
-	const FVec3 FullDeltaRotation = FullDeltaAngle * FullAxis;
-
-	// Choose which space to do linear velocity scale and clamp calculations based on VelocityScaleSpace
-	FRotation3 VelocityScaleSpaceToOldRefSpace;
-	FRotation3 WorldToVelocityScaleSpace;
-	switch (VelocityScaleSpace)
-	{
-	case EChaosSoftsSimulationSpace::WorldSpace:
-		VelocityScaleSpaceToOldRefSpace = OldReferenceSpaceRotationInverse;
-		WorldToVelocityScaleSpace = FRotation3::Identity;
-		break;
-	case EChaosSoftsSimulationSpace::ComponentSpace:
-		VelocityScaleSpaceToOldRefSpace = OldReferenceSpaceRotationInverse * LocalSpaceRotation;
-		WorldToVelocityScaleSpace = LocalSpaceRotation.Inverse();
-		break;
-	case EChaosSoftsSimulationSpace::ReferenceBoneSpace:
-	default:
-		VelocityScaleSpaceToOldRefSpace = FRotation3::Identity;
-		WorldToVelocityScaleSpace = OldReferenceSpaceRotationInverse;
-		break;
-	}
-	const FVec3 VelocityScaleSpaceDeltaTranslation = WorldToVelocityScaleSpace * WorldDeltaTranslation;
-
-	// Apply linear velocity scale.
-	const FVec3 LinearRatio = FVec3(
-		CalculateClampedVelocityScale(LinearVelocityScale[0]),
-		CalculateClampedVelocityScale(LinearVelocityScale[1]),
-		CalculateClampedVelocityScale(LinearVelocityScale[2]));
-
-	FVec3 AppliedDeltaTranslation = LinearRatio * VelocityScaleSpaceDeltaTranslation;
-
-	const FVec3 WorldDeltaRotationBoneTranslation = FRigidTransform3::SubtractTranslations(ReferenceSpaceTransforms.RotationReferenceBoneTransform, OldReferenceSpaceTransforms.RotationReferenceBoneTransform);
-	const FVec3 VelocityScaleSpaceDeltaRotationBoneTranslation = WorldToVelocityScaleSpace * WorldDeltaRotationBoneTranslation;
-
-	// Apply angular velocity scale
-	const FReal AngularRatio = CalculateClampedVelocityScale(AngularVelocityScale);
-	FVec3 AppliedDeltaRotation = AngularRatio * FullDeltaRotation;
-
-	// Apply clamps (since we're ultimately just modifying a single transform, remove accelerations from the velocity first, then clamp velocities).
-	if (DeltaTime > 0.f)
-	{	
-		FVec3 AppliedAngularVelocity = AppliedDeltaRotation / DeltaTime;
-
-		// Clamp a velocity scale space velocity by the linear acceleration and velocity limits, against its previous world space value
-		auto ClampAppliedLinearVelocity = [this, &MaxLinearAcceleration, &MaxLinearVelocity, &WorldToVelocityScaleSpace](FVec3 AppliedVelocity, const FVec3& OldAppliedWorldVelocity)
-		{
-			if (MaxLinearAcceleration != TVec3<FRealSingle>(TNumericLimits<FRealSingle>::Max()))
-			{
-				const FVec3 OldScaledVelocity = WorldToVelocityScaleSpace * OldAppliedWorldVelocity;
-				const FVec3 ScaledAccelerationTimesDt = AppliedVelocity - OldScaledVelocity;
-				for (int32 Index = 0; Index < 3; ++Index)
-				{
-					if (MaxLinearAcceleration[Index] != TNumericLimits<FRealSingle>::Max() && MaxLinearAcceleration[Index] >= 0.f
-						&& FMath::Abs(ScaledAccelerationTimesDt[Index]) > (FReal)(MaxLinearAcceleration[Index] * DeltaTime * LocalSpaceScale))
-					{
-						AppliedVelocity[Index] = OldScaledVelocity[Index] + FMath::Sign(ScaledAccelerationTimesDt[Index]) * (FReal)(MaxLinearAcceleration[Index] * DeltaTime * LocalSpaceScale);
-					}
-				}
-			}
-			if (MaxLinearVelocity != TVec3<FRealSingle>(TNumericLimits<FRealSingle>::Max()))
-			{
-				for (int32 Index = 0; Index < 3; ++Index)
-				{
-					if (MaxLinearVelocity[Index] != TNumericLimits<FRealSingle>::Max() && MaxLinearVelocity[Index] >= 0.f &&
-						FMath::Abs(AppliedVelocity[Index]) > (FReal)MaxLinearVelocity[Index] * LocalSpaceScale)
-					{
-						AppliedVelocity[Index] = FMath::Sign(AppliedVelocity[Index]) * (FReal)MaxLinearVelocity[Index] * LocalSpaceScale;
-					}
-				}
-			}
-			return AppliedVelocity;
-		};
-
-		FVec3 AppliedLinearVelocity = ClampAppliedLinearVelocity(AppliedDeltaTranslation / DeltaTime, OldAppliedReferenceVelocity);
-
-		// Same scale and clamps as the reference velocity, then never more than the reference velocity on any axis
-		FVec3 ScaledRotationBoneVelocity = ClampAppliedLinearVelocity(LinearRatio * VelocityScaleSpaceDeltaRotationBoneTranslation / DeltaTime, InOutAppliedRotationBoneVelocity);
-		for (int32 Index = 0; Index < 3; ++Index)
-		{
-			ScaledRotationBoneVelocity[Index] = FMath::Clamp(ScaledRotationBoneVelocity[Index], FMath::Min((FReal)0., AppliedLinearVelocity[Index]), FMath::Max((FReal)0., AppliedLinearVelocity[Index]));
-		}
-		InOutAppliedRotationBoneVelocity = WorldToVelocityScaleSpace.Inverse() * ScaledRotationBoneVelocity;
-
-		// Temporary cvar to return to previous broken behavior where previous reference velocity wasn't stored.
-		if (!bClothSolverBrokenAccelerationClampingToZero)
-		{
-			// Only update old reference velocity when ticking.
-			switch (VelocityScaleSpace)
-			{
-			case EChaosSoftsSimulationSpace::WorldSpace:
-				InOutAppliedReferenceVelocity = AppliedLinearVelocity;
-				break;
-			case EChaosSoftsSimulationSpace::ComponentSpace:
-				InOutAppliedReferenceVelocity = LocalSpaceRotation.RotateVector(AppliedLinearVelocity);
-				break;
-			case EChaosSoftsSimulationSpace::ReferenceBoneSpace:
-			default:
-				InOutAppliedReferenceVelocity = OldReferenceSpaceTransform.GetRotation().RotateVector(AppliedLinearVelocity);
-				break;
-			}
-		}
-
-		AppliedDeltaTranslation = AppliedLinearVelocity * DeltaTime;
-
-		// Apply angular acceleration clamping
-		if (MaxAngularAcceleration != TNumericLimits<FRealSingle>::Max() && MaxAngularAcceleration >= 0.f)
-		{
-			const FVec3 OldScaledAngularVelocity = OldAppliedReferenceAngularVelocity;
-			const FVec3 ScaledReferenceSpaceAngularAccelerationTimesDt = AppliedAngularVelocity - OldScaledAngularVelocity;
-			const FReal LenSq = ScaledReferenceSpaceAngularAccelerationTimesDt.SquaredLength();
-			if (LenSq > FMath::Square(MaxAngularAcceleration * DeltaTime))
-			{
-				const FReal Scale = MaxAngularAcceleration * DeltaTime * FMath::InvSqrt(LenSq);
-				AppliedAngularVelocity = OldScaledAngularVelocity + Scale * ScaledReferenceSpaceAngularAccelerationTimesDt;
-			}
-		}
-		// Apply angular velocity clamping
-		if (MaxAngularVelocity != TNumericLimits<FRealSingle>::Max() && MaxAngularVelocity >= 0.f)
-		{
-			const FReal LenSq = AppliedAngularVelocity.SquaredLength();
-			if (LenSq > FMath::Square(MaxAngularVelocity))
-			{
-				const FReal Scale = MaxAngularVelocity * FMath::InvSqrt(LenSq);
-				AppliedAngularVelocity *= Scale;
-			}
-		}
-		// Only update old reference velocity when ticking.
-		InOutAppliedReferenceAngularVelocity = AppliedAngularVelocity;
-
-		AppliedDeltaRotation = AppliedAngularVelocity * DeltaTime;
-	}
-
-	check(LocalSpaceScale > UE_SMALL_NUMBER);
-	const FReal LocalSpaceScaleInv = 1. / LocalSpaceScale;
-	const FVec3 DeltaPosition = VelocityScaleSpaceToOldRefSpace * (LocalSpaceScaleInv * (VelocityScaleSpaceDeltaTranslation - AppliedDeltaTranslation));
-	const FVec3 DeltaRotation = FullDeltaRotation - AppliedDeltaRotation;
-	const FReal DeltaAngle = DeltaRotation.Length();
-	const FVec3 Axis = DeltaAngle > UE_KINDA_SMALL_NUMBER ? DeltaRotation / DeltaAngle : FVec3::XAxisVector;
-
-	const UE::Math::TQuat<FReal> DeltaRotationQuat(Axis, DeltaAngle);
-
-	// Transform points back into the previous frame of reference before applying the adjusted deltas
-	const FRigidTransform3 PreSimulationTransform = OldRootBoneLocalTransform.Inverse() * FRigidTransform3(DeltaPosition, DeltaRotationQuat) * OldRootBoneLocalTransform;
-	PreSimulationTransforms[GroupId] = Softs::FSolverRigidTransform3(  // Store the delta in solver precision, no need for LWC here
-		Softs::FSolverVec3(PreSimulationTransform.GetTranslation()),
-		Softs::FSolverRotation3(PreSimulationTransform.GetRotation()));
-
-	// Fictitious angular scale only applied for PBDEvolution. It's applied by ExternalForces for Evolution.
-	const FReal AppliedFictitiousAngularScale = (FictitiousForcesModel == EFictitiousForcesModel::None) ? (FReal)0.f : (PBDEvolution ? FMath::Min((FReal)2., (FReal)FictitiousAngularScale) : (FReal)1.);
-
-	FVec3 FictitiousAngularDisplacement;
-	switch (FictitiousForcesModel)
-	{
-	default:
-	case EFictitiousForcesModel::None:
-		FictitiousAngularDisplacement = FVec3(0);
-		break;
-	case EFictitiousForcesModel::Legacy:
-		FictitiousAngularDisplacement = ReferenceSpaceTransform.TransformVector(DeltaRotation) * AppliedFictitiousAngularScale;
-		break;
-	case EFictitiousForcesModel::AppliedScale:
-		FictitiousAngularDisplacement = ReferenceSpaceTransform.TransformVector(AppliedDeltaRotation) * AppliedFictitiousAngularScale;
-		break;
-	case EFictitiousForcesModel::FullScale:
-		FictitiousAngularDisplacement = ReferenceSpaceTransform.TransformVector(FullDeltaRotation) * AppliedFictitiousAngularScale;
-		break;
-	}
-
-	// Save the reference bone relative angular velocity for calculating the fictitious forces
-	const bool bHasNonZeroDeltaTime = (DeltaTime > (Softs::FSolverReal)0.f);
-	FictitiousAngularVelocities[GroupId] = bHasNonZeroDeltaTime ? Softs::FSolverVec3(FictitiousAngularDisplacement) / DeltaTime : Softs::FSolverVec3(0.f);
-	ReferenceSpaceLocations[GroupId] = LocalSpaceScaleInv * (ReferenceSpaceTransform.GetLocation() - LocalSpaceLocation);
-	AppliedReferenceSpaceVelocities[GroupId] = bHasNonZeroDeltaTime ? FSolverVec3(LocalSpaceScaleInv * InOutAppliedReferenceVelocity) : Softs::FSolverVec3(0.f);
-	AppliedRotationBoneVelocities[GroupId] = bHasNonZeroDeltaTime ? FSolverVec3(LocalSpaceScaleInv * InOutAppliedRotationBoneVelocity) : Softs::FSolverVec3(0.f);
-	AppliedReferenceSpaceAngularVelocities[GroupId] = bHasNonZeroDeltaTime ? FSolverVec3(InOutAppliedReferenceAngularVelocity) : Softs::FSolverVec3(0.f);
+	PreSimulationTransforms[GroupId] = Result.PreSimulationTransform;
+	FictitiousAngularVelocities[GroupId] = Result.FictitiousAngularVelocity;
+	ReferenceSpaceLocations[GroupId] = Result.ReferenceSpaceLocation;
+	AppliedReferenceSpaceVelocities[GroupId] = Result.AppliedReferenceSpaceVelocity;
+	AppliedRotationBoneVelocities[GroupId] = Result.AppliedRotationBoneVelocity;
+	AppliedReferenceSpaceAngularVelocities[GroupId] = Result.AppliedReferenceSpaceAngularVelocity;
 #if CHAOS_DEBUG_DRAW
-	OriginalReferenceSpaceVelocities[GroupId] = bHasNonZeroDeltaTime ? FSolverVec3(LocalSpaceScaleInv * WorldDeltaTranslation / DeltaTime) : Softs::FSolverVec3(0.f);
-	OriginalReferenceSpaceAngularVelocities[GroupId] = bHasNonZeroDeltaTime ? FSolverVec3(FullDeltaRotation / DeltaTime) : Softs::FSolverVec3(0.f);
+	OriginalReferenceSpaceVelocities[GroupId] = Result.OriginalReferenceSpaceVelocity;
+	OriginalReferenceSpaceAngularVelocities[GroupId] = Result.OriginalReferenceSpaceAngularVelocity;
 #endif
 }
 
@@ -1735,8 +1554,8 @@ void FClothingSimulationSolver::ApplyPreSimulationTransforms()
 	check(FMath::IsNearlyEqual(OldLocalSpaceScale, LocalSpaceScale)); // Otherwise will need to apply a DeltaLocalScale.
 	const Softs::FSolverVec3 DeltaLocalSpaceLocation((LocalSpaceLocation - OldLocalSpaceLocation) / LocalSpaceScale);  // LWC, note that LocalSpaceLocation is FReal based. but the delta can be stored in FSolverReal
 
-	const FSolverReal MaxVelocitySquared = (ClothSolverMaxVelocity > 0.f) ? FMath::Square((FSolverReal)ClothSolverMaxVelocity) : TNumericLimits<FSolverReal>::Max();
-	const FSolverReal ReferenceVelocityScale = FMath::Clamp((FSolverReal)ClothSolverRemoveFakeCentripetalAcceleration, (FSolverReal)0.f, (FSolverReal)1.f);
+	const FSolverReal MaxVelocitySquared = ClothingSolverUtils::GetMaxVelocitySquared();
+	const FSolverReal ReferenceVelocityScale = ClothingSolverUtils::GetReferenceVelocityScale();
 
 	if (Evolution)
 	{
@@ -1752,76 +1571,17 @@ void FClothingSimulationSolver::ApplyPreSimulationTransforms()
 				for (const int32 SoftBodyId : ActiveSoftBodies)
 				{
 					Softs::FSolverParticlesRange& Particles = Evolution->GetSoftBodyParticles(SoftBodyId);
-#if INTEL_ISPC
-					if (bRealTypeCompatibleWithISPC && bChaos_PreSimulationTransforms_ISPC_Enabled)  // TODO: Make the ISPC works with both Single and Double depending on the FSolverReal type
-					{
-						if (MaxVelocitySquared == TNumericLimits<FSolverReal>::Max())
-						{
-							ispc::ApplyPreSimulationTransform(
-								(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
-								(ispc::FVector3f*)Particles.GetV().GetData(),
-								(ispc::FVector3f*)Particles.XArray().GetData(),
-								(ispc::FVector3f*)Particles.GetArrayView(OldAnimationPositions).GetData(),
-								(ispc::FVector3f*)Particles.GetArrayView(AnimationVelocities).GetData(),
-								Particles.GetInvM().GetData(),
-								(const ispc::FVector3f*)Particles.GetConstArrayView(AnimationPositions).GetData(),
-								(const ispc::FTransform3f&)GroupSpaceTransform,
-								(const ispc::FVector3f&)ReferenceVelocity,
-								(const ispc::FVector3f&)DeltaLocalSpaceLocation,
-								DeltaTime,
-								Particles.GetRangeSize());
-						}
-						else
-						{
-							ispc::ApplyPreSimulationTransformAndClampVelocity(
-								(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
-								(ispc::FVector3f*)Particles.GetV().GetData(),
-								(ispc::FVector3f*)Particles.XArray().GetData(),
-								(ispc::FVector3f*)Particles.GetArrayView(OldAnimationPositions).GetData(),
-								(ispc::FVector3f*)Particles.GetArrayView(AnimationVelocities).GetData(),
-								Particles.GetInvM().GetData(),
-								(const ispc::FVector3f*)Particles.GetConstArrayView(AnimationPositions).GetData(),
-								(const ispc::FTransform3f&)GroupSpaceTransform,
-								(const ispc::FVector3f&)ReferenceVelocity,
-								(ispc::FVector3f&)DeltaLocalSpaceLocation,
-								DeltaTime,
-								Particles.GetRangeSize(),
-								MaxVelocitySquared);
-						}
-					}
-					else
-#endif
-					{
-						TArrayView<Softs::FSolverVec3> OldAnimationPositionsView = Particles.GetArrayView(OldAnimationPositions);
-						TArrayView<Softs::FSolverVec3> AnimationVelocitiesView = Particles.GetArrayView(AnimationVelocities);
-						TConstArrayView<Softs::FSolverVec3> AnimationPositionsView = Particles.GetConstArrayView(AnimationPositions);
-
-						PhysicsParallelFor(Particles.GetRangeSize(),
-							[this, &GroupSpaceTransform, &ReferenceVelocity, &OldAnimationPositionsView, &AnimationVelocitiesView, &AnimationPositionsView, &DeltaLocalSpaceLocation, &Particles, MaxVelocitySquared](int32 Index)
-							{
-
-								// Update initial state for particles
-								Particles.P(Index) = Particles.X(Index) = GroupSpaceTransform.TransformPositionNoScale(Particles.X(Index)) - DeltaLocalSpaceLocation;
-								Particles.V(Index) = GroupSpaceTransform.TransformVector(Particles.V(Index) - ReferenceVelocity) + ReferenceVelocity;
-
-								// Copy InvM over to PAndInvM
-								Particles.PAndInvM(Index).InvM = Particles.InvM(Index);
-
-								// Update anim initial state (target updated by skinning)
-								OldAnimationPositionsView[Index] = GroupSpaceTransform.TransformPositionNoScale(OldAnimationPositionsView[Index]) - DeltaLocalSpaceLocation;
-
-								// Update Animation velocities
-								AnimationVelocitiesView[Index] = (AnimationPositionsView[Index] - OldAnimationPositionsView[Index]) / DeltaTime;
-
-								// Clamp relative velocity
-								const FSolverVec3 RelVelocity = Particles.V(Index) - AnimationVelocitiesView[Index];
-								const FSolverReal RelVelocitySquaredLength = RelVelocity.SquaredLength();
-								if (RelVelocitySquaredLength > MaxVelocitySquared)
-								{
-									Particles.V(Index) = AnimationVelocitiesView[Index] + RelVelocity * FMath::Sqrt(MaxVelocitySquared / RelVelocitySquaredLength);
-								}
-							}, Particles.GetRangeSize() < ClothSolverMinParallelBatchSize);
-					}
+					ClothingSolverUtils::ApplyPreSimulationTransform(
+						Particles,
+						Particles.GetArrayView(OldAnimationPositions),
+						Particles.GetArrayView(AnimationVelocities),
+						Particles.GetConstArrayView(AnimationPositions),
+						GroupSpaceTransform,
+						ReferenceVelocity,
+						DeltaLocalSpaceLocation,
+						DeltaTime,
+						MaxVelocitySquared,
+						ClothSolverMinParallelBatchSize);
 				}
 
 				// Update collision particles
@@ -1829,15 +1589,7 @@ void FClothingSimulationSolver::ApplyPreSimulationTransforms()
 				for (const int32 CollisionRangeId : ActiveCollisionRanges)
 				{
 					Softs::FSolverCollisionParticlesRange& CollisionParticles = Evolution->GetCollisionParticleRange(CollisionRangeId);
-					TArrayView<Softs::FSolverRigidTransform3> OldCollisionTransformsView = CollisionParticles.GetArrayView(OldCollisionTransforms);
-					for (int32 Index = 0; Index < CollisionParticles.GetRangeSize(); ++Index)
-					{
-						// Update initial state for collisions
-						OldCollisionTransformsView[Index] = OldCollisionTransformsView[Index] * GroupSpaceTransform;
-						OldCollisionTransformsView[Index].AddToTranslation(-DeltaLocalSpaceLocation);
-						CollisionParticles.X(Index) = OldCollisionTransformsView[Index].GetTranslation();
-						CollisionParticles.SetR(Index, OldCollisionTransformsView[Index].GetRotation());
-					}
+					ClothingSolverUtils::ApplyPreSimulationTransform(CollisionParticles, CollisionParticles.GetArrayView(OldCollisionTransforms), GroupSpaceTransform, DeltaLocalSpaceLocation);
 					if (FClothComplexColliders* const Colliders = GetComplexColliders(CollisionRangeId))
 					{
 						Colliders->ApplyPreSimulationTransforms(GroupSpaceTransform, DeltaLocalSpaceLocation, CollisionParticles.GetConstArrayView(OldCollisionTransforms),
@@ -1999,38 +1751,15 @@ void FClothingSimulationSolver::PreSubstep( const Softs::FSolverReal Interpolati
 				{
 					bDoTriangleMeshUpdate |= TriMeshConstraint->IsEnabled() && (!TriMeshConstraint->GetUseSelfCollisionSubstepsForSkinnedTriangleMeshes() || bDetectSelfCollisions);
 				}
-#if INTEL_ISPC
-				if (bRealTypeCompatibleWithISPC && bChaos_PreSubstepInterpolation_ISPC_Enabled)  // TODO: Make the ISPC works with both Single and Double depending on the FSolverReal type
-				{
-					ispc::PreSubstepInterpolation(
-						(ispc::FVector3f*)Particles.GetArrayView(InterpolatedAnimationPositions).GetData(),
-						(ispc::FVector3f*)Particles.GetArrayView(InterpolatedAnimationNormals).GetData(),
-						(const ispc::FVector3f*)Particles.GetConstArrayView(AnimationPositions).GetData(),
-						(const ispc::FVector3f*)Particles.GetConstArrayView(OldAnimationPositions).GetData(),
-						(const ispc::FVector3f*)Particles.GetConstArrayView(AnimationNormals).GetData(),
-						(const ispc::FVector3f*)Particles.GetConstArrayView(OldAnimationNormals).GetData(),
-						InterpolationAlpha,
-						0,
-						Particles.GetRangeSize());
-				}
-				else
-#endif
-				{
-					TArrayView<Softs::FSolverVec3> InterpolatedAnimationPositionsView = Particles.GetArrayView(InterpolatedAnimationPositions);
-					TArrayView<Softs::FSolverVec3> InterpolatedAnimationNormalsView = Particles.GetArrayView(InterpolatedAnimationNormals);
-					TConstArrayView<Softs::FSolverVec3> AnimationPositionsView = Particles.GetConstArrayView(AnimationPositions);
-					TConstArrayView<Softs::FSolverVec3> OldAnimationPositionsView = Particles.GetConstArrayView(OldAnimationPositions);
-					TConstArrayView<Softs::FSolverVec3> AnimationNormalsView = Particles.GetConstArrayView(AnimationNormals);
-					TConstArrayView<Softs::FSolverVec3> OldAnimationNormalsView = Particles.GetConstArrayView(OldAnimationNormals);
-					PhysicsParallelFor(Particles.GetRangeSize(),
-						[&InterpolatedAnimationPositionsView, &InterpolatedAnimationNormalsView, &AnimationPositionsView,
-						&OldAnimationPositionsView, &AnimationNormalsView, &OldAnimationNormalsView, InterpolationAlpha](int32 Index)
-					{
-						InterpolatedAnimationPositionsView[Index] = InterpolationAlpha * AnimationPositionsView[Index] + ((Softs::FSolverReal)1. - InterpolationAlpha) * OldAnimationPositionsView[Index];
-						InterpolatedAnimationNormalsView[Index] = (InterpolationAlpha * AnimationNormalsView[Index] + ((Softs::FSolverReal)1. - InterpolationAlpha) * OldAnimationNormalsView[Index]).GetSafeNormal();
-
-					}, Particles.GetRangeSize() < ClothSolverMinParallelBatchSize);
-				}
+				ClothingSolverUtils::PreSubstepInterpolation(
+					Particles.GetArrayView(InterpolatedAnimationPositions),
+					Particles.GetArrayView(InterpolatedAnimationNormals),
+					Particles.GetConstArrayView(AnimationPositions),
+					Particles.GetConstArrayView(OldAnimationPositions),
+					Particles.GetConstArrayView(AnimationNormals),
+					Particles.GetConstArrayView(OldAnimationNormals),
+					InterpolationAlpha,
+					ClothSolverMinParallelBatchSize);
 			}
 			
 			const TSet<int32>& ActiveCollisionRanges = Evolution->GetGroupActiveCollisionParticleRanges(GroupId);

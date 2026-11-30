@@ -22,6 +22,8 @@ struct FClothingCacheSchema
 	// This should only be called from the ClothSolver as a PreSolve callback (when it is safe to write directly to ClothSolver data)
 	static void CHAOSCLOTH_API PlaybackPreSolve(UChaosCache& InCache, FReal InTime, FPlaybackTickRecord& TickRecord, FClothingSimulationSolver& ClothSolver);
 	static void CHAOSCLOTH_API LoadCacheData(UChaosCache* InCache, FReal InTime, FClothingSimulationCacheData& CacheData);
+	// Load the cache data evaluated with the playback tick record, for a live playback that applies it through the simulation proxy
+	static void CHAOSCLOTH_API LoadCacheData(const UChaosCache& InCache, FPlaybackTickRecord& TickRecord, FClothingSimulationCacheData& CacheData);
 
 	static bool CHAOSCLOTH_API CacheIsValidForPlayback(UChaosCache* InCache);
 

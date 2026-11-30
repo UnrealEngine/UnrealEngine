@@ -154,9 +154,17 @@ void FClothingCacheSchema::PlaybackPreSolve(UChaosCache& InCache, FReal InTime, 
 
 void FClothingCacheSchema::LoadCacheData(UChaosCache* InCache, Chaos::FReal InTime, FClothingSimulationCacheData& CacheData)
 {
+	if (!InCache)
+	{
+		return;
+	}
 	FPlaybackTickRecord TickRecord;
 	TickRecord.SetLastTime(InTime);
+	LoadCacheData(*InCache, TickRecord, CacheData);
+}
 
+void FClothingCacheSchema::LoadCacheData(const UChaosCache& InCache, FPlaybackTickRecord& TickRecord, FClothingSimulationCacheData& CacheData)
+{
 	FCacheEvaluationContext Context(TickRecord);
 	Context.bEvaluateTransform = false;
 	Context.bEvaluateCurves = false;
@@ -164,7 +172,7 @@ void FClothingCacheSchema::LoadCacheData(UChaosCache* InCache, Chaos::FReal InTi
 	Context.bEvaluateChannels = true;
 	Context.bEvaluateNamedTransforms = true;
 
-	const FCacheEvaluationResult EvaluatedResult = InCache->Evaluate(Context, nullptr);
+	const FCacheEvaluationResult EvaluatedResult = InCache.Evaluate(Context, nullptr);
 
 	const TArray<float>* PendingVX = EvaluatedResult.Channels.Find(VelocityXName);
 	const TArray<float>* PendingVY = EvaluatedResult.Channels.Find(VelocityYName);

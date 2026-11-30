@@ -11,7 +11,7 @@ namespace Chaos
 {
 
 template<typename SolverType, typename SimObjectType>
-struct TDeformableSimulationCollider<SolverType, SimObjectType>::FLODData
+struct TSimulationCollider<SolverType, SimObjectType>::FLODData
 {
 	FClothCollisionData ClothCollisionData;
 	int32 NumGeometries;  // Number of collision bodies
@@ -38,7 +38,7 @@ struct TDeformableSimulationCollider<SolverType, SimObjectType>::FLODData
 };
 
 template<typename SolverType, typename SimObjectType>
-void TDeformableSimulationCollider<SolverType, SimObjectType>::FLODData::Add(
+void TSimulationCollider<SolverType, SimObjectType>::FLODData::Add(
 	SolverType* Solver,
 	SimObjectType* Cloth,
 	const FClothCollisionData& InClothCollisionData,
@@ -99,13 +99,13 @@ void TDeformableSimulationCollider<SolverType, SimObjectType>::FLODData::Add(
 }
 
 template<typename SolverType, typename SimObjectType>
-void TDeformableSimulationCollider<SolverType, SimObjectType>::FLODData::Remove(SolverType* Solver, SimObjectType* Cloth)
+void TSimulationCollider<SolverType, SimObjectType>::FLODData::Remove(SolverType* Solver, SimObjectType* Cloth)
 {
 	CollisionRangeIds.Remove(FSolverClothPair(Solver, Cloth));
 }
 
 template<typename SolverType, typename SimObjectType>
-void TDeformableSimulationCollider<SolverType, SimObjectType>::FLODData::Update(
+void TSimulationCollider<SolverType, SimObjectType>::FLODData::Update(
 	SolverType* Solver,
 	SimObjectType* Cloth,
 	const FTransform& ComponentTransform,
@@ -146,7 +146,7 @@ void TDeformableSimulationCollider<SolverType, SimObjectType>::FLODData::Update(
 }
 
 template<typename SolverType, typename SimObjectType>
-void TDeformableSimulationCollider<SolverType, SimObjectType>::FLODData::Enable(SolverType* Solver, SimObjectType* Cloth, bool bEnable)
+void TSimulationCollider<SolverType, SimObjectType>::FLODData::Enable(SolverType* Solver, SimObjectType* Cloth, bool bEnable)
 {
 	check(Solver);
 	check(Cloth);
@@ -158,7 +158,7 @@ void TDeformableSimulationCollider<SolverType, SimObjectType>::FLODData::Enable(
 }
 
 template<typename SolverType, typename SimObjectType>
-void TDeformableSimulationCollider<SolverType, SimObjectType>::FLODData::ResetStartPose(SolverType* Solver, SimObjectType* Cloth)
+void TSimulationCollider<SolverType, SimObjectType>::FLODData::ResetStartPose(SolverType* Solver, SimObjectType* Cloth)
 {
 	check(Solver);
 	check(Cloth);
@@ -175,7 +175,7 @@ void TDeformableSimulationCollider<SolverType, SimObjectType>::FLODData::ResetSt
 }
 
 template<typename SolverType, typename SimObjectType>
-TDeformableSimulationCollider<SolverType, SimObjectType>::TDeformableSimulationCollider(const UPhysicsAsset* InPhysicsAsset, const FReferenceSkeleton* InReferenceSkeleton)
+TSimulationCollider<SolverType, SimObjectType>::TSimulationCollider(const UPhysicsAsset* InPhysicsAsset, const FReferenceSkeleton* InReferenceSkeleton)
 	: PhysicsAsset(InPhysicsAsset)
 	, ReferenceSkeleton(InReferenceSkeleton)
 {
@@ -191,12 +191,12 @@ TDeformableSimulationCollider<SolverType, SimObjectType>::TDeformableSimulationC
 }
 
 template<typename SolverType, typename SimObjectType>
-TDeformableSimulationCollider<SolverType, SimObjectType>::~TDeformableSimulationCollider()
+TSimulationCollider<SolverType, SimObjectType>::~TSimulationCollider()
 {
 }
 
 template<typename SolverType, typename SimObjectType>
-int32 TDeformableSimulationCollider<SolverType, SimObjectType>::GetNumGeometries() const
+int32 TSimulationCollider<SolverType, SimObjectType>::GetNumGeometries() const
 {
 	int32 NumGeometries = 0;
 	for (const TUniquePtr<FLODData>& LODDatum : LODData)
@@ -207,7 +207,7 @@ int32 TDeformableSimulationCollider<SolverType, SimObjectType>::GetNumGeometries
 }
 
 template<typename SolverType, typename SimObjectType>
-FClothCollisionData TDeformableSimulationCollider<SolverType, SimObjectType>::GetCollisionData(const SolverType* Solver, const SimObjectType* Cloth) const
+FClothCollisionData TSimulationCollider<SolverType, SimObjectType>::GetCollisionData(const SolverType* Solver, const SimObjectType* Cloth) const
 {
 	FClothCollisionData ClothCollisionData;
 	ClothCollisionData.Append(LODData[(int32)ECollisionDataType::LODless]->ClothCollisionData);
@@ -222,7 +222,7 @@ FClothCollisionData TDeformableSimulationCollider<SolverType, SimObjectType>::Ge
 }
 
 template<typename SolverType, typename SimObjectType>
-void TDeformableSimulationCollider<SolverType, SimObjectType>::AccumulateCollisionCounts(const SolverType* Solver, FClothCollisionCounts& InOutCounts) const
+void TSimulationCollider<SolverType, SimObjectType>::AccumulateCollisionCounts(const SolverType* Solver, FClothCollisionCounts& InOutCounts) const
 {
 	auto AddCounts = [&InOutCounts](const FClothCollisionData& Data)
 	{
@@ -252,20 +252,20 @@ void TDeformableSimulationCollider<SolverType, SimObjectType>::AccumulateCollisi
 }
 
 template<typename SolverType, typename SimObjectType>
-int32 TDeformableSimulationCollider<SolverType, SimObjectType>::GetNumGeometries(int32 InSlotIndex) const
+int32 TSimulationCollider<SolverType, SimObjectType>::GetNumGeometries(int32 InSlotIndex) const
 {
 	return LODData.IsValidIndex(InSlotIndex) ? LODData[InSlotIndex]->NumGeometries : 0;
 }
 
 template<typename SolverType, typename SimObjectType>
-int32 TDeformableSimulationCollider<SolverType, SimObjectType>::GetCollisionRangeId(const SolverType* Solver, const SimObjectType* Cloth, int32 InSlotIndex) const
+int32 TSimulationCollider<SolverType, SimObjectType>::GetCollisionRangeId(const SolverType* Solver, const SimObjectType* Cloth, int32 InSlotIndex) const
 {
 	const int32* const CollisionRangeId = LODData.IsValidIndex(InSlotIndex) ? LODData[InSlotIndex]->CollisionRangeIds.Find(FSolverClothPair(Solver, Cloth)) : nullptr;
 	return CollisionRangeId ? *CollisionRangeId : INDEX_NONE;
 }
 
 template<typename SolverType, typename SimObjectType>
-int32 TDeformableSimulationCollider<SolverType, SimObjectType>::GetCollisionRangeId(const SolverType* Solver, const SimObjectType* Cloth, ECollisionDataType CollisionDataType) const
+int32 TSimulationCollider<SolverType, SimObjectType>::GetCollisionRangeId(const SolverType* Solver, const SimObjectType* Cloth, ECollisionDataType CollisionDataType) const
 {
 	const int32 LODIndex = LODIndices.FindChecked(FSolverClothPair(Solver, Cloth));
 	const int32 SlotIndex =
@@ -276,7 +276,7 @@ int32 TDeformableSimulationCollider<SolverType, SimObjectType>::GetCollisionRang
 }
 
 template<typename SolverType, typename SimObjectType>
-bool TDeformableSimulationCollider<SolverType, SimObjectType>::GetCollisionRangeIdAndNumGeometries(const SolverType* Solver, const SimObjectType* Cloth, ECollisionDataType CollisionDataType, int32& OutCollisionRangeId, int32& OutNumGeometries) const
+bool TSimulationCollider<SolverType, SimObjectType>::GetCollisionRangeIdAndNumGeometries(const SolverType* Solver, const SimObjectType* Cloth, ECollisionDataType CollisionDataType, int32& OutCollisionRangeId, int32& OutNumGeometries) const
 {
 	OutCollisionRangeId = INDEX_NONE;
 	OutNumGeometries = 0;
@@ -296,7 +296,7 @@ bool TDeformableSimulationCollider<SolverType, SimObjectType>::GetCollisionRange
 }
 
 template<typename SolverType, typename SimObjectType>
-void TDeformableSimulationCollider<SolverType, SimObjectType>::Add(SolverType* Solver, SimObjectType* Cloth)
+void TSimulationCollider<SolverType, SimObjectType>::Add(SolverType* Solver, SimObjectType* Cloth)
 {
 	check(Solver);
 	check(Cloth);
@@ -323,7 +323,7 @@ void TDeformableSimulationCollider<SolverType, SimObjectType>::Add(SolverType* S
 }
 
 template<typename SolverType, typename SimObjectType>
-void TDeformableSimulationCollider<SolverType, SimObjectType>::Remove(SolverType* Solver, SimObjectType* Cloth)
+void TSimulationCollider<SolverType, SimObjectType>::Remove(SolverType* Solver, SimObjectType* Cloth)
 {
 	LODIndices.Remove(FSolverClothPair(Solver, Cloth));
 
@@ -334,7 +334,7 @@ void TDeformableSimulationCollider<SolverType, SimObjectType>::Remove(SolverType
 }
 
 template<typename SolverType, typename SimObjectType>
-void TDeformableSimulationCollider<SolverType, SimObjectType>::PreUpdate(SolverType* Solver, SimObjectType* Cloth)
+void TSimulationCollider<SolverType, SimObjectType>::PreUpdate(SolverType* Solver, SimObjectType* Cloth)
 {
 	check(Solver);
 	check(Cloth);
@@ -358,7 +358,7 @@ void TDeformableSimulationCollider<SolverType, SimObjectType>::PreUpdate(SolverT
 }
 
 template<typename SolverType, typename SimObjectType>
-void TDeformableSimulationCollider<SolverType, SimObjectType>::Update(SolverType* Solver, SimObjectType* Cloth)
+void TSimulationCollider<SolverType, SimObjectType>::Update(SolverType* Solver, SimObjectType* Cloth)
 {
 	check(Solver);
 	check(Cloth);
@@ -424,7 +424,7 @@ void TDeformableSimulationCollider<SolverType, SimObjectType>::Update(SolverType
 }
 
 template<typename SolverType, typename SimObjectType>
-void TDeformableSimulationCollider<SolverType, SimObjectType>::ResetStartPose(SolverType* Solver, SimObjectType* Cloth)
+void TSimulationCollider<SolverType, SimObjectType>::ResetStartPose(SolverType* Solver, SimObjectType* Cloth)
 {
 	for (TUniquePtr<FLODData>& LODDatum : LODData)
 	{
@@ -433,7 +433,7 @@ void TDeformableSimulationCollider<SolverType, SimObjectType>::ResetStartPose(So
 }
 
 template<typename SolverType, typename SimObjectType>
-TConstArrayView<Softs::FSolverVec3> TDeformableSimulationCollider<SolverType, SimObjectType>::GetCollisionTranslations(const SolverType* Solver, const SimObjectType* Cloth, ECollisionDataType CollisionDataType) const
+TConstArrayView<Softs::FSolverVec3> TSimulationCollider<SolverType, SimObjectType>::GetCollisionTranslations(const SolverType* Solver, const SimObjectType* Cloth, ECollisionDataType CollisionDataType) const
 {
 	check(Solver);
 	check(Cloth);
@@ -443,7 +443,7 @@ TConstArrayView<Softs::FSolverVec3> TDeformableSimulationCollider<SolverType, Si
 }
 
 template<typename SolverType, typename SimObjectType>
-TConstArrayView<Softs::FSolverRotation3> TDeformableSimulationCollider<SolverType, SimObjectType>::GetCollisionRotations(const SolverType* Solver, const SimObjectType* Cloth, ECollisionDataType CollisionDataType) const
+TConstArrayView<Softs::FSolverRotation3> TSimulationCollider<SolverType, SimObjectType>::GetCollisionRotations(const SolverType* Solver, const SimObjectType* Cloth, ECollisionDataType CollisionDataType) const
 {
 	check(Solver);
 	check(Cloth);
@@ -453,7 +453,7 @@ TConstArrayView<Softs::FSolverRotation3> TDeformableSimulationCollider<SolverTyp
 }
 
 template<typename SolverType, typename SimObjectType>
-TConstArrayView<Softs::FSolverRigidTransform3> TDeformableSimulationCollider<SolverType, SimObjectType>::GetOldCollisionTransforms(const SolverType* Solver, const SimObjectType* Cloth, ECollisionDataType CollisionDataType) const
+TConstArrayView<Softs::FSolverRigidTransform3> TSimulationCollider<SolverType, SimObjectType>::GetOldCollisionTransforms(const SolverType* Solver, const SimObjectType* Cloth, ECollisionDataType CollisionDataType) const
 {
 	check(Solver);
 	check(Cloth);
@@ -463,7 +463,7 @@ TConstArrayView<Softs::FSolverRigidTransform3> TDeformableSimulationCollider<Sol
 }
 
 template<typename SolverType, typename SimObjectType>
-TConstArrayView<FImplicitObjectPtr> TDeformableSimulationCollider<SolverType, SimObjectType>::GetCollisionGeometry(const SolverType* Solver, const SimObjectType* Cloth, ECollisionDataType CollisionDataType) const
+TConstArrayView<FImplicitObjectPtr> TSimulationCollider<SolverType, SimObjectType>::GetCollisionGeometry(const SolverType* Solver, const SimObjectType* Cloth, ECollisionDataType CollisionDataType) const
 {
 	check(Solver);
 	check(Cloth);
@@ -473,7 +473,7 @@ TConstArrayView<FImplicitObjectPtr> TDeformableSimulationCollider<SolverType, Si
 }
 
 template<typename SolverType, typename SimObjectType>
-TConstArrayView<bool> TDeformableSimulationCollider<SolverType, SimObjectType>::GetCollisionStatus(const SolverType* Solver, const SimObjectType* Cloth, ECollisionDataType CollisionDataType) const
+TConstArrayView<bool> TSimulationCollider<SolverType, SimObjectType>::GetCollisionStatus(const SolverType* Solver, const SimObjectType* Cloth, ECollisionDataType CollisionDataType) const
 {
 	check(Solver);
 	check(Cloth);

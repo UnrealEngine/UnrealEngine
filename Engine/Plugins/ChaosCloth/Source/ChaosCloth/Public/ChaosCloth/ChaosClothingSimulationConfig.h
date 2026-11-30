@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "ChaosCloth/ChaosSimulationConfigBase.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 
@@ -18,13 +19,13 @@ namespace Chaos
 	}
 
 	// Cloth simulation properties
-	class FClothingSimulationConfig final
+	class FClothingSimulationConfig final : public FSimulationConfigBase
 	{
 	public:
 		CHAOSCLOTH_API FClothingSimulationConfig();
 		CHAOSCLOTH_API FClothingSimulationConfig(const TArray<TSharedPtr<const FManagedArrayCollection>>& InPropertyCollections);
 
-		CHAOSCLOTH_API ~FClothingSimulationConfig();
+		CHAOSCLOTH_API virtual ~FClothingSimulationConfig() override;
 
 		FClothingSimulationConfig(const FClothingSimulationConfig&) = delete;
 		FClothingSimulationConfig(FClothingSimulationConfig&&) = delete;
@@ -39,72 +40,49 @@ namespace Chaos
 		 */
 		CHAOSCLOTH_API void Initialize(const UChaosClothConfig* ClothConfig, const UChaosClothSharedSimConfig* ClothSharedConfig, bool bUseLegacyConfig = false);
 
-		/**
-		 * Initialize config from an array of property collections (one per LOD).
-		 * @param InPropertyCollections The cloth source property collections to initialize from.
-		 * @param bForceDirty Whether to force the initialization even if the source property collections haven't changed.
-		 * @param LODIndex The index of the LOD to replace, or INDEX_NONE to replace all LODs.
-		 */
-		CHAOSCLOTH_API void Initialize(const TArray<TSharedPtr<const FManagedArrayCollection>>& InPropertyCollections, bool bForceDirty = false, int32 LODIndex = INDEX_NONE);
+		/** Initialize config from an array of property collections (one per LOD). */
+		using FSimulationConfigBase::Initialize;
 
-		/** Return a property collection facade for reading properties from this configuration. */
-		CHAOSCLOTH_API const Softs::FCollectionPropertyConstFacade& GetProperties(int32 LODIndex) const;
-		const Softs::FCollectionPropertyConstFacade& GetProperties() const 
+		/** Return a property collection facade for reading properties from this configuration. Legacy single LOD configs return their only LOD for any index. */
+		const Softs::FCollectionPropertyConstFacade& GetProperties(int32 LODIndex) const
+		{
+			return FSimulationConfigBase::GetProperties(bIsLegacySingleLOD ? 0 : LODIndex);
+		}
+		const Softs::FCollectionPropertyConstFacade& GetProperties() const
 		{
 			ensureMsgf(bIsLegacySingleLOD, TEXT("LODIndex-less version should only be used with legacy single LOD configs."));
-			return GetProperties(0); 
+			return GetProperties(0);
 		}
 
-		/** Return a property collection facade for setting properties for this configuration. */
-		CHAOSCLOTH_API Softs::FCollectionPropertyFacade& GetProperties(int32 LODIndex);
-		Softs::FCollectionPropertyFacade& GetProperties() 
+		/** Return a property collection facade for setting properties for this configuration. Legacy single LOD configs return their only LOD for any index. */
+		Softs::FCollectionPropertyFacade& GetProperties(int32 LODIndex)
+		{
+			return FSimulationConfigBase::GetProperties(bIsLegacySingleLOD ? 0 : LODIndex);
+		}
+		Softs::FCollectionPropertyFacade& GetProperties()
 		{
 			ensureMsgf(bIsLegacySingleLOD, TEXT("LODIndex-less version should only be used with legacy single LOD configs."));
-			return GetProperties(0); 
+			return GetProperties(0);
 		}
 
-		/** Return this configuration's internal property collection. */
-		TSharedPtr<const FManagedArrayCollection> GetPropertyCollection(int32 LODIndex) const 
+		/** Return this configuration's internal property collection. Legacy single LOD configs return their only LOD for any index. */
+		TSharedPtr<const FManagedArrayCollection> GetPropertyCollection(int32 LODIndex) const
 		{
-			return bIsLegacySingleLOD ? TSharedPtr<const FManagedArrayCollection>(PropertyCollections[0]) : 
-				TSharedPtr<const FManagedArrayCollection>(PropertyCollections[LODIndex]);
+			return FSimulationConfigBase::GetPropertyCollection(bIsLegacySingleLOD ? 0 : LODIndex);
 		}
-		TSharedPtr<const FManagedArrayCollection> GetPropertyCollection() const 
+		TSharedPtr<const FManagedArrayCollection> GetPropertyCollection() const
 		{
 			ensureMsgf(bIsLegacySingleLOD, TEXT("LODIndex-less version should only be used with legacy single LOD configs."));
-			return GetPropertyCollection(0); 
+			return GetPropertyCollection(0);
 		}
 
 		bool IsLegacySingleLOD() const { return bIsLegacySingleLOD; }
-		int32 GetNumLODs() const { return PropertyCollections.Num(); }
 		bool IsValidLOD(int32 LODIndex) const
 		{
-			return bIsLegacySingleLOD ? true : Properties.IsValidIndex(LODIndex);
+			return bIsLegacySingleLOD ? true : FSimulationConfigBase::IsValidLOD(LODIndex);
 		}
-
-		template<typename FunctionType>
-		void ForAllProperties(FunctionType Func)
-		{
-			for (TUniquePtr<Softs::FCollectionPropertyMutableFacade>& Property : Properties)
-			{
-				Func((Softs::FCollectionPropertyFacade&)(*Property));
-			}
-		}
-
-		template<typename FunctionType>
-		void ForAllProperties(FunctionType Func) const
-		{
-			for (const TUniquePtr<Softs::FCollectionPropertyMutableFacade>& Property : Properties)
-			{
-				Func((Softs::FCollectionPropertyConstFacade&)(*Property));
-			}
-		}
-
-		inline static const FName UseLegacyConfigName = TEXT("UseLegacyConfig");
 
 	private:
 		bool bIsLegacySingleLOD = false;
-		TArray<TSharedPtr<FManagedArrayCollection>> PropertyCollections;
-		TArray<TUniquePtr<Softs::FCollectionPropertyMutableFacade>> Properties;
 	};
 } // namespace Chaos

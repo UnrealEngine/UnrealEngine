@@ -44,7 +44,7 @@ namespace ClothingSimulationColliderPrivate
 	}
 }
 
-FDeformableSimulationColliderBase::FCollisionGeometryCounts FDeformableSimulationColliderBase::CountCollisionGeometries(
+FSimulationColliderBase::FCollisionGeometryCounts FSimulationColliderBase::CountCollisionGeometries(
 	const FClothCollisionData& ClothCollisionData,
 	const FClothCollisionDataExtended& ClothCollisionDataExtended,
 	bool bSupportsComplexColliders)
@@ -85,7 +85,7 @@ FDeformableSimulationColliderBase::FCollisionGeometryCounts FDeformableSimulatio
 	return Counts;
 }
 
-void FDeformableSimulationColliderBase::BuildCollisionGeometries(
+void FSimulationColliderBase::BuildCollisionGeometries(
 	const FCollisionGeometryCounts& Counts,
 	const FClothCollisionData& ClothCollisionData,
 	const FClothCollisionDataExtended& InClothCollisionDataExtended,
@@ -389,7 +389,7 @@ void FDeformableSimulationColliderBase::BuildCollisionGeometries(
 	}
 }
 
-void FDeformableSimulationColliderBase::ExtractPhysicsAssetCollision(
+void FSimulationColliderBase::ExtractPhysicsAssetCollision(
 	const UPhysicsAsset* PhysicsAsset,
 	const FReferenceSkeleton* ReferenceSkeleton,
 	FClothCollisionData& ClothCollisionData,
@@ -427,7 +427,7 @@ void FDeformableSimulationColliderBase::ExtractPhysicsAssetCollision(
 	}  // End if PhysicsAsset
 }
 
-void FDeformableSimulationColliderBase::ExtractAggregateGeomCollision(
+void FSimulationColliderBase::ExtractAggregateGeomCollision(
 	const FKAggregateGeom& AggGeom,
 	int32 MappedBoneIndex,
 	const FReferenceSkeleton* ReferenceSkeleton,
@@ -653,7 +653,7 @@ void FDeformableSimulationColliderBase::ExtractAggregateGeomCollision(
 }
 
 
-FReal FDeformableSimulationColliderBase::ComputeColliderScale(const FTransform& ComponentToWorldTransform, const FReferenceSkeleton* ReferenceSkeleton, const FString& DebugName)
+FReal FSimulationColliderBase::ComputeColliderScale(const FTransform& ComponentToWorldTransform, const FReferenceSkeleton* ReferenceSkeleton, const FString& DebugName)
 {
 	const FVec3 Scale3D = (FVec3)ComponentToWorldTransform.GetScale3D();
 	UE_CLOGF(FMath::Abs(Scale3D.X - Scale3D.Y) > KINDA_SMALL_NUMBER || FMath::Abs(Scale3D.X - Scale3D.Z) > KINDA_SMALL_NUMBER,
@@ -668,11 +668,11 @@ FReal FDeformableSimulationColliderBase::ComputeColliderScale(const FTransform& 
 	return Scale3D.X * RootBoneScale;
 }
 
-TStatId FDeformableSimulationColliderBase::GetColliderUpdateStatId()
+TStatId FSimulationColliderBase::GetColliderUpdateStatId()
 {
 	return GET_STATID(STAT_ChaosClothingSimulationColliderUpdate);
 }
 
-template class CHAOSCLOTH_API TDeformableSimulationCollider<FClothingSimulationSolver, FClothingSimulationCloth>;
+template class CHAOSCLOTH_API TSimulationCollider<FClothingSimulationSolver, FClothingSimulationCloth>;
 
 }  // End namespace Chaos

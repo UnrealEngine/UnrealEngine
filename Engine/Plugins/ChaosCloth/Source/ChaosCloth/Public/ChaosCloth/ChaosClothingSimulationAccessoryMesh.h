@@ -86,6 +86,15 @@ namespace Chaos
 			int32 ActiveMorphTargetIndex = INDEX_NONE,
 			float ActiveMorphTargetWeight = 0.f) const;
 
+		/* Solver independent version of Update, skinning into the solver local space defined by LocalSpaceScale and LocalSpaceLocation. */
+		void Update(
+			const FReal LocalSpaceScale,
+			const FVec3& LocalSpaceLocation,
+			const TArrayView<Softs::FSolverVec3>& OutPositions,
+			const TArrayView<Softs::FSolverVec3>& OutNormals,
+			int32 ActiveMorphTargetIndex = INDEX_NONE,
+			float ActiveMorphTargetWeight = 0.f) const;
+
 		UE_API void ApplyMorphTarget(
 			int32 ActiveMorphTargetIndex,
 			float ActiveMorphTargetWeight,

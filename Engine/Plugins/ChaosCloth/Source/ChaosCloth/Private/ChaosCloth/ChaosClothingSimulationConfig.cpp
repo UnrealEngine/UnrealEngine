@@ -41,12 +41,8 @@ namespace Chaos
 			ECollectionPropertyFlags::Animatable;
 
 		// Clear all properties
-		PropertyCollections.Reset(1);
-		Properties.Reset(1);
-
 		bIsLegacySingleLOD = true;
-		TSharedPtr<FManagedArrayCollection>& PropertyCollection = PropertyCollections.Add_GetRef(MakeShared<FManagedArrayCollection>());
-		TUniquePtr<Softs::FCollectionPropertyMutableFacade>& Property = Properties.Add_GetRef(MakeUnique<Softs::FCollectionPropertyMutableFacade>(PropertyCollection));
+		Softs::FCollectionPropertyMutableFacade* const Property = &ResetToSingleLOD();
 		Property->DefineSchema();
 
 		// Solver properties
@@ -257,45 +253,5 @@ namespace Chaos
 
 		// Mark this as a potential legacy config, but leave the behavior control to the client code (usually means constraint are removed with 0 stiffness, or missing weight maps)
 		Property->AddValue(UseLegacyConfigName, bUseLegacyConfig, NonAnimatablePropertyFlags);
-	}
-
-	void FClothingSimulationConfig::Initialize(const TArray<TSharedPtr<const FManagedArrayCollection>>& InPropertyCollections, bool bForceDirty, int32 LODIndex)
-	{
-		if (LODIndex != INDEX_NONE && !InPropertyCollections.IsValidIndex(LODIndex))
-		{
-			return;
-		}
-		PropertyCollections.SetNum(InPropertyCollections.Num());
-		Properties.SetNum(InPropertyCollections.Num());
-
-		const int32 StartIndex = (LODIndex != INDEX_NONE) ? LODIndex : 0;
-		const int32 EndIndex = (LODIndex != INDEX_NONE) ? LODIndex : InPropertyCollections.Num() - 1;
-
-		for (int32 Index = StartIndex; Index <= EndIndex; ++Index)
-		{
-			const TSharedPtr<const FManagedArrayCollection>& InPropertyCollection = InPropertyCollections[Index];
-			::Chaos::Softs::FCollectionPropertyConstFacade InPropertyFacade(InPropertyCollection);
-			if (bForceDirty || InPropertyFacade.IsDirty())
-			{
-				TSharedPtr<FManagedArrayCollection>& PropertyCollection = PropertyCollections[Index];
-				TUniquePtr<Softs::FCollectionPropertyMutableFacade>& Property = Properties[Index];
-				if (!PropertyCollection || !Property)
-				{
-					PropertyCollection = MakeShared<FManagedArrayCollection>();
-					Property = MakeUnique<Softs::FCollectionPropertyMutableFacade>(PropertyCollection);
-				}
-				Property->Copy(*InPropertyCollection);
-			}
-		}
-	}
-
-	const Softs::FCollectionPropertyConstFacade& FClothingSimulationConfig::GetProperties(int32 LODIndex) const
-	{
-		return bIsLegacySingleLOD ? *Properties[0] : *Properties[LODIndex];
-	}
-
-	Softs::FCollectionPropertyFacade& FClothingSimulationConfig::GetProperties(int32 LODIndex)
-	{
-		return bIsLegacySingleLOD ? *Properties[0] : *Properties[LODIndex];
 	}
 }  // End namespace Chaos

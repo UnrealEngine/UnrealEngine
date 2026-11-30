@@ -4,11 +4,9 @@
 #include "ChaosClothAsset/ClothAsset.h"
 #include "ChaosClothAsset/ClothComponentAdapter.h"
 #include "ChaosClothAsset/ClothSimulationModel.h"
+#include "ChaosDeformableBase/DeformableSimulationProxyBase.h"
 #include "Components/SkinnedMeshComponent.h"
-#include "Engine/SkinnedAsset.h"
 #include "Engine/World.h"
-#include "HAL/IConsoleManager.h"
-#include "Rendering/SkeletalMeshRenderData.h"
 #include "ClothingSystemRuntimeTypes.h"
 #include "SceneInterface.h"
 
@@ -32,14 +30,8 @@ namespace UE::Chaos::ClothAsset
 		const TArray<const UChaosClothAssetBase*> Assets = ClothComponentAdapter.GetAssets();
 
 		// Set the teleport mode
-		static const IConsoleVariable* const CVarMaxDeltaTimeTeleportMultiplier = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Cloth.MaxDeltaTimeTeleportMultiplier"));
-		constexpr float MaxDeltaTimeTeleportMultiplierDefault = 1.5f;
-		const float MaxDeltaTimeTeleportMultiplier = CVarMaxDeltaTimeTeleportMultiplier ? CVarMaxDeltaTimeTeleportMultiplier->GetFloat() : MaxDeltaTimeTeleportMultiplierDefault;
-
 		const EClothingTeleportMode ComponentTeleportMode = ClothComponentAdapter.GetTeleportMode();
-
-		bTeleport = (InDeltaTime > MaxDeltaTime * MaxDeltaTimeTeleportMultiplier) ? true : 
-			(ComponentTeleportMode >= EClothingTeleportMode::Teleport);
+		bTeleport = ::UE::Chaos::Deformable::FDeformableSimulationProxyBase::IsTeleport(InDeltaTime, MaxDeltaTime, ComponentTeleportMode);
 		bReset = ComponentTeleportMode == EClothingTeleportMode::TeleportAndReset;
 		
 		bResetRestLengthsWithMorphTarget = ClothComponentAdapter.NeedsResetRestLengths();
@@ -48,9 +40,7 @@ namespace UE::Chaos::ClothAsset
 			ResetRestLengthsMorphTargetName = ClothComponentAdapter.GetRestLengthsMorphTargetName();
 		}
 
-		VelocityScale = (!bTeleport && !bReset && InDeltaTime > 0.f) ?
-			FMath::Min(InDeltaTime, MaxDeltaTime) / InDeltaTime :
-			bReset ? 1.f : 0.f;  // Set to 0 when teleporting and 1 when resetting to match the internal solver's behavior
+		VelocityScale = ::UE::Chaos::Deformable::FDeformableSimulationProxyBase::CalculateHitchVelocityScale(InDeltaTime, MaxDeltaTime, bTeleport, bReset);
 
 		// Copy component transform
 		ComponentTransform = ClothComponentAdapter.GetOwnerComponent().GetComponentTransform();
@@ -151,28 +141,7 @@ namespace UE::Chaos::ClothAsset
 		}
 		else
 		{
-			const USkinnedMeshComponent& OwnerComponent = ClothComponentAdapter.GetOwnerComponent();
-			const USkinnedAsset* const SkinnedAsset = OwnerComponent.GetSkinnedAsset();
-			const FSkeletalMeshRenderData* const RenderData =
-				SkinnedAsset ? SkinnedAsset->GetResourceForRendering() : nullptr;
-
-			if (RenderData && RenderData->LODRenderData.IsValidIndex(LodIndex))
-			{
-				OwnerComponent.GetCurrentRefToLocalMatrices(RefToLocalMatrices, LodIndex, &RequiredExtraBones);
-			}
-			else if (SkinnedAsset)
-			{
-				// Stripped render data has no render LOD; skin from the bone transforms directly
-				const TArray<FMatrix44f>& RefBasesInvMatrix = SkinnedAsset->GetRefBasesInvMatrix();
-				const int32 NumRefToLocals = RefBasesInvMatrix.Num();
-				RefToLocalMatrices.AddUninitialized(NumRefToLocals);
-				for (int32 BoneIndex = 0; BoneIndex < NumRefToLocals; ++BoneIndex)
-				{
-					RefToLocalMatrices[BoneIndex] = BoneTransforms.IsValidIndex(BoneIndex) ?
-						RefBasesInvMatrix[BoneIndex] * FMatrix44f(BoneTransforms[BoneIndex].ToMatrixWithScale()) :
-						FMatrix44f::Identity;
-				}
-			}
+			::UE::Chaos::Deformable::FDeformableSimulationProxyBase::FillRefToLocalMatrices(ClothComponentAdapter.GetOwnerComponent(), LodIndex, RequiredExtraBones, BoneTransforms, RefToLocalMatrices);
 		}
 		
 		// Update gravity

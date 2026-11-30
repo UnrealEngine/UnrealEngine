@@ -487,7 +487,7 @@ void FClothingSimulationCloth::FLODData::UpdateAccessoryMeshes(FClothingSimulati
 	FSolverData& SolverDatum = SolverData.FindChecked(Solver);
 	for (TPair<FName, FClothingAccessoryMeshData>& AccessoryMesh : SolverDatum.AccessoryMeshData)
 	{
-		AccessoryMesh.Get<1>().Update(Solver);
+		AccessoryMesh.Get<1>().Update(Solver->GetLocalSpaceScale(), Solver->GetLocalSpaceLocation());
 	}
 }
 

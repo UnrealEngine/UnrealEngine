@@ -4,26 +4,28 @@
 #include "Chaos/Core.h"
 #include "Chaos/PBDSoftsEvolutionFwd.h"
 #include "Containers/ContainersFwd.h"
+
+#define UE_API CHAOSCLOTH_API
+
 namespace Chaos
 {
 class FClothingSimulationAccessoryMesh;
-class FClothingSimulationSolver;
 
 struct FClothingAccessoryMeshData
 {
 	const int32 NumParticles;
 	const FClothingSimulationAccessoryMesh& AccessoryMesh;
 
-	FClothingAccessoryMeshData(
+	UE_API FClothingAccessoryMeshData(
 		int32 InNumParticles,
 		const FClothingSimulationAccessoryMesh& InAccessoryMesh);
 
-	void AllocateParticles();
+	UE_API void AllocateParticles();
 	void DeallocateParticles();
-	void ResetStartPose();
-	void Update(const FClothingSimulationSolver* Solver);
-	void ApplyPreSimulationTransforms(const Softs::FSolverVec3& DeltaLocalSpaceLocation, const Softs::FSolverRigidTransform3& GroupSpaceTransform, const Softs::FSolverReal DeltaTime);
-	void PreSubstep(const Softs::FSolverReal InterpolationAlpha);
+	UE_API void ResetStartPose();
+	UE_API void Update(const FReal LocalSpaceScale, const FVec3& LocalSpaceLocation);
+	UE_API void ApplyPreSimulationTransforms(const Softs::FSolverVec3& DeltaLocalSpaceLocation, const Softs::FSolverRigidTransform3& GroupSpaceTransform, const Softs::FSolverReal DeltaTime);
+	UE_API void PreSubstep(const Softs::FSolverReal InterpolationAlpha);
 
 	const TArray<Softs::FSolverVec3>& GetOldAnimationPositions() const
 	{
@@ -63,3 +65,5 @@ private:
 	TArray<Softs::FSolverVec3> AnimationVelocities;
 };
 } // namespace Chaos
+
+#undef UE_API

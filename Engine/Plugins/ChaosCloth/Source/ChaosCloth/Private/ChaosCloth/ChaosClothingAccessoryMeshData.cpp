@@ -48,13 +48,13 @@ namespace Chaos
 		AnimationVelocities.SetNumZeroed(NumParticles);
 	}
 
-	void FClothingAccessoryMeshData::Update(const FClothingSimulationSolver* Solver)
+	void FClothingAccessoryMeshData::Update(const FReal LocalSpaceScale, const FVec3& LocalSpaceLocation)
 	{
 		if (AnimationPositions.Num() == NumParticles)
 		{
 			Swap(OldAnimationPositions, AnimationPositions);
 			Swap(OldAnimationNormals, AnimationNormals);
-			AccessoryMesh.Update(Solver, TArrayView<Softs::FSolverVec3>(AnimationPositions), TArrayView<Softs::FSolverVec3>(AnimationNormals));
+			AccessoryMesh.Update(LocalSpaceScale, LocalSpaceLocation, TArrayView<Softs::FSolverVec3>(AnimationPositions), TArrayView<Softs::FSolverVec3>(AnimationNormals));
 		}
 	}
 

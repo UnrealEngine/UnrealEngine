@@ -95,11 +95,11 @@ namespace Chaos
 		}
 	};
 
-	// Solver independent part of the collider, shared by every TDeformableSimulationCollider instantiation
-	class FDeformableSimulationColliderBase
+	// Solver independent part of the collider, shared by every TSimulationCollider instantiation
+	class FSimulationColliderBase
 	{
 	public:
-		virtual ~FDeformableSimulationColliderBase() = default;
+		virtual ~FSimulationColliderBase() = default;
 
 		enum class ECollisionDataType : int32
 		{
@@ -169,16 +169,16 @@ namespace Chaos
 
 	// Collider simulation node for a solver and simulation object type, members are defined in ChaosClothingSimulationColliderImpl.h
 	template<typename SolverType, typename SimObjectType>
-	class TDeformableSimulationCollider : public FDeformableSimulationColliderBase
+	class TSimulationCollider : public FSimulationColliderBase
 	{
 	public:
-		TDeformableSimulationCollider(const UPhysicsAsset* InPhysicsAsset, const FReferenceSkeleton* InReferenceSkeleton);
-		virtual ~TDeformableSimulationCollider() override;
+		TSimulationCollider(const UPhysicsAsset* InPhysicsAsset, const FReferenceSkeleton* InReferenceSkeleton);
+		virtual ~TSimulationCollider() override;
 
-		TDeformableSimulationCollider(const TDeformableSimulationCollider&) = delete;
-		TDeformableSimulationCollider(TDeformableSimulationCollider&&) = delete;
-		TDeformableSimulationCollider& operator=(const TDeformableSimulationCollider&) = delete;
-		TDeformableSimulationCollider& operator=(TDeformableSimulationCollider&&) = delete;
+		TSimulationCollider(const TSimulationCollider&) = delete;
+		TSimulationCollider(TSimulationCollider&&) = delete;
+		TSimulationCollider& operator=(const TSimulationCollider&) = delete;
+		TSimulationCollider& operator=(TSimulationCollider&&) = delete;
 
 		int32 GetNumGeometries() const;
 
@@ -255,17 +255,17 @@ namespace Chaos
 
 #if !UE_MERGED_MODULES
 #if PLATFORM_COMPILER_CLANG
-	extern template class CHAOSCLOTH_API TDeformableSimulationCollider<FClothingSimulationSolver, FClothingSimulationCloth>;
+	extern template class CHAOSCLOTH_API TSimulationCollider<FClothingSimulationSolver, FClothingSimulationCloth>;
 #else
-	extern template class TDeformableSimulationCollider<FClothingSimulationSolver, FClothingSimulationCloth>;
+	extern template class TSimulationCollider<FClothingSimulationSolver, FClothingSimulationCloth>;
 #endif
 #endif
 
-	class FClothingSimulationCollider final : public TDeformableSimulationCollider<FClothingSimulationSolver, FClothingSimulationCloth>
+	class FClothingSimulationCollider final : public TSimulationCollider<FClothingSimulationSolver, FClothingSimulationCloth>
 	{
 	public:
-		using TDeformableSimulationCollider::TDeformableSimulationCollider;
+		using TSimulationCollider::TSimulationCollider;
 	};
 } // namespace Chaos
 
-ENUM_RANGE_BY_COUNT(Chaos::FDeformableSimulationColliderBase::ECollisionDataType, Chaos::FDeformableSimulationColliderBase::ECollisionDataType::Count);
+ENUM_RANGE_BY_COUNT(Chaos::FSimulationColliderBase::ECollisionDataType, Chaos::FSimulationColliderBase::ECollisionDataType::Count);

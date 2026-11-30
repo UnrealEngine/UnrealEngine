@@ -334,7 +334,7 @@ namespace UE::Chaos::Deformable
 
 					// Extract collisions
 					constexpr bool bSkipMissingBones = true;
-					::Chaos::FDeformableSimulationColliderBase::ExtractPhysicsAssetCollision(
+					::Chaos::FSimulationColliderBase::ExtractPhysicsAssetCollision(
 						PhysicsAsset,
 						&SkinnedAsset->GetRefSkeleton(),
 						CachedCollisionData,
@@ -397,7 +397,7 @@ namespace UE::Chaos::Deformable
 				// External collisions don't carry extended data
 				::Chaos::FClothCollisionDataExtended ExtendedData;
 				TArray<int32> UsedSubBoneIndices;
-				::Chaos::FDeformableSimulationColliderBase::ExtractAggregateGeomCollision(
+				::Chaos::FSimulationColliderBase::ExtractAggregateGeomCollision(
 					BodySetup->AggGeom, /*MappedBoneIndex =*/ 0, /*ReferenceSkeleton =*/ nullptr, CachedCollisionData, ExtendedData, UsedSubBoneIndices);
 				Private::ScaleCollisionData(CachedCollisionData, Scale3D);
 			}

@@ -2,13 +2,12 @@
 #include "ChaosCloth/ChaosClothingSimulationAccessoryMesh.h"
 #include "ChaosCloth/ChaosClothingSimulationMesh.h"
 #include "ChaosCloth/ChaosClothingSimulationSolver.h"
+#include "ChaosCloth/ChaosClothingSolverUtils.h"
 #include "ChaosCloth/ChaosClothPrivate.h"
-#include "Algo/MaxElement.h"
 #include "ClothingSimulation.h"
 #include "ClothVertBoneData.h"
 #include "Components/SkinnedMeshComponent.h"
 #include "Containers/ArrayView.h"
-#include "Async/ParallelFor.h"
 #if INTEL_ISPC
 #include "ChaosClothingSimulationMesh.ispc.generated.h"
 #endif
@@ -52,12 +51,6 @@ namespace Private
 		}
 	}
 
-	// Inline function used to force the unrolling of the skinning loop, LWC: note skinning is all done in float to match the asset data type
-	FORCEINLINE static void AddInfluence(FVector3f& OutPosition, FVector3f& OutNormal, const FVector3f& RefParticle, const FVector3f& RefNormal, const FMatrix44f& BoneMatrix, const float Weight)
-	{
-		OutPosition += BoneMatrix.TransformPosition(RefParticle) * Weight;
-		OutNormal += BoneMatrix.TransformVector(RefNormal) * Weight;
-	}
 }
 
 FClothingSimulationAccessoryMesh::FClothingSimulationAccessoryMesh(const FClothingSimulationMesh& InMesh, const FName& InAccessoryMeshName)
@@ -100,29 +93,7 @@ void FClothingSimulationAccessoryMesh::SkinPhysicsMesh(int32 ActiveMorphTargetIn
 	ComponentToLocalSpaceReal.ScaleTranslation(LocalSpaceScaleInv);
 	const FTransform3f ComponentToLocalSpace(ComponentToLocalSpaceReal);  // LWC: Now in local space, therefore it is safe to use single precision which is the asset data format
 
-	const TConstArrayView<int32> BoneMapView = Mesh.GetBoneMap();
-	const TArray<FMatrix44f>& SourceRefToLocalMatrices = Mesh.GetRefToLocalMatrices();
-
-	// A bone map built against another skeleton than the one providing the matrices reads past them, so pad with identity (bind pose) instead
-	TArray<FMatrix44f> PaddedRefToLocalMatrices;
-	const int32 MaxBoneMatrixIndex = BoneMapView.IsEmpty() ? INDEX_NONE : *Algo::MaxElement(BoneMapView);
-	if (!ensureMsgf(MaxBoneMatrixIndex < SourceRefToLocalMatrices.Num(),
-		TEXT("Cloth [%s] needs %d bone matrices but only %d are provided, likely a skeleton mismatch. Missing bones are skinned in bind pose."),
-		*Mesh.GetDebugName(), MaxBoneMatrixIndex + 1, SourceRefToLocalMatrices.Num()))
-	{
-		PaddedRefToLocalMatrices.Init(FMatrix44f::Identity, MaxBoneMatrixIndex + 1);
-		for (int32 MatrixIndex = 0; MatrixIndex < SourceRefToLocalMatrices.Num(); ++MatrixIndex)
-		{
-			PaddedRefToLocalMatrices[MatrixIndex] = SourceRefToLocalMatrices[MatrixIndex];
-		}
-	}
-
-	const int32* const RESTRICT BoneMap = BoneMapView.GetData();
-	const FMatrix44f* const RESTRICT RefToLocalMatrices = PaddedRefToLocalMatrices.IsEmpty() ? SourceRefToLocalMatrices.GetData() : PaddedRefToLocalMatrices.GetData();
-
-	const uint32 NumPoints = GetNumPoints();
-	check(NumPoints == OutPositions.Num());
-	check(NumPoints == OutNormals.Num());
+	check(GetNumPoints() == OutPositions.Num());
 	const TConstArrayView<FClothVertBoneData> BoneData = GetBoneData();
 	TConstArrayView<FVector3f> Positions = GetPositions();
 	TConstArrayView<FVector3f> Normals = GetNormals();
@@ -146,62 +117,7 @@ void FClothingSimulationAccessoryMesh::SkinPhysicsMesh(int32 ActiveMorphTargetIn
 		Normals = WritableNormals;
 	}
 
-#if INTEL_ISPC
-	if (bChaos_SkinPhysicsMesh_ISPC_Enabled)
-	{
-		ispc::SkinPhysicsMesh(
-			(ispc::FVector3f*)OutPositions.GetData(),
-			(ispc::FVector3f*)OutNormals.GetData(),
-			(ispc::FVector3f*)Positions.GetData(),
-			(ispc::FVector3f*)Normals.GetData(),
-			(ispc::FClothVertBoneData*)BoneData.GetData(),
-			BoneMap,
-			(ispc::FMatrix44f*)RefToLocalMatrices,
-			(ispc::FTransform3f&)ComponentToLocalSpace,
-			NumPoints);
-	}
-	else
-#endif
-	{
-		static const uint32 MinParallelVertices = 500;  // 500 seems to be the lowest threshold still giving gains even on profiled assets that are only using a small number of influences
-
-		ParallelFor(NumPoints, [&BoneData, &Positions, &Normals, &ComponentToLocalSpace, BoneMap, RefToLocalMatrices, &OutPositions, &OutNormals](uint32 VertIndex)
-		{
-			const uint16* const RESTRICT BoneIndices = BoneData[VertIndex].BoneIndices;
-			const float* const RESTRICT BoneWeights = BoneData[VertIndex].BoneWeights;
-	
-			// WARNING - HORRIBLE UNROLLED LOOP + JUMP TABLE BELOW
-			// done this way because this is a pretty tight and performance critical loop. essentially
-			// rather than checking each influence we can just jump into this switch and fall through
-			// everything to compose the final skinned data
-			const FVector3f& RefParticle = Positions[VertIndex];
-			const FVector3f& RefNormal = Normals[VertIndex];
-
-			FVector3f Position(ForceInitToZero);
-			FVector3f Normal(ForceInitToZero);
-			switch (BoneData[VertIndex].NumInfluences)
-			{
-			default:  // Intentional fall through
-			case 12: Private::AddInfluence(Position, Normal, RefParticle, RefNormal, RefToLocalMatrices[BoneMap[BoneIndices[11]]], BoneWeights[11]);  // Intentional fall through
-			case 11: Private::AddInfluence(Position, Normal, RefParticle, RefNormal, RefToLocalMatrices[BoneMap[BoneIndices[10]]], BoneWeights[10]);  // Intentional fall through
-			case 10: Private::AddInfluence(Position, Normal, RefParticle, RefNormal, RefToLocalMatrices[BoneMap[BoneIndices[ 9]]], BoneWeights[ 9]);  // Intentional fall through
-			case  9: Private::AddInfluence(Position, Normal, RefParticle, RefNormal, RefToLocalMatrices[BoneMap[BoneIndices[ 8]]], BoneWeights[ 8]);  // Intentional fall through
-			case  8: Private::AddInfluence(Position, Normal, RefParticle, RefNormal, RefToLocalMatrices[BoneMap[BoneIndices[ 7]]], BoneWeights[ 7]);  // Intentional fall through
-			case  7: Private::AddInfluence(Position, Normal, RefParticle, RefNormal, RefToLocalMatrices[BoneMap[BoneIndices[ 6]]], BoneWeights[ 6]);  // Intentional fall through
-			case  6: Private::AddInfluence(Position, Normal, RefParticle, RefNormal, RefToLocalMatrices[BoneMap[BoneIndices[ 5]]], BoneWeights[ 5]);  // Intentional fall through
-			case  5: Private::AddInfluence(Position, Normal, RefParticle, RefNormal, RefToLocalMatrices[BoneMap[BoneIndices[ 4]]], BoneWeights[ 4]);  // Intentional fall through
-			case  4: Private::AddInfluence(Position, Normal, RefParticle, RefNormal, RefToLocalMatrices[BoneMap[BoneIndices[ 3]]], BoneWeights[ 3]);  // Intentional fall through
-			case  3: Private::AddInfluence(Position, Normal, RefParticle, RefNormal, RefToLocalMatrices[BoneMap[BoneIndices[ 2]]], BoneWeights[ 2]);  // Intentional fall through
-			case  2: Private::AddInfluence(Position, Normal, RefParticle, RefNormal, RefToLocalMatrices[BoneMap[BoneIndices[ 1]]], BoneWeights[ 1]);  // Intentional fall through
-			case  1: Private::AddInfluence(Position, Normal, RefParticle, RefNormal, RefToLocalMatrices[BoneMap[BoneIndices[ 0]]], BoneWeights[ 0]);  // Intentional fall through
-			case  0: break;
-			}
-
-			OutPositions[VertIndex] = FSolverVec3(ComponentToLocalSpace.TransformPosition(Position));
-			OutNormals[VertIndex] = FSolverVec3(ComponentToLocalSpace.TransformVector(Normal).GetSafeNormal());
-
-		}, NumPoints > MinParallelVertices ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
-	}
+	ClothingSolverUtils::SkinPhysicsMesh(OutPositions, OutNormals, Positions, Normals, BoneData, Mesh.GetBoneMap(), Mesh.GetRefToLocalMatrices(), ComponentToLocalSpace, *Mesh.GetDebugName());
 }
 
 
@@ -213,11 +129,18 @@ void FClothingSimulationAccessoryMesh::Update(
 	float ActiveMorphTargetWeight) const
 {
 	check(Solver);
+	Update(Solver->GetLocalSpaceScale(), Solver->GetLocalSpaceLocation(), OutPositions, OutNormals, ActiveMorphTargetIndex, ActiveMorphTargetWeight);
+}
 
+void FClothingSimulationAccessoryMesh::Update(
+	const FReal LocalSpaceScale,
+	const FVec3& LocalSpaceLocation,
+	const TArrayView<Softs::FSolverVec3>& OutPositions,
+	const TArrayView<Softs::FSolverVec3>& OutNormals,
+	int32 ActiveMorphTargetIndex,
+	float ActiveMorphTargetWeight) const
+{
 	// Skin current LOD positions
-	const FReal LocalSpaceScale = Solver->GetLocalSpaceScale();
-	const FVec3& LocalSpaceLocation = Solver->GetLocalSpaceLocation();
-
 	SkinPhysicsMesh(ActiveMorphTargetIndex, ActiveMorphTargetWeight, LocalSpaceScale, LocalSpaceLocation, OutPositions, OutNormals);
 }
 }  // End namespace Chaos

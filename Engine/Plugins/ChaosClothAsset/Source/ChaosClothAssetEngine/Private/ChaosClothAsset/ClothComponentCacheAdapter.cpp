@@ -50,9 +50,12 @@ namespace UE::Chaos::ClothAsset
 	void FClothComponentCacheAdapter::Playback_PreSolve(UPrimitiveComponent* InComponent, UChaosCache* InCache, ::Chaos::FReal InTime, FPlaybackTickRecord& TickRecord, TArray<::Chaos::TPBDRigidParticleHandle<::Chaos::FReal, 3>*>& OutUpdatedRigids) const
 	{
 		check(InCache);
-		if (::Chaos::FClothingSimulationSolver* ClothSolver = GetClothSolver(InComponent))
+		if (FClothSimulationProxy* const Proxy = GetProxy(InComponent))
 		{
-			::Chaos::FClothingCacheSchema::PlaybackPreSolve(*InCache, InTime, TickRecord, *ClothSolver);
+			// Called from the solver pre-solve inside the step, so the frame is written into the solver right away, rebased to the current reference transforms
+			FClothingSimulationCacheData CacheFrame;
+			::Chaos::FClothingCacheSchema::LoadCacheData(*InCache, TickRecord, CacheFrame);
+			Proxy->ApplyCacheFrameDuringStep(CacheFrame);
 		}
 	}
 
@@ -74,7 +77,7 @@ namespace UE::Chaos::ClothAsset
 		if (UChaosClothComponent* ClothComp = GetClothComponent(InComponent))
 		{
 			ClothComp->RecreateClothSimulationProxy();
-			return ClothComp->ClothSimulationProxy->Solver.Get();
+			return ClothComp->ClothSimulationProxy ? ClothComp->ClothSimulationProxy->Solver.Get() : nullptr;  // No proxy when the cloth physics is disabled
 		}
 		return nullptr;
 	}
@@ -95,10 +98,10 @@ namespace UE::Chaos::ClothAsset
 		{
 			if (FClothSimulationProxy* const Proxy = ClothComponent->ClothSimulationProxy.Get())
 			{
-				FClothingSimulationCacheData CacheData;
-				::Chaos::FClothingCacheSchema::LoadCacheData(InCache, InTime, CacheData);
+				FClothingSimulationCacheData CacheFrame;
+				::Chaos::FClothingCacheSchema::LoadCacheData(InCache, InTime, CacheFrame);
 
-				Proxy->CacheData = MakeUnique<FClothingSimulationCacheData>(MoveTemp(CacheData));
+				Proxy->SetCacheFrame_GameThread(MoveTemp(CacheFrame));
 				Proxy->SolverMode = FClothSimulationProxy::ESolverMode::Default;
 #if WITH_EDITOR
 				ClothComponent->SetTickOnceInEditor();

@@ -17,18 +17,11 @@ namespace Chaos
 {
 
 FClothingSimulationMesh::FClothingSimulationMesh(const FString& InDebugName)
-#if !UE_BUILD_SHIPPING
-	: DebugName(InDebugName)
-#endif
+	: FSimulationMeshBase(InDebugName)
 {
 }
 
 FClothingSimulationMesh::~FClothingSimulationMesh() = default;
-
-Softs::FSolverReal FClothingSimulationMesh::GetScale() const
-{
-	return GetComponentToWorldTransform().GetScale3D().GetMax();
-}
 
 bool FClothingSimulationMesh::WrapDeformLOD(
 	int32 PrevLODIndex,
@@ -127,10 +120,10 @@ bool FClothingSimulationMesh::WrapDeformLOD(
 bool FClothingSimulationMesh::WrapDeformLOD(
 	int32 PrevLODIndex,
 	int32 LODIndex,
-	const TConstArrayView<Softs::FSolverVec3>& Positions,
-	const TConstArrayView<Softs::FSolverVec3>& Normals,
-	TArrayView<Softs::FSolverVec3>& OutPositions,
-	TArrayView<Softs::FSolverVec3>& OutNormals) const
+	TConstArrayView<Softs::FSolverVec3> Positions,
+	TConstArrayView<Softs::FSolverVec3> Normals,
+	TArrayView<Softs::FSolverVec3> OutPositions,
+	TArrayView<Softs::FSolverVec3> OutNormals) const
 {
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FClothingSimulationMesh_WrapDeformLOD);
@@ -204,31 +197,54 @@ void FClothingSimulationMesh::Update(
 {
 	check(Solver);
 
+	const bool bWrapFromPrevLOD = LODIndex != PrevLODIndex && IsValidLODIndex(PrevLODIndex) && GetNumPoints(PrevLODIndex) > 0;
+	Update(
+		Solver->GetLocalSpaceScale(),
+		Solver->GetLocalSpaceLocation(),
+		PrevLODIndex,
+		LODIndex,
+		Solver->GetAnimationPositionsView(ParticleRangeId),
+		Solver->GetAnimationNormalsView(ParticleRangeId),
+		Solver->GetOldAnimationPositionsView(ParticleRangeId),
+		Solver->GetOldAnimationNormalsView(ParticleRangeId),
+		bWrapFromPrevLOD ? Solver->GetOldAnimationPositionsView(PrevParticleRangeId) : TConstArrayView<FSolverVec3>(),
+		bWrapFromPrevLOD ? Solver->GetOldAnimationNormalsView(PrevParticleRangeId) : TConstArrayView<FSolverVec3>(),
+		ActiveMorphTargetIndex,
+		ActiveMorphTargetWeight);
+}
+
+void FClothingSimulationMesh::Update(
+	const FReal LocalSpaceScale,
+	const FVec3& LocalSpaceLocation,
+	int32 PrevLODIndex,
+	int32 LODIndex,
+	const TArrayView<FSolverVec3>& OutPositions,
+	const TArrayView<FSolverVec3>& OutNormals,
+	const TArrayView<FSolverVec3>& OutOldPositions,
+	const TArrayView<FSolverVec3>& OutOldNormals,
+	const TConstArrayView<FSolverVec3>& PrevLODOldPositions,
+	const TConstArrayView<FSolverVec3>& PrevLODOldNormals,
+	int32 ActiveMorphTargetIndex,
+	float ActiveMorphTargetWeight)
+{
 	// Exit if any inputs are missing or not ready, and if the LOD is invalid
 	if (!IsValidLODIndex(LODIndex) || GetNumPoints(LODIndex) == 0)
 	{
 		return;
 	}
-	
+
 	// Skin current LOD positions
-	TArrayView<FSolverVec3> OutPositions = Solver->GetAnimationPositionsView(ParticleRangeId);
-	TArrayView<FSolverVec3> OutNormals = Solver->GetAnimationNormalsView(ParticleRangeId);
 	const FClothingSimulationDefaultAccessoryMesh DefaultMesh = GetDefaultAccessoryMesh(LODIndex);
-	DefaultMesh.Update(Solver, OutPositions, OutNormals, ActiveMorphTargetIndex, ActiveMorphTargetWeight);
+	DefaultMesh.Update(LocalSpaceScale, LocalSpaceLocation, OutPositions, OutNormals, ActiveMorphTargetIndex, ActiveMorphTargetWeight);
 
 	// Update old positions after LOD Switching
 	if (LODIndex != PrevLODIndex)
 	{
 		bool bValidWrap = false;
-		TArrayView<FSolverVec3> OutOldPositions = Solver->GetOldAnimationPositionsView(ParticleRangeId);
-		TArrayView<FSolverVec3> OutOldNormals = Solver->GetOldAnimationNormalsView(ParticleRangeId);
-		if (IsValidLODIndex(PrevLODIndex) && GetNumPoints(PrevLODIndex) > 0)
+		if (!PrevLODOldPositions.IsEmpty() && IsValidLODIndex(PrevLODIndex) && GetNumPoints(PrevLODIndex) > 0)
 		{
 			// TODO: Using the more accurate skinning method here would require double buffering the context at the skeletal mesh level
-			const TConstArrayView<FSolverVec3> SrcWrapPositions = Solver->GetOldAnimationPositionsView(PrevParticleRangeId);
-			const TConstArrayView<FSolverVec3> SrcWrapNormals = Solver->GetOldAnimationNormalsView(PrevParticleRangeId);
-
-			bValidWrap = WrapDeformLOD(PrevLODIndex, LODIndex, SrcWrapPositions, SrcWrapNormals, OutOldPositions, OutOldNormals);
+			bValidWrap = WrapDeformLOD(PrevLODIndex, LODIndex, PrevLODOldPositions, PrevLODOldNormals, OutOldPositions, OutOldNormals);
 		}
 		if (!bValidWrap)
 		{
