@@ -18,8 +18,6 @@ class UMassCrowdServerRepresentationTrait : public UMassEntityTraitBase
 protected:
 
 	MASSCROWD_API virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
-	MASSCROWD_API virtual bool ValidateTemplate(const FMassEntityTemplateBuildContext& BuildContext, const UWorld& World
-		, FAdditionalTraitRequirements& OutTraitRequirements) const override;
 
 	/** Actor class of this agent when spawned on server */
 	UPROPERTY(EditAnywhere, Category = "Mass|Visual")

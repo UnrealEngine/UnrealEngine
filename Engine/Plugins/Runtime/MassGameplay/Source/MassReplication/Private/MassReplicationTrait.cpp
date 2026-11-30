@@ -15,7 +15,7 @@
 
 void UMassReplicationTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const
 {
-	if (BuildContext.IsTargetNetMode(NM_Standalone) && !BuildContext.IsInspectingData())
+	if (World.IsNetMode(NM_Standalone) && !BuildContext.IsInspectingData())
 	{
 		return;
 	}
@@ -36,7 +36,7 @@ void UMassReplicationTrait::BuildTemplate(FMassEntityTemplateBuildContext& Build
 	FConstSharedStruct ParamsFragment = EntityManager.GetOrCreateConstSharedFragment(Params);
 	BuildContext.AddConstSharedFragment(ParamsFragment);
 
-	if (LIKELY(BuildContext.IsBuildingForRuntime()))
+	if (LIKELY(!BuildContext.IsInspectingData()))
 	{
 		check(ReplicationSubsystem);
 
@@ -47,11 +47,12 @@ void UMassReplicationTrait::BuildTemplate(FMassEntityTemplateBuildContext& Build
 			BuildContext.AddSharedFragment(SharedFragment);
 		}
 	}
+#if WITH_EDITORONLY_DATA // because BuildContext.IsInspectingData() is hardcoded to `false` otherwise
 	else
 	{
-		// validation and inspection only care about the fragment type; the bubble class registration the constructor
-		// above requires exists in game worlds only
+		// in the investigation mode we only care about the fragment type
 		FSharedStruct SharedFragment = EntityManager.GetOrCreateSharedFragment<FMassReplicationSharedFragment>();
 		BuildContext.AddSharedFragment(SharedFragment);
 	}
+#endif // WITH_EDITORONLY_DATA
 }

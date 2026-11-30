@@ -66,36 +66,6 @@ void UMetaHumanMassCrowdVisualizationTrait::SanitizeMeshParams(FMassRepresentati
 	return Super::SanitizeMeshParams(InOutParams, bStaticMeshDeterminedInvalid, bSkinnedMeshAndCharacterInstancesInvalid);
 }
 
-bool UMetaHumanMassCrowdVisualizationTrait::ValidateTemplate(const FMassEntityTemplateBuildContext& BuildContext, const UWorld& World
-	, FAdditionalTraitRequirements& OutTraitRequirements) const
-{
-	bool bValid = Super::ValidateTemplate(BuildContext, World, OutTraitRequirements);
-	if (BuildContext.IsInspectingData())
-	{
-		return bValid;
-	}
-
-	// BuildTemplate resolves the class on every target, while Super reports an unset class only where it builds visualization
-	const bool bSuperSkippedClassCheck = BuildContext.IsTargetNetMode(NM_DedicatedServer) && !bAllowServerSideVisualization;
-	if (!RepresentationSubsystemClass && bSuperSkippedClassCheck)
-	{
-		UE_LOGF(LogMetaHumanMassRepresentation, Error, "%ls: representation subsystem class is unset", *GetName());
-		bValid = false;
-	}
-	else if (RepresentationSubsystemClass && !RepresentationSubsystemClass->IsChildOf<UMetaHumanMassRepresentationSubsystem>())
-	{
-		UE_LOGF(LogMetaHumanMassRepresentation, Error, "%ls: representation subsystem class %ls is not a UMetaHumanMassRepresentationSubsystem"
-			, *GetName(), *RepresentationSubsystemClass->GetName());
-		bValid = false;
-	}
-	if (CharacterInstances.Contains(nullptr))
-	{
-		UE_LOGF(LogMetaHumanMassRepresentation, Error, "%ls: CharacterInstances contains a null entry", *GetName());
-		bValid = false;
-	}
-	return bValid;
-}
-
 void UMetaHumanMassCrowdVisualizationTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildContext,
 	const UWorld& World) const
 {
@@ -114,7 +84,6 @@ void UMetaHumanMassCrowdVisualizationTrait::BuildTemplate(FMassEntityTemplateBui
 		FMassEntityManager& EntityManager = UE::Mass::Utils::GetEntityManagerChecked(World);
 		FMetaHumanAppearanceSharedFragment SharedFragmentValues;
 		SharedFragmentValues.ProviderClass = AppearanceProviderClass;
-		// validation builds register too: assembling the instances here is what reports one that fails to assemble before PIE
 		if (LIKELY(BuildContext.IsInspectingData() == false))
 		{
 			if (CharacterInstances.Num())

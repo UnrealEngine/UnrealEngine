@@ -13,7 +13,6 @@
 #include "MassWorldUtils.h"
 #include "MassDistanceLODProcessor.h"
 #include "MassRepresentationProcessor.h"
-#include "VisualizationTraitSubsystemUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassDistanceVisualizationTrait)
 
@@ -40,7 +39,8 @@ UMassDistanceVisualizationTrait::UMassDistanceVisualizationTrait()
 
 void UMassDistanceVisualizationTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const
 {
-	if (!UE::Mass::Representation::Private::ShouldBuildVisualization(BuildContext, bAllowServerSideVisualization)
+	// This should not be ran on NM_Server network mode
+	if (World.IsNetMode(NM_DedicatedServer) && !bAllowServerSideVisualization
 		&& !BuildContext.IsInspectingData())
 	{
 		return;
@@ -52,16 +52,19 @@ void UMassDistanceVisualizationTrait::BuildTemplate(FMassEntityTemplateBuildCont
 
 	FMassEntityManager& EntityManager = UE::Mass::Utils::GetEntityManagerChecked(World);
 
-	UMassRepresentationSubsystem* RepresentationSubsystem
-		= UE::Mass::Representation::Private::FindRepresentationSubsystemOrLogFallback(BuildContext, World, RepresentationSubsystemClass);
-	// a validation run builds the rest of the composition; ValidateTemplate fails it for the missing subsystem
-	check(RepresentationSubsystem || !BuildContext.IsBuildingForRuntime());
+	UMassRepresentationSubsystem* RepresentationSubsystem = Cast<UMassRepresentationSubsystem>(World.GetSubsystemBase(RepresentationSubsystemClass));
+	if (RepresentationSubsystem == nullptr && !BuildContext.IsInspectingData())
+	{
+		UE_LOGF(LogMassRepresentation, Error, "Expecting a valid class for the representation subsystem");
+		RepresentationSubsystem = UWorld::GetSubsystem<UMassRepresentationSubsystem>(&World);
+		check(RepresentationSubsystem);
+	}
 
 	FMassRepresentationSubsystemSharedFragment SubsystemSharedFragment;
-	if (BuildContext.IsBuildingForRuntime() && RepresentationSubsystem)
+	if (!BuildContext.IsInspectingData() && RepresentationSubsystem)
 	{
-		// Runtime builds only: the subsystem is what the fragment binds the template to, and a Validation or Inspection
-		// build leaves it unbound. SetRepresentationSubsystem takes a TNotNull, so only set it when valid.
+		// RepresentationSubsystem can legitimately be null in data-inspection mode (the investigation
+		// world has no subsystems). SetRepresentationSubsystem takes a TNotNull, so only set it when valid.
 		SubsystemSharedFragment.SetRepresentationSubsystem(RepresentationSubsystem);
 	}
 	FSharedStruct SubsystemFragment = EntityManager.GetOrCreateSharedFragment(SubsystemSharedFragment);
@@ -76,10 +79,9 @@ void UMassDistanceVisualizationTrait::BuildTemplate(FMassEntityTemplateBuildCont
 	BuildContext.AddConstSharedFragment(ParamsFragment);
 
 	FMassRepresentationFragment& RepresentationFragment = BuildContext.AddFragment_GetRef<FMassRepresentationFragment>();
-	// registrations with the representation subsystem are world mutations: Runtime builds only
-	if (LIKELY(BuildContext.IsBuildingForRuntime() && RepresentationSubsystem))
+	if (LIKELY(!BuildContext.IsInspectingData()))
 	{
-		if (bRegisterStaticMeshDesc)
+		if (bRegisterStaticMeshDesc && !BuildContext.IsInspectingData())
 		{
 			RepresentationFragment.StaticMeshDescHandle = RepresentationSubsystem->FindOrAddStaticMeshDesc(StaticMeshInstanceDesc);
 		}
@@ -99,14 +101,6 @@ void UMassDistanceVisualizationTrait::BuildTemplate(FMassEntityTemplateBuildCont
 
 	BuildContext.AddTag<FMassDistanceLODProcessorTag>();
 	BuildContext.AddTag<FMassVisualizationProcessorTag>();
-}
-
-bool UMassDistanceVisualizationTrait::ValidateTemplate(const FMassEntityTemplateBuildContext& BuildContext, const UWorld& World
-	, FAdditionalTraitRequirements& OutTraitRequirements) const
-{
-	const bool bValid = Super::ValidateTemplate(BuildContext, World, OutTraitRequirements);
-	return UE::Mass::Representation::Private::ValidateRepresentationSubsystem(*this, BuildContext, World, RepresentationSubsystemClass
-		, bAllowServerSideVisualization) && bValid;
 }
 
 void UMassDistanceVisualizationTrait::DestroyTemplate(const UWorld& World) const

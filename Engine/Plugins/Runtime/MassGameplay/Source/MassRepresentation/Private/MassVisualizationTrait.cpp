@@ -13,7 +13,6 @@
 #include "MassWorldUtils.h"
 #include "MassVisualizationLODProcessor.h"
 #include "MassRepresentationProcessor.h"
-#include "VisualizationTraitSubsystemUtils.h"
 #if WITH_EDITOR
 #include "Logging/MessageLog.h"
 #include "Editor.h"
@@ -59,7 +58,9 @@ UMassVisualizationTrait::UMassVisualizationTrait()
 
 void UMassVisualizationTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const
 {
-	if (!UE::Mass::Representation::Private::ShouldBuildVisualization(BuildContext, bAllowServerSideVisualization) && !BuildContext.IsInspectingData())
+	// This should not be ran on NM_Server network mode
+	if (World.IsNetMode(NM_DedicatedServer) && !bAllowServerSideVisualization 
+		&& !BuildContext.IsInspectingData())
 	{
 		return;
 	}
@@ -70,16 +71,19 @@ void UMassVisualizationTrait::BuildTemplate(FMassEntityTemplateBuildContext& Bui
 
 	FMassEntityManager& EntityManager = UE::Mass::Utils::GetEntityManagerChecked(World);
 
-	UMassRepresentationSubsystem* RepresentationSubsystem
-		= UE::Mass::Representation::Private::FindRepresentationSubsystemOrLogFallback(BuildContext, World, RepresentationSubsystemClass);
-	// a validation run builds the rest of the composition; ValidateTemplate fails it for the missing subsystem
-	check(RepresentationSubsystem || !BuildContext.IsBuildingForRuntime());
+	UMassRepresentationSubsystem* RepresentationSubsystem = Cast<UMassRepresentationSubsystem>(World.GetSubsystemBase(RepresentationSubsystemClass));
+	if (RepresentationSubsystem == nullptr && !BuildContext.IsInspectingData())
+	{
+		UE_LOGF(LogMassRepresentation, Error, "Expecting a valid class for the representation subsystem");
+		RepresentationSubsystem = UWorld::GetSubsystem<UMassRepresentationSubsystem>(&World);
+		check(RepresentationSubsystem);
+	}
 
 	FMassRepresentationSubsystemSharedFragment SubsystemSharedFragment;
-	if (BuildContext.IsBuildingForRuntime() && RepresentationSubsystem)
+	if (!BuildContext.IsInspectingData() && RepresentationSubsystem)
 	{
-		// Runtime builds only: the subsystem is what the fragment binds the template to, and a Validation or Inspection
-		// build leaves it unbound. SetRepresentationSubsystem takes a TNotNull, so only set it when valid.
+		// RepresentationSubsystem can legitimately be null in data-inspection mode (the investigation
+		// world has no subsystems). SetRepresentationSubsystem takes a TNotNull, so only set it when valid.
 		SubsystemSharedFragment.SetRepresentationSubsystem(RepresentationSubsystem);
 	}
 	FSharedStruct SubsystemFragment = EntityManager.GetOrCreateSharedFragment(SubsystemSharedFragment);
@@ -91,18 +95,16 @@ void UMassVisualizationTrait::BuildTemplate(FMassEntityTemplateBuildContext& Bui
 	}
 
 	FMassRepresentationFragment& RepresentationFragment = BuildContext.AddFragment_GetRef<FMassRepresentationFragment>();
-	// registrations with the representation subsystem are world mutations: Runtime builds only
-	const bool bRegisterWithSubsystem = BuildContext.IsBuildingForRuntime() && RepresentationSubsystem;
-	if (LIKELY(bRegisterWithSubsystem))
+	if (LIKELY(BuildContext.IsInspectingData() == false))
 	{
 		RepresentationFragment.HighResTemplateActorIndex = HighResTemplateActor.Get() ? RepresentationSubsystem->FindOrAddTemplateActor(HighResTemplateActor.Get()) : INDEX_NONE;
 		RepresentationFragment.LowResTemplateActorIndex = LowResTemplateActor.Get() ? RepresentationSubsystem->FindOrAddTemplateActor(LowResTemplateActor.Get()) : INDEX_NONE;
 	}
 
 	bool bStaticMeshDescriptionValid = StaticMeshInstanceDesc.IsValid();
-	if (bStaticMeshDescriptionValid && bRegisterWithSubsystem)
+	if (bStaticMeshDescriptionValid)
 	{
-		if (bRegisterStaticMeshDesc)
+		if (bRegisterStaticMeshDesc && !BuildContext.IsInspectingData())
 		{
 			RepresentationFragment.StaticMeshDescHandle = RepresentationSubsystem->FindOrAddStaticMeshDesc(StaticMeshInstanceDesc);
 			ensureMsgf(RepresentationFragment.StaticMeshDescHandle.IsValid()
@@ -119,14 +121,17 @@ void UMassVisualizationTrait::BuildTemplate(FMassEntityTemplateBuildContext& Bui
 	}
 
 	bool bSkinnedMeshDescriptionValid = SkinnedMeshInstanceDesc.IsValid();
-	if (bSkinnedMeshDescriptionValid && bRegisterWithSubsystem)
+	if (bSkinnedMeshDescriptionValid)
 	{
-		RepresentationFragment.SkinnedMeshDescHandle = RepresentationSubsystem->FindOrAddSkinnedMeshVisualizationDesc(SkinnedMeshInstanceDesc);
-		ensureMsgf(RepresentationFragment.SkinnedMeshDescHandle.IsValid()
-			, TEXT("Expected to get a valid SkinnedMeshDescHandle since we already checked that SkinnedMeshInstanceDesc is valid"));
-		// if the unexpected happens and SkinnedMeshDescHandle is not valid we're going to treat it as if SkinnedMeshInstanceDesc
-		// was not valid in the first place and handle it accordingly in a moment
-		bSkinnedMeshDescriptionValid = RepresentationFragment.SkinnedMeshDescHandle.IsValid();
+		if (!BuildContext.IsInspectingData())
+		{
+			RepresentationFragment.SkinnedMeshDescHandle = RepresentationSubsystem->FindOrAddSkinnedMeshVisualizationDesc(SkinnedMeshInstanceDesc);
+			ensureMsgf(RepresentationFragment.SkinnedMeshDescHandle.IsValid()
+				, TEXT("Expected to get a valid SkinnedMeshDescHandle since we already checked that SkinnedMeshInstanceDesc is valid"));
+			// if the unexpected happens and SkinnedMeshDescHandle is not valid we're going to treat it as if SkinnedMeshInstanceDesc
+			// was not valid in the first place and handle it accordingly in a moment
+			bSkinnedMeshDescriptionValid = RepresentationFragment.SkinnedMeshDescHandle.IsValid();
+		}
 		if (bSkinnedMeshDescriptionValid)
 		{
 			UE_MT_SCOPED_WRITE_ACCESS(RegisteredHandlesMTAccessDetector);
@@ -231,18 +236,13 @@ void UMassVisualizationTrait::Serialize(FArchive& Ar)
 
 bool UMassVisualizationTrait::ValidateTemplate(const FMassEntityTemplateBuildContext& BuildContext, const UWorld& World, FAdditionalTraitRequirements& OutTraitRequirements) const
 {
-	bool bValid = Super::ValidateTemplate(BuildContext, World, OutTraitRequirements);
-	bValid &= UE::Mass::Representation::Private::ValidateRepresentationSubsystem(*this, BuildContext, World, RepresentationSubsystemClass
-		, bAllowServerSideVisualization);
+	Super::ValidateTemplate(BuildContext, World, OutTraitRequirements);
 
 #if WITH_EDITOR
-	// the params only matter where BuildTemplate builds the visualization
-	if (BuildContext.IsInspectingData() || UE::Mass::Representation::Private::ShouldBuildVisualization(BuildContext, bAllowServerSideVisualization))
-	{
-		bValid &= ValidateParams();
-	}
+	return ValidateParams();
+#else
+	return true;
 #endif // WITH_EDITOR
-	return bValid;
 }
 
 #if WITH_EDITOR

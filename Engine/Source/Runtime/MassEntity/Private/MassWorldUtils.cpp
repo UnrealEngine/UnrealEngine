@@ -8,8 +8,6 @@
 #include "Mass/TypeManager.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Engine/World.h"
-#include "Internationalization/Text.h"
-#include "UObject/Class.h"
 #if WITH_EDITOR
 #include "Editor.h"
 #endif // WITH_EDITOR
@@ -39,30 +37,6 @@ EProcessorExecutionFlags GetProcessorExecutionFlagsForWorld(const UWorld& World)
 		checkf(false, TEXT("Unsupported ENetMode type (%i) found while determining MASS processor execution flags."), NetMode);
 		return EProcessorExecutionFlags::None;
 	}
-}
-
-ENetMode GetNetModeForExecutionFlags(const EProcessorExecutionFlags ExecutionFlags)
-{
-	switch (ExecutionFlags)
-	{
-	case EProcessorExecutionFlags::Standalone:
-		return NM_Standalone;
-	case EProcessorExecutionFlags::Server:
-		return NM_DedicatedServer;
-	case EProcessorExecutionFlags::Client:
-		return NM_Client;
-	case EProcessorExecutionFlags::Client | EProcessorExecutionFlags::Server:
-		return NM_ListenServer;
-	default:
-		checkf(false, TEXT("Execution flags %i do not describe a single world's net mode."), static_cast<int32>(ExecutionFlags));
-		break;
-	}
-	return NM_Standalone;
-}
-
-FText GetExecutionTargetDisplayName(const EProcessorExecutionFlags ExecutionFlags)
-{
-	return UEnum::GetDisplayValueAsText(GetNetModeForExecutionFlags(ExecutionFlags));
 }
 
 EProcessorExecutionFlags DetermineProcessorExecutionFlags(const UWorld* World, EProcessorExecutionFlags ExecutionFlagsOverride)

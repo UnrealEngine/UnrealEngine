@@ -24,8 +24,6 @@ public:
 
 	UE_API virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
 	UE_API virtual void DestroyTemplate(const UWorld& World) const override;
-	UE_API virtual bool ValidateTemplate(const FMassEntityTemplateBuildContext& BuildContext, const UWorld& World
-		, FAdditionalTraitRequirements& OutTraitRequirements) const override;
 
 	/** Instanced static mesh information for this agent */
 	UPROPERTY(EditAnywhere, Category = "Mass|Visual")

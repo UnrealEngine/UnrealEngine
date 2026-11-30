@@ -2,14 +2,13 @@
 
 #include "MassMovableVisualizationTrait.h"
 #include "MassEntityTemplateRegistry.h"
-#include "VisualizationTraitSubsystemUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassMovableVisualizationTrait)
 
 
 void UMassMovableVisualizationTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const
 {
-	if (!UE::Mass::Representation::Private::ShouldBuildVisualization(BuildContext, bAllowServerSideVisualization)
+	if (!bAllowServerSideVisualization && World.IsNetMode(NM_DedicatedServer)
 		&& !BuildContext.IsInspectingData())
 	{
 		return;

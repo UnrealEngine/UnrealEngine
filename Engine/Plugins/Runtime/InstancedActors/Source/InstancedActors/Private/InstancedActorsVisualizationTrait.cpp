@@ -99,7 +99,7 @@ void UInstancedActorsVisualizationTrait::BuildTemplate(FMassEntityTemplateBuildC
 	if (InstanceData.IsValid())
 	{
 		const FSharedStruct SubsystemFragment = InstanceData->RefreshSharedFragmentForCurrentLife(EntityManager);
-		if (BuildContext.IsBuildingForRuntime())
+		if (BuildContext.IsInspectingData() == false)
 		{
 			InstanceData->SetSharedInstancedActorDataStruct(SubsystemFragment);
 		}

@@ -23,7 +23,7 @@ void UMassNetReplicationTrait::BuildTemplate(FMassEntityTemplateBuildContext& Bu
 	// Replication is meaningless in standalone (no networking).
 	// But always proceed when the editor is inspecting data - this populates the
 	// fragment type list shown in the entity config UI.
-	if (BuildContext.IsTargetNetMode(NM_Standalone) && !BuildContext.IsInspectingData())
+	if (World.IsNetMode(NM_Standalone) && !BuildContext.IsInspectingData())
 	{
 		return;
 	}
@@ -48,7 +48,7 @@ void UMassNetReplicationTrait::BuildTemplate(FMassEntityTemplateBuildContext& Bu
 	// which is only added by visualization traits with bAllowServerSideVisualization=true.
 	// Without it, UMassDistanceLODProcessor won't drive LOD for these entities, and
 	// variable-rate ticking may keep them at Off LOD indefinitely.
-	if (BuildContext.IsTargetNetMode(NM_DedicatedServer))
+	if (World.IsNetMode(NM_DedicatedServer))
 	{
 		UE_LOGF(LogMassIrisReplication, Log
 			, "[ReplicationTrait] BuildTemplate on DedicatedServer - distance LOD requires "

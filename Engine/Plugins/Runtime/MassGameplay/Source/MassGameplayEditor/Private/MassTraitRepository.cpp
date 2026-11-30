@@ -15,7 +15,6 @@
 #include "DataValidationFixers.h"
 #include "MassEntityConfigAsset.h"
 #include "MassEntityEditor.h"
-#include "MassWorldUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassTraitRepository)
 
@@ -38,14 +37,6 @@ namespace UE::Mass
 
 	namespace Private
 	{
-		/** "[<target>]" for a message from a per-target validation run, empty text otherwise. */
-		FText GetTargetPrefixText(const EProcessorExecutionFlags TargetFlags)
-		{
-			return TargetFlags != EProcessorExecutionFlags::None
-				? FText::Format(LOCTEXT("ValidationTargetPrefix", "[{0}]"), UE::Mass::Utils::GetExecutionTargetDisplayName(TargetFlags))
-				: FText::GetEmpty();
-		}
-
 		/** a helper function that wraps up code for fixing the WeakConfig by adding a trait of class WeakTraitClass */
 		FFixResult AddTraitToConfigFix(const TWeakObjectPtr<UMassEntityConfigAsset>& WeakConfig, const TWeakObjectPtr<UClass>& WeakTraitClass)
 		{
@@ -109,7 +100,6 @@ void UMassTraitRepository::OnDebugEvent(const FName EventName, FConstStructView 
 {
 	static const FName MissingTraitMessageName = FMassMissingTraitMessage::StaticStruct()->GetFName();
 	static const FName DuplicateElementsMessageName = FMassDuplicateElementsMessage::StaticStruct()->GetFName();
-	static const FName ConflictingSharedFragmentMessageName = FMassConflictingSharedFragmentMessage::StaticStruct()->GetFName();
 
 #define OVERRIDABLE_SEVERITY(DefaultSeverity) UE::Mass::Debug::MassSeverityToMessageSeverity(DefaultSeverity, SeverityOverride)
 
@@ -125,7 +115,6 @@ void UMassTraitRepository::OnDebugEvent(const FName EventName, FConstStructView 
 			const FName TraitClassName = MissingTraitMessage->RequestingTrait ? GetFNameSafe(MissingTraitMessage->RequestingTrait->GetClass()) : FName();
 
 			TSharedRef<FTokenizedMessage> IntroMessage = Messages.Add_GetRef(FTokenizedMessage::Create(OVERRIDABLE_SEVERITY(EMessageSeverity::Error)))
-				->AddToken(FTextToken::Create(UE::Mass::Private::GetTargetPrefixText(MissingTraitMessage->TargetFlags)))
 				->AddToken(FAssetNameToken::Create(GetPathNameSafe(MissingTraitMessage->RequestingTrait)
 					, FText::FormatOrdered(LOCTEXT("MissingElementSuggestionHeader"
 						, "Trait {0}")
@@ -229,12 +218,12 @@ void UMassTraitRepository::OnDebugEvent(const FName EventName, FConstStructView 
 	}
 	else if (EventName == UE::Mass::Debug::TraitFailedValidation)
 	{
-		if (const FMassTraitValidationFailedMessage* FailedMessage = Payload.GetPtr<const FMassTraitValidationFailedMessage>())
+		if (const FMassGenericDebugEvent* GenericEvent = Payload.GetPtr<const FMassGenericDebugEvent>())
 		{
+			const UMassEntityTraitBase* Trait = Cast<UMassEntityTraitBase>(GenericEvent->Context);
 			FMessageLog MessageLog(UE::Mass::Editor::MessageLogPageName);
 			MessageLog.AddMessage(FTokenizedMessage::Create(OVERRIDABLE_SEVERITY(EMessageSeverity::Error)))
-				->AddToken(FTextToken::Create(UE::Mass::Private::GetTargetPrefixText(FailedMessage->TargetFlags)))
-				->AddToken(FUObjectToken::Create(FailedMessage->Context))
+				->AddToken(FUObjectToken::Create(Trait))
 				->AddToken(FTextToken::Create(LOCTEXT("TraitFailedValidation", "trait-specific validation failed")));
 		}
 	}
@@ -260,30 +249,12 @@ void UMassTraitRepository::OnDebugEvent(const FName EventName, FConstStructView 
 				->AddToken(FTextToken::Create(LOCTEXT("TraitOverridden", "trait was overridden by another instance. Make sure that's intended.")));
 		}
 	}
-	else if (EventName == ConflictingSharedFragmentMessageName)
-	{
-		if (const FMassConflictingSharedFragmentMessage* ConflictMessage = Payload.GetPtr<const FMassConflictingSharedFragmentMessage>())
-		{
-			FMessageLog MessageLog(UE::Mass::Editor::MessageLogPageName);
-			MessageLog.AddMessage(FTokenizedMessage::Create(OVERRIDABLE_SEVERITY(EMessageSeverity::Error)))
-				->AddToken(FTextToken::Create(UE::Mass::Private::GetTargetPrefixText(ConflictMessage->TargetFlags)))
-				->AddToken(FUObjectToken::Create(ConflictMessage->ConflictingTrait))
-				->AddToken(FTextToken::Create(FText::FormatOrdered(
-					LOCTEXT("TraitConflictingSharedFragment", "adds shared fragment {0} with a value different from the one already added by")
-					, FText::FromName(GetFNameSafe(ConflictMessage->Element))
-					)))
-				->AddToken(FUObjectToken::Create(ConflictMessage->OriginalTrait))
-				->AddToken(FTextToken::Create(LOCTEXT("TraitConflictingSharedFragmentHint"
-					, "Only one value of a shared fragment type can be in a template; the first one is kept.")));
-		}
-	}
 	else if (EventName == DuplicateElementsMessageName)
 	{
 		if (const FMassDuplicateElementsMessage* DuplicateElementsMessage = Payload.GetPtr<const FMassDuplicateElementsMessage>())
 		{
 			FMessageLog MessageLog(UE::Mass::Editor::MessageLogPageName);
 			MessageLog.AddMessage(FTokenizedMessage::Create(OVERRIDABLE_SEVERITY(EMessageSeverity::Warning)))
-				->AddToken(FTextToken::Create(UE::Mass::Private::GetTargetPrefixText(DuplicateElementsMessage->TargetFlags)))
 				->AddToken(FUObjectToken::Create(DuplicateElementsMessage->DuplicatingTrait))
 				->AddToken(FTextToken::Create(FText::FormatOrdered(
 					LOCTEXT("TraitFragmentDuplicationWarning", "trying to add fragment of type {0} while it has already been added by")
@@ -383,8 +354,8 @@ void UMassTraitRepository::OnNewTraitType(UMassEntityTraitBase& Trait)
 		return;
 	}
 
-	// abstract and hidden classes are not offered as fix providers
-	if (Trait.GetClass()->HasAnyClassFlags(CLASS_Abstract | CLASS_Hidden))
+	// simply ignore abstract classes, we don't care about these since the user will never be able to use them anyway.
+	if (Trait.GetClass()->HasAnyClassFlags(CLASS_Abstract))
 	{
 		return;
 	}

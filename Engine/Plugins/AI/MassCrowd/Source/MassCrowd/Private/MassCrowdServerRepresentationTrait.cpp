@@ -29,7 +29,7 @@ UMassCrowdServerRepresentationTrait::UMassCrowdServerRepresentationTrait()
 void UMassCrowdServerRepresentationTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const
 {
 	// This should only be ran on NM_DedicatedServer network mode
-	if (!BuildContext.IsTargetNetMode(NM_DedicatedServer) && !BuildContext.IsInspectingData())
+	if (!World.IsNetMode(NM_DedicatedServer) && !BuildContext.IsInspectingData())
 	{
 		return;
 	}
@@ -41,14 +41,13 @@ void UMassCrowdServerRepresentationTrait::BuildTemplate(FMassEntityTemplateBuild
 	FMassEntityManager& EntityManager = UE::Mass::Utils::GetEntityManagerChecked(World);
 
 	UMassCrowdRepresentationSubsystem* RepresentationSubsystem = World.GetSubsystem<UMassCrowdRepresentationSubsystem>();
-	// a validation run builds the rest of the composition; ValidateTemplate fails it for the missing subsystem
-	check(RepresentationSubsystem || !BuildContext.IsBuildingForRuntime());
+	check(RepresentationSubsystem || BuildContext.IsInspectingData());
 
 	FMassRepresentationSubsystemSharedFragment SubsystemSharedFragment;
-	if (BuildContext.IsBuildingForRuntime() && RepresentationSubsystem)
+	if (!BuildContext.IsInspectingData() && RepresentationSubsystem)
 	{
-		// Runtime builds only: the subsystem is what the fragment binds the template to, and a Validation or Inspection
-		// build leaves it unbound. SetRepresentationSubsystem takes a TNotNull, so only set it when valid.
+		// RepresentationSubsystem can legitimately be null in data-inspection mode (the investigation
+		// world has no subsystems). SetRepresentationSubsystem takes a TNotNull, so only set it when valid.
 		SubsystemSharedFragment.SetRepresentationSubsystem(RepresentationSubsystem);
 	}
 	FSharedStruct SubsystemFragment = EntityManager.GetOrCreateSharedFragment(SubsystemSharedFragment);
@@ -60,7 +59,7 @@ void UMassCrowdServerRepresentationTrait::BuildTemplate(FMassEntityTemplateBuild
 
 	FMassRepresentationFragment& RepresentationFragment = BuildContext.AddFragment_GetRef<FMassRepresentationFragment>();
 	RepresentationFragment.StaticMeshDescHandle = FStaticMeshInstanceVisualizationDescHandle();
-	if (BuildContext.IsBuildingForRuntime() && RepresentationSubsystem)
+	if (!BuildContext.IsInspectingData())
 	{
 		RepresentationFragment.HighResTemplateActorIndex = TemplateActor.Get() ? RepresentationSubsystem->FindOrAddTemplateActor(TemplateActor.Get()) : INDEX_NONE;
 	}
@@ -70,19 +69,4 @@ void UMassCrowdServerRepresentationTrait::BuildTemplate(FMassEntityTemplateBuild
 
 	// @todo figure out if this chunk fragment is really needed?
 	BuildContext.AddChunkFragment<FMassVisualizationChunkFragment>();
-}
-
-bool UMassCrowdServerRepresentationTrait::ValidateTemplate(const FMassEntityTemplateBuildContext& BuildContext, const UWorld& World
-	, FAdditionalTraitRequirements& OutTraitRequirements) const
-{
-	bool bValid = Super::ValidateTemplate(BuildContext, World, OutTraitRequirements);
-	// the subsystem is needed where BuildTemplate registers with it: a dedicated server target, outside the inspection
-	// world, which has no subsystems by design
-	if (BuildContext.IsTargetNetMode(NM_DedicatedServer) && !BuildContext.IsInspectingData()
-		&& World.GetSubsystem<UMassCrowdRepresentationSubsystem>() == nullptr)
-	{
-		UE_LOGF(LogMass, Error, "%ls: UMassCrowdRepresentationSubsystem not found in %ls", *GetName(), *World.GetName());
-		bValid = false;
-	}
-	return bValid;
 }

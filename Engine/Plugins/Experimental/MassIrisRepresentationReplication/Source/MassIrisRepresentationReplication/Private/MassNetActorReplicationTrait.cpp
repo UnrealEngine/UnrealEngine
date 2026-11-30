@@ -21,7 +21,7 @@ void UMassNetActorReplicationTrait::BuildTemplate(FMassEntityTemplateBuildContex
 	Super::BuildTemplate(BuildContext, World);
 
 	const bool bIsInspecting = BuildContext.IsInspectingData();
-	const bool bIsClient = BuildContext.IsTargetNetMode(NM_Client);
+	const bool bIsClient = World.IsNetMode(NM_Client);
 
 	// FMassNetworkIDFragment is added unconditionally - it's harmless when networking is
 	// inactive and its presence is what UMassAgentComponent::OnRep_NetID looks for.
@@ -45,12 +45,16 @@ bool UMassNetActorReplicationTrait::ValidateTemplate(const FMassEntityTemplateBu
 	}
 
 	// We WANT the representation contract validated while authoring so a misconfigured config
-	// fails in the editor instead of silently at PIE/runtime. The data-investigation path (IsInspectingData)
-	// always validates. A standalone target is skipped: actor-binding replication doesn't apply there and the
-	// const shared fragment can legitimately be left at a non-net configuration. That covers a standalone
-	// game at runtime and the Standalone validation run; a Runtime build on the editor world answers
-	// EditorWorld, not Standalone, so it keeps validating.
-	if (!BuildContext.IsInspectingData() && BuildContext.GetTargetExecutionFlags() == EProcessorExecutionFlags::Standalone)
+	// fails in the editor instead of silently at PIE/runtime. Two authoring contexts reach here:
+	//   - The editor "Validate" path (UMassEntityConfigAsset::ValidateEntityConfig ->
+	//     FMassEntityConfig::ValidateEntityTemplate) runs against the editor world, which reports
+	//     NM_Standalone but IsGameWorld()==false.
+	//   - The data-investigation path sets IsInspectingData().
+	// The ONLY case we skip is a genuine standalone *game* at runtime (networking off), where
+	// actor-binding replication doesn't apply and the const shared fragment can legitimately be
+	// left at a non-net configuration. Keying off NM_Standalone alone (the previous behavior)
+	// also skipped the editor world, which is exactly why bad configs only surfaced at PIE.
+	if (World.IsGameWorld() && World.IsNetMode(NM_Standalone))
 	{
 		return true;
 	}
@@ -87,10 +91,10 @@ bool UMassNetActorReplicationTrait::ValidateTemplate(const FMassEntityTemplateBu
 	// config. A server-role config legitimately keeps HighResActor at LOD 0 so the replicated
 	// representation actor spawns (see the class header note on per-role configs - a single
 	// FMassRepresentationParameters const shared fragment can't satisfy both roles). Authoring
-	// contexts don't know the config's role - a validation build runs each selected target against every
-	// config, and a data-inspection build has no target of its own - so validating these there would
-	// false-positive on server-role configs. They are checked only by a Runtime build targeting a client.
-	const bool bIsClient = BuildContext.IsBuildingForRuntime() && BuildContext.IsTargetNetMode(NM_Client);
+	// contexts (editor world / data inspection) don't know the target role, so validating these
+	// there would false-positive on server-role configs. They can only be checked once we know
+	// we are actually a client at runtime.
+	const bool bIsClient = World.IsNetMode(NM_Client);
 	if (bIsClient)
 	{
 		if (!Params->bForceActorRepresentationForExternalActors)

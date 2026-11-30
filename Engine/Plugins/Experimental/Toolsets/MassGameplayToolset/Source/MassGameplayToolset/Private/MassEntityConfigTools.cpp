@@ -12,7 +12,6 @@
 #include "MassEntityTemplateRegistry.h"
 #include "MassEntityTraitBase.h"
 #include "MassTraitRepository.h"
-#include "MassWorldUtils.h"
 #include "Misc/OutputDevice.h"
 #include "Misc/ScopeExit.h"
 #include "ScopedTransaction.h"
@@ -128,7 +127,7 @@ namespace UE::Mass::Toolset::Private
 		UMassAgentComponent* AgentComponent = nullptr;
 	};
 
-	/** The text ValidateConfig and GetConfigValidationMessages give a missing required element. */
+	// The text ValidateConfig and GetConfigValidationMessages give a missing required element
 	FString DescribeMissingElement(const FMassMissingTraitMessage& Missing)
 	{
 		FString Line = FString::Printf(TEXT("%s: missing required element %s"),
@@ -154,66 +153,6 @@ namespace UE::Mass::Toolset::Private
 		return Line;
 	}
 
-	/** The text ValidateConfig and GetConfigValidationMessages give two traits adding different values of one shared fragment type. */
-	FString DescribeConflictingSharedFragment(const FMassConflictingSharedFragmentMessage& Conflict)
-	{
-		return FString::Printf(TEXT("%s: shared fragment %s already added by %s with a different value"),
-			*GetNameSafe(Conflict.ConflictingTrait), *GetNameSafe(Conflict.Element), *GetNameSafe(Conflict.OriginalTrait));
-	}
-
-	/** The execution targets of FMassEntityConfig::ValidateEntityTemplate's per-target builds a message occurred in. */
-	using FValidationTargets = TArray<EProcessorExecutionFlags, TInlineAllocator<4>>;
-
-	/** Adds Target to Targets unless it is None, which is the target of the unfiltered run and names no target. */
-	void AddValidationTarget(FValidationTargets& Targets, const EProcessorExecutionFlags Target)
-	{
-		if (Target != EProcessorExecutionFlags::None)
-		{
-			Targets.AddUnique(Target);
-		}
-	}
-
-	/** Returns "[Standalone, Client] Text", or Text alone when no target is named. */
-	FString PrefixWithValidationTargets(const FValidationTargets& Targets, const FString& Text)
-	{
-		if (Targets.IsEmpty())
-		{
-			return Text;
-		}
-		TArray<FString> TargetNames;
-		TargetNames.Reserve(Targets.Num());
-		for (const EProcessorExecutionFlags Target : Targets)
-		{
-			TargetNames.Add(UE::Mass::Utils::GetExecutionTargetDisplayName(Target).ToString());
-		}
-		return FString::Printf(TEXT("[%s] %s"), *FString::Join(TargetNames, TEXT(", ")), *Text);
-	}
-
-	/** A GetConfigValidationMessages message with the targets it occurred in, which prefix its text once every build is done. */
-	struct FTargetedValidationMessage
-	{
-		FMassConfigValidationMessage Message;
-		FValidationTargets Targets;
-	};
-
-	/** Records a message for Target; a message identical to a recorded one (same severity, text and trait) only adds Target to its targets. */
-	void AddTargetedMessage(TArray<FTargetedValidationMessage>& Entries, const EMassConfigValidationSeverity Severity, FString&& Text,
-		const UMassEntityTraitBase* Trait, const EProcessorExecutionFlags Target)
-	{
-		FTargetedValidationMessage* Entry = Entries.FindByPredicate([Severity, &Text, Trait](const FTargetedValidationMessage& Existing)
-		{
-			return Existing.Message.Severity == Severity && Existing.Message.Trait == Trait && Existing.Message.Message == Text;
-		});
-		if (Entry == nullptr)
-		{
-			Entry = &Entries.AddDefaulted_GetRef();
-			Entry->Message.Severity = Severity;
-			Entry->Message.Message = MoveTemp(Text);
-			Entry->Message.Trait = const_cast<UMassEntityTraitBase*>(Trait);
-		}
-		AddValidationTarget(Entry->Targets, Target);
-	}
-
 	EMassConfigValidationSeverity ToValidationSeverity(const EMassConfigValidationSeverity DefaultSeverity, const EMassDebugMessageSeverity SeverityOverride)
 	{
 		switch (SeverityOverride)
@@ -230,41 +169,29 @@ namespace UE::Mass::Toolset::Private
 	}
 
 	/**
-	 * Collects the errors and warnings the Mass log categories receive during FMassEntityConfig::ValidateEntityTemplate, each
-	 * attributed to the target build it was logged in. The build logs each missing element, ignored trait, overridden trait
-	 * and shared fragment conflict as well as reporting it as a debug event, so those lines are left to the event handling.
+	 * Collects the errors and warnings the Mass log categories receive during a template build. The build logs each
+	 * missing element, overridden trait and ignored trait as well as reporting it as a debug event, so those lines are
+	 * left to the event handling.
 	 */
 	class FTemplateBuildLogCapture : public FOutputDevice
 	{
 	public:
-		explicit FTemplateBuildLogCapture(TArray<FTargetedValidationMessage>& InEntries)
-			: Entries(InEntries)
+		explicit FTemplateBuildLogCapture(TArray<FMassConfigValidationMessage>& InMessages)
+			: Messages(InMessages)
 		{
 		}
 
 		struct FOverrideLine
 		{
 			FString Text;
-			/** Where in the entries the line was logged */
-			int32 EntryIndex = 0;
+			/** Where in the messages the line was logged */
+			int32 MessageIndex = 0;
 		};
 
 		/** The override log lines, for keeping those whose override was not reported as an event once the build is done. */
 		TArray<FOverrideLine> TakeOverrideLines()
 		{
 			return MoveTemp(OverrideLines);
-		}
-
-		/** The target of the build in progress; None before the first build and during an unfiltered one. */
-		EProcessorExecutionFlags GetCurrentTarget() const
-		{
-			return CurrentTarget;
-		}
-
-		/** Attributes the lines logged from now on to Target's build. */
-		void SetCurrentTarget(const EProcessorExecutionFlags Target)
-		{
-			CurrentTarget = Target;
 		}
 
 		// Receive each line on the thread that logs it, during the build, rather than later from the primary logging thread.
@@ -276,36 +203,30 @@ namespace UE::Mass::Toolset::Private
 
 		virtual void Serialize(const TCHAR* Text, ELogVerbosity::Type Verbosity, const FName& Category) override
 		{
-			if (!IsInGameThread())
-			{
-				return;
-			}
-
-			FStringView Line(Text);
-
 			// The Mass categories the trait builds log to (LogMass, LogMassSpawner, LogMassRepresentation,
 			// LogMetaHumanMassRepresentation, ...). The MassEntity message log category only mirrors the debug events.
 			static const FName MessageLogCategory(TEXT("MassEntity"));
 			TCHAR CategoryName[NAME_SIZE];
 			Category.GetPlainNameString(CategoryName);
-			if ((Verbosity & ELogVerbosity::VerbosityMask) > ELogVerbosity::Warning
+			if (!IsInGameThread()
+				|| (Verbosity & ELogVerbosity::VerbosityMask) > ELogVerbosity::Warning
 				|| Category == MessageLogCategory
 				|| FCString::Strstr(CategoryName, TEXT("Mass")) == nullptr)
 			{
 				return;
 			}
 
+			const FStringView Line(Text);
 			if (bBuildReportsDebugEvents)
 			{
 				if (Line.Contains(TEXT("trait with another instance")))
 				{
 					// Only the config's own overrides are reported as events; a parent's are only logged
-					OverrideLines.Add({ Text, Entries.Num() });
+					OverrideLines.Add({ Text, Messages.Num() });
 					return;
 				}
 				for (const TCHAR* ReportedAsEvent : { TEXT("Missing required element of type"),
-					TEXT("while this trait instance has already been added."),
-					TEXT("with a different value; keeping the first value") })
+					TEXT("while this or another instance of the trait class has already been added") })
 				{
 					if (Line.Contains(ReportedAsEvent))
 					{
@@ -314,27 +235,15 @@ namespace UE::Mass::Toolset::Private
 				}
 			}
 
-			// the template registry prefixes its lines with the target (FMassEntityTemplateBuildContext::GetTargetLogPrefix),
-			// which the merged entry's own prefix replaces
-			if (CurrentTarget != EProcessorExecutionFlags::None)
-			{
-				const FString TargetPrefix = FString::Printf(TEXT("[%s] "),
-					*UE::Mass::Utils::GetExecutionTargetDisplayName(CurrentTarget).ToString());
-				if (Line.StartsWith(TargetPrefix))
-				{
-					Line.RightChopInline(TargetPrefix.Len());
-				}
-			}
-
-			const EMassConfigValidationSeverity Severity = (Verbosity & ELogVerbosity::VerbosityMask) <= ELogVerbosity::Error
+			FMassConfigValidationMessage& Message = Messages.AddDefaulted_GetRef();
+			Message.Severity = (Verbosity & ELogVerbosity::VerbosityMask) <= ELogVerbosity::Error
 				? EMassConfigValidationSeverity::Error
 				: EMassConfigValidationSeverity::Warning;
-			AddTargetedMessage(Entries, Severity, FString(Line), /*Trait=*/nullptr, CurrentTarget);
+			Message.Message = Text;
 		}
 
 	private:
-		TArray<FTargetedValidationMessage>& Entries;
-		EProcessorExecutionFlags CurrentTarget = EProcessorExecutionFlags::None;
+		TArray<FMassConfigValidationMessage>& Messages;
 		TArray<FOverrideLine> OverrideLines;
 	};
 
@@ -493,34 +402,12 @@ TArray<FString> UMassEntityConfigTools::ValidateConfig(UObject* Config)
 	// the entity-config editor's message log consumes. Subscribing for the duration of the build lets
 	// us return structured problems, including trait-specific ValidateTemplate failures that never
 	// reach the text log. The events fire synchronously on this (game) thread during the build.
-	//
-	// Validation builds the template once per execution target (Mass Gameplay settings). A problem is reported once,
-	// prefixed with every target it appeared for, e.g. "[Dedicated Server, Client] X: missing required element Y".
-	struct FCollectedProblem
-	{
-		FString Message;
-		FValidationTargets Targets;
-	};
-	TArray<FCollectedProblem> Collected;
-	// records Message once and adds TargetFlags to its target list
-	auto AddProblem = [&Collected](const EProcessorExecutionFlags TargetFlags, FString&& Message)
-	{
-		FCollectedProblem* Existing = Collected.FindByPredicate([&Message](const FCollectedProblem& Problem)
-			{
-				return Problem.Message == Message;
-			});
-		if (Existing == nullptr)
-		{
-			Existing = &Collected.Add_GetRef({MoveTemp(Message)});
-		}
-		AddValidationTarget(Existing->Targets, TargetFlags);
-	};
 	FDelegateHandle EventHandle = FMassDebugger::OnDebugEvent.AddLambda(
-		[&AddProblem](const FName, FConstStructView Payload, EMassDebugMessageSeverity)
+		[&Problems](const FName EventName, FConstStructView Payload, EMassDebugMessageSeverity)
 		{
 			// OnDebugEvent is a thread-safe multicast point. Our build runs synchronously on the game
 			// thread, so ignore any unrelated off-thread broadcast - that keeps the by-reference capture
-			// of AddProblem, and through it Collected, single-threaded and race-free.
+			// of Problems single-threaded and race-free.
 			if (!IsInGameThread())
 			{
 				return;
@@ -528,36 +415,27 @@ TArray<FString> UMassEntityConfigTools::ValidateConfig(UObject* Config)
 
 			if (const FMassMissingTraitMessage* Missing = Payload.GetPtr<const FMassMissingTraitMessage>())
 			{
-				AddProblem(Missing->TargetFlags, DescribeMissingElement(*Missing));
+				Problems.Add(DescribeMissingElement(*Missing));
 			}
 			else if (const FMassDuplicateElementsMessage* Duplicate = Payload.GetPtr<const FMassDuplicateElementsMessage>())
 			{
-				AddProblem(Duplicate->TargetFlags, FString::Printf(TEXT("%s: element %s already added by %s")
-					, *GetNameSafe(Duplicate->DuplicatingTrait), *GetNameSafe(Duplicate->Element)
-					, *GetNameSafe(Duplicate->OriginalTrait)));
+				Problems.Add(FString::Printf(TEXT("%s: element %s already added by %s"),
+					*GetNameSafe(Duplicate->DuplicatingTrait), *GetNameSafe(Duplicate->Element),
+					*GetNameSafe(Duplicate->OriginalTrait)));
 			}
-			else if (const FMassConflictingSharedFragmentMessage* Conflict = Payload.GetPtr<const FMassConflictingSharedFragmentMessage>())
+			else if (const FMassGenericDebugEvent* Generic = Payload.GetPtr<const FMassGenericDebugEvent>())
 			{
-				AddProblem(Conflict->TargetFlags, DescribeConflictingSharedFragment(*Conflict));
-			}
-			else if (const FMassTraitValidationFailedMessage* Failed = Payload.GetPtr<const FMassTraitValidationFailedMessage>())
-			{
-				AddProblem(Failed->TargetFlags, FString::Printf(TEXT("%s: trait-specific validation failed")
-					, *GetNameSafe(Failed->Context)));
+				if (EventName == UE::Mass::Debug::TraitFailedValidation)
+				{
+					Problems.Add(FString::Printf(TEXT("%s: trait-specific validation failed"),
+						*GetNameSafe(Generic->Context)));
+				}
 			}
 		});
 	ON_SCOPE_EXIT { FMassDebugger::OnDebugEvent.Remove(EventHandle); };
-
-	const bool bValid = EntityConfig->ValidateEntityTemplate(*EditorWorld);
-
-	Problems.Reserve(Collected.Num());
-	for (const FCollectedProblem& Problem : Collected)
-	{
-		Problems.Add(PrefixWithValidationTargets(Problem.Targets, Problem.Message));
-	}
-#else
-	const bool bValid = EntityConfig->ValidateEntityTemplate(*EditorWorld);
 #endif // WITH_MASSENTITY_DEBUG && WITH_EDITORONLY_DATA
+
+	const bool bValid = EntityConfig->ValidateEntityTemplate(*EditorWorld);
 
 	// bValid is authoritative. If the build failed but emitted no structured detail (e.g. the debug
 	// channel is compiled out), fall back to a generic message rather than reporting a clean result.
@@ -644,88 +522,74 @@ TArray<FMassConfigValidationMessage> UMassEntityConfigTools::GetConfigValidation
 		return Messages;
 	}
 
-	TArray<FTargetedValidationMessage> Entries;
-	FTemplateBuildLogCapture LogCapture(Entries);
-
 #if WITH_MASSENTITY_DEBUG && WITH_EDITORONLY_DATA
 	// The same events, with the same default severities, as the entity config editor's message log (UMassTraitRepository::OnDebugEvent)
 	FDelegateHandle EventHandle = FMassDebugger::OnDebugEvent.AddLambda(
-		[&Entries, &LogCapture](const FName EventName, FConstStructView Payload, const EMassDebugMessageSeverity SeverityOverride)
+		[&Messages](const FName EventName, FConstStructView Payload, const EMassDebugMessageSeverity SeverityOverride)
 		{
 			if (!IsInGameThread())
 			{
 				return;
 			}
 
-			auto AddMessage = [&Entries, SeverityOverride](const EMassConfigValidationSeverity DefaultSeverity, FString&& Text,
-				const UMassEntityTraitBase* Trait, const EProcessorExecutionFlags Target)
+			auto AddMessage = [&Messages, SeverityOverride](const EMassConfigValidationSeverity DefaultSeverity, FString&& Text, const UMassEntityTraitBase* Trait)
 			{
-				AddTargetedMessage(Entries, ToValidationSeverity(DefaultSeverity, SeverityOverride), MoveTemp(Text), Trait, Target);
+				FMassConfigValidationMessage& Message = Messages.AddDefaulted_GetRef();
+				Message.Severity = ToValidationSeverity(DefaultSeverity, SeverityOverride);
+				Message.Message = MoveTemp(Text);
+				Message.Trait = const_cast<UMassEntityTraitBase*>(Trait);
 			};
 
 			if (const FMassMissingTraitMessage* Missing = Payload.GetPtr<const FMassMissingTraitMessage>())
 			{
-				AddMessage(EMassConfigValidationSeverity::Error, DescribeMissingElement(*Missing), Missing->RequestingTrait, Missing->TargetFlags);
+				AddMessage(EMassConfigValidationSeverity::Error, DescribeMissingElement(*Missing), Missing->RequestingTrait);
 			}
 			else if (const FMassDuplicateElementsMessage* Duplicate = Payload.GetPtr<const FMassDuplicateElementsMessage>())
 			{
 				AddMessage(EMassConfigValidationSeverity::Warning, FString::Printf(TEXT("%s: element %s already added by %s"),
 					*GetNameSafe(Duplicate->DuplicatingTrait), *GetNameSafe(Duplicate->Element), *GetNameSafe(Duplicate->OriginalTrait)),
-					Duplicate->DuplicatingTrait, Duplicate->TargetFlags);
-			}
-			else if (const FMassConflictingSharedFragmentMessage* Conflict = Payload.GetPtr<const FMassConflictingSharedFragmentMessage>())
-			{
-				AddMessage(EMassConfigValidationSeverity::Error, DescribeConflictingSharedFragment(*Conflict), Conflict->ConflictingTrait,
-					Conflict->TargetFlags);
+					Duplicate->DuplicatingTrait);
 			}
 			else if (const FMassGenericDebugEvent* Generic = Payload.GetPtr<const FMassGenericDebugEvent>())
 			{
 				const UMassEntityTraitBase* Trait = Cast<const UMassEntityTraitBase>(Generic->Context);
 				if (EventName == UE::Mass::Debug::TraitFailedValidation)
 				{
-					const FMassTraitValidationFailedMessage* Failed = Payload.GetPtr<const FMassTraitValidationFailedMessage>();
 					AddMessage(EMassConfigValidationSeverity::Error,
-						FString::Printf(TEXT("%s: trait-specific validation failed"), *GetNameSafe(Generic->Context)), Trait,
-						Failed ? Failed->TargetFlags : LogCapture.GetCurrentTarget());
+						FString::Printf(TEXT("%s: trait-specific validation failed"), *GetNameSafe(Generic->Context)), Trait);
 				}
 				else if (EventName == UE::Mass::Debug::TraitIgnored)
 				{
 					AddMessage(EMassConfigValidationSeverity::Warning,
-						FString::Printf(TEXT("%s: trait was ignored. Check if it's not a duplicate."), *GetNameSafe(Generic->Context)), Trait,
-						LogCapture.GetCurrentTarget());
+						FString::Printf(TEXT("%s: trait was ignored. Check if it's not a duplicate."), *GetNameSafe(Generic->Context)), Trait);
 				}
 				else if (EventName == UE::Mass::Debug::TraitOverridden)
 				{
-					// overrides belong to the config: ValidateEntityTemplate reports them once, after the last target's build
 					AddMessage(EMassConfigValidationSeverity::Info,
-						FString::Printf(TEXT("%s: trait was overridden by another instance. Make sure that's intended."),
-							*GetNameSafe(Generic->Context)),
-						Trait, EProcessorExecutionFlags::None);
+						FString::Printf(TEXT("%s: trait was overridden by another instance. Make sure that's intended."), *GetNameSafe(Generic->Context)), Trait);
 				}
 			}
 		});
 	ON_SCOPE_EXIT { FMassDebugger::OnDebugEvent.Remove(EventHandle); };
 #endif // WITH_MASSENTITY_DEBUG && WITH_EDITORONLY_DATA
 
+	FTemplateBuildLogCapture LogCapture(Messages);
 	GLog->AddOutputDevice(&LogCapture);
-	const bool bValid = EntityConfig->ValidateEntityTemplate(*EditorWorld,
-		[&LogCapture](const EProcessorExecutionFlags TargetFlags) { LogCapture.SetCurrentTarget(TargetFlags); });
+	const bool bValid = EntityConfig->ValidateEntityTemplate(*EditorWorld);
 	GLog->RemoveOutputDevice(&LogCapture);
 
 	// Each override event accounts for one log line at most. The lines left were logged without an event (a parent
 	// config's own overrides) and go back where they were logged, last first so the earlier indices stay valid.
 	TArray<FTemplateBuildLogCapture::FOverrideLine> OverrideLines = LogCapture.TakeOverrideLines();
 	TArray<bool> EventMatched;
-	EventMatched.Init(false, Entries.Num());
+	EventMatched.Init(false, Messages.Num());
 	TArray<int32> UnreportedLines;
 	for (int32 LineIndex = 0; LineIndex < OverrideLines.Num(); ++LineIndex)
 	{
-		const int32 EventIndex = Entries.IndexOfByPredicate(
-			[&OverrideLines, LineIndex, &EventMatched, &Entries](const FTargetedValidationMessage& Entry)
+		const int32 EventIndex = Messages.IndexOfByPredicate([&OverrideLines, LineIndex, &EventMatched, &Messages](const FMassConfigValidationMessage& Message)
 		{
 			// FMassEntityConfig::GetCombinedTraitsInternal logs "<config owner>: Overriding <trait> trait with another instance"
-			const FMassConfigValidationMessage& Message = Entry.Message;
-			const int32 Index = static_cast<int32>(&Entry - Entries.GetData());
+			const int32 Index = static_cast<int32>(&Message - Messages.GetData());
 			return !EventMatched[Index] && Message.Trait && Message.Message.Contains(TEXT("overridden by another instance"))
 				&& OverrideLines[LineIndex].Text.Contains(FString::Printf(TEXT("%s: Overriding %s trait with another instance"),
 					*GetNameSafe(Message.Trait->GetOuter()), *Message.Trait->GetName()));
@@ -742,17 +606,10 @@ TArray<FMassConfigValidationMessage> UMassEntityConfigTools::GetConfigValidation
 	for (int32 Index = UnreportedLines.Num() - 1; Index >= 0; --Index)
 	{
 		FTemplateBuildLogCapture::FOverrideLine& Line = OverrideLines[UnreportedLines[Index]];
-		FTargetedValidationMessage Entry;
-		Entry.Message.Severity = EMassConfigValidationSeverity::Info;
-		Entry.Message.Message = MoveTemp(Line.Text);
-		Entries.Insert(MoveTemp(Entry), FMath::Min(Line.EntryIndex, Entries.Num()));
-	}
-
-	Messages.Reserve(Entries.Num() + 1);
-	for (FTargetedValidationMessage& Entry : Entries)
-	{
-		Entry.Message.Message = PrefixWithValidationTargets(Entry.Targets, Entry.Message.Message);
-		Messages.Add(MoveTemp(Entry.Message));
+		FMassConfigValidationMessage Message;
+		Message.Severity = EMassConfigValidationSeverity::Info;
+		Message.Message = MoveTemp(Line.Text);
+		Messages.Insert(MoveTemp(Message), FMath::Min(Line.MessageIndex, Messages.Num()));
 	}
 
 	const bool bHasError = Messages.ContainsByPredicate([](const FMassConfigValidationMessage& Message)
