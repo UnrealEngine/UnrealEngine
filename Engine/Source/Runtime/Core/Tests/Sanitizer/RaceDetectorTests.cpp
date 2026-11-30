@@ -68,18 +68,22 @@ namespace UE { namespace TasksTests
 	class FRaceCollectorBase {
 	public:
 	
+		// The race callback can still be adding to Races while a test reads them, so every access takes the lock.
 		bool IsEmpty()
 		{
+			UE::TUniqueLock Lock(RaceLock);
 			return Races.IsEmpty();
 		}
 
 		void Reset()
 		{
+			UE::TUniqueLock Lock(RaceLock);
 			Races.Reset();
 		}
 
 		bool Contains(void* RaceAddress)
 		{
+			UE::TUniqueLock Lock(RaceLock);
 			for (auto& Race : Races)
 			{
 				if (Race.Address == RaceAddress)
@@ -93,6 +97,7 @@ namespace UE { namespace TasksTests
 		bool Contains(void* RaceAddress, const FString& FirstTaskName, const FString& SecondTaskName)
 		{
 			FDataRace Check{ RaceAddress, FirstTaskName, SecondTaskName };
+			UE::TUniqueLock Lock(RaceLock);
 			for (auto& Race : Races)
 			{
 				if (Race == Check)
@@ -104,6 +109,7 @@ namespace UE { namespace TasksTests
 		uint32 NumRacesForAddress(void* RaceAddress)
 		{
 			uint32 Num = 0;
+			UE::TUniqueLock Lock(RaceLock);
 			for (auto& Race : Races)
 			{
 				if (Race.Address == RaceAddress)
