@@ -77,6 +77,10 @@ void FDebugCameraManager::EnableDebugCamera(APlayerController* PlayerController)
 			// set up new controller
 			DebugCameraController->OnActivate(PlayerController);
 
+			// The original controller keeps ticking its input after the switch, but it gets no more key events.
+			// Release its held keys now, while it still has its player, so they do not stay held.
+			PlayerController->FlushPressedKeys();
+
 			// then switch to it
 			PlayerController->Player->SwitchController(DebugCameraController);
 		}
@@ -93,6 +97,9 @@ void FDebugCameraManager::DisableDebugCamera(APlayerController* PlayerController
 			TObjectPtr<ADebugCameraController> DebugCameraController = DebugCameraControllerStatus->DebugCameraController;
 			if (DebugCameraController != nullptr && DebugCameraController->OriginalPlayer != nullptr)
 			{
+				// Release the debug camera controller's held keys before it loses its player.
+				DebugCameraController->FlushPressedKeys();
+
 				DebugCameraController->OriginalPlayer->SwitchController(DebugCameraController->OriginalControllerRef);
 				DebugCameraController->OnDeactivate(DebugCameraController->OriginalControllerRef);
 				DebugCameraController->Player = nullptr;
