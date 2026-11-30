@@ -981,10 +981,21 @@ private:
 	{
 		//TRACE_CPUPROFILER_EVENT_SCOPE(ProcessCompletedRequests);
 
-		FReadScopeLock _(BackendsLock);
-		for (const FBackendAndPriority& Backend : Backends)
+		// Completion callbacks can issue requests, which locks BackendsLock, and it does not support recursive locking.
+		TArray<FIoRequestImpl*, TInlineAllocator<8>> CompletedRequestLists;
 		{
-			FIoRequestImpl* CompletedRequestsHead = Backend.Value->GetCompletedIoRequests();
+			FReadScopeLock _(BackendsLock);
+			for (const FBackendAndPriority& Backend : Backends)
+			{
+				if (FIoRequestImpl* CompletedRequestsHead = Backend.Value->GetCompletedIoRequests())
+				{
+					CompletedRequestLists.Add(CompletedRequestsHead);
+				}
+			}
+		}
+
+		for (FIoRequestImpl* CompletedRequestsHead : CompletedRequestLists)
+		{
 			while (CompletedRequestsHead)
 			{
 				FIoRequestImpl* NextRequest = CompletedRequestsHead->NextRequest;
@@ -1139,25 +1150,27 @@ private:
 			if (BatchCount > 0)
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(ResolveRequest);
-				FReadScopeLock _(BackendsLock);
-
 				FIoRequestList Unresolved;
-				for (const FBackendAndPriority& Backend : Backends)
 				{
-					for (FIoRequestImpl& Request : Batch)
+					FReadScopeLock _(BackendsLock);
+					for (const FBackendAndPriority& Backend : Backends)
 					{
-						Request.Backend = &Backend.Value.Get();
-					}
-					Backend.Value->ResolveIoRequests(MoveTemp(Batch), Unresolved);
-					Batch = MoveTemp(Unresolved);
-					if (Batch.IsEmpty())
-					{
-						break;
+						for (FIoRequestImpl& Request : Batch)
+						{
+							Request.Backend = &Backend.Value.Get();
+						}
+						Backend.Value->ResolveIoRequests(MoveTemp(Batch), Unresolved);
+						Batch = MoveTemp(Unresolved);
+						if (Batch.IsEmpty())
+						{
+							break;
+						}
 					}
 				}
 
 				Unresolved = MoveTemp(Batch);
 
+				// Completion callbacks can issue requests, which locks BackendsLock, and it does not support recursive locking.
 				int32 UnresolvedCount = 0;
 				while (FIoRequestImpl* Request = Unresolved.PopHead())
 				{
