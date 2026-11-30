@@ -12,6 +12,7 @@
 #include "RayTracingShaderBindingLayout.h"
 #include "RayTracingTypes.h"
 #include "RHIDefinitions.h"
+#include "RHIGlobals.h"
 #include "SceneDefinitions.h"
 #include "ScenePrivate.h"
 #include "SceneUniformBuffer.h"
@@ -83,6 +84,8 @@ class FRayTracingBuildDecalGridCS : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FRayTracingBuildDecalGridCS)
 	SHADER_USE_PARAMETER_STRUCT(FRayTracingBuildDecalGridCS, FGlobalShader)
 
+	static constexpr int32 ThreadGroupSize = 8;
+
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		return PathTracing::ShouldCompilePathTracingShadersForProject(Parameters.Platform);
@@ -92,9 +95,9 @@ class FRayTracingBuildDecalGridCS : public FGlobalShader
 	{
 		OutEnvironment.CompilerFlags.Add(CFLAG_WarningsAsErrors);
 		OutEnvironment.CompilerFlags.Add(CFLAG_AllowTypedUAVLoads);
-		OutEnvironment.SetDefine(TEXT("THREADGROUPSIZE_X"), 4);
-		OutEnvironment.SetDefine(TEXT("THREADGROUPSIZE_Y"), 4);
-		OutEnvironment.SetDefine(TEXT("THREADGROUPSIZE_Z"), 4);
+		OutEnvironment.SetDefine(TEXT("THREADGROUPSIZE_X"), ThreadGroupSize);
+		OutEnvironment.SetDefine(TEXT("THREADGROUPSIZE_Y"), ThreadGroupSize);
+		OutEnvironment.SetDefine(TEXT("THREADGROUPSIZE_Z"), ThreadGroupSize);
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -435,11 +438,17 @@ static void CreateDecalGridResources(FRDGBuilder& GraphBuilder, uint32 NumDecals
 	// if we have some decals -- build a decal grid
 	if (NumDecals > 0)
 	{
-		const uint32 Resolution = FMath::DivideAndRoundUp(FMath::Clamp(CVarDecalGridResolution.GetValueOnRenderThread(), 1, 64), 4) * 4; // require multiple of 4
-		const uint32 MaxCount = FMath::Clamp(CVarDecalGridMaxCount.GetValueOnRenderThread(), 1, FMath::Min((int32)NumDecals, RAY_TRACING_DECAL_COUNT_MAXIMUM));
+		// A multiple of the thread group size, so that no thread group spans two clipmaps.
+		const uint32 Resolution = FMath::DivideAndRoundUp(FMath::Clamp(CVarDecalGridResolution.GetValueOnRenderThread(), 1, 64), FRayTracingBuildDecalGridCS::ThreadGroupSize) * FRayTracingBuildDecalGridCS::ThreadGroupSize;
+		const uint32 NumClipmaps = FMath::Clamp(CVarDecalGridNumClipmaps.GetValueOnRenderThread(), 1, 32);
+		// The grid data holds MaxCount decal indices per cell. Keep it within the typed buffer element limit of the platform.
+		const uint64 NumCells = uint64(Resolution) * Resolution * Resolution * NumClipmaps;
+		const uint64 MaxCountForTypedBuffer = FMath::Max<uint64>(GRHIGlobals.MaxViewDimensionForTypedBuffer / NumCells, 1);
+		const int32 RequestedMaxCount = FMath::Clamp(CVarDecalGridMaxCount.GetValueOnRenderThread(), 1, FMath::Min((int32)NumDecals, RAY_TRACING_DECAL_COUNT_MAXIMUM));
+		const uint32 MaxCount = (uint32)FMath::Min<uint64>(RequestedMaxCount, MaxCountForTypedBuffer);
 		OutParameters.GridResolution = Resolution;
 		OutParameters.GridMaxCount = MaxCount;
-		OutParameters.GridNumClipmaps = FMath::Clamp(CVarDecalGridNumClipmaps.GetValueOnRenderThread(), 1, 32);
+		OutParameters.GridNumClipmaps = NumClipmaps;
 		OutParameters.GridExtents = FMath::Clamp(CVarDecalGridExtents.GetValueOnRenderThread(), 16.0f, 16384.0f);
 		
 		FRDGTextureDesc DecalGridDesc = FRDGTextureDesc::Create3D(
@@ -745,7 +754,7 @@ static bool AddRayTracingDecalPasses(FRDGBuilder& GraphBuilder, FViewInfo const&
 			RDG_EVENT_NAME("Decal Grid Create (%u decals) (%dx%dx%d)", NumDecals, GridSize.X, GridSize.Y, GridSize.Z),
 			ComputeShader,
 			PassParameters,
-			FComputeShaderUtils::GetGroupCount(GridSize, FIntVector(4, 4, 4)));
+			FComputeShaderUtils::GetGroupCount(GridSize, FIntVector(FRayTracingBuildDecalGridCS::ThreadGroupSize)));
 	}
 
 	return true;

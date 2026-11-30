@@ -1,5 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+/*=============================================================================
+	RayTracingBuildDecalGrid.usf: Fills the path tracer decal grid.
+
+	One thread per grid cell, one thread group per block of cells. The group first culls the decal list against the
+	bounds of its block into a shared bit mask, then every cell tests only the decals left in the mask. Most blocks
+	hold few decals, so this replaces a walk of the whole decal list per cell by one walk per block.
+	The grid resolution is a multiple of the thread group size, so a block never spans two clipmaps.
+=============================================================================*/
+
 #include "../Common.ush"
 #include "/Engine/Shared/RayTracingDefinitions.h"
 #include "/Engine/Shared/RayTracingTypes.h"
@@ -15,22 +24,128 @@ float DecalGridExtents;
 RWTexture3D<uint> RWDecalGrid;
 RWBuffer<uint> RWDecalGridData;
 
-[numthreads(THREADGROUPSIZE_X, THREADGROUPSIZE_Y, THREADGROUPSIZE_Z)]
-void BuildDecalGridCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+#define THREADGROUP_NUM_THREADS (THREADGROUPSIZE_X * THREADGROUPSIZE_Y * THREADGROUPSIZE_Z)
+
+// Decals of the block mask, one bit each. Decals past the mask are tested by every cell.
+#define MAX_MASK_WORDS 2048
+#define MAX_MASK_DECALS (MAX_MASK_WORDS * 32)
+#define MAX_SUMMARY_WORDS (MAX_MASK_WORDS / 32)
+
+// Every thread owns one chunk of mask words, so the mask is written without atomics.
+groupshared uint GroupDecalMask[MAX_MASK_WORDS];
+// One bit per mask word that has a decal, so cells skip the empty words. One thread writes each summary word.
+groupshared uint GroupMaskSummary[MAX_SUMMARY_WORDS];
+
+#if THREADGROUP_NUM_THREADS < MAX_SUMMARY_WORDS
+#error The thread group has fewer threads than summary words
+#endif
+
+/** Appends the decal to the cell when it touches the cell bounds. Returns the new number of decals in the cell. */
+uint TestAndAppendDecal(uint DecalIndex, float3 Lo, float3 Hi, uint Offset, uint NumVisible)
 {
-	if (any(DispatchThreadId.xy >= DecalGridResolution))
+	const float3 BoundMin = SceneDecals[DecalIndex].TranslatedBoundMin;
+	const float3 BoundMax = SceneDecals[DecalIndex].TranslatedBoundMax;
+	if (any(Hi < BoundMin) || any(Lo > BoundMax))
 	{
-		return;
+		return NumVisible;
 	}
+
+	// Transform the corners of the voxel into decal space so we can cull the "other way" as well and account for rotated decals
+	const float4x4 TranslatedWorldToDecal = SceneDecals[DecalIndex].TranslatedWorldToDecal;
+	float3 DecalPos000 = mul(float4(Lo.x, Lo.y, Lo.z, 1), TranslatedWorldToDecal).xyz;
+	float3 DecalPos001 = mul(float4(Lo.x, Lo.y, Hi.z, 1), TranslatedWorldToDecal).xyz;
+	float3 DecalPos010 = mul(float4(Lo.x, Hi.y, Lo.z, 1), TranslatedWorldToDecal).xyz;
+	float3 DecalPos011 = mul(float4(Lo.x, Hi.y, Hi.z, 1), TranslatedWorldToDecal).xyz;
+	float3 DecalPos100 = mul(float4(Hi.x, Lo.y, Lo.z, 1), TranslatedWorldToDecal).xyz;
+	float3 DecalPos101 = mul(float4(Hi.x, Lo.y, Hi.z, 1), TranslatedWorldToDecal).xyz;
+	float3 DecalPos110 = mul(float4(Hi.x, Hi.y, Lo.z, 1), TranslatedWorldToDecal).xyz;
+	float3 DecalPos111 = mul(float4(Hi.x, Hi.y, Hi.z, 1), TranslatedWorldToDecal).xyz;
+
+	float3 DecalLo = min(min(min(DecalPos000, DecalPos001), min(DecalPos010, DecalPos011)), min(min(DecalPos100, DecalPos101), min(DecalPos110, DecalPos111)));
+	float3 DecalHi = max(max(max(DecalPos000, DecalPos001), max(DecalPos010, DecalPos011)), max(max(DecalPos100, DecalPos101), max(DecalPos110, DecalPos111)));
+
+	if (any(DecalHi < -1) || any(DecalLo > 1))
+	{
+		return NumVisible;
+	}
+
+	// Index into the path tracer decal list (decal sort order), RayTracingDecals.Calls has its callable slot and instance.
+	RWDecalGridData[Offset + NumVisible] = DecalIndex;
+	return NumVisible + 1;
+}
+
+[numthreads(THREADGROUPSIZE_X, THREADGROUPSIZE_Y, THREADGROUPSIZE_Z)]
+void BuildDecalGridCS(uint3 DispatchThreadId : SV_DispatchThreadID, uint3 GroupThreadId : SV_GroupThreadID, uint GroupIndex : SV_GroupIndex)
+{
 	const uint ClipmapIndex = DispatchThreadId.z / DecalGridResolution;
-	if (ClipmapIndex >= DecalGridNumClipmaps)
-	{
-		return;
-	}
+	const bool bValidCell = all(DispatchThreadId.xy < DecalGridResolution) && ClipmapIndex < DecalGridNumClipmaps;
+
 	// figure out dimension of the 3d grid and the current ID to be filled
 	const uint3 CellCoord = uint3(DispatchThreadId.xy, DispatchThreadId.z - ClipmapIndex * DecalGridResolution);
+	const uint3 GroupSize = uint3(THREADGROUPSIZE_X, THREADGROUPSIZE_Y, THREADGROUPSIZE_Z);
+	const uint3 GroupCellMin = CellCoord - GroupThreadId;
+	const uint3 GroupCellMax = GroupCellMin + GroupSize;
 
 	const float ClipmapExtent = DecalGridExtents * float(1u << ClipmapIndex);
+
+	// Cells covered by the clipmap below hold no decals (level 0 has no clipmap below).
+	const int ClipLo = DecalGridResolution / 4;
+	const int ClipHi = 3 * DecalGridResolution / 4;
+	const bool bGroupHasCells = ClipmapIndex < DecalGridNumClipmaps && (ClipmapIndex == 0 || any(int3(GroupCellMin) < ClipLo) || any(int3(GroupCellMax) > ClipHi));
+
+	const uint NumMaskDecals = min(SceneDecalCount, MAX_MASK_DECALS);
+	const uint NumMaskWords = (NumMaskDecals + 31u) / 32u;
+	const uint NumChunkWords = (NumMaskWords + THREADGROUP_NUM_THREADS - 1u) / THREADGROUP_NUM_THREADS;
+	const uint NumSummaryWords = (NumMaskWords + 31u) / 32u;
+
+	// The decals touching the bounds of the block. The same bounds test as the cells, on bounds that contain every cell
+	// of the block, so no decal of a cell is lost.
+	if (bGroupHasCells)
+	{
+		const float3 GroupLo = lerp(-ClipmapExtent, ClipmapExtent, (GroupCellMin + 0.0) / DecalGridResolution);
+		const float3 GroupHi = lerp(-ClipmapExtent, ClipmapExtent, (GroupCellMax + 0.0) / DecalGridResolution);
+
+		const uint FirstWord = GroupIndex * NumChunkWords;
+		const uint EndWord = min(FirstWord + NumChunkWords, NumMaskWords);
+		for (uint WordIndex = FirstWord; WordIndex < EndWord; ++WordIndex)
+		{
+			uint Word = 0;
+			const uint FirstDecal = WordIndex * 32u;
+			const uint EndDecal = min(FirstDecal + 32u, NumMaskDecals);
+			for (uint DecalIndex = FirstDecal; DecalIndex < EndDecal; ++DecalIndex)
+			{
+				const float3 BoundMin = SceneDecals[DecalIndex].TranslatedBoundMin;
+				const float3 BoundMax = SceneDecals[DecalIndex].TranslatedBoundMax;
+				if (!(any(GroupHi < BoundMin) || any(GroupLo > BoundMax)))
+				{
+					Word |= 1u << (DecalIndex - FirstDecal);
+				}
+			}
+			GroupDecalMask[WordIndex] = Word;
+		}
+	}
+
+	GroupMemoryBarrierWithGroupSync();
+
+	if (bGroupHasCells && GroupIndex < NumSummaryWords)
+	{
+		uint Summary = 0;
+		const uint FirstWord = GroupIndex * 32u;
+		const uint EndWord = min(FirstWord + 32u, NumMaskWords);
+		for (uint WordIndex = FirstWord; WordIndex < EndWord; ++WordIndex)
+		{
+			Summary |= (GroupDecalMask[WordIndex] != 0 ? 1u : 0u) << (WordIndex - FirstWord);
+		}
+		GroupMaskSummary[GroupIndex] = Summary;
+	}
+
+	GroupMemoryBarrierWithGroupSync();
+
+	if (!bValidCell)
+	{
+		return;
+	}
+
 	// get bounding box of current voxel
 	const float3 Lo = lerp(-ClipmapExtent, ClipmapExtent, (CellCoord + 0.0) / DecalGridResolution);
 	const float3 Hi = lerp(-ClipmapExtent, ClipmapExtent, (CellCoord + 1.0) / DecalGridResolution);
@@ -40,48 +155,30 @@ void BuildDecalGridCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	uint NumVisible = 0;
 
 	// check if the current cell is covered by the clipmap above it (or we are on level 0)
-	int ClipLo = DecalGridResolution / 4;
-	int ClipHi = 3 * DecalGridResolution / 4;
-	if (ClipmapIndex == 0 || any(CellCoord < ClipLo) || any(CellCoord >= ClipHi))
+	if (ClipmapIndex == 0 || any(int3(CellCoord) < ClipLo) || any(int3(CellCoord) >= ClipHi))
 	{
-
-		for (uint DecalIndex = 0; DecalIndex < SceneDecalCount; DecalIndex++)
+		// Words and bits in ascending order keep the cell in the decal sort order.
+		// TODO: handle overflow better?
+		for (uint SummaryIndex = 0; SummaryIndex < NumSummaryWords && NumVisible < DecalGridMaxCount; ++SummaryIndex)
 		{
-			FRayTracingDecal Decal = SceneDecals[DecalIndex];
-
-			if (any(Hi < Decal.TranslatedBoundMin) || any(Lo > Decal.TranslatedBoundMax))
+			uint Summary = GroupMaskSummary[SummaryIndex];
+			while (Summary != 0 && NumVisible < DecalGridMaxCount)
 			{
-				continue;
+				const uint WordIndex = SummaryIndex * 32u + firstbitlow(Summary);
+				Summary &= Summary - 1u;
+				uint Word = GroupDecalMask[WordIndex];
+				while (Word != 0 && NumVisible < DecalGridMaxCount)
+				{
+					const uint Bit = firstbitlow(Word);
+					Word &= Word - 1u;
+					NumVisible = TestAndAppendDecal(WordIndex * 32u + Bit, Lo, Hi, Offset, NumVisible);
+				}
 			}
+		}
 
-#if 1
-			// Transform the corners of the voxel into decal space so we can cull the "other way" as well and account for rotated decals
-			float3 DecalPos000 = mul(float4(Lo.x, Lo.y, Lo.z, 1), Decal.TranslatedWorldToDecal).xyz;
-			float3 DecalPos001 = mul(float4(Lo.x, Lo.y, Hi.z, 1), Decal.TranslatedWorldToDecal).xyz;
-			float3 DecalPos010 = mul(float4(Lo.x, Hi.y, Lo.z, 1), Decal.TranslatedWorldToDecal).xyz;
-			float3 DecalPos011 = mul(float4(Lo.x, Hi.y, Hi.z, 1), Decal.TranslatedWorldToDecal).xyz;
-			float3 DecalPos100 = mul(float4(Hi.x, Lo.y, Lo.z, 1), Decal.TranslatedWorldToDecal).xyz;
-			float3 DecalPos101 = mul(float4(Hi.x, Lo.y, Hi.z, 1), Decal.TranslatedWorldToDecal).xyz;
-			float3 DecalPos110 = mul(float4(Hi.x, Hi.y, Lo.z, 1), Decal.TranslatedWorldToDecal).xyz;
-			float3 DecalPos111 = mul(float4(Hi.x, Hi.y, Hi.z, 1), Decal.TranslatedWorldToDecal).xyz;
-
-			float3 DecalLo = min(min(min(DecalPos000, DecalPos001), min(DecalPos010, DecalPos011)), min(min(DecalPos100, DecalPos101), min(DecalPos110, DecalPos111)));
-			float3 DecalHi = max(max(max(DecalPos000, DecalPos001), max(DecalPos010, DecalPos011)), max(max(DecalPos100, DecalPos101), max(DecalPos110, DecalPos111)));
-
-			if (any(DecalHi < -1) || any(DecalLo > 1))
-			{
-				continue;
-			}
-#endif
-
-			// Index into the path tracer decal list (decal sort order), RayTracingDecals.Calls has its callable slot and instance.
-			RWDecalGridData[Offset + NumVisible] = DecalIndex;
-			NumVisible++;
-			// TODO: handle overflow better?
-			if (NumVisible >= DecalGridMaxCount)
-			{
-				break;
-			}
+		for (uint DecalIndex = MAX_MASK_DECALS; DecalIndex < SceneDecalCount && NumVisible < DecalGridMaxCount; ++DecalIndex)
+		{
+			NumVisible = TestAndAppendDecal(DecalIndex, Lo, Hi, Offset, NumVisible);
 		}
 	}
 	RWDecalGrid[DispatchThreadId] = NumVisible;
