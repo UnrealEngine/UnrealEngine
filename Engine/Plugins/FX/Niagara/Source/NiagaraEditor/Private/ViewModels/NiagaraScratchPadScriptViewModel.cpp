@@ -124,6 +124,7 @@ void FNiagaraScratchPadScriptViewModel::Finalize()
 	if (ParameterPaneViewModel.IsValid())
 	{
 		ParameterPaneViewModel->GetOnExternalSelectionChangedDelegate().Remove(ExternalSelectionChangedDelegate);
+		ParameterPaneViewModel->Cleanup();
 		ParameterPaneViewModel.Reset();
 	}
 

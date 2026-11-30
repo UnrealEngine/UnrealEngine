@@ -2673,15 +2673,25 @@ FNiagaraScriptToolkitParameterPanelViewModel::FNiagaraScriptToolkitParameterPane
 	RegisteredHandle = RegisterViewModelWithMap(InScriptViewModel->GetStandaloneScript().Script, this);
 }
 
+FNiagaraScriptToolkitParameterPanelViewModel::~FNiagaraScriptToolkitParameterPanelViewModel()
+{
+	// The map holds raw pointers, so an owner that drops the panel without Cleanup() must not leave an entry behind.
+	UnregisterViewModelWithMap(RegisteredHandle);
+}
+
 void FNiagaraScriptToolkitParameterPanelViewModel::Cleanup()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraScriptToolkitParameterPanelViewModel::Cleanup, NiagaraChannel);
 
 	UnregisterViewModelWithMap(RegisteredHandle);
+	RegisteredHandle = Handle();
 
-	UNiagaraGraph* NiagaraGraph = static_cast<UNiagaraGraph*>(ScriptViewModel->GetGraphViewModel()->GetGraph());
 	UE::Niagara::AssetOperations::OnGraphChanged().Remove(OnGraphChangedHandle);
-	NiagaraGraph->OnSubObjectSelectionChanged().Remove(OnSubObjectSelectionHandle);
+
+	if (UNiagaraGraph* NiagaraGraph = ScriptViewModel->GetGraphViewModel()->GetGraph())
+	{
+		NiagaraGraph->OnSubObjectSelectionChanged().Remove(OnSubObjectSelectionHandle);
+	}
 
 	ScriptViewModel->GetOnSubscribedParameterDefinitionsChangedDelegate().RemoveAll(this);
 }

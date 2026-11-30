@@ -471,6 +471,7 @@ class FNiagaraScriptToolkitParameterPanelViewModel : public INiagaraParameterPan
 public:
 	/** Construct a ScriptToolkit Parameter Panel View Model from a Script View Model. */
 	NIAGARAEDITOR_API FNiagaraScriptToolkitParameterPanelViewModel(TSharedPtr<FNiagaraScriptViewModel> InScriptViewModel);
+	NIAGARAEDITOR_API virtual ~FNiagaraScriptToolkitParameterPanelViewModel() override;
 
 	void Init(const FScriptToolkitUIContext& InUIContext);
 
