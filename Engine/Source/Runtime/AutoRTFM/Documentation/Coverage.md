@@ -1,6 +1,6 @@
 # Closed-Function Coverage
 
-Last updated: 2026-11-24
+Last updated: 2026-11-30
 
 A target built with `bAutoRTFMCoverage` records which AutoRTFM-enabled functions
 actually executed in closed (transactional) context. The point is triage rather
@@ -226,7 +226,7 @@ exporting take and marking never does.
 |---|---|
 | `AUTORTFM_COVERAGE_DIR` | Directory to write the coverage files into. Defaults to the working directory, which for an Unreal program is wherever start-up left it rather than where it was launched from. |
 | `AUTORTFM_COVERAGE_FILE` | Name of each image's coverage file within that directory. Defaults to `${TARGET_NAME}/${IMAGE_NAME}.rtfmcovdat`. An absolute path is taken as it stands and the directory above is not used. |
-| `AUTORTFM_COVERAGE_RUN_KIND` | The run kind written into every coverage file's header, `production` for a live or development server and `test` for an automated test. Left empty when unset, or when the value is longer than 31 characters. |
+| `AUTORTFM_COVERAGE_RUN_KIND` | The run kind written into every coverage file's header, such as `production` for a live or development server, `internal` for an internal server or a playtest, and `test` for an automated test. `rtfmcov` reads any run kind of lowercase letters, digits, `-` and `_`, and refuse any other. Left empty when unset, or when the value is longer than 31 characters. |
 | `AUTORTFM_COVERAGE_DISABLE` | Set to anything to skip the exporter entirely. The flags are still present and still marked, and nothing is written. |
 
 They are read once, when the runtime is initialized. Setting the directory or
@@ -357,17 +357,18 @@ The header identifies the image, the build and the run, and carries a handful
 of labels. `LinkerBuildId` identifies the image, because it is the only field
 that distinguishes one link of one image from another, and everything that pairs
 a coverage file with an index or with another coverage file checks it. The build
-version and target identify the build, and `RunKind` says whether the coverage
-came from production or from an automated test. `rtfmcov` merges coverage files
-only when all of these match, so coverage from tests is kept apart from
-production's and the two can be compared. The changelist, build URL and image
+version and target identify the build, and `RunKind` says what kind of run
+produced the coverage, such as production, an internal server or an automated
+test. `rtfmcov` merges coverage files only when all of these match, so the
+coverage of each run kind is kept apart from the others' and they can be
+compared. The changelist, build URL and image
 name are labels, so that a coverage file can be described to a person
 without its build having to be looked up elsewhere. The remaining fields
 describe the layout, and nothing else is carried, because nothing else is used.
 
 Unlike the rest of the header, the run kind is not compiled in. It comes from
 `AUTORTFM_COVERAGE_RUN_KIND` when the process starts, because the same binary can
-run on a live server and in an automated test.
+run on a live server, on an internal server and in an automated test.
 
 Every flag has to be nameable for the report to be worth acting on, since a flag
 that is set records a function that ran. The compiler gives every flag debug info
