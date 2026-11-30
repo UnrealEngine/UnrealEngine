@@ -2448,7 +2448,7 @@ static bool HasCoreRedirectsEntries(FStringView Text)
 	return false;
 }
 
-/** Warns once per file about [CoreRedirects] in a plugin's config files, which moved to the plugin's Config/CoreRedirects.ini. */
+/** Logs once per file about [CoreRedirects] in a plugin's config files, which moved to the plugin's Config/CoreRedirects.ini. */
 static void WarnOnDeprecatedPluginRedirects(const FString& Filename, const FString& Text)
 {
 	const bool bIsPluginConfig = Filename.Contains(TEXT("/Plugins/"), ESearchCase::IgnoreCase) || Filename.Contains(TEXT("\\Plugins\\"), ESearchCase::IgnoreCase);
@@ -2473,7 +2473,7 @@ static void WarnOnDeprecatedPluginRedirects(const FString& Filename, const FStri
 			return;
 		}
 	}
-	UE_LOGF(LogConfig, Warning, "%ls has a deprecated [CoreRedirects] section. Move its redirects to the plugin's Config/CoreRedirects.ini, "
+	UE_LOGF(LogConfig, Display, "%ls has a deprecated [CoreRedirects] section. Move its redirects to the plugin's Config/CoreRedirects.ini, "
 		"or Config/CoreRedirectsEditor.ini for editor-only ones.", *Filename);
 }
 
