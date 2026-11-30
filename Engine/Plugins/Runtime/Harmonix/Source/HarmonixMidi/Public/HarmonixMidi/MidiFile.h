@@ -88,8 +88,6 @@ struct FMidiFileData
 
 	UE_API void ScanTracksForSongLengthChange();
 
-	UE_API bool LengthIsAPerfectSubdivision() const;
-
 	//** BEGIN ISongMapEvaluator Overrides ***********
 	virtual const FSongLengthData& GetSongLengthData() const override { return SongMaps.GetSongLengthData(); }
 	virtual const FTempoMap& GetTempoMap() const override { return SongMaps.GetTempoMap(); }

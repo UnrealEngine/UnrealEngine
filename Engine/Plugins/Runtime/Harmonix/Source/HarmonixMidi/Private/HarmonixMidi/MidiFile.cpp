@@ -1053,10 +1053,5 @@ void FMidiFileData::ScanTracksForSongLengthChange()
 	LengthData.LengthFractionalBars = SongMaps.TickToFractionalBarIncludingCountIn(LengthData.LengthTicks);
 }
 
-bool FMidiFileData::LengthIsAPerfectSubdivision() const
-{
-	return SongMaps.LengthIsAPerfectSubdivision();
-}
-
 
 #undef LOCTEXT_NAMESPACE // Harmonix_MidiFile

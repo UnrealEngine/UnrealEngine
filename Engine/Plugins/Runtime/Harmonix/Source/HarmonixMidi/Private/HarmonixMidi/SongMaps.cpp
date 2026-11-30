@@ -24,7 +24,6 @@ FSongMaps::FSongMaps(float Bpm, int32 TimeSigNumerator, int32 TimeSigDenominator
 
 FSongMaps::FSongMaps(const ISongMapEvaluator& Other)
 {
-	TicksPerQuarterNote = Other.GetTicksPerQuarterNote();
 	TempoMap = Other.GetTempoMap();
 	BarMap = Other.GetBarMap();
 	BeatMap = Other.GetBeatMap();
@@ -46,8 +45,7 @@ bool FSongMaps::operator==(const FSongMaps& Other) const
 			return false;
 		}
 	}
-	return	TicksPerQuarterNote == Other.TicksPerQuarterNote &&
-		TempoMap == Other.TempoMap &&
+	return	TempoMap == Other.TempoMap &&
 		BarMap == Other.BarMap &&
 		BeatMap == Other.BeatMap &&
 		SectionMap == Other.SectionMap &&
@@ -57,7 +55,6 @@ bool FSongMaps::operator==(const FSongMaps& Other) const
 
 void FSongMaps::Init(int32 InTicksPerQuarterNote)
 {
-	TicksPerQuarterNote = InTicksPerQuarterNote;
 	TempoMap.SetTicksPerQuarterNote(InTicksPerQuarterNote);
 	TempoMap.Empty();
 	BarMap.SetTicksPerQuarterNote(InTicksPerQuarterNote);
@@ -73,8 +70,6 @@ void FSongMaps::Init(int32 InTicksPerQuarterNote)
 void FSongMaps::Copy(const ISongMapEvaluator& Other, int32 StartTick, int32 EndTick)
 {
 	EmptyAllMaps();
-
-	TicksPerQuarterNote = Other.GetTicksPerQuarterNote();
 
 	TempoMap.Copy(Other.GetTempoMap(), StartTick, EndTick);
 	BarMap.Copy(Other.GetBarMap(), StartTick, EndTick);
@@ -311,7 +306,7 @@ void FSongMaps::StringLengthToMT(const FString& LengthString, int32& OutBars, in
 	}
 	const FTimeSignaturePoint& TimeSignaturePoint = BarMap.GetTimeSignaturePoint(0);
 	OutBars += (Beats == 0 && OutTicks == 0) ? 0 : 1;
-	int32 TicksPerBeat = FMath::RoundToInt32(TicksPerQuarterNote * TimeSignaturePoint.TimeSignature.GetQuarterNotesPerBeat());
+	int32 TicksPerBeat = FMath::RoundToInt32(GetTicksPerQuarterNote() * TimeSignaturePoint.TimeSignature.GetQuarterNotesPerBeat());
 	int32 TicksPerBar = TicksPerBeat * TimeSignaturePoint.TimeSignature.Numerator;
 	OutTicks = (TicksPerBar * OutBars)
 		+ (TicksPerBeat * Beats)
@@ -703,17 +698,6 @@ bool ISongMapEvaluator::TempoMapIsEmpty() const
 
 ///////////////////////////////////////////////////////////////////////////////////
 // BEAT
-const FBeatMapPoint* ISongMapEvaluator::GetBeatAtMs(float Ms) const
-{
-	const FBeatMap& BeatMap = GetBeatMap();
-	if (BeatMap.IsEmpty())
-	{
-		UE_LOGF(LogMIDI, Log, "SongMaps does not contain a Beat Map.");
-	}
-	int32 Tick = int32(MsToTick(Ms));
-	return BeatMap.GetPointInfoForTick(Tick);
-}
-
 float ISongMapEvaluator::BeatToMs(float Beat) const
 {
 	const FBeatMap& BeatMap = GetBeatMap();
@@ -755,16 +739,6 @@ float ISongMapEvaluator::BeatToMs(float Beat) const
 	return TickToMs(BarMap.FractionalBarIncludingCountInToTick(Bar));
 }
 
-const FBeatMapPoint* ISongMapEvaluator::GetBeatAtTick(int32 Tick) const
-{
-	const FBeatMap& BeatMap = GetBeatMap();
-	if (BeatMap.IsEmpty())
-	{
-		UE_LOGF(LogMIDI, Log, "SongMaps does not contain a Beat Map.");
-	}
-	return BeatMap.GetPointInfoForTick(Tick);
-}
-
 float ISongMapEvaluator::GetMsPerBeatAtMs(float Ms) const
 {
 	int32 Tick = int32(MsToTick(Ms));
@@ -773,7 +747,7 @@ float ISongMapEvaluator::GetMsPerBeatAtMs(float Ms) const
 
 float ISongMapEvaluator::GetMsPerBeatAtTick(int32 Tick) const
 {
-	const FBeatMapPoint* BeatInfo = GetBeatAtTick(Tick);
+	const FBeatMapPoint* BeatInfo = GetBeatPointInfoAtTick(Tick);
 	if (!BeatInfo)
 	{
 		// In midi, tempo is always quarter notes per minute. Without a beat map,
@@ -859,6 +833,11 @@ EMusicalBeatType ISongMapEvaluator::GetBeatTypeAtTick(int32 Tick) const
 		return EMusicalBeatType::Normal;
 	}
 	return BeatMap.GetBeatTypeAtTick(Tick);
+}
+
+const FBeatMapPoint* ISongMapEvaluator::GetBeatPointInfoAtMs(float Ms, int32* PointIndex) const
+{
+	return GetBeatPointInfoAtTick(int32(MsToTick(Ms)), PointIndex);
 }
 
 const FBeatMapPoint* ISongMapEvaluator::GetBeatPointInfoAtTick(int32 Tick, int32* PointIndex) const

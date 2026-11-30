@@ -89,6 +89,8 @@ public:
 struct ISongMapEvaluator
 {
 public:
+	virtual ~ISongMapEvaluator() = default;
+
 	UE_API int32 GetTicksPerQuarterNote() const;
 	UE_API float TickToMs(float Tick) const;
 	float TickToSeconds(float Tick) const { return TickToMs(Tick) / 1000.0f; }
@@ -108,9 +110,7 @@ public:
 	UE_API bool TempoMapIsEmpty() const;
 
 	// beats
-	UE_API const FBeatMapPoint* GetBeatAtMs(float Ms) const;
 	UE_API float BeatToMs(float Beat) const; // Beat is zero indexed, includes count-in.
-	UE_API const FBeatMapPoint* GetBeatAtTick(int32 Tick) const;
 	UE_API float GetMsPerBeatAtMs(float Ms) const;
 	UE_API float GetMsPerBeatAtTick(int32 Tick) const;
 	UE_API float MsToBeat(float Ms) const; // Beat is zero indexed, includes count-in.
@@ -119,6 +119,7 @@ public:
 	UE_API int32 GetBeatIndexAtTick(int32 Tick) const;
 	UE_API EMusicalBeatType GetBeatTypeAtMs(float Ms) const;
 	UE_API EMusicalBeatType GetBeatTypeAtTick(int32 Tick) const;
+	UE_API const FBeatMapPoint* GetBeatPointInfoAtMs(float Ms, int32* PointIndex = nullptr) const;
 	UE_API const FBeatMapPoint* GetBeatPointInfoAtTick(int32 Tick, int32* PointIndex = nullptr) const;
 
 	UE_API float GetBeatInPulseBarAtMs(float Ms) const; // One indexed fractional beat in the bar, or 0 without a beat map.
@@ -280,8 +281,6 @@ public:
 	FChordProgressionMap& GetChordMap() { return ChordMap; }
 	FSongLengthData& GetSongLengthData() { return LengthData; }
 
-	int32 GetTicksPerQuarterNote() const { return TicksPerQuarterNote; }
-
 	UE_API void SetStartBar(int32 StartBar);
 	UE_API void SetSongLengthTicks(int32 NewLengthTicks);
 	UE_API void FinalizeBarMap(int32 InLastTick);
@@ -297,8 +296,6 @@ protected:
 	friend class FSongMapReceiver;
 	friend class HarmonixMetasound::FMidiClock;
 
-	UPROPERTY()
-	int32 TicksPerQuarterNote = Harmonix::Midi::Constants::GTicksPerQuarterNoteInt;
 	UPROPERTY()
 	FTempoMap TempoMap;
 	UPROPERTY()
