@@ -5407,7 +5407,7 @@ private:
             Class->SetInheritanceInitialized();
         }
 
-        TGuardValue<TArray<const CDefinition*>> DefinitionsGuard(_Context._EnclosingDefinitions);
+        TGuardValue<TDefinitionStack> DefinitionsGuard(_Context._EnclosingDefinitions);
         _Context._EnclosingDefinitions.Add(Class);
 
         TArray<SAttribute> AllNameAttributes = Move(ExprArgs.MacroCallDefinitionContext->_NameAttributes);
@@ -6812,7 +6812,7 @@ private:
             const CSymbol EnumName = ExprArgs.MacroCallDefinitionContext->_Name;
             CEnumeration& Enumeration = _Context._Scope->CreateEnumeration(EnumName);
 
-            TGuardValue<TArray<const CDefinition*>> DefinitionsGuard(_Context._EnclosingDefinitions);
+            TGuardValue<TDefinitionStack> DefinitionsGuard(_Context._EnclosingDefinitions);
             _Context._EnclosingDefinitions.Add(&Enumeration);
 
             TArray<TSRef<CExpressionBase>> Members = Move(MacroClause.Exprs());
@@ -7008,7 +7008,7 @@ private:
             const CSymbol UnionName = ExprArgs.MacroCallDefinitionContext->_Name;
             CUnion& Union = _Context._Scope->CreateUnion(UnionName);
 
-            TGuardValue<TArray<const CDefinition*>> DefinitionsGuard(_Context._EnclosingDefinitions);
+            TGuardValue<TDefinitionStack> DefinitionsGuard(_Context._EnclosingDefinitions);
             _Context._EnclosingDefinitions.Add(&Union);
 
             TArray<TSRef<CExpressionBase>> Members = Move(MacroClause.Exprs());
@@ -9685,7 +9685,7 @@ private:
         CSymbol FuncName = ElementAnalysis.IdentifierAst->_Symbol;
         TSRef<CFunction> Function = _Context._Scope->CreateFunction(FuncName);
 
-        TGuardValue<TArray<const CDefinition*>> DefinitionsGuard(_Context._EnclosingDefinitions);
+        TGuardValue<TDefinitionStack> DefinitionsGuard(_Context._EnclosingDefinitions);
         _Context._EnclosingDefinitions.Add(Function.Get());
 
         if (ElementAnalysis.IdentifierSymbol != FuncName)
@@ -21415,7 +21415,7 @@ private:
             }
         }
 
-        TGuardValue<TArray<const CDefinition*>> DefinitionsGuard(_Context._EnclosingDefinitions);
+        TGuardValue<TDefinitionStack> DefinitionsGuard(_Context._EnclosingDefinitions);
         _Context._EnclosingDefinitions.Add(DataDefinition.Get());
 
         if (CScope* NegativeScope = _Context._Scope->GetNegativeScope())
@@ -22377,7 +22377,7 @@ private:
         // Process the type alias's qualifier.
         ProcessQualifier(_Context._Scope, TypeAlias.Get(), Identifier.Qualifier(), ExprCtx);
 
-        TGuardValue<TArray<const CDefinition*>> DefinitionsGuard(_Context._EnclosingDefinitions);
+        TGuardValue<TDefinitionStack> DefinitionsGuard(_Context._EnclosingDefinitions);
         _Context._EnclosingDefinitions.Add(TypeAlias.Get());
 
         TArray<SAttribute> AccessNameAttributes;
@@ -22494,7 +22494,7 @@ private:
 
         TSRef<CModuleAlias> ModuleAlias = _Context._Scope->CreateModuleAlias(LhsIdentifier->_Symbol);
 
-        TGuardValue<TArray<const CDefinition*>> DefinitionsGuard(_Context._EnclosingDefinitions);
+        TGuardValue<TDefinitionStack> DefinitionsGuard(_Context._EnclosingDefinitions);
         _Context._EnclosingDefinitions.Add(ModuleAlias.Get());
 
         // Defer analysis of the path to a deferred task
@@ -24438,6 +24438,11 @@ private:
     TArray<CSymbol> _NamesReservedForFuture;
 
     //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    // The stacks that SContext keeps of the definitions that enclose the code being analyzed. They hold their first
+    // elements inline, because the context is copied into every deferred task and they are rarely deeper than that.
+    using TDefinitionStack = TArrayG<const CDefinition*, TInlineElementAllocator<8>>;
+    using TDataDefinitionStack = TArrayG<const CDataDefinition*, TInlineElementAllocator<8>>;
+
     // Context dependent state maintained by the analyzer through the call hierarchy
     // Must be transferred to deferred tasks to ensure proper context
     struct SContext
@@ -24445,7 +24450,7 @@ private:
         CScope* _Scope = nullptr;
         const CTypeBase* _Self = nullptr;
         const CFunction* _Function = nullptr;
-        TArray<const CDataDefinition*> _DataMembers;
+        TDataDefinitionStack _DataMembers;
         const CExpressionBase* _Returnable = nullptr;
         const CExpressionBase* _Breakable = nullptr;
         const CExpressionBase* _Loop = nullptr;
@@ -24454,7 +24459,7 @@ private:
         CAstPackage* _Package{nullptr};
         bool _bIsAnalyzingArgumentsInInvocation{false};
         bool _bIsAnalyzingAttribute{false};
-        TArray<const CDefinition*> _EnclosingDefinitions;
+        TDefinitionStack _EnclosingDefinitions;
     } _Context;
 
     //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
