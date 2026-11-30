@@ -654,11 +654,12 @@ void FSubobjectData::SetupAttachment(FName SocketName, const FSubobjectDataHandl
 		Cast<USceneComponent>(AttachParentData->GetMutableComponentTemplate()) :
 		SceneComponentTemplate->GetAttachParent();
 	
-	SceneComponentTemplate->SetupAttachment(AttachParent, NAME_None);
+	SceneComponentTemplate->Modify();
+	SceneComponentTemplate->SetupAttachment(AttachParent, SocketName);
 	if(USCS_Node* SCS_Node = GetSCSNode())
 	{
 		SCS_Node->Modify();
-		SCS_Node->AttachToName = NAME_None;
+		SCS_Node->AttachToName = SocketName;
 	}
 }
 
