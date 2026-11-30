@@ -1073,6 +1073,15 @@ namespace Gauntlet
 				AppConfig.CommandLine += " -RemoveInvalidKeys";
 			}
 
+			// Non-shipping builds raise the core file limit to unlimited and re-raise fatal signals after crash handling,
+			// so every crash writes a full core (tens of GB for the editor) wherever the agent's core_pattern points,
+			// typically the root volume. Nothing collects those cores, so disable them on build machines.
+			if (AutomationTool.Automation.IsBuildMachine
+				&& (AppConfig.Platform == UnrealTargetPlatform.Linux || AppConfig.Platform == UnrealTargetPlatform.LinuxArm64))
+			{
+				AppConfig.CommandLine += " -nocore";
+			}
+
 			// use -log on user machine so we get a window..
 			if (!AutomationTool.Automation.IsBuildMachine)
 			{
