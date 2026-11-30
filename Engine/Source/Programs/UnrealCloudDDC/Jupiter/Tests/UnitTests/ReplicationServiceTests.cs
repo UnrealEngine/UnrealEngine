@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Jupiter.Common;
@@ -65,6 +66,63 @@ public class ReplicationServiceTests
 			{
 				await poll.WaitAsync(timeout);
 			}
+		}
+	}
+
+	[TestMethod]
+	public async Task SynchronousStartFailureAndSameNamedNamespacesDoNotBlockDispatchAsync()
+	{
+		await using ServiceProvider provider = new ServiceCollection().BuildServiceProvider();
+		await using ReplicationService service = new(
+			Mock.Of<IOptionsMonitor<ReplicationSettings>>(options => options.CurrentValue == new ReplicationSettings { Enabled = true }),
+			Mock.Of<IOptionsMonitor<ClusterSettings>>(options => options.CurrentValue == new ClusterSettings()), provider,
+			Mock.Of<ILeaderElection>(leader => leader.IsThisInstanceLeader()), NullLogger<ReplicationService>.Instance);
+		Mock<IReplicator> failed = Replicator("failed");
+		failed.Setup(replicator => replicator.TriggerNewReplicationsAsync()).Throws(new InvalidOperationException("start failed"));
+		Mock<IReplicator> first = Replicator("same-name");
+		Mock<IReplicator> second = Replicator("same-name");
+		second.SetupGet(replicator => replicator.Info).Returns(new ReplicatorInfo("same-name", new NamespaceId("second"), new ReplicatorState()));
+		TaskCompletionSource<bool> gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		first.Setup(replicator => replicator.TriggerNewReplicationsAsync()).Returns(gate.Task);
+		second.Setup(replicator => replicator.TriggerNewReplicationsAsync()).ReturnsAsync(true);
+		service.State.Replicators.AddRange(new[] { failed.Object, first.Object, second.Object });
+		try
+		{
+			await service.OnPollAsync(service.State, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+			await service.OnPollAsync(service.State, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+			first.Verify(replicator => replicator.TriggerNewReplicationsAsync(), Times.Once);
+			second.Verify(replicator => replicator.TriggerNewReplicationsAsync(), Times.Exactly(2));
+			failed.Verify(replicator => replicator.TriggerNewReplicationsAsync(), Times.Exactly(2));
+		}
+		finally
+		{
+			gate.TrySetResult(true);
+		}
+	}
+
+	[TestMethod]
+	public async Task StopUsesLegacyReplicatorStopContractWithoutWaitingForItsPendingInitializationAsync()
+	{
+		await using ServiceProvider provider = new ServiceCollection().BuildServiceProvider();
+		await using ReplicationService service = new(
+			Mock.Of<IOptionsMonitor<ReplicationSettings>>(options => options.CurrentValue == new ReplicationSettings { Enabled = true }),
+			Mock.Of<IOptionsMonitor<ClusterSettings>>(options => options.CurrentValue == new ClusterSettings()), provider,
+			Mock.Of<ILeaderElection>(leader => leader.IsThisInstanceLeader()), NullLogger<ReplicationService>.Instance);
+		Mock<IReplicator> legacy = Replicator("legacy");
+		TaskCompletionSource<bool> pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		legacy.Setup(replicator => replicator.TriggerNewReplicationsAsync()).Returns(pending.Task);
+		service.State.Replicators.Add(legacy.Object);
+		try
+		{
+			await service.OnPollAsync(service.State, CancellationToken.None);
+			await service.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+			Assert.IsFalse(pending.Task.IsCompleted);
+			legacy.Verify(replicator => replicator.StopReplicatingAsync(), Times.Once);
+			legacy.Verify(replicator => replicator.Dispose(), Times.Once);
+		}
+		finally
+		{
+			pending.TrySetException(new IOException("late initialization failure"));
 		}
 	}
 

@@ -113,12 +113,25 @@ Replication:
   Replicators:
 {{ range . }}
   - ReplicatorName: {{ required "ReplicatorName must be specified for a replicator" .ReplicatorName }}
-    NamespaceToReplicate: {{ required "Namespace must be specified for a replicator" .Namespace }}
-    MaxParallelReplications: {{ default 64  .MaxParallelReplications }}
+    {{- if hasKey . "NamespacesToReplicate" }}
+    {{- if or (ne (default "Refs" .Version) "DataStore") (hasKey . "Namespace") (hasKey . "NamespaceToReplicate") (empty .NamespacesToReplicate) }}
+    {{- fail "NamespacesToReplicate requires DataStore and a nonempty list without Namespace or NamespaceToReplicate" }}
+    {{- end }}
+    NamespacesToReplicate: {{ .NamespacesToReplicate | toJson }}
+    {{- else }}
+    NamespaceToReplicate: {{ required "Namespace must be specified for a replicator" .Namespace | quote }}
+    {{- end }}
+    MaxParallelReplications: {{ dig "MaxParallelReplications" 64 . }}
     EnableMultipartReplications: {{ default false  .EnableMultipartReplications }}
     SkipSnapshot: {{ default true  .SkipSnapshot }}
     PageSize: {{ default 1000  .PageSize }}
     Version: {{ default "Refs"  .Version }}
+    {{- if .DataStoreTableTypes }}
+    DataStoreTableTypes: {{ .DataStoreTableTypes | toJson }}
+    {{- end }}
+    {{- if .MaxSegmentAge }}
+    MaxSegmentAge: {{ .MaxSegmentAge | quote }}
+    {{- end }}
     {{- if .DataStoreReplicationMode }}
     DataStoreReplicationMode: {{ .DataStoreReplicationMode | quote }}
     {{- end }}

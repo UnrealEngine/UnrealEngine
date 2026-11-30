@@ -476,6 +476,36 @@ Deploy source API support before upgrading workers. The updated worker requires 
 
 Memory holds the discovery list and each active partition's complete inventory for sorting. Concurrency is bounded, but metadata bytes are not; one very large partition can still require a large response and allocation. This protocol breaks up the serial regional HTTP inventory without eliminating per-partition S3 LIST costs. Measure discovery size/latency, the largest partition inventory, and time to first import before introducing pagination or byte limits.
 
+### Independent namespace and table passes
+
+A DataStore replicator accepts exactly one namespace configuration: the existing `NamespaceToReplicate` value or a nonempty `NamespacesToReplicate` list. Refs and Blobs replicators require the singular setting. Validation checks the bound settings object: blank, wildcard and malformed entries, empty lists, and both forms together are invalid. Standard configuration-provider behavior applies; an empty YAML collection may be treated as omitted during binding. Names use normal namespace identity rules; duplicates are removed and ordering has no effect on checkpoint identity. The list is an allowlist: no namespace policy enumeration expands it.
+
+```yaml
+Replication:
+  Enabled: true
+  Replicators:
+    - ReplicatorName: use-to-apne
+      Version: DataStore
+      SourceSite: use
+      NamespacesToReplicate:
+        - fortnite.sddc
+        - ue.ddc
+      DataStoreTableTypes: [Ref, Cid]
+      MaxParallelReplications: 64
+```
+
+Each configuration runs one Ref job per selected namespace and one CID job per distinct storage pool on the existing poll cadence. A slow CID pass does not prevent subsequent Ref passes or work for another pool. `MaxParallelReplications` is the total partition-worker budget, divided evenly in stable namespace/table order with the remainder assigned to the first jobs; a shared CID job occupies its first namespace's position. The example has four jobs if the namespaces use distinct pools (16 workers each), or three jobs if they share a pool (22, 21 and 21 workers). Unused shares are not borrowed. Each CID pass validates every selected namespace's source mapping before shared inventory and transfer; slow discovery for one member delays that pool's CID work. `-1` resolves to the processor count; options validation resolves the configured pools and rejects a budget that cannot provide one worker per physical job, causing startup to fail with a configuration error. Consolidating two 64-worker configurations into one 64-worker configuration halves their combined budget.
+
+Membership, storage-pool assignments and job budgets take effect after restart. Adding a namespace starts its normal eligible-history scan; removing it stops future work without deleting imported data. A singular configuration and an equivalent singleton list with the same name/source retain the same checkpoint and segment receipts. Namespace status, reset and delete operations remain scoped to the selected namespace.
+
+Ref discovery excludes unlisted namespaces. CID discovery still covers each selected namespace's **whole storage pool**, including mappings associated with unlisted namespaces in that pool. Use separate pools if regional-only metadata must be excluded, and audit other replicators separately. Namespaces sharing a pool within one configuration share CID inventory and transfer in both Seed and Merge modes. Seed retains its object-existence/copy behavior and does not create merge receipts. Use one replicator with `NamespacesToReplicate` for namespaces that should use the same source, mode, age policy and worker budget. Separate replicator entries remain independent and can duplicate shared-pool CID work.
+
+Aggregate checkpoints advance after every selected table in that namespace has completed a traversal; they may stay old while a faster table is healthy. Monitor `datastore-replication.pass.duration` (outcomes include completed, completed_with_failures, failed and canceled), `pass.running`, `pass.completed-age`, inventory age/coverage and oldest outstanding age by replicator, namespace and table. Checkpoint-store failures retry independently of imports. A canceled/failed traversal does not complete its checkpoint round. A shared CID traversal contributes to each participating namespace's own round; a source-policy mismatch excludes only that namespace's CID completion. Resetting one namespace invalidates only its own summaries. Physical CID metrics are emitted once under the first namespace in ordinal order for that pool; other namespaces omit CID gauges, while their status still includes the shared running job.
+
+Canary an equivalent singleton list before combining namespaces. Check repeated Ref progress, exclusion of an unlisted namespace and backend/resource limits. Older binaries require restoring singular configurations on rollback; retained names and sources preserve checkpoint identity, and segment receipts remain compatible.
+
+The Helm chart accepts `NamespacesToReplicate` on each `config.Replication.Replicators` or `worker.config.Replication.Replicators` entry. Its legacy singular field is `Namespace`; omit that field when supplying the list. `DataStoreTableTypes` and `MaxSegmentAge` are passed through to the service.
+
 ### Seeding a Region
 
 Set `DataStoreReplicationMode: Seed` on a `Version: DataStore` replicator to populate a destination before enabling local merging. Seed copies Ref/Cid segment bytes unchanged into the destination object store, preserving their segment IDs. It skips destination files with the same name and size, and retries missing or incorrectly sized files on subsequent sweeps. It does not compare or merge records against local values, or write segment completion receipts.
@@ -517,7 +547,7 @@ Replication:
       MaxParallelReplications: 16
 ```
 
-Configure `ServiceCredentials` and an active leader as described in [Replication](replication.md). In Helm, put replicators on the worker under `worker.config.Replication` and use `Namespace` instead of `NamespaceToReplicate`. The current chart does not emit `DataStoreTableTypes`; omitting that option uses the current Ref/Cid behavior. Inspect rendered output instead of assuming every application setting passes through the chart.
+Configure `ServiceCredentials` and an active leader as described in [Replication](replication.md). In Helm, put replicators on the worker under `worker.config.Replication` and use `Namespace` instead of `NamespaceToReplicate`. The chart emits `DataStoreTableTypes` when supplied; omitting that option uses the current Ref/Cid behavior. Inspect rendered output instead of assuming every application setting passes through the chart.
 
 The metadata endpoints are internal-only:
 

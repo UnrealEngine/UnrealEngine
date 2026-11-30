@@ -21,6 +21,8 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 using Moq.Contrib.HttpClient;
@@ -49,6 +51,7 @@ public class DataStoreReplicationMetricsTests : FunctionalTestBase
 			["UnrealCloudDDC:EventImplementation"] = "Local",
 			["UnrealCloudDDC:ReplicationLogWriterImplementation"] = "Memory",
 			["DataStore:Enabled"] = "false",
+			["DataStore:RefMergeWritesEnabled"] = "true",
 			["DataStore:RootDir"] = "$(ExecutableLocation)/DataStoreReplicationMetricsTests/" + Guid.NewGuid().ToString("N"),
 			["Redis:Enabled"] = "false",
 		};
@@ -363,6 +366,152 @@ public class DataStoreReplicationMetricsTests : FunctionalTestBase
 			writer.Write(record);
 		}
 		return stream.ToArray();
+	}
+
+	[TestMethod]
+	[DataRow(DataStoreReplicationMode.Merge)]
+	[DataRow(DataStoreReplicationMode.Seed)]
+	public async Task ServiceImportsSecondRefSegmentBeforeCidPassEndsAsync(DataStoreReplicationMode mode)
+	{
+		using Meter meter = new(nameof(ServiceImportsSecondRefSegmentBeforeCidPassEndsAsync));
+		TaskCompletionSource firstRef = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		TaskCompletionSource secondRef = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		TaskCompletionSource cidEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		TaskCompletionSource releaseCid = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		int completions = 0;
+		using MeterListener listener = new();
+		listener.InstrumentPublished = (instrument, subscriber) =>
+		{
+			if (instrument.Meter.Name == meter.Name && instrument.Name == "datastore-replication.completed")
+			{
+				subscriber.EnableMeasurementEvents(instrument);
+			}
+		};
+		listener.SetMeasurementEventCallback<long>((instrument, count, tags, state) =>
+		{
+			if (Interlocked.Increment(ref completions) == 1)
+			{
+				firstRef.TrySetResult();
+			}
+			else
+			{
+				secondRef.TrySetResult();
+			}
+		});
+		listener.Start();
+		byte[] bytes = DataStoreSegmentTestData.CreateEmptySegmentBytes();
+		DataStoreSegmentReplicationLogEvent cid = Segment(bytes, 120);
+		Mock<HttpMessageHandler> handler = Handler(bytes, cid);
+		handler.SetupRequest(Url(cid)).Returns(async (HttpRequestMessage request, CancellationToken token) =>
+		{
+			cidEntered.TrySetResult();
+			await releaseCid.Task.WaitAsync(token);
+			return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) };
+		});
+		KeyspaceId keyspace = new(Namespace);
+		byte[] refBytes = RefSegmentBytes(1);
+		DataStoreSegmentReplicationLogEvent current = new(keyspace, TableType.Ref, "ab", DataStoreSegmentId.NewId(), refBytes.Length);
+		handler.SetupRequest($"http://localhost/api/v1/replication-log/datastore/Ref/prefixes?namespace={Namespace}")
+			.ReturnsResponse(JsonSerializer.Serialize(new DataStoreReplicationPartitions(new() { new(keyspace, "ab") })), "application/json");
+		handler.SetupRequest($"http://localhost/api/v1/replication-log/datastore/Ref/{keyspace}/ab/segments")
+			.Returns(() => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(new DataStoreSegmentReplicationLogEvents(new() { current }))) }));
+		handler.SetupRequest(Url(current)).ReturnsResponse(refBytes, "application/octet-stream");
+		using DataStoreReplicator owner = ActivatorUtilities.CreateInstance<DataStoreReplicator>(_host!.Services,
+			new ReplicatorSettings { Version = ReplicatorVersion.DataStore, NamespaceToReplicate = Namespace, ReplicatorName = ReplicatorName,
+				ConnectionString = "http://localhost", DataStoreReplicationMode = mode, DataStoreTableTypes = new[] { "Ref", "Cid" }, MaxParallelReplications = 2 },
+			new ClusterSettings(), handler.CreateClientFactory(), meter);
+		await using ReplicationService service = new(
+			Mock.Of<IOptionsMonitor<ReplicationSettings>>(options => options.CurrentValue == new ReplicationSettings { Enabled = true }),
+			Mock.Of<IOptionsMonitor<ClusterSettings>>(options => options.CurrentValue == new ClusterSettings()), _host.Services,
+			Mock.Of<ILeaderElection>(leader => leader.IsThisInstanceLeader()), NullLogger<ReplicationService>.Instance);
+		service.State.Replicators.Add(owner);
+		try
+		{
+			await service.OnPollAsync(service.State, default);
+			await Task.WhenAll(cidEntered.Task, firstRef.Task).WaitAsync(s_timeout);
+			refBytes = RefSegmentBytes(2);
+			current = new(keyspace, TableType.Ref, "ab", DataStoreSegmentId.NewId(), refBytes.Length);
+			handler.SetupRequest(Url(current)).ReturnsResponse(refBytes, "application/octet-stream");
+			// Completion telemetry precedes the pass returning. Poll until its next eligible pass without sleeping.
+			using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(5));
+			while (!secondRef.Task.IsCompleted)
+			{
+				deadline.Token.ThrowIfCancellationRequested();
+				await service.OnPollAsync(service.State, default);
+				await Task.Yield();
+			}
+			Assert.IsFalse(releaseCid.Task.IsCompleted, "A second Ref import must finish while CID remains blocked.");
+			if (mode == DataStoreReplicationMode.Merge)
+			{
+				DataStorePartitionValue? value = await _host.Services.GetRequiredService<IDataStoreTableService>().GetLocalTableByType<DataStoreRefRecord>()
+					.ReadWithoutRefreshAsync(keyspace, "ab", DataStoreRefRecord.GetPartitionKey(RefId.FromName("progress")), default);
+				Assert.IsTrue(value.HasValue);
+				value.Value.AsObject(out DataStoreRefRecord record);
+				Assert.AreEqual((byte)2, record.Metadata.MutationId.ToByteArray()[^1]);
+			}
+		}
+		finally
+		{
+			releaseCid.TrySetResult();
+			await owner.StopReplicatingAsync().WaitAsync(s_timeout);
+		}
+	}
+
+	private static byte[] RefSegmentBytes(byte version)
+	{
+		byte[] mutation = new byte[12];
+		mutation[^1] = version;
+		byte[] blob = CbObject.Empty.GetView().ToArray();
+		DataStoreRefRecord record = new(BlobId.FromBlob(blob), blob) { Metadata = new(new CbObjectId(mutation), DateTime.UtcNow.Ticks, false, true) };
+		return DataStoreSegmentTestData.CreateRecordSegmentBytes(DataStoreRefRecord.GetPartitionKey(RefId.FromName("progress")), DataStoreRefRecord.Serialize(record));
+	}
+
+	[TestMethod]
+	public async Task StopClearsAnAdmittedPassBeforeItsWorkerStartsAsync()
+	{
+		using Meter meter = new(nameof(StopClearsAnAdmittedPassBeforeItsWorkerStartsAsync));
+		ConcurrentQueue<Measurement> measurements = new();
+		ConcurrentDictionary<string, double> gauges = new();
+		using MeterListener listener = Listen(meter, measurements, gauges);
+		byte[] bytes = DataStoreSegmentTestData.CreateEmptySegmentBytes();
+		Mock<HttpMessageHandler> handler = Handler(bytes, Segment(bytes, 120));
+		GatedClock clock = new();
+		using DataStoreReplicator owner = CreateReplicator(handler, DataStoreReplicationMode.Merge, meter, clock);
+		Task<bool> run = owner.TriggerNewReplicationsAsync();
+		Task stop = Task.CompletedTask;
+		try
+		{
+			await clock.Entered.Task.WaitAsync(s_timeout);
+			listener.RecordObservableInstruments();
+			Assert.IsTrue(gauges.TryGetValue("datastore-replication.pass.running", out double running));
+			Assert.AreEqual(1, running);
+			stop = owner.StopReplicatingAsync();
+			gauges.Clear();
+			listener.RecordObservableInstruments();
+			Assert.IsEmpty(gauges);
+			clock.Release.SetResult();
+			await Assert.ThrowsAsync<OperationCanceledException>(() => run.WaitAsync(s_timeout));
+			await stop.WaitAsync(s_timeout);
+			listener.RecordObservableInstruments();
+			Assert.IsEmpty(gauges);
+		}
+		finally
+		{
+			clock.Release.TrySetResult();
+			await stop.WaitAsync(s_timeout);
+		}
+	}
+
+	private sealed class GatedClock : TimeProvider
+	{
+		public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		public override long GetTimestamp()
+		{
+			Entered.TrySetResult();
+			Release.Task.GetAwaiter().GetResult();
+			return base.GetTimestamp();
+		}
 	}
 
 	private static void AssertMergeMeasurements(ConcurrentQueue<Measurement> measurements, TableType tableType, params string[] outcomes)

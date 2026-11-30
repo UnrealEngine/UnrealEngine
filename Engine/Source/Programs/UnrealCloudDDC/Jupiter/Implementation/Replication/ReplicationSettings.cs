@@ -3,6 +3,10 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
+using System.Linq;
+using Jupiter.Common;
+using Jupiter.DataStore;
+using Microsoft.Extensions.Options;
 
 namespace Jupiter
 {
@@ -36,18 +40,144 @@ namespace Jupiter
 
 			Validator.TryValidateProperty(ReplicationPollFrequencySeconds, new ValidationContext(this, null, null) { MemberName = nameof(ReplicationPollFrequencySeconds) }, results);
 			Validator.TryValidateProperty(Replicators, new ValidationContext(this, null, null) { MemberName = nameof(Replicators) }, results);
+			if (Replicators == null)
+			{
+				return results;
+			}
+			foreach (ReplicatorSettings replicator in Replicators)
+			{
+				results.AddRange(replicator.Validate(new ValidationContext(replicator)));
+			}
 			return results;
 		}
 	}
 
-	public class ReplicatorSettings
+	/// <summary>Validates DataStore worker budgets against the configured namespace storage pools.</summary>
+	internal sealed class DataStoreReplicationSettingsValidator(INamespacePolicyResolver namespacePolicyResolver) : IValidateOptions<ReplicationSettings>
+	{
+		public ValidateOptionsResult Validate(string? name, ReplicationSettings options)
+		{
+			List<string> errors = new();
+			if (!options.Enabled)
+			{
+				return ValidateOptionsResult.Success;
+			}
+			if (options.Replicators == null)
+			{
+				return ValidateOptionsResult.Fail("The Replicators field is required.");
+			}
+			foreach (ReplicatorSettings replicator in options.Replicators.Where(replicator => replicator.Version == ReplicatorVersion.DataStore))
+			{
+				try
+				{
+					NamespaceId[] namespaces = replicator.ResolveNamespaces();
+					TableType[] types = replicator.ResolveDataStoreTables();
+					int jobs = types.Contains(TableType.Ref) ? namespaces.Length : 0;
+					HashSet<KeyspaceId> pools = new();
+					if (types.Contains(TableType.Cid))
+					{
+						foreach (NamespaceId ns in namespaces)
+						{
+							try
+							{
+								pools.Add(KeyspaceId.FromStoragePool(namespacePolicyResolver.GetPoliciesForNs(ns).StoragePool));
+							}
+							catch (NamespaceNotFoundException)
+							{
+								// A missing policy retains its own failing CID job instead of joining a pool.
+								jobs++;
+							}
+						}
+					}
+					replicator.ResolveDataStoreBudget(jobs + pools.Count);
+				}
+				catch (ArgumentException exception)
+				{
+					errors.Add(exception.Message);
+				}
+			}
+			return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);
+		}
+	}
+
+	public class ReplicatorSettings : IValidatableObject
 	{
 		/// <summary>
 		/// The concrete namespace to replicate on both source and destination; wildcard configuration is not supported.
 		/// If replicating DataStore then the namespace is converted into a keyspace (and thus a entire storagepool if replicating such a table)
 		/// </summary>
-		[Required]
 		public string NamespaceToReplicate { get; set; } = "";
+
+		/// <summary>
+		/// Explicit DataStore namespaces, instead of NamespaceToReplicate. Membership changes require a restart.
+		/// CID replication still includes the entire selected namespace's storage pool.
+		/// </summary>
+		public List<string>? NamespacesToReplicate { get; init; }
+
+		internal NamespaceId[] ResolveNamespaces()
+		{
+			bool singular = !String.IsNullOrEmpty(NamespaceToReplicate);
+			if (NamespacesToReplicate != null && (Version != ReplicatorVersion.DataStore || singular || NamespacesToReplicate.Count == 0))
+			{
+				throw new ArgumentException($"Replicator {ReplicatorName}: NamespacesToReplicate requires DataStore and a nonempty list without NamespaceToReplicate.");
+			}
+			IEnumerable<string> names = NamespacesToReplicate ?? new List<string> { NamespaceToReplicate };
+			return names.Select(name =>
+			{
+				if (String.IsNullOrWhiteSpace(name))
+				{
+					throw new ArgumentException($"Replicator {ReplicatorName}: a concrete namespace is required.");
+				}
+				return new NamespaceId(name);
+			}).Distinct().OrderBy(ns => ns.ToString(), StringComparer.Ordinal).ToArray();
+		}
+
+		internal TableType[] ResolveDataStoreTables()
+		{
+			IEnumerable<TableType> types = DataStoreTableTypes is { Length: > 0 }
+				? DataStoreTableTypes.Select(value => Enum.Parse<TableType>(value, ignoreCase: true)) : Enum.GetValues<TableType>();
+			TableType[] selected = types.Distinct().OrderBy(type => type).ToArray();
+			if (selected.Any(type => !Enum.IsDefined(type)))
+			{
+				throw new ArgumentException($"Replicator {ReplicatorName}: unknown DataStore table type.");
+			}
+			return selected.Where(type => type is TableType.Ref or TableType.Cid).ToArray();
+		}
+
+		internal int ResolveDataStoreBudget(int jobCount)
+		{
+			int budget = MaxParallelReplications == -1 ? Environment.ProcessorCount : MaxParallelReplications;
+			if (budget <= 0 || budget < jobCount)
+			{
+				throw new ArgumentException($"Replicator {ReplicatorName}: MaxParallelReplications must provide at least {Math.Max(1, jobCount)} workers for {jobCount} replication jobs (resolved budget {budget}).");
+			}
+			return budget;
+		}
+
+		public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+		{
+			List<ValidationResult> results = new();
+			try
+			{
+				NamespaceId[] namespaces = ResolveNamespaces();
+				if (Version == ReplicatorVersion.DataStore)
+				{
+					TableType[] types = ResolveDataStoreTables();
+					// Options validation also checks the resolved pools; construction checks its actual jobs.
+					int minimumJobs = (types.Contains(TableType.Ref) ? namespaces.Length : 0) + (types.Contains(TableType.Cid) ? 1 : 0);
+					ResolveDataStoreBudget(minimumJobs);
+					if (!Enum.IsDefined(DataStoreReplicationMode) || MaxSegmentAge <= TimeSpan.Zero)
+					{
+						results.Add(new ValidationResult("DataStore replication requires a known mode and positive MaxSegmentAge."));
+					}
+				}
+			}
+			catch (ArgumentException exception)
+			{
+				results.Add(new ValidationResult(exception.Message));
+			}
+			return results;
+		}
 
 		/// <summary>
 		/// Name of this replicator instance, should be unique within the cluster

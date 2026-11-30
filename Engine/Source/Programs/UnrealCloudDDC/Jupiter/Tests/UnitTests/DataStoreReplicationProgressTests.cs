@@ -24,7 +24,7 @@ public class DataStoreReplicationProgressTests
 	{
 		using Probe probe = new();
 		Assert.AreEqual(0, probe.Collect().Count);
-		probe.Progress.BeginSweep();
+		probe.Progress.BeginSweep(TableType.Ref);
 		Assert.AreEqual(0, probe.Value(Coverage));
 		Assert.IsFalse(probe.Collect().ContainsKey((Lag, "Ref")));
 		probe.Progress.Discover(TableType.Ref, new() { s_first, s_second }, probe.Clock.Now);
@@ -56,7 +56,7 @@ public class DataStoreReplicationProgressTests
 		DataStoreSegmentReplicationLogEvent oldest = Segment(probe.Clock.Now - TimeSpan.FromSeconds(300), s_first);
 		DataStoreSegmentReplicationLogEvent later = Segment(probe.Clock.Now - TimeSpan.FromSeconds(100), s_first);
 		DataStoreSegmentReplicationLogEvent[] inventory = { oldest, later };
-		probe.Progress.BeginSweep();
+		probe.Progress.BeginSweep(TableType.Ref);
 		probe.Progress.Discover(TableType.Ref, new() { s_first, s_second }, probe.Clock.Now);
 		probe.Progress.BeginInventory(TableType.Ref, s_first, inventory, probe.Clock.Now);
 		probe.Progress.Pending(oldest);
@@ -70,7 +70,7 @@ public class DataStoreReplicationProgressTests
 		Assert.AreEqual(1, probe.Value(Coverage), "Coverage measures examination, not successful replication.");
 		probe.Clock.Now += TimeSpan.FromSeconds(30);
 
-		probe.Progress.BeginSweep();
+		probe.Progress.BeginSweep(TableType.Ref);
 		// A discovery failure must preserve known backlog and stale timestamps, but invalidate coverage.
 		Assert.AreEqual(0, probe.Value(Coverage));
 		Assert.AreEqual(330, probe.Value(Lag));
@@ -88,7 +88,7 @@ public class DataStoreReplicationProgressTests
 		probe.Progress.FinishInventory(TableType.Ref, s_first);
 		Assert.AreEqual(130, probe.Value(Lag));
 
-		probe.Progress.BeginSweep();
+		probe.Progress.BeginSweep(TableType.Ref);
 		probe.Progress.Discover(TableType.Ref, new() { s_first }, probe.Clock.Now);
 		probe.Progress.BeginInventory(TableType.Ref, s_first, inventory, probe.Clock.Now);
 		probe.Progress.FinishSegment(oldest, true);
@@ -102,25 +102,25 @@ public class DataStoreReplicationProgressTests
 	{
 		using Probe probe = new();
 		DataStoreSegmentReplicationLogEvent segment = Segment(probe.Clock.Now - TimeSpan.FromHours(1), s_first);
-		probe.Progress.BeginSweep();
+		probe.Progress.BeginSweep(TableType.Ref);
 		probe.Progress.Discover(TableType.Ref, new() { s_first }, probe.Clock.Now);
 		probe.Progress.BeginInventory(TableType.Ref, s_first, new[] { segment }, probe.Clock.Now);
 		probe.Progress.Pending(segment);
 		probe.Progress.FinishSegment(segment, false);
 		probe.Progress.FinishInventory(TableType.Ref, s_first);
 		Assert.AreEqual(3600, probe.Value(Lag));
-		probe.Progress.BeginSweep();
+		probe.Progress.BeginSweep(TableType.Ref);
 		probe.Progress.Discover(TableType.Ref, new() { s_first }, probe.Clock.Now);
 		probe.Progress.BeginInventory(TableType.Ref, s_first, Array.Empty<DataStoreSegmentReplicationLogEvent>(), probe.Clock.Now);
 		probe.Progress.FinishInventory(TableType.Ref, s_first);
 		Assert.AreEqual(0, probe.Value(Lag));
 
-		probe.Progress.BeginSweep();
+		probe.Progress.BeginSweep(TableType.Ref);
 		probe.Progress.Discover(TableType.Ref, new() { s_first }, probe.Clock.Now);
 		probe.Progress.BeginInventory(TableType.Ref, s_first, new[] { segment }, probe.Clock.Now);
 		probe.Progress.Pending(segment);
 		probe.Progress.FinishSegment(segment, false);
-		probe.Progress.BeginSweep();
+		probe.Progress.BeginSweep(TableType.Ref);
 		probe.Progress.Discover(TableType.Ref, new(), probe.Clock.Now);
 		Assert.AreEqual(0, probe.Value(Lag));
 		Assert.AreEqual(1, probe.Value(Coverage));
@@ -131,20 +131,38 @@ public class DataStoreReplicationProgressTests
 	public void TablesStaySeparateAndNewPartitionsInvalidateFreshness()
 	{
 		using Probe probe = new();
-		probe.Progress.BeginSweep();
+		probe.Progress.BeginSweep(TableType.Ref);
 		probe.Progress.Discover(TableType.Ref, new(), probe.Clock.Now);
 		probe.Progress.Discover(TableType.Cid, new(), probe.Clock.Now);
 		Assert.AreEqual(1, probe.Value(Coverage, "Cid"));
-		probe.Progress.BeginSweep();
+		probe.Progress.BeginSweep(TableType.Ref);
 		probe.Progress.Discover(TableType.Ref, new() { s_first }, probe.Clock.Now);
 		Assert.IsFalse(probe.Collect().ContainsKey((Age, "Ref")));
-		Assert.AreEqual(0, probe.Value(Coverage, "Cid"));
-		Assert.IsFalse(probe.Collect().ContainsKey((Lag, "Cid")));
+		Assert.AreEqual(1, probe.Value(Coverage, "Cid"));
+		Assert.AreEqual(0, probe.Value(Lag, "Cid"));
 		DataStoreSegmentReplicationLogEvent future = Segment(probe.Clock.Now + TimeSpan.FromSeconds(10), s_first);
 		probe.Progress.BeginInventory(TableType.Ref, s_first, new[] { future }, probe.Clock.Now);
 		probe.Progress.Pending(future);
 		Assert.AreEqual(0, probe.Value(Lag), "Clock skew must not produce negative age.");
-		Assert.IsFalse(probe.Collect().ContainsKey((Lag, "Cid")));
+		Assert.AreEqual(0, probe.Value(Lag, "Cid"));
+	}
+
+	[TestMethod]
+	public void PassMetricsRemainScopedToTheTableBeingPolled()
+	{
+		using Probe probe = new();
+		probe.Progress.BeginSweep(TableType.Cid);
+		probe.Progress.BeginSweep(TableType.Ref);
+		Assert.AreEqual(1, probe.Value("datastore-replication.pass.running", "Cid"));
+		probe.Progress.EndSweep(TableType.Ref, completed: true);
+		probe.Clock.Now += TimeSpan.FromSeconds(20);
+		Assert.AreEqual(20, probe.Value("datastore-replication.pass.completed-age"));
+		Assert.IsFalse(probe.Collect().ContainsKey(("datastore-replication.pass.completed-age", "Cid")));
+		probe.Progress.BeginSweep(TableType.Ref);
+		Assert.AreEqual(1, probe.Value("datastore-replication.pass.running", "Cid"));
+		probe.Progress.EndSweep(TableType.Ref, completed: false);
+		Assert.AreEqual(20, probe.Value("datastore-replication.pass.completed-age"));
+		Assert.AreEqual(0, probe.Value("datastore-replication.pass.running"));
 	}
 
 	[TestMethod]
@@ -152,7 +170,7 @@ public class DataStoreReplicationProgressTests
 	{
 		using Probe probe = new();
 		DataStoreSegmentReplicationLogEvent segment = Segment(probe.Clock.Now - TimeSpan.FromMinutes(1), s_first);
-		probe.Progress.BeginSweep();
+		probe.Progress.BeginSweep(TableType.Ref);
 		probe.Progress.Discover(TableType.Ref, new() { s_first }, probe.Clock.Now);
 		probe.Progress.BeginInventory(TableType.Ref, s_first, new[] { segment }, probe.Clock.Now);
 		probe.Progress.Pending(segment);
@@ -161,7 +179,7 @@ public class DataStoreReplicationProgressTests
 		Assert.AreEqual(60, probe.Value(Lag));
 		probe.Progress.Stop();
 		Assert.AreEqual(0, probe.Collect().Count);
-		probe.Progress.BeginSweep();
+		probe.Progress.BeginSweep(TableType.Ref);
 		Assert.AreEqual(60, probe.Value(Lag));
 		probe.Progress.Dispose();
 		Assert.AreEqual(0, probe.Collect().Count);

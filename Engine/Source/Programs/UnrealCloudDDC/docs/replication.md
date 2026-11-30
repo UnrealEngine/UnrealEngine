@@ -94,7 +94,7 @@ Namespaces:
 
 ### Replicator Settings
 
-Replication is disabled by default (`Replication.Enabled` defaults to `false`). Each replicator entry defines a one-directional replication relationship, pulling from one source region into this region. Blobs and the legacy Refs strategy are namespace-scoped; DataStore transfers discovered metadata keyspaces across namespaces.
+Replication is disabled by default (`Replication.Enabled` defaults to `false`). Each replicator entry defines a one-directional replication relationship, pulling from one source region into this region. Blobs and the legacy Refs strategy are namespace-scoped; DataStore selects explicitly configured namespaces and their metadata storage pools.
 
 ```yaml
 Replication:
@@ -111,13 +111,14 @@ Key replicator fields:
 | Setting | Default | Description |
 |---|---|---|
 | `ReplicatorName` | (required) | Unique name for this replicator within the cluster. Used as the key for persisting replication state. |
-| `NamespaceToReplicate` | (required) | Refs/Blobs namespace on source and destination; for DataStore, a state/control identity that does not filter transferred keyspaces. |
+| `NamespaceToReplicate` | (required unless a DataStore list is supplied) | Concrete namespace on source and destination. DataStore Ref discovery selects this namespace; CID discovery selects its entire storage pool. |
+| `NamespacesToReplicate` | (none) | DataStore-only explicit namespace list, instead of the singular setting. Namespaces in one list share CID work for the same pool; see [DataStore replication](datastore.md#cross-region-replication). |
 | `ConnectionString` | (required unless using `SourceSite`) | URL of the source region's internal endpoint; alternatively use `SourceSite` with `Cluster.Peers`. |
 | `SourceSite` | (none) | Optional `CurrentSite` name of the source peer. |
 | `Version` | `Refs` | The compiled default is legacy. Set `Blobs` explicitly for payload replication; see [Replication Strategies](#replication-strategies). |
 | `SkipSnapshot` | `false` | Legacy Refs option. Has no effect on the recommended Blobs strategy; leave snapshot generation disabled. |
 
-Multiple replicators can be defined to replicate multiple namespaces or to replicate from multiple source regions.
+Multiple replicators can be defined to replicate multiple namespaces or to replicate from multiple source regions. For DataStore namespaces sharing a source and settings, prefer one `NamespacesToReplicate` configuration so CID pool work is shared.
 
 Credentials used when connecting to the source region are configured globally via the `ServiceCredentials` section (not per replicator):
 

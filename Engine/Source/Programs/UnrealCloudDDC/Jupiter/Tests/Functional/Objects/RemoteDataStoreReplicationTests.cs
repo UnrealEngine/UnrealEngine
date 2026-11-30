@@ -22,6 +22,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
@@ -52,6 +53,7 @@ public class RemoteDataStoreReplicationTests : FunctionalTestBase
 	private IHost? _api;
 	private IHost? _worker;
 	private Func<int, CancellationToken, Task<HttpResponseMessage?>>? _beforeMerge;
+	private Func<HttpRequestMessage, CancellationToken, Task>? _beforeTableMerge;
 	private Func<int, HttpResponseMessage, CancellationToken, Task>? _afterMerge;
 	private bool _isLeader = true;
 	private bool _blobCheckpoints;
@@ -354,6 +356,73 @@ public class RemoteDataStoreReplicationTests : FunctionalTestBase
 		AssertReceiptOnlyWorker();
 	}
 
+	[TestMethod]
+	[DataRow(TableType.Ref)]
+	[DataRow(TableType.Cid)]
+	public async Task SlowRemoteMergeDoesNotDelayAnotherTableSecondPassAsync(TableType slowType)
+	{
+		await StartPairAsync();
+		TimeSpan timeout = TimeSpan.FromSeconds(15);
+		TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		_beforeTableMerge = async (request, token) =>
+		{
+			if (request.RequestUri!.AbsolutePath.Contains($"/{slowType}/", StringComparison.OrdinalIgnoreCase))
+			{
+				entered.TrySetResult();
+				await release.Task.WaitAsync(token);
+			}
+		};
+		TableType fastType = slowType == TableType.Ref ? TableType.Cid : TableType.Ref;
+		byte[] slowBytes = SegmentBytes(Entries(slowType)), fastBytes = SegmentBytes(Entries(fastType));
+		DataStoreSegmentReplicationLogEvent slowSegment = Segment(slowType, slowBytes);
+		using SourceHandler source = new(slowSegment, slowBytes);
+		source.SetSegment(Segment(fastType, fastBytes), fastBytes);
+		using DataStoreReplicator owner = ActivatorUtilities.CreateInstance<DataStoreReplicator>(_worker!.Services,
+			new ReplicatorSettings { ConnectionString = Source, NamespaceToReplicate = s_namespace.ToString(), ReplicatorName = Name,
+				Version = ReplicatorVersion.DataStore, MaxParallelReplications = 2 }, new ClusterSettings(), new ClientFactory(source));
+		await using ReplicationService service = new(
+			Mock.Of<IOptionsMonitor<ReplicationSettings>>(options => options.CurrentValue == new ReplicationSettings { Enabled = true }),
+			Mock.Of<IOptionsMonitor<ClusterSettings>>(options => options.CurrentValue == new ClusterSettings()), _worker.Services,
+			_leadership.Object, NullLogger<ReplicationService>.Instance);
+		service.State.Replicators.Add(owner);
+		DataStoreReplicationJob fast = owner.Jobs.Single(job => job.Type == fastType);
+		DataStoreReplicationJob slow = owner.Jobs.Single(job => job.Type == slowType);
+		DataStorePartitionKey addedKey = DataStoreRefRecord.GetPartitionKey(RefId.FromName("second-pass"));
+		byte[] addedPayload = Entries(fastType)[1].Payload;
+		IDataStoreTableService tables = _api!.Services.GetRequiredService<IDataStoreTableService>();
+		Task<DataStorePartitionValue?> ReadAddedAsync() => fastType == TableType.Ref
+			? tables.GetLocalTableByType<DataStoreRefRecord>().ReadWithoutRefreshAsync(KeyspaceId.FromNamespace(s_namespace), Prefix, addedKey, default)
+			: tables.GetLocalTableByType<DataStoreCidRecord>().ReadWithoutRefreshAsync(s_pool, Prefix, addedKey, default);
+		try
+		{
+			await service.OnPollAsync(service.State, default);
+			await entered.Task.WaitAsync(timeout);
+			Assert.IsTrue(await fast.Task.WaitAsync(timeout));
+			Assert.IsFalse(slow.Task.IsCompleted);
+			Assert.IsNull(await ReadAddedAsync());
+			byte[] nextBytes = SegmentBytes(new[] { (addedKey, addedPayload) });
+			DataStoreSegmentReplicationLogEvent next = Segment(fastType, nextBytes);
+			source.SetSegment(next, nextBytes);
+			await service.OnPollAsync(service.State, default);
+			Assert.IsTrue(await fast.Task.WaitAsync(timeout));
+			Assert.IsTrue(await HasReceiptAsync(next));
+			DataStorePartitionValue? added = await ReadAddedAsync();
+			Assert.IsTrue(added.HasValue);
+			CollectionAssert.AreEqual(addedPayload, added.Value.GetFirstRow());
+			Assert.IsFalse(await HasReceiptAsync(slowSegment));
+			Assert.IsFalse(slow.Task.IsCompleted);
+			release.TrySetResult();
+			Assert.IsTrue(await slow.Task.WaitAsync(timeout));
+			Assert.IsTrue(await HasReceiptAsync(slowSegment));
+		}
+		finally
+		{
+			release.TrySetResult();
+			await owner.StopReplicatingAsync().WaitAsync(timeout);
+		}
+	}
+
 	private async Task StartPairAsync()
 	{
 		_leadership.Setup(election => election.IsThisInstanceLeader()).Returns(() => _isLeader);
@@ -585,6 +654,10 @@ public class RemoteDataStoreReplicationTests : FunctionalTestBase
 			Assert.AreEqual(1, model.Records.Length);
 			_owner._merges.Enqueue(model.Records[0]);
 			int number = Interlocked.Increment(ref _owner._mergeCount);
+			if (_owner._beforeTableMerge != null)
+			{
+				await _owner._beforeTableMerge(request, cancellationToken);
+			}
 			HttpResponseMessage? injected = _owner._beforeMerge == null ? null : await _owner._beforeMerge(number, cancellationToken);
 			if (injected != null)
 			{
@@ -612,29 +685,31 @@ public class RemoteDataStoreReplicationTests : FunctionalTestBase
 
 	private sealed class SourceHandler : HttpMessageHandler
 	{
-		private readonly DataStoreSegmentReplicationLogEvent _segment;
-		private readonly byte[] _bytes;
-		public int Downloads { get; private set; }
-		public SourceHandler(DataStoreSegmentReplicationLogEvent segment, byte[] bytes) => (_segment, _bytes) = (segment, bytes);
+		private readonly ConcurrentDictionary<TableType, (DataStoreSegmentReplicationLogEvent Segment, byte[] Bytes)> _tables = new();
+		private int _downloads;
+		public int Downloads => Volatile.Read(ref _downloads);
+		public SourceHandler(DataStoreSegmentReplicationLogEvent segment, byte[] bytes) => SetSegment(segment, bytes);
+		public void SetSegment(DataStoreSegmentReplicationLogEvent segment, byte[] bytes) => _tables[segment.Type] = (segment, bytes);
 		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
 		{
 			Assert.AreEqual("source", request.RequestUri!.Host);
 			string path = request.RequestUri.AbsolutePath;
+			(DataStoreSegmentReplicationLogEvent segment, byte[] bytes) = _tables[Enum.Parse<TableType>(path.Split('/')[5])];
 			HttpContent content;
-			if (path == $"/api/v1/replication-log/datastore/{_segment.Type}/prefixes")
+			if (path == $"/api/v1/replication-log/datastore/{segment.Type}/prefixes")
 			{
 				Assert.AreEqual("?namespace=" + s_namespace, request.RequestUri.Query);
-				content = JsonContent.Create(new DataStoreReplicationPartitions(new List<DataStoreReplicationPartition> { new DataStoreReplicationPartition(_segment.Keyspace, Prefix) }));
+				content = JsonContent.Create(new DataStoreReplicationPartitions(new List<DataStoreReplicationPartition> { new DataStoreReplicationPartition(segment.Keyspace, Prefix) }));
 			}
-			else if (path == $"/api/v1/replication-log/datastore/{_segment.Type}/{_segment.Keyspace}/{Prefix}/segments")
+			else if (path == $"/api/v1/replication-log/datastore/{segment.Type}/{segment.Keyspace}/{Prefix}/segments")
 			{
-				content = JsonContent.Create(new DataStoreSegmentReplicationLogEvents(new List<DataStoreSegmentReplicationLogEvent> { _segment }));
+				content = JsonContent.Create(new DataStoreSegmentReplicationLogEvents(new List<DataStoreSegmentReplicationLogEvent> { segment }));
 			}
 			else
 			{
-				Assert.AreEqual($"/api/v1/replication-log/datastore/{_segment.Type}/{_segment.Keyspace}/{Prefix}/{_segment.SegmentId}", path);
-				Downloads++;
-				content = new ByteArrayContent(_bytes);
+				Assert.AreEqual($"/api/v1/replication-log/datastore/{segment.Type}/{segment.Keyspace}/{Prefix}/{segment.SegmentId}", path);
+				Interlocked.Increment(ref _downloads);
+				content = new ByteArrayContent(bytes);
 			}
 			return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
 		}
