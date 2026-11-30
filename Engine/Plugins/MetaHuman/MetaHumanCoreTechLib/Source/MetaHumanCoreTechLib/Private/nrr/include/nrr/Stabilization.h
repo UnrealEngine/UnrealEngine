@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <iterator>
 #include <tuple>
 #include <carbon/io/JsonIO.h>
 #include <nls/geometry/DualQuaternion.h>
