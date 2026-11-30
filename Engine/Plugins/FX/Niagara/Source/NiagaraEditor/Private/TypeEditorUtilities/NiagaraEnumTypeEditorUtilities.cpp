@@ -14,7 +14,119 @@
 #include "Engine/Texture2D.h"
 #include "Styling/AppStyle.h"
 #include "Brushes/SlateImageBrush.h"
+#include "Algo/AllOf.h"
 #include "Widgets/Input/SSegmentedControl.h"
+
+namespace NiagaraEnumTypeEditorUtilitiesPrivate
+{
+	bool IsBitflagsEnum(const UEnum* Enum)
+	{
+		return Enum->HasAnyEnumFlags(EEnumFlags::Flags) || Enum->HasMetaData(TEXT("Bitflags"));
+	}
+
+	bool UsesMaskValues(const UEnum* Enum)
+	{
+		return Enum->HasAnyEnumFlags(EEnumFlags::Flags) || Enum->GetBoolMetaData(TEXT("UseEnumValuesAsMaskValuesInEditor"));
+	}
+
+	bool IsNamedValue(const UEnum* Enum, int64 Value)
+	{
+		const int32 Index = Enum->GetIndexByValue(Value);
+		return Index != INDEX_NONE && (Index != Enum->NumEnums() - 1 || Enum->ContainsExistingMax() == false);
+	}
+
+	FString GetValueString(const UEnum* Enum, int32 Value)
+	{
+		if (IsBitflagsEnum(Enum) == false)
+		{
+			return Enum->IsValidEnumValue(Value) ? Enum->GetNameStringByValue(Value) : FString();
+		}
+
+		if (IsNamedValue(Enum, Value))
+		{
+			return Enum->GetNameStringByValue(Value);
+		}
+
+		if (UsesMaskValues(Enum))
+		{
+			TArray<FString> FlagNames;
+			for (uint32 RemainingBits = static_cast<uint32>(Value); RemainingBits != 0; RemainingBits &= RemainingBits - 1)
+			{
+				const int64 Flag = 1ll << FMath::CountTrailingZeros(RemainingBits);
+				if (IsNamedValue(Enum, Flag) == false)
+				{
+					FlagNames.Reset();
+					break;
+				}
+				FlagNames.Add(Enum->GetNameStringByValue(Flag));
+			}
+
+			if (FlagNames.Num() > 0)
+			{
+				return FString::Join(FlagNames, TEXT(" | "));
+			}
+		}
+
+		// Bit index enums and masks with unnamed bits can't be written as names, so keep the raw mask to preserve the value.
+		return LexToString(Value);
+	}
+
+	bool TryGetValueFromString(const UEnum* Enum, const FString& StringValue, int32& OutValue)
+	{
+		const int64 NamedValue = Enum->GetValueByNameString(StringValue);
+		if (NamedValue != INDEX_NONE)
+		{
+			OutValue = static_cast<int32>(NamedValue);
+			return true;
+		}
+
+		if (IsBitflagsEnum(Enum))
+		{
+			// Digits only, as IsNumeric also accepts signs and fractions that aren't a mask
+			if (StringValue.Len() > 0 && Algo::AllOf(StringValue, [](TCHAR Char) { return FChar::IsDigit(Char); }))
+			{
+				LexFromString(OutValue, *StringValue);
+				return true;
+			}
+
+			if (StringValue.Contains(TEXT("|")))
+			{
+				const int64 BitfieldValue = Enum->GetValueOrBitfieldFromString(StringValue);
+				if (BitfieldValue != INDEX_NONE)
+				{
+					OutValue = static_cast<int32>(BitfieldValue);
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	FText GetDisplayText(const UEnum* Enum, int32 Value)
+	{
+		if (IsBitflagsEnum(Enum))
+		{
+			// Match SEnumComboBox, which treats enumerator values as bit indices unless UseEnumValuesAsMaskValuesInEditor is set.
+			const bool bUsesMaskValues = UsesMaskValues(Enum);
+			TArray<FText> FlagNames;
+			for (int32 Index = 0; Index < Enum->NumEnums() - 1; Index++)
+			{
+				const int64 EnumValue = Enum->GetValueByIndex(Index);
+				const int64 Mask = bUsesMaskValues ? EnumValue : (EnumValue >= 0 && EnumValue < 32 ? 1ll << EnumValue : 0);
+				if (Mask != 0 && FMath::IsPowerOfTwo(Mask) && (static_cast<uint32>(Value) & Mask) != 0 && Enum->HasMetaData(TEXT("Hidden"), Index) == false)
+				{
+					FlagNames.Add(Enum->GetDisplayNameTextByIndex(Index));
+				}
+			}
+
+			if (FlagNames.Num() > 0)
+			{
+				return FText::Join(FText::FromString(TEXT(" | ")), FlagNames);
+			}
+		}
+		return Enum->GetDisplayNameTextByValue(Value);
+	}
+}
 
 class SNiagaraEnumParameterEditor : public SNiagaraParameterEditor
 {
@@ -164,9 +276,10 @@ FString FNiagaraEditorEnumTypeUtilities::GetPinDefaultStringFromValue(const FNia
 	checkf(Enum != nullptr, TEXT("Variable is not an enum type."));
 
 	int32 EnumValue = AllocatedVariable.GetValue<int32>();
-	if(Enum->IsValidEnumValue(EnumValue))
+	FString EnumValueString = NiagaraEnumTypeEditorUtilitiesPrivate::GetValueString(Enum, EnumValue);
+	if (EnumValueString.IsEmpty() == false)
 	{
-		return Enum->GetNameStringByValue(EnumValue);
+		return EnumValueString;
 	}
 	else
 	{
@@ -183,8 +296,7 @@ bool FNiagaraEditorEnumTypeUtilities::SetValueFromPinDefaultString(const FString
 	checkf(Enum != nullptr, TEXT("Variable is not an enum type."));
 
 	FNiagaraInt32 EnumValue;
-	EnumValue.Value = static_cast<int32>(Enum->GetValueByNameString(StringValue));
-	if(EnumValue.Value != INDEX_NONE)
+	if (NiagaraEnumTypeEditorUtilitiesPrivate::TryGetValueFromString(Enum, StringValue, EnumValue.Value))
 	{
 		Variable.AllocateData();
 		Variable.SetValue<FNiagaraInt32>(EnumValue);
@@ -231,13 +343,12 @@ FText FNiagaraEditorEnumTypeUtilities::GetSearchTextFromValue(const FNiagaraVari
 	const UEnum* Enum = AllocatedVariable.GetType().GetEnum();
 	checkf(Enum != nullptr, TEXT("Variable is not an enum type."));
 
-	const int32 EnumNameIndex = Enum->GetIndexByValue(AllocatedVariable.GetValue<int32>());
-	return Enum->GetDisplayNameTextByIndex(EnumNameIndex);
+	return NiagaraEnumTypeEditorUtilitiesPrivate::GetDisplayText(Enum, AllocatedVariable.GetValue<int32>());
 }
 
 FText FNiagaraEditorEnumTypeUtilities::GetStackDisplayText(const FNiagaraVariable& Variable) const
 {
-	return Variable.GetType().GetEnum()->GetDisplayNameTextByValue(Variable.GetValue<int32>());
+	return NiagaraEnumTypeEditorUtilitiesPrivate::GetDisplayText(Variable.GetType().GetEnum(), Variable.GetValue<int32>());
 }
 
 bool FNiagaraEditorEnumTypeUtilities::TryUpdateClipboardPortableValueFromTypedValue(const FNiagaraTypeDefinition& InSourceType, const FNiagaraVariant& InSourceValue, FNiagaraClipboardPortableValue& InTargetClipboardPortableValue) const
@@ -247,7 +358,7 @@ bool FNiagaraEditorEnumTypeUtilities::TryUpdateClipboardPortableValueFromTypedVa
 		FNiagaraVariable Temp(InSourceType, NAME_None);
 		Temp.SetData(InSourceValue.GetBytes());
 		UEnum* ValueEnum = InSourceType.GetEnum();
-		InTargetClipboardPortableValue.ValueString = ValueEnum->GetNameStringByValue(Temp.GetValue<FNiagaraInt32>().Value);
+		InTargetClipboardPortableValue.ValueString = NiagaraEnumTypeEditorUtilitiesPrivate::GetValueString(ValueEnum, Temp.GetValue<FNiagaraInt32>().Value);
 		return true;
 	}
 	return false;
@@ -257,8 +368,8 @@ bool FNiagaraEditorEnumTypeUtilities::TryUpdateTypedValueFromClipboardPortableVa
 {
 	if (InTargetType.IsEnum())
 	{
-		int32 EnumValue = (int32)InTargetType.GetEnum()->GetValueByNameString(InSourceClipboardPortableValue.ValueString);
-		if (EnumValue != INDEX_NONE)
+		int32 EnumValue = 0;
+		if (NiagaraEnumTypeEditorUtilitiesPrivate::TryGetValueFromString(InTargetType.GetEnum(), InSourceClipboardPortableValue.ValueString, EnumValue))
 		{
 			FNiagaraInt32 NiagaraIntValue;
 			NiagaraIntValue.Value = EnumValue;
