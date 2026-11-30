@@ -66,10 +66,9 @@ void EvaluateDecals(float3 RayDirection, uint InstanceInclusionMask, float HitT,
         FDecalLoopCount DecalLoopCount = DecalGridLookup(DecalPayload.TranslatedWorldPos);
         for (uint Index = 0, Num = DecalLoopCount.NumDecals; Index < Num; ++Index)
         {
-            // One callable shader slot per decal material, the decal itself is read from GPUScene by its instance ID.
-            const FRayTracingDecalCall DecalCall = GetDecalCall(GetDecalId(Index, DecalLoopCount));
-            DecalPayload.DecalInstanceId = DecalCall.InstanceId;
-            CallShader(DecalCall.CallableSlotIndex, DecalPayload);
+            // One callable shader slot per decal material, the callable shader reads the record of the decal by its list index.
+            DecalPayload.DecalIndex = GetDecalId(Index, DecalLoopCount);
+            CallShader(GetDecalCall(DecalPayload.DecalIndex).CallableSlotIndex, DecalPayload);
         }
     }
 #endif

@@ -1136,7 +1136,7 @@ struct FDecalShaderPayload : FMinimalPayload
 	uint2 PackedMetallicSpecularRoughness; //  8 bytes - half4
 	uint2 PackedWorldNormal;               //  8 bytes - half4
 	uint2 PackedEmissive;                  //  8 bytes - half3 (alpha is not used)
-	uint DecalInstanceId;                  //  4 bytes - GPUScene instance of the projected decal a callable shader evaluates
+	uint DecalIndex;                       //  4 bytes - path tracer decal list index of the projected decal a callable shader evaluates
 	                                       // 52 bytes total
 
 	float4 GetBaseColor() {

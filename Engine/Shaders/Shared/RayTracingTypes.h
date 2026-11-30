@@ -103,6 +103,21 @@ struct FRayTracingDecal
 };
 HLSL_STATIC_ASSERT(sizeof(FRayTracingDecal) == 96, "Ray tracing decal structure should be aligned to 32 bytes for optimal access on the GPU");
 
+/** A projected decal of the path tracer decal list, resolved from GPUScene for one view. Read by the decal callable shaders. */
+struct FRayTracingDecalRecord
+{
+	float4x4	TranslatedWorldToDecal;
+	float4x4	DecalToWorld; // relative to PositionHigh
+	float3		PositionHigh;
+	float		ScreenSizeFade; // zero when the decal draws nothing in the view
+	float3		InvNonUniformScale;
+	float		LifetimeOpacity;
+	float4		Color;
+};
+// Byte address buffer stride of the records, sizeof() is only reliable in shaders compiled as HLSL 2021.
+#define RAY_TRACING_DECAL_RECORD_SIZE 176
+HLSL_STATIC_ASSERT(sizeof(FRayTracingDecalRecord) == RAY_TRACING_DECAL_RECORD_SIZE, "RAY_TRACING_DECAL_RECORD_SIZE must match FRayTracingDecalRecord");
+
 #ifdef __cplusplus
 } // namespace UE::HLSL
 
@@ -112,5 +127,6 @@ using FRayTracingPersistentInstanceGroup = UE::HLSL::FRayTracingPersistentInstan
 using FPathTracingLight = UE::HLSL::FPathTracingLight;
 using FPathTracingPackedPathState = UE::HLSL::FPathTracingPackedPathState;
 using FRayTracingDecal = UE::HLSL::FRayTracingDecal;
+using FRayTracingDecalRecord = UE::HLSL::FRayTracingDecalRecord;
 
 #endif

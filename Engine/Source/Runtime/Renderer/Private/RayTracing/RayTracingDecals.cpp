@@ -2,21 +2,23 @@
 
 #include "RayTracingDecals.h"
 
+#include "Decals/DecalSceneExtension.h"
+#include "LogRenderer.h"
+#include "Materials/MaterialInterface.h"
+#include "PathTracing.h"
+#include "PrimitiveSceneInfo.h"
+#include "RayTracingDefinitions.h"
+#include "RayTracingMaterialHitShaders.h"
+#include "RayTracingShaderBindingLayout.h"
+#include "RayTracingTypes.h"
 #include "RHIDefinitions.h"
+#include "SceneDefinitions.h"
+#include "ScenePrivate.h"
+#include "SceneUniformBuffer.h"
+#include "SystemTextures.h"
+#include <limits>
 
 #if RHI_RAYTRACING
-
-#include "RayTracingMaterialHitShaders.h"
-#include "Materials/MaterialInterface.h"
-#include "RayTracingTypes.h"
-#include "RayTracingDefinitions.h"
-#include "Decals/DecalSceneExtension.h"
-#include <limits>
-#include "ScenePrivate.h"
-#include "PathTracing.h"
-#include "SceneUniformBuffer.h"
-#include "PrimitiveSceneInfo.h"
-#include "SceneDefinitions.h"
 
 TAutoConsoleVariable<int32> CVarDecalGridResolution(
 	TEXT("r.RayTracing.DecalGrid.Resolution"),
@@ -45,6 +47,9 @@ TAutoConsoleVariable<float> CVarDecalGridExtents(
 	TEXT("Controls the size in scene units of the first level of the clipmap."),
 	ECVF_RenderThreadSafe
 );
+
+// Forward declaration.
+static void GetDefaultPathTracingDecalSceneParameters(FPathTracingDecalSceneParameters& OutParameters, FRDGBuilder& GraphBuilder);
 
 
 enum class EDecalsWriteFlags : uint32
@@ -107,7 +112,7 @@ class FRayTracingBuildDecalGridCS : public FGlobalShader
 
 IMPLEMENT_SHADER_TYPE(, FRayTracingBuildDecalGridCS, TEXT("/Engine/Private/RayTracing/RayTracingBuildDecalGrid.usf"), TEXT("BuildDecalGridCS"), SF_Compute);
 
-/** Fills the path tracer decal list entries (bounds, translated world to decal) from GPUScene, see RayTracingBuildDecalList.usf. */
+/** Fills the path tracer decal list entries (bounds, translated world to decal) and decal records from GPUScene, see RayTracingBuildDecalList.usf. */
 class FRayTracingBuildDecalListCS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FRayTracingBuildDecalListCS)
@@ -135,6 +140,7 @@ class FRayTracingBuildDecalListCS : public FGlobalShader
 		SHADER_PARAMETER(FVector3f, PreViewTranslationHigh)
 		SHADER_PARAMETER(FVector3f, PreViewTranslationLow)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FRayTracingDecal>, RWSceneDecals)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, RWDecalRecords)
 	END_SHADER_PARAMETER_STRUCT()
 };
 
@@ -178,7 +184,7 @@ public:
 		OutEnvironment.SetDefine(TEXT("DECAL_PRIMITIVE"), 1);
 
 		// One callable shader slot per decal material: the write flags are a property of the material, the decal
-		// itself (transform, colour, fades) is read from GPUScene by the instance ID in the payload.
+		// itself (transform, colour, fades) is read from its record by the decal list index in the payload.
 		const FDecalBlendDesc DecalBlendDesc = DecalRendering::ComputeDecalBlendDesc(Parameters.Platform, Parameters.MaterialParameters);
 		OutEnvironment.SetDefine(TEXT("DECAL_PAYLOAD_FLAGS"), CalculateDecalWriteFlags(DecalBlendDesc));
 	}
@@ -224,7 +230,7 @@ public:
 	{
 		FMaterialShader::GetShaderBindings(Scene, FeatureLevel, MaterialRenderProxy, Material, ShaderBindings);
 
-		// The scene uniform buffer (GPUScene) is bound by FRayTracingShaderCommand::SetRayTracingShaderBindings.
+		// The scene uniform buffer (decal records) is bound by FRayTracingShaderCommand::SetRayTracingShaderBindings.
 		ShaderBindings.Add(GetUniformBufferParameter<FViewUniformShaderParameters>(), View.ViewUniformBuffer);
 		// Materials see the decal through the GetPrimitiveData override (DecalPrimitiveData.ush), not the primitive uniform buffer.
 		ShaderBindings.Add(GetUniformBufferParameter<FPrimitiveUniformShaderParameters>(), GIdentityPrimitiveUniformBuffer);
@@ -616,10 +622,22 @@ TRDGUniformBufferRef<FRayTracingDecals> CreateRayTracingDecalData(FRDGBuilder& G
 
 	// Decals come from the decal scene extension and GPUScene. The path tracer sees every decal shown in the view (no
 	// frustum culling) in the decal sort order. Callable shader slots are per decal material, the callable shader reads
-	// the decal (transform, colour, fades) from GPUScene by the instance ID in the payload. Screen size and lifetime
-	// fades are evaluated in the shader, so nothing in the list depends on the view but the IsShown filter.
+	// the decal (transform, colour, fades) from the record AddRayTracingDecalPasses resolves from GPUScene. Screen size and
+	// lifetime fades are evaluated in that pass, so nothing in the list depends on the view but the IsShown filter.
 	FRayTracingDecalList DecalList;
 	GatherRayTracingDecals(Scene, &View, View.GetFeatureLevel(), true, DecalList);
+
+	// The callable shaders read the view's records from the scene uniform buffer the shader binding layout binds when the
+	// path tracer renders. Without the layout their shader records hold a scene uniform buffer created before the records.
+	if (!DecalList.Decals.IsEmpty() && RayTracing::GetShaderBindingLayout(View.GetShaderPlatform()) == nullptr)
+	{
+		UE_CALL_ONCE([]()
+		{
+			UE_LOGF(LogRenderer, Warning, "The path tracer draws no projected decals without bindless ray tracing (BindlessConfiguration of the shader platform).");
+		});
+		DecalList.Materials.Reset();
+		DecalList.Decals.Reset();
+	}
 
 	for (int32 Slot = 0; Slot < DecalList.Materials.Num(); ++Slot)
 	{
@@ -657,24 +675,27 @@ TRDGUniformBufferRef<FRayTracingDecals> CreateRayTracingDecalData(FRDGBuilder& G
 	return GraphBuilder.CreateUniformBuffer(OutParameters);
 }
 
-void AddRayTracingDecalPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View)
+/** Fills the decal grid and the decal records from GPUScene. Returns true when the records were published in the scene uniform buffer. */
+static bool AddRayTracingDecalPasses(FRDGBuilder& GraphBuilder, FViewInfo const& View)
 {
 	if (!View.RayTracingDecalUniformBuffer)
 	{
-		return;
+		return false;
 	}
 
 	FRayTracingDecals const& Parameters = *View.RayTracingDecalUniformBuffer->GetContents();
 	const uint32 NumDecals = Parameters.Count;
 	if (NumDecals == 0 || Parameters.GridResolution == 0)
 	{
-		return;
+		return false;
 	}
 
 	RDG_EVENT_SCOPE(GraphBuilder, "PathTracer Decals");
 
 	// Bounds and translated world to decal transforms of the grid build, from GPUScene.
 	FRDGBufferRef DecalsBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FRayTracingDecal), NumDecals), TEXT("PathTracer.DecalsBuffer"));
+	// The decals resolved for the callable shaders, which run once per shaded point and overlapping decal.
+	FRDGBufferRef DecalRecords = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateByteAddressDesc(NumDecals * sizeof(FRayTracingDecalRecord)), TEXT("PathTracer.DecalRecords"));
 	{
 		const FDFVector3 PreViewTranslation(View.ViewMatrices.GetPreViewTranslation());
 
@@ -687,6 +708,7 @@ void AddRayTracingDecalPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View)
 		PassParameters->PreViewTranslationHigh = PreViewTranslation.High;
 		PassParameters->PreViewTranslationLow = PreViewTranslation.Low;
 		PassParameters->RWSceneDecals = GraphBuilder.CreateUAV(DecalsBuffer);
+		PassParameters->RWDecalRecords = GraphBuilder.CreateUAV(DecalRecords);
 
 		TShaderMapRef<FRayTracingBuildDecalListCS> ComputeShader(View.ShaderMap);
 		FComputeShaderUtils::AddPass(
@@ -695,6 +717,10 @@ void AddRayTracingDecalPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View)
 			ComputeShader,
 			PassParameters,
 			FComputeShaderUtils::GetGroupCount(NumDecals, FRayTracingBuildDecalListCS::ThreadGroupSize));
+
+		FPathTracingDecalSceneParameters SceneParameters;
+		SceneParameters.Records = GraphBuilder.CreateSRV(DecalRecords);
+		View.GetSceneUniforms().Set(SceneUB::PathTracingDecals, SceneParameters);
 	}
 
 	{
@@ -721,6 +747,40 @@ void AddRayTracingDecalPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View)
 			PassParameters,
 			FComputeShaderUtils::GetGroupCount(GridSize, FIntVector(4, 4, 4)));
 	}
+
+	return true;
+}
+
+FScopedRayTracingDecals::FScopedRayTracingDecals(FRDGBuilder& InGraphBuilder, FViewInfo const& InView)
+	: GraphBuilder(InGraphBuilder)
+	, View(InView)
+{
+	// The path tracing passes of every GPU read the decal data.
+	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
+	bPublishedRecords = AddRayTracingDecalPasses(GraphBuilder, View);
+}
+
+FScopedRayTracingDecals::~FScopedRayTracingDecals()
+{
+	if (!bPublishedRecords)
+	{
+		return;
+	}
+
+	// The scene uniform buffer is shared by the views and the later passes of the frame. Leaving the records in it would
+	// make every later pass that binds it depend on the decal record pass, also once the path tracer has converged and
+	// adds no more sample passes.
+	FPathTracingDecalSceneParameters DefaultSceneParameters;
+	GetDefaultPathTracingDecalSceneParameters(DefaultSceneParameters, GraphBuilder);
+	View.GetSceneUniforms().Set(SceneUB::PathTracingDecals, DefaultSceneParameters);
 }
 
 #endif // RHI_RAYTRACING
+
+static void GetDefaultPathTracingDecalSceneParameters(FPathTracingDecalSceneParameters& OutParameters, FRDGBuilder& GraphBuilder)
+{
+	OutParameters.Records = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultByteAddressBuffer(GraphBuilder, sizeof(uint32)));
+}
+
+// Registered on every platform, see the declaration.
+IMPLEMENT_SCENE_UB_STRUCT(FPathTracingDecalSceneParameters, PathTracingDecals, GetDefaultPathTracingDecalSceneParameters);

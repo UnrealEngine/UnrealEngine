@@ -8,13 +8,6 @@
 
 #define SUBSTRATE_INLINE_SHADING 1
 
-#if RAYCALLABLESHADER
-// The callable shader reads the decal from GPUScene (primitive and instance data, per-instance payload extension),
-// whatever the material uses. Materials see the decal through the GetPrimitiveData override (DecalPrimitiveData.ush).
-#undef VF_SUPPORTS_PRIMITIVE_SCENE_DATA
-#define VF_SUPPORTS_PRIMITIVE_SCENE_DATA 1
-#endif
-
 #include "/Engine/Private/Common.ush"
 #include "/Engine/Private/RayTracing/RayTracingCommon.ush"
 #include "/Engine/Private/PathTracing/PathTracingShaderUtils.ush"
@@ -28,7 +21,7 @@
 #include "/Engine/Private/DecalPrimitiveData.ush"
 #endif
 #if RAYCALLABLESHADER
-#include "/Engine/Private/DecalSceneData.ush"
+#include "/Engine/Shared/RayTracingTypes.h"
 #endif
 
 
@@ -108,32 +101,27 @@ FDecalData GetDecalData(FPixelMaterialInputs PixelMaterialInputs, FMaterialPixel
 
 
 #if RAYCALLABLESHADER
-/** Fills ResolvedDecal from GPUScene. Returns false when the decal contributes nothing (hidden instance, faded out by screen size). */
-bool SetupResolvedDecal(uint InstanceId)
+/**
+ * Fills ResolvedDecal from the record of the decal, which RayTracingBuildDecalList.usf resolved from GPUScene for this view.
+ * Returns false when the decal contributes nothing (hidden instance, degenerate box, faded out by screen size).
+ */
+bool SetupResolvedDecal(uint DecalIndex)
 {
-	const FInstanceSceneData InstanceData = GetInstanceSceneData(InstanceId);
-	if (!InstanceData.ValidInstance)
+	const FRayTracingDecalRecord Record = Scene.PathTracingDecals.Records.Load<FRayTracingDecalRecord>(DecalIndex * RAY_TRACING_DECAL_RECORD_SIZE);
+	if (Record.ScreenSizeFade <= 0.0f)
 	{
 		return false;
 	}
 
-	const FProjectedDecalData Decal = GetProjectedDecalData(GetPrimitiveData(InstanceData.PrimitiveId), InstanceData);
-
-	// The view-dependent fades are evaluated here, per view, so the decal list and its callable slots are not per view.
-	ResolvedDecal.ScreenSizeFade = GetDecalScreenSizeFade(Decal);
-	ResolvedDecal.LifetimeOpacity = GetDecalLifetimeOpacity(Decal);
-	if (ResolvedDecal.ScreenSizeFade <= 0.0f)
-	{
-		return false;
-	}
-
+	ResolvedDecal.ScreenSizeFade = Record.ScreenSizeFade;
+	ResolvedDecal.LifetimeOpacity = Record.LifetimeOpacity;
 	// Positions are translated world here, not SvPosition.
-	ResolvedDecal.SvPositionToDecal = DFFastToTranslatedWorld(Decal.WorldToDecal, ResolvedView.PreViewTranslation);
-	ResolvedDecal.PositionHigh = Decal.DecalToWorld.PostTranslation;
-	ResolvedDecal.DecalToWorld = Decal.DecalToWorld.M;
-	ResolvedDecal.DecalToWorldInvScale = Decal.InvNonUniformScale;
-	ResolvedDecal.Orientation = normalize(Decal.DecalToWorld.M[0].xyz);
-	ResolvedDecal.Color = Decal.Color;
+	ResolvedDecal.SvPositionToDecal = Record.TranslatedWorldToDecal;
+	ResolvedDecal.PositionHigh = Record.PositionHigh;
+	ResolvedDecal.DecalToWorld = Record.DecalToWorld;
+	ResolvedDecal.DecalToWorldInvScale = Record.InvNonUniformScale;
+	ResolvedDecal.Orientation = normalize(Record.DecalToWorld[0].xyz);
+	ResolvedDecal.Color = Record.Color;
 	return true;
 }
 
@@ -141,7 +129,7 @@ RAY_TRACING_ENTRY_CALLABLE(RayTracingDecalMaterialShader, FDecalShaderPayload, P
 {
 	ResolvedView = ResolveView();
 
-	if (!SetupResolvedDecal(Payload.DecalInstanceId))
+	if (!SetupResolvedDecal(Payload.DecalIndex))
 	{
 		return;
 	}

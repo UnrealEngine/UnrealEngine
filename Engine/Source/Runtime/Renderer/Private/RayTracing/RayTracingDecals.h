@@ -5,6 +5,15 @@
 #include "CoreMinimal.h"
 #include "RenderGraphResources.h"
 #include "RenderGraphDefinitions.h"
+#include "SceneUniformBuffer.h"
+
+/** Resolving the decal records into their own buffer has been measured as faster than reading from GPUScene in the callable shaders. */
+BEGIN_SHADER_PARAMETER_STRUCT(FPathTracingDecalSceneParameters, )
+	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, Records)
+END_SHADER_PARAMETER_STRUCT()
+
+// Declared on every platform: the scene uniform buffer layout must not depend on RHI_RAYTRACING, shaders are compiled by a build that has it.
+DECLARE_SCENE_UB_STRUCT(FPathTracingDecalSceneParameters, PathTracingDecals, )
 
 #if RHI_RAYTRACING
 
@@ -61,10 +70,24 @@ TRDGUniformBufferRef<FRayTracingDecals> CreateNullRayTracingDecalsUniformBuffer(
 TRDGUniformBufferRef<FRayTracingDecals> CreateRayTracingDecalData(FRDGBuilder& GraphBuilder, FScene& Scene, const FViewInfo& View, uint32 BaseCallableSlotIndex, uint32& OutNumCallableSlots);
 
 /**
- * Fills the decal grid of View.RayTracingDecalUniformBuffer from GPUScene. Call when the path tracer renders the view,
- * after the frame's GPUScene uploads and compute instance writes (CreateRayTracingDecalData runs before them).
+ * Fills the decal grid of View.RayTracingDecalUniformBuffer and the view's decal records from GPUScene, and publishes
+ * the records in the scene uniform buffer for the lifetime of the scope.
+ * Create when the path tracer renders the view, after the frame's GPUScene uploads and compute instance writes, and
+ * keep it alive until the last path tracing pass of the view.
  */
-void AddRayTracingDecalPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View);
+class FScopedRayTracingDecals
+{
+public:
+	FScopedRayTracingDecals(FRDGBuilder& InGraphBuilder, FViewInfo const& InView);
+	~FScopedRayTracingDecals();
+
+	UE_NONCOPYABLE(FScopedRayTracingDecals);
+
+private:
+	FRDGBuilder& GraphBuilder;
+	FViewInfo const& View;
+	bool bPublishedRecords = false;
+};
 
 FShaderType* GetRayTracingDecalMaterialShaderType(EBlendMode BlendMode);
 
