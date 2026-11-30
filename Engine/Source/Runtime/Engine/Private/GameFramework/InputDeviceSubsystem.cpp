@@ -714,7 +714,7 @@ void UInputDeviceSubsystem::SetMostRecentlyUsedHardwareDevice(const FInputDevice
 	const bool bUserLatestDeviceChanged = (LatestUserData.LatestDeviceId != InDeviceId);
 
 	// Keep track of the latest hardware device and the latest of this type for the given user
-	LatestUserData.LatestDevices.FindOrAdd(InHardwareId.PrimaryDeviceType, InDeviceId);
+	LatestUserData.LatestDevices.Add(InHardwareId.PrimaryDeviceType, InDeviceId);
 	LatestUserData.LatestDeviceId = InDeviceId;
 
 	// Fire the delegate when EITHER (a) the user just switched to a different device, or (b) the
