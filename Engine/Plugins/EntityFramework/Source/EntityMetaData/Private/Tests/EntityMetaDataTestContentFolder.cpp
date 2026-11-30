@@ -373,6 +373,8 @@ FScopedTestContentFolder::FScopedTestContentFolder(FAutomationTestBase& InTest, 
 
 FScopedTestContentFolder::~FScopedTestContentFolder()
 {
+#if WITH_AUTOMATION_WORKER
+	// CheckPackageTablesUnder is defined with the gym readers test, which compiles only with the automation worker
 	const TArray<FString> Folders = ContentFolder::GetFoldersOnDisk(PackagePath);
 	for (const FString& Folder : Folders)
 	{
@@ -381,6 +383,7 @@ FScopedTestContentFolder::~FScopedTestContentFolder()
 			Utils::CheckPackageTablesUnder(Test, Folder);
 		}
 	}
+#endif
 	// Unloading the test's packages marks them deleted in the editor (FAssetRegistryModule::AssetDeleted): when the directory watcher then
 	// reports a file the test saved, the asset registry warns that the package was modified on disk; when it reports it is timing, so any number
 	Test.AddExpectedMessagePlain(TEXT("package was marked as deleted in editor, but has been modified on disk"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);

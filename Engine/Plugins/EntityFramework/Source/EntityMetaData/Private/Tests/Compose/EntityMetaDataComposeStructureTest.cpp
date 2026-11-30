@@ -1,5 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Misc/AutomationTest.h"
+#include "Tests/EntityMetaDataGeneratedTestTypes.h"
+#include "UObject/PackageStructuredMetadata.h"
+
+// Outside the tests' guard: the class is registered wherever its header is compiled, which includes targets that compile the automation
+// tests without the automation worker (the content worker)
+#if WITH_EDITORONLY_DATA
+void UEntityMetaDataTestSectionPayloadSource::GetPackageStructuredMetadata(FPackageStructuredMetadataContext& InOutSaveContext)
+{
+	Super::GetPackageStructuredMetadata(InOutSaveContext);
+	FEntityMetaDataTestSectionPayload Payload;
+	Payload.Value = 1;
+	InOutSaveContext.Add(Payload);
+}
+#endif
 
 #if WITH_AUTOMATION_WORKER && WITH_EDITOR
 
@@ -582,16 +596,6 @@ bool FEntityMetaDataTemplateOnlyStructureTest::RunTest(const FString& Parameters
 
 	return true;
 }
-
-#if WITH_EDITORONLY_DATA
-void UEntityMetaDataTestSectionPayloadSource::GetPackageStructuredMetadata(FPackageStructuredMetadataContext& InOutSaveContext)
-{
-	Super::GetPackageStructuredMetadata(InOutSaveContext);
-	FEntityMetaDataTestSectionPayload Payload;
-	Payload.Value = 1;
-	InOutSaveContext.Add(Payload);
-}
-#endif
 
 namespace UE::EntityMetaData::Tests::OrphanedOverrides
 {

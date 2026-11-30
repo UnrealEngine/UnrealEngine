@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+
+// The gym this test builds (UE::EntityMetaData::Tests::Content::PrepareGym) is compiled only with the automation worker
+#if WITH_AUTOMATION_WORKER && WITH_EDITOR
 
 #include "Containers/Ticker.h"
 #include "Editor.h"
@@ -665,4 +668,4 @@ namespace UE::EntityMetaData::Tests::ViewerGym
 	}
 }
 
-#endif // WITH_DEV_AUTOMATION_TESTS
+#endif // WITH_AUTOMATION_WORKER && WITH_EDITOR
