@@ -7,15 +7,19 @@
 
 #include "Physics/NetworkPhysicsSettingsComponent.h"
 #include "Chaos/Declares.h"
+#include "ComponentReregisterContext.h"
 #include "Components/PrimitiveComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "EngineLogs.h"
+#include "GameFramework/Actor.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Misc/App.h"
 #include "PBDRigidsSolver.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
+#include "Physics/NetworkPhysicsComponent.h"
 #include "PhysicsEngine/PhysicsObjectExternalInterface.h"
 #include "PhysicsProxy/ClusterUnionPhysicsProxy.h"
 #include "PhysicsProxy/GeometryCollectionPhysicsProxy.h"
@@ -38,6 +42,29 @@ namespace PhysicsReplicationLODCVars
 {
 	// Defined in PhysicsReplicationLOD.cpp.
 	extern float FocalPointRegistrationRetrySeconds;
+}
+
+namespace UE::NetworkPhysicsSettings::Private
+{
+	Chaos::FPhysicsObjectHandle GetRootPhysicsObject(const AActor* Actor)
+	{
+		const UPrimitiveComponent* RootPrimComp = Actor ? Cast<UPrimitiveComponent>(Actor->GetRootComponent()) : nullptr;
+		return RootPrimComp ? RootPrimComp->GetPhysicsObjectByName(NAME_None) : nullptr;
+	}
+
+	/** Network physics components read the settings when they initialize, which can come before the actor counts as initialized */
+	bool HasInitializedNetworkPhysicsComponent(const AActor& Actor)
+	{
+		const TInlineComponentArray<UNetworkPhysicsComponent*> NetworkPhysicsComponents(&Actor);
+		for (const UNetworkPhysicsComponent* NetworkPhysicsComponent : NetworkPhysicsComponents)
+		{
+			if (NetworkPhysicsComponent->HasBeenInitialized())
+			{
+				return true;
+			}
+		}
+		return false;
+	}
 }
 
 /** Static Initialization*/
@@ -110,7 +137,7 @@ void UNetworkPhysicsSettingsComponent::OnRegister()
 								}
 
 								// Apply resimulation error correction settings for render interpolation to the physics proxy
-								GetSettings().ResimulationSettings.ResimulationErrorCorrectionSettings.ApplySettings_External(PhysicsObject);
+								ApplyResimErrorCorrectionSettings(PhysicsObject);
 							}
 						}
 					}
@@ -160,6 +187,18 @@ void UNetworkPhysicsSettingsComponent::OnUnregister()
 			{
 				if (Chaos::FPhysicsSolver* Solver = PhysScene->GetSolver())
 				{
+					// Physics replication keeps the settings until the physics object unregisters, and the data asset keeps them alive
+					if (const Chaos::FConstPhysicsObjectHandle PhysicsObject = UE::NetworkPhysicsSettings::Private::GetRootPhysicsObject(GetOwner()))
+					{
+						Solver->EnqueueCommandImmediate([Solver, PhysicsObject]()
+							{
+								if (IPhysicsReplicationAsync* PhysRep = Solver->GetPhysicsReplication_Internal())
+								{
+									PhysRep->RegisterSettings(PhysicsObject, nullptr);
+								}
+							});
+					}
+
 					Solver->UnregisterAndFreeSimCallbackObject_External(NetworkPhysicsSettings_Internal);
 				}
 			}
@@ -211,10 +250,15 @@ void UNetworkPhysicsSettingsComponent::OnComponentPhysicsStateChanged(UPrimitive
 			}
 
 			// Apply resimulation error correction settings for render interpolation to the physics proxy
-			GetSettings().ResimulationSettings.ResimulationErrorCorrectionSettings.ApplySettings_External(PhysicsObject);
+			ApplyResimErrorCorrectionSettings(PhysicsObject);
 		}
 
 		RegisterInPhysicsReplicationLOD();
+	}
+	else if (StateChange == EComponentPhysicsStateChange::Destroyed)
+	{
+		// The custom error correction settings go away with the proxy
+		bInstalledResimErrorCorrectionOverride = false;
 	}
 }
 
@@ -345,6 +389,69 @@ UNetworkPhysicsSettingsComponent* UNetworkPhysicsSettingsComponent::GetSettingsF
 {
 	UNetworkPhysicsSettingsComponent** Value = UNetworkPhysicsSettingsComponent::ObjectToSettings_External.Find(Owner);
 	return Value ? *Value : nullptr;
+}
+
+void UNetworkPhysicsSettingsComponent::SetSettingsDataAsset(UNetworkPhysicsSettingsDataAsset* InSettingsDataAsset)
+{
+	const AActor* OwningActor = GetOwner();
+	if (OwningActor && (OwningActor->IsActorInitialized() || UE::NetworkPhysicsSettings::Private::HasInitializedNetworkPhysicsComponent(*OwningActor)))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Can't set the settings data asset of %s after its actor is initialized."), *GetPathName()));
+		return;
+	}
+
+	Modify();
+
+	// Undo the error correction settings this component installed; OnRegister applies the new asset's only when it overrides them
+	if (bInstalledResimErrorCorrectionOverride)
+	{
+		FNetworkPhysicsSettingsResimulationErrorCorrection::ResetSettings_External(UE::NetworkPhysicsSettings::Private::GetRootPhysicsObject(OwningActor));
+		bInstalledResimErrorCorrectionOverride = false;
+	}
+
+	// OnRegister hands the settings to the physics thread
+	FComponentReregisterContext ReregisterContext(this);
+	SettingsDataAsset = InSettingsDataAsset;
+}
+
+void UNetworkPhysicsSettingsComponent::ApplyResimErrorCorrectionSettings(Chaos::FPhysicsObjectHandle PhysicsObject)
+{
+	const FNetworkPhysicsSettingsResimulationErrorCorrection& ErrorCorrectionSettings = GetSettings().ResimulationSettings.ResimulationErrorCorrectionSettings;
+	ErrorCorrectionSettings.ApplySettings_External(PhysicsObject);
+	if (PhysicsObject && ErrorCorrectionSettings.bOverrideResimErrorInterpolationSettings)
+	{
+		bInstalledResimErrorCorrectionOverride = true;
+	}
+}
+
+FNetworkPhysicsReplicationState UNetworkPhysicsSettingsComponent::GetPhysicsReplicationState(const AActor* Actor)
+{
+	FNetworkPhysicsReplicationState State;
+	if (!Actor)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Can't read the network physics replication state of a null actor."));
+		return State;
+	}
+
+	State.RequestedMode = Actor->GetPhysicsReplicationMode();
+	if (const UNetworkPhysicsSettingsComponent* SettingsComponent = Actor->FindComponentByClass<UNetworkPhysicsSettingsComponent>())
+	{
+		State.SettingsDataAsset = SettingsComponent->SettingsDataAsset;
+	}
+
+	UPrimitiveComponent* RootPrimComp = Cast<UPrimitiveComponent>(Actor->GetRootComponent());
+	const UWorld* World = Actor->GetWorld();
+	const FPhysScene* PhysScene = World ? World->GetPhysicsScene() : nullptr;
+	const IPhysicsReplication* PhysicsReplication = PhysScene ? PhysScene->GetPhysicsReplication() : nullptr;
+	FPhysicsReplicationTargetStatus TargetStatus;
+	if (RootPrimComp && PhysicsReplication && PhysicsReplication->GetTargetStatus(RootPrimComp, TargetStatus))
+	{
+		State.bHasReplicationTarget = true;
+		State.EffectiveMode = TargetStatus.EffectiveMode;
+		State.FallbackReason = TargetStatus.FallbackReason;
+		State.LastResult = TargetStatus.Result;
+	}
+	return State;
 }
 
 void FNetworkPhysicsSettingsResimulationErrorCorrection::ApplySettings_External(Chaos::FPhysicsObjectHandle PhysicsObject, const bool bInForceOverride/* = false*/) const

@@ -9,6 +9,7 @@
 
 #include "Engine/EngineTypes.h"
 #include "Engine/ReplicatedState.h"
+#include "HAL/CriticalSection.h"
 #include "Misc/Optional.h"
 #include "PhysicsReplicationInterface.h"
 #include "Physics/PhysicsInterfaceDeclares.h"
@@ -115,6 +116,9 @@ struct FReplicatedPhysicsTargetAsync
 		, AverageReceiveInterval(5.0f)
 		, RepMode(EPhysicsReplicationMode::Default)
 		, RepModeOverride(EPhysicsReplicationMode::Default)
+		, RequestedRepMode(EPhysicsReplicationMode::Default)
+		, FallbackReason(EPhysicsReplicationFallbackReason::None)
+		, LastResult(EPhysicsReplicationTargetResult::Applied)
 		, PrevPosTarget()
 		, PrevRotTarget()
 		, PrevPos()
@@ -155,6 +159,15 @@ struct FReplicatedPhysicsTargetAsync
 	/** The replication mode this PhysicsObject should use */
 	EPhysicsReplicationMode RepMode;
 	EPhysicsReplicationMode RepModeOverride;
+
+	/** The replication mode the server sent, before LOD or fallbacks change RepMode */
+	EPhysicsReplicationMode RequestedRepMode;
+
+	/** Why RepMode was last changed away from RequestedRepMode */
+	EPhysicsReplicationFallbackReason FallbackReason;
+
+	/** What the replication mode did with this target on its last run */
+	EPhysicsReplicationTargetResult LastResult;
 
 	/** Correction values from previous update */
 	FVector PrevPosTarget;
@@ -247,6 +260,9 @@ public:
 	virtual void RemoveParticleSimDecaySettings(Chaos::FConstPhysicsObjectHandle PhysicsObject) override;
 	//~ End IPhysicsReplicationAsync interface
 
+	/** Get, on the game thread, what replication last applied to PhysicsObject. Returns false if PhysicsObject has not received a replicated target. */
+	bool GetTargetStatus_External(Chaos::FConstPhysicsObjectHandle PhysicsObject, FPhysicsReplicationTargetStatus& OutStatus) const;
+
 private:
 	float LatencyOneWay;
 	FRigidBodyErrorCorrection ErrorCorrectionDefault;
@@ -271,9 +287,19 @@ private:
 
 	uint8 LastAsyncInputIdentifier = 0;
 
+	bool bHasWarnedRewindDataUnavailable = false;
+
+	/** Written only on the physics thread, under TargetStatusLock. The physics thread reads it without the lock. */
+	TMap<Chaos::FConstPhysicsObjectHandle, FPhysicsReplicationTargetStatus> ObjectToTargetStatus;
+	mutable FCriticalSection TargetStatusLock;
+
 private:
 	FReplicatedPhysicsTargetAsync* AddObjectToReplication(Chaos::FConstPhysicsObjectHandle PhysicsObject);
 	void RemoveObjectFromReplication(Chaos::FConstPhysicsObjectHandle PhysicsObject);
+	void PublishTargetStatus(Chaos::FConstPhysicsObjectHandle PhysicsObject, const FReplicatedPhysicsTargetAsync& Target, EPhysicsReplicationMode EffectiveMode);
+	void PublishSkippedTargetStatuses();
+	void RemoveTargetStatus(Chaos::FConstPhysicsObjectHandle PhysicsObject);
+	void WarnResimulationUnavailableOnce(const Chaos::FPBDRigidParticleHandle* RequestingParticle);
 	void UpdateAsyncTarget(const FPhysicsRepAsyncInputData& Input, Chaos::FPBDRigidsSolver* RigidsSolver);
 	void UpdateRewindDataTarget(const FPhysicsRepAsyncInputData& Input);
 	void CacheResimInteractions();
@@ -284,7 +310,7 @@ private:
 	// Sets SettingsCurrent to either the objects custom settings or to the default settings
 	void FetchObjectSettings(Chaos::FConstPhysicsObjectHandle PhysicsObject); 
 	bool UsePhysicsReplicationLOD();
-	void CheckTargetResimValidity(FReplicatedPhysicsTargetAsync& Target);
+	void CheckTargetResimValidity(FReplicatedPhysicsTargetAsync& Target, const Chaos::FPBDRigidParticleHandle* Particle);
 	void ApplyPhysicsReplicationLOD(Chaos::FConstPhysicsObjectHandle PhysicsObjectHandle, FReplicatedPhysicsTargetAsync& Target, const uint32 LODFlags);
 	void DebugDrawReplicationMode(Chaos::FConstPhysicsObjectHandle PhysicsObjectHandle, const FReplicatedPhysicsTargetAsync& Target);
 
@@ -294,8 +320,8 @@ private:
 	/** Check if a target is valid for resimulation or not */
 	bool IsTargetValidForResim(const FReplicatedPhysicsTargetAsync& Target) const;
 
-	/** Returns RewindData if it already exists, otherwise enables RewindCapture (when network physics prediction and a fixed timestep are in use) and returns the freshly enabled instance. Returns nullptr if neither conditions allow enabling. */
-	Chaos::FRewindData* GetOrEnableRewindData(Chaos::FPBDRigidsSolver* RigidsSolver);
+	/** Returns RewindData if it already exists, otherwise enables RewindCapture (when network physics prediction and a fixed timestep are in use) and returns the freshly enabled instance. Returns nullptr if neither conditions allow enabling; the first time, warns naming RequestingParticle. */
+	Chaos::FRewindData* GetOrEnableRewindData(Chaos::FPBDRigidsSolver* RigidsSolver, const Chaos::FPBDRigidParticleHandle* RequestingParticle);
 
 	/** Static function to extrapolate a target for N ticks using X DeltaSeconds */
 	static void ExtrapolateTarget(FReplicatedPhysicsTargetAsync& Target, const int32 ExtrapolateFrames, const float DeltaSeconds);
@@ -347,6 +373,9 @@ struct FReplicatedPhysicsTarget
 	/** The replication mode the target should be used with */
 	EPhysicsReplicationMode ReplicationMode;
 
+	/** What the BodyInstance flow did with this target on its last tick, unset until it runs */
+	TOptional<EPhysicsReplicationTargetResult> LastResult;
+
 #if !UE_BUILD_SHIPPING
 	FDebugFloatHistory ErrorHistory;
 #endif
@@ -376,6 +405,8 @@ public:
 	ENGINE_API void RemoveReplicatedTarget(Chaos::FConstPhysicsObjectHandle PhysicsObject);
 
 	virtual int32 GetNetworkPhysicsTickOffset() const override { return NetworkPhysicsTickOffset; }
+
+	ENGINE_API virtual bool GetTargetStatus(UPrimitiveComponent* Component, FPhysicsReplicationTargetStatus& OutStatus) const override;
 
 protected:
 

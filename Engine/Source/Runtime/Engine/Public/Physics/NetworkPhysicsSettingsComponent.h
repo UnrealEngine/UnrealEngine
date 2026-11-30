@@ -784,6 +784,77 @@ private:
 	TSharedPtr<FNetworkPhysicsSettingsData> Settings_Internal = nullptr;
 };
 
+/** Why physics replication applies a different mode than the actor requests */
+UENUM(meta = (PythonType))
+enum class EPhysicsReplicationFallbackReason : uint8
+{
+	None,
+	/** The replicated state has no server physics frame, which needs physics prediction */
+	NoServerFrame,
+	/** Resimulation needs rewind data, which needs physics prediction */
+	NoRewindDataPredictionOff,
+	/** Resimulation needs rewind data, which needs a fixed physics timestep */
+	NoRewindDataNoFixedTimestep,
+	/** The client is far ahead of the server, so the target's frame is older than the rewind history */
+	TargetOlderThanRewindHistory,
+	/** The client is behind the server, so the target's frame is not simulated yet */
+	TargetAheadOfClient,
+	/** The target waits for newer server data */
+	WaitingForServerFrame,
+	/** Physics replication LOD chose the mode */
+	ReplicationLOD,
+};
+
+/** What physics replication did with a replicated target the last time it ran */
+UENUM(meta = (PythonType))
+enum class EPhysicsReplicationTargetResult : uint8
+{
+	/** Replication corrected the physics toward the target, or queued that correction on the physics thread */
+	Applied,
+	/** The target waits for newer server data */
+	Waiting,
+	/** A console variable turns this replication off */
+	SkippedByConsoleVariable,
+	/** The particle interacts with a resimulating particle, so replication leaves it alone */
+	SkippedDuringInteraction,
+	/** The target can't be used for resimulation */
+	InvalidForResimulation,
+	/** The target has a zero or non-unit rotation, so replication ignores it */
+	InvalidTarget,
+	/** The replication mode is None */
+	NotReplicated,
+};
+
+/** How an actor's physics replicates in its world */
+USTRUCT(meta = (PythonType))
+struct FNetworkPhysicsReplicationState
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (PythonReadOnly))
+	EPhysicsReplicationMode RequestedMode = EPhysicsReplicationMode::Default;
+
+	/** False until a replicated physics target arrives, so always false on the server. With Default replication on the BodyInstance flow, only true while that flow holds a target. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bHasReplicationTarget = false;
+
+	/** The mode physics replication last applied. Only set when bHasReplicationTarget is true. */
+	UPROPERTY(meta = (PythonReadOnly))
+	EPhysicsReplicationMode EffectiveMode = EPhysicsReplicationMode::Default;
+
+	/** Only set when EffectiveMode differs from RequestedMode */
+	UPROPERTY(meta = (PythonReadOnly))
+	EPhysicsReplicationFallbackReason FallbackReason = EPhysicsReplicationFallbackReason::None;
+
+	/** Only set when bHasReplicationTarget is true */
+	UPROPERTY(meta = (PythonReadOnly))
+	EPhysicsReplicationTargetResult LastResult = EPhysicsReplicationTargetResult::Applied;
+
+	/** Null when the default settings apply */
+	UPROPERTY(meta = (PythonReadOnly))
+	TObjectPtr<UNetworkPhysicsSettingsDataAsset> SettingsDataAsset;
+};
+
 /** Settings Component for network replicated physics actors
 * Overrides default settings, CVar settings and project settings. */
 UCLASS(BlueprintType, MinimalAPI, meta = (BlueprintSpawnableComponent))
@@ -828,6 +899,12 @@ private:
 	/** Real seconds of retry left. Only time between two checks counts, so a world pause does not use it up */
 	double FocalPointRegistrationRetrySecondsLeft = 0.0;
 
+	/** Applies the resimulation error correction settings to the physics proxy, and records whether they overrode it */
+	void ApplyResimErrorCorrectionSettings(Chaos::FPhysicsObjectHandle PhysicsObject);
+
+	/** True once this component put custom error correction settings on the root physics proxy. The asset's override flag can change afterward, so it can't tell. */
+	bool bInstalledResimErrorCorrectionOverride = false;
+
 public:
 	/** Get the settings, on the game thread */
 	const FNetworkPhysicsSettingsData& GetSettings() const { return SettingsDataAsset ? SettingsDataAsset->GetSettings_External() : SettingsNetworkPhysicsData_Default; }
@@ -837,6 +914,14 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Networked Physics Settings")
 	TObjectPtr<UNetworkPhysicsSettingsDataAsset> SettingsDataAsset;
+
+	/** Scripts can't set SettingsDataAsset on a component instance because it is EditDefaultsOnly, so they use this. Raises once the owning actor is initialized. A null asset uses the default settings. */
+	UFUNCTION(meta = (PythonCallable), Category = "Networked Physics Settings")
+	ENGINE_API void SetSettingsDataAsset(UNetworkPhysicsSettingsDataAsset* InSettingsDataAsset);
+
+	/** Raises if Actor is null. */
+	UFUNCTION(meta = (PythonCallable, ScriptMethod = "GetNetworkPhysicsReplicationState"), Category = "Networked Physics Settings")
+	static ENGINE_API FNetworkPhysicsReplicationState GetPhysicsReplicationState(const AActor* Actor);
 
 // Deprecated properties
 #if WITH_EDITORONLY_DATA

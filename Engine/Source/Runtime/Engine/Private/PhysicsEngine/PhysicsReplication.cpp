@@ -443,6 +443,27 @@ void FPhysicsReplication::RemoveReplicatedTarget(Chaos::FConstPhysicsObjectHandl
 	ReplicatedTargetsQueue.Add(Target);
 }
 
+bool FPhysicsReplication::GetTargetStatus(UPrimitiveComponent* Component, FPhysicsReplicationTargetStatus& OutStatus) const
+{
+	if (Component == nullptr)
+	{
+		return false;
+	}
+
+	if (const FReplicatedPhysicsTarget* LegacyTarget = ComponentToTargets_DEPRECATED.Find(Component))
+	{
+		if (LegacyTarget->LastResult.IsSet())
+		{
+			OutStatus = FPhysicsReplicationTargetStatus();
+			OutStatus.EffectiveMode = EPhysicsReplicationMode::Default;
+			OutStatus.Result = *LegacyTarget->LastResult;
+			return true;
+		}
+	}
+
+	return PhysicsReplicationAsync && PhysicsReplicationAsync->GetTargetStatus_External(Component->GetPhysicsObjectByName(NAME_None), OutStatus);
+}
+
 
 void FPhysicsReplication::Tick(float DeltaSeconds)
 {
@@ -455,6 +476,11 @@ void FPhysicsReplication::OnTick(float DeltaSeconds, TMap<TWeakObjectPtr<UPrimit
 
 	if (ShouldSkipPhysicsReplication())
 	{
+		for (TPair<TWeakObjectPtr<UPrimitiveComponent>, FReplicatedPhysicsTarget>& ComponentAndTarget : ComponentsToTargets)
+		{
+			ComponentAndTarget.Value.LastResult = EPhysicsReplicationTargetResult::SkippedByConsoleVariable;
+		}
+
 		// Discard queued state targets instead of accumulating them.
 		ReplicatedTargetsQueue.RemoveAll([](const FReplicatedPhysicsTarget& Target)
 			{
@@ -603,6 +629,7 @@ void FPhysicsReplication::OnTick(float DeltaSeconds, TMap<TWeakObjectPtr<UPrimit
 							if (UpdatedState.Flags & ERigidBodyFlags::NeedsUpdate)
 							{
 								const int32 LocalFrame = PhysicsTarget.ServerFrame - NetworkPhysicsTickOffset;
+								PhysicsTarget.LastResult.Reset();
 								const bool bRestoredState = ApplyRigidBodyState(DeltaSeconds, BI, PhysicsTarget, PhysicErrorCorrection, PingSecondsOneWay, LocalFrame, 0);
 
 								// Need to update the component to match new position.
@@ -732,14 +759,19 @@ bool FPhysicsReplication::ApplyRigidBodyState(float DeltaSeconds, FBodyInstance*
 	else if (NewQuatSizeSqr < UE_KINDA_SMALL_NUMBER)
 	{
 		UE_LOGF(LogPhysics, Warning, "Invalid zero quaternion set for body. (%ls)", *BI->GetBodyDebugName());
+		PhysicsTarget.LastResult = EPhysicsReplicationTargetResult::InvalidTarget;
 		return bRestoredState;
 	}
 	else if (FMath::Abs(NewQuatSizeSqr - 1.f) > UE_KINDA_SMALL_NUMBER)
 	{
 		UE_LOGF(LogPhysics, Warning, "Quaternion (%f %f %f %f) with non-unit magnitude detected. (%ls)",
 			NewState.Quaternion.X, NewState.Quaternion.Y, NewState.Quaternion.Z, NewState.Quaternion.W, *BI->GetBodyDebugName());
+		PhysicsTarget.LastResult = EPhysicsReplicationTargetResult::InvalidTarget;
 		return bRestoredState;
 	}
+
+	// Corrections handed to the physics thread below count as applied once they are queued
+	PhysicsTarget.LastResult = EPhysicsReplicationTargetResult::Applied;
 
 	// Grab configuration variables from engine config or from CVars if overriding is turned on.
 	const float NetPingExtrapolation = CharacterMovementCVars::NetPingExtrapolation >= 0.0f ? CharacterMovementCVars::NetPingExtrapolation : ErrorCorrection.PingExtrapolation;
@@ -1032,10 +1064,18 @@ void FPhysicsReplicationAsync::OnPhysicsObjectUnregistered_Internal(Chaos::FCons
 
 void FPhysicsReplicationAsync::RegisterSettings(Chaos::FConstPhysicsObjectHandle PhysicsObject, TWeakPtr<const FNetworkPhysicsSettingsData> InSettings)
 {
-	if (PhysicsObject != nullptr)
+	if (PhysicsObject == nullptr)
 	{
-		TWeakPtr<const FNetworkPhysicsSettingsData>& Settings = ObjectToSettings.FindOrAdd(PhysicsObject);
-		Settings = InSettings;
+		return;
+	}
+
+	if (InSettings.IsValid())
+	{
+		ObjectToSettings.Add(PhysicsObject, InSettings);
+	}
+	else
+	{
+		ObjectToSettings.Remove(PhysicsObject);
 	}
 }
 
@@ -1172,7 +1212,7 @@ void FPhysicsReplicationAsync::AddResimulationRequest_Internal(const float Delta
 		// Enable rewind capture lazily on first sight of a resim-mode particle.
 		if (!RewindData)
 		{
-			RewindData = GetOrEnableRewindData(RigidsSolver);
+			RewindData = GetOrEnableRewindData(RigidsSolver, Interface.GetRigidParticle(InputData.PhysicsObject));
 		}
 
 		if (!RewindData || !IsTargetValidForResim(*Target))
@@ -1224,6 +1264,7 @@ void FPhysicsReplicationAsync::OnPreSimulate_Internal()
 				}
 			}
 		}
+		PublishSkippedTargetStatuses();
 		return;
 	}
 
@@ -1515,6 +1556,7 @@ void FPhysicsReplicationAsync::RemoveObjectFromReplication(Chaos::FConstPhysicsO
 	// Remove from Object-Target map
 	ObjectToTarget.Remove(PhysicsObject);
 	ObjectToLastTeleportSeq.Remove(PhysicsObject);
+	RemoveTargetStatus(PhysicsObject);
 
 	// Remove cached replicated ParticleID
 	Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
@@ -1580,6 +1622,7 @@ void FPhysicsReplicationAsync::UpdateAsyncTarget(const FPhysicsRepAsyncInputData
 		Target->PrevRotTarget = Input.TargetState.Quaternion;
 		Target->PrevLinVel = Input.TargetState.LinVel;
 		Target->RepModeOverride = Input.RepMode;
+		Target->RequestedRepMode = Input.RepMode;
 	}
 	check(Target);
 
@@ -1648,6 +1691,8 @@ void FPhysicsReplicationAsync::UpdateAsyncTarget(const FPhysicsRepAsyncInputData
 		Target->ReceiveFrame = CurrentFrame;
 		Target->TargetState = Input.TargetState;
 		Target->RepMode = Input.RepMode;
+		Target->RequestedRepMode = Input.RepMode;
+		Target->FallbackReason = EPhysicsReplicationFallbackReason::None;
 		Target->FrameOffset = NetworkPhysicsTickOffset;
 		Target->TickCount = 0;
 		Target->AccumulatedSleepSeconds = 0.0f;
@@ -1834,6 +1879,7 @@ void FPhysicsReplicationAsync::ApplyTargetStatesAsync(const float DeltaSeconds)
 		if (!Handle)
 		{
 			ObjectToLastTeleportSeq.Remove(POHandle);
+			RemoveTargetStatus(POHandle);
 			RemoveTargetHelper(Itr, nullptr);
 			continue;
 		}
@@ -1842,6 +1888,7 @@ void FPhysicsReplicationAsync::ApplyTargetStatesAsync(const float DeltaSeconds)
 		if (!RigidHandle)
 		{
 			ObjectToLastTeleportSeq.Remove(POHandle);
+			RemoveTargetStatus(POHandle);
 			RemoveTargetHelper(Itr, Handle);
 			continue;
 		}
@@ -1863,7 +1910,7 @@ void FPhysicsReplicationAsync::ApplyTargetStatesAsync(const float DeltaSeconds)
 		// Check new targets for resim validity
 		if (bFreshInputThisFrame)
 		{
-			CheckTargetResimValidity(Target);
+			CheckTargetResimValidity(Target, RigidHandle);
 		}
 
 		// Predictive Interpolation prep
@@ -1897,6 +1944,7 @@ void FPhysicsReplicationAsync::ApplyTargetStatesAsync(const float DeltaSeconds)
 		DebugDrawReplicationMode(POHandle, Target);
 
 		const EPhysicsReplicationMode RepMode = Target.IsWaiting() ? Target.RepModeOverride : Target.RepMode;
+		Target.LastResult = EPhysicsReplicationTargetResult::Applied;
 		switch (RepMode)
 		{
 			case EPhysicsReplicationMode::Default:
@@ -1912,9 +1960,11 @@ void FPhysicsReplicationAsync::ApplyTargetStatesAsync(const float DeltaSeconds)
 				break;
 
 			case EPhysicsReplicationMode::None:
+				Target.LastResult = EPhysicsReplicationTargetResult::NotReplicated;
 				bRemoveItr = true;
 				break;
 		}
+		PublishTargetStatus(POHandle, Target, RepMode);
 		Target.TickCount++;
 
 		if (bRemoveItr)
@@ -1930,7 +1980,7 @@ void FPhysicsReplicationAsync::ApplyTargetStatesAsync(const float DeltaSeconds)
 	PendingDeleteFromObjectToTarget.Reset();
 }
 
-void FPhysicsReplicationAsync::CheckTargetResimValidity(FReplicatedPhysicsTargetAsync& Target)
+void FPhysicsReplicationAsync::CheckTargetResimValidity(FReplicatedPhysicsTargetAsync& Target, const Chaos::FPBDRigidParticleHandle* Particle)
 {
 	if (Target.RepMode != EPhysicsReplicationMode::Resimulation)
 	{
@@ -1943,11 +1993,14 @@ void FPhysicsReplicationAsync::CheckTargetResimValidity(FReplicatedPhysicsTarget
 		return;
 	}
 
-	Chaos::FRewindData* RewindData = GetOrEnableRewindData(RigidsSolver);
+	Chaos::FRewindData* RewindData = GetOrEnableRewindData(RigidsSolver, Particle);
 	if (RewindData == nullptr)
 	{
 		// Can't perform resimulation without RewindData, revert to PredictiveInterpolation
 		Target.RepMode = EPhysicsReplicationMode::PredictiveInterpolation;
+		Target.FallbackReason = Chaos::FPBDRigidsSolver::IsNetworkPhysicsPredictionEnabled()
+			? EPhysicsReplicationFallbackReason::NoRewindDataNoFixedTimestep
+			: EPhysicsReplicationFallbackReason::NoRewindDataPredictionOff;
 		return;
 	}
 
@@ -1959,6 +2012,7 @@ void FPhysicsReplicationAsync::CheckTargetResimValidity(FReplicatedPhysicsTarget
 			// Client is far ahead of the server, switch over to Predictive Interpolation since it can't use incoming target states from the server to perform resimulations with
 
 			Target.RepMode = EPhysicsReplicationMode::PredictiveInterpolation;
+			Target.FallbackReason = EPhysicsReplicationFallbackReason::TargetOlderThanRewindHistory;
 		}
 		else if (PhysicsReplicationCVars::ResimulationCVars::bApplyPredictiveInterpolationWhenBehindServer)
 		{
@@ -1967,8 +2021,10 @@ void FPhysicsReplicationAsync::CheckTargetResimValidity(FReplicatedPhysicsTarget
 			* else FRewindData::CompareTargetsToLastFrame will check for already cached targets to resim with when the server has simulated the corresponding frame */
 
 			Target.RepMode = EPhysicsReplicationMode::PredictiveInterpolation;
+			Target.FallbackReason = EPhysicsReplicationFallbackReason::TargetAheadOfClient;
 		}
-		
+
+
 		if (NetworkPhysicsTickOffsetAssigned)
 		{
 			if (ResimOutOfBoundsCounter == 0)
@@ -1995,7 +2051,7 @@ void FPhysicsReplicationAsync::CheckTargetResimValidity(FReplicatedPhysicsTarget
 	}
 }
 
-Chaos::FRewindData* FPhysicsReplicationAsync::GetOrEnableRewindData(Chaos::FPBDRigidsSolver* RigidsSolver)
+Chaos::FRewindData* FPhysicsReplicationAsync::GetOrEnableRewindData(Chaos::FPBDRigidsSolver* RigidsSolver, const Chaos::FPBDRigidParticleHandle* RequestingParticle)
 {
 	if (RigidsSolver == nullptr)
 	{
@@ -2010,8 +2066,76 @@ Chaos::FRewindData* FPhysicsReplicationAsync::GetOrEnableRewindData(Chaos::FPBDR
 			RigidsSolver->EnableRewindCapture();
 			RewindData = RigidsSolver->GetRewindData();
 		}
+		else
+		{
+			WarnResimulationUnavailableOnce(RequestingParticle);
+		}
 	}
 	return RewindData;
+}
+
+void FPhysicsReplicationAsync::WarnResimulationUnavailableOnce(const Chaos::FPBDRigidParticleHandle* RequestingParticle)
+{
+	if (!bHasWarnedRewindDataUnavailable)
+	{
+		bHasWarnedRewindDataUnavailable = true;
+		FString ParticleName = RequestingParticle ? RequestingParticle->GetDebugName() : FString();
+		if (ParticleName.IsEmpty() && RequestingParticle)
+		{
+			ParticleName = FString::Printf(TEXT("particle %d"), RequestingParticle->UniqueIdx().Idx);
+		}
+		UE_LOGF(LogPhysics, Warning, "Resimulation physics replication can't run for '%ls': it needs physics prediction and a fixed physics timestep.", *ParticleName);
+	}
+}
+
+void FPhysicsReplicationAsync::PublishTargetStatus(Chaos::FConstPhysicsObjectHandle PhysicsObject, const FReplicatedPhysicsTargetAsync& Target, const EPhysicsReplicationMode EffectiveMode)
+{
+	FPhysicsReplicationTargetStatus Status;
+	Status.EffectiveMode = EffectiveMode;
+	// Only PredictiveInterpolation sets Waiting itself; keep results the tick set, such as SkippedDuringInteraction
+	const bool bWaitingOnOverride = Target.IsWaiting() && Target.LastResult == EPhysicsReplicationTargetResult::Applied;
+	Status.Result = bWaitingOnOverride ? EPhysicsReplicationTargetResult::Waiting : Target.LastResult;
+	if (EffectiveMode != Target.RequestedRepMode)
+	{
+		Status.FallbackReason = (Target.IsWaiting() && Target.RepModeOverride != Target.RepMode) ? EPhysicsReplicationFallbackReason::WaitingForServerFrame : Target.FallbackReason;
+	}
+
+	const FPhysicsReplicationTargetStatus* PublishedStatus = ObjectToTargetStatus.Find(PhysicsObject);
+	if (!PublishedStatus || PublishedStatus->EffectiveMode != Status.EffectiveMode || PublishedStatus->FallbackReason != Status.FallbackReason || PublishedStatus->Result != Status.Result)
+	{
+		FScopeLock Lock(&TargetStatusLock);
+		ObjectToTargetStatus.Add(PhysicsObject, Status);
+	}
+}
+
+void FPhysicsReplicationAsync::PublishSkippedTargetStatuses()
+{
+	for (TMap<Chaos::FConstPhysicsObjectHandle, FReplicatedPhysicsTargetAsync>::TIterator Itr = ObjectToTarget.CreateIterator(); Itr; ++Itr)
+	{
+		FReplicatedPhysicsTargetAsync& Target = Itr.Value();
+		Target.LastResult = EPhysicsReplicationTargetResult::SkippedByConsoleVariable;
+		PublishTargetStatus(Itr.Key(), Target, Target.IsWaiting() ? Target.RepModeOverride : Target.RepMode);
+	}
+}
+
+void FPhysicsReplicationAsync::RemoveTargetStatus(Chaos::FConstPhysicsObjectHandle PhysicsObject)
+{
+	if (ObjectToTargetStatus.Contains(PhysicsObject))
+	{
+		FScopeLock Lock(&TargetStatusLock);
+		ObjectToTargetStatus.Remove(PhysicsObject);
+	}
+}
+
+bool FPhysicsReplicationAsync::GetTargetStatus_External(Chaos::FConstPhysicsObjectHandle PhysicsObject, FPhysicsReplicationTargetStatus& OutStatus) const
+{
+	FScopeLock Lock(&TargetStatusLock);
+	if (const FPhysicsReplicationTargetStatus* Status = ObjectToTargetStatus.Find(PhysicsObject))
+	{
+		OutStatus = *Status;
+		return true;
+	}
+	return false;
 }
 
 void FPhysicsReplicationAsync::ApplyPhysicsReplicationLOD(Chaos::FConstPhysicsObjectHandle PhysicsObjectHandle, FReplicatedPhysicsTargetAsync& Target, const uint32 LODFlags)
@@ -2027,6 +2151,11 @@ void FPhysicsReplicationAsync::ApplyPhysicsReplicationLOD(Chaos::FConstPhysicsOb
 	if (Target.ServerFrame <= 0)
 	{
 		Target.RepMode = EPhysicsReplicationMode::PredictiveInterpolation;
+		Target.FallbackReason = EPhysicsReplicationFallbackReason::NoServerFrame;
+		if (Target.RequestedRepMode == EPhysicsReplicationMode::Resimulation && !Chaos::FPBDRigidsSolver::IsNetworkPhysicsPredictionEnabled())
+		{
+			WarnResimulationUnavailableOnce(Chaos::FPhysicsObjectInternalInterface::GetRead().GetRigidParticle(PhysicsObjectHandle));
+		}
 		Target.SimDecayTimeScale = 1.0f;
 
 		if (PhysicsReplicationLODCVars::bTransitionModeDebugLog)
@@ -2070,6 +2199,7 @@ void FPhysicsReplicationAsync::ApplyPhysicsReplicationLOD(Chaos::FConstPhysicsOb
 	if (LodData->AlignedTime >= FullPredictionTime || LodData->AlignedFrame == 0 || FullPredictionFrames <= 0)
 	{
 		Target.RepMode = EPhysicsReplicationMode::PredictiveInterpolation;
+		Target.FallbackReason = EPhysicsReplicationFallbackReason::ReplicationLOD;
 		Target.SimDecayTimeScale = 1.0f;
 		Target.LastLODFrame = CurrentFrame;
 
@@ -2093,6 +2223,7 @@ void FPhysicsReplicationAsync::ApplyPhysicsReplicationLOD(Chaos::FConstPhysicsOb
 	if (LodData->AlignedTime <= 0.0f)
 	{
 		Target.RepMode = EPhysicsReplicationMode::Resimulation;
+		Target.FallbackReason = EPhysicsReplicationFallbackReason::ReplicationLOD;
 		Target.SimDecayTimeScale = 1.0f;
 		Target.LastLODFrame = CurrentFrame;
 
@@ -2118,6 +2249,7 @@ void FPhysicsReplicationAsync::ApplyPhysicsReplicationLOD(Chaos::FConstPhysicsOb
 	if (LodData->AlignedFrame <= ExtrapolationFrameBoundary)
 	{
 		Target.RepMode = EPhysicsReplicationMode::PredictiveInterpolation;
+		Target.FallbackReason = EPhysicsReplicationFallbackReason::ReplicationLOD;
 		Target.SimDecayTimeScale = 1.0f;
 
 		// Run target extrapolation for non-sleeping particle
@@ -2151,17 +2283,18 @@ void FPhysicsReplicationAsync::ApplyPhysicsReplicationLOD(Chaos::FConstPhysicsOb
 
 	// Apply ResimDecay
 	Target.RepMode = EPhysicsReplicationMode::Resimulation;
+	Target.FallbackReason = EPhysicsReplicationFallbackReason::ReplicationLOD;
 
 	// Calculate TimeScale to decay the simulation with during resim to make the particle end up at AlignedTime at the end of a resim
 	Target.SimDecayTimeScale = FMath::Clamp(1.0f - (LodData->AlignedTime / FullPredictionTime), 0.0f, 1.0f);
 	
-	if (Chaos::FRewindData* RewindData = GetOrEnableRewindData(RigidsSolver))
+	Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
+	Chaos::FPBDRigidParticleHandle* RigidParticle = Interface.GetRigidParticle(PhysicsObjectHandle);
+	if (Chaos::FRewindData* RewindData = GetOrEnableRewindData(RigidsSolver, RigidParticle))
 	{
 		if (LocalFrame > RewindData->GetBlockedResimFrame())
 		{
 			// Request a resimulation for particles while inside the transition ZoneResim
-			Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
-			Chaos::FPBDRigidParticleHandle* RigidParticle = Interface.GetRigidParticle(PhysicsObjectHandle);
 			RewindData->RequestResimulation(LocalFrame, RigidParticle);
 		}
 	}
@@ -2248,6 +2381,7 @@ bool FPhysicsReplicationAsync::DefaultReplication(Chaos::FPBDRigidParticleHandle
 
 	if (PhysicsReplicationCVars::ResimulationCVars::bDisableReplicationOnInteraction && ParticlesInResimIslands.Contains(Handle->GetHandleIdx()))
 	{
+		Target.LastResult = EPhysicsReplicationTargetResult::SkippedDuringInteraction;
 		return false;
 	}
 
@@ -2303,12 +2437,14 @@ bool FPhysicsReplicationAsync::DefaultReplication(Chaos::FPBDRigidParticleHandle
 	else if (NewQuatSizeSqr < UE_KINDA_SMALL_NUMBER)
 	{
 		UE_LOGF(LogPhysics, Warning, "Invalid zero quaternion set for body. (%ls)", *ObjectName);
+		Target.LastResult = EPhysicsReplicationTargetResult::InvalidTarget;
 		return bRestoredState;
 	}
 	else if (FMath::Abs(NewQuatSizeSqr - 1.f) > UE_KINDA_SMALL_NUMBER)
 	{
 		UE_LOGF(LogPhysics, Warning, "Quaternion (%f %f %f %f) with non-unit magnitude detected. (%ls)",
 			NewState.Quaternion.X, NewState.Quaternion.Y, NewState.Quaternion.Z, NewState.Quaternion.W, *ObjectName);
+		Target.LastResult = EPhysicsReplicationTargetResult::InvalidTarget;
 		return bRestoredState;
 	}
 	// Grab configuration variables from engine config or from CVars if overriding is turned on.
@@ -2490,6 +2626,7 @@ bool FPhysicsReplicationAsync::PredictiveInterpolation(Chaos::FPBDRigidParticleH
 {
 	if (PhysicsReplicationCVars::PredictiveInterpolationCVars::bSkipReplication)
 	{
+		Target.LastResult = EPhysicsReplicationTargetResult::SkippedByConsoleVariable;
 		return true;
 	}
 
@@ -2503,6 +2640,7 @@ bool FPhysicsReplicationAsync::PredictiveInterpolation(Chaos::FPBDRigidParticleH
 	{
 		// If particle is in an island with a resim object, don't run replication and wait for an up to date target (after leaving the island)
 		Target.SetWaiting(RigidsSolver->GetCurrentFrame() + NetworkPhysicsTickOffset, EPhysicsReplicationMode::Resimulation);
+		Target.LastResult = EPhysicsReplicationTargetResult::SkippedDuringInteraction;
 		return false;
 	}
 
@@ -2569,6 +2707,7 @@ bool FPhysicsReplicationAsync::PredictiveInterpolation(Chaos::FPBDRigidParticleH
 	// If waiting on an up to date state, early out but allow target clearing since we might not receive a new state if target is already set to sleep for example
 	if (Target.IsWaiting())
 	{
+		Target.LastResult = EPhysicsReplicationTargetResult::Waiting;
 		return EndReplicationHelper(Target, true);
 	}
 
@@ -3121,10 +3260,11 @@ bool FPhysicsReplicationAsync::ResimulationReplication(Chaos::FPBDRigidParticleH
 		return true;
 	}
 
-	Chaos::FRewindData* RewindData = GetOrEnableRewindData(RigidsSolver);
+	Chaos::FRewindData* RewindData = GetOrEnableRewindData(RigidsSolver, Handle);
 
 	if (!IsTargetValidForResim(Target) || !Handle)
 	{
+		Target.LastResult = EPhysicsReplicationTargetResult::InvalidForResimulation;
 		return true;
 	}
 

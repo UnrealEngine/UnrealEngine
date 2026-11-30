@@ -37,6 +37,14 @@ struct FParticleSimDecaySettings
 	}
 };
 
+/** What physics replication last applied to a replicated physics object */
+struct FPhysicsReplicationTargetStatus
+{
+	EPhysicsReplicationMode EffectiveMode = EPhysicsReplicationMode::Default;
+	EPhysicsReplicationFallbackReason FallbackReason = EPhysicsReplicationFallbackReason::None;
+	EPhysicsReplicationTargetResult Result = EPhysicsReplicationTargetResult::Applied;
+};
+
 class IPhysicsReplication // Game Thread API
 {
 public:
@@ -50,6 +58,9 @@ public:
 
 	/** Get the network physics tick offset on the game thread */
 	virtual int32 GetNetworkPhysicsTickOffset() const { return 0; }
+
+	/** Get, on the game thread, what physics replication last did with the replicated target of Component. Returns false if Component has no replicated target. Implementations that don't track target status return false. */
+	virtual bool GetTargetStatus(UPrimitiveComponent* Component, FPhysicsReplicationTargetStatus& OutStatus) const { return false; }
 };
 
 class IPhysicsReplicationAsync // Physics Thread API
