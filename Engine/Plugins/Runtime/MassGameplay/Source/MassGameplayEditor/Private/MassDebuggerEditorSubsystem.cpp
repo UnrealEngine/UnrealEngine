@@ -1010,7 +1010,7 @@ TArray<FMassEntityHandle> UMassDebuggerEditorSubsystem::GetQueryEntities(UWorld*
 	TArray<FMassEntityHandle> Entities;
 #if WITH_MASSENTITY_DEBUG
 	FMassDebuggerSavedQuery SavedQuery;
-	if (GetEntityManager(World, TEXT("GetQueryEntities")) == nullptr || !MakeSavedQuery(Query, SavedQuery, TEXT("GetQueryEntities")))
+	if (GetEntityManager(World, TEXT("GetQueryEntities")) == nullptr || World == nullptr || !MakeSavedQuery(Query, SavedQuery, TEXT("GetQueryEntities")))
 	{
 		return Entities;
 	}
