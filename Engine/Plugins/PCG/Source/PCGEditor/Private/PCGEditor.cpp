@@ -1518,9 +1518,9 @@ void FPCGEditor::OnDeterminismNodeTest() const
 				}
 
 				// Custom tests
-				if (PCGNode->GetSettings()->DeterminismSettings.bUseBlueprintDeterminismTest)
+				TSubclassOf<UPCGDeterminismTestBlueprintBase> Blueprint = PCGNode->GetSettings()->DeterminismSettings.DeterminismTestBlueprint;
+				if (PCGNode->GetSettings()->DeterminismSettings.bUseBlueprintDeterminismTest && Blueprint)
 				{
-					TSubclassOf<UPCGDeterminismTestBlueprintBase> Blueprint = PCGNode->GetSettings()->DeterminismSettings.DeterminismTestBlueprint;
 					Blueprint.GetDefaultObject()->ExecuteTest(PCGNode, *NodeResult);
 					FName BlueprintName(Blueprint->GetName());
 
