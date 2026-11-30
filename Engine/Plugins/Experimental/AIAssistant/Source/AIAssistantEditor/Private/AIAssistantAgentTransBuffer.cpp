@@ -38,6 +38,20 @@ int32 UAIAssistantAgentTransBuffer::Begin(const TCHAR* SessionContext, const FTe
 	return Result;
 }
 
+void UAIAssistantAgentTransBuffer::SetOnReset(TFunction<void()> InOnReset)
+{
+	OnReset = MoveTemp(InOnReset);
+}
+
+void UAIAssistantAgentTransBuffer::Reset(const FText& Reason)
+{
+	Super::Reset(Reason);
+	if (OnReset)
+	{
+		OnReset();
+	}
+}
+
 bool UAIAssistantAgentTransBuffer::Undo(bool bCanRedo)
 {
 	// Flip-applying captured engine records is the reinstancing crash path this

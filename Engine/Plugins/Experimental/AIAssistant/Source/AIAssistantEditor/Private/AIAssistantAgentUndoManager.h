@@ -318,6 +318,9 @@ private:
 	 */
 	void DropHoldersOfObjectsWithin(const UObject& Outer, const FString& Reason);
 
+	/** Drop what a capturing call recorded and created so far, keeping those changes for good. Its later spans record into the emptied store. */
+	void DropToolCallRecordsSoFar(const FString& ToolCallId);
+
 	void HandleObjectsReinstanced(const TMap<UObject*, UObject*>& OldToNewInstances);
 	void HandlePreBeginPIE(const bool bIsSimulating);
 	void HandlePrepareToCleanse(UObject* Object);

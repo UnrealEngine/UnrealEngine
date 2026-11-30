@@ -138,6 +138,11 @@ namespace UE::AIAssistant
 		// Wired before any span installs the buffer, so the first span's
 		// transaction begins with the store already in place.
 		Capture->Buffer->SetRecordStore(Capture->Store);
+		// The editor resets undo once what came before can no longer be undone, as when a Level Instance edit is entered.
+		Capture->Buffer->SetOnReset([this, ToolCallId]
+		{
+			DropToolCallRecordsSoFar(ToolCallId);
+		});
 		Capture->Tracker = MakeUnique<FAgentCreatedObjectTracker>(Capture->Buffer.Get());
 
 		ToolCallCaptures.Add(ToolCallId, MoveTemp(Capture));
@@ -415,6 +420,7 @@ namespace UE::AIAssistant
 		if (UAIAssistantAgentTransBuffer* Buffer = Capture->Buffer.Get())
 		{
 			Buffer->SetRecordStore({});
+			Buffer->SetOnReset(nullptr);
 			if (GEditor && GEditor->Trans == Buffer)
 			{
 				// A span still has it installed, so its override ends the
@@ -582,6 +588,28 @@ namespace UE::AIAssistant
 			AffectedConversations.AddUnique(Entry->ConversationId);
 		}
 		NotifyEntriesChanged(AffectedConversations);
+	}
+
+	void FAgentUndoManager::DropToolCallRecordsSoFar(const FString& ToolCallId)
+	{
+		check(IsInGameThread());
+		const TUniquePtr<FToolCallCapture>* Found = ToolCallCaptures.Find(ToolCallId);
+		if (!Found || !(*Found)->Store)
+		{
+			return;
+		}
+		FToolCallCapture& Capture = **Found;
+		if (Capture.Tracker)
+		{
+			Capture.Tracker->FlushTo(*Capture.Store);
+		}
+		if (Capture.Store->IsEmpty())
+		{
+			return;
+		}
+		UE_LOGF(LogAIAssistant, Warning, "Agent undo: the editor reset undo during tool call '%ls', so its changes so far can no longer be rolled back", *Capture.ToolCallName);
+		BlockRestoresOverKeptWork(*Capture.Store);
+		Capture.Store->Reset();
 	}
 
 	void FAgentUndoManager::NotifyEntriesChanged(const TArray<FString>& ConversationIds)
