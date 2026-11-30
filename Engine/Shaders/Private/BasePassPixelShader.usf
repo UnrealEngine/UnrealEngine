@@ -1473,6 +1473,7 @@ void FPixelShaderInOut_MainPS(
 					// Pixels using front layer direct lighting still need to do per-pixel lighting evaluation here to handle non-MegaLights.
 					bool bUseTranslucencyLightingVolume = TranslucencyLightingForwardUsingVolume;
 					bool bUseTranslucencyLightingVolumeSpecular = TranslucencyLightingForwardUsingVolume;
+					bool bUseForwardDirectLightingDiffuse = true;
 
 					#if TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING
 					#if PROJECT_SUPPORTS_MEGALIGHTS
@@ -1489,7 +1490,10 @@ void FPixelShaderInOut_MainPS(
 						#endif
 
 						bUseTranslucencyLightingVolume = FrontLayerTranslucencyStruct.SpecularOnly > 0;
+						// TLV specular contains MegaLights lights, which front layer direct lighting already covers, so disable it in this case.
+						// In SpecularOnly mode, diffuse comes from the TLV for all lights and non-MegaLights specular comes from the forward loop instead.
 						bUseTranslucencyLightingVolumeSpecular = false;
+						bUseForwardDirectLightingDiffuse = !bUseTranslucencyLightingVolume;
 					}
 					#else // !PROJECT_SUPPORTS_MEGALIGHTS
 					const bool bUseFrontLayerDirectLighting = false;
@@ -1515,7 +1519,8 @@ void FPixelShaderInOut_MainPS(
 							}
 						#endif
 					}
-					else
+
+					if (!bUseTranslucencyLightingVolume || bUseFrontLayerDirectLighting)
 					#endif // TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING
 					{
 						float3 DirectionalLightAtmosphereTransmittance = 1.0f;
@@ -1554,10 +1559,16 @@ void FPixelShaderInOut_MainPS(
 							bSkipMainDirLightVirtualShadowMapEvaluation);
 					
 						#if MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT
-							DiffuseColor += ForwardDirectLighting.DiffuseLighting.rgb;
+							if (bUseForwardDirectLightingDiffuse)
+							{
+								DiffuseColor += ForwardDirectLighting.DiffuseLighting.rgb;
+							}
 							ColorSeparateSpecular += ForwardDirectLighting.SpecularLighting.rgb;
 						#else
-							Color += ForwardDirectLighting.DiffuseLighting.rgb;
+							if (bUseForwardDirectLightingDiffuse)
+							{
+								Color += ForwardDirectLighting.DiffuseLighting.rgb;
+							}
 							Color += ForwardDirectLighting.SpecularLighting.rgb;
 						#endif
 					}
