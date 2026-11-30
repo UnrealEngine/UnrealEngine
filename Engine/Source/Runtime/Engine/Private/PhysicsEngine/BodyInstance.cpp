@@ -1028,6 +1028,8 @@ void FBodyInstance::UpdatePhysicsFilterData()
 		return;
 	}
 
+	bool bUpdateMassProperties = false;
+
 	FPhysicsCommand::ExecuteWrite(GetPhysicsActorWeldRoot(), [&](const FPhysicsActorHandle& Actor)
 	{
 		TArray<FPhysicsShapeHandle> AllShapes;
@@ -1037,8 +1039,6 @@ void FBodyInstance::UpdatePhysicsFilterData()
 		FBodyCollisionData BodyCollisionData;
 		BuildBodyFilterData(BodyCollisionData.CollisionFilterData);
 		BuildBodyCollisionFlags(BodyCollisionData.CollisionFlags, GetCollisionEnabled(), BodySetup->GetCollisionTraceFlag() == CTF_UseComplexAsSimple);
-
-		bool bUpdateMassProperties = false;
 
 		// We use these to determine the original shape index of an element.
 		// TODO: If we stored ShapeIndex in FKShapeElem this wouldn't be necessary.
@@ -1118,11 +1118,6 @@ void FBodyInstance::UpdatePhysicsFilterData()
 			});
 		}
 
-		if(bUpdateMassProperties)
-		{
-			UpdateMassProperties();
-		}
-
 		//If filtering changed we must update GT structure right away
 		if (FPhysScene* PhysScene = GetPhysicsScene())
 		{
@@ -1131,6 +1126,14 @@ void FBodyInstance::UpdatePhysicsFilterData()
 		// Always wake actors up when collision filters change
 		FPhysicsInterface::WakeUp_AssumesLocked(Actor);
 	});
+
+	// Not inside the lambda above: UpdateMassProperties can recreate this body (resolving the physical material may wait
+	// for an in-flight static mesh build, whose PostStaticMeshCompilation recreates the physics state of the components
+	// using the mesh), after which the lambda's copy of the actor handle refers to a particle that is being destroyed.
+	if (bUpdateMassProperties)
+	{
+		UpdateMassProperties();
+	}
 
 	UpdateInterpolateWhenSubStepping();
 }

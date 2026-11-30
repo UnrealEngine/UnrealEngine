@@ -611,14 +611,35 @@ namespace Chaos
 		//mark it as pending for async structure being built
 		FAccelerationStructureHandle AccelerationHandle(Particle);
 		FPendingSpatialData& SpatialData = PendingSpatialOperations_External->FindOrAdd(Particle->UniqueIdx());
+		const int32 ExternalTimestamp = MarshallingManager.GetExternalTimestamp_External();
 
-		//make sure any new operations (i.e not currently being consumed by sim) are not acting on a deleted object
-		ensure(SpatialData.SyncTimestamp < MarshallingManager.GetExternalTimestamp_External() || SpatialData.Operation != EPendingSpatialDataOperation::Delete);
+		// A Delete from the current external timestamp means the particle was unregistered during this frame. The physics
+		// thread only runs the matching teardown (and only then frees the particle and releases its unique index) after this
+		// timestamp has been pushed, so the index cannot belong to another particle yet and the particle is still alive:
+		// an Add or Update here comes from a caller holding a stale handle. Replacing the Delete would make
+		// FlushExternalAccelerationQueue replay the operation on the particle once it has been freed, so keep the Delete.
+		if (SpatialData.SyncTimestamp == ExternalTimestamp && SpatialData.Operation == EPendingSpatialDataOperation::Delete)
+		{
+			if (InOperation != EPendingSpatialDataOperation::Delete)
+			{
+				ensureMsgf(false, TEXT("Acceleration structure operation %d on particle UniqueIdx %d ('%s') ignored: the particle was unregistered earlier in this frame (external timestamp %d). The caller is holding a stale physics actor handle."),
+					static_cast<int32>(InOperation),
+					Particle->UniqueIdx().Idx,
+					*Particle->GetDebugName(),
+					ExternalTimestamp);
+				return;
+			}
+
+			ensureMsgf(false, TEXT("Particle UniqueIdx %d ('%s') was queued for deletion from the acceleration structure twice in the same frame (external timestamp %d)."),
+				Particle->UniqueIdx().Idx,
+				*Particle->GetDebugName(),
+				ExternalTimestamp);
+		}
 
 		SpatialData.Operation = InOperation;
 		SpatialData.SpatialIdx = Particle->SpatialIdx();
 		SpatialData.AccelerationHandle = AccelerationHandle;
-		SpatialData.SyncTimestamp = MarshallingManager.GetExternalTimestamp_External();
+		SpatialData.SyncTimestamp = ExternalTimestamp;
 	}
 
 	void FPhysicsSolverBase::EnqueueSimcallbackRewindRegisteration(ISimCallbackObject* Callback)

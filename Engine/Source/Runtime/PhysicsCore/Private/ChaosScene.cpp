@@ -207,6 +207,24 @@ void FChaosScene::RemoveActorFromAccelerationStructureImp(Chaos::FGeometryPartic
 	}
 }
 
+// A proxy that is marked deleted has been unregistered and is waiting to be destroyed by the physics thread. Updating it
+// would put its particle back into the game thread structure and replace its pending Delete, leaving entries that point
+// at the particle after it is freed. Reading the flag (the proxy's sync timestamp) and the particle needs the proxy to
+// be alive, which the update below needs anyway; a handle to a proxy that was already destroyed cannot be detected.
+static bool IsUnregisteredActorForAccelerationUpdate(const FPhysicsActorHandle& Actor)
+{
+	if (!Actor->GetMarkedDeleted())
+	{
+		return false;
+	}
+
+	const Chaos::FGeometryParticle* Particle = Actor->GetParticle_LowLevel();
+	ensureMsgf(false, TEXT("Acceleration structure update ignored for unregistered physics actor (particle UniqueIdx %d, '%s'). The caller is holding a stale physics actor handle."),
+		Particle ? Particle->UniqueIdx().Idx : INDEX_NONE,
+		Particle ? *Particle->GetDebugName() : TEXT(""));
+	return true;
+}
+
 void FChaosScene::UpdateActorInAccelerationStructure(const FPhysicsActorHandle& Actor)
 {
 	using namespace Chaos;
@@ -214,6 +232,11 @@ void FChaosScene::UpdateActorInAccelerationStructure(const FPhysicsActorHandle& 
 	if(GetSpacialAcceleration())
 	{
 		FPhysicsSceneGuardScopedWrite ScopedWrite(SceneSolver->GetExternalDataLock_External());
+
+		if (IsUnregisteredActorForAccelerationUpdate(Actor))
+		{
+			return;
+		}
 
 		auto SpatialAcceleration = GetSpacialAcceleration();
 		const Chaos::FRigidBodyHandle_External& Body_External = Actor->GetGameThreadAPI();
@@ -253,7 +276,7 @@ void FChaosScene::UpdateActorsInAccelerationStructure(const TArrayView<FPhysicsA
 			for(int32 ActorIndex = 0; ActorIndex < NumActors; ++ActorIndex)
 			{
 				const FPhysicsActorHandle& Actor = Actors[ActorIndex];
-				if(Actor)
+				if(Actor && !IsUnregisteredActorForAccelerationUpdate(Actor))
 				{
 					const Chaos::FRigidBodyHandle_External& Body_External = Actor->GetGameThreadAPI();
 					// @todo(chaos): dedupe code in UpdateActorInAccelerationStructure
@@ -273,7 +296,7 @@ void FChaosScene::UpdateActorsInAccelerationStructure(const TArrayView<FPhysicsA
 		for(int32 ActorIndex = 0; ActorIndex < Actors.Num(); ++ActorIndex)
 		{
 			const FPhysicsActorHandle& Actor = Actors[ActorIndex];
-			if(Actor)
+			if(Actor && !Actor->GetMarkedDeleted())
 			{
 				GetSolver()->UpdateParticleInAccelerationStructure_External(Actor->GetParticle_LowLevel(), EPendingSpatialDataOperation::Update);
 			}
