@@ -100,7 +100,7 @@ namespace
 			PassParameters->Buffer = Buffer;
 			PassParameters->UnusedOutput = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateByteAddressDesc(sizeof(uint32)), TEXT("UnusedOutput"));
 			GraphBuilder.AddPass(RDG_EVENT_NAME("UnusedReservedBufferRead"), PassParameters, ERDGPassFlags::Compute,
-				[&TestCase](FRHICommandList&)
+				[&TestCase](FRDGAsyncTask, FRHICommandList&)
 				{
 					TestCase.bCulledPassExecuted = true;
 				});

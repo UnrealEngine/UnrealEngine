@@ -334,7 +334,7 @@ static void AddVerifyPass(FRDGBuilder& GraphBuilder, FRDGBufferRef DataBuffer, F
 		RDG_EVENT_NAME("SplitBarrierTest_Verify"),
 		PassParameters,
 		ERDGPassFlags::Compute,
-		[PassParameters, Iteration](FRHIComputeCommandList& RHICmdList)
+		[PassParameters, Iteration](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 		{
 			DispatchVerify(RHICmdList, PassParameters->InBuffer->GetRHI(), PassParameters->MismatchCount->GetRHI(), Iteration);
 		});

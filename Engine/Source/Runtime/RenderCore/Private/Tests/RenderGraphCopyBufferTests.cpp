@@ -101,7 +101,7 @@ namespace UE::RDG::CopyBufferTests
 				const ERDGPassFlags PassFlags = bAsyncCompute ? ERDGPassFlags::Readback | ERDGPassFlags::AsyncCompute : ERDGPassFlags::Readback;
 
 				CopyPass = GraphBuilder.AddPass(RDG_EVENT_NAME("CopyToStagingBuffer(%u bytes)", NumBytes), PassParameters, PassFlags,
-					[&Readback, Source, NumBytes](FRHIComputeCommandList& PassCmdList)
+					[&Readback, Source, NumBytes](FRDGAsyncTask, FRHIComputeCommandList& PassCmdList)
 					{
 						Readback.EnqueueCopy(PassCmdList, Source->GetRHI(), NumBytes);
 					});

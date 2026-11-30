@@ -175,7 +175,7 @@ namespace UE::RDG::EarlyAsyncComputeTests
 		PassParameters->Output = GraphBuilder.CreateUAV(Buffer);
 
 		GraphBuilder.AddPass(RDG_EVENT_NAME("ClearGraphCreated"), PassParameters, ERDGPassFlags::Compute | ERDGPassFlags::AsyncComputeWithProducers,
-			[PassParameters, &TestGraph](FRHIComputeCommandList& RHICmdList)
+			[PassParameters, &TestGraph](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 			{
 				TestGraph.GraphCreatedRHI = PassParameters->Output->GetRHI()->GetResource();
 				RHICmdList.ClearUAVUint(PassParameters->Output->GetRHI(), FUintVector4(TestGraph.Value));
@@ -771,7 +771,7 @@ namespace UE::RDG::EarlyAsyncComputeTests
 		PassParameters->Output = GraphBuilder.CreateUAV(Texture);
 
 		GraphBuilder.AddPass(RDG_EVENT_NAME("%s", Name), PassParameters, ERDGPassFlags::Compute,
-			[PassParameters, &TestGraph](FRHICommandList& RHICmdList)
+			[PassParameters, &TestGraph](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				TestGraph.TextureRHI = PassParameters->Output->GetRHI()->GetResource();
 				RHICmdList.ClearUAVUint(PassParameters->Output->GetRHI(), FUintVector4(TestGraph.Value));
@@ -784,7 +784,7 @@ namespace UE::RDG::EarlyAsyncComputeTests
 		PassParameters->Output = GraphBuilder.CreateUAV(Texture);
 
 		GraphBuilder.AddPass(RDG_EVENT_NAME("%s", Name), PassParameters, ERDGPassFlags::Compute | ERDGPassFlags::AsyncComputeWithProducers,
-			[PassParameters, &TestGraph](FRHIComputeCommandList& RHICmdList)
+			[PassParameters, &TestGraph](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 			{
 				TestGraph.TextureRHI = PassParameters->Output->GetRHI()->GetResource();
 				RHICmdList.ClearUAVUint(PassParameters->Output->GetRHI(), FUintVector4(TestGraph.Value));
