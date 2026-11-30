@@ -20,6 +20,7 @@ public:
 	AIMODULE_API virtual void DrawData(APlayerController* OwnerPC, FGameplayDebuggerCanvasContext& CanvasContext) override;
 	AIMODULE_API virtual FDebugRenderSceneProxy* CreateDebugSceneProxy(const UPrimitiveComponent* InComponent, FDebugDrawDelegateHelper*& OutDelegateHelper) override;
 	AIMODULE_API virtual void OnDataPackReplicated(int32 DataPackId) override;
+	AIMODULE_API virtual void DescribeState(TArray<FGameplayDebuggerStateValue>& OutState) const override;
 
 	static TSharedRef<FGameplayDebuggerCategory> MakeInstance();
 

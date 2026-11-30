@@ -1,13 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VisualLogger/VisualLoggerAutomationTests.h"
+#include "Blueprint/ScriptExceptionCapture.h"
 #include "Engine/Engine.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
+#include "HAL/FileManager.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
+#include "ObjectTraceDefines.h"
 #include "VisualLogger/VisualLogger.h"
+#include "VisualLogger/VisualLoggerKismetLibrary.h"
+#include "VisualLogger/VisualLoggerRecordingLibrary.h"
+#include "VisualLogger/VisualLoggerTraceDevice.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VisualLoggerAutomationTests)
 
@@ -699,6 +706,168 @@ bool FVisualLogImmediateRenderObjectFilterTest::RunTest(const FString& Parameter
 }
 
 #endif // UE_DEBUG_RENDERING_ENABLED
+
+namespace UE::VisualLogger::Tests
+{
+	// The message Func raised through RaiseScriptError, empty when it raised nothing.
+	FString CaptureRaise(TFunctionRef<void()> Func)
+	{
+		FScopedScriptExceptionCapture Capture;
+		FScopedScriptExceptionCapture::CallWithinScriptContext([&Func]() { Func(); });
+		return Capture.GetCapturedMessage();
+	}
+
+	// Entries of a .bvlog file; empty when it cannot be opened.
+	TArray<FVisualLogDevice::FVisualLogEntryItem> ReadLogFile(const FString& Path)
+	{
+		TArray<FVisualLogDevice::FVisualLogEntryItem> Items;
+		if (TUniquePtr<FArchive> Reader{ IFileManager::Get().CreateFileReader(*Path) })
+		{
+			FVisualLoggerHelpers::Serialize(*Reader, Items);
+		}
+		return Items;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVisualLogScriptRecordingStateTest, "System.Engine.VisualLogger.Scripting.Recording state follows EnableRecording"
+	, EAutomationTestFlags::ClientContext | EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FVisualLogScriptRecordingStateTest::RunTest(const FString& Parameters)
+{
+	FTestDeviceContext<FVisualLoggerTestDevice> Context;
+
+	UVisualLoggerKismetLibrary::EnableRecording(true);
+	FVisualLoggerRecordingState State = UVisualLoggerRecordingLibrary::GetRecordingState();
+	CHECK_SUCCESS(State.bIsRecording);
+	CHECK_SUCCESS(State.bIsRecordingSupported);
+	CHECK_FAIL(State.bIsRecordingToFile);
+	CHECK_FAIL(State.bIsLoggingDisabled);
+	CHECK_SUCCESS(State.bUseUniqueLogNames == FVisualLogger::Get().IsUsingUniqueNames());
+
+	UVisualLoggerKismetLibrary::EnableRecording(false);
+	State = UVisualLoggerRecordingLibrary::GetRecordingState();
+	CHECK_FAIL(State.bIsRecording);
+
+	GEngine->bDisableAILogging = true;
+	CHECK_SUCCESS(UVisualLoggerRecordingLibrary::GetRecordingState().bIsLoggingDisabled);
+	GEngine->bDisableAILogging = false;
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVisualLogScriptFileRecordingTest
+	, "System.Engine.VisualLogger.Scripting.File recording keeps the entries of the stopping tick"
+	, EAutomationTestFlags::ClientContext | EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FVisualLogScriptFileRecordingTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::VisualLogger::Tests;
+
+	UWorld* World = GetSimpleEngineAutomationTestWorld(GetTestFlags());
+	CHECK_NOT_NULL(World);
+
+	FTestDeviceContext<FVisualLoggerTestDevice> Context;
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogVisual, ELogVerbosity::Log);
+
+	UVisualLoggerRecordingLibrary::StartRecordingToFile();
+	CHECK_SUCCESS(UVisualLoggerRecordingLibrary::GetRecordingState().bIsRecording);
+	CHECK_SUCCESS(UVisualLoggerRecordingLibrary::GetRecordingState().bIsRecordingToFile);
+
+	UE_VLOG(World, LogVisual, Log, TEXT("Written in the tick that stops the file"));
+	const FVisualLoggerFileRecordingResult Result = UVisualLoggerRecordingLibrary::StopRecordingToFile();
+	ON_SCOPE_EXIT
+	{
+		IFileManager::Get().Delete(*Result.FilePath, /*RequireExists*/ false);
+	};
+	CHECK_SUCCESS(Result.bFileWritten);
+	CHECK_SUCCESS(FPaths::FileExists(Result.FilePath));
+	CHECK_SUCCESS(FPaths::IsRelative(Result.FilePath) == false);
+	CHECK_SUCCESS(ReadLogFile(Result.FilePath).Num() == 1);
+	CHECK_SUCCESS(UVisualLoggerRecordingLibrary::GetRecordingState().LastSavedFilePath == Result.FilePath);
+	CHECK_SUCCESS(UVisualLoggerRecordingLibrary::GetRecordingState().bIsRecording);
+	CHECK_FAIL(UVisualLoggerRecordingLibrary::GetRecordingState().bIsRecordingToFile);
+
+	// nothing recorded: the device deletes the file and reports so, and the earlier file is no longer the last saved one
+	UVisualLoggerRecordingLibrary::StartRecordingToFile();
+	CHECK_SUCCESS(UVisualLoggerRecordingLibrary::GetRecordingState().LastSavedFilePath.IsEmpty());
+	const FVisualLoggerFileRecordingResult EmptyResult = UVisualLoggerRecordingLibrary::StopRecordingToFile();
+	CHECK_FAIL(EmptyResult.bFileWritten);
+	CHECK_SUCCESS(EmptyResult.FilePath.IsEmpty());
+	CHECK_SUCCESS(UVisualLoggerRecordingLibrary::GetRecordingState().LastSavedFilePath.IsEmpty());
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVisualLogScriptRecordingRaisesTest, "System.Engine.VisualLogger.Scripting.Recording control raises on misuse"
+	, EAutomationTestFlags::ClientContext | EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FVisualLogScriptRecordingRaisesTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::VisualLogger::Tests;
+
+	FTestDeviceContext<FVisualLoggerTestDevice> Context;
+
+	CHECK_SUCCESS(CaptureRaise([]() { UVisualLoggerRecordingLibrary::StopRecordingToFile(); }).Contains(TEXT("no file recording")));
+	CHECK_SUCCESS(CaptureRaise([]() { UVisualLoggerRecordingLibrary::FlushRecording(); }).Contains(TEXT("not recording")));
+
+	GEngine->bDisableAILogging = true;
+	CHECK_SUCCESS(CaptureRaise([]() { UVisualLoggerRecordingLibrary::StartRecordingToFile(); }).Contains(TEXT("disabled")));
+	GEngine->bDisableAILogging = false;
+	CHECK_FAIL(FVisualLogger::Get().IsRecordingToFile());
+
+	UVisualLoggerRecordingLibrary::StartRecordingToFile();
+	CHECK_SUCCESS(CaptureRaise([]() { UVisualLoggerRecordingLibrary::StartRecordingToFile(); }).Contains(TEXT("already running")));
+	CHECK_SUCCESS(CaptureRaise([]() { UVisualLoggerRecordingLibrary::FlushRecording(); }).IsEmpty());
+	UVisualLoggerRecordingLibrary::StopRecordingToFile();
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVisualLogScriptTraceFlagTest, "System.Engine.VisualLogger.Scripting.Trace recording flag round trips"
+	, EAutomationTestFlags::ClientContext | EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FVisualLogScriptTraceFlagTest::RunTest(const FString& Parameters)
+{
+	FTestDeviceContext<FVisualLoggerTestDevice> Context;
+	const bool bWasRecordingToTrace = FVisualLogger::Get().IsRecordingToTrace();
+	ON_SCOPE_EXIT
+	{
+		FVisualLogger::Get().SetIsRecordingToTrace(bWasRecordingToTrace);
+	};
+
+	UVisualLoggerRecordingLibrary::SetRecordingToTrace(true);
+	CHECK_SUCCESS(UVisualLoggerRecordingLibrary::GetRecordingState().bIsRecordingToTrace);
+	CHECK_SUCCESS(UVisualLoggerRecordingLibrary::GetRecordingState().bIsRecording);
+	UVisualLoggerRecordingLibrary::SetRecordingToTrace(false);
+	CHECK_FAIL(UVisualLoggerRecordingLibrary::GetRecordingState().bIsRecordingToTrace);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVisualLogScriptTraceSurvivesFileStopTest
+	, "System.Engine.VisualLogger.Scripting.Trace recording survives a file recording stop"
+	, EAutomationTestFlags::ClientContext | EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FVisualLogScriptTraceSurvivesFileStopTest::RunTest(const FString& Parameters)
+{
+	FTestDeviceContext<FVisualLoggerTestDevice> Context;
+	const bool bWasRecordingToTrace = FVisualLogger::Get().IsRecordingToTrace();
+	ON_SCOPE_EXIT
+	{
+		FVisualLogger::Get().SetIsRecordingToTrace(bWasRecordingToTrace);
+	};
+
+	UVisualLoggerRecordingLibrary::SetRecordingToTrace(true);
+	UVisualLoggerRecordingLibrary::StartRecordingToFile();
+	CHECK_SUCCESS(UVisualLoggerRecordingLibrary::GetRecordingState().bIsRecordingToFile);
+	const FVisualLoggerFileRecordingResult Result = UVisualLoggerRecordingLibrary::StopRecordingToFile();
+	ON_SCOPE_EXIT
+	{
+		IFileManager::Get().Delete(*Result.FilePath, /*RequireExists*/ false);
+	};
+	CHECK_SUCCESS(UVisualLoggerRecordingLibrary::GetRecordingState().bIsRecordingToTrace);
+#if OBJECT_TRACE_ENABLED && UE_TRACE_MINIMAL_ENABLED
+	CHECK_SUCCESS(FVisualLoggerTraceDevice::IsTraceChannelEnabled());
+#endif // OBJECT_TRACE_ENABLED && UE_TRACE_MINIMAL_ENABLED
+	CHECK_FAIL(UVisualLoggerRecordingLibrary::GetRecordingState().bIsRecordingToFile);
+
+	return true;
+}
 
 #undef CHECK_SUCCESS
 #undef CHECK_FAIL

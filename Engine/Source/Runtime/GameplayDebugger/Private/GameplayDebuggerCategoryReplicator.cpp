@@ -40,6 +40,25 @@ static TAutoConsoleVariable<int32> CVarGameplayDebuggerRepDetails(
 
 FNotifyGameplayDebuggerOwnerChange AGameplayDebuggerCategoryReplicator::NotifyDebuggerOwnerChange;
 
+namespace UE::GameplayDebugger::Private
+{
+	struct FDataPackPacketRange
+	{
+		int32 DataOffset = 0;
+		int32 Size = 0;
+	};
+
+	/**
+	 * The slice of Header's data the next packet carries.
+	 * A header-only packet sits at DataSize with no data.
+	 */
+	FDataPackPacketRange GetDataPackPacketRange(const FGameplayDebuggerDataPack::FHeader& Header, const bool bHeaderOnly)
+	{
+		const int32 DataOffset = bHeaderOnly ? Header.DataSize : Header.DataOffset;
+		return { DataOffset, FMath::Min(FGameplayDebuggerDataPack::PacketSize, Header.DataSize - DataOffset) };
+	}
+}
+
 class FNetFastCategoryBaseState : public INetDeltaBaseState
 {
 public:
@@ -104,6 +123,7 @@ public:
 	}
 
 	TArray<FCategoryState> CategoryStates;
+	uint32 CategoriesSerial = 0;
 };
 
 void AGameplayDebuggerCategoryReplicator::PreReplication(IRepChangedPropertyTracker& ChangedPropertyTracker)
@@ -171,10 +191,21 @@ void FGameplayDebuggerNetPack::PopulateFromOwner()
 					FGameplayDebuggerDataPack& DataPack = CategoryOb.ReplicatedDataPacks[DataPackIdx];
 					if (!CategoryOb.bIsLocal)
 					{
-						if ((SavedCategory.DataPacks[DataPackIdx] != DataPack.Header) || (DataPack.bNeedsConfirmation && !DataPack.bReceived))
+						const bool bTransferPending = DataPack.bNeedsConfirmation && !DataPack.bReceived;
+						const bool bSameContent = (SavedCategory.DataPacks[DataPackIdx] == DataPack.Header);
+						const bool bSyncCounterChanged = (SavedCategory.DataPacks[DataPackIdx].SyncCounter != DataPack.Header.SyncCounter);
+						if (!bSameContent || bTransferPending || bSyncCounterChanged)
 						{
 							// Send the update data pack as an reliable rpc instead
-							Owner->SendDataPackPacket(CategoryOb.GetCategoryName(), DataPackIdx, DataPack);						
+							// a reliable RPC for this content version went out earlier, so a sync counter change alone needs no payload
+							if (bSameContent && !bTransferPending)
+							{
+								Owner->SendDataPackHeaderPacket(CategoryOb.GetCategoryName(), DataPackIdx, DataPack);
+							}
+							else
+							{
+								Owner->SendDataPackPacket(CategoryOb.GetCategoryName(), DataPackIdx, DataPack);
+							}
 							SavedCategory.DataPacks[DataPackIdx] = DataPack.Header;
 						}
 					}
@@ -266,6 +297,7 @@ bool FGameplayDebuggerNetPack::NetDeltaSerialize(FNetDeltaSerializeInfo& DeltaPa
 			check(DeltaParms.NewState);
 			*DeltaParms.NewState = TSharedPtr<INetDeltaBaseState>(NewState);
 			NewState->CategoryStates.SetNum(SavedData.Num());
+			NewState->CategoriesSerial = CategoriesSerial;
 			ChangedCategories.AddZeroed(SavedData.Num());
 
 			for (int32 Idx = 0; Idx < SavedData.Num(); Idx++)
@@ -414,23 +446,34 @@ bool FGameplayDebuggerNetPack::NetDeltaSerialize(FNetDeltaSerializeInfo& DeltaPa
 					// send single packet
 					FGameplayDebuggerDataPack& DataPack = CategoryOb.ReplicatedDataPacks[DataIdx];
 
+					// OldState is the last state sent, rolled back on a NAK
+					// matching its version and offset means the payload already went out
+					// a baseline from before a category rebuild describes the previous packs, so matching it says nothing about the current ones
+					const bool bHasSentState = !bMissingOldState && (OldState->CategoriesSerial == CategoriesSerial)
+						&& OldState->CategoryStates[Idx].DataPackStates.IsValidIndex(DataIdx);
+					const bool bHeaderOnly = bHasSentState
+						&& (OldState->CategoryStates[Idx].DataPackStates[DataIdx].DataVersion == DataPack.Header.DataVersion)
+						&& (OldState->CategoryStates[Idx].DataPackStates[DataIdx].DataOffset == DataPack.Header.DataOffset);
+					const UE::GameplayDebugger::Private::FDataPackPacketRange Packet
+						= UE::GameplayDebugger::Private::GetDataPackPacketRange(DataPack.Header, bHeaderOnly);
+					int32 PacketDataOffset = Packet.DataOffset;
+
 					uint8 IsCompressed = DataPack.Header.bIsCompressed ? 1 : 0;
 					Writer.WriteBit(IsCompressed);
 
 					Writer << DataPack.Header.DataVersion;
 					Writer << DataPack.Header.SyncCounter;
 					Writer << DataPack.Header.DataSize;
-					Writer << DataPack.Header.DataOffset;
+					Writer << PacketDataOffset;
 
-					const int32 PacketSize = FMath::Min(FGameplayDebuggerDataPack::PacketSize, DataPack.Header.DataSize - DataPack.Header.DataOffset);
-					if (PacketSize > 0)
+					if (Packet.Size > 0)
 					{
-						Writer.Serialize(DataPack.Data.GetData() + DataPack.Header.DataOffset, PacketSize);
+						Writer.Serialize(DataPack.Data.GetData() + Packet.DataOffset, Packet.Size);
 					}
 
-					UE_LOGF(LogGameplayDebugReplication, Verbose, "  >> replicate data pack[%d] progress:%0.f%% (offset:%d packet:%d)",
-						DataIdx, DataPack.Header.DataSize ? (100.0f * (DataPack.Header.DataOffset + PacketSize) / DataPack.Header.DataSize) : 100.0f,
-						DataPack.Header.DataOffset, PacketSize);
+					UE_LOGF(LogGameplayDebugReplication, Verbose, "  >> replicate data pack[%d] progress:%0.f%% (offset:%d packet:%d)"
+						, DataIdx, DataPack.Header.DataSize ? (100.0f * (Packet.DataOffset + Packet.Size) / DataPack.Header.DataSize) : 100.0f
+						, Packet.DataOffset, Packet.Size);
 				}
 			}
 		}
@@ -537,6 +580,7 @@ void FGameplayDebuggerNetPack::OnCategoriesChanged()
 {
 	SavedData.Reset();
 	SavedData.SetNum(Owner->Categories.Num());
+	CategoriesSerial++;
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -797,10 +841,7 @@ bool AGameplayDebuggerCategoryReplicator::ServerSetCategoryNameEnabled_Validate(
 
 void AGameplayDebuggerCategoryReplicator::ServerSetCategoryNameEnabled_Implementation(FName CategoryName, bool bEnable)
 {
-	const int32 CategoryIndex = Categories.IndexOfByPredicate([CategoryName](const TSharedRef<FGameplayDebuggerCategory>& Item)
-	{
-		return Item->GetCategoryName() == CategoryName;
-	});
+	const int32 CategoryIndex = FindCategoryIdByName(CategoryName);
 
 	if (CategoryIndex != INDEX_NONE)
 	{
@@ -826,15 +867,38 @@ bool AGameplayDebuggerCategoryReplicator::ServerSendCategoryNameInputEvent_Valid
 
 void AGameplayDebuggerCategoryReplicator::ServerSendCategoryNameInputEvent_Implementation(FName CategoryName, int32 HandlerId)
 {
-	const int32 CategoryIndex = Categories.IndexOfByPredicate([CategoryName](const TSharedRef<FGameplayDebuggerCategory>& Item)
-	{
-		return Item->GetCategoryName() == CategoryName;
-	});
+	const int32 CategoryIndex = FindCategoryIdByName(CategoryName);
 
 	if (CategoryIndex != INDEX_NONE)
 	{
 		SendCategoryInputEvent(CategoryIndex, HandlerId);
 	}	
+}
+
+bool AGameplayDebuggerCategoryReplicator::ServerSendCategoryInputEventByHandlerName_Validate(FName CategoryName, FName HandlerName, uint16 Serial)
+{
+	return true;
+}
+
+void AGameplayDebuggerCategoryReplicator::ServerSendCategoryInputEventByHandlerName_Implementation(FName CategoryName, FName HandlerName
+	, uint16 Serial)
+{
+	RunCategoryInputByName(CategoryName, HandlerName, Serial);
+}
+
+void AGameplayDebuggerCategoryReplicator::ClientCategoryInputAck_Implementation(uint16 Serial, uint8 Result, const TArray<int16>& PackDataVersions)
+{
+	// acks stay until their requester consumes them
+	// a bounded backlog covers requesters that went away
+	constexpr int32 MaxHeldAcks = 32;
+	if (CategoryInputAcks.Num() >= MaxHeldAcks)
+	{
+		CategoryInputAcks.RemoveAt(0);
+	}
+	FGameplayDebuggerCategoryInputAck& Ack = CategoryInputAcks.AddDefaulted_GetRef();
+	Ack.Serial = Serial;
+	Ack.Result = static_cast<EGameplayDebuggerInputAck>(Result);
+	Ack.PackDataVersions = PackDataVersions;
 }
 
 bool AGameplayDebuggerCategoryReplicator::ServerSendExtensionInputEvent_Validate(int32 ExtensionId, int32 HandlerId)
@@ -876,6 +940,11 @@ void AGameplayDebuggerCategoryReplicator::OnReceivedDataPackPacket(int32 Categor
 					DataPackId, DataPack.Header.DataVersion);
 			}
 		}
+		else if (DataPack.Header.DataOffset == DataPack.Header.DataSize)
+		{
+			// this content version is already complete here, so only the debug actor sync counter can have moved
+			DataPack.Header.SyncCounter = DataPacket.Header.SyncCounter;
+		}
 		else if (DataPack.Data.Num() < DataPacket.Header.DataSize)
 		{
 			// another packet for existing data pack
@@ -913,6 +982,11 @@ void AGameplayDebuggerCategoryReplicator::OnReceivedDataPackPacket(int32 Categor
 void AGameplayDebuggerCategoryReplicator::TickActor(float DeltaTime, enum ELevelTick TickType, FActorTickFunction& ThisTickFunction)
 {
 	Super::TickActor(DeltaTime, TickType, ThisTickFunction);
+	// packets go out during replication, after the tick, so an ack waiting on a transfer is answered before the collect re-arms the pack
+	if (bHasAuthority)
+	{
+		FlushPendingCategoryInputAcks();
+	}
 	if (OwnerPC || bIsEditorWorldReplicator)
 	{
 		CollectCategoryData();
@@ -953,74 +1027,279 @@ void AGameplayDebuggerCategoryReplicator::CollectCategoryData(bool bForce)
 		FGameplayDebuggerCategory& CategoryOb = Categories[Idx].Get();
 		if (CategoryOb.bHasAuthority && CategoryOb.bIsEnabled && (bForce || (GameTime - CategoryOb.LastCollectDataTime) > CategoryOb.CollectDataInterval))
 		{
-			// prepare data packs before calling CollectData
-			for (int32 DataPackIdx = 0; DataPackIdx < CategoryOb.ReplicatedDataPacks.Num(); DataPackIdx++)
-			{
-				FGameplayDebuggerDataPack& DataPack = CategoryOb.ReplicatedDataPacks[DataPackIdx];
-				DataPack.bIsDirty = false;
-
-				if ((DataPack.Flags == EGameplayDebuggerDataPack::ResetOnTick) ||
-					(DataPack.Flags == EGameplayDebuggerDataPack::ResetOnActorChange && DataPack.Header.SyncCounter != DebugActor.SyncCounter))
-				{
-					DataPack.ResetDelegate.Execute();
-				}
-			}
-
-			CategoryOb.ReplicatedLines.Reset();
-			CategoryOb.ReplicatedShapes.Reset();
-
-			CategoryOb.CollectData(OwnerPC, DebugActor.Actor.Get());
-			CategoryOb.LastCollectDataTime = GameTime;
-
-			// update dirty data packs
-			for (int32 DataPackIdx = 0; DataPackIdx < CategoryOb.ReplicatedDataPacks.Num(); DataPackIdx++)
-			{
-				FGameplayDebuggerDataPack& DataPack = CategoryOb.ReplicatedDataPacks[DataPackIdx];
-				if (CategoryOb.bIsLocal)
-				{
-					const bool bWasDirty = DataPack.CheckDirtyAndUpdate();
-					if (bWasDirty)
-					{
-						CategoryOb.OnDataPackReplicated(DataPackIdx);
-					}
-
-					if (CategoryOb.bHasAuthority)
-					{
-						// update sync counter for local & auth packs (no data replication), otherwise they can be reset
-						DataPack.Header.SyncCounter = DebugActor.SyncCounter;
-					}
-				}
-				else
-				{
-					const bool bWasDirty = DataPack.RequestReplication(DebugActor.SyncCounter);
-					if (bWasDirty)
-					{
-						UE_LOGF(LogGameplayDebugReplication, Verbose, "Category[%d].DataPack[%d] SENT, DataVersion:%d DataSize:%d SyncCounter:%d",
-							Idx, DataPackIdx, DataPack.Header.DataVersion, DataPack.Header.DataSize, DataPack.Header.SyncCounter);
-					}
-				}
-			}
+			CollectOneCategory(Idx, GameTime);
 		}
 	}
 }
 
+void AGameplayDebuggerCategoryReplicator::CollectCategoryDataById(const int32 CategoryId)
+{
+	checkf(Categories.IsValidIndex(CategoryId), TEXT("CollectCategoryDataById: invalid category id %d"), CategoryId);
+	const FGameplayDebuggerCategory& CategoryOb = Categories[CategoryId].Get();
+	checkf(CategoryOb.bHasAuthority && CategoryOb.bIsEnabled, TEXT("CollectCategoryDataById: category %s is not authority-enabled")
+		, *CategoryOb.GetCategoryName().ToString());
+	CollectOneCategory(CategoryId, GetWorld()->GetTimeSeconds());
+}
+
+void AGameplayDebuggerCategoryReplicator::CollectOneCategory(const int32 CategoryId, const double GameTime)
+{
+	FGameplayDebuggerCategory& CategoryOb = Categories[CategoryId].Get();
+
+	// prepare data packs before calling CollectData
+	for (int32 DataPackIdx = 0; DataPackIdx < CategoryOb.ReplicatedDataPacks.Num(); DataPackIdx++)
+	{
+		FGameplayDebuggerDataPack& DataPack = CategoryOb.ReplicatedDataPacks[DataPackIdx];
+		DataPack.bIsDirty = false;
+
+		if ((DataPack.Flags == EGameplayDebuggerDataPack::ResetOnTick) ||
+			(DataPack.Flags == EGameplayDebuggerDataPack::ResetOnActorChange && DataPack.Header.SyncCounter != DebugActor.SyncCounter))
+		{
+			DataPack.ResetDelegate.Execute();
+		}
+	}
+
+	CategoryOb.ReplicatedLines.Reset();
+	CategoryOb.ReplicatedShapes.Reset();
+
+	CategoryOb.CollectData(OwnerPC, DebugActor.Actor.Get());
+	CategoryOb.LastCollectDataTime = GameTime;
+
+	// update dirty data packs
+	bool bEveryPackSerialized = true;
+	for (int32 DataPackIdx = 0; DataPackIdx < CategoryOb.ReplicatedDataPacks.Num(); DataPackIdx++)
+	{
+		FGameplayDebuggerDataPack& DataPack = CategoryOb.ReplicatedDataPacks[DataPackIdx];
+		if (CategoryOb.bIsLocal)
+		{
+			const bool bWasDirty = DataPack.CheckDirtyAndUpdate();
+			if (bWasDirty)
+			{
+				CategoryOb.OnDataPackReplicated(DataPackIdx);
+			}
+
+			if (CategoryOb.bHasAuthority)
+			{
+				// update sync counter for local & auth packs (no data replication), otherwise they can be reset
+				DataPack.Header.SyncCounter = DebugActor.SyncCounter;
+			}
+		}
+		else
+		{
+			// RequestReplication leaves a pack in flight alone, so its content stays the one collected before this call
+			if (DataPack.IsAwaitingConfirmation())
+			{
+				bEveryPackSerialized = false;
+			}
+			const bool bWasDirty = DataPack.RequestReplication(DebugActor.SyncCounter);
+			if (bWasDirty)
+			{
+				UE_LOGF(LogGameplayDebugReplication, Verbose, "Category[%d].DataPack[%d] SENT, DataVersion:%d DataSize:%d SyncCounter:%d",
+					CategoryId, DataPackIdx, DataPack.Header.DataVersion, DataPack.Header.DataSize, DataPack.Header.SyncCounter);
+			}
+		}
+	}
+
+	if (bEveryPackSerialized)
+	{
+		for (FPendingCategoryInputAck& Pending : PendingCategoryInputAcks)
+		{
+			if (Pending.CategoryName == CategoryOb.GetCategoryName())
+			{
+				Pending.bCollectedAfterHandler = true;
+			}
+		}
+	}
+	FlushCategoryInputAcks(CategoryOb.GetCategoryName());
+}
+
+void AGameplayDebuggerCategoryReplicator::SendCategoryInputEventByName(const FName CategoryName, const FName HandlerName, const uint16 Serial)
+{
+	if (bHasAuthority)
+	{
+		RunCategoryInputByName(CategoryName, HandlerName, Serial);
+	}
+	else
+	{
+		ServerSendCategoryInputEventByHandlerName(CategoryName, HandlerName, Serial);
+	}
+}
+
+void AGameplayDebuggerCategoryReplicator::RunCategoryInputByName(const FName CategoryName, const FName HandlerName, const uint16 Serial)
+{
+	// the tick that would flush the ack is off while the tool is
+	if (!bIsEnabled)
+	{
+		ClientCategoryInputAck(Serial, static_cast<uint8>(EGameplayDebuggerInputAck::ToolDisabled), {});
+		return;
+	}
+	const int32 CategoryId = FindCategoryIdByName(CategoryName);
+	if (CategoryId == INDEX_NONE)
+	{
+		ClientCategoryInputAck(Serial, static_cast<uint8>(EGameplayDebuggerInputAck::UnknownCategory), {});
+		return;
+	}
+
+	FGameplayDebuggerCategory& CategoryOb = Categories[CategoryId].Get();
+	const int32 HandlerId = CategoryOb.FindInputHandlerIdByName(HandlerName);
+	FGameplayDebuggerInputHandler* InputHandler = HandlerId != INDEX_NONE ? &CategoryOb.GetInputHandler(HandlerId) : nullptr;
+	if (!InputHandler)
+	{
+		ClientCategoryInputAck(Serial, static_cast<uint8>(EGameplayDebuggerInputAck::UnknownHandler), {});
+		return;
+	}
+	if (InputHandler->Mode == EGameplayDebuggerInputMode::Local)
+	{
+		ClientCategoryInputAck(Serial, static_cast<uint8>(EGameplayDebuggerInputAck::LocalHandler), {});
+		return;
+	}
+
+	InputHandler->Delegate.ExecuteIfBound();
+
+	// the ack queues before the collect
+	// the collect's flush answers it when no pack awaits confirmation, else a later tick's does
+	constexpr int32 MaxPendingAcks = 32;
+	if (PendingCategoryInputAcks.Num() >= MaxPendingAcks)
+	{
+		ClientCategoryInputAck(PendingCategoryInputAcks[0].Serial, static_cast<uint8>(EGameplayDebuggerInputAck::Superseded), {});
+		PendingCategoryInputAcks.RemoveAt(0);
+	}
+	FPendingCategoryInputAck& Pending = PendingCategoryInputAcks.AddDefaulted_GetRef();
+	Pending.Serial = Serial;
+	Pending.CategoryName = CategoryName;
+	if (IsCollectingCategoryInput(CategoryOb))
+	{
+		CollectCategoryDataById(CategoryId);
+	}
+	else
+	{
+		FlushCategoryInputAcks(CategoryName);
+	}
+}
+
+bool AGameplayDebuggerCategoryReplicator::IsCollectingCategoryInput(const FGameplayDebuggerCategory& CategoryOb) const
+{
+	return (OwnerPC || bIsEditorWorldReplicator) && CategoryOb.bHasAuthority && CategoryOb.bIsEnabled;
+}
+
+void AGameplayDebuggerCategoryReplicator::FlushPendingCategoryInputAcks()
+{
+	TArray<FName, TInlineAllocator<4>> CategoryNames;
+	for (const FPendingCategoryInputAck& Pending : PendingCategoryInputAcks)
+	{
+		CategoryNames.AddUnique(Pending.CategoryName);
+	}
+	for (const FName CategoryName : CategoryNames)
+	{
+		FlushCategoryInputAcks(CategoryName);
+	}
+}
+
+void AGameplayDebuggerCategoryReplicator::FlushCategoryInputAcks(const FName CategoryName)
+{
+	const bool bHasPending = PendingCategoryInputAcks.ContainsByPredicate([CategoryName](const FPendingCategoryInputAck& Pending)
+	{
+		return Pending.CategoryName == CategoryName;
+	});
+	if (!bHasPending)
+	{
+		return;
+	}
+	const int32 CategoryId = FindCategoryIdByName(CategoryName);
+	if (CategoryId == INDEX_NONE)
+	{
+		UE_LOGF(LogGameplayDebugReplication, Warning, "Category %ls is no longer registered; failing its pending input acks"
+			, *CategoryName.ToString());
+		AnswerPendingCategoryInputAcks(CategoryName, EGameplayDebuggerInputAck::CategoryRemovedAfterRun, {});
+		return;
+	}
+
+	const FGameplayDebuggerCategory& CategoryOb = Categories[CategoryId].Get();
+	TArray<int16> PackDataVersions;
+	for (const FGameplayDebuggerDataPack& DataPack : CategoryOb.ReplicatedDataPacks)
+	{
+		if (DataPack.IsAwaitingConfirmation())
+		{
+			return;
+		}
+		PackDataVersions.Add(DataPack.Header.DataVersion);
+	}
+
+	const bool bNeedsCollect = PendingCategoryInputAcks.ContainsByPredicate([CategoryName](const FPendingCategoryInputAck& Pending)
+	{
+		return Pending.CategoryName == CategoryName && !Pending.bCollectedAfterHandler;
+	});
+	// a category that is not collecting answers at once
+	// nothing more will be collected, so the ack reports only that the handler ran
+	if (bNeedsCollect && IsCollectingCategoryInput(CategoryOb))
+	{
+		// the handler ran while a pack was in flight, so no version holds its effect yet
+		// the collect marks the acks and flushes again
+		CollectCategoryDataById(CategoryId);
+		return;
+	}
+
+	AnswerPendingCategoryInputAcks(CategoryName, EGameplayDebuggerInputAck::Ok, PackDataVersions);
+}
+
+void AGameplayDebuggerCategoryReplicator::AnswerPendingCategoryInputAcks(const FName CategoryName, const EGameplayDebuggerInputAck Result
+	, const TArray<int16>& PackDataVersions)
+{
+	for (int32 Idx = 0; Idx < PendingCategoryInputAcks.Num(); )
+	{
+		if (PendingCategoryInputAcks[Idx].CategoryName == CategoryName)
+		{
+			ClientCategoryInputAck(PendingCategoryInputAcks[Idx].Serial, static_cast<uint8>(Result), PackDataVersions);
+			PendingCategoryInputAcks.RemoveAt(Idx);
+		}
+		else
+		{
+			Idx++;
+		}
+	}
+}
+
+void AGameplayDebuggerCategoryReplicator::ConsumeCategoryInputAck(const uint16 Serial)
+{
+	CategoryInputAcks.RemoveAll([Serial](const FGameplayDebuggerCategoryInputAck& Ack) { return Ack.Serial == Serial; });
+}
+
+int32 AGameplayDebuggerCategoryReplicator::FindCategoryIdByName(const FName CategoryName) const
+{
+	return Categories.IndexOfByPredicate([CategoryName](const TSharedRef<FGameplayDebuggerCategory>& Item)
+	{
+		return Item->GetCategoryName() == CategoryName;
+	});
+}
+
 void AGameplayDebuggerCategoryReplicator::SendDataPackPacket(FName CategoryName, int32 DataPackIdx, FGameplayDebuggerDataPack& DataPack)
+{
+	SendDataPackPacketInternal(CategoryName, DataPackIdx, DataPack, /*bHeaderOnly*/ false);
+}
+
+void AGameplayDebuggerCategoryReplicator::SendDataPackHeaderPacket(FName CategoryName, int32 DataPackIdx, FGameplayDebuggerDataPack& DataPack)
+{
+	SendDataPackPacketInternal(CategoryName, DataPackIdx, DataPack, /*bHeaderOnly*/ true);
+}
+
+void AGameplayDebuggerCategoryReplicator::SendDataPackPacketInternal(FName CategoryName, int32 DataPackIdx, FGameplayDebuggerDataPack& DataPack
+	, bool bHeaderOnly)
 {
 	FGameplayDebuggerDataPackRPCParams Params;
 
 	Params.CategoryName = CategoryName;
 	Params.DataPackIdx = DataPackIdx;
 	Params.Header = DataPack.Header;
-
-	const int32 PacketSize = FMath::Min(FGameplayDebuggerDataPack::PacketSize, DataPack.Header.DataSize - DataPack.Header.DataOffset);
-	if (PacketSize > 0)
+	const UE::GameplayDebugger::Private::FDataPackPacketRange Packet
+		= UE::GameplayDebugger::Private::GetDataPackPacketRange(DataPack.Header, bHeaderOnly);
+	Params.Header.DataOffset = Packet.DataOffset;
+	if (Packet.Size > 0)
 	{
-		Params.Data.Append(DataPack.Data.GetData() + DataPack.Header.DataOffset, PacketSize);
+		Params.Data.Append(DataPack.Data.GetData() + Packet.DataOffset, Packet.Size);
 	}
 
-	UE_LOGF(LogGameplayDebugReplication, Verbose, "  >> replicate data pack[%d] RPC progress:%0.f%% (offset:%d packet:%d)",
-		DataPackIdx, DataPack.Header.DataSize ? (100.0f * (DataPack.Header.DataOffset + PacketSize) / DataPack.Header.DataSize) : 100.0f,
-		DataPack.Header.DataOffset, PacketSize);
+	UE_LOGF(LogGameplayDebugReplication, Verbose, "  >> replicate data pack[%d] RPC progress:%0.f%% (offset:%d packet:%d)"
+		, DataPackIdx, DataPack.Header.DataSize ? (100.0f * (Packet.DataOffset + Packet.Size) / DataPack.Header.DataSize) : 100.0f
+		, Packet.DataOffset, Packet.Size);
 
 	ClientDataPackPacket(Params);
 
@@ -1099,6 +1378,16 @@ void AGameplayDebuggerCategoryReplicator::SetEnabled(bool bEnable)
 		bIsEnabled = bEnable;
 		bIsEnabledLocal = bEnable;
 		SetActorTickEnabled(bEnable);
+		if (!bEnable)
+		{
+			// with the tick off these would wait for the next enable and go out stale
+			// their handlers already ran
+			for (const FPendingCategoryInputAck& Pending : PendingCategoryInputAcks)
+			{
+				ClientCategoryInputAck(Pending.Serial, static_cast<uint8>(EGameplayDebuggerInputAck::ToolDisabledAfterRun), {});
+			}
+			PendingCategoryInputAcks.Reset();
+		}
 	}
 	else
 	{

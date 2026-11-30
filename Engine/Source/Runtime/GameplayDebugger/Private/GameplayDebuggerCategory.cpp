@@ -279,5 +279,22 @@ void FGameplayDebuggerCategory::ResetReplicatedData()
 {
 	ReplicatedLines.Reset();
 	ReplicatedShapes.Reset();
-	ReplicatedDataPacks.Reset();
+	// the packs stay registered: dropping them would detach the members SetDataPackReplication bound and desync the pack indices
+	for (FGameplayDebuggerDataPack& DataPack : ReplicatedDataPacks)
+	{
+		DataPack.ResetDelegate.ExecuteIfBound();
+	}
+}
+
+void FGameplayDebuggerCategory::ReapplyReplicatedDataPacks()
+{
+	for (int32 DataPackId = 0; DataPackId < ReplicatedDataPacks.Num(); DataPackId++)
+	{
+		FGameplayDebuggerDataPack& DataPack = ReplicatedDataPacks[DataPackId];
+		if (DataPack.Header.DataSize > 0 && !DataPack.IsInProgress() && DataPack.Data.Num() == DataPack.Header.DataSize)
+		{
+			DataPack.OnReplicated();
+			OnDataPackReplicated(DataPackId);
+		}
+	}
 }

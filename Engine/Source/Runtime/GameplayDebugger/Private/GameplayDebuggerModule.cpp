@@ -111,6 +111,12 @@ AGameplayDebuggerPlayerManager& AGameplayDebuggerPlayerManager::GetCurrent(UWorl
 	return Module.GetPlayerManager(World);
 }
 
+AGameplayDebuggerPlayerManager* AGameplayDebuggerPlayerManager::FindCurrent(UWorld* World)
+{
+	FGameplayDebuggerModule* Module = FModuleManager::GetModulePtr<FGameplayDebuggerModule>(TEXT("GameplayDebugger"));
+	return Module ? Module->PlayerManagers.FindRef(World).Get() : nullptr;
+}
+
 AGameplayDebuggerPlayerManager& FGameplayDebuggerModule::GetPlayerManager(UWorld* World)
 {
 	const int32 PurgeInvalidWorldsSize = 5;

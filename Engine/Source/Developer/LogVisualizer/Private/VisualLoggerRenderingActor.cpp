@@ -117,12 +117,22 @@ void AVisualLoggerRenderingActor::OnItemSelectionChanged(const FVisualLoggerDBRo
 		return;
 	}
 
-	if (FVisualLoggerDatabase::Get().IsRowVisible(RowName) == false || DBRow.GetItems().IsValidIndex(ItemIndex) == false)
+	FTimelineDebugShapes& ShapesCache = DebugShapesPerRow[RowName];
+	if (DBRow.GetItems().IsValidIndex(ItemIndex) == false)
+	{
+		// the row lost its current item, so that entry's shapes go, but the path ObjectSelectionChanged built stays
+		TArray<FVector> LogEntriesPath = MoveTemp(ShapesCache.LogEntriesPath);
+		ShapesCache.Reset();
+		ShapesCache.LogEntriesPath = MoveTemp(LogEntriesPath);
+		MarkComponentsRenderStateDirty();
+		return;
+	}
+
+	if (FVisualLoggerDatabase::Get().IsRowVisible(RowName) == false)
 	{
 		return;
 	}
 
-	FTimelineDebugShapes& ShapesCache = DebugShapesPerRow[RowName];
 	ShapesCache.Reset();
 	const TArray<FVisualLogDevice::FVisualLogEntryItem>& Entries = DBRow.GetItems();
 	const int32 CurrentItemIndex = DBRow.GetCurrentItemIndex();
