@@ -34,6 +34,14 @@ void UStreamableRenderAsset::SetStreamingHost(IRenderAssetStreamingHost* Host)
 	GRenderAssetStreamingHost = Host;
 }
 
+void UStreamableRenderAsset::MarkMountedStateDirty(FIoFilenameHash FilenameHash)
+{
+	if (GRenderAssetStreamingHost)
+	{
+		GRenderAssetStreamingHost->MarkMountedStateDirty(FilenameHash);
+	}
+}
+
 UStreamableRenderAsset::UStreamableRenderAsset(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

@@ -40,7 +40,6 @@
 
 CSV_DECLARE_CATEGORY_MODULE_EXTERN(CORE_API, Basic);
 
-CSV_DEFINE_CATEGORY(TextureStreaming, true);
 
 #if UE_WITH_TEXTURE_USAGE_CSV_STATS
 static int32 GAllTexturesNeverRenderedStatPeriodFrames = 60;

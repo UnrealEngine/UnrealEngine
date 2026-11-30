@@ -8,6 +8,8 @@
 #include "EngineLogs.h"
 #include "Engine/Texture2DArray.h"
 #include "RenderUtils.h"
+#include "RHI.h"
+#include "RHICommandList.h"
 
 static const FName NAME_FTexture2DArrayResource("FTexture2DArrayResource");
 

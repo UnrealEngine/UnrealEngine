@@ -63,4 +63,9 @@ static struct FEngineRenderAssetStreamingHost final : IRenderAssetStreamingHost
 			FSimpleStreamableAssetManager::QueueRegisteredAssetHandleRelease(Handle);
 		}
 	}
+
+	virtual void MarkMountedStateDirty(FIoFilenameHash FilenameHash) override
+	{
+		IStreamingManager::Get().GetRenderAssetStreamingManager().MarkMountedStateDirty(FilenameHash);
+	}
 } GEngineRenderAssetStreamingHost;

@@ -8,6 +8,8 @@
 #include "Engine/VolumeTexture.h"
 #include "EngineLogs.h"
 #include "RenderUtils.h"
+#include "RHI.h"
+#include "RHICommandList.h"
 
 static const FName NAME_FTexture3DResource("FTexture3DResource");
 

@@ -19,7 +19,7 @@ AsyncTextureStreaming.cpp: Definitions of classes used for texture streaming asy
 #include "DeviceProfiles/DeviceProfile.h"
 #endif
 
-CSV_DECLARE_CATEGORY_EXTERN(TextureStreaming);
+#include "RenderAssetUpdate.h"
 
 TRACE_DECLARE_INT_COUNTER(StreamableAssets, TEXT("StreamableAssets/RegisteredAssets"));
 

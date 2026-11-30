@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Engine/Texture.h"
+#include "Rendering/StreamableTextureResource.h"
 
 #include "CoreGlobals.h"
 #include "RenderAssetsLogs.h"
@@ -274,7 +275,7 @@ void UTexture::UpdateResourceWithParams(EUpdateResourceFlags InFlags)
 				uint32 SizeX = NewResource->GetSizeX();
 				uint32 SizeY = NewResource->GetSizeY();
 				uint32 SizeZ = NewResource->GetSizeZ();
-				const EPixelFormat ResourceFormat = GTextureHost->GetPixelFormat(*StreamableResource);
+				const EPixelFormat ResourceFormat = StreamableResource->GetPixelFormat();
 
 				bool bIsBCN = false;
 				switch (ResourceFormat)
@@ -334,7 +335,7 @@ void UTexture::UpdateResourceWithParams(EUpdateResourceFlags InFlags)
 			if (FStreamableTextureResource* StreamableResource = NewResource->GetStreamableTextureResource())
 			{
 				// State the gamethread coherent resource state.
-				CachedSRRState = GTextureHost->GetPostInitState(*StreamableResource);
+				CachedSRRState = StreamableResource->GetPostInitState();
 				if (CachedSRRState.IsValid())
 				{
 					// Cache the pending InitRHI flag.

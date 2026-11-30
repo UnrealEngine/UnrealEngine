@@ -5,6 +5,8 @@ TextureStreamingHelpers.cpp: Definitions of classes used for texture streaming.
 =============================================================================*/
 
 #include "Streaming/TextureStreamingHelpers.h"
+#include "RenderAssetUpdate.h"
+#include "Rendering/StreamableTextureResource.h"
 #include "Stats/StatsTrace.h"
 #include "UnrealEngine.h"
 #include "Engine/Level.h"
@@ -73,7 +75,6 @@ DECLARE_MEMORY_STAT_POOL(TEXT("Mesh LOD Bytes Evicted"), STAT_StreamingOverview1
 DEFINE_STAT(STAT_RenderAssetStreaming_GameThreadUpdateTime);
 
 
-int32 FRenderAssetStreamingSettings::ExtraIOLatency = 0;
 int32 FRenderAssetStreamingSettings::ExtraIOLatencyRayTracing = 0;
 
 ENGINE_API TAutoConsoleVariable<int32> CVarStreamingUseNewMetrics(
@@ -305,22 +306,6 @@ TAutoConsoleVariable<int32> CVarStreamingLowResHandlingMode(
 	TEXT("How to handle assets with too many missing MIPs or LODs. 0 (default): do nothing, 1: load before regular streaming requests"),
 	ECVF_Default);
 
-TAutoConsoleVariable<int32> CVarStreamingTextureIoDispatcherPriority(
-	TEXT("r.Streaming.Texture.IoDispatcherPriority"),
-	IoDispatcherPriority_Low,
-	TEXT("Raw I/O dispatcher priority used for non-prioritized texture mip streaming reads (offscreen / low importance).\n")
-	TEXT("This integer is passed straight to the I/O dispatcher (see EIoDispatcherPriority): higher orders ahead of lower.\n")
-	TEXT("Default matches the legacy AIOP_Low behavior (INT32_MIN/2)."),
-	ECVF_Default);
-
-TAutoConsoleVariable<int32> CVarStreamingTexturePrioritizedIoDispatcherPriority(
-	TEXT("r.Streaming.Texture.PrioritizedIoDispatcherPriority"),
-	IoDispatcherPriority_Medium - 1,
-	TEXT("Raw I/O dispatcher priority used for prioritized texture mip streaming reads (visible / force-loaded / missing too many mips).\n")
-	TEXT("This integer is passed straight to the I/O dispatcher (see EIoDispatcherPriority): higher orders ahead of lower.\n")
-	TEXT("Default matches the legacy AIOP_BelowNormal behavior (IoDispatcherPriority_Medium - 1)."),
-	ECVF_Default);
-
 static TAutoConsoleVariable<int32> CVarPrioritizeMeshLODRetention(
 	TEXT("r.Streaming.PrioritizeMeshLODRetention"),
 	1,
@@ -409,7 +394,7 @@ void FRenderAssetStreamingSettings::Update()
 		// This will create cancelation requests.
 		DropMips = 2; 
 		// Increase chances of canceling IO while they are not yet completed.
-		ExtraIOLatency = CVarStreamingStressTestExtraIOLatency.GetValueOnAnyThread();
+		GRenderAssetStreamingExtraIOLatency = CVarStreamingStressTestExtraIOLatency.GetValueOnAnyThread();
 		ExtraIOLatencyRayTracing = CVarStreamingStressTestRayTracingExtraIOLatency.GetValueOnAnyThread();
 	}
     else
@@ -418,7 +403,7 @@ void FRenderAssetStreamingSettings::Update()
 		bStressTest = false;
 		FramesForFullUpdate = FMath::Max<int32>(CVarFramesForFullUpdate.GetValueOnAnyThread(), 0);
 		DropMips = CVarStreamingDropMips.GetValueOnAnyThread();
-		ExtraIOLatency = 0;
+		GRenderAssetStreamingExtraIOLatency = 0;
 		ExtraIOLatencyRayTracing = 0;
     }
 }
@@ -439,9 +424,6 @@ float GShadowmapStreamingFactor = 0.09f;
 bool GNeverStreamOutRenderAssets = false;
 
 #if STATS
-extern TAtomic<int64> GUITextureMemory;
-extern TAtomic<int64> GNeverStreamTextureMemory;
-extern volatile int64 GPending2DUpdateCount;
 
 int64 GRequiredPoolSizeSum = 0;
 int64 GRequiredPoolSizeCount= 0;

@@ -282,6 +282,9 @@ public:
 	/** Plugs in what streams the assets. Without a host no asset is streamed. */
 	UE_API static void SetStreamingHost(IRenderAssetStreamingHost* Host);
 
+	/** Makes the streamer probe again which optional mips of the file are mounted. */
+	UE_API static void MarkMountedStateDirty(FIoFilenameHash FilenameHash);
+
 protected:
 	
 	// Also returns false if the render resource is non existent, to prevent stalling on an event that will never complete.

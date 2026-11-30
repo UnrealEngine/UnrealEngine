@@ -6,6 +6,7 @@
 #include "Async/Future.h"
 #include "Containers/IndirectArray.h"
 #include "PixelFormat.h"
+#include "Texture2DMipMap.h"
 #include "UObject/ObjectMacros.h"
 
 #if WITH_EDITORONLY_DATA
@@ -21,7 +22,6 @@
 
 class ITextureCompressorModule;
 class UTexture;
-struct FTexture2DMipMap;
 struct FTextureBuildSettings;
 namespace FOodleDataCompression { enum class ECompressor : uint8; enum class ECompressionLevel : int8; }
 

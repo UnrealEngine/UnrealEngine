@@ -9,6 +9,7 @@
 #include "Async/TaskGraphInterfaces.h"
 #include "CoreMinimal.h"
 #include "Experimental/IO/IoStatusError.h"
+#include "RenderAssetUpdate.h"
 #include "RenderedTextureStats.h"
 #include "Serialization/BulkData.h"
 #include "UObject/ObjectKey.h"
@@ -417,18 +418,6 @@ protected:
 	 */
 	int32		NumWantingResourcesCounter;
 };
-
-namespace UE::RenderAssetStreaming
-{
-	/**
-	 * Returns whether a streaming I/O failure should invalidate the cached mounted state of the
-	 * asset's files, via IRenderAssetStreamingManager::MarkMountedStateDirty().
-	 *
-	 * Invalidating makes the streamer re-probe optional mip availability, which lets it reissue the
-	 * read that just failed.
-	 */
-	ENGINE_API bool ShouldInvalidateMountedStateOnIoError(const UE::UnifiedError::FError& Error);
-}
 
 /**
  * Interface to add functions specifically related to texture/mesh streaming

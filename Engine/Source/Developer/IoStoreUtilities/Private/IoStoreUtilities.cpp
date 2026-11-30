@@ -4008,7 +4008,8 @@ static void UpdatePluginMetadataAndWriteJsons(
 
 	TSet<FString> LoggedPluginNames;
 
-	FTopLevelAssetPath Texture2DPath(TEXT("/Script/Engine.Texture2D"));
+	FTopLevelAssetPath Texture2DPath(TEXT("/Script/RenderAssets.Texture2D"));
+	FTopLevelAssetPath CookedTexture2DPath(TEXT("/Script/Engine.Texture2D")); // registries cooked before the move or with the cooked path alias
 	FTopLevelAssetPath Texture2DArrayPath(TEXT("/Script/Engine.Texture2DArray"));
 	FTopLevelAssetPath Texture3DPath(TEXT("/Script/Engine.Texture3D"));
 	FTopLevelAssetPath TextureCubePath(TEXT("/Script/Engine.TextureCube"));
@@ -4195,6 +4196,7 @@ static void UpdatePluginMetadataAndWriteJsons(
 				{
 					EPluginGraphSizeClass AssetSizeClass = EPluginGraphSizeClass::Other;
 					if (AssetData->AssetClassPath == Texture2DPath ||
+						AssetData->AssetClassPath == CookedTexture2DPath ||
 						AssetData->AssetClassPath == Texture3DPath ||
 						AssetData->AssetClassPath == TextureCubePath ||
 						AssetData->AssetClassPath == TextureCubeArrayPath ||

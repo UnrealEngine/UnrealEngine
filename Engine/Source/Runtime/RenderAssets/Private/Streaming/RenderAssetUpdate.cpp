@@ -6,6 +6,7 @@ RenderAssetUpdate.cpp: Base class of helpers to stream in and out texture/mesh L
 
 #include "RenderAssetUpdate.h"
 #include "Engine/StreamableRenderAsset.h"
+#include "Experimental/IO/IoStatusError.h"
 #include "RenderingThread.h"
 #include "UObject/UObjectIterator.h"
 #include "HAL/LowLevelMemStats.h"
@@ -27,6 +28,19 @@ static TAutoConsoleVariable<int32> CVarStreamingStressTestExtraAsyncLatency(
 	0,
 	TEXT("An extra latency in milliseconds for each async task when doing the stress test."),
 	ECVF_Cheat);
+
+CSV_DEFINE_CATEGORY_MODULE(RENDERASSETS_API, TextureStreaming, true);
+
+int32 GRenderAssetStreamingExtraIOLatency = 0;
+
+namespace UE::RenderAssetStreaming
+{
+bool ShouldInvalidateMountedStateOnIoError(const UE::UnifiedError::FError& Error)
+{
+	// UE::IoStore::NotInstalled means the chunk has not been downloaded, so retrying only produces the same failure again.
+	return !(Error == UE::IoStore::NotInstalled);
+}
+}
 
 bool GEnableAssetUpdateAbandons = false;
 static FAutoConsoleVariableRef CVarEnableAssetUpdateAbandons(

@@ -5,7 +5,10 @@
 #include "ContentStreaming.h"
 #include "DeviceProfiles/DeviceProfile.h"
 #include "DeviceProfiles/DeviceProfileManager.h"
-#include "Rendering/StreamableTextureResource.h"
+#include "Engine/Texture2D.h"
+#include "EngineModule.h"
+#include "RendererInterface.h"
+#include "RenderingThread.h"
 #include "Streaming/TextureStreamingHelpers.h"
 #include "TextureResource.h"
 
@@ -17,13 +20,16 @@
 
 #if WITH_EDITOR
 #include "AssetCompilingManager.h"
+#include "AsyncCompilationHelpers.h"
 #include "Engine/Engine.h"
 #include "Engine/RendererSettings.h"
+#include "ImageUtils.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
 #include "ObjectCacheContext.h"
 #include "ObjectCacheEventSink.h"
 #include "TextureCompiler.h"
+#include "UObject/StrongObjectPtr.h"
 #endif
 
 // This is used to prevent the PostEditChange to automatically update the material dependencies & material context, in some case we want to manually control this
@@ -91,20 +97,23 @@ static struct FEngineTextureHost final : ITextureHost
 #endif
 	}
 
-	virtual EPixelFormat GetPixelFormat(const FStreamableTextureResource& Resource) override
+	virtual FTextureResource* CreateVirtualTexture2DResource(const UTexture2D& Texture) override
 	{
-		return Resource.GetPixelFormat();
-	}
-
-	virtual FStreamableRenderResourceState GetPostInitState(const FStreamableTextureResource& Resource) override
-	{
-		return Resource.GetPostInitState();
+		return new FVirtualTexture2DResource(&Texture, Texture.GetPlatformData()->VTData, Texture.GetCachedLODBias());
 	}
 
 	virtual void GetVirtualTextureInfo(const FVirtualTexture2DResource& Resource, uint32& OutTileSize, uint32& OutNumMips) override
 	{
 		OutTileSize = Resource.GetTileSize();
 		OutNumMips = Resource.GetNumMips();
+	}
+
+	virtual void LockVirtualTextureTiles(FVirtualTexture2DResource& Resource, int32 NumMips) override
+	{
+		ENQUEUE_RENDER_COMMAND(RequestVTTiles)([Resource = &Resource, NumMips](FRHICommandListImmediate&)
+		{
+			GetRendererModule().LockVirtualTextureTiles(Resource->GetProducerHandle(), Resource->GetNumMips() - NumMips);
+		});
 	}
 
 #if WITH_EDITORONLY_DATA
@@ -118,9 +127,92 @@ static struct FEngineTextureHost final : ITextureHost
 #endif
 
 #if WITH_EDITOR
+	virtual bool IsAsyncCompilationAllowed(UTexture& Texture) override
+	{
+		return FTextureCompilingManager::Get().IsAsyncCompilationAllowed(&Texture);
+	}
+
+	virtual void AddToCompilation(UTexture& Texture) override
+	{
+		FTextureCompilingManager::Get().AddTextures({ &Texture });
+	}
+
 	virtual void FinishCompilation(UTexture& Texture) override
 	{
 		FTextureCompilingManager::Get().FinishCompilation({ &Texture });
+	}
+
+	virtual void ForceDeferredRebuildAnyThread(const TWeakObjectPtr<UTexture>& Texture) override
+	{
+		FTextureCompilingManager::Get().ForceDeferredTextureRebuildAnyThread({ Texture });
+	}
+
+	virtual void SaveStallStack(uint64 Cycles) override
+	{
+		AsyncCompilationHelpers::SaveStallStack(Cycles);
+	}
+
+	virtual UTexture2D* GetDefaultTexture2D(const UTexture2D& Texture) override
+	{
+		static TStrongObjectPtr<UTexture2D> CheckerboardTexture;
+		static TStrongObjectPtr<UTexture2D> WhiteTexture;
+		static TStrongObjectPtr<UTexture2D> NormalMapTexture;
+		static TStrongObjectPtr<UTexture2D> EmptyTexture;
+
+		if (!NormalMapTexture.IsValid())
+		{
+			NormalMapTexture.Reset(FImageUtils::CreateCheckerboardTexture(FColor(128, 128, 255), FColor(128, 128, 255)));
+		}
+
+		if (!EmptyTexture.IsValid())
+		{
+			EmptyTexture.Reset(FImageUtils::CreateCheckerboardTexture(FColor(0, 0, 0, 0), FColor(0, 0, 0, 0)));
+		}
+
+		if (!CheckerboardTexture.IsValid())
+		{
+			CheckerboardTexture.Reset(FImageUtils::CreateCheckerboardTexture(FColor(200, 200, 200, 128), FColor(128, 128, 128, 128)));
+		}
+
+		if (!WhiteTexture.IsValid())
+		{
+			WhiteTexture.Reset(FImageUtils::CreateCheckerboardTexture(FColor(255, 255, 255), FColor(255, 255, 255)));
+		}
+
+		// Normal maps requires a special default value
+		if (Texture.IsNormalMap())
+		{
+			return NormalMapTexture.Get();
+		}
+
+		// Disable masks and displacement effects until they are compiled
+		// otherwise could cause major visual artefacts.
+		if (Texture.LODGroup == TEXTUREGROUP_Terrain_Heightmap ||
+			Texture.LODGroup == TEXTUREGROUP_Terrain_Weightmap ||
+			Texture.CompressionSettings == TC_Masks ||
+			Texture.CompressionSettings == TC_Displacementmap ||
+			Texture.CompressionSettings == TC_VectorDisplacementmap)
+		{
+			return EmptyTexture.Get();
+		}
+
+		if (Texture.LODGroup == TEXTUREGROUP_Lightmap ||
+			Texture.LODGroup == TEXTUREGROUP_Shadowmap ||
+			Texture.LODGroup == TEXTUREGROUP_ColorLookupTable)
+		{
+			return WhiteTexture.Get();
+		}
+
+		// Anything that is not a basecolor will be effectively
+		// removed during the compilation phase to reduce visual
+		// artefacts to a minimum.
+		if (Texture.SRGB == false ||
+			Texture.CompressionSettings != TC_Default)
+		{
+			return EmptyTexture.Get();
+		}
+
+		return CheckerboardTexture.Get();
 	}
 
 	virtual void MarkCompilationAsCanceled(UTexture& Texture) override

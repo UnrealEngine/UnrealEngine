@@ -7,7 +7,7 @@
 #include "RenderResource.h"
 #include "IndirectVirtualTextureDefinitions.h"
 #include "Containers/DynamicRHIResourceArray.h"
-#include "Texture2D.h"
+#include "Engine/Texture2D.h"
 #include "TextureCollection.h"
 #include "VirtualTexturing.h"
 #include "VT/VirtualTextureBuildSettings.h"

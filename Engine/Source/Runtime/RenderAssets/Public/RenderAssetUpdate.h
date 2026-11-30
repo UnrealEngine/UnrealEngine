@@ -9,6 +9,7 @@ RenderAssetUpdate.h: Base class of helpers to stream in and out texture/mesh LOD
 #include "CoreMinimal.h"
 #include "HAL/ThreadSafeCounter.h"
 #include "Async/AsyncWork.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "RenderingThread.h"
 #include "Streaming/StreamableRenderResourceState.h"
 #include <atomic>
@@ -25,6 +26,28 @@ class UStreamableRenderAsset;
 UE_API bool IsAssetStreamingSuspended();
 
 extern UE_API bool GEnableAssetUpdateAbandons;
+
+/** Extra latency in milliseconds added to each streaming IO request by the streaming stress test. */
+extern UE_API int32 GRenderAssetStreamingExtraIOLatency;
+
+/** Number of 2D texture mip updates in flight. */
+extern UE_API volatile int64 GPending2DUpdateCount;
+
+CSV_DECLARE_CATEGORY_MODULE_EXTERN(UE_API, TextureStreaming);
+
+namespace UE::UnifiedError { class FError; }
+
+namespace UE::RenderAssetStreaming
+{
+	/**
+	 * Returns whether a streaming I/O failure should invalidate the cached mounted state of the
+	 * asset's files, via IRenderAssetStreamingManager::MarkMountedStateDirty().
+	 *
+	 * Invalidating makes the streamer re-probe optional mip availability, which lets it reissue the
+	 * read that just failed.
+	 */
+	UE_API bool ShouldInvalidateMountedStateOnIoError(const UE::UnifiedError::FError& Error);
+}
 
 class FRenderAssetUpdate;
 namespace FRenderAssetUpdateHelper

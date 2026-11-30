@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Serialization/BulkData.h"
 #include "Streaming/SimpleStreamableAssetManagerHandle.h"
 #include "Templates/RefCounting.h"
 
@@ -22,6 +23,7 @@ public:
 	virtual void Untrack(UStreamableRenderAsset* Asset) = 0;
 	virtual FSSAMAssetHandle AllocateHandle() = 0;
 	virtual void ReleaseHandle(FSSAMAssetHandle Handle) = 0;
+	virtual void MarkMountedStateDirty(FIoFilenameHash FilenameHash) = 0;
 
 protected:
 	~IRenderAssetStreamingHost() = default;

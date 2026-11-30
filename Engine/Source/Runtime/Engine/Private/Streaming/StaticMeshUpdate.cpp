@@ -505,9 +505,9 @@ void FStaticMeshStreamIn_IO::SetIORequest(const FContext& Context)
 
 #if !UE_BUILD_SHIPPING
 			// On some platforms the IO is too fast to test cancelation requests timing issues.
-			if (FRenderAssetStreamingSettings::ExtraIOLatency > 0 && TaskSynchronization.GetValue() == 0)
+			if (GRenderAssetStreamingExtraIOLatency > 0 && TaskSynchronization.GetValue() == 0)
 			{
-				FPlatformProcess::Sleep(FRenderAssetStreamingSettings::ExtraIOLatency * .001f); // Slow down the streaming.
+				FPlatformProcess::Sleep(GRenderAssetStreamingExtraIOLatency * .001f); // Slow down the streaming.
 			}
 #endif
 			// The tick here is intended to schedule the success or cancel callback.

@@ -3493,6 +3493,8 @@ void FCoreRedirects::ValidateRedirectList(TArrayView<const FCoreRedirect> Redire
 		{
 			// If the new package is loaded but the new name isn't, this is very likely a bug
 			// If the new package isn't loaded the redirect can't be validated either way, so report it for manual follow up
+			// The types are looked up in NewPackage directly: this can run under the redirect lock, which finding by path
+			// takes again when it falls back to a redirected type
 			UObject* NewPackage = FindObjectFast<UPackage>(nullptr, Redirect.NewName.PackageName);
 			FString NewPath = Redirect.NewName.ToString();
 			FString OldPath = Redirect.OldName.ToString();
@@ -3505,7 +3507,7 @@ void FCoreRedirects::ValidateRedirectList(TArrayView<const FCoreRedirect> Redire
 				}
 				else
 				{
-					const UClass* FindClass = FindObject<const UClass>(FTopLevelAssetPath(NewPath));
+					const UClass* FindClass = NewPackage ? FindObjectFast<const UClass>(NewPackage, Redirect.NewName.ObjectName) : nullptr;
 					if (!FindClass)
 					{
 						if (NewPackage)
@@ -3528,7 +3530,7 @@ void FCoreRedirects::ValidateRedirectList(TArrayView<const FCoreRedirect> Redire
 				}
 				else
 				{
-					const UScriptStruct* FindStruct = FindObject<const UScriptStruct>(FTopLevelAssetPath(NewPath));
+					const UScriptStruct* FindStruct = NewPackage ? FindObjectFast<const UScriptStruct>(NewPackage, Redirect.NewName.ObjectName) : nullptr;
 					if (!FindStruct)
 					{
 						if (NewPackage)
@@ -3555,7 +3557,7 @@ void FCoreRedirects::ValidateRedirectList(TArrayView<const FCoreRedirect> Redire
 				}
 				else
 				{
-					const UEnum* FindEnum = FindObject<const UEnum>(FTopLevelAssetPath(NewPath));
+					const UEnum* FindEnum = NewPackage ? FindObjectFast<const UEnum>(NewPackage, Redirect.NewName.ObjectName) : nullptr;
 					if (!FindEnum)
 					{
 						if (NewPackage)

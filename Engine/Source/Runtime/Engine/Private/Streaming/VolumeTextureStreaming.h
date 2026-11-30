@@ -10,9 +10,9 @@ VolumeTextureStreaming.h: Helpers to stream in and out volume texture LODs.
 #include "RenderAssetUpdate.h"
 #include "Engine/VolumeTexture.h"
 #include "Rendering/Texture3DResource.h"
-#include "Texture2DMipDataProvider_DDC.h"
-#include "Texture2DMipDataProvider_IO.h"
-#include "TextureMipAllocator.h"
+#include "Streaming/Texture2DMipDataProvider_DDC.h"
+#include "Streaming/Texture2DMipDataProvider_IO.h"
+#include "Streaming/TextureMipAllocator.h"
 
 #if WITH_EDITORONLY_DATA
 typedef FTexture2DMipDataProvider_DDC FVolumeTextureMipDataProvider_DDC;

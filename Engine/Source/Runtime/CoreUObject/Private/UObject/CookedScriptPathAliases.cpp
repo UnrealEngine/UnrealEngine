@@ -10,6 +10,7 @@
 #include "UObject/Class.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/Package.h"
+#include "UObject/TopLevelAssetPath.h"
 #include "UObject/UObjectHash.h"
 
 #include <atomic>
@@ -170,6 +171,12 @@ namespace UE::CookedScriptPathAliases
 		OutPackageName = CookedPath.PackageName;
 		OutObjectName = CookedPath.ObjectName;
 		return true;
+	}
+
+	FTopLevelAssetPath GetCookedPath(const FTopLevelAssetPath& Path)
+	{
+		FName PackageName, ObjectName;
+		return FindCookedPath(Path.GetPackageName(), Path.GetAssetName(), PackageName, ObjectName) ? FTopLevelAssetPath(PackageName, ObjectName) : Path;
 	}
 
 	UPackage* FindCookedOuter(const UObject* Object, FName& OutObjectName)

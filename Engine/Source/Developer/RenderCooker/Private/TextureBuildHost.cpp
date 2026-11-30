@@ -10,7 +10,9 @@
 #include "UObject/ObjectSaveContext.h"
 
 #if WITH_EDITOR
+#include "Engine/Texture2D.h"
 #include "Engine/TexturePlatformData.h"
+#include "RenderAssetsLogs.h"
 #include "RenderCooker/TextureBuildTask.h"
 #include "RenderCooker/TextureEncodingSettings.h"
 #include "TextureDerivedData.h"
@@ -57,6 +59,17 @@ static struct FTextureBuildHost final : ITextureBuildHost
 	virtual bool UsesNewMipFilter(const UTexture& Texture) override
 	{
 		return Texture.GetPartial<FTextureBuildData>().bUseNewMipFilter;
+	}
+
+	virtual FIntPoint GetSourceSize(const UTexture& Texture) override
+	{
+		const FTextureSource& Source = Texture.GetPartial<FTextureBuildData>().Source;
+		return FIntPoint((int32)Source.GetSizeX(), (int32)Source.GetSizeY());
+	}
+
+	virtual FIntPoint GetSourceLogicalSize(const UTexture& Texture) override
+	{
+		return Texture.GetPartial<FTextureBuildData>().Source.GetLogicalSize();
 	}
 
 #if WITH_EDITOR
@@ -307,6 +320,132 @@ static struct FTextureBuildHost final : ITextureBuildHost
 	virtual bool HasHDRSource(const UTexture& Texture, int32 LayerIndex) override
 	{
 		return FTextureSource::IsHDR(Texture.GetPartial<FTextureBuildData>().Source.GetFormat(LayerIndex));
+	}
+
+	virtual float GetAverageBrightness(UTexture2D& Texture, bool bIgnoreTrueBlack, bool bUseGrayscale) override
+	{
+		float AvgBrightness = -1.0f;
+
+		// @todo Oodle : GetAverageColor is done in a few places ; factor out to an FImage helper?
+
+		TArray64<uint8> RawData;
+		// use the source art if it exists
+		if (Texture.GetPartial<FTextureBuildData>().Source.IsValid() && Texture.GetPartial<FTextureBuildData>().Source.GetFormat() == TSF_BGRA8)
+		{
+			Texture.GetPartial<FTextureBuildData>().Source.GetMipData(RawData, 0);
+		}
+		else
+		{
+			UE_LOGF(LogTexture, Log, "No SourceArt available for %ls", *Texture.GetPathName());
+		}
+
+		if (RawData.Num() > 0)
+		{
+			int32 SizeX = Texture.GetPartial<FTextureBuildData>().Source.GetSizeX();
+			int32 SizeY = Texture.GetPartial<FTextureBuildData>().Source.GetSizeY();
+			double PixelSum = 0.0f;
+			int32 Divisor = SizeX * SizeY;
+			const FColor* ColorData = (const FColor*)RawData.GetData();
+			for (int32 Y = 0; Y < SizeY; Y++)
+			{
+				for (int32 X = 0; X < SizeX; X++)
+				{
+					if ((ColorData->R == 0) && (ColorData->G == 0) && (ColorData->B == 0) && bIgnoreTrueBlack)
+					{
+						ColorData++;
+						Divisor--;
+						continue;
+					}
+
+					FLinearColor CurrentColor;
+					if (Texture.SRGB == true)
+					{
+						CurrentColor = Texture.GetPartial<FTextureBuildData>().bUseLegacyGamma ? FLinearColor::FromPow22Color(*ColorData) : FLinearColor(*ColorData);
+					}
+					else
+					{
+						CurrentColor.R = float(ColorData->R) / 255.0f;
+						CurrentColor.G = float(ColorData->G) / 255.0f;
+						CurrentColor.B = float(ColorData->B) / 255.0f;
+					}
+
+					if (bUseGrayscale == true)
+					{
+						PixelSum += CurrentColor.R * 0.30f + CurrentColor.G * 0.59f + CurrentColor.B * 0.11f;
+					}
+					else
+					{
+						PixelSum += FMath::Max<float>(CurrentColor.R, FMath::Max<float>(CurrentColor.G, CurrentColor.B));
+					}
+
+					ColorData++;
+				}
+			}
+			if (Divisor > 0)
+			{
+				AvgBrightness = PixelSum / Divisor;
+			}
+		}
+		return AvgBrightness;
+	}
+
+	virtual bool GetSourceArtCRC(UTexture2D& Texture, uint32& OutSourceCRC) override
+	{
+		bool bResult = false;
+		TArray64<uint8> RawData;
+		// use the source art if it exists
+		if (Texture.GetPartial<FTextureBuildData>().Source.IsValid())
+		{
+			// Decompress source art.
+			Texture.GetPartial<FTextureBuildData>().Source.GetMipData(RawData, 0);
+		}
+		else
+		{
+			UE_LOGF(LogTexture, Log, "No SourceArt available for %ls", *Texture.GetPathName());
+		}
+
+		if (RawData.Num() > 0)
+		{
+			OutSourceCRC = FCrc::MemCrc_DEPRECATED((void*)(RawData.GetData()), RawData.Num());
+			bResult = true;
+		}
+		return bResult;
+	}
+
+	virtual bool HasSameSourceArt(UTexture2D& A, UTexture2D& B) override
+	{
+		bool bResult = false;
+
+		if ( ! A.GetPartial<FTextureBuildData>().Source.IsValid() || ! B.GetPartial<FTextureBuildData>().Source.IsValid() )
+		{
+			return false;
+		}
+
+		TArray64<uint8> RawData1;
+		TArray64<uint8> RawData2;
+		int32 SizeX = 0;
+		int32 SizeY = 0;
+
+		// Need to handle UDIM here?
+		if ((A.GetPartial<FTextureBuildData>().Source.GetSizeX() == B.GetPartial<FTextureBuildData>().Source.GetSizeX()) && 
+			(A.GetPartial<FTextureBuildData>().Source.GetSizeY() == B.GetPartial<FTextureBuildData>().Source.GetSizeY()) &&
+			(A.GetPartial<FTextureBuildData>().Source.GetNumMips() == B.GetPartial<FTextureBuildData>().Source.GetNumMips()) &&
+			(A.GetPartial<FTextureBuildData>().Source.GetNumMips() == 1) &&
+			(A.GetPartial<FTextureBuildData>().Source.GetFormat() == B.GetPartial<FTextureBuildData>().Source.GetFormat()) &&
+			(A.SRGB == B.SRGB))
+		{
+			A.GetPartial<FTextureBuildData>().Source.GetMipData(RawData1, 0);
+			B.GetPartial<FTextureBuildData>().Source.GetMipData(RawData2, 0);
+		}
+
+		if ((RawData1.Num() > 0) && (RawData1.Num() == RawData2.Num()))
+		{
+			if (RawData1 == RawData2)
+			{
+				bResult = true;
+			}
+		}
+		return bResult;
 	}
 #endif
 } GTextureBuildHostInstance;

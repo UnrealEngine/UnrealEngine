@@ -18,16 +18,21 @@ static struct FDefaultTextureHost final : ITextureHost
 	virtual void ForceUpdateStreaming() override {}
 	virtual void OnLoaded(UTexture&) override {}
 	virtual void OnDestroyed(UTexture&) override {}
-	virtual EPixelFormat GetPixelFormat(const FStreamableTextureResource&) override { return PF_Unknown; }
-	virtual FStreamableRenderResourceState GetPostInitState(const FStreamableTextureResource&) override { return {}; }
+	virtual FTextureResource* CreateVirtualTexture2DResource(const UTexture2D&) override { return nullptr; }
 	virtual void GetVirtualTextureInfo(const FVirtualTexture2DResource&, uint32&, uint32&) override {}
+	virtual void LockVirtualTextureTiles(FVirtualTexture2DResource&, int32) override {}
 
 #if WITH_EDITORONLY_DATA
 	virtual void GetAssetRegistryTags(const UTexture&, FAssetRegistryTagsContext) override {}
 #endif
 
 #if WITH_EDITOR
+	virtual bool IsAsyncCompilationAllowed(UTexture&) override { return false; }
+	virtual void AddToCompilation(UTexture&) override {}
 	virtual void FinishCompilation(UTexture&) override {}
+	virtual void ForceDeferredRebuildAnyThread(const TWeakObjectPtr<UTexture>&) override {}
+	virtual void SaveStallStack(uint64) override {}
+	virtual UTexture2D* GetDefaultTexture2D(const UTexture2D&) override { return nullptr; }
 	virtual void MarkCompilationAsCanceled(UTexture&) override {}
 	virtual TArray<UTexture*> GetTexturesAffectedByTexture(UTexture&) override { return {}; }
 	virtual void NotifyCompositeTextureChanged(UTexture&) override {}
@@ -51,6 +56,8 @@ static struct FDefaultTextureBuildHost final : ITextureBuildHost
 	virtual bool UsesLegacyGamma(const UTexture&) override { return false; }
 	virtual TextureMipGenSettings GetMipGenSettings(const UTexture&) override { return TMGS_FromTextureGroup; }
 	virtual bool UsesNewMipFilter(const UTexture&) override { return false; }
+	virtual FIntPoint GetSourceSize(const UTexture&) override { return FIntPoint::ZeroValue; }
+	virtual FIntPoint GetSourceLogicalSize(const UTexture&) override { return FIntPoint::ZeroValue; }
 
 #if WITH_EDITOR
 	virtual void CachePlatformData(UTexture&, bool, bool, bool, ITextureCompressorModule*, bool) override {}
@@ -102,6 +109,9 @@ static struct FDefaultTextureBuildHost final : ITextureBuildHost
 	virtual bool IsSourceValid(const UTexture&) override { return false; }
 	virtual int32 GetMaxTextureSize(const UTexture&) override { return 0; }
 	virtual bool HasHDRSource(const UTexture&, int32) override { return false; }
+	virtual float GetAverageBrightness(UTexture2D&, bool, bool) override { return -1.0f; }
+	virtual bool GetSourceArtCRC(UTexture2D&, uint32&) override { return false; }
+	virtual bool HasSameSourceArt(UTexture2D&, UTexture2D&) override { return false; }
 #endif
 } GDefaultTextureBuildHost;
 

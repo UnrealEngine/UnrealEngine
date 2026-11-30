@@ -13,6 +13,7 @@
 #include "LegacyScreenPercentageDriver.h"
 #include "EngineModule.h"
 #include "Rendering/Texture2DResource.h"
+#include "TextureResource.h"
 #include "ImagePixelData.h"
 #include "ImageWriteStream.h"
 #include "ImageCore.h"

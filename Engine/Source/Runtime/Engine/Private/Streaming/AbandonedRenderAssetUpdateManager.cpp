@@ -8,7 +8,6 @@
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "UObject/UObjectGlobals.h"
 
-CSV_DECLARE_CATEGORY_EXTERN(TextureStreaming);
 
 bool GTickAbandonedRenderAssetUpdatesOnStreamingUpdate = true;
 static FAutoConsoleVariableRef CVarTickAbandonedRenderAssetUpdatesOnStreamingUpdate(

@@ -15,6 +15,7 @@
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "UObject/CookedScriptPathAliases.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/NameTypes.h"
 #include "UObject/TopLevelAssetPath.h"
@@ -335,11 +336,11 @@ void FSelectorFileArtifact::StoreDataInOplog(UE::Cook::Artifact::FStoreDataInOpl
 		});
 
 		SelectorWriter.BeginObject();
-		SelectorWriter.AddString(ANSITEXTVIEW("parent"), ParentClass.ToString());
+		SelectorWriter.AddString(ANSITEXTVIEW("parent"), UE::CookedScriptPathAliases::GetCookedPath(ParentClass).ToString());
 		SelectorWriter.BeginArray("descendants");
 		for (const FTopLevelAssetPath& DescendantPath : SortedDescendants)
 		{
-			SelectorWriter << DescendantPath.ToString();
+			SelectorWriter << UE::CookedScriptPathAliases::GetCookedPath(DescendantPath).ToString();
 		}
 		SelectorWriter.EndArray();
 		SelectorWriter.EndObject();

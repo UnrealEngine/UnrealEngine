@@ -11,6 +11,7 @@
 #include "Serialization/LargeMemoryWriter.h"
 #include "UObject/Package.h"
 #include "UObject/Class.h"
+#include "UObject/CookedScriptPathAliases.h"
 #include "Templates/Casts.h"
 #include "UObject/LazyObjectPtr.h"
 #include "HAL/PlatformStackWalk.h"
@@ -835,7 +836,7 @@ bool FLinkerSave::SerializeBulkData(FBulkData& BulkData, const FBulkDataSerializ
 			if (Params.Owner != nullptr)
 			{
 				PayloadInfo.OwnerClass =	UE::BulkDataExperimental::ShouldUseClassPath() ?
-												FName(Params.Owner->GetClass()->GetClassPathName().ToString()) :
+												FName(UE::CookedScriptPathAliases::GetCookedPath(Params.Owner->GetClass()->GetClassPathName()).ToString()) :
 												Params.Owner->GetClass()->GetFName();
 			}
 

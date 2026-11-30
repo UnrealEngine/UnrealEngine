@@ -10,6 +10,7 @@
 
 class UObject;
 class UPackage;
+struct FTopLevelAssetPath;
 
 /**
  * Temporary: cooked data keeps the old path of script types that moved to another module, so a move does not change
@@ -35,6 +36,9 @@ namespace UE::CookedScriptPathAliases
 {
 	/** The path a top level script object (a type or a CDO) cooks under. False if it keeps its own path. */
 	COREUOBJECT_API bool FindCookedPath(FName PackageName, FName ObjectName, FName& OutPackageName, FName& OutObjectName);
+
+	/** The path a script type reads as in cooked data and in cook metadata. Path itself if it has no alias. */
+	COREUOBJECT_API FTopLevelAssetPath GetCookedPath(const FTopLevelAssetPath& Path);
 
 	/** The package Object cooks under and its cooked name, if Object is a top level script object with an alias. */
 	COREUOBJECT_API UPackage* FindCookedOuter(const UObject* Object, FName& OutObjectName);

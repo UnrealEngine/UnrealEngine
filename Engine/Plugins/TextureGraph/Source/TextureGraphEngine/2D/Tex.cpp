@@ -30,6 +30,7 @@
 #include "Serialization/BufferArchive.h"
 #include "Slate/SceneViewport.h"
 #include "TextureHelper.h" 
+#include "TextureResource.h"
 #include "UnrealClient.h"
 #include "Widgets/SViewport.h"
 #include <Rendering/Texture2DResource.h>

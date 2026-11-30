@@ -372,7 +372,7 @@ void FGlobalCookArtifact::AppendPackageMetadata(UE::Cook::Artifact::FAppendPacka
 		}
 		else if (Asset->GetClass())
 		{
-			ClassPath = Asset->GetClass()->GetClassPathName().ToString();
+			ClassPath = UE::CookedScriptPathAliases::GetCookedPath(Asset->GetClass()->GetClassPathName()).ToString();
 		}
 		if (!ClassPath.IsEmpty())
 		{

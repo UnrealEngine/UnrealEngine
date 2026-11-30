@@ -69,17 +69,6 @@ extern TAutoConsoleVariable<int32> CVarStreamingNumStaticComponentsProcessedPerF
 extern TAutoConsoleVariable<int32> CVarStreamingDefragDynamicBounds;
 extern TAutoConsoleVariable<float> CVarStreamingMaxTextureUVDensity;
 extern TAutoConsoleVariable<int32> CVarStreamingLowResHandlingMode;
-extern TAutoConsoleVariable<int32> CVarStreamingTextureIoDispatcherPriority;
-extern TAutoConsoleVariable<int32> CVarStreamingTexturePrioritizedIoDispatcherPriority;
-
-/**
- * Returns the raw I/O dispatcher priority (see EIoDispatcherPriority) to use for a texture mip streaming request.
- * @param bPrioritizedIORequest Whether the request was flagged for higher priority (e.g. visible, force-loaded or missing too many mips).
- */
-inline int32 GetTextureStreamingIoDispatcherPriority(bool bPrioritizedIORequest)
-{
-	return (bPrioritizedIORequest ? CVarStreamingTexturePrioritizedIoDispatcherPriority : CVarStreamingTextureIoDispatcherPriority).GetValueOnAnyThread();
-}
 
 struct FRenderAssetStreamingSettings
 {
@@ -134,7 +123,6 @@ struct FRenderAssetStreamingSettings
 	int32 VRAMPercentageClamp;
 
 	bool bStressTest;
-	static int32 ExtraIOLatency;
 	static int32 ExtraIOLatencyRayTracing;
 
 	// Cached values of 

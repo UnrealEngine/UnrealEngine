@@ -10,9 +10,9 @@ Texture2DArrayStreaming.h: Helpers to stream in and out texture 2D array LODs.
 #include "RenderAssetUpdate.h"
 #include "Engine/Texture2DArray.h"
 #include "Rendering/Texture2DResource.h"
-#include "Texture2DMipDataProvider_DDC.h"
-#include "Texture2DMipDataProvider_IO.h"
-#include "TextureMipAllocator.h"
+#include "Streaming/Texture2DMipDataProvider_DDC.h"
+#include "Streaming/Texture2DMipDataProvider_IO.h"
+#include "Streaming/TextureMipAllocator.h"
 
 #if WITH_EDITORONLY_DATA
 typedef FTexture2DMipDataProvider_DDC FTexture2DArrayMipDataProvider_DDC;
