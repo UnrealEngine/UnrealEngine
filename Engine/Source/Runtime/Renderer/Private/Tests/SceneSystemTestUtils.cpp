@@ -52,6 +52,15 @@ bool CanRunSceneSystemTests(FAutomationTestBase& Test)
 	return true;
 }
 
+void RestoreRenderTargetReadAccess(FTextureRenderTargetResource* Resource)
+{
+	ENQUEUE_RENDER_COMMAND(SceneSystemTestRestoreTargetAccess)(
+		[Resource](FRHICommandListImmediate& RHICmdList)
+		{
+			RHICmdList.Transition(FRHITransitionInfo(Resource->GetRenderTargetTexture(), ERHIAccess::RTV, ERHIAccess::SRVMask));
+		});
+}
+
 FSceneSystemTestWorld::FSceneSystemTestWorld(FAutomationTestBase& InTest)
 	: FSceneSystemTestWorld(InTest, EWorldType::EditorPreview)
 {
@@ -336,6 +345,7 @@ void FSceneFrameCapture::RenderFrame()
 	FCanvas Canvas(Resource, nullptr, World.GetWorld(), World.GetScene().GetShaderPlatform());
 	GetRendererModule().BeginRenderingViewFamily(&Canvas, &ViewFamily);
 	Canvas.Flush_GameThread();
+	RestoreRenderTargetReadAccess(Resource);
 	FlushRenderingCommands();
 }
 

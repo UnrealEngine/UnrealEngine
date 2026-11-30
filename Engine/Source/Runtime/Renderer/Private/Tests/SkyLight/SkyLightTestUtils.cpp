@@ -36,6 +36,7 @@
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "SceneView.h"
 #include "StateStream/StateStreamGameInterface.h"
+#include "Tests/SceneSystemTestUtils.h"
 #include "TextureResource.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
@@ -382,12 +383,7 @@ void FSkyLightTestWorld::RenderFrame(const FRenderFrameOptions& Options)
 	FCanvas Canvas(Resource, nullptr, World.Get(), Scene->GetShaderPlatform());
 	GetRendererModule().BeginRenderingViewFamily(&Canvas, &ViewFamily);
 	Canvas.Flush_GameThread();
-	// The scene renderer leaves the view family target in RTV; FRenderTarget readbacks expect SRVMask.
-	ENQUEUE_RENDER_COMMAND(SkyLightTestRestoreTargetAccess)(
-		[Resource](FRHICommandListImmediate& RHICmdList)
-		{
-			RHICmdList.Transition(FRHITransitionInfo(Resource->GetRenderTargetTexture(), ERHIAccess::RTV, ERHIAccess::SRVMask));
-		});
+	UE::Renderer::Tests::RestoreRenderTargetReadAccess(Resource);
 	FlushRenderingCommands();
 }
 

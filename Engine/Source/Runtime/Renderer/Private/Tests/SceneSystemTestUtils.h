@@ -22,6 +22,7 @@
 
 class FAutomationTestBase;
 class FScene;
+class FTextureRenderTargetResource;
 class UTextureRenderTarget2D;
 class UWorld;
 namespace UE::Renderer::Requests { class FRequest; }
@@ -31,6 +32,9 @@ namespace UE::Renderer::Tests
 
 /** False, after reporting the skip, without a real RHI that can render. */
 bool CanRunSceneSystemTests(FAutomationTestBase& Test);
+
+/** The scene renderer leaves a view family target in RTV; FRenderTarget readbacks expect SRVMask. Call after rendering into Resource. */
+void RestoreRenderTargetReadAccess(FTextureRenderTargetResource* Resource);
 
 /**
  * Transient EditorPreview world with its own renderer scene. It is never ticked: tests end each game frame with UpdateScene,
