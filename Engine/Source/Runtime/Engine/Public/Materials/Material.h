@@ -1116,7 +1116,7 @@ public:
 	uint8 bMaterialTranslatorProfileOverridden : 1;
 
 	/** Selects how this material is translated. When not overridden, the project default (r.Material.Translator.DefaultProfile) applies. */
-	UPROPERTY(EditAnywhere, Category = Material, meta = (DisplayName = "Profile", EditCondition = "bMaterialTranslatorProfileOverridden"))
+	UPROPERTY(EditAnywhere, Category = Material, meta = (DisplayName = "Translation Profile", EditCondition = "bMaterialTranslatorProfileOverridden"))
 	EMaterialTranslatorProfile MaterialTranslatorProfile = EMaterialTranslatorProfile::Compatibility;
 
 	/** when true, the material casts ray tracing shadows. */
