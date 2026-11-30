@@ -338,7 +338,7 @@ double Median(TArray<double> Values)
 	}
 	Values.Sort();
 	const int32 Middle = Values.Num() / 2;
-	return Values.Num() % 2 ? Values[Middle] : 0.5 * (Values[Middle - 1] + Values[Middle]);
+	return (Values.Num() % 2 != 0) ? Values[Middle] : 0.5 * (Values[Middle - 1] + Values[Middle]);
 }
 
 void MakeSyntheticModel(FMemoryResourceSource& Source, const FSyntheticOptions& Options)
@@ -809,7 +809,7 @@ TArray<FYellownessCase> MakeYellownessCases(const FModelParams& Params)
 		{
 			Out.VUi.X = FMath::Frac(Out.VUi.X + 0.5f);
 		}
-		Out.NumThreads = Case % 2 ? YellownessThreads : 0;
+		Out.NumThreads = (Case % 2 != 0) ? YellownessThreads : 0;
 	}
 	return Cases;
 }
