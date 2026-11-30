@@ -1615,7 +1615,14 @@ namespace UnrealGameSync.Lore
 							// Batch files Perforce wrote outside UGS (LF, read-only) differ from Lore's CRLF ones whatever revision they're compared with, so
 							// Lore names a few of them per round and the rounds run out: the planned ones are dealt with together. They're small, and
 							// handled like the named ones below (a read-only file that isn't open wasn't edited, and Perforce overwrites it too).
-							List<string> plannedBatchFiles = plannedPaths.Where(x => LoreLineEndings.IsBatchFile(x) && !keepPlanned.Contains(x) && !crlfBatchFiles.Contains(x) && !ex.Paths.Contains(x, StringComparer.OrdinalIgnoreCase)).Where(x => { FileReference f = FileReference.Combine(root, x); return FileReference.Exists(f) && !allWrite && (madeWritable.Contains(f) || addedReadOnly.Contains(f) || IsReadOnly(f)); }).ToList();
+							List<string> plannedBatchFiles = plannedPaths
+								.Where(x => LoreLineEndings.IsBatchFile(x) && !keepPlanned.Contains(x) && !crlfBatchFiles.Contains(x) && !ex.Paths.Contains(x, StringComparer.OrdinalIgnoreCase))
+								.Where(x =>
+								{
+									FileReference f = FileReference.Combine(root, x);
+									return FileReference.Exists(f) && !allWrite && (madeWritable.Contains(f) || addedReadOnly.Contains(f) || IsReadOnly(f));
+								})
+								.ToList();
 							if (plannedBatchFiles.Count > 0)
 							{
 								logger.LogInformation("Lore: also resetting {Count:N0} planned batch files that are read-only and not open in Perforce, as Lore names only a few files per round.", plannedBatchFiles.Count);
