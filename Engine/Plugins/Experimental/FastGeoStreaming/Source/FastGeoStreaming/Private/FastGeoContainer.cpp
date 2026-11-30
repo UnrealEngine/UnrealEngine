@@ -995,6 +995,13 @@ void UFastGeoContainer::Tick(bool bWaitForCompletion)
 		return;
 	}
 
+	// The On*Begin_GameThread callbacks refresh the cached time only when a batch starts, a budgeted batch can span
+	// frames (see FFastGeoDecalComponent::CreateRenderState).
+	if (AsyncContext.IsInitialized())
+	{
+		AsyncContext.UpdateTimeSeconds(GetWorld()->GetTimeSeconds());
+	}
+
 	// Callers may pass bWaitForCompletion=false even when GT is blocked (e.g., AddToWorld called from BlockTillLevelStreamingCompleted).
 	// Detect the blocking state from the world to ensure we force-create PSO-deferred proxies instead of parking indefinitely.
 	const bool bShouldWaitForCompletion = bWaitForCompletion || GetWorld()->GetIsInBlockTillLevelStreamingCompleted();

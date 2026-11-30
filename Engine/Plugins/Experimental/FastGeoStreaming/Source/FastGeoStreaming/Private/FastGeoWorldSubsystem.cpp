@@ -678,6 +678,19 @@ void UFastGeoWorldSubsystem::FFastGeoPendingRecreateManager::Process(UWorld* Wor
 {
 	CSV_CUSTOM_STAT(FastGeo, PendingRecreate, Components.Num(), ECsvCustomStatOp::Set);
 
+	// Refreshes the cached time before recreating, as the container's own create passes do.
+	const float WorldTimeSeconds = World ? World->GetTimeSeconds() : 0.0f;
+	auto RecreateRenderState = [World, WorldTimeSeconds](FFastGeoComponent* InComponent)
+	{
+		UFastGeoContainer* Container = InComponent->GetOwnerContainer();
+		if (World && Container && Container->AsyncContext.IsInitialized())
+		{
+			Container->AsyncContext.UpdateTimeSeconds(WorldTimeSeconds);
+		}
+		InComponent->DestroyRenderState(nullptr);
+		InComponent->CreateRenderState(nullptr);
+	};
+
 	// Pass 1: Process non-PSO recreates immediately (preserve same-frame guarantee).
 	// Walked unconditionally: a frame holding only PSO recreates can still contain entries whose
 	// container started unregistering, and the branch below is the only thing that destroys their proxy.
@@ -691,8 +704,7 @@ void UFastGeoWorldSubsystem::FFastGeoPendingRecreateManager::Process(UWorld* Wor
 				continue;
 			}
 #endif
-			Component->DestroyRenderState(nullptr);
-			Component->CreateRenderState(nullptr);
+			RecreateRenderState(Component);
 		}
 		else if (FFastGeoComponent* UnregisteringComponent = Components[i].Component.Get<FFastGeoComponent>())
 		{
@@ -729,12 +741,11 @@ void UFastGeoWorldSubsystem::FFastGeoPendingRecreateManager::Process(UWorld* Wor
 		const bool bForceComplete = World && World->GetSubsystemChecked<UFastGeoWorldSubsystem>()->IsWaitingForCompletion();
 		const UE::FTimeout Timeout = (!bForceComplete && FastGeo::GSyncPSORecreateRenderStateTimeBudgetMS > 0.0f) ? UE::FTimeout(FastGeo::GSyncPSORecreateRenderStateTimeBudgetMS / 1000.0) : UE::FTimeout::Never();
 
-		FastGeo::AdvanceRenderStateBudgeted(PSORecreateBatch, Timeout, [](FFastGeoRegisteredComponent& Ref)
+		FastGeo::AdvanceRenderStateBudgeted(PSORecreateBatch, Timeout, [&RecreateRenderState](FFastGeoRegisteredComponent& Ref)
 		{
 			if (FFastGeoComponent* Component = Ref.TryGetRegistered<FFastGeoComponent>())
 			{
-				Component->DestroyRenderState(nullptr);
-				Component->CreateRenderState(nullptr);
+				RecreateRenderState(Component);
 			}
 		});
 

@@ -95,6 +95,7 @@ protected:
 	void InitializeSceneProxyDescDynamicProperties();
 	void UpdateVisibilityInternal();
 	void SetLifeSpan(const float InLifeSpan);
+	void OnLifeSpanExpired();
 
 private:
 	/** One decal of the primitive of the component, the values that may differ between the decals sharing it. */
@@ -139,6 +140,7 @@ private:
 	uint8 bFadeCompleted : 1 = false;
 	FDecalPrimitive* DecalPrimitive = nullptr;
 	FTimerHandle TimerHandle_DestroyDecalComponent;
+	float LifetimeFadeSpawnTime = -1.0f;
 
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 	/** All PSO related data for the component */

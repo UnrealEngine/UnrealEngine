@@ -252,7 +252,11 @@ FDecalPrimitive* FFastGeoDecalComponent::CreateDecalPrimitive(ESceneProxyCreatio
 	OwnerInfo.StatId = DecalDesc.DecalMaterial ? DecalDesc.DecalMaterial->GetStatID(true) : TStatId();
 #endif
 
-	const float SpawnTime = GetWorldTimeSeconds();
+	if (LifetimeFadeSpawnTime < 0.0f)
+	{
+		LifetimeFadeSpawnTime = GetWorldTimeSeconds();
+	}
+	const float SpawnTime = LifetimeFadeSpawnTime;
 	if (BatchedDecals.IsEmpty())
 	{
 		return FDecalPrimitive::CreateSingle(*Scene, DecalDesc, SpawnTime, OwnerInfo);
@@ -473,18 +477,37 @@ FRenderAssetOwnerStreamingState& FFastGeoDecalComponent::GetStreamingState() con
 void FFastGeoDecalComponent::SetLifeSpan(const float InLifeSpan)
 {
 	check(IsInGameThread());
+	UWorld* World = GetWorld();
+	// The decal lives until its fade ends, the spawn time of its first render state plus the lifespan. Each render
+	// state restarts the timer towards that time, measured in live world time (this runs a queue hop later), which also
+	// binds the current registration (the callback of a timer from an earlier one does nothing). The render state that
+	// queued this call has set LifetimeFadeSpawnTime, and nothing changes it afterwards. Editor worlds do not fade.
+	check(LifetimeFadeSpawnTime >= 0.0f);
+	const float RemainingLifeSpan = LifetimeFadeSpawnTime + InLifeSpan - World->GetTimeSeconds();
+	if (RemainingLifeSpan <= 0.0f && ShouldFadeInWorld(World))
+	{
+		UE::Decal::Lifespan::SetTimer(*World, TimerHandle_DestroyDecalComponent, 0.0f, FTimerDelegate());
+		OnLifeSpanExpired();
+		return;
+	}
+
 	FFastGeoRegisteredComponent Component(this);
-	UE::Decal::Lifespan::SetTimer(*GetWorld(), TimerHandle_DestroyDecalComponent, InLifeSpan, FTimerDelegate::CreateLambda([Component]()
+	UE::Decal::Lifespan::SetTimer(*World, TimerHandle_DestroyDecalComponent, RemainingLifeSpan, FTimerDelegate::CreateLambda([Component]()
 	{
 		if (FFastGeoDecalComponent* DecalComponent = Component.TryGetRegistered<FFastGeoDecalComponent>())
 		{
-			if (DecalComponent->bDestroyOwnerAfterFade)
-			{
-				DecalComponent->bFadeCompleted = true;
-			}
-			DecalComponent->DestroyRenderState(nullptr);
+			DecalComponent->OnLifeSpanExpired();
 		}
 	}));
+}
+
+void FFastGeoDecalComponent::OnLifeSpanExpired()
+{
+	if (bDestroyOwnerAfterFade)
+	{
+		bFadeCompleted = true;
+	}
+	DestroyRenderState(nullptr);
 }
 
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
