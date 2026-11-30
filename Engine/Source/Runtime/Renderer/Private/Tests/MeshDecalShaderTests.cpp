@@ -57,8 +57,9 @@ namespace UE::MeshDecalShaderTests
 
 /**
  * Mobile draws projected decals in the mesh decal passes: the projected decal shaders compile for the
- * mobile shader platforms, only for the decal box vertex factory and nothing else compiles for it, the legacy
- * per-decal shaders are gone, and the mobile mesh decal passes draw the same stages as the former mobile per-decal pass.
+ * mobile shader platforms, only for the decal box vertex factory and nothing else compiles for it but the debug view
+ * mode shaders, the legacy per-decal shaders are gone, and the mobile mesh decal passes draw the same stages as the
+ * former mobile per-decal pass.
  */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMobileProjectedDecalShadersTest, "System.Renderer.Decals.Mobile.ProjectedDecalShaders", EAutomationTestFlags::EngineFilter | EAutomationTestFlags::EditorContext)
 bool FMobileProjectedDecalShadersTest::RunTest(const FString& Parameters)
@@ -84,6 +85,8 @@ bool FMobileProjectedDecalShadersTest::RunTest(const FString& Parameters)
 	const TCHAR* ProjectedDecalPS = TEXT("FProjectedDecalPS");
 	const TCHAR* MeshDecalsVS = TEXT("FMeshDecalsVS");
 	const TCHAR* ProjectedDecalShaderTypes[] = { ProjectedDecalVS, ProjectedDecalPS, TEXT("FProjectedDecalEmissivePS"), TEXT("FProjectedDecalAmbientOcclusionPS") };
+	// The shader complexity view modes draw the decal box with the debug view mode shaders, on the platforms that compile them.
+	const TCHAR* DebugViewModeShaderTypes[] = { TEXT("FDebugViewModeVS"), TEXT("FDebugViewModePS") };
 	for (const TCHAR* ShaderTypeName : { ProjectedDecalVS, ProjectedDecalPS, MeshDecalsVS })
 	{
 		TestNotNull(FString::Printf(TEXT("Shader type %s"), ShaderTypeName), FindShaderTypeByName(FHashedName(ShaderTypeName)));
@@ -111,8 +114,9 @@ bool FMobileProjectedDecalShadersTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("%s: mesh decal VS accepts the local vertex factory"), *PlatformName), ShouldCompile(MeshDecalsVS, LocalVF));
 	}
 
-	// The decal box vertex factory compiles for decal materials whatever their mesh usage, and only for the projected decal
-	// shader types registered with it. Anything else would add shaders to every decal material.
+	// The decal box vertex factory compiles for decal materials whatever their mesh usage, and only for the shader types
+	// registered with it: the projected decal ones and the debug view mode ones. Anything else would add shaders to every
+	// decal material.
 	FMaterialShaderParameters NoMeshUsageParameters = MaterialParameters;
 	NoMeshUsageParameters.bIsUsedWithStaticMesh = 0;
 	NoMeshUsageParameters.bIsUsedWithInstancedStaticMeshes = 0;
@@ -151,8 +155,9 @@ bool FMobileProjectedDecalShadersTest::RunTest(const FString& Parameters)
 			{
 				for (FString const& ShaderTypeName : FindCompiledShaderTypes(Platform, *UsageParameters, BoxVertexFactoryType, Flags))
 				{
-					const bool bExpected = Algo::AnyOf(ProjectedDecalShaderTypes, [&ShaderTypeName](const TCHAR* InExpectedName) { return ShaderTypeName == InExpectedName; });
-					TestTrue(FString::Printf(TEXT("%s, %s, flags %u: %s is a projected decal shader type"), *PlatformName, UsageName, uint32(Flags), *ShaderTypeName), bExpected);
+					const auto MatchesName = [&ShaderTypeName](const TCHAR* InExpectedName) { return ShaderTypeName == InExpectedName; };
+					const bool bExpected = Algo::AnyOf(ProjectedDecalShaderTypes, MatchesName) || Algo::AnyOf(DebugViewModeShaderTypes, MatchesName);
+					TestTrue(FString::Printf(TEXT("%s, %s, flags %u: %s is a decal box shader type"), *PlatformName, UsageName, uint32(Flags), *ShaderTypeName), bExpected);
 				}
 			}
 		}
