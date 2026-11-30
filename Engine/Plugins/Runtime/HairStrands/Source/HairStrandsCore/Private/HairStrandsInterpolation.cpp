@@ -1896,11 +1896,18 @@ FHairGroupPublicData::FVertexFactoryInput InternalComputeHairStrandsVertexInputD
 
 	
 	bool bRaytracingGeometry = false;
+	uint32 RaytracingProceduralSplits = GetHairRaytracingProceduralSplits();
 #if RHI_RAYTRACING
 	// Flag bUseRaytracingGeometry only if RT geometry has been allocated for RayTracing view (not for PathTracing view). 
 	// This flag is used later for selecting if voxelization needs to flags voxel has shadow caster or if shadow casting is handled 
 	// by the RT geometry.
-	bRaytracingGeometry = Instance->Strands.RenRaytracingResource != nullptr && EnumHasAnyFlags(Instance->Strands.ViewRayTracingMask, EHairViewRayTracingMask::RayTracing);
+	const FHairStrandsRaytracingResource* RaytracingResource = Instance->Strands.RenRaytracingResource;
+	bRaytracingGeometry = RaytracingResource != nullptr && EnumHasAnyFlags(Instance->Strands.ViewRayTracingMask, EHairViewRayTracingMask::RayTracing);
+
+	if (RaytracingResource && RaytracingResource->bIsRTGeometryInitialized)
+	{
+		RaytracingProceduralSplits = RaytracingResource->CachedProceduralSplits;
+	}
 #endif
 
 	// Scale hair radius based on the max. scaling factor from the instance's transform
@@ -1927,7 +1934,7 @@ FHairGroupPublicData::FVertexFactoryInput InternalComputeHairStrandsVertexInputD
 	OutVFInput.Strands.Common.Flags |= bRaytracingGeometry ? HAIR_FLAGS_RAYTRACING_GEOMETRY : 0u;
 	OutVFInput.Strands.Common.Flags |= (Instance->Debug.Proxy && Instance->Debug.Proxy->Holdout()) ? HAIR_FLAGS_HOLDOUT : 0u;
 	OutVFInput.Strands.Common.Flags |= (Instance->Debug.Proxy && Instance->Debug.Proxy->CastsContactShadow()) ? HAIR_FLAGS_CAST_CONTACT_SHADOW : 0u;
-	OutVFInput.Strands.Common.RaytracingProceduralSplits = GetHairRaytracingProceduralSplits();
+	OutVFInput.Strands.Common.RaytracingProceduralSplits = RaytracingProceduralSplits;
 	OutVFInput.Strands.Common.GroupIndex = Instance->Debug.GroupIndex;
 	OutVFInput.Strands.Common.GroupCount = Instance->Debug.GroupCount;
 	OutVFInput.Strands.Common.bSimulation = (Instance->Guides.bIsSimulationEnable || Instance->Guides.bIsSimulationCacheEnable) ? 1 : 0;
