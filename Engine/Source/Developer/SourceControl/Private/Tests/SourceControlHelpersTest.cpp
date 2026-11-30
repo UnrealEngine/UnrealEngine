@@ -3135,6 +3135,16 @@ void FSourceControlHelpersSpec::Define()
 			TestEqual(TEXT("Nothing merged"), Scoped.GetFake().NumBranchMerges, 0);
 		});
 
+		It(TEXT("Raises without merging when the preview finds no changes"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			ExpectRaised(TEXT("no changes to merge"), []()
+			{
+				USourceControlHelpers::MergeBranch(TEXT("Feature"));
+			});
+			TestEqual(TEXT("Nothing merged"), Scoped.GetFake().NumBranchMerges, 0);
+		});
+
 		It(TEXT("Merges into the repository of the project and returns the affected files"), [this]()
 		{
 			FScopedFakeSourceControl Scoped;
@@ -3156,6 +3166,7 @@ void FSourceControlHelpersSpec::Define()
 		{
 			FScopedFakeSourceControl Scoped;
 			const FString Repository = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
+			Scoped.GetFake().BranchMergePreviewAffectedFiles = { FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("MergeAffected.txt")) };
 
 			ExpectNoneRaised([]()
 			{
@@ -3169,6 +3180,7 @@ void FSourceControlHelpersSpec::Define()
 			FScopedFakeSourceControl Scoped;
 			Scoped.GetFake().OperationsToFail = { FName("BranchMerge") };
 			Scoped.GetFake().FailureErrorMessages = { FText::FromString(TEXT("unresolved conflicts")) };
+			Scoped.GetFake().BranchMergePreviewAffectedFiles = { FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("MergeAffected.txt")) };
 
 			const FString Raised = CaptureRaisedErrors([]()
 			{
