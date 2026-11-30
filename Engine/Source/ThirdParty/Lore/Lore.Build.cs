@@ -63,11 +63,17 @@ public class Lore : ModuleRules
 			string DllPath = Path.Combine(LoreDllDir, DllName);
 			string PdbPath = Path.Combine(LorePdbDir, PdbName);
 			
-			RuntimeDependencies.Add(Path.Combine("$(TargetOutputDir)", DllStagedName), DllPath, StagedFileType.NonUFS);
-
-			if (Target.Platform == UnrealTargetPlatform.Win64)
+			// Tools that only link Lore transitively (e.g. ShaderCompileWorker and UnrealPak via Core -> Virtualization) never load it.
+			// Staging it from them makes several build graph nodes output the same lore.dll with different timestamps.
+			bool bStageLore = Target.Type != TargetType.Program || Target.bBuildEditor || Target.Name == "SubmitTool" || Target.Name == "UnrealVirtualizationTool";
+			if (bStageLore)
 			{
-				RuntimeDependencies.Add(Path.Combine("$(TargetOutputDir)", PdbName), PdbPath, StagedFileType.DebugNonUFS);
+				RuntimeDependencies.Add(Path.Combine("$(TargetOutputDir)", DllStagedName), DllPath, StagedFileType.NonUFS);
+
+				if (Target.Platform == UnrealTargetPlatform.Win64)
+				{
+					RuntimeDependencies.Add(Path.Combine("$(TargetOutputDir)", PdbName), PdbPath, StagedFileType.DebugNonUFS);
+				}
 			}
 
 			PrivateIncludePaths.Add(LoreIncDir);
