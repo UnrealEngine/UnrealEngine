@@ -8,6 +8,7 @@
 #include "Dataflow/ChaosFleshCalculateTetrehedralMetricsNode.h"
 #include "Dataflow/ChaosFleshCollisionBodyConstraintNode.h"
 #include "Dataflow/ChaosFleshComputeFiberFieldNode.h"
+#include "Dataflow/ChaosFleshComputeInteriorBoneWeightsNode.h"
 #include "Dataflow/ChaosFleshComputeIslandsNode.h"
 #include "Dataflow/ChaosFleshComputeMuscleActivationNode.h"
 #include "Dataflow/ChaosFleshCreateTetrahedronNode.h"
@@ -48,6 +49,7 @@ void IChaosFleshNodesPlugin::StartupModule()
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCalculateTetMetrics);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FComputeFiberFieldNode);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FComputeFiberStreamlineNode);
+	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FComputeInteriorBoneWeightsNode);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FComputeIslandsNode);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FComputeMuscleActivationDataNode_v2);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCreateAirTetrahedralConstraintDataflowNode);

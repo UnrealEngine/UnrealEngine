@@ -47,7 +47,7 @@ public:
 * terminal node to create an animation asset for muscle activation MLD training. 
 * The animation remains in the rest pose with the curves spiking from 0 to 1 to 0 in each block of frames (Number of frames per muscle)
 * Curves will stay at value 0 most of the time. Only one curve is active at a time.
-* Total animation frames = Frame Rate * Number of frames per muscle
+* Total animation frames = Number of curves * Number of frames per muscle (+1 rest frame with Staggered Activation Samples)
 */
 USTRUCT(meta = (DataflowFlesh, DataflowTerminal))
 struct FCurveSamplingAnimationAssetTerminalNode : public FDataflowTerminalNode
@@ -69,6 +69,14 @@ private:
 	/** Number of frames created for each curve. Within this window of frames, curve value will go from 0 to 1 to 0. */
 	UPROPERTY(EditAnywhere, Category = "Record Parameter", DisplayName = "Number of Frames Per Muscle")
 	int32 NumFramesPerMuscle = 10;
+
+	/**
+	* If true, each curve samples Number of Frames Per Muscle distinct activations k/N (k = 1..N): odd k on the way up, even k on the way down,
+	* so the down ramp does not repeat the up ramp (N = 10 gives 0.1, 0.3, ..., 0.9, 1.0, 0.8, ..., 0.2). One rest frame with all curves at 0 comes first.
+	* If false, each curve goes 0 -> 1 -> 0 linearly within its block of frames.
+	*/
+	UPROPERTY(EditAnywhere, Category = "Record Parameter")
+	bool bStaggeredActivationSamples = false;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context) const override;
 	virtual UClass* GetAssetClass() const override;

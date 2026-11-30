@@ -22,6 +22,8 @@ namespace ChaosFlesh
 		bool bDoSurfaceProjection = true;
 		bool bDoOrphanReparenting = true;
 		float SurfaceProjectionSearchRadius = 1.f;
+		// Distance a render vertex may lie outside a tet and still bind to it (e.g. points placed exactly on a boundary face).
+		float TetInsideTolerance = 0.f;
 	};
 
 	// Per-render-vertex bindings. Parents[3]==INDEX_NONE marks a surface (triangle) binding; four valid parents mark a tet binding; all INDEX_NONE marks an orphan.

@@ -148,7 +148,9 @@ void FCurveSamplingAnimationAssetTerminalNode::SetAssetValue(TObjectPtr<UObject>
 				}
 			}
 
-			const int32 NumFrames = NumFramesPerMuscle * NumCurves;
+			// Staggered sampling adds one leading rest frame with all curves at 0.
+			const int32 FirstBlockFrame = bStaggeredActivationSamples ? 1 : 0;
+			const int32 NumFrames = FirstBlockFrame + NumFramesPerMuscle * NumCurves;
 
 			//Set Interpolation type (Step or Linear), doesn't look like there is a controller for this.
 			AssetToSet->Interpolation = EAnimInterpolationType::Linear;
@@ -157,8 +159,24 @@ void FCurveSamplingAnimationAssetTerminalNode::SetAssetValue(TObjectPtr<UObject>
 			Controller.SetFrameRate(RecordingRate, bTransactRecording);
 			Controller.SetNumberOfFrames(NumFrames, bTransactRecording);
 
-			// add to real curve data 
-			static int32 NumKeys = 3; // Muscle activation goes 0 - 1 - 0
+			// add to real curve data
+			// Linear: 0 - 1 - 0 with 3 keys. Staggered: a 0 key on each side of the block plus one key per frame in the block.
+			const int32 NumKeys = bStaggeredActivationSamples ? NumFramesPerMuscle + 2 : 3;
+
+			// Staggered activation per frame of a block: odd steps k/N going up, then even steps going down.
+			TArray<float> StaggeredValues;
+			if (bStaggeredActivationSamples && NumFramesPerMuscle > 0)
+			{
+				StaggeredValues.Reserve(NumFramesPerMuscle);
+				for (int32 Step = 1; Step <= NumFramesPerMuscle; Step += 2)
+				{
+					StaggeredValues.Add(float(Step) / float(NumFramesPerMuscle));
+				}
+				for (int32 Step = (NumFramesPerMuscle % 2 == 0) ? NumFramesPerMuscle : NumFramesPerMuscle - 1; Step >= 2; Step -= 2)
+				{
+					StaggeredValues.Add(float(Step) / float(NumFramesPerMuscle));
+				}
+			}
 
 			for (int32 CurveIdx = 0; CurveIdx < CurveNamesArray.Num(); ++CurveIdx)
 			{
@@ -170,13 +188,24 @@ void FCurveSamplingAnimationAssetTerminalNode::SetAssetValue(TObjectPtr<UObject>
 				TimesToRecord.SetNum(NumKeys);
 				ValuesToRecord.SetNum(NumKeys);
 
+				const int32 BlockStartFrame = FirstBlockFrame + NumFramesPerMuscle * CurveIdx;
 				bool bSeenThisCurve = false;
 				int32 WriteIndex = 0;
 				for (int32 KeyIndex = 0; KeyIndex < NumKeys; ++KeyIndex)
 				{
-					const float TimeToRecord = RecordingRate.AsSeconds(NumFramesPerMuscle * CurveIdx + NumFramesPerMuscle * KeyIndex / 2);
-					bool bIsCurveValid = false;
-					const float CurCurveValue = KeyIndex == 1 ? 1 : 0; // 0 - 1 - 0 curve value for 3 keys
+					float TimeToRecord = 0.f;
+					float CurCurveValue = 0.f;
+					if (bStaggeredActivationSamples)
+					{
+						// Key 0 is the frame before the block, the last key the frame after it; both are 0.
+						TimeToRecord = RecordingRate.AsSeconds(BlockStartFrame - 1 + KeyIndex);
+						CurCurveValue = StaggeredValues.IsValidIndex(KeyIndex - 1) ? StaggeredValues[KeyIndex - 1] : 0.f;
+					}
+					else
+					{
+						TimeToRecord = RecordingRate.AsSeconds(BlockStartFrame + NumFramesPerMuscle * KeyIndex / 2);
+						CurCurveValue = KeyIndex == 1 ? 1 : 0; // 0 - 1 - 0 curve value for 3 keys
+					}
 					if (!bSeenThisCurve)
 					{
 						bSeenThisCurve = true;

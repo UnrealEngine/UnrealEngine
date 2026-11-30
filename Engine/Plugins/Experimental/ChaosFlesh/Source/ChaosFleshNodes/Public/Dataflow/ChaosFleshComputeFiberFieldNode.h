@@ -54,6 +54,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Dataflow")
 	bool bShowMuscleColor = true;
 
+	/** Also write each tetrahedron's centroid (TetCentroid on the Tetrahedral group), so the fiber field can be inspected or exported per tetrahedron. */
+	UPROPERTY(EditAnywhere, Category = "Dataflow")
+	bool bWriteTetCentroids = false;
+
 	FComputeFiberFieldNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
 		: FDataflowNode(InParam, InGuid)
 	{
@@ -116,6 +120,54 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Dataflow")
 	int32 NumLinesMultiplier = 1;
+
+	/** Use only the surface vertices of the origin and insertion sets, so streamlines start and end on the muscle surface. */
+	UPROPERTY(EditAnywhere, Category = "Dataflow")
+	bool bSurfaceOriginInsertionOnly = false;
+
+	/** Also seed streamlines at the insertion and trace them to both surfaces, so thin insertions are reached by streamlines too. */
+	UPROPERTY(EditAnywhere, Category = "Dataflow")
+	bool bSeedFromInsertion = false;
+
+	/** Extend both ends along the fiber field until they reach the muscle surface; an extension is kept only when it exits within Max End Gap of an origin/insertion vertex. */
+	UPROPERTY(EditAnywhere, Category = "Dataflow")
+	bool bExtendEndsToSurface = false;
+
+	/** Streamline points kept after tracing (at least 4: both ends and their neighbors, the rest spread evenly for the length). 0 keeps every traced point. */
+	UPROPERTY(EditAnywhere, Category = "Dataflow", meta = (ClampMin = "0"))
+	int32 NumPointsPerLine = 0;
+
+	/** Drop streamlines shorter than this fraction of their muscle's median streamline length (e.g. lines ending on a stray insertion next to the origin). 0 keeps all. */
+	UPROPERTY(EditAnywhere, Category = "Dataflow", meta = (ClampMin = "0", ClampMax = "1"))
+	float MinStreamlineLengthRatio = 0.f;
+
+	/**
+	 * Reduce each muscle's streamlines: drop streamlines that do not reach from an origin to an insertion vertex, then keep one streamline per
+	 * group of streamlines with matching end points, end directions and rest length (never across separate origin or insertion patches).
+	 * Kept streamlines store how many streamlines they stand for, which inverse muscle activation uses to split the muscle tension.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Reduction")
+	bool bReduceStreamlines = false;
+
+	/** Streamlines whose ends are farther than this from an origin or insertion vertex are dropped by the reduction; also the end gap test of Extend Ends To Surface. */
+	UPROPERTY(EditAnywhere, Category = "Reduction", meta = (ClampMin = "0", Units = "cm"))
+	float MaxEndGap = 1.f;
+
+	/** Maximum end point distance between merged streamlines. */
+	UPROPERTY(EditAnywhere, Category = "Reduction", meta = (EditCondition = "bReduceStreamlines", ClampMin = "0", Units = "cm"))
+	float EndPointTolerance = 1.f;
+
+	/** Maximum end direction angle between merged streamlines. */
+	UPROPERTY(EditAnywhere, Category = "Reduction", meta = (EditCondition = "bReduceStreamlines", ClampMin = "0", ClampMax = "180", Units = "deg"))
+	float EndDirectionTolerance = 15.f;
+
+	/** Maximum relative rest length difference between merged streamlines. */
+	UPROPERTY(EditAnywhere, Category = "Reduction", meta = (EditCondition = "bReduceStreamlines", ClampMin = "0"))
+	float RestLengthTolerance = 0.1f;
+
+	/** At most this many streamlines per muscle (0 = no cap): the tolerances widen for muscles above it, so simple muscles keep fewer. */
+	UPROPERTY(EditAnywhere, Category = "Reduction", meta = (EditCondition = "bReduceStreamlines", ClampMin = "0"))
+	int32 MaxStreamlinesPerMuscle = 0;
 
 	UPROPERTY(meta = (DataflowOutput, DisplayName = "VectorField"))
 	FFieldCollection VectorField;

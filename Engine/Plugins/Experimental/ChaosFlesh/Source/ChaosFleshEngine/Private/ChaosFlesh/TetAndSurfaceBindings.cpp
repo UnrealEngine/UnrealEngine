@@ -108,7 +108,7 @@ namespace ChaosFlesh
 				for (int32 j = 0; j < TetIntersections.Num(); ++j)
 				{
 					const int32 TetIdx = TetIntersections[j];
-					if (!Tets[TetIdx].Outside(Pos, 0.f)) // includes boundary
+					if (!Tets[TetIdx].Outside(Pos, Params.TetInsideTolerance)) // includes boundary
 					{
 						const Chaos::TVector<Chaos::FReal, 4> W = Tets[TetIdx].GetBarycentricCoordinates(Pos);
 						const FIntVector4& Tet = Tetrahedra[TetIdx];

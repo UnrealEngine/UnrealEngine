@@ -4,6 +4,7 @@
 
 #include "Chaos/Math/Poisson.h"
 #include "ChaosFlesh/ChaosFlesh.h"
+#include "ChaosFlesh/MuscleStreamlineReduction.h"
 #include "ChaosFlesh/TetAndSurfaceBindings.h"
 #include "ChaosFlesh/TetrahedralCollection.h"
 #include "GeometryCollection/Facades/CollectionMeshFacade.h"
@@ -264,6 +265,16 @@ void FComputeFiberFieldNode::Evaluate(UE::Dataflow::FContext& Context, const FDa
 		{
 			FiberDirections[MuscleElementIndices[LocalIdx]] = MuscleFiberDirs[LocalIdx];
 		}
+		if (bWriteTetCentroids)
+		{
+			TManagedArray<FVector3f>& TetCentroid = InCollection.AddAttribute<FVector3f>("TetCentroid", FTetrahedralCollection::TetrahedralGroup);
+			TetCentroid.Fill(FVector3f::ZeroVector);
+			for (int32 LocalIdx = 0; LocalIdx < MuscleElements.Num(); ++LocalIdx)
+			{
+				const FIntVector4& Element = MuscleElements[LocalIdx];
+				TetCentroid[MuscleElementIndices[LocalIdx]] = 0.25f * ((*Vertex)[Element[0]] + (*Vertex)[Element[1]] + (*Vertex)[Element[2]] + (*Vertex)[Element[3]]);
+			}
+		}
 
 		if (bShowMuscleColor)
 		{
@@ -390,8 +401,68 @@ void FComputeFiberStreamlineNode::Evaluate(UE::Dataflow::FContext& Context, cons
 			return;
 		}
 
+		if (bSurfaceOriginInsertionOnly)
+		{
+			InOriginIndices = ChaosFlesh::FilterSurfaceVertices(InCollection, InOriginIndices);
+			InInsertionIndices = ChaosFlesh::FilterSurfaceVertices(InCollection, InInsertionIndices);
+			if (InOriginIndices.IsEmpty() || InInsertionIndices.IsEmpty())
+			{
+				Context.Warning(LOCTEXT("NoSurfaceOriginInsertion", "No surface origin or insertion vertices left, no fiber to compute"), this, Out);
+				SetValue(Context, MoveTemp(InCollection), &Collection);
+				return;
+			}
+		}
+
 		GeometryCollection::Facades::FMuscleActivationFacade MuscleActivation(InCollection);
 		MuscleActivation.BuildStreamlines(InOriginIndices, InInsertionIndices, NumLinesMultiplier, MaxStreamlineIterations, MaxPointsPerLine);
+
+		if (bExtendEndsToSurface)
+		{
+			// Before seeding from the insertion: those streamlines already run surface to surface.
+			const int32 NumExtended = ChaosFlesh::ExtendStreamlineEndsToSurface(InCollection, InOriginIndices, InInsertionIndices, MaxEndGap);
+			Context.Info(FText::Format(LOCTEXT("ExtendedStreamlineEnds", "Extended {0} of {1} streamline ends to the muscle surface."),
+				NumExtended, 2 * MuscleActivation.NumStreamlines()), this, Out);
+		}
+		if (bSeedFromInsertion)
+		{
+			const int32 NumAdded = ChaosFlesh::AddInsertionSeededStreamlines(InCollection, InOriginIndices, InInsertionIndices, MaxEndGap);
+			Context.Info(FText::Format(LOCTEXT("InsertionSeededStreamlines", "Added {0} streamlines seeded at the insertions."), NumAdded), this, Out);
+		}
+		if (NumPointsPerLine > 0)
+		{
+			ChaosFlesh::ResampleStreamlines(InCollection, FMath::Max(NumPointsPerLine, 4));
+		}
+
+		if (MinStreamlineLengthRatio > 0.f)
+		{
+			const int32 NumRemoved = ChaosFlesh::RemoveShortStreamlines(InCollection, MinStreamlineLengthRatio);
+			if (NumRemoved > 0)
+			{
+				Context.Info(FText::Format(LOCTEXT("ShortStreamlines", "Removed {0} streamlines shorter than Min Streamline Length Ratio of their muscle's median."), NumRemoved), this, Out);
+			}
+		}
+
+		if (bReduceStreamlines)
+		{
+			ChaosFlesh::FMuscleStreamlineReductionParams ReductionParams;
+			ReductionParams.MaxEndGap = MaxEndGap;
+			ReductionParams.EndPointTolerance = EndPointTolerance;
+			ReductionParams.EndDirectionTolerance = EndDirectionTolerance;
+			ReductionParams.RestLengthTolerance = RestLengthTolerance;
+			ReductionParams.MaxStreamlinesPerMuscle = MaxStreamlinesPerMuscle;
+			const ChaosFlesh::FMuscleStreamlineReductionStats Stats = ChaosFlesh::ReduceMuscleStreamlines(InCollection, InOriginIndices, InInsertionIndices, ReductionParams);
+			Context.Info(FText::Format(LOCTEXT("StreamlineReduction", "Streamlines reduced from {0} to {1} ({2} did not reach from origin to insertion)."),
+				Stats.NumInput, Stats.NumKept, Stats.NumDisconnected), this, Out);
+			if (Stats.NumMusclesKeptUnfiltered > 0)
+			{
+				Context.Warning(FText::Format(LOCTEXT("StreamlineReductionUnfiltered", "{0} muscles have no streamline reaching from origin to insertion within Max End Gap; their streamlines were clustered without that test."),
+					Stats.NumMusclesKeptUnfiltered), this, Out);
+			}
+		}
+		else if (InCollection.HasAttribute(ChaosFlesh::MuscleStreamlineWeightAttribute, GeometryCollection::Facades::FMuscleActivationFacade::StreamlineGroupName))
+		{
+			InCollection.RemoveAttribute(ChaosFlesh::MuscleStreamlineWeightAttribute, GeometryCollection::Facades::FMuscleActivationFacade::StreamlineGroupName);
+		}
 
 		// Embed each rest-space streamline point in the tetrahedral simulation mesh so it can be re-evaluated against the deformed pose at runtime.
 		const TManagedArray<FVector3f>* SimVertex = InCollection.FindAttribute<FVector3f>("Vertex", FGeometryCollection::VerticesGroup);
@@ -405,6 +476,8 @@ void FComputeFiberStreamlineNode::Evaluate(UE::Dataflow::FContext& Context, cons
 			BindParams.RenderVertices = StreamlinePoints;
 			BindParams.bDoSurfaceProjection = false; // Streamline points lie inside the tet mesh; no surface fallback needed.
 			BindParams.bDoOrphanReparenting = true;
+			// Extended streamline ends lie exactly on a boundary face; rounding can put them just outside it.
+			BindParams.TetInsideTolerance = 1.e-3f;
 
 			ChaosFlesh::FTetSurfaceBindingsResult BindResult;
 			ChaosFlesh::GenerateTetAndSurfaceBindings(BindParams, BindResult);
