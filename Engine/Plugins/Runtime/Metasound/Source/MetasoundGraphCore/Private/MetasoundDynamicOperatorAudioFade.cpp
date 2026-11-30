@@ -163,12 +163,18 @@ namespace Metasound::DynamicGraph
 		}
 	}
 
+	// An absent wrapped output is silence however it's faded, so the faded output goes absent too.
 	void FAudioFadeOperatorWrapper::FadeBuffers(const TArray<TDataReadReference<FAudioBuffer>>& InSrc, const TArray<TDataWriteReference<FAudioBuffer>>& InDst)
 	{
 		if (FadeState == EFadeState::FadingIn)
 		{
 			for (int32 i = 0; i < InSrc.Num(); i++)
 			{
+				if (InSrc[i]->IsAbsent())
+				{
+					InDst[i]->Zero();
+					continue;
+				}
 				const TArrayView<const float> WrappedBuffer = InSrc[i]->GetView();
 				const TArrayView<float> OutputBuffer = InDst[i]->GetOrCreateView();
 
@@ -180,6 +186,11 @@ namespace Metasound::DynamicGraph
 		{
 			for (int32 i = 0; i < InSrc.Num(); i++)
 			{
+				if (InSrc[i]->IsAbsent())
+				{
+					InDst[i]->Zero();
+					continue;
+				}
 				const TArrayView<const float> WrappedBuffer = InSrc[i]->GetView();
 				const TArrayView<float> OutputBuffer = InDst[i]->GetOrCreateView();
 
@@ -191,6 +202,11 @@ namespace Metasound::DynamicGraph
 		{
 			for (int32 i = 0; i < InSrc.Num(); i++)
 			{
+				if (InSrc[i]->IsAbsent())
+				{
+					InDst[i]->Zero();
+					continue;
+				}
 				const TArrayView<const float> WrappedBuffer = InSrc[i]->GetView();
 				const TArrayView<float> OutputBuffer = InDst[i]->GetOrCreateView();
 

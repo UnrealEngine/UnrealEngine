@@ -53,7 +53,8 @@ namespace Metasound::Engine
 	void FVertexAnalyzerAudioBusWriter::Execute()
 	{
 		const FAudioBuffer& AudioBuffer = GetVertexData<FAudioBuffer>();
-		const TArrayView<const float> AudioView = AudioBuffer.GetView();
+		// The bus expects a block every Execute, so an absent buffer pushes silence.
+		const TArrayView<const float> AudioView = AudioBuffer.GetViewOrSilence();
 		AudioBusPatchInput.PushAudio(AudioView.GetData(), AudioView.Num());
 	}
 

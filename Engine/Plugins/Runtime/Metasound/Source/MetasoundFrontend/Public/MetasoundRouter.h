@@ -731,7 +731,11 @@ namespace Metasound
 
 			for (int32 ChannelIndex = 0; ChannelIndex < NumChannelsToPush; ChannelIndex++)
 			{
-				const TArrayView<const float> ChannelView = InputBuffers[ChannelIndex]->GetView();
+				// The delay line has to advance a block every push, so an absent channel pushes silence. Suppressed because
+				// this template can be instantiated outside the engine.
+				PRAGMA_DISABLE_INTERNAL_WARNINGS
+				const TArrayView<const float> ChannelView = InputBuffers[ChannelIndex]->GetViewOrSilence();
+				PRAGMA_ENABLE_INTERNAL_WARNINGS
 				DelayLines[ChannelIndex].Push(ChannelView.GetData(), ChannelView.Num());
 
 				if (DelayLines[ChannelIndex].Num() > DelayTimeInFrames)
