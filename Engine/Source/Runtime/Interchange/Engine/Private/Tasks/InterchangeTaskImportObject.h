@@ -23,8 +23,10 @@ namespace UE::Interchange::Private
 	 * IsPackageNameAvailable returns true. The asset name stays in its length limit.
 	 * @param PackageName The package name from InternalGetPackageName.
 	 * @param AssetName The asset name from InternalGetPackageName.
+	 * @param FirstSuffixNumber The first suffix number to try. Use a higher number when you know that the lower suffixes are not available.
+	 * @return The suffix number that was used, or 0 if no suffix number gave an available package name.
 	 */
-	void GetUniquePackageName(const FString& PackageName, const FString& AssetName, TFunctionRef<bool(const FString&)> IsPackageNameAvailable, FString& OutPackageName, FString& OutAssetName);
+	int32 GetUniquePackageName(const FString& PackageName, const FString& AssetName, TFunctionRef<bool(const FString&)> IsPackageNameAvailable, FString& OutPackageName, FString& OutAssetName, int32 FirstSuffixNumber = 1);
 }
 
 namespace UE::Interchange

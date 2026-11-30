@@ -51,7 +51,7 @@ namespace UE::Interchange::Private
 		UInterchangeManager::GetInterchangeManager().SanitizeNameInline(OutPackageName, ESanitizeNameTypeFlags::ObjectPath | ESanitizeNameTypeFlags::LongPackage);
 	}
 
-	void GetUniquePackageName(const FString& PackageName, const FString& AssetName, TFunctionRef<bool(const FString&)> IsPackageNameAvailable, FString& OutPackageName, FString& OutAssetName)
+	int32 GetUniquePackageName(const FString& PackageName, const FString& AssetName, TFunctionRef<bool(const FString&)> IsPackageNameAvailable, FString& OutPackageName, FString& OutAssetName, int32 FirstSuffixNumber)
 	{
 		// InternalGetPackageName puts the asset name at the end of the package name. This path keeps its last '/', so its length
 		// limit for the asset name is never more than the limit that InternalGetPackageName uses
@@ -60,18 +60,19 @@ namespace UE::Interchange::Private
 
 		// The limit only prevents an infinite loop: a folder never has that many assets with the same name
 		constexpr int32 MaxSuffixNumber = 1000000;
-		for (int32 SuffixNumber = 1; SuffixNumber <= MaxSuffixNumber; ++SuffixNumber)
+		for (int32 SuffixNumber = FMath::Max(FirstSuffixNumber, 1); SuffixNumber <= MaxSuffixNumber; ++SuffixNumber)
 		{
 			const FString Suffix = FString::Printf(TEXT("_%d"), SuffixNumber);
 			OutAssetName = GetAssetNameWBudget(AssetName, FMath::Max(MaxCharCount - Suffix.Len(), 0)) + Suffix;
 			OutPackageName = PackagePath + OutAssetName;
 			if (IsPackageNameAvailable(OutPackageName))
 			{
-				return;
+				return SuffixNumber;
 			}
 		}
 
 		ensureMsgf(false, TEXT("Could not find a unique name for the package '%s'."), *PackageName);
+		return 0;
 	}
 
 	/**

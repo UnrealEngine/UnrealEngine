@@ -34,6 +34,7 @@ namespace UE::InterchangeTaskParsing::Private
 		int32 SourceIndex = INDEX_NONE;
 		FString OriginalName = FString();
 		FString NewName = FString();
+		int32 SuffixNumber = 0;
 	};
 
 	struct FTaskData
@@ -109,17 +110,26 @@ namespace UE::InterchangeTaskParsing::Private
 			bool bCheckForNameClash = FactoryNode->IsEnabled();
 			if (bCheckForNameClash && OutCreatedTasksAssetNames.Contains(AssetFullPath))
 			{
+				// Every suffix up to the one used by the last rename of this name is already taken, as we never remove names from
+				// OutCreatedTasksAssetNames, so we can resume from the next suffix
+				int32 FirstSuffixNumber = 1;
+				if (const FTaskParsingRenameInfo* LastRenameInfo = OutRenameAssets.Find(AssetFullPath))
+				{
+					FirstSuffixNumber = LastRenameInfo->SuffixNumber + 1;
+				}
+
 				FString NewName;
 				FString NewAssetName;
-				UE::Interchange::Private::GetUniquePackageName(AssetFullPath, AssetName, [&OutCreatedTasksAssetNames](const FString& PackageName)
+				const int32 SuffixNumber = UE::Interchange::Private::GetUniquePackageName(AssetFullPath, AssetName, [&OutCreatedTasksAssetNames](const FString& PackageName)
 					{
 						return !OutCreatedTasksAssetNames.Contains(PackageName);
-					}, NewName, NewAssetName);
+					}, NewName, NewAssetName, FirstSuffixNumber);
 
 				FTaskParsingRenameInfo& RenameInfo = OutRenameAssets.FindOrAdd(AssetFullPath);
 				RenameInfo.FactoryNode = FactoryNode;
 				RenameInfo.OriginalName = AssetFullPath;
 				RenameInfo.NewName = NewName;
+				RenameInfo.SuffixNumber = SuffixNumber;
 				RenameInfo.SourceIndex = SourceIndex;
 
 				// The import tasks get the package name from the factory node
