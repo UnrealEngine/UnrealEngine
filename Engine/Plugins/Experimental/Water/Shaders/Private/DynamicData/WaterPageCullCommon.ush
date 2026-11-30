@@ -57,7 +57,7 @@ bool ThreadIndexToPage(uint InThreadIndex, float4 InLadderGridAnchors[WATER_MAX_
 
 	// Example: LOD 0 has 16*16 = 256 tiles, subsequent LODs have 8x8 hole cut out of them so 192 tiles.
 	OutPageData.LodIndex = (InThreadIndex < PagesLOD0) ? 0 : (1 + (InThreadIndex - PagesLOD0) / PagesLOD1);
-	OutPageData.PageScale = InPageAnchorExtent * (1 << OutPageData.LodIndex);
+	OutPageData.PageScale = InPageAnchorExtent * (1u << OutPageData.LodIndex);
 
 	if (OutPageData.LodIndex == 0)
 	{
