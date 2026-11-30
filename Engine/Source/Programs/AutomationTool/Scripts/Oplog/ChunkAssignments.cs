@@ -382,6 +382,31 @@ namespace AutomationScripts.Oplog
 		}
 
 		/// <summary>
+		/// Gives every container that has no encryption key yet the given key. A container that already carries a key keeps it.
+		/// Does nothing when <paramref name="encryptionKeyGuid"/> is empty. Must run before <see cref="ApplyPackagingFlags"/>,
+		/// which forces full encryption of the files of a container with a key.
+		/// </summary>
+		/// <returns>The number of containers that were given the key.</returns>
+		public int ApplyEncryptionKeyOverride(string? encryptionKeyGuid)
+		{
+			if (string.IsNullOrEmpty(encryptionKeyGuid))
+			{
+				return 0;
+			}
+
+			int stamped = 0;
+			foreach (ContainerChunk container in ContainerChunks)
+			{
+				if (string.IsNullOrEmpty(container.EncryptionKeyGuid))
+				{
+					container.EncryptionKeyGuid = encryptionKeyGuid;
+					stamped++;
+				}
+			}
+			return stamped;
+		}
+
+		/// <summary>
 		/// Stamps every <see cref="ContainerChunkFile"/> with its per-file
 		/// <see cref="ContainerChunkFile.Compress"/> / <see cref="ContainerChunkFile.Encrypt"/> /
 		/// <see cref="ContainerChunkFile.Rehydrate"/> flags using the same global-packaging-setting
@@ -596,6 +621,18 @@ namespace AutomationScripts.Oplog
 
 	public static class PackagingFileFlags
 	{
+		/// <summary>
+		/// Picks the keychain that packaging uses: the override when one is set (a DLC build that carries its own module key),
+		/// otherwise the one parsed from the project ini. The parse is skipped when the override is used. Both packaging paths
+		/// select their keychain here, so they cannot diverge.
+		/// </summary>
+		public static EncryptionAndSigning.CryptoSettings ResolveKeychain(
+			EncryptionAndSigning.CryptoSettings? overrideCryptoSettings,
+			Func<EncryptionAndSigning.CryptoSettings> parseProjectCryptoSettings)
+		{
+			return overrideCryptoSettings ?? parseProjectCryptoSettings();
+		}
+
 		/// <summary>
 		/// Returns true when <paramref name="value"/> matches any of the supplied wildcards using
 		/// the same whole-string semantics as <c>FString::MatchesWildcard</c> ('*' = any run,

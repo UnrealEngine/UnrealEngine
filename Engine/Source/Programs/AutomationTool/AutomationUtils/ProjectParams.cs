@@ -2247,12 +2247,17 @@ namespace AutomationTool
 		public string DLCOverrideStagedSubDir;
 
 		/// <summary>
-		/// Specifies keys to use rather than those generated from ini files when using a staging manifest (ignored when using chunk manifests)
+		/// Specifies the keychain to use rather than the one generated from ini files. It must contain DLCOverrideEncryptionKeyGuid.
+		/// Applies to both packaging paths: the staging manifest, and the chunk manifests (post-cook chunk assignment), where it
+		/// also decides the per-file encrypt flags the chunk assigner writes into the ChunkAssignment oplog op.
 		/// </summary>
 		public EncryptionAndSigning.CryptoSettings DLCOverrideCryptoSettings;
 
 		/// <summary>
-		/// Specifies an encryption key for UnrealPak to use when using a staging manifest (not a chunk manifest)
+		/// Specifies an encryption key that every container staging produces for the DLC is encrypted with. Used on both packaging
+		/// paths: the staging manifest passes it to every pak, and the chunk assigner and the chunk manifest packaging give it to
+		/// every chunk that doesn't ask for a key of its own. A chunk manifest build that would write a container without a key
+		/// fails instead of shipping it unencrypted (unless SkipEncryption is set). Leave empty for base game builds.
 		/// </summary>
 		public string DLCOverrideEncryptionKeyGuid;
 

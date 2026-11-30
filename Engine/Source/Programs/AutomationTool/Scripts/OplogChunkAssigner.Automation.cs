@@ -148,7 +148,18 @@ namespace AutomationScripts.Oplog
 			ZenRunContext.GetRobustHostNameAndPortStrings(SC.PackageStoreData.ZenServerStore.HostName, SC.PackageStoreData.ZenServerStore.HostPort,
 				out string SocketHostNameAndPort, out string HttpHostNameAndPort);
 			Run(ProjectFile, SocketHostNameAndPort, HttpHostNameAndPort, projectId, oplogId, targetName, configName, platform, cookPlatform, cookDir, outputDir, skipLocalization, context: null, Params.ChunkAssigner, Params.ConfigOverrideParams, stagingContext: SC,
-				forceCompressed: Params.ForceCompressed, forceUncompressed: Params.ForceUncompressed);
+				forceCompressed: Params.ForceCompressed, forceUncompressed: Params.ForceUncompressed,
+				overrideEncryptionKeyGuid: GetStagingEncryptionKeyOverride(Params.DLCOverrideEncryptionKeyGuid, Params.SkipEncryption),
+				overrideCryptoSettings: Params.DLCOverrideCryptoSettings);
+		}
+
+		/// <summary>
+		/// The module encryption key that staging gives the chunk assigner to stamp on the containers: none under -SkipEncryption. Staging
+		/// then creates the paks and containers without a keychain, so a container with a key would fail in IoStore.
+		/// </summary>
+		internal static string? GetStagingEncryptionKeyOverride(string? overrideEncryptionKeyGuid, bool skipEncryption)
+		{
+			return skipEncryption ? null : overrideEncryptionKeyGuid;
 		}
 
 		/// <summary>
@@ -279,7 +290,9 @@ namespace AutomationScripts.Oplog
 			IReadOnlyList<string>? configOverrides = null,
 			DeploymentContext? stagingContext = null,
 			bool forceCompressed = false,
-			bool forceUncompressed = false)
+			bool forceUncompressed = false,
+			string? overrideEncryptionKeyGuid = null,
+			EncryptionAndSigning.CryptoSettings? overrideCryptoSettings = null)
 		{
 			Logger.LogInformation("OplogChunkAssigner starting.");
 			Logger.LogInformation("  Zen:      {HttpHostNameAndPort}, project={ProjectId}, oplog={OplogId}", HttpHostNameAndPort, projectId, oplogId);
@@ -372,10 +385,24 @@ namespace AutomationScripts.Oplog
 				}
 			}
 
-			// ---- Stamp per-file packaging flags (compress / encrypt / rehydrate) ----
+			// ---- Stamp the module encryption key ----
+			// A DLC build with its own module key encrypts every container with it, as the staging manifest path does. The key
+			// goes on the containers before the packaging flags, which force full encryption of a container that has one.
+			// Only staging sets the override. The standalone command has no ProjectParams, so it leaves the containers as they are.
+			int keyedContainers = assignments.ApplyEncryptionKeyOverride(overrideEncryptionKeyGuid);
+			if (!string.IsNullOrEmpty(overrideEncryptionKeyGuid))
 			{
-				EncryptionAndSigning.CryptoSettings cryptoSettings =
-					EncryptionAndSigning.ParseCryptoSettings(ProjectFile.Directory, TargetPlatform, Log.Logger);
+				Logger.LogInformation("OplogChunkAssigner: gave encryption key {Guid} to {Count} of {Total} containers (the rest already had a key).",
+					overrideEncryptionKeyGuid, keyedContainers, assignments.ContainerChunks.Count);
+			}
+
+			// ---- Stamp per-file packaging flags (compress / encrypt / rehydrate) ----
+			// Known issue, for base game and DLC builds alike: -SkipEncryption does not reach these flags. Staging creates the
+			// containers without a keychain under it, but the keychain's own settings (e.g. bEnablePakIniEncryption) still flag files
+			// for encryption here, and IoStore then fails to find a key for them. Under -SkipEncryption no file should be flagged.
+			{
+				EncryptionAndSigning.CryptoSettings cryptoSettings = PackagingFileFlags.ResolveKeychain(overrideCryptoSettings,
+					() => EncryptionAndSigning.ParseCryptoSettings(ProjectFile.Directory, TargetPlatform, Log.Logger));
 
 				gameIni.GetBool("/Script/UnrealEd.ProjectPackagingSettings", "bCompressed", out bool bIniCompressed);
 				bool bCompressed = ResolveCompressed(bIniCompressed, forceCompressed, forceUncompressed);

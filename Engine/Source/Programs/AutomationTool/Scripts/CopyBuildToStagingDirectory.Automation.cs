@@ -5008,6 +5008,9 @@ namespace AutomationScripts
 
 				if (!bCopiedExistingPak)
 				{
+					// Known issue: this reuses an existing pak (and its containers) that is newer than the previous run's response file,
+					// without checking that the encryption key, method or signing are the same. A rerun after the key changes can keep an
+					// unencrypted or differently keyed output. The reuse check should take the encryption settings into account.
 					if (SC.ShaderLibraryInputs == null && FileReference.Exists(OutputLocation) && !Params.IgnorePaksFromDifferentCookSource)
 					{
 						string UnrealPakResponseFileName = CombinePaths(CmdEnv.EngineSavedFolder, "ResponseFiles", "PakList_" + OutputLocation.GetFileNameWithoutExtension() + ".txt");
@@ -5157,6 +5160,10 @@ namespace AutomationScripts
 			CryptoSettings.Save(CryptoKeysCacheFilename);
 			Logger.LogInformation($"Generated keychain: {CryptoKeysCacheFilename}");
 
+			// Known issue: for a DLC build with its own module key, this keychain includes that key (Params.DLCOverrideCryptoSettings),
+			// so the key is written into the project's Build/Crypto.json. The content worker reads that file as the shipped keychain for
+			// the next build in the same workspace and adds its own key, so module keys can build up there. A DLC override keychain
+			// should not be saved over the project's copy.
 			FileReference BuildCryptoKeysCacheFilename = FileReference.Combine(SC.ProjectRoot, "Build", "Crypto.json");
 			CryptoSettings.Save(BuildCryptoKeysCacheFilename);
 			Logger.LogInformation($"Generated keychain: {BuildCryptoKeysCacheFilename}");
@@ -5952,7 +5959,7 @@ namespace AutomationScripts
 		}
 
 		// Defines contents of a specific chunk/pak file
-		private class ChunkDefinition
+		internal class ChunkDefinition
 		{
 			public ChunkDefinition(string InChunkName)
 			{
@@ -6197,6 +6204,75 @@ namespace AutomationScripts
 			return CD.ResponseFile.Count == 0 && !CD.bFromOplog && CD.bExcludeFromPaks;
 		}
 
+		/// <summary>
+		/// Gives every chunk that has no encryption key the DLC override key, so that a DLC build with its own module key encrypts all
+		/// of its containers with it, as the staging manifest path does. A chunk that asked for a key (or was given one) keeps it.
+		/// The key counts as found only when the keychain has it. A chunk whose key is not found is reported by
+		/// the check that runs before the paks are created. Does nothing when no override key is set.
+		/// Chunks from the chunk assignment op are left alone. IoStore takes their files' encryption flags from the op, so a key given
+		/// here would not encrypt them. The assigner keys them when it writes the op; one without a key fails the check instead.
+		/// </summary>
+		internal static void DefaultChunksToDLCEncryptionKey(IEnumerable<ChunkDefinition> Chunks, string OverrideEncryptionKeyGuid, EncryptionAndSigning.CryptoSettings PakCryptoSettings)
+		{
+			if (string.IsNullOrEmpty(OverrideEncryptionKeyGuid))
+			{
+				return;
+			}
+
+			bool bKeyInKeychain = FindSecondaryEncryptionKey(PakCryptoSettings, OverrideEncryptionKeyGuid) != null;
+			foreach (ChunkDefinition CD in Chunks)
+			{
+				if (WillBeDiscarded(CD) || CD.bFromOplog || !string.IsNullOrEmpty(CD.RequestedEncryptionKeyGuid) || !string.IsNullOrEmpty(CD.EncryptionKeyGuid))
+				{
+					continue;
+				}
+
+				CD.RequestedEncryptionKeyGuid = OverrideEncryptionKeyGuid;
+				if (bKeyInKeychain)
+				{
+					CD.EncryptionKeyGuid = OverrideEncryptionKeyGuid;
+				}
+			}
+		}
+
+		/// <summary>
+		/// Throws when a DLC build with its own module key is about to write a container without any key: the chunk never got one, or
+		/// it asked for one that the keychain does not have. Also throws when the keychain turns data crypto off (DataCryptoRequired),
+		/// since UnrealPak is then given no key at all. A silent fallback would ship the module unencrypted. Does nothing without
+		/// an override key (base game builds expect missing keys, see the warning in CreatePaksUsingChunkManifests) or when encryption
+		/// is skipped on purpose.
+		/// </summary>
+		internal static void VerifyDLCChunksAreEncrypted(IEnumerable<ChunkDefinition> Chunks, string OverrideEncryptionKeyGuid, bool bSkipEncryption, EncryptionAndSigning.CryptoSettings PakCryptoSettings)
+		{
+			if (string.IsNullOrEmpty(OverrideEncryptionKeyGuid) || bSkipEncryption)
+			{
+				return;
+			}
+
+			foreach (ChunkDefinition CD in Chunks)
+			{
+				if (WillBeDiscarded(CD))
+				{
+					continue;
+				}
+
+				if (PakCryptoSettings == null || !PakCryptoSettings.DataCryptoRequired)
+				{
+					throw new AutomationException("Chunk '{0}' would be written without encryption: this DLC build has the module encryption key {1}, " +
+						"but its keychain has data crypto turned off (DataCryptoRequired is false).", CD.ChunkName, OverrideEncryptionKeyGuid);
+				}
+
+				if (!string.IsNullOrEmpty(CD.EncryptionKeyGuid))
+				{
+					continue;
+				}
+
+				string Requested = string.IsNullOrEmpty(CD.RequestedEncryptionKeyGuid) ? "none" : CD.RequestedEncryptionKeyGuid;
+				throw new AutomationException("Chunk '{0}' would be written without an encryption key, but this DLC build has the module encryption key {1}. " +
+					"Requested key: {2}. The key is missing from the keychain, or the chunk was not given one.", CD.ChunkName, OverrideEncryptionKeyGuid, Requested);
+			}
+		}
+
 		/// <summary>Returns the secondary keychain entry for the guid, or null when absent.</summary>
 		private static EncryptionAndSigning.EncryptionKey FindSecondaryEncryptionKey(EncryptionAndSigning.CryptoSettings PakCryptoSettings, string EncryptionKeyGuid)
 		{
@@ -6242,8 +6318,11 @@ namespace AutomationScripts
 
 			var ChunkManifestPath = GetChunkManifestPath(Params, SC);
 
-			// Parse and cache crypto settings from INI file
-			EncryptionAndSigning.CryptoSettings PakCryptoSettings = EncryptionAndSigning.ParseCryptoSettings(DirectoryReference.FromFile(Params.RawProjectPath), SC.StageTargetPlatform.IniPlatformType, Log.Logger);
+			// The keychain to resolve chunk keys against and create the paks and containers with. A DLC build with its own module key
+			// uses Params.DLCOverrideCryptoSettings: the shipped keychain with the module key added as a secondary key under its GUID
+			// (the primary key keeps the zero GUID). Otherwise the keychain parsed from the project INI. Same as the staging manifest path.
+			EncryptionAndSigning.CryptoSettings PakCryptoSettings = AutomationScripts.Oplog.PackagingFileFlags.ResolveKeychain(Params.DLCOverrideCryptoSettings,
+				() => EncryptionAndSigning.ParseCryptoSettings(DirectoryReference.FromFile(Params.RawProjectPath), SC.StageTargetPlatform.IniPlatformType, Log.Logger));
 
 			// We still want to have a list of all files to stage. We will use the chunk manifests
 			// to put the files from staging manifest into the right chunk
@@ -6690,6 +6769,13 @@ namespace AutomationScripts
 			Logger.LogInformation("Creating Pak files utilizing {Arg0} cores", Environment.ProcessorCount);
 			Options.MaxDegreeOfParallelism = Environment.ProcessorCount;
 
+			// A DLC build with its own module key encrypts every container it produces with that key. The chunk assignment op already
+			// carries it (see OplogChunkAssigner), with the per-file encryption flags IoStore uses, so its chunks are not changed here.
+			// Chunks from the legacy pakchunk lists, from pak rules and the optional and on-demand splits carry only the keys they asked
+			// for, so give them the module key. Not under -SkipEncryption, which creates the paks without keys, as the assigner does.
+			DefaultChunksToDLCEncryptionKey(ChunkDefinitions,
+				OplogChunkAssigner.GetStagingEncryptionKeyOverride(Params.DLCOverrideEncryptionKeyGuid, Params.SkipEncryption), PakCryptoSettings);
+
 			// Check for chunks that requested an encryption key that we don't have. This can happen for Epic contractors who don't have access to our keychains. Emit a warning though, just in case
 			// this somehow happens when the keychain is available
 			foreach (ChunkDefinition CD in ChunkDefinitions)
@@ -6699,6 +6785,9 @@ namespace AutomationScripts
 					Logger.LogWarning("Chunk '" + CD.ChunkName + "' requested encryption key '" + CD.RequestedEncryptionKeyGuid + "' but it couldn't be found in the project keychain.");
 				}
 			}
+
+			// A DLC build with its own module key must not write a container without a key. Fail instead of shipping it unencrypted.
+			VerifyDLCChunksAreEncrypted(ChunkDefinitions, Params.DLCOverrideEncryptionKeyGuid, Params.SkipEncryption, PakCryptoSettings);
 
 			// Reconcile each chunk's cipher with the Mode recorded on its key
 			foreach (ChunkDefinition CD in ChunkDefinitions)
