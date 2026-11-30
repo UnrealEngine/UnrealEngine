@@ -11,6 +11,7 @@
 #include "Containers/MpscQueue.h"
 #include "Containers/SpscQueue.h"
 #include "HAL/PlatformAtomics.h"
+#include "HAL/PlatformMutex.h"
 #include "Misc/StringOutputDevice.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Logging/LogScopedVerbosityOverride.h"
@@ -1240,27 +1241,28 @@ class FScopedErrorHintTest
 
 }
 
-TEST_CASE("Abort.Language.ErrorHints.CriticalSection")
+// The PlatformRecursiveMutex and PlatformSharedMutex tests exercise the OS lock diagnostics.
+TEST_CASE("Abort.Language.ErrorHints.PlatformRecursiveMutex")
 {
 	FScopedErrorHintTest ScopedTest;
     FCaptureWarningContext WarningContext;
 	AutoRTFM::ETransactionResult Result;
 
-	SECTION("InitializeCriticalSection")
+	SECTION("Construct")
 	{
 		Result = AutoRTFM::Transact([&]
 		{
-			FCriticalSection CS;
+			UE::FPlatformRecursiveMutex Mutex;
 		});
 	};
 
-	SECTION("EnterCriticalSection")
+	SECTION("Lock")
 	{
-		FCriticalSection CS;
+		UE::FPlatformRecursiveMutex Mutex;
 
 		Result = AutoRTFM::Transact([&]
 		{
-			CS.Lock();
+			Mutex.Lock();
 		});
 	};
 
@@ -1272,27 +1274,27 @@ TEST_CASE("Abort.Language.ErrorHints.CriticalSection")
 	REQUIRE(WarningContext.HasWarningSubstring(TEXT("Use the call stack below to find the FCriticalSection")));
 }
 
-TEST_CASE("Abort.Language.ErrorHints.RWLock")
+TEST_CASE("Abort.Language.ErrorHints.PlatformSharedMutex")
 {
 	FScopedErrorHintTest ScopedTest;
     FCaptureWarningContext WarningContext;
 
-	FRWLock RW;
+	UE::FPlatformSharedMutex Mutex;
 	AutoRTFM::ETransactionResult Result;
 
-	SECTION("WriteLock")
+	SECTION("Lock")
 	{
 		Result = AutoRTFM::Transact([&]
 		{
-			RW.WriteLock();
+			Mutex.Lock();
 		});
 	}
 
-	SECTION("TryReadLock")
+	SECTION("TryLockShared")
 	{
 		Result = AutoRTFM::Transact([&]
 		{
-			REQUIRE(RW.TryReadLock());
+			REQUIRE(Mutex.TryLockShared());
 		});
 	}
 
