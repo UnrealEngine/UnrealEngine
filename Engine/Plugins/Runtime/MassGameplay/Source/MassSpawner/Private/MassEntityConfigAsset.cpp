@@ -6,6 +6,9 @@
 #include "MassSpawnerTypes.h"
 #include "MassSpawnerSubsystem.h"
 #include "MassEntityTemplateRegistry.h"
+#include "MassGameplaySettings.h"
+#include "MassSpawnerValidationUtils.h"
+#include "MassWorldUtils.h"
 #include "VisualLogger/VisualLogger.h"
 #include "Engine/World.h"
 #if WITH_EDITOR
@@ -141,13 +144,29 @@ const FMassEntityTemplate* FMassEntityConfig::GetEntityTemplateInternal(const UW
 
 void FMassEntityConfig::GetCombinedTraits(TArray<UMassEntityTraitBase*>& OutTraits, FMassEntityTemplateBuildContext* BuildContext) const
 {
-	TArray<const UObject*> Visited;
-	OutTraits.Reset();
-	Visited.Add(ConfigOwner);
-	GetCombinedTraitsInternal(OutTraits, Visited, BuildContext);
+	TArray<UMassEntityTraitBase*> OverriddenTraits;
+	GetCombinedTraitsAndOverrides(OutTraits, OverriddenTraits);
+	if (BuildContext)
+	{
+		for (UMassEntityTraitBase* Trait : OverriddenTraits)
+		{
+			BuildContext->RegisterOverriddenTrait(Trait);
+		}
+	}
 }
 
-void FMassEntityConfig::GetCombinedTraitsInternal(TArray<UMassEntityTraitBase*>& OutTraits, TArray<const UObject*>& Visited, FMassEntityTemplateBuildContext* BuildContext) const
+void FMassEntityConfig::GetCombinedTraitsAndOverrides(TArray<UMassEntityTraitBase*>& OutTraits
+	, TArray<UMassEntityTraitBase*>& OutOverriddenTraits) const
+{
+	TArray<const UObject*> Visited;
+	OutTraits.Reset();
+	OutOverriddenTraits.Reset();
+	Visited.Add(ConfigOwner);
+	GetCombinedTraitsInternal(OutTraits, Visited, &OutOverriddenTraits);
+}
+
+void FMassEntityConfig::GetCombinedTraitsInternal(TArray<UMassEntityTraitBase*>& OutTraits, TArray<const UObject*>& Visited
+	, TArray<UMassEntityTraitBase*>* OutOverriddenTraits) const
 {
 	if (Parent)
 	{
@@ -187,9 +206,9 @@ void FMassEntityConfig::GetCombinedTraitsInternal(TArray<UMassEntityTraitBase*>&
 		{
 			UE_LOGF(LogMassSpawner, Warning, "%ls: Overriding %ls trait with another instance"
 				, *GetNameSafe(ConfigOwner), *Trait->GetName());
-			if (BuildContext)
+			if (OutOverriddenTraits)
 			{
-				BuildContext->RegisterOverriddenTrait(Trait);
+				OutOverriddenTraits->AddUnique(Trait);
 			}
 			OutTraits[Index] = Trait;
 		}
@@ -207,12 +226,72 @@ void FMassEntityConfig::AddTrait(UMassEntityTraitBase& Trait)
 
 bool FMassEntityConfig::ValidateEntityTemplate(const UWorld& World)
 {
-	FMassEntityTemplateData Template;
-	FMassEntityTemplateBuildContext BuildContext(Template);
-	TArray<UMassEntityTraitBase*> CombinedTraits;
-	GetCombinedTraits(CombinedTraits, &BuildContext);
+	return ValidateEntityTemplate(World, [](EProcessorExecutionFlags) {});
+}
 
-	return BuildContext.BuildFromTraits(CombinedTraits, World);
+bool FMassEntityConfig::ValidateEntityTemplate(const UWorld& World, TFunctionRef<void(EProcessorExecutionFlags TargetFlags)> OnTargetBuildStarting)
+{
+	TArray<EProcessorExecutionFlags, TInlineAllocator<4>> Targets = GetDefault<UMassGameplaySettings>()->GetEntityConfigValidationTargets();
+	if (Targets.IsEmpty())
+	{
+		// nothing selected: a single unfiltered run (None = no override) rather than a silent pass
+		UE_LOGF(LogMassSpawner, Warning, "%ls: no entity config validation target is selected in Mass Gameplay settings, validating with every trait"
+			, *GetNameSafe(ConfigOwner));
+		Targets.Add(EProcessorExecutionFlags::None);
+	}
+
+	// the override notes belong to the config, not to a target: gathered once here and reported once below, so no per-target
+	// context registers them
+	TArray<UMassEntityTraitBase*> CombinedTraits;
+	TArray<UMassEntityTraitBase*> OverriddenTraits;
+	GetCombinedTraitsAndOverrides(CombinedTraits, OverriddenTraits);
+
+	FMassEntityTemplateBuildContext::FValidationCounts TotalCounts;
+#if WITH_UNREAL_DEVELOPER_TOOLS && WITH_EDITOR
+	FText PerTargetSummary;
+#endif // WITH_UNREAL_DEVELOPER_TOOLS && WITH_EDITOR
+	bool bAllValid = true;
+	for (const EProcessorExecutionFlags Target : Targets)
+	{
+		// a context is not reusable across runs: ResetBuildTimeData keeps the template data
+		FMassEntityTemplateData Template;
+		FMassEntityTemplateBuildContext BuildContext(Template);
+		BuildContext.SetBuildPurpose(EMassTemplateBuildPurpose::Validation);
+		BuildContext.SetTemplateName(GetNameSafe(ConfigOwner));
+		FMassEntityTemplateBuildContext::FValidationCounts Counts;
+		OnTargetBuildStarting(Target);
+		bAllValid &= BuildContext.BuildFromTraits(CombinedTraits, World, Target, &Counts);
+		TotalCounts += Counts;
+#if WITH_UNREAL_DEVELOPER_TOOLS && WITH_EDITOR
+		// notes are override notes, reported once below rather than per target
+		PerTargetSummary = FText::FormatOrdered(LOCTEXT("TraitResultTargetLine", "{0}\n{1}: {2} errors, {3} warnings")
+			, PerTargetSummary
+			, Target != EProcessorExecutionFlags::None
+				? UE::Mass::Utils::GetExecutionTargetDisplayName(Target)
+				: LOCTEXT("TraitResultAllTraits", "All traits")
+			, Counts.Errors, Counts.Warnings);
+#endif // WITH_UNREAL_DEVELOPER_TOOLS && WITH_EDITOR
+	}
+
+	for (const UMassEntityTraitBase* Trait : OverriddenTraits)
+	{
+		UE::Mass::Spawner::Private::ReportOverriddenTrait(Trait);
+	}
+
+#if WITH_UNREAL_DEVELOPER_TOOLS && WITH_EDITOR
+	if (TotalCounts.Errors || TotalCounts.Warnings || !OverriddenTraits.IsEmpty())
+	{
+		FText Message = FText::FormatOrdered(LOCTEXT("TraitResultPerTarget", "Mass Entity Template validation of {0}:{1}")
+			, FText::FromString(GetNameSafe(ConfigOwner)), PerTargetSummary);
+		if (!OverriddenTraits.IsEmpty())
+		{
+			Message = FText::FormatOrdered(LOCTEXT("TraitResultOverrides", "{0}\nOverridden traits: {1}"), Message, OverriddenTraits.Num());
+		}
+		UE::Mass::Spawner::Private::ShowValidationNotification(Message, TotalCounts.Errors > 0);
+	}
+#endif // WITH_UNREAL_DEVELOPER_TOOLS && WITH_EDITOR
+
+	return bAllValid;
 }
 
 #if WITH_EDITOR

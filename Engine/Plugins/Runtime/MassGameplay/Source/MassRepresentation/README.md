@@ -24,7 +24,7 @@ A LOD pass scores each entity's significance and a representation pass realizes 
 
 ## Testing
 
-No in-tree automation tests. Representation is validated end-to-end through crowd/traffic sample content; the actor<->ISM<->ISKM switching state machine and the batched-update path need in-editor/PIE verification with real agents, including an actor<->mesh transition under LOD change.
+`System.Mass.EntityConfig.Validation.VisualizationTraitPerTarget` (MassGameplayTestSuite) builds `UMassVisualizationTrait` per target; `VisualizationTraitAbsentSubsystemClass` and `DistanceVisualizationTraitAbsentSubsystemClass` cover the subsystem check in `UMassVisualizationTrait::ValidateTemplate` and `UMassDistanceVisualizationTrait::ValidateTemplate` (their subclasses inherit it untested) and the Runtime build's fallback to `UMassRepresentationSubsystem`. Everything else is validated end-to-end through crowd/traffic sample content; the actor<->ISM<->ISKM switching state machine and the batched-update path need in-editor/PIE verification with real agents, including an actor<->mesh transition under LOD change.
 
 ## Dependencies
 

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassEntityTemplateRegistry.h"
+#include "MassSpawnerValidationUtils.h"
 #include "MassWorldUtils.h"
 #include "MassCommonTypes.h"
 #include "MassSpawnerTypes.h"
@@ -179,20 +180,53 @@ void FMassEntityTemplateRegistry::DestroyTemplate(FMassEntityTemplateID Template
 //----------------------------------------------------------------------//
 // FMassEntityTemplateBuildContext 
 //----------------------------------------------------------------------//
-bool FMassEntityTemplateBuildContext::BuildFromTraits(TConstArrayView<UMassEntityTraitBase*> Traits, const UWorld& World)
+FMassEntityTemplateBuildContext::FMassEntityTemplateBuildContext(FMassEntityTemplateData& InTemplate, FMassEntityTemplateID InTemplateID)
+	: TargetNetMode(NM_Standalone)
+	, TemplateData(InTemplate)
+	, TemplateID(InTemplateID)
+{
+}
+
+bool FMassEntityTemplateBuildContext::BuildFromTraits(TConstArrayView<UMassEntityTraitBase*> Traits, const UWorld& World
+	, const EProcessorExecutionFlags ExecutionFlagsOverride, FValidationCounts* OutValidationCounts)
 {
 	ensureMsgf(bBuildInProgress == false, TEXT("Unexpected occurrence - it suggests FMassEntityTemplateBuildContext::BuildFromTraits "
 		"has been called as a consequence of some UMassEntityTraitBase::BuildTemplate call. Check the callstack."));
 
-	const EProcessorExecutionFlags WorldProcessingFlags = World.IsGameWorld()
-		? UE::Mass::Utils::DetermineProcessorExecutionFlags(&World)
-		: EProcessorExecutionFlags::All;
+	// the filter mask decides which traits take part; the net mode and execution flags traits read come from the override
+	// when one is given, otherwise from the build world
+	EProcessorExecutionFlags TraitFilterFlags = EProcessorExecutionFlags::None;
+	ValidationTargetFlags = EProcessorExecutionFlags::None;
+	if (ExecutionFlagsOverride != EProcessorExecutionFlags::None)
+	{
+		TraitFilterFlags = ExecutionFlagsOverride;
+		TargetExecutionFlags = ExecutionFlagsOverride;
+		TargetNetMode = UE::Mass::Utils::GetNetModeForExecutionFlags(ExecutionFlagsOverride);
+		if (BuildPurpose == EMassTemplateBuildPurpose::Validation)
+		{
+			ValidationTargetFlags = ExecutionFlagsOverride;
+		}
+	}
+	else
+	{
+		TargetExecutionFlags = UE::Mass::Utils::DetermineProcessorExecutionFlags(&World);
+		TraitFilterFlags = World.IsGameWorld() ? TargetExecutionFlags : EProcessorExecutionFlags::All;
+		TargetNetMode = World.GetNetMode();
+	}
+
+	if (BuildPurpose == EMassTemplateBuildPurpose::Validation)
+	{
+		UE_LOGF(LogMass, Log, "%ls: validating entity template for %ls", *TemplateData.GetTemplateName()
+			, ValidationTargetFlags != EProcessorExecutionFlags::None
+				? *UE::Mass::Utils::GetExecutionTargetDisplayName(ValidationTargetFlags).ToString()
+				: TEXT("every trait"));
+	}
 
 	bBuildInProgress = true;
 	for (const UMassEntityTraitBase* Trait : Traits)
 	{
 		check(Trait);
-		if (static_cast<bool>(Trait->ValidTargetConfig & WorldProcessingFlags)
+		if (static_cast<bool>(Trait->ValidTargetConfig & TraitFilterFlags)
 			&& SetTraitBeingProcessed(Trait))
 		{
 			Trait->BuildTemplate(*this, World);
@@ -208,29 +242,111 @@ bool FMassEntityTemplateBuildContext::BuildFromTraits(TConstArrayView<UMassEntit
 
 	bBuildInProgress = false;
 
-	const bool bTemplateValid = ValidateBuildContext(World);
-	
+	FValidationCounts Counts;
+	const bool bTemplateValid = ValidateBuildContext(World, Counts);
+	if (OutValidationCounts)
+	{
+		*OutValidationCounts = Counts;
+	}
+
 	ResetBuildTimeData();
 
 	return bTemplateValid;
 }
 
+void FMassEntityTemplateBuildContext::AddConstSharedFragment(const FConstSharedStruct& InSharedFragment)
+{
+	const UScriptStruct* FragmentType = InSharedFragment.GetScriptStruct();
+	checkf(FragmentType, TEXT("Expecting a valid shared fragment type"));
+	TypeAdded(FragmentType);
+
+	const FConstSharedStruct* ExistingValue = nullptr;
+	if (TemplateData.GetCompositionDescriptor().GetElementsBitSet().Contains(FragmentType))
+	{
+		ExistingValue = TemplateData.GetSharedFragmentValues().GetConstSharedFragments().FindByPredicate(FStructTypeEqualOperator(InSharedFragment));
+		// by contents: operator== is instance identity, and equal values can come from different shared instances
+		if (ExistingValue && !ExistingValue->CompareStructValues(InSharedFragment))
+		{
+			ReportConflictingSharedFragment(FragmentType, TEXT("const shared fragment"));
+		}
+	}
+
+	// the first value stays whatever the second holds; the template data itself only accepts the identical instance again
+	if (ExistingValue == nullptr)
+	{
+		TemplateData.AddConstSharedFragment(InSharedFragment);
+	}
+}
+
+void FMassEntityTemplateBuildContext::AddSharedFragment(const FSharedStruct& InSharedFragment)
+{
+	const UScriptStruct* FragmentType = InSharedFragment.GetScriptStruct();
+	checkf(FragmentType, TEXT("Expecting a valid shared fragment type"));
+	TypeAdded(FragmentType);
+
+	const FSharedStruct* ExistingValue = nullptr;
+	if (TemplateData.GetCompositionDescriptor().GetElementsBitSet().Contains(FragmentType))
+	{
+		ExistingValue = TemplateData.GetSharedFragmentValues().GetSharedFragments().FindByPredicate(FStructTypeEqualOperator(InSharedFragment));
+		// by instance: mutable shared fragments typically hold unreflected runtime state (e.g. a TMassLODCalculator) that
+		// CompareStructValues cannot see, and GetOrCreateSharedFragment already returns one instance per hashed value
+		if (ExistingValue && *ExistingValue != InSharedFragment)
+		{
+			ReportConflictingSharedFragment(FragmentType, TEXT("shared fragment"));
+		}
+	}
+
+	// the first instance is kept; the template data ensures on any other instance of the type
+	if (ExistingValue == nullptr)
+	{
+		TemplateData.AddSharedFragment(InSharedFragment);
+	}
+}
+
+void FMassEntityTemplateBuildContext::ReportConflictingSharedFragment(const UScriptStruct* FragmentType, const TCHAR* FragmentKind)
+{
+	const UMassEntityTraitBase* ConflictingTrait = TraitsData.Last().Trait;
+	// the earliest trait that added the type; the conflicting trait itself when it added both values
+	const FTraitData* OriginalData = TraitsData.FindByPredicate([FragmentType](const FTraitData& Data)
+		{
+			return Data.TypesAdded.Contains(FragmentType);
+		});
+	const UMassEntityTraitBase* OriginalTrait = OriginalData ? OriginalData->Trait : nullptr;
+
+	UE_LOGF(LogMass, Error, "%ls%ls: %ls %ls already added by %ls with a different value; keeping the first value."
+		, *GetTargetLogPrefix(), *GetNameSafe(ConflictingTrait), FragmentKind, *GetNameSafe(FragmentType), *GetNameSafe(OriginalTrait));
+	ConflictingSharedFragments.Add({FragmentType, OriginalTrait, ConflictingTrait});
+}
+
+FString FMassEntityTemplateBuildContext::GetTargetLogPrefix() const
+{
+	return ValidationTargetFlags != EProcessorExecutionFlags::None
+		? FString::Printf(TEXT("[%s] "), *UE::Mass::Utils::GetExecutionTargetDisplayName(ValidationTargetFlags).ToString())
+		: FString();
+}
+
 bool FMassEntityTemplateBuildContext::SetTraitBeingProcessed(const UMassEntityTraitBase* Trait)
 {
-	if (Trait == nullptr || TraitsProcessed.Contains(Trait) == false)
+	bool bAlreadyProcessed = false;
+	if (Trait != nullptr)
+	{
+		TraitsProcessed.Add(Trait, &bAlreadyProcessed);
+	}
+
+	if (bAlreadyProcessed == false)
 	{
 		TraitsData.Add({Trait});
 		return true;
 	}
 
-	UE_LOGF(LogMass, Warning, "Attempting to add %ls to FMassEntityTemplateBuildContext while this or another instance of the trait class has already been added."
+	UE_LOGF(LogMass, Warning, "Attempting to add %ls to FMassEntityTemplateBuildContext while this trait instance has already been added."
 		, *GetNameSafe(Trait));
 
 	IgnoredTraits.Add(Trait);
 	return false;
 }
 
-bool FMassEntityTemplateBuildContext::ValidateBuildContext(const UWorld& World)
+bool FMassEntityTemplateBuildContext::ValidateBuildContext(const UWorld& World, FValidationCounts& OutCounts)
 {
 #if WITH_UNREAL_DEVELOPER_TOOLS && WITH_EDITOR && WITH_EDITORONLY_DATA && WITH_MASSENTITY_DEBUG
 #define IF_MESSAGES(Message) if (GEditor) { Message }
@@ -238,9 +354,13 @@ bool FMassEntityTemplateBuildContext::ValidateBuildContext(const UWorld& World)
 #define IF_MESSAGES(_)
 #endif
 
-	int32 ErrorCount = 0;
-	int32 WarningCount = 0;
-	int32 InfosCount = 0;
+	OutCounts = FValidationCounts();
+	int32& ErrorCount = OutCounts.Errors;
+	int32& WarningCount = OutCounts.Warnings;
+	int32& InfosCount = OutCounts.Infos;
+
+	// ValidationTargetFlags stamps the events: the target of a per-target validation run, None for every other build
+	const FString LogPrefix = GetTargetLogPrefix();
 
 	// Doing the trait-specific validation first since it can add required elements to the build context
 	for (FTraitData& TraitData : TraitsData)
@@ -250,7 +370,8 @@ bool FMassEntityTemplateBuildContext::ValidateBuildContext(const UWorld& World)
 		{
 			++ErrorCount;
 			IF_MESSAGES(
-				FMassDebugger::DebugEvent(UE::Mass::Debug::TraitFailedValidation, FConstStructView::Make(FMassGenericDebugEvent{TraitData.Trait}));
+				FMassDebugger::DebugEvent(UE::Mass::Debug::TraitFailedValidation
+					, FConstStructView::Make(FMassTraitValidationFailedMessage(TraitData.Trait, ValidationTargetFlags)));
 			);
 		}
 	}
@@ -271,13 +392,13 @@ bool FMassEntityTemplateBuildContext::ValidateBuildContext(const UWorld& World)
 				{
 					// we report this only if it wasn't added twice by the same trait, the one we're processing right now
 					UE_CLOGF(SourceTrait != TraitData.Trait
-						, LogMass, Warning, "%ls: Fragment %ls already added by %ls. Check the entity config for conflicting traits"
-						, *GetNameSafe(TraitData.Trait), *GetNameSafe(TypeAdded), *SourceTrait->GetName());
+						, LogMass, Warning, "%ls%ls: Fragment %ls already added by %ls. Check the entity config for conflicting traits"
+						, *LogPrefix, *GetNameSafe(TraitData.Trait), *GetNameSafe(TypeAdded), *SourceTrait->GetName());
 					++WarningCount;
 				}
 				IF_MESSAGES(
 					FMassDebugger::DebugEvent(FMassDuplicateElementsMessage::StaticStruct()->GetFName()
-						, FConstStructView::Make(FMassDuplicateElementsMessage{TraitData.Trait, SourceTrait, TypeAdded})
+						, FConstStructView::Make(FMassDuplicateElementsMessage{TraitData.Trait, SourceTrait, TypeAdded, ValidationTargetFlags})
 						, UE::Mass::Debug::bReportDuplicatedFragmentsAsWarnings ? EMassDebugMessageSeverity::Warning : EMassDebugMessageSeverity::Info);
 				);
 			}
@@ -304,8 +425,8 @@ bool FMassEntityTemplateBuildContext::ValidateBuildContext(const UWorld& World)
 		{
 			if (TypesAlreadyAdded.Contains(TypeRequired) == false)
 			{
-				UE_LOGF(LogMass, Error, "%ls: Missing required element of type %ls"
-					, *GetNameSafe(TraitData.Trait), *GetNameSafe(TypeRequired));
+				UE_LOGF(LogMass, Error, "%ls%ls: Missing required element of type %ls"
+					, *LogPrefix, *GetNameSafe(TraitData.Trait), *GetNameSafe(TypeRequired));
 				++ErrorCount;
 				IF_MESSAGES(
 				{
@@ -317,10 +438,22 @@ bool FMassEntityTemplateBuildContext::ValidateBuildContext(const UWorld& World)
 						RemovedByTrait = RemovedTypes[RemoverIndex].Remover;
 					}
 
-					FMassDebugger::DebugEvent<FMassMissingTraitMessage>(TraitData.Trait, TypeRequired, RemovedByTrait);
+					FMassDebugger::DebugEvent<FMassMissingTraitMessage>(TraitData.Trait, TypeRequired, RemovedByTrait, ValidationTargetFlags);
 				});
 			}
 		}
+	}
+
+	// already logged by the Add*SharedFragment call, which has the call-site context; here they fail the validation
+	for (const FConflictingSharedFragment& Conflict : ConflictingSharedFragments)
+	{
+		++ErrorCount;
+		IF_MESSAGES(
+			FMassDebugger::DebugEvent(FMassConflictingSharedFragmentMessage::StaticStruct()->GetFName()
+				, FConstStructView::Make(FMassConflictingSharedFragmentMessage{Conflict.OriginalTrait, Conflict.ConflictingTrait
+					, Conflict.Type, ValidationTargetFlags})
+				, EMassDebugMessageSeverity::Error);
+		);
 	}
 
 	for (const UMassEntityTraitBase* IgnoredTrait : IgnoredTraits)
@@ -333,9 +466,7 @@ bool FMassEntityTemplateBuildContext::ValidateBuildContext(const UWorld& World)
 
 	for (const UMassEntityTraitBase* Trait : OverriddenTraits)
 	{
-		IF_MESSAGES(
-			FMassDebugger::DebugEvent(UE::Mass::Debug::TraitOverridden, FConstStructView::Make(FMassGenericDebugEvent{Trait}));
-		);
+		UE::Mass::Spawner::Private::ReportOverriddenTrait(Trait);
 		++InfosCount;
 	}
 	
@@ -345,13 +476,13 @@ bool FMassEntityTemplateBuildContext::ValidateBuildContext(const UWorld& World)
 	// not worth it since we don't even have a use case for it right now.
 
 #if WITH_UNREAL_DEVELOPER_TOOLS && WITH_EDITOR
-	if (GEditor && (ErrorCount || WarningCount || InfosCount))
+	// a Validation build is one of several runs; FMassEntityConfig::ValidateEntityTemplate shows their aggregate
+	if (BuildPurpose != EMassTemplateBuildPurpose::Validation && (ErrorCount || WarningCount || InfosCount))
 	{
-		FMassEditorNotification Notification;
-		Notification.Message = FText::FormatOrdered(LOCTEXT("TraitResult", "Mass Entity Template validation:\n{0} errors and {1} warnings found. {2} notes."), ErrorCount, WarningCount, InfosCount);
-		Notification.Severity = ErrorCount ? EMessageSeverity::Error : EMessageSeverity::Warning;
-		Notification.bIncludeSeeOutputLogForDetails = true;
-		Notification.Show();
+		UE::Mass::Spawner::Private::ShowValidationNotification(
+			FText::FormatOrdered(LOCTEXT("TraitResult", "Mass Entity Template validation:\n{0} errors and {1} warnings found. {2} notes.")
+				, ErrorCount, WarningCount, InfosCount)
+			, ErrorCount > 0);
 	}
 #endif // WITH_UNREAL_DEVELOPER_TOOLS && WITH_EDITOR
 
@@ -360,5 +491,35 @@ bool FMassEntityTemplateBuildContext::ValidateBuildContext(const UWorld& World)
 	// only the Errors render the template invalid, Warnings just warn about stuff not being set up quite right, but we can recover.
 	return (ErrorCount == 0);
 }
+
+//----------------------------------------------------------------------//
+// UE::Mass::Spawner::Private
+//----------------------------------------------------------------------//
+namespace UE::Mass::Spawner::Private
+{
+	void ReportOverriddenTrait(const TNotNull<const UMassEntityTraitBase*> Trait)
+	{
+#if WITH_UNREAL_DEVELOPER_TOOLS && WITH_EDITOR && WITH_EDITORONLY_DATA && WITH_MASSENTITY_DEBUG
+		if (GEditor)
+		{
+			FMassDebugger::DebugEvent(UE::Mass::Debug::TraitOverridden, FConstStructView::Make(FMassGenericDebugEvent{Trait}));
+		}
+#endif // WITH_UNREAL_DEVELOPER_TOOLS && WITH_EDITOR && WITH_EDITORONLY_DATA && WITH_MASSENTITY_DEBUG
+	}
+
+#if WITH_UNREAL_DEVELOPER_TOOLS && WITH_EDITOR
+	void ShowValidationNotification(const FText& Message, const bool bHasErrors)
+	{
+		if (GEditor)
+		{
+			FMassEditorNotification Notification;
+			Notification.Message = Message;
+			Notification.Severity = bHasErrors ? EMessageSeverity::Error : EMessageSeverity::Warning;
+			Notification.bIncludeSeeOutputLogForDetails = true;
+			Notification.Show();
+		}
+	}
+#endif // WITH_UNREAL_DEVELOPER_TOOLS && WITH_EDITOR
+} // namespace UE::Mass::Spawner::Private
 
 #undef LOCTEXT_NAMESPACE 

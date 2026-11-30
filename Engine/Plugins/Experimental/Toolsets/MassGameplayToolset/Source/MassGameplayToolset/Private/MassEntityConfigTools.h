@@ -134,16 +134,22 @@ public:
 	static void SetParentConfig(UObject* Config, UMassEntityConfigAsset* Parent = nullptr);
 
 	/**
-	 * Builds the entity template in the editor world and reports validation problems - a cheap
-	 * pre-PIE check on the config's trait composition. Each entry names the trait and the issue,
-	 * captured from the Mass debugger event channel (the same source the entity-config editor's
-	 * message log uses):
+	 * Builds the entity template in the editor world once per execution target selected in Mass Gameplay
+	 * settings (Project Settings > Mass) and reports validation problems - a cheap pre-PIE check on the
+	 * config's trait composition. Each entry starts with the targets it appeared for, "[Standalone, Client] ",
+	 * then names the trait and the issue, captured from the Mass debugger event channel (the same source
+	 * the entity-config editor's message log uses):
 	 *   - "<Trait>: missing required element <Type> - provided by: <traits>" (with the traits that
 	 *     could supply it, when known),
 	 *   - "<Trait>: trait-specific validation failed" (e.g. a visualization trait with no mesh),
-	 *   - "<Trait>: element <Type> already added by <OtherTrait>" (a non-fatal duplicate warning).
+	 *   - "<Trait>: shared fragment <Type> already added by <OtherTrait> with a different value"
+	 *     (two traits configure one parameter type differently in one build, e.g. a server-only and a
+	 *     client-only instance on a listen server; the first value is kept),
+	 *   - "<Trait>: element <Type> already added by <OtherTrait>" (a non-fatal duplicate note; a warning
+	 *     only with the mass.template.DuplicateElementsAsWarnings CVar on).
+	 * With no target selected the entries carry no prefix.
 	 *
-	 * An empty result means nothing was flagged. Note that duplicate-element entries are warnings,
+	 * An empty result means nothing was flagged. Note that duplicate-element entries are notes,
 	 * not hard failures, so a non-empty result does not always mean the template fails to build.
 	 * Play-In-Editor remains the way to confirm the config behaves as intended.
 	 *
@@ -167,13 +173,19 @@ public:
 	static UMassEntityTraitBase* OverrideTrait(UObject* Config, TSubclassOf<UMassEntityTraitBase> TraitClass);
 
 	/**
-	 * Builds the entity template in the editor world and returns every message the Validate Entity
-	 * Config button reports, with its severity: missing required elements, failed trait-specific
-	 * validation, duplicate elements, ignored and overridden traits, errors and warnings the trait
-	 * builds log, and the success message when nothing is wrong.
+	 * Builds the entity template in the editor world once per execution target selected in Mass Gameplay
+	 * settings, as ValidateConfig does, and returns every message the Validate Entity Config button reports,
+	 * with its severity: missing required elements, failed trait-specific validation, shared fragments two
+	 * traits give different values, duplicate elements, ignored and overridden traits, errors and warnings
+	 * the trait builds log, and the success message when nothing is wrong.
+	 * A message reported several times identically (same severity, text and trait) is returned once,
+	 * its text prefixed with the targets whose builds reported it as ValidateConfig prefixes it, e.g. "[Standalone, Client] ".
+	 * A logged line is attributed to the target whose build logged it. Messages about the config rather than
+	 * a target (overridden traits), and every message of the unfiltered run made when no target is selected,
+	 * carry no prefix.
 	 *
 	 * @param Config The Mass entity config asset or Mass agent component to validate.
-	 * @return The validation messages, in the order they were reported.
+	 * @return The validation messages, in the order they were first reported, the success message last.
 	 */
 	UFUNCTION(meta = (AICallable), Category = "MassEntityConfig")
 	static TArray<FMassConfigValidationMessage> GetConfigValidationMessages(UObject* Config);

@@ -78,6 +78,16 @@ struct FMassEntityConfig
 	/** Validates if the entity template is well built */
 	MASSSPAWNER_API bool ValidateEntityTemplate(const UWorld& World);
 
+	/**
+	 * Validates if the entity template is well built, building it once per validation target UMassGameplaySettings selects,
+	 * or once unfiltered when none is selected.
+	 * @param World The world the template is built for.
+	 * @param OnTargetBuildStarting Called right before each target's build with that target's flags,
+	 * or with EProcessorExecutionFlags::None before the unfiltered build.
+	 * @return Whether every build succeeded.
+	 */
+	MASSSPAWNER_API bool ValidateEntityTemplate(const UWorld& World, TFunctionRef<void(EProcessorExecutionFlags TargetFlags)> OnTargetBuildStarting);
+
 	void SetOwner(UObject& InOwner) { ConfigOwner = &InOwner; }
 
 	bool IsEmpty() const { return Parent == nullptr && Traits.Num() == 0; }
@@ -125,7 +135,10 @@ private:
 	FGuid ConfigGuid;
 
 private:
-	MASSSPAWNER_API void GetCombinedTraitsInternal(TArray<UMassEntityTraitBase*>& OutTraits, TArray<const UObject*>& Visited, FMassEntityTemplateBuildContext* BuildContext) const;
+	/** GetCombinedTraits with this config's overridden traits returned rather than registered on a build context. */
+	void GetCombinedTraitsAndOverrides(TArray<UMassEntityTraitBase*>& OutTraits, TArray<UMassEntityTraitBase*>& OutOverriddenTraits) const;
+	MASSSPAWNER_API void GetCombinedTraitsInternal(TArray<UMassEntityTraitBase*>& OutTraits, TArray<const UObject*>& Visited
+		, TArray<UMassEntityTraitBase*>* OutOverriddenTraits) const;
 	MASSSPAWNER_API const FMassEntityTemplate* GetEntityTemplateInternal(const UWorld& World, FMassEntityTemplateID& TemplateIDOut) const;
 };
 

@@ -3,11 +3,16 @@
 #include "MassEntityConfigToolsTest.h"
 
 #include "Editor.h"
+#include "Mass/EntityManager.h"
 #include "MassAgentComponent.h"
 #include "MassAssortedFragmentsTrait.h"
+#include "MassCommonFragments.h"
 #include "MassEntityConfigAsset.h"
 #include "MassEntityConfigTools.h"
+#include "MassEntityTemplateRegistry.h"
 #include "MassEntityTraitBase.h"
+#include "MassGameplaySettings.h"
+#include "MassWorldUtils.h"
 #include "Misc/AutomationTest.h"
 #include "StructUtils/InstancedStruct.h"
 #include "Templates/UniquePtr.h"
@@ -20,14 +25,82 @@ DEFINE_LOG_CATEGORY_STATIC(LogMassConfigToolsTest, Log, All);
 
 void UMassConfigToolsTestTraitLogsError::BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const
 {
-	// The trait repository also builds every trait class, outside any config, to find what provides a missing element
-	if (GetTypedOuter<UMassEntityConfigAsset>())
-	{
-		UE_LOGF(LogMassConfigToolsTest, Error, "MassConfigToolsTestTraitLogsError: test build error");
-	}
+	UE_LOGF(LogMassConfigToolsTest, Error, "MassConfigToolsTestTraitLogsError: test build error");
+}
+
+void UMassConfigToolsTestParamTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const
+{
+	FMassConfigToolsTestParams Params;
+	Params.Value = Value;
+	FMassEntityManager& EntityManager = UE::Mass::Utils::GetEntityManagerChecked(World);
+	BuildContext.AddConstSharedFragment(EntityManager.GetOrCreateConstSharedFragment(Params));
+}
+
+void UMassConfigToolsTestTransformTraitA::BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const
+{
+	BuildContext.AddFragment<FTransformFragment>();
+}
+
+void UMassConfigToolsTestTransformTraitB::BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const
+{
+	BuildContext.AddFragment<FTransformFragment>();
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
+
+namespace UE::Mass::Toolset::Private
+{
+	/** Saves the four entity config validation targets of UMassGameplaySettings and restores them when it goes out of scope. */
+	struct FScopedValidationTargets
+	{
+		FScopedValidationTargets()
+			: Settings(*GetMutableDefault<UMassGameplaySettings>())
+			, bStandalone(Settings.bValidateStandalone)
+			, bDedicatedServer(Settings.bValidateDedicatedServer)
+			, bClient(Settings.bValidateClient)
+			, bListenServer(Settings.bValidateListenServer)
+		{
+		}
+
+		~FScopedValidationTargets()
+		{
+			Set(bStandalone, bDedicatedServer, bClient, bListenServer);
+		}
+
+		/** Standalone, dedicated server and client: the shipped defaults. */
+		void SetDefaults()
+		{
+			Set(/*bInStandalone=*/true, /*bInDedicatedServer=*/true, /*bInClient=*/true, /*bInListenServer=*/false);
+		}
+
+		/** The defaults plus the listen server. */
+		void SetDefaultsAndListenServer()
+		{
+			Set(/*bInStandalone=*/true, /*bInDedicatedServer=*/true, /*bInClient=*/true, /*bInListenServer=*/true);
+		}
+
+		/** No target: the single unfiltered run. */
+		void SetNone()
+		{
+			Set(/*bInStandalone=*/false, /*bInDedicatedServer=*/false, /*bInClient=*/false, /*bInListenServer=*/false);
+		}
+
+	private:
+		void Set(const bool bInStandalone, const bool bInDedicatedServer, const bool bInClient, const bool bInListenServer)
+		{
+			Settings.bValidateStandalone = bInStandalone;
+			Settings.bValidateDedicatedServer = bInDedicatedServer;
+			Settings.bValidateClient = bInClient;
+			Settings.bValidateListenServer = bInListenServer;
+		}
+
+		UMassGameplaySettings& Settings;
+		const bool bStandalone;
+		const bool bDedicatedServer;
+		const bool bClient;
+		const bool bListenServer;
+	};
+}
 
 BEGIN_DEFINE_SPEC(FMassEntityConfigToolsSpec, "AIAssistant.Toolsets.MassGameplayToolset",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -439,15 +512,107 @@ void FMassEntityConfigToolsSpec::Define()
 	{
 		It(TEXT("Returns no problems for a buildable config"), [this]()
 		{
-			if (!GEditor || GEditor->GetEditorWorldContext().World() == nullptr)
+			UWorld* const EditorWorld = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+			if (!TestNotNull(TEXT("editor world to build the template in"), EditorWorld))
 			{
-				AddInfo(TEXT("Skipped: no editor world available to build the template in."));
 				return;
 			}
 			UMassEntityConfigAsset* Config = MakeConfig({ UMassConfigToolsTestTraitA::StaticClass() });
 			TestEqual(TEXT("no validation problems"),
 				UMassEntityConfigTools::ValidateConfig(Config).Num(), 0);
 		});
+
+#if WITH_MASSENTITY_DEBUG && WITH_EDITORONLY_DATA
+		It(TEXT("Reports a problem common to several targets once, with every target in its prefix"), [this]()
+		{
+			UWorld* const EditorWorld = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+			if (!TestNotNull(TEXT("editor world to build the template in"), EditorWorld))
+			{
+				return;
+			}
+			UMassEntityConfigAsset* Config = MakeConfig({ UMassConfigToolsTestTransformTraitA::StaticClass()
+				, UMassConfigToolsTestTransformTraitB::StaticClass() });
+
+			UE::Mass::Toolset::Private::FScopedValidationTargets Targets;
+
+			// the duplicate element is returned as a problem; no error or warning is logged while mass.template.DuplicateElementsAsWarnings is off
+			Targets.SetDefaults();
+			const TArray<FString> Problems = UMassEntityConfigTools::ValidateConfig(Config);
+			TestEqual(TEXT("one entry for the three targets"), Problems.Num(), 1);
+			if (Problems.Num() == 1)
+			{
+				TestTrue(TEXT("the entry lists every target"), Problems[0].StartsWith(TEXT("[Standalone, Dedicated Server, Client] ")));
+				TestTrue(TEXT("the entry names the duplicate element"), Problems[0].Contains(TEXT("element TransformFragment already added by")));
+			}
+		});
+
+		It(TEXT("Reports an unfiltered run's problems without a target prefix"), [this]()
+		{
+			UWorld* const EditorWorld = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+			if (!TestNotNull(TEXT("editor world to build the template in"), EditorWorld))
+			{
+				return;
+			}
+			UMassEntityConfigAsset* Config = MakeConfig({ UMassConfigToolsTestTransformTraitA::StaticClass()
+				, UMassConfigToolsTestTransformTraitB::StaticClass() });
+
+			// no target selected: one unfiltered run; the only logged error or warning is the no-target one
+			UE::Mass::Toolset::Private::FScopedValidationTargets Targets;
+			Targets.SetNone();
+			AddExpectedError(TEXT("no entity config validation target is selected"), EAutomationExpectedErrorFlags::Contains, 1);
+			const TArray<FString> Problems = UMassEntityConfigTools::ValidateConfig(Config);
+			TestEqual(TEXT("one entry for the unfiltered run"), Problems.Num(), 1);
+			if (Problems.Num() == 1)
+			{
+				TestFalse(TEXT("the entry carries no target prefix"), Problems[0].StartsWith(TEXT("[")));
+			}
+		});
+
+		It(TEXT("Names the listen-server target on a const shared fragment conflict"), [this]()
+		{
+			UWorld* const EditorWorld = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+			if (!TestNotNull(TEXT("editor world to build the template in"), EditorWorld))
+			{
+				return;
+			}
+
+			// a server-only and a client-only instance with different values only meet on a listen server
+			UMassEntityConfigAsset* Config = MakeConfig({});
+			UMassConfigToolsTestParamTrait* ServerTrait
+				= Cast<UMassConfigToolsTestParamTrait>(Config->AddTrait(UMassConfigToolsTestParamTrait::StaticClass()));
+			ServerTrait->ValidTargetConfig = EProcessorExecutionFlags::Server;
+			ServerTrait->Value = 300.f;
+			UMassConfigToolsTestParamTrait* ClientTrait = NewObject<UMassConfigToolsTestParamTrait>(Config);
+			ClientTrait->ValidTargetConfig = EProcessorExecutionFlags::Client;
+			ClientTrait->Value = 150.f;
+			Config->GetMutableConfig().AddTrait(*ClientTrait);
+
+			UE::Mass::Toolset::Private::FScopedValidationTargets Targets;
+
+			Targets.SetDefaults();
+			TestEqual(TEXT("no problems without the listen-server target")
+				, UMassEntityConfigTools::ValidateConfig(Config).Num(), 0);
+
+			Targets.SetDefaultsAndListenServer();
+			// the conflict is reported as the LogMass error, the editor message-log entry and the editor notification
+			AddExpectedError(TEXT("with a different value"), EAutomationExpectedErrorFlags::Contains, 1);
+			AddExpectedError(TEXT("with a value different from the one already added by"), EAutomationExpectedErrorFlags::Contains, 1);
+			AddExpectedError(TEXT("Mass Entity Template validation"), EAutomationExpectedErrorFlags::Contains, 1);
+			const TArray<FString> Problems = UMassEntityConfigTools::ValidateConfig(Config);
+			// the duplicate-element note for the shared type plus the conflict
+			TestEqual(TEXT("two problems on the listen-server target"), Problems.Num(), 2);
+			const FString* Conflict = Problems.FindByPredicate([](const FString& Problem)
+				{
+					return Problem.Contains(TEXT("with a different value"));
+				});
+			TestNotNull(TEXT("the conflict is among the problems"), Conflict);
+			if (Conflict)
+			{
+				TestTrue(TEXT("problem names the listen-server target"), Conflict->StartsWith(TEXT("[Listen Server] ")));
+				TestTrue(TEXT("problem names the conflicting type"), Conflict->Contains(TEXT("MassConfigToolsTestParams")));
+			}
+		});
+#endif // WITH_MASSENTITY_DEBUG && WITH_EDITORONLY_DATA
 
 		It(TEXT("Null config raises"), [this]()
 		{
@@ -661,14 +826,19 @@ void FMassEntityConfigToolsSpec::Define()
 				->ContainerPtrToValuePtr<TArray<FInstancedStruct>>(Trait)->Emplace_GetRef().InitializeAs(TBaseStructure<FVector>::Get());
 			Config->GetMutableConfig().AddTrait(*Trait);
 			bLogErrorsAllowed = true;
+			UE::Mass::Toolset::Private::FScopedValidationTargets Targets;
+			Targets.SetDefaults();
 
 			const TArray<FMassConfigValidationMessage> Messages = UMassEntityConfigTools::GetConfigValidationMessages(Config);
-			TestTrue(TEXT("logged build error reported"),
-				HasMessage(Messages, EMassConfigValidationSeverity::Error, TEXT("is not a child of FMassFragment")));
-			TestEqual(TEXT("no other error"), Messages.FilterByPredicate([](const FMassConfigValidationMessage& Message)
+			const TArray<FMassConfigValidationMessage> Errors = Messages.FilterByPredicate([](const FMassConfigValidationMessage& Message)
 			{
 				return Message.Severity == EMassConfigValidationSeverity::Error;
-			}).Num(), 1);
+			});
+			if (TestEqual(TEXT("one error for the three targets"), Errors.Num(), 1))
+			{
+				TestTrue(TEXT("the error lists every target"), Errors[0].Message.StartsWith(TEXT("[Standalone, Dedicated Server, Client] ")));
+				TestTrue(TEXT("logged build error reported"), Errors[0].Message.Contains(TEXT("is not a child of FMassFragment")));
+			}
 			TestFalse(TEXT("no success message next to the error"), HasMessage(Messages, EMassConfigValidationSeverity::Info, TEXT("no errors detected")));
 		});
 
@@ -708,14 +878,90 @@ void FMassEntityConfigToolsSpec::Define()
 			}
 			UMassEntityConfigAsset* Config = MakeConfig({ UMassConfigToolsTestTraitLogsError::StaticClass() });
 			bLogErrorsAllowed = true;
+			UE::Mass::Toolset::Private::FScopedValidationTargets Targets;
+			Targets.SetDefaults();
 
 			const TArray<FMassConfigValidationMessage> Messages = UMassEntityConfigTools::GetConfigValidationMessages(Config);
-			TestTrue(TEXT("logged error reported"), HasMessage(Messages, EMassConfigValidationSeverity::Error, TEXT("test build error")));
-			TestEqual(TEXT("no other error"), Messages.FilterByPredicate([](const FMassConfigValidationMessage& Message)
+			const TArray<FMassConfigValidationMessage> Errors = Messages.FilterByPredicate([](const FMassConfigValidationMessage& Message)
 			{
 				return Message.Severity == EMassConfigValidationSeverity::Error;
-			}).Num(), 1);
+			});
+			if (TestEqual(TEXT("one error for the three targets"), Errors.Num(), 1))
+			{
+				TestEqual(TEXT("the error lists every target"), Errors[0].Message,
+					FString(TEXT("[Standalone, Dedicated Server, Client] MassConfigToolsTestTraitLogsError: test build error")));
+			}
 		});
+
+		It(TEXT("Names only the target whose build logged an error"), [this]()
+		{
+			if (!HasEditorWorld())
+			{
+				AddInfo(TEXT("Skipped: no editor world available to build the template in."));
+				return;
+			}
+			// built, and so logging, only for the dedicated server, between the standalone and client builds
+			UMassEntityConfigAsset* Config = MakeConfig({});
+			AddOwnTrait(*Config, UMassConfigToolsTestTraitLogsError::StaticClass(), EProcessorExecutionFlags::Server);
+			bLogErrorsAllowed = true;
+			UE::Mass::Toolset::Private::FScopedValidationTargets Targets;
+			Targets.SetDefaults();
+
+			const TArray<FMassConfigValidationMessage> Messages = UMassEntityConfigTools::GetConfigValidationMessages(Config);
+			const TArray<FMassConfigValidationMessage> Errors = Messages.FilterByPredicate([](const FMassConfigValidationMessage& Message)
+			{
+				return Message.Severity == EMassConfigValidationSeverity::Error;
+			});
+			if (TestEqual(TEXT("one error"), Errors.Num(), 1))
+			{
+				TestEqual(TEXT("the error names the dedicated server only"), Errors[0].Message,
+					FString(TEXT("[Dedicated Server] MassConfigToolsTestTraitLogsError: test build error")));
+			}
+			TestFalse(TEXT("no success message next to the error"),
+				HasMessage(Messages, EMassConfigValidationSeverity::Info, TEXT("no errors detected")));
+		});
+
+#if WITH_MASSENTITY_DEBUG && WITH_EDITORONLY_DATA
+		It(TEXT("Reports a shared fragment conflict once, as an error naming the listen-server target"), [this]()
+		{
+			if (!HasEditorWorld())
+			{
+				AddInfo(TEXT("Skipped: no editor world available to build the template in."));
+				return;
+			}
+			// a server-only and a client-only instance with different values only meet on a listen server
+			UMassEntityConfigAsset* Config = MakeConfig({});
+			UMassConfigToolsTestParamTrait* ServerTrait = Cast<UMassConfigToolsTestParamTrait>(
+				AddOwnTrait(*Config, UMassConfigToolsTestParamTrait::StaticClass(), EProcessorExecutionFlags::Server));
+			ServerTrait->Value = 300.f;
+			UMassConfigToolsTestParamTrait* ClientTrait = Cast<UMassConfigToolsTestParamTrait>(
+				AddOwnTrait(*Config, UMassConfigToolsTestParamTrait::StaticClass(), EProcessorExecutionFlags::Client));
+			ClientTrait->Value = 150.f;
+			UE::Mass::Toolset::Private::FScopedValidationTargets Targets;
+			Targets.SetDefaultsAndListenServer();
+			// the conflict is reported as the LogMass error, the editor message-log entry and the editor notification
+			AddExpectedError(TEXT("with a different value"), EAutomationExpectedErrorFlags::Contains, 1);
+			AddExpectedError(TEXT("with a value different from the one already added by"), EAutomationExpectedErrorFlags::Contains, 1);
+			AddExpectedError(TEXT("Mass Entity Template validation"), EAutomationExpectedErrorFlags::Contains, 1);
+
+			const TArray<FMassConfigValidationMessage> Messages = UMassEntityConfigTools::GetConfigValidationMessages(Config);
+			// the conflict is the only error; the expected LogMass line reaches the capture as Verbose and is dropped either way
+			const TArray<FMassConfigValidationMessage> Errors = Messages.FilterByPredicate([](const FMassConfigValidationMessage& Message)
+			{
+				return Message.Severity == EMassConfigValidationSeverity::Error;
+			});
+			if (TestEqual(TEXT("one error"), Errors.Num(), 1))
+			{
+				const FMassConfigValidationMessage& Conflict = Errors[0];
+				TestTrue(TEXT("the error names the listen-server target only"), Conflict.Message.StartsWith(TEXT("[Listen Server] ")));
+				TestTrue(TEXT("the error names the conflicting type"), Conflict.Message.Contains(TEXT("shared fragment MassConfigToolsTestParams")));
+				TestTrue(TEXT("the error names both traits"),
+					Conflict.Message.Contains(ServerTrait->GetName()) && Conflict.Message.Contains(ClientTrait->GetName()));
+				TestTrue(TEXT("the error is about one of the two traits"), Conflict.Trait == ServerTrait || Conflict.Trait == ClientTrait);
+			}
+			TestFalse(TEXT("no success message"), HasMessage(Messages, EMassConfigValidationSeverity::Info, TEXT("no errors detected")));
+		});
+#endif // WITH_MASSENTITY_DEBUG && WITH_EDITORONLY_DATA
 
 		It(TEXT("Null config raises"), [this]()
 		{
