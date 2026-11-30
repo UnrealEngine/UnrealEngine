@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "BoneIndices.h"
 #include "Containers/BitArray.h"
+#include "RHIUtilities.h"
 #include "SceneRenderingAllocator.h"
 #include "SkinningCacheDefinitions.h"
 #include "SkinningDefinitions.h"
@@ -127,6 +128,7 @@ namespace UE::SkinningCache
 		uint8 Use = 0;
 		bool bIsRequired = false;
 		bool bHasActiveSlotProvider = false;
+		bool bHasWPO = false;
 	};
 
 	/** What the scene knows about a primitive when it registers with the cache. */
@@ -144,12 +146,16 @@ namespace UE::SkinningCache
 		bool bIsBatched = false;
 		bool bIsRequired = false;
 		bool bHasActiveSlotProvider = false;
+		bool bUsesWorldPositionOffset = false;
 	};
 
-	/** The cache's view of a primitive. */
+	/** The cache's view of a primitive. bHasWPO only for single meshes ray traced from the cache. */
 	FPrimitiveDesc MakePrimitiveDesc(const FPrimitiveDescInputs& Inputs);
 
-	/** The registration replaces the removed primitive's mesh object, with the same render data, slot count and cache use. */
+	/** Whether a primitive's LODs bind their entries as vertex streams. */
+	bool HasVertexStreams(EMeshKind MeshKind, EUse Use, bool bHasWPO);
+
+	/** The registration replaces the removed primitive's mesh object, with the same render data, slot count, cache use and world position offsets. */
 	bool CanHandOff(const FHandOffKey& Removed, const FHandOffKey& Registered);
 
 	/**
@@ -225,7 +231,10 @@ namespace UE::SkinningCache
 		Built,
 	};
 
-	/** A slot's BLAS at LODIndex: built over the entry's block at EntryOffset, its current pose at VertexOffset. */
+	/**
+	 * A slot's BLAS at LODIndex: built over the entry's block at EntryOffset, its current pose at VertexOffset.
+	 * With world position offsets (bHasWPO), built from EvaluatedVertexBuffer instead and Built once its geometry exists.
+	 */
 	struct FRayTracingSlot
 	{
 		static constexpr uint32 NeverBuilt = MAX_uint32;
@@ -241,11 +250,14 @@ namespace UE::SkinningCache
 		}
 
 		TUniquePtr<FSkinnedRayTracingGeometry> Geometry;
+		TUniquePtr<FRWBuffer> EvaluatedVertexBuffer;
 		uint32 EntryOffset = 0;
 		uint32 VertexOffset = 0;
 		uint32 LastBuildVertexOffset = NeverBuilt;
+		uint32 SegmentsGeneration = 0;
 		int8 LODIndex = INDEX_NONE;
 		EBLASState State = EBLASState::Unbuilt;
+		bool bIsBuildRequired = false;
 	};
 
 	enum class EBLASAction : uint8
@@ -254,16 +266,33 @@ namespace UE::SkinningCache
 		Release,
 		Create,
 		Recreate,
+		/** Recreate, and build this frame regardless of the initial build cap. */
+		RecreateRequired,
+
 		Rebuild,
+	};
+
+	struct FBLASActionInputs
+	{
+		int32 RayTracedLOD = INDEX_NONE;
+		uint32 SegmentsGeneration = 0;
+
+		/** The slot's geometry was evicted, or re-created without a build. */
+		bool bHasLostBuild = false;
+
+		/** The BLAS is built from positions with material world position offsets, not from the entry. */
+		bool bHasWPO = false;
 	};
 
 	/**
 	 * Released when the slot is no longer ray traced from an entry, created for a ray traced entry without one, recreated when the
 	 * slot is ray traced at another LOD or its geometry lost its build, rebuilt when the entry moved to another block (hit shading would
 	 * read the freed block). A flipped current pose half keeps the BLAS: refits read it.
-	 * Entry is the slot's entry at RayTracedLOD, null when not ray traced.
+	 * With world position offsets (bHasWPO) the BLAS doesn't read the entry, so entry moves and lost builds keep it.
+	 * A geometry of an older SegmentsGeneration is recreated, with a required build when the slot had a skinned BLAS.
+	 * Entry is the slot's entry at Inputs.RayTracedLOD, null when not ray traced.
 	 */
-	inline EBLASAction SelectBLASAction(const FRayTracingSlot& Slot, int32 RayTracedLOD, const FSlotEntries::FEntry* Entry, bool bHasLostBuild)
+	inline EBLASAction SelectBLASAction(const FRayTracingSlot& Slot, const FSlotEntries::FEntry* Entry, const FBLASActionInputs& Inputs)
 	{
 		const bool bIsRayTraced = Entry && Entry->IsAllocated();
 		const bool bHasGeometry = Slot.Geometry.IsValid();
@@ -278,19 +307,26 @@ namespace UE::SkinningCache
 			return EBLASAction::Create;
 		}
 
-		if (bHasLostBuild || (Slot.LODIndex != RayTracedLOD))
+		const bool bReadsEntry = !Inputs.bHasWPO;
+		if ((Inputs.bHasLostBuild && bReadsEntry) || (Slot.LODIndex != Inputs.RayTracedLOD))
 		{
 			return EBLASAction::Recreate;
 		}
 
+		if (Slot.SegmentsGeneration != Inputs.SegmentsGeneration)
+		{
+			const bool bKeepsSkinnedBLAS = Slot.IsRayTraceable() || Slot.HasBuild() || Slot.bIsBuildRequired;
+			return bKeepsSkinnedBLAS ? EBLASAction::RecreateRequired : EBLASAction::Recreate;
+		}
+
 		const bool bHasEntryMoved = (Slot.EntryOffset != Entry->Block.Offset);
-		return bHasEntryMoved ? EBLASAction::Rebuild : EBLASAction::Keep;
+		return (bHasEntryMoved && bReadsEntry) ? EBLASAction::Rebuild : EBLASAction::Keep;
 	}
 
 	/** Slots whose geometry was built keep a skinned BLAS: only geometries never built wait for the initial build cap. */
 	inline bool IsInitialBuildRequired(EBLASAction Action, const FRayTracingSlot& Slot)
 	{
-		return (Action == EBLASAction::Keep || Action == EBLASAction::Rebuild) && Slot.HasBuild();
+		return (Action == EBLASAction::RecreateRequired) || Slot.bIsBuildRequired || ((Action == EBLASAction::Keep || Action == EBLASAction::Rebuild) && Slot.HasBuild());
 	}
 }
 

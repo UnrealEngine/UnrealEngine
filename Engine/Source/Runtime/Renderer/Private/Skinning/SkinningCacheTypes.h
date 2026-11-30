@@ -55,6 +55,7 @@ namespace UE::SkinningCache
 
 		bool bIsRequired = false;
 		bool bHasActiveSlotProvider = false;
+		bool bHasWPO = false;
 	};
 
 	/** Identifies skinned vertices: the bone transform revision and the LOD whose removed bones were reconstructed in the transforms. */

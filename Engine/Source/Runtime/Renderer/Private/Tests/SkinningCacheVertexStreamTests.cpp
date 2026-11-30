@@ -582,8 +582,11 @@ bool FSkinningCacheVertexStreamUpdateTest::RunTest(const FString& Parameters)
 	RayTracingEntry.Block = { .Offset = EntryOffset, .Size = Layout::NumRayTracingPoseHalves * NumPoseBytes };
 	RayTracingEntry.NumPoseHalves = Layout::NumRayTracingPoseHalves;
 
+	FSlotEntries::FEntry PosedRayTracingEntry = RayTracingEntry;
+	PosedRayTracingEntry.bHasPose = true;
+
 	TArray<TOptional<FPoseOffsets>> UpdateOffsets;
-	ENQUEUE_RENDER_COMMAND(SkinningCacheVertexStreamUpdateTest)([&UpdateOffsets, &RasterEntry, &RayTracingEntry, NumPoseBytes](FRHICommandListImmediate& RHICmdList)
+	ENQUEUE_RENDER_COMMAND(SkinningCacheVertexStreamUpdateTest)([&UpdateOffsets, &RasterEntry, &RayTracingEntry, &PosedRayTracingEntry, NumPoseBytes](FRHICommandListImmediate& RHICmdList)
 	{
 		FSkinnedGeometryVertexFactory::FStreamSlots Slots;
 		Slots.Positions = FRHIStreamSourceSlot::Create(nullptr);
@@ -594,10 +597,14 @@ bool FSkinningCacheVertexStreamUpdateTest::RunTest(const FString& Parameters)
 		FVertexStreamBinder Binder;
 		Binder.AddLOD(RegisteredLODHandle, MoveTemp(Slots), bHasHighPrecisionTangents);
 
+		const bool bBindsCurrentPoseEntry = true;
+		const bool bKeepsStaticStreams = false;
 		TArray<FVertexStreamUpdate, SceneRenderingAllocator> Updates;
-		Binder.AddUpdate(RegisteredLODHandle, RasterEntry, NumPoseBytes, Updates);
-		Binder.AddUpdate(RegisteredLODHandle, RayTracingEntry, NumPoseBytes, Updates);
-		Binder.AddUpdate(UnregisteredLODHandle, RasterEntry, NumPoseBytes, Updates);
+		Binder.AddUpdate(RegisteredLODHandle, RasterEntry, NumPoseBytes, bKeepsStaticStreams, Updates);
+		Binder.AddUpdate(RegisteredLODHandle, RayTracingEntry, NumPoseBytes, bBindsCurrentPoseEntry, Updates);
+		Binder.AddUpdate(RegisteredLODHandle, PosedRayTracingEntry, NumPoseBytes, bBindsCurrentPoseEntry, Updates);
+		Binder.AddUpdate(RegisteredLODHandle, PosedRayTracingEntry, NumPoseBytes, bKeepsStaticStreams, Updates);
+		Binder.AddUpdate(UnregisteredLODHandle, RasterEntry, NumPoseBytes, bBindsCurrentPoseEntry, Updates);
 
 		for (const FVertexStreamUpdate& Update : Updates)
 		{
@@ -606,7 +613,7 @@ bool FSkinningCacheVertexStreamUpdateTest::RunTest(const FString& Parameters)
 	});
 	FlushRenderingCommands();
 
-	if (!TestEqual(TEXT("registered LODs get one update each"), UpdateOffsets.Num(), 2))
+	if (!TestEqual(TEXT("registered LODs get one update each"), UpdateOffsets.Num(), 4))
 	{
 		return true;
 	}
@@ -620,7 +627,20 @@ bool FSkinningCacheVertexStreamUpdateTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("previous positions"), UpdateOffsets[0]->PreviousPositions, Expected.PreviousPositions);
 	}
 
-	TestFalse(TEXT("an entry without a previous pose binds the static streams"), UpdateOffsets[1].IsSet());
+	TestFalse(TEXT("an entry without a pose binds the static streams"), UpdateOffsets[1].IsSet());
+
+	const FPoseOffsets ExpectedCurrentPose = GetPoseOffsets(EntryOffset, PosedRayTracingEntry.CurrentPoseHalf, NumPoseBytes, bHasHighPrecisionTangents);
+	TestTrue(TEXT("an entry holding only its current pose binds its offsets"), UpdateOffsets[2].IsSet());
+
+	if (UpdateOffsets[2].IsSet())
+	{
+		TestEqual(TEXT("current pose only: current positions"), UpdateOffsets[2]->Positions, ExpectedCurrentPose.Positions);
+		TestEqual(TEXT("current pose only: tangents"), UpdateOffsets[2]->Tangents, ExpectedCurrentPose.Tangents);
+		TestEqual(TEXT("current pose only: previous positions are the current positions"), UpdateOffsets[2]->PreviousPositions, ExpectedCurrentPose.Positions);
+	}
+
+	TestFalse(TEXT("an entry holding only its current pose of a LOD without world position offsets binds the static streams"), UpdateOffsets[3].IsSet());
+
 	return true;
 }
 
@@ -720,8 +740,9 @@ bool FSkinningCacheStreamBindingTest::RunTest(const FString& Parameters)
 				Entry.bWasSkinnedLastPlan = Decision.bWasSkinnedLastPlan;
 				Entry.bHasPose = true;
 
+				const bool bBindsCurrentPoseEntry = false;
 				TArray<FVertexStreamUpdate, SceneRenderingAllocator> Updates;
-				Binder.AddUpdate(LODHandle, Entry, NumPoseBytes, Updates);
+				Binder.AddUpdate(LODHandle, Entry, NumPoseBytes, bBindsCurrentPoseEntry, Updates);
 				check(Updates.Num() == 1);
 
 				const FStreamBinding Previous = Bound;

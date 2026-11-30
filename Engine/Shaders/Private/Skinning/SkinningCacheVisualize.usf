@@ -20,6 +20,13 @@ uint ClothFirstVertex;
 uint ClothMappingOffset;
 uint NumClothInfluences;
 
+Texture2D SceneDepthTexture;
+float2 OutputViewMin;
+float2 OutputToDepthScale;
+float2 DepthViewMin;
+uint bIsOverlay;
+uint bTestsSceneDepth;
+
 float3 UnpackColor(uint Color)
 {
 	return float3((Color >> 16) & 0xFF, (Color >> 8) & 0xFF, Color & 0xFF) / 255.0f;
@@ -115,5 +122,25 @@ void VisualizePS(
 	const float3 FaceNormal = cross(ddx(TranslatedWorldPosition), ddy(TranslatedWorldPosition));
 	const float LengthsSquared = dot(FaceNormal, FaceNormal) * dot(ToCamera, ToCamera);
 	const float Facing = LengthsSquared > 1e-20f ? abs(dot(FaceNormal, ToCamera)) * rsqrt(LengthsSquared) : 1.0f;
-	OutColor = float4(Color * (0.35f + 0.65f * saturate(Facing)), 1.0f);
+	float Opacity = 1.0f;
+
+	if (bTestsSceneDepth != 0u)
+	{
+		const float RelativeDepthPrecision = 1e-5f;
+		const float MaxDepthSampleDistance = 0.5f / min(OutputToDepthScale.x, OutputToDepthScale.y);
+		const int2 DepthPixel = int2(DepthViewMin + (SvPosition.xy - OutputViewMin) * OutputToDepthScale);
+		const float SceneDeviceZ = SceneDepthTexture.Load(int3(DepthPixel, 0)).r;
+		const float DepthTolerance = SceneDeviceZ * RelativeDepthPrecision + fwidth(SvPosition.z) * MaxDepthSampleDistance;
+		if (SvPosition.z < SceneDeviceZ - DepthTolerance)
+		{
+			discard;
+		}
+	}
+
+	if (bIsOverlay != 0u)
+	{
+		Opacity = 0.75f;
+	}
+
+	OutColor = float4(Color * (0.35f + 0.65f * saturate(Facing)), Opacity);
 }

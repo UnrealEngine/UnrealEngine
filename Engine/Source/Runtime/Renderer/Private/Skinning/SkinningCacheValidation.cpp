@@ -345,6 +345,12 @@ void FSkinningCache::ReadBackPoses(
 	for (FPoseReadbackRequest& Request : PoseReadbackRequests)
 	{
 		const FPoseReadbackSource Source = FindSource(Request.MeshObject);
+		if (Source.PrimitiveIndex == INDEX_NONE)
+		{
+			Request.OnReadback({ .RasterLODIndex = INDEX_NONE, .RayTracedLODIndex = INDEX_NONE });
+			continue;
+		}
+
 		FEntryLocation Location;
 
 		const int32 RasterLODIndex = Request.MeshObject->GetLOD();
@@ -354,7 +360,7 @@ void FSkinningCache::ReadBackPoses(
 		const int32 RayTracedLODIndex = INDEX_NONE;
 #endif
 
-		const UE::SkinningCache::FPrimitive* Primitive = (Source.PrimitiveIndex != INDEX_NONE) ? FindPrimitive(Source.PrimitiveIndex) : nullptr;
+		const UE::SkinningCache::FPrimitive* Primitive = FindPrimitive(Source.PrimitiveIndex);
 		const bool bIsRasterCacheLOD = (RasterLODIndex >= 0) && Primitive && Primitive->Raster.IsRasterCacheLOD(RasterLODIndex);
 		const bool bIsRasterCached = bIsRasterCacheLOD && Primitive->IsSkinnedForRaster() && (Primitive->Raster.CurrentMode == UE::SkinningCache::ERasterMode::Cache);
 

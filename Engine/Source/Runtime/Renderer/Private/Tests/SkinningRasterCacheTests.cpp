@@ -550,6 +550,14 @@ bool FSkinningCacheHandOffTest::RunTest(const FString& Parameters)
 	Registered.bHasActiveSlotProvider = false;
 	TestFalse(TEXT("Provider no longer reports active slots"), CanHandOff(Removed, Registered));
 
+	Registered = Removed;
+	Registered.bHasWPO = true;
+	TestFalse(TEXT("Now ray traced with world position offsets"), CanHandOff(Removed, Registered));
+
+	FHandOffKey RemovedWithWPO = Removed;
+	RemovedWithWPO.bHasWPO = true;
+	TestTrue(TEXT("Recreated render state with world position offsets"), CanHandOff(RemovedWithWPO, RemovedWithWPO));
+
 	return true;
 }
 
@@ -972,6 +980,26 @@ bool FSkinningPrimitiveDescTest::RunTest(const FString& Parameters)
 		const FPrimitiveDesc Desc = MakePrimitiveDesc(Inputs);
 		TestTrue(TEXT("Single not eligible: no use"), Desc.Use == EUse::None);
 		TestEqual(TEXT("Single not eligible: no slots"), Desc.NumSlots, 0u);
+	}
+
+	{
+		FPrimitiveDescInputs Inputs = Single;
+		Inputs.bUsesWorldPositionOffset = true;
+		TestTrue(TEXT("Single ray traced, material with world position offset: world position offsets"), MakePrimitiveDesc(Inputs).bHasWPO);
+
+		Inputs.Eligibility = ESkinningCacheEligibility::Raster;
+		TestFalse(TEXT("Single not ray traced, material with world position offset: no world position offsets"), MakePrimitiveDesc(Inputs).bHasWPO);
+		TestFalse(TEXT("Single ray traced, material without world position offset: no world position offsets"), MakePrimitiveDesc(Single).bHasWPO);
+	}
+
+	{
+		const bool bHasWPO = true;
+		const bool bHasNoWPO = false;
+		TestTrue(TEXT("Vertex streams: single raster"), HasVertexStreams(EMeshKind::Single, EUse::Raster, bHasNoWPO));
+		TestFalse(TEXT("Vertex streams: single ray traced without world position offsets"), HasVertexStreams(EMeshKind::Single, EUse::RayTracing, bHasNoWPO));
+		TestTrue(TEXT("Vertex streams: single ray traced with world position offsets"), HasVertexStreams(EMeshKind::Single, EUse::RayTracing, bHasWPO));
+		TestTrue(TEXT("Vertex streams: single raster and ray traced with world position offsets"), HasVertexStreams(EMeshKind::Single, EUse::Raster | EUse::RayTracing, bHasWPO));
+		TestFalse(TEXT("Vertex streams: instanced"), HasVertexStreams(EMeshKind::Instanced, EUse::Raster | EUse::RayTracing, bHasNoWPO));
 	}
 
 	{

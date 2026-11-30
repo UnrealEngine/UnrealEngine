@@ -57,15 +57,25 @@ namespace UE::SkinningCache
 	 */
 	TOptional<FStreamBinding> SelectStreamBinding(const FStreamBinding& Bound, const FVertexStreamUpdate& Update, FRHIBuffer* Storage);
 
-	/** The stream slots of single mesh raster LODs, on platforms whose draws read the storage as vertex streams. */
+	/**
+	 * The stream slots of single mesh raster LODs and LODs ray traced with world position offsets,
+	 * on platforms whose draws read the storage as vertex streams.
+	 */
 	class FVertexStreamBinder
 	{
 	public:
 		void AddLOD(int32 LODHandle, FSkinnedGeometryVertexFactory::FStreamSlots&& Slots, bool bHasHighPrecisionTangents);
 		void RemoveLOD(int32 LODHandle);
+#if !UE_BUILD_SHIPPING
+		bool HasLOD(int32 LODHandle) const;
+#endif
 
-		/** Appends the LOD's update: the entry's offsets, or the static streams without an entry holding a previous pose. No-op for unregistered LODs. */
-		void AddUpdate(int32 LODHandle, const FSlotEntries::FEntry& Entry, uint32 NumPoseBytes, TArray<FVertexStreamUpdate, SceneRenderingAllocator>& OutUpdates) const;
+		/**
+		 * Appends the LOD's update: the offsets of an entry holding a previous pose, else the static streams.
+		 * With bBindsCurrentPoseEntry, an entry holding only its current pose binds it as both poses.
+		 * No-op for unregistered LODs.
+		 */
+		void AddUpdate(int32 LODHandle, const FSlotEntries::FEntry& Entry, uint32 NumPoseBytes, bool bBindsCurrentPoseEntry, TArray<FVertexStreamUpdate, SceneRenderingAllocator>& OutUpdates) const;
 
 		/** LODs removed since the last call whose bindings UpdateVertexStreams() must release. */
 		TArray<int32> TakeRemovedLODs();

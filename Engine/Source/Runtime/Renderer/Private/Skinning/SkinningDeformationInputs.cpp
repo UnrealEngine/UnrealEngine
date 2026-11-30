@@ -1077,14 +1077,15 @@ UE::DeformationInputs::FMorphDeltaOffsets FSkinningDeformationInputs::FindMorphD
 	return {};
 }
 
-uint32 FSkinningDeformationInputs::AppendClothSections(int32 PrimitiveIndex, int32 LODIndex, TArray<UE::HLSL::FClothSectionHeader, SceneRenderingAllocator>& OutSections) const
+UE::DeformationInputs::FClothSections FSkinningDeformationInputs::AppendClothSections(int32 PrimitiveIndex, int32 LODIndex, TArray<UE::HLSL::FClothSectionHeader, SceneRenderingAllocator>& OutSections) const
 {
 	using namespace UE::DeformationInputs;
 
+	FClothSections ClothSections;
 	const FPrimitive* Primitive = Primitives.IsValidIndex(PrimitiveIndex) ? Primitives[PrimitiveIndex].Get() : nullptr;
 	if (!Primitive || !UE::SkeletalRender::Settings::IsClothEnabled(ShaderPlatform) || !Primitive->RenderData->LODRenderData.IsValidIndex(LODIndex))
 	{
-		return 0;
+		return ClothSections;
 	}
 
 	const FSkeletalMeshLODRenderData& LODData = Primitive->RenderData->LODRenderData[LODIndex];
@@ -1132,11 +1133,14 @@ uint32 FSkinningDeformationInputs::AppendClothSections(int32 PrimitiveIndex, int
 		Header.PreviousPoseOffset = GetPreviousByteOffset(*Pose) / BytesPerFloat2;
 		Header.NumInfluences = uint32(Section.ClothMappingDataLODs[0].Num()) / Section.NumVertices;
 		Header.bHasPose = 1;
+		ClothSections.bHasPoses = true;
 	}
 
 	const uint32 NumSections = uint32(OutSections.Num()) - FirstSection;
 	check(NumSections <= SKINNING_CACHE_MAX_CLOTH_SECTIONS_PER_ENTRY && FirstSection < (1u << (32 - SKINNING_CACHE_CLOTH_SECTION_COUNT_BITS)));
-	return NumSections > 0 ? UE::HLSL::PackSkinningCacheClothSections(FirstSection, NumSections) : 0;
+	ClothSections.Packed = NumSections > 0 ? UE::HLSL::PackSkinningCacheClothSections(FirstSection, NumSections) : 0;
+	check(!ClothSections.bHasPoses || ClothSections.HasSections());
+	return ClothSections;
 }
 
 bool FSkinningDeformationInputs::AddPasses(FRDGBuilder& GraphBuilder)

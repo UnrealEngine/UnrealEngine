@@ -260,6 +260,106 @@ bool FSkinningDeformationInputsBlendMorphTargetDeltasTest::RunTest(const FString
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningDeformationInputsVertexDeformationsTableTest,
+	"System.Renderer.SkinningDeformationInputs.VertexDeformationsTable",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FSkinningDeformationInputsVertexDeformationsTableTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::DeformationInputs;
+
+	struct FTestCase
+	{
+		const TCHAR* Name;
+		FMorphDeltaOffsets MorphDeltas;
+		FClothSections ClothSections;
+		EVertexDeformation ExpectedDeformations;
+	};
+
+	constexpr EVertexDeformation None = EVertexDeformation::None;
+	constexpr EVertexDeformation Morphs = EVertexDeformation::Morphs;
+	constexpr EVertexDeformation ClothPoses = EVertexDeformation::ClothPoses;
+
+	const FMorphDeltaOffsets NoMorphDeltas;
+	const FMorphDeltaOffsets MorphDeltas = { .Current = 64, .Previous = 0 };
+	const uint32 OneSection = UE::HLSL::PackSkinningCacheClothSections(0, 1);
+
+	const FTestCase TestCases[] =
+	{
+		{ TEXT("No inputs"),                                      NoMorphDeltas, { },                                          None                },
+		{ TEXT("Cloth sections without a pose"),                  NoMorphDeltas, { .Packed = OneSection, .bHasPoses = false }, None                },
+		{ TEXT("Cloth sections with a pose"),                     NoMorphDeltas, { .Packed = OneSection, .bHasPoses = true },  ClothPoses          },
+		{ TEXT("Morph deltas"),                                   MorphDeltas,   { },                                          Morphs              },
+		{ TEXT("Morph deltas and cloth sections without a pose"), MorphDeltas,   { .Packed = OneSection, .bHasPoses = false }, Morphs              },
+		{ TEXT("Morph deltas and cloth sections with a pose"),    MorphDeltas,   { .Packed = OneSection, .bHasPoses = true },  Morphs | ClothPoses },
+	};
+
+	for (const FTestCase& TestCase : TestCases)
+	{
+		TestEqual(*FString::Printf(TEXT("%s: deformations"), TestCase.Name), int32(GetVertexDeformations(TestCase.MorphDeltas, TestCase.ClothSections)), int32(TestCase.ExpectedDeformations));
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningDeformationInputsStartsDeformationTableTest,
+	"System.Renderer.SkinningDeformationInputs.StartsDeformationTable",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FSkinningDeformationInputsStartsDeformationTableTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::DeformationInputs;
+
+	constexpr EVertexDeformation None = EVertexDeformation::None;
+	constexpr EVertexDeformation Morphs = EVertexDeformation::Morphs;
+	constexpr EVertexDeformation ClothPoses = EVertexDeformation::ClothPoses;
+	constexpr EVertexDeformation Both = Morphs | ClothPoses;
+
+	struct FStep
+	{
+		EVertexDeformation Deformations;
+		bool bExpectedStart;
+	};
+
+	const FStep MorphsThenCloth[]       = { { Morphs, true },     { Morphs, false }, { Both, true },  { Both, false } };
+	const FStep ClothThenMorphs[]       = { { ClothPoses, true }, { Both, true },    { Both, false } };
+	const FStep BothAtOnce[]            = { { Both, true },       { Both, false } };
+	const FStep ClothStopsAndResumes[]  = { { Both, true },       { Morphs, false }, { Both, true } };
+	const FStep MorphsStopAndResume[]   = { { Morphs, true },     { None, false },   { Morphs, true } };
+	const FStep ClothSwappedForMorphs[] = { { ClothPoses, true }, { Morphs, true } };
+	const FStep NoDeformations[]        = { { None, false },      { None, false } };
+
+	struct FTestCase
+	{
+		const TCHAR* Name;
+		TConstArrayView<FStep> Steps;
+	};
+
+	const FTestCase TestCases[] =
+	{
+		{ TEXT("Morphs, then cloth poses"),           MakeArrayView(MorphsThenCloth) },
+		{ TEXT("Cloth poses, then morphs"),           MakeArrayView(ClothThenMorphs) },
+		{ TEXT("Both at once"),                       MakeArrayView(BothAtOnce) },
+		{ TEXT("Cloth stops and resumes, morphed"),   MakeArrayView(ClothStopsAndResumes) },
+		{ TEXT("Morphs stop and resume"),             MakeArrayView(MorphsStopAndResume) },
+		{ TEXT("Cloth poses swapped for morphs"),     MakeArrayView(ClothSwappedForMorphs) },
+		{ TEXT("No deformations"),                    MakeArrayView(NoDeformations) },
+	};
+
+	for (const FTestCase& TestCase : TestCases)
+	{
+		EVertexDeformation Previous = None;
+		for (int32 StepIndex = 0; StepIndex < TestCase.Steps.Num(); ++StepIndex)
+		{
+			const FStep& Step = TestCase.Steps[StepIndex];
+			TestEqual(*FString::Printf(TEXT("%s, step %d: starts a deformation"), TestCase.Name, StepIndex), StartsDeformation(Previous, Step.Deformations), Step.bExpectedStart);
+			Previous = Step.Deformations;
+		}
+	}
+
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningDeformationInputsDeferredUploadTest,
 	"System.Renderer.SkinningDeformationInputs.DeferredUpload",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)

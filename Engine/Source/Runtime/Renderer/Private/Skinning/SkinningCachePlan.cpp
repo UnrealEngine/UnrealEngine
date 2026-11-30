@@ -797,17 +797,19 @@ void FSkinningCache::Plan(
 					return GatheredBoneTransformOffset.GetValue();
 				};
 
+				UE::DeformationInputs::EVertexDeformation VertexDeformations = UE::DeformationInputs::EVertexDeformation::None;
 				if (Packet.DeformationInputs)
 				{
 					const UE::DeformationInputs::FMorphDeltaOffsets MorphDeltaOffsets = Packet.DeformationInputs->FindMorphDeltaOffsets(Primitive.PrimitiveIndex, LOD.LODIndex);
+					const UE::DeformationInputs::FClothSections ClothSections = Packet.DeformationInputs->AppendClothSections(Primitive.PrimitiveIndex, LOD.LODIndex, Packet.ClothSections);
 					TableSlotWrite.MorphDeltaOffset = MorphDeltaOffsets.Current;
 					TableSlotWrite.PreviousMorphDeltaOffset = MorphDeltaOffsets.Previous;
-					TableSlotWrite.ClothSections = Packet.DeformationInputs->AppendClothSections(Primitive.PrimitiveIndex, LOD.LODIndex, Packet.ClothSections);
+					TableSlotWrite.ClothSections = ClothSections.Packed;
+					VertexDeformations = UE::DeformationInputs::GetVertexDeformations(MorphDeltaOffsets, ClothSections);
 				}
 
-				const bool bHasDeformationInputs = (TableSlotWrite.MorphDeltaOffset != SKINNING_CACHE_NO_MORPH_DELTAS) || (TableSlotWrite.ClothSections != 0);
-				LODDemand.bRequiresBLASRebuild = bHasDeformationInputs && !LOD.bHasDeformationInputs;
-				LOD.bHasDeformationInputs = bHasDeformationInputs;
+				LODDemand.bRequiresBLASRebuild = UE::DeformationInputs::StartsDeformation(LOD.VertexDeformations, VertexDeformations);
+				LOD.VertexDeformations = VertexDeformations;
 
 				// Entries with a previous pose. Raster stats count only the admitted ones.
 				{
@@ -831,11 +833,6 @@ void FSkinningCache::Plan(
 					RasterSlotWrite.DynamicMeshBoundsSlot = GetDynamicMeshBounds(Primitive.PrimitiveIndex).GetSlot(LOD.LODIndex);
 
 					SlotWrites.AppendSlotWrites(LOD.Entries, LOD.SourceHandle, RasterSlotWrite, RasterEntryKind, LODDemand, PoseUpdate, &LODDemand.RasterSlots, GatherBoneTransforms);
-
-					if (VertexStreams && LOD.Entries.GetNumSlots() == 1)
-					{
-						VertexStreams->AddUpdate(LOD.Handle, LOD.Entries[0], LOD.NumPoseBytes, Packet.VertexStreamUpdates);
-					}
 				}
 
 				// Entries holding only the current pose: no recomputed tangents, no dynamic mesh bounds.
@@ -847,6 +844,11 @@ void FSkinningCache::Plan(
 #if RHI_RAYTRACING
 					RayTracingStats.EntryBytes += uint64(NumCurrentPoseEntries) * Layout::GetNumEntryBytes(LOD.NumPoseBytes, Layout::NumRayTracingPoseHalves);
 #endif
+				}
+
+				if (VertexStreams && LOD.Entries.GetNumSlots() == 1)
+				{
+					VertexStreams->AddUpdate(LOD.Handle, LOD.Entries[0], LOD.NumPoseBytes, Primitive.bHasWPO, Packet.VertexStreamUpdates);
 				}
 			}
 
@@ -924,7 +926,7 @@ void FSkinningCache::Plan(
 			RayTracingUpdates.UpdateReferencePose(RHICmdList, Primitive);
 		}
 
-		RayTracingStats.BLASBytes = RayTracingUpdates.GetNumBLASBytes();
+		RayTracingStats.BLASBytes = RayTracingUpdates.GetNumGeometryBytes();
 #endif
 
 		SlotWrites.AddDispatches(LODSources);
@@ -1066,6 +1068,8 @@ int32 FSkinningCache::AddLOD(FRHICommandListBase& RHICmdList, const FPrimitive& 
 		return INDEX_NONE;
 	}
 
+	check(!Primitive.bHasWPO || (StreamSlots.IsSet() && StreamSlots->LooseParametersUniformBuffer));
+
 	const FSkinWeightVertexBufferInfo SkinWeights = MeshObject.GetSkinWeightVertexBuffer_RenderThread(LODIndex);
 	const UE::SkinningCache::FLODSourceKey SourceKey = UE::SkinningCache::MakeLODSourceKey(LODData, SkinWeights);
 	int32 SourceHandle = LODSources.AddReference(SourceKey);
@@ -1107,7 +1111,7 @@ int32 FSkinningCache::AddLOD(FRHICommandListBase& RHICmdList, const FPrimitive& 
 
 bool FSkinningCache::HasVertexStreams(const FPrimitive& Primitive) const
 {
-	return VertexStreams && (Primitive.MeshKind == UE::SkinningCache::EMeshKind::Single) && Primitive.IsSkinnedForRaster();
+	return VertexStreams && UE::SkinningCache::HasVertexStreams(Primitive.MeshKind, Primitive.Use, Primitive.bHasWPO);
 }
 
 void FSkinningCache::AddVertexStreams(int32 LODHandle, FSkinnedGeometryVertexFactory::FStreamSlots&& StreamSlots, const FSkeletalMeshLODRenderData& LODData)
@@ -1164,6 +1168,7 @@ void FSkinningCache::Audit() const
 	}
 
 	RayTracingUpdates.AuditReferencePoses(Primitives, Errors);
+	RayTracingUpdates.AuditWorldPositionOffsetSlots(Primitives, VertexStreams.Get(), Errors);
 #endif
 
 	for (const FReleaseList::FBlockRelease& Release : DeferredReleases.Blocks)

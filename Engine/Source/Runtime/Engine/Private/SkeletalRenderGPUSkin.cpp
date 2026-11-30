@@ -20,6 +20,8 @@
 #include "RenderGraphUtils.h"
 #include "RenderCore.h"
 #include "SkinnedMeshSceneProxyDesc.h"
+#include "Materials/Material.h"
+#include "PSOPrecacheSettings.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "RHIResourceUtils.h"
 #include "SkinningDefinitions.h"
@@ -669,6 +671,10 @@ FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectGPUSkin(const FSkinnedMeshScenePr
 	{
 		EnumRemoveFlags(SkinningSceneExtensionPrivateData.SkinningCacheEligibility, ESkinningCacheEligibility::RayTracing);
 	}
+
+	const UMaterial* PSOPrecacheFallbackMaterial = InMeshDesc.UsePSOPrecacheFallbackMaterial() ? UPSOPrecacheSettingsManager::GetFallbackMaterial() : nullptr;
+	const bool bFallbackUsesWorldPositionOffset = PSOPrecacheFallbackMaterial && PSOPrecacheFallbackMaterial->GetRelevance_Concurrent(GetFeatureLevelShaderPlatform(InFeatureLevel)).bUsesWorldPositionOffset;
+	SkinningSceneExtensionPrivateData.bUsesWorldPositionOffset = InMeshDesc.MaterialRelevance.bUsesWorldPositionOffset || bFallbackUsesWorldPositionOffset;
 
 	SkinningSceneExtensionPrivateData.bHasSceneDeformationInputs = BoneTransformAllocationMode == EBoneTransformAllocationMode::Scene
 		&& UE::SkinningCache::IsDeformationInputsSupported();

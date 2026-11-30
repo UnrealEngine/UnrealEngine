@@ -404,7 +404,7 @@ public:
 	 * @param InLODIndex - LOD entry to get hidden material flags for
 	 * @param SectionIndex - index of the render section to check
 	 */
-	bool IsSectionHidden(int32 InLODIndex, int32 SectionIndex) const;
+	ENGINE_API bool IsSectionHidden(int32 InLODIndex, int32 SectionIndex) const;
 
 	/**
 	 * Determine whether a render section should be present in this component's ray tracing geometry.
@@ -624,6 +624,7 @@ public:
 		bool bIsRasterCacheRequired = false;
 		bool bHasSceneDeformationInputs = false;
 		bool bNeedsStaticMeshRebuild = false;
+		bool bUsesWorldPositionOffset = false;
 		ESkinningCacheEligibility SkinningCacheEligibility = ESkinningCacheEligibility::None;
 		uint16 RasterLODMask = 0;
 

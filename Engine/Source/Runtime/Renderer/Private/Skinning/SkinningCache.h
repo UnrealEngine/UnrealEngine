@@ -35,8 +35,14 @@ class FSkinningDeformationInputs;
 class FRDGBuilder;
 class FScene;
 class FSceneUniformParameters;
+class FSceneViewFamily;
 class FViewInfo;
 class FSkinningCache;
+
+namespace UE::DeformationInputs
+{
+	enum class EVertexDeformation : uint8;
+}
 
 namespace UE::SkinningCache
 {
@@ -115,9 +121,11 @@ namespace UE::SkinningCache
 
 	enum class EVisualizeMode : uint8
 	{
+		None = 0,
 		EntryState = 1,
 		LOD = 2,
 		RayTracingUse = 3,
+		Memory = 4,
 	};
 
 	struct FVisualizationDraw
@@ -128,6 +136,7 @@ namespace UE::SkinningCache
 		uint32 NumInstances = 0;
 		RecomputeTangents::EMode RecomputeMode = RecomputeTangents::EMode::Off;
 		TArray<UE::HLSL::FClothSectionHeader, SceneRenderingAllocator> ClothSections;
+		bool bTestsSceneDepth = true;
 	};
 
 	struct FPlanCapacities
@@ -174,14 +183,15 @@ namespace UE::SkinningCache
 		bool bIsSkinPassAdded = false;
 	};
 
-	/** r.Skinning.Cache.Visualize. */
-	bool IsVisualizationEnabled();
+	/** r.Skinning.Cache.Visualize, or the GPU skin cache view mode of the family. */
+	bool IsVisualizationEnabled(const FSceneViewFamily& ViewFamily);
 
 	/**
-	 * Replaces the view in Output with the instances drawing from the cache, drawn from their entries: colored by entry state (mode 1),
-	 * by the LOD they draw (mode 2) or by their ray tracing use (mode 3), with a legend of the colors.
-	 * Mode 3 also shows the instances ray traced from the cache, drawn from the entries they trace.
-	 * In mode 1, morphed and cloth vertices of skinned entries get their own colors.
+	 * Draws the instances drawing from the cache from their entries, over the view in Output and hidden by scene geometry,
+	 * or replacing the view with r.Skinning.Cache.Visualize.Overlay 0.
+	 * Colors by entry state (mode 1; morphed and cloth vertices get their own colors), by drawn LOD (mode 2),
+	 * by ray tracing use (mode 3, which also shows the instances ray traced from the cache) or by entry memory (mode 4), with a legend.
+	 * Without r.Skinning.Cache.Visualize, the family's GPU skin cache view mode picks the mode, always over the view.
 	 */
 	void AddVisualizationPass(
 		FRDGBuilder& GraphBuilder,
@@ -211,7 +221,7 @@ namespace UE::SkinningCache
 		int32 LODIndex = INDEX_NONE;
 		uint32 NumPoseBytes = 0;
 		RecomputeTangents::EMode RecomputeMode = RecomputeTangents::EMode::Off;
-		bool bHasDeformationInputs = false;
+		UE::DeformationInputs::EVertexDeformation VertexDeformations{};
 		bool bIsPoseReplaced = false;
 #if RHI_RAYTRACING
 		TUniquePtr<FLODRayTracingSetup> RayTracing;
@@ -266,6 +276,7 @@ namespace UE::SkinningCache
 				,  .Use = uint8(Use)
 				,  .bIsRequired = bIsRequired
 				,  .bHasActiveSlotProvider = bHasActiveSlotProvider
+				,  .bHasWPO = bHasWPO
 			};
 		}
 
@@ -291,6 +302,7 @@ namespace UE::SkinningCache
 
 		bool bIsRequired = false;
 		bool bHasActiveSlotProvider = false;
+		bool bHasWPO = false;
 		bool bAreInstancesDirty = true;
 	};
 

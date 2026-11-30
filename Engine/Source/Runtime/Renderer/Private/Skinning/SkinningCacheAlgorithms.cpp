@@ -16,11 +16,23 @@ namespace UE::SkinningCache
 	{
 		return Registered.MeshObject != nullptr && Removed.MeshObject == Registered.MeshObject && Removed.RenderData == Registered.RenderData
 			&& Removed.NumSlots == Registered.NumSlots && Removed.Use == Registered.Use && Removed.bIsRequired == Registered.bIsRequired
-			&& Removed.bHasActiveSlotProvider == Registered.bHasActiveSlotProvider;
+			&& Removed.bHasActiveSlotProvider == Registered.bHasActiveSlotProvider && Removed.bHasWPO == Registered.bHasWPO;
+	}
+
+	bool HasVertexStreams(EMeshKind MeshKind, EUse Use, bool bHasWPO)
+	{
+		if (MeshKind != EMeshKind::Single)
+		{
+			return false;
+		}
+
+		return EnumHasAnyFlags(Use, EUse::Raster) || bHasWPO;
 	}
 
 	FPrimitiveDesc MakePrimitiveDesc(const FPrimitiveDescInputs& Inputs)
 	{
+		check(Inputs.MeshKind == EMeshKind::Single || !Inputs.bUsesWorldPositionOffset);
+
 		FPrimitiveDesc Desc;
 		Desc.MeshObject = Inputs.MeshObject;
 		Desc.RasterMode = Inputs.RasterMode;
@@ -40,6 +52,7 @@ namespace UE::SkinningCache
 			Desc.NumSlots = 1;
 			Desc.MeshKind = EMeshKind::Single;
 			Desc.RasterLODMask = Inputs.RasterLODMask;
+			Desc.bHasWPO = bIsRayTracingEligible && Inputs.bUsesWorldPositionOffset;
 		}
 		else
 		{

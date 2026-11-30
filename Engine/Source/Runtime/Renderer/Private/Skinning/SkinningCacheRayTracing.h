@@ -15,9 +15,14 @@
 #include "RayTracingGeometry.h"
 #endif
 
+class FRawStaticIndexBuffer16or32Interface;
+class FSkeletalMeshLODRenderData;
+class FSkeletalMeshRenderData;
+
 namespace UE::SkinningCache
 {
 	class FLODSources;
+	class FVertexStreamBinder;
 
 	struct FRayTracingStats
 	{
@@ -44,12 +49,18 @@ namespace UE::SkinningCache
 		virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
 	};
 
-	/** A geometry over the entry at VertexBufferOffset of VertexBuffer, from the LOD's template; null when creation fails. */
+	/**
+	 * A geometry from the LOD's template reading MaxVertices positions of VertexBufferStride bytes
+	 * at VertexBufferOffset of VertexBuffer. Null when creation fails.
+	 */
 	TUniquePtr<FSkinnedRayTracingGeometry> CreateSkinnedRayTracingGeometry(
 		FRHICommandListBase& RHICmdList,
 		const FRayTracingGeometryInitializer& Template,
 		FRHIBuffer* VertexBuffer,
 		uint32 VertexBufferOffset,
+		uint32 VertexBufferStride,
+		uint32 MaxVertices,
+		FName DebugName,
 		int32 LODIndex,
 		uint32 Slot);
 
@@ -60,7 +71,14 @@ namespace UE::SkinningCache
 		TUniformBufferRef<FLocalVertexFactoryUniformShaderParameters> UniformBuffer;
 		uint64 NumBLASBytesPerSlot = 0;
 		uint32 NumTrianglesPerSlot = 0;
+		uint32 NumVertices = 0;
+
+		/** Advances when a replacing setup enables other segments. */
+		uint32 SegmentsGeneration = 0;
 	};
+
+	/** Bytes of a slot's geometry at the LOD: its BLAS, plus its evaluated vertex buffer with bHasWPO. */
+	uint64 GetNumGeometryBytesPerSlot(const FLODRayTracingSetup& Setup, bool bHasWPO);
 
 	struct FRayTracingState
 	{
@@ -120,6 +138,13 @@ namespace UE::SkinningCache::RayTracing
 	using FLODs = TSparseArray<TUniquePtr<FPrimitiveLOD>>;
 	using FPrimitives = TSparseArray<TUniquePtr<FPrimitive>>;
 
+	/** The LOD's reference pose as a BLAS initializer: one segment per section, enabled where IsSectionRayTraced. */
+	FRayTracingGeometryInitializer MakeReferencePoseInitializer(
+		const FSkeletalMeshRenderData& RenderData,
+		const FSkeletalMeshLODRenderData& LODData,
+		const FRawStaticIndexBuffer16or32Interface& IndexBuffer,
+		TFunctionRef<bool(int32 SectionIndex)> IsSectionRayTraced);
+
 	/** BLAS work handed between plans and renders, and geometries released once renders no longer read them. */
 	class FGeometryUpdates final : public IRayTracingExternalGeometryUpdater
 	{
@@ -141,6 +166,7 @@ namespace UE::SkinningCache::RayTracing
 		/**
 		 * Releases and rebuilds the primitive's BLASes at their admitted LODs (after its entries were resized), and moves slots to
 		 * other LODs. Built BLASes refit; unbuilt slots, with or without a geometry, become initial build candidates.
+		 * Slots of primitives with world position offsets (bHasWPO) never refit or become build candidates.
 		 */
 		void UpdateSlots(
 			FPrimitive& Primitive,
@@ -151,7 +177,7 @@ namespace UE::SkinningCache::RayTracing
 
 		/**
 		 * Once the plan's storage buffer is committed: creates the geometries of unbuilt slots without one, and of all unbuilt slots
-		 * when the buffer was replaced, then publishes their primitives' views. Refits of the next render point at the replaced buffer.
+		 * that read the buffer when it was replaced, then publishes their primitives' views. Refits of the next render point at the replaced buffer.
 		 * Returns whether every geometry was created; a slot whose creation failed has none until a later plan creates it.
 		 */
 		bool CreateGeometries(FRHICommandListBase& RHICmdList, TConstArrayView<FSlotRef> UnbuiltSlots, const FLODs& LODs, FRHIBuffer* StorageBuffer, bool bIsStorageReplaced);
@@ -169,12 +195,15 @@ namespace UE::SkinningCache::RayTracing
 
 #if !UE_BUILD_SHIPPING
 		void AuditReferencePoses(const FPrimitives& Primitives, TArray<FString>& OutErrors) const;
+
+		/** Reports world position offset slots that are initial builds, refits or held slots, or whose LODs have no vertex streams. */
+		void AuditWorldPositionOffsetSlots(const FPrimitives& Primitives, const FVertexStreamBinder* Binder, TArray<FString>& OutErrors) const;
 #endif
 
-		/** Bytes of all geometries, including released ones not yet reclaimed. */
-		uint64 GetNumBLASBytes() const
+		/** Bytes of all geometries and their evaluated vertex buffers, including released ones not yet reclaimed. */
+		uint64 GetNumGeometryBytes() const
 		{
-			return NumBLASBytes;
+			return NumGeometryBytes;
 		}
 
 		// IRayTracingExternalGeometryUpdater (each render that ray traces)
@@ -211,6 +240,7 @@ namespace UE::SkinningCache::RayTracing
 
 		TSharedRef<FStorage> Storage;
 		TArray<TUniquePtr<FSkinnedRayTracingGeometry>> ReleasedGeometries;
+		TArray<TUniquePtr<FRWBuffer>> ReleasedEvaluatedVertexBuffers;
 		/** Selected by the plan; requested by the next render that ray traces. */
 		TArray<FSlotRef> InitialBuilds;
 		struct FRefitSlot
@@ -225,7 +255,7 @@ namespace UE::SkinningCache::RayTracing
 		TArray<FSlotRef> HeldSlots;
 		/** By scene primitive index. */
 		TBitArray<> GatheredPrimitives;
-		uint64 NumBLASBytes = 0;
+		uint64 NumGeometryBytes = 0;
 		/** Built geometries read a replaced storage buffer until their next refit, which the next render requests regardless of the budget. */
 		bool bHasReplacedStorageBuffer = false;
 

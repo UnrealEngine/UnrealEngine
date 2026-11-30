@@ -10,6 +10,7 @@
 #include "RayTracingInstance.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "SceneInterface.h"
+#include "SceneManagement.h"
 #include "SkeletalRenderPublic.h"
 #include "SkinningSceneExtensionInterface.h"
 
@@ -31,6 +32,7 @@ void UE::SkinningCache::GatherRayTracingInstances(
 
 	const TConstArrayView<const FSceneView*> Views = Collector.GetViews();
 	const uint32 VisibilityMap = Collector.GetVisibilityMap();
+	const int32 FirstActiveView = FMath::CountTrailingZeros(VisibilityMap);
 
 	const auto AddInstance = [&Collector, &Views, VisibilityMap](FRayTracingInstance&& RayTracingInstance)
 	{
@@ -70,6 +72,7 @@ void UE::SkinningCache::GatherRayTracingInstances(
 			continue;
 		}
 
+		const bool bIsEvaluated = CacheSlot.IsEvaluated();
 		TArray<FMeshBatch>*& SlotMeshBatches = SlotMeshBatchesByLOD[CacheSlot.LODIndex];
 
 		if (!SlotMeshBatches)
@@ -77,11 +80,18 @@ void UE::SkinningCache::GatherRayTracingInstances(
 			SlotMeshBatches = &Collector.AllocateMeshBatchArray();
 			GetRayTracingMeshBatches(CacheSlot.LODIndex, *SlotMeshBatches);
 
+			const TConstArrayView<FSkelMeshRenderSection> Sections = RenderData.LODRenderData[CacheSlot.LODIndex].RenderSections;
+
 			for (FMeshBatch& MeshBatch : *SlotMeshBatches)
 			{
+				FRHIUniformBuffer* VertexFactoryUniformBuffer = bIsEvaluated ? static_cast<const FLocalVertexFactory*>(MeshBatch.VertexFactory)->GetUniformBuffer() : CacheSlot.VertexFactoryUniformBuffer;
+				const FSkelMeshRenderSection& Section = Sections[MeshBatch.SegmentIndex];
+
 				for (FMeshBatchElement& Element : MeshBatch.Elements)
 				{
-					Element.VertexFactoryUserData = CacheSlot.VertexFactoryUniformBuffer;
+					Element.VertexFactoryUserData = VertexFactoryUniformBuffer;
+					Element.MinVertexIndex = Section.GetVertexBufferIndex();
+					Element.MaxVertexIndex = Section.GetVertexBufferIndex() + Section.GetNumVertices() - 1;
 				}
 			}
 		}
@@ -89,6 +99,22 @@ void UE::SkinningCache::GatherRayTracingInstances(
 		if (SlotMeshBatches->IsEmpty())
 		{
 			continue;
+		}
+
+		if (bIsEvaluated)
+		{
+			const uint32 NumVertices = RenderData.LODRenderData[CacheSlot.LODIndex].GetNumVertices();
+
+			FRayTracingDynamicGeometryUpdateParams UpdateParams;
+			UpdateParams.MeshBatchesView = *SlotMeshBatches;
+			UpdateParams.bUsingIndirectDraw = false;
+			UpdateParams.NumVertices = NumVertices;
+			UpdateParams.VertexBufferSize = NumVertices * uint32(sizeof(FVector3f));
+			UpdateParams.NumTriangles = CacheSlot.Geometry->GetInitializer().TotalPrimitiveCount;
+			UpdateParams.Geometry = CacheSlot.Geometry;
+			UpdateParams.Buffer = CacheSlot.EvaluatedVertexBuffer;
+			UpdateParams.bApplyWorldPositionOffset = true;
+			Collector.AddRayTracingGeometryUpdate(FirstActiveView, MoveTemp(UpdateParams));
 		}
 
 		FRayTracingInstance RayTracingInstance;

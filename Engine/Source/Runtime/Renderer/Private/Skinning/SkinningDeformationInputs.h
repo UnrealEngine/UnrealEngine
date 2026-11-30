@@ -57,6 +57,54 @@ namespace UE::DeformationInputs
 		uint32 Previous = SKINNING_CACHE_NO_MORPH_DELTAS;
 	};
 
+	struct FClothSections
+	{
+		/** The slot write word (first << 8 | count), 0 without cloth sections. */
+		uint32 Packed = 0;
+
+		/** Some section blends a simulated cloth pose. */
+		bool bHasPoses = false;
+
+		bool HasSections() const
+		{
+			return Packed != 0;
+		}
+	};
+
+	/** The deformation inputs moving a LOD's vertices away from the skinned pose. */
+	enum class EVertexDeformation : uint8
+	{
+		None = 0,
+
+		/** A morph delta range, kept at zero weights too. */
+		Morphs = 1 << 0,
+
+		ClothPoses = 1 << 1,
+	};
+	ENUM_CLASS_FLAGS(EVertexDeformation);
+
+	inline EVertexDeformation GetVertexDeformations(const FMorphDeltaOffsets& MorphDeltas, const FClothSections& ClothSections)
+	{
+		EVertexDeformation Deformations = EVertexDeformation::None;
+		if (MorphDeltas.Current != SKINNING_CACHE_NO_MORPH_DELTAS)
+		{
+			Deformations |= EVertexDeformation::Morphs;
+		}
+
+		if (ClothSections.bHasPoses)
+		{
+			Deformations |= EVertexDeformation::ClothPoses;
+		}
+
+		return Deformations;
+	}
+
+	/** Whether Current has a deformation Previous lacks. */
+	inline bool StartsDeformation(EVertexDeformation Previous, EVertexDeformation Current)
+	{
+		return EnumHasAnyFlags(Current, ~Previous);
+	}
+
 	/** History of a range: with two halves, an update writes the other half unless the history restarts; one half has no previous content. */
 	struct FRangeHistory
 	{
@@ -122,11 +170,8 @@ public:
 	/** The morph deltas of the primitive's LOD, SKINNING_CACHE_NO_MORPH_DELTAS without any. */
 	UE::DeformationInputs::FMorphDeltaOffsets FindMorphDeltaOffsets(int32 PrimitiveIndex, int32 LODIndex) const;
 
-	/**
-	 * Appends the cloth sections of the primitive's LOD; returns them as a slot write word (first << 8 | count),
-	 * 0 when the LOD has no cloth sections or cloth rendering is disabled.
-	 */
-	uint32 AppendClothSections(int32 PrimitiveIndex, int32 LODIndex, TArray<UE::HLSL::FClothSectionHeader, SceneRenderingAllocator>& OutSections) const;
+	/** Appends the cloth sections of the primitive's LOD; returns none when the LOD has no cloth sections or cloth rendering is disabled. */
+	UE::DeformationInputs::FClothSections AppendClothSections(int32 PrimitiveIndex, int32 LODIndex, TArray<UE::HLSL::FClothSectionHeader, SceneRenderingAllocator>& OutSections) const;
 
 	/** Null until an AddPasses has morph delta or cloth pose ranges to store. */
 	FRDGBufferRef RegisterStorage(FRDGBuilder& GraphBuilder) const

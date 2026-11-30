@@ -69,12 +69,19 @@ namespace UE::SkinningCache
 		SlotsByLOD[LODHandle] = {};
 	}
 
+#if !UE_BUILD_SHIPPING
+	bool FVertexStreamBinder::HasLOD(int32 LODHandle) const
+	{
+		return SlotsByLOD.IsValidIndex(LODHandle) && SlotsByLOD[LODHandle].Slots.Positions;
+	}
+#endif
+
 	TArray<int32> FVertexStreamBinder::TakeRemovedLODs()
 	{
 		return MoveTemp(PendingRemovedLODs);
 	}
 
-	void FVertexStreamBinder::AddUpdate(int32 LODHandle, const FSlotEntries::FEntry& Entry, uint32 NumPoseBytes, TArray<FVertexStreamUpdate, SceneRenderingAllocator>& OutUpdates) const
+	void FVertexStreamBinder::AddUpdate(int32 LODHandle, const FSlotEntries::FEntry& Entry, uint32 NumPoseBytes, bool bBindsCurrentPoseEntry, TArray<FVertexStreamUpdate, SceneRenderingAllocator>& OutUpdates) const
 	{
 		if (!SlotsByLOD.IsValidIndex(LODHandle) || !SlotsByLOD[LODHandle].Slots.Positions)
 		{
@@ -99,6 +106,13 @@ namespace UE::SkinningCache
 		if (Entry.HasPreviousPose())
 		{
 			Update.Offsets = GetPoseOffsets(Entry.Block.Offset, Entry.CurrentPoseHalf, NumPoseBytes, LODSlots.bHasHighPrecisionTangents);
+			Update.bRequestsBindingUpdate = Entry.bWasSkinnedLastPlan;
+		}
+		else if (bBindsCurrentPoseEntry && Entry.IsAllocated() && Entry.bHasPose)
+		{
+			FPoseOffsets Offsets = GetPoseOffsets(Entry.Block.Offset, Entry.CurrentPoseHalf, NumPoseBytes, LODSlots.bHasHighPrecisionTangents);
+			Offsets.PreviousPositions = Offsets.Positions;
+			Update.Offsets = Offsets;
 			Update.bRequestsBindingUpdate = Entry.bWasSkinnedLastPlan;
 		}
 	}

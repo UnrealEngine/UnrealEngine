@@ -12,6 +12,9 @@
 #include "RHIGPUReadback.h"
 #include "SkinnedGeometryShaderParameters.h"
 #include "Skinning/SkinnedGeometryReadback.h"
+#include "Skinning/SkinningCache.h"
+#include "Skinning/SkinningCacheStorage.h"
+#include "Skinning/SkinningDynamicMeshBounds.h"
 #include "SkinningCacheDefinitions.h"
 
 namespace UE::SkinnedGeometryTests
@@ -240,6 +243,78 @@ bool FSkinnedGeometryReadTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Mesh deformer geometry reads its position buffers, and no tangents when it writes none"), bMatches);
 	}
 
+	return true;
+}
+
+namespace UE::SkinnedGeometryTests
+{
+	alignas(16) static const uint8 RemovedMeshObjectStorage[64] = {};
+
+	const FSkeletalMeshObject* GetRemovedMeshObject()
+	{
+		return reinterpret_cast<const FSkeletalMeshObject*>(RemovedMeshObjectStorage);
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinnedGeometryReadbacksRemovedTest,
+	"System.Renderer.SkinnedGeometry.Readbacks.Removed",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FSkinnedGeometryReadbacksRemovedTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::SkinnedGeometryTests;
+
+	int32 NumGeometryReadbacks = 0;
+	bool bIsGeometryEmpty = true;
+	int32 NumPoseReadbacks = 0;
+	bool bIsPoseEmpty = true;
+
+	ENQUEUE_RENDER_COMMAND(SkinnedGeometryReadbacksRemovedTest)([&](FRHICommandListImmediate& RHICmdList)
+	{
+		const FSkeletalMeshObject* RemovedMeshObject = GetRemovedMeshObject();
+		FRDGBuilder GraphBuilder(RHICmdList);
+
+		{
+			UE::SkinnedGeometry::FReadbacks Readbacks;
+			Readbacks.Request(RemovedMeshObject, [&NumGeometryReadbacks, &bIsGeometryEmpty](UE::SkinnedGeometry::FReadback&& Readback)
+			{
+				++NumGeometryReadbacks;
+				bIsGeometryEmpty &= Readback.Source == FSkinnedGeometry::ESource::None;
+				bIsGeometryEmpty &= Readback.Positions.IsEmpty();
+			});
+
+			Readbacks.Update(GraphBuilder, [](const FSkeletalMeshObject*)
+			{
+				return FSkinnedGeometry();
+			});
+		}
+
+		{
+			const bool bUsesVertexStreams = false;
+			FSkinningCache Cache(MakeShared<UE::SkinningCache::FStorage>(SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES, 1 << 20), MakeShared<FSkinningDynamicMeshBounds>(), bUsesVertexStreams);
+			Cache.RequestPoseReadback(RemovedMeshObject, 0, UE::SkinningCache::EUse::Raster, [&NumPoseReadbacks, &bIsPoseEmpty](UE::SkinningCache::FPoseReadback&& Readback)
+			{
+				++NumPoseReadbacks;
+				bIsPoseEmpty &= Readback.RasterLODIndex == INDEX_NONE;
+				bIsPoseEmpty &= Readback.RayTracedLODIndex == INDEX_NONE;
+				bIsPoseEmpty &= Readback.Positions.IsEmpty();
+			});
+
+			const TRefCountPtr<FRDGPooledBuffer> NoTransformBuffer;
+			Cache.ReadBackPoses(GraphBuilder, NoTransformBuffer, [](const FSkeletalMeshObject*)
+			{
+				return FSkinningCache::FPoseReadbackSource();
+			});
+		}
+
+		GraphBuilder.Execute();
+	});
+	FlushRenderingCommands();
+
+	TestEqual(TEXT("A geometry readback of a mesh object the scene no longer registers completes once"), NumGeometryReadbacks, 1);
+	TestTrue(TEXT("A geometry readback of a mesh object the scene no longer registers has no geometry"), bIsGeometryEmpty);
+	TestEqual(TEXT("A pose readback of a mesh object the scene no longer registers completes once"), NumPoseReadbacks, 1);
+	TestTrue(TEXT("A pose readback of a mesh object the scene no longer registers has no LODs and no pose"), bIsPoseEmpty);
 	return true;
 }
 

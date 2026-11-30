@@ -5,6 +5,7 @@
 #include "Skinning/SkinningCacheScheduler.h"
 #include "Skinning/SkinningDeformationInputs.h"
 #include "Skinning/SkinnedGeometryReadback.h"
+#include "Algo/AnyOf.h"
 #include "RayTracingDynamicGeometryUpdateManager.h"
 #include "ViewDefinitions.h"
 #include "ScenePrivate.h"
@@ -2580,7 +2581,7 @@ void FSkinningSceneExtension::FRenderer::PostRender(FRDGBuilder& GraphBuilder)
 {
 	SceneData->SkinningCacheScheduler->CaptureVisibilityFeedback(GraphBuilder);
 
-	if (UE::SkinningCache::IsVisualizationEnabled() && !ViewFamily->bThumbnailRendering)
+	if (UE::SkinningCache::IsVisualizationEnabled(*ViewFamily) && !ViewFamily->bThumbnailRendering && !ViewFamily->EngineShowFlags.HitProxies)
 	{
 		if (FRDGTextureRef Output = TryCreateViewFamilyTexture(GraphBuilder, *ViewFamily))
 		{
@@ -2713,6 +2714,7 @@ UE::SkinningCache::FPrimitiveDescInputs FSkinningSceneExtension::GetPrimitiveDes
 		Inputs.PreviousMeshObject = PrivateData.PreviousMeshObject;
 		Inputs.RasterLODMask = PrivateData.RasterLODMask;
 		Inputs.Eligibility = PrivateData.SkinningCacheEligibility;
+		Inputs.bUsesWorldPositionOffset = PrivateData.bUsesWorldPositionOffset;
 		if (!bCanRayTraceCache)
 		{
 			EnumRemoveFlags(Inputs.Eligibility, ESkinningCacheEligibility::RayTracing);
@@ -2987,9 +2989,13 @@ void FSkinningSceneExtension::FRenderer::UpdateSceneUniformBuffer(FRDGBuilder& G
 	Scheduler.GetCache().ReadBackPoses(GraphBuilder, SceneData->Buffers->TransformDataBuffer.GetPooledBuffer(), [Extension = SceneData](const FSkeletalMeshObject* MeshObject)
 	{
 		FSkinningCache::FPoseReadbackSource Source;
+		const bool bIsRegistered = Algo::AnyOf(Extension->HeaderDatas, [MeshObject](const FHeaderData& Header)
+		{
+			return Header.MeshObject == MeshObject;
+		});
 		FHeaderData* HeaderData = nullptr;
 		int32 PrimitiveIndex = INDEX_NONE;
-		if (!Extension->GetHeaderFromMeshObject(MeshObject, HeaderData, PrimitiveIndex))
+		if (!bIsRegistered || !Extension->GetHeaderFromMeshObject(MeshObject, HeaderData, PrimitiveIndex))
 		{
 			return Source;
 		}

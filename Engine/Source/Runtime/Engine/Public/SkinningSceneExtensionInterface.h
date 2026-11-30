@@ -19,6 +19,7 @@ class FRDGBuilder;
 class FRayTracingGeometry;
 class FRHIUniformBuffer;
 class FRDGPooledBuffer;
+struct FRWBuffer;
 struct FGPUSkinSceneClothPose;
 struct FGPUSkinSceneDeformationInputs;
 
@@ -82,11 +83,20 @@ namespace UE::SkinningCache
  */
 struct FSkinningRayTracingSlot
 {
-	const FRayTracingGeometry* Geometry = nullptr;
+	FRayTracingGeometry* Geometry = nullptr;
 
-	/** Binds the tangents from the hit group vertex buffer. */
+	/** Binds the tangents from the hit group vertex buffer. Null for evaluated slots. */
 	FRHIUniformBuffer* VertexFactoryUniformBuffer = nullptr;
+
+	/** The LOD's positions with material world position offsets applied (float3 per vertex), which Geometry is built from. Null without offsets. */
+	FRWBuffer* EvaluatedVertexBuffer = nullptr;
+
 	int32 LODIndex = INDEX_NONE;
+
+	bool IsEvaluated() const
+	{
+		return EvaluatedVertexBuffer != nullptr;
+	}
 };
 
 /** Ray tracing cache state of a primitive. Views renderer-owned data; valid until the next scene update. */

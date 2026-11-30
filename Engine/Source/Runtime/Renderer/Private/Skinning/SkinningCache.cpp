@@ -141,6 +141,7 @@ void FSkinningCache::UpdatePrimitive(int32 PrimitiveIndex, const FPrimitiveDesc&
 		const bool bSameRegistration = (Primitive->Use == Use)
 			&& (Primitive->MeshObject == Desc.MeshObject)
 			&& (Primitive->bHasActiveSlotProvider == Desc.bHasActiveSlotProvider)
+			&& (Primitive->bHasWPO == Desc.bHasWPO)
 			&& (Primitive->MeshKind == Desc.MeshKind)
 			&& (Primitive->bIsRequired == Desc.bIsRequired)
 			&& (Primitive->Raster.LODMask == Desc.RasterLODMask);
@@ -175,6 +176,7 @@ void FSkinningCache::UpdatePrimitive(int32 PrimitiveIndex, const FPrimitiveDesc&
 		, .Use = uint8(Use)
 		, .bIsRequired = Desc.bIsRequired
 		, .bHasActiveSlotProvider = Desc.bHasActiveSlotProvider
+		, .bHasWPO = Desc.bHasWPO
 	};
 
 	TArray<FSkinnedGeometryVertexFactory::FStreamSlots, TInlineAllocator<MAX_MESH_LOD_COUNT>> HandOffStreamSlots;
@@ -232,12 +234,14 @@ void FSkinningCache::UpdatePrimitive(int32 PrimitiveIndex, const FPrimitiveDesc&
 		AdoptedPrimitive->bAreInstancesDirty = true;
 		AdoptedPrimitive->LastPoseRevision.Reset();
 
+#if RHI_RAYTRACING
+		const bool bSupportsRayTracing = IsRayTracingEnabled() && AdoptedPrimitive->RenderData->bSupportRayTracing;
+#endif
 		for (FPrimitiveLOD& LOD : EnumerateLODs(*AdoptedPrimitive))
 		{
 			LOD.bIsPoseReplaced = true;
 #if RHI_RAYTRACING
-			// The ray tracing uniform buffer holds the replaced vertex factory's buffers (e.g. a vertex color override).
-			LOD.bIsRayTracingSetupPending |= LOD.RayTracing.IsValid();
+			LOD.bIsRayTracingSetupPending = bSupportsRayTracing;
 #endif
 		}
 #if RHI_RAYTRACING
@@ -276,6 +280,7 @@ void FSkinningCache::UpdatePrimitive(int32 PrimitiveIndex, const FPrimitiveDesc&
 	NewPrimitive->Use = Use;
 	NewPrimitive->bIsRequired = Desc.bIsRequired;
 	NewPrimitive->bHasActiveSlotProvider = Desc.bHasActiveSlotProvider;
+	NewPrimitive->bHasWPO = Desc.bHasWPO;
 	NewPrimitive->MeshKind = Desc.MeshKind;
 	NewPrimitive->MaxLOD = NewPrimitive->RenderData->GetLastValidLODIdx();
 	NewPrimitive->LODHandles.Init(INDEX_NONE, NewPrimitive->MaxLOD + 1);
