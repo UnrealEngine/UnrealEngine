@@ -12,6 +12,8 @@
 #include "InputTriggers.h"
 #include "Misc/AutomationTest.h"
 
+#include <type_traits>
+
 // Tests for UEnhancedInputComponent bindings: value bindings, removal, blocking, legacy key consumption and debug keys.
 
 constexpr auto BindingExtTestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter;
@@ -41,6 +43,19 @@ static InputComponentClass* BindingExtTest_AnInputComponent(UControllablePlayer&
 	return Component;
 }
 
+/** Finds the action's value binding. Unlike BindActionValue, never creates one. */
+static const FEnhancedInputActionValueBinding* BindingExtTest_FindValueBinding(const UEnhancedInputComponent& Component, const UInputAction* Action)
+{
+	for (const FEnhancedInputActionValueBinding& Binding : Component.GetAllActionValueBindings())
+	{
+		if (Binding.GetAction() == Action)
+		{
+			return &Binding;
+		}
+	}
+	return nullptr;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputBindingValueBindingTracksTest, "Input.Binding.ActionValueBindingTracksAndResets", BindingExtTestFlags)
 
 bool FInputBindingValueBindingTracksTest::RunTest(const FString& Parameters)
@@ -52,7 +67,7 @@ bool FInputBindingValueBindingTracksTest::RunTest(const FString& Parameters)
 	const FEnhancedInputActionValueBinding& Binding = Data.InputComponent->BindActionValue(Action);
 	const FEnhancedInputActionValueBinding& SecondBinding = Data.InputComponent->BindActionValue(Action);
 	TestTrue(TEXT("Binding the same action twice returns the same binding"), &Binding == &SecondBinding);
-	TestEqual(TEXT("One value binding"), Data.InputComponent->GetActionValueBindings().Num(), 1);
+	TestEqual(TEXT("One value binding"), Data.InputComponent->GetAllActionValueBindings().Num(), 1);
 
 	WHEN(AKeyIsActuated(Data, TestKey));
 	AND(InputIsTicked(Data));
@@ -187,7 +202,7 @@ bool FInputBindingRemoveByHandleTest::RunTest(const FString& Parameters)
 
 	TestTrue(TEXT("Removing the value binding succeeds"), Component->RemoveBindingByHandle(ValueHandle));
 	TestFalse(TEXT("Removing it again fails"), Component->RemoveBindingByHandle(ValueHandle));
-	TestEqual(TEXT("No value bindings remain"), Component->GetActionValueBindings().Num(), 0);
+	TestEqual(TEXT("No value bindings remain"), Component->GetAllActionValueBindings().Num(), 0);
 	TestEqual(TEXT("The event binding is untouched"), Component->GetActionEventBindings().Num(), 1);
 
 	TestTrue(TEXT("Removing the event binding succeeds"), Component->RemoveBindingByHandle(EventHandle));
@@ -196,7 +211,110 @@ bool FInputBindingRemoveByHandleTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputBindingClearForObjectTest, "Input.Binding.ClearBindingsForObjectRemovesOnlyThatObject", BindingExtTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputBindingValueBindingSurvivesMoreBindingsTest, "Input.Binding.ActionValueBindingSurvivesMoreBindings", BindingExtTestFlags)
+
+bool FInputBindingValueBindingSurvivesMoreBindingsTest::RunTest(const FString& Parameters)
+{
+	UControllablePlayer& Data =
+	GIVEN(BindingExtTest_APlayerWithAction(this, EInputActionValueType::Axis1D));
+	UInputAction* Action = FInputTestHelper::FindAction(Data, TestAction);
+
+	const FEnhancedInputActionValueBinding* const KeptBinding = &Data.InputComponent->BindActionValue(Action);
+	const uint32 KeptHandle = KeptBinding->GetHandle();
+
+	// Enough value bindings for other actions to grow the binding storage several times.
+	constexpr int32 NumOtherActions = 64;
+	for (int32 Index = 0; Index < NumOtherActions; ++Index)
+	{
+		Data.InputComponent->BindActionValue(NewObject<UInputAction>(Data.Player));
+	}
+	TestEqual(TEXT("Every action has its own value binding"), Data.InputComponent->GetAllActionValueBindings().Num(), NumOtherActions + 1);
+
+	// Compare addresses before reading through KeptBinding, which dangles if the storage moved the binding.
+	if (!TestTrue(TEXT("The action's value binding is still the kept binding"), BindingExtTest_FindValueBinding(*Data.InputComponent, Action) == KeptBinding))
+	{
+		return false;
+	}
+	TestEqual(TEXT("The kept binding keeps its handle"), KeptBinding->GetHandle(), KeptHandle);
+
+	WHEN(AKeyIsActuated(Data, TestKey));
+	AND(InputIsTicked(Data));
+	TestEqual(TEXT("The kept binding follows the action"), KeptBinding->GetValue().Get<float>(), 1.f);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputBindingValueBindingSurvivesRemovalTest, "Input.Binding.ActionValueBindingSurvivesRemovingAnother", BindingExtTestFlags)
+
+bool FInputBindingValueBindingSurvivesRemovalTest::RunTest(const FString& Parameters)
+{
+	UControllablePlayer& Data =
+	GIVEN(BindingExtTest_APlayerWithAction(this, EInputActionValueType::Axis1D));
+	UInputAction* Action = FInputTestHelper::FindAction(Data, TestAction);
+
+	// The removed binding comes before the kept one, so removing it would shift the kept one in contiguous storage.
+	const uint32 RemovedHandle = Data.InputComponent->BindActionValue(NewObject<UInputAction>(Data.Player)).GetHandle();
+	const FEnhancedInputActionValueBinding* const KeptBinding = &Data.InputComponent->BindActionValue(Action);
+	const uint32 KeptHandle = KeptBinding->GetHandle();
+	Data.InputComponent->BindActionValue(NewObject<UInputAction>(Data.Player));
+
+	TestTrue(TEXT("Removing the earlier value binding succeeds"), Data.InputComponent->RemoveBindingByHandle(RemovedHandle));
+
+	// Compare addresses before reading through KeptBinding, which dangles if the removal moved or deleted the binding.
+	if (!TestTrue(TEXT("The action's value binding is still the kept binding"), BindingExtTest_FindValueBinding(*Data.InputComponent, Action) == KeptBinding))
+	{
+		return false;
+	}
+	TestEqual(TEXT("The kept binding keeps its handle"), KeptBinding->GetHandle(), KeptHandle);
+
+	WHEN(AKeyIsActuated(Data, TestKey));
+	AND(InputIsTicked(Data));
+	TestEqual(TEXT("The kept binding follows the action"), KeptBinding->GetValue().Get<float>(), 1.f);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputBindingDeprecatedValueBindingsGetterTest, "Input.Binding.DeprecatedGetActionValueBindingsReturnsCopies", BindingExtTestFlags)
+
+bool FInputBindingDeprecatedValueBindingsGetterTest::RunTest(const FString& Parameters)
+{
+	UControllablePlayer& Data =
+	GIVEN(BindingExtTest_APlayerWithAction(this, EInputActionValueType::Axis1D));
+	UInputAction* Action = FInputTestHelper::FindAction(Data, TestAction);
+
+	const FEnhancedInputActionValueBinding& Binding = Data.InputComponent->BindActionValue(Action);
+	UInputAction* OtherAction = NewObject<UInputAction>(Data.Player);
+	const uint32 OtherHandle = Data.InputComponent->BindActionValue(OtherAction).GetHandle();
+
+	WHEN(AKeyIsActuated(Data, TestKey));
+	AND(InputIsTicked(Data));
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	static_assert(std::is_same_v<decltype(Data.InputComponent->GetActionValueBindings()), TArray<FEnhancedInputActionValueBinding>>,
+		"GetActionValueBindings must return copies, not a reference to the bindings");
+	const TArray<FEnhancedInputActionValueBinding> BindingCopies = Data.InputComponent->GetActionValueBindings();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if (!TestEqual(TEXT("There is a copy of every value binding"), BindingCopies.Num(), 2))
+	{
+		return false;
+	}
+	TestTrue(TEXT("The copy is not the binding itself"), &BindingCopies[0] != &Binding);
+	TestTrue(TEXT("The copy has the binding's action"), BindingCopies[0].GetAction() == Action);
+	TestEqual(TEXT("The copy has the binding's handle"), BindingCopies[0].GetHandle(), Binding.GetHandle());
+	TestEqual(TEXT("The copy has the binding's value"), BindingCopies[0].GetValue().Get<float>(), 1.f);
+	TestTrue(TEXT("The second copy has the other binding's action"), BindingCopies[1].GetAction() == OtherAction);
+	TestEqual(TEXT("The second copy has the other binding's handle"), BindingCopies[1].GetHandle(), OtherHandle);
+
+	TestTrue(TEXT("A copy can remove its binding"), Data.InputComponent->RemoveBinding(BindingCopies[1]));
+	if (TestEqual(TEXT("One binding remains"), Data.InputComponent->GetAllActionValueBindings().Num(), 1))
+	{
+		TestTrue(TEXT("The binding that remains is the first one"), &Data.InputComponent->GetAllActionValueBindings()[0] == &Binding);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputBindingClearForObjectTest,"Input.Binding.ClearBindingsForObjectRemovesOnlyThatObject", BindingExtTestFlags)
 
 bool FInputBindingClearForObjectTest::RunTest(const FString& Parameters)
 {

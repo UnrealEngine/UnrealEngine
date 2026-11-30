@@ -576,7 +576,7 @@ namespace
 						return true;
 					}
 				}
-				for (const FEnhancedInputActionValueBinding& Binding : EnhancedInputComponent->GetActionValueBindings())
+				for (const FEnhancedInputActionValueBinding& Binding : EnhancedInputComponent->GetAllActionValueBindings())
 				{
 					if (Actions.Contains(Binding.GetAction()))
 					{

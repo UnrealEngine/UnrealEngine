@@ -597,7 +597,7 @@ void UPhysicsPlayerInputListenerSubsystem::MirrorRegistration(FPhysicsInputRegis
 				ListenedActions.Add(Binding->GetAction());
 			}
 		}
-		for (const FEnhancedInputActionValueBinding& Binding : LiveComponent->GetActionValueBindings())
+		for (const FEnhancedInputActionValueBinding& Binding : LiveComponent->GetAllActionValueBindings())
 		{
 			if (Binding.GetAction() != nullptr)
 			{

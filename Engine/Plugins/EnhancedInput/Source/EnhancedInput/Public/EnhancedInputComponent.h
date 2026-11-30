@@ -4,6 +4,7 @@
 
 #include "Components/InputComponent.h"
 #include "Concepts/DerivedFrom.h"
+#include "Containers/IndirectArray.h"
 #include "InputAction.h"
 
 #include "EnhancedInputComponent.generated.h"
@@ -381,8 +382,14 @@ protected:
 	/** The collection of action bindings. */
 	TArray<TUniquePtr<FEnhancedInputActionEventBinding>> EnhancedActionEventBindings;
 
-	/** The collection of action value bindings. These do not have delegates and are used to store a copy of the current action value only. */
-	TArray<FEnhancedInputActionValueBinding> EnhancedActionValueBindings;	// TODO: TSortedMap?
+	/**
+	 * The collection of action value bindings. These do not have delegates and are used to store a copy of the current action value only.
+	 * Stored indirectly so that the references BindActionValue returns stay valid when other value bindings are added or removed.
+	 */
+	TIndirectArray<FEnhancedInputActionValueBinding> ActionValueBindings;
+
+	UE_DEPRECATED(6.0, "EnhancedActionValueBindings is no longer used and is always empty. Value bindings are now stored in ActionValueBindings, so that the references BindActionValue returns stay valid when other value bindings are added or removed. Use BindActionValue, RemoveBinding, ClearActionValueBindings and GetAllActionValueBindings instead.")
+	TArray<FEnhancedInputActionValueBinding> EnhancedActionValueBindings;
 
 	/** Debug key bindings, available in non-shipping builds only. */
 	TArray<TUniquePtr<FInputDebugKeyBinding>> DebugKeyBindings;
@@ -399,6 +406,8 @@ protected:
 	bool bShouldCheckForLegacyKeyConsumption = false;
 
 public:
+
+	UE_API virtual ~UEnhancedInputComponent();
 
 	/**
 	 * Sets whether this component supports checking for legacy input binds that might consume keys
@@ -428,7 +437,7 @@ public:
 	 *
 	 */
 	void ClearActionEventBindings() { EnhancedActionEventBindings.Reset(); }
-	void ClearActionValueBindings() { EnhancedActionValueBindings.Reset(); }
+	void ClearActionValueBindings() { ActionValueBindings.Reset(); }
 	void ClearDebugKeyBindings() { DebugKeyBindings.Reset(); }
 
 	/** Removes all action bindings. */
@@ -443,8 +452,20 @@ public:
 	 * @see BindAction, ClearActionEventBindings, GetNumActionEventBindings, RemoveActionEventBinding
 	*/
 	const TArray<TUniquePtr<FEnhancedInputActionEventBinding>>& GetActionEventBindings() const { return EnhancedActionEventBindings; }
-	const TArray<FEnhancedInputActionValueBinding>& GetActionValueBindings() const { return EnhancedActionValueBindings; }
+	const TIndirectArray<FEnhancedInputActionValueBinding>& GetAllActionValueBindings() const { return ActionValueBindings; }
 	const TArray<TUniquePtr<FInputDebugKeyBinding>>& GetDebugKeyBindings() const { return DebugKeyBindings; }
+
+	UE_DEPRECATED(6.0, "GetActionValueBindings returns a temporary array of copies of the value bindings, because they are no longer stored in a TArray. Do not keep pointers or references into it. Use GetAllActionValueBindings to access the bindings themselves.")
+	TArray<FEnhancedInputActionValueBinding> GetActionValueBindings() const
+	{
+		TArray<FEnhancedInputActionValueBinding> BindingCopies;
+		BindingCopies.Reserve(ActionValueBindings.Num());
+		for (const FEnhancedInputActionValueBinding& Binding : ActionValueBindings)
+		{
+			BindingCopies.Add(Binding);
+		}
+		return BindingCopies;
+	}
 
 	/**
 	 * Removes the action binding at the specified index.
@@ -550,16 +571,23 @@ public:
 	/**
 	 * Binds a UInputAction assigned via UInputMappingContext to this component.
 	 * No delegate will be called when this action triggers. The binding simply reflects the current value of the action.
+	 *
+	 * There is one value binding per action, so every caller that binds the same action gets the same binding.
+	 * The returned reference stays valid until that binding is removed or this component is destroyed.
 	 */
 	FEnhancedInputActionValueBinding& BindActionValue(const UInputAction* Action)
 	{
 		// Only one action value binding is required per action
-		if (FEnhancedInputActionValueBinding* Existing = EnhancedActionValueBindings.FindByPredicate([Action](const FEnhancedInputActionValueBinding& TestBinding) { return TestBinding.GetAction() == Action; }))
+		for (FEnhancedInputActionValueBinding& Existing : ActionValueBindings)
 		{
-			return *Existing;
+			if (Existing.GetAction() == Action)
+			{
+				return Existing;
+			}
 		}
 
-		return EnhancedActionValueBindings.Add_GetRef(FEnhancedInputActionValueBinding(Action));
+		const int32 NewIndex = ActionValueBindings.Add(new FEnhancedInputActionValueBinding(Action));
+		return ActionValueBindings[NewIndex];
 	}
 
 	/**

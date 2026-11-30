@@ -1891,7 +1891,7 @@ bool UEnhancedPlayerInput::EvaluateInputComponentDelegates(UInputComponent* cons
 		TriggeredActionsThisTick.Reset();
 
 		// Update action value bindings
-		for (const FEnhancedInputActionValueBinding& Binding : IC->GetActionValueBindings())
+		for (const FEnhancedInputActionValueBinding& Binding : IC->GetAllActionValueBindings())
 		{
 			if (const UInputAction* Action = Binding.GetAction())
 			{
@@ -1993,7 +1993,7 @@ void UEnhancedPlayerInput::EvaluateBlockedInputComponent(UInputComponent* InputC
 
 	if (UEnhancedInputComponent* IC = Cast<UEnhancedInputComponent>(InputComponent))
 	{
-		for (const FEnhancedInputActionValueBinding& Binding : IC->GetActionValueBindings())
+		for (const FEnhancedInputActionValueBinding& Binding : IC->GetAllActionValueBindings())
 		{
 			Binding.CurrentValue.Reset();
 		}

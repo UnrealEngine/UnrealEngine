@@ -206,7 +206,7 @@ namespace PlayCheckDrive
 		{
 			OutBoundActions.Add(EventBinding->GetAction());
 		}
-		for (const FEnhancedInputActionValueBinding& ValueBinding : InputComponent.GetActionValueBindings())
+		for (const FEnhancedInputActionValueBinding& ValueBinding : InputComponent.GetAllActionValueBindings())
 		{
 			OutBoundActions.Add(ValueBinding.GetAction());
 		}

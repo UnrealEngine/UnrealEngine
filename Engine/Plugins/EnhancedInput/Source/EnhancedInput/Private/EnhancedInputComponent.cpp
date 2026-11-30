@@ -14,6 +14,12 @@ UEnhancedInputComponent::UEnhancedInputComponent(const FObjectInitializer& Objec
 	bBlockInput = false;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+UEnhancedInputComponent::~UEnhancedInputComponent()
+{
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 bool UEnhancedInputComponent::ShouldCheckForLegacyKeyConsumption() const
 {
 	return bShouldCheckForLegacyKeyConsumption;
@@ -35,7 +41,7 @@ void UEnhancedInputComponent::SetShouldFireDelegatesInEditor(const bool bInNewVa
 
 bool UEnhancedInputComponent::HasBindings( ) const
 {
-	return GetActionEventBindings().Num() > 0 || GetActionValueBindings().Num() > 0 || GetDebugKeyBindings().Num() > 0 || Super::HasBindings();
+	return GetActionEventBindings().Num() > 0 || GetAllActionValueBindings().Num() > 0 || GetDebugKeyBindings().Num() > 0 || Super::HasBindings();
 }
 
 void UEnhancedInputComponent::ClearActionBindings()
@@ -58,8 +64,8 @@ void UEnhancedInputComponent::ClearBindingsForObject(UObject* InOwner)
 	}
 }
 
-template<typename T>
-bool RemoveBindingByIndex(TArray<T>& Bindings, const int32 BindingIndex)
+template<typename BindingArrayType>
+bool RemoveBindingByIndex(BindingArrayType& Bindings, const int32 BindingIndex)
 {
 	if (BindingIndex >= 0 && BindingIndex < Bindings.Num())
 	{
@@ -76,7 +82,7 @@ bool UEnhancedInputComponent::RemoveActionEventBinding(const int32 BindingIndex)
 
 bool UEnhancedInputComponent::RemoveActionValueBinding(const int32 BindingIndex)
 {
-	return RemoveBindingByIndex(EnhancedActionValueBindings, BindingIndex);
+	return RemoveBindingByIndex(ActionValueBindings, BindingIndex);
 }
 
 bool UEnhancedInputComponent::RemoveDebugKeyBinding(const int32 BindingIndex)
@@ -88,13 +94,19 @@ bool UEnhancedInputComponent::RemoveBindingByHandle(const uint32 Handle)
 {
 	auto TryRemove = [](auto& Bindings, auto Predicate)
 	{
-		int32 EventFoundIndex = Bindings.IndexOfByPredicate(Predicate);
-		return EventFoundIndex != INDEX_NONE && RemoveBindingByIndex(Bindings, EventFoundIndex);
+		for (int32 Index = 0; Index < Bindings.Num(); ++Index)
+		{
+			if (Predicate(Bindings[Index]))
+			{
+				return RemoveBindingByIndex(Bindings, Index);
+			}
+		}
+		return false;
 	};
 
 	// TODO: Searching three separate arrays is slow. Store a map of handles -> type? (and index?)
 	return	TryRemove(EnhancedActionEventBindings, [Handle](const TUniquePtr<FEnhancedInputActionEventBinding>& Binding) { return Binding->GetHandle() == Handle; }) ||
-			TryRemove(EnhancedActionValueBindings, [Handle](const FEnhancedInputActionValueBinding& Binding) { return Binding.GetHandle() == Handle; }) ||
+			TryRemove(ActionValueBindings, [Handle](const FEnhancedInputActionValueBinding& Binding) { return Binding.GetHandle() == Handle; }) ||
 			TryRemove(DebugKeyBindings, [Handle](const TUniquePtr<FInputDebugKeyBinding>& Binding) { return Binding->GetHandle() == Handle; });
 }
 
@@ -105,7 +117,7 @@ bool UEnhancedInputComponent::RemoveBinding(const FInputBindingHandle& BindingTo
 
 FInputActionValue UEnhancedInputComponent::GetBoundActionValue(const UInputAction* Action) const
 {
-	for (const FEnhancedInputActionValueBinding& Binding : GetActionValueBindings())
+	for (const FEnhancedInputActionValueBinding& Binding : GetAllActionValueBindings())
 	{
 		if (Binding.GetAction() == Action)
 		{
