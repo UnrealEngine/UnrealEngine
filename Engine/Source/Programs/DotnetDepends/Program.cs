@@ -155,7 +155,7 @@ internal static class Program
 		DirectoryReference buildRecordDirectory,
 		DirectoryReference publishDirectory)
 	{
-		string? reason = CompileScriptModule.FindOutOfDateReason(projectFile, buildRecordDirectory, publishDirectory, NullLogger.Instance);
+		string? reason = ProjectBuildRecords.FindOutOfDateReason(projectFile, buildRecordDirectory, publishDirectory, NullLogger.Instance);
 		if (reason is null)
 		{
 			return ExitCode.Success;
@@ -262,7 +262,7 @@ internal static class Program
 		ExitCode prepareResult;
 		try
 		{
-			prepareResult = CompileScriptModule.CopyPendingBuildRecords(referenceFile, pendingDirectory, referencePendingDirectory, Log.Logger)
+			prepareResult = ProjectBuildRecords.CopyPendingBuildRecords(referenceFile, pendingDirectory, referencePendingDirectory, Log.Logger)
 				? ExitCode.Success
 				: Prepare(referenceFile, referencePendingDirectory, globalProperties);
 		}
@@ -313,7 +313,7 @@ internal static class Program
 		// The scripts show this output on every build, so only warnings and errors. Not set in Main, since setting up the
 		// logger would cost check, which doesn't log, a few milliseconds.
 		Log.OutputLevel = LogEventType.Warning;
-		if (CompileScriptModule.WritePendingBuildRecords(projectFile, pendingDirectory, globalProperties, Log.Logger))
+		if (ProjectBuildRecords.WritePendingBuildRecords(projectFile, pendingDirectory, globalProperties, Log.Logger))
 		{
 			return ExitCode.Success;
 		}
@@ -335,7 +335,7 @@ internal static class Program
 	{
 		// Only warnings and errors, as in Prepare
 		Log.OutputLevel = LogEventType.Warning;
-		if (CompileScriptModule.CompleteBuildRecords(projectFile, pendingDirectory, buildRecordDirectory, Log.Logger))
+		if (ProjectBuildRecords.CompleteBuildRecords(projectFile, pendingDirectory, buildRecordDirectory, Log.Logger))
 		{
 			return ExitCode.Success;
 		}
