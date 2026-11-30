@@ -5,6 +5,7 @@
 #include "NessBlob.h"
 
 #include "Containers/Array.h"
+#include "Containers/UnrealString.h"
 #include "HAL/Platform.h"
 #include "HAL/UnrealMemory.h"
 #include "IO/IoHash.h"
@@ -14,6 +15,7 @@
 #include <new>
 
 class ICompileSession;
+struct FDataItemType;
 
 /** Handles resolve through this. */
 extern ICompileSession* GCurrentCompileSession;
@@ -28,7 +30,8 @@ public:
 	/** See MakeHandleIdentity. Zero for a null handle. */
 	FIoHash Identity;
 
-	const void* GetUntyped() const;
+	/** ReaderType is the type the caller reads the value as. */
+	const void* GetUntyped(const FDataItemType* ReaderType) const;
 
 	/** Finalized with no value. Reads the handle, like Get. */
 	bool IsEmpty() const;
@@ -51,6 +54,12 @@ struct FDataItemType
 
 	// A new value from a saved blob, allocated with FMemory::Malloc. Null if the blob does not load.
 	void* (*Load)(FMemoryView Blob);
+
+	// Ness name of the type
+	FString (*GetTypeName)();
+
+	// See HashNessSchema
+	FIoHash (*GetSchemaHash)();
 };
 
 template <typename T>
@@ -77,6 +86,12 @@ inline const FDataItemType TDataItemType = {
 			return nullptr;
 		}
 		return Loaded;
+	},
+	[]() { return GetNessTypeName<T>(); },
+	[]()
+	{
+		static const FIoHash Hash = HashNessSchema<T>();
+		return Hash;
 	}};
 
 /** Fills a slot with raw bytes. */
@@ -146,7 +161,7 @@ inline TCompileHandleUntyped ToReadHandle(const FOutputHandleUntyped& OutputHand
 template <typename T>
 const T* TCompileHandle<T>::Get() const
 {
-	return static_cast<const T*>(GetUntyped());
+	return static_cast<const T*>(GetUntyped(&TDataItemType<T>));
 }
 
 template <typename T>

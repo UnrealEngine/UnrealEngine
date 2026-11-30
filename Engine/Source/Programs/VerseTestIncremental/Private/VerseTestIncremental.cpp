@@ -10,6 +10,7 @@
 #include "GlitchRecord.h"
 #include "NessCtti.h"
 #include "ParseQueries.h"
+#include "ProjectQueries.h"
 
 #include "AutoRTFM/Defines.h"
 #include "Containers/Array.h"
@@ -376,7 +377,8 @@ private:
 	// 2 - takes FBuildSettings, and gives the toolchain Vsts from the parse and filter queries
 	// 3 - reports the glitches of the parse and filter queries, and does not compile after a syntax error
 	// 4 - FBuildRecord carries every glitch of the build
-	static inline const FQueryRegistration BuildQueryRegistration{&FSession::BuildQuery, "BuildQuery", 4};
+	// 5 - makes the source project from the project layout query
+	static inline const FQueryRegistration BuildQueryRegistration{&FSession::BuildQuery, "BuildQuery", 5};
 
 	// Gives every source snippet its Vst from the parse and filter queries, so that the toolchain does not parse it,
 	// and reports the glitches of those queries to Diagnostics.
@@ -428,16 +430,59 @@ private:
 		}
 	}
 
+	// The source project of the project layout query's packages, which name their files, so nothing is scanned.
+	// Null if the project file could not be used.
+	uLang::TSPtr<uLang::CSourceFileProject> MakeProject(ICompileContext& Context, uLang::CDiagnostics& Diagnostics)
+	{
+		const FProjectLayout* Layout = Context.Execute(ProjectLayoutQuery, ProjectFilePath).Get();
+		for (const FGlitchRecord& Glitch : Layout->Glitches)
+		{
+			Diagnostics.AppendGlitch(MakeGlitch(Glitch));
+		}
+		if (Diagnostics.HasErrors())
+		{
+			return nullptr;
+		}
+
+		uLang::TArray<uLang::SPackageDesc> PackageDescs;
+		TArray<bool> PackagesReadOnly;
+		for (const TCompileHandle<FPackageLayout>& PackageHandle : Layout->Packages)
+		{
+			if (const FPackageLayout* Package = PackageHandle.Get())
+			{
+				PackageDescs.Add(Package->Desc);
+				PackagesReadOnly.Add(Package->bReadOnly);
+			}
+		}
+
+		const uLang::TSRef<uLang::CDiagnostics> ProjectDiagnostics = uLang::TSRef<uLang::CDiagnostics>::New();
+		const uLang::TSRef<uLang::CSourceFileProject> Project = uLang::TSRef<uLang::CSourceFileProject>::New(
+			uLang::FilePathUtils::GetNameFromFileOrDir(ProjectFilePath), FileSystem, PackageDescs, ProjectDiagnostics, /*bValkyrieSource =*/false);
+		for (const uLang::TSRef<uLang::SGlitch>& Glitch : ProjectDiagnostics->GetGlitches())
+		{
+			Diagnostics.AppendGlitch(Glitch);
+		}
+
+		for (int32 Index = 0; Index < PackagesReadOnly.Num(); ++Index)
+		{
+			Project->_Packages[Index]._bReadonly = PackagesReadOnly[Index];
+		}
+		return Project;
+	}
+
 	void RunBuild(ICompileContext& Context, const FBuildSettings& Settings, FBuildRecord& Record)
 	{
 		uLang::TSRef<uLang::CDiagnostics> Diagnostics = uLang::TSRef<uLang::CDiagnostics>::New();
 
-		uLang::TSRef<uLang::CSourceFileProject> Project = uLang::TSRef<uLang::CSourceFileProject>::New(ProjectFilePath, FileSystem, Diagnostics);
-		Record.NumPackages = Project->_Packages.Num();
-		Record.NumSnippets = Project->GetNumSnippets();
+		const uLang::TSPtr<uLang::CSourceFileProject> Project = MakeProject(Context, *Diagnostics);
+		if (Project)
+		{
+			Record.NumPackages = Project->_Packages.Num();
+			Record.NumSnippets = Project->GetNumSnippets();
+		}
 
 		bool bCompiled = false;
-		if (!Diagnostics->HasErrors())
+		if (Project && !Diagnostics->HasErrors())
 		{
 			uLang::SBuildParams Params;
 			Params._bSemanticAnalysisOnly = true;
@@ -459,7 +504,7 @@ private:
 				BuildContext._Params = Params;
 				BuildContext.bCloneValidSnippetVsts = true;
 
-				BuildManager->SetSourceProject(Project);
+				BuildManager->SetSourceProject(Project.AsRef());
 				BuildManager->ResetSemanticProgram();
 				const uLang::SBuildResults Results = BuildManager->BuildProject(*Project, BuildContext);
 				bCompiled = !Results.HasFailure();

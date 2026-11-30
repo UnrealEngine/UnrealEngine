@@ -4,7 +4,9 @@
 
 #include "Containers/Array.h"
 #include "Containers/StringView.h"
+#include "Containers/UnrealString.h"
 #include "HAL/Platform.h"
+#include "IO/IoHash.h"
 #include "Memory/MemoryView.h"
 #include "NessBind.h"
 #include "NessBindCpp.h"
@@ -73,17 +75,18 @@ void BindRegisteredNessTypes();
 #define NESS_BLOB_BIND_CUSTOM_STRUCT(BINDING) \
 	static Ness::TResidentStructRegistration<Ness::TCustomBinding<BINDING::Type, BINDING>, FNessRuntime, &Ness::BindNamedCustomStruct<BINDING, FNessRuntime>> UE_JOIN(GNessCustomStruct, __COUNTER__)
 
-// One self-contained allocation: names, schemas, then the struct's members.
+// The struct's members. The blob does not say what it holds: it loads only as the type it was saved as, with the
+// schema that type had then. See HashNessSchema.
 TArray64<uint8> SaveNessBlobUntyped(const void* Struct, Ness::FSplitStructId Id);
 
-// Struct must be a constructed instance of the type that was saved. False if the blob does not validate.
-bool LoadNessBlobUntyped(FMemoryView Blob, void* Struct);
+// Struct must be a constructed instance of the type that was saved. The blob is not validated, so always true.
+bool LoadNessBlobUntyped(FMemoryView Blob, void* Struct, Ness::FSplitStructId Id);
 
 template <Ness::CttiReflected T>
 void BindNessStructOnce();
 
 // Binds what a member of a reflected struct needs: the member's type if it is a reflected struct or has a custom
-// binding named by Ness::TCustomBind, or the element type if the member is a TArray of them.
+// binding named by Ness::TCustomBind, or the element type if the member is a container of them.
 template <typename TMember>
 struct TBindNessMember
 {
@@ -97,6 +100,17 @@ struct TBindNessMember
 		{
 			Ness::BindCustomStructOnce<TMember, typename Ness::TCustomBind<TMember>::Type, FNessRuntime>();
 		}
+	}
+};
+
+// An enum reflected with NESS_REFLECT_ENUM is declared, as one value per enumerator.
+template <typename TMember>
+	requires std::is_enum_v<TMember>
+struct TBindNessMember<TMember>
+{
+	static void Bind()
+	{
+		static Ness::TScopedEnumDeclaration<TMember, Ness::EEnumMode::Flat, FNessRuntime> Declaration;
 	}
 };
 
@@ -132,6 +146,27 @@ void BindNessTypeOnce()
 	TBindNessMember<T>::Bind();
 }
 
+// Hash of what a blob of the struct is written against: the schemas of the struct and of every struct and enum it
+// reaches through its members, as Ness saves them, the names they use as text, and the version each struct declares.
+// A blob loads only while its type has the hash it was saved with.
+FIoHash HashNessSchemaUntyped(Ness::FSplitStructId Id);
+
+FString GetNessTypeNameUntyped(Ness::FDeclId Id);
+
+template <typename T>
+FIoHash HashNessSchema()
+{
+	BindNessTypeOnce<T>();
+	return HashNessSchemaUntyped(Ness::GetStructId<FNessIds, T>());
+}
+
+template <typename T>
+FString GetNessTypeName()
+{
+	const Ness::FSplitStructId Id = Ness::GetStructId<FNessIds, T>();
+	return GetNessTypeNameUntyped(Id.DeclId);
+}
+
 template <typename T>
 TArray64<uint8> SaveNessBlob(const T& Value)
 {
@@ -143,5 +178,5 @@ template <typename T>
 bool LoadNessBlob(FMemoryView Blob, T& OutValue)
 {
 	BindNessTypeOnce<T>();
-	return LoadNessBlobUntyped(Blob, &OutValue);
+	return LoadNessBlobUntyped(Blob, &OutValue, Ness::GetStructId<FNessIds, T>());
 }

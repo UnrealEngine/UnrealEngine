@@ -21,8 +21,43 @@ static void ClearHandles(const FExecutionRecord& Record, TMap<FIoHash, FHandleEn
 	}
 }
 
-void InvalidateQueries(TMap<FIoHash, TUniquePtr<FExecutionRecord>>& ExecutionRecords, TMap<FIoHash, FHandleEntry>& Handles)
+// True if every type the query opened a handle as still has the schema hash the query recorded.
+static bool AreOpenedSchemasCurrent(const FExecutionRecord& Record, const TMap<FString, FIoHash>& SchemaHashes)
 {
+	for (const FOpenedSchema& Opened : Record.Result.OpenedSchemas)
+	{
+		const FIoHash* Current = SchemaHashes.Find(Opened.TypeName);
+		if (Current == nullptr || *Current != Opened.Hash)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+// True if every typed value the query produced was saved with the schema hash its type has now.
+static bool AreProducedSchemasCurrent(const FExecutionRecord& Record, const TMap<FIoHash, FHandleEntry>& Handles)
+{
+	for (uint32 Index = 0; Index < Record.Result.NumHandles; ++Index)
+	{
+		const FHandleEntry& Handle = Handles.FindChecked(MakeHandleIdentity(Record.Request.Identity, Index));
+		if (Handle.Type != nullptr && !Handle.ContentHash.IsZero() && Handle.SchemaHash != Handle.Type->GetSchemaHash())
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+void InvalidateQueries(TMap<FIoHash, TUniquePtr<FExecutionRecord>>& ExecutionRecords, TMap<FIoHash, FHandleEntry>& Handles, const TMap<FString, const FDataItemType*>& SchemaTypes)
+{
+	// Ness type name to its schema hash now
+	TMap<FString, FIoHash> SchemaHashes;
+	for (const TPair<FString, const FDataItemType*>& SchemaType : SchemaTypes)
+	{
+		SchemaHashes.Add(SchemaType.Key, SchemaType.Value->GetSchemaHash());
+	}
+
 	// Handle identity to the completed queries that opened it
 	TMap<FIoHash, TArray<FExecutionRecord*>> Openers;
 
@@ -46,7 +81,9 @@ void InvalidateQueries(TMap<FIoHash, TUniquePtr<FExecutionRecord>>& ExecutionRec
 
 		const FQueryRegistration* Registration = FindQueryRegistrationByBaseIdentity(Record.Request.BaseIdentity);
 		check(Registration != nullptr);
-		if (Registration->Validation == EQueryValidation::External)
+		if (Registration->Validation == EQueryValidation::External
+			|| !AreOpenedSchemasCurrent(Record, SchemaHashes)
+			|| !AreProducedSchemasCurrent(Record, Handles))
 		{
 			Record.State = EQueryExecutionState::Stale;
 			ToSpread.Add(&Record);

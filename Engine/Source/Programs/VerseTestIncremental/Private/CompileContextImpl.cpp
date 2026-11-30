@@ -27,8 +27,13 @@ ICompileSession& FCompileContext::GetSession()
 	return Session;
 }
 
-void FCompileContext::NotifyHandleOpened(const FIoHash& Identity)
+void FCompileContext::NotifyHandleOpened(const FIoHash& Identity, const FDataItemType* ReaderType)
 {
+	if (ReaderType != nullptr)
+	{
+		OpenedTypes.AddUnique(ReaderType);
+	}
+
 	if (!OpenedHandles.ContainsByPredicate([&Identity](const FOpenedHandle& Opened) { return Opened.Identity == Identity; }))
 	{
 		OpenedHandles.Add(FOpenedHandle{Identity, Session.GetDataItemContentHash(Identity)});

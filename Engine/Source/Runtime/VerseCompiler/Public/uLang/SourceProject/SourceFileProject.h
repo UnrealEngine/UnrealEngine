@@ -10,6 +10,7 @@ namespace uLang
 {
 
 struct SPackageDesc;
+struct SProjectDesc;
 
 /**
  * A source snippet on disk
@@ -162,6 +163,9 @@ public:
     VERSECOMPILER_API TOptional<TSRef<CSourceFileSnippet>> FindSnippetByFilePath(const CUTF8StringView& FilePath) const;
     VERSECOMPILER_API TOptional<TSRef<CSourceFileSnippet>> AddSnippet(const CUTF8StringView& FilePath); // Look up module by file path and add snippet to it - might fail if file path is not under root path
     VERSECOMPILER_API bool RemoveSnippet(const CUTF8StringView& FilePath); // Look up module by file path and remove snippet from it
+
+    /// Parses the contents of a project file. False if they are malformed.
+    VERSECOMPILER_API static bool ParseProjectDesc(const CUTF8StringView& Contents, SProjectDesc& OutProjectDesc);
 
     AUTORTFM_ENABLE VERSECOMPILER_API static bool IsSnippetFile(const CUTF8StringView& FilePath);
     AUTORTFM_ENABLE VERSECOMPILER_API static bool IsModuleFile(const CUTF8StringView& FilePath);

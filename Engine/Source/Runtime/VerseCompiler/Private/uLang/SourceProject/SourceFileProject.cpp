@@ -635,16 +635,8 @@ CSourceFileProject::CSourceFileProject(const CUTF8String& ProjectFilePath, const
 
     if (bReadSuccess)
     {
-        // Set up RapidJSON document
-        JSONAllocator Allocator;
-        JSONMemoryPoolAllocator MemoryPoolAllocator(RAPIDJSON_ALLOCATOR_DEFAULT_CHUNK_CAPACITY, &Allocator);
-        const size_t StackCapacity = 1024;
-        JSONDocument ProjectDocument(&MemoryPoolAllocator, StackCapacity, &Allocator);
-
-        // Parse project file into document
         SProjectDesc ProjectDesc;
-        ProjectDocument.Parse(ProjectFileContents.AsCString(), ProjectFileContents.ByteLen());
-        if (!ProjectDocument.HasParseError() && FromJSON(ProjectDocument, &ProjectDesc))
+        if (ParseProjectDesc(ProjectFileContents.ToStringView(), ProjectDesc))
         {
             _MaxNumPersistentVars = ProjectDesc._MaxNumPersistentVars;
             for (const SPackageRef& PackageRef : ProjectDesc._Packages)
@@ -764,6 +756,19 @@ bool CSourceFileProject::RemoveSnippet(const CUTF8StringView& FilePath)
     }
 
     return false;
+}
+
+bool CSourceFileProject::ParseProjectDesc(const CUTF8StringView& Contents, SProjectDesc& OutProjectDesc)
+{
+    // Set up RapidJSON document
+    JSONAllocator Allocator;
+    JSONMemoryPoolAllocator MemoryPoolAllocator(RAPIDJSON_ALLOCATOR_DEFAULT_CHUNK_CAPACITY, &Allocator);
+    const size_t StackCapacity = 1024;
+    JSONDocument ProjectDocument(&MemoryPoolAllocator, StackCapacity, &Allocator);
+
+    // Parse project file into document
+    ProjectDocument.Parse(reinterpret_cast<const char*>(Contents._Begin), static_cast<size_t>(Contents.ByteLen()));
+    return !ProjectDocument.HasParseError() && FromJSON(ProjectDocument, &OutProjectDesc);
 }
 
 bool CSourceFileProject::IsSnippetFile(const CUTF8StringView& FilePath)

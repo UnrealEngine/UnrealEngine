@@ -7,6 +7,7 @@
 #include "QueryRegistry.h"
 
 #include "Containers/Array.h"
+#include "Containers/UnrealString.h"
 #include "HAL/Platform.h"
 #include "Memory/MemoryView.h"
 #include "Templates/Tuple.h"
@@ -48,11 +49,19 @@ struct FOpenedHandle
 	FIoHash ContentHash;
 };
 
+// A type the query read a handle as, and its layout at the time
+struct FOpenedSchema
+{
+	FString TypeName; // Ness name
+	FIoHash Hash; // See HashNessSchema
+};
+
 struct FQueryResult
 {
 	uint32 NumHandles = 0;
 	TArray<FIoHash> HandleContentHashes; // Of each handle the query produced, by index
 	TArray<FOpenedHandle> OpenedHandles;
+	TArray<FOpenedSchema> OpenedSchemas;
 };
 
 struct FExecutionRecord

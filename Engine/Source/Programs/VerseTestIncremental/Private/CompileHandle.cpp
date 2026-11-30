@@ -19,7 +19,7 @@ FIoHash MakeHandleIdentity(const FIoHash& QueryIdentity, uint32 Index)
 }
 
 // Suspends the calling query until the handle is finalized.
-static void WaitUntilFinalized(const TCompileHandleUntyped& Handle)
+static void WaitUntilFinalized(const TCompileHandleUntyped& Handle, const FDataItemType* ReaderType = nullptr)
 {
 	check(!Handle.Identity.IsZero());
 	check(GCurrentCompileSession != nullptr);
@@ -33,18 +33,18 @@ static void WaitUntilFinalized(const TCompileHandleUntyped& Handle)
 
 	if (GCurrentCompileContext != nullptr)
 	{
-		GCurrentCompileContext->NotifyHandleOpened(Handle.Identity);
+		GCurrentCompileContext->NotifyHandleOpened(Handle.Identity, ReaderType);
 	}
 }
 
-const void* TCompileHandleUntyped::GetUntyped() const
+const void* TCompileHandleUntyped::GetUntyped(const FDataItemType* ReaderType) const
 {
 	if (Identity.IsZero())
 	{
 		return nullptr;
 	}
 
-	WaitUntilFinalized(*this);
+	WaitUntilFinalized(*this, ReaderType);
 	return GCurrentCompileSession->GetDataItem(Identity);
 }
 

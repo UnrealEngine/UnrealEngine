@@ -51,7 +51,7 @@ void FCompileSession::BeginSession()
 	check(SuspectChecks.IsEmpty() && PendingQueries.IsEmpty() && WaitingForDependency.IsEmpty() && ReadyToExecute.IsEmpty());
 
 	DestroyLiveObjects();
-	InvalidateQueries(ExecutionRecords, Handles);
+	InvalidateQueries(ExecutionRecords, Handles, SchemaTypes);
 }
 
 void FCompileSession::Execute(const TCompileHandleUntyped& Target)
@@ -102,6 +102,20 @@ void FCompileSession::Execute(const TCompileHandleUntyped& Target)
 				Executing->Context.OpenedHandles.RemoveAll([&OwnIdentity](const FOpenedHandle& Opened) { return Opened.Identity == OwnIdentity; });
 			}
 			Result.OpenedHandles = MoveTemp(Executing->Context.OpenedHandles);
+
+			for (const FDataItemType* Type : Executing->Context.OpenedTypes)
+			{
+				const FOpenedSchema& Opened = Result.OpenedSchemas.Add_GetRef(FOpenedSchema{Type->GetTypeName(), Type->GetSchemaHash()});
+				SchemaTypes.Add(Opened.TypeName, Type);
+			}
+		}
+
+		if (!Executing->Fiber.IsFinished())
+		{
+			checkf(!Executing->Context.WaitingOnIdentity.IsZero(), TEXT("A query suspended without a handle to wait on."));
+
+			// The query may have got the handle from a result it opened, with nothing asking for the query that produces it.
+			RequestHandle(Executing->Context.WaitingOnIdentity);
 		}
 
 		WakeWaitingQueries(Executing->Context.FilledIdentities);
@@ -110,9 +124,9 @@ void FCompileSession::Execute(const TCompileHandleUntyped& Target)
 
 		if (!Executing->Fiber.IsFinished())
 		{
-			checkf(!Executing->Context.WaitingOnIdentity.IsZero(), TEXT("A query suspended without a handle to wait on."));
-			checkf(GetDataItemState(Executing->Context.WaitingOnIdentity) != EDataItemState::Finalized, TEXT("A query suspended on a handle that is already finalized."));
-			WaitingForDependency.Add(MoveTemp(Executing));
+			// A suspect check that completed just now may have bound the handle already.
+			const bool bFinalized = GetDataItemState(Executing->Context.WaitingOnIdentity) == EDataItemState::Finalized;
+			(bFinalized ? ReadyToExecute : WaitingForDependency).Add(MoveTemp(Executing));
 		}
 	}
 
@@ -213,6 +227,7 @@ void FCompileSession::FinalizeDataItem(const FIoHash& Identity, void* Object, co
 	checkf(Handle.State == EDataItemState::Pending, TEXT("Handle %ls was finalized twice."), *LexToString(Identity));
 
 	Handle.Type = Type;
+	Handle.SchemaHash = Type->GetSchemaHash();
 	Handle.Object = Object;
 	FinalizeWithContent(Handle, Type->Save(Object));
 
@@ -288,6 +303,14 @@ void* FCompileSession::GetDataItem(const FIoHash& Identity)
 
 	if (Handle.Object == nullptr)
 	{
+		const bool bSchemaCurrent = Handle.SchemaHash == Handle.Type->GetSchemaHash();
+		if (!bSchemaCurrent)
+		{
+			// Logged first: a failed check prints nothing in this host.
+			UE_LOGF(LogVerseCompileSession, Error, "Handle %ls: the value was saved with another schema of %ls.", *LexToString(Identity), *Handle.Type->GetTypeName());
+		}
+		check(bSchemaCurrent);
+
 		Handle.Object = Handle.Type->Load(MakeMemoryView(Content));
 		if (Handle.Object == nullptr)
 		{

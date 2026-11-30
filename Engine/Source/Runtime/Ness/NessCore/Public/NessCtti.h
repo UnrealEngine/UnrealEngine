@@ -38,8 +38,8 @@ constexpr bool ValidateEnumFlags()
 
 #define _NESS_EXPAND(X) X
 
-#define _NESS_NUM_ARGS_(_1,_2,_3,_4,_5,_6,_7,_8,_9,_10,_11,_12,_13,_14,_15,_16, N, ...) N
-#define _NESS_NUM_ARGS(...) _NESS_NUM_ARGS_(__VA_ARGS__,16,15,14,13,12,11,10,9,8,7,6,5,4,3,2,1)
+#define _NESS_NUM_ARGS_(_1,_2,_3,_4,_5,_6,_7,_8,_9,_10,_11,_12,_13,_14,_15,_16,_17,_18,_19,_20,_21,_22,_23,_24,_25,_26,_27,_28,_29,_30,_31,_32, N, ...) N
+#define _NESS_NUM_ARGS(...) _NESS_NUM_ARGS_(__VA_ARGS__,32,31,30,29,28,27,26,25,24,23,22,21,20,19,18,17,16,15,14,13,12,11,10,9,8,7,6,5,4,3,2,1)
 
 #define _NESS_REFLECT_1( N, MACRO, NS, T, M)				MACRO(N-1, NS, T, M)
 #define _NESS_REFLECT_2( N, MACRO, NS, T, M, ...)			MACRO(N-2, NS, T, M)  _NESS_REFLECT_1(N, MACRO, NS, T, __VA_ARGS__)
@@ -57,6 +57,22 @@ constexpr bool ValidateEnumFlags()
 #define _NESS_REFLECT_14(N, MACRO, NS, T, M, ...)			MACRO(N-14, NS, T, M) _NESS_REFLECT_13(N, MACRO, NS, T, __VA_ARGS__)
 #define _NESS_REFLECT_15(N, MACRO, NS, T, M, ...)			MACRO(N-15, NS, T, M) _NESS_REFLECT_14(N, MACRO, NS, T, __VA_ARGS__)
 #define _NESS_REFLECT_16(N, MACRO, NS, T, M, ...)			MACRO(N-16, NS, T, M) _NESS_REFLECT_15(N, MACRO, NS, T, __VA_ARGS__)
+#define _NESS_REFLECT_17(N, MACRO, NS, T, M, ...)			MACRO(N-17, NS, T, M) _NESS_REFLECT_16(N, MACRO, NS, T, __VA_ARGS__)
+#define _NESS_REFLECT_18(N, MACRO, NS, T, M, ...)			MACRO(N-18, NS, T, M) _NESS_REFLECT_17(N, MACRO, NS, T, __VA_ARGS__)
+#define _NESS_REFLECT_19(N, MACRO, NS, T, M, ...)			MACRO(N-19, NS, T, M) _NESS_REFLECT_18(N, MACRO, NS, T, __VA_ARGS__)
+#define _NESS_REFLECT_20(N, MACRO, NS, T, M, ...)			MACRO(N-20, NS, T, M) _NESS_REFLECT_19(N, MACRO, NS, T, __VA_ARGS__)
+#define _NESS_REFLECT_21(N, MACRO, NS, T, M, ...)			MACRO(N-21, NS, T, M) _NESS_REFLECT_20(N, MACRO, NS, T, __VA_ARGS__)
+#define _NESS_REFLECT_22(N, MACRO, NS, T, M, ...)			MACRO(N-22, NS, T, M) _NESS_REFLECT_21(N, MACRO, NS, T, __VA_ARGS__)
+#define _NESS_REFLECT_23(N, MACRO, NS, T, M, ...)			MACRO(N-23, NS, T, M) _NESS_REFLECT_22(N, MACRO, NS, T, __VA_ARGS__)
+#define _NESS_REFLECT_24(N, MACRO, NS, T, M, ...)			MACRO(N-24, NS, T, M) _NESS_REFLECT_23(N, MACRO, NS, T, __VA_ARGS__)
+#define _NESS_REFLECT_25(N, MACRO, NS, T, M, ...)			MACRO(N-25, NS, T, M) _NESS_REFLECT_24(N, MACRO, NS, T, __VA_ARGS__)
+#define _NESS_REFLECT_26(N, MACRO, NS, T, M, ...)			MACRO(N-26, NS, T, M) _NESS_REFLECT_25(N, MACRO, NS, T, __VA_ARGS__)
+#define _NESS_REFLECT_27(N, MACRO, NS, T, M, ...)			MACRO(N-27, NS, T, M) _NESS_REFLECT_26(N, MACRO, NS, T, __VA_ARGS__)
+#define _NESS_REFLECT_28(N, MACRO, NS, T, M, ...)			MACRO(N-28, NS, T, M) _NESS_REFLECT_27(N, MACRO, NS, T, __VA_ARGS__)
+#define _NESS_REFLECT_29(N, MACRO, NS, T, M, ...)			MACRO(N-29, NS, T, M) _NESS_REFLECT_28(N, MACRO, NS, T, __VA_ARGS__)
+#define _NESS_REFLECT_30(N, MACRO, NS, T, M, ...)			MACRO(N-30, NS, T, M) _NESS_REFLECT_29(N, MACRO, NS, T, __VA_ARGS__)
+#define _NESS_REFLECT_31(N, MACRO, NS, T, M, ...)			MACRO(N-31, NS, T, M) _NESS_REFLECT_30(N, MACRO, NS, T, __VA_ARGS__)
+#define _NESS_REFLECT_32(N, MACRO, NS, T, M, ...)			MACRO(N-32, NS, T, M) _NESS_REFLECT_31(N, MACRO, NS, T, __VA_ARGS__)
 #define _NESS_REFLECT_THINGS(N, MACRO, ...)				_NESS_EXPAND(_NESS_REFLECT_##N(N, MACRO, __VA_ARGS__))
 
 #define _NESS_REFLECT_ENUM_INNER(NS, T, S, ...) \
@@ -170,7 +186,7 @@ template <class Ctti, typename Fn>
 static constexpr void ForEachVar(Fn&& Visitor)
 {
     constexpr int N = Ctti::NumVars;
-    static_assert(N <= 16, "Member overflow");
+    static_assert(N <= 32, "Member overflow");
     if constexpr (N > 0) Visitor.template operator()<typename Ctti::template Var<0>>();
     if constexpr (N > 1) Visitor.template operator()<typename Ctti::template Var<1>>();
     if constexpr (N > 2) Visitor.template operator()<typename Ctti::template Var<2>>();
@@ -187,6 +203,22 @@ static constexpr void ForEachVar(Fn&& Visitor)
     if constexpr (N > 13) Visitor.template operator()<typename Ctti::template Var<13>>();
     if constexpr (N > 14) Visitor.template operator()<typename Ctti::template Var<14>>();
     if constexpr (N > 15) Visitor.template operator()<typename Ctti::template Var<15>>();
+    if constexpr (N > 16) Visitor.template operator()<typename Ctti::template Var<16>>();
+    if constexpr (N > 17) Visitor.template operator()<typename Ctti::template Var<17>>();
+    if constexpr (N > 18) Visitor.template operator()<typename Ctti::template Var<18>>();
+    if constexpr (N > 19) Visitor.template operator()<typename Ctti::template Var<19>>();
+    if constexpr (N > 20) Visitor.template operator()<typename Ctti::template Var<20>>();
+    if constexpr (N > 21) Visitor.template operator()<typename Ctti::template Var<21>>();
+    if constexpr (N > 22) Visitor.template operator()<typename Ctti::template Var<22>>();
+    if constexpr (N > 23) Visitor.template operator()<typename Ctti::template Var<23>>();
+    if constexpr (N > 24) Visitor.template operator()<typename Ctti::template Var<24>>();
+    if constexpr (N > 25) Visitor.template operator()<typename Ctti::template Var<25>>();
+    if constexpr (N > 26) Visitor.template operator()<typename Ctti::template Var<26>>();
+    if constexpr (N > 27) Visitor.template operator()<typename Ctti::template Var<27>>();
+    if constexpr (N > 28) Visitor.template operator()<typename Ctti::template Var<28>>();
+    if constexpr (N > 29) Visitor.template operator()<typename Ctti::template Var<29>>();
+    if constexpr (N > 30) Visitor.template operator()<typename Ctti::template Var<30>>();
+    if constexpr (N > 31) Visitor.template operator()<typename Ctti::template Var<31>>();
 }
 
 } // namespace Ness

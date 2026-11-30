@@ -230,4 +230,40 @@ static_assert(CttiOf<S2<int>>::NumVars == 1);
 static_assert(CttiOf<S2<int>>::Var<0>::Name == std::string_view("a"));
 static_assert(CttiOf<S2<int>>::Var<0>::Offset == offsetof(S2<int>, a));
 
+//////////////////////////////////////////////////////////////////////////
+
+// As many members as the reflection macros allow
+struct S3
+{
+	int m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14, m15;
+	int m16, m17, m18, m19, m20, m21, m22, m23, m24, m25, m26, m27, m28, m29, m30, m31;
+};
+
+NESS_REFLECT_STRUCT(Ness::Test, S3, void,
+	m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14, m15,
+	m16, m17, m18, m19, m20, m21, m22, m23, m24, m25, m26, m27, m28, m29, m30, m31);
+
+static_assert(CttiOf<S3>::NumVars == 32);
+static_assert(CttiOf<S3>::Var<0>::Name == std::string_view("m0"));
+static_assert(CttiOf<S3>::Var<16>::Name == std::string_view("m16"));
+static_assert(CttiOf<S3>::Var<16>::Index == 16);
+static_assert(CttiOf<S3>::Var<31>::Name == std::string_view("m31"));
+static_assert(CttiOf<S3>::Var<31>::Offset == offsetof(S3, m31));
+
+// Visits every member once, in order
+template<class Ctti>
+static constexpr bool VisitsVarsInOrder()
+{
+	int NumVisited = 0;
+	bool bInOrder = true;
+	ForEachVar<Ctti>([&]<class Var>()
+	{
+		bInOrder &= Var::Index == NumVisited;
+		++NumVisited;
+	});
+	return bInOrder && NumVisited == Ctti::NumVars;
+}
+static_assert(VisitsVarsInOrder<CttiOf<S1>>());
+static_assert(VisitsVarsInOrder<CttiOf<S3>>());
+
 }

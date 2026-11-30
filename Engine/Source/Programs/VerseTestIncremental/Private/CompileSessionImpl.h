@@ -21,6 +21,7 @@ struct FHandleEntry
 	FIoHash ContentHash; // zero until finalized
 
 	const FDataItemType* Type = nullptr;
+	FIoHash SchemaHash; // Of Type when the content was saved. Zero if Type is null.
 	void* Object = nullptr; // Live object, a cache. The producer's value, or loaded from the content when first read.
 };
 
@@ -126,6 +127,9 @@ private:
 	TMap<FIoHash, TUniquePtr<FExecutionRecord>> ExecutionRecords;
 	TMap<FIoHash, FHandleEntry> Handles;
 	TMap<FIoHash, TArray64<uint8>> Contents;
+
+	// By Ness type name: each type a query opened a handle as
+	TMap<FString, const FDataItemType*> SchemaTypes;
 
 	TArray<FSuspectCheck> SuspectChecks;
 	TArray<FExecutionRecord*> PendingQueries;
