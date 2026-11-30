@@ -263,16 +263,34 @@ def _find_apk(executable: pathlib.Path) -> Optional[pathlib.Path]:
     apks = [executable.with_name(f"{stem}-arm64.apk"), executable.with_name(f"{stem}.apk"),
             executable.parent / stem / f"{stem}-arm64.apk", *sorted(executable.parent.glob(f"{stem}*.apk")),
             *sorted(executable.parent.glob(f"{stem}/*.apk"))]
-    return next((a for a in apks if a.is_file()), None)
+    return next((a for a in apks if a.is_file() and _apk_is_for(stem, a.name)), None)
 
 
-# Where the engine looks for its files (GetFileBasePath); ^ext/ is the app's external files dir.
-_AFS_FILES_DIR = "^ext/UnrealGame/VerseTestScriptCmd"
+def _apk_is_for(stem: str, apk_name: str) -> bool:
+    """Whether apk_name is this target and configuration's: a Development stem prefixes other targets' and configurations' APKs."""
+    if not apk_name.startswith(stem):
+        return True  # in the target's own folder
+    rest = apk_name[len(stem):-len(".apk")]
+    return rest == "" or (rest.startswith("-") and not rest.startswith(f"-{_PLATFORM}-"))
 
 
-def _files_root(package: str) -> str:
-    """Where the staged files are on the device (_AFS_FILES_DIR as an absolute path)."""
-    return f"/storage/emulated/0/Android/data/{package}/files/UnrealGame/VerseTestScriptCmd"
+# The programs' application names (IMPLEMENT_APPLICATION), which the engine uses as the project name; targets add suffixes.
+_PROGRAMS = ("VerseTestScriptCmd", "VerseCLR")
+
+
+def _program_name(executable: pathlib.Path) -> str:
+    stem = executable.stem if executable.suffix else executable.name
+    return next((name for name in _PROGRAMS if stem.startswith(name)), stem)
+
+
+def _afs_files_dir(executable: pathlib.Path) -> str:
+    """Where the engine looks for its files (GetFileBasePath: UnrealGame/<project>); ^ext/ is the app's external files dir."""
+    return f"^ext/UnrealGame/{_program_name(executable)}"
+
+
+def _files_root(package: str, executable: pathlib.Path) -> str:
+    """Where the staged files are on the device (_afs_files_dir as an absolute path)."""
+    return f"/storage/emulated/0/Android/data/{package}/files/UnrealGame/{_program_name(executable)}"
 
 
 def _apk_info(aapt: Optional[pathlib.Path], apk: pathlib.Path) -> tuple[str, str]:
@@ -315,7 +333,8 @@ def _deploy(adb: pathlib.Path, serial: str, executable: pathlib.Path, apk: pathl
             lines.append(OutputLine.from_stream('out', f"[{label}] {(result.stdout + result.stderr).strip()}"))
             return result.returncode == 0
 
-        stage_dir = ENGINE_DIR / "Saved" / _PLATFORM / "VerseTestScriptCmd"
+        stage_dir = ENGINE_DIR / "Saved" / _PLATFORM / _program_name(executable)
+        files_dir = _afs_files_dir(executable)
         try:
             count = mirror(staged_files(_PLATFORM, executable), stage_dir)
         except (OSError, ValueError) as e:
@@ -337,19 +356,19 @@ def _deploy(adb: pathlib.Path, serial: str, executable: pathlib.Path, apk: pathl
             _deployments[key] = f"Could not install {apk.name} on {serial}.\n" + "\n".join(line.message for line in lines)
             return _deployments[key]
         # Push through AFS so the app owns the files (adb-pushed files belong to the shell user: EACCES for the app).
-        step("afs rmdir", _afs(afs, adb, serial, package, "rmdir", _AFS_FILES_DIR))
-        step("afs mkdir", _afs(afs, adb, serial, package, "mkdir", _AFS_FILES_DIR))
-        if not step("afs push", _afs(afs, adb, serial, package, "push", stage_dir, _AFS_FILES_DIR, timeout=1800)):
+        step("afs rmdir", _afs(afs, adb, serial, package, "rmdir", files_dir))
+        step("afs mkdir", _afs(afs, adb, serial, package, "mkdir", files_dir))
+        if not step("afs push", _afs(afs, adb, serial, package, "push", stage_dir, files_dir, timeout=1800)):
             _deployments[key] = f"Could not push the staged files to {serial} through AFS.\n" + "\n".join(line.message for line in lines)
             return _deployments[key]
         # Check the push landed where the engine looks.
         probe = "Engine/Config/BaseEngine.ini"
-        found = _afs(afs, adb, serial, package, "fileexists", f"{_AFS_FILES_DIR}/{probe}")
-        lines.append(OutputLine.from_stream('out', f"[afs fileexists {_AFS_FILES_DIR}/{probe}] {(found.stdout + found.stderr).strip()}"))
+        found = _afs(afs, adb, serial, package, "fileexists", f"{files_dir}/{probe}")
+        lines.append(OutputLine.from_stream('out', f"[afs fileexists {files_dir}/{probe}] {(found.stdout + found.stderr).strip()}"))
         if _afs_answer(found) is not True:
             _deployments[key] = f"AFS push reported success but {probe} is not on {serial}.\n" + "\n".join(line.message for line in lines)
             return _deployments[key]
-        deployment = _Deployment(_files_root(package), lines, package, activity)
+        deployment = _Deployment(_files_root(package, executable), lines, package, activity)
         _deployments[key] = deployment
         return deployment
 
@@ -439,14 +458,14 @@ def _run_apk(adb: pathlib.Path, serial: str, deployment: _Deployment, program_ar
 
 
 def _run_on_android(device: str, args: Sequence[str | os.PathLike[str]], *, timeout_seconds: int) -> TaskResult:
-    """Run args[0] (an Android build of VerseTestScriptCmd) on the device at device, with path args as the device sees them."""
+    """Run args[0] (an Android build of VerseTestScriptCmd or VerseCLR) on the device at device, with path args as the device sees them."""
     executable, *program_args = args
     executable = pathlib.Path(executable)
     serial = _serial(device)
     adb = find_adb()
     if process_manager.is_dry_run():
         # Shows the command line the app would get, with the device paths (package as UBT names it by default).
-        root = _files_root(f"com.epicgames.{executable.stem if executable.suffix else executable.name}")
+        root = _files_root(f"com.epicgames.{executable.stem if executable.suffix else executable.name}", executable)
         try:
             kit_args = [kit_argument(a, lambda p: _device_path(root, p)) for a in program_args]
         except ValueError as e:
@@ -481,4 +500,5 @@ def _run_on_android(device: str, args: Sequence[str | os.PathLike[str]], *, time
 
 def register() -> List[DevkitPlatform]:
     return [DevkitPlatform(_PLATFORM, "android", "", "needs the Android SDK (adb, aapt)",
-                           lambda device, args, timeout_seconds: _run_on_android(device, args, timeout_seconds=timeout_seconds))]
+                           lambda device, args, timeout_seconds: _run_on_android(device, args, timeout_seconds=timeout_seconds),
+                           installs_package=True)]

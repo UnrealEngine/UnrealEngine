@@ -189,7 +189,8 @@ def _deploy(device: str, executable: pathlib.Path, app: pathlib.Path) -> "_Deplo
         bundle_id = _bundle_id(app)
         if not bundle_id:
             return fail(f"Could not read CFBundleIdentifier from {app}.")
-        stage_dir = ENGINE_DIR / "Saved" / _PLATFORM / "VerseTestScriptCmd"
+        # One stage per program: VerseCLR also stages ICU data, which VerseTestScriptCmd does not use.
+        stage_dir = ENGINE_DIR / "Saved" / _PLATFORM / (executable.stem if executable.suffix else executable.name)
         try:
             count = mirror(staged_files(_PLATFORM, executable), stage_dir)
         except (OSError, ValueError) as e:
@@ -302,7 +303,7 @@ def _crash_report(device: str, process: str, result: TaskResult) -> List[str]:
 
 
 def _run_on_ios(device: str, args: Sequence[str | os.PathLike[str]], *, timeout_seconds: int) -> TaskResult:
-    """Run args[0] (an IOS build of VerseTestScriptCmd) on the device at device (UDID, or a name devicectl knows)."""
+    """Run args[0] (an IOS build of VerseTestScriptCmd or VerseCLR) on the device at device (UDID, or a name devicectl knows)."""
     if shutil.which("xcrun") is None and not process_manager.is_dry_run():
         return _failed("xcrun not found: IOS devices need a Mac with Xcode 15 or later.")
     executable, *program_args = args
@@ -366,4 +367,4 @@ def _run_on_ios(device: str, args: Sequence[str | os.PathLike[str]], *, timeout_
 def register() -> List[DevkitPlatform]:
     return [DevkitPlatform(_PLATFORM, "ios", "", "needs a Mac with Xcode 15 or later (xcrun devicectl)",
                            lambda device, args, timeout_seconds: _run_on_ios(device, args, timeout_seconds=timeout_seconds),
-                           build_host="Mac")]
+                           build_host="Mac", installs_package=True)]

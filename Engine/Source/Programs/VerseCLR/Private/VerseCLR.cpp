@@ -322,7 +322,14 @@ AUTORTFM_DISABLE CmdRunner::RunResult SolarisMain();
 AUTORTFM_DISABLE bool ExecuteFunction(const CmdRunner::FunctionToCall& VerseFunction,
                                       const uLang::TArray<CmdRunner::VerseArgument>& Arguments);
 
+#if PLATFORM_ANDROID || PLATFORM_IOS
+// Android and IOS: the startup file in Private/<Platform> calls this (TestActivity's runTests, or a thread once UIKit has launched the app).
+#define main VerseCLRMain
+#endif
 AUTORTFM_DISABLE int main(int argc, char* argv[])
+#if PLATFORM_ANDROID || PLATFORM_IOS
+#undef main
+#endif
 {
     AutoRTFM::Testing::PrintCallstackOnCrash(/* 30 min timeout */ 60 * 30);
 
