@@ -83,7 +83,6 @@ FD3D12DynamicRHI::FD3D12DynamicRHI(TSharedPtr<FD3D12Adapter>& InChosenAdapter, b
 	, bPixEventEnabled(bInPixEventEnabled)
 	, AmdAgsContext(nullptr)
 	, AmdSupportedExtensionFlags(0)
-	, FlipEvent(INVALID_HANDLE_VALUE)
 {
 	// The FD3D12DynamicRHI must be a singleton
 	check(SingleD3DRHI == nullptr);
@@ -711,8 +710,8 @@ void FD3D12DynamicRHI::FD3D12FrameTimingThread::Tick()
 			static auto CVarMaxFPS = IConsoleManager::Get().FindConsoleVariable(TEXT("t.MaxFPS"));
 			const double MaxFPS = CVarMaxFPS->GetFloat();
 
-			uint64 FrameCycles = Request.SyncInterval > 0
-				? Details.FlipState->RefreshPeriod * Request.SyncInterval
+			uint64 FrameCycles = Request.RefreshPeriodCycles > 0
+				? Request.RefreshPeriodCycles
 				: (MaxFPS > 0 ? (FMath::Max(1.0 / MaxFPS, 0.0) / FPlatformTime::GetSecondsPerCycle64()) : 0);
 
 			// Use the frame pacer's computed deadline as the flip timestamp when vsync is disabled.

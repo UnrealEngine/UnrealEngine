@@ -45,8 +45,6 @@ public:
 	virtual void SetCustomPresent(FRHICustomPresent* InCustomPresent) override;
 	virtual FRHICustomPresent* GetCustomPresent() const override;
 
-	uint32 GetNumBackBuffers() const { return NumBackBuffers; }
-
 	/** Query the swap chain's current connected output for HDR support. */
 	bool CurrentOutputSupportsHDR() const;
 
@@ -173,4 +171,6 @@ private:
 	mutable FCriticalSection ExpectedBackBufferIndexLock;
 #endif
 
+	// Of the window's current monitor, in FPlatformTime::Cycles64() units. Written by the game thread.
+	std::atomic<uint64> RefreshPeriod { 0 };
 };

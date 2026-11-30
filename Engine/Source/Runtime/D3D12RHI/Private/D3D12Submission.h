@@ -213,7 +213,7 @@ struct FD3D12FlipRequest
 	const TSharedRef<FD3D12ViewportFlipState> FlipState;
 	const TOptional<FRHIPresentArgsWithStats> Stats;
 
-	const uint32 SyncInterval;
+	const uint64 RefreshPeriodCycles;
 
 	// The last GPU node on the presenting queue before the present, i.e. when the GPU finished the image. Written by the submission thread.
 	UE::Tasks::Timing::FNodeHandle GPUCompleteHandle;
@@ -224,16 +224,16 @@ struct FD3D12FlipRequest
 
 	uint64 FlipCount = 0;
 
-	FD3D12FlipRequest(TSharedRef<FD3D12ViewportFlipState> FlipState, TOptional<FRHIPresentArgsWithStats> Stats, uint32 SyncInterval)
+	FD3D12FlipRequest(TSharedRef<FD3D12ViewportFlipState> FlipState, TOptional<FRHIPresentArgsWithStats> Stats, uint64 RefreshPeriodCycles)
 		: FlipState(MoveTemp(FlipState))
 		, Stats(MoveTemp(Stats))
-		, SyncInterval(SyncInterval)
+		, RefreshPeriodCycles(RefreshPeriodCycles)
 	{}
 
 	// Without vsync, a paced present's flip is timed from its deadline rather than observed on the display.
 	bool IsTimedFromDeadline() const
 	{
-		return SyncInterval == 0 && Stats.IsSet() && Stats->DeadlineCycles.IsSet();
+		return RefreshPeriodCycles == 0 && Stats.IsSet() && Stats->DeadlineCycles.IsSet();
 	}
 };
 #endif

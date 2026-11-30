@@ -784,8 +784,6 @@ protected:
 
 	void SetupD3D12Debug();
 
-	HANDLE FlipEvent;
-
 	FDisplayInformationArray DisplayList;
 
 	void ProcessDeferredDeletionQueue_Platform();

@@ -1019,7 +1019,7 @@ bool FWindowsD3D12Viewport::EndRendering(FD3D12CommandContextBase& ContextBase, 
 			#if UE_TASK_TIMING_ENABLE
 				if (FlipState)
 				{
-					ContextBase.AddFlipRequest(MakeShared<FD3D12FlipRequest>(FlipState.ToSharedRef(), TOptional<FRHIPresentArgsWithStats>(InPresentArgs), SyncInterval));
+					ContextBase.AddFlipRequest(MakeShared<FD3D12FlipRequest>(FlipState.ToSharedRef(), TOptional<FRHIPresentArgsWithStats>(InPresentArgs), RefreshPeriod * SyncInterval));
 				}
 			#endif
 			}
@@ -1355,7 +1355,7 @@ void FWindowsD3D12Viewport::UpdateFlipTrackingDisplay(bool bForce)
 					&& FCString::Strcmp(MonitorInfo.szDevice, SourceName.viewGdiDeviceName) == 0
 					&& Rate.Numerator != 0 && Rate.Denominator != 0)
 				{
-					FlipState->RefreshPeriod = ToCycles(double(Rate.Denominator) / double(Rate.Numerator));
+					RefreshPeriod = ToCycles(double(Rate.Denominator) / double(Rate.Numerator));
 					return;
 				}
 			}
@@ -1365,12 +1365,12 @@ void FWindowsD3D12Viewport::UpdateFlipTrackingDisplay(bool bForce)
 		Mode.dmSize = sizeof(Mode);
 		if (EnumDisplaySettingsW(MonitorInfo.szDevice, ENUM_CURRENT_SETTINGS, &Mode) && Mode.dmDisplayFrequency > 1)
 		{
-			FlipState->RefreshPeriod = ToCycles(1.0 / Mode.dmDisplayFrequency);
+			RefreshPeriod = ToCycles(1.0 / Mode.dmDisplayFrequency);
 			return;
 		}
 	}
 
-	FlipState->RefreshPeriod = ToCycles(1.0 / FMath::Max(FPlatformMisc::GetMaxRefreshRate(), 1));
+	RefreshPeriod = ToCycles(1.0 / FMath::Max(FPlatformMisc::GetMaxRefreshRate(), 1));
 }
 #endif
 

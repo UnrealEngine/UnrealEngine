@@ -64,9 +64,6 @@ public:
 
 	uint64 NextFlipCount = 0;
 
-	// Of the window's current monitor, in FPlatformTime::Cycles64() units. Written by the game thread.
-	std::atomic<uint64> RefreshPeriod { 0 };
-
 	bool bFirstFlipConsumed = false;
 
 private:
