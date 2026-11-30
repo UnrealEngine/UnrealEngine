@@ -1,0 +1,246 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Ambient occlusion bake of a mesh onto itself, one thread per texel.
+// The sampling follows the stock FMeshOcclusionMapEvaluator: a fixed cosine Fibonacci ray set, one random
+// rotation about the normal per sample, and the stock horizon-bias weights. Texel coordinates are in pixels.
+// The tree, the texel sampling and the gutter rule are in BakeCommon.ush.
+
+#include "/Engine/Public/Platform.ush"
+#include "BakeCommon.ush"
+
+// Local directions with z along the normal, and the stock horizon-bias weight in w.
+StructuredBuffer<float4> RayDirections;
+
+RWStructuredBuffer<float> OutAO;
+// Normalized mean of the samples' interpolated normals in mesh axes; zero for an empty texel.
+RWStructuredBuffer<float4> OutNormal;
+
+uint NumRays;
+uint Seed;
+float InverseTotalRayWeight;
+float MaxDistance;
+// Above zero, a hit at distance t occludes 1 - t / AttenuationDistance and hits beyond it are ignored.
+float AttenuationDistance;
+float OriginOffset;
+
+bool AnyHit(float3 Origin, float3 Direction, float TMax)
+{
+	const float3 InverseDirection = SafeInverse(Direction);
+
+	uint Stack[STACK_SIZE];
+	uint StackSize = 0;
+	uint Node = 0;
+	for (;;)
+	{
+		const float4 A = BVHNodes[Node * 2 + 0];
+		const float4 B = BVHNodes[Node * 2 + 1];
+		const uint First = asuint(A.w);
+		const uint Count = asuint(B.w);
+		if (Count > 0)
+		{
+			for (uint Index = 0; Index < Count; ++Index)
+			{
+				float Distance;
+				if (HitTriangle(Origin, Direction, TMax, First + Index, Distance))
+				{
+					return true;
+				}
+			}
+		}
+		else
+		{
+			const float4 LeftMin = BVHNodes[First * 2 + 0];
+			const float4 LeftMax = BVHNodes[First * 2 + 1];
+			const float4 RightMin = BVHNodes[First * 2 + 2];
+			const float4 RightMax = BVHNodes[First * 2 + 3];
+			float TLeft;
+			float TRight;
+			const bool bLeft = HitBox(Origin, InverseDirection, TMax, LeftMin.xyz, LeftMax.xyz, TLeft);
+			const bool bRight = HitBox(Origin, InverseDirection, TMax, RightMin.xyz, RightMax.xyz, TRight);
+			if (bLeft && bRight)
+			{
+				const bool bLeftFirst = TLeft <= TRight;
+				Node = bLeftFirst ? First : First + 1;
+				Stack[StackSize++] = bLeftFirst ? First + 1 : First;
+				continue;
+			}
+			if (bLeft || bRight)
+			{
+				Node = bLeft ? First : First + 1;
+				continue;
+			}
+		}
+		if (StackSize == 0)
+		{
+			return false;
+		}
+		Node = Stack[--StackSize];
+	}
+}
+
+// Distance to the nearest hit within TMax, or a negative value without a hit.
+float ClosestHit(float3 Origin, float3 Direction, float TMax)
+{
+	const float3 InverseDirection = SafeInverse(Direction);
+
+	float Nearest = TMax;
+	bool bHit = false;
+	uint Stack[STACK_SIZE];
+	uint StackSize = 0;
+	uint Node = 0;
+	for (;;)
+	{
+		const float4 A = BVHNodes[Node * 2 + 0];
+		const float4 B = BVHNodes[Node * 2 + 1];
+		const uint First = asuint(A.w);
+		const uint Count = asuint(B.w);
+		if (Count > 0)
+		{
+			for (uint Index = 0; Index < Count; ++Index)
+			{
+				float Distance;
+				if (HitTriangle(Origin, Direction, Nearest, First + Index, Distance))
+				{
+					Nearest = Distance;
+					bHit = true;
+				}
+			}
+		}
+		else
+		{
+			const float4 LeftMin = BVHNodes[First * 2 + 0];
+			const float4 LeftMax = BVHNodes[First * 2 + 1];
+			const float4 RightMin = BVHNodes[First * 2 + 2];
+			const float4 RightMax = BVHNodes[First * 2 + 3];
+			float TLeft;
+			float TRight;
+			const bool bLeft = HitBox(Origin, InverseDirection, Nearest, LeftMin.xyz, LeftMax.xyz, TLeft);
+			const bool bRight = HitBox(Origin, InverseDirection, Nearest, RightMin.xyz, RightMax.xyz, TRight);
+			if (bLeft && bRight)
+			{
+				const bool bLeftFirst = TLeft <= TRight;
+				Node = bLeftFirst ? First : First + 1;
+				Stack[StackSize++] = bLeftFirst ? First + 1 : First;
+				continue;
+			}
+			if (bLeft || bRight)
+			{
+				Node = bLeft ? First : First + 1;
+				continue;
+			}
+		}
+		if (StackSize == 0)
+		{
+			return bHit ? Nearest : -1.0;
+		}
+		Node = Stack[--StackSize];
+	}
+}
+
+float EvaluateSample(uint Triangle, float2 Pixel, uint TexelIndex, uint SampleIndex, out float3 OutSampleNormal)
+{
+	OutSampleNormal = float3(0.0, 0.0, 0.0);
+	float3 B = max(Barycentrics(Triangle, Pixel), 0.0);
+	B /= max(B.x + B.y + B.z, 1.0e-20);
+	const uint Base = Triangle * SURFACE_STRIDE;
+	const float3 Position = B.x * SurfaceTriangles[Base + 0].xyz + B.y * SurfaceTriangles[Base + 1].xyz + B.z * SurfaceTriangles[Base + 2].xyz;
+	float3 Normal = B.x * SurfaceTriangles[Base + 3].xyz + B.y * SurfaceTriangles[Base + 4].xyz + B.z * SurfaceTriangles[Base + 5].xyz;
+	const float NormalLength = length(Normal);
+	if (NormalLength < 1.0e-12)
+	{
+		// The stock evaluator returns zero occlusion for a degenerate interpolated normal.
+		return 1.0;
+	}
+	Normal /= NormalLength;
+	OutSampleNormal = Normal;
+	const float3 Origin = Position + Normal * OriginOffset;
+
+	// Orthonormal basis from Duff et al. 2017, "Building an Orthonormal Basis, Revisited".
+	const float Sign = Normal.z >= 0.0 ? 1.0 : -1.0;
+	const float AA = -1.0 / (Sign + Normal.z);
+	const float BB = Normal.x * Normal.y * AA;
+	const float3 TangentX = float3(1.0 + Sign * Normal.x * Normal.x * AA, Sign * BB, -Sign * Normal.x);
+	const float3 TangentY = float3(BB, Sign + Normal.y * Normal.y * AA, -Normal.y);
+
+	const float Angle = Random01(Seed, TexelIndex, SampleIndex) * 6.28318530717958647692;
+	float SinAngle;
+	float CosAngle;
+	sincos(Angle, SinAngle, CosAngle);
+
+	float Occlusion = 0.0;
+	for (uint Ray = 0; Ray < NumRays; ++Ray)
+	{
+		const float4 Local = RayDirections[Ray];
+		const float RotatedX = CosAngle * Local.x - SinAngle * Local.y;
+		const float RotatedY = SinAngle * Local.x + CosAngle * Local.y;
+		const float3 Direction = TangentX * RotatedX + TangentY * RotatedY + Normal * Local.z;
+		if (AttenuationDistance > 0.0)
+		{
+			const float Distance = ClosestHit(Origin, Direction, AttenuationDistance);
+			if (Distance >= 0.0)
+			{
+				Occlusion += Local.w * saturate(1.0 - Distance / AttenuationDistance);
+			}
+		}
+		else if (AnyHit(Origin, Direction, MaxDistance))
+		{
+			Occlusion += Local.w;
+		}
+	}
+	return saturate(1.0 - Occlusion * InverseTotalRayWeight);
+}
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void BakeCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	const int2 Texel = int2(DispatchThreadId.xy) + int2(0, RowOffset);
+	if (Texel.x >= TextureSize.x || Texel.y >= TextureSize.y)
+	{
+		return;
+	}
+	const uint TexelIndex = uint(Texel.y * TextureSize.x + Texel.x);
+	const uint NumSamples = SamplesPerAxis * SamplesPerAxis;
+	float Sum = 0.0;
+	float3 NormalSum = float3(0.0, 0.0, 0.0);
+	uint Count = 0;
+	for (uint SampleIndex = 0; SampleIndex < NumSamples; ++SampleIndex)
+	{
+		uint Triangle;
+		float2 Point;
+		if (!LocateTexelSample(Texel, SampleIndex, Triangle, Point))
+		{
+			continue;
+		}
+		float3 SampleNormal;
+		Sum += EvaluateSample(Triangle, Point, TexelIndex, SampleIndex, SampleNormal);
+		NormalSum += SampleNormal;
+		++Count;
+	}
+	OutAO[TexelIndex] = Count > 0 ? Sum / float(Count) : 1.0;
+	const float NormalSumLength = length(NormalSum);
+	OutNormal[TexelIndex] = float4(NormalSumLength > 1.0e-12 ? NormalSum / NormalSumLength : float3(0.0, 0.0, 0.0), 0.0);
+	OutInfo[TexelIndex] = Count;
+}
+
+// Copies the value of the texel that holds the nearest triangle point into each empty texel within the gutter distance.
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void GutterCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	const int2 Texel = int2(DispatchThreadId.xy);
+	if (Texel.x >= TextureSize.x || Texel.y >= TextureSize.y)
+	{
+		return;
+	}
+	const uint TexelIndex = uint(Texel.y * TextureSize.x + Texel.x);
+	if ((OutInfo[TexelIndex] & SAMPLE_COUNT_MASK) != 0)
+	{
+		return;
+	}
+	const int SourceIndex = FindGutterSource(Texel);
+	if (SourceIndex >= 0)
+	{
+		OutAO[TexelIndex] = OutAO[SourceIndex];
+		OutNormal[TexelIndex] = OutNormal[SourceIndex];
+		OutInfo[TexelIndex] = GUTTER_FLAG;
+	}
+}

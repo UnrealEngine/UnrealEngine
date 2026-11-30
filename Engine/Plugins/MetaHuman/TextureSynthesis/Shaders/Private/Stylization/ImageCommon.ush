@@ -1,0 +1,84 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Shared helpers of the stylization compute shaders: OpenCV's reflected border, texel indexing, compensated sums, the
+// sRGB transfer functions of the Stylization App's color preservation (color_preservation.py) and half-to-even rounding. Images are structured buffers with one
+// float4 per texel, row-major, row 0 at the top.
+
+#pragma once
+
+#include "/Engine/Public/Platform.ush"
+
+#ifndef THREADGROUP_SIZE
+	#error THREADGROUP_SIZE must be defined
+#endif
+
+// cv2.BORDER_REFLECT: fedcba|abcdefgh|hgfedcb. OpenCV's borderInterpolate repeats the two rules until the index is
+// inside, which a window wider than the image needs.
+int ReflectIndex(int P, int N)
+{
+	[loop]
+	while (P < 0 || P >= N)
+	{
+		if (P < 0)
+		{
+			P = -P - 1;
+		}
+		if (P >= N)
+		{
+			P = 2 * N - P - 1;
+		}
+	}
+	return P;
+}
+
+uint TexelIndex(int2 P, int Width)
+{
+	return uint(P.y) * uint(Width) + uint(P.x);
+}
+
+// Kahan-compensated accumulation into precise float4 variables Sum and Compensation. A macro, so that the precise
+// qualifier of the caller's variables keeps the cancelling subtractions. All four channels are summed, because the
+// guided filter packs four products per image.
+#define KAHAN_ADD(Sum, Compensation, Value) \
+	{ \
+		precise float4 KahanY = (Value) - Compensation; \
+		precise float4 KahanT = Sum + KahanY; \
+		Compensation = (KahanT - Sum) - KahanY; \
+		Sum = KahanT; \
+	}
+
+// The app's srgb_to_linear (color_preservation.py): the linear branch also covers negative overshoot.
+float AppSRGBToLinearChannel(float Encoded)
+{
+	return Encoded <= 0.04045 ? Encoded / 12.92 : pow((max(Encoded, 0.0) + 0.055) / 1.055, 2.4);
+}
+
+float3 AppSRGBToLinear(float3 Encoded)
+{
+	return float3(AppSRGBToLinearChannel(Encoded.x), AppSRGBToLinearChannel(Encoded.y), AppSRGBToLinearChannel(Encoded.z));
+}
+
+// The app's linear_to_srgb (color_preservation.py) without clipping.
+float AppLinearToSRGBChannel(float Linear)
+{
+	return Linear <= 0.0031308 ? Linear * 12.92 : 1.055 * pow(max(Linear, 0.0), 1.0 / 2.4) - 0.055;
+}
+
+float3 AppLinearToSRGB(float3 Linear)
+{
+	return float3(AppLinearToSRGBChannel(Linear.x), AppLinearToSRGBChannel(Linear.y), AppLinearToSRGBChannel(Linear.z));
+}
+
+// numpy.rint: round half to even. HLSL round() rounds halves away from zero.
+float RoundHalfToEven(float X)
+{
+	const float Rounded = round(X);
+	const float Fraction = abs(X - trunc(X));
+	// At an exact half, 2 * round(X / 2) picks the even neighbor.
+	return Fraction == 0.5 ? 2.0 * round(X * 0.5) : Rounded;
+}
+
+float3 RoundHalfToEven3(float3 X)
+{
+	return float3(RoundHalfToEven(X.x), RoundHalfToEven(X.y), RoundHalfToEven(X.z));
+}

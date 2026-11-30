@@ -1,0 +1,165 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// GPU part of the Stylization App's FNv1 reprojection (fnv1_reprojection.py, sample_albedo and expand_borders). The sampling repeats the
+// app's float32 bilinear interpolation with its _multiply_add, a fused float32 multiply-add: A * B + C with one
+// rounding. The shader computes it in float32 alone, because FXC refuses the type double (the shader format
+// PCD3D_SM5). The bytes are the truncation of the clipped float value. Each border pass gives an uncovered
+// texel the value of its first neighbor that was covered at the start of the pass, in the order right, left, below,
+// above; texels still uncovered after the passes stay black.
+
+#include "ImageCommon.ush"
+
+int2 InputSize;
+int2 OutputSize;
+
+// Byte values of the prepared 1024 x 1024 image.
+StructuredBuffer<float4> Prepared;
+// Per output texel: the DHI UV and 1 where a triangle covers the texel.
+StructuredBuffer<float2> SourceUV;
+StructuredBuffer<uint> Coverage;
+RWStructuredBuffer<float4> SampledOut;
+RWStructuredBuffer<float4> CoverageOut;
+
+// The correctly rounded float32 value of A * B + C, the app's _multiply_add, without double arithmetic. The app writes
+// float32(float64(A) * float64(B) + float64(C)); both give the same bits unless the float64 sum itself rounds, and then
+// lands on a tie of the float32 rounding. In 24 million random triples, 20 million of them of the kinds that this
+// shader passes, no value differed.
+//
+// Method (Boldo and Melquiond, "Emulation of FMA and correctly rounded sums: proved algorithms using rounding to
+// odd"): PH + PL = A * B exactly (Dekker's product with Veltkamp's split by 4097); UH + UL = C + PL exactly and
+// TH + TL = PH + UH exactly (Knuth's sum); V = TL + UL rounded to odd; the result is TH + V. Each line below is one IEEE
+// operation. `precise` forbids a fused multiply-add and any reordering, which would break the exact steps. The values
+// must stay away from overflow and from the subnormal range; texel coordinates and byte values do.
+float MultiplyAdd(float A, float B, float C)
+{
+	precise float PH = A * B;
+	precise float AScaled = 4097.0 * A;
+	precise float ATail = AScaled - A;
+	precise float AH = AScaled - ATail;
+	precise float AL = A - AH;
+	precise float BScaled = 4097.0 * B;
+	precise float BTail = BScaled - B;
+	precise float BH = BScaled - BTail;
+	precise float BL = B - BH;
+	precise float HighHigh = AH * BH;
+	precise float LowHigh = AL * BH;
+	precise float HighLow = AH * BL;
+	precise float LowLow = AL * BL;
+	precise float Rest0 = PH - HighHigh;
+	precise float Rest1 = Rest0 - LowHigh;
+	precise float Rest2 = Rest1 - HighLow;
+	precise float PL = LowLow - Rest2;
+
+	precise float UH = C + PL;
+	precise float UOther = UH - C;
+	precise float UFirst = UH - UOther;
+	precise float UErrorFirst = C - UFirst;
+	precise float UErrorOther = PL - UOther;
+	precise float UL = UErrorFirst + UErrorOther;
+
+	precise float TH = PH + UH;
+	precise float TOther = TH - PH;
+	precise float TFirst = TH - TOther;
+	precise float TErrorFirst = PH - TFirst;
+	precise float TErrorOther = UH - TOther;
+	precise float TL = TErrorFirst + TErrorOther;
+
+	// TL + UL rounded to odd: when the sum is not exact and its last mantissa bit is 0, move it by one step toward the
+	// error, which sets that bit.
+	precise float Sum = TL + UL;
+	precise float SOther = Sum - TL;
+	precise float SFirst = Sum - SOther;
+	precise float SErrorFirst = TL - SFirst;
+	precise float SErrorOther = UL - SOther;
+	precise float SumError = SErrorFirst + SErrorOther;
+	uint SumBits = asuint(Sum);
+	if (SumError != 0.0 && (SumBits & 1u) == 0u)
+	{
+		SumBits = ((SumError > 0.0) == (Sum > 0.0)) ? SumBits + 1u : SumBits - 1u;
+	}
+	precise float V = asfloat(SumBits);
+	precise float Result = TH + V;
+	return Result;
+}
+
+float3 MultiplyAdd3(float A, float3 B, float3 C)
+{
+	return float3(MultiplyAdd(A, B.x, C.x), MultiplyAdd(A, B.y, C.y), MultiplyAdd(A, B.z, C.z));
+}
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void FNv1SampleCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(int2(DispatchThreadId.xy) >= OutputSize))
+	{
+		return;
+	}
+	const uint Index = TexelIndex(int2(DispatchThreadId.xy), OutputSize.x);
+	if (Coverage[Index] == 0)
+	{
+		SampledOut[Index] = float4(0.0, 0.0, 0.0, 0.0);
+		CoverageOut[Index] = float4(0.0, 0.0, 0.0, 0.0);
+		return;
+	}
+	const float2 UV = SourceUV[Index];
+	const float Width = float(InputSize.x);
+	const float Height = float(InputSize.y);
+	const float X = clamp(MultiplyAdd(UV.x, Width, -0.5), 0.0, Width - 1.0);
+	const float Y = clamp(MultiplyAdd(UV.y, Height, -0.5), 0.0, Height - 1.0);
+	const int X0 = int(floor(X));
+	const int Y0 = int(floor(Y));
+	const int X1 = min(X0 + 1, InputSize.x - 1);
+	const int Y1 = min(Y0 + 1, InputSize.y - 1);
+	precise float FX = X - float(X0);
+	precise float FY = Y - float(Y0);
+	const float3 C00 = Prepared[TexelIndex(int2(X0, Y0), InputSize.x)].xyz;
+	const float3 C10 = Prepared[TexelIndex(int2(X1, Y0), InputSize.x)].xyz;
+	const float3 C01 = Prepared[TexelIndex(int2(X0, Y1), InputSize.x)].xyz;
+	const float3 C11 = Prepared[TexelIndex(int2(X1, Y1), InputSize.x)].xyz;
+	const float3 Upper = MultiplyAdd3(FX, C10, MultiplyAdd3(-FX, C00, C00));
+	const float3 Lower = MultiplyAdd3(FX, C11, MultiplyAdd3(-FX, C01, C01));
+	const float3 Value = MultiplyAdd3(FY, Lower, MultiplyAdd3(-FY, Upper, Upper));
+	// uint8(clip(value, 0, 255)) truncates.
+	SampledOut[Index] = float4(floor(clamp(Value, 0.0, 255.0)), 0.0);
+	CoverageOut[Index] = float4(1.0, 1.0, 1.0, 0.0);
+}
+
+// One border pass. Previous* hold the state at the start of the pass.
+StructuredBuffer<float4> PreviousImage;
+StructuredBuffer<float4> PreviousCoverage;
+RWStructuredBuffer<float4> NextImage;
+RWStructuredBuffer<float4> NextCoverage;
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void FNv1BorderPassCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(int2(DispatchThreadId.xy) >= OutputSize))
+	{
+		return;
+	}
+	const int2 P = int2(DispatchThreadId.xy);
+	const uint Index = TexelIndex(P, OutputSize.x);
+	float4 Image = PreviousImage[Index];
+	float4 Covered = PreviousCoverage[Index];
+	if (Covered.x == 0.0)
+	{
+		const int2 Offsets[4] = {int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1)};
+		[unroll]
+		for (int Direction = 0; Direction < 4; ++Direction)
+		{
+			const int2 Neighbor = P + Offsets[Direction];
+			if (all(Neighbor >= 0) && all(Neighbor < OutputSize))
+			{
+				const uint NeighborIndex = TexelIndex(Neighbor, OutputSize.x);
+				if (PreviousCoverage[NeighborIndex].x != 0.0)
+				{
+					Image = PreviousImage[NeighborIndex];
+					Covered = float4(1.0, 1.0, 1.0, 0.0);
+					break;
+				}
+			}
+		}
+	}
+	NextImage[Index] = Image;
+	NextCoverage[Index] = Covered;
+}

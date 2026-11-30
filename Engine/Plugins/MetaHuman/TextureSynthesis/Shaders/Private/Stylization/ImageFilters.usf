@@ -1,0 +1,46 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Separable image filters with OpenCV's reflected border, one pass per axis, one thread per texel. Ports the Stylization
+// App's gaussian_blur (guided.py), which is cv2.GaussianBlur(image, (0, 0), sigma, borderType=cv2.BORDER_REFLECT),
+// and its _box_mean, which is cv2.boxFilter(image, cv2.CV_64F, (2r + 1, 2r + 1), normalize=True, borderType=cv2.BORDER_REFLECT).
+// The sums are compensated so that float32 stays close to OpenCV's float64 box means.
+
+#include "ImageCommon.ush"
+
+StructuredBuffer<float4> Input;
+// 2 Radius + 1 weights when UseWeights is 1; a one-element dummy otherwise.
+StructuredBuffer<float> Weights;
+RWStructuredBuffer<float4> Output;
+
+int2 Size;
+int Radius;
+// (1, 0) for the horizontal pass, (0, 1) for the vertical pass.
+int2 Step;
+// Applied to the sum: 1 for a kernel that sums to 1, 1 / (2 Radius + 1) for a box pass.
+float Scale;
+uint UseWeights;
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void SeparableFilterCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(int2(DispatchThreadId.xy) >= Size))
+	{
+		return;
+	}
+	const int2 P = int2(DispatchThreadId.xy);
+	const bool bHorizontal = Step.x != 0;
+	const int N = bHorizontal ? Size.x : Size.y;
+	const int Center = bHorizontal ? P.x : P.y;
+	// All four channels are filtered: the guided filter packs four products per image.
+	precise float4 Sum = 0.0;
+	precise float4 Compensation = 0.0;
+	[loop]
+	for (int K = -Radius; K <= Radius; ++K)
+	{
+		const int Q = ReflectIndex(Center + K, N);
+		const int2 S = bHorizontal ? int2(Q, P.y) : int2(P.x, Q);
+		const float W = UseWeights != 0 ? Weights[K + Radius] : 1.0;
+		KAHAN_ADD(Sum, Compensation, W * Input[TexelIndex(S, Size.x)]);
+	}
+	Output[TexelIndex(P, Size.x)] = Sum * Scale;
+}

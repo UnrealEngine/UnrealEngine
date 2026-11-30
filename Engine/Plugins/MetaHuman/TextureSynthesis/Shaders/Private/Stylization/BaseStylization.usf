@@ -1,0 +1,91 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Per-texel passes of the base stylization of the Stylization App: byte to unit conversion, the multiscale detail
+// suppression candidate (the app's multiscale.py), the linear-light difference and the combination of the app's color
+// preservation (color_preservation.py, preserve_source_colors), and the app's 8-bit rounding (compute.py, rgb_pixels).
+// The blurs and guided filters between these passes live in ImageFilters.usf and GuidedFilter.usf. Operations are
+// written in the app's float32 order.
+
+#include "ImageCommon.ush"
+
+int2 Size;
+float RemoveFine;
+float RemoveMedium;
+
+StructuredBuffer<float4> Source;
+StructuredBuffer<float4> Fine;
+StructuredBuffer<float4> Coarse;
+StructuredBuffer<float4> Candidate;
+StructuredBuffer<float4> Correction;
+StructuredBuffer<float4> Input;
+RWStructuredBuffer<float4> Output;
+
+// pixels.astype(float32) / 255: the division is kept, not turned into a multiplication by a reciprocal.
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void BytesToUnitCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(int2(DispatchThreadId.xy) >= Size))
+	{
+		return;
+	}
+	const uint Index = TexelIndex(int2(DispatchThreadId.xy), Size.x);
+	precise float3 Unit = Input[Index].xyz / 255.0;
+	Output[Index] = float4(Unit, 0.0);
+}
+
+// candidate = source - remove_fine * (source - fine) - remove_medium * (fine - coarse), unclipped.
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void CandidateCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(int2(DispatchThreadId.xy) >= Size))
+	{
+		return;
+	}
+	const uint Index = TexelIndex(int2(DispatchThreadId.xy), Size.x);
+	const float3 S = Source[Index].xyz;
+	const float3 F = Fine[Index].xyz;
+	const float3 C = Coarse[Index].xyz;
+	precise float3 FineDetail = S - F;
+	precise float3 MediumDetail = F - C;
+	precise float3 Result = (S - RemoveFine * FineDetail) - RemoveMedium * MediumDetail;
+	Output[Index] = float4(Result, 0.0);
+}
+
+// srgb_to_linear(source) - srgb_to_linear(candidate), the input of the preservation blur.
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void LinearDifferenceCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(int2(DispatchThreadId.xy) >= Size))
+	{
+		return;
+	}
+	const uint Index = TexelIndex(int2(DispatchThreadId.xy), Size.x);
+	precise float3 Difference = AppSRGBToLinear(Source[Index].xyz) - AppSRGBToLinear(Candidate[Index].xyz);
+	Output[Index] = float4(Difference, 0.0);
+}
+
+// linear_to_srgb(clip(srgb_to_linear(candidate) + correction, 0, 1)).
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void PreservationCombineCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(int2(DispatchThreadId.xy) >= Size))
+	{
+		return;
+	}
+	const uint Index = TexelIndex(int2(DispatchThreadId.xy), Size.x);
+	precise float3 Corrected = AppSRGBToLinear(Candidate[Index].xyz) + Correction[Index].xyz;
+	Output[Index] = float4(AppLinearToSRGB(saturate(Corrected)), 0.0);
+}
+
+// floor(clip(x, 0, 1) * 255 + 0.5) as byte values.
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void RoundTo8BitCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(int2(DispatchThreadId.xy) >= Size))
+	{
+		return;
+	}
+	const uint Index = TexelIndex(int2(DispatchThreadId.xy), Size.x);
+	precise float3 Scaled = saturate(Input[Index].xyz) * 255.0 + 0.5;
+	Output[Index] = float4(floor(Scaled), 0.0);
+}

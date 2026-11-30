@@ -1,0 +1,64 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Lip color of the Stylization App, lip_colour.py LipCoverage.feather and compose, on the 1024 x 1024 prepared image.
+// The feather is a smoothstep of the signed distance over the radius; the compose blends a uniform color with
+// alpha = feather * opacity in float32 byte values and rounds half to even. Texels with feather 0 keep their bytes.
+
+#include "ImageCommon.ush"
+
+int2 Size;
+float Radius;
+float Opacity;
+// Byte values of the lip color.
+float3 Color;
+
+StructuredBuffer<float> Coverage;
+StructuredBuffer<float> SignedDistance;
+RWStructuredBuffer<float4> FeatherOut;
+
+// radius 0: the coverage itself. Otherwise t = clip((d + r) / (2 r), 0, 1) and f = t^2 (3 - 2 t).
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void LipFeatherCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(int2(DispatchThreadId.xy) >= Size))
+	{
+		return;
+	}
+	const uint Index = TexelIndex(int2(DispatchThreadId.xy), Size.x);
+	float F;
+	if (Radius == 0.0)
+	{
+		F = Coverage[Index];
+	}
+	else
+	{
+		precise float T = saturate((SignedDistance[Index] + Radius) / (2.0 * Radius));
+		precise float Smooth = (T * T) * (3.0 - 2.0 * T);
+		F = Smooth;
+	}
+	FeatherOut[Index] = float4(F, F, F, 0.0);
+}
+
+StructuredBuffer<float4> Prepared;
+StructuredBuffer<float4> Feather;
+RWStructuredBuffer<float4> Output;
+
+// blended = (1 - alpha) * pixel + alpha * color, two products then one sum, then rint.
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void LipComposeCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(int2(DispatchThreadId.xy) >= Size))
+	{
+		return;
+	}
+	const uint Index = TexelIndex(int2(DispatchThreadId.xy), Size.x);
+	float3 Pixel = Prepared[Index].xyz;
+	const float F = Feather[Index].x;
+	if (F > 0.0)
+	{
+		precise float Alpha = F * Opacity;
+		precise float3 Blended = (1.0 - Alpha) * Pixel + Alpha * Color;
+		Pixel = RoundHalfToEven3(Blended);
+	}
+	Output[Index] = float4(Pixel, 0.0);
+}

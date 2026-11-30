@@ -1,0 +1,145 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Substance Painter's curvature generator (the mg_curvature graph) as mask passes of the layer stack, one thread per
+// texel. The input v becomes x = (1 + 254 v) / 255.
+// Each filtered scale is a sum of two separable terms of x - 128/255 with wrap-around, plus a background, clamped to
+// [0, 1]. The scales are blended in the order sharp, fine, soft, medium, large, big, huge onto a base of 128/255 with an
+// Overlay whose neutral is 128/255, at opacity equal to the scale weight. The finish applies the mode, the global level
+// window of the AO generator and the global invert. The constants were measured by rendering the generator graph with
+// sbsrender (Substance Automation Toolkit).
+
+#include "/Engine/Public/Platform.ush"
+#include "LightingCommon.ush"
+
+#ifndef THREADGROUP_SIZE
+	#error THREADGROUP_SIZE must be defined
+#endif
+
+#define GENERATOR_NEUTRAL (128.0 / 255.0)
+
+int2 TextureSize;
+// Painter's stored curvature values.
+StructuredBuffer<float> Curvature;
+// The running blend of the scales.
+StructuredBuffer<float> CombinedIn;
+RWStructuredBuffer<float> CombinedOut;
+// The two terms after the row filter.
+StructuredBuffer<float2> FilteredRows;
+RWStructuredBuffer<float2> FilteredRowsOut;
+// Taps of the scale's row or column filter, both terms per tap.
+StructuredBuffer<float2> Taps;
+int TapHalf;
+float Background;
+float Weight;
+// Finish.
+RWStructuredBuffer<float> MaskOut;
+uint Mode;
+// Global level window as center and width.
+float2 GlobalWindow;
+uint GlobalInvert;
+
+uint TexelAt(int2 P)
+{
+	return uint(P.y) * uint(TextureSize.x) + uint(P.x);
+}
+
+float InputValue(uint Index)
+{
+	return (1.0 + 254.0 * Curvature[Index]) / 255.0;
+}
+
+float Overlay(float Base, float Blend)
+{
+	return Base < GENERATOR_NEUTRAL ? Base * Blend / GENERATOR_NEUTRAL : 1.0 - (1.0 - Base) * (1.0 - Blend) / (1.0 - GENERATOR_NEUTRAL);
+}
+
+int Wrap(int Value, int Size)
+{
+	return Value < 0 ? Value + Size : (Value >= Size ? Value - Size : Value);
+}
+
+// The base 128/255 with the Sharp scale, which is x itself, blended at its weight.
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void GeneratorSharpCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(int2(DispatchThreadId.xy) >= TextureSize))
+	{
+		return;
+	}
+	const uint Index = TexelAt(int2(DispatchThreadId.xy));
+	const float Base = GENERATOR_NEUTRAL;
+	CombinedOut[Index] = Base + Weight * (Overlay(Base, InputValue(Index)) - Base);
+}
+
+// Row filter of x - 128/255 along the width: out(x) = sum_j Taps[j] in(x + half - j), both terms.
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void GeneratorRowsCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(int2(DispatchThreadId.xy) >= TextureSize))
+	{
+		return;
+	}
+	const int2 P = int2(DispatchThreadId.xy);
+	const uint RowStart = uint(P.y) * uint(TextureSize.x);
+	precise float2 Sum = float2(0.0, 0.0);
+	precise float2 Compensation = float2(0.0, 0.0);
+	[loop]
+	for (int Tap = 0; Tap <= 2 * TapHalf; ++Tap)
+	{
+		const int X = Wrap(P.x + TapHalf - Tap, TextureSize.x);
+		precise float2 Y1 = Taps[Tap] * (InputValue(RowStart + uint(X)) - GENERATOR_NEUTRAL) - Compensation;
+		precise float2 T = Sum + Y1;
+		Compensation = (T - Sum) - Y1;
+		Sum = T;
+	}
+	FilteredRowsOut[TexelAt(P)] = Sum;
+}
+
+// Column filter along the height, the sum of the terms plus the background, clamped, then blended onto the running result.
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void GeneratorColumnsCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(int2(DispatchThreadId.xy) >= TextureSize))
+	{
+		return;
+	}
+	const int2 P = int2(DispatchThreadId.xy);
+	precise float2 Sum = float2(0.0, 0.0);
+	precise float2 Compensation = float2(0.0, 0.0);
+	[loop]
+	for (int Tap = 0; Tap <= 2 * TapHalf; ++Tap)
+	{
+		const int Y = Wrap(P.y + TapHalf - Tap, TextureSize.y);
+		precise float2 Y1 = Taps[Tap] * FilteredRows[uint(Y) * uint(TextureSize.x) + uint(P.x)] - Compensation;
+		precise float2 T = Sum + Y1;
+		Compensation = (T - Sum) - Y1;
+		Sum = T;
+	}
+	const uint Index = TexelAt(P);
+	const float Scale = saturate(Background + (Sum.x + Sum.y));
+	const float Base = CombinedIn[Index];
+	CombinedOut[Index] = Base + Weight * (Overlay(Base, Scale) - Base);
+}
+
+// Mode 1 Edges clip(2 r - 1), mode 2 Cavities clip(1 - 2 r), mode 4 Unprocessed r; then the global level window and invert.
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void GeneratorFinishCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(int2(DispatchThreadId.xy) >= TextureSize))
+	{
+		return;
+	}
+	const uint Index = TexelAt(int2(DispatchThreadId.xy));
+	const float Combined = CombinedIn[Index];
+	float Mask = Combined;
+	if (Mode == 1)
+	{
+		Mask = saturate(2.0 * Combined - 1.0);
+	}
+	else if (Mode == 2)
+	{
+		Mask = saturate(1.0 - 2.0 * Combined);
+	}
+	Mask = Level(Mask, GlobalWindow.x, GlobalWindow.y);
+	MaskOut[Index] = GlobalInvert != 0 ? 1.0 - Mask : Mask;
+}

@@ -1,0 +1,179 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// The filter of the layer stack, split into a per-mesh part and a per-request part. The filter replaces the albedo, in
+// linear light (sRGB curve), by the filtered albedo at the filter opacity; a texel without a normal keeps its albedo and
+// stays unlit (w 0). Painter's Baked Lighting Stylized filter gives min(Base * L, 1); the light term L depends only on
+// the normal, the AO and the filter knobs. LightTermCS computes L once per mesh with the arithmetic of
+// BakedLightingStylized in LightingCommon.ush, in the same order. ComposeFilterCS applies L to the albedo and replaces
+// the albedo at the filter opacity.
+
+#include "/Engine/Public/Platform.ush"
+#include "LightingCommon.ush"
+
+#ifndef THREADGROUP_SIZE
+	#error THREADGROUP_SIZE must be defined
+#endif
+
+int2 TextureSize;
+
+uint TexelAt(int2 P)
+{
+	return uint(P.y) * uint(TextureSize.x) + uint(P.x);
+}
+
+// Light term pass.
+StructuredBuffer<float4> Normals;
+StructuredBuffer<float> AmbientOcclusion;
+RWStructuredBuffer<float4> LightTermOut;
+float4 LightDirections[3];
+float4 LightColors[3];
+float4 SkyBands[4];
+float DiffuseAO;
+
+// The light factor of BakedLightingStylized: pow(max(light, 0), 1 / 2.2) with the same terms in the same order.
+float3 BakedLightingFactor(float3 Normal, float AO, float4 Directions[3], float4 Colors[3], float4 Bands[4], float DiffuseAOWeight)
+{
+	float3 Light = 0.0;
+	for (uint Source = 0; Source < 3; ++Source)
+	{
+		Light += Colors[Source].xyz * max(dot(Normal, Directions[Source].xyz), 0.0);
+	}
+	const float Elevation = degrees(asin(clamp(Normal.z, -1.0, 1.0)));
+	const float Below0 = ShareBelow(-45.0, Elevation);
+	const float Below1 = ShareBelow(0.0, Elevation);
+	const float Below2 = ShareBelow(45.0, Elevation);
+	Light += Below0 * Bands[0].xyz + (Below1 - Below0) * Bands[1].xyz + (Below2 - Below1) * Bands[2].xyz + (1.0 - Below2) * Bands[3].xyz;
+	Light *= 1.0 - DiffuseAOWeight + DiffuseAOWeight * AO;
+	return pow(max(Light, 0.0), 1.0 / 2.2);
+}
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void LightTermCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(int2(DispatchThreadId.xy) >= TextureSize))
+	{
+		return;
+	}
+	const uint Index = TexelAt(int2(DispatchThreadId.xy));
+	float3 Normal = Normals[Index].xyz;
+	const float NormalLength = length(Normal);
+	if (NormalLength < 0.5)
+	{
+		// An empty texel keeps its albedo in the compose.
+		LightTermOut[Index] = float4(0.0, 0.0, 0.0, 0.0);
+		return;
+	}
+	Normal /= NormalLength;
+	LightTermOut[Index] = float4(BakedLightingFactor(Normal, AmbientOcclusion[Index], LightDirections, LightColors, SkyBands, DiffuseAO), 1.0);
+}
+
+// Enlarge pass: a scalar map that was baked at a reduced size (the AO map, or the stored curvature value), enlarged to
+// the atlas size. A texel of the atlas that is empty in the normals bake holds EmptyValue, the value that a bake at the
+// atlas size gives it: 1 for the AO, 0.5 for the curvature. Every other texel takes the bilinear interpolation between
+// the centers of the four nearest reduced texels, over the ones that hold a value (covered or gutter). When none of the
+// four holds a value, it takes the nearest reduced texel with a value within ENLARGE_SEARCH_RADIUS texels, else
+// EmptyValue.
+#define ENLARGE_SEARCH_RADIUS 4
+StructuredBuffer<float> ReducedMap;
+StructuredBuffer<uint> ReducedTexelInfo;
+StructuredBuffer<uint> TargetTexelInfo;
+RWStructuredBuffer<float> EnlargedMapOut;
+int2 ReducedSize;
+float EmptyValue;
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void EnlargeMapCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	const int2 Texel = int2(DispatchThreadId.xy);
+	if (any(Texel >= TextureSize))
+	{
+		return;
+	}
+	const uint Index = TexelAt(Texel);
+	if (TargetTexelInfo[Index] == 0)
+	{
+		EnlargedMapOut[Index] = EmptyValue;
+		return;
+	}
+	// The center of this texel in reduced texel coordinates, where the center of reduced texel i is at i.
+	const float2 Position = (float2(Texel) + 0.5) * float2(ReducedSize) / float2(TextureSize) - 0.5;
+	const float2 Base = floor(Position);
+	const float2 Fraction = float2(Position.x < 0.0 ? 0.0 : Position.x - Base.x, Position.y < 0.0 ? 0.0 : Position.y - Base.y);
+	const int2 First = clamp(int2(Base), int2(0, 0), ReducedSize - 1);
+	const int2 Second = min(First + 1, ReducedSize - 1);
+	float Sum = 0.0;
+	float Weight = 0.0;
+	for (int Corner = 0; Corner < 4; ++Corner)
+	{
+		const bool bX = (Corner & 1) != 0;
+		const bool bY = (Corner & 2) != 0;
+		const int2 Source = int2(bX ? Second.x : First.x, bY ? Second.y : First.y);
+		const uint SourceIndex = uint(Source.y) * uint(ReducedSize.x) + uint(Source.x);
+		if (ReducedTexelInfo[SourceIndex] != 0)
+		{
+			const float CornerWeight = (bX ? Fraction.x : 1.0 - Fraction.x) * (bY ? Fraction.y : 1.0 - Fraction.y);
+			Sum += CornerWeight * ReducedMap[SourceIndex];
+			Weight += CornerWeight;
+		}
+	}
+	if (Weight > 1.0e-6)
+	{
+		EnlargedMapOut[Index] = Sum / Weight;
+		return;
+	}
+	const int2 Center = clamp(int2(floor(Position + 0.5)), int2(0, 0), ReducedSize - 1);
+	float BestDistance = 1.0e30;
+	float Value = EmptyValue;
+	for (int OffsetY = -ENLARGE_SEARCH_RADIUS; OffsetY <= ENLARGE_SEARCH_RADIUS; ++OffsetY)
+	{
+		for (int OffsetX = -ENLARGE_SEARCH_RADIUS; OffsetX <= ENLARGE_SEARCH_RADIUS; ++OffsetX)
+		{
+			const int2 Source = Center + int2(OffsetX, OffsetY);
+			if (any(Source < int2(0, 0)) || any(Source >= ReducedSize))
+			{
+				continue;
+			}
+			const uint SourceIndex = uint(Source.y) * uint(ReducedSize.x) + uint(Source.x);
+			const float2 Delta = float2(Source) - Position;
+			const float Distance = dot(Delta, Delta);
+			if (ReducedTexelInfo[SourceIndex] != 0 && Distance < BestDistance)
+			{
+				BestDistance = Distance;
+				Value = ReducedMap[SourceIndex];
+			}
+		}
+	}
+	EnlargedMapOut[Index] = Value;
+}
+
+// Compose pass: the albedo in linear light, replaced by min(Base * L, 1) at the filter opacity. w is 1 for a lit texel.
+StructuredBuffer<float4> Albedo;
+StructuredBuffer<float4> LightTerm;
+RWStructuredBuffer<float4> CompositeOut;
+float FilterOpacity;
+uint FilterVisible;
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void ComposeFilterCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(int2(DispatchThreadId.xy) >= TextureSize))
+	{
+		return;
+	}
+	const uint Index = TexelAt(int2(DispatchThreadId.xy));
+	const float3 Base = Albedo[Index].xyz;
+	const float4 Term = LightTerm[Index];
+	if (Term.w == 0.0)
+	{
+		// An empty texel keeps its albedo; the finish pass writes it back unchanged.
+		CompositeOut[Index] = float4(Base, 0.0);
+		return;
+	}
+	float3 Result = SRGBToLinear(Base);
+	if (FilterVisible != 0)
+	{
+		const float3 Filtered = min(Base * Term.xyz, 1.0);
+		Result = lerp(Result, SRGBToLinear(Filtered), FilterOpacity);
+	}
+	CompositeOut[Index] = float4(Result, 1.0);
+}

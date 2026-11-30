@@ -1,0 +1,79 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Painter's Baked Lighting Stylized filter, its Ambient Occlusion generator and the sRGB curve of its layer blending,
+// shared by the layer stack (LayerStack.usf), the curvature generator (CurvatureGenerator.usf) and the per-mesh
+// lighting cache (LightingCache.usf). The filter formulas were measured against Painter's own output (exports of
+// Painter's filter on test maps); Painter does not document them. Do not reorder the arithmetic: the results are
+// checked bit for bit.
+
+#pragma once
+
+#define SKY_KERNEL_HALF_WIDTH 45.0
+
+float TriangleCDF(float Degrees)
+{
+	const float X = clamp(Degrees / SKY_KERNEL_HALF_WIDTH, -1.0, 1.0);
+	return X < 0.0 ? 0.5 * (1.0 + X) * (1.0 + X) : 1.0 - 0.5 * (1.0 - X) * (1.0 - X);
+}
+
+// Share of the triangle kernel around the elevation E that lies below the edge, with the kernel mirrored at the poles.
+float ShareBelow(float Edge, float E)
+{
+	return TriangleCDF(Edge - E) - TriangleCDF(-180.0 - Edge - E) + (1.0 - TriangleCDF(180.0 - Edge - E));
+}
+
+float SRGBToLinearChannel(float Value)
+{
+	return Value <= 0.04045 ? Value / 12.92 : pow((Value + 0.055) / 1.055, 2.4);
+}
+
+float LinearToSRGBChannel(float Value)
+{
+	Value = saturate(Value);
+	return Value <= 0.0031308 ? Value * 12.92 : 1.055 * pow(Value, 1.0 / 2.4) - 0.055;
+}
+
+float3 SRGBToLinear(float3 Value)
+{
+	return float3(SRGBToLinearChannel(Value.x), SRGBToLinearChannel(Value.y), SRGBToLinearChannel(Value.z));
+}
+
+float3 LinearToSRGB(float3 Value)
+{
+	return float3(LinearToSRGBChannel(Value.x), LinearToSRGBChannel(Value.y), LinearToSRGBChannel(Value.z));
+}
+
+// The balance and contrast window of the generators: Level(v; b, c) = clamp((v - (1 - b - w / 2)) / w) with w = (1 - |2b - 1|)(1 - c).
+float Level(float Value, float Center, float Width)
+{
+	return saturate((Value - (Center - 0.5 * Width)) / Width);
+}
+
+// The filter's diffuse output for a unit normal: min(1, base * light^(1/2.2)) with light the sum of the directional
+// terms and the four sky bands, times the diffuse AO term. Base is a display value.
+float3 BakedLightingStylized(float3 Base, float3 Normal, float AO, float4 Directions[3], float4 Colors[3], float4 Bands[4], float DiffuseAOWeight)
+{
+	float3 Light = 0.0;
+	for (uint Source = 0; Source < 3; ++Source)
+	{
+		Light += Colors[Source].xyz * max(dot(Normal, Directions[Source].xyz), 0.0);
+	}
+	const float Elevation = degrees(asin(clamp(Normal.z, -1.0, 1.0)));
+	const float Below0 = ShareBelow(-45.0, Elevation);
+	const float Below1 = ShareBelow(0.0, Elevation);
+	const float Below2 = ShareBelow(45.0, Elevation);
+	Light += Below0 * Bands[0].xyz + (Below1 - Below0) * Bands[1].xyz + (Below2 - Below1) * Bands[2].xyz + (1.0 - Below2) * Bands[3].xyz;
+	Light *= 1.0 - DiffuseAOWeight + DiffuseAOWeight * AO;
+	return min(Base * pow(max(Light, 0.0), 1.0 / 2.2), 1.0);
+}
+
+// The Ambient Occlusion generator with blur, texture and micro details off: global invert(global level(ao invert(ao level(AO)))).
+// Levels holds the ao window in xy and the global window in zw as center and width.
+float AmbientOcclusionGeneratorMask(float AO, float4 Levels, uint AOInvert, uint GlobalInvert)
+{
+	float Mask = Level(AO, Levels.x, Levels.y);
+	Mask = AOInvert != 0 ? 1.0 - Mask : Mask;
+	Mask = Level(Mask, Levels.z, Levels.w);
+	Mask = GlobalInvert != 0 ? 1.0 - Mask : Mask;
+	return Mask;
+}

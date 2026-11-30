@@ -1,0 +1,122 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Full-color guided filter of the Stylization App (guided.py, guided_filter), in three passes around the box means of
+// ImageFilters.usf. The guide I and the source p are centered by subtracting 0.5 so that float32 products lose less
+// precision; covariances do not change under the shift, the intercept and the output shift by 0.5.
+//
+//   Products: I', p', the six products I'_i I'_j and the nine products I'_i p'_c.
+//   Solve:    Sigma = cov(I) + epsilon Id, C = cov(I, p), A = Sigma^-1 C (3 x 3, rows are guide channels), b' = mean(p') - A^T mean(I').
+//   Combine:  q_c = sum_i mean(A)_ic I'_i + mean(b')_c + 0.5.
+
+#include "ImageCommon.ush"
+
+int2 Size;
+float Epsilon;
+
+// Products pass.
+StructuredBuffer<float4> Source;
+StructuredBuffer<float4> Guide;
+RWStructuredBuffer<float4> CenteredGuide;
+RWStructuredBuffer<float4> CenteredSource;
+// (rr, gg, bb, rg) and (rb, gb, 0, 0) of the centered guide.
+RWStructuredBuffer<float4> GuideGuide0;
+RWStructuredBuffer<float4> GuideGuide1;
+// Centered guide channel i times the centered source, for i = r, g, b.
+RWStructuredBuffer<float4> GuideSource0;
+RWStructuredBuffer<float4> GuideSource1;
+RWStructuredBuffer<float4> GuideSource2;
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void GuidedProductsCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(int2(DispatchThreadId.xy) >= Size))
+	{
+		return;
+	}
+	const uint Index = TexelIndex(int2(DispatchThreadId.xy), Size.x);
+	const float3 I = Guide[Index].xyz - 0.5;
+	const float3 P = Source[Index].xyz - 0.5;
+	CenteredGuide[Index] = float4(I, 0.0);
+	CenteredSource[Index] = float4(P, 0.0);
+	GuideGuide0[Index] = float4(I.x * I.x, I.y * I.y, I.z * I.z, I.x * I.y);
+	GuideGuide1[Index] = float4(I.x * I.z, I.y * I.z, 0.0, 0.0);
+	GuideSource0[Index] = float4(I.x * P, 0.0);
+	GuideSource1[Index] = float4(I.y * P, 0.0);
+	GuideSource2[Index] = float4(I.z * P, 0.0);
+}
+
+// Solve pass.
+StructuredBuffer<float4> MeanGuide;
+StructuredBuffer<float4> MeanSource;
+StructuredBuffer<float4> MeanGuideGuide0;
+StructuredBuffer<float4> MeanGuideGuide1;
+StructuredBuffer<float4> MeanGuideSource0;
+StructuredBuffer<float4> MeanGuideSource1;
+StructuredBuffer<float4> MeanGuideSource2;
+// Slopes of guide channel i for the three output channels, and the centered intercept.
+RWStructuredBuffer<float4> Slopes0;
+RWStructuredBuffer<float4> Slopes1;
+RWStructuredBuffer<float4> Slopes2;
+RWStructuredBuffer<float4> Intercept;
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void GuidedSolveCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(int2(DispatchThreadId.xy) >= Size))
+	{
+		return;
+	}
+	const uint Index = TexelIndex(int2(DispatchThreadId.xy), Size.x);
+	const float3 MI = MeanGuide[Index].xyz;
+	const float3 MP = MeanSource[Index].xyz;
+	const float4 GG0 = MeanGuideGuide0[Index];
+	const float4 GG1 = MeanGuideGuide1[Index];
+	// Sigma, symmetric, with epsilon on the diagonal.
+	const float Srr = GG0.x - MI.x * MI.x + Epsilon;
+	const float Sgg = GG0.y - MI.y * MI.y + Epsilon;
+	const float Sbb = GG0.z - MI.z * MI.z + Epsilon;
+	const float Srg = GG0.w - MI.x * MI.y;
+	const float Srb = GG1.x - MI.x * MI.z;
+	const float Sgb = GG1.y - MI.y * MI.z;
+	// C: row i is the covariance of guide channel i with the three source channels.
+	const float3 Cr = MeanGuideSource0[Index].xyz - MI.x * MP;
+	const float3 Cg = MeanGuideSource1[Index].xyz - MI.y * MP;
+	const float3 Cb = MeanGuideSource2[Index].xyz - MI.z * MP;
+	// Inverse of the symmetric 3 x 3 matrix through its adjugate.
+	const float Det = Srr * (Sgg * Sbb - Sgb * Sgb) - Srg * (Srg * Sbb - Sgb * Srb) + Srb * (Srg * Sgb - Sgg * Srb);
+	const float InvDet = 1.0 / Det;
+	const float Irr = (Sgg * Sbb - Sgb * Sgb) * InvDet;
+	const float Irg = (Srb * Sgb - Srg * Sbb) * InvDet;
+	const float Irb = (Srg * Sgb - Srb * Sgg) * InvDet;
+	const float Igg = (Srr * Sbb - Srb * Srb) * InvDet;
+	const float Igb = (Srg * Srb - Srr * Sgb) * InvDet;
+	const float Ibb = (Srr * Sgg - Srg * Srg) * InvDet;
+	const float3 Ar = Irr * Cr + Irg * Cg + Irb * Cb;
+	const float3 Ag = Irg * Cr + Igg * Cg + Igb * Cb;
+	const float3 Ab = Irb * Cr + Igb * Cg + Ibb * Cb;
+	Slopes0[Index] = float4(Ar, 0.0);
+	Slopes1[Index] = float4(Ag, 0.0);
+	Slopes2[Index] = float4(Ab, 0.0);
+	Intercept[Index] = float4(MP - (Ar * MI.x + Ag * MI.y + Ab * MI.z), 0.0);
+}
+
+// Combine pass. The centered guide is read through its own SRV; CenteredGuide above is the UAV of the products pass.
+StructuredBuffer<float4> CenteredGuideIn;
+StructuredBuffer<float4> MeanSlopes0;
+StructuredBuffer<float4> MeanSlopes1;
+StructuredBuffer<float4> MeanSlopes2;
+StructuredBuffer<float4> MeanIntercept;
+RWStructuredBuffer<float4> Output;
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void GuidedCombineCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(int2(DispatchThreadId.xy) >= Size))
+	{
+		return;
+	}
+	const uint Index = TexelIndex(int2(DispatchThreadId.xy), Size.x);
+	const float3 I = CenteredGuideIn[Index].xyz;
+	const float3 Q = MeanSlopes0[Index].xyz * I.x + MeanSlopes1[Index].xyz * I.y + MeanSlopes2[Index].xyz * I.z + MeanIntercept[Index].xyz;
+	Output[Index] = float4(Q + 0.5, 0.0);
+}

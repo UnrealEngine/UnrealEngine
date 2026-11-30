@@ -1,0 +1,34 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.1",
+	"FriendlyName": "Texture Synthesis",
+	"Description": "Synthesizes stylized face albedo textures for a head mesh from skin, lip and face texture index inputs.",
+	"Category": "MetaHuman",
+	"CreatedBy": "Epic Games, Inc.",
+	"EnabledByDefault": false,
+	"CanContainContent": true,
+	"IsExperimentalVersion": false,
+	"Modules": [
+		{
+			"Name": "TextureSynthesisShaders",
+			"Type": "Runtime",
+			"LoadingPhase": "PostConfigInit"
+		},
+		{
+			"Name": "TextureSynthesisCore",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "TextureSynthesis",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "TextureSynthesisEditor",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		}
+	]
+}

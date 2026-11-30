@@ -1,0 +1,76 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// cv2.resize with INTER_CUBIC on 8-bit RGB (Keys' cubic with coefficient -0.75), as OpenCV 5.0 computes it, which is
+// how the Stylization App enlarges the 512 x 512 image to 1024 x 1024: fixed-point weights scaled by 2048, an integer
+// horizontal pass over four clamped source columns, then a vertical pass that converts the row sums to float32 and
+// accumulates S0 b0 + (S1 b1 + (S2 b2 + S3 b3)) with bk = wk / 2^22, rounds half to even and clamps to 0..255. This is
+// OpenCV's vectorized VResizeCubicVec_32s8u path, which the whole width takes for widths that are multiples of the
+// vector size. The result equals cv2.resize of OpenCV 5.0.0 byte for byte.
+
+#include "ImageCommon.ush"
+
+int2 InputSize;
+int2 OutputSize;
+
+// Byte values in xyz.
+StructuredBuffer<float4> Input;
+// Per output column: the source column of the first tap, sx - 1, and the four fixed-point weights.
+StructuredBuffer<int> ColumnStart;
+StructuredBuffer<int4> ColumnWeights;
+// InputSize.y rows of OutputSize.x integer sums.
+RWStructuredBuffer<int4> Rows;
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void CubicHorizontalCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	const int2 P = int2(DispatchThreadId.xy);
+	if (P.x >= OutputSize.x || P.y >= InputSize.y)
+	{
+		return;
+	}
+	const int Start = ColumnStart[P.x];
+	const int4 W = ColumnWeights[P.x];
+	int3 Sum = 0;
+	[unroll]
+	for (int K = 0; K < 4; ++K)
+	{
+		const int SX = clamp(Start + K, 0, InputSize.x - 1);
+		const int3 Value = int3(Input[TexelIndex(int2(SX, P.y), InputSize.x)].xyz + 0.5);
+		Sum += Value * W[K];
+	}
+	Rows[uint(P.y) * uint(OutputSize.x) + uint(P.x)] = int4(Sum, 0);
+}
+
+StructuredBuffer<int4> RowSums;
+StructuredBuffer<int> RowStart;
+StructuredBuffer<int4> RowWeights;
+RWStructuredBuffer<float4> Output;
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void CubicVerticalCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	const int2 P = int2(DispatchThreadId.xy);
+	if (any(P >= OutputSize))
+	{
+		return;
+	}
+	const int Start = RowStart[P.y];
+	const int4 W = RowWeights[P.y];
+	// 1 / (2048 * 2048), exact in float32; the products with the integer weights are exact too.
+	const float Scale = 1.0 / 4194304.0;
+	const float B0 = float(W.x) * Scale;
+	const float B1 = float(W.y) * Scale;
+	const float B2 = float(W.z) * Scale;
+	const float B3 = float(W.w) * Scale;
+	const int R0 = clamp(Start, 0, InputSize.y - 1);
+	const int R1 = clamp(Start + 1, 0, InputSize.y - 1);
+	const int R2 = clamp(Start + 2, 0, InputSize.y - 1);
+	const int R3 = clamp(Start + 3, 0, InputSize.y - 1);
+	const uint Column = uint(P.x);
+	const uint Width = uint(OutputSize.x);
+	precise float3 Acc = float3(RowSums[uint(R3) * Width + Column].xyz) * B3;
+	Acc = float3(RowSums[uint(R2) * Width + Column].xyz) * B2 + Acc;
+	Acc = float3(RowSums[uint(R1) * Width + Column].xyz) * B1 + Acc;
+	Acc = float3(RowSums[uint(R0) * Width + Column].xyz) * B0 + Acc;
+	Output[uint(P.y) * Width + Column] = float4(clamp(RoundHalfToEven3(Acc), 0.0, 255.0), 0.0);
+}

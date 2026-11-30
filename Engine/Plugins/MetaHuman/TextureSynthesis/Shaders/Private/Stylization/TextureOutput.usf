@@ -1,0 +1,62 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// The 8-bit output of a texture request: display values to encoded sRGB bytes with floor(clamp(x, 0, 1) * 255 + 0.5),
+// the rounding of the plugin's PNG writers (FMath::RoundToFloat) and of the app's rgb_pixels. Each texel is packed as
+// one FColor: B in the low byte, then G, R and alpha 255.
+
+#include "/Engine/Public/Platform.ush"
+
+#ifndef THREADGROUP_SIZE
+	#error THREADGROUP_SIZE must be defined
+#endif
+
+int2 Size;
+StructuredBuffer<float4> Color;
+RWStructuredBuffer<uint> OutputBGRA;
+RWTexture2D<float4> OutputTexture;
+Texture2D<float4> InputTexture;
+
+uint ToByte(float Value)
+{
+	// precise keeps the product and the sum as two roundings, as on the CPU.
+	precise float Scaled = clamp(Value, 0.0, 1.0) * 255.0;
+	precise float Rounded = floor(Scaled + 0.5);
+	return uint(Rounded);
+}
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void Output8BitCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(int2(DispatchThreadId.xy) >= Size))
+	{
+		return;
+	}
+	const uint Index = DispatchThreadId.y * uint(Size.x) + DispatchThreadId.x;
+	const float3 Value = Color[Index].xyz;
+	OutputBGRA[Index] = ToByte(Value.z) | (ToByte(Value.y) << 8) | (ToByte(Value.x) << 16) | (255u << 24);
+}
+
+// The same bytes as Output8BitCS, into a UNORM B8G8R8A8 texture: byte / 255 converts back to exactly the byte.
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void Output8BitTextureCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(int2(DispatchThreadId.xy) >= Size))
+	{
+		return;
+	}
+	const uint Index = DispatchThreadId.y * uint(Size.x) + DispatchThreadId.x;
+	const float3 Value = Color[Index].xyz;
+	OutputTexture[DispatchThreadId.xy] = float4(float3(ToByte(Value.x), ToByte(Value.y), ToByte(Value.z)) / 255.0, 1.0);
+}
+
+// The texels of a texture that Output8BitTextureCS wrote, packed as Output8BitCS packs them, for a buffer readback.
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void PackOutputTextureCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(int2(DispatchThreadId.xy) >= Size))
+	{
+		return;
+	}
+	const float4 Value = InputTexture.Load(int3(DispatchThreadId.xy, 0));
+	OutputBGRA[DispatchThreadId.y * uint(Size.x) + DispatchThreadId.x] = ToByte(Value.z) | (ToByte(Value.y) << 8) | (ToByte(Value.x) << 16) | (ToByte(Value.w) << 24);
+}

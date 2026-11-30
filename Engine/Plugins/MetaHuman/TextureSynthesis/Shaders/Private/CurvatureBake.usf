@@ -1,0 +1,219 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Curvature bake of a mesh onto itself, one thread per texel, as Substance Painter's curvature baker (ray-based
+// "Curvature" mesh map, ring pattern). Per sample, secondary rays start on a
+// ring around the sample point, offset along the normal, and run back along -N to the first surface point. The sample's
+// mean curvature is the mean of (N_k - N) . (Q_k - P) / |Q_k - P|^2 over the rays that hit. The tree, the texel
+// sampling and the gutter rule are in BakeCommon.ush.
+
+#include "/Engine/Public/Platform.ush"
+#include "BakeCommon.ush"
+
+// Mesh triangle index of each tree slot.
+StructuredBuffer<uint> TreeOrder;
+// Unit-ring offsets of the secondary rays in the sample's tangent basis.
+StructuredBuffer<float2> RingOffsets;
+
+// Mean curvature in 1/cm of mesh units, convex positive; zero for an empty texel.
+RWStructuredBuffer<float> OutCurvature;
+
+uint NumSecondaryRays;
+float RingRadius;
+float RayOffset;
+float RayLength;
+
+// First hit within TMax: the tree slot and the barycentric weights of v1 and v2. Returns false without a hit.
+bool FirstHit(float3 Origin, float3 Direction, float TMax, out uint OutSlot, out float OutU, out float OutV)
+{
+	const float3 InverseDirection = SafeInverse(Direction);
+
+	OutSlot = NO_TRIANGLE;
+	OutU = 0.0;
+	OutV = 0.0;
+	float Nearest = TMax;
+	uint Stack[STACK_SIZE];
+	uint StackSize = 0;
+	uint Node = 0;
+	for (;;)
+	{
+		const float4 A = BVHNodes[Node * 2 + 0];
+		const float4 B = BVHNodes[Node * 2 + 1];
+		const uint First = asuint(A.w);
+		const uint Count = asuint(B.w);
+		if (Count > 0)
+		{
+			for (uint Index = 0; Index < Count; ++Index)
+			{
+				float Distance;
+				float U;
+				float V;
+				if (HitTriangle(Origin, Direction, Nearest, First + Index, Distance, U, V))
+				{
+					Nearest = Distance;
+					OutSlot = First + Index;
+					OutU = U;
+					OutV = V;
+				}
+			}
+		}
+		else
+		{
+			const float4 LeftMin = BVHNodes[First * 2 + 0];
+			const float4 LeftMax = BVHNodes[First * 2 + 1];
+			const float4 RightMin = BVHNodes[First * 2 + 2];
+			const float4 RightMax = BVHNodes[First * 2 + 3];
+			float TLeft;
+			float TRight;
+			const bool bLeft = HitBox(Origin, InverseDirection, Nearest, LeftMin.xyz, LeftMax.xyz, TLeft);
+			const bool bRight = HitBox(Origin, InverseDirection, Nearest, RightMin.xyz, RightMax.xyz, TRight);
+			if (bLeft && bRight)
+			{
+				const bool bLeftFirst = TLeft <= TRight;
+				Node = bLeftFirst ? First : First + 1;
+				Stack[StackSize++] = bLeftFirst ? First + 1 : First;
+				continue;
+			}
+			if (bLeft || bRight)
+			{
+				Node = bLeft ? First : First + 1;
+				continue;
+			}
+		}
+		if (StackSize == 0)
+		{
+			return OutSlot != NO_TRIANGLE;
+		}
+		Node = Stack[--StackSize];
+	}
+}
+
+// Mean curvature at one sample point. OutHits counts the secondary rays that hit; without hits the result is zero.
+float EvaluateCurvature(uint Triangle, float2 Pixel, out uint OutHits)
+{
+	OutHits = 0;
+	float3 B = max(Barycentrics(Triangle, Pixel), 0.0);
+	B /= max(B.x + B.y + B.z, 1.0e-20);
+	const uint Base = Triangle * SURFACE_STRIDE;
+	const float3 P0 = SurfaceTriangles[Base + 0].xyz;
+	const float3 P1 = SurfaceTriangles[Base + 1].xyz;
+	const float3 P2 = SurfaceTriangles[Base + 2].xyz;
+	const float3 Position = B.x * P0 + B.y * P1 + B.z * P2;
+	float3 Normal = B.x * SurfaceTriangles[Base + 3].xyz + B.y * SurfaceTriangles[Base + 4].xyz + B.z * SurfaceTriangles[Base + 5].xyz;
+	const float NormalLength = length(Normal);
+	if (NormalLength < 1.0e-12)
+	{
+		return 0.0;
+	}
+	Normal /= NormalLength;
+
+	// Tangent basis: the first triangle edge projected onto the plane orthogonal to the normal. A zero-length first edge
+	// (or one parallel to the normal) takes the second edge, and when that is degenerate too, the orthonormal basis of
+	// Duff et al. 2017 as in AOBake.usf, so that normalize never sees a zero vector. Other triangles keep the first edge.
+	float3 Edge = P1 - P0;
+	Edge -= Normal * dot(Edge, Normal);
+	if (dot(Edge, Edge) < 1.0e-20)
+	{
+		Edge = P2 - P0;
+		Edge -= Normal * dot(Edge, Normal);
+	}
+	float3 TangentX;
+	if (dot(Edge, Edge) < 1.0e-20)
+	{
+		const float Sign = Normal.z >= 0.0 ? 1.0 : -1.0;
+		const float AA = -1.0 / (Sign + Normal.z);
+		TangentX = float3(1.0 + Sign * Normal.x * Normal.x * AA, Sign * Normal.x * Normal.y * AA, -Sign * Normal.x);
+	}
+	else
+	{
+		TangentX = normalize(Edge);
+	}
+	const float3 TangentY = cross(Normal, TangentX);
+
+	float Sum = 0.0;
+	for (uint Ray = 0; Ray < NumSecondaryRays; ++Ray)
+	{
+		const float2 Ring = RingOffsets[Ray] * RingRadius;
+		const float3 Origin = Position + TangentX * Ring.x + TangentY * Ring.y + Normal * RayOffset;
+		uint Slot;
+		float U;
+		float V;
+		if (!FirstHit(Origin, -Normal, RayLength, Slot, U, V))
+		{
+			continue;
+		}
+		const uint HitBase = TreeOrder[Slot] * SURFACE_STRIDE;
+		const float W = 1.0 - U - V;
+		const float3 HitPosition = W * SurfaceTriangles[HitBase + 0].xyz + U * SurfaceTriangles[HitBase + 1].xyz + V * SurfaceTriangles[HitBase + 2].xyz;
+		const float3 HitNormalSum = W * SurfaceTriangles[HitBase + 3].xyz + U * SurfaceTriangles[HitBase + 4].xyz + V * SurfaceTriangles[HitBase + 5].xyz;
+		if (dot(HitNormalSum, HitNormalSum) < 1.0e-24)
+		{
+			// A degenerate interpolated normal at the hit has no direction; the ray does not count.
+			continue;
+		}
+		const float3 HitNormal = normalize(HitNormalSum);
+		const float3 Delta = HitPosition - Position;
+		const float DeltaSquared = dot(Delta, Delta);
+		if (DeltaSquared <= 0.0)
+		{
+			continue;
+		}
+		Sum += dot(HitNormal - Normal, Delta) / DeltaSquared;
+		++OutHits;
+	}
+	return OutHits > 0 ? Sum / float(OutHits) : 0.0;
+}
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void BakeCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	const int2 Texel = int2(DispatchThreadId.xy) + int2(0, RowOffset);
+	if (Texel.x >= TextureSize.x || Texel.y >= TextureSize.y)
+	{
+		return;
+	}
+	const uint TexelIndex = uint(Texel.y * TextureSize.x + Texel.x);
+	const uint NumSamples = SamplesPerAxis * SamplesPerAxis;
+	float Sum = 0.0;
+	uint Count = 0;
+	for (uint SampleIndex = 0; SampleIndex < NumSamples; ++SampleIndex)
+	{
+		uint Triangle;
+		float2 Point;
+		if (!LocateTexelSample(Texel, SampleIndex, Triangle, Point))
+		{
+			continue;
+		}
+		uint Hits;
+		const float Curvature = EvaluateCurvature(Triangle, Point, Hits);
+		if (Hits == 0)
+		{
+			continue;
+		}
+		Sum += Curvature;
+		++Count;
+	}
+	OutCurvature[TexelIndex] = Count > 0 ? Sum / float(Count) : 0.0;
+	OutInfo[TexelIndex] = Count;
+}
+
+// Copies the value of the texel that holds the nearest triangle point into each empty texel within the gutter distance.
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void GutterCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	const int2 Texel = int2(DispatchThreadId.xy);
+	if (Texel.x >= TextureSize.x || Texel.y >= TextureSize.y)
+	{
+		return;
+	}
+	const uint TexelIndex = uint(Texel.y * TextureSize.x + Texel.x);
+	if ((OutInfo[TexelIndex] & SAMPLE_COUNT_MASK) != 0)
+	{
+		return;
+	}
+	const int SourceIndex = FindGutterSource(Texel);
+	if (SourceIndex >= 0)
+	{
+		OutCurvature[TexelIndex] = OutCurvature[SourceIndex];
+		OutInfo[TexelIndex] = GUTTER_FLAG;
+	}
+}
