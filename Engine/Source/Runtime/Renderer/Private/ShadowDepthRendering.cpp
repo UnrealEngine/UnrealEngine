@@ -166,6 +166,13 @@ IMPLEMENT_SHADER_TYPE(template<>, TScreenVSForGS<false>, TEXT("/Engine/Private/S
 IMPLEMENT_SHADER_TYPE(template<>, TScreenVSForGS<true>, TEXT("/Engine/Private/ScreenVertexShader.usf"), TEXT("MainForGS"), SF_Vertex);
 
 
+static TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseClampSplitNear(
+	TEXT("r.Shadow.CSMShadowDepthReuse.ClampSplitNear"),
+	1,
+	TEXT("When a cascade reuses frozen depth, never start its reprojected depth range later than this frame's live split start.\n")
+	TEXT("Moving backwards would otherwise open an unshadowed band between the near cascade and the reused far cascade until the next re-render. 0 = off."),
+	ECVF_RenderThreadSafe);
+
 static TAutoConsoleVariable<int32> CVarShouldBeginDeferredCullingAfterShadowRendering(
 	TEXT("r.Shadow.ShouldBeginDeferredCullingAfterShadowRendering"),
 	1,
@@ -1275,7 +1282,22 @@ void FProjectedShadowInfo::RenderDepth(
 					const float ProjectedNear = CSMDepthReuse->FrozenSplitNear - DepthOffset;
 					const float ProjectedFar  = CSMDepthReuse->FrozenSplitFar  - DepthOffset;
 
-					CascadeSettings.SplitNear = FMath::Max(0.0f, FMath::Min(ProjectedNear, ProjectedFar));
+					// Never start later than this frame's live split: moving backwards would otherwise leave [live SplitNear, reprojected SplitNear]
+					// unshadowed until the next re-render. Only where that is provably safe: a far cascade in ValidityMode, whose containment test keeps
+					// the live slice inside the frozen footprint (interval reuse has no such test), and whose preceding cascade is rendered live. A reused
+					// preceding cascade reprojects its own SplitFar, and overlapping it with an older frozen map would keep stale shadows through the min
+					// blend: near cascades are reused with SeparateDynamic (validity) or with a shared Interval above 1 (cadence), and a second far
+					// cascade would follow a reused one.
+					static const IConsoleVariable* MaxNumFarCascadesCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.MaxNumFarShadowCascades"));
+					const bool bClampToLiveSplit = CVarCSMShadowDepthReuseClampSplitNear.GetValueOnRenderThread() != 0
+						&& CascadeSettings.bFarShadowCascade
+						&& IsCSMValidityReuseEligible()
+						&& CVarCSMShadowDepthReuseSeparateDynamic.GetValueOnRenderThread() == 0
+						&& CVarCSMShadowDepthReuseInterval.GetValueOnRenderThread() <= 1
+						&& (MaxNumFarCascadesCVar == nullptr || MaxNumFarCascadesCVar->GetInt() <= 1);
+					const float LiveSplitNear = CascadeSettings.SplitNear;
+					const float ReprojectedNear = FMath::Max(0.0f, FMath::Min(ProjectedNear, ProjectedFar));
+					CascadeSettings.SplitNear = bClampToLiveSplit ? FMath::Min(ReprojectedNear, LiveSplitNear) : ReprojectedNear;
 					CascadeSettings.SplitFar  = FMath::Max(CascadeSettings.SplitNear, FMath::Max(ProjectedNear, ProjectedFar));
 
 					if (CSMDepthReuse->FrozenFadePlaneLength > 0.0f)
