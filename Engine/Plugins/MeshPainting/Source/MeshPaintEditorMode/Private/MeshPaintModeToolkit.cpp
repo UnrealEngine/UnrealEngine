@@ -34,40 +34,42 @@ FText FMeshPaintModeToolkit::GetBaseToolkitName() const
 
 void FMeshPaintModeToolkit::GetToolPaletteNames(TArray<FName>& PaletteNames) const
 {
+	// The tabs of one generation of tools. The tools of the other stay registered with the mode.
+	UMeshPaintMode const* Mode = Cast<UMeshPaintMode>(GetScriptableEditorMode().Get());
+	if (Mode != nullptr && Mode->UsesV2Tools())
+	{
+		PaletteNames.Add(UMeshPaintMode::MeshPaintMode_VertexColorV2);
+		PaletteNames.Add(UMeshPaintMode::MeshPaintMode_VertexWeightsV2);
+		PaletteNames.Add(UMeshPaintMode::MeshPaintMode_TextureColorV2);
+		PaletteNames.Add(UMeshPaintMode::MeshPaintMode_TextureAssetV2);
+		return;
+	}
+
 	PaletteNames.Add(UMeshPaintMode::MeshPaintMode_VertexColor);
 	PaletteNames.Add(UMeshPaintMode::MeshPaintMode_VertexWeights);
 	PaletteNames.Add(UMeshPaintMode::MeshPaintMode_TextureColor);
-	PaletteNames.Add(UMeshPaintMode::MeshPaintMode_TextureColorV2);
 	PaletteNames.Add(UMeshPaintMode::MeshPaintMode_TextureAsset);
-	PaletteNames.Add(UMeshPaintMode::MeshPaintMode_TextureAssetV2);
 }
 
 
 FText FMeshPaintModeToolkit::GetToolPaletteDisplayName(FName Palette) const
 {
-	if (Palette == UMeshPaintMode::MeshPaintMode_VertexColor)
+	// Only the tabs of one generation of tools show, so both carry the same names.
+	if (Palette == UMeshPaintMode::MeshPaintMode_VertexColor || Palette == UMeshPaintMode::MeshPaintMode_VertexColorV2)
 	{
 		return LOCTEXT("MeshPaintMode_VertexColor", "Vertex\nColor");
 	}
-	if (Palette == UMeshPaintMode::MeshPaintMode_VertexWeights)
+	if (Palette == UMeshPaintMode::MeshPaintMode_VertexWeights || Palette == UMeshPaintMode::MeshPaintMode_VertexWeightsV2)
 	{
 		return LOCTEXT("MeshPaintMode_VertexWeights", "Vertex\nWeights");
 	}
-	if (Palette == UMeshPaintMode::MeshPaintMode_TextureColor)
+	if (Palette == UMeshPaintMode::MeshPaintMode_TextureColor || Palette == UMeshPaintMode::MeshPaintMode_TextureColorV2)
 	{
 		return LOCTEXT("MeshPaintMode_TextureColor", "Texture\nColor");
 	}
-	if (Palette == UMeshPaintMode::MeshPaintMode_TextureColorV2)
-	{
-		return LOCTEXT("MeshPaintMode_TextureColorV2", "Texture\nColor V2");
-	}
-	if (Palette == UMeshPaintMode::MeshPaintMode_TextureAsset)
+	if (Palette == UMeshPaintMode::MeshPaintMode_TextureAsset || Palette == UMeshPaintMode::MeshPaintMode_TextureAssetV2)
 	{
 		return LOCTEXT("MeshPaintMode_TextureAsset", "Textures");
-	}
-	if (Palette == UMeshPaintMode::MeshPaintMode_TextureAssetV2)
-	{
-		return LOCTEXT("MeshPaintMode_TextureAssetV2", "Textures V2");
 	}
 	return FText();
 }

@@ -6,7 +6,9 @@
 
 class FPropertyRestriction;
 class FReply;
+class IDetailCategoryBuilder;
 class IPropertyHandle;
+class UClass;
 
 class FMeshPaintModeSettingsCustomization : public IDetailCustomization
 {
@@ -81,17 +83,50 @@ public:
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
 };
 
-/** Details of the stroke based texture color paint tool: the same color and channel rows as the other paint tools. */
-class FTextureStrokePaintingSettingsCustomization : public IDetailCustomization
+/** What the details of the stroke based paint tools share: the same color and channel rows as the other paint tools. */
+class FStrokePaintingSettingsCustomization : public IDetailCustomization
+{
+protected:
+	/**
+	 * Adds the paint and erase color rows with the swap button, and the row of the color channels.
+	 * @param InPropertiesClass	The properties class that declares PaintColor, EraseColor and the bWrite channels.
+	 */
+	void AddColorRows(IDetailLayoutBuilder& DetailLayout, IDetailCategoryBuilder& InOutColorCategory, UClass* InPropertiesClass);
+
+	/** Makes the reset of Radius set the radius suggested for the current targets. */
+	void OverrideRadiusReset(IDetailLayoutBuilder& DetailLayout);
+
+	FReply OnSwapColorsClicked(TSharedRef<IPropertyHandle> InPaintColor, TSharedRef<IPropertyHandle> InEraseColor);
+};
+
+/** Details of the stroke based texture color paint tool. */
+class FTextureStrokePaintingSettingsCustomization : public FStrokePaintingSettingsCustomization
 {
 public:
 	static TSharedRef<IDetailCustomization> MakeInstance();
 
 	/** IDetailCustomization interface */
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
+};
 
-protected:
-	FReply OnSwapColorsClicked(TSharedRef<IPropertyHandle> InPaintColor, TSharedRef<IPropertyHandle> InEraseColor);
+/** Details of the stroke based vertex color paint tool. */
+class FVertexColorStrokePaintingSettingsCustomization : public FStrokePaintingSettingsCustomization
+{
+public:
+	static TSharedRef<IDetailCustomization> MakeInstance();
+
+	/** IDetailCustomization interface */
+	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
+};
+
+/** Details of the stroke based vertex weight paint tool. */
+class FVertexWeightStrokePaintingSettingsCustomization : public FStrokePaintingSettingsCustomization
+{
+public:
+	static TSharedRef<IDetailCustomization> MakeInstance();
+
+	/** IDetailCustomization interface */
+	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
 };
 
 class FTextureAssetPaintingSettingsCustomization : public FTexturePaintingSettingsCustomization

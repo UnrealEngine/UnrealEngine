@@ -23,6 +23,7 @@
 #include "MeshTextureStrokeTool.h"
 #include "AssetRegistry/AssetData.h"
 #include "MeshVertexPaintingTool.h"
+#include "MeshVertexStrokeTool.h"
 #include "ContentBrowserDelegates.h"
 #include "GeometryCollection/GeometryCollectionComponent.h"
 
@@ -556,21 +557,65 @@ void FTextureStrokePaintingSettingsCustomization::CustomizeDetails(IDetailLayout
 	IDetailCategoryBuilder& TextureCategory = DetailLayout.EditCategory(TEXT("TexturePainting"));
 	TextureCategory.SetSortOrder(4);
 
-	TSharedRef<IPropertyHandle> PaintColor = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMeshTextureStrokeToolProperties, PaintColor));
+	AddColorRows(DetailLayout, ColorCategory, UMeshTextureStrokeToolProperties::StaticClass());
+	OverrideRadiusReset(DetailLayout);
+}
+
+TSharedRef<IDetailCustomization> FVertexColorStrokePaintingSettingsCustomization::MakeInstance()
+{
+	return MakeShareable(new FVertexColorStrokePaintingSettingsCustomization);
+}
+
+void FVertexColorStrokePaintingSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
+{
+	IDetailCategoryBuilder& ColorCategory = DetailLayout.EditCategory(TEXT("ColorPainting"));
+	ColorCategory.SetSortOrder(1);
+	IDetailCategoryBuilder& BrushCategory = DetailLayout.EditCategory(TEXT("Brush"));
+	BrushCategory.SetSortOrder(2);
+	IDetailCategoryBuilder& VertexCategory = DetailLayout.EditCategory(TEXT("VertexPainting"));
+	VertexCategory.SetSortOrder(3);
+
+	AddColorRows(DetailLayout, ColorCategory, UMeshVertexColorStrokeToolProperties::StaticClass());
+	OverrideRadiusReset(DetailLayout);
+}
+
+TSharedRef<IDetailCustomization> FVertexWeightStrokePaintingSettingsCustomization::MakeInstance()
+{
+	return MakeShareable(new FVertexWeightStrokePaintingSettingsCustomization);
+}
+
+void FVertexWeightStrokePaintingSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
+{
+	IDetailCategoryBuilder& WeightCategory = DetailLayout.EditCategory(TEXT("WeightPainting"));
+	WeightCategory.SetSortOrder(1);
+	IDetailCategoryBuilder& BrushCategory = DetailLayout.EditCategory(TEXT("Brush"));
+	BrushCategory.SetSortOrder(2);
+	IDetailCategoryBuilder& VertexCategory = DetailLayout.EditCategory(TEXT("VertexPainting"));
+	VertexCategory.SetSortOrder(3);
+
+	OverrideRadiusReset(DetailLayout);
+}
+
+void FStrokePaintingSettingsCustomization::AddColorRows(IDetailLayoutBuilder& DetailLayout, IDetailCategoryBuilder& InOutColorCategory, UClass* InPropertiesClass)
+{
+	TSharedRef<IPropertyHandle> PaintColor = DetailLayout.GetProperty(TEXT("PaintColor"), InPropertiesClass);
 	PaintColor->MarkHiddenByCustomization();
-	TSharedRef<IPropertyHandle> EraseColor = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMeshTextureStrokeToolProperties, EraseColor));
+	TSharedRef<IPropertyHandle> EraseColor = DetailLayout.GetProperty(TEXT("EraseColor"), InPropertiesClass);
 	EraseColor->MarkHiddenByCustomization();
-	AddPaintAndEraseColorRows(ColorCategory, PaintColor, EraseColor, FOnClicked::CreateSP(this, &FTextureStrokePaintingSettingsCustomization::OnSwapColorsClicked, PaintColor, EraseColor));
+	AddPaintAndEraseColorRows(InOutColorCategory, PaintColor, EraseColor, FOnClicked::CreateSP(this, &FStrokePaintingSettingsCustomization::OnSwapColorsClicked, PaintColor, EraseColor));
 
 	TArray<TSharedRef<IPropertyHandle>> Channels;
-	for (const FName ChannelName : { GET_MEMBER_NAME_CHECKED(UMeshTextureStrokeToolProperties, bWriteRed), GET_MEMBER_NAME_CHECKED(UMeshTextureStrokeToolProperties, bWriteGreen), GET_MEMBER_NAME_CHECKED(UMeshTextureStrokeToolProperties, bWriteBlue), GET_MEMBER_NAME_CHECKED(UMeshTextureStrokeToolProperties, bWriteAlpha) })
+	for (const FName ChannelName : { FName(TEXT("bWriteRed")), FName(TEXT("bWriteGreen")), FName(TEXT("bWriteBlue")), FName(TEXT("bWriteAlpha")) })
 	{
-		TSharedRef<IPropertyHandle> Channel = DetailLayout.GetProperty(ChannelName);
+		TSharedRef<IPropertyHandle> Channel = DetailLayout.GetProperty(ChannelName, InPropertiesClass);
 		Channel->MarkHiddenByCustomization();
 		Channels.Add(Channel);
 	}
-	AddColorChannelsRow(ColorCategory, Channels);
+	AddColorChannelsRow(InOutColorCategory, Channels);
+}
 
+void FStrokePaintingSettingsCustomization::OverrideRadiusReset(IDetailLayoutBuilder& DetailLayout)
+{
 	// The reset of Radius sets the radius suggested for the current targets, which the tool keeps in SuggestedRadius.
 	TSharedRef<IPropertyHandle> Radius = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMeshPaintStrokeBrushProperties, Radius), UMeshPaintStrokeBrushProperties::StaticClass());
 	if (IDetailPropertyRow* RadiusRow = DetailLayout.EditDefaultProperty(Radius))
@@ -602,7 +647,7 @@ void FTextureStrokePaintingSettingsCustomization::CustomizeDetails(IDetailLayout
 	}
 }
 
-FReply FTextureStrokePaintingSettingsCustomization::OnSwapColorsClicked(TSharedRef<IPropertyHandle> InPaintColor, TSharedRef<IPropertyHandle> InEraseColor)
+FReply FStrokePaintingSettingsCustomization::OnSwapColorsClicked(TSharedRef<IPropertyHandle> InPaintColor, TSharedRef<IPropertyHandle> InEraseColor)
 {
 	// Through the property handles, so the swap is undoable and the details panel shows it at once.
 	FString PaintValue;

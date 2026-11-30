@@ -45,6 +45,11 @@ void IMeshPaintComponentAdapter::ApplyOrRemoveTextureOverride(UTexture* SourceTe
 	ApplyOrRemoveTextureOverride(SourceTexture, OverrideTexture, MaterialUpdateContext);
 }
 
+void IMeshPaintComponentAdapter::FindTrianglesInSphere(const FVector& ComponentSpaceCenter, const double ComponentSpaceRadius, TArray<uint32>& InOutTriangles) const
+{
+	InOutTriangles.Append(SphereIntersectTriangles((float)FMath::Square(ComponentSpaceRadius), ComponentSpaceCenter, ComponentSpaceCenter, false));
+}
+
 namespace UE::MeshPaintingToolset
 {
 	namespace Private

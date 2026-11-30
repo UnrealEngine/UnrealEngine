@@ -6,6 +6,9 @@
 #include "StaticMeshResources.h"
 #include "ComponentReregisterContext.h"
 #include "Engine/StaticMesh.h"
+#include "Rendering/ColorVertexBuffer.h"
+#include "RenderingThread.h"
+#include "RHICommandList.h"
 
 //////////////////////////////////////////////////////////////////////////
 // FMeshPaintGeometryAdapterForStaticMeshes
@@ -365,6 +368,50 @@ void FMeshPaintStaticMeshComponentAdapter::GetTextureCoordinate(int32 VertexInde
 	OutTextureCoordinate = FVector2D(GeometryLODModel->VertexBuffers.StaticMeshVertexBuffer.GetVertexUV(VertexIndex, ChannelIndex));
 }
 
+
+void FMeshPaintStaticMeshComponentAdapter::UpdateVertexColors(TConstArrayView<int32> InVertexIndices)
+{
+	if (!StaticMeshComponent.IsValid() || InVertexIndices.IsEmpty() || !StaticMeshComponent->LODData.IsValidIndex(MeshLODIndex))
+	{
+		return;
+	}
+
+	FColorVertexBuffer* ColorBuffer = StaticMeshComponent->LODData[MeshLODIndex].OverrideVertexColors;
+	if (ColorBuffer == nullptr || ColorBuffer->GetNumVertices() == 0)
+	{
+		return;
+	}
+
+	// One run of the buffer that holds every changed vertex.
+	int32 FirstVertex = MAX_int32;
+	int32 LastVertex = 0;
+	for (const int32 VertexIndex : InVertexIndices)
+	{
+		FirstVertex = FMath::Min(FirstVertex, VertexIndex);
+		LastVertex = FMath::Max(LastVertex, VertexIndex);
+	}
+	FirstVertex = FMath::Max(FirstVertex, 0);
+	LastVertex = FMath::Min(LastVertex, (int32)ColorBuffer->GetNumVertices() - 1);
+	if (FirstVertex > LastVertex)
+	{
+		return;
+	}
+
+	// The colors are copied for the render thread: the game thread goes on writing the buffer's own.
+	TArray<FColor> Colors(&ColorBuffer->VertexColor(FirstVertex), LastVertex - FirstVertex + 1);
+	// A release of the buffer is a render command too, and comes after this one.
+	ENQUEUE_RENDER_COMMAND(MeshPaintUpdateVertexColors)([ColorBuffer, FirstVertex, Colors = MoveTemp(Colors)](FRHICommandListImmediate& RHICmdList)
+	{
+		if (!ColorBuffer->VertexBufferRHI.IsValid())
+		{
+			return;
+		}
+		const uint32 NumBytes = (uint32)Colors.Num() * sizeof(FColor);
+		void* Data = RHICmdList.LockBuffer(ColorBuffer->VertexBufferRHI, (uint32)FirstVertex * sizeof(FColor), NumBytes, RLM_WriteOnly);
+		FMemory::Memcpy(Data, Colors.GetData(), NumBytes);
+		RHICmdList.UnlockBuffer(ColorBuffer->VertexBufferRHI);
+	});
+}
 
 void FMeshPaintStaticMeshComponentAdapter::PreEdit()
 {

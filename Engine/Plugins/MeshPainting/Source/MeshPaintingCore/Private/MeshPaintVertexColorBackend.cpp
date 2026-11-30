@@ -44,7 +44,8 @@ namespace UE::MeshPaintingCore::Private
 
 	void FVertexColorBackend::BeginEdit(FTarget& InOutTarget)
 	{
-		if (InOutTarget.bEditing)
+		// A live target takes colors as it is.
+		if (InOutTarget.bEditing || InOutTarget.bLive)
 		{
 			return;
 		}
@@ -63,6 +64,8 @@ namespace UE::MeshPaintingCore::Private
 		const int32 NumVertices = Adapter.GetMeshVertices().Num();
 		InOutTarget.Colors.SetNumUninitialized(NumVertices);
 		InOutTarget.OriginalColors.SetNumUninitialized(NumVertices);
+		InOutTarget.Layers.Reset();
+		InOutTarget.Layers.SetNum(NumVertices);
 		for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
 		{
 			FColor Color = FColor::White;
@@ -75,45 +78,75 @@ namespace UE::MeshPaintingCore::Private
 
 	void FVertexColorBackend::EndEdit(FTarget& InOutTarget)
 	{
-		if (!InOutTarget.bEditing)
+		if (InOutTarget.bEditing)
 		{
+			// Gives the renderer every color, so nothing is left to hand over.
+			InOutTarget.Adapter->PostEdit();
+			InOutTarget.bEditing = false;
+			InOutTarget.bLive = InOutTarget.Adapter->SupportsVertexColorUpdate();
+			InOutTarget.ChangedVertices.Reset();
 			return;
 		}
 
-		InOutTarget.Adapter->PostEdit();
-		InOutTarget.bEditing = false;
+		if (InOutTarget.bLive && !InOutTarget.ChangedVertices.IsEmpty())
+		{
+			InOutTarget.Adapter->UpdateVertexColors(InOutTarget.ChangedVertices);
+			InOutTarget.ChangedVertices.Reset();
+		}
 	}
 
 	void FVertexColorBackend::ApplyDab(FTarget& InOutTarget, FBrushFrame const& InFrame, FMeshPaintBrush const& InBrush)
 	{
 		IMeshPaintComponentAdapter& Adapter = *InOutTarget.Adapter;
 		const FMatrix ComponentToWorld = Adapter.GetComponentToWorldMatrix();
-		const bool bMirrored = IsMirrored(ComponentToWorld);
 		TArray<FVector> const& Vertices = Adapter.GetMeshVertices();
 		TArray<uint32> const& Indices = Adapter.GetMeshIndices();
 
-		TSet<int32> CandidateVertices;
+		// A dab gathers a vertex once: a vertex holds the number of the last dab that gathered it.
+		TArray<uint32>& VertexDabNumbers = InOutTarget.VertexDabNumbers;
+		if (VertexDabNumbers.Num() != Vertices.Num() || InOutTarget.DabNumber == MAX_uint32)
+		{
+			VertexDabNumbers.Init(0, Vertices.Num());
+			InOutTarget.DabNumber = 0;
+		}
+		const uint32 DabNumber = ++InOutTarget.DabNumber;
+
+		// Below -1 nothing is culled. A vertex takes paint when one of its triangles faces the brush.
+		const float BackfaceCosine = GetBackfaceCosine(InBrush);
+		const bool bCullBackfaces = BackfaceCosine >= -1.0f;
+		// A normal goes to world space through the inverse transpose, which keeps its side under a mirrored transform too.
+		// That is one transform per triangle, where the normal of the transformed triangle takes three.
+		const FMatrix NormalToWorld = bCullBackfaces ? ComponentToWorld.Inverse().GetTransposed() : FMatrix::Identity;
+
+		CandidateVertices.Reset();
 		for (const uint32 TriangleIndex : FindTrianglesInSphere(Adapter, ComponentToWorld, InFrame.Location, GetBrushBoundsRadius(InFrame)))
 		{
 			const int32 VertexIndices[3] = { (int32)Indices[TriangleIndex * 3 + 0], (int32)Indices[TriangleIndex * 3 + 1], (int32)Indices[TriangleIndex * 3 + 2] };
-			if (InBrush.bOnlyFrontFacing)
+			// Most triangles only share vertices their neighbours gathered.
+			if (VertexDabNumbers[VertexIndices[0]] == DabNumber && VertexDabNumbers[VertexIndices[1]] == DabNumber && VertexDabNumbers[VertexIndices[2]] == DabNumber)
 			{
-				const FVector FrontFaceNormal = GetFrontFaceNormal(
-					ComponentToWorld.TransformPosition(Vertices[VertexIndices[0]]),
-					ComponentToWorld.TransformPosition(Vertices[VertexIndices[1]]),
-					ComponentToWorld.TransformPosition(Vertices[VertexIndices[2]]),
-					bMirrored);
-				if (FVector::DotProduct(FrontFaceNormal, InFrame.Normal) <= 0.0)
+				continue;
+			}
+			if (bCullBackfaces)
+			{
+				const FVector LocalNormal = GetFrontFaceNormal(Vertices[VertexIndices[0]], Vertices[VertexIndices[1]], Vertices[VertexIndices[2]], false);
+				const FVector FrontFaceNormal = NormalToWorld.TransformVector(LocalNormal);
+				if (!IsFacingBrush((float)FVector::DotProduct(FrontFaceNormal.GetSafeNormal(), InFrame.Normal), BackfaceCosine))
 				{
 					continue;
 				}
 			}
-			CandidateVertices.Add(VertexIndices[0]);
-			CandidateVertices.Add(VertexIndices[1]);
-			CandidateVertices.Add(VertexIndices[2]);
+			for (const int32 VertexIndex : VertexIndices)
+			{
+				if (VertexDabNumbers[VertexIndex] != DabNumber)
+				{
+					VertexDabNumbers[VertexIndex] = DabNumber;
+					CandidateVertices.Add(VertexIndex);
+				}
+			}
 		}
 
-		TArray<TPair<int32, float>> InfluencedVertices;
+		InfluencedVertices.Reset();
 		for (const int32 VertexIndex : CandidateVertices)
 		{
 			const float Amount = ComputePaintAmount(InFrame, ComponentToWorld.TransformPosition(Vertices[VertexIndex]));
@@ -132,14 +165,30 @@ namespace UE::MeshPaintingCore::Private
 
 		for (TPair<int32, float> const& Influenced : InfluencedVertices)
 		{
-			FLinearColor& Color = InOutTarget.Colors[Influenced.Key];
-			BlendVertexColor(InBrush, InFrame.Color, Influenced.Value, Color);
-			Adapter.SetVertexColor(Influenced.Key, Color.QuantizeRound(), true);
+			PaintVertex(InOutTarget, Influenced.Key, InFrame.Color, Influenced.Value, InBrush);
 		}
+	}
+
+	void FVertexColorBackend::PaintVertex(FTarget& InOutTarget, const int32 InVertexIndex, FLinearColor const& InColor, const float InCoverage, FMeshPaintBrush const& InBrush)
+	{
+		// The mask of the layer only rises toward the coverage, so the dabs of a stroke never add up past the brush opacity,
+		// and the vertex is always its color before the stroke with the layer over it.
+		FStrokeLayerTexel& Layer = InOutTarget.Layers[InVertexIndex];
+		AccumulateStrokeLayer(InColor, InCoverage, InBrush.Flow, Layer);
+		FLinearColor& Color = InOutTarget.Colors[InVertexIndex];
+		Color = ComposeStrokeResult(InBrush, InOutTarget.OriginalColors[InVertexIndex].ReinterpretAsLinear(), Layer);
+		InOutTarget.Adapter->SetVertexColor(InVertexIndex, Color.QuantizeRound(), true);
+		InOutTarget.ChangedVertices.Add(InVertexIndex);
 	}
 
 	void FVertexColorBackend::ApplyDabs(TConstArrayView<FMeshPaintDab> InDabs, FMeshPaintBrush const& InBrush)
 	{
+		// A dab without flow changes no vertex, and must not record a target for undo.
+		if (!(InBrush.Flow > 0.0f))
+		{
+			return;
+		}
+
 		bPropagateToLODs = InBrush.bPropagateToLODs;
 
 		for (FMeshPaintDab const& Dab : InDabs)
@@ -158,6 +207,35 @@ namespace UE::MeshPaintingCore::Private
 				ApplyDab(Target, Frame, InBrush);
 			}
 		}
+	}
+
+	bool FVertexColorBackend::Fill(FMeshPaintBrush const& InBrush)
+	{
+		// A fill at strength 0 changes no vertex, and its targets must not count as painted.
+		const float Strength = MakeBrushFalloff(InBrush).Strength;
+		if (!(Strength > 0.0f))
+		{
+			return true;
+		}
+
+		bPropagateToLODs = InBrush.bPropagateToLODs;
+		// No falloff, no facing test and no flow: every vertex takes the paint color at the brush opacity.
+		FMeshPaintBrush FillBrush = InBrush;
+		FillBrush.Flow = 1.0f;
+		for (FTarget& Target : Targets)
+		{
+			if (!Target.Key.Component.IsValid())
+			{
+				continue;
+			}
+
+			BeginEdit(Target);
+			for (int32 VertexIndex = 0; VertexIndex < Target.Colors.Num(); ++VertexIndex)
+			{
+				PaintVertex(Target, VertexIndex, InBrush.PaintColor, Strength, FillBrush);
+			}
+		}
+		return true;
 	}
 
 	void FVertexColorBackend::UpdatePreview()
@@ -208,6 +286,8 @@ namespace UE::MeshPaintingCore::Private
 			}
 
 			// Instance color buffers created by the first edit stay, holding the colors the component rendered before the stroke.
+			// Every vertex goes back, so the colors are taken from the renderer whole.
+			Target.bLive = false;
 			BeginEdit(Target);
 			for (int32 VertexIndex = 0; VertexIndex < Target.OriginalColors.Num(); ++VertexIndex)
 			{

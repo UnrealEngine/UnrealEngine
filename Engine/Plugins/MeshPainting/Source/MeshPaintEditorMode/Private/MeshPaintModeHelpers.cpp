@@ -46,6 +46,7 @@
 #include "MeshPaintMode.h"
 #include "MeshPaintVisualize.h"
 #include "MeshTextureAssetStrokeTool.h"
+#include "MeshVertexStrokeTool.h"
 #include "MeshTexturePaintingTool.h"
 #include "MeshVertexPaintingTool.h"
 #include "InterchangeAssetImportData.h"
@@ -130,7 +131,7 @@ void UMeshPaintModeSubsystem::SetViewportColorMode(EMeshPaintActiveMode ActiveMo
 					}
 					else if (UMeshTextureAssetStrokeTool const* TextureAssetStrokeTool = Cast<UMeshTextureAssetStrokeTool>(ActiveTool))
 					{
-						SelectedTexture = TextureAssetStrokeTool->GetPaintTexture();
+						SelectedTexture = TextureAssetStrokeTool->GetDisplayedPaintTexture();
 						UVChannel = TextureAssetStrokeTool->GetUVChannel();
 					}
 				}
@@ -730,9 +731,14 @@ bool UMeshPaintModeSubsystem::CanPropagateVertexColors(TArray<UStaticMeshCompone
 		}
 
 		int32 CachedLODIndex = 0;
-		if (UMeshVertexColorPaintingTool* ColorPaintingTool = Cast<UMeshVertexColorPaintingTool>(UMeshPaintMode::GetMeshPaintMode()->GetToolManager()->GetActiveTool(EToolSide::Left)))
+		UInteractiveTool* ActiveTool = UMeshPaintMode::GetMeshPaintMode()->GetToolManager()->GetActiveTool(EToolSide::Left);
+		if (UMeshVertexColorPaintingTool* ColorPaintingTool = Cast<UMeshVertexColorPaintingTool>(ActiveTool))
 		{
 			CachedLODIndex = ColorPaintingTool->GetCachedLODIndex();
+		}
+		else if (UMeshVertexStrokeToolBase const* VertexStrokeTool = Cast<UMeshVertexStrokeToolBase>(ActiveTool))
+		{
+			CachedLODIndex = VertexStrokeTool->GetPaintLODIndex();
 		}
 
 		GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>()->GetInstanceColorDataInfo(Component, CachedLODIndex, NumInstanceVertexColorBytes);

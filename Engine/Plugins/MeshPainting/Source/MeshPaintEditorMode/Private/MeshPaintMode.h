@@ -46,14 +46,21 @@ public:
 	static UMeshPaintMode* GetMeshPaintMode();
 	static FName GetValidPaletteName(const FName InName);
 
+	/** Whether the tabs are those of the V2 paint tools. */
+	bool UsesV2Tools() const;
+
 	static FName MeshPaintMode_VertexColor;
+	static FName MeshPaintMode_VertexColorV2;
 	static FName MeshPaintMode_VertexWeights;
+	static FName MeshPaintMode_VertexWeightsV2;
 	static FName MeshPaintMode_TextureColor;
 	static FName MeshPaintMode_TextureColorV2;
 	static FName MeshPaintMode_TextureAsset;
 	static FName MeshPaintMode_TextureAssetV2;
 	static FString VertexColorPaintToolName;
+	static FString VertexColorV2PaintToolName;
 	static FString VertexWeightPaintToolName;
+	static FString VertexWeightV2PaintToolName;
 	static FString TextureColorPaintToolName;
 	static FString TextureColorV2PaintToolName;
 	static FString TextureAssetPaintToolName;
@@ -105,6 +112,11 @@ protected:
 	bool StartPaintToolForPalette(const FName InPaletteName);
 
 	bool IsInPaintTool() const;
+
+	/** Switches the tabs to the other generation of tools on the next tick. */
+	void ToggleToolVersion();
+	/** Ends the active tool, lists the tabs of the chosen generation and goes to the first of them. */
+	void ApplyToolVersion();
 
 	// Start command bindings
 	void SwapColors();
@@ -171,6 +183,8 @@ protected:
 	int32 CachedMeshPaintTextureAssetUsageCount = 0;
 
 	bool bRecacheValidForPaint = false;
+	/** The V2 button was pressed. The tabs are rebuilt on the tick, not while the button that asked for it is handled. */
+	bool bApplyToolVersion = false;
 
 	FDelegateHandle PaletteChangedHandle;
 	FConsoleVariableSinkHandle CVarDelegateHandle;

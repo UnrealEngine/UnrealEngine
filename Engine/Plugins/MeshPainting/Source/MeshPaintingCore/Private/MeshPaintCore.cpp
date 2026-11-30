@@ -108,7 +108,7 @@ namespace UE::MeshPaintingCore
 
 	namespace Private
 	{
-		static TArray<FMeshPaintTraceHit> TraceComponentsWithAdapters(FAdapterCache& InOutAdapterCache, TConstArrayView<UMeshComponent*> InComponents, TConstArrayView<FVector> InRayStarts, TConstArrayView<FVector> InRayEnds);
+		static TArray<FMeshPaintTraceHit> TraceComponentsWithAdapters(FAdapterCache& InOutAdapterCache, TConstArrayView<UMeshComponent*> InComponents, TConstArrayView<FVector> InRayStarts, TConstArrayView<FVector> InRayEnds, const int32 InLODIndex);
 	}
 
 	struct FStrokeState
@@ -304,15 +304,15 @@ namespace UE::MeshPaintingCore
 	TArray<FMeshPaintTraceHit> TraceComponents(TConstArrayView<UMeshComponent*> InComponents, TConstArrayView<FVector> InRayStarts, TConstArrayView<FVector> InRayEnds)
 	{
 		Private::FAdapterCache AdapterCache;
-		return Private::TraceComponentsWithAdapters(AdapterCache, InComponents, InRayStarts, InRayEnds);
+		return Private::TraceComponentsWithAdapters(AdapterCache, InComponents, InRayStarts, InRayEnds, 0);
 	}
 
-	TArray<FMeshPaintTraceHit> TraceComponents(FMeshPaintSession& InOutSession, TConstArrayView<UMeshComponent*> InComponents, TConstArrayView<FVector> InRayStarts, TConstArrayView<FVector> InRayEnds)
+	TArray<FMeshPaintTraceHit> TraceComponents(FMeshPaintSession& InOutSession, TConstArrayView<UMeshComponent*> InComponents, TConstArrayView<FVector> InRayStarts, TConstArrayView<FVector> InRayEnds, const int32 InLODIndex)
 	{
-		return Private::TraceComponentsWithAdapters(InOutSession.GetAdapterCache(), InComponents, InRayStarts, InRayEnds);
+		return Private::TraceComponentsWithAdapters(InOutSession.GetAdapterCache(), InComponents, InRayStarts, InRayEnds, InLODIndex);
 	}
 
-	TArray<FMeshPaintTraceHit> Private::TraceComponentsWithAdapters(FAdapterCache& InOutAdapterCache, TConstArrayView<UMeshComponent*> InComponents, TConstArrayView<FVector> InRayStarts, TConstArrayView<FVector> InRayEnds)
+	TArray<FMeshPaintTraceHit> Private::TraceComponentsWithAdapters(FAdapterCache& InOutAdapterCache, TConstArrayView<UMeshComponent*> InComponents, TConstArrayView<FVector> InRayStarts, TConstArrayView<FVector> InRayEnds, const int32 InLODIndex)
 	{
 		TArray<FMeshPaintTraceHit> Hits;
 		if (InRayStarts.Num() != InRayEnds.Num())
@@ -341,7 +341,7 @@ namespace UE::MeshPaintingCore
 					continue;
 				}
 
-				TSharedPtr<IMeshPaintComponentAdapter> Adapter = InOutAdapterCache.FindOrCreate(Component, 0);
+				TSharedPtr<IMeshPaintComponentAdapter> Adapter = InOutAdapterCache.FindOrCreate(Component, InLODIndex);
 				if (!Adapter.IsValid())
 				{
 					continue;

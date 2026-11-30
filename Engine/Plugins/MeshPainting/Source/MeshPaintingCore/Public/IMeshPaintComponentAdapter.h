@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Math/Matrix.h"
 
 #define UE_API MESHPAINTINGCORE_API
@@ -97,11 +99,29 @@ public:
 	/** Post Edit to clear up or update necessary data */
 	virtual void PostEdit() = 0;
 
+	/**
+	 * True if UpdateVertexColors can hand changed instance vertex colors to the renderer while the component keeps
+	 * rendering them. A stroke then needs PreEdit and PostEdit once, not around every change.
+	 */
+	virtual bool SupportsVertexColorUpdate() const { return false; }
+
+	/**
+	 * Hands the instance colors of these vertices, as SetVertexColor wrote them, to the renderer. Only after PostEdit, with
+	 * no PreEdit since. Nothing is released, and the game thread doesn't wait for the render thread.
+	 */
+	virtual void UpdateVertexColors(TConstArrayView<int32> InVertexIndices) {}
+
 	/** Default functionality for querying textures from a mesh component which are suitable for texture painting */
 	static UE_API void DefaultQueryPaintableTextures(int32 MaterialIndex, const UMeshComponent* MeshComponent, int32& OutDefaultIndex, TArray<struct FPaintableTexture>& InOutTextureList);
 
 	/** Returns the triangle indices which intersect with the given sphere */
 	virtual TArray<uint32> SphereIntersectTriangles(const float ComponentSpaceSquaredBrushRadius, const FVector& ComponentSpaceBrushPosition, const FVector& ComponentSpaceCameraPosition, const bool bOnlyFrontFacing) const = 0;
+
+	/**
+	 * Adds the triangles whose bounds touch a sphere in component space. An adapter with no closer test adds those of
+	 * SphereIntersectTriangles, which tests against the box around the sphere.
+	 */
+	UE_API virtual void FindTrianglesInSphere(const FVector& ComponentSpaceCenter, const double ComponentSpaceRadius, TArray<uint32>& InOutTriangles) const;
 
 	/** Retrieves the influenced vertex indices which intersect the given sphere */
 	virtual void GetInfluencedVertexIndices(const float ComponentSpaceSquaredBrushRadius, const FVector& ComponentSpaceBrushPosition, const FVector& ComponentSpaceCameraPosition, const bool bOnlyFrontFacing, TSet<int32> &InfluencedVertices) const = 0;

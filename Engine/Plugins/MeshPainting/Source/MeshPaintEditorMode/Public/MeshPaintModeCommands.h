@@ -35,11 +35,16 @@ public:
 	TSharedPtr<FUICommandInfo> SelectTextureAsset;
 
 	TSharedPtr<FUICommandInfo> PaintVertexColor;
+	TSharedPtr<FUICommandInfo> PaintVertexColorV2;
 	TSharedPtr<FUICommandInfo> PaintVertexWeight;
+	TSharedPtr<FUICommandInfo> PaintVertexWeightV2;
 	TSharedPtr<FUICommandInfo> PaintTextureColor;
 	TSharedPtr<FUICommandInfo> PaintTextureColorV2;
 	TSharedPtr<FUICommandInfo> PaintTextureAsset;
 	TSharedPtr<FUICommandInfo> PaintTextureAssetV2;
+
+	/** Switches the tabs between the original paint tools and the V2 ones. */
+	TSharedPtr<FUICommandInfo> UseV2Tools;
 
 	TSharedPtr<FUICommandInfo> SwapColor;
 	TSharedPtr<FUICommandInfo> FillVertex;

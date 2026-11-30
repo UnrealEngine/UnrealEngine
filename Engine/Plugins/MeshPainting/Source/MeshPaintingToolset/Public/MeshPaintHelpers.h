@@ -308,6 +308,12 @@ private:
 	/** Mesh components within the current selection which are eligible for painting */
 	TArray<TWeakObjectPtr<UMeshComponent>> PaintableComponents;
 
+	/** The forced LOD setting each component had before ForceRenderMeshLOD changed it, given back when the component is no longer painted. */
+	TMap<TWeakObjectPtr<UMeshComponent>, int32> ForcedLODSettings;
+
+	/** Gives every component whose forced LOD ForceRenderMeshLOD changed the setting it had before. */
+	void RestoreForcedLODs();
+
 	/** Contains copied vertex color data */
 	TArray<FPerComponentVertexColorData> CopiedColorsByComponent;
 	bool bSelectionContainsPerLODColors;

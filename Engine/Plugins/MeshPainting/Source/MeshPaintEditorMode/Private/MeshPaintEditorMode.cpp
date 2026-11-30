@@ -42,6 +42,8 @@ void FMeshPaintEditorModeModule::Register()
 	PropertyModule.RegisterCustomClassLayout("MeshTextureAssetPaintingToolProperties", FOnGetDetailCustomizationInstance::CreateStatic(&FTextureAssetPaintingSettingsCustomization::MakeInstance));
 	PropertyModule.RegisterCustomClassLayout("MeshTextureStrokeToolProperties", FOnGetDetailCustomizationInstance::CreateStatic(&FTextureStrokePaintingSettingsCustomization::MakeInstance));
 	PropertyModule.RegisterCustomClassLayout("MeshTextureAssetStrokeToolProperties", FOnGetDetailCustomizationInstance::CreateStatic(&FTextureAssetStrokePaintingSettingsCustomization::MakeInstance));
+	PropertyModule.RegisterCustomClassLayout("MeshVertexColorStrokeToolProperties", FOnGetDetailCustomizationInstance::CreateStatic(&FVertexColorStrokePaintingSettingsCustomization::MakeInstance));
+	PropertyModule.RegisterCustomClassLayout("MeshVertexWeightStrokeToolProperties", FOnGetDetailCustomizationInstance::CreateStatic(&FVertexWeightStrokePaintingSettingsCustomization::MakeInstance));
 }
 
 

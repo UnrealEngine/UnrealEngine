@@ -7,18 +7,13 @@
 #include "InteractiveToolBuilder.h"
 #include "Internationalization/Text.h"
 #include "Math/Color.h"
-#include "Math/Ray.h"
-#include "Math/Vector.h"
 #include "MeshPaintCore.h"
-#include "MeshPaintDabPlacement.h"
-#include "MeshPaintInteractions.h"
+#include "MeshPaintCoreStrokeTool.h"
 #include "MeshPaintSeamGutter.h"
 #include "MeshPaintStrokeToolBase.h"
 #include "Templates/PimplPtr.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/ObjectMacros.h"
-#include "UObject/WeakObjectPtr.h"
-#include "UObject/WeakObjectPtrTemplates.h"
 
 #include "MeshTextureStrokeTool.generated.h"
 
@@ -30,13 +25,7 @@ class UMeshComponent;
 class UMeshPaintingSubsystem;
 class UTexture;
 class UTexture2D;
-enum class EToolShutdownType : uint8;
 struct FToolBuilderState;
-
-namespace UE::MeshPaintingCore
-{
-	class FMeshPaintSession;
-}
 
 /**
  * Builder for the stroke based texture color paint tool.
@@ -129,11 +118,10 @@ public:
 
 /**
  * Base of the stroke based texture color paint tools, which differ only in the texture they paint.
- * A drag is one stroke: dabs are spaced by distance along the surface, the stroke is shown while it is painted
- * and it is committed as one undo step when the drag ends.
+ * The drag, the stroke and the fill are those of the base, this class adds what a texture stroke needs.
  */
 UCLASS(MinimalAPI, Abstract)
-class UMeshTextureStrokeToolBase : public UMeshPaintStrokeToolBase, public IMeshPaintSelectionInterface
+class UMeshTextureStrokeToolBase : public UMeshPaintCoreStrokeToolBase
 {
 	GENERATED_BODY()
 
@@ -143,111 +131,42 @@ public:
 	/** Appends the mesh paint textures of the selection that have unsaved changes, for the Save action. */
 	UE_API virtual void GetModifiedTexturesToSave(TArray<UObject*>& OutTexturesToSave) const;
 
-	/** Swaps the paint color and the erase color. */
-	UE_API void SwapColors();
-
-	/** Fills the painted textures of the selection with the paint color at the brush strength, as one undo step. Does nothing during a drag. */
-	UE_API void FillSelection();
+	// Begin UMeshPaintCoreStrokeToolBase Interface.
+	UE_API virtual void SwapColors() override;
+	// End UMeshPaintCoreStrokeToolBase Interface.
 
 protected:
-	/**
-	 * Starts the stroke of a drag or a fill on the tool's kind of target. Null when there is nothing to paint.
-	 * An override may cancel the running stroke and release a preview, so callers must not hold a stroke across the call.
-	 */
-	UE_API virtual TPimplPtr<FMeshPaintStroke> MakeStroke(TConstArrayView<UMeshComponent*> InComponents, FMeshPaintBrush const& InBrush, FText const& InDescription);
-
-	/** Whether a paintable component of the selection is a target of the tool. */
-	UE_API virtual bool IsTargetComponent(UMeshComponent* InComponent, TSharedPtr<IMeshPaintComponentAdapter> const& InAdapter) const;
-
-	/** Called after the targets were rebuilt from the selection. */
-	UE_API virtual void OnTargetsRecached();
-
-	/** Shown when the tool starts. */
-	UE_API virtual FText GetStartMessage() const;
-
-	TArray<UMeshComponent*> GetTargetComponents() const;
-	/** Drops the paint of the running stroke, if there is one. */
-	void CancelStroke();
+	// Begin UMeshPaintCoreStrokeToolBase Interface.
+	UE_API virtual TPimplPtr<FMeshPaintStroke> MakeStroke(TConstArrayView<UMeshComponent*> InComponents, FMeshPaintBrush const& InBrush, FText const& InDescription) override;
+	UE_API virtual FMeshPaintBrush MakeBrush() const override;
+	UE_API virtual float GetDabSpacingFraction() const override;
+	UE_API virtual bool ShouldFollowPath() const override;
+	UE_API virtual bool TickTargets() override;
+	UE_API virtual void OnTargetsRecaching(UMeshPaintingSubsystem& InOutSubsystem) override;
+	UE_API virtual void OnStrokeStarting() override;
+	UE_API virtual void OnDabsApplied(TConstArrayView<FMeshPaintTraceHit> InHits) override;
+	UE_API virtual void OnSessionReleased() override;
+	UE_API virtual FText GetStartMessage() const override;
+	UE_API virtual FText GetStrokeDescription() const override;
+	UE_API virtual FText GetFillDescription() const override;
+	// End UMeshPaintCoreStrokeToolBase Interface.
 
 	// Begin UInteractiveTool Interface.
 	UE_API virtual void Setup() override;
-	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
-	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
-	UE_API virtual void OnTick(float DeltaTime) override;
-	virtual bool HasCancel() const override { return false; }
-	virtual bool HasAccept() const override { return false; }
-	virtual bool CanAccept() const override { return false; }
 	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 	// End UInteractiveTool Interface.
 
-	// Begin UMeshPaintStrokeToolBase Interface.
-	UE_API virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& PressPos) override;
-	UE_API virtual void OnBeginDrag(const FRay& Ray) override;
-	UE_API virtual void OnUpdateDrag(const FRay& Ray) override;
-	UE_API virtual void OnEndDrag(const FRay& Ray) override;
-	UE_API virtual void OnCancelDrag() override;
-	UE_API virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
-	UE_API virtual bool HitTest(const FRay& Ray, FHitResult& OutHit) override;
-	UE_API virtual double EstimateMaximumTargetDimension() override;
-	// End UMeshPaintStrokeToolBase Interface.
-
 	// Begin IMeshPaintSelectionInterface Interface.
 	UE_API virtual bool IsMeshAdapterSupported(TSharedPtr<IMeshPaintComponentAdapter> MeshAdapter) const override;
-	virtual bool AllowsMultiselect() const override { return true; }
 	// End IMeshPaintSelectionInterface Interface.
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMeshTextureStrokeToolProperties> StrokeProperties;
 
-	/** Paint adapters and preview state shared by the strokes and the hover trace. Lives from Setup to Shutdown. */
-	TPimplPtr<UE::MeshPaintingCore::FMeshPaintSession> Session;
-
-	/** The stroke of the current drag. */
-	TPimplPtr<FMeshPaintStroke> Stroke;
-
-	/** Components of the selection that can be painted by the tool. */
-	TArray<TWeakObjectPtr<UMeshComponent>> TargetComponents;
-
 private:
-	/** Rebuilds the list of paint targets from the selection and drops the paint geometry built for the old one. */
-	void RecacheTargets(UMeshPaintingSubsystem& InOutSubsystem);
-
-	FMeshPaintBrush MakeBrush() const;
-	double GetDabSpacing() const;
-	/** Reads the view up from the current view state, so it follows the camera during a drag. */
-	UE::MeshPaintingToolset::FMeshPaintDabOrientation GetDabOrientation() const;
-
-	/** Traces the rays against the paint targets. Returns one hit per ray. */
-	TArray<FMeshPaintTraceHit> TraceRays(TConstArrayView<FRay> InRays);
-
-	/** Turns the cursor move since the last call into dabs of the running stroke. At the end of the stroke the dab still waiting for a direction is applied too. */
-	void ApplyPendingInput(const bool bInEndOfStroke = false);
-	void EndStroke();
-	void NotifyIfPaintedWithoutPreview(TConstArrayView<FMeshPaintTraceHit> InHits);
-	/** Traces a new cursor ray of the drag, and the rays between the last one and it, and appends the hits in drag order. */
-	void TraceTowardRay(FRay const& InNewRay, const double InSpacing, TArray<FMeshPaintTraceHit>& InOutHits);
-
 	/** Full detail duplicates of the selected Nanite meshes, see bUseFullDetailNaniteFallback. */
 	TPimplPtr<FMeshPaintNaniteFallbackOverride> NaniteFallbackOverride;
 
-	UE::MeshPaintingToolset::FMeshPaintDabPlacer DabPlacer;
-
-	/** Newest cursor ray of the drag that is not turned into dabs yet. */
-	/** Cursor rays of the drag since the last tick, in order. Using all of them keeps the stroke on the path of the cursor at any frame rate. */
-	TArray<FRay> PendingRays;
-	/** Cursor ray the dabs were placed up to. */
-	FRay LastRay;
-	FVector LastHitLocation = FVector::ZeroVector;
-	/** Distance along the cursor ray of the last surface hit of the drag. Estimates how far the cursor moved while it is off the mesh. */
-	double LastHitDistance = 0.0;
-	bool bHasLastRay = false;
-	bool bLastRayHit = false;
-	/** A drag is running, even after Escape dropped its stroke. Escape is captured while this is set. */
-	bool bInDrag = false;
-	/** Shift was held when the drag started. */
-	bool bStrokeErases = false;
-	/** The cursor is over a paint target. */
-	bool bBrushOnSurface = false;
 	bool bNotifiedPaintWithoutPreview = false;
 };
 

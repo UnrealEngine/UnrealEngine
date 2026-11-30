@@ -93,11 +93,11 @@ struct FMeshPaintBrush
 	UPROPERTY(meta = (PythonReadWrite))
 	bool bPropagateToLODs = true;
 
-	/** Share of the stroke opacity each dab adds, from 0 to 1. Below 1 the paint builds up where dabs overlap. Texture strokes only, vertex color strokes ignore it. */
+	/** Share of the stroke opacity each dab adds, from 0 to 1. Below 1 the paint builds up where dabs overlap. */
 	UPROPERTY(meta = (PythonReadWrite))
 	float Flow = 1.0f;
 
-	/** Largest angle, in degrees, between a surface and the dab normal that still takes paint. Used when bOnlyFrontFacing is set. Texture strokes only, vertex color strokes ignore it. */
+	/** Largest angle, in degrees, between a surface and the dab normal that still takes paint. Used when bOnlyFrontFacing is set. */
 	UPROPERTY(meta = (PythonReadWrite))
 	float BackfaceAngle = 90.0f;
 
@@ -244,8 +244,8 @@ namespace UE::MeshPaintingCore
 	/** Traces each ray (InRayStarts[i] to InRayEnds[i]) against the paint geometry of the components. Returns one hit per ray. */
 	UE_API TArray<FMeshPaintTraceHit> TraceComponents(TConstArrayView<UMeshComponent*> InComponents, TConstArrayView<FVector> InRayStarts, TConstArrayView<FVector> InRayEnds);
 
-	/** Same, with the paint adapters of a session, so that repeated traces don't rebuild them. */
-	UE_API TArray<FMeshPaintTraceHit> TraceComponents(FMeshPaintSession& InOutSession, TConstArrayView<UMeshComponent*> InComponents, TConstArrayView<FVector> InRayStarts, TConstArrayView<FVector> InRayEnds);
+	/** Same, with the paint adapters of a session, so that repeated traces don't rebuild them, against the geometry of a LOD. */
+	UE_API TArray<FMeshPaintTraceHit> TraceComponents(FMeshPaintSession& InOutSession, TConstArrayView<UMeshComponent*> InComponents, TConstArrayView<FVector> InRayStarts, TConstArrayView<FVector> InRayEnds, const int32 InLODIndex = 0);
 
 	/** Reads the painted value at the surface point closest to each location, searching up to InMaxDistance. Returns one sample per location. */
 	UE_API TArray<FMeshPaintSample> SampleComponents(TConstArrayView<UMeshComponent*> InComponents, const EMeshPaintStrokeTarget InTarget, TConstArrayView<FVector> InLocations, const float InMaxDistance, const int32 InLODIndex = 0);

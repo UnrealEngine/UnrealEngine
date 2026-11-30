@@ -126,10 +126,41 @@ namespace UE::MeshPaintingToolset::Private
 		Query.OutTriangles->Add(TriangleIndex);
 	}
 
+	struct FTriangleBoundsQuery
+	{
+		TArray<FVector> const* Vertices = nullptr;
+		TArray<uint32> const* Indices = nullptr;
+		FVector Center;
+		double RadiusSquared = 0.0;
+		TArray<uint32>* OutTriangles = nullptr;
+	};
+
+	/** Accepts a triangle when its bounds touch the sphere. */
+	static void TestTriangleBounds(FTriangleBoundsQuery const& Query, uint32 TriangleIndex)
+	{
+		FVector const& V0 = (*Query.Vertices)[(*Query.Indices)[TriangleIndex * 3 + 0]];
+		FVector const& V1 = (*Query.Vertices)[(*Query.Indices)[TriangleIndex * 3 + 1]];
+		FVector const& V2 = (*Query.Vertices)[(*Query.Indices)[TriangleIndex * 3 + 2]];
+
+		const FVector TriMin = V0.ComponentMin(V1).ComponentMin(V2);
+		const FVector TriMax = V0.ComponentMax(V1).ComponentMax(V2);
+		const FVector Closest = Query.Center.ComponentMax(TriMin).ComponentMin(TriMax);
+		if (FVector::DistSquared(Closest, Query.Center) <= Query.RadiusSquared)
+		{
+			Query.OutTriangles->Add(TriangleIndex);
+		}
+	}
+
 #if USE_EMBREE
 	static bool EmbreeSphereQueryFunction(RTCPointQueryFunctionArguments* Args)
 	{
 		TestTriangle(*static_cast<FSphereQuery const*>(Args->userPtr), Args->primID);
+		return false;
+	}
+
+	static bool EmbreeTriangleBoundsQueryFunction(RTCPointQueryFunctionArguments* Args)
+	{
+		TestTriangleBounds(*static_cast<FTriangleBoundsQuery const*>(Args->userPtr), Args->primID);
 		return false;
 	}
 #endif
@@ -229,6 +260,42 @@ TArray<uint32> FBaseMeshPaintComponentAdapter::SphereIntersectTriangles(const fl
 		UE::MeshPaintingToolset::Private::TestTriangle(Query, TriangleIndex);
 	}
 	return OutTriangles;
+}
+
+void FBaseMeshPaintComponentAdapter::FindTrianglesInSphere(const FVector& ComponentSpaceCenter, const double ComponentSpaceRadius, TArray<uint32>& InOutTriangles) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FBaseMeshPaintComponentAdapter::FindTrianglesInSphere);
+
+	UE::MeshPaintingToolset::Private::FTriangleBoundsQuery Query;
+	Query.Vertices = &MeshVertices;
+	Query.Indices = &MeshIndices;
+	Query.Center = ComponentSpaceCenter;
+	Query.RadiusSquared = FMath::Square(ComponentSpaceRadius);
+	Query.OutTriangles = &InOutTriangles;
+
+#if USE_EMBREE
+	if (AccelerationStructure.IsValid())
+	{
+		// Embree holds the positions as floats, so its sphere is a little larger. The test of each triangle is in doubles.
+		RTCPointQuery PointQuery;
+		PointQuery.x = (float)ComponentSpaceCenter.X;
+		PointQuery.y = (float)ComponentSpaceCenter.Y;
+		PointQuery.z = (float)ComponentSpaceCenter.Z;
+		PointQuery.time = 0.0f;
+		PointQuery.radius = (float)(ComponentSpaceRadius * 1.001);
+
+		RTCPointQueryContext QueryContext;
+		rtcInitPointQueryContext(&QueryContext);
+		rtcPointQuery(AccelerationStructure->Scene, &PointQuery, &QueryContext, &UE::MeshPaintingToolset::Private::EmbreeTriangleBoundsQueryFunction, &Query);
+		return;
+	}
+#endif
+
+	const uint32 NumTriangles = (uint32)(MeshIndices.Num() / 3);
+	for (uint32 TriangleIndex = 0; TriangleIndex < NumTriangles; ++TriangleIndex)
+	{
+		UE::MeshPaintingToolset::Private::TestTriangleBounds(Query, TriangleIndex);
+	}
 }
 
 void FBaseMeshPaintComponentAdapter::GetInfluencedVertexIndices(const float ComponentSpaceSquaredBrushRadius, const FVector& ComponentSpaceBrushPosition, const FVector& ComponentSpaceCameraPosition, const bool bOnlyFrontFacing, TSet<int32> &InfluencedVertices) const

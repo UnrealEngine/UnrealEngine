@@ -260,8 +260,9 @@ void UMeshPaintStrokeToolBase::UpdateBrushStampIndicator()
 	}
 
 	BrushStampIndicator->LineColor = IsEditingBrush() ? FLinearColor::White : FLinearColor::Green;
-	// The inner circle of the indicator is drawn at Radius * Falloff, where the soft edge begins.
-	BrushStampIndicator->Update(BrushProperties->Radius, LastBrushStamp.WorldPosition, LastBrushStamp.WorldNormal, 1.0f - BrushProperties->Hardness, BrushProperties->Strength);
+	// The indicator draws its inner circle at the radius times this value. The soft edge of the brush begins at the radius
+	// times the hardness, see MakeBrushFalloff, so a hard brush has the two circles together.
+	BrushStampIndicator->Update(BrushProperties->Radius, LastBrushStamp.WorldPosition, LastBrushStamp.WorldNormal, BrushProperties->Hardness, BrushProperties->Strength);
 }
 
 void UMeshPaintStrokeToolBase::ShutdownBrushStampIndicator()

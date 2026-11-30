@@ -39,6 +39,25 @@ void FMeshPaintEditorModeCommands::RegisterCommands()
 	UI_COMMAND(SelectTextureAsset, "Select", "Select the mesh for texture asset painting", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(PaintVertexColor, "Paint", "Paint the mesh vertex colors", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(PaintVertexWeight, "Paint", "Paint the mesh vertex weights", EUserInterfaceActionType::ToggleButton, FInputChord());
+	// Made by hand and not with UI_COMMAND, which would look for an icon named after the command. These share the icons of the first generation tools.
+	FUICommandInfo::MakeCommandInfo(
+		AsShared(),
+		PaintVertexColorV2,
+		TEXT("PaintVertexColorV2"),
+		LOCTEXT("PaintVertexColorV2", "Paint"),
+		LOCTEXT("PaintVertexColorV2_ToolTip", "Paint the mesh vertex colors with strokes, where the brush strength is the opacity of a whole stroke"),
+		FSlateIcon(GetStyleSetName(), "MeshPaint.PaintVertexColor"),
+		EUserInterfaceActionType::ToggleButton,
+		FInputChord());
+	FUICommandInfo::MakeCommandInfo(
+		AsShared(),
+		PaintVertexWeightV2,
+		TEXT("PaintVertexWeightV2"),
+		LOCTEXT("PaintVertexWeightV2", "Paint"),
+		LOCTEXT("PaintVertexWeightV2_ToolTip", "Paint the mesh vertex weights with strokes, where the brush strength is the opacity of a whole stroke"),
+		FSlateIcon(GetStyleSetName(), "MeshPaint.PaintVertexWeight"),
+		EUserInterfaceActionType::ToggleButton,
+		FInputChord());
 	UI_COMMAND(PaintTextureColor, "Paint", "Paint the mesh texture colors", EUserInterfaceActionType::ToggleButton, FInputChord());
 	// Made by hand and not with UI_COMMAND, which would look for an icon named after the command. This one shares the Texture Color icon.
 	FUICommandInfo::MakeCommandInfo(
@@ -61,6 +80,7 @@ void FMeshPaintEditorModeCommands::RegisterCommands()
 		FSlateIcon(GetStyleSetName(), "MeshPaint.PaintTextureAsset"),
 		EUserInterfaceActionType::ToggleButton,
 		FInputChord());
+	UI_COMMAND(UseV2Tools, "V2", "Shows the V2 paint tools in place of the original ones", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(SwapColor, "Swap", "Switches the foreground and background colors used for painting", EUserInterfaceActionType::Button, FInputChord(EKeys::X));
 	UI_COMMAND(FillVertex, "Fill", "Fills the selected meshes with the paint color", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(FillTexture, "Fill", "Fills the selected textures with the paint color", EUserInterfaceActionType::Button, FInputChord());
@@ -95,10 +115,20 @@ void FMeshPaintEditorModeCommands::RegisterCommands()
 	};
 	Commands.Add(UMeshPaintMode::MeshPaintMode_VertexColor, VertexColorCommands);
 
+	TArray<TSharedPtr<FUICommandInfo>> VertexColorV2Commands = {
+		PaintVertexColorV2, SwapColor, FillVertex, PropagateLODs, PropagateMesh, SaveVertex, RemoveVertex, Copy, Paste, Import, GetTextureColors, FixVertex
+	};
+	Commands.Add(UMeshPaintMode::MeshPaintMode_VertexColorV2, VertexColorV2Commands);
+
 	TArray<TSharedPtr<FUICommandInfo>> VertexWeightCommands = {
 		PaintVertexWeight, FillVertex, PropagateLODs, PropagateMesh, SaveVertex, RemoveVertex, Copy, Paste, Import, FixVertex
 	};
 	Commands.Add(UMeshPaintMode::MeshPaintMode_VertexWeights, VertexWeightCommands);
+
+	TArray<TSharedPtr<FUICommandInfo>> VertexWeightV2Commands = {
+		PaintVertexWeightV2, FillVertex, PropagateLODs, PropagateMesh, SaveVertex, RemoveVertex, Copy, Paste, Import, FixVertex
+	};
+	Commands.Add(UMeshPaintMode::MeshPaintMode_VertexWeightsV2, VertexWeightV2Commands);
 
 	TArray<TSharedPtr<FUICommandInfo>> TextureColorCommands = {
 		PaintTextureColor, SwapColor, FillTexture, SaveTexture, ExportTexture, Add, RemoveTexture, Copy, Paste, GetVertexColors, FixTexture
@@ -119,6 +149,12 @@ void FMeshPaintEditorModeCommands::RegisterCommands()
 		PaintTextureAssetV2, SwapColor, FillTexture, SaveTexture
 	};
 	Commands.Add(UMeshPaintMode::MeshPaintMode_TextureAssetV2, TextureAssetV2Commands);
+
+	// The switch between the two generations of tools is the first button of every tab.
+	for (TPair<FName, TArray<TSharedPtr<FUICommandInfo>>>& PaletteCommands : Commands)
+	{
+		PaletteCommands.Value.Insert(UseV2Tools, 0);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

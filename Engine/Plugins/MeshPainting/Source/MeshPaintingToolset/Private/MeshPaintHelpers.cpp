@@ -956,17 +956,70 @@ void UMeshPaintingSubsystem::ApplyFillWithMask(FColor& InOutColor, const FColor&
 }
 
 
+/** The forced LOD of a component as its own setting has it: 0 for none, else the LOD index plus one. */
+static int32 GetComponentForcedLODSetting(UMeshComponent const* InComponent)
+{
+	if (UStaticMeshComponent const* StaticMeshComponent = Cast<UStaticMeshComponent>(InComponent))
+	{
+		return StaticMeshComponent->ForcedLodModel;
+	}
+	if (USkeletalMeshComponent const* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(InComponent))
+	{
+		return SkeletalMeshComponent->GetForcedLOD();
+	}
+	return 0;
+}
+
+static void SetComponentForcedLODSetting(UMeshComponent* InComponent, const int32 InForcedLOD)
+{
+	if (UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(InComponent))
+	{
+		StaticMeshComponent->SetForcedLodModel(InForcedLOD);
+	}
+	else if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(InComponent))
+	{
+		SkeletalMeshComponent->SetForcedLOD(InForcedLOD);
+	}
+}
+
 void UMeshPaintingSubsystem::ForceRenderMeshLOD(UMeshComponent* Component, int32 LODIndex)
 {
-	// This seems dangerous. What if we save the actor while in forced LOD mode? What if we are stomping an art intended forced LOD?
-	if (UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(Component))
+	if (Component == nullptr)
 	{
-		StaticMeshComponent->SetForcedLodModel(LODIndex + 1);
+		return;
 	}
-	else if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(Component))
+
+	// The setting is saved with the component, so what it was is kept and given back: when a caller stops forcing, and
+	// in RestoreForcedLODs when the component is no longer painted. Still dangerous if the actor is saved while it is forced.
+	const TWeakObjectPtr<UMeshComponent> WeakComponent(Component);
+	if (LODIndex < 0)
 	{
-		SkeletalMeshComponent->SetForcedLOD(LODIndex + 1);
-	}	
+		if (int32 const* PreviousSetting = ForcedLODSettings.Find(WeakComponent))
+		{
+			SetComponentForcedLODSetting(Component, *PreviousSetting);
+			ForcedLODSettings.Remove(WeakComponent);
+		}
+		return;
+	}
+
+	if (!ForcedLODSettings.Contains(WeakComponent))
+	{
+		ForcedLODSettings.Add(WeakComponent, GetComponentForcedLODSetting(Component));
+	}
+	SetComponentForcedLODSetting(Component, LODIndex + 1);
+}
+
+void UMeshPaintingSubsystem::RestoreForcedLODs()
+{
+	for (TPair<TWeakObjectPtr<UMeshComponent>, int32> const& ForcedLODSetting : ForcedLODSettings)
+	{
+		UMeshComponent* Component = ForcedLODSetting.Key.Get();
+		if (Component != nullptr && GetComponentForcedLODSetting(Component) != ForcedLODSetting.Value)
+		{
+			SetComponentForcedLODSetting(Component, ForcedLODSetting.Value);
+		}
+	}
+	ForcedLODSettings.Reset();
 }
 
 void UMeshPaintingSubsystem::ApplyVertexColorsToAllLODs(IMeshPaintComponentAdapter& GeometryInfo, UMeshComponent* InMeshComponent)
@@ -1283,17 +1336,21 @@ void UMeshPaintingSubsystem::AddPaintableMeshComponent(UMeshComponent* InCompone
 
 void UMeshPaintingSubsystem::ClearPaintableMeshComponents()
 {
+	// CacheSelectionData forces the LOD of the components it finds paintable again.
+	RestoreForcedLODs();
 	PaintableComponents.Empty();
 }
 
 void UMeshPaintingSubsystem::ResetState()
 {
+	RestoreForcedLODs();
 	PaintableComponents.Empty();
 	SelectedMeshComponents.Empty();
 }
 
 void UMeshPaintingSubsystem::Refresh()
 {
+	RestoreForcedLODs();
 	// Ensure that we call OnRemoved while adapter/components are still valid
 	PaintableComponents.Empty();
 	CleanUp();

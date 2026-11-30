@@ -30,6 +30,7 @@
 #include "MeshTexturePaintingTool.h"
 #include "MeshTextureStrokeTool.h"
 #include "MeshVertexPaintingTool.h"
+#include "MeshVertexStrokeTool.h"
 #include "Modules/ModuleManager.h"
 #include "LevelEditor.h"
 #include "TexturePaintToolset.h"
@@ -45,18 +46,29 @@
 #define LOCTEXT_NAMESPACE "MeshPaintMode"
 
 FName UMeshPaintMode::MeshPaintMode_VertexColor = FName(TEXT("VertexColor"));
+FName UMeshPaintMode::MeshPaintMode_VertexColorV2 = FName(TEXT("VertexColorV2"));
 FName UMeshPaintMode::MeshPaintMode_VertexWeights = FName(TEXT("VertexWeights"));
+FName UMeshPaintMode::MeshPaintMode_VertexWeightsV2 = FName(TEXT("VertexWeightsV2"));
 FName UMeshPaintMode::MeshPaintMode_TextureColor = FName(TEXT("TextureColor"));
 FName UMeshPaintMode::MeshPaintMode_TextureColorV2 = FName(TEXT("TextureColorV2"));
 FName UMeshPaintMode::MeshPaintMode_TextureAsset = FName(TEXT("Texture"));
 FName UMeshPaintMode::MeshPaintMode_TextureAssetV2 = FName(TEXT("TextureV2"));
 
 FString UMeshPaintMode::VertexColorPaintToolName = TEXT("VertexColorBrushTool");
+FString UMeshPaintMode::VertexColorV2PaintToolName = TEXT("VertexColorStrokeTool");
 FString UMeshPaintMode::VertexWeightPaintToolName = TEXT("VertexWeightBrushTool");
+FString UMeshPaintMode::VertexWeightV2PaintToolName = TEXT("VertexWeightStrokeTool");
 FString UMeshPaintMode::TextureColorPaintToolName = TEXT("TextureColorBrushTool");
 FString UMeshPaintMode::TextureColorV2PaintToolName = TEXT("TextureColorStrokeTool");
 FString UMeshPaintMode::TextureAssetPaintToolName = TEXT("TextureBrushTool");
 FString UMeshPaintMode::TextureAssetV2PaintToolName = TEXT("TextureAssetStrokeTool");
+
+/** The vertex palettes of both generations work on the vertex colors of the components, so the vertex actions treat them alike. */
+static bool IsVertexPalette(const FName InPaletteName)
+{
+	return InPaletteName == UMeshPaintMode::MeshPaintMode_VertexColor || InPaletteName == UMeshPaintMode::MeshPaintMode_VertexColorV2
+		|| InPaletteName == UMeshPaintMode::MeshPaintMode_VertexWeights || InPaletteName == UMeshPaintMode::MeshPaintMode_VertexWeightsV2;
+}
 
 /** Both texture color palettes work on the mesh paint textures of the components, so the texture actions treat them alike. */
 static bool IsTextureColorPalette(const FName InPaletteName)
@@ -77,6 +89,64 @@ static void GetModifiedTexturesToSave(UInteractiveTool const* InTool, TArray<UOb
 	}
 }
 
+/** The palette that paints the same data with the tools of a generation. */
+static FName GetPaletteOfGeneration(const FName InPaletteName, const bool bInV2)
+{
+	if (InPaletteName == UMeshPaintMode::MeshPaintMode_VertexColor || InPaletteName == UMeshPaintMode::MeshPaintMode_VertexColorV2)
+	{
+		return bInV2 ? UMeshPaintMode::MeshPaintMode_VertexColorV2 : UMeshPaintMode::MeshPaintMode_VertexColor;
+	}
+	if (InPaletteName == UMeshPaintMode::MeshPaintMode_VertexWeights || InPaletteName == UMeshPaintMode::MeshPaintMode_VertexWeightsV2)
+	{
+		return bInV2 ? UMeshPaintMode::MeshPaintMode_VertexWeightsV2 : UMeshPaintMode::MeshPaintMode_VertexWeights;
+	}
+	if (InPaletteName == UMeshPaintMode::MeshPaintMode_TextureColor || InPaletteName == UMeshPaintMode::MeshPaintMode_TextureColorV2)
+	{
+		return bInV2 ? UMeshPaintMode::MeshPaintMode_TextureColorV2 : UMeshPaintMode::MeshPaintMode_TextureColor;
+	}
+	if (InPaletteName == UMeshPaintMode::MeshPaintMode_TextureAsset || InPaletteName == UMeshPaintMode::MeshPaintMode_TextureAssetV2)
+	{
+		return bInV2 ? UMeshPaintMode::MeshPaintMode_TextureAssetV2 : UMeshPaintMode::MeshPaintMode_TextureAsset;
+	}
+	return InPaletteName;
+}
+
+bool UMeshPaintMode::UsesV2Tools() const
+{
+	// Asked by the toolkit before Enter has set ModeSettings.
+	UMeshPaintModeSettings const* Settings = Cast<UMeshPaintModeSettings>(SettingsObject);
+	return Settings != nullptr && Settings->bUseV2Tools;
+}
+
+void UMeshPaintMode::ToggleToolVersion()
+{
+	UMeshPaintModeSettings* Settings = Cast<UMeshPaintModeSettings>(SettingsObject);
+	if (Settings == nullptr)
+	{
+		return;
+	}
+	Settings->bUseV2Tools = !Settings->bUseV2Tools;
+	Settings->SaveConfig();
+	bApplyToolVersion = true;
+}
+
+void UMeshPaintMode::ApplyToolVersion()
+{
+	if (!Toolkit.IsValid())
+	{
+		return;
+	}
+
+	// The tool of the other generation goes before its tab does, or the tick would follow it back to a tab that is gone.
+	if (GetToolManager()->GetActiveTool(EToolSide::Mouse) != nullptr)
+	{
+		GetInteractiveToolsContext()->EndTool(EToolShutdownType::Accept);
+	}
+	Toolkit->RebuildModeToolPalette();
+	// The rebuilt tabs show the first one, and the toolkit has no way to show another, so that is the palette to be on.
+	Toolkit->SetCurrentPalette(GetPaletteOfGeneration(MeshPaintMode_VertexColor, UsesV2Tools()));
+}
+
 UMeshPaintMode* UMeshPaintMode::GetMeshPaintMode()
 {
 	return Cast<UMeshPaintMode>(GLevelEditorModeTools().GetActiveScriptableMode("MeshPaintMode"));
@@ -84,8 +154,7 @@ UMeshPaintMode* UMeshPaintMode::GetMeshPaintMode()
 
 FName UMeshPaintMode::GetValidPaletteName(const FName InName)
 {
-	if (InName == UMeshPaintMode::MeshPaintMode_VertexColor ||
-		InName == UMeshPaintMode::MeshPaintMode_VertexWeights ||
+	if (IsVertexPalette(InName) ||
 		InName == UMeshPaintMode::MeshPaintMode_TextureColor ||
 		InName == UMeshPaintMode::MeshPaintMode_TextureColorV2 ||
 		InName == UMeshPaintMode::MeshPaintMode_TextureAsset ||
@@ -114,6 +183,26 @@ static T* GetTypedToolProperties()
 		}
 	}
 	return nullptr;
+}
+
+/** Whether the active vertex paint tool, of either generation, paints one LOD only, and which LOD it paints. */
+static bool IsVertexPaintOnSpecificLOD(int32& OutPaintLODIndex)
+{
+	OutPaintLODIndex = 0;
+	if (UMeshVertexPaintingToolProperties const* VertexProperties = UMeshPaintMode::GetVertexToolProperties())
+	{
+		OutPaintLODIndex = VertexProperties->bPaintOnSpecificLOD ? VertexProperties->LODIndex : 0;
+		return VertexProperties->bPaintOnSpecificLOD;
+	}
+
+	UMeshPaintMode* MeshPaintMode = UMeshPaintMode::GetMeshPaintMode();
+	UInteractiveToolManager* ToolManager = MeshPaintMode != nullptr ? MeshPaintMode->GetToolManager() : nullptr;
+	if (UMeshVertexStrokeToolBase const* VertexStrokeTool = Cast<UMeshVertexStrokeToolBase>(ToolManager != nullptr ? ToolManager->GetActiveTool(EToolSide::Mouse) : nullptr))
+	{
+		OutPaintLODIndex = VertexStrokeTool->GetPaintLODIndex();
+		return VertexStrokeTool->IsPaintingSpecificLOD();
+	}
+	return false;
 }
 
 UMeshPaintingToolProperties* UMeshPaintMode::GetToolProperties()
@@ -179,8 +268,14 @@ void UMeshPaintMode::Enter()
 	UMeshVertexColorPaintingToolBuilder* MeshColorPaintingToolBuilder = NewObject<UMeshVertexColorPaintingToolBuilder>(this);
 	RegisterTool(ToolManagerCommands.PaintVertexColor, VertexColorPaintToolName, MeshColorPaintingToolBuilder);
 
+	UMeshVertexColorStrokeToolBuilder* VertexColorStrokeToolBuilder = NewObject<UMeshVertexColorStrokeToolBuilder>(this);
+	RegisterTool(ToolManagerCommands.PaintVertexColorV2, VertexColorV2PaintToolName, VertexColorStrokeToolBuilder);
+
 	UMeshVertexWeightPaintingToolBuilder* WeightPaintingToolBuilder = NewObject<UMeshVertexWeightPaintingToolBuilder>(this);
 	RegisterTool(ToolManagerCommands.PaintVertexWeight, VertexWeightPaintToolName, WeightPaintingToolBuilder);
+
+	UMeshVertexWeightStrokeToolBuilder* VertexWeightStrokeToolBuilder = NewObject<UMeshVertexWeightStrokeToolBuilder>(this);
+	RegisterTool(ToolManagerCommands.PaintVertexWeightV2, VertexWeightV2PaintToolName, VertexWeightStrokeToolBuilder);
 
 	UMeshTextureColorPaintingToolBuilder* MeshTextureColorPaintingToolBuilder = NewObject<UMeshTextureColorPaintingToolBuilder>(this);
 	RegisterTool(ToolManagerCommands.PaintTextureColor, TextureColorPaintToolName, MeshTextureColorPaintingToolBuilder);
@@ -201,7 +296,12 @@ void UMeshPaintMode::Enter()
 
 	// disable tool change tracking to activate default tool
 	GetToolManager()->ConfigureChangeTrackingMode(EToolChangeTrackingMode::NoChangeTracking);
-	Toolkit->SetCurrentPalette(GetValidPaletteName(ModeSettings->DefaultPalette));
+	// The toolkit listed its tabs before the settings were loaded.
+	if (ModeSettings->bUseV2Tools)
+	{
+		Toolkit->RebuildModeToolPalette();
+	}
+	Toolkit->SetCurrentPalette(GetPaletteOfGeneration(GetValidPaletteName(ModeSettings->DefaultPalette), ModeSettings->bUseV2Tools));
 	// switch back to full undo / redo tracking mode here if that is behavior we want
 	//GetToolManager()->ConfigureChangeTrackingMode(EToolChangeTrackingMode::FullUndoRedo);
 
@@ -253,6 +353,12 @@ void UMeshPaintMode::CreateToolkit()
 
 void UMeshPaintMode::Tick(FEditorViewportClient* ViewportClient, float DeltaTime)
 {
+	if (bApplyToolVersion)
+	{
+		bApplyToolVersion = false;
+		ApplyToolVersion();
+	}
+
 	if (bRecacheDataSizes)
 	{
 		UpdateCachedDataSizes();
@@ -286,9 +392,17 @@ void UMeshPaintMode::Tick(FEditorViewportClient* ViewportClient, float DeltaTime
 	{
 		TargetTab = MeshPaintMode_VertexColor;
 	}
+	else if (ActiveToolName == VertexColorV2PaintToolName)
+	{
+		TargetTab = MeshPaintMode_VertexColorV2;
+	}
 	else if (ActiveToolName == VertexWeightPaintToolName)
 	{
 		TargetTab = MeshPaintMode_VertexWeights;
+	}
+	else if (ActiveToolName == VertexWeightV2PaintToolName)
+	{
+		TargetTab = MeshPaintMode_VertexWeightsV2;
 	}
 	else if (ActiveToolName == TextureColorPaintToolName)
 	{
@@ -309,11 +423,11 @@ void UMeshPaintMode::Tick(FEditorViewportClient* ViewportClient, float DeltaTime
 
 	EMeshPaintActiveMode CurrentActiveMode = EMeshPaintActiveMode::VertexColor;
 
-	if (TargetTab == MeshPaintMode_VertexColor)
+	if (TargetTab == MeshPaintMode_VertexColor || TargetTab == MeshPaintMode_VertexColorV2)
 	{
 		CurrentActiveMode = EMeshPaintActiveMode::VertexColor;
 	}
-	else if (TargetTab == MeshPaintMode_VertexWeights)
+	else if (TargetTab == MeshPaintMode_VertexWeights || TargetTab == MeshPaintMode_VertexWeightsV2)
 	{
 		CurrentActiveMode = EMeshPaintActiveMode::VertexWeights;
 	}
@@ -350,6 +464,11 @@ void UMeshPaintMode::BindCommands()
 {
 	const FMeshPaintEditorModeCommands& Commands = FMeshPaintEditorModeCommands::Get();
 	const TSharedRef<FUICommandList>& CommandList = Toolkit->GetToolkitCommands();
+
+	CommandList->MapAction(Commands.UseV2Tools, FUIAction(
+		FExecuteAction::CreateUObject(this, &UMeshPaintMode::ToggleToolVersion),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateUObject(this, &UMeshPaintMode::UsesV2Tools)));
 
 	CommandList->MapAction(Commands.SwapColor, FUIAction(
 		FExecuteAction::CreateUObject(this, &UMeshPaintMode::SwapColors),
@@ -479,6 +598,15 @@ void UMeshPaintMode::OnToolStarted(UInteractiveToolManager* Manager, UInteractiv
 		VertexPaintingTool->OnPaintingFinished().BindUObject(this, &UMeshPaintMode::OnVertexPaintFinished);
 	}
 
+	if (UMeshVertexStrokeToolBase* VertexStrokeTool = Cast<UMeshVertexStrokeToolBase>(GetToolManager()->GetActiveTool(EToolSide::Left)))
+	{
+		// A stroke can create or resize the instance colors, which the size readout shows.
+		VertexStrokeTool->OnStrokeCommitted().AddWeakLambda(this, [this]()
+		{
+			bRecacheDataSizes = true;
+		});
+	}
+
 	if (UMeshTextureColorPaintingTool* TextureColorPaintingTool = Cast<UMeshTextureColorPaintingTool>(GetToolManager()->GetActiveTool(EToolSide::Left)))
 	{
 		TextureColorPaintingTool->OnPaintingFinished().BindUObject(this, &UMeshPaintMode::OnTextureColorVertexPaintFinished);
@@ -562,7 +690,7 @@ void UMeshPaintMode::EndPaintToolIfNoLongerValid()
 	{
 		UMeshPaintingSubsystem* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>();
 
-		if (Tool->IsA<UMeshVertexPaintingTool>())
+		if (Tool->IsA<UMeshVertexPaintingTool>() || Tool->IsA<UMeshVertexStrokeToolBase>())
 		{
 			bInvalidTool = !MeshPaintingSubsystem->GetSelectionSupportsVertexPaint();
 		}
@@ -617,6 +745,13 @@ void UMeshPaintMode::OnObjectsReplaced(const TMap<UObject*, UObject*>& InOldToNe
 
 void UMeshPaintMode::FillVertexColors()
 {
+	// A stroke tool fills through the paint core, as one stroke at the brush strength.
+	if (UMeshVertexStrokeToolBase* VertexStrokeTool = Cast<UMeshVertexStrokeToolBase>(GetToolManager()->GetActiveTool(EToolSide::Left)))
+	{
+		VertexStrokeTool->FillSelection();
+		return;
+	}
+
 	FScopedTransaction Transaction(LOCTEXT("LevelMeshPainter_TransactionFillInstColors", "Filling Per-Instance Vertex Colors"));
 	const TArray<UMeshComponent*> MeshComponents = GetSelectedComponents<UMeshComponent>();
 	UMeshPaintingSubsystem* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>();
@@ -789,10 +924,7 @@ bool UMeshPaintMode::CanRemoveInstanceVertexColors() const
 {
 	const TArray<UStaticMeshComponent*> StaticMeshComponents = GetSelectedComponents<UStaticMeshComponent>();
 	int32 PaintingMeshLODIndex = 0;
-	if (UMeshVertexPaintingToolProperties* VertexProperties = UMeshPaintMode::GetVertexToolProperties())
-	{
-		PaintingMeshLODIndex = VertexProperties->bPaintOnSpecificLOD ? VertexProperties->LODIndex : 0;
-	}
+	IsVertexPaintOnSpecificLOD(PaintingMeshLODIndex);
 	int32 NumValidMeshes = 0;
 	// Retrieve per instance vertex color information (only valid if the component contains actual instance vertex colors)
 	for (UStaticMeshComponent* Component : StaticMeshComponents)
@@ -822,25 +954,47 @@ bool UMeshPaintMode::CanCopyInstanceVertexColors() const
 {
 	const TArray<UStaticMeshComponent*> StaticMeshComponents = GetSelectedComponents<UStaticMeshComponent>();
 	int32 PaintingMeshLODIndex = 0;
-	if (UMeshVertexPaintingToolProperties* VertexProperties = UMeshPaintMode::GetVertexToolProperties())
-	{
-		PaintingMeshLODIndex = VertexProperties->bPaintOnSpecificLOD ? VertexProperties->LODIndex : 0;
-	}
+	IsVertexPaintOnSpecificLOD(PaintingMeshLODIndex);
 
 	return GEditor->GetEditorSubsystem<UMeshPaintModeSubsystem>()->CanCopyInstanceVertexColors(StaticMeshComponents, PaintingMeshLODIndex);
 
 }
 
+/**
+ * Whether a paintable component holds vertex colors painted on a LOD of its own. Asked of the components, not of the
+ * flag the subsystem caches with the selection, which is stale after a stroke on a LOD.
+ */
+static bool DoPaintableComponentsContainPerLODColors(UMeshPaintingSubsystem& InSubsystem)
+{
+	for (UMeshComponent* Component : InSubsystem.GetPaintableMeshComponents())
+	{
+		if (Component != nullptr && InSubsystem.DoesMeshComponentContainPerLODColors(Component))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 bool UMeshPaintMode::CanPropagateVertexColorsToLODs() const
 {
-	bool bPaintOnSpecificLOD = false;
-	if (UMeshVertexPaintingToolProperties* VertexProperties = UMeshPaintMode::GetVertexToolProperties())
+	int32 PaintLODIndex = 0;
+	if (!IsVertexPaintOnSpecificLOD(PaintLODIndex))
 	{
-		bPaintOnSpecificLOD = VertexProperties ? VertexProperties->bPaintOnSpecificLOD : false;
+		return true;
 	}
-	// Can propagate when the mesh contains per-lod vertex colors or when we are not painting to a specific lod
-	const bool bSelectionContainsPerLODColors = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>()->SelectionContainsPerLODColors();
-	return bSelectionContainsPerLODColors || !bPaintOnSpecificLOD;
+
+	// A LOD painted on its own leaves the other LODs behind, LOD 0 included: any mesh with more than one LOD can be
+	// brought back in step.
+	UMeshPaintingSubsystem* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>();
+	for (UMeshComponent* Component : MeshPaintingSubsystem->GetPaintableMeshComponents())
+	{
+		if (Component != nullptr && MeshPaintingSubsystem->GetNumberOfLODs(Component) > 1)
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 void UMeshPaintMode::CopyInstanceVertexColors()
@@ -905,7 +1059,7 @@ void UMeshPaintMode::PropagateVertexColorsToLODs()
 	bool bAbortChange = false;
 	UMeshPaintingSubsystem* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>();
 	TArray<UMeshComponent*> PaintableComponents = MeshPaintingSubsystem->GetPaintableMeshComponents();
-	const bool bSelectionContainsPerLODColors = MeshPaintingSubsystem->SelectionContainsPerLODColors();
+	const bool bSelectionContainsPerLODColors = DoPaintableComponentsContainPerLODColors(*MeshPaintingSubsystem);
 	if (bSelectionContainsPerLODColors)
 	{
 		//Warn the user they will lose custom painting data
@@ -1059,6 +1213,11 @@ void UMeshPaintMode::CycleMeshLODs(int32 Direction)
 		FScopedTransaction Transaction(LOCTEXT("LevelMeshPainter_CycleLOD", "Changed Current LOD"));
 		VertexPaintingTool->CycleMeshLODs(Direction);
 	}
+	else if (UMeshVertexStrokeToolBase* VertexStrokeTool = Cast<UMeshVertexStrokeToolBase>(GetToolManager()->GetActiveTool(EToolSide::Left)))
+	{
+		FScopedTransaction Transaction(LOCTEXT("LevelMeshPainter_CycleLOD", "Changed Current LOD"));
+		VertexStrokeTool->CycleMeshLODs(Direction);
+	}
 }
 
 void UMeshPaintMode::CycleTextures(int32 Direction)
@@ -1182,9 +1341,17 @@ FString UMeshPaintMode::GetPaintToolNameForPalette(const FName InPaletteName)
 	{
 		return VertexColorPaintToolName;
 	}
+	if (InPaletteName == UMeshPaintMode::MeshPaintMode_VertexColorV2)
+	{
+		return VertexColorV2PaintToolName;
+	}
 	if (InPaletteName == UMeshPaintMode::MeshPaintMode_VertexWeights)
 	{
 		return VertexWeightPaintToolName;
+	}
+	if (InPaletteName == UMeshPaintMode::MeshPaintMode_VertexWeightsV2)
+	{
+		return VertexWeightV2PaintToolName;
 	}
 	if (InPaletteName == UMeshPaintMode::MeshPaintMode_TextureColor)
 	{
@@ -1274,15 +1441,15 @@ void UMeshPaintMode::OnResetViewMode()
 bool UMeshPaintMode::IsInPaintTool() const
 {
 	FString ActiveTool = GetToolManager()->GetActiveToolName(EToolSide::Mouse);
-	return ActiveTool == VertexColorPaintToolName || ActiveTool == VertexWeightPaintToolName || ActiveTool == TextureColorPaintToolName || ActiveTool == TextureColorV2PaintToolName || ActiveTool == TextureAssetPaintToolName || ActiveTool == TextureAssetV2PaintToolName;
+	return ActiveTool == VertexColorPaintToolName || ActiveTool == VertexColorV2PaintToolName || ActiveTool == VertexWeightPaintToolName || ActiveTool == VertexWeightV2PaintToolName || ActiveTool == TextureColorPaintToolName || ActiveTool == TextureColorV2PaintToolName || ActiveTool == TextureAssetPaintToolName || ActiveTool == TextureAssetV2PaintToolName;
 }
 
 void UMeshPaintMode::SwapColors()
 {
-	// The properties of the stroke tool are not UMeshPaintingToolProperties, which is what the subsystem swaps.
-	if (UMeshTextureStrokeToolBase* TextureStrokeTool = Cast<UMeshTextureStrokeToolBase>(GetToolManager()->GetActiveTool(EToolSide::Left)))
+	// The properties of the stroke tools are not UMeshPaintingToolProperties, which is what the subsystem swaps.
+	if (UMeshPaintCoreStrokeToolBase* StrokeTool = Cast<UMeshPaintCoreStrokeToolBase>(GetToolManager()->GetActiveTool(EToolSide::Left)))
 	{
-		TextureStrokeTool->SwapColors();
+		StrokeTool->SwapColors();
 		return;
 	}
 
@@ -1417,7 +1584,7 @@ bool UMeshPaintMode::CanCopyMeshPaintTexture() const
 void UMeshPaintMode::Copy()
 {
 	FName PaletteName = Toolkit->GetCurrentPalette();
-	if (PaletteName == UMeshPaintMode::MeshPaintMode_VertexColor || PaletteName == UMeshPaintMode::MeshPaintMode_VertexWeights)
+	if (IsVertexPalette(PaletteName))
 	{
 		CopyInstanceVertexColors();
 	}
@@ -1430,7 +1597,7 @@ void UMeshPaintMode::Copy()
 bool UMeshPaintMode::CanCopy() const
 {
 	FName PaletteName = Toolkit->GetCurrentPalette();
-	if (PaletteName == UMeshPaintMode::MeshPaintMode_VertexColor || PaletteName == UMeshPaintMode::MeshPaintMode_VertexWeights)
+	if (IsVertexPalette(PaletteName))
 	{
 		return CanCopyInstanceVertexColors();
 	}
@@ -1478,7 +1645,7 @@ bool UMeshPaintMode::CanPasteMeshPaintTexture() const
 void UMeshPaintMode::Paste()
 {
 	FName PaletteName = Toolkit->GetCurrentPalette();
-	if (PaletteName == UMeshPaintMode::MeshPaintMode_VertexColor || PaletteName == UMeshPaintMode::MeshPaintMode_VertexWeights)
+	if (IsVertexPalette(PaletteName))
 	{
 		PasteInstanceVertexColors();
 	}
@@ -1491,7 +1658,7 @@ void UMeshPaintMode::Paste()
 bool UMeshPaintMode::CanPaste() const
 {
 	FName PaletteName = Toolkit->GetCurrentPalette();
-	if (PaletteName == UMeshPaintMode::MeshPaintMode_VertexColor || PaletteName == UMeshPaintMode::MeshPaintMode_VertexWeights)
+	if (IsVertexPalette(PaletteName))
 	{
 		return CanPasteInstanceVertexColors();
 	}
@@ -1505,7 +1672,7 @@ bool UMeshPaintMode::CanPaste() const
 bool UMeshPaintMode::CanImportVertexColorsFromFile() const
 {
 	FName PaletteName = Toolkit->GetCurrentPalette();
-	return PaletteName == UMeshPaintMode::MeshPaintMode_VertexColor || PaletteName == UMeshPaintMode::MeshPaintMode_VertexWeights;
+	return IsVertexPalette(PaletteName);
 }
 
 void UMeshPaintMode::ImportVertexColorsFromMeshPaintTexture()
@@ -1606,8 +1773,16 @@ bool UMeshPaintMode::CanFixTextureColors() const
 
 bool UMeshPaintMode::CanCycleMeshLODs() const
 {
+	// The stroke tools drag the brush radius and strength with the key of the previous LOD action, so they only give it up while a specific LOD is painted.
+	UInteractiveTool const* ActiveTool = GetToolManager()->GetActiveTool(EToolSide::Left);
+	if (Cast<UMeshPaintStrokeToolBase>(ActiveTool) != nullptr)
+	{
+		UMeshVertexStrokeToolBase const* VertexStrokeTool = Cast<UMeshVertexStrokeToolBase>(ActiveTool);
+		return VertexStrokeTool != nullptr && VertexStrokeTool->IsPaintingSpecificLOD();
+	}
+
 	FName PaletteName = Toolkit->GetCurrentPalette();
-	return PaletteName == UMeshPaintMode::MeshPaintMode_VertexColor || PaletteName == UMeshPaintMode::MeshPaintMode_VertexWeights;
+	return IsVertexPalette(PaletteName);
 }
 
 bool UMeshPaintMode::GetSelectionWarning(FText& OutMessage) const
@@ -1616,7 +1791,7 @@ bool UMeshPaintMode::GetSelectionWarning(FText& OutMessage) const
 	GetToolManager()->GetContextQueriesAPI()->GetCurrentSelectionState(SelectionState);
 
 	const FName PaletteName = Toolkit->GetCurrentPalette();
-	if (PaletteName == MeshPaintMode_VertexColor || PaletteName == MeshPaintMode_VertexWeights)
+	if (IsVertexPalette(PaletteName))
 	{
 		for (UStaticMeshComponent* StaticMeshComponent : GetSelectedComponents<UStaticMeshComponent>())
 		{

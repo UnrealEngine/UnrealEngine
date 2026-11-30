@@ -80,8 +80,9 @@ namespace UE::MeshPaintingCore::Private
 		const FVector ComponentSpaceCenter = InComponentToWorld.InverseTransformPosition(InCenter);
 		// Converted so the component space sphere covers at least the world space one under non uniform scale.
 		const double ComponentSpaceRadius = InRadius / FMath::Max(InComponentToWorld.GetMinimumAxisScale(), UE_DOUBLE_KINDA_SMALL_NUMBER);
-		// The camera position is only used for front facing culling, which callers do in world space against the dab normal.
-		return InAdapter.SphereIntersectTriangles((float)FMath::Square(ComponentSpaceRadius), ComponentSpaceCenter, ComponentSpaceCenter, false);
+		TArray<uint32> Triangles;
+		InAdapter.FindTrianglesInSphere(ComponentSpaceCenter, ComponentSpaceRadius, Triangles);
+		return Triangles;
 	}
 
 	bool HasMatchingVertexLayout(UMeshComponent const* InComponent, IMeshPaintComponentAdapter const& InAdapter, const int32 InLODIndex)

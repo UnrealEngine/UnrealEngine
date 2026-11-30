@@ -43,6 +43,8 @@ public:
 	UE_API virtual FMatrix GetComponentToWorldMatrix() const override;
 	UE_API virtual void PreEdit() override;
 	UE_API virtual void PostEdit() override;
+	virtual bool SupportsVertexColorUpdate() const override { return true; }
+	UE_API virtual void UpdateVertexColors(TConstArrayView<int32> InVertexIndices) override;
 	/** End IMeshPaintGeometryAdapter Overrides*/
 
 	/** Begin FMeshBasePaintGeometryAdapter */
