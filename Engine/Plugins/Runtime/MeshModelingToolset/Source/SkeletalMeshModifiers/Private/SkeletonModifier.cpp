@@ -1281,21 +1281,39 @@ bool USkeletonModifier::AddBones(
 
 	for (int32 Index = 0; Index < NumBonesToAdd; Index++)
 	{
-		const FName& BoneName = InBoneNames[Index];		
-		if (ReferenceSkeleton->FindBoneIndex(InBoneNames[Index]) == INDEX_NONE)
+		const FName& BoneName = InBoneNames[Index];
+		if (BoneName == NAME_None)
+		{
+			// FindBoneIndex never finds NAME_None, so the check below does not reject a bone with no name
+			UE_LOGF(LogAnimation, Error, "Skeleton Modifier - Add: Cannot add bone with no name.");
+			continue;
+		}
+
+		// The bones go into the skeleton only after this loop, so also skip a name repeated earlier in InBoneNames.
+		// FReferenceSkeleton::Add checks that each name is new.
+		const bool bIsRepeatedName = BonesToAdd.ContainsByPredicate([BoneName](const FBoneData& BoneData)
+		{
+			return BoneData.BoneInfo.Name == BoneName;
+		});
+
+		if (!bIsRepeatedName && ReferenceSkeleton->FindBoneIndex(BoneName) == INDEX_NONE)
 		{
 			const FName ParentName = GetParentName(Index);
 
 			// look for parent index in the ref skeleton
 			int32 ParentIndex = ReferenceSkeleton->FindBoneIndex(ParentName);
-			if (ParentIndex == INDEX_NONE && Index > 0)
+			if (ParentIndex == INDEX_NONE && ParentName != NAME_None)
 			{
-				// otherwise, check if one of the new bone is going to be the parent
-				ParentIndex = InBoneNames.IndexOfByKey(ParentName);
-
-				if (ParentIndex > INDEX_NONE && ParentIndex < Index)
+				// otherwise, check if one of the new bones is going to be the parent. Search the bones to add, as skipped
+				// names do not get an index.
+				const int32 NewParentIndex = BonesToAdd.IndexOfByPredicate([ParentName](const FBoneData& BoneData)
 				{
-					ParentIndex += NumBonesBefore;
+					return BoneData.BoneInfo.Name == ParentName;
+				});
+
+				if (NewParentIndex != INDEX_NONE)
+				{
+					ParentIndex = NewParentIndex + NumBonesBefore;
 				}
 			}
 			const FMeshBoneInfo NewBoneInfo(BoneName, BoneName.ToString(), ParentIndex);
@@ -1872,6 +1890,7 @@ bool USkeletonModifier::RenameBones(const TArray<FName>& InOldBoneNames, const T
 	}
 
 	// update reference skeleton
+	int32 NumRenamedBones = 0;
 	{
 		FReferenceSkeletonModifier Modifier(*ReferenceSkeleton, nullptr);
 
@@ -1882,12 +1901,33 @@ bool USkeletonModifier::RenameBones(const TArray<FName>& InOldBoneNames, const T
 		{
 			const FName& OldName = InOldBoneNames[Index];
 			const FName NewName = GetUniqueName(InNewBoneNames[Index], NewBoneNames);
+			if (NewName == NAME_None)
+			{
+				// GetUniqueName returns NAME_None for NAME_None and for a name with no valid character.
+				// FReferenceSkeleton::Rename accepts NAME_None, which gives a bone that FindBoneIndex never finds.
+				UE_LOGF(LogAnimation, Error, "Skeleton Modifier - Rename: cannot rename %ls with %ls.", *OldName.ToString(), *InNewBoneNames[Index].ToString());
+				continue;
+			}
+
 			if (OldName != NAME_None && !OldName.IsEqual(NewName, ENameCase::CaseSensitive))
 			{
+				const int32 BoneIndex = ReferenceSkeleton->FindRawBoneIndex(OldName);
 				NewBoneNames.Add(NewName);
 				Modifier.Rename(OldName, NewName);
+
+				// FReferenceSkeleton::Rename does nothing if it cannot find the old name or if the new name is in use
+				if (BoneIndex != INDEX_NONE && ReferenceSkeleton->GetRawRefBoneInfo()[BoneIndex].Name.IsEqual(NewName, ENameCase::CaseSensitive))
+				{
+					++NumRenamedBones;
+				}
 			}
 		}
+	}
+
+	if (NumRenamedBones == 0)
+	{
+		UE_LOGF(LogAnimation, Error, "Skeleton Modifier - Rename: No bone has been renamed.");
+		return false;
 	}
 
 	// update index tracker: no modification on bone indices to track when renaming

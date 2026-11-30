@@ -163,6 +163,15 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Skeleton")
 	UE_API bool AddBone(const FName InBoneName, const FName InParentName, const FTransform& InTransform);
+
+	/** Creates new bones in the skeleton hierarchy.
+	 *  Skips a name that is already in the skeleton or earlier in InBonesName. Skips the name None and logs an error.
+	 *  @param InBonesName The new bones' names.
+	 *  @param InParentsName The parent names, one for each bone. With another count, all bones use the first name, or no parent if the array is empty.
+	 *  A parent can be a bone of the skeleton or a bone earlier in InBonesName. A bone with any other parent becomes a root bone.
+	 *  @param InTransforms The default local transforms in the parent space, one for each bone. With another count, all bones use the first transform, or the identity if the array is empty.
+	 *  @return \c true if at least one bone was added, false otherwise.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Skeleton")
 	UE_API bool AddBones(const TArray<FName>& InBonesName, const TArray<FName>& InParentsName, const TArray<FTransform>& InTransforms);
 
@@ -204,6 +213,16 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Skeleton")
 	UE_API bool RenameBone(const FName InOldBoneName, const FName InNewBoneName);
+
+	/** Renames bones. Each bone in InOldBoneNames gets the name at the same index in InNewBoneNames.
+	 *  A new name loses its leading and trailing spaces, and its other invalid characters become '_'.
+	 *  Each '#' becomes a digit, and a run of digits or '#' is a counter. If a new name is in use, the counter or an added number makes it unique, so Child can become Child1 and Bone_01 can become Bone_02.
+	 *  Skips a pair and logs an error if its new name is None or has no letter, digit, '_' or '#'.
+	 *  Also skips a pair if the old bone does not exist, or if the new name differs only in case from the name of another bone.
+	 *  @param InOldBoneNames The current names of the bones to rename.
+	 *  @param InNewBoneNames The new names, one for each entry in InOldBoneNames. If the counts differ, no bone is renamed and an error is logged.
+	 *  @return \c true if at least one bone was renamed. If no bone was renamed, logs an error and returns false.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Skeleton")
 	UE_API bool RenameBones(const TArray<FName>& InOldBoneNames, const TArray<FName>& InNewBoneNames);
 	

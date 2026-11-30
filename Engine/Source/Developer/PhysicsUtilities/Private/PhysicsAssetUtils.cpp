@@ -487,6 +487,11 @@ bool CreateFromSkeletalMeshInternal(UPhysicsAsset* PhysicsAsset, USkeletalMesh* 
 			{
 				LatticeBuilder.AddBoneInfluence(BoneIndex, BoneIndices);
 			}
+			else if (BoneName == NAME_None)
+			{
+				// FReferenceSkeleton::FindBoneIndex never finds NAME_None, so a body or a constraint on this bone cannot find its bone
+				UE_LOGF(LogPhysics, Warning, "FPhysicsAssetUtils::CreateFromSkeletalMesh - Skipped bone %d because it has no name. Skeletal mesh: %ls", BoneIndex, *SkelMesh->GetPathName());
+			}
 			else
 			{
 				const int32 NewBodyIndex = CreateNewBody(PhysicsAsset, BoneName, Params);
@@ -512,7 +517,8 @@ bool CreateFromSkeletalMeshInternal(UPhysicsAsset* PhysicsAsset, USkeletalMesh* 
 							if (ParentIndex != INDEX_NONE)
 							{
 								ParentName = SkelMesh->GetRefSkeleton().GetBoneName(ParentIndex);
-								ParentBodyIndex = PhysicsAsset->FindBodyIndex(ParentName);
+								// A bone with no name gets no body, so keep walking up. Do not match a body named None.
+								ParentBodyIndex = ParentName != NAME_None ? PhysicsAsset->FindBodyIndex(ParentName) : INDEX_NONE;
 							}
 							else
 							{
@@ -557,9 +563,18 @@ bool CreateFromSkeletalMeshInternal(UPhysicsAsset* PhysicsAsset, USkeletalMesh* 
 	{
 		// Finish Building WeightedLattice
 		const FName RootBoneName = SkelMesh->GetRefSkeleton().GetBoneName(RootBoneIndex);
-		const int32 NewBodyIndex = CreateNewBody(PhysicsAsset, RootBoneName, Params);
-		UBodySetup* NewBodySetup = PhysicsAsset->SkeletalBodySetups[NewBodyIndex];
-		CreateWeightedLevelSetBody(LatticeBuilder, NewBodySetup, PhysicsAsset, RootBoneName, Params);
+		if (RootBoneName == NAME_None)
+		{
+			// The single level set body binds to the root bone by name, and FindBoneIndex never finds NAME_None.
+			// Without a body, the function reports a failure.
+			UE_LOGF(LogPhysics, Warning, "FPhysicsAssetUtils::CreateFromSkeletalMesh - Skipped the skinned level set body: root bone %d has no name. Skeletal mesh: %ls", RootBoneIndex, *SkelMesh->GetPathName());
+		}
+		else
+		{
+			const int32 NewBodyIndex = CreateNewBody(PhysicsAsset, RootBoneName, Params);
+			UBodySetup* NewBodySetup = PhysicsAsset->SkeletalBodySetups[NewBodyIndex];
+			CreateWeightedLevelSetBody(LatticeBuilder, NewBodySetup, PhysicsAsset, RootBoneName, Params);
+		}
 	}
 
 	//Go through and ensure any overlapping bodies are marked as disable collision
