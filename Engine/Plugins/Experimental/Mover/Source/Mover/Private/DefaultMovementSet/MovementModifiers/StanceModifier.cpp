@@ -239,14 +239,15 @@ void FStanceModifier::AdjustCapsule(UMoverComponent* MoverComp, float OldHalfHei
 	TeleportEffect->TargetLocation = MoverComp->GetUpdatedComponentTransform().GetLocation() + (CapsuleOffset);
 	MoverComp->QueueInstantMovementEffect(FQueueInstantMovementEffectParams(TeleportEffect));
 	
-	// Add offset to visual component as the base location has changed
-	FTransform MoverVisualComponentOffset = MoverComp->GetBaseVisualComponentTransform();
-	MoverVisualComponentOffset.SetLocation(MoverVisualComponentOffset.GetLocation() + VisualOffset);
-	MoverComp->SetBaseVisualComponentTransform(MoverVisualComponentOffset);
-	
-	// A primary visual component is optional; without one there's nothing to move.
-	if (USceneComponent* VisualComponent = MoverComp->GetPrimaryVisualComponent())
+	// Add offset to visual component as the base location has changed. A primary visual component is optional, and the offset is
+	// skipped when the visual component is the UpdatedComponent, since offsetting it would move the movement root itself.
+	USceneComponent* VisualComponent = MoverComp->GetPrimaryVisualComponent();
+	if (VisualComponent && VisualComponent != MoverComp->GetUpdatedComponent())
 	{
+		FTransform MoverVisualComponentOffset = MoverComp->GetBaseVisualComponentTransform();
+		MoverVisualComponentOffset.SetLocation(MoverVisualComponentOffset.GetLocation() + VisualOffset);
+		MoverComp->SetBaseVisualComponentTransform(MoverVisualComponentOffset);
+
 		VisualComponent->SetRelativeLocation(MoverVisualComponentOffset.GetLocation(), false, nullptr, ETeleportType::TeleportPhysics);
 	}
 }

@@ -27,8 +27,7 @@ namespace UE::UAF::Mover
 	{
 		check(IsInGameThread());
 		const UMoverComponent* Mover = MoverComp.Get();
-		const USceneComponent* Visual = Mover ? Mover->GetPrimaryVisualComponent() : nullptr;
-		return Visual ? Visual->GetRelativeTransform() : FTransform::Identity;
+		return Mover ? Mover->GetPrimaryVisualComponentRelativeTransform() : FTransform::Identity;
 	}
 
 	bool FUAFMoverKinematicHost::PredictTrajectory(

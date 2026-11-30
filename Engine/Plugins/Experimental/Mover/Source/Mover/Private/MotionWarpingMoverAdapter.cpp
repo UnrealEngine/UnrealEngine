@@ -54,9 +54,10 @@ FVector UMotionWarpingMoverAdapter::GetVisualRootLocation() const
 FVector UMotionWarpingMoverAdapter::GetBaseVisualTranslationOffset() const
 {
 	// TODO: rework these GetBase****Offset functions once MoverComponent supports primary visual component offset (coming as part of mesh-based smoothing)
+	// Measured from the actor transform rather than the immediate parent, so nested visuals and actor-root visuals are handled
 	if (const USceneComponent* VisualComp = TargetMoverComp->GetPrimaryVisualComponent())
 	{
-		return VisualComp->GetRelativeLocation();
+		return VisualComp->GetComponentTransform().GetRelativeTransform(TargetMoverComp->GetOwner()->GetActorTransform()).GetLocation();
 	}
 
 	return FVector::ZeroVector;
@@ -66,7 +67,7 @@ FQuat UMotionWarpingMoverAdapter::GetBaseVisualRotationOffset() const
 {
 	if (const USceneComponent* VisualComp = TargetMoverComp->GetPrimaryVisualComponent())
 	{
-		return VisualComp->GetRelativeRotation().Quaternion();
+		return TargetMoverComp->GetOwner()->GetActorQuat().Inverse() * VisualComp->GetComponentQuat();
 	}
 
 	return FQuat::Identity;

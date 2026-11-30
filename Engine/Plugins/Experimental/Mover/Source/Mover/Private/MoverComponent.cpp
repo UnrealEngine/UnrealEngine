@@ -100,6 +100,18 @@ namespace MoverComponentConstants
 
 static constexpr float ROTATOR_TOLERANCE = (1e-3f);
 
+// The UpdatedComponent is the movement root, so it has no offset relative to itself; its relative transform may even be a world transform
+// if it's the actor root. Its scale is kept, since the simulation's transform has none and async root motion conversion needs it.
+static FTransform ComputeBaseVisualComponentTransform(const USceneComponent& VisualComponent, const USceneComponent* UpdatedComponent)
+{
+	if (&VisualComponent == UpdatedComponent)
+	{
+		return FTransform(FQuat::Identity, FVector::ZeroVector, VisualComponent.GetComponentScale());
+	}
+
+	return VisualComponent.GetRelativeTransform();
+}
+
 static bool IsAvailableBackendClass(const UClass* Class)
 {
 	return Class
@@ -402,10 +414,23 @@ void UMoverComponent::BeginPlay()
 				}
 			}
 
+			// A mesh UpdatedComponent is the actor's visual (e.g. a StaticMesh-rooted platform), so prefer it over meshes nested deeper,
+			// which are more likely accessories. Otherwise FindComponentByClass honors the actor's own preference (e.g. ACharacter's Mesh).
 			if (!PrimaryVisualComponent)
 			{
-				SetPrimaryVisualComponent(MyActor->FindComponentByClass<UMeshComponent>());
+				UMeshComponent* FallbackMeshComp = Cast<UMeshComponent>(UpdatedComponent);
+				if (!FallbackMeshComp)
+				{
+					FallbackMeshComp = MyActor->FindComponentByClass<UMeshComponent>();
+				}
+
+				SetPrimaryVisualComponent(FallbackMeshComp);
 			}
+		}
+		else
+		{
+			// Set before BeginPlay, so SetPrimaryVisualComponent didn't warn. Components chosen above already warned via SetPrimaryVisualComponent.
+			WarnIfVisualComponentOffsetUnsupported();
 		}
 
 		ensureMsgf(UpdatedComponent, TEXT("A Mover actor (%s) must have an UpdatedComponent"), *GetNameSafe(MyActor));
@@ -518,7 +543,8 @@ void UMoverComponent::FinalizeFrame(const FMoverSyncState* SyncState, const FMov
 		DispatchGameplayTagTransitionEvents(PreviousGameplayTags, InternalGameplayTags, {}, CachedLastSimTickTimeStep);
 	}
 
-	if (PrimaryVisualComponent)
+	// Skipped when the visual component is the UpdatedComponent: there's no separate offset to restore, and doing so would undo the frame's movement
+	if (PrimaryVisualComponent && PrimaryVisualComponent != UpdatedComponent)
 	{
 		if (!PrimaryVisualComponent->GetRelativeTransform().Equals(BaseVisualComponentTransform))
 		{
@@ -2570,6 +2596,8 @@ FTransform UMoverComponent::GetUpdatedComponentTransform() const
 
 void UMoverComponent::SetUpdatedComponent(USceneComponent* NewUpdatedComponent)
 {
+	const USceneComponent* PreviousUpdatedComponent = UpdatedComponent;
+
 	// Remove delegates from old component
 	if (UpdatedComponent)
 	{
@@ -2589,6 +2617,17 @@ void UMoverComponent::SetUpdatedComponent(USceneComponent* NewUpdatedComponent)
 	// Don't assign pending kill components, but allow those to null out previous UpdatedComponent.
 	UpdatedComponent = GetValid(NewUpdatedComponent);
 	UpdatedCompAsPrimitive = Cast<UPrimitiveComponent>(UpdatedComponent);
+
+	// BaseVisualComponentTransform depends on whether the visual component is the UpdatedComponent (see SetPrimaryVisualComponent), so refresh it if that changed
+	if (PrimaryVisualComponent && ((PrimaryVisualComponent == PreviousUpdatedComponent) != (PrimaryVisualComponent == UpdatedComponent)))
+	{
+		BaseVisualComponentTransform = ComputeBaseVisualComponentTransform(*PrimaryVisualComponent, UpdatedComponent);
+
+		if (HasBegunPlay())
+		{
+			WarnIfVisualComponentOffsetUnsupported();
+		}
+	}
 
 	// Assign delegates
 	if (IsValid(UpdatedComponent))
@@ -2631,12 +2670,27 @@ void UMoverComponent::SetPrimaryVisualComponent(USceneComponent* SceneComponent)
 		ensureMsgf(SceneComponent->GetOwner() == GetOwner(), TEXT("Primary visual component must be owned by the same actor. MoverComp owner: %s  VisualComp owner: %s"), *GetNameSafe(GetOwner()), *GetNameSafe(SceneComponent->GetOwner())))
 	{
 		PrimaryVisualComponent = SceneComponent;
-		BaseVisualComponentTransform = SceneComponent->GetRelativeTransform();
+
+		BaseVisualComponentTransform = ComputeBaseVisualComponentTransform(*SceneComponent, UpdatedComponent);
+
+		if (HasBegunPlay())
+		{
+			WarnIfVisualComponentOffsetUnsupported();
+		}
 	}
 	else
 	{
 		PrimaryVisualComponent = nullptr;
 		BaseVisualComponentTransform = FTransform::Identity;
+	}
+}
+
+void UMoverComponent::WarnIfVisualComponentOffsetUnsupported() const
+{
+	if (PrimaryVisualComponent && PrimaryVisualComponent == UpdatedComponent && SmoothingMode == EMoverSmoothingMode::VisualComponentOffset)
+	{
+		UE_LOGF(LogMover, Warning, "%ls: PrimaryVisualComponent (%ls) is also the UpdatedComponent, so VisualComponentOffset smoothing will have no effect. Attach the visual component under a separate root component to enable smoothing, or set SmoothingMode to None.",
+			*GetNameSafe(GetOwner()), *GetNameSafe(PrimaryVisualComponent));
 	}
 }
 
@@ -2777,7 +2831,18 @@ void UMoverComponent::SetBaseVisualComponentTransform(const FTransform& Componen
 
 FTransform UMoverComponent::GetBaseVisualComponentTransform() const
 {
+	// Computed live so async root motion sees runtime scale changes; nothing restores a root visual to the cached value
+	if (PrimaryVisualComponent && PrimaryVisualComponent == UpdatedComponent)
+	{
+		return ComputeBaseVisualComponentTransform(*PrimaryVisualComponent, UpdatedComponent);
+	}
+
 	return BaseVisualComponentTransform;
+}
+
+FTransform UMoverComponent::GetPrimaryVisualComponentRelativeTransform() const
+{
+	return PrimaryVisualComponent ? ComputeBaseVisualComponentTransform(*PrimaryVisualComponent, UpdatedComponent) : FTransform::Identity;
 }
 
 void UMoverComponent::SetUseDeferredGroupMovement(bool bEnable)
@@ -2936,10 +3001,9 @@ TArray<FTrajectorySampleInfo> UMoverComponent::GetPredictedTrajectory(FMoverPred
 				// Put sample locations at visual root location if requested
 				if (PredictionParams.bUseVisualComponentRoot)
 				{
-					if (const USceneComponent* VisualComp = GetPrimaryVisualComponent())
+					if (GetPrimaryVisualComponent())
 					{
-						const FVector VisualCompOffset = VisualComp->GetRelativeLocation();
-						const FTransform VisualCompRelativeTransform = VisualComp->GetRelativeTransform();
+						const FTransform VisualCompRelativeTransform = GetPrimaryVisualComponentRelativeTransform();
 
 						for (int32 i=0; i < PredictionParams.NumPredictionSamples; ++i)
 						{

@@ -93,9 +93,9 @@ TArray<FTrajectorySampleInfo> UChaosCharacterMoverComponent::GetPredictedTraject
 
 	if (PredictionParams.bUseVisualComponentRoot)
 	{
-		if (const USceneComponent* VisualComp = GetPrimaryVisualComponent())
+		if (GetPrimaryVisualComponent())
 		{
-			const FTransform VisualRelativeTransform = VisualComp->GetRelativeTransform();
+			const FTransform VisualRelativeTransform = GetPrimaryVisualComponentRelativeTransform();
 			for (FTrajectorySampleInfo& Sample : Out)
 			{
 				Sample.Transform = VisualRelativeTransform * Sample.Transform;

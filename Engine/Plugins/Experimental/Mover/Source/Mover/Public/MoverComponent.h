@@ -542,6 +542,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Mover)
 	MOVER_API FTransform GetBaseVisualComponentTransform() const;
 
+	// Gets the primary visual component's current offset from the UpdatedComponent. When the visual component is the UpdatedComponent, this is
+	// identity with its scale, since its own relative transform is relative to its parent (or the world) rather than an offset.
+	UFUNCTION(BlueprintCallable, Category = Mover)
+	MOVER_API FTransform GetPrimaryVisualComponentRelativeTransform() const;
+
 	/** Sets whether this mover component can use grouped movement updates, which improve performance but can cause attachments to update later than expected */
 	UFUNCTION(BlueprintCallable, Category = Mover)
 	MOVER_API void SetUseDeferredGroupMovement(bool bEnable);
@@ -595,7 +600,8 @@ public:	// Queries
 		return Cast<T>(GetPrimaryVisualComponent());
 	}
 
-	// Sets this Mover actor's primary visual component. Must be a descendant of the updated component that acts as our movement root. 
+	// Sets this Mover actor's primary visual component. Typically a descendant of the updated component that acts as our movement root.
+	// It may be the updated component itself, but visual offset features such as VisualComponentOffset smoothing are then unavailable.
 	UFUNCTION(BlueprintCallable, Category=Mover)
 	MOVER_API void SetPrimaryVisualComponent(USceneComponent* SceneComponent);
 
@@ -1022,6 +1028,9 @@ protected:
 
 	/** Cached original offset from the visual component, used for cases where we want to move the visual component away from the root component (for smoothing, corrections, etc.) */
 	FTransform BaseVisualComponentTransform = FTransform::Identity;
+
+	/** Logs a warning if VisualComponentOffset smoothing is requested while the PrimaryVisualComponent is also the UpdatedComponent, since there's no separate component to offset */
+	void WarnIfVisualComponentOffsetUnsupported() const;
 
 	// TODO: Look at possibility of replacing this with a FGameplayTagCountContainer that could possibly represent both internal and external tags
 	/** Gameplay tags currently active on the simulation. */
