@@ -259,7 +259,7 @@ void FKimodoModule::StartupModule()
 	// and what helps an agent choose between generators.
 	UE::AnimGenOffline::FAnimGenOfflinePoseGeneratorScriptingInfo ScriptingInfo;
 	ScriptingInfo.AgentSkillPath = TEXT("/Kimodo/Python/kimodo_toolset/skills/kimodo_PY.KimodoSkill");
-	ScriptingInfo.AgentGuidePath = TEXT("Experimental/Animation/Kimodo/Documentation/KimodoPythonGuide.md");
+	ScriptingInfo.AgentGuidePath = TEXT("Experimental/Animation/Kimodo/Content/Python/kimodo_toolset/KimodoPythonGuide.md");
 	ScriptingInfo.VariationCountPropertyName = UKimodoPoseGenerator::GetNumVariationsPropertyName();
 	ScriptingInfo.SeedPropertyName = UKimodoPoseGenerator::GetRandomSeedPropertyName();
 	ScriptingInfo.StrengthsSummary = TEXT("Strong text to animation with full body target poses at given frames, end effector goals, target transforms as waypoints and prompts that change over time, along Sequencer paths with strafes. A longer section is generated in automatic prompt segments of at most 10 seconds.");
