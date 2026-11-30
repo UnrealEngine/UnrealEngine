@@ -24,16 +24,20 @@ public:
 		UParticleModuleLocationPrimitiveCylinder* Module = CastChecked<UParticleModuleLocationPrimitiveCylinder>(Args.CascadeModule);
 		UCascadeConvEmitterContext* Emitter = Args.EmitterContext;
 
-		// Prepare the StartLocation offset BEFORE the shape module so its Set (when shared for velocity) is ordered ahead
-		// of the ShapeLocation module that reads it.
-		const CascadeConvShapeLocation::FShapeOffset Offset = CascadeConvShapeLocation::PrepareShapeOffset(Emitter, Module->StartLocation.Distribution, Module->Velocity);
+		const bool PX = Module->Positive_X, PY = Module->Positive_Y, PZ = Module->Positive_Z;
+		const bool NX = Module->Negative_X, NY = Module->Negative_Y, NZ = Module->Negative_Z;
+
+		// Cascade restricts the spawn region per Positive/Negative XYZ; Niagara's cylinder can't express that natively.
+		// Fold the shape vector into the requested octant instead (uniform-correct for local-space emitters).
+		const bool bFolded = !(PX && PY && PZ && NX && NY && NZ);
+
+		// Prepare the StartLocation offset BEFORE the shape module so its Set (when shared) is ordered ahead of the
+		// ShapeLocation module that reads it.
+		const CascadeConvShapeLocation::FShapeOffset Offset = CascadeConvShapeLocation::PrepareShapeOffset(Emitter, Module->StartLocation.Distribution, Module->Velocity || bFolded);
 
 		UCascadeConvScriptContext* ShapeScript = CascadeConvShapeLocation::AddShapeLocationScript(Emitter);
 
 		ShapeScript->SetParameter(TEXT("Shape Primitive"), CreateScriptInputEnum(CascadeConvPaths::Enum_ShapePrimitive, TEXT("Cylinder")));
-
-		const bool PX = Module->Positive_X, PY = Module->Positive_Y, PZ = Module->Positive_Z;
-		const bool NX = Module->Negative_X, NY = Module->Negative_Y, NZ = Module->Negative_Z;
 
 		// OwnerRotation is not reflected correctly in Axis Angle, so orient the cylinder height axis via Yaw/Pitch/Roll.
 		FVector Euler(0.0, 0.0, 0.0);
@@ -53,12 +57,10 @@ public:
 		ShapeScript->SetParameter(TEXT("Rotation Mode"), CreateScriptInputEnum(CascadeConvPaths::Enum_RotationMode, TEXT("Yaw / Pitch / Roll")));
 		ShapeScript->SetParameter(TEXT("Yaw / Pitch / Roll"), CreateScriptInputVector(Euler));
 
-		// Cascade restricts the spawn region per Positive/Negative XYZ; Niagara's cylinder can't express that natively.
-		// Fold the shape vector into the requested octant instead (uniform-correct for local-space emitters).
-		const bool bFolded = !(PX && PY && PZ && NX && NY && NZ);
+		UCascadeConvScriptInput* FoldedVelocityVector = nullptr;
 		if (bFolded)
 		{
-			CascadeConvShapeLocation::ApplyAxisRestrictionFold(Emitter, ShapeScript, Args.RequiredModule, PX, NX, PY, NY, PZ, NZ);
+			FoldedVelocityVector = CascadeConvShapeLocation::ApplyAxisRestrictionFold(Emitter, ShapeScript, Args.RequiredModule, Offset.VelocityOffset != nullptr, Module->Velocity, PX, NX, PY, NY, PZ, NZ);
 			if (!Emitter->GetLocalSpace())
 			{
 				Emitter->LogWithTitle(
@@ -92,7 +94,7 @@ public:
 
 			// Radial velocity = FixShapeVector: (ShapeVector - Offset), removing the (shared) StartLocation offset baked
 			// into the shape vector. Transformed into simulation space below (up-axis mask/VelocityScale applied first).
-			UCascadeConvScriptInput* VelocityInput = CascadeConvShapeLocation::BuildRadialVelocityVector(ShapeScript, Offset.VelocityOffset, Emitter->GetLocalSpace());
+			UCascadeConvScriptInput* VelocityInput = FoldedVelocityVector != nullptr ? FoldedVelocityVector : CascadeConvShapeLocation::BuildRadialVelocityVector(ShapeScript, Offset.VelocityOffset, Emitter->GetLocalSpace());
 
 			// Radial velocity zeroes the component along the cylinder's up axis (applied to the sim-space vector, matching
 			// the old converter which masked the FixShapeVector output).

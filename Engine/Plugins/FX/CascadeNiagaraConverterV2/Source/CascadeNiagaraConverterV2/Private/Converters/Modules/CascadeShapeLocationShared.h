@@ -35,8 +35,12 @@ namespace CascadeConvShapeLocation
 	 * exact for local-space emitters, since the shape vector is in simulation space aligned with the emitter's axes.
 	 * Shared by the sphere and cylinder location converters. Call after the ShapeLocation module is configured.
 	 * With a Required module EmitterRotation the shift becomes LocalToSim(R*Folded - V), so the restricted shape is rotated.
+	 * With a StartLocation offset (prepared shared, see PrepareShapeOffset) only V - Offset is folded and the offset is added
+	 * back, so a restricted axis keeps the offset like Cascade.
+	 * With bForVelocity the folded V - Offset is stored in an attribute and returned linked, to use instead of
+	 * BuildRadialVelocityVector so velocity follows the restricted direction like Cascade. Otherwise returns null.
 	 */
-	void ApplyAxisRestrictionFold(UCascadeConvEmitterContext* Emitter, UCascadeConvScriptContext* ShapeScript, const UParticleModuleRequired* Required, bool PX, bool NX, bool PY, bool NY, bool PZ, bool NZ);
+	UCascadeConvScriptInput* ApplyAxisRestrictionFold(UCascadeConvEmitterContext* Emitter, UCascadeConvScriptContext* ShapeScript, const UParticleModuleRequired* Required, bool bHasOffset, bool bForVelocity, bool PX, bool NX, bool PY, bool NY, bool PZ, bool NZ);
 
 	/** Pack Cascade's Positive/Negative XYZ flags into the Niagara sphere axis mask (bits +X, -X, +Y, -Y, +Z, -Z). */
 	uint8 MakeSphereAxisMask(bool PX, bool NX, bool PY, bool NY, bool PZ, bool NZ);
@@ -62,14 +66,14 @@ namespace CascadeConvShapeLocation
 	 * Prepare the Cascade StartLocation offset. Call this BEFORE AddShapeLocationScript so any offset Set is ordered ahead
 	 * of the shape module in the spawn stack (the module reads it, so it must be written first).
 	 *
-	 * When bReuseForVelocity is true (the emitter also adds shape velocity), the offset distribution is evaluated once and
+	 * When bShared is true (shape velocity or an axis fold also reads it), the offset distribution is evaluated once and
 	 * stored in a shared Particles.ShapeLocationOffset attribute (its Set is emitted here, before the shape module); both
 	 * returned inputs link to that attribute, so the shape module and the velocity's FixShapeVector removal share the same
 	 * value — including curve data, with no duplication. When false, ModuleOffset is the distribution fed straight in and
 	 * VelocityOffset is null. Both null when there is no offset. Pass ModuleOffset to ApplyShapeOffset, VelocityOffset to
 	 * BuildRadialVelocityVector.
 	 */
-	FShapeOffset PrepareShapeOffset(UCascadeConvEmitterContext* Emitter, UDistribution* StartLocation, bool bReuseForVelocity);
+	FShapeOffset PrepareShapeOffset(UCascadeConvEmitterContext* Emitter, UDistribution* StartLocation, bool bShared);
 
 	/** Apply a prepared offset to the shape module (Offset Mode = Default, Offset Coordinate Space = Local). No-op if none. */
 	void ApplyShapeOffset(UCascadeConvScriptContext* ShapeScript, const FShapeOffset& Offset);

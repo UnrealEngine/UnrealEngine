@@ -7,6 +7,29 @@
 #include "Conversion/CascadeNiagaraUtils.h"
 #include "Core/CascadeNiagaraConversionContexts.h"
 
+namespace CascadeShapeLocationSharedPrivate
+{
+	const TCHAR* const GShapeLocationOffset = TEXT("Particles.ShapeLocationOffset");
+	const TCHAR* const GShapeLocationFoldedVector = TEXT("Particles.ShapeLocationFoldedVector");
+
+	// The shape vector without the StartLocation offset: Cascade restricts axes before adding the offset.
+	UCascadeConvScriptInput* MakeUnoffsetShapeVector(const FString& ShapeVectorName, bool bHasOffset)
+	{
+		using namespace CascadeConv;
+
+		UCascadeConvScriptInput* ShapeVector = CreateScriptInputLinkedParameter(ShapeVectorName, ECascadeConvScriptInputType::Vec3);
+		if (!bHasOffset)
+		{
+			return ShapeVector;
+		}
+
+		UCascadeConvScriptContext* SubtractScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_SubtractVector)));
+		SubtractScript->SetParameter(TEXT("A"), ShapeVector);
+		SubtractScript->SetParameter(TEXT("B"), CreateScriptInputLinkedParameter(GShapeLocationOffset, ECascadeConvScriptInputType::Vec3));
+		return CreateScriptInputDynamic(SubtractScript, ECascadeConvScriptInputType::Vec3);
+	}
+}
+
 UCascadeConvScriptContext* CascadeConvShapeLocation::AddShapeLocationScript(UCascadeConvEmitterContext* Emitter)
 {
 	using namespace CascadeConv;
@@ -73,9 +96,10 @@ UCascadeConvScriptInput* CascadeConvShapeLocation::BuildRadialVelocityVector(UCa
 	return CreateScriptInputDynamic(VelocityVectorScript, ECascadeConvScriptInputType::Vec3);
 }
 
-CascadeConvShapeLocation::FShapeOffset CascadeConvShapeLocation::PrepareShapeOffset(UCascadeConvEmitterContext* Emitter, UDistribution* StartLocation, bool bReuseForVelocity)
+CascadeConvShapeLocation::FShapeOffset CascadeConvShapeLocation::PrepareShapeOffset(UCascadeConvEmitterContext* Emitter, UDistribution* StartLocation, bool bShared)
 {
 	using namespace CascadeConv;
+	using namespace CascadeShapeLocationSharedPrivate;
 
 	FShapeOffset Result;
 	if (StartLocation == nullptr || DistributionAlwaysEqualsFloat(StartLocation, 0.0f))
@@ -85,19 +109,19 @@ CascadeConvShapeLocation::FShapeOffset CascadeConvShapeLocation::PrepareShapeOff
 
 	UCascadeConvScriptInput* OffsetInput = CreateScriptInputForDistribution(StartLocation, CascadeConvPaths::Attr_EmitterLoopedAge);
 
-	if (!bReuseForVelocity)
+	if (!bShared)
 	{
 		// Nothing else reads the offset; feed it straight into the module (no shared attribute needed).
 		Result.ModuleOffset = OffsetInput;
 		return Result;
 	}
 
-	// Velocity also needs the offset. Store it once in a shared attribute — the Set is emitted here, BEFORE the shape
-	// module is added, so it is ordered ahead of the module that reads it. Both the module and the velocity fix link to
-	// the attribute, so the distribution is evaluated once (no duplicated curve data) and both consumers get the same value.
-	Emitter->SetParameterDirectly(TEXT("Particles.ShapeLocationOffset"), OffsetInput, ECascadeConvScriptExecutionCategory::ParticleSpawn);
-	Result.ModuleOffset = CreateScriptInputLinkedParameter(TEXT("Particles.ShapeLocationOffset"), ECascadeConvScriptInputType::Vec3);
-	Result.VelocityOffset = CreateScriptInputLinkedParameter(TEXT("Particles.ShapeLocationOffset"), ECascadeConvScriptInputType::Vec3);
+	// Velocity or an axis fold also needs the offset. Store it once in a shared attribute; the Set is emitted here, BEFORE
+	// the shape module is added, so it is ordered ahead of the module that reads it. Every consumer links to the attribute,
+	// so the distribution is evaluated once (no duplicated curve data) and all of them get the same value.
+	Emitter->SetParameterDirectly(GShapeLocationOffset, OffsetInput, ECascadeConvScriptExecutionCategory::ParticleSpawn);
+	Result.ModuleOffset = CreateScriptInputLinkedParameter(GShapeLocationOffset, ECascadeConvScriptInputType::Vec3);
+	Result.VelocityOffset = CreateScriptInputLinkedParameter(GShapeLocationOffset, ECascadeConvScriptInputType::Vec3);
 	return Result;
 }
 
@@ -120,9 +144,10 @@ uint8 CascadeConvShapeLocation::MakeSphereAxisMask(bool PX, bool NX, bool PY, bo
 	return (PX ? 0x01 : 0) | (NX ? 0x02 : 0) | (PY ? 0x04 : 0) | (NY ? 0x08 : 0) | (PZ ? 0x10 : 0) | (NZ ? 0x20 : 0);
 }
 
-void CascadeConvShapeLocation::ApplyAxisRestrictionFold(UCascadeConvEmitterContext* Emitter, UCascadeConvScriptContext* ShapeScript, const UParticleModuleRequired* Required, bool PX, bool NX, bool PY, bool NY, bool PZ, bool NZ)
+UCascadeConvScriptInput* CascadeConvShapeLocation::ApplyAxisRestrictionFold(UCascadeConvEmitterContext* Emitter, UCascadeConvScriptContext* ShapeScript, const UParticleModuleRequired* Required, bool bHasOffset, bool bForVelocity, bool PX, bool NX, bool PY, bool NY, bool PZ, bool NZ)
 {
 	using namespace CascadeConv;
+	using namespace CascadeShapeLocationSharedPrivate;
 
 	const FString ShapeVectorName = ShapeScript->MakeModuleOutputParameter(TEXT("Particles"), TEXT("ShapeVector"));
 	auto ShapeVector = [&ShapeVectorName]() { return CreateScriptInputLinkedParameter(ShapeVectorName, ECascadeConvScriptInputType::Vec3); };
@@ -135,15 +160,15 @@ void CascadeConvShapeLocation::ApplyAxisRestrictionFold(UCascadeConvEmitterConte
 
 	// SignPart keeps the components of fully-enabled axes; restricted axes contribute 0 here.
 	UCascadeConvScriptContext* SignPartScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyVector)));
-	SignPartScript->SetParameter(TEXT("A"), ShapeVector());
+	SignPartScript->SetParameter(TEXT("A"), MakeUnoffsetShapeVector(ShapeVectorName, bHasOffset));
 	SignPartScript->SetParameter(TEXT("B"), CreateScriptInputVector(SignMask));
 
 	// |component| for each one-sided axis (0 otherwise), via length((c,0,0)) since there is no componentwise abs DI.
-	auto AbsComponent = [&ShapeVector](const FVector& AxisUnit, bool bNeeded) -> UCascadeConvScriptInput*
+	auto AbsComponent = [&ShapeVectorName, bHasOffset](const FVector& AxisUnit, bool bNeeded) -> UCascadeConvScriptInput*
 	{
 		if (!bNeeded) { return CreateScriptInputFloat(0.0f); }
 		UCascadeConvScriptContext* AxisScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyVector)));
-		AxisScript->SetParameter(TEXT("A"), ShapeVector());
+		AxisScript->SetParameter(TEXT("A"), MakeUnoffsetShapeVector(ShapeVectorName, bHasOffset));
 		AxisScript->SetParameter(TEXT("B"), CreateScriptInputVector(AxisUnit));
 		UCascadeConvScriptContext* LengthScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_VectorLengthSafe)));
 		LengthScript->SetParameter(TEXT("Vector"), CreateScriptInputDynamic(AxisScript, ECascadeConvScriptInputType::Vec3));
@@ -164,13 +189,28 @@ void CascadeConvShapeLocation::ApplyAxisRestrictionFold(UCascadeConvEmitterConte
 	UCascadeConvScriptContext* FoldedScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_AddVector)));
 	FoldedScript->SetParameter(TEXT("A"), CreateScriptInputDynamic(SignPartScript, ECascadeConvScriptInputType::Vec3));
 	FoldedScript->SetParameter(TEXT("B"), CreateScriptInputDynamic(AbsPartScript, ECascadeConvScriptInputType::Vec3));
+	UCascadeConvScriptInput* FoldedInput = CreateScriptInputDynamic(FoldedScript, ECascadeConvScriptInputType::Vec3);
+	UCascadeConvScriptInput* VelocityVector = nullptr;
+	if (bForVelocity)
+	{
+		Emitter->SetParameterDirectly(GShapeLocationFoldedVector, FoldedInput, ECascadeConvScriptExecutionCategory::ParticleSpawn);
+		FoldedInput = CreateScriptInputLinkedParameter(GShapeLocationFoldedVector, ECascadeConvScriptInputType::Vec3);
+		VelocityVector = CreateScriptInputLinkedParameter(GShapeLocationFoldedVector, ECascadeConvScriptInputType::Vec3);
+	}
+	if (bHasOffset)
+	{
+		UCascadeConvScriptContext* AddOffsetScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_AddVector)));
+		AddOffsetScript->SetParameter(TEXT("A"), FoldedInput);
+		AddOffsetScript->SetParameter(TEXT("B"), CreateScriptInputLinkedParameter(GShapeLocationOffset, ECascadeConvScriptInputType::Vec3));
+		FoldedInput = CreateScriptInputDynamic(AddOffsetScript, ECascadeConvScriptInputType::Vec3);
+	}
 
 	UCascadeConvScriptInput* DeltaInput = nullptr;
 	if (Utils::HasEmitterRotation(Required))
 	{
 		// delta = LocalToSim(R * foldedVector - ShapeVector): fold in the emitter frame, then rotate the restricted vector.
 		UCascadeConvScriptContext* RotatedDeltaScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_SubtractVector)));
-		RotatedDeltaScript->SetParameter(TEXT("A"), Utils::RotateByEmitterRotation(CreateScriptInputDynamic(FoldedScript, ECascadeConvScriptInputType::Vec3), Required));
+		RotatedDeltaScript->SetParameter(TEXT("A"), Utils::RotateByEmitterRotation(FoldedInput, Required));
 		RotatedDeltaScript->SetParameter(TEXT("B"), ShapeVector());
 		DeltaInput = Utils::TransformLocalToSimulation(CreateScriptInputDynamic(RotatedDeltaScript, ECascadeConvScriptInputType::Vec3));
 	}
@@ -182,7 +222,7 @@ void CascadeConvShapeLocation::ApplyAxisRestrictionFold(UCascadeConvEmitterConte
 		NegShapeScript->SetParameter(TEXT("B"), CreateScriptInputVector(FVector(-1.0, -1.0, -1.0)));
 
 		UCascadeConvScriptContext* DeltaScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_AddVector)));
-		DeltaScript->SetParameter(TEXT("A"), CreateScriptInputDynamic(FoldedScript, ECascadeConvScriptInputType::Vec3));
+		DeltaScript->SetParameter(TEXT("A"), FoldedInput);
 		DeltaScript->SetParameter(TEXT("B"), CreateScriptInputDynamic(NegShapeScript, ECascadeConvScriptInputType::Vec3));
 		DeltaInput = CreateScriptInputDynamic(DeltaScript, ECascadeConvScriptInputType::Vec3);
 	}
@@ -192,4 +232,5 @@ void CascadeConvShapeLocation::ApplyAxisRestrictionFold(UCascadeConvEmitterConte
 	AddPosScript->SetParameter(TEXT("Position"), CreateScriptInputLinkedParameter(TEXT("Particles.Position"), ECascadeConvScriptInputType::Position));
 	AddPosScript->SetParameter(TEXT("Vector"), DeltaInput);
 	Emitter->SetParameterDirectly(TEXT("Particles.Position"), CreateScriptInputDynamic(AddPosScript, ECascadeConvScriptInputType::Position), ECascadeConvScriptExecutionCategory::ParticleSpawn);
+	return VelocityVector;
 }

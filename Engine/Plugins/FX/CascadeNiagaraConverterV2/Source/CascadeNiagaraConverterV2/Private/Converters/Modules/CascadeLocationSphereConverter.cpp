@@ -24,14 +24,15 @@ public:
 		UParticleModuleLocationPrimitiveSphere* Module = CastChecked<UParticleModuleLocationPrimitiveSphere>(Args.CascadeModule);
 		UCascadeConvEmitterContext* Emitter = Args.EmitterContext;
 
-		// Prepare the StartLocation offset BEFORE the shape module so its Set (when shared for velocity) is ordered ahead
-		// of the ShapeLocation module that reads it.
-		const CascadeConvShapeLocation::FShapeOffset Offset = CascadeConvShapeLocation::PrepareShapeOffset(Emitter, Module->StartLocation.Distribution, Module->Velocity);
-
-		UCascadeConvScriptContext* ShapeScript = CascadeConvShapeLocation::AddShapeLocationScript(Emitter);
-
 		const bool PX = Module->Positive_X, PY = Module->Positive_Y, PZ = Module->Positive_Z;
 		const bool NX = Module->Negative_X, NY = Module->Negative_Y, NZ = Module->Negative_Z;
+		const bool bRestricted = !(PX && PY && PZ && NX && NY && NZ);
+
+		// Prepare the StartLocation offset BEFORE the shape module so its Set (when shared) is ordered ahead of the
+		// ShapeLocation module that reads it. A restricted sphere may need the fold, which reads the offset.
+		const CascadeConvShapeLocation::FShapeOffset Offset = CascadeConvShapeLocation::PrepareShapeOffset(Emitter, Module->StartLocation.Distribution, Module->Velocity || bRestricted);
+
+		UCascadeConvScriptContext* ShapeScript = CascadeConvShapeLocation::AddShapeLocationScript(Emitter);
 
 		ShapeScript->SetParameter(TEXT("Shape Primitive"), CreateScriptInputEnum(CascadeConvPaths::Enum_ShapePrimitive, TEXT("Sphere")));
 		ShapeScript->SetParameter(TEXT("Sphere Radius"), CreateScriptInputForDistribution(Module->StartRadius.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge));
@@ -40,7 +41,8 @@ public:
 		ShapeScript->SetParameter(TEXT("Hemisphere Distribution"), CreateScriptInputVec2(FVector2D(1.0, 1.0)), true, true);
 
 		bool bFolded = false;
-		if (!(PX && PY && PZ && NX && NY && NZ))
+		UCascadeConvScriptInput* FoldedVelocityVector = nullptr;
+		if (bRestricted)
 		{
 			// Older module versions have no axis mask, fall back to folding the shape vector after the module
 			if (ShapeScript->HasInput(TEXT("Sphere Axis")))
@@ -49,7 +51,7 @@ public:
 			}
 			else
 			{
-				CascadeConvShapeLocation::ApplyAxisRestrictionFold(Emitter, ShapeScript, Args.RequiredModule, PX, NX, PY, NY, PZ, NZ);
+				FoldedVelocityVector = CascadeConvShapeLocation::ApplyAxisRestrictionFold(Emitter, ShapeScript, Args.RequiredModule, Offset.VelocityOffset != nullptr, Module->Velocity, PX, NX, PY, NY, PZ, NZ);
 				bFolded = true;
 				if (!Emitter->GetLocalSpace())
 				{
@@ -82,7 +84,7 @@ public:
 
 			// Radial velocity = FixShapeVector: (ShapeVector - Offset), removing the (shared) StartLocation offset baked
 			// into the shape vector. Transformed into simulation space below (VelocityScale applied first).
-			UCascadeConvScriptInput* VelocityInput = CascadeConvShapeLocation::BuildRadialVelocityVector(ShapeScript, Offset.VelocityOffset, Emitter->GetLocalSpace());
+			UCascadeConvScriptInput* VelocityInput = FoldedVelocityVector != nullptr ? FoldedVelocityVector : CascadeConvShapeLocation::BuildRadialVelocityVector(ShapeScript, Offset.VelocityOffset, Emitter->GetLocalSpace());
 
 			// Cascade scales the radial velocity by VelocityScale (default 1.0), so only skip the multiply when it is the
 			// identity 1.0 — a scale of 0.0 must still apply (it zeroes the velocity).
