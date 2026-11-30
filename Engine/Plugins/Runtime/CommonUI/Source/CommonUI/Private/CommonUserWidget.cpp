@@ -266,7 +266,8 @@ UWorld* UCommonUserWidget::GetWorld() const
 {
 	UWorld* World = Super::GetWorld();
 
-	if (!World && (GEditor && !GEditor->PlayWorld) && !GIsPlayInEditorWorld)
+	// The class default object keeps UUserWidget's null world, as compile-on-load can query it off the game thread.
+	if (!World && !HasAnyFlags(RF_ClassDefaultObject) && (GEditor && !GEditor->PlayWorld) && !GIsPlayInEditorWorld)
 	{
 		return GWorld;
 	}
