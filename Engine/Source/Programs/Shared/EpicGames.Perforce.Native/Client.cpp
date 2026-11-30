@@ -854,6 +854,17 @@ extern "C" NATIVE_API FClient* Client_CreateWithTrack(const FSettings* Settings,
 
 extern "C" NATIVE_API void Client_Command(FClient* Client, const char* Func, int ArgCount, const char** Args, const char* InputData, int InputLength, const char* promptResponse, bool InterceptIo)
 {
+	// Once the connection is dropped (a cancelled command drops it, and so can a network failure), Run() does nothing
+	// and reports nothing, which callers would read as an empty result. Report a failed command instead.
+	if (Client->ClientApi.Dropped())
+	{
+		Error Err;
+		Err.Set(E_FAILED, "The connection to the Perforce server was dropped. Open a new connection.");
+		Client->User.HandleError(&Err);
+		Client->User.Flush();
+		return;
+	}
+
 	if (Client->AppVersion != nullptr)
 	{
 		Client->ClientApi.SetVersion(Client->AppVersion);
@@ -882,6 +893,13 @@ extern "C" NATIVE_API void Client_SetVar(FClient* Client, const char* Name, cons
 extern "C" NATIVE_API void Client_CancelCommand(FClient* Client)
 {
 	Client->KeepAlive.Cancelled.store(true);
+}
+
+// Whether the connection to the server was dropped, so that every later command fails. A separate export, so binaries and
+// callers built before it was added keep working together.
+extern "C" NATIVE_API int Client_IsDropped(FClient* Client)
+{
+	return Client->ClientApi.Dropped();
 }
 
 extern "C" NATIVE_API void Client_Destroy(FClient* Client)
