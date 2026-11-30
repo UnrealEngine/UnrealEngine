@@ -373,9 +373,9 @@ FScopedTestContentFolder::FScopedTestContentFolder(FAutomationTestBase& InTest, 
 
 FScopedTestContentFolder::~FScopedTestContentFolder()
 {
+	const TArray<FString> Folders = ContentFolder::GetFoldersOnDisk(PackagePath);
 #if WITH_AUTOMATION_WORKER
 	// CheckPackageTablesUnder is defined with the gym readers test, which compiles only with the automation worker
-	const TArray<FString> Folders = ContentFolder::GetFoldersOnDisk(PackagePath);
 	for (const FString& Folder : Folders)
 	{
 		if (bCheckPackageTables && IFileManager::Get().DirectoryExists(*Folder))

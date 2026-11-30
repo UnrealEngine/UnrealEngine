@@ -720,7 +720,7 @@ static FString DescribeRead(const Read::FReadResult& InRead)
  * What a consumer gets for every entity of the map from the store's readers, as text keyed by entity path: each reader's status and
  * issues next to the reader's value. Plus the entities' issues.
  */
-struct FReadResult
+struct FMapReadResult
 {
 	TMap<FString, FString> Outputs;
 	TArray<FString> Issues;
@@ -729,7 +729,7 @@ struct FReadResult
 	int32 NumMeshes = 0;
 };
 
-static void ReadMap(const FString& InMapFilename, FName InMapPackage, FReadResult& Out)
+static void ReadMap(const FString& InMapFilename, FName InMapPackage, FMapReadResult& Out)
 {
 	UEntityClassMetaData* ClassMetaData = UEntityClassMetaData::Get();
 
@@ -876,7 +876,7 @@ bool FEntityMetaDataGymReadersTestBase::CheckReadWithoutLoading(const FGym& Gym)
 			LoadedBefore.Add(It->GetFName());
 		}
 
-		FReadResult WithoutLoading;
+		FMapReadResult WithoutLoading;
 		ReadMap(MapFilename, FName(MapPackage), WithoutLoading);
 
 		TArray<FName> AlreadyLoaded;
@@ -909,7 +909,7 @@ bool FEntityMetaDataGymReadersTestBase::CheckReadWithoutLoading(const FGym& Gym)
 		{
 			continue;
 		}
-		FReadResult Loaded;
+		FMapReadResult Loaded;
 		ReadMap(MapFilename, FName(MapPackage), Loaded);
 
 		TestEqual(FString::Printf(TEXT("'%s' same entities both ways"), MapPackage), WithoutLoading.NumEntities, Loaded.NumEntities);
