@@ -540,6 +540,8 @@ namespace verse {
 		// GET_MEMBER_NAME_CHECKED, so its name is checked at compile time; every field, VisibleInternal included, matches a property of the
 		// same name, which the mapping's record validation checks.
 		friend struct FMeshComponentRecordMappings;
+		// The entity metadata tests' record validation of this component, which names its private properties the same way.
+		friend struct FMeshComponentMetaDataTestAccess;
 
 		TVal<::FBoundedBox> CachedLocalBounds;
 

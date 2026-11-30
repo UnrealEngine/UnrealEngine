@@ -691,7 +691,7 @@ struct FEntityMetaDataRecordDecoded
 	 * package of the class is not part of the name. Two classes of the same short name in different packages therefore get the same name.
 	 * Example: P_Truck has siren_component_0, of the class siren_component of a Verse package PackageA. Truck_1 deletes it in the editor
 	 * and adds the class siren_component of another Verse package PackageB: the new component is named siren_component_0 too, so Truck_1's
-	 * ComponentsReplacingInherited is { siren_component_0 } (measured: Probe.ComponentClassConflict). Two mesh assets of the same folder path
+	 * ComponentsReplacingInherited is { siren_component_0 } (measured: Parity.ComponentClassConflict). Two mesh assets of the same folder path
 	 * in two plugins give two mesh classes of the same short name in the same way. Code naming a component itself produces it with any two
 	 * classes. Empty almost always.
 	 */

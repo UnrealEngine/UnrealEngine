@@ -36,7 +36,7 @@
  * |                     | KEB_InheritedTemplateEntityDelaysExternalOverrides, KEB_SameNameSubObjectsShareOneObject,
  * |                     | KEB_InstanceSubObjectKeepsSavedClass, KEB_ComponentRemovalLostOnCompileOnLoad.
  * +---------------------+----------------------------------------------------------------------------------------------------------------------------
- * | Limitation          | KEB_MeshAssetChangeNeedsClassRegeneration, KEB_OverrideMapKeyTextBecomesOneName.
+ * | Limitation          | KEB_MeshAssetChangeNeedsClassRegeneration, KEB_OverrideMapKeyTextBecomesOneName, KEB_WrapperPathFromCodeNotKept.
  * +---------------------+----------------------------------------------------------------------------------------------------------------------------
  * | Removed             | KEB_LevelInstanceExternalChildrenNotLoaded, KEB_LevelRootTransientReplicationComponent.
  * +---------------------+----------------------------------------------------------------------------------------------------------------------------
@@ -107,7 +107,7 @@
  * |                 | outside the editor. The name is the class's short name: two classes of the same short name in different packages (a Verse
  * |                 | class of each of two Verse packages, or the mesh classes of two mesh assets of the same folder path in two plugins) give the
  * |                 | same name, so two components of different classes share a name on two levels (RecordLoadingRules::EComponentClassConflict;
- * |                 | measured: Probe.ComponentClassConflict).
+ * |                 | measured: Parity.ComponentClassConflict).
  * +-----------------+--------------------------------------------------------------------------------------------------------------------------------
  * | Example         | None.
  * +-----------------+--------------------------------------------------------------------------------------------------------------------------------
@@ -121,7 +121,7 @@
  * +-----------------+--------------------------------------------------------------------------------------------------------------------------------
  * | Canary          | KnownEngineBehavior.ComponentNamesAreClassAndIndex.
  * +-----------------+--------------------------------------------------------------------------------------------------------------------------------
- * | Parity tests    | As KEB_ArchetypeByClassAndName.
+ * | Parity tests    | As KEB_ArchetypeByClassAndName; Parity.ComponentClassConflict (components of two classes of the same short name).
  * +-----------------+--------------------------------------------------------------------------------------------------------------------------------
  * | If this changes | Components get unique names too: no metadata change. ComponentReplacement's same-class case then loads the re-added component
  * |                 | with its class defaults rather than the prefab's values, and SameNameComponentMerges needs forced names, as
@@ -204,7 +204,7 @@
  * +-----------------+--------------------------------------------------------------------------------------------------------------------------------
  * | Canary          | The "live mesh class" checks of InstanceAddWinsOverPrefabAdd; ManualOnly.EntityMetaData.Probe.ComponentDedup (three steps in
  * |                 | one session, reset between them): Step2 and Step3 assert the instance's leaf keeps only its own mesh after the prefab compile
- * |                 | and after a fresh load (CheckInstanceAddWins, EntityComponentDedupProbeTest.cpp).
+ * |                 | and after a fresh load (CheckInstanceAddWins, EntityMetaDataEngineBugProbesTest.cpp).
  * +-----------------+--------------------------------------------------------------------------------------------------------------------------------
  * | Parity tests    | StructureRecord.InstanceAddWinsOverPrefabAdd; Parity.ComponentStructure (five steps, a session reset between them): I_Keep
  * |                 | (inherited duplicates, the later kept), I_Del and P2 (the survivor removed by an instance and by a derived prefab level: the
@@ -446,7 +446,7 @@
  * +-----------------+--------------------------------------------------------------------------------------------------------------------------------
  * | Canary          | KnownEngineBehavior.RenamedOrRetypedPropertyConvertedOnLoad (saves one test struct and loads the bytes as a struct of the same
  * |                 | field names and other types, through the same function a package load uses); for the slot rename, Probe.SlotRename (Author,
- * |                 | Place, Check in one session in VersePrototypes, reset between them; see EntityMetaDataSlotRenameProbeTest.cpp), whose Check
+ * |                 | Place, Check in one session in VersePrototypes, reset between them; see EntityMetaDataEngineBehaviorProbesTest.cpp), whose Check
  * |                 | step fails when the renamed slot keeps the material saved under its old name.
  * +-----------------+--------------------------------------------------------------------------------------------------------------------------------
  * | Parity tests    | KnownEngineBehavior.RenamedOrRetypedPropertyConvertedOnLoadParity (the cases above through the generated structs, against the
@@ -575,7 +575,7 @@
  * | Repro           | (probe case V without its fix-up): see KEB_RemovalPlaceholderCountsOnlyWhenExternal; after the undo the instance reports owned
  * |                 | entities external 1, dynamic imports 0, and Save All fails on the map.
  * +-----------------+--------------------------------------------------------------------------------------------------------------------------------
- * | Canary          | MakeInternalAfterUndo in EntityMetaDataEngineBugProbeTest.cpp (Probe.EngineBugs cases V and U, and
+ * | Canary          | MakeInternalAfterUndo in EntityMetaDataEngineBugProbesTest.cpp (Probe.EngineBugs cases V and U, and
  * |                 | StructureRecord.StalePlaceholderInSession; both are manual tests, ManualOnly.EntityMetaData).
  * +-----------------+--------------------------------------------------------------------------------------------------------------------------------
  * | Parity tests    | None (nothing is saved in the inconsistent state).
@@ -702,7 +702,7 @@
  * | Canary          | Parity.VerseClassDeleted's loading checks (both entities load, without the deleted classes' components and children; in mode
  * |                 | deleted-ido, with them, of placeholder classes).
  * +-----------------+--------------------------------------------------------------------------------------------------------------------------------
- * | Parity tests    | Parity.VerseClassDeleted, Parity.PinnedVerseClassDeleted (modes deleted, deleted-ido); StaleRecord.TypesAndProperties (a
+ * | Parity tests    | Parity.VerseClassDeleted (with its pinned check, modes deleted, deleted-ido); StaleRecord.TypesAndProperties (a
  * |                 | class redirected to a missing one).
  * +-----------------+--------------------------------------------------------------------------------------------------------------------------------
  * | If this changes | The entity rejected, or the component kept without placeholders: follow it in ComposeEntityRecordLevel. Placeholders no
@@ -789,8 +789,8 @@
  * | Canary          | Probe.InheritedNestedRemoval's pinned loading results for AN, CN and EN, and its check that loading's discovery still finds the
  * |                 | placeholder naming the kept child's archetype.
  * +-----------------+--------------------------------------------------------------------------------------------------------------------------------
- * | Parity tests    | Parity.InheritedNestedRemoval (single session: each saved tag equals the computed path, and the children read from the prefab's
- * |                 | metadata equal loading's); Probe.InheritedNestedRemoval (metadata against loading in a fresh session, prefab and instances).
+ * | Parity tests    | Probe.InheritedNestedRemoval: its Author step (single session: each saved tag equals the computed path, and the children read
+ * |                 | from the prefab's metadata equal loading's), then metadata against loading in a fresh session, prefab and instances.
  * +-----------------+--------------------------------------------------------------------------------------------------------------------------------
  * | If this changes | Loading applies the placeholder: delete the rule (TreeLoadingRules::IsRemovalPlaceholderAppliedByLoading); the computed path
  * |                 | already names the child loading then removes.
@@ -869,7 +869,7 @@
  * +-----------------+--------------------------------------------------------------------------------------------------------------------------------
  * | Canary          | Parity.NestedSubObjects "Loading (pinned)".
  * +-----------------+--------------------------------------------------------------------------------------------------------------------------------
- * | Parity tests    | Parity.NestedSubObjects, Parity.NestedSubObjectsNameChain.
+ * | Parity tests    | Parity.NestedSubObjects, Parity.NestedSubObjectsPairedByName.
  * +-----------------+--------------------------------------------------------------------------------------------------------------------------------
  * | If this changes | Paired by index or by field: key elements and fields as loading does.
  * +-----------------+--------------------------------------------------------------------------------------------------------------------------------
@@ -1448,5 +1448,36 @@
  * +-----------------+--------------------------------------------------------------------------------------------------------------------------------
  * | If this changes | The default mode makes a name of the key text: long paths fail to save inside the engine; the key would have to be saved in a
  * |                 | form whose export text stays short (an index or a hash), with its own text kept beside it.
+ * +-----------------+--------------------------------------------------------------------------------------------------------------------------------
+ */
+
+/*
+ * +--------------------------------------------------------------------------------------------------------------------------------------------------
+ * | [KEB_WrapperPathFromCodeNotKept]
+ * | A Verse asset wrapper's asset path assigned from code is not kept by loading, even on a component created at its level.
+ * +-----------------+--------------------------------------------------------------------------------------------------------------------------------
+ * | Kind            | Limitation.
+ * +-----------------+--------------------------------------------------------------------------------------------------------------------------------
+ * | Raised          | None.
+ * +-----------------+--------------------------------------------------------------------------------------------------------------------------------
+ * | Behavior        | A mesh component added at an entity's level is saved whole. The test writes an asset path into the asset path property of
+ * |                 | the component's Tan wrapper from code (AssetForEditor, without an override record, as a script or tool writing the property
+ * |                 | would) and saves the map: after a reload Tan holds the slot's default path, the same as an untouched wrapper of an added mesh.
+ * +-----------------+--------------------------------------------------------------------------------------------------------------------------------
+ * | Example         | GVL_AddedMeshSetPath, compared with GVL_AddedMesh, whose wrapper is untouched.
+ * +-----------------+--------------------------------------------------------------------------------------------------------------------------------
+ * | Engine          | Not traced; measured only. Saves under overridable serialization carry only the overridden properties of a wrapper
+ * |                 | (UVerseAssetPtr::AssetForEditor), and the write records no override.
+ * +-----------------+--------------------------------------------------------------------------------------------------------------------------------
+ * | Metadata        | Nothing specific: the record does not hold the path either, and resolves the slot's default, as loading does.
+ * +-----------------+--------------------------------------------------------------------------------------------------------------------------------
+ * | Repro           | GVL_AddedMeshSetPath in Parity.GeneratedValuesAgainstLoading.
+ * +-----------------+--------------------------------------------------------------------------------------------------------------------------------
+ * | Canary          | Parity.GeneratedValuesAgainstLoading "Loading: a wrapper of a component created at its level does not keep a path given
+ * |                 | from code" and "... holds the slot's default, as an untouched one does".
+ * +-----------------+--------------------------------------------------------------------------------------------------------------------------------
+ * | Parity tests    | Parity.GeneratedValuesAgainstLoading ("the resolved asset path is the one loading gives").
+ * +-----------------+--------------------------------------------------------------------------------------------------------------------------------
+ * | If this changes | Loading keeps the path: the record must keep it too (capture it although no override is recorded) and resolve it.
  * +-----------------+--------------------------------------------------------------------------------------------------------------------------------
  */

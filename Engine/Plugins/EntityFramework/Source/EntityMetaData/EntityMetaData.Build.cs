@@ -34,8 +34,9 @@ namespace UnrealBuildTool.Rules
 				});
 
 			// The entity metadata tests (Private/Tests, compiled with the automation tests): the content they build and edit (levels,
-			// prefabs, Verse types and materials), the Verse rebuilds of the tests that change Verse code, and the source control provider
-			// set to None while a test saves its temporary content (and Projects, above). None of these modules depends on EntityMetaData.
+			// prefabs, Verse types and materials), the Verse rebuilds of the tests that change Verse code, the source control provider set
+			// to None while a test saves its temporary content, and the uncontrolled changelist its deleted files are removed from (and
+			// Projects, above). None of these modules depends on EntityMetaData.
 			if (Target.WithAutomationTests)
 			{
 				PrivateDependencyModuleNames.AddRange(
@@ -48,6 +49,7 @@ namespace UnrealBuildTool.Rules
 						"Solaris", // ISolarisModule: the Verse package list, gathered again after a test changes a setting Solaris reads when gathering it
 						"SolarisLoadCompiler", // Verse rebuilds
 						"SourceControl",
+						"UncontrolledChangelists", // the test content folders' files removed from the default uncontrolled changelist when the folders are deleted
 						"VerseAssets",
 						"VerseAssetsEditor", // UE::VerseAssetsEditor: material slot and parameter edits as the details panel makes them
 						"VerseColors",

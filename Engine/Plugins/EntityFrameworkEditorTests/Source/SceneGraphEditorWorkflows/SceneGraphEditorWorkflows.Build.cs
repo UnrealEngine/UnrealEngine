@@ -42,6 +42,9 @@ namespace UnrealBuildTool.Rules
 					"LevelEditor",
 					"MassCore",
 					"MassEntity",
+					// FMassVisualizationMeshFragment, and FMassCustomPrimitiveDataFragment checked absent
+					// (EntityMetaData/MeshPackageStructuredMetadataTest.cpp)
+					"MassEngine",
 					"PackedMesh",
 					"PackedMeshEditor",
 					"PlacementMode",

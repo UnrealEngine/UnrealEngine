@@ -12,6 +12,8 @@
 #include "Containers/Set.h"
 #include "Entity.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "UObject/Package.h"
 #if WITH_EDITOR
 #include "Editor.h"
@@ -76,7 +78,20 @@ TArray<FString> Tests::Hooks::GetDirtyEditorMapPackages()
 
 bool Tests::Hooks::CanReplaceEditorMap(FAutomationTestBase& InTest)
 {
+	// Not FApp::IsUnattended, which is also true while any automation test runs (GIsAutomationTesting), in a user's editor too
+	static const bool bStartedUnattended = FParse::Param(FCommandLine::Get(), TEXT("unattended"));
+	return CanReplaceEditorMap(InTest, bStartedUnattended);
+}
+
+bool Tests::Hooks::CanReplaceEditorMap(FAutomationTestBase& InTest, bool bInUnattended)
+{
 	const TArray<FString> DirtyPackages = GetDirtyEditorMapPackages();
+	if (!DirtyPackages.IsEmpty() && bInUnattended)
+	{
+		// No user's work to keep: build machines run the tests unattended (Gauntlet passes -unattended)
+		InTest.AddInfo(FString::Printf(TEXT("The editor's map has unsaved changes (%s), discarded: the editor runs unattended."), *FString::Join(DirtyPackages, TEXT(", "))));
+		return true;
+	}
 	if (!DirtyPackages.IsEmpty())
 	{
 		InTest.AddError(FString::Printf(TEXT("The editor's map has unsaved changes (%s): save or discard them first. This test replaces the map without saving it."), *FString::Join(DirtyPackages, TEXT(", "))));

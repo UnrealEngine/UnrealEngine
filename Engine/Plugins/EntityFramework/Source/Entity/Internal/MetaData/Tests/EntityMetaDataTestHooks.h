@@ -52,12 +52,17 @@ ENTITY_API TArray<FString> GetDirtyEditorMapPackages();
 
 /**
  * Whether a test may replace the editor's map (a new blank map, another map loaded): false, with an error on InTest naming the packages,
- * when a map package has unsaved changes (GetDirtyEditorMapPackages) that replacing the map would discard.
+ * when a map package has unsaved changes (GetDirtyEditorMapPackages) that replacing the map would discard. True with an info naming the
+ * packages when the editor was started with -unattended (no user is there whose work could be lost). FApp::IsUnattended does not tell: it is
+ * also true while any automation test runs (GIsAutomationTesting), in a user's editor too.
  *
  * Why: a test run by hand in a user's editor must not lose the user's work. Every test that replaces the map calls it first, before anything
  * that replaces the map when the test ends (FScopedTestContentFolder, ON_SCOPE_EXIT), and returns when it is false.
  */
 ENTITY_API bool CanReplaceEditorMap(FAutomationTestBase& InTest);
+
+/** CanReplaceEditorMap with bInUnattended standing for -unattended on the command line: the test of the guard checks both answers in any editor. */
+ENTITY_API bool CanReplaceEditorMap(FAutomationTestBase& InTest, bool bInUnattended);
 
 /**
  * The FormatVersion BuildEntityRecord writes. INDEX_NONE: FEntityMetaDataSavedRecord::CurrentFormatVersion.

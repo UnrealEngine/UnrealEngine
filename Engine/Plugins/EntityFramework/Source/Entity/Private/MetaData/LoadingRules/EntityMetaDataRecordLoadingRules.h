@@ -138,7 +138,7 @@ bool IsReferenceInstancedFromArchetype(const UObject& InOwner, const FObjectProp
  * Example: Truck_1 saved Grain = 7 for the DirtTexture_0 directly under Body ([DirtTexture_0]); P_Truck has since put in Tan.Dirt a new
  * DirtTexture_0 created inside TanWrapper_0, so Truck_1's field resolves to [TanWrapper_0, DirtTexture_0]: same name, another object, false.
  *
- * Pinned by: Parity.NestedSubObjects (NSO_C_D2, NSO_N_Single with a property redirect), Parity.NestedSubObjectsNameChain (NC_Replace_Edit),
+ * Pinned by: Parity.NestedSubObjects (NSO_C_D2, NSO_N_Single with a property redirect), Parity.NestedSubObjectsPairedByName (NC_Replace_Edit),
  * Parity.SubObjectClassRename.NoClassRedirect.
  */
 bool KeepsValuesSavedFor(const TArray<FName>& InSavedForNameChain, const FSoftClassPath& InExportClass, const TArray<FName>& InResolvedNameChain);
@@ -259,7 +259,7 @@ bool IsOneObjectOnLoad(FName InHeldName, const UClass& InHeldClass, FName InOthe
  * record's inherited components are the ones the prefab's file gives (IsSaved on the template components, BuildEntityRecord), which a
  * reader composes against.
  * @todo_sg_metadata link the engine issue for the component a derived prefab deleted staying outered to its default object
- * Pinned by: KnownEngineBehavior.ArchetypeByClassAndName, Parity.ComponentStructure, Parity.SaveableTemplate.FindArchetype.
+ * Pinned by: KnownEngineBehavior.ArchetypeByClassAndName, Parity.ComponentStructure, Parity.SaveableTemplate (FindArchetype).
  */
 const verse::component* FindArchetypeComponent(const verse::entity& InArchetype, const verse::component& InComponent);
 
@@ -368,7 +368,7 @@ enum class EComponentClassConflict : uint8
  * two plugins): it names a new component after its class's short name and the first free index, without the package. Code naming a component
  * itself does it with any two classes.
  * Pinned by: KnownEngineBehavior.ArchetypeByClassAndName, Parity.ComponentStructure, Parity.Combinations
- * (ComponentAddNameTakenLater, ComponentReplaceSameName, LateReclassMesh), Probe.ComponentClassConflict (the editor's names, and loading, for
+ * (ComponentAddNameTakenLater, ComponentReplaceSameName, LateReclassMesh), Parity.ComponentClassConflict (the editor's names, and loading, for
  * Rename, ReplaceInPlace, LeaveOut and ReadAsInheritedClass).
  */
 EComponentClassConflict DecideComponentClassConflict(const FEntityMetaDataComposedComponent* InInheritedComponent, const UClass& InClass, EOverriddenPropertyOperation InOperation, bool bInListedAsReplacingInherited, bool bInPrefabLevel);
@@ -544,7 +544,7 @@ bool FindExportRenameOnLoad(const FTopLevelAssetPath& InClassPath, FName InObjec
  * array's element class otherwise (IsElementDefaultConstructedOnLoad).
  * Pinned by: PackageTables, Parity.GeneratedValuesAgainstLoading (GVL_TransientSlot, GVL_TransientInherited, GVL_TransientUnderNew,
  * GVL_AddedMeshTransientSlot, level root), Generated.Values.UnsavedSubObjectInSavedField, Parity.ArrayElementStandIn, Format.SaveExports,
- * Parity.SaveableTemplate.ForcedTransient, Parity.SaveableTemplate.DirtyPrefab.
+ * Parity.SaveableTemplate (ForcedTransient, DirtyPrefab).
  */
 bool IsSaved(const FPackageStructuredMetadataContext& InSaveContext, const UObject& InObject);
 

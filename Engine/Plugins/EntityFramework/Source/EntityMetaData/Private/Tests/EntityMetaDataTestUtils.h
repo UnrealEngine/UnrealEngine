@@ -6,6 +6,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
+#include "Assets/AssetTypes.h"
 #include "Assets/VerseMaterialReflection.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -14,6 +15,7 @@
 #include "Entity.h"
 #include "EntityClassMetaData.h"
 #include "EntityMetaDataEnabledForTests.h"
+#include "Tests/EntityMetaDataTestContentFolder.h"
 #include "EntityMetaDataPackageScan.h"
 #include "EntityMetaDataPackageWatcher.h"
 #include "MetaData/Tests/EntityMetaDataTestHooks.h"
@@ -46,6 +48,7 @@
 #include "String/Find.h"
 #include "Subsystems/SubsystemCollection.h"
 #include "Tests/EnsureScope.h"
+#include "UncontrolledChangelistsModule.h"
 #include "UObject/OverridableManager.h"
 #include "UObject/Package.h"
 #include "UObject/PackageOffsetTableBuilder.h"
@@ -60,7 +63,7 @@
  *
  * - Automatic tier: UE_ENTITY_METADATA_AUTOMATIC_TESTS ".<Area>.<Test>" with UE_ENTITY_METADATA_AUTOMATIC_TEST_FLAGS (EngineFilter).
  *   The automated test runs select tests by a part of their name ("SceneGraph.EditorWorkflows." among others) and run them with the
- *   standard filters, so every test of this tier runs in them. The tier is kept to about one or two minutes in all.
+ *   standard filters, so every test of this tier runs in them. The tier is kept to about a minute when its tests run alone in one editor.
  * - Manual tier: UE_ENTITY_METADATA_MANUAL_TESTS ".<Area>.<Test>" with UE_ENTITY_METADATA_MANUAL_TEST_FLAGS (StressFilter).
  *   Manual only, because nothing slow may run in an automated process: these tests take from several seconds to minutes each (the
  *   combination matrix, Verse rebuilds, content built at test start). No automated run selects them: the root contains no part of a
@@ -69,7 +72,10 @@
  *   "Automation SetFilter Stress; RunTests ManualOnly.EntityMetaData".
  *
  * Moving a test to the automatic tier: switch its root and its flags to the automatic ones. Only for a test that takes a few seconds
- * at most, and that needs no content outside its own folder (FScopedTestContentFolder).
+ * at most, and that needs no content outside its own folder (FScopedTestContentFolder) other than the submitted test assets
+ * (/VerseContent/EntityMetaDataTests, Content::Assets). The one longer test of the tier is Gym.ReadersMatchLoading (about 21 s with
+ * the tier run alone in one editor: about 9 s building the gym, 10 s of checks, 2 s removing its folder): every check that reads the gym
+ * without changing it, on one gym.
  */
 #define UE_ENTITY_METADATA_AUTOMATIC_TESTS "SceneGraph.EditorWorkflows.EntityMetaData"
 #define UE_ENTITY_METADATA_AUTOMATIC_TEST_FLAGS (EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -184,18 +190,39 @@ inline bool IsComponentTestSuiteEnabled()
 }
 
 /**
- * For a test whose content (a class, an asset) comes from the plugin InPlugin: whether that plugin is enabled in this project. When it is not,
- * the test has nothing to check: an info says that InNotChecked is not checked. When it is, the test asserts its content is there (a missing
- * class or asset is an error, not a skip).
+ * The plugin that holds the tests' own submitted content: the test assets and Verse types in its content folder EntityMetaDataTests
+ * (TestContentMarkerFile, next to them, tells a project whose plugin has that content from one whose plugin has not).
+ */
+inline constexpr const TCHAR* TestContentPlugin = TEXT("VerseContent");
+inline constexpr const TCHAR* TestContentMarkerFile = TEXT("EntityMetaDataTests/entity_metadata_nested_types.verse");
+
+/** Whether TestContentPlugin is enabled in this project and holds the tests' own content (TestContentMarkerFile). Adds nothing to a test. */
+inline bool HasTestContent()
+{
+	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindEnabledPlugin(TestContentPlugin);
+	return Plugin.IsValid() && FPaths::FileExists(Plugin->GetContentDir() / TestContentMarkerFile);
+}
+
+/**
+ * For a test whose content (a class, an asset) comes from the plugin InPlugin: whether that plugin is enabled in this project, and for
+ * TestContentPlugin, whether it holds the tests' own content (TestContentMarkerFile in its content folder). When not, the test has nothing
+ * to check: an info says that InNotChecked is not checked. When it is, the test asserts its content is there (a missing class or asset is an
+ * error, not a skip).
  */
 inline bool IsTestPluginEnabled(FAutomationTestBase& InTest, const TCHAR* InPlugin, const TCHAR* InNotChecked)
 {
-	if (IPluginManager::Get().FindEnabledPlugin(InPlugin).IsValid())
+	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindEnabledPlugin(InPlugin);
+	if (!Plugin.IsValid())
 	{
-		return true;
+		InTest.AddInfo(FString::Printf(TEXT("The %s plugin is not enabled in this project: %s not checked."), InPlugin, InNotChecked));
+		return false;
 	}
-	InTest.AddInfo(FString::Printf(TEXT("The %s plugin is not enabled in this project: %s not checked."), InPlugin, InNotChecked));
-	return false;
+	if (FCString::Stricmp(InPlugin, TestContentPlugin) == 0 && !FPaths::FileExists(Plugin->GetContentDir() / TestContentMarkerFile))
+	{
+		InTest.AddInfo(FString::Printf(TEXT("The %s plugin holds no entity metadata test content (%s) in this project: %s not checked."), InPlugin, TestContentMarkerFile, InNotChecked));
+		return false;
+	}
+	return true;
 }
 
 /**
@@ -333,7 +360,24 @@ inline void NotifyPendingPackageChanges()
 }
 
 /**
- * Saves a prefab the way the metadata tests do: compiles it (unless bInCompile is false), saves its package through the editor
+ * False, with a warning on InTest that it did not run, when the uncontrolled changelists are off (SourceControlPreferences
+ * bEnableUncontrolledChangelists, on by default). The editor's save counts every package it saves in /Temp as saved without a checkout,
+ * and, with the uncontrolled changelists off, lists such packages in a modal dialog at the end of the save (FScopedSaveOutput), which an
+ * unattended run waits on forever. A map never saved whose entities save their owned entities in packages of their own has those packages
+ * in /Temp until the map is saved, so a test that saves them through the editor calls this first.
+ */
+inline bool RequireUncontrolledChangelists(FAutomationTestBase& InTest)
+{
+	if (FUncontrolledChangelistsModule::Get().IsEnabled())
+	{
+		return true;
+	}
+	InTest.AddWarning(TEXT("Not run: the uncontrolled changelists are off (SourceControlPreferences bEnableUncontrolledChangelists), so saving the test's /Temp packages through the editor would open a modal dialog."));
+	return false;
+}
+
+/**
+ * Saves a prefab the way the metadata tests do: compiles it first when bInCompile is true, saves its package through the editor
  * (UEditorLoadingAndSavingUtils::SavePackages), then saves every external package of the package's objects (UPackage::GetExternalPackages:
  * the template entities the prefab saves in packages of their own, and their removal placeholders), dirty or not, and notifies what the
  * metadata's package watchers still hold (NotifyPendingPackageChanges). False when a package could not be saved.
@@ -346,9 +390,10 @@ inline void NotifyPendingPackageChanges()
  * a pointer a test holds into either is not valid after it: what the test needs is found again after each save. The class metadata's package
  * watcher drops the prefab's cached classes when the save ends.
  *
- * bInCompile false: for a test that compiled the prefab itself and checks what that compile left before the save.
+ * The save's compile is the only one by default: a compile before it gives the same package and costs one more reinstancing of the class
+ * default object and every placed entity. bInCompile true compiles before the save too.
  */
-inline bool SavePrefab(UEntityPrefab& InOutPrefab, bool bInCompile = true)
+inline bool SavePrefab(UEntityPrefab& InOutPrefab, bool bInCompile = false)
 {
 	if (bInCompile)
 	{
@@ -377,6 +422,32 @@ inline void ExpectTemplateEntityImportErrors(FAutomationTestBase& InTest)
 {
 	InTest.AddExpectedMessagePlain(TEXT("Failed import for entity"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, /*Occurrences*/ -1);
 	InTest.AddExpectedMessagePlain(TEXT("Failed import for OverrideRemovePlaceholder"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, /*Occurrences*/ -1);
+}
+
+/**
+ * Registers on InTest the warnings a save logs when the file it replaces is briefly held by another process: a move of the save (seen:
+ * the package file moved out of the way to a temporary file) fails on a sharing violation, is retried, and then succeeds ("MoveFile was
+ * unable to move", then "MoveFile recovered during retry").
+ * Whether and how often this happens depends on the machine, not on the test, so any number of them is accepted.
+ */
+inline void ExpectSaveMoveFileRetries(FAutomationTestBase& InTest)
+{
+	InTest.AddExpectedMessagePlain(TEXT("MoveFile was unable to move"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, /*Occurrences*/ -1);
+	InTest.AddExpectedMessagePlain(TEXT("MoveFile recovered during retry"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, /*Occurrences*/ -1);
+}
+
+/**
+ * Registers on InTest the warnings building the gym logs (UE::EntityMetaData::Tests::Content::MakeGym). The gym saves its map with the
+ * instances before the prefabs they are placed from, then the prefabs one at a time: until a prefab is saved with its records, the
+ * store's compose after each save reports the instances of that prefab, and of the prefabs deriving from it, not usable
+ * (BaseUnavailable, with RecordMissing for an entity that has no record of its own). Thousands of them, whose number follows the gym's
+ * content and the order of its saves, so any number is accepted; a test that checks BaseUnavailable itself asserts the issue on the
+ * entities it reads. The gym saves hundreds of packages, so the retries of ExpectSaveMoveFileRetries are accepted too.
+ */
+inline void ExpectGymBuildWarnings(FAutomationTestBase& InTest)
+{
+	InTest.AddExpectedMessagePlain(TEXT("is not usable: BaseUnavailable"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, /*Occurrences*/ -1);
+	ExpectSaveMoveFileRetries(InTest);
 }
 
 /** The component of InEntity named InName, or null. */
@@ -499,174 +570,9 @@ inline bool SaveOwnedDirtyPackages(TConstArrayView<FString> InRoots, bool bInSav
 /**
  * Checks every package file below InFolderOnDisk as ManualOnly.EntityMetaData.PackageTables checks the test content: every reference an
  * entity metadata record holds is in its package's own tables. Each absence is an error added to InTest. Returns the number of records
- * checked. Defined with that test (EntityMetaDataPackageTablesTest.cpp).
+ * checked. Defined with that test (EntityMetaDataGymReadersTest.cpp).
  */
 int32 CheckPackageTablesUnder(FAutomationTestBase& InTest, const FString& InFolderOnDisk);
-
-/**
- * While alive: the source control provider set to None, so that the editor's save utilities neither check out nor mark for add what they
- * save; the provider restored on destruction. ISourceControlModule::SetProvider also writes the choice to the source control settings file
- * (FSourceControlModule::SetCurrentSourceControlProvider saves them) and the module has no call that switches without saving, so an editor
- * that ends inside the scope (a crash) starts next time with the provider None; every other exit restores it.
- *
- * Restoring the provider initializes it without connecting (FSourceControlModule::SetCurrentSourceControlProvider: a connection is
- * synchronous), so a provider that was connected is connected again in the background (Login, asynchronous), as the user would from the
- * revision control menu; otherwise the editor would show revision control disconnected after the test.
- */
-class FScopedSourceControlOff
-{
-public:
-	FScopedSourceControlOff()
-	{
-		ISourceControlModule& SourceControl = ISourceControlModule::Get();
-		if (SourceControl.IsEnabled())
-		{
-			ProviderToRestore = SourceControl.GetProvider().GetName();
-			bWasAvailable = SourceControl.GetProvider().IsAvailable();
-			SourceControl.SetProvider(FName(TEXT("None")));
-		}
-	}
-
-	~FScopedSourceControlOff()
-	{
-		if (!ProviderToRestore.IsNone())
-		{
-			ISourceControlModule& SourceControl = ISourceControlModule::Get();
-			SourceControl.SetProvider(ProviderToRestore);
-			if (bWasAvailable)
-			{
-				SourceControl.GetProvider().Login(FString(), EConcurrency::Asynchronous);
-			}
-		}
-	}
-
-	UE_NONCOPYABLE(FScopedSourceControlOff);
-
-private:
-	FName ProviderToRestore;
-	bool bWasAvailable = false;
-};
-
-/**
- * The temporary content of one test run, for the scope of this object (declared at the start of the test, so that it runs on every return):
- * - a folder of its own, /Game/EntityMetaDataTests/<TestName>/<RunId> (RunId: 8 hex digits of a new GUID, so two editors running the test
- *   at once on one project never share a folder, and no run sees what an earlier run left in its folder);
- * - the source control provider set to None for the scope (FScopedSourceControlOff);
- * - at the start, the run folders an earlier run of the test left behind (an editor that crashed or was ended) deleted when older than an
- *   hour (another editor may be running the test now);
- * - at the end: the run's package files checked as ManualOnly.EntityMetaData.PackageTables checks the test content
- *   (CheckPackageTablesUnder: what a test wrote is checked before it is deleted; bCheckPackageTables false for a test that damages its
- *   packages on purpose), a new blank map (nothing saved), every package below the folder unloaded (its external packages included,
- *   IsOwnedTestPackage) and its assets removed from the asset registry, the folder and its external packages' folders deleted on disk
- *   (only below the test's own parent folders), the class metadata told (NotifyPendingPackageChanges). A package that does not unload, or a
- *   folder that is not deleted, is an error added to the test: a leftover changes what a later test reads.
- * Within the scope the editor's save utilities never reach source control (the provider is None); prefabs are saved with
- * SavePrefab.
- */
-class FScopedTestContentFolder
-{
-public:
-	FScopedTestContentFolder(FAutomationTestBase& InTest, const TCHAR* InTestName, bool bInCheckPackageTables = true)
-		: Test(InTest)
-		, bCheckPackageTables(bInCheckPackageTables)
-	{
-		const FString RunId = FGuid::NewGuid().ToString(EGuidFormats::Digits).Left(8);
-		ParentPackagePath = FString(TEXT("/Game/EntityMetaDataTests")) / InTestName;
-		PackagePath = ParentPackagePath / RunId;
-		for (const FString& Parent : GetParentFolders())
-		{
-			TArray<FString> RunFolders;
-			IFileManager::Get().FindFiles(RunFolders, *(Parent / TEXT("*")), /*Files*/ false, /*Directories*/ true);
-			for (const FString& RunFolder : RunFolders)
-			{
-				const FString Path = Parent / RunFolder;
-				const FDateTime Written = IFileManager::Get().GetTimeStamp(*Path);
-				if (Written != FDateTime::MinValue() && FDateTime::UtcNow() - Written > FTimespan::FromHours(1.0))
-				{
-					IFileManager::Get().DeleteDirectory(*Path, /*RequireExists*/ false, /*Tree*/ true);
-				}
-			}
-		}
-	}
-
-	~FScopedTestContentFolder()
-	{
-		const FString RunFolderName = FPaths::GetCleanFilename(PackagePath);
-		for (const FString& Parent : GetParentFolders())
-		{
-			if (bCheckPackageTables && IFileManager::Get().DirectoryExists(*(Parent / RunFolderName)))
-			{
-				CheckPackageTablesUnder(Test, Parent / RunFolderName);
-			}
-		}
-		UEditorLoadingAndSavingUtils::NewBlankMap(/*bSaveExistingMap*/ false);
-		TArray<UPackage*> ToUnload;
-		for (TObjectIterator<UPackage> It; It; ++It)
-		{
-			if (IsOwnedTestPackage(**It, { PackagePath }))
-			{
-				It->SetDirtyFlag(false);
-				ToUnload.Add(*It);
-			}
-		}
-		// The asset registry forgets the run's assets, which are about to leave the disk
-		for (UPackage* Package : ToUnload)
-		{
-			ForEachObjectWithPackage(Package, [](UObject* Object)
-			{
-				if (Object->IsAsset())
-				{
-					FAssetRegistryModule::AssetDeleted(Object);
-				}
-				return true;
-			}, EGetObjectsFlags::None);
-		}
-		FText UnloadError;
-		if (!ToUnload.IsEmpty() && !UPackageTools::UnloadPackages(ToUnload, UnloadError, /*bUnloadDirtyPackages*/ true))
-		{
-			Test.AddError(FString::Printf(TEXT("The test's content under '%s' did not unload: %s"), *PackagePath, *UnloadError.ToString()));
-		}
-		for (const FString& Parent : GetParentFolders())
-		{
-			const FString Path = Parent / RunFolderName;
-			if (IFileManager::Get().DirectoryExists(*Path) && !IFileManager::Get().DeleteDirectory(*Path, /*RequireExists*/ false, /*Tree*/ true))
-			{
-				Test.AddError(FString::Printf(TEXT("The test's folder '%s' could not be deleted"), *Path));
-			}
-		}
-		NotifyPendingPackageChanges();
-	}
-
-	/** The run's folder, /Game/EntityMetaDataTests/<TestName>/<RunId>. */
-	const FString& GetPackagePath() const
-	{
-		return PackagePath;
-	}
-
-	/** The run's id, the last part of its folder: for names that must differ from one run to the next. */
-	FString GetRunId() const
-	{
-		return FPaths::GetCleanFilename(PackagePath);
-	}
-
-	UE_NONCOPYABLE(FScopedTestContentFolder);
-
-private:
-	/** The test's parent folders on disk: its own, and the external objects and actors folders of its packages. */
-	TArray<FString> GetParentFolders() const
-	{
-		const FString Relative = ParentPackagePath.RightChop(FString(TEXT("/Game/")).Len());
-		const FString ContentDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir());
-		return { ContentDir / Relative, ContentDir / FPackagePath::GetExternalObjectsFolderName() / Relative, ContentDir / FPackagePath::GetExternalActorsFolderName() / Relative };
-	}
-
-	FAutomationTestBase& Test;
-	bool bCheckPackageTables = true;
-	FString ParentPackagePath;
-	FString PackagePath;
-	// Destroyed after the destructor's body: the provider comes back once the run's content is gone
-	FScopedSourceControlOff SourceControlOff;
-};
 
 /**
  * The names of the console variables the tests set or read, one constant per name. Each variable is registered by the module that reads
@@ -890,6 +796,38 @@ inline void EditLikeDetailsPanel(const FProperty& InProperty, TFunctionRef<void(
 }
 
 /**
+ * The asset path property of a Verse asset wrapper (UE::EntityMetaData::Generated::GetAssetPathFieldName): the one path its package saves.
+ * The tests read and write it through the property rather than through the wrapper's members, as property importers and tools do.
+ */
+inline const FSoftObjectProperty* FindWrapperAssetPathProperty()
+{
+	return CastField<FSoftObjectProperty>(UVerseAssetPtr::StaticClass()->FindPropertyByName(UE::EntityMetaData::Generated::GetAssetPathFieldName()));
+}
+
+/** The asset path InWrapper holds in its asset path property (FindWrapperAssetPathProperty), without bringing the wrapper up to date; null when it holds none. */
+inline FSoftObjectPath GetWrapperAssetPath(const UVerseAssetPtr& InWrapper)
+{
+	const FSoftObjectProperty* Property = FindWrapperAssetPathProperty();
+	return Property != nullptr ? Property->GetPropertyValue_InContainer(&InWrapper).ToSoftObjectPath() : FSoftObjectPath();
+}
+
+/**
+ * Writes InPath in the asset path property of InOutWrapper (FindWrapperAssetPathProperty) and nothing else: no override is recorded, and
+ * nothing the wrapper derives from its path follows until the wrapper is next read. For a test that needs a path its package does not save;
+ * a test that assigns or clears a path as code does calls UVerseAssetPtr::SetAssetPath. False when the property is not found.
+ */
+inline bool WriteWrapperAssetPathProperty(const FSoftObjectPath& InPath, UVerseAssetPtr& InOutWrapper)
+{
+	const FSoftObjectProperty* Property = FindWrapperAssetPathProperty();
+	if (Property == nullptr)
+	{
+		return false;
+	}
+	Property->SetPropertyValue_InContainer(&InOutWrapper, FSoftObjectPtr(InPath));
+	return true;
+}
+
+/**
  * What a test that runs several steps in one editor session resets between two of them (ResetSessionForNextStep), so that the next step
  * starts as a new editor process would: with none of the test's packages or classes in memory, the asset registry up to date with the files
  * changed on disk, and the class metadata read again.
@@ -997,6 +935,98 @@ inline bool BuildVerseAsNewSession(FAutomationTestBase& InTest, const FString& I
 }
 
 /**
+ * The live class (not reinstanced away: no CLASS_NewerVersionExists) named "<Folder>-InName", the name Verse gives a class of a content
+ * subfolder of a plugin ("<Folder>" being that subfolder's path with '-' for '/'), or, with bInExactNameToo, named InName itself; null when
+ * there is none. Names are compared ignoring case, as FString compares them, and in place (FNameBuilder): no string is built per class. The
+ * class found is kept for each name and given again while it is alive, live and so named, so that every class is scanned only on the first
+ * call for a name and after that name's class was reinstanced or collected. Game thread only.
+ */
+inline UClass* FindLiveVerseClass(FStringView InName, bool bInExactNameToo = false)
+{
+	check(IsInGameThread());
+	auto IsLiveAndNamed = [InName, bInExactNameToo](const UClass& InClass)
+	{
+		if (InClass.HasAnyClassFlags(CLASS_NewerVersionExists))
+		{
+			return false;
+		}
+		const FNameBuilder Name(InClass.GetFName());
+		const FStringView View = Name.ToView();
+		if (bInExactNameToo && View.Equals(InName, ESearchCase::IgnoreCase))
+		{
+			return true;
+		}
+		return View.Len() > InName.Len() && View.EndsWith(InName, ESearchCase::IgnoreCase) && View[View.Len() - InName.Len() - 1] == TEXT('-');
+	};
+	// Keyed by the name and whether the exact name counts
+	static TMap<FString, TWeakObjectPtr<UClass>> FoundByName;
+	FString Key(bInExactNameToo ? TEXT("=") : TEXT("-"));
+	Key.Append(InName);
+	TWeakObjectPtr<UClass>& Found = FoundByName.FindOrAdd(MoveTemp(Key));
+	if (UClass* Class = Found.Get(); Class != nullptr && IsLiveAndNamed(*Class))
+	{
+		return Class;
+	}
+	Found.Reset();
+	for (TObjectIterator<UClass> It; It; ++It)
+	{
+		if (IsLiveAndNamed(**It))
+		{
+			Found = *It;
+			return *It;
+		}
+	}
+	return nullptr;
+}
+
+/**
+ * Deletes the asset package InPackageName, an asset a test made in a plugin with Verse asset reflection (outside its content folder, so that
+ * Verse generates a class for it), with its folder, then builds Verse (BuildVerseAsNewSession) so that the asset's generated class is
+ * dropped. The package is unloaded first, after a new blank map. Nothing is done when the package's file is not on disk. False, with an error
+ * added to InTest, when the package does not unload, its folder cannot be deleted or Verse does not build. A Verse build of another editor of
+ * the project at the same time may fail on the deleted asset: the tests that make such assets run one editor at a time.
+ */
+inline bool DeleteVerseReflectedTestAsset(FAutomationTestBase& InTest, const TCHAR* InPackageName)
+{
+	const FString Filename = FPackageName::LongPackageNameToFilename(InPackageName, FPackageName::GetAssetPackageExtension());
+	if (!IFileManager::Get().FileExists(*Filename))
+	{
+		return true;
+	}
+	if (UPackage* Package = FindPackage(nullptr, InPackageName))
+	{
+		UEditorLoadingAndSavingUtils::NewBlankMap(/*bSaveExistingMap*/ false);
+		Package->SetDirtyFlag(false);
+		ForEachObjectWithPackage(Package, [](UObject* Object)
+		{
+			if (Object->IsAsset())
+			{
+				FAssetRegistryModule::AssetDeleted(Object);
+			}
+			return true;
+		}, EGetObjectsFlags::None);
+		FText UnloadError;
+		if (!UPackageTools::UnloadPackages({ Package }, UnloadError, /*bUnloadDirtyPackages*/ true))
+		{
+			InTest.AddError(FString::Printf(TEXT("The test asset '%s' did not unload: %s"), InPackageName, *UnloadError.ToString()));
+			return false;
+		}
+		// UnloadPackages also succeeds for a package a reference keeps in memory
+		if (FindPackage(nullptr, InPackageName) != nullptr)
+		{
+			InTest.AddError(FString::Printf(TEXT("The test asset '%s' is still in memory after it was unloaded"), InPackageName));
+			return false;
+		}
+	}
+	if (!IFileManager::Get().DeleteDirectory(*FPaths::GetPath(Filename), /*RequireExists*/ false, /*Tree*/ true))
+	{
+		InTest.AddError(FString::Printf(TEXT("The folder of the test asset '%s' could not be deleted"), InPackageName));
+		return false;
+	}
+	return BuildVerseAsNewSession(InTest, Filename);
+}
+
+/**
  * InName, an object name built from Verse field names, with the mangling of each of those names removed: the name is split where each
  * mangled part starts ("__verse_0x", then the name's hash and an underscore) and every part goes through Verse::Names::UEPropToVerseName,
  * which removes the mangling only at the start of its argument. Example: the object name
@@ -1089,16 +1119,16 @@ inline void GetUnscannedLevelPackages(const UEntityWorldMetaData& InWorldMetaDat
 /**
  * First statement of the RunTest of every test that saves entity metadata content: the settings it needs for its duration
  * (UE::EntityMetaData::Tests::Utils::FScopedSavingTestSettings); the test fails at once when one of them is not in effect (a variable that
- * does not exist, or one set from the console), rather than going on with other settings. In a target without the package offset table no
- * record is saved, so there is nothing to check: the test says it is skipped and succeeds, and TestUtils.OffsetTableCompiledIn is the one
- * test that fails.
+ * does not exist, or one set from the console), rather than going on with other settings. In a target without the package offset table
+ * (WITH_OFFSET_TABLE, which CoreUObject defines to 1 unless the target sets it to 0) no record is saved, so there is nothing to check: the
+ * test says it is skipped and succeeds, and TestUtils.OffsetTableCompiledIn is the one test that fails.
  * UE_ENTITY_METADATA_SAVING_TEST_SETTINGS_WITH(bOneFilePerEntity, bVerseMaterialsWithoutRendering) is the same with those two settings
  * chosen by the test (FScopedSavingTestSettings).
  */
 #if WITH_OFFSET_TABLE
 #define UE_ENTITY_METADATA_SAVING_TEST_SETTINGS_WITH(bOneFilePerEntity, bVerseMaterialsWithoutRendering) const UE::EntityMetaData::Tests::Utils::FScopedSavingTestSettings EntityMetaDataSavingTestSettings(bOneFilePerEntity, bVerseMaterialsWithoutRendering); if (!EntityMetaDataSavingTestSettings.AreApplied(*this)) { return false; }
 #else
-#define UE_ENTITY_METADATA_SAVING_TEST_SETTINGS_WITH(bOneFilePerEntity, bVerseMaterialsWithoutRendering) { AddInfo(TEXT("The package offset table that locates the structured metadata is not compiled into this target (UE_WITH_NESS): skipped (TestUtils.OffsetTableCompiledIn fails)")); return true; }
+#define UE_ENTITY_METADATA_SAVING_TEST_SETTINGS_WITH(bOneFilePerEntity, bVerseMaterialsWithoutRendering) { AddInfo(TEXT("The package offset table that locates the structured metadata is not compiled into this target (WITH_OFFSET_TABLE is 0): skipped (TestUtils.OffsetTableCompiledIn fails)")); return true; }
 #endif
 #define UE_ENTITY_METADATA_SAVING_TEST_SETTINGS() UE_ENTITY_METADATA_SAVING_TEST_SETTINGS_WITH(true, true)
 

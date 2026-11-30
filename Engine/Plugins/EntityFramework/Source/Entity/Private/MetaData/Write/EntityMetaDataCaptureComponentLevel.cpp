@@ -453,7 +453,7 @@ static FSubObjectDecision DecideSubObject(const FSubObjectField& InSubObjectFiel
 		// as representable, the field read as empty. Loading reads the saved null, and for a CPF_NonNullable field the engine may then make a
 		// new object of the field's class (FObjectProperty::PostSerializeObjectItem), which the record does not hold
 		// @todo_sg_metadata mark bNotRepresentable here when the field is CPF_NonNullable and loading default-constructs it (a single-field
-		// twin of RecordLoadingRules::IsElementDefaultConstructedOnLoad), pinned by a probe in Probes/EntityMetaDataKnownEngineBehaviorsTest.cpp.
+		// twin of RecordLoadingRules::IsElementDefaultConstructedOnLoad), pinned by a new probe in Probes/EntityMetaDataEngineBehaviorProbesTest.cpp.
 		// Not reachable today: only code putting a transient subobject in a field whose archetype field is empty gets here; Verse slots hold a
 		// wrapper the package saves.
 		if (ArchetypeObject != nullptr)
