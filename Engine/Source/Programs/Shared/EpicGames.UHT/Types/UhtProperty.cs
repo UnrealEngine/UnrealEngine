@@ -133,6 +133,11 @@ namespace EpicGames.UHT.Types
 		/// This property is wrapped by UE_VERSE_FIELD
 		/// </summary>
 		IsWrappedInRestValue = 1 << 20,
+
+		/// <summary>
+		/// If set, then the property references a non-native verse type that needs to be resolved.
+		/// </summary>
+		NeedsVerseType = 1 << 21,
 	};
 
 	/// <summary>

@@ -1245,6 +1245,7 @@ namespace EpicGames.UHT.Utils
 
 			_engineVersion = new Lazy<EngineVersion>(() => LoadEngineVersion(), true);
 			_namespaces.TryAdd(GlobalNamespace.SourceName, GlobalNamespace);
+			VerseNamespace = GetNamespace("verse");
 
 			_sourceSymbolTable = new(GlobalNamespace);
 			_engineSymbolTable = new(Modules);
@@ -1808,6 +1809,11 @@ namespace EpicGames.UHT.Utils
 		/// Global namespace
 		/// </summary>
 		public UhtNamespace GlobalNamespace { get; } = new(null, "", "", true);
+
+		/// <summary>
+		/// The "verse" namespace
+		/// </summary>
+		public UhtNamespace VerseNamespace { get; init; }
 
 		/// <summary>
 		/// Given a collection of namespace names, convert them to a namespace

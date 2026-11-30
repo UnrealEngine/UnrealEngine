@@ -11,6 +11,7 @@ using EpicGames.UHT.Parsers;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Utils;
+using EpicGames.UHT.Verse.Types;
 
 namespace EpicGames.UHT.Types
 {
@@ -587,6 +588,9 @@ namespace EpicGames.UHT.Types
 		/// Empty list of type used when children are requested but no children have been added.
 		/// </summary>
 		private static readonly List<UhtType> s_emptyTypeList = [];
+		private string? _engineName = null;
+		private List<UhtType>? _children = null;
+		private readonly UhtHeaderFile? _headerFile = null;
 
 		/// <summary>
 		/// All UHT runs are associated with a given session.  The session holds all the global information for a run.
@@ -776,9 +780,10 @@ namespace EpicGames.UHT.Types
 		/// <returns></returns>
 		public override string ToString() { return SourceName; }
 
-		private string? _engineName = null;
-		private List<UhtType>? _children = null;
-		private readonly UhtHeaderFile? _headerFile = null;
+		/// <summary>
+		/// Associated verse type of the field.  If IsVerseField is true, then this value must be set after we resolve verse types
+		/// </summary>
+		public UhtVerseType? VerseType { get; set; } = null;
 
 		#region IUhtMessageSite Implementation
 		/// <inheritdoc/>

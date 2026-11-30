@@ -928,18 +928,18 @@ public abstract class UhtVerseType : UhtResolvable, IUhtMessageSite
 		}
 		string ueSourceName = binding.SourceName;
 
-		// Get the package containing the type
+		// Get the package containing the type.  A UE type is in the script package named by the binding, while a Verse type is
+		// in the VNI package of this module.  The module doesn't have a VNI package until it declares a Verse type, in which case
+		// the type isn't found and the expected code is reported below.
 		UhtPackage? package = binding.Type == UhtVerseBindingType.Script ? Session.FindScriptPackage(binding.PackageName) : Module.VersePackage;
-		if (package == null)
-		{
-			this.LogError($"Verse definition \"{Name}\" is imported from the UE type \"{binding.SourceName}\" (@import_as(\"{this.ImportAs}\")) but the package \"/Script/{binding.PackageName}\" isn't the package of a module processed by UHT");
-			return;
-		}
 
-		// Try to get the referenced type.
-		// package named by the binding.
-		UhtTokenList tokens = UhtTokenList.FromQualifiedName(this, ueSourceName);
-		UhtField? ueField = Session.SourceSymbolTable.FindType(null, package, FindOptions, tokens, null) as UhtField;
+		// Try to get the referenced type
+		UhtField? ueField = null;
+		if (package != null)
+		{
+			UhtTokenList tokens = UhtTokenList.FromQualifiedName(this, ueSourceName);
+			ueField = Session.SourceSymbolTable.FindType(null, package, FindOptions, tokens, null) as UhtField;
+		}
 
 		// Based on the binding type, we need to perform some validation and modification of the UE type
 		switch (binding.Type)
@@ -949,6 +949,12 @@ public abstract class UhtVerseType : UhtResolvable, IUhtMessageSite
 
 			case UhtVerseBindingType.Script:
 				{
+					if (package == null)
+					{
+						this.LogError($"Verse definition \"{Name}\" is imported from the UE type \"{binding.SourceName}\" (@import_as(\"{this.ImportAs}\")) but the package \"/Script/{binding.PackageName}\" isn't the package of a module processed by UHT");
+						return;
+					}
+
 					if (ueField == null)
 					{
 						this.LogError($"Verse definition \"{Name}\" is imported from the UE type \"{ueSourceName}\" (@import_as(\"{this.ImportAs}\")) that doesn't exist");
@@ -967,6 +973,10 @@ public abstract class UhtVerseType : UhtResolvable, IUhtMessageSite
 
 			case UhtVerseBindingType.Verse:
 				{
+					if (package == null)
+					{
+						throw new UhtIceException("Attempted to bind a verse type to a UE type, but the default VNI verse package hasn't been created");
+					}
 
 					// If we couldn't find a UE type for the verse types
 					if (ueField == null)

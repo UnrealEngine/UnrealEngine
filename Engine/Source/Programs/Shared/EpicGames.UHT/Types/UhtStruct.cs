@@ -465,6 +465,8 @@ namespace EpicGames.UHT.Types
 						UhtProperty? clonedProperty = verseData.Property!.CreateProperty(this, verseData.CppSourceName);
 						if (clonedProperty == null)
 						{
+							// The runtime requires a property for each data member, so the data can't be dropped
+							this.LogError($"The Verse {verseData.TypeKind.Name} '{verseData.Outer!.Name}' defines the member '{verseData.Name}' whose type ({verseData.Property}) can't be represented by a UE property, i.e. it references a type that isn't native");
 							continue;
 						}
 

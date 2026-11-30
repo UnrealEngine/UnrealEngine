@@ -40,11 +40,24 @@ public sealed class UhtVerseObjectProperty(UhtVerseType outerType, UhtObjectCppF
 			case UhtVersePropertyTextType.CppType:
 				if (CppForm == UhtObjectCppForm.TInterfaceInstance)
 				{
+					// Like VNI, a non-native interface is the forward declared verse::<name> (see UhtVerseClass.NonNativeInterfaceClass)
+					if (!Class.IsNative)
+					{
+						return destination.TryWrite($"TInterfaceInstance<verse::{Class.Name}>", out charsWritten);
+					}
 					return destination.TryWrite($"TInterfaceInstance<{Class.UEFieldFullyQualifiedVerseProxyName}>", out charsWritten);
 				}
 				if (IsNonNullable)
 				{
+					if (!Class.IsNative)
+					{
+						return destination.TryWrite($"TNonNullPtr<verse::{Class.Name}>", out charsWritten);
+					}
 					return destination.TryWrite($"TNonNullPtr<{Class.UEFieldFullyQualifiedSourceName}>", out charsWritten);
+				}
+				if (!Class.IsNative)
+				{
+					return destination.TryWrite($"verse::{Class.Name}", out charsWritten);
 				}
 				return destination.TryWrite($"{Class.UEFieldFullyQualifiedSourceName}*", out charsWritten);
 
@@ -72,7 +85,8 @@ public sealed class UhtVerseObjectProperty(UhtVerseType outerType, UhtObjectCppF
 	/// <inheritdoc/>
 	protected internal override UhtProperty? CreateProperty(UhtType outer, string sourceName, UhtTypeTokensRef typeTokens)
 	{
-		if (Class.UEFieldType is not UhtClass classObj)
+		UhtClass? classObj = Class.IsNative ? Class.UEFieldType as UhtClass : OuterType.Session.UObject;
+		if (classObj == null)
 		{
 			return null;
 		}
@@ -90,6 +104,16 @@ public sealed class UhtVerseObjectProperty(UhtVerseType outerType, UhtObjectCppF
 				settings.PropertyExportFlags |= UhtPropertyExportFlags.TNonNullPtr;
 			}
 		}
-		return new UhtObjectProperty(settings, CppForm, classObj);
+		UhtObjectProperty objectProperty = new(settings, CppForm, classObj);
+		if (!Class.IsNative)
+		{
+			objectProperty.VerseType = Class;
+			objectProperty.PropertyExportFlags |= UhtPropertyExportFlags.NeedsVerseType;
+			if (CppForm == UhtObjectCppForm.TInterfaceInstance)
+			{
+				objectProperty.MetaData.Add("ObjectMustImplement", $"{Class.Module.VerseUEVNIPackageName}.{Class.FullPathWithUnderscores}");
+			}
+		}
+		return objectProperty;
 	}
 }

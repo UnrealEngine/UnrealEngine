@@ -142,11 +142,6 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
-		/// Associated verse type of the field.  If IsVerseField is true, then this value must be set after we resolve verse types
-		/// </summary>
-		public UhtVerseType? VerseType { get; set; } = null;
-
-		/// <summary>
 		/// Cased name of the verse field
 		/// </summary>
 		[System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1721:Property names should not match get methods", Justification = "GetVerseName formats the name for a naming mode, while this is the declared name")]

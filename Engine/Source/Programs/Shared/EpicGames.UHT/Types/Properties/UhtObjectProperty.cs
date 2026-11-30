@@ -211,9 +211,18 @@ namespace EpicGames.UHT.Types
 		public override void CollectReferencesInternal(IUhtReferenceCollector collector, bool addForwardDeclarations, bool isTemplateProperty)
 		{
 			base.CollectReferencesInternal(collector, addForwardDeclarations, isTemplateProperty);
-			if (addForwardDeclarations && CppForm == UhtObjectCppForm.TInterfaceInstance)
+
+			bool needsVerseType = VerseType != null && PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.NeedsVerseType);
+			if (addForwardDeclarations || needsVerseType)
 			{
-				collector.AddForwardDeclaration(ReferencedClass.Namespace, $"class {ReferencedClass.VerseProxyName};");
+				if (needsVerseType)
+				{
+					collector.AddForwardDeclaration(Session.VerseNamespace, $"class {VerseType!.Name};");
+				}
+				else if (CppForm == UhtObjectCppForm.TInterfaceInstance)
+				{
+					collector.AddForwardDeclaration(ReferencedClass.Namespace, $"class {ReferencedClass.VerseProxyName};");
+				}
 			}
 		}
 	}
