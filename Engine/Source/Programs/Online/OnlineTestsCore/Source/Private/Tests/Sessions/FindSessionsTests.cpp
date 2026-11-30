@@ -12,7 +12,7 @@
 
 #define SESSIONS_TAG "[suite_sessions]"
 #define EG_SESSIONS_FINDSESSIONS_TAG SESSIONS_TAG "[findsessions]"
-#define EG_SESSIONS_FINDSESSIONSEOS_TAG SESSIONS_TAG "[findsessions][.EOS]"
+#define EG_SESSIONS_FINDSESSIONSEOS_TAG SESSIONS_TAG "[findsessions][.EpicGame]"
 // Cases that need a FindSessions search to succeed (with Null: a LAN broadcast), so platforms without one can disable just these
 #define EG_SESSIONS_FINDSESSIONS_SEARCH_TAG EG_SESSIONS_FINDSESSIONS_TAG "[findsessions_search]"
 #define SESSIONS_TEST_CASE(x, ...) ONLINE_TEST_CASE(x, SESSIONS_TAG __VA_ARGS__)

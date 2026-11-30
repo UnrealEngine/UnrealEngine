@@ -69,7 +69,8 @@ struct FUnlockAchievementsHelper : public FTestPipeline::FStep
 			if (bEventFired
 				// EOS has a race condition where we re-lock achievements too soon before locking them again. Roughly 1/3 of the time we never get the event callback.
 				// They have stated that resetting progress is not a supported thing and there is no reliable way to know if/when enough time has passed to call Unlock, so just skip it.
-				|| OnlineSubsystem->GetServicesProvider() == UE::Online::EOnlineServices::Epic)
+				|| OnlineSubsystem->GetServicesProvider() == UE::Online::EOnlineServices::Epic
+				|| OnlineSubsystem->GetServicesProvider() == UE::Online::EOnlineServices::EpicGame)
 			{
 				State = EState::Done;
 			}

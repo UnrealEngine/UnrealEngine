@@ -10,7 +10,7 @@
 
 #define SESSIONS_TAG "[suite_sessions]"
 #define EG_SESSIONS_GETSESSIONS_TAG SESSIONS_TAG "[getsessions]"
-#define EG_SESSIONS_GETSESSIONSEOS_TAG SESSIONS_TAG "[getsessions][.EOS]"
+#define EG_SESSIONS_GETSESSIONSEOS_TAG SESSIONS_TAG "[getsessions][.EpicGame]"
 #define SESSIONS_TEST_CASE(x, ...) ONLINE_TEST_CASE(x, SESSIONS_TAG __VA_ARGS__)
 
 SESSIONS_TEST_CASE("If I call GetAllSessions with an invalid account id, I get an error", EG_SESSIONS_GETSESSIONS_TAG)

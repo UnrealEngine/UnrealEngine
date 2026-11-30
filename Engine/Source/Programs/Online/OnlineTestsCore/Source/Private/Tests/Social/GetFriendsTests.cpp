@@ -5,7 +5,7 @@
 #include "Helpers/Auth/AuthLogout.h"
 
 #define SOCIAL_TAG "[suite_social]"
-#define EG_SOCIAL_GETFRIENDSEOS_TAG SOCIAL_TAG "[getfriends][.EOS]"
+#define EG_SOCIAL_GETFRIENDSEOS_TAG SOCIAL_TAG "[getfriends][.EpicAccount]"
 #define EG_SOCIAL_GETFRIENDS_TAG SOCIAL_TAG "[getfriends]"
 
 #define SOCIAL_TEST_CASE(x, ...) ONLINE_TEST_CASE(x, SOCIAL_TAG __VA_ARGS__)

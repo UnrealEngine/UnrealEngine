@@ -18,7 +18,7 @@ SOCIAL_TEST_CASE("Verify that GetBlockedUsers returns a error if call with an in
 	IOnlineServicesPtr OnlineServices = GetServices();
 	EOnlineServices ServicesProvider = OnlineServices->GetServicesProvider();
 
-	if (ServicesProvider == EOnlineServices::Epic)
+	if (ServicesProvider == EOnlineServices::Epic || ServicesProvider == EOnlineServices::EpicAccount)
 	{
 		GetBlockedUsersHelperParams.ExpectedError = TOnlineResult<FGetBlockedUsers>(Errors::NotImplemented());
 
@@ -45,7 +45,7 @@ SOCIAL_TEST_CASE("Verify that GetBlockedUsers returns a fail message if there ar
 	IOnlineServicesPtr OnlineServices = GetServices();
 	EOnlineServices ServicesProvider = OnlineServices->GetServicesProvider();
 
-	if (ServicesProvider == EOnlineServices::Epic)
+	if (ServicesProvider == EOnlineServices::Epic || ServicesProvider == EOnlineServices::EpicAccount)
 	{
 		GetBlockedUsersHelperParams.ExpectedError = TOnlineResult<FGetBlockedUsers>(Errors::NotImplemented());
 

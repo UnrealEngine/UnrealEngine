@@ -7,6 +7,7 @@
 #include "Algo/Sort.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "Helpers/Auth/AuthLogin.h"
+#include "Helpers/Auth/AuthLoginWithExternalAuth.h"
 #include "Helpers/Auth/AuthLogout.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
@@ -87,6 +88,12 @@ bool OnlineTestBase::DeleteAccounts(int32 TestAccountIndex) const
 void OnlineTestBase::DestroyCurrentServiceModule() const
 {
 	UE::Online::FOnlineServicesRegistry::Get().DestroyNamedServicesInstance(ServiceType, NAME_None, NAME_None);
+
+	const EOnlineServices ExternalAuthSourceServicesType = GetExternalAuthSourceServicesType();
+	if (ExternalAuthSourceServicesType != EOnlineServices::None)
+	{
+		UE::Online::FOnlineServicesRegistry::Get().DestroyNamedServicesInstance(ExternalAuthSourceServicesType, NAME_None, NAME_None);
+	}
 }
 
 bool OnlineTestBase::ResetAccountStatus(int32 TestAccountIndex) const
@@ -136,7 +143,7 @@ void OnlineTestBase::UnloadServiceModules()
 
 TArray<UE::Online::FAuthLogin::Params> OnlineTestBase::GetIniCredentials(int32 TestAccountIndex) const
 {
-	FString LoginCredentialCategory = GetLoginCredentialCategory();
+	FString LoginCredentialCategory = FString::Printf(TEXT("LoginCredentials %s"), *GetCredentialsService());
 	TArray<FString> LoginCredentialsRaw;
 	GConfig->GetArray(*LoginCredentialCategory, TEXT("Credentials"), LoginCredentialsRaw, GEngineIni);
 
@@ -181,6 +188,29 @@ TArray<UE::Online::FAuthLogin::Params> OnlineTestBase::GetCredentials(int32 Test
 FString OnlineTestBase::GetLoginCredentialCategory() const
 {
 	return FString::Printf(TEXT("LoginCredentials %s"), *Service);
+}
+
+FString OnlineTestBase::GetCredentialsService() const
+{
+	FString ExternalAuthSource;
+	GConfig->GetString(*GetLoginCredentialCategory(), TEXT("ExternalAuthSource"), ExternalAuthSource, GEngineIni);
+	return ExternalAuthSource.IsEmpty() ? Service : ExternalAuthSource;
+}
+
+EOnlineServices OnlineTestBase::GetExternalAuthSourceServicesType() const
+{
+	const FString CredentialsService = GetCredentialsService();
+	if (CredentialsService.Equals(Service, ESearchCase::IgnoreCase))
+	{
+		return EOnlineServices::None;
+	}
+
+	FString ServicesTypeString;
+	GConfig->GetString(*FString::Printf(TEXT("OnlineServicesTests %s"), *CredentialsService), TEXT("ServicesType"), ServicesTypeString, GEngineIni);
+	EOnlineServices ExternalAuthSourceServicesType = EOnlineServices::None;
+	LexFromString(ExternalAuthSourceServicesType, *ServicesTypeString);
+	REQUIRE(ExternalAuthSourceServicesType != EOnlineServices::None);
+	return ExternalAuthSourceServicesType;
 }
 
 void OnlineTestBase::AssignLoginUsers(int32 LocalUserId, FAccountId& OutAccountId) const
@@ -234,10 +264,18 @@ FTestPipeline& OnlineTestBase::GetLoginPipeline(uint32 TestAccountIndex, std::in
 
 		TArray<UE::Online::FAuthLogin::Params> AuthLoginParams = GetCredentials(TestAccountIndex, NumLocalUsers);
 		LoggedInPlatformUserIds.Reset();
+		const EOnlineServices ExternalAuthSourceServicesType = GetExternalAuthSourceServicesType();
 		for (UE::Online::FAuthLogin::Params AuthLoginParam : AuthLoginParams)
 		{
 			LoggedInPlatformUserIds.Add(AuthLoginParam.PlatformUserId);
-			Pipeline->EmplaceStep<FAuthLoginStep>(MoveTemp(AuthLoginParam));
+			if (ExternalAuthSourceServicesType != EOnlineServices::None)
+			{
+				Pipeline->EmplaceStep<FAuthLoginWithExternalAuthStep>(ExternalAuthSourceServicesType, MoveTemp(AuthLoginParam));
+			}
+			else
+			{
+				Pipeline->EmplaceStep<FAuthLoginStep>(MoveTemp(AuthLoginParam));
+			}
 		}
 
 		// Perform login so we can bulk assign users in the next step.
@@ -284,9 +322,14 @@ void OnlineTestBase::RunToCompletion(bool bLogout) const
 		else if(NumLocalUsers > 0)
 		{
 			// Log out the users GetLoginPipeline logged in; calling GetCredentials again can have side effects (e.g. minting single-use codes).
+			const EOnlineServices ExternalAuthSourceServicesType = GetExternalAuthSourceServicesType();
 			for (const FPlatformUserId& PlatformUserId : LoggedInPlatformUserIds)
 			{
 				Pipeline->EmplaceStep<FAuthLogoutStep>(PlatformUserId);
+				if (ExternalAuthSourceServicesType != EOnlineServices::None)
+				{
+					Pipeline->EmplaceStep<FAuthLogoutExternalAuthSourceStep>(ExternalAuthSourceServicesType, PlatformUserId);
+				}
 			}
 			LoggedInPlatformUserIds.Reset();
 		}

@@ -5,7 +5,7 @@
 
 #define SOCIAL_TAG "[suite_social]"
 #define EG_SOCIAL_REJECTFRIENDINVITE_TAG SOCIAL_TAG "[rejectfriendinvite]"
-#define EG_SOCIAL_REJECTFRIENDINVITEEOS_TAG SOCIAL_TAG "[queryfriends][.EOS]"
+#define EG_SOCIAL_REJECTFRIENDINVITEEOS_TAG SOCIAL_TAG "[queryfriends][.EpicAccount]"
 
 #define SOCIAL_TEST_CASE(x, ...) ONLINE_TEST_CASE(x, SOCIAL_TAG __VA_ARGS__)
 

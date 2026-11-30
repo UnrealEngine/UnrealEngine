@@ -5,7 +5,7 @@
 
 #define SOCIAL_TAG "[suite_social]"
 #define EG_SOCIAL_BLOCKUSER_TAG SOCIAL_TAG "[blockuser]"
-#define EG_SOCIAL_BLOCKUSEREOS_TAG SOCIAL_TAG "[blockuser][.EOS]"
+#define EG_SOCIAL_BLOCKUSEREOS_TAG SOCIAL_TAG "[blockuser][.EpicAccount]"
 
 #define SOCIAL_TEST_CASE(x, ...) ONLINE_TEST_CASE(x, SOCIAL_TAG __VA_ARGS__)
 

@@ -18,7 +18,7 @@ SOCIAL_TEST_CASE("Verify that QueryBlockedUsers returns a error if call with an 
 	IOnlineServicesPtr OnlineServices = GetServices();
 	EOnlineServices ServicesProvider = OnlineServices->GetServicesProvider();
 	
-	if (ServicesProvider == EOnlineServices::Epic)
+	if (ServicesProvider == EOnlineServices::Epic || ServicesProvider == EOnlineServices::EpicAccount)
 	{
 		QueryBlockedUsersParams.ExpectedError = TOnlineResult<FQueryBlockedUsers>(Errors::NotImplemented());
 	

@@ -98,6 +98,12 @@ protected:
 	/* Returns the ini login category name for the configured service */
 	FString GetLoginCredentialCategory() const;
 
+	/* Returns the service whose login credentials are used: the configured ExternalAuthSource, else the service under test */
+	FString GetCredentialsService() const;
+
+	/* Returns the services type of the configured ExternalAuthSource, or None when the service logs in directly */
+	UE::Online::EOnlineServices GetExternalAuthSourceServicesType() const;
+
 	void RunToCompletion(bool bLogout = true) const;
 
 	/* ITestInvoker */
