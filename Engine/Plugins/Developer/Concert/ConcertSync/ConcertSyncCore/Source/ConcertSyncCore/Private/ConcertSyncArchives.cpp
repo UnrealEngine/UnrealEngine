@@ -737,7 +737,7 @@ FArchive& FConcertSyncObjectRewriter::operator<<(UObject*& Obj)
 	ObjPath.SerializePath(*this);
 	const int64 OffsetAfterObjectRead = Offset;
 
-	if (ObjPath.IsNull())
+	if (IsError() || ObjPath.IsNull())
 	{
 		Obj = nullptr;
 	}
@@ -793,7 +793,7 @@ FArchive& FConcertSyncObjectRewriter::operator<<(FSoftObjectPath& AssetPtr)
 	ObjPath.SerializePath(*this);
 	const int64 OffsetAfterObjectRead = Offset;
 
-	if (ObjPath != SkipAssetsMarker)
+	if (!IsError() && ObjPath != SkipAssetsMarker)
 	{
 		OnObjectSerialized(ObjPath);
 		RewriteData(OffsetBeforeObjectRead, OffsetAfterObjectRead - OffsetBeforeObjectRead, ObjPath);

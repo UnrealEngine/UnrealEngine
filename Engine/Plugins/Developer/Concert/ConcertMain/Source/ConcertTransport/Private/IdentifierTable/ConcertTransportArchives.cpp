@@ -95,8 +95,18 @@ void ReadName(FArchive& Ar, FName& Name, const FConcertLocalIdentifierTable* Loc
 		return (int32)UnsignedIndex;
 	};
 
-	EConcertIdentifierSource Source;
+	// The data may have come from a remote peer, so malformed input must fail the archive rather than assert
+	auto IsValidHardcodedIndex = [](const int32 HardcodedIndex)
+	{
+		return HardcodedIndex >= 0 && HardcodedIndex <= MAX_NETWORKED_HARDCODED_NAME;
+	};
+
+	EConcertIdentifierSource Source = EConcertIdentifierSource::PlainString;
 	Ar.Serialize(&Source, sizeof(EConcertIdentifierSource));
+	if (Ar.IsError())
+	{
+		return;
+	}
 
 	bool bSerializeNumberAsPacked = true;
 	switch (Source)
@@ -112,6 +122,11 @@ void ReadName(FArchive& Ar, FName& Name, const FConcertLocalIdentifierTable* Loc
 	case EConcertIdentifierSource::HardcodedIndex_PackedInt:
 		{
 			const int32 HardcodedIndex = SerializeIndexValue();
+			if (Ar.IsError() || !IsValidHardcodedIndex(HardcodedIndex))
+			{
+				Ar.SetError();
+				return;
+			}
 			Name = EName(HardcodedIndex);
 		}
 		break;
@@ -120,6 +135,11 @@ void ReadName(FArchive& Ar, FName& Name, const FConcertLocalIdentifierTable* Loc
 		{
 			int32 HardcodedIndex = INDEX_NONE;
 			Ar << HardcodedIndex;
+			if (Ar.IsError() || !IsValidHardcodedIndex(HardcodedIndex))
+			{
+				Ar.SetError();
+				return;
+			}
 			Name = EName(HardcodedIndex);
 			bSerializeNumberAsPacked = false;
 		}
@@ -159,8 +179,8 @@ void ReadName(FArchive& Ar, FName& Name, const FConcertLocalIdentifierTable* Loc
 		break;
 
 	default:
-		checkf(false, TEXT("Unknown EConcertIdentifierSource!"));
-		break;
+		Ar.SetError();
+		return;
 	}
 
 	int32 NameNumber = 0;
@@ -251,7 +271,7 @@ FArchive& FConcertIdentifierRewriter::operator<<(FName& Name)
 	UE::Concert::Private::ConcertIdentifierArchiveUtil::ReadName(*this, Name, LocalIdentifierTable);
 	const int64 OffsetAfterNameRead = Offset;
 
-	if (!LocalIdentifierTable->HasMappings())
+	if (GetError() || !LocalIdentifierTable->HasMappings())
 	{
 		// No mappings means nothing to rewrite
 		return *this;
