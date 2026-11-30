@@ -49,7 +49,6 @@ class FTexture;
 class FVertexFactory;
 class FViewInfo;
 class FVolumetricCloudRenderSceneInfo;
-class FVolumetricCloudSceneProxy;
 class UDecalComponent;
 struct FDeferredDecalUpdateParams;
 class UInstancedStaticMeshComponent;
@@ -398,19 +397,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual IAnimRuntimeTransformProvider* GetAnimRuntimeTransformProvider() = 0;
 	virtual IAnimSequenceTransformProvider* GetAnimSequenceTransformProvider() = 0;
 	virtual ISkinningSceneExtension* GetSkinningSceneExtension() = 0;
-
-	/**
-	 * Adds the unique volumetric cloud component to the scene
-	 *
-	 * @param VolumetricCloudSceneProxy - the sky atmosphere proxy
-	 */
-	virtual void AddVolumetricCloud(FVolumetricCloudSceneProxy* VolumetricCloudSceneProxy) = 0;
-	/**
-	 * Removes the unique volumetric cloud component to the scene
-	 *
-	 * @param VolumetricCloudSceneProxy - the sky atmosphere proxy
-	 */
-	virtual void RemoveVolumetricCloud(FVolumetricCloudSceneProxy* VolumetricCloudSceneProxy) = 0;
 
 	/**
 	 * Adds a hair strands proxy to the scene

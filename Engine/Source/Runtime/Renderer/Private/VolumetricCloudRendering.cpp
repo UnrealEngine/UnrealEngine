@@ -6,7 +6,10 @@
 
 #include "VolumetricCloudRendering.h"
 #include "Components/VolumetricCloudComponent.h"
-#include "VolumetricCloudProxy.h"
+#include "VolumetricCloudSceneProxy.h"
+#include "StateStream/RenderStateStreamConsumer.h"
+#include "StateStream/StateStreamRenderInterface.h"
+#include "StateStream/StateStreamSceneExtension.h"
 #include "DeferredShadingRenderer.h"
 #include "MeshPassUtils.h"
 #include "PixelShaderUtils.h"
@@ -565,45 +568,113 @@ FVolumetricCloudRenderSceneInfo::~FVolumetricCloudRenderSceneInfo()
 
 IMPLEMENT_SCENE_EXTENSION(FVolumetricCloudSceneExtension);
 
-void FVolumetricCloudSceneExtension::AddVolumetricCloud(FVolumetricCloudSceneProxy* VolumetricCloudSceneProxy)
+using FVolumetricCloudEntity = UE::StateStream::VolumetricCloud::FEntity;
+using FVolumetricCloudContext = UE::StateStream::TEntityConsumerContext<FVolumetricCloudEntity>;
+using FVolumetricCloudParameters = UE::StateStream::VolumetricCloud::FParametersComponent;
+using FVolumetricCloudMaterial = UE::StateStream::VolumetricCloud::FMaterialComponent;
+
+// Out of line: the clouds' proxies are complete here only.
+FVolumetricCloudSceneExtension::~FVolumetricCloudSceneExtension() = default;
+
+void FVolumetricCloudSceneExtension::InitExtension(FScene& InScene)
 {
-	check(VolumetricCloudSceneProxy);
-
-	ENQUEUE_RENDER_COMMAND(FAddVolumetricCloudCommand)(
-		[this, VolumetricCloudSceneProxy](FRHICommandListImmediate& RHICmdList)
-		{
-			check(!VolumetricCloudStack.Contains(VolumetricCloudSceneProxy));
-			VolumetricCloudStack.Push(VolumetricCloudSceneProxy);
-
-			VolumetricCloudSceneProxy->RenderSceneInfo = new FVolumetricCloudRenderSceneInfo(*VolumetricCloudSceneProxy);
-
-			// Use the most recently enabled VolumetricCloud
-			VolumetricCloud = VolumetricCloudSceneProxy->RenderSceneInfo;
-			Scene.InvalidatePathTracedOutput();
-		} );
+	if (FStateStreamSceneExtension* StateStreamExtension = InScene.GetExtensionPtr<FStateStreamSceneExtension>())
+	{
+		StateStreamExtension->AddStateStreams<FVolumetricCloudEntity>();
+	}
 }
 
-void FVolumetricCloudSceneExtension::RemoveVolumetricCloud(FVolumetricCloudSceneProxy* VolumetricCloudSceneProxy)
+void FVolumetricCloudSceneExtension::UpdateSceneVolumetricClouds()
 {
-	check(VolumetricCloudSceneProxy);
+	UE::StateStream::FRenderStateStreamConsumer* Consumer = UE::StateStream::GetRenderConsumer(&Scene);
+	if (!Consumer)
+	{
+		return;
+	}
 
-	ENQUEUE_RENDER_COMMAND(FRemoveVolumetricCloudCommand)(
-		[this, VolumetricCloudSceneProxy](FRHICommandListImmediate& RHICmdList)
+	RemoveSceneVolumetricClouds(*Consumer);
+	AddSceneVolumetricClouds(*Consumer);
+
+	// Dirty walks only report bound entities, with the values interpolated for this frame.
+	// Only changes to the cloud in use reset path tracing: an animated one below it must not.
+	const FVolumetricCloud* ActiveCloud = FindMostRecentlyRegistered();
+	bool bActiveCloudChanged = false;
+	Consumer->ForeachDirtyComponents([this, Consumer, ActiveCloud, &bActiveCloudChanged](const FVolumetricCloudParameters& ComponentData, const FVolumetricCloudContext& Context)
+	{
+		FVolumetricCloud& Cloud = Clouds[Consumer->GetSceneDataId(Context)];
+		Cloud.Proxy->SetParameters(ComponentData);
+		bActiveCloudChanged |= &Cloud == ActiveCloud;
+	});
+	Consumer->ForeachDirtyComponents([this, Consumer, ActiveCloud, &bActiveCloudChanged](const FVolumetricCloudMaterial& ComponentData, const FVolumetricCloudContext& Context)
+	{
+		FVolumetricCloud& Cloud = Clouds[Consumer->GetSceneDataId(Context)];
+		Cloud.Proxy->SetMaterial(ComponentData.MaterialProxy);
+		bActiveCloudChanged |= &Cloud == ActiveCloud;
+	});
+
+	// Serials are never reused, unlike the address of a freed cloud's render info.
+	const uint64 ActiveSerial = ActiveCloud ? ActiveCloud->Serial : 0;
+	if (ActiveSerial != VolumetricCloudSerial || bActiveCloudChanged)
+	{
+		VolumetricCloud = ActiveCloud ? ActiveCloud->RenderSceneInfo.Get() : nullptr;
+		VolumetricCloudSerial = ActiveSerial;
+		Scene.InvalidatePathTracedOutput();
+	}
+}
+
+const FVolumetricCloudSceneExtension::FVolumetricCloud* FVolumetricCloudSceneExtension::FindMostRecentlyRegistered() const
+{
+	const FVolumetricCloud* MostRecent = nullptr;
+	for (const FVolumetricCloud& Cloud : Clouds)
+	{
+		if (!MostRecent || Cloud.Serial > MostRecent->Serial)
 		{
-			delete VolumetricCloudSceneProxy->RenderSceneInfo;
-			VolumetricCloudStack.RemoveSingle(VolumetricCloudSceneProxy);
+			MostRecent = &Cloud;
+		}
+	}
+	return MostRecent;
+}
 
-			if (VolumetricCloudStack.Num() > 0)
-			{
-				// Use the most recently enabled VolumetricCloud
-				VolumetricCloud = VolumetricCloudStack.Last()->RenderSceneInfo;
-			}
-			else
-			{
-				VolumetricCloud = nullptr;
-			}
-			Scene.InvalidatePathTracedOutput();
-		} );
+void FVolumetricCloudSceneExtension::RemoveSceneVolumetricClouds(UE::StateStream::FRenderStateStreamConsumer& Consumer)
+{
+	Consumer.ForeachDeletedEntities([this, &Consumer](const FVolumetricCloudEntity&, const FVolumetricCloudContext& Context)
+	{
+		const int32 Id = Consumer.GetSceneDataId(Context);
+		// Never added (created and deleted within one window).
+		if (Id == INDEX_NONE)
+		{
+			return;
+		}
+		Clouds.RemoveAt(Id);
+		// Its id is freed: a stale binding would hide a recreated entity from the created walk.
+		Consumer.RemoveRenderData<FVolumetricCloudEntity>(Context.EntityIndex);
+	});
+}
+
+void FVolumetricCloudSceneExtension::AddSceneVolumetricClouds(UE::StateStream::FRenderStateStreamConsumer& Consumer)
+{
+	// Created walks only report unbound entities, so each cloud is added once.
+	Consumer.ForeachCreatedEntities([this, &Consumer](const FVolumetricCloudEntity& Entity, const FVolumetricCloudContext& Context)
+	{
+		if (Context.bIsDeleted)
+		{
+			return;
+		}
+		FVolumetricCloudParameters Parameters;
+		FVolumetricCloudMaterial Material;
+		const bool bHasParameters = Consumer.ExtractComponentData<FVolumetricCloudEntity>(Context.EntityIndex, Parameters);
+		const bool bHasMaterial = Consumer.ExtractComponentData<FVolumetricCloudEntity>(Context.EntityIndex, Material);
+		if (!ensureMsgf(bHasParameters && bHasMaterial, TEXT("A volumetric cloud entity was created without its parameters or material")))
+		{
+			return;
+		}
+		FVolumetricCloud Cloud;
+		Cloud.Proxy = MakeUnique<FVolumetricCloudSceneProxy>(Parameters, Material.MaterialProxy);
+		Cloud.RenderSceneInfo = MakeUnique<FVolumetricCloudRenderSceneInfo>(*Cloud.Proxy);
+		// The walk follows entity indices, which are reused: the serial keeps the registration order.
+		Cloud.Serial = Entity.Serial;
+		Consumer.AddRenderData<FVolumetricCloudEntity>(Context.EntityIndex, Clouds.Add(MoveTemp(Cloud)));
+	});
 }
 
 ISceneExtensionRenderer* FVolumetricCloudSceneExtension::CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags)
@@ -621,16 +692,6 @@ ISceneExtensionRenderer* FVolumetricCloudSceneExtension::CreateRenderer(FSceneRe
 =============================================================================*/
 
 
-
-void FScene::AddVolumetricCloud(FVolumetricCloudSceneProxy* VolumetricCloudSceneProxy)
-{
-	GetExtension<FVolumetricCloudSceneExtension>().AddVolumetricCloud(VolumetricCloudSceneProxy);
-}
-
-void FScene::RemoveVolumetricCloud(FVolumetricCloudSceneProxy* VolumetricCloudSceneProxy)
-{
-	GetExtension<FVolumetricCloudSceneExtension>().RemoveVolumetricCloud(VolumetricCloudSceneProxy);
-}
 
 FVolumetricCloudRenderSceneInfo* FScene::GetVolumetricCloudSceneInfo()
 {

@@ -129,7 +129,6 @@ class FStaticMeshBatch;
 class FSkyAtmosphereRenderSceneInfo;
 class FSkyAtmosphereSceneProxy;
 class FVolumetricCloudRenderSceneInfo;
-class FVolumetricCloudSceneProxy;
 class FLocalFogVolumeSceneProxy;
 class FSparseVolumeTextureViewerSceneProxy;
 class FPhysicsFieldSceneProxy;
@@ -674,8 +673,6 @@ public:
 	virtual void SetPhysicsField(class FPhysicsFieldSceneProxy* PhysicsFieldSceneProxy) override;
 	virtual void ResetPhysicsField() override;
 
-	virtual void AddVolumetricCloud(FVolumetricCloudSceneProxy* VolumetricCloudSceneProxy) override;
-	virtual void RemoveVolumetricCloud(FVolumetricCloudSceneProxy* VolumetricCloudSceneProxy) override;
 	virtual FVolumetricCloudRenderSceneInfo* GetVolumetricCloudSceneInfo() override;
 	virtual const FVolumetricCloudRenderSceneInfo* GetVolumetricCloudSceneInfo() const override;
 

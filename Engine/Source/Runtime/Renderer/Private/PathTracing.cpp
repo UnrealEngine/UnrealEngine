@@ -122,7 +122,7 @@ TAutoConsoleVariable<int32> CVarPathTracing(
 #include "SystemTextures.h"
 #include "UniformBuffer.h"
 #include "VertexFactory.h"
-#include "VolumetricCloudProxy.h"
+#include "VolumetricCloudSceneProxy.h"
 #include "VolumetricCloudRendering.h"
 #include "SceneViewState.h"
 #include <limits>

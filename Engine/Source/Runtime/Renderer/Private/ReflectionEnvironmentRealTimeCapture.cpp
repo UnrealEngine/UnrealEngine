@@ -17,7 +17,7 @@
 #include "SkyPassRendering.h"
 #include "RenderGraphUtils.h"
 #include "VolumetricCloudRendering.h"
-#include "VolumetricCloudProxy.h"
+#include "VolumetricCloudSceneProxy.h"
 #include "FogRendering.h"
 #include "GPUScene.h"
 #include "ScreenPass.h"

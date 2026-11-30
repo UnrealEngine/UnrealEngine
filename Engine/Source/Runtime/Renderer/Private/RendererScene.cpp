@@ -54,6 +54,7 @@
 #include "LightMapRendering.h"
 #include "LocalFogVolumeRendering.h"
 #include "SkyAtmosphereRendering.h"
+#include "VolumetricCloudRendering.h"
 #include "SkyLightSceneExtension.h"
 #include "BasePassRendering.h"
 #include "MobileBasePassRendering.h"
@@ -2865,6 +2866,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		const FLightSceneChangeSet& LightChangeSet = GetExtension<FLightSceneExtension>().UpdateSceneLights(GraphBuilder, SceneExtensionsUpdaters);
 		// Before SkyAtmosphereOnRenderBegin, which prepares the atmosphere lights from the scene's atmosphere.
 		GetExtension<FSkyAtmosphereSceneExtension>().UpdateSceneSkyAtmospheres();
+		GetExtension<FVolumetricCloudSceneExtension>().UpdateSceneVolumetricClouds();
 
 		// Give the renderer a chance to perform its last light proxy state updates that have to happen before the calls below, which launch async tasks reading light scene proxy data, GPU-Scene light data setup in particular.
 		if (Parameters.Callbacks.SkyAtmosphereOnRenderBegin)

@@ -7,11 +7,13 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/SparseArray.h"
 #include "EngineDefines.h"
 #include "RendererInterface.h"
 #include "RenderResource.h"
 #include "SceneExtensions.h"
 #include "ScenePrivateBase.h"
+#include "StateStream/StateStreamTypes.h"
 #include "VolumeLighting.h"
 
 
@@ -86,6 +88,12 @@ bool SetupLightCloudTransmittanceParameters(FRDGBuilder& GraphBuilder, const FSc
 
 bool LightMayCastCloudShadow(const FScene* Scene, const FViewInfo& View, const FLightSceneInfo* LightSceneInfo);
 
+namespace UE::StateStream { class FRenderStateStreamConsumer; }
+namespace UE::StateStream::VolumetricCloud { struct FEntity; }
+
+/** Each entity binds its index in FVolumetricCloudSceneExtension::Clouds. */
+DECLARE_STATE_STREAM_SCENE_DATA_ID(UE::StateStream::VolumetricCloud::FEntity, int32);
+
 /** Contains render data created render side for a FVolumetricCloudSceneProxy objects. */
 class FVolumetricCloudRenderSceneInfo
 {
@@ -119,11 +127,15 @@ class FVolumetricCloudSceneExtension final : public ISceneExtension
 public:
 	using ISceneExtension::ISceneExtension;
 
-	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override;
+	virtual ~FVolumetricCloudSceneExtension() override;
 
-	/** Game thread: the proxy is added to / removed from the cloud stack on the render thread. */
-	void AddVolumetricCloud(FVolumetricCloudSceneProxy* VolumetricCloudSceneProxy);
-	void RemoveVolumetricCloud(FVolumetricCloudSceneProxy* VolumetricCloudSceneProxy);
+	//~ Begin ISceneExtension interface
+	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override;
+	virtual void InitExtension(FScene& InScene) override;
+	//~ End ISceneExtension interface
+
+	/** Applies the volumetric cloud state stream's adds, removals, parameter and material updates. Called by FScene::Update. */
+	void UpdateSceneVolumetricClouds();
 
 	FVolumetricCloudRenderSceneInfo* GetVolumetricCloudSceneInfo() { return VolumetricCloud; }
 	const FVolumetricCloudRenderSceneInfo* GetVolumetricCloudSceneInfo() const { return VolumetricCloud; }
@@ -134,11 +146,26 @@ public:
 	}
 
 private:
-	/** The sky/atmosphere components of the scene. */
-	FVolumetricCloudRenderSceneInfo* VolumetricCloud = nullptr;
+	struct FVolumetricCloud
+	{
+		TUniquePtr<FVolumetricCloudSceneProxy> Proxy;
+		/** References Proxy: declared after it, so destroyed first. */
+		TUniquePtr<FVolumetricCloudRenderSceneInfo> RenderSceneInfo;
+		/** VolumetricCloud::FEntity::Serial. */
+		uint64 Serial = 0;
+	};
 
-	/** Used to track the order that skylights were enabled in. */
-	TArray<FVolumetricCloudSceneProxy*> VolumetricCloudStack;
+	void RemoveSceneVolumetricClouds(UE::StateStream::FRenderStateStreamConsumer& Consumer);
+	void AddSceneVolumetricClouds(UE::StateStream::FRenderStateStreamConsumer& Consumer);
+	const FVolumetricCloud* FindMostRecentlyRegistered() const;
+
+	/** The render info of the most recently registered cloud, the one the scene renders. */
+	FVolumetricCloudRenderSceneInfo* VolumetricCloud = nullptr;
+	/** Serial of the cloud VolumetricCloud belongs to, 0 without one. */
+	uint64 VolumetricCloudSerial = 0;
+
+	/** Indexed by the scene data id bound to the entity. */
+	TSparseArray<FVolumetricCloud> Clouds;
 };
 
 

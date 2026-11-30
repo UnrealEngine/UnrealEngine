@@ -3,14 +3,13 @@
 #include "Components/VolumetricCloudComponent.h"
 
 #include "Engine/Texture2D.h"
-#include "VolumetricCloudProxy.h"
 #include "Components/BillboardComponent.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialRenderProxyDependencies.h"
 #include "UObject/ConstructorHelpers.h"
-#include "RenderingThread.h"
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
-#include "SceneInterface.h"
+#include "StateStream/StateStreamSceneProxyUtils.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "LocalVertexFactory.h"
 #include "UObject/ICookInfo.h"
@@ -65,7 +64,6 @@ UVolumetricCloudComponent::UVolumetricCloudComponent(const FObjectInitializer& O
 	, bHoldout(false)
 	, bRenderInMainPass(true)
 	, bVisibleInRealTimeSkyCaptures(true)
-	, VolumetricCloudSceneProxy(nullptr)
 	, MaterialLifetimePtr(nullptr)
 	, SceneProxyMaterial(nullptr)
 {
@@ -77,50 +75,101 @@ UVolumetricCloudComponent::~UVolumetricCloudComponent()
 {
 }
 
+UE::StateStream::VolumetricCloud::FParametersComponent UVolumetricCloudComponent::GetStateStreamParameters() const
+{
+	UE::StateStream::VolumetricCloud::FParametersComponent Parameters;
+	Parameters.LayerBottomAltitudeKm = LayerBottomAltitude;
+	Parameters.LayerHeightKm = LayerHeight;
+	Parameters.TracingStartMaxDistance = TracingStartMaxDistance;
+	Parameters.TracingStartDistanceFromCamera = TracingStartDistanceFromCamera;
+	Parameters.TracingMaxDistanceMode = uint8(TracingMaxDistanceMode);
+	Parameters.TracingMaxDistance = TracingMaxDistance;
+	Parameters.PlanetRadiusKm = PlanetRadius;
+	Parameters.GroundAlbedo = GroundAlbedo;
+	Parameters.bUsePerSampleAtmosphericLightTransmittance = bUsePerSampleAtmosphericLightTransmittance;
+	Parameters.bHoldout = bHoldout;
+	Parameters.bRenderInMainPass = bRenderInMainPass;
+	Parameters.bVisibleInRealTimeSkyCaptures = bVisibleInRealTimeSkyCaptures;
+	Parameters.SkyLightCloudBottomOcclusion = SkyLightCloudBottomOcclusion;
+	Parameters.ViewSampleCountScale = ViewSampleCountScale;
+	Parameters.ReflectionViewSampleCountScale = ReflectionViewSampleCountScaleValue;
+	Parameters.ShadowViewSampleCountScale = ShadowViewSampleCountScale;
+	Parameters.ShadowReflectionViewSampleCountScale = ShadowReflectionViewSampleCountScaleValue;
+	Parameters.ShadowTracingDistance = ShadowTracingDistance;
+	Parameters.StopTracingTransmittanceThreshold = StopTracingTransmittanceThreshold;
+	Parameters.AerialPespectiveMieScatteringStartDistance = AerialPespectiveMieScatteringStartDistance;
+	Parameters.AerialPespectiveMieScatteringFadeDistance = AerialPespectiveMieScatteringFadeDistance;
+	Parameters.AerialPespectiveRayleighScatteringStartDistance = AerialPespectiveRayleighScatteringStartDistance;
+	Parameters.AerialPespectiveRayleighScatteringFadeDistance = AerialPespectiveRayleighScatteringFadeDistance;
+	return Parameters;
+}
+
+void UVolumetricCloudComponent::SendRenderParameters()
+{
+	if (bHasEntity)
+	{
+		UE::StateStream::Private::SetEntityComponentData(StateStreamHandle, GetStateStreamParameters());
+	}
+}
+
+void UVolumetricCloudComponent::SendRenderMaterial()
+{
+	if (!bHasEntity)
+	{
+		return;
+	}
+	// Replacing the previous material ends its pin here, as a light function material's: the renderer switches at the next scene update.
+	SceneProxyMaterial = MaterialLifetimePtr;
+	FMaterialRenderProxy* MaterialProxy = nullptr;
+	if (SceneProxyMaterial)
+	{
+		// Cached for the entity's lifetime with no dependent to refresh: a proxy-less material instance materializes instead of handing out its parent's proxy.
+		UE::MaterialInstance::FScopedRenderProxyDependent ForceMaterialize(UE::MaterialInstance::ForceMaterializeRenderProxies);
+		MaterialProxy = SceneProxyMaterial->GetRenderProxy();
+	}
+	UE::StateStream::Private::SetEntityComponentData(StateStreamHandle, UE::StateStream::VolumetricCloud::FMaterialComponent{ MaterialProxy });
+}
+
+void UVolumetricCloudComponent::SendRenderDynamicData_Concurrent()
+{
+	Super::SendRenderDynamicData_Concurrent();
+	SendRenderParameters();
+}
+
+bool UVolumetricCloudComponent::ShouldAddToScene() const
+{
+	bool bHidden = false;
+#if WITH_EDITORONLY_DATA
+	bHidden = GetOwner() ? GetOwner()->bHiddenEdLevel : false;
+#endif // WITH_EDITORONLY_DATA
+	return GetVisibleFlag() && !bHidden && ShouldComponentAddToScene() && ShouldRender() && IsRegistered() && (GetOuter() == NULL || !GetOuter()->HasAnyFlags(RF_ClassDefaultObject));
+}
+
 void UVolumetricCloudComponent::CreateRenderState_Concurrent(FRegisterComponentContext* Context)
 {
 	Super::CreateRenderState_Concurrent(Context);
 	// If one day we need to look up lightmass built data, lookup it up here using the guid from the correct MapBuildData.
 
-	bool bHidden = false;
-#if WITH_EDITORONLY_DATA
-	bHidden = GetOwner() ? GetOwner()->bHiddenEdLevel : false;
-#endif // WITH_EDITORONLY_DATA
-	if (!ShouldComponentAddToScene())
+	// The renderer builds the cloud from both components: written right after the entity, so both are valid when it is consumed.
+	if (ShouldAddToScene())
 	{
-		bHidden = true;
+		const UE::StateStream::VolumetricCloud::FEntity Entity{ .Serial = UE::StateStream::Private::MakeEntitySerial() };
+		bHasEntity = UE::StateStream::Private::CreateEntity(GetWorld(), StateStreamHandle, Entity, UE::StateStream::GetSourceTypeId<UVolumetricCloudComponent>());
+		SendRenderParameters();
+		SendRenderMaterial();
 	}
-
-	if (GetVisibleFlag() && !bHidden &&
-		ShouldComponentAddToScene() && ShouldRender() && IsRegistered() && (GetOuter() == NULL || !GetOuter()->HasAnyFlags(RF_ClassDefaultObject)))
-	{
-		// Create the scene proxy. It captures the material render proxy, so keep the material alive for as long as the scene proxy exists.
-		SceneProxyMaterial = MaterialLifetimePtr;
-		VolumetricCloudSceneProxy = new FVolumetricCloudSceneProxy(this);
-		GetWorld()->Scene->AddVolumetricCloud(VolumetricCloudSceneProxy);
-	}
-
 }
 
 void UVolumetricCloudComponent::DestroyRenderState_Concurrent()
 {
 	Super::DestroyRenderState_Concurrent();
 
-	if (VolumetricCloudSceneProxy)
+	if (bHasEntity)
 	{
-		GetWorld()->Scene->RemoveVolumetricCloud(VolumetricCloudSceneProxy);
-
-		FVolumetricCloudSceneProxy* SceneProxy = VolumetricCloudSceneProxy;
-		ENQUEUE_RENDER_COMMAND(FDestroyVolumetricCloudSceneProxyCommand)(
-			[SceneProxy](FRHICommandList& RHICmdList)
-		{
-			delete SceneProxy;
-		});
-
-		VolumetricCloudSceneProxy = nullptr;
+		UE::StateStream::Private::ReleaseEntitySceneProxy(StateStreamHandle);
+		bHasEntity = false;
 	}
 
-	// The scene proxy removal is now queued ahead of any render command a garbage collection of this material could enqueue, so the pin can go.
 	SceneProxyMaterial = nullptr;
 }
 
@@ -212,7 +261,7 @@ void UVolumetricCloudComponent::PrecachePSOs()
 	if (AreDynamicDataChangesAllowed() && MemberName != NewValue)\
 	{\
 		MemberName = NewValue;\
-		MarkRenderStateDirty();\
+		MarkRenderDynamicDataDirty();\
 	}\
 }\
 
@@ -236,9 +285,10 @@ void UVolumetricCloudComponent::SetMaterial(UMaterialInterface* NewValue)
 	{
 		Material = NewValue;
 		MaterialLifetimePtr = Material.LoadSynchronous();
-		MarkRenderStateDirty();
-
 		PrecachePSOs();
+		SendRenderMaterial();
+		// The legacy render state recreate also sent settings written without a setter.
+		MarkRenderDynamicDataDirty();
 	}
 }
 
@@ -247,7 +297,7 @@ void UVolumetricCloudComponent::SetHoldout(bool bNewHoldout)
 	if (bHoldout != bNewHoldout)
 	{
 		bHoldout = bNewHoldout;
-		MarkRenderStateDirty();
+		MarkRenderDynamicDataDirty();
 	}
 }
 
@@ -256,7 +306,7 @@ void UVolumetricCloudComponent::SetRenderInMainPass(bool bValue)
 	if (bRenderInMainPass != bValue)
 	{
 		bRenderInMainPass = bValue;
-		MarkRenderStateDirty();
+		MarkRenderDynamicDataDirty();
 	}
 }
 
@@ -265,7 +315,7 @@ void UVolumetricCloudComponent::SetVisibleInRealTimeSkyCaptures(bool bValue)
 	if (bVisibleInRealTimeSkyCaptures != bValue)
 	{
 		bVisibleInRealTimeSkyCaptures = bValue;
-		MarkRenderStateDirty();
+		MarkRenderDynamicDataDirty();
 	}
 }
 
@@ -274,7 +324,7 @@ void UVolumetricCloudComponent::SetReflectionViewSampleCountScale(float NewValue
 	if (AreDynamicDataChangesAllowed() && ReflectionViewSampleCountScaleValue != NewValue)
 	{
 		ReflectionViewSampleCountScaleValue = NewValue;
-		MarkRenderStateDirty();
+		MarkRenderDynamicDataDirty();
 	}
 }
 void UVolumetricCloudComponent::SetShadowReflectionViewSampleCountScale(float NewValue)
@@ -282,7 +332,7 @@ void UVolumetricCloudComponent::SetShadowReflectionViewSampleCountScale(float Ne
 	if (AreDynamicDataChangesAllowed() && ShadowReflectionViewSampleCountScaleValue != NewValue)
 	{
 		ShadowReflectionViewSampleCountScaleValue = NewValue;
-		MarkRenderStateDirty();
+		MarkRenderDynamicDataDirty();
 	}
 }
 
@@ -291,7 +341,7 @@ void UVolumetricCloudComponent::SetReflectionSampleCountScale(float NewValue)
 	if (AreDynamicDataChangesAllowed() && ReflectionViewSampleCountScaleValue != NewValue * UVolumetricCloudComponent::OldToNewReflectionViewRaySampleCount)
 	{
 		ReflectionViewSampleCountScaleValue = NewValue * UVolumetricCloudComponent::OldToNewReflectionViewRaySampleCount;
-		MarkRenderStateDirty();
+		MarkRenderDynamicDataDirty();
 	}
 }
 void UVolumetricCloudComponent::SetShadowReflectionSampleCountScale(float NewValue)
@@ -299,7 +349,7 @@ void UVolumetricCloudComponent::SetShadowReflectionSampleCountScale(float NewVal
 	if (AreDynamicDataChangesAllowed() && ShadowReflectionViewSampleCountScaleValue != NewValue * UVolumetricCloudComponent::OldToNewReflectionShadowRaySampleCount)
 	{
 		ShadowReflectionViewSampleCountScaleValue = NewValue * UVolumetricCloudComponent::OldToNewReflectionShadowRaySampleCount;
-		MarkRenderStateDirty();
+		MarkRenderDynamicDataDirty();
 	}
 }
 

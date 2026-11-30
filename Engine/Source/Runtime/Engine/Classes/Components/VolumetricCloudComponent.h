@@ -8,11 +8,10 @@
 #include "GameFramework/Info.h"
 #include "Misc/Guid.h"
 #include "RenderResource.h"
+#include "StateStream/VolumetricCloudStateStream.h"
 
 #include "VolumetricCloudComponent.generated.h"
 
-
-class FVolumetricCloudSceneProxy;
 
 UENUM()
 enum class EVolumetricCloudTracingMaxDistanceMode : uint8
@@ -208,6 +207,8 @@ class UVolumetricCloudComponent : public USceneComponent
 protected:
 	//~ Begin UActorComponent Interface.
 	virtual void CreateRenderState_Concurrent(FRegisterComponentContext* Context) override;
+	/** Setters mark the dynamic data dirty: the settings they change in a frame are sent once, at its end. */
+	virtual void SendRenderDynamicData_Concurrent() override;
 	virtual void DestroyRenderState_Concurrent() override;
 	virtual void OnRegister() override;
 	virtual void PrecachePSOs() override;
@@ -238,19 +239,28 @@ public:
 	static constexpr float OldToNewReflectionViewRaySampleCount = 10.0f / BaseViewRaySampleCount;
 	static constexpr float OldToNewReflectionShadowRaySampleCount = 3.0f / BaseShadowRaySampleCount;
 
+	/** The settings the renderer reads. */
+	ENGINE_API UE::StateStream::VolumetricCloud::FParametersComponent GetStateStreamParameters() const;
+
 private:
 
-	FVolumetricCloudSceneProxy* VolumetricCloudSceneProxy;
+	/** An entity exists on StateStreamHandle. */
+	bool bHasEntity = false;
 
 	// The material is assigned to a regular pointer so that the garbage collector to not get ride of it. Used for loading and dealing with default material.
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> MaterialLifetimePtr;
 
-	// The material whose render proxy lives in VolumetricCloudSceneProxy. Pinned here for as long as that scene proxy exists using ref counted pointer.
+	// The material whose render proxy the entity's FMaterialComponent holds, kept alive until the entity is released or the material replaced.
 	// This is a transient runtime state: not saved and to not require transactions.
 	UPROPERTY(Transient, DuplicateTransient, NonTransactional)
 	TObjectPtr<UMaterialInterface> SceneProxyMaterial;
 
+	bool ShouldAddToScene() const;
+	void SendRenderParameters();
+	void SendRenderMaterial();
+
+	DECLARE_STATE_STREAM_HANDLE(UE::StateStream::VolumetricCloud::FEntity)
 };
 
 

@@ -238,7 +238,7 @@
 #include "VirtualShadowMaps/VirtualShadowMapClipmap.h"
 #include "VirtualTextureEnum.h"
 #include "VirtualTexturing.h"
-#include "VolumetricCloudProxy.h"
+#include "VolumetricCloudSceneProxy.h"
 #include "VolumetricCloudRendering.h"
 #include "VolumetricFog.h"
 #include "VolumetricRenderTargetViewStateData.h"
