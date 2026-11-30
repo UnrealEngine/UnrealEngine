@@ -118,7 +118,10 @@ protected:
 	 */
 	GAMEINPUTBASE_API virtual void TeardownHapticAudio_Impl(IGameInputDevice* Device);
 
-	/** Process any deferred device connection changes that may have occurred. This should only be called on the game thread. */
+	/**
+	 * Process any deferred device connection changes that may have occurred. Called from Tick, on the thread that runs the poll:
+	 * the input thread, or the game thread (its pre-drain poll, every poll while input-thread polling is paused, or when the input thread is off).
+	 */
 	GAMEINPUTBASE_API void ProcessDeferredDeviceConnectionChanges();
 
 	void CoalesceDeferredDeviceConnectionChanges();

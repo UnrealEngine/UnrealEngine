@@ -272,6 +272,16 @@ void FGameInputGamepadDeviceProcessor::ClearState(const FGameInputEventParams& P
 		UE::GameInput::GetGamepadButtonMap(),
 		MaxSupportedButtons);
 
+	// Release the keys that the sticks and triggers drive (Gamepad_LeftStick_Right, Gamepad_LeftTriggerThreshold, ...)
+	// too. They have their own mask, and resetting it without their release events would leave them held.
+	EvaluateButtonStates(
+		Params,
+		CurrentButtonHeldMask,
+		LastAnalogButtonHeldMask,
+		RepeatTime,
+		UE::GameInput::GetGamepadButtonMap(),
+		MaxSupportedButtons);
+
 	// Clear the analog button mask
 	LastAnalogButtonHeldMask = 0u;
 

@@ -5,6 +5,8 @@
 #include "GameInputLogging.h"
 #include "GameInputBaseIncludes.h"
 
+#include <atomic>
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GameInputDeveloperSettings)
 
 FGameInputDeviceIdentifier::FGameInputDeviceIdentifier()
@@ -140,7 +142,30 @@ bool UGameInputDeveloperSettings::ShouldIgnoreDevice(const GameInputDeviceInfo* 
 
 UGameInputPlatformSettings* UGameInputPlatformSettings::Get()
 {
-	return UPlatformSettingsManager::Get().GetSettingsForPlatform<UGameInputPlatformSettings>();
+	// Device polls call this on every poll, and they also run on the input thread. The settings manager's
+	// lookup is not safe off the game thread: it can add to a shared map and create the settings object.
+	// Off the game thread, use the object that the last game-thread call resolved instead.
+	// IGameInputDeviceInterface's constructor makes a game-thread call before its device is polled, when it runs on the
+	// game thread. The GameInputBase module makes one at the start of every frame in the editor, where the simulated
+	// platform can change, and when a reload reinstances this class.
+	static std::atomic<UGameInputPlatformSettings*> LastGameThreadSettings = nullptr;
+
+	const bool bIsGameThread = IsInGameThread();
+	if (!bIsGameThread)
+	{
+		if (UGameInputPlatformSettings* CachedSettings = LastGameThreadSettings.load(std::memory_order_acquire))
+		{
+			return CachedSettings;
+		}
+	}
+
+	UGameInputPlatformSettings* Settings = UPlatformSettingsManager::Get().GetSettingsForPlatform<UGameInputPlatformSettings>();
+	if (bIsGameThread)
+	{
+		// The settings manager roots the object, so the cached pointer stays valid.
+		LastGameThreadSettings.store(Settings, std::memory_order_release);
+	}
+	return Settings;
 }
 
 void UGameInputPlatformSettings::InitializePlatformDefaults()

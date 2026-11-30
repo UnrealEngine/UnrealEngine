@@ -247,7 +247,18 @@ const GameInputKind FGameInputDeviceContainer::ProcessInput(IGameInput* GameInpu
 	// For supported devices, DLI will then attempt to sync the reporting rate of the controller
 	// with that of the game simulation, providing better input latency.
 	// Note: If you call this at higher than 125hz, the DLI interface will disable itself
-	UE::GameInput::SendInputSynchronizationHintV0(SynchronizationInterface.Get());
+	//
+	// Send it only for reads on the game thread. With the input thread off, every read is the game thread's one read
+	// per frame, as before. With the input thread on, the device is also read on the input thread, well over that
+	// rate, and the game thread's read is its pre-drain poll (input.Thread.GameThreadTopUpPoll), right before the
+	// frame consumes the input, which is the read the hint is for. That poll is skipped for a frame when the input
+	// thread is in the middle of a pass, and then the frame has no hint. With that poll turned off, the game thread reads
+	// the device only while the input thread's polling is paused, so at other times no hint is sent and DLI does not sync
+	// the device, which is also what happens when the hint rate disables it.
+	if (IsInGameThread())
+	{
+		UE::GameInput::SendInputSynchronizationHintV0(SynchronizationInterface.Get());
+	}
 
 	// keep reading the input snapshots for this device
 	if (!LastReading.IsValid())

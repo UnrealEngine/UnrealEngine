@@ -20,6 +20,13 @@
 #include "IAudioEndpoint.h"
 #endif	// #if UE_GAME_INPUT_SUPPORTS_HAPTICS
 
+#if WITH_EDITOR || WITH_RELOAD
+#include "GameInputDeveloperSettings.h"
+#include "GenericPlatform/GenericPlatformInputPump.h"
+#include "Misc/CoreDelegates.h"
+#include "UObject/UObjectGlobals.h"
+#endif	// #if WITH_EDITOR || WITH_RELOAD
+
 #define LOCTEXT_NAMESPACE "GameInputBaseModule" 
 
 namespace UE::GameInput
@@ -27,6 +34,34 @@ namespace UE::GameInput
 	// A singleton pointer to the base GameInput interface.
 	// This provides access to reading the input stream, device callbacks, and more.
 	static TComPtr<IGameInput> GGameInputInterface;
+
+#if WITH_EDITOR
+	// Device polls off the game thread read the settings that the last game-thread call of UGameInputPlatformSettings::Get
+	// resolved. In the editor the simulated platform can change while devices are connected, so make one at the start
+	// of every frame.
+	static FDelegateHandle GRefreshPlatformSettingsOnBeginFrameHandle;
+
+	static void RefreshPlatformSettings()
+	{
+		UGameInputPlatformSettings::Get();
+	}
+#endif	// #if WITH_EDITOR
+
+#if WITH_RELOAD
+	// A reload can reinstance the settings class, and then it collects the old object. Point the cache at the new object
+	// before that, and wait out any device poll off the game thread that may still use the old one.
+	// This does not cover the reload itself: the reload has no notification before it reinstances, so from the time the
+	// new code is loaded until this runs, a poll off the game thread can read the old object with the new class layout.
+	// The settings manager lookup that polls used before had the same window. Do not change the layout of
+	// UGameInputPlatformSettings with a live reload while the input thread polls devices.
+	static FDelegateHandle GRefreshPlatformSettingsOnReinstancingHandle;
+
+	static void RefreshPlatformSettingsAfterReinstancing()
+	{
+		UGameInputPlatformSettings::Get();
+		FGenericPlatformInputPump::Get().WaitForOffThreadPolls();
+	}
+#endif	// #if WITH_RELOAD
 }
 
 #if PLATFORM_WINDOWS
@@ -159,10 +194,30 @@ void FGameInputBaseModule::StartupModule()
 	
 	InitializeGameInputKeys();
 	
+#if WITH_EDITOR
+	if (GIsEditor)
+	{
+		UE::GameInput::GRefreshPlatformSettingsOnBeginFrameHandle = FCoreDelegates::OnBeginFrame.AddStatic(&UE::GameInput::RefreshPlatformSettings);
+	}
+#endif	// #if WITH_EDITOR
+
+#if WITH_RELOAD
+	UE::GameInput::GRefreshPlatformSettingsOnReinstancingHandle = FCoreUObjectDelegates::ReloadReinstancingCompleteDelegate.AddStatic(&UE::GameInput::RefreshPlatformSettingsAfterReinstancing);
+#endif	// #if WITH_RELOAD
 }
 
 void FGameInputBaseModule::ShutdownModule()
 {
+#if WITH_EDITOR
+	FCoreDelegates::OnBeginFrame.Remove(UE::GameInput::GRefreshPlatformSettingsOnBeginFrameHandle);
+	UE::GameInput::GRefreshPlatformSettingsOnBeginFrameHandle.Reset();
+#endif	// #if WITH_EDITOR
+
+#if WITH_RELOAD
+	FCoreUObjectDelegates::ReloadReinstancingCompleteDelegate.Remove(UE::GameInput::GRefreshPlatformSettingsOnReinstancingHandle);
+	UE::GameInput::GRefreshPlatformSettingsOnReinstancingHandle.Reset();
+#endif	// #if WITH_RELOAD
+
 #if UE_GAME_INPUT_SUPPORTS_HAPTICS
 	ShutdownHapticAudioFactory();
 #endif

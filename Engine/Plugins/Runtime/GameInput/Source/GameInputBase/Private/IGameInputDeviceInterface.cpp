@@ -9,6 +9,7 @@
 #include "GameInputHapticEndpointFactory.h"
 #endif	// UE_GAME_INPUT_SUPPORTS_HAPTICS
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
+#include "GenericPlatform/GenericPlatformInputPump.h"
 #include "Misc/CoreDelegates.h"
 #include "GenericPlatform/IInputInterface.h"
 #include "HAL/IConsoleManager.h"
@@ -70,6 +71,14 @@ IGameInputDeviceInterface::IGameInputDeviceInterface(const TSharedRef<FGenericAp
 	, bIsAppCurrentlyConstrained(false)
 	, bWasAppConstrainedLastTick(false)
 {
+	// Resolve the platform settings on the game thread before this device is polled. Polls on the input thread then
+	// read the cached object instead of looking it up there (see UGameInputPlatformSettings::Get). Input device modules
+	// can register, and so create their device, off the game thread. Then lookups go through the settings manager, as
+	// before, until a game-thread call (such as the game thread's own device poll) fills the cache.
+	if (IsInGameThread())
+	{
+		UGameInputPlatformSettings::Get();
+	}
 }
 
 IGameInputDeviceInterface::~IGameInputDeviceInterface()
@@ -630,6 +639,17 @@ void IGameInputDeviceInterface::ProcessDeferredDeviceConnectionChanges()
 			// No status means that the device has been disconnected
 			if (Event.Status == EInputDeviceConnectionState::Disconnected)
 			{
+				// The disconnect sends the device's final release and zero events. Send them on the channel that
+				// carries the device's other input, so they reach the same consumer and drain after the events it
+				// queued earlier. On another channel they could drain first, and an older stick value or press
+				// would then be the last one applied. Keyboard/mouse-only devices use the Platform channel, all
+				// other devices the Game channel (see SendPlatformInputEvents and SendControllerEvents).
+				const FGameInputDeviceContainer* DisconnectedDeviceData = GetDeviceData(Event.Device);
+				const EInputEventChannel DeviceChannel = (DisconnectedDeviceData && DisconnectedDeviceData->IsKeyboardMouseOnlyDevice())
+					? EInputEventChannel::Platform
+					: EInputEventChannel::Game;
+				FGenericPlatformInputPump::FScopedInputChannel ChannelScope(DeviceChannel);
+
 				HandleDeviceDisconnected(Event.Device, Event.Timestamp);
 			}
 			else if (Event.Status == EInputDeviceConnectionState::Connected)
