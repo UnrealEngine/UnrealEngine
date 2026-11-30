@@ -6,8 +6,11 @@
 #include "Transport/UdpMessageTransport.h"
 #include "Tests/UdpMessagingTestTypes.h"
 #include "MessageEndpoint.h"
+#include "Common/UdpSocketBuilder.h"
 #include "HAL/CriticalSection.h"
 #include "Misc/ScopeLock.h"
+#include "Sockets.h"
+#include "SocketSubsystem.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUdpMessageTransportTest, "System.Core.Messaging.Transports.Udp.UdpMessageTransport", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUdpMessageDiscoveryTest, "System.Core.Messaging.Transports.Udp.UdpMessageDiscovery", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -28,13 +31,15 @@ public:
 
 public:
 
-	const TArray<FGuid>& GetDiscoveredNodes() const
+	TArray<FGuid> GetDiscoveredNodes() const
 	{
+		FScopeLock ScopeLock(&NodesLock);
 		return DiscoveredNodes;
 	}
 
-	const TArray<FGuid>& GetLostNodes() const
+	TArray<FGuid> GetLostNodes() const
 	{
+		FScopeLock ScopeLock(&NodesLock);
 		return LostNodes;
 	}
 
@@ -64,11 +69,13 @@ public:
 
 	virtual void DiscoverTransportNode(const FGuid& NodeId) override
 	{
+		FScopeLock ScopeLock(&NodesLock);
 		DiscoveredNodes.Add(NodeId);
 	}
 
 	virtual void ForgetTransportNode(const FGuid& NodeId) override
 	{
+		FScopeLock ScopeLock(&NodesLock);
 		LostNodes.Add(NodeId);
 	}
 
@@ -89,6 +96,7 @@ private:
 
 	void TestWildcardEndpointExclusion();
 
+	mutable FCriticalSection NodesLock;
 	TArray<FGuid> DiscoveredNodes;
 	TArray<FGuid> LostNodes;
 	int32 NumReceivedMessages;
@@ -151,6 +159,32 @@ bool FUdpMessageTransportTestLocalAddress::RunTest(const FString& Parameters)
 	return true;
 }
 
+static uint16 AllocateUnusedUdpPort(uint16 FallbackPort)
+{
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	if (SocketSubsystem == nullptr)
+	{
+		return FallbackPort;
+	}
+
+	FSocket* ProbeSocket = FUdpSocketBuilder(TEXT("UdpMessageTestPortProbe"))
+		.BoundToEndpoint(FIPv4Endpoint(FIPv4Address::InternalLoopback, 0));
+	if (ProbeSocket == nullptr)
+	{
+		return FallbackPort;
+	}
+
+	const int32 BoundPort = ProbeSocket->GetPortNo();
+	SocketSubsystem->DestroySocket(ProbeSocket);
+	return (BoundPort > 0 && BoundPort <= UINT16_MAX) ? static_cast<uint16>(BoundPort) : FallbackPort;
+}
+
+static FString FormatDiscoveredNodes(const TArray<FGuid>& Nodes)
+{
+	const FString NodeIds = FString::JoinBy(Nodes, TEXT(", "), [](const FGuid& Id) { return Id.ToString(); });
+	return FString::Printf(TEXT("count=%d, nodes=[%s]"), Nodes.Num(), *NodeIds);
+}
+
 static bool TestTransportNodeDiscovery(FAutomationTestBase& Test, FUdpMessageTransportTestState& Transport1, FUdpMessageTransportTestState& Transport2)
 {
 	if (!Test.TestTrue(TEXT("The first transport must start"), Transport1.Start()))
@@ -159,7 +193,12 @@ static bool TestTransportNodeDiscovery(FAutomationTestBase& Test, FUdpMessageTra
 	}
 	FPlatformProcess::Sleep(3.0f);
 
-	Test.TestTrue(TEXT("A single message transport must not discover any remote nodes"), Transport1.GetDiscoveredNodes().Num() == 0);
+	const TArray<FGuid> InitialNodes1 = Transport1.GetDiscoveredNodes();
+	if (InitialNodes1.Num() != 0)
+	{
+		Test.AddError(FString::Printf(TEXT("A single message transport must not discover any remote nodes (%s)"),
+			*FormatDiscoveredNodes(InitialNodes1)));
+	}
 
 	if (!Test.TestTrue(TEXT("The second transport must start"), Transport2.Start()))
 	{
@@ -167,8 +206,8 @@ static bool TestTransportNodeDiscovery(FAutomationTestBase& Test, FUdpMessageTra
 	}
 	FPlatformProcess::Sleep(3.0f);
 
-	const TArray<FGuid>& DiscoveredNodes1 = Transport1.GetDiscoveredNodes();
-	const TArray<FGuid>& DiscoveredNodes2 = Transport2.GetDiscoveredNodes();
+	const TArray<FGuid> DiscoveredNodes1 = Transport1.GetDiscoveredNodes();
+	const TArray<FGuid> DiscoveredNodes2 = Transport2.GetDiscoveredNodes();
 
 	if (DiscoveredNodes1.Num() == 0)
 	{
@@ -182,8 +221,16 @@ static bool TestTransportNodeDiscovery(FAutomationTestBase& Test, FUdpMessageTra
 		return false;
 	}
 
-	Test.TestTrue(TEXT("The first transport must discover exactly one node"), DiscoveredNodes1.Num() == 1);
-	Test.TestTrue(TEXT("The second transport must discover exactly one node"), DiscoveredNodes2.Num() == 1);
+	if (DiscoveredNodes1.Num() != 1)
+	{
+		Test.AddError(FString::Printf(TEXT("The first transport must discover exactly one node (%s)"),
+			*FormatDiscoveredNodes(DiscoveredNodes1)));
+	}
+	if (DiscoveredNodes2.Num() != 1)
+	{
+		Test.AddError(FString::Printf(TEXT("The second transport must discover exactly one node (%s)"),
+			*FormatDiscoveredNodes(DiscoveredNodes2)));
+	}
 	Test.TestTrue(TEXT("The discovered node IDs must be valid"), DiscoveredNodes1[0].IsValid() && DiscoveredNodes2[0].IsValid());
 	Test.TestTrue(TEXT("The discovered node IDs must be unique"), DiscoveredNodes1[0] != DiscoveredNodes2[0]);
 
@@ -192,8 +239,9 @@ static bool TestTransportNodeDiscovery(FAutomationTestBase& Test, FUdpMessageTra
 
 bool FUdpMessageDiscoveryTest::RunTest(const FString& Parameters)
 {
-	const FIPv4Endpoint MulticastEndpoint(FIPv4Address(231, 0, 0, 1), 7777);
-	const FIPv4Endpoint UnicastEndpoint = FIPv4Endpoint::Any;
+	const uint16 MulticastPort = AllocateUnusedUdpPort(7777);
+	const FIPv4Endpoint MulticastEndpoint(FIPv4Address(231, 0, 0, 1), MulticastPort);
+	const FIPv4Endpoint UnicastEndpoint(FIPv4Address::InternalLoopback, 0);
 	const uint8 MulticastTimeToLive = 0;
 
 	FUdpMessageTransportTestState Transport1(*this, UnicastEndpoint, MulticastEndpoint, MulticastTimeToLive);
@@ -204,9 +252,16 @@ bool FUdpMessageDiscoveryTest::RunTest(const FString& Parameters)
 
 bool FUdpMessageTransportTest::RunTest(const FString& Parameters)
 {
-	const FIPv4Endpoint MulticastEndpoint1(FIPv4Address(231, 0, 0, 1), 7777);
-	const FIPv4Endpoint MulticastEndpoint2(FIPv4Address(231, 0, 0, 1), 7778);
-	const FIPv4Endpoint UnicastEndpoint = FIPv4Endpoint::Any;
+	const uint16 Port1 = AllocateUnusedUdpPort(7777);
+	uint16 Port2 = AllocateUnusedUdpPort(7778);
+	if (Port2 == Port1)
+	{
+		Port2 = (Port1 == UINT16_MAX) ? 7778 : Port1 + 1;
+	}
+
+	const FIPv4Endpoint MulticastEndpoint1(FIPv4Address(231, 0, 0, 1), Port1);
+	const FIPv4Endpoint MulticastEndpoint2(FIPv4Address(231, 0, 0, 1), Port2);
+	const FIPv4Endpoint UnicastEndpoint(FIPv4Address::InternalLoopback, 0);
 	const uint8 MulticastTimeToLive = 0;
 	const int32 NumTestMessages = 10000;
 	const int32 MessageSize = 1280;
