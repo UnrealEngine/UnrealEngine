@@ -46,7 +46,8 @@ namespace EpicGames.Core.Tests.Logging
 		{
 			FileReference file = new("foo.txt");
 			string value = RenderLogValue(LogValue.SourceFile(file, "foo"));
-			Assert.AreEqual(value, "{\"$type\":\"SourceFile\",\"$text\":\"foo\",\"file\":\"" + file.FullName.Replace("\\", "\\\\", StringComparison.Ordinal) + "\"}");
+			string expected = "{\"$type\":\"SourceFile\",\"$text\":\"foo\",\"file\":\"" + JsonEncodedText.Encode(file.FullName).ToString() + "\"}";
+			Assert.AreEqual(expected, value);
 		}
 	}
 }
