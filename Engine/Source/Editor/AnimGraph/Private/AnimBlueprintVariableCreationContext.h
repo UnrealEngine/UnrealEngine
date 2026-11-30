@@ -18,6 +18,7 @@ private:
 	// IAnimBlueprintVariableCreationContext interface
 	virtual FProperty* CreateVariable(const FName Name, const FEdGraphPinType& Type) override;
 	virtual FProperty* CreateUniqueVariable(UObject* InForObject, const FEdGraphPinType& Type) override;
+	virtual EKismetCompileType::Type GetCompileType() const override;
 
 	FAnimBlueprintCompilerContext* CompilerContext;
 };

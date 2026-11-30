@@ -22,8 +22,16 @@ void UK2Node_PropertyAccess::CreateClassVariablesFromBlueprint(IAnimBlueprintVar
 {
 	GeneratedPropertyName = NAME_None;
 
-	const bool bRequiresCachedVariable = !bWasResolvedThreadSafe || UAnimBlueprintExtension_PropertyAccess::ContextRequiresCachedVariable(ContextId);
-	
+	// Thread safety can only be resolved against a complete skeleton class, so refresh it in the full pass and
+	// conservatively create the variable in the skeleton pass.
+	const bool bIsSkeletonPass = InCreationContext.GetCompileType() == EKismetCompileType::SkeletonOnly;
+	if (!bIsSkeletonPass && GetBlueprint()->SkeletonGeneratedClass)
+	{
+		ResolvePropertyAccess();
+	}
+
+	const bool bRequiresCachedVariable = bIsSkeletonPass || !bWasResolvedThreadSafe || UAnimBlueprintExtension_PropertyAccess::ContextRequiresCachedVariable(ContextId);
+
 	if(ResolvedPinType != FEdGraphPinType() && ResolvedPinType.PinCategory != UEdGraphSchema_K2::PC_Wildcard && bRequiresCachedVariable)
 	{
 		// Create internal generated destination property (only if we were not identified as thread safe)
@@ -101,7 +109,13 @@ void UK2Node_PropertyAccess::ExpandNode(FKismetCompilerContext& InCompilerContex
 	else
 	{
 		const bool bRequiresCachedVariable = !bWasResolvedThreadSafe || UAnimBlueprintExtension_PropertyAccess::ContextRequiresCachedVariable(ContextId);
-		check(!bRequiresCachedVariable);
+		if (bRequiresCachedVariable)
+		{
+			// No cached variable could be created, because the path did not resolve to a type
+			InCompilerContext.MessageLog.Error(*FText::Format(LOCTEXT("PropertyAccess_UnresolvedPath", "@@ could not resolve '{0}'. Check that the property or function it binds to still exists and is accessible."), TextPath).ToString(), this);
+			BreakAllNodeLinks();
+			return;
+		}
 
 		UEnum* EnumClass = StaticEnum<EAnimPropertyAccessCallSite>();
 		check(EnumClass != nullptr);

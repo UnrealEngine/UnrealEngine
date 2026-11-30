@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "UObject/Interface.h"
+#include "Engine/Blueprint.h"
 
 #include "IClassVariableCreator.generated.h"
 
@@ -20,6 +21,9 @@ public:
 	
 	/** Create a uniquely named variable corresponding to an object in the current class. */
 	virtual FProperty* CreateUniqueVariable(UObject* InForObject, const FEdGraphPinType& Type) = 0;
+
+	/** Get the compile type of the current pass. */
+	virtual EKismetCompileType::Type GetCompileType() const = 0;
 };
 
 UINTERFACE(MinimalAPI)

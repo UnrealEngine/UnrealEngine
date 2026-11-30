@@ -12,3 +12,8 @@ FProperty* FAnimBlueprintVariableCreationContext::CreateUniqueVariable(UObject* 
 {
 	return CompilerContext->CreateUniqueVariable(InForObject, Type);
 }
+
+EKismetCompileType::Type FAnimBlueprintVariableCreationContext::GetCompileType() const
+{
+	return CompilerContext->CompileOptions.CompileType;
+}
