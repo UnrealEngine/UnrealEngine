@@ -20,8 +20,11 @@ namespace EpicGames.Perforce
 {
 	/// <summary>
 	/// Experimental implementation of <see cref="IPerforceConnection"/> which wraps the native C++ API.
+	///
+	/// Commands queue and run one at a time, in order, on a background thread, and each one starts only once the output of the
+	/// one before it has been disposed. <see cref="IsDropped"/> is written by that thread and may be read from any thread.
 	/// </summary>
-	public sealed class NativePerforceConnection : IPerforceConnection, IPerforceServerVariables, IDisposable
+	public sealed class NativePerforceConnection : IPerforceConnection, IPerforceServerVariables, IPerforceConnectionStatus, IDisposable
 	{
 		const string NativeDll = "EpicGames.Perforce.Native";
 
@@ -34,6 +37,15 @@ namespace EpicGames.Perforce
 		/// Set once the native library turns out not to have the function for setting variables (an older build). Only touched by the thread that runs commands.
 		/// </summary>
 		bool _serverVariablesUnsupported;
+
+		/// <summary>
+		/// Whether the connection to the server was dropped, as of the last command. Only the thread that runs commands sets it, and
+		/// only once, so the drop is logged once. Volatile so that other threads, such as a connection pool, read the latest value.
+		/// </summary>
+		volatile bool _dropped;
+
+		/// <inheritdoc/>
+		public bool IsDropped => _dropped;
 
 		/// <summary>
 		/// The track handler the native client was created for, or null if it was not asked for track output
@@ -115,6 +127,10 @@ namespace EpicGames.Perforce
 
 		[DllImport(NativeDll, CallingConvention = CallingConvention.Cdecl)]
 		static extern void Client_CancelCommand(IntPtr client);
+
+		// Non-zero once the connection to the server was dropped, after which every command on it fails
+		[DllImport(NativeDll, CallingConvention = CallingConvention.Cdecl)]
+		static extern int Client_IsDropped(IntPtr client);
 
 		[DllImport(NativeDll, CallingConvention = CallingConvention.Cdecl)]
 		static extern void Client_Destroy(IntPtr client);
@@ -795,6 +811,13 @@ namespace EpicGames.Perforce
 					// has run, so setting them earlier could leave them behind for the next command
 					ApplyServerVariables(serverVariables);
 					Client_Command(_client, commandBytes, nativeArgs.Count, [.. nativeArgs], inputData, inputData?.Length ?? 0, promptResponseBytes, interceptIo);
+
+					// Before the output is completed, so a caller which has read all of it, or disposed it, sees the new state
+					if (!_dropped && Client_IsDropped(_client) != 0)
+					{
+						_dropped = true;
+						Logger.LogDebug("Conn {ConnectionId}: Connection to the server was dropped during {Command}", _uniqueId, command);
+					}
 				}
 				catch (Exception ex)
 				{
