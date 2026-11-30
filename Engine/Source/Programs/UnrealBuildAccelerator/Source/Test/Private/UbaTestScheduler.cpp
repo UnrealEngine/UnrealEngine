@@ -38,7 +38,13 @@ namespace uba
 
 		// Read after Stop, where the shutdown check has run
 		static u64 GetLeakedMemGroupProcessCounts(Scheduler& scheduler) { return scheduler.m_memoryWatchdog.GetLeakedProcessCounts(); }
-		static u64 GetLocalExitCount(Scheduler& scheduler) { return scheduler.m_memoryWatchdog.GetLocalExitCount(); }
+		static u64 GetKilledPeakReserve(Scheduler& scheduler) { return scheduler.m_memoryWatchdog.GetKilledPeakReserve(); }
+		static void SetKilledPeakReserve(Scheduler& scheduler, u64 reserve)
+		{
+			auto& watchdog = scheduler.m_memoryWatchdog;
+			watchdog.m_killedPeakHold = reserve;
+			watchdog.m_killedPeakHoldBase = watchdog.m_localFreedTotal;
+		}
 		static SchedulerStats& Stats(Scheduler& scheduler) { return scheduler.m_stats; }
 
 		class ReturningProcess final : public Process
@@ -254,6 +260,90 @@ namespace uba
 			CHECK_TRUE(completionCount == 1);
 			CHECK_TRUE(completionExitCode == 0);
 			CHECK_TRUE(predictionQueries == 1);
+			return true;
+		}
+
+		// A racing local copy that loses exits cancelled without being returned, and frees memory a memory kill holds spawns back for
+		static bool RunLostLocalRace(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir)
+		{
+			SchedulerCreateInfo createInfo(session);
+			createInfo.memWatchdog = false;
+			createInfo.maxRacingPercent = 0;
+			Scheduler scheduler(createInfo);
+
+			StringBuffer<> testApp;
+			GetTestAppPath(logger, testApp);
+
+			ProcessStartInfo processInfo;
+			processInfo.application = testApp.data;
+			processInfo.arguments = TC("sleep=10");
+			processInfo.workingDir = workingDir;
+			processInfo.description = TC("Lost local race");
+			EnqueueProcessInfo enqueueInfo(processInfo);
+			u32 index = scheduler.EnqueueProcess(enqueueInfo);
+			auto& entry = scheduler.m_processEntries[index];
+			scheduler.EraseFromQueue(scheduler.GetReadyToRunQueue(entry), index);
+			entry.runStatus = Scheduler::RunStatus_Running;
+			scheduler.TransitionStats(entry, Scheduler::StatsState_Active, 1.0f);
+			scheduler.StatsRunning(scheduler.m_stats, Scheduler::Category_Remote, 1, 1.0f);
+			scheduler.m_activeRacingProcessWeight = 1.0f;
+
+			// Keep one reference ourselves, in addition to the two exit callbacks.
+			Scheduler::ExitProcessInfo exitInfo;
+			exitInfo.scheduler = &scheduler;
+			exitInfo.startInfo = entry.info;
+			exitInfo.refCount = 3;
+			exitInfo.processIndex = index;
+			exitInfo.processCount = 2;
+			exitInfo.runningCategory = Scheduler::Category_Remote;
+
+			auto cleanup = MakeGuard([&]() { entry.runStatus = Scheduler::RunStatus_Skipped; });
+			constexpr u64 Reserve = 1ull << 50;
+			SetKilledPeakReserve(scheduler, Reserve);
+
+			// The local copy must be running natively when it loses, or it frees nothing
+			ManualResetEvent created(EventCreate);
+			session.SetNativeProcessCreatedFunc([&](ProcessImpl&) { created.Set(); });
+			auto createdGuard = MakeGuard([&]() { session.SetNativeProcessCreatedFunc({}); });
+
+			ProcessStartInfo localInfo = processInfo;
+			localInfo.arguments = TC("sleep=30000");
+			localInfo.userData = &exitInfo;
+			localInfo.exitedFunc = [](void* userData, const ProcessHandle& handle, ProcessExitedResponse&)
+				{
+					auto ei = (Scheduler::ExitProcessInfo*)userData;
+					ei->scheduler->ProcessExited(ei, handle);
+				};
+			ProcessHandle local = session.RunProcess(localInfo, true, true);
+			auto localGuard = MakeGuard([&]() { local.Cancel(); local.WaitForExit(60'000); }); // Its exit callback points at exitInfo
+			CHECK_TRUE(created.IsSet(60'000));
+			CHECK_TRUE(local.Cancel());
+			CHECK_TRUE(local.WaitForExit(60'000));
+			createdGuard.Execute(); // Only now has the process thread left the callback
+			CHECK_TRUE(exitInfo.processCount == 1);
+			CHECK_TRUE(local.GetPeakMemory() != 0);
+			CHECK_TRUE(GetKilledPeakReserve(scheduler) == Reserve - local.GetPeakMemory());
+
+			// The remote copy still owns the action. Returning it requeues the entry, which then runs for real
+			processInfo.userData = &exitInfo;
+			auto remoteProcess = new ReturningProcess(scheduler, processInfo, true);
+			ProcessHandle remote(remoteProcess);
+			CHECK_TRUE(scheduler.ProcessReturned(*remoteProcess, false));
+			CHECK_TRUE(exitInfo.processCount == 0);
+			CHECK_TRUE(exitInfo.refCount == 1);
+			CHECK_TRUE(entry.runStatus == Scheduler::RunStatus_QueuedForRun);
+			CHECK_TRUE(scheduler.m_activeRacingProcessWeight == 0.0f);
+
+			cleanup.Cancel();
+			ManualResetEvent finished(EventCreate);
+			Atomic<u32> completionCount = 0;
+			Atomic<u32> completionExitCode = ~0u;
+			scheduler.SetProcessFinishedCallback([&](u32, const ProcessHandle& ph) { completionExitCode = ph.GetExitCode(); ++completionCount; finished.Set(); });
+			scheduler.Start();
+			finished.IsSet();
+			scheduler.Stop();
+			CHECK_TRUE(completionCount == 1);
+			CHECK_TRUE(completionExitCode == 0);
 			return true;
 		}
 
@@ -566,6 +656,12 @@ namespace uba
 	{
 		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
 			{ return SchedulerTestAccess::RunLocalReturnRaisesPrediction(logger, session, workingDir); });
+	}
+
+	UBA_TEST(Scheduler, LostLocalRaceFreesKilledPeakHold)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
+			{ return SchedulerTestAccess::RunLostLocalRace(logger, session, workingDir); });
 	}
 
 	UBA_TEST(Scheduler, RemainingRemoteWeightAfterRemoteRun)
@@ -1524,6 +1620,9 @@ namespace uba
 				processInfo.arguments = GetSystemArguments();
 				processInfo.workingDir = workingDir;
 
+				constexpr u64 Reserve = 1ull << 50;
+				SchedulerTestAccess::SetKilledPeakReserve(scheduler, Reserve);
+
 				EnqueueProcessInfo skipped(processInfo);
 				skipped.skipAsSuccessWhenScheduled = true;
 				scheduler.EnqueueProcess(skipped);
@@ -1535,8 +1634,13 @@ namespace uba
 				while (finished != 1);
 
 				session.GetWorkManager().FlushWork(); // The skip runs as work, which still uses the scheduler after the skip counts as finished
-				CHECK_TRUE(SchedulerTestAccess::GetLocalExitCount(scheduler) == 0);
+				CHECK_TRUE(SchedulerTestAccess::GetKilledPeakReserve(scheduler) == Reserve);
 
+				// The detoured test app reports its peak at exit. A system binary can run without the detour on Mac and report none
+				StringBuffer<> testApp;
+				GetTestAppPath(logger, testApp);
+				processInfo.application = testApp.data;
+				processInfo.arguments = TC("sleep=10");
 				EnqueueProcessInfo ran(processInfo);
 				scheduler.EnqueueProcess(ran);
 				do
@@ -1545,7 +1649,7 @@ namespace uba
 
 				scheduler.Stop();
 
-				CHECK_TRUE(SchedulerTestAccess::GetLocalExitCount(scheduler) == 1);
+				CHECK_TRUE(SchedulerTestAccess::GetKilledPeakReserve(scheduler) < Reserve);
 
 				return true;
 			});

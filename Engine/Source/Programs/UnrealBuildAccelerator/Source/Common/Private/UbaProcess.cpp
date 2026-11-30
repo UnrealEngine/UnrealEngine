@@ -1032,7 +1032,8 @@ namespace uba
 				m_trackedInputs.resize(size + child.m_trackedInputs.size());
 				memcpy(m_trackedInputs.data() + size, child.m_trackedInputs.data(), child.m_trackedInputs.size());
 			}
-			AtomicMax(m_processStats.peakMemory, m_processStats.peakMemory + childMaxPeakMemory);
+			// Descendants a cancel killed were live together, so their sum stands in for the largest child
+			AtomicMax(m_processStats.peakMemory, m_processStats.peakMemory + Max(childMaxPeakMemory, m_cancelDescendantsMemory));
 			AtomicMax(m_processStats.detoursMemory, m_processStats.detoursMemory + childMaxDetoursMemory);
 
 			if (exitCode == 0 && m_firstMessageError != 0)
@@ -3576,6 +3577,8 @@ namespace uba
 			if (m_parentProcess == nullptr && m_nativeProcessId)
 			{
 				pid_t leaderPid = (pid_t)m_nativeProcessId;
+
+				m_cancelDescendantsMemory = GetDescendantsPrivateMemory((int)leaderPid);
 				CancelProcessTree((int)leaderPid);
 
 				// Bounded reap on the explicit cancel path; the leader is still a zombie until waited. FlushDeadProcesses picks up late-exiting descendants.

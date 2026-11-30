@@ -693,18 +693,22 @@ namespace uba
 
 	bool MemoryWatchdog::KillNewestProcess(const StringView& reason)
 	{
-		u64 localExitCount = m_localExitCount;
+		u64 freedBefore = m_localFreedTotal;
 		u64 killedPeakMemory = 0;
 		if (!m_hooks.killNewestProcess(reason, killedPeakMemory))
 			return false;
 
-		// Without per-process tracking the wait line sits on the kill line, so the first spawn after the cooldown would be killed too
-		AtomicMax(m_killedPeakReserve, killedPeakMemory);
-
-		// LocalProcessFinished counts before it clears, so an exit during the kill either shows here or clears after the raise
-		if (m_localExitCount != localExitCount)
-			m_killedPeakReserve = 0;
+		// Without per-process tracking the wait line sits on the kill line, so the first spawn after the cooldown would be killed too. What exits freed during the kill comes off this peak
+		u64 freedNow = m_localFreedTotal;
+		u64 heldBefore = m_killedPeakHold - Min(m_killedPeakHold, freedNow - m_killedPeakHoldBase);
+		m_killedPeakHold = Max(heldBefore, killedPeakMemory - Min(killedPeakMemory, freedNow - freedBefore));
+		m_killedPeakHoldBase = freedNow;
 		return true;
+	}
+
+	u64 MemoryWatchdog::GetKilledPeakReserve() const
+	{
+		return m_killedPeakHold - Min(m_killedPeakHold, m_localFreedTotal - m_killedPeakHoldBase);
 	}
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -883,7 +887,7 @@ namespace uba
 			tickInput.physicalKillReserve = m_settings.physicalKillReserve;
 			tickInput.commitOvershoot = m_commitOvershoot;
 			tickInput.physicalOvershoot = m_physicalOvershoot;
-			tickInput.killedPeakReserve = m_killedPeakReserve;
+			tickInput.killedPeakReserve = GetKilledPeakReserve();
 
 			MemTickOutput tick = ComputeMemTick(tickInput, m_settings.estimateMode, m_settings.thresholdMode);
 			PublishTick(tick, tickInput.pendingReserve);
@@ -924,14 +928,15 @@ namespace uba
 				m_logger.Info(TC("UbaMem,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%u,%u,%u,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu"), tickIndex, memTotal, memAvail, memUsed, tick.estimate, trackedProcessMemory, untrackedMemory, tick.waitThreshold, activeProcessCount, u32(m_delaySpawning.load()), u32(tickGroups.size()), tick.killThreshold, memInfo.physicalTotal, memInfo.commitLimit, memInfo.commitCharge, memPhysicalUsed, tick.physicalEstimate, tick.physicalWaitThreshold, tick.physicalKillThreshold);
 			}
 
+			// A pagefile-activity kill starts the cooldown as well, and runs without kill thresholds
+			if (m_lastKillTime && m_lastKillTime + MsToTime(KillCooldownMs) < GetTime())
+			{
+				m_lastKillTime = 0;
+				m_hooks.wakeScheduler();
+			}
+
 			if (tick.killThreshold || tick.physicalKillThreshold)
 			{
-				if (m_lastKillTime && m_lastKillTime + MsToTime(KillCooldownMs) < GetTime())
-				{
-					m_lastKillTime = 0;
-					m_hooks.wakeScheduler();
-				}
-
 				while (tickRead && ((tick.killThreshold && memUsed > tick.killThreshold) || (tick.physicalKillThreshold && memPhysicalUsed > tick.physicalKillThreshold)))
 				{
 					if (m_hooks.getRunningLocalCount() <= 1)
@@ -991,6 +996,7 @@ namespace uba
 							// Snapping the percent to where usage is right now only works against the base that percent is measured on
 							startWaitPercent = m_settings.thresholdMode != MemThresholdMode::Legacy ? u8(double(memPhysicalUsed)/double(memInfo.physicalTotal) * 100.0f) : u8(double(memUsed)/double(memTotal) * 100.0f);
 							str.Clear().Appendf(TC("Pagefile activity high (%llu writes). MemUsed %s, MemPhys %s, MemTot %s"), windowWrites, BytesToText(memUsed).str, BytesToText(memInfo.physicalTotal).str, BytesToText(memTotal).str);
+							m_lastKillTime = GetTime(); // The kill requeues and wakes the scheduler before the next tick publishes the snapped percent and the killed peak's reserve
 							KillNewestProcess(str); // Headroom thresholds ignore the snapped percent, so the killed peak's reserve is all that holds spawns back there
 							lastPageFileWriteTimeMs = TimeToMs(GetTime());
 						}

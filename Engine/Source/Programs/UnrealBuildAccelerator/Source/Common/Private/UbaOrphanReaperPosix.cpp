@@ -8,6 +8,7 @@
 #include "UbaStringBuffer.h"
 #include <fcntl.h>
 #include <signal.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/types.h>
@@ -91,8 +92,9 @@ namespace uba
 		return false;
 	}
 
-	// Two passes catch fork()s racing with the walk. Caller handles the leader.
-	static void KillDescendantsViaProc(pid_t rootPid)
+	// Each pass after the first walks everything found so far again. Caller handles the leader.
+	template<typename Func>
+	static void VisitDescendants(pid_t rootPid, int passes, bool requireSessionTag, const Func& visit)
 	{
 		char legacyTag[16];
 		const char* hostTag = GetOrphanReaperTag();
@@ -101,13 +103,13 @@ namespace uba
 			snprintf(legacyTag, sizeof(legacyTag), "%d", int(getpid()));
 			hostTag = legacyTag;
 		}
-		size_t hostTagLen = strlen(hostTag);
+		size_t hostTagLen = requireSessionTag ? strlen(hostTag) : 0;
 
 		pid_t stack[1024];
 		u32 stackSize = 0;
 		stack[stackSize++] = rootPid;
 
-		for (int pass = 0; pass < 2; ++pass)
+		for (int pass = 0; pass < passes; ++pass)
 		{
 			u32 cursor = 0;
 			if (pass) stack[stackSize++] = rootPid;
@@ -143,7 +145,7 @@ namespace uba
 						while (*tok >= '0' && *tok <= '9') { cp = cp * 10 + (*tok - '0'); ++tok; }
 						if (cp <= 1 || cp == rootPid) continue;
 						if (hostTagLen && !TaskHasSessionTag(cp, hostTag, hostTagLen)) continue;
-						::kill(cp, SIGKILL);
+						visit(cp);
 						if (stackSize < sizeof(stack)/sizeof(stack[0]))
 							stack[stackSize++] = cp;
 					}
@@ -155,14 +157,15 @@ namespace uba
 	#endif
 
 	#if PLATFORM_MAC
-	// No environ-via-/proc on macOS; can't filter by UBA_SESSION_PROCESS like the Linux variant.
-	static void KillDescendantsViaProc(pid_t rootPid)
+	// No environ-via-/proc on macOS; can't filter by UBA_SESSION_PROCESS like the Linux variant. Each pass after the first walks everything found so far again. Caller handles the leader.
+	template<typename Func>
+	static void VisitDescendants(pid_t rootPid, int passes, bool, const Func& visit)
 	{
 		pid_t stack[1024];
 		u32 stackSize = 0;
 		stack[stackSize++] = rootPid;
 
-		for (int pass = 0; pass < 2; ++pass)
+		for (int pass = 0; pass < passes; ++pass)
 		{
 			u32 cursor = 0;
 			if (pass) stack[stackSize++] = rootPid;
@@ -178,7 +181,7 @@ namespace uba
 				{
 					pid_t cp = kids[i];
 					if (cp <= 1 || cp == rootPid) continue;
-					::kill(cp, SIGKILL);
+					visit(cp);
 					if (stackSize < sizeof(stack)/sizeof(stack[0]))
 						stack[stackSize++] = cp;
 				}
@@ -188,6 +191,48 @@ namespace uba
 	#endif
 
 	#if PLATFORM_LINUX || PLATFORM_MAC
+	// Two passes catch fork()s racing with the walk. Caller handles the leader.
+	static void KillDescendantsViaProc(pid_t rootPid)
+	{
+		VisitDescendants(rootPid, 2, true, [](pid_t pid) { ::kill(pid, SIGKILL); });
+	}
+
+	// Close to the private bytes the detour reports at exit. On Linux, statm gives anonymous resident bytes, which leave out file-backed pages only this process maps, such as a mapped PCH. It is read instead of smaps_rollup, whose walk of every mapping would hold up the kill
+	static u64 GetPrivateMemoryBytes(pid_t pid)
+	{
+		#if PLATFORM_LINUX
+		char path[64];
+		snprintf(path, sizeof(path), "/proc/%d/statm", (int)pid);
+		int fd = ::open(path, O_RDONLY | O_CLOEXEC);
+		if (fd < 0)
+			return 0;
+		char buf[128];
+		ssize_t size = ::read(fd, buf, sizeof(buf) - 1);
+		::close(fd);
+		if (size <= 0)
+			return 0;
+		buf[size] = 0;
+		unsigned long long totalPages, residentPages, sharedPages;
+		if (sscanf(buf, "%llu %llu %llu", &totalPages, &residentPages, &sharedPages) != 3 || residentPages < sharedPages)
+			return 0;
+		return u64(residentPages - sharedPages) * u64(sysconf(_SC_PAGESIZE));
+		#else
+		rusage_info_v2 info;
+		if (proc_pid_rusage((int)pid, RUSAGE_INFO_V2, (rusage_info_t*)&info) != 0)
+			return 0;
+		return info.ri_phys_footprint;
+		#endif
+	}
+
+	u64 GetDescendantsPrivateMemory(int leaderPid)
+	{
+		// No session tag check, which misses a tag past the environ bytes it reads. The group kill takes such a descendant, so its memory counts too
+		u64 total = 0;
+		if (leaderPid > 1)
+			VisitDescendants((pid_t)leaderPid, 1, false, [&](pid_t pid) { total += GetPrivateMemoryBytes(pid); });
+		return total;
+	}
+
 	void CancelProcessTree(int leaderPid)
 	{
 		if (leaderPid <= 1) return;

@@ -1432,7 +1432,7 @@ namespace uba
 
 			SCOPED_CRITICAL_SECTION(m_wasReturnedLock, lock);
 			if (freedLocalMemory && !info->wasReturned) // A racing copy that lost. A returned one is the kill itself
-				m_memoryWatchdog.LocalProcessFinished();
+				m_memoryWatchdog.LocalProcessFinished(handle.GetPeakMemory());
 			info->wasReturned = false;
 			info->hasCheckedWasReturned = false;
 			return;
@@ -1446,7 +1446,7 @@ namespace uba
 		}
 
 		if (freedLocalMemory)
-			m_memoryWatchdog.LocalProcessFinished();
+			m_memoryWatchdog.LocalProcessFinished(handle.GetPeakMemory());
 
 		if (!si) // Can be a remote process or a failed reuse
 		{
@@ -2816,7 +2816,7 @@ namespace uba
 				u64 startTime = GetTime();
 				if (!ProcessReturned(*ph.m_process, true))
 					continue;
-				m_memoryWatchdog.LocalProcessFinished(); // ProcessExited counts no returned copy, since a memory kill's own exit frees nothing it waits for
+				m_memoryWatchdog.LocalProcessFinished(ph.GetPeakMemory()); // ProcessExited counts no returned copy, since a memory kill's own exit frees nothing it waits for
 				m_session.GetLogger().Debug(TC("Killed process %s (%s) - Too many racing processes"), ph.GetStartInfo().GetDescription(), TimeToText(GetTime() - startTime).str);
 				timeoutMs = 5;
 				break;

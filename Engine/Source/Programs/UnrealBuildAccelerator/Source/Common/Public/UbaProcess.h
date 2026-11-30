@@ -209,6 +209,7 @@ namespace uba
 		bool m_detourEnabled = true;
 		bool m_isArmBinary = false;
 		bool m_wasReused = false;
+		u64 m_cancelDescendantsMemory = 0; // What the descendants a cancel killed held, since they never send their exit stats. Message thread only
 		TString m_launchArguments;
 		TString m_realApplication;
 		const tchar* m_realWorkingDir = nullptr;

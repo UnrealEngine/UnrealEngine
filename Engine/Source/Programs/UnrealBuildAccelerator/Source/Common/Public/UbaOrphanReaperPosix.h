@@ -14,6 +14,7 @@ namespace uba
 	// address space; opt in only during early executable startup. Embedded callers keep shell behavior.
 	void SetupOrphanReaper(bool nativeWait = false); // Fork sidecar surviving host death; kills every descendant (cgroup.kill on Linux, ps-sid walk on macOS).
 	void CancelProcessTree(int leaderPid); // Synchronous SIGKILL of leader + every descendant via kill(-pgid) + /proc walk by UBA_SESSION_PROCESS.
+	u64 GetDescendantsPrivateMemory(int leaderPid); // Private bytes of the descendants CancelProcessTree would kill, which never get to send their exit stats.
 	void AppendOrphanReaperEnvironment(StringBufferBase& out); // Append this owner's UBA_SESSION_PROCESS entry.
 	#if PLATFORM_LINUX
 	void SetSubReaper(); // Adopt orphaned descendants so the owner can reap them.
