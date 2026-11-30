@@ -1787,10 +1787,12 @@ void FLoreSourceControlProvider::UpdateConflictsCache(const TArray<FString>& InN
 	for (const FString& Filename : InRemainingConflicts)
 	{
 		ConflictsRemaining.Emplace(Filename);
+		ConflictsUpcoming.Remove(Filename);
 	}
 
 	for (const FString& Filename : InUpcomingConflicts)
 	{
+		ConflictsRemaining.Remove(Filename);
 		ConflictsUpcoming.Emplace(Filename);
 	}
 }
