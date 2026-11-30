@@ -73,6 +73,7 @@ public:
 	virtual FQueryCounters GetQueryCounters() const override { return QueryCounters; }
 	virtual void CountReusedRequest(const FIoHash& QueryIdentity) override;
 
+	virtual void CreateDataItem(const FIoHash& Identity, const FIoHash& ProducingQuery) override;
 	virtual void FinalizeDataItem(const FIoHash& Identity, void* Object, const FDataItemType* Type) override;
 	virtual void FinalizeDataItemBytes(const FIoHash& Identity, TArray64<uint8>&& Bytes) override;
 	virtual void FinalizeEmptyDataItem(const FIoHash& Identity) override;

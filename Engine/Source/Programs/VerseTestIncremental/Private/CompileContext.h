@@ -32,6 +32,14 @@ public:
 		return GetSession().RequestQuery(Function, Forward<TArgs>(Args)...);
 	}
 
+	template <typename T>
+	TOutputHandle<T> CreateHandle()
+	{
+		TOutputHandle<T> Handle;
+		Handle.Identity = CreateHandleIdentity();
+		return Handle;
+	}
+
 	// Bytes of the file at its current hash, empty if it cannot be opened. Does not suspend.
 	TCompileHandleUntyped ReadFile(const uLang::CUTF8String& Path);
 
@@ -50,4 +58,8 @@ public:
 	virtual void FinalizeEmptyHandle(const FIoHash& Identity) = 0;
 
 	virtual void Suspend(const TCompileHandleUntyped& WaitingOnHandle) = 0;
+
+protected:
+	/** Makes the slot of the query's next handle. */
+	virtual FIoHash CreateHandleIdentity() = 0;
 };

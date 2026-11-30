@@ -56,6 +56,14 @@ void FCompileContext::FinalizeEmptyHandle(const FIoHash& Identity)
 	FilledIdentities.Add(Identity);
 }
 
+FIoHash FCompileContext::CreateHandleIdentity()
+{
+	const FIoHash Identity = MakeHandleIdentity(QueryIdentity, NumHandles);
+	Session.CreateDataItem(Identity, QueryIdentity);
+	++NumHandles;
+	return Identity;
+}
+
 void FCompileContext::CheckProducesHandle(const FIoHash& Identity) const
 {
 	const bool bProduces = Session.GetDataItemProducingQuery(Identity) == QueryIdentity;

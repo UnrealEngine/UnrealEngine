@@ -158,6 +158,9 @@ public:
 	/** A request found a query that was asked for before. */
 	virtual void CountReusedRequest(const FIoHash& QueryIdentity) = 0;
 
+	/** Makes a pending slot that the query fills in. The slot may be left from an earlier run of the query. */
+	virtual void CreateDataItem(const FIoHash& Identity, const FIoHash& ProducingQuery) = 0;
+
 	/** Pending to finalized, with a typed value. Takes ownership of Object, which must be allocated with FMemory::Malloc. */
 	virtual void FinalizeDataItem(const FIoHash& Identity, void* Object, const FDataItemType* Type) = 0;
 

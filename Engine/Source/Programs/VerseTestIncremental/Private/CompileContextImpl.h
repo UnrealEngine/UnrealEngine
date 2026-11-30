@@ -35,6 +35,12 @@ public:
 	// Handle the query suspended on, zero if none
 	FIoHash WaitingOnIdentity;
 
+	// Handles the query has, by index. The first is its output.
+	uint32 NumHandles = 1;
+
+protected:
+	virtual FIoHash CreateHandleIdentity() override;
+
 private:
 	// Asserts that the handle is one the query produces
 	void CheckProducesHandle(const FIoHash& Identity) const;

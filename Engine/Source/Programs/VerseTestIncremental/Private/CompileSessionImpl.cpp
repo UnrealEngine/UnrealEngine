@@ -77,26 +77,27 @@ void FCompileSession::Execute(const TCompileHandleUntyped& Target)
 
 		if (Executing->Fiber.IsFinished())
 		{
-			const FIoHash OutputIdentity = MakeHandleIdentity(Executing->Record.Request.Identity, 0);
-			const bool bFinalizedOutput = GetDataItemState(OutputIdentity) == EDataItemState::Finalized;
-			if (!bFinalizedOutput)
-			{
-				const FQueryRegistration* Registration = FindQueryRegistrationByBaseIdentity(Executing->Record.Request.BaseIdentity);
-				UE_LOGF(LogVerseCompileSession, Error, "Query %hs returned without finalizing its output handle %ls.",
-					Registration != nullptr ? Registration->Name : "<unregistered>", *LexToString(OutputIdentity));
-			}
-			check(bFinalizedOutput);
-
 			Executing->Record.State = EQueryExecutionState::Completed;
 			++QueryCounters.NumRun;
 
 			FQueryResult& Result = Executing->Record.Result;
 			Result = FQueryResult();
-			Result.NumHandles = 1;
+			Result.NumHandles = Executing->Context.NumHandles;
 
 			for (uint32 Index = 0; Index < Result.NumHandles; ++Index)
 			{
 				const FIoHash OwnIdentity = MakeHandleIdentity(Executing->Record.Request.Identity, Index);
+
+				const bool bFinalized = GetDataItemState(OwnIdentity) == EDataItemState::Finalized;
+				if (!bFinalized)
+				{
+					// Logged first: a failed check prints nothing in this host.
+					const FQueryRegistration* Registration = FindQueryRegistrationByBaseIdentity(Executing->Record.Request.BaseIdentity);
+					UE_LOGF(LogVerseCompileSession, Error, "Query %hs returned without finalizing its handle %u, %ls.",
+						Registration != nullptr ? Registration->Name : "<unregistered>", Index, *LexToString(OwnIdentity));
+				}
+				check(bFinalized);
+
 				Result.HandleContentHashes.Add(GetDataItemContentHash(OwnIdentity));
 				Executing->Context.OpenedHandles.RemoveAll([&OwnIdentity](const FOpenedHandle& Opened) { return Opened.Identity == OwnIdentity; });
 			}
@@ -178,6 +179,18 @@ void FCompileSession::CreateHandle(const FIoHash& Identity, const FIoHash& Produ
 	FHandleEntry Handle;
 	Handle.ProducingQuery = ProducingQuery;
 	Handles.Add(Identity, MoveTemp(Handle));
+}
+
+void FCompileSession::CreateDataItem(const FIoHash& Identity, const FIoHash& ProducingQuery)
+{
+	if (const FHandleEntry* Existing = Handles.Find(Identity))
+	{
+		// The query ran before and made this handle then. Invalidation cleared it.
+		check(Existing->ProducingQuery == ProducingQuery && Existing->State == EDataItemState::Pending);
+		return;
+	}
+
+	CreateHandle(Identity, ProducingQuery);
 }
 
 void FCompileSession::CountReusedRequest(const FIoHash& QueryIdentity)
