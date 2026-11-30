@@ -133,6 +133,13 @@ public abstract class ApplePlatform : Platform
 
 			foreach (TargetReceipt Target in SC.StageTargets.Select(x => x.Receipt))
 			{
+				// The editor's .app holds only the executable and runs from the staged Binaries folder, where its dylibs are,
+				// so a copy in the root of the stage can't load them
+				if (Target.TargetType == TargetType.Editor)
+				{
+					continue;
+				}
+
 				string ExtraOptions =
 					// fiddle with some envvars to redirect the .app into root of Staging directory, without going under any build subdirectories
 					$"SYMROOT=\"{SC.StageDirectory.ParentDirectory}\" " +
