@@ -26,10 +26,13 @@ public:
 
 	/** Client receive: merges the received values of cached vars into the last known server state and hands it to Cache as the authoritative state at LocalFrame, claiming those fields when Cache takes it; ServerStamp, the payload's own server stamp, dates a state that arrives older than the history (INDEX_NONE falls back to the frame's recorded stamp). */
 	bool ConsumeReceivedFields(UCadenceStateCacheSubsystem& Cache, uint64 LocalFrame, TArrayView<FPredictsReceivedField> Fields, int64 ServerStamp = INDEX_NONE);
-	/** Client receive before the cache tracks the object (or before a frame maps): the stock write applies the values, and they are the server's values the later compares start from. */
-	void NoteReceivedFieldsUntracked(TArrayView<FPredictsReceivedField> Fields);
+	/** Client receive before the cache tracks the object (or before a frame maps): the stock write applies the values, and they are the server's values the later compares start from. Whether a field was one of the vars this source records. */
+	bool NoteReceivedFieldsUntracked(TArrayView<FPredictsReceivedField> Fields);
 	/** Revises captured predicted state in slots after CallFrame from the component's live vars. */
 	void ReviseCapturedPlaybackState(UCadenceStateCacheSubsystem& Cache, uint64 CallFrame);
+	/** The server's values as far as the payloads carried them, empty before the first: for the cache's last real state when a payload did not land. */
+	TConstArrayView<uint8> GetServerVars() const { return ServerState; }
+
 	/** False for a source that stands for its object's drivers alone. */
 	bool CachesVars() const { return !Vars.IsEmpty(); }
 
@@ -47,6 +50,9 @@ public:
 	virtual void LoadOpaqueStateAfterSkip_GameThread(TConstArrayView<uint8> Predicted, TConstArrayView<uint8> Landed) override;
 	virtual bool JudgeAlignedOpaqueState_GameThread(TConstArrayView<uint8> Predicted, TConstArrayView<uint8> Aligned, TConstArrayView<uint8> Landed, TConstArrayView<uint8> PreviousLanded, double StepsSincePreviousLanded, double FractionTolerance, FString* OutDifferences) const override;
 	virtual bool IsServerStateInFlight_GameThread() const override;
+	/** The <predicts> payload carries every change of a var to every client the object is replicated to; until a payload has carried every var the state still holds guesses of the client's, and the source cannot tell. */
+	virtual ECadenceServerSends GetServerSends_GameThread() const override;
+	virtual void ReadServerState_GameThread(TOptional<FCadenceBodyState>& OutSummary, TArray<uint8>& OutOpaque) const override;
 	virtual const APlayerState* GetDrivingPlayer_GameThread() const override;
 	virtual void GetDrivingPlayers_GameThread(TArray<const APlayerState*>& OutPlayers) const override;
 	virtual const FBodyInstance* FindRecordsPhysicsBodyForVD() const override;
@@ -56,6 +62,9 @@ public:
 	//~ End ICadenceStateSource interface
 
 private:
+	/** Whether a payload has carried every var, so ServerState holds no guess of the client's. */
+	bool HoldsEveryServerVar() const { return ServerState.Num() == StateSize && ServerKnown.CountSetBits() == Vars.Num(); }
+
 	/** The key the object's drivers are looked up under: the entity a component is on, else what UE::CadenceSceneGraph::GetDriverKey gives. */
 	UObject* FindDriverKey() const;
 	/** Writes the live object's value of every var no payload has carried into ServerState: there is no server value for them, so they stand as the client has them. */

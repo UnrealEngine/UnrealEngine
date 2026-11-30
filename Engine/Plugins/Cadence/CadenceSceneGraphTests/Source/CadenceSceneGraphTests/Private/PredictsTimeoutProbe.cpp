@@ -22,6 +22,13 @@ bool predicts_timeout_probe::ClientSeesTarget()
 	return bClientSeesTarget;
 }
 
+const predicts_timeout_probe* predicts_timeout_probe::UnaskedBumper = nullptr;
+
+bool predicts_timeout_probe::ClientBumpsUnasked()
+{
+	return UnaskedBumper == this;
+}
+
 void predicts_timeout_probe::Burn(int64 Microseconds)
 {
 	const double Until = FPlatformTime::Seconds() + static_cast<double>(Microseconds) * 1e-6;

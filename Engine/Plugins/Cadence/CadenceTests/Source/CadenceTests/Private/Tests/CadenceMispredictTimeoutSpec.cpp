@@ -48,6 +48,8 @@ BEGIN_DEFINE_SPEC(FCadenceMispredictTimeoutSpec, "Cadence.Tests.VariableFrame.Mi
 	static int32 NumTimeoutCorrections(const UE::Cadence::Tests::Proxy::FProbe& Probe, const UObject* Object);
 	/** The slot the first misprediction-timeout correction of Object landed at, Max when none did. */
 	static uint64 FirstTimeoutLanding(const UE::Cadence::Tests::Proxy::FProbe& Probe, const UObject* Object);
+	/** The slot the newest misprediction-timeout correction of Object landed at, Max when none did. */
+	static uint64 NewestTimeoutLanding(const UE::Cadence::Tests::Proxy::FProbe& Probe, const UObject* Object);
 	/** The frames the landing resimulated, which re-run the handler: from the landing to the head the correction was judged at. */
 	static uint64 ResimulatedWindow(uint64 CorrectionHead, uint64 Landing);
 	/** The nearest a pawn its handler keeps driving can come back to the server: the 12 cm of the stomp plus the drive over the frames the landing resimulated. */
@@ -162,6 +164,18 @@ uint64 FCadenceMispredictTimeoutSpec::FirstTimeoutLanding(const UE::Cadence::Tes
 	return TNumericLimits<uint64>::Max();
 }
 
+uint64 FCadenceMispredictTimeoutSpec::NewestTimeoutLanding(const UE::Cadence::Tests::Proxy::FProbe& Probe, const UObject* Object)
+{
+	for (int32 Index = Probe.Corrections.Num() - 1; Index >= 0; --Index)
+	{
+		if (Probe.Corrections[Index].bTimeoutCorrected && Probe.Corrections[Index].Object == Object)
+		{
+			return Probe.Corrections[Index].LocalFrame;
+		}
+	}
+	return TNumericLimits<uint64>::Max();
+}
+
 uint64 FCadenceMispredictTimeoutSpec::ResimulatedWindow(uint64 CorrectionHead, uint64 Landing)
 {
 	return (CorrectionHead != TNumericLimits<uint64>::Max() && Landing != TNumericLimits<uint64>::Max() && CorrectionHead > Landing) ? CorrectionHead - Landing : 0;
@@ -264,16 +278,20 @@ void FCadenceMispredictTimeoutSpec::Define()
 			/** The stick stays held, so the owner predicts the drive again after every correction: the nearest it comes to the server shows the correction. */
 			/** The nearest the pawn comes back, counted from the first misprediction-timeout correction on: the samples before it only drift away. */
 			double Nearest = TNumericLimits<double>::Max();
-			uint64 CorrectionHead = TNumericLimits<uint64>::Max();
+			/** The deepest any correction landed below its head: frame times that differ move it by a frame from one correction to the next, and the nearest sample may follow any of them. */
+			uint64 Resimulated = 0;
+			int32 NumSeen = 0;
 			for (int32 Frame = 0; Frame < 120; ++Frame)
 			{
 				Run(1);
-				if (NumTimeoutCorrections(OwnerProbe, OwnerPawn.Get()) > 0)
+				const int32 NumNow = NumTimeoutCorrections(OwnerProbe, OwnerPawn.Get());
+				if (NumNow > NumSeen && ClientDriver != nullptr)
 				{
-					if (CorrectionHead == TNumericLimits<uint64>::Max() && ClientDriver != nullptr)
-					{
-						CorrectionHead = ClientDriver->GetCadenceFrameNumber();
-					}
+					Resimulated = FMath::Max(Resimulated, ResimulatedWindow(ClientDriver->GetCadenceFrameNumber(), NewestTimeoutLanding(OwnerProbe, OwnerPawn.Get())));
+					NumSeen = NumNow;
+				}
+				if (NumNow > 0)
+				{
 					Nearest = FMath::Min(Nearest, FMath::Abs(OwnerPawn->GetActorLocation().X - ServerX));
 				}
 			}
@@ -281,19 +299,17 @@ void FCadenceMispredictTimeoutSpec::Define()
 
 			TestTrue(FString::Printf(TEXT("the server pawn never moved (%.1f -> %.1f)"), ServerX, ServerPawn->GetActorLocation().X), FMath::IsNearlyEqual(ServerPawn->GetActorLocation().X, ServerX, 0.5));
 			TestTrue(FString::Printf(TEXT("the owner's pawn was corrected by the misprediction timeout:%s"), *Describe(OwnerProbe)), NumTimeoutCorrections(OwnerProbe, OwnerPawn.Get()) > 0);
-			/** The landing resims the frames from the newest capture the server is known past, and the held stick drives the pawn again over them. */
-			const uint64 Resimulated = ResimulatedWindow(CorrectionHead, FirstTimeoutLanding(OwnerProbe, OwnerPawn.Get()));
+			/** A landing resims the frames from the newest capture the server is known past, and the held stick drives the pawn again over them. */
 			const double Allowed = NearestAllowed(DriftPerFrame, Resimulated);
 			TestTrue(FString::Printf(TEXT("the owner's pawn came back to within %.1f cm of the server pawn at least once (nearest %.2f cm; %.1f cm per frame over the frames the landing resimulated, plus 12)"), Allowed, Nearest, DriftPerFrame), Nearest < Allowed);
 		});
 
-		auto RunOwnerSilent = [this, Mode](bool bInputToProxies, bool bTickOffsetSync, bool bResim)
+		auto RunOwnerSilent = [this, Mode](bool bInputToProxies, bool bTickOffsetSync)
 		{
 			if (!SetUpWorlds(Mode, /*bResimOnRemoteMispredict*/ true))
 			{
 				return;
 			}
-			Fixture.CVars.SetInt(TEXT("cadence.StateCache.MispredictTimeout.Resim"), bResim ? 1 : 0);
 			if (!bInputToProxies)
 			{
 				Fixture.CVars.SetInt(TEXT("cadence.Input.ReplicateToSimProxies"), 0);
@@ -352,17 +368,10 @@ void FCadenceMispredictTimeoutSpec::Define()
 			const uint64 Resimulated = ResimulatedWindow(CorrectionHead, FirstTimeoutLanding(OwnerProbe, OwnerPawn.Get()));
 			const double Allowed = NearestAllowed(DriftPerFrame, Resimulated);
 			TestTrue(FString::Printf(TEXT("the owner's pawn came back to within %.1f cm of the server pawn at least once (nearest %.2f cm; %.1f cm per frame over the frames the landing resimulated, plus 12)"), Allowed, Nearest, DriftPerFrame), Nearest < Allowed);
-			/** The landing resims: the frames from the newest capture the server is known past to the head run again; the stomp at the head resims nothing. */
+			/** The landing resims: the frames from the newest capture the server is known past to the head run again. */
 			const uint64 ReplayFrames = ClientDriver ? ClientDriver->GetDriverStats().TotalGTReplayFrames : 0;
-			if (bResim)
-			{
-				TestTrue(FString::Printf(TEXT("the misprediction-timeout correction resimulated from the newest capture the server is known past (%llu frame(s) resimulated)"), static_cast<unsigned long long>(ReplayFrames - ResimFramesBefore)), ReplayFrames > ResimFramesBefore);
-				TestTrue(FString::Printf(TEXT("the misprediction-timeout correction landed below the head it was judged at (%llu frame(s))"), static_cast<unsigned long long>(Resimulated)), Resimulated > 0);
-			}
-			else
-			{
-				TestTrue(FString::Printf(TEXT("the misprediction-timeout correction stood at the head with no resim (%llu frame(s) resimulated)"), static_cast<unsigned long long>(ReplayFrames - ResimFramesBefore)), ReplayFrames == ResimFramesBefore);
-			}
+			TestTrue(FString::Printf(TEXT("the misprediction-timeout correction resimulated from the newest capture the server is known past (%llu frame(s) resimulated)"), static_cast<unsigned long long>(ReplayFrames - ResimFramesBefore)), ReplayFrames > ResimFramesBefore);
+			TestTrue(FString::Printf(TEXT("the misprediction-timeout correction landed below the head it was judged at (%llu frame(s))"), static_cast<unsigned long long>(Resimulated)), Resimulated > 0);
 			{
 				/** The heard clock must trail the server, never lead it: a stamp mistaken for a step or a step not yet run would both show here. */
 				const UCadenceSubsystem* ServerCadence = Fixture.ServerContext.World->GetSubsystem<UCadenceSubsystem>();
@@ -381,19 +390,15 @@ void FCadenceMispredictTimeoutSpec::Define()
 		};
 		It(*(TEXT("a change only the owner predicts is corrected while nothing else moves") + Suffix), [RunOwnerSilent]()
 		{
-			RunOwnerSilent(/*bInputToProxies*/ true, /*bTickOffsetSync*/ true, /*bResim*/ true);
+			RunOwnerSilent(/*bInputToProxies*/ true, /*bTickOffsetSync*/ true);
 		});
 		It(*(TEXT("a change only the owner predicts is corrected while nothing else moves and no input reaches the proxies") + Suffix), [RunOwnerSilent]()
 		{
-			RunOwnerSilent(/*bInputToProxies*/ false, /*bTickOffsetSync*/ true, /*bResim*/ true);
+			RunOwnerSilent(/*bInputToProxies*/ false, /*bTickOffsetSync*/ true);
 		});
 		It(*(TEXT("a change only the owner predicts is corrected while nothing else moves and the tick offset sync is off") + Suffix), [RunOwnerSilent]()
 		{
-			RunOwnerSilent(/*bInputToProxies*/ true, /*bTickOffsetSync*/ false, /*bResim*/ true);
-		});
-		It(*(TEXT("a change only the owner predicts is corrected at the head with no resim under cadence.StateCache.MispredictTimeout.Resim 0") + Suffix), [RunOwnerSilent]()
-		{
-			RunOwnerSilent(/*bInputToProxies*/ true, /*bTickOffsetSync*/ true, /*bResim*/ false);
+			RunOwnerSilent(/*bInputToProxies*/ true, /*bTickOffsetSync*/ false);
 		});
 
 		It(*(TEXT("a proxy driven by input the server ignores is corrected while nothing else moves") + Suffix), [this, Mode]()

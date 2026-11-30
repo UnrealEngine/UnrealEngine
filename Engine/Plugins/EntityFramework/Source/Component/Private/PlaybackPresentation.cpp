@@ -279,6 +279,11 @@ namespace UE::SceneGraphPlayback
 		}
 	}
 
+	bool IsCue(const UObject& Object)
+	{
+		return Object.IsA<verse::sound_component>() || Object.IsA<verse::particle_system_component>();
+	}
+
 	FPredictedPlayback::FPredictedPlayback() = default;
 
 	FPredictedPlayback::~FPredictedPlayback()

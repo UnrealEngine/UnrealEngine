@@ -5022,12 +5022,12 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 		TArray<UObject*, TInlineAllocator<16>> SlotObjects;
 		for (const FCadenceGTResimTarget& Target : Targets)
 		{
-			/** A divergence for a corrected input, for a state that landed past the rewind slot, for an object that died, or at a slot no judge rewinds to needs the resim. */
-			if (Target.bReplaysInput || Target.bLandsLater || Target.LocalFrame > NextFrame || !Target.Object.IsValid() || (!bJudgePerSlot && Target.LocalFrame != JudgeFrame))
+			/** A divergence for a corrected input, for a state that landed past the rewind slot, for one that is always resimulated, for an object that died, or at a slot no judge rewinds to needs the resim. */
+			if (Target.bReplaysInput || Target.bLandsLater || Target.bAlwaysResims || Target.LocalFrame > NextFrame || !Target.Object.IsValid() || (!bJudgePerSlot && Target.LocalFrame != JudgeFrame))
 			{
 				if (bLog)
 				{
-					NotJudgeable += FString::Printf(TEXT(" %ls(%ls%ls%ls%ls)"), *GetNameSafe(Target.Object.Get()), Target.bReplaysInput ? TEXT("input ") : TEXT(""), Target.bLandsLater ? TEXT("lands-later ") : TEXT(""),
+					NotJudgeable += FString::Printf(TEXT(" %ls(%ls%ls%ls%ls%ls)"), *GetNameSafe(Target.Object.Get()), Target.bReplaysInput ? TEXT("input ") : TEXT(""), Target.bLandsLater ? TEXT("lands-later ") : TEXT(""), Target.bAlwaysResims ? TEXT("always ") : TEXT(""),
 						(Target.LocalFrame > NextFrame || (!bJudgePerSlot && Target.LocalFrame != JudgeFrame)) ? TEXT("other-slot ") : TEXT(""), Target.Object.IsValid() ? TEXT("") : TEXT("dead "));
 				}
 				bJudgeable = false;

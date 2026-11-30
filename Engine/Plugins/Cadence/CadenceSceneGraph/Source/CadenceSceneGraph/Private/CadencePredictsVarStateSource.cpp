@@ -480,13 +480,13 @@ void FCadencePredictsVarStateSource::FillUnknownVarsFromLive(const UObject& Live
 	}
 }
 
-void FCadencePredictsVarStateSource::NoteReceivedFieldsUntracked(TArrayView<FPredictsReceivedField> Fields)
+bool FCadencePredictsVarStateSource::NoteReceivedFieldsUntracked(TArrayView<FPredictsReceivedField> Fields)
 {
 	using namespace UE::CadenceSceneGraph::Private;
 	const UObject* Live = Object.Get();
 	if (Live == nullptr)
 	{
-		return;
+		return false;
 	}
 	if (ServerState.Num() != StateSize)
 	{
@@ -494,6 +494,7 @@ void FCadencePredictsVarStateSource::NoteReceivedFieldsUntracked(TArrayView<FPre
 		ServerState.SetNumZeroed(StateSize);
 		FillUnknownVarsFromLive(*Live);
 	}
+	bool bCarriedRecordedVar = false;
 	for (const FPredictsReceivedField& Field : Fields)
 	{
 		const int32 VarIndex = Vars.IndexOfByKey(Field.Property);
@@ -501,8 +502,10 @@ void FCadencePredictsVarStateSource::NoteReceivedFieldsUntracked(TArrayView<FPre
 		{
 			CaptureValue(*Vars[VarIndex], Field.Value, ServerState.GetData() + Offsets[VarIndex]);
 			ServerKnown[VarIndex] = true;
+			bCarriedRecordedVar = true;
 		}
 	}
+	return bCarriedRecordedVar;
 }
 
 void FCadencePredictsVarStateSource::ReviseCapturedPlaybackState(UCadenceStateCacheSubsystem& Cache, uint64 CallFrame)
@@ -665,6 +668,26 @@ bool FCadencePredictsVarStateSource::IsServerStateInFlight_GameThread() const
 ECadenceStateFields FCadencePredictsVarStateSource::GetComparedFields() const
 {
 	return ECadenceStateFields::None;
+}
+
+ECadenceServerSends FCadencePredictsVarStateSource::GetServerSends_GameThread() const
+{
+	/** A sound or particle cue confirms or takes back its own predicted playback at its own deadline (UE::SceneGraphPlayback): the misprediction timeout leaves its vars to it. */
+	const UObject* Live = Object.Get();
+	if (Live != nullptr && UE::SceneGraphPlayback::IsCue(*Live))
+	{
+		return ECadenceServerSends::Never;
+	}
+	return HoldsEveryServerVar() ? ECadenceServerSends::OnChange : ECadenceServerSends::Unknown;
+}
+
+void FCadencePredictsVarStateSource::ReadServerState_GameThread(TOptional<FCadenceBodyState>& OutSummary, TArray<uint8>& OutOpaque) const
+{
+	/** The values the payloads so far carried, once they carried every var: a state holding a var none carried would put that var back to a guess of the client's when it lands. */
+	if (HoldsEveryServerVar())
+	{
+		OutOpaque = ServerState;
+	}
 }
 
 void FCadencePredictsVarStateSource::SaveOpaqueState_GameThread(TArray<uint8>& OutBytes) const

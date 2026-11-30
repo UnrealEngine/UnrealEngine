@@ -260,5 +260,10 @@ void UCadencePredictsVarsSubsystem::OnPredictsFieldsReceived(const UObject* Worl
 	}
 
 	// Fields applied by the stock writer remain known to the source even without a matching capture.
-	Source->NoteReceivedFieldsUntracked(Fields);
+	const bool bCarriedRecordedVar = Source->NoteReceivedFieldsUntracked(Fields);
+	/** The values the stock write applies are still the server's newest: the cache's last real state follows them, only while this source is the one it tracks the object with, and only when the payload held one of its vars: one that held none says nothing of them. */
+	if (bTracked && bCarriedRecordedVar)
+	{
+		StateCache->NoteUnlandedServerState(&Object, nullptr, Source->GetServerVars());
+	}
 }

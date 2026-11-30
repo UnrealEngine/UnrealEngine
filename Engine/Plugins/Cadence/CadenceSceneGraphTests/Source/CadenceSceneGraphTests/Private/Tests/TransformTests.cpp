@@ -1805,13 +1805,22 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 		// Off only now: a transform that never replicated leaves the client's copy at the origin,
 		// where the probe cannot find it.
 		// From here on the client's copy is driven by the predicted writes alone, and the server never corrects it.
+		/** The client's copy is told too, as a system that drives a transform tells both sides: a client cannot see the server's switch, and its misprediction timeout would put a transform it believes replicated back to the last state it was sent. */
 		if (bWithWriteTargets)
 		{
 			ServerUnreplicatedWrite->GetComponentByType<verse::transform_component>()->DisableTransformReplication();
+			if (ClientUnreplicatedWrite != nullptr)
+			{
+				ClientUnreplicatedWrite->DisableTransformReplication();
+			}
 		}
 		if (bWithScaleWriteTarget)
 		{
 			ServerScaleWrite->GetComponentByType<verse::transform_component>()->DisableTransformReplication();
+			if (ClientScaleWrite != nullptr)
+			{
+				ClientScaleWrite->DisableTransformReplication();
+			}
 		}
 		NextCorrectionSeconds = ServerSeconds();
 		return true;

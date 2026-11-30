@@ -18,6 +18,9 @@ predicts_timeout_probe<native><epic_internal> := class<final_super>(component):
     # Changed by every run while HeartbeatOn is set, the server's included, so a real payload keeps arriving for this object.
     var Heartbeat<predicts>:int = 0
 
+    # Appended to by the server alone when a spec asks: an array, which no cache records, so its payloads carry nothing the timeout knows.
+    var ServerLog<predicts>:[]int = array{}
+
     # What the handler does, set on the server by the specs; <predicts> so the client's copy follows.
     var BumpOnClient<predicts>:logic = false
     var MoveOnClient<predicts>:logic = false
@@ -29,8 +32,8 @@ predicts_timeout_probe<native><epic_internal> := class<final_super>(component):
     # Runs left in which a client run moves the entity as MoveOnClient does. Every run counts it down, the server's included, so the count stays confirmed and the move ends on its own, in the same frames whenever a resim runs them again.
     var MoveRunsLeft<predicts>:int = 0
 
-    # Not 0.0: a counted run moves the entity only while it stands short of this along Forward, so only a run that finds it where the server keeps it moves it. A resim from a correction's landing then writes the entity in the landing's own frame and in no later one.
-    var MoveRunsShortOfForward<predicts>:float = 0.0
+    # Every run moves the entity up, the server's included: a move the server confirms, beside whatever the client alone changes.
+    var MoveOnBoth<predicts>:logic = false
 
     # Microseconds each client run of the handler burns, set on the server by the budget spec: the cost of a <predicts> handler a resim re-runs.
     var BurnMicroseconds<predicts>:int = 0
@@ -68,10 +71,12 @@ predicts_timeout_probe<native><epic_internal> := class<final_super>(component):
     SetMoveRunsOnClient<native_callable>(Runs:int):void =
         set MoveRunsLeft = Runs
 
-    # As SetMoveRunsOnClient, but only a run that finds the entity where it stands now, as the server keeps it, moves it.
-    SetMoveRunsFromHereOnClient<native_callable>(Runs:int):void =
-        set MoveRunsShortOfForward = Entity.GetGlobalTransform().Translation.Forward + 0.5
-        set MoveRunsLeft = Runs
+    SetMoveOnBoth<native_callable>(Value:logic):void =
+        set MoveOnBoth = Value
+
+    # The client's runs stop putting the entity anywhere: it stays where the last one left it.
+    ReleaseHoldOnClient<native_callable>():void =
+        set HoldForwardOnClient = 0.0
 
     SetBurnMicroseconds<native_callable>(Value:int):void =
         set BurnMicroseconds = Value
@@ -83,6 +88,10 @@ predicts_timeout_probe<native><epic_internal> := class<final_super>(component):
     NudgeServer<native_callable>():void =
         Current := Entity.GetGlobalTransform()
         Entity.SetGlobalTransform(transform{Translation := Current.Translation + vector3{Left := 1.0}, Rotation := Current.Rotation, Scale := Current.Scale})
+
+    # The specs call this on the server: one payload for this object that holds no var a cache records.
+    AppendServerLog<native_callable>():void =
+        set ServerLog += array{1}
 
     # The specs read the vars on either side.
     ReadClientOnly<native_callable>():int =
@@ -105,6 +114,13 @@ predicts_timeout_probe<native><epic_internal> := class<final_super>(component):
             set Heartbeat += 1
             Current := Entity.GetGlobalTransform()
             Entity.SetGlobalTransform(transform{Translation := Current.Translation + vector3{Up := 1.0}, Rotation := Current.Rotation, Scale := Current.Scale})
+        else:
+            # Asked of a probe with no heartbeat alone: the heartbeat entities are the load of the perf specs, and run nothing more for these two.
+            if (MoveOnBoth?):
+                Lifted := Entity.GetGlobalTransform()
+                Entity.SetGlobalTransform(transform{Translation := Lifted.Translation + vector3{Up := 1.0}, Rotation := Lifted.Rotation, Scale := Lifted.Scale})
+            if (IsClientRun()?, ClientBumpsUnasked()?):
+                set ClientOnly += 1
         if (LookupOn?):
             var Lookup:int = 1
             if (IsClientRun()?, not ClientSeesTarget()?):
@@ -115,8 +131,7 @@ predicts_timeout_probe<native><epic_internal> := class<final_super>(component):
             set MoveRunsLeft -= 1
             if (IsClientRun()?):
                 Pushed := Entity.GetGlobalTransform()
-                if (MoveRunsShortOfForward = 0.0 or Pushed.Translation.Forward < MoveRunsShortOfForward):
-                    Entity.SetGlobalTransform(transform{Translation := Pushed.Translation + vector3{Forward := 10.0}, Rotation := Pushed.Rotation, Scale := Pushed.Scale})
+                Entity.SetGlobalTransform(transform{Translation := Pushed.Translation + vector3{Forward := 10.0}, Rotation := Pushed.Rotation, Scale := Pushed.Scale})
         if (IsClientRun()?):
             if (BumpOnClient?):
                 set ClientOnly += 1
@@ -132,6 +147,9 @@ predicts_timeout_probe<native><epic_internal> := class<final_super>(component):
 
     # Busy-waits for Microseconds on the calling thread: a handler cost the budget spec can set exactly.
     Burn<private><native>(Microseconds:int)<predicts><transacts>:void
+
+    # Whether this client run changes ClientOnly with no payload asking for it: a test-only switch a spec sets for one client probe.
+    ClientBumpsUnasked<private><native>()<predicts><transacts>:logic
 
     # Whether a client run sees the lookup's target: a test-only switch the var-seed spec flips, standing in for a component that replicates late.
     ClientSeesTarget<private><native>()<predicts><transacts>:logic

@@ -1106,6 +1106,24 @@ void UCadenceSceneGraphSubsystem::GatherTracked_GameThread(UWorld& World, TArray
 	}
 }
 
+bool UCadenceSceneGraphSubsystem::ReadUntrackedState_GameThread(const UObject& Object, FCadenceBodyState& OutState) const
+{
+	const verse::transform_component* Transform = Cast<verse::transform_component>(&Object);
+	if (Transform == nullptr)
+	{
+		return false;
+	}
+	/** As FCadenceEntityTransformStateSource reads it, through the untracked read: this is asked from inside a predicted write's tracking. */
+	const FTransform Local = Transform->GetLocalFTransformUntracked();
+	OutState.X = Local.GetLocation();
+	OutState.R = Local.GetRotation();
+	OutState.S = Local.GetScale3D();
+	OutState.V = FVector::ZeroVector;
+	OutState.W = FVector::ZeroVector;
+	OutState.bSleeping = false;
+	return true;
+}
+
 void UCadenceSceneGraphSubsystem::TrackPredictedState_GameThread(UObject& Object)
 {
 	verse::transform_component* Transform = Cast<verse::transform_component>(&Object);

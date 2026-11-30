@@ -192,6 +192,9 @@ public:
 	/** A transform written in a <predicts> handler travels with the <predicts> payload, whose transport knows when a newer one is on its way. */
 	virtual bool IsServerStateInFlight_GameThread() const override;
 
+	/** Never for a transform whose replication is off on this client or that something outside Scene Graph drives; on change for one the server replicates to this client and nothing has driven; unknown otherwise. */
+	virtual ECadenceServerSends GetServerSends_GameThread() const override;
+
 	virtual int32 GetAttachmentDepth_GameThread() const override
 	{
 		int32 Depth = 0;

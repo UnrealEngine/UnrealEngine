@@ -78,6 +78,9 @@ namespace UE::SceneGraphPlayback
 	/** Marks Object's playback dirty if Object is a sound_component or particle_system_component. */
 	COMPONENT_API void MarkPlaybackDirtyIfCue(UObject& Object);
 
+	/** Whether Object is a sound_component or particle_system_component: its predicted playback is confirmed or taken back here, at its own deadline. */
+	COMPONENT_API bool IsCue(const UObject& Object);
+
 	/** PlayingInternal and StartCountInternal are rewindable. The record of what was presented is not. */
 	class FPredictedPlayback
 	{

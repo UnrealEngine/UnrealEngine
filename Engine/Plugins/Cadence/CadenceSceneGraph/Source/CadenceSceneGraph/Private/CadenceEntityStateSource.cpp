@@ -8,9 +8,13 @@
 #include "EntityVerseEngineSubsystem.h"
 #include "HAL/IConsoleManager.h"
 #include "IVersePredictsModule.h"
+#include "Net/Iris/ReplicationSystem/EngineReplicationBridge.h"
+#include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "SimulationEntity.h"
+#include "UObject/Class.h"
+#include "UObject/CoreNet.h"
 #include "UObject/Package.h"
 #include "Utils/ContentScopeRepository.h"
 #include "VerseVM/VVMContentScope.h"
@@ -33,6 +37,23 @@ namespace
 
 	// Mapping selects the first slot at or past the server instant; contiguous stamped history normally brackets it with the preceding slot. Stop if history cannot bracket it.
 	constexpr int32 MaxPartialStepSlotsBack = 8;
+
+	/** Whether this copy of the component replicates its local transform: DisableTransformReplication deactivates that one property in the object's custom condition state, and the component deactivates no other. A client's copy knows only what was called on it. */
+	bool ReplicatesLocalTransform(const verse::transform_component& TransformComponent)
+	{
+		UClass* Class = TransformComponent.GetClass();
+		Class->SetUpRuntimeReplicationData();
+		FCustomPropertyConditionState ConditionState(Class->ClassReps.Num());
+		static_cast<const UObject&>(TransformComponent).GetReplicatedCustomConditionState(ConditionState);
+		for (int32 RepIndex = 0; RepIndex < ConditionState.GetNumProperties(); ++RepIndex)
+		{
+			if (!ConditionState.GetActiveState(static_cast<uint16>(RepIndex)))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
 
 	void WriteOptionalKey(FArchive& Ar, const TOptional<double>& Key)
 	{
@@ -232,6 +253,32 @@ bool FCadenceEntityTransformStateSource::IsServerStateInFlight_GameThread() cons
 {
 	const verse::transform_component* TransformComponent = Transform.Get();
 	return TransformComponent != nullptr && VersePredicts().ClientIsStateInFlight(*TransformComponent);
+}
+
+ECadenceServerSends FCadenceEntityTransformStateSource::GetServerSends_GameThread() const
+{
+	ResolveMovement();
+	const verse::transform_component* TransformComponent = Transform.Get();
+	const UWorld* World = TransformComponent ? TransformComponent->GetWorld() : nullptr;
+	if (World == nullptr)
+	{
+		return ECadenceServerSends::Unknown;
+	}
+	/** A pawn root its movement component places, and a transform whose replication is switched off on this copy, stand where no state the server sent put them: none the cache holds is the server's to deliver again. */
+	if (Movement || !ReplicatesLocalTransform(*TransformComponent))
+	{
+		return ECadenceServerSends::Never;
+	}
+	/** With the server frame stamp off on this client (SceneGraph.Transform.AllowServerFrameStamp 0) no replicated transform reaches Cadence: the one it holds is not the server's newest, and none is delivered again. */
+	static const IConsoleVariable* StampCVar = nullptr;
+	StampCVar = (StampCVar != nullptr) ? StampCVar : IConsoleManager::Get().FindConsoleVariable(TEXT("SceneGraph.Transform.AllowServerFrameStamp"));
+	if (StampCVar != nullptr && !StampCVar->GetBool())
+	{
+		return ECadenceServerSends::Never;
+	}
+	/** One that is no replicated object on this client, as the transform of an actor's root entity, is sent by nothing this source can see. */
+	const UEngineReplicationBridge* Bridge = UE::Net::FReplicationSystemUtil::GetEngineReplicationBridge(World);
+	return (Bridge != nullptr && Bridge->GetReplicatedRefHandle(TransformComponent).IsValid()) ? ECadenceServerSends::OnChange : ECadenceServerSends::Unknown;
 }
 
 void FCadenceEntityTransformStateSource::RestoreDependentTransform_GameThread(const FCadenceDependentTransform* Dependent)

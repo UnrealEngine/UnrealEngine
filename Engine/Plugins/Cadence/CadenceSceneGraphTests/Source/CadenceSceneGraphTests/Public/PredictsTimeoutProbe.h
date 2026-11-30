@@ -19,6 +19,9 @@ public:
 	bool ClientSeesTarget();
 	/** What every client run's ClientSeesTarget answers; the var-seed spec sets it. */
 	static bool bClientSeesTarget;
+	bool ClientBumpsUnasked();
+	/** The client probe whose runs answer ClientBumpsUnasked with true, null for none; the misprediction-timeout spec sets it. Compared, never read through. */
+	static const predicts_timeout_probe* UnaskedBumper;
 };
 
 } // namespace verse
