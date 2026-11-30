@@ -71,6 +71,9 @@ public:
 	
 	UNiagaraScriptParametersHierarchyViewModel* GetHierarchyViewModel() const;
 	
+	/** True when any version of the edited copy has changes the original script does not, not just the version open in the graph. */
+	static bool HasUnappliedChanges(const UNiagaraScript& OriginalScript, const UNiagaraScript& EditedScript);
+
 	/**
 	* Updates list of module info used to show stats
 	*/

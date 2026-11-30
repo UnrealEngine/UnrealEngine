@@ -985,7 +985,26 @@ FText FNiagaraScriptToolkit::GetVersionMenuLabel(FNiagaraAssetVersion Version) c
 
 bool FNiagaraScriptToolkit::IsEditScriptDifferentFromOriginalScript() const
 {
-	return OriginalNiagaraScript.Script->GetBaseChangeID(EditedNiagaraScript.Version) != EditedNiagaraScript.Script->GetBaseChangeID(EditedNiagaraScript.Version);
+	return HasUnappliedChanges(*OriginalNiagaraScript.Script, *EditedNiagaraScript.Script);
+}
+
+bool FNiagaraScriptToolkit::HasUnappliedChanges(const UNiagaraScript& OriginalScript, const UNiagaraScript& EditedScript)
+{
+	// Version details such as visibility are usually edited on versions other than the one open in the graph.
+	const TArray<FNiagaraAssetVersion> EditedVersions = EditedScript.GetAllAvailableVersions();
+	if (EditedVersions.Num() != OriginalScript.GetAllAvailableVersions().Num())
+	{
+		return true;
+	}
+
+	for (const FNiagaraAssetVersion& Version : EditedVersions)
+	{
+		if (OriginalScript.GetBaseChangeID(Version.VersionGuid) != EditedScript.GetBaseChangeID(Version.VersionGuid))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 void FNiagaraScriptToolkit::OnApply()
