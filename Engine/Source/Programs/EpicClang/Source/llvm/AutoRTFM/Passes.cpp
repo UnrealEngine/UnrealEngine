@@ -15,7 +15,6 @@
 #include "llvm/Analysis/PostDominators.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
 #include "llvm/Analysis/ValueTracking.h"
-#include "llvm/Config/llvm-config.h"
 #include "llvm/InitializePasses.h"
 #include "llvm/IR/AssemblyAnnotationWriter.h"
 #include "llvm/IR/DebugInfo.h"
@@ -183,11 +182,7 @@ void CloneInstrumentedFunctions(Module& M, const InstrumentedFunctionMap& IFM, V
         for (const BasicBlock& BB : *Open)
         {
             // Create a new basic block and copy instructions into it!
-#if LLVM_VERSION_MAJOR >= 20
             BasicBlock* const CBB = CloneBasicBlock(&BB, VMap, "", Fns.Closed, /* CodeInfo */ nullptr);
-#else
-            BasicBlock* const CBB = CloneBasicBlock(&BB, VMap, "", Fns.Closed, /* CodeInfo */ nullptr, &DIFinder);
-#endif
 
             // Add basic block mapping.
             VMap[&BB] = CBB;
@@ -357,9 +352,7 @@ void CloneInstrumentedFunctions(Module& M, const InstrumentedFunctionMap& IFM, V
             for (Instruction& II : *BB)
             {
                 RemapInstruction(&II, VMap, RemapFlag, /* TypeMapper */ nullptr, /* Materializer */ nullptr);
-#if LLVM_VERSION_MAJOR >= 19
                 RemapDbgRecordRange(II.getModule(), II.getDbgRecordRange(), VMap, RemapFlag, /* TypeMapper */ nullptr, /* Materializer */ nullptr);
-#endif
             }
         }
     }
@@ -1120,9 +1113,6 @@ static void EmitCoverageImage(Module& M, ImportedFunctions& Import, SmallVectorI
         F->setUWTableKind(UWTableKind::Default);
         F->addFnAttr(Attribute::MinSize);
         F->addFnAttr(Attribute::NoUnwind);
-#if LLVM_VERSION_MAJOR >= 19 && LLVM_VERSION_MAJOR < 21
-        F->setIsNewDbgInfoFormat(M.IsNewDbgInfoFormat);
-#endif
         return F;
     };
 
@@ -1627,11 +1617,7 @@ struct AutoRTFMEarlyPassImpl final
                 // must be re-enabled before transferring control.
                 if (isa<ReturnInst>(Term))
                 {
-#if LLVM_VERSION_MAJOR >= 22
                     if (auto* Prev = Term->getPrevNode())
-#else
-                    if (auto* Prev = Term->getPrevNonDebugInstruction())
-#endif
                     {
                         if (auto* CI = dyn_cast<CallInst>(Prev))
                         {
@@ -3065,11 +3051,7 @@ struct AutoRTFMInstrumentationPassImpl final
                             // K. This is so that the larger record-write at K is performed.
                             Modified = true;
 
-#if LLVM_VERSION_MAJOR >= 20
                             CallK->moveBefore(CallI->getIterator());
-#else
-                            CallK->moveBefore(CallI);
-#endif
                             CallI->replaceAllUsesWith(CallK);
                             CallI->eraseFromParent();
                             SizeCallPairs[I] = std::make_pair(0, nullptr);
@@ -3387,10 +3369,6 @@ struct AutoRTFMInstrumentationPassImpl final
             NewArg->setName(Arg->getName());
         }
 
-#if LLVM_VERSION_MAJOR >= 19 && LLVM_VERSION_MAJOR < 21
-        Dst.setIsNewDbgInfoFormat(Src.IsNewDbgInfoFormat);
-#endif
-
         // Copy all attributes other than those stored in the AttributeList.  We need
         // to remap the parameter indices of the AttributeList.
         AttributeList NewAttrs = Dst.getAttributes();
@@ -3532,10 +3510,6 @@ struct AutoRTFMInstrumentationPassImpl final
 
         M.getFunctionList().insertAfter(OpenFunction->getIterator(), ClosedFunction);
 
-#if LLVM_VERSION_MAJOR >= 19 && LLVM_VERSION_MAJOR < 21
-        ClosedFunction->setIsNewDbgInfoFormat(M.IsNewDbgInfoFormat);
-#endif
-
         if (bIsTargetWindows)
         {
             auto *LinkerMetadata = M.getOrInsertNamedMetadata("llvm.linker.options");
@@ -3626,10 +3600,6 @@ struct AutoRTFMInstrumentationPassImpl final
             NewF->setCallingConv(CalledF->getCallingConv());
             NewF->setVisibility(GlobalValue::HiddenVisibility);
             NewF->setDSOLocal(true);
-
-#if LLVM_VERSION_MAJOR >= 19 && LLVM_VERSION_MAJOR < 21
-            NewF->setIsNewDbgInfoFormat(M.IsNewDbgInfoFormat);
-#endif
 
             auto AddDebugInfo = [&](Function* const F)
             {
@@ -3749,10 +3719,6 @@ struct AutoRTFMInstrumentationPassImpl final
             SlowF->setVisibility(GlobalValue::HiddenVisibility);
             SlowF->setDSOLocal(true);
 
-#if LLVM_VERSION_MAJOR >= 19 && LLVM_VERSION_MAJOR < 21
-            SlowF->setIsNewDbgInfoFormat(M.IsNewDbgInfoFormat);
-#endif
-
             AddDebugInfo(SlowF);
             SkipICFDefeating.insert(SlowF);
 
@@ -3812,10 +3778,6 @@ struct AutoRTFMInstrumentationPassImpl final
             NewF->setCallingConv(AccessCC);
             NewF->setVisibility(GlobalValue::HiddenVisibility);
             NewF->setDSOLocal(true);
-
-#if LLVM_VERSION_MAJOR >= 19 && LLVM_VERSION_MAJOR < 21
-            NewF->setIsNewDbgInfoFormat(M.IsNewDbgInfoFormat);
-#endif
 
             SkipICFDefeating.insert(NewF);
 
@@ -4930,9 +4892,6 @@ struct AutoRTFMInstrumentationPassImpl final
 
         Ctor->setUWTableKind(UWTableKind::Default);
         Ctor->addFnAttr(Attribute::MinSize);
-#if LLVM_VERSION_MAJOR >= 19 && LLVM_VERSION_MAJOR < 21
-        Ctor->setIsNewDbgInfoFormat(M.IsNewDbgInfoFormat);
-#endif
 
         IRBuilder<> Builder(BasicBlock::Create(C, "", Ctor));
 

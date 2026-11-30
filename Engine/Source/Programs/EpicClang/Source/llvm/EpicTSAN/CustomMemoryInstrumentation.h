@@ -6,11 +6,7 @@
 #define EPIC_TSAN_CUSTOMMEMORYINSTRUMENTATION_H
 
 #include "llvm/IR/PassManager.h"
-#if LLVM_VERSION_MAJOR >= 20
 #include "llvm/Transforms/Utils/Instrumentation.h"
-#else
-#include "llvm/Transforms/Instrumentation.h"
-#endif
 #include "llvm/ADT/StringSet.h"
 #include "llvm/Support/Regex.h"
 #include "llvm/ADT/SmallVector.h"

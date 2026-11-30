@@ -71,13 +71,13 @@ func Intermediate(root string) string {
 }
 
 // LLVMDir returns the intermediate directory that holds the source and build
-// artifacts for a given LLVM version, e.g. .../EpicClang/llvm-20.
+// artifacts for a given LLVM version, e.g. .../EpicClang/llvm-23.
 func LLVMDir(root string, version int) string {
 	return path.Join(Intermediate(root), fmt.Sprintf("llvm-%d", version))
 }
 
 // TargetTree returns the per-target, per-build-type, per-sysroot tree beneath an
-// LLVM version, e.g. .../llvm-20/clang-release-rockylinux8. target is "clang" or
+// LLVM version, e.g. .../llvm-23/clang-release-rockylinux8. target is "clang" or
 // "compiler-rt", buildType is the lowercase cmake build type, and sysrootTag
 // names the sysroot generation.
 //
@@ -152,7 +152,7 @@ func DeployRoot(root string, hostOS platform.OS) string {
 
 // DeployBinDir returns the deployed compiler binaries directory for a host
 // operating system, LLVM version and host architecture, e.g.
-// <root>/Engine/Binaries/Win64/EpicClang/20/bin/x64.
+// <root>/Engine/Binaries/Win64/EpicClang/23/bin/x64.
 func DeployBinDir(root string, hostOS platform.OS, version int, arch platform.Arch) string {
 	return path.Join(DeployRoot(root, hostOS), fmt.Sprintf("%d", version), "bin", string(arch))
 }

@@ -13,7 +13,6 @@
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/Analysis/MemoryBuiltins.h"
 #include "llvm/Analysis/ValueTracking.h"
-#include "llvm/Config/llvm-config.h"
 #include "llvm/Demangle/Demangle.h"
 #include "llvm/IR/CFG.h"
 #include "llvm/IR/DebugInfoMetadata.h"
@@ -706,13 +705,8 @@ DenseSet<BasicBlock*> ComputeOpenOnlyBlocks(Function& F, DominatorTree& DT)
     {
         for (User* U : V->users())
         {
-#if LLVM_VERSION_MAJOR >= 23
             auto* BI = dyn_cast<CondBrInst>(U);
             if (!BI)
-#else
-            auto* BI = dyn_cast<BranchInst>(U);
-            if (!BI || BI->isUnconditional())
-#endif
             {
                 continue;
             }

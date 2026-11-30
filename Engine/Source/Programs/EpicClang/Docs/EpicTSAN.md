@@ -53,9 +53,9 @@ substantive pass implementation lives out-of-tree under
 ## Enabling EpicTSAN
 
 **Flag:** `-fepictsan` / `-fno-epictsan` (default off)
-- Defined in `clang/include/clang/Driver/Options.td` (before LLVM 22) or
-  `clang/include/clang/Options/Options.td` via `BoolFOption<"epictsan", ...>`,
-  available as a `-cc1`, clang-driver, and clang-cl (`CLOption`) flag.
+- Defined in `clang/include/clang/Options/Options.td` via
+  `BoolFOption<"epictsan", ...>`, available as a `-cc1`, clang-driver, and
+  clang-cl (`CLOption`) flag.
 - Sets `LangOpts.EpicTSAN` (defined in `clang/include/clang/Basic/LangOptions.def`).
 - Forwarded from the driver to `-cc1` by `clang/lib/Driver/ToolChains/Clang.cpp`.
 

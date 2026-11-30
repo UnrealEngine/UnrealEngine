@@ -138,7 +138,7 @@ git format-patch files under `Engine/Source/Programs/EpicClang/Patches/LLVM<N>/`
 Each file carries the hooks for one feature rather than one change, so a
 feature's patch grows as the feature does. A newer version's series drops
 patches whose fix is upstream, so patch numbers can differ between versions.
-The table below shows the LLVM 20 series.
+The table below shows the LLVM 23 series.
 
 | Patch | Purpose |
 |-------|---------|
@@ -148,14 +148,11 @@ The table below shows the LLVM 20 series.
 | `0004-EpicTSAN.patch` | EpicTSAN frontend hooks and pass registration |
 | `0005-UBA-support.patch` | Unreal Build Accelerator support |
 | `0006-Export-diagnostics.patch` | The Unreal Engine symbol-export and MinimalAPI convention diagnostics |
-| `0007-Do-not-instrument-catch-block-parameters-on-Windows.patch` | Upstream cherry-pick that skips ASan instrumentation of WinEH catch parameters |
-| `0008-Workaround-VS2026-this-Debugger-Bug.patch` | Workaround for a Visual Studio 2026 debugger bug displaying `this` |
-| `0009-Apply-ASan-config-after-default-options-callback.patch` | Upstream cherry-pick that honours the allocator settings returned by `__asan_default_options()` |
-| `0010-Split-long-CodeView-build-info-command-lines.patch` | Spreads an over-long recorded command line across CodeView records instead of truncating it |
-| `0011-MergeICmps-Bail-out-when-memcmp-is-not-emittable.patch` | Stops MergeICmps from crashing when the module already has a `memcmp` that is not a function with memcmp's prototype |
-| `0012-Install-custom-libcxx-without-the-POSIX-env-binary.patch` | Lets compiler-rt install its private libc++ on a Windows host, which has no `env` |
-| `0013-Allow-selecting-a-linker-for-libFuzzer-s-partial-lib.patch` | Lets the libFuzzer partial link pick a linker, which a Windows host must do |
-| `0014-Demangler-fixes.patch` | Lets `llvm-undname` demangle C++20 class-type and other structural non-type template arguments, and `llvm-cxxfilt` demangle generic lambdas in functions that are not inline, constructor and conversion operator templates named by a substitution, and `char8_t`, `char16_t` and `char32_t` literals |
+| `0007-Workaround-VS2026-this-Debugger-Bug.patch` | Workaround for a Visual Studio 2026 debugger bug displaying `this` |
+| `0008-Split-long-CodeView-build-info-command-lines.patch` | Spreads an over-long recorded command line across CodeView records instead of truncating it |
+| `0009-Install-custom-libcxx-without-the-POSIX-env-binary.patch` | Lets compiler-rt install its private libc++ on a Windows host, which has no `env` |
+| `0010-Allow-selecting-a-linker-for-libFuzzer-s-partial-lib.patch` | Lets the libFuzzer partial link pick a linker, which a Windows host must do |
+| `0011-Demangler-fixes.patch` | Lets `llvm-undname` demangle C++20 class-type and other structural non-type template arguments, and `llvm-cxxfilt` demangle generic lambdas in functions that are not inline, constructor and conversion operator templates named by a substitution, and `char8_t`, `char16_t` and `char32_t` literals |
 
 The out-of-tree `.cpp` files are compiled into the LLVM/Clang libraries by
 listing them in the patched `CMakeLists.txt` of the library each belongs to
@@ -421,7 +418,7 @@ The build script performs these steps in order:
 
 1. **Sync LLVM source** -- Fetches LLVM from `github.com/llvm/llvm-project.git` at
    the tag pinned for the version in `allLLVMVersions` (for example
-   `llvmorg-20.1.8`). The source is checked out to
+   `llvmorg-23.1.5`). The source is checked out to
    `Engine/Intermediate/EpicClang/llvm-<N>/source/`. The
    script then applies the series of git format-patch files from
    `Engine/Source/Programs/EpicClang/Patches/LLVM<N>/` on top of the tag, one file
@@ -511,8 +508,7 @@ The build script performs these steps in order:
    `deploy` action is an error unless `--version` selects all of them.
 
 For Windows AutoRTFM targets, UnrealBuildTool ranks in-tree EpicClang versions
-by `PreferredClangVersions` in `Engine/Config/Windows/Windows_SDK.json`: 23 first,
-with 20 as a fallback.
+by `PreferredClangVersions` in `Engine/Config/Windows/Windows_SDK.json`.
 
 For Linux AutoRTFM targets, UnrealBuildTool uses the deployed EpicClang whose
 major matches the Linux SDK's clang (currently LLVM 23), with the SDK's sysroot,

@@ -54,7 +54,7 @@ import (
 var frameRe = regexp.MustCompile(`^(0x[0-9A-Fa-f]+), (.+?)\((0x[0-9A-Fa-f]+)\) \+ (0x[0-9A-Fa-f]+) byte\(s\)(.*)$`)
 
 // moduleArchRe pulls the LLVM version and host architecture out of a deployed
-// module path such as ".../Engine/Binaries/Win64/EpicClang/20/bin/x64/EpicClang-cl.exe".
+// module path such as ".../Engine/Binaries/Win64/EpicClang/23/bin/x64/EpicClang-cl.exe".
 var moduleArchRe = regexp.MustCompile(`(?i)/EpicClang/(\d+)/bin/([^/]+)/`)
 
 // deployedToBuildBinary maps a deployed compiler binary name to the name of the
@@ -163,7 +163,7 @@ flags:
 	}
 
 	if version == 0 {
-		version = 20
+		version = 23
 		logf("could not detect the LLVM version from the crash; assuming %d (override with --version)", version)
 	}
 	if flavor == "" {

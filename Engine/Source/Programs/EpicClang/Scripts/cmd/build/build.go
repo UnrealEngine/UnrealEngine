@@ -12,9 +12,9 @@
 // # LLVM Source Patching
 //
 // The EpicClang compiler is built from a specific upstream LLVM tag (e.g.
-// llvmorg-20.1.8) with a series of patches applied on top. Each patch
+// llvmorg-23.1.5) with a series of patches applied on top. Each patch
 // represents one logical change (CL) and is stored as a git format-patch file
-// in the P4 patch directory (Patches/LLVM20).
+// in the P4 patch directory (Patches/LLVM23).
 //
 // The build script maintains a local git checkout of the LLVM source at:
 //
@@ -151,41 +151,6 @@ var (
 
 	allLLVMVersions = []LLVMVersion{
 		{
-			major:      20,
-			minor:      1,
-			patch:      8,
-			revision:   "v26",
-			sysrootTag: "rockylinux8",
-
-			patchDir:   "LLVM20",
-			profdata:   "llvm20-instrumented.profdata",
-			deployToP4: true,
-		},
-		{
-			major:      21,
-			minor:      1,
-			patch:      8,
-			revision:   "v26",
-			sysrootTag: "rockylinux8",
-
-			patchDir:         "LLVM21",
-			profdata:         "",
-			deployToP4:       false,
-			bootstrapVersion: "19.1.7",
-		},
-		{
-			major:      22,
-			minor:      1,
-			patch:      8,
-			revision:   "v26",
-			sysrootTag: "rockylinux8",
-
-			patchDir:         "LLVM22",
-			profdata:         "",
-			deployToP4:       false,
-			bootstrapVersion: "20.1.8",
-		},
-		{
 			major:      23,
 			minor:      1,
 			patch:      5,
@@ -252,7 +217,7 @@ var (
 
 // HostType identifies the platform that a built compiler toolchain runs on. The
 // arch value is used verbatim as the deployed host-architecture directory name
-// (e.g. .../20/bin/arm64), which is why the platform tokens are lowercase: they
+// (e.g. .../23/bin/arm64), which is why the platform tokens are lowercase: they
 // match their sibling directories (include, lib, windows, linux) and the paths
 // UnrealBuildTool looks under.
 type HostType struct {
@@ -402,7 +367,7 @@ type LLVMVersion struct {
 	minor int
 	patch int
 
-	// revision is the Epic toolchain revision, e.g. "v26". Together with the
+	// revision is the Epic toolchain revision, e.g. "v27". Together with the
 	// LLVM semantic version and sysrootTag it forms the toolchain version
 	// identifier (see toolchainVersion), which is the single string naming a
 	// toolchain release and selects both the LLVM to fetch and the sysroot to
@@ -425,7 +390,7 @@ type LLVMVersion struct {
 }
 
 // toolchainVersion returns the toolchain version identifier, e.g.
-// "v26_clang-20.1.8-rockylinux8". This is the name a released toolchain is
+// "v27_clang-23.1.5-rockylinux8". This is the name a released toolchain is
 // published under, and the single identifier from which the LLVM version and
 // the sysroot generation are both derived.
 func (v LLVMVersion) toolchainVersion() string {
@@ -782,14 +747,14 @@ func (b *Builder) buildNinja() string {
 func (v LLVMVersion) String() string { return v.name() }
 
 // gitTag returns the upstream LLVM release tag this toolchain is built from,
-// derived from the major/minor/patch version (for example 20/1/8 yields
-// "llvmorg-20.1.8"). The build fetches this tag and applies the patch set on top.
+// derived from the major/minor/patch version (for example 23/1/5 yields
+// "llvmorg-23.1.5"). The build fetches this tag and applies the patch set on top.
 func (v LLVMVersion) gitTag() string {
 	return fmt.Sprintf("llvmorg-%d.%d.%d", v.major, v.minor, v.patch)
 }
 
 // semver returns the semantic version of the upstream Clang this toolchain forks
-// from (for example "20.1.8"). It is written to the deployed build version file,
+// from (for example "23.1.5"). It is written to the deployed build version file,
 // where UnrealBuildTool validates it against the version the compiler
 // independently reports.
 func (v LLVMVersion) semver() string {
@@ -1277,7 +1242,7 @@ func (b *Builder) realInstallDir(llvmVersion LLVMVersion, target BuildTarget, fl
 }
 
 // bundleStageDir returns the staging directory for an assembled toolchain
-// bundle, e.g. <intermediate>/bundle/HostWin64/v26_clang-20.1.8-rockylinux8.
+// bundle, e.g. <intermediate>/bundle/HostWin64/v27_clang-23.1.5-rockylinux8.
 // The version directory is the bundle root: the Linux tarball stores it as its
 // single top-level entry, and NSIS packages its contents.
 //
@@ -1298,7 +1263,7 @@ func (b *Builder) bundleOutputDir(llvmVersion LLVMVersion) string {
 }
 
 // deployVersionDir returns the P4 deploy directory for the host operating
-// system and LLVM version, e.g. Engine/Binaries/Win64/EpicClang/20. Beneath it,
+// system and LLVM version, e.g. Engine/Binaries/Win64/EpicClang/23. Beneath it,
 // host compiler binaries live under bin/<hostArch>, the shared clang resource
 // headers under include, and the per-target compiler-rt runtimes under
 // lib/<targetArch>.
@@ -1307,14 +1272,14 @@ func (b *Builder) deployVersionDir(host HostType, llvmVersion LLVMVersion) strin
 }
 
 // hostBinDir returns the deploy directory for a specific host's compiler
-// binaries, e.g. Engine/Binaries/Win64/EpicClang/20/bin/arm64. The category
+// binaries, e.g. Engine/Binaries/Win64/EpicClang/23/bin/arm64. The category
 // (bin) comes before the architecture, matching the lib/<arch> runtime layout.
 func (b *Builder) hostBinDir(host HostType, llvmVersion LLVMVersion) string {
 	return path.Join(b.deployVersionDir(host, llvmVersion), "bin", string(host.arch))
 }
 
 // deployIncludeDir returns the shared clang resource-header directory for a host
-// operating system, e.g. Engine/Binaries/Win64/EpicClang/20/include. It is
+// operating system, e.g. Engine/Binaries/Win64/EpicClang/23/include. It is
 // stored once per OS root and shared across host architectures.
 func (b *Builder) deployIncludeDir(host HostType, llvmVersion LLVMVersion) string {
 	return path.Join(b.deployVersionDir(host, llvmVersion), "include")
@@ -1322,7 +1287,7 @@ func (b *Builder) deployIncludeDir(host HostType, llvmVersion LLVMVersion) strin
 
 // deployTargetLibDir returns the compiler-rt runtime directory for a target
 // architecture beneath a host OS root, e.g.
-// Engine/Binaries/Win64/EpicClang/20/lib/x64. The target OS is implied by the
+// Engine/Binaries/Win64/EpicClang/23/lib/x64. The target OS is implied by the
 // root (Win64 -> Windows targets, Linux -> Linux targets), so only the target
 // architecture distinguishes the runtimes here.
 func (b *Builder) deployTargetLibDir(host HostType, llvmVersion LLVMVersion, targetArch platform.Arch) string {
@@ -1369,7 +1334,7 @@ func (b *Builder) computeBuildId(llvmVersion LLVMVersion) (string, error) {
 
 // writeBuildVersionFile writes the EpicClang build version file into the deploy
 // version directory for the given host OS root (for example
-// Engine/Binaries/Win64/EpicClang/20/Build.version). The file is architecture
+// Engine/Binaries/Win64/EpicClang/23/Build.version). The file is architecture
 // independent: one per host OS root, alongside the shared include/ and lib/
 // trees. UnrealBuildTool reads it to key its build caches on the exact compiler
 // build and to validate the deployed semantic version.
@@ -1880,7 +1845,7 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, target compilerRTTarg
 		// relocatable link that receives only the per-arch compile flags, so it
 		// cannot otherwise be told which linker to use and falls back to
 		// searching for the target's default one. There is no such linker on a
-		// Windows host. See Patches/LLVM20/0013 for the cache variable this
+		// Windows host. See Patches/LLVM23/0010 for the cache variable this
 		// feeds, which is empty upstream.
 		`-DCOMPILER_RT_PARTIAL_LINK_FLAGS=-fuse-ld=lld`,
 
@@ -2834,7 +2799,7 @@ func isUnderDir(dir, p string) bool {
 }
 
 // copyHostBinaries copies the compiler binaries for a single built host into its
-// deploy directory, e.g. Engine/Binaries/Win64/EpicClang/20/bin/arm64. Only the
+// deploy directory, e.g. Engine/Binaries/Win64/EpicClang/23/bin/arm64. Only the
 // binaries are host specific; the resource headers and runtimes are deployed
 // once per OS root by copySharedResources.
 func (b *Builder) copyHostBinaries(cfg ClangBuildConfig) error {

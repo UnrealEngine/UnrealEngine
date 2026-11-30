@@ -181,14 +181,14 @@ and land in the files below.
 
 | Area | Files |
 |------|-------|
-| Driver and language options | `Driver/Options.td` (before LLVM 22) or `Options/Options.td`, `Basic/LangOptions.def/.h`, `Basic/Sanitizers.def`, `Basic/Features.def`, `Driver/ToolChains/Clang.cpp`, `Driver/ToolChain.cpp`, `Frontend/InitPreprocessor.cpp` |
+| Driver and language options | `Options/Options.td`, `Basic/LangOptions.def/.h`, `Basic/Sanitizers.def`, `Basic/Features.def`, `Driver/ToolChains/Clang.cpp`, `Driver/ToolChain.cpp`, `Frontend/InitPreprocessor.cpp` |
 | Attributes and diagnostics | `Basic/Attr.td`, `Basic/DiagnosticSemaKinds.td`, `Basic/DiagnosticASTKinds.td`, `Basic/DiagnosticFrontendKinds.td`, `Sema/SemaDeclAttr.cpp` |
 | Mode tracker ownership | `Sema/Sema.h/.cpp` (owns the tracker), `AST/ASTContext.h` (raw alias for non-Sema callers) |
 | Body recording and finalization | `Sema/Sema.cpp` (`ActOnFinishFunctionBody`, `ActOnEndOfTranslationUnit`), `Analysis/CFG.cpp` |
 | Skipped function bodies | `Sema/SemaDecl.cpp` (`canSkipFunctionBody`) |
-| Intrinsic keywords | `Basic/TokenKinds.def`, `AST/Stmt.h` (LLVM 20 only), `Parse/ParseExpr.cpp`, `AST/ComputeDependence.cpp`, `AST/ExprConstant.cpp`, `AST/ItaniumMangle.cpp` |
+| Intrinsic keywords | `Basic/TokenKinds.def`, `Parse/ParseExpr.cpp`, `AST/ComputeDependence.cpp`, `AST/ExprConstant.cpp`, `AST/ItaniumMangle.cpp` |
 | Lambdas, templates, redeclarations | `Parse/ParseExprCXX.cpp`, `Sema/SemaLambda.cpp`, `Sema/SemaTemplateInstantiateDecl.cpp`, `Sema/SemaDecl.cpp`, `Sema/SemaExpr.cpp`, `Sema/SemaOverload.cpp` |
-| CodeGen | `CodeGen/CodeGenModule.cpp` (attribute stamping), `CodeGen/CGException.cpp` (outlined SEH helper stamping), `CodeGen/CGCall.cpp` (call-site markers and destructor `dead_on_return` suppression (LLVM 23 onwards)), `CodeGen/CGDeclCXX.cpp` (static-local-init markers), `CodeGen/BackendUtil.cpp` (pass registration) |
+| CodeGen | `CodeGen/CodeGenModule.cpp` (attribute stamping), `CodeGen/CGException.cpp` (outlined SEH helper stamping), `CodeGen/CGCall.cpp` (call-site markers and destructor `dead_on_return` suppression), `CodeGen/CGDeclCXX.cpp` (static-local-init markers), `CodeGen/BackendUtil.cpp` (pass registration) |
 | LLVM IR | `IR/Attributes.td`, `IR/Attributes.cpp`, `IR/CallingConv.h`, `Bitcode/LLVMBitCodes.h`, `Bitcode/Reader/BitcodeReader.cpp`, `Bitcode/Writer/BitcodeWriter.cpp`, `AsmParser/LLParser.cpp` |
 | LLVM passes and backend | `Passes/PassRegistry.def`, `Passes/PassBuilder.cpp`, `Transforms/IPO/FunctionAttrs.cpp`, `Transforms/Utils/CodeExtractor.cpp`, `CodeGen/TargetLoweringObjectFileImpl.cpp`, `Target/X86/X86CallingConv.td`, `Target/X86/X86RegisterInfo.cpp` |
 | Linker | `lld/COFF/InputFiles.cpp` |

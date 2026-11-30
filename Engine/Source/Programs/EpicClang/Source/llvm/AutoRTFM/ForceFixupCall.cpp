@@ -27,11 +27,7 @@ void ForceFixupCall(CallBase* const Call, Function* Target /* = nullptr */)
             Attribute::AttrKind Kind = static_cast<Attribute::AttrKind>(AttrIdx);
             if (Target->hasRetAttribute(Kind))
             {
-#if LLVM_VERSION_MAJOR >= 19
                 Call->addRetAttr(Target->getRetAttribute(Kind));
-#else
-                Call->addRetAttr(Target->getAttributes().getAttributeAtIndex(AttributeList::AttrIndex::ReturnIndex, Kind));
-#endif
             }
             for (size_t I = 0, N = std::min<size_t>(Target->arg_size(), Call->arg_size()); I < N; I++)
             {
