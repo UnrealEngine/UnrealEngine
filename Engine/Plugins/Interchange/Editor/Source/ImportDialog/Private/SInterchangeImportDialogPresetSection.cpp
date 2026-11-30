@@ -330,7 +330,7 @@ namespace UE::Interchange::ImportDialog
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot()
 			.AutoHeight()
-			.HAlign(HAlign_Left)
+			.HAlign(HAlign_Fill)
 			.Padding(0.f, 0.f, 0.f, 0.f)
 			[
 				SNew(SHorizontalBox)
@@ -350,17 +350,17 @@ namespace UE::Interchange::ImportDialog
 					]
 				]
 				+ SHorizontalBox::Slot()
-				.AutoWidth()
+				.FillWidth(1.0f)
 				.VAlign(VAlign_Center)
-				.HAlign(HAlign_Center)
+				.HAlign(HAlign_Fill)
 				.Padding(0.f, 0.f, 0.f, 0.f)
 				[
 					GetComboButtonWidget()
 				]
 				+ SHorizontalBox::Slot()
-				.FillWidth(1.0f)
+				.AutoWidth()
 				.VAlign(VAlign_Center)
-				.HAlign(HAlign_Center)
+				.HAlign(HAlign_Right)
 				.Padding(0.f, 0.f, 0.f, 0.f)
 				[
 					SNew(SHorizontalBox)

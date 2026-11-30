@@ -14,6 +14,7 @@
 #include "Styling/SlateIconFinder.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Layout/SBox.h"
 
 #define LOCTEXT_NAMESPACE "InterchangeImportDialogPreviewOutliner"
 
@@ -347,10 +348,14 @@ namespace UE::Interchange::ImportDialog
 			ToolTipText = LOCTEXT("LockedImportToolTip", "The preset locks the import of this asset type.");
 		}
 
-		return SNew(SCheckBox)
-			.IsEnabled(!bIsSkeletonRow && !bIsImportLocked)
-			.ToolTipText(ToolTipText)
-			.IsChecked_Lambda([WeakItem, this]
+		return SNew(SBox)
+			.Padding(LeftPadding, 0.f, 0.f, 0.f)
+			.VAlign(VAlign_Center)
+			[
+				SNew(SCheckBox)
+				.IsEnabled(!bIsSkeletonRow && !bIsImportLocked)
+				.ToolTipText(ToolTipText)
+				.IsChecked_Lambda([WeakItem, this]
 				{
 					if (FSceneOutlinerTreeItemPtr TreeItem = WeakItem.Pin())
 					{
@@ -398,7 +403,7 @@ namespace UE::Interchange::ImportDialog
 					}
 					return ECheckBoxState::Unchecked;
 				})
-			.OnCheckStateChanged_Lambda([WeakItem, this](ECheckBoxState NewState)
+				.OnCheckStateChanged_Lambda([WeakItem, this](ECheckBoxState NewState)
 				{
 					if (FSceneOutlinerTreeItemPtr TreeItem = WeakItem.Pin())
 					{
@@ -424,7 +429,8 @@ namespace UE::Interchange::ImportDialog
 							NodeItem->SetSkipped(!bEnable, OnNodeSkipChanged);
 						}
 					}
-				});
+				})
+			];
 	}
 
 	const TSharedRef<SWidget> FIconLabelColumn::ConstructRowWidget(FSceneOutlinerTreeItemRef TreeItem, const STableRow<FSceneOutlinerTreeItemPtr>& Row)

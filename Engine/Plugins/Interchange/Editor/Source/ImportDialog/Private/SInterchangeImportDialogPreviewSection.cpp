@@ -25,6 +25,7 @@
 #include "Widgets/Input/SSegmentedControl.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
@@ -65,6 +66,7 @@ namespace UE::Interchange::ImportDialog
 				SNew(SVerticalBox)
 				+ SVerticalBox::Slot()
 				.AutoHeight()
+				.Padding(0.f, -1.f, 0.f, 0.f)
 				[
 					SNew(SBorder)
 					.BorderImage(FAppStyle::Get().GetBrush("DetailsView.CategoryTop"))
@@ -95,7 +97,7 @@ namespace UE::Interchange::ImportDialog
 					]
 				]
 				+ SVerticalBox::Slot()
-				.Padding(10.f, 5.f, 10.f, 5.0f)
+				.Padding(0.f, 5.f, 10.f, 5.0f)
 				.FillHeight(1.f)
 				[
 					SNew(SHorizontalBox)
@@ -103,7 +105,7 @@ namespace UE::Interchange::ImportDialog
 					.FillWidth(0.5f)
 					.VAlign(VAlign_Fill)
 					.HAlign(HAlign_Fill)
-					.Padding(0.f, 0.f, 5.f, 0.f)
+					.Padding(0.f, 0.f, 0.f, 0.f)
 					[
 						PreviewOutliners.ToSharedRef()
 					]
@@ -111,12 +113,24 @@ namespace UE::Interchange::ImportDialog
 					.FillWidth(0.5f)
 					.VAlign(VAlign_Fill)
 					.HAlign(HAlign_Fill)
-					.Padding(5.f, 0.f, 0.f, 0.f)
+					.Padding(0.f, 0.f, 0.f, 0.f)
 					[
 						SNew(SBox)
 						.Visibility(this, &SInterchangeImportDialogPreviewSection::GetPipelineOptionsVisibility)
 						[
-							PipelineOptions.ToSharedRef()
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot()
+							.AutoWidth()
+							[
+								SNew(SSeparator)
+								.Orientation(Orient_Vertical)
+								.Thickness(1.f)
+							]
+							+ SHorizontalBox::Slot()
+							.FillWidth(1.f)
+							[
+								PipelineOptions.ToSharedRef()
+							]
 						]
 					]
 				]
@@ -860,7 +874,7 @@ namespace UE::Interchange::ImportDialog
 				.FillWidth(1.0f)
 				.VAlign(VAlign_Fill)
 				.HAlign(HAlign_Fill)
-				.Padding(5.f, 10.f, 5.f, 5.f)
+				.Padding(0.f, 0.f, 0.f, 0.f)
 				[
 					SNew(SVerticalBox)
 					+ SVerticalBox::Slot()

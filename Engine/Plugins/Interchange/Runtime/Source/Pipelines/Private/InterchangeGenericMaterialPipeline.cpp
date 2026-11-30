@@ -714,6 +714,12 @@ void UInterchangeGenericMaterialPipeline::AdjustSettingsForContext(const FInterc
 			HideProperty(OuterMostPipeline, this, GET_MEMBER_NAME_CHECKED(UInterchangeGenericMaterialPipeline, ParentMaterial));
 			HideProperty(OuterMostPipeline, this, GET_MEMBER_NAME_CHECKED(UInterchangeGenericMaterialPipeline, AssetName));
 		}
+
+		// Hide the property for translators that create only Material Instance nodes
+		if (ContextParams.BaseNodeContainer && !ContextParams.BaseNodeContainer->HasNodeOfType<UInterchangeShaderGraphNode>())
+		{
+			HideProperty(OuterMostPipeline, this, GET_MEMBER_NAME_CHECKED(UInterchangeGenericMaterialPipeline, MaterialImport));
+		}
 	}
 
 #endif //WITH_EDITOR
@@ -745,6 +751,14 @@ void UInterchangeGenericMaterialPipeline::FilterPropertiesFromTranslatedData(UIn
 		if (UInterchangePipelineBase* OuterMostPipeline = GetMostPipelineOuter())
 		{
 			HidePropertiesOfCategory(OuterMostPipeline, this, UInterchangeGenericMaterialPipeline::GetPipelineCategory(nullptr));
+		}
+	}
+	else if (!InBaseNodeContainer->HasNodeOfType<UInterchangeShaderGraphNode>())
+	{
+		// Hide the property for translators that create only Material Instance nodes
+		if (UInterchangePipelineBase* OuterMostPipeline = GetMostPipelineOuter())
+		{
+			HideProperty(OuterMostPipeline, this, GET_MEMBER_NAME_CHECKED(UInterchangeGenericMaterialPipeline, MaterialImport));
 		}
 	}
 

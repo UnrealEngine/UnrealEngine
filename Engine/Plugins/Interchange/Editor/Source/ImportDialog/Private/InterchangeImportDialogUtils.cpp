@@ -162,6 +162,8 @@ namespace UE::Interchange::ImportDialog
 		DetailsViewArgs.bShowHiddenPropertiesWhilePlayingOption = false;
 		DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
 		DetailsViewArgs.bShowScrollBar = bShowScrollBar;
+		// Classic style: no space between the top-level categories, so the sections stack without a gap.
+		DetailsViewArgs.StyleKey = MakeShared<FDetailsViewStyleKey>(FDetailsViewStyleKeys::Classic());
 
 		return PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 	}

@@ -128,7 +128,7 @@ namespace UE::Interchange::ImportDialog
 
 		virtual SHeaderRow::FColumn::FArguments ConstructHeaderRowColumn() override
 		{
-			return SHeaderRow::Column(GetID()).DefaultLabel(FText::GetEmpty()).FixedWidth(24.f);
+			return SHeaderRow::Column(GetID()).DefaultLabel(FText::GetEmpty()).FixedWidth(24.f + LeftPadding);
 		}
 
 		virtual const TSharedRef<SWidget> ConstructRowWidget(FSceneOutlinerTreeItemRef TreeItem, const STableRow<FSceneOutlinerTreeItemPtr>& Row) override;
@@ -139,6 +139,7 @@ namespace UE::Interchange::ImportDialog
 		FOnIsAssetClassImportEnabled OnIsAssetClassImportEnabled;
 		FOnIsAssetClassImportLocked OnIsAssetClassImportLocked;
 		FOnNodeSkipChanged OnNodeSkipChanged;
+		static constexpr float LeftPadding = 8.f; // padding between the border and the checkbox
 	};
 
 	class FIconLabelColumn : public ISceneOutlinerColumn

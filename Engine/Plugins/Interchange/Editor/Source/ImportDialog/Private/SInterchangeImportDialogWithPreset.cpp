@@ -40,6 +40,7 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/Text/STextBlock.h"
@@ -148,45 +149,61 @@ namespace UE::Interchange::ImportDialog
 			.Translator(AsyncHelper->Translators[0].Get())
 			.ImportType(AsyncHelper->TaskData.ImportType);
 
-		constexpr float PaddingLeft = 5.f;
 		constexpr float PaddingBottom = 5.f;
+		constexpr float LabelRowPaddingLeft = 10.f;
 
 		this->ChildSlot
 		[
 			SNew(SBorder)
-			.Padding(FMargin(10.f, 10.f))
-			.BorderImage(FAppStyle::GetBrush("ToolPanel.DarkGroupBorder"))
+			.Padding(FMargin(0.f, 10.f, 10.f, 10.f))
+			.BorderImage(FAppStyle::GetBrush("Brushes.Panel"))
 			[
 				SNew(SVerticalBox)
 				+ SVerticalBox::Slot()
 				.AutoHeight()
 				.HAlign(HAlign_Left)
-				.Padding(PaddingLeft, 0.f, 0.f, PaddingBottom)
+				.Padding(LabelRowPaddingLeft, 0.f, 0.f, PaddingBottom)
 				[
 					GetHeaderSection()
 				]
 				+ SVerticalBox::Slot()
 				.AutoHeight()
-				.Padding(PaddingLeft, 0.f, 0.f, PaddingBottom)
+				.Padding(0.f, 0.f, 0.f, PaddingBottom)
+				[
+					SNew(SSeparator)
+					.Orientation(Orient_Horizontal)
+					.Thickness(1.f)
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(LabelRowPaddingLeft, 0.f, 0.f, PaddingBottom)
 				[
 					PresetSection.ToSharedRef()
 				]
 				+ SVerticalBox::Slot()
 				.AutoHeight()
-				.Padding(PaddingLeft, 0.f, 0.f, PaddingBottom)
+				.Padding(LabelRowPaddingLeft, 0.f, 0.f, PaddingBottom)
 				[
 					GetSearchSection()
 				]
 				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(0.f, 0.f, 0.f, PaddingBottom)
+				[
+					SNew(SSeparator)
+					.Orientation(Orient_Horizontal)
+					.Thickness(1.f)
+				]
+				+ SVerticalBox::Slot()
 				.FillHeight(1.f)
-				.Padding(PaddingLeft, 0.f, 0.f, PaddingBottom)
+				.Padding(0.f, 0.f, 0.f, PaddingBottom)
 				[
 					GetTuningSection()
 				]
 				+ SVerticalBox::Slot()
 				.AutoHeight()
 				.VAlign(VAlign_Bottom)
-				.Padding(PaddingLeft, 0.f, 0.f, PaddingBottom)
+				.Padding(0.f, 0.f, 0.f, PaddingBottom)
 				[
 					GetFooterSection()
 				]
@@ -648,7 +665,9 @@ namespace UE::Interchange::ImportDialog
 
 		TSharedRef<SSplitter> TuningSection = SNew(SSplitter)
 			.Orientation(Orient_Vertical)
-			.Style(&FInterchangeImportDialogStyle::Get().GetWidgetStyle<FSplitterStyle>("Splitter.Section"));
+			.Style(&FInterchangeImportDialogStyle::Get().GetWidgetStyle<FSplitterStyle>("Splitter.Section"))
+			.PhysicalSplitterHandleSize(0.f)
+			.HitDetectionSplitterHandleSize(5.f);
 
 		// The translator and common settings share one scrolling area.
 		// The preview section that follows keeps its own.
