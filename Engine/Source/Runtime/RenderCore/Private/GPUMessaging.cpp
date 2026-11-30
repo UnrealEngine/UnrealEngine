@@ -139,11 +139,10 @@ private:
 				const int32 MaxBufferSize = GetMaxBufferSize();
 
 				const uint32* BufferPtr = (const uint32*)GPUBufferReadback->Lock(MaxBufferSize * sizeof(uint32));
-				int32 ValidRangeEnd = (int32)BufferPtr[0] + 1;
-
-				const int32 OriginalValidRangeEnd = ValidRangeEnd;
-				ValidRangeEnd = FMath::Min(ValidRangeEnd, MaxBufferSize);
-				ensureMsgf(ValidRangeEnd == OriginalValidRangeEnd, TEXT("GPU messages size %d exceeded maximum size %d. Results have been truncated."), OriginalValidRangeEnd, MaxBufferSize);
+				const uint64 RequestedRangeEnd = (uint64)BufferPtr[0] + 1;
+				const int32 ValidRangeEnd = (int32)FMath::Min<uint64>(RequestedRangeEnd, (uint64)MaxBufferSize);
+				const bool bTruncated = RequestedRangeEnd > (uint64)MaxBufferSize;
+				ensureMsgf(!bTruncated, TEXT("GPU messages size %llu exceeded maximum size %d. Results have been truncated."), RequestedRangeEnd, MaxBufferSize);
 
 				if (GLogAllMessages != 0)
 				{
@@ -151,26 +150,24 @@ private:
 
 					LogMessage.Appendf(TEXT("\nMessage Buffer[0] = %u;\n"), BufferPtr[0]);
 
-					if (ValidRangeEnd != OriginalValidRangeEnd)
+					if (bTruncated)
 					{
-						LogMessage.Appendf(TEXT("GPU messages size %d exceeded maximum size %d. Results have been truncated.\n"), OriginalValidRangeEnd, MaxBufferSize);
+						LogMessage.Appendf(TEXT("GPU messages size %llu exceeded maximum size %d. Results have been truncated.\n"), RequestedRangeEnd, MaxBufferSize);
 					}
 
 					// Subtract 1 from ValidRangeEnd because we expect to have at least 2 ints available (message ID and payload size).
 					for (int32 ReadOffset = 1; ReadOffset < ValidRangeEnd - 1; )
 					{
 						const FMessageId MessageId(BufferPtr[ReadOffset]);
-						int32 PayloadNumUints = (int32)BufferPtr[ReadOffset + 1];
+						const uint32 PayloadNumUints = BufferPtr[ReadOffset + 1];
 
-						const int32 OriginalPayloadNumUints = PayloadNumUints;
-						PayloadNumUints = FMath::Min(PayloadNumUints, ValidRangeEnd - ReadOffset - 2);
-
-						LogMessage.Appendf(TEXT("  Message[Offset: %d, ID: %d, PayloadSize: %d, "), ReadOffset, MessageId.GetIndexUnchecked(), OriginalPayloadNumUints);
-
-						if (PayloadNumUints != OriginalPayloadNumUints)
+						if (PayloadNumUints > (uint32)(ValidRangeEnd - ReadOffset - 2))
 						{
-							LogMessage.Appendf(TEXT("!payload size %d exceeds buffer size (ReadOffset=%d, ValidRangeEnd=%d), truncated to %d!, "), OriginalPayloadNumUints, ReadOffset, ValidRangeEnd, PayloadNumUints);
+							LogMessage.Appendf(TEXT("  !payload size %u exceeds buffer size (ReadOffset=%d, ValidRangeEnd=%d), remaining messages discarded!\n"), PayloadNumUints, ReadOffset, ValidRangeEnd);
+							break;
 						}
+
+						LogMessage.Appendf(TEXT("  Message[Offset: %d, ID: %d, PayloadSize: %u, "), ReadOffset, MessageId.GetIndexUnchecked(), PayloadNumUints);
 
 						if (auto Handler = MessageHandlers.Find(MessageId))
 						{
@@ -184,7 +181,7 @@ private:
 						if (PayloadNumUints > 0)
 						{
 							LogMessage.Append(TEXT(" Payload: { "));
-							for (int32 PayloadIndex = 0; PayloadIndex < PayloadNumUints; ++PayloadIndex)
+							for (uint32 PayloadIndex = 0; PayloadIndex < PayloadNumUints; ++PayloadIndex)
 							{
 								LogMessage.Appendf(TEXT("%u%s"), BufferPtr[ReadOffset + 2 + PayloadIndex], PayloadIndex + 1 == PayloadNumUints ? TEXT("") : TEXT(", "));
 							}
@@ -194,7 +191,7 @@ private:
 						LogMessage.Append(TEXT("\n"));
 
 						// Step past the message to the next
-						ReadOffset += PayloadNumUints + 2;
+						ReadOffset += (int32)PayloadNumUints + 2;
 					}
 
 					UE_LOGF(LogGPUMessaging, Log, "%ls", *LogMessage);
@@ -204,11 +201,13 @@ private:
 				for (ReadOffset = 1; ReadOffset < ValidRangeEnd - 1; )
 				{
 					const FMessageId MessageId(BufferPtr[ReadOffset]);
-					int32 PayloadNumUints = (int32)BufferPtr[ReadOffset + 1];
+					const uint32 PayloadNumUints = BufferPtr[ReadOffset + 1];
 
-					const int32 OriginalPayloadNumUints = PayloadNumUints;
-					PayloadNumUints = FMath::Min(PayloadNumUints, ValidRangeEnd - ReadOffset - 2);
-					ensureMsgf(PayloadNumUints == OriginalPayloadNumUints, TEXT("GPU message payload size %d exceeds buffer size (ReadOffset=%d, ValidRangeEnd=%d), truncated to %d."), OriginalPayloadNumUints, ReadOffset, ValidRangeEnd, PayloadNumUints);
+					if (PayloadNumUints > (uint32)(ValidRangeEnd - ReadOffset - 2))
+					{
+						ensureMsgf(bTruncated, TEXT("GPU message payload size %u exceeds buffer size (ReadOffset=%d, ValidRangeEnd=%d), remaining messages discarded."), PayloadNumUints, ReadOffset, ValidRangeEnd);
+						break;
+					}
 
 					if (auto Handler = MessageHandlers.Find(MessageId))
 					{
@@ -216,10 +215,10 @@ private:
 					}
 
 					// Step past the message to the next
-					ReadOffset += PayloadNumUints + 2;
+					ReadOffset += (int32)PayloadNumUints + 2;
 				}
 
-				ensureMsgf(ReadOffset == ValidRangeEnd, TEXT("Garbage at the end of the GPU message buffer, ReadOffset=%d, ValidRangeEnd=%d"), ReadOffset, ValidRangeEnd);
+				ensureMsgf(bTruncated || ReadOffset == ValidRangeEnd, TEXT("Garbage at the end of the GPU message buffer, ReadOffset=%d, ValidRangeEnd=%d"), ReadOffset, ValidRangeEnd);
 
 				GPUBufferReadback->Unlock();
 
