@@ -38,15 +38,17 @@ namespace uba
 
 		// Read after Stop, where the shutdown check has run
 		static u64 GetLeakedMemGroupProcessCounts(Scheduler& scheduler) { return scheduler.m_memoryWatchdog.GetLeakedProcessCounts(); }
+		static u64 GetLocalExitCount(Scheduler& scheduler) { return scheduler.m_memoryWatchdog.GetLocalExitCount(); }
 		static SchedulerStats& Stats(Scheduler& scheduler) { return scheduler.m_stats; }
 
 		class ReturningProcess final : public Process
 		{
 		public:
-			ReturningProcess(Scheduler& scheduler, const ProcessStartInfo& info, bool remote, ManualResetEvent* atTransfer = nullptr, ManualResetEvent* allowTransfer = nullptr)
-			: m_scheduler(scheduler), m_info(info), m_remote(remote), m_atTransfer(atTransfer), m_allowTransfer(allowTransfer) {}
+			ReturningProcess(Scheduler& scheduler, const ProcessStartInfo& info, bool remote, ManualResetEvent* atTransfer = nullptr, ManualResetEvent* allowTransfer = nullptr, u64 peakMemory = 0)
+			: m_scheduler(scheduler), m_info(info), m_remote(remote), m_atTransfer(atTransfer), m_allowTransfer(allowTransfer), m_peakMemory(peakMemory) {}
 
 			const ProcessStartInfo& GetStartInfo() const override { return m_info; }
+			u64 GetPeakMemory() const override { return m_peakMemory; }
 			const Vector<ProcessLogLine>& GetLogLines() const override { return m_logLines; }
 			const Vector<u8>& GetTrackedInputs() const override { return m_files; }
 			const Vector<u8>& GetTrackedOutputs() const override { return m_files; }
@@ -92,6 +94,7 @@ namespace uba
 			mutable u32 m_remoteQueries = 0;
 			ManualResetEvent* m_atTransfer;
 			ManualResetEvent* m_allowTransfer;
+			u64 m_peakMemory;
 			Vector<ProcessLogLine> m_logLines;
 			Vector<u8> m_files;
 		};
@@ -108,7 +111,9 @@ namespace uba
 			processInfo.arguments = GetSystemArguments();
 			processInfo.workingDir = workingDir;
 			processInfo.description = TC("Disconnect racing regression");
+			constexpr u64 Gb = 1024ull * 1024 * 1024;
 			EnqueueProcessInfo enqueueInfo(processInfo);
+			enqueueInfo.predictedMemoryUsage = 1 * Gb;
 			u32 index = scheduler.EnqueueProcess(enqueueInfo);
 			auto& entry = scheduler.m_processEntries[index];
 			scheduler.EraseFromQueue(scheduler.GetReadyToRunQueue(entry), index);
@@ -131,7 +136,7 @@ namespace uba
 			auto cleanup = MakeGuard([&]() { entry.runStatus = Scheduler::RunStatus_Skipped; });
 			ManualResetEvent atTransfer(EventCreate);
 			ManualResetEvent allowTransfer(EventCreate);
-			auto localProcess = new ReturningProcess(scheduler, processInfo, false);
+			auto localProcess = new ReturningProcess(scheduler, processInfo, false, nullptr, nullptr, 3 * Gb);
 			auto remoteProcess = new ReturningProcess(scheduler, processInfo, true,
 				order == Overlapping ? &atTransfer : nullptr, &allowTransfer);
 			ProcessHandle local(localProcess);
@@ -168,6 +173,7 @@ namespace uba
 			CHECK_TRUE(exitInfo.refCount == 1);
 			CHECK_TRUE(entry.runStatus == Scheduler::RunStatus_QueuedForRun);
 			CHECK_TRUE(scheduler.GetQueueCount(scheduler.GetReadyToRunQueue(entry)) == 1);
+			CHECK_TRUE(Scheduler::GetMemoryAction(entry.info).predictedMemoryUsage == 3 * Gb); // Whichever copy owned the requeue
 			CHECK_TRUE(scheduler.m_activeLocalProcessWeight == 0.0f);
 			CHECK_TRUE(scheduler.m_activeRacingProcessWeight == 0.0f);
 			CHECK_TRUE(scheduler.m_stats.runningLocalCount == 0);
@@ -188,6 +194,66 @@ namespace uba
 			scheduler.Stop();
 			CHECK_TRUE(completionCount == 1);
 			CHECK_TRUE(scheduler.m_finishedProcesses == 1);
+			return true;
+		}
+
+		// A local return is a memory kill. Rerunning with the old prediction starts the process straight back into the shortage that killed it
+		static bool RunLocalReturnRaisesPrediction(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir)
+		{
+			constexpr u64 Gb = 1024ull * 1024 * 1024;
+			SchedulerCreateInfo createInfo(session);
+			createInfo.memWatchdog = false;
+			Scheduler scheduler(createInfo);
+
+			ProcessStartInfo processInfo;
+			processInfo.application = GetSystemApplication();
+			processInfo.arguments = GetSystemArguments();
+			processInfo.workingDir = workingDir;
+			processInfo.description = TC("Memory kill return");
+			EnqueueProcessInfo enqueueInfo(processInfo);
+			enqueueInfo.predictedMemoryUsage = 1 * Gb;
+			u32 index = scheduler.EnqueueProcess(enqueueInfo);
+			auto& entry = scheduler.m_processEntries[index];
+			scheduler.EraseFromQueue(scheduler.GetReadyToRunQueue(entry), index);
+			entry.runStatus = Scheduler::RunStatus_Running;
+			scheduler.TransitionStats(entry, Scheduler::StatsState_Active, 1.0f);
+			scheduler.StatsRunning(scheduler.m_stats, Scheduler::Category_Local, 1, 1.0f);
+			scheduler.m_activeLocalProcessWeight = 1.0f;
+
+			// One reference is ours, the other belongs to the exit callback
+			Scheduler::ExitProcessInfo exitInfo;
+			exitInfo.scheduler = &scheduler;
+			exitInfo.startInfo = entry.info;
+			exitInfo.refCount = 2;
+			exitInfo.processIndex = index;
+			exitInfo.runningCategory = Scheduler::Category_Local;
+			processInfo.userData = &exitInfo;
+
+			// The rerun's start would ask the callback again if the raise had not already, and its answer would replace the peak
+			Atomic<u32> predictionQueries = 0;
+			scheduler.SetPredictedMemoryCallback([&](void*) { ++predictionQueries; return 1 * Gb; });
+
+			auto cleanup = MakeGuard([&]() { entry.runStatus = Scheduler::RunStatus_Skipped; });
+			auto localProcess = new ReturningProcess(scheduler, processInfo, false, nullptr, nullptr, 3 * Gb);
+			ProcessHandle local(localProcess);
+
+			CHECK_TRUE(scheduler.ProcessReturned(*localProcess, true));
+			CHECK_TRUE(exitInfo.refCount == 1);
+			CHECK_TRUE(entry.runStatus == Scheduler::RunStatus_QueuedForRun);
+			CHECK_TRUE(Scheduler::GetMemoryAction(entry.info).predictedMemoryUsage == 3 * Gb);
+			CHECK_TRUE(predictionQueries == 1);
+
+			cleanup.Cancel();
+			ManualResetEvent finished(EventCreate);
+			Atomic<u32> completionCount = 0;
+			Atomic<u32> completionExitCode = ~0u;
+			scheduler.SetProcessFinishedCallback([&](u32, const ProcessHandle& ph) { completionExitCode = ph.GetExitCode(); ++completionCount; finished.Set(); });
+			scheduler.Start();
+			finished.IsSet();
+			scheduler.Stop();
+			CHECK_TRUE(completionCount == 1);
+			CHECK_TRUE(completionExitCode == 0);
+			CHECK_TRUE(predictionQueries == 1);
 			return true;
 		}
 
@@ -494,6 +560,12 @@ namespace uba
 	{
 		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
 			{ return SchedulerTestAccess::RunReturnedRace(logger, session, workingDir, SchedulerTestAccess::Overlapping); });
+	}
+
+	UBA_TEST(Scheduler, MemoryKillReturnRaisesPrediction)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
+			{ return SchedulerTestAccess::RunLocalReturnRaisesPrediction(logger, session, workingDir); });
 	}
 
 	UBA_TEST(Scheduler, RemainingRemoteWeightAfterRemoteRun)
@@ -1438,6 +1510,47 @@ namespace uba
 			});
 	}
 
+	// A skip reports as a local exit, but frees none of the memory a memory kill holds spawns back for
+	UBA_TEST(Scheduler, SkipIsNotALocalExit)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t extraData)
+			{
+				SchedulerCreateInfo info(session);
+				info.memWatchdog = false;
+				Scheduler scheduler(info);
+
+				ProcessStartInfo processInfo;
+				processInfo.application = GetSystemApplication();
+				processInfo.arguments = GetSystemArguments();
+				processInfo.workingDir = workingDir;
+
+				EnqueueProcessInfo skipped(processInfo);
+				skipped.skipAsSuccessWhenScheduled = true;
+				scheduler.EnqueueProcess(skipped);
+				scheduler.Start();
+
+				u32 queued, activeLocal, activeRemote, finished;
+				do
+					scheduler.GetStats(queued, activeLocal, activeRemote, finished);
+				while (finished != 1);
+
+				session.GetWorkManager().FlushWork(); // The skip runs as work, which still uses the scheduler after the skip counts as finished
+				CHECK_TRUE(SchedulerTestAccess::GetLocalExitCount(scheduler) == 0);
+
+				EnqueueProcessInfo ran(processInfo);
+				scheduler.EnqueueProcess(ran);
+				do
+					scheduler.GetStats(queued, activeLocal, activeRemote, finished);
+				while (finished != 2);
+
+				scheduler.Stop();
+
+				CHECK_TRUE(SchedulerTestAccess::GetLocalExitCount(scheduler) == 1);
+
+				return true;
+			});
+	}
+
 	static constexpr u64 TestGb = 1024ull * 1024 * 1024;
 
 	// Characterization of the memory watchdog arithmetic. These lock down what the watchdog computes today so that changing the estimate is a visible diff rather than an unmeasurable behaviour change on a full build.
@@ -1682,6 +1795,46 @@ namespace uba
 			CHECK_TRUE(MemCapReserve(0, 16 * TestGb) == 0); // An unset reserve stays unset rather than becoming a tenth of the machine
 		}
 
+		// A configured wait reserve is as absolute as the kill reserve, so "8gb" would hold half of a 16gb host idle
+		UBA_SUB_TEST(HeadroomWaitReserveCannotDominateASmallMachine)
+		{
+			MemTickInput tiny = input;
+			tiny.physicalTotal = 16 * TestGb;
+			tiny.commitLimit = 20 * TestGb;
+			tiny.memTotal = 20 * TestGb;
+			tiny.commitWaitReserve = 8 * TestGb;
+			tiny.physicalWaitReserve = 8 * TestGb;
+			tiny.commitKillReserve = 4 * TestGb;
+			tiny.physicalKillReserve = 4 * TestGb;
+
+			MemTickOutput out = ComputeMemTick(tiny, MemEstimateMode::Legacy, MemThresholdMode::Headroom);
+			CHECK_TRUE(out.waitThreshold == 18 * TestGb);
+			CHECK_TRUE(out.physicalWaitThreshold == 16 * TestGb - 16 * TestGb / 10);
+			CHECK_TRUE(out.waitThreshold == out.killThreshold);
+
+			// The measured error is not configured, so it is not capped
+			tiny.commitWaitReserve = 0;
+			tiny.commitOvershoot = 8 * TestGb;
+			CHECK_TRUE(ComputeMemTick(tiny, MemEstimateMode::Legacy, MemThresholdMode::Headroom).waitThreshold == 12 * TestGb);
+		}
+
+		// Without per-process tracking the wait line sits on the kill line, so a spawn after a memory kill lands straight back on it unless the killed peak stays free
+		UBA_SUB_TEST(HeadroomKilledPeakHoldsTheWaitLine)
+		{
+			MemTickInput headroom = input;
+			headroom.commitKillReserve = 4 * TestGb;
+			headroom.physicalKillReserve = 4 * TestGb;
+			headroom.killedPeakReserve = 12 * TestGb;
+
+			MemTickOutput out = ComputeMemTick(headroom, MemEstimateMode::Legacy, MemThresholdMode::Headroom);
+			CHECK_TRUE(out.waitThreshold == CommitLimit - 12 * TestGb);
+			CHECK_TRUE(out.physicalWaitThreshold == PhysicalTotal - 12 * TestGb);
+			CHECK_TRUE(out.killThreshold == CommitLimit - 4 * TestGb); // The kill line does not move
+
+			headroom.commitOvershoot = 20 * TestGb; // A larger measured error still wins
+			CHECK_TRUE(ComputeMemTick(headroom, MemEstimateMode::Legacy, MemThresholdMode::Headroom).waitThreshold == CommitLimit - 20 * TestGb);
+		}
+
 		// A reserve sized to cover the largest action charges that action twice, because the spawn gate already adds the candidate's own predicted size. On a small machine the same figure is most of what there is
 		UBA_SUB_TEST(HeadroomReserveDoesNotScaleWithTheMachine)
 		{
@@ -1730,12 +1883,12 @@ namespace uba
 			CHECK_TRUE(ignoresPercents.physicalWaitThreshold == out.physicalWaitThreshold);
 		}
 
-		// A reserve is an absolute number and nothing stops it exceeding the machine. Wrapping would produce a threshold near u64 max, which reads as unlimited headroom, so the clamp has to land on the armed side rather than off
+		// The measured error is uncapped and nothing stops it exceeding the machine. Wrapping would produce a threshold near u64 max, which reads as unlimited headroom, so the clamp has to land on the armed side rather than off
 		UBA_SUB_TEST(HeadroomReserveLargerThanTheMachineStaysArmed)
 		{
 			MemTickInput headroom = input;
-			headroom.commitWaitReserve = CommitLimit + TestGb;
-			headroom.physicalWaitReserve = PhysicalTotal * 2;
+			headroom.commitOvershoot = CommitLimit + TestGb;
+			headroom.physicalOvershoot = PhysicalTotal * 2;
 
 			MemTickOutput out = ComputeMemTick(headroom, MemEstimateMode::Legacy, MemThresholdMode::Headroom);
 			CHECK_TRUE(out.waitThreshold == 1); // Not 0, which every comparison reads as "axis disabled"
@@ -1744,8 +1897,16 @@ namespace uba
 			CHECK_TRUE(out.physicalKillThreshold == PhysicalTotal);
 
 			MemTickInput exact = input;
-			exact.commitWaitReserve = CommitLimit;
+			exact.commitOvershoot = CommitLimit;
 			CHECK_TRUE(ComputeMemTick(exact, MemEstimateMode::Legacy, MemThresholdMode::Headroom).waitThreshold == 1);
+
+			// A configured reserve that large is capped instead
+			MemTickInput configured = input;
+			configured.commitWaitReserve = CommitLimit + TestGb;
+			configured.physicalWaitReserve = PhysicalTotal * 2;
+			MemTickOutput capped = ComputeMemTick(configured, MemEstimateMode::Legacy, MemThresholdMode::Headroom);
+			CHECK_TRUE(capped.waitThreshold == CommitLimit - MemCapReserve(CommitLimit + TestGb, CommitLimit));
+			CHECK_TRUE(capped.physicalWaitThreshold == PhysicalTotal - MemCapReserve(PhysicalTotal * 2, PhysicalTotal));
 		}
 
 		return true;

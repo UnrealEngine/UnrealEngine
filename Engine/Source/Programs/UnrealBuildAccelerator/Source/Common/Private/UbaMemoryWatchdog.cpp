@@ -99,10 +99,10 @@ namespace uba
 		case MemThresholdMode::Headroom:
 		{
 			// Floored at the kill reserve, or the gate would spawn past the line the killer fires at
-			u64 commitKillReserve = MemCapReserve(input.commitKillReserve, input.commitLimit, input.killReserveCapPercent);
-			u64 physicalKillReserve = MemCapReserve(input.physicalKillReserve, input.physicalTotal, input.killReserveCapPercent);
-			u64 commitWaitReserve = Max(input.commitWaitReserve ? input.commitWaitReserve : input.commitOvershoot, commitKillReserve);
-			u64 physicalWaitReserve = Max(input.physicalWaitReserve ? input.physicalWaitReserve : input.physicalOvershoot, physicalKillReserve);
+			u64 commitKillReserve = MemCapReserve(input.commitKillReserve, input.commitLimit, input.reserveCapPercent);
+			u64 physicalKillReserve = MemCapReserve(input.physicalKillReserve, input.physicalTotal, input.reserveCapPercent);
+			u64 commitWaitReserve = Max(Max(input.commitWaitReserve ? MemCapReserve(input.commitWaitReserve, input.commitLimit, input.reserveCapPercent) : input.commitOvershoot, commitKillReserve), input.killedPeakReserve);
+			u64 physicalWaitReserve = Max(Max(input.physicalWaitReserve ? MemCapReserve(input.physicalWaitReserve, input.physicalTotal, input.reserveCapPercent) : input.physicalOvershoot, physicalKillReserve), input.killedPeakReserve);
 
 			out.waitThreshold = MemReserveBelow(input.commitLimit, commitWaitReserve);
 			out.killThreshold = MemReserveBelow(input.commitLimit, commitKillReserve);
@@ -691,6 +691,22 @@ namespace uba
 		file.Close();
 	}
 
+	bool MemoryWatchdog::KillNewestProcess(const StringView& reason)
+	{
+		u64 localExitCount = m_localExitCount;
+		u64 killedPeakMemory = 0;
+		if (!m_hooks.killNewestProcess(reason, killedPeakMemory))
+			return false;
+
+		// Without per-process tracking the wait line sits on the kill line, so the first spawn after the cooldown would be killed too
+		AtomicMax(m_killedPeakReserve, killedPeakMemory);
+
+		// LocalProcessFinished counts before it clears, so an exit during the kill either shows here or clears after the raise
+		if (m_localExitCount != localExitCount)
+			m_killedPeakReserve = 0;
+		return true;
+	}
+
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	void MemoryWatchdog::ThreadLoop()
@@ -732,6 +748,8 @@ namespace uba
 		#if PLATFORM_WINDOWS
 		UBA_SYSTEM_PERFORMANCE_INFORMATION prevPerfInfo = {};
 		bool firstPerfInfo = true;
+		u64 pagefileWindowWrites = 0; // The activity threshold counts writes per idle interval, and a busy tick covers less time
+		u64 pagefileWindowStartMs = 0;
 		#endif
 
 		u8 startWaitPercent = m_settings.startWaitPercent;
@@ -741,11 +759,11 @@ namespace uba
 		#endif
 		u64 lastPageFileWriteTimeMs = 0;
 		u32 timeoutMs = 0;
+		u64 publishedKilledPeakReserve = 0;
 
 		while (!m_threadEvent.IsSet(timeoutMs))
 		{
-			// A stalled tick idles every local slot for its duration, so throttled spawning ticks faster
-			timeoutMs = m_delaySpawning ? m_settings.sampleIntervalBusyMs : m_settings.sampleIntervalMs;
+			timeoutMs = m_settings.sampleIntervalMs;
 
 			if (!m_enabled)
 				continue;
@@ -865,9 +883,24 @@ namespace uba
 			tickInput.physicalKillReserve = m_settings.physicalKillReserve;
 			tickInput.commitOvershoot = m_commitOvershoot;
 			tickInput.physicalOvershoot = m_physicalOvershoot;
+			tickInput.killedPeakReserve = m_killedPeakReserve;
 
 			MemTickOutput tick = ComputeMemTick(tickInput, m_settings.estimateMode, m_settings.thresholdMode);
 			PublishTick(tick, tickInput.pendingReserve);
+
+			// The exit that released the reserve woke the scheduler against thresholds that still held it, and nothing else may wake it
+			if (tickInput.killedPeakReserve < publishedKilledPeakReserve)
+				m_hooks.wakeScheduler();
+			publishedKilledPeakReserve = tickInput.killedPeakReserve;
+
+			// Within one kill margin of the wait line, on the total the thresholds were taken from
+			auto isNearWaitLine = [](u64 used, u64 total, u64 waitThreshold, u64 killThreshold) { return waitThreshold && killThreshold && killThreshold <= total && used + (total - killThreshold) > waitThreshold; };
+			u64 commitTotal = m_settings.thresholdMode == MemThresholdMode::Legacy ? memTotal : memInfo.commitLimit;
+			bool nearWaitLine = isNearWaitLine(memUsed, commitTotal, tick.waitThreshold, tick.killThreshold) || isNearWaitLine(memPhysicalUsed, memInfo.physicalTotal, tick.physicalWaitThreshold, tick.physicalKillThreshold);
+
+			// A stalled tick idles every local slot for its duration, so throttled spawning ticks faster. So does usage close to the line, which fast growth can carry past the kill line between two idle ticks
+			if (m_delaySpawning || nearWaitLine)
+				timeoutMs = m_settings.sampleIntervalBusyMs;
 
 			// Incremented after the estimate is published, so Start's wait guarantees a usable one
 			u64 tickIndex = ++m_sampleCount;
@@ -906,7 +939,7 @@ namespace uba
 					m_lastKillTime = GetTime();
 
 					str.Clear().Appendf(TC("Low on memory (commit %s/%s, physical %s/%s). Kill thresholds are %s and %s"), BytesToText(memUsed).str, BytesToText(memTotal).str, BytesToText(memPhysicalUsed).str, BytesToText(memInfo.physicalTotal).str, BytesToText(tick.killThreshold).str, BytesToText(tick.physicalKillThreshold).str);
-					if (!m_hooks.killNewestProcess(str)) // The same process that refused would be picked again, with nothing in between to wait
+					if (!KillNewestProcess(str)) // The same process that refused would be picked again, with nothing in between to wait
 						break;
 
 					// Whether the kill helped is the loop's exit condition, so this read cannot be served from the cache the getters keep
@@ -943,12 +976,22 @@ namespace uba
 							m_trace.StatusUpdate(TraceStartRow+7, 6, CountToText(writes), LogEntryType_Info);
 						}
 
-						if (tickRead && memUsed > memInfo.physicalTotal && activeProcessCount > 6 && writes > m_settings.pagefileActivityThreshold)
+						u64 nowMs = TimeToMs(GetTime());
+						pagefileWindowWrites += writes;
+						u64 windowWrites = pagefileWindowWrites;
+						bool pagefileWindowDone = nowMs - pagefileWindowStartMs + m_settings.sampleIntervalBusyMs / 2 >= m_settings.sampleIntervalMs; // A wait can return early, which must not stretch the window to two idle ticks
+						if (pagefileWindowDone)
+						{
+							pagefileWindowStartMs = nowMs;
+							pagefileWindowWrites = 0;
+						}
+
+						if (pagefileWindowDone && tickRead && memUsed > memInfo.physicalTotal && activeProcessCount > 6 && windowWrites > m_settings.pagefileActivityThreshold)
 						{
 							// Snapping the percent to where usage is right now only works against the base that percent is measured on
 							startWaitPercent = m_settings.thresholdMode != MemThresholdMode::Legacy ? u8(double(memPhysicalUsed)/double(memInfo.physicalTotal) * 100.0f) : u8(double(memUsed)/double(memTotal) * 100.0f);
-							str.Clear().Appendf(TC("Pagefile activity high (%lu writes). MemUsed %s, MemPhys %s, MemTot %s"), writes, BytesToText(memUsed).str, BytesToText(memInfo.physicalTotal).str, BytesToText(memTotal).str);
-							m_hooks.killNewestProcess(str);
+							str.Clear().Appendf(TC("Pagefile activity high (%llu writes). MemUsed %s, MemPhys %s, MemTot %s"), windowWrites, BytesToText(memUsed).str, BytesToText(memInfo.physicalTotal).str, BytesToText(memTotal).str);
+							KillNewestProcess(str); // Headroom thresholds ignore the snapped percent, so the killed peak's reserve is all that holds spawns back there
 							lastPageFileWriteTimeMs = TimeToMs(GetTime());
 						}
 						else if (writes > 0)

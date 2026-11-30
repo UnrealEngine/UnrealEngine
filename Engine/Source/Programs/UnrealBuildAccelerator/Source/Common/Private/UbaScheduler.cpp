@@ -264,7 +264,7 @@ namespace uba
 		if (m_useMemoryWatchdog)
 		{
 			MemoryWatchdogHooks hooks;
-			hooks.killNewestProcess = [this](const StringView& reason) { return KillNewestLocalProcess(reason); };
+			hooks.killNewestProcess = [this](const StringView& reason, u64& outPeakMemory) { return KillNewestLocalProcess(reason, outPeakMemory); };
 			hooks.getRunningLocalCount = [this]() { return AtomicStatsLoad(m_stats.runningLocalCount); };
 			hooks.wakeScheduler = [this]() { m_updateThreadWakeup.Set(); };
 			hooks.spawningDelayedChanged = [this](bool delayed) { m_session.GetTrace().SchedulerUpdate(delayed); };
@@ -1367,8 +1367,27 @@ namespace uba
 		auto si = info->startInfo;
 
 		// Not gated on si: a reuse chain whose last hand-off found no work leaves it null, and the tracking still has to end
-		if (!handle.IsRemote())
+		bool isRemote = handle.IsRemote();
+		if (!isRemote)
 			LocalProcessExit(si, handle);
+
+		// Cache hits and skips report as local, but free no memory
+		ProcessExecutionType executionType = handle.m_process->GetExecutionType();
+		bool freedLocalMemory = !isRemote && executionType != ProcessExecutionType_FromCache && executionType != ProcessExecutionType_Skipped;
+
+		// A returned copy's peak is a lower bound of what a rerun needs. Raised before this copy stops counting, so no requeue can start the action first, and after the callback, which would replace it at the next local start
+		if (!isRemote && si && handle.GetExitCode() == ProcessCancelExitCode)
+			if (u64 peakMemory = handle.GetPeakMemory())
+			{
+				SCOPED_CRITICAL_SECTION(m_wasReturnedLock, lock);
+				bool wasReturned = info->wasReturned;
+				lock.Leave();
+				if (wasReturned)
+				{
+					UpdatePredictedMemoryUsage(*si);
+					si->predictedMemoryUsage = Max(si->predictedMemoryUsage, peakMemory);
+				}
+			}
 
 		u32 processCount = info->processCount--;
 
@@ -1412,6 +1431,8 @@ namespace uba
 			m_activeRacingProcessWeight -= weight;
 
 			SCOPED_CRITICAL_SECTION(m_wasReturnedLock, lock);
+			if (freedLocalMemory && !info->wasReturned) // A racing copy that lost. A returned one is the kill itself
+				m_memoryWatchdog.LocalProcessFinished();
 			info->wasReturned = false;
 			info->hasCheckedWasReturned = false;
 			return;
@@ -1423,6 +1444,9 @@ namespace uba
 				return;
 			info->hasCheckedWasReturned = true;
 		}
+
+		if (freedLocalMemory)
+			m_memoryWatchdog.LocalProcessFinished();
 
 		if (!si) // Can be a remote process or a failed reuse
 		{
@@ -2739,8 +2763,9 @@ namespace uba
 		}
 	}
 
-	bool Scheduler::KillNewestLocalProcess(StringView reason)
+	bool Scheduler::KillNewestLocalProcess(StringView reason, u64& outPeakMemory)
 	{
+		outPeakMemory = 0;
 		ProcessHandle ph;
 
 		// Kill racing processes first and then newest
@@ -2766,6 +2791,7 @@ namespace uba
 		u64 startTime = GetTime();
 		if (!ProcessReturned(*ph.m_process, true))
 			return false;
+		outPeakMemory = ph.GetPeakMemory();
 		m_session.GetLogger().Info(TC("Killed process %s (%s) - %s"), ph.GetStartInfo().GetDescription(), TimeToText(GetTime() - startTime).str, reason.data);
 		return true;
 	}
@@ -2790,6 +2816,7 @@ namespace uba
 				u64 startTime = GetTime();
 				if (!ProcessReturned(*ph.m_process, true))
 					continue;
+				m_memoryWatchdog.LocalProcessFinished(); // ProcessExited counts no returned copy, since a memory kill's own exit frees nothing it waits for
 				m_session.GetLogger().Debug(TC("Killed process %s (%s) - Too many racing processes"), ph.GetStartInfo().GetDescription(), TimeToText(GetTime() - startTime).str);
 				timeoutMs = 5;
 				break;

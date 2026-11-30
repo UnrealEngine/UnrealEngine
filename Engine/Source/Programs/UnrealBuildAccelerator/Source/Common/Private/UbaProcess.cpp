@@ -787,7 +787,11 @@ namespace uba
 		#else
 		SCOPED_FUTEX(m_comMemoryLock, lock);
 		if (m_comMemory.memory)
+		{
 			m_cancelEvent.Set();
+			if (!m_parentProcess) // WaitForRead otherwise sees the cancel only when its timeout runs out, up to a second later. A child's cancel path does not kill it, so a woken child thread could free the slot the child still writes to
+				m_readEvent.Set();
+		}
 		#endif
 		return true;
 	}
@@ -833,7 +837,7 @@ namespace uba
 				return !m_cancelled;
 
 			if (!IsActive())
-				return m_readEvent.IsSet(0); // Do one more check
+				return m_readEvent.IsSet(0) && !m_cancelled; // Do one more check. Cancel sets the event after the flag, so the event is read first
 
 			if (m_cancelled)
 				return false;
@@ -1067,7 +1071,8 @@ namespace uba
 			if (QueryInformationJobObject(m_accountingJobObject, JOBOBJECTINFOCLASS::JobObjectExtendedLimitInformation, &limitInformation, sizeof(limitInformation), NULL))
 			{
 				m_processStats.peakProcessMemory = limitInformation.PeakProcessMemoryUsed;
-				m_processStats.peakJobMemory = limitInformation.PeakJobMemoryUsed;
+				if (!m_wasReused) // A reused process's job peak also covers its earlier actions
+					m_processStats.peakJobMemory = limitInformation.PeakJobMemoryUsed;
 
 				// Non-detoured processes never send an exit message, so peakMemory (the cross-platform field
 				// the trace/visualizer reports on) is otherwise left 0. Seed it from the job-object peak.
@@ -1413,7 +1418,7 @@ namespace uba
 				m_shared.movedFiles.erase(fileName.data);
 				m_shared.deletedFiles.erase(fileName.data);
 			};
-		if (!IsWindows && m_runningRemote && closeId)
+		if (closeId && !IsWindows && m_runningRemote)
 		{
 			SCOPED_FUTEX(m_shared.writtenFilesLock, lock);
 			auto it = m_shared.activeFiles.find(closeId);
@@ -2293,6 +2298,7 @@ namespace uba
 		if (!newProcess)
 			return true;
 
+		m_wasReused = true;
 		m_processStats = {};
 		m_sessionStats = {};
 		m_storageStats = {};
@@ -3459,7 +3465,7 @@ namespace uba
 	extern "C" pid_t wait4(pid_t, int*, int, struct rusage*) noexcept;
 	#endif
 
-	// Memory + CPU for a non-detoured process from its reaped rusage (ru_maxrss is kB on Linux, bytes on Mac).
+	// Memory + CPU from a reaped rusage, for processes with no detour exit stats (ru_maxrss is kB on Linux, bytes on Mac).
 	static void CaptureRusageStats(ProcessStats& stats, const rusage& ru)
 	{
 		#if PLATFORM_LINUX
@@ -3597,7 +3603,7 @@ namespace uba
 						m_nativeProcessExitCode = WEXITSTATUS(status);
 					else if (WIFSIGNALED(status))
 						m_nativeProcessExitCode = WTERMSIG(status);
-					if (reapedByUs && !m_detourEnabled)
+					if (reapedByUs && !m_wasReused) // A cancelled detoured process never sends its exit stats. A reused one's ru_maxrss also covers its earlier actions
 						CaptureRusageStats(m_processStats, ru);
 				}
 			}
@@ -3835,9 +3841,10 @@ namespace uba
 				{
 					triedRecovery = true;
 					m_session.m_logger.Info(TC("Process %u (%s) child %u (%s) orphaned by abnormal parent exit; cancelling and reaping its subtree"), m_id, m_startInfo.GetDescription(), childProcess.m_id, childProcess.m_startInfo.GetDescription());
+					u32 childPid = childProcess.m_nativeProcessId; // The child's thread clears the pid once it sees the cancel
 					child.Cancel();
-					if (childProcess.m_nativeProcessId)
-						CancelProcessTree((int)childProcess.m_nativeProcessId);
+					if (childPid)
+						CancelProcessTree((int)childPid);
 					continue;
 				}
 				#endif

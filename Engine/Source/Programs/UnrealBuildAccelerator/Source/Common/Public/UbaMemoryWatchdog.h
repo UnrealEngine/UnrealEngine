@@ -64,7 +64,8 @@ namespace uba
 		u64 physicalKillReserve = 0;
 		u64 commitOvershoot = 0; // Used as the wait reserve when none is configured
 		u64 physicalOvershoot = 0;
-		u8 killReserveCapPercent = MemReserveCapPercent;
+		u64 killedPeakReserve = 0; // Largest peak of the processes killed for memory since the last local exit, kept free on both axes
+		u8 reserveCapPercent = MemReserveCapPercent;
 	};
 
 	struct MemTickOutput
@@ -152,7 +153,7 @@ namespace uba
 	// The scheduler owns the processes, so a decision to stop spawning or to kill is handed back rather than acted on here
 	struct MemoryWatchdogHooks
 	{
-		Function<bool(const StringView& reason)> killNewestProcess; // False when nothing could be killed
+		Function<bool(const StringView& reason, u64& outPeakMemory)> killNewestProcess; // False when nothing could be killed. outPeakMemory is zero when the killed process's peak is unknown
 		Function<u32()> getRunningLocalCount;
 		Function<void()> wakeScheduler;
 		Function<void(bool)> spawningDelayedChanged;
@@ -182,6 +183,7 @@ namespace uba
 
 		void ProcessStart(const MemoryAction& action);
 		void ProcessGroupExit(const MemoryAction& action, u64 processPeakMemory);
+		void LocalProcessFinished() { ++m_localExitCount; m_killedPeakReserve = 0; } // Memory a finished process freed is what a memory kill was waiting for
 		void ReleasePendingReserve(const MemoryAction& action);
 
 		void TrackProcess(const MemoryProcessId& id, AtomicU64* peakMemory, const MemoryAction& action, bool isScheduled, void* releaseUserData);
@@ -189,6 +191,7 @@ namespace uba
 		void SetProcessAction(const MemoryProcessId& id, const MemoryAction& action);
 
 		u64 GetLeakedProcessCounts() const { return m_leakedProcessCounts; }
+		u64 GetLocalExitCount() const { return m_localExitCount; }
 
 	private:
 		struct GroupStats;
@@ -209,6 +212,7 @@ namespace uba
 
 		SpawnGate LoadSpawnGate();
 		static bool IsWithinThresholds(const SpawnGate& gate, u32 runningLocalCount, u64 predictedMemoryUsage);
+		bool KillNewestProcess(const StringView& reason);
 		void ThreadLoop();
 		void SnapshotGroups(Vector<MemTickGroup>& outGroups, UnorderedMap<u64, u64>& outAverages, Vector<GroupTraceRow>& outTraceRows);
 		void SampleProcesses(Vector<MemTickProcess>& outProcesses, const UnorderedMap<u64, u64>& groupAverages, u8* snapshot, u64& outTrackedMemory, u64& outUntrackedMemory, u32& outProcessCount);
@@ -238,6 +242,8 @@ namespace uba
 		Atomic<u64> m_pendingReserve = 0; // Covers processes spawned since the last walk, which have no sample of their own yet
 		Atomic<u64> m_publishedReserve = 0; // How much of the above the published estimate already covers, so the gate adds only what came after
 		Atomic<u64> m_lastKillTime = 0;
+		Atomic<u64> m_killedPeakReserve = 0;
+		Atomic<u64> m_localExitCount = 0; // Tells a kill whether a local exit cleared the reserve while it waited
 		Atomic<u64> m_maxGroupAverage = 0; // Bound for the lock-free gate, so it can only be too pessimistic. Converges to the largest average on record, which is one action's peak rather than anything cumulative
 
 		MemoryWatchdogCreateInfo m_settings;

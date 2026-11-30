@@ -208,6 +208,7 @@ namespace uba
 		bool m_gotExitMessage = false;
 		bool m_detourEnabled = true;
 		bool m_isArmBinary = false;
+		bool m_wasReused = false;
 		TString m_launchArguments;
 		TString m_realApplication;
 		const tchar* m_realWorkingDir = nullptr;
