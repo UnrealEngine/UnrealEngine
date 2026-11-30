@@ -21,8 +21,23 @@ AudioStreaming.cpp: Implementation of audio streaming classes.
 #include "IO/IoBuffer.h"
 #include "Experimental/IO/IoStatusError.h"
 #include "Templates/Greater.h"
+#include "ProfilingDebugging/AssetMetadataTrace.h"
 
 DEFINE_LOG_CATEGORY(LogAudioStreamCaching);
+
+#if UE_TRACE_ASSET_METADATA_ENABLED
+namespace AudioStreamingCachePrivate
+{
+	/** An F-prefixed scope class marks memory that the named UObject does not own, as the RHI resource scopes do. */
+	static const FLazyName ChunkMemoryTraceClassName(TEXT("FAudioChunkCache"));
+
+	static FName GetChunkMemoryTracePackageName(const TWeakPtr<const FSoundWaveData, ESPMode::ThreadSafe>& SoundWaveWeakPtr)
+	{
+		const TSharedPtr<const FSoundWaveData> SoundWaveData = SoundWaveWeakPtr.Pin();
+		return SoundWaveData.IsValid() ? SoundWaveData->GetPackageName() : FName();
+	}
+}
+#endif
 
 TRACE_DECLARE_ATOMIC_INT_COUNTER(AudioStreamCache_Loads, TEXT("AudioStreamCache Loads"));
 TRACE_DECLARE_ATOMIC_INT_COUNTER(AudioStreamCache_Loads_Request, TEXT("AudioStreamCache Loads Request"));
@@ -1055,7 +1070,10 @@ TArrayView<uint8> FAudioChunkCache::GetChunk(const FChunkKey& InKey, const TShar
 					LLM_SCOPE(ELLMTag::AudioStreamCacheCompressedData);
 
 					// Reallocate our chunk data This allows us to shrink if possible.
-					FoundElement->ChunkData = (uint8*)FMemory::Realloc(FoundElement->ChunkData, ChunkAudioDataSize);
+					{
+						UE_TRACE_METADATA_SCOPE_ASSET_FNAME(InKey.SoundWaveName, AudioStreamingCachePrivate::ChunkMemoryTraceClassName, InSoundWavePtr->GetPackageName());
+						FoundElement->ChunkData = (uint8*)FMemory::Realloc(FoundElement->ChunkData, ChunkAudioDataSize);
+					}
 					void* DataDestPtr = FoundElement->ChunkData;
 					const bool Result = Chunk->GetCopy(&DataDestPtr);
 
@@ -1935,6 +1953,7 @@ void FAudioChunkCache::KickOffAsyncLoad(FCacheElement* CacheElement, const FChun
 
 	{
 		LLM_SCOPE(ELLMTag::AudioStreamCacheCompressedData);
+		UE_TRACE_METADATA_SCOPE_ASSET_FNAME(InKey.SoundWaveName, AudioStreamingCachePrivate::ChunkMemoryTraceClassName, AudioStreamingCachePrivate::GetChunkMemoryTracePackageName(CacheElement->SoundWaveWeakPtr));
 
 		// Reallocate our chunk data This allows us to shrink if possible.
 		CacheElement->ChunkData = (uint8*)FMemory::Realloc(CacheElement->ChunkData, Chunk->AudioDataSize);
