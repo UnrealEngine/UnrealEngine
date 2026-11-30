@@ -77,13 +77,18 @@ public:
 	 */
 	enum class EDataLayerHierarchyInvalidReason
 	{
-		ClientOnlyDataLayerCantBeChild,
-		ServerOnlyDataLayerCantBeChild,
-		IncompatibleDataLayerType
+		ClientOnlyDataLayerCantBeChild UE_DEPRECATED(6.0, "Use IncompatibleLoadFilter instead."),
+		ServerOnlyDataLayerCantBeChild UE_DEPRECATED(6.0, "Use IncompatibleLoadFilter instead."),
+		IncompatibleDataLayerType,
+		/** Error: a client-only or server-only data layer is under a runtime data layer with the opposite load filter, or an unfiltered data layer is under a client-only one */
+		IncompatibleLoadFilter,
+		/** Warning: an unfiltered data layer is under a server-only data layer, whose state only the server has */
+		UnfilteredUnderFilteredDataLayer
 	};
 
 	/**
 	 * Called when a data layer is not of the same type as its parent
+	 * For load filter reasons, Parent is the ancestor whose load filter conflicts, which may not be the direct parent
 	 */
 	virtual void OnDataLayerHierarchyTypeMismatch(const UDataLayerInstance* DataLayerInstance, const UDataLayerInstance* Parent, EDataLayerHierarchyInvalidReason Reason) = 0;
 

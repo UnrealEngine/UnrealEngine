@@ -2,12 +2,14 @@
 
 #pragma once
 #include "UObject/SoftObjectPath.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "Templates/SubclassOf.h"
 
 #define UE_API CQTEST_API
 
 class UWorld;
 class AGameModeBase;
+class AWorldSettings;
 
 /**
  * Object which saves the state of the game before starting the test,
@@ -30,8 +32,11 @@ public:
 	UE_API void Restore();
 
 private:
-	bool SetWasLoadedFlag = false;
+	// GWorld may be another world when restoring, so remember where each change was made; the originals may be empty and still have to be put back
+	TWeakObjectPtr<UWorld> WasLoadedFlagWorld;
+	bool bRestoreGameInstance = false;
 	FSoftClassPath OriginalGameInstance = FSoftClassPath();
+	TWeakObjectPtr<AWorldSettings> OriginalWorldSettings;
 	TSubclassOf<AGameModeBase> OriginalGameMode;
 };
 

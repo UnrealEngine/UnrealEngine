@@ -17,7 +17,10 @@
 #include "WorldPartition/WorldPartitionActorDescUtils.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/DataLayer/DataLayerInstanceWithAsset.h"
+#include "WorldPartition/DataLayer/DataLayerUtils.h"
+#include "Algo/AnyOf.h"
 #include "WorldPartition/DataLayer/WorldDataLayers.h"
+#include "WorldPartition/DataLayer/WorldDataLayersActorDesc.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerAsset.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerHelper.h"
 #include "WorldPartition/ContentBundle/ContentBundlePaths.h"
@@ -99,6 +102,34 @@ void UWorldPartitionChangelistValidator::ValidateActorsAndDataLayersFromChangeLi
 		return nullptr;
 	};
 
+	// External Data Layer packages (data layer instances, not actors) per map, so their External Data Layer container is validated too
+	TMap<FTopLevelAssetPath, TSet<FName>> MapToExternalDataLayerPackages;
+
+	// Adds the asset's map to the validation list when it's in a partitoned world
+	auto TryAddMapToValidate = [&MapToActorsFiles, &MapToExternalDataLayerPackages](const FAssetData& InAssetData) -> FTopLevelAssetPath
+	{
+		const FTopLevelAssetPath MapAssetName = InAssetData.GetSoftObjectPath().GetAssetPath();
+		if (FPackageName::IsValidLongPackageName(MapAssetName.GetPackageName().ToString()) && ULevel::GetIsLevelPartitionedFromPackage(MapAssetName.GetPackageName()))
+		{
+			MapToActorsFiles.FindOrAdd(MapAssetName);
+			if (FExternalDataLayerHelper::IsExternalDataLayerPath(InAssetData.PackageName.ToString()))
+			{
+				MapToExternalDataLayerPackages.FindOrAdd(MapAssetName).Add(InAssetData.PackageName);
+			}
+			return MapAssetName;
+		}
+		return FTopLevelAssetPath();
+	};
+
+	// Resets previous runs
+	RelevantDataLayerAssets.Reset();
+	RelevantExternalPackageDataLayerInstances.Reset();
+
+	// Data layer instances saved in their own package are outered to their map's WorldDataLayers
+	TMap<FTopLevelAssetPath, TSet<FName>> MapToRelevantDataLayerInstanceNames;
+	// Maps whose WorldDataLayers actor is in the changelist; every data layer error of those maps is relevant
+	TSet<FTopLevelAssetPath> MapsSubmittingWorldDataLayers;
+	
 	UEditorValidatorSubsystem* EditorValidationSubsystem = GEditor ? GEditor->GetEditorSubsystem<UEditorValidatorSubsystem>() : nullptr;
 	FValidateAssetsSettings Settings;
 	FDataValidationContext ValidationContext(false, Settings.ValidationUsecase, {});
@@ -116,7 +147,10 @@ void UWorldPartitionChangelistValidator::ValidateActorsAndDataLayersFromChangeLi
 			{
 				if (UClass* ActorNativeClass = TryAssociateActorToMap(AssetData))
 				{
-					bSubmittingWorldDataLayers = ActorNativeClass->IsChildOf<AWorldDataLayers>();
+					if (ActorNativeClass->IsChildOf<AWorldDataLayers>())
+					{
+						MapsSubmittingWorldDataLayers.Add(AssetData.GetSoftObjectPath().GetAssetPath());
+					}
 				}
 				else if (UClass* AssetClass = AssetData.GetClass())
 				{
@@ -139,6 +173,10 @@ void UWorldPartitionChangelistValidator::ValidateActorsAndDataLayersFromChangeLi
 							{
 								TryAssociateActorToMap(DataLayerReferencer);
 							}
+							else if (ReferencerAssetClass && ReferencerAssetClass->IsChildOf<UDataLayerInstance>())
+							{
+								TryAddMapToValidate(DataLayerReferencer);
+							}
 						}
 
 						RelevantDataLayerAssets.Add(AssetData.PackageName.ToString());
@@ -146,13 +184,15 @@ void UWorldPartitionChangelistValidator::ValidateActorsAndDataLayersFromChangeLi
 					else if (AssetClass->IsChildOf<UDataLayerInstance>())
 					{
 						RelevantExternalPackageDataLayerInstances.Add(AssetData.PackageName.ToString());
+						const FTopLevelAssetPath MapAssetName = TryAddMapToValidate(AssetData);
+						if (MapAssetName.IsValid())
+						{
+							MapToRelevantDataLayerInstanceNames.FindOrAdd(MapAssetName).Add(AssetData.AssetName);
+						}
 					}
 					else if (AssetClass->IsChildOf<UWorld>())
 					{
-						if (ULevel::GetIsLevelPartitionedFromPackage(PackageName))
-						{
-							MapToActorsFiles.FindOrAdd(AssetData.GetSoftObjectPath().GetAssetPath());
-						}
+						TryAddMapToValidate(AssetData);
 					}
 				}
 			}
@@ -195,11 +235,36 @@ void UWorldPartitionChangelistValidator::ValidateActorsAndDataLayersFromChangeLi
 		OutRegisteredContainers.AddContainer(ContainerInstance);
 	};
 
-	// For Each world 
+	// Finds the External Data Layer asset whose UID is in an External Data Layer package path (/<Mount>/__ExternalActors__/EDL/<UID>/...)
+	auto FindExternalDataLayerAssetFromPackagePath = [&AssetRegistry](const FString& InPackagePath) -> FSoftObjectPath
+	{
+		FExternalDataLayerUID ExternalDataLayerUID;
+		if (FExternalDataLayerHelper::IsExternalDataLayerPath(InPackagePath, &ExternalDataLayerUID))
+		{
+			FARFilter Filter;
+			Filter.bIncludeOnlyOnDiskAssets = true;
+			Filter.bRecursiveClasses = true;
+			Filter.ClassPaths.Add(UExternalDataLayerAsset::StaticClass()->GetClassPathName());
+			TArray<FAssetData> ExternalDataLayerAssets;
+			AssetRegistry.GetAssets(Filter, ExternalDataLayerAssets);
+			for (const FAssetData& AssetData : ExternalDataLayerAssets)
+			{
+				FExternalDataLayerUID AssetUID;
+				if (UExternalDataLayerAsset::GetAssetRegistryInfoFromPackage(AssetData, AssetUID) && (AssetUID == ExternalDataLayerUID))
+				{
+					return AssetData.GetSoftObjectPath();
+				}
+			}
+		}
+		return FSoftObjectPath();
+	};
+
+	// For Each world to validate
 	for (TTuple<FTopLevelAssetPath, TSet<FAssetData>>& It : MapToActorsFiles)
 	{
 		const FTopLevelAssetPath& MapPath = It.Get<0>();
 		const TSet<FAssetData>& ActorsData = It.Get<1>();
+		bSubmittingWorldDataLayers = MapsSubmittingWorldDataLayers.Contains(MapPath);
 
 		// Find/Load the ActorDescContainer
 		UWorld* World = FindObject<UWorld>(nullptr, *MapPath.ToString(), EFindObjectFlags::ExactClass);
@@ -207,12 +272,29 @@ void UWorldPartitionChangelistValidator::ValidateActorsAndDataLayersFromChangeLi
 		TGuardValue<UObject*> GuardCurrentAsset(CurrentAsset, World);
 		
 		FActorDescContainerInstanceCollection ContainersToValidate;
-		TArray<UActorDescContainerInstance*> ContainersToUninit;
+		TArray<UActorDescContainerInstance*> TemporaryContainers;
 
 		// Always register the main world container because content bundle containers can't be validated separately
-		RegisterContainerToValidate(World, MapPath.GetPackageName(), ContainersToValidate, ContainersToUninit);
+		RegisterContainerToValidate(World, MapPath.GetPackageName(), ContainersToValidate, TemporaryContainers);
 
 		TSet<FSoftObjectPath> ProcessedExternalDataLayersForMap;
+		auto RegisterExternalDataLayerContainer = [World, &MapPath, &ProcessedExternalDataLayersForMap, &ContainersToValidate, &TemporaryContainers, &RegisterContainerToValidate](const FSoftObjectPath& InExternalDataLayerPath)
+		{
+			bool bIsAlreadyInSet = false;
+			if (InExternalDataLayerPath.IsValid())
+			{
+				ProcessedExternalDataLayersForMap.Add(InExternalDataLayerPath, &bIsAlreadyInSet);
+				if (!bIsAlreadyInSet)
+				{
+					if (const UExternalDataLayerAsset* ExternalDataLayerAsset = Cast<UExternalDataLayerAsset>(InExternalDataLayerPath.TryLoad()))
+					{
+						const FString EDLContainerPackagePath = FExternalDataLayerHelper::GetExternalDataLayerLevelRootPath(ExternalDataLayerAsset, MapPath.GetPackageName().ToString());
+						RegisterContainerToValidate(World, FName(*EDLContainerPackagePath), ContainersToValidate, TemporaryContainers, FGuid(), ExternalDataLayerAsset);
+					}
+				}
+			}
+		};
+
 		for (const FAssetData& ActorData : ActorsData)
 		{
 			FString ActorPackagePath = ActorData.PackagePath.ToString();
@@ -224,27 +306,29 @@ void UWorldPartitionChangelistValidator::ValidateActorsAndDataLayersFromChangeLi
 				FString ContentBundleContainerPackagePath;
 				verify(ContentBundlePaths::BuildActorDescContainerPackagePath(FString(ContentBundleMountPoint), ContentBundleGuid, MapPath.GetPackageName().ToString(), ContentBundleContainerPackagePath));
 
-				RegisterContainerToValidate(World, FName(*ContentBundleContainerPackagePath), ContainersToValidate, ContainersToUninit, ContentBundleGuid);
+				RegisterContainerToValidate(World, FName(*ContentBundleContainerPackagePath), ContainersToValidate, TemporaryContainers, ContentBundleGuid);
 			}
 			else
 			{
 				if (TUniquePtr<FWorldPartitionActorDesc> ActorDesc = FWorldPartitionActorDescUtils::GetActorDescriptorFromAssetData(ActorData))
 				{
-					bool bIsAlreadyInSet = false;
-					const FSoftObjectPath& ExternalDataLayerPath = ActorDesc->GetExternalDataLayerAsset();
-					if (ExternalDataLayerPath.IsValid())
+					FSoftObjectPath ExternalDataLayerPath = ActorDesc->GetExternalDataLayerAsset();
+					// An External Data Layer's own WorldDataLayers never has the asset (the actor type doesn't support one, FixupDataLayers clears it), so take it from the UID in its package path
+					if (!ExternalDataLayerPath.IsValid() && ActorDesc->GetActorNativeClass()->IsChildOf<AWorldDataLayers>())
 					{
-						ProcessedExternalDataLayersForMap.Add(ExternalDataLayerPath, &bIsAlreadyInSet);
-						if (!bIsAlreadyInSet)
-						{
-							if (const UExternalDataLayerAsset* ExternalDataLayerAsset = Cast<UExternalDataLayerAsset>(ExternalDataLayerPath.TryLoad()))
-							{
-								const FString EDLContainerPackagePath = FExternalDataLayerHelper::GetExternalDataLayerLevelRootPath(ExternalDataLayerAsset, MapPath.GetPackageName().ToString());
-								RegisterContainerToValidate(World, FName(*EDLContainerPackagePath), ContainersToValidate, ContainersToUninit, FGuid(), ExternalDataLayerAsset);
-							}
-						}
+						ExternalDataLayerPath = FindExternalDataLayerAssetFromPackagePath(ActorData.PackageName.ToString());
 					}
+					RegisterExternalDataLayerContainer(ExternalDataLayerPath);
 				}
+			}
+		}
+
+		// External Data Layers reached through their data layer instance packages only, with none of their actors in the changelist
+		if (const TSet<FName>* ExternalDataLayerPackages = MapToExternalDataLayerPackages.Find(MapPath))
+		{
+			for (const FName ExternalDataLayerPackage : *ExternalDataLayerPackages)
+			{
+				RegisterExternalDataLayerContainer(FindExternalDataLayerAssetFromPackagePath(ExternalDataLayerPackage.ToString()));
 			}
 		}
 
@@ -270,7 +354,120 @@ void UWorldPartitionChangelistValidator::ValidateActorsAndDataLayersFromChangeLi
 		UE_LOGF(LogContentValidation, Display, "ValidateActorsAndDataLayersFromChangeList checking for errors in map '%ls'.", *MapPath.GetPackageName().ToString());
 		UWorldPartition::CheckForErrors(Params);
 
-		for (UActorDescContainerInstance* ContainerToUninit : ContainersToUninit)
+		// Data layer instances are only validated in loaded worlds, so check the load filters of containers loaded here (unloaded map, External Data Layer not injected) from their WorldDataLayers actor descriptors
+		const TSet<FName>* RelevantDataLayerInstanceNames = MapToRelevantDataLayerInstanceNames.Find(MapPath);
+		auto IsDataLayerInstanceDescRelevant = [this, RelevantDataLayerInstanceNames](const FDataLayerInstanceDesc* InDesc)
+		{
+			return RelevantDataLayerAssets.Contains(FPackageName::ObjectPathToPackageName(InDesc->GetAssetPath().ToString())) || (RelevantDataLayerInstanceNames && RelevantDataLayerInstanceNames->Contains(InDesc->GetName()));
+		};
+		// GetAsset returns null for private data layers without loading anything; cached since every data layer walks its ancestors
+		TMap<const FDataLayerInstanceDesc*, const UDataLayerAsset*> DataLayerAssets;
+		auto LoadDataLayerAsset = [&DataLayerAssets](const FDataLayerInstanceDesc* InDesc) -> const UDataLayerAsset*
+		{
+			if (const UDataLayerAsset** FoundAsset = DataLayerAssets.Find(InDesc))
+			{
+				return *FoundAsset;
+			}
+			return DataLayerAssets.Add(InDesc, InDesc->GetAsset());
+		};
+		// The map is not loaded, so CurrentAsset is null and messages have to name it
+		const FText MapPackageText = FText::FromName(MapPath.GetPackageName());
+		TSet<const FDataLayerInstanceDesc*> ReportedMissingAssets;
+
+		// Validate the containers we created to pass to UWorldPartition::CheckForErrors, since we have them, before releasing them
+		// The validation here so far is checking WorldDataLayers actors for invalid Data Layer chaining based on their load filters (client-only, server-only attached to parents that have a different setting for ex.)
+		for (const UActorDescContainerInstance* ContainerInstance : TemporaryContainers)
+		{
+			for (UActorDescContainerInstance::TConstIterator<AWorldDataLayers> Iterator(ContainerInstance); Iterator; ++Iterator)
+			{
+				// Skip if WDL actor is invalid or nothing relevant is in the CL; as in the loaded path, any WDL actor of the map in the CL makes all of the map's data layers relevant
+				const FWorldDataLayersActorDesc* WorldDataLayersActorDesc = static_cast<const FWorldDataLayersActorDesc*>(Iterator->GetActorDesc());
+				const bool bIsWorldDataLayersRelevant = bSubmittingWorldDataLayers;
+				if (!WorldDataLayersActorDesc->IsValid() || (!bIsWorldDataLayersRelevant && RelevantDataLayerAssets.IsEmpty() && !RelevantDataLayerInstanceNames))
+				{
+					continue;
+				}
+
+				TMap<FName, const FDataLayerInstanceDesc*> DataLayerInstanceDescsByName;
+				for (const FDataLayerInstanceDesc& DataLayerInstanceDesc : WorldDataLayersActorDesc->GetDataLayerInstances())
+				{
+					DataLayerInstanceDescsByName.Add(DataLayerInstanceDesc.GetName(), &DataLayerInstanceDesc);
+
+					// Saved without an asset: same error and relevance as OnInvalidReferenceDataLayerAsset in the loaded path, for every instance, chained or not
+					if (bIsWorldDataLayersRelevant && DataLayerInstanceDesc.IsUsingAsset() && DataLayerInstanceDesc.GetAssetPath().IsNone())
+					{
+						AssetFails(CurrentAsset, FText::Format(LOCTEXT("DataValidation.Changelist.WorldPartition.InvalidDataLayerAssetInMap", "Data layer instance {0} in map {1} has no data layer asset."),
+							FText::FromName(DataLayerInstanceDesc.GetName()), MapPackageText));
+					}
+				}
+
+				for (const FDataLayerInstanceDesc& DataLayerInstanceDesc : WorldDataLayersActorDesc->GetDataLayerInstances())
+				{
+					// The data layer then its ancestors, bounded so a parent cycle from concurrent submits can't hang validation
+					TArray<const FDataLayerInstanceDesc*, TInlineAllocator<8>> Chain;
+					for (const FDataLayerInstanceDesc* Desc = &DataLayerInstanceDesc; Desc && (Chain.Num() <= DataLayerInstanceDescsByName.Num()); Desc = DataLayerInstanceDescsByName.FindRef(Desc->GetParentName()))
+					{
+						Chain.Add(Desc);
+					}
+
+					// Skip if there's no chain, or if neither a WDL actor of the map nor any data layer in the chain is in the changelist; the exact range is checked once the conflicting ancestor is known
+					if ((Chain.Num() < 2) || (!bIsWorldDataLayersRelevant && !Algo::AnyOf(Chain, IsDataLayerInstanceDescRelevant)))
+					{
+						continue;
+					}
+
+					// Runtime assets of the chain, null for the others, which the check skips. An asset that fails to load (unmounted plugin, deleted) is warned about and skipped the same way; an instance saved without an asset was reported above
+					// A legacy UDeprecatedDataLayerInstance is runtime without an asset: the loaded path validates it, this one skips it as non-runtime
+					TArray<const UDataLayerAsset*, TInlineAllocator<8>> ChainAssets;
+					for (const FDataLayerInstanceDesc* Desc : Chain)
+					{
+						const UDataLayerAsset* DescAsset = LoadDataLayerAsset(Desc);
+						if (!DescAsset && Desc->IsUsingAsset() && !Desc->IsPrivate() && !Desc->GetAssetPath().IsNone())
+						{
+							bool bAlreadyReported = false;
+							ReportedMissingAssets.Add(Desc, &bAlreadyReported);
+							if (!bAlreadyReported)
+							{
+								AssetWarning(CurrentAsset, FText::Format(LOCTEXT("DataValidation.Changelist.WorldPartition.DataLayerAssetNotLoadedInMap", "Data layer instance {0} in map {1} was not checked: its data layer asset {2} could not be loaded."),
+									FText::FromName(Desc->GetName()), MapPackageText, FText::FromName(Desc->GetAssetPath())));
+							}
+						}
+						ChainAssets.Add((DescAsset && DescAsset->IsRuntime()) ? DescAsset : nullptr);
+					}
+					if (!ChainAssets[0])
+					{
+						continue;
+					}
+
+					// Same rules as UDataLayerInstance::Validate
+					const UDataLayerAsset* Asset = ChainAssets[0];
+					bool bIsError = false;
+					if (const UDataLayerAsset* ConflictingAsset = FDataLayerUtils::FindLoadFilterConflict<UDataLayerAsset>(Asset, TConstArrayView<const UDataLayerAsset*>(ChainAssets).RightChop(1), bIsError))
+					{
+						// Same range as the loaded path: the conflicting ancestor and the data layers below it, since the ancestors above can't have caused this conflict
+						const int32 ConflictingIndex = ChainAssets.IndexOfByKey(ConflictingAsset);
+						if (!bIsWorldDataLayersRelevant && !Algo::AnyOf(TConstArrayView<const FDataLayerInstanceDesc*>(Chain).Left(ConflictingIndex + 1), IsDataLayerInstanceDescRelevant))
+						{
+							continue;
+						}
+
+						const FText AncestorLoadFilterText = UEnum::GetDisplayValueAsText(FDataLayerUtils::GetDataLayerLoadFilter(ConflictingAsset));
+						if (bIsError)
+						{
+							AssetFails(CurrentAsset, FText::Format(LOCTEXT("DataValidation.Changelist.WorldPartition.DataLayerLoadFilterIncompatibleInMap", "Data layer {0} with load filter '{1}' can't be under data layer {2} with load filter '{3}' in map {4}."),
+								FText::FromString(Asset->GetName()), UEnum::GetDisplayValueAsText(FDataLayerUtils::GetDataLayerLoadFilter(Asset)), FText::FromString(ConflictingAsset->GetName()), AncestorLoadFilterText, MapPackageText));
+						}
+						else
+						{
+							AssetWarning(CurrentAsset, FText::Format(LOCTEXT("DataValidation.Changelist.WorldPartition.UnfilteredDataLayerUnderFilteredDataLayerInMap", "Data layer {0} has no load filter but is under data layer {1} with load filter '{2}' in map {3}."),
+								FText::FromString(Asset->GetName()), FText::FromString(ConflictingAsset->GetName()), AncestorLoadFilterText, MapPackageText));
+						}
+					}
+				}
+			}
+		}
+
+		for (UActorDescContainerInstance* ContainerToUninit : TemporaryContainers)
 		{
 			ContainerToUninit->Uninitialize();
 		}
@@ -444,19 +641,28 @@ void UWorldPartitionChangelistValidator::OnInvalidDataLayerAssetType(const UData
 
 void UWorldPartitionChangelistValidator::OnDataLayerHierarchyTypeMismatch(const UDataLayerInstance* DataLayerInstance, const UDataLayerInstance* Parent, EDataLayerHierarchyInvalidReason Reason)
 {
-	if (Filter(DataLayerInstance)
-		|| Filter(Parent)
-		|| bSubmittingWorldDataLayers)
+	// Parent can be a further ancestor for load filter reasons, and changing any data layer in between can cause the mismatch
+	bool bIsRelevant = bSubmittingWorldDataLayers || Filter(Parent);
+	for (const UDataLayerInstance* DataLayerInChain = DataLayerInstance; DataLayerInChain && (DataLayerInChain != Parent) && !bIsRelevant; DataLayerInChain = DataLayerInChain->GetParent())
+	{
+		bIsRelevant = Filter(DataLayerInChain);
+	}
+
+	if (bIsRelevant)
 	{
 		switch (Reason)
 		{
-		case EDataLayerHierarchyInvalidReason::ClientOnlyDataLayerCantBeChild:
-		case EDataLayerHierarchyInvalidReason::ServerOnlyDataLayerCantBeChild:
+		case EDataLayerHierarchyInvalidReason::UnfilteredUnderFilteredDataLayer:
+			AssetWarning(CurrentAsset, FText::Format(LOCTEXT("DataValidation.Changelist.WorldPartition.UnfilteredDataLayerUnderFilteredDataLayer", "Data layer {0} has no load filter but is under data layer {1} with load filter '{2}'."),
+				FText::FromString(DataLayerInstance->GetDataLayerFullName()), FText::FromString(Parent->GetDataLayerFullName()), UEnum::GetDisplayValueAsText(FDataLayerUtils::GetDataLayerLoadFilter(Parent))));
+			break;
+		case EDataLayerHierarchyInvalidReason::IncompatibleLoadFilter:
 			{
-				FText CurrentError = FText::Format(LOCTEXT("DataValidation.Changelist.WorldPartition.DataLayerHierarchyCantBeChild", "Data layer {0} is {1} which can't be child of parent {2}."),
+				FText CurrentError = FText::Format(LOCTEXT("DataValidation.Changelist.WorldPartition.DataLayerLoadFilterIncompatible", "Data layer {0} with load filter '{1}' can't be under data layer {2} with load filter '{3}'."),
 					FText::FromString(DataLayerInstance->GetDataLayerFullName()),
-					(Reason == EDataLayerHierarchyInvalidReason::ClientOnlyDataLayerCantBeChild) ? LOCTEXT("DataLayerIsClientOnly", "client-only") : LOCTEXT("DataLayerIsServerOnly", "server-only"),
-					FText::FromString(Parent->GetDataLayerFullName()));
+					UEnum::GetDisplayValueAsText(FDataLayerUtils::GetDataLayerLoadFilter(DataLayerInstance)),
+					FText::FromString(Parent->GetDataLayerFullName()),
+					UEnum::GetDisplayValueAsText(FDataLayerUtils::GetDataLayerLoadFilter(Parent)));
 				AssetFails(CurrentAsset, CurrentError);
 			}
 			break;
@@ -602,4 +808,4 @@ void UWorldPartitionChangelistValidator::OnRejectedActorDescViewMutator(const IW
 	}
 }
 
-#undef LOCTEXT_NAMESPACE
+#undef LOCTEXT_NAMESPACE

@@ -31,7 +31,20 @@ FBasePIENetworkComponent::FBasePIENetworkComponent(FAutomationTestBase* InTestRu
 	FTimespan TimeoutValue = MakeTimeout(Timeout);
 	CommandBuilder
 		->Do(TEXT("Stop PIE"), [this]() { StopPie(); })
-		.Then(TEXT("Load Entry Map"), [this]() { FAutomationEditorCommonUtils::LoadMap(TEXT("/Engine/Maps/Entry")); })
+		.Then(TEXT("Set Up Editor World"), [this]()
+		{
+			if (EditorWorldSetup)
+			{
+				EditorWorldSetup();
+			}
+			else
+			{
+				FAutomationEditorCommonUtils::LoadMap(TEXT("/Engine/Maps/Entry"));
+			}
+
+			// Capture after the setup, which may replace the editor world the restorer modifies
+			StateRestorer = FPIENetworkTestStateRestorer{GameInstanceClass, GameMode};
+		})
 		.Then(TEXT("Start PIE"), [this]() { StartPie(); })
 		.Until(TEXT("Set Worlds"), [this]() { return SetWorlds(); }, TimeoutValue)
 		.Then(TEXT("Setup Packet Settings"), [this]() { SetPacketSettings(); })

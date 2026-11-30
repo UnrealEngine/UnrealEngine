@@ -5,6 +5,7 @@
 #include "WorldPartition/WorldPartitionLog.h"
 #include "WorldPartition/WorldPartitionStreamingGeneration.h"
 #include "WorldPartition/DataLayer/DataLayerInstanceWithAsset.h"
+#include "WorldPartition/DataLayer/DataLayerUtils.h"
 #include "WorldPartition/DataLayer/WorldDataLayers.h"
 #include "WorldPartition/HLOD/HLODLayer.h"
 
@@ -82,11 +83,14 @@ void FStreamingGenerationLogErrorHandler::OnDataLayerHierarchyTypeMismatch(const
 {
 	switch (Reason)
 	{
-	case EDataLayerHierarchyInvalidReason::ClientOnlyDataLayerCantBeChild:
-		UE_ASSET_LOG(LogWorldPartition, Log, DataLayerInstance, TEXT("Client-only Data Layer %s can't be child of parent %s"), *DataLayerInstance->GetDataLayerFullName(), *Parent->GetDataLayerFullName());
+	case EDataLayerHierarchyInvalidReason::IncompatibleLoadFilter:
+		UE_ASSET_LOG(LogWorldPartition, Log, DataLayerInstance, TEXT("Data Layer %s with load filter %s can't be under Data Layer %s with load filter %s"),
+			*DataLayerInstance->GetDataLayerFullName(), *UEnum::GetDisplayValueAsText(FDataLayerUtils::GetDataLayerLoadFilter(DataLayerInstance)).ToString(),
+			*Parent->GetDataLayerFullName(), *UEnum::GetDisplayValueAsText(FDataLayerUtils::GetDataLayerLoadFilter(Parent)).ToString());
 		break;
-	case EDataLayerHierarchyInvalidReason::ServerOnlyDataLayerCantBeChild:
-		UE_ASSET_LOG(LogWorldPartition, Log, DataLayerInstance, TEXT("Server-only Data Layer %s can't be child of parent %s"), *DataLayerInstance->GetDataLayerFullName(), *Parent->GetDataLayerFullName());
+	case EDataLayerHierarchyInvalidReason::UnfilteredUnderFilteredDataLayer:
+		UE_ASSET_LOG(LogWorldPartition, Log, DataLayerInstance, TEXT("Data Layer %s has no load filter but is under Data Layer %s with load filter %s"),
+			*DataLayerInstance->GetDataLayerFullName(), *Parent->GetDataLayerFullName(), *UEnum::GetDisplayValueAsText(FDataLayerUtils::GetDataLayerLoadFilter(Parent)).ToString());
 		break;
 	case EDataLayerHierarchyInvalidReason::IncompatibleDataLayerType:
 		UE_ASSET_LOG(LogWorldPartition, Log, DataLayerInstance, TEXT("Data Layer %s is of Type %s and its parent %s is of type %s"), *DataLayerInstance->GetDataLayerFullName(), *UEnum::GetValueAsString(DataLayerInstance->GetType()), *Parent->GetDataLayerFullName(), *UEnum::GetValueAsString(Parent->GetType()));

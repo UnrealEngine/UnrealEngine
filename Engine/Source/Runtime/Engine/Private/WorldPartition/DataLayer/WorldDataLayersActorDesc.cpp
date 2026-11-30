@@ -8,8 +8,10 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetRegistry/AssetRegistryHelpers.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
+#include "WorldPartition/ActorDescContainer.h"
 #include "WorldPartition/DataLayer/WorldDataLayers.h"
 #include "WorldPartition/DataLayer/DataLayerInstanceWithAsset.h"
+#include "WorldPartition/DataLayer/ExternalDataLayerHelper.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerInstance.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
 #include "WorldPartition/WorldPartitionActorContainerID.h"
@@ -206,7 +208,8 @@ void FDataLayerInstanceDesc::Init(UDataLayerInstance* InDataLayerInstance)
 	ParentName = InDataLayerInstance->GetParent() ? InDataLayerInstance->GetParent()->GetFName() : NAME_None;
 	const UDataLayerInstanceWithAsset* DataLayerWithAsset = Cast<UDataLayerInstanceWithAsset>(InDataLayerInstance);
 	const UDataLayerAsset* DataLayerAsset = InDataLayerInstance->GetAsset();
-	bIsUsingAsset = InDataLayerInstance->Implements<UDataLayerInstanceWithAsset>() || (DataLayerAsset != nullptr);
+	// IsA, not Implements<> which only answers for interfaces: an asset-based instance saved without an asset still reads as asset-based, as in GetAssetRegistryInfoFromPackage
+	bIsUsingAsset = InDataLayerInstance->IsA<UDataLayerInstanceWithAsset>() || (DataLayerAsset != nullptr);
 	if (bIsUsingAsset && DataLayerAsset)
 	{
 		AssetPath = FName(DataLayerAsset->GetPathName());
@@ -301,7 +304,10 @@ const TArray<FDataLayerInstanceDesc>& FWorldDataLayersActorDesc::GetExternalPack
 		if (ULevel::GetIsLevelPartitionedFromPackage(ActorPath.GetLongPackageFName()))
 		{
 			FTopLevelAssetPath MapAssetName = ActorPath.GetAssetPath();
-			FString ExternalObjectsPath = FExternalPackageHelper::GetExternalObjectsPath(MapAssetName.GetPackageName().ToString());
+			// Same root as FExternalPackageHelper::CreateExternalPackage: an External Data Layer's WorldDataLayers stores its instances under the External Data Layer level root
+			const UExternalDataLayerAsset* ContainerExternalDataLayerAsset = GetContainer() ? GetContainer()->GetExternalDataLayerAsset() : nullptr;
+			const FString MapPackageName = MapAssetName.GetPackageName().ToString();
+			FString ExternalObjectsPath = FExternalPackageHelper::GetExternalObjectsPath(ContainerExternalDataLayerAsset ? FExternalDataLayerHelper::GetExternalDataLayerLevelRootPath(ContainerExternalDataLayerAsset, MapPackageName) : MapPackageName);
 			
 			// Do a synchronous scan of the world external objects path.			
 			IAssetRegistry & AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();

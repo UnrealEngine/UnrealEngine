@@ -14,6 +14,7 @@
 #include "WorldPartition/WorldPartitionLog.h"
 #include "WorldPartition/WorldPartitionRuntimeCellInterface.h"
 #include "WorldPartition/WorldPartitionStreamingPolicy.h"
+#include "Algo/Sort.h"
 #include "Engine/Level.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Net/UnrealNetwork.h"
@@ -334,16 +335,37 @@ void AWorldDataLayers::OnDataLayerRuntimeStateChanged_Implementation(const UData
 
 void AWorldDataLayers::OnRep_ActiveDataLayerNames()
 {
-	++DataLayersStateEpoch;
-	ActiveDataLayerNames.Reset();
-	ActiveDataLayerNames.Append(RepActiveDataLayerNames);
+	ApplyReplicatedDataLayerNames();
 }
 
 void AWorldDataLayers::OnRep_LoadedDataLayerNames()
 {
+	ApplyReplicatedDataLayerNames();
+}
+
+void AWorldDataLayers::ApplyReplicatedDataLayerNames()
+{
 	++DataLayersStateEpoch;
+
+	// Sync both sets: the two rep notifies fire one at a time, and a data layer moving between them would otherwise be in both
+	ActiveDataLayerNames.Reset();
+	ActiveDataLayerNames.Append(RepActiveDataLayerNames);
 	LoadedDataLayerNames.Reset();
 	LoadedDataLayerNames.Append(RepLoadedDataLayerNames);
+
+	// Client-only data layers cap on these states and are resolved locally, once every notify of this update has run so listeners see their ancestors' effective states too
+	bClientOnlyDataLayerInstancesNeedResolve = true;
+}
+
+void AWorldDataLayers::PostRepNotifies()
+{
+	Super::PostRepNotifies();
+
+	if (bClientOnlyDataLayerInstancesNeedResolve)
+	{
+		bClientOnlyDataLayerInstancesNeedResolve = false;
+		ResolveClientOnlyDataLayerInstances();
+	}
 }
 
 EDataLayerRuntimeState AWorldDataLayers::GetDataLayerRuntimeStateByName(FName InDataLayerName) const
@@ -384,6 +406,37 @@ void AWorldDataLayers::OnRep_EffectiveLoadedDataLayerNames()
 	++DataLayersStateEpoch;
 	// TSet do not support replication so we replicate an array and update the set here
 	EffectiveStates.SetReplicatedEffectiveLoadedDataLayerNames(RepEffectiveLoadedDataLayerNames);
+}
+
+void AWorldDataLayers::ResolveClientOnlyDataLayerInstances()
+{
+	// Client-only data layers are resolved locally but capped by any replicated runtime ancestor, not only the direct parent, so re-resolve them all; resolving only notifies on a change
+	TArray<const UDataLayerInstance*> ClientOnlyDataLayerInstances;
+	ForEachDataLayerInstance([&ClientOnlyDataLayerInstances](UDataLayerInstance* DataLayerInstance)
+	{
+		if (DataLayerInstance->IsClientOnly() && DataLayerInstance->GetParent())
+		{
+			ClientOnlyDataLayerInstances.Add(DataLayerInstance);
+		}
+		return true;
+	});
+
+	// Parents first: a child is only re-resolved when its parent's effective state changes, so a listener changing an ancestor's state mid-pass would leave an already resolved child stale
+	Algo::SortBy(ClientOnlyDataLayerInstances, [](const UDataLayerInstance* DataLayerInstance)
+	{
+		int32 Depth = 0;
+		for (const UDataLayerInstance* Ancestor = DataLayerInstance->GetParent(); Ancestor; Ancestor = Ancestor->GetParent())
+		{
+			++Depth;
+		}
+		return Depth;
+	});
+
+	// Resolving notifies listeners, which may add or remove data layer instances, so resolve after collecting
+	for (const UDataLayerInstance* DataLayerInstance : ClientOnlyDataLayerInstances)
+	{
+		ResolveEffectiveRuntimeState(DataLayerInstance);
+	}
 }
 
 EDataLayerRuntimeState AWorldDataLayers::GetDataLayerEffectiveRuntimeStateByName(FName InDataLayerName) const
@@ -451,12 +504,28 @@ void AWorldDataLayers::ResolveEffectiveRuntimeState(const UDataLayerInstance* In
 			OnDataLayerRuntimeStateChanged(InDataLayerInstance, NewEffectiveRuntimeState);
 		}
 
-		InDataLayerInstance->ForEachChild([this](const UDataLayerInstance* Child)
-		{
-			ResolveEffectiveRuntimeState(Child);
-			return true;
-		});
+		ResolveEffectiveRuntimeStateOfChildren(InDataLayerInstance, bInNotifyChange);
 	}
+}
+
+void AWorldDataLayers::ResolveEffectiveRuntimeStateOfChildren(const UDataLayerInstance* InDataLayerInstance, bool bInNotifyChange)
+{
+	// A client owns only its client-only states; the others mirror the server and are walked through, since client-only descendants below them still cap on this ancestor
+	// Clients used to resolve every child here, so an unfiltered child of a client-only parent streamed in locally until the next replicated effective states reset it.
+	// It now follows the server like every unfiltered data layer, and the server never activates its client-only parent; the validator reports that setup as an error
+	const bool bIsClient = (GetNetMode() == NM_Client);
+	InDataLayerInstance->ForEachChild([this, bIsClient, bInNotifyChange](const UDataLayerInstance* Child)
+	{
+		if (!bIsClient || Child->IsClientOnly())
+		{
+			ResolveEffectiveRuntimeState(Child, bInNotifyChange);
+		}
+		else
+		{
+			ResolveEffectiveRuntimeStateOfChildren(Child, bInNotifyChange);
+		}
+		return true;
+	});
 }
 
 static TSet<TObjectPtr<UDataLayerInstance>>& GetDataLayerInstancesFromProvider(UDataLayerInstance* DataLayerInstance)

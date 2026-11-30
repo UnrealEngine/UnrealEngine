@@ -2,6 +2,7 @@
 
 #include "DataLayerOutlinerHasErrorColumn.h"
 
+#include "Algo/AnyOf.h"
 #include "Algo/Transform.h"
 #include "Containers/Array.h"
 #include "DataLayerTreeItem.h"
@@ -58,8 +59,10 @@ const TSharedRef<SWidget> FDataLayerOutlinerHasErrorsColumn::ConstructRowWidget(
 	{
 		if (UDataLayerInstance* DataLayerInstance = DataLayerTreeItem->GetDataLayer())
 		{
+			// Validate returns true when it only reported warnings, so show whatever it reported
 			FTokenizedMessageAccumulatorErrorHandler ErrorHandler;
-			if (!DataLayerInstance->Validate(&ErrorHandler))
+			DataLayerInstance->Validate(&ErrorHandler);
+			if (ErrorHandler.GetErrorMessages().Num() > 0)
 			{
 				auto MakeErrorMessage = [](const TArray<TSharedRef<FTokenizedMessage>>& ErrorMessages)
 				{
@@ -69,6 +72,7 @@ const TSharedRef<SWidget> FDataLayerOutlinerHasErrorsColumn::ConstructRowWidget(
 					return FText::Join(FText::FromString("\n"), ErrorsAsText);
 				};
 
+				const bool bHasError = Algo::AnyOf(ErrorHandler.GetErrorMessages(), [](const TSharedRef<FTokenizedMessage>& Message) { return Message->GetSeverity() <= EMessageSeverity::Error; });
 				return SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot()
 					.Padding(0, 0, 0, 0)
@@ -76,7 +80,7 @@ const TSharedRef<SWidget> FDataLayerOutlinerHasErrorsColumn::ConstructRowWidget(
 					.VAlign(VAlign_Center)
 					[
 						SNew(SImage)
-						.Image(FAppStyle::GetBrush(TEXT("Icons.Error")))
+						.Image(FAppStyle::GetBrush(bHasError ? TEXT("Icons.Error") : TEXT("Icons.Warning")))
 						.ToolTipText(MakeErrorMessage(ErrorHandler.GetErrorMessages()))
 					];
 			}

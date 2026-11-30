@@ -339,6 +339,13 @@ inline FNetworkComponentBuilder<NetworkDataType>& FNetworkComponentBuilder<Netwo
 	return *this;
 }
 
+template <typename NetworkDataType>
+inline FNetworkComponentBuilder<NetworkDataType>& FNetworkComponentBuilder<NetworkDataType>::WithEditorWorldSetup(TFunction<void()> InEditorWorldSetup)
+{
+	EditorWorldSetup = MoveTemp(InEditorWorldSetup);
+	return *this;
+}
+
 template<typename NetworkDataType>
 inline void FNetworkComponentBuilder<NetworkDataType>::Build(FPIENetworkComponent<NetworkDataType>& OutNetwork)
 {
@@ -357,5 +364,6 @@ inline void FNetworkComponentBuilder<NetworkDataType>::Build(FPIENetworkComponen
 
 	OutNetwork.PacketSimulationSettings = PacketSimulationSettings;
 	OutNetwork.GameMode = GameMode;
-	OutNetwork.StateRestorer = FPIENetworkTestStateRestorer{GameInstanceClass, GameMode};
+	OutNetwork.GameInstanceClass = GameInstanceClass;
+	OutNetwork.EditorWorldSetup = EditorWorldSetup;
 }

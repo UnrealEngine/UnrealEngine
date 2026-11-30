@@ -253,6 +253,8 @@ protected:
 	FTestCommandBuilder* CommandBuilder = nullptr;
 	FPacketSimulationSettings* PacketSimulationSettings = nullptr;
 	TSubclassOf<AGameModeBase> GameMode = TSubclassOf<AGameModeBase>(nullptr);
+	FSoftClassPath GameInstanceClass;
+	TFunction<void()> EditorWorldSetup;
 	FPIENetworkTestStateRestorer StateRestorer;
 	TMap<UE::Net::FNetIDVariant, int64> SpawnedActors{};
 };
@@ -574,6 +576,15 @@ public:
 	FNetworkComponentBuilder& WithGameInstanceClass(FSoftClassPath InGameInstanceClass);
 
 	/**
+	 * Build the FPIENetworkComponent to set up the editor world with the provided function instead of loading the entry map.
+	 *
+	 * @param InEditorWorldSetup - Called after any previous PIE session has stopped, must leave the editor world ready to be played.
+	 *
+	 * @return a reference to this
+	 */
+	FNetworkComponentBuilder& WithEditorWorldSetup(TFunction<void()> InEditorWorldSetup);
+
+	/**
 	 * Build the FPIENetworkComponent with the provided data.
 	 *
 	 * @param OutNetwork - Reference to the FPIENetworkComponent.
@@ -584,6 +595,7 @@ private:
 	FPacketSimulationSettings* PacketSimulationSettings = nullptr;
 	TSubclassOf<AGameModeBase> GameMode = TSubclassOf<AGameModeBase>(nullptr);
 	FSoftClassPath GameInstanceClass = FSoftClassPath{};
+	TFunction<void()> EditorWorldSetup;
 	int32 ClientCount = 2;
 	bool bIsDedicatedServer = true;
 };

@@ -177,6 +177,7 @@ protected:
 	ENGINE_API void ResetDataLayerRuntimeStates(bool bFlushNet = true);
 
 	ENGINE_API virtual void OnReplicationStartedForIris(const FOnReplicationStartedParams&) override;
+	ENGINE_API virtual void PostRepNotifies() override;
 
 	UFUNCTION()
 	ENGINE_API void OnRep_ActiveDataLayerNames();
@@ -214,6 +215,9 @@ private:
 	ENGINE_API void OnDataLayerManagerInitialized();
 	ENGINE_API void OnDataLayerManagerDeinitialized();
 	ENGINE_API void ResolveEffectiveRuntimeState(const UDataLayerInstance* InDataLayer, bool bInNotifyChange = true);
+	void ApplyReplicatedDataLayerNames();
+	void ResolveClientOnlyDataLayerInstances();
+	void ResolveEffectiveRuntimeStateOfChildren(const UDataLayerInstance* InDataLayerInstance, bool bInNotifyChange);
 	ENGINE_API void DumpDataLayerRecursively(const UDataLayerInstance* DataLayer, FString Prefix, FOutputDevice& OutputDevice) const;
 	bool CanChangeDataLayerRuntimeState(const UDataLayerInstance* InDataLayerInstance, ESetDataLayerRuntimeStateError* OutReason = nullptr) const;
 
@@ -310,6 +314,9 @@ private:
 	FWorldDataLayersEffectiveStates EffectiveStates;
 
 	int32 DataLayersStateEpoch;
+
+	// Set by the raw-names rep notifies, consumed by PostRepNotifies so client-only data layers resolve once per update
+	bool bClientOnlyDataLayerInstancesNeedResolve = false;
 
 	friend class UWorldPartition;
 	friend class UDataLayerManager;

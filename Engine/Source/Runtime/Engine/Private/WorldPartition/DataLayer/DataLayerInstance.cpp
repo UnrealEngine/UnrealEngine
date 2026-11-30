@@ -11,6 +11,7 @@
 #include "WorldPartition/DataLayer/DataLayerAsset.h"
 #include "WorldPartition/DataLayer/WorldDataLayers.h"
 #include "WorldPartition/DataLayer/WorldDataLayersActorDesc.h"
+#include "WorldPartition/DataLayer/DataLayerInstanceWithAsset.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerInstance.h"
 #include "WorldPartition/ErrorHandling/WorldPartitionStreamingGenerationErrorHandler.h"
 #include "AssetRegistry/AssetData.h"
@@ -150,7 +151,6 @@ void UDataLayerInstance::GetAssetRegistryTags(FAssetRegistryTagsContext Context)
 bool UDataLayerInstance::GetAssetRegistryInfoFromPackage(FName InDataLayerInstancePackageName, FDataLayerInstanceDesc& OutDataLayerInstanceDesc)
 {
 	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
-	OutDataLayerInstanceDesc.bIsUsingAsset = true;
 	TArray<FAssetData> Assets;
 	AssetRegistry.GetAssetsByPackageName(InDataLayerInstancePackageName, Assets, true);
 	check(Assets.Num() <= 1);
@@ -163,6 +163,9 @@ bool UDataLayerInstance::GetAssetRegistryInfoFromPackage(FName InDataLayerInstan
 
 bool UDataLayerInstance::GetAssetRegistryInfoFromPackage(const FAssetData& InAsset, FDataLayerInstanceDesc& OutDataLayerInstanceDesc)
 {
+	// Same rule as FDataLayerInstanceDesc::Init: an asset-based class uses an asset even when none is set, so does any instance with an asset (a private one), a legacy UDeprecatedDataLayerInstance never does; without this the descriptor reads as a legacy editor data layer
+	const UClass* InstanceClass = InAsset.GetClass();
+	OutDataLayerInstanceDesc.bIsUsingAsset = InstanceClass && InstanceClass->IsChildOf<UDataLayerInstanceWithAsset>();
 	FString Value;
 	if (InAsset.GetTagValue(DataLayerInstance::NAME_DataLayerInstanceName, Value))
 	{
@@ -177,6 +180,7 @@ bool UDataLayerInstance::GetAssetRegistryInfoFromPackage(const FAssetData& InAss
 		FName AssetPath = *Value;
 		UAssetRegistryHelpers::FixupRedirectedAssetPath(AssetPath);
 		OutDataLayerInstanceDesc.AssetPath = AssetPath;
+		OutDataLayerInstanceDesc.bIsUsingAsset = true;
 	}
 	if (InAsset.GetTagValue(DataLayerInstance::NAME_DataLayerInstanceIsPrivate, Value))
 	{
@@ -460,6 +464,68 @@ bool UDataLayerInstance::RemoveActor(AActor* InActor) const
 	return false;
 }
 
+// Validation helper: the data layers that would be ancestors of InDataLayerInstance under InNewParent, guarded against parent cycles.
+// InDataLayerInstance may already be an ancestor of InNewParent: SetParent then first moves InNewParent to the root, which is reproduced here and reported through bOutNewParentIsDescendant
+static TArray<const UDataLayerInstance*, TInlineAllocator<8>> GetProspectiveAncestors(const UDataLayerInstance* InDataLayerInstance, const UDataLayerInstance* InNewParent, bool* bOutNewParentIsDescendant = nullptr)
+{
+	if (bOutNewParentIsDescendant)
+	{
+		*bOutNewParentIsDescendant = false;
+	}
+	TArray<const UDataLayerInstance*, TInlineAllocator<8>> ProspectiveAncestors;
+	for (const UDataLayerInstance* Ancestor = InNewParent; Ancestor && !ProspectiveAncestors.Contains(Ancestor); Ancestor = Ancestor->GetParent())
+	{
+		if (Ancestor == InDataLayerInstance)
+		{
+			ProspectiveAncestors.Reset();
+			ProspectiveAncestors.Add(InNewParent);
+			if (bOutNewParentIsDescendant)
+			{
+				*bOutNewParentIsDescendant = true;
+			}
+			break;
+		}
+		ProspectiveAncestors.Add(Ancestor);
+	}
+	return ProspectiveAncestors;
+}
+
+// Validation helper: the ancestor whose load filter blocks InDataLayerInstance; the unfiltered-under-filtered warning is left to Validate
+static const UDataLayerInstance* FindIncompatibleLoadFilterAncestor(const UDataLayerInstance* InDataLayerInstance, TConstArrayView<const UDataLayerInstance*> InAncestors)
+{
+	bool bIsError = false;
+	const UDataLayerInstance* Ancestor = FDataLayerUtils::FindLoadFilterConflict(InDataLayerInstance, InAncestors, bIsError);
+	return bIsError ? Ancestor : nullptr;
+}
+static const UDataLayerInstance* FindIncompatibleLoadFilterAncestor(const UDataLayerInstance* InDataLayerInstance, const UDataLayerInstance* InParent)
+{
+	return FindIncompatibleLoadFilterAncestor(InDataLayerInstance, GetProspectiveAncestors(InDataLayerInstance, InParent));
+}
+
+// Moving a data layer moves its descendants, which must also accept the new ancestors
+static const UDataLayerInstance* FindDescendantIncompatibleWithNewParent(const UDataLayerInstance* InDataLayerInstance, TConstArrayView<const UDataLayerInstance*> InProspectiveAncestors)
+{
+	TSet<const UDataLayerInstance*> Visited;
+	TArray<const UDataLayerInstance*, TInlineAllocator<16>> Children;
+	InDataLayerInstance->ForEachChild([&Children](const UDataLayerInstance* Child) { Children.Add(Child); return true; });
+	while (Children.Num())
+	{
+		const UDataLayerInstance* Descendant = Children.Pop();
+		bool bAlreadyVisited = false;
+		Visited.Add(Descendant, &bAlreadyVisited);
+		if (bAlreadyVisited || (Descendant == InDataLayerInstance))
+		{
+			continue;
+		}
+		if (FindIncompatibleLoadFilterAncestor(Descendant, InProspectiveAncestors))
+		{
+			return Descendant;
+		}
+		Descendant->ForEachChild([&Children](const UDataLayerInstance* Child) { Children.Add(Child); return true; });
+	}
+	return nullptr;
+}
+
 bool UDataLayerInstance::CanBeChildOf(const UDataLayerInstance* InParent, FText* OutReason) const
 {
 	if (this == InParent)
@@ -499,6 +565,18 @@ bool UDataLayerInstance::CanBeChildOf(const UDataLayerInstance* InParent, FText*
 		return true;
 	}
 
+	// Parenting under a descendant first moves that descendant to the root, which SetParent can't do inside an External Data Layer
+	bool bNewParentIsDescendant = false;
+	const TArray<const UDataLayerInstance*, TInlineAllocator<8>> ProspectiveAncestors = GetProspectiveAncestors(this, InParent, &bNewParentIsDescendant);
+	if (bNewParentIsDescendant && !InParent->CanBeChildOf(nullptr))
+	{
+		if (OutReason)
+		{
+			*OutReason = FText::Format(LOCTEXT("ParentIsDescendantInExternalDataLayer", "Data Layer \"{0}\" is a descendant and can't be moved to the root of its External Data Layer"), FText::FromString(InParent->GetDataLayerShortName()));
+		}
+		return false;
+	}
+
 	if (!CanHaveParentDataLayerInstance())
 	{
 		if (OutReason)
@@ -522,6 +600,16 @@ bool UDataLayerInstance::CanBeChildOf(const UDataLayerInstance* InParent, FText*
 		return false;
 	}
 
+	if (const UDataLayerInstance* IncompatibleDescendant = FindDescendantIncompatibleWithNewParent(this, ProspectiveAncestors))
+	{
+		if (OutReason)
+		{
+			*OutReason = FText::Format(LOCTEXT("DescendantLoadFilterIncompatibleWithParent", "Data Layer \"{0}\" with load filter '{1}' cannot be under Data Layer \"{2}\" or its ancestors"),
+				FText::FromString(IncompatibleDescendant->GetDataLayerShortName()), UEnum::GetDisplayValueAsText(FDataLayerUtils::GetDataLayerLoadFilter(IncompatibleDescendant)), FText::FromString(InParent->GetDataLayerShortName()));
+		}
+		return false;
+	}
+
 	if (InParent->GetDirectOuterWorldDataLayers() != GetDirectOuterWorldDataLayers())
 	{
 		if (OutReason)
@@ -541,15 +629,16 @@ bool UDataLayerInstance::IsParentDataLayerTypeCompatible(const UDataLayerInstanc
 		return false;
 	}
 
-	if (IsClientOnly() || IsServerOnly())
+	if (const UDataLayerInstance* IncompatibleAncestor = FindIncompatibleLoadFilterAncestor(this, InParent))
 	{
 		if (OutReason)
 		{
-			*OutReason = IsClientOnly() ? IStreamingGenerationErrorHandler::EDataLayerHierarchyInvalidReason::ClientOnlyDataLayerCantBeChild : IStreamingGenerationErrorHandler::EDataLayerHierarchyInvalidReason::ServerOnlyDataLayerCantBeChild;
+			*OutReason = IStreamingGenerationErrorHandler::EDataLayerHierarchyInvalidReason::IncompatibleLoadFilter;
 		}
 		if (OutReasonText)
 		{
-			*OutReasonText = FText::Format(LOCTEXT("ClientOrServerOnlyCantHaveParent", "{0} Data Layer cannot be a child Data Layer"), IsClientOnly() ? FText::FromString(TEXT("Client-Only")) : FText::FromString(TEXT("Server-Only")));
+			*OutReasonText = FText::Format(LOCTEXT("LoadFilterIncompatibleWithAncestor", "Data Layer with load filter '{0}' cannot be under Data Layer \"{1}\" with load filter '{2}'"),
+				UEnum::GetDisplayValueAsText(FDataLayerUtils::GetDataLayerLoadFilter(this)), FText::FromString(IncompatibleAncestor->GetDataLayerShortName()), UEnum::GetDisplayValueAsText(FDataLayerUtils::GetDataLayerLoadFilter(IncompatibleAncestor)));
 		}
 		return false;
 	}
@@ -590,8 +679,11 @@ bool UDataLayerInstance::SetParent(UDataLayerInstance* InParent)
 	{
 		if (CurrentInstance == this)
 		{
-			// Detach the parent from its parent
-			InParent->SetParent(nullptr);
+			// Detach the parent from its parent; fails inside an External Data Layer, where detaching to the root isn't allowed
+			if (!InParent->SetParent(nullptr))
+			{
+				return false;
+			}
 			break;
 		}
 		CurrentInstance = CurrentInstance->GetParent();
@@ -615,8 +707,20 @@ void UDataLayerInstance::OnRemovedFromWorldDataLayers()
 	while (Children.Num())
 	{
 		// If can't reparent, move to root
-		UDataLayerInstance* ChildNewParent = Children[0]->CanBeChildOf(Parent) ? Parent.Get() : nullptr;
-		verify(Children[0]->SetParent(ChildNewParent));
+		UDataLayerInstance* Child = Children[0];
+		UDataLayerInstance* ChildNewParent = Child->CanBeChildOf(Parent) ? Parent.Get() : nullptr;
+		if (!Child->SetParent(ChildNewParent))
+		{
+			// Neither is valid inside an External Data Layer, e.g. after a load filter changed or when removing its root: force the grandparent, which may be none
+			UE_LOGF(LogWorldPartition, Warning, "Data Layer '%ls' has no valid parent after removing '%ls', forcing it under '%ls'", *Child->GetDataLayerFullName(), *GetDataLayerFullName(), Parent ? *Parent->GetDataLayerFullName() : TEXT("None"));
+			Child->Modify();
+			RemoveChild(Child);
+			Child->Parent = Parent;
+			if (Parent)
+			{
+				Parent->AddChild(Child);
+			}
+		}
 	};
 
 	if (Parent)
@@ -652,8 +756,16 @@ bool UDataLayerInstance::Validate(IStreamingGenerationErrorHandler* ErrorHandler
 		IStreamingGenerationErrorHandler::EDataLayerHierarchyInvalidReason Reason;
 		if (!IsParentDataLayerTypeCompatible(GetParent(), &ReasonText, &Reason))
 		{
-			ErrorHandler->OnDataLayerHierarchyTypeMismatch(this, GetParent(), Reason);
+			const UDataLayerInstance* MismatchedParent = (Reason == IStreamingGenerationErrorHandler::EDataLayerHierarchyInvalidReason::IncompatibleLoadFilter) ? FindIncompatibleLoadFilterAncestor(this, GetParent()) : GetParent();
+			ErrorHandler->OnDataLayerHierarchyTypeMismatch(this, MismatchedParent, Reason);
 			return false;
+		}
+
+		// The hierarchy is valid; the only conflict left is the warning for an unfiltered data layer under a server-only runtime ancestor
+		bool bIsError = false;
+		if (const UDataLayerInstance* FilteredAncestor = FDataLayerUtils::FindLoadFilterConflict<UDataLayerInstance>(this, GetProspectiveAncestors(this, GetParent()), bIsError))
+		{
+			ErrorHandler->OnDataLayerHierarchyTypeMismatch(this, FilteredAncestor, IStreamingGenerationErrorHandler::EDataLayerHierarchyInvalidReason::UnfilteredUnderFilteredDataLayer);
 		}
 	}
 

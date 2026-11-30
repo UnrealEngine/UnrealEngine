@@ -9,6 +9,7 @@
 #include "WorldPartition/WorldPartitionStreamingGeneration.h"
 #include "WorldPartition/DataLayer/DataLayerAsset.h"
 #include "WorldPartition/DataLayer/DataLayerInstanceWithAsset.h"
+#include "WorldPartition/DataLayer/DataLayerUtils.h"
 #include "WorldPartition/DataLayer/WorldDataLayers.h"
 #include "WorldPartition/HLOD/HLODLayer.h"
 
@@ -159,16 +160,28 @@ void ITokenizedMessageErrorHandler::OnInvalidDataLayerAssetType(const UDataLayer
 
 void ITokenizedMessageErrorHandler::OnDataLayerHierarchyTypeMismatch(const UDataLayerInstance* DataLayerInstance, const UDataLayerInstance* Parent, EDataLayerHierarchyInvalidReason Reason)
 {
-	TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create(EMessageSeverity::Error);
+	TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create((Reason == EDataLayerHierarchyInvalidReason::UnfilteredUnderFilteredDataLayer) ? EMessageSeverity::Warning : EMessageSeverity::Error);
 
 	switch (Reason)
 	{
-	case EDataLayerHierarchyInvalidReason::ClientOnlyDataLayerCantBeChild:
-	case EDataLayerHierarchyInvalidReason::ServerOnlyDataLayerCantBeChild:
-		Message->AddToken(FTextToken::Create((Reason == EDataLayerHierarchyInvalidReason::ClientOnlyDataLayerCantBeChild) ? LOCTEXT("TokenMessage_DataLayers_ClientOnlyDataLayer", "Client-Only Data Layer") : LOCTEXT("TokenMessage_DataLayers_ServerOnlyDataLayer", "Server-Only Data Layer")))
+	case EDataLayerHierarchyInvalidReason::UnfilteredUnderFilteredDataLayer:
+		Message->AddToken(FTextToken::Create(LOCTEXT("TokenMessage_DataLayers_DataLayer", "Data layer")))
 			->AddToken(FTextToken::Create(FText::FromString(DataLayerInstance->GetDataLayerShortName())))
-			->AddToken(FTextToken::Create(LOCTEXT("TokenMessage_DataLayers_CantBeChild", "can't be child of")))
+			->AddToken(FTextToken::Create(LOCTEXT("TokenMessage_DataLayers_UnfilteredUnder", "has no load filter but is under data layer")))
 			->AddToken(FTextToken::Create(FText::FromString(Parent->GetDataLayerShortName())))
+			->AddToken(FTextToken::Create(LOCTEXT("TokenMessage_DataLayers_WithLoadFilter", "with load filter")))
+			->AddToken(FTextToken::Create(UEnum::GetDisplayValueAsText(FDataLayerUtils::GetDataLayerLoadFilter(Parent))))
+			->AddToken(FMapErrorToken::Create(TEXT("DataLayers_HierarchyTypeMismatch_CheckForErrors")));
+		break;
+	case EDataLayerHierarchyInvalidReason::IncompatibleLoadFilter:
+		Message->AddToken(FTextToken::Create(LOCTEXT("TokenMessage_DataLayers_DataLayer", "Data layer")))
+			->AddToken(FTextToken::Create(FText::FromString(DataLayerInstance->GetDataLayerShortName())))
+			->AddToken(FTextToken::Create(LOCTEXT("TokenMessage_DataLayers_WithLoadFilter", "with load filter")))
+			->AddToken(FTextToken::Create(UEnum::GetDisplayValueAsText(FDataLayerUtils::GetDataLayerLoadFilter(DataLayerInstance))))
+			->AddToken(FTextToken::Create(LOCTEXT("TokenMessage_DataLayers_CantBeUnder", "can't be under data layer")))
+			->AddToken(FTextToken::Create(FText::FromString(Parent->GetDataLayerShortName())))
+			->AddToken(FTextToken::Create(LOCTEXT("TokenMessage_DataLayers_WithLoadFilter", "with load filter")))
+			->AddToken(FTextToken::Create(UEnum::GetDisplayValueAsText(FDataLayerUtils::GetDataLayerLoadFilter(Parent))))
 			->AddToken(FMapErrorToken::Create(TEXT("DataLayers_HierarchyTypeMismatch_CheckForErrors")));
 		break;
 	case EDataLayerHierarchyInvalidReason::IncompatibleDataLayerType:

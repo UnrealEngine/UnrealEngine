@@ -22,7 +22,10 @@ public:
 	FName GetName() const { return Name; }
 	FName GetParentName() const { return ParentName; }
 	bool IsUsingAsset() const { return bIsUsingAsset; }
+	bool IsPrivate() const { return bIsPrivate; }
 	FName GetAssetPath() const { return AssetPath; }
+	// Loads the asset; null for private data layers and descriptors without one
+	ENGINE_API class UDataLayerAsset* GetAsset() const;
 	ENGINE_API EDataLayerType GetDataLayerType() const;
 	ENGINE_API FString GetShortName() const;
 	bool IsIncludedInActorFilterDefault() const { return bIsIncludedInActorFilterDefault; }
@@ -30,8 +33,6 @@ public:
 	ENGINE_API bool SupportsActorFilters() const;
 
 private:
-	ENGINE_API class UDataLayerAsset* GetAsset() const;
-
 	// DataLayerInstance Name
 	FName Name;
 	// Parent DataLayerInstance Name

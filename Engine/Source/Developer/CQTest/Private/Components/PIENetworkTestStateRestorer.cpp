@@ -18,31 +18,33 @@ FPIENetworkTestStateRestorer::FPIENetworkTestStateRestorer(const FSoftClassPath 
 		{
 			OriginalGameInstance = GameMapSettings->GameInstanceClass;
 			GameMapSettings->GameInstanceClass = InGameInstanceClass;
+			bRestoreGameInstance = true;
 		}
 		else
 		{
 			UE_LOGF(LogPieNetworkStateRestorer, Error, "Unable to get UGameMapsSettings in when creating FPIENetworkTestStateRestorer");
 		}
 	}
-	if (GWorld->GetWorldSettings() != nullptr)
+	if (AWorldSettings* WorldSettings = GWorld->GetWorldSettings())
 	{
-		OriginalGameMode = GWorld->GetWorldSettings()->DefaultGameMode;
-		GWorld->GetWorldSettings()->DefaultGameMode = InGameMode;
+		OriginalWorldSettings = WorldSettings;
+		OriginalGameMode = WorldSettings->DefaultGameMode;
+		WorldSettings->DefaultGameMode = InGameMode;
 	}
 	if (!GWorld->HasAllFlags(RF_WasLoaded))
 	{
 		GWorld->SetFlags(RF_WasLoaded);
-		SetWasLoadedFlag = true;
+		WasLoadedFlagWorld = GWorld;
 	}
 }
 
 void FPIENetworkTestStateRestorer::Restore() {
-	if (GWorld && SetWasLoadedFlag)
+	if (UWorld* World = WasLoadedFlagWorld.Get())
 	{
-		GWorld->ClearFlags(RF_WasLoaded);
+		World->ClearFlags(RF_WasLoaded);
 	}
 
-	if (OriginalGameInstance.IsValid())
+	if (bRestoreGameInstance)
 	{
 		UGameMapsSettings* GameMapSettings = GetMutableDefault<UGameMapsSettings>();
 		if (GameMapSettings)
@@ -55,8 +57,9 @@ void FPIENetworkTestStateRestorer::Restore() {
 		}
 	}
 
-	if (GWorld && OriginalGameMode != nullptr)
+	// The original may be null (project default), which still has to be put back
+	if (AWorldSettings* WorldSettings = OriginalWorldSettings.Get())
 	{
-		GWorld->GetWorldSettings()->DefaultGameMode = OriginalGameMode;
+		WorldSettings->DefaultGameMode = OriginalGameMode;
 	}
 }

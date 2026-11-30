@@ -1542,14 +1542,8 @@ class FWorldPartitionStreamingGenerator
 					return RefererActorDescView.GetRuntimeDataLayerInstanceNames().GetExternalDataLayer() == ReferenceActorDescView.GetRuntimeDataLayerInstanceNames().GetExternalDataLayer();
 				};
 
-				auto GetDataLayerLoadFilter = [](const UDataLayerInstance* DataLayerInstance)
-				{
-					EDataLayerLoadFilter LoadFilter = DataLayerInstance->IsClientOnly() ? EDataLayerLoadFilter::ClientOnly : DataLayerInstance->IsServerOnly() ? EDataLayerLoadFilter::ServerOnly : EDataLayerLoadFilter::None;
-					return LoadFilter;
-				};
-
 				// Validate that all runtime data layers have the same DataLayerLoadFilter
-				auto AreDataLayersLoadFilterValid = [this, GetDataLayerLoadFilter](const FStreamingGenerationActorDescView& ActorDescView)
+				auto AreDataLayersLoadFilterValid = [this](const FStreamingGenerationActorDescView& ActorDescView)
 				{
 					const FDataLayerInstanceNames& RuntimeDLNames = ActorDescView.GetRuntimeDataLayerInstanceNames();
 					TArray<const UDataLayerInstance*> RuntimeDataLayerInstances = GetRuntimeDataLayerInstances(RuntimeDLNames.ToArray());
@@ -1559,7 +1553,7 @@ class FWorldPartitionStreamingGenerator
 						TOptional<EDataLayerLoadFilter> LoadFilter;
 						for (const UDataLayerInstance* DataLayerInstance : RuntimeDataLayerInstances)
 						{
-							EDataLayerLoadFilter Current = GetDataLayerLoadFilter(DataLayerInstance);
+							EDataLayerLoadFilter Current = FDataLayerUtils::GetDataLayerLoadFilter(DataLayerInstance);
 							// Skip EDL if its load filter is None (doesn't constrain filtering)
 							if (DataLayerInstance->IsA<UExternalDataLayerInstance>() && Current == EDataLayerLoadFilter::None)
 							{
