@@ -32,6 +32,14 @@ TAutoConsoleVariable<int32> CVarTSRMode(
 	TEXT(" 0: Temporal Super Resolution (default);\n")
 	TEXT(" 1: Allow TSR to run through MegaFilters Interface."),
 	ECVF_RenderThreadSafe);
+
+TAutoConsoleVariable<int32> CVarTSRExposureFoldAutoExposureBias(
+	TEXT("r.TSR.Exposure.FoldAutoExposureBias"), 1,
+	TEXT("Whether the view's exposure compensation (2^AutoExposureBias) is divided out of the exposure offset under auto exposure when r.TSR.Mode is 1.\n")
+	TEXT(" 0: off;\n")
+	TEXT(" 1: on (default).\n")
+	TEXT("Manual exposure is unaffected."),
+	ECVF_RenderThreadSafe);
 #endif
 
 TAutoConsoleVariable<int32> CVarTSRSupportLensDistortion(
@@ -1876,7 +1884,7 @@ bool IsVisualizeTSREnabled(const FViewInfo& View)
 }
 #endif
 
-FScreenPassTexture AddTSRMeasureFlickeringLuma(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FScreenPassTexture SceneColor)
+FScreenPassTexture AddTSRMeasureFlickeringLuma(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FScreenPassTexture SceneColor, const FViewInfo* View)
 {
 	check(SceneColor.Texture)
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, TemporalSuperResolution, "TemporalSuperResolution");
@@ -1900,6 +1908,13 @@ FScreenPassTexture AddTSRMeasureFlickeringLuma(FRDGBuilder& GraphBuilder, FGloba
 		PassParameters->InputInfo = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(
 			SceneColor.Texture->Desc.Extent, SceneColor.ViewRect));
 		PassParameters->ExposureOffsetFactor = GetTSRExposureOffsetFactor();
+#if COMPILE_TSR_DEBUG_PASSES
+		if (View && CVarTSRMode.GetValueOnRenderThread() == 1 && CVarTSRExposureFoldAutoExposureBias.GetValueOnRenderThread() != 0
+			&& GetAutoExposureMethod(*View) != EAutoExposureMethod::AEM_Manual)
+		{
+			PassParameters->ExposureOffsetFactor *= FMath::Pow(2.0f, -View->FinalPostProcessSettings.AutoExposureBias);
+		}
+#endif
 		PassParameters->SceneColorTexture = SceneColor.Texture;
 		PassParameters->FlickeringLumaOutput = GraphBuilder.CreateUAV(FlickeringLuma.Texture);
 
