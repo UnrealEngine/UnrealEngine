@@ -12,6 +12,8 @@
 // TraceInsightsCore
 #include "InsightsCore/Common/PaintUtils.h"
 #include "InsightsCore/Common/TimeUtils.h"
+#include "InsightsCore/Filter/ViewModels/Filters.h"
+#include "InsightsCore/Filter/ViewModels/IFilterExecutor.h"
 #include "InsightsCore/Timing/ViewModels/ITimingViewSession.h"
 #include "InsightsCore/Timing/ViewModels/TimingEvent.h"
 #include "InsightsCore/Timing/ViewModels/TimingEventSearch.h"
@@ -29,6 +31,86 @@
 
 namespace UE::Insights::TimingProfiler
 {
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// FFrameTimingTrackFilterContext
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FFrameTimingTrackFilterContext : public FBaseFilterContext
+{
+public:
+	FFrameTimingTrackFilterContext(const FFrameTimingTrack& InTrack)
+		: Track(InTrack)
+	{
+	}
+	virtual ~FFrameTimingTrackFilterContext() = default;
+
+	virtual bool HasData(int32 Key) const override
+	{
+		switch (Key)
+		{
+		case static_cast<int32>(EFilterField::StartTime):
+		case static_cast<int32>(EFilterField::EndTime):
+		case static_cast<int32>(EFilterField::Duration):
+		case static_cast<int32>(EFilterField::TrackName):
+			return true;
+		default:
+			return false;
+		}
+	}
+
+	virtual EFilterDataType GetDataType(int32 Key) const override
+	{
+		switch (Key)
+		{
+		case static_cast<int32>(EFilterField::StartTime):
+		case static_cast<int32>(EFilterField::EndTime):
+		case static_cast<int32>(EFilterField::Duration):
+			return EFilterDataType::Double;
+		case static_cast<int32>(EFilterField::TrackName):
+			return EFilterDataType::String;
+		default:
+			return EFilterDataType::Void;
+		}
+	}
+
+	virtual double GetDataAsDouble(int32 Key) const override
+	{
+		if (Key == static_cast<int32>(EFilterField::StartTime))
+		{
+			return FrameStartTime;
+		}
+		if (Key == static_cast<int32>(EFilterField::EndTime))
+		{
+			return FrameEndTime;
+		}
+		if (Key == static_cast<int32>(EFilterField::Duration))
+		{
+			return FrameEndTime - FrameStartTime;
+		}
+		return 0.0;
+	}
+
+	virtual const FString& GetDataAsString(int32 Key) const override
+	{
+		if (Key == static_cast<int32>(EFilterField::TrackName))
+		{
+			return Track.GetName();
+		}
+		return EmptyString;
+	}
+
+	void SetFrame(const TraceServices::FFrame& InFrame)
+	{
+		FrameStartTime = InFrame.StartTime;
+		FrameEndTime = InFrame.EndTime;
+	}
+
+private:
+	const FFrameTimingTrack& Track;
+	double FrameStartTime = 0.0;
+	double FrameEndTime = 0.0;
+};
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // FFrameTimingViewCommands
@@ -521,6 +603,8 @@ bool FFrameTimingTrack::FindFrame(const FTimingEvent& InTimingEvent, TFunctionRe
 
 bool FFrameTimingTrack::FindFrame(const FTimingEventSearchParameters& InParameters, TFunctionRef<void(double, double, uint32, const TraceServices::FFrame&)> InFoundPredicate) const
 {
+	FFrameTimingTrackFilterContext FilterContext(*this);
+
 	return TTimingEventSearch<TraceServices::FFrame>::Search(
 
 		InParameters,
@@ -557,15 +641,27 @@ bool FFrameTimingTrack::FindFrame(const FTimingEventSearchParameters& InParamete
 			}
 		},
 
-		// No Filter Predicate
+		// Filter Predicate
+		[&FilterContext, &InParameters]
+		(double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FFrame& Frame)
+		{
+			if (!InParameters.FilterExecutor.IsValid())
+			{
+				return true;
+			}
+
+			FilterContext.SetFrame(Frame);
+			return InParameters.FilterExecutor->ApplyFilters(FilterContext);
+		},
 
 		// Found Predicate
 		InFoundPredicate,
 
-		// No Payload Matched Predicate
+		// Payload Matched Predicate
+		TTimingEventSearch<TraceServices::FFrame>::NoMatch,
 
 		// Cache
-		SearchCache
+		&SearchCache
 
 	); // Search
 }

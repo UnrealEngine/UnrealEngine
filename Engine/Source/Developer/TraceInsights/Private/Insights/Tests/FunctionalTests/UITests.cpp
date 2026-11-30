@@ -6,16 +6,24 @@
 #include "Misc/AutomationTest.h"
 
 // TraceServices
+#include "TraceServices/Model/AnalysisSession.h"
+#include "TraceServices/Model/Frames.h"
 #include "TraceServices/Model/TimingProfiler.h"
 
 // TraceInsightsCore
 #include "InsightsCore/Common/Stopwatch.h"
+#include "InsightsCore/Filter/ViewModels/FilterConfigurator.h"
+#include "InsightsCore/Filter/ViewModels/FilterConfiguratorNode.h"
+#include "InsightsCore/Filter/ViewModels/Filters.h"
 #include "InsightsCore/Filter/ViewModels/TimeFilterValueConverter.h"
+#include "InsightsCore/Timing/ViewModels/TimingEventSearch.h"
 
 // TraceInsights
+#include "Insights/InsightsManager.h"
 #include "Insights/MemoryProfiler/ViewModels/MemAllocFilterValueConverter.h"
 #include "Insights/TaskGraphProfiler/ViewModels/TaskTimingTrack.h"
 #include "Insights/TimingProfiler/TimingProfilerManager.h"
+#include "Insights/TimingProfiler/ViewModels/FrameTimingTrack.h"
 #include "Insights/Tests/InsightsTestUtils.h"
 #include "Insights/Tests/TimingProfilerTests.h"
 
@@ -46,6 +54,58 @@ namespace UE::Insights
 			TimingProfilerManager->ShowHideTimersView(true);
 
 			return true;
+		}
+
+		IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFrameTrackSearchWithTimerFilter, TestNames::GetTimingInsightsName() + TEXT("FrameTrackSearchWithTimerFilter"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+		bool FFrameTrackSearchWithTimerFilter::RunTest(const FString& Parameters)
+		{
+			using namespace UE::Insights::TimingProfiler;
+
+			TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
+			if (!TestTrue(TEXT("SessionIsValid"), Session.IsValid()))
+			{
+				return false;
+			}
+
+			uint64 GameFrameCount = 0;
+			{
+				TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+				GameFrameCount = TraceServices::ReadFrameProvider(*Session.Get()).GetFrameCount(TraceFrameType_Game);
+			}
+			if (GameFrameCount == 0)
+			{
+				AddInfo(TEXT("The trace has no game frames to search."));
+				return true;
+			}
+
+			TSharedRef<FFrameSharedState> FrameSharedState = MakeShared<FFrameSharedState>(nullptr);
+			TSharedRef<FFrameTimingTrack> FrameTrack = MakeShared<FFrameTimingTrack>(*FrameSharedState, FFrameTimingTrack::GetFrameTrackName(TraceFrameType_Game), TraceFrameType_Game);
+
+			FTimingEventSearchParameters SearchParameters(0.0, std::numeric_limits<double>::max(), ETimingEventSearchFlags::StopAtFirstMatch);
+			if (!TestTrue(TEXT("UnfilteredSearchFindsFrame"), FrameTrack->SearchEvent(SearchParameters).IsValid()))
+			{
+				return false;
+			}
+
+			TSharedPtr<FFilterConfigurator> TimerFilter = MakeShared<FFilterConfigurator>();
+			TimerFilter->Add(MakeShared<FFilter>(
+				static_cast<int32>(EFilterField::TimerId),
+				INVTEXT("Timer Id"),
+				INVTEXT("Timer Id"),
+				EFilterDataType::Int64,
+				nullptr,
+				FFilterService::Get()->GetIntegerOperators()));
+
+			FFilterConfiguratorNodePtr TimerIdNode = MakeShared<FFilterConfiguratorNode>(false);
+			TimerIdNode->SetSelectedFilter(TimerFilter->GetRootNode()->GetAvailableFilters()->GetData()[0]);
+			TimerIdNode->SetTextBoxValue(TEXT("0"));
+			TimerFilter->GetRootNode()->AddChildAndSetParent(TimerIdNode);
+			TimerFilter->GetRootNode()->ProcessFilter();
+
+			SearchParameters.FilterExecutor = TimerFilter;
+			TestFalse(TEXT("TimerFilteredSearchFindsNoFrame"), FrameTrack->SearchEvent(SearchParameters).IsValid());
+
+			return !HasAnyErrors();
 		}
 
 		IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMemoryFilterValueConverterTest, TestNames::GetTimingInsightsName() + TEXT("MemoryFilterValueConverter"), EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
