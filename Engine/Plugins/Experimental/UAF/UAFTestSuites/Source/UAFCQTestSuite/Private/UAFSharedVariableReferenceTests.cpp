@@ -113,7 +113,7 @@ namespace UE::UAF::Tests::SharedVariableReferences
 	}
 
 	// Replays FVariableCustomization::SetCategory (Details > Category): register a new category on the variable's owning
-	// asset, then set it; the Default entry clears the category instead
+	// asset, then set it; the Default entry or a cleared (empty) field clears the category instead
 	static bool SetCategoryFromDetails(UUAFRigVMAsset* InOwner, FName InVariableName, const FString& InCategory)
 	{
 		UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(InOwner);
@@ -124,7 +124,7 @@ namespace UE::UAF::Tests::SharedVariableReferences
 		}
 
 		const FScopedTransaction Transaction(NSLOCTEXT("UAFSharedVariableReferenceTests", "ChangeVariableCategory", "Change Variable Category"));
-		const bool bIsDefault = InCategory == DefaultCategoryName;
+		const bool bIsDefault = InCategory.IsEmpty() || InCategory == DefaultCategoryName;
 		if (!bIsDefault && !HasCategoryItem(InOwner, InCategory))
 		{
 			EditorData->AddCategory(InCategory);
@@ -335,6 +335,16 @@ TEST_CLASS(FSharedVariableReferenceTests, "Animation.UAF.Functional")
 
 		ASSERT_THAT(IsTrue(SetCategoryFromDetails(System, LocalName, TEXT("Foo"))));
 		ASSERT_THAT(AreEqual(FString(TEXT("Foo")), GetCategory(System, LocalName), TEXT("NewVariable can be put back into the existing Foo category")));
+
+		// UE-390300: clearing the Category field (empty commit) also moves the variable back to Default
+		ASSERT_THAT(IsTrue(SetCategoryFromDetails(BoilerPlate, SharedName, TEXT("Bar"))));
+		ASSERT_THAT(IsTrue(SetCategoryFromDetails(BoilerPlate, SharedName, FString())));
+		ASSERT_THAT(IsTrue(GetCategory(BoilerPlate, SharedName).IsEmpty(), TEXT("Clearing the field moves SkelMeshComp back to the Default category")));
+		ASSERT_THAT(IsFalse(HasCategoryItem(BoilerPlate, FString()), TEXT("No empty category item is added on the shared variables asset")));
+
+		ASSERT_THAT(IsTrue(SetCategoryFromDetails(System, LocalName, FString())));
+		ASSERT_THAT(IsTrue(GetCategory(System, LocalName).IsEmpty(), TEXT("Clearing the field moves NewVariable back to the Default category")));
+		ASSERT_THAT(IsFalse(HasCategoryItem(System, FString()), TEXT("No empty category item is added on the System")));
 
 		UUAFRigVMAssetLibrary::RecompileVM(BoilerPlate);
 		UUAFRigVMAssetLibrary::RecompileVM(System);
