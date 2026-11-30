@@ -615,11 +615,16 @@ UObject* StaticFindObjectFastSafe(UClass* ObjectClass, UObject* ObjectPackage, F
 void ConstructorHelpers_StripObjectClass2(FStringBuilderBase& PathName, bool bAssertOnBadPath = false);
 bool ResolveName2(UObject*& InPackage, FStringBuilderBase& InOutName, bool Create, bool Throw, uint32 LoadFlags = LOAD_None, const FLinkerInstancingContext* InstancingContext = nullptr);
 
-// A script type that was not found is looked up under the path its CoreRedirect gives, so the path it had before it
-// moved or was renamed still finds it.
-static UObject* FindRedirectedScriptType(UClass* ObjectClass, FName PackageName, FName ObjectName, EFindObjectFlags Flags = EFindObjectFlags::None)
+// Loading a script type by the path it had before it moved or was renamed follows its CoreRedirect. Finding does not:
+// callers take a successful find as proof that the path is the real path of the type.
+static UObject* LoadRedirectedScriptType(UClass* ObjectClass, const UObject* Outer, FName ObjectName)
 {
-	const FCoreRedirectObjectName OldName(ObjectName, NAME_None, PackageName);
+	const UPackage* Package = Cast<UPackage>(Outer);
+	if (!Package || !Package->HasAnyPackageFlags(PKG_CompiledIn))
+	{
+		return nullptr;
+	}
+	const FCoreRedirectObjectName OldName(ObjectName, NAME_None, Package->GetFName());
 	const FCoreRedirectObjectName NewName = FCoreRedirects::GetRedirectedName(
 		ECoreRedirectFlags::Type_Class | ECoreRedirectFlags::Type_Struct | ECoreRedirectFlags::Type_Enum, OldName);
 	if (NewName == OldName || !NewName.OuterName.IsNone())
@@ -627,13 +632,7 @@ static UObject* FindRedirectedScriptType(UClass* ObjectClass, FName PackageName,
 		return nullptr;
 	}
 	UObject* NewPackage = StaticFindObjectFast(UPackage::StaticClass(), nullptr, NewName.PackageName);
-	return NewPackage ? StaticFindObjectFast(ObjectClass, NewPackage, NewName.ObjectName, Flags) : nullptr;
-}
-
-static UObject* FindRedirectedScriptType(UClass* ObjectClass, const UObject* Outer, FName ObjectName, EFindObjectFlags Flags = EFindObjectFlags::None)
-{
-	const UPackage* Package = Cast<UPackage>(Outer);
-	return Package && Package->HasAnyPackageFlags(PKG_CompiledIn) ? FindRedirectedScriptType(ObjectClass, Package->GetFName(), ObjectName, Flags) : nullptr;
+	return NewPackage ? StaticFindObjectFast(ObjectClass, NewPackage, NewName.ObjectName) : nullptr;
 }
 
 
@@ -694,7 +693,7 @@ UObject* StaticFindObject( UClass* ObjectClass, UObject* InObjectPackage, FStrin
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UObject* Result = StaticFindObjectFast(ObjectClass, ObjectPackage, ObjectName, Flags);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	return Result ? Result : FindRedirectedScriptType(ObjectClass, ObjectPackage, ObjectName, Flags);
+	return Result;
 }
 
 //
@@ -709,15 +708,6 @@ UObject* StaticFindObject(UClass* Class, const FTopLevelAssetPath& ObjectPath, E
 		if (Package)
 		{
 			Result = StaticFindObjectFast(Class, Package, ObjectPath.GetAssetName(), Flags);
-			if (!Result)
-			{
-				Result = FindRedirectedScriptType(Class, Package, ObjectPath.GetAssetName(), Flags);
-			}
-		}
-		else if (FPackageName::IsScriptPackage(WriteToString<FName::StringBufferSize>(ObjectPath.GetPackageName())))
-		{
-			// The script package the type moved out of may be gone or not loaded
-			Result = FindRedirectedScriptType(Class, ObjectPath.GetPackageName(), ObjectPath.GetAssetName(), Flags);
 		}
 	}
 	return Result;
@@ -1531,7 +1521,7 @@ UObject* StaticLoadObjectInternal(UClass* ObjectClass, UObject* InOuter, FString
 			Result = StaticFindObjectFast(ObjectClass, InOuter, *StrName);
 			if (!Result && !(LoadFlags & LOAD_NoRedirects))
 			{
-				Result = FindRedirectedScriptType(ObjectClass, InOuter, *StrName);
+				Result = LoadRedirectedScriptType(ObjectClass, InOuter, *StrName);
 			}
 
 			// If the object was not found, check for a redirector and follow it if the class matches
