@@ -217,6 +217,15 @@ public:
 	* Returns true if ContainerId was found and OutContainerFilePath is set.
 	*/
 	virtual bool GetContainerFilePath(const FIoContainerId& InContainerId, FString& OutContainerFilePath) = 0;
+
+	/*
+	* Returns true and sets OutKey if the database has the key for containers encrypted with InEncryptionKeyGuid.
+	* Needed to read the encrypted TOC sections (chunk IDs, meta data) of reference containers.
+	*/
+	virtual bool TryGetDecryptionKey(const FGuid& InEncryptionKeyGuid, FAES::FAESKey& OutKey) const
+	{
+		return false;
+	}
 };
 
 class IIoStoreWriter

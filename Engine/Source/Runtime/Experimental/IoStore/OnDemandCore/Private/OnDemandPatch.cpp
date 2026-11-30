@@ -198,16 +198,40 @@ TIoStatusOr<TArray<FOnDemandTocPatchResult>> PatchOnDemandContainerTocs(
 	ChunkIdsToMarkAsDeletedByContainer.SetNum(UTocPaths.Num());
 	for (const FString& UTocPath : UTocPaths)
 	{
-		TIoStatusOr<FHashContainerChunksResult> HashResult = HashIoContainerChunks(*UTocPath);
+		TIoStatusOr<FHashContainerChunksResult> HashResult = HashIoContainerChunks(*UTocPath, Options.DecryptionKeys);
+
 		if (!HashResult.IsOk())
 		{
 			return HashResult.Status();
 		}
+
 		ExistingHashesByContainer.Add(HashResult.ConsumeValueOrDie().HashByChunkId);
 
-		if (FIoStatus Status = FIoStoreTocResource::Read(*UTocPath, EIoStoreTocReadOptions::ReadAll, ExistingTocs.AddDefaulted_GetRef()); !Status.IsOk())
+		FIoStoreTocResource& ExistingToc = ExistingTocs.AddDefaulted_GetRef();
+		FIoStatus Status = FIoStoreTocResource::Read(*UTocPath, EIoStoreTocReadOptions::ReadAll, ExistingToc);
+
+		if (!Status.IsOk())
 		{
 			return Status;
+		}
+
+		// Step 5 copies chunk IDs and chunk meta data from this TOC, so they must be plaintext
+		if (EnumHasAnyFlags(ExistingToc.Header.ContainerFlags, EIoContainerFlags::Encrypted))
+		{
+			if (const FAES::FAESKey* Key = Options.DecryptionKeys.Find(ExistingToc.Header.EncryptionKeyGuid))
+			{
+				FIoStatus DecryptStatus = ExistingToc.DecryptSections(*Key);
+
+				if (!DecryptStatus.IsOk())
+				{
+					return DecryptStatus;
+				}
+			}
+			else if (ExistingToc.Header.HasEncryptedTocSections())
+			{
+				return FIoStatusBuilder(EIoErrorCode::InvalidEncryptionKey)
+					<< TEXT("Missing decryption key for the encrypted chunk IDs in '") << UTocPath << TEXT("'");
+			}
 		}
 	}
 
@@ -414,6 +438,20 @@ TIoStatusOr<TArray<FOnDemandTocPatchResult>> PatchOnDemandContainerTocs(
 		ContainerSettings.EncryptionKeyGuid	= ExistingToc.Header.EncryptionKeyGuid;
 		ContainerSettings.EncryptionMethod	= ExistingToc.Header.EncryptionMethod;
 		ContainerSettings.SigningKey		= InvalidRSAKeyHandle;
+
+		// The patch container's TOC sections are encrypted with the built-in container's key
+		if (EnumHasAnyFlags(ExistingToc.Header.ContainerFlags, EIoContainerFlags::Encrypted))
+		{
+			const FAES::FAESKey* Key = Options.DecryptionKeys.Find(ExistingToc.Header.EncryptionKeyGuid);
+
+			if (Key == nullptr)
+			{
+				return FIoStatusBuilder(EIoErrorCode::InvalidEncryptionKey)
+					<< TEXT("Missing encryption key to write the patch container for '") << UTocPath << TEXT("'");
+			}
+
+			ContainerSettings.EncryptionKey = *Key;
+		}
 
 		if (ContainerSettings.IsSigned())
 		{

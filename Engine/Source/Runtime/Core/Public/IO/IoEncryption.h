@@ -18,8 +18,11 @@
  *
  * FIoStoreTocHeader is 144 bytes and carries:
  *
- *     EncryptionMethod    u8     None | AES (ECB) | AES_CTR
- *     EncryptionIVCount   u32
+ *     EncryptionMethod       u8     None | AES (ECB) | AES_CTR
+ *     EncryptionIVCount      u32
+ *     ChunkIdsSize           u32    (EIoStoreTocVersion::EncryptedTocSections)
+ *     ChunkMetaDataSize      u32    (EIoStoreTocVersion::EncryptedTocSections)
+ *     SourceHashesSize       u32    (EIoStoreTocVersion::EncryptedTocSections)
  *
  * Body layout:
  *
@@ -27,6 +30,21 @@
  *
  * The IV section is 12 bytes per IV. For AES_CTR: one per compression block, plus one for the directory index, stored last.
  * Zero and absent for ciphers that don't require an IV. Gated on EIoStoreTocVersion::ContainerEncryptionMethod.
+ *
+ * From EIoStoreTocVersion::EncryptedTocSections the TOC sections that identify content are encrypted too, in two units:
+ *
+ *     Header | ChunkIds | ... | CompressionBlocks | Block IVs | TOC section IVs | ... | Signatures | PatchFlags | DirectoryIndex | ToolingBlock
+ *
+ *     RuntimeBlock   ChunkIds, then DirectoryIndex             IV = TOC section IV 0, read at mount
+ *     ToolingBlock   ChunkMetas, then SourceHashes             IV = TOC section IV 1, tooling only
+ *
+ * The block IV section then holds one IV per compression block only. For AES_CTR it's followed by the TOC section IVs,
+ * FIoStoreTocHeader::EncryptedTocSectionIVCount of them. Each part is padded to the AES block size, its on-disk size is
+ * stored in the header (DirectoryIndexSize for the directory index), so a part can be decrypted on its own by starting the
+ * count at its block offset. Unencrypted containers use the same order, unpadded.
+ *
+ * Signed containers of this version also store an IV signature after the TOC and block signatures, over every IV
+ * (block IVs, then TOC section IVs).
  *
  *
  * '.pak'
@@ -83,6 +101,12 @@ CORE_API bool LexTryParseString(EIoEncryptionMethod& OutMethod, const TCHAR* Buf
 constexpr bool EncryptionMethodNeedsStoredIVs(EIoEncryptionMethod Method)
 {
 	return Method == EIoEncryptionMethod::AES_CTR;
+}
+
+/** Whether an encryption method stores no IV per encrypted buffer. */
+constexpr bool EncryptionMethodExcludesStoredIVs(EIoEncryptionMethod Method)
+{
+	return Method == EIoEncryptionMethod::None || Method == EIoEncryptionMethod::AES;
 }
 
 /**

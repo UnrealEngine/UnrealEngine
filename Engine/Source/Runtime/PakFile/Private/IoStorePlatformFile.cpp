@@ -2000,16 +2000,20 @@ TIoStatusOr<IPakFile*> FIoStorePlatformFile::MountContainer(
 	const FString UTocPath = FPaths::ChangeExtension(Path, FPakFileExt::ContainerToc);
 
 	TUniquePtr<FIoDirectoryIndexReader> DirectoryIndex = MakeUnique<FIoDirectoryIndexReader>();
+
+	// Chunk IDs and the directory index are plaintext after this, for every TOC version
+	if (EncryptionKey.IsValid())
+	{
+		if (FIoStatus Status = Toc->DecryptSections(EncryptionKey); !Status.IsOk())
+		{
+			UE_LOGF(LogPakFile, Error, "Mount container '%ls' failed, reason '%ls'", *UTocPath, *Status.ToString());
+			return Status;
+		}
+	}
+
 	if (EnumHasAnyFlags(Toc->Header.ContainerFlags, EIoContainerFlags::Indexed) && !Toc->DirectoryIndexBuffer.IsEmpty())
 	{
-		FIoBlockCipherParams DirectoryIndexCipher;
-		if (Toc->Header.EncryptionMethod == EIoEncryptionMethod::AES_CTR)
-		{
-			DirectoryIndexCipher.Method = EIoEncryptionMethod::AES_CTR;
-			DirectoryIndexCipher.IV = &Toc->GetDirectoryIndexIV();
-		}
-
-		if (FIoStatus Status = DirectoryIndex->Initialize(Toc->DirectoryIndexBuffer, EncryptionKey, DirectoryIndexCipher); !Status.IsOk())
+		if (FIoStatus Status = DirectoryIndex->Initialize(Toc->DirectoryIndexBuffer, FAES::FAESKey()); !Status.IsOk())
 		{
 			UE_LOGF(LogPakFile, Error, "Mount container '%ls' failed, reason '%ls'", *UTocPath, *Status.ToString());
 			return Status;

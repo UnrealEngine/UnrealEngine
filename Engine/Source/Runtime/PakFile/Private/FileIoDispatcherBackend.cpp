@@ -351,6 +351,13 @@ TIoStatusOr<TUniquePtr<FContainer>>	FContainer::Open(
 		{
 			return FIoStatus(EIoErrorCode::InvalidEncryptionKey);
 		}
+
+		FIoStatus DecryptStatus = TocView.DecryptSections(Container->EncryptionKey, TocStorage);
+
+		if (!DecryptStatus.IsOk())
+		{
+			return DecryptStatus;
+		}
 	}
 
 	Container->TocStorage				= MoveTemp(TocStorage);
@@ -1287,9 +1294,9 @@ void FFileIoDispatcherBackend::ResolveIoRequests(FIoRequestList Requests, FIoReq
 			// Defaults to AES-ECB
 			FIoBlockCipherParams Cipher;
 
-			if (Container.EncryptionMethod == EIoEncryptionMethod::AES_CTR)
+			if (EncryptionMethodNeedsStoredIVs(Container.EncryptionMethod))
 			{
-				Cipher.Method	= EIoEncryptionMethod::AES_CTR;
+				Cipher.Method	= Container.EncryptionMethod;
 				Cipher.IV		= &Container.EncryptionIVs[BlockIndex];
 			}
 

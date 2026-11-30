@@ -227,9 +227,27 @@ public:
 	uint32 CompressionBlockSize = 0;
 	bool bValid = false;
 
+	TMap<FGuid, FAES::FAESKey> DecryptionKeys;
+
+	virtual bool TryGetDecryptionKey(const FGuid& InEncryptionKeyGuid, FAES::FAESKey& OutKey) const override
+	{
+		if (const FAES::FAESKey* Key = DecryptionKeys.Find(InEncryptionKeyGuid))
+		{
+			OutKey = *Key;
+			return true;
+		}
+
+		return false;
+	}
+
 	bool Init(FString InGlobalContainerFileName, FString InAdditionalContainersPath, const FKeyChain& InDecryptionKeychain)
 	{
 		double StartTime = FPlatformTime::Seconds();
+
+		for (const TPair<FGuid, FNamedAESKey>& KeyPair : InDecryptionKeychain.GetEncryptionKeys())
+		{
+			DecryptionKeys.Add(KeyPair.Key, KeyPair.Value.Key);
+		}
 
 		// Try and catch common pathing mistakes since honestly we only care about the path even though we ask
 		// for the global.utoc.
@@ -2525,9 +2543,10 @@ static bool InitializeContainerTargetsAndPackages(
 			return false;
 		}
 
-		if (EnumHasAnyFlags(ContainerTarget->ContainerFlags, EIoContainerFlags::OnDemand) && ContainerTarget->EncryptionMethod == EIoEncryptionMethod::AES_CTR)
+		if (EnumHasAnyFlags(ContainerTarget->ContainerFlags, EIoContainerFlags::OnDemand) && EncryptionMethodNeedsStoredIVs(ContainerTarget->EncryptionMethod))
 		{
-			UE_LOGF(LogIoStore, Error, "AES-CTR is not yet supported for on-demand containers ('%ls').", *ContainerSource.Name.ToString());
+			UE_LOGF(LogIoStore, Error, "%ls stores IVs, which is not yet supported for on-demand containers ('%ls').",
+				LexToString(ContainerTarget->EncryptionMethod), *ContainerSource.Name.ToString());
 			return false;
 		}
 
@@ -11267,7 +11286,7 @@ bool ListDirectoryIndex(const TCHAR* ContainerPathOrWildcard)
 			continue;
 		}
 
-		if (Toc.DirectoryIndexBuffer.IsEmpty())
+		if (Toc.DirectoryIndexBuffer.IsEmpty() && Toc.EncryptedDirectoryIndex.IsEmpty())
 		{
 			continue;
 		}
@@ -11286,17 +11305,20 @@ bool ListDirectoryIndex(const TCHAR* ContainerPathOrWildcard)
 			}
 
 			UE_LOGF(LogIoStore, Display, "Using encryption key '%ls'", *Toc.Header.EncryptionKeyGuid.ToString());
-		}
 
-		FIoBlockCipherParams DirectoryIndexCipher;
-		if (Toc.Header.EncryptionMethod == EIoEncryptionMethod::AES_CTR)
-		{
-			DirectoryIndexCipher.Method = EIoEncryptionMethod::AES_CTR;
-			DirectoryIndexCipher.IV = &Toc.GetDirectoryIndexIV();
+			FIoStatus DecryptStatus = Toc.DecryptSections(Key);
+
+			if (!DecryptStatus.IsOk())
+			{
+				UE_LOGF(LogIoStore, Warning, "Failed to decrypt container file '%ls'", *Path);
+				continue;
+			}
 		}
 
 		FIoDirectoryIndexReader IndexReader;
-		Status = IndexReader.Initialize(Toc.DirectoryIndexBuffer, Key, DirectoryIndexCipher);
+
+		Status = IndexReader.Initialize(Toc.DirectoryIndexBuffer, FAES::FAESKey());
+
 		if (!Status.IsOk())
 		{
 			UE_LOGF(LogIoStore, Warning, "Failed to read directory index for container '%ls'", *Path);

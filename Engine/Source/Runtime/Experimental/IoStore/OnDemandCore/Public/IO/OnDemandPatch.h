@@ -2,11 +2,14 @@
 
 #pragma once
 
+#include "Containers/Map.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"
 #include "IO/IoHash.h"
 #include "IO/IoStatus.h"
+#include "Misc/AES.h"
+#include "Misc/Guid.h"
 #include "Misc/IEngineCrypto.h"
 
 #define UE_API IOSTOREONDEMANDCORE_API
@@ -38,6 +41,8 @@ struct FOnDemandTocPatchOptions
 	/** Move the original on-demand container TOC to a file next to it with the extension .ubackup, otherwise the original is left unchanged. */
 	bool bKeepBackup = false;
 	FString PatchInfoPath;
+	/** Keys by GUID, required when the container TOC has encrypted sections (chunk IDs). */
+	TMap<FGuid, FAES::FAESKey> DecryptionKeys;
 };
 
 struct FOnDemandPatchPaths

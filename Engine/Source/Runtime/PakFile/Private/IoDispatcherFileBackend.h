@@ -36,7 +36,10 @@ class FFileIoStoreReader
 public:
 	FFileIoStoreReader(IPlatformFileIoStore& InPlatformImpl, FFileIoStoreStats& InStats);
 	~FFileIoStoreReader();
-	FIoStatus Initialize(const TCHAR* InTocFilePath, int32 Order, bool bFilesOnly);
+
+	/** The key is required for encrypted containers, the TOC sections are decrypted before the chunk lookup is built. */
+	FIoStatus Initialize(const TCHAR* InTocFilePath, int32 Order, bool bFilesOnly, const FGuid& EncryptionKeyGuid, const FAES::FAESKey& EncryptionKey);
+
 	uint32 GetContainerInstanceId() const
 	{
 		return ContainerFile.ContainerInstanceId;

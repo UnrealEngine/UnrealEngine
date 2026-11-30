@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Command.h"
+#include "Common.h"
 
 #include "Algo/BinarySearch.h"
 #include "Containers/LruCache.h"
@@ -9,6 +10,7 @@
 #include "IO/IoStoreOnDemand.h"
 #include "IO/Serialization/OnDemandContainerToc.h"
 #include "Memory/SharedBuffer.h"
+#include "Misc/KeyChainUtilities.h"
 #include "Misc/Paths.h"
 #include "S3/S3Client.h"
 #include "Serialization/CompactBinarySerialization.h"
@@ -32,6 +34,7 @@ struct FDownloadParams
 	FString CredentialsFile;
 	FString CredentialsFileKeyName;
 	int32 MaxCacheCount = 128;
+	FKeyChain KeyChain;
 
 	static TIoStatusOr<FDownloadParams> Parse(const TCHAR* CommandLine);
 	FIoStatus Validate() const;
@@ -173,6 +176,24 @@ FIoStatus DownloadContainerFiles(const FDownloadParams& DownloadParams, const TA
 			if (FIoStatus Status = FIoStoreTocResource::Read(*UTocPath, EIoStoreTocReadOptions::ReadAll, FileToc); Status.IsOk() == false)
 			{
 				return Status;
+			}
+
+			if (FileToc.Header.HasEncryptedTocSections())
+			{
+				const FNamedAESKey* Key = DownloadParams.KeyChain.GetEncryptionKeys().Find(FileToc.Header.EncryptionKeyGuid);
+
+				if (Key == nullptr)
+				{
+					return FIoStatusBuilder(EIoErrorCode::InvalidEncryptionKey)
+						<< TEXT("Missing decryption key for the encrypted chunk IDs in '") << UTocPath << TEXT("', use -CryptoKeys");
+				}
+
+				FIoStatus Status = FileToc.DecryptSections(Key->Key);
+
+				if (!Status.IsOk())
+				{
+					return Status;
+				}
 			}
 
 			const int32 TocEntryCount			= int32(FileToc.Header.TocEntryCount);
@@ -381,6 +402,7 @@ static FDownloadParams BuildDownloadParams(const FContext& Context)
 	Ret.CredentialsFile			= Context.Get<FStringView>(TEXT("-CredentialsFile"),		Ret.CredentialsFile);
 	Ret.CredentialsFileKeyName	= Context.Get<FStringView>(TEXT("-CredentialsFileKeyName"),	Ret.CredentialsFileKeyName);
 	Ret.MaxCacheCount			= Context.Get<int32>(TEXT("-MaxCacheCount"),				Ret.MaxCacheCount);
+	Ret.KeyChain				= Common::LoadCryptoKeys(Context);
 
 	if (FIoStatus Validation = Ret.Validate(); !Validation.IsOk())
 	{
@@ -460,6 +482,7 @@ static FCommand DownloadCommand(
 		TArgument<FStringView>(TEXT("ContainerGlob"),		TEXT("Path globbed to discover input containers")),
 		TArgument<FStringView>(TEXT("-BucketPrefix"),		TEXT("Path to prefix to bucket objects")),
 		TArgument<int32>(TEXT("-MaxCacheCount"),			TEXT("Max number of partitions to keep in the cache (clamped to [16, 512])")),
+		TArgument<FStringView>(TEXT("-CryptoKeys"),			TEXT("JSON encryption key file, needed for containers with encrypted TOC sections")),
 		S3Arguments
 	}
 );

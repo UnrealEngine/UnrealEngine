@@ -154,6 +154,65 @@ static FIoStatus ValidateContainerSignature(
 	return FIoStatus::Ok;
 }
 
+/** Hash of every IV in the TOC: the compression block IVs followed by the TOC section IVs. Either can be empty. */
+static FSHAHash HashContainerIVs(TConstArrayView<FIoStoreEncryptionIV> BlockIVs, TConstArrayView<FIoStoreEncryptionIV> TocSectionIVs)
+{
+	FSHA1 Sha;
+
+	Sha.Update(reinterpret_cast<const uint8*>(BlockIVs.GetData()), BlockIVs.Num() * sizeof(FIoStoreEncryptionIV));
+	Sha.Update(reinterpret_cast<const uint8*>(TocSectionIVs.GetData()), TocSectionIVs.Num() * sizeof(FIoStoreEncryptionIV));
+	Sha.Final();
+
+	FSHAHash Hash;
+
+	Sha.GetHash(Hash.Hash);
+
+	return Hash;
+}
+
+/**
+ * Signs every IV in the TOC, separately from the header and block signatures. EIoStoreTocVersion::EncryptedTocSections and later.
+ */
+static FIoStatus CreateContainerIVSignature(const FRSAKeyHandle PrivateKey, TConstArrayView<FIoStoreEncryptionIV> BlockIVs, TConstArrayView<FIoStoreEncryptionIV> TocSectionIVs,
+						TArray<uint8>& OutIVSignature)
+{
+	if (PrivateKey == InvalidRSAKeyHandle)
+	{
+		return FIoStatus(EIoErrorCode::SignatureError, TEXT("Invalid signing key"));
+	}
+
+	const FSHAHash IVsHash = HashContainerIVs(BlockIVs, TocSectionIVs);
+	const int32 BytesEncrypted = GetEngineCrypto()->EncryptPrivate(TArrayView<const uint8>(IVsHash.Hash, UE_ARRAY_COUNT(FSHAHash::Hash)), OutIVSignature, PrivateKey);
+
+	return BytesEncrypted > 0 ? FIoStatus::Ok : FIoStatus(EIoErrorCode::SignatureError, TEXT("Failed to encrypt IV signature"));
+}
+
+static FIoStatus ValidateContainerIVSignature(const FRSAKeyHandle PublicKey, TConstArrayView<FIoStoreEncryptionIV> BlockIVs, TConstArrayView<FIoStoreEncryptionIV> TocSectionIVs,
+						TArrayView<const uint8> IVSignature)
+{
+	if (PublicKey == InvalidRSAKeyHandle)
+	{
+		return FIoStatus(EIoErrorCode::SignatureError, TEXT("Invalid signing key"));
+	}
+
+	TArray<uint8> DecryptedIVsHash;
+	const int32 BytesDecrypted = GetEngineCrypto()->DecryptPublic(IVSignature, DecryptedIVsHash, PublicKey);
+
+	if (BytesDecrypted != UE_ARRAY_COUNT(FSHAHash::Hash))
+	{
+		return FIoStatus(EIoErrorCode::SignatureError, TEXT("Failed to decrypt IV signature"));
+	}
+
+	const FSHAHash IVsHash = HashContainerIVs(BlockIVs, TocSectionIVs);
+
+	if (FMemory::Memcmp(DecryptedIVsHash.GetData(), IVsHash.Hash, DecryptedIVsHash.Num()) != 0)
+	{
+		return FIoStatus(EIoErrorCode::SignatureError, TEXT("Invalid IV signature"));
+	}
+
+	return FIoStatus::Ok;
+}
+
 class FIoStoreTocReader : public IIoStoreTocReader
 {
 public:
@@ -171,6 +230,25 @@ public:
 			return TocStatus;
 		}
 
+		if (EnumHasAnyFlags(Toc.Header.ContainerFlags, EIoContainerFlags::Encrypted))
+		{
+			const FAES::FAESKey* FindKey = DecryptionKeys.Find(Toc.Header.EncryptionKeyGuid);
+
+			if (!FindKey)
+			{
+				return FIoStatusBuilder(EIoErrorCode::FileOpenFailed) << TEXT("Missing decryption key for IoStore container file '") << TocFilePath << TEXT("'");
+			}
+
+			DecryptionKey = *FindKey;
+
+			FIoStatus DecryptStatus = Toc.DecryptSections(DecryptionKey, TocStorage);
+
+			if (!DecryptStatus.IsOk())
+			{
+				return DecryptStatus;
+			}
+		}
+
 		ChunkIdToIndex.Empty(Toc.ChunkIds.Num());
 
 		for (int32 ChunkIndex = 0; ChunkIndex < Toc.ChunkIds.Num(); ++ChunkIndex)
@@ -178,28 +256,11 @@ public:
 			ChunkIdToIndex.Add(Toc.ChunkIds[ChunkIndex], ChunkIndex);
 		}
 
-		if (EnumHasAnyFlags(Toc.Header.ContainerFlags, EIoContainerFlags::Encrypted))
-		{
-			const FAES::FAESKey* FindKey = DecryptionKeys.Find(Toc.Header.EncryptionKeyGuid);
-			if (!FindKey)
-			{
-				return FIoStatusBuilder(EIoErrorCode::FileOpenFailed) << TEXT("Missing decryption key for IoStore container file '") << TocFilePath << TEXT("'");
-			}
-			DecryptionKey = *FindKey;
-		}
-
 		if (EnumHasAnyFlags(Toc.Header.ContainerFlags, EIoContainerFlags::Indexed) &&
 			Toc.DirectoryIndexBuffer.Num() > 0)
 		{
-			FIoBlockCipherParams DirectoryIndexCipher;
+			FIoStatus DirectoryIndexStatus = DirectoryIndexReader.Initialize(Toc.DirectoryIndexBuffer, FAES::FAESKey());
 
-			if (Toc.Header.EncryptionMethod == EIoEncryptionMethod::AES_CTR)
-			{
-				DirectoryIndexCipher.Method = EIoEncryptionMethod::AES_CTR;
-				DirectoryIndexCipher.IV = &Toc.GetDirectoryIndexIV();
-			}
-
-			FIoStatus DirectoryIndexStatus = DirectoryIndexReader.Initialize(Toc.DirectoryIndexBuffer, DecryptionKey, DirectoryIndexCipher);
 			if (!DirectoryIndexStatus.IsOk())
 			{
 				return DirectoryIndexStatus;
@@ -1365,6 +1426,199 @@ void FIoStoreTocResourceStorage::FinalizeRead()
 	Visit(Visitor, Data);
 }
 
+bool FIoStoreTocResourceStorage::Skip(int32 Size)
+{
+	if (Size <= 0)
+	{
+		return true;
+	}
+
+	auto Visitor = [Size](auto&& V) -> bool
+	{
+		using ValueType = std::decay_t<decltype(V)>;
+
+		if constexpr (std::is_same_v<ValueType, FReadBlocks>)
+		{
+			return V.File.IsValid() && V.File->Seek(V.File->Tell() + Size);
+		}
+		else if constexpr (std::is_same_v<ValueType, FMappedFile>)
+		{
+			V.Cursor += Size;
+			return true;
+		}
+		else
+		{
+			return false;
+		}
+	};
+
+	return Visit(Visitor, Data);
+}
+
+TArrayView<uint8> FIoStoreTocResourceStorage::AllocateOwned(int32 Size)
+{
+	if (Size <= 0)
+	{
+		return TArrayView<uint8>();
+	}
+
+	// Storage that was never backed by a file only holds owned blocks
+	if (Data.IsType<FEmptyVariantState>())
+	{
+		Data.Emplace<FReadBlocks>();
+	}
+
+	auto Visitor = [Size](auto&& V) -> TArrayView<uint8>
+	{
+		using ValueType = std::decay_t<decltype(V)>;
+
+		if constexpr (std::is_same_v<ValueType, FReadBlocks>)
+		{
+			auto& Block = V.Blocks.AddDefaulted_GetRef();
+
+			Block.SetNumUninitialized(Size);
+
+			return MakeArrayView(Block.GetData(), Block.Num());
+		}
+		else if constexpr (std::is_same_v<ValueType, FMappedFile>)
+		{
+			auto& Block = V.OwnedRegions.AddDefaulted_GetRef();
+
+			Block.SetNumUninitialized(Size);
+
+			return MakeArrayView(Block.GetData(), Block.Num());
+		}
+		else
+		{
+			return TArrayView<uint8>();
+		}
+	};
+
+	return Visit(Visitor, Data);
+}
+
+namespace UE::IoStore::Private
+{
+
+/**
+ * Checks the on-disk section sizes stored in the header (EIoStoreTocVersion::EncryptedTocSections and later) against the
+ * entry counts. Encrypted sections are at least their plaintext size and padded to the AES block size, unencrypted
+ * sections are exactly their plaintext size.
+ */
+static bool AreTocSectionSizesValid(const FIoStoreTocHeader& Header)
+{
+	const uint64 ChunkIdsPlainSize = uint64(Header.TocEntryCount) * sizeof(FIoChunkId);
+	const uint64 ChunkMetaDataPlainSize = uint64(Header.TocEntryCount) * sizeof(FIoStoreTocEntryMeta);
+	const uint64 SourceHashesPlainSize = uint64(Header.TocSourceHashCount) * sizeof(FIoStoreTocSourceHashEntry);
+
+	if (!Header.HasEncryptedTocSections())
+	{
+		return Header.ChunkIdsSize == ChunkIdsPlainSize
+			&& Header.ChunkMetaDataSize == ChunkMetaDataPlainSize
+			&& Header.SourceHashesSize == SourceHashesPlainSize;
+	}
+
+	auto IsValidEncryptedSize = [](uint64 StoredSize, uint64 PlainSize)
+	{
+		return StoredSize >= PlainSize && StoredSize < PlainSize + FAES::AESBlockSize && IsAligned(StoredSize, FAES::AESBlockSize);
+	};
+
+	const bool bHasDirectoryIndex = EnumHasAnyFlags(Header.ContainerFlags, EIoContainerFlags::Indexed) && Header.DirectoryIndexSize > 0;
+
+	return IsValidEncryptedSize(Header.ChunkIdsSize, ChunkIdsPlainSize)
+		&& IsValidEncryptedSize(Header.ChunkMetaDataSize, ChunkMetaDataPlainSize)
+		&& IsValidEncryptedSize(Header.SourceHashesSize, SourceHashesPlainSize)
+		&& (!bHasDirectoryIndex || IsAligned(Header.DirectoryIndexSize, FAES::AESBlockSize));
+}
+
+/** Appends one part of an encryption unit, padded to the AES block size by repeating the part's own leading bytes. */
+static void AppendTocSectionPadded(TArray<uint8>& Out, const void* Data, uint64 Size)
+{
+	if (Size == 0)
+	{
+		return;
+	}
+
+	const int64 PartStart = Out.Num();
+
+	Out.Append(static_cast<const uint8*>(Data), IntCastChecked<int32>(Size));
+
+	const int64 PartEnd = Out.Num();
+	const int64 AlignedEnd = PartStart + int64(Align(Size, FAES::AESBlockSize));
+
+	for (int64 FillIndex = PartEnd; FillIndex < AlignedEnd; ++FillIndex)
+	{
+		const uint8 FillByte = Out[IntCastChecked<int32>(PartStart + ((FillIndex - PartEnd) % int64(Size)))];
+
+		Out.Add(FillByte);
+	}
+}
+
+/** Encrypts one TOC encryption unit in place. Methods that store IVs get one derived from the key and the plaintext. */
+static void EncryptTocSection(TArray<uint8>& Data, EIoEncryptionMethod Method, const FAES::FAESKey& Key, FIoStoreEncryptionIV& OutIV)
+{
+	OutIV = FIoStoreEncryptionIV();
+
+	if (Data.IsEmpty())
+	{
+		return;
+	}
+
+	check(IsAligned(Data.Num(), FAES::AESBlockSize));
+
+	if (EncryptionMethodNeedsStoredIVs(Method))
+	{
+		OutIV = FIoStoreEncryptionIV::FromKeyedContentHash(Key, Data.GetData(), Data.Num());
+	}
+
+	if (Method == EIoEncryptionMethod::AES_CTR)
+	{
+
+		uint8 CounterBlock[FIoStoreEncryptionIV::CounterBlockSizeInBytes];
+
+		OutIV.ToCounterBlock(CounterBlock);
+
+		UE::Crypto::FAES_CTR::Encrypt(TArrayView64<uint8>(Data.GetData(), Data.Num()), Key,
+			TConstArrayView64<uint8>(CounterBlock, UE_ARRAY_COUNT(CounterBlock)));
+	}
+	else
+	{
+		FAES::EncryptData(Data.GetData(), Data.Num(), Key);
+	}
+}
+
+/** Decrypts (part of) a TOC encryption unit in place. StartBlockIndex is the AES block offset of Data within its unit. */
+static bool DecryptTocSection(TArrayView<uint8> Data, EIoEncryptionMethod Method, const FAES::FAESKey& Key, const FIoStoreEncryptionIV& IV, uint32 StartBlockIndex)
+{
+	if (Data.IsEmpty())
+	{
+		return true;
+	}
+
+	if (!IsAligned(Data.Num(), FAES::AESBlockSize))
+	{
+		return false;
+	}
+
+	if (Method == EIoEncryptionMethod::AES_CTR)
+	{
+		uint8 CounterBlock[FIoStoreEncryptionIV::CounterBlockSizeInBytes];
+
+		IV.ToCounterBlock(CounterBlock, StartBlockIndex);
+
+		UE::Crypto::FAES_CTR::Decrypt(TArrayView64<uint8>(Data.GetData(), Data.Num()), Key,
+			TConstArrayView64<uint8>(CounterBlock, UE_ARRAY_COUNT(CounterBlock)));
+	}
+	else
+	{
+		FAES::DecryptData(Data.GetData(), Data.Num(), Key);
+	}
+
+	return true;
+}
+
+} // namespace UE::IoStore::Private
+
 static FIoStatus ValidateTocHeader(FIoStoreTocHeader& Header, const TCHAR* TocFilePath)
 {
 	if (!Header.CheckMagic())
@@ -1396,6 +1650,17 @@ static FIoStatus ValidateTocHeader(FIoStoreTocHeader& Header, const TCHAR* TocFi
 	{
 		Header.EncryptionMethod = EnumHasAnyFlags(Header.ContainerFlags, EIoContainerFlags::Encrypted) ? EIoEncryptionMethod::AES : EIoEncryptionMethod::None;
 		Header.EncryptionIVCount = 0;
+	}
+
+	if (Header.Version < static_cast<uint8>(EIoStoreTocVersion::EncryptedTocSections))
+	{
+		Header.ChunkIdsSize = 0;
+		Header.ChunkMetaDataSize = 0;
+		Header.SourceHashesSize = 0;
+	}
+	else if (!UE::IoStore::Private::AreTocSectionSizesValid(Header))
+	{
+		return FIoStatusBuilder(EIoErrorCode::CorruptToc) << TEXT("TOC section sizes don't match the entry counts while reading '") << TocFilePath << TEXT("'");
 	}
 
 	return FIoStatus::Ok;
@@ -1437,8 +1702,19 @@ FIoStatus FIoStoreTocResourceView::Read(const TCHAR* TocFilePath, EIoStoreTocRea
 		return Status;
 	}
 
+	const bool bEncryptedTocSections = Header.HasEncryptedTocSections();
+	const bool bTocSectionsLayout = Header.Version >= static_cast<uint8>(EIoStoreTocVersion::EncryptedTocSections);
+	const bool bHasDirectoryIndex = EnumHasAnyFlags(Header.ContainerFlags, EIoContainerFlags::Indexed) && Header.DirectoryIndexSize > 0;
+
 	// Chunk IDs
-	OutTocResource.ChunkIds = TocStorage.ChopView<FIoChunkId>(Header.TocEntryCount);
+	if (bEncryptedTocSections)
+	{
+		OutTocResource.EncryptedChunkIds = TocStorage.ChopView<uint8>(IntCastChecked<int32>(Header.ChunkIdsSize));
+	}
+	else
+	{
+		OutTocResource.ChunkIds = TocStorage.ChopView<FIoChunkId>(Header.TocEntryCount);
+	}
 
 	// Chunk offsets
 	OutTocResource.ChunkOffsetLengths = TocStorage.ChopView<FIoOffsetAndLength>(Header.TocEntryCount);
@@ -1467,10 +1743,9 @@ FIoStatus FIoStoreTocResourceView::Read(const TCHAR* TocFilePath, EIoStoreTocRea
 	// Compression blocks
 	OutTocResource.CompressionBlocks = TocStorage.ChopView<FIoStoreTocCompressedBlockEntry>(Header.TocCompressedBlockEntryCount);
 
-	// Encryption IVs, one per compression block plus one for the directory index
+	// Encryption IVs
 	{
-		// The directory index is its own encryption unit, so it only contributes an IV when the container has one.
-		const uint64 DirectoryIndexIVCount = EnumHasAnyFlags(Header.ContainerFlags, EIoContainerFlags::Indexed) ? 1 : 0;
+		const uint64 DirectoryIndexIVCount = (!bTocSectionsLayout && EnumHasAnyFlags(Header.ContainerFlags, EIoContainerFlags::Indexed)) ? 1 : 0;
 		const uint64 ExpectedIVCount = EncryptionMethodNeedsStoredIVs(Header.EncryptionMethod) ?
 						uint64(Header.TocCompressedBlockEntryCount) + DirectoryIndexIVCount : 0;
 
@@ -1485,6 +1760,12 @@ FIoStatus FIoStoreTocResourceView::Read(const TCHAR* TocFilePath, EIoStoreTocRea
 		if (Header.EncryptionIVCount > 0)
 		{
 			OutTocResource.EncryptionIVs = TocStorage.ChopView<FIoStoreEncryptionIV>(Header.EncryptionIVCount);
+		}
+
+		// TOC section IVs, directly after the compression block IVs
+		if (const uint32 TocSectionIVCount = Header.GetTocSectionIVCount(); TocSectionIVCount > 0)
+		{
+			OutTocResource.TocSectionIVs = TocStorage.ChopView<FIoStoreEncryptionIV>(TocSectionIVCount);
 		}
 	}
 
@@ -1521,6 +1802,12 @@ FIoStatus FIoStoreTocResourceView::Read(const TCHAR* TocFilePath, EIoStoreTocRea
 
 		TArrayView<uint8> TocSignature = MakeArrayView(BothSignatures.GetData(), HashSize);
 		TArrayView<uint8> BlockSignature = MakeArrayView(BothSignatures.GetData() + HashSize, HashSize);
+		TArray<uint8> IVSignature;
+
+		if (bEncryptedTocSections)
+		{
+			IVSignature = TocStorage.ChopArray<uint8>(HashSize);
+		}
 
 		OutTocResource.ChunkBlockSignatures = TocStorage.ChopView<FSHAHash>(Header.TocCompressedBlockEntryCount);
 
@@ -1535,6 +1822,16 @@ FIoStatus FIoStoreTocResourceView::Read(const TCHAR* TocFilePath, EIoStoreTocRea
 			if (!SignatureStatus.IsOk())
 			{
 				return SignatureStatus;
+			}
+
+			if (bEncryptedTocSections)
+			{
+				FIoStatus IVSignatureStatus = ValidateContainerIVSignature(GetPublicSigningKey(), OutTocResource.EncryptionIVs, OutTocResource.TocSectionIVs, IVSignature);
+
+				if (!IVSignatureStatus.IsOk())
+				{
+					return IVSignatureStatus;
+				}
 			}
 		}
 	}
@@ -1571,17 +1868,28 @@ FIoStatus FIoStoreTocResourceView::Read(const TCHAR* TocFilePath, EIoStoreTocRea
 	}
 
 	// Directory index
-	if (EnumHasAnyFlags(ReadOptions, EIoStoreTocReadOptions::ReadDirectoryIndex) &&
-		EnumHasAnyFlags(Header.ContainerFlags, EIoContainerFlags::Indexed) &&
-		Header.DirectoryIndexSize > 0)
+	if (bHasDirectoryIndex)
 	{
-		OutTocResource.DirectoryIndexBuffer = TocStorage.ChopView<uint8>(Header.DirectoryIndexSize);
+		if (EnumHasAnyFlags(ReadOptions, EIoStoreTocReadOptions::ReadDirectoryIndex))
+		{
+			TConstArrayView<uint8>& Target = bEncryptedTocSections ? OutTocResource.EncryptedDirectoryIndex : OutTocResource.DirectoryIndexBuffer;
+			Target = TocStorage.ChopView<uint8>(Header.DirectoryIndexSize);
+		}
+		else if (EnumHasAnyFlags(ReadOptions, EIoStoreTocReadOptions::ReadTocMeta) && !TocStorage.Skip(Header.DirectoryIndexSize))
+		{
+			return FIoStatusBuilder(EIoErrorCode::CorruptToc) << TEXT("Failed to skip the directory index while reading '") << TocFilePath << TEXT("'");
+		}
 	}
 
 	// Meta
 	if (EnumHasAnyFlags(ReadOptions, EIoStoreTocReadOptions::ReadTocMeta))
 	{
-		if (Header.Version >= static_cast<uint8>(EIoStoreTocVersion::ReplaceIoChunkHashWithIoHash))
+		if (bEncryptedTocSections)
+		{
+			OutTocResource.EncryptedToolingSections = TocStorage.ChopView<uint8>(IntCastChecked<int32>(
+				uint64(Header.ChunkMetaDataSize) + uint64(Header.SourceHashesSize)));
+		}
+		else if (Header.Version >= static_cast<uint8>(EIoStoreTocVersion::ReplaceIoChunkHashWithIoHash))
 		{
 			OutTocResource.ChunkMetas = TocStorage.ChopView<FIoStoreTocEntryMeta>(Header.TocEntryCount);
 		}
@@ -1604,8 +1912,8 @@ FIoStatus FIoStoreTocResourceView::Read(const TCHAR* TocFilePath, EIoStoreTocRea
 		}
 
 		// Source hashes follow the meta table and are only read alongside it, otherwise the read
-		// cursor would still be sitting at the start of the metas.
-		if (Header.Version >= static_cast<uint8>(EIoStoreTocVersion::AddedSourceHashes) && Header.TocSourceHashCount > 0)
+		// cursor would still be sitting at the start of the metas. When encrypted they are part of the tooling block above.
+		if (!bEncryptedTocSections && Header.Version >= static_cast<uint8>(EIoStoreTocVersion::AddedSourceHashes) && Header.TocSourceHashCount > 0)
 		{
 			OutTocResource.SourceHashes = TocStorage.ChopView<FIoStoreTocSourceHashEntry>(Header.TocSourceHashCount);
 		}
@@ -1615,6 +1923,151 @@ FIoStatus FIoStoreTocResourceView::Read(const TCHAR* TocFilePath, EIoStoreTocRea
 
 	TocStorage.FinalizeRead();
 	OutTocStorage = MoveTemp(TocStorage);
+
+	return FIoStatus::Ok;
+}
+
+FIoStatus FIoStoreTocResourceView::DecryptSections(const FAES::FAESKey& Key, FIoStoreTocResourceStorage& Storage)
+{
+	using namespace UE::IoStore::Private;
+
+	if (bDecryptedSections || !EnumHasAnyFlags(Header.ContainerFlags, EIoContainerFlags::Encrypted))
+	{
+		return FIoStatus::Ok;
+	}
+
+	if (!Key.IsValid())
+	{
+		return FIoStatus(EIoErrorCode::InvalidEncryptionKey, TEXT("Missing key to decrypt the container TOC sections"));
+	}
+
+	// Copies a ciphertext section into storage owned memory and decrypts it there
+	auto DecryptToOwned = [this, &Key, &Storage](TConstArrayView<uint8> Ciphertext, const FIoStoreEncryptionIV& IV, uint32 StartBlockIndex, TArrayView<uint8>& OutPlaintext) -> bool
+	{
+		OutPlaintext = Storage.AllocateOwned(Ciphertext.Num());
+
+		if (OutPlaintext.Num() != Ciphertext.Num())
+		{
+			return false;
+		}
+
+		FMemory::Memcpy(OutPlaintext.GetData(), Ciphertext.GetData(), Ciphertext.Num());
+
+		return DecryptTocSection(OutPlaintext, Header.EncryptionMethod, Key, IV, StartBlockIndex);
+	};
+
+	if (Header.HasEncryptedTocSections())
+	{
+		const uint32 TocSectionIVCount = Header.GetTocSectionIVCount();
+
+		if (uint32(TocSectionIVs.Num()) != TocSectionIVCount)
+		{
+			return FIoStatus(EIoErrorCode::CorruptToc, TEXT("Missing container TOC section IVs"));
+		}
+
+		const FIoStoreEncryptionIV RuntimeBlockIV = TocSectionIVCount > 0 ? TocSectionIVs[FIoStoreTocHeader::RuntimeBlockIVIdx] : FIoStoreEncryptionIV();
+		const FIoStoreEncryptionIV ToolingBlockIV = TocSectionIVCount > 0 ? TocSectionIVs[FIoStoreTocHeader::ToolingBlockIVIdx] : FIoStoreEncryptionIV();
+
+		if (!EncryptedChunkIds.IsEmpty())
+		{
+			TArrayView<uint8> Plaintext;
+
+			if (uint32(EncryptedChunkIds.Num()) != Header.ChunkIdsSize || !DecryptToOwned(EncryptedChunkIds, RuntimeBlockIV, 0, Plaintext))
+			{
+				return FIoStatus(EIoErrorCode::CorruptToc, TEXT("Failed to decrypt the container TOC chunk IDs"));
+			}
+
+			ChunkIds = TConstArrayView<FIoChunkId>(reinterpret_cast<const FIoChunkId*>(Plaintext.GetData()), Header.TocEntryCount);
+		}
+
+		if (!EncryptedDirectoryIndex.IsEmpty())
+		{
+			// The directory index follows the chunk IDs within the runtime block
+			TArrayView<uint8> Plaintext;
+			const uint32 StartBlockIndex = Header.ChunkIdsSize / FAES::AESBlockSize;
+
+			if (uint32(EncryptedDirectoryIndex.Num()) != Header.DirectoryIndexSize || !DecryptToOwned(EncryptedDirectoryIndex, RuntimeBlockIV, StartBlockIndex, Plaintext))
+			{
+				return FIoStatus(EIoErrorCode::CorruptToc, TEXT("Failed to decrypt the container TOC directory index"));
+			}
+
+			DirectoryIndexBuffer = Plaintext;
+		}
+
+		if (!EncryptedToolingSections.IsEmpty())
+		{
+			// Chunk meta data, then the source hashes, within the tooling block
+			TArrayView<uint8> Plaintext;
+
+			if (uint64(EncryptedToolingSections.Num()) != uint64(Header.ChunkMetaDataSize) + uint64(Header.SourceHashesSize) ||
+				!DecryptToOwned(EncryptedToolingSections, ToolingBlockIV, 0, Plaintext))
+			{
+				return FIoStatus(EIoErrorCode::CorruptToc, TEXT("Failed to decrypt the container TOC chunk meta data"));
+			}
+
+			ChunkMetas = TConstArrayView<FIoStoreTocEntryMeta>(reinterpret_cast<const FIoStoreTocEntryMeta*>(Plaintext.GetData()), Header.TocEntryCount);
+			SourceHashes = TConstArrayView<FIoStoreTocSourceHashEntry>(
+				reinterpret_cast<const FIoStoreTocSourceHashEntry*>(Plaintext.GetData() + Header.ChunkMetaDataSize), Header.TocSourceHashCount);
+		}
+	}
+	else if (!DirectoryIndexBuffer.IsEmpty())
+	{
+		const bool bHasStoredIV = EncryptionMethodNeedsStoredIVs(Header.EncryptionMethod);
+
+		if (bHasStoredIV && EncryptionIVs.IsEmpty())
+		{
+			return FIoStatus(EIoErrorCode::CorruptToc, TEXT("Missing directory index IV"));
+		}
+
+		TArrayView<uint8> Plaintext;
+
+		if (!DecryptToOwned(DirectoryIndexBuffer, bHasStoredIV ? GetDirectoryIndexIV() : FIoStoreEncryptionIV(), 0, Plaintext))
+		{
+			return FIoStatus(EIoErrorCode::CorruptToc, TEXT("Failed to decrypt the container TOC directory index"));
+		}
+
+		DirectoryIndexBuffer = Plaintext;
+	}
+
+	bDecryptedSections = true;
+
+	return FIoStatus::Ok;
+}
+
+FIoStatus FIoStoreTocResource::DecryptSections(const FAES::FAESKey& Key)
+{
+	// Decrypt through a view, then take copies of the plaintext into the owning arrays
+	FIoStoreTocResourceView View = AsView();
+	FIoStoreTocResourceStorage Storage;
+
+	FIoStatus Status = View.DecryptSections(Key, Storage);
+
+	if (!Status.IsOk())
+	{
+		return Status;
+	}
+
+	if (View.ChunkIds.GetData() != ChunkIds.GetData())
+	{
+		ChunkIds = View.ChunkIds;
+	}
+
+	if (View.DirectoryIndexBuffer.GetData() != DirectoryIndexBuffer.GetData())
+	{
+		DirectoryIndexBuffer = View.DirectoryIndexBuffer;
+	}
+
+	if (View.ChunkMetas.GetData() != ChunkMetas.GetData())
+	{
+		ChunkMetas = View.ChunkMetas;
+	}
+
+	if (View.SourceHashes.GetData() != SourceHashes.GetData())
+	{
+		SourceHashes = View.SourceHashes;
+	}
+
+	bDecryptedSections = View.bDecryptedSections;
 
 	return FIoStatus::Ok;
 }
@@ -1634,6 +2087,7 @@ FIoStoreTocResource FIoStoreTocResource::BuildResourceFromMappedView(const FIoSt
 	Resource.ChunkIndicesWithoutPerfectHash = View.ChunkIndicesWithoutPerfectHash;
 	Resource.CompressionBlocks = View.CompressionBlocks;
 	Resource.EncryptionIVs = View.EncryptionIVs;
+	Resource.TocSectionIVs = View.TocSectionIVs;
 
 	Resource.CompressionMethods = View.CompressionMethods;
 	Resource.SignatureHash = View.SignatureHash;
@@ -1642,6 +2096,10 @@ FIoStoreTocResource FIoStoreTocResource::BuildResourceFromMappedView(const FIoSt
 	Resource.ChunkMetas = View.ChunkMetas;
 	Resource.SourceHashes = View.SourceHashes;
 	Resource.PatchFlags = View.PatchFlags;
+	Resource.EncryptedChunkIds = View.EncryptedChunkIds;
+	Resource.EncryptedDirectoryIndex = View.EncryptedDirectoryIndex;
+	Resource.EncryptedToolingSections = View.EncryptedToolingSections;
+	Resource.bDecryptedSections = View.bDecryptedSections;
 
 	return Resource;
 }
@@ -1675,6 +2133,8 @@ TIoStatusOr<uint64> FIoStoreTocResource::Write(
 	uint64 MaxPartitionSize,
 	const FIoContainerSettings& ContainerSettings)
 {
+	using namespace UE::IoStore::Private;
+
 	check(TocFilePath != nullptr);
 
 	IPlatformFile& Ipf = FPlatformFileManager::Get().GetPlatformFile();
@@ -1686,47 +2146,96 @@ TIoStatusOr<uint64> FIoStoreTocResource::Write(
 		return Status;
 	}
 
-	if (TocResource.ChunkIds.Num() != TocResource.ChunkOffsetLengths.Num())
+	const FIoStoreTocHeader SourceHeader = TocResource.Header;
+	const bool bSourceHeaderValid = SourceHeader.CheckMagic();
+
+	const EIoEncryptionMethod EncryptionMethod = ContainerSettings.IsEncrypted() ? ContainerSettings.EncryptionMethod : EIoEncryptionMethod::None;
+	const bool bEncryptTocSections = !EncryptionMethodExcludesStoredIVs(EncryptionMethod);
+	const int32 EntryCount = TocResource.ChunkOffsetLengths.Num();
+
+	// Encrypted TOC sections that were read and not decrypted, e.g. when re-signing, are written as is and need no key
+	const bool bCanPassThrough = bEncryptTocSections
+		&& bSourceHeaderValid
+		&& !TocResource.bDecryptedSections
+		&& SourceHeader.HasEncryptedTocSections()
+		&& SourceHeader.EncryptionMethod == EncryptionMethod
+		&& SourceHeader.EncryptionKeyGuid == ContainerSettings.EncryptionKeyGuid
+		&& SourceHeader.TocEntryCount == uint32(EntryCount)
+		&& uint32(TocResource.TocSectionIVs.Num()) == SourceHeader.GetTocSectionIVCount();
+	const bool bPassThroughRuntimeBlock = bCanPassThrough && !TocResource.EncryptedChunkIds.IsEmpty();
+	const bool bPassThroughToolingBlock = bCanPassThrough && !TocResource.EncryptedToolingSections.IsEmpty();
+
+	if (bPassThroughRuntimeBlock)
+	{
+		if (uint32(TocResource.EncryptedChunkIds.Num()) != SourceHeader.ChunkIdsSize)
+		{
+			return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("Size of the encrypted TOC chunk IDs doesn't match the TOC header"));
+		}
+	}
+	else if (TocResource.ChunkIds.Num() != EntryCount)
 	{
 		return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("Number of TOC chunk IDs doesn't match the number of offsets"));
 	}
 
-	if (TocResource.ChunkIds.Num() != TocResource.ChunkMetas.Num())
+	if (bPassThroughToolingBlock)
+	{
+		if (uint64(TocResource.EncryptedToolingSections.Num()) != uint64(SourceHeader.ChunkMetaDataSize) + uint64(SourceHeader.SourceHashesSize))
+		{
+			return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("Size of the encrypted TOC chunk meta data doesn't match the TOC header"));
+		}
+	}
+	else if (TocResource.ChunkMetas.Num() != EntryCount)
 	{
 		return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("Number of TOC chunk IDs doesn't match the number of chunk meta data"));
 	}
 
-	if (ContainerSettings.IsPatch() && !TocResource.PatchFlags.IsEmpty() && TocResource.ChunkIds.Num() != TocResource.PatchFlags.Num())
+	if (ContainerSettings.IsPatch() && !TocResource.PatchFlags.IsEmpty() && EntryCount != TocResource.PatchFlags.Num())
 	{
 		return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("Number of TOC chunk IDs doesn't match the number of patch flags"));
 	}
 
-	if (!ContainerSettings.IsPatch() && TocResource.PatchFlags.IsEmpty() == false)
+	if (!ContainerSettings.IsPatch() && !TocResource.PatchFlags.IsEmpty())
 	{
 		return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("Only patch containers can have patch flags"));
 	}
 
-	const EIoEncryptionMethod EncryptionMethod = ContainerSettings.IsEncrypted() ? ContainerSettings.EncryptionMethod : EIoEncryptionMethod::None;
-	const int32 DirectoryIndexIVCount = ContainerSettings.IsIndexed() ? 1 : 0;
-	const int32 ExpectedIVCount = EncryptionMethodNeedsStoredIVs(EncryptionMethod) ? TocResource.CompressionBlocks.Num() + DirectoryIndexIVCount : 0;
+	const bool bSourceDirectoryIndexIsCiphertext = bSourceHeaderValid
+		&& !TocResource.bDecryptedSections
+		&& EnumHasAnyFlags(SourceHeader.ContainerFlags, EIoContainerFlags::Encrypted)
+		&& EncryptionMethodExcludesStoredIVs(SourceHeader.EncryptionMethod)
+		&& SourceHeader.EncryptionMethod == EncryptionMethod
+		&& SourceHeader.EncryptionKeyGuid == ContainerSettings.EncryptionKeyGuid;
 
-	if (TocResource.EncryptionIVs.Num() != ExpectedIVCount)
+	if (bSourceHeaderValid && EnumHasAnyFlags(SourceHeader.ContainerFlags, EIoContainerFlags::Encrypted) && !TocResource.bDecryptedSections
+		&& !TocResource.DirectoryIndexBuffer.IsEmpty() && !bSourceDirectoryIndexIsCiphertext)
+	{
+		return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("Encrypted directory index must be decrypted (DecryptSections) before writing"));
+	}
+
+	const int32 ExpectedIVCount = EncryptionMethodNeedsStoredIVs(EncryptionMethod) ? TocResource.CompressionBlocks.Num() : 0;
+	const bool bHasLegacyDirectoryIndexIV = ExpectedIVCount > 0 && ContainerSettings.IsIndexed() && TocResource.EncryptionIVs.Num() == ExpectedIVCount + 1;
+
+	if (TocResource.EncryptionIVs.Num() != ExpectedIVCount && !bHasLegacyDirectoryIndexIV)
 	{
 		return FIoStatus(EIoErrorCode::InvalidParameter, FString::Printf(
-			TEXT("TOC has %d encryption IVs but %s over %d compression blocks needs %d (one per block, plus %d for the directory index)"),
+			TEXT("TOC has %d encryption IVs but %s over %d compression blocks needs %d (one per block)"),
 			TocResource.EncryptionIVs.Num(), LexToString(EncryptionMethod),
-			TocResource.CompressionBlocks.Num(), ExpectedIVCount, DirectoryIndexIVCount));
+			TocResource.CompressionBlocks.Num(), ExpectedIVCount));
 	}
+
+	const TConstArrayView<FIoStoreEncryptionIV> BlockIVs = MakeConstArrayView(TocResource.EncryptionIVs).Left(ExpectedIVCount);
 
 	// Readers find a source hash by binary searching on chunk ID and only look when the chunk is
 	// flagged as having one, so both of those have to hold before the container is written.
-	if (!Algo::IsSortedBy(TocResource.SourceHashes, &FIoStoreTocSourceHashEntry::ChunkId))
+	if (!bPassThroughToolingBlock && !Algo::IsSortedBy(TocResource.SourceHashes, &FIoStoreTocSourceHashEntry::ChunkId))
 	{
 		return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("TOC source hashes aren't sorted by chunk ID"));
 	}
 
+	if (!bPassThroughToolingBlock)
 	{
 		int32 FlaggedSourceHashCount = 0;
+
 		for (const FIoStoreTocEntryMeta& ChunkMeta : TocResource.ChunkMetas)
 		{
 			if (EnumHasAnyFlags(ChunkMeta.Flags, FIoStoreTocEntryMetaFlags::HasSourceHash))
@@ -1754,29 +2263,158 @@ TIoStatusOr<uint64> FIoStoreTocResource::Write(
 		}
 	}
 
+	// Build the encrypted runtime block (chunk IDs + directory index) and tooling block (chunk meta data + source hashes)
+	const bool bWriteDirectoryIndex = ContainerSettings.IsIndexed();
+	uint32 DirectoryIndexSize = bWriteDirectoryIndex ? TocResource.DirectoryIndexBuffer.Num() : 0;
+	uint32 SourceHashCount = TocResource.SourceHashes.Num();
+
+	// On-disk section sizes, stored in the header. Unencrypted sections are their plaintext size.
+	uint32 ChunkIdsSize = IntCastChecked<uint32>(uint64(EntryCount) * sizeof(FIoChunkId));
+	uint32 ChunkMetaDataSize = IntCastChecked<uint32>(uint64(EntryCount) * sizeof(FIoStoreTocEntryMeta));
+	uint32 SourceHashesSize = IntCastChecked<uint32>(uint64(SourceHashCount) * sizeof(FIoStoreTocSourceHashEntry));
+
+	TArray<uint8> RuntimeBlock;
+	TArray<uint8> ToolingBlock;
+	FIoStoreEncryptionIV RuntimeBlockIV;
+	FIoStoreEncryptionIV ToolingBlockIV;
+
+	if (bEncryptTocSections)
+	{
+		const FAES::FAESKey& EncryptionKey = ContainerSettings.EncryptionKey;
+
+		if (bPassThroughRuntimeBlock)
+		{
+			const bool bSourceHasDirectoryIndex = EnumHasAnyFlags(SourceHeader.ContainerFlags, EIoContainerFlags::Indexed) && SourceHeader.DirectoryIndexSize > 0;
+
+			if (bWriteDirectoryIndex && bSourceHasDirectoryIndex && uint32(TocResource.EncryptedDirectoryIndex.Num()) != SourceHeader.DirectoryIndexSize)
+			{
+				return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("Encrypted directory index missing, read the TOC with EIoStoreTocReadOptions::ReadDirectoryIndex"));
+			}
+
+			RuntimeBlock.Append(TocResource.EncryptedChunkIds);
+
+			if (bWriteDirectoryIndex)
+			{
+				RuntimeBlock.Append(TocResource.EncryptedDirectoryIndex);
+			}
+
+			ChunkIdsSize = SourceHeader.ChunkIdsSize;
+			DirectoryIndexSize = bWriteDirectoryIndex ? TocResource.EncryptedDirectoryIndex.Num() : 0;
+
+			if (!TocResource.TocSectionIVs.IsEmpty())
+			{
+				RuntimeBlockIV = TocResource.TocSectionIVs[FIoStoreTocHeader::RuntimeBlockIVIdx];
+			}
+		}
+		else
+		{
+			AppendTocSectionPadded(RuntimeBlock, TocResource.ChunkIds.GetData(), TocResource.ChunkIds.NumBytes());
+			ChunkIdsSize = RuntimeBlock.Num();
+
+			if (bWriteDirectoryIndex)
+			{
+				AppendTocSectionPadded(RuntimeBlock, TocResource.DirectoryIndexBuffer.GetData(), TocResource.DirectoryIndexBuffer.Num());
+				DirectoryIndexSize = RuntimeBlock.Num() - ChunkIdsSize;
+			}
+
+			if (!RuntimeBlock.IsEmpty() && !EncryptionKey.IsValid())
+			{
+				return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("Encrypting the TOC chunk IDs requires the container encryption key"));
+			}
+
+			EncryptTocSection(RuntimeBlock, EncryptionMethod, EncryptionKey, RuntimeBlockIV);
+		}
+
+		if (bPassThroughToolingBlock)
+		{
+			ToolingBlock.Append(TocResource.EncryptedToolingSections);
+			SourceHashCount = SourceHeader.TocSourceHashCount;
+			ChunkMetaDataSize = SourceHeader.ChunkMetaDataSize;
+			SourceHashesSize = SourceHeader.SourceHashesSize;
+
+			if (!TocResource.TocSectionIVs.IsEmpty())
+			{
+				ToolingBlockIV = TocResource.TocSectionIVs[FIoStoreTocHeader::ToolingBlockIVIdx];
+			}
+		}
+		else
+		{
+			AppendTocSectionPadded(ToolingBlock, TocResource.ChunkMetas.GetData(), TocResource.ChunkMetas.NumBytes());
+			ChunkMetaDataSize = ToolingBlock.Num();
+			AppendTocSectionPadded(ToolingBlock, TocResource.SourceHashes.GetData(), TocResource.SourceHashes.NumBytes());
+			SourceHashesSize = ToolingBlock.Num() - ChunkMetaDataSize;
+
+			if (!ToolingBlock.IsEmpty() && !EncryptionKey.IsValid())
+			{
+				return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("Encrypting the TOC chunk meta data requires the container encryption key"));
+			}
+
+			EncryptTocSection(ToolingBlock, EncryptionMethod, EncryptionKey, ToolingBlockIV);
+		}
+	}
+
+	TArray<uint8> DirectoryIndexToWrite;
+	const bool bEncryptDirectoryIndexOnly = ContainerSettings.IsEncrypted() && EncryptionMethodExcludesStoredIVs(EncryptionMethod)
+		&& bWriteDirectoryIndex && !TocResource.DirectoryIndexBuffer.IsEmpty();
+
+	if (bEncryptDirectoryIndexOnly)
+	{
+		if (bSourceDirectoryIndexIsCiphertext)
+		{
+			DirectoryIndexToWrite.Append(TocResource.DirectoryIndexBuffer);
+		}
+		else
+		{
+			if (!ContainerSettings.EncryptionKey.IsValid())
+			{
+				return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("Encrypting the TOC directory index requires the container encryption key"));
+			}
+
+			FIoStoreEncryptionIV UnusedIV;
+			AppendTocSectionPadded(DirectoryIndexToWrite, TocResource.DirectoryIndexBuffer.GetData(), TocResource.DirectoryIndexBuffer.Num());
+			EncryptTocSection(DirectoryIndexToWrite, EncryptionMethod, ContainerSettings.EncryptionKey, UnusedIV);
+		}
+
+		DirectoryIndexSize = DirectoryIndexToWrite.Num();
+	}
+
+	// TOC section IVs, written directly after the compression block IVs, for methods that store IVs
+	TArray<FIoStoreEncryptionIV, TFixedAllocator<FIoStoreTocHeader::EncryptedTocSectionIVCount>> TocSectionIVsToWrite;
+	if (bEncryptTocSections && EncryptionMethodNeedsStoredIVs(EncryptionMethod))
+	{
+		TocSectionIVsToWrite.SetNum(FIoStoreTocHeader::EncryptedTocSectionIVCount);
+		TocSectionIVsToWrite[FIoStoreTocHeader::RuntimeBlockIVIdx] = RuntimeBlockIV;
+		TocSectionIVsToWrite[FIoStoreTocHeader::ToolingBlockIVIdx] = ToolingBlockIV;
+	}
+
 	FMemory::Memzero(&TocResource.Header, sizeof(FIoStoreTocHeader));
 
 	FIoStoreTocHeader& TocHeader = TocResource.Header;
 	TocHeader.MakeMagic();
 	TocHeader.Version = static_cast<uint8>(EIoStoreTocVersion::Latest);
 	TocHeader.TocHeaderSize = sizeof(TocHeader);
-	TocHeader.TocEntryCount = TocResource.ChunkIds.Num();
+	TocHeader.TocEntryCount = EntryCount;
 	TocHeader.TocChunkPerfectHashSeedsCount = TocResource.ChunkPerfectHashSeeds.Num();
 	TocHeader.TocChunksWithoutPerfectHashCount = TocResource.ChunkIndicesWithoutPerfectHash.Num();
-	TocHeader.TocSourceHashCount = TocResource.SourceHashes.Num();
+	TocHeader.TocSourceHashCount = SourceHashCount;
 	TocHeader.TocCompressedBlockEntryCount = TocResource.CompressionBlocks.Num();
 	TocHeader.TocCompressedBlockEntrySize = sizeof(FIoStoreTocCompressedBlockEntry);
 	TocHeader.CompressionBlockSize = CompressionBlockSize;
 	TocHeader.CompressionMethodNameCount = TocResource.CompressionMethods.Num() - (bHasExplicitCompressionMethodNone ? 1 : 0);
 	TocHeader.CompressionMethodNameLength = FIoStoreTocResource::CompressionMethodNameLen;
-	TocHeader.DirectoryIndexSize = TocResource.DirectoryIndexBuffer.Num();
+	TocHeader.DirectoryIndexSize = DirectoryIndexSize;
 	TocHeader.ContainerId = ContainerSettings.ContainerId;
 	TocHeader.EncryptionKeyGuid = ContainerSettings.EncryptionKeyGuid;
 	TocHeader.ContainerFlags = ContainerSettings.ContainerFlags;
 	TocHeader.EncryptionMethod = EncryptionMethod;
-	TocHeader.EncryptionIVCount = TocResource.EncryptionIVs.Num();
-	if (TocHeader.TocEntryCount == 0
-		|| (EnumHasAnyFlags(TocHeader.ContainerFlags, EIoContainerFlags::Patch) && TocResource.CompressionBlocks.IsEmpty()))
+	TocHeader.EncryptionIVCount = BlockIVs.Num();
+	TocHeader.ChunkIdsSize = ChunkIdsSize;
+	TocHeader.ChunkMetaDataSize = ChunkMetaDataSize;
+	TocHeader.SourceHashesSize = SourceHashesSize;
+
+	check(uint32(TocSectionIVsToWrite.Num()) == TocHeader.GetTocSectionIVCount());
+
+	if (TocHeader.TocEntryCount == 0 || (EnumHasAnyFlags(TocHeader.ContainerFlags, EIoContainerFlags::Patch) && TocResource.CompressionBlocks.IsEmpty()))
 	{
 		TocHeader.PartitionCount = 0;
 		TocHeader.PartitionSize = MAX_uint64;
@@ -1804,7 +2442,13 @@ TIoStatusOr<uint64> FIoStoreTocResource::Write(
 	}
 
 	// Chunk IDs
-	if (!WriteArray(TocFileHandle.Get(), TocResource.ChunkIds))
+	const TConstArrayView<uint8> RuntimeBlockView = RuntimeBlock;
+
+	const bool bChunkIdsWritten = bEncryptTocSections
+		? WriteArray(TocFileHandle.Get(), RuntimeBlockView.Left(ChunkIdsSize))
+		: WriteArray(TocFileHandle.Get(), TocResource.ChunkIds);
+
+	if (!bChunkIdsWritten)
 	{
 		return FIoStatus(EIoErrorCode::WriteError, FormatLastErrorMessage(TEXT("Failed to write chunk ids.")));
 	}
@@ -1832,9 +2476,15 @@ TIoStatusOr<uint64> FIoStoreTocResource::Write(
 	}
 
 	// Encryption IVs
-	if (!WriteArray(TocFileHandle.Get(), TocResource.EncryptionIVs))
+	if (!WriteArray(TocFileHandle.Get(), BlockIVs))
 	{
 		return FIoStatus(EIoErrorCode::WriteError, FormatLastErrorMessage(TEXT("Failed to write encryption IVs.")));
+	}
+
+	// TOC section IVs
+	if (!WriteArray(TocFileHandle.Get(), TocSectionIVsToWrite))
+	{
+		return FIoStatus(EIoErrorCode::WriteError, FormatLastErrorMessage(TEXT("Failed to write TOC section IVs.")));
 	}
 
 	// Compression methods
@@ -1873,12 +2523,34 @@ TIoStatusOr<uint64> FIoStoreTocResource::Write(
 			return SignatureStatus;
 		}
 
+		const bool bWriteIVSignature = TocHeader.HasEncryptedTocSections();
+		TArray<uint8> IVSignature;
+
+		if (bWriteIVSignature)
+		{
+			FIoStatus IVSignatureStatus = CreateContainerIVSignature(ContainerSettings.SigningKey, BlockIVs, TocSectionIVsToWrite, IVSignature);
+
+			if (!IVSignatureStatus.IsOk())
+			{
+				return IVSignatureStatus;
+			}
+
+			check(TocSignature.Num() == IVSignature.Num());
+		}
+
 		check(TocSignature.Num() == BlockSignature.Num());
 
 		const int32 HashSize = TocSignature.Num();
-		TocFileHandle->Write(reinterpret_cast<const uint8*>(&HashSize), sizeof(int32));
-		TocFileHandle->Write(TocSignature.GetData(), HashSize);
-		TocFileHandle->Write(BlockSignature.GetData(), HashSize);
+
+		bool bSigWriteSuccess = TocFileHandle->Write(reinterpret_cast<const uint8*>(&HashSize), sizeof(int32));
+		bSigWriteSuccess = bSigWriteSuccess && TocFileHandle->Write(TocSignature.GetData(), HashSize);
+		bSigWriteSuccess = bSigWriteSuccess && TocFileHandle->Write(BlockSignature.GetData(), HashSize);
+		bSigWriteSuccess = bSigWriteSuccess && (!bWriteIVSignature || TocFileHandle->Write(IVSignature.GetData(), HashSize));
+
+		if (!bSigWriteSuccess)
+		{
+			return FIoStatus(EIoErrorCode::WriteError, FormatLastErrorMessage(TEXT("Failed to write TOC signatures.")));
+		}
 
 		if (!WriteArray(TocFileHandle.Get(), TocResource.ChunkBlockSignatures))
 		{
@@ -1902,26 +2574,40 @@ TIoStatusOr<uint64> FIoStoreTocResource::Write(
 		}
 	}
 
-	// Directory index (EIoStoreTocReadOptions::ReadDirectoryIndex)
-	if (EnumHasAnyFlags(TocHeader.ContainerFlags, EIoContainerFlags::Indexed))
+	// Directory index
+	if (bWriteDirectoryIndex)
 	{
-		if (!TocFileHandle->Write(TocResource.DirectoryIndexBuffer.GetData(), TocResource.DirectoryIndexBuffer.Num()))
+		const bool bDirectoryIndexWritten = bEncryptTocSections
+			? WriteArray(TocFileHandle.Get(), RuntimeBlockView.RightChop(ChunkIdsSize))
+			: WriteArray(TocFileHandle.Get(), bEncryptDirectoryIndexOnly ? DirectoryIndexToWrite : TocResource.DirectoryIndexBuffer);
+
+		if (!bDirectoryIndexWritten)
 		{
 			return FIoStatus(EIoErrorCode::WriteError, FormatLastErrorMessage(TEXT("Failed to write directory index buffer.")));
 		}
 	}
 
 	// Meta data (EIoStoreTocReadOptions::ReadTocMeta)
-	if (!WriteArray(TocFileHandle.Get(), TocResource.ChunkMetas))
+	// Source hashes are read as part of the meta data, so they must stay directly after it and last in the file.
+	// Anything added below here will not be reachable by a reader that skips the metas.
+	if (bEncryptTocSections)
 	{
-		return FIoStatus(EIoErrorCode::WriteError, FormatLastErrorMessage(TEXT("Failed to write chunk meta data.")));
+		if (!WriteArray(TocFileHandle.Get(), ToolingBlock))
+		{
+			return FIoStatus(EIoErrorCode::WriteError, FormatLastErrorMessage(TEXT("Failed to write encrypted chunk meta data.")));
+		}
 	}
-
-	// Source hashes are read as part of the meta data, so they must stay directly after it and last
-	// in the file. Anything added below here will not be reachable by a reader that skips the metas.
-	if (!WriteArray(TocFileHandle.Get(), TocResource.SourceHashes))
+	else
 	{
-		return FIoStatus(EIoErrorCode::WriteError, FormatLastErrorMessage(TEXT("Failed to write chunk source hashes.")));
+		if (!WriteArray(TocFileHandle.Get(), TocResource.ChunkMetas))
+		{
+			return FIoStatus(EIoErrorCode::WriteError, FormatLastErrorMessage(TEXT("Failed to write chunk meta data.")));
+		}
+
+		if (!WriteArray(TocFileHandle.Get(), TocResource.SourceHashes))
+		{
+			return FIoStatus(EIoErrorCode::WriteError, FormatLastErrorMessage(TEXT("Failed to write chunk source hashes.")));
+		}
 	}
 
 	TocFileHandle->Flush(true);
@@ -1939,6 +2625,7 @@ FIoStoreTocResourceView FIoStoreTocResource::AsView() const
 	Result.ChunkIndicesWithoutPerfectHash = ChunkIndicesWithoutPerfectHash;
 	Result.CompressionBlocks = CompressionBlocks;
 	Result.EncryptionIVs = EncryptionIVs;
+	Result.TocSectionIVs = TocSectionIVs;
 	Result.CompressionMethods = CompressionMethods;
 	Result.SignatureHash = SignatureHash;
 	Result.ChunkBlockSignatures = ChunkBlockSignatures;
@@ -1947,6 +2634,10 @@ FIoStoreTocResourceView FIoStoreTocResource::AsView() const
 	Result.LegacyChunkMetas = {};
 	Result.SourceHashes = SourceHashes;
 	Result.PatchFlags = PatchFlags;
+	Result.EncryptedChunkIds = EncryptedChunkIds;
+	Result.EncryptedDirectoryIndex = EncryptedDirectoryIndex;
+	Result.EncryptedToolingSections = EncryptedToolingSections;
+	Result.bDecryptedSections = bDecryptedSections;
 	return Result;
 }
 
@@ -2024,7 +2715,7 @@ TIoStatusOr<FIoStoreTocHeader> TryReadIoContainerTocHeader(const TCHAR* UTocPath
 	return Header;
 }
 
-TIoStatusOr<FHashContainerChunksResult> HashIoContainerChunks(const TCHAR* UTocPath)
+TIoStatusOr<FHashContainerChunksResult> HashIoContainerChunks(const TCHAR* UTocPath, const TMap<FGuid, FAES::FAESKey>& DecryptionKeys)
 {
 	struct FChunkEntryInfo
 	{
@@ -2047,6 +2738,24 @@ TIoStatusOr<FHashContainerChunksResult> HashIoContainerChunks(const TCHAR* UTocP
 	if (FIoStatus Status = FIoStoreTocResource::Read(UTocPath, EIoStoreTocReadOptions::Default, Toc); !Status.IsOk())
 	{
 		return Status;
+	}
+
+	if (Toc.Header.HasEncryptedTocSections())
+	{
+		const FAES::FAESKey* Key = DecryptionKeys.Find(Toc.Header.EncryptionKeyGuid);
+
+		if (Key == nullptr)
+		{
+			return FIoStatusBuilder(EIoErrorCode::InvalidEncryptionKey)
+				<< TEXT("Missing decryption key for the encrypted chunk IDs in '") << UTocPath << TEXT("'");
+		}
+
+		FIoStatus Status = Toc.DecryptSections(*Key);
+
+		if (!Status.IsOk())
+		{
+			return Status;
+		}
 	}
 
 	const uint64 CompressionBlockSize	= Toc.Header.CompressionBlockSize;

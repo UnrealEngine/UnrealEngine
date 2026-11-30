@@ -832,13 +832,15 @@ public:
 		const FString& InSourceContainerPath,
 		const FString& InTargetContainerPath,
 		const FIoStoreTocResourceView& InSourceToc,
-		const FIoStoreWriterSettings& InSettings
+		const FIoStoreWriterSettings& InSettings,
+		const IIoStoreWriterReferenceChunkDatabase& InReferenceChunkDatabase
 	)
 		: ReferenceContainerPath(InReferenceContainerPath)
 		, SourceContainerPath(InSourceContainerPath)
 		, TargetContainerPath(InTargetContainerPath)
 		, SourceToc(InSourceToc)
 		, Settings(InSettings)
+		, ReferenceChunkDatabase(InReferenceChunkDatabase)
 		, ReferenceToc()
 	{
 	}
@@ -862,6 +864,29 @@ public:
 		if (!ReferenceTocValid.IsOk())
 		{
 			return false;
+		}
+
+		if (EnumHasAnyFlags(ReferenceToc.Header.ContainerFlags, EIoContainerFlags::Encrypted))
+		{
+			FAES::FAESKey ReferenceKey;
+
+			if (!ReferenceChunkDatabase.TryGetDecryptionKey(ReferenceToc.Header.EncryptionKeyGuid, ReferenceKey))
+			{
+				UE_LOGF(LogIoStore, Warning, "Skipping patch-in-place for '%ls', missing decryption key '%ls' for reference container '%ls'",
+					*SourceContainerPath, *ReferenceToc.Header.EncryptionKeyGuid.ToString(), *ReferenceContainerPath);
+
+				return false;
+			}
+
+			const FIoStatus DecryptStatus = ReferenceToc.DecryptSections(ReferenceKey, ReferenceTocStorage);
+
+			if (!DecryptStatus.IsOk())
+			{
+				UE_LOGF(LogIoStore, Warning, "Skipping patch-in-place for '%ls', failed to decrypt reference container '%ls': %ls",
+					*SourceContainerPath, *ReferenceContainerPath, *DecryptStatus.ToString());
+
+				return false;
+			}
 		}
 
 		BuildTocMap(ReferenceToc, ReferenceTocChunkIdToIndex);
@@ -1064,6 +1089,7 @@ private:
 	const FString TargetContainerPath;
 	const FIoStoreTocResourceView SourceToc;
 	const FIoStoreWriterSettings& Settings;
+	const IIoStoreWriterReferenceChunkDatabase& ReferenceChunkDatabase;
 
 	FIoStoreTocResourceView ReferenceToc;
 	FIoStoreTocResourceStorage ReferenceTocStorage;
@@ -2792,7 +2818,8 @@ public:
 			TocFilePath,
 			ContainerPathAndBaseFileName + TEXT("_patchinplace.utoc"),
 			TocBuilder.GetTocResource().AsView(),
-			WriterSettings
+			WriterSettings,
+			*PatchInPlaceReferenceChunkDatabase
 		);
 
 		if (!Layout.PrepareForLayout(
@@ -3031,17 +3058,8 @@ public:
 				++TocEntryIndex;
 			}
 
-			FIoStoreEncryptionIV* DirectoryIndexIV = nullptr;
-
-			if (ContainerSettings.IsEncryptedWithCTR())
-			{
-				DirectoryIndexIV = &TocBuilder.AddBlockEncryptionIVEntry();
-			}
-
-			DirectoryIndexWriter.Flush(
-				TocResource.DirectoryIndexBuffer,
-				ContainerSettings.IsEncrypted() ? ContainerSettings.EncryptionKey : FAES::FAESKey(),
-				ContainerSettings.EncryptionMethod, DirectoryIndexIV);
+			// Flushed as plaintext, FIoStoreTocResource::Write encrypts together with the chunk IDs, so it doesn't get an IV of its own.
+			DirectoryIndexWriter.Flush(TocResource.DirectoryIndexBuffer, FAES::FAESKey());
 		}
 
 		if (WriterContext->GetSettings().bContainerMetaEnabled)
@@ -3669,11 +3687,15 @@ private:
 
 			if (ContainerSettings.IsEncrypted())
 			{
+				if (EncryptionMethodNeedsStoredIVs(ContainerSettings.EncryptionMethod))
+				{
+					Block.IV = FIoStoreEncryptionIV::FromKeyedContentHash(ContainerSettings.EncryptionKey, Block.IoBuffer->Data(), Block.DiskSize);
+				}
+
 				if (ContainerSettings.EncryptionMethod == EIoEncryptionMethod::AES_CTR)
 				{
 					uint8 CounterBlock[FIoStoreEncryptionIV::CounterBlockSizeInBytes];
 
-					Block.IV = FIoStoreEncryptionIV::FromKeyedContentHash(ContainerSettings.EncryptionKey, Block.IoBuffer->Data(), Block.DiskSize);
 					Block.IV.ToCounterBlock(CounterBlock);
 
 					UE::Crypto::FAES_CTR::Encrypt(TArrayView64<uint8>(Block.IoBuffer->Data(), static_cast<int64>(Block.DiskSize)),
@@ -3834,7 +3856,7 @@ private:
 			BlockEntry.SetUncompressedSize(uint32(ChunkBlock.UncompressedSize));
 			BlockEntry.SetCompressionMethodIndex(TocBuilder.AddCompressionMethodEntry(ChunkBlock.CompressionMethod));
 
-			if (ContainerSettings.IsEncryptedWithCTR())
+			if (ContainerSettings.IsEncrypted() && EncryptionMethodNeedsStoredIVs(ContainerSettings.EncryptionMethod))
 			{
 				TocBuilder.AddBlockEncryptionIVEntry() = ChunkBlock.IV;
 			}

@@ -38,6 +38,7 @@ enum class EIoStoreTocVersion : uint8
 	AddedSourceHashes,
 	ContainerEncryptionMethod,
 	TocPatchFlags,
+	EncryptedTocSections,
 	LatestPlusOne,
 	Latest = LatestPlusOne - 1
 };
@@ -49,22 +50,22 @@ struct FIoStoreTocHeader
 {
 	static constexpr inline char TocMagicImg[] = "-==--==--==--==-";
 
-	uint8	TocMagic[16];
-	uint8	Version;
+	uint8	TocMagic[16] = { 0 };
+	uint8	Version = 0;
 	uint8	Reserved0 = 0;
 	uint16	Reserved1 = 0;
-	uint32	TocHeaderSize;
-	uint32	TocEntryCount;
-	uint32	TocCompressedBlockEntryCount;
-	uint32	TocCompressedBlockEntrySize;	// For sanity checking
-	uint32	CompressionMethodNameCount;
-	uint32	CompressionMethodNameLength;
-	uint32	CompressionBlockSize;
-	uint32	DirectoryIndexSize;
+	uint32	TocHeaderSize = 0;
+	uint32	TocEntryCount = 0;
+	uint32	TocCompressedBlockEntryCount = 0;
+	uint32	TocCompressedBlockEntrySize = 0;	// For sanity checking
+	uint32	CompressionMethodNameCount = 0;
+	uint32	CompressionMethodNameLength = 0;
+	uint32	CompressionBlockSize = 0;
+	uint32	DirectoryIndexSize = 0;
 	uint32	PartitionCount = 0;
 	FIoContainerId ContainerId;
 	FGuid	EncryptionKeyGuid;
-	EIoContainerFlags ContainerFlags;
+	EIoContainerFlags ContainerFlags = EIoContainerFlags::None;
 	EIoEncryptionMethod EncryptionMethod = EIoEncryptionMethod::None;
 	uint16	Reserved4 = 0;
 	uint32	TocChunkPerfectHashSeedsCount = 0;
@@ -72,8 +73,25 @@ struct FIoStoreTocHeader
 	uint32	TocChunksWithoutPerfectHashCount = 0;
 	uint32	TocSourceHashCount = 0;
 	uint32	EncryptionIVCount = 0;
-	uint32	Reserved8 = 0;
-	uint64	Reserved9[4] = { 0 };
+	uint32	ChunkIdsSize = 0;
+	uint32	ChunkMetaDataSize = 0;
+	uint32	SourceHashesSize = 0;
+	uint64	Reserved9[3] = { 0 };
+
+	static constexpr uint32 EncryptedTocSectionIVCount = 2;
+	static constexpr uint32 RuntimeBlockIVIdx = 0;
+	static constexpr uint32 ToolingBlockIVIdx = 1;
+
+	bool HasEncryptedTocSections() const
+	{
+		return Version >= static_cast<uint8>(EIoStoreTocVersion::EncryptedTocSections) && EnumHasAnyFlags(ContainerFlags, EIoContainerFlags::Encrypted)
+			&& !EncryptionMethodExcludesStoredIVs(EncryptionMethod);
+	}
+
+	uint32 GetTocSectionIVCount() const
+	{
+		return (HasEncryptedTocSections() && EncryptionMethodNeedsStoredIVs(EncryptionMethod)) ? EncryptedTocSectionIVCount : 0;
+	}
 
 	void MakeMagic()
 	{
@@ -85,6 +103,8 @@ struct FIoStoreTocHeader
 		return FMemory::Memcmp(TocMagic, TocMagicImg, sizeof TocMagic) == 0;
 	}
 };
+
+static_assert(sizeof(FIoStoreTocHeader) == 144, "New EIoStoreTocVersion version needed when FIoStoreTocHeader size changes");
 
 enum class FIoStoreTocEntryMetaFlags : uint8
 {
@@ -242,6 +262,12 @@ struct FIoStoreTocResourceStorage
 		return Result;
 	}
 
+	/** Advances the read cursor past Size bytes without mapping or reading them. False if the seek failed. */
+	[[nodiscard]] CORE_API bool Skip(int32 Size);
+
+	/** Allocates a buffer owned by this storage, valid for the lifetime of the storage (also after a move). */
+	CORE_API TArrayView<uint8> AllocateOwned(int32 Size);
+
 	CORE_API void FinalizeRead();
 
 private:
@@ -298,6 +324,7 @@ struct FIoStoreTocResourceView
 	TConstArrayView<int32> ChunkIndicesWithoutPerfectHash;
 	TConstArrayView<FIoStoreTocCompressedBlockEntry> CompressionBlocks;
 	TConstArrayView<FIoStoreEncryptionIV> EncryptionIVs;
+	TConstArrayView<FIoStoreEncryptionIV> TocSectionIVs;
 
 	TArray<FName> CompressionMethods;
 	FSHAHash SignatureHash;
@@ -307,6 +334,11 @@ struct FIoStoreTocResourceView
 	TConstArrayView<FIoStoreTocEntryMeta> ChunkMetas;
 	TArray<FIoStoreTocEntryMeta> LegacyChunkMetas; // For Version < EIoStoreTocVersion::ReplaceIoChunkHashWithIoHash otherwise empty
 	TConstArrayView<FIoStoreTocSourceHashEntry> SourceHashes;
+
+	TConstArrayView<uint8> EncryptedChunkIds;
+	TConstArrayView<uint8> EncryptedDirectoryIndex;
+	TConstArrayView<uint8> EncryptedToolingSections;
+	bool bDecryptedSections = false;
 
 	const FIoStoreEncryptionIV& GetBlockIV(int32 BlockIndex) const
 	{
@@ -320,6 +352,7 @@ struct FIoStoreTocResourceView
 
 	[[nodiscard]] CORE_API static FIoStatus Read(const TCHAR* TocFilePath, EIoStoreTocReadOptions ReadOptions, FIoStoreTocResourceView& OutTocResource, FIoStoreTocResourceStorage& OutTocResourceStorage);
 	[[nodiscard]] CORE_API FIoStoreTocChunkInfo GetTocChunkInfo(int32 TocEntryIndex) const;
+	[[nodiscard]] CORE_API FIoStatus DecryptSections(const FAES::FAESKey& Key, FIoStoreTocResourceStorage& Storage);
 };
 
 /**
@@ -341,8 +374,9 @@ struct FIoStoreTocResource
 
 	TArray<FIoStoreTocCompressedBlockEntry> CompressionBlocks;
 
-	/** One IV per Compression Block and +1 for Directory Index. Empty when EncryptionMode does not use an IV */
 	TArray<FIoStoreEncryptionIV> EncryptionIVs;
+
+	TArray<FIoStoreEncryptionIV> TocSectionIVs;
 
 	TArray<FName> CompressionMethods;
 
@@ -358,6 +392,11 @@ struct FIoStoreTocResource
 
 	TArray<FIoStoreTocSourceHashEntry> SourceHashes;
 
+	TArray<uint8> EncryptedChunkIds;
+	TArray<uint8> EncryptedDirectoryIndex;
+	TArray<uint8> EncryptedToolingSections;
+	bool bDecryptedSections = false;
+
 	const FIoStoreEncryptionIV& GetBlockIV(int32 BlockIndex) const
 	{
 		return EncryptionIVs[BlockIndex];
@@ -369,6 +408,8 @@ struct FIoStoreTocResource
 	}
 
 	[[nodiscard]] CORE_API FIoStoreTocChunkInfo GetTocChunkInfo(int32 TocEntryIndex) const;
+
+	[[nodiscard]] CORE_API FIoStatus DecryptSections(const FAES::FAESKey& Key);
 
 	[[nodiscard]] CORE_API static FIoStoreTocResource BuildResourceFromMappedView(const FIoStoreTocResourceView& View);
 	[[nodiscard]] CORE_API static FIoStatus Read(const TCHAR* TocFilePath, EIoStoreTocReadOptions ReadOptions, FIoStoreTocResource& OutTocResource);
@@ -413,8 +454,10 @@ struct FHashContainerChunksResult
 
 /**
  * Hash the encoded chunk(s) in a container, i.e. the chunk(s) as they are stored in the .ucas.
- * @param	UTocPath	Path to the container TOC (.utoc).
+ * @param	UTocPath		Path to the container TOC (.utoc).
+ * @param	DecryptionKeys	Keys by GUID, required when the container TOC has encrypted sections (chunk IDs).
  */
-[[nodiscard]] CORE_API TIoStatusOr<FHashContainerChunksResult> HashIoContainerChunks(const TCHAR* UTocPath);
+[[nodiscard]] CORE_API TIoStatusOr<FHashContainerChunksResult> HashIoContainerChunks(const TCHAR* UTocPath,
+	const TMap<FGuid, FAES::FAESKey>& DecryptionKeys = TMap<FGuid, FAES::FAESKey>());
 
 } // namespace UE::IoStore

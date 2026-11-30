@@ -763,7 +763,7 @@ uint64 FFileIoStoreReader::GetTocAllocatedSize() const
 	return DataContainer.GetAllocatedSize() + TocImperfectHashMapFallback.GetAllocatedSize() + PerfectHashMap.DeletedSlots.GetAllocatedSize();
 }
 
-FIoStatus FFileIoStoreReader::Initialize(const TCHAR* InTocFilePath, int32 InOrder, bool bFilesOnly)
+FIoStatus FFileIoStoreReader::Initialize(const TCHAR* InTocFilePath, int32 InOrder, bool bFilesOnly, const FGuid& InEncryptionKeyGuid, const FAES::FAESKey& InEncryptionKey)
 {
 	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(FName(InTocFilePath), FName("FileIoStoreReader"), FName(InTocFilePath));
 
@@ -785,6 +785,22 @@ FIoStatus FFileIoStoreReader::Initialize(const TCHAR* InTocFilePath, int32 InOrd
 	if (!Status.IsOk())
 	{
 		return Status;
+	}
+
+	if (EnumHasAnyFlags(TocResource.Header.ContainerFlags, EIoContainerFlags::Encrypted))
+	{
+		if (TocResource.Header.EncryptionKeyGuid != InEncryptionKeyGuid || !InEncryptionKey.IsValid())
+		{
+			return FIoStatus(EIoErrorCode::InvalidEncryptionKey, *FString::Printf(TEXT("Invalid encryption key '%s' (container '%s', encryption key '%s')"),
+				*InEncryptionKeyGuid.ToString(), InTocFilePath, *TocResource.Header.EncryptionKeyGuid.ToString()));
+		}
+
+		FIoStatus DecryptStatus = TocResource.DecryptSections(InEncryptionKey, TocStorage);
+
+		if (!DecryptStatus.IsOk())
+		{
+			return DecryptStatus;
+		}
 	}
 
 	ContainerFile.PartitionSize = TocResource.Header.PartitionSize;
@@ -1695,7 +1711,8 @@ TIoStatusOr<FIoContainerHeader> FFileIoStore::Mount(
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/FileIoStore"));
 	TUniquePtr<FFileIoStoreReader> Reader(new FFileIoStoreReader(*PlatformImpl, Stats));
 	const bool bFilesOnly = EnumHasAnyFlags(Options, UE::IoStore::ETocMountOptions::FilesOnly);
-	FIoStatus IoStatus = Reader->Initialize(InTocPath, Order, bFilesOnly);
+	FIoStatus IoStatus = Reader->Initialize(InTocPath, Order, bFilesOnly, EncryptionKeyGuid, EncryptionKey);
+
 	if (!IoStatus.IsOk())
 	{
 		return IoStatus;
@@ -2597,21 +2614,26 @@ void FFileIoStore::ReadBlocks(FFileIoStoreResolvedRequest& ResolvedRequest)
 		if (bCompressedBlockWasAdded)
 		{
 			CompressedBlock->EncryptionKey = ContainerFile->EncryptionKey;
-			if (ContainerFile->EncryptionMethod == EIoEncryptionMethod::AES_CTR)
+
+			if (EncryptionMethodNeedsStoredIVs(ContainerFile->EncryptionMethod))
 			{
-				CompressedBlock->Cipher.Method	= EIoEncryptionMethod::AES_CTR;
+				CompressedBlock->Cipher.Method	= ContainerFile->EncryptionMethod;
 				CompressedBlock->Cipher.IV		= &ContainerFile->EncryptionIVs[CompressedBlockIndex];
 			}
+
 			const FIoStoreTocCompressedBlockEntry& CompressionBlockEntry = ContainerFile->CompressionBlocks[CompressedBlockIndex];
+
 			CompressedBlock->UncompressedSize = CompressionBlockEntry.GetUncompressedSize();
 			CompressedBlock->CompressedSize = CompressionBlockEntry.GetCompressedSize();
 			CompressedBlock->CompressionMethod = ContainerFile->CompressionMethods[CompressionBlockEntry.GetCompressionMethodIndex()];
+
 			if (EnumHasAnyFlags(ContainerFile->ContainerFlags, EIoContainerFlags::Signed))
 			{
 				check(!ContainerFile->BlockSignatureTable.IsEmpty());
 				CompressedBlock->BlockSignatureTable = ContainerFile->BlockSignatureTable;
 				CompressedBlock->SignatureHash = &ContainerFile->BlockSignatureTable[CompressedBlockIndex];
 			}
+
 			CompressedBlock->RawSize = Align(CompressionBlockEntry.GetCompressedSize(), FAES::AESBlockSize); // The raw blocks size is always aligned to AES blocks size;
 
 			int32 PartitionIndex = int32(CompressionBlockEntry.GetOffset() / ContainerFile->PartitionSize);
