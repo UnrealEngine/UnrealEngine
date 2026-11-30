@@ -9,7 +9,7 @@
 // dependency to get visibility of these enum values without linking to the engine module
 // to facilitate that the generated TextureDefines header is only conditionally included
 // if we're compiling with the engine.
-#if WITH_ENGINE
+#if WITH_ENGINE || __has_include("TextureDefines.generated.h")
 #include "TextureDefines.generated.h"
 #endif // WITH_ENGINE
 

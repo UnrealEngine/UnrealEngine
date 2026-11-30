@@ -410,6 +410,8 @@ public class Engine : ModuleRules
 		if (Target.bBuildEditor)
 		{
 			PrivateDependencyModuleNames.Add("ClothingSystemEditorInterface");
+			PublicDependencyModuleNames.Add("RenderCooker");
+			PublicLinkDependencyModuleNames.Add("RenderCooker");
 			PrivateIncludePathModuleNames.Add("ClothingSystemEditorInterface");
 			PrivateDependencyModuleNames.Add("DesktopPlatform");
 		}

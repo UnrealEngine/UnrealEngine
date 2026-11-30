@@ -1,0 +1,31 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "VirtualTextureBuildSettings.generated.h"
+
+#define UE_API ENGINECORE_API
+
+/** Build settings used for virtual textures. */
+USTRUCT()
+struct FVirtualTextureBuildSettings
+{
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY()
+	int32 TileSize = 0;
+
+	UPROPERTY()
+	int32 TileBorderSize = 0;
+
+	/** Initialize with the default build settings. These are defined by the current project setup. */
+	UE_API void Init();
+
+	/** Helper to clamp tile size and align to next power of two. */
+	UE_API static int32 ClampAndAlignTileSize(int32 InTileSize);
+	/** Helper to clamp tile border size and align to next multiple of two. */
+	UE_API static int32 ClampAndAlignTileBorderSize(int32 InTileBorderSize);
+};
+
+#undef UE_API

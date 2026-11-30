@@ -10,18 +10,20 @@ public class RenderCooker : ModuleRules
 	public RenderCooker(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PublicDependencyModuleNames.AddRange([
-			"Cooker",
 			"Core",
 			"CoreUObject",
+			"EngineCore",
 		]);
 
 		PrivateDependencyModuleNames.AddRange([
 			"AssetRegistry",
+			"Cooker",
 			"CookOnTheFly",
 			"CookOnTheFlyNetServer",
 			"DerivedDataCache",
+			"DeveloperSettings",
 			"DeveloperToolSettings",
-			"EngineCore",
+			"ImageCore",
 			"IoStoreUtilities",
 			"Json",
 			"MainLoop",
@@ -32,13 +34,19 @@ public class RenderCooker : ModuleRules
 			"SandboxFile",
 			"ShaderCompiling",
 			"TargetPlatform",
+			"TextureBuildUtilities",
+			"TextureCompressor",
+			"TextureFormat",
 			"Zen",
 		]);
+
+		PrivateIncludePathModuleNames.Add("ImageWrapper");
+		DynamicallyLoadedModuleNames.Add("ImageWrapper");
 	}
 
-	// The tests cook in the process Tests/RenderCookerTestSetup.cpp starts, with the shader format it compiles for
+	// The tests cook in the process Tests/RenderCookerTestSetup.cpp starts, with the shader and texture formats it builds for
 	public override void PrepareModuleForImplicitTests(TestModuleRules TestModule)
 	{
-		TestModule.PrivateDependencyModuleNames.AddRange(["ApplicationCore", "ShaderFormatD3D", "ShaderPreprocessor", "WindowsTargetPlatform"]);
+		TestModule.PrivateDependencyModuleNames.AddRange(["ApplicationCore", "ShaderFormatD3D", "ShaderPreprocessor", "TextureFormatUncompressed", "WindowsTargetPlatform"]);
 	}
 }

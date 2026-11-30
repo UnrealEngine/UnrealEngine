@@ -17,7 +17,9 @@
 #include "RenderResource.h"
 #include "Serialization/BulkData.h"
 #include "Serialization/DerivedData.h"
+#include "Engine/Texture.h"
 #include "Engine/TextureDefines.h"
+#include "Texture2DMipMap.h"
 #include "Textures/TextureResource.h"
 #include "UnrealClient.h"
 #include "Templates/UniquePtr.h"
@@ -35,67 +37,10 @@ class FTexture2DArrayResource;
 class FVirtualTexture2DResource;
 struct IPooledRenderTarget;
 
-#if STATS
-/** The Stat_ FName corresponding to each TEXTUREGROUP */
-extern FName GTextureGroupStatFNames[TEXTUREGROUP_MAX];
-#endif
-
 enum class EVTProducerPriority : uint8;
 
 /** Maximum number of slices in texture source art. */
 #define MAX_TEXTURE_SOURCE_SLICES 6
-
-/**
- * A 2D texture mip-map.
- */
-struct FTexture2DMipMap
-{
-	/** Reference to the data for the mip if it can be streamed. */
-	UE::FDerivedData DerivedData;
-	/** Stores the data for the mip when it is loaded. */
-	FByteBulkData BulkData;
-
-	/** Width of the mip-map. */
-	uint16 SizeX = 0;
-	/** Height of the mip-map. */
-	uint16 SizeY = 0;
-	/** Depth of the mip-map. This also holds array size. It's thunked through to FStreamableTextureResource::SizeZ and is not used for cubemap arrays or cubemaps */
-	uint16 SizeZ = 0;
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FTexture2DMipMap() = default;
-	FTexture2DMipMap(uint32 InSizeX, uint32 InSizeY, uint32 InSizeZ = 0)
-		: SizeX((uint16)InSizeX), SizeY((uint16)InSizeY), SizeZ((uint16)InSizeZ)
-	{
-		if (InSizeX > 0xFFFF || InSizeY > 0xFFFF || InSizeZ > 0xFFFF)
-		{
-			LowLevelFatalError(TEXT("texture mip size doesn't fit in 16 bits! %ux%ux%u"), InSizeX, InSizeY, InSizeZ);
-		}
-	}
-	FTexture2DMipMap(FTexture2DMipMap&&) = default;
-	FTexture2DMipMap(const FTexture2DMipMap&) = default;
-	FTexture2DMipMap& operator=(FTexture2DMipMap&&) = default;
-	FTexture2DMipMap& operator=(const FTexture2DMipMap&) = default;
-	~FTexture2DMipMap() = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	/** Serialization. */
-	ENGINE_API void Serialize(FArchive& Ar, UObject* Owner, int32 MipIndex, bool bSerializeMipData);
-
-#if WITH_EDITORONLY_DATA
-	/** The file region type appropriate for the pixel format of this mip-map. */
-	EFileRegionType FileRegionType = EFileRegionType::None;
-
-	UE_DEPRECATED(5.1, "Use DerivedData.HasData().")
-	bool bPagedToDerivedData = false;
-
-	/** Whether this mip-map is stored in the derived data cache. */
-	inline bool IsPagedToDerivedData() const { return DerivedData.HasData(); }
-
-	/** Place mip-map data in the derived data cache associated with the provided key. */
-	int64 StoreInDerivedDataCache(FStringView Key, FStringView Name, bool bReplaceExisting);
-#endif // #if WITH_EDITORONLY_DATA
-};
 
 class FVirtualTexture2DResource : public FTextureResource
 {
@@ -572,21 +517,3 @@ private:
 	ECubeFace CurrentTargetFace;
 };
 
-/**
- * Do not call these (GetDefaultTextureFormatName) directly, use GetPlatformTextureFormatNamesWithPrefix instead
- * this should only be called by TargetPlatform::GetTextureFormats()
- */
-
-/** Gets the name of a format for the given LayerIndex */
-ENGINE_API FName GetDefaultTextureFormatName( const class ITargetPlatform* TargetPlatform, const class UTexture* Texture, int32 LayerIndex, bool bSupportCompressedVolumeTexture, int32 Unused_BlockSize, bool bSupportFilteredFloat32Textures);
-ENGINE_API FName GetDefaultTextureFormatName( const class ITargetPlatformSettings* TargetPlatformSettings, const class ITargetPlatformControls* TargetPlatformControls, const class UTexture* Texture, int32 LayerIndex, bool bSupportCompressedVolumeTexture, int32 Unused_BlockSize, bool bSupportFilteredFloat32Textures);
-
-/** Gets an array of format names for each layer in the texture */
-ENGINE_API void GetDefaultTextureFormatNamePerLayer(TArray<FName>& OutFormatNames, const class ITargetPlatform* TargetPlatform, const class UTexture* Texture, bool bSupportCompressedVolumeTexture, int32 Unused_BlockSize, bool bSupportFilteredFloat32Textures);
-ENGINE_API void GetDefaultTextureFormatNamePerLayer(TArray<FName>& OutFormatNames, const class ITargetPlatformSettings* TargetPlatformSettings, const class ITargetPlatformControls* TargetPlatformControls, const class UTexture* Texture, bool bSupportCompressedVolumeTexture, int32 Unused_BlockSize, bool bSupportFilteredFloat32Textures);
-
-UE_DEPRECATED(5.9, "GetAllDefaultTextureFormats is deprecated.")
-ENGINE_API void GetAllDefaultTextureFormats( const class ITargetPlatform* TargetPlatform, TArray<FName>& OutFormats);
-
-UE_DEPRECATED(5.9, "GetAllDefaultTextureFormats is deprecated.")
-ENGINE_API void GetAllDefaultTextureFormats( const class ITargetPlatformSettings* TargetPlatformSettings, TArray<FName>& OutFormats);

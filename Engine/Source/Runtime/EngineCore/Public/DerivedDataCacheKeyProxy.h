@@ -1,0 +1,37 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreTypes.h"
+#include "IO/IoHash.h"
+#include "Templates/TypeCompatibleBytes.h"
+
+#define UE_API ENGINECORE_API
+
+namespace UE::DerivedData
+{
+
+struct FCacheKey;
+
+namespace Private
+{
+	struct FCacheKeyDummy
+	{
+		const ANSICHAR* BucketNamePtrDummy = nullptr;
+		FIoHash HashDummy;
+	};
+} // Private
+
+struct FCacheKeyProxy : private TAlignedBytes<sizeof(UE::DerivedData::Private::FCacheKeyDummy), alignof(UE::DerivedData::Private::FCacheKeyDummy)>
+{
+	/** Constructs a proxy holding an empty cache key (null bucket, zero hash). */
+	UE_API FCacheKeyProxy();
+	UE_API FCacheKeyProxy(const FCacheKey& InKey);
+	UE_API ~FCacheKeyProxy();
+	FCacheKey* AsCacheKey() { return (FCacheKey*)this;  }
+	const FCacheKey* AsCacheKey() const { return (const FCacheKey*)this; }
+};
+
+} // UE::DerivedData
+
+#undef UE_API

@@ -21,7 +21,6 @@
 #include "VT/VirtualTexture.h"
 #include "VT/VirtualTextureLevelRedirector.h"
 #include "VT/UploadingVirtualTexture.h"
-#include "TextureDerivedDataTask.h"
 
 #if WITH_EDITORONLY_DATA
 #include "RenderCooker/TextureBuildData.h"

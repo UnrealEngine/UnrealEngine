@@ -8,7 +8,7 @@
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "Misc/MemoryReadStream.h"
 #include "Templates/UniquePtr.h"
-#include "VirtualTextureBuiltData.h"
+#include "VT/VirtualTextureBuiltData.h"
 #include "VirtualTexturing.h"
 
 #include <atomic>

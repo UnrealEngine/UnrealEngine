@@ -12,7 +12,7 @@
 #include "DerivedDataRequestOwner.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
-#include "VirtualTextureBuiltData.h"
+#include "VT/VirtualTextureBuiltData.h"
 #include "Misc/ConfigCacheIni.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogVTDiskCache, Log, All);

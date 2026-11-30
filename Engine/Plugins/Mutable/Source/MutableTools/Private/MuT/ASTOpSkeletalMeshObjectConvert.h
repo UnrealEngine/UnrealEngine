@@ -7,6 +7,7 @@
 #include "MuR/PassthroughObject.h"
 #include "MuR/Ptr.h"
 #include "MuT/AST.h"
+#include "PerQualityLevelProperties.h"
 
 
 namespace UE::Mutable::Private

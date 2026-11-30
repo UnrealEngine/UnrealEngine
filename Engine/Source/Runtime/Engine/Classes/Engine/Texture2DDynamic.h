@@ -6,6 +6,7 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "Engine/Texture.h"
+#include "RHIDefinitions.h"
 #include "Texture2DDynamic.generated.h"
 
 class FTextureResource;

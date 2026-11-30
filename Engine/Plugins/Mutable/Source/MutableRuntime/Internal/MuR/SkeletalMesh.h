@@ -16,6 +16,7 @@
 #include "UObject/NameTypes.h"
 
 #include "Math/BoxSphereBounds.h"
+#include "PerQualityLevelProperties.h"
 
 class UPhysicsAsset;
 class USkeletalMesh;

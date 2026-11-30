@@ -14,6 +14,7 @@
 #include "Engine/Texture2D.h"
 #include "Engine/VolumeTexture.h"
 #include "Engine/Texture2DArray.h"
+#include "Engine/TextureLODSettings.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
@@ -3532,7 +3533,6 @@ bool FRenderAssetStreamingManager::HandleInvestigateRenderAssetCommand(const TCH
 					if (!bAllowAllMips)
 					{
 						// UI specific Bias : see UTextureLODSettings::CalculateLODBias(), included in CachedCombinedLODBias.
-						extern int32 GUITextureLODBias;
 												if (StreamingRenderAsset.LODGroup == TEXTUREGROUP_UI && GUITextureLODBias)
 						{
 							BiasDesc += FString::Printf(TEXT(" [UI:%d]"), GUITextureLODBias);

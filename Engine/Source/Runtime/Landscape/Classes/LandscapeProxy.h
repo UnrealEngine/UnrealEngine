@@ -11,6 +11,7 @@
 #include "Async/AsyncWork.h"
 #include "Engine/Texture.h"
 #include "UObject/PerPlatformProperties.h"
+#include "PerQualityLevelProperties.h"
 #include "LandscapeNaniteComponent.h"
 #include "LandscapeWeightmapUsage.h"
 #include "LandscapeHeightfieldCollisionComponent.h"

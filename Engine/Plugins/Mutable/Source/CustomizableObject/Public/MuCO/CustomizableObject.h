@@ -7,6 +7,7 @@
 #include "MuCO/CustomizableObjectParameterTypeDefinitions.h"
 #include "MuCO/CustomizableObjectUIData.h"
 #include "MuCO/CustomizableObject_Deprecated.h"
+#include "PerQualityLevelProperties.h"
 #include "Templates/TypeCompatibleBytes.h"
 
 

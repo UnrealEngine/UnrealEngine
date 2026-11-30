@@ -28,6 +28,7 @@ public class TextureEditor : ModuleRules
 				"InputCore",
 				"Engine",
 				"Projects",
+				"RenderCooker",
 				"RenderCore",
 				"RHI",
 				"Slate",

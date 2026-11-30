@@ -147,8 +147,8 @@ namespace UE::PostProcessRenderInputs::Private
 		{
 			// Platform configuration isn't resolved here, so TMGS_FromTextureGroup doesn't warn.
 			if (ContributingCubemap.AmbientCubemap &&
-				ContributingCubemap.AmbientCubemap->GetPartial<FTextureBuildData>().MipGenSettings != TMGS_FromTextureGroup &&
-				ContributingCubemap.AmbientCubemap->GetPartial<FTextureBuildData>().MipGenSettings != TMGS_Angular)
+				ContributingCubemap.AmbientCubemap->GetMipGenSettings() != TMGS_FromTextureGroup &&
+				ContributingCubemap.AmbientCubemap->GetMipGenSettings() != TMGS_Angular)
 			{
 				return true;
 			}

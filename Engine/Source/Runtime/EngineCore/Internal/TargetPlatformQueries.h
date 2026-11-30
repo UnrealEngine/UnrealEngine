@@ -1,0 +1,28 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Containers/Array.h"
+#include "UObject/NameTypes.h"
+
+#define UE_API ENGINECORE_API
+
+class ITargetPlatformControls;
+class ITargetPlatformSettings;
+class UTexture;
+class UTextureLODSettings;
+
+// The target platform only answers these WITH_ENGINE; programs get defaults until it answers them everywhere.
+namespace UE::TargetPlatformQueries
+{
+
+UE_API const UTextureLODSettings& GetLODSettings(const ITargetPlatformSettings& Settings);
+UE_API void GetTextureFormats(const ITargetPlatformControls& Controls, const UTexture* Texture, TArray<TArray<FName>>& OutFormats);
+UE_API bool SupportsLQCompressionTextureFormat(const ITargetPlatformControls& Controls);
+UE_API void GetTextureSizeLimits(const ITargetPlatformControls& Controls, uint64& OutMaxSurfaceBytes, uint64& OutMaxPackageBytes);
+UE_API FName FinalizeVirtualTextureLayerFormat(const ITargetPlatformControls& Controls, FName Format);
+UE_API bool AllowAudioVisualData(const ITargetPlatformControls& Controls);
+
+} // UE::TargetPlatformQueries
+
+#undef UE_API

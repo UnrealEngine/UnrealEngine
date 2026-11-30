@@ -15,6 +15,7 @@
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "UObject/CoreRedirects.h"
 #include "UObject/NameTypes.h"
 #include "UObject/TopLevelAssetPath.h"
 
@@ -166,8 +167,17 @@ FString FSelectorFileArtifact::GetArtifactName() const
 void FSelectorFileArtifact::GatherClassesAndSubClasses(const TArray<FTopLevelAssetPath>& InputClasses, TSet<FTopLevelAssetPath>& OutClasses) const
 {
 	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+	// Selector files may name a class by a path it has since been redirected from; the registry only knows the current one.
+	TArray<FTopLevelAssetPath> CurrentClasses;
+	CurrentClasses.Reserve(InputClasses.Num());
+	for (const FTopLevelAssetPath& InputClass : InputClasses)
+	{
+		const FCoreRedirectObjectName Current = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Class, FCoreRedirectObjectName(InputClass));
+		CurrentClasses.Emplace(Current.PackageName, Current.ObjectName);
+	}
+	OutClasses.Append(CurrentClasses);
 	TSet<FTopLevelAssetPath> Derived;
-	AssetRegistry.GetDerivedClassNames(InputClasses, /*ExcludedClassNames*/ TSet<FTopLevelAssetPath>(), Derived);
+	AssetRegistry.GetDerivedClassNames(CurrentClasses, /*ExcludedClassNames*/ TSet<FTopLevelAssetPath>(), Derived);
 	OutClasses.Append(Derived);
 }
 

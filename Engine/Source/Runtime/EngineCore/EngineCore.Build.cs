@@ -13,11 +13,23 @@ public class EngineCore : ModuleRules
 			"RHI",
 			"RenderCore",
 			"RenderScene",
+			"ImageCore",
 		]);
 
 		PrivateDependencyModuleNames.AddRange([
-			"ImageCore",
+			"Json",
 			"TraceLog",
 		]);
+
+		PrivateIncludePathModuleNames.AddRange([
+			"ImageWrapper",
+			"TargetPlatform",
+			"TextureFormat",
+		]);
+
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.Add("DerivedDataCache");
+		}
 	}
 }

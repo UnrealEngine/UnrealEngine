@@ -21,7 +21,16 @@
 #include "UObject/Package.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialRenderProxy.h"
-#include "TextureDerivedDataTask.h"
+#include "DeviceProfiles/DeviceProfile.h"
+#include "DeviceProfiles/DeviceProfileManager.h"
+#include "Engine/Texture2DArray.h"
+#include "Engine/TextureStreamingTypes.h"
+#include "Engine/VolumeTexture.h"
+#include "Interfaces/ITargetPlatform.h"
+#include "RenderCooker/TextureBuildTask.h"
+#include "RenderCooker/TextureCookHost.h"
+#include "VT/VirtualTextureChunkDDCCache.h"
+#include "VT/VirtualTextureChunkDDCStreaming.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "Components/PrimitiveComponent.h"
 #include "TextureResource.h"
@@ -966,5 +975,53 @@ void FTextureCompilingManager::ProcessDeferredRequests()
 
 
 #undef LOCTEXT_NAMESPACE
+
+static struct FEngineTextureCookHost final : UE::Cook::ITextureCookHost
+{
+	FEngineTextureCookHost()
+	{
+		UE::Cook::SetTextureCookHost(*this);
+	}
+
+	virtual FQueuedThreadPool* GetThreadPool() override
+	{
+		return FTextureCompilingManager::Get().GetThreadPool();
+	}
+
+	virtual EQueuedWorkPriority GetBasePriority(UTexture& Texture) override
+	{
+		return FTextureCompilingManager::Get().GetBasePriority(&Texture);
+	}
+
+	virtual bool IsAsyncCompilationCancelable() override
+	{
+		return FTextureCompilingManager::Get().IsAsyncCompilationCancelable();
+	}
+
+	virtual const UTextureLODSettings& GetLODSettings(const ITargetPlatform& TargetPlatform) override
+	{
+		return *UDeviceProfileManager::Get().FindProfile(TargetPlatform.CookingDeviceProfileName())->GetTextureLODSettings();
+	}
+
+	virtual bool SupportsStreaming(ETextureClass TextureClass) override
+	{
+		return TextureClass == ETextureClass::TwoD
+			|| (TextureClass == ETextureClass::Array && GSupportsTexture2DArrayStreaming)
+			|| (TextureClass == ETextureClass::Volume && GSupportsVolumeTextureStreaming);
+	}
+
+	virtual bool IsStreamable(const UTexture& Texture, const ITargetPlatform& TargetPlatform) override
+	{
+		return GetTextureIsStreamableOnPlatform(Texture, TargetPlatform);
+	}
+
+	virtual void PrewarmVirtualTextureChunk(FVirtualTextureDataChunk& Chunk) override
+	{
+		if (!FVirtualTextureChunkDDCStreamer::IsEnabled())
+		{
+			GetVirtualTextureChunkDDCCache()->MakeChunkAvailable_Concurrent(&Chunk);
+		}
+	}
+} GEngineTextureCookHost;
 
 #endif // #if WITH_EDITOR

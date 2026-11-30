@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "Engine/Texture2D.h"
+#include "RHIDefinitions.h"
 #include "Texture2DArray.generated.h"
 
 extern bool GSupportsTexture2DArrayStreaming;

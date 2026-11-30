@@ -11,6 +11,7 @@
 
 #include "HAL/PlatformFileManager.h"
 #include "Internationalization/PackageLocalizationManager.h"
+#include "Serialization/BulkDataRegistry.h"
 #include "UObject/PackageResourceManager.h"
 #include "UObject/UObjectBase.h"
 #include "VerseVM/VVMVerse.h"
@@ -38,6 +39,9 @@ static void InitCoreUObjectStep(FContext&)
 	::Verse::StartupRuntime();
 	// Needed to load any (non-script) packages.
 	IPackageResourceManager::Initialize();
+#if WITH_EDITOR
+	IBulkDataRegistry::Initialize();
+#endif
 }
 
 static void CloseUObjectRegistrationStep(FContext&)
@@ -51,6 +55,9 @@ static void CloseUObjectRegistrationStep(FContext&)
 static void ExitCoreUObjectStep(FContext&)
 {
 	::Verse::ShutdownRuntime();
+#if WITH_EDITOR
+	IBulkDataRegistry::Shutdown();
+#endif
 	IPackageResourceManager::Shutdown();
 }
 

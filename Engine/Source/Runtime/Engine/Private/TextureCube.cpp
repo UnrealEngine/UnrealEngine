@@ -729,5 +729,27 @@ uint32 UTextureCube::GetMaximumDimension() const
 }
 #endif // #if WITH_EDITOR
 
+void UTextureCube::GetMipData(int32 FirstMipToLoad, void** OutMipData)
+{
+	check( GetPlatformData() != nullptr );
+
+	if (GetPlatformData()->TryLoadMips(FirstMipToLoad, OutMipData, GetPathName()) == false)
+	{
+		// Unable to load mips from the cache. Rebuild the texture and try again.
+		UE_LOGF(LogTexture,Warning,"UTextureCube::GetMipData failed for %ls (%ls)",
+			*GetPathName(), GPixelFormats[GetPixelFormat()].Name);
+#if WITH_EDITOR
+		if (!GetOutermost()->bIsCookedForEditor)
+		{
+			ForceRebuildPlatformData();
+			if (GetPlatformData()->TryLoadMips(FirstMipToLoad, OutMipData, GetPathName()) == false)
+			{
+				UE_LOGF(LogTexture, Error, "TryLoadMips still failed after ForceRebuildPlatformData %ls.", *GetPathName());
+			}
+		}
+#endif // #if WITH_EDITOR
+	}
+}
+
 #undef LOCTEXT_NAMESPACE
 
