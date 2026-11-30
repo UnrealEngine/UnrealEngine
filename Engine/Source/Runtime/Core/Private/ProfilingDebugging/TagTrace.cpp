@@ -40,6 +40,9 @@ UE_TRACE_EVENT_END()
 // Per thread active tag, i.e. the top level FMemScope
 thread_local int32 GActiveTag;
 
+class FTagTrace;
+static FTagTrace* GTagTrace = nullptr;
+
 ////////////////////////////////////////////////////////////////////////////////
 FMemScope::FMemScope()
 {
@@ -47,7 +50,7 @@ FMemScope::FMemScope()
 
 FMemScope::FMemScope(int32 InTag, bool bShouldActivate /*= true*/)
 {
-	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(MemAllocChannel) & bShouldActivate)
+	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(MemAllocChannel) & bShouldActivate && GTagTrace)
 	{
 		ActivateScope(InTag);
 	}
@@ -56,7 +59,7 @@ FMemScope::FMemScope(int32 InTag, bool bShouldActivate /*= true*/)
 ////////////////////////////////////////////////////////////////////////////////
 FMemScope::FMemScope(ELLMTag InTag, bool bShouldActivate /*= true*/)
 {
-	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(MemAllocChannel) & bShouldActivate)
+	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(MemAllocChannel) & bShouldActivate && GTagTrace)
 	{
 		ActivateScope(static_cast<int32>(InTag));
 	}
@@ -70,7 +73,7 @@ FMemScope::FMemScope(const FName& InName, bool bShouldActivate /*= true*/)
 
 void FMemScope::SetTagAndActivate(const FName& InName, bool bShouldActivate /*= true*/)
 {
-	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(MemAllocChannel) & bShouldActivate)
+	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(MemAllocChannel) & bShouldActivate && GTagTrace)
 	{
 		ActivateScope(MemoryTrace_AnnounceFNameTag(InName));
 	}
@@ -80,7 +83,7 @@ void FMemScope::SetTagAndActivate(const FName& InName, bool bShouldActivate /*= 
 FMemScope::FMemScope(const UE::LLMPrivate::FTagData* TagData, bool bShouldActivate /*= true*/)
 {
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
-	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(MemAllocChannel) & bShouldActivate && TagData)
+	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(MemAllocChannel) & bShouldActivate && TagData && GTagTrace)
 	{
 		ActivateScope(MemoryTrace_AnnounceFNameTag(TagData->GetName()));
 	}
@@ -196,7 +199,6 @@ private:
 };
 
 FMalloc* FTagTrace::Malloc = nullptr;
-static FTagTrace* GTagTrace = nullptr;
 
 ////////////////////////////////////////////////////////////////////////////////
 FTagTrace::FTagTrace(FMalloc* InMalloc)
