@@ -232,7 +232,7 @@ void FNiagaraEditApiSystemsSpec::Define()
 		TestEqual(TEXT("Explicit source version retained"), Explicit.GetEmitterData()->GetParent().Version, Other);
 		TestEqual(TEXT("Parent asset retained"), Explicit.GetEmitterData()->GetParent().Emitter.Get(), Source.Get());
 		TestNotEqual(TEXT("Independent instances"), Default.GetInstance().Emitter.Get(), Explicit.GetInstance().Emitter.Get());
-		Api->RemoveEmitter(System.Get(), Explicit.GetId(), false);
+		Api->RemoveEmitter(System.Get(), Explicit, false);
 		const FNiagaraEmitterHandle Sibling = Api->GetEmitterHandle(System.Get(), Default.GetId());
 		if (const FVersionedNiagaraEmitterData* SiblingData = Sibling.GetEmitterData())
 		{
@@ -291,7 +291,7 @@ void FNiagaraEditApiSystemsSpec::Define()
 			const TRange<FFrameNumber> PlaybackRange = MovieScene->GetPlaybackRange();
 			TestTrue(TEXT("Live timeline includes new range end"), MovieScene->GetTickResolution().AsSeconds(PlaybackRange.GetUpperBoundValue()) >= RangeEnd);
 		}
-		Api->RemoveEmitter(System.Get(), Second.GetId(), false);
+		Api->RemoveEmitter(System.Get(), Second, false);
 		System->WaitForCompilationComplete();
 		TestEqual(TEXT("Compiled data excludes the removed emitter"), System->GetEmitterCompiledData().Num(), 2);
 		System->KillAllActiveCompilations();
@@ -335,7 +335,7 @@ void FNiagaraEditApiSystemsSpec::Define()
 			TestNull(TEXT("Empty emitter has no parent asset"), Data->GetParent().Emitter.Get());
 			TestTrue(TEXT("Empty emitter has no default renderers"), Data->GetRenderers().IsEmpty());
 		}
-		Api->RemoveEmitter(System.Get(), First.GetId(), false);
+		Api->RemoveEmitter(System.Get(), First, false);
 		TestFalse(TEXT("Removed handle view released"), View->GetEmitterHandleViewModelById(First.GetId()).IsValid());
 		TestTrue(TEXT("Surviving view resolves after array relocation"), View->GetEmitterHandleViewModelById(Second.GetId()).IsValid());
 		const UEdGraph* Overview = CastChecked<UNiagaraSystemEditorData>(System->GetEditorData())->GetSystemOverviewGraph();
@@ -345,8 +345,8 @@ void FNiagaraEditApiSystemsSpec::Define()
 		TestFalse(TEXT("Removed overview node"), Nodes.ContainsByPredicate([&](const UNiagaraOverviewNode* Node) { return Node->GetEmitterHandleGuid() == First.GetId(); }));
 		System->GetOutermost()->SetDirtyFlag(false);
 		const int32 Before = GEditor->Trans->GetQueueLength();
-		Api->SetEmitterEnabled(System.Get(), Second.GetId(), Second.GetIsEnabled());
-		Api->RenameEmitter(System.Get(), Second.GetId(), Second.GetName().ToString());
+		Api->SetEmitterEnabled(System.Get(), Second, Second.GetIsEnabled());
+		Api->RenameEmitter(System.Get(), Second, Second.GetName().ToString());
 		TestEqual(TEXT("No-op edits preserve undo history"), GEditor->Trans->GetQueueLength(), Before);
 		TestFalse(TEXT("No-op edits leave the package clean"), System->GetOutermost()->IsDirty());
 		const TSharedPtr<FNiagaraEmitterHandleViewModel> Survivor = View->GetEmitterHandleViewModelById(Second.GetId());

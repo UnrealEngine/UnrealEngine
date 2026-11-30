@@ -49,22 +49,22 @@ public:
 
 	/**
 	 * Renames the instance and updates its references. Invalid or occupied names raise before the system is edited.
-	 * @param EmitterId The emitter handle's GUID within System.
+	 * @param EmitterHandle Identifies the emitter within System; a handle read before an earlier rename or enable still identifies it.
 	 */
 	UFUNCTION(meta = (PythonCallable))
-	void RenameEmitter(UNiagaraSystem* System, FGuid EmitterId, const FString& Name, bool bShouldTransact = true);
+	void RenameEmitter(UNiagaraSystem* System, const FNiagaraEmitterHandle& EmitterHandle, const FString& Name, bool bShouldTransact = true);
 
 	/**
 	 * Changes the authored enabled flag. Repeating the current value leaves the system unchanged.
-	 * @param EmitterId The emitter handle's GUID within System.
+	 * @param EmitterHandle Identifies the emitter within System; a handle read before an earlier rename or enable still identifies it.
 	 */
 	UFUNCTION(meta = (PythonCallable))
-	void SetEmitterEnabled(UNiagaraSystem* System, FGuid EmitterId, bool bEnabled, bool bShouldTransact = true);
+	void SetEmitterEnabled(UNiagaraSystem* System, const FNiagaraEmitterHandle& EmitterHandle, bool bEnabled, bool bShouldTransact = true);
 
 	/**
 	 * Removes the instance from this system. Its source emitter asset remains available.
-	 * @param EmitterId The emitter handle's GUID within System.
+	 * @param EmitterHandle Identifies the emitter within System; a handle read before an earlier rename or enable still identifies it.
 	 */
 	UFUNCTION(meta = (PythonCallable))
-	void RemoveEmitter(UNiagaraSystem* System, FGuid EmitterId, bool bShouldTransact = true);
+	void RemoveEmitter(UNiagaraSystem* System, const FNiagaraEmitterHandle& EmitterHandle, bool bShouldTransact = true);
 };

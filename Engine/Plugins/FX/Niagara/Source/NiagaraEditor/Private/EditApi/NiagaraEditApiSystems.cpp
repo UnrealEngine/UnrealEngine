@@ -120,9 +120,9 @@ FNiagaraEmitterHandle UNiagaraEditApiSystems::AddEmptyEmitter(UNiagaraSystem* Sy
 	return NiagaraEditApiSystemsPrivate::AddInstance(*System, *Empty, Empty->GetExposedVersion().VersionGuid, bShouldTransact);
 }
 
-void UNiagaraEditApiSystems::RenameEmitter(UNiagaraSystem* System, FGuid EmitterId, const FString& Name, bool bShouldTransact)
+void UNiagaraEditApiSystems::RenameEmitter(UNiagaraSystem* System, const FNiagaraEmitterHandle& EmitterHandle, const FString& Name, bool bShouldTransact)
 {
-	const FNiagaraEmitterHandle* Stored = NiagaraEditApiSystemsPrivate::ResolveHandle(System, EmitterId);
+	const FNiagaraEmitterHandle* Stored = NiagaraEditApiSystemsPrivate::ResolveHandle(System, EmitterHandle.GetId());
 	if (!Stored)
 	{
 		return;
@@ -153,25 +153,25 @@ void UNiagaraEditApiSystems::RenameEmitter(UNiagaraSystem* System, FGuid Emitter
 			return UE::Niagara::EditApi::RaiseError<void>(FString::Printf(TEXT("Emitter name '%s' is already in use in '%s'."), *Name, *System->GetPathName()));
 		}
 	}
-	if (UE::Niagara::AssetOperations::RenameEmitter(*System, EmitterId, RequestedName, bShouldTransact))
+	if (UE::Niagara::AssetOperations::RenameEmitter(*System, Stored->GetId(), RequestedName, bShouldTransact))
 	{
 		// TODO(UE-418201): Remove the compile request from this edit.
 		System->RequestCompile(false);
 	}
 }
 
-void UNiagaraEditApiSystems::SetEmitterEnabled(UNiagaraSystem* System, FGuid EmitterId, bool bEnabled, bool bShouldTransact)
+void UNiagaraEditApiSystems::SetEmitterEnabled(UNiagaraSystem* System, const FNiagaraEmitterHandle& EmitterHandle, bool bEnabled, bool bShouldTransact)
 {
-	if (const FNiagaraEmitterHandle* Stored = NiagaraEditApiSystemsPrivate::ResolveHandle(System, EmitterId))
+	if (const FNiagaraEmitterHandle* Stored = NiagaraEditApiSystemsPrivate::ResolveHandle(System, EmitterHandle.GetId()))
 	{
 		// TODO(UE-418201): Remove the compile request from this edit.
 		UE::Niagara::AssetOperations::SetEmitterEnabled(*System, Stored->GetId(), bEnabled, /*bRequestRecompile=*/true, bShouldTransact);
 	}
 }
 
-void UNiagaraEditApiSystems::RemoveEmitter(UNiagaraSystem* System, FGuid EmitterId, bool bShouldTransact)
+void UNiagaraEditApiSystems::RemoveEmitter(UNiagaraSystem* System, const FNiagaraEmitterHandle& EmitterHandle, bool bShouldTransact)
 {
-	const FNiagaraEmitterHandle* Stored = NiagaraEditApiSystemsPrivate::ResolveHandle(System, EmitterId);
+	const FNiagaraEmitterHandle* Stored = NiagaraEditApiSystemsPrivate::ResolveHandle(System, EmitterHandle.GetId());
 	if (Stored && NiagaraEditApiSystemsPrivate::CanChangeMembership(System))
 	{
 		const TSet<FGuid> Ids = {Stored->GetId()};
