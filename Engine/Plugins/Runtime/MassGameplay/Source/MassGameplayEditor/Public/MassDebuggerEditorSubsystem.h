@@ -168,6 +168,43 @@ struct FMassArchetypeInfo
 	TArray<TObjectPtr<UScriptStruct>> SparseElements;
 };
 
+/** A requirement of a Mass Debugger query: a fragment or tag type, and how the query needs it, as the Query Editor sets them. */
+USTRUCT(meta = (PythonType))
+struct FMassDebuggerQueryRequirement
+{
+	GENERATED_BODY()
+
+	/** A fragment struct (sparse ones included) in a query's Fragments; a tag struct in its Tags. */
+	UPROPERTY(meta = (PythonReadWrite))
+	TObjectPtr<UScriptStruct> StructType = nullptr;
+
+	/** "ReadOnly", "ReadWrite" or "None"; tags have no access. */
+	UPROPERTY(meta = (PythonReadWrite))
+	FName Access = "ReadOnly";
+
+	/** "All", "Any", "None" or "Optional". */
+	UPROPERTY(meta = (PythonReadWrite))
+	FName Presence = "All";
+};
+
+/** A query of the Mass Debugger's Query Editor. */
+USTRUCT(meta = (PythonType))
+struct FMassDebuggerQuery
+{
+	GENERATED_BODY()
+
+	/** The name the Query Editor lists the query by; saving drops spaces around it and replaces the saved query of the same name, ignoring case. */
+	UPROPERTY(meta = (PythonReadWrite))
+	FString Name;
+
+	/** A type listed more than once counts once, by its first requirement, as in the Query Editor. */
+	UPROPERTY(meta = (PythonReadWrite))
+	TArray<FMassDebuggerQueryRequirement> Fragments;
+
+	UPROPERTY(meta = (PythonReadWrite))
+	TArray<FMassDebuggerQueryRequirement> Tags;
+};
+
 /**
  * Editor scripting for the Mass runtime state the Mass Debugger shows: the processor order of each processing phase,
  * archetypes, entities and fragment values, read from a world, e.g. the PIE world. Python only.
@@ -242,6 +279,52 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Mass|Debugger")
 	UE_API FMassEntityHandle GetSelectedEntity(UWorld* World) const;
+
+	/**
+	 * Opens the Mass Debugger window and points it at the world's Mass simulation, as picking the world in its environment list does.
+	 * Needs the editor's user interface, so not in a commandlet.
+	 * @param World A game, editor or PIE world with Mass entities, the worlds the window lists.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Mass|Debugger")
+	UE_API void OpenDebuggerWindow(UWorld* World) const;
+
+	/** @return The world the open Mass Debugger window shows; None when the window is closed or shows no live world's Mass simulation. */
+	UFUNCTION(meta = (PythonCallable), Category = "Mass|Debugger")
+	UE_API UWorld* GetDebuggerWindowWorld() const;
+
+	/**
+	 * The queries the Mass Debugger's Query Editor saved, in Saved/MassDebugger/Queries.json. Requirements whose struct no longer exists
+	 * are left out, as the Query Editor leaves them out.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Mass|Debugger")
+	UE_API TArray<FMassDebuggerQuery> GetSavedQueries() const;
+
+	/** @param Name A name GetSavedQueries lists, matched ignoring case. */
+	UFUNCTION(meta = (PythonCallable), Category = "Mass|Debugger")
+	UE_API FMassDebuggerQuery GetSavedQuery(const FString& Name) const;
+
+	/**
+	 * Saves a query as the Query Editor's Save does: replaces the saved query of that name, or adds it. An open Mass Debugger window
+	 * lists it at once, replacing a listed query of that name.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Mass|Debugger")
+	UE_API void SaveQuery(const FMassDebuggerQuery& Query) const;
+
+	/**
+	 * Removes a saved query from the file and from an open Mass Debugger window.
+	 * @param Name A name GetSavedQueries lists, matched ignoring case.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Mass|Debugger")
+	UE_API void RemoveSavedQuery(const FString& Name) const;
+
+	/**
+	 * The entities a query matches: the entities of every archetype that meets the query's requirements, as the Query Editor's View
+	 * Entities lists them, less those that fail its sparse element requirements, which entities carry individually.
+	 * @param World A world with Mass entities.
+	 * @param Query A query, e.g. one GetSavedQuery returns; its name is not used.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Mass|Debugger")
+	UE_API TArray<FMassEntityHandle> GetQueryEntities(UWorld* World, const FMassDebuggerQuery& Query) const;
 
 	/**
 	 * @param World A world with Mass entities.

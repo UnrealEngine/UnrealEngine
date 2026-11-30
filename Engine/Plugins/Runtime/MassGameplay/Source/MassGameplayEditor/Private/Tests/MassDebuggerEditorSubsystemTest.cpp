@@ -83,13 +83,18 @@ void UMassDebuggerEditorTestLastProcessor::ConfigureQueries(const TSharedRef<FMa
 
 #include "Editor.h"
 #include "Engine/World.h"
+#include "Framework/Docking/TabManager.h"
+#include "HAL/FileManager.h"
 #include "Mass/Debugger.h"
 #include "Mass/EntityManager.h"
 #include "Mass/ProcessingTypes.h"
 #include "Mass/Processor.h"
 #include "MassDebuggerEditorSubsystem.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "Tests/AutomationCommon.h"
+#include "Widgets/Docking/SDockTab.h"
 
 #if WITH_MASSENTITY_DEBUG
 
@@ -105,7 +110,8 @@ bool FMassDebuggerEditorSubsystemTest::RunTest(const FString& Parameters)
 	}
 	for (const TCHAR* FunctionName : { TEXT("GetProcessingPhaseNames"), TEXT("GetPhaseProcessorOrder"), TEXT("GetArchetypes"),
 		TEXT("GetArchetypeEntities"), TEXT("GetEntityArchetype"), TEXT("GetEntityFragmentText"), TEXT("GetProcessorQueries"),
-		TEXT("GetProcessorSkipReasons"), TEXT("SelectEntity"), TEXT("ClearSelectedEntity"), TEXT("GetSelectedEntity") })
+		TEXT("GetProcessorSkipReasons"), TEXT("SelectEntity"), TEXT("ClearSelectedEntity"), TEXT("GetSelectedEntity"), TEXT("OpenDebuggerWindow"),
+		TEXT("GetDebuggerWindowWorld"), TEXT("GetSavedQueries"), TEXT("GetSavedQuery"), TEXT("SaveQuery"), TEXT("RemoveSavedQuery"), TEXT("GetQueryEntities") })
 	{
 		const UFunction* Function = UMassDebuggerEditorSubsystem::StaticClass()->FindFunctionByName(FunctionName);
 		TestTrue(FString::Printf(TEXT("%s is Python only"), FunctionName),
@@ -120,6 +126,40 @@ bool FMassDebuggerEditorSubsystemTest::RunTest(const FString& Parameters)
 			TestTrue(FString::Printf(TEXT("%s.%s is a read-only Python attribute, not an editor or Blueprint property"), *ResultStruct->GetName(), *It->GetName()),
 				It->HasMetaData(TEXT("PythonReadOnly")) && !It->HasAnyPropertyFlags(CPF_Edit | CPF_BlueprintVisible));
 		}
+	}
+	for (const UScriptStruct* QueryStruct : { FMassDebuggerQuery::StaticStruct(), FMassDebuggerQueryRequirement::StaticStruct() })
+	{
+		TestTrue(FString::Printf(TEXT("%s reaches Python"), *QueryStruct->GetName()), QueryStruct->HasMetaData(TEXT("PythonType")));
+		for (TFieldIterator<FProperty> It(QueryStruct); It; ++It)
+		{
+			TestTrue(FString::Printf(TEXT("%s.%s is a writable Python attribute, not an editor or Blueprint property"), *QueryStruct->GetName(), *It->GetName()),
+				It->HasMetaData(TEXT("PythonReadWrite")) && !It->HasAnyPropertyFlags(CPF_Edit | CPF_BlueprintVisible));
+		}
+	}
+
+	// Whether the Mass Debugger window is open before the test world registers with the debugger: a window someone already uses is left
+	// alone, so the window checks run only when the test opens the window itself, as in automation runs. The project's saved queries
+	// file is kept beside it and moved back at the end.
+	const FName DebuggerTabName(TEXT("MassDebugger"));
+	const bool bTestOwnsDebuggerWindow = !FGlobalTabmanager::Get()->FindExistingLiveTab(DebuggerTabName).IsValid();
+	if (!bTestOwnsDebuggerWindow)
+	{
+		AddInfo(TEXT("The Mass Debugger window is open, so the window checks are skipped to leave it as it is; close it to run them."));
+	}
+	const FString QueriesPath = FPaths::ProjectSavedDir() / TEXT("MassDebugger") / TEXT("Queries.json");
+	const FString QueriesBackupPath = QueriesPath + TEXT(".PATT_TestBackup");
+	// a backup left by an interrupted run is the project's file
+	if (IFileManager::Get().FileExists(*QueriesBackupPath)
+		&& !TestTrue(TEXT("An earlier run's backup of the saved queries is moved back"), IFileManager::Get().Move(*QueriesPath, *QueriesBackupPath, /*Replace=*/true, /*EvenIfReadOnly=*/true)))
+	{
+		return false;
+	}
+	const bool bHadQueriesFile = IFileManager::Get().FileExists(*QueriesPath);
+	if (bHadQueriesFile && !TestEqual(TEXT("The project's saved queries are kept aside"), IFileManager::Get().Copy(*QueriesBackupPath, *QueriesPath), static_cast<uint32>(COPY_OK)))
+	{
+		// a partial copy would be taken for the project's file by the next run
+		IFileManager::Get().Delete(*QueriesBackupPath, /*RequireExists=*/false, /*EvenReadOnly=*/true);
+		return false;
 	}
 
 	// A game world runs the Mass simulation once play begins
@@ -335,10 +375,74 @@ bool FMassDebuggerEditorSubsystemTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Shared fragment values"), Subsystem->GetEntityFragmentText(World, Entities[0], SharedType).Contains(TEXT("SharedValue=11")));
 	TestTrue(TEXT("Const shared fragment values"), Subsystem->GetEntityFragmentText(World, Entities[0], ConstSharedType).Contains(TEXT("ConstSharedValue=12")));
 
+	// The Mass Debugger window, closed again at the end
+	if (bTestOwnsDebuggerWindow)
+	{
+		TestNull(TEXT("A closed window shows no world"), Subsystem->GetDebuggerWindowWorld());
+		Subsystem->OpenDebuggerWindow(World);
+		TestTrue(TEXT("The window opens"), FGlobalTabmanager::Get()->FindExistingLiveTab(DebuggerTabName).IsValid());
+		TestTrue(TEXT("The window shows the world"), Subsystem->GetDebuggerWindowWorld() == World);
+	}
+
+	// The Query Editor's saved queries
+	IFileManager::Get().Delete(*QueriesPath, /*RequireExists=*/false, /*EvenReadOnly=*/true);
+	TestEqual(TEXT("No saved queries file, no saved queries"), Subsystem->GetSavedQueries().Num(), 0);
+
+	const auto MakeRequirement = [](UScriptStruct* Type, const FName Access, const FName Presence)
+	{
+		FMassDebuggerQueryRequirement Requirement;
+		Requirement.StructType = Type;
+		Requirement.Access = Access;
+		Requirement.Presence = Presence;
+		return Requirement;
+	};
+	const FString QueryName = TEXT("PATT_TestQuery_") + FGuid::NewGuid().ToString();
+	FMassDebuggerQuery Query;
+	Query.Name = QueryName;
+	Query.Fragments = { MakeRequirement(FragmentType, TEXT("ReadWrite"), TEXT("All")), MakeRequirement(FTransformFragment::StaticStruct(), TEXT("None"), TEXT("None")) };
+	Query.Tags = { MakeRequirement(TagType, TEXT("ReadOnly"), TEXT("All")) };
+	Subsystem->SaveQuery(Query);
+	const FMassDebuggerQuery ReadBack = Subsystem->GetSavedQuery(QueryName.ToLower());
+	TestTrue(TEXT("A saved query reads back, found by its name ignoring case"), ReadBack.Name == QueryName
+		&& ReadBack.Fragments.Num() == 2 && ReadBack.Tags.Num() == 1
+		&& ReadBack.Fragments[0].StructType == FragmentType && ReadBack.Fragments[0].Access == TEXT("ReadWrite") && ReadBack.Fragments[0].Presence == TEXT("All")
+		&& ReadBack.Fragments[1].StructType == FTransformFragment::StaticStruct() && ReadBack.Fragments[1].Access == TEXT("None") && ReadBack.Fragments[1].Presence == TEXT("None")
+		&& ReadBack.Tags[0].StructType == TagType && ReadBack.Tags[0].Presence == TEXT("All"));
+	TArray<FMassEntityHandle> QueryMatches = Subsystem->GetQueryEntities(World, ReadBack);
+	QueryMatches.Sort();
+	TestEqual(TEXT("The entities the saved query matches"), QueryMatches, Entities);
+	FMassDebuggerQuery SparseQuery;
+	SparseQuery.Fragments = { MakeRequirement(FragmentType, TEXT("ReadOnly"), TEXT("All")), MakeRequirement(SparseType, TEXT("ReadOnly"), TEXT("All")) };
+	TestEqual(TEXT("A required sparse fragment keeps only the entities that carry it"), Subsystem->GetQueryEntities(World, SparseQuery), TArray<FMassEntityHandle>{ ChangedEntity });
+	SparseQuery.Fragments[1].Presence = TEXT("None");
+	TestEqual(TEXT("An excluded sparse fragment drops the entities that carry it"), Subsystem->GetQueryEntities(World, SparseQuery), TArray<FMassEntityHandle>{ PlainEntity });
+	const auto CountNamed = [](const TArray<FMassDebuggerQuery>& Queries, const FString& Name)
+	{
+		return Queries.FilterByPredicate([&Name](const FMassDebuggerQuery& Candidate) { return Candidate.Name == Name; }).Num();
+	};
+
+	Query.Name = TEXT(" ") + QueryName.ToUpper() + TEXT(" ");
+	Query.Fragments = { MakeRequirement(FragmentType, TEXT("ReadOnly"), TEXT("Optional")) };
+	Subsystem->SaveQuery(Query);
+	const TArray<FMassDebuggerQuery> AfterReplace = Subsystem->GetSavedQueries();
+	const FMassDebuggerQuery* Replaced = AfterReplace.FindByPredicate([&QueryName](const FMassDebuggerQuery& Candidate) { return Candidate.Name == QueryName; });
+	TestTrue(TEXT("Saving under the same name, ignoring case and surrounding spaces, replaces the query"), CountNamed(AfterReplace, QueryName) == 1
+		&& Replaced && Replaced->Fragments.Num() == 1 && Replaced->Fragments[0].Presence == TEXT("Optional"));
+	Subsystem->RemoveSavedQuery(QueryName);
+	TestEqual(TEXT("A removed query is no longer saved"), CountNamed(Subsystem->GetSavedQueries(), QueryName), 0);
+
 	// Refusals
-	AddExpectedErrorPlain(TEXT(": needs a world"), EAutomationExpectedErrorFlags::Contains, 11);
+	AddExpectedErrorPlain(TEXT(": needs a world"), EAutomationExpectedErrorFlags::Contains, 13);
 	AddExpectedErrorPlain(TEXT("runs no Mass simulation"), EAutomationExpectedErrorFlags::Contains, 1);
-	AddExpectedErrorPlain(TEXT("has no Mass entities"), EAutomationExpectedErrorFlags::Contains, 2);
+	AddExpectedErrorPlain(TEXT("has no Mass entities"), EAutomationExpectedErrorFlags::Contains, 4);
+	AddExpectedErrorPlain(TEXT("the Mass Debugger does not list"), EAutomationExpectedErrorFlags::Contains, 1);
+	AddExpectedErrorPlain(TEXT("cannot read the saved queries"), EAutomationExpectedErrorFlags::Contains, 3);
+	AddExpectedErrorPlain(TEXT("the query needs a name"), EAutomationExpectedErrorFlags::Contains, 1);
+	AddExpectedErrorPlain(TEXT("Fragments needs a fragment struct"), EAutomationExpectedErrorFlags::Contains, 3);
+	AddExpectedErrorPlain(TEXT("Tags needs a tag struct"), EAutomationExpectedErrorFlags::Contains, 1);
+	AddExpectedErrorPlain(TEXT("has access 'Write'"), EAutomationExpectedErrorFlags::Contains, 1);
+	AddExpectedErrorPlain(TEXT("has presence 'Some'"), EAutomationExpectedErrorFlags::Contains, 1);
+	AddExpectedErrorPlain(TEXT("no saved query is named 'PATT_NoSuchQuery'"), EAutomationExpectedErrorFlags::Contains, 2);
 	AddExpectedErrorPlain(TEXT("runs no Mass phase 'PATT_NoSuchPhase'"), EAutomationExpectedErrorFlags::Contains, 3);
 	AddExpectedErrorPlain(TEXT("runs no processor 'PATT_NoSuchProcessor'"), EAutomationExpectedErrorFlags::Contains, 2);
 	AddExpectedErrorPlain(TEXT("the Mass debugger does not track"), EAutomationExpectedErrorFlags::Contains, 3);
@@ -359,6 +463,56 @@ bool FMassDebuggerEditorSubsystemTest::RunTest(const FString& Parameters)
 	Subsystem->GetProcessorSkipReasons(nullptr, TEXT("PrePhysics"), Writer->GetProcessorName(), Entities[0]);
 	Subsystem->SelectEntity(nullptr, Entities[0]);
 	TestFalse(TEXT("No world, no selected entity"), Subsystem->GetSelectedEntity(nullptr).IsSet());
+	Subsystem->OpenDebuggerWindow(nullptr);
+	TestEqual(TEXT("No world, no query entities"), Subsystem->GetQueryEntities(nullptr, ReadBack).Num(), 0);
+
+	FMassDebuggerQuery BadQuery;
+	Subsystem->SaveQuery(BadQuery);
+	BadQuery.Name = TEXT("PATT_TestBadQuery_") + FGuid::NewGuid().ToString();
+	BadQuery.Fragments = { MakeRequirement(TagType, TEXT("ReadOnly"), TEXT("All")) };
+	Subsystem->SaveQuery(BadQuery);
+	TestEqual(TEXT("A query with a tag among its fragments matches nothing"), Subsystem->GetQueryEntities(World, BadQuery).Num(), 0);
+	BadQuery.Fragments = { MakeRequirement(nullptr, TEXT("ReadOnly"), TEXT("All")) };
+	Subsystem->SaveQuery(BadQuery);
+	BadQuery.Fragments.Reset();
+	BadQuery.Tags = { MakeRequirement(FragmentType, TEXT("ReadOnly"), TEXT("All")) };
+	Subsystem->SaveQuery(BadQuery);
+	BadQuery.Tags.Reset();
+	BadQuery.Fragments = { MakeRequirement(FragmentType, TEXT("Write"), TEXT("All")) };
+	Subsystem->SaveQuery(BadQuery);
+	BadQuery.Fragments = { MakeRequirement(FragmentType, TEXT("ReadOnly"), TEXT("Some")) };
+	Subsystem->SaveQuery(BadQuery);
+	TestEqual(TEXT("Refused queries are not saved"), CountNamed(Subsystem->GetSavedQueries(), BadQuery.Name), 0);
+	BadQuery.Fragments = { MakeRequirement(FragmentType, TEXT("ReadOnly"), TEXT("All")), MakeRequirement(FragmentType, TEXT("ReadWrite"), TEXT("None")) };
+	Subsystem->SaveQuery(BadQuery);
+	const FMassDebuggerQuery Deduplicated = Subsystem->GetSavedQuery(BadQuery.Name);
+	TestTrue(TEXT("A type required twice counts once, by its first requirement, as in the Query Editor"),
+		Deduplicated.Fragments.Num() == 1 && Deduplicated.Fragments[0].Presence == TEXT("All"));
+	TArray<FMassEntityHandle> DeduplicatedMatches = Subsystem->GetQueryEntities(World, BadQuery);
+	DeduplicatedMatches.Sort();
+	TestEqual(TEXT("A query with a repeated type matches by its first requirement"), DeduplicatedMatches, Entities);
+	Subsystem->RemoveSavedQuery(BadQuery.Name);
+	BadQuery.Name = TEXT("PATT_TestRepeatQuery_") + FGuid::NewGuid().ToString();
+	BadQuery.Fragments.Add(MakeRequirement(FragmentType, TEXT("Write"), TEXT("Some")));
+	Subsystem->SaveQuery(BadQuery);
+	TestEqual(TEXT("A repeated type is skipped unread, as the Query Editor skips it"), CountNamed(Subsystem->GetSavedQueries(), BadQuery.Name), 1);
+	Subsystem->RemoveSavedQuery(BadQuery.Name);
+	Subsystem->GetSavedQuery(TEXT("PATT_NoSuchQuery"));
+	Subsystem->RemoveSavedQuery(TEXT("PATT_NoSuchQuery"));
+	// a file the Query Editor cannot read is refused, not overwritten
+	const FString UnreadableFile = TEXT("not json");
+	FFileHelper::SaveStringToFile(UnreadableFile, *QueriesPath);
+	Subsystem->GetSavedQueries();
+	Subsystem->SaveQuery(Query);
+	FString FileAfterRefusal;
+	FFileHelper::LoadFileToString(FileAfterRefusal, *QueriesPath);
+	TestEqual(TEXT("An unreadable queries file is left as it was"), FileAfterRefusal, UnreadableFile);
+	const FString ForeignFile = TEXT("{ \"Settings\": 1 }");
+	FFileHelper::SaveStringToFile(ForeignFile, *QueriesPath);
+	Subsystem->SaveQuery(Query);
+	FFileHelper::LoadFileToString(FileAfterRefusal, *QueriesPath);
+	TestEqual(TEXT("A Json file without the Queries array is left as it was"), FileAfterRefusal, ForeignFile);
+	IFileManager::Get().Delete(*QueriesPath, /*RequireExists=*/false, /*EvenReadOnly=*/true);
 
 	// an inactive world gets no Mass subsystems in any build, unlike an editor preview world on builds where the Mass core reaches it
 	FTestWorldWrapper InactiveWorld;
@@ -393,13 +547,25 @@ bool FMassDebuggerEditorSubsystemTest::RunTest(const FString& Parameters)
 	if (bHasInactiveWorld)
 	{
 		Subsystem->GetSelectedEntity(InactiveWorld.GetTestWorld());
+		Subsystem->OpenDebuggerWindow(InactiveWorld.GetTestWorld());
+		Subsystem->GetQueryEntities(InactiveWorld.GetTestWorld(), ReadBack);
 	}
 	// a world whose entity manager the Mass debugger does not track
 	FMassDebugger::UnregisterEntityManager(EntityManager);
 	Subsystem->SelectEntity(World, PlainEntity);
 	Subsystem->ClearSelectedEntity(World);
 	Subsystem->GetSelectedEntity(World);
+	Subsystem->OpenDebuggerWindow(World);
+	if (bTestOwnsDebuggerWindow)
+	{
+		TestNull(TEXT("The window shows no world once the world's entity manager goes away"), Subsystem->GetDebuggerWindowWorld());
+	}
 	FMassDebugger::RegisterEntityManager(EntityManager);
+	if (bTestOwnsDebuggerWindow)
+	{
+		Subsystem->OpenDebuggerWindow(World);
+		TestTrue(TEXT("The window shows the world again once it is listed again"), Subsystem->GetDebuggerWindowWorld() == World);
+	}
 	Subsystem->GetEntityFragmentText(World, Entities[0], nullptr);
 	Subsystem->GetEntityFragmentText(World, Entities[0], TagType);
 	Subsystem->GetEntityFragmentText(World, Entities[0], TBaseStructure<FVector>::Get());
@@ -407,6 +573,22 @@ bool FMassDebuggerEditorSubsystemTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("A sparse fragment the entity lacks has no text"), Subsystem->GetEntityFragmentText(World, PlainEntity, SparseType).IsEmpty());
 
 	UE::Mass::Debug::SetDebugEntityRange(SavedDebugEntityBegin, SavedDebugEntityEnd);
+	if (bHadQueriesFile)
+	{
+		TestTrue(TEXT("The project's saved queries are moved back"), IFileManager::Get().Move(*QueriesPath, *QueriesBackupPath, /*Replace=*/true, /*EvenIfReadOnly=*/true));
+	}
+	else
+	{
+		IFileManager::Get().Delete(*QueriesPath, /*RequireExists=*/false, /*EvenReadOnly=*/true);
+	}
+	if (bTestOwnsDebuggerWindow)
+	{
+		if (const TSharedPtr<SDockTab> DebuggerTab = FGlobalTabmanager::Get()->FindExistingLiveTab(DebuggerTabName))
+		{
+			DebuggerTab->RequestCloseTab();
+		}
+		TestNull(TEXT("The window shows no world once it is closed"), Subsystem->GetDebuggerWindowWorld());
+	}
 	Simulation->UnregisterDynamicProcessor(*Writer);
 	Simulation->UnregisterDynamicProcessor(*Reader);
 	Simulation->UnregisterDynamicProcessor(*Last);

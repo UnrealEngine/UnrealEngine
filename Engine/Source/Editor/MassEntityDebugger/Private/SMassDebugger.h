@@ -68,6 +68,19 @@ public:
 
 	static bool IsAutoSwitchEnvironmentsEnabled();
 
+	/** Whether the environment list has the entity manager: a registered one of a game, editor or PIE world, or of no world. */
+	static bool ListsEntityManager(const FMassEntityManager& EntityManager);
+
+	/** Selects the entity manager's environment, as picking it in the environment list does. @return Whether the list has it. */
+	bool SelectEnvironment(const FMassEntityManager& EntityManager);
+
+	TSharedPtr<const FMassEntityManager> GetSelectedEntityManager() const;
+
+	FMassDebuggerModel& GetDebuggerModel() const
+	{
+		return *DebuggerModel;
+	}
+
 protected:
 	TSharedRef<SDockTab> SpawnToolbar(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnProcessorsTab(const FSpawnTabArgs& Args);

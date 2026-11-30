@@ -10,7 +10,11 @@
 #include "WorkspaceMenuStructureModule.h"
 
 #include "SMassDebugger.h"
+#include "MassDebuggerModel.h"
 #include "MassDebuggerStyle.h"
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
+#include "Framework/Application/SlateApplication.h"
 
 #define LOCTEXT_NAMESPACE "Mass"
 
@@ -21,11 +25,166 @@ class FMassDebuggerModule : public IMassDebuggerModule, public IModularFeature
 	/** IModuleInterface implementation */
 	virtual void StartupModule() override;
 
+	/** IMassDebuggerModule implementation */
+	virtual bool OpenDebugger(const FMassEntityManager& EntityManager) override;
+	virtual TSharedPtr<const FMassEntityManager> GetDebuggerEntityManager() const override;
+	virtual bool GetSavedQueries(TArray<FMassDebuggerSavedQuery>& OutQueries) const override;
+	virtual bool SaveQuery(const FMassDebuggerSavedQuery& Query) override;
+	virtual bool RemoveSavedQuery(const FString& Name) override;
+
 private:
 	TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs& SpawnTabArgs);
+
+	/** The nomad tab's debugger, while the tab is open */
+	TWeakPtr<SMassDebugger> DebuggerWidget;
 };
 
 IMPLEMENT_MODULE(FMassDebuggerModule, MassEntityDebugger)
+
+namespace UE::Mass::Debug::Private
+{
+	FMassDebuggerSavedQuery MakeSavedQuery(const UE::MassDebugger::FEditableQuery& EditableQuery)
+	{
+		FMassDebuggerSavedQuery SavedQuery;
+		SavedQuery.Name = EditableQuery.Name;
+		for (const TSharedPtr<UE::MassDebugger::FFragmentEntry>& Entry : EditableQuery.FragmentRequirements)
+		{
+			if (Entry.IsValid() && Entry->StructType.IsValid())
+			{
+				SavedQuery.FragmentRequirements.Add({ Entry->StructType.Get(), Entry->AccessMode, Entry->Presence });
+			}
+		}
+		for (const TSharedPtr<UE::MassDebugger::FFragmentEntry>& Entry : EditableQuery.TagRequirements)
+		{
+			if (Entry.IsValid() && Entry->StructType.IsValid())
+			{
+				SavedQuery.TagRequirements.Add({ Entry->StructType.Get(), Entry->AccessMode, Entry->Presence });
+			}
+		}
+		return SavedQuery;
+	}
+
+	UE::MassDebugger::FEditableQuery MakeEditableQuery(const FMassDebuggerSavedQuery& SavedQuery)
+	{
+		UE::MassDebugger::FEditableQuery EditableQuery;
+		EditableQuery.Name = SavedQuery.Name;
+		for (const FMassDebuggerSavedQuery::FRequirement& Requirement : SavedQuery.FragmentRequirements)
+		{
+			const TSharedRef<UE::MassDebugger::FFragmentEntry> Entry = MakeShared<UE::MassDebugger::FFragmentEntry>();
+			Entry->StructType = Requirement.StructType;
+			Entry->AccessMode = Requirement.Access;
+			Entry->Presence = Requirement.Presence;
+			EditableQuery.FragmentRequirements.Add(Entry);
+		}
+		for (const FMassDebuggerSavedQuery::FRequirement& Requirement : SavedQuery.TagRequirements)
+		{
+			const TSharedRef<UE::MassDebugger::FFragmentEntry> Entry = MakeShared<UE::MassDebugger::FFragmentEntry>();
+			Entry->StructType = Requirement.StructType;
+			Entry->Presence = Requirement.Presence;
+			Entry->bShowAccessMode = false;
+			EditableQuery.TagRequirements.Add(Entry);
+		}
+		return EditableQuery;
+	}
+
+	FString GetSavedQueryName(const TSharedPtr<FJsonValue>& JsonQuery)
+	{
+		const TSharedPtr<FJsonObject>* JsonObject = nullptr;
+		FString Name;
+		if (JsonQuery.IsValid() && JsonQuery->TryGetObject(JsonObject) && JsonObject->IsValid())
+		{
+			(*JsonObject)->TryGetStringField(TEXT("Name"), Name);
+		}
+		return Name;
+	}
+} // UE::Mass::Debug::Private
+
+bool FMassDebuggerModule::OpenDebugger(const FMassEntityManager& EntityManager)
+{
+	// a commandlet starts no Slate application for the tab's window
+	if (!FSlateApplication::IsInitialized() || !SMassDebugger::ListsEntityManager(EntityManager))
+	{
+		return false;
+	}
+	FGlobalTabmanager::Get()->TryInvokeTab(MassDebugTabName);
+	const TSharedPtr<SMassDebugger> Debugger = DebuggerWidget.Pin();
+	return Debugger.IsValid() && Debugger->SelectEnvironment(EntityManager);
+}
+
+TSharedPtr<const FMassEntityManager> FMassDebuggerModule::GetDebuggerEntityManager() const
+{
+	const TSharedPtr<SMassDebugger> Debugger = DebuggerWidget.Pin();
+	return Debugger.IsValid() ? Debugger->GetSelectedEntityManager() : nullptr;
+}
+
+bool FMassDebuggerModule::GetSavedQueries(TArray<FMassDebuggerSavedQuery>& OutQueries) const
+{
+	OutQueries.Reset();
+	TArray<TSharedPtr<FJsonValue>> JsonQueries;
+	if (!UE::MassDebugger::ReadSavedQueriesFile(JsonQueries))
+	{
+		return false;
+	}
+	for (const TSharedPtr<FJsonValue>& JsonQuery : JsonQueries)
+	{
+		const TSharedPtr<FJsonObject>* JsonObject = nullptr;
+		UE::MassDebugger::FEditableQuery EditableQuery;
+		if (JsonQuery.IsValid() && JsonQuery->TryGetObject(JsonObject) && EditableQuery.DeserializeFromJson(*JsonObject))
+		{
+			OutQueries.Add(UE::Mass::Debug::Private::MakeSavedQuery(EditableQuery));
+		}
+	}
+	return true;
+}
+
+bool FMassDebuggerModule::SaveQuery(const FMassDebuggerSavedQuery& Query)
+{
+	TArray<TSharedPtr<FJsonValue>> JsonQueries;
+	if (!UE::MassDebugger::ReadSavedQueriesFile(JsonQueries))
+	{
+		return false;
+	}
+	const UE::MassDebugger::FEditableQuery EditableQuery = UE::Mass::Debug::Private::MakeEditableQuery(Query);
+	const TSharedRef<FJsonValue> JsonQuery = MakeShared<FJsonValueObject>(EditableQuery.SerializeToJson());
+	// matched as the Query Editor's save matches names, ignoring case
+	const int32 Index = JsonQueries.IndexOfByPredicate([&Query](const TSharedPtr<FJsonValue>& Existing)
+	{
+		return UE::Mass::Debug::Private::GetSavedQueryName(Existing) == Query.Name;
+	});
+	if (Index != INDEX_NONE)
+	{
+		JsonQueries[Index] = JsonQuery;
+	}
+	else
+	{
+		JsonQueries.Add(JsonQuery);
+	}
+	if (!UE::MassDebugger::WriteSavedQueriesFile(JsonQueries))
+	{
+		return false;
+	}
+	if (const TSharedPtr<SMassDebugger> Debugger = DebuggerWidget.Pin())
+	{
+		Debugger->GetDebuggerModel().ApplySavedQuery(EditableQuery);
+	}
+	return true;
+}
+
+bool FMassDebuggerModule::RemoveSavedQuery(const FString& Name)
+{
+	TArray<TSharedPtr<FJsonValue>> JsonQueries;
+	if (!UE::MassDebugger::ReadSavedQueriesFile(JsonQueries)
+		|| JsonQueries.RemoveAll([&Name](const TSharedPtr<FJsonValue>& Existing) { return UE::Mass::Debug::Private::GetSavedQueryName(Existing) == Name; }) == 0
+		|| !UE::MassDebugger::WriteSavedQueriesFile(JsonQueries))
+	{
+		return false;
+	}
+	if (const TSharedPtr<SMassDebugger> Debugger = DebuggerWidget.Pin())
+	{
+		Debugger->GetDebuggerModel().RemoveQuery(Name);
+	}
+	return true;
+}
 
 
 void FMassDebuggerModule::StartupModule()
@@ -53,7 +212,9 @@ TSharedRef<SDockTab> FMassDebuggerModule::SpawnTab(const FSpawnTabArgs& SpawnTab
 
 	TSharedPtr<SWidget> TabContent;
 
-	TabContent = SNew(SMassDebugger, MajorTab, SpawnTabArgs.GetOwnerWindow());
+	const TSharedRef<SMassDebugger> Debugger = SNew(SMassDebugger, MajorTab, SpawnTabArgs.GetOwnerWindow());
+	DebuggerWidget = Debugger;
+	TabContent = Debugger;
 
 	MajorTab->SetContent(TabContent.ToSharedRef());
 

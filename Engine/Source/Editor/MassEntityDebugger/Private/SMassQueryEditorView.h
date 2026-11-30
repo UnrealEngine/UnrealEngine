@@ -28,6 +28,12 @@ namespace UE::MassDebugger
 
 		void ShowQuery(const FMassEntityQuery& InQuery, const FString& InQueryName);
 
+		/**
+		 * Shows the selected query's requirements anew after the model's queries changed outside this view, since the requirements editor
+		 * edits copies of them; clears the editor when the selected query is no longer listed.
+		 */
+		void ReloadSelectedQuery();
+
 		FReply OnSaveQuery();
 		FReply OnSaveAllQueries();
 		FReply OnCopyQuery();

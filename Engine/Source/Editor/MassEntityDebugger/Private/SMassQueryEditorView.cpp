@@ -397,6 +397,20 @@ namespace UE::MassDebugger
 		return FReply::Handled();
 	}
 
+	void SQueryEditorView::ReloadSelectedQuery()
+	{
+		const TSharedPtr<FMassDebuggerModel> Model = DebuggerModel.Pin();
+		if (!Model || !SelectedQuery.IsValid() || !QueryEditor.IsValid())
+		{
+			return;
+		}
+		if (!Model->QueryList.Contains(SelectedQuery))
+		{
+			SelectedQuery.Reset();
+		}
+		QueryEditor->SetQuery(SelectedQuery);
+	}
+
 	void SQueryEditorView::OnQueriesChanged()
 	{
 		TSharedPtr<FMassDebuggerModel> Model = DebuggerModel.Pin();

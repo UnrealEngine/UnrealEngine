@@ -11,6 +11,7 @@
 
 
 class FJsonObject;
+class FJsonValue;
 class UMassProcessor;
 struct FMassArchetypeHandle;
 struct FMassDebuggerModel;
@@ -92,6 +93,17 @@ namespace UE::MassDebugger
 		 */
 		FMassEntityQuery BuildEntityQuery(const TSharedRef<FMassEntityManager> EntityManager);
 	};
+
+	/** Saved/MassDebugger/Queries.json, where the Query Editor saves its queries */
+	FString GetSavedQueriesFilePath();
+
+	/**
+	 * Reads the Json values of the saved queries; none when there is no file.
+	 * @return False when the file exists but cannot be read, parsed or has no Queries array.
+	 */
+	bool ReadSavedQueriesFile(TArray<TSharedPtr<FJsonValue>>& OutQueries);
+
+	bool WriteSavedQueriesFile(const TArray<TSharedPtr<FJsonValue>>& Queries);
 } // namespace UE::MassDebugger
 
 enum class EMassDebuggerSelectionMode : uint8
@@ -361,6 +373,11 @@ struct FMassDebuggerModel
 	void RegisterQueryEditor(TSharedRef<UE::MassDebugger::SQueryEditorView> InQueryEditorView);
 	void ShowQueryInEditor(const FMassEntityQuery& InQuery, const FString& InQueryName);
 	void RefreshQueries();
+
+	/** Shows a query saved elsewhere: replaces the listed query of that name, or adds it */
+	void ApplySavedQuery(const UE::MassDebugger::FEditableQuery& InQuery);
+
+	void RemoveQuery(const FString& InQueryName);
 
 protected:
 	void StoreArchetypes(const FMassEntityManager& EntityManager, TMap<FMassArchetypeHandle, TSharedPtr<FMassDebuggerArchetypeData>>& OutTransientArchetypesMap);

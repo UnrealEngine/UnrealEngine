@@ -16,7 +16,9 @@
 #include "SMassQueryEditorView.h"
 #include "SMassDebugger.h"
 #include "Algo/AnyOf.h"
+#include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonWriter.h"
@@ -1787,8 +1789,104 @@ void FMassDebuggerModel::RefreshQueries()
 	OnQueriesChangedDelegate.Broadcast();
 }
 
+void FMassDebuggerModel::ApplySavedQuery(const UE::MassDebugger::FEditableQuery& InQuery)
+{
+	// matched as the Query Editor's save matches names, ignoring case
+	const TSharedPtr<UE::MassDebugger::FEditableQuery>* Existing = QueryList.FindByPredicate([&InQuery](const TSharedPtr<UE::MassDebugger::FEditableQuery>& Query)
+	{
+		return Query.IsValid() && Query->Name == InQuery.Name;
+	});
+	if (Existing)
+	{
+		// updated in place, so the Query Editor's selection keeps pointing at it; its requirements editor reloads below
+		**Existing = InQuery;
+	}
+	else
+	{
+		QueryList.Add(MakeShared<UE::MassDebugger::FEditableQuery>(InQuery));
+	}
+	RefreshQueries();
+	if (const TSharedPtr<UE::MassDebugger::SQueryEditorView> SharedEditor = QueryEditorView.Pin())
+	{
+		SharedEditor->ReloadSelectedQuery();
+	}
+}
+
+void FMassDebuggerModel::RemoveQuery(const FString& InQueryName)
+{
+	if (QueryList.RemoveAll([&InQueryName](const TSharedPtr<UE::MassDebugger::FEditableQuery>& Query) { return Query.IsValid() && Query->Name == InQueryName; }) > 0)
+	{
+		RefreshQueries();
+		if (const TSharedPtr<UE::MassDebugger::SQueryEditorView> SharedEditor = QueryEditorView.Pin())
+		{
+			SharedEditor->ReloadSelectedQuery();
+		}
+	}
+}
+
 namespace UE::MassDebugger
 {
+	FString GetSavedQueriesFilePath()
+	{
+		return FPaths::ProjectSavedDir() / TEXT("MassDebugger") / TEXT("Queries.json");
+	}
+
+	bool ReadSavedQueriesFile(TArray<TSharedPtr<FJsonValue>>& OutQueries)
+	{
+		OutQueries.Reset();
+		const FString FullPath = GetSavedQueriesFilePath();
+		if (!FPaths::FileExists(FullPath))
+		{
+			return true;
+		}
+		FString FileContent;
+		TSharedPtr<FJsonObject> RootObject;
+		if (!FFileHelper::LoadFileToString(FileContent, *FullPath)
+			|| !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(FileContent), RootObject) || !RootObject.IsValid())
+		{
+			return false;
+		}
+		// a file without the Queries array is not one the Query Editor wrote, so it is not overwritten
+		const TArray<TSharedPtr<FJsonValue>>* JsonQueries = nullptr;
+		if (!RootObject->TryGetArrayField(TEXT("Queries"), JsonQueries))
+		{
+			return false;
+		}
+		OutQueries = *JsonQueries;
+		return true;
+	}
+
+	bool WriteSavedQueriesFile(const TArray<TSharedPtr<FJsonValue>>& Queries)
+	{
+		const FString FullPath = GetSavedQueriesFilePath();
+		IFileManager::Get().MakeDirectory(*FPaths::GetPath(FullPath), /*Tree=*/true);
+
+		const TSharedRef<FJsonObject> RootObject = MakeShared<FJsonObject>();
+		RootObject->SetArrayField(TEXT("Queries"), Queries);
+		FString OutString;
+		if (!FJsonSerializer::Serialize(RootObject, TJsonWriterFactory<>::Create(&OutString)))
+		{
+			return false;
+		}
+		// written beside the file and moved over it, so a failed write leaves the saved queries as they were
+		const FString TempPath = FullPath + TEXT(".tmp");
+		if (!FFileHelper::SaveStringToFile(OutString, *TempPath))
+		{
+			IFileManager::Get().Delete(*TempPath, /*bRequireExists=*/false, /*bEvenReadOnly=*/true);
+			return false;
+		}
+		if (!IFileManager::Get().Move(*FullPath, *TempPath, /*bReplace=*/true, /*bEvenIfReadOnly=*/true))
+		{
+			// Move deletes the file it replaces before moving; when the move then fails, the written file is the only copy left
+			if (IFileManager::Get().FileExists(*FullPath))
+			{
+				IFileManager::Get().Delete(*TempPath, /*bRequireExists=*/false, /*bEvenReadOnly=*/true);
+			}
+			return false;
+		}
+		return true;
+	}
+
 	void FEditableQuery::InitFromEntityQuery(const FMassEntityQuery& InQuery, FMassDebuggerModel& DebuggerModel)
 	{
 		FragmentRequirements.Reset();

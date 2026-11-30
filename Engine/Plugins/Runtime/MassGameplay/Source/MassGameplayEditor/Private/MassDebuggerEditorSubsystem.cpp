@@ -2,10 +2,14 @@
 
 #include "MassDebuggerEditorSubsystem.h"
 
+#include "Algo/Transform.h"
 #include "Engine/World.h"
+#include "Framework/Application/SlateApplication.h"
+#include "IMassDebuggerModule.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Mass/ArchetypeCompositionTypes.h"
 #include "Mass/Debugger.h"
+#include "Mass/ElementAccessTypes.h"
 #include "Mass/EntityElementTypes.h"
 #include "Mass/EntityManager.h"
 #include "Mass/EntityQuery.h"
@@ -17,6 +21,7 @@
 #include "MassEntitySubsystem.h"
 #include "MassProcessingPhaseManager.h"
 #include "MassSimulationSubsystem.h"
+#include "Misc/Paths.h"
 #include "Misc/StringOutputDevice.h"
 #include "UObject/StructOnScope.h"
 
@@ -330,6 +335,140 @@ namespace UE::MassDebuggerEditor::Private
 		return Info;
 	}
 #endif // WITH_MASSENTITY_DEBUG
+
+	FMassDebuggerQuery MakeScriptQuery(const FMassDebuggerSavedQuery& SavedQuery)
+	{
+		const auto MakeRequirement = [](const FMassDebuggerSavedQuery::FRequirement& Requirement)
+		{
+			FMassDebuggerQueryRequirement ScriptRequirement;
+			ScriptRequirement.StructType = const_cast<UScriptStruct*>(Requirement.StructType);
+			ScriptRequirement.Access = FName(StaticEnum<EMassFragmentAccess>()->GetNameStringByValue(static_cast<int64>(Requirement.Access)));
+			ScriptRequirement.Presence = FName(StaticEnum<EMassFragmentPresence>()->GetNameStringByValue(static_cast<int64>(Requirement.Presence)));
+			return ScriptRequirement;
+		};
+		FMassDebuggerQuery Query;
+		Query.Name = SavedQuery.Name;
+		Algo::Transform(SavedQuery.FragmentRequirements, Query.Fragments, MakeRequirement);
+		Algo::Transform(SavedQuery.TagRequirements, Query.Tags, MakeRequirement);
+		return Query;
+	}
+
+	// A requirement value by the enum entry's short name, e.g. "ReadOnly"; the "None" entries are NAME_None
+	template<typename TEnum>
+	bool ParseRequirementValue(const FName Name, TEnum& OutValue)
+	{
+		const int64 Value = StaticEnum<TEnum>()->GetValueByNameString(Name.ToString());
+		if (Value == INDEX_NONE || Value == static_cast<int64>(TEnum::MAX))
+		{
+			return false;
+		}
+		OutValue = static_cast<TEnum>(Value);
+		return true;
+	}
+
+	// The query with its names resolved, or false with a raised error
+	bool MakeSavedQuery(const FMassDebuggerQuery& Query, FMassDebuggerSavedQuery& OutQuery, const TCHAR* FunctionName)
+	{
+		OutQuery.Name = Query.Name.TrimStartAndEnd();
+		TSet<const UScriptStruct*> UsedTypes;
+		const auto AddRequirements = [&UsedTypes, FunctionName](const TArray<FMassDebuggerQueryRequirement>& Requirements, const bool bTags,
+			TArray<FMassDebuggerSavedQuery::FRequirement>& OutRequirements)
+		{
+			for (const FMassDebuggerQueryRequirement& Requirement : Requirements)
+			{
+				const UScriptStruct* Type = Requirement.StructType.Get();
+				const bool bRightKind = bTags ? UE::Mass::IsA<FMassTag>(Type) : UE::Mass::IsA<FMassFragment>(Type);
+				if (!bRightKind)
+				{
+					RaiseScriptError(FString::Printf(TEXT("%s: %s needs %s struct; got %s"), FunctionName, bTags ? TEXT("Tags") : TEXT("Fragments"),
+						bTags ? TEXT("a tag") : TEXT("a fragment"), *GetPathNameSafe(Type)));
+					return false;
+				}
+				// the first requirement of a type counts, as the Query Editor builds its queries (FMassEntityQuery asserts on a repeat);
+				// a repeat is skipped unread, as the Query Editor skips it
+				bool bAlreadyUsed = false;
+				UsedTypes.Add(Type, &bAlreadyUsed);
+				if (bAlreadyUsed)
+				{
+					continue;
+				}
+				FMassDebuggerSavedQuery::FRequirement& Out = OutRequirements.AddDefaulted_GetRef();
+				Out.StructType = Type;
+				if (!ParseRequirementValue(Requirement.Presence, Out.Presence))
+				{
+					RaiseScriptError(FString::Printf(TEXT("%s: %s has presence '%s'; use All, Any, None or Optional"), FunctionName, *Type->GetName(),
+						*Requirement.Presence.ToString()));
+					return false;
+				}
+				if (!bTags && !ParseRequirementValue(Requirement.Access, Out.Access))
+				{
+					RaiseScriptError(FString::Printf(TEXT("%s: %s has access '%s'; use ReadOnly, ReadWrite or None"), FunctionName, *Type->GetName(),
+						*Requirement.Access.ToString()));
+					return false;
+				}
+			}
+			return true;
+		};
+		return AddRequirements(Query.Fragments, /*bTags=*/false, OutQuery.FragmentRequirements)
+			&& AddRequirements(Query.Tags, /*bTags=*/true, OutQuery.TagRequirements);
+	}
+
+	// Whether the entity meets the query's sparse element requirements, which each entity carries on its own: the check a query makes
+	// per entity at execution (FMassArchetypeData::DoesEntityMatchSparseComposition), apart from its archetype matching
+	bool DoesEntityMeetSparseRequirements(const FMassEntityManager& EntityManager, const FMassEntityHandle Entity, const FMassDebuggerSavedQuery& Query)
+	{
+		bool bHasAnyRequirement = false;
+		bool bHasAnyOf = false;
+		for (const TArray<FMassDebuggerSavedQuery::FRequirement>* Requirements : { &Query.FragmentRequirements, &Query.TagRequirements })
+		{
+			for (const FMassDebuggerSavedQuery::FRequirement& Requirement : *Requirements)
+			{
+				if (!UE::Mass::IsSparse(Requirement.StructType))
+				{
+					continue;
+				}
+				const bool bHasElement = EntityManager.DoesEntityHaveElement(Entity, Requirement.StructType);
+				switch (Requirement.Presence)
+				{
+				case EMassFragmentPresence::All:
+					if (!bHasElement)
+					{
+						return false;
+					}
+					break;
+				case EMassFragmentPresence::None:
+					if (bHasElement)
+					{
+						return false;
+					}
+					break;
+				case EMassFragmentPresence::Any:
+					bHasAnyRequirement = true;
+					bHasAnyOf |= bHasElement;
+					break;
+				default:
+					break;
+				}
+			}
+		}
+		return !bHasAnyRequirement || bHasAnyOf;
+	}
+
+	// The saved queries, or false with a raised error
+	bool GetSavedQueriesOrRaise(TArray<FMassDebuggerSavedQuery>& OutQueries, const TCHAR* FunctionName)
+	{
+		if (!IMassDebuggerModule::Get().GetSavedQueries(OutQueries))
+		{
+#if WITH_MASSENTITY_DEBUG
+			RaiseScriptError(FString::Printf(TEXT("%s: cannot read the saved queries in %s"), FunctionName,
+				*FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("MassDebugger") / TEXT("Queries.json"))));
+#else
+			RaiseScriptError(FString::Printf(TEXT("%s: needs a build with Mass debugging (WITH_MASSENTITY_DEBUG)"), FunctionName));
+#endif // WITH_MASSENTITY_DEBUG
+			return false;
+		}
+		return true;
+	}
 } // namespace UE::MassDebuggerEditor::Private
 
 TArray<FName> UMassDebuggerEditorSubsystem::GetProcessingPhaseNames(UWorld* World) const
@@ -673,4 +812,136 @@ FString UMassDebuggerEditorSubsystem::GetEntityFragmentText(UWorld* World, const
 	GetEntityManager(World, TEXT("GetEntityFragmentText"));
 #endif // WITH_MASSENTITY_DEBUG
 	return Text;
+}
+
+void UMassDebuggerEditorSubsystem::OpenDebuggerWindow(UWorld* World) const
+{
+	using namespace UE::MassDebuggerEditor::Private;
+
+	const FMassEntityManager* EntityManager = GetEntityManager(World, TEXT("OpenDebuggerWindow"));
+	if (EntityManager == nullptr)
+	{
+		return;
+	}
+	if (!FSlateApplication::IsInitialized())
+	{
+		RaiseScriptError(TEXT("OpenDebuggerWindow: needs the editor's user interface, which a commandlet does not start"));
+		return;
+	}
+	if (!IMassDebuggerModule::Get().OpenDebugger(*EntityManager))
+	{
+		RaiseScriptError(FString::Printf(TEXT("OpenDebuggerWindow: the Mass Debugger does not list %s; it lists game, editor and PIE worlds"),
+			*GetNameSafe(World)));
+	}
+}
+
+UWorld* UMassDebuggerEditorSubsystem::GetDebuggerWindowWorld() const
+{
+	const TSharedPtr<const FMassEntityManager> EntityManager = IMassDebuggerModule::Get().GetDebuggerEntityManager();
+	return EntityManager.IsValid() ? EntityManager->GetWorld() : nullptr;
+}
+
+TArray<FMassDebuggerQuery> UMassDebuggerEditorSubsystem::GetSavedQueries() const
+{
+	using namespace UE::MassDebuggerEditor::Private;
+
+	TArray<FMassDebuggerQuery> Queries;
+	TArray<FMassDebuggerSavedQuery> SavedQueries;
+	if (GetSavedQueriesOrRaise(SavedQueries, TEXT("GetSavedQueries")))
+	{
+		Algo::Transform(SavedQueries, Queries, &MakeScriptQuery);
+	}
+	return Queries;
+}
+
+FMassDebuggerQuery UMassDebuggerEditorSubsystem::GetSavedQuery(const FString& Name) const
+{
+	using namespace UE::MassDebuggerEditor::Private;
+
+	TArray<FMassDebuggerSavedQuery> SavedQueries;
+	if (!GetSavedQueriesOrRaise(SavedQueries, TEXT("GetSavedQuery")))
+	{
+		return FMassDebuggerQuery();
+	}
+	// matched as the Query Editor matches names, ignoring case
+	if (const FMassDebuggerSavedQuery* Found = SavedQueries.FindByPredicate([&Name](const FMassDebuggerSavedQuery& Query) { return Query.Name == Name; }))
+	{
+		return MakeScriptQuery(*Found);
+	}
+	RaiseScriptError(FString::Printf(TEXT("GetSavedQuery: no saved query is named '%s' (GetSavedQueries lists them)"), *Name));
+	return FMassDebuggerQuery();
+}
+
+void UMassDebuggerEditorSubsystem::SaveQuery(const FMassDebuggerQuery& Query) const
+{
+	using namespace UE::MassDebuggerEditor::Private;
+
+	if (Query.Name.TrimStartAndEnd().IsEmpty())
+	{
+		RaiseScriptError(TEXT("SaveQuery: the query needs a name"));
+		return;
+	}
+	FMassDebuggerSavedQuery SavedQuery;
+	TArray<FMassDebuggerSavedQuery> SavedQueries;
+	if (MakeSavedQuery(Query, SavedQuery, TEXT("SaveQuery")) && GetSavedQueriesOrRaise(SavedQueries, TEXT("SaveQuery"))
+		&& !IMassDebuggerModule::Get().SaveQuery(SavedQuery))
+	{
+		RaiseScriptError(FString::Printf(TEXT("SaveQuery: cannot write %s"),
+			*FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("MassDebugger") / TEXT("Queries.json"))));
+	}
+}
+
+void UMassDebuggerEditorSubsystem::RemoveSavedQuery(const FString& Name) const
+{
+	using namespace UE::MassDebuggerEditor::Private;
+
+	TArray<FMassDebuggerSavedQuery> SavedQueries;
+	if (!GetSavedQueriesOrRaise(SavedQueries, TEXT("RemoveSavedQuery")))
+	{
+		return;
+	}
+	if (!SavedQueries.ContainsByPredicate([&Name](const FMassDebuggerSavedQuery& Query) { return Query.Name == Name; }))
+	{
+		RaiseScriptError(FString::Printf(TEXT("RemoveSavedQuery: no saved query is named '%s' (GetSavedQueries lists them)"), *Name));
+		return;
+	}
+	if (!IMassDebuggerModule::Get().RemoveSavedQuery(Name))
+	{
+		RaiseScriptError(FString::Printf(TEXT("RemoveSavedQuery: cannot write %s"),
+			*FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("MassDebugger") / TEXT("Queries.json"))));
+	}
+}
+
+TArray<FMassEntityHandle> UMassDebuggerEditorSubsystem::GetQueryEntities(UWorld* World, const FMassDebuggerQuery& Query) const
+{
+	using namespace UE::MassDebuggerEditor::Private;
+
+	TArray<FMassEntityHandle> Entities;
+#if WITH_MASSENTITY_DEBUG
+	FMassDebuggerSavedQuery SavedQuery;
+	if (GetEntityManager(World, TEXT("GetQueryEntities")) == nullptr || !MakeSavedQuery(Query, SavedQuery, TEXT("GetQueryEntities")))
+	{
+		return Entities;
+	}
+	// GetEntityManager found the subsystem; a query needs the shared, mutable entity manager to initialize
+	FMassEntityManager& EntityManager = World->GetSubsystem<UMassEntitySubsystem>()->GetMutableEntityManager();
+	FMassEntityQuery EntityQuery(EntityManager.AsShared());
+	for (const FMassDebuggerSavedQuery::FRequirement& Requirement : SavedQuery.FragmentRequirements)
+	{
+		EntityQuery.AddRequirement(Requirement.StructType, Requirement.Access, Requirement.Presence);
+	}
+	for (const FMassDebuggerSavedQuery::FRequirement& Requirement : SavedQuery.TagRequirements)
+	{
+		EntityQuery.AddTagRequirement(*Requirement.StructType, Requirement.Presence);
+	}
+	Entities = FMassDebugger::GetEntitiesMatchingQuery(EntityManager, EntityQuery);
+	// whole archetypes match; sparse elements are each entity's own
+	Entities.RemoveAll([&EntityManager, &SavedQuery](const FMassEntityHandle Entity)
+	{
+		return !DoesEntityMeetSparseRequirements(EntityManager, Entity, SavedQuery);
+	});
+#else
+	GetEntityManager(World, TEXT("GetQueryEntities"));
+#endif // WITH_MASSENTITY_DEBUG
+	return Entities;
 }

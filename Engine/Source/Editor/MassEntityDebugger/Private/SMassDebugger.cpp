@@ -231,7 +231,22 @@ TSharedRef<SDockTab> SMassDebugger::SpawnToolbar(const FSpawnTabArgs& Args)
 	}
 
 	RebuildEnvironmentsList();
-	
+	// SelectEnvironment can pick one before the toolbar spawns, from the list as it was then; the combo box starts on the rebuilt
+	// list's environment of the same entity manager, matching the label
+	TSharedPtr<FMassDebuggerEnvironment> InitialEnvironment;
+	if (DebuggerModel->HasEnvironmentSelected())
+	{
+		const TSharedPtr<const FMassEntityManager> SelectedEntityManager = DebuggerModel->Environment->GetEntityManager();
+		const TSharedPtr<FMassDebuggerEnvironment>* Listed = EnvironmentsList.FindByPredicate([&SelectedEntityManager](const TSharedPtr<FMassDebuggerEnvironment>& Environment)
+		{
+			return SelectedEntityManager.IsValid() && Environment.IsValid() && Environment->GetEntityManager() == SelectedEntityManager;
+		});
+		if (Listed)
+		{
+			InitialEnvironment = *Listed;
+		}
+	}
+
 	MajorTab->SetContent(
 		SNew(SHorizontalBox)
 		+SHorizontalBox::Slot()
@@ -267,6 +282,7 @@ TSharedRef<SDockTab> SMassDebugger::SpawnToolbar(const FSpawnTabArgs& Args)
 		[
 			SAssignNew(EnvironmentComboBox, SComboBox<TSharedPtr<FMassDebuggerEnvironment>>)
 			.OptionsSource(&EnvironmentsList)
+			.InitiallySelectedItem(InitialEnvironment)
 			.OnGenerateWidget_Lambda([](TSharedPtr<FMassDebuggerEnvironment> Item)
 				{
 					check(Item);
@@ -276,7 +292,8 @@ TSharedRef<SDockTab> SMassDebugger::SpawnToolbar(const FSpawnTabArgs& Args)
 			.ToolTipText(LOCTEXT("Environment_Tooltip", "Pick where to get the data from"))
 			[
 				SAssignNew(EnvironmentComboLabel, STextBlock)
-				.Text(LOCTEXT("PickEnvironment", "Pick Environment"))
+				// SelectEnvironment can pick one before the toolbar spawns
+				.Text(DebuggerModel->HasEnvironmentSelected() ? DebuggerModel->GetDisplayName() : LOCTEXT("PickEnvironment", "Pick Environment"))
 			]
 		]
 	);
@@ -341,6 +358,11 @@ void SMassDebugger::OnProcessorProviderRegistered(const FMassDebugger::FEnvironm
 	{
 		EnvironmentsList[FoundIndex]->ProcessorProviders = Environment.ProcessorProviders;
 	}
+	// the shown environment can be a wrapper from before the list was rebuilt (SelectEnvironment ahead of the toolbar)
+	if (DebuggerModel->Environment.IsValid() && DebuggerModel->Environment->EntityManager == Environment.EntityManager)
+	{
+		DebuggerModel->Environment->ProcessorProviders = Environment.ProcessorProviders;
+	}
 }
 #endif // WITH_MASSENTITY_DEBUG
 
@@ -364,7 +386,10 @@ void SMassDebugger::OnEntityManagerDeinitialized(const FMassEntityManager& Entit
 			if (DebuggerModel->IsCurrentEnvironment(InEnvironment))
 			{
 				DebuggerModel->MarkAsStale();
-				EnvironmentComboLabel->SetText(DebuggerModel->GetDisplayName());
+				if (EnvironmentComboLabel.IsValid())
+				{
+					EnvironmentComboLabel->SetText(DebuggerModel->GetDisplayName());
+				}
 			}
 		}
 	}
@@ -381,7 +406,10 @@ void SMassDebugger::OnEntityManagerDeinitialized(const FMassEntityManager& Entit
 			if (DebuggerModel->IsCurrentEnvironmentValid() == false)
 			{
 				DebuggerModel->MarkAsStale();
-				EnvironmentComboLabel->SetText(DebuggerModel->GetDisplayName());
+				if (EnvironmentComboLabel.IsValid())
+				{
+					EnvironmentComboLabel->SetText(DebuggerModel->GetDisplayName());
+				}
 			}
 		}
 	}
@@ -394,7 +422,80 @@ void SMassDebugger::OnEntityManagerDeinitialized(const FMassEntityManager& Entit
 void SMassDebugger::HandleEnvironmentChanged(TSharedPtr<FMassDebuggerEnvironment> Item, ESelectInfo::Type SelectInfo)
 {
 	DebuggerModel->SetEnvironment(Item);
-	EnvironmentComboLabel->SetText(DebuggerModel->GetDisplayName());
+	// the toolbar that holds the label spawns with the layout; SelectEnvironment can run before it
+	if (EnvironmentComboLabel.IsValid())
+	{
+		EnvironmentComboLabel->SetText(DebuggerModel->GetDisplayName());
+	}
+}
+
+bool SMassDebugger::ListsEntityManager(const FMassEntityManager& EntityManager)
+{
+#if WITH_MASSENTITY_DEBUG
+	// the rule RebuildEnvironmentsList and OnEntityManagerInitialized apply
+	const UWorld* World = EntityManager.GetWorld();
+	return FMassDebugger::FindEnvironmentForEntityManager(EntityManager) != nullptr
+		&& (World == nullptr || UE::Mass::Debugger::Private::IsSupportedWorldType(World->WorldType));
+#else
+	return false;
+#endif // WITH_MASSENTITY_DEBUG
+}
+
+bool SMassDebugger::SelectEnvironment(const FMassEntityManager& EntityManager)
+{
+	const auto FindEnvironment = [this, &EntityManager]()
+	{
+		return EnvironmentsList.FindByPredicate([&EntityManager](const TSharedPtr<FMassDebuggerEnvironment>& Environment)
+		{
+			return Environment.IsValid() && Environment->GetEntityManager().Get() == &EntityManager;
+		});
+	};
+	const TSharedPtr<FMassDebuggerEnvironment>* Found = FindEnvironment();
+	if (Found == nullptr && ListsEntityManager(EntityManager))
+	{
+		// the list is built when the toolbar spawns, and only world entity managers are added to it later
+		RebuildEnvironmentsList();
+		if (EnvironmentComboBox.IsValid())
+		{
+			EnvironmentComboBox->RefreshOptions();
+		}
+		Found = FindEnvironment();
+	}
+	if (Found == nullptr)
+	{
+		return false;
+	}
+	const TSharedPtr<FMassDebuggerEnvironment> Environment = *Found;
+	if (EnvironmentComboBox.IsValid())
+	{
+		// the combo box reports the change through HandleEnvironmentChanged
+		EnvironmentComboBox->SetSelectedItem(Environment);
+	}
+	// compared by wrapper, not by entity manager: a stale wrapper of a re-registered entity manager, or one from before the list was
+	// rebuilt, is replaced by the listed one
+	if (DebuggerModel->Environment != Environment)
+	{
+		HandleEnvironmentChanged(Environment, ESelectInfo::Direct);
+	}
+	return true;
+}
+
+TSharedPtr<const FMassEntityManager> SMassDebugger::GetSelectedEntityManager() const
+{
+	// a stale environment is one the window keeps showing after its entity manager or world went away; an entity manager of no world
+	// stays initialized after the debugger stops tracking it
+	if (DebuggerModel->IsStale())
+	{
+		return nullptr;
+	}
+	TSharedPtr<const FMassEntityManager> EntityManager = DebuggerModel->Environment->GetEntityManager();
+#if WITH_MASSENTITY_DEBUG
+	if (EntityManager.IsValid() && FMassDebugger::FindEnvironmentForEntityManager(*EntityManager) == nullptr)
+	{
+		return nullptr;
+	}
+#endif // WITH_MASSENTITY_DEBUG
+	return EntityManager;
 }
 
 void SMassDebugger::RebuildEnvironmentsList()
