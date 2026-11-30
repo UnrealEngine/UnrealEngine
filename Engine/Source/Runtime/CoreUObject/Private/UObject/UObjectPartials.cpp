@@ -200,8 +200,11 @@ namespace UE::CoreUObject::Private
 					bHasInstancedReference |= P->HasAnyPropertyFlags(CPF_InstancedReference | CPF_ContainsInstancedReference);
 					LastProperty = P;
 				}
-				LastProperty->Next = Class.ChildProperties;
-				Class.ChildProperties = It->FirstProperty;
+				if (LastProperty)
+				{
+					LastProperty->Next = Class.ChildProperties;
+					Class.ChildProperties = It->FirstProperty;
+				}
 			}
 #else
 			if (int32 NumProperties = It->NumProperties)

@@ -229,9 +229,12 @@ namespace UE::Navigation::Rewind
 			const FNavigationPathfindingTarget& Selected)
 		{
 			TArray<UE::Navigation::FPathfindingPoint> UnpackedPoints;
-			const TConstArrayView<UE::Navigation::FPathfindingPoint> Points = Query.IsPointsPacked()
-				? (UE::Navigation::UnpackPathfindingPoints(Query, UnpackedPoints), TConstArrayView<UE::Navigation::FPathfindingPoint>(UnpackedPoints))
-				: TConstArrayView<UE::Navigation::FPathfindingPoint>(Query.Points);
+			TConstArrayView<UE::Navigation::FPathfindingPoint> Points(Query.Points);
+			if (Query.IsPointsPacked())
+			{
+				UE::Navigation::UnpackPathfindingPoints(Query, UnpackedPoints);
+				Points = UnpackedPoints;
+			}
 			if (Selected.Kind == ENavigationPathfindingTargetKind::Link)
 			{
 				const int32 Index = FindLinkPointIndex(Points, Selected);

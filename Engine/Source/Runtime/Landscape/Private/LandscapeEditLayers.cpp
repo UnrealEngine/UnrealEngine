@@ -4575,12 +4575,13 @@ int32 ALandscape::PerformLayersHeightmapsBatchedMerge(const FUpdateLayersContent
 			{
 				FComponentCopyInfo& ComponentCopyInfo = ComponentCopyInfos.Emplace_GetRef();
 				ComponentCopyInfo.Component = Component;
-				ComponentCopyInfo.Texture = Component->GetHeightmap(false);
-				// At this point, the heightmaps we're writing to should have been fully compiled and streamed in by PrepareLayersResources, assert that this is the case : 
+				UTexture2D* Heightmap = Component->GetHeightmap(false);
+				ComponentCopyInfo.Texture = Heightmap;
+				// At this point, the heightmaps we're writing to should have been fully compiled and streamed in by PrepareLayersResources, assert that this is the case :
 				check(!ComponentCopyInfo.Texture->IsDefaultTexture() && !ComponentCopyInfo.Texture->HasPendingInitOrStreaming() && ComponentCopyInfo.Texture->IsFullyStreamedIn());
 
 				// Effective area of the texture affecting this component (because of texture sharing) :
-				ComponentCopyInfo.TextureOffset = FIntPoint(static_cast<int32>(Component->HeightmapScaleBias.Z * ComponentCopyInfo.Texture->GetPartial<FTextureBuildData>().Source.GetSizeX()), static_cast<int32>(Component->HeightmapScaleBias.W * ComponentCopyInfo.Texture->GetPartial<FTextureBuildData>().Source.GetSizeY()));
+				ComponentCopyInfo.TextureOffset = FIntPoint(static_cast<int32>(Component->HeightmapScaleBias.Z * Heightmap->GetPartial<FTextureBuildData>().Source.GetSizeX()), static_cast<int32>(Component->HeightmapScaleBias.W * Heightmap->GetPartial<FTextureBuildData>().Source.GetSizeY()));
 		
 				RenderBatch->ComputeSubsectionRects(Component, /*OutSubsectionRects = */ComponentCopyInfo.SourceSubsectionRects, /*OutSubsectionRectsWithDuplicateBorders = */ComponentCopyInfo.DestinationSubsectionRects);
 				check(ComponentCopyInfo.SourceSubsectionRects.Num() == TotalNumSubsections);
