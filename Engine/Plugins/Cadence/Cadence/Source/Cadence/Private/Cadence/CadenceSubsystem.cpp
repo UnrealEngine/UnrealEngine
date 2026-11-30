@@ -67,6 +67,20 @@
 
 DEFINE_LOG_CATEGORY(LogCadence);
 
+/** cadence.Debug.Reports storage for a resim report, reused from one resim to the next so a resim does not allocate: every tracked object's head state before and after the resim, each object's index in the after list and the report's head corrections. */
+struct FCadenceResimReportScratch
+{
+	TArray<FCadenceTrackedState> HeadStatesBefore;
+	TArray<FCadenceTrackedState> HeadStatesAfter;
+	TMap<TWeakObjectPtr<UObject>, int32> AfterIndexByObject;
+	TArray<FCadenceHeadCorrection> HeadCorrections;
+
+	SIZE_T GetAllocatedSize() const
+	{
+		return HeadStatesBefore.GetAllocatedSize() + HeadStatesAfter.GetAllocatedSize() + AfterIndexByObject.GetAllocatedSize() + HeadCorrections.GetAllocatedSize();
+	}
+};
+
 static bool ShouldStopForPredictsCircuitBreaker(const UWorld* World)
 {
 	return World
@@ -770,8 +784,22 @@ namespace
 		return PhysScene ? PhysScene->GetSolver() : nullptr;
 	}
 
-	/** One cadence.Debug.Reports resim report for a client's game-thread replay, on its own or interleaved with a Cadence-driven physics resim; CpuSeconds runs from StartCycles, HeadStatesBefore, read before the rewind, gives how far the replay moved each tracked object, and RewindErrorCm is the aligned error at the rewind slot when the drive measured it. */
-	void ReportResim(const UWorld* World, uint64 RewindFrame, uint64 HeadFrame, int32 ReplayedFrames, int32 NumTargets, uint64 StartCycles, UCadenceStateCacheSubsystem* StateCache, const TArray<FCadenceTrackedState>& HeadStatesBefore, bool bSkipped, double RewindErrorCm = -1.0)
+	/** Scratch as this resim needs it: created when reports are on, freed when they are off. */
+	FCadenceResimReportScratch* UpdateResimReportScratch(TUniquePtr<FCadenceResimReportScratch>& Scratch, bool bReport)
+	{
+		if (!bReport)
+		{
+			Scratch.Reset();
+		}
+		else if (!Scratch.IsValid())
+		{
+			Scratch = MakeUnique<FCadenceResimReportScratch>();
+		}
+		return Scratch.Get();
+	}
+
+	/** One cadence.Debug.Reports resim report for a client's game-thread replay, on its own or interleaved with a Cadence-driven physics resim; CpuSeconds runs from StartCycles, Scratch's HeadStatesBefore, read before the rewind, gives how far the replay moved each tracked object, the rest of Scratch is storage reused from one report to the next, and RewindErrorCm is the aligned error at the rewind slot when the drive measured it. */
+	void ReportResim(const UWorld* World, uint64 RewindFrame, uint64 HeadFrame, int32 ReplayedFrames, int32 NumTargets, uint64 StartCycles, UCadenceStateCacheSubsystem* StateCache, FCadenceResimReportScratch& Scratch, bool bSkipped, double RewindErrorCm = -1.0)
 	{
 		if (!UE::Cadence::Reports::IsEnabled())
 		{
@@ -786,23 +814,30 @@ namespace
 		Report.bSkipped = bSkipped;
 		Report.RewindErrorCm = RewindErrorCm;
 		Report.CpuSeconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartCycles);
+		Report.HeadCorrections = MoveTemp(Scratch.HeadCorrections);
+		Report.HeadCorrections.Reset();
 		if (StateCache != nullptr)
 		{
-			TArray<FCadenceTrackedState> HeadStatesAfter;
-			StateCache->ReadTrackedStates(HeadStatesAfter);
-			for (const FCadenceTrackedState& Before : HeadStatesBefore)
+			StateCache->ReadTrackedStates(Scratch.HeadStatesAfter);
+			Scratch.AfterIndexByObject.Reset();
+			for (int32 AfterIndex = 0; AfterIndex < Scratch.HeadStatesAfter.Num(); ++AfterIndex)
 			{
-				const FCadenceTrackedState* After = HeadStatesAfter.FindByPredicate([&Before](const FCadenceTrackedState& Candidate) { return Candidate.Object == Before.Object; });
-				if (After == nullptr)
+				Scratch.AfterIndexByObject.FindOrAdd(Scratch.HeadStatesAfter[AfterIndex].Object, AfterIndex);
+			}
+			for (const FCadenceTrackedState& Before : Scratch.HeadStatesBefore)
+			{
+				const int32* AfterIndex = Scratch.AfterIndexByObject.Find(Before.Object);
+				if (AfterIndex == nullptr)
 				{
 					continue;
 				}
+				const FCadenceTrackedState& After = Scratch.HeadStatesAfter[*AfterIndex];
 				FCadenceHeadCorrection& Correction = Report.HeadCorrections.AddDefaulted_GetRef();
 				Correction.Object = Before.Object.Get();
-				Correction.PosCm = FVector::Dist(Before.State.X, After->State.X);
-				Correction.RotDeg = FMath::RadiansToDegrees(Before.State.R.AngularDistance(After->State.R));
+				Correction.PosCm = FVector::Dist(Before.State.X, After.State.X);
+				Correction.RotDeg = FMath::RadiansToDegrees(Before.State.R.AngularDistance(After.State.R));
 				const FVector Heading = (Before.State.V.SizeSquared() > 1.0) ? Before.State.V.GetSafeNormal() : Before.State.R.GetForwardVector();
-				Correction.AlongHeadingCm = FVector::DotProduct(After->State.X - Before.State.X, Heading);
+				Correction.AlongHeadingCm = FVector::DotProduct(After.State.X - Before.State.X, Heading);
 				Report.MinAlongHeadingCm = FMath::Min(Report.MinAlongHeadingCm, Correction.AlongHeadingCm);
 				if (Correction.PosCm > Report.MaxHeadCorrectionCm)
 				{
@@ -812,6 +847,7 @@ namespace
 			}
 		}
 		UE::Cadence::Reports::BroadcastResim(Report);
+		Scratch.HeadCorrections = MoveTemp(Report.HeadCorrections);
 	}
 
 	/** Fills FrameInfo's Results fields from World's solver, read after the frame's tick with the clock's CarrySeconds past its last dispatched step of StepSeconds; FrameInfo's PhysicsStepsDispatched is set. */
@@ -2119,7 +2155,7 @@ void UCadenceSubsystem::GetMemoryFootprint(UE::Cadence::FCadenceMemoryFootprint&
 		ObservedBytes += Frame.Bodies.GetAllocatedSize();
 	}
 	OutFootprint.Add(TEXT("Driver.ObservedInputFrames"), ObservedBytes, ObservedInputFrames.Num());
-	OutFootprint.Add(TEXT("Driver.Scratch"), SubTickTraceScratch.GetAllocatedSize() + PartialStepObjects.GetAllocatedSize() + DeclaredFullResimObjects.GetAllocatedSize() + InputOrderedTicks.GetAllocatedSize());
+	OutFootprint.Add(TEXT("Driver.Scratch"), SubTickTraceScratch.GetAllocatedSize() + (ResimReportScratch.IsValid() ? sizeof(FCadenceResimReportScratch) + ResimReportScratch->GetAllocatedSize() : 0) + PartialStepObjects.GetAllocatedSize() + DeclaredFullResimObjects.GetAllocatedSize() + InputOrderedTicks.GetAllocatedSize());
 
 	const UWorld* World = GetWorld();
 	if (const UCadenceStateCacheSubsystem* StateCache = World ? World->GetSubsystem<UCadenceStateCacheSubsystem>() : nullptr)
@@ -3072,13 +3108,17 @@ void UCadenceSubsystem::DrivePhysicsResim(UWorld* World)
 
 	const bool bLog = GCadenceDebugLogPhysicsResim != 0;
 	const bool bMarshalGameThreadWrites = GCadenceResimMarshalGameThreadWrites != 0;
-	const uint64 ResimStartCycles = UE::Cadence::Reports::IsEnabled() ? FPlatformTime::Cycles64() : 0;
+	const bool bReport = UE::Cadence::Reports::IsEnabled();
+	const uint64 ResimStartCycles = bReport ? FPlatformTime::Cycles64() : 0;
 
 	/** Every tracked object's head pose before the rewind, so the report can say how far the resim moved each one. */
-	TArray<FCadenceTrackedState> HeadStatesBefore;
-	if (UCadenceStateCacheSubsystem* HeadCache = UE::Cadence::Reports::IsEnabled() ? UCadenceStateCacheSubsystem::GetActiveFor(World) : nullptr)
+	if (FCadenceResimReportScratch* ReportScratch = UpdateResimReportScratch(ResimReportScratch, bReport))
 	{
-		HeadCache->ReadTrackedStates(HeadStatesBefore);
+		ReportScratch->HeadStatesBefore.Reset();
+		if (UCadenceStateCacheSubsystem* HeadCache = UCadenceStateCacheSubsystem::GetActiveFor(World))
+		{
+			HeadCache->ReadTrackedStates(ReportScratch->HeadStatesBefore);
+		}
 	}
 
 	if (UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(World))
@@ -3284,7 +3324,10 @@ void UCadenceSubsystem::DrivePhysicsResim(UWorld* World)
 	{
 		EndGameThreadReplay(ReplayContext);
 		ReplayScope.Reset();
-		ReportResim(World, static_cast<uint64>(ResimStep), ReplayContext.LiveHeadFrame, (LastStep - ResimStep) + 1, ReplayContext.NumCorrections, ResimStartCycles, ReplayContext.StateCache, HeadStatesBefore, /*bSkipped*/ false);
+		if (bReport)
+		{
+			ReportResim(World, static_cast<uint64>(ResimStep), ReplayContext.LiveHeadFrame, (LastStep - ResimStep) + 1, ReplayContext.NumCorrections, ResimStartCycles, ReplayContext.StateCache, *ResimReportScratch, /*bSkipped*/ false);
+		}
 
 		if (bLog && ReplayContext.NumReassertedBodies > 0)
 		{
@@ -4947,14 +4990,15 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 		return;
 	}
 
-	const uint64 ResimStartCycles = UE::Cadence::Reports::IsEnabled() ? FPlatformTime::Cycles64() : 0;
+	const bool bReport = UE::Cadence::Reports::IsEnabled();
+	const uint64 ResimStartCycles = bReport ? FPlatformTime::Cycles64() : 0;
 	/** Set when the aligned server state matched the prediction, so the report says nothing replayed by choice. */
 	bool bSkipped = false;
 	/** Every tracked object's head pose before the rewind, so the report can say how far the resim moved each one. */
-	TArray<FCadenceTrackedState> HeadStatesBefore;
-	if (UE::Cadence::Reports::IsEnabled())
+	if (FCadenceResimReportScratch* ReportScratch = UpdateResimReportScratch(ResimReportScratch, bReport))
 	{
-		StateCache->ReadTrackedStates(HeadStatesBefore);
+		ReportScratch->HeadStatesBefore.Reset();
+		StateCache->ReadTrackedStates(ReportScratch->HeadStatesBefore);
 	}
 	const int32 NumTargets = Targets.Num();
 
@@ -5176,7 +5220,13 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 	/** Slot Head+1 is the live state, so restoring it applies the correction with nothing to replay. */
 	if (RewindFrame == NextFrame)
 	{
-		ON_SCOPE_EXIT{ ReportResim(World, RewindFrame, LiveHeadFrame, 0, NumTargets, ResimStartCycles, StateCache, HeadStatesBefore, bSkipped, RewindErrorCm); };
+		ON_SCOPE_EXIT
+		{
+			if (bReport)
+			{
+				ReportResim(World, RewindFrame, LiveHeadFrame, 0, NumTargets, ResimStartCycles, StateCache, *ResimReportScratch, bSkipped, RewindErrorCm);
+			}
+		};
 		UE::Cadence::FCadencePerfScope HeadRestoreScope(&PerfCounters, UE::Cadence::EPerfPhase::HeadRestore);
 		FCadenceReplayScope HeadScope(*World, StateCache);
 		TArray<UObject*> Restored;
@@ -5413,7 +5463,10 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 		EndGameThreadReplay(ReplayContext);
 		/** The judging rewinds and partial steps count against the guard as a resim would. */
 		ArmResimGuard();
-		ReportResim(World, RewindFrame, LiveHeadFrame, 0, NumTargets, ResimStartCycles, StateCache, HeadStatesBefore, bSkipped, RewindErrorCm);
+		if (bReport)
+		{
+			ReportResim(World, RewindFrame, LiveHeadFrame, 0, NumTargets, ResimStartCycles, StateCache, *ResimReportScratch, bSkipped, RewindErrorCm);
+		}
 		if (bLog)
 		{
 			UE_CADENCE_LOG(Log, "CadenceFrame=%llu GT resim SKIPPED: the server's state at lf=%llu, aligned, matches the prediction for %d target(s), %d later slot(s) judged",
@@ -5442,7 +5495,10 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 	}
 	ConsecutiveResimStops = (Outcome != ECadenceResimOutcome::ReachedHead) ? ConsecutiveResimStops + 1 : 0;
 	EndGameThreadReplay(ReplayContext);
-	ReportResim(World, RewindFrame, LiveHeadFrame, static_cast<int32>(NextFrame - ReplayFromFrame), NumTargets, ResimStartCycles, StateCache, HeadStatesBefore, bSkipped, RewindErrorCm);
+	if (bReport)
+	{
+		ReportResim(World, RewindFrame, LiveHeadFrame, static_cast<int32>(NextFrame - ReplayFromFrame), NumTargets, ResimStartCycles, StateCache, *ResimReportScratch, bSkipped, RewindErrorCm);
+	}
 
 	++DriverStats.GameThreadResims;
 	++DriverStats.TotalGameThreadResims;

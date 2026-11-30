@@ -1071,6 +1071,9 @@ private:
 	/** Per-sub-tick trace, so a broken frame model names the sub-tick that lost its step; a member so the loop does not allocate. */
 	TArray<FCadenceSubTickTrace> SubTickTraceScratch;
 
+	/** cadence.Debug.Reports storage a resim report reuses; exists from the first resim that finds reports on until one finds them off. */
+	TUniquePtr<struct FCadenceResimReportScratch> ResimReportScratch;
+
 	/** Full-resim body set last pushed to solver, and the solver it was pushed to; compared to avoid redundant physics-thread dispatch. */
 	TArray<Chaos::FConstPhysicsObjectHandle> DeclaredFullResimObjects;
 	const Chaos::FPhysicsSolver* DeclaredFullResimSolver = nullptr;

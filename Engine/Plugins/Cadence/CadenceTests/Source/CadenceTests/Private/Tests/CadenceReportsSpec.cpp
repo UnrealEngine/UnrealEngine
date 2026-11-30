@@ -12,6 +12,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Math/Transform.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/Optional.h"
 
 #if WITH_EDITOR
 #if WITH_AUTOMATION_WORKER
@@ -280,6 +281,47 @@ namespace UE::Cadence::Tests::Private::ReportsSpec
 		virtual void RestoreLiveDependentTransform_GameThread() override
 		{
 			Restores.Add({ FTransform::Identity, 0, nullptr, ERestore::Live });
+		}
+
+	private:
+		TWeakObjectPtr<AActor> Actor;
+	};
+
+	/** A tracked source whose state reads or not, switched by the first rewind that restores it once a test arms the switch. */
+	class FSwitchedSource : public ICadenceStateSource
+	{
+	public:
+		explicit FSwitchedSource(AActor* InActor)
+			: Actor(InActor)
+		{
+		}
+
+		bool bReadable = true;
+		/** What bReadable becomes when a rewind next restores the source. */
+		TOptional<bool> ReadableAfterRestore;
+
+		virtual bool ReadState_GameThread(FCadenceBodyState& OutState) const override
+		{
+			if (!bReadable || !Actor.IsValid())
+			{
+				return false;
+			}
+			OutState.X = Actor->GetActorLocation();
+			OutState.R = Actor->GetActorQuat();
+			return true;
+		}
+		virtual bool RestoreState_GameThread(const FCadenceBodyState& State) override
+		{
+			if (ReadableAfterRestore.IsSet())
+			{
+				bReadable = ReadableAfterRestore.GetValue();
+				ReadableAfterRestore.Reset();
+			}
+			return Actor.IsValid() && Actor->SetActorLocationAndRotation(State.X, State.R);
+		}
+		virtual bool IsValid_GameThread() const override
+		{
+			return Actor.IsValid();
 		}
 
 	private:
@@ -599,6 +641,173 @@ void FCadenceReportsSpec::Define()
 			TestTrue(TEXT("At least the corrected actor is a target"), Resim->NumTargets >= 1);
 			TestTrue(TEXT("Measured some CPU time, under a second"), Resim->CpuSeconds > 0.0 && Resim->CpuSeconds < 1.0);
 			AddInfo(FString::Printf(TEXT("Resim over %d frame(s) took %.9f s"), Resim->ReplayedFrames, Resim->CpuSeconds));
+		});
+
+		It("reports a head correction for each object read both before and after a resim, in the order read before it", [this]()
+		{
+			UWorld* ClientWorld = Fixture.ClientContext.World;
+			const FVector Location(100.0, 0.0, 50.0);
+			AActor* Corrected = SpawnTrackableActor(*ClientWorld, Location);
+			AActor* Still = SpawnTrackableActor(*ClientWorld, FVector(0.0, 300.0, 50.0));
+			AActor* Leaving = SpawnTrackableActor(*ClientWorld, FVector(0.0, -300.0, 50.0));
+			AActor* Arriving = SpawnTrackableActor(*ClientWorld, FVector(300.0, 300.0, 50.0));
+			if (Corrected == nullptr || Still == nullptr || Leaving == nullptr || Arriving == nullptr)
+			{
+				AddError(TEXT("Couldn't spawn the actors on the client"));
+				return;
+			}
+			const TSharedRef<FSwitchedSource> LeavingSource = MakeShared<FSwitchedSource>(Leaving);
+			const TSharedRef<FSwitchedSource> ArrivingSource = MakeShared<FSwitchedSource>(Arriving);
+			if (StateCache->RegisterActorSource(Corrected) == INDEX_NONE || StateCache->RegisterSource(LeavingSource, Leaving) == INDEX_NONE
+				|| StateCache->RegisterActorSource(Still) == INDEX_NONE || StateCache->RegisterSource(ArrivingSource, Arriving) == INDEX_NONE)
+			{
+				AddError(TEXT("Couldn't track the actors on the client"));
+				return;
+			}
+			Fixture.Tick(10);
+
+			uint64 LocalFrame = 0;
+			int32 ServerFrame = 0;
+			if (!FindStampedFrame(2, LocalFrame, ServerFrame))
+			{
+				AddError(TEXT("No recent client frame with a server stamp"));
+				return;
+			}
+			StateCache->TryConsumeAuthoritativeState(Corrected, ServerFrame, Location + FVector(200.0, 0.0, 0.0), FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			LeavingSource->ReadableAfterRestore = false;
+			ArrivingSource->bReadable = false;
+			ArrivingSource->ReadableAfterRestore = true;
+
+			TArray<FCadenceTrackedState> Before;
+			StateCache->ReadTrackedStates(Before);
+			TArray<const UObject*> Expected;
+			for (const FCadenceTrackedState& Tracked : Before)
+			{
+				if (Tracked.Object.Get() != Leaving)
+				{
+					Expected.Add(Tracked.Object.Get());
+				}
+			}
+			TestTrue(TEXT("The leaving actor is read before the resim"), Expected.Num() + 1 == Before.Num());
+			TestFalse(TEXT("The arriving actor is not read before the resim"), Expected.Contains(Arriving));
+
+			Resims.Reset();
+			Fixture.Tick(3);
+			const FCadenceResimReport* Resim = Resims.FindByPredicate([ClientWorld](const FCadenceResimReport& Report) { return Report.World == ClientWorld; });
+			if (Resim == nullptr)
+			{
+				AddError(TEXT("No resim report from the client"));
+				return;
+			}
+			TestFalse(TEXT("The resim's rewind stopped the leaving actor from being read"), LeavingSource->bReadable);
+			TestTrue(TEXT("The resim's rewind started the arriving actor being read"), ArrivingSource->bReadable);
+
+			TArray<const UObject*> Reported;
+			for (const FCadenceHeadCorrection& Head : Resim->HeadCorrections)
+			{
+				Reported.Add(Head.Object);
+			}
+			TestTrue(FString::Printf(TEXT("One head correction per object read on both sides, in the order read before the resim: expected %d, got %d"), Expected.Num(), Reported.Num()), Reported == Expected);
+			TestFalse(TEXT("No head correction for the actor that stopped being read"), Reported.Contains(Leaving));
+			TestFalse(TEXT("No head correction for the actor that started being read"), Reported.Contains(Arriving));
+
+			const FCadenceHeadCorrection* CorrectedHead = Resim->HeadCorrections.FindByPredicate([Corrected](const FCadenceHeadCorrection& Head) { return Head.Object == Corrected; });
+			const FCadenceHeadCorrection* StillHead = Resim->HeadCorrections.FindByPredicate([Still](const FCadenceHeadCorrection& Head) { return Head.Object == Still; });
+			if (!TestNotNull(TEXT("A head correction for the corrected actor"), CorrectedHead) || !TestNotNull(TEXT("A head correction for the actor nobody corrected"), StillHead))
+			{
+				return;
+			}
+			TestEqual(TEXT("The corrected actor moved the 200 cm the server put it"), CorrectedHead->PosCm, 200.0, 0.01);
+			TestEqual(TEXT("The corrected actor did not turn"), CorrectedHead->RotDeg, 0.0, 0.01);
+			TestEqual(TEXT("The corrected actor moved along its forward axis"), CorrectedHead->AlongHeadingCm, 200.0, 0.01);
+			TestEqual(TEXT("The actor nobody corrected did not move"), StillHead->PosCm, 0.0, 0.01);
+			TestTrue(TEXT("The largest head correction is at least the corrected actor's"), Resim->MaxHeadCorrectionCm >= CorrectedHead->PosCm);
+		});
+
+		It("reports only the second resim's head corrections when a client resimulates twice", [this]()
+		{
+			UWorld* ClientWorld = Fixture.ClientContext.World;
+			const FVector Location(100.0, 0.0, 50.0);
+			AActor* Corrected = SpawnTrackableActor(*ClientWorld, Location);
+			AActor* Still = SpawnTrackableActor(*ClientWorld, FVector(0.0, 300.0, 50.0));
+			AActor* Leaving = SpawnTrackableActor(*ClientWorld, FVector(0.0, -300.0, 50.0));
+			if (Corrected == nullptr || Still == nullptr || Leaving == nullptr)
+			{
+				AddError(TEXT("Couldn't spawn the actors on the client"));
+				return;
+			}
+			const TSharedRef<FSwitchedSource> LeavingSource = MakeShared<FSwitchedSource>(Leaving);
+			if (StateCache->RegisterActorSource(Corrected) == INDEX_NONE || StateCache->RegisterSource(LeavingSource, Leaving) == INDEX_NONE || StateCache->RegisterActorSource(Still) == INDEX_NONE)
+			{
+				AddError(TEXT("Couldn't track the actors on the client"));
+				return;
+			}
+			Fixture.Tick(10);
+
+			uint64 LocalFrame = 0;
+			int32 ServerFrame = 0;
+			if (!FindStampedFrame(2, LocalFrame, ServerFrame))
+			{
+				AddError(TEXT("No recent client frame with a server stamp for the first resim"));
+				return;
+			}
+			StateCache->TryConsumeAuthoritativeState(Corrected, ServerFrame, Location + FVector(200.0, 0.0, 0.0), FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			Resims.Reset();
+			Fixture.Tick(3);
+			const FCadenceResimReport* First = Resims.FindByPredicate([ClientWorld](const FCadenceResimReport& Report) { return Report.World == ClientWorld; });
+			if (First == nullptr)
+			{
+				AddError(TEXT("No report of the first resim from the client"));
+				return;
+			}
+			TestEqual(TEXT("The first resim reports a head correction for each of the three actors"), First->HeadCorrections.Num(), 3);
+			Fixture.Tick(10);
+
+			if (!FindStampedFrame(2, LocalFrame, ServerFrame))
+			{
+				AddError(TEXT("No recent client frame with a server stamp for the second resim"));
+				return;
+			}
+			StateCache->TryConsumeAuthoritativeState(Corrected, ServerFrame, Location + FVector(350.0, 0.0, 0.0), FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			LeavingSource->ReadableAfterRestore = false;
+
+			TArray<FCadenceTrackedState> Before;
+			StateCache->ReadTrackedStates(Before);
+			TArray<const UObject*> Expected;
+			for (const FCadenceTrackedState& Tracked : Before)
+			{
+				if (Tracked.Object.Get() != Leaving)
+				{
+					Expected.Add(Tracked.Object.Get());
+				}
+			}
+
+			Resims.Reset();
+			Fixture.Tick(3);
+			const FCadenceResimReport* Second = Resims.FindByPredicate([ClientWorld](const FCadenceResimReport& Report) { return Report.World == ClientWorld; });
+			if (Second == nullptr)
+			{
+				AddError(TEXT("No report of the second resim from the client"));
+				return;
+			}
+			TestFalse(TEXT("The second resim's rewind stopped the leaving actor from being read"), LeavingSource->bReadable);
+
+			TArray<const UObject*> Reported;
+			for (const FCadenceHeadCorrection& Head : Second->HeadCorrections)
+			{
+				Reported.Add(Head.Object);
+			}
+			TestTrue(FString::Printf(TEXT("The second report holds only its own head corrections: expected %d, got %d"), Expected.Num(), Reported.Num()), Reported == Expected);
+			TestFalse(TEXT("No head correction in the second report for the actor that stopped being read"), Reported.Contains(Leaving));
+
+			const FCadenceHeadCorrection* CorrectedHead = Second->HeadCorrections.FindByPredicate([Corrected](const FCadenceHeadCorrection& Head) { return Head.Object == Corrected; });
+			const FCadenceHeadCorrection* StillHead = Second->HeadCorrections.FindByPredicate([Still](const FCadenceHeadCorrection& Head) { return Head.Object == Still; });
+			if (!TestNotNull(TEXT("A head correction for the corrected actor in the second report"), CorrectedHead) || !TestNotNull(TEXT("A head correction for the actor nobody corrected in the second report"), StillHead))
+			{
+				return;
+			}
+			TestEqual(TEXT("The second resim moved the corrected actor the 150 cm between the two server states"), CorrectedHead->PosCm, 150.0, 0.01);
+			TestEqual(TEXT("The actor nobody corrected did not move in the second resim"), StillHead->PosCm, 0.0, 0.01);
 		});
 
 		It("reports a state within the thresholds as not above them", [this]()
@@ -1312,6 +1521,54 @@ void FCadenceReportsSpec::Define()
 			Fixture.Tick(3);
 			TestEqual(TEXT("No correction reports"), Corrections.Num(), 0);
 			TestEqual(TEXT("No resim reports"), Resims.Num(), 0);
+		});
+
+		It("frees the resim report storage at the first resim after the reports cvar is turned off", [this]()
+		{
+			UWorld* ClientWorld = Fixture.ClientContext.World;
+			const UCadenceSubsystem* Cadence = UCadenceSubsystem::GetActiveFor(ClientWorld);
+			const FVector Location(100.0, 100.0, 50.0);
+			AActor* Actor = SpawnTrackableActor(*ClientWorld, Location);
+			if (Cadence == nullptr || Actor == nullptr || StateCache->RegisterActorSource(Actor) == INDEX_NONE)
+			{
+				AddError(TEXT("Couldn't track an actor on the client"));
+				return;
+			}
+
+			/** The driver's other scratch arrays only grow, so a drop in this entry is the report storage going away. */
+			const auto ResimAndReadScratchBytes = [this, Cadence, Actor, &Location](double OffsetCm, uint64& OutBytes)
+			{
+				Fixture.Tick(10);
+				uint64 LocalFrame = 0;
+				int32 ServerFrame = 0;
+				if (!FindStampedFrame(2, LocalFrame, ServerFrame))
+				{
+					return false;
+				}
+				const uint64 ResimsBefore = Cadence->GetDriverStats().TotalPhysicsResims + Cadence->GetDriverStats().TotalGameThreadResims + Cadence->GetDriverStats().TotalHeadGameThreadResims;
+				StateCache->TryConsumeAuthoritativeState(Actor, ServerFrame, Location + FVector(OffsetCm, 0.0, 0.0), FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+				Fixture.Tick(3);
+				UE::Cadence::FCadenceMemoryFootprint Footprint;
+				Cadence->GetMemoryFootprint(Footprint);
+				const UE::Cadence::FCadenceMemoryFootprint::FEntry* Scratch = Footprint.Find(TEXT("Driver.Scratch"));
+				OutBytes = Scratch ? Scratch->Bytes : 0;
+				return Cadence->GetDriverStats().TotalPhysicsResims + Cadence->GetDriverStats().TotalGameThreadResims + Cadence->GetDriverStats().TotalHeadGameThreadResims > ResimsBefore;
+			};
+
+			uint64 BytesWithReports = 0;
+			uint64 BytesAfterReportsOff = 0;
+			if (!ResimAndReadScratchBytes(200.0, BytesWithReports))
+			{
+				AddError(TEXT("No resim on the client with reports on"));
+				return;
+			}
+			Fixture.CVars.SetInt(TEXT("cadence.Debug.Reports"), 0);
+			if (!ResimAndReadScratchBytes(350.0, BytesAfterReportsOff))
+			{
+				AddError(TEXT("No resim on the client with reports off"));
+				return;
+			}
+			TestTrue(FString::Printf(TEXT("The driver's scratch shrank once a resim found reports off: %llu bytes with reports, %llu after"), BytesWithReports, BytesAfterReportsOff), BytesAfterReportsOff < BytesWithReports);
 		});
 
 		It("teleport-sized correction snaps", [this]()
