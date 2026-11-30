@@ -182,7 +182,17 @@ namespace Metasound
 
 		void Reset(const FResetParams& InParams)
 		{
-			Execute();
+			// A pooled voice comes back as a new one, so it fades in like a fresh operator rather than from the last voice's pan.
+			for (float& Gain : LastUpdateGainsPerChannel)
+			{
+				Gain = -1.f;
+			}
+
+			// The operator cache resets with no table before pooling, and the output has no rows to write.
+			if (InParams.OperatorSettings.GetAudioBufferTable())
+			{
+				Execute();
+			}
 		}
 
 		void ApplyGains(const Audio::IDiscretePanner::FOutputParams& InOutput)

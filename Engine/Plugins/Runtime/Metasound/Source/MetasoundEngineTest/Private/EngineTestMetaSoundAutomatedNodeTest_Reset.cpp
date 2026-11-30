@@ -35,7 +35,7 @@ namespace Metasound::EngineTest
 		ECVF_Default);
 
 	// Delivery lives on the graph operator, so resetting a node operator directly never exercises it.
-	static void CheckGraphDeliversTableAtReset(FAutomationTestBase& InTest, const Frontend::FNodeRegistryKey& InRegistryKey, const INode& InNode, const FOperatorSettings& InSettings, const FMetasoundEnvironment& InEnvironment)
+	static void CheckGraphDeliversTableAtReset(FAutomationTestBase& InTest, const Frontend::FNodeRegistryKey& InRegistryKey, const INode& InNode, const FOperatorSettings& InSettings, const FMetasoundEnvironment& InEnvironment, const bool bDriveAudioInputsInline)
 	{
 		// A graph of one boundary node is malformed and the builder asserts on it. Real graphs cover these.
 		static const FName InputNodeNamespace = "Input";
@@ -62,6 +62,24 @@ namespace Metasound::EngineTest
 			return;
 		}
 
+		// Undriven inputs forward their absence. Inline ones force a copy into a table row, which a tableless reset has no row for.
+		TArray<FVertexName> InlineInputNames;
+		if (bDriveAudioInputsInline)
+		{
+			for (const FInputDataVertex& Vertex : InNode.GetVertexInterface().GetInputInterface())
+			{
+				if (Vertex.DataTypeName == GetMetasoundDataTypeName<FAudioBuffer>())
+				{
+					InlineInputNames.Add(Vertex.VertexName);
+				}
+			}
+
+			if (InlineInputNames.IsEmpty())
+			{
+				return;
+			}
+		}
+
 		// Read as each FAudioBuffer is constructed, so it has to come before the graph is built.
 		const FScopedBufferTableLever TableLever{1};
 
@@ -78,7 +96,34 @@ namespace Metasound::EngineTest
 			Graph.AddOutputDataSource(InNode, VertexName);
 		}
 
-		FInputVertexInterfaceData GraphInputData;
+		for (const FVertexName& VertexName : InlineInputNames)
+		{
+			Graph.AddInputDataDestination(InNode, VertexName);
+		}
+
+		FInputVertexInterfaceData GraphInputData{Graph.GetVertexInterface().GetInputInterface()};
+		FOperatorSettings InlineSettings = InSettings;
+		InlineSettings.SetAudioBufferTable(nullptr);
+		TArray<TDataWriteReference<FAudioBuffer>> InlineInputs;
+		for (const FVertexName& VertexName : InlineInputNames)
+		{
+			TDataReadReference<FAudioBuffer> Input{InlineInputs.Add_GetRef(TDataWriteReference<FAudioBuffer>::CreateNew(InlineSettings))};
+			GraphInputData.BindReadVertex(VertexName, Input);
+		}
+
+		// Reset delivers its table to the graph's inputs as well, so they have to be put back inline and written again.
+		auto FeedInlineInputs = [&InlineInputs]()
+		{
+			for (const TDataWriteReference<FAudioBuffer>& Input : InlineInputs)
+			{
+				Input->SetAudioBufferTable(nullptr);
+				for (float& Sample : Input->GetOrCreateView())
+				{
+					Sample = 0.5f;
+				}
+			}
+		};
+		FeedInlineInputs();
 		const FBuildGraphOperatorParams GraphParams{Graph, BuiltSettings, GraphInputData, InEnvironment};
 		FBuildResults GraphBuildResults;
 		FOperatorBuilder Builder{FOperatorBuilderSettings::GetDefaultSettings()};
@@ -110,6 +155,11 @@ namespace Metasound::EngineTest
 		const int32 BuiltRowsBefore = BuiltTable->GetNumRowsMaterialized();
 		RenderBlocks(*BuiltTable.Get());
 
+		// The operator cache resets with no table before pooling, so every node has to survive that before it is revived below.
+		FOperatorSettings HibernateSettings = InSettings;
+		HibernateSettings.SetAudioBufferTable(nullptr);
+		GraphReset(GraphOperator.Get(), IOperator::FResetParams{HibernateSettings, InEnvironment});
+
 		// Silence by omission is legitimate and leaves nothing to observe.
 		if (BuiltTable->GetNumRowsMaterialized() == BuiltRowsBefore)
 		{
@@ -119,6 +169,7 @@ namespace Metasound::EngineTest
 		FOperatorSettings RevivedSettings = InSettings;
 		RevivedSettings.SetAudioBufferTable(RevivedTable.Get());
 		GraphReset(GraphOperator.Get(), IOperator::FResetParams{RevivedSettings, InEnvironment});
+		FeedInlineInputs();
 
 		const int32 BuiltRowsAtReset = BuiltTable->GetNumRowsMaterialized();
 		const int32 RevivedRowsAtReset = RevivedTable->GetNumRowsMaterialized();
@@ -126,14 +177,14 @@ namespace Metasound::EngineTest
 
 		if (RevivedTable->GetNumRowsMaterialized() == RevivedRowsAtReset)
 		{
-			InTest.AddError(FString::Printf(TEXT("Graph Reset(...) did not deliver the audio buffer table to node %s - %s. Its audio drew rows before the reset and none from the table the reset supplied."),
-				*InRegistryKey.ToString(), *GetPrettyName(InRegistryKey)));
+			InTest.AddError(FString::Printf(TEXT("Graph Reset(...) did not deliver the audio buffer table to node %s - %s%s. Its audio drew rows before the reset and none from the table the reset supplied."),
+				*InRegistryKey.ToString(), *GetPrettyName(InRegistryKey), bDriveAudioInputsInline ? TEXT(" with inline audio inputs") : TEXT("")));
 		}
 
 		if (BuiltTable->GetNumRowsMaterialized() != BuiltRowsAtReset)
 		{
-			InTest.AddError(FString::Printf(TEXT("Node %s - %s kept drawing from the table its graph was built with after Reset(...) supplied a different one."),
-				*InRegistryKey.ToString(), *GetPrettyName(InRegistryKey)));
+			InTest.AddError(FString::Printf(TEXT("Node %s - %s%s kept drawing from the table its graph was built with after Reset(...) supplied a different one."),
+				*InRegistryKey.ToString(), *GetPrettyName(InRegistryKey), bDriveAudioInputsInline ? TEXT(" with inline audio inputs") : TEXT("")));
 		}
 	}
 }
@@ -307,7 +358,8 @@ bool FMetasoundAutomatedNodeTest_Reset::RunTest(const FString& InBatchTestComman
 
 		if (CVarEnforceResetDelivery.GetValueOnAnyThread())
 		{
-			CheckGraphDeliversTableAtReset(*this, RegistryKey, InNode, DefaultOperatorSettings, SourceEnvironment);
+			CheckGraphDeliversTableAtReset(*this, RegistryKey, InNode, DefaultOperatorSettings, SourceEnvironment, false);
+			CheckGraphDeliversTableAtReset(*this, RegistryKey, InNode, DefaultOperatorSettings, SourceEnvironment, true);
 		}
 	};
 
