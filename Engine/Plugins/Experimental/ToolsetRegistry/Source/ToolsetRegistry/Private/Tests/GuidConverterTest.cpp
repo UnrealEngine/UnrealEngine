@@ -11,6 +11,8 @@
 #include "ToolsetRegistry/JsonSchema.h"
 #include "ToolsetRegistry/JsonValueOrError.h"
 #include "ToolsetRegistry/ToolsetJson.h"
+#include "ToolsetRegistry/ToolsetJsonConverter.h"
+#include "ToolsetRegistry/ToolsetRegistry.h"
 #include "Tests/ToolCallTestHelpers.h"
 #include "UObject/Class.h"
 
@@ -279,6 +281,132 @@ void FToolsetGuidConverterSpec::Define()
 		FString Default;
 		TestTrue("Default", TestGuidSchema->Get()->TryGetStringField(TEXT("default"), Default));
 		TestEqual("Default", Default, ZeroHyphenated);
+	});
+
+	It("Hyphenates the FGuid values of a map in a struct parameter default", [this]()
+	{
+		const FToolsetToolManifestEntry ToolEntry = UE::ToolsetRegistry::TestHelpers::BakeToolEntry(
+			UGuidConverterTestObject::StaticClass(), TEXT("TestMapDefault"));
+		const TSharedPtr<FJsonObject>& Schema = ToolEntry.JsonSchema.Get().GetJsonObject();
+		const TSharedPtr<FJsonObject>* InputSchema = nullptr;
+		const TSharedPtr<FJsonObject>* Properties = nullptr;
+		const TSharedPtr<FJsonObject>* HolderSchema = nullptr;
+		const TSharedPtr<FJsonObject>* HolderDefault = nullptr;
+		const TSharedPtr<FJsonObject>* HeldGuids = nullptr;
+		if (!TestTrue("Holder default is baked", Schema.IsValid()
+			&& Schema->TryGetObjectField(TEXT("inputSchema"), InputSchema) && InputSchema
+			&& (*InputSchema)->TryGetObjectField(TEXT("properties"), Properties) && Properties
+			&& (*Properties)->TryGetObjectField(TEXT("holder"), HolderSchema) && HolderSchema
+			&& (*HolderSchema)->TryGetObjectField(TEXT("default"), HolderDefault) && HolderDefault
+			&& (*HolderDefault)->TryGetObjectField(TEXT("heldGuids"), HeldGuids) && HeldGuids))
+		{
+			return;
+		}
+		FString First;
+		TestTrue("Map value present", HeldGuids && (*HeldGuids)->TryGetStringField(TEXT("First"), First));
+		TestEqual("Map value hyphenated", First, FGuid(1, 2, 3, 4).ToString(EGuidFormats::DigitsWithHyphensLower));
+
+		TObjectPtr<UGuidConverterTestObject> TestObject = NewObject<UGuidConverterTestObject>();
+		UE::ToolsetRegistry::FJsonValueOrError Result = UE::ToolsetRegistry::TestHelpers::ExecuteToolCallWithJson(
+			TestObject, TEXT("TestMapDefault"), FString::Printf(TEXT(R"({"guids": {"a": "%s"}})"), *SampleHyphenated));
+		TestFalse("A GUID map argument and the omitted map default both parse", Result.HasError());
+		if (Result.HasError())
+		{
+			AddInfo(Result.GetError());
+		}
+	});
+
+	It("Exports a struct parameter default's FVector and FGuid array through their converters", [this]()
+	{
+		const FToolsetToolManifestEntry ToolEntry = UE::ToolsetRegistry::TestHelpers::BakeToolEntry(
+			UGuidConverterTestObject::StaticClass(), TEXT("TestConverterDefault"));
+		const TSharedPtr<FJsonObject>& Schema = ToolEntry.JsonSchema.Get().GetJsonObject();
+		const TSharedPtr<FJsonObject>* InputSchema = nullptr;
+		const TSharedPtr<FJsonObject>* Properties = nullptr;
+		const TSharedPtr<FJsonObject>* HolderSchema = nullptr;
+		const TSharedPtr<FJsonObject>* HolderDefault = nullptr;
+		if (!TestTrue("Holder default is baked", Schema.IsValid()
+			&& Schema->TryGetObjectField(TEXT("inputSchema"), InputSchema) && InputSchema
+			&& (*InputSchema)->TryGetObjectField(TEXT("properties"), Properties) && Properties
+			&& (*Properties)->TryGetObjectField(TEXT("holder"), HolderSchema) && HolderSchema
+			&& (*HolderSchema)->TryGetObjectField(TEXT("default"), HolderDefault) && HolderDefault))
+		{
+			return;
+		}
+
+		FProperty* OffsetProperty = FGuidConverterTestConverterHolder::StaticStruct()->FindPropertyByName(
+			GET_MEMBER_NAME_CHECKED(FGuidConverterTestConverterHolder, Offset));
+		UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get();
+		const auto VectorConverter = Registry && OffsetProperty ? Registry->GetConverterForProperty(OffsetProperty) : nullptr;
+		if (!TestTrue("FVector has a converter", VectorConverter.IsValid()))
+		{
+			return;
+		}
+		const FVector ExpectedOffset(1.0, 2.0, 3.0);
+		const TSharedPtr<FJsonValue> Expected = VectorConverter->PropertyToJsonData(OffsetProperty, &ExpectedOffset);
+		const TSharedPtr<FJsonValue> Actual = HolderDefault ? (*HolderDefault)->TryGetField(TEXT("offset")) : nullptr;
+		TestTrue("FVector default is in its converter's form", Expected.IsValid() && Actual.IsValid() && FJsonValue::CompareEqual(*Expected, *Actual));
+
+		const TArray<TSharedPtr<FJsonValue>>* HeldGuids = nullptr;
+		FString First;
+		TestTrue("FGuid array element hyphenated", HolderDefault && (*HolderDefault)->TryGetArrayField(TEXT("heldGuids"), HeldGuids) && HeldGuids
+			&& HeldGuids->Num() == 1 && (*HeldGuids)[0]->TryGetString(First)
+			&& First == FGuid(1, 2, 3, 4).ToString(EGuidFormats::DigitsWithHyphensLower));
+
+		TObjectPtr<UGuidConverterTestObject> TestObject = NewObject<UGuidConverterTestObject>();
+		UE::ToolsetRegistry::FJsonValueOrError Result = UE::ToolsetRegistry::TestHelpers::ExecuteToolCallWithJson(
+			TestObject, TEXT("TestConverterDefault"), TEXT("{}"));
+		TestFalse("The omitted default applies", Result.HasError());
+		if (Result.HasError())
+		{
+			AddInfo(Result.GetError());
+		}
+	});
+
+	It("Keeps a map entry whose value is a null reference in a struct parameter default", [this]()
+	{
+		const FToolsetToolManifestEntry ToolEntry = UE::ToolsetRegistry::TestHelpers::BakeToolEntry(
+			UGuidConverterTestObject::StaticClass(), TEXT("TestNullReferenceMapDefault"));
+		const TSharedPtr<FJsonObject>& Schema = ToolEntry.JsonSchema.Get().GetJsonObject();
+		const TSharedPtr<FJsonObject>* InputSchema = nullptr;
+		const TSharedPtr<FJsonObject>* Properties = nullptr;
+		const TSharedPtr<FJsonObject>* HolderSchema = nullptr;
+		const TSharedPtr<FJsonObject>* HolderDefault = nullptr;
+		const TSharedPtr<FJsonObject>* HeldReferences = nullptr;
+		if (!TestTrue("Holder default is baked", Schema.IsValid()
+			&& Schema->TryGetObjectField(TEXT("inputSchema"), InputSchema) && InputSchema
+			&& (*InputSchema)->TryGetObjectField(TEXT("properties"), Properties) && Properties
+			&& (*Properties)->TryGetObjectField(TEXT("holder"), HolderSchema) && HolderSchema
+			&& (*HolderSchema)->TryGetObjectField(TEXT("default"), HolderDefault) && HolderDefault
+			&& (*HolderDefault)->TryGetObjectField(TEXT("heldReferences"), HeldReferences) && HeldReferences))
+		{
+			return;
+		}
+		// JSON null would be skipped by the map importer, dropping the entry when the default is applied.
+		FString Empty;
+		TestTrue("Null reference entry kept as None", HeldReferences && (*HeldReferences)->TryGetStringField(TEXT("Empty"), Empty) && Empty == TEXT("None"));
+
+		TObjectPtr<UGuidConverterTestObject> TestObject = NewObject<UGuidConverterTestObject>();
+		UE::ToolsetRegistry::FJsonValueOrError Result = UE::ToolsetRegistry::TestHelpers::ExecuteToolCallWithJson(
+			TestObject, TEXT("TestNullReferenceMapDefault"), TEXT("{}"));
+		TestFalse("The omitted default applies", Result.HasError());
+		if (Result.HasError())
+		{
+			AddInfo(Result.GetError());
+		}
+	});
+
+	It("Applies a struct parameter default holding an FGuid when the argument is omitted", [this]()
+	{
+		TObjectPtr<UGuidConverterTestObject> TestObject = NewObject<UGuidConverterTestObject>();
+		UE::ToolsetRegistry::FJsonValueOrError Result = UE::ToolsetRegistry::TestHelpers::ExecuteToolCallWithJson(
+			TestObject, TEXT("TestStructDefault"), TEXT("{}"));
+
+		TestFalse("Should not have error", Result.HasError());
+		if (Result.HasError())
+		{
+			AddInfo(Result.GetError());
+		}
 	});
 }
 

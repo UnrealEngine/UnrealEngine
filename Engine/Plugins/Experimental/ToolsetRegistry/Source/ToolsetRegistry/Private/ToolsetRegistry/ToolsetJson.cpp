@@ -11,8 +11,11 @@
 #include "Dom/JsonValue.h"
 #include "JsonSchema/JsonSchemaGenerator.h"
 #include "Logging/LogScopedVerbosityOverride.h"
+#include "Misc/ScopeExit.h"
+#include "Misc/StringOutputDevice.h"
 #include "Modules/ModuleManager.h"
 #include "Misc/AssertionMacros.h"
+#include "UObject/SoftObjectPtr.h"
 
 #include "AsyncFunctionResult/AsyncFunctionResult.h"
 #include "ToolsetRegistry/JsonConversion.h"
@@ -149,6 +152,27 @@ EPropertyFlags GetCheckFlags(bool UserVisiblePropertiesOnly)
 	return CheckFlags;
 }
 
+TSharedPtr<FJsonValue> CustomExport(FProperty* Property, const void* Value);
+
+// CustomExport for a schema default. A null reference held as a map value is written as "None", which imports as null:
+// the JSON map importer skips a null value, so applying the default would otherwise drop the key. Remove once UE-418285
+// fixes the importer.
+TSharedPtr<FJsonValue> CustomExportSchemaDefault(FProperty* Property, const void* Value)
+{
+	const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property);
+	if (ObjectProperty && Property->GetOwner<FMapProperty>())
+	{
+		const bool bIsNull = Property->IsA<FSoftObjectProperty>()
+			? static_cast<const FSoftObjectPtr*>(Value)->IsNull()
+			: ObjectProperty->GetObjectPropertyValue(Value) == nullptr;
+		if (bIsNull)
+		{
+			return MakeShared<FJsonValueString>(TEXT("None"));
+		}
+	}
+	return CustomExport(Property, Value);
+}
+
 // This method generates customizes the default JSON schema generation logic in a way that is easier for an
 // LLM to use reliably. The primary motivation for this method is converting UObject* and UClass* from
 // "string" types to a distinct reference type.
@@ -183,6 +207,37 @@ bool CustomJsonSchema(
 				}
 			}
 			return true;
+		}
+	}
+
+	// A struct or container without a converter of its own exports its default as tool call data does, through the
+	// converters of the values it holds. The generator's own export bypasses them, so an FGuid member, for example,
+	// would lose the hyphens its converter reads.
+	const bool bIsAggregate = Property->IsA<FStructProperty>() || Property->IsA<FArrayProperty>() || Property->IsA<FMapProperty>() || Property->IsA<FSetProperty>();
+	if (bIsAggregate && !ParameterDefaultString.IsEmpty())
+	{
+		void* Value = FMemory::Malloc(Property->GetSize(), Property->GetMinAlignment());
+		Property->InitializeValue(Value);
+		ON_SCOPE_EXIT
+		{
+			Property->DestroyValue(Value);
+			FMemory::Free(Value);
+		};
+		// A default the property cannot import as text, such as FVector's "1.0,2.0,3.0", is left to the generator.
+		FStringOutputDevice ImportErrors;
+		if (Property->ImportText_Direct(*ParameterDefaultString, Value, nullptr, PPF_None, &ImportErrors) && ImportErrors.IsEmpty())
+		{
+			FJsonObjectConverter::CustomExportCallback ExportCallback;
+			ExportCallback.BindStatic(CustomExportSchemaDefault);
+			// A struct with native text export, such as FKey, exports as a string; the schema describes it as an
+			// object, so its default is left to the generator.
+			if (const TSharedPtr<FJsonValue> Default = FJsonObjectConverter::UPropertyToJsonValue(
+					const_cast<FProperty*>(Property), Value, CPF_None, CPF_Deprecated, &ExportCallback);
+				Default.IsValid() && (!Property->IsA<FStructProperty>() || Default->Type == EJson::Object))
+			{
+				OutputSchema->SetField(TEXT("default"), Default);
+				return true;
+			}
 		}
 	}
 
