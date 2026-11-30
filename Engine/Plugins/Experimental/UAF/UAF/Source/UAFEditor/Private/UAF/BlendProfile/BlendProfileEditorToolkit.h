@@ -34,6 +34,9 @@ private:
 
 	void ExtendToolbar();
 
+	static const FName TableTabId;
+	static const FName DetailsTabId;
+
 	TObjectPtr<UUAFBlendProfile> BlendProfile;
 
 	TSharedPtr<IHierarchyTable> HierarchyTableWidgetInterface;
