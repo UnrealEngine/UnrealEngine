@@ -9,6 +9,7 @@
 #include "Subsystems/PCGSubsystem.h"
 
 #include "Misc/PackageName.h"
+#include "UObject/SoftObjectPath.h"
 
 namespace PCGChangeTracker
 {
@@ -324,6 +325,9 @@ void FPCGChangeTracker::Serialize(FArchive& Ar)
 {
 	if (!Ar.IsCooking() && !Ar.IsLoadingFromCookedPackage())
 	{
+		// Editor-only tracking data: the paths must not become cook/AssetRegistry soft package dependencies.
+		FSoftObjectPathSerializationScope SerializationScope(NAME_None, NAME_None, ESoftObjectPathCollectType::NeverCollect, ESoftObjectPathSerializeType::AlwaysSerialize);
+
 		// When saving to storage, serialize only non-transient packages, as they would add validation errors otherwise.
 		if (Ar.IsSaving() && Ar.IsPersistent())
 		{
