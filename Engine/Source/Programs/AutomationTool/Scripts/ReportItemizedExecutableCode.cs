@@ -301,6 +301,29 @@ namespace ReportItemizedExecutableCode.Automation
 			return SourcePath;
 		}
 
+		/// <summary>
+		/// Gets the part of a directory below its UBT virtual file system root, for example "Test\MyModule" for "Z:\UEVFS\MyGameIntermediate\Test\MyModule".
+		/// </summary>
+		/// <param name="DirectoryPath">Directory of a compile unit, with backslash separators.</param>
+		/// <returns>The directory below the VFS root, or null if the directory is not under a VFS root or is the root itself.</returns>
+		private static string GetVfsRelativeDirectory(string DirectoryPath)
+		{
+			foreach (string VfsPrefix in VfsRootPrefixes)
+			{
+				if (DirectoryPath.StartsWith(VfsPrefix, StringComparison.OrdinalIgnoreCase))
+				{
+					int RootEnd = DirectoryPath.IndexOf('\\', VfsPrefix.Length);
+					return (RootEnd >= 0 && RootEnd + 1 < DirectoryPath.Length) ? DirectoryPath.Substring(RootEnd + 1) : null;
+				}
+			}
+			return null;
+		}
+
+		/// <summary>
+		/// Prefixes of UBT virtual file system paths (Windows and other hosts), with backslash separators.
+		/// </summary>
+		private static readonly string[] VfsRootPrefixes = [@"Z:\UEVFS\", @"\UEVFS\"];
+
 		ModuleResult? FindModule(string SourcePath)
 		{
 			string NormalizedPath = SourcePath.Replace("/", "\\");
@@ -312,6 +335,8 @@ namespace ReportItemizedExecutableCode.Automation
 
 			if (Modules != null)
 			{
+				string VfsRelativeDirectory = GetVfsRelativeDirectory(DirectoryPath);
+
 				// Look for the longest match to avoid "MyModuleCore" being matched to "MyModule".
 				ModuleInfo? BestMatch = null;
 				int LongestMatch = 0;
@@ -329,6 +354,12 @@ namespace ReportItemizedExecutableCode.Automation
 					if (DirectoryPath.Contains(Module.ModuleDirectory))
 					{
 						MatchLength = Module.ModuleDirectory.Length;
+					}
+
+					// A VFS root can stand for a folder inside the intermediate tree, so only the end of the intermediate dir is in the path.
+					if (MatchLength == 0 && VfsRelativeDirectory != null && Module.IntermediateDirectory.EndsWith($"\\{VfsRelativeDirectory}", StringComparison.OrdinalIgnoreCase))
+					{
+						MatchLength = VfsRelativeDirectory.Length;
 					}
 
 					if (MatchLength > LongestMatch)
