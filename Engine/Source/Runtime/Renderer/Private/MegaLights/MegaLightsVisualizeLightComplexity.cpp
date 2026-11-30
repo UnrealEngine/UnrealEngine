@@ -655,8 +655,12 @@ void FMegaLightsViewContext::DispatchVisualizeLightsPasses(ERDGPassFlags Compute
 				else if (bAnyLightInView)
 				{
 					const uint32 BufferSizeInBytes = (GlobalFrozenDataDwords + LightFrozenDataDwords * MaxNumLightsToSort) * sizeof(uint32);
+
+					FRDGBufferDesc FrozenLightDataDesc = FRDGBufferDesc::CreateByteAddressDesc(BufferSizeInBytes);
+					FrozenLightDataDesc.Usage |= EBufferUsageFlags::SourceCopy; // required for readback
+
 					FrozenLightDataBufferOut = GraphBuilder.CreateBuffer(
-						FRDGBufferDesc::CreateByteAddressDesc(BufferSizeInBytes),
+						FrozenLightDataDesc,
 						MEGALIGHTS_RESOURCE_NAME("LightComplexity.FrozenLightData"));
 					bOutputFrozenLightData = true;
 				}
@@ -686,8 +690,11 @@ void FMegaLightsViewContext::DispatchVisualizeLightsPasses(ERDGPassFlags Compute
 			}
 		}
 
+		FRDGBufferDesc GeneralPurposeFeedbackDesc = FRDGBufferDesc::CreateByteAddressDesc(MegaLightsLightComplexity::GeneralPurposeFeedbackDwords * sizeof(uint32));
+		GeneralPurposeFeedbackDesc.Usage |= EBufferUsageFlags::SourceCopy; // required for readback
+
 		FRDGBufferRef GeneralPurposeFeedbackBuffer = GraphBuilder.CreateBuffer(
-			FRDGBufferDesc::CreateByteAddressDesc(MegaLightsLightComplexity::GeneralPurposeFeedbackDwords * sizeof(uint32)),
+			GeneralPurposeFeedbackDesc,
 			MEGALIGHTS_RESOURCE_NAME("LightComplexity.GeneralPurposeFeedback"));
 
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(GeneralPurposeFeedbackBuffer), 0);
