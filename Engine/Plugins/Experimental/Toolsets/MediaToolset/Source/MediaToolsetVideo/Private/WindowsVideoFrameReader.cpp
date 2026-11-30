@@ -237,6 +237,13 @@ private:
 		bool bNativeHasAlpha = false;
 	};
 
+	/**
+	 * Lowers PresentationOffsetTicks to the first decoded frame's time, for Media
+	 * Foundation versions that apply the edit list themselves. False only when the
+	 * output layout could not be re-read.
+	 */
+	bool MeasurePresentationOffset(FString& OutError);
+
 	bool CacheOutputLayout(FString& OutError);
 
 	/**
@@ -256,10 +263,11 @@ private:
 	FVideoFileInfo Info;
 
 	/**
-	 * Gap between the composition times Media Foundation reports and the presentation
-	 * timeline the file's edit list defines, which it does not apply. Added to seek
-	 * targets and subtracted from reported times so both sides of this class speak
-	 * the presentation timeline; zero wherever there is no edit to honour.
+	 * Gap between the sample times Media Foundation reports and the presentation
+	 * timeline the file's edit list defines. Added to seek targets and subtracted
+	 * from reported times so both sides of this class speak the presentation
+	 * timeline; zero wherever there is no edit to honour, and zero where Media
+	 * Foundation has already applied the edit itself, which some Windows versions do.
 	 */
 	int64 PresentationOffsetTicks = 0;
 
@@ -459,6 +467,8 @@ bool FWindowsVideoFrameReader::Open(const FString& FilesystemPath, FString& OutE
 	// Read from the container rather than the reader: the duration above already
 	// counts from the edit list, so leaving sample times on the composition timeline
 	// would put the final frames past a duration derived from a different origin.
+	// This is only an upper bound; Open checks it against the first decoded frame
+	// once the output type is set.
 	PresentationOffsetTicks = FMath::Max<int64>(0,
 		FMath::RoundToInt64(ReadMp4VideoPresentationOffsetSeconds(FilesystemPath) * TicksPerSecond));
 
@@ -551,6 +561,17 @@ bool FWindowsVideoFrameReader::Open(const FString& FilesystemPath, FString& OutE
 		return false;
 	}
 
+	// Whether sample times include the edit list depends on the Windows version:
+	// Windows 11 reports the first frame at the edit list's offset, Windows Server
+	// 2022 at zero, having applied the edit already. Adding the container's offset
+	// there as well would seek that much late and label each frame that much early.
+	// The first frame's time shows which case applies, since it sits at the offset
+	// only when the edit was left to this class.
+	if (PresentationOffsetTicks > 0 && !MeasurePresentationOffset(OutError))
+	{
+		return false;
+	}
+
 	// The negotiated subtype and the stride's sign are what decide whether frames
 	// carry alpha and whether they arrive bottom-up, and neither is visible from
 	// the file itself.
@@ -571,6 +592,57 @@ bool FWindowsVideoFrameReader::Open(const FString& FilesystemPath, FString& OutE
 	Info.bHasAudio = SUCCEEDED(SourceReader->GetNativeMediaType(
 		MF_SOURCE_READER_FIRST_AUDIO_STREAM, 0, &AudioType));
 
+	return true;
+}
+
+bool FWindowsVideoFrameReader::MeasurePresentationOffset(FString& OutError)
+{
+	PROPVARIANT StartVariant;
+	HRESULT Result = ::InitPropVariantFromInt64(0, &StartVariant);
+	if (SUCCEEDED(Result))
+	{
+		Result = SourceReader->SetCurrentPosition(GUID_NULL, StartVariant);
+		::PropVariantClear(&StartVariant);
+	}
+	if (FAILED(Result))
+	{
+		// Keeps the container's offset, which is what every seek assumed before this check.
+		return true;
+	}
+
+	// ReadFrameAt seeks before every read, so leaving the reader past the first
+	// frame here costs nothing.
+	for (int32 SampleIndex = 0; SampleIndex < MaxSamplesPerSeek; ++SampleIndex)
+	{
+		TComPtr<IMFSample> Sample;
+		DWORD Flags = 0;
+		LONGLONG ReadTicks = 0;
+		Result = SourceReader->ReadSample(MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0, nullptr,
+			&Flags, &ReadTicks, &Sample);
+		if (FAILED(Result) || (Flags & (MF_SOURCE_READERF_ERROR | MF_SOURCE_READERF_ENDOFSTREAM)))
+		{
+			// Left to ReadFrameAt, which reports a stream that cannot decode with the request it failed on.
+			return true;
+		}
+
+		if ((Flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED) && !CacheOutputLayout(OutError))
+		{
+			return false;
+		}
+
+		if (!Sample)
+		{
+			continue;
+		}
+
+		LONGLONG SampleTicks = ReadTicks;
+		if (FAILED(Sample->GetSampleTime(&SampleTicks)))
+		{
+			SampleTicks = ReadTicks;
+		}
+		PresentationOffsetTicks = FMath::Clamp<int64>(SampleTicks, 0, PresentationOffsetTicks);
+		return true;
+	}
 	return true;
 }
 
@@ -707,9 +779,10 @@ bool FWindowsVideoFrameReader::ReadFrameAt(double InTimeSeconds, FImage& OutImag
 		? MAX_int64
 		: RequestedTicks + PresentationOffsetTicks;
 
-	// The duration counts from the edit list while sample times do not, so the last frames sit
-	// past the duration the source reader admits and it answers a seek there with end-of-stream
-	// and no sample. Starting the walk inside the range it accepts still reaches them.
+	// Where sample times leave the edit list unapplied, the duration counts from the edit list
+	// while sample times do not, so the last frames sit past the duration the source reader
+	// admits and it answers a seek there with end-of-stream and no sample. Starting the walk
+	// inside the range it accepts still reaches them.
 	const int64 SeekPositionTicks = LastTick != INDEX_NONE ? FMath::Clamp<int64>(SeekTicks, 0, LastTick) : SeekTicks;
 
 	PROPVARIANT PositionVariant;
