@@ -415,6 +415,7 @@ namespace UE::CharacterEditToolsEditor::TextureSynthesisToolTests
 			{
 				return true;
 			}
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 			for (auto It = OutImages.CreateIterator(); It; ++It)
 			{
 				if (const TSharedPtr<const UE::TextureSynthesis::FTextureSynthesisGPUImage> GPUImage = UE::TextureSynthesis::Tests::MakeGPUImageForTests(It.Value()))
@@ -424,6 +425,7 @@ namespace UE::CharacterEditToolsEditor::TextureSynthesisToolTests
 				}
 			}
 			Log->NumGPUResults += OutGPUImages.IsEmpty() ? 0 : 1;
+#endif
 			return true;
 		}
 
