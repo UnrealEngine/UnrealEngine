@@ -67,6 +67,23 @@ struct FSenseRegion
 	bool bRadius = false;
 };
 
+/** Identifies the inputs a region was computed from. If a later stamp is equal, computing the region again would give the same result. */
+struct FSenseRegionStamp
+{
+	/** Set by the region source. Changes whenever it looks up the objects the region depends on again. */
+	uint32 Source = 0;
+	/** Set by the region source. Changes whenever the transform that places the region changes. */
+	uint64 Transform = 0;
+	/** Set by the region source. Changes whenever the containment query starts searching for different things. */
+	uint32 Containment = 0;
+
+	/** Equal only when every field is equal, because each field tracks a different input. */
+	bool operator==(const FSenseRegionStamp& Other) const
+	{
+		return Source == Other.Source && Transform == Other.Transform && Containment == Other.Containment;
+	}
+};
+
 namespace AIPerceptionSpatial
 {
 	/** The cull primitive: is a point inside an AABB? */
@@ -165,6 +182,13 @@ class IAIPerceptionSpatialRegionInterface
 	 * it stands for, so participants sharing a subject never perceive each other; null means it is its own.
 	 */
 	virtual FObjectKey GetPerceptionOwner() const { return FObjectKey(); }
+
+	/**
+	 * Fill OutStamp with values that change whenever anything GetSenseRegion, GetPerceptionOwner, SenseRegionContainsPoint or the scope resolver reads changes. Must not register or unregister anything.
+	 *
+	 * @return False when no such stamp can be given; the row then refreshes every tick.
+	 */
+	virtual bool GetSenseRegionStamp(FSenseRegionStamp& OutStamp) const { return false; }
 };
 
 // Not BlueprintType: the registry reaches these through a Cast, which yields null for a Blueprint implementer.
@@ -245,12 +269,17 @@ struct FPerceptionSpatialRow
 	/** Per-row state bits. Carries Unresolved when the target could not be read this frame. */
 	ESenseRowFlags Flags = ESenseRowFlags::None;
 
-	/**
-	 * Region source resolved once per refresh, for the sweep to use without a weak resolve and an interface
-	 * cast per pair. Raw and non-reflected: rewritten every refresh from a target the same pass validated,
-	 * and never read across a dispatch, which can invalidate rows.
-	 */
+	/** Target's region interface as a raw pointer. It can be invalid after a dispatch, and is safe again once the next refresh has removed dead rows. */
 	IAIPerceptionSpatialRegionInterface* RegionSource = nullptr;
+
+	/** Stamp of the inputs the current geometry was computed from. Only valid while bHasStamp is true. */
+	FSenseRegionStamp LastStamp;
+
+	/** Whether LastStamp describes the current geometry. False for a new row and after any unstamped refresh. */
+	bool bHasStamp = false;
+
+	/** How many frames in a row this row stayed unchanged, up to 255; see KeptFramesForVerdict. */
+	uint8 KeptFrames = 0;
 };
 
 /**
@@ -263,6 +292,36 @@ struct FPerceptionSpatialEmitterRow : public FPerceptionSpatialRow
 	GENERATED_BODY()
 };
 
+/** Cull data for four emitter rows, laid out so a detector can test all four at once with SIMD. */
+struct FPerceptionSpatialCullBlock
+{
+	/** Rows per block: one per lane of a 4-wide vector register. */
+	static constexpr int32 LaneCount = 4;
+
+	/** Row point X per lane; zero in lanes that PointLanes leaves out. */
+	float PointX[LaneCount];
+	/** Row point Y per lane; zero in lanes that PointLanes leaves out. */
+	float PointY[LaneCount];
+	/** Row point Z per lane; zero in lanes that PointLanes leaves out. */
+	float PointZ[LaneCount];
+	/** Containing bounds min X per lane; zero in lanes that ContainLanes leaves out. */
+	float MinX[LaneCount];
+	/** Containing bounds min Y per lane; zero in lanes that ContainLanes leaves out. */
+	float MinY[LaneCount];
+	/** Containing bounds min Z per lane; zero in lanes that ContainLanes leaves out. */
+	float MinZ[LaneCount];
+	/** Containing bounds max X per lane; zero in lanes that ContainLanes leaves out. */
+	float MaxX[LaneCount];
+	/** Containing bounds max Y per lane; zero in lanes that ContainLanes leaves out. */
+	float MaxY[LaneCount];
+	/** Containing bounds max Z per lane; zero in lanes that ContainLanes leaves out. */
+	float MaxZ[LaneCount];
+	/** One bit per lane for rows with a valid region, whose point can be inside a detector. Padding lanes are 0. */
+	uint32 PointLanes = 0;
+	/** One bit per lane for rows that are volumes or spheres, so they can contain a detector's point. */
+	uint32 ContainLanes = 0;
+};
+
 /** One per-emitter-class segment. Dense via swap-remove. */
 USTRUCT()
 struct FPerceptionSpatialEmitterSegment
@@ -271,6 +330,15 @@ struct FPerceptionSpatialEmitterSegment
 
 	UPROPERTY(Transient)
 	TArray<FPerceptionSpatialEmitterRow> Rows;
+
+	/** Cull data for Rows, four rows per block, rebuilt the first time a sweep uses this segment. */
+	TArray<FPerceptionSpatialCullBlock> CullBlocks;
+
+	/** Number of rows with a valid region at the last pack, for the pairs-tested stat. */
+	int32 ResolvedRows = 0;
+
+	/** Whether CullBlocks describes Rows for the sweep in progress. Cleared as each sweep begins. */
+	bool bPackedForSweep = false;
 
 	int32 Num() const { return Rows.Num(); }
 };
@@ -514,6 +582,9 @@ private:
 	/** Diff each swept detector's geometry overlap against what it has been told, into LastTransitions. */
 	void SweepAndDiff();
 
+	/** Rebuild a segment's cull blocks and resolved-row count from its rows. */
+	static void PackSegment(FPerceptionSpatialEmitterSegment& Segment);
+
 	/** Deliver each transition through the detector's observer interface. Consumes LastTransitions. */
 	void DispatchTransitions();
 
@@ -614,4 +685,16 @@ private:
 
 	/** Installed by whichever module owns the scope concept; see FScopeResolver. */
 	static AIMODULE_API FScopeResolver ScopeResolver;
+
+	/** Incremented whenever ScopeResolver is replaced, because a row's stamp knows nothing about a different resolver. */
+	static uint32 ScopeResolverEpoch;
+
+	/** ScopeResolverEpoch at this registry's last refresh. If it differs, every row's stamp is thrown away. */
+	uint32 RefreshedScopeResolverEpoch = 0;
+
+	/** GFrameCounter at the last refresh, so a row's kept-frame count goes up once per frame, however often it refreshes. */
+	uint64 LastRefreshFrame = 0;
+
+	/** Compare a kept row with a full recompute, and log and fix any difference. */
+	void CheckKeptRowParity(FPerceptionSpatialRow& Row, const FSenseRegion& Region, bool bResolved, const FObjectKey& Scope, const FObjectKey& Owner) const;
 };

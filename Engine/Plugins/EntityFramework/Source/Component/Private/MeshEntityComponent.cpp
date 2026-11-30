@@ -313,6 +313,8 @@ namespace verse {
 
 	void mesh_component::OnUninitializingInternal()
 	{
+		UnregisterMeshChangedConnector();
+
 #if WITH_VERSE_ASSET_PATH_CHECKS
 		UnregisterAsMeshSnapshotConsumer();
 		UnregisterAsMaterialSnapshotConsumer();
@@ -377,6 +379,12 @@ namespace verse {
 
 	void mesh_component::OnRemovingFromSceneInternal()
 	{
+		// Only signal when the entity stays in the scene, so removing whole entities stays cheap.
+		if (Entity->IsRemovingComponent())
+		{
+			SignalMeshChanged();
+		}
+
 		if (UpdatePhysicsTransformConnector.IsConnected())
 		{
 			UWorldExecutionSubsystem::RemovePendingPhysicsTransformPush(GetWorld(), UpdatePhysicsTransformConnector);
@@ -824,6 +832,8 @@ namespace verse {
 			if (!FBoundedBox::ToFBox(CachedLocalBounds.Get()).Equals(LocalBox))
 			{
 				CachedLocalBounds.Init(FBoundedBox::FromFBox(LocalBox), this);
+				// The mesh's shape changed
+				SignalMeshChanged();
 			}
 		}
 	}
@@ -849,8 +859,62 @@ namespace verse {
 		Collector.AddReferencedObjects(StaticMeshComponent->Materials, StaticMeshComponent);
 	}
 
+#if WITH_EDITOR
+	void mesh_component::OnTearDownForReInstantiation(TNotNull<UWorld*> InWorld)
+	{
+		UnregisterMeshChangedConnector();
+
+		Super::OnTearDownForReInstantiation(InWorld);
+	}
+#endif
+
+	bool mesh_component::IsBodyPending() const
+	{
+		const FVerseRigidBody* RigidBody = GetVerseRigidBody();
+		return RigidBody && RigidBody->IsInScene() && RigidBody->GetCollisionEnabled() != ECollisionEnabled::NoCollision
+			&& RigidBody->GetBodySetup() && !RigidBody->GetBodyInstance().IsValidBodyInstance();
+	}
+
+	const FUpdateConnector& mesh_component::GetMeshChangedConnector() const
+	{
+		if (!MeshChangedConnector.IsConnected())
+		{
+			if (ensureMsgf(!HasAnyFlags(RF_BeginDestroyed), TEXT("Creating a connector on the mesh component after it was destroyed is not allowed")))
+			{
+				MeshChangedConnector = FExecutionManager::Get().RegisterSyncNode(TEXT("MeshChanged"), /*bSignalable*/ true, FUpdateDependencies());
+			}
+		}
+		return MeshChangedConnector;
+	}
+
+	void mesh_component::SignalMeshChanged()
+	{
+		// Not connected: nothing has asked to hear about this mesh
+		if (MeshChangedConnector.IsConnected())
+		{
+			FExecutionManager::Get().Signal(MeshChangedConnector);
+		}
+	}
+
+	void mesh_component::UnregisterMeshChangedConnector()
+	{
+		if (MeshChangedConnector.IsConnected())
+		{
+			if (FExecutionManager* ExecutionManager = FExecutionManager::TryGet())
+			{
+				ExecutionManager->Unregister(MeshChangedConnector);
+			}
+		}
+	}
+
 	void mesh_component::BeginDestroy()
 	{
+		if (!IsEngineExitRequested())
+		{
+			// Registered on first use, so it may still be connected if the mesh was never uninitialized
+			UnregisterMeshChangedConnector();
+		}
+
 #if WITH_VERSE_ASSET_PATH_CHECKS
 		UnregisterAsMaterialSnapshotConsumer();
 #endif // WITH_VERSE_ASSET_PATH_CHECKS
@@ -1055,6 +1119,9 @@ namespace verse {
 			{
 				PhysicsImpl->SetIsCollidable(bInCollidable);
 			}
+
+			// The mesh collides differently
+			SignalMeshChanged();
 		}
 	}
 
@@ -1091,6 +1158,9 @@ namespace verse {
 			}
 
 			SetupOverlapConnector();
+
+			// The mesh answers queries differently
+			SignalMeshChanged();
 		}
 	}
 
@@ -1223,6 +1293,9 @@ namespace verse {
 		{
 			PhysicsImpl->SetIsCollidable(CollidableInternal.Get());
 		}
+
+		// As SetCollidable: the mesh collides differently
+		SignalMeshChanged();
 	}
 
 	void mesh_component::OnRep_QueryableInternal()
@@ -1233,6 +1306,9 @@ namespace verse {
 		}
 
 		SetupOverlapConnector();
+
+		// As SetQueryable: the mesh answers queries differently
+		SignalMeshChanged();
 	}
 	
 	void mesh_component::OnRep_VisibleInternal()
@@ -1340,6 +1416,9 @@ namespace verse {
 			}
 			RefreshWorldPresence();
 		}
+
+		// The mesh's body joined or left the physics scene
+		SignalMeshChanged();
 
 		OnEnabledChangedEvent.Broadcast(*this);
 	}
@@ -1982,11 +2061,15 @@ namespace verse {
 			RefreshMaterialCache();
 			Impl->AddToWorld();
 			RefreshCachedLocalBounds();
+			// The mesh's bounds now come from the world again
+			SignalMeshChanged();
 		}
 		else if (!bWantImplInWorld && bImplInWorld)
 		{
 			RefreshCachedLocalBounds();
 			Impl->RemoveFromWorld();
+			// The mesh's bounds now come from the cached copy
+			SignalMeshChanged();
 		}
 		else if (bImplInWorld)
 		{

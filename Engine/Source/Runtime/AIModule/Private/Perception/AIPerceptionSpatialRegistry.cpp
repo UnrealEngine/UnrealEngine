@@ -4,6 +4,7 @@
 
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "Math/VectorRegister.h"
 #include "Stats/Stats.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AIPerceptionSpatialRegistry)
@@ -14,7 +15,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogAIPerceptionSpatial, Log, All);
 
 DECLARE_STATS_GROUP(TEXT("AIPerceptionSpatial"), STATGROUP_AIPerceptionSpatial, STATCAT_Advanced);
 DECLARE_DWORD_COUNTER_STAT(TEXT("Emitters"), STAT_AIPS_Emitters, STATGROUP_AIPerceptionSpatial);
-DECLARE_DWORD_COUNTER_STAT(TEXT("Pairs tested"), STAT_AIPS_PairsTested, STATGROUP_AIPerceptionSpatial);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Pairs culled"), STAT_AIPS_PairsTested, STATGROUP_AIPerceptionSpatial);
 DECLARE_DWORD_COUNTER_STAT(TEXT("Transitions"), STAT_AIPS_Transitions, STATGROUP_AIPerceptionSpatial);
 DECLARE_CYCLE_STAT(TEXT("Sweep"), STAT_AIPS_Sweep, STATGROUP_AIPerceptionSpatial);
 DECLARE_DWORD_COUNTER_STAT(TEXT("Detectors"), STAT_AIPS_Detectors, STATGROUP_AIPerceptionSpatial);
@@ -80,6 +81,30 @@ namespace
 	/** Row cap: TBVTree stores node payloads as int16, so it misbehaves past about 16k elements. */
 	constexpr int32 GSpatialTreeMaxRows = 16000;
 
+	/** Backs AI.PerceptionSpatial.SkipCleanRows. */
+	int32 GSpatialSkipCleanRows = 1;
+	FAutoConsoleVariableRef CVarSpatialSkipCleanRows(
+		TEXT("AI.PerceptionSpatial.SkipCleanRows"),
+		GSpatialSkipCleanRows,
+		TEXT("If nonzero, a row whose region supplier stamps its inputs unchanged keeps its geometry from the last refresh."));
+
+	/** Frames both rows of a pair must stay unchanged before their last containment result is reused; a new body can be missed for a frame (FORT-915695). */
+	constexpr uint8 KeptFramesForVerdict = 3;
+
+	/** Backs AI.PerceptionSpatial.KeepCleanVerdicts. */
+	int32 GSpatialKeepCleanVerdicts = 1;
+	FAutoConsoleVariableRef CVarSpatialKeepCleanVerdicts(
+		TEXT("AI.PerceptionSpatial.KeepCleanVerdicts"),
+		GSpatialKeepCleanVerdicts,
+		TEXT("If nonzero, a detector and emitter whose rows have been kept for several frames keep the last sweep's containment verdict."));
+
+	/** Backs AI.PerceptionSpatial.KeptParityCheck. */
+	int32 GSpatialKeptParityCheck = 0;
+	FAutoConsoleVariableRef CVarSpatialKeptParityCheck(
+		TEXT("AI.PerceptionSpatial.KeptParityCheck"),
+		GSpatialKeptParityCheck,
+		TEXT("If nonzero, every row kept by SkipCleanRows is also fully resolved, and every kept verdict queried again; any difference is logged as an error and repaired."));
+
 	/** Resolve an emitter side-map location to its row, or null if the location does not name one. */
 	const FPerceptionSpatialEmitterRow* FindEmitterRow(
 		const TArray<FPerceptionSpatialEmitterSegment>& Segments,
@@ -101,6 +126,7 @@ namespace
 }
 
 UAIPerceptionSpatialRegistry::FScopeResolver UAIPerceptionSpatialRegistry::ScopeResolver;
+uint32 UAIPerceptionSpatialRegistry::ScopeResolverEpoch = 0;
 
 template<> FBox TBVTree<FPerceptionSpatialTreeElement>::CalcElementBounds(const FPerceptionSpatialTreeElement& Element)
 {
@@ -110,6 +136,7 @@ template<> FBox TBVTree<FPerceptionSpatialTreeElement>::CalcElementBounds(const 
 void UAIPerceptionSpatialRegistry::SetScopeResolver(FScopeResolver InResolver)
 {
 	ScopeResolver = MoveTemp(InResolver);
+	++ScopeResolverEpoch;
 }
 
 FObjectKey UAIPerceptionSpatialRegistry::ResolveScope(const UWorld* World, const UObject* Participant)
@@ -176,6 +203,47 @@ void UAIPerceptionSpatialRegistry::RefreshAndSweep()
 	RefreshRows();
 	SweepAndDiff();
 	DispatchTransitions();
+}
+
+void UAIPerceptionSpatialRegistry::CheckKeptRowParity(
+	FPerceptionSpatialRow& Row,
+	const FSenseRegion& Region,
+	bool bResolved,
+	const FObjectKey& Scope,
+	const FObjectKey& Owner) const
+{
+	const bool bMatches = bResolved
+		&& Row.Flags == MakeRowFlags(bResolved, Region)
+		&& Row.Point == Region.Point
+		&& Row.AabbMin == Region.AabbMin
+		&& Row.AabbMax == Region.AabbMax
+		&& Row.RegionRadius == Region.Radius
+		&& Row.Scope == Scope
+		&& Row.Owner == Owner;
+	if (bMatches)
+	{
+		return;
+	}
+
+	UE_LOGF(LogAIPerceptionSpatial, Error,
+		"KeptParityCheck: %ls kept geometry its stamp vouched for, but a full resolve differs (resolved %d, point "
+		"%ls vs %ls, flags %d vs %d). A change reached this participant without changing its stamp.",
+		*GetNameSafe(Row.Target.GetObject()), bResolved ? 1 : 0, *Row.Point.ToString(), *Region.Point.ToString(),
+		static_cast<int32>(Row.Flags), static_cast<int32>(MakeRowFlags(bResolved, Region)));
+
+	// Fix the row, so a run with the parity check behaves like a run without skipping.
+	if (bResolved)
+	{
+		Row.Point = Region.Point;
+		Row.AabbMin = Region.AabbMin;
+		Row.AabbMax = Region.AabbMax;
+		Row.RegionRadius = Region.Radius;
+	}
+	Row.Flags = MakeRowFlags(bResolved, Region);
+	Row.Scope = Scope;
+	Row.Owner = Owner;
+	Row.bHasStamp = false;
+	Row.KeptFrames = 0;
 }
 
 bool UAIPerceptionSpatialRegistry::ComputeRegion(const FPerceptionTarget& Target, float Radius, FSenseRegion& OutRegion)
@@ -473,6 +541,16 @@ void UAIPerceptionSpatialRegistry::RetireDeadEmitterClasses()
 	{
 		Det.MatchingSegments.RemoveAll([&Retired](int32 SegmentId) { return Retired.Contains(SegmentId); });
 	}
+
+	// A retired segment's id is never reused, so its cull data is not needed again.
+	for (const int32 SegmentId : Retired)
+	{
+		if (EmitterSegments.IsValidIndex(SegmentId))
+		{
+			EmitterSegments[SegmentId].CullBlocks.Empty();
+			EmitterSegments[SegmentId].ResolvedRows = 0;
+		}
+	}
 }
 
 void UAIPerceptionSpatialRegistry::RefreshRows()
@@ -507,6 +585,25 @@ void UAIPerceptionSpatialRegistry::RefreshRows()
 		return Out;
 	};
 
+	// A new resolver makes every stamp out of date, because none of them knew about it.
+	const bool bResolverChanged = RefreshedScopeResolverEpoch != ScopeResolverEpoch;
+	RefreshedScopeResolverEpoch = ScopeResolverEpoch;
+
+	const bool bFirstRefreshThisFrame = LastRefreshFrame != GFrameCounter;
+	LastRefreshFrame = GFrameCounter;
+
+	// Read the stamp before computing the region, because reading the stamp updates the transform the region uses.
+	auto ReadStamp = [](const IAIPerceptionSpatialRegionInterface* RegionSource, FSenseRegionStamp& OutStamp)
+	{
+		return GSpatialSkipCleanRows != 0 && RegionSource && RegionSource->GetSenseRegionStamp(OutStamp);
+	};
+
+	auto IsClean = [bResolverChanged](const FPerceptionSpatialRow& Row, bool bStamped, const FSenseRegionStamp& Stamp)
+	{
+		return bStamped && !bResolverChanged && Row.bHasStamp && Row.LastStamp == Stamp
+			&& !EnumHasAnyFlags(Row.Flags, ESenseRowFlags::Unresolved);
+	};
+
 	auto Apply = [](FPerceptionSpatialRow& Row, const FResolved& In)
 	{
 		if (In.bResolved)
@@ -523,35 +620,64 @@ void UAIPerceptionSpatialRegistry::RefreshRows()
 		Row.RegionSource = In.RegionSource;
 	};
 
-	// Indexed, and the target copied out, so a call-out that grows the array leaves nothing dangling.
+	// Used for detector and emitter rows: keep an unchanged row, or recompute it and save its stamp.
+	auto RefreshRow = [&](FPerceptionSpatialRow& CurrentRow, auto&& FindRowAgain)
+	{
+		const FPerceptionTarget Target = CurrentRow.Target;
+		const float Radius = CurrentRow.Radius;
+
+		// The pointer from the last refresh is safe again here: the prune that runs first removed every row whose target was destroyed.
+		IAIPerceptionSpatialRegionInterface* RegionSource = CurrentRow.RegionSource
+			? CurrentRow.RegionSource
+			: Cast<IAIPerceptionSpatialRegionInterface>(Target.GetObject());
+
+		FSenseRegionStamp Stamp;
+		const bool bStamped = ReadStamp(RegionSource, Stamp);
+		if (IsClean(CurrentRow, bStamped, Stamp))
+		{
+			if (bFirstRefreshThisFrame)
+			{
+				CurrentRow.KeptFrames = static_cast<uint8>(FMath::Min(CurrentRow.KeptFrames + 1, 255));
+			}
+			CurrentRow.RegionSource = RegionSource;
+			if (GSpatialKeptParityCheck == 0)
+			{
+				return;
+			}
+			const FResolved Resolved = Resolve(Target, Radius);
+			if (FPerceptionSpatialRow* Row = FindRowAgain(Target))
+			{
+				CheckKeptRowParity(*Row, Resolved.Region, Resolved.bResolved, Resolved.Scope, Resolved.Owner);
+			}
+			return;
+		}
+
+		CurrentRow.KeptFrames = 0;
+		const FResolved Resolved = Resolve(Target, Radius);
+
+		// Find the row again by its target, not its old index: a callback may have swap-removed another row into that index.
+		if (FPerceptionSpatialRow* Row = FindRowAgain(Target))
+		{
+			Apply(*Row, Resolved);
+			Row->LastStamp = Stamp;
+			Row->bHasStamp = bStamped && Resolved.bResolved;
+			Row->KeptFrames = 0;
+		}
+	};
+
+	// Loop by index and copy the target out, so a callback that grows the array does not leave a dangling reference.
 	for (int32 SegmentIndex = 0; SegmentIndex < EmitterSegments.Num(); ++SegmentIndex)
 	{
 		for (int32 RowIndex = 0; RowIndex < EmitterSegments[SegmentIndex].Rows.Num(); ++RowIndex)
 		{
-			const FPerceptionTarget Target = EmitterSegments[SegmentIndex].Rows[RowIndex].Target;
-			const float Radius = EmitterSegments[SegmentIndex].Rows[RowIndex].Radius;
-
-			const FResolved Resolved = Resolve(Target, Radius);
-
-			// By identity, not the index it had: a call-out may have swap-removed something onto it.
-			if (FPerceptionSpatialEmitterRow* Row = FindEmitterRowMutable(Target))
-			{
-				Apply(*Row, Resolved);
-			}
+			RefreshRow(EmitterSegments[SegmentIndex].Rows[RowIndex],
+				[this](const FPerceptionTarget& Target) -> FPerceptionSpatialRow* { return FindEmitterRowMutable(Target); });
 		}
 	}
 	for (int32 RowIndex = 0; RowIndex < DetectorRows.Num(); ++RowIndex)
 	{
-		const FPerceptionTarget Target = DetectorRows[RowIndex].Target;
-		const float Radius = DetectorRows[RowIndex].Radius;
-
-		const FResolved Resolved = Resolve(Target, Radius);
-
-		// By identity, as above.
-		if (FPerceptionSpatialDetectorRow* Row = FindDetectorRowMutable(Target))
-		{
-			Apply(*Row, Resolved);
-		}
+		RefreshRow(DetectorRows[RowIndex],
+			[this](const FPerceptionTarget& Target) -> FPerceptionSpatialRow* { return FindDetectorRowMutable(Target); });
 	}
 
 	// Riding this pass is what makes the tree affordable: the geometry is already in cache.
@@ -1116,6 +1242,42 @@ void UAIPerceptionSpatialRegistry::WarnCoarseFallback(const FPerceptionTargetId&
 		"%ls fell back to the coarse bounds verdict - %ls.", *GetNameSafe(Named), Reason);
 }
 
+void UAIPerceptionSpatialRegistry::PackSegment(FPerceptionSpatialEmitterSegment& Segment)
+{
+	const int32 NumRows = Segment.Rows.Num();
+	Segment.CullBlocks.SetNumUninitialized(FMath::DivideAndRoundUp(NumRows, FPerceptionSpatialCullBlock::LaneCount), EAllowShrinking::No);
+	Segment.ResolvedRows = 0;
+
+	for (int32 BlockIndex = 0; BlockIndex < Segment.CullBlocks.Num(); ++BlockIndex)
+	{
+		FPerceptionSpatialCullBlock& Block = Segment.CullBlocks[BlockIndex];
+		Block.PointLanes = 0;
+		Block.ContainLanes = 0;
+		for (int32 Lane = 0; Lane < FPerceptionSpatialCullBlock::LaneCount; ++Lane)
+		{
+			const int32 RowIndex = BlockIndex * FPerceptionSpatialCullBlock::LaneCount + Lane;
+			const FPerceptionSpatialEmitterRow* Row = RowIndex < NumRows ? &Segment.Rows[RowIndex] : nullptr;
+			const bool bResolved = Row && !EnumHasAnyFlags(Row->Flags, ESenseRowFlags::Unresolved);
+			const bool bCanContain = bResolved && (IsVolume(Row->Flags) || IsRadius(Row->Flags));
+
+			Block.PointX[Lane] = bResolved ? Row->Point.X : 0.f;
+			Block.PointY[Lane] = bResolved ? Row->Point.Y : 0.f;
+			Block.PointZ[Lane] = bResolved ? Row->Point.Z : 0.f;
+			Block.MinX[Lane] = bCanContain ? Row->AabbMin.X : 0.f;
+			Block.MinY[Lane] = bCanContain ? Row->AabbMin.Y : 0.f;
+			Block.MinZ[Lane] = bCanContain ? Row->AabbMin.Z : 0.f;
+			Block.MaxX[Lane] = bCanContain ? Row->AabbMax.X : 0.f;
+			Block.MaxY[Lane] = bCanContain ? Row->AabbMax.Y : 0.f;
+			Block.MaxZ[Lane] = bCanContain ? Row->AabbMax.Z : 0.f;
+			Block.PointLanes |= bResolved ? (1u << Lane) : 0u;
+			Block.ContainLanes |= bCanContain ? (1u << Lane) : 0u;
+
+			Segment.ResolvedRows += bResolved ? 1 : 0;
+		}
+	}
+	Segment.bPackedForSweep = true;
+}
+
 void UAIPerceptionSpatialRegistry::SweepAndDiff()
 {
 	SCOPE_CYCLE_COUNTER(STAT_AIPS_Sweep);
@@ -1127,6 +1289,11 @@ void UAIPerceptionSpatialRegistry::SweepAndDiff()
 
 	// const-ref referent for the unresolved-detector branch.
 	static const TArray<int32> EmptySegmentList;
+
+	for (FPerceptionSpatialEmitterSegment& Segment : EmitterSegments)
+	{
+		Segment.bPackedForSweep = false;
+	}
 
 	for (FPerceptionSpatialDetectorRow& Det : DetectorRows)
 	{
@@ -1143,48 +1310,103 @@ void UAIPerceptionSpatialRegistry::SweepAndDiff()
 		const bool bDetectorResolved = !EnumHasAnyFlags(Det.Flags, ESenseRowFlags::Unresolved);
 		const bool bDetCanContain = IsVolume(Det.Flags) || IsRadius(Det.Flags);
 
+		// The detector's values, copied into every SIMD lane once and then used for every block.
+		const VectorRegister4Float DetMinX = VectorSetFloat1(Det.AabbMin.X);
+		const VectorRegister4Float DetMinY = VectorSetFloat1(Det.AabbMin.Y);
+		const VectorRegister4Float DetMinZ = VectorSetFloat1(Det.AabbMin.Z);
+		const VectorRegister4Float DetMaxX = VectorSetFloat1(Det.AabbMax.X);
+		const VectorRegister4Float DetMaxY = VectorSetFloat1(Det.AabbMax.Y);
+		const VectorRegister4Float DetMaxZ = VectorSetFloat1(Det.AabbMax.Z);
+		const VectorRegister4Float DetPointX = VectorSetFloat1(Det.Point.X);
+		const VectorRegister4Float DetPointY = VectorSetFloat1(Det.Point.Y);
+		const VectorRegister4Float DetPointZ = VectorSetFloat1(Det.Point.Z);
+
 		for (const int32 SegmentId : bDetectorResolved ? Det.MatchingSegments : EmptySegmentList)
 		{
 			if (!EmitterSegments.IsValidIndex(SegmentId))
 			{
 				continue;
 			}
-			for (const FPerceptionSpatialEmitterRow& E : EmitterSegments[SegmentId].Rows)
+			FPerceptionSpatialEmitterSegment& Segment = EmitterSegments[SegmentId];
+			if (!Segment.bPackedForSweep)
 			{
-				if (E.Scope != Det.Scope)
-				{
-					continue;
-				}
-				// An unresolved emitter contributes nothing, so a prior overlap ends.
-				if (EnumHasAnyFlags(E.Flags, ESenseRowFlags::Unresolved))
-				{
-					continue;
-				}
-				// Self-pair, by owner, for the reason given in QueryDetectorsForRegion.
-				if (Det.Owner != FObjectKey() && Det.Owner == E.Owner)
-				{
-					continue;
-				}
-				++PairsTested;
+				PackSegment(Segment);
+			}
 
-				// Stage 1: cull each direction against the containing side's AABB.
-				const bool bEmitPointMayBeInDet = bDetCanContain
-					&& PointInAabb(E.Point, Det.AabbMin, Det.AabbMax);
-				const bool bEmitCanContain = IsVolume(E.Flags) || IsRadius(E.Flags);
-				const bool bDetPointMayBeInEmit = bEmitCanContain && PointInAabb(Det.Point, E.AabbMin, E.AabbMax);
-				if (!bEmitPointMayBeInDet && !bDetPointMayBeInEmit)
+			// Per segment: the cull tests every row with a valid region, whatever its scope or owner.
+			PairsTested += Segment.ResolvedRows;
+
+			for (int32 BlockIndex = 0; BlockIndex < Segment.CullBlocks.Num(); ++BlockIndex)
+			{
+				const FPerceptionSpatialCullBlock& Block = Segment.CullBlocks[BlockIndex];
+
+				// Stage 1: bounding box test in both directions, four rows at a time.
+				uint32 EmitPointInDet = 0;
+				if (bDetCanContain)
 				{
-					continue;
+					const VectorRegister4Float X = VectorLoad(Block.PointX);
+					const VectorRegister4Float Y = VectorLoad(Block.PointY);
+					const VectorRegister4Float Z = VectorLoad(Block.PointZ);
+					VectorRegister4Float In = VectorBitwiseAnd(VectorCompareGE(X, DetMinX), VectorCompareLE(X, DetMaxX));
+					In = VectorBitwiseAnd(In, VectorBitwiseAnd(VectorCompareGE(Y, DetMinY), VectorCompareLE(Y, DetMaxY)));
+					In = VectorBitwiseAnd(In, VectorBitwiseAnd(VectorCompareGE(Z, DetMinZ), VectorCompareLE(Z, DetMaxZ)));
+					EmitPointInDet = static_cast<uint32>(VectorMaskBits(In)) & Block.PointLanes;
 				}
+				VectorRegister4Float In = VectorBitwiseAnd(
+					VectorCompareGE(DetPointX, VectorLoad(Block.MinX)), VectorCompareLE(DetPointX, VectorLoad(Block.MaxX)));
+				In = VectorBitwiseAnd(In, VectorBitwiseAnd(
+					VectorCompareGE(DetPointY, VectorLoad(Block.MinY)), VectorCompareLE(DetPointY, VectorLoad(Block.MaxY))));
+				In = VectorBitwiseAnd(In, VectorBitwiseAnd(
+					VectorCompareGE(DetPointZ, VectorLoad(Block.MinZ)), VectorCompareLE(DetPointZ, VectorLoad(Block.MaxZ))));
+				const uint32 DetPointInEmit = static_cast<uint32>(VectorMaskBits(In)) & Block.ContainLanes;
 
-				// Stage 2: true containment, either direction. The region interface contract says it caches.
-				const bool bDetected =
-					(bEmitPointMayBeInDet && RegionContainsPoint(Det, E.Point))
-					|| (bDetPointMayBeInEmit && RegionContainsPoint(E, Det.Point));
-
-				if (bDetected)
+				// Go through the rows that passed in row order, so the exact tests and their warnings run in registration order.
+				for (uint32 Survivors = EmitPointInDet | DetPointInEmit; Survivors != 0; Survivors &= Survivors - 1)
 				{
-					NewOverlap.Add(E.Target.GetId());
+					const uint32 Lane = FMath::CountTrailingZeros(Survivors);
+					const FPerceptionSpatialEmitterRow& EmitterRow = Segment.Rows[BlockIndex * FPerceptionSpatialCullBlock::LaneCount + Lane];
+					if (EmitterRow.Scope != Det.Scope)
+					{
+						continue;
+					}
+					// Skip a detector and emitter with the same owner; QueryDetectorsForRegion explains why.
+					if (Det.Owner != FObjectKey() && Det.Owner == EmitterRow.Owner)
+					{
+						continue;
+					}
+
+					const bool bEmitPointMayBeInDet = ((EmitPointInDet >> Lane) & 1) != 0;
+					const bool bDetPointMayBeInEmit = ((DetPointInEmit >> Lane) & 1) != 0;
+
+					// Stage 2: exact containment test, in either direction. The region interface caches these answers.
+					// If both rows have been unchanged long enough, the last sweep's answer is still correct, so skip the query.
+					const bool bKeepVerdict = GSpatialKeepCleanVerdicts != 0
+						&& Det.KeptFrames >= KeptFramesForVerdict && EmitterRow.KeptFrames >= KeptFramesForVerdict;
+					bool bDetected = false;
+					if (bKeepVerdict && GSpatialKeptParityCheck == 0)
+					{
+						bDetected = Det.ComputedOverlap.Contains(EmitterRow.Target.GetId());
+					}
+					else
+					{
+						bDetected =
+							(bEmitPointMayBeInDet && RegionContainsPoint(Det, EmitterRow.Point))
+							|| (bDetPointMayBeInEmit && RegionContainsPoint(EmitterRow, Det.Point));
+						if (bKeepVerdict && bDetected != Det.ComputedOverlap.Contains(EmitterRow.Target.GetId()))
+						{
+							UE_LOGF(LogAIPerceptionSpatial, Error,
+								"KeptParityCheck: %ls and %ls kept their rows, but a fresh containment query says %ls where the "
+								"kept verdict says %ls. A containment input changed without changing either stamp.",
+								*GetNameSafe(Det.Target.GetObject()), *GetNameSafe(EmitterRow.Target.GetObject()),
+								bDetected ? TEXT("contained") : TEXT("not contained"),
+								bDetected ? TEXT("not contained") : TEXT("contained"));
+						}
+					}
+
+					if (bDetected)
+					{
+						NewOverlap.Add(EmitterRow.Target.GetId());
+					}
 				}
 			}
 		}
@@ -1217,7 +1439,8 @@ void UAIPerceptionSpatialRegistry::SweepAndDiff()
 			}
 		}
 
-		Det.ComputedOverlap = NewOverlap;
+		// NewOverlap takes the old set and is reset before the next detector uses it.
+		Swap(Det.ComputedOverlap, NewOverlap);
 	}
 
 	SET_DWORD_STAT(STAT_AIPS_PairsTested, PairsTested);

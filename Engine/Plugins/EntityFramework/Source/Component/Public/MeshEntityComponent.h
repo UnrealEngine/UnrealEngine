@@ -90,6 +90,9 @@ namespace verse {
 		// component interface
 		UE_API virtual void OnInitializedInternal() override;
 		UE_API virtual void OnUninitializingInternal() override;
+#if WITH_EDITOR
+		UE_API virtual void OnTearDownForReInstantiation(TNotNull<UWorld*> InWorld) override;
+#endif
 		UE_API virtual void OnAddedToSceneInternal() override;
 		UE_API virtual void OnRemovingFromSceneInternal() override;
 		UE_API virtual void OnBeginSimulationInternal() override;
@@ -255,6 +258,16 @@ namespace verse {
 		UE_API FVerseRigidBody* GetVerseRigidBody();
 		UE_API const FVerseRigidBody* GetVerseRigidBody() const;
 
+		/** Whether this mesh's body should exist but has not been created yet, for example when Mass delays it. It appears later without any other change. */
+		UE_API bool IsBodyPending() const;
+
+		/**
+		 * The mesh changed connector. It is registered on the first call, and unregistered when the mesh is uninitialized or destroyed.
+		 * Signaled when enabled, Collidable, Queryable, the local bounds or world presence change, or when the mesh is removed from an entity that stays in the scene.
+		 * Not signaled for moves, render-only changes or rigid body settings.
+		 */
+		UE_API const FUpdateConnector& GetMeshChangedConnector() const;
+
 		/////////////////////////////////////////////////////////////////////////////////
 		// Physics Replication Hook
 		UE_API void UpdateIsDynamic(bool IsDynamic);
@@ -403,6 +416,9 @@ namespace verse {
 		TWeakObjectPtr<transform_component> TransformComponent;
 		FUpdateConnector UpdatePhysicsTransformConnector;
 
+		/** See GetMeshChangedConnector. Mutable, because the const getter registers it on first use. */
+		mutable FUpdateConnector MeshChangedConnector;
+
 		// Overlap events
 		TVal<TInterfaceInstance<verse::listenable>> EntityEnteredEvent{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
 		TVal<TInterfaceInstance<verse::listenable>> EntityExitedEvent{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
@@ -466,6 +482,13 @@ namespace verse {
 		void WarnCollisionEventListenersIfUnsupported();
 
 		void OnEnableChanged();
+
+		/** Signals MeshChangedConnector, if anything has registered it. */
+		void SignalMeshChanged();
+
+		/** Unregisters MeshChangedConnector, if it is registered. */
+		void UnregisterMeshChangedConnector();
+
 		// Bracket every write to Materials: OnMaterialsChanging before, OnMaterialsChanged after.
 		void OnMaterialsChanging();
 		void OnMaterialsChanged();

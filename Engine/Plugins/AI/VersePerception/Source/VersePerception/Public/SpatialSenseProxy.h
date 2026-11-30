@@ -14,9 +14,11 @@
 #include "UObject/Object.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
+#include "UpdateConnector.h"
 
 #include "SpatialSenseProxy.generated.h"
 
+class FExecutionManager;
 class USpatialSenseProxyRegistry;
 enum ECollisionChannel : int;
 
@@ -26,6 +28,7 @@ namespace verse
 	class entity;
 	class mesh_component;
 	class physics_scene_component;
+	class transform_component;
 }
 
 namespace UE::VersePerception
@@ -71,6 +74,10 @@ public:
 	VERSEPERCEPTION_API verse::component* GetComponent() const;
 
 	//~ Begin IAIPerceivableInterface
+	//~ Begin UObject
+	VERSEPERCEPTION_API virtual void BeginDestroy() override;
+	//~ End UObject
+
 	VERSEPERCEPTION_API virtual FVector GetPerceptionLocation() const override;
 	VERSEPERCEPTION_API virtual FGenericTeamId GetPerceptionTeamId() const override;
 	//~ End IAIPerceivableInterface
@@ -78,6 +85,7 @@ public:
 	//~ Begin IAIPerceptionSpatialRegionInterface
 	VERSEPERCEPTION_API virtual bool GetSenseRegion(FSenseRegion& OutRegion) const override;
 	VERSEPERCEPTION_API virtual bool SenseRegionContainsPoint(const FVector3f& Point) const override;
+	VERSEPERCEPTION_API virtual bool GetSenseRegionStamp(FSenseRegionStamp& OutStamp) const override;
 	VERSEPERCEPTION_API virtual FObjectKey GetPerceptionOwner() const override;
 	//~ End IAIPerceptionSpatialRegionInterface
 
@@ -86,8 +94,75 @@ public:
 	//~ End IAIPerceptionSpatialObserverInterface
 
 private:
+	/** Finds the objects that Entity's stamp depends on again, and records their current signal serials. */
+	void RebuildStampCache(verse::entity& Entity, FExecutionManager& ExecutionManager) const;
+
+	/** Empties the stamp cache and unregisters RegionChangedConnector. */
+	void ResetStampCache() const;
+
+	/** Unregisters RegionChangedConnector, if it is registered. */
+	void UnregisterRegionChangedConnector() const;
+
 	/** Weak: the component can be destroyed without unregistering, and the registry prunes on the next pass. */
 	TWeakObjectPtr<verse::component> Component;
+
+	/** The objects a region stamp depends on, found when the cache was built, and their signal serials at that time. */
+	struct FStampCache
+	{
+		/** Entity the cache was built for. Weak, so a new object at the same address is never mistaken for it. */
+		TWeakObjectPtr<verse::entity> Entity;
+
+		/** Transform that places the region. */
+		TWeakObjectPtr<const verse::transform_component> Transform;
+
+		/** Transform's transform changed connector. Its serial restarts if it is registered again, so the connector itself is compared too. */
+		FUpdateConnectorWeak TransformConnector;
+
+		/** Signal serial of the proxy's RegionChangedConnector at the last build or poll. */
+		uint64 RegionSignalSerial = 0;
+
+		/** Mesh's mesh changed connector, when the region is a mesh. */
+		FUpdateConnectorWeak MeshConnector;
+
+		/** Signal serial of MeshConnector when the cache was built. A newer serial means the cache must be rebuilt. */
+		uint64 MeshSignalSerial = 0;
+
+		/** Mesh the region is read from. */
+		TWeakObjectPtr<const verse::mesh_component> Mesh;
+
+		/** Whether the region was a mesh when the cache was built. Adding a mesh to a point region sends no signal, so point regions check for one. */
+		bool bRegionIsMesh = false;
+
+		/** The entity and each parent up to the one that owns the watched transform. If a parent changes, or any entry except the last gets a transform, a different transform now places the region. */
+		TArray<TWeakObjectPtr<const verse::entity>, TInlineAllocator<2>> Ancestry;
+
+		/** Simulation entity whose physics scene the containment query uses. */
+		TWeakObjectPtr<const verse::entity> Simulation;
+
+		/** StampGeneration when the cache was built, so stamps from different builds are never equal. */
+		uint32 Generation = 0;
+
+		/** Whether the region can change without any signal, for example a skinned mesh's bounds. If so, no stamp is given. */
+		bool bVolatile = false;
+
+		/** Whether the mesh's body was still being created when the cache was built. */
+		bool bBodyPending = false;
+
+		/** Whether this cache still matches InEntity: same entity, same transform and mesh connectors, same parents, and no body still being created. */
+		bool IsCurrentFor(const verse::entity& InEntity) const;
+	};
+
+	/** The stamp cache: unset until built, and reset whenever what it holds may be wrong. */
+	mutable TOptional<FStampCache> StampCache;
+
+	/** Incremented on every cache build and whenever the proxy points at another component. It lives outside the cache, so it keeps counting after a reset. */
+	mutable uint32 StampGeneration = 0;
+
+	/**
+	 * Perception's own node, signaled by the cached transform's connector and, for a mesh region, the mesh's.
+	 * An unchanged row reads only this one. Registered with each cache build, unregistered on reset and destroy.
+	 */
+	mutable FUpdateConnector RegionChangedConnector;
 
 	/** Owns this proxy and the shared per-frame containment cache. Weak; it outers this object. */
 	TWeakObjectPtr<USpatialSenseProxyRegistry> Registry;
@@ -205,6 +280,9 @@ public:
 	 */
 	bool IsPointContainedBy(TNotNull<verse::entity*> Entity, const FVector3f& Point, ECollisionChannel RegionObjectType) const;
 
+	/** Changes whenever the containment query starts looking at more object types, because that can change any answer. */
+	uint32 GetContainmentEpoch() const { return ContainmentEpoch; }
+
 private:
 	/** Component -> its proxy. Keys are weak; values are kept alive by AddReferencedObjects. */
 	TMap<TWeakObjectPtr<verse::component>, TObjectPtr<USpatialSenseProxy>> Proxies;
@@ -219,6 +297,9 @@ private:
 	/** Bitmask of the object types the containment query searches. Widening it invalidates PointContainerCache. */
 	mutable int64 RegionObjectTypeMask = 0;
 
+	/** Incremented each time RegionObjectTypeMask gets a new object type; see GetContainmentEpoch. */
+	mutable uint32 ContainmentEpoch = 0;
+
 	/**
 	 * Containment answers for this frame, keyed on the scene AND the queried point - the scene because the
 	 * answer is scene-specific and two simulations can ask about one world coordinate in a frame, islands
@@ -231,6 +312,12 @@ private:
 
 	/** Frame the cache belongs to; a different frame empties it before first use. */
 	mutable uint64 CacheFrame = 0;
+
+	/** Whether the current cache generation has flushed physics transforms; cleared with the cache. */
+	mutable bool bFlushedThisGeneration = false;
+
+	/** Empty the containment cache and start a new generation. The first cache miss in a generation flushes physics transforms. */
+	void ResetContainmentCache() const;
 
 	/** Mint or find the proxy for this component. */
 	USpatialSenseProxy* GetOrCreateProxy(verse::component* Comp);

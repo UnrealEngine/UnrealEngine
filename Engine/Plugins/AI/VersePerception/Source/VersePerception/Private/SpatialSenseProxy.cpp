@@ -2,16 +2,19 @@
 
 #include "SpatialSenseProxy.h"
 
+#include "ActorEntitySubsystem.h"
 #include "AutoRTFM.h"
 #include "Bounded.h"
 #include "Collision/CollisionQuery.h"
 #include "CollisionQueryParams.h"
 #include "Component.h"
 #include "Engine/OverlapResult.h"
+#include "Engine/SkinnedAsset.h"
 #include "Engine/World.h"
 #include "Entity.h"
 #include "EntityVerseEngineSubsystem.h"
 #include "ExecutionEngine.h"
+#include "ExecutionManager.h"
 #include "GenericTeamAgentInterface.h"
 #include "Math/Box.h"
 #include "MeshEntityComponent.h"
@@ -32,6 +35,35 @@ void USpatialSenseProxy::Initialize(verse::component* InComponent, USpatialSense
 {
 	Component = InComponent;
 	Registry = InRegistry;
+	// This proxy now points at a different component, so a stamp from before must never match one from after.
+	ResetStampCache();
+	++StampGeneration;
+}
+
+void USpatialSenseProxy::BeginDestroy()
+{
+	if (!IsEngineExitRequested())
+	{
+		UnregisterRegionChangedConnector();
+	}
+	Super::BeginDestroy();
+}
+
+void USpatialSenseProxy::ResetStampCache() const
+{
+	StampCache.Reset();
+	UnregisterRegionChangedConnector();
+}
+
+void USpatialSenseProxy::UnregisterRegionChangedConnector() const
+{
+	if (RegionChangedConnector.IsConnected())
+	{
+		if (FExecutionManager* ExecutionManager = FExecutionManager::TryGet())
+		{
+			ExecutionManager->Unregister(RegionChangedConnector);
+		}
+	}
 }
 
 verse::component* USpatialSenseProxy::GetComponent() const
@@ -104,13 +136,187 @@ bool UE::VersePerception::ResolveSpatialSenseRegion(const verse::component& Part
 
 bool USpatialSenseProxy::GetSenseRegion(FSenseRegion& OutRegion) const
 {
-	const verse::component* Comp = Component.Get();
-	if (!Comp)
+	const verse::component* SenseComponent = Component.Get();
+	if (!SenseComponent)
 	{
 		OutRegion = FSenseRegion{};
 		return false;
 	}
-	return UE::VersePerception::ResolveSpatialSenseRegion(*Comp, OutRegion);
+	TOptional<verse::mesh_component*> VolumeMesh;
+	const bool bResolved = UE::VersePerception::ResolveSpatialSenseRegion(*SenseComponent, OutRegion, VolumeMesh);
+	// If the mesh was added or removed, the stamp cache is out of date, and this may be the first place that notices.
+	if (StampCache && (VolumeMesh.IsSet() ? VolumeMesh.GetValue() : nullptr) != StampCache->Mesh.Get())
+	{
+		ResetStampCache();
+	}
+	return bResolved;
+}
+
+bool USpatialSenseProxy::FStampCache::IsCurrentFor(const verse::entity& InEntity) const
+{
+	const verse::transform_component* PlacingTransform = Transform.Get();
+	if (Entity.Get() != &InEntity || !PlacingTransform || bBodyPending || !(TransformConnector == PlacingTransform->GetTransformChangedConnector()))
+	{
+		return false;
+	}
+	if (bRegionIsMesh)
+	{
+		// An uninitialized mesh unregisters its connector, so this comparison fails. Removing it sends a signal.
+		const verse::mesh_component* RegionMesh = Mesh.Get();
+		if (!RegionMesh || !(MeshConnector == RegionMesh->GetMeshChangedConnector()))
+		{
+			return false;
+		}
+	}
+	// A mesh added to a point region sends no signal, so look for one.
+	else if (InEntity.GetComponentByType<verse::mesh_component>())
+	{
+		return false;
+	}
+	// Reparenting, or adding a transform between the entity and the watched transform, moves the region without signaling the watched transform.
+	for (int32 Index = 0; Index + 1 < Ancestry.Num(); ++Index)
+	{
+		const verse::entity* ChainEntity = Ancestry[Index].Get();
+		if (!ChainEntity || ChainEntity->GetParentNative() != Ancestry[Index + 1].Get() || ChainEntity->GetComponentByType<verse::transform_component>())
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+void USpatialSenseProxy::RebuildStampCache(verse::entity& Entity, FExecutionManager& ExecutionManager) const
+{
+	UnregisterRegionChangedConnector();
+	FStampCache NewCache;
+	NewCache.Generation = ++StampGeneration;
+	NewCache.Entity = &Entity;
+	// Watch the transform GetSenseRegion uses: the entity's own if it has a mesh, otherwise the nearest one up the tree.
+	const verse::mesh_component* RegionMesh = Entity.GetComponentByType<verse::mesh_component>();
+	NewCache.Mesh = RegionMesh;
+	NewCache.bRegionIsMesh = RegionMesh != nullptr;
+	if (RegionMesh)
+	{
+		NewCache.Transform = Entity.GetComponentByType<verse::transform_component>();
+	}
+	else
+	{
+		const verse::entity* CurrentEntity = &Entity;
+		while (CurrentEntity && !CurrentEntity->GetComponentByType<verse::transform_component>())
+		{
+			NewCache.Ancestry.Add(CurrentEntity);
+			CurrentEntity = CurrentEntity->GetParentNative();
+		}
+		NewCache.Transform = CurrentEntity ? CurrentEntity->GetComponentByType<verse::transform_component>() : nullptr;
+		if (CurrentEntity)
+		{
+			NewCache.Ancestry.Add(CurrentEntity);
+		}
+	}
+	// An entity has at most one mesh_component, so this is the only body the containment query can hit.
+	NewCache.bBodyPending = RegionMesh && RegionMesh->IsBodyPending();
+	// A skinned mesh's bounds and bodies move with its animation, even when the transform does not move.
+	const UObject* RegionMeshAsset = RegionMesh ? RegionMesh->GetUEAsset() : nullptr;
+	NewCache.bVolatile = NewCache.bBodyPending || (RegionMeshAsset && RegionMeshAsset->IsA<USkinnedAsset>());
+	// An entity that represents an actor, or one of its components, uses the actor's collision, which can move without the entity moving.
+	const USpatialSenseProxyRegistry* OwningRegistry = Registry.Get();
+	const UWorld* World = OwningRegistry ? OwningRegistry->GetWorld() : nullptr;
+	if (const UActorEntitySubsystem* ActorEntitySubsystem = World ? World->GetSubsystem<UActorEntitySubsystem>() : nullptr)
+	{
+		AActor* Actor = nullptr;
+		USceneComponent* ActorComponent = nullptr;
+		ActorEntitySubsystem->FindActorAndComponentForEntity(&Entity, Actor, ActorComponent);
+		// The lookup also returns the actor for a plain child entity of that actor, which does not represent anything itself.
+		const bool bFrontsActor = ActorComponent || (Actor && ActorEntitySubsystem->FindActorForEntity(Entity.GetParentNative()) != Actor);
+		NewCache.bVolatile |= bFrontsActor;
+	}
+	NewCache.Simulation = ASimulationEntity::GetSimulationEntity(&Entity);
+
+	const verse::transform_component* PlacingTransform = NewCache.Transform.Get();
+	if (PlacingTransform && PlacingTransform->IsInitialized())
+	{
+		// Update the transform first, so a parent's pending move signals before the serial is read.
+		PlacingTransform->GetGlobalTransformUntracked();
+		NewCache.TransformConnector = FUpdateConnectorWeak(PlacingTransform->GetTransformChangedConnector());
+		FUpdateDependencies Dependencies;
+		Dependencies.SignaledBy.Add(NewCache.TransformConnector);
+		if (RegionMesh)
+		{
+			NewCache.MeshConnector = FUpdateConnectorWeak(RegionMesh->GetMeshChangedConnector());
+			NewCache.MeshSignalSerial = ExecutionManager.GetSignalSerial(NewCache.MeshConnector);
+			Dependencies.SignaledBy.Add(NewCache.MeshConnector);
+		}
+		RegionChangedConnector = ExecutionManager.RegisterSyncNode(TEXT("SenseRegionChanged"), /*bSignalable*/ false, Dependencies);
+		NewCache.RegionSignalSerial = ExecutionManager.GetSignalSerial(RegionChangedConnector);
+	}
+	StampCache = MoveTemp(NewCache);
+}
+
+bool USpatialSenseProxy::GetSenseRegionStamp(FSenseRegionStamp& OutStamp) const
+{
+	verse::component* SenseComponent = Component.Get();
+	verse::entity* Entity = SenseComponent ? SenseComponent->GetEntity() : nullptr;
+	FExecutionManager* ExecutionManager = FExecutionManager::TryGet();
+	if (!Entity || !ExecutionManager)
+	{
+		return false;
+	}
+
+	// An uninitialized transform has no connector, so nothing would signal a change made while it is uninitialized.
+	if (StampCache)
+	{
+		const verse::transform_component* CachedTransform = StampCache->Transform.Get();
+		if (CachedTransform && !CachedTransform->IsInitialized())
+		{
+			ResetStampCache();
+			return false;
+		}
+	}
+
+	// Only rebuild, which scans the components, when the cache no longer matches the entity. This keeps unchanged rows cheap.
+	if (!StampCache || !StampCache->IsCurrentFor(*Entity))
+	{
+		RebuildStampCache(*Entity, *ExecutionManager);
+	}
+	else
+	{
+		FStampCache& Cache = *StampCache;
+		const verse::transform_component* PlacingTransform = Cache.Transform.Get();
+		// Update the transform first, so a parent's pending move signals before the serial is read.
+		PlacingTransform->GetGlobalTransformUntracked();
+		// An unchanged row only reads this one node, which the transform and the mesh both signal.
+		uint64 RegionSignalSerial = 0;
+		if (ExecutionManager->NeedsUpdate(RegionChangedConnector, Cache.RegionSignalSerial, &RegionSignalSerial))
+		{
+			// No new serial means every connector it listens to was unregistered, so rebuild.
+			bool bRebuild = RegionSignalSerial == Cache.RegionSignalSerial;
+			Cache.RegionSignalSerial = RegionSignalSerial;
+			// A move only needs the new serial. A mesh change can change what the cache holds, so rebuild.
+			const verse::mesh_component* CachedMesh = Cache.Mesh.Get();
+			if (!bRebuild && CachedMesh && ExecutionManager->NeedsUpdate(CachedMesh->GetMeshChangedConnector(), Cache.MeshSignalSerial))
+			{
+				bRebuild = true;
+			}
+			if (bRebuild)
+			{
+				RebuildStampCache(*Entity, *ExecutionManager);
+			}
+		}
+	}
+
+	// Without a simulation entity the query uses the root simulation, which this cache does not track, so give no stamp.
+	const FStampCache& Cache = *StampCache;
+	if (Cache.bVolatile || !Cache.Transform.IsValid() || !RegionChangedConnector.IsConnected() || !Cache.Simulation.IsValid()
+		|| (Cache.bRegionIsMesh && !Cache.MeshConnector.IsConnected()))
+	{
+		return false;
+	}
+
+	OutStamp.Source = Cache.Generation;
+	OutStamp.Transform = Cache.RegionSignalSerial;
+	const USpatialSenseProxyRegistry* OwningRegistry = Registry.Get();
+	OutStamp.Containment = OwningRegistry ? OwningRegistry->GetContainmentEpoch() : 0;
+	return true;
 }
 
 FObjectKey USpatialSenseProxy::GetPerceptionOwner() const
@@ -471,8 +677,8 @@ void USpatialSenseProxyRegistry::QueryDetectorOverlaps(verse::component* Emitter
 	}
 
 	// A pulse is its own pass: it neither inherits containment answers nor leaves its own behind.
-	PointContainerCache.Reset();
-	ON_SCOPE_EXIT{ PointContainerCache.Reset(); };
+	ResetContainmentCache();
+	ON_SCOPE_EXIT{ ResetContainmentCache(); };
 
 	// Emission does not need enrolment; an unregistered emitter borrows one reusable proxy.
 	USpatialSenseProxy* Proxy = FindProxy(Emitter);
@@ -513,8 +719,8 @@ void USpatialSenseProxyRegistry::QueryDetectorsInRadius(
 	}
 
 	// As in QueryDetectorOverlaps: a pulse is its own pass, inheriting and leaving no containment answers.
-	PointContainerCache.Reset();
-	ON_SCOPE_EXIT{ PointContainerCache.Reset(); };
+	ResetContainmentCache();
+	ON_SCOPE_EXIT{ ResetContainmentCache(); };
 
 	TArray<FPerceptionTarget> Targets;
 	Spatial->QueryDetectorsInRadius(Point, Radius, EmitterClass, Scope, Targets);
@@ -548,14 +754,20 @@ int32 USpatialSenseProxyRegistry::GetDetectorOverlapCount(verse::component* Dete
 
 void USpatialSenseProxyRegistry::InvalidateContainmentCache() const
 {
+	ResetContainmentCache();
+}
+
+void USpatialSenseProxyRegistry::ResetContainmentCache() const
+{
 	PointContainerCache.Reset();
+	bFlushedThisGeneration = false;
 }
 
 void USpatialSenseProxyRegistry::ForceRefreshAndSweep() const
 {
 	// Cleared either side: the engine tick sweep enters from AIModule and cannot clear it itself.
-	PointContainerCache.Reset();
-	ON_SCOPE_EXIT{ PointContainerCache.Reset(); };
+	ResetContainmentCache();
+	ON_SCOPE_EXIT{ ResetContainmentCache(); };
 
 	const UWorld* World = GetWorld();
 	if (UAIPerceptionSpatialRegistry* Spatial = World ? World->GetSubsystem<UAIPerceptionSpatialRegistry>() : nullptr)
@@ -579,7 +791,7 @@ bool USpatialSenseProxyRegistry::IsPointContainedBy(
 	const uint64 ThisFrame = GFrameCounter;
 	if (CacheFrame != ThisFrame)
 	{
-		PointContainerCache.Reset();
+		ResetContainmentCache();
 		CacheFrame = ThisFrame;
 	}
 
@@ -588,7 +800,8 @@ bool USpatialSenseProxyRegistry::IsPointContainedBy(
 	if ((RegionObjectTypeMask & RegionObjectTypeBit) == 0)
 	{
 		RegionObjectTypeMask |= RegionObjectTypeBit;
-		PointContainerCache.Reset();
+		++ContainmentEpoch;
+		ResetContainmentCache();
 	}
 
 	// Resolved before the lookup, because it is half the key.
@@ -610,8 +823,12 @@ bool USpatialSenseProxyRegistry::IsPointContainedBy(
 		return false;
 	}
 	
-	// Force update to ensure accurate overlap checks.
-	UWorldExecutionSubsystem::FlushPhysicsTransforms(World);
+	// Flush once per generation: every answer cached in one generation must see the world in the same state, and each reset starts a new generation.
+	if (!bFlushedThisGeneration)
+	{
+		UWorldExecutionSubsystem::FlushPhysicsTransforms(World);
+		bFlushedThisGeneration = true;
+	}
 
 	FCollisionObjectQueryParams ObjectParams;
 	ObjectParams.SetObjectTypesToQuery(RegionObjectTypeMask);
