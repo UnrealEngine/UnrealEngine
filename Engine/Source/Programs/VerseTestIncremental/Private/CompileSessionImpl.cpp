@@ -3,6 +3,7 @@
 #include "CompileSessionImpl.h"
 
 #include "CompileContextImpl.h"
+#include "QueryInvalidation.h"
 
 #include "HAL/IConsoleManager.h"
 #include "HAL/UnrealMemory.h"
@@ -29,18 +30,36 @@ FCompileSession::~FCompileSession()
 	check(GCurrentCompileSession == this);
 	GCurrentCompileSession = nullptr;
 
-	for (const TPair<FIoHash, FHandleEntry>& Handle : Handles)
+	DestroyLiveObjects();
+}
+
+void FCompileSession::DestroyLiveObjects()
+{
+	for (TPair<FIoHash, FHandleEntry>& Handle : Handles)
 	{
 		if (Handle.Value.Object != nullptr)
 		{
 			Handle.Value.Type->Destroy(Handle.Value.Object);
 			FMemory::Free(Handle.Value.Object);
+			Handle.Value.Object = nullptr;
 		}
 	}
 }
 
-void FCompileSession::Execute()
+void FCompileSession::BeginSession()
 {
+	check(SuspectChecks.IsEmpty() && PendingQueries.IsEmpty() && WaitingForDependency.IsEmpty() && ReadyToExecute.IsEmpty());
+
+	DestroyLiveObjects();
+	InvalidateQueries(ExecutionRecords, Handles);
+}
+
+void FCompileSession::Execute(const TCompileHandleUntyped& Target)
+{
+	check(!Target.Identity.IsZero());
+	RequestHandle(Target.Identity);
+
+	AdvanceSuspectChecks();
 	StartReadyPendingQueries();
 
 	while (!ReadyToExecute.IsEmpty())
@@ -69,17 +88,23 @@ void FCompileSession::Execute()
 			check(bFinalizedOutput);
 
 			Executing->Record.State = EQueryExecutionState::Completed;
-			Executing->Record.Result.NumHandles = 1;
+			++QueryCounters.NumRun;
 
-			for (uint32 Index = 0; Index < Executing->Record.Result.NumHandles; ++Index)
+			FQueryResult& Result = Executing->Record.Result;
+			Result = FQueryResult();
+			Result.NumHandles = 1;
+
+			for (uint32 Index = 0; Index < Result.NumHandles; ++Index)
 			{
 				const FIoHash OwnIdentity = MakeHandleIdentity(Executing->Record.Request.Identity, Index);
+				Result.HandleContentHashes.Add(GetDataItemContentHash(OwnIdentity));
 				Executing->Context.OpenedHandles.RemoveAll([&OwnIdentity](const FOpenedHandle& Opened) { return Opened.Identity == OwnIdentity; });
 			}
-			Executing->Record.Result.OpenedHandles = MoveTemp(Executing->Context.OpenedHandles);
+			Result.OpenedHandles = MoveTemp(Executing->Context.OpenedHandles);
 		}
 
 		WakeWaitingQueries(Executing->Context.FilledIdentities);
+		AdvanceSuspectChecks();
 		StartReadyPendingQueries();
 
 		if (!Executing->Fiber.IsFinished())
@@ -90,7 +115,8 @@ void FCompileSession::Execute()
 		}
 	}
 
-	checkf(PendingQueries.IsEmpty() && WaitingForDependency.IsEmpty(), TEXT("%d pending and %d suspended queries, and none can run: each waits for a handle that nothing fills in."), PendingQueries.Num(), WaitingForDependency.Num());
+	checkf(SuspectChecks.IsEmpty() && PendingQueries.IsEmpty() && WaitingForDependency.IsEmpty(), TEXT("%d checked, %d pending and %d suspended queries, and none can go on: each waits for a handle that nothing fills in."), SuspectChecks.Num(), PendingQueries.Num(), WaitingForDependency.Num());
+	check(GetDataItemState(Target.Identity) == EDataItemState::Finalized);
 }
 
 void FCompileSession::StartReadyPendingQueries()
@@ -102,7 +128,6 @@ void FCompileSession::StartReadyPendingQueries()
 		{
 			Record.State = EQueryExecutionState::Executing;
 			ReadyToExecute.Add(MakeUnique<FExecutingQuery>(Record, *this));
-			++QueryCounters.NumRun;
 			PendingQueries.RemoveAt(Index);
 		}
 		else
@@ -236,12 +261,29 @@ FIoHash FCompileSession::GetDataItemProducingQuery(const FIoHash& Identity)
 
 void* FCompileSession::GetDataItem(const FIoHash& Identity)
 {
-	const FHandleEntry& Handle = GetFinalizedHandleEntry(Identity);
+	FHandleEntry& Handle = GetFinalizedHandleEntry(Identity);
 	if (Handle.ContentHash.IsZero())
 	{
 		return nullptr;
 	}
-	return Handle.Type != nullptr ? Handle.Object : Contents.FindChecked(Handle.ContentHash).GetData();
+
+	TArray64<uint8>& Content = Contents.FindChecked(Handle.ContentHash);
+	if (Handle.Type == nullptr)
+	{
+		return Content.GetData();
+	}
+
+	if (Handle.Object == nullptr)
+	{
+		Handle.Object = Handle.Type->Load(MakeMemoryView(Content));
+		if (Handle.Object == nullptr)
+		{
+			// Logged first: a failed check prints nothing in this host.
+			UE_LOGF(LogVerseCompileSession, Error, "Handle %ls: the saved value could not be loaded.", *LexToString(Identity));
+		}
+		check(Handle.Object != nullptr);
+	}
+	return Handle.Object;
 }
 
 bool FCompileSession::IsDataItemEmpty(const FIoHash& Identity)
@@ -261,14 +303,14 @@ FIoHash FCompileSession::GetDataItemContentHash(const FIoHash& Identity)
 	return GetFinalizedHandleEntry(Identity).ContentHash;
 }
 
-FCompileSession::FHandleEntry& FCompileSession::GetHandleEntry(const FIoHash& Identity)
+FHandleEntry& FCompileSession::GetHandleEntry(const FIoHash& Identity)
 {
 	FHandleEntry* Handle = Handles.Find(Identity);
 	checkf(Handle != nullptr, TEXT("Handle %ls does not exist."), *LexToString(Identity));
 	return *Handle;
 }
 
-FCompileSession::FHandleEntry& FCompileSession::GetFinalizedHandleEntry(const FIoHash& Identity)
+FHandleEntry& FCompileSession::GetFinalizedHandleEntry(const FIoHash& Identity)
 {
 	FHandleEntry& Handle = GetHandleEntry(Identity);
 	checkf(Handle.State == EDataItemState::Finalized, TEXT("Handle %ls was read before it was finalized."), *LexToString(Identity));
@@ -285,4 +327,112 @@ void FCompileSession::EnqueueQuery(FQueryRequest&& Query)
 	TUniquePtr<FExecutionRecord>& Record = ExecutionRecords.Add(Identity, MakeUnique<FExecutionRecord>());
 	Record->Request = MoveTemp(Query);
 	PendingQueries.Add(Record.Get());
+}
+
+void FCompileSession::RequeueQuery(const FIoHash& QueryIdentity)
+{
+	FExecutionRecord& Record = *ExecutionRecords.FindChecked(QueryIdentity);
+	if (Record.State == EQueryExecutionState::Stale)
+	{
+		QueueToRun(Record);
+	}
+	else
+	{
+		check(Record.State == EQueryExecutionState::Suspect);
+		Record.State = EQueryExecutionState::Checking;
+		SuspectChecks.Add(FSuspectCheck{&Record});
+	}
+}
+
+void FCompileSession::QueueToRun(FExecutionRecord& Record)
+{
+	Record.State = EQueryExecutionState::Queued;
+	PendingQueries.Add(&Record);
+
+	for (const FIoHash& InputIdentity : Record.Request.InputHandleDependencies)
+	{
+		RequestHandle(InputIdentity);
+	}
+}
+
+void FCompileSession::RequestHandle(const FIoHash& HandleIdentity)
+{
+	const FIoHash ProducingQuery = GetHandleEntry(HandleIdentity).ProducingQuery;
+	const EQueryExecutionState State = GetQueryExecutionState(ProducingQuery);
+	if (State == EQueryExecutionState::Stale || State == EQueryExecutionState::Suspect)
+	{
+		RequeueQuery(ProducingQuery);
+	}
+}
+
+void FCompileSession::AdvanceSuspectChecks()
+{
+	// A check that completes finalizes handles that others may be stopped at, so go round until none completes.
+	bool bCompletedAny = true;
+	while (bCompletedAny)
+	{
+		bCompletedAny = false;
+
+		// Requesting a handle can add a check, so SuspectChecks may grow inside the loop.
+		for (int32 Index = 0; Index < SuspectChecks.Num();)
+		{
+			FExecutionRecord& Record = *SuspectChecks[Index].Record;
+			const FQueryResult& Result = Record.Result;
+
+			bool bWaiting = false;
+			bool bChanged = false;
+			int32 NumOpensChecked = SuspectChecks[Index].NumOpensChecked;
+			for (; NumOpensChecked < Result.OpenedHandles.Num(); ++NumOpensChecked)
+			{
+				const FOpenedHandle& Opened = Result.OpenedHandles[NumOpensChecked];
+				RequestHandle(Opened.Identity);
+
+				const FHandleEntry& Handle = GetHandleEntry(Opened.Identity);
+				if (Handle.State != EDataItemState::Finalized)
+				{
+					bWaiting = true;
+					break;
+				}
+				if (Handle.ContentHash != Opened.ContentHash)
+				{
+					bChanged = true;
+					break;
+				}
+			}
+
+			if (bWaiting)
+			{
+				SuspectChecks[Index].NumOpensChecked = NumOpensChecked;
+				++Index;
+				continue;
+			}
+
+			SuspectChecks.RemoveAt(Index);
+
+			if (bChanged)
+			{
+				Record.Result = FQueryResult();
+				QueueToRun(Record);
+				continue;
+			}
+
+			// Nothing is loaded: the handles are bound to content that is already stored.
+			TArray<FIoHash> BoundIdentities;
+			for (uint32 HandleIndex = 0; HandleIndex < Result.NumHandles; ++HandleIndex)
+			{
+				const FIoHash Identity = MakeHandleIdentity(Record.Request.Identity, HandleIndex);
+				FHandleEntry& Handle = GetHandleEntry(Identity);
+				check(Handle.State == EDataItemState::Pending);
+
+				Handle.ContentHash = Result.HandleContentHashes[HandleIndex];
+				Handle.State = EDataItemState::Finalized;
+				BoundIdentities.Add(Identity);
+			}
+
+			Record.State = EQueryExecutionState::Completed;
+			++QueryCounters.NumRevalidated;
+			WakeWaitingQueries(BoundIdentities);
+			bCompletedAny = true;
+		}
+	}
 }

@@ -11,7 +11,7 @@
 DEFINE_LOG_CATEGORY_STATIC(LogVerseFileQueries, Display, All);
 
 // 1 - initial version
-static const FQueryRegistration GFileHashQueryRegistration(&FileHashQuery, "FileHashQuery", 1);
+static const FQueryRegistration GFileHashQueryRegistration(&FileHashQuery, "FileHashQuery", 1, EQueryValidation::External);
 // 1 - initial version
 // 2 - a file that cannot be read gives an empty handle even if its size was known
 static const FQueryRegistration GReadFileQueryRegistration(&ReadFileQuery, "ReadFileQuery", 2);

@@ -29,6 +29,9 @@ enum class EQueryExecutionState : uint8
 	Queued,       // Waiting for its inputs
 	Executing,    // Started, running or suspended
 	Completed,
+	Stale,        // Invalidated, has no result. Runs when next requested.
+	Suspect,      // Invalidated, kept its result. Checked when next requested.
+	Checking,     // Was suspect. Reused if every handle it opened has the content hash it saw, queued to run otherwise.
 };
 
 struct FQueryRequest
@@ -48,6 +51,7 @@ struct FOpenedHandle
 struct FQueryResult
 {
 	uint32 NumHandles = 0;
+	TArray<FIoHash> HandleContentHashes; // Of each handle the query produced, by index
 	TArray<FOpenedHandle> OpenedHandles;
 };
 
@@ -62,12 +66,13 @@ struct FExecutionRecord
 struct FQueryCounters
 {
 	uint64 NumRun = 0;
+	uint64 NumRevalidated = 0;
 	uint64 NumReusedFinished = 0;
 	uint64 NumReusedInProgress = 0;
 
 	FQueryCounters operator-(const FQueryCounters& Other) const
 	{
-		return FQueryCounters{NumRun - Other.NumRun, NumReusedFinished - Other.NumReusedFinished, NumReusedInProgress - Other.NumReusedInProgress};
+		return FQueryCounters{NumRun - Other.NumRun, NumRevalidated - Other.NumRevalidated, NumReusedFinished - Other.NumReusedFinished, NumReusedInProgress - Other.NumReusedInProgress};
 	}
 };
 
@@ -79,8 +84,8 @@ public:
 	/**
 	 * Asks for the output of a query. The query's parameter after the context is its output handle, the rest are its
 	 * inputs and are what is passed here. Returns the handle to read the output from.
-	 * If a query with the same function and inputs was asked for before, nothing is queued. Otherwise the query is
-	 * queued, to run on the next Execute().
+	 * If a query with the same function and inputs was asked for before and is not stale or suspect, nothing is
+	 * queued. Otherwise the query is queued, for Execute() to check or run.
 	 */
 	template <typename TOutput, typename... TInputs, typename... TArgs>
 	auto RequestQuery(void (*Function)(ICompileContext&, TOutput, TInputs...), TArgs&&... Args)
@@ -111,19 +116,37 @@ public:
 		std::decay_t<TOutput> OutHandle;
 		OutHandle.Identity = MakeHandleIdentity(Query.Identity, 0);
 
-		if (GetQueryExecutionState(Query.Identity) != EQueryExecutionState::NotRequested)
+		switch (GetQueryExecutionState(Query.Identity))
 		{
-			CountReusedRequest(Query.Identity);
-		}
-		else
-		{
+		case EQueryExecutionState::NotRequested:
 			EnqueueQuery(MoveTemp(Query));
+			break;
+		case EQueryExecutionState::Stale:
+		case EQueryExecutionState::Suspect:
+			RequeueQuery(Query.Identity);
+			break;
+		case EQueryExecutionState::Queued:
+		case EQueryExecutionState::Checking:
+		case EQueryExecutionState::Executing:
+		case EQueryExecutionState::Completed:
+			CountReusedRequest(Query.Identity);
+			break;
 		}
 
 		return ToReadHandle(OutHandle);
 	}
 
-	virtual void Execute() = 0;
+	/**
+	 * Call before the requests of a build, with no query in progress.
+	 * Destroys every live object; one is loaded again when its handle is read. Then runs the stale check, see InvalidateQueries.
+	 */
+	virtual void BeginSession() = 0;
+
+	/**
+	 * Resolves Target: checks or runs the query that produces it and whatever that asks for, until nothing is left
+	 * to do. Target is finalized when this returns.
+	 */
+	virtual void Execute(const TCompileHandleUntyped& Target) = 0;
 
 	virtual ICompileFileSystem& GetFileSystem() = 0;
 
@@ -164,6 +187,9 @@ public:
 protected:
 	/** Makes the execution record of the query, queues it, and creates the slot of its output. */
 	virtual void EnqueueQuery(FQueryRequest&& Query) = 0;
+
+	/** A stale query is queued to run. A suspect one is queued to be checked. */
+	virtual void RequeueQuery(const FIoHash& QueryIdentity) = 0;
 
 private:
 	// A handle passed directly as an argument must be filled in before the query runs.

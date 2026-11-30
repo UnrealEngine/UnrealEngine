@@ -19,14 +19,21 @@ class ICompileContext;
 // Calls the query function at the address. Arguments is the Ness blob of its TQueryArguments.
 using FQueryInvoker = void(UPTRINT Function, ICompileContext& Context, const FIoHash& QueryIdentity, FMemoryView Arguments);
 
+enum class EQueryValidation : uint8
+{
+	Dependencies, // Out of date when a handle it opened changes content
+	External,     // Opens nothing the session tracks. The session invalidates it.
+};
+
 // Names a query function. Declare one static instance beside each query.
 class FQueryRegistration
 {
 public:
 	template <typename TOutput, typename... TInputs>
-	FQueryRegistration(void (*InFunction)(ICompileContext&, TOutput, TInputs...), const ANSICHAR* InName, uint32 InVersion)
+	FQueryRegistration(void (*InFunction)(ICompileContext&, TOutput, TInputs...), const ANSICHAR* InName, uint32 InVersion, EQueryValidation InValidation = EQueryValidation::Dependencies)
 		: Name(InName)
 		, Version(InVersion)
+		, Validation(InValidation)
 		, BaseIdentity(MakeBaseIdentity(InName, DescribeSignature<TOutput, TInputs...>()))
 		, Function(reinterpret_cast<UPTRINT>(InFunction))
 		, Invoke(&InvokeFunction<TOutput, TInputs...>)
@@ -41,6 +48,8 @@ public:
 
 	// Bump when the query's code changes
 	const uint32 Version;
+
+	const EQueryValidation Validation;
 
 	// Hash of the name and the signature. The start of the identity of every execution of this query.
 	const FIoHash BaseIdentity;

@@ -48,6 +48,9 @@ struct FDataItemType
 	TArray64<uint8> (*Save)(const void* DataItem);
 
 	bool (*Resave)(FMemoryView Blob, TArray64<uint8>& OutBlob);
+
+	// A new value from a saved blob, allocated with FMemory::Malloc. Null if the blob does not load.
+	void* (*Load)(FMemoryView Blob);
 };
 
 template <typename T>
@@ -63,6 +66,17 @@ inline const FDataItemType TDataItemType = {
 		}
 		OutBlob = SaveNessBlob(Scratch);
 		return true;
+	},
+	[](FMemoryView Blob) -> void*
+	{
+		T* Loaded = new (FMemory::Malloc(sizeof(T), alignof(T))) T{};
+		if (!LoadNessBlob(Blob, *Loaded))
+		{
+			Loaded->~T();
+			FMemory::Free(Loaded);
+			return nullptr;
+		}
+		return Loaded;
 	}};
 
 /** Fills a slot with raw bytes. */

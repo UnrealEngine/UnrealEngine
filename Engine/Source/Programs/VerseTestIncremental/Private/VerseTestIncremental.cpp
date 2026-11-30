@@ -340,12 +340,9 @@ private:
 
 		const FQueryCounters QueriesBefore = CompileSession.GetQueryCounters();
 		const FFileSystemCounters FileSystemBefore = FileSystem->GetCounters();
+		CompileSession.BeginSession();
 		const TCompileHandle<FBuildRecord> Handle = CompileSession.RequestQuery(&FSession::BuildQuery, ProjectFilePath, FBuildSettings());
-		if (CompileSession.GetDataItemState(Handle.Identity) == EDataItemState::Finalized)
-		{
-			UE_LOGF(LogVerseTestIncremental, Display, "Already computed, nothing runs.");
-		}
-		CompileSession.Execute();
+		CompileSession.Execute(Handle);
 
 		FBuildCommand Build;
 		Build.Record = *Handle.Get();
@@ -510,12 +507,9 @@ private:
 
 		const FQueryCounters QueriesBefore = CompileSession.GetQueryCounters();
 		const FFileSystemCounters FileSystemBefore = FileSystem->GetCounters();
+		CompileSession.BeginSession();
 		const TCompileHandle<FReadRecord> Handle = CompileSession.RequestQuery(&FSession::ReadQuery, FullPath);
-		if (CompileSession.GetDataItemState(Handle.Identity) == EDataItemState::Finalized)
-		{
-			UE_LOGF(LogVerseTestIncremental, Display, "Already computed, nothing runs.");
-		}
-		CompileSession.Execute();
+		CompileSession.Execute(Handle);
 		const FReadRecord* Record = Handle.Get();
 
 		if (Record->bRead)
@@ -554,8 +548,8 @@ private:
 
 	static void PrintQueryCounters(const FQueryCounters& Counters)
 	{
-		UE_LOGF(LogVerseTestIncremental, Display, "  Queries: %llu run, %llu requests reused a finished result, %llu reused one in progress",
-			Counters.NumRun, Counters.NumReusedFinished, Counters.NumReusedInProgress);
+		UE_LOGF(LogVerseTestIncremental, Display, "  Queries: %llu run, %llu reused after checking what they opened, %llu requests reused a finished result, %llu reused one in progress",
+			Counters.NumRun, Counters.NumRevalidated, Counters.NumReusedFinished, Counters.NumReusedInProgress);
 	}
 
 	static void PrintBuild(const FBuildRecord& Record)

@@ -13,6 +13,17 @@
 
 class ICompileFileSystem;
 
+struct FHandleEntry
+{
+	EDataItemState State = EDataItemState::Pending;
+
+	FIoHash ProducingQuery;
+	FIoHash ContentHash; // zero until finalized
+
+	const FDataItemType* Type = nullptr;
+	void* Object = nullptr; // Live object, a cache. The producer's value, or loaded from the content when first read.
+};
+
 struct FExecutingQuery
 {
 	FExecutingQuery(FExecutionRecord& InRecord, ICompileSession& Session)
@@ -36,6 +47,13 @@ struct FExecutingQuery
 	FFiber Fiber;
 };
 
+// A suspect query that was requested, and how far through its recorded opens the check has got
+struct FSuspectCheck
+{
+	FExecutionRecord* Record = nullptr;
+	int32 NumOpensChecked = 0;
+};
+
 class FCompileSession final : public ICompileSession
 {
 public:
@@ -45,7 +63,8 @@ public:
 	FCompileSession(const FCompileSession&) = delete;
 	FCompileSession& operator=(const FCompileSession&) = delete;
 
-	virtual void Execute() override;
+	virtual void BeginSession() override;
+	virtual void Execute(const TCompileHandleUntyped& Target) override;
 
 	virtual ICompileFileSystem& GetFileSystem() override { return FileSystem; }
 
@@ -67,8 +86,21 @@ public:
 
 protected:
 	virtual void EnqueueQuery(FQueryRequest&& Query) override;
+	virtual void RequeueQuery(const FIoHash& QueryIdentity) override;
 
 private:
+	// Requeues the query that produces the handle if it is stale or suspect
+	void RequestHandle(const FIoHash& HandleIdentity);
+
+	// Queues the query to run, and requests its input handles: nothing else asks for them when a query runs again.
+	void QueueToRun(FExecutionRecord& Record);
+
+	// Moves every check in SuspectChecks as far as it can go. A check requests each handle the old run opened, in
+	// order, and stops at one that is not finalized yet. If every one has the content hash the old run saw, the
+	// query's handles are bound to the content hashes of the old result and it is completed without running.
+	// At the first that differs the query is queued to run.
+	void AdvanceSuspectChecks();
+
 	bool AreInputsFilled(const FQueryRequest& Request);
 
 	// PendingQueries -> ReadyToExecute, for those with all inputs filled
@@ -77,16 +109,7 @@ private:
 	// WaitingForDependency -> ReadyToExecute, for those waiting on one of the handles
 	void WakeWaitingQueries(const TArray<FIoHash>& FilledIdentities);
 
-	struct FHandleEntry
-	{
-		EDataItemState State = EDataItemState::Pending;
-
-		FIoHash ProducingQuery;
-		FIoHash ContentHash; // zero until finalized
-
-		const FDataItemType* Type = nullptr;
-		void* Object = nullptr; // The cached deserialized value
-	};
+	void DestroyLiveObjects();
 
 	void CreateHandle(const FIoHash& Identity, const FIoHash& ProducingQuery);
 	FHandleEntry& GetHandleEntry(const FIoHash& Identity);
@@ -103,6 +126,7 @@ private:
 	TMap<FIoHash, FHandleEntry> Handles;
 	TMap<FIoHash, TArray64<uint8>> Contents;
 
+	TArray<FSuspectCheck> SuspectChecks;
 	TArray<FExecutionRecord*> PendingQueries;
 	TArray<TUniquePtr<FExecutingQuery>> WaitingForDependency;
 	TArray<TUniquePtr<FExecutingQuery>> ReadyToExecute;
