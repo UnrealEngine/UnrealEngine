@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RenderResourceCaptureSubsystem.h"
+#include "SceneCaptureErrors.h"
 
 // Windows headers can leak this macro from another source file in a unity build.
 #ifdef LoadImage
@@ -21,6 +22,7 @@
 #include "IImageWrapperModule.h"
 #include "Math/Float16Color.h"
 #include "Misc/App.h"
+#include "Misc/CString.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
@@ -41,6 +43,8 @@
 #include "TextureResource.h"
 #include "UObject/GCObject.h"
 
+#include <cerrno>
+
 #if WITH_EDITOR
 #include "Recording/EditorViewportRegistry.h"
 #endif
@@ -53,12 +57,45 @@ namespace UE::RenderResourceCapture::Private
 
 	constexpr int64 BytesPerMiB = 1024 * 1024;
 
-	TAutoConsoleVariable<int32> CVarMaxPendingCaptures(
-		TEXT("r.RenderResourceCapture.MaxPendingCaptures"),
-		4,
-		TEXT("Maximum number of render resource captures in flight; further captures fail with Unavailable. A capture holds its slot from when it starts until its renderer outputs, readback and file writes are released.\n")
-		TEXT("Output sizes and formats are only known once the producer answers, so this bounds the number of captures, not bytes. Each capture holds the outputs its endpoint returned, at most the size of their sources as Scale is at most 1, plus readback and CPU copies of the requested ones."),
+	TAutoConsoleVariable<FString> CVarMaxRetainedOutputBytes(
+		TEXT("r.RenderResourceCapture.MaxRetainedOutputBytes"),
+		TEXT("268435456"), // 256 * 1024 * 1024
+		TEXT("Maximum estimated retained broker output bytes shared across captures. Includes whole retained textures (using RHI platform size estimates), all mips/slices/samples and buffer outputs, including outputs not read back. A signed 64-bit decimal byte count; zero, negative or invalid values disable output admission.\n")
+		TEXT("Excludes producer scratch, readback staging, CPU copies and encoding; this is not a total GPU or host memory limit."),
 		ECVF_Default);
+
+	uint64 ParseRetainedOutputBytes(FString Value)
+	{
+		Value.TrimStartAndEndInline();
+		TCHAR* End = nullptr;
+		errno = 0;
+		const int64 Bytes = FCString::Strtoi64(*Value, &End, 10);
+		return errno != ERANGE && End == *Value + Value.Len() && Bytes >= 0 ? uint64(Bytes) : 0;
+	}
+
+	struct FCaptureOutputBudget
+	{
+		TSharedRef<FOutputResourceBudget, ESPMode::ThreadSafe> Budget;
+		FDelegateHandle ChangedHandle;
+
+		FCaptureOutputBudget()
+			: Budget(MakeShared<FOutputResourceBudget, ESPMode::ThreadSafe>(
+				ParseRetainedOutputBytes(CVarMaxRetainedOutputBytes.GetValueOnAnyThread())))
+		{
+			// String CVars have no render-thread shadow; publish the parsed byte limit.
+			ChangedHandle = CVarMaxRetainedOutputBytes.AsVariable()->OnChangedDelegate().AddLambda([this](IConsoleVariable* Variable)
+			{
+				Budget->SetMaxBytes(ParseRetainedOutputBytes(Variable->GetString()));
+			});
+		}
+
+		~FCaptureOutputBudget()
+		{
+			CVarMaxRetainedOutputBytes.AsVariable()->OnChangedDelegate().Remove(ChangedHandle);
+		}
+	};
+
+	FCaptureOutputBudget GCaptureOutputBudget;
 
 	/** Serialize worker writes, including those still running after subsystem shutdown. */
 	FCriticalSection GFileWriteMutex;
@@ -249,7 +286,7 @@ namespace UE::RenderResourceCapture::Private
 			return false;
 		}
 
-		// The broker allocates the scaled output before its size is known, so never let it exceed the source: MaxPendingCaptures then bounds memory.
+		// Bound scale by the source size; the budget counts retained allocations, not readback bytes.
 		if (!FMath::IsFinite(Texture.Scale) || Texture.Scale <= 0 || Texture.Scale > 1)
 		{
 			Reason = TEXT("Scale must be finite and in (0, 1].");
@@ -388,6 +425,7 @@ namespace UE::RenderResourceCapture::Private
 		BrokerRequest->Context = Request.Context;
 		BrokerRequest->ViewIndex = Request.ViewIndex;
 		BrokerRequest->Parameters = Request.Parameters;
+		BrokerRequest->OutputBudget = GCaptureOutputBudget.Budget;
 
 		for (const FRenderResourceCaptureOutputRequest& Output : Request.Outputs)
 		{
@@ -507,7 +545,7 @@ namespace UE::RenderResourceCapture::Private
 			Readbacks.Reset();
 			Writes.Reset();
 			BrokerResponse = FResponseHandle();
-			// An abandoned capture may still have a queued response; release its renderer outputs before freeing the slot.
+			// An abandoned capture may still have a queued response; release its renderer outputs.
 			while (BrokerRequest->DequeueResponse())
 			{
 			}
@@ -1170,6 +1208,29 @@ FString URenderResourceCaptureSubsystem::GetFileDirectory() const
 	return GetCaptureDirectory();
 }
 
+// MCP marshals both limits calls through double-backed JSON numbers, so integer precision above 2^53 is not guaranteed.
+// The CVar and Python can be used for byte-exact limits across the full nonnegative int64 range.
+int64 URenderResourceCaptureSubsystem::GetCaptureLimits() const
+{
+	check(IsInGameThread());
+	return int64(GCaptureOutputBudget.Budget->GetMaxBytes());
+}
+
+int64 URenderResourceCaptureSubsystem::SetCaptureLimits(int64 MaxRetainedOutputBytes)
+{
+	check(IsInGameThread());
+	if (MaxRetainedOutputBytes < 0)
+	{
+		UE::SceneCaptureToolset::RaiseCaptureError(TEXT("[BadRequest] MaxRetainedOutputBytes must be nonnegative; the limit was not changed."));
+		return GetCaptureLimits();
+	}
+
+	// Preserve active overrides and use the lowest writable priority for the constructor default.
+	const FString Bytes = LexToString(MaxRetainedOutputBytes);
+	CVarMaxRetainedOutputBytes.AsVariable()->ReplaceCurrentPriorityAndTag(*Bytes, ECVF_SetByConsole, ECVF_SetByScalability);
+	return GetCaptureLimits();
+}
+
 bool URenderResourceCaptureSubsystem::IsEndpointDiscoverySupported() const
 {
 	return UE_WITH_RENDER_ENDPOINT_DISCOVERY != 0;
@@ -1288,17 +1349,6 @@ URenderResourceCaptureAsyncResult* URenderResourceCaptureSubsystem::StartCapture
 		}
 	}
 
-	// Checked after the request's own errors and before it reaches the broker, so the count bounds the outputs the renderer
-	// allocates for captures. Captures holds every capture until the render thread has released its resources, including abandoned ones.
-	const int32 MaxPending = FMath::Max(CVarMaxPendingCaptures.GetValueOnGameThread(), 0);
-	if (Captures.Num() >= MaxPending)
-	{
-		NewCapture->CompleteWithError(EResultCode::Unavailable, FString::Printf(
-			TEXT("%d of %d r.RenderResourceCapture.MaxPendingCaptures captures are in flight. Wait for a capture to finish."), Captures.Num(), MaxPending));
-
-		return NewCapture->Result;
-	}
-
 	// Encoding runs on background tasks, so load its module on the game thread before scheduling an image capture.
 	if (Resolved.Outputs.ContainsByPredicate([](const FRenderResourceCaptureOutputRequest& Output) { return IsImageFile(Output.FilePath); }))
 	{
@@ -1364,7 +1414,7 @@ void URenderResourceCaptureSubsystem::Tick(float DeltaTime)
 	{
 		if (Capture->Result->bIsComplete)
 		{
-			// Also covers results completed by their holder, e.g. with SetError, so they cannot hold a slot indefinitely.
+			// Also clean up results completed by their holder, e.g. with SetError.
 			Capture->Abandon();
 		}
 		else if (Capture->Result->IsCanceled())

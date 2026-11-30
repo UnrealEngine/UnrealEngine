@@ -311,6 +311,19 @@ public:
 	SCENECAPTURETOOLSET_API FString GetFileDirectory() const;
 
 	/**
+	 * Get the process-wide budget for retained GPU outputs in estimated bytes. Defaults to 256 MiB.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "Render Resource Capture")
+	SCENECAPTURETOOLSET_API int64 GetCaptureLimits() const;
+
+	/**
+	 * Set the process-wide budget for retained GPU outputs in estimated bytes and return the effective limit.
+	 * Zero blocks new outputs. Negative values are rejected.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write"), Category = "Render Resource Capture")
+	SCENECAPTURETOOLSET_API int64 SetCaptureLimits(int64 MaxRetainedOutputBytes);
+
+	/**
 	 * List the endpoints offered by the renders of the next frame, across worlds and view families, without triggering a render.
 	 * Completes once that frame ends; with no endpoint discovery in this build, or no rendering, completes right away with none.
 	 * AcceptedAccess includes endpoints up to that level; Private includes renderer implementation resources for debugging.

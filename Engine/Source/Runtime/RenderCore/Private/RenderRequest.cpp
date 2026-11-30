@@ -3,8 +3,10 @@
 #include "RenderRequest.h"
 
 #include "Containers/Set.h"
+#include "DynamicRHI.h"
 #include "Misc/App.h"
 #include "Misc/CoreDelegates.h"
+#include "RHI.h"
 #include "RenderingThread.h"
 
 namespace UE::Renderer::Requests::Private
@@ -139,6 +141,92 @@ namespace UE::Renderer::Requests::Private
 
 namespace UE::Renderer::Requests
 {
+	FOutputResourceBudget::FOutputResourceBudget(uint64 InMaxBytes)
+		: LimitBytes(InMaxBytes)
+	{
+	}
+
+	bool FOutputResourceBudget::TryReserve(uint64 Bytes, uint64 ResponseBytes, FText& OutReason)
+	{
+		check(IsInRenderingThread());
+		const uint64 MaxBytes = GetMaxBytes();
+		if (MaxBytes == 0 || UsedBytes > MaxBytes || Bytes > MaxBytes - UsedBytes)
+		{
+			OutReason = FText::FromString(FString::Printf(
+				TEXT("Retained output estimated-byte limit reached: requested %llu bytes, current use %llu bytes, configured limit %llu bytes. %s"),
+				Bytes, UsedBytes, MaxBytes,
+				MaxBytes == 0 || ResponseBytes > MaxBytes || Bytes > MaxBytes - ResponseBytes
+					? TEXT("This charge exceeds the total allowance; waiting cannot admit it.")
+					: TEXT("Capacity may become available after retained responses retire.")));
+			return false;
+		}
+		UsedBytes += Bytes;
+		return true;
+	}
+
+	void FOutputResourceBudget::Release(uint64 Bytes)
+	{
+		check(IsInRenderingThread());
+		check(Bytes <= UsedBytes);
+		UsedBytes -= Bytes;
+	}
+
+	bool FOutputResourceBudget::EstimateTextureBytes(const FRHITextureDesc& Desc, uint64& OutBytes)
+	{
+		OutBytes = 0;
+		if (!Desc.IsValid())
+		{
+			return false;
+		}
+		uint64 PerGpuBytes = GDynamicRHI ? RHICalcTexturePlatformSize(Desc).Size : 0;
+		if (PerGpuBytes == 0)
+		{
+			PerGpuBytes = Desc.CalcMemorySizeEstimate();
+		}
+		if (PerGpuBytes == 0)
+		{
+			return false;
+		}
+		const uint32 NumGPUs = FMath::Max<uint32>(FPlatformMath::CountBits(Desc.GPUMask.GetNative()), 1u);
+		if (PerGpuBytes > MAX_uint64 / NumGPUs)
+		{
+			return false;
+		}
+		OutBytes = PerGpuBytes * NumGPUs;
+		return true;
+	}
+
+	FOutputResourceReservation::FOutputResourceReservation(TSharedRef<FOutputResourceBudget, ESPMode::ThreadSafe> InBudget)
+		: Budget(MoveTemp(InBudget))
+	{
+	}
+
+	FOutputResourceReservation::~FOutputResourceReservation()
+	{
+		if (IsInRenderingThread())
+		{
+			Budget->Release(ReservedBytes);
+		}
+		else
+		{
+			// Unread responses may be destroyed on the client's thread.
+			ENQUEUE_RENDER_COMMAND(RetireRenderOutputReservation)([RetainedBudget = Budget, Bytes = ReservedBytes](FRHICommandListImmediate&)
+			{
+				RetainedBudget->Release(Bytes);
+			});
+		}
+	}
+
+	bool FOutputResourceReservation::TryAdd(uint64 Bytes, FText& OutReason)
+	{
+		if (!Budget->TryReserve(Bytes, ReservedBytes, OutReason))
+		{
+			return false;
+		}
+		ReservedBytes += Bytes;
+		return true;
+	}
+
 	TFuture<TArray<FEndpointAdvertisement>> ListEndpoints(ERenderEndpointAccess MostPrivate)
 	{
 #if UE_WITH_RENDER_ENDPOINT_DISCOVERY

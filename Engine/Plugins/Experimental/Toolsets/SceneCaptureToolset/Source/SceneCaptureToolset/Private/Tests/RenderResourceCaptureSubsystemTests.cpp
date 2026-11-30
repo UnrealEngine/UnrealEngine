@@ -22,6 +22,7 @@
 #include "RenderingThread.h"
 #include "SceneInterface.h"
 #include "Tasks/Task.h"
+#include "TextureResource.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
@@ -168,10 +169,20 @@ BEGIN_DEFINE_SPEC(FRenderResourceCaptureSubsystemSpec, "System.Renderer.RenderRe
 		return TestEqual(FString::Printf(TEXT("%s override applies"), Name), CVar->GetFloat(), Value);
 	}
 
-	/** Set the maximum number of captures in flight for this test only. */
-	bool OverrideMaxPendingCaptures(int32 Count)
+	bool OverrideRetainedOutputBytes(int64 Value)
 	{
-		return OverrideCVar(TEXT("r.RenderResourceCapture.MaxPendingCaptures"), float(Count));
+		IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.RenderResourceCapture.MaxRetainedOutputBytes"));
+		if (!TestNotNull(TEXT("Retained output byte CVar exists"), CVar))
+		{
+			return false;
+		}
+		const FString Text = LexToString(Value);
+		CVar->Set(*Text, ECVF_SetByTemp, CVarOverrideTag);
+		OverriddenCVars.AddUnique(CVar);
+		const bool bApplied = TestEqual(TEXT("Byte override applies exactly"), CVar->GetString(), Text);
+		const bool bAtTempPriority = TestEqual(TEXT("Byte override is active at ECVF_SetByTemp"),
+			EConsoleVariableFlags(CVar->GetFlags() & ECVF_SetByMask), ECVF_SetByTemp);
+		return bApplied && bAtTempPriority;
 	}
 
 	/** Remove the test's temporary console variable values, restoring the previous ones. */
@@ -278,6 +289,8 @@ void FRenderResourceCaptureSubsystemSpec::Define()
 			TestTrue(TEXT("Registered at plugin startup"), UToolsetRegistry::IsToolsetClassRegistered(URenderResourceCaptureSubsystem::StaticClass()));
 			const FString Schema = UToolsetRegistry::GetToolsetJsonSchema(URenderResourceCaptureSubsystem::StaticClass());
 			TestTrue(TEXT("File capture is advertised"), Schema.Contains(TEXT("SceneCaptureToolset.RenderResourceCaptureSubsystem.CaptureToFiles\"")));
+			TestTrue(TEXT("Limits query is advertised"), Schema.Contains(TEXT("SceneCaptureToolset.RenderResourceCaptureSubsystem.GetCaptureLimits\"")));
+			TestTrue(TEXT("Limits setter is advertised"), Schema.Contains(TEXT("SceneCaptureToolset.RenderResourceCaptureSubsystem.SetCaptureLimits\"")));
 			TestFalse(TEXT("Inline capture is not advertised"), Schema.Contains(TEXT("SceneCaptureToolset.RenderResourceCaptureSubsystem.Capture\"")));
 
 			TStrongObjectPtr<UAsyncFunctionResultString> Result(UToolsetRegistry::ExecuteTool(
@@ -288,6 +301,34 @@ void FRenderResourceCaptureSubsystemSpec::Define()
 				TestTrue(TEXT("Tool succeeds"), Result->Error.IsEmpty());
 				TestTrue(TEXT("Tool returns the capture directory"), Result->Value.Contains(TEXT("RenderResourceCaptures")));
 			}
+		});
+
+		It(TEXT("sets the byte limit through MCP and rejects invalid inputs without changes"), [this]()
+		{
+			if (!OverrideRetainedOutputBytes(1024 * 1024))
+			{
+				return;
+			}
+			TStrongObjectPtr<UAsyncFunctionResultString> Result(UToolsetRegistry::ExecuteTool(
+				TEXT("SceneCaptureToolset.RenderResourceCaptureSubsystem"), TEXT("SetCaptureLimits"),
+				TEXT("{\"maxRetainedOutputBytes\":3221225473}")));
+			if (TestNotNull(TEXT("Setter result"), Result.Get()))
+			{
+				TestTrue(TEXT("Setter completes"), PumpUntil(*Subsystem, [&Result]() { return Result->bIsComplete; }));
+				TestTrue(TEXT("Setter succeeds"), Result->Error.IsEmpty());
+				TestEqual(TEXT("Setter returns exact scalar byte limit"), Result->Value.TrimStartAndEnd(), FString(TEXT("{\"returnValue\":3221225473}")));
+			}
+			const int64 Limits = Subsystem->GetCaptureLimits();
+			TestEqual(TEXT("MCP sets exact 64-bit byte limit"), Limits, int64(3221225473));
+			TStrongObjectPtr<UAsyncFunctionResultString> Invalid(UToolsetRegistry::ExecuteTool(
+				TEXT("SceneCaptureToolset.RenderResourceCaptureSubsystem"), TEXT("SetCaptureLimits"),
+				TEXT("{\"maxRetainedOutputBytes\":-1}")));
+			if (TestNotNull(TEXT("Invalid setter result"), Invalid.Get()))
+			{
+				TestTrue(TEXT("Invalid setter completes"), PumpUntil(*Subsystem, [&Invalid]() { return Invalid->bIsComplete; }));
+				TestTrue(TEXT("Validation error reaches MCP"), Invalid->Error.Contains(TEXT("[BadRequest]")));
+			}
+			TestEqual(TEXT("Invalid input leaves byte limit unchanged"), Subsystem->GetCaptureLimits(), Limits);
 		});
 
 		It(TEXT("resolves a world argument and propagates asynchronous capture errors"), [this]()
@@ -451,61 +492,83 @@ void FRenderResourceCaptureSubsystemSpec::Define()
 
 	Describe(TEXT("Starting a capture"), [this]()
 	{
+		It(TEXT("sets the exact byte limit through the native API and existing CVar"), [this]()
+		{
+			if (!OverrideRetainedOutputBytes(1024 * 1024))
+			{
+				return;
+			}
+			IConsoleVariable* ByteCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.RenderResourceCapture.MaxRetainedOutputBytes"));
+			const int64 Limits = Subsystem->SetCaptureLimits(MAX_int64);
+			TestEqual(TEXT("Setter returns exact 64-bit maximum"), Limits, MAX_int64);
+			TestEqual(TEXT("Getter preserves exact 64-bit maximum"), Subsystem->GetCaptureLimits(), MAX_int64);
+			TestEqual(TEXT("Setter updates byte CVar"), ByteCVar->GetString(), LexToString(MAX_int64));
+			const int64 Disabled = Subsystem->SetCaptureLimits(0);
+			TestEqual(TEXT("Zero disables output admission"), Disabled, int64(0));
+			const TPair<const TCHAR*, int64> CVarCases[] = {
+				{ TEXT("4096"), 4096 },
+				{ TEXT(" +4096 "), 4096 },
+				{ TEXT("-1"), 0 },
+				{ TEXT("9223372036854775808"), 0 },
+				{ TEXT("-9223372036854775809"), 0 },
+				{ TEXT("4096junk"), 0 },
+				{ TEXT(""), 0 },
+				{ TEXT("+"), 0 }
+			};
+			for (const auto& Case : CVarCases)
+			{
+				// Reset to a nonzero limit before each invalid/zero case so it proves the case actively disables admission.
+				if (Case.Value == 0)
+				{
+					ByteCVar->ReplaceCurrentPriorityAndTag(TEXT("4096"));
+					TestEqual(TEXT("Baseline nonzero limit applied"), Subsystem->GetCaptureLimits(), int64(4096));
+				}
+				ByteCVar->ReplaceCurrentPriorityAndTag(Case.Key);
+				TestEqual(FString::Printf(TEXT("CVar value '%s'"), Case.Key), Subsystem->GetCaptureLimits(), Case.Value);
+			}
+		});
+
+		It(TEXT("rejects the byte limit and recovers after responses release"), [this]()
+		{
+			if (!OverrideRetainedOutputBytes(1))
+			{
+				return;
+			}
+			TStrongObjectPtr<UTextureRenderTarget2D> Target = CreateTarget();
+			for (int64 Limit : { int64(0), int64(1) })
+			{
+				Subsystem->SetCaptureLimits(Limit);
+				TStrongObjectPtr<URenderResourceCaptureAsyncResult> Rejected = CaptureRendered(*Target, FRenderResourceCaptureRequest());
+				TestFailedWithCode(TEXT("Byte budget"), Rejected.Get(), TEXT("[Unavailable]"));
+				TestTrue(TEXT("Error identifies estimated-byte limit"), Rejected->Error.Contains(TEXT("estimated-byte")));
+				TestTrue(TEXT("Oversized charge cannot wait"), Rejected->Error.Contains(TEXT("waiting cannot")));
+				TestTrue(TEXT("Rejection drains"), WaitForIdle(*Subsystem));
+			}
+			uint64 TargetBytes = 0;
+			FTextureResource* TargetResource = Target->GetResource();
+			FRHITexture* TargetTextureRHI = TargetResource ? TargetResource->GetTextureRHI().GetReference() : nullptr;
+			if (TestNotNull(TEXT("Target has RHI texture"), TargetTextureRHI))
+			{
+				TestTrue(TEXT("Target texture estimate succeeds"),
+					UE::Renderer::Requests::FOutputResourceBudget::EstimateTextureBytes(TargetTextureRHI->GetDesc(), TargetBytes));
+			}
+			Subsystem->SetCaptureLimits(int64(TargetBytes));
+			TStrongObjectPtr<URenderResourceCaptureAsyncResult> Next = CaptureRendered(*Target, FRenderResourceCaptureRequest());
+			TestCaptureOutput(*Next);
+			TestTrue(TEXT("Successful capture releases allowance"), WaitForIdle(*Subsystem));
+			TStrongObjectPtr<URenderResourceCaptureAsyncResult> Reused = CaptureRendered(*Target, FRenderResourceCaptureRequest());
+			TestCaptureOutput(*Reused);
+			TestTrue(TEXT("Reused allowance drains"), WaitForIdle(*Subsystem));
+		});
+
 		It(TEXT("fails a game-viewport capture of a world without a game viewport"), [this]()
 		{
 			TestFailedWith(TEXT("Editor preview world"), Subsystem->Capture(World.Get(), FRenderResourceCaptureRequest()),
 				TEXT("[Unavailable] World has no live Game/PIE viewport."));
 		});
 
-		It(TEXT("fails a capture immediately when MaxPendingCaptures is zero"), [this]()
-		{
-			if (!OverrideMaxPendingCaptures(0))
-			{
-				return;
-			}
-
-			TStrongObjectPtr<UTextureRenderTarget2D> Target = CreateTarget();
-			TStrongObjectPtr<URenderResourceCaptureAsyncResult> Result(CaptureTarget(Target.Get(), FRenderResourceCaptureRequest()));
-			TestTrue(TEXT("The capture fails before reaching the broker"), Result->bIsComplete);
-			TestFailedWith(TEXT("No capture slots"), Result.Get(),
-				TEXT("[Unavailable] 0 of 0 r.RenderResourceCapture.MaxPendingCaptures captures are in flight. Wait for a capture to finish."));
-		});
-
-		It(TEXT("holds a capture slot until the capture finishes, then frees it for the next capture"), [this]()
-		{
-			if (!OverrideMaxPendingCaptures(1))
-			{
-				return;
-			}
-
-			TStrongObjectPtr<UTextureRenderTarget2D> Target = CreateTarget();
-			TStrongObjectPtr<USceneCaptureComponent2D> SceneCapture = CreateSceneCapture(*World, *Target);
-			TStrongObjectPtr<URenderResourceCaptureAsyncResult> First(CaptureTarget(Target.Get(), FRenderResourceCaptureRequest()));
-			TestFalse(TEXT("The first capture waits for its render"), First->bIsComplete);
-
-			TStrongObjectPtr<URenderResourceCaptureAsyncResult> Rejected(CaptureTarget(Target.Get(), FRenderResourceCaptureRequest()));
-			TestFailedWith(TEXT("A second capture while the first holds the only slot"), Rejected.Get(),
-				TEXT("[Unavailable] 1 of 1 r.RenderResourceCapture.MaxPendingCaptures captures are in flight. Wait for a capture to finish."));
-
-			SceneCapture->CaptureScene();
-			TestTrue(TEXT("First result completes"), WaitForResult(*Subsystem, *First));
-			TestTrue(FString::Printf(TEXT("First capture succeeds (error: \"%s\")"), *First->Error), First->Error.IsEmpty());
-
-			TStrongObjectPtr<URenderResourceCaptureAsyncResult> Next(CaptureTarget(Target.Get(), FRenderResourceCaptureRequest()));
-			SceneCapture->CaptureScene();
-			TestTrue(TEXT("Next result completes"), WaitForResult(*Subsystem, *Next));
-			SceneCapture->UnregisterComponent();
-			TestTrue(FString::Printf(TEXT("The finished capture's slot is free again (error: \"%s\")"), *Next->Error), Next->Error.IsEmpty());
-		});
-
 		It(TEXT("lets a completion callback start a capture"), [this]()
 		{
-			// With a single slot, the callback's capture is only accepted if the finished capture released its slot first.
-			if (!OverrideMaxPendingCaptures(1))
-			{
-				return;
-			}
-
 			TStrongObjectPtr<UTextureRenderTarget2D> Target = CreateTarget();
 			TStrongObjectPtr<USceneCaptureComponent2D> SceneCapture = CreateSceneCapture(*World, *Target);
 			TStrongObjectPtr<URenderResourceCaptureAsyncResult> First(CaptureTarget(Target.Get(), FRenderResourceCaptureRequest()));

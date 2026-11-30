@@ -1418,6 +1418,12 @@ public:
 		return Desc.BytesPerElement;
 	}
 
+	/** Whether Desc.NumElements is awaiting its deferred sizing callback. Query during graph setup only. */
+	bool HasPendingNumElementsCallback() const
+	{
+		return NumElementsCallback != nullptr;
+	}
+
 	inline uint64 GetCommittedSize() const
 	{
 		return PooledBuffer ? PooledBuffer->GetCommittedSize() : 0;

@@ -112,8 +112,8 @@ namespace UE::Renderer::Requests
 		}
 
 		/**
-		 * Like Offer, but returns only the first request, or nullptr. Any other requests are answered with result code Limited
-		 * and the first request's outputs, drawn into their own targets.
+		 * Like Offer, but returns the first eligible unbudgeted request, or the first eligible budgeted request if there are no unbudgeted ones.
+		 * Returns nullptr if no requests are eligible. Other eligible requests can receive the served request's outputs with result code Limited.
 		 */
 		const FRequest* OfferOne(const FSceneView& View, const FEndpointOffer& EndpointOffer)
 		{
@@ -237,6 +237,10 @@ namespace UE::Renderer::Requests
 			/** The transforms MapOutputTexture applied, by output, for the response. */
 			TArray<TPair<FName, FOutputTransform>, TInlineAllocator<1>> AppliedTransforms;
 
+			TSharedPtr<FOutputResourceReservation, ESPMode::ThreadSafe> OutputReservation;
+			/** MapOutputTexture already charged these allocations before Respond exports them. */
+			TArray<FRDGTextureRef, TInlineAllocator<1>> ChargedMappedTextures;
+
 			/** For a limited slot, the slot that was served. */
 			int32 ServedSlot = INDEX_NONE;
 			ESlotState State = ESlotState::Pending;
@@ -253,6 +257,8 @@ namespace UE::Renderer::Requests
 		/** Builds a slot's response from a producer's: applies the request's output transform and writes its targets. */
 		void AnswerSlot(FRDGBuilder& GraphBuilder, FSlot& Slot, const FResponseBuilder& Response);
 		void FailSlot(FSlot& Slot, EResultCode ResultCode, FText Reason);
+		bool ReserveOutput(FSlot& Slot, uint64 Bytes);
+		bool ReserveTexture(FSlot& Slot, const FRDGTextureDesc& Desc, FRDGTextureRef Texture = nullptr);
 		/** An empty response for a slot, with the frame number and the parameters of the request that was served. */
 		FPendingResponse MakePendingResponse(const FSlot& Slot) const;
 

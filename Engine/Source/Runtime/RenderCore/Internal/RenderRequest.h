@@ -14,7 +14,9 @@
 #include "RenderGraphResources.h"
 #include "RendererInterface.h"
 #include "StructUtils/InstancedStruct.h"
+#include "Templates/Atomic.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/WeakObjectPtrTemplates.h"
@@ -104,6 +106,42 @@ namespace UE::Renderer::Requests
 {
 	using EResultCode = ERenderRequestResult;
 
+	class FOutputResourceReservation;
+
+	/** Shared output budget. Limits are sampled on the render thread at admission. */
+	class FOutputResourceBudget
+	{
+	public:
+		RENDERCORE_API explicit FOutputResourceBudget(uint64 InMaxBytes);
+
+		uint64 GetMaxBytes() const { return LimitBytes.Load(); }
+		void SetMaxBytes(uint64 InMaxBytes) { LimitBytes.Store(InMaxBytes); }
+
+		/** RHI platform allocation size estimate (with descriptor-based fallback), scaled by GPUs. False on invalid descriptor or overflow. */
+		RENDERCORE_API static bool EstimateTextureBytes(const FRHITextureDesc& Desc, uint64& OutBytes);
+
+	private:
+		friend class FOutputResourceReservation;
+		void Release(uint64 Bytes);
+		bool TryReserve(uint64 Bytes, uint64 ResponseBytes, FText& OutReason);
+		TAtomic<uint64> LimitBytes;
+		uint64 UsedBytes = 0;
+	};
+
+	/** Keeps a response's output charges until it retires. */
+	class FOutputResourceReservation
+	{
+	public:
+		RENDERCORE_API explicit FOutputResourceReservation(TSharedRef<FOutputResourceBudget, ESPMode::ThreadSafe> InBudget);
+		RENDERCORE_API ~FOutputResourceReservation();
+		RENDERCORE_API bool TryAdd(uint64 Bytes, FText& OutReason);
+		UE_NONCOPYABLE(FOutputResourceReservation);
+
+	private:
+		TSharedRef<FOutputResourceBudget, ESPMode::ThreadSafe> Budget;
+		uint64 ReservedBytes = 0;
+	};
+
 	inline bool IsRequestError(EResultCode Status)
 	{
 		return uint16(Status) >= 200 && uint16(Status) < 300;
@@ -186,6 +224,40 @@ namespace UE::Renderer::Requests
 	template<typename TextureType, typename BufferType>
 	struct TResponse
 	{
+		TResponse() = default;
+		TResponse(const TResponse&) = default;
+		TResponse(TResponse&&) = default;
+
+		TResponse& operator=(const TResponse& Other)
+		{
+			if (this != &Other)
+			{
+				TResponse Copy(Other);
+				*this = MoveTemp(Copy);
+			}
+			return *this;
+		}
+
+		TResponse& operator=(TResponse&& Other)
+		{
+			if (this != &Other)
+			{
+				FrameNumber = Other.FrameNumber;
+				ResultCode = Other.ResultCode;
+				Reason = MoveTemp(Other.Reason);
+				Textures = MoveTemp(Other.Textures);
+				Buffers = MoveTemp(Other.Buffers);
+				Data = MoveTemp(Other.Data);
+				RequestParameters = MoveTemp(Other.RequestParameters);
+				// Assignment must retire the old resources before refunding their charge, just like destruction.
+				OutputReservation = MoveTemp(Other.OutputReservation);
+			}
+			return *this;
+		}
+
+		// Declared before resources so the last response copy retires its resources before refunding its charge.
+		TSharedPtr<FOutputResourceReservation, ESPMode::ThreadSafe> OutputReservation;
+
 		/** Frame index of the render as counted by FSceneViewFamily::FrameCounter. */
 		uint64 FrameNumber = 0;
 
@@ -314,6 +386,12 @@ namespace UE::Renderer::Requests
 		 * aren't known up front. Unset returns them unchanged.
 		 */
 		TOptional<FOutputTransform> DefaultOutputTransform;
+
+		/**
+		 * Optional budget for retained outputs and mappings, including unused mappings. Set before submission.
+		 * Requires a nonempty default response pool without client textures.
+		 */
+		TSharedPtr<FOutputResourceBudget, ESPMode::ThreadSafe> OutputBudget;
 
 		/** The default maximum number of responses in flight: one for the client to read while the renderer draws the next. */
 		static constexpr int32 DefaultMaxResponsesInFlight = 2;

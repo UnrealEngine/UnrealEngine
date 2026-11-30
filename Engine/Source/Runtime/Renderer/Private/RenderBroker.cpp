@@ -230,6 +230,43 @@ namespace UE::Renderer::Requests
 		Slot.State = ESlotState::Answered;
 	}
 
+	bool FBroker::ReserveOutput(FSlot& Slot, uint64 Bytes)
+	{
+		if (!Slot.Request->OutputBudget)
+		{
+			return true;
+		}
+		if (!Slot.OutputReservation)
+		{
+			Slot.OutputReservation = MakeShared<FOutputResourceReservation, ESPMode::ThreadSafe>(Slot.Request->OutputBudget.ToSharedRef());
+		}
+		// Charge responses independently, even when duplicate requests share an output.
+		// Coalescing duplicate requests is separate from memory budgeting.
+		FText Reason;
+		if (!Slot.OutputReservation->TryAdd(Bytes, Reason))
+		{
+			// Failed responses still hold charges for earlier graph allocations.
+			FailSlot(Slot, EResultCode::Unavailable, MoveTemp(Reason));
+			return false;
+		}
+		return true;
+	}
+
+	bool FBroker::ReserveTexture(FSlot& Slot, const FRDGTextureDesc& Desc, FRDGTextureRef Texture)
+	{
+		if (!Slot.Request->OutputBudget || (Texture && Slot.ChargedMappedTextures.Contains(Texture)))
+		{
+			return true;
+		}
+		uint64 Bytes;
+		if (!FOutputResourceBudget::EstimateTextureBytes(Desc, Bytes))
+		{
+			FailSlot(Slot, EResultCode::Unavailable, LOCTEXT("OutputEstimateInvalid", "The retained output allocation size cannot be estimated; waiting cannot admit this output."));
+			return false;
+		}
+		return ReserveOutput(Slot, Bytes);
+	}
+
 	TConstArrayView<const FRequest*> FBroker::OfferEndpoint(const FSceneView& View, const FEndpointOffer& EndpointOffer, bool bOnlyFirst)
 	{
 		if (!ensureMsgf(!bFinished, TEXT("Render endpoint %s is offered after the render's requests were finished."), *EndpointOffer.EndpointName.ToString()))
@@ -268,6 +305,7 @@ namespace UE::Renderer::Requests
 
 		const int32 FirstOffered = OfferedRequests.Num();
 		int32 ServedSlotIndex = INDEX_NONE;
+		TArray<int32, TInlineAllocator<1>> EligibleSlots;
 		for (const int32 SlotIndex : *EndpointSlots)
 		{
 			FSlot& Slot = Slots[SlotIndex];
@@ -280,6 +318,12 @@ namespace UE::Renderer::Requests
 			if (!TakePoolEntry(Slot))
 			{
 				Slot.State = ESlotState::Skipped;
+				continue;
+			}
+
+			if (Slot.Request->OutputBudget && (!Private::HasResponsePool(*Slot.Request) || !Slot.PoolTextures.IsEmpty()))
+			{
+				FailSlot(Slot, EResultCode::BadRequest, LOCTEXT("UnsupportedBudgetPool", "Retained output budgets require a nonempty default response pool without client-provided textures."));
 				continue;
 			}
 
@@ -308,19 +352,35 @@ namespace UE::Renderer::Requests
 
 			Slot.PrimaryOutput = EndpointOffer.PrimaryOutput;
 
-			if (bOnlyFirst && ServedSlotIndex != INDEX_NONE)
+			if (bOnlyFirst)
 			{
-				Slot.State = ESlotState::Limited;
-				Slot.ServedSlot = ServedSlotIndex;
+				EligibleSlots.Add(SlotIndex);
+				// A budget rejection during mapping would prevent the producer from answering any of the waiting requests.
+				if (ServedSlotIndex == INDEX_NONE || (!Slot.Request->OutputBudget && Slots[ServedSlotIndex].Request->OutputBudget))
+				{
+					ServedSlotIndex = SlotIndex;
+				}
 				continue;
 			}
 
-			if (ServedSlotIndex == INDEX_NONE)
-			{
-				ServedSlotIndex = SlotIndex;
-			}
 			OfferedRequests.Add(&Slot.Request.Get());
 			Slot.State = ESlotState::Offered;
+		}
+
+		if (ServedSlotIndex != INDEX_NONE)
+		{
+			FSlot& ServedSlot = Slots[ServedSlotIndex];
+			OfferedRequests.Add(&ServedSlot.Request.Get());
+			ServedSlot.State = ESlotState::Offered;
+			for (const int32 SlotIndex : EligibleSlots)
+			{
+				if (SlotIndex != ServedSlotIndex)
+				{
+					FSlot& Slot = Slots[SlotIndex];
+					Slot.State = ESlotState::Limited;
+					Slot.ServedSlot = ServedSlotIndex;
+				}
+			}
 		}
 
 		return TConstArrayView<const FRequest*>(OfferedRequests.GetData() + FirstOffered, OfferedRequests.Num() - FirstOffered);
@@ -974,7 +1034,15 @@ namespace UE::Renderer::Requests
 			// viewport sets the size of the output.
 			FRDGTextureDesc Desc = OutputDesc;
 			Desc.Extent = !RequestTexture && !Viewport.IsEmpty() ? Viewport.Size() : Mapping.DrawnRect.Size();
+			if (!ReserveTexture(*Slot, Desc))
+			{
+				return false;
+			}
 			FRDGTextureRef Texture = GraphBuilder.CreateTexture(Desc, TEXT("RenderResponse.Output"));
+			if (Request.OutputBudget)
+			{
+				Slot->ChargedMappedTextures.Add(Texture);
+			}
 			OutMapping.Output = FScreenPassRenderTarget(Texture, FIntRect(FIntPoint::ZeroValue, Mapping.DrawnRect.Size()), ERenderTargetLoadAction::ENoAction);
 		}
 
@@ -1155,6 +1223,10 @@ namespace UE::Renderer::Requests
 				const bool bAllocate = Mapping.NeedsResampling() || (!bTransformApplied && !Viewport.IsEmpty()) || !bCanReferenceTexture;
 				if (!bAllocate)
 				{
+					if (!ReserveTexture(Slot, TextureDesc, Texture))
+					{
+						return;
+					}
 					// The output is a region of the producer's texture: nothing to copy.
 					Mapping.DrawnRect = Mapping.SourceRect;
 					Answer.Textures.Add({ Output, Texture, MakeResponseTransform(Mapping), /*bRendererOwned*/ true });
@@ -1179,6 +1251,10 @@ namespace UE::Renderer::Requests
 					return;
 				}
 
+				if (!ReserveTexture(Slot, OutputDesc))
+				{
+					return;
+				}
 				FRDGTextureRef OutputTexture = GraphBuilder.CreateTexture(OutputDesc, TEXT("RenderResponse.Output"));
 				AddOutputPass(GraphBuilder, FeatureLevel, ShaderPlatform, Pass, Texture, SourceSubresource, OutputTexture, Mapping);
 				Answer.Textures.Add({ Output, OutputTexture, MakeResponseTransform(Mapping), /*bRendererOwned*/ true });
@@ -1260,7 +1336,25 @@ namespace UE::Renderer::Requests
 
 			// Copied unless the response can hold the buffer exclusively, as for textures.
 			FRDGBufferRef Buffer = Produced.Buffer;
-			if (Buffer->IsExternal() || EnumHasAnyFlags(Produced.Flags, EResourceExportFlags::Copy))
+			if (Request.OutputBudget && Buffer->HasPendingNumElementsCallback())
+			{
+				FailSlot(Slot, EResultCode::Unavailable,
+					LOCTEXT("DeferredBufferBudget", "Budgeted render responses require buffer sizes to be known when the producer answers."));
+				return;
+			}
+			const bool bCopyBuffer = Buffer->IsExternal() || EnumHasAnyFlags(Produced.Flags, EResourceExportFlags::Copy);
+			const uint64 BufferBytes = uint64(Buffer->Desc.BytesPerElement) * Buffer->Desc.NumElements;
+			const uint32 NumBufferGPUs = FMath::Max<uint32>(FPlatformMath::CountBits(FRHIGPUMask::All().GetNative()), 1u);
+			if (BufferBytes > MAX_uint64 / NumBufferGPUs)
+			{
+				FailSlot(Slot, EResultCode::Unavailable, LOCTEXT("OutputEstimateInvalid", "The retained output allocation size cannot be estimated; waiting cannot admit this output."));
+				return;
+			}
+			if (!ReserveOutput(Slot, BufferBytes * NumBufferGPUs))
+			{
+				return;
+			}
+			if (bCopyBuffer)
 			{
 				FRDGBufferRef Copy = GraphBuilder.CreateBuffer(Buffer->Desc, TEXT("RenderResponse.Buffer"));
 				AddCopyBufferPass(GraphBuilder, Copy, Buffer);
@@ -1389,6 +1483,8 @@ namespace UE::Renderer::Requests
 			}
 
 			FResponse Response;
+			// Keep failed outputs charged through graph execution and response retirement.
+			Response.OutputReservation = MoveTemp(Slot.OutputReservation);
 			Response.FrameNumber = Slot.Response.FrameNumber;
 			Response.ResultCode = Slot.Response.ResultCode;
 			Response.Reason = Slot.Response.Reason;
