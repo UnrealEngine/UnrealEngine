@@ -4,6 +4,7 @@
 
 #include "Algo/BinarySearch.h"
 #include "Algo/Sort.h"
+#include "Algo/StableSort.h"
 #include "Containers/BitArray.h"
 #include "Containers/StringView.h"
 #include "Cooker/CookEvents.h"
@@ -31,6 +32,9 @@
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryWriter.h"
+#include "Tasks/Pipe.h"
+#include "Tasks/Task.h"
+#include "Templates/Greater.h"
 #include "Templates/TypeHash.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
@@ -346,6 +350,119 @@ FEDLCookCheckerThreadState::FEDLCookCheckerThreadState()
 	FEDLCookChecker::CookCheckerInstances.Add(&Checker);
 }
 
+/**
+ * Adds FImportsCheckerData to a checker of its own on a task thread, in the order given. The checker is one of
+ * CookCheckerInstances, so AccumulateAndClear merges it with the per-thread checkers.
+ * Add and Flush are safe to call from any thread, but an Add that races a Flush can be added after the Flush returns.
+ */
+class FEDLCookChecker::FAsyncAddQueue
+{
+public:
+	FAsyncAddQueue();
+
+	void Add(const ITargetPlatform* InTargetPlatform, UE::Cook::FImportsCheckerData&& ImportsCheckerData,
+		FName PackageName);
+	/**
+	 * Wait until everything given to Add is in the checker. The tasks lock CookCheckerInstanceCritical, so the caller
+	 * must not hold it.
+	 */
+	void Flush();
+
+private:
+	struct FPendingAdd
+	{
+		const ITargetPlatform* TargetPlatform = nullptr;
+		FName PackageName;
+		UE::Cook::FImportsCheckerData ImportsCheckerData;
+	};
+
+	/** Caller must hold PendingCritical. */
+	void LaunchPending();
+
+	/** Packages are added in batches so that the cost of a task is shared by many packages. */
+	static constexpr int32 BatchSize = 256;
+
+	/** Guards Pending and LastLaunched. Never held together with CookCheckerInstanceCritical. */
+	FCriticalSection PendingCritical;
+	TArray<FPendingAdd> Pending;
+	UE::Tasks::FPipe Pipe;
+	/** The pipe runs its tasks in launch order, so this one completes last. */
+	UE::Tasks::FTask LastLaunched;
+	/**
+	 * Accessed under CookCheckerInstanceCritical, by the tasks of Pipe and by the functions that visit
+	 * CookCheckerInstances.
+	 */
+	FEDLCookChecker Checker;
+};
+
+FEDLCookChecker::FAsyncAddQueue::FAsyncAddQueue()
+	: Pipe(TEXT("EDLCookCheckerAsyncAdd"))
+{
+	FScopeLock CookCheckerInstanceLock(&CookCheckerInstanceCritical);
+	Checker.SetActiveIfNeeded(GlobalTargetPlatform);
+	CookCheckerInstances.Add(&Checker);
+}
+
+void FEDLCookChecker::FAsyncAddQueue::Add(const ITargetPlatform* InTargetPlatform,
+	UE::Cook::FImportsCheckerData&& ImportsCheckerData, FName PackageName)
+{
+	FScopeLock PendingLock(&PendingCritical);
+	Pending.Add(FPendingAdd{ InTargetPlatform, PackageName, MoveTemp(ImportsCheckerData) });
+	if (Pending.Num() >= BatchSize)
+	{
+		LaunchPending();
+	}
+}
+
+void FEDLCookChecker::FAsyncAddQueue::Flush()
+{
+	UE::Tasks::FTask LastTask;
+	{
+		FScopeLock PendingLock(&PendingCritical);
+		LaunchPending();
+		LastTask = LastLaunched;
+	}
+	LastTask.Wait();
+}
+
+void FEDLCookChecker::FAsyncAddQueue::LaunchPending()
+{
+	if (Pending.IsEmpty())
+	{
+		return;
+	}
+	LastLaunched = Pipe.Launch(TEXT("EDLCookCheckerAsyncAdd"), [this, Batch = MoveTemp(Pending)]()
+		{
+			FScopeLock CookCheckerInstanceLock(&CookCheckerInstanceCritical);
+			for (const FPendingAdd& PendingAdd : Batch)
+			{
+				Checker.Add(PendingAdd.TargetPlatform, PendingAdd.ImportsCheckerData, PendingAdd.PackageName);
+			}
+		});
+	Pending.Reset(BatchSize);
+}
+
+void FEDLCookChecker::FlushAsyncAdds()
+{
+	if (AsyncAddQueue)
+	{
+		AsyncAddQueue->Flush();
+	}
+}
+
+void FEDLCookCheckerThreadState::AddAsync(const ITargetPlatform* InTargetPlatform,
+	UE::Cook::FImportsCheckerData&& ImportsCheckerData, FName PackageName)
+{
+	// The test FEDLCookChecker::Add makes, so that data it would ignore is not queued.
+	if (!Checker.bIsActive || !Checker.HasTargetPlatform(InTargetPlatform) || ImportsCheckerData.IsEmpty())
+	{
+		return;
+	}
+	// A checker is only active after StartSavingEDLCookInfoForVerification set a platform, which creates the queue.
+	check(FEDLCookChecker::AsyncAddQueue);
+	FEDLCookChecker::AsyncAddQueue->Add(InTargetPlatform, MoveTemp(ImportsCheckerData), PackageName);
+}
+
 void FEDLCookChecker::SetActiveIfNeeded(const ITargetPlatform* InTargetPlatform)
 {
 	TargetPlatform = InTargetPlatform;
@@ -513,6 +630,13 @@ void FEDLCookChecker::StartSavingEDLCookInfoForVerification(const ITargetPlatfor
 		InTargetPlatform = nullptr;
 	}
 
+	FlushAsyncAdds();
+	if (InTargetPlatform && !AsyncAddQueue)
+	{
+		// Never destroyed: its checker stays in CookCheckerInstances, and a process can exit with tasks in its pipe.
+		AsyncAddQueue = new FAsyncAddQueue();
+	}
+
 	FScopeLock CookCheckerInstanceLock(&CookCheckerInstanceCritical);
 	GlobalTargetPlatform = InTargetPlatform;
 	for (FEDLCookChecker* Checker : CookCheckerInstances)
@@ -524,6 +648,7 @@ void FEDLCookChecker::StartSavingEDLCookInfoForVerification(const ITargetPlatfor
 
 void FEDLCookChecker::Shutdown()
 {
+	FlushAsyncAdds();
 	FScopeLock CookCheckerInstanceLock(&CookCheckerInstanceCritical);
 	for (FEDLCookChecker* Checker : CookCheckerInstances)
 	{
@@ -798,10 +923,17 @@ void FEDLCookChecker::Merge(FEDLCookChecker&& Other)
 
 FEDLCookChecker FEDLCookChecker::AccumulateAndClear()
 {
+	FlushAsyncAdds();
+
 	FEDLCookChecker Accumulator;
 
 	FScopeLock CookCheckerInstanceLock(&CookCheckerInstanceCritical);
-	for (FEDLCookChecker* Checker : CookCheckerInstances)
+	// Merging into an empty checker takes the other checker's nodes as they are, and every later merge takes time for
+	// each node it merges, so start with the checker that has the most nodes.
+	TArray<FEDLCookChecker*> LargestFirst = CookCheckerInstances;
+	Algo::StableSortBy(LargestFirst, [](const FEDLCookChecker* Checker) { return Checker->Nodes.Num(); },
+		TGreater<>());
+	for (FEDLCookChecker* Checker : LargestFirst)
 	{
 		if (Checker->bIsActive)
 		{
@@ -1567,6 +1699,7 @@ bool FEDLCookChecker::ReadFromCompactBinary(FCbFieldView Field)
 FCriticalSection FEDLCookChecker::CookCheckerInstanceCritical;
 TArray<FEDLCookChecker*> FEDLCookChecker::CookCheckerInstances;
 const ITargetPlatform* FEDLCookChecker::GlobalTargetPlatform = nullptr;
+FEDLCookChecker::FAsyncAddQueue* FEDLCookChecker::AsyncAddQueue = nullptr;
 
 namespace UE::Cook
 {

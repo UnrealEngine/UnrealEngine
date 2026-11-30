@@ -328,6 +328,8 @@ private:
 		TArray<FEDLNodeID> Targets;
 	};
 
+	class FAsyncAddQueue;
+
 	FEDLEdgeLists BuildEdgeLists() const;
 	bool CheckForCyclesInner(const FEDLEdgeLists& EdgeLists, TSet<FEDLNodeID>& Visited, TSet<FEDLNodeID>& Stack,
 		const FEDLNodeID& Visit, FEDLNodeID& FailNode);
@@ -378,6 +380,10 @@ private:
 	 * same order on Director and Workers.
 	 */
 	static const ITargetPlatform* GlobalTargetPlatform;
+	/** The queue behind FEDLCookCheckerThreadState::AddAsync; null until a cook records a platform. */
+	static FAsyncAddQueue* AsyncAddQueue;
+	/** Wait until all data given to FEDLCookCheckerThreadState::AddAsync has been added. */
+	static void FlushAsyncAdds();
 
 	friend FEDLCookCheckerThreadState;
 };
@@ -391,6 +397,12 @@ struct FEDLCookCheckerThreadState : public TThreadSingleton<FEDLCookCheckerThrea
 	{
 		Checker.Add(InTargetPlatform, ImportsCheckerData, PackageName);
 	}
+	/**
+	 * Add that returns before the data is recorded; AccumulateAndClear includes it. Takes ImportsCheckerData only
+	 * when this checker records InTargetPlatform. Call from one thread at a time.
+	 */
+	void AddAsync(const ITargetPlatform* InTargetPlatform, UE::Cook::FImportsCheckerData&& ImportsCheckerData,
+		FName PackageName);
 	void AddArc(const ITargetPlatform* InTargetPlatform, UObject* DepObject, bool bDepIsSerialize, UObject* Export, bool bExportIsSerialize)
 	{
 		Checker.AddArc(InTargetPlatform, DepObject, bDepIsSerialize, Export, bExportIsSerialize);
