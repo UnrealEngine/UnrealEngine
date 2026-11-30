@@ -740,8 +740,8 @@ namespace UE::StateStream::Private
 	void TProducerComponentState<EntityType, ComponentType>::RemoveDeletedValues(const FPow2ChunkedArray<int32>& DeletedEntities)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(StateStream::RemoveDeletedValues);
-		// Producer thread, between the ticks. The entities hold no value anymore. A page lets go of its values once none of its
-		// entities has a newest value (an entity deleted by a later tick keeps it until that tick closes): checked as the page
+		// Producer thread, between the ticks. The entities hold no value anymore. A page with no newest value left is queued; it lets
+		// go of its values once none of its entities holds a stored value either (EmptyPendingPages): checked as the page
 		// changes from one entity to the next. The next close visits it: the tick lists it once more, empty, so no consumer's
 		// page outlives the tick it points into, and keeps its base until it retires, after the ticks listing it.
 		const int32 NumStoredEntities = StoredBits.Num();
@@ -790,9 +790,10 @@ namespace UE::StateStream::Private
 			FProducerValuePage& ProducerPage = ProducerPages.PageEntries[PageIndex];
 			const uint64 PageBit = 1ull << (PageIndex & (WordBits - 1));
 
-			// A page keeping values (a first value given since then too) rebuilds its base without the retired ones, when they hold
-			// references or memory: the next close visits it
-			if (ValueBits.GetWordBits(PageIndex) != 0)
+			// A page keeping values rebuilds its base without the retired ones, when they hold references or memory: the next close
+			// visits it. Its values are a live entity's newest, and a deleted entity's until its deletion retires (StoredBits): a consumer
+			// still to take that deletion in shows the value from the ticks after it, so the page lets go only once no entity holds one.
+			if (StoredBits.GetWordBits(PageIndex) != 0)
 			{
 				if constexpr (!std::is_trivially_destructible_v<ComponentType>)
 				{
