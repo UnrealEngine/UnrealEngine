@@ -59,6 +59,15 @@ void FCompileSession::Execute()
 		if (Executing->Fiber.IsFinished())
 		{
 			Executing->Context.FinalizeAllocatedHandles();
+			Executing->Record.State = EQueryExecutionState::Completed;
+			Executing->Record.Result.NumHandles = 1;
+
+			for (uint32 Index = 0; Index < Executing->Record.Result.NumHandles; ++Index)
+			{
+				const FIoHash OwnIdentity = MakeHandleIdentity(Executing->Record.Request.Identity, Index);
+				Executing->Context.OpenedHandles.RemoveAll([&OwnIdentity](const FOpenedHandle& Opened) { return Opened.Identity == OwnIdentity; });
+			}
+			Executing->Record.Result.OpenedHandles = MoveTemp(Executing->Context.OpenedHandles);
 		}
 
 		WakeWaitingQueries(Executing->Context.FilledIdentities);
@@ -79,9 +88,11 @@ void FCompileSession::StartReadyPendingQueries()
 {
 	for (int32 Index = 0; Index < PendingQueries.Num();)
 	{
-		if (AreInputsFilled(PendingQueries[Index]))
+		FExecutionRecord& Record = *PendingQueries[Index];
+		if (AreInputsFilled(Record.Request))
 		{
-			ReadyToExecute.Add(MakeUnique<FExecutingQuery>(MoveTemp(PendingQueries[Index]), *this));
+			Record.State = EQueryExecutionState::Executing;
+			ReadyToExecute.Add(MakeUnique<FExecutingQuery>(Record, *this));
 			++QueryCounters.NumRun;
 			PendingQueries.RemoveAt(Index);
 		}
@@ -108,9 +119,9 @@ void FCompileSession::WakeWaitingQueries(const TArray<FIoHash>& FilledIdentities
 	}
 }
 
-bool FCompileSession::AreInputsFilled(const FPendingQuery& Query)
+bool FCompileSession::AreInputsFilled(const FQueryRequest& Request)
 {
-	for (const FIoHash& InputIdentity : Query.InputIdentities)
+	for (const FIoHash& InputIdentity : Request.InputIdentities)
 	{
 		if (GetDataItemState(InputIdentity) != EDataItemState::Finalized)
 		{
@@ -120,9 +131,10 @@ bool FCompileSession::AreInputsFilled(const FPendingQuery& Query)
 	return true;
 }
 
-bool FCompileSession::HasDataItem(const FIoHash& Identity)
+EQueryExecutionState FCompileSession::GetQueryExecutionState(const FIoHash& QueryIdentity)
 {
-	return DataItemIndices.Contains(Identity);
+	const TUniquePtr<FExecutionRecord>* Record = ExecutionRecords.Find(QueryIdentity);
+	return Record != nullptr ? (*Record)->State : EQueryExecutionState::NotRequested;
 }
 
 void FCompileSession::CreateDataItemSlot(const FIoHash& Identity)
@@ -133,9 +145,9 @@ void FCompileSession::CreateDataItemSlot(const FIoHash& Identity)
 	DataItems.Last().Identity = Identity;
 }
 
-void FCompileSession::CountReusedRequest(const FIoHash& Identity)
+void FCompileSession::CountReusedRequest(const FIoHash& QueryIdentity)
 {
-	if (GetDataItemSlot(Identity).State == EDataItemState::Finalized)
+	if (GetQueryExecutionState(QueryIdentity) == EQueryExecutionState::Completed)
 	{
 		++QueryCounters.NumReusedFinished;
 	}
@@ -239,11 +251,18 @@ FIoHash FCompileSession::GetDataItemContentHash(const FIoHash& Identity)
 FCompileSession::FDataItem& FCompileSession::GetDataItemSlot(const FIoHash& Identity)
 {
 	const int32* Index = DataItemIndices.Find(Identity);
-	checkf(Index != nullptr, TEXT("Handle %ls does not name a query that was asked for."), *LexToString(Identity));
+	checkf(Index != nullptr, TEXT("Handle %ls does not exist."), *LexToString(Identity));
 	return DataItems[*Index];
 }
 
-void FCompileSession::EnqueueQuery(FPendingQuery&& Query)
+void FCompileSession::EnqueueQuery(FQueryRequest&& Query)
 {
-	PendingQueries.Add(MoveTemp(Query));
+	check(!ExecutionRecords.Contains(Query.Identity));
+
+	CreateDataItemSlot(MakeHandleIdentity(Query.Identity, 0));
+
+	const FIoHash Identity = Query.Identity;
+	TUniquePtr<FExecutionRecord>& Record = ExecutionRecords.Add(Identity, MakeUnique<FExecutionRecord>());
+	Record->Request = MoveTemp(Query);
+	PendingQueries.Add(Record.Get());
 }

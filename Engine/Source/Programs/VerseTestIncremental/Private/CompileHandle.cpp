@@ -10,6 +10,14 @@
 
 ICompileSession* GCurrentCompileSession = nullptr;
 
+FIoHash MakeHandleIdentity(const FIoHash& QueryIdentity, uint32 Index)
+{
+	FIoHashBuilder Builder;
+	Builder.Update(QueryIdentity.GetBytes(), sizeof(FIoHash::ByteArray));
+	Builder.Update(&Index, sizeof(Index));
+	return Builder.Finalize();
+}
+
 // Suspends the calling query until the handle is finalized.
 static void WaitUntilFinalized(const TCompileHandleUntyped& Handle)
 {
@@ -21,6 +29,11 @@ static void WaitUntilFinalized(const TCompileHandleUntyped& Handle)
 		// The context is only null for the host, which cannot suspend.
 		checkf(GCurrentCompileContext != nullptr, TEXT("Handle %ls was read by the host before it was finalized."), *LexToString(Handle.Identity));
 		GCurrentCompileContext->Suspend(Handle);
+	}
+
+	if (GCurrentCompileContext != nullptr)
+	{
+		GCurrentCompileContext->NotifyHandleOpened(Handle.Identity);
 	}
 }
 

@@ -3,6 +3,8 @@
 #include "QueryRegistry.h"
 
 #include "Containers/Map.h"
+#include "Containers/StringConv.h"
+#include "Containers/UnrealString.h"
 #include "Logging/LogMacros.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/CString.h"
@@ -10,34 +12,55 @@
 DEFINE_LOG_CATEGORY_STATIC(LogVerseQueryRegistry, Display, All);
 
 // Keyed by function address. A function so that it exists before the first static registration runs.
-static TMap<UPTRINT, FQueryInfo>& GetQueryInfos()
+static TMap<UPTRINT, const FQueryRegistration*>& GetQueryRegistrations()
 {
-	static TMap<UPTRINT, FQueryInfo> Infos;
-	return Infos;
+	static TMap<UPTRINT, const FQueryRegistration*> Registrations;
+	return Registrations;
 }
 
-void FQueryRegistration::Register(UPTRINT Function, const ANSICHAR* Name, uint32 Version)
+void FQueryRegistration::Register() const
 {
-	TMap<UPTRINT, FQueryInfo>& Infos = GetQueryInfos();
-	checkf(!Infos.Contains(Function), TEXT("Query `%hs` was registered twice."), Name);
-	for (const TPair<UPTRINT, FQueryInfo>& Existing : Infos)
+	TMap<UPTRINT, const FQueryRegistration*>& Registrations = GetQueryRegistrations();
+	checkf(!Registrations.Contains(Function), TEXT("Query `%hs` was registered twice."), Name);
+	for (const TPair<UPTRINT, const FQueryRegistration*>& Existing : Registrations)
 	{
-		checkf(FCStringAnsi::Strcmp(Existing.Value.Name, Name) != 0, TEXT("Two queries are registered as `%hs`."), Name);
+		checkf(FCStringAnsi::Strcmp(Existing.Value->Name, Name) != 0, TEXT("Two queries are registered as `%hs`."), Name);
 	}
 
-	const FIoHash BaseIdentity = FIoHash::HashBuffer(Name, static_cast<uint64>(FCStringAnsi::Strlen(Name)));
-
-	Infos.Add(Function, FQueryInfo{Name, Version, BaseIdentity});
+	Registrations.Add(Function, this);
 }
 
-const FQueryInfo& FindQueryInfoByAddress(UPTRINT Function)
+FIoHash FQueryRegistration::MakeBaseIdentity(const ANSICHAR* Name, const FString& Signature)
 {
-	const FQueryInfo* Info = GetQueryInfos().Find(Function);
-	if (Info == nullptr)
+	const FTCHARToUTF8 SignatureUtf8(*Signature);
+
+	FIoHashBuilder Builder;
+	Builder.Update(Name, static_cast<uint64>(FCStringAnsi::Strlen(Name)));
+	Builder.Update(SignatureUtf8.Get(), static_cast<uint64>(SignatureUtf8.Length()));
+	return Builder.Finalize();
+}
+
+const FQueryRegistration& FindQueryRegistrationByAddress(UPTRINT Function)
+{
+	const FQueryRegistration* const* Registration = GetQueryRegistrations().Find(Function);
+	if (Registration == nullptr)
 	{
 		// Logged first: a failed check prints nothing in this host.
 		UE_LOGF(LogVerseQueryRegistry, Error, "A query function was executed without an FQueryRegistration.");
 	}
-	check(Info != nullptr);
-	return *Info;
+	check(Registration != nullptr);
+
+	return **Registration;
+}
+
+const FQueryRegistration* FindQueryRegistrationByBaseIdentity(const FIoHash& BaseIdentity)
+{
+	for (const TPair<UPTRINT, const FQueryRegistration*>& Registration : GetQueryRegistrations())
+	{
+		if (Registration.Value->BaseIdentity == BaseIdentity)
+		{
+			return Registration.Value;
+		}
+	}
+	return nullptr;
 }

@@ -27,6 +27,14 @@ void FCompileContext::NotifyHandleAllocated(const FIoHash& Identity)
 	AllocatedIdentities.Add(Identity);
 }
 
+void FCompileContext::NotifyHandleOpened(const FIoHash& Identity)
+{
+	if (!OpenedHandles.ContainsByPredicate([&Identity](const FOpenedHandle& Opened) { return Opened.Identity == Identity; }))
+	{
+		OpenedHandles.Add(FOpenedHandle{Identity, Session.GetDataItemContentHash(Identity)});
+	}
+}
+
 void FCompileContext::FinalizeHandle(const FIoHash& Identity)
 {
 	const int32 NumRemoved = AllocatedIdentities.RemoveSingleSwap(Identity);

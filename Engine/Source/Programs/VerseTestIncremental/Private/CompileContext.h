@@ -25,15 +25,8 @@ public:
 	 * Asks for the output of a sub-query. If it is queued, it runs after the calling query returns or suspends.
 	 * See ICompileSession::RequestQuery.
 	 */
-	template <typename TOut, typename... TParams, typename... TArgs>
-	TCompileHandle<TOut> Execute(void (*Function)(ICompileContext&, TOutputHandle<TOut>, TParams...), TArgs&&... Args)
-	{
-		return GetSession().RequestQuery(Function, Forward<TArgs>(Args)...);
-	}
-
-	// For a query that outputs raw bytes
 	template <typename... TParams, typename... TArgs>
-	TCompileHandleUntyped Execute(void (*Function)(ICompileContext&, FOutputHandleUntyped, TParams...), TArgs&&... Args)
+	auto Execute(void (*Function)(ICompileContext&, TParams...), TArgs&&... Args)
 	{
 		return GetSession().RequestQuery(Function, Forward<TArgs>(Args)...);
 	}
@@ -46,6 +39,9 @@ public:
 	virtual ICompileSession& GetSession() = 0;
 
 	virtual void NotifyHandleAllocated(const FIoHash& Identity) = 0;
+
+	/** The query read the handle, which is finalized. */
+	virtual void NotifyHandleOpened(const FIoHash& Identity) = 0;
 
 	virtual void FinalizeHandle(const FIoHash& Identity) = 0;
 

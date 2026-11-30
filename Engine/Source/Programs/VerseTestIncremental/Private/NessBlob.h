@@ -82,8 +82,8 @@ bool LoadNessBlobUntyped(FMemoryView Blob, void* Struct);
 template <Ness::CttiReflected T>
 void BindNessStructOnce();
 
-// Binds what a member of a reflected struct needs: the member's type if it is a reflected struct, or the element
-// type if the member is a TArray of them.
+// Binds what a member of a reflected struct needs: the member's type if it is a reflected struct or has a custom
+// binding named by Ness::TCustomBind, or the element type if the member is a TArray of them.
 template <typename TMember>
 struct TBindNessMember
 {
@@ -92,6 +92,10 @@ struct TBindNessMember
 		if constexpr (Ness::CttiReflected<TMember>)
 		{
 			BindNessStructOnce<TMember>();
+		}
+		else if constexpr (!std::is_void_v<typename Ness::TCustomBind<TMember>::Type>)
+		{
+			Ness::BindCustomStructOnce<TMember, typename Ness::TCustomBind<TMember>::Type, FNessRuntime>();
 		}
 	}
 };
@@ -125,10 +129,7 @@ void BindNessStructOnce()
 template <typename T>
 void BindNessTypeOnce()
 {
-	if constexpr (Ness::CttiReflected<T>)
-	{
-		BindNessStructOnce<T>();
-	}
+	TBindNessMember<T>::Bind();
 }
 
 template <typename T>

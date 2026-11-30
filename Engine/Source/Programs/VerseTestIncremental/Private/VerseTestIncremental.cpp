@@ -357,7 +357,7 @@ private:
 		PrintFileSystemCounters(Build.FileSystem);
 		PrintQueryCounters(Build.Queries);
 		UE_LOGF(LogVerseTestIncremental, Display, "  Content hash %ls", *LexToString(Handle.GetContentHash()));
-		UE_LOGF(LogVerseTestIncremental, Display, "  Query identity %ls", *LexToString(Handle.Identity));
+		UE_LOGF(LogVerseTestIncremental, Display, "  Handle identity %ls", *LexToString(Handle.Identity));
 	}
 
 	// The project path is what names a build. The host session is reached through Current, as a pointer cannot be
@@ -530,7 +530,7 @@ private:
 		PrintQueryCounters(CompileSession.GetQueryCounters() - QueriesBefore);
 		UE_LOGF(LogVerseTestIncremental, Display, "  Content hash %ls", *LexToString(Record->ContentHash));
 		UE_LOGF(LogVerseTestIncremental, Display, "  File data identity %ls", *LexToString(Record->ContentIdentity));
-		UE_LOGF(LogVerseTestIncremental, Display, "  Query identity %ls", *LexToString(Handle.Identity));
+		UE_LOGF(LogVerseTestIncremental, Display, "  Handle identity %ls", *LexToString(Handle.Identity));
 	}
 
 	static void ReadQuery(ICompileContext& Context, TOutputHandle<FReadRecord> OutHandle, uLang::CUTF8String Path)

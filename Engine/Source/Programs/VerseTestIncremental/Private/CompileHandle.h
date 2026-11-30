@@ -16,11 +16,14 @@ class ICompileSession;
 /** Handles resolve through this. */
 extern ICompileSession* GCurrentCompileSession;
 
+/** Identity of the Index'th handle of a query. Index 0 is the query's output. */
+FIoHash MakeHandleIdentity(const FIoHash& QueryIdentity, uint32 Index);
+
 /** Reads a slot as raw bytes. */
 class TCompileHandleUntyped
 {
 public:
-	/** Names the query that fills the handle. Zero for a null handle. */
+	/** See MakeHandleIdentity. Zero for a null handle. */
 	FIoHash Identity;
 
 	const void* GetUntyped() const;
@@ -113,6 +116,18 @@ template <typename T>
 TCompileHandle<T>::TCompileHandle(const TOutputHandle<T>& OutputHandle)
 {
 	Identity = OutputHandle.Identity;
+}
+
+// The handle a reader gets for an output handle
+template <typename T>
+TCompileHandle<T> ToReadHandle(const TOutputHandle<T>& OutputHandle)
+{
+	return OutputHandle;
+}
+
+inline TCompileHandleUntyped ToReadHandle(const FOutputHandleUntyped& OutputHandle)
+{
+	return OutputHandle;
 }
 
 template <typename T>

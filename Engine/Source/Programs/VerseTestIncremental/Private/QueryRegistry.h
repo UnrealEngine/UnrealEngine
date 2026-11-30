@@ -2,39 +2,94 @@
 
 #pragma once
 
+#include "QueryArguments.h"
+
+#include "Containers/UnrealString.h"
 #include "HAL/Platform.h"
 #include "IO/IoHash.h"
+#include "Memory/MemoryView.h"
+#include "Misc/AssertionMacros.h"
+#include "Templates/Tuple.h"
 
-struct FQueryInfo
-{
-	const ANSICHAR* Name = nullptr;
+#include <type_traits>
+#include <utility>
 
-	// Bump when the query's code changes
-	uint32 Version = 0;
+class ICompileContext;
 
-	// Hash of the name. The start of the identity of every execution of this query.
-	FIoHash BaseIdentity;
-};
+// Calls the query function at the address. Arguments is the Ness blob of its TQueryArguments.
+using FQueryInvoker = void(UPTRINT Function, ICompileContext& Context, const FIoHash& QueryIdentity, FMemoryView Arguments);
 
 // Names a query function. Declare one static instance beside each query.
 class FQueryRegistration
 {
 public:
-	template <typename TFunction>
-	FQueryRegistration(TFunction* Function, const ANSICHAR* Name, uint32 Version)
+	template <typename TOutput, typename... TInputs>
+	FQueryRegistration(void (*InFunction)(ICompileContext&, TOutput, TInputs...), const ANSICHAR* InName, uint32 InVersion)
+		: Name(InName)
+		, Version(InVersion)
+		, BaseIdentity(MakeBaseIdentity(InName, DescribeSignature<TOutput, TInputs...>()))
+		, Function(reinterpret_cast<UPTRINT>(InFunction))
+		, Invoke(&InvokeFunction<TOutput, TInputs...>)
 	{
-		Register(reinterpret_cast<UPTRINT>(Function), Name, Version);
+		Register();
 	}
 
+	FQueryRegistration(const FQueryRegistration&) = delete;
+	FQueryRegistration& operator=(const FQueryRegistration&) = delete;
+
+	const ANSICHAR* const Name;
+
+	// Bump when the query's code changes
+	const uint32 Version;
+
+	// Hash of the name and the signature. The start of the identity of every execution of this query.
+	const FIoHash BaseIdentity;
+
+	// Address of the query function
+	const UPTRINT Function;
+
+	FQueryInvoker* const Invoke;
+
 private:
-	static void Register(UPTRINT Function, const ANSICHAR* Name, uint32 Version);
+	// The Ness names of the output and input types, in order. The output counts as the handle that reads it.
+	template <typename TOutput, typename... TInputs>
+	static FString DescribeSignature()
+	{
+		using FSignature = TQueryArguments<decltype(ToReadHandle(std::declval<std::decay_t<TOutput>>())), std::decay_t<TInputs>...>;
+		const Ness::FSplitStructId Id = Ness::GetStructId<FNessIds, FSignature>();
+		return GetNessGlobals().Debug.Print(Id.DeclId);
+	}
+
+	template <typename TOutput, typename... TInputs>
+	static void InvokeFunction(UPTRINT Function, ICompileContext& Context, const FIoHash& QueryIdentity, FMemoryView Arguments)
+	{
+		std::decay_t<TOutput> OutHandle;
+		OutHandle.Identity = MakeHandleIdentity(QueryIdentity, 0);
+
+		// The arguments only exist as values while the query runs
+		TQueryArguments<std::decay_t<TInputs>...> LoadedArguments;
+		if constexpr (sizeof...(TInputs) > 0)
+		{
+			const bool bLoaded = LoadNessBlob(Arguments, LoadedArguments);
+			check(bLoaded);
+		}
+
+		LoadedArguments.Values.ApplyAfter(reinterpret_cast<void (*)(ICompileContext&, TOutput, TInputs...)>(Function), Context, OutHandle);
+	}
+
+	static FIoHash MakeBaseIdentity(const ANSICHAR* Name, const FString& Signature);
+
+	void Register() const;
 };
 
 // Asserts if the function was never registered.
-const FQueryInfo& FindQueryInfoByAddress(UPTRINT Function);
+const FQueryRegistration& FindQueryRegistrationByAddress(UPTRINT Function);
+
+// Null if no registered query has this base identity.
+const FQueryRegistration* FindQueryRegistrationByBaseIdentity(const FIoHash& BaseIdentity);
 
 template <typename TFunction>
-const FQueryInfo& FindQueryInfo(TFunction* Function)
+const FQueryRegistration& FindQueryRegistration(TFunction* Function)
 {
-	return FindQueryInfoByAddress(reinterpret_cast<UPTRINT>(Function));
+	return FindQueryRegistrationByAddress(reinterpret_cast<UPTRINT>(Function));
 }

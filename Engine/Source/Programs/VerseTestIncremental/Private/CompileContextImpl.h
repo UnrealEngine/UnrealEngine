@@ -20,6 +20,8 @@ public:
 
 	virtual void NotifyHandleAllocated(const FIoHash& Identity) override;
 
+	virtual void NotifyHandleOpened(const FIoHash& Identity) override;
+
 	virtual void FinalizeHandle(const FIoHash& Identity) override;
 
 	virtual void FinalizeEmptyHandle(const FIoHash& Identity) override;
@@ -31,6 +33,9 @@ public:
 
 	// Allocated by this query, not yet finalized
 	TArray<FIoHash> AllocatedIdentities;
+
+	// Handles the query read, each once, in the order it first read them
+	TArray<FOpenedHandle> OpenedHandles;
 
 	// Handles finalized since the fiber was last resumed
 	TArray<FIoHash> FilledIdentities;

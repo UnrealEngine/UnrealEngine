@@ -15,14 +15,21 @@ class ICompileFileSystem;
 
 struct FExecutingQuery
 {
-	FExecutingQuery(FPendingQuery&& InQuery, ICompileSession& Session)
-		: Query(MoveTemp(InQuery))
+	FExecutingQuery(FExecutionRecord& InRecord, ICompileSession& Session)
+		: Record(InRecord)
 		, Context(Session)
-		, Fiber([this]() { Query.Run(Context, MakeMemoryView(Query.Arguments)); })
+		, Fiber([this]() { Run(); })
 	{
 	}
 
-	FPendingQuery Query;
+	void Run()
+	{
+		const FQueryRegistration* Registration = FindQueryRegistrationByBaseIdentity(Record.Request.BaseIdentity);
+		check(Registration != nullptr);
+		Registration->Invoke(Registration->Function, Context, Record.Request.Identity, MakeMemoryView(Record.Request.Arguments));
+	}
+
+	FExecutionRecord& Record;
 
 	FCompileContext Context;
 
@@ -42,13 +49,11 @@ public:
 
 	virtual ICompileFileSystem& GetFileSystem() override { return FileSystem; }
 
-	virtual bool HasDataItem(const FIoHash& Identity) override;
-
-	virtual void CreateDataItemSlot(const FIoHash& Identity) override;
+	virtual EQueryExecutionState GetQueryExecutionState(const FIoHash& QueryIdentity) override;
 
 	virtual FQueryCounters GetQueryCounters() const override { return QueryCounters; }
 
-	virtual void CountReusedRequest(const FIoHash& Identity) override;
+	virtual void CountReusedRequest(const FIoHash& QueryIdentity) override;
 
 	virtual void* AllocateDataItem(const FIoHash& Identity, uint64 Size, uint64 Alignment, const FDataItemType* Type) override;
 
@@ -67,10 +72,10 @@ public:
 	virtual FIoHash GetDataItemContentHash(const FIoHash& Identity) override;
 
 protected:
-	virtual void EnqueueQuery(FPendingQuery&& Query) override;
+	virtual void EnqueueQuery(FQueryRequest&& Query) override;
 
 private:
-	bool AreInputsFilled(const FPendingQuery& Query);
+	bool AreInputsFilled(const FQueryRequest& Request);
 
 	// PendingQueries -> ReadyToExecute, for those with all inputs filled
 	void StartReadyPendingQueries();
@@ -80,7 +85,7 @@ private:
 
 	struct FDataItem
 	{
-		// Identity of the query that fills the slot
+		// Identity of the handle
 		FIoHash Identity;
 
 		void* Memory = nullptr;
@@ -101,20 +106,26 @@ private:
 		FIoHash ContentHash;
 	};
 
+	// A new pending slot
+	void CreateDataItemSlot(const FIoHash& Identity);
+
 	FDataItem& GetDataItemSlot(const FIoHash& Identity);
 
 	ICompileFileSystem& FileSystem;
 
 	FQueryCounters QueryCounters;
 
-	/** In the order the queries were first asked for. */
+	// One per query ever asked for, by the query's identity
+	TMap<FIoHash, TUniquePtr<FExecutionRecord>> ExecutionRecords;
+
+	/** In the order the slots were created. */
 	TArray<FDataItem> DataItems;
 
-	/** Index into DataItems of the slot of each query ever asked for, by the query's identity. */
+	/** Index into DataItems of each slot, by the identity of its handle. */
 	TMap<FIoHash, int32> DataItemIndices;
 
-	/** Recorded but not yet run. */
-	TArray<FPendingQuery> PendingQueries;
+	/** Queued, not yet started. */
+	TArray<FExecutionRecord*> PendingQueries;
 
 	// Suspended until WaitingOnIdentity is filled
 	TArray<TUniquePtr<FExecutingQuery>> WaitingForDependency;
