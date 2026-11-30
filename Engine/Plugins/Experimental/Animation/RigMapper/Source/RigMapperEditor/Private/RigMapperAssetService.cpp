@@ -784,6 +784,15 @@ FRigMapperScriptAssetInfo URigMapperAssetService::DeleteDefinition(URigMapperDef
 	if (Deleted <= 0)
 	{
 		// The editor and session teardown above is not undone, so say so.
+		// Without source control, ForceDeleteObjects refuses read-only packages (in unattended mode the prompt
+		// defaults to No), so report the read-only file directly.
+		if (IFileManager::Get().FileExists(*PackageFilename) && IFileManager::Get().IsReadOnly(*PackageFilename))
+		{
+			return Fail(FString::Printf(
+				TEXT("Failed to delete '%s': its package file '%s' is read-only. ")
+				TEXT("Any open definition editor was closed and any Pose Pairs session ended."),
+				*AssetPath, *PackageFilename));
+		}
 		return Fail(FString::Printf(TEXT("Failed to delete '%s'. Any open definition editor was closed and any Pose Pairs session ended."),
 			*AssetPath));
 	}
