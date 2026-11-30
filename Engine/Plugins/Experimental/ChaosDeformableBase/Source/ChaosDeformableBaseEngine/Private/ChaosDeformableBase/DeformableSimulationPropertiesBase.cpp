@@ -22,3 +22,25 @@ void FChaosDeformableSimulationPropertiesBase::Initialize(const TArray<TSharedRe
 		AssetCollectionPropertyFacades.Emplace(MakeShared<FCollectionPropertyConstFacade>(AssetPropertyCollection));
 	}
 }
+
+void FChaosDeformableSimulationPropertiesBase::UpdateProperties(const TArray<TSharedRef<const FManagedArrayCollection>>& AssetPropertyCollections)
+{
+	if (AssetPropertyCollections.Num() == PropertyCollections.Num())
+	{
+		check(CollectionPropertyFacades.Num() == AssetPropertyCollections.Num());
+		check(AssetCollectionPropertyFacades.Num() == AssetPropertyCollections.Num());
+		for (int32 LODIndex = 0; LODIndex < AssetPropertyCollections.Num(); ++LODIndex)
+		{
+			CollectionPropertyFacades[LODIndex]->UpdateProperties(AssetPropertyCollections[LODIndex].ToSharedPtr());
+			AssetCollectionPropertyFacades[LODIndex] = MakeShared<::Chaos::Softs::FCollectionPropertyConstFacade>(AssetPropertyCollections[LODIndex]);
+		}
+	}
+}
+
+void FChaosDeformableSimulationPropertiesBase::ClearDirtyFlags(int32 LODIndex) const
+{
+	if (CollectionPropertyFacades.IsValidIndex(LODIndex) && CollectionPropertyFacades[LODIndex].IsValid())
+	{
+		CollectionPropertyFacades[LODIndex]->ClearDirtyFlags();
+	}
+}

@@ -298,7 +298,7 @@ void FChaosClothPreviewScene::SceneDescriptionPropertyChanged(const FName& Prope
 	{
 		if (ClothComponent)
 		{
-			ClothComponent->SetClothGeometryScale(PreviewSceneDescription->SolverGeometryScale);
+			ClothComponent->SetGeometryScale(PreviewSceneDescription->SolverGeometryScale);
 		}
 	}
 
@@ -306,7 +306,7 @@ void FChaosClothPreviewScene::SceneDescriptionPropertyChanged(const FName& Prope
 	{
 		if (ClothComponent)
 		{
-			ClothComponent->SetClothGeometryScale(PreviewSceneDescription->SolverGeometryScale);
+			ClothComponent->SetGeometryScale(PreviewSceneDescription->SolverGeometryScale);
 		}
 	}
 

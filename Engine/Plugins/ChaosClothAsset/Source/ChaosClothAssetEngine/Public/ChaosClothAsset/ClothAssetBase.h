@@ -135,11 +135,6 @@ public:
 	UE_API bool ExportToSkeletalMesh(USkeletalMesh& SkeletalMesh) const;
 #endif
 
-protected:
-	//~ Begin UChaosDeformableAssetBase component-update interface
-	UE_API virtual void OnPropertyChanged(const bool bReregisterComponents = false) const override;
-	//~ End UChaosDeformableAssetBase component-update interface
-
 	//~ Begin UChaosDeformableAssetBase interface
 	UE_API virtual int32 GetMinLodQualityLevel() const override;
 	//~ End UChaosDeformableAssetBase interface

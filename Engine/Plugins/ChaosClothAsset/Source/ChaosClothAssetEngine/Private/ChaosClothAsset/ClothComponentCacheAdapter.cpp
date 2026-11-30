@@ -76,7 +76,7 @@ namespace UE::Chaos::ClothAsset
 	{
 		if (UChaosClothComponent* ClothComp = GetClothComponent(InComponent))
 		{
-			ClothComp->RecreateClothSimulationProxy();
+			ClothComp->RecreateSimulationProxy();
 			return ClothComp->ClothSimulationProxy ? ClothComp->ClothSimulationProxy->Solver.Get() : nullptr;  // No proxy when the cloth physics is disabled
 		}
 		return nullptr;

@@ -7,19 +7,12 @@
 #include "ChaosClothAsset/ClothComponentInstanceData.h"
 #include "ChaosClothAsset/ClothSimulationModel.h"
 #include "ChaosClothAsset/ClothSimulationProxy.h"
-#include "ChaosDeformableBase/CollisionSources.h"
-#include "ChaosDeformableBase/DeformableSkeletalMeshSceneProxy.h"
 #include "Chaos/CollectionPropertyFacade.h"
-#include "ClothingSimulationTeleportHelpers.h"
-#include "Components/SkeletalMeshComponent.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
-#include "HAL/IConsoleManager.h"
 #include "PSOPrecache.h"
-#include "PSOPrecacheComponent.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "SkeletalRenderPublic.h"
-#include "Dataflow/DataflowSimulationManager.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "Stats/Stats.h"
 
@@ -37,35 +30,18 @@ void FChaosClothSimulationProperties::Initialize(const TArray<TSharedRef<const F
 	ClothOutfitInteractor->SetProperties(CollectionPropertyFacades, AssetCollectionPropertyFacades);
 }
 
+void FChaosClothSimulationProperties::UpdateProperties(const TArray<TSharedRef<const FManagedArrayCollection>>& AssetPropertyCollections)
+{
+	FChaosDeformableSimulationPropertiesBase::UpdateProperties(AssetPropertyCollections);
+	if (ClothOutfitInteractor)
+	{
+		ClothOutfitInteractor->SetProperties(CollectionPropertyFacades, AssetCollectionPropertyFacades);  // Only the asset facades are new, the runtime facades were updated in place
+	}
+}
+
 UChaosClothComponent::UChaosClothComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
-	, bUseAttachedParentAsPoseComponent(1)  // By default use the parent component as leader pose component
-	, bWaitForParallelTask(0)
-	, bEnableSimulation(1)
-	, bSuspendSimulation(0)
-	, bBindToLeaderComponent(0)
-	, bTeleport(0)
-	, bReset(1)
-	, bCollideWithEnvironment(0)
-#if WITH_EDITORONLY_DATA
-	, bSimulateInEditor(0)
-#endif
-	, TeleportDistanceThreshold(300.f)
-	, TeleportRotationThreshold(0.f)
-	, ClothTeleportDistThresholdSquared(UE::ClothingSimulation::TeleportHelpers::ComputeTeleportDistanceThresholdSquared(TeleportDistanceThreshold))
-	, ClothTeleportCosineThresholdInRad(UE::ClothingSimulation::TeleportHelpers::ComputeTeleportCosineRotationThreshold(TeleportRotationThreshold))
-	, ClothTeleportMode(EClothingTeleportMode::None)
-	, CollisionSources(MakeUnique<UE::Chaos::Deformable::FCollisionSources>(this, (bool)bCollideWithEnvironment))
 {
-	PrimaryComponentTick.EndTickGroup = TG_PostPhysics;
-
-	// End tick runs after every other tick group to wait on the parallel cloth task without pumping the EOF queue.
-	EndTickFunction.TickGroup = TG_LastDemotable;
-	EndTickFunction.EndTickGroup = TG_LastDemotable;
-	EndTickFunction.bCanEverTick = true;
-	EndTickFunction.bStartWithTickEnabled = true;
-
-	PrevRootBoneMatrix = GetBoneMatrix(0);
 }
 
 UChaosClothComponent::UChaosClothComponent(FVTableHelper& Helper)
@@ -101,18 +77,6 @@ UChaosClothAsset* UChaosClothComponent::GetClothAsset() const
 	return Cast<UChaosClothAsset>(GetAsset());
 }
 
-bool UChaosClothComponent::IsSimulationSuspended() const
-{
-	return bSuspendSimulation || !IsSimulationEnabled();
-}
-
-bool UChaosClothComponent::IsSimulationEnabled() const
-{
-	static IConsoleVariable* const CVarClothPhysics = IConsoleManager::Get().FindConsoleVariable(TEXT("p.ClothPhysics"));
-	// If the console variable doesn't exist, default to simulation enabled.
-	return bEnableSimulation && ClothSimulationProxy.IsValid() && (!CVarClothPhysics || CVarClothPhysics->GetBool());
-}
-
 void UChaosClothComponent::ResetConfigProperties()
 {
 	ClothSimulationProperties.Reset();
@@ -138,28 +102,13 @@ void UChaosClothComponent::ResetConfigProperties()
 
 void UChaosClothComponent::UpdateConfigProperties()
 {
-	using namespace ::Chaos::Softs;
 	if (IsRegistered())
 	{
 		if (GetAsset() && GetAsset()->GetNumSimulationModels() == ClothSimulationProperties.Num())
 		{
 			for (int32 ModelIndex = 0; ModelIndex < ClothSimulationProperties.Num(); ++ModelIndex)
 			{
-				const TArray<TSharedRef<const FManagedArrayCollection>>& AssetCollections = GetAsset()->GetCollections(ModelIndex);
-				TArray<TSharedPtr<const FManagedArrayCollection>>& PropertyCollections = ClothSimulationProperties[ModelIndex].PropertyCollections;
-				if (AssetCollections.Num() == PropertyCollections.Num())
-				{
-					TArray<TSharedPtr<FCollectionPropertyFacade>>& CollectionPropertyFacades = ClothSimulationProperties[ModelIndex].CollectionPropertyFacades;
-					TArray<TSharedPtr<const FCollectionPropertyConstFacade>>& AssetCollectionPropertyFacades = ClothSimulationProperties[ModelIndex].AssetCollectionPropertyFacades;
-					check(CollectionPropertyFacades.Num() == AssetCollections.Num());
-					check(AssetCollectionPropertyFacades.Num() == AssetCollections.Num());
-					for (int32 LODIndex = 0; LODIndex < AssetCollections.Num(); ++LODIndex)
-					{
-						CollectionPropertyFacades[LODIndex]->UpdateProperties(AssetCollections[LODIndex].ToSharedPtr());
-						AssetCollectionPropertyFacades[LODIndex] = MakeShared<FCollectionPropertyConstFacade>(AssetCollections[LODIndex]);
-					}
-					ClothSimulationProperties[ModelIndex].ClothOutfitInteractor->SetProperties(CollectionPropertyFacades, AssetCollectionPropertyFacades);  // Only the asset facades are new, the runtime facades were updated in place above
-				}
+				ClothSimulationProperties[ModelIndex].UpdateProperties(GetAsset()->GetCollections(ModelIndex));
 			}
 		}
 	}
@@ -167,27 +116,12 @@ void UChaosClothComponent::UpdateConfigProperties()
 
 void UChaosClothComponent::WaitForExistingParallelClothSimulation_GameThread()
 {
-	// Should only kick new parallel cloth simulations from game thread, so should be safe to also wait for existing ones there.
-	check(IsInGameThread());
-	HandleExistingParallelSimulation();
+	WaitForExistingParallelSimulation_GameThread();
 }
 
 void UChaosClothComponent::RecreateClothSimulationProxy()
 {
-	if (IsRegistered())
-	{
-		ClothSimulationProxy.Reset();
-
-		if (GetAsset() && GetAsset()->HasValidSimulationModels())
-		{
-			// Create the simulation proxy (note CreateClothSimulationProxy() can be overloaded)
-			CreateClothSimulationProxyImpl();
-		}
-	}
-	else
-	{
-		UE_LOGF(LogChaosClothAsset, Warning, "Chaos Cloth Component [%ls]: Trying to recreate the simulation proxy without being registered.", *GetName());
-	}
+	RecreateSimulationProxy();
 }
 
 void UChaosClothComponent::PostLoad()
@@ -224,22 +158,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			SetAsset(Asset);  // Do not remove, ImportText_Direct skips the UPROPERTY Setter
 		}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		if (Property->GetFName() == GET_MEMBER_NAME_CHECKED(UChaosClothComponent, bSimulateInEditor))
-		{
-			SetSimulateInEditor(bSimulateInEditor);  // Do not remove, ImportText_Direct skips the UPROPERTY Setter
-		}
-		if (Property->GetFName() == GET_MEMBER_NAME_CHECKED(UChaosClothComponent, bCollideWithEnvironment))
-		{
-			CollisionSources->SetCollideWithEnvironment(bCollideWithEnvironment);
-		}
-		if (Property->GetFName() == GET_MEMBER_NAME_CHECKED(UChaosClothComponent, TeleportDistanceThreshold))
-		{
-			ClothTeleportDistThresholdSquared = UE::ClothingSimulation::TeleportHelpers::ComputeTeleportDistanceThresholdSquared(TeleportDistanceThreshold);
-		}
-		if (Property->GetFName() == GET_MEMBER_NAME_CHECKED(UChaosClothComponent, TeleportRotationThreshold))
-		{
-			ClothTeleportCosineThresholdInRad = UE::ClothingSimulation::TeleportHelpers::ComputeTeleportCosineRotationThreshold(TeleportRotationThreshold);
-		}
 	}
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -253,400 +171,20 @@ void UChaosClothComponent::PostEditImport()
 	RefreshAsset();
 }
 
-bool UChaosClothComponent::CanEditChange(const FProperty* InProperty) const
-{
-	if (!Super::CanEditChange(InProperty))
-	{
-		return false;
-	}
-
-	const FName& Name = InProperty->GetFName();
-
-	if (Name == GET_MEMBER_NAME_CHECKED(ThisClass, SimulationAsset))
-	{
-		static const auto CVarEnableSimulationDataflow = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Dataflow.EnableSimulation"));
-		return CVarEnableSimulationDataflow->GetBool();
-	}
-
-	return true;
-}
-
 TStructOnScope<FActorComponentInstanceData> UChaosClothComponent::GetComponentInstanceData() const
 {
 	return MakeStructOnScope<FActorComponentInstanceData, FChaosClothComponentInstanceData>(this);
 }
 #endif // WITH_EDITOR
 
-void UChaosClothComponent::OnRegister()
+void UChaosClothComponent::InitializeSimulationProperties()
 {
-	LLM_SCOPE(ELLMTag::Chaos);
-
-	// Register the component first, otherwise calls to ResetConfigProperties and RecreateClothSimulationProxy wouldn't work
-	Super::OnRegister();
-
-	// Update the component bone transforms (for colliders) from the cloth asset until these are animated from a leader component
-	UpdateComponentSpaceTransforms();
-
-	// Fill up the property collection with the original cloth asset properties
 	ResetConfigProperties();
-
-	// Create the proxy to start the simulation
-	RecreateClothSimulationProxy();
-
-	// Update render visibility, so that an empty LODs doesn't unnecessarily go to render
-	UpdateVisibility();
-
-	// Update CollisionSources
-	CollisionSources->SetCollideWithEnvironment(bCollideWithEnvironment);
-
-	// Register the dataflow simulation interface
-	UE::Dataflow::RegisterSimulationInterface(this);
-
-	// Update teleport thresholds.
-	ClothTeleportDistThresholdSquared = UE::ClothingSimulation::TeleportHelpers::ComputeTeleportDistanceThresholdSquared(TeleportDistanceThreshold);
-	ClothTeleportCosineThresholdInRad = UE::ClothingSimulation::TeleportHelpers::ComputeTeleportCosineRotationThreshold(TeleportRotationThreshold);
-
-	// Register the TG_LastDemotable wait tick when neither the in-tick wait nor the EOF-sync fallback is active.
-	RegisterEndTick(ShouldUseEndTickWait() && !IsSimulationSuspended() && !ShouldWaitForParallelSimulationInTickComponent());
 }
 
-void UChaosClothComponent::SetComponentTickEnabled(bool bEnabled)
+void UChaosClothComponent::ReleaseSimulationProperties()
 {
-	Super::SetComponentTickEnabled(bEnabled);
-
-	// Unregister the end tick when the component's tick is being disabled (it will be re-enabled on the next TickComponent / OnRegister once the component ticks again).
-	if (!bEnabled)
-	{
-		RegisterEndTick(false);
-	}
-}
-
-void UChaosClothComponent::OnUnregister()
-{
-	RegisterEndTick(false);
-
-	Super::OnUnregister();
-
-	// Release cloth simulation
-	ClothSimulationProxy.Reset();
-
-	// Release the runtime simulation interactors, collections, and facades
 	ClothSimulationProperties.Reset();
-
-	// Unregister the dataflow simulation interface
-	UE::Dataflow::UnregisterSimulationInterface(this);
-}
-
-bool UChaosClothComponent::IsComponentTickEnabled() const
-{
-	bool bLeaderClothComponentTickEnabled = false;
-	if (bBindToLeaderComponent)
-	{
-		if (UChaosClothComponent* const LeaderComponent = Cast<UChaosClothComponent>(LeaderPoseComponent.Get()))
-		{
-			bLeaderClothComponentTickEnabled = LeaderComponent->IsComponentTickEnabled();
-		}
-	}
-	return (bEnableSimulation || bLeaderClothComponentTickEnabled) && Super::IsComponentTickEnabled();
-}
-
-void UChaosClothComponent::TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
-{
-	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Physics);
-	QUICK_SCOPE_CYCLE_COUNTER(STAT_ClothComponentTick);
-
-	// Re-evaluate the end-tick registration so p.ClothPhysics.WaitForParallelClothTask and p.ClothPhysics.UseEndTickWait toggles take effect at runtime (no-op when state matches).
-	RegisterEndTick(ShouldUseEndTickWait() && !IsSimulationSuspended() && !ShouldWaitForParallelSimulationInTickComponent());
-
-	// Tick USkinnedMeshComponent first so it will update the predicted lod
-	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
-	
-	// Make sure that the previous frame simulation has completed
-	HandleExistingParallelSimulation();
-
-	if (IsSimulationEnabled())
-	{
-		UpdateClothTeleport();
-	}
-	
-	if (!SimulationAsset.DataflowAsset)
-	{
-		// Update the proxy and start the simulation parallel task
-		StartNewParallelSimulation(DeltaTime);
-
-		// Wait in tick function for the simulation results if required
-		if (ShouldWaitForParallelSimulationInTickComponent())
-		{
-			HandleExistingParallelSimulation();
-		}
-	}
-
-#if WITH_EDITOR
-	if (TickType == LEVELTICK_ViewportsOnly && bTickOnceInEditor && !bSimulateInEditor)
-	{
-		// Only tick once in editor when requested. This is used to update from caches by the Chaos Cache Manager.
-		bTickInEditor = false;
-		bTickOnceInEditor = false;
-	}
-#endif
-	bResetRestLengthsFromMorphTarget = false;
-}
-
-bool UChaosClothComponent::RequiresPreEndOfFrameSync() const
-{
-	if (!ShouldUseEndTickWait() && !IsSimulationSuspended() && !ShouldWaitForParallelSimulationInTickComponent())
-	{
-		return true;
-	}
-	if (bBindToLeaderComponent)
-	{
-		if (UChaosClothComponent* const LeaderComponent = LeaderClothComponent.Get())
-		{
-			return LeaderComponent->RequiresPreEndOfFrameSync();
-		}
-	}
-	return Super::RequiresPreEndOfFrameSync();
-}
-
-void UChaosClothComponent::OnPreEndOfFrameSync()
-{
-	Super::OnPreEndOfFrameSync();
-
-	if (!ShouldUseEndTickWait())
-	{
-		HandleExistingParallelSimulation();
-	}
-}
-
-bool UChaosClothComponent::ShouldUseEndTickWait() const
-{
-	// Defaults to true (the CVar default) when the CVar can't be located
-	static IConsoleVariable* const CVarClothPhysicsUseEndTickWait = IConsoleManager::Get().FindConsoleVariable(TEXT("p.ClothPhysics.UseEndTickWait"));
-	return !CVarClothPhysicsUseEndTickWait || CVarClothPhysicsUseEndTickWait->GetBool();
-}
-
-void FChaosClothComponentEndTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
-{
-	QUICK_SCOPE_CYCLE_COUNTER(FChaosClothComponentEndTickFunction_ExecuteTick);
-	if (Target)
-	{
-		Target->HandleExistingParallelSimulation();
-	}
-}
-
-FString FChaosClothComponentEndTickFunction::DiagnosticMessage()
-{
-	if (Target)
-	{
-		return Target->GetFullName() + TEXT("[ClothEndTick]");
-	}
-	return TEXT("<NULL>[ClothEndTick]");
-}
-
-FName FChaosClothComponentEndTickFunction::DiagnosticContext(bool bDetailed)
-{
-	return FName("ChaosClothComponentEndTick");
-}
-
-void UChaosClothComponent::RegisterEndTick(bool bRegister)
-{
-	if (bRegister != EndTickFunction.IsTickFunctionRegistered())
-	{
-		if (bRegister)
-		{
-			if (SetupActorComponentTickFunction(&EndTickFunction))
-			{
-				EndTickFunction.Target = this;
-				// Cloth simulation is dispatched from TickComponent, so PrimaryComponentTick is the correct prerequisite. USkeletalMeshComponent has a separate ClothTickFunction and pairs its end tick with that one.
-				EndTickFunction.AddPrerequisite(this, PrimaryComponentTick);
-			}
-		}
-		else
-		{
-			EndTickFunction.UnRegisterTickFunction();
-		}
-	}
-}
-
-FBoxSphereBounds UChaosClothComponent::CalcBounds(const FTransform& LocalToWorld) const
-{
-	QUICK_SCOPE_CYCLE_COUNTER(STAT_CalcClothComponentBounds);
-
-	FBoxSphereBounds NewBounds(ForceInitToZero);
-
-	// Use cached local bounds if possible
-	if (bCachedWorldSpaceBoundsUpToDate || bCachedLocalBoundsUpToDate)
-	{
-		NewBounds = bCachedLocalBoundsUpToDate ?
-			CachedWorldOrLocalSpaceBounds.TransformBy(LocalToWorld) :
-			CachedWorldOrLocalSpaceBounds.TransformBy(CachedWorldToLocalTransform * LocalToWorld.ToMatrixWithScale());
-	
-		if (bIncludeComponentLocationIntoBounds)
-		{
-			NewBounds = NewBounds + FBoxSphereBounds(LocalToWorld.GetLocation(), FVector(1.0f), 1.0f);
-		}
-	}
-	else  // Calculate new bounds
-	{
-		FVector RootBoneOffset(ForceInitToZero);
-
-		// If attached to a skeletal mesh component that uses fixed bounds, add the root bone translation
-		if (const USkeletalMeshComponent* const SkeletalMeshComponent = Cast<USkeletalMeshComponent>(LeaderPoseComponent.Get()))
-		{
-			if (SkeletalMeshComponent->GetSkinnedAsset() && SkeletalMeshComponent->bComponentUseFixedSkelBounds)
-			{
-				RootBoneOffset = SkeletalMeshComponent->RootBoneTranslation; // Adjust bounds by root bone translation
-			}
-		}
-
-		static IConsoleVariable* const CVarCacheLocalSpaceBounds = IConsoleManager::Get().FindConsoleVariable(TEXT("a.CacheLocalSpaceBounds"));
-		const bool bCacheLocalSpaceBounds = CVarCacheLocalSpaceBounds ? (CVarCacheLocalSpaceBounds->GetInt() != 0) : true;
-
-		const FTransform CachedBoundsTransform = bCacheLocalSpaceBounds ? FTransform::Identity : LocalToWorld;
-
-		// Add render mesh bounds
-		constexpr bool bHasValidBodies = false;
-		NewBounds = CalcMeshBound((FVector3f)RootBoneOffset, bHasValidBodies, CachedBoundsTransform);
-
-		if (bIncludeComponentLocationIntoBounds)
-		{
-			const FVector ComponentLocation = LocalToWorld.GetLocation();
-			const FBoxSphereBounds ComponentLocationBounds(ComponentLocation, FVector(1.), 1.);
-			if (bCacheLocalSpaceBounds)
-			{
-				NewBounds = NewBounds.TransformBy(LocalToWorld);
-				NewBounds = NewBounds + ComponentLocationBounds;
-				NewBounds = NewBounds.TransformBy(LocalToWorld.ToInverseMatrixWithScale());
-			}
-			else
-			{
-				NewBounds = NewBounds + ComponentLocationBounds;
-			}
-		}
-
-		// Add sim mesh bounds
-		FBoxSphereBounds SimulationBounds(ForceInit);
-		if (IsSimulationEnabled())
-		{
-			SimulationBounds = ClothSimulationProxy->CalculateBounds_AnyThread();
-		}
-		else if (bBindToLeaderComponent)
-		{
-			if (const UChaosClothComponent* const LeaderComponent = LeaderClothComponent.Get())
-			{
-				if (LeaderComponent->IsSimulationEnabled())
-				{
-					const UE::Chaos::ClothAsset::FClothSimulationProxy* const LeaderProxy = LeaderComponent->GetClothSimulationProxy();
-					check(LeaderProxy); // valid pointer is included in IsSimulationEnabled
-					SimulationBounds = LeaderProxy->CalculateBounds_AnyThread();
-				}
-			}
-		}
-		if (SimulationBounds.SphereRadius > UE_SMALL_NUMBER && FMath::IsFinite(SimulationBounds.Origin.X) && FMath::IsFinite(SimulationBounds.Origin.Y) && FMath::IsFinite(SimulationBounds.Origin.Z) &&
-			FMath::IsFinite(SimulationBounds.BoxExtent.X) && FMath::IsFinite(SimulationBounds.BoxExtent.Y) && FMath::IsFinite(SimulationBounds.BoxExtent.Z) &&
-			FMath::IsFinite(SimulationBounds.SphereRadius))  // Don't add the simulation bounds if there are empty, otherwise it could unwillingly add the component's location
-		{
-			NewBounds = NewBounds + SimulationBounds.TransformBy(CachedBoundsTransform);
-		}
-
-		CachedWorldOrLocalSpaceBounds = NewBounds;
-		bCachedLocalBoundsUpToDate = bCacheLocalSpaceBounds;
-		bCachedWorldSpaceBoundsUpToDate = !bCacheLocalSpaceBounds;
-
-		if (bCacheLocalSpaceBounds)
-		{
-			CachedWorldToLocalTransform.SetIdentity();
-			NewBounds = NewBounds.TransformBy(LocalToWorld);
-		}
-		else
-		{
-			CachedWorldToLocalTransform = LocalToWorld.ToInverseMatrixWithScale();
-		}
-	}
-	return NewBounds;
-}
-
-void UChaosClothComponent::OnAttachmentChanged()
-{
-	if (bUseAttachedParentAsPoseComponent)
-	{
-		USkinnedMeshComponent* const AttachParentComponent = Cast<USkinnedMeshComponent>(GetAttachParent());
-		if (UChaosClothComponent* const AttachClothComponent = Cast<UChaosClothComponent>(AttachParentComponent))
-		{
-			LeaderClothComponent = AttachClothComponent;
-		}
-
-		SetLeaderPoseComponent(AttachParentComponent);  // If the cast fail, remove the current leader
-
-		// When parented to a skeletal mesh, the anim setup needs re-initializing in order to use the follower's bones requirement
-		if (USkeletalMeshComponent* const SkeletalMeshComponent = Cast<USkeletalMeshComponent>(AttachParentComponent))
-		{
-			SkeletalMeshComponent->RecalcRequiredBones(SkeletalMeshComponent->GetPredictedLODLevel());
-		}
-	}
-
-	Super::OnAttachmentChanged();
-}
-
-bool UChaosClothComponent::IsVisible() const
-{
-	return bHasValidRenderDataForVisibility && Super::IsVisible();
-}
-
-void UChaosClothComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams)
-{
-	const UChaosClothAssetBase* ClothAsset = GetAsset();
-	if (!ClothAsset || !ClothAsset->GetResourceForRendering())
-	{
-		return;
-	}
-
-	const int32 EntryCountBefore = OutParams.Num();
-	Super::CollectPSOPrecacheData(BasePrecachePSOParams, OutParams);
-
-	// Cloth simulation rewrites the rendered position buffer every frame, independent of material WPO.
-	// Force RT dynamic-geometry update on entries we just appended so ray-tracing PSO variants are precached.
-	for (int32 Index = EntryCountBefore; Index < OutParams.Num(); ++Index)
-	{
-		OutParams[Index].PSOPrecacheParams.bRequireRTDynamicGeometryUpdate = true;
-	}
-}
-
-void UChaosClothComponent::RefreshBoneTransforms(FActorComponentTickFunction* /*TickFunction*/)
-{
-	MarkRenderDynamicDataDirty();
-
-	bNeedToFlipSpaceBaseBuffers = true;
-	bHasValidBoneTransform = false;
-	FlipEditableSpaceBases();
-	bHasValidBoneTransform = true;
-}
-
-void UChaosClothComponent::GetUpdateClothSimulationData_AnyThread(TMap<int32, FClothSimulData>& OutClothSimulData, FMatrix& OutLocalToWorld, float& OutBlendWeight) const
-{
-	OutLocalToWorld = GetComponentToWorld().ToMatrixWithScale();
-
-	const UChaosClothComponent* const LeaderPoseClothComponent = LeaderClothComponent.Get();
-	if (LeaderPoseClothComponent && LeaderPoseClothComponent->ClothSimulationProxy && bBindToLeaderComponent)
-	{
-		OutBlendWeight = BlendWeight;
-		OutClothSimulData = LeaderPoseClothComponent->ClothSimulationProxy->GetCurrentSimulationData_AnyThread();
-	}
-	else if (IsSimulationEnabled() && !bBindToLeaderComponent && ClothSimulationProxy)
-	{
-		OutBlendWeight = BlendWeight;
-		OutClothSimulData = ClothSimulationProxy->GetCurrentSimulationData_AnyThread();
-	}
-	else
-	{
-		OutClothSimulData.Reset();
-	}
-
-	// Blend cloth out whenever the simulation data is invalid
-	if (!OutClothSimulData.Num())
-	{
-		OutBlendWeight = 0.0f;
-	}
 }
 
 void UChaosClothComponent::SetSkinnedAssetAndUpdate(USkinnedAsset* InSkinnedAsset, bool bReinitPose)
@@ -667,84 +205,12 @@ void UChaosClothComponent::SetSkinnedAssetAndUpdate(USkinnedAsset* InSkinnedAsse
 			ResetConfigProperties();
 
 			// Hard reset the simulation
-			RecreateClothSimulationProxy();
+			RecreateSimulationProxy();
 		}
 
 		// Update the component visibility in case the new render mesh has no valid LOD
 		UpdateVisibility();
 	}
-}
-
-void UChaosClothComponent::GetAdditionalRequiredBonesForLeader(int32 LeaderLODIndex, TArray<FBoneIndexType>& InOutRequiredBones) const
-{
-	TArray<FBoneIndexType> RequiredBones;
-
-	// Add the follower's bones (including sim and render mesh bones, both stored in the LODRenderData RequiredBones array)
-	if (const FSkeletalMeshRenderData* const SkeletalMeshRenderData = GetSkeletalMeshRenderData())
-	{
-		const int32 MinLODIndex = ComputeMinLOD();
-		const int32 MaxLODIndex = FMath::Max(GetNumLODs() - 1, MinLODIndex);
-
-		const int32 LODIndex = FMath::Clamp(LeaderLODIndex, MinLODIndex, MaxLODIndex);
-
-		if (SkeletalMeshRenderData->LODRenderData.IsValidIndex(LODIndex))
-		{
-			RequiredBones.Reserve(SkeletalMeshRenderData->LODRenderData[LODIndex].RequiredBones.Num());
-
-			for (const FBoneIndexType RequiredBone : SkeletalMeshRenderData->LODRenderData[LODIndex].RequiredBones)
-			{
-				if (GetLeaderBoneMap().IsValidIndex(RequiredBone))
-				{
-					const int32 FollowerRequiredLeaderBone = GetLeaderBoneMap()[RequiredBone];
-					if (FollowerRequiredLeaderBone != INDEX_NONE)
-					{
-						RequiredBones.Add((FBoneIndexType)FollowerRequiredLeaderBone);
-					}
-				}
-			}
-
-			// Then sort array of required bones in hierarchy order
-			RequiredBones.Sort();
-		}
-	}
-
-	// Merge the physics asset bones (the leader's physics asset can be different to this component's cloth asset)
-	if (GetAsset())
-	{
-		for (int32 ModelIndex = 0; ModelIndex < GetAsset()->GetNumSimulationModels(); ++ModelIndex)
-		{
-			if (const UPhysicsAsset* const PhysicsAsset = GetAsset()->GetPhysicsAssetForModel(ModelIndex))
-			{
-				if (const USkinnedAsset* const LeaderSkinnedAsset = ensure(LeaderPoseComponent.IsValid()) ? LeaderPoseComponent->GetSkinnedAsset() : nullptr)  // Needs the leader SkinnedAsset for the correct RefSkeleton
-				{
-					USkinnedMeshComponent::GetPhysicsRequiredBones(LeaderSkinnedAsset, PhysicsAsset, RequiredBones);
-				}
-			}
-		}
-	}
-
-	if (RequiredBones.Num())
-	{
-		// Make sure all of these are in RequiredBones, note MergeInBoneIndexArrays requires the arrays to be sorted and bone must be unique
-		MergeInBoneIndexArrays(InOutRequiredBones, RequiredBones);
-	}
-}
-
-void UChaosClothComponent::FinalizeBoneTransform()
-{
-	Super::FinalizeBoneTransform();
-
-	OnBoneTransformsFinalizedMC.Broadcast();
-}
-
-FDelegateHandle UChaosClothComponent::RegisterOnBoneTransformsFinalizedDelegate(const FOnBoneTransformsFinalizedMultiCast::FDelegate& Delegate)
-{
-	return OnBoneTransformsFinalizedMC.Add(Delegate);
-}
-
-void UChaosClothComponent::UnregisterOnBoneTransformsFinalizedDelegate(const FDelegateHandle& DelegateHandle)
-{
-	OnBoneTransformsFinalizedMC.Remove(DelegateHandle);
 }
 
 bool UChaosClothComponent::HasAnySimulationMeshData(int32 LODIndex) const
@@ -773,53 +239,14 @@ TSharedPtr<UE::Chaos::ClothAsset::FClothSimulationProxy> UChaosClothComponent::C
 	return MakeShared<FClothSimulationProxy>(*this);
 }
 
-void UChaosClothComponent::CreateClothSimulationProxyImpl()
+void UChaosClothComponent::CreateSimulationProxy()
 {
-	static IConsoleVariable* const CVarClothPhysics = IConsoleManager::Get().FindConsoleVariable(TEXT("p.ClothPhysics"));
-	if (!CVarClothPhysics || CVarClothPhysics->GetBool())
-	{
-		// Note: CreateClothSimulationProxy and ClothSimulationProxy::PostConstructor are both virtual.
-		ClothSimulationProxy = CreateClothSimulationProxy();
-		if (ClothSimulationProxy)
-		{
-			ClothSimulationProxy->PostConstructor();
-		}
-	}
+	ClothSimulationProxy = CreateClothSimulationProxy();
 }
 
-void UChaosClothComponent::AddCollisionSource(USkinnedMeshComponent* SourceComponent, const UPhysicsAsset* SourcePhysicsAsset, bool bUseSphylsOnly)
+bool UChaosClothComponent::IsCompatibleLeader(const UChaosDeformableComponentBase& LeaderComponent) const
 {
-	CollisionSources->Add(SourceComponent, SourcePhysicsAsset, bUseSphylsOnly);
-}
-
-void UChaosClothComponent::RemoveCollisionSources(const USkinnedMeshComponent* SourceComponent)
-{
-	CollisionSources->Remove(SourceComponent);
-}
-
-void UChaosClothComponent::RemoveCollisionSource(const USkinnedMeshComponent* SourceComponent, const UPhysicsAsset* SourcePhysicsAsset)
-{
-	CollisionSources->Remove(SourceComponent, SourcePhysicsAsset);
-}
-
-void UChaosClothComponent::ResetCollisionSources()
-{
-	CollisionSources->Reset();
-}
-
-void UChaosClothComponent::SetCollideWithEnvironment(bool bCollide)
-{
-	bCollideWithEnvironment = bCollide;
-	CollisionSources->SetCollideWithEnvironment(bCollideWithEnvironment);
-}
-
-void UChaosClothComponent::SetSimulateInEditor(const bool bInSimulateInEditor)
-{
-#if WITH_EDITOR
-	bSimulateInEditor = bInSimulateInEditor;
-	// Editor-only tick gate must follow bSimulateInEditor so the simulation actually runs when toggled on.
-	bTickInEditor = bInSimulateInEditor;
-#endif
+	return LeaderComponent.IsA<UChaosClothComponent>();
 }
 
 void UChaosClothComponent::StartNewParallelSimulation(float DeltaTime)
@@ -833,128 +260,22 @@ void UChaosClothComponent::StartNewParallelSimulation(float DeltaTime)
 
 void UChaosClothComponent::ClearPropertyCollectionsDirtyFlags(int32 LODIndex) const
 {
-	using namespace ::Chaos::Softs;
-	for (int32 ModelIndex = 0; ModelIndex < ClothSimulationProperties.Num(); ++ModelIndex)
+	for (const FChaosClothSimulationProperties& SimulationProperties : ClothSimulationProperties)
 	{
-		const TArray<TSharedPtr<FCollectionPropertyFacade>>& CollectionPropertyFacades = ClothSimulationProperties[ModelIndex].CollectionPropertyFacades;
-		if (CollectionPropertyFacades.IsValidIndex(LODIndex) && CollectionPropertyFacades[LODIndex].IsValid())
-		{
-			CollectionPropertyFacades[LODIndex]->ClearDirtyFlags();
-		}
+		SimulationProperties.ClearDirtyFlags(LODIndex);
 	}
 }
 
-void UChaosClothComponent::UpdateClothTeleport()
+const UChaosDeformableAssetBase* UChaosClothComponent::GetDeformableAsset() const
 {
-	const FMatrix CurRootBoneMat = GetBoneMatrix(0);
-	ClothTeleportMode = (bTeleport || bTeleportOnce) ? ((bReset || bResetOnce) ? EClothingTeleportMode::TeleportAndReset : EClothingTeleportMode::Teleport) : EClothingTeleportMode::None;
-	ClothTeleportMode = UE::ClothingSimulation::TeleportHelpers::CalculateClothingTeleport(ClothTeleportMode, CurRootBoneMat, PrevRootBoneMatrix, (bReset||bResetOnce), ClothTeleportDistThresholdSquared, ClothTeleportCosineThresholdInRad);
-	PrevRootBoneMatrix = CurRootBoneMat;
-	bTeleportOnce = false;
-	bResetOnce = false;
-}
-
-void UChaosClothComponent::HandleExistingParallelSimulation()
-{
-	if (bBindToLeaderComponent)
-	{
-		if (UChaosClothComponent* const LeaderComponent = LeaderClothComponent.Get())
-		{
-			LeaderComponent->HandleExistingParallelSimulation();
-		}
-	}
-
-	if (ClothSimulationProxy.IsValid() && ClothSimulationProxy->IsParallelSimulationTaskValid())
-	{
-		ClothSimulationProxy->CompleteParallelSimulation_GameThread();
-		InvalidateCachedBounds();
-	}
-}
-
-bool UChaosClothComponent::ShouldWaitForParallelSimulationInTickComponent() const
-{
-	static IConsoleVariable* const CVarClothPhysicsWaitForParallelClothTask = IConsoleManager::Get().FindConsoleVariable(TEXT("p.ClothPhysics.WaitForParallelClothTask"));
-
-	return bWaitForParallelTask || (CVarClothPhysicsWaitForParallelClothTask && CVarClothPhysicsWaitForParallelClothTask->GetBool());
-}
-
-void UChaosClothComponent::UpdateComponentSpaceTransforms()
-{
-	check(IsRegistered());
-
-	if (!LeaderPoseComponent.IsValid() && GetAsset())
-	{
-		FSkeletalMeshRenderData* const RenderData = GetAsset()->GetResourceForRendering();
-		const int32 LODIndex = GetPredictedLODLevel();
-		if (RenderData && RenderData->LODRenderData.IsValidIndex(LODIndex))
-		{
-			FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIndex];
-			GetAsset()->FillComponentSpaceTransforms(GetAsset()->GetRefSkeleton().GetRefBonePose(), LODData.RequiredBones, GetEditableComponentSpaceTransforms());
-
-			bNeedToFlipSpaceBaseBuffers = true;  // Have updated space bases so need to flip
-			FlipEditableSpaceBases();
-			bHasValidBoneTransform = true;
-		}
-	}
-}
-
-FPrimitiveSceneProxy* UChaosClothComponent::CreateSceneProxy()
-{
-	if (CheckPSOPrecachingAndBoostPriority() && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
-	{
-		return nullptr;  // Delay the proxy while its PSOs are still compiling
-	}
-	FPrimitiveSceneProxy* SceneProxyResult = nullptr;
-	// Cloth uses a proxy that skips the draw of a simulation-only LOD (no render vertices).
-	// No Nanite branch, cloth render data never builds Nanite resources.
-	FSkeletalMeshRenderData* const SkeletalMeshRenderData = GetSkeletalMeshRenderData();
-	if (SkeletalMeshRenderData &&
-		SkeletalMeshRenderData->LODRenderData.IsValidIndex(GetPredictedLODLevel()) &&
-		!bHideSkin &&
-		MeshObject)
-	{
-		SceneProxyResult = ::new UE::Chaos::Deformable::FDeformableSkeletalMeshSceneProxy(this, SkeletalMeshRenderData);
-	}
-#if UE_ENABLE_DEBUG_DRAWING
-	SendRenderDebugPhysics(SceneProxyResult);  // Kept for parity with the base path, no effect on cloth debug rendering
-#endif
-	return SceneProxyResult;
-}
-
-void UChaosClothComponent::UpdateVisibility()
-{
-	if (GetAsset() && GetAsset()->GetResourceForRendering())
-	{
-		const FSkeletalMeshRenderData* const SkeletalMeshRenderData = GetAsset()->GetResourceForRendering();
-		const int32 FirstValidLODIdx = SkeletalMeshRenderData ? SkeletalMeshRenderData->GetFirstValidLODIdx(0) : INDEX_NONE;
-		bHasValidRenderDataForVisibility = FirstValidLODIdx != INDEX_NONE;
-	}
-	else
-	{
-		bHasValidRenderDataForVisibility = false;
-	}
-	SetVisibility(bHasValidRenderDataForVisibility);
+	return GetAsset();
 }
 
 UChaosClothAssetInteractor* UChaosClothComponent::GetClothOutfitInteractor(int32 ModelIndex, const FName ClothSimulationModelName)
 {
 	check(IsInGameThread());
-	if (ClothSimulationModelName != NAME_None && GetAsset() && GetAsset()->GetNumSimulationModels() == ClothSimulationProperties.Num())
-	{
-		for (int32 Index = 0; Index < ClothSimulationProperties.Num(); ++Index)
-		{
-			if (GetAsset()->GetSimulationModelName(Index) == ClothSimulationModelName)
-			{
-				return ClothSimulationProperties[Index].ClothOutfitInteractor;
-			}
-		}
-	}
-	return ClothSimulationProperties.IsValidIndex(ModelIndex) ? ClothSimulationProperties[ModelIndex].ClothOutfitInteractor : nullptr;
-}
-
-void UChaosClothComponent::BuildSimulationProxy()
-{
-	RecreateClothSimulationProxy();
+	const int32 Index = FindSimulationModelIndex(ModelIndex, ClothSimulationModelName, ClothSimulationProperties.Num());
+	return ClothSimulationProperties.IsValidIndex(Index) ? ClothSimulationProperties[Index].ClothOutfitInteractor : nullptr;
 }
 
 void UChaosClothComponent::ResetSimulationProxy()
@@ -1101,34 +422,12 @@ TOptional<TArray<int32>> UChaosClothComponent::GetMeshImportVertexMap(const USki
 	return TOptional<TArray<int32>>();
 }
 
-FDataflowSimulationProxy* UChaosClothComponent::GetSimulationProxy()
+UE::Chaos::Deformable::FDeformableSimulationProxyBase* UChaosClothComponent::GetSimulationProxy()
 {
 	return ClothSimulationProxy.Get();
 }
 
-const FDataflowSimulationProxy* UChaosClothComponent::GetSimulationProxy() const
+const UE::Chaos::Deformable::FDeformableSimulationProxyBase* UChaosClothComponent::GetSimulationProxy() const
 {
 	return ClothSimulationProxy.Get();
-}
-
-float UChaosClothComponent::GetTeleportRotationThreshold() const
-{
-	return TeleportRotationThreshold;
-}
-
-void UChaosClothComponent::SetTeleportRotationThreshold(float Threshold)
-{
-	TeleportRotationThreshold = Threshold;
-	ClothTeleportCosineThresholdInRad = UE::ClothingSimulation::TeleportHelpers::ComputeTeleportCosineRotationThreshold(TeleportRotationThreshold);
-}
-
-float UChaosClothComponent::GetTeleportDistanceThreshold() const
-{
-	return TeleportDistanceThreshold;
-}
-
-void UChaosClothComponent::SetTeleportDistanceThreshold(float Threshold)
-{
-	TeleportDistanceThreshold = Threshold;
-	ClothTeleportDistThresholdSquared = UE::ClothingSimulation::TeleportHelpers::ComputeTeleportDistanceThresholdSquared(TeleportDistanceThreshold);
 }

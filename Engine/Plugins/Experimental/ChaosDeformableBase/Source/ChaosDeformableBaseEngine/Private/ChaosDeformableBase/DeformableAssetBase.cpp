@@ -1,9 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ChaosDeformableBase/DeformableAssetBase.h"
+#include "ChaosDeformableBase/DeformableComponentBase.h"
 #include "ChaosDeformableBase/DeformableRenderDataMerge.h"
 #include "ChaosDeformableBase/DeformableSimulationModelBase.h"
 #include "ChaosDeformableBase/DeformableSKMClothingAssetBase.h"
+#include "ClothingSimulationFactory.h"
+#include "ClothingSimulationInstance.h"
+#include "ClothingSimulationInteractor.h"
 #include "ComponentReregisterContext.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/SkinnedMeshComponent.h"
@@ -236,16 +240,64 @@ void UChaosDeformableAssetBase::OnAssetChanged(const bool bReregisterComponents)
 #endif
 }
 
+void UChaosDeformableAssetBase::OnPropertyChanged(const bool bReregisterComponents) const
+{
+	// Context will go out of scope, causing the components to be re-registered, but only when bReregisterComponents is true
+	const FMultiComponentReregisterContext MultiComponentReregisterContext(bReregisterComponents ? GetDependentComponents() : TArray<UActorComponent*>());
+
+	// Update the components simulating this asset
+	for (TObjectIterator<UChaosDeformableComponentBase> ObjectIterator; ObjectIterator; ++ObjectIterator)
+	{
+		if (UChaosDeformableComponentBase* const Component = *ObjectIterator)
+		{
+			if (Component->GetSkinnedAsset() == this)
+			{
+				Component->UpdateConfigProperties();
+			}
+		}
+	}
+	// Update the skeletal mesh components simulating this asset through their clothing data
+	for (TObjectIterator<USkeletalMeshComponent> ObjectIterator; ObjectIterator; ++ObjectIterator)
+	{
+		if (USkeletalMeshComponent* const Component = *ObjectIterator)
+		{
+			if (Component->GetSkeletalMeshAsset())
+			{
+				for (const TObjectPtr<UClothingAssetBase>& ClothingAsset : Component->GetSkeletalMeshAsset()->GetMeshClothingAssets())
+				{
+					if (const UDeformableSKMClothingAssetBase* const SKMClothingAsset = Cast<UDeformableSKMClothingAssetBase>(ClothingAsset))
+					{
+						if (SKMClothingAsset->UsesAsset(this))
+						{
+							for (const FClothingSimulationInstance& ClothingSimulationInstance : Component->GetClothingSimulationInstances())
+							{
+								if (ClothingSimulationInstance.GetClothingSimulationFactory() &&
+									ClothingSimulationInstance.GetClothingSimulationFactory()->SupportsAsset(SKMClothingAsset))
+								{
+									if (UClothingSimulationInteractor* const ClothingSimulationInteractor = ClothingSimulationInstance.GetClothingSimulationInteractor())
+									{
+										ClothingSimulationInteractor->ClothConfigUpdated();
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
 TArray<UActorComponent*> UChaosDeformableAssetBase::GetDependentComponents() const
 {
 	ensure(IsInGameThread());
 
 	TArray<UActorComponent*> DependentComponents;
 
-	// Find the components rendering this asset
-	for (TObjectIterator<USkinnedMeshComponent> ObjectIterator; ObjectIterator; ++ObjectIterator)
+	// Find the components rendering this asset, only components of the deformable family can use it
+	for (TObjectIterator<UChaosDeformableComponentBase> ObjectIterator; ObjectIterator; ++ObjectIterator)
 	{
-		if (USkinnedMeshComponent* const Component = *ObjectIterator)
+		if (UChaosDeformableComponentBase* const Component = *ObjectIterator)
 		{
 			if (Component->GetSkinnedAsset() == this)
 			{
@@ -276,7 +328,7 @@ TArray<UActorComponent*> UChaosDeformableAssetBase::GetDependentComponents() con
 			{
 				if (OwnerMeshes.Contains(Component->GetSkeletalMeshAsset()))
 				{
-					DependentComponents.AddUnique(Component);  // A skeletal mesh component is also a skinned mesh component, it may already be listed
+					DependentComponents.Add(Component);
 				}
 			}
 		}

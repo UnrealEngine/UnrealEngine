@@ -6,7 +6,6 @@
 #endif
 #include "EditorFramework/AssetImportData.h"
 #include "ChaosClothAsset/ClothAssetPrivate.h"
-#include "ChaosClothAsset/ClothAssetSKMClothingAsset.h"
 #include "ChaosClothAsset/ClothComponent.h"
 #include "ChaosClothAsset/ClothEngineTools.h"
 #include "ChaosClothAsset/ClothSimulationModel.h"
@@ -32,9 +31,6 @@
 #include "UObject/PackageReload.h"
 #endif
 #include "UObject/UObjectGlobals.h"
-#include "ClothingSimulationFactory.h"
-#include "ClothingSimulationInstance.h"
-#include "ClothingSimulationInteractor.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ClothAssetBase)
 namespace UE::Chaos::ClothAsset::Private
@@ -339,50 +335,3 @@ UChaosClothAssetBase* UChaosClothAssetBase::CreateSimModelPreviewAsset(
 }
 #endif  // #if WITH_EDITOR
 
-void UChaosClothAssetBase::OnPropertyChanged(const bool bReregisterComponents) const
-{
-	// Context will go out of scope, causing the components to be re-registered, but only when bReregisterComponents is true
-	const FMultiComponentReregisterContext MultiComponentReregisterContext(bReregisterComponents ? GetDependentComponents() : TArray<UActorComponent*>());
-
-	// Update cloth components properties
-	for (TObjectIterator<UChaosClothComponent> ObjectIterator; ObjectIterator; ++ObjectIterator)
-	{
-		if (UChaosClothComponent* const Component = *ObjectIterator)
-		{
-			if (Component->GetAsset() == this)
-			{
-				Component->UpdateConfigProperties();
-			}
-		}
-	}
-	// Update skeletal mesh components properties
-	for (TObjectIterator<USkeletalMeshComponent> ObjectIterator; ObjectIterator; ++ObjectIterator)
-	{
-		if (USkeletalMeshComponent* const Component = *ObjectIterator)
-		{
-			if (Component->GetSkeletalMeshAsset())
-			{
-				for (const TObjectPtr<UClothingAssetBase>& ClothingAsset : Component->GetSkeletalMeshAsset()->GetMeshClothingAssets())
-				{
-					if (const UChaosClothAssetSKMClothingAsset* const ClothAssetSKMClothingAsset = Cast<UChaosClothAssetSKMClothingAsset>(ClothingAsset))
-					{
-						if (ClothAssetSKMClothingAsset->UsesAsset(this))
-						{
-							for (const FClothingSimulationInstance& ClothingSimulationInstance : Component->GetClothingSimulationInstances())
-							{
-								if (ClothingSimulationInstance.GetClothingSimulationFactory() &&
-									ClothingSimulationInstance.GetClothingSimulationFactory()->SupportsAsset(ClothAssetSKMClothingAsset))
-								{
-									if (UClothingSimulationInteractor* const ClothingSimulationInteractor = ClothingSimulationInstance.GetClothingSimulationInteractor())
-									{
-										ClothingSimulationInteractor->ClothConfigUpdated();
-									}
-								}
-							}
-						}
-					}
-				}
-			}
-		}
-	}
-}

@@ -28,4 +28,10 @@ struct FChaosDeformableSimulationPropertiesBase
 	TArray<TSharedPtr<const ::Chaos::Softs::FCollectionPropertyConstFacade>> AssetCollectionPropertyFacades;  // Read-only facades over the original asset values
 
 	CHAOSDEFORMABLEBASEENGINE_API void Initialize(const TArray<TSharedRef<const FManagedArrayCollection>>& AssetPropertyCollections);
+
+	/** Update the existing property values from the asset collections, when their LOD count still matches. */
+	CHAOSDEFORMABLEBASEENGINE_API void UpdateProperties(const TArray<TSharedRef<const FManagedArrayCollection>>& AssetPropertyCollections);
+
+	/** Clear the dirty flags of a LOD's properties once the simulation consumed them. */
+	CHAOSDEFORMABLEBASEENGINE_API void ClearDirtyFlags(int32 LODIndex) const;
 };
