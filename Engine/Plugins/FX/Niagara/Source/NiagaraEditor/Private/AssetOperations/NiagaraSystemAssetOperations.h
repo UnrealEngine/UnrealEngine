@@ -59,7 +59,7 @@ namespace UE::Niagara::AssetOperations
 
 	void DeleteEmitters(UNiagaraSystem& System, const TSet<FGuid>& EmitterHandleIds, bool bShouldTransact = true);
 
-	/** False with a reason for empty text, text too long to become an FName, or a reserved parameter namespace the emitter's own parameters alias to. Trailing _N numbers are ignored, as adding an emitter drops them. */
+	/** False with a reason for empty text, text too long to become an FName, a reserved parameter namespace the emitter's own parameters alias to, or an HLSL keyword. Trailing _N numbers are ignored, as adding an emitter drops them. */
 	bool ValidateEmitterName(const FString& Name, FText& OutError);
 	bool ValidateEmitterName(FName Name, FText& OutError);
 

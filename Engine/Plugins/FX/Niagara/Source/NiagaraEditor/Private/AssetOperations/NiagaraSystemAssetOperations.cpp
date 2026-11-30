@@ -14,6 +14,7 @@
 #include "NiagaraEmitterEditorData.h"
 #include "NiagaraEmitterFactoryNew.h"
 #include "NiagaraEmitterHandle.h"
+#include "NiagaraHlslKeywords.h"
 #include "NiagaraSpriteRendererProperties.h"
 #include "NiagaraScript.h"
 #include "NiagaraScriptMergeManager.h"
@@ -342,6 +343,12 @@ bool ValidateEmitterName(const FString& Name, FText& OutError)
 			OutError = FText::Format(LOCTEXT("EmitterNameReserved", "\"{0}\" is a reserved parameter namespace; an emitter's own parameters are named after the emitter, so it can't use this name."), FText::FromString(Name));
 			return false;
 		}
+	}
+
+	if (UE::Niagara::Hlsl::IsKeyword(EmitterName.ToString()) || UE::Niagara::Hlsl::IsKeyword(SanitizedName.ToString()))
+	{
+		OutError = FText::Format(LOCTEXT("EmitterNameHlslKeyword", "\"{0}\" is a reserved HLSL keyword and can't be used as an emitter name."), FText::FromString(Name));
+		return false;
 	}
 
 	OutError = FText::GetEmpty();
