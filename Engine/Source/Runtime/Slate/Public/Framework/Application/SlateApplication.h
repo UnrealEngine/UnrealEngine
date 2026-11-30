@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Misc/Attribute.h"
+#include "Misc/Optional.h"
 #include "InputCoreTypes.h"
 #include "HAL/IConsoleManager.h"
 #include "Framework/Application/IMenu.h"
@@ -897,11 +898,32 @@ public:
 #endif //WITH_EDITOR
 
 	/**
-	 * Returns the current modifier keys state
+	 * Returns the current modifier keys state: the platform's, or the one an FScopedModifierKeysOverride set
 	 *
 	 * @return  State of modifier keys
 	 */
 	SLATE_API FModifierKeysState GetModifierKeys() const;
+
+	/**
+	 * While alive, GetModifierKeys reports the given state instead of the platform's.
+	 * For code that sends input events to Slate itself, eg: UI automation: many widgets read the modifier keys from the application
+	 * rather than from the event they are handed, so a synthetic Shift+click would otherwise act as a plain click on them.
+	 * Events Slate builds from platform input keep the platform's state.
+	 * Scopes nest: the innermost one wins, and each puts back what it found. Does nothing without an initialized application.
+	 * Game thread only.
+	 */
+	class FScopedModifierKeysOverride
+	{
+	public:
+		/** Internal, since it changes what every widget of the application reads for as long as the scope lives. */
+		UE_INTERNAL SLATE_API explicit FScopedModifierKeysOverride(const FModifierKeysState& InModifierKeys);
+		SLATE_API ~FScopedModifierKeysOverride();
+
+		UE_NONCOPYABLE(FScopedModifierKeysOverride);
+
+	private:
+		TOptional<FModifierKeysState> PreviousOverride;
+	};
 
 	/**
 	 *	Restores all input settings to their original values
@@ -2443,6 +2465,9 @@ private:
 
 	/** Delegate for each routing pass of an input event, and for an input preprocessor consuming one */
 	FOnInputRouted InputRoutedDelegate;
+
+	/** What GetModifierKeys reports instead of the platform's state while an FScopedModifierKeysOverride is alive */
+	TOptional<FModifierKeysState> ModifierKeysOverride;
 	
 	/** Delegate for when we are about to take a screenshot of a Slate widget */
 	FOnPreScreenshot PreScreenshotDelegate;

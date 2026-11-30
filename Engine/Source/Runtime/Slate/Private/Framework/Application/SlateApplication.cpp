@@ -3510,7 +3510,26 @@ void FSlateApplication::SetAllUserFocusAllowingDescendantFocus(const FWidgetPath
 
 FModifierKeysState FSlateApplication::GetModifierKeys() const
 {
-	return PlatformApplication->GetModifierKeys();
+	return ModifierKeysOverride.IsSet() ? ModifierKeysOverride.GetValue() : PlatformApplication->GetModifierKeys();
+}
+
+FSlateApplication::FScopedModifierKeysOverride::FScopedModifierKeysOverride(const FModifierKeysState& InModifierKeys)
+{
+	if (FSlateApplication::IsInitialized())
+	{
+		FSlateApplication& SlateApplication = FSlateApplication::Get();
+		PreviousOverride = SlateApplication.ModifierKeysOverride;
+		SlateApplication.ModifierKeysOverride = InModifierKeys;
+	}
+}
+
+FSlateApplication::FScopedModifierKeysOverride::~FScopedModifierKeysOverride()
+{
+	// The application can be destroyed while a scope is alive, eg: input that closes the last window.
+	if (FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().ModifierKeysOverride = PreviousOverride;
+	}
 }
 
 
