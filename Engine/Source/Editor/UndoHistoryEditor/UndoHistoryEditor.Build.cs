@@ -10,6 +10,9 @@ namespace UnrealBuildTool.Rules
 			// Enable truncation warnings in this module
 			CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
 
+			// UTransBuffer can invoke SUndoHistory callbacks inside AutoRTFM transactions.
+			AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
 			PublicDependencyModuleNames.AddRange(
 				new string[] {
 					"Core"
