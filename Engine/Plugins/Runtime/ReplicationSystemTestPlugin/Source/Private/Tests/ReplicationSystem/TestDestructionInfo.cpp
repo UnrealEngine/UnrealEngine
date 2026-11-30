@@ -2,9 +2,12 @@
 
 #include "ReplicationSystemServerClientTestFixture.h"
 #include "Iris/ReplicationSystem/ReplicationSystemInternal.h"
+#include "Iris/ReplicationSystem/NetRefHandleGenerator.h"
 #include "Iris/ReplicationSystem/NetRefHandleManager.h"
 #include "Iris/ReplicationSystem/Filtering/NetObjectGroups.h"
+#include "Misc/ScopeExit.h"
 #include "Tests/EnsureScope.h"
+#include "UObject/CoreNetTypes.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -38,6 +41,11 @@ protected:
 		};
 
 		return Server->GetReplicationBridge()->StoreDestructionInfo(Handle, Params);
+	}
+
+	FNetRefHandleManager& GetServerNetRefHandleManager() const
+	{
+		return Server->GetReplicationSystem()->GetReplicationSystemInternal()->GetNetRefHandleManager();
 	}
 
 	FInternalNetRefIndex GetServerInternalIndex(FNetRefHandle Handle) const
@@ -141,6 +149,90 @@ UE_NET_TEST_FIXTURE(FTestDestructionInfoFixture, NetGroupSubObjectReusingDestruc
 	}
 
 	UE_NET_ASSERT_NE(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle), nullptr);
+}
+
+UE_NET_TEST_FIXTURE(FTestDestructionInfoFixture, DestructionInfoHandleUsesObjectToNetRefHandleSerial)
+{
+	UTestReplicatedIrisObject* ServerObject = Server->CreateStablyNamedObject<UTestReplicatedIrisObject>(TEXT("StableObject"));
+	TickServer();
+
+	constexpr uint64 BoundSerial = 1000;
+	GetServerNetRefHandleManager().SetObjectToNetRefHandleSerial(FObjectToNetRefHandleSerial::CreateLambda([](const TObjectPtr<const UObject>&)
+	{
+		return BoundSerial;
+	}));
+	ON_SCOPE_EXIT { GetServerNetRefHandleManager().SetObjectToNetRefHandleSerial({}); };
+
+	const FNetRefHandle DestructionInfoHandle = StoreDestructionInfo(ServerObject->NetRefHandle);
+
+	UE_NET_ASSERT_TRUE(DestructionInfoHandle.IsValid());
+	UE_NET_ASSERT_EQ(DestructionInfoHandle.GetSerial(), BoundSerial);
+}
+
+UE_NET_TEST_FIXTURE(FTestDestructionInfoFixture, PathBasedStaticReferenceUsesObjectToNetRefHandleSerial)
+{
+	UTestReplicatedIrisObject* ServerObject = Server->CreateStablyNamedObject<UTestReplicatedIrisObject>(TEXT("StableObject"));
+	TickServer();
+
+	uint64 NextSerial = 1000;
+	GetServerNetRefHandleManager().SetObjectToNetRefHandleSerial(FObjectToNetRefHandleSerial::CreateLambda([&NextSerial](const TObjectPtr<const UObject>&)
+	{
+		return NextSerial++;
+	}));
+	ON_SCOPE_EXIT { GetServerNetRefHandleManager().SetObjectToNetRefHandleSerial({}); };
+
+	UReplicationSystem* ReplicationSystem = Server->GetReplicationSystem();
+	const FNetObjectReference Reference = ReplicationSystem->GetReplicationSystemInternal()->GetObjectReferenceCache().GetOrCreateObjectReference(TEXT("TestPathBasedReference"), ServerObject, ReplicationSystem);
+
+	UE_NET_ASSERT_TRUE(Reference.GetRefHandle().IsValid());
+	UE_NET_ASSERT_EQ(Reference.GetRefHandle().GetSerial(), uint64(1000));
+}
+
+UE_NET_TEST_FIXTURE(FTestDestructionInfoFixture, DestructionInfoHandleFallsBackToCounterWhenNullObjectGetsNoSerial)
+{
+	UTestReplicatedIrisObject* ServerObject = Server->CreateStablyNamedObject<UTestReplicatedIrisObject>(TEXT("StableObject"));
+	TickServer();
+
+	GetServerNetRefHandleManager().SetObjectToNetRefHandleSerial(FObjectToNetRefHandleSerial::CreateLambda([](const TObjectPtr<const UObject>&)
+	{
+		return uint64(0);
+	}));
+	ON_SCOPE_EXIT { GetServerNetRefHandleManager().SetObjectToNetRefHandleSerial({}); };
+
+	const FNetRefHandle DestructionInfoHandle = StoreDestructionInfo(ServerObject->NetRefHandle);
+
+	UE_NET_ASSERT_TRUE(DestructionInfoHandle.IsValid());
+	UE_NET_ASSERT_NE(DestructionInfoHandle.GetSerial(), uint64(0));
+}
+
+UE_NET_TEST_FIXTURE(FTestDestructionInfoFixture, MultiServerGeneratorHandlesDoNotCollideWithDestructionInfoHandles)
+{
+	UTestReplicatedIrisObject* ServerObject = Server->CreateStablyNamedObject<UTestReplicatedIrisObject>(TEXT("StableObject"));
+	TickServer();
+
+	FObjectToNetRefHandleSerial ObjectToNetRefHandleSerial;
+	FNetRefHandleGeneratorBindParams BindParams;
+	BindParams.ObjectToNetRefHandleSerial = &ObjectToNetRefHandleSerial;
+	TStrongObjectPtr<UMultiServerNetRefHandleGenerator> Generator(NewObject<UMultiServerNetRefHandleGenerator>());
+	Generator->Bind(BindParams);
+
+	FNetRefHandleManager& NetRefHandleManager = GetServerNetRefHandleManager();
+	NetRefHandleManager.SetObjectToNetRefHandleSerial(ObjectToNetRefHandleSerial);
+	ON_SCOPE_EXIT { GetServerNetRefHandleManager().SetObjectToNetRefHandleSerial({}); };
+
+	constexpr int32 HandleCount = 64;
+	TSet<uint64> Serials;
+	for (int32 HandleIndex = 0; HandleIndex < HandleCount; ++HandleIndex)
+	{
+		const FNetRefHandle ObjectHandle = NetRefHandleManager.AllocateNetRefHandle(false, ServerObject);
+		const FNetRefHandle NoObjectHandle = NetRefHandleManager.AllocateNetRefHandle(false);
+		UE_NET_ASSERT_TRUE(ObjectHandle.IsValid());
+		UE_NET_ASSERT_TRUE(NoObjectHandle.IsValid());
+		Serials.Add(ObjectHandle.GetSerial());
+		Serials.Add(NoObjectHandle.GetSerial());
+	}
+
+	UE_NET_ASSERT_EQ(Serials.Num(), HandleCount * 2);
 }
 
 }

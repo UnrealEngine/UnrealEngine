@@ -314,7 +314,7 @@ public:
 			const bool bIsUsingSharedObjectReferenceCache = &ReplicationSystemInternal.GetObjectReferenceCache() == FReplicationSystemFactory::GetSharedObjectReferenceCache().Get();
 			if (!bIsUsingSharedObjectReferenceCache)
 			{
-				InitParams.ObjectToNetRefHandleSerial = Params.ObjectToNetRefHandleSerial;
+				NetRefHandleManager.SetObjectToNetRefHandleSerial(Params.ObjectToNetRefHandleSerial);
 				InitParams.NetRefHandleSerialToObject = Params.NetRefHandleSerialToObject;
 			}
 			else

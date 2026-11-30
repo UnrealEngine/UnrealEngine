@@ -167,6 +167,8 @@ void FNetRefHandleManager::Deinit()
 
 	OwnedNetBitArrays.Empty();
 
+	ObjectToNetRefHandleSerial.Unbind();
+
 	ensureMsgf(OnMaxInternalNetRefIndexIncreased.IsBound() == false, TEXT("FNetRefHandleManager still has delegates registered to OnMaxInternalNetRefIndexIncreased while deinitializing."));
 }
 
@@ -421,9 +423,19 @@ bool FNetRefHandleManager::HasInstanceProtocol(FInternalNetRefIndex InternalInde
 	return ReplicatedObjectData[InternalIndex].InstanceProtocol != nullptr;
 }
 
-FNetRefHandle FNetRefHandleManager::AllocateNetRefHandle(bool bIsStatic)
+FNetRefHandle FNetRefHandleManager::AllocateNetRefHandle(bool bIsStatic, const UObject* Object)
 {
 	UE_IRIS_PARALLEL_EXPR(UE::TScopeLock Lock(HandleSerialCriticalSection));
+
+	if (ObjectToNetRefHandleSerial.IsBound())
+	{
+		const uint64 Serial = ObjectToNetRefHandleSerial.Execute(TObjectPtr<const UObject>(Object));
+		if (Serial || Object)
+		{
+			return AllocateNetRefHandleFromSerial(Serial, bIsStatic);
+		}
+	}
+
 	uint64& NextHandleSerial = bIsStatic ? NextStaticHandleIndex : NextDynamicHandleIndex;
 
 	FNetRefHandle NewHandle = AllocateNetRefHandleFromSerial(NextHandleSerial, bIsStatic);

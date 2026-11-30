@@ -41,7 +41,6 @@ namespace UE::Net::Private
 struct FObjectReferenceCacheParams
 {
 	bool bAuthority = false;
-	FObjectToNetRefHandleSerial ObjectToNetRefHandleSerial;
 	FNetRefHandleSerialToObject NetRefHandleSerialToObject;
 };
 
@@ -334,8 +333,7 @@ private:
 	/** Set of objects (non-package) that are currently pending async loads, referenced by soft object path. */
 	TMap<FSoftObjectPath, FPendingAsyncObjectLoadRequest> PendingAsyncObjectLoadRequests;
 
-	/** Optional delegates that can be used to override the UObject<->NetRefHandle id assignments */
-	FObjectToNetRefHandleSerial ObjectToNetRefHandleSerial;
+	/** Optional delegate that can be used to override the NetRefHandle->UObject mapping */
 	FNetRefHandleSerialToObject NetRefHandleSerialToObject;
 
 	// $TODO: $IRIS: Stats support

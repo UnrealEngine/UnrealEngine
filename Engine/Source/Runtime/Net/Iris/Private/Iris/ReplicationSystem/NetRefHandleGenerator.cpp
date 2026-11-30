@@ -46,6 +46,11 @@ void URemoteObjectNetRefHandleGenerator::Bind(UE::Net::FNetRefHandleGeneratorBin
 	{
 		Params.ObjectToNetRefHandleSerial->BindLambda([](const TObjectPtr<const UObject>& ObjectPtr)
 		{
+			if (!ObjectPtr)
+			{
+				return 0ULL;
+			}
+
 			const FRemoteObjectId RemoteObjectId = ObjectPtr.GetRemoteId();
 			const uint64 RemoteObjectIdValue = RemoteObjectId.GetIdNumber();
 

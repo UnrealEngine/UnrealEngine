@@ -17,6 +17,8 @@ namespace UE::Net
 	{
 		/**
 		 * If set, this delegate will override the delegate in FReplicationSystemParams::ObjectToNetRefHandleSerial.
+		 * The delegate is called with a null Object for handles that have no UObject. Returning 0 for a null Object
+		 * makes Iris use its internal incrementing counter for that handle.
 		 */
 		FObjectToNetRefHandleSerial* ObjectToNetRefHandleSerial = nullptr;
 

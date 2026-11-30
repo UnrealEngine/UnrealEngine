@@ -212,9 +212,14 @@ public:
 		 * This delegate is called when assigning a NetRefHandle to an object being
 		 * registered for replication.
 		 *
+		 * It is also called with a null Object for handles that have no UObject, such as the
+		 * handle carrying a destruction info and path based static references. The delegate
+		 * must handle a null Object. Returning 0 for a null Object makes Iris use its
+		 * internal incrementing counter for that handle. Returning 0 for a valid Object is an error.
+		 *
 		 * Assumes there's a one-to-one mapping between UObjects registered
 		 * for replication and the serial field in NetRefHandle.
-		 * 
+		 *
 		 * If left unset, Iris uses an internal incrementing counter to assign
 		 * a value to the NetRefHandle serial field.
 		 */

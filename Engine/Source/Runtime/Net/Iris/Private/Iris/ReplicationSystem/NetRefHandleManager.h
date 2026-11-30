@@ -25,6 +25,7 @@
 #include "Iris/ReplicationSystem/NetRefHandleManagerTypes.h"
 #include "Iris/ReplicationSystem/ObjectReferenceTypes.h"
 #include "Iris/ReplicationSystem/ReplicationBridgeTypes.h"
+#include "Iris/ReplicationSystem/ReplicationSystemTypes.h"
 
 #include "Misc/TransactionallySafeCriticalSection.h"
 
@@ -206,8 +207,11 @@ public:
 	// Returns a valid handle using a bespoke identifier.
 	FNetRefHandle AllocateNetRefHandleFromSerial(uint64 Serial, bool bIsStatic);
 
-	// Returns a valid handle using an internally generated identifier.
-	FNetRefHandle AllocateNetRefHandle(bool bIsStatic);
+	// Returns a valid handle for Object using the serial from the bound ObjectToNetRefHandleSerial. Object is null for handles without a UObject.
+	// Uses an internally generated identifier when the delegate is unbound, or when it returns 0 for a null Object.
+	FNetRefHandle AllocateNetRefHandle(bool bIsStatic, const UObject* Object = nullptr);
+
+	void SetObjectToNetRefHandleSerial(const FObjectToNetRefHandleSerial& InObjectToNetRefHandleSerial) { ObjectToNetRefHandleSerial = InObjectToNetRefHandleSerial; }
 
 	// Create local Net Object
 	FNetRefHandle CreateNetObject(FNetRefHandle WantedHandle, FNetHandle GlobalHandle, const FCreateNetObjectParams& Params);
@@ -677,6 +681,8 @@ private:
 	// Index 0 is always reserved, for both static and dynamic handles
 	uint64 NextStaticHandleIndex = 1;
 	uint64 NextDynamicHandleIndex = 1;
+
+	FObjectToNetRefHandleSerial ObjectToNetRefHandleSerial;
 
 	//TODO: Rename this variable its not exclusive to subobjects
 	FNetDependencyData SubObjects;

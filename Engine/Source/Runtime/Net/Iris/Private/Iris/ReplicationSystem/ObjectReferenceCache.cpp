@@ -133,7 +133,6 @@ FObjectReferenceCache::FObjectReferenceCache()
 void FObjectReferenceCache::Init(const FObjectReferenceCacheParams& Params)
 {
 	bIsAuthority = Params.bAuthority;
-	ObjectToNetRefHandleSerial = Params.ObjectToNetRefHandleSerial;
 	NetRefHandleSerialToObject = Params.NetRefHandleSerialToObject;
 }
 
@@ -536,16 +535,7 @@ bool FObjectReferenceCache::CreateObjectReferenceInternal(const UObject* Object,
 	}
 	else
 	{
-		if (ObjectToNetRefHandleSerial.IsBound())
-		{
-			TObjectPtr<const UObject> ObjectPtr(Object);
-			const uint64 Serial = ObjectToNetRefHandleSerial.Execute(ObjectPtr);
-			NetRefHandle = NetRefHandleManager.AllocateNetRefHandleFromSerial(Serial, bIsStatic);
-		}
-		else
-		{
-			NetRefHandle = NetRefHandleManager.AllocateNetRefHandle(bIsStatic);
-		}
+		NetRefHandle = NetRefHandleManager.AllocateNetRefHandle(bIsStatic, Object);
 	}
 
 	check(NetRefHandle.IsValid());
