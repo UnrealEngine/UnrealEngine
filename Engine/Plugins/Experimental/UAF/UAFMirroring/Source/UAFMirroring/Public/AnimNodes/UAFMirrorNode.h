@@ -8,6 +8,7 @@
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 #include "AnimOps/UAFMirrorAnimOp.h"
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
+#include "UAF/AnimNodes/IUAFRootMotionProvider.h"
 #include "UAF/PoseAttribute/IUAFPoseAttributeProvider.h"
 #include "UAF/PoseAttribute/UAFPoseAttributeRequestComponent.h"
 
@@ -66,6 +67,7 @@ namespace UE::UAF
 	struct FUAFMirrorNode
 		: public FUAFModifierAnimNode
 		, public IUAFAnimNodeTimeline
+		, public IUAFRootMotionProvider
 		, public IUAFPoseAttributeProvider
 		, public IUAFNodeComponentCaches<FUAFPoseAttributeRequestComponent>
 	{
@@ -90,6 +92,15 @@ namespace UE::UAF
 		UE_API virtual FPhaseValue ComputePhaseVelocity(float DeltaTime) override;
 		UE_API virtual void SetTimelineInitParams(const FUAFAnimNodeTimelineInitParams& InitParams) override;
 		
+		/**
+		 * Returns the root motion of the provider below, mirrored the way this node's AnimOp mirrors the pose.
+		 * This node answers IUAFRootMotionProvider whenever a provider is below, whether or not it mirrors.
+		 * It answers IUAFAnimNodeTimeline only when bShouldMirrorPhase is set, so a consumer that pairs root motion with a timeline must search below this node.
+		 * Returns the root motion unchanged when the AnimOp leaves the pose's root motion alone.
+		 * Returns identity when the last search found no provider below.
+		 */
+		UE_API virtual FTransform ExtractRootMotion(float StartTime, float DeltaTime, bool bAllowLooping) const override;
+
 #if UAF_TRACE_ENABLED
 		UE_API virtual FString GetDebugName() const override;
 		UE_API virtual UStruct* GetDebugStruct() const override;
@@ -103,10 +114,16 @@ namespace UE::UAF
 		// Instanced node data
 		const FUAFMirrorNodeDesc& Data;
 
+		// The root motion provider below this node. ExtractRootMotion mirrors its root motion.
+		// GetInterface sets it, and PostUpdate finds it again every update after that.
+		// Consumers hold this node across updates, and a transition below can destroy the provider.
+		const IUAFRootMotionProvider* ChildRootMotionProvider = nullptr;
+
 		FUAFAnimNodeTimelineState TimelineState;
 		
 		float RestoreTargetPhase = 0;
 		bool bSetTargetPhase = false;
+		bool bIsRootMotionProviderRequested = false;
 	};
 	
 } // namespace UE::UAF

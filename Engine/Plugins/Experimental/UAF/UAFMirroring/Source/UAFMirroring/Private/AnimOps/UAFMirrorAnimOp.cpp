@@ -385,6 +385,16 @@ namespace UE::UAF
 		}
 	}
 
+	FTransform FUAFMirrorAnimOp::MirrorRootMotion(const FTransform& RootMotion) const
+	{
+		if (!bShouldMirror || !MirrorDataTable || !bShouldMirrorAttributes)
+		{
+			return RootMotion;
+		}
+
+		return Private::MirrorRootRelativeTransform(RootMotion, MirrorDataTable->MirrorAxis);
+	}
+
 	void FUAFMirrorAnimOp::MirrorAttributes(FPoseValueBundle& Pose, const USkeleton* Skeleton) const
 	{
 		const EAxis::Type MirrorAxis = MirrorDataTable->MirrorAxis;
