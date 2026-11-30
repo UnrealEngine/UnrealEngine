@@ -93,5 +93,10 @@ namespace UE::UAF::AnimNodeEditor
 		// Rows the user expanded or collapsed away from their default, keyed by their path in the row tree.
 		// The overrides are not saved.
 		TMap<FString, bool> RowExpansionOverrides;
+
+		// The node's sub tree inputs.
+		// The node shows sub tree inputs as pose pins, so the property rows leave them out.
+		// RefreshInlineProperties sets this.
+		TArray<FName> SubTreeInputNames;
 	};
 }

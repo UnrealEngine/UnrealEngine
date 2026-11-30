@@ -21,6 +21,10 @@ namespace UE::UAF::AnimNodeEditor
 	public:
 		static TSharedRef<IPropertyTypeCustomization> MakeInstance();
 
+		// Instance metadata that an owner sets on a FUAFAssetParameterBindings handle when it authors the sub tree inputs as pose pins.
+		// The customization then hides the sub tree input entries, and shows every entry otherwise.
+		static const FName PinAuthoredSubTreeInputsMetaName;
+
 		// IPropertyTypeCustomization interface
 		virtual void CustomizeHeader(TSharedRef<IPropertyHandle> InPropertyHandle, FDetailWidgetRow& InHeaderRow, IPropertyTypeCustomizationUtils& InCustomizationUtils) override;
 		virtual void CustomizeChildren(TSharedRef<IPropertyHandle> InPropertyHandle, IDetailChildrenBuilder& InChildBuilder, IPropertyTypeCustomizationUtils& InCustomizationUtils) override;

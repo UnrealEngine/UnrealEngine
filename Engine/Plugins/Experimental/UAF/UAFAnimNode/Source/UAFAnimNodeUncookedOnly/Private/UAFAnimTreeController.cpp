@@ -46,7 +46,9 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFAnimTree.h"
+#include "UAF/AnimNodeCore/UAFAssetParameterBindings.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDescHasAsset.h"
+#include "UAF/AnimNodes/IUAFAnimNodeDescHasParameterBindings.h"
 #include "UAFCompilationScope.h"
 #include "UAFNavigationToken.h"
 #include "UncookedOnlyUtils.h"
@@ -871,6 +873,47 @@ namespace UE::UAF::UncookedOnly::AnimTreeController::Private
 	 * can be made of. A script fills an FUAFAnimNodeDescEx input through its base and modifiers, so each one's baked
 	 * node is rebuilt from them, innermost first, as the details panel does when they change.
 	 */
+	static bool PrepareNestedDescs(const UScriptStruct& InStruct, uint8* InMemory, TConstArrayView<const UScriptStruct*> InInstantiable, FString& OutError);
+
+	// Rebuilds InOutDescEx's baked node from its base and modifiers, after readying each of them as PrepareNestedDescs does.
+	static bool PrepareNestedDescEx(FUAFAnimNodeDescEx& InOutDescEx, TConstArrayView<const UScriptStruct*> InInstantiable, FString& OutError)
+	{
+		TInstancedStruct<FUAFAnimNodeDesc> Base = InOutDescEx.GetBase();
+		if (!Base.IsValid())
+		{
+			// Nothing authored, though text may have filled the baked node directly, which then is what is built.
+			// It becomes the base, which builds the same nodes, since the baked node already holds any modifiers.
+			TInstancedStruct<FUAFAnimNodeDesc> Baked = InOutDescEx.Get();
+			if (Baked.IsValid())
+			{
+				if (!PrepareNestedDescs(*Baked.GetScriptStruct(), Baked.GetMutableMemory(), InInstantiable, OutError))
+				{
+					return false;
+				}
+				InOutDescEx = FUAFAnimNodeDescEx::Make(Baked, {});
+			}
+			return true;
+		}
+
+		if (!PrepareNestedDescs(*Base.GetScriptStruct(), Base.GetMutableMemory(), InInstantiable, OutError))
+		{
+			return false;
+		}
+
+		// Each modifier becomes a node too
+		TArray<TInstancedStruct<FUAFModifierAnimNodeDesc>> Modifiers = InOutDescEx.GetModifiers();
+		for (TInstancedStruct<FUAFModifierAnimNodeDesc>& Modifier : Modifiers)
+		{
+			if (Modifier.IsValid() && !PrepareNestedDescs(*Modifier.GetScriptStruct(), Modifier.GetMutableMemory(), InInstantiable, OutError))
+			{
+				return false;
+			}
+		}
+
+		InOutDescEx.Build(Base, Modifiers);
+		return true;
+	}
+
 	static bool PrepareNestedDescs(const UScriptStruct& InStruct, uint8* InMemory, TConstArrayView<const UScriptStruct*> InInstantiable, FString& OutError)
 	{
 		if (!InInstantiable.Contains(&InStruct))
@@ -886,44 +929,37 @@ namespace UE::UAF::UncookedOnly::AnimTreeController::Private
 			Desc.NodeName = *MakeBaseNodeName(&InStruct);
 		}
 
+		// A sub tree input is a pose input too, and holds its sub tree the way a DescEx entry does.
+		if (FUAFAssetParameterBindings* ParameterBindings = FindMutableParameterBindings(Desc))
+		{
+			TArray<FName> SubTreeInputNames;
+			ParameterBindings->GetSubTreeInputNames(SubTreeInputNames);
+			for (const FName SubTreeInputName : SubTreeInputNames)
+			{
+				const FUAFAnimNodeDescEx* StoredSubTree = ParameterBindings->FindSubTree(SubTreeInputName);
+				if (StoredSubTree == nullptr)
+				{
+					continue;
+				}
+
+				FUAFAnimNodeDescEx SubTree = *StoredSubTree;
+				if (!PrepareNestedDescEx(SubTree, InInstantiable, OutError))
+				{
+					return false;
+				}
+				ParameterBindings->SetSubTree(SubTreeInputName, SubTree);
+			}
+		}
+
 		for (const FUAFChildNodeEntry& Entry : GetChildNodeEntries(&InStruct))
 		{
 			if (Entry.Kind == EUAFChildNodeEntryKind::DescEx)
 			{
 				FUAFAnimNodeDescEx& DescEx = *Entry.Property->ContainerPtrToValuePtr<FUAFAnimNodeDescEx>(InMemory);
-				TInstancedStruct<FUAFAnimNodeDesc> Base = DescEx.GetBase();
-				if (!Base.IsValid())
-				{
-					// Nothing authored, though text may have filled the baked node directly, which then is what is built.
-					// It becomes the base, which builds the same nodes, since the baked node already holds any modifiers.
-					TInstancedStruct<FUAFAnimNodeDesc> Baked = DescEx.Get();
-					if (Baked.IsValid())
-					{
-						if (!PrepareNestedDescs(*Baked.GetScriptStruct(), Baked.GetMutableMemory(), InInstantiable, OutError))
-						{
-							return false;
-						}
-						DescEx = FUAFAnimNodeDescEx::Make(Baked, {});
-					}
-					continue;
-				}
-
-				if (!PrepareNestedDescs(*Base.GetScriptStruct(), Base.GetMutableMemory(), InInstantiable, OutError))
+				if (!PrepareNestedDescEx(DescEx, InInstantiable, OutError))
 				{
 					return false;
 				}
-
-				// Each modifier becomes a node too
-				TArray<TInstancedStruct<FUAFModifierAnimNodeDesc>> Modifiers = DescEx.GetModifiers();
-				for (TInstancedStruct<FUAFModifierAnimNodeDesc>& Modifier : Modifiers)
-				{
-					if (Modifier.IsValid() && !PrepareNestedDescs(*Modifier.GetScriptStruct(), Modifier.GetMutableMemory(), InInstantiable, OutError))
-					{
-						return false;
-					}
-				}
-
-				DescEx.Build(Base, Modifiers);
 				continue;
 			}
 
@@ -2502,8 +2538,9 @@ FString UUAFAnimTreeController::GetAddLinkError(const FString& InOutputPinPath, 
 		return TEXT("The controller has no anim tree graph to edit.");
 	}
 
-	const UEdGraphPin* OutputPin = ResolvePinPath(*Graph, InOutputPinPath, OutReason);
-	const UEdGraphPin* InputPin = OutputPin != nullptr ? ResolvePinPath(*Graph, InInputPinPath, OutReason) : nullptr;
+	// A sub tree input can share its name with the node's output pose, so each path resolves in the direction it links.
+	const UEdGraphPin* OutputPin = ResolvePinPath(*Graph, InOutputPinPath, OutReason, EGPD_Output);
+	const UEdGraphPin* InputPin = OutputPin != nullptr ? ResolvePinPath(*Graph, InInputPinPath, OutReason, EGPD_Input) : nullptr;
 	if (OutputPin == nullptr || InputPin == nullptr)
 	{
 		return OutReason;
@@ -2541,8 +2578,8 @@ bool UUAFAnimTreeController::AddLink(const FString& InOutputPinPath, const FStri
 	}
 
 	UUAFAnimTreeEdGraph* Graph = GetAnimTreeGraph();
-	UEdGraphPin* OutputPin = ResolvePinPath(*Graph, InOutputPinPath, Reason);
-	UEdGraphPin* InputPin = ResolvePinPath(*Graph, InInputPinPath, Reason);
+	UEdGraphPin* OutputPin = ResolvePinPath(*Graph, InOutputPinPath, Reason, EGPD_Output);
+	UEdGraphPin* InputPin = ResolvePinPath(*Graph, InInputPinPath, Reason, EGPD_Input);
 	if (OutputPin->LinkedTo.Contains(InputPin))
 	{
 		return true;
@@ -2579,8 +2616,8 @@ bool UUAFAnimTreeController::BreakLink(const FString& InOutputPinPath, const FSt
 	}
 
 	FString Error;
-	UEdGraphPin* OutputPin = ResolvePinPath(*Graph, InOutputPinPath, Error);
-	UEdGraphPin* InputPin = OutputPin != nullptr ? ResolvePinPath(*Graph, InInputPinPath, Error) : nullptr;
+	UEdGraphPin* OutputPin = ResolvePinPath(*Graph, InOutputPinPath, Error, EGPD_Output);
+	UEdGraphPin* InputPin = OutputPin != nullptr ? ResolvePinPath(*Graph, InInputPinPath, Error, EGPD_Input) : nullptr;
 	if (OutputPin == nullptr || InputPin == nullptr)
 	{
 		ReportError(Error);

@@ -18,6 +18,7 @@
 #include "UAF/AnimNodes/UAFAnimNodeDescAssetNode.h"
 #include "UAF/AnimNodes/UAFAnimTreeNode.h"
 #include "UAF/AnimNodeCore/UAFGraphFactoryAssetAnimNodeFactory.h"
+#include "UAF/AnimNodeCore/UAFSubTreeInput.h"
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
 #include "UAF/AnimNodes/UAFOverrideAssetRequest.h"
 #include "UAF/AnimNodes/UAFSequencePlayerNode.h"
@@ -53,7 +54,8 @@ public:
 		{
 			FUAFAnimNodeTimelineState::StaticStruct(),
 			FPhaseValue::StaticStruct(),
-			FUAFOverrideAssetRequest::StaticStruct()
+			FUAFOverrideAssetRequest::StaticStruct(),
+			FUAFSubTreeInput::StaticStruct()
 		};
 
 		FRigVMRegistry::Get().RegisterStructTypes(AllowedStructTypes);

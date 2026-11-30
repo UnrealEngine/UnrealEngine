@@ -1,0 +1,70 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "BindableValue/UAFBindableTypes.h"
+#include "UAF/AnimNodeCore/UAFAnimNode.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
+#include "UAF/AnimNodeCore/UAFSubTreeInput.h"
+
+#include "UAFSubTreeInputNode.generated.h"
+
+#define UE_API UAFANIMNODE_API
+
+struct FUAFAssetInstance;
+
+namespace UE::UAF
+{
+	/** Create a Parameter variable of type UAF Sub Tree Input, and bind it here to make a new input pose pin on this Anim Tree. */
+	USTRUCT(DisplayName = "Sub Tree Input")
+	struct FUAFSubTreeInputNodeDesc : public FUAFAnimNodeDesc
+	{
+		GENERATED_BODY()
+
+		/**
+		 * The node to play.
+		 * The anim node reads Input once, when the desc creates the anim node.
+		 */
+		UPROPERTY(EditAnywhere, Category = Properties, meta = (RequireBinding, ShowOnNode))
+		FBindableStruct Input = FBindableStruct(FUAFSubTreeInput::StaticStruct());
+
+		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
+
+#if WITH_EDITORONLY_DATA
+		UE_API virtual void Validate(IUAFAnimNodeDescValidationSink& Sink) const override;
+#endif
+	};
+
+	class FUAFSubTreeInputNode : public FUAFAnimNode
+	{
+	public:
+		// Not exported: only FUAFSubTreeInputNodeDesc::CreateInstance, in this module, makes one.
+		FUAFSubTreeInputNode(FUAFAnimGraphUpdateContext& Context, const FUAFSubTreeInputNodeDesc& InDesc);
+
+		static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
+
+		// Pushes PoseScope as the variables owner for the input pose's subtree.
+		// PostUpdate pops PoseScope.
+		virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
+		virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override;
+
+#if UAF_TRACE_ENABLED
+		virtual FString GetDebugName() const override;
+		virtual UStruct* GetDebugStruct() const override;
+#endif
+
+	private:
+		// A copy of the node to play.
+		// The nodes built from InputPose can reference it for as long as those nodes live.
+		// The variable that InputPose was read from can be overwritten.
+		FUAFAnimNodeDescEx InputPose;
+
+		// The variables owner the input pose was authored against.
+		// When the host supplied the bound parameter, PoseScope is the host of the instance that declares it, i.e. the graph that instances this tree.
+		// Null leaves the enclosing owner in place, as for the asset's own default.
+		FUAFAssetInstance* PoseScope = nullptr;
+	};
+}
+
+#undef UE_API

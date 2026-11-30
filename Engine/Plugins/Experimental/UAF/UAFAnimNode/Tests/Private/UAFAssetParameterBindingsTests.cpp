@@ -9,8 +9,18 @@
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Logging/LogVerbosity.h"
 #include "Misc/AssertionMacros.h"
+#include "StructUtils/InstancedStruct.h"
+#include "StructUtils/StructView.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeReferenceCollector.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
+#include "UAF/AnimNodeCore/UAFAnimTree.h"
 #include "UAF/AnimNodeCore/UAFAssetParameterBindings.h"
+#include "UAF/AnimNodeCore/UAFSubTreeInput.h"
+#include "UAF/AnimNodes/UAFAnimTreeNode.h"
+#include "UAF/AnimNodes/UAFSubTreeInputNode.h"
 #include "UAFAssetInstance.h"
+#include "UAFModifierTreeNodeTestTypes.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 #include "Variables/AnimNextSharedVariables.h"
@@ -31,16 +41,20 @@ struct FAssetParameterBindingsTestFixture
 		FName Name;
 		EPropertyBagPropertyType Type;
 		EUAFVariableScope Scope;
+
+		// The struct, enum or class of the variable, for the types that have one.
+		const UObject* TypeObject = nullptr;
 	};
 
-	static UUAFSharedVariables* CreateAsset(TConstArrayView<FVariable> InVariables)
+	template<typename AssetType = UUAFSharedVariables>
+	static AssetType* CreateAsset(TConstArrayView<FVariable> InVariables)
 	{
-		UUAFSharedVariables* Asset = NewObject<UUAFSharedVariables>(GetTransientPackage());
+		AssetType* Asset = NewObject<AssetType>(GetTransientPackage());
 
 		TArray<FPropertyBagPropertyDesc> Descs;
 		for (const FVariable& Variable : InVariables)
 		{
-			Descs.Emplace(Variable.Name, Variable.Type);
+			Descs.Emplace(Variable.Name, Variable.Type, Variable.TypeObject);
 			Asset->VariableScopes.Add(Variable.Name, Variable.Scope);
 		}
 		Asset->VariableDefaults.AddProperties(Descs);
@@ -299,6 +313,200 @@ TEST_CASE("AssetParameterBindings::BoolParameterIsWritten", "[UAF][UAFAnimNode][
 	CHECK(GetVar<bool>(Instance, Asset, TEXT("Enabled")));
 	// GetVar returns true when the read fails, so this also checks that Visible exists.
 	CHECK_FALSE(GetVar<bool>(Instance, Asset, TEXT("Visible")));
+}
+
+namespace
+{
+
+// A sub tree input that plays InDesc.
+FUAFSubTreeInput MakeSubTree(const TInstancedStruct<FUAFAnimNodeDesc>& InDesc)
+{
+	FUAFSubTreeInput SubTreeInput;
+	SubTreeInput.SubTree = FUAFAnimNodeDescEx::Make(InDesc, {});
+	return SubTreeInput;
+}
+
+// A leaf that records the variables owner it is built and updated with, under InTag.
+TInstancedStruct<FUAFAnimNodeDesc> MakeProbe(ModifierTreeTests::FObservationLog& InLog, int32 InTag)
+{
+	FUAFModifierTreeTestLeafDesc Leaf;
+	Leaf.Tag = InTag;
+	Leaf.Log = &InLog;
+	return TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFModifierTreeTestLeafDesc>(Leaf);
+}
+
+// Gives InBindings a sub tree input entry named InName whose constant is InValue.
+FBindableStruct& AddPoseBinding(FUAFAssetParameterBindings& InBindings, FName InName, const FUAFSubTreeInput& InValue)
+{
+	FBindableStruct& Bindable = AddBinding<FBindableStruct>(InBindings, InName);
+	Bindable.SetStructClass(FUAFSubTreeInput::StaticStruct());
+	Bindable.SetConstantValue(FInstancedStruct::Make(InValue));
+	return Bindable;
+}
+
+FUAFSubTreeInput GetSubTreeVar(const FUAFAssetInstance& InInstance, const UObject* InAsset, FName InName)
+{
+	FUAFSubTreeInput Value;
+	InInstance.GetVariable(FAnimNextVariableReference::FromName(InName, InAsset), Value);
+	return Value;
+}
+
+// An Anim Tree with a sub tree input named Input, whose root is a Sub Tree Input node bound to Input.
+UUAFAnimTree* CreateInputPoseTree()
+{
+	UUAFAnimTree* Tree = FFixture::CreateAsset<UUAFAnimTree>({ { TEXT("Input"), EPropertyBagPropertyType::Struct, EUAFVariableScope::Parameter, FUAFSubTreeInput::StaticStruct() } });
+
+	FUAFPropertyBinding Binding;
+	Binding.SourceType = EUAFBindingSourceType::Variable;
+	Binding.SourceVariable = FAnimNextVariableReference::FromName(TEXT("Input"), Tree);
+
+	FUAFSubTreeInputNodeDesc InputPose;
+	InputPose.Input.SetBinding(MoveTemp(Binding));
+	Tree->NodeDesc = FUAFAnimNodeDescEx::Make(TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFSubTreeInputNodeDesc>(InputPose), {});
+	return Tree;
+}
+
+// Builds and updates an Anim Tree node desc under a host variables owner of its own.
+// Anim nodes must be destroyed inside a live update context, so the destructor makes one.
+struct FInputPoseTestGraph
+{
+	ModifierTreeTests::FObservationLog Log;
+	FUAFAssetInstance Host;
+	FUAFAnimNodeReferenceCollector GCReferences;
+	FUAFAnimNodePtr Root;
+
+	~FInputPoseTestGraph()
+	{
+		FUAFAnimGraphUpdateContext Context(nullptr, &Host, GCReferences, 0.0f);
+		Root = nullptr;
+	}
+
+	void BuildAndUpdate(const FUAFAnimTreeNodeDesc& InTreeDesc)
+	{
+		{
+			FUAFAnimGraphUpdateContext Context(nullptr, &Host, GCReferences, 0.0f);
+			Root = InTreeDesc.CreateInstance(Context);
+		}
+
+		FUAFAnimGraphUpdateContext Context(nullptr, &Host, GCReferences, 0.0f);
+		UpdateGraph(Context, *Root);
+	}
+
+	// The variables owner the probe with InTag was built with, or null if it was not built.
+	FUAFAssetInstance* GetBuildOwner(int32 InTag) const
+	{
+		return Log.ConstructionVariablesOwners.FindRef(InTag);
+	}
+
+	// The variables owner the probe with InTag was last updated with, or null if it was not updated.
+	FUAFAssetInstance* GetUpdateOwner(int32 InTag) const
+	{
+		const ModifierTreeTests::FNodeObservation* Update = Log.FindUpdate(InTag);
+		return Update != nullptr ? Update->VariablesOwner : nullptr;
+	}
+};
+
+} // namespace
+
+TEST_CASE("AssetParameterBindings::SubTreeInputIsAppliedOnceAndMarkedAsFromTheHost", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	ModifierTreeTests::FObservationLog Log;
+	UUAFSharedVariables* Asset = FFixture::CreateAsset({ { TEXT("Input"), EPropertyBagPropertyType::Struct, EUAFVariableScope::Parameter, FUAFSubTreeInput::StaticStruct() } });
+	UUAFSharedVariables* HostAsset = FFixture::CreateAsset({ { TEXT("HostPose"), EPropertyBagPropertyType::Struct, EUAFVariableScope::Internal, FUAFSubTreeInput::StaticStruct() } });
+	FFixture::GetVariableDefaults(*HostAsset).SetValueStruct(TEXT("HostPose"), FConstStructView::Make(MakeSubTree(MakeProbe(Log, 1))));
+
+	FUAFAssetInstance Host(HostAsset, nullptr);
+	FUAFAssetInstance Target(Asset, &Host);
+
+	FUAFAssetParameterBindings Bindings;
+	{
+		FUAFPropertyBinding Binding;
+		Binding.SourceType = EUAFBindingSourceType::Variable;
+		Binding.SourceVariable = FAnimNextVariableReference::FromName(TEXT("HostPose"), HostAsset);
+		AddPoseBinding(Bindings, TEXT("Input"), FUAFSubTreeInput()).SetBinding(MoveTemp(Binding));
+	}
+
+	CHECK_FALSE(GetSubTreeVar(Target, Asset, TEXT("Input")).IsSuppliedByHost());
+
+	FAssetParameterBindingsInstance Apply;
+	Apply.Initialize(Bindings, Target, &Host);
+	const FUAFSubTreeInput Applied = GetSubTreeVar(Target, Asset, TEXT("Input"));
+	CHECK(Applied.SubTree.IsValid());
+	CHECK(Applied.IsSuppliedByHost());
+
+	// An Input Pose reads its pose once, so an update does not copy the pose again.
+	CHECK(Host.SetVariable(FAnimNextVariableReference::FromName(TEXT("HostPose"), HostAsset), FUAFSubTreeInput()) == EPropertyBagResult::Success);
+	Apply.Update(Target, &Host);
+	CHECK(GetSubTreeVar(Target, Asset, TEXT("Input")).SubTree.IsValid());
+}
+
+TEST_CASE("AssetParameterBindings::EmptySubTreeInputKeepsTheDefault", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	ModifierTreeTests::FObservationLog Log;
+	UUAFSharedVariables* Asset = FFixture::CreateAsset({ { TEXT("Input"), EPropertyBagPropertyType::Struct, EUAFVariableScope::Parameter, FUAFSubTreeInput::StaticStruct() } });
+	FFixture::GetVariableDefaults(*Asset).SetValueStruct(TEXT("Input"), FConstStructView::Make(MakeSubTree(MakeProbe(Log, 1))));
+
+	FUAFAssetParameterBindings Bindings;
+	AddPoseBinding(Bindings, TEXT("Input"), FUAFSubTreeInput());
+
+	FUAFAssetInstance Instance(Asset, nullptr);
+	FAssetParameterBindingsInstance Apply;
+	Apply.Initialize(Bindings, Instance, nullptr);
+
+	const FUAFSubTreeInput Value = GetSubTreeVar(Instance, Asset, TEXT("Input"));
+	CHECK(Value.SubTree.IsValid());
+	CHECK_FALSE(Value.IsSuppliedByHost());
+}
+
+TEST_CASE("FUAFSubTreeInputNode.HostSuppliedPoseUsesTheHostVariables", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	FInputPoseTestGraph Graph;
+	UUAFAnimTree* Tree = CreateInputPoseTree();
+
+	FUAFAnimTreeNodeDesc TreeDesc;
+	TreeDesc.AnimTree = Tree;
+	AddPoseBinding(TreeDesc.Parameters, TEXT("Input"), MakeSubTree(MakeProbe(Graph.Log, 1)));
+	Graph.BuildAndUpdate(TreeDesc);
+
+	// The host authored the pose, so the pose reads the host's variables.
+	CHECK(Graph.GetBuildOwner(1) == &Graph.Host);
+	CHECK(Graph.GetUpdateOwner(1) == &Graph.Host);
+}
+
+TEST_CASE("FUAFSubTreeInputNode.DefaultPoseUsesTheTreeVariables", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	FInputPoseTestGraph Graph;
+	UUAFAnimTree* Tree = CreateInputPoseTree();
+	FFixture::GetVariableDefaults(*Tree).SetValueStruct(TEXT("Input"), FConstStructView::Make(MakeSubTree(MakeProbe(Graph.Log, 1))));
+
+	// No entry for Input, as when an Asset Player plays the tree.
+	FUAFAnimTreeNodeDesc TreeDesc;
+	TreeDesc.AnimTree = Tree;
+	Graph.BuildAndUpdate(TreeDesc);
+
+	// The tree authored its own default, so the default reads the tree's variables.
+	const FUAFAssetInstance* BuildOwner = Graph.GetBuildOwner(1);
+	REQUIRE(BuildOwner != nullptr);
+	CHECK(BuildOwner != &Graph.Host);
+	CHECK(BuildOwner->GetAssetObject() == Tree);
+	CHECK(Graph.GetUpdateOwner(1) == BuildOwner);
+}
+
+TEST_CASE("FUAFSubTreeInputNode.UnlinkedPoseInputPlaysTheDefault", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	FInputPoseTestGraph Graph;
+	UUAFAnimTree* Tree = CreateInputPoseTree();
+	FFixture::GetVariableDefaults(*Tree).SetValueStruct(TEXT("Input"), FConstStructView::Make(MakeSubTree(MakeProbe(Graph.Log, 1))));
+
+	// An unlinked pose input compiles to an entry that holds an empty sub tree.
+	FUAFAnimTreeNodeDesc TreeDesc;
+	TreeDesc.AnimTree = Tree;
+	AddPoseBinding(TreeDesc.Parameters, TEXT("Input"), FUAFSubTreeInput());
+	Graph.BuildAndUpdate(TreeDesc);
+
+	CHECK(Graph.Log.CountConstructed(1) == 1);
+	const FUAFAssetInstance* BuildOwner = Graph.GetBuildOwner(1);
+	CHECK((BuildOwner != nullptr && BuildOwner->GetAssetObject() == Tree));
 }
 
 } // namespace UE::UAF::Tests

@@ -65,11 +65,40 @@ public:
 	/** Get the input pin for the named child node entry */
 	UE_API UEdGraphPin* GetInputPin(FName EntryName) const;
 
-	/** Input pins in child node entry order, which is the order they appear on the node. */
+	/** Gets the input pins in node order: child node entries in property order, then sub tree inputs in bag order. */
 	UE_API void GetInputPins(TArray<UEdGraphPin*>& OutPins) const;
 
-	/** Clear all child node properties from this Node's AnimNodeDesc, and give it this node's name, see SyncNodeName */
+	/**
+	 * Gets the names of the descriptor's sub tree inputs, in bag order.
+	 * A sub tree input is a Parameter variable of type FUAFSubTreeInput on the asset that an Anim Tree, State Tree or Layer Stack node instances.
+	 * Each sub tree input gets a pose input pin, like a child node entry.
+	 * The node linked to that pin compiles into the parameter's constant.
+	 * Resets OutNames first, and leaves it empty when the descriptor has no parameter bindings.
+	 */
+	UE_API void GetSubTreeInputNames(TArray<FName>& OutNames) const;
+
+	/**
+	 * Returns whether Pin is the input pin of a sub tree input rather than of a child node entry.
+	 * Returns false for an output pin and for a pin of another node.
+	 */
+	UE_API bool IsSubTreeInputPin(const UEdGraphPin& Pin) const;
+
+	/**
+	 * Clears all child node properties and sub tree input constants from this node's AnimNodeDesc.
+	 * Also writes this node's name into the desc (see SyncNodeName).
+	 */
 	UE_API void SanitizeChildNodeEntries();
+
+	/**
+	 * Reconstructs the node when its input pins are out of date.
+	 * The input pins are out of date when they no longer match the descriptor's child node entries and sub tree inputs.
+	 * This happens, e.g., when the referenced asset gains or loses a sub tree input.
+	 * Calls Modify before it reconstructs, and then notifies the graph so that open panels rebuild.
+	 * Pins match by name only, so a link on a pin that no longer exists is dropped rather than moved to another pin.
+	 * @param	OutDroppedLinks		Receives the names of the linked input pins that the reconstruct removed. May be null.
+	 * @return true if the node was reconstructed.
+	 */
+	UE_API bool SyncInputPins(TArray<FName>* OutDroppedLinks = nullptr);
 
 	/** Writes this node's name into its descriptor's NodeName, as it is whenever the node is made, renamed or edited. */
 	void SyncNodeName();
@@ -100,9 +129,10 @@ public:
 	 * Refreshes the parameter bindings as RefreshParameterBindings does, but keeps them when the descriptor's asset is null.
 	 * A compile can't tell a cleared asset from one that failed to load.
 	 * @param	OutDroppedBindings	Receives the names of the parameters that lost their binding. May be null.
+	 * @param	OutDroppedPoseLinks	Receives the names of the sub tree inputs whose pin link was dropped, because the parameter no longer exists. May be null.
 	 * @return true if the bindings changed.
 	 */
-	bool RefreshParameterBindingsForCompile(TArray<FName>* OutDroppedBindings = nullptr);
+	bool RefreshParameterBindingsForCompile(TArray<FName>* OutDroppedBindings = nullptr, TArray<FName>* OutDroppedPoseLinks = nullptr);
 
 	/** The graph this node belongs to. */
 	UE_API UUAFAnimTreeEdGraph* GetAnimTreeGraph() const;
@@ -155,11 +185,20 @@ private:
 	/** Mirrors CompilerMessages onto the single message UEdGraphNode understands. */
 	void RefreshInheritedCompilerMessage();
 
+	// Gets the names of every input pin the node should have: child node entries, then sub tree inputs.
+	void GetInputPinNames(TArray<FName>& OutNames) const;
+
 	// Runs InRefresh on a copy of NodeData, and calls Modify before it replaces NodeData with a changed copy.
-	bool RefreshParameterBindingsWith(bool (*InRefresh)(UE::UAF::FUAFAnimNodeDesc&, TArray<FName>*), TArray<FName>* OutDroppedBindings);
+	bool RefreshParameterBindingsWith(bool (*InRefresh)(UE::UAF::FUAFAnimNodeDesc&, TArray<FName>*), TArray<FName>* OutDroppedBindings,
+		TArray<FName>* OutDroppedPoseLinks = nullptr);
 
 	UPROPERTY()
 	TArray<FUAFAnimTreeNodeMessage> CompilerMessages;
+
+	// Set while SyncInputPins reconstructs the node.
+	// ReconstructNode then skips carrying a lone unmatched link over to a lone free pin.
+	// That carry-over suits a descriptor type change, but here it would move a removed sub tree input's link onto another sub tree input.
+	bool bMatchInputPinsByName = false;
 };
 
 #undef UE_API
