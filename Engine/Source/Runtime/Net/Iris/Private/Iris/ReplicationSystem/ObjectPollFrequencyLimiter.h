@@ -32,6 +32,9 @@ public:
 	void OnMaxInternalNetRefIndexIncreased(FInternalNetRefIndex NewMaxInternalIndex);
 
 	void SetPollFrequency(FInternalNetRefIndex InternalIndex, float PollFrequency);
+	float GetPollFrequency(FInternalNetRefIndex InternalIndex) const;
+	/** Frames skipped between scheduled polls. */
+	uint8 GetPollFramePeriod(FInternalNetRefIndex InternalIndex) const;
 
 	void SetPollWithObject(FInternalNetRefIndex ObjectToPollWithInternalIndex, FInternalNetRefIndex InternalIndex);
 
@@ -86,6 +89,16 @@ inline void FObjectPollFrequencyLimiter::SetPollFrequency(FInternalNetRefIndex I
 {
 	Frequencies[InternalIndex] = PollFrequency;
 	SetPollFramePeriod(InternalIndex, ConvertFrequencyToFramesBetweenUpdates(PollFrequency));
+}
+
+inline float FObjectPollFrequencyLimiter::GetPollFrequency(FInternalNetRefIndex InternalIndex) const
+{
+	return Frequencies[InternalIndex];
+}
+
+inline uint8 FObjectPollFrequencyLimiter::GetPollFramePeriod(FInternalNetRefIndex InternalIndex) const
+{
+	return FramesBetweenUpdates[InternalIndex];
 }
 
 inline void FObjectPollFrequencyLimiter::SetPollFramePeriod(FInternalNetRefIndex InternalIndex, uint8 PollFramePeriod)

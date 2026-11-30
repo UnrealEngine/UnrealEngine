@@ -26,7 +26,9 @@
 #include "Iris/ReplicationState/ReplicationStateDescriptor.h"
 #include "Iris/ReplicationSystem/LegacyPushModel.h"
 #include "Iris/ReplicationSystem/NetRefHandleManager.h"
+#include "Iris/ReplicationSystem/ObjectPollFrequencyLimiter.h"
 #include "Iris/ReplicationSystem/ObjectReplicationBridgeConfig.h"
+#include "Iris/ReplicationSystem/Polling/ObjectPoller.h"
 #include "Iris/ReplicationSystem/ReplicationProtocol.h"
 
 #include "Net/Core/NetBitArrayPrinter.h"
@@ -1598,6 +1600,192 @@ void UObjectReplicationBridge::PrintPushBasedStatuses() const
 	UE_LOGF(LogIris, Display, "################ Stop Printing Push-Based Statuses ################");
 }
 
+namespace UE::Net::Private::ObjectBridgeDebugging
+{
+
+template<typename ValueType, typename FormatValueFunctionType>
+void PrintClassConfigMap(const TCHAR* Title, const TMap<FName, ValueType>& ClassConfigs, FormatValueFunctionType&& FormatValue)
+{
+	TMap<FName, ValueType> SortedClassConfigs = ClassConfigs;
+	SortedClassConfigs.KeySort(FNameLexicalLess());
+
+	UE_LOGF(LogIris, Display, "%ls:", Title);
+	for (const TPair<FName, ValueType>& Pair : SortedClassConfigs)
+	{
+		const FString ClassPathName = Pair.Key.ToString();
+		// Not loaded can also mean a misspelled path; FindObject never loads the class.
+		const TCHAR* LoadStatus = FindObject<UClass>(nullptr, *ClassPathName) ? TEXT("") : TEXT(" [not loaded]");
+		UE_LOGF(LogIris, Display, "\t%ls%ls -> %ls", *ClassPathName, LoadStatus, *FormatValue(Pair.Value));
+	}
+}
+
+template<typename ValueType>
+const ValueType* FindNearestClassConfig(const TMap<FName, ValueType>& ClassConfigs, const UClass* Class, FName& OutConfiguredClassName)
+{
+	for (const UClass* ClassToFind = Class; ClassToFind != nullptr; ClassToFind = ClassToFind->GetSuperClass())
+	{
+		const FName ClassPathName(ClassToFind->GetPathName());
+		if (const ValueType* Value = ClassConfigs.Find(ClassPathName))
+		{
+			OutConfiguredClassName = ClassPathName;
+			return Value;
+		}
+	}
+
+	return nullptr;
+}
+
+FString PrintConfiguredClass(FName ConfiguredClassName)
+{
+	return ConfiguredClassName.IsNone() ? FString() : FString::Printf(TEXT(" (from %s)"), *ConfiguredClassName.ToString());
+}
+
+FString PrintAsyncLoadingPriorities(const FClassAsyncLoadingPriorities& Priorities)
+{
+	return FString::Printf(TEXT("%s OwnerUsesVeryHigh=%s"), LexToString(Priorities.IrisAsyncLoadingPriority), Priorities.bOwnerUsesVeryHighAsyncLoadingPriority ? TEXT("true") : TEXT("false"));
+}
+
+FString PrintPollFrequency(float PollFrequency)
+{
+	return PollFrequency > 0.0f ? FString::Printf(TEXT("%.2f"), PollFrequency) : FString(TEXT("0 (every frame)"));
+}
+
+bool IsConsoleVariableEnabled(const TCHAR* Name)
+{
+	const IConsoleVariable* ConsoleVariable = IConsoleManager::Get().FindConsoleVariable(Name);
+	return ConsoleVariable && ConsoleVariable->GetBool();
+}
+
+} // end namespace UE::Net::Private::ObjectBridgeDebugging
+
+//-----------------------------------------------
+FAutoConsoleCommand ObjectBridgePrintClassConfig(
+	TEXT("Net.Iris.PrintClassConfig"),
+	TEXT("Prints the per-class poll, delta compression, critical, async loading and type stats configs in use. OptionalParams: RepSystemId=X"),
+	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+{
+	using namespace UE::Net::Private::ObjectBridgeDebugging;
+
+	UReplicationSystem* RepSystem = FindReplicationSystemFromArg(Args);
+	if (!RepSystem)
+	{
+		UE_LOGF(LogIris, Error, "Could not find ReplicationSystem.");
+		return;
+	}
+
+	UObjectReplicationBridge* ObjectBridge = RepSystem->GetReplicationBridge();
+	if (!ObjectBridge)
+	{
+		UE_LOGF(LogIris, Error, "Could not find ObjectReplicationBridge.");
+		return;
+	}
+
+	ObjectBridge->PrintClassConfig();
+}));
+
+void UObjectReplicationBridge::PrintClassConfig() const
+{
+	using namespace UE::Net::Private;
+	using namespace UE::Net::Private::ObjectBridgeDebugging;
+
+	const auto FormatPollInfo = [](const FPollInfo& PollInfo) { return FString::Printf(TEXT("PollFrequency=%s"), *PrintPollFrequency(PollInfo.PollFrequency)); };
+	const auto FormatHierarchyPollInfo = [](const FPollInfo& PollInfo) { return FString::Printf(TEXT("PollFrequency=%s ResolvedClass=%s"), *PrintPollFrequency(PollInfo.PollFrequency), *GetPathNameSafe(PollInfo.Class.Get())); };
+	const auto FormatBool = [](bool bValue) { return FString(bValue ? TEXT("true") : TEXT("false")); };
+
+	UE_LOGF(LogIris, Display, "################ Start Printing Class Config ################");
+	UE_LOGF(LogIris, Display, "bAllClassesCritical=%ls net.Iris.UseFrequencyBasedPolling=%ls net.Iris.EnableForceNetUpdate=%ls net.Iris.AllowPollPeriodOverrides=%ls net.Iris.EnableDeltaCompression=%ls",
+		UObjectReplicationBridgeConfig::GetConfig()->AreAllClassesCritical() ? TEXT("true") : TEXT("false"),
+		IsConsoleVariableEnabled(TEXT("net.Iris.UseFrequencyBasedPolling")) ? TEXT("true") : TEXT("false"),
+		IsConsoleVariableEnabled(TEXT("net.Iris.EnableForceNetUpdate")) ? TEXT("true") : TEXT("false"),
+		IsConsoleVariableEnabled(TEXT("net.Iris.AllowPollPeriodOverrides")) ? TEXT("true") : TEXT("false"),
+		IsDeltaCompressionEnabled() ? TEXT("true") : TEXT("false"));
+	UE_LOGF(LogIris, Display, "Classes ignoring protocol mismatch, from net.Iris.Protocols.IgnoreMismatchForClasses when this ReplicationSystem started: %ls", *FString::Join(ClassNamesToIgnoreProtocolMismatch, TEXT(", ")));
+	PrintClassConfigMap(TEXT("PollConfigs (bIncludeSubclasses)"), ClassHierarchyPollPeriodOverrides, FormatHierarchyPollInfo);
+	PrintClassConfigMap(TEXT("PollConfigs (exact and cached)"), ClassesWithPollPeriodOverride, FormatPollInfo);
+	PrintClassConfigMap(TEXT("DeltaCompressionConfigs"), ClassesWithDeltaCompression, FormatBool);
+	PrintClassConfigMap(TEXT("CriticalClassConfigs"), ClassesFlaggedCritical, FormatBool);
+	PrintClassConfigMap(TEXT("AsyncLoadingClassConfigs"), ClassesIrisAsyncLoadingPriority, &PrintAsyncLoadingPriorities);
+	PrintClassConfigMap(TEXT("TypeStatsConfigs"), ClassesWithTypeStats, [](FName TypeStatsName) { return TypeStatsName.ToString(); });
+	UE_LOGF(LogIris, Display, "################ Stop Printing Class Config ################");
+}
+
+FString UObjectReplicationBridge::PrintClassConfigOfObject(UE::Net::FInternalNetRefIndex ObjectIndex) const
+{
+	using namespace UE::Net;
+	using namespace UE::Net::Private;
+	using namespace UE::Net::Private::ObjectBridgeDebugging;
+
+	const UObject* Instance = NetRefHandleManager->GetReplicatedObjectInstance(ObjectIndex);
+	if (!Instance)
+	{
+		return FString();
+	}
+	const UClass* Class = Instance->GetClass();
+
+	const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(ObjectIndex);
+	const FInternalNetRefIndex RootIndex = ObjectData.IsSubObject() ? ObjectData.SubObjectRootIndex : ObjectIndex;
+	const UObject* RootInstance = NetRefHandleManager->GetReplicatedObjectInstance(RootIndex);
+	const UClass* RootClass = RootInstance ? RootInstance->GetClass() : nullptr;
+
+	FName DeltaCompressionClassName;
+	const bool* bDeltaCompression = FindNearestClassConfig(ClassesWithDeltaCompression, Class, DeltaCompressionClassName);
+
+	FName CriticalClassName;
+	const bool* bCritical = FindNearestClassConfig(ClassesFlaggedCritical, Class, CriticalClassName);
+	const bool bAllClassesCritical = UObjectReplicationBridgeConfig::GetConfig()->AreAllClassesCritical();
+	const bool bIsCritical = bAllClassesCritical || (bCritical && *bCritical);
+	const FString CriticalSource = bAllClassesCritical ? FString(TEXT(" (from bAllClassesCritical)")) : PrintConfiguredClass(CriticalClassName);
+
+	FName AsyncLoadingClassName;
+	FindNearestClassConfig(ClassesIrisAsyncLoadingPriority, RootClass, AsyncLoadingClassName);
+
+	FName TypeStatsClassName;
+	const FName* TypeStatsName = FindNearestClassConfig(ClassesWithTypeStats, Class, TypeStatsClassName);
+
+	const FString ClassPolicy = FString::Printf(TEXT("ConfiguredDeltaCompression=%s%s Critical=%s%s ConfiguredAsyncLoadingClass=%s ConfiguredTypeStats=%s%s"),
+		(bDeltaCompression && *bDeltaCompression) ? TEXT("true") : TEXT("false"), *PrintConfiguredClass(DeltaCompressionClassName),
+		bIsCritical ? TEXT("true") : TEXT("false"), *CriticalSource,
+		AsyncLoadingClassName.IsNone() ? TEXT("None") : *AsyncLoadingClassName.ToString(),
+		TypeStatsName ? *TypeStatsName->ToString() : TEXT("None"), *PrintConfiguredClass(TypeStatsClassName));
+
+	// Poll schedule, delta permission and async priorities are sender state, which a receiving peer never fills in.
+	if (!NetRefHandleManager->IsLocal(ObjectIndex))
+	{
+		return FString::Printf(TEXT("%s SenderState=unavailable (remote object)"), *ClassPolicy);
+	}
+
+	FString PollSource;
+	if (ObjectData.IsSubObject())
+	{
+		PollSource = FString::Printf(TEXT(" (polled with root %s)"), *GetNameSafe(RootInstance));
+	}
+	else
+	{
+		float ClassPollFrequency = 0.0f;
+		if (GetClassPollFrequency(Class, ClassPollFrequency))
+		{
+			PollSource = FString::Printf(TEXT(" ClassPollOverride=%s"), *PrintPollFrequency(ClassPollFrequency));
+		}
+	}
+	if (!IsConsoleVariableEnabled(TEXT("net.Iris.UseFrequencyBasedPolling")))
+	{
+		PollSource += TEXT(" [inactive: net.Iris.UseFrequencyBasedPolling=0]");
+	}
+	if (FObjectPoller::ShouldFilterOutNonDirtyPushBasedObjects() && NetRefHandleManager->GetObjectsPolledOnlyWhenDirty().GetBit(ObjectIndex))
+	{
+		PollSource += TEXT(" [polled only when dirty or affected by GC]");
+	}
+
+	const FDeltaCompressionBaselineManager& DeltaManager = GetReplicationSystem()->GetReplicationSystemInternal()->GetDeltaCompressionBaselineManager();
+	const bool bDeltaCompressionAllowed = DeltaManager.GetDeltaCompressionStatus(ObjectIndex) == ENetObjectDeltaCompressionStatus::Allow;
+
+	return FString::Printf(TEXT("PollSchedule=%s every %u frames%s DeltaCompressionAllowed=%s AsyncLoadingPriority=%s Owner=%s %s"),
+		*PrintPollFrequency(PollFrequencyLimiter->GetPollFrequency(ObjectIndex)), uint32(PollFrequencyLimiter->GetPollFramePeriod(ObjectIndex)) + 1U, *PollSource,
+		bDeltaCompressionAllowed ? TEXT("true") : TEXT("false"),
+		LexToString(NetRefHandleManager->GetIrisAsyncLoadingPriority(ObjectIndex, false)), LexToString(NetRefHandleManager->GetIrisAsyncLoadingPriority(ObjectIndex, true)),
+		*ClassPolicy);
+}
+
 //-----------------------------------------------
 FAutoConsoleCommand ObjectBridgePrintNetInfoOfObject(
 	TEXT("Net.Iris.PrintNetInfoOfObject"),
@@ -1705,6 +1893,15 @@ void UObjectReplicationBridge::PrintDebugInfoForNetRefHandle(const FNetRefHandle
 		UE_LOGF(LogIris, Display, "\tNetObjectState: %ls", *StringBuilder);
 	}
 #endif
+
+	if (!EnumHasAnyFlags(PrintTraits, EPrintDebugInfoTraits::NoProtocolState))
+	{
+		const FString ClassConfig = PrintClassConfigOfObject(ObjectIndex);
+		if (!ClassConfig.IsEmpty())
+		{
+			UE_LOGF(LogIris, Display, "\tClassConfig: %ls", *ClassConfig);
+		}
+	}
 
 	UE_LOGF(LogIris, Display, "");
 	UE_LOGF(LogIris, Display, "For Connection: %ls", *PrintConnectionInfo(ConnectionId))
