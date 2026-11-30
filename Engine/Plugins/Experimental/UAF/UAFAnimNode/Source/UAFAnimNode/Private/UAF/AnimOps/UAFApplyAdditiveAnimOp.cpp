@@ -3,6 +3,7 @@
 
 #include "UAF/AnimOps/UAFApplyAdditiveAnimOp.h"
 
+#include "Animation/Skeleton.h"
 #include "Animation/SkeletonRemappingRegistry.h"
 #include "Logging/StructuredLog.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
@@ -186,7 +187,44 @@ namespace UE::UAF
 
 	void FUAFApplyAdditiveAnimOp::SetBlendMask(const TObjectPtr<UUAFBlendMask> InBlendMask)
 	{
+		const bool bMaskChanged = OptionalBlendMask != InBlendMask;
+		const bool bHadStaleMaskBoneWeights = bHasStaleMaskBoneWeights;
 		OptionalBlendMask = InBlendMask;
+		bHasStaleMaskBoneWeights = false;
+
+		// Only a skeleton blend mask has bone weights to check.
+		const UUAFSkeletonBlendMask* BlendMask = Cast<UUAFSkeletonBlendMask>(OptionalBlendMask);
+		if (BlendMask == nullptr)
+		{
+			return;
+		}
+
+		// The bone weights follow the bone indices of the mask skeleton.
+		// Virtual bones follow the raw bones, so adding a raw bone shifts every virtual bone index and the old weights then belong to other bones.
+		// BuildPerValueWeights ignores weights whose count differs from the bone count of the mask skeleton.
+		// A count check cannot catch bones that were reordered or renamed with the same count, but the editor caches the weights again when the skeleton hierarchy changes and when the mask saves.
+		// The nodes call SetBlendMask on every update, so weights the editor caches again apply from the next update.
+		const USkeleton* SourceSkeleton = BlendMask->GetSkeleton();
+		const int32 NumMaskSkeletonBones = SourceSkeleton ? SourceSkeleton->GetReferenceSkeleton().GetNum() : 0;
+		const int32 NumBoneWeights = BlendMask->GetSkeletonBoneWeights().Num();
+		bHasStaleMaskBoneWeights = SourceSkeleton == nullptr || NumBoneWeights != NumMaskSkeletonBones;
+
+		// The nodes call SetBlendMask on every update, so the op warns only when the mask changes or its weights become stale.
+		if (bHasStaleMaskBoneWeights && (bMaskChanged || !bHadStaleMaskBoneWeights))
+		{
+			if (SourceSkeleton == nullptr)
+			{
+				UE_LOGFMT(LogAnimation, Warning,
+					"FUAFApplyAdditiveAnimOp::SetBlendMask: The blend mask {BlendMask} has no skeleton. No bone receives the additive.",
+					GetPathNameSafe(BlendMask));
+			}
+			else
+			{
+				UE_LOGFMT(LogAnimation, Warning,
+					"FUAFApplyAdditiveAnimOp::SetBlendMask: The blend mask {BlendMask} has {NumWeights} bone weights, but its skeleton {Skeleton} has {NumBones} bones. No bone receives the additive. Resave or recook the blend mask.",
+					GetPathNameSafe(BlendMask), NumBoneWeights, GetPathNameSafe(SourceSkeleton), NumMaskSkeletonBones);
+			}
+		}
 	}
 
 	void FUAFApplyAdditiveAnimOp::BuildPerValueWeights(const FUAFAnimOpValueEvaluator& Evaluator, const FPoseValueBundle& BaseInput, FWeightValueBundle& OutPerValueWeights)
@@ -215,11 +253,17 @@ namespace UE::UAF
 					const FTypedSetSchema& BoneSet =BoneMap->GetTypedSet();
 					const int32 NumBonesInSet = BoneMap->Num();
 
-					check(BlendMask->GetSkeletonBoneWeights().Num() >= NumBonesInSet);
-				
+					// Stale bone weights can belong to other bones, so no bone receives the additive.
+					if (bHasStaleMaskBoneWeights)
+					{
+						SetWeights->FillWithValue(FFloatAnimationAttribute{ 0.0f });
+						continue;
+					}
+
 					const USkeleton* TargetSkeleton = Evaluator.GetActiveEvaluationContext().GetSkeleton();
 					const FSkeletonRemapping& SkeletonRemapping = UE::Anim::FSkeletonRemappingRegistry::Get().GetRemapping(SourceSkeleton, TargetSkeleton);
-				
+
+					// The skeleton remapping finds each bone of the set in the mask skeleton, and bones missing from the mask skeleton receive no additive.
 					for (FAttributeSetIndex SetIndex(0); SetIndex < NumBonesInSet; ++SetIndex)
 					{
 						const FAttributeBindingIndex BindingIndex = BoneSet.GetBindingIndex(SetIndex);
@@ -230,8 +274,8 @@ namespace UE::UAF
 							const FSkeletonPoseBoneIndex SourceSkeletonBoneIndex(SkeletonRemapping.GetSourceSkeletonBoneIndex(TargetSkeletonBoneIndex.GetInt()));
 							WeightIndex = SourceSkeletonBoneIndex.IsValid() ? SourceSkeletonBoneIndex.GetInt() : INDEX_NONE;
 						}
-					
-						SetWeights->SetValue(SetIndex, FFloatAnimationAttribute{ WeightIndex != INDEX_NONE ? (BoneMaskWeights[WeightIndex] * AdditiveWeight) : 0.0f });
+
+						SetWeights->SetValue(SetIndex, FFloatAnimationAttribute{ BoneMaskWeights.IsValidIndex(WeightIndex) ? (BoneMaskWeights[WeightIndex] * AdditiveWeight) : 0.0f });
 					}
 				}
 				// Curve and attribute weights
