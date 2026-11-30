@@ -3,18 +3,29 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "EngineDefines.h"
 #include "Modules/ModuleManager.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogMegaMesh, Log, All);
 
 namespace UE::MeshPartition
 {
+class FMeshPartitionUVProbe;
+
 class FMeshPartitionModule : public IModuleInterface
 {
 public:
+	FMeshPartitionModule();
+	virtual ~FMeshPartitionModule() override;
+
 	/** IModuleInterface implementation */
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
+
+#if UE_ENABLE_DEBUG_DRAWING
+private:
+	TUniquePtr<FMeshPartitionUVProbe> UVProbe;
+#endif
 };
 
 struct FCustomVersion
