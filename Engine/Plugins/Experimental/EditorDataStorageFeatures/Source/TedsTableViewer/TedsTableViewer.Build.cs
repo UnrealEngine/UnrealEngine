@@ -9,6 +9,9 @@ public class TedsTableViewer : ModuleRules
 		// Enable truncation warnings in this module
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
 
+		// Table viewer column and hierarchy observers can fire inside AutoRTFM transactions when actor rows are added or removed.
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
 		if (Target.bBuildEditor)
 		{
 			PublicIncludePaths.AddRange(new string[] {});

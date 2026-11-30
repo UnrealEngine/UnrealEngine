@@ -11,6 +11,9 @@ public class TedsEditorCompatibility : ModuleRules
 
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
+		// Removing an actor row during UWorld::OnActorDestroyed can invoke observers inside an AutoRTFM transaction.
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
 		if (Target.bBuildEditor)
 		{
 			PublicIncludePaths.AddRange(new string[] { });

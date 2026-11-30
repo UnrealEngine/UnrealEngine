@@ -13,6 +13,9 @@ public class TedsQueryStack : ModuleRules
 		
 		bForceIncludeTestsFolder = true;
 
+		// Row monitor observers can fire inside AutoRTFM transactions when actor rows are added or removed.
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
 		if (Target.bBuildEditor)
 		{
 			PublicIncludePaths.AddRange(new string[] {});
