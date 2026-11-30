@@ -2,6 +2,8 @@
 
 #include "MovementBases/FollowPathMode.h"
 #include "MoveLibrary/MovementUtils.h"
+#include "MoverComponent.h"
+#include "DrawDebugHelpers.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(FollowPathMode)
 
@@ -39,13 +41,14 @@ void UFollowPathMode::SimulationTick_Implementation(const FSimulationTickParams&
 	{
 		// Indicates we haven't started pathing yet. Finalize control points and capture origins
 		OutputPathState.BaseLocation = UpdatedComponent->GetComponentLocation();
+		OutputPathState.BaseRotation = UpdatedComponent->GetComponentQuat();
 		OutputPathState.CurrentPathPos = 0.f;
 		OutputPathState.CurrentDirectionMod = 1.f;
+		OutputPathState.SpinAngles = FVector::ZeroVector;
 
 		if (ControlPoints.Num() > 0)
 		{
-			FInterpControlPoint& StartPoint = ControlPoints[0];
-			StartingLocation = StartPoint.bPositionIsRelative ? OutputPathState.BaseLocation + StartPoint.PositionControlPoint : StartPoint.PositionControlPoint;
+			StartingLocation = ResolveControlPointPosition(ControlPoints[0], OutputPathState.BaseLocation, OutputPathState.BaseRotation);
 		}
 		else
 		{
@@ -56,6 +59,11 @@ void UFollowPathMode::SimulationTick_Implementation(const FSimulationTickParams&
 		FHitResult IgnoredHit(1.f);
 		UpdatedComponent->MoveComponent(StartingLocation - OutputPathState.BaseLocation, UpdatedComponent->GetComponentRotation(), false, &IgnoredHit);
 	}
+
+	// Advance the spin. Angles are wrapped so they never grow unbounded.
+	OutputPathState.SpinAngles.X = FMath::Fmod(OutputPathState.SpinAngles.X + SpinX.DegreesPerSecond * DeltaSeconds, 360.f);
+	OutputPathState.SpinAngles.Y = FMath::Fmod(OutputPathState.SpinAngles.Y + SpinY.DegreesPerSecond * DeltaSeconds, 360.f);
+	OutputPathState.SpinAngles.Z = FMath::Fmod(OutputPathState.SpinAngles.Z + SpinZ.DegreesPerSecond * DeltaSeconds, 360.f);
 
 	float RemainingSecs = DeltaSeconds;
 
@@ -79,14 +87,35 @@ void UFollowPathMode::SimulationTick_Implementation(const FSimulationTickParams&
 			RemainingSecs += (DurationPctRemainder * Duration);
 		}
 
-		// Compute a move delta to get to that position
-		FVector MoveDelta = ComputeMoveDelta(StartingLocation, OutputPathState.BaseLocation, OutputPathState.CurrentPathPos);
+		// Where the actor origin sits on the path, and how the path orients the actor (both before spin)
+		const FVector PathLocation = ComputePathLocation(OutputPathState.BaseLocation, OutputPathState.BaseRotation, OutputPathState.CurrentPathPos);
+		const FQuat PathOrientation = ComputeMoveOrientation(OutputPathState.CurrentPathPos, OutputPathState.BaseLocation, OutputPathState.BaseRotation);
 
-		FRotator DesiredOrientation = ComputeMoveOrientation(OutputPathState.CurrentPathPos, OutputPathState.BaseLocation, UpdatedComponent->GetComponentRotation());
+		// Apply the spin: world spins go on top of the path orientation, local spins go underneath it
+		FQuat WorldSpin, LocalSpin;
+		ComputeSpinQuats(OutputPathState.SpinAngles, WorldSpin, LocalSpin);
+		const FQuat DesiredOrientation = (WorldSpin * PathOrientation * LocalSpin).GetNormalized();
+
+		// The pivot rides along the path rigidly with the unspun actor. Rotating around it means the origin
+		// is placed so that the pivot point stays put. With no spin (or a zero pivot) this is just PathLocation.
+		const FVector ScaledSpinPivotOffset = UpdatedComponent->GetComponentScale() * SpinPivotOffset;
+		const FVector DesiredLocation = PathLocation + PathOrientation.RotateVector(ScaledSpinPivotOffset) - DesiredOrientation.RotateVector(ScaledSpinPivotOffset);
+
+#if ENABLE_DRAW_DEBUG
+		if (bDrawDebugPivot && IsInGameThread())
+		{
+			if (const UWorld* World = UpdatedComponent->GetWorld())
+			{
+				const FVector PivotWorld = PathLocation + PathOrientation.RotateVector(ScaledSpinPivotOffset);
+				DrawDebugSphere(World, PivotWorld, 8.f, 12, FColor::Yellow, false, -1.f, SDPG_Foreground, 1.f);
+				DrawDebugLine(World, DesiredLocation, PivotWorld, FColor::Yellow, false, -1.f, SDPG_Foreground, 0.5f);
+			}
+		}
+#endif
 
 		// Move the object
 		FHitResult IgnoredHit(1.f);
-		UpdatedComponent->MoveComponent(MoveDelta, DesiredOrientation, false, &IgnoredHit);
+		UpdatedComponent->MoveComponent(DesiredLocation - UpdatedComponent->GetComponentLocation(), DesiredOrientation, false, &IgnoredHit);
 	}
 
 	// Capture final state
@@ -115,11 +144,13 @@ void UFollowPathMode::Activate(const FMoverEventContext& Context, FName PrevMode
 
 void UFollowPathMode::UpdateControlPoints(bool InForceUpdate)
 {
-	const USceneComponent* UpdatedComponent = nullptr;
+	// The same component the simulation resolves relative control points against, so cached tangents match the simulated path.
+	// Falls back to the actor root when there's no mover component, e.g. when editing the mode's defaults.
+	const UMoverComponent* MoverComponent = GetMoverComponent();
+	const USceneComponent* UpdatedComponent = MoverComponent ? MoverComponent->GetUpdatedComponent() : nullptr;
 	const UObject* OwnerObject = GetOuter();
 
-
-	while (OwnerObject != nullptr)
+	while (UpdatedComponent == nullptr && OwnerObject != nullptr)
 	{
 		if (const AActor* OwnerActor = Cast<const AActor>(OwnerObject))
 		{
@@ -136,29 +167,30 @@ void UFollowPathMode::UpdateControlPoints(bool InForceUpdate)
 	{
 		if (InForceUpdate == true)
 		{
-			FVector BasePosition = UpdatedComponent->GetComponentLocation();
+			const FVector BasePosition = UpdatedComponent->GetComponentLocation();
+			const FQuat BaseRotation = UpdatedComponent->GetComponentQuat();
 
 			TotalDistance = 0.0f;
 			ControlPointPathTangents.SetNumUninitialized(ControlPoints.Num());
 
 			if (ControlPoints.Num() > 0)
 			{
-				FVector CurrentPos = ControlPoints[0].PositionControlPoint;
-				if (ControlPoints[0].bPositionIsRelative == true)
+				// World space positions of every control point. Relative points are rotated by the actor's orientation.
+				TArray<FVector> ResolvedPositions;
+				ResolvedPositions.Reserve(ControlPoints.Num());
+				for (const FInterpControlPoint& Point : ControlPoints)
 				{
-					CurrentPos += BasePosition;
+					ResolvedPositions.Add(ResolveControlPointPosition(Point, BasePosition, BaseRotation));
 				}
+
+				FVector CurrentPos = ResolvedPositions[0];
 
 				// Calculate the distances from point to point
 				for (int32 ControlPoint = 0; ControlPoint < ControlPoints.Num(); ControlPoint++)
 				{
 					if (ControlPoint + 1 < ControlPoints.Num())
 					{
-						FVector NextPosition = ControlPoints[ControlPoint + 1].PositionControlPoint;
-						if (ControlPoints[ControlPoint + 1].bPositionIsRelative == true)
-						{
-							NextPosition += BasePosition;
-						}
+						const FVector NextPosition = ResolvedPositions[ControlPoint + 1];
 						ControlPoints[ControlPoint].DistanceToNext = (NextPosition - CurrentPos).Size();
 
 						TotalDistance += ControlPoints[ControlPoint].DistanceToNext;
@@ -190,16 +222,16 @@ void UFollowPathMode::UpdateControlPoints(bool InForceUpdate)
 					{
 						if (i == 0)	// Special case: first point only has 1 influence
 						{
-							ControlPointPathTangents[i] = (ControlPoints[i+1].PositionControlPoint - ControlPoints[i].PositionControlPoint).GetSafeNormal();
+							ControlPointPathTangents[i] = (ResolvedPositions[i+1] - ResolvedPositions[i]).GetSafeNormal();
 						}
 						else if (i == ControlPoints.Num() - 1)	// Special case: last point only has 1 influence
 						{
-							ControlPointPathTangents[i] = (ControlPoints[i].PositionControlPoint - ControlPoints[i-1].PositionControlPoint).GetSafeNormal();
+							ControlPointPathTangents[i] = (ResolvedPositions[i] - ResolvedPositions[i-1]).GetSafeNormal();
 						}
 						else
 						{
-							ControlPointPathTangents[i] = ( (ControlPoints[i].PositionControlPoint - ControlPoints[i-1].PositionControlPoint).GetSafeNormal()
-														  + (ControlPoints[i+1].PositionControlPoint - ControlPoints[i].PositionControlPoint).GetSafeNormal() );
+							ControlPointPathTangents[i] = ( (ResolvedPositions[i] - ResolvedPositions[i-1]).GetSafeNormal()
+														  + (ResolvedPositions[i+1] - ResolvedPositions[i]).GetSafeNormal() );
 
 							ControlPointPathTangents[i].Normalize();
 						}
@@ -261,10 +293,18 @@ float UFollowPathMode::CalculateNewPathPct(float InPathPct, float InDirectionMod
 
 
 
-FVector UFollowPathMode::ComputeMoveDelta(const FVector CurrentPos, const FVector BaseLocation, const float TargetPathPct) const
+FVector UFollowPathMode::ResolveControlPointPosition(const FInterpControlPoint& Point, const FVector& BaseLocation, const FQuat& BaseRotation) const
 {
-	FVector MoveDelta = FVector::ZeroVector;
-	FVector NewPosition = CurrentPos;
+	// Relative points are offsets in the local space of the actor when pathing began, so they must be rotated
+	// by that orientation before being added to the base location. Absolute points are already in world space.
+	return Point.bPositionIsRelative ? BaseLocation + BaseRotation.RotateVector(Point.PositionControlPoint) : Point.PositionControlPoint;
+}
+
+FVector UFollowPathMode::ComputePathLocation(const FVector& BaseLocation, const FQuat& BaseRotation, const float TargetPathPct) const
+{
+	// Fallback if no segment is found: the first control point, or the base location if there is none
+	FVector NewPosition = (ControlPoints.Num() > 0) ? ResolveControlPointPosition(ControlPoints[0], BaseLocation, BaseRotation) : BaseLocation;
+
 	//Find current control point
 	float PathPct = 0.0f;
 	int32 CurrentControlPoint = INDEX_NONE;
@@ -291,46 +331,65 @@ FVector UFollowPathMode::ComputeMoveDelta(const FVector CurrentPos, const FVecto
 	{
 		float Base = TargetPathPct - ControlPoints[CurrentControlPoint].StartTime;
 		float ThisAlpha = Base / ControlPoints[CurrentControlPoint].Percentage;
-		FVector BeginControlPoint = ControlPoints[CurrentControlPoint].PositionControlPoint + (ControlPoints[CurrentControlPoint].bPositionIsRelative ? BaseLocation : FVector::ZeroVector);
+		FVector BeginControlPoint = ResolveControlPointPosition(ControlPoints[CurrentControlPoint], BaseLocation, BaseRotation);
 
 		int32 NextControlPoint = FMath::Clamp(CurrentControlPoint + 1, 0, ControlPoints.Num() - 1);
-		FVector EndControlPoint = ControlPoints[NextControlPoint].PositionControlPoint;
-		EndControlPoint = ControlPoints[NextControlPoint].PositionControlPoint + (ControlPoints[NextControlPoint].bPositionIsRelative ? BaseLocation : FVector::ZeroVector);
+		FVector EndControlPoint = ResolveControlPointPosition(ControlPoints[NextControlPoint], BaseLocation, BaseRotation);
 
 		NewPosition = FMath::Lerp(BeginControlPoint, EndControlPoint, ThisAlpha);
 	}
 
-	if (CurrentPos != NewPosition)
-	{
-		MoveDelta = NewPosition - CurrentPos;
-	}
-	return MoveDelta;
-
+	return NewPosition;
 }
 
-FRotator UFollowPathMode::ComputeMoveOrientation(const float TargetPathPos, const FVector& BaseLocation, FRotator DefaultOrientation) const
+FQuat UFollowPathMode::ComputeMoveOrientation(const float TargetPathPos, const FVector& BaseLocation, const FQuat& BaseRotation) const
 {
-	FRotator ReturnOrientation;
+	FQuat ReturnOrientation;
 
 	if (RotationType == EFollowPathRotationType::AlignWithPathTangents)
 	{
-		ReturnOrientation = ComputeInterpolatedTangentFromPathPct(TargetPathPos).ToOrientationRotator();
+		ReturnOrientation = ComputeInterpolatedTangentFromPathPct(TargetPathPos).ToOrientationQuat();
 	}
 	else if (RotationType == EFollowPathRotationType::AlignWithPath)
 	{
-		ReturnOrientation = ComputeTangentFromPathPct(TargetPathPos, BaseLocation).ToOrientationRotator();
+		ReturnOrientation = ComputeTangentFromPathPct(TargetPathPos, BaseLocation, BaseRotation).ToOrientationQuat();
 	}
 	else if (RotationType == EFollowPathRotationType::Fixed)
 	{
-		ReturnOrientation = DefaultOrientation;
+		// Keep the orientation the actor had when pathing started. (The component's current rotation can't be
+		// used here since it includes the spin.)
+		ReturnOrientation = BaseRotation;
 	}
 	else
 	{
 		UE_LOGF(LogMover, Warning, "EFollowPathRotationType %i is not supported yet. Using default orietation instead", int(RotationType));
-		ReturnOrientation = DefaultOrientation;
+		ReturnOrientation = BaseRotation;
 	}
 
 	return ReturnOrientation;
+}
+
+void UFollowPathMode::ComputeSpinQuats(const FVector& SpinAnglesDegrees, FQuat& OutWorldSpin, FQuat& OutLocalSpin) const
+{
+	OutWorldSpin = FQuat::Identity;
+	OutLocalSpin = FQuat::Identity;
+
+	const FFollowPathSpinAxis* const Axes[3] = { &SpinX, &SpinY, &SpinZ };
+	const FVector AxisDirections[3] = { FVector::XAxisVector, FVector::YAxisVector, FVector::ZAxisVector };
+
+	for (int32 i = 0; i < 3; ++i)
+	{
+		const FQuat AxisSpin(AxisDirections[i], FMath::DegreesToRadians(SpinAnglesDegrees[i]));
+
+		if (Axes[i]->Space == EFollowPathSpinSpace::World)
+		{
+			OutWorldSpin = AxisSpin * OutWorldSpin;		// each later axis is applied after the previous ones, around the fixed world axes
+		}
+		else
+		{
+			OutLocalSpin = OutLocalSpin * AxisSpin;		// each later axis is applied around the already-rotated local axes
+		}
+	}
 }
 
 FVector UFollowPathMode::ComputeInterpolatedTangentFromPathPct(const float PathPct) const
@@ -386,7 +445,7 @@ FVector UFollowPathMode::ComputeInterpolatedTangentFromPathPct(const float PathP
 	return InterpolatedTangent.GetSafeNormal();
 }
 
-FVector UFollowPathMode::ComputeTangentFromPathPct(const float PathPct, const FVector& BaseLocation) const
+FVector UFollowPathMode::ComputeTangentFromPathPct(const float PathPct, const FVector& BaseLocation, const FQuat& BaseRotation) const
 {
 	if (ControlPoints.Num() > 1)
 	{
@@ -397,8 +456,8 @@ FVector UFollowPathMode::ComputeTangentFromPathPct(const float PathPct, const FV
 			PathPctAtNextPoint += ControlPoints[i].Percentage;
 			if (PathPct < PathPctAtNextPoint)
 			{
-				const FVector FromPos = ControlPoints[i].PositionControlPoint + (ControlPoints[i].bPositionIsRelative ? BaseLocation : FVector::ZeroVector);
-				const FVector ToPos   = ControlPoints[i+1].PositionControlPoint + (ControlPoints[i+1].bPositionIsRelative ? BaseLocation : FVector::ZeroVector);
+				const FVector FromPos = ResolveControlPointPosition(ControlPoints[i], BaseLocation, BaseRotation);
+				const FVector ToPos   = ResolveControlPointPosition(ControlPoints[i+1], BaseLocation, BaseRotation);
 
 				return (ToPos-FromPos).GetSafeNormal();
 			}
@@ -430,4 +489,3 @@ FMoverDataStructBase* FFollowPathState::Clone() const
 	FFollowPathState* CopyPtr = new FFollowPathState(*this);
 	return CopyPtr;
 }
-
