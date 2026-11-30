@@ -11,7 +11,7 @@ public class Boost : ModuleRules
 		Type = ModuleType.External;
 
 		string DeploymentDirectory = Path.Combine(ModuleDirectory, "Deploy", "boost-1.88.0");
-		string BoostPythonLibrary = "python" + Python3Versions.Select(Target).Tag;
+		string BoostPythonLibrary = null;
 
 		PublicSystemIncludePaths.Add(Path.Combine(DeploymentDirectory, "include"));
 
@@ -36,10 +36,10 @@ public class Boost : ModuleRules
 			// to those platforms/architectures.
 			// boost::python is built for one Python version (boost_python<tag>). It's only linked when a build exists
 			// for the version PythonVersions.txt selects, so changing Python doesn't need a Boost rebuild first.
+			BoostPythonLibrary = "python" + Python3Versions.Select(Target).Tag;
 			BoostLibraries.Add(BoostPythonLibrary);
+			ExternalDependencies.Add(Python3Versions.GetDataFile(Target));
 		}
-
-		ExternalDependencies.Add(Python3Versions.GetDataFile(Target));
 
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 		{
