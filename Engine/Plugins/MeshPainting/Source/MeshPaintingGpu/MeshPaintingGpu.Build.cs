@@ -21,6 +21,14 @@ namespace UnrealBuildTool.Rules
 					"UnrealEd",
 				}
 			);
+
+			// The tests build transient meshes of their own.
+			PrivateDependencyModuleNames.AddRange(
+				new string[] {
+					"MeshDescription",
+					"StaticMeshDescription",
+				}
+			);
 		}
 	}
 }
