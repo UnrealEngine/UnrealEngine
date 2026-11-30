@@ -5,6 +5,7 @@
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
+#include "IDetailPropertyRow.h"
 #include "Materials/MaterialExpressionLandscapeLayerBlend.h"
 #include "PropertyHandle.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -42,7 +43,10 @@ void FMaterialExpressionLandscapeLayerBlendDetails::CustomizeDetails( IDetailLay
 				.ToolTipText(LegacyBlendBehaviorHandle->GetToolTipText())
 				.IsChecked(this, &FMaterialExpressionLandscapeLayerBlendDetails::IsUseLegacyBlendBehaviorChecked)
 				.OnCheckStateChanged(this, &FMaterialExpressionLandscapeLayerBlendDetails::OnUseLegacyBlendBehaviorCheckStateChanged)
-			];
+			]
+			.OverrideResetToDefault(FResetToDefaultOverride::Create(
+				TAttribute<bool>::CreateLambda([this]() { return IsUseLegacyBlendBehaviorChecked() != ECheckBoxState::Unchecked; }),
+				FSimpleDelegate::CreateLambda([this]() { OnUseLegacyBlendBehaviorCheckStateChanged(ECheckBoxState::Unchecked); })));
 	}
 }
 
