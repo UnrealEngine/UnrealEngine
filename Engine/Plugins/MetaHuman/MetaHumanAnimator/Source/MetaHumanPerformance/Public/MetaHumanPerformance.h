@@ -359,12 +359,6 @@ public:
 		meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
 	bool bEnableTiltCorrection = true;
 
-	/* Footage from a moving or panning camera: estimates the camera of every frame, so the body moves in a fixed world
-	 * rather than with the camera. When off, the camera is assumed static */
-	UPROPERTY(EditAnywhere, BlueprintSetter = "SetbEstimateCameraMotion", DisplayName = "Moving Camera", Category = "Processing Parameters",
-		meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
-	bool bEstimateCameraMotion = false;
-
 	/* Flag indicating if the process should run per-vertex solve (which is slow to process but gives slightly better animation results) */
 	UPROPERTY(EditAnywhere, BlueprintSetter = "SetbSkipPerVertexSolve", DisplayName = "Run Per Vertex Solve", Category = "Processing Parameters",
 			  meta = (EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
@@ -912,9 +906,6 @@ private:
 
 	UFUNCTION(BlueprintSetter)
 	METAHUMANPERFORMANCE_API void SetbEnableTiltCorrection(bool bInEnableTiltCorrection);
-
-	UFUNCTION(BlueprintSetter)
-	METAHUMANPERFORMANCE_API void SetbEstimateCameraMotion(bool bInEstimateCameraMotion);
 
 	UFUNCTION(BlueprintSetter)
 	METAHUMANPERFORMANCE_API void SetbSkipPerVertexSolve(bool bInSkipPerVertexSolve);

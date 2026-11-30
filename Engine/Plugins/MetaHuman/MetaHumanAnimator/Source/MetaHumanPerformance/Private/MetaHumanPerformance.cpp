@@ -2011,7 +2011,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			BodyTrackerInputParams.BodyTrackerData = BodyTrackerData;
 			BodyTrackerInputParams.bEnableFootLocking = bEnableFootLocking;
 			BodyTrackerInputParams.bEnableTiltCorrection = bEnableTiltCorrection;
-			BodyTrackerInputParams.bEstimateCameraMotion = bEstimateCameraMotion;
 
 			IMetaHumanBodyTrackerInterface::FBodyTrackerOutputParams BodyTrackerOutputParams;
 			if (!BodyTracker.ExtendPipeline(BodyTrackerInputParams, Pipeline, BodyTrackerOutputParams))
@@ -4229,7 +4228,6 @@ BLUEPRINT_SETTER_WRAPPER(float, BodyDetectionConfidence)
 BLUEPRINT_SETTER_WRAPPER(float, BodyTrackingConfidence)
 BLUEPRINT_SETTER_WRAPPER(bool, bEnableFootLocking)
 BLUEPRINT_SETTER_WRAPPER(bool, bEnableTiltCorrection)
-BLUEPRINT_SETTER_WRAPPER(bool, bEstimateCameraMotion)
 BLUEPRINT_SETTER_WRAPPER(bool, bSkipPerVertexSolve)
 BLUEPRINT_SETTER_WRAPPER(bool, bRealtimeAudio)
 BLUEPRINT_SETTER_WRAPPER(bool, bDownmixChannels)

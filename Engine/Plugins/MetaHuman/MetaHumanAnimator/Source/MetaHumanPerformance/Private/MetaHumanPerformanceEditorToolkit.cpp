@@ -224,7 +224,6 @@ void FMetaHumanPerformanceEditorToolkit::NotifyPostChange(const FPropertyChanged
 		bSkipUpdate |= PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, MaxDistance);
 		bSkipUpdate |= PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bEnableFootLocking);
 		bSkipUpdate |= PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bEnableTiltCorrection);
-		bSkipUpdate |= PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bEstimateCameraMotion);
 
 		if (bSkipUpdate)
 		{
