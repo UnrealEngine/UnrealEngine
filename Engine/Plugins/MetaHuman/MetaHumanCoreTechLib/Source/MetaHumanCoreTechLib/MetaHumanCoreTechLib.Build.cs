@@ -28,9 +28,7 @@ public class MetaHumanCoreTechLib : ModuleRules
 			"ImageCore",
 			"CaptureDataCore",
 			"MetaHumanCoreTech",
-			"simde",
-			"DNACalib2Lib",
-			"GeneSplicerLib",
+			"simde"
 		});
 
 		if (Target.Type == TargetType.Editor)
@@ -50,15 +48,12 @@ public class MetaHumanCoreTechLib : ModuleRules
 		PrivateIncludePaths.AddRange(new string[]
 		{
 			Path.Combine(ModuleDirectory, "Private/api"),
-			Path.Combine(ModuleDirectory, "Private/autorigging_pipeline/include"),
 			Path.Combine(ModuleDirectory, "Private/bodyshapeeditor/include"),
 			Path.Combine(ModuleDirectory, "Private/carbon/include"),
 			Path.Combine(ModuleDirectory, "Private/nls/include"),
 			Path.Combine(ModuleDirectory, "Private/nrr/include"),
 			Path.Combine(ModuleDirectory, "Private/rig/include"),
-			Path.Combine(ModuleDirectory, "Private/rigcalibration/include"),
 			Path.Combine(ModuleDirectory, "Private/rigcalibration_core/include"),
-			Path.Combine(ModuleDirectory, "Private/rigcalibration_utils/include"),
 			Path.Combine(ModuleDirectory, "Private/texture_synthesis/include"),
 			Path.Combine(ModuleDirectory, "Private/rigmorpher/include"),
 			Path.Combine(ModuleDirectory, "Private/conformer/include"),
@@ -70,7 +65,6 @@ public class MetaHumanCoreTechLib : ModuleRules
 		PrivateDefinitions.Add("EIGEN_MPL2_ONLY");
 		PrivateDefinitions.Add("TITAN_NAMESPACE=coretechlib::epic::nls");
 		PrivateDefinitions.Add("TITAN_API_NAMESPACE=coretechlib::titan::api");
-		PrivateDefinitions.Add("TITAN_WITH_AUTORIGGING=1");
 
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Desktop))
 		{

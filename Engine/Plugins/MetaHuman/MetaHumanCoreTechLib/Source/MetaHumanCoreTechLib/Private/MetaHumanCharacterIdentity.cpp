@@ -42,7 +42,7 @@ static_assert(static_cast<int32>(EHeadFitToTargetMeshes::Teeth) == static_cast<i
 
 struct FMetaHumanCharacterIdentity::FImpl
 {
-	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI> MHCAPI;
+	std::shared_ptr<const TITAN_API_NAMESPACE::MetaHumanCreatorAPI> MHCAPI;
 	EMetaHumanCharacterOrientation InputDatabaseOrient;
 	dna::Reader* InternalDnaReader;
 };
@@ -294,9 +294,14 @@ TSharedPtr<class IDNAReader> FMetaHumanCharacterIdentity::UpdateFaceJoints(const
 	return MakeShared<FDNAReader<dna::BinaryStreamReader>>(StateDnaReader.release(), FDNAConfig::Legacy());
 }
 
-// The combined body skin weights as the per-lod triplets MetaHumanCreatorAPI::UpdateFaceSkinWeightsFromBody takes.
-static std::vector<std::pair<int, std::vector<Eigen::Triplet<float>>>> ToCombinedBodySkinWeights(const TArray<TPair<int32, TArray<FFloatTriplet>>>& InCombinedBodySkinWeights)
+TSharedPtr<IDNAReader> FMetaHumanCharacterIdentity::UpdateFaceSkinWeightsFromBodyAndVertexNormals(const TArray<TPair<int32, TArray<FFloatTriplet>>>& InCombinedBodySkinWeights, dna::Reader* InFaceDnaReader, const FMetaHumanCharacterIdentity::FState& InState) const
 {
+	check(Impl->MHCAPI);
+
+	pma::ScopedPtr<dna::MemoryStream> OutputStream = pma::makeScoped<dna::MemoryStream>();
+	pma::ScopedPtr<dna::BinaryStreamWriter> DnaWriter = pma::makeScoped<dna::BinaryStreamWriter>(OutputStream.get());
+	DnaWriter->setFrom(InFaceDnaReader);
+
 	std::vector<std::pair<int, std::vector<Eigen::Triplet<float>>>> CombinedBodySkinWeights(InCombinedBodySkinWeights.Num());
 	ensure(sizeof(Eigen::Triplet<float>) == sizeof(FFloatTriplet));
 
@@ -307,62 +312,8 @@ static std::vector<std::pair<int, std::vector<Eigen::Triplet<float>>>> ToCombine
 		std::memcpy((void*)CombinedBodySkinWeights[size_t(Lod)].second.data(), (void*)InCombinedBodySkinWeights[Lod].Value.GetData(), DataSize);
 		CombinedBodySkinWeights[size_t(Lod)].first = InCombinedBodySkinWeights[Lod].Key;
 	}
-	return CombinedBodySkinWeights;
-}
 
-TSharedPtr<IDNAReader> FMetaHumanCharacterIdentity::UpdateFaceSkinWeightsFromBody(const TArray<TPair<int32, TArray<FFloatTriplet>>>& InCombinedBodySkinWeights, dna::Reader* InFaceDnaReader) const
-{
-	check(Impl->MHCAPI);
-
-	pma::ScopedPtr<dna::MemoryStream> OutputStream = pma::makeScoped<dna::MemoryStream>();
-	pma::ScopedPtr<dna::BinaryStreamWriter> DnaWriter = pma::makeScoped<dna::BinaryStreamWriter>(OutputStream.get());
-	DnaWriter->setFrom(InFaceDnaReader);
-
-	if (!Impl->MHCAPI->UpdateFaceSkinWeightsFromBody(ToCombinedBodySkinWeights(InCombinedBodySkinWeights), InFaceDnaReader, DnaWriter.get()))
-	{
-		UE_LOGFMT(LogMetaHumanCoreTechLib, Error, "failed to update face skin weights from body");
-		return nullptr;
-	}
-	DnaWriter->write();
-
-	pma::ScopedPtr<dna::BinaryStreamReader> WeightedDnaReader = pma::makeScoped<dna::BinaryStreamReader>(OutputStream.get());
-	WeightedDnaReader->read();
-
-	return MakeShared<FLegacyDNAReader<dna::BinaryStreamReader>>(WeightedDnaReader.release(), FDNAConfig::Legacy());
-}
-
-TArray<int32> FMetaHumanCharacterIdentity::GetHeadMeshIndicesForSkinWeightUpdate(const dna::Reader* InFaceDnaReader) const
-{
-	check(Impl->MHCAPI);
-
-	std::vector<int> HeadMeshIndices;
-	if (!Impl->MHCAPI->GetFaceHeadMeshIndicesForSkinWeightUpdate(InFaceDnaReader, HeadMeshIndices))
-	{
-		UE_LOGFMT(LogMetaHumanCoreTechLib, Error, "failed to resolve the face head meshes for the skin weight update");
-		return {};
-	}
-
-	TArray<int32> Result;
-	Result.Reserve(int32(HeadMeshIndices.size()));
-	for (const int HeadMeshIndex : HeadMeshIndices)
-	{
-		Result.Add(HeadMeshIndex >= 0 ? int32(HeadMeshIndex) : INDEX_NONE);
-	}
-	return Result;
-}
-
-TSharedPtr<IDNAReader> FMetaHumanCharacterIdentity::UpdateFaceSkinWeightsFromBodyAndVertexNormals(const TArray<TPair<int32, TArray<FFloatTriplet>>>& InCombinedBodySkinWeights, dna::Reader* InFaceDnaReader, const FMetaHumanCharacterIdentity::FState& InState) const
-{
-	check(Impl->MHCAPI);
-
-	pma::ScopedPtr<dna::MemoryStream> OutputStream = pma::makeScoped<dna::MemoryStream>();
-	pma::ScopedPtr<dna::BinaryStreamWriter> DnaWriter = pma::makeScoped<dna::BinaryStreamWriter>(OutputStream.get());
-	DnaWriter->setFrom(InFaceDnaReader);
-
-	if (!Impl->MHCAPI->UpdateFaceSkinWeightsFromBody(ToCombinedBodySkinWeights(InCombinedBodySkinWeights), InFaceDnaReader, DnaWriter.get()))
-	{
-		UE_LOGFMT(LogMetaHumanCoreTechLib, Error, "failed to update face skin weights from body");
-	}
+	Impl->MHCAPI->UpdateFaceSkinWeightsFromBody(CombinedBodySkinWeights, InFaceDnaReader, DnaWriter.get());
 
 	const FMetaHumanRigEvaluatedState VerticesAndNormals = InState.Evaluate();
 	const TArray<FVector3f>& FaceVertexNormals = VerticesAndNormals.VertexNormals;
@@ -440,30 +391,7 @@ TSharedPtr<IDNAReader> FMetaHumanCharacterIdentity::UpdateFaceSkinWeights(const 
 	return MakeShared<FDNAReader<dna::BinaryStreamReader>>(StateDnaReader.release(), FDNAConfig::Legacy());
 }
 
-bool FMetaHumanCharacterIdentity::IsAutoriggingAvailable()
-{
-	return TITAN_API_NAMESPACE::MetaHumanCreatorAPI::IsAutoriggingAvailable();
-}
-
-bool FMetaHumanCharacterIdentity::LoadAutorigging(const FString& InAutorigDataPath, bool bInBlendshapes)
-{
-	check(Impl->MHCAPI);
-
-	if (!Impl->MHCAPI->LoadAutorigging(TCHAR_TO_UTF8(*InAutorigDataPath), bInBlendshapes))
-	{
-		UE_LOGFMT(LogMetaHumanCoreTechLib, Error, "failed to load autorigging from {Path}", InAutorigDataPath);
-		return false;
-	}
-	return true;
-}
-
-bool FMetaHumanCharacterIdentity::IsAutoriggingLoaded() const
-{
-	check(Impl->MHCAPI);
-	return Impl->MHCAPI->IsAutoriggingLoaded();
-}
-
-FMetaHumanCharacterIdentity::FSettings::FSettings()
+FMetaHumanCharacterIdentity::FSettings::FSettings() 
 {
 	Impl = MakePimpl<FImpl>();
 }
@@ -752,12 +680,6 @@ bool FMetaHumanCharacterIdentity::FState::FitWithVertexDeltasFromBody(
 	}
 
 	return false;
-}
-
-EMetaHumanCharacterOrientation FMetaHumanCharacterIdentity::FState::GetModelOrientation() const
-{
-	check(Impl->MHCAPI);
-	return Impl->InputDatabaseOrient;
 }
 
 FVector3f FMetaHumanCharacterIdentity::FState::GetVertex(const TArray<FVector3f>& InVertices, int32 InDNAMeshIndex, int32 InDNAVertexIndex) const
@@ -1505,33 +1427,6 @@ TSharedRef<IDNAReader> FMetaHumanCharacterIdentity::FState::StateToDna(TNotNull<
 	StateDnaReader->read();
 
 	return MakeShared<FLegacyDNAReader<dna::BinaryStreamReader>>(StateDnaReader.release(), FDNAConfig::Legacy());
-}
-
-TSharedPtr<IDNAReader> FMetaHumanCharacterIdentity::FState::StateToFullRigDna(const FRigOptions& InOptions) const
-{
-	check(Impl->MHCState);
-
-	TITAN_API_NAMESPACE::MetaHumanCreatorAPI::FullRigOptions Options;
-	Options.bRefinement = InOptions.bRefinement;
-	Options.bRbf = InOptions.bRbf;
-	Options.bApplyHF = InOptions.bApplyHF;
-	Options.bRefitNeutral = InOptions.bRefitNeutral;
-	Options.bKeepBodyJoints = InOptions.bKeepBodyJoints;
-
-	// The autorig writes the whole rig into the writer, so unlike StateToDna it needs no base DNA.
-	pma::ScopedPtr<dna::MemoryStream> OutputStream = pma::makeScoped<dna::MemoryStream>();
-	pma::ScopedPtr<dna::BinaryStreamWriter> DnaWriter = pma::makeScoped<dna::BinaryStreamWriter>(OutputStream.get());
-	if (!Impl->MHCAPI->StateToFullRigDna(*(Impl->MHCState), Options, DnaWriter.get()))
-	{
-		UE_LOGFMT(LogMetaHumanCoreTechLib, Error, "failed to generate the full rig DNA from the face state");
-		return nullptr;
-	}
-	DnaWriter->write();
-
-	pma::ScopedPtr<dna::BinaryStreamReader> RigDnaReader = pma::makeScoped<dna::BinaryStreamReader>(OutputStream.get());
-	RigDnaReader->read();
-
-	return MakeShared<FLegacyDNAReader<dna::BinaryStreamReader>>(RigDnaReader.release(), FDNAConfig::Legacy());
 }
 
 TSharedRef<class IDNAReader> FMetaHumanCharacterIdentity::FState::StateToDna(class UDNAAsset* InFaceDNA) const
