@@ -117,6 +117,27 @@ struct FCharacterMaterialSlotBackup
 };
 
 /**
+ * Payload of UCharacterMaterialEditTool's OnChanged/OnCommitted when the change is known to touch one channel. Paths
+ * that may touch several (re-applying everything, undo) send an empty payload instead.
+ */
+USTRUCT()
+struct FCharacterMaterialEditChange
+{
+	GENERATED_BODY()
+
+	/** The config whose parameters changed; None when no parameter state changed. */
+	UPROPERTY()
+	FName ConfigName;
+
+	/** The appearance that was selected; None when the committed appearance did not change. */
+	UPROPERTY()
+	FName AppearanceName;
+};
+
+/** Fired with the slot materials the parameters were just written to; see UCharacterMaterialEditTool::OnParametersApplied. */
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnCharacterMaterialEditParametersApplied, TConstArrayView<FCharacterMaterialEditTarget> /*Targets*/);
+
+/**
  * Data-driven material editing for one UCharacterMaterialEditConfigSet: owns the selected appearance, the material
  * overrides and the per-config parameter states (e.g. "Eyes", "Makeup", "Skin"), and applies them to the target
  * meshes in a fixed order: appearance materials, then overrides, then each config's mappings.
@@ -127,7 +148,8 @@ struct FCharacterMaterialSlotBackup
  *
  * State (UCharacterEditToolBase contract): edits touch only the working copies; commits snapshot the committed
  * copies via Modify(). Every commit, and every undo/redo, fires OnCommitted; the host persists the appearance, the
- * overrides and each config's parameters, skipping those that already match.
+ * overrides and each config's parameters, skipping those that already match. Parameter edits and appearance commits
+ * carry an FCharacterMaterialEditChange payload; everything else sends an empty one.
  */
 UCLASS(MinimalAPI, BlueprintType, Transient)
 class UCharacterMaterialEditTool : public UCharacterEditToolBase
@@ -141,11 +163,24 @@ public:
 	/** Fired after slot materials were reassigned on the targets, so hosts can refresh render state. Not fired for parameter-only edits. */
 	FSimpleMulticastDelegate OnMaterialsApplied;
 
-	/** Applies InState through InConfig's mappings onto InTargets' MIDs, for hosts that own their materials (e.g. assembly) and need no tool. */
+	/**
+	 * Fired when the slot materials were rebuilt and every config's parameters written onto them, before a baked preview
+	 * is baked from them. Listeners that write parameters of their own (GetTargetMaterials) write them here, so the bake
+	 * sees them. Not fired for parameter-only edits, which keep the slot materials.
+	 */
+	FOnCharacterMaterialEditParametersApplied OnParametersApplied;
+
+	/**
+	 * Applies InState through InConfig's mappings onto InTargets' MIDs, for hosts that own their materials (e.g. assembly)
+	 * and need no tool. InAppearanceName is the appearance the targets show, for mappings scoped to appearances.
+	 * InClaimedParameters are left to another writer (ClaimParameters).
+	 */
 	UE_API static void ApplyMaterialEditMappings(
 		TNotNull<const UCharacterMaterialEditConfig*> InConfig,
 		FConstStructView InState,
-		TConstArrayView<FCharacterMaterialEditTarget> InTargets);
+		TConstArrayView<FCharacterMaterialEditTarget> InTargets,
+		FName InAppearanceName = NAME_None,
+		TConstArrayView<FCharacterMaterialEditParameterTarget> InClaimedParameters = {});
 
 	/** Seeds config set and state. Call once; applies nothing until targets are attached. */
 	UFUNCTION(BlueprintCallable, Category = "CharacterEdit|Material Edit")
@@ -182,7 +217,10 @@ public:
 	//~End UObject interface
 #endif
 
-	/** Restores the materials it replaced, then applies appearance, overrides and parameters onto the targets. */
+	/**
+	 * Restores the materials it replaced, then applies appearance, overrides and parameters onto the targets. Fires
+	 * OnChanged with an empty payload.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "CharacterEdit|Material Edit")
 	UE_API void ApplyToTargets();
 
@@ -286,7 +324,10 @@ public:
 
 	/**
 	 * Bakes the active appearance again from the current parameters and shows the result. Baked materials otherwise stay
-	 * as baked while parameters change. Does nothing unless the preview is baked.
+	 * as baked while parameters change. Does nothing unless the preview is baked. Called from an OnParametersApplied
+	 * listener, it only requests the bake, which the application that is running then makes, and that application's
+	 * notification covers it: a silent application (SetActiveAppearance, which then sends OnCommitted with the
+	 * appearance) stays silent, so that bake sends no OnChanged of its own.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "CharacterEdit|Material Edit|Baking")
 	UE_API void RebakePreview();
@@ -334,6 +375,26 @@ public:
 	/** Previews removing InSlot's override from the working state. Returns false when it has none. Pair with CommitMaterialOverrides(). */
 	UFUNCTION(BlueprintCallable, Category = "CharacterEdit|Material Edit|Overrides")
 	UE_API bool RemoveMaterialOverride(const FCharacterMaterialMeshSlot& InSlot);
+
+	/**
+	 * The slot materials the parameter mappings write, as they are now: one entry per resolved slot of the attached
+	 * meshes, with the edit restrictions of any override on it. For tools that write parameters the mappings declare
+	 * but apply themselves (texture synthesis). The materials are replaced on every OnParametersApplied, which carries them.
+	 */
+	UE_API TArray<FCharacterMaterialEditTarget> GetTargetMaterials() const;
+
+	/**
+	 * Leaves InParameters to InWriter, replacing its earlier claim: the mappings stop writing them, so that a tool that
+	 * writes them together with something that arrives later (texture synthesis, with its textures) is not overtaken by
+	 * an edit. Writes nothing; the claimant writes them.
+	 */
+	UE_API void ClaimParameters(FName InWriter, TArray<FCharacterMaterialEditParameterTarget> InParameters);
+
+	/** Gives InWriter's parameters back to the mappings, which write them at their config's next application. */
+	UE_API void ReleaseParameters(FName InWriter);
+
+	/** Every parameter a writer claims (ClaimParameters). */
+	UE_API TArray<FCharacterMaterialEditParameterTarget> GetClaimedParameters() const;
 
 	/** Names of the configs whose parameters this tool edits. */
 	UFUNCTION(BlueprintPure, Category = "CharacterEdit|Material Edit|Parameters")
@@ -405,6 +466,9 @@ private:
 
 	/** Drops any temporary appearance, then selects, applies and commits InAppearanceName. */
 	void CommitAppearance(FName InAppearanceName);
+
+	/** ApplyToTargets() without OnChanged, for callers that notify with their own payload. */
+	void ApplyToTargetsSilently();
 
 	/** Restores every backed-up slot material and forgets the temporary instances and restrictions. */
 	bool RestoreMaterials();
@@ -480,6 +544,12 @@ private:
 	/** Set to bake at the next application, even when BakedSlotMaterials is current. */
 	UPROPERTY(Transient, NonTransactional)
 	bool bRebakeRequested = false;
+
+	/** Set while OnParametersApplied is broadcast: the application that is running bakes next, so a rebake only requests it. */
+	bool bBroadcastingParametersApplied = false;
+
+	/** The parameters each writer claims; see ClaimParameters. */
+	TMap<FName, TArray<FCharacterMaterialEditParameterTarget>> ParameterClaims;
 
 	/** Slot materials replaced since the last restore, in replacement order. */
 	UPROPERTY(VisibleAnywhere, Category = "Preview", Transient, NonTransactional)

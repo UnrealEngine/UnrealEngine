@@ -430,9 +430,9 @@ void FCharacterWardrobeParameterOverridesDetails::AddChildRow(
 		return;
 	}
 
-	const bool bAddedTypedTextureSelectionState = ParameterDetails.AddTypedTextureSelectionState(
+	const bool bAddedLeafStructRows = ParameterDetails.AddLeafStructRows(
 		ChildBuilder, PropertyGroup, ChildHandle.ToSharedRef(), Path, MakePropertyResetFactory());
-	if (bAddedTypedTextureSelectionState)
+	if (bAddedLeafStructRows)
 	{
 		return;
 	}

@@ -89,7 +89,7 @@ void SCharacterWardrobeDetailsView::Tick(const FGeometry& AllottedGeometry, cons
 	}
 }
 
-void SCharacterWardrobeDetailsView::RequestRefresh()
+void SCharacterWardrobeDetailsView::RequestRefresh(FConstStructView Payload)
 {
 	// Ignore the OnChanged broadcast caused by our own write-back: the edited value is already displayed and
 	// refreshing here would destroy the widget the user is still using. An open transaction means an interaction

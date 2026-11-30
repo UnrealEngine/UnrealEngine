@@ -48,7 +48,7 @@ bool FCharacterLightingEnvironmentToolScriptFallbackTest::RunTest(const FString&
 	Tool->SetAssetLock(AssetLock);
 
 	int32 Commits = 0;
-	Tool->OnCommitted.AddLambda([&Commits]()
+	Tool->OnCommitted.AddLambda([&Commits](FConstStructView)
 		{
 			++Commits;
 		});

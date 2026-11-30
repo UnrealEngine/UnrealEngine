@@ -187,7 +187,7 @@ void UCharacterEditAssemblyInteractiveTool::Setup()
 	// details rows, losing a field the user is typing in. The other rows show a new value without one.
 	if (IsValid(HostTool))
 	{
-		HostTool->OnChanged.AddWeakLambda(this, [this]()
+		HostTool->OnChanged.AddWeakLambda(this, [this](FConstStructView)
 		{
 			if (!IsValid(Properties) || !IsValid(HostTool))
 			{

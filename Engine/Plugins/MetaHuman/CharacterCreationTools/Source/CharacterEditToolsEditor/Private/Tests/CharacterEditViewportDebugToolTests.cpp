@@ -377,7 +377,7 @@ bool FCharacterViewportDebugLifecycleTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Attach applies initial debug settings"), FirstController.NumDebugApplications, 1);
 
 	int32 NumCommits = 0;
-	Tool->OnCommitted.AddLambda([&NumCommits]()
+	Tool->OnCommitted.AddLambda([&NumCommits](FConstStructView)
 	{
 		++NumCommits;
 	});
@@ -479,7 +479,7 @@ bool FCharacterViewportDebugUndoTest::RunTest(const FString& Parameters)
 	Tool->SetDebugParts(MakeDefaultHostParts());
 	Tool->SetViewportController(&Controller);
 	int32 NumCommits = 0;
-	Tool->OnCommitted.AddLambda([&NumCommits]()
+	Tool->OnCommitted.AddLambda([&NumCommits](FConstStructView)
 	{
 		++NumCommits;
 	});
@@ -563,12 +563,12 @@ bool FCharacterViewportDebugIsolationTest::RunTest(const FString& Parameters)
 	Tool->SetDebugParts(MakeDefaultHostParts());
 	Tool->SetViewportController(&Controller);
 	TArray<FName> Events;
-	Tool->OnChanged.AddLambda([&Events]()
+	Tool->OnChanged.AddLambda([&Events](FConstStructView)
 	{
 		Events.Add("Changed");
 	});
 	int32 NumCommits = 0;
-	Tool->OnCommitted.AddLambda([&Events, &NumCommits]()
+	Tool->OnCommitted.AddLambda([&Events, &NumCommits](FConstStructView)
 	{
 		Events.Add("Committed");
 		++NumCommits;
@@ -680,7 +680,7 @@ bool FCharacterViewportDebugHostPartsUndoTest::RunTest(const FString& Parameters
 	}
 	Tool->SetViewportController(&Controller);
 	int32 NumCommits = 0;
-	Tool->OnCommitted.AddLambda([&NumCommits]()
+	Tool->OnCommitted.AddLambda([&NumCommits](FConstStructView)
 	{
 		++NumCommits;
 	});

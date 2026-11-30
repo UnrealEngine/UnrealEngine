@@ -58,7 +58,7 @@ bool FMHTechLandmarkEditToolTest::RunTest(const FString&)
 	FMHTechLandmarkTrackingState Persisted = Initial;
 	int32 Commits = 0;
 	Tool->OnCommitted.AddLambda(
-		[&Persisted, &Tool, &Commits]
+		[&Persisted, &Tool, &Commits](FConstStructView)
 		{
 			Persisted = Tool->GetState();
 			++Commits;

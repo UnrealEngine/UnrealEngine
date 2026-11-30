@@ -4,6 +4,7 @@
 
 // Core
 #include "Containers/UnrealString.h"
+#include "Templates/Function.h"
 #include "Math/Color.h"
 
 // CoreUObject
@@ -15,7 +16,9 @@
 
 // CharacterEditTools
 #include "Tools/MaterialEditing/CharacterMaterialEditConfig.h"
+#include "Tools/MaterialEditing/CharacterMaterialEditLeafStructRegistry.h"
 #include "Tools/MaterialEditing/Mappings/CharacterMaterialEditTextureSelectionMappings.h"
+#include "Tools/MaterialEditing/Mappings/CharacterMaterialEditTextureSynthesisMappings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CharacterMaterialEditMapping)
 
@@ -71,6 +74,107 @@ void UCharacterMaterialEditMapping::Apply(const FCharacterMaterialEditApplyConte
 {
 }
 
+TOptional<ECharacterMaterialEditParameterType> GetMaterialEditParameterTypeOf(const FProperty* InProperty)
+{
+	if (!InProperty || InProperty->ArrayDim != 1)
+	{
+		return {};
+	}
+	if (const FStructProperty* StructProperty = CastField<FStructProperty>(InProperty))
+	{
+		const bool bIsColor = StructProperty->Struct == TBaseStructure<FLinearColor>::Get() || StructProperty->Struct == TBaseStructure<FColor>::Get();
+		return bIsColor ? TOptional<ECharacterMaterialEditParameterType>(ECharacterMaterialEditParameterType::Vector) : TOptional<ECharacterMaterialEditParameterType>();
+	}
+	if (InProperty->IsA<FBoolProperty>())
+	{
+		return ECharacterMaterialEditParameterType::Toggle;
+	}
+	if (InProperty->IsA<FEnumProperty>() || InProperty->IsA<FFloatProperty>() || InProperty->IsA<FDoubleProperty>())
+	{
+		return ECharacterMaterialEditParameterType::Scalar;
+	}
+	if (const FNumericProperty* NumericProperty = CastField<FNumericProperty>(InProperty); NumericProperty && NumericProperty->IsInteger())
+	{
+		return ECharacterMaterialEditParameterType::Scalar;
+	}
+	if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(InProperty);
+		ObjectProperty && ObjectProperty->PropertyClass && ObjectProperty->PropertyClass->IsChildOf<UTexture>())
+	{
+		return ECharacterMaterialEditParameterType::Texture;
+	}
+	return {};
+}
+
+void UCharacterMaterialEditMapping::ApplyToSlots(const FCharacterMaterialEditApplyContext& InContext, FName InPropertyName, ECharacterMaterialEditParameterType InType,
+	TConstArrayView<FCharacterMaterialMeshSlot> InSlots, FName InParameter)
+{
+	// The value is read once, then fanned out across every targeted slot's MID.
+	TFunction<void(UMaterialInstanceDynamic&)> Write;
+	switch (InType)
+	{
+	case ECharacterMaterialEditParameterType::Toggle:
+	case ECharacterMaterialEditParameterType::Scalar:
+	{
+		float ScalarValue = 0.0f;
+		if (InContext.TryReadScalar(InPropertyName, ScalarValue))
+		{
+			Write = [InParameter, ScalarValue](UMaterialInstanceDynamic& InMaterial)
+			{
+				InMaterial.SetScalarParameterValue(InParameter, ScalarValue);
+			};
+		}
+		break;
+	}
+
+	case ECharacterMaterialEditParameterType::Vector:
+	{
+		FLinearColor ColorValue = FLinearColor::Black;
+		if (InContext.TryReadColor(InPropertyName, ColorValue))
+		{
+			Write = [InParameter, ColorValue](UMaterialInstanceDynamic& InMaterial)
+			{
+				InMaterial.SetVectorParameterValue(InParameter, ColorValue);
+			};
+		}
+		break;
+	}
+
+	case ECharacterMaterialEditParameterType::Texture:
+	{
+		UTexture* TextureValue = nullptr;
+		if (InContext.TryReadTexture(InPropertyName, TextureValue))
+		{
+			Write = [InParameter, TextureValue](UMaterialInstanceDynamic& InMaterial)
+			{
+				InMaterial.SetTextureParameterValue(InParameter, TextureValue);
+			};
+		}
+		break;
+	}
+
+	default:
+		checkNoEntry();
+	}
+
+	if (!Write)
+	{
+		return;
+	}
+	for (const FCharacterMaterialMeshSlot& Slot : InSlots)
+	{
+		if (UMaterialInstanceDynamic* Material = InContext.ResolveSlotMaterial(Slot); IsValid(Material) && InContext.CanWriteParameter(Slot, InParameter))
+		{
+			Write(*Material);
+		}
+	}
+}
+
+const FProperty* FCharacterMaterialEditApplyContext::FindProperty(FName InName) const
+{
+	const void* Container = nullptr;
+	return ResolvePropertyPath(StateView, InName, Container);
+}
+
 UMaterialInstanceDynamic* FCharacterMaterialEditApplyContext::ResolveSlotMaterial(const FCharacterMaterialMeshSlot& InSlot) const
 {
 	for (const FCharacterMaterialEditTarget& Target : TargetMaterials)
@@ -89,7 +193,8 @@ bool FCharacterMaterialEditApplyContext::CanWriteParameter(const FCharacterMater
 	{
 		if (Target.Slot.MeshName == InSlot.MeshName && Target.Slot.MaterialSlotName == InSlot.MaterialSlotName)
 		{
-			return Target.bAcceptsEdits && !Target.SkippedParameters.Contains(InParameterName);
+			return Target.bAcceptsEdits && !Target.SkippedParameters.Contains(InParameterName)
+				&& !ClaimedParameters.Contains(FCharacterMaterialEditParameterTarget{ InSlot, InParameterName });
 		}
 	}
 	return false;
@@ -146,31 +251,58 @@ bool FCharacterMaterialEditApplyContext::TryReadScalar(FName InName, float& OutV
 	return false;
 }
 
-bool FCharacterMaterialEditApplyContext::TryReadTextureSelectionState(FName InName, const FCharacterMaterialEditTextureSelectionState*& OutState) const
+FConstStructView FCharacterMaterialEditApplyContext::TryReadStruct(FName InName, const UScriptStruct* InStruct) const
 {
-	OutState = nullptr;
 	const void* Container = nullptr;
 	const FStructProperty* Property = CastField<FStructProperty>(ResolvePropertyPath(StateView, InName, Container));
-	if (!Property || Property->ArrayDim != 1 || Property->Struct != FCharacterMaterialEditTextureSelectionState::StaticStruct())
+	if (!InStruct || !Property || Property->ArrayDim != 1 || Property->Struct != InStruct)
 	{
-		return false;
+		return FConstStructView();
 	}
 
-	OutState = Property->ContainerPtrToValuePtr<FCharacterMaterialEditTextureSelectionState>(Container);
-	return true;
+	return FConstStructView(InStruct, Property->ContainerPtrToValuePtr<uint8>(Container));
+}
+
+FConstStructView FCharacterMaterialEditApplyContext::TryReadLeafStruct(FName InName) const
+{
+	const void* Container = nullptr;
+	const FStructProperty* Property = CastField<FStructProperty>(ResolvePropertyPath(StateView, InName, Container));
+	if (!Property || !FCharacterMaterialEditLeafStructRegistry::Get().IsLeafValueStruct(Property->Struct))
+	{
+		return FConstStructView();
+	}
+
+	return TryReadStruct(InName, Property->Struct);
+}
+
+bool FCharacterMaterialEditApplyContext::TryReadTextureSelectionState(FName InName, const FCharacterMaterialEditTextureSelectionState*& OutState) const
+{
+	OutState = TryReadStruct(InName, FCharacterMaterialEditTextureSelectionState::StaticStruct()).GetPtr<const FCharacterMaterialEditTextureSelectionState>();
+	return OutState != nullptr;
 }
 
 bool FCharacterMaterialEditApplyContext::TryReadColor(FName InName, FLinearColor& OutColor) const
 {
 	const void* Container = nullptr;
 	const FStructProperty* StructProperty = CastField<FStructProperty>(ResolvePropertyPath(StateView, InName, Container));
-	if (!StructProperty || StructProperty->Struct != TBaseStructure<FLinearColor>::Get())
+	if (!StructProperty || StructProperty->ArrayDim != 1)
 	{
 		return false;
 	}
 
-	OutColor = *StructProperty->ContainerPtrToValuePtr<FLinearColor>(Container);
-	return true;
+	if (StructProperty->Struct == TBaseStructure<FLinearColor>::Get())
+	{
+		OutColor = *StructProperty->ContainerPtrToValuePtr<FLinearColor>(Container);
+		return true;
+	}
+
+	// An FColor is encoded sRGB, as color pickers store it; vector parameters are linear.
+	if (StructProperty->Struct == TBaseStructure<FColor>::Get())
+	{
+		OutColor = FLinearColor(*StructProperty->ContainerPtrToValuePtr<FColor>(Container));
+		return true;
+	}
+	return false;
 }
 
 bool FCharacterMaterialEditApplyContext::TryReadTexture(FName InName, UTexture*& OutTexture) const
@@ -235,4 +367,26 @@ TArray<FName> UCharacterMaterialEditMapping::GetTextureSelectionPropertyOptions(
 {
 	const UCharacterMaterialEditConfig* Config = GetOwningConfig();
 	return IsValid(Config) ? Config->GetTextureSelectionOptions() : TArray<FName>();
+}
+
+TArray<FName> UCharacterMaterialEditMapping::GetTextureSynthesisPropertyOptions() const
+{
+	// The synthesis inputs are a struct this module cannot name, registered as a leaf of the texture synthesis mapping
+	// kind by the module that defines it.
+	TArray<FName> Options;
+	const UCharacterMaterialEditConfig* Config = GetOwningConfig();
+	if (!IsValid(Config))
+	{
+		return Options;
+	}
+
+	FCharacterMaterialEditLeafStructRegistry::Get().ForEachLeafStruct([Config, &Options](const UScriptStruct* InStruct, const FCharacterMaterialEditLeafStruct& InLeafStruct)
+	{
+		if (InLeafStruct.MappingKind == UCharacterMaterialEditTextureSynthesisMappings::LeafMappingKind)
+		{
+			Options.Append(Config->GetStructPropertyOptions(InStruct));
+		}
+	});
+	Options.Sort(FNameLexicalLess());
+	return Options;
 }

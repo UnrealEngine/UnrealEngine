@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Tools/MetaHumanConformFromCustomMeshInteractiveTool.h"
+#include "StructUtils/StructView.h"
 
 #include "Components/DynamicMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -298,7 +299,7 @@ void UMetaHumanConformFromCustomMeshInteractiveTool::HandleEditStateChanged()
 	OnEditStateChanged.Broadcast();
 }
 
-void UMetaHumanConformFromCustomMeshInteractiveTool::HandleEditStateCommitted()
+void UMetaHumanConformFromCustomMeshInteractiveTool::HandleEditStateCommitted(FConstStructView Payload)
 {
 	OnEditStateCommitted.Broadcast();
 }

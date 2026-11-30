@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "StructUtils/StructView.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
@@ -31,7 +32,7 @@ public:
 
 private:
 	void ResolveTool();
-	void HandleToolChanged();
+	void HandleToolChanged(FConstStructView Payload);
 	void HandleSectionExpansionChanged(bool bIsExpanded);
 	void UpdateCachedResetState(double InCurrentTime, bool bForce);
 	UCharacterEditViewportProfileTool* GetUsableTool() const;

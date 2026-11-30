@@ -13,7 +13,7 @@ class IDetailLayoutBuilder;
 /**
  * Detail customization for a data-driven material-edit tool's property set. It renders the host-supplied
  * edit struct (an FInstancedStruct) and, for each UV mapping the config declares, replaces the mapping's two
- * scalar rows with a single SUVColorPicker and collapses the V row. The pairing is config-driven: the config
+ * scalar rows with a single SCharacterUVColorPicker and collapses the V row. The pairing is config-driven: the config
  * (UCharacterMaterialEditConfig) names each mapping's two channel leaves by path (PropertyU/PropertyV), which
  * this customization matches against each leaf's dot-path. The config also supplies the swatch texture and
  * localizable row label. Layout follows the config's property hierarchy when available, otherwise Category

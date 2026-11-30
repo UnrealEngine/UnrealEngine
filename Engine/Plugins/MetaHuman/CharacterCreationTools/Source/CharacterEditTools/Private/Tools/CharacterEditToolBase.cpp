@@ -46,14 +46,22 @@ void UCharacterEditToolBase::PostEditUndo()
 	Super::PostEditUndo();
 
 	// Reconcile the preview to the restored State under the suppress guard (no nested transaction/persist).
+	bSentEmptyChange = false;
 	{
 		TGuardValue<bool> SuppressCommitGuard(bSuppressCommit, true);
 		ReconcileAfterUndo();
 	}
 
+	// Undo can restore any part of the state, so listeners get an empty payload and re-read. Reconciles that already
+	// sent one (most re-apply through NotifyChanged) would otherwise make every listener refresh twice per undo.
+	if (!bSentEmptyChange)
+	{
+		NotifyChanged();
+	}
+
 	// An attached tool's asset was restored by the same transaction, so this re-mirror writes the values it already
 	// holds; it keeps hosts in sync that mirror into objects outside the transaction (for example export snapshots).
-	OnCommitted.Broadcast();
+	BroadcastCommitted(FConstStructView());
 }
 #endif
 
@@ -100,17 +108,22 @@ FCharacterEditOperation UCharacterEditToolBase::BeginScriptOperation(const FStri
 	return Operation;
 }
 
-void UCharacterEditToolBase::NotifyChanged()
+void UCharacterEditToolBase::NotifyChanged(FConstStructView Payload)
 {
-	OnChanged.Broadcast();
+	bSentEmptyChange |= !Payload.IsValid();
+	OnChanged.Broadcast(Payload);
 }
 
-void UCharacterEditToolBase::NotifyCommitted()
+void UCharacterEditToolBase::NotifyCommitted(FConstStructView Payload)
 {
-	OnChanged.Broadcast();
+	NotifyChanged(Payload);
+	BroadcastCommitted(Payload);
+}
 
+void UCharacterEditToolBase::BroadcastCommitted(FConstStructView Payload)
+{
 	if (!bSuppressCommit)
 	{
-		OnCommitted.Broadcast();
+		OnCommitted.Broadcast(Payload);
 	}
 }

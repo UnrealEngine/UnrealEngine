@@ -6,6 +6,7 @@
 #include "InteractiveToolBuilder.h"
 #include "Internationalization/Text.h"
 #include "StructUtils/InstancedStruct.h"
+#include "StructUtils/StructView.h"
 #include "Tools/CharacterEditInteractiveTool.h"
 #include "UObject/NameTypes.h"
 
@@ -126,7 +127,7 @@ private:
 	 * panel's property-set is not part of the host's transaction, so without this it keeps showing the
 	 * pre-undo value.
 	 */
-	void HandleHostStateChanged();
+	void HandleHostStateChanged(FConstStructView Payload);
 
 	/** Handle for the host's OnChanged binding, removed on Shutdown. */
 	FDelegateHandle HostOnChangedHandle;

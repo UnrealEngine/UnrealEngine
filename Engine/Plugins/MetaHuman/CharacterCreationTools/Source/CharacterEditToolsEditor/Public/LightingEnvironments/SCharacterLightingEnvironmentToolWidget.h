@@ -9,6 +9,7 @@
 #include "Internationalization/Text.h"
 #include "Math/Color.h"
 #include "Misc/Optional.h"
+#include "StructUtils/StructView.h"
 #include "Templates/SharedPointer.h"
 
 // CoreUObject
@@ -108,7 +109,7 @@ private:
 	void HandleResetLightRotation();
 
 	/** Re-syncs the widget's controls (tile selection + repaint) from the tool's current state; bound to UCharacterLightingEnvironmentTool::OnChanged. */
-	void RefreshFromTool();
+	void RefreshFromTool(FConstStructView Payload);
 
 	/** Current background colour from the tool. */
 	FLinearColor GetBackgroundColor() const;

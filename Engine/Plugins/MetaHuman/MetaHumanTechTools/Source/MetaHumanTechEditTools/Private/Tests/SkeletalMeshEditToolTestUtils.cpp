@@ -1021,7 +1021,7 @@ namespace UE::MetaHuman::SkelMeshToolTest
 		{
 			Events.Add(EEvent::BodyMeshUpdated);
 		});
-		CommittedHandle = InTool->OnCommitted.AddLambda([this]()
+		CommittedHandle = InTool->OnCommitted.AddLambda([this](FConstStructView)
 		{
 			Events.Add(EEvent::Committed);
 		});

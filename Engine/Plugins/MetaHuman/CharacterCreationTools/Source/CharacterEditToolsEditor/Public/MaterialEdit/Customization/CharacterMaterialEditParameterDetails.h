@@ -19,6 +19,7 @@ class IDetailGroup;
 class IDetailPropertyRow;
 class IPropertyHandle;
 class UCharacterMaterialEditConfig;
+struct FCharacterMaterialEditTextureSelectionMapping;
 
 /** Config-driven material controls and property-handle editing shared by details builders. */
 class FCharacterMaterialEditParameterDetails
@@ -51,9 +52,19 @@ public:
 	 */
 	UE_API bool CustomizeRow(IDetailPropertyRow& Row, FName Path, const FMakeUVReset& MakeUVReset = {},
 		bool bClampUVToUIRange = false) const;
-	/** Replaces a mapped typed selection state with tool-only preset/custom controls. Returns false for other types or unmapped states. */
-	UE_API bool AddTypedTextureSelectionState(IDetailChildrenBuilder& ChildBuilder, IDetailGroup* ParentGroup,
+	/**
+	 * Adds a leaf struct value's rows through its registered row builder (see FCharacterMaterialEditLeafStructRowRegistry;
+	 * texture synthesis inputs register through FCharacterTextureSynthesisInputsRowRegistry). Returns false for structs
+	 * without a builder and for values the builder leaves on the ordinary path (e.g. unmapped ones).
+	 */
+	UE_API bool AddLeafStructRows(IDetailChildrenBuilder& ChildBuilder, IDetailGroup* ParentGroup,
 		TSharedRef<IPropertyHandle> StateHandle, FName Path, const FMakePropertyReset& MakePropertyReset = {}) const;
+
+	/** The config Prepare() read, so leaf struct row builders can find the mappings of their own kind; null before. */
+	UE_API const UCharacterMaterialEditConfig* GetConfig() const;
+
+	/** The prepared texture selection mapping that reads Path, or null. */
+	UE_API const FCharacterMaterialEditTextureSelectionMapping* FindTextureSelectionMapping(FName Path) const;
 
 	/** Matches tool struct descent, excluding leaf-value structs and static arrays. Does not descend into array/map/set properties. */
 	UE_API static bool IsGroupingProperty(const FProperty* Property);

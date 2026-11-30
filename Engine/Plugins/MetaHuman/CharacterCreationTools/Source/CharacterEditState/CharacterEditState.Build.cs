@@ -12,7 +12,13 @@ public class CharacterEditState : ModuleRules
 		{
 			"Core",
 			"CoreUObject",
+			"ImageCore",
 			"MetaHumanCharacterPalette",
+		});
+
+		PrivateDependencyModuleNames.AddRange(new string[]
+		{
+			"ImageWrapper",
 		});
 	}
 }

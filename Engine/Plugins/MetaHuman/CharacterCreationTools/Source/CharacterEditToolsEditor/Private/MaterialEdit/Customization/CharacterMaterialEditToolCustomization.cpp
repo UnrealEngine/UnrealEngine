@@ -33,11 +33,11 @@
 
 // CharacterEditToolsEditor
 #include "MaterialEdit/Customization/CharacterMaterialEditHierarchyDetails.h"
+#include "MaterialEdit/Customization/CharacterMaterialEditLeafStructRows.h"
 #include "MaterialEdit/Customization/CharacterMaterialEditParameterDetails.h"
 
 // CharacterEditTools
 #include "Tools/MaterialEditing/CharacterMaterialEditConfig.h"
-#include "Tools/MaterialEditing/Mappings/CharacterMaterialEditTextureSelectionMappings.h"
 
 #define LOCTEXT_NAMESPACE "CharacterMaterialEditToolCustomization"
 
@@ -162,7 +162,7 @@ namespace
 			}
 
 			const FStructProperty* ChildStructProperty = CastField<FStructProperty>(ChildProperty);
-			if (ChildStructProperty && ChildStructProperty->Struct == FCharacterMaterialEditTextureSelectionState::StaticStruct())
+			if (ChildStructProperty && FCharacterMaterialEditLeafStructRowRegistry::Get().Find(ChildStructProperty->Struct))
 			{
 				IDetailGroup* StateParentGroup = PropertyGroup;
 				if (!bUsesHierarchy && !StateParentGroup)
@@ -180,7 +180,7 @@ namespace
 					}
 				}
 
-				if (ParameterDetails.AddTypedTextureSelectionState(ChildBuilder, StateParentGroup,
+				if (ParameterDetails.AddLeafStructRows(ChildBuilder, StateParentGroup,
 					ChildHandle.ToSharedRef(), FName(*MakeLeafPath(ChildProperty))))
 				{
 					return;

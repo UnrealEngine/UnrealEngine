@@ -242,7 +242,10 @@ void SCharacterWardrobeToolWidget::Construct(const FArguments& InArgs, UCharacte
 	// from within a tile's own event doesn't tear down the widget that is mid-handling it.
 	if (InWardrobeTool)
 	{
-		OnChangedHandle = InWardrobeTool->OnChanged.AddSP(this, &SCharacterWardrobeToolWidget::RequestRefresh);
+		OnChangedHandle = InWardrobeTool->OnChanged.AddSPLambda(this, [this](FConstStructView)
+		{
+			RequestRefresh();
+		});
 	}
 
 	RebuildSections();

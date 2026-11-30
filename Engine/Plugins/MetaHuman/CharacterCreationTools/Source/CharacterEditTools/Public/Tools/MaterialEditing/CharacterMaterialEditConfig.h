@@ -10,6 +10,7 @@
 #include "Internationalization/Text.h"
 #include "Materials/MaterialParameters.h"
 #include "StructUtils/PropertyBag.h"
+#include "Tools/MaterialEditing/CharacterTextureSynthesisModelSettings.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/SoftObjectPtr.h"
@@ -120,7 +121,10 @@ public:
 	/** The schema struct (property bag's generated struct), or null when empty. Single point for schema reads. */
 	UE_API const UScriptStruct* GetPropertiesStruct() const;
 
-	/** True if InStruct maps as a whole value (e.g. FLinearColor) rather than a grouping struct to descend into. */
+	/**
+	 * True if InStruct maps as a whole value (e.g. FLinearColor) rather than a grouping struct to descend into. See
+	 * FCharacterMaterialEditLeafStructRegistry.
+	 */
 	UE_API static bool IsLeafValueStruct(const UScriptStruct* InStruct);
 
 	/** Schema leaves for a direct mapping's PropertyName combobox, excluding dedicated texture-selection states. */
@@ -131,6 +135,9 @@ public:
 
 	/** Scalar FCharacterMaterialEditTextureSelectionState properties, including dot-separated paths within grouping structs. */
 	UE_API TArray<FName> GetTextureSelectionOptions() const;
+
+	/** Scalar InValueStruct properties, including dot-separated paths within grouping structs, for a mapping kind that reads one value type. */
+	UE_API TArray<FName> GetStructPropertyOptions(const UScriptStruct* InValueStruct) const;
 
 private:
 #if WITH_EDITOR
@@ -247,16 +254,28 @@ public:
 	 * Typed as its base class because UMaterialBakeAsset lives in an editor-only module that non-editor targets don't
 	 * have, and UHT has to resolve every property type. AllowedClasses limits the picker to the real class.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Baking", Instanced, meta = (EditCondition = "bAllowBaking", AllowedClasses = "/Script/MaterialBakeTool.MaterialBakeAsset"))
+	UPROPERTY(EditAnywhere, Category = "Baking", Instanced, meta = (EditCondition = "bAllowBaking", EditConditionHides, AllowedClasses = "/Script/MaterialBakeTool.MaterialBakeAsset"))
 	TObjectPtr<UDataAsset> BakeAsset;
 
 	/** The slots baked, and the BakeAsset entries each is baked through. */
-	UPROPERTY(EditAnywhere, Category = "Baking", meta = (EditCondition = "bAllowBaking", TitleProperty = "EntryName"))
+	UPROPERTY(EditAnywhere, Category = "Baking", meta = (EditCondition = "bAllowBaking", EditConditionHides, TitleProperty = "EntryName"))
 	TArray<FCharacterMaterialBakeBinding> BakeBindings;
 #endif
 
+	/** Whether this appearance synthesizes textures. Appearances without it never run texture synthesis. */
+	UPROPERTY(EditAnywhere, Category = "Texture Synthesis")
+	bool bUseTextureSynthesis = false;
+
+	/**
+	 * The model this appearance synthesizes its textures with, and its options. The texture synthesis mapping configures
+	 * which property holds the inputs and which slots receive the outputs.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Texture Synthesis", meta = (EditCondition = "bUseTextureSynthesis", EditConditionHides))
+	FCharacterTextureSynthesisModelSettings TextureSynthesis;
+
 	/** Whether baking is allowed and configured: a bake asset of the bake tool's class and at least one bound slot. Always false without the editor. */
 	UE_API bool CanBake() const;
+
 
 #if WITH_EDITOR
 	/** BakeAsset as the bake tool's class, or null if none is set. */
@@ -264,6 +283,11 @@ public:
 
 	//~Begin UObject interface
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	/**
+	 * The texture synthesis model of this appearance (FCharacterTextureSynthesisModelSettings::Validate) and the mapping entry
+	 * that applies to it (UCharacterMaterialEditTextureSynthesisMappings::ValidateAppearance).
+	 */
+	UE_API virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
 	//~End UObject interface
 
 private:
@@ -345,12 +369,14 @@ class UCharacterMaterialEditConfigSet : public UDataAsset
 	GENERATED_BODY()
 
 public:
-#if WITH_EDITOR
 	//~Begin UObject interface
+#if WITH_EDITOR
 	/** Re-seeds reference mesh slot keys when a Mesh reference changes, and creates new override entries. */
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	//~End UObject interface
+	/** The texture synthesis of every appearance that allows it (ValidateTextureSynthesis). */
+	UE_API virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
 #endif
+	//~End UObject interface
 
 	/** Named slot/material sets supplying mapping dropdowns and logical slot addressing. */
 	UPROPERTY(EditAnywhere, Category = "Reference", DisplayName = "Reference Assets")
@@ -380,6 +406,13 @@ public:
 
 	/** Logical slot names of a reference mesh (its SlotMaterials keys); empty for an unknown mesh. */
 	UE_API TArray<FName> GetReferenceMeshSlotNames(FName InMeshName) const;
+
+	/**
+	 * The problems of the texture synthesis of every appearance that allows it, one message each: its model
+	 * (FCharacterTextureSynthesisModelSettings::Validate) and the mapping entry that applies to it
+	 * (UCharacterMaterialEditTextureSynthesisMappings::Validate).
+	 */
+	UE_API TArray<FText> ValidateTextureSynthesis() const;
 
 	/**
 	 * Warns once per parameter when two configs write the same slot parameter. Their application order is the map's

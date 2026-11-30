@@ -136,7 +136,9 @@ namespace
 void UCharacterMaterialEditTool::ApplyMaterialEditMappings(
 	TNotNull<const UCharacterMaterialEditConfig*> InConfig,
 	FConstStructView InState,
-	TConstArrayView<FCharacterMaterialEditTarget> InTargets)
+	TConstArrayView<FCharacterMaterialEditTarget> InTargets,
+	FName InAppearanceName,
+	TConstArrayView<FCharacterMaterialEditParameterTarget> InClaimedParameters)
 {
 	if (!InState.GetScriptStruct() || InTargets.IsEmpty())
 	{
@@ -144,7 +146,7 @@ void UCharacterMaterialEditTool::ApplyMaterialEditMappings(
 	}
 
 	// Each mapping reads its source value(s) and writes its target slots' MIDs.
-	const FCharacterMaterialEditApplyContext ApplyContext{ InState, InTargets };
+	const FCharacterMaterialEditApplyContext ApplyContext{ InState, InTargets, InAppearanceName, InClaimedParameters };
 	for (const TObjectPtr<UCharacterMaterialEditMapping>& Mapping : InConfig->Mappings)
 	{
 		if (IsValid(Mapping))
@@ -245,19 +247,33 @@ void UCharacterMaterialEditTool::Shutdown()
 	BakedAppearance = NAME_None;
 	TargetMeshesByName.Reset();
 	ResolvedSlotsByMesh.Reset();
+	ParameterClaims.Reset();
 	Super::Shutdown();
 }
 
 void UCharacterMaterialEditTool::ApplyToTargets()
 {
+	ApplyToTargetsSilently();
+	NotifyChanged();
+}
+
+void UCharacterMaterialEditTool::ApplyToTargetsSilently()
+{
 	RestoreMaterials();
 	ApplyAppearance();
 	ApplyMaterialOverrides();
 	ApplyParameters();
+
+	// Parameters written by other tools have to be on the slot materials before a bake reads them.
+	if (OnParametersApplied.IsBound())
+	{
+		TGuardValue<bool> BroadcastGuard(bBroadcastingParametersApplied, true);
+		OnParametersApplied.Broadcast(GetTargetMaterials());
+	}
+
 	ApplyBakedMaterials();
 
 	OnMaterialsApplied.Broadcast();
-	NotifyChanged();
 }
 
 FSkeletalMaterial* UCharacterMaterialEditTool::FindTargetSlot(const FCharacterMaterialMeshSlot& InSlot, USkeletalMesh*& OutMesh) const
@@ -433,14 +449,8 @@ void UCharacterMaterialEditTool::ApplyMaterialOverrides()
 	}
 }
 
-void UCharacterMaterialEditTool::ApplyParameters(FName InConfigName)
+TArray<FCharacterMaterialEditTarget> UCharacterMaterialEditTool::GetTargetMaterials() const
 {
-	// Parameter mappings must not overwrite a temporary appearance's own parameters (e.g. a matcap's color).
-	if (!IsValid(ConfigSet) || !PreviewAppearance.IsNone() || WorkingParameterStates.IsEmpty())
-	{
-		return;
-	}
-
 	// Targets are the current slot MIDs, addressed by logical slot so mappings stay independent of mesh layouts.
 	TArray<FCharacterMaterialEditTarget> Targets;
 	for (const TPair<FName, TMap<FName, FName>>& MeshSlots : ResolvedSlotsByMesh)
@@ -473,6 +483,45 @@ void UCharacterMaterialEditTool::ApplyParameters(FName InConfigName)
 			}
 		}
 	}
+	return Targets;
+}
+
+void UCharacterMaterialEditTool::ClaimParameters(FName InWriter, TArray<FCharacterMaterialEditParameterTarget> InParameters)
+{
+	if (InParameters.IsEmpty())
+	{
+		ReleaseParameters(InWriter);
+		return;
+	}
+	ParameterClaims.Add(InWriter, MoveTemp(InParameters));
+}
+
+void UCharacterMaterialEditTool::ReleaseParameters(FName InWriter)
+{
+	ParameterClaims.Remove(InWriter);
+}
+
+TArray<FCharacterMaterialEditParameterTarget> UCharacterMaterialEditTool::GetClaimedParameters() const
+{
+	TArray<FCharacterMaterialEditParameterTarget> Claimed;
+	for (const TPair<FName, TArray<FCharacterMaterialEditParameterTarget>>& Claim : ParameterClaims)
+	{
+		Claimed.Append(Claim.Value);
+	}
+	return Claimed;
+}
+
+void UCharacterMaterialEditTool::ApplyParameters(FName InConfigName)
+{
+	// Parameter mappings must not overwrite a temporary appearance's own parameters (e.g. a matcap's color).
+	if (!IsValid(ConfigSet) || !PreviewAppearance.IsNone() || WorkingParameterStates.IsEmpty())
+	{
+		return;
+	}
+
+	const TArray<FCharacterMaterialEditTarget> Targets = GetTargetMaterials();
+	const FName AppearanceName = GetActiveAppearance();
+	const TArray<FCharacterMaterialEditParameterTarget> ClaimedParameters = GetClaimedParameters();
 
 	// Reapplying the other configs on a single-config edit would let an unchanged config that maps the same
 	// parameter overwrite the edit, and would rerun their texture loads on every drag.
@@ -485,7 +534,7 @@ void UCharacterMaterialEditTool::ApplyParameters(FName InConfigName)
 
 		if (const UCharacterMaterialEditConfig* Config = ConfigSet->FindConfig(StatePair.Key))
 		{
-			ApplyMaterialEditMappings(Config, FConstStructView(StatePair.Value), Targets);
+			ApplyMaterialEditMappings(Config, FConstStructView(StatePair.Value), Targets, AppearanceName, ClaimedParameters);
 		}
 	}
 }
@@ -528,13 +577,16 @@ void UCharacterMaterialEditTool::CommitAppearance(FName InAppearanceName)
 		AppearanceState.ActiveAppearanceName = InAppearanceName;
 	}
 
-	ApplyToTargets();
+	ApplyToTargetsSilently();
 
 	if (!bSuppressCommit)
 	{
 		UE_LOGF(LogCharacterEditTools, Display, "Material edit tool: set active appearance '%ls'", *InAppearanceName.ToString());
-		OnCommitted.Broadcast();
 	}
+
+	FCharacterMaterialEditChange Change;
+	Change.AppearanceName = InAppearanceName;
+	NotifyCommitted(FConstStructView::Make(Change));
 }
 
 bool UCharacterMaterialEditTool::SetPreviewAppearance(FName InAppearanceName)
@@ -749,6 +801,14 @@ void UCharacterMaterialEditTool::RebakePreview()
 
 	UE_LOGF(LogCharacterEditTools, Display, "Material edit tool: rebake requested");
 	bRebakeRequested = true;
+
+	// A listener of OnParametersApplied runs inside an application, which bakes right after it; applying again from
+	// there would rebuild the slot materials under that application and bake twice.
+	if (bBroadcastingParametersApplied)
+	{
+		return;
+	}
+
 	ApplyToTargets();
 }
 
@@ -1180,7 +1240,10 @@ void UCharacterMaterialEditTool::PreviewState(FName InConfigName, const FInstanc
 	// Live edit: parameters write onto the existing MIDs, so slot materials are not rebuilt.
 	*WorkingState = InState;
 	ApplyParameters(InConfigName);
-	NotifyChanged();
+
+	FCharacterMaterialEditChange Change;
+	Change.ConfigName = InConfigName;
+	NotifyChanged(FConstStructView::Make(Change));
 }
 
 void UCharacterMaterialEditTool::SetState(FName InConfigName, const FInstancedStruct& InState)
@@ -1201,7 +1264,10 @@ void UCharacterMaterialEditTool::SetState(FName InConfigName, const FInstancedSt
 	ParameterStates.Add(InConfigName, InState);
 	WorkingParameterStates.Add(InConfigName, InState);
 	ApplyParameters(InConfigName);
-	NotifyChanged();
+
+	FCharacterMaterialEditChange Change;
+	Change.ConfigName = InConfigName;
+	NotifyChanged(FConstStructView::Make(Change));
 }
 
 FInstancedStruct UCharacterMaterialEditTool::GetState(FName InConfigName) const
@@ -1236,7 +1302,10 @@ void UCharacterMaterialEditTool::Commit(FName InConfigName)
 #endif
 
 	ParameterStates.Add(InConfigName, *WorkingState);
-	NotifyCommitted();
+
+	FCharacterMaterialEditChange Change;
+	Change.ConfigName = InConfigName;
+	NotifyCommitted(FConstStructView::Make(Change));
 
 	if (bAutoBake)
 	{

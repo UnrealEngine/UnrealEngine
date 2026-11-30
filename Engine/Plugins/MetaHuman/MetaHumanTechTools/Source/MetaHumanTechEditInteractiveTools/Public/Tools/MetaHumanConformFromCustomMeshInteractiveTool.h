@@ -12,6 +12,7 @@
 
 #define UE_API METAHUMANTECHEDITINTERACTIVETOOLS_API
 
+struct FConstStructView;
 class UMetaHumanSkeletalMeshEditTool;
 class UMetaHumanLandmarkTrackingEditTool;
 struct FMHTechLandmarkCaptureRequest;
@@ -169,7 +170,7 @@ private:
 	void HandleHostTargetsInvalidated();
 	void HandleHeadMeshUpdated(bool bNeedsUpdateComponent);
 	void HandleEditStateChanged();
-	void HandleEditStateCommitted();
+	void HandleEditStateCommitted(FConstStructView Payload);
 
 	UPROPERTY()
 	TWeakObjectPtr<UMetaHumanSkeletalMeshEditTool> EditTool;

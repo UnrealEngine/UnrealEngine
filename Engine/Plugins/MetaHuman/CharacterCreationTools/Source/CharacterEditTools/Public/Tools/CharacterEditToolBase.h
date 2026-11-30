@@ -8,6 +8,7 @@
 #include "Templates/SharedPointer.h"
 
 // CoreUObject
+#include "StructUtils/StructView.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Object.h"
 
@@ -17,6 +18,13 @@
 
 class FCharacterEditAssetLock;
 class FCharacterEditOperation;
+
+/**
+ * Change event of a tool. The payload is a tool-defined struct that says what changed, so a listener can skip what
+ * it does not follow; it borrows the sender's memory, so a listener that keeps it copies it (e.g. to FInstancedStruct).
+ * An empty payload means "anything may have changed, re-read".
+ */
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnCharacterEditToolChange, FConstStructView /*Payload*/);
 
 /**
  * Abstract base for the editor "state tools": owns a working edit-state, applies it to a host preview, and
@@ -29,11 +37,17 @@ class UCharacterEditToolBase : public UObject
 	GENERATED_BODY()
 
 public:
-	/** Fired after any working-state change (live or committed); always precedes OnCommitted. */
-	FSimpleMulticastDelegate OnChanged;
+	/**
+	 * Fired after any working-state change (live or committed), including undo and redo; always precedes OnCommitted.
+	 * Host re-seeds of the state fire only this, so listeners that follow the state bind here.
+	 */
+	FOnCharacterEditToolChange OnChanged;
 
-	/** Fired when a committed edit should be persisted (not during live edits). Suppressed on reconcile paths. */
-	FSimpleMulticastDelegate OnCommitted;
+	/**
+	 * Fired when a committed edit should be persisted (not during live edits), with the payload of the OnChanged
+	 * before it. Suppressed on reconcile paths.
+	 */
+	FOnCharacterEditToolChange OnCommitted;
 
 	/** Host-assigned tool identifier; the key used to register and persist this tool. */
 	UPROPERTY(VisibleAnywhere, Category = "State", Transient, NonTransactional)
@@ -49,8 +63,10 @@ public:
 	UE_API virtual bool Modify(bool bAlwaysMarkDirty = true) override;
 
 	/**
-	 * Reconciles the preview to the undo-restored State, then fires OnCommitted so the host can refresh what depends on
-	 * it. The asset needs no mirroring: it is in the same undo step and has been restored already.
+	 * Reconciles the preview to the undo-restored State, then fires OnChanged and OnCommitted with an empty payload so
+	 * listeners re-read and the host can refresh what depends on it. OnChanged is not repeated when the reconcile
+	 * already fired it with an empty payload. The asset needs no mirroring: it is in the same undo step and has been
+	 * restored already.
 	 */
 	UE_API virtual void PostEditUndo() override;
 	//~End UObject interface
@@ -86,11 +102,11 @@ protected:
 	/** For script-facing queries: raises a script error and returns false when the tool is detached or its asset has gone. */
 	UE_API bool CheckScriptAttached(const FString& InOperationName) const;
 
-	/** Broadcasts OnChanged only (live edit, no persist). */
-	UE_API void NotifyChanged();
+	/** Broadcasts OnChanged only (live edit, no persist). An empty payload means "anything may have changed". */
+	UE_API void NotifyChanged(FConstStructView Payload = {});
 
-	/** Broadcasts OnChanged, then OnCommitted unless bSuppressCommit is set. */
-	UE_API void NotifyCommitted();
+	/** Broadcasts OnChanged, then OnCommitted unless bSuppressCommit is set, both with Payload. */
+	UE_API void NotifyCommitted(FConstStructView Payload = {});
 
 	/** Re-applies the undo-restored State to the preview. Runs under the suppress guard: no transaction/commit. */
 	virtual void ReconcileAfterUndo() PURE_VIRTUAL(UCharacterEditToolBase::ReconcileAfterUndo, );
@@ -104,7 +120,13 @@ protected:
 	FText TransactionSessionName;
 
 private:
+	/** Broadcasts OnCommitted unless bSuppressCommit is set. */
+	void BroadcastCommitted(FConstStructView Payload);
+
 	TWeakPtr<FCharacterEditAssetLock> AssetLock;
+
+	/** Set by every OnChanged with an empty payload, so PostEditUndo does not repeat one its reconcile already sent. */
+	bool bSentEmptyChange = false;
 };
 
 #undef UE_API

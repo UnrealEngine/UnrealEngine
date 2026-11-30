@@ -2,7 +2,6 @@
 
 #include "Tools/MaterialEditing/CharacterMaterialEditConfig.h"
 
-#include "Algo/Find.h"
 #include "CharacterEditToolsLog.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
@@ -15,12 +14,16 @@
 #include "Math/Color.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/StructView.h"
+#include "Tools/MaterialEditing/CharacterMaterialEditLeafStructRegistry.h"
+#include "TextureSynthesisConfig.h"
 #include "Tools/MaterialEditing/Mappings/CharacterMaterialEditMapping.h"
 #include "Tools/MaterialEditing/Mappings/CharacterMaterialEditTextureSelectionMappings.h"
+#include "Tools/MaterialEditing/Mappings/CharacterMaterialEditTextureSynthesisMappings.h"
 #include "UObject/UnrealType.h"
 
 #if WITH_EDITOR
 #include "MaterialBakeAsset.h"
+#include "Misc/DataValidation.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CharacterMaterialEditConfig)
@@ -29,48 +32,29 @@
 
 namespace
 {
-	bool ReconcileCustomTextures(FStructView InOutState, FConstStructView InDefaults)
+	/** Reconciles every leaf value under InOutState that has a reconcile hook against InDefaults, descending grouping structs. */
+	bool ReconcileLeafValues(FStructView InOutState, FConstStructView InDefaults)
 	{
 		check(InOutState.IsValid() && InDefaults.IsValid());
 		check(InOutState.GetScriptStruct() == InDefaults.GetScriptStruct());
 
-		bool bChanged = false;
-		if (InOutState.GetScriptStruct() == FCharacterMaterialEditTextureSelectionState::StaticStruct())
+		if (const FCharacterMaterialEditLeafStruct* LeafStruct = FCharacterMaterialEditLeafStructRegistry::Get().Find(InOutState.GetScriptStruct()))
 		{
-			FCharacterMaterialEditTextureSelectionState& State = InOutState.Get<FCharacterMaterialEditTextureSelectionState>();
-			const FCharacterMaterialEditTextureSelectionState& Defaults = InDefaults.Get<FCharacterMaterialEditTextureSelectionState>();
-			const int32 NumRemoved = State.CustomTextures.RemoveAll([&Defaults](const FCharacterMaterialEditCustomTexture& Texture)
-			{
-				return Texture.TextureName.IsNone()
-					|| !Algo::FindBy(Defaults.CustomTextures, Texture.TextureName, &FCharacterMaterialEditCustomTexture::TextureName);
-			});
-			bChanged = NumRemoved > 0;
-
-			for (const FCharacterMaterialEditCustomTexture& DefaultTexture : Defaults.CustomTextures)
-			{
-				if (!DefaultTexture.TextureName.IsNone()
-					&& !Algo::FindBy(State.CustomTextures, DefaultTexture.TextureName, &FCharacterMaterialEditCustomTexture::TextureName))
-				{
-					State.CustomTextures.Add(DefaultTexture);
-					bChanged = true;
-				}
-			}
-			return bChanged;
+			return LeafStruct->Reconcile && LeafStruct->Reconcile(InOutState, InDefaults);
 		}
 
+		bool bChanged = false;
 		for (TFieldIterator<FStructProperty> PropertyIt(InOutState.GetScriptStruct()); PropertyIt; ++PropertyIt)
 		{
 			const FStructProperty* Property = *PropertyIt;
-			if (Property->ArrayDim != 1
-				|| (UCharacterMaterialEditConfig::IsLeafValueStruct(Property->Struct)
-					&& Property->Struct != FCharacterMaterialEditTextureSelectionState::StaticStruct()))
+			if (Property->ArrayDim != 1)
 			{
 				continue;
 			}
 
 			const FStructView ChildState(Property->Struct, Property->ContainerPtrToValuePtr<uint8>(InOutState.GetMemory()));
 			const FConstStructView ChildDefaults(Property->Struct, Property->ContainerPtrToValuePtr<uint8>(InDefaults.GetMemory()));
-			if (ReconcileCustomTextures(ChildState, ChildDefaults))
+			if (ReconcileLeafValues(ChildState, ChildDefaults))
 			{
 				bChanged = true;
 			}
@@ -79,7 +63,8 @@ namespace
 	}
 
 	/**
-	 * Collects direct-source leaf paths, descending grouping structs and excluding selection states. InMetaDataKey
+	 * Collects direct-source leaf paths, descending grouping structs and excluding leaf values that are not direct
+	 * sources (e.g. selection states). InMetaDataKey
 	 * filters leaves (NAME_None = all); metadata filters return no matches when metadata is unavailable.
 	 */
 	void CollectPropertyPaths(TNotNull<const UScriptStruct*> InStruct, const FName InMetaDataKey, const FString& InPrefix, TArray<FName>& OutPaths)
@@ -90,14 +75,15 @@ namespace
 
 			if (const FStructProperty* StructProperty = CastField<FStructProperty>(*PropertyIt))
 			{
-				// Selection states have their own mapping type; neither the state nor its fields are direct sources.
-				if (StructProperty->Struct == FCharacterMaterialEditTextureSelectionState::StaticStruct())
-				{
-					continue;
-				}
-				if (!UCharacterMaterialEditConfig::IsLeafValueStruct(StructProperty->Struct))
+				const FCharacterMaterialEditLeafStruct* LeafStruct = FCharacterMaterialEditLeafStructRegistry::Get().Find(StructProperty->Struct);
+				if (!LeafStruct)
 				{
 					CollectPropertyPaths(StructProperty->Struct, InMetaDataKey, PropertyPath, OutPaths);
+					continue;
+				}
+				// Values with a mapping kind of their own; neither the value nor its members are direct sources.
+				if (!LeafStruct->bDirectSource)
+				{
 					continue;
 				}
 			}
@@ -142,7 +128,7 @@ namespace
 
 			if (const FStructProperty* StructProperty = CastField<FStructProperty>(*PropertyIt))
 			{
-				if (!UCharacterMaterialEditConfig::IsLeafValueStruct(StructProperty->Struct))
+				if (!FCharacterMaterialEditLeafStructRegistry::Get().IsLeafValueStruct(StructProperty->Struct))
 				{
 					CollectScalarPropertyPaths(StructProperty->Struct, PropertyPath, OutPaths);
 					continue;
@@ -156,8 +142,9 @@ namespace
 		}
 	}
 
-	/** Collects selection-state properties as whole values, descending only scalar grouping structs. */
-	void CollectTextureSelectionPropertyPaths(TNotNull<const UScriptStruct*> InStruct, const FString& InPrefix, TArray<FName>& OutPaths)
+	/** Collects InValueStruct properties as whole values, descending only grouping structs. */
+	void CollectStructPropertyPaths(TNotNull<const UScriptStruct*> InStruct, TNotNull<const UScriptStruct*> InValueStruct, const FString& InPrefix,
+		TArray<FName>& OutPaths)
 	{
 		for (TFieldIterator<FProperty> PropertyIt(InStruct); PropertyIt; ++PropertyIt)
 		{
@@ -168,13 +155,13 @@ namespace
 			}
 
 			const FString PropertyPath = InPrefix.IsEmpty() ? StructProperty->GetName() : InPrefix + TEXT(".") + StructProperty->GetName();
-			if (StructProperty->Struct == FCharacterMaterialEditTextureSelectionState::StaticStruct())
+			if (StructProperty->Struct == InValueStruct)
 			{
 				OutPaths.Add(FName(*PropertyPath));
 			}
-			else if (!UCharacterMaterialEditConfig::IsLeafValueStruct(StructProperty->Struct))
+			else if (!FCharacterMaterialEditLeafStructRegistry::Get().IsLeafValueStruct(StructProperty->Struct))
 			{
-				CollectTextureSelectionPropertyPaths(StructProperty->Struct, PropertyPath, OutPaths);
+				CollectStructPropertyPaths(StructProperty->Struct, InValueStruct, PropertyPath, OutPaths);
 			}
 		}
 	}
@@ -251,8 +238,8 @@ bool UCharacterMaterialEditConfig::ReconcileState(FInstancedPropertyBag& InOutSt
 	}
 
 	// Named texture entries are values, not schema: reconcile their membership even when the bag layout is unchanged.
-	const bool bTexturesChanged = ReconcileCustomTextures(InOutState.GetMutableValue(), CustomPropertiesStruct.GetValue());
-	return bSchemaChanged || bTexturesChanged;
+	const bool bValuesChanged = ReconcileLeafValues(InOutState.GetMutableValue(), CustomPropertiesStruct.GetValue());
+	return bSchemaChanged || bValuesChanged;
 }
 
 const UScriptStruct* UCharacterMaterialEditConfig::GetPropertiesStruct() const
@@ -272,16 +259,21 @@ TArray<FName> UCharacterMaterialEditConfig::GetScalarFloatOptions() const
 
 bool UCharacterMaterialEditConfig::IsLeafValueStruct(const UScriptStruct* InStruct)
 {
-	return InStruct == TBaseStructure<FLinearColor>::Get()
-		|| InStruct == FCharacterMaterialEditTextureSelectionState::StaticStruct();
+	return FCharacterMaterialEditLeafStructRegistry::Get().IsLeafValueStruct(InStruct);
 }
 
 TArray<FName> UCharacterMaterialEditConfig::GetTextureSelectionOptions() const
 {
+	return GetStructPropertyOptions(FCharacterMaterialEditTextureSelectionState::StaticStruct());
+}
+
+TArray<FName> UCharacterMaterialEditConfig::GetStructPropertyOptions(const UScriptStruct* InValueStruct) const
+{
 	TArray<FName> Options;
-	if (const UScriptStruct* PropertiesStruct = GetPropertiesStruct())
+	const UScriptStruct* PropertiesStruct = GetPropertiesStruct();
+	if (PropertiesStruct && InValueStruct)
 	{
-		CollectTextureSelectionPropertyPaths(PropertiesStruct, FString(), Options);
+		CollectStructPropertyPaths(PropertiesStruct, InValueStruct, FString(), Options);
 	}
 	return Options;
 }
@@ -380,6 +372,13 @@ void UCharacterMaterialAppearance::PostEditChangeProperty(FPropertyChangedEvent&
 		&& !BakeAsset)
 	{
 		BakeAsset = NewObject<UMaterialBakeAsset>(this, NAME_None, RF_Transactional);
+	}
+
+	// The options follow the model's options struct.
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UCharacterMaterialAppearance, TextureSynthesis)
+		&& PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(FCharacterTextureSynthesisModelSettings, Model))
+	{
+		TextureSynthesis.SyncOptions(TextureSynthesis.LoadModel());
 	}
 
 	// An entry bakes from one slot's material, so slots sharing an entry all get the first slot's look.
@@ -612,6 +611,72 @@ TArray<FName> UCharacterMaterialEditOverrideConfig::GetMaterialParameterOptions(
 
 	return ParameterNames;
 }
+
+TArray<FText> UCharacterMaterialEditConfigSet::ValidateTextureSynthesis() const
+{
+	TArray<FText> Errors;
+	bool bAnyTextureSynthesis = false;
+	for (const TPair<FName, TObjectPtr<UCharacterMaterialAppearance>>& AppearancePair : Appearances)
+	{
+		const UCharacterMaterialAppearance* Appearance = AppearancePair.Value;
+		if (IsValid(Appearance) && Appearance->bUseTextureSynthesis)
+		{
+			bAnyTextureSynthesis = true;
+			Appearance->TextureSynthesis.Validate(AppearancePair.Key, Errors);
+		}
+	}
+
+	FName InputsConfigName;
+	if (const UCharacterMaterialEditTextureSynthesisMappings* SynthesisMappings = UCharacterMaterialEditTextureSynthesisMappings::Find(this, InputsConfigName))
+	{
+		SynthesisMappings->Validate(Errors);
+	}
+	else if (bAnyTextureSynthesis)
+	{
+		Errors.Add(LOCTEXT("NoTextureSynthesisMapping", "Appearances allow texture synthesis, but no material edit config holds a texture synthesis mapping."));
+	}
+	return Errors;
+}
+
+#if WITH_EDITOR
+EDataValidationResult UCharacterMaterialEditConfigSet::IsDataValid(FDataValidationContext& Context) const
+{
+	EDataValidationResult Result = Super::IsDataValid(Context);
+	const TArray<FText> Errors = ValidateTextureSynthesis();
+	for (const FText& Error : Errors)
+	{
+		Context.AddError(Error);
+	}
+	return Errors.IsEmpty() ? Result : EDataValidationResult::Invalid;
+}
+
+EDataValidationResult UCharacterMaterialAppearance::IsDataValid(FDataValidationContext& Context) const
+{
+	EDataValidationResult Result = Super::IsDataValid(Context);
+	if (!bUseTextureSynthesis)
+	{
+		return Result;
+	}
+
+	const UCharacterMaterialEditConfigSet* ConfigSet = GetTypedOuter<UCharacterMaterialEditConfigSet>();
+	const FName* AppearanceName = ConfigSet ? ConfigSet->Appearances.FindKey(const_cast<UCharacterMaterialAppearance*>(this)) : nullptr;
+	TArray<FText> Errors;
+	TextureSynthesis.Validate(AppearanceName ? *AppearanceName : GetFName(), Errors);
+
+	// The mapping entry that applies to the appearance completes its texture synthesis, so its problems are the appearance's too.
+	FName InputsConfigName;
+	const UCharacterMaterialEditTextureSynthesisMappings* SynthesisMappings = AppearanceName ? UCharacterMaterialEditTextureSynthesisMappings::Find(ConfigSet, InputsConfigName) : nullptr;
+	if (SynthesisMappings)
+	{
+		SynthesisMappings->ValidateAppearance(*AppearanceName, TextureSynthesis, Errors);
+	}
+	for (const FText& Error : Errors)
+	{
+		Context.AddError(Error);
+	}
+	return Errors.IsEmpty() ? Result : EDataValidationResult::Invalid;
+}
+#endif
 
 UCharacterMaterialEditConfig* UCharacterMaterialEditConfigSet::FindConfig(FName InToolName) const
 {

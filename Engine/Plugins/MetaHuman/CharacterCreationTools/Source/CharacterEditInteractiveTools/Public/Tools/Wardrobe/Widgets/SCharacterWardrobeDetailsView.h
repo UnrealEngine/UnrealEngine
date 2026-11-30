@@ -6,6 +6,7 @@
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Delegates/IDelegateInstance.h"
+#include "StructUtils/StructView.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 
@@ -75,7 +76,7 @@ private:
 	void RebuildPanels();
 
 	/** Requests a deferred rebuild (safe to call from within a details-view callback); runs on Tick. */
-	void RequestRefresh();
+	void RequestRefresh(FConstStructView Payload);
 
 	/**
 	 * Routes an edit of one of our item states back through the tool: previews interactive changes and commits

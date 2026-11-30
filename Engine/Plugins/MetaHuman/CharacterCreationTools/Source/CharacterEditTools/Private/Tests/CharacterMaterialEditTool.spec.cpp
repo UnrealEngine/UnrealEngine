@@ -112,11 +112,11 @@ bool FCharacterMaterialEditToolTemporaryAppearanceTest::RunTest(const FString& P
 
 	int32 Commits = 0;
 	int32 Changes = 0;
-	Tool->OnCommitted.AddLambda([&Commits]()
+	Tool->OnCommitted.AddLambda([&Commits](FConstStructView)
 		{
 			++Commits;
 		});
-	Tool->OnChanged.AddLambda([&Changes]()
+	Tool->OnChanged.AddLambda([&Changes](FConstStructView)
 		{
 			++Changes;
 		});
@@ -613,7 +613,7 @@ bool FCharacterMaterialEditToolScriptValuesTest::RunTest(const FString& Paramete
 	Tool->Initialize(InitParams);
 
 	int32 Commits = 0;
-	Tool->OnCommitted.AddLambda([&Commits]()
+	Tool->OnCommitted.AddLambda([&Commits](FConstStructView)
 		{
 			++Commits;
 		});
@@ -687,6 +687,106 @@ bool FCharacterMaterialEditToolScriptValuesTest::RunTest(const FString& Paramete
 	TestEqual(TEXT("Unchanged commits are skipped"), Commits, 4);
 
 	Tool->SetAssetLock(nullptr);
+	Tool->OnCommitted.Clear();
+	Tool->Shutdown();
+	TestTransaction.Cancel();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCharacterMaterialEditToolChangePayloadTest,
+	"CharacterCreationTools.MaterialEdit.ChangePayload",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCharacterMaterialEditToolChangePayloadTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::CharacterEditTools::MaterialEditToolTests;
+
+	if (GUndo)
+	{
+		AddWarning(TEXT("Skipped: a transaction is already active, and cancelling this test's transaction would cancel it too."));
+		return true;
+	}
+
+	FScopedTransaction TestTransaction(FText::FromString(TEXT("Material edit tool change payload test")));
+	TStrongObjectPtr<UCharacterMaterialEditConfigSet> ConfigSet = MakeConfigSet();
+	AddAppearance(ConfigSet.Get(), TEXT("Normal"));
+	TStrongObjectPtr<UCharacterMaterialEditTool> Tool(NewObject<UCharacterMaterialEditTool>());
+	UCharacterMaterialEditTool::FInitParams InitParams;
+	InitParams.ConfigSet = ConfigSet.Get();
+	// Two configs, so a payload naming the wrong one fails.
+	for (const TCHAR* ConfigName : { TEXT("Eyes"), TEXT("Skin") })
+	{
+		UCharacterMaterialEditConfig* Config = NewObject<UCharacterMaterialEditConfig>(ConfigSet.Get());
+		Config->CustomPropertiesStruct.AddProperty(TEXT("Gloss"), EPropertyBagPropertyType::Float);
+		ConfigSet->Configs.Add(ConfigName, Config);
+
+		FInstancedStruct InitialState;
+		InitialState.InitializeAs(Config->CustomPropertiesStruct.GetPropertyBagStruct(), Config->CustomPropertiesStruct.GetValue().GetMemory());
+		InitParams.InitialParameterStates.Add(ConfigName, InitialState);
+	}
+	Tool->Initialize(InitParams);
+	const TSharedRef<FCharacterEditAssetLock> AssetLock = MakeShared<FCharacterEditAssetLock>(ConfigSet.Get());
+	Tool->SetAssetLock(AssetLock);
+
+	struct FEvent
+	{
+		FName Name;
+		bool bHasPayload = false;
+		FCharacterMaterialEditChange Change;
+	};
+	TArray<FEvent> Events;
+	auto Record = [&Events](FName InName, FConstStructView InPayload)
+	{
+		FEvent& Event = Events.Add_GetRef({ InName, InPayload.IsValid() });
+		if (const FCharacterMaterialEditChange* Change = InPayload.GetPtr<const FCharacterMaterialEditChange>())
+		{
+			Event.Change = *Change;
+		}
+	};
+	Tool->OnChanged.AddLambda([&Record](FConstStructView InPayload)
+		{
+			Record(TEXT("Changed"), InPayload);
+		});
+	Tool->OnCommitted.AddLambda([&Record](FConstStructView InPayload)
+		{
+			Record(TEXT("Committed"), InPayload);
+		});
+
+	FInstancedPropertyBag GlossValues;
+	GlossValues.AddProperty(TEXT("Gloss"), EPropertyBagPropertyType::Float);
+	GlossValues.SetValueFloat(TEXT("Gloss"), 0.25f);
+	TestTrue(TEXT("A typed value is set"), Tool->SetValues(TEXT("Skin"), GlossValues).IsValid());
+	const FEvent* Commit = Events.FindByPredicate([](const FEvent& Event) { return Event.Name == TEXT("Committed"); });
+	if (TestNotNull(TEXT("A parameter edit commits"), Commit))
+	{
+		TestTrue(TEXT("The commit carries a material edit payload"), Commit->bHasPayload && Commit->Change.ConfigName != NAME_None);
+		TestEqual(TEXT("The commit payload names the edited config"), Commit->Change.ConfigName, FName(TEXT("Skin")));
+		TestEqual(TEXT("A parameter commit names no appearance"), Commit->Change.AppearanceName, FName(NAME_None));
+	}
+	TestTrue(TEXT("The commit is preceded by a change for the same config"), Events.Num() >= 2
+		&& Events.Last().Name == TEXT("Committed") && Events.Last(1).Name == TEXT("Changed")
+		&& Events.Last(1).Change.ConfigName == TEXT("Skin"));
+
+	Events.Reset();
+	Tool->SetActiveAppearance(TEXT("Normal"));
+	TestEqual(TEXT("An appearance commit sends one change and one commit"), Events.Num(), 2);
+	TestTrue(TEXT("An appearance commit names the appearance"), Events.Num() == 2
+		&& Events[0].Name == TEXT("Changed") && Events[1].Name == TEXT("Committed")
+		&& Events[1].Change.AppearanceName == TEXT("Normal") && Events[1].Change.ConfigName.IsNone());
+
+#if WITH_EDITOR
+	// Called directly: the edits above are nested in the test transaction, which cannot be undone on its own.
+	Events.Reset();
+	Tool->PreEditUndo();
+	Tool->PostEditUndo();
+	TestEqual(TEXT("Undo sends one change and one commit"), Events.Num(), 2);
+	TestTrue(TEXT("Undo sends OnChanged before OnCommitted"), Events.Num() == 2
+		&& Events[0].Name == TEXT("Changed") && Events[1].Name == TEXT("Committed"));
+	TestTrue(TEXT("Undo sends empty payloads, so listeners re-read"), Events.Num() == 2 && !Events[0].bHasPayload && !Events[1].bHasPayload);
+#endif
+
+	Tool->SetAssetLock(nullptr);
+	Tool->OnChanged.Clear();
 	Tool->OnCommitted.Clear();
 	Tool->Shutdown();
 	TestTransaction.Cancel();

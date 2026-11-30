@@ -14,6 +14,7 @@
 #include "IDetailGroup.h"
 #include "IPropertyUtilities.h"
 #include "Internationalization/Text.h"
+#include "MaterialEdit/CharacterMaterialEditViewSettings.h"
 #include "Misc/Guid.h"
 #include "PropertyHandle.h"
 #include "StructUtils/PropertyBag.h"
@@ -24,6 +25,7 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Images/SLayeredImage.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/SNullWidget.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Text/STextBlock.h"
@@ -532,6 +534,66 @@ TSharedRef<SWidget> FCharacterMaterialHierarchyDetails::BuildViewOptionsMenu(con
 				return bHideUnmappedProperties;
 			})),
 		NAME_None, EUserInterfaceActionType::ToggleButton);
+
+	// The color picker options persist per user and apply to every UV color picker of the panel, which follows them
+	// through attributes, so the rows are kept; the tree is refreshed only to measure their new heights.
+	MenuBuilder.AddSeparator();
+	const auto RefreshTree = [PropertyUtilities]()
+	{
+		if (const TSharedPtr<IPropertyUtilities> Utilities = PropertyUtilities.Pin())
+		{
+			Utilities->RequestRefresh();
+		}
+	};
+	MenuBuilder.AddMenuEntry(LOCTEXT("ExpandColorPickersLabel", "Expand Color Pickers"),
+		LOCTEXT("ExpandColorPickersTooltip", "Show each color picker's swatch in the panel, to pick by clicking or dragging on it, instead of a color block that opens the swatch in a window."),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateLambda([RefreshTree]()
+			{
+				UCharacterMaterialEditViewSettings* Settings = UCharacterMaterialEditViewSettings::Get();
+				Settings->SetExpandColorPickers(!Settings->bExpandColorPickers);
+				RefreshTree();
+			}),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([]()
+			{
+				return UCharacterMaterialEditViewSettings::Get()->bExpandColorPickers;
+			})),
+		NAME_None, EUserInterfaceActionType::ToggleButton);
+	MenuBuilder.AddMenuEntry(LOCTEXT("ShowColorValuesLabel", "Show Color Values"),
+		LOCTEXT("ShowColorValuesTooltip", "Show each color picker's color as hex sRGB and R, G, B (0 to 255) beside it, to copy it, or to type or paste a color that moves the picker to the nearest color it holds."),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateLambda([RefreshTree]()
+			{
+				UCharacterMaterialEditViewSettings* Settings = UCharacterMaterialEditViewSettings::Get();
+				Settings->SetShowColorValues(!Settings->bShowColorValues);
+				RefreshTree();
+			}),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([]()
+			{
+				return UCharacterMaterialEditViewSettings::Get()->bShowColorValues;
+			})),
+		NAME_None, EUserInterfaceActionType::ToggleButton);
+	MenuBuilder.AddMenuEntry(LOCTEXT("ShowUVSlidersLabel", "Show UV Sliders"),
+		LOCTEXT("ShowUVSlidersTooltip", "Show the U and V sliders under each color picker's swatch. Hidden, the swatch is all there is to pick by."),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateLambda([RefreshTree]()
+			{
+				UCharacterMaterialEditViewSettings* Settings = UCharacterMaterialEditViewSettings::Get();
+				Settings->SetShowUVSliders(!Settings->bShowUVSliders);
+				RefreshTree();
+			}),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([]()
+			{
+				return UCharacterMaterialEditViewSettings::Get()->bShowUVSliders;
+			})),
+		NAME_None, EUserInterfaceActionType::ToggleButton);
+
 	MenuBuilder.AddSeparator();
 	MenuBuilder.AddMenuEntry(LOCTEXT("RefreshLabel", "Refresh"),
 		LOCTEXT("RefreshTooltip", "Rebuild the entire details panel using the current configuration."),
@@ -598,6 +660,12 @@ TSharedRef<SWidget> FCharacterMaterialHierarchyDetails::CreateViewOptionsWidget(
 		return nullptr;
 	}));
 
+	const TFunction<TSharedRef<SWidget>()> MakeMenu = [WeakThis, GetRoot, OnChanged, PropertyUtilities]() -> TSharedRef<SWidget>
+	{
+		const TSharedPtr<FCharacterMaterialHierarchyDetails> Details = WeakThis.Pin();
+		return Details ? Details->BuildViewOptionsMenu(GetRoot ? GetRoot() : nullptr, OnChanged, PropertyUtilities) : SNullWidget::NullWidget;
+	};
+
 	return SNew(SBox)
 		.HAlign(HAlign_Right)
 		.VAlign(VAlign_Center)
@@ -605,10 +673,8 @@ TSharedRef<SWidget> FCharacterMaterialHierarchyDetails::CreateViewOptionsWidget(
 			SNew(SComboButton)
 			.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>(TEXT("SimpleComboButton")))
 			.HasDownArrow(false)
-			.OnGetMenuContent(FOnGetContent::CreateSPLambda(this, [this, GetRoot = MoveTemp(GetRoot), OnChanged, PropertyUtilities]()
-			{
-				return BuildViewOptionsMenu(GetRoot ? GetRoot() : nullptr, OnChanged, PropertyUtilities);
-			}))
+			.OnGetMenuContent(FOnGetContent::CreateLambda(MakeMenu))
+			.AddMetaData<FCharacterMaterialViewOptionsMenuMetaData>(MakeMenu)
 			.ToolTipText(LOCTEXT("ViewOptionsTooltip", "View options"))
 			.ButtonContent()
 			[

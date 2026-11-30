@@ -14,20 +14,27 @@ public class CharacterEditTools : ModuleRules
 			"CoreUObject",
 			"Engine",
 			"DeveloperSettings",
+			"ImageCore",
 			"CharacterEditState",
 			"MetaHumanCharacterPalette",
+			"TextureSynthesis",
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"IKRig",
+			"ImageWrapper",
+			"RenderCore",
 			"SlateCore",
+			"TextureSynthesisCore",
 		});
 
-		// Appearances own an editor-only bake configuration.
+		// Appearances own an editor-only bake configuration. The texture synthesis tool reads the head from the imported model
+		// in the editor, which has it, and from the render data elsewhere.
 		if (Target.bBuildEditor)
 		{
 			PrivateDependencyModuleNames.Add("MaterialBakeTool");
+			PrivateDependencyModuleNames.Add("TextureSynthesisEditor");
 		}
 	}
 }

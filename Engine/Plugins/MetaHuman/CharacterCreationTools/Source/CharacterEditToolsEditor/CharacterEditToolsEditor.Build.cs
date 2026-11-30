@@ -17,6 +17,7 @@ public class CharacterEditToolsEditor : ModuleRules
 			"DataHierarchyEditor",
 			"EditorWidgets",
 			"Engine",
+			"ImageCore",
 			"InteractiveToolsFramework",
 			"CharacterEditTools",
 			"CharacterEditState",
@@ -29,6 +30,7 @@ public class CharacterEditToolsEditor : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
+			"ApplicationCore",
 			"DeveloperSettings",
 			"Projects",
 			"ToolMenus",
@@ -40,11 +42,15 @@ public class CharacterEditToolsEditor : ModuleRules
 			"AppFramework",
 			"AssetTools",
 			"ContentBrowser",
-			"ImageCore",
 			"StructUtilsEditor",
 			"BlueprintGraph",
 			"KismetWidgets",
 			"MessageLog",
+			"RHI",
+			"UMG",
+			"MaterialBakeTool",
+			"TextureSynthesis",
+			"TextureSynthesisCore",
 		});
 	}
 }

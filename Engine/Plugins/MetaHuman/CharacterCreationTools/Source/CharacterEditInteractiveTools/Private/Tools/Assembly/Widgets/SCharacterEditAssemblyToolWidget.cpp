@@ -59,7 +59,10 @@ void SCharacterEditAssemblyToolWidget::Construct(const FArguments& InArgs, TNotN
 
 	if (UCharacterEditAssemblyTool* HostTool = HostToolWeak.Get())
 	{
-		HostTool->OnChanged.AddSP(this, &SCharacterEditAssemblyToolWidget::RefreshRunState);
+		HostTool->OnChanged.AddSPLambda(this, [this](FConstStructView)
+		{
+			RefreshRunState();
+		});
 	}
 
 	InTool->OnPropertyModifiedDirectlyByTool.AddSP(this, &SCharacterEditAssemblyToolWidget::HandlePropertyModifiedDirectlyByTool);

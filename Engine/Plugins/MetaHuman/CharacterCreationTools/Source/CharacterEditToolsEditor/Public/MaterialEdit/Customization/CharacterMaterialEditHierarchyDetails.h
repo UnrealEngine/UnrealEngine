@@ -11,6 +11,7 @@
 #include "Misc/NotNull.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
+#include "Types/ISlateMetaData.h"
 #include "UObject/ObjectKey.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
@@ -28,6 +29,23 @@ class UCharacterMaterialEditConfig;
 class UHierarchyCategory;
 class UHierarchyElement;
 class UPropertyBagHierarchyRoot;
+
+/**
+ * Metadata of the view options button (CreateViewOptionsWidget): makes the menu the button opens, so that tests and
+ * screenshots can draw it without opening a menu window.
+ */
+class FCharacterMaterialViewOptionsMenuMetaData : public ISlateMetaData
+{
+public:
+	SLATE_METADATA_TYPE(FCharacterMaterialViewOptionsMenuMetaData, ISlateMetaData)
+
+	explicit FCharacterMaterialViewOptionsMenuMetaData(TFunction<TSharedRef<SWidget>()> InMakeMenu)
+		: MakeMenu(MoveTemp(InMakeMenu))
+	{
+	}
+
+	TFunction<TSharedRef<SWidget>()> MakeMenu;
+};
 
 /** Read-only hierarchy presentation shared by material details builders. Preferences belong to this panel only. */
 class FCharacterMaterialHierarchyDetails : public TSharedFromThis<FCharacterMaterialHierarchyDetails>

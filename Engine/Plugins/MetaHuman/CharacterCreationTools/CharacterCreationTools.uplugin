@@ -61,6 +61,10 @@
 		{
 			"Name": "GeometryProcessing",
 			"Enabled": true
+		},
+		{
+			"Name": "TextureSynthesis",
+			"Enabled": true
 		}
 	]
 }

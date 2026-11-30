@@ -108,12 +108,12 @@ bool FCharacterMaterialEditOverrideHostStateTest::RunTest(const FString& Paramet
 
 	int32 ChangedCount = 0;
 	int32 CommitCount = 0;
-	Tool->OnChanged.AddLambda([&ChangedCount]()
+	Tool->OnChanged.AddLambda([&ChangedCount](FConstStructView)
 	{
 		++ChangedCount;
 	});
 	FCharacterMaterialOverrideState PersistedOverrides;
-	Tool->OnCommitted.AddLambda([&CommitCount, &PersistedOverrides, &Tool]()
+	Tool->OnCommitted.AddLambda([&CommitCount, &PersistedOverrides, &Tool](FConstStructView)
 	{
 		++CommitCount;
 		PersistedOverrides = Tool->GetMaterialOverrideState();
@@ -252,7 +252,7 @@ bool FCharacterMaterialEditParameterUndoTest::RunTest(const FString& Parameters)
 
 	int32 CommitCount = 0;
 	bool bPersistedGlossCommitted = false;
-	Tool->OnCommitted.AddLambda([&CommitCount, &bPersistedGlossCommitted, &IsGlossNearly]()
+	Tool->OnCommitted.AddLambda([&CommitCount, &bPersistedGlossCommitted, &IsGlossNearly](FConstStructView)
 	{
 		++CommitCount;
 		bPersistedGlossCommitted = IsGlossNearly(0.25f);

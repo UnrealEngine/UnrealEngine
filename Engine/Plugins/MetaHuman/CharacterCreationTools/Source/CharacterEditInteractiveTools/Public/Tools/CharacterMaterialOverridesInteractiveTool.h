@@ -3,6 +3,7 @@
 #pragma once
 
 #include "InteractiveToolBuilder.h"
+#include "StructUtils/StructView.h"
 #include "Tools/CharacterEditInteractiveTool.h"
 #include "Tools/MaterialEditing/CharacterMaterialOverrideState.h"
 
@@ -63,7 +64,7 @@ public:
 
 private:
 	void RefreshProperties();
-	void SynchronizeHostState();
+	void SynchronizeHostState(FConstStructView Payload);
 
 	UPROPERTY()
 	TObjectPtr<UCharacterMaterialEditTool> HostTool;

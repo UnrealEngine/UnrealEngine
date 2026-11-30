@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Tools/MetaHumanConformPreviewAppearance.h"
+#include "StructUtils/StructView.h"
 
 #include "MetaHumanTechEditInteractiveToolsLog.h"
 #include "Tools/MetaHumanConformPreviewProperties.h"
@@ -133,7 +134,7 @@ void UMetaHumanConformPreviewAppearance::UpdateCharacterAppearance()
 	}
 }
 
-void UMetaHumanConformPreviewAppearance::HandlePreviewAppearanceChanged()
+void UMetaHumanConformPreviewAppearance::HandlePreviewAppearanceChanged(FConstStructView Payload)
 {
 	if (Properties.IsValid() && MaterialTool.IsValid())
 	{

@@ -9,8 +9,11 @@
 #include "IDetailChildrenBuilder.h"
 #include "IDetailGroup.h"
 #include "IDetailPropertyRow.h"
-#include "MaterialEdit/Widgets/STextureSelectionComboBox.h"
-#include "MaterialEdit/Widgets/SUVColorPicker.h"
+#include "MaterialEdit/Customization/CharacterMaterialEditLeafStructRows.h"
+#include "Framework/Commands/UIAction.h"
+#include "Textures/SlateIcon.h"
+#include "MaterialEdit/CharacterMaterialEditViewSettings.h"
+#include "MaterialEdit/Widgets/SCharacterUVColorPicker.h"
 #include "PropertyHandle.h"
 #include "ScopedTransaction.h"
 #include "Styling/AppStyle.h"
@@ -63,6 +66,7 @@ struct FCharacterMaterialEditParameterDetails::FImpl
 		bool bAmbiguous = false;
 	};
 
+	TWeakObjectPtr<const UCharacterMaterialEditConfig> Config;
 	TArray<FUVMapping> UVMappings;
 	TArray<FCharacterMaterialEditTextureSelectionMapping> TextureMappings;
 	TMap<int32, FPair> Pairs;
@@ -94,6 +98,7 @@ FCharacterMaterialEditParameterDetails::~FCharacterMaterialEditParameterDetails(
 
 void FCharacterMaterialEditParameterDetails::Reset()
 {
+	Impl->Config.Reset();
 	Impl->UVMappings.Reset();
 	Impl->TextureMappings.Reset();
 	Impl->Pairs.Reset();
@@ -145,6 +150,7 @@ void FCharacterMaterialEditParameterDetails::Prepare(const UCharacterMaterialEdi
 {
 	Reset();
 	FImpl& Data = *Impl;
+	Data.Config = Config;
 	if (IsValid(Config))
 	{
 		for (const UCharacterMaterialEditMapping* Mapping : Config->Mappings)
@@ -243,181 +249,30 @@ void FCharacterMaterialEditParameterDetails::WriteScalar(const TSharedPtr<IPrope
 	}
 }
 
-bool FCharacterMaterialEditParameterDetails::AddTypedTextureSelectionState(IDetailChildrenBuilder& ChildBuilder,
+bool FCharacterMaterialEditParameterDetails::AddLeafStructRows(IDetailChildrenBuilder& ChildBuilder,
 	IDetailGroup* ParentGroup, TSharedRef<IPropertyHandle> StateHandle, FName Path,
 	const FMakePropertyReset& MakePropertyReset) const
 {
 	const FStructProperty* StateProperty = CastField<FStructProperty>(StateHandle->GetProperty());
-	if (!StateProperty || StateProperty->Struct != FCharacterMaterialEditTextureSelectionState::StaticStruct())
+	const FCharacterMaterialEditLeafStructRowBuilder* Builder = StateProperty
+		? FCharacterMaterialEditLeafStructRowRegistry::Get().Find(StateProperty->Struct)
+		: nullptr;
+	if (!Builder)
 	{
 		return false;
 	}
 
-	const FCharacterMaterialEditTextureSelectionMapping* Mapping = Impl->FindTextureMapping(Path);
-	if (!Mapping)
-	{
-		// Leave unmapped states on the ordinary path so Show Unmapped retains its warning and row.
-		return false;
-	}
+	return (*Builder)({ *this, ChildBuilder, ParentGroup, StateHandle, Path, MakePropertyReset });
+}
 
-	const TSharedPtr<IPropertyHandle> SelectionHandle = StateHandle->GetChildHandle(
-		GET_MEMBER_NAME_CHECKED(FCharacterMaterialEditTextureSelectionState, Selection));
-	const TSharedPtr<IPropertyHandle> AllowCustomTexturesHandle = StateHandle->GetChildHandle(
-		GET_MEMBER_NAME_CHECKED(FCharacterMaterialEditTextureSelectionState, bAllowCustomTextures));
-	const TSharedPtr<IPropertyHandle> UseCustomTexturesHandle = StateHandle->GetChildHandle(
-		GET_MEMBER_NAME_CHECKED(FCharacterMaterialEditTextureSelectionState, bUseCustomTextures));
-	const TSharedPtr<IPropertyHandle> CustomTexturesHandle = StateHandle->GetChildHandle(
-		GET_MEMBER_NAME_CHECKED(FCharacterMaterialEditTextureSelectionState, CustomTextures));
-	if (!SelectionHandle.IsValid() || !SelectionHandle->IsValidHandle()
-		|| !AllowCustomTexturesHandle.IsValid() || !AllowCustomTexturesHandle->IsValidHandle()
-		|| !UseCustomTexturesHandle.IsValid() || !UseCustomTexturesHandle->IsValidHandle())
-	{
-		return true;
-	}
+const UCharacterMaterialEditConfig* FCharacterMaterialEditParameterDetails::GetConfig() const
+{
+	return Impl->Config.Get();
+}
 
-	const bool bStartExpanded = true;
-	IDetailGroup& StateGroup = ParentGroup
-		? ParentGroup->AddGroup(StateProperty->GetFName(), StateHandle->GetPropertyDisplayName(), bStartExpanded)
-		: ChildBuilder.AddGroup(StateProperty->GetFName(), StateHandle->GetPropertyDisplayName(), bStartExpanded);
-	const bool bShowStateChildren = false;
-	IDetailPropertyRow& StateRow = StateGroup.HeaderProperty(StateHandle);
-	if (MakePropertyReset)
-	{
-		StateRow.OverrideResetToDefault(MakePropertyReset(StateHandle));
-	}
-	StateRow.CustomWidget(bShowStateChildren)
-		.NameContent()
-		[
-			StateHandle->CreatePropertyNameWidget()
-		];
-
-	IDetailPropertyRow& UseCustomTexturesRow = StateGroup.AddPropertyRow(UseCustomTexturesHandle.ToSharedRef());
-	if (MakePropertyReset)
-	{
-		UseCustomTexturesRow.OverrideResetToDefault(MakePropertyReset(UseCustomTexturesHandle.ToSharedRef()));
-	}
-	UseCustomTexturesRow.Visibility(TAttribute<EVisibility>::CreateLambda([AllowCustomTexturesHandle]()
-	{
-		bool bAllowCustomTextures = false;
-		return AllowCustomTexturesHandle->GetValue(bAllowCustomTextures) == FPropertyAccess::Success && bAllowCustomTextures
-			? EVisibility::Visible
-			: EVisibility::Collapsed;
-	}));
-
-	TArray<TStrongObjectPtr<UTexture2D>> Thumbnails;
-	TArray<int32> Values;
-	TArray<FText> Labels;
-	Thumbnails.Reserve(Mapping->TextureSelections.Num());
-	Values.Reserve(Mapping->TextureSelections.Num());
-	Labels.Reserve(Mapping->TextureSelections.Num());
-	for (const FCharacterMaterialTextureSelection& TextureSelection : Mapping->TextureSelections)
-	{
-		Thumbnails.Emplace(TextureSelection.Thumbnail.LoadSynchronous());
-		Values.Add(TextureSelection.PropertyValue);
-		Labels.Add(TextureSelection.Label.IsEmpty()
-			? FText::Format(LOCTEXT("TexturePresetFallback", "Preset {0}"), FText::AsNumber(TextureSelection.PropertyValue))
-			: TextureSelection.Label);
-	}
-
-	const FText PresetLabel = LOCTEXT("TexturePreset", "Texture Preset");
-	IDetailPropertyRow& SelectionRow = StateGroup.AddPropertyRow(SelectionHandle.ToSharedRef());
-	SelectionRow.DisplayName(PresetLabel);
-	if (MakePropertyReset)
-	{
-		SelectionRow.OverrideResetToDefault(MakePropertyReset(SelectionHandle.ToSharedRef()));
-	}
-	const bool bHasPresets = !Mapping->TextureSelections.IsEmpty();
-	SelectionRow.Visibility(TAttribute<EVisibility>::CreateLambda([AllowCustomTexturesHandle, UseCustomTexturesHandle, bHasPresets]()
-	{
-		if (!bHasPresets)
-		{
-			return EVisibility::Collapsed;
-		}
-
-		bool bAllowCustomTextures = false;
-		bool bUseCustomTextures = false;
-		const bool bIsCustomMode = AllowCustomTexturesHandle->GetValue(bAllowCustomTextures) == FPropertyAccess::Success && bAllowCustomTextures
-			&& UseCustomTexturesHandle->GetValue(bUseCustomTextures) == FPropertyAccess::Success && bUseCustomTextures;
-		return bIsCustomMode ? EVisibility::Collapsed : EVisibility::Visible;
-	}));
-	const bool bShowSelectionChildren = false;
-	FDetailWidgetRow& SelectionWidgetRow = SelectionRow.CustomWidget(bShowSelectionChildren);
-	SelectionWidgetRow.IsEnabled(TAttribute<bool>::CreateLambda([SelectionHandle]()
-	{
-		return SelectionHandle->IsValidHandle() && SelectionHandle->IsEditable();
-	}));
-	SelectionWidgetRow
-	.NameContent()
-	[
-		SNew(STextBlock)
-		.Text(PresetLabel)
-		.Font(FAppStyle::Get().GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-	]
-	.ValueContent()
-	.MinDesiredWidth(125.0f)
-	[
-		SNew(STextureSelectionComboBox, Thumbnails, Labels)
-		.SelectedIndex_Lambda([SelectionHandle, Values]()
-		{
-			int32 Value = 0;
-			return SelectionHandle->GetValue(Value) == FPropertyAccess::Success ? Values.IndexOfByKey(Value) : INDEX_NONE;
-		})
-		.OnSelectionChanged_Lambda([SelectionHandle, Values](int32 Index)
-		{
-			if (Values.IsValidIndex(Index) && SelectionHandle->IsValidHandle() && SelectionHandle->IsEditable())
-			{
-				SelectionHandle->SetValue(Values[Index], EPropertyValueSetFlags::DefaultFlags);
-			}
-		})
-	];
-
-	if (CustomTexturesHandle.IsValid() && CustomTexturesHandle->IsValidHandle())
-	{
-		const TSharedPtr<IPropertyHandleArray> CustomTexturesArray = CustomTexturesHandle->AsArray();
-		uint32 NumCustomTextures = 0;
-		if (CustomTexturesArray.IsValid()
-			&& CustomTexturesArray->GetNumElements(NumCustomTextures) == FPropertyAccess::Success)
-		{
-			for (uint32 Index = 0; Index < NumCustomTextures; ++Index)
-			{
-				const TSharedRef<IPropertyHandle> TextureHandle = CustomTexturesArray->GetElement(Index);
-				const TSharedPtr<IPropertyHandle> TextureNameHandle = TextureHandle->GetChildHandle(
-					GET_MEMBER_NAME_CHECKED(FCharacterMaterialEditCustomTexture, TextureName));
-				const TSharedPtr<IPropertyHandle> DefaultTextureHandle = TextureHandle->GetChildHandle(
-					GET_MEMBER_NAME_CHECKED(FCharacterMaterialEditCustomTexture, DefaultTexture));
-				if (!DefaultTextureHandle.IsValid() || !DefaultTextureHandle->IsValidHandle())
-				{
-					continue;
-				}
-
-				FName TextureName = NAME_None;
-				if (!TextureNameHandle.IsValid() || TextureNameHandle->GetValue(TextureName) != FPropertyAccess::Success || TextureName.IsNone())
-				{
-					TextureName = FName(*FString::Printf(TEXT("CustomTexture_%u"), Index + 1));
-				}
-
-				const FText TextureLabel = FText::FromName(TextureName);
-				IDetailPropertyRow& TextureRow = StateGroup.AddPropertyRow(DefaultTextureHandle.ToSharedRef());
-				if (MakePropertyReset)
-				{
-					TextureRow.OverrideResetToDefault(MakePropertyReset(DefaultTextureHandle.ToSharedRef()));
-				}
-				TextureRow.DisplayName(TextureLabel)
-					.Visibility(TAttribute<EVisibility>::CreateLambda(
-						[AllowCustomTexturesHandle, UseCustomTexturesHandle]()
-					{
-						bool bAllowCustomTextures = false;
-						bool bUseCustomTextures = false;
-						return AllowCustomTexturesHandle->GetValue(bAllowCustomTextures) == FPropertyAccess::Success && bAllowCustomTextures
-							&& UseCustomTexturesHandle->GetValue(bUseCustomTextures) == FPropertyAccess::Success && bUseCustomTextures
-							? EVisibility::Visible
-							: EVisibility::Collapsed;
-					}));
-			}
-		}
-	}
-
-	return true;
+const FCharacterMaterialEditTextureSelectionMapping* FCharacterMaterialEditParameterDetails::FindTextureSelectionMapping(FName Path) const
+{
+	return Impl->FindTextureMapping(Path);
 }
 
 bool FCharacterMaterialEditParameterDetails::CustomizeRow(IDetailPropertyRow& Row, FName Path,
@@ -447,7 +302,9 @@ bool FCharacterMaterialEditParameterDetails::CustomizeRow(IDetailPropertyRow& Ro
 			U.Handle->ResetToDefault();
 			V.Handle->ResetToDefault();
 		}));
-	Row.CustomWidget()
+	TSharedPtr<SCharacterUVColorPicker> Picker;
+	FDetailWidgetRow& WidgetRow = Row.CustomWidget();
+	WidgetRow
 		.OverrideResetToDefault(UVReset)
 		.NameContent()
 		[
@@ -455,11 +312,17 @@ bool FCharacterMaterialEditParameterDetails::CustomizeRow(IDetailPropertyRow& Ro
 			.Text(Label)
 			.Font(FAppStyle::Get().GetFontStyle(TEXT("PropertyWindow.NormalFont")))
 		]
+		// The picker sizes its color block itself, so that an expanded picker or its values can take the column's width.
 		.ValueContent()
 		.MinDesiredWidth(125.0f)
-		.MaxDesiredWidth(160.0f)
+		.MaxDesiredWidth(TOptional<float>())
 		[
-			SNew(SUVColorPicker)
+			SAssignNew(Picker, SCharacterUVColorPicker)
+			.Display(UCharacterMaterialEditViewSettings::MakeColorPickerDisplayAttribute())
+			.bShowValue(UCharacterMaterialEditViewSettings::MakeShowColorValuesAttribute())
+			.bShowUVSliders(UCharacterMaterialEditViewSettings::MakeShowUVSlidersAttribute())
+			.ColorBlockMinWidth(125.0f)
+			.ColorBlockMaxWidth(160.0f)
 			.ColorPickerTexture(Pair->Texture.Get())
 			.ColorPickerLabel(Label)
 			.ULabelOverride(U.Handle->GetPropertyDisplayName())
@@ -481,6 +344,31 @@ bool FCharacterMaterialEditParameterDetails::CustomizeRow(IDetailPropertyRow& Ro
 				}
 			})
 		];
+
+	// The row's context menu also copies and pastes the picked color's value; a pasted color moves the UV to the
+	// texture's nearest texel. The row's own Copy and Paste stay the property's.
+	const TWeakPtr<SCharacterUVColorPicker> WeakPicker = Picker;
+	WidgetRow
+		.AddCustomContextMenuAction(FUIAction(FExecuteAction::CreateLambda([WeakPicker]()
+			{
+				if (const TSharedPtr<SCharacterUVColorPicker> Pinned = WeakPicker.Pin())
+				{
+					Pinned->CopyColorValue();
+				}
+			})),
+			LOCTEXT("CopyColorValue", "Copy Color Value"),
+			FText::Format(LOCTEXT("CopyColorValueToolTip", "Copy the {0} color as hex sRGB (RRGGBBAA)."), Label),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Copy"))
+		.AddCustomContextMenuAction(FUIAction(FExecuteAction::CreateLambda([WeakPicker]()
+			{
+				if (const TSharedPtr<SCharacterUVColorPicker> Pinned = WeakPicker.Pin())
+				{
+					Pinned->PasteColorValueFromClipboard();
+				}
+			})),
+			LOCTEXT("PasteColorValue", "Paste Color Value"),
+			FText::Format(LOCTEXT("PasteColorValueToolTip", "Set {0} to the texture's nearest color to the copied color (hex, R, G, B or a copied color property)."), Label),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Paste"));
 	return true;
 }
 

@@ -234,11 +234,11 @@ bool FCharacterViewportProfileLifecycleTest::RunTest(const FString& Parameters)
 	}
 
 	TArray<FName> Events;
-	Tool->OnChanged.AddLambda([&Events]()
+	Tool->OnChanged.AddLambda([&Events](FConstStructView)
 	{
 		Events.Add(TEXT("Changed"));
 	});
-	Tool->OnCommitted.AddLambda([&Events]()
+	Tool->OnCommitted.AddLambda([&Events](FConstStructView)
 	{
 		Events.Add(TEXT("Committed"));
 	});
@@ -372,11 +372,11 @@ bool FCharacterViewportProfileUndoTest::RunTest(const FString& Parameters)
 
 	Tool->SetViewportController(&Controller);
 	TArray<FName> Events;
-	Tool->OnChanged.AddLambda([&Events]()
+	Tool->OnChanged.AddLambda([&Events](FConstStructView)
 	{
 		Events.Add(TEXT("Changed"));
 	});
-	Tool->OnCommitted.AddLambda([&Events]()
+	Tool->OnCommitted.AddLambda([&Events](FConstStructView)
 	{
 		Events.Add(TEXT("Committed"));
 	});
@@ -461,7 +461,7 @@ bool FCharacterViewportProfileToolbarTest::RunTest(const FString& Parameters)
 	}
 	Tool->SetViewportController(&Controller);
 	int32 NumCommits = 0;
-	Tool->OnCommitted.AddLambda([&NumCommits]()
+	Tool->OnCommitted.AddLambda([&NumCommits](FConstStructView)
 	{
 		++NumCommits;
 	});
@@ -548,7 +548,7 @@ bool FCharacterViewportProfileResetTest::RunTest(const FString& Parameters)
 	Tool->SetViewportController(&Controller);
 	TestFalse(TEXT("Newly applied non-default profile is unchanged"), Tool->HasViewportProfileChanges());
 	int32 NumCommits = 0;
-	Tool->OnCommitted.AddLambda([&NumCommits]()
+	Tool->OnCommitted.AddLambda([&NumCommits](FConstStructView)
 	{
 		++NumCommits;
 	});
@@ -608,7 +608,7 @@ bool FCharacterViewportPostProcessTest::RunTest(const FString& Parameters)
 	}
 	Tool->SetViewportController(&Controller);
 	int32 NumCommits = 0;
-	Tool->OnCommitted.AddLambda([&NumCommits]()
+	Tool->OnCommitted.AddLambda([&NumCommits](FConstStructView)
 	{
 		++NumCommits;
 	});
@@ -710,11 +710,11 @@ bool FCharacterViewportShowFlagSettingsTest::RunTest(const FString& Parameters)
 	Tool->SetViewportController(&FirstController);
 	int32 NumChanges = 0;
 	int32 NumCommits = 0;
-	Tool->OnChanged.AddLambda([&NumChanges]()
+	Tool->OnChanged.AddLambda([&NumChanges](FConstStructView)
 	{
 		++NumChanges;
 	});
-	Tool->OnCommitted.AddLambda([&NumCommits]()
+	Tool->OnCommitted.AddLambda([&NumCommits](FConstStructView)
 	{
 		++NumCommits;
 	});
@@ -851,7 +851,7 @@ bool FCharacterViewportShowFlagUndoTest::RunTest(const FString& Parameters)
 	}
 	Tool->SetViewportController(&Controller);
 	int32 NumCommits = 0;
-	Tool->OnCommitted.AddLambda([&NumCommits]()
+	Tool->OnCommitted.AddLambda([&NumCommits](FConstStructView)
 	{
 		++NumCommits;
 	});

@@ -657,7 +657,7 @@ void SCharacterLightingEnvironmentToolWidget::HandleResetLightRotation()
 	HandleLightRotationChanged(DefaultLightRotation);
 }
 
-void SCharacterLightingEnvironmentToolWidget::RefreshFromTool()
+void SCharacterLightingEnvironmentToolWidget::RefreshFromTool(FConstStructView Payload)
 {
 	// Re-sync the tile selection to the tool's active scenario (cleared when a custom environment is active).
 	SyncTileSelectionToSelectedId();

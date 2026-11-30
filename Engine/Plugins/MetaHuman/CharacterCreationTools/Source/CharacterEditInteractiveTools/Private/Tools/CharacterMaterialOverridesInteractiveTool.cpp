@@ -120,7 +120,7 @@ void UCharacterMaterialOverridesInteractiveTool::RefreshProperties()
 		});
 }
 
-void UCharacterMaterialOverridesInteractiveTool::SynchronizeHostState()
+void UCharacterMaterialOverridesInteractiveTool::SynchronizeHostState(FConstStructView Payload)
 {
 	if (bApplyingPanelEdit || !IsValid(HostTool) || !IsValid(ToolProperties))
 	{

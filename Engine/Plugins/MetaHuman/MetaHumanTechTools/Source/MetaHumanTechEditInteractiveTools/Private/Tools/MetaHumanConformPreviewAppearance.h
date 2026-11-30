@@ -7,6 +7,7 @@
 #include "UObject/Object.h"
 #include "MetaHumanConformPreviewAppearance.generated.h"
 
+struct FConstStructView;
 class UCharacterMaterialEditTool;
 class UMetaHumanConformPreviewProperties;
 class UMetaHumanConformTargetScene;
@@ -27,7 +28,7 @@ public:
 
 private:
 	void UpdateCharacterAppearance();
-	void HandlePreviewAppearanceChanged();
+	void HandlePreviewAppearanceChanged(FConstStructView Payload);
 
 	UPROPERTY()
 	TWeakObjectPtr<UMetaHumanConformPreviewProperties> Properties;

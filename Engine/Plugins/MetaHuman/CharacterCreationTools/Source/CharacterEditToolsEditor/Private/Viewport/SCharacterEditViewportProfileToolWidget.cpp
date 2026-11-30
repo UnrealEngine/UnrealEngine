@@ -171,7 +171,7 @@ void SCharacterEditViewportProfileToolWidget::ResolveTool()
 	UpdateCachedResetState(FPlatformTime::Seconds(), true);
 }
 
-void SCharacterEditViewportProfileToolWidget::HandleToolChanged()
+void SCharacterEditViewportProfileToolWidget::HandleToolChanged(FConstStructView Payload)
 {
 	UpdateCachedResetState(FPlatformTime::Seconds(), false);
 }

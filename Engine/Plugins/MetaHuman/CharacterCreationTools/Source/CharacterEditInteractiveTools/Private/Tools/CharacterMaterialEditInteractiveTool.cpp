@@ -137,7 +137,7 @@ void UCharacterMaterialEditInteractiveTool::OnPropertyModified(UObject* Property
 	}
 }
 
-void UCharacterMaterialEditInteractiveTool::HandleHostStateChanged()
+void UCharacterMaterialEditInteractiveTool::HandleHostStateChanged(FConstStructView Payload)
 {
 	// Ignore OnChanged broadcasts caused by this tool's own panel-driven edits (the panel is already current,
 	// and refreshing mid-edit would tear down the active color picker). Only react to host-driven changes such
