@@ -36,9 +36,15 @@ namespace UE::MeshPaintingGpu
 
 	/**
 	 * Reads a rect of mip 0 back from the GPU and waits for it. Texels are returned row by row, as stored (no gamma conversion).
-	 * Supports the formats the paint backend uses: PF_R32_FLOAT, PF_A32B32G32R32F, PF_A16B16G16R16 and PF_R8G8.
+	 * Supports the formats the paint backend uses: PF_R32_FLOAT, PF_A32B32G32R32F, PF_A16B16G16R16, PF_G16 and PF_R8G8.
 	 */
 	void ReadTextureRect_RenderThread(FRHICommandListImmediate& InOutRHICmdList, FRHITexture* InTexture, FIntRect const& InRect, TArray<FLinearColor>& OutTexels);
+
+	/**
+	 * ReadTextureRect_RenderThread for the same rect of two textures, with one wait for the GPU.
+	 * InSecondTexture can be null, and OutSecondTexels is then empty.
+	 */
+	void ReadTextureRects_RenderThread(FRHICommandListImmediate& InOutRHICmdList, FRHITexture* InFirstTexture, FRHITexture* InSecondTexture, FIntRect const& InRect, TArray<FLinearColor>& OutFirstTexels, TArray<FLinearColor>& OutSecondTexels);
 
 	/** Game thread version of ReadTextureRect_RenderThread. Blocks on the render thread. */
 	TArray<FLinearColor> ReadTextureRect(FRHITexture* InTexture, FIntRect const& InRect);

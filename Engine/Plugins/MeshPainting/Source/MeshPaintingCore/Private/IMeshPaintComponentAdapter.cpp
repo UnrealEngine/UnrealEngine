@@ -148,6 +148,13 @@ namespace UE::MeshPaintingToolset
 				}
 			}
 
+			static bool IsOverridden(UMaterialInterface const* InMaterial, UTexture const* InSourceTexture)
+			{
+				// The key holds the material as it was registered, the lookup doesn't change it.
+				const FOverrideKey Pair = FOverrideKey(TWeakObjectPtr<UMaterialInterface>(const_cast<UMaterialInterface*>(InMaterial)), TWeakObjectPtr<const UTexture>(InSourceTexture));
+				return OverridesData.Contains(Pair);
+			}
+
 			static void FreeOverrideOwnership(const FDefaultTextureOverride* Requester)
 			{
 				TSet<FOverrideKey, DefaultKeyFuncs<FOverrideKey>, TInlineSetAllocator<2>> Overrides;
@@ -407,6 +414,26 @@ namespace UE::MeshPaintingToolset
 		ApplyOrRemoveTextureOverride(InMeshComponent, SourceTexture, OverrideTexture, MaterialUpdateContext);
 	}
 
+
+	bool FDefaultTextureOverride::IsTextureOverridden(UMaterialInterface const* InMaterial, UTexture const* InSourceTexture)
+	{
+		check(IsInGameThread());
+
+		if (InMaterial == nullptr)
+		{
+			return false;
+		}
+
+		// The one material ApplyOrRemoveTextureOverride registers an override on for this material.
+		// That is the first instance up the chain with its own static permutation, else the base material.
+		UMaterialInstance const* Instance = Cast<UMaterialInstance>(InMaterial);
+		while (Instance != nullptr && !Instance->bHasStaticPermutationResource)
+		{
+			Instance = Cast<UMaterialInstance>(Instance->Parent);
+		}
+		UMaterialInterface const* OverriddenMaterial = (Instance != nullptr) ? static_cast<UMaterialInterface const*>(Instance) : InMaterial->GetMaterial();
+		return OverriddenMaterial != nullptr && Private::FGlobalTextureOverrideState::IsOverridden(OverriddenMaterial, InSourceTexture);
+	}
 
 	FDefaultTextureOverride::~FDefaultTextureOverride()
 	{

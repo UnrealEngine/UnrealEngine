@@ -1,40 +1,23 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// Applies a batch of brush dabs to the tiles of a paint texture.
-// Every texel knows where it is on the mesh from the position atlas, so a dab is a pure per texel evaluation.
+// Applies a batch of brush dabs to a paint texture. Three passes share the dab loop and the stroke layer:
+//
+// MESHPAINT_PASS_ATLAS: works over tiles of the texture.
+// Every texel knows where it is on the mesh from the position atlas. Each thread writes its own texel in place.
+// MESHPAINT_PASS_SAMPLES: works over blocks of a sample list.
+// Several samples can name one texel, so a thread writes with an atomic max.
+// MESHPAINT_PASS_COMPOSE: works over tiles of the texture.
+// After the sample passes of a run of dabs of one color. It moves the scratch into the stroke layer and the working texture, and leaves the scratch empty.
 
 #include "/Engine/Public/Platform.ush"
 #include "/Plugin/MeshPainting/Private/MeshPaintBrush.ush"
+#include "/Plugin/MeshPainting/Private/MeshPaintDabData.ush"
 
-// MESHPAINT_TILE_SIZE (texels per tile side) and THREADGROUP_SIZE are set by FMeshPaintDabBatchCS.
+// Must match EMeshPaintDabPass in MeshPaintGpuShaders.h.
+#define MESHPAINT_PASS_ATLAS 0
+#define MESHPAINT_PASS_SAMPLES 1
+#define MESHPAINT_PASS_COMPOSE 2
 
-// Must match FMeshPaintDabData in MeshPaintGpuShaders.h.
-struct FMeshPaintDabData
-{
-	// Brush frame. The dab normal is the axis of the brush cylinder.
-	float4 AxisX;
-	float4 AxisY;
-	float4 Normal;
-	// Relative to the origin of the pass.
-	float4 Location;
-	float4 Color;
-};
-
-// Must match FMeshPaintTargetData in MeshPaintGpuShaders.h.
-struct FMeshPaintTargetData
-{
-	// Rows of the matrix from atlas local space to the pass relative world space.
-	float4 LocalToWorld[3];
-	// Rows of the inverse transpose, which takes a local front face normal to a world front face normal for mirrored transforms too.
-	float4 NormalToWorld[3];
-};
-
-// RGB: position normalised to the atlas bounds. A: 0 for a texel no triangle reaches, otherwise the normal code.
-Texture2D<float4> AtlasPositionTexture;
-// The texture as it was when the stroke began.
-Texture2D<float4> StartTexture;
-// The declared type of a texture written through an unordered access view has to match its format, unorm or float.
-// The working texture, the layer color and the mask are unorm or float together.
 #if MESHPAINT_UNORM
 #define MESHPAINT_COLOR_TYPE UNORM float4
 #define MESHPAINT_MASK_TYPE UNORM float
@@ -43,19 +26,17 @@ Texture2D<float4> StartTexture;
 #define MESHPAINT_MASK_TYPE float
 #endif
 
-// The textures below are painted in place. A thread reads and writes only its own texel, so it never sees the write
-// of another thread.
-RWTexture2D<MESHPAINT_COLOR_TYPE> RWWorkingTexture;
-// The paint of the stroke so far, its color and its mask. Reading them needs typed loads through an unordered access view.
-// The formats are picked among those that have them, and CanRunGpuBackend checks there is one.
-#if MESHPAINT_LAYER_COLOR
-RWTexture2D<MESHPAINT_COLOR_TYPE> RWLayerColorTexture;
-#endif
-RWTexture2D<MESHPAINT_MASK_TYPE> RWLayerMaskTexture;
+// The tiles of the pass, or the blocks of a sample pass.
+StructuredBuffer<uint> TileBuffer;
+int2 TextureSize;
+uint NumTilesPerRow;
 // The color of every dab of the stroke so far, while they all share one. The layer color is then not stored.
 float4 StrokeColor;
+// 1 for the channels the brush writes.
+float4 WriteMask;
 
-StructuredBuffer<uint> TileBuffer;
+#if MESHPAINT_PASS != MESHPAINT_PASS_COMPOSE
+
 StructuredBuffer<FMeshPaintDabData> DabBuffer;
 StructuredBuffer<FMeshPaintTargetData> TargetBuffer;
 
@@ -65,10 +46,6 @@ float FalloffStrength;
 float BrushFlow;
 float3 AtlasBoundsMin;
 float3 AtlasBoundsExtent;
-// 1 for the channels the brush writes.
-float4 WriteMask;
-int2 TextureSize;
-uint NumTilesPerRow;
 uint NumDabs;
 uint NumTargets;
 // GetBackfaceCosine of the brush. Below -1 nothing is culled.
@@ -96,11 +73,6 @@ float3 DecodeAtlasNormal(uint Code)
 	return normalize(Normal);
 }
 
-float3 TransformRows(float4 Rows[3], float4 Vector)
-{
-	return float3(dot(Rows[0], Vector), dot(Rows[1], Vector), dot(Rows[2], Vector));
-}
-
 // Amount of paint a dab puts on a surface point of a target.
 float ComputeDabAmount(FMeshPaintBrushFalloff Falloff, FMeshPaintDabData Dab, FMeshPaintTargetData Target, float3 LocalPosition, float3 LocalNormal)
 {
@@ -124,6 +96,56 @@ float ComputeDabAmount(FMeshPaintBrushFalloff Falloff, FMeshPaintDabData Dab, FM
 	}
 	return MeshPaintComputeBrushFalloff(Falloff, length(InPlane), abs(dot(Offset, Dab.Normal.xyz)));
 }
+
+// Runs the dabs of the pass, or the fill, on the stroke layer of a surface point.
+void ApplyDabs(float3 LocalPosition, float3 LocalNormal, inout float4 LayerColor, inout float Mask)
+{
+	if (bFill != 0)
+	{
+		// No falloff, no facing test and no flow.
+		MeshPaintAccumulateStrokeLayer(DabBuffer[0].Color, FalloffStrength, 1.0f, LayerColor, Mask);
+		return;
+	}
+
+	FMeshPaintBrushFalloff Falloff;
+	Falloff.Radius = FalloffParams.x;
+	Falloff.InnerRadius = FalloffParams.y;
+	Falloff.Depth = FalloffParams.z;
+	Falloff.InnerDepth = FalloffParams.w;
+	Falloff.Strength = FalloffStrength;
+
+	for (uint DabIndex = 0; DabIndex < NumDabs; ++DabIndex)
+	{
+		const FMeshPaintDabData Dab = DabBuffer[DabIndex];
+
+		// A surface point that several targets share takes the dab once, with the largest coverage any of them gives it.
+		float Coverage = 0.0f;
+		for (uint TargetIndex = 0; TargetIndex < NumTargets; ++TargetIndex)
+		{
+			Coverage = max(Coverage, ComputeDabAmount(Falloff, Dab, TargetBuffer[TargetIndex], LocalPosition, LocalNormal));
+		}
+
+		MeshPaintAccumulateStrokeLayer(Dab.Color, Coverage, BrushFlow, LayerColor, Mask);
+	}
+}
+
+#endif // MESHPAINT_PASS != MESHPAINT_PASS_COMPOSE
+
+#if MESHPAINT_PASS == MESHPAINT_PASS_ATLAS
+
+// RGB: position normalised to the atlas bounds. A: 0 for a texel no triangle reaches, otherwise the normal code.
+Texture2D<float4> AtlasPositionTexture;
+// The texture as it was when the stroke began.
+Texture2D<float4> StartTexture;
+// The textures below are painted in place. A thread reads and writes only its own texel, so it never sees the write
+// of another thread.
+RWTexture2D<MESHPAINT_COLOR_TYPE> RWWorkingTexture;
+// The paint of the stroke so far, its color and its mask. Reading them needs typed loads through an unordered access view.
+// The formats are picked among those that have them, and CanRunGpuBackend checks there is one.
+#if MESHPAINT_LAYER_COLOR
+RWTexture2D<MESHPAINT_COLOR_TYPE> RWLayerColorTexture;
+#endif
+RWTexture2D<MESHPAINT_MASK_TYPE> RWLayerMaskTexture;
 
 [numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
 void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
@@ -154,38 +176,7 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 #endif
 	float Mask = RWLayerMaskTexture[Texel];
 
-	if (bFill != 0)
-	{
-		// No falloff, no facing test and no flow.
-		MeshPaintAccumulateStrokeLayer(DabBuffer[0].Color, FalloffStrength, 1.0f, LayerColor, Mask);
-	}
-	else
-	{
-		FMeshPaintBrushFalloff Falloff;
-		Falloff.Radius = FalloffParams.x;
-		Falloff.InnerRadius = FalloffParams.y;
-		Falloff.Depth = FalloffParams.z;
-		Falloff.InnerDepth = FalloffParams.w;
-		Falloff.Strength = FalloffStrength;
-
-		// A position source with several candidate positions per texel would take the largest coverage over them too.
-		const float3 LocalPosition = AtlasBoundsMin + AtlasPosition.rgb * AtlasBoundsExtent;
-		const float3 LocalNormal = DecodeAtlasNormal(AtlasNormalCode);
-
-		for (uint DabIndex = 0; DabIndex < NumDabs; ++DabIndex)
-		{
-			const FMeshPaintDabData Dab = DabBuffer[DabIndex];
-
-			// A texel that several targets share takes the dab once, with the largest coverage any of them gives it.
-			float Coverage = 0.0f;
-			for (uint TargetIndex = 0; TargetIndex < NumTargets; ++TargetIndex)
-			{
-				Coverage = max(Coverage, ComputeDabAmount(Falloff, Dab, TargetBuffer[TargetIndex], LocalPosition, LocalNormal));
-			}
-
-			MeshPaintAccumulateStrokeLayer(Dab.Color, Coverage, BrushFlow, LayerColor, Mask);
-		}
-	}
+	ApplyDabs(AtlasBoundsMin + AtlasPosition.rgb * AtlasBoundsExtent, DecodeAtlasNormal(AtlasNormalCode), LayerColor, Mask);
 
 	RWWorkingTexture[Texel] = MeshPaintComposeStrokeResult(Start, LayerColor, Mask, WriteMask);
 #if MESHPAINT_LAYER_COLOR
@@ -193,3 +184,100 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 #endif
 	RWLayerMaskTexture[Texel] = Mask;
 }
+
+#elif MESHPAINT_PASS == MESHPAINT_PASS_SAMPLES
+
+// Must match FMeshPaintSurfaceSample in MeshPaintPositionSource.h: six 16 bit values.
+struct FMeshPaintSurfaceSample
+{
+	// Position X and Y, normalised to the bounds.
+	uint PositionXY;
+	// Position Z, and the normal code of an atlas texel.
+	uint PositionZAndNormal;
+	// Texel X and Y. 0xFFFF pads the last block.
+	uint Texel;
+};
+
+StructuredBuffer<FMeshPaintSurfaceSample> SampleBuffer;
+// The mask of the stroke layer, which no thread of a sample pass writes.
+Texture2D<float> LayerMaskTexture;
+// One element per texel: the bits of the largest mask a sample of the texel got from the dabs of the run. 0 when no
+// sample raised the mask, which is also the float 0.
+RWTexture2D<uint> RWScratchTexture;
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	// The dispatch is a row of blocks, each as many samples as a tile has texels.
+	const uint Block = TileBuffer[DispatchThreadId.x / MESHPAINT_TILE_SIZE];
+	const FMeshPaintSurfaceSample Sample = SampleBuffer[Block * (MESHPAINT_TILE_SIZE * MESHPAINT_TILE_SIZE) + DispatchThreadId.y * MESHPAINT_TILE_SIZE + DispatchThreadId.x % MESHPAINT_TILE_SIZE];
+	const int2 Texel = int2(Sample.Texel & 0xffffu, Sample.Texel >> 16);
+	if (Texel.x == 0xffff)
+	{
+		return;
+	}
+
+	const float Mask = LayerMaskTexture.Load(int3(Texel, 0));
+	const float3 Normalized = float3(Sample.PositionXY & 0xffffu, Sample.PositionXY >> 16, Sample.PositionZAndNormal & 0xffffu) / 65535.0f;
+
+	// Only the mask is kept. The dabs of a run have one color, which the compose pass blends in by how far the mask rose.
+	float4 LayerColor = StrokeColor;
+	float NewMask = Mask;
+	ApplyDabs(AtlasBoundsMin + Normalized * AtlasBoundsExtent, DecodeAtlasNormal(Sample.PositionZAndNormal >> 16), LayerColor, NewMask);
+
+	// The mask never falls, so the bits of a positive float order as the floats do.
+	if (NewMask > Mask)
+	{
+		InterlockedMax(RWScratchTexture[Texel], asuint(NewMask));
+	}
+}
+
+#else // MESHPAINT_PASS_COMPOSE
+
+Texture2D<float4> StartTexture;
+RWTexture2D<MESHPAINT_COLOR_TYPE> RWWorkingTexture;
+#if MESHPAINT_LAYER_COLOR
+RWTexture2D<MESHPAINT_COLOR_TYPE> RWLayerColorTexture;
+#endif
+RWTexture2D<MESHPAINT_MASK_TYPE> RWLayerMaskTexture;
+RWTexture2D<uint> RWScratchTexture;
+// The color of the dabs of the run.
+float4 RunColor;
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	const uint Tile = TileBuffer[DispatchThreadId.x / MESHPAINT_TILE_SIZE];
+	const int2 TileOrigin = int2(Tile % NumTilesPerRow, Tile / NumTilesPerRow) * MESHPAINT_TILE_SIZE;
+	const int2 Texel = TileOrigin + int2(DispatchThreadId.x % MESHPAINT_TILE_SIZE, DispatchThreadId.y);
+	if (any(Texel >= TextureSize))
+	{
+		return;
+	}
+
+	const uint Raised = RWScratchTexture[Texel];
+	if (Raised == 0)
+	{
+		return;
+	}
+	RWScratchTexture[Texel] = 0;
+
+	const float Mask = RWLayerMaskTexture[Texel];
+	const float NewMask = asfloat(Raised);
+	if (NewMask <= Mask)
+	{
+		return;
+	}
+
+	// What MeshPaintAccumulateStrokeLayer gives for dabs of one color that raise the mask this far.
+#if MESHPAINT_LAYER_COLOR
+	const float4 LayerColor = lerp(RWLayerColorTexture[Texel], RunColor, (NewMask - Mask) / NewMask);
+	RWLayerColorTexture[Texel] = LayerColor;
+#else
+	const float4 LayerColor = StrokeColor;
+#endif
+	RWLayerMaskTexture[Texel] = NewMask;
+	RWWorkingTexture[Texel] = MeshPaintComposeStrokeResult(StartTexture.Load(int3(Texel, 0)), LayerColor, NewMask, WriteMask);
+}
+
+#endif

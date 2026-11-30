@@ -13,6 +13,7 @@
 #include "Math/Color.h"
 #include "Math/IntPoint.h"
 #include "Math/IntRect.h"
+#include "MeshPaintPositionSource.h"
 #include "MeshPaintSeamGutter.h"
 #include "Misc/Guid.h"
 #include "PixelFormat.h"
@@ -40,7 +41,9 @@ namespace UE::MeshPaintingCore
 
 namespace UE::MeshPaintingGpu
 {
+	class FMeshPaintSampleList;
 	class FMeshPaintUVAtlas;
+	struct FMeshPaintPositionBake;
 
 	/**
 	 * The GPU copy of a texture being painted. It holds linear values, like the working image of the CPU backend.
@@ -58,6 +61,11 @@ namespace UE::MeshPaintingGpu
 		 */
 		TObjectPtr<UVirtualTextureAdapter> PreviewAdapter;
 		FIntPoint Size = FIntPoint::ZeroValue;
+		/**
+		 * Texels along each side of a page of dab culling, dirty tracking and preview flush.
+		 * We usually set to the virtual texture tile size so that we can reuse 1-1 for virtual texture page invalidation.
+		 */
+		int32 PageSize = UE::MeshPaintingGpu::GDefaultAtlasPageSize;
 		EPixelFormat Format = PF_Unknown;
 		/** Id of the texture source the render target matches. A different id means the texture changed behind our back. */
 		FGuid SourceId;
@@ -76,6 +84,8 @@ namespace UE::MeshPaintingGpu
 		 * next stroke doesn't bake them again. Plain C++ objects, they need no reporting to the garbage collector.
 		 */
 		TArray<TSharedPtr<FMeshPaintUVAtlas>> HeldAtlases;
+		/** The sample lists the texture was last painted through, held like the atlases. */
+		TArray<TSharedPtr<FMeshPaintSampleList>> HeldSampleLists;
 		/** World box of the paint applied since the preview last drew it. Filled by the backend, emptied by the preview. */
 		FBox PreviewWorldBounds = FBox(ForceInit);
 		uint64 LastUse = 0;
@@ -95,6 +105,7 @@ class UMeshPaintGpuSubsystem : public UEditorSubsystem
 public:
 	using FGpuWorkingTexture = UE::MeshPaintingGpu::FGpuWorkingTexture;
 	using FMeshPaintUVAtlas = UE::MeshPaintingGpu::FMeshPaintUVAtlas;
+	using FMeshPaintSampleList = UE::MeshPaintingGpu::FMeshPaintSampleList;
 
 	/** Null without an editor, and once the editor has shut its subsystems down. Pointers to working textures are dead by then. */
 	static UMeshPaintGpuSubsystem* Get();
@@ -139,17 +150,33 @@ public:
 		const int32 InGutterTexels = UE::MeshPaintingCore::GDefaultSeamGutterTexels,
 		UE::MeshPaintingCore::FMeshPaintTextureSections const* InSections = nullptr);
 
-	/** Number of atlases baked since the editor started. Used by tests. */
+	/**
+	 * Returns the position source of the LOD 0 geometry of a component for a request, baking it the first time.
+	 * The result will be an atlas, a sample list, or with an automatic request whichever the UVs of the mesh need.
+	 * A mesh can have an atlas and a sample list in the cache, and what an automatic request baked also serves a request for that kind.
+	 * A mesh where sample counts per UV are too high to paint returns only bTooDeep. That answer is cached as well.
+	 */
+	UE::MeshPaintingGpu::FMeshPaintPositionBake FindOrBakePositionSource(
+		UStaticMeshComponent const* InComponent,
+		IMeshPaintComponentAdapter const& InAdapter,
+		const int32 InUVChannel,
+		const FIntPoint InSize,
+		const int32 InGutterTexels,
+		UE::MeshPaintingCore::FMeshPaintTextureSections const* InSections,
+		const UE::MeshPaintingGpu::EMeshPaintPositionSourceRequest InRequest,
+		const int32 InPageSize);
+
+	/** Number of atlases and sample lists baked since the editor started. Used by tests. */
 	int32 GetNumAtlasBakes() const
 	{
 		return NumAtlasBakes;
 	}
 
 	/**
-	 * Replaces the atlases a working texture holds. Only atlases still in the cache are kept: one dropped while a stroke painted
-	 * through it, by a mesh rebuild, ReleaseAll or a full detail bake, would stay alive without being counted.
+	 * Replaces the atlases and the sample lists a working texture holds. Only those still in the cache are kept: one dropped
+	 * while a stroke painted through it, by a mesh rebuild, ReleaseAll or a full detail bake, would stay alive without being counted.
 	 */
-	void HoldAtlases(FGpuWorkingTexture& InOutWorkingTexture, TConstArrayView<TSharedPtr<FMeshPaintUVAtlas>> InAtlases);
+	void HoldAtlases(FGpuWorkingTexture& InOutWorkingTexture, TConstArrayView<TSharedPtr<FMeshPaintUVAtlas>> InAtlases, TConstArrayView<TSharedPtr<FMeshPaintSampleList>> InSampleLists = TConstArrayView<TSharedPtr<FMeshPaintSampleList>>());
 
 	/** Drops the atlases baked from a mesh. Called when the mesh is rebuilt. */
 	void InvalidateMesh(UStaticMesh const* InSourceMesh);
@@ -186,12 +213,22 @@ private:
 		TWeakObjectPtr<UStaticMesh> SourceMesh;
 		int32 UVChannel = 0;
 		FIntPoint Size = FIntPoint::ZeroValue;
+		int32 PageSize = UE::MeshPaintingGpu::GDefaultAtlasPageSize;
 		int32 GutterTexels = UE::MeshPaintingCore::GDefaultSeamGutterTexels;
 		/** The sections baked, ascending. Empty means every section. */
 		TArray<int32> SectionIndices;
 		bool bFullDetail = false;
+		UE::MeshPaintingGpu::EMeshPaintPositionSourceRequest Request = UE::MeshPaintingGpu::EMeshPaintPositionSourceRequest::Atlas;
+		/** One of the two, or neither for a mesh too deep to paint. */
 		TSharedPtr<FMeshPaintUVAtlas> Atlas;
+		TSharedPtr<FMeshPaintSampleList> SampleList;
+		bool bTooDeep = false;
+		bool bTooLargeForSampleList = false;
 		uint64 LastUse = 0;
+
+		uint64 GetMemorySize() const;
+		/** Nothing but the cache holds the position source. */
+		bool IsUnused() const;
 	};
 
 	void OnMeshBuilt(UStaticMesh* InMesh);

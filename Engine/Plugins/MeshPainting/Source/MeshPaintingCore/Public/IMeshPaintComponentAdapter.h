@@ -143,6 +143,9 @@ namespace UE::MeshPaintingToolset
 		UE_DEPRECATED(5.7, "Use the version that takes a FMaterialUpdateContext.")
 		UE_API void ApplyOrRemoveTextureOverride(UMeshComponent* InMeshComponent, UTexture* SourceTexture, UTexture* OverrideTexture) const;
 
+		/** True while any override of the source texture is up on the material. */
+		UE_API static bool IsTextureOverridden(UMaterialInterface const* InMaterial, UTexture const* InSourceTexture);
+
 		UE_API ~FDefaultTextureOverride();
 
 		FDefaultTextureOverride() = default;

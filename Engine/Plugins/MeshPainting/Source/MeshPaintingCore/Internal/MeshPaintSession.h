@@ -43,6 +43,12 @@ namespace UE::MeshPaintingCore
 		virtual void OnPaintTextureReleased(UTexture const* InTexture)
 		{
 		}
+
+		/** The texture that holds a paint texture with the paint of the running stroke, if the state shows one. Not virtual textured. */
+		virtual UTexture* FindPreviewTexture(UTexture const* InPaintTexture) const
+		{
+			return nullptr;
+		}
 	};
 
 	/**
@@ -77,6 +83,12 @@ namespace UE::MeshPaintingCore
 		 * A release while a stroke uses the texture is ignored, not deferred, so release it after the stroke ends.
 		 */
 		UE_API void ReleasePaintTexture(UTexture const* InTexture);
+
+		/**
+		 * The texture a backend shows in place of a paint texture while it previews strokes on it, which holds the paint of the running stroke.
+		 * Null when the texture is not previewed. For views that draw the paint texture themselves.
+		 */
+		UE_API UTexture* FindPreviewTexture(UTexture const* InPaintTexture) const;
 
 		/** Paint adapters shared by the strokes and queries of the session. Building one copies the mesh and builds a BVH. */
 		UE_API Private::FAdapterCache& GetAdapterCache();

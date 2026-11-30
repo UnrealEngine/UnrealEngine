@@ -71,6 +71,18 @@ namespace UE::MeshPaintingCore
 		}
 	}
 
+	UTexture* FMeshPaintSession::FindPreviewTexture(UTexture const* InPaintTexture) const
+	{
+		for (TPair<FName, TUniquePtr<IMeshPaintSessionState>> const& State : States)
+		{
+			if (UTexture* PreviewTexture = State.Value->FindPreviewTexture(InPaintTexture))
+			{
+				return PreviewTexture;
+			}
+		}
+		return nullptr;
+	}
+
 	Private::FAdapterCache& FMeshPaintSession::GetAdapterCache()
 	{
 		return AdapterCache;

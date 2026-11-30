@@ -1,0 +1,70 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Public/Platform.ush"
+#include "/Plugin/MeshPainting/Private/MeshPaintDabData.ush"
+
+// The tiles of the pages near the dabs, x + y * tiles per row, or the blocks of the chunks near them.
+StructuredBuffer<uint> CandidateTileBuffer;
+// The candidates a dab reaches, in no order.
+RWStructuredBuffer<uint> RWReachedTileBuffer;
+// The arguments of the dab pass. X starts at 0 and grows by the thread groups of every reached tile, Y and Z are set by the caller.
+RWBuffer<uint> RWDispatchArgs;
+#if MESHPAINT_CULL_BLOCKS
+// One per block. XYZ: the centre of a sphere around the samples of the block, in local space. W: its radius.
+StructuredBuffer<float4> BlockBoundsBuffer;
+#else
+// One texel per tile. RGB: the centre of a sphere around the surface points of the texels of the tile, in local space. A: its radius.
+Texture2D<float4> TileBoundsTexture;
+#endif
+StructuredBuffer<FMeshPaintDabData> DabBuffer;
+StructuredBuffer<FMeshPaintTargetData> TargetBuffer;
+// No dab paints further from its location than this, in world space.
+float CullRadius;
+uint NumCandidateTiles;
+uint NumTilesPerRow;
+uint NumDabs;
+uint NumTargets;
+
+// Whether a dab can reach a surface point of the tile through one of the targets. Loose, never lossy.
+bool IsTileReached(uint Tile)
+{
+#if MESHPAINT_CULL_BLOCKS
+	const float4 TileBounds = BlockBoundsBuffer[Tile];
+#else
+	const float4 TileBounds = TileBoundsTexture.Load(int3(Tile % NumTilesPerRow, Tile / NumTilesPerRow, 0));
+#endif
+	for (uint TargetIndex = 0; TargetIndex < NumTargets; ++TargetIndex)
+	{
+		const FMeshPaintTargetData Target = TargetBuffer[TargetIndex];
+		const float3 Centre = TransformRows(Target.LocalToWorld, float4(TileBounds.xyz, 1.0f));
+		const float Reach = CullRadius + TileBounds.w * Target.CullScale.x;
+		for (uint DabIndex = 0; DabIndex < NumDabs; ++DabIndex)
+		{
+			const float3 Offset = Centre - DabBuffer[DabIndex].Location.xyz;
+			if (dot(Offset, Offset) <= Reach * Reach)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (DispatchThreadId.x >= NumCandidateTiles)
+	{
+		return;
+	}
+
+	const uint Tile = CandidateTileBuffer[DispatchThreadId.x];
+	if (!IsTileReached(Tile))
+	{
+		return;
+	}
+
+	uint FirstGroup;
+	InterlockedAdd(RWDispatchArgs[0], GROUPS_PER_TILE, FirstGroup);
+	RWReachedTileBuffer[FirstGroup / GROUPS_PER_TILE] = Tile;
+}

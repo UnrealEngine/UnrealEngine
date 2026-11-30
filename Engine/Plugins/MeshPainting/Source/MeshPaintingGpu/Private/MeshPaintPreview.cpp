@@ -250,6 +250,16 @@ namespace UE::MeshPaintingGpu
 		});
 	}
 
+	UTexture* FMeshPaintPreviewState::FindPreviewTexture(UTexture const* InPaintTexture) const
+	{
+		FPreview const* Preview = Previews.FindByPredicate([InPaintTexture](FPreview const& InPreview)
+		{
+			return InPreview.PaintTexture.Get() == InPaintTexture;
+		});
+		// The render target, also where the components are shown a virtual texture adapter over it.
+		return (Preview != nullptr && Preview->WorkingTexture != nullptr) ? Preview->WorkingTexture->RenderTarget.Get() : nullptr;
+	}
+
 	UTexture* FMeshPaintPreviewState::GetPreviewTexture(FPreview const& InPreview) const
 	{
 		if (InPreview.WorkingTexture->PreviewAdapter != nullptr)
@@ -347,13 +357,14 @@ namespace UE::MeshPaintingGpu
 			Preview.WorkingTexture->PreviewAdapter = nullptr;
 			// The atlases were only held for the preview, and the bounds only gathered for it.
 			Preview.WorkingTexture->HeldAtlases.Reset();
+			Preview.WorkingTexture->HeldSampleLists.Reset();
 			Preview.WorkingTexture->PreviewWorldBounds = FBox(ForceInit);
 		}
 		Previews.RemoveAt(InPreviewIndex);
 		UpdatePlaceholderTexture();
 	}
 
-	void FMeshPaintPreviewState::FlushTiles(FPreview const& InPreview, TBitArray<> const& InTiles) const
+	void FMeshPaintPreviewState::FlushPages(FPreview const& InPreview, TBitArray<> const& InPages) const
 	{
 		if (InPreview.WorkingTexture->PreviewAdapter == nullptr)
 		{
@@ -368,7 +379,7 @@ namespace UE::MeshPaintingGpu
 		// growing the rectangle here.
 		constexpr int32 BorderTexels = 0;
 		TArray<FIntRect> Rects;
-		BuildPageFlushRects(InTiles, Size, GAtlasTileSize, PageSize, BorderTexels, Rects);
+		BuildPageFlushRects(InPages, Size, InPreview.WorkingTexture->PageSize, PageSize, BorderTexels, Rects);
 		if (Rects.IsEmpty())
 		{
 			return;
@@ -387,16 +398,14 @@ namespace UE::MeshPaintingGpu
 			const int32 PageBorder = FVirtualTextureBuildSettings::ClampAndAlignTileBorderSize(InPreview.WorkingTexture->PreviewAdapter->TileBorderSize);
 			// The floor of the pages re-produced: the pages that hold a painted tile. The rest is the cost of the page borders
 			// and of merging.
-			const int32 NumTilesPerRow = FMath::DivideAndRoundUp(Size.X, GAtlasTileSize);
 			const int32 NumPagesPerRow = FMath::DivideAndRoundUp(Size.X, PageSize);
 			TSet<int32> PaintedPages;
-			for (TConstSetBitIterator<> TileIt(InTiles); TileIt; ++TileIt)
+			for (TConstSetBitIterator<> PageIt(InPages); PageIt; ++PageIt)
 			{
-				const FIntPoint TileOrigin((TileIt.GetIndex() % NumTilesPerRow) * GAtlasTileSize, (TileIt.GetIndex() / NumTilesPerRow) * GAtlasTileSize);
-				const FIntPoint TileLast(FMath::Min(TileOrigin.X + GAtlasTileSize, Size.X) - 1, FMath::Min(TileOrigin.Y + GAtlasTileSize, Size.Y) - 1);
-				for (int32 PageY = TileOrigin.Y / PageSize; PageY <= TileLast.Y / PageSize; ++PageY)
+				const FIntRect PaintRect = GetAtlasPageRect(PageIt.GetIndex(), Size, InPreview.WorkingTexture->PageSize);
+				for (int32 PageY = PaintRect.Min.Y / PageSize; PageY <= (PaintRect.Max.Y - 1) / PageSize; ++PageY)
 				{
-					for (int32 PageX = TileOrigin.X / PageSize; PageX <= TileLast.X / PageSize; ++PageX)
+					for (int32 PageX = PaintRect.Min.X / PageSize; PageX <= (PaintRect.Max.X - 1) / PageSize; ++PageX)
 					{
 						PaintedPages.Add(PageX + PageY * NumPagesPerRow);
 					}
@@ -443,7 +452,7 @@ namespace UE::MeshPaintingGpu
 		}
 	}
 
-	void FMeshPaintPreviewState::Show(FGpuWorkingTexture& InOutWorkingTexture, TBitArray<> const& InTiles)
+	void FMeshPaintPreviewState::Show(FGpuWorkingTexture& InOutWorkingTexture, TBitArray<> const& InPages)
 	{
 		UTexture* PaintTexture = InOutWorkingTexture.Texture.Get();
 		if (PaintTexture == nullptr)
@@ -472,15 +481,15 @@ namespace UE::MeshPaintingGpu
 		}
 
 		UpdateBindings(*Preview);
-		FlushTiles(*Preview, InTiles);
+		FlushPages(*Preview, InPages);
 		InvalidateRuntimeVirtualTextures(*Preview);
 	}
 
-	void FMeshPaintPreviewState::Refresh(FGpuWorkingTexture const& InWorkingTexture, TBitArray<> const& InTiles)
+	void FMeshPaintPreviewState::Refresh(FGpuWorkingTexture const& InWorkingTexture, TBitArray<> const& InPages)
 	{
 		if (FPreview* Preview = FindPreview(InWorkingTexture.Texture.Get()))
 		{
-			FlushTiles(*Preview, InTiles);
+			FlushPages(*Preview, InPages);
 			InvalidateRuntimeVirtualTextures(*Preview);
 			// Called when a stroke ends, the next Show starts another one.
 			Preview->bShownInStroke = false;

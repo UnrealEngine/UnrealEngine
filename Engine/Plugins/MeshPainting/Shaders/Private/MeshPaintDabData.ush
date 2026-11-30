@@ -1,0 +1,31 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+// Must match FMeshPaintDabData in MeshPaintGpuShaders.h.
+struct FMeshPaintDabData
+{
+	// Brush frame. The dab normal is the axis of the brush cylinder.
+	float4 AxisX;
+	float4 AxisY;
+	float4 Normal;
+	// Relative to the origin of the pass.
+	float4 Location;
+	float4 Color;
+};
+
+// Must match FMeshPaintTargetData in MeshPaintGpuShaders.h.
+struct FMeshPaintTargetData
+{
+	// Rows of the matrix from atlas local space to the pass relative world space.
+	float4 LocalToWorld[3];
+	// Rows of the inverse transpose, which takes a local front face normal to a world front face normal for mirrored transforms too.
+	float4 NormalToWorld[3];
+	// X: the most a local length can grow in world space.
+	float4 CullScale;
+};
+
+float3 TransformRows(float4 Rows[3], float4 Vector)
+{
+	return float3(dot(Rows[0], Vector), dot(Rows[1], Vector), dot(Rows[2], Vector));
+}

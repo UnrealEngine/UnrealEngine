@@ -13,4 +13,5 @@ namespace UE::MeshPaintingGpu
 	}
 
 	IMPLEMENT_GLOBAL_SHADER(FMeshPaintDabBatchCS, "/Plugin/MeshPainting/Private/MeshPaintDabBatch.usf", "MainCS", SF_Compute);
+	IMPLEMENT_GLOBAL_SHADER(FMeshPaintTileCullCS, "/Plugin/MeshPainting/Private/MeshPaintTileCull.usf", "MainCS", SF_Compute);
 }

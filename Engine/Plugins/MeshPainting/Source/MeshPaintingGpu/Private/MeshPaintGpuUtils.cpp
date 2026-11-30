@@ -75,77 +75,116 @@ namespace UE::MeshPaintingGpu
 		return (InWorkingFormat == PF_A16B16G16R16) ? PF_G16 : PF_R32_FLOAT;
 	}
 
+	namespace Private
+	{
+		/** Copies what a readback that is ready holds into texels, row by row. */
+		static void CopyReadbackTexels(FRHIGPUTextureReadback& InOutReadback, const EPixelFormat InFormat, const int32 InWidth, const int32 InHeight, TArray<FLinearColor>& OutTexels)
+		{
+			FRHIGPUTextureReadback& Readback = InOutReadback;
+			const int32 Width = InWidth;
+			const int32 Height = InHeight;
+			int32 RowPitchInPixels = 0;
+			uint8 const* Data = (uint8 const*)Readback.Lock(RowPitchInPixels);
+			if (!ensure(Data != nullptr))
+			{
+				return;
+			}
+
+			OutTexels.SetNumUninitialized(Width * Height);
+			const EPixelFormat Format = InFormat;
+			for (int32 Y = 0; Y < Height; ++Y)
+			{
+				for (int32 X = 0; X < Width; ++X)
+				{
+					const int64 SourceIndex = (int64)Y * RowPitchInPixels + X;
+					FLinearColor& Texel = OutTexels[Y * Width + X];
+					switch (Format)
+					{
+					case PF_R32_FLOAT:
+						Texel = FLinearColor(((float const*)Data)[SourceIndex], 0.0f, 0.0f, 1.0f);
+						break;
+					case PF_A32B32G32R32F:
+						Texel = ((FLinearColor const*)Data)[SourceIndex];
+						break;
+					case PF_A16B16G16R16:
+					{
+						uint16 const* Source = (uint16 const*)Data + SourceIndex * 4;
+						Texel = FLinearColor(Source[0] / 65535.0f, Source[1] / 65535.0f, Source[2] / 65535.0f, Source[3] / 65535.0f);
+						break;
+					}
+					case PF_G16:
+						Texel = FLinearColor(((uint16 const*)Data)[SourceIndex] / 65535.0f, 0.0f, 0.0f, 1.0f);
+						break;
+					case PF_R8G8:
+					{
+						uint8 const* Source = Data + SourceIndex * 2;
+						Texel = FLinearColor(Source[0] / 255.0f, Source[1] / 255.0f, 0.0f, 1.0f);
+						break;
+					}
+					default:
+						checkNoEntry();
+						break;
+					}
+				}
+			}
+			Readback.Unlock();
+		}
+	}
+
 	void ReadTextureRect_RenderThread(FRHICommandListImmediate& InOutRHICmdList, FRHITexture* InTexture, FIntRect const& InRect, TArray<FLinearColor>& OutTexels)
 	{
+		TArray<FLinearColor> Unused;
+		ReadTextureRects_RenderThread(InOutRHICmdList, InTexture, nullptr, InRect, OutTexels, Unused);
+	}
+
+	void ReadTextureRects_RenderThread(FRHICommandListImmediate& InOutRHICmdList, FRHITexture* InFirstTexture, FRHITexture* InSecondTexture, FIntRect const& InRect, TArray<FLinearColor>& OutFirstTexels, TArray<FLinearColor>& OutSecondTexels)
+	{
 		check(IsInRenderingThread());
-		check(InTexture != nullptr);
+		check(InFirstTexture != nullptr);
 
 		const int32 Width = InRect.Width();
 		const int32 Height = InRect.Height();
-		OutTexels.Reset();
+		OutFirstTexels.Reset();
+		OutSecondTexels.Reset();
 		if (Width <= 0 || Height <= 0)
 		{
 			return;
 		}
 
-		FRHIGPUTextureReadback Readback(TEXT("MeshPaintReadback"));
-		InOutRHICmdList.Transition(FRHITransitionInfo(InTexture, ERHIAccess::Unknown, ERHIAccess::CopySrc));
-		Readback.EnqueueCopy(InOutRHICmdList, InTexture, FIntVector(InRect.Min.X, InRect.Min.Y, 0), 0, FIntVector(Width, Height, 1));
-		InOutRHICmdList.Transition(FRHITransitionInfo(InTexture, ERHIAccess::CopySrc, ERHIAccess::SRVMask));
+		FRHIGPUTextureReadback FirstReadback(TEXT("MeshPaintReadback"));
+		FRHIGPUTextureReadback SecondReadback(TEXT("MeshPaintReadback"));
+		const auto EnqueueCopy = [&InOutRHICmdList, &InRect, Width, Height](FRHIGPUTextureReadback& InOutReadback, FRHITexture* InTexture)
+		{
+			InOutRHICmdList.Transition(FRHITransitionInfo(InTexture, ERHIAccess::Unknown, ERHIAccess::CopySrc));
+			InOutReadback.EnqueueCopy(InOutRHICmdList, InTexture, FIntVector(InRect.Min.X, InRect.Min.Y, 0), 0, FIntVector(Width, Height, 1));
+			InOutRHICmdList.Transition(FRHITransitionInfo(InTexture, ERHIAccess::CopySrc, ERHIAccess::SRVMask));
+		};
+		EnqueueCopy(FirstReadback, InFirstTexture);
+		if (InSecondTexture != nullptr)
+		{
+			EnqueueCopy(SecondReadback, InSecondTexture);
+		}
 
 		// The caller wants the data now. A readback is normally ready after one flush, the loop covers RHIs that need more.
+		const auto AreReady = [&FirstReadback, &SecondReadback, InSecondTexture]() -> bool
+		{
+			return FirstReadback.IsReady() && (InSecondTexture == nullptr || SecondReadback.IsReady());
+		};
 		constexpr int32 MaxFlushes = 64;
-		for (int32 FlushIndex = 0; FlushIndex < MaxFlushes && !Readback.IsReady(); ++FlushIndex)
+		for (int32 FlushIndex = 0; FlushIndex < MaxFlushes && !AreReady(); ++FlushIndex)
 		{
 			InOutRHICmdList.SubmitAndBlockUntilGPUIdle();
 		}
-		if (!ensure(Readback.IsReady()))
+		if (!ensure(AreReady()))
 		{
 			return;
 		}
 
-		int32 RowPitchInPixels = 0;
-		uint8 const* Data = (uint8 const*)Readback.Lock(RowPitchInPixels);
-		if (!ensure(Data != nullptr))
+		Private::CopyReadbackTexels(FirstReadback, InFirstTexture->GetFormat(), Width, Height, OutFirstTexels);
+		if (InSecondTexture != nullptr)
 		{
-			return;
+			Private::CopyReadbackTexels(SecondReadback, InSecondTexture->GetFormat(), Width, Height, OutSecondTexels);
 		}
-
-		OutTexels.SetNumUninitialized(Width * Height);
-		const EPixelFormat Format = InTexture->GetFormat();
-		for (int32 Y = 0; Y < Height; ++Y)
-		{
-			for (int32 X = 0; X < Width; ++X)
-			{
-				const int64 SourceIndex = (int64)Y * RowPitchInPixels + X;
-				FLinearColor& Texel = OutTexels[Y * Width + X];
-				switch (Format)
-				{
-				case PF_R32_FLOAT:
-					Texel = FLinearColor(((float const*)Data)[SourceIndex], 0.0f, 0.0f, 1.0f);
-					break;
-				case PF_A32B32G32R32F:
-					Texel = ((FLinearColor const*)Data)[SourceIndex];
-					break;
-				case PF_A16B16G16R16:
-				{
-					uint16 const* Source = (uint16 const*)Data + SourceIndex * 4;
-					Texel = FLinearColor(Source[0] / 65535.0f, Source[1] / 65535.0f, Source[2] / 65535.0f, Source[3] / 65535.0f);
-					break;
-				}
-				case PF_R8G8:
-				{
-					uint8 const* Source = Data + SourceIndex * 2;
-					Texel = FLinearColor(Source[0] / 255.0f, Source[1] / 255.0f, 0.0f, 1.0f);
-					break;
-				}
-				default:
-					checkNoEntry();
-					break;
-				}
-			}
-		}
-		Readback.Unlock();
 	}
 
 	TArray<FLinearColor> ReadTextureRect(FRHITexture* InTexture, FIntRect const& InRect)

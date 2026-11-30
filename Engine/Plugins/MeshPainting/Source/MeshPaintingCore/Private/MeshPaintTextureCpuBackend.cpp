@@ -8,6 +8,7 @@
 #include "IMeshPaintComponentAdapter.h"
 #include "MeshPaintBrushMath.h"
 #include "MeshPaintSession.h"
+#include "MeshPaintUVWrap.h"
 
 #if WITH_EDITORONLY_DATA
 #include "RenderCooker/TextureBuildData.h"
@@ -77,16 +78,19 @@ namespace UE::MeshPaintingCore::Private
 		TSharedPtr<IMeshPaintComponentAdapter> Adapter = AdapterCache.FindOrCreate(Component, 0);
 		if (!Adapter.IsValid())
 		{
+			UE_LOGF(LogMeshPaintCore, Display, "Can't paint %ls: there is no paint adapter for its mesh.", *Component->GetPathName());
 			return false;
 		}
 		const bool bSupportsPaint = bTextureAsset ? Adapter->SupportsTexturePaint() : Adapter->SupportsTextureColorPaint();
 		if (!bSupportsPaint)
 		{
+			UE_LOGF(LogMeshPaintCore, Display, "Can't paint %ls: its paint adapter doesn't support this kind of texture painting.", *Component->GetPathName());
 			return false;
 		}
 
 		if (UVChannel < 0 || UVChannel >= Adapter->GetNumUVChannels())
 		{
+			UE_LOGF(LogMeshPaintCore, Display, "Can't paint %ls: UV channel %d is not one of the %d channels of its mesh.", *Component->GetPathName(), UVChannel, Adapter->GetNumUVChannels());
 			return false;
 		}
 
@@ -96,6 +100,8 @@ namespace UE::MeshPaintingCore::Private
 			Sections = FindSectionsSamplingTexture(Component, Texture);
 			if (Sections.SectionIndices.IsEmpty())
 			{
+				// Expected for a selected component that doesn't use the texture, so not a warning.
+				UE_LOGF(LogMeshPaintCore, Log, "%ls is not painted in this stroke: none of its materials samples %ls.", *Component->GetPathName(), *Texture->GetPathName());
 				return false;
 			}
 		}
@@ -155,8 +161,8 @@ namespace UE::MeshPaintingCore::Private
 
 		const FVector2D BoundsMin = FVector2D::Min(P0, FVector2D::Min(P1, P2));
 		const FVector2D BoundsMax = FVector2D::Max(P0, FVector2D::Max(P1, P2));
-		// UVs outside 0..1 are not painted. A triangle that lies wholly outside the texture must not spill its gutter onto the
-		// texels along the border either. The GPU atlas leaves the same triangles out.
+		// A triangle that lies wholly outside the texture must not spill its gutter onto the texels along the border.
+		// The GPU atlas leaves the same triangles out.
 		if (BoundsMin.X >= (double)Width || BoundsMin.Y >= (double)Height || BoundsMax.X <= 0.0 || BoundsMax.Y <= 0.0)
 		{
 			return false;
@@ -245,8 +251,33 @@ namespace UE::MeshPaintingCore::Private
 	bool FTextureCpuBackend::RasterizeTriangleWithGutter(FRasterTriangle const& InTriangle, FGetTexelCoverage InGetCoverage, FSphere const* InKeepUncoveredWithin, FWorkingTexture& InOutTexture) const
 	{
 		constexpr double GutterTexels = 1.0;
-		bool bPainted = RasterizeTriangle(InTriangle, 0.0, InGetCoverage, InKeepUncoveredWithin, InOutTexture);
-		bPainted |= RasterizeTriangle(InTriangle, GutterTexels, InGetCoverage, InKeepUncoveredWithin, InOutTexture);
+
+		// The texture repeats: a triangle paints the texels it maps to in every whole UV tile it touches.
+		const FVector2D TextureSize((double)InOutTexture.Image.SizeX, (double)InOutTexture.Image.SizeY);
+		const FVector2D TexelMin = FVector2D::Min(InTriangle.Texel[0], FVector2D::Min(InTriangle.Texel[1], InTriangle.Texel[2]));
+		const FVector2D TexelMax = FVector2D::Max(InTriangle.Texel[0], FVector2D::Max(InTriangle.Texel[1], InTriangle.Texel[2]));
+		FIntPoint FirstTile;
+		FIntPoint NumTiles;
+		if (!GetUVWrapTiles(TexelMin / TextureSize, TexelMax / TextureSize, FirstTile, NumTiles))
+		{
+			return false;
+		}
+
+		bool bPainted = false;
+		for (int32 TileY = FirstTile.Y; TileY < FirstTile.Y + NumTiles.Y; ++TileY)
+		{
+			for (int32 TileX = FirstTile.X; TileX < FirstTile.X + NumTiles.X; ++TileX)
+			{
+				FRasterTriangle TileTriangle = InTriangle;
+				const FVector2D TileOffset = FVector2D((double)TileX, (double)TileY) * TextureSize;
+				for (FVector2D& Texel : TileTriangle.Texel)
+				{
+					Texel -= TileOffset;
+				}
+				bPainted |= RasterizeTriangle(TileTriangle, 0.0, InGetCoverage, InKeepUncoveredWithin, InOutTexture);
+				bPainted |= RasterizeTriangle(TileTriangle, GutterTexels, InGetCoverage, InKeepUncoveredWithin, InOutTexture);
+			}
+		}
 		return bPainted;
 	}
 
@@ -595,8 +626,9 @@ namespace UE::MeshPaintingCore::Private
 			FImage const& Image = Textures[Target.TextureIndex].Image;
 			const int32 Width = (int32)Image.SizeX;
 			const int32 Height = (int32)Image.SizeY;
-			const int32 X = FMath::Clamp(FMath::FloorToInt32(UV.X * Width), 0, Width - 1);
-			const int32 Y = FMath::Clamp(FMath::FloorToInt32(UV.Y * Height), 0, Height - 1);
+			// The texture repeats, as it does for the strokes.
+			const int32 X = FMath::Clamp(FMath::FloorToInt32(FMath::Frac(UV.X) * Width), 0, Width - 1);
+			const int32 Y = FMath::Clamp(FMath::FloorToInt32(FMath::Frac(UV.Y) * Height), 0, Height - 1);
 
 			FMeshPaintSample& Result = Samples[LocationIndex];
 			Result.bValid = true;

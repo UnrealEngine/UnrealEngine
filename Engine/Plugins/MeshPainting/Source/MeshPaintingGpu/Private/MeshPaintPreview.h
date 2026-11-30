@@ -66,15 +66,16 @@ namespace UE::MeshPaintingGpu
 		explicit FMeshPaintPreviewState(UE::MeshPaintingCore::FMeshPaintSession& InSession);
 		virtual ~FMeshPaintPreviewState() override;
 
-		/** Shows the working texture in place of its paint texture, creating the preview the first time, and redraws the tiles. */
-		void Show(FGpuWorkingTexture& InOutWorkingTexture, TBitArray<> const& InTiles);
+		/** Shows the working texture in place of its paint texture, creating the preview the first time, and redraws the pages. */
+		void Show(FGpuWorkingTexture& InOutWorkingTexture, TBitArray<> const& InPages);
 
-		/** Redraws tiles of a working texture, if it is previewed. */
-		void Refresh(FGpuWorkingTexture const& InWorkingTexture, TBitArray<> const& InTiles);
+		/** Redraws pages of a working texture, if it is previewed. */
+		void Refresh(FGpuWorkingTexture const& InWorkingTexture, TBitArray<> const& InPages);
 
 		//~ Begin IMeshPaintSessionState Interface.
 		virtual void Tick() override;
 		virtual void OnPaintTextureReleased(UTexture const* InTexture) override;
+		virtual UTexture* FindPreviewTexture(UTexture const* InPaintTexture) const override;
 		//~ End IMeshPaintSessionState Interface.
 
 		int32 GetNumPreviews() const;
@@ -111,7 +112,7 @@ namespace UE::MeshPaintingGpu
 		void CreatePreviewTexture(FPreview& InOutPreview);
 		void UpdateBindings(FPreview& InOutPreview);
 		void RemovePreview(const int32 InPreviewIndex);
-		void FlushTiles(FPreview const& InPreview, TBitArray<> const& InTiles) const;
+		void FlushPages(FPreview const& InPreview, TBitArray<> const& InPages) const;
 		void FlushAll(FPreview const& InPreview) const;
 		void UpdatePlaceholderTexture();
 		/** Invalidates runtime virtual textures where the preview changed, if its materials write to one, and empties the bounds of the change. */

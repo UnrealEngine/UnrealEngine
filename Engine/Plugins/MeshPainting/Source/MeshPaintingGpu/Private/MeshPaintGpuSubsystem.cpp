@@ -15,6 +15,7 @@
 #include "MeshPaintNaniteFallbackOverride.h"
 #include "MeshPaintStrokeUtils.h"
 #include "MeshPaintTextureAssets.h"
+#include "MeshPaintSampleList.h"
 #include "MeshPaintUVAtlas.h"
 #include "RenderingThread.h"
 #include "RHICommandList.h"
@@ -22,6 +23,7 @@
 #include "UObject/Package.h"
 #include "VT/MeshPaintVirtualTexture.h"
 #include "VT/VirtualTextureAdapter.h"
+#include "VT/VirtualTextureBuildSettings.h"
 #include "RenderCooker/TextureBuildData.h"
 
 namespace UE::MeshPaintingGpu
@@ -212,6 +214,11 @@ UMeshPaintGpuSubsystem::FGpuWorkingTexture* UMeshPaintGpuSubsystem::AcquireWorki
 		{
 			WorkingTexture = WorkingTextures.Emplace_GetRef(MakeUnique<FGpuWorkingTexture>()).Get();
 			WorkingTexture->Texture = InTexture;
+			// Valid for a texture that is not virtual textured too: it then is the tile size of the project.
+			FVirtualTextureBuildSettings BuildSettings;
+			InTexture->GetVirtualTextureBuildSettings(BuildSettings);
+			const int32 PageSize = FVirtualTextureBuildSettings::ClampAndAlignTileSize(BuildSettings.TileSize);
+			WorkingTexture->PageSize = UE::MeshPaintingGpu::IsValidAtlasPageSize(PageSize) ? PageSize : UE::MeshPaintingGpu::GDefaultAtlasPageSize;
 		}
 
 		const FIntPoint Size((int32)Image.SizeX, (int32)Image.SizeY);
@@ -302,22 +309,40 @@ TArray<FLinearColor> UMeshPaintGpuSubsystem::ReadRect(FGpuWorkingTexture const& 
 	return Texels;
 }
 
+uint64 UMeshPaintGpuSubsystem::FAtlasEntry::GetMemorySize() const
+{
+	return (Atlas.IsValid() ? Atlas->GetMemorySize() : 0) + (SampleList.IsValid() ? SampleList->GetMemorySize() : 0);
+}
+
+bool UMeshPaintGpuSubsystem::FAtlasEntry::IsUnused() const
+{
+	return (!Atlas.IsValid() || Atlas.IsUnique()) && (!SampleList.IsValid() || SampleList.IsUnique());
+}
+
 TSharedPtr<UE::MeshPaintingGpu::FMeshPaintUVAtlas> UMeshPaintGpuSubsystem::FindOrBakeAtlas(UStaticMeshComponent const* InComponent, IMeshPaintComponentAdapter const& InAdapter, const int32 InUVChannel, const FIntPoint InSize,
 	const int32 InGutterTexels, UE::MeshPaintingCore::FMeshPaintTextureSections const* InSections)
 {
+	return FindOrBakePositionSource(InComponent, InAdapter, InUVChannel, InSize, InGutterTexels, InSections, UE::MeshPaintingGpu::EMeshPaintPositionSourceRequest::Atlas, UE::MeshPaintingGpu::GDefaultAtlasPageSize).Atlas;
+}
+
+UE::MeshPaintingGpu::FMeshPaintPositionBake UMeshPaintGpuSubsystem::FindOrBakePositionSource(UStaticMeshComponent const* InComponent, IMeshPaintComponentAdapter const& InAdapter, const int32 InUVChannel, const FIntPoint InSize,
+	const int32 InGutterTexels, UE::MeshPaintingCore::FMeshPaintTextureSections const* InSections, const UE::MeshPaintingGpu::EMeshPaintPositionSourceRequest InRequest, const int32 InPageSize)
+{
+	using namespace UE::MeshPaintingGpu;
 	check(IsInGameThread());
 
 	UStaticMesh* SourceMesh = (InComponent != nullptr) ? InComponent->GetStaticMesh().Get() : nullptr;
 	if (SourceMesh == nullptr)
 	{
-		return nullptr;
+		return FMeshPaintPositionBake();
 	}
 
 	// The adapter reads the full detail duplicate of a Nanite mesh when the mode built one.
 	const bool bFullDetail = FMeshPaintNaniteFallbackOverride::FindGeometryMesh(SourceMesh) != SourceMesh;
 	// Clamped before the lookup, so widths the bake clamps to the same value share one atlas.
 	const int32 GutterTexels = FMath::Clamp(InGutterTexels, 0, UE::MeshPaintingCore::GMaxSeamGutterTexels);
-	// Every section is the whole mesh, so a texture asset sampled by all of them shares the atlas of mesh paint textures.
+	// Every section is the whole mesh, so a texture asset sampled by all of them shares the atlas of a mesh paint texture
+	// with the same page size.
 	const bool bAllSections = InSections == nullptr || InSections->bAllSections;
 	TArray<int32> SectionIndices;
 	if (!bAllSections)
@@ -325,7 +350,7 @@ TSharedPtr<UE::MeshPaintingGpu::FMeshPaintUVAtlas> UMeshPaintGpuSubsystem::FindO
 		// An empty set would share the key of the whole mesh.
 		if (InSections->SectionIndices.IsEmpty())
 		{
-			return nullptr;
+			return FMeshPaintPositionBake();
 		}
 		SectionIndices = InSections->SectionIndices;
 	}
@@ -334,14 +359,27 @@ TSharedPtr<UE::MeshPaintingGpu::FMeshPaintUVAtlas> UMeshPaintGpuSubsystem::FindO
 	for (int32 EntryIndex = 0; EntryIndex < Atlases.Num(); ++EntryIndex)
 	{
 		FAtlasEntry& Entry = Atlases[EntryIndex];
-		if (Entry.SourceMesh.Get() != SourceMesh || Entry.UVChannel != InUVChannel || Entry.Size != InSize || Entry.GutterTexels != GutterTexels || Entry.SectionIndices != SectionIndices)
+		if (Entry.SourceMesh.Get() != SourceMesh || Entry.UVChannel != InUVChannel || Entry.Size != InSize || Entry.PageSize != InPageSize || Entry.GutterTexels != GutterTexels || Entry.SectionIndices != SectionIndices)
+		{
+			continue;
+		}
+		// What an automatic request baked is what a request for that kind would bake, so it serves both.
+		const bool bServesRequest = Entry.Request == InRequest
+			|| (Entry.Request == EMeshPaintPositionSourceRequest::Automatic && InRequest == EMeshPaintPositionSourceRequest::SampleList && Entry.SampleList.IsValid())
+			|| (Entry.Request == EMeshPaintPositionSourceRequest::Automatic && InRequest == EMeshPaintPositionSourceRequest::Atlas && Entry.Atlas.IsValid());
+		if (!bServesRequest)
 		{
 			continue;
 		}
 		if (Entry.bFullDetail || !bFullDetail)
 		{
 			Entry.LastUse = ++UseCounter;
-			return Entry.Atlas;
+			FMeshPaintPositionBake Cached;
+			Cached.Atlas = Entry.Atlas;
+			Cached.SampleList = Entry.SampleList;
+			Cached.bTooDeep = Entry.bTooDeep;
+			Cached.bTooLargeForSampleList = Entry.bTooLargeForSampleList;
+			return Cached;
 		}
 		// A fallback atlas has holes where the fallback mesh dropped triangles. Bake the full detail one in its place.
 		ReplacedIndex = EntryIndex;
@@ -360,8 +398,7 @@ TSharedPtr<UE::MeshPaintingGpu::FMeshPaintUVAtlas> UMeshPaintGpuSubsystem::FindO
 		UVs.Add(FVector2f(UV));
 	}
 
-	// UVs outside 0..1 are not painted. A triangle that lies wholly outside is left out, so its gutter can't spill onto the
-	// texels along the border.
+	// Triangles outside the 0 to 1 UV tile stay: the texture repeats, and the bake brings them into the tile.
 	TArray<uint32> const& MeshIndices = InAdapter.GetMeshIndices();
 	TArray<uint32> Indices;
 	Indices.Reserve(MeshIndices.Num());
@@ -371,18 +408,7 @@ TSharedPtr<UE::MeshPaintingGpu::FMeshPaintUVAtlas> UMeshPaintGpuSubsystem::FindO
 		{
 			continue;
 		}
-		const uint32 Corners[3] = { MeshIndices[TriangleIndex * 3], MeshIndices[TriangleIndex * 3 + 1], MeshIndices[TriangleIndex * 3 + 2] };
-		// A bad index is kept, for the bake to refuse the geometry as it always did.
-		if (UVs.IsValidIndex((int32)Corners[0]) && UVs.IsValidIndex((int32)Corners[1]) && UVs.IsValidIndex((int32)Corners[2]))
-		{
-			const FVector2f UVMin = FVector2f::Min(UVs[Corners[0]], FVector2f::Min(UVs[Corners[1]], UVs[Corners[2]]));
-			const FVector2f UVMax = FVector2f::Max(UVs[Corners[0]], FVector2f::Max(UVs[Corners[1]], UVs[Corners[2]]));
-			if (UVMin.X >= 1.0f || UVMin.Y >= 1.0f || UVMax.X <= 0.0f || UVMax.Y <= 0.0f)
-			{
-				continue;
-			}
-		}
-		Indices.Append(Corners, 3);
+		Indices.Append(&MeshIndices[TriangleIndex * 3], 3);
 	}
 
 	UE::MeshPaintingGpu::FUVAtlasGeometry Geometry;
@@ -390,15 +416,38 @@ TSharedPtr<UE::MeshPaintingGpu::FMeshPaintUVAtlas> UMeshPaintGpuSubsystem::FindO
 	Geometry.UVs = UVs;
 	Geometry.Indices = Indices;
 	const double BakeStartSeconds = FPlatformTime::Seconds();
-	TSharedPtr<FMeshPaintUVAtlas> Atlas = FMeshPaintUVAtlas::Bake(Geometry, InSize, GutterTexels);
-	if (!Atlas.IsValid())
+	FMeshPaintPositionBake Bake = FMeshPaintUVAtlas::BakeSource(Geometry, InSize, GutterTexels, InRequest, nullptr, InPageSize);
+	if (!Bake.IsValid() && !Bake.bTooDeep)
 	{
-		return nullptr;
+		return Bake;
 	}
-	++NumAtlasBakes;
-	UE_LOGF(LogMeshPaintGpu, Log, "Baked a %ls position atlas for %ls (%d x %d, UV channel %d, %d of %d triangles, %d texel gutter) in %.3f s, it holds %.2f MB.",
-		bFullDetail ? TEXT("full detail") : TEXT("render LOD 0"), *SourceMesh->GetPathName(), InSize.X, InSize.Y, InUVChannel, Indices.Num() / 3, MeshIndices.Num() / 3, GutterTexels,
-		FPlatformTime::Seconds() - BakeStartSeconds, (double)Atlas->GetMemorySize() / (1024.0 * 1024.0));
+	const double BakeSeconds = FPlatformTime::Seconds() - BakeStartSeconds;
+	if (Bake.bTooLargeForSampleList)
+	{
+		UE_LOGF(LogMeshPaintGpu, Warning, "The UVs of %ls in channel %d map several surfaces to the texels of a %d x %d texture, with more surface points in all than a sample list holds (%lld). Paint on the GPU only reaches the first surface mapped to a texel.",
+			*SourceMesh->GetPathName(), InUVChannel, InSize.X, InSize.Y, GMaxSampleListSamples);
+	}
+	if (Bake.bTooDeep)
+	{
+		UE_LOGF(LogMeshPaintGpu, Log, "The UVs of %ls in channel %d stack surfaces too deep to paint: %d of the %d texels its triangles cover hold more than %d surface points (%d x %d, %d of %d triangles).",
+			*SourceMesh->GetPathName(), InUVChannel, Bake.NumTexelsOverDepth, Bake.NumCoveredTexels, GMaxPointsPerTexel, InSize.X, InSize.Y, Indices.Num() / 3, MeshIndices.Num() / 3);
+	}
+	else
+	{
+		++NumAtlasBakes;
+		if (Bake.Atlas.IsValid())
+		{
+			UE_LOGF(LogMeshPaintGpu, Log, "Baked a %ls position atlas for %ls (%d x %d, UV channel %d, %d of %d triangles, %d texel gutter) in %.3f s, it holds %.2f MB.",
+				bFullDetail ? TEXT("full detail") : TEXT("render LOD 0"), *SourceMesh->GetPathName(), InSize.X, InSize.Y, InUVChannel, Indices.Num() / 3, MeshIndices.Num() / 3, GutterTexels,
+				BakeSeconds, (double)Bake.Atlas->GetMemorySize() / (1024.0 * 1024.0));
+		}
+		else
+		{
+			UE_LOGF(LogMeshPaintGpu, Log, "Baked a %ls sample list for %ls (%d x %d, UV channel %d, %d of %d triangles, %d texel gutter) in %.3f s: %d samples for %d covered texels, %d of them with several surface points, it holds %.2f MB.",
+				bFullDetail ? TEXT("full detail") : TEXT("render LOD 0"), *SourceMesh->GetPathName(), InSize.X, InSize.Y, InUVChannel, Indices.Num() / 3, MeshIndices.Num() / 3, GutterTexels,
+				BakeSeconds, Bake.SampleList->GetNumSamples(), Bake.NumCoveredTexels, Bake.NumStackedTexels, (double)Bake.SampleList->GetMemorySize() / (1024.0 * 1024.0));
+		}
+	}
 
 	if (ReplacedIndex != INDEX_NONE)
 	{
@@ -408,10 +457,15 @@ TSharedPtr<UE::MeshPaintingGpu::FMeshPaintUVAtlas> UMeshPaintGpuSubsystem::FindO
 	NewEntry.SourceMesh = SourceMesh;
 	NewEntry.UVChannel = InUVChannel;
 	NewEntry.Size = InSize;
+	NewEntry.PageSize = InPageSize;
 	NewEntry.GutterTexels = GutterTexels;
 	NewEntry.SectionIndices = MoveTemp(SectionIndices);
 	NewEntry.bFullDetail = bFullDetail;
-	NewEntry.Atlas = Atlas;
+	NewEntry.Request = InRequest;
+	NewEntry.Atlas = Bake.Atlas;
+	NewEntry.SampleList = Bake.SampleList;
+	NewEntry.bTooDeep = Bake.bTooDeep;
+	NewEntry.bTooLargeForSampleList = Bake.bTooLargeForSampleList;
 	NewEntry.LastUse = ++UseCounter;
 
 	if (!MeshBuildHandles.Contains(SourceMesh))
@@ -420,12 +474,28 @@ TSharedPtr<UE::MeshPaintingGpu::FMeshPaintUVAtlas> UMeshPaintGpuSubsystem::FindO
 	}
 
 	EnforceBudget();
-	return Atlas;
+	return Bake;
 }
 
-void UMeshPaintGpuSubsystem::HoldAtlases(FGpuWorkingTexture& InOutWorkingTexture, TConstArrayView<TSharedPtr<FMeshPaintUVAtlas>> InAtlases)
+void UMeshPaintGpuSubsystem::HoldAtlases(FGpuWorkingTexture& InOutWorkingTexture, TConstArrayView<TSharedPtr<FMeshPaintUVAtlas>> InAtlases, TConstArrayView<TSharedPtr<FMeshPaintSampleList>> InSampleLists)
 {
 	check(IsInGameThread());
+	InOutWorkingTexture.HeldSampleLists.Reset();
+	for (TSharedPtr<FMeshPaintSampleList> const& SampleList : InSampleLists)
+	{
+		if (!SampleList.IsValid())
+		{
+			continue;
+		}
+		const bool bCached = Atlases.ContainsByPredicate([&SampleList](FAtlasEntry const& InEntry)
+		{
+			return InEntry.SampleList == SampleList;
+		});
+		if (bCached)
+		{
+			InOutWorkingTexture.HeldSampleLists.AddUnique(SampleList);
+		}
+	}
 	InOutWorkingTexture.HeldAtlases.Reset();
 	for (TSharedPtr<FMeshPaintUVAtlas> const& Atlas : InAtlases)
 	{
@@ -448,16 +518,18 @@ void UMeshPaintGpuSubsystem::InvalidateMesh(UStaticMesh const* InSourceMesh)
 {
 	check(IsInGameThread());
 	TArray<FMeshPaintUVAtlas const*> RemovedAtlases;
-	Atlases.RemoveAll([InSourceMesh, &RemovedAtlases](FAtlasEntry const& InEntry)
+	TArray<FMeshPaintSampleList const*> RemovedSampleLists;
+	const int32 NumRemoved = Atlases.RemoveAll([InSourceMesh, &RemovedAtlases, &RemovedSampleLists](FAtlasEntry const& InEntry)
 	{
 		if (InEntry.SourceMesh.Get() != InSourceMesh && InEntry.SourceMesh.IsValid())
 		{
 			return false;
 		}
 		RemovedAtlases.Add(InEntry.Atlas.Get());
+		RemovedSampleLists.Add(InEntry.SampleList.Get());
 		return true;
 	});
-	if (RemovedAtlases.IsEmpty())
+	if (NumRemoved == 0)
 	{
 		return;
 	}
@@ -468,6 +540,10 @@ void UMeshPaintGpuSubsystem::InvalidateMesh(UStaticMesh const* InSourceMesh)
 		WorkingTexture->HeldAtlases.RemoveAll([&RemovedAtlases](TSharedPtr<FMeshPaintUVAtlas> const& InAtlas)
 		{
 			return RemovedAtlases.Contains(InAtlas.Get());
+		});
+		WorkingTexture->HeldSampleLists.RemoveAll([&RemovedSampleLists](TSharedPtr<FMeshPaintSampleList> const& InSampleList)
+		{
+			return RemovedSampleLists.Contains(InSampleList.Get());
 		});
 	}
 }
@@ -493,6 +569,7 @@ void UMeshPaintGpuSubsystem::ReleaseAll()
 	for (TUniquePtr<FGpuWorkingTexture> const& WorkingTexture : WorkingTextures)
 	{
 		WorkingTexture->HeldAtlases.Reset();
+		WorkingTexture->HeldSampleLists.Reset();
 	}
 
 	// A stroke that is still running keeps its working textures, and so does a preview.
@@ -511,7 +588,7 @@ uint64 UMeshPaintGpuSubsystem::GetMemorySize() const
 	}
 	for (FAtlasEntry const& Entry : Atlases)
 	{
-		MemorySize += Entry.Atlas->GetMemorySize();
+		MemorySize += Entry.GetMemorySize();
 	}
 	return MemorySize;
 }
@@ -524,6 +601,7 @@ void UMeshPaintGpuSubsystem::EnforceBudget()
 		if (WorkingTexture->HoldCount == 0)
 		{
 			WorkingTexture->HeldAtlases.Reset();
+			WorkingTexture->HeldSampleLists.Reset();
 		}
 	}
 
@@ -546,7 +624,7 @@ void UMeshPaintGpuSubsystem::EnforceBudget()
 		}
 		for (int32 Index = 0; Index < Atlases.Num(); ++Index)
 		{
-			if (Atlases[Index].Atlas.IsUnique() && Atlases[Index].LastUse < OldestUse)
+			if (Atlases[Index].IsUnused() && Atlases[Index].LastUse < OldestUse)
 			{
 				OldestUse = Atlases[Index].LastUse;
 				OldestAtlas = Index;
@@ -556,7 +634,7 @@ void UMeshPaintGpuSubsystem::EnforceBudget()
 
 		if (OldestAtlas != INDEX_NONE)
 		{
-			MemorySize -= Atlases[OldestAtlas].Atlas->GetMemorySize();
+			MemorySize -= Atlases[OldestAtlas].GetMemorySize();
 			Atlases.RemoveAt(OldestAtlas);
 		}
 		else if (OldestWorkingTexture != INDEX_NONE)

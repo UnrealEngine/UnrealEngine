@@ -4,7 +4,9 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "Components/MeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "IMeshPaintComponentAdapter.h"
 #include "InteractiveToolManager.h"
@@ -83,6 +85,7 @@ void UMeshTextureAssetStrokeTool::OnPropertyModified(UObject* PropertySet, FProp
 	else if (Property->GetFName() == GET_MEMBER_NAME_CHECKED(UMeshTextureAssetStrokeToolProperties, UVChannel))
 	{
 		AssetProperties->UVChannel = FMath::Clamp(AssetProperties->UVChannel, 0, FMath::Max(0, GetMinMaxUVChannels().Y - 1));
+		AddRecentTexture();
 	}
 }
 
@@ -149,6 +152,19 @@ bool UMeshTextureAssetStrokeTool::ShouldFilterTextureAsset(const FAssetData& Ass
 UTexture2D* UMeshTextureAssetStrokeTool::GetPaintTexture() const
 {
 	return AssetProperties != nullptr ? AssetProperties->PaintTexture.Get() : nullptr;
+}
+
+UTexture* UMeshTextureAssetStrokeTool::GetDisplayedPaintTexture() const
+{
+	UTexture2D* PaintTexture = GetPaintTexture();
+	if (PaintTexture != nullptr && Session.IsValid())
+	{
+		if (UTexture* PreviewTexture = Session->FindPreviewTexture(PaintTexture))
+		{
+			return PreviewTexture;
+		}
+	}
+	return PaintTexture;
 }
 
 int32 UMeshTextureAssetStrokeTool::GetUVChannel() const
@@ -226,6 +242,16 @@ void UMeshTextureAssetStrokeTool::OnTargetsRecached()
 		SelectedUVChannel = PaintableUVChannels[Choices.SelectedIndex];
 	}
 
+	// A texture chosen earlier for one of these meshes comes before the current texture and the material's default.
+	// A choice made for this selection is the most recent one recorded for its meshes, so it is found again here.
+	UTexture2D* RecentTexture = nullptr;
+	int32 RecentUVChannel = 0;
+	if (FindRecentTexture(RecentTexture, RecentUVChannel))
+	{
+		SelectedTexture = RecentTexture;
+		SelectedUVChannel = RecentUVChannel;
+	}
+
 	const bool bSelectionChanged = AssetProperties->PaintTexture != SelectedTexture || AssetProperties->UVChannel != SelectedUVChannel;
 	AssetProperties->PaintTexture = SelectedTexture;
 	AssetProperties->UVChannel = SelectedUVChannel;
@@ -277,16 +303,96 @@ void UMeshTextureAssetStrokeTool::OnPaintTextureChanged(const EUVChannelUpdate I
 	}
 
 	// A caller that set both properties without a notification keeps its channel when the texture is listed with it.
-	if (InUVChannelUpdate == EUVChannelUpdate::KeepIfListed && IsPaintableEntry(NewTexture, AssetProperties->UVChannel))
+	const bool bKeepUVChannel = InUVChannelUpdate == EUVChannelUpdate::KeepIfListed && IsPaintableEntry(NewTexture, AssetProperties->UVChannel);
+	if (!bKeepUVChannel)
+	{
+		const int32 UVChannel = FindPaintableUVChannel(NewTexture);
+		if (UVChannel != INDEX_NONE)
+		{
+			AssetProperties->UVChannel = UVChannel;
+		}
+	}
+
+	// Every change but the one a recache makes itself is a choice: the picker, the cycle keys, a script.
+	AddRecentTexture();
+}
+
+void UMeshTextureAssetStrokeTool::AddRecentTexture()
+{
+	UTexture2D* Texture = (AssetProperties != nullptr) ? AssetProperties->PaintTexture.Get() : nullptr;
+	if (Texture == nullptr)
 	{
 		return;
 	}
 
-	const int32 UVChannel = FindPaintableUVChannel(NewTexture);
-	if (UVChannel != INDEX_NONE)
+	TArray<UStaticMesh*> Meshes;
+	for (UMeshComponent* Component : GetTargetComponents())
 	{
-		AssetProperties->UVChannel = UVChannel;
+		UStaticMeshComponent const* StaticMeshComponent = Cast<UStaticMeshComponent>(Component);
+		if (UStaticMesh* Mesh = (StaticMeshComponent != nullptr) ? StaticMeshComponent->GetStaticMesh().Get() : nullptr)
+		{
+			Meshes.AddUnique(Mesh);
+		}
 	}
+	if (Meshes.IsEmpty())
+	{
+		return;
+	}
+
+	// One entry per mesh, and none for a mesh or a texture that is gone.
+	TArray<FMeshPaintRecentTexture>& Recent = AssetProperties->RecentTextures;
+	Recent.RemoveAll([&Meshes](FMeshPaintRecentTexture const& InEntry)
+	{
+		return !InEntry.Mesh.IsValid() || !InEntry.Texture.IsValid() || Meshes.Contains(InEntry.Mesh.Get());
+	});
+
+	int32 InsertIndex = 0;
+	for (UStaticMesh* Mesh : Meshes)
+	{
+		FMeshPaintRecentTexture Entry;
+		Entry.Mesh = Mesh;
+		Entry.Texture = Texture;
+		Entry.UVChannel = AssetProperties->UVChannel;
+		Recent.Insert(Entry, InsertIndex++);
+	}
+
+	// The oldest choices go first.
+	constexpr int32 MaxRecentTextures = 64;
+	if (Recent.Num() > MaxRecentTextures)
+	{
+		Recent.SetNum(MaxRecentTextures);
+	}
+}
+
+bool UMeshTextureAssetStrokeTool::FindRecentTexture(UTexture2D*& OutTexture, int32& OutUVChannel) const
+{
+	if (AssetProperties == nullptr || AssetProperties->RecentTextures.IsEmpty())
+	{
+		return false;
+	}
+
+	TArray<UStaticMesh const*> Meshes;
+	for (UMeshComponent* Component : GetTargetComponents())
+	{
+		UStaticMeshComponent const* StaticMeshComponent = Cast<UStaticMeshComponent>(Component);
+		if (UStaticMesh const* Mesh = (StaticMeshComponent != nullptr) ? StaticMeshComponent->GetStaticMesh().Get() : nullptr)
+		{
+			Meshes.AddUnique(Mesh);
+		}
+	}
+
+	// A component can override the materials of its mesh, so the choice only stands while the paintable list has it.
+	for (FMeshPaintRecentTexture const& Entry : AssetProperties->RecentTextures)
+	{
+		UTexture2D* Texture = Entry.Texture.Get();
+		if (Texture != nullptr && Meshes.Contains(Entry.Mesh.Get()) && IsPaintableEntry(Texture, Entry.UVChannel))
+		{
+			OutTexture = Texture;
+			OutUVChannel = Entry.UVChannel;
+			return true;
+		}
+	}
+	return false;
 }
 
 int32 UMeshTextureAssetStrokeTool::FindPaintableUVChannel(UTexture2D const* InTexture) const

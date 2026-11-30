@@ -22,6 +22,7 @@
 class FMeshPaintStroke;
 class IMeshPaintComponentAdapter;
 class UMeshComponent;
+class UStaticMesh;
 class UTexture2D;
 struct FAssetData;
 struct FMeshPaintBrush;
@@ -41,6 +42,22 @@ public:
 	UE_API virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
 };
 
+/** The texture and UV channel last chosen in the texture asset paint tool while a component of a static mesh was a target. */
+USTRUCT()
+struct FMeshPaintRecentTexture
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TWeakObjectPtr<UStaticMesh> Mesh;
+
+	UPROPERTY()
+	TWeakObjectPtr<UTexture2D> Texture;
+
+	UPROPERTY()
+	int32 UVChannel = 0;
+};
+
 /** Properties of the stroke based texture asset paint tool. The brush and colors are shared with the mesh paint texture tool. */
 UCLASS(MinimalAPI)
 class UMeshTextureAssetStrokeToolProperties : public UMeshTextureStrokeToolProperties
@@ -55,6 +72,13 @@ public:
 	/** UV channel the texture is mapped with. Set from the material when the texture changes. */
 	UPROPERTY(EditAnywhere, Category = TexturePainting, meta = (TransientToolProperty))
 	int32 UVChannel = 0;
+
+	/**
+	 * The texture last chosen for each static mesh, the most recent choice first. Not shown. It is saved and restored with
+	 * the brush settings, so it lasts as long as they do: the editor session.
+	 */
+	UPROPERTY()
+	TArray<FMeshPaintRecentTexture> RecentTextures;
 };
 
 /**
@@ -79,6 +103,9 @@ public:
 	UE_API bool ShouldFilterTextureAsset(const FAssetData& AssetData) const;
 
 	UE_API UTexture2D* GetPaintTexture() const;
+
+	/** The texture to draw the paint texture from: the one that holds the paint of the running stroke while there is a preview, the paint texture otherwise. */
+	UE_API UTexture* GetDisplayedPaintTexture() const;
 	UE_API int32 GetUVChannel() const;
 
 	/** X: UV channels every target has. Y: UV channels the target with the most has. */
@@ -122,6 +149,12 @@ private:
 
 	/** True if the paintable list has an entry for the texture with the UV channel. */
 	bool IsPaintableEntry(UTexture2D const* InTexture, const int32 InUVChannel) const;
+
+	/** Records PaintTexture and UVChannel as the choice for the static mesh of every target. */
+	void AddRecentTexture();
+
+	/** The most recent choice recorded for a static mesh of the targets that the paintable list still has. False if there is none. */
+	bool FindRecentTexture(UTexture2D*& OutTexture, int32& OutUVChannel) const;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMeshTextureAssetStrokeToolProperties> AssetProperties;

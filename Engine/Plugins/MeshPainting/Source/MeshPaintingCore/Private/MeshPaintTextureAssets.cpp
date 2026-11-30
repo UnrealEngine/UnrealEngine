@@ -8,6 +8,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
+#include "IMeshPaintComponentAdapter.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionTextureSampleParameter.h"
@@ -101,7 +102,11 @@ namespace UE::MeshPaintingCore
 			{
 				continue;
 			}
-			const bool bUsesTexture = bIsMeshPaintTexture ? MaterialInterface->HasMeshPaintTexture() : DoesMaterialUseTexture(MaterialInterface, InTexture);
+			// While a preview overrides the texture, a material instance reports the preview texture in its place.
+			// An override is only ever put on a material that samples the texture.
+			const bool bUsesTexture = bIsMeshPaintTexture
+				? MaterialInterface->HasMeshPaintTexture()
+				: (DoesMaterialUseTexture(MaterialInterface, InTexture) || UE::MeshPaintingToolset::FDefaultTextureOverride::IsTextureOverridden(MaterialInterface, InTexture));
 			if (bUsesTexture)
 			{
 				InOutMaterialIndices.AddUnique(MaterialIndex);
@@ -300,6 +305,19 @@ namespace UE::MeshPaintingCore
 					OutDefault = OutTextures[DefaultIndex];
 				}
 			}
+
+			// The query also lists the parameter values of parent instances, including one the component's own instance
+			// replaces. No section samples such a texture, so a stroke on it would paint nothing.
+			OutTextures.RemoveAll([InComponent](FPaintableTexture const& InEntry)
+			{
+				if (InEntry.bIsMeshTexture)
+				{
+					return false;
+				}
+				TArray<int32> MaterialIndices;
+				FindMaterialIndicesSamplingTexture(InComponent, InEntry.Texture, MaterialIndices);
+				return MaterialIndices.IsEmpty();
+			});
 		}
 
 		/** The entry of the texture with the UV channel, else the first entry of the texture with any channel. */
