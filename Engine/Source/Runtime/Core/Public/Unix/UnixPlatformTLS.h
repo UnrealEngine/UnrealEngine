@@ -31,7 +31,7 @@ struct FUnixTLS : public FGenericPlatformTLS
 		// syscall() is relatively heavy and the whole editor grinds to a halt. 
 		// Cache thread id in TLS, but allocate TLS slots dynamically for non-monolithic case since limit on dynamic libs with static per-thread variables (DTV_SURPLUS) is low
 	#if !IS_MONOLITHIC
-		uint32 ThreadIdTLS = static_cast<uint32>(reinterpret_cast<UPTRINT>(GetTlsValue(ThreadIdTLSKey)));
+		uint32 ThreadIdTLS = static_cast<uint32>(reinterpret_cast<UPTRINT>(GetTlsValue(ThreadIdTLSKey.Key)));
 	#endif
 		if (UNLIKELY(ThreadIdTLS == 0))
 		{
@@ -41,7 +41,7 @@ struct FUnixTLS : public FGenericPlatformTLS
 			checkf(ThreadIdTLS != 0, TEXT("ThreadId is 0 - reconsider implementation of GetCurrentThreadId() (syscall changed?)"));
 
 	#if !IS_MONOLITHIC
-			SetTlsValue(ThreadIdTLSKey, reinterpret_cast<void *>(static_cast<UPTRINT>(ThreadIdTLS)));
+			SetTlsValue(ThreadIdTLSKey.Key,reinterpret_cast<void *>(static_cast<UPTRINT>(ThreadIdTLS)));
 	#endif
 		}
 		return ThreadIdTLS;
@@ -58,7 +58,7 @@ struct FUnixTLS : public FGenericPlatformTLS
 #if IS_MONOLITHIC
 		ThreadIdTLS = 0;
 #else
-		SetTlsValue(ThreadIdTLSKey, nullptr);
+		SetTlsValue(ThreadIdTLSKey.Key,nullptr);
 #endif
 	}
 
@@ -135,8 +135,12 @@ private:
 	/** per-thread static variable - cannot have that in a non-monolithic build because it eats into a precious OS limit. */
 	static CORE_API __thread uint32 ThreadIdTLS;
 #else
-	/** TLS key to store TID */
-	static CORE_API uint32 ThreadIdTLSKey;
+	/** TLS key to store TID. Wrapped in a class because init_priority only applies to objects of class type. */
+	struct FThreadIdTLSKey
+	{
+		uint32 Key = AllocTlsSlot();
+	};
+	static CORE_API FThreadIdTLSKey ThreadIdTLSKey;
 #endif
 };
 

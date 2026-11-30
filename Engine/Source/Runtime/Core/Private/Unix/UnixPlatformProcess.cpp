@@ -90,7 +90,9 @@ namespace UnixPlatformProcess
 #if IS_MONOLITHIC
 __thread uint32 FUnixTLS::ThreadIdTLS = 0;
 #else
-uint32 FUnixTLS::ThreadIdTLSKey = FUnixTLS::AllocTlsSlot();
+// GetCurrentThreadId() is called by static initializers, which must not find the key uninitialized.
+// The lowest priority that is not reserved for the implementation initializes it before every other static in this module.
+__attribute__((init_priority(101))) FUnixTLS::FThreadIdTLSKey FUnixTLS::ThreadIdTLSKey;
 #endif
 
 #if UE_CHECK_LARGE_ALLOCATIONS
