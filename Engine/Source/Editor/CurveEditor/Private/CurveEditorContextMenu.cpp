@@ -17,10 +17,7 @@
 #include "Internationalization/Internationalization.h"
 #include "Internationalization/Text.h"
 #include "Misc/Attribute.h"
-#include "Templates/UniquePtr.h"
 #include "UObject/UnrealNames.h"
-
-class IBufferedCurveModel;
 
 #define LOCTEXT_NAMESPACE "CurveEditorContextMenu"
 
@@ -37,7 +34,8 @@ public:
 	
 	const int32 NumSelectedKeys = CurveEditor->GetSelection().Count();
 	const int32 NumActiveCurves = CurveEditor->GetSelectionFromTreeAndKeys().Num();
-	int32 NumBufferedCurves = 0;
+	// Counted the way ApplyBufferedCurves matches them, so a buffered curve applied to a curve of another name is included
+	const int32 NumBufferedCurves = CurveEditor->GetNumBufferedCurvesToApply(CurveEditor->GetSelectionFromTreeAndKeys());
 	
 	// We change the name to reflect the current number of curves selected.
 	TAttribute<FText> BufferedCurvesText;
@@ -51,14 +49,6 @@ public:
 		, ClickedPoint(ClickedPoint)
 		, HoveredCurveID(HoveredCurveID)
 	{
-		for (const TUniquePtr<IBufferedCurveModel>& BufferedCurve : CurveEditor->GetBufferedCurves())
-		{
-			if (CurveEditor->IsActiveBufferedCurve(BufferedCurve))
-			{
-				++NumBufferedCurves;
-			}
-		}
-		
 		BufferedCurvesText = FText::Format(LOCTEXT("BufferCurvesContextMenu", "Buffer {0} Curves"), NumActiveCurves);
 		SwapBufferedCurvesText = FText::Format(
 			LOCTEXT("SwapBufferedCurvesContextMenu", "Swap {0} Buffered Curves onto {1} Selected Curves"), NumBufferedCurves, NumActiveCurves

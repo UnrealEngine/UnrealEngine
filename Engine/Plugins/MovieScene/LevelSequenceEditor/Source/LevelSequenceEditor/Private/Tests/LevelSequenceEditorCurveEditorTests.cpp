@@ -4,6 +4,8 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Containers/ArrayView.h"
+#include "Containers/Set.h"
 #include "CurveEditor.h"
 #include "CurveEditorSelection.h"
 #include "CurveEditorTypes.h"
@@ -12,6 +14,7 @@
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
 #include "ICurveEditorBounds.h"
+#include "ICurveEditorModule.h"
 #include "LevelSequence.h"
 #include "LevelSequenceEditorBlueprintLibrary.h"
 #include "Math/Range.h"
@@ -189,6 +192,35 @@ private:
 	const TStrongObjectPtr<UTransactor> EditorBuffer;
 	const TStrongObjectPtr<UTransBuffer> PrivateBuffer;
 };
+
+/**
+ * Makes the same call the Curve Editor context menu makes for the count in its Apply and Swap entries. The menu builder
+ * is private to the CurveEditor module, so this checks the count rather than the menu itself.
+ */
+static int32 GetNumBufferedCurvesToApplyToSelection(const FCurveEditor& CurveEditor)
+{
+	return CurveEditor.GetNumBufferedCurvesToApply(CurveEditor.GetSelectionFromTreeAndKeys());
+}
+
+/** Adds a rich curve with the given long display name to the Curve Editor */
+static FCurveModelID AddNamedCurve(FCurveEditor& CurveEditor, FRichCurve& RichCurve, UObject* const Owner, const TCHAR* const LongDisplayName)
+{
+	TUniquePtr<FRichCurveEditorModelRaw> CurveModel = MakeUnique<FRichCurveEditorModelRaw>(&RichCurve, Owner);
+	CurveModel->SetLongDisplayName(FText::FromString(LongDisplayName));
+	// Curves of the same name and owner would otherwise be given the same ID
+	CurveModel->InitCurveId();
+	return CurveEditor.AddCurve(MoveTemp(CurveModel));
+}
+
+/** Selects every key of the given curves, replacing the current key selection */
+static void SelectAllCurveKeys(FCurveEditor& CurveEditor, const TConstArrayView<FCurveModelID> CurveIDs)
+{
+	CurveEditor.GetSelection().Clear();
+	for (const FCurveModelID& CurveID : CurveIDs)
+	{
+		CurveEditor.GetSelection().Add(CurveID, ECurvePointType::Key, CurveEditor.FindCurve(CurveID)->GetAllKeys());
+	}
+}
 
 } // namespace UE::LevelSequenceEditor::Tests
 
@@ -851,6 +883,93 @@ bool FLevelSequenceEditorCurveEditorNoSequencerTest::RunTest(const FString& Para
 	CurveEditorObject->CollapseAllNodes();
 	AddExpectedErrorPlain(TEXT("SortAllNodes requires an active Sequencer"), EAutomationExpectedErrorFlags::Contains, 1);
 	CurveEditorObject->SortAllNodes();
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLevelSequenceEditorCurveEditorBufferedCurvesMenuCountTest,
+	"Sequencer.LevelSequenceEditor.CurveEditor.BufferedCurvesMenuCount",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLevelSequenceEditorCurveEditorBufferedCurvesMenuCountTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::LevelSequenceEditor::Tests;
+
+	// A transaction the editor has open would stop recording once the private transaction buffer below took GUndo
+	if (!TestFalse(TEXT("The editor has no transaction open"), GEditor->Trans->IsActive()))
+	{
+		return false;
+	}
+
+	// The menu and the command only need the Curve Editor model, so this does not open a Sequencer or a panel
+	const TSharedRef<FCurveEditor> CurveEditor = MakeShared<FCurveEditor>();
+	CurveEditor->InitCurveEditor(FCurveEditorInitParams());
+	if (!TestEqual(TEXT("A new Curve Editor has no buffered curves"), CurveEditor->GetNumBufferedCurves(), 0))
+	{
+		return false;
+	}
+
+	// Curves of the test's own, removed again before the local FRichCurves die
+	FRichCurve LocationX;
+	LocationX.AddKey(0.f, 0.f);
+	LocationX.AddKey(1.f, 100.f);
+	LocationX.AddKey(2.f, 0.f);
+	FRichCurve LocationY;
+	LocationY.AddKey(0.f, 50.f);
+	LocationY.AddKey(2.f, 50.f);
+	FRichCurve LocationZ;
+	LocationZ.AddKey(0.f, 25.f);
+	FRichCurve OtherLocationX;
+	OtherLocationX.AddKey(0.f, 75.f);
+
+	UObject* const Owner = GetTransientPackage();
+	const FCurveModelID LocationXID = AddNamedCurve(*CurveEditor, LocationX, Owner, TEXT("Cube.Location.X"));
+	const FCurveModelID LocationYID = AddNamedCurve(*CurveEditor, LocationY, Owner, TEXT("Cube.Location.Y"));
+	const FCurveModelID LocationZID = AddNamedCurve(*CurveEditor, LocationZ, Owner, TEXT("Cube.Location.Z"));
+	const FCurveModelID OtherLocationXID = AddNamedCurve(*CurveEditor, OtherLocationX, Owner, TEXT("Cube.Location.X"));
+
+	SelectAllCurveKeys(*CurveEditor, { LocationXID });
+	CurveEditor->AddBufferedCurves(CurveEditor->GetSelectionFromTreeAndKeys());
+	TestEqual(TEXT("One curve is buffered"), CurveEditor->GetNumBufferedCurves(), 1);
+
+	// Same name: matched by intent
+	TestEqual(TEXT("The menu counts the buffered curve for a target of the same name"), GetNumBufferedCurvesToApplyToSelection(*CurveEditor), 1);
+
+	// Intent 1-to-many: both targets reuse the one buffered curve
+	SelectAllCurveKeys(*CurveEditor, { LocationXID, OtherLocationXID });
+	TestEqual(TEXT("The menu counts one buffered curve applied to two targets of the same name"), GetNumBufferedCurvesToApplyToSelection(*CurveEditor), 1);
+
+	// The applies below record their transactions here rather than in the editor's undo history
+	FScopedPrivateTransactionBuffer PrivateTransactionBuffer;
+
+	// No intent match and more targets than buffered curves: the command applies nothing
+	SelectAllCurveKeys(*CurveEditor, { LocationYID, LocationZID });
+	TestEqual(TEXT("The menu counts no buffered curve when nothing can be matched"), GetNumBufferedCurvesToApplyToSelection(*CurveEditor), 0);
+	TestFalse(TEXT("Nothing is applied when nothing can be matched"), CurveEditor->ApplyBufferedCurves(CurveEditor->GetSelectionFromTreeAndKeys(), false));
+
+	// Different name, one target: the 1:1 fallback applies the buffered curve. This is the case the old name-only count
+	// got wrong (it counted 0).
+	SelectAllCurveKeys(*CurveEditor, { LocationYID });
+	TestEqual(TEXT("The menu counts the buffered curve the 1:1 fallback applies"), GetNumBufferedCurvesToApplyToSelection(*CurveEditor), 1);
+	TSet<FCurveModelID> CurvesApplied;
+	TestTrue(TEXT("The buffered curve is applied to a target of a different name"), CurveEditor->ApplyBufferedCurves(CurveEditor->GetSelectionFromTreeAndKeys(), false, &CurvesApplied));
+	TestEqual(TEXT("The apply changes the one selected curve"), CurvesApplied.Num(), 1);
+	if (TestEqual(TEXT("The target takes the buffered curve's keys"), LocationY.GetNumKeys(), 3))
+	{
+		TestEqual(TEXT("The target's middle key takes the buffered value"), LocationY.Eval(1.f), 100.f);
+	}
+	if (TestEqual(TEXT("The apply is one undo step"), PrivateTransactionBuffer.GetNumTransactions(), 1))
+	{
+		TestTrue(TEXT("The apply can be undone"), PrivateTransactionBuffer.UndoNewest());
+		TestEqual(TEXT("Undo restores the target's keys"), LocationY.GetNumKeys(), 2);
+		TestEqual(TEXT("Undo restores the target's values"), LocationY.Eval(1.f), 50.f);
+	}
+
+	CurveEditor->GetSelection().Clear();
+	CurveEditor->RemoveCurve(LocationXID);
+	CurveEditor->RemoveCurve(LocationYID);
+	CurveEditor->RemoveCurve(LocationZID);
+	CurveEditor->RemoveCurve(OtherLocationXID);
 
 	return true;
 }

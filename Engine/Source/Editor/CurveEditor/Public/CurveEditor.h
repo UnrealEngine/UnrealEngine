@@ -415,6 +415,13 @@ public:
 	const TArray<TUniquePtr<IBufferedCurveModel>>& GetBufferedCurves() const { return BufferedCurves; }
 	/** Returns whether the buffered curve is to be acted on, ie. selected, in the tree view or with selected keys */
 	UE_API bool IsActiveBufferedCurve(const TUniquePtr<IBufferedCurveModel>& BufferedCurve) const;
+	/**
+	 * Returns how many distinct buffered curves ApplyBufferedCurves matches to the passed in curve set, using the same
+	 * matching (intent name, then 1:1 fallback). Unlike IsActiveBufferedCurve, this counts buffered curves matched to a
+	 * target curve of a different name. A matched target that ApplyBufferedCurves leaves as it is, such as a read-only
+	 * curve, still counts.
+	 */
+	UE_API int32 GetNumBufferedCurvesToApply(const TSet<FCurveModelID>& InCurvesToApplyTo) const;
 
 	// ~FCurveEditor
 
@@ -792,7 +799,7 @@ protected:
 		const TSet<FCurveModelID>& InCurvesToApplyTo,
 		const TFunctionRef<bool(const FCurveModelID& /*CurveId*/, const IBufferedCurveModel* /*BufferedCurve*/, FCurveModel* /*TargetCurve*/, int32 /*MatchedBufferedCurveIndex*/)>& InApplyToTarget,
 		const bool bInShowNotifications
-		);
+		) const;
 
 	UE_API void OnCustomColorsChanged();
 	UE_API void OnAxisSnappingChanged();

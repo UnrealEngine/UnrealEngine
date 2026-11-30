@@ -2641,7 +2641,7 @@ bool FCurveEditor::ProcessBufferedCurves(
 	const TSet<FCurveModelID>& InCurvesToApplyTo,
 	const TFunctionRef<bool(const FCurveModelID&, const IBufferedCurveModel*, FCurveModel*, int32)>& InApplyToTarget,
 	const bool bInShowNotifications
-	)
+	) const
 {
 	// Each curve can specify an "Intention" name. This gives a little bit of context about how the curve is intended to be used,
 	// without locking anyone into a specific set of intentions. When you go to apply the buffered curves, for each curve that you
@@ -2956,6 +2956,36 @@ TSet<FCurveModelID> FCurveEditor::GetSelectionFromTreeAndKeys() const
 	}
 
 	return CurveModelIDs;
+}
+
+int32 FCurveEditor::GetNumBufferedCurvesToApply(const TSet<FCurveModelID>& InCurvesToApplyTo) const
+{
+	if (BufferedCurves.IsEmpty())
+	{
+		return 0;
+	}
+
+	// ProcessBufferedCurves checks that every target curve exists. This is called whenever a context menu opens, so
+	// count nothing rather than assert when the set holds a curve that is gone.
+	for (const FCurveModelID& CurveModelID : InCurvesToApplyTo)
+	{
+		if (!FindCurve(CurveModelID))
+		{
+			return 0;
+		}
+	}
+
+	// Several target curves can share one buffered curve (1:Many by intent), so count the distinct indices
+	TSet<int32> MatchedBufferedCurveIndices;
+	ProcessBufferedCurves(InCurvesToApplyTo,
+		[&MatchedBufferedCurveIndices](const FCurveModelID&, const IBufferedCurveModel*, FCurveModel*, const int32 InMatchedBufferedCurveIndex)
+		{
+			MatchedBufferedCurveIndices.Add(InMatchedBufferedCurveIndex);
+			return true;
+		},
+		/*bInShowNotifications*/ false
+		);
+	return MatchedBufferedCurveIndices.Num();
 }
 
 bool FCurveEditor::IsActiveBufferedCurve(const TUniquePtr<IBufferedCurveModel>& BufferedCurve) const
