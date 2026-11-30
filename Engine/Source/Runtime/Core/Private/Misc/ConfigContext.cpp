@@ -42,6 +42,7 @@ namespace
 	constexpr int32 KeyFlag_AssumeExists = 1 << 2;
 	constexpr int32 KeyFlag_Deprecated_Plugin = 1 << 3;
 	constexpr int32 KeyFlag_Deprecated_Other = 1 << 4;
+	constexpr int32 KeyFlag_KeepIfMissing = 1 << 5;
 	// if you add a KeyFlag, make sure to increase NumFlagsBits below if needed
 
 	constexpr int32 NumStaticLayerBits = 8; // needs to hold the length of GConfigLayers (or any custom layers, which is highly unlikely to ever be longer than GConfigLayers)
@@ -1017,6 +1018,16 @@ void FConfigContext::AddStaticLayersToHierarchy(TArray<FString>* GatheredLayerFi
 				FlagPartOfKey |= KeyFlag_Deprecated_Other;
 			}
 		}
+#if WITH_EDITOR
+		// keep the per-user System*.ini / User*.ini layers in the hierarchy even when their file is missing, so a safe reload
+		// (e.g. RELOADCONFIG) finds a user ini created while the editor is running.
+		// We can use NoExpand identifies them, the only other NoExpand layer, AbsoluteBase, is existence-checked at startup and never pruned.
+		// NoExpand layers have a single candidate path, so this keeps at most a few extra paths per branch.
+		if (EnumHasAnyFlags(Layer.Flag, EConfigLayerFlags::NoExpand) && !bIsMakingBinaryConfig)
+		{
+			FlagPartOfKey |= KeyFlag_KeepIfMissing;
+		}
+#endif
 
 		// start replacing basic variables
 		FString LayerPath = PerformBasicReplacements(Layer.Path, *BaseIniName);
@@ -1227,13 +1238,14 @@ bool FConfigContext::LoadIniFileHierarchy()
 		const bool bUseStagedGlobalCache = ConfigSystem != nullptr && (HierarchyIt.Key & KeyFlag_UseGlobalCache) != 0;
 		const bool bUseStagedPluginCache = (HierarchyIt.Key & KeyFlag_UsePluginCache) != 0;
 		const bool bAssumeExists = (HierarchyIt.Key & KeyFlag_AssumeExists) != 0;
+		const bool bKeepIfMissing = (HierarchyIt.Key & KeyFlag_KeepIfMissing) != 0;
 
 		UE_CLOGF(bDumpIniLoadInfo, LogConfig, Display, "Looking for file: %ls", *IniFileName);
 		
 		// skip non-existant files
 		if (!bAssumeExists && IsUsingLocalIniFile(*IniFileName, nullptr) && !DoesConfigFileExistWrapper(*IniFileName, IniCacheSet, bUseStagedGlobalCache ? ConfigSystem->StagedGlobalConfigCache : nullptr, bUseStagedPluginCache ? StagedPluginConfigCache : nullptr))
 		{
-			if (bRemoveMissingLayersFromHierarchy)
+			if (bRemoveMissingLayersFromHierarchy && !bKeepIfMissing)
 			{
 				KeysToRemove.Add(HierarchyIt.Key);
 			}
