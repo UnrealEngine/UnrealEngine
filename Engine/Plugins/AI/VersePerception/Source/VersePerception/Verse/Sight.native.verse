@@ -77,6 +77,7 @@ Perception<public> := module:
         var Registration<private>:?cancelable = false
 
         # The handle that events about this emitter use, once it has been created.
+        @available{MinUploadedAtFNVersion := 4420}
         HandleCache<internal>:sight_emitter_component_handle_cache = sight_emitter_component_handle_cache{}
         # True once registered, so repeated calls to EnsureRegistered (from OnBeginSimulation and the setter) do nothing.
         var Registered<private>:logic = false

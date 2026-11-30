@@ -95,6 +95,7 @@ Perception<public> := module:
         var Registration<private>:?cancelable = false
 
         # The handle that events about this emitter use, once it has been created.
+        @available{MinUploadedAtFNVersion := 4420}
         HandleCache<internal>:hearing_emitter_component_handle_cache = hearing_emitter_component_handle_cache{}
 
         # True between OnBeginSimulation and OnEndSimulation. The setter only registers the emitter while this is true.
