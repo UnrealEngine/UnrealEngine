@@ -60,10 +60,36 @@ public:
 		Overlay.Reset();
 	}
 
+	// Goes through the directory queries
 	virtual bool IterateDirectory(const char* Directory, bool bRecurse, const CFileDirectoryVisitor& Visitor, bool bIsVisitorThreadSafe = false) override
 	{
+		checkf(GCurrentCompileContext != nullptr, TEXT("FCompileFileSystem::IterateDirectory called outside a query."));
+
+		const FDirectoryListing* Listing = GCurrentCompileContext->ListDirectory(uLang::CUTF8String(Directory), bRecurse).Get();
+		if (Listing == nullptr)
+		{
+			return false;
+		}
+
+		for (const FDirectoryEntry& Entry : Listing->Entries)
+		{
+			if (!Visitor(Entry.Name.AsCString(), Entry.DirPath.AsCString(), Entry.bIsDirectory))
+			{
+				break;
+			}
+		}
+		return true;
+	}
+
+	// The actual scan, used by the directory queries
+	virtual bool ScanDirectory(const uLang::CUTF8String& Directory, bool bRecurse, FDirectoryVisitor Visitor) override
+	{
 		++NumDirectoryScans;
-		return Inner->IterateDirectory(Directory, bRecurse, Visitor, bIsVisitorThreadSafe);
+		return Inner->IterateDirectory(Directory.AsCString(), bRecurse, [&Visitor](const char* Name, const char* DirPath, bool bIsDirectory)
+		{
+			Visitor(Name, DirPath, bIsDirectory);
+			return true;
+		});
 	}
 
 	// Goes through the file queries

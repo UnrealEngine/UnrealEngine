@@ -17,4 +17,10 @@ public:
 
 	/** False if the file cannot be opened. Allocator is not called for a zero-length file. */
 	virtual bool ReadFile(const uLang::CUTF8String& Filename, FAllocator Allocator) = 0;
+
+	/** DirPath is the directory that holds the entry. */
+	using FDirectoryVisitor = TFunctionRef<void(const char* Name, const char* DirPath, bool bIsDirectory)>;
+
+	/** False if the directory cannot be enumerated. The order of the entries is not defined. */
+	virtual bool ScanDirectory(const uLang::CUTF8String& Directory, bool bRecurse, FDirectoryVisitor Visitor) = 0;
 };

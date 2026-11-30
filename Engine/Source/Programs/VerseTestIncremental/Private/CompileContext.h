@@ -14,6 +14,7 @@
 class ICompileContext;
 class ICompileFileSystem;
 class ICompileSession;
+struct FDirectoryListing;
 
 extern ICompileContext* GCurrentCompileContext;
 
@@ -42,6 +43,9 @@ public:
 
 	// Bytes of the file at its current hash, empty if it cannot be opened. Does not suspend.
 	TCompileHandleUntyped ReadFile(const uLang::CUTF8String& Path);
+
+	// Entries of the directory at its current hash, empty if it cannot be enumerated. Does not suspend.
+	TCompileHandle<FDirectoryListing> ListDirectory(const uLang::CUTF8String& Path, bool bRecurse);
 
 	virtual ICompileFileSystem& GetFileSystem() = 0;
 
