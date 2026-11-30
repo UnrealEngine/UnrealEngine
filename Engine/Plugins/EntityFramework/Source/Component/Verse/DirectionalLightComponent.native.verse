@@ -56,12 +56,14 @@ directional_light_component<native><public> := class<final>(light_component):
     ####
 
     @editable:
+        EditorIgnoreAccessSpecifiers := true
         EpicOnly := true
     @doc("How far, in centimeters, cascaded shadow map dynamic shadows will cover, measured in units from the camera. A value of 0 disables the dynamic shadow")
     @category("Epic Internal")
     DynamicShadowDistance<native><epic_internal>:float = 40000.0
 
     @editable_slider(int):
+        EditorIgnoreAccessSpecifiers := true
         EpicOnly := true
         MinValue := option{0}
         MaxValue := option{4}
@@ -70,6 +72,7 @@ directional_light_component<native><public> := class<final>(light_component):
     NumDynamicShadowCascades<native><epic_internal>:int = 4
 
     @editable_slider(float):
+        EditorIgnoreAccessSpecifiers := true
         EpicOnly := true
         MinValue := option{1.0}
         MaxValue := option{4.0}
@@ -78,6 +81,7 @@ directional_light_component<native><public> := class<final>(light_component):
     CascadeDistributionExponent<native><epic_internal>:float = 3.0
 
     @editable_slider(float):
+        EditorIgnoreAccessSpecifiers := true
         EpicOnly := true
         MinValue := option{0.0}
         MaxValue := option{0.3}
@@ -86,6 +90,7 @@ directional_light_component<native><public> := class<final>(light_component):
     CascadeTransitionFraction<native><epic_internal>:float = 0.1
 
     @editable_slider(float):
+        EditorIgnoreAccessSpecifiers := true
         EpicOnly := true
         MinValue := option{0.0}
         MaxValue := option{1.0}
@@ -94,6 +99,7 @@ directional_light_component<native><public> := class<final>(light_component):
     CascadeDistanceFadeoutFraction<native><epic_internal>:float = 0.1
 
     @editable_slider(int):
+        EditorIgnoreAccessSpecifiers := true
         EpicOnly := true
         MinValue := option{0}
         MaxValue := option{4}
@@ -102,6 +108,7 @@ directional_light_component<native><public> := class<final>(light_component):
     FarShadowCascadeCount<native><epic_internal>:int = 0
 
     @editable:
+        EditorIgnoreAccessSpecifiers := true
         EpicOnly := true
     @doc("Distance, in centimeters, at which the far shadow cascade should end")
     @category("Epic Internal")
@@ -112,18 +119,21 @@ directional_light_component<native><public> := class<final>(light_component):
     ####
 
     @editable:
+        EditorIgnoreAccessSpecifiers := true
         EpicOnly := true
     @doc("Distance at which the far shadow cascade should end")
     @category("Epic Internal")
     EnableLightShaftOcclusion<native><epic_internal>:logic = false
 
     @editable:
+        EditorIgnoreAccessSpecifiers := true
         EpicOnly := true
     @doc("Controls how dark the occlusion masking is")
     @category("Epic Internal")
     OcclusionMaskDarkness<native><epic_internal>:float = 0.05
 
     @editable:
+        EditorIgnoreAccessSpecifiers := true
         EpicOnly := true
     @doc("Everything closer to the camera than this distance, measured in centimeters, will occlude light shafts")
     @category("Epic Internal")
