@@ -203,7 +203,11 @@ static TUniquePtr<IEntityStreamingContainerInterface> MakeSubsystemTestContainer
 	TSet<FStreamingCellInstance*> InitializedNonIntersectingSet;
 	Container->GatherIntersectingCells(0, UnloadedIntersectingSet, InitializedNonIntersectingSet);
 
-	OutSpatialCell = (UnloadedIntersectingSet.Num() == 1) ? *UnloadedIntersectingSet.CreateIterator() : nullptr;
+	OutSpatialCell = nullptr;
+	if (UnloadedIntersectingSet.Num() == 1)
+	{
+		OutSpatialCell = *UnloadedIntersectingSet.CreateIterator();
+	}
 
 	return Container;
 }
@@ -272,7 +276,8 @@ bool FEntityStreamingSubsystemRemoveContainerTest::RunTest(const FString& Parame
 			return false;
 		}
 
-		TestTrue(TEXT("The loaded cell is unloaded"), SpatialCell->State == FStreamingCellInstance::EState::Unloaded);
+		// The subsystem changes the state of the cell through its container, which static analysis does not see.
+		TestTrue(TEXT("The loaded cell is unloaded"), SpatialCell->State == FStreamingCellInstance::EState::Unloaded); //-V547
 		TestFalse(TEXT("The unloaded cell has a streaming context"), SpatialCell->StreamingContext.IsValid());
 
 		FEntityStreamingSubsystemTestAccess::RemoveContainer(*Subsystem, Level);
