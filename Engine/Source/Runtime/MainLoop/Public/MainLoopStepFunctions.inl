@@ -11,6 +11,7 @@
 
 #include "HAL/PlatformFileManager.h"
 #include "Internationalization/PackageLocalizationManager.h"
+#include "Misc/DelayedAutoRegister.h"
 #include "Serialization/BulkDataRegistry.h"
 #include "UObject/PackageResourceManager.h"
 #include "UObject/UObjectBase.h"
@@ -46,7 +47,9 @@ static void InitCoreUObjectStep(FContext&)
 
 static void CloseUObjectRegistrationStep(FContext&)
 {
+	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::PreObjectSystemReady);
 	CloseUObjectRegistration();
+	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::ObjectSystemReady);
 #if !defined(USE_LOCALIZED_PACKAGE_CACHE) || USE_LOCALIZED_PACKAGE_CACHE
 	FPackageLocalizationManager::Get().InitializeFromDefaultCache();
 #endif
