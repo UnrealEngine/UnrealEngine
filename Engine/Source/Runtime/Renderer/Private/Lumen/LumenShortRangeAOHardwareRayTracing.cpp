@@ -172,6 +172,14 @@ void RenderHardwareRayTracingShortRangeAO(
 	const bool bNeedTraceHairVoxel = HairStrands::HasViewHairStrandsVoxelData(View) && GLumenShortRangeAOHairStrandsVoxelTrace > 0;
 	const FRayTracingScene& RayTracingScene = Scene->RayTracingScene;
 	const FRayTracingShaderBindingTable& RayTracingSBT = Scene->RayTracingSBT;
+	const EShaderPlatform ShaderPlatform = View.GetShaderPlatform();
+	const FShaderBindingLayout* ShaderBindingLayout = RayTracing::GetShaderBindingLayout(ShaderPlatform);
+	const uint32 MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingMaterial, ShaderPlatform);
+	const bool bAllowOpacityMicromaps = AreOpacityMicromapsEnabled();
+	FRHIRayTracingShader* DefaultOpaqueShader = GetRayTracingDefaultOpaqueShader(View.ShaderMap);
+	FRHIRayTracingShader* DefaultMissShader = GetRayTracingDefaultMissShader(View.ShaderMap);
+	const uint32 IndirectArgsOffset = Substrate::GetClosureTileRaytracingIndirectArgsOffset(DownsampleFactor);
+	FRHIUniformBuffer* LumenHardwareRayTracingUniformBuffer = View.LumenHardwareRayTracingUniformBuffer.GetReference();
 
 	auto ShortAORTPass = [&](bool bOverflow)
 	{
@@ -221,70 +229,55 @@ void RenderHardwareRayTracingShortRangeAO(
 			Resolution.Y = FMath::DivideAndRoundUp(Resolution.Y, DownsampleFactor);
 		}
 
+		FRayTracingPipelineStateInitializer Initializer;
+
+		if (ShaderBindingLayout)
+		{
+			Initializer.ShaderBindingLayout = &ShaderBindingLayout->RHILayout;
+		}
+
+		Initializer.MaxPayloadSizeInBytes = MaxPayloadSizeInBytes;
+		Initializer.bAllowOpacityMicromaps = bAllowOpacityMicromaps;
+
+		FRHIRayTracingShader* RayGenShader = RayGenerationShader.GetRayTracingShader();
+		FRHIRayTracingShader* RayGenShaderTable[] = { RayGenShader };
+		Initializer.SetRayGenShaderTable(RayGenShaderTable);
+
+		FRHIRayTracingShader* HitGroupTable[] = { DefaultOpaqueShader };
+		Initializer.SetHitGroupTable(HitGroupTable);
+
+		FRHIRayTracingShader* MissGroupTable[] = { DefaultMissShader };
+		Initializer.SetMissShaderTable(MissGroupTable);
+
+		FRayTracingPipelineState* Pipeline = PipelineStateCache::GetAndOrCreateRayTracingPipelineState(GraphBuilder.RHICmdList, Initializer);
+		const FShaderBindingTableRHIRef* TransientSBT = GraphBuilder.AllocObject<FShaderBindingTableRHIRef>(RayTracingSBT.AllocateTransientRHI(GraphBuilder.RHICmdList, ERayTracingShaderBindingMode::RTPSO, ERayTracingHitGroupIndexingMode::Disallow, Initializer.GetMaxLocalBindingDataSize()));
+		FRHIShaderBindingTable* SBT = TransientSBT->GetReference();
+
 		GraphBuilder.AddPass(
 			RDG_EVENT_NAME("ShortRangeAO_HWRT(Rays=%u, DownsampledFactor:%d, BentNormal:%d)", NumPixelRays, DownsampleFactor, LumenShortRangeAO::UseBentNormal()),
 			PassParameters,
 			ERDGPassFlags::Compute | ERDGPassFlags::NeverCull,
-			[&View, RayGenerationShader, PassParameters, Resolution, DownsampleFactor, bOverflow, &RayTracingSBT](FRHICommandList& RHICmdList)
+			[RayGenerationShader, RayGenShader, PassParameters, Resolution, IndirectArgsOffset, bOverflow, Pipeline, SBT, ShaderBindingLayout, LumenHardwareRayTracingUniformBuffer](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				FRHIBatchedShaderParameters& GlobalResources = RHICmdList.GetScratchShaderParameters();
 				SetShaderParameters(GlobalResources, RayGenerationShader, *PassParameters);
 
+				FRHIUniformBuffer* ViewUniformBuffer = PassParameters->ViewUniformBuffer.GetUniformBuffer();
 				FRHIUniformBuffer* SceneUniformBuffer = PassParameters->Scene->GetRHI();
 				FRHIUniformBuffer* NaniteRayTracingUniformBuffer = PassParameters->NaniteRayTracing->GetRHI();
-				TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope = RayTracing::BindStaticUniformBufferBindings(View, SceneUniformBuffer, NaniteRayTracingUniformBuffer, RHICmdList);
+				TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope = RayTracing::BindStaticUniformBufferBindings(ShaderBindingLayout, ViewUniformBuffer, SceneUniformBuffer, NaniteRayTracingUniformBuffer, LumenHardwareRayTracingUniformBuffer, RHICmdList);
 
-				bool bBentNormalEnableMaterials = false;
+				RHICmdList.SetDefaultRayTracingHitGroup(SBT, Pipeline, 0);
+				RHICmdList.SetRayTracingMissShader(SBT, 0, Pipeline, 0 /* ShaderIndexInPipeline */, 0, nullptr, 0);
+				RHICmdList.CommitShaderBindingTable(SBT);
 
-				if (bBentNormalEnableMaterials)
+				if (bOverflow)
 				{
-					if (bOverflow)
-					{
-						RHICmdList.RayTraceDispatchIndirect(View.MaterialRayTracingData.PipelineState, RayGenerationShader.GetRayTracingShader(), View.MaterialRayTracingData.ShaderBindingTable, GlobalResources, PassParameters->TileIndirectBuffer->GetIndirectRHICallBuffer(), Substrate::GetClosureTileRaytracingIndirectArgsOffset(DownsampleFactor));
-					}
-					else
-					{
-						RHICmdList.RayTraceDispatch(View.MaterialRayTracingData.PipelineState, RayGenerationShader.GetRayTracingShader(), View.MaterialRayTracingData.ShaderBindingTable, GlobalResources, Resolution.X, Resolution.Y);
-					}
+					RHICmdList.RayTraceDispatchIndirect(Pipeline, RayGenShader, SBT, GlobalResources, PassParameters->TileIndirectBuffer->GetIndirectRHICallBuffer(), IndirectArgsOffset);
 				}
 				else
 				{
-					FRayTracingPipelineStateInitializer Initializer;
-
-					const FShaderBindingLayout* ShaderBindingLayout = RayTracing::GetShaderBindingLayout(View.GetShaderPlatform());
-					if (ShaderBindingLayout)
-					{
-						Initializer.ShaderBindingLayout = &ShaderBindingLayout->RHILayout;
-					}
-
-					Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingMaterial, View.GetShaderPlatform());
-					Initializer.bAllowOpacityMicromaps = AreOpacityMicromapsEnabled();
-
-					FRHIRayTracingShader* RayGenShaderTable[] = { RayGenerationShader.GetRayTracingShader() };
-					Initializer.SetRayGenShaderTable(RayGenShaderTable);
-
-					FRHIRayTracingShader* HitGroupTable[] = { GetRayTracingDefaultOpaqueShader(View.ShaderMap) };
-					Initializer.SetHitGroupTable(HitGroupTable);
-
-					FRHIRayTracingShader* MissGroupTable[] = { GetRayTracingDefaultMissShader(View.ShaderMap) };
-					Initializer.SetMissShaderTable(MissGroupTable);
-
-					FRayTracingPipelineState* Pipeline = PipelineStateCache::GetAndOrCreateRayTracingPipelineState(RHICmdList, Initializer);
-
-					FShaderBindingTableRHIRef SBT = RayTracingSBT.AllocateTransientRHI(RHICmdList, ERayTracingShaderBindingMode::RTPSO, ERayTracingHitGroupIndexingMode::Disallow, Initializer.GetMaxLocalBindingDataSize());
-					
-					RHICmdList.SetDefaultRayTracingHitGroup(SBT, Pipeline, 0);
-					RHICmdList.SetRayTracingMissShader(SBT, 0, Pipeline, 0 /* ShaderIndexInPipeline */, 0, nullptr, 0);
-					RHICmdList.CommitShaderBindingTable(SBT);
-
-					if (bOverflow)
-					{
-						RHICmdList.RayTraceDispatchIndirect(Pipeline, RayGenerationShader.GetRayTracingShader(), SBT, GlobalResources, PassParameters->TileIndirectBuffer->GetIndirectRHICallBuffer(), Substrate::GetClosureTileRaytracingIndirectArgsOffset(DownsampleFactor));
-					}
-					else
-					{	
-						RHICmdList.RayTraceDispatch(Pipeline, RayGenerationShader.GetRayTracingShader(), SBT, GlobalResources, Resolution.X, Resolution.Y);
-					}
+					RHICmdList.RayTraceDispatch(Pipeline, RayGenShader, SBT, GlobalResources, Resolution.X, Resolution.Y);
 				}
 			});
 	};

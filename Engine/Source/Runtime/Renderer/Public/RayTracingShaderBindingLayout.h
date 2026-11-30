@@ -19,6 +19,9 @@ namespace RayTracing
 
 	// Setup the runtime static uniform buffer bindings on the command list if enabled
 	RENDERER_API TOptional<FScopedUniformBufferStaticBindings> BindStaticUniformBufferBindings(const FViewInfo& View, FRHIUniformBuffer* SceneUniformBuffer, FRHIUniformBuffer* NaniteRayTracingUniformBuffer, FRHICommandList& RHICmdList);
+
+	// Binds the uniform buffers as static bindings of ShaderBindingLayout for the lifetime of the returned scope; returns an empty scope when ShaderBindingLayout is null
+	RENDERER_API TOptional<FScopedUniformBufferStaticBindings> BindStaticUniformBufferBindings(const FShaderBindingLayout* ShaderBindingLayout, FRHIUniformBuffer* ViewUniformBuffer, FRHIUniformBuffer* SceneUniformBuffer, FRHIUniformBuffer* NaniteRayTracingUniformBuffer, FRHIUniformBuffer* LumenHardwareRayTracingUniformBuffer, FRHICommandList& RHICmdList);
 }
 
 #endif // RHI_RAYTRACING

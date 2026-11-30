@@ -141,8 +141,14 @@ private:
 	// Contains the resolved scene depth target.
 	TRefCountPtr<IPooledRenderTarget> PartialDepth;
 
+	// Contains the resolved mobile auxiliary scene depth target.
+	TRefCountPtr<IPooledRenderTarget> DepthAux;
+
 	// Contains the custom depth targets.
 	TRefCountPtr<IPooledRenderTarget> CustomDepth;
+
+	// Contains the custom stencil target when it is separate from the custom depth target.
+	TRefCountPtr<IPooledRenderTarget> CustomStencil;
 
 	// Contains RHI scene texture uniform buffers referencing the extracted textures.
 	TUniformBufferRef<FSceneTextureUniformParameters> UniformBuffer;

@@ -1009,35 +1009,36 @@ void FSceneTextureExtracts::QueueExtractions(FRDGBuilder& GraphBuilder, const FS
 		SetupMode |= ESceneTextureSetupMode::SceneDepth;
 		ExtractIfProduced(SceneTextures.Depth.Resolve, Depth);
 		ExtractIfProduced(SceneTextures.PartialDepth.Resolve, PartialDepth);
+		ExtractIfProduced(SceneTextures.DepthAux.Resolve, DepthAux);
 	}
 
 	if (EnumHasAnyFlags(SceneTextures.Config.Extracts, ESceneTextureExtracts::CustomDepth))
 	{
 		SetupMode |= ESceneTextureSetupMode::CustomDepth;
 		ExtractIfProduced(SceneTextures.CustomDepth.Depth, CustomDepth);
+
+		const FRDGTextureSRVRef CustomStencilSRV = SceneTextures.CustomDepth.Stencil;
+
+		if (CustomStencilSRV && CustomStencilSRV->Desc.Texture != SceneTextures.CustomDepth.Depth)
+		{
+			ExtractIfProduced(CustomStencilSRV->Desc.Texture, CustomStencil);
+		}
 	}
 
 	// Create and extract a scene texture uniform buffer for RHI code outside of the main render graph instance. This
-	// uniform buffer will reference all extracted textures. No transitions will be required since the textures are left
-	// in a shader resource state.
-	auto* PassParameters = GraphBuilder.AllocParameters<FSceneTextureShaderParameters>();
-	*PassParameters = CreateSceneTextureShaderParameters(GraphBuilder, &SceneTextures, SceneTextures.Config.FeatureLevel, SetupMode);
+	// uniform buffer will reference all extracted textures.
+	const FSceneTextureShaderParameters Parameters = CreateSceneTextureShaderParameters(GraphBuilder, &SceneTextures, SceneTextures.Config.FeatureLevel, SetupMode);
 
-	// We want these textures in a SRV Compute | Raster state.
-	const ERDGPassFlags PassFlags = ERDGPassFlags::Raster | ERDGPassFlags::SkipRenderPass | ERDGPassFlags::Compute | ERDGPassFlags::NeverCull;
-
-	GraphBuilder.AddPass(RDG_EVENT_NAME("ExtractUniformBuffer"), PassParameters, PassFlags,
-		[this, PassParameters](FRHICommandList&)
-	{
-		UniformBuffer = PassParameters->SceneTextures->GetRHIRef();
-	});
+	GraphBuilder.QueueUniformBufferExtraction(Parameters.SceneTextures.GetUniformBuffer(), &UniformBuffer);
 }
 
 void FSceneTextureExtracts::Release()
 {
 	Depth = {};
 	PartialDepth = {};
+	DepthAux = {};
 	CustomDepth = {};
+	CustomStencil = {};
 	UniformBuffer = {};
 }
 

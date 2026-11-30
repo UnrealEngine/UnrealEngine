@@ -797,24 +797,28 @@ namespace RayTracing
 		return nullptr;
 	}
 
-	TOptional<FScopedUniformBufferStaticBindings> BindStaticUniformBufferBindings(const FViewInfo& View, FRHIUniformBuffer* SceneUniformBuffer, FRHIUniformBuffer* NaniteRayTracingUniformBuffer, FRHICommandList& RHICmdList)
+	TOptional<FScopedUniformBufferStaticBindings> BindStaticUniformBufferBindings(const FShaderBindingLayout* ShaderBindingLayout, FRHIUniformBuffer* ViewUniformBuffer, FRHIUniformBuffer* SceneUniformBuffer, FRHIUniformBuffer* NaniteRayTracingUniformBuffer, FRHIUniformBuffer* LumenHardwareRayTracingUniformBuffer, FRHICommandList& RHICmdList)
 	{
 		TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope;
 
-		// Setup the static uniform buffers used by the RTPSO if enabled
-		const FShaderBindingLayout* ShaderBindingLayout = GetShaderBindingLayout(View.GetShaderPlatform());
 		if (ShaderBindingLayout)
 		{
 			FUniformBufferStaticBindings StaticUniformBuffers(&ShaderBindingLayout->RHILayout);
-			StaticUniformBuffers.AddUniformBuffer(View.ViewUniformBuffer.GetReference());
+			StaticUniformBuffers.AddUniformBuffer(ViewUniformBuffer);
 			StaticUniformBuffers.AddUniformBuffer(SceneUniformBuffer);
 			StaticUniformBuffers.AddUniformBuffer(NaniteRayTracingUniformBuffer);
-			StaticUniformBuffers.AddUniformBuffer(View.LumenHardwareRayTracingUniformBuffer.GetReference());
+			StaticUniformBuffers.AddUniformBuffer(LumenHardwareRayTracingUniformBuffer);
 
 			StaticUniformBufferScope.Emplace(RHICmdList, StaticUniformBuffers);
 		}
 
 		return StaticUniformBufferScope;
+	}
+
+	TOptional<FScopedUniformBufferStaticBindings> BindStaticUniformBufferBindings(const FViewInfo& View, FRHIUniformBuffer* SceneUniformBuffer, FRHIUniformBuffer* NaniteRayTracingUniformBuffer, FRHICommandList& RHICmdList)
+	{
+		const FShaderBindingLayout* ShaderBindingLayout = GetShaderBindingLayout(View.GetShaderPlatform());
+		return BindStaticUniformBufferBindings(ShaderBindingLayout, View.ViewUniformBuffer.GetReference(), SceneUniformBuffer, NaniteRayTracingUniformBuffer, View.LumenHardwareRayTracingUniformBuffer.GetReference(), RHICmdList);
 	}
 
 	/**

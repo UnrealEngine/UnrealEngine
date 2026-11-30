@@ -540,7 +540,9 @@ void FDeferredShadingSceneRenderer::RenderRayTracingShadows(
 		{
 			const FRayTracingScene& RayTracingScene = Scene->RayTracingScene;
 
-			TShaderMapRef<FOcclusionRGS> RayGenerationShader(GetGlobalShaderMap(Scene->GetShaderPlatform()), PermutationVector);
+			const EShaderPlatform SceneShaderPlatform = Scene->GetShaderPlatform();
+			TShaderMapRef<FOcclusionRGS> RayGenerationShader(GetGlobalShaderMap(SceneShaderPlatform), PermutationVector);
+			FRHIRayTracingShader* RayGenShader = RayGenerationShader.GetRayTracingShader();
 
 			ClearUnusedGraphResources(RayGenerationShader, CommonPassParameters);
 
@@ -551,54 +553,62 @@ void FDeferredShadingSceneRenderer::RenderRayTracingShadows(
 				Resolution = ScissorRect.Size();
 			}
 
+			const bool bUseMaterialPipeline = GRayTracingShadowsEnableMaterials != 0;
+			FRayTracingPipelineState* Pipeline = View.MaterialRayTracingData.PipelineState;
+			FRHIShaderBindingTable* SBT = View.MaterialRayTracingData.ShaderBindingTable.GetReference();
+
+			const FShaderBindingLayout* ShaderBindingLayout = RayTracing::GetShaderBindingLayout(View.GetShaderPlatform());
+
+			if (!bUseMaterialPipeline)
+			{
+				FRayTracingPipelineStateInitializer Initializer;
+
+				Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingMaterial, SceneShaderPlatform);
+				Initializer.bAllowOpacityMicromaps = AreOpacityMicromapsEnabled();
+
+				if (ShaderBindingLayout)
+				{
+					Initializer.ShaderBindingLayout = &ShaderBindingLayout->RHILayout;
+				}
+
+				FRHIRayTracingShader* RayGenShaderTable[] = { RayGenShader };
+				Initializer.SetRayGenShaderTable(RayGenShaderTable);
+
+				FRHIRayTracingShader* HitGroupTable[] = { GetRayTracingDefaultOpaqueShader(View.ShaderMap) };
+				Initializer.SetHitGroupTable(HitGroupTable);
+
+				FRHIRayTracingShader* MissGroupTable[] = { GetRayTracingDefaultMissShader(View.ShaderMap) };
+				Initializer.SetMissShaderTable(MissGroupTable);
+
+				Pipeline = PipelineStateCache::GetAndOrCreateRayTracingPipelineState(GraphBuilder.RHICmdList, Initializer);
+				const FShaderBindingTableRHIRef* TransientSBT = GraphBuilder.AllocObject<FShaderBindingTableRHIRef>(Scene->RayTracingSBT.AllocateTransientRHI(GraphBuilder.RHICmdList, ERayTracingShaderBindingMode::RTPSO, ERayTracingHitGroupIndexingMode::Disallow, Initializer.GetMaxLocalBindingDataSize()));
+				SBT = TransientSBT->GetReference();
+			}
+
+			FRHIUniformBuffer* LumenHardwareRayTracingUniformBuffer = View.LumenHardwareRayTracingUniformBuffer.GetReference();
+
 			GraphBuilder.AddPass(
 				RDG_EVENT_NAME("RayTracedShadow (spp=%d) %dx%d", RayTracingConfig.RayCountPerPixel, Resolution.X, Resolution.Y),
 				CommonPassParameters,
 				ERDGPassFlags::Compute,
-				[this, &View, RayGenerationShader, CommonPassParameters, Resolution](FRHICommandList& RHICmdList)
+				[RayGenerationShader, RayGenShader, CommonPassParameters, Resolution, bUseMaterialPipeline, Pipeline, SBT, ShaderBindingLayout, LumenHardwareRayTracingUniformBuffer](FRDGAsyncTask, FRHICommandList& RHICmdList)
 				{
 					FRHIBatchedShaderParameters& GlobalResources = RHICmdList.GetScratchShaderParameters();
 					SetShaderParameters(GlobalResources, RayGenerationShader, *CommonPassParameters);
 
+					FRHIUniformBuffer* ViewUniformBuffer = CommonPassParameters->ViewUniformBuffer.GetUniformBuffer();
 					FRHIUniformBuffer* SceneUniformBuffer = CommonPassParameters->Scene->GetRHI();
 					FRHIUniformBuffer* NaniteRayTracingUniformBuffer = CommonPassParameters->NaniteRayTracing->GetRHI();
-					TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope = RayTracing::BindStaticUniformBufferBindings(View, SceneUniformBuffer, NaniteRayTracingUniformBuffer, RHICmdList);
+					TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope = RayTracing::BindStaticUniformBufferBindings(ShaderBindingLayout, ViewUniformBuffer, SceneUniformBuffer, NaniteRayTracingUniformBuffer, LumenHardwareRayTracingUniformBuffer, RHICmdList);
 
-					if (GRayTracingShadowsEnableMaterials)
+					if (!bUseMaterialPipeline)
 					{
-						RHICmdList.RayTraceDispatch(View.MaterialRayTracingData.PipelineState, RayGenerationShader.GetRayTracingShader(), View.MaterialRayTracingData.ShaderBindingTable, GlobalResources, Resolution.X, Resolution.Y);
-					}
-					else
-					{
-						FRayTracingPipelineStateInitializer Initializer;
-
-						Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingMaterial, Scene->GetShaderPlatform());
-						Initializer.bAllowOpacityMicromaps = AreOpacityMicromapsEnabled();
-						
-						const FShaderBindingLayout* ShaderBindingLayout = RayTracing::GetShaderBindingLayout(ShaderPlatform);
-						if (ShaderBindingLayout)
-						{
-							Initializer.ShaderBindingLayout = &ShaderBindingLayout->RHILayout;
-						}
-
-						FRHIRayTracingShader* RayGenShaderTable[] = { RayGenerationShader.GetRayTracingShader() };
-						Initializer.SetRayGenShaderTable(RayGenShaderTable);
-
-						FRHIRayTracingShader* HitGroupTable[] = { GetRayTracingDefaultOpaqueShader(View.ShaderMap) };
-						Initializer.SetHitGroupTable(HitGroupTable);
-
-						FRHIRayTracingShader* MissGroupTable[] = { GetRayTracingDefaultMissShader(View.ShaderMap) };
-						Initializer.SetMissShaderTable(MissGroupTable);
-
-						FRayTracingPipelineState* Pipeline = PipelineStateCache::GetAndOrCreateRayTracingPipelineState(RHICmdList, Initializer);
-
-						FShaderBindingTableRHIRef SBT = Scene->RayTracingSBT.AllocateTransientRHI(RHICmdList, ERayTracingShaderBindingMode::RTPSO, ERayTracingHitGroupIndexingMode::Disallow, Initializer.GetMaxLocalBindingDataSize());
-						
 						RHICmdList.SetDefaultRayTracingHitGroup(SBT, Pipeline, 0);
 						RHICmdList.SetRayTracingMissShader(SBT, 0, Pipeline, 0 /* ShaderIndexInPipeline */, 0, nullptr, 0);
 						RHICmdList.CommitShaderBindingTable(SBT);
-						RHICmdList.RayTraceDispatch(Pipeline, RayGenerationShader.GetRayTracingShader(), SBT, GlobalResources, Resolution.X, Resolution.Y);
 					}
+
+					RHICmdList.RayTraceDispatch(Pipeline, RayGenShader, SBT, GlobalResources, Resolution.X, Resolution.Y);
 				}
 			);
 		}
