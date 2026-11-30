@@ -871,7 +871,7 @@ void UNiagaraStackScriptItemGroup::RefreshIssues(TArray<FStackIssue>& NewIssues)
 				FText FixDescription = FText::Format(LOCTEXT("AddingRequiredSystemUpdateModuleFormat", "Add {0} module."), FText::FromName(ModuleScriptAsset.AssetName));
 				FStackIssueFix AddRequiredSystemUpdateModule(
 					FixDescription,
-					FStackIssueFixDelegate::CreateLambda([=, this]()
+					FStackIssueFixDelegate::CreateWeakLambda(this, [this, FixDescription, ModuleScriptAsset]()
 				{
 					FScopedTransaction ScopedTransaction(FixDescription);
 					UNiagaraScript* RequiredScript = Cast<UNiagaraScript>(ModuleScriptAsset.GetAsset());

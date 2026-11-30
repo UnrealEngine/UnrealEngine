@@ -38,7 +38,7 @@ struct TStructOpsTypeTraits<FNiagaraApiModuleId> : public TStructOpsTypeTraitsBa
 	enum { WithIdenticalViaEquality = true };
 };
 
-/** A version of a module script, read from a module's script_version. Empty selects the script's exposed version. */
+/** A version of a module script, read from get_script_versions or a module's script_version. Empty selects the script's exposed version. */
 USTRUCT(meta = (PythonType, ScriptName = "NiagaraScriptVersionId"))
 struct FNiagaraApiScriptVersionId
 {
@@ -61,6 +61,36 @@ template<>
 struct TStructOpsTypeTraits<FNiagaraApiScriptVersionId> : public TStructOpsTypeTraitsBase2<FNiagaraApiScriptVersionId>
 {
 	enum { WithIdenticalViaEquality = true };
+};
+
+/** One version of a module script, as it was when read. */
+USTRUCT(meta = (PythonType, ScriptName = "NiagaraScriptVersionInfo"))
+struct FNiagaraApiScriptVersion
+{
+	GENERATED_BODY()
+
+	/** Pass it to add_module to call this version. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FNiagaraApiScriptVersionId Id;
+
+	/** Changes when the version breaks the modules calling the one before. */
+	UPROPERTY(meta = (PythonReadOnly))
+	int32 MajorVersion = 0;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	int32 MinorVersion = 0;
+
+	/** The version add_module calls when given an empty version, as the stack's add menu does. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bExposed = false;
+
+	/** False when the script's author hid this version from the stack's version menu; prefer visible versions. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bVisibleInVersionSelector = true;
+
+	/** What the script's author said changed in this version; often empty. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString ChangeDescription;
 };
 
 /** One module in a stack, as it was when read; read it again after an edit. */
@@ -142,10 +172,14 @@ public:
 	UFUNCTION(meta = (PythonCallable))
 	FNiagaraApiModule GetModule(const UNiagaraSystem* System, const FNiagaraApiScriptStack& Stack, const FNiagaraApiModuleId& ModuleId) const;
 
+	/** Every version of Script, lowest first, including those hidden from the stack's version menu; empty for a script without versions. */
+	UFUNCTION(meta = (PythonCallable))
+	TArray<FNiagaraApiScriptVersion> GetScriptVersions(const UNiagaraScript* Script) const;
+
 	/**
 	 * Adds a call to Script, a module asset or one of the system's or the emitter's scratch pads, at Index in execution order, -1 appending, and
-	 * initializes its inputs as the stack's add menu does. Version selects the script version, empty the exposed one. Refused when the script does
-	 * not support the stack, or a simulation stage could not write a code module's outputs.
+	 * initializes its inputs as the stack's add menu does. Version, one of get_script_versions, selects the script version, empty the exposed one.
+	 * Refused when the script does not support the stack, or a simulation stage could not write a code module's outputs.
 	 */
 	UFUNCTION(meta = (PythonCallable, CPP_Default_Version = "()"))
 	FNiagaraApiModule AddModule(UNiagaraSystem* System, const FNiagaraApiScriptStack& Stack, UNiagaraScript* Script, int32 Index, const FNiagaraApiScriptVersionId& Version, bool bShouldTransact = true);

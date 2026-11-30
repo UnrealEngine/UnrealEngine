@@ -167,7 +167,7 @@ namespace NiagaraEditApiStacksPrivate
 	/**
 	 * Resets a new module's inputs as the stack's add menu does, which sets up the default data interfaces, dynamic inputs and linked values its
 	 * graph alone does not give it. That reset lives in the stack view, so this borrows an open editor's view of the system, or builds one that
-	 * neither compiles nor resets it for the call: debt until input defaults are a native operation (niagara-engine-n1a3).
+	 * neither compiles nor resets it for the call, until input defaults are a native operation.
 	 */
 	class FModuleInputInitializer
 	{
@@ -330,6 +330,35 @@ FNiagaraApiModule UNiagaraEditApiStacks::GetModule(const UNiagaraSystem* System,
 		return RaiseError<FNiagaraApiModule>(Error);
 	}
 	return MakeModule(Resolved, *Module, Index);
+}
+
+TArray<FNiagaraApiScriptVersion> UNiagaraEditApiStacks::GetScriptVersions(const UNiagaraScript* Script) const
+{
+	using namespace NiagaraEditApiStacksPrivate;
+	if (Script == nullptr)
+	{
+		return RaiseError<TArray<FNiagaraApiScriptVersion>>(TEXT("Script is null."));
+	}
+	TArray<FNiagaraApiScriptVersion> Versions;
+	if (!Script->IsVersioningEnabled())
+	{
+		return Versions;
+	}
+	TArray<FNiagaraAssetVersion> AssetVersions = Script->GetAllAvailableVersions();
+	AssetVersions.Sort();
+	const FGuid ExposedVersion = Script->GetExposedVersion().VersionGuid;
+	for (const FNiagaraAssetVersion& AssetVersion : AssetVersions)
+	{
+		FNiagaraApiScriptVersion& Version = Versions.AddDefaulted_GetRef();
+		Version.Id = FNiagaraApiScriptVersionId(AssetVersion.VersionGuid);
+		Version.MajorVersion = AssetVersion.MajorVersion;
+		Version.MinorVersion = AssetVersion.MinorVersion;
+		Version.bExposed = AssetVersion.VersionGuid == ExposedVersion;
+		Version.bVisibleInVersionSelector = AssetVersion.bIsVisibleInVersionSelector;
+		const FVersionedNiagaraScriptData* ScriptData = Script->GetScriptData(AssetVersion.VersionGuid);
+		Version.ChangeDescription = ScriptData != nullptr ? ScriptData->VersionChangeDescription.ToString() : FString();
+	}
+	return Versions;
 }
 
 FNiagaraApiModule UNiagaraEditApiStacks::AddModule(UNiagaraSystem* System, const FNiagaraApiScriptStack& Stack, UNiagaraScript* Script, int32 Index, const FNiagaraApiScriptVersionId& Version, bool bShouldTransact)

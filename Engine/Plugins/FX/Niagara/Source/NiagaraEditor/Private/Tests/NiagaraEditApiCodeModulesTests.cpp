@@ -612,9 +612,9 @@ void FNiagaraEditApiCodeModulesSpec::Define()
 			TestEqual(FString::Printf(TEXT("%s's calls"), *Area->GetName()), NumFunctions, ExpectedFunctions);
 		};
 		CheckArea(UNiagaraEditApiCodeModules::StaticClass(), 9);
-		CheckArea(UNiagaraEditApiStacks::StaticClass(), 7);
+		CheckArea(UNiagaraEditApiStacks::StaticClass(), 8);
 #if WITH_METADATA
-		for (const UScriptStruct* Struct : { FNiagaraApiCodeModuleParameter::StaticStruct(), FNiagaraApiCodeModuleDefinition::StaticStruct(), FNiagaraApiCodeFunction::StaticStruct(), FNiagaraApiScriptStack::StaticStruct(), FNiagaraApiModule::StaticStruct(), FNiagaraApiModuleId::StaticStruct(), FNiagaraApiScriptVersionId::StaticStruct() })
+		for (const UScriptStruct* Struct : { FNiagaraApiCodeModuleParameter::StaticStruct(), FNiagaraApiCodeModuleDefinition::StaticStruct(), FNiagaraApiCodeFunction::StaticStruct(), FNiagaraApiScriptStack::StaticStruct(), FNiagaraApiModule::StaticStruct(), FNiagaraApiModuleId::StaticStruct(), FNiagaraApiScriptVersionId::StaticStruct(), FNiagaraApiScriptVersion::StaticStruct() })
 		{
 			TestTrue(FString::Printf(TEXT("%s is a Python type"), *Struct->GetName()), Struct->HasMetaData(TEXT("PythonType")));
 		}

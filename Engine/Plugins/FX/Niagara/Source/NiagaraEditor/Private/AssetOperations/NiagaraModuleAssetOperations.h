@@ -79,7 +79,7 @@ namespace UE::Niagara::AssetOperations
 
 		/**
 		 * Moves the module to the nearest index that satisfies its dependencies, as the add menu does when appending. Needs the system open in an
-		 * editor, whose view of the system lists the stack's modules for FNiagaraStackGraphUtilities::DependencyUtilities::FindBestIndexForModuleInStack: debt niagara-engine-6neh.
+		 * editor, whose view of the system lists the stack's modules for FNiagaraStackGraphUtilities::DependencyUtilities::FindBestIndexForModuleInStack.
 		 */
 		bool bFixupIndexForDependencies = false;
 

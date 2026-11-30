@@ -4,6 +4,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Algo/IsSorted.h"
 #include "AssetOperations/NiagaraModuleAssetOperations.h"
 #include "AssetOperations/NiagaraParameterBindingAssetOperations.h"
 #include "Blueprint/ScriptExceptionCapture.h"
@@ -348,6 +349,40 @@ void FNiagaraEditApiStacksSpec::Define()
 		TestRaised(TEXT("A version the script does not have"), [this, &Current, Script]() { Stacks()->AddModule(System.Get(), Current, Script, -1, FNiagaraApiScriptVersionId(FGuid::NewGuid())); }, TEXT("has no version"));
 		TestEqual(TEXT("Nothing was added"), GetNodeIds(&Handle(), ENiagaraScriptUsage::ParticleSpawnScript).Num(), NumModules);
 		TestEqual(TEXT("Nor an undo step recorded"), Transactions->GetQueueLength(), QueueLength);
+	});
+
+	It("Lists a script's versions lowest first, marking the exposed one, for add_module to call", [this]()
+	{
+		UNiagaraScript* Script = LoadScript(ShapeLocationPath);
+		if (!TestNotNull(TEXT("Shape Location loads"), Script))
+		{
+			return;
+		}
+		const TArray<FNiagaraApiScriptVersion> Versions = Stacks()->GetScriptVersions(Script);
+		TestEqual(TEXT("Every version is listed"), Versions.Num(), Script->GetAllAvailableVersions().Num());
+		TestTrue(TEXT("Lowest first"), Algo::IsSorted(Versions, [](const FNiagaraApiScriptVersion& A, const FNiagaraApiScriptVersion& B) { return A.MajorVersion < B.MajorVersion || (A.MajorVersion == B.MajorVersion && A.MinorVersion < B.MinorVersion); }));
+		const TArray<FNiagaraApiScriptVersion> Exposed = Versions.FilterByPredicate([](const FNiagaraApiScriptVersion& Version) { return Version.bExposed; });
+		TestTrue(TEXT("Exactly the exposed version is marked"), Exposed.Num() == 1 && Exposed[0].Id.GetGuid() == Script->GetExposedVersion().VersionGuid);
+		const FNiagaraApiScriptVersion* Other = Versions.FindByPredicate([](const FNiagaraApiScriptVersion& Version) { return !Version.bExposed; });
+		if (!TestNotNull(TEXT("Shape Location has a version besides the exposed one"), Other))
+		{
+			return;
+		}
+		const FVersionedNiagaraScriptData* OtherData = Script->GetScriptData(Other->Id.GetGuid());
+		TestTrue(TEXT("Its numbers are the script's"), OtherData != nullptr && OtherData->Version.MajorVersion == Other->MajorVersion && OtherData->Version.MinorVersion == Other->MinorVersion);
+		TestTrue(TEXT("Its menu visibility is the script's"), OtherData != nullptr && OtherData->Version.bIsVisibleInVersionSelector == Other->bVisibleInVersionSelector);
+		FNiagaraApiModule Module;
+		TestNotRaised(TEXT("Adding a listed version"), [this, &Module, Script, Other]() { Module = Stacks()->AddModule(System.Get(), FindStack(ENiagaraEditApiScriptUsage::ParticleSpawn), Script, -1, Other->Id); });
+		TestTrue(TEXT("The module calls it"), Module.ScriptVersion == Other->Id);
+
+		FNiagaraApiCodeModuleDefinition Definition;
+		FNiagaraApiCodeModuleParameter& Output = Definition.Outputs.AddDefaulted_GetRef();
+		Output.Variable = FNiagaraApiVariableDescriptor::FromVariable(FNiagaraVariableBase(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Particles.Mass")));
+		Output.CodeName = TEXT("Mass");
+		Definition.Code = TEXT("Mass = 1.0;");
+		UNiagaraScript* Unversioned = Api()->CodeModules->CreateScratchModule(System.Get(), TEXT("Unversioned"), Definition);
+		TestTrue(TEXT("A script without versions lists none"), Unversioned != nullptr && Stacks()->GetScriptVersions(Unversioned).IsEmpty());
+		TestRaised(TEXT("A null script"), [this]() { Stacks()->GetScriptVersions(nullptr); }, TEXT("Script is null"));
 	});
 
 	It("Checks a simulation stage's writes against the version asked for, not the exposed one", [this]()
