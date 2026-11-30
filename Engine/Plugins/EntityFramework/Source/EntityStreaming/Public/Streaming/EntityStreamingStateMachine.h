@@ -53,9 +53,16 @@ public:
 
 	virtual void UpdateStreamingState_GameThread(uint32 InUpdateStreamingTaskFrame) override;
 	virtual void UpdateStreamingState_TaskThread(uint32 InUpdateStreamingTaskFrame, const TSet<FStreamingCellInstance*>& InUnloadedIntersectingSet, const TSet<FStreamingCellInstance*>& InInitializedNonIntersectingSet) override;
+	virtual void DiscardCells_GameThread(TConstArrayView<FStreamingCellInstance*> InCells) override;
 
 private:
 	void SetStreamingCellState(TNotNull<FStreamingCellInstance*> InStreamingCell, FStreamingCellInstance::EState InTargetState);
+
+	/**
+	 * Called once the uninitializer of UninitializeCell is done: destroys it and moves the cell to Loaded or Unloaded.
+	 * @param InKeepLoadedFrame	The cell stays loaded when this is the frame it was last asked to load at. Unset to unload it.
+	 */
+	void OnCellUninitialized(TOptional<uint32> InKeepLoadedFrame);
 
 	// Streaming cells state flow queues
 	TSpscQueue<FStreamingCellInstance*> LoadedQueue;

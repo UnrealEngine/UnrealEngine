@@ -7,6 +7,7 @@
 #include "Streaming/EntityStreamingStateMachine.h"
 #include "Streaming/EntityStreamingAssetUserData.h"
 #include "Streaming/EntityStreamingCellInstance.h"
+#include "Streaming/EntityInitializer.h"
 #include "Streaming/EntityStreamingContext.h"
 
 #include "Engine/Level.h"
@@ -56,6 +57,36 @@ struct FEntityStreamingStateMachineTestAccess
 	static void SetUninitializeCell(FEntityStreamingStateMachine& StateMachine, FStreamingCellInstance* Cell)
 	{
 		StateMachine.UninitializeCell = Cell;
+	}
+
+	static const FStreamingCellInstance* GetInitializeCell(const FEntityStreamingStateMachine& StateMachine)
+	{
+		return StateMachine.InitializeCell;
+	}
+
+	static const FStreamingCellInstance* GetUninitializeCell(const FEntityStreamingStateMachine& StateMachine)
+	{
+		return StateMachine.UninitializeCell;
+	}
+
+	static void SetEntityInitializer(FEntityStreamingStateMachine& StateMachine, TUniquePtr<IEntityInitializer> Initializer)
+	{
+		StateMachine.EntityInitializer = MoveTemp(Initializer);
+	}
+
+	static void SetEntityUninitializer(FEntityStreamingStateMachine& StateMachine, TUniquePtr<IEntityInitializer> Uninitializer)
+	{
+		StateMachine.EntityUninitializer = MoveTemp(Uninitializer);
+	}
+
+	static void SetNumConcurrentAsyncLoadRequests(FEntityStreamingStateMachine& StateMachine, int32 Num)
+	{
+		StateMachine.NumConcurrentEntityAsyncLoadRequests = Num;
+	}
+
+	static int32 GetNumConcurrentAsyncLoadRequests(const FEntityStreamingStateMachine& StateMachine)
+	{
+		return StateMachine.NumConcurrentEntityAsyncLoadRequests;
 	}
 };
 
@@ -517,6 +548,265 @@ bool FEntityStreamingStateMachineTransitionBookkeepingTest::RunTest(const FStrin
 	}
 
 	// Cleanup
+	StateMachine.SetIsFlushingStreaming_GameThread(false);
+	TestWorld->DestroyWorld(false);
+
+	return true;
+}
+
+/** Initializer that completes on its first update, and records that update and its destruction. */
+class FDiscardTestEntityInitializer : public IEntityInitializer
+{
+public:
+	FDiscardTestEntityInitializer(const FParams& InParams, int32& InNumUpdates, bool& bInDestroyed)
+		: IEntityInitializer(InParams)
+		, NumUpdates(InNumUpdates)
+		, bDestroyed(bInDestroyed)
+	{}
+
+	virtual ~FDiscardTestEntityInitializer() override
+	{
+		bDestroyed = true;
+	}
+
+	virtual bool Update(const UE::FTimeout& InTimeout) override
+	{
+		NumUpdates++;
+		return true;
+	}
+
+private:
+	int32& NumUpdates;
+	bool& bDestroyed;
+};
+
+/**
+ * A container can be removed while the state machine queues, the cell being initialized or uninitialized, or the async loader still refer to
+ * its cells. DiscardCells_GameThread makes the state machine forget them: each one ends up unloaded or initialized, with the transition
+ * bookkeeping balanced, and the cells of other containers stay where they were.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEntityStreamingStateMachineDiscardCellsTest, TEST_NAME_ROOT ".StateMachine.DiscardCells", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FEntityStreamingStateMachineDiscardCellsTest::RunTest(const FString& Parameters)
+{
+	UWorld* TestWorld = UWorld::CreateWorld(EWorldType::Game, false);
+	if (!TestWorld)
+	{
+		AddError(TEXT("Failed to create test world"));
+		return false;
+	}
+
+	FEntityStreamingStateMachine StateMachine(TestWorld->PersistentLevel);
+
+	// The transitions that set the cells up belong to several threads: flushing mode allows them all on this one.
+	StateMachine.SetIsFlushingStreaming_GameThread(true);
+
+	UEntityStreamingAssetUserData* AssetUserData = NewObject<UEntityStreamingAssetUserData>();
+	FEntityStreamingCell StreamingCellData;
+	StreamingCellData.Guid = FGuid::NewGuid();
+	StreamingCellData.Bounds = FBox(FVector::ZeroVector, FVector::OneVector);
+	AssetUserData->StreamingCells.Add(StreamingCellData);
+
+#if WITH_EDITOR
+	// The end of an uninitialization gives the entities of the cell back to their packages: this cell has none.
+	AssetUserData->UncookedContext = MakeUnique<UEntityStreamingAssetUserData::FUncookedContext>();
+	AssetUserData->UncookedContext->CellEntityMap.Add(StreamingCellData.Guid);
+#endif // WITH_EDITOR
+
+	auto MakeInitializerParams = [TestWorld](IEntityInitializer::EMode Mode, FStreamingCellInstance* Cell)
+	{
+		return IEntityInitializer::FParams
+		{
+			.Mode = Mode,
+			.InitializeCell = Cell,
+#if WITH_EDITOR
+			.PIEInstanceID = INDEX_NONE,
+#endif // WITH_EDITOR
+			.World = TestWorld
+		};
+	};
+
+	FStreamingCellInstance* DequeuedCell = nullptr;
+
+	// Loaded: the discarded cell leaves the loaded queue and is unloaded, the other cell stays in the queue.
+	{
+		FStreamingCellInstance DiscardedCell(AssetUserData->StreamingCells[0]);
+		FStreamingCellInstance KeptCell(AssetUserData->StreamingCells[0]);
+		InitCellInstance(DiscardedCell, AssetUserData, EState::Unloaded);
+		InitCellInstance(KeptCell, AssetUserData, EState::Unloaded);
+		AssetUserData->NumTransitioningCells = 0;
+
+		for (FStreamingCellInstance* Cell : { &KeptCell, &DiscardedCell })
+		{
+			FEntityStreamingStateMachineTestAccess::SetStreamingCellState(StateMachine, Cell, EState::Loading);
+			FEntityStreamingStateMachineTestAccess::SetStreamingCellState(StateMachine, Cell, EState::Loaded);
+		}
+
+		FStreamingCellInstance* DiscardedCells[] = { &DiscardedCell };
+		StateMachine.DiscardCells_GameThread(DiscardedCells);
+
+		TestEqual(TEXT("Loaded. State of the discarded cell"), DiscardedCell.State, EState::Unloaded);
+		TestFalse(TEXT("Loaded. The discarded cell has a streaming context"), DiscardedCell.StreamingContext.IsValid());
+		TestFalse(TEXT("Loaded. The discarded cell is transitioning"), DiscardedCell.bIsTransitioning);
+		TestEqual(TEXT("Loaded. State of the other cell"), KeptCell.State, EState::Loaded);
+		TestEqual(TEXT("Loaded. NumTransitioningCells"), AssetUserData->NumTransitioningCells.load(), 1);
+		TestEqual(TEXT("Loaded. Cells in the loaded queue"), FEntityStreamingStateMachineTestAccess::GetLoadedQueueNum(StateMachine), 1);
+		TestTrue(TEXT("Loaded. The other cell is still in the loaded queue"), FEntityStreamingStateMachineTestAccess::DequeueLoaded(StateMachine, DequeuedCell) && DequeuedCell == &KeptCell);
+
+		FEntityStreamingStateMachineTestAccess::SetStreamingCellState(StateMachine, &KeptCell, EState::Unloaded);
+	}
+
+	// Loading: the load is abandoned while its request is in flight. A load that was not serialized stops counting as a concurrent request.
+	{
+		// The loader may warn about the missing package.
+		AddExpectedMessagePlain(TEXT("EntityStreamingTestMissingPackage"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+
+		FStreamingCellInstance Cell(AssetUserData->StreamingCells[0]);
+		Cell.AssetUserData = AssetUserData;
+		AssetUserData->NumTransitioningCells = 0;
+
+		TArray<FEntityStreamingContext::FAsyncLoadRequest> Requests;
+		// A new name on every run: the loader warns only once per missing package name.
+		Requests.Add({ .PackageToLoad = FName(*(TEXT("/Engine/EntityStreamingTestMissingPackage_") + FGuid::NewGuid().ToString())) });
+		Cell.StreamingContext = MakeUnique<FEntityStreamingContext>(Requests, TEXT("FEntityStreamingStateMachineDiscardCellsTest"));
+
+		FEntityStreamingStateMachineTestAccess::SetStreamingCellState(StateMachine, &Cell, EState::Loading);
+		FEntityStreamingStateMachineTestAccess::SetNumConcurrentAsyncLoadRequests(StateMachine, 1);
+
+		// The serialized delegate can be invoked from the loading thread.
+		std::atomic<int32> NumSerialized = 0;
+		std::atomic<int32> NumCompleted = 0;
+
+		// The loader does not look at the request while it is suspended: the request is in flight when the cell is discarded.
+		SuspendAsyncLoading();
+
+		Cell.StreamingContext->AsyncLoad(
+			FEntityStreamingContext::FAsyncLoadCompletionDelegate().SetDelegate(FEntityStreamingContext::FAsyncLoadCompletionDelegate::DelegateType::CreateLambda(
+				[&NumCompleted](FEntityStreamingContext::EResult Result)
+				{
+					NumCompleted++;
+				})),
+			FEntityStreamingContext::FAsyncLoadSerializedDelegate().SetDelegate(FEntityStreamingContext::FAsyncLoadSerializedDelegate::DelegateType::CreateLambda(
+				[&NumSerialized](FEntityStreamingContext::EResult Result)
+				{
+					NumSerialized++;
+				})));
+
+		FStreamingCellInstance* DiscardedCells[] = { &Cell };
+		StateMachine.DiscardCells_GameThread(DiscardedCells);
+
+		ResumeAsyncLoading();
+
+		// The loader reports the failure of the request to the progress delegate it kept.
+		FlushAsyncLoading();
+		FTSTicker::GetCoreTicker().Tick(0.0f);
+
+		TestEqual(TEXT("Loading. State"), Cell.State, EState::Unloaded);
+		TestFalse(TEXT("Loading. The cell has a streaming context"), Cell.StreamingContext.IsValid());
+		TestEqual(TEXT("Loading. NumTransitioningCells"), AssetUserData->NumTransitioningCells.load(), 0);
+		TestEqual(TEXT("Loading. Concurrent async load requests"), FEntityStreamingStateMachineTestAccess::GetNumConcurrentAsyncLoadRequests(StateMachine), 0);
+		TestEqual(TEXT("Loading. Serialized delegate calls"), NumSerialized.load(), 0);
+		TestEqual(TEXT("Loading. Completion delegate calls"), NumCompleted.load(), 0);
+	}
+
+	// PendingInit: the cell leaves the pending init queue and is unloaded. The cell being initialized is not disturbed.
+	{
+		FStreamingCellInstance Cell(AssetUserData->StreamingCells[0]);
+		FStreamingCellInstance InitializingCell(AssetUserData->StreamingCells[0]);
+		InitCellInstance(Cell, AssetUserData, EState::Unloaded);
+		AssetUserData->NumTransitioningCells = 0;
+
+		FEntityStreamingStateMachineTestAccess::SetStreamingCellState(StateMachine, &Cell, EState::Loading);
+		FEntityStreamingStateMachineTestAccess::SetStreamingCellState(StateMachine, &Cell, EState::Loaded);
+		FEntityStreamingStateMachineTestAccess::DequeueLoaded(StateMachine, DequeuedCell);
+		FEntityStreamingStateMachineTestAccess::SetStreamingCellState(StateMachine, &Cell, EState::PendingInit);
+		FEntityStreamingStateMachineTestAccess::SetInitializeCell(StateMachine, &InitializingCell);
+
+		FStreamingCellInstance* DiscardedCells[] = { &Cell };
+		StateMachine.DiscardCells_GameThread(DiscardedCells);
+
+		TestEqual(TEXT("PendingInit. State"), Cell.State, EState::Unloaded);
+		TestFalse(TEXT("PendingInit. The cell has a streaming context"), Cell.StreamingContext.IsValid());
+		TestEqual(TEXT("PendingInit. NumTransitioningCells"), AssetUserData->NumTransitioningCells.load(), 0);
+		TestFalse(TEXT("PendingInit. The pending init queue has a cell"), FEntityStreamingStateMachineTestAccess::DequeuePendingInit(StateMachine, DequeuedCell));
+		TestTrue(TEXT("PendingInit. The cell being initialized is unchanged"), FEntityStreamingStateMachineTestAccess::GetInitializeCell(StateMachine) == &InitializingCell);
+
+		FEntityStreamingStateMachineTestAccess::SetInitializeCell(StateMachine, nullptr);
+	}
+
+	// PendingUninit: the cell leaves the pending uninit queue and stays initialized, as the initialized cells of a removed container do.
+	{
+		FStreamingCellInstance Cell(AssetUserData->StreamingCells[0]);
+		InitCellInstance(Cell, AssetUserData, EState::Initialized);
+		AssetUserData->NumTransitioningCells = 0;
+
+		FEntityStreamingStateMachineTestAccess::SetStreamingCellState(StateMachine, &Cell, EState::PendingUninit);
+
+		FStreamingCellInstance* DiscardedCells[] = { &Cell };
+		StateMachine.DiscardCells_GameThread(DiscardedCells);
+
+		TestEqual(TEXT("PendingUninit. State"), Cell.State, EState::Initialized);
+		TestEqual(TEXT("PendingUninit. NumTransitioningCells"), AssetUserData->NumTransitioningCells.load(), 0);
+		TestFalse(TEXT("PendingUninit. The pending uninit queue has a cell"), FEntityStreamingStateMachineTestAccess::DequeuePendingUninit(StateMachine, DequeuedCell));
+		TestTrue(TEXT("PendingUninit. No cell is being uninitialized"), FEntityStreamingStateMachineTestAccess::GetUninitializeCell(StateMachine) == nullptr);
+	}
+
+	// Initialize: the initialization in progress is run to its end.
+	{
+		FStreamingCellInstance Cell(AssetUserData->StreamingCells[0]);
+		InitCellInstance(Cell, AssetUserData, EState::Unloaded);
+		AssetUserData->NumTransitioningCells = 0;
+
+		FEntityStreamingStateMachineTestAccess::SetStreamingCellState(StateMachine, &Cell, EState::Loading);
+		FEntityStreamingStateMachineTestAccess::SetStreamingCellState(StateMachine, &Cell, EState::Loaded);
+		FEntityStreamingStateMachineTestAccess::DequeueLoaded(StateMachine, DequeuedCell);
+		FEntityStreamingStateMachineTestAccess::SetStreamingCellState(StateMachine, &Cell, EState::PendingInit);
+		FEntityStreamingStateMachineTestAccess::DequeuePendingInit(StateMachine, DequeuedCell);
+		FEntityStreamingStateMachineTestAccess::SetInitializeCell(StateMachine, &Cell);
+		FEntityStreamingStateMachineTestAccess::SetStreamingCellState(StateMachine, &Cell, EState::Initialize);
+
+		int32 NumUpdates = 0;
+		bool bDestroyed = false;
+		FEntityStreamingStateMachineTestAccess::SetEntityInitializer(StateMachine, MakeUnique<FDiscardTestEntityInitializer>(MakeInitializerParams(IEntityInitializer::EMode::Initialize, &Cell), NumUpdates, bDestroyed));
+
+		FStreamingCellInstance* DiscardedCells[] = { &Cell };
+		StateMachine.DiscardCells_GameThread(DiscardedCells);
+
+		TestEqual(TEXT("Initialize. State"), Cell.State, EState::Initialized);
+		TestEqual(TEXT("Initialize. Updates of the initializer"), NumUpdates, 1);
+		TestTrue(TEXT("Initialize. The initializer is destroyed"), bDestroyed);
+		TestEqual(TEXT("Initialize. NumTransitioningCells"), AssetUserData->NumTransitioningCells.load(), 0);
+		TestTrue(TEXT("Initialize. No cell is being initialized"), FEntityStreamingStateMachineTestAccess::GetInitializeCell(StateMachine) == nullptr);
+	}
+
+	// Uninitialize: the uninitialization in progress is run to its end, and the cell is unloaded.
+	{
+		FStreamingCellInstance Cell(AssetUserData->StreamingCells[0]);
+		InitCellInstance(Cell, AssetUserData, EState::Initialized);
+		// Sentinel value: the Uninitialize state only needs LoadedEntities to hold something, and never dereferences it here.
+		Cell.LoadedEntities.Add(reinterpret_cast<verse::entity*>(1));
+		AssetUserData->NumTransitioningCells = 0;
+
+		FEntityStreamingStateMachineTestAccess::SetStreamingCellState(StateMachine, &Cell, EState::PendingUninit);
+		FEntityStreamingStateMachineTestAccess::DequeuePendingUninit(StateMachine, DequeuedCell);
+		FEntityStreamingStateMachineTestAccess::SetUninitializeCell(StateMachine, &Cell);
+		FEntityStreamingStateMachineTestAccess::SetStreamingCellState(StateMachine, &Cell, EState::Uninitialize);
+
+		int32 NumUpdates = 0;
+		bool bDestroyed = false;
+		FEntityStreamingStateMachineTestAccess::SetEntityUninitializer(StateMachine, MakeUnique<FDiscardTestEntityInitializer>(MakeInitializerParams(IEntityInitializer::EMode::Uninitialize, &Cell), NumUpdates, bDestroyed));
+
+		FStreamingCellInstance* DiscardedCells[] = { &Cell };
+		StateMachine.DiscardCells_GameThread(DiscardedCells);
+
+		TestEqual(TEXT("Uninitialize. State"), Cell.State, EState::Unloaded);
+		TestEqual(TEXT("Uninitialize. Updates of the uninitializer"), NumUpdates, 1);
+		TestTrue(TEXT("Uninitialize. The uninitializer is destroyed"), bDestroyed);
+		TestFalse(TEXT("Uninitialize. The cell has a streaming context"), Cell.StreamingContext.IsValid());
+		TestEqual(TEXT("Uninitialize. NumTransitioningCells"), AssetUserData->NumTransitioningCells.load(), 0);
+		TestTrue(TEXT("Uninitialize. No cell is being uninitialized"), FEntityStreamingStateMachineTestAccess::GetUninitializeCell(StateMachine) == nullptr);
+	}
+
 	StateMachine.SetIsFlushingStreaming_GameThread(false);
 	TestWorld->DestroyWorld(false);
 

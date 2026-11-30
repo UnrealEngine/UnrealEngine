@@ -4,6 +4,7 @@
 #include "Streaming/EntityStreamingCellInstance.h"
 #include "Streaming/EntityStreamingCellInterface.h"
 #include "EntityStreamingLog.h"
+#include "AutoRTFM.h"
 #include "Entity.h"
 
 #include "Engine/Level.h"
@@ -251,62 +252,7 @@ void FEntityStreamingStateMachine::UpdateStreamingState_GameThread(uint32 InUpda
 
 				if (EntityUninitializer->Update(Timeout))
 				{
-#if WITH_EDITOR
-					FTemporaryPlayInEditorIDOverride PlayInEditorIDOverride(WorldPIEInstanceID);
-
-					check(UninitializeCell->AssetUserData->UncookedContext);
-					const UEntityStreamingAssetUserData::FUncookedContext::FCell& UncookedCell = UninitializeCell->AssetUserData->UncookedContext->CellEntityMap.FindChecked(UninitializeCell->StreamingCell.Guid);
-
-					for (const UEntityStreamingAssetUserData::FUncookedContext::FEntity& Entity : UncookedCell.Entities)
-					{
-						verse::entity* LoadedEntity = CastChecked<verse::entity>(Entity.Path.ResolveObject());
-
-						const FName EntityPackageName = UncookedCell.InstancingContext ? UncookedCell.InstancingContext->RemapPackage(Entity.Package) : Entity.Package;
-						const FString EntityPackageNameStr = EntityPackageName.ToString();
-						UPackage* EntityPackage = FindPackage(nullptr, *EntityPackageNameStr);
-						check(EntityPackage);
-
-						LoadedEntity->SetExternalPackage(EntityPackage);
-					}
-
-					for (const UEntityStreamingAssetUserData::FUncookedContext::FEntity& Entity : UncookedCell.InnerEntities)
-					{
-						verse::entity* LoadedEntity = CastChecked<verse::entity>(Entity.Path.ResolveObject());
-
-						const FName EntityPackageName = UncookedCell.InstancingContext ? UncookedCell.InstancingContext->RemapPackage(Entity.Package) : Entity.Package;
-						const FString EntityPackageNameStr = EntityPackageName.ToString();
-						UPackage* EntityPackage = FindPackage(nullptr, *EntityPackageNameStr);
-						check(EntityPackage);
-
-						LoadedEntity->SetExternalPackage(EntityPackage);
-					}
-
-					for (const FName& PackageName : UncookedCell.Packages)
-					{
-						const FName CellPackageName = UncookedCell.InstancingContext ? UncookedCell.InstancingContext->RemapPackage(PackageName) : PackageName;
-						const FString CellPackageNameStr = CellPackageName.ToString();
-						UEntityStreamingAssetUserData::FUncookedContext::FPackage& Package = UninitializeCell->AssetUserData->UncookedContext->LoadedPackagesMap.FindChecked(*CellPackageNameStr);
-
-						check(Package.RefCount);
-						Package.RefCount--;
-
-						if (!Package.RefCount)
-						{
-							UninitializeCell->AssetUserData->UncookedContext->LoadedPackagesMap.Remove(*CellPackageNameStr);
-						}
-					}
-#endif // WITH_EDITOR
-					EntityUninitializer.Reset();
-
-					if (UninitializeCell->LoadFrame == InUpdateStreamingTaskFrame)
-					{
-						SetStreamingCellState(UninitializeCell, FStreamingCellInstance::EState::Loaded);
-					}
-					else
-					{
-						// Go directly to unloaded because since we don't have an active streaming context, the referenced assets can be garbage collected at any moment
-						SetStreamingCellState(UninitializeCell, FStreamingCellInstance::EState::Unloaded);
-					}
+					OnCellUninitialized(InUpdateStreamingTaskFrame);
 
 					check(!UninitializeCell);
 				}
@@ -508,6 +454,165 @@ void FEntityStreamingStateMachine::UpdateStreamingState_TaskThread(uint32 InUpda
 		while (KeepLoadedCells.Num())
 		{
 			LoadedQueue.Enqueue(KeepLoadedCells.Pop());
+		}
+	}
+}
+
+void FEntityStreamingStateMachine::OnCellUninitialized(TOptional<uint32> InKeepLoadedFrame)
+{
+#if WITH_EDITOR
+	const int32 WorldPIEInstanceID = Level->GetPackage()->GetPIEInstanceID();
+
+	FTemporaryPlayInEditorIDOverride PlayInEditorIDOverride(WorldPIEInstanceID);
+
+	check(UninitializeCell->AssetUserData->UncookedContext);
+	const UEntityStreamingAssetUserData::FUncookedContext::FCell& UncookedCell = UninitializeCell->AssetUserData->UncookedContext->CellEntityMap.FindChecked(UninitializeCell->StreamingCell.Guid);
+
+	for (const UEntityStreamingAssetUserData::FUncookedContext::FEntity& Entity : UncookedCell.Entities)
+	{
+		verse::entity* LoadedEntity = CastChecked<verse::entity>(Entity.Path.ResolveObject());
+
+		const FName EntityPackageName = UncookedCell.InstancingContext ? UncookedCell.InstancingContext->RemapPackage(Entity.Package) : Entity.Package;
+		const FString EntityPackageNameStr = EntityPackageName.ToString();
+		UPackage* EntityPackage = FindPackage(nullptr, *EntityPackageNameStr);
+		check(EntityPackage);
+
+		LoadedEntity->SetExternalPackage(EntityPackage);
+	}
+
+	for (const UEntityStreamingAssetUserData::FUncookedContext::FEntity& Entity : UncookedCell.InnerEntities)
+	{
+		verse::entity* LoadedEntity = CastChecked<verse::entity>(Entity.Path.ResolveObject());
+
+		const FName EntityPackageName = UncookedCell.InstancingContext ? UncookedCell.InstancingContext->RemapPackage(Entity.Package) : Entity.Package;
+		const FString EntityPackageNameStr = EntityPackageName.ToString();
+		UPackage* EntityPackage = FindPackage(nullptr, *EntityPackageNameStr);
+		check(EntityPackage);
+
+		LoadedEntity->SetExternalPackage(EntityPackage);
+	}
+
+	for (const FName& PackageName : UncookedCell.Packages)
+	{
+		const FName CellPackageName = UncookedCell.InstancingContext ? UncookedCell.InstancingContext->RemapPackage(PackageName) : PackageName;
+		const FString CellPackageNameStr = CellPackageName.ToString();
+		UEntityStreamingAssetUserData::FUncookedContext::FPackage& Package = UninitializeCell->AssetUserData->UncookedContext->LoadedPackagesMap.FindChecked(*CellPackageNameStr);
+
+		check(Package.RefCount);
+		Package.RefCount--;
+
+		if (!Package.RefCount)
+		{
+			UninitializeCell->AssetUserData->UncookedContext->LoadedPackagesMap.Remove(*CellPackageNameStr);
+		}
+	}
+#endif // WITH_EDITOR
+	EntityUninitializer.Reset();
+
+	// The update task can ask for the cell again while this runs: look at its load frame last.
+	const bool bKeepLoaded = InKeepLoadedFrame.IsSet() && (UninitializeCell->LoadFrame == InKeepLoadedFrame.GetValue());
+
+	// Go directly to unloaded when the cell is not kept loaded: without an active streaming context, the referenced assets can be garbage collected at any moment
+	SetStreamingCellState(UninitializeCell, bKeepLoaded ? FStreamingCellInstance::EState::Loaded : FStreamingCellInstance::EState::Unloaded);
+}
+
+void FEntityStreamingStateMachine::DiscardCells_GameThread(TConstArrayView<FStreamingCellInstance*> InCells)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FEntityStreamingStateMachine::DiscardCells_GameThread);
+
+	check(IsInGameThread());
+	check(!AutoRTFM::IsClosed());
+
+	// No update task is running, so this thread stands in for it, as it does during a flush.
+	TGuardValue<bool> GuardIsFlushingStreaming(bIsFlushingStreaming, true);
+
+	TSet<FStreamingCellInstance*> Cells;
+	Cells.Append(InCells);
+
+	// An initializer tells the server that its cell is visible when it is destroyed, and an uninitializer that it is not when it is created.
+	// Running them to their end keeps the cell, its entities and the server in agreement.
+	if (InitializeCell && Cells.Contains(InitializeCell))
+	{
+		check(EntityInitializer);
+		verify(EntityInitializer->Update(UE::FTimeout::Never()));
+		EntityInitializer.Reset();
+
+		SetStreamingCellState(InitializeCell, FStreamingCellInstance::EState::Initialized);
+	}
+
+	if (UninitializeCell && Cells.Contains(UninitializeCell))
+	{
+		check(EntityUninitializer);
+		verify(EntityUninitializer->Update(UE::FTimeout::Never()));
+
+		OnCellUninitialized(/*InKeepLoadedFrame=*/NullOpt);
+	}
+
+	auto RemoveFromQueue = [&Cells](TSpscQueue<FStreamingCellInstance*>& Queue)
+	{
+		TArray<FStreamingCellInstance*> KeptCells;
+
+		FStreamingCellInstance* Cell = nullptr;
+		while (Queue.Dequeue(Cell))
+		{
+			if (!Cells.Contains(Cell))
+			{
+				KeptCells.Add(Cell);
+			}
+		}
+
+		for (FStreamingCellInstance* KeptCell : KeptCells)
+		{
+			Queue.Enqueue(KeptCell);
+		}
+	};
+
+	RemoveFromQueue(LoadedQueue);
+	RemoveFromQueue(PendingInitQueue);
+	RemoveFromQueue(PendingUninitQueue);
+
+	for (FStreamingCellInstance* Cell : InCells)
+	{
+		switch (Cell->State)
+		{
+			case FStreamingCellInstance::EState::Unloaded:
+			case FStreamingCellInstance::EState::Initialized:
+				break;
+
+			case FStreamingCellInstance::EState::Loading:
+				// The delegates of the context capture this state machine and the cell. A load that was not serialized yet still counts as a
+				// concurrent request, and its serialized delegate will not be invoked to say otherwise. The loader carries on with the requests
+				// of an abandoned load, uncounted: the limit on concurrent requests can be exceeded by those until they are done.
+				if (!Cell->StreamingContext->Abandon())
+				{
+					verify(--NumConcurrentEntityAsyncLoadRequests >= 0);
+				}
+				SetStreamingCellState(Cell, FStreamingCellInstance::EState::Unloaded);
+				break;
+
+			case FStreamingCellInstance::EState::Loaded:
+				SetStreamingCellState(Cell, FStreamingCellInstance::EState::Unloaded);
+				break;
+
+			case FStreamingCellInstance::EState::PendingInit:
+			{
+				// The cell left its queue above without becoming the cell being initialized, which the transition expects it to be.
+				TGuardValue<FStreamingCellInstance*> GuardInitializeCell(InitializeCell, Cell);
+				SetStreamingCellState(Cell, FStreamingCellInstance::EState::Unloaded);
+				break;
+			}
+
+			case FStreamingCellInstance::EState::PendingUninit:
+			{
+				// Same as above. Its entities stay in the scene, as those of any initialized cell of a container that is removed.
+				TGuardValue<FStreamingCellInstance*> GuardUninitializeCell(UninitializeCell, Cell);
+				SetStreamingCellState(Cell, FStreamingCellInstance::EState::Initialized);
+				break;
+			}
+
+			default:
+				// Initialize and Uninitialize: only the cells handled above can be in these states.
+				checkNoEntry();
 		}
 	}
 }

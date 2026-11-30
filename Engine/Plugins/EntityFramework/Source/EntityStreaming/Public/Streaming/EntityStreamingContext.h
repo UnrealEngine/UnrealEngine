@@ -72,6 +72,14 @@ public:
 	 */
 	void Cancel();
 
+	/**
+	 * Stops the progress callbacks of the loader from reaching this context, and returns once none of them is running. The loads in flight
+	 * carry on without it, and the serialized delegate is not invoked anymore. The destructor does this: call it first to learn whether the
+	 * serialized delegate was invoked before it is too late for it to be.
+	 * @return	True if the serialized delegate was invoked.
+	 */
+	bool Abandon();
+
 	const UPackage* GetLoadedPackage(FName InPackageName) const
 	{
 		check(bIsCompleted);
@@ -131,6 +139,21 @@ private:
 
 	/** The instancing context used when loading entities (assets are never instanced). */
 	const FLinkerInstancingContext* InstancingContext = nullptr;
+
+	/**
+	 * Shared with the progress delegate. The loader keeps that delegate for as long as a request is in flight, which can be longer than this
+	 * context lives, and invokes it from the loading thread and the game thread.
+	 */
+	struct FCallbackGate
+	{
+		/** Held while a progress callback runs. Recursive: a completion delegate can destroy the context it was invoked from. */
+		FCriticalSection Mutex;
+
+		/** Null once the context abandoned its loads. */
+		FEntityStreamingContext* Context = nullptr;
+	};
+
+	TSharedPtr<FCallbackGate, ESPMode::ThreadSafe> CallbackGate;
 
 	/** The progress delegate used to track progress of all loading requests. */
 	TSharedPtr<FLoadPackageAsyncProgressDelegate> ProgressDelegate;

@@ -41,6 +41,7 @@ class UEntityStreamingSubsystem : public UTickableWorldSubsystem, public IStream
 	//~ End UObject Interface
 
 	friend class FEntityStreamingCookPackageSplitter;
+	friend struct FEntityStreamingSubsystemTestAccess;
 
 public:
 	UEntityStreamingSubsystem(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());	
@@ -73,6 +74,24 @@ private:
 	//~End IStreamingWorldSubsystemInterface interface
 
 	bool HasPendingStreamingWork();
+
+	/** Backstop for a level that leaves the world without a remove notification: a level entity whose scene add was deferred never sends one. */
+	void OnLevelRemovedFromWorld(ULevel* InLevel, UWorld* InWorld);
+
+	/** Stops streaming the entities of a level, and destroys its container. */
+	void RemoveContainer(TNotNull<ULevel*> InLevel);
+
+	/** True when the state machine or the async loader still refers to a cell of the container of this level. */
+	bool HasCellsInTransit(TNotNull<const ULevel*> InLevel) const;
+
+	/**
+	 * Makes the state machine and the async loader forget the cells of the container of this level, so the container can be destroyed.
+	 * Must not be called from the closed code of a transaction.
+	 */
+	void DiscardCellsInTransit(TNotNull<const ULevel*> InLevel);
+
+	/** Lets the streaming update task finish. It reads the containers under the lock, and uses their cells after releasing it. */
+	void WaitForUpdateStreamingTask();
 
 	struct FContainerInstance
 	{

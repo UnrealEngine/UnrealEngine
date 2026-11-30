@@ -129,7 +129,9 @@ bool UEntityStreamingSubsystem::ShouldCreateSubsystem(UObject* InOuter) const
 		UWorld* World = CastChecked<UWorld>(InOuter);
 		if (World->IsGameWorld() && !World->IsPlayInEditor())
 		{
-			return World->PersistentLevel->HasAssetUserData<UEntityStreamingAssetUserData>();
+			// We can't tell here if the world will stream entities. The streaming data can be on a level that is streamed in later, like a UEFN island.
+			// The subsystem does nothing until a level with streaming data is added to the world.
+			return true;
 		}
 #if WITH_EDITOR
 		return UE::EntityStreaming::IsEntityStreamingEnabled();
@@ -173,12 +175,14 @@ void UEntityStreamingSubsystem::PostInitialize()
 	{
 		IEntityContainerInterface::OnAddEntitiesToScene.AddUObject(this, &UEntityStreamingSubsystem::OnAddEntitiesToScene);
 		IEntityContainerInterface::OnRemoveEntitiesFromScene.AddUObject(this, &UEntityStreamingSubsystem::OnRemoveEntitiesFromScene);
+		FWorldDelegates::LevelRemovedFromWorld.AddUObject(this, &UEntityStreamingSubsystem::OnLevelRemovedFromWorld);
 
 		StreamingStateInterface = MakeUnique<FEntityStreamingStateMachine>(World->PersistentLevel);
 	}
 #else
 	IEntityContainerInterface::OnAddEntitiesToScene.AddUObject(this, &UEntityStreamingSubsystem::OnAddEntitiesToScene);
 	IEntityContainerInterface::OnRemoveEntitiesFromScene.AddUObject(this, &UEntityStreamingSubsystem::OnRemoveEntitiesFromScene);
+	FWorldDelegates::LevelRemovedFromWorld.AddUObject(this, &UEntityStreamingSubsystem::OnLevelRemovedFromWorld);
 
 	StreamingStateInterface = MakeUnique<FEntityStreamingStateMachine>(World->PersistentLevel);
 #endif // WITH_EDITOR
@@ -203,6 +207,29 @@ void UEntityStreamingSubsystem::Deinitialize()
 
 	UpdateStreamingTask.Wait();
 
+	// A load in flight reports to the state machine, from the loading thread too. Its context belongs to its cell, which is destroyed after
+	// the state machine: stop its callbacks first.
+	for (const TPair<FObjectKey, FContainerInstance>& ContainerInstance : EntityContainersStreamingData)
+	{
+		TArray<FStreamingCellInstance*> CellsInTransit;
+		if (ContainerInstance.Value.ContainerInterface)
+		{
+			ContainerInstance.Value.ContainerInterface->GetCellsInTransit(CellsInTransit);
+		}
+
+		for (FStreamingCellInstance* Cell : CellsInTransit)
+		{
+			if (Cell->StreamingContext)
+			{
+				Cell->StreamingContext->Abandon();
+			}
+		}
+	}
+
+	// The state machine goes next: its queues and its initializers point to cells of the containers, and an initializer uses its cell
+	// when it is destroyed. Nothing uses it after this, see the checks in OnUpdateStreamingState() and OnFlushStreaming().
+	StreamingStateInterface.Reset();
+
 	{
 		UE::TScopeLock Lock(EntityContainersStreamingDataLock);
 		EntityContainersStreamingData.Empty();
@@ -210,6 +237,7 @@ void UEntityStreamingSubsystem::Deinitialize()
 
 	IEntityContainerInterface::OnAddEntitiesToScene.RemoveAll(this);
 	IEntityContainerInterface::OnRemoveEntitiesFromScene.RemoveAll(this);
+	FWorldDelegates::LevelRemovedFromWorld.RemoveAll(this);
 
 	Super::Deinitialize();
 
@@ -225,6 +253,12 @@ void UEntityStreamingSubsystem::OnAddEntitiesToScene(TNotNull<IEntityContainerIn
 	ULevel* ContainerLevel = ContainerObject->GetTypedOuter<ULevel>();
 	
 	if (World != ContainerLevel->GetWorld())
+	{
+		return;
+	}
+
+	// A level entity sends this notification on every attempt to add its entities while its scene add is deferred.
+	if (EntityContainersStreamingData.Contains(ContainerLevel))
 	{
 		return;
 	}
@@ -256,24 +290,25 @@ void UEntityStreamingSubsystem::OnAddEntitiesToScene(TNotNull<IEntityContainerIn
 		}
 
 		{
+			WaitForUpdateStreamingTask();
 			UE::TScopeLock Lock(EntityContainersStreamingDataLock);
-			check(!EntityContainersStreamingData.Contains(ContainerLevel));
 			EntityContainersStreamingData.Emplace(ContainerLevel) = MoveTemp(ContainerInstance);
 		}
 	}
 #else
 	if (UEntityStreamingAssetUserData* EntityStreamingAssetUserData = ContainerLevel->GetAssetUserData<UEntityStreamingAssetUserData>())
 	{
-		check(!EntityContainersStreamingData.Contains(ContainerLevel));
-
 		FContainerInstance ContainerInstance;
 		ContainerInstance.ContainerInterface = MakeUnique<FEntityStreamingContainerSpatialIndex>(EntityStreamingAssetUserData);
 		ContainerInstance.CellInterface = MakeUnique<FEntityStreamingCellEntity>(ContainerLevel);
 
 		{
+			WaitForUpdateStreamingTask();
 			UE::TScopeLock Lock(EntityContainersStreamingDataLock);
 			EntityContainersStreamingData.Emplace(ContainerLevel) = MoveTemp(ContainerInstance);
 		}
+
+		UE_LOGF(LogEntityStreaming, Log, "Streaming the entities of level '%ls' in %d cells", *ContainerLevel->GetPackage()->GetName(), EntityStreamingAssetUserData->StreamingCells.Num());
 	}
 #endif // WITH_EDITOR
 }
@@ -294,8 +329,117 @@ void UEntityStreamingSubsystem::OnRemoveEntitiesFromScene(TNotNull<IEntityContai
 	check(WorldType == EWorldType::PIE || WorldType == EWorldType::Game);
 #endif // WITH_EDITOR
 
+	RemoveContainer(ContainerLevel);
+}
+
+void UEntityStreamingSubsystem::OnLevelRemovedFromWorld(ULevel* InLevel, UWorld* InWorld)
+{
+	// A null level means every level of the world is going away: Deinitialize() handles that.
+	if (InLevel && InWorld == GetWorld())
+	{
+		RemoveContainer(InLevel);
+	}
+}
+
+void UEntityStreamingSubsystem::RemoveContainer(TNotNull<ULevel*> InLevel)
+{
+	ULevel* Level = InLevel;
+
+	if (!EntityContainersStreamingData.Contains(Level))
+	{
+		return;
+	}
+
+	// The state machine queues and the async loader refer to the cells that are loading, loaded, or being initialized or uninitialized.
+	// They have to forget those cells before the container is destroyed.
+	if (AutoRTFM::IsClosed())
+	{
+		// The state machine cannot work in the closed code of a transaction, so do it outside and retry, as OnFlushStreaming() does.
+		AutoRTFM::Open([this, Level]()
+		{
+			UpdateStreamingTask.Wait();
+
+			if (HasCellsInTransit(Level))
+			{
+				AutoRTFM::OnRetry<AutoRTFM::EOpenBehavior::SameAsClosed>([WeakThis = TWeakObjectPtr<UEntityStreamingSubsystem>(this), WeakLevel = TWeakObjectPtr<ULevel>(Level)]()
+				{
+					UEntityStreamingSubsystem* This = WeakThis.Get();
+					ULevel* RetriedLevel = WeakLevel.Get();
+					const UWorld* World = This ? This->GetWorld() : nullptr;
+					if (World && RetriedLevel)
+					{
+						UE_LOGF(LogEntityStreaming, Display, "Removing a level with streaming entity cells in transit is causing Verse to abort and retry.");
+
+						if (World->GetLevels().Contains(RetriedLevel))
+						{
+							// The level is back: the transaction removes its container when it runs again, or the level keeps streaming.
+							This->DiscardCellsInTransit(RetriedLevel);
+						}
+						else
+						{
+							// The level left the world for good, and nothing will say so again.
+							This->RemoveContainer(RetriedLevel);
+						}
+					}
+				});
+				AutoRTFM::CascadingRetryTransaction();
+			}
+		});
+
+		// Not reached when the transaction is retried: it is aborted on the way back to the closed code.
+	}
+	else
+	{
+		// Outside a transaction, or in its open code, where the removal of the level is not rolled back either.
+		DiscardCellsInTransit(Level);
+	}
+
 	UE::TScopeLock Lock(EntityContainersStreamingDataLock);
-	EntityContainersStreamingData.Remove(ContainerLevel);
+	EntityContainersStreamingData.Remove(Level);
+}
+
+bool UEntityStreamingSubsystem::HasCellsInTransit(TNotNull<const ULevel*> InLevel) const
+{
+	const ULevel* Level = InLevel;
+	const FContainerInstance* ContainerInstance = EntityContainersStreamingData.Find(Level);
+
+	TArray<FStreamingCellInstance*> CellsInTransit;
+	if (ContainerInstance && ContainerInstance->ContainerInterface)
+	{
+		ContainerInstance->ContainerInterface->GetCellsInTransit(CellsInTransit);
+	}
+
+	return !CellsInTransit.IsEmpty();
+}
+
+void UEntityStreamingSubsystem::DiscardCellsInTransit(TNotNull<const ULevel*> InLevel)
+{
+	// The update task keeps using the cells it gathered after it releases the lock.
+	UpdateStreamingTask.Wait();
+
+	const ULevel* Level = InLevel;
+	const FContainerInstance* ContainerInstance = EntityContainersStreamingData.Find(Level);
+
+	TArray<FStreamingCellInstance*> CellsInTransit;
+	if (ContainerInstance && ContainerInstance->ContainerInterface)
+	{
+		ContainerInstance->ContainerInterface->GetCellsInTransit(CellsInTransit);
+	}
+
+	if (!CellsInTransit.IsEmpty() && ensure(StreamingStateInterface))
+	{
+		StreamingStateInterface->DiscardCells_GameThread(CellsInTransit);
+	}
+}
+
+void UEntityStreamingSubsystem::WaitForUpdateStreamingTask()
+{
+	// Waiting has nothing to roll back, and this can be reached from a Verse transaction. A lock taken in a transaction is only released
+	// when the transaction ends: a task still running then would block on the container lock, and a later wait for it would never return.
+	AutoRTFM::Open([this]()
+	{
+		UpdateStreamingTask.Wait();
+	});
 }
 
 TStatId UEntityStreamingSubsystem::GetStatId() const
@@ -404,6 +548,12 @@ void UEntityStreamingSubsystem::OnUpdateStreamingState()
 	}
 
 	if (!StreamingStateInterface)
+	{
+		return;
+	}
+
+	// Every game world has this subsystem, and most of them never stream an entity.
+	if (EntityContainersStreamingData.IsEmpty())
 	{
 		return;
 	}
@@ -525,6 +675,13 @@ void UEntityStreamingSubsystem::OnFlushStreaming()
 
 	if (StreamingStateInterface.IsValid())
 	{
+		// Every game world has this subsystem, and most of them never stream an entity.
+		// Verse can flush streaming from inside a transaction, and streaming work is not safe there.
+		if (EntityContainersStreamingData.IsEmpty())
+		{
+			return;
+		}
+
 		TRACE_CPUPROFILER_EVENT_SCOPE(UEntityStreamingSubsystem::OnFlushStreaming);
 
 		TGuardValue<double> GuardDeltaSeconds(DeltaSeconds, MAX_dbl);

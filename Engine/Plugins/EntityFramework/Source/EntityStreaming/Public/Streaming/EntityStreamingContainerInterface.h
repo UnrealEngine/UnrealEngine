@@ -62,6 +62,11 @@ public:
 	/** True when the last gather found a spatial cell that is not unloaded. A cell that starts loading keeps the container active until the next gather. */
 	virtual bool HasStreamedCells() const = 0;
 
+	/**
+	 * Adds the cells the state machine or the async loader still refers to: the ones that are neither unloaded nor initialized.
+	 * Game thread, with no streaming update task running.
+	 */
+	virtual void GetCellsInTransit(TArray<FStreamingCellInstance*>& OutCells) = 0;
 
 #if WITH_EDITOR
 	TArray<TObjectPtr<UObject>> Entities;

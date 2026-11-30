@@ -247,6 +247,17 @@ bool FEntityStreamingContainerSpatialIndex::HasStreamedCells() const
 	return bHasStreamedCells;
 }
 
+void FEntityStreamingContainerSpatialIndex::GetCellsInTransit(TArray<FStreamingCellInstance*>& OutCells)
+{
+	for (FStreamingCellInstance& StreamingCell : StreamingCells)
+	{
+		if (StreamingCell.State != FStreamingCellInstance::EState::Unloaded && StreamingCell.State != FStreamingCellInstance::EState::Initialized)
+		{
+			OutCells.Add(&StreamingCell);
+		}
+	}
+}
+
 #if UE_ENABLE_DEBUG_DRAWING
 void FEntityStreamingContainerSpatialIndex::DebugDraw()
 {

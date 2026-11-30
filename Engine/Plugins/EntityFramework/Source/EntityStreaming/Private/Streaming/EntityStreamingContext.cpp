@@ -2,6 +2,8 @@
 
 #include "Streaming/EntityStreamingContext.h"
 #include "EntityStreamingLog.h"
+#include "AutoRTFM.h"
+#include "Misc/ScopeLock.h"
 #include "UObject/LinkerInstancingContext.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectHash.h"
@@ -31,8 +33,20 @@ void FEntityStreamingContext::AsyncLoad(FAsyncLoadCompletionDelegate InCompletio
 	}	
 
 	check(!ProgressDelegate);
+	CallbackGate = MakeShared<FCallbackGate, ESPMode::ThreadSafe>();
+	CallbackGate->Context = this;
+
+	// The loader holds on to this delegate until the requests are done: it goes through the gate, not through a pointer to this context.
 	ProgressDelegate = MakeShared<FLoadPackageAsyncProgressDelegate>(
-		FLoadPackageAsyncProgressDelegate::DelegateType::CreateRaw(this, &FEntityStreamingContext::MakeProgress), 
+		FLoadPackageAsyncProgressDelegate::DelegateType::CreateLambda(
+			[Gate = CallbackGate.ToSharedRef()](FLoadPackageAsyncProgressParams& InParams)
+			{
+				FScopeLock Lock(&Gate->Mutex);
+				if (Gate->Context)
+				{
+					Gate->Context->MakeProgress(InParams);
+				}
+			}),
 		FLoadPackageAsyncProgressDelegate::BuildMask(EAsyncLoadingProgress::Serialized, EAsyncLoadingProgress::FullyLoaded, EAsyncLoadingProgress::Failed));
 
 	InstancingContext = InInstancingContext;
@@ -50,8 +64,26 @@ void FEntityStreamingContext::AsyncLoad(FAsyncLoadCompletionDelegate InCompletio
 	InitThreadId = MAX_uint32;
 }
 
+bool FEntityStreamingContext::Abandon()
+{
+	if (CallbackGate)
+	{
+		// Taking the lock waits for a callback running on another thread. A transaction cannot undo that, and has nothing to undo: a context
+		// destroyed in a transaction is one whose loads are done, see FEntityStreamingStateMachine::DiscardCells_GameThread().
+		AutoRTFM::Open([this]()
+		{
+			FScopeLock Lock(&CallbackGate->Mutex);
+			CallbackGate->Context = nullptr;
+		});
+	}
+
+	return bSerializedNotified;
+}
+
 FEntityStreamingContext::~FEntityStreamingContext()
 {
+	Abandon();
+
 	if (MakeProgressHandle.IsValid())
 	{
 		check(IsInGameThread());

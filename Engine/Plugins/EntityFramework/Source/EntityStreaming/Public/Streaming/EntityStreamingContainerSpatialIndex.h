@@ -17,6 +17,7 @@ public:
 	virtual bool CanLoadCellInstance(const FStreamingCellInstance& InStreamingCellInstance) const override;
 	virtual bool CanUninitCellInstance(const FStreamingCellInstance& InStreamingCellInstance) const override;
 	virtual bool HasStreamedCells() const override;
+	virtual void GetCellsInTransit(TArray<FStreamingCellInstance*>& OutCells) override;
 	//~End IEntityStreamingContainerInterface interface
 
 #if UE_ENABLE_DEBUG_DRAWING

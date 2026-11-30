@@ -59,6 +59,55 @@ bool FEntityStreamingContextFailedLoadCompletesTest::RunTest(const FString& Para
 	return true;
 }
 
+/**
+ * The loader keeps the progress delegate of a context for as long as its requests are in flight. A context destroyed before they are done,
+ * as when its container is removed, must not be reached by the callbacks that follow.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEntityStreamingContextDestroyedWhileLoadingTest, TEST_NAME_ROOT ".StreamingContext.DestroyedWhileLoading", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FEntityStreamingContextDestroyedWhileLoadingTest::RunTest(const FString& Parameters)
+{
+	// The loader may warn about the missing package.
+	AddExpectedMessagePlain(TEXT("EntityStreamingTestMissingPackage"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+
+	TArray<FEntityStreamingContext::FAsyncLoadRequest> Requests;
+	// A new name on every run: the loader warns only once per missing package name.
+	Requests.Add({ .PackageToLoad = FName(*(TEXT("/Engine/EntityStreamingTestMissingPackage_") + FGuid::NewGuid().ToString())) });
+
+	// The serialized delegate can be invoked from the loading thread.
+	std::atomic<int32> NumSerialized = 0;
+	std::atomic<int32> NumCompleted = 0;
+
+	// The loader does not look at the request while it is suspended: the request is in flight when the context is destroyed.
+	SuspendAsyncLoading();
+
+	{
+		FEntityStreamingContext Context(Requests, TEXT("FEntityStreamingContextDestroyedWhileLoadingTest"));
+		Context.AsyncLoad(
+			FEntityStreamingContext::FAsyncLoadCompletionDelegate().SetDelegate(FEntityStreamingContext::FAsyncLoadCompletionDelegate::DelegateType::CreateLambda(
+				[&NumCompleted](FEntityStreamingContext::EResult Result)
+				{
+					NumCompleted++;
+				})),
+			FEntityStreamingContext::FAsyncLoadSerializedDelegate().SetDelegate(FEntityStreamingContext::FAsyncLoadSerializedDelegate::DelegateType::CreateLambda(
+				[&NumSerialized](FEntityStreamingContext::EResult Result)
+				{
+					NumSerialized++;
+				})));
+	}
+
+	ResumeAsyncLoading();
+
+	// The loader reports the failure of the request to the progress delegate it kept.
+	FlushAsyncLoading();
+	FTSTicker::GetCoreTicker().Tick(0.0f);
+
+	TestEqual(TEXT("Serialized delegate calls"), NumSerialized.load(), 0);
+	TestEqual(TEXT("Completion delegate calls"), NumCompleted.load(), 0);
+
+	return true;
+}
+
 } // namespace EntityStreamingTests
 
 #endif // WITH_DEV_AUTOMATION_TESTS
