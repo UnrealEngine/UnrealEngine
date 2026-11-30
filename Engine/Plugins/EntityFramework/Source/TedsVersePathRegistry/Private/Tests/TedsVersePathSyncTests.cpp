@@ -523,6 +523,25 @@ namespace UE::Editor::DataStorage::VersePathSync::Tests
 				Fire();
 				TestFalse(TEXT("An update without the grant clears the relation"), Storage->HasRelation(GrantsConstructionRelation, Row, FriendRow));
 			});
+
+			It("SkipsAReadGrantFromAModuleAtADomainPathToItself", [this]()
+			{
+				Registry->Add({.Path = Root, .Kind = EPathKind::Module, .ReadAccess = EVerseAccessLevel::Scoped, .ReadGrants = {Root}});
+				Fire();
+				const FTedsRowHandle Row = RowAt(Root);
+				if (!TestTrue(TEXT("The module at the domain path has a row"), Storage->IsRowAvailable(Row)))
+				{
+					return;
+				}
+				TestKindTag(TEXT("Module at a domain path kind"), Row, FVersePathKindModuleTag::StaticStruct());
+				if (const FVersePathReadAccessColumn* ReadColumn = Storage->GetColumn<FVersePathReadAccessColumn>(Row); TestNotNull(TEXT("Read column"), ReadColumn))
+				{
+					TestAccessLevel(TEXT("Read access"), ReadColumn->ReadAccess, EVerseAccessLevel::Scoped);
+				}
+				TArray<RowHandle> Grantees;
+				Storage->GetRelationObjects(GrantsReadRelation, Row, Grantees);
+				TestEqual(TEXT("A module scoped to itself gets no read grant"), Grantees.Num(), 0);
+			});
 		});
 
 		Describe("RemovedPaths", [this]()

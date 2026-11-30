@@ -116,6 +116,11 @@ namespace UE::Editor::DataStorage::VersePathRowUtils
 	// Destroys every relation of RelationType where Row is the subject.
 	void ClearRelationsWhereSubject(ICoreProvider& Storage, RelationTypeHandle RelationType, RowHandle Row);
 
+	// Creates the grant relation from Subject to Grantee unless it already exists. A grant from a row to itself is
+	// left out: a module's content reaches it without one, and TEDS does not accept a relation from a row to itself.
+	// Returns true when a relation was created.
+	bool AddGrantRelation(ICoreProvider& Storage, RelationTypeHandle GrantRelation, RowHandle Subject, RowHandle Grantee);
+
 	// Depth-first walk over Row's VersePathChildOf descendants. Each descendant's mapping key is
 	// recomputed as its parent's path plus '/' plus its own name segment, then normalized, making
 	// it byte identical to the key interned when the row was created. OldKey and NewKey are built

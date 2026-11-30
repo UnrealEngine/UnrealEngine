@@ -2989,6 +2989,41 @@ namespace FVerseAccessProviderTests
 			ExpectReadNoVisibleType(TEXT("Ungranted scoped member denies sibling module"), Derived.VerseRow, MemberRow, EExpectedAccess::NotAllowed);
 		});
 
+		It("VprModuleAtADomainPathShowsItsContentToItself", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			const RowHandle RootRow = GetVersePathRootRow(*Storage).GetValueOr(FTedsRowHandle{});
+			TestTrue(TEXT("Expected the Verse path root to be registered."), RootRow != InvalidRowHandle);
+			if (RootRow == InvalidRowHandle)
+			{
+				return;
+			}
+
+			// Its own domain, since the fixture has already mapped the synthetic one
+			const FString ModulePath = FString::Printf(TEXT("/accessprovidertestsselfscoped%s.com"), *RunId);
+			const RowHandle ModuleRow = AddPathRow(EVersePathKind::Module, ModulePath, RootRow);
+			const RowHandle ReaderRow = AddPathRow(EVersePathKind::Class, ModulePath + TEXT("/reader"), ModuleRow);
+			const RowHandle TargetRow = AddPathRow(EVersePathKind::Class, ModulePath + TEXT("/target"), ModuleRow);
+			SetClassAccess(ReaderRow, EVerseAccessLevel::Public);
+			SetClassAccess(TargetRow, EVerseAccessLevel::Public);
+			SetPathReadAccess(ModuleRow, EVerseAccessLevel::Public);
+			ExpectReadNoVisibleType(TEXT("Public module at a domain path shows a class to its sibling"), ReaderRow, TargetRow, EExpectedAccess::Allowed);
+
+			SetPathReadAccess(ModuleRow, EVerseAccessLevel::Internal);
+			ExpectReadNoVisibleType(TEXT("Internal module at a domain path shows a class to its sibling"), ReaderRow, TargetRow, EExpectedAccess::Allowed);
+			ExpectReadNoVisibleType(TEXT("Internal module at a domain path hides a class from another module"), ModuleBRow, TargetRow, EExpectedAccess::NotAllowed);
+
+			SetPathReadAccess(ModuleRow, EVerseAccessLevel::Scoped);
+			TestFalse(TEXT("Expected the self grant to be accepted."),
+				ReplaceVersePathAccessGrant(*Storage, ModuleRow, EVersePathAccessSetting::Read, InvalidRowHandle, ModuleRow).HasError());
+
+			ExpectReadNoVisibleType(TEXT("Self-scoped module at a domain path shows a class to its sibling"), ReaderRow, TargetRow, EExpectedAccess::Allowed);
+			ExpectReadNoVisibleType(TEXT("Self-scoped module at a domain path hides a class from another module"), ModuleBRow, TargetRow, EExpectedAccess::NotAllowed);
+		});
+
 		It("EditorIgnoreAccessSpecifiersVprMemberIsReadableFromEveryScope", [this]()
 		{
 			if (!RequireReady())

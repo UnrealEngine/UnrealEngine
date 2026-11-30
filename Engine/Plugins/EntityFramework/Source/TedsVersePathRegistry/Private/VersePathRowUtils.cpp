@@ -162,6 +162,20 @@ namespace UE::Editor::DataStorage::VersePathRowUtils
 		}
 	}
 
+	bool AddGrantRelation(ICoreProvider& Storage, RelationTypeHandle GrantRelation, RowHandle Subject, RowHandle Grantee)
+	{
+		if (Grantee == InvalidRowHandle || Grantee == Subject)
+		{
+			return false;
+		}
+		if (Storage.HasRelation(GrantRelation, Subject, Grantee))
+		{
+			return false;
+		}
+		Storage.CreateRelation(GrantRelation, Subject, Grantee);
+		return true;
+	}
+
 	RowHandle FindOrAddStubRow(ICoreProvider& Storage, TableHandle DomainTable, TableHandle ModuleTable, FStringView NormalizedPath)
 	{
 		RowHandle Row = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(NormalizedPath));

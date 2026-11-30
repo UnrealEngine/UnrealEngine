@@ -262,10 +262,7 @@ namespace UE::Editor::DataStorage
 				continue;
 			}
 			// A repeated path in GrantPaths would otherwise create a duplicate edge here.
-			if (!Storage.HasRelation(GrantRelation, VersePathRow, GranteeRow))
-			{
-				Storage.CreateRelation(GrantRelation, VersePathRow, GranteeRow);
-			}
+			VersePathRowUtils::AddGrantRelation(Storage, GrantRelation, VersePathRow, GranteeRow);
 		}
 
 		Storage.AddColumn<FVersePathAccessAuthoredTag>(VersePathRow);
@@ -319,9 +316,8 @@ namespace UE::Editor::DataStorage
 			bChanged = true;
 		}
 		// CreateRelation doesn't dedupe; guard against re-adding an existing grant.
-		if (NewGrantee != InvalidRowHandle && !Storage.HasRelation(GrantRelation, VersePathRow, NewGrantee))
+		if (VersePathRowUtils::AddGrantRelation(Storage, GrantRelation, VersePathRow, NewGrantee))
 		{
-			Storage.CreateRelation(GrantRelation, VersePathRow, NewGrantee);
 			bChanged = true;
 		}
 

@@ -346,6 +346,14 @@ TOptional<UE::Editor::DataStorage::FVerseAccessDenial> UTedsVersePathRegistryFac
 				{
 					// Scoped is Internal plus its grants, matching uLang CScope::CanAccess.
 					const RowHandle ContextModule = FindEnclosingModule(Storage, ScopeVersePathRow);
+					// A module's content always reaches it. The checks below start at the module enclosing the subject, so a
+					// module with none above it would otherwise be closed to its own content.
+					const bool bIncludeSelf = true;
+					if (Storage.HasColumns<FVersePathKindModuleTag>(SubjectRow)
+						&& Storage.IsDescendantOf(VersePathChildOfRelation, ContextModule, SubjectRow, bIncludeSelf))
+					{
+						return true;
+					}
 					// Start above the subject so it is checked against its enclosing module (subject could be any of a class, module, etc)
 					const RowHandle TargetModule = FindEnclosingModule(Storage, Storage.GetRelationObject(VersePathChildOfRelation, SubjectRow));
 					const TArray<RowHandle> GrantedModules = Level == EVerseAccessLevel::Scoped

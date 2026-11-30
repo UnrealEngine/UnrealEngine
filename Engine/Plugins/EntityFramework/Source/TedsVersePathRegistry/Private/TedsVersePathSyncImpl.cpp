@@ -294,7 +294,7 @@ void UTedsVersePathRegistryFactory::FWriterImpl::RebuildRelations(
 			{
 				continue;
 			}
-			Storage.CreateRelation(VersePathGrantsReadAccessRelation, Row, GranteeRow);
+			VersePathRowUtils::AddGrantRelation(Storage, VersePathGrantsReadAccessRelation, Row, GranteeRow);
 		}
 	}
 
@@ -312,7 +312,7 @@ void UTedsVersePathRegistryFactory::FWriterImpl::RebuildRelations(
 			{
 				continue;
 			}
-			Storage.CreateRelation(VersePathGrantsWriteAccessRelation, Row, GranteeRow);
+			VersePathRowUtils::AddGrantRelation(Storage, VersePathGrantsWriteAccessRelation, Row, GranteeRow);
 		}
 	}
 	else
@@ -332,7 +332,7 @@ void UTedsVersePathRegistryFactory::FWriterImpl::RebuildRelations(
 			{
 				continue;
 			}
-			Storage.CreateRelation(VersePathGrantsConstructionAccessRelation, Row, GranteeRow);
+			VersePathRowUtils::AddGrantRelation(Storage, VersePathGrantsConstructionAccessRelation, Row, GranteeRow);
 		}
 	}
 	else
