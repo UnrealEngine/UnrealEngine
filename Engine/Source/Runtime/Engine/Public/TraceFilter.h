@@ -8,7 +8,7 @@
 
 #include "Animation/AnimInstance.h"
 #include "Components/ActorComponent.h"
-#include "Components/SkeletalMeshComponent.h" // Needed because AnimInstance::GetOwningComponent. (this only fails on clang compilers)
+#include "Components/SkeletalMeshComponent.h" // Needed because of the USkeletalMeshComponent cast of the AnimInstance outer. (this only fails on clang compilers)
 #include "Concepts/PointerConvertibleTo.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -41,17 +41,18 @@ struct FTraceFilter
 		template<UE::CPointerConvertibleTo<UActorComponent> T>
 		static bool FORCEINLINE CanTrace(const T* Object)
 		{
-			/** For an individual Actor Component, we expect it or the owning actor to be marked traceable */
+			/** For an individual Actor Component, we expect it and the owning actor, if any, to both be marked traceable */
 			const UActorComponent* ActorComponent = (const UActorComponent*)Object;
-			return IsObjectTraceable(ActorComponent) || (ActorComponent && CanTrace(ActorComponent->GetOwner()));
+			const AActor* Owner = ActorComponent ? ActorComponent->GetOwner() : nullptr;
+			return IsObjectTraceable(ActorComponent) && (Owner == nullptr || CanTrace(Owner));
 		}
 
 		template<UE::CPointerConvertibleTo<UAnimInstance> T>
 		static bool FORCEINLINE CanTrace(const T* Object)
 		{
-			/** For an AnimInstance object, we expect it or the owning component to be marked traceable */
+			/** For an AnimInstance object, we expect it and the owning component to both be marked traceable */
 			const UAnimInstance* AnimInstance = (const UAnimInstance*)Object;
-			return IsObjectTraceable(AnimInstance) || (AnimInstance && CanTrace(AnimInstance->GetOwningComponent()));
+			return IsObjectTraceable(AnimInstance) && (AnimInstance == nullptr || CanTrace(Cast<USkeletalMeshComponent>(AnimInstance->GetOuter())));
 		}
 
 		template<UE::CPointerConvertibleTo<UObject> T>

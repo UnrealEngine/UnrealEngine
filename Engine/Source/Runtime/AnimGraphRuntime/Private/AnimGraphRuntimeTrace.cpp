@@ -10,6 +10,7 @@
 #include "AnimNodes/AnimNode_BlendSpacePlayer.h"
 #include "AnimNodes/AnimNode_BlendSpaceGraphBase.h"
 #include "Animation/AnimInstanceProxy.h"
+#include "TraceFilter.h"
 
 UE_TRACE_EVENT_BEGIN(Animation, BlendSpacePlayer)
 	UE_TRACE_EVENT_FIELD(uint64, Cycle)
@@ -33,6 +34,11 @@ void FAnimGraphRuntimeTrace::OutputBlendSpacePlayer(const FAnimationBaseContext&
 	}
 
 	check(InContext.AnimInstanceProxy);
+
+	if (CANNOT_TRACE_OBJECT(InContext.AnimInstanceProxy->GetSkelMeshComponent()))
+	{
+		return;
+	}
 
 	TRACE_OBJECT(InContext.AnimInstanceProxy->GetAnimInstanceObject());
 	TRACE_OBJECT(InNode.GetBlendSpace());
@@ -67,6 +73,11 @@ void FAnimGraphRuntimeTrace::OutputBlendSpacePlayerValues(
 
 	check(InContext.AnimInstanceProxy);
 
+	if (CANNOT_TRACE_OBJECT(InContext.AnimInstanceProxy->GetSkelMeshComponent()))
+	{
+		return;
+	}
+
 	TRACE_OBJECT(InContext.AnimInstanceProxy->GetAnimInstanceObject());
 	TRACE_OBJECT(InBlendSpace);
 
@@ -92,6 +103,11 @@ void FAnimGraphRuntimeTrace::OutputBlendSpace(const FAnimationBaseContext& InCon
 	}
 
 	check(InContext.AnimInstanceProxy);
+
+	if (CANNOT_TRACE_OBJECT(InContext.AnimInstanceProxy->GetSkelMeshComponent()))
+	{
+		return;
+	}
 
 	TRACE_OBJECT(InContext.AnimInstanceProxy->GetAnimInstanceObject());
 	TRACE_OBJECT(InNode.GetBlendSpace());
