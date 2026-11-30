@@ -2101,10 +2101,7 @@ void FHairStrandsRaytracingResource::InternalAllocate(FRDGBuilder& GraphBuilder,
 		InternalCreateVertexBufferRDG<FHairStrandsRaytracingFormat>(GraphBuilder, MaxVertexCount, PositionBuffer, ToHairResourceDebugName(TEXT("Hair.StrandsRaytracing_PositionBuffer"), ResourceName), OwnerName, EHairResourceUsageType::Dynamic);
 		InternalCreateStructuredBufferRDG<FHairStrandsIndexFormat>(GraphBuilder, MaxIndexCount, IndexBuffer, ToHairResourceDebugName(TEXT("Hair.StrandsRaytracing_IndexBuffer"), ResourceName), OwnerName, EHairResourceUsageType::Dynamic);
 
-		// Force reallocating and rebuilding the RT geometry
-		RayTracingGeometry.ReleaseRHI();
-		RayTracingGeometry.SetInitializer(FRayTracingGeometryInitializer{});
-		bIsRTGeometryInitialized = false;
+		ResetRayTracingGeometry();
 	}
 }
 
@@ -2112,6 +2109,11 @@ void FHairStrandsRaytracingResource::InternalRelease()
 {
 	PositionBuffer.Release();
 	IndexBuffer.Release();
+	ResetRayTracingGeometry();
+}
+
+void FHairStrandsRaytracingResource::ResetRayTracingGeometry()
+{
 	RayTracingGeometry.ReleaseRHI();
 	RayTracingGeometry.SetInitializer(FRayTracingGeometryInitializer{});
 	bIsRTGeometryInitialized = false;

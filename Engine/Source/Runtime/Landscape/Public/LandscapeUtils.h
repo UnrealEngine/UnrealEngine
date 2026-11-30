@@ -69,7 +69,7 @@ LANDSCAPE_API ELandscapeGrassRuntimeGeneration GetUseRuntimeGrassGeneration();
  *   Recorder.EnqueueRDGCommand([](FRDGBuilder* GraphBuilder) { GraphBuilder->AddPass(); }); // Append a Pass_A
  *   ENQUEUE_RENDER_COMMAND(...)  // Push Render_Command_A (immediately)
  *   Recorder.EnqueueRDGCommand([](FRDGBuilder* GraphBuilder) { GraphBuilder->AddPass(); }, { { SomeTexture, ERHIAccess::RTV } }); // Append a Pass_B and inform of the final state of a given texture to prevent the RDG from auto-transitioning to SRVMask at the end
- *   Recorder.EnqueueRenderCommand([](FRHICommandListImmediate& InRHICmdList) mutable { [...]; }); // Append a Render_Command_B to the graph builder
+ *   Recorder.EnqueueRenderCommand([](FRHICommandList& InRHICmdList) mutable { [...]; }); // Append a Render_Command_B to the graph builder
  *   Recorder.EnqueueRDGCommand([](FRDGBuilder* GraphBuilder) { GraphBuilder->AddPass(); }, { { }SomeTexture, ERHIAccess::CopySrc } }); // Append a Pass_C and inform of the final state of a given texture to prevent the RDG from auto-transitioning to SRVMask at the end
  *
  *   // Stop recording and issue a render command with all that's been recorded so far
@@ -78,7 +78,7 @@ LANDSCAPE_API ELandscapeGrassRuntimeGeneration GetUseRuntimeGrassGeneration();
  *   // Enqueue some game-thread render commands (e.g. BP render) either directly or via the recorder in immediate mode :
  *   ENQUEUE_RENDER_COMMAND(...)  // Render_Command_C
  *   Recorder.EnqueueRDGCommand([](FRDGBuilder* GraphBuilder) { GraphBuilder->AddPass(); }, { { SomeTexture, ERHIAccess::CopyDst } }); // Append a Pass_D and inform of the final state of a given texture to prevent the RDG from auto-transitioning to SRVMask at the end
- *   Recorder.EnqueueRenderCommand([RHIOperation](FRHICommandListImmediate& InRHICmdList) mutable { [...]; }); // Append a Render_Command_D
+ *   Recorder.EnqueueRenderCommand([RHIOperation](FRHICommandList& InRHICmdList) mutable { [...]; }); // Append a Render_Command_D
  *
  *   // Start recording commands again to a new single graph builder :
  *   Recorder.StartRecording();
@@ -113,7 +113,7 @@ class FRDGBuilderRecorder final
 {
 public:
 	using FRDGRecorderRDGCommand = TFunction<void(FRDGBuilder& /*GraphBuilder*/)>;
-	using FRDGRecorderRenderCommand = TFunction<void(FRHICommandListImmediate& /*InRHICmdList*/)>;
+	using FRDGRecorderRenderCommand = TFunction<void(FRHICommandList& /*InRHICmdList*/)>;
 	struct FRDGExternalTextureAccessFinal
 	{
 		FTextureResource* TextureResource = nullptr;
@@ -164,6 +164,8 @@ public:
 
 	/**
 	 * Records a FRDGRecorderRenderCommand to execute when registering passes to the single FRDGBuilder when in Recording mode or pushes it immediately to the render thread when in Immediate mode
+	 *
+	 * In Recording mode the command runs in an async RDG pass: it may only use the command list and the RHI resources it holds references to.
 	 *
 	 * @param InRenderCommand Lambda to execute on the render thread
 	 */

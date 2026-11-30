@@ -53,9 +53,6 @@ static FAutoConsoleVariableRef CVarHairCardsInterpolationType(TEXT("r.HairStrand
 static int32 GHairStrandsTransferPositionOnLODChange = 0;
 static FAutoConsoleVariableRef CVarHairStrandsTransferPositionOnLODChange(TEXT("r.HairStrands.Strands.TransferPrevPos"), GHairStrandsTransferPositionOnLODChange, TEXT("Transfer strands prev. position to current position on LOD switching to avoid large discrepancy causing large motion vector"));
 
-static int32 GHairStrands_Raytracing_ForceRebuildBVH = 1;
-static FAutoConsoleVariableRef CVarHairRTGeomForceRebuild(TEXT("r.HairStrands.Strands.Raytracing.ForceRebuildBVH"), GHairStrands_Raytracing_ForceRebuildBVH, TEXT("Force BVH rebuild instead of doing a BVH refit when hair positions changed"));
-
 static int32 GHairStrands_MotionVector_CheckViewID = 1;
 static FAutoConsoleVariableRef CVarHairStrands_MotionVector_CheckViewID(TEXT("r.HairStrands.Strands.MotionVectorCheckViewID"), GHairStrands_MotionVector_CheckViewID, TEXT("Issue motion vector on hair strands only if updates happens on the same view"));
 
@@ -98,11 +95,6 @@ uint32 GetHairCardsInterpolationType()
 bool IsHairStrandsTransferPositionOnLODChange()
 {
 	return GHairStrandsTransferPositionOnLODChange > 0;
-}
-
-bool IsHairStrandsForceRebuildBVH()
-{
-	return GHairStrands_Raytracing_ForceRebuildBVH > 0;
 }
 
 uint32 GetHairRaytracingProceduralSplits()
@@ -1343,10 +1335,12 @@ public:
 BEGIN_SHADER_PARAMETER_STRUCT(FStrandsResourceBLASParameters, )
 	RDG_BUFFER_ACCESS(PositionBuffer, ERHIAccess::SRVCompute)
 	RDG_BUFFER_ACCESS(IndexBuffer, ERHIAccess::SRVCompute)
+	RDG_BUFFER_ACCESS(ScratchBuffer, ERHIAccess::UAVCompute)
 END_SHADER_PARAMETER_STRUCT()
 
 BEGIN_SHADER_PARAMETER_STRUCT(FCardsOrMeshesResourceBLASParameters, )
 	RDG_BUFFER_ACCESS(PositionBuffer, ERHIAccess::SRVCompute)
+	RDG_BUFFER_ACCESS(ScratchBuffer, ERHIAccess::UAVCompute)
 END_SHADER_PARAMETER_STRUCT()
 
 IMPLEMENT_GLOBAL_SHADER(FHairRaytracingGeometryCS, "/Engine/Private/HairStrands/HairStrandsRaytracingGeometry.usf", "MainCS", SF_Compute);
@@ -1458,29 +1452,49 @@ void AddClearAABBPass(
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 #if RHI_RAYTRACING
-static void UpdateHairAccelerationStructure(FRHICommandList& RHICmdList, FRayTracingGeometry* RayTracingGeometry, EAccelerationStructureBuildMode InMode)
+// Build inline rather than queuing through the geometry manager so the same-frame dynamic RT instance gather sees this geometry as built.
+template <typename TParameters>
+static void AddHairBLASPass(FRDGBuilder& GraphBuilder, FRDGEventName&& PassName, TParameters* Parameters, const FRayTracingGeometry& RayTracingGeometry, EAccelerationStructureBuildMode BuildMode)
 {
-	SCOPED_DRAW_EVENT(RHICmdList, CommitHairRayTracingGeometryUpdates);
+	// The BLAS feeds a TLAS built on all GPUs; the scratch buffer's transitions must cover them too.
+	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
 
-	FRayTracingGeometryBuildParams Params;
-	Params.BuildMode = InMode;
-	Params.Geometry = RayTracingGeometry->GetRHI();
-	Params.Segments = RayTracingGeometry->GetInitializer().Segments;
+	FRHIRayTracingGeometry* GeometryRHI = RayTracingGeometry.GetRHI();
+	check(GeometryRHI);
 
-	const uint64 ScratchSize = InMode == EAccelerationStructureBuildMode::Update
-		? RayTracingGeometry->GetSizeInfo().UpdateScratchSize
-		: RayTracingGeometry->GetSizeInfo().BuildScratchSize;
+	FRayTracingGeometryBuildParams* BuildParams = GraphBuilder.AllocObject<FRayTracingGeometryBuildParams>();
+	BuildParams->Geometry = GeometryRHI;
+	BuildParams->BuildMode = BuildMode;
+	BuildParams->Segments = *GraphBuilder.AllocObject<TArray<FRayTracingGeometrySegment>>(RayTracingGeometry.GetInitializer().Segments);
 
-	RayTracing::BuildAccelerationStructures(RHICmdList, MakeConstArrayView(&Params, 1), MakeConstArrayView(&ScratchSize, 1));
+	const FRayTracingAccelerationStructureSize& SizeInfo = RayTracingGeometry.GetSizeInfo();
+	const uint64 ScratchSize = BuildMode == EAccelerationStructureBuildMode::Update ? SizeInfo.UpdateScratchSize : SizeInfo.BuildScratchSize;
+	const uint64 ScratchElementCount = FMath::DivideAndRoundUp<uint64>(ScratchSize, GRHIRayTracingScratchBufferAlignment);
+
+	FRDGBufferDesc ScratchBufferDesc;
+	ScratchBufferDesc.Usage = EBufferUsageFlags::RayTracingScratch | EBufferUsageFlags::StructuredBuffer;
+	ScratchBufferDesc.BytesPerElement = GRHIRayTracingScratchBufferAlignment;
+	ScratchBufferDesc.NumElements = FMath::Max<uint32>(uint32(ScratchElementCount), 1u);
+	Parameters->ScratchBuffer = GraphBuilder.CreateBuffer(ScratchBufferDesc, TEXT("Hair.BLASScratchBuffer"));
+
+	GraphBuilder.AddPass(
+		MoveTemp(PassName),
+		Parameters,
+		ERDGPassFlags::NeverCull | ERDGPassFlags::Compute,
+		[BuildParams, Parameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		{
+			FRHIBufferRange ScratchBufferRange;
+			ScratchBufferRange.Buffer = Parameters->ScratchBuffer->GetRHI();
+			ScratchBufferRange.Offset = 0;
+			RHICmdList.BuildAccelerationStructures(MakeConstArrayView(BuildParams, 1), ScratchBufferRange);
+		});
 }
 
-static void BuildHairAccelerationStructure_Strands(
-	FRHICommandList& RHICmdList, 
+static FRayTracingGeometryInitializer MakeStrandsInitializer(
 	uint32 RaytracingVertexCount, 
 	uint32 RayTracingIndexCount,
-	FBufferRHIRef& PositionBuffer, 
-	FBufferRHIRef& IndexBuffer,
-	FRayTracingGeometry* OutRayTracingGeometry,
+	const FBufferRHIRef& PositionBuffer, 
+	const FBufferRHIRef& IndexBuffer,
 	const FString& AssetDebugName,
 	const FString& MeshComponentName,
 	uint32 LODIndex,
@@ -1550,17 +1564,12 @@ static void BuildHairAccelerationStructure_Strands(
 	}
 	Initializer.Segments.Add(Segment);
 
-	OutRayTracingGeometry->SetInitializer(Initializer);
-
-	// Build inline rather than queuing through the geometry manager so the same-frame dynamic RT instance gather sees this geometry as built.
-	OutRayTracingGeometry->CreateRayTracingGeometry(RHICmdList, ERTAccelerationStructureBuildPriority::Skip);
-	UpdateHairAccelerationStructure(RHICmdList, OutRayTracingGeometry, EAccelerationStructureBuildMode::Build);
+	return Initializer;
 }
 
-static void BuildHairAccelerationStructure_Cards(FRHICommandList& RHICmdList,
+static FRayTracingGeometryInitializer MakeCardsInitializer(
 	FHairCardsRestResource* RestResource,
 	FHairCardsDeformedResource* DeformedResource,
-	FRayTracingGeometry* OutRayTracingGeometry,
 	const FString& AssetDebugName,
 	const FString& MeshComponentName,
 	uint32 LODIndex)
@@ -1600,17 +1609,12 @@ static void BuildHairAccelerationStructure_Cards(FRHICommandList& RHICmdList,
 	Segment.MaxVertices = RestResource->GetVertexCount();
 	Initializer.Segments.Add(Segment);
 
-	OutRayTracingGeometry->SetInitializer(Initializer);
-
-	// Build inline rather than queuing through the geometry manager so the same-frame dynamic RT instance gather sees this geometry as built.
-	OutRayTracingGeometry->CreateRayTracingGeometry(RHICmdList, ERTAccelerationStructureBuildPriority::Skip);
-	UpdateHairAccelerationStructure(RHICmdList, OutRayTracingGeometry, EAccelerationStructureBuildMode::Build);
+	return Initializer;
 }
 
-static void BuildHairAccelerationStructure_Meshes(FRHICommandList& RHICmdList,
+static FRayTracingGeometryInitializer MakeMeshesInitializer(
 	FHairMeshesRestResource* RestResource,
 	FHairMeshesDeformedResource* DeformedResource,
-	FRayTracingGeometry* OutRayTracingGeometry,
 	const FString& AssetDebugName,
 	uint32 LODIndex)
 {
@@ -1645,72 +1649,55 @@ static void BuildHairAccelerationStructure_Meshes(FRHICommandList& RHICmdList,
 	Segment.MaxVertices = RestResource->GetVertexCount();
 	Initializer.Segments.Add(Segment);
 
-	OutRayTracingGeometry->SetInitializer(Initializer);
-
-	// Build inline rather than queuing through the geometry manager so the same-frame dynamic RT instance gather sees this geometry as built.
-	OutRayTracingGeometry->CreateRayTracingGeometry(RHICmdList, ERTAccelerationStructureBuildPriority::Skip);
-	UpdateHairAccelerationStructure(RHICmdList, OutRayTracingGeometry, EAccelerationStructureBuildMode::Build);
+	return Initializer;
 }
 
 void AddBuildStrandsAccelerationStructurePass(
 	FRDGBuilder& GraphBuilder,
 	FHairGroupInstance* Instance,
 	uint32 ProceduralSplits,
-	bool bNeedUpdate,
+	bool bNeedBuild,
 	FRDGBufferRef Raytracing_PositionBuffer,
 	FRDGBufferRef Raytracing_IndexBuffer)
 {
-	const uint32 HairLODIndex = Instance->HairGroupPublicData->GetIntLODIndex();
-	const EHairStrandsRayTracingPrimitiveType RayTracingPrimitiveType = Instance->Strands.RenRaytracingResource->RayTracingPrimitiveType;
+	FHairStrandsRaytracingResource& RaytracingResource = *Instance->Strands.RenRaytracingResource;
 
-	FStrandsResourceBLASParameters* Parameters = GraphBuilder.AllocParameters < FStrandsResourceBLASParameters > ();
+	if (bNeedBuild)
+	{
+		const uint32 HairLODIndex = Instance->HairGroupPublicData->GetIntLODIndex();
+		const EHairStrandsRayTracingPrimitiveType RayTracingPrimitiveType = RaytracingResource.RayTracingPrimitiveType;
+
+		FBufferRHIRef PositionBuffer(RaytracingResource.PositionBuffer.Buffer->GetRHI());
+
+		// no index buffer needed for procedural primitive
+		FBufferRHIRef IndexBuffer = nullptr;
+		if (RayTracingPrimitiveType == EHairStrandsRayTracingPrimitiveType::Triangle ||
+		    RayTracingPrimitiveType == EHairStrandsRayTracingPrimitiveType::LinearSweptSphere)
+		{
+			IndexBuffer = RaytracingResource.IndexBuffer.Buffer->GetRHI();
+		}
+
+		RaytracingResource.RayTracingGeometry.SetInitializer(MakeStrandsInitializer(
+			RaytracingResource.MaxVertexCount,
+			RaytracingResource.MaxIndexCount,
+			PositionBuffer,
+			IndexBuffer,
+			Instance->Debug.GroomAssetName,
+			Instance->Debug.MeshComponentName,
+			HairLODIndex,
+			RayTracingPrimitiveType,
+			ProceduralSplits));
+		RaytracingResource.RayTracingGeometry.CreateRayTracingGeometry(GraphBuilder.RHICmdList, ERTAccelerationStructureBuildPriority::Skip);
+		RaytracingResource.CachedProceduralSplits = ProceduralSplits;
+		RaytracingResource.bIsRTGeometryInitialized = true;
+	}
+
+	FStrandsResourceBLASParameters* Parameters = GraphBuilder.AllocParameters<FStrandsResourceBLASParameters>();
 	Parameters->PositionBuffer = Raytracing_PositionBuffer;
 	Parameters->IndexBuffer = Raytracing_IndexBuffer;
-	
-	GraphBuilder.AddPass(
-		RDG_EVENT_NAME("HairStrands::UpdateBLAS(Strands)"),
-		Parameters,
-		ERDGPassFlags::NeverCull | ERDGPassFlags::Compute,
-		[Instance, HairLODIndex, bNeedUpdate, RayTracingPrimitiveType, ProceduralSplits](FRHICommandListImmediate& RHICmdList)
-		{
-			SCOPED_GPU_MASK(RHICmdList, FRHIGPUMask::All());
-	
-			const bool bLocalNeedBuild = !Instance->Strands.RenRaytracingResource->bIsRTGeometryInitialized || (Instance->Strands.CachedProceduralSplits != ProceduralSplits);
-			if (bLocalNeedBuild)
-			{
-				FBufferRHIRef PositionBuffer(Instance->Strands.RenRaytracingResource->PositionBuffer.Buffer->GetRHI());
-	
-				// no index buffer needed for procedural primitive
-				FBufferRHIRef IndexBuffer = nullptr;
-				if (RayTracingPrimitiveType == EHairStrandsRayTracingPrimitiveType::Triangle ||
-				    RayTracingPrimitiveType == EHairStrandsRayTracingPrimitiveType::LinearSweptSphere)
-				{
-					IndexBuffer = Instance->Strands.RenRaytracingResource->IndexBuffer.Buffer->GetRHI();
-				}
 
-				Instance->Strands.CachedProceduralSplits = ProceduralSplits;
-				BuildHairAccelerationStructure_Strands(
-					RHICmdList,
-					Instance->Strands.RenRaytracingResource->MaxVertexCount,
-					Instance->Strands.RenRaytracingResource->MaxIndexCount,
-					PositionBuffer,
-					IndexBuffer,
-					&Instance->Strands.RenRaytracingResource->RayTracingGeometry,
-					Instance->Debug.GroomAssetName,
-					Instance->Debug.MeshComponentName,
-					HairLODIndex,
-					RayTracingPrimitiveType,
-					ProceduralSplits
-				);
-			}
-			else if (bNeedUpdate)
-			{
-				// hair strands can move chaotically during simulation which can really tank ray tracing performance
-				// even though a rebuild is more expensive, we can still come out ahead overall, even with a single ray cast per pixel
-				UpdateHairAccelerationStructure(RHICmdList, &Instance->Strands.RenRaytracingResource->RayTracingGeometry, IsHairStrandsForceRebuildBVH() ? EAccelerationStructureBuildMode::Build : EAccelerationStructureBuildMode::Update);
-			}
-			Instance->Strands.RenRaytracingResource->bIsRTGeometryInitialized = true;
-		});
+	// Hair strands can move chaotically during simulation, which makes a refit tank ray tracing performance, so the geometry is always rebuilt.
+	AddHairBLASPass(GraphBuilder, RDG_EVENT_NAME("HairStrands::UpdateBLAS(Strands)"), Parameters, RaytracingResource.RayTracingGeometry, EAccelerationStructureBuildMode::Build);
 }
 
 void AddBuildHairCardAccelerationStructurePass(
@@ -1723,38 +1710,32 @@ void AddBuildHairCardAccelerationStructurePass(
 	check(Instance->Cards.LODs.IsValidIndex(HairLODIndex));
 
 	FHairGroupInstance::FCards::FLOD& LOD = Instance->Cards.LODs[HairLODIndex];
-	FCardsOrMeshesResourceBLASParameters* Parameters = GraphBuilder.AllocParameters<FCardsOrMeshesResourceBLASParameters>();
-	Parameters->PositionBuffer = LOD.DeformedResource ? Register(GraphBuilder, LOD.DeformedResource->GetBuffer(FHairCardsDeformedResource::Current), ERDGImportedBufferFlags::None).Buffer : nullptr;
+	FHairCardsDeformedResource* DeformedResource = LOD.DeformedResource;
+	FHairStrandsRaytracingResource& RaytracingResource = *LOD.RaytracingResource;
 
 	// * When cards are dynamic, RT geometry is built once and then update.
 	// * When cards are static (i.e., no sim, not attached to  skinning()), in which case RT geometry needs only to be built once. This static geometry is shared between all the instances, 
 	//   and owned by the asset, rathter than the component. In this case the RT geometry will be built only once for all the instances
-	const bool bNeedBuild = !LOD.RaytracingResource->bIsRTGeometryInitialized;
-	if (bNeedBuild || bNeedUpdate)
+	const bool bNeedBuild = !RaytracingResource.bIsRTGeometryInitialized;
+	if (!bNeedBuild && !bNeedUpdate)
 	{
-		GraphBuilder.AddPass(
-			RDG_EVENT_NAME("HairStrands::UpdateBLAS(Cards)"),
-			Parameters,
-			ERDGPassFlags::NeverCull | ERDGPassFlags::Compute,
-			[Instance, HairLODIndex, bNeedUpdate](FRHICommandListImmediate& RHICmdList)
-		{
-			SCOPED_GPU_MASK(RHICmdList, FRHIGPUMask::All());
-
-			FHairGroupInstance::FCards::FLOD& LocalLOD = Instance->Cards.LODs[HairLODIndex];
-
-			const bool bLocalNeedBuild = !LocalLOD.RaytracingResource->bIsRTGeometryInitialized;
-			if (bLocalNeedBuild)
-			{
-				BuildHairAccelerationStructure_Cards(RHICmdList, LocalLOD.RestResource, LocalLOD.DeformedResource, &LocalLOD.RaytracingResource->RayTracingGeometry, Instance->Debug.GroomAssetName, Instance->Debug.MeshComponentName, HairLODIndex);
-				LocalLOD.RaytracingResource->bIsRTGeometryInitialized = true;
-			}
-			else if (bNeedUpdate)
-			{
-				// TODO: evaluate perf tradeoff of rebuild vs refit
-				UpdateHairAccelerationStructure(RHICmdList, &LocalLOD.RaytracingResource->RayTracingGeometry, EAccelerationStructureBuildMode::Update);
-			}
-		});
+		return;
 	}
+
+	if (bNeedBuild)
+	{
+		RaytracingResource.RayTracingGeometry.SetInitializer(MakeCardsInitializer(LOD.RestResource, DeformedResource, Instance->Debug.GroomAssetName, Instance->Debug.MeshComponentName, HairLODIndex));
+		RaytracingResource.RayTracingGeometry.CreateRayTracingGeometry(GraphBuilder.RHICmdList, ERTAccelerationStructureBuildPriority::Skip);
+		RaytracingResource.bIsRTGeometryInitialized = true;
+	}
+
+	// TODO: evaluate perf tradeoff of rebuild vs refit
+	const EAccelerationStructureBuildMode BuildMode = bNeedBuild ? EAccelerationStructureBuildMode::Build : EAccelerationStructureBuildMode::Update;
+
+	FCardsOrMeshesResourceBLASParameters* Parameters = GraphBuilder.AllocParameters<FCardsOrMeshesResourceBLASParameters>();
+	Parameters->PositionBuffer = DeformedResource ? Register(GraphBuilder, DeformedResource->GetBuffer(FHairCardsDeformedResource::Current), ERDGImportedBufferFlags::None).Buffer : nullptr;
+
+	AddHairBLASPass(GraphBuilder, RDG_EVENT_NAME("HairStrands::UpdateBLAS(Cards)"), Parameters, RaytracingResource.RayTracingGeometry, BuildMode);
 }
 
 void AddBuildHairMeshAccelerationStructurePass(
@@ -1767,34 +1748,29 @@ void AddBuildHairMeshAccelerationStructurePass(
 	check(Instance->Meshes.LODs.IsValidIndex(HairLODIndex));
 
 	FHairGroupInstance::FMeshes::FLOD& LOD = Instance->Meshes.LODs[HairLODIndex];
-	FCardsOrMeshesResourceBLASParameters* Parameters = GraphBuilder.AllocParameters<FCardsOrMeshesResourceBLASParameters>();
-	Parameters->PositionBuffer = LOD.DeformedResource ? Register(GraphBuilder, LOD.DeformedResource->GetBuffer(FHairMeshesDeformedResource::Current), ERDGImportedBufferFlags::None).Buffer : nullptr;
+	FHairMeshesDeformedResource* DeformedResource = LOD.DeformedResource;
+	FHairStrandsRaytracingResource& RaytracingResource = *LOD.RaytracingResource;
 
-	const bool bNeedBuid = !LOD.RaytracingResource->bIsRTGeometryInitialized;
-	if (bNeedBuid || bNeedUpdate)
+	const bool bNeedBuild = !RaytracingResource.bIsRTGeometryInitialized;
+	if (!bNeedBuild && !bNeedUpdate)
 	{
-		GraphBuilder.AddPass(
-			RDG_EVENT_NAME("HairStrands::UpdateBLAS(Meshes)"),
-			Parameters,
-			ERDGPassFlags::NeverCull | ERDGPassFlags::Compute,
-			[Instance, HairLODIndex, bNeedUpdate](FRHICommandListImmediate& RHICmdList)
-			{
-				SCOPED_GPU_MASK(RHICmdList, FRHIGPUMask::All());
-
-				FHairGroupInstance::FMeshes::FLOD& LocalLOD = Instance->Meshes.LODs[HairLODIndex];	
-				const bool bLocalNeedBuild = !LocalLOD.RaytracingResource->bIsRTGeometryInitialized;
-				if (bLocalNeedBuild)
-				{
-					BuildHairAccelerationStructure_Meshes(RHICmdList, LocalLOD.RestResource, LocalLOD.DeformedResource,  &LocalLOD.RaytracingResource->RayTracingGeometry, Instance->Debug.GroomAssetName, HairLODIndex);
-					LocalLOD.RaytracingResource->bIsRTGeometryInitialized = true;
-				}
-				else if (bNeedUpdate)
-				{
-					// TODO: evaluate perf tradeoff of rebuild vs refit
-					UpdateHairAccelerationStructure(RHICmdList, &LocalLOD.RaytracingResource->RayTracingGeometry, EAccelerationStructureBuildMode::Update);
-				}
-			});
+		return;
 	}
+
+	if (bNeedBuild)
+	{
+		RaytracingResource.RayTracingGeometry.SetInitializer(MakeMeshesInitializer(LOD.RestResource, DeformedResource, Instance->Debug.GroomAssetName, HairLODIndex));
+		RaytracingResource.RayTracingGeometry.CreateRayTracingGeometry(GraphBuilder.RHICmdList, ERTAccelerationStructureBuildPriority::Skip);
+		RaytracingResource.bIsRTGeometryInitialized = true;
+	}
+
+	// TODO: evaluate perf tradeoff of rebuild vs refit
+	const EAccelerationStructureBuildMode BuildMode = bNeedBuild ? EAccelerationStructureBuildMode::Build : EAccelerationStructureBuildMode::Update;
+
+	FCardsOrMeshesResourceBLASParameters* Parameters = GraphBuilder.AllocParameters<FCardsOrMeshesResourceBLASParameters>();
+	Parameters->PositionBuffer = DeformedResource ? Register(GraphBuilder, DeformedResource->GetBuffer(FHairMeshesDeformedResource::Current), ERDGImportedBufferFlags::None).Buffer : nullptr;
+
+	AddHairBLASPass(GraphBuilder, RDG_EVENT_NAME("HairStrands::UpdateBLAS(Meshes)"), Parameters, RaytracingResource.RayTracingGeometry, BuildMode);
 }
 #endif // RHI_RAYTRACING
 

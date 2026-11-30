@@ -1,0 +1,51 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "LandscapeUtils.h"
+#include "Misc/AutomationTest.h"
+#include "RenderGraphBuilder.h"
+#include "RenderingThread.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLandscapeRDGRecorderRecordingOrderTest,
+	"System.Landscape.RDGRecorder.RecordingOrder",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLandscapeRDGRecorderRecordingOrderTest::RunTest(const FString& Parameters)
+{
+	FString ExecutionOrder;
+	FString* ExecutionOrderPtr = &ExecutionOrder;
+
+	UE::Landscape::FRDGBuilderRecorder Recorder;
+	Recorder.StartRecording();
+
+	Recorder.EnqueueRDGCommand([ExecutionOrderPtr](FRDGBuilder& GraphBuilder)
+	{
+		GraphBuilder.AddPass(RDG_EVENT_NAME("RDGRecorderTest.A"), ERDGPassFlags::NeverCull, [ExecutionOrderPtr](FRDGAsyncTask, FRHICommandList&)
+		{
+			ExecutionOrderPtr->Append(TEXT("A"));
+		});
+	});
+
+	Recorder.EnqueueRenderCommand([ExecutionOrderPtr](FRHICommandList&)
+	{
+		ExecutionOrderPtr->Append(TEXT("B"));
+	});
+
+	Recorder.EnqueueRDGCommand([ExecutionOrderPtr](FRDGBuilder& GraphBuilder)
+	{
+		GraphBuilder.AddPass(RDG_EVENT_NAME("RDGRecorderTest.C"), ERDGPassFlags::NeverCull, [ExecutionOrderPtr](FRDGAsyncTask, FRHICommandList&)
+		{
+			ExecutionOrderPtr->Append(TEXT("C"));
+		});
+	});
+
+	Recorder.StopRecordingAndFlush(RDG_EVENT_NAME("RDGRecorderTest"));
+	FlushRenderingCommands();
+
+	TestEqual(TEXT("RecordingOrder"), ExecutionOrder, FString(TEXT("ABC")));
+
+	return true;
+}
+
+#endif

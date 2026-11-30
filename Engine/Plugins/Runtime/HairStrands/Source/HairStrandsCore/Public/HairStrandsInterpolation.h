@@ -214,7 +214,7 @@ void AddBuildStrandsAccelerationStructurePass(
 	FRDGBuilder& GraphBuilder,
 	FHairGroupInstance* Instance,
 	uint32 ProceduralSplits,
-	bool bNeedUpdate,
+	bool bNeedBuild,
 	FRDGBufferRef Raytracing_PositionBuffer,
 	FRDGBufferRef Raytracing_IndexBuffer);
 

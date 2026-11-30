@@ -86,7 +86,6 @@ float GetHairStrandsAutoLODBias()
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Foward declaration
 
-bool IsHairStrandsForceRebuildBVH();
 bool IsHairStrandsTransferPositionOnLODChange();
 uint32 GetHairRaytracingProceduralSplits();
 void CreateHairStrandsDebugAttributeBuffer(FRDGBuilder& GraphBuilder, FRDGExternalBuffer* DebugAttributeBuffer, uint32 VertexCount, const FName& OwnerName);
@@ -1435,7 +1434,6 @@ static void RunHairStrandsInterpolation_Strands(
 		bool bNeedDeformation = false;
 		bool bNeedRaytracing = false;
 		bool bNeedRaytracingUpdate = false;
-		bool bNeedRaytracingBuild = false;
 		bool bSupportVoxelization = false;
 
 		FInstanceRDGResources RDGResources;
@@ -1446,7 +1444,8 @@ static void RunHairStrandsInterpolation_Strands(
 	};
 
 	// Gather all strands instances
-	const EHairViewRayTracingMask ViewRayTracingMask = RHI_RAYTRACING ? (View->Family->EngineShowFlags.PathTracing ? EHairViewRayTracingMask::PathTracing : EHairViewRayTracingMask::RayTracing) : EHairViewRayTracingMask::None;
+	const bool bIsRayTracingEnabled = IsRayTracingEnabled();
+	const EHairViewRayTracingMask ViewRayTracingMask = bIsRayTracingEnabled ? (View->Family->EngineShowFlags.PathTracing ? EHairViewRayTracingMask::PathTracing : EHairViewRayTracingMask::RayTracing) : EHairViewRayTracingMask::None;
 	bool bHasAnySimCacheInstances = false;
 	bool bHasAnyRenCacheInstances = false;
 	bool bHasAnyRaytracingInstances = false;
@@ -1474,7 +1473,6 @@ static void RunHairStrandsInterpolation_Strands(
 		InstanceData.bNeedDeformation			= Instance->Strands.DeformedResource != nullptr;
 		InstanceData.bNeedRaytracing			= false;
 		InstanceData.bNeedRaytracingUpdate		= false;
-		InstanceData.bNeedRaytracingBuild		= false;
 		InstanceData.bSupportVoxelization		= Instance->Strands.Modifier.bSupportVoxelization && (bCastShadow || Instance->Debug.Proxy->AffectsIndirectLightingWhileHidden()); // Lumen also uses hair voxelization
 
 		// Register resources
@@ -1931,10 +1929,12 @@ static void RunHairStrandsInterpolation_Strands(
 				InstanceData.bNeedRaytracingUpdate = bIsDynamicGeometry ||
 					InstanceData.Instance->Strands.CachedHairScaledRadius != HairRadiusRT ||
 					InstanceData.Instance->Strands.CachedHairRootScale != HairRootScaleRT ||
-					InstanceData.Instance->Strands.CachedHairTipScale != HairTipScaleRT ||
-					InstanceData.Instance->Strands.CachedProceduralSplits != ProceduralSplits;
-				InstanceData.bNeedRaytracingBuild = !InstanceData.Instance->Strands.RenRaytracingResource->bIsRTGeometryInitialized;
-				if (InstanceData.bNeedRaytracingBuild || InstanceData.bNeedRaytracingUpdate)
+					InstanceData.Instance->Strands.CachedHairTipScale != HairTipScaleRT;
+				const FHairStrandsRaytracingResource* RaytracingResource = InstanceData.Instance->Strands.RenRaytracingResource;
+				const bool bNeedRaytracingBuild = !RaytracingResource->bIsRTGeometryInitialized;
+				const uint32 GeometryProceduralSplits = bNeedRaytracingBuild ? ProceduralSplits : RaytracingResource->CachedProceduralSplits;
+
+				if (bNeedRaytracingBuild || InstanceData.bNeedRaytracingUpdate)
 				{
 					// The entire RT buffer needs to be updated for ensuring invalid segments marked. 
 					// When building the RT geometry, the entire buffer is processed, and having partially updated 
@@ -1948,8 +1948,8 @@ static void RunHairStrandsInterpolation_Strands(
 						InstanceData.Instance->RegisteredIndex,
 						ActivePointCount,
 						TotalPointCount,
-						InstanceData.Instance->Strands.RenRaytracingResource->RayTracingPrimitiveType,
-						ProceduralSplits,
+						RaytracingResource->RayTracingPrimitiveType,
+						GeometryProceduralSplits,
 						HairRadiusRT,
 						HairRootScaleRT,
 						HairTipScaleRT,
@@ -1970,13 +1970,21 @@ static void RunHairStrandsInterpolation_Strands(
 		// 2. Build/update acceleration structure
 		for (FInstanceData& InstanceData : InstanceDatas)
 		{
-			if (InstanceData.bNeedRaytracing && (InstanceData.bNeedRaytracingBuild || InstanceData.bNeedRaytracingUpdate))
+			if (!InstanceData.bNeedRaytracing)
+			{
+				continue;
+			}
+
+			// Re-read per instance: a shared static resource is initialized by the first instance's build.
+			const bool bNeedRaytracingBuild = !InstanceData.Instance->Strands.RenRaytracingResource->bIsRTGeometryInitialized;
+
+			if (bNeedRaytracingBuild || InstanceData.bNeedRaytracingUpdate)
 			{
 				AddBuildStrandsAccelerationStructurePass(
 					GraphBuilder,
 					InstanceData.Instance,
 					ProceduralSplits,
-					InstanceData.bNeedRaytracingUpdate,
+					bNeedRaytracingBuild,
 					InstanceData.RDGResources.Raytracing_PositionBuffer.Buffer,
 					InstanceData.RDGResources.Raytracing_IndexBuffer.Buffer);
 			}
@@ -3451,6 +3459,18 @@ static void RunHairLODSelection(
 		}
 		InstanceData.Instance->LocalToWorld = InstanceData.Instance->GetCurrentLocalToWorld();
 	}
+
+	#if RHI_RAYTRACING
+	const uint32 ProceduralSplits = GetHairRaytracingProceduralSplits();
+	for (FInstanceData& InstanceData : InstanceDatas)
+	{
+		FHairStrandsRaytracingResource* RaytracingResource = InstanceData.Instance->Strands.RenRaytracingResource;
+		if (RaytracingResource && RaytracingResource->bIsRTGeometryInitialized && RaytracingResource->CachedProceduralSplits != ProceduralSplits)
+		{
+			RaytracingResource->ResetRayTracingGeometry();
+		}
+	}
+	#endif
 }
 
 

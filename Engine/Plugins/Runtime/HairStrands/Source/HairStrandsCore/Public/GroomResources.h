@@ -680,6 +680,9 @@ struct FHairStrandsRaytracingResource : public FHairCommonResource
 	virtual void InternalAllocate(FRDGBuilder& GraphBuilder, uint32 InCurveCount, uint32 InPointCount) override;
 	virtual void InternalRelease() override;
 
+	/* Release the ray tracing geometry so that it is created and built again before its next use */
+	void ResetRayTracingGeometry();
+
 	/* Get the resource name */
 	virtual FString GetFriendlyName() const override { return TEXT("FHairStrandsRaytracingResource"); }
 
@@ -697,6 +700,7 @@ struct FHairStrandsRaytracingResource : public FHairCommonResource
 	FRayTracingGeometry RayTracingGeometry;
 	uint32 MaxVertexCount = 0;
 	uint32 MaxIndexCount = 0;
+	uint32 CachedProceduralSplits = 0;
 	bool bOwnBuffers = false;
 	bool bIsRTGeometryInitialized = false;
 	EHairStrandsRayTracingPrimitiveType RayTracingPrimitiveType = EHairStrandsRayTracingPrimitiveType::Triangle;

@@ -246,15 +246,15 @@ void FRDGBuilderRecorder::EnqueueRenderCommand(FRDGRecorderRenderCommand InRende
 {
 	if (State == EState::Recording)
 	{
-		auto RDGCommand = [InRenderCommand](FRDGBuilder& GraphBuilder)
+		auto RDGCommand = [InRenderCommand = MoveTemp(InRenderCommand)](FRDGBuilder& GraphBuilder)
 			{
-				GraphBuilder.AddPass(RDG_EVENT_NAME("RDGRecordedRenderCommand"), ERDGPassFlags::NeverCull, [InRenderCommand](FRHICommandListImmediate& InRHICmdList) mutable { InRenderCommand(InRHICmdList); });
+				GraphBuilder.AddPass(RDG_EVENT_NAME("RDGRecordedRenderCommand"), ERDGPassFlags::NeverCull, [InRenderCommand](FRDGAsyncTask, FRHICommandList& InRHICmdList) { InRenderCommand(InRHICmdList); });
 			}; 
-		RDGCommands.Add(RDGCommand);
+		RDGCommands.Add(MoveTemp(RDGCommand));
 	}
 	else
 	{
-		ENQUEUE_RENDER_COMMAND(RDGImmediateRenderCommand)(InRenderCommand);
+		ENQUEUE_RENDER_COMMAND(RDGImmediateRenderCommand)([InRenderCommand = MoveTemp(InRenderCommand)](FRHICommandListImmediate& InRHICmdList) { InRenderCommand(InRHICmdList); });
 	}
 }
 

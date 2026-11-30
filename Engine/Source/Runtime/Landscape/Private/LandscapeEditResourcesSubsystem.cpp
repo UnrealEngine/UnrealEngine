@@ -62,7 +62,7 @@ ULandscapeScratchRenderTarget::FTransitionBatcherScope::~FTransitionBatcherScope
 		//  ever used in one of the recorded RDG commands, if they want to prevent the auto-transition to SRVMask when the commands are flushed and the FRDGBuilder, executed.
 		if (!RDGBuilderRecorder.IsRecording())
 		{
-			auto PerformRHITransitions = [Transitions = MoveTemp(PendingTransitions)](FRHICommandListImmediate& RHICmdList) mutable
+			auto PerformRHITransitions = [Transitions = MoveTemp(PendingTransitions)](FRHICommandList& RHICmdList) mutable
 				{
 					TArray<FRHITransitionInfo, TInlineAllocator<8>> RHITransitions;
 					Algo::Transform(Transitions, RHITransitions, [](const FTransitionInfo& InTransitionInfo) { return InTransitionInfo.ToRHITransitionInfo(); });
