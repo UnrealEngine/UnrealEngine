@@ -6,6 +6,10 @@ public class LevelSequenceEditor : ModuleRules
 {
 	public LevelSequenceEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
+		// FLevelSequenceEditorSpawnRegister subscribes to FCoreUObjectDelegates::OnObjectModified,
+		// which can broadcast inside AutoRTFM transactions.
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
 		PrivateIncludePaths.AddRange(
 			new string[] {
                 "../../../../Source/Editor/UnrealEd/Private", // TODO: Fix this, for now it's needed for the fbx exporter

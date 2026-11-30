@@ -7,6 +7,10 @@ public class CurveEditor : ModuleRules
 {
 	public CurveEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
+		// FModifyCurveObjectDetector subscribes to FCoreUObjectDelegates::OnObjectModified,
+		// which can broadcast inside AutoRTFM transactions.
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
                 "ApplicationCore",

@@ -4,8 +4,12 @@ namespace UnrealBuildTool.Rules
 {
 	public class MeshPaintingToolset : ModuleRules
 	{
-        public MeshPaintingToolset(ReadOnlyTargetRules Target) : base(Target)
+		public MeshPaintingToolset(ReadOnlyTargetRules Target) : base(Target)
 		{
+			// FGlobalTextureOverrideState subscribes to FCoreUObjectDelegates::OnObjectModified,
+			// which can broadcast inside AutoRTFM transactions.
+			AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
             PrivateDependencyModuleNames.AddRange(
                 new string[] {
                     "Core",
