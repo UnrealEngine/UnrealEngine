@@ -155,6 +155,14 @@ namespace UE::UAF
 		// the pose attribute requests made above this op, which are relative to the current root as well.
 		void MirrorAttributes(FPoseValueBundle& Pose, const USkeleton* Skeleton) const;
 
+		// Mirrors a root motion delta as EvaluateValues mirrors the root motion attribute of the pose.
+		// Returns RootMotion unchanged when mirroring is off, attributes are off, or there is no mirror data table.
+		// EvaluateValues also skips root motion when it can't build its cache, and this function can't detect that.
+		[[nodiscard]] FTransform MirrorRootMotion(const FTransform& RootMotion) const;
+
+		// The mirror node predicts root motion through MirrorRootMotion.
+		friend struct FUAFMirrorNode;
+
 		// The pose attribute requests made above the owning node, whose results pass through this op. Set by the node each update.
 		const FUAFPoseAttributeRequestsView* PoseAttributeRequestsView = nullptr;
 	};

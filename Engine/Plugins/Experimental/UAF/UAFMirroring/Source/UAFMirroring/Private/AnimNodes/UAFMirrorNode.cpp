@@ -92,9 +92,31 @@ namespace UE::UAF
 				{
 					return static_cast<IUAFAnimNodeTimeline*>(this);
 				}
+
+				// The search above covered the whole subtree.
+				// Falling through would push the child and search it again, and each stacked mirror would double that.
+				return nullptr;
 			}
 		}
 		
+		// This node's AnimOp mirrors the pose's root motion.
+		// Root motion that a consumer reads through this node must be mirrored the same way.
+		if (Id == IUAFRootMotionProvider::InterfaceId)
+		{
+			if (FUAFAnimNode* Child = GetChild())
+			{
+				ChildRootMotionProvider = Child->FindInterface<IUAFRootMotionProvider>();
+				if (ChildRootMotionProvider != nullptr)
+				{
+					bIsRootMotionProviderRequested = true;
+					return static_cast<IUAFRootMotionProvider*>(this);
+				}
+
+				// As for the timeline, the search above covered the whole subtree.
+				return nullptr;
+			}
+		}
+
 		return FUAFModifierAnimNode::GetInterface(Id, VisitorStack);
 	}
 	
@@ -137,6 +159,25 @@ namespace UE::UAF
 	}
 	
 	
+	FTransform FUAFMirrorNode::ExtractRootMotion(float StartTime, float DeltaTime, bool bAllowLooping) const
+	{
+		// The last search found no provider below, such as after a transition to a node that gives no root motion.
+		if (ChildRootMotionProvider == nullptr)
+		{
+			return FTransform::Identity;
+		}
+
+		const FTransform RootMotion = ChildRootMotionProvider->ExtractRootMotion(StartTime, DeltaTime, bAllowLooping);
+
+		// The constructor installs the AnimOp only when the desc has a mirror data table, and an AnimOp that isn't installed mirrors no pose.
+		if (GetPostAnimOp() != &MirrorAnimOp)
+		{
+			return RootMotion;
+		}
+
+		return MirrorAnimOp.MirrorRootMotion(RootMotion);
+	}
+
 	void FUAFMirrorNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
 		SCOPED_NAMED_EVENT(AnimNode_Mirror_Update, FColor::Cyan);
@@ -172,6 +213,13 @@ namespace UE::UAF
 		
 		if (FUAFAnimNode* Child = GetChild())
 		{
+			// A transition below can destroy the provider, so find it again every update.
+			// The search runs only after a consumer asks this node for root motion.
+			if (bIsRootMotionProviderRequested)
+			{
+				ChildRootMotionProvider = Child->FindInterface<IUAFRootMotionProvider>();
+			}
+
 			if (IUAFAnimNodeTimeline* ChildTimeline = Child->FindInterface<IUAFAnimNodeTimeline>())
 			{
 				ChildTimeline->GetTimelineState(TimelineState);
