@@ -7,6 +7,7 @@
 #include "Misc/PackageName.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/StringBuilder.h"
+#include "Templates/Casts.h"
 #include "UObject/Class.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/Package.h"
