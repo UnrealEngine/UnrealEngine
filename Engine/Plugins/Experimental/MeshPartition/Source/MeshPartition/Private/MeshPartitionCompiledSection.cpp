@@ -372,6 +372,7 @@ void ACompiledSection::AddStaticMesh(UStaticMesh* InStaticMesh, const FStaticMes
 	AddInstanceComponent(MeshComponent);
 
 	MeshComponent->SetStaticMesh(InStaticMesh);
+	MeshComponent->SetMeshBoundsWithoutSkirt(InDescriptor.LocalMeshBoundsWithoutSkirt);
 	MeshComponent->SetupAttachment(RootComponent);
 	MeshComponent->SetMobility(EComponentMobility::Static);
 	MeshComponent->SetCollisionProfileName(InDescriptor.CollisionProfileName);
@@ -386,11 +387,13 @@ void ACompiledSection::AddStaticMesh(UStaticMesh* InStaticMesh, const FStaticMes
 	RegisterComponentIfOwnerRegistered(MeshComponent);
 	MeshComponents.Emplace(MeshComponent);
 
-	UStaticMeshComponent* VirtualTextureFallbackMeshComponent = NewObject<UStaticMeshComponent>(this, MakeUniqueObjectName(this, UStaticMeshComponent::StaticClass(), TEXT("VirtualTextureFallbackMeshComponent")));
+	UMeshPartitionStaticMeshComponent* VirtualTextureFallbackMeshComponent = NewObject<UMeshPartitionStaticMeshComponent>(this, MakeUniqueObjectName(this, UMeshPartitionStaticMeshComponent::StaticClass(), TEXT("VirtualTextureFallbackMeshComponent")));
 	VirtualTextureFallbackMeshComponent->OnComponentCreated();
 	AddInstanceComponent(VirtualTextureFallbackMeshComponent);
 
 	VirtualTextureFallbackMeshComponent->SetStaticMesh(InStaticMesh);
+	VirtualTextureFallbackMeshComponent->SetMeshBoundsWithoutSkirt(InDescriptor.LocalMeshBoundsWithoutSkirt);
+	VirtualTextureFallbackMeshComponent->bLumenHeightfield = false;
 	VirtualTextureFallbackMeshComponent->SetupAttachment(RootComponent);
 	VirtualTextureFallbackMeshComponent->SetMobility(EComponentMobility::Static);
 	VirtualTextureFallbackMeshComponent->SetForceDisableNanite(true);
@@ -690,4 +693,4 @@ bool FCompiledSectionDescriptor::BuildFromActorDescInstance(const FWorldPartitio
 	return true;
 }
 #endif // WITH_EDITOR
-} // namespace UE::MeshPartition
+} // namespace UE::MeshPartition

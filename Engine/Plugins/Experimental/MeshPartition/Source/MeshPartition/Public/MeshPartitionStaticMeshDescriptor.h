@@ -12,5 +12,7 @@ namespace UE::MeshPartition
 		bool bCanEverAffectNavigation = true;
 		
 		FBox2f UVRegion = FBox2f(FVector2f::Zero(), FVector2f::One());
+
+		FBox LocalMeshBoundsWithoutSkirt = FBox(ForceInit);
 	};
 }

@@ -196,8 +196,9 @@ public:
 
 /**
  * Mesh Partition Transformer producing and attaching a static mesh component for each transformer unit present in the execution context.
+ * Bump MegaMeshClassVersion when code changes affect generated output so existing compiled sections rebuild.
  */
-USTRUCT(MinimalAPI)
+USTRUCT(MinimalAPI, meta = (MegaMeshClassVersion = "1"))
 struct FStaticMeshTransformer : public MeshPartition::FTransformer
 {
 	GENERATED_BODY()

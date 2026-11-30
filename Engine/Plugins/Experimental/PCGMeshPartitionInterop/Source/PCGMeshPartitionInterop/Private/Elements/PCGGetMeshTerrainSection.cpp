@@ -11,6 +11,7 @@
 
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "Math/UnrealMathUtility.h"
 
 #include "MeshPartition.h"
 #include "MeshPartitionCompiledSection.h"
@@ -53,6 +54,65 @@ FPCGElementPtr UPCGGetMeshTerrainSectionSettings::CreateElement() const
 	return MakeShared<FPCGGetMeshTerrainSectionElement>();
 }
 
+double FPCGGetMeshTerrainSectionElement::GetOverlapScore(const FBox& InputBounds, const FBox& SectionBounds)
+{
+	if (!InputBounds.IsValid || !SectionBounds.IsValid)
+	{
+		return 0.0;
+	}
+
+	double OverlapScore = 1.0;
+	for (int32 Axis = 0; Axis < 3; ++Axis)
+	{
+		const double Overlap = FMath::Min(InputBounds.Max[Axis], SectionBounds.Max[Axis]) - FMath::Max(InputBounds.Min[Axis], SectionBounds.Min[Axis]);
+		if (SectionBounds.Min[Axis] == SectionBounds.Max[Axis])
+		{
+			if (Overlap < 0.0)
+			{
+				return 0.0;
+			}
+		}
+		else
+		{
+			if (Overlap <= 0.0)
+			{
+				return 0.0;
+			}
+
+			OverlapScore *= Overlap / (InputBounds.Max[Axis] - InputBounds.Min[Axis]);
+		}
+	}
+
+	return OverlapScore;
+}
+
+double FPCGGetMeshTerrainSectionElement::GetSectionOverlapScore(
+	const FBox& InputBounds, TConstArrayView<TObjectPtr<UMeshPartitionStaticMeshComponent>> MeshComponents)
+{
+	FBox CombinedBounds(ForceInit);
+	for (const UMeshPartitionStaticMeshComponent* Component : MeshComponents)
+	{
+		CombinedBounds += Component->GetMeshBoundsWithoutSkirt();
+	}
+
+	double Score = GetOverlapScore(InputBounds, CombinedBounds);
+	if (Score > 0.0)
+	{
+		return Score;
+	}
+
+	// A section can contain several mesh components. Two flat meshes at Z=0 and Z=-100 have combined bounds with thickness.
+	// A query starting at Z=0 only touches that combined box, so the positive-overlap rule rejects it. However, the mesh at Z=0
+	// is flat and should qualify for contact on that axis. Check the components separately to recover these touching surfaces.
+	// Keep the combined score when it already qualifies, preserving the existing ranking of overlapping sections.
+	for (const UMeshPartitionStaticMeshComponent* Component : MeshComponents)
+	{
+		Score = FMath::Max(Score, GetOverlapScore(InputBounds, Component->GetMeshBoundsWithoutSkirt()));
+	}
+
+	return Score;
+}
+
 bool FPCGGetMeshTerrainSectionElement::ExecuteInternal(FPCGContext* InContext) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGetMeshTerrainSectionElement::ExecuteInternal);
@@ -82,17 +142,17 @@ bool FPCGGetMeshTerrainSectionElement::ExecuteInternal(FPCGContext* InContext) c
 	};
 
 	TArray<AActor*> SectionsToEmit;
-	double MaxOverlap = 0.0;
+	double MaxOverlapScore = 0.0;
 
-	auto ConsiderSection = [bEmitMultipleSections = Settings->bEmitMultipleSections, &SectionsToEmit, &MaxOverlap](AActor* SectionActor, double OverlapVolume)
+	auto ConsiderSection = [bEmitMultipleSections = Settings->bEmitMultipleSections, &SectionsToEmit, &MaxOverlapScore](AActor* SectionActor, double OverlapScore)
 	{
 		if (bEmitMultipleSections)
 		{
 			SectionsToEmit.Add(SectionActor);
 		}
-		else if (OverlapVolume > MaxOverlap)
+		else if (OverlapScore > MaxOverlapScore)
 		{
-			MaxOverlap = OverlapVolume;
+			MaxOverlapScore = OverlapScore;
 			if (SectionsToEmit.IsEmpty())
 			{
 				SectionsToEmit.Add(SectionActor);
@@ -118,26 +178,11 @@ bool FPCGGetMeshTerrainSectionElement::ExecuteInternal(FPCGContext* InContext) c
 		// Runtime path: enumerate ACompiledSection actors directly.
 		ActorSelector.ActorSelectionClass = ACompiledSection::StaticClass();
 
-		// Only mesh components contribute to scattering.
-		auto GetMeshComponentBounds = [](const ACompiledSection* CompiledSection) -> FBox
+		// Only source surfaces contribute to scattering. Render bounds also include skirts that cross cell boundaries.
+		auto BoundsCheck = [&InputBounds](const AActor* Actor) -> bool
 		{
-			FBox Bounds(ForceInit);
-
-			if (CompiledSection)
-			{
-				for (const UMeshPartitionStaticMeshComponent* MeshComponent : CompiledSection->GetMeshComponents())
-				{
-					Bounds += MeshComponent->Bounds.GetBox();
-				}
-			}
-
-			return Bounds;
-		};
-
-		auto BoundsCheck = [&InputBounds, &GetMeshComponentBounds](const AActor* Actor) -> bool
-		{
-			const FBox Bounds = GetMeshComponentBounds(Cast<ACompiledSection>(Actor));
-			return Bounds.IsValid && InputBounds.Overlap(Bounds).GetVolume() > UE_KINDA_SMALL_NUMBER;
+			const ACompiledSection* Section = Cast<ACompiledSection>(Actor);
+			return Section && GetSectionOverlapScore(InputBounds, Section->GetMeshComponents()) > 0.0;
 		};
 
 		TArray<AActor*> CompiledSectionActors = PCGActorSelector::FindActors(ActorSelector, ExecutionSource, BoundsCheck, SelfIgnoreCheck);
@@ -152,9 +197,8 @@ bool FPCGGetMeshTerrainSectionElement::ExecuteInternal(FPCGContext* InContext) c
 					continue;
 				}
 
-				const FBox Bounds = GetMeshComponentBounds(CompiledSection);
-				const double OverlapVolume = Bounds.IsValid ? InputBounds.Overlap(Bounds).GetVolume() : 0.0;
-				ConsiderSection(CompiledSection, OverlapVolume);
+				const double OverlapScore = GetSectionOverlapScore(InputBounds, CompiledSection->GetMeshComponents());
+				ConsiderSection(CompiledSection, OverlapScore);
 			}
 		}
 	}
@@ -240,13 +284,13 @@ bool FPCGGetMeshTerrainSectionElement::ExecuteInternal(FPCGContext* InContext) c
 					return true;
 				}
 
-				const double OverlapVolume = InputBounds.Overlap(PreviewBounds).GetVolume();
-				if (OverlapVolume <= UE_KINDA_SMALL_NUMBER)
+				const double OverlapScore = GetOverlapScore(InputBounds, PreviewBounds);
+				if (OverlapScore <= 0.0)
 				{
 					return true;
 				}
 
-				ConsiderSection(PreviewSection, OverlapVolume);
+				ConsiderSection(PreviewSection, OverlapScore);
 				return true;
 			});
 		}

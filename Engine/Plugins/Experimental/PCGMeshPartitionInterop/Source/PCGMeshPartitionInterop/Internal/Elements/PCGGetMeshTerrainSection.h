@@ -5,11 +5,16 @@
 #include "PCGContext.h"
 #include "PCGElement.h"
 #include "PCGSettings.h"
+#include "Containers/ArrayView.h"
+#include "Math/Box.h"
+#include "UObject/ObjectPtr.h"
 
 #include "PCGGetMeshTerrainSection.generated.h"
 
 namespace UE::MeshPartition
 {
+
+class UMeshPartitionStaticMeshComponent;
 
 /** Emits one UPCGMeshTerrainSectionData per mesh terrain section that overlaps the generation volume. */
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
@@ -35,7 +40,7 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
 	bool bExcludeSelectedBuildVariants = true;
 
-	/** Emit every overlapping section. When false, emit only the single section with the largest overlap volume against the generation bounds. */
+	/** Emit every overlapping section. When false, emit only the section covering the largest fraction of the generation bounds. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
 	bool bEmitMultipleSections = true;
 
@@ -49,6 +54,13 @@ protected:
 class FPCGGetMeshTerrainSectionElement : public IPCGElement
 {
 public:
+	/** Query coverage in [0, 1]. Flat section axes count as covered when contained; other axes require positive overlap. */
+	static PCGMESHPARTITIONINTEROP_API double GetOverlapScore(const FBox& InputBounds, const FBox& SectionBounds);
+
+	/** Combined component coverage, falling back to individual components when only a flat surface touches the query. */
+	static PCGMESHPARTITIONINTEROP_API double GetSectionOverlapScore(
+		const FBox& InputBounds, TConstArrayView<TObjectPtr<UMeshPartitionStaticMeshComponent>> MeshComponents);
+
 	virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override { return true; }
 	virtual bool IsCacheable(const UPCGSettings* InSettings) const override { return false; }
 

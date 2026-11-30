@@ -23,6 +23,7 @@
 #include "MeshPartitionDerivedDataUtils.h"
 #include "MeshPartitionHashUtils.h"
 #include "ProfilingDebugging/CookStats.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Serialization/CustomVersion.h"
 #include "Serialization/LargeMemoryWriter.h"
 #include "Serialization/MemoryReader.h"
@@ -891,6 +892,11 @@ void FStaticMeshTransformer::FinalizeStaticMeshes(MeshPartition::FTransformerCon
 			Descriptor.CollisionProfileName = CollisionProfile.Name;
 			Descriptor.bCanEverAffectNavigation = bCanEverAffectNavigation;
 			Descriptor.UVRegion = TransformerUnit.MeshData->GetUVRegion();
+
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FStaticMeshTransformer::ComputeSourceBounds);
+				Descriptor.LocalMeshBoundsWithoutSkirt = FBox(TransformerUnit.MeshData->GetBounds());
+			}
 
 			if (MeshPartition::APreviewSection* PreviewSection = Cast<MeshPartition::APreviewSection>(Section))
 			{

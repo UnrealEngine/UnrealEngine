@@ -4,6 +4,7 @@
 
 #ifdef WITH_EDITOR
 #include "MeshPartitionDependencyInterface.h"
+#include "UObject/Class.h"
 #endif // WITH_EDITOR
 
 namespace UE::MeshPartition
@@ -18,6 +19,13 @@ void UTransformerPipeline::GatherDependencies(MeshPartition::IDependencyInterfac
 		if (!Transformer.IsValid())
 		{
 			continue;
+		}
+
+		// Include code versions in the build hash used by both compiled-section reuse modes.
+		const UScriptStruct* TransformerStruct = Transformer.GetScriptStruct();
+		if (TransformerStruct->HasMetaData(TEXT("MegaMeshClassVersion")))
+		{
+			InDependencies += TransformerStruct->GetIntMetaData(TEXT("MegaMeshClassVersion"));
 		}
 
 		Transformer.Get().GatherDependencies(InDependencies);

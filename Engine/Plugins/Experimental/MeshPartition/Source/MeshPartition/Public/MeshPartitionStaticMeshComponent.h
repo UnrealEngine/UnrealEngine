@@ -19,9 +19,22 @@ class UMeshPartitionStaticMeshComponent : public UStaticMeshComponent
 public:
 	UE_API UMeshPartitionStaticMeshComponent(const FObjectInitializer& ObjectInitializer);
 
+	/** Bounds of the source surface in world space, excluding generated skirts. */
+	UE_API FBox GetMeshBoundsWithoutSkirt() const;
+	void SetMeshBoundsWithoutSkirt(const FBox& InLocalBounds) { LocalMeshBoundsWithoutSkirt = InLocalBounds; }
+
+#if WITH_EDITOR
+	UE_API virtual FBox GetStreamingBounds() const override;
+#endif
+
 protected:
 	UE_API virtual void OnRegister() override;
 	UE_API virtual void OnUnregister() override;
+
+private:
+	/** Stored in cooked data for runtime section queries. Invalid for components without a source surface, such as the far-field mesh. */
+	UPROPERTY()
+	FBox LocalMeshBoundsWithoutSkirt = FBox(ForceInit);
 };
 } // namespace UE::MeshPartition
 
