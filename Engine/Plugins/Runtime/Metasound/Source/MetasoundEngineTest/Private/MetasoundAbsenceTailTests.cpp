@@ -20,7 +20,8 @@ namespace Metasound::AbsenceTail::Test
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	bool FAbsenceTailGateTest::RunTest(const FString&)
 	{
-		for (const int32 RequiredQuietBlocks : { 1, 2 })
+		// 8 is the 64-frame biquad count, so the counting loops below run more than once.
+		for (const int32 RequiredQuietBlocks : { 1, 2, 8 })
 		{
 			FTailGate Gate(RequiredQuietBlocks);
 
