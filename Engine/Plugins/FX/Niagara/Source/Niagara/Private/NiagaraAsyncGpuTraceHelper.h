@@ -129,9 +129,7 @@ private:
 
 	TArray<TUniquePtr<FNiagaraAsyncGpuTraceProvider>> TraceProviders;
 
-	ENDICollisionQuery_AsyncGpuTraceProvider::Type ResolvedDefaultProviderType = ENDICollisionQuery_AsyncGpuTraceProvider::None;
-
-	FNiagaraAsyncGpuTraceProvider* GetTraceProvider(ENDICollisionQuery_AsyncGpuTraceProvider::Type ProviderType);
+	FNiagaraAsyncGpuTraceProvider* GetTraceProvider(ENDICollisionQuery_AsyncGpuTraceProvider::Type ProviderType, ENDICollisionQuery_AsyncGpuTraceProvider::Type ResolvedDefaultProviderType);
 	void InitProviders(FNiagaraGpuComputeDispatchInterface* Dispatcher);
 
 	FNiagaraAsyncGpuTraceProvider::FCollisionGroupHashMap* GetCollisionGroupHashMap();

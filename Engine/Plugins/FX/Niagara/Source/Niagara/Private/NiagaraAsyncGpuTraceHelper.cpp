@@ -105,18 +105,6 @@ void FNiagaraAsyncGpuTraceHelper::BeginFrame(FRHICommandList& RHICmdList, FNiaga
 
 	// Clear the dummy buffer allocations.
 	DummyDispatch.Reset();
-
-	// figure out the provider type that should be used for the 'default' case based on the provided scene
-	ResolvedDefaultProviderType = ENDICollisionQuery_AsyncGpuTraceProvider::None;
-
-	for (const auto& TraceProvider : TraceProviders)
-	{
-		if (TraceProvider->IsAvailable())
-		{
-			ResolvedDefaultProviderType = TraceProvider->GetType();
-			break;
-		}
-	}
 }
 
 void FNiagaraAsyncGpuTraceHelper::PostRenderOpaque(FRHICommandList& RHICmdList, FNiagaraGpuComputeDispatchInterface* Dispatcher, TConstStridedView<FSceneView> Views, TUniformBufferRef<FSceneUniformParameters> SceneUniformBufferRHI)
@@ -140,7 +128,7 @@ void FNiagaraAsyncGpuTraceHelper::PostRenderOpaque(FRHICommandList& RHICmdList, 
 	}
 }
 
-FNiagaraAsyncGpuTraceProvider* FNiagaraAsyncGpuTraceHelper::GetTraceProvider(ENDICollisionQuery_AsyncGpuTraceProvider::Type ProviderType)
+FNiagaraAsyncGpuTraceProvider* FNiagaraAsyncGpuTraceHelper::GetTraceProvider(ENDICollisionQuery_AsyncGpuTraceProvider::Type ProviderType, ENDICollisionQuery_AsyncGpuTraceProvider::Type ResolvedDefaultProviderType)
 {
 	auto* FoundProvider = TraceProviders.FindByPredicate([&](const TUniquePtr<FNiagaraAsyncGpuTraceProvider>& TraceProvider)
 	{
@@ -162,6 +150,27 @@ void FNiagaraAsyncGpuTraceHelper::EndFrame(FRHICommandList& RHICmdList, FNiagara
 	if (!Dispatches.Num())
 	{
 		return;
+	}
+
+	// Resolved here rather than in BeginFrame: BeginFrame runs before the scene renderer builds its ray tracing scene, 
+	// so the HWRT provider wouldn't see whether the ray tracing scene was built this frame.
+	ENDICollisionQuery_AsyncGpuTraceProvider::Type ResolvedDefaultProviderType = ENDICollisionQuery_AsyncGpuTraceProvider::None;
+
+	for (const TUniquePtr<FNiagaraAsyncGpuTraceProvider>& TraceProvider : TraceProviders)
+	{
+#if RHI_RAYTRACING
+		// IsAvailable() is scene-wide, but the TLAS comes from this dispatch's views and HWRT clears its results without one.
+		if (TraceProvider->GetType() == ENDICollisionQuery_AsyncGpuTraceProvider::HWRT && !HardwareRayTracingResources.TLAS)
+		{
+			continue;
+		}
+#endif
+
+		if (TraceProvider->IsAvailable())
+		{
+			ResolvedDefaultProviderType = TraceProvider->GetType();
+			break;
+		}
 	}
 
 	TraceRequests.Transition(RHICmdList, ERHIAccess::UAVCompute, ERHIAccess::SRVCompute);//Ray trace dispatches will read the ray requests.
@@ -186,7 +195,7 @@ void FNiagaraAsyncGpuTraceHelper::EndFrame(FRHICommandList& RHICmdList, FNiagara
 
 			FNiagaraAsyncGpuTraceProvider::FCollisionGroupHashMap* CollisionHashMap = GetCollisionGroupHashMap();
 
-			if (FNiagaraAsyncGpuTraceProvider* TraceProvider = GetTraceProvider(DispatchInfo.ProviderType))
+			if (FNiagaraAsyncGpuTraceProvider* TraceProvider = GetTraceProvider(DispatchInfo.ProviderType, ResolvedDefaultProviderType))
 			{
 				TraceProvider->IssueTraces(RHICmdList, Request, SceneUniformBufferRHI, CollisionHashMap);
 			}
