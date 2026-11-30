@@ -149,9 +149,13 @@ namespace UE::Slate::Test::CoreHelpers
 		FString Filename;
 
 		FScopedTestSVGFile()
+			: FScopedTestSVGFile(TEXT("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\"><rect x=\"0\" y=\"0\" width=\"16\" height=\"16\" fill=\"#ffffff\"/></svg>"))
+		{
+		}
+
+		explicit FScopedTestSVGFile(const FString& Content)
 		{
 			Filename = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Automation") / FString::Printf(TEXT("SlateCoreTest_%s.svg"), *FGuid::NewGuid().ToString()));
-			const FString Content = TEXT("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\"><rect x=\"0\" y=\"0\" width=\"16\" height=\"16\" fill=\"#ffffff\"/></svg>");
 			FFileHelper::SaveStringToFile(Content, *Filename);
 		}
 

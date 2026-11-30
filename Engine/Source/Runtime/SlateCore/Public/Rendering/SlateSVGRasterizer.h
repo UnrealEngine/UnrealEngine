@@ -9,5 +9,9 @@ struct FSlateBrush;
 class FSlateSVGRasterizer
 {
 public:
-	static TArray<uint8> RasterizeSVGFromFile(const FString& Filename, FIntPoint PixelSize);
-}; 
+	/** BGRA pixels of the SVG stretched to PixelSize; empty on failure. */
+	SLATECORE_API static TArray<uint8> RasterizeSVGFromFile(const FString& Filename, FIntPoint PixelSize);
+
+	/** As above, keeping the aspect ratio with the longest side at MaxPixelSize (under a pixel of padding). */
+	SLATECORE_API static TArray<uint8> RasterizeSVGFromFile(const FString& Filename, int32 MaxPixelSize, FIntPoint& OutPixelSize);
+};

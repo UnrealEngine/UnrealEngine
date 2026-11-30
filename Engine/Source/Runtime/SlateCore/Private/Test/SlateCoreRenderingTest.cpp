@@ -44,6 +44,54 @@ bool FSlateCoreSVGRasterizerInvalidSizeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlateCoreSVGRasterizerKeepAspectRatioTest, "Slate.Core.Rendering.SVGRasterizer.KeepAspectRatio", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+bool FSlateCoreSVGRasterizerKeepAspectRatioTest::RunTest(const FString& Parameters)
+{
+#if !UE_SERVER
+	using namespace UE::Slate::Test::CoreHelpers;
+
+	FScopedTestSVGFile SVGFile(TEXT("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"16\" viewBox=\"0 0 32 16\"><rect x=\"0\" y=\"0\" width=\"32\" height=\"16\" fill=\"#ffffff\"/></svg>"));
+	if (!SVGFile.Exists())
+	{
+		AddError(FString::Printf(TEXT("Unable to write the test SVG '%s'."), *SVGFile.Filename));
+		return false;
+	}
+
+	FIntPoint PixelSize;
+	const TArray<uint8> Pixels = FSlateSVGRasterizer::RasterizeSVGFromFile(SVGFile.Filename, 64, PixelSize);
+	TestTrue(TEXT("A 32x16 SVG with a longest side of 64 is rasterized at 64x32"), PixelSize == FIntPoint(64, 32));
+	TestEqual(TEXT("A 64x32 rasterization produces 64*32*4 bytes"), Pixels.Num(), 64 * 32 * 4);
+	if (Pixels.Num() == 64 * 32 * 4)
+	{
+		TestEqual(TEXT("The bottom right pixel is opaque"), Pixels.Last(), static_cast<uint8>(255));
+	}
+
+	TestEqual(TEXT("A zero size produces an empty result"), FSlateSVGRasterizer::RasterizeSVGFromFile(SVGFile.Filename, 0, PixelSize).Num(), 0);
+	TestTrue(TEXT("A failed rasterization reports a zero size"), PixelSize == FIntPoint::ZeroValue);
+
+	// Scaled height 2.4: rounding down would clip the bottom strip.
+	{
+		FScopedTestSVGFile EdgeSVGFile(TEXT("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"5\" height=\"3\" viewBox=\"0 0 5 3\"><rect x=\"0\" y=\"2.75\" width=\"5\" height=\"0.25\" fill=\"#ffffff\"/></svg>"));
+		const TArray<uint8> EdgePixels = FSlateSVGRasterizer::RasterizeSVGFromFile(EdgeSVGFile.Filename, 4, PixelSize);
+		TestTrue(TEXT("A 5x3 SVG with a longest side of 4 is rasterized at 4x3"), PixelSize == FIntPoint(4, 3));
+		if (TestEqual(TEXT("A 4x3 rasterization produces 4*3*4 bytes"), EdgePixels.Num(), 4 * 3 * 4))
+		{
+			bool bLastRowCovered = false;
+			for (int32 X = 0; X < 4; ++X)
+			{
+				bLastRowCovered |= EdgePixels[(2 * 4 + X) * 4 + 3] > 0;
+			}
+			TestTrue(TEXT("Content at the bottom edge is not clipped by the rounded height"), bLastRowCovered);
+		}
+	}
+
+	AddExpectedMessagePlain(TEXT("is too large"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	TestEqual(TEXT("The largest size is rejected instead of overflowing"), FSlateSVGRasterizer::RasterizeSVGFromFile(SVGFile.Filename, MAX_int32, PixelSize).Num(), 0);
+	TestTrue(TEXT("A rejected size reports a zero size"), PixelSize == FIntPoint::ZeroValue);
+#endif
+	return true;
+}
+
 // DeleteResources emptied ResourceMap but kept PendingRequests, so UpdateCache hit ResourceMap.FindChecked.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlateCoreVectorGraphicsCacheDeleteResourcesTest, "Slate.Core.Rendering.VectorGraphicsCache.DeleteResourcesWithPendingRequests", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 bool FSlateCoreVectorGraphicsCacheDeleteResourcesTest::RunTest(const FString& Parameters)
