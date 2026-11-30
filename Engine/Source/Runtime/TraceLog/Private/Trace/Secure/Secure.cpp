@@ -4,6 +4,7 @@
 #if UE_TRACE_MINIMAL_ENABLED && TRACE_PRIVATE_ALLOW_SECURE_TRACING 
 
 #include "Trace/Detail/Atomic.h"
+#include "Trace/Lock.h"
 #include "Trace/Message.h"
 #include "Trace/Secure/CertUtils.h"
 #include "Trace/Trace.h"
@@ -76,6 +77,7 @@ class FSSLContext
 		~FSSLContext() {}
 		bool Initialize(const FSecureTraceSettings& Options);
 		void Teardown();
+		bool RenewSelfSignedCertIfExpiring();
 		bool IsNonBlocking() const { return bNonBlocking; }
 
 		bool bNonBlocking = false;
@@ -83,6 +85,7 @@ class FSSLContext
 		SSL_CTX* Context = nullptr;
 		uint8* CertificateDER = nullptr;
 		int32 CertificateDERSize = 0;
+		volatile uint8 CertificateLock = 0;
 		ESecureTraceMode Mode;
 		FSecureAuthValidator AuthValidator = nullptr;
 		void* AuthValidatorUserData = nullptr;
@@ -318,6 +321,67 @@ bool FSSLContext::InitCertificates(const FSecureTraceSettings& Options)
 		return false;
 	}
 
+	return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+bool FSSLContext::RenewSelfSignedCertIfExpiring()
+{
+	if (Mode != ESecureTraceMode::SelfSigned || !CertificateX509)
+	{
+		return true;
+	}
+
+	constexpr int32 RenewalMarginSeconds = 600;
+	int32 Days = 0;
+	int32 Seconds = 0;
+	if (ASN1_TIME_diff(&Days, &Seconds, nullptr, X509_get0_notAfter(CertificateX509)) && (Days > 0 || Seconds > RenewalMarginSeconds))
+	{
+		return true;
+	}
+
+	X509* NewCertificateX509 = nullptr;
+	EVP_PKEY* NewPrivateKey = nullptr;
+	FCertificateOptions CertCreationOptions;
+	if (!CreateSelfSignedCert(CertCreationOptions, &NewCertificateX509, &NewPrivateKey))
+	{
+		return false;
+	}
+
+	uint8* NewCertificateDER = nullptr;
+	int32 NewCertificateDERSize = 0;
+	if (!X509ToDER(NewCertificateX509, &NewCertificateDER, NewCertificateDERSize))
+	{
+		UE_TRACE_OPENSSL_ERROR("Failed to decode renewed certificate");
+		X509_free(NewCertificateX509);
+		EVP_PKEY_free(NewPrivateKey);
+		return false;
+	}
+
+	FLock ScopedLock(&CertificateLock);
+	if (!SSL_CTX_use_certificate(Context, NewCertificateX509) ||
+		!SSL_CTX_use_PrivateKey(Context, NewPrivateKey) ||
+		!SSL_CTX_check_private_key(Context))
+	{
+		UE_TRACE_OPENSSL_ERROR("Failed to load renewed SSL certificate");
+		if (!SSL_CTX_use_certificate(Context, CertificateX509) ||
+			!SSL_CTX_use_PrivateKey(Context, PrivateKey))
+		{
+			UE_TRACE_OPENSSL_ERROR("Failed to restore the previous SSL certificate");
+		}
+		Writer_MemoryFree(NewCertificateDER, NewCertificateDERSize);
+		X509_free(NewCertificateX509);
+		EVP_PKEY_free(NewPrivateKey);
+		return false;
+	}
+
+	X509_free(CertificateX509);
+	EVP_PKEY_free(PrivateKey);
+
+	CertificateX509 = NewCertificateX509;
+	PrivateKey = NewPrivateKey;
+	CertificateDER = NewCertificateDER;
+	CertificateDERSize = NewCertificateDERSize;
 	return true;
 }
 
@@ -805,7 +869,6 @@ bool FSSLConnection::Update()
 				Close();
 				return false;
 			}
-			break;
 	}
 
 	return true;
@@ -965,6 +1028,7 @@ bool FSecure::IsInitialized()
 
 bool FSecure::GetSelfSignedCert(uint8 **OutPtr, uint32 *OutSize)
 {
+	FLock ScopedLock(&SSLContext.CertificateLock);
 	if (SSLContext.CertificateDER)
 	{
 		*OutPtr = SSLContext.CertificateDER;
@@ -1031,8 +1095,24 @@ FSSLConnection* FSecure::CreateConnection(const FSecureTraceOptions& Options)
 	}
 
 	// For now we only support one secure connection
-	SSLConnection = (FSSLConnection*) Writer_MemoryAllocate(sizeof(FSSLConnection), alignof(FSSLConnection));
-	SSLConnection = new(SSLConnection) FSSLConnection(SSLContext, Options); 
+	FSSLConnection* NewConnection = (FSSLConnection*) Writer_MemoryAllocate(sizeof(FSSLConnection), alignof(FSSLConnection));
+	NewConnection = new(NewConnection) FSSLConnection(SSLContext, Options);
+	while (!AtomicCompareExchangeRelease(&SSLConnection, NewConnection, (FSSLConnection*)nullptr))
+	{
+		if (AtomicLoadRelaxed(&SSLConnection))
+		{
+			NewConnection->~FSSLConnection();
+			Writer_MemoryFree(NewConnection, sizeof(FSSLConnection));
+			UE_TRACE_MESSAGE(ConnectError, "A secure connection already exists");
+			return nullptr;
+		}
+	}
+
+	if (!SSLContext.RenewSelfSignedCertIfExpiring())
+	{
+		UE_TRACE_MESSAGE(SecureSocketError, "Failed to renew the self-signed certificate");
+	}
+
 	if (!SSLConnection->Listen(SSLContext.Port))
 	{
 		RemoveConnection(SSLConnection);
