@@ -40,6 +40,11 @@ namespace UE::WidgetFinder::Private::Matcher
 	bool Meta(const FRecord&, const FQueryNode&, const FGraph&);
 	// As Meta, for a key an SLayeredImage stores once per layer: the optional second param picks one.
 	bool IndexedMeta(const FRecord&, const FQueryNode&, const FGraph&);
+	/**
+	 * As IndexedMeta, for a per-layer list of Key=Value elements:
+	 * the value first, since it is what a query knows, then optionally the key and the layer.
+	 */
+	bool KeyedIndexedMeta(const FRecord&, const FQueryNode&, const FGraph&);
 	// ORs the node's value across every member term's field.
 	bool Aggregate(const FRecord&, const FQueryNode&, const FGraph&);
 

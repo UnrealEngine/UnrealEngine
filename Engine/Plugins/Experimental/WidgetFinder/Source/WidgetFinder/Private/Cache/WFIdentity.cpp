@@ -9,14 +9,17 @@ namespace UE::WidgetFinder::Private::Identity
 	/**
 	 * Escapes what the grammar treats as structural inside a one-argument `key(value)` term, so the segment
 	 * reads back as the literal it came from, eg: the `*` of a templated type such as SListView<UObject*>. Backslash first, or it escapes the escapes added after it.
-	 * Comma and `]` are not structural here: a single argument reads through commas, and `]` closes `[...]`.
+	 * Brackets too: a value wholly wrapped in them would read back as a case-sensitive match of its inside.
+	 * A comma is not structural here, a single argument reading through commas.
 	 */
 	static FString EscapeArg(const FString& Value)
 	{
 		return Value
 			.Replace(TEXT("\\"), TEXT("\\\\"))
 			.Replace(TEXT("*"), TEXT("\\*"))
-			.Replace(TEXT(")"), TEXT("\\)"));
+			.Replace(TEXT(")"), TEXT("\\)"))
+			.Replace(TEXT("["), TEXT("\\["))
+			.Replace(TEXT("]"), TEXT("\\]"));
 	}
 
 	FString ComposeSegment(const FString& TypeName, const FString& AnchorKey, const FString& AnchorValue, int32 NthTypeOrNone)

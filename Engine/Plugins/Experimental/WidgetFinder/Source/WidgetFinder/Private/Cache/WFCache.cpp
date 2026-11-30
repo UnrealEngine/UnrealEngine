@@ -176,6 +176,7 @@ namespace UE::WidgetFinder::Private
 
 		PendingDirty.Reset();
 		PendingChildOrder.Reset();
+		FTraitRegistry::Get().ResetWatchers();
 		KnownIds.Reset();
 		LiveById.Reset();
 		FlushesSinceReconcile = 0;
@@ -211,6 +212,9 @@ namespace UE::WidgetFinder::Private
 			bDrainingBacklog = true;
 			return false;
 		}
+
+		// First, so a widget a watcher reports is extracted again by this very flush.
+		FTraitRegistry::Get().FindChangedWidgets([this](const SWidget& Widget) { EnqueueDirty(&Widget); });
 
 		bool bBudgetExhausted = false;
 		DB.BeginTransaction();
@@ -276,6 +280,7 @@ namespace UE::WidgetFinder::Private
 		LiveById.Reset();
 		PendingDirty.Reset();
 		PendingChildOrder.Reset();
+		FTraitRegistry::Get().ResetWatchers();
 		FlushesSinceReconcile = 0;
 		bStructuralSinceReconcile = false;
 		DB.ClearAll();
@@ -479,6 +484,7 @@ namespace UE::WidgetFinder::Private
 				EnqueueChildren(Widget);
 			}
 			KnownIds.Add(&Widget, FKnownWidget{ FWidgetId(), ESilentState::None, WorkQueue[Index] });
+			FTraitRegistry::Get().ForgetWidget(Widget);
 
 			return bHadRow && DeferRemainingIfOverBudget(Index);
 		};
@@ -1172,6 +1178,7 @@ namespace UE::WidgetFinder::Private
 		// here never reaches the store at all. Hence FindKnown, never a bare Contains.
 		// A known widget whose enabled or hovered state flipped is re-enqueued too, neither sending an invalidation.
 		// Detached is left to the sweep: it needs the root walk, and a painting widget is attached anyway.
+		// What a watcher follows (IWidgetWatcher) is left to the flush.
 		const FKnownWidget* Known = FindKnown(&Args.Widget);
 		if (Known == nullptr
 			|| (Known->Id.IsValid() && (Known->SilentState & ~ESilentState::Detached) != ReadWidgetSilentState(Args.Widget)))

@@ -16,6 +16,8 @@ struct FSlateBrush;
 
 namespace UE::WidgetFinder::Private
 {
+	class IWidgetWatcher;
+
 	/**
 	 * Registry of the traits pulling data off Slate widgets into the store's meta table. Two flavours:
 	 * per-type extractors matched by exact SWidget::GetType(), and base extractors that also run for every
@@ -72,8 +74,26 @@ namespace UE::WidgetFinder::Private
 		/** Drop an extractor by handle, so its owning module can unload. No-op for an unknown handle. */
 		void Unregister(FTraitExtractorHandle Handle);
 
-		/** Run every matching extractor for the widget, base traits first, appending to OutMeta. */
+		/**
+		 * Run every matching extractor for the widget, base traits first, appending to OutMeta.
+		 * The watchers are told before and after, so each keeps what its extractors report for this widget.
+		 */
 		void Apply(const SWidget& Widget, FTraitOutput& OutMeta) const;
+
+		/**
+		 * Add a watcher, for a state the extractors read that changes without invalidating the widget (see IWidgetWatcher).
+		 * The registry keeps the pointer only, so the watcher must outlive it.
+		 */
+		void RegisterWatcher(IWidgetWatcher& Watcher);
+
+		/** Calls OnChanged for each widget a watcher reports as changed since its extraction. Run by the cache at the start of a flush. */
+		void FindChangedWidgets(TFunctionRef<void(const SWidget&)> OnChanged) const;
+
+		/** Tells the watchers a widget has no row any more. */
+		void ForgetWidget(const SWidget& Widget) const;
+
+		/** Tells the watchers the store was emptied. */
+		void ResetWatchers() const;
 
 		/**
 		 * Resolve which registered style set and key a brush came from, through a lazily-built reverse index
@@ -131,5 +151,8 @@ namespace UE::WidgetFinder::Private
 
 		mutable TMap<const FSlateBrush*, FBrushStyleInfo> BrushStyleIndex;
 		mutable bool bStyleIndexBuilt = false;
+
+		/** Not owned. Few, so every call walks them all. */
+		TArray<IWidgetWatcher*> Watchers;
 	};
 }

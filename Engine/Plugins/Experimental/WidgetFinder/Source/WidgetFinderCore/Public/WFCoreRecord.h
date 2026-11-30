@@ -3,9 +3,11 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "Misc/CoreMiscDefines.h"
+#include "Misc/StringBuilder.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/Tuple.h"
 #include "UObject/NameTypes.h"
@@ -50,6 +52,57 @@ namespace UE::WidgetFinder
 		inline const FName UMGAssetPath(TEXT("umgassetpath"));
 
 		/**
+		 * What a material brush draws with, numbered by layer like the brush keys.
+		 * The asset is the first one behind a dynamic instance, whose own name says nothing.
+		 * The textures are stored as Parameter=Texture elements, since an icon is usually one texture parameter of a shared material.
+		 */
+		inline const FName BrushMatAssetName(TEXT("brushmatassetname"));
+		inline const FName BrushMatAssetPath(TEXT("brushmatassetpath"));
+		inline const FName BrushMatTexName(TEXT("brushmattexname"));
+		inline const FName BrushMatTexPath(TEXT("brushmattexpath"));
+
+		/** Splits a Parameter=Texture element into its two halves, at the first one that is not escaped. */
+		inline constexpr TCHAR KeyValueSeparator = TEXT('=');
+
+		/**
+		 * Written before a KeyValueSeparator, a '|' and itself inside either half of a Key=Value element.
+		 * A material parameter's name is free text, so without it a name holding one of them would split in the wrong place.
+		 */
+		inline constexpr TCHAR KeyValueEscape = TEXT('\\');
+
+		/** Does a half of a Key=Value element need this character escaped? '|' is what MultiValueSeparator splits elements at. */
+		inline bool IsKeyValueSpecial(TCHAR Char)
+		{
+			return Char == KeyValueSeparator || Char == KeyValueEscape || Char == TEXT('|');
+		}
+
+		/** Appends one half of a Key=Value element, escaped. */
+		inline void AppendKeyValueHalf(FStringBuilderBase& Out, FStringView Half)
+		{
+			for (const TCHAR Char : Half)
+			{
+				if (IsKeyValueSpecial(Char))
+				{
+					Out.AppendChar(KeyValueEscape);
+				}
+				Out.AppendChar(Char);
+			}
+		}
+
+		/** Appends one half of a Key=Value element as it was before AppendKeyValueHalf escaped it. */
+		inline void AppendKeyValueHalfUnescaped(FStringBuilderBase& Out, FStringView Half)
+		{
+			for (int32 Index = 0; Index < Half.Len(); ++Index)
+			{
+				if (Half[Index] == KeyValueEscape && Index + 1 < Half.Len())
+				{
+					++Index;
+				}
+				Out.AppendChar(Half[Index]);
+			}
+		}
+
+		/**
 		 * Which FName number a brush field's key carries at this layer, so a layered image's overlays reuse the
 		 * keys above (brushname, brushname_1, ...). Layer 0 is the widget's own image, so its number is none
 		 * rather than zero, and the number is FName's internal form: convert here, or shift every layer.
@@ -57,6 +110,15 @@ namespace UE::WidgetFinder
 		inline int32 LayerKeyNumber(int32 Layer)
 		{
 			return Layer > 0 ? NAME_EXTERNAL_TO_INTERNAL(Layer) : NAME_NO_NUMBER_INTERNAL;
+		}
+
+		/**
+		 * A brush field's own key at this layer.
+		 * Numbering an interned name costs no lookup, where spelling the layer into the key would intern one per layer per field.
+		 */
+		inline FName LayerKey(FName Key, int32 Layer)
+		{
+			return FName(Key, LayerKeyNumber(Layer));
 		}
 
 		/**

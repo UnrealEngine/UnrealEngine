@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Query/WFQueryMatchers.h"
+#include "Containers/StringView.h"
+#include "Containers/UnrealString.h"
+#include "Misc/StringBuilder.h"
 #include "Query/WFGraph.h"
 #include "Query/WFQuery.h"
 #include "Query/WFQueryTermRegistry.h"
@@ -104,18 +107,18 @@ namespace UE::WidgetFinder::Private::Matcher
 		}
 
 		/**
-		 * One element at a time, so isa(SImage) matches a single class in the chain, not the joined blob.
-		 * Elements are views into Joined, so nothing allocates. Multi-value fields are always string kind,
-		 * hence matching strings directly rather than routing through MetaValueMatches.
+		 * Runs Predicate on one element of Joined at a time, so isa(SImage) matches a single class in the chain, not the joined blob.
+		 * Elements are views into Joined, so nothing allocates.
 		 */
-		static bool AnyElementMatches(const FQueryValue& Value, FStringView Joined, FStringView Separator)
+		template <typename PredicateType>
+		static bool AnyElementMatches(FStringView Joined, FStringView Separator, PredicateType&& Predicate)
 		{
 			int32 Start = 0;
 			for (;;)
 			{
 				const int32 Delim = Joined.Find(Separator, Start);
 				const FStringView Element = Joined.Mid(Start, (Delim == INDEX_NONE ? Joined.Len() : Delim) - Start);
-				if (MatchStringField(Value, Element))
+				if (Predicate(Element))
 				{
 					return true;
 				}
@@ -128,6 +131,89 @@ namespace UE::WidgetFinder::Private::Matcher
 		}
 	}
 
+	namespace Values
+	{
+		/**
+		 * Runs Predicate on each stored value of the node's own key: on the layer its LayerParam argument names,
+		 * or on the base image and every overlay when that argument is omitted or `*`.
+		 * The key is the term's name numbered by layer, so field and layer both compare as integers and nothing touches the name table.
+		 */
+		template <typename PredicateType>
+		static bool AnyLayerValueMatches(const FRecord& Record, const FQueryNode& Node, int32 LayerParam, PredicateType&& Predicate)
+		{
+			const FQueryIntValue* Index = Node.Params.IsValidIndex(LayerParam) ? Node.Params[LayerParam].Value.TryGet<FQueryIntValue>() : nullptr;
+			const bool bAnyLayer = Index == nullptr || Index->bMatchAny;
+			const int32 WantedNumber = bAnyLayer ? 0 : Meta::LayerKeyNumber(Index->Value);
+
+			const FNameEntryId BaseId = Node.Term->Name.GetComparisonIndex();
+			for (const TPair<FName, FString>& Pair : Record.Meta)
+			{
+				if (Pair.Key.GetComparisonIndex() != BaseId)
+				{
+					continue;
+				}
+				if (!bAnyLayer && Pair.Key.GetNumber() != WantedNumber)
+				{
+					continue;
+				}
+				if (Predicate(Pair.Value))
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		/** Where the element splits into key and value: its first separator that is not escaped, or INDEX_NONE. */
+		static int32 FindKeyValueSplit(FStringView Element)
+		{
+			for (int32 Index = 0; Index < Element.Len(); ++Index)
+			{
+				if (Element[Index] == Meta::KeyValueEscape)
+				{
+					++Index;
+				}
+				else if (Element[Index] == Meta::KeyValueSeparator)
+				{
+					return Index;
+				}
+			}
+			return INDEX_NONE;
+		}
+
+		/** A half of an element as it was before escaping: a view of Half itself, or of Scratch when something in it was escaped. */
+		static FStringView UnescapedHalf(FStringView Half, FStringBuilderBase& Scratch)
+		{
+			int32 EscapeIndex = INDEX_NONE;
+			if (!Half.FindChar(Meta::KeyValueEscape, EscapeIndex))
+			{
+				return Half;
+			}
+			Scratch.Reset();
+			Meta::AppendKeyValueHalfUnescaped(Scratch, Half);
+			return Scratch.ToView();
+		}
+
+		/**
+		 * One Key=Value element at a time, the key and the value matched against the same element so a pair never matches across two.
+		 * A null Key takes any. Views into Joined, or into a stack buffer for a half holding an escaped character, so nothing allocates.
+		 */
+		static bool AnyKeyedElementMatches(const FQueryValue& Value, const FQueryValue* Key, FStringView Joined)
+		{
+			// An escaped '|' has a backslash before it, never the separator's space, so the separator cannot match inside a half.
+			TStringBuilder<128> KeyScratch;
+			TStringBuilder<256> ValueScratch;
+			return AnyElementMatches(Joined, FStringView(Meta::MultiValueSeparator),
+				[&Value, Key, &KeyScratch, &ValueScratch](FStringView Element)
+				{
+					const int32 Split = FindKeyValueSplit(Element);
+					const FStringView ElementKey = Split == INDEX_NONE ? FStringView() : UnescapedHalf(Element.Left(Split), KeyScratch);
+					const FStringView ElementValue = UnescapedHalf(Split == INDEX_NONE ? Element : Element.RightChop(Split + 1), ValueScratch);
+					return (Key == nullptr || MatchStringField(*Key, ElementKey)) && MatchStringField(Value, ElementValue);
+				});
+		}
+	}
+
 	bool IndexedMeta(const FRecord& Record, const FQueryNode& Node, const FGraph&)
 	{
 		if (!Node.Term || Node.Params.IsEmpty())
@@ -135,31 +221,22 @@ namespace UE::WidgetFinder::Private::Matcher
 			return false;
 		}
 		const FQueryValue& Value = Node.Params[0];
+		return Values::AnyLayerValueMatches(Record, Node, /*LayerParam*/ 1,
+			[&Value](const FString& Stored) { return Values::MetaValueMatches(Value, Stored); });
+	}
 
-		// Optional, and any layer by default: an omitted or `*` index takes the base image and every overlay.
-		const FQueryIntValue* Index = Node.Params.Num() >= 2 ? Node.Params[1].Value.TryGet<FQueryIntValue>() : nullptr;
-		const bool bAnyLayer = Index == nullptr || Index->bMatchAny;
-		const int32 WantedNumber = bAnyLayer ? 0 : Meta::LayerKeyNumber(Index->Value);
-
-		// The key is this term's own name numbered by layer, so field and layer both compare as integers and
-		// nothing touches the name table.
-		const FNameEntryId BaseId = Node.Term->Name.GetComparisonIndex();
-		for (const TPair<FName, FString>& Pair : Record.Meta)
+	bool KeyedIndexedMeta(const FRecord& Record, const FQueryNode& Node, const FGraph&)
+	{
+		if (!Node.Term || Node.Params.IsEmpty())
 		{
-			if (Pair.Key.GetComparisonIndex() != BaseId)
-			{
-				continue;
-			}
-			if (!bAnyLayer && Pair.Key.GetNumber() != WantedNumber)
-			{
-				continue;
-			}
-			if (Values::MetaValueMatches(Value, Pair.Value))
-			{
-				return true;
-			}
+			return false;
 		}
-		return false;
+		const FQueryValue& Value = Node.Params[0];
+
+		// Optional, and any key by default, as `any` relies on when it hands this term its one value.
+		const FQueryValue* Key = Node.Params.Num() >= 2 && !Node.Params[1].IsMatchAny() ? &Node.Params[1] : nullptr;
+		return Values::AnyLayerValueMatches(Record, Node, /*LayerParam*/ 2,
+			[&Value, Key](const FString& Stored) { return Values::AnyKeyedElementMatches(Value, Key, Stored); });
 	}
 
 	bool Meta(const FRecord& Record, const FQueryNode& Node, const FGraph&)
@@ -169,6 +246,7 @@ namespace UE::WidgetFinder::Private::Matcher
 			return false;
 		}
 		// Array-like fields join their elements with this separator and match per element.
+		// They are always string kind, hence matching strings directly rather than through MetaValueMatches.
 		const FString& Separator = Node.Term->MultiValueSeparator;
 		for (const TPair<FName, FString>& Pair : Record.Meta)
 		{
@@ -178,7 +256,8 @@ namespace UE::WidgetFinder::Private::Matcher
 			}
 			const bool bMatches = Separator.IsEmpty()
 				? Values::MetaValueMatches(Node.Params[0], Pair.Value)
-				: Values::AnyElementMatches(Node.Params[0], Pair.Value, Separator);
+				: Values::AnyElementMatches(Pair.Value, Separator,
+					[&Node](FStringView Element) { return MatchStringField(Node.Params[0], Element); });
 			if (bMatches)
 			{
 				return true;

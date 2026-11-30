@@ -382,8 +382,10 @@ namespace UE::WidgetFinder::Private
 			"prefix. An EMPTY argument is not '*': '*' matches any value, empty matches an empty one, so "
 			"text() finds widgets whose text is blank while text(*) finds every widget that has a text key "
 			"at all, and not(text(*)) those with none. Only an unconstrained text value can be "
-			"empty, so visible() and depth() are errors. (...) is case-insensitive, [...] case-sensitive; "
-			"escape a literal special character with a backslash. A request's Fields names what each match "
+			"empty, so visible() and depth() are errors. Text is case-insensitive unless the argument is "
+			"wrapped in [..]: name([Save]), or brushmattexname(*gear*, [Icon]) for one argument of several. "
+			"Escape a literal special character with a backslash, "
+			"brackets included: text(\\[Draft\\]). A request's Fields names what each match "
 			"returns, from the 'fields' listed here with their types.");
 
 		auto AddCategory = [this](EWidgetFinderQueryTermCategory Category, FText Description)
@@ -566,7 +568,7 @@ namespace UE::WidgetFinder::Private
 			Term.Match = Match;
 			Term.Aggregates = MoveTemp(Aggregates);
 			Term.Params.Add(LiteralParam(TEXT("value"), EWidgetFinderQueryParamType::String,
-				LOCTEXT("ParamStringValue", "Text to match (exact by default; * globs and matches any; [] case-sensitive; empty matches an empty value).")));
+				LOCTEXT("ParamStringValue", "Text to match (exact by default; * globs and matches any; wrapped in [..] case-sensitive; empty matches an empty value).")));
 			return Term;
 		};
 
@@ -781,6 +783,28 @@ namespace UE::WidgetFinder::Private
 			return Term;
 		};
 
+		// A material brush's textures, stored per layer as Parameter=Texture elements.
+		// The texture comes first, being what a query knows and what `any` hands a member, then which parameter and which layer.
+		auto BrushTextureMeta = [](FName Name, FText Desc)
+		{
+			FQueryCallableTerm Term = MakeMetaTerm(Name, MoveTemp(Desc), EWidgetFinderQueryParamType::String,
+				Meta::MultiValueSeparator, NAME_None,
+				TEXT("texture"), LOCTEXT("ParamBrushTexture", "Text to match against a texture; * for any."));
+			Term.Match = Matcher::KeyedIndexedMeta;
+
+			FQueryParam Parameter = LiteralParam(TEXT("parameter"), EWidgetFinderQueryParamType::String,
+				LOCTEXT("ParamBrushTexParameter", "Material parameter holding the texture, e.g. Icon. Omitted or * matches any. Do not wrap it in [..]: a cooked build can return the name in another case."));
+			Parameter.bOptional = true;
+			Term.Params.Add(MoveTemp(Parameter));
+
+			FQueryParam Layer = LiteralParam(TEXT("layer"), EWidgetFinderQueryParamType::Int,
+				LOCTEXT("ParamBrushTexLayer", "Which layer: 0 is the widget's own image, 1+ an overlay. Omitted or * matches any."),
+				QueryRule::GreaterThanOrEqualToZero);
+			Layer.bOptional = true;
+			Term.Params.Add(MoveTemp(Layer));
+			return Term;
+		};
+
 		// Short aliases for the two text halves, typed often enough in queries to be worth it.
 		FQueryCallableTerm DisplayTextTerm = StringMeta(Meta::DisplayText, LOCTEXT("TermDisplayText", "Displayed (localized) text of a text/editable widget, what a user reads on screen."));
 		DisplayTextTerm.Aliases.Add(TEXT("dsptext"));
@@ -797,6 +821,15 @@ namespace UE::WidgetFinder::Private
 		RegisterQueryTermMeta(BrushMeta(Meta::StyleName, LOCTEXT("TermStyleName", "Style key the brush was registered under.")));
 		RegisterQueryTermMeta(BrushMeta(Meta::StyleSetName, LOCTEXT("TermStyleSetName", "Style set the brush came from.")));
 		RegisterQueryTermMeta(BrushMeta(Meta::StyleType, LOCTEXT("TermStyleType", "Widget style the brush lives inside (e.g. ButtonStyle).")));
+
+		// What a material brush draws with. A texture brush needs neither: brushname is the texture.
+		RegisterQueryTermMeta(BrushMeta(Meta::BrushMatAssetName,
+			LOCTEXT("TermBrushMatAssetName", "Material asset a material brush uses, the one behind a dynamic instance (brushname then being a per-widget MID_ name).")));
+		RegisterQueryTermMeta(BrushMeta(Meta::BrushMatAssetPath, LOCTEXT("TermBrushMatAssetPath", "Full path of the material asset a material brush uses.")));
+		RegisterQueryTermMeta(BrushTextureMeta(Meta::BrushMatTexName,
+			LOCTEXT("TermBrushMatTexName", "Texture a material brush draws with, which is what tells icons sharing one material apart: brushmattexname(*Gear*). The field returns Parameter=Texture pairs, e.g. Icon=T_Icon_Gear, with a backslash before a =, | or \\ that is part of a name.")));
+		RegisterQueryTermMeta(BrushTextureMeta(Meta::BrushMatTexPath,
+			LOCTEXT("TermBrushMatTexPath", "Full path of a texture a material brush draws with. The field returns Parameter=Path pairs, escaped as brushmattexname is.")));
 		RegisterQueryTermMeta(StringMeta(Meta::Tag, LOCTEXT("TermTag", "FTagMetaData tag(s) on the widget; matches per tag."), Meta::MultiValueSeparator));
 		RegisterQueryTermMeta(StringMeta(Meta::IsA, LOCTEXT("TermIsA", "Any type in the widget's class hierarchy; matches per type."), Meta::MultiValueSeparator));
 		RegisterQueryTermMeta(StringMeta(Meta::TooltipType,

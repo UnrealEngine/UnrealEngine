@@ -5,6 +5,7 @@
 #include "Containers/Array.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Internationalization/Text.h"
+#include "Materials/MaterialInterface.h"
 #include "Misc/Paths.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Styling/ISlateStyle.h"
@@ -12,6 +13,10 @@
 #include "Styling/SlateColor.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/SlateWidgetStyle.h"
+#include "Templates/Casts.h"
+#include "Templates/Function.h"
+#include "Traits/WFBrushMaterial.h"
+#include "Traits/WFWidgetWatcher.h"
 #include "Types/ISlateMetaData.h"
 #include "Types/ReflectionMetadata.h"
 #include "UObject/Class.h"
@@ -183,17 +188,8 @@ namespace UE::WidgetFinder::Private
 		}
 
 		/**
-		 * The field's own key, numbered by layer. Numbering an interned name costs no lookup, where spelling
-		 * the layer into the key would intern one per layer per field.
-		 */
-		static FName BrushKey(FName Key, int32 Layer)
-		{
-			return FName(Key, Meta::LayerKeyNumber(Layer));
-		}
-
-		/**
-		 * Searchable brush metadata: short name, full path, style name and set, and tint. Layer keeps a layered
-		 * image's brushes from colliding, each numbering the same keys.
+		 * Searchable brush metadata: short name, full path, style name and set, tint, and for a material what it draws with.
+		 * Layer keeps a layered image's brushes from colliding, each numbering the same keys.
 		 */
 		static void EmitBrushMeta(const FSlateBrush* Brush, FTraitOutput& Out, int32 Layer = 0)
 		{
@@ -205,7 +201,8 @@ namespace UE::WidgetFinder::Private
 			FString BrushPath;
 			FString BrushName;
 
-			if (const UObject* ResourceObject = Brush->GetResourceObject())
+			const UObject* ResourceObject = Brush->GetResourceObject();
+			if (ResourceObject != nullptr)
 			{
 				// Asset-backed: a full object path plus a short name.
 				BrushPath = ResourceObject->GetPathName();
@@ -224,11 +221,11 @@ namespace UE::WidgetFinder::Private
 
 			if (!BrushName.IsEmpty())
 			{
-				Out.Emplace(BrushKey(Meta::BrushName, Layer), BrushName);
+				Out.Emplace(Meta::LayerKey(Meta::BrushName, Layer), BrushName);
 			}
 			if (!BrushPath.IsEmpty())
 			{
-				Out.Emplace(BrushKey(Meta::BrushPath, Layer), BrushPath);
+				Out.Emplace(Meta::LayerKey(Meta::BrushPath, Layer), BrushPath);
 			}
 
 			// Where the brush was registered, distinct from the image resource above.
@@ -237,17 +234,23 @@ namespace UE::WidgetFinder::Private
 			FName WidgetStyleType;
 			if (FTraitRegistry::Get().FindBrushStyle(Brush, StyleSet, StyleKey, WidgetStyleType))
 			{
-				Out.Emplace(BrushKey(Meta::StyleName, Layer), StyleKey.ToString());
-				Out.Emplace(BrushKey(Meta::StyleSetName, Layer), StyleSet.ToString());
+				Out.Emplace(Meta::LayerKey(Meta::StyleName, Layer), StyleKey.ToString());
+				Out.Emplace(Meta::LayerKey(Meta::StyleSetName, Layer), StyleSet.ToString());
 
 				// Only where the brush lives inside a widget style, not as a top-level entry.
 				if (!WidgetStyleType.IsNone())
 				{
-					Out.Emplace(BrushKey(Meta::StyleType, Layer), WidgetStyleType.ToString());
+					Out.Emplace(Meta::LayerKey(Meta::StyleType, Layer), WidgetStyleType.ToString());
 				}
 			}
 
-			Out.Emplace(BrushKey(Meta::Tint, Layer), ColorToString(Brush->TintColor));
+			Out.Emplace(Meta::LayerKey(Meta::Tint, Layer), ColorToString(Brush->TintColor));
+
+			// A texture needs nothing more, brushname and brushpath being its own name and path.
+			if (const UMaterialInterface* Material = Cast<UMaterialInterface>(ResourceObject))
+			{
+				EmitBrushMaterialMeta(*Material, Out, Layer);
+			}
 		}
 	}
 
@@ -343,9 +346,45 @@ namespace UE::WidgetFinder::Private
 		}
 	}
 
+	void FTraitRegistry::RegisterWatcher(IWidgetWatcher& Watcher)
+	{
+		Watchers.AddUnique(&Watcher);
+	}
+
+	void FTraitRegistry::FindChangedWidgets(TFunctionRef<void(const SWidget&)> OnChanged) const
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(WidgetFinder::FTraitRegistry::FindChangedWidgets);
+
+		for (IWidgetWatcher* Watcher : Watchers)
+		{
+			Watcher->FindChanged(OnChanged);
+		}
+	}
+
+	void FTraitRegistry::ForgetWidget(const SWidget& Widget) const
+	{
+		for (IWidgetWatcher* Watcher : Watchers)
+		{
+			Watcher->Forget(Widget);
+		}
+	}
+
+	void FTraitRegistry::ResetWatchers() const
+	{
+		for (IWidgetWatcher* Watcher : Watchers)
+		{
+			Watcher->Reset();
+		}
+	}
+
 	void FTraitRegistry::Apply(const SWidget& Widget, FTraitOutput& OutMeta) const
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(WidgetFinder::FTraitRegistry::Apply);
+
+		for (IWidgetWatcher* Watcher : Watchers)
+		{
+			Watcher->BeginExtraction(Widget);
+		}
 
 		// One walk to collect the chain, then a probe per class in it. Giving each base extractor its own
 		// hierarchy walk would cost a full walk per registration, and other modules register them too.
@@ -383,6 +422,11 @@ namespace UE::WidgetFinder::Private
 		if (!Chain.IsEmpty() && Chain[0] != ConcreteType)
 		{
 			RunAll(Extractors.Find(Chain[0]));
+		}
+
+		for (IWidgetWatcher* Watcher : Watchers)
+		{
+			Watcher->EndExtraction(Widget);
 		}
 	}
 
@@ -466,6 +510,8 @@ namespace UE::WidgetFinder::Private
 	void FTraitRegistry::RegisterBuiltins()
 	{
 		using namespace Traits;
+
+		RegisterWatcher(GetBrushMaterialWatcher());
 
 		// SWidget is the root declared widget class, so this runs for every widget, covering the generic data
 		// tied to no concrete type: tags, the class chain, the tooltip and the UMG identity.

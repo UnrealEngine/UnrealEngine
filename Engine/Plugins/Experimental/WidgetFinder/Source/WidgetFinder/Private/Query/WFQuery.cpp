@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Query/WFQuery.h"
+#include "Containers/StringView.h"
 #include "HAL/IConsoleManager.h"
 #include "Internationalization/Internationalization.h"
 #include "Math/UnrealMathUtility.h"
@@ -19,7 +20,8 @@
 // arguments from.
 //
 //   Term := [Name] Open Args Close
-//   Open/Close := '(' ... ')'  (case-insensitive)  |  '[' ... ']'  (case-sensitive, single text arg only)
+//   Open/Close := '(' ... ')'
+//   A text argument wholly wrapped in [..] is case-sensitive, whichever one it is: name([Save]).
 //   Args depend on the term's category:
 //     Value/Meta/Aggregate : literal arguments, one per declared parameter, each parsed by its validator
 //     Combinator           : a variadic list of sub-queries
@@ -28,7 +30,7 @@
 //
 // An omitted Name is the `any` aggregate, and an unregistered one is a parse error, not a silent meta
 // lookup. At the top level only, text that is not a function, path or bracket is taken whole as one implicit
-// any() search. The validator unescapes literals.
+// any() search. The validator unescapes literals, \[ and \] among them.
 
 namespace UE::WidgetFinder::Private::Query
 {
@@ -85,30 +87,80 @@ namespace UE::WidgetFinder::Private::Query
 		}
 	}
 
-	/**
-	 * Can `[...]` apply to this term? Case only means something for a text argument, and the bracket carries
-	 * no way to say which one, so the term has to lead with it. Optional parameters after it are fine, which
-	 * is what keeps brushname[Save] working now that a layer follows the value.
-	 */
-	static bool TakesCaseSensitiveText(const FQueryCallableTerm& Term)
+	/** Trims the whitespace around an argument, keeping a trailing one that a backslash escapes: text(Save\ ) ends with a space. */
+	static void TrimArgInline(FString& InOutArg)
 	{
-		if (Term.Params.IsEmpty() || Term.Params[0].Type != EWidgetFinderQueryParamType::String)
+		InOutArg.TrimStartInline();
+
+		int32 End = InOutArg.Len();
+		while (End > 0 && FChar::IsWhitespace(InOutArg[End - 1]))
+		{
+			// An odd run of backslashes before it escapes it.
+			int32 Backslashes = 0;
+			for (int32 Index = End - 2; Index >= 0 && InOutArg[Index] == TEXT('\\'); --Index)
+			{
+				++Backslashes;
+			}
+			if (Backslashes % 2 != 0)
+			{
+				break;
+			}
+			--End;
+		}
+		InOutArg.LeftInline(End);
+	}
+
+	/**
+	 * An argument wholly wrapped in unescaped [..] asks for a case-sensitive match of what is inside,
+	 * so each text argument of a term picks its own case.
+	 * Brackets anywhere else in an argument stay text, and an escaped one always is: \[Draft\] searches for the brackets themselves.
+	 * The pair must be the only unescaped brackets: [Draft] notes [v2] is text, not a wrapped `Draft] notes [v2`.
+	 */
+	static bool StripCaseBrackets(FString& InOutArg)
+	{
+		const int32 Len = InOutArg.Len();
+		if (Len < 2 || InOutArg[0] != TEXT('[') || InOutArg[Len - 1] != TEXT(']'))
 		{
 			return false;
 		}
-		for (int32 Index = 1; Index < Term.Params.Num(); ++Index)
+
+		bool bEscaped = false;
+		for (int32 Index = 1; Index < Len - 1; ++Index)
 		{
-			if (!Term.Params[Index].bOptional)
+			const TCHAR Char = InOutArg[Index];
+			if (bEscaped)
+			{
+				bEscaped = false;
+			}
+			else if (Char == TEXT('\\'))
+			{
+				bEscaped = true;
+			}
+			else if (Char == TEXT('[') || Char == TEXT(']'))
 			{
 				return false;
 			}
 		}
+
+		// A trailing backslash escapes the closing bracket, making it text.
+		if (bEscaped)
+		{
+			return false;
+		}
+
+		InOutArg.MidInline(1, Len - 2);
+		TrimArgInline(InOutArg);
 		return true;
 	}
 
-	/** Build the validator context for one argument, from the parameter's shape and the `[...]` case flag. */
-	static FQueryArgContext MakeArgContext(const FQueryParam& Param, FString RawArg, bool bCaseSensitive)
+	/**
+	 * Build the validator context for one argument, from the parameter's shape.
+	 * Brackets wrapping the argument ask for a case-sensitive match, which the validator rejects on a non-text one.
+	 */
+	static FQueryArgContext MakeArgContext(const FQueryParam& Param, FString RawArg)
 	{
+		const bool bCaseSensitive = StripCaseBrackets(RawArg);
+
 		FQueryArgContext Context;
 		Context.RawArg = MoveTemp(RawArg);
 		Context.bCaseSensitive = bCaseSensitive;
@@ -197,7 +249,8 @@ namespace UE::WidgetFinder::Private::Query
 				Out.AppendChar(Char);
 				++Pos;
 			}
-			return Out.TrimStartAndEnd();
+			TrimArgInline(Out);
+			return Out;
 		}
 
 		/** Parse one argument into a typed value, then hold it to the parameter's rule. Reports through Fail. */
@@ -224,8 +277,9 @@ namespace UE::WidgetFinder::Private::Query
 		}
 
 		/** Read a term's literal parameters, validating each into Node->Params. */
-		void ParseLiteralParams(const FQueryCallableTerm& Term, TCHAR Terminator, bool bCaseSensitive, FQueryNode& Node)
+		void ParseLiteralParams(const FQueryCallableTerm& Term, FQueryNode& Node)
 		{
+			constexpr TCHAR Terminator = TEXT(')');
 			const int32 Num = Term.Params.Num();
 			bool bSeparated = false;
 			for (int32 Index = 0; Index < Num; ++Index)
@@ -240,11 +294,8 @@ namespace UE::WidgetFinder::Private::Query
 					break;
 				}
 
-				// `[...]` names the leading text argument (see TakesCaseSensitiveText),
-				// so a trailing layer index in brushname[Save, 1] validates as a plain number.
 				const bool bLast = (Index == Num - 1);
-				const FQueryArgContext Context = MakeArgContext(
-					Param, ReadLiteralArg(Terminator, /*bStopAtComma*/ !bLast), bCaseSensitive && Index == 0);
+				const FQueryArgContext Context = MakeArgContext(Param, ReadLiteralArg(Terminator, /*bStopAtComma*/ !bLast));
 
 				FQueryValue Value;
 				if (!ValidateArg(Term, Param, Context, Value))
@@ -335,8 +386,7 @@ namespace UE::WidgetFinder::Private::Query
 					if (bHasStep && !StartsStructuredTerm())
 					{
 						const FQueryParam& StepParam = Term.Params.Last();
-						const FQueryArgContext Context = MakeArgContext(
-							StepParam, ReadLiteralArg(TEXT(')'), /*bStopAtComma*/ true), /*bCaseSensitive*/ false);
+						const FQueryArgContext Context = MakeArgContext(StepParam, ReadLiteralArg(TEXT(')'), /*bStopAtComma*/ true));
 						FQueryValue Value;
 						if (!ValidateArg(Term, StepParam, Context, Value))
 						{
@@ -443,7 +493,15 @@ namespace UE::WidgetFinder::Private::Query
 			SkipWhitespace();
 
 			const TCHAR Opener = Peek();
-			if (Opener != TEXT('(') && Opener != TEXT('['))
+			if (Opener == TEXT('['))
+			{
+				// Brackets wrap an argument, never a term. Said in full, since name[value] used to be the form.
+				Fail(FText::Format(
+					LOCTEXT("BracketTerm", "{0}[...] is not a term: for a case-sensitive match wrap the argument, {0}([value]). Escape a bracket to search for it: \\[."),
+					FText::FromString(Name)));
+				return nullptr;
+			}
+			if (Opener != TEXT('('))
 			{
 				// Every nested term must be bracketed, so a bare token is invalid, including a stray
 				// non-number step. Say how to fix it rather than the cryptic "expected (".
@@ -460,8 +518,7 @@ namespace UE::WidgetFinder::Private::Query
 				return nullptr;
 			}
 
-			const bool bCaseSensitive = (Opener == TEXT('['));
-			const TCHAR Terminator = bCaseSensitive ? TEXT(']') : TEXT(')');
+			constexpr TCHAR Terminator = TEXT(')');
 			++Pos;
 
 			const FName Lookup = Name.IsEmpty() ? FName(AnyTermName) : FName(*Name);
@@ -469,12 +526,6 @@ namespace UE::WidgetFinder::Private::Query
 			if (Term == nullptr)
 			{
 				Fail(FText::Format(LOCTEXT("UnknownTerm", "'{0}' is not a known search term."), FText::FromString(Name)));
-				return nullptr;
-			}
-
-			if (bCaseSensitive && !TakesCaseSensitiveText(*Term))
-			{
-				Fail(LOCTEXT("CaseOnlyText", "Case-sensitive [...] is only valid where the term's first argument is text."));
 				return nullptr;
 			}
 
@@ -487,7 +538,7 @@ namespace UE::WidgetFinder::Private::Query
 				FQueryNodePtr Node = MakeShared<FQueryNode>();
 				Node->Term = Term;
 				Node->Match = Term->Match;
-				ParseLiteralParams(*Term, Terminator, bCaseSensitive, *Node);
+				ParseLiteralParams(*Term, *Node);
 				if (bOk && Term->Category == EWidgetFinderQueryTermCategory::Aggregate)
 				{
 					PopulateAggregateMembers(*Node);
@@ -582,28 +633,33 @@ namespace UE::WidgetFinder::Private::Query
 		}
 
 		/**
-		 * Lookahead only, restoring Pos: does the input begin a structured term, a leading bracket or an
-		 * identifier immediately followed by one? When it does not, the top level takes the whole box as free
-		 * text, an implicit `any` search, rather than demanding brackets.
+		 * Lookahead only, restoring Pos: does the input begin a structured term,
+		 * a leading parenthesis or an identifier immediately followed by a bracket of either kind?
+		 * When it does not, the top level takes the whole box as free text, an implicit `any` search, rather than demanding brackets.
+		 * An identifier followed by `[` counts, so ParseTerm can say that name[value] is not a term.
 		 */
 		bool StartsStructuredTerm()
 		{
 			const int32 Saved = Pos;
 			SkipWhitespace();
 			const TCHAR First = Peek();
-			if (First == TEXT('(') || First == TEXT('['))
+			if (First == TEXT('('))
 			{
 				Pos = Saved;
 				return true;
 			}
+			const int32 NameStart = Pos;
 			while (Pos < Len && (FChar::IsAlnum(Data[Pos]) || Data[Pos] == TEXT('_')))
 			{
 				++Pos;
 			}
+			const bool bHasName = Pos > NameStart;
 			SkipWhitespace();
 			const TCHAR After = Peek();
 			Pos = Saved;
-			return After == TEXT('(') || After == TEXT('[');
+
+			// A box starting with `[` is free text, which its brackets make case-sensitive.
+			return After == TEXT('(') || (bHasName && After == TEXT('['));
 		}
 	};
 }
@@ -624,8 +680,7 @@ namespace UE::WidgetFinder::Private::Query
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(WidgetFinder::Query::Parse);
 
-		const FString Trimmed = Text.TrimStartAndEnd();
-		if (Trimmed.IsEmpty())
+		if (FStringView(Text).TrimStartAndEnd().IsEmpty())
 		{
 			return MakeValue(MatchAll());
 		}
@@ -645,11 +700,15 @@ namespace UE::WidgetFinder::Private::Query
 		}
 		else
 		{
-			// Free text: the whole box is one implicit any() search, spaces kept and case-insensitive.
+			// Free text: the whole box is one implicit any() search, spaces kept,
+			// and case-insensitive unless the box is wrapped in [..] like any argument.
 			// The context defaults are already a glob-String that allows match-any, so only the token is set,
 			// and the validator therefore cannot reject it.
+			// Trimmed as an argument is, so a trailing space that a backslash escapes stays.
 			FQueryArgContext Context;
-			Context.RawArg = Trimmed;
+			Context.RawArg = Text;
+			TrimArgInline(Context.RawArg);
+			Context.bCaseSensitive = StripCaseBrackets(Context.RawArg);
 			TValueOrError<FQueryValue, FText> Value = Validator::Default(Context);
 			Root = MakeShared<FQueryNode>();
 			Root->Term = FQueryTermRegistry::Get().FindTerm(AnyTermName);
