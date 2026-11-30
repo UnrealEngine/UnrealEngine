@@ -4174,8 +4174,9 @@ bool FCharacterTextureSynthesisDefaultInputsRowsTest::RunTest(const FString& Par
 	}
 	const TSharedPtr<IPropertyHandle>* FaceTextureIndexHandle = FieldHandles.Find(GET_MEMBER_NAME_CHECKED(FCharacterEditTextureSynthesisToolSecondTestInputs, FaceTextureIndex));
 	const TSharedPtr<IPropertyHandle>* RoughnessHandle = FieldHandles.Find(GET_MEMBER_NAME_CHECKED(FCharacterEditTextureSynthesisToolSecondTestInputs, Roughness));
-	if (!TestTrue(FString::Printf(TEXT("The panel shows a row per field of the second inputs (%d rows)"), FieldHandles.Num()),
-		FaceTextureIndexHandle && RoughnessHandle && FieldHandles.Num() == 2))
+	const bool bHasRowPerField = FaceTextureIndexHandle && RoughnessHandle && FieldHandles.Num() == 2;
+	if (!TestTrue(FString::Printf(TEXT("The panel shows a row per field of the second inputs (%d rows)"), FieldHandles.Num()), bHasRowPerField)
+		|| !FaceTextureIndexHandle || !RoughnessHandle)
 	{
 		return false;
 	}

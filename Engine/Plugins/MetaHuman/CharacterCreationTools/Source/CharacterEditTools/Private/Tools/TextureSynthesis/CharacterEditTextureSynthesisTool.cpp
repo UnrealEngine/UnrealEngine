@@ -1441,7 +1441,7 @@ void UCharacterEditTextureSynthesisTool::ShowStoredTexture(const TCHAR* InWhy)
 		const FCharacterTextureEntry* Entry = CommittedState.FindBest(ActiveModel, Output);
 		const TOptional<FImage> Image = Entry ? Entry->DecodeImage() : TOptional<FImage>();
 		UTexture2D* Texture = Image ? WriteOutputTexture(Output, *Image, Usages.FindRef(Output, ETextureSynthesisOutputUsage::Color)) : nullptr;
-		if (!Texture)
+		if (!Texture || !Entry)
 		{
 			if (Entry)
 			{
