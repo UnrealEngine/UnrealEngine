@@ -403,7 +403,7 @@ bool FKimodoScriptingAnimDescriptionTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("ListPoseGeneratorClasses names the Kimodo agent skill"), GetString(ClassEntry, TEXT("agent_skill")),
 		FString(TEXT("/Kimodo/Python/kimodo_toolset/skills/kimodo_PY.KimodoSkill")));
 	TestEqual(TEXT("ListPoseGeneratorClasses names the Kimodo guide"), GetString(ClassEntry, TEXT("agent_guide")),
-		FString(TEXT("Experimental/Animation/Kimodo/Documentation/KimodoPythonGuide.md")));
+		FString(TEXT("Experimental/Animation/Kimodo/Content/Python/kimodo_toolset/KimodoPythonGuide.md")));
 	TestTrue(TEXT("ListPoseGeneratorClasses reports that Kimodo takes an anim description and can key it"),
 		GetBool(ClassEntry, TEXT("supports_anim_description"), false) && GetBool(ClassEntry, TEXT("supports_anim_description_keys"), false));
 	TestEqual(TEXT("ListPoseGeneratorClasses reports the default anim description"), GetString(ClassEntry, TEXT("default_anim_description")),
