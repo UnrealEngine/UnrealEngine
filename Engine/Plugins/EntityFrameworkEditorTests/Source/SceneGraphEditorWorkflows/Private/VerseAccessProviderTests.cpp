@@ -34,6 +34,7 @@
 #include "Misc/ITransactionObjectAnnotation.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/StringOutputDevice.h"
 #include "ObjectTools.h"
 #include "Runtime/CoreUObject/Internal/UObject/UObjectArchetypeHelper.h"
@@ -52,6 +53,7 @@
 #include "UObject/OverridableManager.h"
 #include "UObject/OverriddenPropertySet.h"
 #include "UObject/Package.h"
+#include "UObject/PackageReload.h"
 #include "UObject/UObjectGlobals.h"
 #include "VerseFields/VerseFieldsAPI.h"
 #include "VerseVM/VVMVerseAccessSpecifier.h"
@@ -1191,6 +1193,46 @@ namespace FVerseAccessProviderTests
 			}
 			const RowHandle FieldRow = AddFieldRow(InvalidRowHandle);
 			ExpectRead(TEXT("Public fallback for unresolved field declaration"), ModuleARow, FieldRow, EExpectedAccess::Allowed);
+		});
+
+		It("MapsUnmappedClassOnPackageReload", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			UEntityPrefab* OldPrefab = CreateTestPrefab(TEXT("ReloadOld"));
+			if (!OldPrefab)
+			{
+				return;
+			}
+
+			// The editor's class filter rejects test prefab classes, so the reloaded class is a native one whose mapping is lifted here.
+			UClass* NewClass = verse::entity::StaticClass();
+			const RowHandle NewClassRow = Storage->LookupMappedRow(TypeInfo::TypeMappingDomain, FMapKeyView(NewClass));
+			if (!Storage->IsRowAssigned(NewClassRow))
+			{
+				AddInfo(TEXT("Skipped: no type row for verse::entity."));
+				return;
+			}
+			Storage->RemoveRowMapping(TypeInfo::TypeMappingDomain, FMapKeyView(NewClass));
+			ON_SCOPE_EXIT
+			{
+				if (!Storage->IsRowAvailable(Storage->LookupMappedRow(TypeInfo::TypeMappingDomain, FMapKeyView(NewClass))))
+				{
+					Storage->MapRow(TypeInfo::TypeMappingDomain, FMapKey(NewClass), NewClassRow);
+				}
+			};
+
+			// The class maps to itself, as the event reads once references are fixed up: with a generated class as the old object,
+			// the editor's own listener would reinstance it.
+			TMap<UObject*, UObject*> RepointedObjects;
+			RepointedObjects.Add(NewClass, NewClass);
+			FPackageReloadedEvent ReloadEvent(OldPrefab->GetPackage(), OldPrefab->GetPackage(), MoveTemp(RepointedObjects));
+			FCoreUObjectDelegates::OnPackageReloaded.Broadcast(EPackageReloadPhase::OnPackageFixup, &ReloadEvent);
+
+			TestEqual(TEXT("A class that a package reload brings in is mapped to its type row."),
+				Storage->LookupMappedRow(TypeInfo::TypeMappingDomain, FMapKeyView(NewClass)), NewClassRow);
 		});
 
 		It("AllowsExplicitPublicFieldWhenOwnerCannotBeResolved", [this]()

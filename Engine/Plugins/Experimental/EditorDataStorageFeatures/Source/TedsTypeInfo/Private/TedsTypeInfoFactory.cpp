@@ -28,8 +28,10 @@
 #include "HAL/IConsoleManager.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "UObject/InstanceDataObjectUtils.h"
+#include "UObject/PackageReload.h"
 #include "UObject/PropertyBagRepository.h"
 
+#include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMVerseClass.h"
@@ -75,6 +77,7 @@ TAutoConsoleVariable<bool> CVarTEDSTypeInfoOnlyVerseProperties(TEXT("TEDS.Featur
 void UTypeInfoFactory::PreRegister(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	DataStorage.OnUpdateCompleted().AddUObject(this, &UTypeInfoFactory::OnDatabaseUpdateCompleted);
+	FCoreUObjectDelegates::OnPackageReloaded.AddUObject(this, &UTypeInfoFactory::OnPackageReloaded);
 }
 
 void UTypeInfoFactory::RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::ICompatibilityProvider& DataStorageCompatability)
@@ -265,6 +268,7 @@ void UTypeInfoFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& D
 void UTypeInfoFactory::PreShutdown(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	DataStorage.OnUpdateCompleted().RemoveAll(this);
+	FCoreUObjectDelegates::OnPackageReloaded.RemoveAll(this);
 }
 
 void UTypeInfoFactory::OnDatabaseUpdateCompleted()
@@ -273,6 +277,34 @@ void UTypeInfoFactory::OnDatabaseUpdateCompleted()
 	{
 		PopulateTypeInfo<UClass>();
 		bRefreshTypeInfoQueued = false;
+	}
+}
+
+void UTypeInfoFactory::OnPackageReloaded(EPackageReloadPhase InPackageReloadPhase, FPackageReloadedEvent* InPackageReloadedEvent)
+{
+	using namespace UE::Editor::DataStorage;
+
+	// Type rows are keyed by the class object, which the reload's automatic fix-up can't repoint, and no refresh follows a reload.
+	// A queued refresh repopulates every type anyway.
+	if (InPackageReloadPhase != EPackageReloadPhase::OnPackageFixup || !InPackageReloadedEvent || bRefreshTypeInfoQueued
+		|| !TypeInfo::FTedsTypeInfoModule::GetChecked().IsTedsTypeInfoIntegrationEnabled())
+	{
+		return;
+	}
+
+	ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (!DataStorage)
+	{
+		return;
+	}
+
+	// Only the values are read: the automatic fix-up repoints the event's own keys too, so they are the old objects only before it runs.
+	for (const TPair<UObject*, UObject*>& RepointedObject : InPackageReloadedEvent->GetRepointedObjects())
+	{
+		if (const UClass* NewClass = Cast<UClass>(RepointedObject.Value))
+		{
+			AddTypeInfo(*DataStorage, NewClass);
+		}
 	}
 }
 

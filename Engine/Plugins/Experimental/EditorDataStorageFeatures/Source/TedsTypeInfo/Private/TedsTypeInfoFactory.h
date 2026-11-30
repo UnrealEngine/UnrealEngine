@@ -12,6 +12,9 @@
 
 struct FSolBuildResults;
 
+enum class EPackageReloadPhase : uint8;
+class FPackageReloadedEvent;
+
 class UStruct;
 class UScriptStruct;
 class UClass;
@@ -54,6 +57,7 @@ public:
 private:
 
 	void OnDatabaseUpdateCompleted();
+	void OnPackageReloaded(EPackageReloadPhase InPackageReloadPhase, FPackageReloadedEvent* InPackageReloadedEvent);
 
 	template <class Type>
 	void PopulateTypeInfo();
