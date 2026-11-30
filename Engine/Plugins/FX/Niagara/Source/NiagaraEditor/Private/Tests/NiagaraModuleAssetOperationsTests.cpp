@@ -874,6 +874,79 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 			TestEqual(TEXT("Nothing is cleared"), Cleared.Count, 0);
 			TestEqual(TEXT("The relay asks the parameter panel to refresh"), Relayed.Count, 1);
 		});
+
+		It("Runs once with two editors open on the system, each refreshing its own views", [this]()
+		{
+			UNiagaraNodeAssignment* Write = FNiagaraStackGraphUtilities::AddParameterModuleToStack({ RemovalColor }, *UpdateOutput, INDEX_NONE, { FString() });
+			if (!TestNotNull(TEXT("The Set Parameters module is added"), Write) || !TestTrue(TEXT("The sprite binds the colour"), SetParameterBinding(*Sprite, Sprite->ColorBinding, RemovalColor, false)))
+			{
+				return;
+			}
+			AddCurveInput(*Write, "Curve");
+			CreateModel();
+			TSharedRef<FNiagaraSystemViewModel> SecondModel = MakeShared<FNiagaraSystemViewModel>();
+			FNiagaraSystemViewModelOptions Options;
+			Options.bCanAutoCompile = false;
+			Options.bCanSimulate = false;
+			Options.bCompileForEdit = false;
+			Options.MessageLogGuid = FGuid::NewGuid();
+			SecondModel->Initialize(*System, Options);
+			int32 FirstCurveRefreshes = 0;
+			int32 SecondCurveRefreshes = 0;
+			UNiagaraCurveSelectionViewModel* FirstCurves = Model->GetCurveSelectionViewModel();
+			UNiagaraCurveSelectionViewModel* SecondCurves = SecondModel->GetCurveSelectionViewModel();
+			const FDelegateHandle FirstHandle = FirstCurves->OnRefreshed().AddLambda([&FirstCurveRefreshes]() { ++FirstCurveRefreshes; });
+			const FDelegateHandle SecondHandle = SecondCurves->OnRefreshed().AddLambda([&SecondCurveRefreshes]() { ++SecondCurveRefreshes; });
+			ON_SCOPE_EXIT
+			{
+				FirstCurves->OnRefreshed().Remove(FirstHandle);
+				SecondCurves->OnRefreshed().Remove(SecondHandle);
+				SecondModel->Cleanup();
+			};
+			FNiagaraEditorTestUtilities::TScopedDelegateCounter Cleared(OnParameterUsersRemoved());
+			FNiagaraEditorTestUtilities::TScopedDelegateCounter FirstRelayed(Model->OnParameterRemovedExternally());
+			FNiagaraEditorTestUtilities::TScopedDelegateCounter SecondRelayed(SecondModel->OnParameterRemovedExternally());
+			TestTrue(TEXT("Removal succeeds"), RemoveModule(*System, EmitterId, *Write));
+			TestTrue(TEXT("The binding is reset"), IsParameterBindingAtDefault(*Sprite, Sprite->ColorBinding));
+			TestEqual(TEXT("The cleanup runs once, not once per editor"), Cleared.Count, 1);
+			TestEqual(TEXT("Neither editor relays the targets"), FirstRelayed.Count + SecondRelayed.Count, 0);
+			TestEqual(TEXT("The first editor refreshes its curves once"), FirstCurveRefreshes, 1);
+			TestEqual(TEXT("The second editor refreshes its curves once"), SecondCurveRefreshes, 1);
+		});
+
+		It("Refreshes every emitter's stack for cleared User or System parameters, and only the named emitter's for its own", [this]()
+		{
+			const FGuid OtherId = AddEmitter(*System, *BaseEmitter, BaseEmitter->GetExposedVersion().VersionGuid, true, false);
+			if (!TestTrue(TEXT("A second emitter is added"), OtherId.IsValid()))
+			{
+				return;
+			}
+			CreateModel();
+			UNiagaraStackViewModel* Named = Model->GetEmitterHandleViewModelById(EmitterId)->GetEmitterStackViewModel();
+			UNiagaraStackViewModel* Other = Model->GetEmitterHandleViewModelById(OtherId)->GetEmitterStackViewModel();
+			// A refresh restarts the stack's search, which completes on the same tick when there is no search text.
+			Named->Tick();
+			Other->Tick();
+			int32 NamedRefreshes = 0;
+			int32 OtherRefreshes = 0;
+			const FDelegateHandle NamedHandle = Named->OnSearchCompleted().AddLambda([&NamedRefreshes](const FNiagaraStackSearchConfig&) { ++NamedRefreshes; });
+			const FDelegateHandle OtherHandle = Other->OnSearchCompleted().AddLambda([&OtherRefreshes](const FNiagaraStackSearchConfig&) { ++OtherRefreshes; });
+			ON_SCOPE_EXIT
+			{
+				Named->OnSearchCompleted().Remove(NamedHandle);
+				Other->OnSearchCompleted().Remove(OtherHandle);
+			};
+			OnParameterUsersRemoved().Broadcast(*System, EmitterId, { RemovalColor });
+			Named->Tick();
+			Other->Tick();
+			TestEqual(TEXT("A particle parameter refreshes the named emitter's stack"), NamedRefreshes, 1);
+			TestEqual(TEXT("A particle parameter leaves the other emitter's stack alone"), OtherRefreshes, 0);
+			OnParameterUsersRemoved().Broadcast(*System, EmitterId, { FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), FName("User.RemovalValue")) });
+			Named->Tick();
+			Other->Tick();
+			TestEqual(TEXT("A User parameter refreshes the named emitter's stack"), NamedRefreshes, 2);
+			TestEqual(TEXT("A User parameter refreshes the other emitter's stack too"), OtherRefreshes, 1);
+		});
 	});
 
 	It("Removing a module with a data interface refreshes the system's compiled data without an editor", [this]()

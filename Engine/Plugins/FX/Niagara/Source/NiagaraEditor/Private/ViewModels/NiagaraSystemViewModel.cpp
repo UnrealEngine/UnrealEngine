@@ -2215,9 +2215,22 @@ void FNiagaraSystemViewModel::OnModuleRemoved(UNiagaraSystem& OwningSystem, UNia
 
 void FNiagaraSystemViewModel::OnParameterUsersRemoved(UNiagaraSystem& OwningSystem, FGuid EmitterHandleId, const TArray<FNiagaraVariable>& Parameters)
 {
-	if (System == &OwningSystem && EmitterHandleId.IsValid())
+	if (System != &OwningSystem)
 	{
-		if (TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel = GetEmitterHandleViewModelById(EmitterHandleId))
+		return;
+	}
+	// User and System parameters are cleared from every emitter, not only the one named.
+	const bool bAllEmitters = !EmitterHandleId.IsValid() ||
+		Parameters.ContainsByPredicate(
+			[](const FNiagaraVariable& Parameter)
+			{
+				return Parameter.IsInNameSpace(FNiagaraConstants::UserNamespaceString) || Parameter.IsInNameSpace(FNiagaraConstants::SystemNamespaceString);
+			}
+		);
+
+	for (const TSharedRef<FNiagaraEmitterHandleViewModel>& EmitterHandleViewModel : EmitterHandleViewModels)
+	{
+		if (bAllEmitters || EmitterHandleViewModel->GetId() == EmitterHandleId)
 		{
 			EmitterHandleViewModel->GetEmitterStackViewModel()->RequestRefreshDeferred();
 		}
