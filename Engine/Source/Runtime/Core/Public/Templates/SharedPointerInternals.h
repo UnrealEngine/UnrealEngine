@@ -31,6 +31,7 @@
 namespace SharedPointerInternals
 {
 	// Forward declarations
+	template< ESPMode Mode > class TReferenceControllerBase;
 	template< ESPMode Mode > class FWeakReferencer;
 
 	template <class SharedReferencerType, class ObjectType>
@@ -42,6 +43,15 @@ namespace SharedPointerInternals
 
 	// NOTE: The following is an Unreal extension to standard shared_ptr behavior
 	struct FNullTag {};
+
+	namespace Private
+	{
+		CORE_API FORCENOINLINE void AddSharedReferenceClosed(TReferenceControllerBase<ESPMode::ThreadSafe>* Controller);
+		CORE_API FORCENOINLINE bool ConditionallyAddSharedReferenceClosed(TReferenceControllerBase<ESPMode::ThreadSafe>* Controller);
+		CORE_API FORCENOINLINE void ReleaseSharedReferenceClosed(TReferenceControllerBase<ESPMode::ThreadSafe>* Controller);
+		CORE_API FORCENOINLINE void AddWeakReferenceClosed(TReferenceControllerBase<ESPMode::ThreadSafe>* Controller);
+		CORE_API FORCENOINLINE void ReleaseWeakReferenceClosed(TReferenceControllerBase<ESPMode::ThreadSafe>* Controller);
+	}
 
 	template <ESPMode Mode>
 	class TReferenceControllerBase
@@ -67,9 +77,9 @@ namespace SharedPointerInternals
 		UE_FORCEINLINE_HINT explicit TReferenceControllerBase() = default;
 
 		/** Destroys the object associated with this reference counter.  */
-		AUTORTFM_OVERRIDE_MAY_DISABLE virtual void DestroyObject() = 0;
+		AUTORTFM_DISABLE_IF(Mode == ESPMode::ThreadSafe) AUTORTFM_OVERRIDE_MAY_DISABLE virtual void DestroyObject() = 0;
 
-		virtual ~TReferenceControllerBase() = default;
+		AUTORTFM_DISABLE_IF(Mode == ESPMode::ThreadSafe) virtual ~TReferenceControllerBase() = default;
 
 		/** Returns the shared reference count */
 		inline int32 GetSharedReferenceCount() const
@@ -161,29 +171,23 @@ namespace SharedPointerInternals
 		{
 			if constexpr (Mode == ESPMode::ThreadSafe)
 			{
+				if (AutoRTFM::IsClosed())
+				{
+					Private::AddSharedReferenceClosed(this);
+					return;
+				}
+
 				// Incrementing a reference count with relaxed ordering is always safe because no other action is taken
 				// in response to the increment, so there's nothing to order with.
 
 #if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
-				UE_AUTORTFM_OPEN
-				{
-					// We do a regular SC increment here because it maps to an _InterlockedIncrement (lock inc).
-					// The codegen for a relaxed fetch_add is actually much worse under MSVC (lock xadd).
-					// This relies on SharedReferenceUnit being 1.
-					++ReferenceCounts;
-				};
+				// We do a regular SC increment here because it maps to an _InterlockedIncrement (lock inc).
+				// The codegen for a relaxed fetch_add is actually much worse under MSVC (lock xadd).
+				// This relies on SharedReferenceUnit being 1.
+				++ReferenceCounts;
 #else
-				UE_AUTORTFM_OPEN
-				{
-					ReferenceCounts.fetch_add(SharedReferenceUnit, std::memory_order_relaxed);
-				};
+				ReferenceCounts.fetch_add(SharedReferenceUnit, std::memory_order_relaxed);
 #endif
-
-				// If the transaction would abort, we need to undo adding the shared reference.
-				UE_AUTORTFM_ONABORT(this)
-				{
-					ReleaseSharedReference();
-				};
 			}
 			else
 			{
@@ -200,55 +204,42 @@ namespace SharedPointerInternals
 		{
 			if constexpr (Mode == ESPMode::ThreadSafe)
 			{
-				bool bSucceeded = false;
-
-				UE_AUTORTFM_OPEN
+				if (AutoRTFM::IsClosed())
 				{
-					// See AddSharedReference for the same reasons that std::memory_order_relaxed is used in this function.
-
-					// Peek at the current shared reference count.  Remember, this value may be updated by
-					// multiple threads.
-					uint64 OriginalCounts = ReferenceCounts.load(std::memory_order_relaxed);
-
-					for (; ; )
-					{
-						if (GetSharedCount(OriginalCounts) == 0)
-						{
-							// Never add a shared reference if the pointer has already expired
-							bSucceeded = false;
-							break;
-						}
-
-						// Attempt to increment the reference count.
-						//
-						// We need to make sure that we never revive a counter that has already expired, so if the
-						// actual value what we expected (because it was touched by another thread), then we'll try
-						// again.  Note that only in very unusual cases will this actually have to loop.
-						//
-						// We do a weak read here because we require a loop and this is the recommendation:
-						//
-						// https://en.cppreference.com/w/cpp/atomic/atomic/compare_exchange
-						//
-						// > When a compare-and-exchange is in a loop, the weak version will yield better performance on some platforms.
-						// > When a weak compare-and-exchange would require a loop and a strong one would not, the strong one is preferable
-						if (ReferenceCounts.compare_exchange_weak(OriginalCounts, OriginalCounts + SharedReferenceUnit, std::memory_order_relaxed))
-						{
-							bSucceeded = true;
-							break;
-						}
-					}
-				};
-
-				// If we succeeded in taking a shared reference count, we need to undo that on an abort.
-				if (bSucceeded)
-				{
-					UE_AUTORTFM_ONABORT(this)
-					{
-						ReleaseSharedReference();
-					};
+					return Private::ConditionallyAddSharedReferenceClosed(this);
 				}
 
-				return bSucceeded;
+				// See AddSharedReference for the same reasons that std::memory_order_relaxed is used in this function.
+
+				// Peek at the current shared reference count.  Remember, this value may be updated by
+				// multiple threads.
+				uint64 OriginalCounts = ReferenceCounts.load(std::memory_order_relaxed);
+
+				for (; ; )
+				{
+					if (GetSharedCount(OriginalCounts) == 0)
+					{
+						// Never add a shared reference if the pointer has already expired
+						return false;
+					}
+
+					// Attempt to increment the reference count.
+					//
+					// We need to make sure that we never revive a counter that has already expired, so if the
+					// actual value what we expected (because it was touched by another thread), then we'll try
+					// again.  Note that only in very unusual cases will this actually have to loop.
+					//
+					// We do a weak read here because we require a loop and this is the recommendation:
+					//
+					// https://en.cppreference.com/w/cpp/atomic/atomic/compare_exchange
+					//
+					// > When a compare-and-exchange is in a loop, the weak version will yield better performance on some platforms.
+					// > When a weak compare-and-exchange would require a loop and a strong one would not, the strong one is preferable
+					if (ReferenceCounts.compare_exchange_weak(OriginalCounts, OriginalCounts + SharedReferenceUnit, std::memory_order_relaxed))
+					{
+						return true;
+					}
+				}
 			}
 			else
 			{
@@ -268,24 +259,27 @@ namespace SharedPointerInternals
 		{
 			if constexpr (Mode == ESPMode::ThreadSafe)
 			{
-				UE_AUTORTFM_ONCOMMIT(this)
+				if (AutoRTFM::IsClosed())
 				{
-					// std::memory_order_acq_rel is used here so that, if we do end up executing the destructor, it's not possible
-					// for side effects from executing the destructor end up being visible before we've determined that the shared
-					// reference count is actually zero.
+					Private::ReleaseSharedReferenceClosed(this);
+					return;
+				}
 
-					int32 OldSharedCount = GetSharedCount(ReferenceCounts.fetch_sub(SharedReferenceUnit, std::memory_order_acq_rel));
-					checkSlow(OldSharedCount > 0);
-					if (OldSharedCount == 1)
-					{
-						// Last shared reference was released!  Destroy the referenced object.
-						DestroyObject();
+				// std::memory_order_acq_rel is used here so that, if we do end up executing the destructor, it's not possible
+				// for side effects from executing the destructor end up being visible before we've determined that the shared
+				// reference count is actually zero.
 
-						// No more shared referencers, so decrement the weak reference count by one.  When the weak
-						// reference count reaches zero, this object will be deleted.
-						ReleaseWeakReference();
-					}
-				};
+				int32 OldSharedCount = GetSharedCount(ReferenceCounts.fetch_sub(SharedReferenceUnit, std::memory_order_acq_rel));
+				checkSlow(OldSharedCount > 0);
+				if (OldSharedCount == 1)
+				{
+					// Last shared reference was released!  Destroy the referenced object.
+					DestroyObject();
+
+					// No more shared referencers, so decrement the weak reference count by one.  When the weak
+					// reference count reaches zero, this object will be deleted.
+					ReleaseWeakReference();
+				}
 			}
 			else
 			{
@@ -320,22 +314,19 @@ namespace SharedPointerInternals
 		{
 			if constexpr (Mode == ESPMode::ThreadSafe)
 			{
+				if (AutoRTFM::IsClosed())
+				{
+					Private::AddWeakReferenceClosed(this);
+					return;
+				}
+
 				// See AddSharedReference for the same reasons that std::memory_order_relaxed is used in this function.
 				//
 				// Unlike AddSharedReference, there is no MSVC-specific increment here: WeakReferenceUnit is not 1, so
 				// there is no lock inc equivalent.  The shared count is stored in the lower bits instead because it is
 				// incremented far more often.
 
-				UE_AUTORTFM_OPEN
-				{
-					ReferenceCounts.fetch_add(WeakReferenceUnit, std::memory_order_relaxed);
-				};
-
-				// If the transaction would abort, we need to undo adding the reference.
-				UE_AUTORTFM_ONABORT(this)
-				{
-					ReleaseWeakReference();
-				};
+				ReferenceCounts.fetch_add(WeakReferenceUnit, std::memory_order_relaxed);
 			}
 			else
 			{
@@ -348,23 +339,26 @@ namespace SharedPointerInternals
 		{
 			if constexpr (Mode == ESPMode::ThreadSafe)
 			{
-				UE_AUTORTFM_ONCOMMIT(this)
-					{
-						// See ReleaseSharedReference for the same reasons that std::memory_order_acq_rel is used in this function.
+				if (AutoRTFM::IsClosed())
+				{
+					Private::ReleaseWeakReferenceClosed(this);
+					return;
+				}
 
-						int32 OldWeakCount = GetWeakCount(ReferenceCounts.fetch_sub(WeakReferenceUnit, std::memory_order_acq_rel));
-						checkSlow(OldWeakCount > 0);
-						if (OldWeakCount == 1)
-						{
-							// Disable this if running clang's static analyzer. Passing shared pointers
-							// and references to functions it cannot reason about, produces false
-							// positives about use-after-free in the TSharedPtr/TSharedRef destructors.
+				// See ReleaseSharedReference for the same reasons that std::memory_order_acq_rel is used in this function.
+
+				int32 OldWeakCount = GetWeakCount(ReferenceCounts.fetch_sub(WeakReferenceUnit, std::memory_order_acq_rel));
+				checkSlow(OldWeakCount > 0);
+				if (OldWeakCount == 1)
+				{
+					// Disable this if running clang's static analyzer. Passing shared pointers
+					// and references to functions it cannot reason about, produces false
+					// positives about use-after-free in the TSharedPtr/TSharedRef destructors.
 #if !defined(__clang_analyzer__)
-							// No more references to this reference count.  Destroy it!
-							delete this;
+					// No more references to this reference count.  Destroy it!
+					delete this;
 #endif
-						}
-					};
+				}
 			}
 			else
 			{
@@ -445,10 +439,12 @@ namespace SharedPointerInternals
 		{
 		}
 
-		virtual void DestroyObject() override
+		AUTORTFM_DISABLE_IF(Mode == ESPMode::ThreadSafe) virtual void DestroyObject() override
 		{
 			this->InvokeDeleter(Object);
 		}
+
+		AUTORTFM_DISABLE_IF(Mode == ESPMode::ThreadSafe) virtual ~TReferenceControllerWithDeleter() override = default;
 
 		// Non-copyable
 		TReferenceControllerWithDeleter(const TReferenceControllerWithDeleter&) = delete;
@@ -494,10 +490,12 @@ namespace SharedPointerInternals
 			return (ObjectType*)&ObjectStorage;
 		}
 
-		virtual void DestroyObject() override
+		AUTORTFM_DISABLE_IF(Mode == ESPMode::ThreadSafe) virtual void DestroyObject() override
 		{
 			DestructItem((ObjectType*)&ObjectStorage);
 		}
+
+		AUTORTFM_DISABLE_IF(Mode == ESPMode::ThreadSafe) virtual ~TIntrusiveReferenceController() override = default;
 
 		// Non-copyable
 		TIntrusiveReferenceController(const TIntrusiveReferenceController&) = delete;

@@ -427,3 +427,130 @@ TEST_CASE("WeakPointer.ReturnFromOpen")
 		REQUIRE(*Weak.Pin() == 42);
 	});
 }
+
+TEST_CASE("SharedPointer.WeakPinCommitAndAbort")
+{
+	TSharedPtr<int, ESPMode::ThreadSafe> Shared(new int(42));
+	TWeakPtr<int, ESPMode::ThreadSafe> Weak(Shared);
+
+	AutoRTFM::Testing::Commit([&]
+		{
+			TSharedPtr<int, ESPMode::ThreadSafe> Pinned = Weak.Pin();
+			REQUIRE(Pinned.IsValid());
+			REQUIRE(*Pinned == 42);
+			REQUIRE(Pinned.GetSharedReferenceCount() == 2);
+		});
+
+	REQUIRE(Shared.GetSharedReferenceCount() == 1);
+
+	REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == AutoRTFM::Transact([&]
+		{
+			TSharedPtr<int, ESPMode::ThreadSafe> Pinned = Weak.Pin();
+			REQUIRE(Pinned.IsValid());
+			REQUIRE(Pinned.GetSharedReferenceCount() == 2);
+			AutoRTFM::AbortTransaction();
+		}));
+
+	REQUIRE(Shared.GetSharedReferenceCount() == 1);
+}
+
+TEST_CASE("SharedPointer.WeakPinExpired")
+{
+	TWeakPtr<int, ESPMode::ThreadSafe> Weak;
+	{
+		TSharedPtr<int, ESPMode::ThreadSafe> Shared(new int(42));
+		Weak = Shared;
+	}
+
+	AutoRTFM::Testing::Commit([&]
+		{
+			REQUIRE(!Weak.Pin().IsValid());
+		});
+
+	REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == AutoRTFM::Transact([&]
+		{
+			REQUIRE(!Weak.Pin().IsValid());
+			AutoRTFM::AbortTransaction();
+		}));
+}
+
+TEST_CASE("SharedPointer.WeakCopyAndReleaseAbort")
+{
+	TSharedPtr<int, ESPMode::ThreadSafe> Shared(new int(42));
+	TWeakPtr<int, ESPMode::ThreadSafe> Weak(Shared);
+
+	REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == AutoRTFM::Transact([&]
+		{
+			TWeakPtr<int, ESPMode::ThreadSafe> Copy = Weak;
+			REQUIRE(Copy.IsValid());
+			Copy.Reset();
+			AutoRTFM::AbortTransaction();
+		}));
+
+	REQUIRE(Weak.IsValid());
+	REQUIRE(Shared.GetSharedReferenceCount() == 1);
+}
+
+TEST_CASE("SharedPointer.LastReleaseInTransactionDeferredToCommit")
+{
+	bool bDestroyed = false;
+	struct FDestructionTracker
+	{
+		bool& bDestroyed;
+		~FDestructionTracker() { bDestroyed = true; }
+	};
+
+	TSharedPtr<FDestructionTracker, ESPMode::ThreadSafe> Shared = MakeShared<FDestructionTracker, ESPMode::ThreadSafe>(bDestroyed);
+
+	REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == AutoRTFM::Transact([&]
+		{
+			Shared.Reset();
+			REQUIRE(!bDestroyed);
+			AutoRTFM::AbortTransaction();
+		}));
+
+	REQUIRE(!bDestroyed);
+	REQUIRE(Shared.IsValid());
+
+	AutoRTFM::Testing::Commit([&]
+		{
+			Shared.Reset();
+			REQUIRE(!bDestroyed);
+		});
+
+	REQUIRE(bDestroyed);
+	REQUIRE(!Shared.IsValid());
+}
+
+namespace
+{
+	struct FSharedPtrNotThreadSafeTracker
+	{
+		int& DestroyCount;
+		~FSharedPtrNotThreadSafeTracker() { ++DestroyCount; }
+	};
+}
+
+TEST_CASE("SharedPointer.NotThreadSafeDestroyInTransaction")
+{
+	int DestroyCount = 0;
+
+	AutoRTFM::Testing::Commit([&]
+		{
+			TSharedPtr<FSharedPtrNotThreadSafeTracker, ESPMode::NotThreadSafe> Ptr = MakeShared<FSharedPtrNotThreadSafeTracker, ESPMode::NotThreadSafe>(DestroyCount);
+			Ptr.Reset();
+			REQUIRE(DestroyCount == 1);
+		});
+
+	REQUIRE(DestroyCount == 1);
+
+	REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == AutoRTFM::Transact([&]
+		{
+			TSharedPtr<FSharedPtrNotThreadSafeTracker, ESPMode::NotThreadSafe> Ptr(new FSharedPtrNotThreadSafeTracker{DestroyCount});
+			Ptr.Reset();
+			REQUIRE(DestroyCount == 2);
+			AutoRTFM::AbortTransaction();
+		}));
+
+	REQUIRE(DestroyCount == 1);
+}
