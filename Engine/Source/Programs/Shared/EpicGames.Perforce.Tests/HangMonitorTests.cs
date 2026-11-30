@@ -27,7 +27,7 @@ public class HangMonitorTests
 		{
 			await Task.Delay(10);
 		}
-		Assert.IsGreaterThanOrEqualTo(logger.Entries.Count, count);
+		Assert.IsGreaterThanOrEqualTo(count, logger.Entries.Count);
 	}
 
 	[TestMethod]
@@ -58,7 +58,6 @@ public class HangMonitorTests
 
 		await WaitForEntriesAsync(logger, 3);
 
-		Assert.IsGreaterThanOrEqualTo(logger.Entries.Count, 3);
 		foreach ((LogLevel level, _) in logger.Entries)
 		{
 			Assert.AreEqual(LogLevel.Information, level);
