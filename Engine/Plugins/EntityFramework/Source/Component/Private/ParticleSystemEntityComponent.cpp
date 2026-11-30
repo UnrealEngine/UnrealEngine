@@ -300,6 +300,38 @@ namespace particle_system_component_private
 		return false;
 	}
 
+	/** The material a set optional material property holds, nullptr for any other property. */
+	static material* GetMaterialFromProperty(const UObject* ObjectSource, const FProperty* InProperty)
+	{
+		const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(InProperty);
+		const FObjectProperty* OptionalObjectProperty = OptionalProperty ? CastField<FObjectProperty>(OptionalProperty->GetValueProperty()) : nullptr;
+		if (!OptionalObjectProperty || OptionalObjectProperty->PropertyClass != material::StaticClass())
+		{
+			return nullptr;
+		}
+
+		const void* OptionalObjectSource = OptionalProperty->ContainerPtrToValuePtr<void>(ObjectSource);
+		if (!OptionalProperty->IsSet(OptionalObjectSource))
+		{
+			return nullptr;
+		}
+		return Cast<material>(OptionalObjectProperty->GetObjectPropertyValue_InContainer(OptionalObjectSource));
+	}
+
+	/** Visits every property of the Verse classes of an object, from its class up to the first native-bound one. */
+	static void ForEachVerseClassProperty(const UObject* Object, TFunctionRef<void(const FProperty*)> Visitor)
+	{
+		for (UVerseClass* CurrentClass = Cast<UVerseClass>(Object->GetClass());
+			CurrentClass && !CurrentClass->IsNativeBound();
+			CurrentClass = Cast<UVerseClass>(CurrentClass->GetSuperClass()))
+		{
+			for (TFieldIterator<FProperty> It(CurrentClass, EFieldIteratorFlags::ExcludeSuper); It; ++It)
+			{
+				Visitor(*It);
+			}
+		}
+	}
+
 	//-OPT: Build a mapping from component properties -> parameters for quick pushing data.
 	static bool SetParametersFromVerseProperties(UNiagaraComponent* NiagaraComponent, const UObject* ObjectSource)
 	{
@@ -391,6 +423,7 @@ void particle_system_component::OnAddedToSceneInternal()
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			NiagaraComponent->SetAsset(GetNiagaraSystemFromAsset());
 			particle_system_component_private::SetParametersFromVerseProperties(NiagaraComponent, this);
+			RebindMaterialPaths();
 			
 			if (TickPostPhysicsInternal.Get())
 			{
@@ -504,6 +537,40 @@ void particle_system_component::UpdateMaterialReplicationLink(const FProperty* P
 			}
 		}
 	}
+}
+
+void particle_system_component::RebindMaterialPaths()
+{
+	TArray<UVerseAssetPtr*, TInlineAllocator<8>> Materials;
+	particle_system_component_private::ForEachVerseClassProperty(this, [this, &Materials](const FProperty* Property)
+	{
+		if (material* Material = particle_system_component_private::GetMaterialFromProperty(this, Property))
+		{
+			Materials.AddUnique(Material);
+		}
+	});
+
+	MaterialPathBindings.Rebind(this, Materials, [this](UVerseAssetPtr& Asset)
+	{
+		Asset.GetOnAssetPathNameReplicated().AddUObject(this, &particle_system_component::OnMaterialPathReplicated);
+	});
+}
+
+void particle_system_component::OnMaterialPathReplicated()
+{
+	UNiagaraComponent* NiagaraComponent = GetProxyNiagaraComponent();
+	if (!NiagaraComponent)
+	{
+		return;
+	}
+
+	particle_system_component_private::ForEachVerseClassProperty(this, [this, NiagaraComponent](const FProperty* Property)
+	{
+		if (particle_system_component_private::GetMaterialFromProperty(this, Property))
+		{
+			particle_system_component_private::SetParameterFromProperty(NiagaraComponent, this, Property);
+		}
+	});
 }
 
 void particle_system_component::OnBeginSimulation()
@@ -994,6 +1061,7 @@ void particle_system_component::OnPropertyChanged(const FProperty* Property)
 	{
 		particle_system_component_private::SetParameterFromProperty(NiagaraComponent, this, Property);
 	}
+	RebindMaterialPaths();
 
 	if (material::IsRootObjectReplicationEnabled() && UE::Net::EntityReplicationUtil::IsServerWorld(Entity) && IsSimulating())
 	{

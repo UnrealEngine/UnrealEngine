@@ -9,15 +9,25 @@
 #include "Colors/VerseColor.h"
 #include "Component.h"
 #include "Entity.h"
+#include "EntityMassHelper.h"
 #include "EntityPrefab.h"
 #include "EntityTestUtils.h"
 #include "EntityReplicationUtil.h"
 #include "EntityVerseEngineSubsystem.h"
 #include "ExecutionManager.h"
+#include "HAL/IConsoleManager.h"
 #include "LevelEntity.h"
+#include "Mass/EntityView.h"
+#include "MassSignalSubsystem.h"
+#include "Materials/MaterialInterface.h"
+#include "Mesh/MassEngineMeshFragments.h"
 #include "MeshEntityComponent.h"
+#include "Misc/ScopeExit.h"
 #include "Modules/ModuleManager.h"
 #include "ReplicationEntityComponent.h"
+#include "SceneGraphMass/SceneGraphTestFixtures.h"
+#include "SceneGraphMassCVarNames.h"
+#include "SceneGraphPhysicsTests.h"
 #include "TransformEntityComponent.h"
 #include "VerseString.h"
 
@@ -792,6 +802,224 @@ void FSceneGraphMaterials_Shared::Define()
 	});
 }
 
+BEGIN_DEFINE_SPEC(FSceneGraphMaterialsLatePath, "SceneGraph.Replication(EditorOnly).Materials.Late path",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	FSetupEntityNetTests SetupNetTests;
+	uint32 ClientId = 0;
+	TSharedPtr<UE::Net::FTestWorlds> TestWorld;
+	UE::Net::FTestWorldInstance::FContext ServerContext;
+	// Set at code priority like the SceneGraph.Mass tests do: a console priority override would make their own override of these be ignored.
+	TOptional<SceneGraphTestFixtures::FScopedBoolCVar> MassRendering;
+	TOptional<SceneGraphTestFixtures::FScopedBoolCVar> MassEntities;
+	static constexpr const TCHAR* MaterialPath = TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial");
+END_DEFINE_SPEC(FSceneGraphMaterialsLatePath)
+
+void FSceneGraphMaterialsLatePath::Define()
+{
+	BeforeEach([this]()
+	{
+		SetupNetTests.SetReplicationSystem(EReplicationSystem::Iris);
+		SetupNetTests.AddTempCVar(TEXT("Verse.Assets.RootObjectReplication"), true);
+		// The client mesh publishes its materials to Mass, which is where the test reads them back.
+		MassRendering.Emplace(UE::SceneGraphConfig::MassRenderingEnabledCVarName, true);
+		MassEntities.Emplace(TEXT("SceneGraph.CreateMassEntity"), true);
+		SetupNetTests.BeforeEach();
+
+		TestWorld = MakeShared<UE::Net::FTestWorlds, ESPMode::ThreadSafe>();
+		SetupNetTests.OnTestWorldCreated(*TestWorld);
+		TestWorld->CreateAndConnectClient();
+		ServerContext = TestWorld->Server.GetTestContext();
+	});
+
+	AfterEach([this]()
+	{
+		TestWorld = nullptr;
+		SetupNetTests.AfterEach();
+		MassEntities.Reset();
+		MassRendering.Reset();
+	});
+
+	const auto TestLatePath = [this](const bool bUseDynamicInstance)
+	{
+		constexpr int32 TicksToApplyReference = 2;
+
+		// A material class without parameters only gets a dynamic material instance under this cvar, which is read when the material is created.
+		IConsoleVariable* AlwaysUseMIDs = IConsoleManager::Get().FindConsoleVariable(TEXT("Verse.Material.AlwaysUseMIDs"));
+		ENTITY_TEST_NOT_NULL(TEXT("The dynamic material instance cvar exists"), AlwaysUseMIDs);
+		const bool bPreviousAlwaysUseMIDs = AlwaysUseMIDs->GetBool();
+		AlwaysUseMIDs->Set(bUseDynamicInstance);
+		ON_SCOPE_EXIT
+		{
+			AlwaysUseMIDs->Set(bPreviousAlwaysUseMIDs);
+		};
+
+		UMaterialInterface* ExpectedMaterial = LoadObject<UMaterialInterface>(nullptr, MaterialPath);
+		ENTITY_TEST_NOT_NULL(TEXT("The test material loads"), ExpectedMaterial);
+
+		verse::entity* ServerEntity = NewObject<verse::entity>(ServerContext.World);
+		ASimulationEntity::GetRootSimulationEntity(ServerContext.World)->AddEntitiesNative({ ServerEntity });
+		verse::mesh_component* ServerMesh = UE::SceneGraphAPI::GetOrCreateTransientComponentByType<verse::test_physics_cube_mesh_component>(ServerEntity);
+		ENTITY_TEST_NOT_NULL(TEXT("The server entity has a mesh component"), ServerMesh);
+
+		// The material replicates without a path, so the client holds it before its path.
+		verse::material* ServerMaterial = NewObject<verse::material>(ServerContext.World);
+		ServerMaterial->CreateReplicationLink(ServerEntity);
+
+		const auto AreMeshAndMaterialOnClient = [this, ServerMesh, ServerMaterial]()
+		{
+			return TestWorld->DoesReplicatedObjectExistOnClient(ServerMesh, ClientId)
+				&& TestWorld->DoesReplicatedObjectExistOnClient(ServerMaterial, ClientId);
+		};
+		TestWorld->TickUntil(AreMeshAndMaterialOnClient);
+		ENTITY_TEST_TRUE(TEXT("The mesh and the material replicated to the client"), AreMeshAndMaterialOnClient());
+
+		verse::mesh_component* ClientMesh = Cast<verse::mesh_component>(TestWorld->FindReplicatedObjectOnClient(ServerMesh, ClientId));
+		ENTITY_TEST_NOT_NULL(TEXT("The mesh component exists on the client"), ClientMesh);
+		verse::material* ClientMaterial = Cast<verse::material>(TestWorld->FindReplicatedObjectOnClient(ServerMaterial, ClientId));
+		ENTITY_TEST_NOT_NULL(TEXT("The material exists on the client"), ClientMaterial);
+		verse::entity* ClientEntity = ClientMesh->GetEntity();
+		ENTITY_TEST_NOT_NULL(TEXT("The client mesh has its entity"), ClientEntity);
+
+		TestWorld->TickUntil([ClientEntity]()
+		{
+			return ClientEntity->IsSimulating();
+		});
+		ENTITY_TEST_TRUE(TEXT("The client entity is simulating"), ClientEntity->IsSimulating());
+		ENTITY_TEST_TRUE(TEXT("The client material has no path yet"), ClientMaterial->GetSoftObjectPath().IsNull());
+
+		// What a replicated slot reference does on a client: the slot takes the material before its path.
+		ClientMesh->SetMaterial(TObjectPtr<verse::material>(ClientMaterial), 0);
+		TestWorld->TickAll(TicksToApplyReference);
+
+		const FMassEntityView ViewBeforePath = UE::SceneGraphAPI::Mass::GetEntityView(ClientEntity);
+		ENTITY_TEST_TRUE(TEXT("The client mesh has a Mass entity"), ViewBeforePath.IsValid());
+		if (!bUseDynamicInstance)
+		{
+			ENTITY_TEST_NULL(TEXT("A material without its path leaves no override on the client mesh"),
+				ViewBeforePath.GetConstSharedFragmentDataPtr<FMassOverrideMaterialsFragment>());
+		}
+
+		// A dynamic material instance keeps its pointer and takes the material of the path in place, so the mesh has nothing to rebuild for it.
+		int32 NumRebuildSignals = 0;
+		UMassSignalSubsystem* SignalSubsystem = UWorld::GetSubsystem<UMassSignalSubsystem>(ClientMesh->GetWorld());
+		ENTITY_TEST_NOT_NULL(TEXT("The client world has a Mass signal subsystem"), SignalSubsystem);
+		const FDelegateHandle RebuildSignalHandle = SignalSubsystem->GetSignalDelegateByName(UE::Mass::Signals::MeshVisualPropertyChanged).AddLambda(
+			[&NumRebuildSignals](FName /*SignalName*/, TConstArrayView<FMassEntityHandle> /*Entities*/)
+			{
+				++NumRebuildSignals;
+			});
+		ON_SCOPE_EXIT
+		{
+			SignalSubsystem->GetSignalDelegateByName(UE::Mass::Signals::MeshVisualPropertyChanged).Remove(RebuildSignalHandle);
+		};
+
+		ServerMaterial->SetAssetPath(MaterialPath);
+		TestWorld->TickUntil([ClientMaterial]()
+		{
+			return !ClientMaterial->GetSoftObjectPath().IsNull();
+		});
+		TestWorld->TickAll(TicksToApplyReference);
+		ENTITY_TEST_TRUE(TEXT("The client material received its path"), ClientMaterial->GetSoftObjectPath() == FSoftObjectPath(MaterialPath));
+
+		const FMassEntityView ViewAfterPath = UE::SceneGraphAPI::Mass::GetEntityView(ClientEntity);
+		const FMassOverrideMaterialsFragment* OverrideFragment = ViewAfterPath.GetConstSharedFragmentDataPtr<FMassOverrideMaterialsFragment>();
+		ENTITY_TEST_NOT_NULL(TEXT("The client mesh published its override once the material path arrived"), OverrideFragment);
+		ENTITY_TEST_TRUE(TEXT("The override names the slot"), OverrideFragment->OverrideMaterials.IsValidIndex(0));
+		if (bUseDynamicInstance)
+		{
+			ENTITY_TEST_TRUE(TEXT("The client mesh renders the dynamic material instance"),
+				OverrideFragment->OverrideMaterials[0].Get() == ClientMaterial->GetMaterialInterface());
+			ENTITY_TEST_EQUAL(TEXT("The client mesh did not rebuild when the path of its dynamic material instance arrived"), NumRebuildSignals, 0);
+		}
+		else
+		{
+			ENTITY_TEST_TRUE(TEXT("The client mesh renders the material the path names"),
+				OverrideFragment->OverrideMaterials[0].Get() == ExpectedMaterial);
+			ENTITY_TEST_EQUAL(TEXT("The client mesh rebuilt once when the path of its material arrived"), NumRebuildSignals, 1);
+		}
+
+		ServerMaterial->RemoveReplicationLink(ServerEntity);
+		ServerEntity->RemoveFromParent();
+	};
+
+	It("A client mesh resolves a slot material again when its path arrives after the reference", [TestLatePath]()
+	{
+		TestLatePath(false);
+	});
+
+	It("A client mesh keeps its dynamic material instance when its path arrives after the reference", [TestLatePath]()
+	{
+		TestLatePath(true);
+	});
+
+	It("A consumer that rebinds to another material stops listening to the first one", [this]()
+	{
+		verse::entity* ServerEntity = NewObject<verse::entity>(ServerContext.World);
+		ASimulationEntity::GetRootSimulationEntity(ServerContext.World)->AddEntitiesNative({ ServerEntity });
+		verse::mesh_component* ServerMesh = UE::SceneGraphAPI::GetOrCreateTransientComponentByType<verse::test_physics_cube_mesh_component>(ServerEntity);
+		ENTITY_TEST_NOT_NULL(TEXT("The server entity has a mesh component"), ServerMesh);
+
+		// Both materials replicate without a path, so the client holds them before their paths.
+		verse::material* ServerMaterials[] = { NewObject<verse::material>(ServerContext.World), NewObject<verse::material>(ServerContext.World) };
+		for (verse::material* ServerMaterial : ServerMaterials)
+		{
+			ServerMaterial->CreateReplicationLink(ServerEntity);
+		}
+
+		const auto AreMeshAndMaterialsOnClient = [this, ServerMesh, &ServerMaterials]()
+		{
+			return TestWorld->DoesReplicatedObjectExistOnClient(ServerMesh, ClientId)
+				&& TestWorld->DoesReplicatedObjectExistOnClient(ServerMaterials[0], ClientId)
+				&& TestWorld->DoesReplicatedObjectExistOnClient(ServerMaterials[1], ClientId);
+		};
+		TestWorld->TickUntil(AreMeshAndMaterialsOnClient);
+		ENTITY_TEST_TRUE(TEXT("The mesh and the materials replicated to the client"), AreMeshAndMaterialsOnClient());
+
+		// Any object of the client world can listen, and the mesh component is one.
+		UObject* Listener = TestWorld->FindReplicatedObjectOnClient(ServerMesh, ClientId);
+		ENTITY_TEST_NOT_NULL(TEXT("The listener exists on the client"), Listener);
+		verse::material* FirstMaterial = Cast<verse::material>(TestWorld->FindReplicatedObjectOnClient(ServerMaterials[0], ClientId));
+		verse::material* SecondMaterial = Cast<verse::material>(TestWorld->FindReplicatedObjectOnClient(ServerMaterials[1], ClientId));
+		ENTITY_TEST_NOT_NULL(TEXT("The first material exists on the client"), FirstMaterial);
+		ENTITY_TEST_NOT_NULL(TEXT("The second material exists on the client"), SecondMaterial);
+
+		const TSharedRef<int32> NumNotifications = MakeShared<int32>(0);
+		const auto Bind = [Listener, NumNotifications](UVerseAssetPtr& Asset)
+		{
+			Asset.GetOnAssetPathNameReplicated().AddWeakLambda(Listener, [NumNotifications]()
+			{
+				++(*NumNotifications);
+			});
+		};
+
+		FVerseAssetFirstPathBindings Bindings;
+		UVerseAssetPtr* FirstAssets[] = { FirstMaterial };
+		Bindings.Rebind(Listener, FirstAssets, Bind);
+		ENTITY_TEST_TRUE(TEXT("The consumer listens to the first material"), FirstMaterial->GetOnAssetPathNameReplicated().IsBoundToObject(Listener));
+
+		UVerseAssetPtr* SecondAssets[] = { SecondMaterial };
+		Bindings.Rebind(Listener, SecondAssets, Bind);
+		ENTITY_TEST_TRUE(TEXT("The consumer no longer listens to the first material"), !FirstMaterial->GetOnAssetPathNameReplicated().IsBoundToObject(Listener));
+		ENTITY_TEST_TRUE(TEXT("The consumer listens to the second material"), SecondMaterial->GetOnAssetPathNameReplicated().IsBoundToObject(Listener));
+
+		for (verse::material* ServerMaterial : ServerMaterials)
+		{
+			ServerMaterial->SetAssetPath(MaterialPath);
+		}
+		TestWorld->TickUntil([FirstMaterial, SecondMaterial]()
+		{
+			return !FirstMaterial->GetSoftObjectPath().IsNull() && !SecondMaterial->GetSoftObjectPath().IsNull();
+		});
+		ENTITY_TEST_TRUE(TEXT("Both materials received their path"), !FirstMaterial->GetSoftObjectPath().IsNull() && !SecondMaterial->GetSoftObjectPath().IsNull());
+		ENTITY_TEST_EQUAL(TEXT("Only the path of the material in use reached the consumer"), *NumNotifications, 1);
+
+		for (verse::material* ServerMaterial : ServerMaterials)
+		{
+			ServerMaterial->RemoveReplicationLink(ServerEntity);
+		}
+		ServerEntity->RemoveFromParent();
+	});
+}
 
 } // end namespace FEntityTest
 

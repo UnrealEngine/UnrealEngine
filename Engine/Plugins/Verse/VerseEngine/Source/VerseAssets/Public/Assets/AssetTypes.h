@@ -86,6 +86,12 @@ public:
 	}
 
 	/**
+	 * Whether the consumers of this asset resolve it again when its first path is received by replication (see GetOnAssetPathNameReplicated).
+	 * That first path is then a supported flow and is not reported to the snapshot consumers.
+	 */
+	virtual bool AreConsumersRefreshedOnReplicatedPath() const { return false; }
+
+	/**
 	 * Assigns AssetForEditor from an object path. A NULL path resets it.
 	 */
 	UE_API void SetAssetPath(const FSoftObjectPath& InObjectPath);
@@ -142,7 +148,18 @@ public:
 	UE_API virtual UObject* Load();
 	UE_API virtual TSharedPtr<FStreamableHandle> AsyncLoad(FStreamableDelegate DelegateToCall = FStreamableDelegate());
 
+	/**
+	 * Broadcast on a replicated copy once its path is applied.
+	 * A client can apply the reference to an asset before the asset's first path.
+	 * A holder that keeps what it resolved from an asset without a path listens here and resolves it again.
+	 */
 	FSimpleMulticastDelegate& GetOnAssetPathNameReplicated() { return OnAssetPathNameReplicated; }
+
+	/**
+	 * Whether a listener has a first path to wait for on GetOnAssetPathNameReplicated.
+	 * That is an asset still without its path, in the client world of a listener that is not bound to it yet.
+	 */
+	UE_API bool CanBindToFirstReplicatedPath(TNotNull<const UObject*> Listener) const;
 
 	/** Empty UFunction necessary for verse classes that want to use GroupedRepNotify */
 	UFUNCTION()
@@ -159,6 +176,7 @@ public:
 	 * Consumers that resolve the asset once and keep that resolution (mesh_component snapshots its slot materials) register while they hold it.
 	 * The asset path is expected to be final by then: the lazy assignments (verse::material::ResolveAssetPathFromMaterialPath, PostLoad)
 	 * all run before the instance reaches a consumer, so a later change is reported rather than propagated.
+	 * See AreConsumersRefreshedOnReplicatedPath for the first path received by replication.
 	 * The tracking exists only to feed that validation.
 	 * @see ReportPathChangeUnderSnapshotConsumers
 	 */
@@ -238,6 +256,35 @@ protected:
 
 	/** Manage autonomous replication of the verse asset when it's replicated as a root object. */
 	UE::Net::FNetRootObjectAdapter NetAdapter;
+};
+
+/**
+ * The assets one client consumer listens to for their first replicated path (see UVerseAssetPtr::GetOnAssetPathNameReplicated).
+ * The consumer rebinds with the assets it uses now, which also stops it listening to the ones it no longer uses.
+ */
+class FVerseAssetFirstPathBindings
+{
+public:
+	/**
+	 * Calls Bind for each asset of InAssets the listener can bind to (see UVerseAssetPtr::CanBindToFirstReplicatedPath).
+	 * Removes the listener from every asset bound by an earlier call that InAssets does not hold.
+	 */
+	UE_API void Rebind(TNotNull<const UObject*> Listener, TConstArrayView<UVerseAssetPtr*> InAssets, TFunctionRef<void(UVerseAssetPtr& Asset)> Bind);
+
+	/** Rebind for a consumer of a single asset, which can be null. */
+	void Rebind(TNotNull<const UObject*> Listener, UVerseAssetPtr* InAsset, TFunctionRef<void(UVerseAssetPtr& Asset)> Bind)
+	{
+		Rebind(Listener, MakeArrayView(&InAsset, 1), Bind);
+	}
+
+	/** Removes the listener from every asset bound by an earlier Rebind. */
+	void Reset(TNotNull<const UObject*> Listener)
+	{
+		Rebind(Listener, TConstArrayView<UVerseAssetPtr*>(), [](UVerseAssetPtr& /*Asset*/) {});
+	}
+
+private:
+	TArray<TWeakObjectPtr<UVerseAssetPtr>> BoundAssets;
 };
 
 namespace verse {
@@ -354,6 +401,7 @@ public:
 	UE_API material();
 
 	UE_API virtual UClass* GetAssetStaticClass() const override;
+	virtual bool AreConsumersRefreshedOnReplicatedPath() const override { return true; }
 	UE_API virtual void PostLoad() override;
 	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
 	UE_API virtual void BeginDestroy() override;

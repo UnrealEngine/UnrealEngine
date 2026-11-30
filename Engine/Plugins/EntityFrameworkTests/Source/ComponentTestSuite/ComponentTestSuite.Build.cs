@@ -30,6 +30,7 @@ namespace UnrealBuildTool.Rules
 					"EpicGamesTemporary",
 					"Execution",
 					"Landscape",
+					"VerseAssets",
 					"VerseSpatialMath",
 					"VerseTags",
 					"VerseTagsTestSuite",

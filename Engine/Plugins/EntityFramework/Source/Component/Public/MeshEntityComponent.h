@@ -492,6 +492,12 @@ namespace verse {
 		// Bracket every write to Materials: OnMaterialsChanging before, OnMaterialsChanged after.
 		void OnMaterialsChanging();
 		void OnMaterialsChanged();
+
+		// A client can apply a slot reference before the replicated path of its material, which leaves the slot resolved without the path.
+		// The component listens for the path of each cached material while it is initialized, and resolves its materials again when one arrives.
+		void BindMaterialPathReplicated();
+		void UnbindMaterialPathReplicated();
+		void OnMaterialPathReplicated();
 		void OnVisualPropertyChanged();
 
 		UE_API void OnRep_Enabled();

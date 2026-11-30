@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Assets/AssetTypes.h"
 #include "Component.h"
 #include "IForwardsSelectionToTypedElement.h"
 #include "PlaybackPresentation.h"
@@ -147,6 +148,12 @@ private:
 	COMPONENT_API void OnPropertyChangedFromVerse(verse::string const& PropertyName);
 	void OnPropertyChanged(const FProperty* Property);
 	void UpdateMaterialReplicationLink(const FProperty* Property);
+
+	// A client can apply a material reference before the replicated path of that material, which binds the parameter without the path.
+	// The component listens for the path of each material its properties hold and binds its material parameters again when one arrives.
+	void RebindMaterialPaths();
+	void OnMaterialPathReplicated();
+	FVerseAssetFirstPathBindings MaterialPathBindings;
 
 	COMPONENT_API void OnRep_Enabled();
 	COMPONENT_API void OnRep_StartCounter();

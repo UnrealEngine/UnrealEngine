@@ -402,11 +402,57 @@ const TSoftObjectPtr<UObject>& UVerseAssetPtr::GetSoftObjectPtr()
 	return AssetForEditor;
 }
 
+bool UVerseAssetPtr::CanBindToFirstReplicatedPath(TNotNull<const UObject*> Listener) const
+{
+	const UObject* ListenerObject = Listener;
+	if (!GetSoftObjectPath().IsNull() || OnAssetPathNameReplicated.IsBoundToObject(ListenerObject))
+	{
+		return false;
+	}
+
+	// Only a client receives the path of an asset after the asset exists.
+	const UWorld* World = ListenerObject->GetWorld();
+	return World && World->IsNetMode(NM_Client);
+}
+
+void FVerseAssetFirstPathBindings::Rebind(
+	TNotNull<const UObject*> Listener,
+	TConstArrayView<UVerseAssetPtr*> InAssets,
+	TFunctionRef<void(UVerseAssetPtr& Asset)> Bind)
+{
+	const UObject* ListenerObject = Listener;
+	for (int32 Index = BoundAssets.Num() - 1; Index >= 0; --Index)
+	{
+		UVerseAssetPtr* BoundAsset = BoundAssets[Index].Get();
+		if (BoundAsset != nullptr && InAssets.Contains(BoundAsset))
+		{
+			continue;
+		}
+
+		if (BoundAsset != nullptr)
+		{
+			BoundAsset->GetOnAssetPathNameReplicated().RemoveAll(ListenerObject);
+		}
+		BoundAssets.RemoveAtSwap(Index);
+	}
+
+	for (UVerseAssetPtr* Asset : InAssets)
+	{
+		if (Asset != nullptr && Asset->CanBindToFirstReplicatedPath(Listener))
+		{
+			Bind(*Asset);
+			BoundAssets.Add(Asset);
+		}
+	}
+}
+
 void UVerseAssetPtr::OnRep_AssetForEditor(const TSoftObjectPtr<UObject>& PreviousAssetForEditor)
 {
 	// Replication has already written AssetForEditor, so the rep notify's previous value is the path a change is reported from.
 	// An asset PostNetReceive callbacks already resolved for the received path is kept; one cached for the previous path is dropped.
-	SyncAssetPath(/*bReportToSnapshotConsumers*/ true, &PreviousAssetForEditor.ToSoftObjectPath());
+	// The first path is not reported for an asset whose consumers are refreshed on it (see AreConsumersRefreshedOnReplicatedPath).
+	const bool bReportToSnapshotConsumers = !AreConsumersRefreshedOnReplicatedPath() || !PreviousAssetForEditor.IsNull();
+	SyncAssetPath(bReportToSnapshotConsumers, &PreviousAssetForEditor.ToSoftObjectPath());
 
 	PostSetAssetPath();
 	OnAssetPathNameReplicated.Broadcast();

@@ -255,6 +255,7 @@ namespace verse {
 		// A re-initialization can find the cache unchanged, in which case the refresh above did not register it.
 		RegisterAsMaterialSnapshotConsumer();
 #endif // WITH_VERSE_ASSET_PATH_CHECKS
+		BindMaterialPathReplicated();
 
 		if (Impl)
 		{
@@ -319,6 +320,7 @@ namespace verse {
 		UnregisterAsMeshSnapshotConsumer();
 		UnregisterAsMaterialSnapshotConsumer();
 #endif // WITH_VERSE_ASSET_PATH_CHECKS
+		UnbindMaterialPathReplicated();
 
 		if (Impl)
 		{
@@ -355,6 +357,8 @@ namespace verse {
 		if (Impl)
 		{
 			RefreshMaterialCache();
+			// An unchanged cache does not come back through OnMaterialsChanged, and the component may have had no world when it initialized.
+			BindMaterialPathReplicated();
 			if (UE::SceneGraph::MeshVisualization::ShouldAddToWorld(*this))
 			{
 				Impl->AddToWorld();
@@ -1219,19 +1223,52 @@ namespace verse {
 #if WITH_VERSE_ASSET_PATH_CHECKS
 		UnregisterAsMaterialSnapshotConsumer();
 #endif // WITH_VERSE_ASSET_PATH_CHECKS
+		UnbindMaterialPathReplicated();
 	}
 
 	void mesh_component::OnMaterialsChanged()
 	{
-#if WITH_VERSE_ASSET_PATH_CHECKS
 		// Only an initialized component has a Mass entity holding the snapshot.
 		if (IsInitialized())
 		{
+#if WITH_VERSE_ASSET_PATH_CHECKS
 			RegisterAsMaterialSnapshotConsumer();
-		}
 #endif // WITH_VERSE_ASSET_PATH_CHECKS
+			BindMaterialPathReplicated();
+		}
 		OnVisualPropertyChanged();
 		OnMaterialsChangedEvent.Broadcast(*this);
+	}
+
+	void mesh_component::BindMaterialPathReplicated()
+	{
+		for (const TObjectPtr<material>& Material : Materials)
+		{
+			if (Material && Material->CanBindToFirstReplicatedPath(this))
+			{
+				Material->GetOnAssetPathNameReplicated().AddUObject(this, &mesh_component::OnMaterialPathReplicated);
+			}
+		}
+	}
+
+	void mesh_component::UnbindMaterialPathReplicated()
+	{
+		for (const TObjectPtr<material>& Material : Materials)
+		{
+			if (Material)
+			{
+				Material->GetOnAssetPathNameReplicated().RemoveAll(this);
+			}
+		}
+	}
+
+	void mesh_component::OnMaterialPathReplicated()
+	{
+		if (Impl)
+		{
+			// The slots hold the same wrappers, so the implementation is told here that they resolve differently.
+			Impl->OnVisualPropertyChanged();
+		}
 	}
 
 #if WITH_VERSE_ASSET_PATH_CHECKS
