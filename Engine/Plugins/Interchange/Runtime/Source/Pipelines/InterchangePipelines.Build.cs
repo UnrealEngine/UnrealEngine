@@ -34,6 +34,7 @@ namespace UnrealBuildTool.Rules
 					"ImageCore",
 					"InputCore",
 					"InterchangeImport",
+					"RenderCore",
 					"Slate",
 					"SlateCore",
 					"VariantManagerContent",
