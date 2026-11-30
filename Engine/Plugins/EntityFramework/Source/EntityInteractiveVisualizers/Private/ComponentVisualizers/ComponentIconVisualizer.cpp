@@ -153,14 +153,14 @@ class FComponentIconVisualizer final : public IVisualizer, public ISelector
 public:
 	FComponentIconVisualizer(UE::Editor::DataStorage::RowHandle InRow, const FComponentIconVisualizerParams& Params)
 		: Row(InRow)
-		, Icon(Cast<UTexture2D>(Params.IconPath.TryLoad()))
+		, Icon(Params.Icon)
 		, Color(Params.Color)
-		, WorldSize(Params.WorldSize)
+		, SpriteScale(Params.SpriteScale)
 		, bUseEntityIconsShowFlag(Params.bUseEntityIconsShowFlag)
 		, SpriteCategoryIndex(GEngine->GetSpriteCategoryIndex(Params.SpriteCategory))
 		, bStandsForSharedTransform(Params.bStandsForSharedTransform)
 	{
-		ensureMsgf(Icon.IsValid(), TEXT("Component icon '%s' is not a loadable UTexture2D."), *Params.IconPath.ToString());
+		ensureMsgf(Icon.IsValid(), TEXT("Component icon visualizer made without an icon texture."));
 	}
 
 	//~ Begin IVisualizer Interface
@@ -235,14 +235,15 @@ public:
 	//~ End ISelector Interface
 
 private:
-	FVector2f GetHalfExtents(float ViewScale) const;
+	FVector2f GetHalfExtents(const FVector2f& TextureSize, float ViewScale) const;
+	FVector2f GetIconSize() const;
 
 	const UE::Editor::DataStorage::RowHandle Row;
 
 	TStrongObjectPtr<UTexture2D> Icon;
 
 	const FLinearColor Color;
-	const float WorldSize;
+	const float SpriteScale;
 	const bool bUseEntityIconsShowFlag;
 	const int32 SpriteCategoryIndex;
 	const bool bStandsForSharedTransform;
@@ -253,19 +254,17 @@ private:
 	mutable TMap<uint32, bool> IsDrawnPerView;
 };
 
-FVector2f FComponentIconVisualizer::GetHalfExtents(float ViewScale) const
+// Same sizing as FSpriteSceneProxy.
+FVector2f FComponentIconVisualizer::GetHalfExtents(const FVector2f& TextureSize, float ViewScale) const
 {
-	const float TextureSizeX = Icon.IsValid() ? static_cast<float>(Icon->GetSizeX()) : 0.0f;
-	const float TextureSizeY = Icon.IsValid() ? static_cast<float>(Icon->GetSizeY()) : 0.0f;
-	const float LongestSide = FMath::Max(TextureSizeX, TextureSizeY);
-	if (LongestSide <= 0.0f)
-	{
-		return FVector2f::ZeroVector;
-	}
+	return TextureSize * (0.25f * SpriteScale * UBillboardComponent::EditorScale * ViewScale);
+}
 
-	// FSpriteSceneProxy applies the editor's Billboard Scale setting the same way.
-	const float HalfExtentScale = 0.5f * WorldSize * UBillboardComponent::EditorScale * ViewScale / LongestSide;
-	return FVector2f(HalfExtentScale * TextureSizeX, HalfExtentScale * TextureSizeY);
+// Resource size, as FSpriteSceneProxy: includes the LOD bias.
+FVector2f FComponentIconVisualizer::GetIconSize() const
+{
+	const FTexture* TextureResource = Icon.IsValid() ? Icon->GetResource() : nullptr;
+	return TextureResource ? FVector2f(static_cast<float>(TextureResource->GetSizeX()), static_cast<float>(TextureResource->GetSizeY())) : FVector2f::ZeroVector;
 }
 
 void FComponentIconVisualizer::Render(IToolsContextRenderAPI* RenderAPI) const
@@ -309,7 +308,8 @@ void FComponentIconVisualizer::Render(IToolsContextRenderAPI* RenderAPI) const
 	}
 
 	const FVector Position = GetEntityTransformNoScale(*Component).GetTranslation();
-	const FVector2f HalfExtents = GetHalfExtents(GetViewScale(*View, Position));
+	const FVector2f TextureSize = GetIconSize();
+	const FVector2f HalfExtents = GetHalfExtents(TextureSize, GetViewScale(*View, Position));
 	if (HalfExtents.IsZero())
 	{
 		return;
@@ -334,9 +334,9 @@ void FComponentIconVisualizer::Render(IToolsContextRenderAPI* RenderAPI) const
 		DrawColor,
 		SDPG_World,
 		0.0f,
-		static_cast<float>(TextureResource->GetSizeX()),
+		TextureSize.X,
 		0.0f,
-		static_cast<float>(TextureResource->GetSizeY()));
+		TextureSize.Y);
 	PDI->SetHitProxy(nullptr);
 
 	bIsDrawn = true;
@@ -382,7 +382,7 @@ FInputRayHit FComponentIconVisualizer::HoverHitTest(const FInputDeviceRay& Ray, 
 	}
 
 	const FVector Offset = Ray.WorldRay.PointAt(HitDistance) - Position;
-	const FVector2f HalfExtents = GetHalfExtents(GetViewScale(CameraState, Position));
+	const FVector2f HalfExtents = GetHalfExtents(GetIconSize(), GetViewScale(CameraState, Position));
 	if (FMath::Abs(FVector::DotProduct(Offset, CameraState.Right())) > HalfExtents.X
 		|| FMath::Abs(FVector::DotProduct(Offset, CameraState.Up())) > HalfExtents.Y)
 	{
@@ -404,7 +404,8 @@ FTransform FComponentIconVisualizer::GetTargetLocalToWorld() const
 
 UE::Geometry::FAxisAlignedBox3d FComponentIconVisualizer::GetTargetBounds() const
 {
-	const double HalfSize = 0.5 * WorldSize;
+	const FVector2f HalfExtents = GetHalfExtents(GetIconSize(), 1.0f);
+	const double HalfSize = FMath::Max(HalfExtents.X, HalfExtents.Y);
 	return UE::Geometry::FAxisAlignedBox3d(FVector3d(-HalfSize), FVector3d(HalfSize));
 }
 

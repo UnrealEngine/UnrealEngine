@@ -17,15 +17,18 @@
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "Entity.h"
+#include "EntityEditorStyle.h"
 #include "EntityTypedElementSupport.h"
 #include "GameFramework/Actor.h"
 #include "IForwardsSelectionToTypedElement.h"
 #include "Misc/CoreDelegates.h"
+#include "Rendering/SlateSVGRasterizer.h"
 #include "SceneGraphUtil.h"
-#include "TextureCompiler.h"
+#include "TextureResource.h"
 #include "TransformEntityComponent.h"
 #include "UObject/ObjectKey.h"
 #include "UObject/UObjectIterator.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "VisualizerColumns.h"
 
 namespace UE::InteractiveVisualizers::Entity
@@ -35,21 +38,90 @@ namespace DefaultComponentIconLocals
 {
 	using namespace UE::Editor::DataStorage;
 
-	// Same sprite and size as a default UBillboardComponent.
+	// Each mip is rasterized from the SVG, not downsampled.
+	UTexture2D* CreateIconTextureFromSvg(const FString& SvgPath, int32 MaxPixelSize)
+	{
+		FIntPoint Size;
+		TArray<uint8> Pixels = FSlateSVGRasterizer::RasterizeSVGFromFile(SvgPath, MaxPixelSize, Size);
+		if (Pixels.IsEmpty())
+		{
+			return nullptr;
+		}
+
+		UTexture2D* const Texture = UTexture2D::CreateTransient(Size.X, Size.Y, PF_B8G8R8A8);
+		if (Texture == nullptr)
+		{
+			return nullptr;
+		}
+
+		// Nothing to stream the mips from.
+		Texture->NeverStream = true;
+
+		TIndirectArray<FTexture2DMipMap>& Mips = Texture->GetPlatformData()->Mips;
+		const int32 NumMips = FMath::FloorLog2(static_cast<uint32>(FMath::Max(Size.X, Size.Y))) + 1;
+		for (int32 MipIndex = 0; MipIndex < NumMips; ++MipIndex)
+		{
+			if (MipIndex > 0)
+			{
+				const FIntPoint MipSize(FMath::Max(1, Size.X >> MipIndex), FMath::Max(1, Size.Y >> MipIndex));
+				Pixels = FSlateSVGRasterizer::RasterizeSVGFromFile(SvgPath, MipSize);
+				if (Pixels.IsEmpty())
+				{
+					break;
+				}
+				Mips.Add(new FTexture2DMipMap(MipSize.X, MipSize.Y, 1));
+			}
+
+			FByteBulkData& BulkData = Mips[MipIndex].BulkData;
+			BulkData.Lock(LOCK_READ_WRITE);
+			FMemory::Memcpy(BulkData.Realloc(Pixels.Num()), Pixels.GetData(), Pixels.Num());
+			BulkData.Unlock();
+		}
+
+		Texture->UpdateResource();
+		return Texture;
+	}
+
+	// Shared by every default icon, which keep it alive. Failures are not retried.
+	TStrongObjectPtr<UTexture2D> GetEntityIconTexture()
+	{
+		check(IsInGameThread());
+
+		static TWeakObjectPtr<UTexture2D> CachedTexture;
+		static bool bCreationFailed = false;
+		if (UTexture2D* const Texture = CachedTexture.Get())
+		{
+			return TStrongObjectPtr<UTexture2D>(Texture);
+		}
+
+		if (bCreationFailed)
+		{
+			return nullptr;
+		}
+
+		const FString SvgPath = FEntityEditorStyle::Get().RootToContentDir(TEXT("Entity_64"), TEXT(".svg"));
+		TStrongObjectPtr<UTexture2D> Texture(CreateIconTextureFromSvg(SvgPath, 256));
+		ensureMsgf(Texture.IsValid(), TEXT("Entity icon '%s' could not be rasterized."), *SvgPath);
+		CachedTexture = Texture.Get();
+		bCreationFailed = !Texture.IsValid();
+		return Texture;
+	}
+
 	FComponentIconVisualizerParams MakeDefaultIconParams()
 	{
 		FComponentIconVisualizerParams Params;
-		Params.IconPath = FSoftObjectPath(TEXT("/Engine/EditorResources/S_Actor.S_Actor"));
 		Params.bUseEntityIconsShowFlag = true;
 		Params.bStandsForSharedTransform = true;
 
-		if (UTexture2D* Sprite = Cast<UTexture2D>(Params.IconPath.TryLoad()))
+		// Size and scale of most actor sprites.
+		Params.Icon = GetEntityIconTexture();
+		Params.SpriteScale = 0.5f;
+		if (!Params.Icon.IsValid())
 		{
-			// A compiling texture reports its placeholder's size.
-			FTextureCompilingManager::Get().FinishCompilation({ Sprite });
-			Params.WorldSize = 0.5f * static_cast<float>(FMath::Max(Sprite->GetSizeX(), Sprite->GetSizeY()));
+			// UBillboardComponent's default sprite and scale.
+			Params.Icon.Reset(LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EditorResources/S_Actor.S_Actor")));
+			Params.SpriteScale = 1.0f;
 		}
-
 		return Params;
 	}
 
@@ -435,14 +507,12 @@ namespace DefaultComponentIconLocals
 		const bool bHasDefaultIcon = DataStorage.HasColumns<FEntityDefaultComponentIconTag>(TransformRow);
 		if (bIsDesired && !bHasDefaultIcon)
 		{
-			static const FComponentIconVisualizerParams DefaultIconParams = MakeDefaultIconParams();
-
 			// UVisualizerTool matches visualizers to its world through this column.
 			if (!DataStorage.HasColumns<FTypedElementWorldColumn>(TransformRow))
 			{
 				DataStorage.AddColumn(TransformRow, FTypedElementWorldColumn{ .World = World });
 			}
-			DataStorage.AddColumn(TransformRow, FITFPersistentVisualizerColumn{ .Visualizer = MakeComponentIconVisualizer(TransformRow, DefaultIconParams) });
+			DataStorage.AddColumn(TransformRow, FITFPersistentVisualizerColumn{ .Visualizer = MakeComponentIconVisualizer(TransformRow, MakeDefaultIconParams()) });
 			DataStorage.AddColumn<FEntityDefaultComponentIconTag>(TransformRow);
 		}
 		else if (!bIsDesired && bHasDefaultIcon)

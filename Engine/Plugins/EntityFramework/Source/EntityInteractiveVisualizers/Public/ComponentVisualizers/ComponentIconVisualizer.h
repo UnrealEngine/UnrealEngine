@@ -3,10 +3,11 @@
 #pragma once
 
 #include "DataStorage/Handles.h"
+#include "Engine/Texture2D.h"
 #include "Math/Color.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
-#include "UObject/SoftObjectPath.h"
+#include "UObject/StrongObjectPtr.h"
 
 namespace UE::InteractiveVisualizers
 {
@@ -18,12 +19,13 @@ namespace UE::InteractiveVisualizers::Entity
 
 struct FComponentIconVisualizerParams
 {
-	/** UTexture2D, loaded synchronously. */
-	FSoftObjectPath IconPath;
+	/** Loaded asset or texture built at runtime. */
+	TStrongObjectPtr<UTexture2D> Icon;
 
 	FLinearColor Color = FLinearColor::White;
 
-	float WorldSize = 32.0f;
+	/** As FSpriteSceneProxy: half extents are 0.25 * SpriteScale * texture size. */
+	float SpriteScale = 1.0f;
 
 	/** Draws only in views with the Entity Icons show flag on. */
 	bool bUseEntityIconsShowFlag = false;

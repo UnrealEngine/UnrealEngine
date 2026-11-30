@@ -22,7 +22,8 @@
 #include "SphereLightEntityComponent.h"
 #include "SpotLightEntityComponent.h"
 #include "TextDisplayComponent.h"
-#include "TextureCompiler.h"
+#include "UObject/SoftObjectPath.h"
+#include "UObject/StrongObjectPtr.h"
 
 namespace UE::InteractiveVisualizers::Entity
 {
@@ -58,13 +59,8 @@ namespace UE::InteractiveVisualizers::Entity
 				return nullptr;
 			}
 
-			// A compiling texture reports its placeholder's size.
-			FTextureCompilingManager::Get().FinishCompilation({ Sprite });
-
-			// Matches FSpriteSceneProxy: half extents are 0.25 * scale * texture size.
-			const float WorldSize = 0.5f * SpriteScale * FMath::Max(Sprite->GetSizeX(), Sprite->GetSizeY());
 			return MakeComponentIconVisualizer(
-				Row, { .IconPath = FSoftObjectPath(Sprite), .WorldSize = WorldSize, .SpriteCategory = SpriteCategory });
+				Row, { .Icon = TStrongObjectPtr<UTexture2D>(Sprite), .SpriteScale = SpriteScale, .SpriteCategory = SpriteCategory });
 		}
 	}
 
