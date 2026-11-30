@@ -40,7 +40,7 @@ namespace UE::TextureSynthesis::Tests::ModelKinds
 			return;
 		}
 		const FImage* Image = Images.Find(Albedo);
-		if (!Test.TestTrue(TEXT("FinishRequest gives the Albedo only"), Images.Num() == 1 && Image != nullptr))
+		if (!Test.TestTrue(TEXT("FinishRequest gives the Albedo only"), Images.Num() == 1 && Image != nullptr) || Image == nullptr)
 		{
 			return;
 		}
