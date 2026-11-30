@@ -23,16 +23,16 @@ public:
 	UE_API EPipelineExitStatus GetExitStatus() const;
 
 	UE_API void SetErrorMessage(const FString& InErrorMessage);
-	UE_API const FString& GetErrorMessage() const;
+	UE_API FString GetErrorMessage() const;
 
 	UE_API void SetErrorNodeName(const FString& InErrorNodeName);
-	UE_API const FString& GetErrorNodeName() const;
+	UE_API FString GetErrorNodeName() const;
 
 	UE_API void SetErrorNodeCode(int32 InErrorNodeCode);
 	UE_API int32 GetErrorNodeCode() const;
 
 	UE_API void SetErrorNodeMessage(const FString& InErrorNodeMessage);
-	UE_API const FString& GetErrorNodeMessage() const;
+	UE_API FString GetErrorNodeMessage() const;
 
 	UE_API void SetEndFrameMarker(bool bInEndFrameMarker);
 	UE_API bool GetEndFrameMarker() const;

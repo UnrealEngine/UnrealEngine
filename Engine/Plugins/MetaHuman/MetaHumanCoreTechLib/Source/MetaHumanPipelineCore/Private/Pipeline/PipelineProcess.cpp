@@ -6,6 +6,10 @@
 #include "Pipeline/Node.h"
 #include "MetaHumanTrace.h"
 #include "Async/Async.h"
+#include "HAL/Event.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/Runnable.h"
+#include "HAL/RunnableThread.h"
 #include "Internationalization/TextLocalizationResource.h"
 
 #if WITH_EDITOR
@@ -1118,56 +1122,138 @@ void FPipelineProcess::PushSingleThreaded()
 
 // Process the pipeline using a thread per node
 
+namespace
+{
+class FPipelineNodeWorkerRunnable final : public FRunnable
+{
+public:
+	FPipelineNodeWorkerRunnable(
+		TUniquePtr<UE::Geometry::FAsyncTaskExecuterWithAbort<FPipelineNodeProcess>> InProcess,
+		FEvent* InStartEvent,
+		const FThreadSafeBool* InShouldRun)
+		: Process(MoveTemp(InProcess))
+		, StartEvent(InStartEvent)
+		, bShouldRun(InShouldRun)
+	{
+	}
+
+	virtual uint32 Run() override
+	{
+		StartEvent->Wait();
+		if (*bShouldRun)
+		{
+			Process->StartSynchronousTask();
+		}
+		return 0;
+	}
+
+private:
+	TUniquePtr<UE::Geometry::FAsyncTaskExecuterWithAbort<FPipelineNodeProcess>> Process;
+	FEvent* StartEvent = nullptr;
+	const FThreadSafeBool* bShouldRun = nullptr;
+};
+}
+
 void FPipelineProcess::PushThreadPerNode()
 {
 	MHA_CPUPROFILER_EVENT_SCOPE_STR("PushThreadPerNode");
 
-	UE_LOGF(LogMetaHumanPipeline, Display, "");
-	UE_LOGF(LogMetaHumanPipeline, Display, "Run start, thread per node");
-
-	// Create a task to process each node
-	// If we are a synchronous run, then ensure the InternalSyncNode is run synchronously in the calling thread (the game thread)
-	// so that its messages, eg frame complete, are correctly routed (delivered directly to the game thread rather than a task 
-	// destined for the game thread)
-
-	TArray<UE::Geometry::FAsyncTaskExecuterWithAbort<FPipelineNodeProcess>*> Processes;
-	Processes.Reserve(Nodes.Num());
-
-	UE::Geometry::FAsyncTaskExecuterWithAbort<FPipelineNodeProcess>* InternalSyncNodeProcess = nullptr;
-
-	for (const TSharedPtr<FNode>& Node : Nodes)
+	// Node workers block waiting on bounded inter-node queues until the pipeline finishes, so
+	// sharing GThreadPool can deadlock if concurrent engine work leaves any downstream node queued.
+	// Create one dedicated FRunnableThread per background node, gated behind a manual-reset start
+	// event so no node executes before every required OS thread has been created. If any thread
+	// creation fails (or multithreading is disabled), release the already-created threads cleanly
+	// without executing any nodes and fall back to PushSingleThreaded().
+	const bool bRunSyncNodeOnCaller = PipelineRunParameters.GetMode() == UE::MetaHuman::Pipeline::EPipelineMode::PushSyncNodes;
+	if (!FPlatformProcess::SupportsMultithreading())
 	{
-		UE::Geometry::FAsyncTaskExecuterWithAbort<FPipelineNodeProcess>* Process = new UE::Geometry::FAsyncTaskExecuterWithAbort<FPipelineNodeProcess>(Node, this);
+		UE_LOGF(LogMetaHumanPipeline, Warning, "Multithreading is disabled for PushThreadPerNode. Falling back to single-threaded execution.");
+		PushSingleThreaded();
+		return;
+	}
+
+	FEventRef StartEvent(EEventMode::ManualReset);
+	FThreadSafeBool bShouldRun = false;
+
+	struct FNodeWorker
+	{
+		TUniquePtr<FPipelineNodeWorkerRunnable> Runnable;
+		TUniquePtr<FRunnableThread> Thread;
+	};
+
+	TArray<FNodeWorker> Workers;
+	Workers.Reserve(Nodes.Num());
+
+	TUniquePtr<UE::Geometry::FAsyncTaskExecuterWithAbort<FPipelineNodeProcess>> InternalSyncNodeProcess;
+	bool bAllThreadsCreated = true;
+
+	for (int32 NodeIndex = 0; NodeIndex < Nodes.Num(); ++NodeIndex)
+	{
+		const TSharedPtr<FNode>& Node = Nodes[NodeIndex];
+		TUniquePtr<UE::Geometry::FAsyncTaskExecuterWithAbort<FPipelineNodeProcess>> Process =
+			MakeUnique<UE::Geometry::FAsyncTaskExecuterWithAbort<FPipelineNodeProcess>>(Node, this);
 		Process->GetTask().SetAbortSource(&TaskWrapper->bAbort);
 
-		if (Node == InternalSyncNode && PipelineRunParameters.GetMode() == UE::MetaHuman::Pipeline::EPipelineMode::PushSyncNodes)
+		if (Node == InternalSyncNode && bRunSyncNodeOnCaller)
 		{
-			InternalSyncNodeProcess = Process;
+			InternalSyncNodeProcess = MoveTemp(Process);
 		}
 		else
 		{
-			Processes.Add(Process);
-			Process->StartBackgroundTask();
+			FNodeWorker& Worker = Workers.AddDefaulted_GetRef();
+			Worker.Runnable = MakeUnique<FPipelineNodeWorkerRunnable>(MoveTemp(Process), StartEvent.Get(), &bShouldRun);
+			const FString ThreadName = FString::Printf(TEXT("MetaHumanPipeline #%d"), NodeIndex);
+			// 0 requests the platform/process default stack size (matching standard UE worker threads,
+			// since solver/NNE/OpenCV/Eigen nodes can require >128 KB of stack).
+			Worker.Thread.Reset(FRunnableThread::Create(Worker.Runnable.Get(), *ThreadName, 0, TPri_Normal, FPlatformAffinity::GetPoolThreadMask()));
+			if (!Worker.Thread)
+			{
+				bAllThreadsCreated = false;
+				break;
+			}
 		}
 	}
 
+	if (!bAllThreadsCreated)
+	{
+		StartEvent->Trigger();
+		for (FNodeWorker& Worker : Workers)
+		{
+			if (Worker.Thread)
+			{
+				Worker.Thread->WaitForCompletion();
+			}
+		}
+		Workers.Reset();
+		InternalSyncNodeProcess.Reset();
+
+		UE_LOGF(LogMetaHumanPipeline, Warning, "Failed to create dedicated worker threads for PushThreadPerNode (%d nodes). Falling back to single-threaded execution.", Nodes.Num());
+		PushSingleThreaded();
+		return;
+	}
+
+	UE_LOGF(LogMetaHumanPipeline, Display, "");
+	UE_LOGF(LogMetaHumanPipeline, Display, "Run start, thread per node");
+
+	bShouldRun = true;
+	StartEvent->Trigger();
+
+	// If we are a synchronous run, InternalSyncNode runs synchronously on the calling thread
+	// (the game thread) so frame-complete messages are delivered directly without queuing back.
 	if (InternalSyncNodeProcess)
 	{
 		InternalSyncNodeProcess->StartSynchronousTask();
 	}
 
-	// Wait for each task to complete
-
-	for (auto Process : Processes)
+	// Wait for each worker thread to complete before tearing down its runnable.
+	for (FNodeWorker& Worker : Workers)
 	{
-		Process->EnsureCompletion();
-		delete Process;
+		Worker.Thread->WaitForCompletion();
+		Worker.Thread.Reset();
+		Worker.Runnable.Reset();
 	}
 
-	if (InternalSyncNodeProcess)
-	{
-		delete InternalSyncNodeProcess;
-	}
+	InternalSyncNodeProcess.Reset();
 
 	UE_LOGF(LogMetaHumanPipeline, Display, "Run end");
 }

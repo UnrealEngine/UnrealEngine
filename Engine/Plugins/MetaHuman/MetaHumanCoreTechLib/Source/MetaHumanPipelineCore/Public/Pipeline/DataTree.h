@@ -93,6 +93,25 @@ public:
 	}
 
 	template<typename T>
+	T GetDataCopy(const FString& InName) const
+	{
+		checkf(!InName.IsEmpty(), TEXT("Empty name"));
+
+		FScopeLock ScopeLock(&Mutex);
+
+		TSharedPtr<const FDataTree> Child = GetChild(InName);
+		if (!Child)
+		{
+			UE_LOGF(LogMetaHumanPipeline, Warning, "Failed to find [%ls]", *InName);
+			UE_LOGF(LogMetaHumanPipeline, Warning, "Tree [%ls]", *ToString());
+		}
+		checkf(Child, TEXT("Data does not exist"));
+		checkf(Child->Data.IsType<T>(), TEXT("Data is wrong type"));
+
+		return Child->Data.Get<T>();
+	}
+
+	template<typename T>
 	T&& MoveData(const FString& InName)
 	{
 		checkf(!InName.IsEmpty(), TEXT("Empty name"));
