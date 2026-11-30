@@ -43,7 +43,45 @@ namespace ChaosModularVehicleCVars
 	FAutoConsoleVariableRef EnableStateNetSerializeDebugPrinting(TEXT("p.ModularVehicle.EnableStateNetSerializeDebugPrinting"), bEnableStateNetSerializeDebugPrinting, TEXT("Enable/Disable debug logging during NetSerialization. Default: false"));
 	int32 ResimOutputMode = 0;
 	FAutoConsoleVariableRef CVarResimOutputMode(TEXT("p.ModularVehicle.ResimOutputMode"), ResimOutputMode, TEXT("Processing mode for sim outputs during resim. 0 = none (default), 1 = last resim frame only, 2 = all frames."));
+
+	/** The p.ModularVehicle.ResimOutputMode values. */
+	enum class EResimOutputMode : int32
+	{
+		None = 0,
+		FinalResimFrameOnly = 1,
+		AllFrames = 2,
+	};
 };
+
+bool FModularVehicleSimulation::ShouldFillOutputState(const Chaos::FPBDRigidsSolver& Solver)
+{
+	if (Solver.GetEvolution() == nullptr)
+	{
+		return true;
+	}
+
+	using ChaosModularVehicleCVars::EResimOutputMode;
+	switch (static_cast<EResimOutputMode>(ChaosModularVehicleCVars::ResimOutputMode))
+	{
+		case EResimOutputMode::None:
+		{
+			return !Solver.GetEvolution()->IsResimming();
+		}
+		case EResimOutputMode::FinalResimFrameOnly:
+		{
+			const Chaos::FRewindData* RewindData = Solver.GetRewindData();
+			return !Solver.GetEvolution()->IsResimming() || (RewindData && RewindData->IsFinalResim());
+		}
+		case EResimOutputMode::AllFrames:
+		{
+			return true;
+		}
+		default:
+		{
+			return false;
+		}
+	}
+}
 
 namespace ChaosModularVehicleSnapshotCodec
 {
@@ -762,43 +800,11 @@ TUniquePtr<FModularVehicleAsyncOutput> FModularVehicleAsyncInput::Simulate(UWorl
 				}
 			}
 
-			Chaos::FPhysicsSolver* Solver = Proxy->GetSolver<Chaos::FPhysicsSolver>();
-			if (Solver && Solver->GetEvolution())
+			// Without a solver there is no resim to skip, so the output is filled.
+			const Chaos::FPhysicsSolver* Solver = Proxy->GetSolver<Chaos::FPhysicsSolver>();
+			if (Solver == nullptr || FModularVehicleSimulation::ShouldFillOutputState(*Solver))
 			{
-				FModularVehicleAsyncOutput& OutputData = *Output.Get();
-				Chaos::FRewindData* RewindData = Solver->GetRewindData();
-				switch (ChaosModularVehicleCVars::ResimOutputMode)
-				{
-					case 0:
-					{
-						if (!Solver->GetEvolution()->IsResimming())
-						{
-							Sim->FillOutputState(OutputData);
-						}
-						break;
-					}
-					case 1:
-					{
-						if (!Solver->GetEvolution()->IsResimming() || (RewindData && RewindData->IsFinalResim()))
-						{
-							Sim->FillOutputState(OutputData);
-						}
-						break;
-					}
-
-					case 2:
-					{
-						Sim->FillOutputState(OutputData);
-						break;
-					}
-					default:
-						break;
-				}
-			}
-			else
-			{
-				FModularVehicleAsyncOutput& OutputData = *Output.Get();
-				Sim->FillOutputState(OutputData);
+				Sim->FillOutputState(*Output.Get());
 			}
 		}
 	}

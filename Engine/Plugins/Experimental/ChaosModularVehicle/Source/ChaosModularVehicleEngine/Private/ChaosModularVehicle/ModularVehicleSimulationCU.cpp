@@ -207,7 +207,12 @@ void FModularVehicleSimulation::OnContactModification(Chaos::FCollisionContactMo
 
 	if (SimModuleTree.IsValid())
 	{
-		SimModuleTree->OnContactModification(Modifier, Proxy);
+		// Excludes the game thread rebuilding or removing modules while the callback or the walk reads them.
+		UE::TReadScopeLock TreeConfigLock(TreeConfigurationLock);
+		if (!ContactModificationCallback.ExecuteIfBound(this, Modifier, Proxy, SimModuleTree.Get()))
+		{
+			SimModuleTree->OnContactModification(Modifier, Proxy);
+		}
 	}
 }
 
@@ -249,7 +254,12 @@ void FModularVehicleSimulation::PostSolve(UWorld* InWorld, float DeltaSeconds, I
 
 	if (SimModuleTree.IsValid())
 	{
-		SimModuleTree->PostSolve(DeltaSeconds, SimInputData, Proxy, InRigidHandle);
+		// Excludes the game thread rebuilding or removing modules while the callback or the walk reads them.
+		UE::TReadScopeLock TreeConfigLock(TreeConfigurationLock);
+		if (!PostSolveCallback.ExecuteIfBound(this, DeltaSeconds, SimInputData, Proxy, InRigidHandle, SimModuleTree.Get()))
+		{
+			SimModuleTree->PostSolve(DeltaSeconds, SimInputData, Proxy, InRigidHandle);
+		}
 	}
 }
 

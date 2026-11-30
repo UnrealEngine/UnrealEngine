@@ -39,6 +39,7 @@ struct FModularVehicleDebugParams
 namespace Chaos
 {
 	class FClusterUnionPhysicsProxy;
+	class FPBDRigidsSolver;
 	class FSingleParticlePhysicsProxy;
 }
 
@@ -86,6 +87,8 @@ DECLARE_MULTICAST_DELEGATE_ThreeParams(FModularVehiclePreInputRecordCallback, FM
  * and before the hit is used, with the hit so far; returns whether InOutHit holds a hit afterwards.
  */
 DECLARE_DELEGATE_RetVal_SevenParams(bool, FModularVehicleSuspensionRaycastRefineCallback, Chaos::FReadPhysicsObjectInterface_Internal& /*Interface*/, TArrayView<const Chaos::FConstPhysicsObjectHandle> /*Candidates*/, const FVector& /*TraceStart*/, const FVector& /*TraceEnd*/, bool /*bTraceComplex*/, bool /*bHit*/, ChaosInterface::FPTRaycastHit& /*InOutHit*/);
+DECLARE_DELEGATE_SixParams(FModularVehiclePostSolveCallback, FModularVehicleSimulation*, float, Chaos::FAllInputs&, IPhysicsProxyBase*, Chaos::FPBDRigidParticleHandle*, Chaos::FSimModuleTree*);
+DECLARE_DELEGATE_FourParams(FModularVehicleContactModificationCallback, FModularVehicleSimulation*, Chaos::FCollisionContactModifier&, IPhysicsProxyBase*, Chaos::FSimModuleTree*);
 
 class FModularVehicleSimulation
 {
@@ -174,6 +177,9 @@ public:
 		return SimTreeRevision;
 	}
 
+	/** Whether this step fills the output state the game thread reads, given p.ModularVehicle.ResimOutputMode. */
+	UE_API static bool ShouldFillOutputState(const Chaos::FPBDRigidsSolver& Solver);
+
 	TUniquePtr<Chaos::FSimModuleTree> SimModuleTree;	/* Simulation modules stored in tree structure */
 	Chaos::FAllInputs SimInputData;
 	FModuleInputContainer ControlInputsCopy;
@@ -247,6 +253,12 @@ public:
 	UE_API static void NotifySceneBodyUnregistered();
 
 	FModularVehicleSimulationCallback VehicleSimulationCallback;
+
+	/** When bound, runs instead of the module tree's post-solve walk, so the module post-solve work is up to the callback. Runs under the tree configuration read lock. */
+	FModularVehiclePostSolveCallback PostSolveCallback;
+
+	/** When bound, runs instead of the module tree's contact modification walk, so the module contact modification is up to the callback. Runs under the tree configuration read lock. */
+	FModularVehicleContactModificationCallback ContactModificationCallback;
 
 	/**
 	 * Dispatched from FModularVehicleAsyncInput::ProcessInputs on locally
