@@ -117,7 +117,7 @@ void ULevelInstanceSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	{
 		// The editor module drives level instance edit mode, which is UI. Loading it pulls in LevelEditor and
 		// MainFrame, which need a Slate application unless running a commandlet, so a host that runs editor
-		// code without Slate (UnrealConsole) skips it. The hooks below it are not UI and stay.
+		// code without Slate (Fuel) skips it. The hooks below it are not UI and stay.
 		if (FSlateApplication::ShouldInitializeEditorUI())
 		{
 			ILevelInstanceEditorModule& EditorModule = FModuleManager::LoadModuleChecked<ILevelInstanceEditorModule>("LevelInstanceEditor");

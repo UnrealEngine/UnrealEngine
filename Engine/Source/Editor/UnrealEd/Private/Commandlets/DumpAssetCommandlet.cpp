@@ -50,7 +50,7 @@ namespace UE::DumpAsset
 	}
 
 	// Crack the asset's own import table and pre-load every /Script/<Module> it directly references. Needed 
-	// when the host (e.g. UnrealConsole) only loads a small subset of modules for startup speed. We only inspect the
+	// when the host (e.g. Fuel) only loads a small subset of modules for startup speed. We only inspect the
 	// root package, not transitive refs — if we hit a case where a transitive package needs a module of its own, 
 	// expand this to BFS later (either with AR if we know it's valid, or uasset-cracking open search)
 	static void PreloadDirectScriptModules(const FString& LongPackageName)

@@ -79,7 +79,7 @@ public class NativeClassManifestTests
 	}
 
 	// The manifest beside a monolithic executable is streamed by depth rather than parsed into an object
-	// (NativeClassIndex.cpp in UnrealConsoleRuntime): "Modules" directly under the root, one object per module holding
+	// (NativeClassIndex.cpp in FuelRuntime): "Modules" directly under the root, one object per module holding
 	// the type-name arrays, and ScriptNames as an object of strings. A change to this layout needs a matching change there.
 	[TestMethod]
 	public void JsonLayoutMatchesTheStreamingReader()

@@ -158,7 +158,7 @@ void FToolsetProviderSpec::Define()
 
 			It(TEXT("is admitted by ImplementsInterface where IsChildOf would miss it."), [this]()
 				{
-					// ManifestBakerTest covers ModuleManifestBaker.cpp's sweep, and UnrealConsoleStartup.cpp
+					// ManifestBakerTest covers ModuleManifestBaker.cpp's sweep, and FuelStartup.cpp
 					// is startup code with no test seam, so this does not exercise either. It pins the one
 					// thing the predicate swap in both of them depends on: ImplementsInterface admits an
 					// interface-only class that IsChildOf would have missed, while still admitting the

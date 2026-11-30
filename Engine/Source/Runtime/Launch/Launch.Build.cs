@@ -248,11 +248,11 @@ public class Launch : ModuleRules
 					"DesktopPlatform",
 			});
 
-			// Include-path only (no link): the -unrealconsole fast boot loads the UnrealConsoleRuntime
-			// plugin by name and calls it through IUnrealConsoleRuntimeModule. The interface lives in the
-			// low-tier UnrealConsoleRuntimeAPI module so this stays an engine->engine reference (an
-			// engine->plugin reference is forbidden by UBT's module hierarchy). See UnrealConsoleBoot.cpp.
-			PrivateIncludePathModuleNames.Add("UnrealConsoleRuntimeAPI");
+			// Include-path only (no link): the -fuel fast boot loads the FuelRuntime
+			// plugin by name and calls it through IFuelRuntimeModule. The interface lives in the
+			// low-tier FuelRuntimeAPI module so this stays an engine->engine reference (an
+			// engine->plugin reference is forbidden by UBT's module hierarchy). See FuelBoot.cpp.
+			PrivateIncludePathModuleNames.Add("FuelRuntimeAPI");
 
 			// ExtraModules that are loaded when WITH_EDITOR=1 is true
 			DynamicallyLoadedModuleNames.AddRange(new string[] {

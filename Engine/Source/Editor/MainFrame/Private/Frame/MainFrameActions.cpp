@@ -91,7 +91,7 @@ FMainFrameCommands::FMainFrameCommands()
 void FMainFrameCommands::RegisterCommands()
 {
 	// Some commands cannot be processed in a commandlet or if the editor is started without a project
-	// The check is about the Slate application, not commandlets: UnrealConsole runs editor code with neither
+	// The check is about the Slate application, not commandlets: Fuel runs editor code with neither
 	if ( FSlateApplication::IsInitialized() && FApp::HasProjectName() && !IsRunningDedicatedServer())
 	{
 		// The global action list was created at static initialization time. Create a handler for otherwise unhandled keyboard input to route key commands through this list.

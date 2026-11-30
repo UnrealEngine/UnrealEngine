@@ -672,7 +672,7 @@ static TMap<FName, FString> LevelFilenames;
 
 /**
  * The main frame owns the editor window's title bar and recent-files list. Loading it pulls in UI that needs a
- * Slate application unless running a commandlet, so a host that runs editor code without Slate (UnrealConsole),
+ * Slate application unless running a commandlet, so a host that runs editor code without Slate (Fuel),
  * which has no window, gets nullptr.
  */
 static IMainFrameModule* GetMainFrameModuleForUI()
@@ -1396,7 +1396,7 @@ static bool SaveAsset(UPackage* InPackage, const FString& PackageName, const FSt
 		return GEngine->Exec(nullptr, *FString::Printf( TEXT("OBJ SAVEPACKAGE PACKAGE=\"%s\" FILE=\"%s\" SILENT=true"), *PackageName, *FinalPackageSavePath), SaveOutput.GetOutputDevice());
 	}
 
-	// No GEngine (e.g. UnrealConsole / Program targets). Save directly via UPackage::SavePackage.
+	// No GEngine (e.g. Fuel / Program targets). Save directly via UPackage::SavePackage.
 	// This intentionally skips:
 	//   - thumbnail generation (only the GEngine->Exec("OBJ SAVEPACKAGE") path triggers it)
 	//   - UEditorEngine pre/post-save delegates (no UEditorEngine to broadcast)

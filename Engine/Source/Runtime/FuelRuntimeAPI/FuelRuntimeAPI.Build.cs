@@ -1,0 +1,27 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using UnrealBuildTool;
+
+// Tiny low-tier module holding the shared Fuel interface (IFuelRuntimeModule) and the
+// header-only engine prologue (FuelPrologue.h). It exists so both the Launch module (engine) and
+// the FuelRuntime plugin can share these without an engine->plugin reference (which UBT's module
+// hierarchy forbids).
+//
+// Stays LINK-light: Core is the only link dependency. The prologue header pulls in CoreUObject/RenderCore/
+// SlateCore types, but it is never compiled by this module's own .cpp — only by its two includers, which
+// already link those modules. The entries below are include-path-only so this header parses standalone
+// without dragging link dependencies (the Launch module references this module include-only).
+public class FuelRuntimeAPI : ModuleRules
+{
+	public FuelRuntimeAPI(ReadOnlyTargetRules Target) : base(Target)
+	{
+		PrivateDependencyModuleNames.Add("Core");
+
+		PublicIncludePathModuleNames.AddRange(new string[]
+		{
+			"CoreUObject",
+			"RenderCore",
+			"SlateCore",
+		});
+	}
+}

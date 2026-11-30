@@ -166,14 +166,15 @@ AUTORTFM_DISABLE int32 GuardedMain( const TCHAR* CmdLine )
 
 	BootTimingPoint("DefaultMain");
 
-	// run the editor binaries in UnrealConsole mode - a custom boot path that is very fast and can perform a lot of
+	// run the editor binaries in Fuel mode - a custom boot path that is very fast and can perform a lot of
 	// asset operations without the expense of booting the world. Editor-only: the curated boot hands off to the
-	// UnrealEd-coupled UnrealConsoleRuntime plugin, so RunUnrealConsoleBoot is compiled only under WITH_EDITOR.
+	// UnrealEd-coupled FuelRuntime plugin, so RunFuelBoot is compiled only under WITH_EDITOR. -unrealconsole is the
+	// flag's name from before the rename to Fuel, still accepted for scripts and CI jobs that pass it.
 #if WITH_EDITOR
-	if (FParse::Param(CmdLine, TEXT("unrealconsole")))
+	if (FParse::Param(CmdLine, TEXT("fuel")) || FParse::Param(CmdLine, TEXT("unrealconsole")))
 	{
-		extern int32 RunUnrealConsoleBoot(const TCHAR* InCmdLine);
-		return RunUnrealConsoleBoot(CmdLine);
+		extern int32 RunFuelBoot(const TCHAR* InCmdLine);
+		return RunFuelBoot(CmdLine);
 	}
 #endif
 

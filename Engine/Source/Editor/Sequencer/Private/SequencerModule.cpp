@@ -577,7 +577,7 @@ public:
 
 			// Object schemas are reflection data, not UI — register them unconditionally
 			// so sequences that reference actors / skeletal mesh components can still
-			// load in headless contexts (commandlets, UnrealConsole).
+			// load in headless contexts (commandlets, Fuel).
 			RegisterObjectSchemas();
 		}
 

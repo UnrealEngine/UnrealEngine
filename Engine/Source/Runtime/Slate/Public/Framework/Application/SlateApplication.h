@@ -373,7 +373,7 @@ public:
 	 * Returns true if editor UI should be brought up in this process: loading modules whose startup builds UI,
 	 * registering commands, updating window chrome. True when a Slate application exists, and in commandlets, where
 	 * the editor UI modules skip their own Slate use. False in a process that runs editor code with no Slate
-	 * application and isn't a commandlet (UnrealConsole), where those modules would assert.
+	 * application and isn't a commandlet (Fuel), where those modules would assert.
 	 */
 	static bool ShouldInitializeEditorUI()
 	{

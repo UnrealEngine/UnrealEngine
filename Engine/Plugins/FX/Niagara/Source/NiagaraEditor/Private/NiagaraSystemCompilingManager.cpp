@@ -476,7 +476,7 @@ FNiagaraCompilationTaskHandle FNiagaraSystemCompilingManager::AddSystem(UNiagara
 	TArray<FPlatformFeatureLevelPair> FeatureLevels;
 	FindOrAddFeatureLevels(CompileOptions, FeatureLevels);
 
-	// Hosts that skip FEngineLoop::PreInit (UnrealConsole without rendering) never commit shader types
+	// Hosts that skip FEngineLoop::PreInit (Fuel without rendering) never commit shader types
 	if (!NiagaraShaderType)
 	{
 		ensure(!FShaderTypeRegistration::AreShaderTypesInitialized());

@@ -154,7 +154,7 @@ namespace UE::MaterialTranslationDump::Private
 		/** The file to write the object paths of the materials found to, instead of translating them. */
 		FString WriteListPath;
 
-		/** The file to write the names of the mounted plugins to, for -unrealconsole -MountedPluginList= to boot with the same ones. */
+		/** The file to write the names of the mounted plugins to, for -fuel -MountedPluginList= to boot with the same ones. */
 		FString WriteMountedPluginsPath;
 	};
 
@@ -250,7 +250,7 @@ namespace UE::MaterialTranslationDump::Private
 		TEXT("-Worker=<Index>  Tells this process's index file and batches apart from those of the others that share the queue. Default: 0.\n")
 		TEXT("-Resume  Continues an index left by a run that did not finish. The material that run stopped on is recorded as HostCrash and skipped.\n")
 		TEXT("-WriteList=<File>  Writes the object paths of the materials found to the file instead of translating them, the instances of a base material together.\n")
-		TEXT("-WriteMountedPlugins=<File>  Also writes the names of the mounted plugins, for -unrealconsole -MountedPluginList=<File> to boot with the same ones.\n")
+		TEXT("-WriteMountedPlugins=<File>  Also writes the names of the mounted plugins, for -fuel -MountedPluginList=<File> to boot with the same ones.\n")
 		TEXT("A material with landscape layers is also translated with all of its layers present, with all present and a masked blend mode if it is opaque, and with each layer alone.");
 
 	static bool ParseOptions(const TCHAR* Params, FDumpOptions& OutOptions)
@@ -897,7 +897,7 @@ namespace UE::MaterialTranslationDump::Private
 
 		if (!GDynamicRHI)
 		{
-			UE_LOGF(LogMaterialTranslationDump, Error, "The process has no RHI, which building shader map ids needs. Under -unrealconsole, add -ShaderEnvironment.");
+			UE_LOGF(LogMaterialTranslationDump, Error, "The process has no RHI, which building shader map ids needs. Under -fuel, add -ShaderEnvironment.");
 			return 1;
 		}
 

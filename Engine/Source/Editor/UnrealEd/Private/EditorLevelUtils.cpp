@@ -67,7 +67,7 @@ DEFINE_LOG_CATEGORY(LogLevelTools);
 namespace UE::EditorLevelUtils::Private
 {
 	// The level editor mode manager only exists alongside a Slate application. Commandlets have none, and neither does
-	// a host that runs editor code without Slate (UnrealConsole), where GLevelEditorModeTools() would ensure and create
+	// a host that runs editor code without Slate (Fuel), where GLevelEditorModeTools() would ensure and create
 	// one, loading LevelEditor and MainFrame with it. Without a mode manager there are no modes to deactivate.
 	bool HasLevelEditorModeTools()
 	{

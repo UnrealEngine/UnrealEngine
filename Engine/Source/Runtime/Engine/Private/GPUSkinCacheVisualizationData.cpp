@@ -31,7 +31,7 @@ void FGPUSkinCacheVisualizationData::Initialize()
 			LOCTEXT("MemoryDesc", "Memory usage"),
 			FModeType::Memory);
 
-		// IsRayTracingEnabled requires an initialized RHI; a host without one (UnrealConsole) has no ray tracing mode
+		// IsRayTracingEnabled requires an initialized RHI; a host without one (Fuel) has no ray tracing mode
 		if (GIsRHIInitialized && IsRayTracingEnabled())
 		{
 			AddVisualizationMode(
