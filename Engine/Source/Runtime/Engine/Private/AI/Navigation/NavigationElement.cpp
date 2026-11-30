@@ -100,6 +100,7 @@ void FNavigationElement::InitializeFromInterface(const INavRelevantInterface* Na
 	BodySetup = MutableInterface->GetNavigableGeometryBodySetup();
 	GeometryTransform = NavRelevantInterface->GetNavigableGeometryTransform();
 	GeometryExportType = NavRelevantInterface->HasCustomNavigableGeometry();
+	bCanRequireGeometryRebuild = NavRelevantInterface->CanRequireGeometryRebuild();
 	NavigationParent = NavRelevantInterface->GetNavigationParent();
 
 	NavigationDataExportDelegate.BindWeakLambda(Cast<UObject>(NavRelevantInterface),

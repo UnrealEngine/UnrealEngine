@@ -584,6 +584,8 @@ public:
 	ENGINE_API virtual FBox GetNavigationBounds() const override;
 	ENGINE_API virtual bool IsNavigationRelevant() const override;
 	ENGINE_API virtual bool ShouldSkipDirtyAreaOnAddOrRemove() const override;
+	/** Per-instance modifiers and partial navigation updates aren't covered by the static mesh obstacle shortcut. */
+	virtual bool CanRequireGeometryRebuild() const override { return true; }
 	//~ End UNavRelevantInterface Interface
 
 	//~ Begin UObject Interface

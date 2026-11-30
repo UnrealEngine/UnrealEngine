@@ -252,6 +252,8 @@ public:
 	}
 #endif
 	ENGINE_API virtual bool DoCustomNavigableGeometryExport(FNavigableGeometryExport& GeomExport) const override;
+	/** Exports the deformed geometry even for obstacles, so it doesn't use the static mesh obstacle shortcut. */
+	virtual bool CanRequireGeometryRebuild() const override { return true; }
 	virtual float GetVirtualTextureMainPassMaxDrawDistance() const override { return VirtualTextureMainPassMaxDrawDistance; }
 	//End UPrimitiveComponent Interface
 

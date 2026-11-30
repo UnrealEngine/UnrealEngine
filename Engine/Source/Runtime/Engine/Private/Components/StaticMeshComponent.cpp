@@ -3260,6 +3260,37 @@ bool UStaticMeshComponent::DoCustomNavigableGeometryExport(FNavigableGeometryExp
 	return FStaticMeshComponentHelper::DoCustomNavigableGeometryExport(*this, GeomExport);
 }
 
+bool UStaticMeshComponent::CanRequireGeometryRebuild() const
+{
+	// With 'No' or a zero scale the default collision export runs and ignores the obstacle setting.
+	// Fill collision underneath and filled convex volumes need full tile regenerations.
+	if (HasCustomNavigableGeometry() == EHasCustomNavigableGeometry::No
+		|| bFillCollisionUnderneathForNavmesh
+		|| bRasterizeAsFilledConvexVolume
+		|| GetComponentTransform().GetScale3D().IsZero())
+	{
+		return true;
+	}
+
+	const UStaticMesh* const Mesh = GetStaticMesh();
+	if (Mesh == nullptr)
+	{
+		return true;
+	}
+
+#if WITH_EDITOR
+	// The component registers again with the compiled mesh once its compilation is done
+	if (Mesh->IsCompiling())
+	{
+		return true;
+	}
+#endif // WITH_EDITOR
+
+	// Matches FStaticMeshComponentHelper::DoCustomNavigableGeometryExport, which exports no geometry for obstacles
+	const UNavCollisionBase* const NavCollision = Mesh->GetNavCollision();
+	return NavCollision == nullptr || !ShouldExportAsObstacle(*NavCollision);
+}
+
 UMaterialInterface* UStaticMeshComponent::GetMaterialFromCollisionFaceIndex(int32 FaceIndex, int32& SectionIndex) const
 {
 	UMaterialInterface* Result = nullptr;

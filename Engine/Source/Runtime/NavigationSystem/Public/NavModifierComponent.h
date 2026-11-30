@@ -44,6 +44,7 @@ class UNavModifierComponent : public UNavRelevantComponent
 	// @Note We might make this function non-virtual in the future in favor of child classes overriding CalculateBounds, see #jira UE-202451
 	NAVIGATIONSYSTEM_API virtual void CalcAndCacheBounds() const override;
 	NAVIGATIONSYSTEM_API virtual void GetNavigationData(FNavigationRelevantData& Data) const override;
+	NAVIGATIONSYSTEM_API virtual bool CanRequireGeometryRebuild() const override;
 
 	UFUNCTION(BlueprintCallable, Category = "AI|Navigation")
 	NAVIGATIONSYSTEM_API void SetAreaClass(TSubclassOf<UNavArea> NewAreaClass);

@@ -74,6 +74,15 @@ class INavRelevantInterface
 	/** If true then DoCustomNavigableGeometryExport will be called to collect navigable geometry for the object implementing this interface. */
 	virtual EHasCustomNavigableGeometry::Type HasCustomNavigableGeometry() const { return EHasCustomNavigableGeometry::No; }
 
+	/**
+	 * Indicates if changes to this object can ever require navigation data to be rebuilt from geometry.
+	 * Read when the navigation element is created: if the answer can change, request a navigation update when it does,
+	 * or return true.
+	 * @return true (safe default) if they can; false if neither the geometry export nor GetNavigationData ever adds
+	 *	geometry or anything that changes how geometry is processed, so only the affected areas are updated.
+	 */
+	virtual bool CanRequireGeometryRebuild() const { return true; }
+
 	/** Collects the custom navigable geometry of the object.
 	 *	@return true if regular navigable geometry exporting (using GetBodySetup) should be run as well */
 	virtual bool DoCustomNavigableGeometryExport(FNavigableGeometryExport& GeomExport) const { return true; }

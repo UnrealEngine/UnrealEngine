@@ -23,6 +23,23 @@ namespace UE::NavigationHelper::Private
 			((UpdateFlags & FNavigationOctreeController::OctreeUpdate_Modifiers) != 0) ? ENavigationDirtyFlag::DynamicModifier :
 			DefaultValue;
 	}
+
+	/**
+	 * Dirty flags of an element's octree data, with UngatheredGeometry when Geometry only comes from ungathered data: the data never contributed to navigation data, holds no modifiers
+	 * nor children data, and its element snapshot can't require a geometry rebuild, so this also holds for a state being removed after its object changed.
+	 */
+	ENavigationDirtyFlag GetElementDirtyFlag(const FNavigationRelevantData& ElementData)
+	{
+		const ENavigationDirtyFlag DirtyFlag = ElementData.GetDirtyFlag();
+		if (ElementData.IsPendingLazyGeometryGathering()
+			&& !ElementData.IsPendingChildLazyModifiersGathering()
+			&& !ElementData.HasModifiers()
+			&& !ElementData.SourceElement->CanRequireGeometryRebuild())
+		{
+			return DirtyFlag | ENavigationDirtyFlag::UngatheredGeometry;
+		}
+		return DirtyFlag;
+	}
 }
 	
 FNavigationDataHandler::FNavigationDataHandler(FNavigationOctreeController& InOctreeController, FNavigationDirtyAreasController& InDirtyAreasController)
@@ -49,7 +66,7 @@ void FNavigationDataHandler::RemoveFromNavOctree(const FOctreeElementId2& Elemen
 		// mark area occupied by given element as dirty except if explicitly set to skip this default behavior
 		if (!ElementData.Data->bShouldSkipDirtyAreaOnAddOrRemove)
 		{
-			const ENavigationDirtyFlag DirtyFlag = UE::NavigationHelper::Private::GetDirtyFlag(UpdateFlags, ElementData.Data->GetDirtyFlag());
+			const ENavigationDirtyFlag DirtyFlag = UE::NavigationHelper::Private::GetDirtyFlag(UpdateFlags, UE::NavigationHelper::Private::GetElementDirtyFlag(*ElementData.Data));
 			DirtyAreasController.AddArea(
 				ElementData.Bounds.GetBox(),
 				DirtyFlag,
@@ -202,7 +219,7 @@ void FNavigationDataHandler::AddElementToNavOctree(const FNavigationDirtyElement
 	}
 
 	// mark area occupied by given element as dirty except if explicitly set to skip this default behavior
-	const ENavigationDirtyFlag DirtyFlag = DirtyElement.FlagsOverride != ENavigationDirtyFlag::None ? DirtyElement.FlagsOverride : OctreeElement.Data->GetDirtyFlag();
+	const ENavigationDirtyFlag DirtyFlag = DirtyElement.FlagsOverride != ENavigationDirtyFlag::None ? DirtyElement.FlagsOverride : UE::NavigationHelper::Private::GetElementDirtyFlag(*OctreeElement.Data);
 	if (OctreeElement.Data->bShouldSkipDirtyAreaOnAddOrRemove)
 	{
 		if (DirtyElement.ExplicitAreasToDirty.Num() > 0)
@@ -429,7 +446,7 @@ bool FNavigationDataHandler::UpdateNavOctreeElementBounds(const FNavigationEleme
 				const FNavigationOctreeElement& ElementData = OctreeController.NavOctree->GetElementById(*ElementId);
 				DirtyAreasController.AddAreas(
 					DirtyAreas,
-					ElementData.Data->GetDirtyFlag(),
+					UE::NavigationHelper::Private::GetElementDirtyFlag(*ElementData.Data),
 					[SourceElement = ElementData.Data->SourceElement]
 					{
 						return SourceElement;

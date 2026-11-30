@@ -246,6 +246,11 @@ void UNavModifierComponent::GetNavigationData(FNavigationRelevantData& Data) con
 	Data.Modifiers.SetNavMeshResolution(NavMeshResolution);
 }
 
+bool UNavModifierComponent::CanRequireGeometryRebuild() const
+{
+	return NavMeshResolution != ENavigationDataResolution::Invalid;
+}
+
 void UNavModifierComponent::SetAreaClass(TSubclassOf<UNavArea> NewAreaClass)
 {
 	if (AreaClass != NewAreaClass)

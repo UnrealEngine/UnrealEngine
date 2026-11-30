@@ -735,6 +735,8 @@ public:
 	ENGINE_API virtual bool IsNavigationRelevant() const override;
 	ENGINE_API virtual FBox GetNavigationBounds() const override;
 	ENGINE_API virtual void GetNavigationData(FNavigationRelevantData& Data) const override;
+	/** Subclasses whose DoCustomNavigableGeometryExport exports geometry for obstacles must return true. */
+	ENGINE_API virtual bool CanRequireGeometryRebuild() const override;
 	//~ End INavRelevantInterface Interface.
 	/**
 	 *	Returns true if the component uses texture lightmaps

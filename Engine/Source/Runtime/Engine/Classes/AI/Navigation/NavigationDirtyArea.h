@@ -16,6 +16,8 @@ enum class ENavigationDirtyFlag : uint8
 	DynamicModifier		= (1 << 1),
 	UseAgentHeight		= (1 << 2),
 	NavigationBounds	= (1 << 3),
+	/** Set with Geometry when only the source element's ungathered data requires it: navigation data can update its areas, with agent height, without rebuilding geometry. */
+	UngatheredGeometry	= (1 << 4),
 
 	All = Geometry | DynamicModifier, // all rebuild steps here without additional flags
 };

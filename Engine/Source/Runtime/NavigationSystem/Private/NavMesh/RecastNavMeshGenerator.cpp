@@ -108,6 +108,16 @@ namespace UE::NavMesh::Private
 	static bool bKeepNavLinksBlockedByModifiers = false;
 	static FAutoConsoleVariableRef CVarKeepNavLinksBlockedByModifiers(TEXT("ai.nav.KeepNavLinksBlockedByModifiers"), bKeepNavLinksBlockedByModifiers, TEXT("Disabled by default. Build navlinks from geometry only and disable the ones blocked by modifiers, so modifier-only updates reuse and re-filter them instead of sampling fake heightfields. Navmesh data must be built with it on: tiles built with it off don't store blocked navlinks."), ECVF_Default);
 
+	static bool bAllowModifierOnlyRebuildsForUngatheredElements = true;
+	static FAutoConsoleVariableRef CVarAllowModifierOnlyRebuildsForUngatheredElements(
+		TEXT("ai.nav.AllowModifierOnlyRebuildsForUngatheredElements"),
+		bAllowModifierOnlyRebuildsForUngatheredElements,
+		TEXT("Enabled by default. Elements that can't require a geometry rebuild ")
+		TEXT("(INavRelevantInterface::CanRequireGeometryRebuild) and whose data isn't gathered yet request ")
+		TEXT("modifier-only tile rebuilds. Not applied on navmeshes that filter low spans from the tile cache. ")
+		TEXT("Works best with ai.nav.KeepNavLinksBlockedByModifiers on navmeshes that generate links."),
+		ECVF_Default);
+
 	/** Hard upper bound on heightfield width/height (in voxels) used as a last-resort guard in CreateHeightField.
 	 * Sized so that sizeof(rcTempSpan)*(size+2)*(size+2) fits within int32 (the binding constraint,
 	 * since rcAlloc takes int rather than size_t): floor(sqrt(INT32_MAX / sizeof(rcTempSpan))) - 2
@@ -2454,7 +2464,25 @@ void FRecastTileGenerator::GatherNavigationDataGeometry(const TSharedRef<FNaviga
 	if (ElementData.IsPendingLazyGeometryGathering() || ElementData.NeedAnyPendingLazyModifiersGathering())
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_RecastNavMeshGenerator_LazyGeometryExport);
+#if !UE_BUILD_SHIPPING
+		// Tiles of elements created with CanRequireGeometryRebuild false may have been rebuilt from modifiers only
+		// while their data was pending, which misses any geometry found now
+		const bool bExpectsNoGeometryRebuild = UE::NavMesh::Private::bAllowModifierOnlyRebuildsForUngatheredElements
+			&& ElementData.IsPendingLazyGeometryGathering()
+			&& !ElementData.SourceElement->CanRequireGeometryRebuild();
+#endif // !UE_BUILD_SHIPPING
+
 		NavSys.DemandLazyDataGathering(ElementData);
+
+#if !UE_BUILD_SHIPPING
+		if (bExpectsNoGeometryRebuild && EnumHasAnyFlags(ElementData.GetDirtyFlag(), ENavigationDirtyFlag::Geometry))
+		{
+			UE_LOGF(LogNavigation, Warning,
+				"%hs: '%ls' gathered data that requires a geometry rebuild, but its navigation element was created with "
+				"CanRequireGeometryRebuild false. Request a navigation update when that answer changes.",
+				__FUNCTION__, *ElementData.SourceElement->GetPathName());
+		}
+#endif // !UE_BUILD_SHIPPING
 	}
 				
 	if (ElementData.IsPendingLazyGeometryGathering() && ElementData.SupportsGatheringGeometrySlices())
@@ -9301,6 +9329,15 @@ void FRecastNavMeshGenerator::MarkDirtyTiles(const TArray<FNavigationDirtyArea>&
 				}
 			}
 		
+			// Geometry from ungathered data that can't require a geometry rebuild only needs its modifiers applied, with agent height since they aren't known yet.
+			// Not with low spans filtered from the tile cache, since the cached layers lack the spans a low height modifier could need.
+			const bool bModifierOnlyForUngatheredGeometry = UE::NavMesh::Private::bAllowModifierOnlyRebuildsForUngatheredElements
+				&& !bGeometryRebuildDisabled
+				&& !(Config.bMarkLowHeightAreas && Config.bFilterLowSpanFromTileCache)
+				&& DirtyArea.HasFlag(ENavigationDirtyFlag::UngatheredGeometry);
+			const bool bRebuildGeometryForArea = DirtyArea.HasFlag(ENavigationDirtyFlag::Geometry) && !bModifierOnlyForUngatheredGeometry;
+			const bool bUseAgentHeight = DirtyArea.HasFlag(ENavigationDirtyFlag::UseAgentHeight) || bModifierOnlyForUngatheredGeometry;
+
 			bool bDoTileInclusionTest = false;
 			FBox AdjustedAreaBounds = DirtyArea.Bounds;
 		
@@ -9315,7 +9352,7 @@ void FRecastNavMeshGenerator::MarkDirtyTiles(const TArray<FNavigationDirtyArea>&
 				}
 
 				const FBox CutDownArea = CalculateBoxIntersection(GetTotalBounds(), DirtyArea.Bounds);
-				AdjustedAreaBounds = GrowDirtyBounds(CutDownArea, DirtyArea.HasFlag(ENavigationDirtyFlag::UseAgentHeight));
+				AdjustedAreaBounds = GrowDirtyBounds(CutDownArea, bUseAgentHeight);
 
 				// @TODO this and the following test share some work in common
 				if (IntersectBounds(AdjustedAreaBounds, InclusionBounds) == false)
@@ -9431,7 +9468,7 @@ void FRecastNavMeshGenerator::MarkDirtyTiles(const TArray<FNavigationDirtyArea>&
 
 						// Make sure to prevent bRebuildGeometry when geometry rebuild is disabled.
 						// Navmeshes with geometry rebuild disabled accept only area modifier updates. Rebuilding geometry would bRegenerateCompressedLayers without having the geometry for them.
-						Element.bRebuildGeometry = !bGeometryRebuildDisabled && (DirtyArea.HasFlag(ENavigationDirtyFlag::Geometry) || DirtyArea.HasFlag(ENavigationDirtyFlag::NavigationBounds));
+						Element.bRebuildGeometry = !bGeometryRebuildDisabled && (bRebuildGeometryForArea || DirtyArea.HasFlag(ENavigationDirtyFlag::NavigationBounds));
 						Element.CreationTime = CurrentTimeSeconds;
 						if (Element.bRebuildGeometry == false)
 						{

@@ -172,6 +172,12 @@ public:
 	inline void SetGeometryExportType(const EHasCustomNavigableGeometry::Type InCustomNavigableGeometry);
 
 	/**
+	 * @return Whether changes to the element can ever require navigation data to be rebuilt from geometry.
+	 * @see INavRelevantInterface::CanRequireGeometryRebuild
+	 */
+	inline bool CanRequireGeometryRebuild() const;
+
+	/**
 	 * @return The mode that indicates when the geometry gathering must be executed.
 	 * @see GeometryGatheringMode
 	 */
@@ -318,6 +324,9 @@ private:
 
 	/** Indicates that the element was created from a UObject while its level was pending being made invisible or visible (i.e., loading/unloading). */
 	bool bIsFromLevelVisibilityChange = false;
+
+	/** Indicates if changes to the element can ever require navigation data to be rebuilt from geometry (see INavRelevantInterface::CanRequireGeometryRebuild). */
+	bool bCanRequireGeometryRebuild = true;
 };
 
 
@@ -454,6 +463,11 @@ EHasCustomNavigableGeometry::Type FNavigationElement::GetGeometryExportType() co
 void FNavigationElement::SetGeometryExportType(const EHasCustomNavigableGeometry::Type InCustomNavigableGeometry)
 {
 	GeometryExportType = InCustomNavigableGeometry;
+}
+
+bool FNavigationElement::CanRequireGeometryRebuild() const
+{
+	return bCanRequireGeometryRebuild;
 }
 
 ENavDataGatheringMode FNavigationElement::GetGeometryGatheringMode() const
