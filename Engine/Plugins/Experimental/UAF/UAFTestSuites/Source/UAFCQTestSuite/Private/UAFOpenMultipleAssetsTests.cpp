@@ -11,6 +11,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "Editor.h"
 #include "Engine/SkeletalMesh.h"
+#include "Framework/Docking/TabManager.h"
 #include "HierarchyTable.h"
 #include "HierarchyTableDefaultTypes.h"
 #include "MaskProfile/HierarchyTableTypeMask.h"
@@ -178,6 +179,28 @@ TEST_CLASS(FUAFOpenMultipleAssetsTests, "Animation.UAF.Coverage.Editor.OpenMulti
 		ASSERT_THAT(IsTrue(SetSkeletonTable(BlendProfileB, Skeleton, FHierarchyTable_ElementType_Float::StaticStruct())));
 
 		OpenTogetherAndVerify({ BlendProfileA, BlendProfileB });
+	}
+
+	// The layout of the blend profile editor opens a Details tab, which needs a spawner registered under the same id.
+	TEST_METHOD(Open_Blend_Profile_Shows_Details_Tab)
+	{
+		using namespace UE::UAF::Tests::OpenMultipleAssets;
+
+		USkeleton* Skeleton = LoadEngineSkeleton();
+		ASSERT_THAT(IsNotNull(Skeleton));
+
+		UUAFBlendProfile* BlendProfile = NewTestAsset<UUAFBlendProfile>();
+		ASSERT_THAT(IsTrue(SetSkeletonTable(BlendProfile, Skeleton, FHierarchyTable_ElementType_Float::StaticStruct())));
+		OpenTogetherAndVerify({ BlendProfile });
+
+		const TArray<IAssetEditorInstance*> Editors = AssetEditorSubsystem->FindEditorsForAsset(BlendProfile);
+		ASSERT_THAT(AreEqual(1, Editors.Num()));
+		const TSharedPtr<FTabManager> TabManager = Editors[0]->GetAssociatedTabManager();
+		ASSERT_THAT(IsTrue(TabManager.IsValid()));
+
+		const FName DetailsTabId("BlendProfileEditorDetailsTab");
+		ASSERT_THAT(IsTrue(TabManager->HasTabSpawner(DetailsTabId), TEXT("The blend profile editor must register a spawner for the Details tab its layout opens.")));
+		ASSERT_THAT(IsTrue(TabManager->FindExistingLiveTab(FTabId(DetailsTabId)).IsValid(), TEXT("The Details tab of the blend profile editor must be open after the editor opens.")));
 	}
 
 	TEST_METHOD(Open_Two_Skeleton_Blend_Masks)

@@ -14,6 +14,9 @@
 namespace UE::UAF
 {
 
+const FName FBlendProfileEditorToolkit::TableTabId("BlendProfileEditorTableTab");
+const FName FBlendProfileEditorToolkit::DetailsTabId("BlendProfileEditorDetailsTab");
+
 FText FBlendProfileEditorToolkit::GetBaseToolkitName() const
 {
 	return LOCTEXT("ToolkitName", "Blend Profile Editor");
@@ -34,13 +37,13 @@ void FBlendProfileEditorToolkit::InitEditor(TNonNullPtr<UUAFBlendProfile> InBlen
 			(
 				FTabManager::NewStack()
 				->SetSizeCoefficient(0.7f)
-				->AddTab("BlendProfileEditorTableTab", ETabState::OpenedTab)
+				->AddTab(TableTabId, ETabState::OpenedTab)
 			)
 			->Split
 			(
 				FTabManager::NewStack()
 				->SetSizeCoefficient(0.3f)
-				->AddTab("BlendProfileEditorDetailsTab", ETabState::OpenedTab)
+				->AddTab(DetailsTabId, ETabState::OpenedTab)
 			)
 		);
 
@@ -80,7 +83,7 @@ void FBlendProfileEditorToolkit::RegisterTabSpawners(const TSharedRef<class FTab
 			});
 		HierarchyTableWidgetInterface = TableWidget;
 
-		InTabManager->RegisterTabSpawner("BlendProfileEditorTableTab", FOnSpawnTab::CreateLambda([this, TableWidget](const FSpawnTabArgs&)
+		InTabManager->RegisterTabSpawner(TableTabId, FOnSpawnTab::CreateLambda([this, TableWidget](const FSpawnTabArgs&)
 			{
 				return SNew(SDockTab)
 					[
@@ -100,7 +103,7 @@ void FBlendProfileEditorToolkit::RegisterTabSpawners(const TSharedRef<class FTab
 		TSharedRef<IDetailsView> DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 		DetailsView->SetObjects(TArray<UObject*>{ BlendProfile });
 
-		InTabManager->RegisterTabSpawner("BlendProfileStandaloneEditorDetailsTab", FOnSpawnTab::CreateLambda([=](const FSpawnTabArgs&)
+		InTabManager->RegisterTabSpawner(DetailsTabId, FOnSpawnTab::CreateLambda([DetailsView](const FSpawnTabArgs&)
 			{
 				return SNew(SDockTab)
 					[
@@ -115,8 +118,8 @@ void FBlendProfileEditorToolkit::RegisterTabSpawners(const TSharedRef<class FTab
 void FBlendProfileEditorToolkit::UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
 {
 	FAssetEditorToolkit::UnregisterTabSpawners(InTabManager);
-	InTabManager->UnregisterTabSpawner("BlendProfileEditorTableTab");
-	InTabManager->UnregisterTabSpawner("BlendProfileEditorDetailsTab");
+	InTabManager->UnregisterTabSpawner(TableTabId);
+	InTabManager->UnregisterTabSpawner(DetailsTabId);
 }
 
 void FBlendProfileEditorToolkit::OnSkeletonHierarchyChanged()
