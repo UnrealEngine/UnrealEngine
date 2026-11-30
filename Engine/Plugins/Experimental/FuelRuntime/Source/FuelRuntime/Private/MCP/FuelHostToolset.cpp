@@ -4,7 +4,12 @@
 
 #include "../ForeignContentMount.h"
 #include "../Fuel.h"
+#include "../FuelRendering.h"
+#include "AssetCompilingManager.h"
 #include "Commandlets/Commandlet.h"
+#include "Components/SceneCaptureComponent2D.h"
+#include "RenderingThread.h"
+#include "ShaderCompiler.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
@@ -218,6 +223,84 @@ FUCRunCommandletResult UFuelHostToolset::RunPython(const FString& ScriptPath)
 	::CollectGarbage(RF_Standalone);
 
 	return Result;
+}
+
+FFuelEnsureRenderingResult UFuelHostToolset::EnsureRendering()
+{
+	FFuelEnsureRenderingResult Result;
+	const double StartTime = FPlatformTime::Seconds();
+	Result.bRenderingAvailable = UE::Fuel::EnsureRendering(&Result.Error);
+	Result.DurationMs = float((FPlatformTime::Seconds() - StartTime) * 1000.0);
+	return Result;
+}
+
+FString UFuelHostToolset::PrepareWorldForRendering(UWorld* World)
+{
+	FString Error;
+	if (!World)
+	{
+		Error = TEXT("No world given.");
+	}
+	else if (UE::Fuel::EnsureRendering(&Error))
+	{
+		UE::Fuel::PrepareWorldForRendering(World, &Error);
+	}
+	return Error;
+}
+
+FString UFuelHostToolset::RenderSceneCapture(USceneCaptureComponent2D* Capture, int32 NumFrames)
+{
+	if (!Capture || !Capture->TextureTarget)
+	{
+		return Capture ? TEXT("The capture has no texture target.") : TEXT("No capture given.");
+	}
+	const FString Error = PrepareWorldForRendering(Capture->GetWorld());
+	if (!Error.IsEmpty())
+	{
+		return Error;
+	}
+
+	auto RenderFrame = [Capture]()
+	{
+		++GFrameCounter;
+		++GFrameNumber;
+		FCoreDelegates::OnBeginFrame.Broadcast();
+		ENQUEUE_RENDER_COMMAND(FuelRenderSceneCaptureBeginFrame)([](FRHICommandListImmediate& RHICmdList)
+		{
+			++GFrameNumberRenderThread;
+			FCoreDelegates::OnBeginFrameRT.Broadcast();
+		});
+		Capture->CaptureScene();
+		GShaderCompilingManager->ProcessAsyncResults(/*bLimitExecutionTime*/ true, /*bBlockOnGlobalShaderCompletion*/ false);
+		ENQUEUE_RENDER_COMMAND(FuelRenderSceneCaptureEndFrame)([](FRHICommandListImmediate& RHICmdList)
+		{
+			FCoreDelegates::OnEndFrameRT.Broadcast();
+			RHICmdList.EndFrame();
+		});
+		FCoreDelegates::OnEndFrame.Broadcast();
+	};
+
+	// A frame drawn while its materials compile uses the default material, so draw until nothing new is queued
+	for (int32 Pass = 0; Pass < 20; ++Pass)
+	{
+		for (int32 Frame = 0; Frame < 3; ++Frame)
+		{
+			RenderFrame();
+		}
+		FlushRenderingCommands();
+		if (Pass > 0 && GShaderCompilingManager->GetNumRemainingJobs() == 0)
+		{
+			break;
+		}
+		GShaderCompilingManager->FinishAllCompilation();
+	}
+	FAssetCompilingManager::Get().FinishAllCompilation();
+	for (int32 Frame = 0; Frame < NumFrames; ++Frame)
+	{
+		RenderFrame();
+	}
+	FlushRenderingCommands();
+	return FString();
 }
 
 FUCExecConsoleCommandResult UFuelHostToolset::ExecConsoleCommand(const FString& Command)

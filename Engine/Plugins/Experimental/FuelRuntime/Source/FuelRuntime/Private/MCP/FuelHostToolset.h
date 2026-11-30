@@ -7,6 +7,9 @@
 
 #include "FuelHostToolset.generated.h"
 
+class USceneCaptureComponent2D;
+class UWorld;
+
 USTRUCT(BlueprintType)
 struct FUCMountPluginResult
 {
@@ -117,6 +120,24 @@ struct FUCShutdownResult
 };
 
 USTRUCT(BlueprintType)
+struct FFuelEnsureRenderingResult
+{
+	GENERATED_BODY()
+
+	/** True once rendering is available in this process, including when an earlier call brought it up. */
+	UPROPERTY(BlueprintReadOnly, Category = "FuelHostToolset")
+	bool bRenderingAvailable = false;
+
+	/** Wall time of this call, in milliseconds: the bring-up on the first successful call, next to nothing after. */
+	UPROPERTY(BlueprintReadOnly, Category = "FuelHostToolset")
+	float DurationMs = 0.0f;
+
+	/** Why the bring-up failed; empty on success. A failure after RHIInit is final for the process. */
+	UPROPERTY(BlueprintReadOnly, Category = "FuelHostToolset")
+	FString Error;
+};
+
+USTRUCT(BlueprintType)
 struct FUCExecConsoleCommandResult
 {
 	GENERATED_BODY()
@@ -169,9 +190,9 @@ public:
 	 * reports bCollected=false and nothing happens — by design, that process is about to exit
 	 * anyway. Do NOT use SystemLibrary.CollectGarbage from scripts here: it dereferences
 	 * the null GEngine (crash), and even under an engine it only pokes a tick-driven timer no
-	 * tick in this host would observe. BlueprintCallable — alone on this toolset — deliberately:
-	 * it is what exposes the function to the python glue
-	 * (unreal.FuelHostToolset.collect_garbage()); the other tools stay MCP-only.
+	 * tick in this host would observe. BlueprintCallable deliberately: it is what exposes the
+	 * function to the python glue (unreal.FuelHostToolset.collect_garbage()); tools
+	 * without it stay MCP-only.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "FuelHostToolset", meta = (AICallable))
 	static FUCCollectGarbageResult CollectGarbage();
@@ -235,6 +256,31 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable))
 	static FUCExecConsoleCommandResult ExecConsoleCommand(const FString& Command);
+
+	/**
+	 * Bring rendering up in this process, if it isn't already: a real RHI, shaders and the render setup the
+	 * process boots without, so a session that never renders pays nothing. Content loaded before the call gets
+	 * its render resources here. Worlds that already exist still need PrepareWorldForRendering. Game thread.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "FuelHostToolset", meta = (AICallable))
+	static FFuelEnsureRenderingResult EnsureRendering();
+
+	/**
+	 * Give World a renderer scene, bringing rendering up first if it isn't already. A world created before
+	 * rendering came up has a no-op scene, so nothing in it renders until this is called. Returns the error,
+	 * empty on success. Python only: a world can't be passed through MCP.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "FuelHostToolset")
+	static FString PrepareWorldForRendering(UWorld* World);
+
+	/**
+	 * Render Capture's view into its texture target. This host doesn't tick, so each frame is bracketed the way
+	 * FEngineLoop::Tick would; materials compile on first draw, so it renders until no shader work is queued, then
+	 * NumFrames more for temporal effects (auto exposure, Lumen) to settle. Brings rendering up and prepares the
+	 * capture's world first. Returns the error, empty on success. Python only.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "FuelHostToolset")
+	static FString RenderSceneCapture(USceneCaptureComponent2D* Capture, int32 NumFrames = 3);
 
 	//~ Begin UToolsetDefinition Interface
 	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
