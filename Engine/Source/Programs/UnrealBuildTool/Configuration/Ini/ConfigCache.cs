@@ -181,6 +181,11 @@ namespace UnrealBuildTool
 			public TargetType? IncludePluginsForTargetType;
 
 			/// <summary>
+			/// Plugins whose config is read regardless of their enabled state
+			/// </summary>
+			public IReadOnlyList<DirectoryReference> AdditionalPluginDirs;
+
+			/// <summary>
 			/// Constructor
 			/// </summary>
 			/// <param name="type">The hierarchy type</param>
@@ -190,7 +195,8 @@ namespace UnrealBuildTool
 			/// <param name="overrideStrings">Custom override strings</param>
 			/// <param name="hotfixDir">A hotfix directory where modifications/additions to config files can be read from</param>
 			/// <param name="includePluginsForTargetType">If specified, this hierarchy will unclude plugins enabled for the given target type</param>
-			public ConfigHierarchyKey(ConfigHierarchyType type, DirectoryReference? projectDir, UnrealTargetPlatform platform, string customConfig, List<string> overrideStrings, DirectoryReference? hotfixDir, TargetType? includePluginsForTargetType)
+			/// <param name="additionalPluginDirs">Plugins whose config is read regardless of their enabled state</param>
+			public ConfigHierarchyKey(ConfigHierarchyType type, DirectoryReference? projectDir, UnrealTargetPlatform platform, string customConfig, List<string> overrideStrings, DirectoryReference? hotfixDir, TargetType? includePluginsForTargetType, IReadOnlyList<DirectoryReference>? additionalPluginDirs = null)
 			{
 				Type = type;
 				ProjectDir = projectDir;
@@ -199,6 +205,7 @@ namespace UnrealBuildTool
 				OverrideStrings = overrideStrings;
 				HotfixDir = hotfixDir;
 				IncludePluginsForTargetType = includePluginsForTargetType;
+				AdditionalPluginDirs = additionalPluginDirs ?? [];
 			}
 
 			/// <summary>
@@ -216,7 +223,8 @@ namespace UnrealBuildTool
 					otherKey.CustomConfig == CustomConfig &&
 					otherKey.OverrideStrings.SequenceEqual(OverrideStrings) &&
 					otherKey.HotfixDir == HotfixDir &&
-					otherKey.IncludePluginsForTargetType == IncludePluginsForTargetType;
+					otherKey.IncludePluginsForTargetType == IncludePluginsForTargetType &&
+					otherKey.AdditionalPluginDirs.SequenceEqual(AdditionalPluginDirs);
 			}
 
 			/// <summary>
@@ -236,6 +244,10 @@ namespace UnrealBuildTool
 				}
 				hash = (hash * 31) + ((HotfixDir == null) ? 0 : HotfixDir.GetHashCode());
 				hash = (hash * 31) + ((IncludePluginsForTargetType == null) ? 0 : IncludePluginsForTargetType.GetHashCode());
+				foreach (DirectoryReference additionalPluginDir in AdditionalPluginDirs)
+				{
+					hash = (hash * 31) + additionalPluginDir.GetHashCode();
+				}
 
 				return hash;
 			}
@@ -287,8 +299,9 @@ namespace UnrealBuildTool
 		/// <param name="customArgs">Optional list of command line arguments added to the existing command line arguments</param>
 		/// <param name="hotfixDir">A hotfix directory where modifications/additions to config files can be read from</param>
 		/// <param name="includePluginsForTargetType">If specified, this hierarchy will unclude plugins enabled for the given target type</param>
+		/// <param name="additionalPluginDirs">Plugins whose config is read regardless of their enabled state</param>
 		/// <returns>The requested config hierarchy</returns>
-		public static ConfigHierarchy ReadHierarchy(ConfigHierarchyType type, DirectoryReference? projectDir, UnrealTargetPlatform platform, string customConfig = "", string[]? customArgs = null, DirectoryReference? hotfixDir = null, TargetType? includePluginsForTargetType = null)
+		public static ConfigHierarchy ReadHierarchy(ConfigHierarchyType type, DirectoryReference? projectDir, UnrealTargetPlatform platform, string customConfig = "", string[]? customArgs = null, DirectoryReference? hotfixDir = null, TargetType? includePluginsForTargetType = null, IReadOnlyList<DirectoryReference>? additionalPluginDirs = null)
 		{
 			CommandLineArguments combinedArgs;
 			if (customArgs != null)
@@ -312,7 +325,7 @@ namespace UnrealBuildTool
 				combinedArgs = new CommandLineArguments(Environment.GetCommandLineArgs());
 			}
 
-			return ReadHierarchy(type, projectDir, platform, customConfig, combinedArgs, hotfixDir, includePluginsForTargetType);
+			return ReadHierarchy(type, projectDir, platform, customConfig, combinedArgs, hotfixDir, includePluginsForTargetType, additionalPluginDirs);
 		}
 
 		/// <summary>
@@ -325,9 +338,10 @@ namespace UnrealBuildTool
 		/// <param name="cmdLineArgs">The command line arguments to parse</param>
 		/// <param name="hotfixDir">A hotfix directory where modifications/additions to config files can be read from</param>
 		/// <param name="includePluginsForTargetType">If specified, this hierarchy will unclude plugins enabled for the given target type</param>
+		/// <param name="additionalPluginDirs">Plugins whose config is read regardless of their enabled state</param>
 		/// <returns>The requested config hierarchy</returns>
 		public static ConfigHierarchy ReadHierarchy(ConfigHierarchyType type, DirectoryReference? projectDir, UnrealTargetPlatform platform,
-			string customConfig, CommandLineArguments cmdLineArgs, DirectoryReference? hotfixDir = null, TargetType? includePluginsForTargetType = null)
+			string customConfig, CommandLineArguments cmdLineArgs, DirectoryReference? hotfixDir = null, TargetType? includePluginsForTargetType = null, IReadOnlyList<DirectoryReference>? additionalPluginDirs = null)
 		{
 			// Handle command line overrides
 			List<string> overrideStrings = [];
@@ -354,7 +368,7 @@ namespace UnrealBuildTool
 			customConfig ??= String.Empty;
 
 			// Get the key to use for the cache. It cannot be null, so we use the engine directory if a project directory is not given.
-			ConfigHierarchyKey key = new(type, projectDir, platform, customConfig, overrideStrings, hotfixDir, includePluginsForTargetType);
+			ConfigHierarchyKey key = new(type, projectDir, platform, customConfig, overrideStrings, hotfixDir, includePluginsForTargetType, additionalPluginDirs);
 
 			ILogger logger = NullLogger.Instance;
 
@@ -365,15 +379,15 @@ namespace UnrealBuildTool
 
 			// Try to get the cached hierarchy with this key
 			logger.LogInformation("Requested Hierarchy: {Type},{ProjectDir},{Platform},{CustomConfig}", type, projectDir, platform, customConfig);
-			return s_hierarchyKeyToHierarchy.GetOrAdd(key, new Lazy<ConfigHierarchy>(() => InternalReadHierarchy(logger, type, projectDir, platform, customConfig, hotfixDir, includePluginsForTargetType, overrideStrings))).Value;
+			return s_hierarchyKeyToHierarchy.GetOrAdd(key, new Lazy<ConfigHierarchy>(() => InternalReadHierarchy(logger, type, projectDir, platform, customConfig, hotfixDir, includePluginsForTargetType, overrideStrings, key.AdditionalPluginDirs))).Value;
 		}
 
 		static ConfigHierarchy InternalReadHierarchy(ILogger logger, ConfigHierarchyType type, DirectoryReference? projectDir, UnrealTargetPlatform platform, string customConfig
-			, DirectoryReference? hotfixDir, TargetType? includePluginsForTargetType, List<string> overrideStrings)
+			, DirectoryReference? hotfixDir, TargetType? includePluginsForTargetType, List<string> overrideStrings, IReadOnlyList<DirectoryReference> additionalPluginDirs)
 		{
 			// Find all the input files
 			List<ConfigFile> files = [];
-			IEnumerable<FileReference> iniFileNames = ConfigHierarchy.EnumerateConfigFileLocations(type, projectDir, platform, customConfig, includePluginsForTargetType);
+			IEnumerable<FileReference> iniFileNames = ConfigHierarchy.EnumerateConfigFileLocations(type, projectDir, platform, customConfig, includePluginsForTargetType, additionalPluginDirs);
 			List<FileReference> readFiles = [];
 			foreach (FileReference iniFileName in iniFileNames)
 			{

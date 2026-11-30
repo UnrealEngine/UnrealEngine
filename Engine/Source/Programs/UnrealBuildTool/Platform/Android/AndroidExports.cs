@@ -60,6 +60,12 @@ namespace UnrealBuildTool
 		void SetAndroidPluginData(UnrealArchitectures architectures, List<string> inPluginExtraData);
 
 		/// <summary>
+		/// Plugins whose config is layered over the project config for packaging (AndroidConfigPlugin receipt properties)
+		/// </summary>
+		/// <param name="pluginDirectories">Plugin directories</param>
+		void SetAndroidConfigPluginDirectories(IEnumerable<string> pluginDirectories);
+
+		/// <summary>
 		/// 
 		/// </summary>
 		/// <param name="projectFile"></param>

@@ -1039,6 +1039,17 @@ public class AndroidPlatform : Platform
 		return PluginExtras;
 	}
 
+	// Packaging reads the config of the plugins named by AndroidConfigPlugin receipt properties
+	private static IAndroidDeploy CreateDeploymentHandler(ProjectParams Params, DeploymentContext SC)
+	{
+		IAndroidDeploy Deploy = AndroidExports.CreateDeploymentHandler(Params.RawProjectPath, Params.ForcePackageData);
+		Deploy.SetAndroidConfigPluginDirectories(SC.StageTargets
+			.Where(Target => Target.Receipt != null)
+			.SelectMany(Target => Target.Receipt.AdditionalProperties.Where(Property => Property.Name == "AndroidConfigPlugin"))
+			.Select(Property => Property.Value));
+		return Deploy;
+	}
+
 	private bool UsingAndroidFileServer(ProjectParams Params, DeploymentContext SC, out bool bEnablePlugin, out string AFSToken, out bool bIsShipping, out bool bIncludeInShipping, out bool bAllowExternalStartInShipping)
 	{
 		FileReference RawProjectPath = SC != null ? SC.RawProjectPath : Params.RawProjectPath;
@@ -1275,7 +1286,7 @@ public class AndroidPlatform : Platform
 		bool bEnableBundle = GetEnableBundle(SC);
 		bool bEnableUniversalAPK = GetEnableUniversalAPK(SC);
 
-		var Deploy = AndroidExports.CreateDeploymentHandler(Params.RawProjectPath, Params.ForcePackageData);
+		var Deploy = CreateDeploymentHandler(Params, SC);
 		bool bPackageDataInsideApk = Deploy.GetPackageDataInsideApk();
 
 		bool bUseAFS = false;
@@ -2185,7 +2196,7 @@ public class AndroidPlatform : Platform
 		UnrealTargetConfiguration TargetConfiguration = SC.StageTargetConfigurations[0];
 		UnrealArchitectures Architectures = GetDeploymentArchitectures(Params, SC);
 		bool bMakeSeparateApks = UnrealBuildTool.AndroidExports.ShouldMakeSeparateApks();
-		IAndroidDeploy Deploy = UnrealBuildTool.AndroidExports.CreateDeploymentHandler(Params.RawProjectPath, Params.ForcePackageData);
+		IAndroidDeploy Deploy = CreateDeploymentHandler(Params, SC);
 		bool bPackageDataInsideApk = Deploy.GetPackageDataInsideApk();
 		bool bBundleEnabled = GetEnableBundle(SC);
 
@@ -2872,7 +2883,7 @@ public class AndroidPlatform : Platform
 		ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(Params.RawProjectPath), UnrealTargetPlatform.Android);
 		Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bEnableMaliPerfCounters", out bool bDisablePerfHarden);
 		bool bReceiptForcesPackageData = ReceiptForcesPackageDataInsideApk(SC);
-		IAndroidDeploy Deploy = AndroidExports.CreateDeploymentHandler(Params.RawProjectPath, Params.ForcePackageData);
+		IAndroidDeploy Deploy = CreateDeploymentHandler(Params, SC);
 		bool bDontBundleLibrariesInAPK = Deploy.GetDontBundleLibrariesInAPK(SC.StageTargets[0].Receipt.Configuration, SC.Archive, true);
 
 		bool bUseCompression;
@@ -3430,7 +3441,7 @@ public class AndroidPlatform : Platform
 		ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(Params.RawProjectPath), UnrealTargetPlatform.Android);
 		Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bEnableMaliPerfCounters", out bool bDisablePerfHarden);
 		bool bReceiptForcesPackageData = ReceiptForcesPackageDataInsideApk(SC);
-		IAndroidDeploy Deploy = AndroidExports.CreateDeploymentHandler(Params.RawProjectPath, Params.ForcePackageData);
+		IAndroidDeploy Deploy = CreateDeploymentHandler(Params, SC);
 		bool bDontBundleLibrariesInAPK = Deploy.GetDontBundleLibrariesInAPK(SC.StageTargets[0].Receipt.Configuration, SC.Archive, true);
 		int AllowOverflowOBBLimit = AllowOverflowOBBFiles(SC);
 

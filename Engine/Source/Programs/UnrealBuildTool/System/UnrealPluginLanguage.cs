@@ -997,14 +997,18 @@ namespace UnrealBuildTool
 
 		private static Dictionary<string, ConfigCacheIni_UPL>? s_configCache = null;
 
+		// Plugins whose config is layered over the project config for ini reads, set by Init
+		private IReadOnlyList<DirectoryReference> _configPluginDirectories = [];
+
 		private ConfigCacheIni_UPL GetConfigCacheIni_UPL(string baseIniName)
 		{
 			s_configCache ??= [];
-			if (!s_configCache.TryGetValue(baseIniName, out ConfigCacheIni_UPL? config))
+			string key = baseIniName + String.Join(";", _configPluginDirectories.Select(x => x.FullName));
+			if (!s_configCache.TryGetValue(key, out ConfigCacheIni_UPL? config))
 			{
 				// note: use our own ConfigCacheIni since EngineConfiguration.cs only parses RequiredSections!
-				config = ConfigCacheIni_UPL.CreateConfigCacheIni_UPL(_targetPlatform, baseIniName, DirectoryReference.FromFile(_projectFile), _logger);
-				s_configCache.Add(baseIniName, config);
+				config = ConfigCacheIni_UPL.CreateConfigCacheIni_UPL(_targetPlatform, baseIniName, DirectoryReference.FromFile(_projectFile), _logger, additionalPluginDirs: _configPluginDirectories);
+				s_configCache.Add(key, config);
 			}
 			return config;
 		}
@@ -2747,8 +2751,10 @@ namespace UnrealBuildTool
 		}
 
 		public void Init(IEnumerable<string> architectures, bool distribution, string engineDirectory, string buildDirectory, string projectDirectory, string configuration, bool isEmbedded,
-			bool perArchBuildDir = false, Dictionary<string, string>? archRemapping = null)
+			bool perArchBuildDir = false, Dictionary<string, string>? archRemapping = null, IReadOnlyList<DirectoryReference>? configPluginDirectories = null)
 		{
+			_configPluginDirectories = configPluginDirectories ?? [];
+
 			_globalContext.BoolVariables["Distribution"] = distribution;
 			_globalContext.BoolVariables["IsEmbedded"] = isEmbedded;
 			_globalContext.StringVariables["Configuration"] = configuration;
@@ -2883,7 +2889,7 @@ namespace UnrealBuildTool
 		static readonly Dictionary<string, ConfigCacheIni_UPL> s_iniCache = [];
 
 		// static creation functions for ini files
-		public static ConfigCacheIni_UPL CreateConfigCacheIni_UPL(UnrealTargetPlatform platform, string baseIniName, DirectoryReference? projectDirectory, ILogger logger, DirectoryReference? engineDirectory = null)
+		public static ConfigCacheIni_UPL CreateConfigCacheIni_UPL(UnrealTargetPlatform platform, string baseIniName, DirectoryReference? projectDirectory, ILogger logger, DirectoryReference? engineDirectory = null, IReadOnlyList<DirectoryReference>? additionalPluginDirs = null)
 		{
 			if (engineDirectory == null)
 			{
@@ -2891,10 +2897,11 @@ namespace UnrealBuildTool
 			}
 
 			// build the new ini and cache it for later re-use
-			string key = ConfigHierarchy.GetIniPlatformName(platform) + baseIniName + engineDirectory.FullName + (projectDirectory != null ? projectDirectory.FullName : "");
+			string key = ConfigHierarchy.GetIniPlatformName(platform) + baseIniName + engineDirectory.FullName + (projectDirectory != null ? projectDirectory.FullName : "")
+				+ (additionalPluginDirs != null ? String.Join(";", additionalPluginDirs.Select(x => x.FullName)) : "");
 			if (!s_iniCache.TryGetValue(key, out ConfigCacheIni_UPL? value))
 			{
-				value = new ConfigCacheIni_UPL(platform, baseIniName, projectDirectory, logger);
+				value = new ConfigCacheIni_UPL(platform, baseIniName, projectDirectory, logger, additionalPluginDirs);
 				s_iniCache.Add(key, value);
 			}
 			return value;
@@ -3007,11 +3014,12 @@ namespace UnrealBuildTool
 		/// <param name="platform">Target platform</param>
 		/// <param name="baseIniName">Ini name (Engine, Editor, etc)</param>
 		/// <param name="logger"></param>
-		public ConfigCacheIni_UPL(UnrealTargetPlatform platform, string baseIniName, DirectoryReference? projectDirectory, ILogger logger) : this()
+		/// <param name="additionalPluginDirs">Plugins whose config is layered over the project config</param>
+		public ConfigCacheIni_UPL(UnrealTargetPlatform platform, string baseIniName, DirectoryReference? projectDirectory, ILogger logger, IReadOnlyList<DirectoryReference>? additionalPluginDirs = null) : this()
 		{
 			_isMergingConfigs = true;
 
-			foreach (FileReference iniFileName in EnumerateConfigFileLocations(platform, baseIniName, projectDirectory))
+			foreach (FileReference iniFileName in EnumerateConfigFileLocations(platform, baseIniName, projectDirectory, additionalPluginDirs))
 			{
 				if (FileReference.Exists(iniFileName))
 				{
@@ -3536,10 +3544,10 @@ namespace UnrealBuildTool
 		/// extensions ({EXTENGINE}/{EXTPROJECT}) and the DataDrivenPlatformInfo
 		/// IniParentChain.
 		/// </summary>
-		static IEnumerable<FileReference> EnumerateConfigFileLocations(UnrealTargetPlatform platform, string baseIniName, DirectoryReference? projectDirectory)
+		static IEnumerable<FileReference> EnumerateConfigFileLocations(UnrealTargetPlatform platform, string baseIniName, DirectoryReference? projectDirectory, IReadOnlyList<DirectoryReference>? additionalPluginDirs)
 		{
 			ConfigHierarchyType type = Enum.Parse<ConfigHierarchyType>(baseIniName, ignoreCase: true);
-			return ConfigHierarchy.EnumerateConfigFileLocations(type, projectDirectory, platform, customConfig: String.Empty, includePluginsForTargetType: null);
+			return ConfigHierarchy.EnumerateConfigFileLocations(type, projectDirectory, platform, customConfig: String.Empty, includePluginsForTargetType: null, additionalPluginDirs);
 		}
 	}
 }

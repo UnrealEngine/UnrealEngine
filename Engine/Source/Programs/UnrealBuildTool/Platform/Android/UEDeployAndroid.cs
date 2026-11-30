@@ -136,6 +136,29 @@ namespace UnrealBuildTool
 		private bool _eosSDKPluginEnabled = false;
 		private UnrealArchitectures? _architectures = null;
 
+		// Plugins whose config is layered over the project config, from AndroidConfigPlugin receipt properties (engine-relative).
+		// Only GetConfigCacheIni and UPL read them. The constructor (PackageDataInsideApk), GetDontBundleLibrariesInAPK,
+		// UAT's own reads and the toolchain read the project config only, so a config plugin must not set those keys.
+		private List<DirectoryReference> _configPluginDirectories = [];
+
+		public void SetAndroidConfigPluginDirectories(IEnumerable<string> pluginDirectories)
+		{
+			_configPluginDirectories = [.. pluginDirectories.Select(x => DirectoryReference.Combine(Unreal.EngineDirectory, x)).Distinct()];
+			foreach (DirectoryReference pluginDirectory in _configPluginDirectories)
+			{
+				if (!DirectoryReference.Exists(pluginDirectory))
+				{
+					throw new BuildException("AndroidConfigPlugin directory {0} does not exist", pluginDirectory);
+				}
+				Logger.LogInformation("AndroidConfigPlugin: {PluginDirectory}", pluginDirectory);
+			}
+		}
+
+		private static IEnumerable<string> CollectConfigPluginDirectories(TargetReceipt receipt)
+		{
+			return receipt.AdditionalProperties.Where(x => x.Name == "AndroidConfigPlugin").Select(x => x.Value);
+		}
+
 		public void SetAndroidPluginData(UnrealArchitectures architectures, List<string> inPluginExtraData)
 		{
 			_architectures = architectures;
@@ -196,7 +219,7 @@ namespace UnrealBuildTool
 
 		private ConfigHierarchy GetConfigCacheIni(ConfigHierarchyType type)
 		{
-			return ConfigCache.ReadHierarchy(type, DirectoryReference.FromFile(ProjectFile), UnrealTargetPlatform.Android);
+			return ConfigCache.ReadHierarchy(type, DirectoryReference.FromFile(ProjectFile), UnrealTargetPlatform.Android, additionalPluginDirs: _configPluginDirectories);
 		}
 
 		private static bool ValidateSDK(string platformsDir, string apiString)
@@ -2409,6 +2432,21 @@ LD_HWASAN=1 exec $cmd";
 			currentSettings.AppendLine(String.Format("bUsesZenStreaming={0}", usesZenStreaming));
 			currentSettings.AppendLine(String.Format("bNoObbs={0}", NoObbs));
 			currentSettings.AppendLine(String.Format("bRequiresOBB={0}", requiresOBB));
+
+			// UPL reads config plugin keys that registerBuildSettings does not list, so any edit of their inis repackages
+			foreach (DirectoryReference pluginDirectory in _configPluginDirectories)
+			{
+				foreach (DirectoryReference configDirectory in new[] { DirectoryReference.Combine(pluginDirectory, "Config"), DirectoryReference.Combine(pluginDirectory, "Config", "Android") })
+				{
+					if (DirectoryReference.Exists(configDirectory))
+					{
+						foreach (FileReference iniFile in DirectoryReference.EnumerateFiles(configDirectory, "*.ini"))
+						{
+							currentSettings.AppendLine(String.Format("AndroidConfigPlugin:{0}={1}", iniFile, ContentHash.MD5(iniFile)));
+						}
+					}
+				}
+			}
 
 			// all AndroidRuntimeSettings ini settings in here
 			ConfigHierarchy ini = GetConfigCacheIni(ConfigHierarchyType.Engine);
@@ -5059,7 +5097,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 			}
 			_upl.SetGlobalContextVariable("HostPlatform", GetPlatformNDKHostName());
 
-			_upl.Init(archs.Select(x => x.NativeArch), forDistribution, engineDirectory, intermediateAndroidPath, projectDirectory, configuration.ToString(), skipGradleBuild, perArchBuildDir: true, archRemapping: s_archRemapping);
+			_upl.Init(archs.Select(x => x.NativeArch), forDistribution, engineDirectory, intermediateAndroidPath, projectDirectory, configuration.ToString(), skipGradleBuild, perArchBuildDir: true, archRemapping: s_archRemapping, configPluginDirectories: _configPluginDirectories);
 			
 
 			Dictionary<string, int> ndkArchToCompileSDK = [];
@@ -6379,6 +6417,7 @@ popd
 			AndroidToolChain toolChain = (AndroidToolChain)((AndroidPlatform)UEBuildPlatform.GetBuildPlatform(receipt.Platform)).CreateTempToolChainForProject(ProjectFile);
 
 			// get the receipt
+			SetAndroidConfigPluginDirectories(CollectConfigPluginDirectories(receipt));
 			SetAndroidPluginData(receipt.Architectures, CollectPluginDataPaths(receipt));
 
 			bool shouldCompileAsDll = receipt.HasValueForAdditionalProperty("CompileAsDll", "true");

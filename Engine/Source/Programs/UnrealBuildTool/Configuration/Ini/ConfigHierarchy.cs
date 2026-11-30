@@ -1172,7 +1172,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Returns a list of INI filenames for the given project
 		/// </summary>
-		public static IEnumerable<FileReference> EnumerateConfigFileLocations(ConfigHierarchyType type, DirectoryReference? projectDir, UnrealTargetPlatform platform, string customConfig, TargetType? includePluginsForTargetType)
+		public static IEnumerable<FileReference> EnumerateConfigFileLocations(ConfigHierarchyType type, DirectoryReference? projectDir, UnrealTargetPlatform platform, string customConfig, TargetType? includePluginsForTargetType, IReadOnlyList<DirectoryReference>? additionalPluginDirs = null)
 		{
 			string baseIniName = Enum.GetName(typeof(ConfigHierarchyType), type) ?? String.Empty;
 			string platformName = GetIniPlatformName(platform);
@@ -1209,6 +1209,11 @@ namespace UnrealBuildTool
 						}
 					}
 				}
+			}
+
+			if (additionalPluginDirs != null)
+			{
+				pluginDirs.AddRange(additionalPluginDirs.Where(x => !pluginDirs.Contains(x)));
 			}
 
 			foreach (string layer in s_configLayers)
