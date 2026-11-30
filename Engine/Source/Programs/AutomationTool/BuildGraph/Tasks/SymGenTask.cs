@@ -220,9 +220,11 @@ namespace BuildGraph.Tasks
 
 				string dumpSymsArgs;
 
+				// The rad dumper only handles pdbs; other symbol files use dump_syms even when UseRadSym is set.
+				bool bUseRadSymForFile = bUseRadSym && sourceFile.GetExtension() == ".pdb";
+
 				string symbolDumperExeForFile = symbolDumperExecutable;
-				if (bUseRadSym &&
-					sourceFile.GetExtension() == ".pdb")
+				if (bUseRadSymForFile)
 				{
 					symbolDumperExeForFile = radSymDymperExecuable;
 					dumpSymsArgs = $"--breakpad \"{sourceFile.FullName}\" -out:\"{radSymbolTemp}\"";
@@ -249,7 +251,7 @@ namespace BuildGraph.Tasks
 				IProcessResult result = CommandUtils.Run(symbolDumperExeForFile, dumpSymsArgs, null, CommandUtils.ERunOptions.AppMustExist, null, FilterSpew, null, workingDirectory);
 				if (result.ExitCode == 0)
 				{
-					if (bUseRadSym)
+					if (bUseRadSymForFile)
 					{
 						// rad dumper outputs to a file, we thunk to a custom exe to do symbol munging for speed.
 						CommandUtils.Run(radProcessSymExecuable, $"\"{radSymbolTemp}\" \"{Unreal.RootDirectory.FullName}\"", null, CommandUtils.ERunOptions.AppMustExist, null, FilterSpew, null, workingDirectory);
@@ -285,11 +287,13 @@ namespace BuildGraph.Tasks
 				}
 				else
 				{
-					if (BuildHostPlatform.Current.Platform != UnrealTargetPlatform.Mac && !bUseRadSym)
+					// If we fail, re-run with -v to log the error. Only the Linux dump_syms has -v. The Windows one treats -v as the
+					// input file and the next argument as an output file, which would truncate the source symbol file.
+					// Quote the path so a space in it isn't split off as an output file either. The symbols go to /dev/null so
+					// only the -v diagnostics on stderr are logged.
+					if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Linux && !bUseRadSymForFile)
 					{
-						// If we fail, lets re-run with a verbose, -v to check for the error we are seeing
-						// -v not available on Mac
-						CommandUtils.Run(symbolDumperExecutable, "-v " + sourceFile.FullName, null, CommandUtils.ERunOptions.AppMustExist, null, null, null, workingDirectory);
+						CommandUtils.Run(symbolDumperExecutable, $"-v \"{sourceFile.FullName}\" /dev/null", null, CommandUtils.ERunOptions.AppMustExist | CommandUtils.ERunOptions.AllowSpew, null, null, null, workingDirectory);
 					}
 
 					// There was a problem generating symbols with the dump_syms tool
