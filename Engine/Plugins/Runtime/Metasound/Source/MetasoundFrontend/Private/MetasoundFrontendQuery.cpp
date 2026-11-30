@@ -1058,7 +1058,7 @@ namespace Metasound
 						return InLHS.Key.Get<FString>() == InRHS.Key.Get<FString>();
 
 					case FFrontendQueryKey::FKeyType::IndexOfType<FName>():
-						return InLHS.Key.Get<FName>() == InRHS.Key.Get<FName>();
+						return InLHS.Key.Get<FName>().IsEqual(InRHS.Key.Get<FName>());
 
 					default:
 						// Unhandled case type.
