@@ -74,7 +74,8 @@ double FPCGGetMeshTerrainSectionElement::GetOverlapScore(const FBox& InputBounds
 		}
 		else
 		{
-			if (Overlap <= 0.0)
+			// Roundoff at a shared grid boundary must not trigger a full unwrap of the neighbouring section.
+			if (Overlap <= UE_DOUBLE_SMALL_NUMBER)
 			{
 				return 0.0;
 			}
