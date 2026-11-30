@@ -3032,6 +3032,12 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		}
 	}
 
+	// The primitives with an instance update whose transform this update applied (added primitives excluded). Their transform bounds
+	// are at least as recent as their instance bounds: a transform written after the instances in a tick is newer, and one written
+	// before them is written again by the instance update (UpdatePrimitiveInstances), with the bounds as the instances left them.
+	// The instance update loop below leaves their streaming state to the transform update.
+	TBitArray<SceneRenderingAllocator> TransformUpdatedMask(false, UpdatedInstances.Num() > 0 ? PrimitiveData.GetMaxId() : 0);
+
 	{
 		CSV_SCOPED_TIMING_STAT_EXCLUSIVE(UpdatePrimitiveTransform);
 		SCOPE_CYCLE_COUNTER(STAT_UpdatePrimitiveTransformRenderThreadTime);
@@ -3039,7 +3045,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		auto TransformsRW = PrimitiveData.Transforms.GetWriteView();
 
 		PrimitiveExtension.ForeachDirtyComponents<UE::StateStream::Primitive::FTransformComponent>(
-			[this, &GraphBuilder, &TransformsRW, &QueueAddToScene, &QueueAddStaticMeshes, &QueueFlushRuntimeVirtualTexture](SceneData::FPrimitiveId ScenePrimitiveId, const UE::StateStream::Primitive::FTransformComponent& ComponentData)
+			[this, &GraphBuilder, &TransformsRW, &QueueAddToScene, &QueueAddStaticMeshes, &QueueFlushRuntimeVirtualTexture, &TransformUpdatedMask](SceneData::FPrimitiveId ScenePrimitiveId, const UE::StateStream::Primitive::FTransformComponent& ComponentData)
 		{
 			FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveData.SceneInfos[ScenePrimitiveId];
 			FPrimitiveSceneProxy* PrimitiveSceneProxy = PrimitiveSceneInfo->Proxy;
@@ -3077,6 +3083,10 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			TransformsRW[ScenePrimitiveId] = LocalToWorld;
 
 			FSimpleStreamableAssetManager::UpdateStreamingState(PrimitiveSceneProxy, LocalToWorld, WorldBounds);
+			if (TransformUpdatedMask.Num() > 0)
+			{
+				TransformUpdatedMask[ScenePrimitiveId.GetIndex()] = true;
+			}
 
 			// If the primitive has static mesh elements, it should have returned true from ShouldRecreateProxyOnUpdateTransform!
 			// A queued rebuild still holds its old meshes here; RemoveStaleDrawState releases them before the build task.
@@ -3130,6 +3140,18 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 			// Update the Proxy's data.
 			PrimitiveSceneProxy->UpdateInstances_RenderThread(GraphBuilder.RHICmdList, UpdateInstance.WorldBounds, UpdateInstance.LocalBounds);
+
+			// Instance changes (added, removed or moved instances) change the primitive bounds without a transform update. Forward
+			// them to the simple streamable asset manager, which otherwise keeps the bounds the primitive was registered with.
+			// The transforms of this scene update are already applied, so the proxy's LocalToWorld is current. Also done for
+			// primitives added in this update: SSAM registered them on the game thread, possibly before these instances
+			// changed, and that registration is queued ahead of this update. Skipped for GPU scene defrag relocations
+			// (bounds unchanged), and when this update applied the primitive's transform: the transform update already sent
+			// bounds at least as recent (see TransformUpdatedMask).
+			if (!UpdateInstance.bForceReallocate && !TransformUpdatedMask[ScenePrimitiveId.GetIndex()])
+			{
+				FSimpleStreamableAssetManager::UpdateStreamingState(PrimitiveSceneProxy, PrimitiveSceneProxy->GetLocalToWorld(), UpdateInstance.WorldBounds);
+			}
 
 			// Note, we are marking Dirty explicitly because the data itself is being updated through async tasks (the pointer stays the same).
 			InstanceDataRW.MarkDirty(ScenePrimitiveId);

@@ -76,6 +76,9 @@
 // │ 9      │ MaterialCache.KeepsTexturesWithoutStreamingData     │ No TextureStreamingData -> texture kept, UV0 fallback  │ Material cache (no proxy)│
 // │ 9      │ MaterialCache.MIDSwapKeepsSamplingScale             │ MID texture swap -> scale of the replaced texture      │ Material cache (no proxy)│
 // │ 9      │ MaterialCache.MIDSetTextureParameterKeepsScale      │ SetTextureParameterValue -> published cache has scale  │ Material cache (no proxy)│
+// │ 9      │ MaterialCache.RefreshAfterTextureCompilation        │ Cache built while a texture compiles -> rebuilt after  │ Material cache (no proxy)│
+// ├────────┼─────────────────────────────────────────────────────┼────────────────────────────────────────────────────────┼──────────────────────────┤
+// │ 10     │ InstanceUpdate.UpdatesBounds                        │ ISM instance moved w/o render state recreate -> bounds │ Primary (ISM proxy) + RT │
 // └────────┴─────────────────────────────────────────────────────┴────────────────────────────────────────────────────────┴──────────────────────────┘
 //
 // Threading model:
@@ -122,6 +125,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInstanceConstant.h"
 #include "MaterialShared.h"
 #include "RenderingThread.h"
 #include "MeshUVChannelInfo.h"
@@ -130,6 +134,15 @@
 #include "Misc/ScopeExit.h"
 #include "UObject/SoftObjectPath.h"
 #include "UnrealEngine.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "GameFramework/Actor.h"
+#include "Math/RandomStream.h"
+#include "TextureCompiler.h"
+#if WITH_EDITOR
+#include "StaticMeshCompiler.h"
+#include "RenderCooker/TextureBuildData.h"
+#endif
 
 #define SSAM_TEST_NAME "System.Engine.Streaming.SSAM"
 
@@ -3452,6 +3465,337 @@ namespace SSAMTests
 		}
 
 		return true;
+	}
+
+#if WITH_EDITOR
+	// Creates a streamable texture with random content and starts its build. The random content keeps the build from
+	// being served by the derived data cache, so it compiles asynchronously. Created while SSAM is enabled, so the
+	// texture gets an SSAM asset handle (assets loaded before SSAM was enabled have none and are ignored by SSAM).
+	static UTexture2D* CreateRandomTestTexture(const TCHAR* BaseName)
+	{
+		constexpr int32 TextureSize = 1024;
+		TArray<FColor> Pixels;
+		Pixels.SetNumUninitialized(TextureSize * TextureSize);
+		FRandomStream Random(static_cast<int32>(FPlatformTime::Cycles()));
+		for (FColor& Pixel : Pixels)
+		{
+			Pixel = FColor(static_cast<uint32>(Random.GetUnsignedInt()));
+		}
+
+		UTexture2D* Texture = NewObject<UTexture2D>(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UTexture2D::StaticClass(), BaseName), RF_Transient);
+		Texture->GetPartial<FTextureBuildData>().Source.Init(TextureSize, TextureSize, 1, 1, TSF_BGRA8, reinterpret_cast<const uint8*>(Pixels.GetData()));
+		Texture->LODGroup = TEXTUREGROUP_World;
+		Texture->NeverStream = false;
+		Texture->PostEditChange();
+		return Texture;
+	}
+#endif // WITH_EDITOR
+
+	// -----------------------------------------------------------------------
+	// In the editor, a material texture sampling cache can be built while one
+	// of its textures is still compiling: the placeholder resource does not
+	// support streaming, so the texture is left out. Once the texture finishes
+	// compiling, the published cache must include it, otherwise SSAM never
+	// registers it (UnkownRef).
+	// -----------------------------------------------------------------------
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSSAMMaterialCacheRefreshAfterTextureCompilation, SSAM_TEST_NAME ".MaterialCache.RefreshAfterTextureCompilation", TestFlags)
+
+	bool FSSAMMaterialCacheRefreshAfterTextureCompilation::RunTest(const FString& Parameters)
+	{
+#if WITH_EDITOR
+		FSSAMTestEnvironment Env;
+
+		// The refresh under test can be turned off by its cvar; force it on for the duration of the test.
+		// Set and restored at the priority the cvar already has, so a value set from a higher priority (console, ini) does
+		// not reject the override and the restore does not raise the priority of a lower one.
+		IConsoleVariable* RefreshCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("s.StreamableAssets.SimpleStreamableAssetManager.RefreshStaleMaterialSamplingCache"));
+		const int32 SavedRefreshValue = RefreshCVar ? RefreshCVar->GetInt() : 0;
+		const EConsoleVariableFlags RefreshCVarPriority = RefreshCVar ? static_cast<EConsoleVariableFlags>(RefreshCVar->GetFlags() & ECVF_SetByMask) : ECVF_SetByCode;
+		if (RefreshCVar)
+		{
+			RefreshCVar->Set(1, RefreshCVarPriority);
+		}
+		ON_SCOPE_EXIT
+		{
+			if (RefreshCVar)
+			{
+				RefreshCVar->Set(SavedRefreshValue, RefreshCVarPriority);
+			}
+		};
+
+		const EMaterialQualityLevel::Type QualityLevel = GetCachedScalabilityCVars().MaterialQualityLevel;
+		const EShaderPlatform ShaderPlatform = GShaderPlatformForFeatureLevel[GMaxRHIFeatureLevel];
+
+		UMaterialInterface* Parent = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineMaterials/EmissiveTexturedMaterial.EmissiveTexturedMaterial"));
+		if (!TestNotNull(TEXT("Engine material with a texture parameter"), Parent))
+		{
+			return false;
+		}
+
+		// The used textures come from the compiled uniform expressions, which may still be compiling right after the load.
+		if (FMaterialResource* Resource = Parent->GetMaterialResource(ShaderPlatform, QualityLevel))
+		{
+			Resource->FinishCompilation();
+		}
+
+		TArray<FMaterialParameterInfo> TextureParameterInfos;
+		TArray<FGuid> TextureParameterIds;
+		Parent->GetAllTextureParameterInfo(TextureParameterInfos, TextureParameterIds);
+		if (!TestTrue(TEXT("Parent material exposes a texture parameter"), TextureParameterInfos.Num() > 0))
+		{
+			return false;
+		}
+
+		UTexture2D* CompilingTexture = CreateRandomTestTexture(TEXT("SSAMTest_CompilingTexture"));
+		ON_SCOPE_EXIT
+		{
+			FTextureCompilingManager::Get().FinishCompilation({ CompilingTexture });
+		};
+
+		if (!CompilingTexture->IsCompiling())
+		{
+			AddWarning(TEXT("The test texture compiled synchronously (asynchronous texture compilation disabled?); the refresh after compilation is not exercised."));
+			return true;
+		}
+
+		UMaterialInstanceDynamic* DynamicInstance = UMaterialInstanceDynamic::Create(Parent, nullptr);
+		if (!TestNotNull(TEXT("Dynamic instance"), DynamicInstance))
+		{
+			return false;
+		}
+		DynamicInstance->SetTextureParameterValueByInfo(TextureParameterInfos[0], CompilingTexture);
+
+		const FBoxSphereBounds Bounds(FVector::ZeroVector, FVector(100.f), 100.f);
+		const FMeshUVChannelInfo UVChannelInfo(64.f);
+
+		auto IsReportedByPublishedCache = [&](const UMaterialInterface* Material)
+		{
+			const TSharedPtr<const FMaterialCachedTexturesSamplingInfo> Cache = Material->GetCachedTexturesSamplingInfo();
+			if (!Cache.IsValid())
+			{
+				return false;
+			}
+			TArray<FStreamingRenderAssetPrimitiveInfo> StreamingInfos;
+			Cache->GetStreamingRenderAssetPrimitiveInfo(Bounds, 1.f, UVChannelInfo, QualityLevel, StreamingInfos);
+			return StreamingInfos.ContainsByPredicate([CompilingTexture](const FStreamingRenderAssetPrimitiveInfo& Candidate) { return Candidate.RenderAsset == CompilingTexture; });
+		};
+
+		// Precondition: the cache published while the texture compiles leaves it out.
+		if (!TestFalse(TEXT("Texture still compiling is not in the published cache"), IsReportedByPublishedCache(DynamicInstance)))
+		{
+			return false;
+		}
+
+		// A constant instance with the same texture, and a dynamic instance of it. The dynamic instance starts from a copy of
+		// the constant instance's cache, which leaves the texture out for the same reason. Editing a constant instance needs
+		// the editor, so this part is skipped in an uncooked client run.
+		UMaterialInstanceConstant* ConstantInstance = nullptr;
+		UMaterialInstanceDynamic* DerivedInstance = nullptr;
+		if (GIsEditor)
+		{
+			ConstantInstance = NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient);
+			ConstantInstance->SetParentEditorOnly(Parent, /*RecacheShader*/ false);
+			ConstantInstance->SetTextureParameterValueEditorOnly(TextureParameterInfos[0], CompilingTexture);
+			DerivedInstance = UMaterialInstanceDynamic::Create(ConstantInstance, nullptr);
+			if (!TestNotNull(TEXT("Dynamic instance of the constant instance"), DerivedInstance)
+				|| !TestTrue(TEXT("Dynamic instance accepted the constant instance as parent"), DerivedInstance->Parent == ConstantInstance)
+				|| !TestFalse(TEXT("Texture still compiling is not in the constant instance's cache"), IsReportedByPublishedCache(ConstantInstance))
+				|| !TestFalse(TEXT("Texture still compiling is not in the copied cache"), IsReportedByPublishedCache(DerivedInstance)))
+			{
+				return false;
+			}
+		}
+
+		FTextureCompilingManager::Get().FinishCompilation({ CompilingTexture });
+
+		if (!CompilingTexture->RenderResourceSupportsStreaming())
+		{
+			AddWarning(TEXT("The test texture does not support streaming after its build; the refresh after compilation is not exercised."));
+			return true;
+		}
+
+		TestTrue(TEXT("Texture is in the published cache once its compilation finished"), IsReportedByPublishedCache(DynamicInstance));
+		if (ConstantInstance && DerivedInstance)
+		{
+			TestTrue(TEXT("Texture is in the constant instance's cache once its compilation finished"), IsReportedByPublishedCache(ConstantInstance));
+			TestTrue(TEXT("Texture is in the cache copied from the parent once its compilation finished"), IsReportedByPublishedCache(DerivedInstance));
+		}
+#else
+		AddInfo(TEXT("Editor only: cooked builds load complete textures."));
+#endif // WITH_EDITOR
+		return true;
+	}
+
+	// ===================================================================
+	// GROUP 10: Instance updates
+	//
+	// Instanced primitives (ISM/HISM, instanced skinned meshes) update their
+	// instances through FScene::UpdatePrimitiveInstances, without recreating
+	// the render state and without going through UpdatePrimitiveTransform.
+	// ===================================================================
+
+	// Moves the only instance of an instanced static mesh without recreating its render state, and checks that the reference
+	// bounds SSAM keeps for the textures of the mesh end up where the instance is. With bMoveComponentInSameTick, the component
+	// also moves after the instance update, in the same tick: the scene update then gets instance bounds older than the
+	// transform bounds, and SSAM must keep the transform bounds.
+	static bool RunInstanceUpdateBoundsTest(FAutomationTestBase& Test, const bool bMoveComponentInSameTick)
+	{
+#if WITH_EDITOR
+		FSSAMTestEnvironment Env;
+		UWorld* World = Env.GetWorld();
+
+		const EMaterialQualityLevel::Type QualityLevel = GetCachedScalabilityCVars().MaterialQualityLevel;
+		const EShaderPlatform ShaderPlatform = GShaderPlatformForFeatureLevel[GMaxRHIFeatureLevel];
+
+		UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
+		UMaterialInterface* Parent = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineMaterials/EmissiveTexturedMaterial.EmissiveTexturedMaterial"));
+		if (!Test.TestNotNull(TEXT("Engine plane mesh"), Mesh) || !Test.TestNotNull(TEXT("Engine material with a texture parameter"), Parent) || !Test.TestNotNull(TEXT("Test world"), World))
+		{
+			return false;
+		}
+
+		// The mesh and the material may still be compiling right after the load: the scene proxy is only created once the
+		// mesh is ready, and the textures SSAM gathers come from the compiled uniform expressions of the material.
+		FStaticMeshCompilingManager::Get().FinishCompilation({ Mesh });
+		if (FMaterialResource* Resource = Parent->GetMaterialResource(ShaderPlatform, QualityLevel))
+		{
+			Resource->FinishCompilation();
+		}
+
+		TArray<FMaterialParameterInfo> TextureParameterInfos;
+		TArray<FGuid> TextureParameterIds;
+		Parent->GetAllTextureParameterInfo(TextureParameterInfos, TextureParameterIds);
+		if (!Test.TestTrue(TEXT("Parent material exposes a texture parameter"), TextureParameterInfos.Num() > 0))
+		{
+			return false;
+		}
+
+		// The test texture must be linked to the streamer to be streamable.
+		if (!IStreamingManager::Get().IsRenderAssetStreamingEnabled(EStreamableRenderAssetType::Texture))
+		{
+			Test.AddWarning(TEXT("Texture streaming is disabled; the instance bounds update is not exercised."));
+			return true;
+		}
+
+		// Engine textures were loaded before the test enabled SSAM and have no SSAM asset handle, so use a texture created now.
+		UTexture2D* Texture = CreateRandomTestTexture(TEXT("SSAMTest_InstanceTexture"));
+		FTextureCompilingManager::Get().FinishCompilation({ Texture });
+		if (!Test.TestTrue(TEXT("Test texture is streamable and known to SSAM"), Texture->RenderResourceSupportsStreaming() && Texture->IsStreamable() && Texture->GetSSAMAssetHandle().IsValid()))
+		{
+			return false;
+		}
+
+		UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(Parent, nullptr);
+		if (!Test.TestNotNull(TEXT("Dynamic instance"), Material))
+		{
+			return false;
+		}
+		// The texture is compiled, so the sampling cache built for the new parameter value includes it.
+		Material->SetTextureParameterValueByInfo(TextureParameterInfos[0], Texture);
+
+		// Far from anything else that could be registered with SSAM (SSAM is shared by all worlds).
+		const FVector StartLocation(123456.f, 0.f, 0.f);
+		const FVector MovedLocation(-123456.f, 0.f, 0.f);
+		// Where the moved instance ends up when the component moves too.
+		const FVector ComponentOffset(0.f, 50000.f, 0.f);
+		const FVector FinalLocation = bMoveComponentInSameTick ? MovedLocation + ComponentOffset : MovedLocation;
+
+		AActor* Actor = World->SpawnActor<AActor>();
+		UInstancedStaticMeshComponent* Component = NewObject<UInstancedStaticMeshComponent>(Actor);
+		Component->SetMobility(EComponentMobility::Movable);
+		Component->SetStaticMesh(Mesh);
+		Component->SetMaterial(0, Material);
+		Actor->SetRootComponent(Component);
+		Component->AddInstance(FTransform(StartLocation), /*bWorldSpace*/ true);
+
+		auto HasReferenceBoundsAt = [Texture](const FVector& Location)
+		{
+			TArray<FBox> Boxes;
+			FSimpleStreamableAssetManager::GetAssetReferenceBounds(Texture, Boxes);
+			return Boxes.ContainsByPredicate([&Location](const FBox& Box) { return Box.IsValid && Box.GetCenter().Equals(Location, 1.0); });
+		};
+
+		// Registration and instance changes reach SSAM through the primitive state stream and the scene update consuming it:
+		// pump the world, the scene update, the render thread and SSAM until the expected state shows up, or give up after a
+		// few frames.
+		auto PumpUntil = [&Env, &Component](TFunctionRef<bool()> Predicate)
+		{
+			for (int32 Frame = 0; Frame < 10 && !Predicate(); ++Frame)
+			{
+				Env.Tick();
+				UpdateAllPrimitiveSceneInfosForSingleComponent(Component);
+				FlushRenderingCommands();
+				Env.ProcessSSAM();
+			}
+			return Predicate();
+		};
+
+		Component->RegisterComponent();
+		const bool bRegistered = PumpUntil([&]() { return HasReferenceBoundsAt(StartLocation); });
+		if (!Test.TestTrue(TEXT("Texture is registered at the initial instance location"), bRegistered))
+		{
+			Component->DestroyComponent();
+			return false;
+		}
+
+		const FPrimitiveSceneProxy* ProxyBefore = Component->GetSceneProxy();
+
+		Component->UpdateInstanceTransform(0, FTransform(MovedLocation), /*bWorldSpace*/ true, /*bMarkRenderStateDirty*/ false, /*bTeleport*/ true);
+		// Applies the deferred instance update: SendRenderInstanceData_Concurrent -> FScene::UpdatePrimitiveInstances.
+		Component->DoDeferredRenderUpdates_Concurrent();
+		if (bMoveComponentInSameTick)
+		{
+			// Moves the component before the scene update consumes the instance update, publishing the transform alone: the stream
+			// then holds instance bounds at MovedLocation and, written after them, transform bounds at FinalLocation. An instanced
+			// static mesh moved through SetWorldLocation would also republish its instances (OnUpdateTransform), but producers that
+			// publish the transform alone (FPrimitiveSceneDesc based ones, e.g. batched decals) leave the older instance bounds.
+			Component->SetRelativeLocation_Direct(ComponentOffset);
+			Component->SetComponentToWorld(FTransform(ComponentOffset));
+			Component->UpdateBounds();
+			UE::StateStream::Primitive::UpdatePrimitiveTransform(*World->Scene, Component);
+		}
+		PumpUntil([&]() { return HasReferenceBoundsAt(FinalLocation); });
+
+		Test.TestTrue(TEXT("The instance update did not recreate the render state"), Component->GetSceneProxy() == ProxyBefore);
+		Test.TestTrue(TEXT("Texture reference bounds follow the moved instance"), HasReferenceBoundsAt(FinalLocation));
+		Test.TestFalse(TEXT("No reference bounds left at the initial instance location"), HasReferenceBoundsAt(StartLocation));
+		if (bMoveComponentInSameTick)
+		{
+			Test.TestFalse(TEXT("No reference bounds left at the instance bounds older than the transform"), HasReferenceBoundsAt(MovedLocation));
+		}
+
+		Component->DestroyComponent();
+		FlushRenderingCommands();
+		Env.ProcessSSAM();
+#else
+		Test.AddInfo(TEXT("Editor only: the test texture is built from source data."));
+#endif // WITH_EDITOR
+		return true;
+	}
+
+	// -----------------------------------------------------------------------
+	// Move the only instance of an instanced static mesh without recreating
+	// its render state. The reference bounds SSAM keeps for the textures of
+	// the mesh must follow the new instance bounds.
+	// -----------------------------------------------------------------------
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSSAMInstanceUpdateUpdatesBounds, SSAM_TEST_NAME ".InstanceUpdate.UpdatesBounds", TestFlags)
+
+	bool FSSAMInstanceUpdateUpdatesBounds::RunTest(const FString& Parameters)
+	{
+		return RunInstanceUpdateBoundsTest(*this, /*bMoveComponentInSameTick*/ false);
+	}
+
+	// -----------------------------------------------------------------------
+	// Move the only instance of an instanced static mesh, then move the
+	// component in the same tick. The scene update applies the transform,
+	// then the instance update, whose bounds are older than the transform's:
+	// SSAM must keep the transform bounds.
+	// -----------------------------------------------------------------------
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSSAMInstanceUpdateKeepsNewerTransformBounds, SSAM_TEST_NAME ".InstanceUpdate.KeepsNewerTransformBounds", TestFlags)
+
+	bool FSSAMInstanceUpdateKeepsNewerTransformBounds::RunTest(const FString& Parameters)
+	{
+		return RunInstanceUpdateBoundsTest(*this, /*bMoveComponentInSameTick*/ true);
 	}
 }
 

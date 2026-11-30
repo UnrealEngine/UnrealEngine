@@ -21,6 +21,7 @@
 #include "Misc/ScopeRWLock.h"
 #include "ObjectCacheEventSink.h"
 #include "MaterialCachedData.h"
+#include "Materials/MaterialTexturesSamplingCacheRefresh.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialInstanceDynamic)
 
@@ -248,10 +249,16 @@ void UMaterialInstanceDynamic::InitializeMID(class UMaterialInterface* ParentMat
 		 *     picks up the new parent cache.
 		 * Long-lived MIDs that need to track parent edits must call CacheTexturesSamplingInfo()
 		 * manually after the parent edit. */
-		if (const TSharedPtr<const FMaterialCachedTexturesSamplingInfo> ParentCachedTexturesSamplingInfo = ParentMaterial ? ParentMaterial->GetCachedTexturesSamplingInfo() : TSharedPtr<const FMaterialCachedTexturesSamplingInfo>{})
+		// Copy from the parent SetParentInternal accepted. ParentMaterial can be refused (a dynamic instance is not a valid
+		// parent), in which case the instance does not use it and its cache must not be copied.
+		UE::MaterialInterface::Private::FTexturesSamplingCacheStaleState ParentStaleState;
+		const UMaterialInterface* AcceptedParent = (Parent == ParentMaterial) ? ParentMaterial : nullptr;
+		if (const TSharedPtr<const FMaterialCachedTexturesSamplingInfo> ParentCachedTexturesSamplingInfo = UE::MaterialInterface::Private::GetCachedTexturesSamplingInfoWithStaleState(AcceptedParent, ParentStaleState))
 		{
 			UE::TWriteScopeLock<UMaterialInterface::FCacheRWLock> WriteLock(CachedTexturesSamplingInfoLock);
 			CachedTexturesSamplingInfo = MakeShared<FMaterialCachedTexturesSamplingInfo>(*ParentCachedTexturesSamplingInfo);
+			// A copy of a cache built while the parent's shader map or textures were compiling is rebuilt like it.
+			UE::MaterialInterface::Private::SetCopiedTexturesSamplingCacheStaleState(this, ParentStaleState);
 		}
 		else
 		{
