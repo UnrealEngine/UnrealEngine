@@ -203,6 +203,18 @@ namespace ShaderPrint
 
 	FBufferWithRDG* GEmptyBuffer = new TGlobalResource<FEmptyBuffer>();
 
+	// Separate empty buffer for the state buffer, which is bound as an SRV while the entry buffer is bound as a UAV.
+	class FEmptyStateBuffer : public FBufferWithRDG
+	{
+	public:
+		void InitRHI(FRHICommandListBase&) override
+		{
+			Buffer = AllocatePooledBuffer(FRDGBufferDesc::CreateBufferDesc(4, GetCountersUintSize()), TEXT("ShaderPrint.EmptyStateBuffer"));
+		}
+	};
+
+	FBufferWithRDG* GEmptyStateBuffer = new TGlobalResource<FEmptyStateBuffer>();
+
 	//////////////////////////////////////////////////////////////////////////////////////////////////
 	// Global fixed index buffers
 
@@ -782,7 +794,7 @@ namespace ShaderPrint
 		if (!InSetup.bEnabled)
 		{
 			ShaderPrintData.ShaderPrintEntryBuffer = GraphBuilder.RegisterExternalBuffer(GEmptyBuffer->Buffer);
-			ShaderPrintData.ShaderPrintStateBuffer = GraphBuilder.RegisterExternalBuffer(GEmptyBuffer->Buffer);
+			ShaderPrintData.ShaderPrintStateBuffer = GraphBuilder.RegisterExternalBuffer(GEmptyStateBuffer->Buffer);
 			return ShaderPrintData;
 		}
 
@@ -810,7 +822,7 @@ namespace ShaderPrint
 			}
 			else
 			{
-				ShaderPrintData.ShaderPrintStateBuffer = GraphBuilder.RegisterExternalBuffer(GEmptyBuffer->Buffer);
+				ShaderPrintData.ShaderPrintStateBuffer = GraphBuilder.RegisterExternalBuffer(GEmptyStateBuffer->Buffer);
 			}
 
 			// Clear counters
