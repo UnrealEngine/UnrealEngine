@@ -55,7 +55,7 @@ AUTORTFM_DISABLE static void CleanupCloudWorld(UWorld* const World)
 }
 
 TEST_CASE_NAMED(FAutoRTFMSceneVolumetricCloudTests, "AutoRTFM.Scene.VolumetricCloud",
-	"[Disabled][EngineFilter][ClientContext][ServerContext][CommandletContext][ProgramContext][SupportsAutoRTFM]")
+	"[EngineFilter][ClientContext][ServerContext][CommandletContext][ProgramContext][SupportsAutoRTFM]")
 {
 	REQUIRE(GIsRHIInitialized && (GDynamicRHI != nullptr));
 
@@ -67,13 +67,15 @@ TEST_CASE_NAMED(FAutoRTFMSceneVolumetricCloudTests, "AutoRTFM.Scene.VolumetricCl
 	UE_AUTORTFM_OPEN
 	{
 		World = NewObject<UWorld>(GetTransientPackage());
-		// A game world: an untyped one renders only in the editor (USceneComponent::ShouldRender), and the test runs outside it.
-		World->WorldType = EWorldType::Game;
+		// Initialized untyped: a game world would create the Mass subsystem, whose cleanup from the abort handler deadlocks on a lock
+		// this transaction took in InitializeNewWorld.
 		World->InitializeNewWorld(UWorld::InitializationValues()
 			.InitializeScenes(false)
 			.CreateNavigation(false)
 			.CreateAISystem(false)
 			.ShouldSimulatePhysics(false));
+		// Then a game world: an untyped one renders only in the editor (USceneComponent::ShouldRender), and the test runs outside it.
+		World->WorldType = EWorldType::Game;
 		// Not FRendererModule::AllocateScene(): under NullRHI it creates FNullScene.
 		Scene = new FScene(World, /* bInRequiresHitProxies */ false, /* bInIsEditorScene */ false, /* bCreateFXSystem */ false);
 		bHasStateStream = UE::StateStream::GetGameProducer(World) != nullptr;
