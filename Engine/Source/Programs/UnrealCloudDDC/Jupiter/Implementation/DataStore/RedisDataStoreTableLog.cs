@@ -26,7 +26,13 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrationSou
 	private readonly Tracer _tracer;
 	private readonly ICloudEventPublisher _cloudEventPublisher;
 	private readonly ICloudEventSource _cloudEventSource;
+	private static readonly TimeSpan s_segmentWriteLifetime = TimeSpan.FromMinutes(15);
+	// Guards the cached ID and its revision; acquired after _flushGate and before filesystem retention.
+	private readonly object _segmentIdLock = new();
 	private DataStoreSegmentId? _currentSegmentId;
+	private long _currentSegmentIdRevision;
+	// Accessed under _flushGate; survives failed flushes, but not process loss after rotation.
+	private DataStoreSegmentId? _pendingFlushSegmentId;
 	private readonly SemaphoreSlim _flushGate = new(1, 1);
 	public RedisDataStoreTableLog(IServiceProvider provider, IOptionsMonitor<DataStoreSettings> settings, IConnectionMultiplexer redisConnection, ILogger<RedisDataStoreTableLog> logger, Tracer tracer, ICloudEventPublisher cloudEventPublisher, ICloudEventSource cloudEventSource, KeyspaceId keyspaceId, TableType type, string prefix)
 	{
@@ -65,8 +71,55 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrationSou
 	{
 		if (obj.KeyspaceId.Equals(Keyspace) && obj.Type.Equals(Type) && obj.Prefix.Equals(Prefix, StringComparison.OrdinalIgnoreCase))
 		{
-			_currentSegmentId = obj.NewSegmentId;
-			_filesystemTableLog.SegmentId = obj.NewSegmentId;
+			// Announcements can arrive after a later rotation; Redis remains authoritative.
+			InvalidateCurrentSegmentId();
+		}
+	}
+
+	private (DataStoreSegmentId? SegmentId, long Revision) CurrentSegmentState
+	{
+		get
+		{
+			lock (_segmentIdLock)
+			{
+				return (_currentSegmentId, _currentSegmentIdRevision);
+			}
+		}
+	}
+
+	private void InvalidateCurrentSegmentId()
+	{
+		lock (_segmentIdLock)
+		{
+			_currentSegmentId = null;
+			_currentSegmentIdRevision++;
+		}
+	}
+
+	private void UpdateCurrentSegmentId(long expectedRevision, DataStoreSegmentId segmentId)
+	{
+		lock (_segmentIdLock)
+		{
+			// An intervening invalidation also matters when the cached ID was already null.
+			if (_currentSegmentIdRevision == expectedRevision)
+			{
+				_currentSegmentId = segmentId;
+				_currentSegmentIdRevision++;
+				_filesystemTableLog.SegmentId = segmentId;
+			}
+		}
+	}
+
+	private async ValueTask<DataStoreSegmentId> GetCurrentSegmentIdAsync()
+	{
+		while (true)
+		{
+			DataStoreSegmentId? segmentId = CurrentSegmentState.SegmentId;
+			if (segmentId.HasValue)
+			{
+				return segmentId.Value;
+			}
+			await AllocateSegmentIdAsync();
 		}
 	}
 
@@ -74,13 +127,19 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrationSou
 	{
 		IDatabase db = _redisConnection.GetDatabase();
 
-		_currentSegmentId ??= await AllocateSegmentIdAsync();
+		DataStoreSegmentId currentSegmentId = await GetCurrentSegmentIdAsync();
+		// Segment timestamps bound replication eligibility, including the first write after a long idle period.
+		if (DateTimeOffset.UtcNow - currentSegmentId.AsTimeOffset() > s_segmentWriteLifetime)
+		{
+			await FlushAsync();
+		}
 		HashEntry[] entries = [new HashEntry(key.ToByteArray(), data)];
 
 		await QueryRedisWithRetriesAsync(async () =>
 		{
 			// we assume something will flush this hashset into S3 within 30 minutes thus a longer TTL then normal but still a TTL
-			RedisKey hashSetKey = BuildRedisKeyForSegment(Keyspace, Type, Prefix, _currentSegmentId.Value);
+			DataStoreSegmentId segmentId = await GetCurrentSegmentIdAsync();
+			RedisKey hashSetKey = BuildRedisKeyForSegment(Keyspace, Type, Prefix, segmentId);
 			// This is not technically the feature we need but its the closest one StackExchange has to the version that adds HSETEX
 			bool supportsCombinedHashSetExpiry = false;
 			try
@@ -142,23 +201,73 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrationSou
 		}
 	}
 
+	private async Task<DataStoreSegmentId?> GetPendingSegmentForFlushAsync(IDatabase db)
+	{
+		// A replacement may have hydrated the partition without writing or receiving its allocation event.
+		// Expiring pointers can coexist during rollout; preserve discovery until the pending segment is flushed.
+		const string ReadCurrentSegmentScript = """
+			local current = redis.call('GET', KEYS[1])
+			if current then redis.call('PERSIST', KEYS[1]) end
+			return current
+			""";
+		(DataStoreSegmentId? cachedSegmentId, long revision) = CurrentSegmentState;
+		DataStoreSegmentId? pendingSegmentId = cachedSegmentId;
+		RedisValue current = (RedisValue)await db.ScriptEvaluateAsync(ReadCurrentSegmentScript, [BuildRedisKeyForCurrentSegment(Keyspace, Type, Prefix)]);
+		if (pendingSegmentId.HasValue && current.HasValue && current.ToString() != pendingSegmentId.Value.ToString()
+			&& !await db.KeyExistsAsync(BuildRedisKeyForSegment(Keyspace, Type, Prefix, pendingSegmentId.Value)))
+		{
+			// A missed notification can leave the local ID pointing at an already completed segment.
+			pendingSegmentId = null;
+		}
+		bool recovered = pendingSegmentId == null;
+		if (current.HasValue)
+		{
+			DataStoreSegmentId currentSegmentId = DataStoreSegmentId.Parse(current.ToString());
+			UpdateCurrentSegmentId(revision, currentSegmentId);
+			pendingSegmentId ??= currentSegmentId;
+		}
+		if (pendingSegmentId == null)
+		{
+			return null;
+		}
+
+		DataStoreSegmentId oldSegmentId = pendingSegmentId.Value;
+		long pendingEntries = await db.HashLengthAsync(BuildRedisKeyForSegment(Keyspace, Type, Prefix, oldSegmentId));
+		if (pendingEntries == 0)
+		{
+			// Aged empty segments still need the normal rotation and drain: an insert may be in flight.
+			return DateTimeOffset.UtcNow - oldSegmentId.AsTimeOffset() > s_segmentWriteLifetime ? oldSegmentId : null;
+		}
+		if (!current.HasValue)
+		{
+			_logger.LogError("Redis current pointer is missing for pending DataStore segment {SegmentId} with {PendingEntries} entries in {Type} {Keyspace} {Prefix}; attempting recovery during flush", oldSegmentId, pendingEntries, Type, Keyspace, Prefix);
+		}
+		if (recovered)
+		{
+			_logger.LogInformation("Recovered Redis DataStore segment {SegmentId} for flush of {Type} {Keyspace} {Prefix}: {PendingEntries} pending entries", oldSegmentId, Type, Keyspace, Prefix, pendingEntries);
+		}
+		return oldSegmentId;
+	}
+
 	private async Task FlushCoreAsync()
 	{
-		// no segment currently being written
-		if (_currentSegmentId == null)
+		IDatabase db = _redisConnection.GetDatabase();
+		_pendingFlushSegmentId ??= await GetPendingSegmentForFlushAsync(db);
+		if (_pendingFlushSegmentId == null)
 		{
 			return;
 		}
-
-		DataStoreSegmentId oldSegmentId = _currentSegmentId.Value;
+		DataStoreSegmentId oldSegmentId = _pendingFlushSegmentId.Value;
 		using IDisposable protection = _filesystemTableLog.ProtectSegment(oldSegmentId);
-		IDatabase db = _redisConnection.GetDatabase();
 
 		RedisKey lockKey = BuildRedisKeyForSegmentFlushLock(Keyspace, Type, Prefix, oldSegmentId);
 		string identity = System.Net.Dns.GetHostName();
 		bool lockAcquired = false;
 
 		bool segmentWasWritten = false;
+		DataStoreSegmentId? newSegmentId = null;
+		long entryCount = 0;
+		string stage = "lock";
 		try
 		{
 			double lockDurationMinutes = 2.0;
@@ -173,8 +282,9 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrationSou
 			DateTime lockedAcquiredAt = DateTime.Now;
 
 			// we allocate the new segment id so that any write that happens goes to this new segment before we start flushing
-			DataStoreSegmentId newSegmentId = await AllocateSegmentIdAsync(force: true);
-			_currentSegmentId = newSegmentId;
+			stage = "rotate";
+			newSegmentId = await AllocateSegmentIdAsync(oldSegmentId);
+			_logger.LogDebug("Flushing Redis DataStore segment {SegmentId} with current segment {NextSegmentId} for {Type} {Keyspace} {Prefix}", oldSegmentId, newSegmentId, Type, Keyspace, Prefix);
 
 			{
 				// we wait a while to make sure any write that needed to happen has happened
@@ -184,6 +294,7 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrationSou
 					SetAttribute("keyspace", Keyspace.ToString()).SetAttribute("type", Type.ToString()).SetAttribute("prefix", Prefix);
 
 				_logger.LogDebug("Attempting to move segment {SegmentId} from Redis to Object Store for Keyspace {Type} {Keyspace} {Prefix}", oldSegmentId, Type, Keyspace, Prefix);
+				stage = "materialize";
 				async IAsyncEnumerable<(DataStorePartitionKey, byte[])> ReadPendingEntriesAsync()
 				{
 					await foreach (HashEntry entry in db.HashScanAsync(BuildRedisKeyForSegment(Keyspace, Type, Prefix, oldSegmentId)))
@@ -192,6 +303,7 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrationSou
 						{
 							continue;
 						}
+						entryCount++;
 						yield return (new DataStorePartitionKey((byte[])entry.Name!), (byte[])entry.Value!);
 					}
 				}
@@ -199,20 +311,35 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrationSou
 
 				if (tableItemFound)
 				{
-					_logger.LogInformation("Moving segment {SegmentId} from Redis to Object Store for Keyspace {Type} {Keyspace} {Prefix}", oldSegmentId, Type, Keyspace, Prefix);
-					await _filesystemTableLog.UploadLogSegmentAsync(oldSegmentId, cancellationToken: CancellationToken.None);
+					_logger.LogInformation("Moving segment {SegmentId} from Redis to Object Store for Keyspace {Type} {Keyspace} {Prefix}: {EntryCount} entries, current segment {NextSegmentId}", oldSegmentId, Type, Keyspace, Prefix, entryCount, newSegmentId);
+					stage = "upload";
+					await UploadSegmentWithRetriesAsync(oldSegmentId);
 
 					segmentWasWritten = true;
+					_logger.LogInformation("Uploaded Redis DataStore segment {SegmentId} for {Type} {Keyspace} {Prefix}: {EntryCount} entries, current segment {NextSegmentId}", oldSegmentId, Type, Keyspace, Prefix, entryCount, newSegmentId);
 				}
 
-				// we have finished processing this segment so we can delete it
+				if (segmentWasWritten)
+				{
+					stage = "announce_upload";
+					await _cloudEventPublisher.PublishMessageAsync(new DataStoreNewSegmentMessage(Keyspace, Type, Prefix, oldSegmentId));
+				}
+
+				// Keep the pending payload available until both upload and announcement can be retried.
+				stage = "delete_pending";
 				await db.KeyDeleteAsync(BuildRedisKeyForSegment(Keyspace, Type, Prefix, oldSegmentId));
+				_pendingFlushSegmentId = null;
 
 				if (DateTime.Now - lockedAcquiredAt > TimeSpan.FromMinutes(lockDurationMinutes))
 				{
 					_logger.LogWarning("Redis lock was held for more then the lock expire duration of {Duration} minutes. Increase the lock duration.", lockDurationMinutes);
 				}
 			}
+		}
+		catch (Exception exception)
+		{
+			_logger.LogError(exception, "Redis DataStore segment flush failed at {Stage} for {SegmentId} in {Type} {Keyspace} {Prefix}: {EntryCount} entries read, current segment {NextSegmentId}, uploaded {Uploaded}", stage, oldSegmentId, Type, Keyspace, Prefix, entryCount, newSegmentId, segmentWasWritten);
+			throw;
 		}
 		finally
 		{
@@ -224,9 +351,25 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrationSou
 
 		if (segmentWasWritten)
 		{
-			// publish that the segment is now flushed and ready to be consumed
-			await _cloudEventPublisher.PublishMessageAsync(new DataStoreNewSegmentMessage(Keyspace, Type, Prefix, oldSegmentId));
 			await ShortenUploadedValueTTLsAsync(oldSegmentId);
+		}
+	}
+
+	private async Task UploadSegmentWithRetriesAsync(DataStoreSegmentId segmentId)
+	{
+		const int MaxAttempts = 3;
+		for (int attempt = 1; ; attempt++)
+		{
+			try
+			{
+				await _filesystemTableLog.UploadLogSegmentAsync(segmentId, CancellationToken.None);
+				return;
+			}
+			catch (Exception exception) when (exception is not OperationCanceledException && attempt < MaxAttempts)
+			{
+				_logger.LogWarning(exception, "Retrying upload of Redis DataStore segment {SegmentId} for {Type} {Keyspace} {Prefix} after attempt {Attempt}", segmentId, Type, Keyspace, Prefix, attempt);
+				await Task.Delay(TimeSpan.FromSeconds(attempt));
+			}
 		}
 	}
 
@@ -281,47 +424,40 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrationSou
 		}
 	}
 
-	private async Task<DataStoreSegmentId> AllocateSegmentIdAsync(bool force = false)
+	private async Task<DataStoreSegmentId> AllocateSegmentIdAsync(DataStoreSegmentId? previousSegmentId = null)
 	{
 		IDatabase db = _redisConnection.GetDatabase();
-		DataStoreSegmentId foundSegmentId;
-		bool newSegmentAllocated;
-		TimeSpan segmentIdTTL = TimeSpan.FromMinutes(15);
-
+		long revision = CurrentSegmentState.Revision;
 		RedisKey redisKey = BuildRedisKeyForCurrentSegment(Keyspace, Type, Prefix);
-		if (force)
-		{
-			// force is set - we just overwrite whatever segment is in use
-			DataStoreSegmentId newSegmentId = DataStoreSegmentId.NewId();
-			await db.StringSetAsync(redisKey, newSegmentId.ToString(), expiry: segmentIdTTL);
-			foundSegmentId = newSegmentId;
-			newSegmentAllocated = true;
-		}
-		else
-		{
-			// Claim a missing key together with its expiry without overwriting another allocator or rotation.
-			const string GetOrCreateSegmentScript = """
-				local current = redis.call('GET', KEYS[1])
-				if current then
-					return {current, 0}
-				end
-				redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2])
-				return {ARGV[1], 1}
-				""";
-
-			RedisResult[] result = (RedisResult[])(await db.ScriptEvaluateAsync(GetOrCreateSegmentScript,
-				[redisKey], [DataStoreSegmentId.NewId().ToString(), (long)segmentIdTTL.TotalMilliseconds]))!;
-			foundSegmentId = DataStoreSegmentId.Parse((string)result[0]!);
-			newSegmentAllocated = (int)result[1] == 1;
-		}
+		// Keep discovery independent of flush timing. A stale flusher must not replace a newer pointer.
+		// PERSIST adopts expiring pointers without leaving pending data subject to a discovery deadline.
+		const string GetOrRotateSegmentScript = """
+			local current = redis.call('GET', KEYS[1])
+			if current and (ARGV[2] == '' or current ~= ARGV[2]) then
+				redis.call('PERSIST', KEYS[1])
+				return {current, 0}
+			end
+			redis.call('SET', KEYS[1], ARGV[1])
+			return {ARGV[1], 1}
+			""";
+		RedisResult[] result = (RedisResult[])(await db.ScriptEvaluateAsync(GetOrRotateSegmentScript,
+			[redisKey], [DataStoreSegmentId.NewId().ToString(), previousSegmentId?.ToString() ?? String.Empty]))!;
+		DataStoreSegmentId foundSegmentId = DataStoreSegmentId.Parse((string)result[0]!);
+		bool newSegmentAllocated = (int)result[1] == 1;
 
 		if (newSegmentAllocated)
+		{
+			_logger.LogInformation("Allocated Redis DataStore segment {SegmentId} for {Type} {Keyspace} {Prefix}, previous segment {PreviousSegmentId}", foundSegmentId, Type, Keyspace, Prefix, previousSegmentId);
+		}
+		// A previous rotation may have committed before its announcement failed.
+		if (newSegmentAllocated || previousSegmentId.HasValue)
 		{
 			// publish the new segment id so that any new writes start happening against this new segment
 			DataStoreNewSegmentIdMessage message = new DataStoreNewSegmentIdMessage(Keyspace, Type, Prefix, foundSegmentId);
 			await _cloudEventPublisher.PublishMessageAsync(message);
 		}
 
+		UpdateCurrentSegmentId(revision, foundSegmentId);
 		return foundSegmentId;
 	}
 
@@ -332,28 +468,35 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrationSou
 
 	public async Task DropPartitionAsync(CancellationToken cancellationToken)
 	{
-		IDatabase db = _redisConnection.GetDatabase();
-
-		// loop over all recent values in redis and delete them so that any subsequent request does not find them
-		StringBuilder sb = new StringBuilder(128);
-		sb.Append("v.");
-		sb.Append(Type);
-		sb.Append('.');
-		sb.Append(Keyspace);
-		sb.Append('.');
-		sb.Append(Prefix);
-		sb.Append('.');
-		sb.Append('*');
-
-		// we assume each server are redundant copies of each other
-		IServer server = _redisConnection.GetServers().First();
-		await foreach (RedisKey key in server.KeysAsync(db.Database, new RedisValue(sb.ToString())).WithCancellation(cancellationToken))
+		await _flushGate.WaitAsync(cancellationToken);
+		try
 		{
-			// drop all recent values for this key
-			await db.KeyDeleteAsync(key);
+			IDatabase db = _redisConnection.GetDatabase();
+			foreach (IServer server in _redisConnection.GetServers().Where(server => !server.IsReplica))
+			{
+				foreach (string keyPrefix in new[] { "v", "s" })
+				{
+					string partitionKeyPrefix = $"{keyPrefix}.{Type}.{Keyspace}.{Prefix}.";
+					await foreach (RedisKey key in server.KeysAsync(db.Database, partitionKeyPrefix + "*").WithCancellation(cancellationToken))
+					{
+						// IDs contain no dots; the glob also matches longer partition prefixes.
+						string keyText = key.ToString();
+						if (keyText.StartsWith(partitionKeyPrefix, StringComparison.Ordinal) && keyText.LastIndexOf('.') == partitionKeyPrefix.Length - 1)
+						{
+							await db.KeyDeleteAsync(key);
+						}
+					}
+				}
+			}
+			await db.KeyDeleteAsync(BuildRedisKeyForCurrentSegment(Keyspace, Type, Prefix));
+			InvalidateCurrentSegmentId();
+			_pendingFlushSegmentId = null;
+			await _filesystemTableLog.DropPartitionAsync(cancellationToken);
 		}
-
-		await _filesystemTableLog.DropPartitionAsync(cancellationToken);
+		finally
+		{
+			_flushGate.Release();
+		}
 	}
 
 	public Task ReconcileLogEntriesAsync(bool allowUploads = true, CancellationToken cancellationToken = default)
