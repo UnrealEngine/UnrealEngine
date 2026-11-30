@@ -5,7 +5,7 @@
 #include "CurveModel.h"
 #include "Drag/LatticeDragOp.h"
 #include "Framework/DelayedDrag.h"
-#include "ICurveEditorToolExtension.h"
+#include "ICurveEditorLatticeTool.h"
 #include "LatticeControlsDrawData.h"
 #include "LatticeDeformer2D.h"
 #include "LatticeDeformerState.h"
@@ -43,7 +43,7 @@ struct FLatticeBounds;
  *
  * See documentation on FLatticeDeformerState::Deformer and FLatticeDeformerState::PerCurveData to understand the linear spaces the lattice math operates on.
  */
-class FCurveEditorLatticeTool : public ICurveEditorToolExtension, public FGCObject
+class FCurveEditorLatticeTool : public ICurveEditorLatticeTool, public FGCObject
 {
 public:
 	
@@ -65,6 +65,14 @@ public:
 	virtual FText GetDescription() const override;
 	virtual FSlateIcon GetIcon() const override;
 	//~ End ICurveEditorToolExtension Interface
+
+	//~ Begin ICurveEditorLatticeTool Interface
+	virtual bool IsLatticeVisible() const override;
+	virtual TConstArrayView<FVector2D> GetControlPoints() const override;
+	virtual void HandleDragControlPoint(
+		int32 InControlPointIndex, const FVector2D& InNewPosition, EPropertyChangeType::Type InChangeType, EKeyMoveMode InSnapMode
+		) override;
+	//~ End ICurveEditorLatticeTool Interface
 
 	//~ Begin FGCObject Interface
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;

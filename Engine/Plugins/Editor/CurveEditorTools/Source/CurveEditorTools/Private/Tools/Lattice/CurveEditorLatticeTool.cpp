@@ -5,6 +5,7 @@
 #include "CoreGlobals.h"
 #include "CurveEditor.h"
 #include "CurveEditorToolCommands.h"
+#include "CurveEditorToolsModule.h"
 #include "Drag/LatticeDragOp_MoveControlPoints.h"
 #include "Editor.h"
 #include "LatticePointMetaData.h"
@@ -36,6 +37,12 @@ FCurveEditorLatticeTool::FCurveEditorLatticeTool(TWeakPtr<FCurveEditor> InCurveE
 		NewObject<UCurveEditorTools_LatticeUndoObject>(GetTransientPackage(), UCurveEditorTools_LatticeUndoObject::StaticClass(), NAME_None, RF_Transactional)
 	)
 {
+	// Tool extensions carry no type information, so the module keeps track of the Lattice tools for FindLatticeTool.
+	if (FCurveEditorToolsModule* Module = FCurveEditorToolsModule::GetIfLoaded())
+	{
+		Module->RegisterLatticeTool(*this);
+	}
+	
 	UndoObject->OnPostEditUndo.AddLambda([this, CurveEditor = InCurveEditor]
 	{
 		const TSharedPtr<FCurveEditor> Editor = CurveEditor.Pin();
@@ -57,6 +64,10 @@ FCurveEditorLatticeTool::FCurveEditorLatticeTool(TWeakPtr<FCurveEditor> InCurveE
 FCurveEditorLatticeTool::~FCurveEditorLatticeTool()
 {
 	UnregisterDelegates();
+	if (FCurveEditorToolsModule* Module = FCurveEditorToolsModule::GetIfLoaded())
+	{
+		Module->UnregisterLatticeTool(*this);
+	}
 }
 
 void FCurveEditorLatticeTool::Tick(const FGeometry& InViewContainerGeometry, const double InCurrentTime, const float InDeltaTime)
@@ -540,6 +551,16 @@ void FCurveEditorLatticeTool::StartDragDrop(const FGeometry& InViewContainerGeom
 	}
 }
 	
+bool FCurveEditorLatticeTool::IsLatticeVisible() const
+{
+	return LatticeDeformerState.IsSet() && DrawData.IsSet() && !DrawData->ControlPoints.IsEmpty();
+}
+
+TConstArrayView<FVector2D> FCurveEditorLatticeTool::GetControlPoints() const
+{
+	return LatticeDeformerState ? GetGlobalDeformer().GetControlPoints() : TConstArrayView<FVector2D>();
+}
+
 TOptional<FDragOpData> FCurveEditorLatticeTool::CreateDragDrop(
 	const FLatticeBounds& InBounds, const FLatticeHoverState& InHoverState
 	)
@@ -572,17 +593,8 @@ TOptional<FDragOpData> FCurveEditorLatticeTool::CreateDragDrop_Point(
 		return FHandleMovedPoints::CreateLambda(
 			[this, InControlPointIndex, ChangeType](const TConstArrayView<FVector2D>& InNewControlPointPositions, EKeyMoveMode InSnapMode)
 			{
-				const int32 Indices[1] { InControlPointIndex };
-				HandleDragPoints(&FCurveEditorLatticeTool::OnMoveControlPoint,Indices, InNewControlPointPositions, ChangeType, InSnapMode);
-				GetGlobalDeformer().UpdateControlPoints(Indices, InNewControlPointPositions, [](auto, auto){});
-
-				// When the drag is finished, save where the lattice is so its shape can be transacted correctly.
-				const bool bIsDragFinished = ChangeType == EPropertyChangeType::ValueSet; 
-				if (bIsDragFinished)
-				{
-					LatticeDeformerState->bIsModifyingCurves = false;
-					SaveUndoState(*WeakCurveEditor.Pin());
-				}
+				// The drag moves one control point, so its operation reports one position.
+				HandleDragControlPoint(InControlPointIndex, InNewControlPointPositions[0], ChangeType, InSnapMode);
 			});
 	};
 	const FSimpleDelegate HandleBeginDrag = FSimpleDelegate::CreateLambda([this](){ LatticeDeformerState->bIsModifyingCurves = true; });
@@ -769,6 +781,29 @@ void FCurveEditorLatticeTool::HandleDragPoints(
 		
 		FPerCurveDeformer2D& PerCurveDeformer = Pair.Value.CurveDeformer;
 		(this->*InMovePointsCallback)(PerCurveDeformer, *CurveModel, InVertexIndices, CurveRelativeControlPoints, InChangeType, InSnapMode);
+	}
+}
+
+void FCurveEditorLatticeTool::HandleDragControlPoint(
+	int32 InControlPointIndex, const FVector2D& InNewPosition, EPropertyChangeType::Type InChangeType, EKeyMoveMode InSnapMode
+	)
+{
+	if (!LatticeDeformerState || !GetGlobalDeformer().GetControlPoints().IsValidIndex(InControlPointIndex))
+	{
+		return;
+	}
+	
+	const int32 Indices[1] { InControlPointIndex };
+	const FVector2D NewControlPointPositions[1] { InNewPosition };
+	HandleDragPoints(&FCurveEditorLatticeTool::OnMoveControlPoint,Indices, NewControlPointPositions, InChangeType, InSnapMode);
+	GetGlobalDeformer().UpdateControlPoints(Indices, NewControlPointPositions, [](auto, auto){});
+
+	// When the drag is finished, save where the lattice is so its shape can be transacted correctly.
+	const bool bIsDragFinished = InChangeType == EPropertyChangeType::ValueSet; 
+	if (bIsDragFinished)
+	{
+		LatticeDeformerState->bIsModifyingCurves = false;
+		SaveUndoState(*WeakCurveEditor.Pin());
 	}
 }
 

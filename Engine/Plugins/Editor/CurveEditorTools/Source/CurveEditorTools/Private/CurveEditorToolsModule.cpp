@@ -1,8 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "CurveEditorToolsModule.h"
+
+#include "CurveEditor.h"
 #include "CurveEditorHelpers.h"
 #include "Modules/ModuleManager.h"
 #include "Framework/Commands/UICommandList.h"
+#include "ICurveEditorLatticeTool.h"
 #include "ICurveEditorModule.h"
 #include "Extensions/CurveEditorFocusExtension.h"
 #include "Extensions/Tweening/TweenEditorExtension.h"
@@ -15,36 +19,14 @@
 
 #define LOCTEXT_NAMESPACE "CurveEditorToolsModule"
 
-class FCurveEditorToolsModule : public IModuleInterface, public TSharedFromThis<FCurveEditorToolsModule>
+IMPLEMENT_MODULE(UE::CurveEditorTools::FCurveEditorToolsModule, CurveEditorTools)
+
+namespace UE::CurveEditorTools
 {
-	// IModuleInterface
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
-	// ~IModuleInterface
-
-private:
-	static TSharedRef<ICurveEditorExtension> CreateFocusExtension(TWeakPtr<FCurveEditor> InCurveEditor);
-	static TSharedRef<ICurveEditorExtension> CreateTweenExtension(TWeakPtr<FCurveEditor> InCurveEditor);
-	static TUniquePtr<ICurveEditorToolExtension> CreateTransformToolExtension(TWeakPtr<FCurveEditor> InCurveEditor);
-	static TUniquePtr<ICurveEditorToolExtension> CreateRetimeToolExtension(TWeakPtr<FCurveEditor> InCurveEditor);
-	static TUniquePtr<ICurveEditorToolExtension> CreateMultiScaleToolExtension(TWeakPtr<FCurveEditor> InCurveEditor);
-	static TUniquePtr<ICurveEditorToolExtension> CreateLatticeToolExtensions(TWeakPtr<FCurveEditor> InCurveEditor);
-
-protected:
-	TSharedRef<FExtender> ExtendCurveEditorToolbarMenu(const TSharedRef<FUICommandList> CommandList);
-
-
-private:
-	FDelegateHandle FocusExtensionsHandle;
-	FDelegateHandle TweenExtensionHandle;
-	
-	FDelegateHandle TransformToolHandle;
-	FDelegateHandle RetimeToolHandle;
-	FDelegateHandle MultiScaleToolHandle;
-	FDelegateHandle LatticeToolHandle;
-};
-
-IMPLEMENT_MODULE(FCurveEditorToolsModule, CurveEditorTools)
+FCurveEditorToolsModule* FCurveEditorToolsModule::GetIfLoaded()
+{
+	return FModuleManager::GetModulePtr<FCurveEditorToolsModule>(TEXT("CurveEditorTools"));
+}
 
 void FCurveEditorToolsModule::StartupModule()
 {
@@ -109,6 +91,31 @@ void FCurveEditorToolsModule::ShutdownModule()
 	FCurveEditorToolCommands::Unregister();
 }
 
+void FCurveEditorToolsModule::RegisterLatticeTool(ICurveEditorLatticeTool& InLatticeTool)
+{
+	LatticeTools.Add(&InLatticeTool);
+}
+
+void FCurveEditorToolsModule::UnregisterLatticeTool(ICurveEditorLatticeTool& InLatticeTool)
+{
+	LatticeTools.Remove(&InLatticeTool);
+}
+
+ICurveEditorLatticeTool* FCurveEditorToolsModule::FindLatticeTool(const FCurveEditor& InCurveEditor) const
+{
+	for (const TPair<FCurveEditorToolID, TUniquePtr<ICurveEditorToolExtension>>& Tool : InCurveEditor.GetToolExtensions())
+	{
+		for (ICurveEditorLatticeTool* LatticeTool : LatticeTools)
+		{
+			if (LatticeTool == Tool.Value.Get())
+			{
+				return LatticeTool;
+			}
+		}
+	}
+	return nullptr;
+}
+
 TSharedRef<ICurveEditorExtension> FCurveEditorToolsModule::CreateFocusExtension(TWeakPtr<FCurveEditor> InCurveEditor) 
 {
 	return MakeShared<FCurveEditorFocusExtension>(InCurveEditor);
@@ -136,7 +143,8 @@ TUniquePtr<ICurveEditorToolExtension> FCurveEditorToolsModule::CreateMultiScaleT
 
 TUniquePtr<ICurveEditorToolExtension> FCurveEditorToolsModule::CreateLatticeToolExtensions(TWeakPtr<FCurveEditor> InCurveEditor)
 {
-	return MakeUnique<UE::CurveEditorTools::FCurveEditorLatticeTool>(InCurveEditor);
+	return MakeUnique<FCurveEditorLatticeTool>(InCurveEditor);
+}
 }
 
 #undef LOCTEXT_NAMESPACE

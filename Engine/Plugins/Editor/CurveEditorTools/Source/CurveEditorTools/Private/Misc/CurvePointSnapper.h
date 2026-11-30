@@ -4,7 +4,7 @@
 
 #include "CurveEditorScreenSpace.h"
 #include "CurveEditorSnapMetrics.h"
-#include "Tools/Lattice/Drag/EKeyMoveMode.h"
+#include "EKeyMoveMode.h"
 
 struct FCurveModelID;
 struct FKeyPosition;
