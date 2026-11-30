@@ -5,6 +5,7 @@
 #include "Algo/Transform.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
+#include "HAL/IConsoleManager.h"
 #include "IMassDebuggerModule.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Mass/ArchetypeCompositionTypes.h"
@@ -262,6 +263,19 @@ namespace UE::MassDebuggerEditor::Private
 			return false;
 		}
 		return true;
+	}
+
+	// Mass navigation's log-everything switch, or null with a raised error; the MassAI plugin registers it, so it is found by name
+	// instead of MassGameplayEditor depending on that plugin
+	IConsoleVariable* FindLogEverythingWhenRecordingOrRaise(const TCHAR* FunctionName)
+	{
+		IConsoleVariable* ConsoleVariable = IConsoleManager::Get().FindConsoleVariable(TEXT("ai.mass.debug.LogEverythingWhenRecording"));
+		if (ConsoleVariable == nullptr)
+		{
+			RaiseScriptError(FString::Printf(TEXT("%s: needs the MassAI plugin, whose MassNavigation module registers ai.mass.debug.LogEverythingWhenRecording in builds with Mass gameplay debugging"),
+				FunctionName));
+		}
+		return ConsoleVariable;
 	}
 
 #if WITH_MASSENTITY_DEBUG
@@ -682,6 +696,82 @@ FMassEntityHandle UMassDebuggerEditorSubsystem::GetSelectedEntity(UWorld* World)
 	GetEntityManager(World, TEXT("GetSelectedEntity"));
 #endif // WITH_MASSENTITY_DEBUG
 	return FMassEntityHandle();
+}
+
+void UMassDebuggerEditorSubsystem::SetDebugEntityRange(const int32 FirstIndex, const int32 LastIndex) const
+{
+	using namespace UE::MassDebuggerEditor::Private;
+
+#if WITH_MASSENTITY_DEBUG
+	// the console command takes any two integers; a range the debug checks can never match is refused instead
+	if (FirstIndex < 0 || LastIndex < FirstIndex)
+	{
+		RaiseScriptError(FString::Printf(TEXT("SetDebugEntityRange: needs 0 <= FirstIndex <= LastIndex; got %d and %d (ClearDebugEntityRange clears the range)"),
+			FirstIndex, LastIndex));
+		return;
+	}
+	// the Mass Gameplay Debugger category walks the range with an int32 index up to LastIndex inclusive, which never ends at MAX_int32
+	if (LastIndex == MAX_int32)
+	{
+		RaiseScriptError(FString::Printf(TEXT("SetDebugEntityRange: LastIndex must be below %d"), MAX_int32));
+		return;
+	}
+	// 64-bit, so a range near MAX_int32 does not overflow the size
+	const int64 RangeSize = static_cast<int64>(LastIndex) - FirstIndex + 1;
+	if (RangeSize > MaxDebugEntityRangeSize)
+	{
+		RaiseScriptError(FString::Printf(TEXT("SetDebugEntityRange: a range covers at most %d entity indices; %d to %d covers %lld"),
+			MaxDebugEntityRangeSize, FirstIndex, LastIndex, RangeSize));
+		return;
+	}
+	UE::Mass::Debug::SetDebugEntityRange(FirstIndex, LastIndex);
+#else
+	RaiseScriptError(TEXT("SetDebugEntityRange: needs a build with Mass debugging (WITH_MASSENTITY_DEBUG)"));
+#endif // WITH_MASSENTITY_DEBUG
+}
+
+void UMassDebuggerEditorSubsystem::ClearDebugEntityRange() const
+{
+	using namespace UE::MassDebuggerEditor::Private;
+
+#if WITH_MASSENTITY_DEBUG
+	UE::Mass::Debug::SetDebugEntityRange(INDEX_NONE, INDEX_NONE);
+#else
+	RaiseScriptError(TEXT("ClearDebugEntityRange: needs a build with Mass debugging (WITH_MASSENTITY_DEBUG)"));
+#endif // WITH_MASSENTITY_DEBUG
+}
+
+bool UMassDebuggerEditorSubsystem::GetDebugEntityRange(int32& OutFirstIndex, int32& OutLastIndex) const
+{
+	using namespace UE::MassDebuggerEditor::Private;
+
+#if WITH_MASSENTITY_DEBUG
+	return UE::Mass::Debug::GetDebugEntitiesRange(OutFirstIndex, OutLastIndex);
+#else
+	OutFirstIndex = INDEX_NONE;
+	OutLastIndex = INDEX_NONE;
+	RaiseScriptError(TEXT("GetDebugEntityRange: needs a build with Mass debugging (WITH_MASSENTITY_DEBUG)"));
+	return false;
+#endif // WITH_MASSENTITY_DEBUG
+}
+
+void UMassDebuggerEditorSubsystem::SetLogEverythingWhenRecording(const bool bLogEverything) const
+{
+	using namespace UE::MassDebuggerEditor::Private;
+
+	if (IConsoleVariable* ConsoleVariable = FindLogEverythingWhenRecordingOrRaise(TEXT("SetLogEverythingWhenRecording")))
+	{
+		// at the console's priority, as typing the variable sets it, so a value typed earlier does not win over this call
+		ConsoleVariable->Set(bLogEverything, ECVF_SetByConsole);
+	}
+}
+
+bool UMassDebuggerEditorSubsystem::GetLogEverythingWhenRecording() const
+{
+	using namespace UE::MassDebuggerEditor::Private;
+
+	const IConsoleVariable* ConsoleVariable = FindLogEverythingWhenRecordingOrRaise(TEXT("GetLogEverythingWhenRecording"));
+	return ConsoleVariable != nullptr && ConsoleVariable->GetBool();
 }
 
 TArray<FMassArchetypeInfo> UMassDebuggerEditorSubsystem::GetArchetypes(UWorld* World, const bool bIncludeEmpty) const

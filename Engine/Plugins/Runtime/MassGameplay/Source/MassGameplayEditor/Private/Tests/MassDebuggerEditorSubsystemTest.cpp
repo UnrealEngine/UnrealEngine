@@ -85,6 +85,7 @@ void UMassDebuggerEditorTestLastProcessor::ConfigureQueries(const TSharedRef<FMa
 #include "Engine/World.h"
 #include "Framework/Docking/TabManager.h"
 #include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
 #include "Mass/Debugger.h"
 #include "Mass/EntityManager.h"
 #include "Mass/ProcessingTypes.h"
@@ -593,6 +594,101 @@ bool FMassDebuggerEditorSubsystemTest::RunTest(const FString& Parameters)
 	Simulation->UnregisterDynamicProcessor(*Reader);
 	Simulation->UnregisterDynamicProcessor(*Last);
 	EntityManager.BatchDestroyEntities(Entities);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMassDebuggerEditorSubsystemDebugLoggingTest, "System.Mass.Editor.DebugLoggingSwitches",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMassDebuggerEditorSubsystemDebugLoggingTest::RunTest(const FString& Parameters)
+{
+	UMassDebuggerEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UMassDebuggerEditorSubsystem>() : nullptr;
+	if (!TestNotNull(TEXT("Subsystem"), Subsystem))
+	{
+		return false;
+	}
+	for (const TCHAR* FunctionName : { TEXT("SetDebugEntityRange"), TEXT("ClearDebugEntityRange"), TEXT("GetDebugEntityRange"),
+		TEXT("SetLogEverythingWhenRecording"), TEXT("GetLogEverythingWhenRecording") })
+	{
+		const UFunction* Function = UMassDebuggerEditorSubsystem::StaticClass()->FindFunctionByName(FunctionName);
+		TestTrue(FString::Printf(TEXT("%s is Python only"), FunctionName),
+			Function && Function->HasMetaData(TEXT("PythonCallable")) && !Function->HasAnyFunctionFlags(FUNC_BlueprintCallable));
+	}
+
+	// The debugged entity range is process-wide; the one set before the test is put back at the end
+	int32 SavedDebugEntityBegin = INDEX_NONE;
+	int32 SavedDebugEntityEnd = INDEX_NONE;
+	UE::Mass::Debug::GetDebugEntitiesRange(SavedDebugEntityBegin, SavedDebugEntityEnd);
+	int32 FirstIndex = INDEX_NONE;
+	int32 LastIndex = INDEX_NONE;
+	Subsystem->SetDebugEntityRange(3, 7);
+	TestTrue(TEXT("A set range reads back"), Subsystem->GetDebugEntityRange(FirstIndex, LastIndex) && FirstIndex == 3 && LastIndex == 7);
+	TestTrue(TEXT("The range marks the entities in it, and only those, for Mass debugging"), UE::Mass::Debug::IsDebuggingEntity(FMassEntityHandle(5, 1))
+		&& UE::Mass::Debug::IsDebuggingEntity(FMassEntityHandle(7, 1)) && !UE::Mass::Debug::IsDebuggingEntity(FMassEntityHandle(8, 1)));
+	Subsystem->SetDebugEntityRange(4, 4);
+	TestTrue(TEXT("A range of one entity reads back"), Subsystem->GetDebugEntityRange(FirstIndex, LastIndex) && FirstIndex == 4 && LastIndex == 4);
+	constexpr int32 MaxSize = UMassDebuggerEditorSubsystem::MaxDebugEntityRangeSize;
+	Subsystem->SetDebugEntityRange(10, 10 + MaxSize - 1);
+	TestTrue(TEXT("A range of the most indices allowed reads back"), Subsystem->GetDebugEntityRange(FirstIndex, LastIndex)
+		&& FirstIndex == 10 && LastIndex == 10 + MaxSize - 1);
+	Subsystem->SetDebugEntityRange(MAX_int32 - 11, MAX_int32 - 1);
+	TestTrue(TEXT("A range ending just below MAX_int32 reads back"), Subsystem->GetDebugEntityRange(FirstIndex, LastIndex)
+		&& FirstIndex == MAX_int32 - 11 && LastIndex == MAX_int32 - 1);
+	Subsystem->SetDebugEntityRange(4, 4);
+	AddExpectedErrorPlain(TEXT("SetDebugEntityRange: needs 0 <= FirstIndex <= LastIndex"), EAutomationExpectedErrorFlags::Contains, 2);
+	AddExpectedErrorPlain(TEXT("SetDebugEntityRange: a range covers at most"), EAutomationExpectedErrorFlags::Contains, 2);
+	AddExpectedErrorPlain(TEXT("SetDebugEntityRange: LastIndex must be below"), EAutomationExpectedErrorFlags::Contains, 2);
+	Subsystem->SetDebugEntityRange(-1, 2);
+	Subsystem->SetDebugEntityRange(6, 5);
+	Subsystem->SetDebugEntityRange(10, 10 + MaxSize);
+	Subsystem->SetDebugEntityRange(0, MAX_int32 - 1);
+	// the Mass Gameplay Debugger's inclusive walk of a range ending at MAX_int32 would never end
+	Subsystem->SetDebugEntityRange(MAX_int32 - 10, MAX_int32);
+	Subsystem->SetDebugEntityRange(MAX_int32, MAX_int32);
+	TestTrue(TEXT("A refused range leaves the range as it was"), Subsystem->GetDebugEntityRange(FirstIndex, LastIndex) && FirstIndex == 4 && LastIndex == 4);
+	Subsystem->ClearDebugEntityRange();
+	TestFalse(TEXT("A cleared range is not set"), Subsystem->GetDebugEntityRange(FirstIndex, LastIndex));
+	TestFalse(TEXT("A cleared range marks no entity"), UE::Mass::Debug::HasDebugEntities());
+	UE::Mass::Debug::SetDebugEntityRange(SavedDebugEntityBegin, SavedDebugEntityEnd);
+
+	// Log everything when recording; its value before the test is put back at the end
+	IConsoleVariable* LogEverything = IConsoleManager::Get().FindConsoleVariable(TEXT("ai.mass.debug.LogEverythingWhenRecording"));
+	if (LogEverything == nullptr)
+	{
+		AddInfo(TEXT("ai.mass.debug.LogEverythingWhenRecording is not registered (MassAI not loaded); only the refusals are checked."));
+		AddExpectedErrorPlain(TEXT("needs the MassAI plugin"), EAutomationExpectedErrorFlags::Contains, 2);
+		Subsystem->SetLogEverythingWhenRecording(true);
+		TestFalse(TEXT("Without the switch, log everything reads as off"), Subsystem->GetLogEverythingWhenRecording());
+		return true;
+	}
+	const bool bSavedLogEverything = LogEverything->GetBool();
+	const uint32 SavedSetBy = LogEverything->GetFlags() & ECVF_SetByMask;
+	const bool bSavedSetByConsole = SavedSetBy == ECVF_SetByConsole;
+	Subsystem->SetLogEverythingWhenRecording(true);
+	TestTrue(TEXT("Turning log everything on sets the switch"), LogEverything->GetBool());
+	TestTrue(TEXT("Log everything reads back on"), Subsystem->GetLogEverythingWhenRecording());
+	Subsystem->SetLogEverythingWhenRecording(false);
+	TestFalse(TEXT("Turning log everything off sets the switch"), LogEverything->GetBool());
+	TestFalse(TEXT("Log everything reads back off"), Subsystem->GetLogEverythingWhenRecording());
+	LogEverything->Set(true, ECVF_SetByConsole);
+	Subsystem->SetLogEverythingWhenRecording(false);
+	TestFalse(TEXT("A value typed at the console does not win over the call"), LogEverything->GetBool());
+	if (bSavedSetByConsole)
+	{
+		LogEverything->Set(bSavedLogEverything, ECVF_SetByConsole);
+	}
+	else
+	{
+		// drops the console-level setting the test made, so the value and its priority come from the remaining history
+		LogEverything->Unset(ECVF_SetByConsole);
+		if (LogEverything->GetBool() != bSavedLogEverything)
+		{
+			// without console variable history, Unset cannot recover the old value
+			LogEverything->Set(bSavedLogEverything, ECVF_SetByCode);
+		}
+	}
+	TestTrue(TEXT("The switch's value and priority are put back"), LogEverything->GetBool() == bSavedLogEverything
+		&& (bSavedSetByConsole ? (LogEverything->GetFlags() & ECVF_SetByMask) == SavedSetBy : (LogEverything->GetFlags() & ECVF_SetByMask) != ECVF_SetByConsole));
 	return true;
 }
 

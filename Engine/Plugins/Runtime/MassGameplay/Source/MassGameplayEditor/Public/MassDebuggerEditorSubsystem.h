@@ -217,6 +217,12 @@ class UMassDebuggerEditorSubsystem : public UEditorSubsystem
 
 public:
 	/**
+	 * The most entity indices SetDebugEntityRange marks at once. The Mass Gameplay Debugger category reserves and walks the whole
+	 * range when it picks an entity from it, so an unbounded range can exhaust memory.
+	 */
+	static constexpr int32 MaxDebugEntityRangeSize = 65536;
+
+	/**
 	 * @param World A world that runs the Mass simulation, e.g. unreal.UnrealEditorSubsystem().get_game_world() during PIE.
 	 * @return The names of the Mass processing phases the world runs, e.g. "PrePhysics".
 	 */
@@ -279,6 +285,44 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Mass|Debugger")
 	UE_API FMassEntityHandle GetSelectedEntity(UWorld* World) const;
+
+	/**
+	 * Marks a range of entity indices as debugged, as mass.debug.SetDebugEntityRange does: Mass debug drawing and the Visual Logger
+	 * output Mass processors limit to debugged entities (e.g. avoidance and steering) cover every entity whose index is in the range, in
+	 * every world, until cleared. The range covers every index between the two, whichever entities hold them.
+	 * Replaces the index SelectEntity marks; the selected entity GetSelectedEntity returns stays as it is. Selecting an entity again
+	 * (SelectEntity, mass.debug.DebugEntity, the Mass Debugger or the Gameplay Debugger's Mass category picking one) replaces the range
+	 * with that entity's index.
+	 * @param FirstIndex The first entity index (an entity handle's index).
+	 * @param LastIndex The last entity index: at least FirstIndex, at most MaxDebugEntityRangeSize - 1 above it, and below MAX_int32.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Mass|Debugger")
+	UE_API void SetDebugEntityRange(int32 FirstIndex, int32 LastIndex) const;
+
+	/** Clears the debugged entity index range, as mass.debug.ResetDebugEntity does. ClearSelectedEntity also clears the selected entity. */
+	UFUNCTION(meta = (PythonCallable), Category = "Mass|Debugger")
+	UE_API void ClearDebugEntityRange() const;
+
+	/**
+	 * The debugged entity index range, as SetDebugEntityRange, SelectEntity (one index) or the mass.debug console commands set it.
+	 * @param OutFirstIndex The first debugged entity index.
+	 * @param OutLastIndex The last debugged entity index.
+	 * @return Whether a range is set; the indices are not meaningful when it is not.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Mass|Debugger")
+	UE_API bool GetDebugEntityRange(int32& OutFirstIndex, int32& OutLastIndex) const;
+
+	/**
+	 * Sets whether Mass navigation (avoidance, steering, path following) writes every entity's debug data to the Visual Logger while it
+	 * records, instead of only the debugged entities, as the console variable ai.mass.debug.LogEverythingWhenRecording does.
+	 * Needs the MassAI plugin, whose MassNavigation module owns the switch.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Mass|Debugger")
+	UE_API void SetLogEverythingWhenRecording(bool bLogEverything) const;
+
+	/** @return Whether Mass navigation writes every entity's debug data to the Visual Logger while it records. Needs the MassAI plugin. */
+	UFUNCTION(meta = (PythonCallable), Category = "Mass|Debugger")
+	UE_API bool GetLogEverythingWhenRecording() const;
 
 	/**
 	 * Opens the Mass Debugger window and points it at the world's Mass simulation, as picking the world in its environment list does.
