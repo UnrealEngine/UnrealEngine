@@ -221,7 +221,7 @@ bool FTextureSynthesisConfigSaveReloadTest::RunTest(const FString& Parameters)
 	}
 	ReloadedPackage = Reloaded[0];
 	const UTextureSynthesisConfig* NewConfig = FindObject<UTextureSynthesisConfig>(Reloaded[0], TEXT("TSConfig"));
-	if (!TestTrue(TEXT("The reloaded package holds a new asset object"), NewConfig != nullptr && NewConfig != OldConfig.Get()))
+	if (!TestTrue(TEXT("The reloaded package holds a new asset object"), NewConfig != nullptr && NewConfig != OldConfig.Get()) || NewConfig == nullptr)
 	{
 		return false;
 	}
