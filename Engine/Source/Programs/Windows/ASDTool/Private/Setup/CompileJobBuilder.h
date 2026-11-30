@@ -13,10 +13,10 @@
 namespace ASDTool
 {
 
-/** Discovery and publication options for a single SODB. */
+/** Discovery and publication options for a single SODB, or one SODB per library (bPerLibrary). */
 struct FBuildCompileJobListParams
 {
-	FString SODBPath;             // SODB file or directory containing exactly one .sodb (required)
+	FString SODBPath;             // SODB file or directory containing exactly one .sodb, or any number with bPerLibrary (required)
 	FString OutputDir;            // Root for per-job OutputPath (required)
 	FString PluginDir;            // Compiler plugin store (holds ASDCompilerPlugins.json); ignored when PreviewPluginDirs is set
 
@@ -31,7 +31,11 @@ struct FBuildCompileJobListParams
 
 	FString CompileProfileFile;   // Optional compile-profile JSON path
 	FString ProfileName;          // Profile to select within the file
-	FString ExistingManifestPath; // Optional published baseline manifest for incremental planning
+	FString ExistingManifestPath; // Optional published baseline manifest for incremental planning; not with bPerLibrary
+	// Each SODB is a library planned against its own baseline, written under <OutputDir>/<SODB name>/
+	// with its own publish plan and manifest. The jobs of every library share one job list.
+	bool    bPerLibrary = false;
+	FString ExistingManifestDir;  // bPerLibrary: baselines at <dir>/<SODB name>/manifest.json (see BuildPerLibraryCompileJobList)
 	bool    bLocalAdapter = false;// Restrict to installed-GPU families
 
 	bool    bRequireSameSODB = false;   // A baseline with a different SODB is an error instead of a Replace
@@ -49,6 +53,25 @@ bool BuildCompileJobList(
 	const FBuildCompileJobListParams& Params,
 	ASDCore::FASDCompileJobList& OutJobList,
 	FASDPublishPlan& OutPlan,
+	FString& OutError);
+
+/** One library of a per-library run. */
+struct FLibraryPublishPlan
+{
+	FString LibraryName;     // SODB base name
+	FString OutputDir;       // <OutputDir>/<LibraryName>: job outputs, publish plan and manifest
+	FASDPublishPlan Plan;
+};
+
+/** BuildCompileJobList for Params.bPerLibrary: plans every SODB on its own and returns the jobs of all
+ *  libraries in one list. Every SODB must carry the same application identity. Without baselines every
+ *  library is Initial; with bRequireSameSODB the baselines must be exactly this run's libraries. Every
+ *  library must resolve the same delivery, which becomes OutJobList.Delivery. OutJobList.Libraries lists
+ *  the planned libraries. OutPlans is sorted by library name. */
+bool BuildPerLibraryCompileJobList(
+	const FBuildCompileJobListParams& Params,
+	ASDCore::FASDCompileJobList& OutJobList,
+	TArray<FLibraryPublishPlan>& OutPlans,
 	FString& OutError);
 
 /** Use the same-SODB baseline identity, or read the original identity from the uncompressed SODB.

@@ -52,6 +52,9 @@ struct FASDCompileJobList
 	FApplicationDesc           AppDesc;
 	EPSDBDelivery              Delivery = EPSDBDelivery::File;
 	TArray<FASDCompileJobItem> Jobs;
+	// Per library only: every library setup planned, including NoOp libraries without jobs. Compile and upload
+	// handle exactly these <OutputDir>/<library>/ folders. Empty for a single-manifest job list.
+	TArray<FString>            Libraries;
 };
 
 /** Returns true on success. On failure, populates OutError. */

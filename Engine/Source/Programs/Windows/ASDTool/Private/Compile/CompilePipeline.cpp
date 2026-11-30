@@ -8,6 +8,7 @@
 
 #include "Publish/PSDBPublication.h"
 #include "Setup/ASDCompileJobList.h"
+#include "Setup/ASDPublishPlan.h"
 #include "Setup/CompileInputs.h"
 #include "DDCCacheKey.h"
 #include "ASDFiles/PSDBFile.h"
@@ -2094,6 +2095,73 @@ bool ShouldRemoveCompileIntermediates(const FCompileRunOutcome& Outcome, FString
 	return false;
 }
 
+// An explicit empty result distinguishes a no-op update from a compile that never ran.
+static bool WriteEmptyManifest(const FString& ManifestPath, const FCompilePSDBPipelineConfig& Config, const ASDCore::FApplicationDesc& Identity)
+{
+	ASDCore::FASDPSDBManifest EmptyManifest;
+	EmptyManifest.SourceBuild = Config.SourceBuild;
+	EmptyManifest.Identity = Identity;
+	FString Error;
+	if (!ASDCore::WriteASDPSDBManifest(ManifestPath, EmptyManifest, Error))
+	{
+		UE_LOGF(LogASDTool, Error, "CompilePSDBs: failed to write empty PSDB manifest: %ls", *Error);
+		return false;
+	}
+	UE_LOGF(LogASDTool, Display, "CompilePSDBs: no jobs; wrote empty PSDB manifest: %ls", *ManifestPath);
+	return true;
+}
+
+static FString GetLibraryManifestPath(const FCompilePSDBPipelineConfig& Config, const FString& LibraryName)
+{
+	return Config.OutputDir / LibraryName / TEXT("manifest.json");
+}
+
+/** Per library, setup writes <OutputDir>/<library>/publish_plan.json for every library in the job list. */
+static bool ReadLibraryPublishPlans(const FCompilePSDBPipelineConfig& Config, const TArray<FString>& LibraryNames,
+	TMap<FString, FASDPublishPlan>& OutPlans)
+{
+	if (LibraryNames.IsEmpty())
+	{
+		UE_LOGF(LogASDTool, Error, "CompilePSDBs: the job list names no libraries; run setup with -PerLibrary");
+		return false;
+	}
+	for (const FString& LibraryName : LibraryNames)
+	{
+		const FString PlanPath = Config.OutputDir / LibraryName / ASDPublishPlanFileName;
+		FString Error;
+		if (!ReadASDPublishPlan(PlanPath, OutPlans.Add(LibraryName), Error))
+		{
+			UE_LOGF(LogASDTool, Error, "CompilePSDBs: library %ls: %ls; run setup with -PerLibrary and the same -OutputDir", *LibraryName, *Error);
+			return false;
+		}
+	}
+	return true;
+}
+
+/** uploadpsdbs reads a manifest beside every library's publish plan, so a library without jobs (NoOp) gets an
+ *  empty one. Returns the number of manifests that could not be written. */
+static int32 WriteEmptyLibraryManifests(const FCompilePSDBPipelineConfig& Config, const ASDCore::FApplicationDesc& Identity,
+	const TMap<FString, FASDPublishPlan>& LibraryPlans, const TSet<FString>& LibrariesWithJobs)
+{
+	int32 NumFailures = 0;
+	for (const TPair<FString, FASDPublishPlan>& Library : LibraryPlans)
+	{
+		if (!LibrariesWithJobs.Contains(Library.Key))
+		{
+			// Setup only leaves a planned library without jobs when nothing changed; anything else is a stale plan
+			if (Library.Value.Action != EASDPublishAction::NoOp)
+			{
+				UE_LOGF(LogASDTool, Error, "CompilePSDBs: library %ls has a %ls publish plan but no jobs; rerun setup with the same -OutputDir",
+					*Library.Key, PublishActionToString(Library.Value.Action));
+				++NumFailures;
+				continue;
+			}
+			NumFailures += WriteEmptyManifest(GetLibraryManifestPath(Config, Library.Key), Config, Identity) ? 0 : 1;
+		}
+	}
+	return NumFailures;
+}
+
 /** Requires caller-prepared clean output directories; the manifest describes only this run.
  *  Baseline filtering and manifest merging are handled outside this pipeline. */
 int32 RunCompilePSDBPipeline(const FASDCompileJobList& JobList, FCompilePSDBPipelineConfig Config)
@@ -2104,26 +2172,52 @@ int32 RunCompilePSDBPipeline(const FASDCompileJobList& JobList, FCompilePSDBPipe
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(RunCompilePSDBPipeline);
 
-	// An explicit empty result distinguishes a no-op update from a compile that never ran.
-	if (JobList.Jobs.IsEmpty())
+	TMap<FString, FASDPublishPlan> LibraryPlans;
+	if (Config.bPerLibrary)
+	{
+		if (Config.OutputDir.IsEmpty() || !Config.ManifestPath.IsEmpty())
+		{
+			UE_LOGF(LogASDTool, Error, "CompilePSDBs: per-library runs need an output root and no single manifest path");
+			return 1;
+		}
+		if (!ReadLibraryPublishPlans(Config, JobList.Libraries, LibraryPlans))
+		{
+			return 1;
+		}
+		for (const FASDCompileJobItem& Job : JobList.Jobs)
+		{
+			if (!LibraryPlans.Contains(Job.SODBName))
+			{
+				UE_LOGF(LogASDTool, Error, "CompilePSDBs: library %ls has jobs but is not in the job list's libraries", *Job.SODBName);
+				return 1;
+			}
+		}
+		if (JobList.Jobs.IsEmpty())
+		{
+			return WriteEmptyLibraryManifests(Config, JobList.AppDesc, LibraryPlans, TSet<FString>()) == 0 ? 0 : 1;
+		}
+	}
+	else if (JobList.Jobs.IsEmpty())
 	{
 		if (Config.ManifestPath.IsEmpty())
 		{
 			UE_LOGF(LogASDTool, Error, "CompilePSDBs: 0 jobs requires -ManifestPath or -OutputDir to record an empty result");
 			return 1;
 		}
-
-		ASDCore::FASDPSDBManifest EmptyManifest;
-		EmptyManifest.SourceBuild = Config.SourceBuild;
-		EmptyManifest.Identity = JobList.AppDesc;
-		FString Error;
-		if (!ASDCore::WriteASDPSDBManifest(Config.ManifestPath, EmptyManifest, Error))
+		return WriteEmptyManifest(Config.ManifestPath, Config, JobList.AppDesc) ? 0 : 1;
+	}
+	else
+	{
+		// One manifest carries one SODB; a per-library job list would publish every library into it.
+		for (const FASDCompileJobItem& Job : JobList.Jobs)
 		{
-			UE_LOGF(LogASDTool, Error, "CompilePSDBs: failed to write empty PSDB manifest: %ls", *Error);
-			return 1;
+			if (!FPaths::IsSamePath(Job.SODBPath, JobList.Jobs[0].SODBPath))
+			{
+				UE_LOGF(LogASDTool, Error, "CompilePSDBs: the job list has several SODBs ('%ls', '%ls'); compile it with -PerLibrary",
+					*JobList.Jobs[0].SODBPath, *Job.SODBPath);
+				return 1;
+			}
 		}
-		UE_LOGF(LogASDTool, Display, "CompilePSDBs: 0 jobs; wrote empty PSDB manifest: %ls", *Config.ManifestPath);
-		return 0;
 	}
 
 	if (Config.TempRoot.IsEmpty())
@@ -2247,12 +2341,12 @@ int32 RunCompilePSDBPipeline(const FASDCompileJobList& JobList, FCompilePSDBPipe
 	}
 	else
 	{
-		TArray<FPSDBPublishJob> PublishJobs;
-		PublishJobs.Reserve(States.Num());
+		// Keyed by library (SODB name); the single-manifest run uses one empty key.
+		TMap<FString, TArray<FPSDBPublishJob>> PublishJobsByLibrary;
 		for (const TUniquePtr<FJobState>& State : States)
 		{
 			const FJobState& S = *State;
-			FPSDBPublishJob& PublishJob = PublishJobs.AddDefaulted_GetRef();
+			FPSDBPublishJob& PublishJob = PublishJobsByLibrary.FindOrAdd(Config.bPerLibrary ? S.Job->SODBName : FString()).AddDefaulted_GetRef();
 			PublishJob.AdapterFamily = S.Job->AdapterFamily;
 			PublishJob.ABI = S.Job->ABI;
 			PublishJob.CompileInputsId = S.Job->CompileInputsId;
@@ -2266,18 +2360,40 @@ int32 RunCompilePSDBPipeline(const FASDCompileJobList& JobList, FCompilePSDBPipe
 			PublishJob.bPublishable = IsJobPublishable(S);
 		}
 
-		FPSDBPublishConfig PublishConfig;
-		PublishConfig.ManifestPath = Config.ManifestPath;
-		// Job inputs live under <OutputRoot>/<family>/<abi>/, so scratch in the run's temp root never overlaps one.
-		PublishConfig.ScratchRoot = Config.TempRoot / TEXT("bpt_scratch");
-		PublishConfig.SourceBuild = Config.SourceBuild;
-		PublishConfig.Identity = JobList.AppDesc;
-		PublishConfig.Delivery = Config.Delivery;
+		PublishJobsByLibrary.KeySort(TLess<FString>());
+		TSet<FString> LibrariesWithJobs;
+		for (const TPair<FString, TArray<FPSDBPublishJob>>& Library : PublishJobsByLibrary)
+		{
+			FPSDBPublishConfig PublishConfig;
+			PublishConfig.ManifestPath = Config.bPerLibrary ? GetLibraryManifestPath(Config, Library.Key) : Config.ManifestPath;
+			// Job inputs live under <OutputRoot>/<family>/<abi>/, so scratch in the run's temp root never overlaps one.
+			PublishConfig.ScratchRoot = Config.TempRoot / TEXT("bpt_scratch");
+			if (Config.bPerLibrary)
+			{
+				PublishConfig.ScratchRoot /= Library.Key;
+			}
+			PublishConfig.SourceBuild = Config.SourceBuild;
+			PublishConfig.Identity = JobList.AppDesc;
+			PublishConfig.Delivery = Config.Delivery;
 
-		const FPSDBPublishResult PublishResult = PublishCompletedJobs(PublishJobs, PublishConfig);
-		NumBptPackageFailures = PublishResult.NumBptPackageFailures;
-		NumManifestFailures = PublishResult.bSucceeded ? 0 : 1;
-		PublishedOutputPaths = PublishResult.PublishedOutputPaths;
+			// A library that fails to publish does not stop the others; the run still fails.
+			const FPSDBPublishResult PublishResult = PublishCompletedJobs(Library.Value, PublishConfig);
+			NumBptPackageFailures += PublishResult.NumBptPackageFailures;
+			if (!PublishResult.bSucceeded)
+			{
+				++NumManifestFailures;
+				if (Config.bPerLibrary)
+				{
+					UE_LOGF(LogASDTool, Error, "CompilePSDBs: library %ls was not published", *Library.Key);
+				}
+			}
+			PublishedOutputPaths.Append(PublishResult.PublishedOutputPaths);
+			LibrariesWithJobs.Add(Library.Key);
+		}
+		if (Config.bPerLibrary)
+		{
+			NumManifestFailures += WriteEmptyLibraryManifests(Config, JobList.AppDesc, LibraryPlans, LibrariesWithJobs);
+		}
 	}
 
 	CleanupHostTemps(SharedSplits, States);
@@ -2288,7 +2404,7 @@ int32 RunCompilePSDBPipeline(const FASDCompileJobList& JobList, FCompilePSDBPipe
 	// repros. Empty temp folders are pruned either way: repros use the reports, not Temp.
 	FCompileRunOutcome Outcome;
 	Outcome.NumManifestFailures = NumManifestFailures;
-	Outcome.bHasManifestPath = !Config.ManifestPath.IsEmpty();
+	Outcome.bHasManifestPath = Config.bPerLibrary || !Config.ManifestPath.IsEmpty();
 	FString KeepReason;
 	const bool bRemovePublished = ShouldRemoveCompileIntermediates(Outcome, KeepReason);
 	if (!Outcome.bHasManifestPath)
@@ -2298,7 +2414,9 @@ int32 RunCompilePSDBPipeline(const FASDCompileJobList& JobList, FCompilePSDBPipe
 	}
 
 	FCompileCleanupRequest Cleanup;
-	Cleanup.PublishRoot = FPaths::ConvertRelativePathToFull(FPaths::GetPath(Config.ManifestPath));
+	// Per library, the publish roots are the library folders under OutputDir; cleanup only removes job and
+	// family folders, so protecting the output root keeps every library's manifest and PSDBData/.
+	Cleanup.PublishRoot = FPaths::ConvertRelativePathToFull(Config.bPerLibrary ? Config.OutputDir : FPaths::GetPath(Config.ManifestPath));
 	Cleanup.OutputRoot = Config.OutputDir.IsEmpty() ? Cleanup.PublishRoot : FPaths::ConvertRelativePathToFull(Config.OutputDir);
 	if (!Config.TempRoot.IsEmpty())
 	{

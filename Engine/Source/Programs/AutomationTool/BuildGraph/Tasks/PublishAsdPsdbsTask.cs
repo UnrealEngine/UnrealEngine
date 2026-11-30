@@ -47,6 +47,12 @@ namespace AutomationTool.Tasks
 		/// </summary>
 		[TaskParameter]
 		public string CredentialsProfile { get; set; }
+
+		/// <summary>
+		/// Upload a per-library compile: every library in its job list goes to &lt;upload path&gt;/&lt;library&gt;.
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public bool PerLibrary { get; set; } = false;
 	}
 
 	/// <summary>
@@ -76,7 +82,8 @@ namespace AutomationTool.Tasks
 				buildInfo.UploadPath,
 				_parameters.Region,
 				_parameters.CredentialsFile,
-				_parameters.CredentialsProfile);
+				_parameters.CredentialsProfile,
+				perLibrary: _parameters.PerLibrary);
 
 			return Task.CompletedTask;
 		}

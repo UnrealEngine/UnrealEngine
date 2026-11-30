@@ -8,6 +8,7 @@
 
 #include "ASDFiles/SODBFile.h"
 #include "Utils/ASDToolShaderUtils.h"
+#include "Utils/ASDShaderIndex.h"
 #include "Utils/ASDD3D12Utils.h"
 #include "Utils/ASDSqlUtils.h"
 #include "D3D12ShaderUtils.h"
@@ -52,6 +53,7 @@ struct FGenerateSODBArgs
 	FString ShaderCodeDir;
 	FString ProjectStore;
 	FString ShkDir;
+	FString LibraryAssignment;  // -LibraryAssignment: one group per shader library plus Shared; shaders route into every library containing them
 	FString BundleDir;      // Directory of .upipelinecache files (enables graphics PSO support)
 	FString OutputDir;
 	FString ShaderTypeFilterStr;
@@ -135,6 +137,9 @@ static void PrintGenerateSODBUsage()
 	UE_LOGF(LogASDTool, Display, "    -BundleDir=<dir>: directory of .upipelinecache files (graphics + compute PSOs)");
 	UE_LOGF(LogASDTool, Display, "Optional grouping:");
 	UE_LOGF(LogASDTool, Display, "    -ShkDir=<dir>: directory of SHK files -- routes compute shaders into named groups");
+	UE_LOGF(LogASDTool, Display, "    -LibraryAssignment=<file>: PCD3D SM6 ShaderLibraryAssignment-<FormatAndPlatform>.json from IoStore staging. Writes one SODB");
+	UE_LOGF(LogASDTool, Display, "        per shader library plus %ls.sodb (Global and shaders in no library);", ShaderIndex::SharedGroupName);
+	UE_LOGF(LogASDTool, Display, "        shaders go into every SODB whose libraries contain them");
 	UE_LOGF(LogASDTool, Display, "Optional filtering flags:");
 	UE_LOGF(LogASDTool, Display, "    -ShaderType=<type1,type2,...>: only include specific shader types (e.g. FLumenCardCS,Global)");
 	UE_LOGF(LogASDTool, Display, "Optional partial program flags:");
@@ -181,6 +186,7 @@ static bool ParseGenerateSODBArgs(FGenerateSODBArgs& OutArgs)
 	FParse::Value(CmdLine, TEXT("-ShaderCodeDir="), OutArgs.ShaderCodeDir);
 	FParse::Value(CmdLine, TEXT("-ProjectStore="), OutArgs.ProjectStore);
 	FParse::Value(CmdLine, TEXT("-ShkDir="),        OutArgs.ShkDir);
+	FParse::Value(CmdLine, TEXT("-LibraryAssignment="), OutArgs.LibraryAssignment);
 	FParse::Value(CmdLine, TEXT("-BundleDir="),      OutArgs.BundleDir);
 	FParse::Value(CmdLine, TEXT("-OutputDir="),      OutArgs.OutputDir);
 	FParse::Value(CmdLine, TEXT("-ShaderType="),     OutArgs.ShaderTypeFilterStr, false);
@@ -242,6 +248,12 @@ static bool ParseGenerateSODBArgs(FGenerateSODBArgs& OutArgs)
 		return false;
 	}
 
+	if (!OutArgs.LibraryAssignment.IsEmpty() && (!OutArgs.ShkDir.IsEmpty() || !OutArgs.BundleDir.IsEmpty()))
+	{
+		UE_LOGF(LogASDTool, Error, "-LibraryAssignment cannot be combined with -ShkDir or -BundleDir");
+		return false;
+	}
+
 	return true;
 }
 
@@ -255,8 +267,10 @@ static int32 PrepareOutputDirectory(const FGenerateSODBArgs& Args)
 {
 	if (Args.bCleanOutput)
 	{
-		auto DeleteByExtension = [&](const TCHAR* Extension, const TCHAR* Label, int32& OutCount)
+		// Returns false if a file could not be deleted
+		auto DeleteByExtension = [&](const TCHAR* Extension, const TCHAR* Label, int32& OutCount) -> bool
 		{
+			bool bDeletedAll = true;
 			TArray<FString> Existing;
 			IFileManager::Get().FindFiles(Existing, *Args.OutputDir, Extension);
 			OutCount = Existing.Num();
@@ -266,14 +280,21 @@ static int32 PrepareOutputDirectory(const FGenerateSODBArgs& Args)
 				if (!IFileManager::Get().Delete(*Path))
 				{
 					UE_LOGF(LogASDTool, Warning, "Failed to delete %ls: %ls", Label, *Path);
+					bDeletedAll = false;
 				}
 			}
+			return bDeletedAll;
 		};
 
 		int32 NumSODBs = 0;
 		int32 NumKeys  = 0;
 		int32 NumTmps  = 0;
-		DeleteByExtension(TEXT(".sodb"),              TEXT(".sodb"),              NumSODBs);
+		// Empty library groups write no SODB, so a leftover one would be taken for this run's output
+		if (!DeleteByExtension(TEXT(".sodb"),          TEXT(".sodb"),              NumSODBs))
+		{
+			UE_LOGF(LogASDTool, Error, "-Clean could not delete every existing .sodb in '%ls'.", *Args.OutputDir);
+			return 1;
+		}
 		DeleteByExtension(TEXT(".sodb.keys"),         TEXT(".sodb.keys"),         NumKeys);
 		DeleteByExtension(TEXT(".sodb.atomic.tmp"),   TEXT(".sodb.atomic.tmp"),   NumTmps);
 
@@ -304,7 +325,41 @@ static int32 SetupGroups(
 	const FGenerateSODBArgs& Args,
 	TMap<FString, TUniquePtr<FSODBGroup>>& OutGroups)
 {
-	if (!Args.ShkDir.IsEmpty())
+	if (!Args.LibraryAssignment.IsEmpty())
+	{
+		FString FormatAndPlatform;
+		TArray<ShaderIndex::FLibraryAssignment> Libraries;
+		FString Error;
+		if (!ShaderIndex::LoadLibraryAssignment(Args.LibraryAssignment, FormatAndPlatform, Libraries, Error))
+		{
+			UE_LOGF(LogASDTool, Error, "-LibraryAssignment: %ls", *Error);
+			return 5;
+		}
+		// Same filter as PreloadShaderCache: hashes of another format would match nothing and all land in Shared
+		if (!FormatAndPlatform.Contains(TEXT("SM6")) || !FormatAndPlatform.Contains(TEXT("PCD3D")))
+		{
+			UE_LOGF(LogASDTool, Error, "-LibraryAssignment: format '%ls' is not a PCD3D SM6 format", *FormatAndPlatform);
+			return 5;
+		}
+
+		TMap<FString, TSet<FShaderHash>> LibraryGroups;
+		ShaderIndex::BuildLibraryGroups(Libraries, LibraryGroups);
+		int32 NumShared = 0;
+		for (const ShaderIndex::FLibraryAssignment& Library : Libraries)
+		{
+			NumShared += ShaderIndex::IsSharedLibrary(Library) ? 1 : 0;
+		}
+		for (TPair<FString, TSet<FShaderHash>>& Pair : LibraryGroups)
+		{
+			TUniquePtr<FSODBGroup>& Group = OutGroups.Add(Pair.Key, MakeUnique<FSODBGroup>());
+			Group->Name = Pair.Key;
+			Group->WantedHashes = MoveTemp(Pair.Value);
+		}
+
+		UE_LOGF(LogASDTool, Display, "Set up %d library group(s) plus '%ls' (%d shared libraries) from %ls (%ls)",
+			Libraries.Num() - NumShared, ShaderIndex::SharedGroupName, NumShared, *Args.LibraryAssignment, *FormatAndPlatform);
+	}
+	else if (!Args.ShkDir.IsEmpty())
 	{
 		// Parse shader type filter
 		TSet<FString> ShaderTypeFilter;
@@ -601,6 +656,54 @@ static bool PreloadShaderCache(
 }
 
 //--------------------------------------------------------------------------------------------------
+// SelectTargetGroups
+// Picks the groups that receive the entries built from one source shader. With -LibraryAssignment
+// that is every group containing the shader (libraries may overlap), else FallbackGroup (Shared);
+// Shared also wants the Global library's shaders, so it is matched like any other group.
+// Otherwise it is the first group wanting the shader, else FallbackGroup when one is given.
+//--------------------------------------------------------------------------------------------------
+
+using FTargetGroups = TArray<FSODBGroup*, TInlineAllocator<4>>;
+
+// -LibraryAssignment writes one SODB per library and routes each shader into every library containing it
+static bool HasLibraryGroups(const FGenerateSODBArgs& Args)
+{
+	return !Args.LibraryAssignment.IsEmpty();
+}
+
+static void SelectTargetGroups(
+	const FGenerateSODBArgs& Args,
+	const FShaderHash& SourceHash,
+	TConstArrayView<FSODBGroup*> GroupPtrs,
+	FSODBGroup* FallbackGroup,
+	FTargetGroups& OutTargets)
+{
+	const bool bAllMatches = HasLibraryGroups(Args);
+	OutTargets.Reset();
+	for (FSODBGroup* Group : GroupPtrs)
+	{
+		if ((Group != FallbackGroup || bAllMatches) && Group->Contains(SourceHash))
+		{
+			OutTargets.Add(Group);
+			if (!bAllMatches)
+			{
+				break;
+			}
+		}
+	}
+	if (OutTargets.IsEmpty() && FallbackGroup)
+	{
+		OutTargets.Add(FallbackGroup);
+	}
+}
+
+static FSODBGroup* FindGroup(const TMap<FString, TUniquePtr<FSODBGroup>>& Groups, const TCHAR* Name)
+{
+	const TUniquePtr<FSODBGroup>* Group = Groups.Find(Name);
+	return Group ? Group->Get() : nullptr;
+}
+
+//--------------------------------------------------------------------------------------------------
 // CollectComputePSOs
 // Iterates the pre-loaded shader cache and routes each SM6 compute shader into the correct SODB
 // group. Groups with a wanted hash set (from -ShkDir) match by hash. With -AllCompute (no SHK)
@@ -626,7 +729,14 @@ static int32 CollectComputePSOs(
 		GroupPtrs.Add(Pair.Value.Get());
 	}
 
-	bool bAllCompute = Args.bAllCompute;
+	// Unmatched shaders go to Shared with -LibraryAssignment. Otherwise they go to the "default" group
+	// when one exists: SetupGroups creates it either when -ShkDir is not specified, or when -ShkDir
+	// yielded no entries and -AllCompute is on. Named SHK groups have no "default", so unmatched
+	// shaders are skipped.
+	FSODBGroup* FallbackGroup = HasLibraryGroups(Args)
+		? FindGroup(Groups, ShaderIndex::SharedGroupName)
+		: (Args.bAllCompute ? FindGroup(Groups, TEXT("default")) : nullptr);
+	FTargetGroups Targets;
 	uint64 StartCycles = FPlatformTime::Cycles64();
 
 	for (auto& CachePair : ShaderCache)
@@ -665,41 +775,20 @@ static int32 CollectComputePSOs(
 			}
 		}
 
-		FSODBEntry Entry(Hash);
-		Entry.StageDXBC[SF_Compute] = Cached.DXBCData;
-		BuildComputeEntryStream(Entry, RootSigBlob);
-
-		// Route to the correct group. Falls through to the "default" group when no match
-		// is found and -AllCompute is set (no SHK routing in effect).
-		bool bRouted = false;
-		for (FSODBGroup* Group : GroupPtrs)
+		// Each target gets its own entry: the stream holds pointers into the entry's own StageDXBC,
+		// so a copied entry would point at the original's buffers.
+		SelectTargetGroups(Args, Hash, GroupPtrs, FallbackGroup, Targets);
+		bool bWritten = false;
+		for (FSODBGroup* Target : Targets)
 		{
-			if (Group->Contains(Hash))
-			{
-				if (Group->AddEntry(MoveTemp(Entry)))
-				{
-					++OutStats.ComputePSOsWritten;
-				}
-				bRouted = true;
-				break;
-			}
+			FSODBEntry Entry(Hash);
+			Entry.StageDXBC[SF_Compute] = Cached.DXBCData;
+			BuildComputeEntryStream(Entry, RootSigBlob);
+			bWritten |= Target->AddEntry(MoveTemp(Entry));
 		}
-
-		// Route unmatched shaders to the "default" group when one exists. SetupGroups creates
-		// a "default" group either when -ShkDir is not specified, or when -ShkDir yielded no
-		// entries and -AllCompute is on. With named SHK groups, no "default" exists and Find
-		// returns null -- routing is skipped. TMap iteration order is non-deterministic so we
-		// look up by name rather than by index.
-		if (!bRouted && bAllCompute)
+		if (bWritten)
 		{
-			TUniquePtr<FSODBGroup>* DefaultGroup = Groups.Find(TEXT("default"));
-			if (DefaultGroup && DefaultGroup->IsValid())
-			{
-				if ((*DefaultGroup)->AddEntry(MoveTemp(Entry)))
-				{
-					++OutStats.ComputePSOsWritten;
-				}
-			}
+			++OutStats.ComputePSOsWritten;
 		}
 	}
 
@@ -985,25 +1074,42 @@ static int32 CollectPipelineFileCachePSOs(
 // CollectPartialPrograms
 // Collects partial programs for each eligible vertex, mesh and pixel shader in the cache into the
 // default group, including usage-selected variants. Candidates are sorted by hash for deterministic output.
+// With -LibraryAssignment, each partial goes into every library group containing the source shader;
+// shaders in no library go to the Shared group.
 // The DXIL entry point (ExportToRename) comes from the EntryPoint optional-data record; shaders
 // lacking it are skipped, since a guessed name yields a state object that fails deep inside the
 // compiler with no useful diagnostic.
 //--------------------------------------------------------------------------------------------------
 
 static int32 CollectPartialPrograms(
+	const FGenerateSODBArgs& Args,
 	const FShaderCacheMap& ShaderCache,
 	TMap<FString, TUniquePtr<FSODBGroup>>& Groups,
-	FGenerateSODBStats& OutStats,
-	const ED3D12StaticRootSignatureMode RootSignatureMode)
+	FGenerateSODBStats& OutStats)
 {
-	const FString DefaultGroupName = TEXT("default");
-	TUniquePtr<FSODBGroup>& DefaultGroup = Groups.FindOrAdd(DefaultGroupName);
-	if (!DefaultGroup.IsValid())
+	const ED3D12StaticRootSignatureMode RootSignatureMode = Args.PartialRootSignatureMode;
+	TArray<FSODBGroup*> GroupPtrs;
+	FSODBGroup* FallbackGroup = nullptr;
+	if (HasLibraryGroups(Args))
 	{
-		DefaultGroup = MakeUnique<FSODBGroup>();
-		DefaultGroup->Name = DefaultGroupName;
+		for (TPair<FString, TUniquePtr<FSODBGroup>>& Pair : Groups)
+		{
+			GroupPtrs.Add(Pair.Value.Get());
+		}
+		FallbackGroup = FindGroup(Groups, ShaderIndex::SharedGroupName);
 	}
-	FSODBGroup* Group = DefaultGroup.Get();
+	else
+	{
+		const FString DefaultGroupName = TEXT("default");
+		TUniquePtr<FSODBGroup>& DefaultGroup = Groups.FindOrAdd(DefaultGroupName);
+		if (!DefaultGroup.IsValid())
+		{
+			DefaultGroup = MakeUnique<FSODBGroup>();
+			DefaultGroup->Name = DefaultGroupName;
+		}
+		FallbackGroup = DefaultGroup.Get();
+	}
+	FTargetGroups Targets;
 
 	// Salt the shader hash with the partial type and variant so entries cannot collide on the 8-byte
 	// group key, even when derived from the same shader (for example VS and VS ExcludePS).
@@ -1013,7 +1119,7 @@ static int32 CollectPartialPrograms(
 		return FXxHash64::HashBuffer(KeySource, sizeof(KeySource));
 	};
 
-	auto AddPartialEntry = [&](const FShaderHash& Hash, const FCachedShaderEntry& Cached, ESODBPartialProgramType PartialType, EShaderPipelineUsageFlags Variant) -> bool
+	auto AddPartialEntry = [&](FSODBGroup* Group, const FShaderHash& Hash, const FCachedShaderEntry& Cached, ESODBPartialProgramType PartialType, EShaderPipelineUsageFlags Variant) -> bool
 	{
 		const EShaderFrequency Frequency = GetPartialProgramFrequency(PartialType);
 		check(IsValidPartialProgramVariant(Frequency, Variant));
@@ -1095,10 +1201,16 @@ static int32 CollectPartialPrograms(
 		{
 			PartialType = ESODBPartialProgramType::Mesh;
 		}
+		SelectTargetGroups(Args, Hash, GroupPtrs, FallbackGroup, Targets);
 		// Match the variants created at runtime for this shader's pipeline usages.
 		ForEachPartialProgramVariant(Cached.Frequency, Cached.PipelineUsage, [&](EShaderPipelineUsageFlags Variant)
 		{
-			if (AddPartialEntry(Hash, Cached, PartialType, Variant))
+			bool bWritten = false;
+			for (FSODBGroup* Target : Targets)
+			{
+				bWritten |= AddPartialEntry(Target, Hash, Cached, PartialType, Variant);
+			}
+			if (bWritten)
 			{
 				++OutStats.PartialProgramsWritten;
 				switch (PartialType)
@@ -1210,6 +1322,8 @@ static void ValidateCollectedPSOs(const TMap<FString, TUniquePtr<FSODBGroup>>& G
 // group's .sodb in place via Kraken-Optimal2 unless -NoCompress was passed.
 // Pipeline-only groups use the direct SQLite writer unless -D3D12Write is passed; groups
 // containing partial programs always use the D3D12 API writer.
+// With -LibraryAssignment, groups without entries (e.g. libraries with no shaders) write no SODB:
+// there is nothing to compile or load.
 //--------------------------------------------------------------------------------------------------
 
 static int32 WriteSODBFiles(
@@ -1226,6 +1340,21 @@ static int32 WriteSODBFiles(
 	AppDesc.Version.Version       = Args.AppDesc.AppVersion;
 	AppDesc.EngineVersion.Version = Args.AppDesc.EngineVersion;
 
+	// An assignment from another build matches no cached shader, which would silently put everything in Shared
+	if (HasLibraryGroups(Args))
+	{
+		bool bAnyLibraryEntries = false;
+		for (const TPair<FString, TUniquePtr<FSODBGroup>>& Pair : Groups)
+		{
+			bAnyLibraryEntries |= Pair.Key != ShaderIndex::SharedGroupName && !Pair.Value->CollectedEntries.IsEmpty();
+		}
+		if (!bAnyLibraryEntries)
+		{
+			UE_LOGF(LogASDTool, Error, "-LibraryAssignment: no shader library received any entry; the assignment does not match this cook");
+			return 3;
+		}
+	}
+
 	FSODBFactory SODBFactory;
 	bool bFactoryInitialized = false;
 
@@ -1235,6 +1364,10 @@ static int32 WriteSODBFiles(
 	for (auto& Pair : Groups)
 	{
 		FSODBGroup& Group = *Pair.Value;
+		if (HasLibraryGroups(Args) && Group.CollectedEntries.IsEmpty())
+		{
+			continue;
+		}
 		FString SODBPath = Args.OutputDir / (Group.Name + TEXT(".sodb"));
 
 		const bool bContainsPartialProgram = Group.CollectedEntries.ContainsByPredicate(
@@ -1336,7 +1469,14 @@ static void PrintStats(
 		int32 Written = Group.WrittenHashes.Num();
 		double DXILSizeMB = (double)Group.TotalDXILBytes / (1024.0 * 1024.0);
 
-		if (Wanted > 0)
+		if (HasLibraryGroups(Args))
+		{
+			// Libraries hold every shader of a library (all frequencies) while entries are compute PSOs and
+			// partial-program variants, so wanted vs written is not comparable here.
+			UE_LOGF(LogASDTool, Display, "  %-40ls  listed shaders: %d  entries: %d  DXIL: %.1f MB  -> %ls",
+				*Group.Name, Wanted, Written, DXILSizeMB, Written > 0 ? *SODBPath : TEXT("(empty, not written)"));
+		}
+		else if (Wanted > 0)
 		{
 			// SHK-based group: show wanted vs written vs missing
 			int32 Missing = Wanted - Written;
@@ -1387,7 +1527,7 @@ static void PrintStats(
 // Steps:
 //   Step 0:  Parse and validate command-line arguments
 //   Step 1:  Prepare output directory (clean stale .sodb files if -Clean, then create)
-//   Step 2:  Set up SODB groups (SHK-based named groups, or single "default" group)
+//   Step 2:  Set up SODB groups (library groups + Shared, SHK-based named groups, or single "default" group)
 //   Step 3:  Pre-load shader bytecode cache (all SM6 archives -> FShaderCacheMap)
 //   Step 4a: Collect compute PSOs from shader cache (if -AllCompute)
 //   Step 4b: Collect PSOs from pipeline cache files (if -BundleDir: graphics + compute)
@@ -1503,7 +1643,7 @@ int32 GenerateSODBs(const ASDCore::FApplicationDesc& AppDesc)
 
 	if (Args.bAllPartial)
 	{
-		Result = CollectPartialPrograms(ShaderCache, Groups, Stats, Args.PartialRootSignatureMode);
+		Result = CollectPartialPrograms(Args, ShaderCache, Groups, Stats);
 		if (Result != 0)
 		{
 			return Result;

@@ -39,25 +39,24 @@ namespace AutomationTool.Tasks
 		public string ProjectStore { get; set; }
 
 		/// <summary>
-		/// HTTPS endpoint returning the ordered CDN roots, written into ASD.ini. Required when a manifest path is generated.
-		/// See DownloadPSDBManifest in ASDPSDBDownload.h for the response format.
-		/// </summary>
-		[TaskParameter(Optional = true)]
-		public string DistributionPointsUrl { get; set; }
-
-		/// <summary>
-		/// Write the manifest path recorded in BuildInfoFile into ASD.ini. Set this on builds that publish;
-		/// otherwise generate only the SODB and its metadata, without client download settings.
-		/// </summary>
-		[TaskParameter(Optional = true)]
-		public bool RequireManifestPath { get; set; } = false;
-
-		/// <summary>
 		/// Publication identity from GenerateAsdBuildInfo, copied into the SODB output as ASDBuild.json.
 		/// The file must be outside the SODB output directory, which generatesodb cleans.
 		/// </summary>
 		[TaskParameter]
 		public string BuildInfoFile { get; set; }
+
+		/// <summary>
+		/// Shader library assignment the pak (IoStore staging, -WriteShaderLibraryAssignment) writes. When set, writes one
+		/// SODB per shader library plus Shared instead of a single SODB.
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public string LibraryAssignmentFile { get; set; }
+
+		/// <summary>
+		/// Also write partial programs into the SODB.
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public bool AllPartial { get; set; } = false;
 
 		/// <summary>
 		/// Tag to apply to the files produced by this task.
@@ -120,14 +119,9 @@ namespace AutomationTool.Tasks
 				_parameters.CookPlatform,
 				_parameters.ExeFilename,
 				buildInfo,
-				_parameters.RequireManifestPath,
-				_parameters.DistributionPointsUrl,
-				projectStore: projectStore);
-
-			if (result.IniFile != null)
-			{
-				buildProducts.Add(result.IniFile);
-			}
+				projectStore: projectStore,
+				libraryAssignmentFile: string.IsNullOrEmpty(_parameters.LibraryAssignmentFile) ? null : ResolveFile(_parameters.LibraryAssignmentFile),
+				allPartial: _parameters.AllPartial);
 
 			foreach (string tagName in FindTagNamesFromList(_parameters.Tag))
 			{

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ASDCompileJobList.h"
+#include "Utils/ASDShaderIndex.h"
 #include "Utils/ASDToolUtil.h"
 
 #include "Dom/JsonObject.h"
@@ -23,6 +24,7 @@ namespace JsonFields
 	static const TCHAR* Common  = TEXT("Common");
 	static const TCHAR* Jobs    = TEXT("Jobs");
 	static const TCHAR* PSDBDelivery = TEXT("PSDBDelivery");
+	static const TCHAR* Libraries = TEXT("Libraries");
 
 	// Common (application identity -- ASDCore::FApplicationDesc)
 	static const TCHAR* AppName       = TEXT("AppName");
@@ -94,6 +96,15 @@ bool WriteASDCompileJobList(const FString& FilePath, const FASDCompileJobList& L
 	CommonObj->SetStringField(JsonFields::EngineVersion, FString::Printf(TEXT("%llu"), List.AppDesc.EngineVersion));
 	Root->SetObjectField(JsonFields::Common, CommonObj);
 	Root->SetStringField(JsonFields::PSDBDelivery, GetPSDBDeliveryName(List.Delivery));
+	if (!List.Libraries.IsEmpty())
+	{
+		TArray<TSharedPtr<FJsonValue>> LibraryValues;
+		for (const FString& Library : List.Libraries)
+		{
+			LibraryValues.Add(MakeShared<FJsonValueString>(Library));
+		}
+		Root->SetArrayField(JsonFields::Libraries, LibraryValues);
+	}
 
 	TArray<TSharedPtr<FJsonValue>> JobsArray;
 	JobsArray.Reserve(List.Jobs.Num());
@@ -186,6 +197,27 @@ bool ReadASDCompileJobList(const FString& FilePath, FASDCompileJobList& OutList,
 		OutError = FString::Printf(TEXT("Compile job list '%s' has a missing or unknown '%s' field (expected File or BPT)"),
 			*FilePath, JsonFields::PSDBDelivery);
 		return false;
+	}
+
+	// Library names become folder names under the output root
+	if (Root->HasField(JsonFields::Libraries))
+	{
+		const TArray<TSharedPtr<FJsonValue>>* LibraryValues = nullptr;
+		if (!Root->TryGetArrayField(JsonFields::Libraries, LibraryValues))
+		{
+			OutError = FString::Printf(TEXT("Compile job list '%s': '%s' is not an array"), *FilePath, JsonFields::Libraries);
+			return false;
+		}
+		for (const TSharedPtr<FJsonValue>& LibraryValue : *LibraryValues)
+		{
+			FString Library;
+			if (!LibraryValue.IsValid() || !LibraryValue->TryGetString(Library) || !ASDTool::ShaderIndex::IsSafeGroupFileName(Library))
+			{
+				OutError = FString::Printf(TEXT("Compile job list '%s': '%s' holds a name that is not a safe folder name"), *FilePath, JsonFields::Libraries);
+				return false;
+			}
+			OutList.Libraries.Add(MoveTemp(Library));
+		}
 	}
 
 	const TSharedPtr<FJsonObject>* CommonObj = nullptr;

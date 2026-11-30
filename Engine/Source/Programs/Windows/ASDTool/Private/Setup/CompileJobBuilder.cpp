@@ -5,6 +5,7 @@
 
 #include "Compile/CompilerContext.h"
 #include "Setup/ASDCompileJobList.h"
+#include "Utils/ASDShaderIndex.h"
 #include "Utils/ASDToolUtil.h"
 #include "ASDFiles/SODBFile.h"
 #include "CompileDiscovery.h"
@@ -129,12 +130,14 @@ static void BuildCompileJobsForFamily(
 		for (const FString& SODBFile : SODBFiles)
 		{
 			const FString SODBName = FPaths::GetBaseFilename(SODBFile);
+			// Per library, each library root holds its own manifest, three levels above its outputs.
+			const FString OutputRoot = Params.bPerLibrary ? Params.OutputDir / SODBName : Params.OutputDir;
 			FASDCompileJobItem Job;
 			Job.AdapterFamily   = Family.Name;
 			Job.ABI             = ABI;
 			Job.SODBPath        = SODBFile;
 			Job.SODBName        = SODBName;
-			Job.OutputPath      = Params.OutputDir / SafeFamilyName / FString::Printf(TEXT("abi_%llu"), ABI) / (SODBName + TEXT(".psdb"));
+			Job.OutputPath      = OutputRoot / SafeFamilyName / FString::Printf(TEXT("abi_%llu"), ABI) / (SODBName + TEXT(".psdb"));
 			Job.PluginDLL       = Plugin.DllPath;
 			Job.IHV             = Plugin.IHVName;
 			Job.CompilerVersion = Plugin.CompilerVersion;
@@ -624,32 +627,45 @@ static bool HashSODB(const FString& SODBFile, FIoHash& OutSODBId, FString& OutEr
 	return true;
 }
 
+/** DLL hashes and driver profile versions, shared by every SODB of a setup run (one application identity). */
+struct FCompileIdentityCache
+{
+	TOptional<FIoHash> CompilerDllHash;
+	TMap<FString, FIoHash> PluginDllHashes;
+	TMap<FString, uint64> ProfileVersions;
+};
+
 /** Stamp every job with its compile identity (SODB, DLL hashes, resolved profile version) and
  *  group the jobs by (family, ABI). OutGroups is sorted by family then ABI. */
 static bool BuildCompileGroups(
 	TArray<FASDCompileJobItem>& Jobs,
 	const FApplicationDesc& AppDesc,
 	const FIoHash& SODBId,
+	FCompileIdentityCache& Cache,
 	TArray<FASDPublishPlanGroup>& OutGroups,
 	FString& OutError)
 {
-	const FString CompilerDll = FindAgilitySDKFile(TEXT("D3D12StateObjectCompiler.dll"));
-	FIoHash CompilerDllHash;
 	int64 FileSize = 0;
-	if (CompilerDll.IsEmpty() || !ASDCore::HashFileContents(CompilerDll, CompilerDllHash, FileSize))
+	if (!Cache.CompilerDllHash.IsSet())
 	{
-		OutError = FString::Printf(TEXT("Could not find or hash D3D12StateObjectCompiler.dll ('%s')."), *CompilerDll);
-		return false;
+		const FString CompilerDll = FindAgilitySDKFile(TEXT("D3D12StateObjectCompiler.dll"));
+		FIoHash CompilerDllHash;
+		if (CompilerDll.IsEmpty() || !ASDCore::HashFileContents(CompilerDll, CompilerDllHash, FileSize))
+		{
+			OutError = FString::Printf(TEXT("Could not find or hash D3D12StateObjectCompiler.dll ('%s')."), *CompilerDll);
+			return false;
+		}
+		Cache.CompilerDllHash = CompilerDllHash;
 	}
 
-	TMap<FString, FIoHash> PluginDllHashes;
-	TMap<FString, uint64> ProfileVersions;
+	TMap<FString, FIoHash>& PluginDllHashes = Cache.PluginDllHashes;
+	TMap<FString, uint64>& ProfileVersions = Cache.ProfileVersions;
 	TMap<FString, TArray<int32>> GroupJobIndices;
 	for (int32 JobIndex = 0; JobIndex < Jobs.Num(); ++JobIndex)
 	{
 		FASDCompileJobItem& Job = Jobs[JobIndex];
 		Job.SODBId = SODBId;
-		Job.CompilerDllHash = CompilerDllHash;
+		Job.CompilerDllHash = *Cache.CompilerDllHash;
 
 		if (const FIoHash* CachedHash = PluginDllHashes.Find(Job.PluginDLL))
 		{
@@ -985,21 +1001,29 @@ bool ResolveCompileApplicationDesc(
 	return true;
 }
 
-bool BuildCompileJobList(const FBuildCompileJobListParams& Params, FASDCompileJobList& OutJobList, FASDPublishPlan& OutPlan, FString& OutError)
+/** Jobs of one discovery pass, before any SODB is planned. */
+struct FDiscoveredCompileJobs
 {
-	// Phase 1 -- resolve profile, discover plugins, collect SODB files.
 	FBuildCompileJobListParams EffectiveSetup;
+	TArray<FString> SODBFiles;
+	TArray<FASDCompileJobItem> Jobs;
+	int32 TotalCandidates = 0;
+	int32 NumFilteredJobs = 0;
+	int32 NumDeduplicatedJobs = 0;
+};
+
+/** Phase 1 -- resolve the profile, discover plugins and SODB files, then form, filter and deduplicate
+ *  the (plugin x family x ABI x SODB) jobs. */
+static bool DiscoverCompileJobs(const FBuildCompileJobListParams& Params, FDiscoveredCompileJobs& OutDiscovered, FString& OutError)
+{
 	TOptional<FASDCompileProfile> Profile;
 	TArray<FCompilerPlugin> Plugins;
 	TArray<FLocalAdapterInfo> LocalAdapters;
-	TArray<FString> SODBFiles;
-	if (!ResolveSetupAndDiscover(Params, EffectiveSetup, Profile, Plugins, LocalAdapters, SODBFiles, OutError))
+	if (!ResolveSetupAndDiscover(Params, OutDiscovered.EffectiveSetup, Profile, Plugins, LocalAdapters, OutDiscovered.SODBFiles, OutError))
 	{
 		return false;
 	}
 
-	int32 TotalCandidates = 0;
-	TArray<FASDCompileJobItem> Jobs;
 	for (const FCompilerPlugin& Plugin : Plugins)
 	{
 		if (!ShouldCompilePlugin(Plugin, Profile))
@@ -1010,105 +1034,345 @@ bool BuildCompileJobList(const FBuildCompileJobListParams& Params, FASDCompileJo
 		}
 		for (const FAdapterFamily& Family : Plugin.Families)
 		{
-			TotalCandidates += Family.ABIVersions.Num() * SODBFiles.Num();
-			BuildCompileJobsForFamily(EffectiveSetup, Plugin, Family, LocalAdapters, SODBFiles, Jobs);
+			OutDiscovered.TotalCandidates += Family.ABIVersions.Num() * OutDiscovered.SODBFiles.Num();
+			BuildCompileJobsForFamily(OutDiscovered.EffectiveSetup, Plugin, Family, LocalAdapters, OutDiscovered.SODBFiles, OutDiscovered.Jobs);
 		}
 	}
 
 	if (Profile.IsSet())
 	{
 		FString FilterError;
-		if (!ApplyCompileProfile(*Profile, Plugins, Jobs, FilterError))
+		if (!ApplyCompileProfile(*Profile, Plugins, OutDiscovered.Jobs, FilterError))
 		{
 			OutError = FilterError;
 			return false;
 		}
 	}
 
-	const int32 NumFilteredJobs = TotalCandidates - Jobs.Num();
-	const int32 JobsBeforeDeduplication = Jobs.Num();
-	if (!DeduplicateCompileJobs(Jobs, OutError))
+	OutDiscovered.NumFilteredJobs = OutDiscovered.TotalCandidates - OutDiscovered.Jobs.Num();
+	const int32 JobsBeforeDeduplication = OutDiscovered.Jobs.Num();
+	if (!DeduplicateCompileJobs(OutDiscovered.Jobs, OutError))
 	{
 		return false;
 	}
-	const int32 NumDeduplicatedJobs = JobsBeforeDeduplication - Jobs.Num();
-	if (Jobs.IsEmpty())
+	OutDiscovered.NumDeduplicatedJobs = JobsBeforeDeduplication - OutDiscovered.Jobs.Num();
+	if (OutDiscovered.Jobs.IsEmpty())
 	{
 		OutError = TEXT("No compile jobs produced. Check filters against discovered plugins.");
 		return false;
 	}
+	return true;
+}
 
-	// The manifest carries one SODB id; the compile pipeline rejects mixed ids too.
-	if (SODBFiles.Num() != 1)
-	{
-		OutError = FString::Printf(TEXT("Expected exactly one SODB input, found %d at '%s'."),
-			SODBFiles.Num(), *EffectiveSetup.SODBPath);
-		return false;
-	}
+/** Result of planning one SODB. */
+struct FSODBJobPlan
+{
+	FApplicationDesc AppDesc;
+	ASDCore::EPSDBDelivery Delivery = ASDCore::EPSDBDelivery::File;
+	FASDPublishPlan Plan;
+	int32 NumGroups = 0;   // Groups the SODB could compile, before the baseline skips any
+};
+
+/** Phase 2 -- plan one SODB against its optional baseline: hash it, resolve the identity and delivery,
+ *  stamp and group its jobs, decide the publish action, and drop the jobs of groups the plan skips.
+ *  Jobs must hold only this SODB's jobs. */
+static bool PlanSODBJobs(
+	const FBuildCompileJobListParams& Setup,
+	const FString& SODBFile,
+	const FString& ExistingManifestPath,
+	FCompileIdentityCache& Cache,
+	TArray<FASDCompileJobItem>& Jobs,
+	FSODBJobPlan& OutResult,
+	FString& OutError)
+{
 	FIoHash SODBId;
-	if (!HashSODB(SODBFiles[0], SODBId, OutError))
+	if (!HashSODB(SODBFile, SODBId, OutError))
 	{
 		return false;
 	}
 
+	OutResult.Delivery = Setup.Delivery;
 	TOptional<ASDCore::FASDPSDBManifest> Baseline;
 	FIoHash BaselineDigest;
-	if (!EffectiveSetup.ExistingManifestPath.IsEmpty())
+	if (!ExistingManifestPath.IsEmpty())
 	{
-		if (!LoadBaselineManifest(EffectiveSetup.ExistingManifestPath, Baseline.Emplace(), BaselineDigest, OutError))
+		if (!LoadBaselineManifest(ExistingManifestPath, Baseline.Emplace(), BaselineDigest, OutError))
 		{
 			return false;
 		}
-		if (!EffectiveSetup.bDeliveryGiven && TryGetBaselineDelivery(*Baseline, EffectiveSetup.Delivery))
+		if (!Setup.bDeliveryGiven && TryGetBaselineDelivery(*Baseline, OutResult.Delivery))
 		{
 			UE_LOGF(LogASDTool, Display, "Using the baseline manifest's PSDB delivery: %ls.",
-				ASDCore::GetPSDBDeliveryName(EffectiveSetup.Delivery));
+				ASDCore::GetPSDBDeliveryName(OutResult.Delivery));
 		}
 	}
 
 	// Resolve before hashing compile inputs or querying driver profiles; the tool may be from a later build.
-	FApplicationDesc AppDesc;
-	if (!ResolveCompileApplicationDesc(SODBFiles[0], SODBId, Baseline.GetPtrOrNull(), EffectiveSetup.AppDesc.ExePath, AppDesc, OutError))
+	if (!ResolveCompileApplicationDesc(SODBFile, SODBId, Baseline.GetPtrOrNull(), Setup.AppDesc.ExePath, OutResult.AppDesc, OutError))
 	{
 		return false;
 	}
 
 	TArray<FASDPublishPlanGroup> Groups;
-	if (!BuildCompileGroups(Jobs, AppDesc, SODBId, Groups, OutError))
+	if (!BuildCompileGroups(Jobs, OutResult.AppDesc, SODBId, Cache, Groups, OutError))
 	{
 		return false;
 	}
+	OutResult.NumGroups = Groups.Num();
 
-	if (!DecidePublishPlan(Groups, Baseline.GetPtrOrNull(), SODBId, EffectiveSetup.bRequireSameSODB,
-		EffectiveSetup.bAllowCoverageLoss, OutPlan, OutError))
+	if (!DecidePublishPlan(Groups, Baseline.GetPtrOrNull(), SODBId, Setup.bRequireSameSODB,
+		Setup.bAllowCoverageLoss, OutResult.Plan, OutError))
 	{
 		return false;
 	}
-	if (Baseline.IsSet() && !ValidateBaselineDelivery(*Baseline, EffectiveSetup.Delivery, OutPlan.Action, OutError))
+	if (Baseline.IsSet() && !ValidateBaselineDelivery(*Baseline, OutResult.Delivery, OutResult.Plan.Action, OutError))
 	{
 		return false;
 	}
-	OutPlan.BaselineDigest = BaselineDigest;
+	OutResult.Plan.BaselineDigest = BaselineDigest;
 
 	TSet<FString> PlannedGroupKeys;
-	for (const FASDPublishPlanGroup& Group : OutPlan.Groups)
+	for (const FASDPublishPlanGroup& Group : OutResult.Plan.Groups)
 	{
 		PlannedGroupKeys.Add(MakePSDBGroupKey(Group.AdapterFamily, Group.ABI));
 	}
-	const int32 JobsBeforePlan = Jobs.Num();
 	Jobs.RemoveAll([&PlannedGroupKeys](const FASDCompileJobItem& Job)
 	{
 		return !PlannedGroupKeys.Contains(MakePSDBGroupKey(Job.AdapterFamily, Job.ABI));
 	});
+	return true;
+}
+
+bool BuildCompileJobList(const FBuildCompileJobListParams& Params, FASDCompileJobList& OutJobList, FASDPublishPlan& OutPlan, FString& OutError)
+{
+	if (Params.bPerLibrary)
+	{
+		OutError = TEXT("Per-library setup goes through BuildPerLibraryCompileJobList.");
+		return false;
+	}
+
+	FDiscoveredCompileJobs Discovered;
+	if (!DiscoverCompileJobs(Params, Discovered, OutError))
+	{
+		return false;
+	}
+
+	// The manifest carries one SODB id; the compile pipeline rejects mixed ids too.
+	if (Discovered.SODBFiles.Num() != 1)
+	{
+		OutError = FString::Printf(TEXT("Expected exactly one SODB input, found %d at '%s'. Use -PerLibrary for one PSDB per SODB."),
+			Discovered.SODBFiles.Num(), *Discovered.EffectiveSetup.SODBPath);
+		return false;
+	}
+
+	TArray<FASDCompileJobItem>& Jobs = Discovered.Jobs;
+	const int32 JobsBeforePlan = Jobs.Num();
+	FSODBJobPlan Result;
+	FCompileIdentityCache Cache;
+	if (!PlanSODBJobs(Discovered.EffectiveSetup, Discovered.SODBFiles[0], Discovered.EffectiveSetup.ExistingManifestPath,
+		Cache, Jobs, Result, OutError))
+	{
+		return false;
+	}
 
 	UE_LOGF(LogASDTool, Display,
 		"Publish action %ls: %d of %d group(s) to compile. Compile jobs to run: %d  (filtered %d, deduplicated %d, skipped by baseline %d, of %d candidates)",
-		PublishActionToString(OutPlan.Action), OutPlan.Groups.Num(), Groups.Num(),
-		Jobs.Num(), NumFilteredJobs, NumDeduplicatedJobs, JobsBeforePlan - Jobs.Num(), TotalCandidates);
+		PublishActionToString(Result.Plan.Action), Result.Plan.Groups.Num(), Result.NumGroups,
+		Jobs.Num(), Discovered.NumFilteredJobs, Discovered.NumDeduplicatedJobs, JobsBeforePlan - Jobs.Num(), Discovered.TotalCandidates);
 
-	OutJobList.AppDesc = AppDesc;
-	OutJobList.Delivery = EffectiveSetup.Delivery;
+	OutPlan = MoveTemp(Result.Plan);
+	OutJobList.AppDesc = Result.AppDesc;
+	OutJobList.Delivery = Result.Delivery;
 	OutJobList.Jobs = MoveTemp(Jobs);
+	return true;
+}
+
+/** Library names with a baseline manifest at <ExistingManifestDir>/<library>/manifest.json. */
+static TSet<FString> FindBaselineLibraries(const FString& ExistingManifestDir)
+{
+	TSet<FString> BaselineLibraries;
+	if (!ExistingManifestDir.IsEmpty())
+	{
+		TArray<FString> Dirs;
+		IFileManager::Get().FindFiles(Dirs, *(ExistingManifestDir / TEXT("*")), /*Files=*/false, /*Directories=*/true);
+		for (const FString& Dir : Dirs)
+		{
+			if (FPaths::FileExists(ExistingManifestDir / Dir / TEXT("manifest.json")))
+			{
+				BaselineLibraries.Add(Dir);
+			}
+		}
+	}
+	return BaselineLibraries;
+}
+
+static bool IsSameApplicationIdentity(const FApplicationDesc& A, const FApplicationDesc& B)
+{
+	return A.AppName.Equals(B.AppName, ESearchCase::CaseSensitive)
+		&& A.ExeFilename.Equals(B.ExeFilename, ESearchCase::CaseSensitive)
+		&& A.EngineName.Equals(B.EngineName, ESearchCase::CaseSensitive)
+		&& A.AppVersion == B.AppVersion
+		&& A.EngineVersion == B.EngineVersion;
+}
+
+bool BuildPerLibraryCompileJobList(const FBuildCompileJobListParams& Params, FASDCompileJobList& OutJobList, TArray<FLibraryPublishPlan>& OutPlans, FString& OutError)
+{
+	OutPlans.Reset();
+	if (!Params.bPerLibrary || !Params.ExistingManifestPath.IsEmpty())
+	{
+		OutError = TEXT("Per-library setup needs bPerLibrary and takes baselines from ExistingManifestDir, not ExistingManifestPath.");
+		return false;
+	}
+
+	FDiscoveredCompileJobs Discovered;
+	if (!DiscoverCompileJobs(Params, Discovered, OutError))
+	{
+		return false;
+	}
+	FBuildCompileJobListParams& Setup = Discovered.EffectiveSetup;
+	// A mistyped or missing baseline folder would otherwise plan every library as Initial
+	if (!Setup.ExistingManifestDir.IsEmpty() && !FPaths::DirectoryExists(Setup.ExistingManifestDir))
+	{
+		OutError = FString::Printf(TEXT("Baseline folder '%s' does not exist."), *Setup.ExistingManifestDir);
+		return false;
+	}
+
+	TArray<FString> SODBFiles = Discovered.SODBFiles;
+	SODBFiles.Sort();
+	// Library names become folder names; names differing only in case would share a folder on Windows.
+	TArray<FString> LibraryNames;
+	TSet<FString> UniqueLibraryNames;   // FString keys compare case-insensitively
+	for (const FString& SODBFile : SODBFiles)
+	{
+		const FString LibraryName = FPaths::GetBaseFilename(SODBFile);
+		// The compile temp root lives beside the library folders and is wiped at the start of every run
+		if (!ShaderIndex::IsSafeGroupFileName(LibraryName) || LibraryName.Equals(CompileTempDirectoryName, ESearchCase::IgnoreCase))
+		{
+			OutError = FString::Printf(TEXT("SODB '%s' cannot be a library: its name is not a safe folder name or is reserved ('%s')."), *SODBFile, CompileTempDirectoryName);
+			return false;
+		}
+		bool bAlreadyInSet = false;
+		UniqueLibraryNames.Add(LibraryName, &bAlreadyInSet);
+		if (bAlreadyInSet)
+		{
+			OutError = FString::Printf(TEXT("Two SODBs map to library '%s'; library names must differ in more than case."), *LibraryName);
+			return false;
+		}
+		LibraryNames.Add(LibraryName);
+	}
+
+	// No baselines: every library is Initial. With baselines and RequireSameSODB (an update of a published build),
+	// the SODB set is fixed, so the libraries must match the baselines exactly; DecidePublishPlan checks each SODB.
+	// Without RequireSameSODB a library without a baseline is Initial and one with a different SODB is Replace.
+	const TSet<FString> BaselineLibraries = FindBaselineLibraries(Setup.ExistingManifestDir);
+	for (const FString& BaselineLibrary : BaselineLibraries)
+	{
+		if (!UniqueLibraryNames.Contains(BaselineLibrary))
+		{
+			if (Setup.bRequireSameSODB)
+			{
+				OutError = FString::Printf(TEXT("Library '%s' has a baseline manifest but no SODB in this run."), *BaselineLibrary);
+				return false;
+			}
+			// Nothing removes the old published manifest of a dropped library
+			UE_LOGF(LogASDTool, Warning, "Library %ls has a baseline manifest but no SODB in this run; it is not republished.", *BaselineLibrary);
+		}
+	}
+	if (Setup.bRequireSameSODB && !BaselineLibraries.IsEmpty())
+	{
+		for (const FString& LibraryName : LibraryNames)
+		{
+			if (!BaselineLibraries.Contains(LibraryName))
+			{
+				OutError = FString::Printf(TEXT("Library '%s' has no baseline manifest in '%s'."), *LibraryName, *Setup.ExistingManifestDir);
+				return false;
+			}
+		}
+	}
+
+	TArray<FASDCompileJobItem> AllJobs;
+	TOptional<FApplicationDesc> RunAppDesc;
+	FString AppDescSource;
+	ASDCore::EPSDBDelivery RunDelivery = Setup.Delivery;
+	FCompileIdentityCache Cache;
+	int32 NumSkippedByBaseline = 0;
+	for (int32 LibraryIndex = 0; LibraryIndex < SODBFiles.Num(); ++LibraryIndex)
+	{
+		const FString& SODBFile = SODBFiles[LibraryIndex];
+		const FString& LibraryName = LibraryNames[LibraryIndex];
+		TArray<FASDCompileJobItem> LibraryJobs = Discovered.Jobs.FilterByPredicate([&SODBFile](const FASDCompileJobItem& Job)
+		{
+			return Job.SODBPath == SODBFile;
+		});
+		// Filters apply to every SODB alike, and an unplanned library would silently drop out of the published set
+		if (LibraryJobs.IsEmpty())
+		{
+			OutError = FString::Printf(TEXT("Library '%s' has no compile jobs after filtering."), *LibraryName);
+			return false;
+		}
+
+		const FString BaselinePath = BaselineLibraries.Contains(LibraryName)
+			? Setup.ExistingManifestDir / LibraryName / TEXT("manifest.json")
+			: FString();
+		const int32 NumLibraryJobs = LibraryJobs.Num();
+		FSODBJobPlan Result;
+		if (!PlanSODBJobs(Setup, SODBFile, BaselinePath, Cache, LibraryJobs, Result, OutError))
+		{
+			OutError = FString::Printf(TEXT("Library '%s': %s"), *LibraryName, *OutError);
+			return false;
+		}
+
+		// The runtime opens every library's PSDB under one application identity, and the job list has one delivery.
+		if (!RunAppDesc.IsSet())
+		{
+			RunAppDesc = Result.AppDesc;
+			RunDelivery = Result.Delivery;
+			AppDescSource = LibraryName;
+		}
+		else if (Result.Delivery != RunDelivery)
+		{
+			OutError = FString::Printf(TEXT("Library '%s' has PSDB delivery %s; library '%s' has %s. All libraries publish with one delivery."),
+				*LibraryName, ASDCore::GetPSDBDeliveryName(Result.Delivery), *AppDescSource, ASDCore::GetPSDBDeliveryName(RunDelivery));
+			return false;
+		}
+		else if (!IsSameApplicationIdentity(*RunAppDesc, Result.AppDesc))
+		{
+			OutError = FString::Printf(TEXT("Library '%s' has application identity app='%s' exe='%s' engine='%s' appVersion=%llu engineVersion=%llu; library '%s' has app='%s' exe='%s' engine='%s' appVersion=%llu engineVersion=%llu."),
+				*LibraryName, *Result.AppDesc.AppName, *Result.AppDesc.ExeFilename, *Result.AppDesc.EngineName, Result.AppDesc.AppVersion, Result.AppDesc.EngineVersion,
+				*AppDescSource, *RunAppDesc->AppName, *RunAppDesc->ExeFilename, *RunAppDesc->EngineName, RunAppDesc->AppVersion, RunAppDesc->EngineVersion);
+			return false;
+		}
+
+		UE_LOGF(LogASDTool, Display, "Library %ls: publish action %ls (%ls), %d of %d group(s) to compile, %d job(s)",
+			*LibraryName, PublishActionToString(Result.Plan.Action), BaselinePath.IsEmpty() ? TEXT("no baseline") : *BaselinePath,
+			Result.Plan.Groups.Num(), Result.NumGroups, LibraryJobs.Num());
+
+		NumSkippedByBaseline += NumLibraryJobs - LibraryJobs.Num();
+		AllJobs.Append(MoveTemp(LibraryJobs));
+		FLibraryPublishPlan& LibraryPlan = OutPlans.AddDefaulted_GetRef();
+		LibraryPlan.LibraryName = LibraryName;
+		LibraryPlan.OutputDir = Setup.OutputDir / LibraryName;
+		LibraryPlan.Plan = MoveTemp(Result.Plan);
+	}
+
+	if (!RunAppDesc.IsSet())
+	{
+		OutError = TEXT("No library has compile jobs.");
+		return false;
+	}
+
+	UE_LOGF(LogASDTool, Display,
+		"Per-library setup: %d library(s). Compile jobs to run: %d  (filtered %d, deduplicated %d, skipped by baseline %d, of %d candidates)",
+		OutPlans.Num(), AllJobs.Num(), Discovered.NumFilteredJobs, Discovered.NumDeduplicatedJobs, NumSkippedByBaseline,
+		Discovered.TotalCandidates);
+
+	OutJobList.AppDesc = *RunAppDesc;
+	OutJobList.Delivery = RunDelivery;
+	OutJobList.Jobs = MoveTemp(AllJobs);
+	for (const FLibraryPublishPlan& LibraryPlan : OutPlans)
+	{
+		OutJobList.Libraries.Add(LibraryPlan.LibraryName);
+	}
 	return true;
 }
 

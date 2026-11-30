@@ -59,8 +59,10 @@ struct FCompilePSDBPipelineConfig
 	bool  bUseDDCCache = false;
 	bool  bDDCFetchOnly = false;
 	ASDCore::EPSDBDelivery Delivery = ASDCore::EPSDBDelivery::File;
-	FString ManifestPath;
+	FString ManifestPath;      // Empty with bPerLibrary
 	FString OutputDir;
+	// Jobs belong to libraries under <OutputDir>/<SODB name>/; each library publishes its own manifest there.
+	bool  bPerLibrary = false;
 	FString SourceBuild;
 	FString TempRoot;
 	// A clean run deletes its intermediates; this keeps the per-group compile reports.

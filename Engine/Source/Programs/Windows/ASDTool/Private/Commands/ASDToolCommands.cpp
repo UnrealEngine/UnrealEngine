@@ -89,6 +89,8 @@ static bool ParseBuildJobListParams(const TCHAR* CmdLine, FBuildCompileJobListPa
 	FParse::Value(CmdLine, TEXT("-CompileProfileFile="), OutParams.CompileProfileFile);
 	FParse::Value(CmdLine, TEXT("-Profile="),            OutParams.ProfileName);
 	FParse::Value(CmdLine, TEXT("-ExistingManifest="),   OutParams.ExistingManifestPath);
+	FParse::Value(CmdLine, TEXT("-ExistingManifestDir="), OutParams.ExistingManifestDir);
+	OutParams.bPerLibrary = FParse::Param(CmdLine, TEXT("PerLibrary"));
 	OutParams.bLocalAdapter = FParse::Param(CmdLine, TEXT("LocalAdapter"));
 	OutParams.bRequireSameSODB = FParse::Param(CmdLine, TEXT("RequireSameSODB"));
 	OutParams.bAllowCoverageLoss = FParse::Param(CmdLine, TEXT("AllowCoverageLoss"));
@@ -102,6 +104,11 @@ static bool ParseBuildJobListParams(const TCHAR* CmdLine, FBuildCompileJobListPa
 		|| (OutParams.PluginDir.IsEmpty() && OutParams.PreviewPluginDirs.IsEmpty()))
 	{
 		UE_LOGF(LogASDTool, Error, "%ls: -SODBPath, -OutputDir and -PluginDir (or -PreviewPlugin) are required", CommandLabel);
+		return false;
+	}
+	if (OutParams.bPerLibrary ? !OutParams.ExistingManifestPath.IsEmpty() : !OutParams.ExistingManifestDir.IsEmpty())
+	{
+		UE_LOGF(LogASDTool, Error, "%ls: -PerLibrary takes baselines from -ExistingManifestDir=; without it use -ExistingManifest=", CommandLabel);
 		return false;
 	}
 	return true;
@@ -262,6 +269,15 @@ int32 DownloadManifest()
 //          [-CompileProfileFile=<path>] [-Profile=<name>] [-LocalAdapter]
 //          [-ExistingManifest=<path>] [-RequireSameSODB] [-AllowCoverageLoss]
 //          [-PSDBDelivery=File|BPT]  (default: the baseline's delivery, else File; must match a same-SODB baseline, a new SODB may switch)
+//          [-PerLibrary [-ExistingManifestDir=<dir>]]
+//
+// -PerLibrary: every SODB in -SODBPath is a library with its own PSDB and manifest. Each library is
+// planned against <ExistingManifestDir>/<library>/manifest.json and writes its outputs and
+// publish_plan.json under <OutputDir>/<library>/; compile_jobs.json holds every library's jobs. No
+// baselines: every library is Initial. With baselines and -RequireSameSODB the libraries must match them
+// exactly. All libraries publish with one delivery, so every library must resolve the same one.
+// compile_jobs.json lists the libraries; compilepsdbs then needs -PerLibrary too, and uploadpsdbs runs once
+// per listed library.
 // ================================================================================================
 static bool WritePublishPlanToOutputDir(const FString& OutputDir, const FASDPublishPlan& Plan, const TCHAR* CommandLabel)
 {
@@ -277,6 +293,37 @@ static bool WritePublishPlanToOutputDir(const FString& OutputDir, const FASDPubl
 	return true;
 }
 
+/** Builds the job list and writes the publish plans: one in OutputDir, or one per library folder. */
+static bool BuildJobListAndWritePlans(const FBuildCompileJobListParams& Setup, ASDCore::FASDCompileJobList& OutJobList, const TCHAR* CommandLabel)
+{
+	FString BuildError;
+	if (!Setup.bPerLibrary)
+	{
+		FASDPublishPlan Plan;
+		if (!BuildCompileJobList(Setup, OutJobList, Plan, BuildError))
+		{
+			UE_LOGF(LogASDTool, Error, "%ls: %ls", CommandLabel, *BuildError);
+			return false;
+		}
+		return WritePublishPlanToOutputDir(Setup.OutputDir, Plan, CommandLabel);
+	}
+
+	TArray<FLibraryPublishPlan> LibraryPlans;
+	if (!BuildPerLibraryCompileJobList(Setup, OutJobList, LibraryPlans, BuildError))
+	{
+		UE_LOGF(LogASDTool, Error, "%ls: %ls", CommandLabel, *BuildError);
+		return false;
+	}
+	for (const FLibraryPublishPlan& LibraryPlan : LibraryPlans)
+	{
+		if (!WritePublishPlanToOutputDir(LibraryPlan.OutputDir, LibraryPlan.Plan, CommandLabel))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 int32 SetupCompileJobs(const ASDCore::FApplicationDesc& AppDesc)
 {
 	const TCHAR* CmdLine = FCommandLine::Get();
@@ -288,15 +335,7 @@ int32 SetupCompileJobs(const ASDCore::FApplicationDesc& AppDesc)
 	}
 
 	ASDCore::FASDCompileJobList JobList;
-	FASDPublishPlan Plan;
-	FString BuildError;
-	if (!BuildCompileJobList(Setup, JobList, Plan, BuildError))
-	{
-		UE_LOGF(LogASDTool, Error, "setupcompilejobs: %ls", *BuildError);
-		return 1;
-	}
-
-	if (!WritePublishPlanToOutputDir(Setup.OutputDir, Plan, TEXT("setupcompilejobs")))
+	if (!BuildJobListAndWritePlans(Setup, JobList, TEXT("setupcompilejobs")))
 	{
 		return 1;
 	}
@@ -328,6 +367,7 @@ int32 SetupCompileJobs(const ASDCore::FApplicationDesc& AppDesc)
 //          [-CompileProfileFile=<path>] [-Profile=<name>] [-LocalAdapter]
 //          [-ExistingManifest=<path>] [-RequireSameSODB] [-AllowCoverageLoss] (job-list input)
 //          [-PSDBDelivery=File|BPT] (job-list input)
+//          [-PerLibrary [-ExistingManifestDir=<dir>]] (see setupcompilejobs)
 //          [-DDCCache] [-DDCFetchOnly] [-CompressChunkSize=<MB>] [-CompressLevel=Normal|Optimal2] [-NoCompress]
 //          (also writes publish_plan.json to -OutputDir)
 //          -DDCFetchOnly implies -DDCCache: cached PSOs are fetched, nothing is put.
@@ -336,6 +376,8 @@ int32 SetupCompileJobs(const ASDCore::FApplicationDesc& AppDesc)
 //         [-ParallelDiskWrite] [-NoCompress] [-UBA] [-UBABatchSize=<n>]
 //         [-GroupPSDBValues] (orders PSDB rows by object code for better compression)
 //         [-ManifestPath=<path>] [-SourceBuild=<id>] [-KeepReports]
+//         [-PerLibrary] (JSON mode: the job list came from setupcompilejobs -PerLibrary with this
+//          -OutputDir; each library publishes <OutputDir>/<library>/manifest.json, no -ManifestPath)
 //         Published groups' report folders are deleted (-KeepReports keeps the reports); failed or
 //         withheld groups keep theirs. Empty Temp/ folders are removed. A failed publish keeps every
 //         report folder.
@@ -383,14 +425,7 @@ int32 CompilePSDBs(const ASDCore::FApplicationDesc& AppDesc)
 			return 1;
 		}
 
-		FASDPublishPlan Plan;
-		FString BuildError;
-		if (!BuildCompileJobList(Setup, JobList, Plan, BuildError))
-		{
-			UE_LOGF(LogASDTool, Error, "compilepsdbs: %ls", *BuildError);
-			return 1;
-		}
-		if (!WritePublishPlanToOutputDir(Setup.OutputDir, Plan, TEXT("compilepsdbs")))
+		if (!BuildJobListAndWritePlans(Setup, JobList, TEXT("compilepsdbs")))
 		{
 			return 1;
 		}
@@ -440,26 +475,45 @@ int32 CompilePSDBs(const ASDCore::FApplicationDesc& AppDesc)
 	// An empty -ManifestPath= counts as absent: it would fall back to the derived path below.
 	const bool bHasManifestPathArg = FParse::Value(CmdLine, TEXT("-ManifestPath="), Config.ManifestPath)
 		&& !Config.ManifestPath.IsEmpty();
+	FParse::Value(CmdLine, TEXT("-OutputDir="), Config.OutputDir);
+	FParse::Value(CmdLine, TEXT("-SourceBuild="), Config.SourceBuild);
+	Config.bPerLibrary = FParse::Param(CmdLine, TEXT("PerLibrary"));
 	FString ArgError;
-	if (!ValidateBptManifestPathArg(Config.Delivery == ASDCore::EPSDBDelivery::Bpt, bHasManifestPathArg, ArgError))
+	if (Config.bPerLibrary)
+	{
+		// Each library publishes <OutputDir>/<library>/manifest.json, so there is no single manifest path.
+		if (bHasManifestPathArg || Config.OutputDir.IsEmpty())
+		{
+			UE_LOGF(LogASDTool, Error, "compilepsdbs: -PerLibrary needs -OutputDir= (the setup output root) and takes no -ManifestPath=");
+			return 1;
+		}
+	}
+	else if (!JobList.Libraries.IsEmpty())
+	{
+		UE_LOGF(LogASDTool, Error, "compilepsdbs: the job list is per library; pass -PerLibrary and -OutputDir=");
+		return 1;
+	}
+	// Per library there is one manifest per library under -OutputDir, so the single -ManifestPath check does not apply
+	if (!Config.bPerLibrary && !ValidateBptManifestPathArg(Config.Delivery == ASDCore::EPSDBDelivery::Bpt, bHasManifestPathArg, ArgError))
 	{
 		UE_LOGF(LogASDTool, Error, "compilepsdbs: %ls", *ArgError);
 		return 1;
 	}
-	FParse::Value(CmdLine, TEXT("-OutputDir="), Config.OutputDir);
-	FParse::Value(CmdLine, TEXT("-SourceBuild="), Config.SourceBuild);
-	if (Config.ManifestPath.IsEmpty() && !JobList.Jobs.IsEmpty())
+	if (!Config.bPerLibrary)
 	{
-		Config.ManifestPath = FPaths::GetPath(FPaths::GetPath(FPaths::GetPath(JobList.Jobs[0].OutputPath))) / TEXT("manifest.json");
-	}
-	if (Config.OutputDir.IsEmpty() && !Config.ManifestPath.IsEmpty())
-	{
-		Config.OutputDir = FPaths::GetPath(Config.ManifestPath);
-	}
-	// A job list with 0 jobs cannot derive the manifest path from a job output; fall back to OutputDir.
-	if (Config.ManifestPath.IsEmpty() && !Config.OutputDir.IsEmpty())
-	{
-		Config.ManifestPath = Config.OutputDir / TEXT("manifest.json");
+		if (Config.ManifestPath.IsEmpty() && !JobList.Jobs.IsEmpty())
+		{
+			Config.ManifestPath = FPaths::GetPath(FPaths::GetPath(FPaths::GetPath(JobList.Jobs[0].OutputPath))) / TEXT("manifest.json");
+		}
+		if (Config.OutputDir.IsEmpty() && !Config.ManifestPath.IsEmpty())
+		{
+			Config.OutputDir = FPaths::GetPath(Config.ManifestPath);
+		}
+		// A job list with 0 jobs cannot derive the manifest path from a job output; fall back to OutputDir.
+		if (Config.ManifestPath.IsEmpty() && !Config.OutputDir.IsEmpty())
+		{
+			Config.ManifestPath = Config.OutputDir / TEXT("manifest.json");
+		}
 	}
 	if (Config.SourceBuild.IsEmpty())
 	{

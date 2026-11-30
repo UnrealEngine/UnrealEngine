@@ -8,6 +8,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/ChunkDependencyInfo.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
@@ -56,6 +57,16 @@ static TAutoConsoleVariable<bool> CVarShaderLibraryUploadCanonicalTableArtifacts
 	true,
 	TEXT("If true, uploads the canonical materialization table as a build artifact for later freezing.")
 );
+
+static TAutoConsoleVariable<bool> CVarShaderLibraryWriteLibraryAssignment(
+	TEXT("r.ShaderCodeLibrary.WriteLibraryAssignment"),
+	false,
+	TEXT("If true, writes ShaderLibraryAssignment-<FormatAndPlatform>.json listing the shader maps and shaders each staged shader library ended up with,\n")
+	TEXT("after chunk override, parent dedup and IAD promotion. Written to <CookedDir>/<Project>/Metadata/ChunkManifest. Not written for DLC containers.\n")
+	TEXT("Can also be enabled with command line argument `-WriteShaderLibraryAssignment`.")
+);
+
+static constexpr int32 ShaderLibraryAssignmentVersion = 1;
 
 static TAutoConsoleVariable<float> CVarShaderLibraryFrozenCanonicalTableStaleRatio(
 	TEXT("r.ShaderCodeLibrary.FrozenCanonicalTableStaleRatio"),
@@ -181,6 +192,12 @@ static bool IsChunkOverrideEnabled(const FString& ProjectDir)
 		return bIsChunkOverrideEnabledByCmdLine || CVarShaderLibraryPakChunkOverride.GetValueOnAnyThread();
 	}
 	return false;
+}
+
+// Returns true if the shader library assignment is written, via CVar `r.ShaderCodeLibrary.WriteLibraryAssignment` or commandline `-WriteShaderLibraryAssignment`.
+static bool IsLibraryAssignmentEnabled()
+{
+	return FParse::Param(FCommandLine::Get(), TEXT("WriteShaderLibraryAssignment")) || CVarShaderLibraryWriteLibraryAssignment.GetValueOnAnyThread();
 }
 
 static bool IsChunkOverrideDebugEnabled()
@@ -862,6 +879,12 @@ bool FIoStoreShaderLibraryProcessor::ConvertToIoStoreShaderLibrary(FContainerTar
 		);
 	}
 	
+	// A fallback twin holds the same shaders as the library it shadows
+	if (!FallbackOfChunkName)
+	{
+		RecordShaderLibraryAssignment(TargetFile, LibraryNameInfo, IoStoreLibraryHeader);
+	}
+
 	return true;
 }
 
@@ -1731,6 +1754,107 @@ void FIoStoreShaderLibraryProcessor::BuildSharedMaterializationCanonicalTables(F
 	}
 }
 
+void FIoStoreShaderLibraryProcessor::RecordShaderLibraryAssignment(const FContainerTargetFile& TargetFile, const FShaderLibraryNameInfo& LibraryNameInfo, FIoStoreShaderCodeArchiveHeader& IoStoreLibraryHeader)
+{
+	if (!bWriteLibraryAssignment)
+	{
+		return;
+	}
+
+	FShaderLibraryAssignment& Assignment = ShaderLibraryAssignments.AddDefaulted_GetRef();
+	Assignment.LibraryName = LibraryNameInfo.ChunkName;
+	Assignment.FormatAndPlatformName = LibraryNameInfo.GetFormatAndPlatformName();
+	Assignment.bIsGlobal = IsTargetFileGlobalShaderLibrary(TargetFile);
+	if (const FContainerTargetSpec* ContainerTarget = TargetFile.ContainerTarget)
+	{
+		Assignment.CodeContainerName = ContainerTarget->Name;
+		Assignment.bIsIAD = ContainerTarget->bIsIAD;
+		Assignment.bIsOnDemand = IsOnDemandContainer(*ContainerTarget);
+		// Containers encrypted with the default key have an invalid key guid
+		Assignment.bIsEncrypted = EnumHasAnyFlags(ContainerTarget->ContainerFlags, EIoContainerFlags::Encrypted);
+		Assignment.EncryptionKeyGuid = ContainerTarget->EncryptionKeyGuid;
+	}
+	// The header is what ships and is no longer needed once the library is converted
+	Assignment.ShaderMapHashes = MoveTemp(IoStoreLibraryHeader.ShaderMapHashes);
+	Assignment.ShaderHashes = MoveTemp(IoStoreLibraryHeader.ShaderHashes);
+}
+
+void FIoStoreShaderLibraryProcessor::WriteShaderLibraryAssignment() const
+{
+	TMap<FString, TArray<const FShaderLibraryAssignment*>> AssignmentsByFormat;
+	for (const FShaderLibraryAssignment& Assignment : ShaderLibraryAssignments)
+	{
+		AssignmentsByFormat.FindOrAdd(Assignment.FormatAndPlatformName).Add(&Assignment);
+	}
+
+	for (const TPair<FString, TArray<const FShaderLibraryAssignment*>>& Pair : AssignmentsByFormat)
+	{
+		// Condensed, the hash lists dominate the file size
+		FString JsonText;
+		TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&JsonText);
+		Writer->WriteObjectStart();
+		Writer->WriteValue(TEXT("Version"), ShaderLibraryAssignmentVersion);
+		Writer->WriteValue(TEXT("FormatAndPlatform"), Pair.Key);
+		Writer->WriteArrayStart(TEXT("Libraries"));
+		TMap<FString, const FShaderLibraryAssignment*> FirstAssignmentByName;
+		int32 NumWrittenLibraries = 0;
+		for (const FShaderLibraryAssignment* Assignment : Pair.Value)
+		{
+			const FShaderLibraryAssignment*& FirstAssignment = FirstAssignmentByName.FindOrAdd(Assignment->LibraryName, Assignment);
+			if (FirstAssignment != Assignment)
+			{
+				// A library staged into several containers (Global goes into pakChunkEarly and pakchunk0) is the same library
+				if (FirstAssignment->ShaderMapHashes == Assignment->ShaderMapHashes && FirstAssignment->ShaderHashes == Assignment->ShaderHashes)
+				{
+					UE_LOGF(LogIoStore, Display, "Shader library '%ls' (%ls) is staged in '%ls' and '%ls' with the same shaders; recording it once", *Assignment->LibraryName, *Pair.Key, *FirstAssignment->CodeContainerName.ToString(), *Assignment->CodeContainerName.ToString());
+					continue;
+				}
+				// Consumers key libraries by name and reject the whole file, so fail here where the cause is
+				UE_LOGF(LogIoStore, Error, "Shader library '%ls' (%ls) is assigned more than once with different shaders; consumers keyed by library name cannot use this assignment", *Assignment->LibraryName, *Pair.Key);
+			}
+			++NumWrittenLibraries;
+
+			Writer->WriteObjectStart();
+			Writer->WriteValue(TEXT("Library"), Assignment->LibraryName);
+			Writer->WriteValue(TEXT("CodeContainer"), Assignment->CodeContainerName.ToString());
+			Writer->WriteValue(TEXT("IsGlobal"), Assignment->bIsGlobal);
+			Writer->WriteValue(TEXT("IsIAD"), Assignment->bIsIAD);
+			Writer->WriteValue(TEXT("IsOnDemand"), Assignment->bIsOnDemand);
+			Writer->WriteValue(TEXT("IsEncrypted"), Assignment->bIsEncrypted);
+			if (Assignment->EncryptionKeyGuid.IsValid())
+			{
+				Writer->WriteValue(TEXT("EncryptionKeyGuid"), Assignment->EncryptionKeyGuid.ToString());
+			}
+			Writer->WriteArrayStart(TEXT("ShaderMaps"));
+			for (const FShaderHash& Hash : Assignment->ShaderMapHashes)
+			{
+				Writer->WriteValue(Hash.ToString());
+			}
+			Writer->WriteArrayEnd();
+			Writer->WriteArrayStart(TEXT("Shaders"));
+			for (const FShaderHash& Hash : Assignment->ShaderHashes)
+			{
+				Writer->WriteValue(Hash.ToString());
+			}
+			Writer->WriteArrayEnd();
+			Writer->WriteObjectEnd();
+		}
+		Writer->WriteArrayEnd();
+		Writer->WriteObjectEnd();
+		Writer->Close();
+
+		const FString ArtifactPath = FPaths::Combine(LibraryAssignmentDir, FString::Printf(TEXT("ShaderLibraryAssignment-%s.json"), *Pair.Key));
+		if (FFileHelper::SaveStringToFile(JsonText, *ArtifactPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+		{
+			UE_LOGF(LogIoStore, Display, "Shader library assignment for %d libraries written to '%ls'", NumWrittenLibraries, *ArtifactPath);
+		}
+		else
+		{
+			UE_LOGF(LogIoStore, Error, "Failed to write shader library assignment '%ls'", *ArtifactPath);
+		}
+	}
+}
+
 void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArguments& Arguments, TConstArrayView<TUniquePtr<FContainerTargetSpec>> ContainerTargets, FIoStoreShaderLibraryOutput& Output, IIoStoreWriter* GlobalIoStoreWriter)
 {
 	IOSTORE_CPU_SCOPE(ProcessShaderLibraries);
@@ -1749,6 +1873,21 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 	// Resolve the packaged project name and directory from the .uproject path on the command line.
 	// FApp::GetProjectName() returns "UnrealPak" in this context, so we must derive it from the command line.
 	GetPackagedProjectNameAndTargetFormats(ContainerTargets, ProjectName, ProjectDir, FormatAndPlatformNames);
+
+	// A DLC pass only sees its own libraries and would overwrite the assignment of the base game
+	bWriteLibraryAssignment = IsLibraryAssignmentEnabled() && !Arguments.IsDLC();
+	if (bWriteLibraryAssignment)
+	{
+		if (Arguments.CookedDir.IsEmpty() || ProjectName.IsEmpty())
+		{
+			UE_LOGF(LogIoStore, Error, "Shader library assignment requested but the cooked directory or project name is unknown, not writing it");
+			bWriteLibraryAssignment = false;
+		}
+		else
+		{
+			LibraryAssignmentDir = FPaths::Combine(Arguments.CookedDir, ProjectName, TEXT("Metadata"), TEXT("ChunkManifest"));
+		}
+	}
 
 	FContainerTargetFileIterator TargetFileIterator;
 
@@ -2198,6 +2337,11 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 		}
 	}
 #endif
+
+	if (bWriteLibraryAssignment)
+	{
+		WriteShaderLibraryAssignment();
+	}
 
 	const double LibraryEnd = FPlatformTime::Seconds();
 	UE_LOGF(LogIoStore, Display, "Shaders processed in %.2f seconds", LibraryEnd - LibraryStart);

@@ -9,6 +9,7 @@
 #include "RHIShaderPlatform.h"
 #include "IO/IoChunkId.h"
 #include "Misc/CoreMiscDefines.h"
+#include "Misc/Guid.h"
 #include "Hash/ShaderHash.h"
 #include "ShaderMapAssetAssociation.h"
 #include "Templates/UniquePtr.h"
@@ -18,6 +19,7 @@ struct FShaderLibraryNameInfo;
 struct FShaderRuntimeCanonicalTable;
 class IShaderRuntimeMaterializer;
 class IIoStoreWriter;
+struct FIoStoreShaderCodeArchiveHeader;
 #if WITH_EDITORONLY_DATA
 class FEditorShaderCodeArchive;
 #endif
@@ -141,6 +143,21 @@ class FIoStoreShaderLibraryProcessor
 		TArray<FSerializedShaderArchiveBuffer*> AssignedSerializedShaders;
 	};
 
+	// Final content of one converted shader library, written out by WriteShaderLibraryAssignment()
+	struct FShaderLibraryAssignment
+	{
+		FString LibraryName;
+		FString FormatAndPlatformName;
+		FName CodeContainerName; // Container holding the shader code; an IAD library's TOC later moves to an installed container
+		FGuid EncryptionKeyGuid;
+		bool bIsIAD = false;
+		bool bIsOnDemand = false;
+		bool bIsEncrypted = false;
+		bool bIsGlobal = false;
+		TArray<FShaderHash> ShaderMapHashes;
+		TArray<FShaderHash> ShaderHashes;
+	};
+
 	// Input arguments
 	FCookedPackageStore* PackageStore = nullptr;
 	const TMap<FString, TUniquePtr<IShaderLibraryInput>>* ShaderLibraryInputs = nullptr;
@@ -160,6 +177,11 @@ class FIoStoreShaderLibraryProcessor
 
 	/** Converted fallback twins to append once the conversion pass no longer holds target file pointers */
 	TArray<FContainerTargetFile> PendingFallbackTargetFiles;
+
+	// Shader library assignment output, only collected when bWriteLibraryAssignment is set
+	bool bWriteLibraryAssignment = false;
+	FString LibraryAssignmentDir;
+	TArray<FShaderLibraryAssignment> ShaderLibraryAssignments;
 
 #if WITH_EDITORONLY_DATA
 	// Intermediate data for chunk re-assignment
@@ -273,6 +295,12 @@ private:
 
 	// Loads the serialized shaders of the *.ushaderbytecode file of the specified target.
 	bool LoadSerializedShaders(const FContainerTargetFile& TargetFile, FSerializedShaderArchiveBuffer& OutSerializedShaders, bool bIncludeTypeInfo = false, FShaderLibraryNameInfo* OutNameInfo = nullptr);
+
+	// Records the shader maps and shaders of the converted library of the specified target. Takes the hashes out of the final header.
+	void RecordShaderLibraryAssignment(const FContainerTargetFile& TargetFile, const FShaderLibraryNameInfo& LibraryNameInfo, FIoStoreShaderCodeArchiveHeader& IoStoreLibraryHeader);
+
+	// Writes ShaderLibraryAssignment-<FormatAndPlatform>.json per shader format into LibraryAssignmentDir with the content of every converted library.
+	void WriteShaderLibraryAssignment() const;
 
 	// Converts the *.ushaderbytecode file of the specified target to an IoStore shader code library.
 	bool ConvertToIoStoreShaderLibrary(FContainerTargetFile& TargetFile, const FSerializedShaderArchiveBuffer& SerializedShaders, const FString& ProjectDir, const FString* FallbackOfChunkName);

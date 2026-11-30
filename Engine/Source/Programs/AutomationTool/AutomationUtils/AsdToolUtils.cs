@@ -20,13 +20,6 @@ namespace AutomationTool
 	public class AsdGenerateSodbResult
 	{
 		/// <summary>
-		/// ASD.ini carrying the PSDB manifest URL, or null when no manifest URL was supplied. Kept
-		/// separate from OutputFiles because it lives outside the SODB directory, so it must reach
-		/// build products without entering a tag consumed against that directory.
-		/// </summary>
-		public FileReference IniFile { get; set; }
-
-		/// <summary>
 		/// Every file written to the SODB directory by the run.
 		/// </summary>
 		public List<FileReference> OutputFiles { get; set; } = new List<FileReference>();
@@ -261,17 +254,66 @@ namespace AutomationTool
 		/// </summary>
 		public static string GetCdnManifestPath(string uploadPath)
 		{
+			return GetCdnBasePath(uploadPath) + "/manifest.json";
+		}
+
+		/// <summary>
+		/// Creates the CDN-relative directory corresponding to an S3 upload prefix. Per-library builds publish
+		/// each library's manifest at &lt;base&gt;/&lt;library&gt;/manifest.json beneath it.
+		/// </summary>
+		public static string GetCdnBasePath(string uploadPath)
+		{
 			if (!AsdBuildInfo.IsCanonicalKey(uploadPath))
 			{
-				throw new AutomationException("Cannot create a CDN manifest path from unsafe ASD upload path '{0}'.", uploadPath ?? "");
+				throw new AutomationException("Cannot create a CDN path from unsafe ASD upload path '{0}'.", uploadPath ?? "");
 			}
 
-			string manifestPath = uploadPath.Replace("+", "%2B") + "/manifest.json";
-			if (!AsdBuildInfo.IsCanonicalCdnPath(manifestPath))
+			string basePath = uploadPath.Replace("+", "%2B");
+			if (!AsdBuildInfo.IsCanonicalCdnPath(basePath))
 			{
-				throw new AutomationException("Generated ASD manifest path is not canonical: '{0}'.", manifestPath);
+				throw new AutomationException("Generated ASD CDN path is not canonical: '{0}'.", basePath);
 			}
-			return manifestPath;
+			return basePath;
+		}
+
+		/// <summary>
+		/// Writes ASD.ini, which tells the client where to download PSDBs from: PSDBManifestPath for a single
+		/// manifest, or PSDBBasePath (the directory holding one folder per library) for per-library builds.
+		/// </summary>
+		/// <param name="projectFile">Project whose ASD.ini is written.</param>
+		/// <param name="buildInfo">Publication identity holding the upload path.</param>
+		/// <param name="distributionPointsUrl">HTTPS endpoint returning the ordered CDN roots.</param>
+		/// <param name="perLibrary">Write PSDBBasePath instead of PSDBManifestPath.</param>
+		public static async Task<FileReference> WriteClientConfigAsync(FileReference projectFile, AsdBuildInfo buildInfo, string distributionPointsUrl, bool perLibrary)
+		{
+			// Without an endpoint the runtime cannot find a CDN, so a published path alone ships a build without PSDBs.
+			if (!IsValidDistributionPointsUrl(distributionPointsUrl))
+			{
+				throw new AutomationException("ASD.ini requires an https distribution points URL, got '{0}'.", distributionPointsUrl ?? "");
+			}
+
+			FileReference iniFile = GetIniFile(projectFile);
+			DirectoryReference.CreateDirectory(iniFile.Directory);
+
+			// The paths are relative to every CDN root; the runtime resolves the roots from the endpoint.
+			string pathLine = perLibrary
+				? "PSDBBasePath=\"" + GetCdnBasePath(buildInfo.UploadPath) + "\"\n"
+				: "PSDBManifestPath=\"" + GetCdnManifestPath(buildInfo.UploadPath) + "\"\n";
+			string iniText = "[ASD]\n" + pathLine + "DistributionPointsUrl=\"" + distributionPointsUrl + "\"\n";
+			await FileReference.WriteAllTextAsync(iniFile, iniText);
+			return iniFile;
+		}
+
+		/// <summary>
+		/// Removes ASD.ini on builds that do not publish, so a reused workspace cannot ship a previous build's path.
+		/// </summary>
+		public static void DeleteClientConfig(FileReference projectFile)
+		{
+			FileReference iniFile = GetIniFile(projectFile);
+			if (FileReference.Exists(iniFile))
+			{
+				FileReference.Delete(iniFile);
+			}
 		}
 
 		/// <summary>
@@ -462,30 +504,28 @@ namespace AutomationTool
 		}
 
 		/// <summary>
-		/// Generates the SODB from cooked shader bytecode, and writes the ini and build info files the
-		/// runtime and the upload step need.
+		/// Generates the SODB from cooked shader bytecode and writes the build info file the upload step needs.
 		/// </summary>
 		/// <param name="projectFile">Project the SODB is generated for.</param>
 		/// <param name="cookPlatform">Cook platform whose cooked output feeds the SODB.</param>
 		/// <param name="exeFilename">Exe filename string baked into the SODB.</param>
 		/// <param name="buildInfo">Publication identity generated once and retained with the SODB.</param>
-		/// <param name="writeClientConfig">Write the manifest path from buildInfo into ASD.ini for builds that publish.
-		/// Otherwise remove any existing ASD.ini so a reused workspace cannot ship a previous build's path.</param>
-		/// <param name="distributionPointsUrl">HTTPS endpoint returning the ordered CDN roots, written into ASD.ini.
-		/// Required when writeClientConfig is true.</param>
 		/// <param name="shaderCodeDirOverride">Cooked shader bytecode directory, when not the conventional one.</param>
 		/// <param name="outputDirOverride">SODB output directory, when not the conventional one.</param>
 		/// <param name="projectStore">Explicit selected Zen cook marker, mutually exclusive with shaderCodeDirOverride.</param>
+		/// <param name="libraryAssignmentFile">Shader library assignment written by the pak (IoStore staging). When set,
+		/// writes one SODB per shader library plus Shared instead of a single SODB.</param>
+		/// <param name="allPartial">Also write partial programs (-AllPartial).</param>
 		public static async Task<AsdGenerateSodbResult> GenerateSodbAsync(
 			FileReference projectFile,
 			string cookPlatform,
 			string exeFilename,
 			AsdBuildInfo buildInfo,
-			bool writeClientConfig,
-			string distributionPointsUrl = null,
 			DirectoryReference shaderCodeDirOverride = null,
 			DirectoryReference outputDirOverride = null,
-			FileReference projectStore = null)
+			FileReference projectStore = null,
+			FileReference libraryAssignmentFile = null,
+			bool allPartial = false)
 		{
 			if (projectFile == null)
 			{
@@ -495,13 +535,6 @@ namespace AutomationTool
 			{
 				throw new AutomationException("GenerateSodbAsync requires a cook platform.");
 			}
-			string manifestPath = writeClientConfig ? GetCdnManifestPath(buildInfo.UploadPath) : null;
-			// Without an endpoint the runtime cannot find a CDN, so a published path alone ships a build without PSDBs.
-			if (!string.IsNullOrEmpty(manifestPath) && !IsValidDistributionPointsUrl(distributionPointsUrl))
-			{
-				throw new AutomationException("GenerateSodbAsync requires an https distribution points URL with a manifest path, got '{0}'.", distributionPointsUrl ?? "");
-			}
-
 			AsdGenerateSodbResult result = new AsdGenerateSodbResult();
 
 			DirectoryReference outputDir = outputDirOverride ?? GetSodbDir(projectFile);
@@ -522,6 +555,14 @@ namespace AutomationTool
 				"-Clean",
 				"-NoCompress",
 			};
+			if (libraryAssignmentFile != null)
+			{
+				args.Add($"-LibraryAssignment=\"{libraryAssignmentFile}\"");
+			}
+			if (allPartial)
+			{
+				args.Add("-AllPartial");
+			}
 
 			if (projectStore != null)
 			{
@@ -543,25 +584,11 @@ namespace AutomationTool
 			}
 
 			// Fail here rather than letting an empty tag flow downstream: setupcompilejobs would
-			// otherwise fail on the compile agent, pointing at the wrong node.
-			if (result.OutputFiles.Count == 0)
+			// otherwise fail on the compile agent, pointing at the wrong node. Only SODBs count: -Clean
+			// leaves other files (such as an old ASDBuild.json) in place.
+			if (!result.OutputFiles.Any(file => file.HasExtension(".sodb")))
 			{
-				throw new AutomationException("generatesodb produced no files in {0}.", outputDir.FullName);
-			}
-
-			FileReference iniFile = GetIniFile(projectFile);
-			if (!string.IsNullOrEmpty(manifestPath))
-			{
-				result.IniFile = iniFile;
-				DirectoryReference.CreateDirectory(result.IniFile.Directory);
-
-				// The manifest path is relative to every CDN root; the runtime resolves the roots from the endpoint.
-				string iniText = "[ASD]\nPSDBManifestPath=\"" + manifestPath + "\"\nDistributionPointsUrl=\"" + distributionPointsUrl + "\"\n";
-				await FileReference.WriteAllTextAsync(result.IniFile, iniText);
-			}
-			else if (FileReference.Exists(iniFile))
-			{
-				FileReference.Delete(iniFile);
+				throw new AutomationException("generatesodb produced no SODB in {0}.", outputDir.FullName);
 			}
 
 			FileReference buildInfoFile = AsdBuildInfo.GetFile(outputDir);
@@ -588,6 +615,8 @@ namespace AutomationTool
 		/// <param name="existingManifest">Baseline used by setup to select groups and write the publication plan.</param>
 		/// <param name="ddcFetchOnly">Fetch cached PSOs from DDC but never put compiled ones.</param>
 		/// <param name="psdbDelivery">PSDB payload delivery (File or BPT), or null to use the baseline manifest's delivery, else File.</param>
+		/// <param name="perLibrary">Compile one PSDB per SODB (library) with its own manifest under &lt;output&gt;/&lt;library&gt;/.
+		/// Baselines are not supported yet, so existingManifest must be null.</param>
 		public static DirectoryReference CompilePsdbs(
 			FileReference projectFile,
 			string cookPlatform,
@@ -601,7 +630,8 @@ namespace AutomationTool
 			FileReference projectProfileFile = null,
 			FileReference existingManifest = null,
 			bool ddcFetchOnly = false,
-			string psdbDelivery = null)
+			string psdbDelivery = null,
+			bool perLibrary = false)
 		{
 			if (projectFile == null)
 			{
@@ -610,6 +640,10 @@ namespace AutomationTool
 			if (string.IsNullOrEmpty(cookPlatform))
 			{
 				throw new AutomationException("CompilePsdbs requires a cook platform.");
+			}
+			if (perLibrary && existingManifest != null)
+			{
+				throw new AutomationException("CompilePsdbs does not support baselines for per-library compiles yet.");
 			}
 
 			// Resolve the profile first so a bad name or file fails before ASDTool runs.
@@ -640,6 +674,10 @@ namespace AutomationTool
 			{
 				setupArgs.Add($"-PSDBDelivery={psdbDelivery}");
 			}
+			if (perLibrary)
+			{
+				setupArgs.Add("-PerLibrary");
+			}
 
 			RunAsdTool(setupArgs);
 
@@ -647,12 +685,21 @@ namespace AutomationTool
 			{
 				"compilepsdbs",
 				$"-JobListFile=\"{jobListFile}\"",
-				$"-ManifestPath=\"{manifestFile}\"",
 				$"-SourceBuild={buildVersion}",
 				"-UBA",
 				"-DDCCache",
 				"-ExclusiveRemoteShaderCompiling",
 			};
+			if (perLibrary)
+			{
+				// Each library publishes <output>/<library>/manifest.json.
+				compileArgs.Add($"-OutputDir=\"{outputDir}\"");
+				compileArgs.Add("-PerLibrary");
+			}
+			else
+			{
+				compileArgs.Add($"-ManifestPath=\"{manifestFile}\"");
+			}
 
 			if (ddcFetchOnly)
 			{
@@ -684,6 +731,8 @@ namespace AutomationTool
 		/// <param name="credentialsProfile">AWS credentials profile.</param>
 		/// <param name="inputDirOverride">PSDB input directory, when not the conventional one.</param>
 		/// <param name="existingManifest">Exact baseline used by setup; upload applies the publication plan against it.</param>
+		/// <param name="perLibrary">Upload the &lt;input&gt;/&lt;library&gt;/ folder of every library in the job list to
+		/// &lt;uploadPath&gt;/&lt;library&gt;. Baselines are not supported yet, so existingManifest must be null.</param>
 		public static void UploadPsdbs(
 			FileReference projectFile,
 			string bucket,
@@ -692,7 +741,8 @@ namespace AutomationTool
 			string credentialsFile,
 			string credentialsProfile,
 			DirectoryReference inputDirOverride = null,
-			FileReference existingManifest = null)
+			FileReference existingManifest = null,
+			bool perLibrary = false)
 		{
 			if (projectFile == null)
 			{
@@ -708,6 +758,51 @@ namespace AutomationTool
 			}
 
 			DirectoryReference inputDir = inputDirOverride ?? GetPsdbDir(projectFile);
+			if (perLibrary)
+			{
+				if (existingManifest != null)
+				{
+					throw new AutomationException("UploadPsdbs does not support baselines for per-library uploads yet.");
+				}
+
+				foreach (string library in ReadJobListLibraries(FileReference.Combine(inputDir, "compile_jobs.json")))
+				{
+					string libraryUploadPath = uploadPath + "/" + library;
+					if (!AsdBuildInfo.IsCanonicalKey(libraryUploadPath))
+					{
+						throw new AutomationException("UploadPsdbs: library '{0}' is not a safe upload path segment.", library);
+					}
+					UploadPsdbFolder(DirectoryReference.Combine(inputDir, library), bucket, libraryUploadPath, region, credentialsFile, credentialsProfile, null);
+				}
+				return;
+			}
+
+			UploadPsdbFolder(inputDir, bucket, uploadPath, region, credentialsFile, credentialsProfile, existingManifest);
+		}
+
+		/// <summary>
+		/// Reads the libraries setupcompilejobs -PerLibrary planned, each with a folder beside the job list.
+		/// </summary>
+		static List<string> ReadJobListLibraries(FileReference jobListFile)
+		{
+			if (!FileReference.Exists(jobListFile))
+			{
+				throw new AutomationException("UploadPsdbs: missing compile job list {0}.", jobListFile.FullName);
+			}
+			using JsonDocument document = JsonDocument.Parse(FileReference.ReadAllText(jobListFile));
+			if (!document.RootElement.TryGetProperty("Libraries", out JsonElement libraries) || libraries.ValueKind != JsonValueKind.Array || libraries.GetArrayLength() == 0)
+			{
+				throw new AutomationException("UploadPsdbs: {0} names no libraries; run the compile with perLibrary.", jobListFile.FullName);
+			}
+			return libraries.EnumerateArray().Select(library => library.GetString()).ToList();
+		}
+
+		/// <summary>
+		/// Runs uploadpsdbs for one folder holding a publish plan and its PSDBs.
+		/// </summary>
+		static void UploadPsdbFolder(DirectoryReference inputDir, string bucket, string uploadPath, string region,
+			string credentialsFile, string credentialsProfile, FileReference existingManifest)
+		{
 			FileReference publishPlanFile = FileReference.Combine(inputDir, "publish_plan.json");
 
 			List<string> args = new List<string>

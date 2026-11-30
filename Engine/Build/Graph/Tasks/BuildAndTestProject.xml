@@ -919,14 +919,14 @@
 					
 					<!-- Generate once in a separate node so SODB, packaging and publication retries reuse the same path. -->
 					<Node Name="$(PlatformAsdBuildInfoNodeName)" Requires="$(PlatformToolsNodeName)" Produces="#$(PlatformAsdBuildInfoNodeName) Files">
-						<GenerateAsdBuildInfo ArtifactId="$(ProjectName)" BuildVersion="$(BuildVersion)" UploadRoot="asd/$(ProjectName)" OutputFile="$(AsdBuildInfoFile)" Tag="#$(PlatformAsdBuildInfoNodeName) Files"/>
+						<GenerateAsdBuildInfo ArtifactId="$(ProjectName)" BuildVersion="$(BuildVersion)" UploadRoot="asd/$(ProjectName)" OutputFile="$(AsdBuildInfoFile)" Project="$(TargetProject)" DistributionPointsUrl="$(AsdDistributionPointsUrl)" WriteClientConfig="$(PublishAsdPsdbs)" Tag="#$(PlatformAsdBuildInfoNodeName) Files"/>
 					</Node>
 
 					<!-- Generate the ASD SODB from cooked shader bytecode; SkipCook requires existing cooked shader source.
 					     The tag is node-scoped because this node is defined once per platform and variation, and a
 					     shared literal tag would give the graph several producers of the same tag. -->
 					<Node Name="$(PlatformGenerateSodbNodeName)" Requires="$(PlatformToolsNodeName);#$(PlatformCookNodeName);#$(PlatformAsdBuildInfoNodeName) Files" Produces="#$(PlatformGenerateSodbNodeName) Files">
-						<GenerateAsdSodb Project="$(TargetProject)" CookPlatform="$(CookPlatform)" ExeFilename="$(AsdExeFilename)" BuildInfoFile="$(AsdBuildInfoFile)" DistributionPointsUrl="$(AsdDistributionPointsUrl)" RequireManifestPath="$(PublishAsdPsdbs)" Tag="#$(PlatformGenerateSodbNodeName) Files"/>
+						<GenerateAsdSodb Project="$(TargetProject)" CookPlatform="$(CookPlatform)" ExeFilename="$(AsdExeFilename)" BuildInfoFile="$(AsdBuildInfoFile)" Tag="#$(PlatformGenerateSodbNodeName) Files"/>
 					</Node>
 
 					<!-- Publish SODB as its own cloud artifact, not as part of the staged build. -->
@@ -951,7 +951,7 @@
 					<!-- Stage after SODB generation because staging rebuilds the target directory. -->
 					<Property Name="PlatformStageRequires" Value="$(PlatformStageRequires);$(PlatformGenerateSodbNodeName)" If="$(WithPlatformAsd)"/>
 					<Node Name="$(PlatformStageNodeName)" Requires="$(PlatformStageRequires)">
-						<!-- ASD.ini is written by GenerateAsdSodb before staging registers it as Config/ASD.ini. -->
+						<!-- ASD.ini is written by GenerateAsdBuildInfo before staging registers it as Config/ASD.ini. -->
 
 						<Switch>
 							<Case If="$(IsMobilePlatform)">

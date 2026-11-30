@@ -30,12 +30,34 @@ namespace AutomationTool.Tasks
 		public string OutputFile { get; set; }
 
 		/// <summary>
-		/// Optional build info metadata file: a JSON object holding ASD.ManifestPath, the CDN-relative manifest path
-		/// also written to ASD.ini. PostBuild's MetadataJsonFilename attaches it to the posted build so the store can
-		/// find the PSDBs, since the random upload path cannot be derived from the build.
+		/// Optional build info metadata file: a JSON object holding ASD.ManifestPath or ASD.BasePath, the CDN-relative
+		/// path also written to ASD.ini. PostBuild's MetadataJsonFilename attaches it to the posted build so the store
+		/// can find the PSDBs, since the random upload path cannot be derived from the build.
 		/// </summary>
 		[TaskParameter(Optional = true)]
 		public string BuildMetadataFile { get; set; }
+
+		/// <summary>
+		/// Optional .uproject. When set, this task owns the project's ASD.ini: it writes it when WriteClientConfig is set
+		/// and deletes it otherwise. Lets packaging stage the config before SODB generation.
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public string Project { get; set; }
+
+		/// <summary>HTTPS endpoint returning the ordered CDN roots, written into ASD.ini. Required with WriteClientConfig.</summary>
+		[TaskParameter(Optional = true)]
+		public string DistributionPointsUrl { get; set; }
+
+		/// <summary>Write ASD.ini (needs Project). Set this on builds that publish PSDBs.</summary>
+		[TaskParameter(Optional = true)]
+		public bool WriteClientConfig { get; set; } = false;
+
+		/// <summary>
+		/// PSDBs are published per shader library: ASD.ini and the build metadata carry the base path holding one
+		/// folder per library (PSDBBasePath, ASD.BasePath) instead of a manifest path.
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public bool PerLibrary { get; set; } = false;
 
 		/// <summary>Tag carrying the identity to downstream nodes.</summary>
 		[TaskParameter(Optional = true, ValidationType = TaskParameterValidationType.TagList)]
@@ -60,6 +82,11 @@ namespace AutomationTool.Tasks
 		/// <inheritdoc/>
 		public override async Task ExecuteAsync(JobContext job, HashSet<FileReference> buildProducts, Dictionary<string, HashSet<FileReference>> tagNameToFileSet)
 		{
+			if (_parameters.WriteClientConfig && string.IsNullOrEmpty(_parameters.Project))
+			{
+				throw new AutomationException("GenerateAsdBuildInfo WriteClientConfig needs Project.");
+			}
+
 			AsdBuildInfo buildInfo = AsdBuildInfo.CreateWithRandomUploadPath(_parameters.ArtifactId, _parameters.BuildVersion, _parameters.UploadRoot);
 			FileReference outputFile = ResolveFile(_parameters.OutputFile);
 			DirectoryReference.CreateDirectory(outputFile.Directory);
@@ -70,12 +97,31 @@ namespace AutomationTool.Tasks
 			{
 				FileReference metadataFile = ResolveFile(_parameters.BuildMetadataFile);
 				DirectoryReference.CreateDirectory(metadataFile.Directory);
-				Dictionary<string, string> metadata = new Dictionary<string, string>
+				Dictionary<string, string> metadata = new Dictionary<string, string>();
+				if (_parameters.PerLibrary)
 				{
-					["ASD.ManifestPath"] = AsdToolUtils.GetCdnManifestPath(buildInfo.UploadPath),
-				};
+					metadata["ASD.BasePath"] = AsdToolUtils.GetCdnBasePath(buildInfo.UploadPath);
+				}
+				else
+				{
+					metadata["ASD.ManifestPath"] = AsdToolUtils.GetCdnManifestPath(buildInfo.UploadPath);
+				}
 				await FileReference.WriteAllTextAsync(metadataFile, JsonSerializer.Serialize(metadata));
 				outputFiles.Add(metadataFile);
+			}
+
+			// ASD.ini is a build product only: it lives outside the SODB directory and must not enter the tag.
+			if (!string.IsNullOrEmpty(_parameters.Project))
+			{
+				FileReference projectFile = ResolveFile(_parameters.Project);
+				if (_parameters.WriteClientConfig)
+				{
+					buildProducts.Add(await AsdToolUtils.WriteClientConfigAsync(projectFile, buildInfo, _parameters.DistributionPointsUrl, _parameters.PerLibrary));
+				}
+				else
+				{
+					AsdToolUtils.DeleteClientConfig(projectFile);
+				}
 			}
 
 			buildProducts.UnionWith(outputFiles);
