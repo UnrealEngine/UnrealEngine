@@ -3,7 +3,9 @@
 #include "EngineTestMetaSoundBuilder.h"
 
 #include "MetasoundAudioBuffer.h"
+#include "MetasoundPrimitives.h"
 #include "MetasoundSettings.h"
+#include "MetasoundVariable.h"
 #include "Misc/ScopeExit.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -359,6 +361,82 @@ bool FAudioMetaSoundBuilderConstructorOutputTypeValidation::RunTest(const FStrin
 	AddErrorIfFalse(Result == EMetaSoundBuilderResult::Succeeded, TEXT("Setting Float output to reference should succeed"));
 	Builder.SetGraphOutputAccessType("FloatCtorOutput", EMetasoundFrontendVertexAccessType::Value, Result);
 	AddErrorIfFalse(Result == EMetaSoundBuilderResult::Succeeded, TEXT("Setting Float output back to constructor should succeed"));
+
+	return true;
+}
+
+// Variable data types have no graph input or output form. Each call must fail cleanly rather than add a pinless node.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudioMetaSoundBuilderVariableTypeValidation, "Audio.Metasound.Builder.VariableTypeValidation", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(FAudioMetaSoundBuilderVariableTypeValidation, "Audio.Metasound.Builder.VariableTypeValidation", "[MustPass]")
+bool FAudioMetaSoundBuilderVariableTypeValidation::RunTest(const FString& Parameters)
+{
+	using namespace EngineTestMetaSoundPatchBuilderPrivate;
+	using namespace Metasound;
+
+	UMetaSoundPatchBuilder& Builder = CreatePatchBuilderChecked(*this, "VariableTypeValidation_Test", { });
+	const FName FloatType = GetMetasoundDataTypeName<float>();
+	const FName FloatVariableType = GetMetasoundDataTypeName<TVariable<float>>();
+
+	AddExpectedErrorPlain(TEXT("is a variable type"), EAutomationExpectedErrorFlags::Contains, 4);
+
+	EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Succeeded;
+	const FMetaSoundBuilderNodeOutputHandle VariableInput = Builder.AddGraphInputNode("VariableInput", FloatVariableType, FMetasoundFrontendLiteral(), Result);
+	AddErrorIfFalse(Result == EMetaSoundBuilderResult::Failed && !VariableInput.IsSet(), TEXT("Variable input should fail"));
+	Builder.FindGraphInputNode("VariableInput", Result);
+	AddErrorIfFalse(Result == EMetaSoundBuilderResult::Failed, TEXT("Failed variable input should not be added to the graph"));
+
+	Result = EMetaSoundBuilderResult::Succeeded;
+	const FMetaSoundBuilderNodeInputHandle VariableOutput = Builder.AddGraphOutputNode("VariableOutput", FloatVariableType, FMetasoundFrontendLiteral(), Result);
+	AddErrorIfFalse(Result == EMetaSoundBuilderResult::Failed && !VariableOutput.IsSet(), TEXT("Variable output should fail"));
+	Builder.FindGraphOutputNode("VariableOutput", Result);
+	AddErrorIfFalse(Result == EMetaSoundBuilderResult::Failed, TEXT("Failed variable output should not be added to the graph"));
+
+	Builder.AddGraphInputNode("FloatInput", FloatType, FMetasoundFrontendLiteral(), Result);
+	AddErrorIfFalse(Result == EMetaSoundBuilderResult::Succeeded, TEXT("Float input should succeed"));
+	Builder.SetGraphInputDataType("FloatInput", FloatVariableType, Result);
+	AddErrorIfFalse(Result == EMetaSoundBuilderResult::Failed, TEXT("Retyping input to a variable type should fail"));
+	FName DataType;
+	FMetaSoundBuilderNodeOutputHandle InputHandle;
+	Builder.FindGraphInputNode("FloatInput", DataType, InputHandle, Result);
+	AddErrorIfFalse(Result == EMetaSoundBuilderResult::Succeeded, TEXT("Input should survive a rejected variable retype"));
+	TestEqual(TEXT("Input data type after variable retype"), DataType, FloatType);
+
+	Builder.AddGraphOutputNode("FloatOutput", FloatType, FMetasoundFrontendLiteral(), Result);
+	AddErrorIfFalse(Result == EMetaSoundBuilderResult::Succeeded, TEXT("Float output should succeed"));
+	Builder.SetGraphOutputDataType("FloatOutput", FloatVariableType, Result);
+	AddErrorIfFalse(Result == EMetaSoundBuilderResult::Failed, TEXT("Retyping output to a variable type should fail"));
+	FMetaSoundBuilderNodeInputHandle OutputHandle;
+	DataType = NAME_None;
+	Builder.FindGraphOutputNode("FloatOutput", DataType, OutputHandle, Result);
+	AddErrorIfFalse(Result == EMetaSoundBuilderResult::Succeeded, TEXT("Output should survive a rejected variable retype"));
+	TestEqual(TEXT("Output data type after variable retype"), DataType, FloatType);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudioMetaSoundBuilderUnregisteredTypeRetype, "Audio.Metasound.Builder.UnregisteredTypeRetype", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(FAudioMetaSoundBuilderUnregisteredTypeRetype, "Audio.Metasound.Builder.UnregisteredTypeRetype", "[MustPass]")
+bool FAudioMetaSoundBuilderUnregisteredTypeRetype::RunTest(const FString& Parameters)
+{
+	using namespace EngineTestMetaSoundPatchBuilderPrivate;
+	using namespace Metasound;
+
+	UMetaSoundPatchBuilder& Builder = CreatePatchBuilderChecked(*this, "UnregisteredTypeRetype_Test", { });
+	const FName FloatType = GetMetasoundDataTypeName<float>();
+	const FName UnregisteredType = "UnregisteredTypeRetype_NoSuchDataType";
+
+	AddExpectedErrorPlain(TEXT("Data type is not registered"), EAutomationExpectedErrorFlags::Contains, 2);
+
+	EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
+	Builder.AddGraphInputNode("FloatInput", FloatType, FMetasoundFrontendLiteral(), Result);
+	AddErrorIfFalse(Result == EMetaSoundBuilderResult::Succeeded, TEXT("Float input should succeed"));
+	Builder.SetGraphInputDataType("FloatInput", UnregisteredType, Result);
+	AddErrorIfFalse(Result == EMetaSoundBuilderResult::Failed, TEXT("Retyping input to an unregistered type should fail"));
+
+	Builder.AddGraphOutputNode("FloatOutput", FloatType, FMetasoundFrontendLiteral(), Result);
+	AddErrorIfFalse(Result == EMetaSoundBuilderResult::Succeeded, TEXT("Float output should succeed"));
+	Builder.SetGraphOutputDataType("FloatOutput", UnregisteredType, Result);
+	AddErrorIfFalse(Result == EMetaSoundBuilderResult::Failed, TEXT("Retyping output to an unregistered type should fail"));
 
 	return true;
 }

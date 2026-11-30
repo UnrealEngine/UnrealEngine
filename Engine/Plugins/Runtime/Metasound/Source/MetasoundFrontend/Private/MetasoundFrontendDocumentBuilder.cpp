@@ -6538,97 +6538,99 @@ bool FMetaSoundFrontendDocumentBuilder::SetGraphInputDataType(FName InputName, F
 	using namespace Metasound;
 	using namespace Metasound::Frontend;
 
-	if (IDataTypeRegistry::Get().IsRegistered(DataType))
+	if (!IDataTypeRegistry::Get().IsRegistered(DataType))
 	{
-		const int32* Index = DocumentCache->GetInterfaceCache().FindInputIndex(InputName);
-		if (!Index)
+		return false;
+	}
+
+	const int32* Index = DocumentCache->GetInterfaceCache().FindInputIndex(InputName);
+	if (!Index)
+	{
+		return false;
+	}
+
+	FMetasoundFrontendDocument& Document = GetDocumentChecked();
+	FMetasoundFrontendGraphClass& RootGraph = Document.RootGraph;
+	FMetasoundFrontendClassInput& GraphInput = RootGraph.GetDefaultInterface().Inputs[*Index];
+	if (GraphInput.TypeName != DataType)
+	{
+		// If input is currently a constructor (value) type, but is being set to a data type 
+		// that does not support constructor types, set it back to reference
+		if (GraphInput.AccessType == EMetasoundFrontendVertexAccessType::Value)
+		{
+			FDataTypeRegistryInfo Info;
+			if (IDataTypeRegistry::Get().GetDataTypeInfo(DataType, Info))
+			{
+				if (!Info.bIsConstructorType)
+				{
+					GraphInput.AccessType = EMetasoundFrontendVertexAccessType::Reference;
+				}
+			}
+		}
+		GraphInput.TypeName = DataType;
+		TArray<const FGuid> PageIDsModified;
+		GraphInput.IterateDefaults([&](const FGuid& PageID, FMetasoundFrontendLiteral&)
+		{
+			PageIDsModified.Add(PageID);
+		});
+		GraphInput.ResetDefaults();
+
+		RootGraph.IterateGraphPages([this, &DataType, &GraphInput](FMetasoundFrontendGraph& Graph)
+		{
+			const Frontend::IDocumentGraphNodeCache& NodeCache = DocumentCache->GetNodeCache(Graph.PageID);
+			if (const int32* NodeIndex = NodeCache.FindNodeIndex(GraphInput.NodeID))
+			{
+				FMetasoundFrontendNode& Node = Graph.Nodes[*NodeIndex];
+				FMetasoundFrontendVertex& NodeOutput = Node.Interface.Outputs.Last();
+				IterateNodesConnectedWithVertex({ GraphInput.NodeID, NodeOutput.VertexID }, [this, &Graph, &DataType](const FMetasoundFrontendEdge& Edge, FMetasoundFrontendNode& ConnectedNode)
+				{
+					const FMetasoundFrontendClass* ConnectedNodeClass = FindDependency(ConnectedNode.ClassID);
+					if (ensure(ConnectedNodeClass))
+					{
+						// If connected to an input template node, disconnect the template node from other nodes as the data type is
+						// about to be mismatched.  Otherwise, direct connection to other nodes (i.e. at runtime when template
+						// nodes aren't injected) forcefully remove to avoid data type mismatch.
+						if (ConnectedNodeClass->Metadata.GetClassName() == Frontend::FInputNodeTemplate::ClassName)
+						{
+							RemoveEdgesFromNodeOutput(Edge.ToNodeID, ConnectedNode.Interface.Outputs.Last().VertexID, &Graph.PageID);
+							ConnectedNode.Interface.Inputs.Last().TypeName = DataType;
+							ConnectedNode.Interface.Outputs.Last().TypeName = DataType;
+						}
+						else
+						{
+							RemoveEdgeToNodeInput(Edge.ToNodeID, Edge.ToVertexID, &Graph.PageID);
+						}
+					}
+				}, Graph.PageID);
+			}
+		});
+
+		const bool bNodeConformed = ConformGraphInputNodeToClass(GraphInput);
+		if (!bNodeConformed)
 		{
 			return false;
 		}
 
-		FMetasoundFrontendDocument& Document = GetDocumentChecked();
-		FMetasoundFrontendGraphClass& RootGraph = Document.RootGraph;
-		FMetasoundFrontendClassInput& GraphInput = RootGraph.GetDefaultInterface().Inputs[*Index];
-		if (GraphInput.TypeName != DataType)
+		for (const FGuid& PageID : PageIDsModified)
 		{
-			// If input is currently a constructor (value) type, but is being set to a data type 
-			// that does not support constructor types, set it back to reference
-			if (GraphInput.AccessType == EMetasoundFrontendVertexAccessType::Value)
+			DocumentDelegates->InterfaceDelegates.OnInputDefaultChanged.Broadcast(
+			FDocumentArrayPagedInputArgs
 			{
-				FDataTypeRegistryInfo Info;
-				if (IDataTypeRegistry::Get().GetDataTypeInfo(DataType, Info))
-				{
-					if (!Info.bIsConstructorType)
-					{
-						GraphInput.AccessType = EMetasoundFrontendVertexAccessType::Reference;
-					}
-				}
-			}
-			GraphInput.TypeName = DataType;
-			TArray<const FGuid> PageIDsModified;
-			GraphInput.IterateDefaults([&](const FGuid& PageID, FMetasoundFrontendLiteral&)
-			{
-				PageIDsModified.Add(PageID);
+				.Index = *Index,
+				.PageID = PageID,
+				.ChangeType = EMetaSoundLiteralChangeType::Reset
 			});
-			GraphInput.ResetDefaults();
+		}
+		DocumentDelegates->InterfaceDelegates.OnInputDataTypeChanged.Broadcast(*Index);
 
-			RootGraph.IterateGraphPages([this, &DataType, &GraphInput](FMetasoundFrontendGraph& Graph)
-			{
-				const Frontend::IDocumentGraphNodeCache& NodeCache = DocumentCache->GetNodeCache(Graph.PageID);
-				if (const int32* NodeIndex = NodeCache.FindNodeIndex(GraphInput.NodeID))
-				{
-					FMetasoundFrontendNode& Node = Graph.Nodes[*NodeIndex];
-					FMetasoundFrontendVertex& NodeOutput = Node.Interface.Outputs.Last();
-					IterateNodesConnectedWithVertex({ GraphInput.NodeID, NodeOutput.VertexID }, [this, &Graph, &DataType](const FMetasoundFrontendEdge& Edge, FMetasoundFrontendNode& ConnectedNode)
-					{
-						const FMetasoundFrontendClass* ConnectedNodeClass = FindDependency(ConnectedNode.ClassID);
-						if (ensure(ConnectedNodeClass))
-						{
-							// If connected to an input template node, disconnect the template node from other nodes as the data type is
-							// about to be mismatched.  Otherwise, direct connection to other nodes (i.e. at runtime when template
-							// nodes aren't injected) forcefully remove to avoid data type mismatch.
-							if (ConnectedNodeClass->Metadata.GetClassName() == Frontend::FInputNodeTemplate::ClassName)
-							{
-								RemoveEdgesFromNodeOutput(Edge.ToNodeID, ConnectedNode.Interface.Outputs.Last().VertexID, &Graph.PageID);
-								ConnectedNode.Interface.Inputs.Last().TypeName = DataType;
-								ConnectedNode.Interface.Outputs.Last().TypeName = DataType;
-							}
-							else
-							{
-								RemoveEdgeToNodeInput(Edge.ToNodeID, Edge.ToVertexID, &Graph.PageID);
-							}
-						}
-					}, Graph.PageID);
-				}
-			});
-
-			const bool bNodeConformed = ConformGraphInputNodeToClass(GraphInput);
-			if (!bNodeConformed)
-			{
-				return false;
-			}
-
-			for (const FGuid& PageID : PageIDsModified)
-			{
-				DocumentDelegates->InterfaceDelegates.OnInputDefaultChanged.Broadcast(
-				FDocumentArrayPagedInputArgs
-				{
-					.Index = *Index,
-					.PageID = PageID,
-					.ChangeType = EMetaSoundLiteralChangeType::Reset
-				});
-			}
-			DocumentDelegates->InterfaceDelegates.OnInputDataTypeChanged.Broadcast(*Index);
-
-			RemoveUnusedDependencies();
+		RemoveUnusedDependencies();
 
 #if WITH_EDITORONLY_DATA
-			ClearMemberMetadata(GraphInput.NodeID);
-			RootGraph.GetDefaultInterface().UpdateChangeID();
-			Document.Metadata.ModifyContext.AddMemberIDModified(GraphInput.NodeID);
-			Document.Metadata.ModifyContext.AddNodeIDModified(GraphInput.NodeID);
+		ClearMemberMetadata(GraphInput.NodeID);
+		RootGraph.GetDefaultInterface().UpdateChangeID();
+		Document.Metadata.ModifyContext.AddMemberIDModified(GraphInput.NodeID);
+		Document.Metadata.ModifyContext.AddNodeIDModified(GraphInput.NodeID);
 #endif // WITH_EDITORONLY_DATA
-		}
 	}
 
 	return true;

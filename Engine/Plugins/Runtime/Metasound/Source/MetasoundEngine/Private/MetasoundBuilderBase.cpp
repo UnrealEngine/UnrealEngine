@@ -100,6 +100,10 @@ FMetaSoundBuilderNodeOutputHandle UMetaSoundBuilderBase::AddGraphInputNode(FName
 	{
 		UE_LOGF(LogMetaSound, Error, "AddGraphInputNode Failed on builder '%ls' when attempting to add '%ls': '%ls' is not a registered DataType", *GetName(), *Name.ToString(), *DataType.ToString());
 	}
+	else if (DataTypeEntry->GetDataTypeInfo().bIsVariable)
+	{
+		UE_LOGF(LogMetaSound, Error, "AddGraphInputNode Failed on builder '%ls' when attempting to add '%ls': DataType '%ls' is a variable type", *GetName(), *Name.ToString(), *DataType.ToString());
+	}
 	else if (bIsConstructorInput && !DataTypeEntry->GetDataTypeInfo().bIsConstructorType)
 	{
 		UE_LOGF(LogMetaSound, Error, "AddGraphInputNode Failed on builder '%ls' when attempting to add '%ls': DataType '%ls' cannot be a constructor input", *GetName(), *Name.ToString(), *DataType.ToString());
@@ -153,6 +157,10 @@ FMetaSoundBuilderNodeInputHandle UMetaSoundBuilderBase::AddGraphOutputNode(FName
 	if (DataTypeEntry == nullptr)
 	{
 		UE_LOGF(LogMetaSound, Error, "AddGraphOutputNode Failed on builder '%ls' when attempting to add '%ls': '%ls' is not a registered DataType", *GetName(), *Name.ToString(), *DataType.ToString());
+	}
+	else if (DataTypeEntry->GetDataTypeInfo().bIsVariable)
+	{
+		UE_LOGF(LogMetaSound, Error, "AddGraphOutputNode Failed on builder '%ls' when attempting to add '%ls': DataType '%ls' is a variable type", *GetName(), *Name.ToString(), *DataType.ToString());
 	}
 	else if (bIsConstructorOutput && !DataTypeEntry->GetDataTypeInfo().bIsConstructorType)
 	{
@@ -1526,6 +1534,16 @@ void UMetaSoundBuilderBase::SetGraphInputAccessType(FName InputName, EMetasoundF
 
 void UMetaSoundBuilderBase::SetGraphInputDataType(FName InputName, FName DataType, EMetaSoundBuilderResult& OutResult)
 {
+	using namespace Metasound::Frontend;
+
+	const IDataTypeRegistryEntry* DataTypeEntry = IDataTypeRegistry::Get().FindDataTypeRegistryEntry(DataType);
+	if (DataTypeEntry && DataTypeEntry->GetDataTypeInfo().bIsVariable)
+	{
+		UE_LOGF(LogMetaSound, Error, "SetGraphInputDataType Failed on builder '%ls' for input '%ls': DataType '%ls' is a variable type", *GetName(), *InputName.ToString(), *DataType.ToString());
+		OutResult = EMetaSoundBuilderResult::Failed;
+		return;
+	}
+
 	ModifyDocumentAsset();
 
 	const bool bSet = Builder.SetGraphInputDataType(InputName, DataType);
@@ -1576,6 +1594,16 @@ void UMetaSoundBuilderBase::SetGraphOutputAccessType(FName OutputName, EMetasoun
 
 void UMetaSoundBuilderBase::SetGraphOutputDataType(FName OutputName, FName DataType, EMetaSoundBuilderResult& OutResult)
 {
+	using namespace Metasound::Frontend;
+
+	const IDataTypeRegistryEntry* DataTypeEntry = IDataTypeRegistry::Get().FindDataTypeRegistryEntry(DataType);
+	if (DataTypeEntry && DataTypeEntry->GetDataTypeInfo().bIsVariable)
+	{
+		UE_LOGF(LogMetaSound, Error, "SetGraphOutputDataType Failed on builder '%ls' for output '%ls': DataType '%ls' is a variable type", *GetName(), *OutputName.ToString(), *DataType.ToString());
+		OutResult = EMetaSoundBuilderResult::Failed;
+		return;
+	}
+
 	ModifyDocumentAsset();
 
 	const bool bSet = Builder.SetGraphOutputDataType(OutputName, DataType);
