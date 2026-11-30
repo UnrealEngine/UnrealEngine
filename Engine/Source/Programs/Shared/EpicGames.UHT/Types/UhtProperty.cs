@@ -2300,38 +2300,12 @@ namespace EpicGames.UHT.Types
 		#region Resolution support
 
 		/// <summary>
-		/// The member designator used to compute the offset of the property in its outer (STRUCT_OFFSET).  This is the
-		/// source name except for the elements of a Verse tuple.  The native type of a tuple is a TNativeTuple, which holds
-		/// the first element in First and nests the remaining elements in Rest, so element N is Rest.Rest...First.
+		/// The member designator used to compute the offset of the property in its outer (STRUCT_OFFSET), which is the source
+		/// name.  The elements of a Verse tuple (Elem0, Elem1, ...) are the data members of the flat mirror of its native type,
+		/// Verse::TNativeTuple, which has the same layout (see AppendMirrorsForNoExportStruct).
 		/// </summary>
 		[JsonIgnore]
-		public string OffsetMemberDesignator
-		{
-			get
-			{
-				// The struct padding dummy of the empty tuple is a member of a flat mirror (see AppendMirrorsForNoExportStruct)
-				if (Outer is UhtScriptStruct scriptStruct && scriptStruct.ScriptStructExportFlags.HasAnyFlags(UhtScriptStructExportFlags.VerseTuple) &&
-					!scriptStruct.IsEmptyVerseTuple)
-				{
-					using BorrowStringBuilder borrow = new(StringBuilderCache.Small);
-					StringBuilder builder = borrow.StringBuilder;
-					foreach(UhtProperty element in scriptStruct.Properties)
-					{
-						if (element == this)
-						{
-							builder.Append("First");
-							return builder.ToString();
-						}
-						builder.Append("Rest.");
-					}
-					throw new UhtIceException("Property in question not found within the script struct");
-				}
-				else
-				{
-					return SourceName;
-				}
-			}
-		}
+		public string OffsetMemberDesignator => SourceName;
 
 		/// <summary>
 		/// Handle having the owner's verse engine name changing.  

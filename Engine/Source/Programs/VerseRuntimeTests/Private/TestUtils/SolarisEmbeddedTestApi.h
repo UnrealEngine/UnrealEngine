@@ -35,6 +35,7 @@
 #include "VerseRuntimeTests.native_class_with_var_data.gen.h"
 #include "VerseRuntimeTests.native_derived_class_with_initialized_var_data.gen.h"
 #include "VerseRuntimeTests.native_dummy_class.gen.h"
+#include "VerseRuntimeTests.native_tuple_layout.gen.h"
 #include "VerseRuntimeTests.parametric_wrapper_struct_vni.gen.h"
 // TODO(SOL-9825): restore under VerseVM when fixed.
 #if WITH_VERSE_BPVM
@@ -871,6 +872,14 @@ class native_class_with_var_data : public UObject
 	NATIVE_CLASS_WITH_VAR_DATA_BODY()
 public:
 	TPtr<int64> Property;
+};
+
+// The native layout of the tuple (verse::tuple) differs from a flat layout of its elements (see NativeTupleLayout.native.verse)
+class native_tuple_layout : public UObject
+{
+	NATIVE_TUPLE_LAYOUT_BODY()
+public:
+	verse::TPtr<verse::tuple<bool, bool, int64>> Value;
 };
 
 class native_class_with_initialized_var_data : public UObject

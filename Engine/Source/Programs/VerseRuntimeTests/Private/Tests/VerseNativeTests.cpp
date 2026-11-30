@@ -3113,6 +3113,39 @@ void FExecutionResultTestFixture::Define()
 			});
 		});
 
+		Describe("A `native` tuple member whose native layout differs from a flat layout", [this] {
+			// (logic, logic, int) is verse::tuple<bool, bool, int64>.  TNativeTuple nests the elements after the first, so they
+			// are at the offsets 0, 8, and 16, while a flat structure has them at 0, 1, and 8.  The values are chosen so that
+			// reading an element at the wrong offset can't produce the expected value.
+			static constexpr int64 Third = 0x0102030405060708;
+
+			It("written by C++ is read by Verse", [this] {
+				verse::native_tuple_layout* Object = NewObject<verse::native_tuple_layout>(GetTransientPackage());
+				Object->Value.Set(verse::tuple<bool, bool, int64>{true, true, Third}, Object);
+
+				TIfNoRuntimeError<bool> First = Object->GetFirst(EXEC_CONTEXT);
+				TIfNoRuntimeError<bool> Second = Object->GetSecond(EXEC_CONTEXT);
+				TIfNoRuntimeError<int64> ThirdResult = Object->GetThird(EXEC_CONTEXT);
+				SOL_TEST_TRUE(First.IsSet() && *First);
+				SOL_TEST_TRUE(Second.IsSet() && *Second);
+				SOL_TEST_TRUE(ThirdResult.IsSet());
+				if (ThirdResult.IsSet())
+				{
+					SOL_TEST_EQUAL(*ThirdResult, Third);
+				}
+			});
+
+			It("written by Verse is read by C++", [this] {
+				verse::native_tuple_layout* Object = NewObject<verse::native_tuple_layout>(GetTransientPackage());
+				Object->SetValue(EXEC_CONTEXT, true, true, Third);
+
+				const verse::tuple<bool, bool, int64>& Value = Object->Value.Get();
+				SOL_TEST_TRUE(Value.Get<0>());
+				SOL_TEST_TRUE(Value.Get<1>());
+				SOL_TEST_EQUAL(Value.Get<2>(), Third);
+			});
+		});
+
 		Describe("A `native` function with a parameter named `T`", [this] {
 			It("can be invoked", [this] {
 				SOL_TEST_EQUAL(verse::NativeFunctionWithParamNamedT::Test(EXEC_CONTEXT, 19), 19);

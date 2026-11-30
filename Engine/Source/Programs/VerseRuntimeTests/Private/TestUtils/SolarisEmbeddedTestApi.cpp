@@ -49,6 +49,7 @@
 #include "VerseRuntimeTests.native_class_with_var_data.gen.ipp"
 #include "VerseRuntimeTests.native_derived_class_with_initialized_var_data.gen.ipp"
 #include "VerseRuntimeTests.native_dummy_class.gen.ipp"
+#include "VerseRuntimeTests.native_tuple_layout.gen.ipp"
 #include "VerseRuntimeTests.parametric_wrapper_struct_vni.gen.ipp"
 // TODO(SOL-9825): restore under VerseVM when fixed.
 #if WITH_VERSE_BPVM

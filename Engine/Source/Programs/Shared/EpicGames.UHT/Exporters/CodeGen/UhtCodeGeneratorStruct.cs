@@ -31,29 +31,6 @@ static class UhtCodeGeneratorStruct
 
 		private StringBuilder AppendMirrorsForNoExportStruct(UhtScriptStruct noExportStruct, int tabs)
 		{
-			// The native type of a Verse tuple is a TNativeTuple (verse::tuple), which nests the remaining elements in a
-			// Rest member.  A flat mirror wouldn't match its layout, so the native type is used instead.  The offsets of
-			// the elements use their paths in the nested tuple (see UhtProperty.OffsetMemberDesignator).
-			// The empty tuple (TNativeTuple<>) is an empty structure with a size of one.  Its only property is the struct
-			// padding dummy, so the flat mirror below has the same layout.
-			if (noExportStruct.ScriptStructExportFlags.HasAnyFlags(UhtScriptStructExportFlags.VerseTuple) && !noExportStruct.IsEmptyVerseTuple)
-			{
-				builder.Append($"{tabs.Tabs}using {noExportStruct.SourceName} = ::Verse::TNativeTuple<");
-				bool first = true;
-				foreach (UhtProperty property in noExportStruct.Properties)
-				{
-					if (!first)
-					{
-						builder.Append(", ");
-					}
-					first = false;
-					builder.AppendPropertyText(property, UhtPropertyTextType.ExportMember);
-				}
-				builder.Append(">;\r\n");
-				builder.Append("\r\n");
-				return builder;
-			}
-
 			builder.Append($"{tabs.Tabs}struct {noExportStruct.SourceName}");
 			if (noExportStruct.SuperScriptStruct != null)
 			{
@@ -66,6 +43,30 @@ static class UhtCodeGeneratorStruct
 			AppendExportProperties(builder, noExportStruct, tabs + 1);
 
 			builder.Append($"{tabs.Tabs}}};\r\n");
+
+			// The native type of a Verse tuple is a TNativeTuple (verse::tuple), which has the layout of a flat structure of its
+			// elements, so the elements (Elem0, Elem1, ...) of the flat mirror have the native offsets.  Since the elements of
+			// TNativeTuple aren't named data members, their offsets can't be checked, but its size and alignment are.  The empty
+			// tuple (TNativeTuple<>) is an empty structure with a size of one, like the mirror of its struct padding dummy.
+			if (noExportStruct.ScriptStructExportFlags.HasAnyFlags(UhtScriptStructExportFlags.VerseTuple) && !noExportStruct.IsEmptyVerseTuple)
+			{
+				using BorrowStringBuilder borrow = new(StringBuilderCache.Small);
+				StringBuilder nativeType = borrow.StringBuilder;
+				nativeType.Append("::Verse::TNativeTuple<");
+				bool first = true;
+				foreach (UhtProperty property in noExportStruct.Properties)
+				{
+					if (!first)
+					{
+						nativeType.Append(", ");
+					}
+					first = false;
+					nativeType.AppendPropertyText(property, UhtPropertyTextType.ExportMember);
+				}
+				nativeType.Append('>');
+				builder.Append($"{tabs.Tabs}static_assert(sizeof({noExportStruct.SourceName}) == sizeof({nativeType}), \"The layout of the tuple doesn't match Verse::TNativeTuple\");\r\n");
+				builder.Append($"{tabs.Tabs}static_assert(alignof({noExportStruct.SourceName}) == alignof({nativeType}), \"The layout of the tuple doesn't match Verse::TNativeTuple\");\r\n");
+			}
 			builder.Append("\r\n");
 			return builder;
 		}

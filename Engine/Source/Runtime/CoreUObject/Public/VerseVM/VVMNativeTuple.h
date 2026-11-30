@@ -2,8 +2,11 @@
 
 #pragma once
 
-#include "Templates/IsConstructible.h"
 #include "Templates/UnrealTemplate.h" // Forward
+
+#include <cstddef>
+#include <type_traits>
+#include <utility>
 
 namespace Verse
 {
@@ -23,98 +26,111 @@ Verse::TNativeTuple<int64, double> MultiResultVTuple()
 
 	return {42, 123.0};    // return using initializer list
 }
+
+Layout:
+
+The tuple has the layout of a flat structure of its elements, in order: each element is at the next offset aligned to the
+element's alignment.  This is the layout of the tuple structures the VerseVM and the BPVM create (VTupleType::CreateUStruct and
+FSolClassGenerator), the layout UHT generates for tuples (a flat mirror structure, checked against this type), and the layout
+VNI uses for tuples in BPVM coroutine frames.
+
+Like libc++'s std::tuple, each element is held by its own base class (a leaf), and the leaves are inherited in order, so they
+are laid out in declaration order at their natural alignment.  Each leaf holds its element as a data member rather than
+inheriting from it, so the size of a leaf's data is the size of the element and no other element can be placed in its tail
+padding.  Nesting the remaining elements in a member (or a base class), as std::tuple does in MSVC and libstdc++, doesn't give
+this layout since the nested tuple is aligned to the strictest alignment of its elements and padded to it.
 */
 
+namespace Private
+{
+	/** Tag selecting the element constructors of the native tuple leaves and storage */
+	enum class ENativeTupleConstruct { Elements };
+
+	/** Tag selecting the converting constructors of the native tuple storage */
+	enum class ENativeTupleConvert { Tuple };
+
+	/** Holds the element at Index of a native tuple */
+	template <size_t Index, typename Type>
+	struct TNativeTupleLeaf
+	{
+		Type Value;
+
+		TNativeTupleLeaf() = default;
+
+		template <typename ArgType>
+		TNativeTupleLeaf(ENativeTupleConstruct, ArgType&& Arg)
+			: Value(Forward<ArgType>(Arg))
+		{
+		}
+	};
+
+	/** Return the element held by a leaf, deducing the type of the element from the leaf the tuple inherits */
+	template <size_t Index, typename Type>
+	constexpr Type& GetLeafValue(TNativeTupleLeaf<Index, Type>& Leaf)
+	{
+		return Leaf.Value;
+	}
+
+	template <size_t Index, typename Type>
+	constexpr const Type& GetLeafValue(const TNativeTupleLeaf<Index, Type>& Leaf)
+	{
+		return Leaf.Value;
+	}
+
+	template <typename Indices, typename... Types>
+	struct TNativeTupleStorage;
+
+	/** Inherits the leaves of the elements in order */
+	template <size_t... Indices, typename... Types>
+	struct TNativeTupleStorage<std::index_sequence<Indices...>, Types...> : TNativeTupleLeaf<Indices, Types>...
+	{
+		TNativeTupleStorage() = default;
+
+		template <typename... ArgTypes>
+		TNativeTupleStorage(ENativeTupleConstruct, ArgTypes&&... Args)
+			: TNativeTupleLeaf<Indices, Types>(ENativeTupleConstruct::Elements, Forward<ArgTypes>(Args))...
+		{
+		}
+
+		template <typename OtherTupleType>
+		TNativeTupleStorage(ENativeTupleConvert, const OtherTupleType& Other)
+			: TNativeTupleLeaf<Indices, Types>(ENativeTupleConstruct::Elements, Other.template Get<Indices>())...
+		{
+		}
+
+		template <typename OtherStorageType>
+		bool AreElementsEqual(const OtherStorageType& Other) const
+		{
+			return ((GetLeafValue<Indices>(*this) == GetLeafValue<Indices>(Other)) && ...);
+		}
+	};
+} // namespace Private
+
 //-------------------------------------------------------------------------------------------------
-// Verse native tuple struct - unspecialized
+// Verse native tuple struct
 template <typename... Types>
-struct TNativeTuple;
-
-//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-// Helper for tuple element accessor
-template <size_t Idx, typename Type>
-struct TGetTupleElem;
-
-//-------------------------------------------------------------------------------------------------
-// Verse native tuple - empty specialization
-template <>
-struct TNativeTuple<>
+struct TNativeTuple : Private::TNativeTupleStorage<std::index_sequence_for<Types...>, Types...>
 {
-};
+private:
+	using StorageType = Private::TNativeTupleStorage<std::index_sequence_for<Types...>, Types...>;
 
-//-------------------------------------------------------------------------------------------------
-// Singly typed tuple - this is important to provide so that sizeof(TNativeTuple<float>) == sizeof(float),
-// otherwise if the below tuple definition is used, we get sizeof(TNativeTuple<float>) == sizeof(float) + sizeof(TNativeTuple<>)
-template <typename Type>
-struct TNativeTuple<Type>
-{
-	Type First;
-
+public:
 	TNativeTuple() = default;
 
-	TNativeTuple(const Type& Arg)
-		: First(Arg)
+	TNativeTuple(const Types&... Args)
+		: StorageType(Private::ENativeTupleConstruct::Elements, Args...)
 	{
 	}
 
-	template <typename TArg, typename = typename TEnableIf<TIsConstructible<Type, TArg&&>::Value>::Type>
-	TNativeTuple(TArg&& Arg)
-		: First(Forward<TArg>(Arg))
+	template <typename... ArgTypes, typename = std::enable_if_t<sizeof...(ArgTypes) == sizeof...(Types) && (std::is_constructible_v<Types, ArgTypes&&> && ...)>>
+	TNativeTuple(ArgTypes&&... Args)
+		: StorageType(Private::ENativeTupleConstruct::Elements, Forward<ArgTypes>(Args)...)
 	{
 	}
 
-	template <size_t Idx>
-	constexpr auto& Get()
-	{
-		return TGetTupleElem<Idx, TNativeTuple<Type>>::Get(*this);
-	}
-
-	template <size_t Idx>
-	constexpr const auto& Get() const
-	{
-		return TGetTupleElem<Idx, TNativeTuple<Type>>::Get(*this);
-	}
-
-	friend bool operator==(const TNativeTuple<Type>& Lhs, const TNativeTuple<Type>& Rhs)
-	{
-		return Lhs.First == Rhs.First;
-	}
-	friend bool operator!=(const TNativeTuple<Type>& Lhs, const TNativeTuple<Type>& Rhs)
-	{
-		return !(Lhs == Rhs);
-	}
-};
-
-//-------------------------------------------------------------------------------------------------
-// Recursively defined tuple
-template <typename Type, typename... RestTypes>
-struct TNativeTuple<Type, RestTypes...>
-{
-	// Use the Get<idx>() accessors rather than these data members directly - they may change
-	// Note that order is important to ensure Elem0, Elem1, ... ElemN
-	// It must match the structure layout expected by the BP VM
-	Type First;
-	TNativeTuple<RestTypes...> Rest;
-
-	TNativeTuple() = default;
-
-	TNativeTuple(const Type& Arg, const RestTypes&... Args)
-		: First(Arg)
-		, Rest(Args...)
-	{
-	}
-
-	template <typename TArg, typename... TArgs, typename = typename TEnableIf<sizeof...(RestTypes) == sizeof...(TArgs)>::Type>
-	TNativeTuple(TArg&& Arg, TArgs&&... Args)
-		: First(Forward<TArg>(Arg))
-		, Rest(Forward<TArgs>(Args)...)
-	{
-	}
-
-	template <typename OtherType, typename... OtherRestTypes, typename = typename TEnableIf<sizeof...(RestTypes) == sizeof...(OtherRestTypes)>::Type>
-	TNativeTuple(const TNativeTuple<OtherType, OtherRestTypes...>& Other)
-		: First(Other.First)
-		, Rest(Other.Rest)
+	template <typename... OtherTypes, typename = std::enable_if_t<sizeof...(OtherTypes) == sizeof...(Types)>>
+	TNativeTuple(const TNativeTuple<OtherTypes...>& Other)
+		: StorageType(Private::ENativeTupleConvert::Tuple, Other)
 	{
 	}
 
@@ -123,7 +139,8 @@ struct TNativeTuple<Type, RestTypes...>
 	template <size_t Idx>
 	constexpr auto& Get()
 	{
-		return TGetTupleElem<Idx, TNativeTuple<Type, RestTypes...>>::Get(*this);
+		static_assert(Idx < sizeof...(Types), "Verse::TNativeTuple element index is out of range");
+		return Private::GetLeafValue<Idx>(*this);
 	}
 
 	// Get const reference to element 0 .. N
@@ -131,48 +148,48 @@ struct TNativeTuple<Type, RestTypes...>
 	template <size_t Idx>
 	constexpr const auto& Get() const
 	{
-		return TGetTupleElem<Idx, TNativeTuple<Type, RestTypes...>>::Get(*this);
+		static_assert(Idx < sizeof...(Types), "Verse::TNativeTuple element index is out of range");
+		return Private::GetLeafValue<Idx>(*this);
 	}
 
-	friend bool operator==(const TNativeTuple<Type, RestTypes...>& Lhs, const TNativeTuple<Type, RestTypes...>& Rhs)
+	friend bool operator==(const TNativeTuple& Lhs, const TNativeTuple& Rhs)
 	{
-		return Lhs.First == Rhs.First && Lhs.Rest == Rhs.Rest;
+		return Lhs.AreElementsEqual(Rhs);
 	}
-	friend bool operator!=(const TNativeTuple<Type, RestTypes...>& Lhs, const TNativeTuple<Type, RestTypes...>& Rhs)
+	friend bool operator!=(const TNativeTuple& Lhs, const TNativeTuple& Rhs)
 	{
 		return !(Lhs == Rhs);
 	}
 };
 
-//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-// Helper for tuple element accessor - Zeroth specialization
-template <typename Type, typename... RestTypes>
-struct TGetTupleElem<0, TNativeTuple<Type, RestTypes...>>
+//-------------------------------------------------------------------------------------------------
+// Verse native tuple - empty specialization
+template <>
+struct TNativeTuple<>
 {
-	constexpr static Type& Get(TNativeTuple<Type, RestTypes...>& Data)
+	friend bool operator==(const TNativeTuple<>&, const TNativeTuple<>&)
 	{
-		return Data.First;
+		return true;
 	}
-
-	constexpr static const Type& Get(const TNativeTuple<Type, RestTypes...>& Data)
+	friend bool operator!=(const TNativeTuple<>&, const TNativeTuple<>&)
 	{
-		return Data.First;
+		return false;
 	}
 };
 
 //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-// Helper for tuple element accessor - recursive definition
-template <size_t Idx, typename Type, typename... RestTypes>
-struct TGetTupleElem<Idx, TNativeTuple<Type, RestTypes...>>
+// Helper for tuple element accessor
+template <size_t Idx, typename Type>
+struct TGetTupleElem
 {
-	constexpr static decltype(auto) Get(TNativeTuple<Type, RestTypes...>& Data)
+	constexpr static decltype(auto) Get(Type& Data)
 	{
-		return TGetTupleElem<Idx - 1, TNativeTuple<RestTypes...>>::Get(Data.Rest);
+		return Data.template Get<Idx>();
 	}
 
-	constexpr static decltype(auto) Get(const TNativeTuple<Type, RestTypes...>& Data)
+	constexpr static decltype(auto) Get(const Type& Data)
 	{
-		return TGetTupleElem<Idx - 1, TNativeTuple<RestTypes...>>::Get(Data.Rest);
+		return Data.template Get<Idx>();
 	}
 };
 
