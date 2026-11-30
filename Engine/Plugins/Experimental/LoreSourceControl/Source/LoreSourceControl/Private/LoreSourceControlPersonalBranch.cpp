@@ -929,6 +929,7 @@ bool Mirror(
 
 bool RevertAll(
 	const FString& InRepositoryRoot,
+	const TArray<FString>& InFiles,
 	TArray<FString>& OutMessages,
 	TArray<FString>& OutWarnings,
 	TArray<FString>& OutErrors,
@@ -939,22 +940,52 @@ bool RevertAll(
 	const FString BranchParentId = LoreSourceControlCached::GetBranchParentId(InRepositoryRoot, BranchId);
 
 	// Collect staged files to ensure their state is updated after the branch switch (eg: conflict files).
-	if (!LoreSourceControlAPI::RunRepositoryStatusStaged(InRepositoryRoot, OutMessages, OutWarnings, OutErrors, OutAffectedFiles))
+	TSet<FString> StagedFiles;
+	if (!LoreSourceControlAPI::RunRepositoryStatusStaged(InRepositoryRoot, OutMessages, OutWarnings, OutErrors, StagedFiles))
 	{
 		return false;
 	}
 
-	if (!LoreSourceControlAPI::RunBranchSwitchPreview(InRepositoryRoot, BranchParentId, BranchSyncPoint, TArray<FString>{ TEXT("--force"), TEXT("--reset") }, OutMessages, OutWarnings, OutErrors, OutAffectedFiles))
+	// Collect files affected by the branch switch.
+	TSet<FString> SwitchFiles;
+	if (!LoreSourceControlAPI::RunBranchSwitchPreview(InRepositoryRoot, BranchParentId, BranchSyncPoint, TArray<FString>{ TEXT("--force") }, OutMessages, OutWarnings, OutErrors, SwitchFiles))
 	{
 		return false;
 	}
+
+	OutAffectedFiles.Append(InFiles);
+	OutAffectedFiles.Append(StagedFiles);
+	OutAffectedFiles.Append(SwitchFiles);
 
 	if (OutAffectedFiles.Num() > 0)
 	{
 		LoreSourceControlUtils::UnlinkPackagesOnMainThread(OutAffectedFiles.Array());
 	}
 
-	if (!LoreSourceControlAPI::RunBranchSwitch(InRepositoryRoot, BranchParentId, BranchSyncPoint, TArray<FString>{ TEXT("--force"), TEXT("--reset") }, OutMessages, OutWarnings, OutErrors, OutAffectedFiles))
+	// A file reset refuses staged files, and a branch switch without '--reset' keeps them staged: unstage them, so they can be reset below.
+	if (StagedFiles.Num() > 0)
+	{
+		if (!LoreSourceControlAPI::RunFileUnstage(InRepositoryRoot, TArray<FString>(), TArray<FString>{ TEXT(".") }, OutMessages, OutWarnings, OutErrors, OutAffectedFiles))
+		{
+			return false;
+		}
+	}
+
+	TSet<FString> FilesToReset;
+	FilesToReset.Append(InFiles);
+	FilesToReset.Append(MoveTemp(StagedFiles));
+
+	// A branch switch with '--reset' would scan the entire working tree for local changes.
+	// Instead, reset only the known local changes to the personal branch head (purging untracked files), so the switch below applies cleanly.
+	if (FilesToReset.Num() > 0)
+	{
+		if (!LoreSourceControlAPI::RunFileReset(InRepositoryRoot, TArray<FString>(), FilesToReset.Array(), OutMessages, OutWarnings, OutErrors, OutAffectedFiles))
+		{
+			return false;
+		}
+	}
+
+	if (!LoreSourceControlAPI::RunBranchSwitch(InRepositoryRoot, BranchParentId, BranchSyncPoint, TArray<FString>{ TEXT("--force") }, OutMessages, OutWarnings, OutErrors, OutAffectedFiles))
 	{
 		return false;
 	}

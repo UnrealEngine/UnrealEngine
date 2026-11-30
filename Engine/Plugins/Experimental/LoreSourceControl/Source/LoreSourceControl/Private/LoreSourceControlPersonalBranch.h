@@ -94,9 +94,13 @@ bool Mirror(
 	TSet<FString>& OutAffectedFiles
 );
 
-/** Deletes the personal branch and switches to its parent branch */
+/**
+ * Deletes the personal branch and switches to its parent branch.
+ * Only InFiles and staged files are reset (untracked ones are deleted); the rest of the working tree is not scanned for local changes.
+ */
 bool RevertAll(
 	const FString& InRepositoryRoot,
+	const TArray<FString>& InFiles,
 	TArray<FString>& OutMessages,
 	TArray<FString>& OutWarnings,
 	TArray<FString>& OutErrors,

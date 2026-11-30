@@ -54,12 +54,6 @@ TAutoConsoleVariable<bool> CVarLoreRevisionControlOptimizeParallelOperations(
 	gOptimizeParallelOperations,
 	TEXT("Enables optimization for parallel SCC operations when applicable."));
 
-static bool gOptimizeNoReset = true;
-TAutoConsoleVariable<bool> CVarLoreRevisionControlOptimizeNoReset(
-	TEXT("Lore.Optimize.NoReset"),
-	gOptimizeNoReset,
-	TEXT("Enables optimization for SCC operations without disk reset."));
-
 static bool gOptimizeLockStatus = true;
 TAutoConsoleVariable<bool> CVarLoreRevisionControlOptimizeLockStatus(
 	TEXT("Lore.Optimize.LockStatus"),

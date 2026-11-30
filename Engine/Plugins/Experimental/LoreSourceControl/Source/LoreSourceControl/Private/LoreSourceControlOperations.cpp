@@ -2826,9 +2826,7 @@ bool FLoreCheckInWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 		// This switch should NOT result in any file I/O as our filesystem state is the HEAD revision now.
 		if (bPushSuccessful)
 		{
-			const TArray<FString> Parameters = LoreSourceControlCVars::CVarLoreRevisionControlOptimizeNoReset.GetValueOnAnyThread()
-				? TArray<FString>{ TEXT("--force") }
-				: TArray<FString>{ TEXT("--force"), TEXT("--reset") };
+			const TArray<FString> Parameters{ TEXT("--force") };
 	
 			if (!LoreSourceControlAPI::RunBranchSwitch(InContext.RepositoryRoot, BranchParentId, CreatedRevisionId, Parameters, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.AffectedFiles))
 			{
@@ -3306,7 +3304,15 @@ bool FLoreRevertWorker::ExecuteRepository(const FRepositoryInputContext& InConte
 	{
 		if (bIsRevertAll)
 		{
-			if (!LoreSourceControlPersonalBranch::RevertAll(InContext.RepositoryRoot, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.AffectedFiles))
+			TSet<FString> LocalFileChanges;
+			LoreSourceControlCached::GetLocalFileChanges(InContext.RepositoryRoot, LocalFileChanges);
+
+			TSet<FString> PendingChanges;
+			PendingChanges.Append(InContext.Files);
+			PendingChanges.Append(InContext.FilesToSave);
+			PendingChanges.Append(MoveTemp(LocalFileChanges));
+
+			if (!LoreSourceControlPersonalBranch::RevertAll(InContext.RepositoryRoot, PendingChanges.Array(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.AffectedFiles))
 			{
 				OutContext.bCommandSuccessful = false;
 				return OutContext.bCommandSuccessful;
@@ -6175,9 +6181,7 @@ bool FLoreRestoreWorker::OptionalSwitchToParentBranch(const FRepositoryInputCont
 		const FString BranchPoint = LoreSourceControlCached::GetBranchPoint(InContext.RepositoryRoot, BranchId);
 		const FString BranchParentId = LoreSourceControlCached::GetBranchParentId(InContext.RepositoryRoot, BranchId);
 
-		const TArray<FString> Parameters = LoreSourceControlCVars::CVarLoreRevisionControlOptimizeNoReset.GetValueOnAnyThread()
-			? TArray<FString>{ TEXT("--force"), }
-			: TArray<FString>{ TEXT("--force"), TEXT("--reset") };
+		const TArray<FString> Parameters{ TEXT("--force") };
 
 		if (!LoreSourceControlAPI::RunBranchSwitchPreview(InContext.RepositoryRoot, BranchParentId, BranchPoint, Parameters, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.AffectedFiles))
 		{
@@ -6206,9 +6210,7 @@ bool FLoreRestoreWorker::OptionalSwitchToPersonalBranch(const FRepositoryInputCo
 	// Switch to the personal branch.
 	if (InBranchToRestore.Len() > 0)
 	{
-		const TArray<FString> Parameters = LoreSourceControlCVars::CVarLoreRevisionControlOptimizeNoReset.GetValueOnAnyThread()
-			? TArray<FString>{ TEXT("--force") }
-			: TArray<FString>{ TEXT("--force"), TEXT("--reset") };
+		const TArray<FString> Parameters{ TEXT("--force") };
 	
 		if (!LoreSourceControlAPI::RunBranchSwitch(InContext.RepositoryRoot, InBranchToRestore, FString(), Parameters, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.AffectedFiles))
 		{
@@ -7038,9 +7040,7 @@ bool FLoreBranchSwitchWorker::ExecuteRepository(const FRepositoryInputContext& I
 
 	// Switch to the given branch at the revision.
 	{
-		const TArray<FString> Parameters = LoreSourceControlCVars::CVarLoreRevisionControlOptimizeNoReset.GetValueOnAnyThread()
-			? TArray<FString>{ TEXT("--force") }
-			: TArray<FString>{ TEXT("--force"), TEXT("--reset") };
+		const TArray<FString> Parameters{ TEXT("--force") };
 
 		if (!LoreSourceControlAPI::RunBranchSwitch(InContext.RepositoryRoot, Operation->GetBranch(), Operation->GetRevision(), Parameters, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.AffectedFiles))
 		{
@@ -7157,9 +7157,7 @@ bool FLoreBranchSwitchPreviewWorker::ExecuteRepository(const FRepositoryInputCon
 		}
 	}
 
-	const TArray<FString> Parameters = LoreSourceControlCVars::CVarLoreRevisionControlOptimizeNoReset.GetValueOnAnyThread()
-		? TArray<FString>{ TEXT("--force") }
-		: TArray<FString>{ TEXT("--force"), TEXT("--reset") };
+	const TArray<FString> Parameters{ TEXT("--force") };
 
 	if (!LoreSourceControlAPI::RunBranchSwitchPreview(InContext.RepositoryRoot, Operation->GetBranch(), Operation->GetRevision(), Parameters, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.AffectedFiles))
 	{

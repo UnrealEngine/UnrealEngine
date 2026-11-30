@@ -32,9 +32,6 @@ extern TAutoConsoleVariable<bool> CVarLoreRevisionControlInitialScanEnable;
 // Is the support for parallel SCC operations enabled or not?
 extern TAutoConsoleVariable<bool> CVarLoreRevisionControlOptimizeParallelOperations;
 
-// Is the support for SCC operations without disk reset enabled or not?
-extern TAutoConsoleVariable<bool> CVarLoreRevisionControlOptimizeNoReset;
-
 // Is the support for in-place lock status updates enabled or not?
 extern TAutoConsoleVariable<bool> CVarLoreRevisionControlOptimizeLockStatus;
 
