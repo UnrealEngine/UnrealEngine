@@ -109,6 +109,14 @@ namespace
 		return !bHasViewModelContext || IsValid(GetWidgetView(WidgetBlueprint));
 	}
 
+	// The existing MVVM view of WidgetBlueprint, or null when it has none. Unlike GetWidgetView, never creates the view
+	// extension or the view, so a read leaves a Widget Blueprint without view bindings unchanged and not dirty.
+	UMVVMBlueprintView* FindWidgetView(const UWidgetBlueprint* WidgetBlueprint)
+	{
+		UMVVMWidgetBlueprintExtension_View* Extension = UMVVMWidgetBlueprintExtension_View::GetExtension<UMVVMWidgetBlueprintExtension_View>(WidgetBlueprint);
+		return Extension ? Extension->GetBlueprintView() : nullptr;
+	}
+
 	// A Blueprint ViewModel is backed by several UClass objects: the authoritative GeneratedClass, the SKEL_ skeleton
 	// class and transient REINST_/TRASH_ copies left behind by recompiles. Only the GeneratedClass can be registered on
 	// a widget and bound against (the widget fails to compile otherwise), so map the others back to it.
@@ -803,10 +811,10 @@ TArray<UClass*> UMVVMToolset::ListWidgetViewModels(UWidgetBlueprint* WidgetBluep
 		return TArray<UClass*>();
 	}
 
-	UMVVMBlueprintView* View = GetWidgetView(WidgetBlueprint);
+	// A widget without an MVVM view uses no ViewModels.
+	UMVVMBlueprintView* View = FindWidgetView(WidgetBlueprint);
 	if (!IsValid(View))
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to list ViewModels used by widget '%s'. Invalid MVVM View."), *WidgetBlueprint->GetPathName()));
 		return TArray<UClass*>();
 	}
 
@@ -960,10 +968,10 @@ TArray<FMVVMViewBindingDescription> UMVVMToolset::ListWidgetViewBindings(UWidget
 		return TArray<FMVVMViewBindingDescription>();
 	}
 
-	UMVVMBlueprintView* View = GetWidgetView(WidgetBlueprint);
+	// A widget without an MVVM view has no view bindings.
+	UMVVMBlueprintView* View = FindWidgetView(WidgetBlueprint);
 	if (!IsValid(View))
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to get View for widget '%s'."), *WidgetBlueprint->GetPathName()));
 		return TArray<FMVVMViewBindingDescription>();
 	}
 
@@ -1988,10 +1996,10 @@ TArray<FMVVMViewEventBindingDescription> UMVVMToolset::ListWidgetViewEventBindin
 		return TArray<FMVVMViewEventBindingDescription>();
 	}
 
-	UMVVMBlueprintView* View = GetWidgetView(WidgetBlueprint);
+	// A widget without an MVVM view has no view event bindings.
+	UMVVMBlueprintView* View = FindWidgetView(WidgetBlueprint);
 	if (!IsValid(View))
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to list view event bindings for widget '%s'. Invalid MVVM View."), *WidgetBlueprint->GetPathName()));
 		return TArray<FMVVMViewEventBindingDescription>();
 	}
 
