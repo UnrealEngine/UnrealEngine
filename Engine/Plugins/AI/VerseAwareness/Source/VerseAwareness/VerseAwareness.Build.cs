@@ -6,7 +6,7 @@ public class VerseAwareness : ModuleRules
 {
 	public VerseAwareness(ReadOnlyTargetRules Target) : base(Target)
 	{
-		SetupVerse("/UnrealEngine.com", VerseScope.InternalAPI);
+		SetupVerse("/UnrealEngine.com", VerseScope.PublicAPI);
 
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 

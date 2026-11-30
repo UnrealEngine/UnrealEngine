@@ -6,13 +6,11 @@ using { /Verse.org/SceneGraph }
 using { /Verse.org/Simulation }
 
 @doc("Awareness remembers what Perception senses detect, and retention modifiers decide how long it is kept.")
-@experimental
 @available{MinUploadedAtFNVersion := 4420}
-Perception<epic_internal> := module:
+Perception<public> := module:
     @doc("The decision on whether to keep a detection after it is lost, passed through each retention modifier in turn.")
-    @experimental
     @available{MinUploadedAtFNVersion := 4420}
-    retention_decision<epic_internal> := struct<computes>:
+    retention_decision<public> := struct<computes>:
         @doc("The event that last updated the detection.")
         Event<public>:sense_detection_event
 
@@ -29,9 +27,8 @@ Perception<epic_internal> := module:
         EntityEvents<public>:[]sense_detection_event
 
     @doc("Returns a copy of `Existing` with `ShouldRetain` set to `InShouldRetain`.")
-    @experimental
     @available{MinUploadedAtFNVersion := 4420}
-    MakeRetentionDecision<epic_internal>(Existing:retention_decision, InShouldRetain:logic)<computes>:retention_decision =
+    MakeRetentionDecision<public>(Existing:retention_decision, InShouldRetain:logic)<computes>:retention_decision =
         retention_decision:
             Event := Existing.Event
             SecondsSinceDetection := Existing.SecondsSinceDetection
@@ -40,9 +37,8 @@ Perception<epic_internal> := module:
             EntityEvents := Existing.EntityEvents
 
     @doc("Keeps a lost detection for `Seconds` if its event is one of `SenseEventTypes`. Detections of other event types pass through unchanged.")
-    @experimental
     @available{MinUploadedAtFNVersion := 4420}
-    basic_retention_modifier<epic_internal> := class<concrete>(modifier(retention_decision)):
+    basic_retention_modifier<public> := class<concrete>(modifier(retention_decision)):
         @doc("The event types this modifier applies to, including their subtypes. When empty, the default, it applies to every event.")
         SenseEventTypes<public>:[]castable_subtype(sense_detection_event) = array{}
 
@@ -67,9 +63,8 @@ Perception<epic_internal> := module:
     @doc("Remembers what an entity has detected, from any sense, for other code to read and change.\n{
         }Each detection is one `sense_detection_event` instance. It is kept while it is detected, and after it is lost for as long as the retention modifiers keep it.\n{
         }How detections are recorded and how the modifiers are applied is up to the implementation.")
-    @experimental
     @available{MinUploadedAtFNVersion := 4420}
-    awareness_interface<epic_internal> := interface:
+    awareness_interface<public> := interface:
         @doc("Signaled when a detection begins. Sends the detection's `sense_detection_event`.\n{
             }Not signaled for an `Instant` event, which is never detected.")
         BeginDetectEvent<public>:listenable(sense_detection_event)
@@ -106,7 +101,6 @@ Perception<epic_internal> := module:
         RetentionModifierStack<public>:modifier_stack(retention_decision)
 
     # One detection and when it was lost.
-    @experimental
     @available{MinUploadedAtFNVersion := 4420}
     awareness_record<internal> := class<internal>:
         # The event instance that identifies this detection.
@@ -122,9 +116,8 @@ Perception<epic_internal> := module:
 
     @doc("Connects a sight detector to a `basic_awareness_component`, with a filter for its events.\n{
         }Derive from it and override `Filter` to choose which events reach the component.")
-    @experimental
     @available{MinUploadedAtFNVersion := 4420}
-    sight_awareness_source<epic_internal> := class<concrete>:
+    sight_awareness_source<public> := class<concrete>:
         @doc("The detector to subscribe to. If unset, the awareness component uses the `sight_detector_component` on its own entity, or skips this source if there is none.")
         @editable
         Detector<public>:?sight_detector_component = false
@@ -134,9 +127,8 @@ Perception<epic_internal> := module:
 
     @doc("Connects a hearing detector to a `basic_awareness_component`, with a filter for its events.\n{
         }Derive from it and override `Filter` to choose which events reach the component.")
-    @experimental
     @available{MinUploadedAtFNVersion := 4420}
-    hearing_awareness_source<epic_internal> := class<concrete>:
+    hearing_awareness_source<public> := class<concrete>:
         @doc("The detector to subscribe to. If unset, the awareness component uses the `hearing_detector_component` on its own entity, or skips this source if there is none.")
         @editable
         Detector<public>:?hearing_detector_component = false
@@ -144,24 +136,23 @@ Perception<epic_internal> := module:
         @doc("Succeeds if `Event` should reach the awareness component. Fails if it should be dropped. The default accepts every event.")
         Filter<public>(Event:hearing_detection_event)<decides><reads>:void = true?
 
-    @doc("Connects a touch detector to a `basic_awareness_component`, with a filter for its events.\n{
-        }Derive from it and override `Filter` to choose which events reach the component.")
-    @experimental
-    @available{MinUploadedAtFNVersion := 4420}
-    touch_awareness_source<epic_internal> := class<concrete>:
-        @doc("The detector to subscribe to. If unset, the awareness component uses the `touch_detector_component` on its own entity, or skips this source if there is none.")
-        @editable
-        Detector<public>:?touch_detector_component = false
+    # Touch sources are disabled while touch perception is experimental.
+    # @doc("Connects a touch detector to a `basic_awareness_component`, with a filter for its events.\n{
+    #     }Derive from it and override `Filter` to choose which events reach the component.")
+    # @available{MinUploadedAtFNVersion := 4420}
+    # touch_awareness_source<public> := class<concrete>:
+    #     @doc("The detector to subscribe to. If unset, the awareness component uses the `touch_detector_component` on its own entity, or skips this source if there is none.")
+    #     @editable
+    #     Detector<public>:?touch_detector_component = false
 
-        @doc("Succeeds if `Event` should reach the awareness component. Fails if it should be dropped. The default accepts every event.")
-        Filter<public>(Event:touch_detection_event)<decides><reads>:void = true?
+    #     @doc("Succeeds if `Event` should reach the awareness component. Fails if it should be dropped. The default accepts every event.")
+    #     Filter<public>(Event:touch_detection_event)<decides><reads>:void = true?
 
-    @doc("An awareness component for the sight, hearing and touch senses in `/Verse.org/Perception`.\n{
+    @doc("An awareness component for the sight and hearing senses in `/Verse.org/Perception`.\n{
         }It subscribes to the detector of each of its sources with that source's filter, and records every `sense_detection_event` that reaches its entity.\n{
         }A lost detection is kept only while its retention modifiers keep it.")
-    @experimental
     @available{MinUploadedAtFNVersion := 4420}
-    basic_awareness_component<epic_internal> := class<final_super>(component, awareness_interface):
+    basic_awareness_component<public> := class<final_super>(component, awareness_interface):
         @doc("The sight detectors this component subscribes to when the entity starts simulating, each with its own filter.")
         @editable
         SightSources<public>:[]sight_awareness_source = array{}
@@ -170,9 +161,10 @@ Perception<epic_internal> := module:
         @editable
         HearingSources<public>:[]hearing_awareness_source = array{}
 
-        @doc("The touch detectors this component subscribes to when the entity starts simulating, each with its own filter.")
-        @editable
-        TouchSources<public>:[]touch_awareness_source = array{}
+        # Touch sources are disabled while touch perception is experimental.
+        # @doc("The touch detectors this component subscribes to when the entity starts simulating, each with its own filter.")
+        # @editable
+        # TouchSources<public>:[]touch_awareness_source = array{}
 
         @doc("Whether a recorded event stops propagating. When `false`, the event also reaches other components and child entities.")
         @editable
@@ -260,8 +252,9 @@ Perception<epic_internal> := module:
                 set Made += array{Detector.Subscribe(Entity, Source.Filter)}
             for (Source : HearingSources, Detector := Source.Detector? or Entity.GetComponent[hearing_detector_component]):
                 set Made += array{Detector.Subscribe(Entity, Source.Filter)}
-            for (Source : TouchSources, Detector := Source.Detector? or Entity.GetComponent[touch_detector_component]):
-                set Made += array{Detector.Subscribe(Entity, Source.Filter)}
+            # Touch sources are disabled while touch perception is experimental.
+            # for (Source : TouchSources, Detector := Source.Detector? or Entity.GetComponent[touch_detector_component]):
+            #     set Made += array{Detector.Subscribe(Entity, Source.Filter)}
             set Subscriptions = Made
 
         # Each pass applies the retention modifiers to lost detections and signals what a transaction deferred.
