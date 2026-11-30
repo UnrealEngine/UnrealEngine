@@ -26,13 +26,9 @@
 // The weld hash uses 64-bit buffer atomics: a 64-bit compare exchange for the slot tags, and in relative mode one 64-bit add per
 // component for the rest and skinned sums (instead of two 32-bit adds). These shaders only compile for Nanite platforms
 // (FNaniteGlobalShader::ShouldCompilePermutation), which require 64-bit atomics.
-// TODO: Vulkan and Metal temporarily use 32-bit atomics only (32-bit tags, separate 32-bit sums) until 64-bit buffer atomics
-// (InterlockedCompareExchange64 / InterlockedAdd64) are available there. Remove once fixed.
-#if COMPILER_VULKAN || COMPILER_METAL
-	#define WELD_ATOMIC64			0
-#else
-	#define WELD_ATOMIC64			1
-#endif
+// Platforms without 64-bit buffer atomics (PLATFORM_SUPPORTS_BUFFER_ATOMICS64) use 32-bit atomics only: 32-bit tags and separate
+// 32-bit sums.
+#define WELD_ATOMIC64				PLATFORM_SUPPORTS_BUFFER_ATOMICS64
 #define WELD_PACKED_SUMS			(WELD_ATOMIC64 && !RECOMPUTE_ABSOLUTE)
 
 #if WELD_ATOMIC64 && (!defined(COMPILER_SUPPORTS_ULONG_TYPES) || !COMPILER_SUPPORTS_ULONG_TYPES)

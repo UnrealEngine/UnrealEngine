@@ -106,6 +106,8 @@ SamplerState MetalStaticTrilinearClampedSampler   : register(s5, space1000);
 #if METAL_SM6_PROFILE == 1	
     #define COMPILER_SUPPORTS_ULONG_TYPES 1
     #define COMPILER_SUPPORTS_UINT64_IMAGE_ATOMICS 1
+    // TODO: 64-bit buffer atomics (InterlockedCompareExchange64 / InterlockedAdd64) are not supported yet
+    #define PLATFORM_SUPPORTS_BUFFER_ATOMICS64 0
 
     #if COMPILER_SUPPORTS_ULONG_TYPES
         #define UlongType uint64_t
