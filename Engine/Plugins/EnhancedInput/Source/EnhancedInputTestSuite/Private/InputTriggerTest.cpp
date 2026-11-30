@@ -1106,6 +1106,77 @@ bool FInputTriggerChordBlockerDoesNotSuppressChordDelegateTest::RunTest(const FS
 	return true;
 }
 
+// A chord trigger can be set on the Input Action asset instead of on the key mapping. The mapping rebuild must then
+// give a plain action that shares the key a chord blocker, exactly as it does for a chord trigger on the mapping, so
+// the plain action stops while the chord is held. All mappings are in one context, the plain action is mapped first,
+// and the chorded action has no other trigger.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputTriggerChordsActionAssetChordBlockerTest, "Input.Triggers.Chords.ActionAssetChordBlocker", BasicTriggerTestFlags)
+
+bool FInputTriggerChordsActionAssetChordBlockerTest::RunTest(const FString& Parameters)
+{
+	FKey ChordKey = TestKey2;
+	FName BaseAction = TEXT("BaseAction");				// Plain action that shares TestKey with the chorded action
+	FName ChordedAction = TEXT("ChordedAction");			// Chord triggered action
+	FName ChordingAction = TEXT("ChordingAction");		// Chording action, driven by ChordKey
+
+	UWorld* World =
+		GIVEN(AnEmptyWorld());
+
+	UControllablePlayer& Data =
+		AND(AControllablePlayer(World));
+
+	FName SingleContext = TEXT("Context");
+	AND(AnInputContextIsAppliedToAPlayer(Data, SingleContext, 1));
+
+	AND(AnInputAction(Data, BaseAction, EInputActionValueType::Boolean));
+	AND(AnInputAction(Data, ChordedAction, EInputActionValueType::Boolean));
+	AND(UInputAction* ChordingActionPtr = AnInputAction(Data, ChordingAction, EInputActionValueType::Boolean));
+
+	AND(AnActionIsMappedToAKey(Data, SingleContext, ChordingAction, ChordKey));
+	AND(AnActionIsMappedToAKey(Data, SingleContext, BaseAction, TestKey));
+	AND(AnActionIsMappedToAKey(Data, SingleContext, ChordedAction, TestKey));
+
+	// The chord trigger goes on the action asset, not on the key mapping
+	UInputTriggerChordAction* Trigger = NewObject<UInputTriggerChordAction>();
+	Trigger->ChordAction = ChordingActionPtr;
+	AND(ATriggerIsAppliedToAnAction(Data, Trigger, ChordedAction));
+
+	TRIGGER_SUBTEST("The base action's mapping gets a chord blocker")
+	{
+		const FEnhancedActionKeyMapping* BaseMapping = FInputTestHelper::FindLiveActionMapping(Data, BaseAction, TestKey);
+		if (TestNotNull(TEXT("BaseAction has a live mapping"), BaseMapping))
+		{
+			const bool bHasChordBlocker = BaseMapping->Triggers.ContainsByPredicate(
+				[](const UInputTrigger* MappingTrigger) { return MappingTrigger && MappingTrigger->IsA<UInputTriggerChordBlocker>(); });
+			TestTrue(TEXT("BaseAction's mapping has a chord blocker"), bHasChordBlocker);
+		}
+	}
+
+	TRIGGER_SUBTEST("Pressing key without the chord key triggers base action only")
+	{
+		WHEN(AKeyIsActuated(Data, TestKey));
+		AND(InputIsTicked(Data));
+		THEN(PressingKeyTriggersAction(Data, BaseAction));
+		ANDALSO(PressingKeyDoesNotTrigger(Data, ChordedAction));
+	}
+
+	// Release main key
+	AKeyIsReleased(Data, TestKey);
+	InputIsTicked(Data);
+
+	TRIGGER_SUBTEST("Pressing key with the chord key held triggers chorded action only")
+	{
+		WHEN(AKeyIsActuated(Data, ChordKey));
+		AND(InputIsTicked(Data));
+		AND(AKeyIsActuated(Data, TestKey));
+		AND(InputIsTicked(Data));
+		THEN(PressingKeyTriggersAction(Data, ChordedAction));
+		ANDALSO(PressingKeyDoesNotTrigger(Data, BaseAction));
+	}
+
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputTriggerTouchBooleanReleasedTest, "Input.Triggers.Touch.BooleanReleased", BasicTriggerTestFlags)
 
 bool FInputTriggerTouchBooleanReleasedTest::RunTest(const FString& Parameters)
