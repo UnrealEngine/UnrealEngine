@@ -187,6 +187,8 @@ private:
 	
 	FMetalDevice& Device;
 	mutable FCriticalSection Mutex;
+	// Guards BackBuffer/DrawLayers for readers that must not wait on Mutex. Writers hold Mutex, then BackBufferMutex.
+	mutable FCriticalSection BackBufferMutex;
 	
 	// CAMetalLayer residency sets attached to the Metal 4 queue, keyed by draw layer. Guarded by Mutex.
 	TMap<int32, MTLResidencySetPtr> LayerResidencySets;

@@ -898,7 +898,7 @@ void FMetalDevice::EndDrawingViewport(const FRHIPresentArgsWithStats& InPresentA
 	// We may be limiting our framerate to the display link
 	if( FrameReadyEvent != nullptr  )
 	{
-		bool bIgnoreThreadIdleStats = true; // Idle time is already counted by the caller
+		bool bIgnoreThreadIdleStats = !(IsInRHIThread() && IsRunningRHIInDedicatedThread()); // Only the dedicated RHI thread has no outer idle scope here; other threads/modes keep the previous behaviour
 		FrameReadyEvent->Wait(MAX_uint32, bIgnoreThreadIdleStats);
 	}
 	

@@ -361,6 +361,7 @@ void FMetalViewport::DeleteNativeLayer(int32 OldNativeLayer)
 			UE_CLANG_SUPPRESS dispatch_sync(dispatch_get_main_queue(), ^
 		    {
 				FScopeLock Lock(&Viewport->Mutex);
+				FScopeLock BackBufferLock(&Viewport->BackBufferMutex);
 
 				[Viewport->DrawLayers[OldNativeLayer].View removeFromSuperview];
 				[Viewport->DrawLayers[OldNativeLayer].View release];
@@ -418,6 +419,7 @@ void FMetalViewport::CreateNativeLayer(int32 NewNativeLayer, void* NativeViewHan
 		TOptional<int32> LayerRightBeforeNewLayer;
 		TInterval<int32> LayerRange(NewNativeLayer, std::numeric_limits<int32>::max());
 		FScopeLock Lock(&Mutex);
+		FScopeLock BackBufferLock(&BackBufferMutex);
 		
 		if(NewNativeLayer != std::numeric_limits<int32>::min())
 		{
@@ -726,6 +728,7 @@ void FMetalViewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen
 
     {
         FScopeLock Lock(&Mutex);
+        FScopeLock BackBufferLock(&BackBufferMutex);
 
 #if WITH_MULTI_VIEW_SLATE_WINDOW_SUPPORT
 		for(TPair<int32, DrawLayer>& DrawLayer : DrawLayers)
@@ -760,7 +763,7 @@ void FMetalViewport::Reconfigure(const FRHIViewportDesc& NewDesc)
 TRefCountPtr<FMetalSurface> FMetalViewport::GetBackBuffer(EMetalViewportAccessFlag Accessor,
 														  TOptional<int32> DrawLayerIndex) const
 {
-	FScopeLock Lock(&Mutex);
+	FScopeLock Lock(&BackBufferMutex);
 	uint32 Index = GetViewportIndex(Accessor);
 	
 #if WITH_MULTI_VIEW_SLATE_WINDOW_SUPPORT
@@ -1139,14 +1142,25 @@ FMetalViewport::CommittedDrawable FMetalViewport::GetCommittedDrawableToPresent(
 static void WaitForFrameSemaphore(dispatch_semaphore_t FrameSemaphore)
 {
 	FMetalDynamicRHI& RHI = FMetalDynamicRHI::Get();
+	// Idle only on the dedicated RHI thread; on the RT this wait is already in GSwapBufferTime.
+	const bool bIgnoreIdle = !(IsInRHIThread() && IsRunningRHIInDedicatedThread());
 	if (RHI.HasInterruptThread())
 	{
+		UE::Stats::FThreadIdleStats::FScopeIdle IdleScope(bIgnoreIdle);
 		dispatch_semaphore_wait(FrameSemaphore, DISPATCH_TIME_FOREVER);
 		return;
 	}
 
-	while (dispatch_semaphore_wait(FrameSemaphore, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_MSEC)) != 0)
+	while (true)
 	{
+		{
+			// Only the semaphore wait is idle; pumping the interrupt queue is work.
+			UE::Stats::FThreadIdleStats::FScopeIdle IdleScope(bIgnoreIdle);
+			if (dispatch_semaphore_wait(FrameSemaphore, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_MSEC)) == 0)
+			{
+				return;
+			}
+		}
 		RHI.ProcessInterruptQueueUntil(nullptr);
 	}
 }
