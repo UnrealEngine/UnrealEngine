@@ -37,22 +37,27 @@ public:
 	UE_API ~FSTFTProcessor();
 
 	/** Initialize with separate window and FFT sizes.
-	 *  @param InWindowSize   Analysis/synthesis window length in samples (power of 2).
+	 *  @param InWindowSize   Analysis/synthesis window length in samples (power of 2, >= 4).
 	 *  @param InFFTSize      FFT length in samples (>= InWindowSize, power of 2).
 	 *                        Typically InWindowSize * 2 for 2x zero-padding.
 	 *  @param InHopSize      Hop size in samples (relative to WindowSize). Must be
-	 *                        <= WindowSize/4 so windows overlap at least 4x, which the
-	 *                        constant-scalar synthesis normalization requires to be exact.
+	 *                        <= WindowSize/2 so windows overlap at least 2x. Per-output-sample
+	 *                        synthesis normalization keeps reconstruction exact at any such overlap.
 	 *  @param InNumChannels  Number of interleaved audio channels. */
 	UE_API void Initialize(int32 InWindowSize, int32 InFFTSize, int32 InHopSize, int32 InNumChannels);
 
 	UE_API void Reset();
 
-	/** Push interleaved audio into the input buffer. */
-	UE_API void PushAudio(TArrayView<const float> InInterleavedAudio);
+	/** Push whole interleaved frames. Returns the number of input frames accepted,
+	 *  including frames consumed by a deferred input advance. Retain any remainder. */
+	UE_API int32 PushAudio(TArrayView<const float> InInterleavedAudio);
 
-	/** Whether enough input has been buffered for the next STFT frame. */
+	/** Whether input is ready AND there is room to synthesize a complete output hop.
+	 *  PopOutput may be needed before another frame can be processed. */
 	UE_API bool HasNextFrame() const;
+
+	/** Additional input needed to analyze a frame after an optional future advance, excluding output backpressure. */
+	UE_API int32 GetInputFramesNeededForNextFrame(int64 InAdditionalAdvanceFrames = 0) const;
 
 	/** Get the complex spectrum for a channel. The returned view is mutable —
 	 *  the caller modifies it in-place before calling SynthesizeFrame().
@@ -66,7 +71,9 @@ public:
 	 *  @param InInputAdvanceFrames  How many frames to consume from the input buffer.
 	 *                               Negative (default) = use HopSize. Any value >= 0 advances
 	 *                               by exactly that many frames — 0 is valid and consumes no
-	 *                               input, which is meaningful under time stretching. */
+	 *                               input, which is meaningful under time stretching.
+	 *                               Advances past buffered input are carried across
+	 *                               subsequent PushAudio calls. */
 	UE_API void SynthesizeFrame(int32 InInputAdvanceFrames = INDEX_NONE);
 
 	/** Pop interleaved output audio. Returns number of frames actually written. */
@@ -74,6 +81,11 @@ public:
 
 	/** Number of output frames currently available. */
 	UE_API int32 GetNumOutputFramesAvailable() const;
+
+	/** Input frame, counted from Reset, that the next popped output frame maps to: analysis-window
+	 *  centres of the overlapping frames, interpolated. Includes latency; fractional when frames
+	 *  advance by other than HopSize. Output before the first frame maps at one hop per hop. */
+	UE_API double GetOutputSourcePosition() const;
 
 	int32 GetWindowSize() const { return WindowSize; }
 	int32 GetFFTSize() const { return FFTSize; }
@@ -84,6 +96,8 @@ public:
 
 private:
 	void AnalyzeFrame();
+	/** Analysis-window start (input frame from Reset) of a synthesized or the next frame; frames before 0 are virtual, one hop apart. */
+	int64 GetFrameWindowStart(int64 FrameIndex) const;
 
 	FModifiedRealFFT ModFFT;
 	TUniquePtr<FWindow> AnalysisWindow;
@@ -102,6 +116,13 @@ private:
 		FAlignedFloatBuffer OutputAccumulator;  // WindowSize (overlap-add)
 	};
 	TArray<FChannelState> Channels;
+	FAlignedFloatBuffer PeekBuffer; // Reused deinterleave scratch
+	int32 PendingInputAdvanceFrames = 0;
+
+	// Window starts of recent frames, indexed by frame number modulo length; covers every frame a queued output frame overlaps.
+	TArray<int64> FrameWindowStarts;
+	int64 NextFrameWindowStart = 0;
+	int64 NumFramesSynthesized = 0;
 
 	TCircularAudioBuffer<float> InputBuffer;
 	TCircularAudioBuffer<float> OutputBuffer;
@@ -109,8 +130,8 @@ private:
 	bool bInitialized = false;
 	bool bFrameAnalyzed = false;
 
-	// Normalization factor for synthesis: accounts for window overlap-add gain
-	float SynthesisNormalization = 1.0f;
+	// Reciprocal overlap-add gain per hop position; length HopSize.
+	FAlignedFloatBuffer SynthesisNormalization;
 };
 
 } // namespace Audio

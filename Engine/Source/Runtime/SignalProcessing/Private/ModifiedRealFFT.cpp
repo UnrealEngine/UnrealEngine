@@ -37,10 +37,22 @@ bool FModifiedRealFFT::Initialize(int32 InFFTSize)
 		PreRotation[2 * n + 1] = FMath::Sin(Phase);
 	}
 
+	// Size the reusable transform scratch. Every element is fully overwritten on each
+	// use, so no per-call zeroing is required.
+	CosModulated.SetNumUninitialized(FFTSize);
+	SinModulated.SetNumUninitialized(FFTSize);
+	SpecCos.SetNumUninitialized(FFTSize + 2);
+	SpecSin.SetNumUninitialized(FFTSize + 2);
+	ZFull.SetNumUninitialized(FFTSize * 2);
+	SpecP.SetNumUninitialized(FFTSize + 2);
+	SpecQ.SetNumUninitialized(FFTSize + 2);
+	TimP.SetNumUninitialized(FFTSize);
+	TimQ.SetNumUninitialized(FFTSize);
+
 	return true;
 }
 
-void FModifiedRealFFT::ForwardRealToComplex(const float* InReal, float* OutComplex) const
+void FModifiedRealFFT::ForwardRealToComplex(const float* InReal, float* OutComplex)
 {
 	check(FFT.IsValid());
 
@@ -56,19 +68,11 @@ void FModifiedRealFFT::ForwardRealToComplex(const float* InReal, float* OutCompl
 
 	const int32 NumBins = FFTSize / 2;
 
-	FAlignedFloatBuffer CosModulated, SinModulated;
-	CosModulated.SetNumUninitialized(FFTSize);
-	SinModulated.SetNumUninitialized(FFTSize);
-
 	for (int32 n = 0; n < FFTSize; ++n)
 	{
 		CosModulated[n] = InReal[n] * PreRotation[2 * n];      // x * cos(-pi*n/N)
 		SinModulated[n] = InReal[n] * PreRotation[2 * n + 1];  // x * sin(-pi*n/N) = x * (-sin(pi*n/N))
 	}
-
-	FAlignedFloatBuffer SpecCos, SpecSin;
-	SpecCos.SetNumUninitialized(FFTSize + 2);
-	SpecSin.SetNumUninitialized(FFTSize + 2);
 
 	FFT->ForwardRealToComplex(CosModulated.GetData(), SpecCos.GetData());
 	FFT->ForwardRealToComplex(SinModulated.GetData(), SpecSin.GetData());
@@ -83,7 +87,7 @@ void FModifiedRealFFT::ForwardRealToComplex(const float* InReal, float* OutCompl
 	}
 }
 
-void FModifiedRealFFT::InverseComplexToReal(const float* InComplex, float* OutReal) const
+void FModifiedRealFFT::InverseComplexToReal(const float* InComplex, float* OutReal)
 {
 	check(FFT.IsValid());
 
@@ -100,9 +104,8 @@ void FModifiedRealFFT::InverseComplexToReal(const float* InComplex, float* OutRe
 
 	const int32 NumBins = FFTSize / 2;
 
-	// Build the full N-point complex spectrum
-	TArray<float> ZFull;
-	ZFull.SetNumZeroed(FFTSize * 2);
+	// Build the full N-point complex spectrum. Every element below is written before it
+	// is read, so the reused scratch needs no clearing.
 	for (int32 k = 0; k < NumBins; ++k)
 	{
 		ZFull[2 * k] = InComplex[2 * k];
@@ -118,9 +121,6 @@ void FModifiedRealFFT::InverseComplexToReal(const float* InComplex, float* OutRe
 	// Decompose into P and Q (conjugate-symmetric sequences)
 	// P[k] = (Z[k] + conj(Z[N-k])) / 2
 	// Q[k] = (Z[k] - conj(Z[N-k])) / (2j) = (Im(diff)/2, -Re(diff)/2)
-	FAlignedFloatBuffer SpecP, SpecQ;
-	SpecP.SetNumZeroed(FFTSize + 2);
-	SpecQ.SetNumZeroed(FFTSize + 2);
 
 	// k=0: Z[N-0] = Z[0] (periodic)
 	SpecP[0] = ZFull[0];
@@ -152,10 +152,6 @@ void FModifiedRealFFT::InverseComplexToReal(const float* InComplex, float* OutRe
 	SpecQ[2 * NumBins + 1] = 0.0f;
 
 	// Real IFFT of P and Q
-	FAlignedFloatBuffer TimP, TimQ;
-	TimP.SetNumUninitialized(FFTSize);
-	TimQ.SetNumUninitialized(FFTSize);
-
 	FFT->InverseComplexToReal(SpecP.GetData(), TimP.GetData());
 	FFT->InverseComplexToReal(SpecQ.GetData(), TimQ.GetData());
 

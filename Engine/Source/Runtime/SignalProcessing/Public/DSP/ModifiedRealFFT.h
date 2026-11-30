@@ -39,12 +39,12 @@ public:
 	 *  Input: InFFTSize real samples.
 	 *  Output: InFFTSize floats = InFFTSize/2 interleaved complex pairs [Re,Im,Re,Im,...].
 	 *  (NOT InFFTSize+2 like standard real FFT — no DC/Nyquist special cases.) */
-	UE_API void ForwardRealToComplex(const float* InReal, float* OutComplex) const;
+	UE_API void ForwardRealToComplex(const float* InReal, float* OutComplex);
 
 	/** Inverse transform: complex input with half-bin offset -> real output.
 	 *  Input: InFFTSize floats = InFFTSize/2 interleaved complex pairs.
 	 *  Output: InFFTSize real samples. */
-	UE_API void InverseComplexToReal(const float* InComplex, float* OutReal) const;
+	UE_API void InverseComplexToReal(const float* InComplex, float* OutReal);
 
 	int32 GetFFTSize() const { return FFTSize; }
 	int32 GetNumBins() const { return FFTSize / 2; }
@@ -56,6 +56,17 @@ private:
 	// Pre-rotation table: exp(-j * pi * n / FFTSize) for n = 0..FFTSize-1
 	// Stored as interleaved [cos, sin, cos, sin, ...]
 	FAlignedFloatBuffer PreRotation;
+
+	// Reused scratch; transforms on one instance must be serialized.
+	FAlignedFloatBuffer CosModulated;
+	FAlignedFloatBuffer SinModulated;
+	FAlignedFloatBuffer SpecCos;
+	FAlignedFloatBuffer SpecSin;
+	FAlignedFloatBuffer ZFull;
+	FAlignedFloatBuffer SpecP;
+	FAlignedFloatBuffer SpecQ;
+	FAlignedFloatBuffer TimP;
+	FAlignedFloatBuffer TimQ;
 };
 
 } // namespace Audio
