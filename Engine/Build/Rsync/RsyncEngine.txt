@@ -219,6 +219,7 @@ protect /Source/Programs/Shared/EpicGames.*/***
 + /Source/ThirdParty/**/TVOS/**.xcframework/**
 + /Source/ThirdParty/MetalCPP/**
 + /Source/ThirdParty/GPUReshape/**
++ /Source/ThirdParty/Python3/PythonVersions.txt
 - /Source/ThirdParty/**
 - /Source/**/.vs/**
 
