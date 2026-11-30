@@ -502,12 +502,13 @@ void FStaticMeshOperations::ConvertHardEdgesToSmoothGroup(const FMeshDescription
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FStaticMeshOperations::ConvertHardEdgesToSmoothGroup);
 
-	TMap<FPolygonID, uint32> PolygonSmoothGroup;
-	PolygonSmoothGroup.Reserve(SourceMeshDescription.Polygons().GetArraySize());
+	const int32 PolygonArraySize = SourceMeshDescription.Polygons().GetArraySize();
+	TArray<uint32> PolygonSmoothGroup;
+	PolygonSmoothGroup.AddZeroed(PolygonArraySize);
 	TArray<bool> ConsumedPolygons;
-	ConsumedPolygons.AddZeroed(SourceMeshDescription.Polygons().GetArraySize());
-
-	TMap < FPolygonID, uint32> PolygonAvoidances;
+	ConsumedPolygons.AddZeroed(PolygonArraySize);
+	TArray<uint32> PolygonAvoidances;
+	PolygonAvoidances.AddZeroed(PolygonArraySize);
 
 	TEdgeAttributesConstRef<bool> EdgeHardnesses = SourceMeshDescription.EdgeAttributes().GetAttributesRef<bool>(MeshAttribute::Edge::IsHard);
 	int32 TriangleCount = 0;
@@ -539,7 +540,7 @@ void FStaticMeshOperations::ConvertHardEdgesToSmoothGroup(const FMeshDescription
 				continue;
 			}
 			SoftEdgeNeigbors.Reset();
-			uint32& SmoothGroup = PolygonSmoothGroup.FindOrAdd(CurrentPolygonID);
+			uint32& SmoothGroup = PolygonSmoothGroup[CurrentPolygonID];
 			uint32 AvoidSmoothGroup = 0;
 			uint32 NeighborSmoothGroup = 0;
 			const uint32 LastSmoothGroupValue = (LastPolygonID == INDEX_NONE) ? 0 : PolygonSmoothGroup[LastPolygonID];
@@ -565,11 +566,7 @@ void FStaticMeshOperations::ConvertHardEdgesToSmoothGroup(const FMeshDescription
 					{
 						continue;
 					}
-					uint32 SmoothValue = 0;
-					if (PolygonSmoothGroup.Contains(EdgePolygonID))
-					{
-						SmoothValue = PolygonSmoothGroup[EdgePolygonID];
-					}
+					const uint32 SmoothValue = PolygonSmoothGroup[EdgePolygonID];
 
 					if (bIsHardEdge) //Hard Edge
 					{
@@ -579,7 +576,7 @@ void FStaticMeshOperations::ConvertHardEdgesToSmoothGroup(const FMeshDescription
 					{
 						NeighborSmoothGroup |= SmoothValue;
 						//Put all none hard edge polygon in the next iteration
-						if (!ConsumedPolygons[EdgePolygonID.GetValue()])
+						if (!ConsumedPolygons[EdgePolygonID])
 						{
 							ConnectedPolygons.Add(EdgePolygonID);
 							LastConnectedPolygons.Add(CurrentPolygonID);
@@ -594,14 +591,10 @@ void FStaticMeshOperations::ConvertHardEdgesToSmoothGroup(const FMeshDescription
 
 			if (AvoidSmoothGroup != 0)
 			{
-				PolygonAvoidances.FindOrAdd(CurrentPolygonID) = AvoidSmoothGroup;
+				PolygonAvoidances[CurrentPolygonID] = AvoidSmoothGroup;
 				//find neighbor avoidance
 				for (FPolygonID& NeighborID : SoftEdgeNeigbors)
 				{
-					if (!PolygonAvoidances.Contains(NeighborID))
-					{
-						continue;
-					}
 					AvoidSmoothGroup |= PolygonAvoidances[NeighborID];
 				}
 				uint32 NewSmoothGroup = 1;

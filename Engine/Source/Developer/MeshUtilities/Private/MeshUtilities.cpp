@@ -2039,7 +2039,7 @@ static void ComputeNormals(
 
 	// Declare these out here to avoid reallocations.
 	TArray<FFanFace> RelevantFacesForCorner[3];
-// 	TArray<int32> AdjacentFaces;
+	TSet<int32> AdjacentFaces;
 
 	int32 NumWedges = InIndices.Num();
 	int32 NumFaces = NumWedges / 3;
@@ -2086,15 +2086,13 @@ static void ComputeNormals(
 		}
 
 		// Start building a list of faces adjacent to this face.
-// 		AdjacentFaces.Reset();
-		TSet<int32> AdjacentFaces;
+		AdjacentFaces.Reset();
 		for (int32 CornerIndex = 0; CornerIndex < 3; ++CornerIndex)
 		{
 			int32 ThisCornerIndex = WedgeOffset + CornerIndex;
 			const TArray<int32>& DupVerts = OverlappingCorners.FindIfOverlapping(ThisCornerIndex);
 			if (DupVerts.Num() == 0)
 			{
-//				AdjacentFaces.AddUnique(ThisCornerIndex / 3); // I am a "dup" of myself
 				AdjacentFaces.Add(ThisCornerIndex / 3); // I am a "dup" of myself
 			}
 			for (int32 k = 0; k < DupVerts.Num(); k++)
@@ -2103,15 +2101,9 @@ static void ComputeNormals(
 			}
 		}
 
-		// We need to sort these here because the criteria for point equality is
-		// exact, so we must ensure the exact same order for all dups.
-// 		AdjacentFaces.Sort();
-
 		// Process adjacent faces
-// 		for (int32 AdjacentFaceIndex = 0; AdjacentFaceIndex < AdjacentFaces.Num(); AdjacentFaceIndex++)
 		for (int32 OtherFaceIndex : AdjacentFaces )
 		{
-// 			int32 OtherFaceIndex = AdjacentFaces[AdjacentFaceIndex];
 			for (int32 OurCornerIndex = 0; OurCornerIndex < 3; ++OurCornerIndex)
 			{
 				if (bCornerHasNormal[OurCornerIndex])
@@ -3561,7 +3553,7 @@ public:
 		float RealComparisonThreshold = FMath::Max(ComparisonThreshold, FLT_MIN);
 		
 		TArray<FVector3f> TriangleTangents;
-		TriangleTangents.Reserve(NumTriangles * 3);
+		TriangleTangents.Reserve(3);
 
 		for (int32 TriangleIndex = 0; TriangleIndex < NumTriangles; TriangleIndex++)
 		{
