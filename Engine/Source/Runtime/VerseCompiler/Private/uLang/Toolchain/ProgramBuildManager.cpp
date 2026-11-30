@@ -275,10 +275,16 @@ void CProgramBuildManager::EnablePackageUsage(bool bEnable)
     bEnablePackageUsage = bEnable;
 }
 
+void CProgramBuildManager::EnableVstReuse(bool bEnable)
+{
+    bEnableVstReuse = bEnable;
+}
+
 SBuildResults CProgramBuildManager::Build(const SBuildParams& Params, TSRef<CDiagnostics> Diagnostics)
 {
     SBuildContext BuildContext(Diagnostics);
     BuildContext._Params = Params;
+    BuildContext.bCloneValidSnippetVsts = bEnableVstReuse;
     if (bEnablePackageUsage)
     {
         BuildContext._PackageUsage.SetNew();

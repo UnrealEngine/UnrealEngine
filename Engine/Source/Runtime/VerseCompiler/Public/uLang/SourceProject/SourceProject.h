@@ -54,6 +54,13 @@ public:
      */
     virtual bool IsSnippetValid(Verse::Vst::Snippet& Snippet) const { return false; }
     virtual uint64_t GetSourceVersion() const { return 0; }
+
+    /**
+     * Whether GetVst returns a new copy of the Vst on every call, which the caller may modify. When a build reuses the
+     * Vst of a snippet that does, it uses that copy instead of cloning it. By default, GetVst returns the snippet's own
+     * Vst, which a build must clone before it changes it.
+     */
+    virtual bool ReturnsVstCopies() const { return false; }
 };
 
 /**

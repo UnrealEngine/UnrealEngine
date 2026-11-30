@@ -90,6 +90,12 @@ public:
 
     UE_API void EnablePackageUsage(bool bEnable = true);
 
+    /**
+     * Lets each build clone a snippet's cached Vst instead of parsing the snippet's text again, when the snippet reports
+     * through ISourceSnippet::IsSnippetValid that the cached Vst still matches its text. It is off by default.
+     */
+    UE_API void EnableVstReuse(bool bEnable = true);
+
 private:
     UE_API void OnBuildDiagnostic(const TSRef<SGlitch>& Diagnostic);
     UE_API void OnBuildStatistic(const SBuildEventInfo& EventInfo);
@@ -99,6 +105,7 @@ private:
     TSRef<CSourceProject> _SourceProject;
     TUPtr<SPackageUsage> _PackageUsage;
     bool bEnablePackageUsage = false;
+    bool bEnableVstReuse = false;
 };
 
 } // namespace uLang

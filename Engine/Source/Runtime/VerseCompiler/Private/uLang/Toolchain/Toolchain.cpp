@@ -307,7 +307,7 @@ void CToolchain::FillInVst(Verse::Vst::Project* VstProject, SBuildResults& Build
                 if (!Source && BuildContext.bCloneValidSnippetVsts && VstSnippet
                     && ((*VstSnippet)->_SnippetVersion == Verse::Vst::Snippet::AlwaysValidVersion || SourceSnippet->IsSnippetValid(*VstSnippet->Get())))
                 {
-                    Verse::Vst::TNodeRef<Verse::Vst::Snippet> ClonedSnippet = (*VstSnippet)->CloneNode().As<Verse::Vst::Snippet>();
+                    Verse::Vst::TNodeRef<Verse::Vst::Snippet> ClonedSnippet = SourceSnippet->ReturnsVstCopies() ? *VstSnippet : (*VstSnippet)->CloneNode().As<Verse::Vst::Snippet>();
                     SourceSnippet->SetVst(ClonedSnippet);
                     ParentVstNode->AppendChild(ClonedSnippet);
 
