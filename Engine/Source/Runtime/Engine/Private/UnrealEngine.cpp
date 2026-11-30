@@ -15657,6 +15657,12 @@ void UEngine::SetClientTravelFromPendingGameNetDriver( UNetDriver *PendingGameNe
 	check(false);
 }
 
+// A platform that cannot accept connections sets this to 0 in its engine ini, and UEngine::Browse drops ?listen.
+static TAutoConsoleVariable<bool> CVarSupportsListenServers(
+	TEXT("net.SupportsListenServers"),
+	true,
+	TEXT("If false, travel and open URLs drop the listen option with a warning and load the map standalone, instead of failing to listen and returning to the default map (platforms that cannot open a listening socket)."));
+
 EBrowseReturnVal::Type UEngine::Browse( FWorldContext& WorldContext, FURL URL, FString& Error )
 {
 	Error = TEXT("");
@@ -15695,6 +15701,26 @@ EBrowseReturnVal::Type UEngine::Browse( FWorldContext& WorldContext, FURL URL, F
 
 	// Crack the URL.
 	UE_LOGF(LogNet, Log, "Browse: %ls", *URL.ToString() );
+
+	// Where the platform cannot host, a failed listen would travel back to the default map, so ?listen is dropped here.
+	// Not FURL::RemoveOption: it also edits the DefaultPlayer config section and flushes the ini.
+	auto DropListenIfUnsupported = [](FURL& InOutURL)
+	{
+		if (CVarSupportsListenServers.GetValueOnGameThread())
+		{
+			return;
+		}
+		const FString Before = InOutURL.ToString();
+		const int32 Removed = InOutURL.Op.RemoveAll([](const FString& Option)
+		{
+			return Option.Equals(TEXT("Listen"), ESearchCase::IgnoreCase) || Option.StartsWith(TEXT("Listen="), ESearchCase::IgnoreCase);
+		});
+		if (Removed > 0)
+		{
+			UE_LOGF(LogNet, Warning, "Listen servers are not supported on %s: ignoring ?listen in '%ls'; loading the map standalone", FPlatformProperties::IniPlatformName(), *Before);
+		}
+	};
+	DropListenIfUnsupported(URL);
 
 	// Handle it.
 	if( !URL.Valid )
@@ -15758,7 +15784,9 @@ EBrowseReturnVal::Type UEngine::Browse( FWorldContext& WorldContext, FURL URL, F
 		UE_LOGF(LogNet, Log, "Connection failed; returning to Entry");
 		
 		const UGameMapsSettings* GameMapsSettings = GetDefault<UGameMapsSettings>();
-		const FURL DefaultURL = FURL(&URL, *(GameMapsSettings->GetGameDefaultMap() + GameMapsSettings->LocalMapOptions), TRAVEL_Partial);
+		FURL DefaultURL = FURL(&URL, *(GameMapsSettings->GetGameDefaultMap() + GameMapsSettings->LocalMapOptions), TRAVEL_Partial);
+		// LocalMapOptions can carry ?listen too
+		DropListenIfUnsupported(DefaultURL);
 
 		if (!LoadMap(WorldContext, DefaultURL, NULL, Error))
 		{
@@ -15777,6 +15805,8 @@ EBrowseReturnVal::Type UEngine::Browse( FWorldContext& WorldContext, FURL URL, F
 	{
 		// Handle restarting.
 		URL = WorldContext.LastURL;
+		// the restored URL is filtered again (a LastURL from before the cvar was set can still carry ?listen)
+		DropListenIfUnsupported(URL);
 	}
 
 	// Handle normal URL's.
