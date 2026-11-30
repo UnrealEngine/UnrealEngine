@@ -66,7 +66,7 @@ bool FLoadingTests_ReplaceExport_FoundInMemoryDuringConstruction::RunTest(const 
 		TGuardValue<bool> GuardIsInitialLoad(GIsInitialLoad, false);
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 	}
-	if (!TestNull(TEXT("The late object should have been garbage collected"), FindObject<UAsyncLoadingTests_Shared>(LoadingTestScope.Package1, LateObjectName)))
+	if (!TestNull(TEXT("The late object should have been garbage collected"), FindObject<UAsyncLoadingTests_Shared>(Object1->GetPackage(), LateObjectName)))
 	{
 		return false;
 	}
