@@ -41,7 +41,12 @@ bool FD3D12Adapter::IsCPUQueryResolveSupported(D3D12_QUERY_HEAP_TYPE HeapType) c
 
 	if (HeapType == D3D12_QUERY_HEAP_TYPE_COPY_QUEUE_TIMESTAMP)
 	{
-		return bCopyQueueTimestampQueriesSupported;
+		// @todo d3d12 queries - work around NVIDIA driver bug in ResolveQueryData on copy queue timestamp heaps (same issue as
+		// pipeline stats above). The driver indexes CPU-resolve copy queue timestamps at the wrong stride, returning wrong
+		// values and reading past the end of its storage once StartIndex >= Count/2 (access violation in nvwgf2umx).
+		// Unfixed up to driver 621.40. Remove this, or limit it to older drivers, once NVIDIA ships a fix.
+		// This also disables copy queue timestamps on NVIDIA (see AreCopyQueueTimestampQueriesSupported).
+		return bCopyQueueTimestampQueriesSupported && !IsRHIDeviceNVIDIA();
 	}
 
 	return true;
