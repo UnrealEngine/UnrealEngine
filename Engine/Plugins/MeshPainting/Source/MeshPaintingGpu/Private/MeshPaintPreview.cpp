@@ -189,7 +189,7 @@ namespace UE::MeshPaintingGpu
 					{
 						continue;
 					}
-					FUniformExpressionSet const& UniformExpressions = Resource->GetUniformExpressions();
+					const FMaterialUniformView UniformExpressions = Resource->GetUniforms();
 					for (int32 TypeIndex = 0; TypeIndex < NumMaterialTextureParameterTypes; ++TypeIndex)
 					{
 						const EMaterialTextureParameterType Type = (EMaterialTextureParameterType)TypeIndex;
