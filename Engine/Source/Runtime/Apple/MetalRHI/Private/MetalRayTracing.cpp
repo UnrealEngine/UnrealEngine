@@ -2335,20 +2335,56 @@ void FMetalRHICommandContext::RHISetBindingsOnShaderBindingTable(
 	ShaderTable->MarkBufferDirty();
 }
 
+FMetalRayTracingGeometryBufferView::FMetalRayTracingGeometryBufferView(FMetalDevice& InDevice, FMetalRHIBuffer* InBuffer, uint32 InOffset)
+	: FMetalResourceViewBase(InDevice)
+	, Buffer(InBuffer)
+	, Offset(InOffset)
+{
+	check(Buffer);
+	BindlessHandle = Device.GetBindlessDescriptorManager()->AllocateDescriptor(ERHIDescriptorType::BufferSRV);
+	LinkToResource(Buffer.GetReference());
+	UpdateView(nullptr, true);
+}
+
+FMetalRayTracingGeometryBufferView::~FMetalRayTracingGeometryBufferView()
+{
+	Unlink();
+	Device.GetBindlessDescriptorManager()->FreeDescriptor(BindlessHandle);
+}
+
+void FMetalRayTracingGeometryBufferView::UpdateView(FMetalRHICommandContext* Context, const bool bConstructing)
+{
+	MTL_SCOPED_AUTORELEASE_POOL;
+
+	Invalidate();
+
+	// A new descriptor slot must be written, so construction allocates a backing if needed. Later, a buffer
+	// released by RHIReplaceResources has none; keep the old descriptor like SRVs do.
+	FMetalBufferPtr CurrentBuffer = bConstructing ? Buffer->GetCurrentBuffer() : Buffer->GetCurrentBufferOrNull();
+	if (!CurrentBuffer)
+	{
+		return;
+	}
+
+	const uint32 Length = CurrentBuffer->GetLength();
+	checkf(!bConstructing || Offset <= Length, TEXT("Hit group buffer view offset %u is past the end of the %u byte buffer."), Offset, Length);
+
+	// A replace batch can shrink the buffer before replacing the geometry that drops this view.
+	if (!ensureMsgf(Offset <= Length, TEXT("Hit group buffer view offset %u is past the end of the %u byte buffer."), Offset, Length))
+	{
+		return;
+	}
+
+	FViewData Data;
+	Data.InitAsBufferView(CurrentBuffer, Offset, Length - Offset);
+	SetViewData(MoveTemp(Data));
+
+	Device.GetBindlessDescriptorManager()->UpdateDescriptor(Context, BindlessHandle, this, bConstructing ? EMetalDescriptorUpdateType::Immediate : EMetalDescriptorUpdateType::GPU);
+}
+
 void FMetalRayTracingGeometry::SetupHitGroupSystemParameters()
 {
 	const bool bIsTriangles = (Initializer.GeometryType == RTGT_Triangles);
-
-	FMetalBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
-	auto GetBindlessHandle = [BindlessDescriptorManager](FMetalRHIBuffer* Buffer, uint32 ExtraOffset)
-	{
-		if (Buffer)
-		{
-			FRHIDescriptorHandle BindlessHandle = BindlessDescriptorManager->AllocateDescriptor(ERHIDescriptorType::BufferSRV, Buffer->GetCurrentBuffer().GetReference(), ExtraOffset);	
-			return BindlessHandle;
-		}
-		return FRHIDescriptorHandle();
-	};
 
 	ReleaseBindlessHandles();
 
@@ -2359,25 +2395,25 @@ void FMetalRayTracingGeometry::SetupHitGroupSystemParameters()
 	
 	if(IndexBuffer)
 	{
-		HitGroupSystemIndexView = GetBindlessHandle(IndexBuffer, Initializer.IndexBufferOffset);
-		check(HitGroupSystemIndexView.GetIndex());
+		HitGroupSystemIndexView = MakeUnique<FMetalRayTracingGeometryBufferView>(Device, IndexBuffer, Initializer.IndexBufferOffset);
+		check(HitGroupSystemIndexView->GetBindlessHandle().GetIndex());
 	}
 	
 	for (const FRayTracingGeometrySegment& Segment : Initializer.Segments)
 	{
 		FMetalRHIBuffer* VertexBuffer = ResourceCast(Segment.VertexBuffer.GetReference());
-		const FRHIDescriptorHandle VBHandle = GetBindlessHandle(VertexBuffer, Segment.VertexBufferOffset);
-		HitGroupSystemVertexViews.Add(VBHandle);
+		check(VertexBuffer);
+		const FMetalRayTracingGeometryBufferView& VertexView = *HitGroupSystemVertexViews.Add_GetRef(MakeUnique<FMetalRayTracingGeometryBufferView>(Device, VertexBuffer, Segment.VertexBufferOffset));
 
 		FMetalHitGroupSystemParameters& SystemParameters = HitGroupSystemParameters.AddZeroed_GetRef();
 		SystemParameters.RootConstants.SetVertexAndIndexStride(Segment.VertexBufferStride, IndexStride);
 		
-		SystemParameters.BindlessHitGroupSystemVertexBuffer = VBHandle.GetIndex();
+		SystemParameters.BindlessHitGroupSystemVertexBuffer = VertexView.GetBindlessHandle().GetIndex();
 		check(SystemParameters.BindlessHitGroupSystemVertexBuffer);
 		
 		if (bIsTriangles && (IndexBuffer != nullptr))
 		{
-			SystemParameters.BindlessHitGroupSystemIndexBuffer = HitGroupSystemIndexView.GetIndex();
+			SystemParameters.BindlessHitGroupSystemIndexBuffer = HitGroupSystemIndexView->GetBindlessHandle().GetIndex();
 			SystemParameters.RootConstants.IndexBufferOffsetInBytes = IndexStride * Segment.FirstPrimitive * FMetalRayTracingGeometry::IndicesPerPrimitive;
 			SystemParameters.RootConstants.FirstPrimitive = Segment.FirstPrimitive;
 		}
@@ -2386,19 +2422,9 @@ void FMetalRayTracingGeometry::SetupHitGroupSystemParameters()
 
 void FMetalRayTracingGeometry::ReleaseBindlessHandles()
 {
-	FMetalBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
-
-	for (FRHIDescriptorHandle BindlesHandle : HitGroupSystemVertexViews)
-	{
-		FMetalDynamicRHI::Get().DeferredDelete(BindlesHandle);
-	}
+	// The views unlink now and free their descriptors once the GPU is done with them.
 	HitGroupSystemVertexViews.Reset(Initializer.Segments.Num());
-
-	if (HitGroupSystemIndexView.IsValid())
-	{
-		FMetalDynamicRHI::Get().DeferredDelete(HitGroupSystemIndexView);
-		HitGroupSystemIndexView = {};
-	}
+	HitGroupSystemIndexView.Reset();
 }
 
 FMetalRayTracingScene::FMetalRayTracingScene(FMetalDevice& InDevice, FRayTracingSceneInitializer InInitializer)

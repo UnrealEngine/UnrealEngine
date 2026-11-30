@@ -27,6 +27,27 @@ struct FMetalHitGroupSystemParameters
 	uint32 BindlessHitGroupSystemVertexBuffer;
 };
 
+// Bindless raw view of a hit group index or vertex buffer. Linked like an SRV, so it follows
+// defrag moves, renames and RHIReplaceResources of the buffer.
+class FMetalRayTracingGeometryBufferView final : public FMetalResourceViewBase
+{
+public:
+	FMetalRayTracingGeometryBufferView(FMetalDevice& InDevice, FMetalRHIBuffer* InBuffer, uint32 InOffset);
+	virtual ~FMetalRayTracingGeometryBufferView() override;
+
+	virtual void UpdateView(FMetalRHICommandContext* Context, const bool bConstructing) override;
+
+	FRHIDescriptorHandle GetBindlessHandle() const
+	{
+		return BindlessHandle;
+	}
+
+private:
+	TRefCountPtr<FMetalRHIBuffer> Buffer;
+	uint32 Offset;
+	FRHIDescriptorHandle BindlessHandle;
+};
+
 class FMetalRayTracingGeometry : public FRHIRayTracingGeometry
 {
 public:
@@ -71,8 +92,8 @@ private:
 
 	FMetalAccelerationStructure* AccelerationStructure = nullptr;
 	
-	TArray<FRHIDescriptorHandle> HitGroupSystemVertexViews;
-	FRHIDescriptorHandle HitGroupSystemIndexView;
+	TArray<TUniquePtr<FMetalRayTracingGeometryBufferView>> HitGroupSystemVertexViews;
+	TUniquePtr<FMetalRayTracingGeometryBufferView> HitGroupSystemIndexView;
 	
 	NS::Array* GeometryDescriptors =  nullptr;
 };
