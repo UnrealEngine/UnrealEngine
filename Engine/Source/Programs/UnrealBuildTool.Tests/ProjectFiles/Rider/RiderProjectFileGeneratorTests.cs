@@ -13,6 +13,24 @@ namespace UnrealBuildTool.Tests;
 public class RiderProjectFileGeneratorTests
 {
 	/// <summary>
+	/// Saves the process-wide flag that ConfigureProjectFileGeneration sets
+	/// </summary>
+	[TestInitialize]
+	public void SaveGenerateProjectFiles()
+	{
+		_generateProjectFiles = ProjectFileGenerator.GenerateProjectFiles;
+	}
+
+	/// <summary>
+	/// Restores the process-wide flag that ConfigureProjectFileGeneration sets
+	/// </summary>
+	[TestCleanup]
+	public void RestoreGenerateProjectFiles()
+	{
+		ProjectFileGenerator.GenerateProjectFiles = _generateProjectFiles;
+	}
+
+	/// <summary>
 	/// Checks that -Game makes Rider generate the project files of a single game, without the engine programs
 	/// </summary>
 	[TestMethod]
@@ -47,6 +65,8 @@ public class RiderProjectFileGeneratorTests
 	}
 
 	private static readonly FileReference s_gameProject = new("/NotARealPath/Game/Game.uproject");
+
+	private bool _generateProjectFiles;
 
 	/// <summary>
 	/// Rider project generator that shows whether the engine programs are included

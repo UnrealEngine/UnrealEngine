@@ -11,9 +11,6 @@ namespace UnrealBuildTool
 	{
 		public override string ProjectFileExtension => ".json";
 
-		private readonly DirectoryReference _engineSourceProgramsDirectory =
-			DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Programs");
-
 		private readonly CommandLineArguments _arguments;
 
 		/// <summary>
@@ -225,12 +222,18 @@ namespace UnrealBuildTool
 				// Check to see if this is an Engine target.  That is, the target is located under the "Engine" folder
 				bool isEngineTarget = false;
 				bool wantProjectFileForTarget = true;
+				bool forceProgramInProject = false;
 				if (targetFilePath.IsUnderDirectory(Unreal.EngineDirectory))
 				{
 					// This is an engine target
 					isEngineTarget = true;
 
-					if (targetFilePath.IsUnderDirectory(_engineSourceProgramsDirectory))
+					// A program passed with -project= is wanted whatever IncludeEnginePrograms says
+					if (DoesProgramMatchOnlyGameProject(targetFilePath))
+					{
+						forceProgramInProject = true;
+					}
+					else if (Unreal.GetExtensionDirs(Unreal.EngineDirectory, "Source/Programs").Any(x => targetFilePath.IsUnderDirectory(x)))
 					{
 						wantProjectFileForTarget = IncludeEnginePrograms;
 					}
@@ -246,6 +249,16 @@ namespace UnrealBuildTool
 
 					FileReference? checkProjectFile =
 						allGames.FirstOrDefault(x => targetFilePath.IsUnderDirectory(x.Directory));
+					// A program's target file can be outside its .uproject directory, so use the -project= program's project, or look the project up by name
+					if (checkProjectFile == null && forceProgramInProject)
+					{
+						checkProjectFile = OnlyGameProject;
+					}
+					if (checkProjectFile == null && targetFilePath.ContainsName("Programs", 0))
+					{
+						string baseName = targetFilePath.GetFileNameWithoutAnyExtensions();
+						checkProjectFile = allGames.FirstOrDefault(x => x.GetFileNameWithoutAnyExtensions().Equals(baseName, StringComparison.OrdinalIgnoreCase));
+					}
 					if (checkProjectFile == null)
 					{
 						rulesAssembly = RulesCompiler.CreateEngineRulesAssembly(false, false, false, logger);
@@ -267,6 +280,10 @@ namespace UnrealBuildTool
 					string projectFileNameBase;
 					if (targetRulesObject.Type == TargetType.Program)
 					{
+						if (!forceProgramInProject && !IncludeEnginePrograms && isEngineTarget)
+						{
+							continue;
+						}
 						isProgramTarget = true;
 						projectFileNameBase = targetName;
 					}
