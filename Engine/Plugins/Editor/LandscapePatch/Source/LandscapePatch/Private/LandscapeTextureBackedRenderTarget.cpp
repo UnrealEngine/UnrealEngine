@@ -14,7 +14,10 @@
 #include "TextureResource.h"
 #include "UObject/ObjectSaveContext.h"
 #include "RenderCaptureInterface.h"
+
+#if WITH_EDITOR
 #include "RenderCooker/TextureBuildData.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LandscapeTextureBackedRenderTarget)
 

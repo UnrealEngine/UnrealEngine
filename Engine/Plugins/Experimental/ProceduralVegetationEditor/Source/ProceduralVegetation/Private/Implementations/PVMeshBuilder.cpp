@@ -38,7 +38,10 @@
 
 #include "Utils/PVAttributes.h"
 #include "Utils/PVDynamicMeshVertexAttribute.h"
+
+#if WITH_EDITOR
 #include "RenderCooker/TextureBuildData.h"
+#endif
 
 namespace PV::MeshBuilder::Internal
 {

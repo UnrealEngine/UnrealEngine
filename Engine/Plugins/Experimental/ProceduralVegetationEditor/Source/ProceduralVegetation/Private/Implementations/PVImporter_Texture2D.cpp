@@ -22,7 +22,10 @@
 #include "SpatialAlgo/PCGMarchingSquares.h"
 #include "CompGeom/Delaunay2.h"
 #include "Selections/MeshConnectedComponents.h"
+
+#if WITH_EDITOR
 #include "RenderCooker/TextureBuildData.h"
+#endif
 
 namespace PV::Texture2DImport::Internal
 {
