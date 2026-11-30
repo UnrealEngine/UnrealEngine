@@ -23,6 +23,7 @@
 #include "SceneInterface.h"
 #include "SkeletalMeshDeformerHelpers.h"
 #include "SkeletalRenderPublic.h"
+#include "StateStream/StateStreamGameInterface.h"
 #include "Tests/AutomationCommon.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOptimusSkinnedMeshComponentSourceRenderLodTest, "System.Plugins.DeformerGraph.ComponentSource.SkinnedMeshUsesRenderLOD",
@@ -272,7 +273,7 @@ bool FOptimusSkinnedMeshReadOnlyGraphTest::RunTest(const FString& Parameters)
 
 	// A writer graph allocates the deformed positions; the next graph only reads them. RDG validation fails that graph
 	// if the reader requests a different external access than the one the buffers are registered with.
-	ENQUEUE_RENDER_COMMAND(OptimusSkinnedMeshReadOnlyGraph)([Scene, MeshObject, &ReadProxy, &bHasDeformedPositions](FRHICommandListImmediate& RHICmdList)
+	ENQUEUE_SCENE_UPDATE(OptimusSkinnedMeshReadOnlyGraph, Scene)([Scene, MeshObject, &ReadProxy, &bHasDeformedPositions](FRHICommandListImmediate& RHICmdList)
 	{
 		Scene->UpdateAllPrimitiveSceneInfos(RHICmdList);
 		const int32 LodIndex = MeshObject->GetLOD();

@@ -20,6 +20,7 @@
 #include "SkeletalRenderNanite.h"
 #include "SkeletalRenderPublic.h"
 #include "SkinnedAssetCompiler.h"
+#include "StateStream/StateStreamGameInterface.h"
 #include "Tests/AutomationCommon.h"
 #include "UObject/Package.h"
 
@@ -32,9 +33,8 @@ namespace UE::SkeletalMesh::DeformerHelpersTests
 		const FPrimitiveComponentId ComponentId = Component.GetPrimitiveSceneId();
 
 		bool bHasMeshObject = false;
-		ENQUEUE_RENDER_COMMAND(GetDeformerMeshObject)([Scene, ComponentId, &bHasMeshObject](FRHICommandListImmediate& RHICmdList)
+		ENQUEUE_SCENE_UPDATE(GetDeformerMeshObject, Scene)([Scene, ComponentId, &bHasMeshObject](FRHICommandListImmediate& RHICmdList)
 		{
-			// Primitives added this frame reach the component id lookup only once the scene updates; no frame renders in between.
 			Scene->UpdateAllPrimitiveSceneInfos(RHICmdList);
 			bHasMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(Scene, ComponentId) != nullptr;
 		});
