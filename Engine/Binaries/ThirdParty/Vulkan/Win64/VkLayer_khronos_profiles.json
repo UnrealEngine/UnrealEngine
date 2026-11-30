@@ -4,7 +4,7 @@
         "name": "VK_LAYER_KHRONOS_profiles",
         "type": "GLOBAL",
         "library_path": ".\\VkLayer_khronos_profiles.dll",
-        "api_version": "1.4.341",
+        "api_version": "1.4.363",
         "implementation_version": "1.3.0",
         "status": "STABLE",
         "description": "Khronos Profiles layer",

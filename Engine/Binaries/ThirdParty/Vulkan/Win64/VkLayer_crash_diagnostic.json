@@ -5,10 +5,14 @@
         "type": "GLOBAL",
         "status": "BETA",
         "library_path": ".\\VkLayer_crash_diagnostic.dll",
-        "api_version": "1.4.341",
+        "api_version": "1.4.360",
         "implementation_version": "1",
         "description": "Crash Diagnostic Layer is a crash/hang debugging tool that helps determines GPU progress in a Vulkan application.",
-        "platforms": [ "WINDOWS", "LINUX", "ANDROID" ],
+        "platforms": [
+            "WINDOWS",
+            "LINUX",
+            "ANDROID"
+        ],
         "url": "https://vulkan.lunarg.com/doc/sdk/latest/windows/crash_diagnostic_layer.html",
         "enable_environment": {
             "VK_CRASH_DIAGNOSTIC_ENABLE": "1"
@@ -344,7 +348,7 @@
                                             "version": 1,
                                             "description": "'Log Vulkan commands that use semaphores' requires 'Track semaphores' to be enabled",
                                             "informative": "Are you sure you want to enable 'Log Vulkan commands that use semaphores'?",
-                                            "severity": "INFO",
+                                            "severity": "INFORMATION",
                                             "conditions": [
                                                 {
                                                     "setting": {

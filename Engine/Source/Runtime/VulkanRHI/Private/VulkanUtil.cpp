@@ -550,7 +550,7 @@ void FVulkanDynamicRHI::DumpCrashMarkers()
 							const uint64_t UpperAddress = (AddrInfo.reportedAddress | (AddrInfo.addressPrecision - 1));
 
 							AddrStr += FString::Printf(TEXT("\n    - %s : 0x%016llX (range:0x%016llX-0x%016llX)"), 
-								VK_TYPE_TO_STRING(VkDeviceFaultAddressTypeEXT, AddrInfo.addressType),
+								VK_TYPE_TO_STRING(VkDeviceFaultAddressTypeKHR, AddrInfo.addressType),
 								AddrInfo.reportedAddress, LowerAddress, UpperAddress);
 						}
 						return AddrStr;
