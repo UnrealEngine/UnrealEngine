@@ -642,10 +642,10 @@ void UWorldPartitionChangelistValidator::OnInvalidDataLayerAssetType(const UData
 void UWorldPartitionChangelistValidator::OnDataLayerHierarchyTypeMismatch(const UDataLayerInstance* DataLayerInstance, const UDataLayerInstance* Parent, EDataLayerHierarchyInvalidReason Reason)
 {
 	// Parent can be a further ancestor for load filter reasons, and changing any data layer in between can cause the mismatch
-	bool bIsRelevant = bSubmittingWorldDataLayers || Filter(Parent);
-	for (const UDataLayerInstance* DataLayerInChain = DataLayerInstance; DataLayerInChain && (DataLayerInChain != Parent) && !bIsRelevant; DataLayerInChain = DataLayerInChain->GetParent())
+	bool bIsRelevant = bSubmittingWorldDataLayers || Filter(Parent) || Filter(DataLayerInstance);
+	for (const UDataLayerInstance* Ancestor = DataLayerInstance->GetParent(); Ancestor && (Ancestor != Parent) && !bIsRelevant; Ancestor = Ancestor->GetParent())
 	{
-		bIsRelevant = Filter(DataLayerInChain);
+		bIsRelevant = Filter(Ancestor);
 	}
 
 	if (bIsRelevant)
