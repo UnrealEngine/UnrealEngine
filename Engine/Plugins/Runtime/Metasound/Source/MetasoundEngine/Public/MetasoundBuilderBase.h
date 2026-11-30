@@ -674,15 +674,15 @@ protected:
 		}
 		else
 		{
+			if (!Parent)
+			{
+				Parent = GetTransientPackage();
+			}
+
 			FName ObjectName = BuilderOptions.Name;
 			if (!ObjectName.IsNone())
 			{
 				ObjectName = MakeUniqueObjectName(Parent, UClassType::StaticClass(), BuilderOptions.Name);
-			}
-
-			if (!Parent)
-			{
-				Parent = GetTransientPackage();
 			}
 
 			MetaSound = NewObject<UClassType>(Parent, ObjectName, RF_Public | RF_Transient);
