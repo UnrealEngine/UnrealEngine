@@ -26,7 +26,6 @@
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialFunctionInstance.h"
-#include "Materials/MaterialInsights.h"
 #include "Materials/MaterialInstance.h"
 #include "MIR/MIRValues.h"
 #include "UObject/Package.h"
@@ -205,25 +204,30 @@ bool FMaterialTranslationPartialUniformInCompositeTest::RunTest(const FString& P
 		Material->GetEditorOnlyData()->BaseColor.Connect(0, Append);
 		Material->UpdateCachedExpressionData();
 
-		FMaterialInsights Insights;
 		FTranslation Translation;
-		Translation.Insights = &Insights;
 		if (!Translation.TranslateOrError(*this, *Material))
 		{
 			return false;
 		}
 
-		// The IR dump shows the preshader instruction reading the texture size.
+		// The uniform table reads the texture size from the texture.
 		if (bTextureSize)
 		{
-			UTEST_TRUE(TEXT("Texture size: the IR dump shows the instruction reading it"), Insights.IRString.Contains(TEXT("TextureSize("), ESearchCase::CaseSensitive));
+			const FMaterialUniformTable& UniformTable = Translation.CompilationOutput.UniformTable;
+			UTEST_EQUAL(TEXT("Texture size: the uniform table has one value read from a texture"), UniformTable.TextureValues.Num(), 1);
+			UTEST_TRUE(TEXT("Texture size: the value is the size of the texture"), UniformTable.TextureValues[0].Value == EMaterialTextureValue::Size);
+
+			// Nothing samples the texture, which is still one of the textures of the material.
+			const TConstArrayView<FMaterialTextureParameterInfo> Textures = UniformTable.TextureParameters[(uint32)EMaterialTextureParameterType::Standard2D];
+			UTEST_EQUAL(TEXT("Texture size: the texture the value is read from has a row"), Textures.Num(), 1);
+			UTEST_EQUAL(TEXT("Texture size: the row is of the texture the value is read from"), Textures[0].TextureIndex, UniformTable.TextureValues[0].TextureIndex);
 		}
 
 		// The uniform read in part is the vector one with a single component in the buffer.
-		const MIR::FPrimitiveUniform* Uniform = nullptr;
+		const MIR::FPrimitiveUniformRef* Uniform = nullptr;
 		for (const MIR::FValue* Value : Translation.Module.GetValues())
 		{
-			const MIR::FPrimitiveUniform* PrimitiveUniform = MIR::As<MIR::FPrimitiveUniform>(Value);
+			const MIR::FPrimitiveUniformRef* PrimitiveUniform = MIR::As<MIR::FPrimitiveUniformRef>(Value);
 			if (PrimitiveUniform && PrimitiveUniform->Type.IsVector() && PrimitiveUniform->Analysis_PreshaderOffset && PrimitiveUniform->Analysis_NumAllocatedComponents() == 1)
 			{
 				Uniform = PrimitiveUniform;
@@ -317,7 +321,7 @@ bool FMaterialTranslationFunctionParameterOverridesTest::RunTest(const FString& 
 		}
 		for (const MIR::FValue* Value : Translation.Module.GetValues())
 		{
-			if (const MIR::FTextureUniform* Uniform = Value->As<MIR::FTextureUniform>())
+			if (const MIR::FTextureUniformRef* Uniform = Value->As<MIR::FTextureUniformRef>())
 			{
 				OutTextures.AddUnique(Uniform->Texture);
 			}

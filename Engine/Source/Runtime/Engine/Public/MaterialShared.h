@@ -78,6 +78,7 @@ class USubsurfaceProfile;
 class UTexture;
 class UTexture2D;
 class FMaterialTextureParameterInfo;
+class FMaterialUniformView;
 class FMaterialExternalTextureParameterInfo;
 class FMeshMaterialShaderMapLayout;
 struct FMaterialShaderTypes;
@@ -412,9 +413,9 @@ public:
 	/** Returns true if this is a stack that with a preallocated layout of layers (for example when we are using a URuntimeVirtualTexture). */
 	inline bool IsPreallocatedStack() const { return PreallocatedStackTextureIndex != INDEX_NONE; }
 	/** Get the array of UTexture objects for the expressions that in the layers of this stack. Can return nullptr objects for layers that don't hold UTexture2D references. */
-	void GetTextureValues(const FMaterialRenderContext& Context, const FUniformExpressionSet& UniformExpressionSet, UTexture const** OutValues) const;
+	void GetTextureValues(const FMaterialRenderContext& Context, const FMaterialUniformView& Uniforms, UTexture const** OutValues) const;
 	/** Get the URuntimeVirtualTexture object if one was used to initialize this stack. */
-	void GetTextureValue(const FMaterialRenderContext& Context, const FUniformExpressionSet& UniformExpressionSet, const URuntimeVirtualTexture*& OutValue) const;
+	void GetTextureValue(const FMaterialRenderContext& Context, const FMaterialUniformView& Uniforms, const URuntimeVirtualTexture*& OutValue) const;
 	/** Get the USparseVolumeTexture object if one was used to initialize this stack. */
 	void GetTextureValue(const FMaterialRenderContext& Context, const FUniformExpressionSet& UniformExpressionSet, const USparseVolumeTexture * &OutValue) const;
 
@@ -454,6 +455,8 @@ public:
 	LAYOUT_ARRAY(int32, LayerUniformExpressionIndices, VIRTUALTEXTURE_SPACE_MAXLAYERS);
 	/** Index of a texture reference if we create a stack from a single known texture that has it's own layer stack. */
 	LAYOUT_FIELD(int32, PreallocatedStackTextureIndex);
+	/** Offset in bytes of the page table in the uniform buffer of a uniform table, followed by the second page table of a stack of more than four layers, then by the indirection texture. */
+	LAYOUT_FIELD_INITIALIZED(uint16, ResourceOffset, 0);
 	LAYOUT_FIELD_EDITORONLY(EShaderFrequencyMask, ShaderFrequencyMask);
 };
 
@@ -474,6 +477,10 @@ public:
 	}
 	
 	LAYOUT_FIELD(FGuid, TagGuid);
+	/** Whether the textures of the tag are in the uniform buffer of a uniform table. */
+	LAYOUT_FIELD_INITIALIZED(bool, bHasResources, false);
+	/** Offset in bytes of the tag buffer in the uniform buffer of a uniform table, followed by the page table, then by the physical textures. */
+	LAYOUT_FIELD_INITIALIZED(uint16, ResourceOffset, 0);
 	LAYOUT_FIELD_EDITORONLY(EShaderFrequencyMask, ShaderFrequencyMask);
 };
 
@@ -613,6 +620,8 @@ public:
 	LAYOUT_FIELD_INITIALIZED(int32, TextureIndex, INDEX_NONE);
 	LAYOUT_FIELD(TEnumAsByte<ESamplerSourceMode>, SamplerSource);
 	LAYOUT_FIELD_INITIALIZED(uint8, VirtualTextureLayerIndex, UINT8_MAX);
+	/** Offset in bytes of the texture in the uniform buffer of a uniform table, its sampler following. */
+	LAYOUT_FIELD_INITIALIZED(uint16, ResourceOffset, 0);
 	LAYOUT_FIELD_EDITORONLY(EShaderFrequencyMask, ShaderFrequencyMask);
 	LAYOUT_FIELD_EDITORONLY(bool, bResolvedHalfPrecision);	// Resolved mediump-vs-full decision for this binding's declared element type (Texture2D<min16float4> when true), read by GetLDRTextureType()
 };
@@ -637,6 +646,8 @@ public:
 	LAYOUT_FIELD(FHashedMaterialParameterInfo, ParameterInfo);
 	LAYOUT_FIELD(int32, TextureCollectionIndex);
 	LAYOUT_FIELD_INITIALIZED(bool, bIsVirtualCollection, false);
+	/** Offset in bytes of the collection in the uniform buffer of a uniform table. */
+	LAYOUT_FIELD_INITIALIZED(uint16, ResourceOffset, 0);
 	LAYOUT_FIELD_EDITORONLY(EShaderFrequencyMask, ShaderFrequencyMask);
 };
 
@@ -659,6 +670,8 @@ public:
 	LAYOUT_FIELD(FScriptName, ParameterName);
 	LAYOUT_FIELD(FGuid, ExternalTextureGuid);
 	LAYOUT_FIELD(int32, SourceTextureIndex);
+	/** Offset in bytes of the texture in the uniform buffer of a uniform table, its sampler following. */
+	LAYOUT_FIELD_INITIALIZED(uint16, ResourceOffset, 0);
 	LAYOUT_FIELD_EDITORONLY(EShaderFrequencyMask, ShaderFrequencyMask);
 };
 
@@ -938,6 +951,7 @@ protected:
 	friend class FMaterialRenderProxy;
 	friend class FMaterialVirtualTextureStack;
 	friend class FDebugUniformExpressionSet;
+	friend class FMaterialUniformView;
 	friend class UMaterialInstance;
 	friend struct MIR::FDebugDumpIRState;
 
@@ -972,6 +986,185 @@ protected:
 	// FUniformExpressionSet are getting copied with shadermaps, so things are usually copied by value, so having a pointer makes things trickier
 	LAYOUT_FIELD(TMemoryImageArray<FCompactUniformExpressionSet>, CompactUniformsVSOptional);
 
+};
+
+/** A value a material reads from one of its textures other than by sampling it. */
+enum class EMaterialTextureValue : uint8
+{
+	Size,
+	TexelSize,
+	/** One of the vectors a runtime virtual texture gives its shaders. */
+	RuntimeVirtualTextureUniform,
+
+	// TODO: Unimplemented.
+	ExternalTextureCoordinateScaleRotation,
+	ExternalTextureCoordinateOffset,
+	SparseVolumeTextureUniform,
+};
+DECLARE_INTRINSIC_TYPE_LAYOUT(EMaterialTextureValue);
+
+/** A value read from a texture and the words of the uniform buffer it is written to. */
+class FMaterialTextureValueInfo
+{
+	DECLARE_TYPE_LAYOUT(FMaterialTextureValueInfo, NonVirtual);
+public:
+	LAYOUT_FIELD(FHashedMaterialParameterInfo, ParameterInfo);
+	LAYOUT_FIELD_INITIALIZED(int32, TextureIndex, INDEX_NONE);
+	LAYOUT_FIELD(uint16, BufferOffset);
+	LAYOUT_FIELD(uint8, ComponentCount);
+	LAYOUT_FIELD(EMaterialTextureValue, Value);
+	/** Which of the vectors of the value is read. */
+	LAYOUT_FIELD_INITIALIZED(uint8, Element, 0);
+	/** Whether the components are doubles, written as their high parts followed by their low ones. */
+	LAYOUT_FIELD_INITIALIZED(bool, bDouble, false);
+};
+
+/** A value of the uniform buffer the renderer packs for the shaders, one or more vectors of four words. */
+enum class EMaterialUniformValue : uint8
+{
+	/** Of a virtual texture of the table. One vector. */
+	VirtualTexture,
+	/** Of the page table of a virtual texture stack. Two vectors. */
+	VirtualTexturePageTable,
+	/** Of a sparse volume texture of the table. Two vectors. */
+	SparseVolumeTexture,
+	/** Of a virtual texture collection of the table. UE::HLSL::IndirectVirtualTextureUniformDWord4Count vectors. */
+	VirtualTextureCollection,
+	/** Of the page table of a material cache tag stack. One vector. */
+	MaterialCacheTag,
+	/** Of the field of a material cache field stack. Eight vectors. */
+	MaterialCacheField,
+};
+DECLARE_INTRINSIC_TYPE_LAYOUT(EMaterialUniformValue);
+
+/** One vector of a packed value and the words of the uniform buffer it is written to. */
+class FMaterialUniformValueInfo
+{
+	DECLARE_TYPE_LAYOUT(FMaterialUniformValueInfo, NonVirtual);
+public:
+	LAYOUT_FIELD(EMaterialUniformValue, Value);
+	LAYOUT_FIELD(uint8, Element);
+	/** Index of what the value is of, among the ones of its kind in the table. */
+	LAYOUT_FIELD(uint16, SourceIndex);
+	LAYOUT_FIELD(uint16, BufferOffset);
+};
+
+/**
+ * The uniforms of a translated material: what provides the value of each one and where it goes in the uniform buffer.
+ * The buffer starts with the primitive values, addressed in words. The resources follow, addressed in bytes.
+ */
+class FMaterialUniformTable
+{
+	DECLARE_TYPE_LAYOUT(FMaterialUniformTable, NonVirtual);
+public:
+	FMaterialUniformTable() : NumPrimitiveFloat4s(0u), NumHalfHeadFloat4s(0u), NumHalfTailFloat4s(0u), SharedSamplersOffset(0u) {}
+
+	UE::Shader::FValue GetDefaultParameterValue(EMaterialParameterType Type, uint32 Offset) const
+	{
+		return UE::Shader::FValue::FromMemoryImage(GetShaderValueType(Type), DefaultValues.GetData() + Offset);
+	}
+
+	const FCompactUniformExpressionSet* GetCompactUniformsVS() const
+	{
+		return CompactUniformsVS.IsEmpty() ? nullptr : &CompactUniformsVS[0];
+	}
+
+#if WITH_EDITOR
+	/** Appends Value to DefaultValues and returns its offset. */
+	uint32 AddDefaultParameterValue(const UE::Shader::FValue& Value);
+
+	int32 FindOrAddNumericParameter(EMaterialParameterType Type, const FMaterialParameterInfo& ParameterInfo, uint32 DefaultValueOffset);
+
+	/**
+	 * Lays out the uniform buffer, which sets the offset of every resource, and returns the structs declaring it to
+	 * the shader compiler: the buffer, then the one holding the parts the vertex stage reads when CompactUniformsVS
+	 * asks for it. The caller deletes them.
+	 */
+	TArray<FShaderParametersMetadata*> CreateBufferStructs();
+#endif
+
+	/** The numeric parameters, and the words the value of each is written to. A bool is written to bits. */
+	LAYOUT_FIELD(TMemoryImageArray<FMaterialNumericParameterInfo>, NumericParameters);
+	LAYOUT_FIELD(TMemoryImageArray<FMaterialUniformParameterEvaluation>, NumericParameterSlots);
+	LAYOUT_FIELD(TMemoryImageArray<uint8>, DefaultValues);
+
+	LAYOUT_ARRAY(TMemoryImageArray<FMaterialTextureParameterInfo>, TextureParameters, NumMaterialTextureParameterTypes);
+	LAYOUT_FIELD(TMemoryImageArray<FMaterialExternalTextureParameterInfo>, ExternalTextureParameters);
+	LAYOUT_FIELD(TMemoryImageArray<FMaterialTextureCollectionParameterInfo>, TextureCollectionParameters);
+	LAYOUT_FIELD(TMemoryImageArray<FMaterialTextureValueInfo>, TextureValues);
+
+	/** The layers of a stack index the virtual textures. */
+	LAYOUT_FIELD(TMemoryImageArray<FMaterialVirtualTextureStack>, VTStacks);
+	LAYOUT_FIELD(TMemoryImageArray<FMaterialCacheTagStack>, MaterialCacheTagStacks);
+	LAYOUT_FIELD(TMemoryImageArray<FMaterialCacheFieldStack>, MaterialCacheFieldStacks);
+	LAYOUT_FIELD(TMemoryImageArray<FMaterialUniformValueInfo>, UniformValues);
+
+	/** Ids of the parameter collections the material reads. */
+	LAYOUT_FIELD(TMemoryImageArray<FGuid>, ParameterCollections);
+
+	/** Computes primitive values from the ones written. */
+	LAYOUT_FIELD(UE::Shader::FPreshaderData, PreshaderData);
+
+	/** Size of the primitive values in float4s, and of the half precision ones at their head and tail. */
+	LAYOUT_FIELD(uint32, NumPrimitiveFloat4s);
+	LAYOUT_FIELD(uint16, NumHalfHeadFloat4s);
+	LAYOUT_FIELD(uint16, NumHalfTailFloat4s);
+
+	/** Offset in bytes of the wrap sampler of the world texture group, the clamp one following. */
+	LAYOUT_FIELD(uint16, SharedSamplersOffset);
+
+	LAYOUT_FIELD(FRHIUniformBufferLayoutInitializer, UniformBufferLayoutInitializer);
+
+	/** Empty, or the one buffer the parts of the uniform buffer the vertex stage reads are copied to. */
+	LAYOUT_FIELD(TMemoryImageArray<FCompactUniformExpressionSet>, CompactUniformsVS);
+};
+
+class FMaterialCompilationOutput;
+
+/** Read access to the uniforms of a translated material, held by its uniform table or by its uniform expression set. */
+class FMaterialUniformView
+{
+public:
+	ENGINE_API explicit FMaterialUniformView(const FMaterialCompilationOutput& InCompilationOutput);
+
+	ENGINE_API TConstArrayView<FMaterialTextureParameterInfo> GetTextureParameters(EMaterialTextureParameterType Type) const;
+	int32 GetNumTextures(EMaterialTextureParameterType Type) const { return GetTextureParameters(Type).Num(); }
+	const FMaterialTextureParameterInfo& GetTextureParameter(EMaterialTextureParameterType Type, int32 Index) const { return GetTextureParameters(Type)[Index]; }
+
+	ENGINE_API void GetGameThreadTextureValue(EMaterialTextureParameterType Type, int32 Index, const UMaterialInterface* MaterialInterface, const FMaterial& Material, UTexture*& OutValue, bool bAllowOverride = true) const;
+	ENGINE_API void GetTextureValue(EMaterialTextureParameterType Type, int32 Index, const FMaterialRenderContext& Context, const FMaterial& Material, const UTexture*& OutValue) const;
+	ENGINE_API void GetTextureValue(int32 Index, const FMaterialRenderContext& Context, const FMaterial& Material, const URuntimeVirtualTexture*& OutValue) const;
+	ENGINE_API void GetTextureValue(int32 Index, const FMaterialRenderContext& Context, const FMaterial& Material, const USparseVolumeTexture*& OutValue) const;
+
+	ENGINE_API TConstArrayView<FMaterialTextureCollectionParameterInfo> GetTextureCollectionParameters() const;
+	int32 GetNumTextureCollections() const { return GetTextureCollectionParameters().Num(); }
+	ENGINE_API void GetGameThreadTextureCollectionValue(int32 Index, const UMaterialInterface* MaterialInterface, const FMaterial& Material, UTextureCollection*& OutValue) const;
+	ENGINE_API void GetTextureCollectionValue(int32 Index, const FMaterialRenderContext& Context, const FMaterial& Material, const UTextureCollection*& OutValue) const;
+
+	ENGINE_API TConstArrayView<FMaterialExternalTextureParameterInfo> GetExternalTextureParameters() const;
+	bool HasExternalTextureExpressions() const { return !GetExternalTextureParameters().IsEmpty(); }
+
+	ENGINE_API TConstArrayView<FMaterialNumericParameterInfo> GetNumericParameters() const;
+	ENGINE_API UE::Shader::FValue GetDefaultParameterValue(EMaterialParameterType Type, uint32 Offset) const;
+
+	ENGINE_API TConstArrayView<FMaterialVirtualTextureStack> GetVTStacks() const;
+	ENGINE_API TConstArrayView<FMaterialCacheTagStack> GetMaterialCacheTagStacks() const;
+	ENGINE_API TConstArrayView<FMaterialCacheFieldStack> GetMaterialCacheFieldStacks() const;
+	ENGINE_API TConstArrayView<FGuid> GetParameterCollections() const;
+
+	ENGINE_API const FRHIUniformBufferLayoutInitializer& GetUniformBufferLayoutInitializer() const;
+	ENGINE_API const FCompactUniformExpressionSet* GetCompactUniformsVS() const;
+
+	/** Number of preshaders evaluated one by one, which a uniform table has none of. */
+	ENGINE_API int32 GetNumPreshaders() const;
+
+	/** Hash of the RHI textures the 2D textures refer to, which changes when one of them streams mips in or out. */
+	ENGINE_API uint32 GetReferencedTexture2DRHIHash(const FMaterialRenderContext& MaterialRenderContext) const;
+
+private:
+	/** Null when the uniform expression set holds the uniforms. */
+	const FMaterialUniformTable* UniformTable;
+	const FUniformExpressionSet& UniformExpressionSet;
 };
 
 /**
@@ -1019,7 +1212,8 @@ public:
 		bUsesCustomizedUVs(false),
 		bUsesOpacityMask(false),
 		bUsesCustomHLSLPixelDiscard(false),
-		bUsesOpacity(false)
+		bUsesOpacity(false),
+		bUsesUniformTable(false)
 	{
 #if WITH_EDITOR
 		FMemory::Memzero(EstimatedLWCFuncUsagesVS);
@@ -1097,7 +1291,11 @@ public:
 	/** true if the material uses the Velocity SceneTexture lookup */
 	bool UsesVelocitySceneTexture() const { return IsSceneTextureUsed(PPI_Velocity); }
 
+	/** Whether UniformTable holds the uniforms of the material, rather than UniformExpressionSet. */
+	bool UsesUniformTable() const { return bUsesUniformTable; }
+
 	LAYOUT_FIELD(FUniformExpressionSet, UniformExpressionSet);
+	LAYOUT_FIELD(FMaterialUniformTable, UniformTable);
 
 	/** User scene texture inputs to this material, these will use slots not taken up by the UsedSceneTextures bitfield below */
 	LAYOUT_FIELD(TMemoryImageArray<FScriptName>, UserSceneTextureInputs);
@@ -1207,6 +1405,8 @@ public:
 
 	/** True if the opacity isn't constant 1.0 (after constant folding). */
 	LAYOUT_BITFIELD(uint8, bUsesOpacity, 1);
+
+	LAYOUT_BITFIELD(uint8, bUsesUniformTable, 1);
 };
 
 struct FDebugShaderPipelineInfo
@@ -2036,7 +2236,7 @@ public:
 	/** Only the legacy translator emits these; use FMaterial::GetPreshaderStats for a count that covers both translators. */
 	uint32 GetNumPreshaders() const { return GetContent()->MaterialCompilationOutput.UniformExpressionSet.UniformPreshaders.Num(); }
 #endif
-	uint32 GetNumVirtualTextureStacks() const { return GetContent()->MaterialCompilationOutput.UniformExpressionSet.VTStacks.Num(); }
+	uint32 GetNumVirtualTextureStacks() const { return GetUniforms().GetVTStacks().Num(); }
 	uint8 GetRuntimeVirtualTextureOutputAttributeMask() const { return GetContent()->MaterialCompilationOutput.RuntimeVirtualTextureOutputAttributeMask; }
 	bool UsesSceneTexture(uint32 TexId) const { return (GetContent()->MaterialCompilationOutput.UsedSceneTextures & (1ull << TexId)) != 0; }
 	TConstArrayView<FScriptName> GetUserSceneTextureInputs() const { return GetContent()->MaterialCompilationOutput.UserSceneTextureInputs; }
@@ -2062,6 +2262,7 @@ public:
 	}
 
 	const FUniformExpressionSet& GetUniformExpressionSet() const { return GetContent()->MaterialCompilationOutput.UniformExpressionSet; }
+	FMaterialUniformView GetUniforms() const { return FMaterialUniformView(GetContent()->MaterialCompilationOutput); }
 	const FRHIUniformBufferLayout* GetUniformBufferLayout() const { return UniformBufferLayout; }
 	const FRHIUniformBufferLayout* GetUniformBufferLayoutVS() const { return UniformBufferLayoutVS; }
 
@@ -2861,6 +3062,7 @@ public:
 
 	// Accessors.
 	ENGINE_API const FUniformExpressionSet& GetUniformExpressions() const;
+	ENGINE_API FMaterialUniformView GetUniforms() const;
 	ENGINE_API TArrayView<const FMaterialTextureParameterInfo> GetUniformTextureExpressions(EMaterialTextureParameterType Type) const;
 	ENGINE_API TConstArrayView<FMaterialTextureCollectionParameterInfo> GetUniformTextureCollectionExpressions() const;
 	ENGINE_API TArrayView<const FMaterialNumericParameterInfo> GetUniformNumericParameterExpressions() const;
@@ -3460,7 +3662,7 @@ private:
 	/** Populates OutEnvironment with defines needed to compile shaders for this material. */
 	void SetupMaterialEnvironment(
 		TConstArrayView<FShaderParametersMetadata*> InUniformBufferStructs,
-		const FUniformExpressionSet& InUniformExpressionSet,
+		const FMaterialUniformView& InUniforms,
 		FShaderCompilerEnvironment& OutEnvironment
 		) const;
 #endif // WITH_EDITOR

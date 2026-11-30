@@ -181,7 +181,7 @@ namespace MaterialStaticSwitchForceDynamicTests
 				continue;
 			}
 
-			const MIR::FPrimitiveUniform* Condition = Branch->ConditionArg->As<MIR::FPrimitiveUniform>();
+			const MIR::FPrimitiveUniformRef* Condition = Branch->ConditionArg->As<MIR::FPrimitiveUniformRef>();
 			if (Condition && UniformSources.GetSource(Condition).ParameterInfo.Name == TestSwitchName)
 			{
 				return Branch;

@@ -67,20 +67,15 @@ namespace UE::MaterialSubstrateTreeTests
 		int32 NumClosures = 0;
 
 		// The uniforms of the material.
-		FUniformExpressionSet Uniforms;
+		FMaterialUniformTable Uniforms;
 	};
 
 	// Returns the default value of each scalar parameter of the given name.
-	static TArray<float> GetScalarParameterDefaults(const FUniformExpressionSet& Uniforms, FName Name)
+	static TArray<float> GetScalarParameterDefaults(const FMaterialUniformTable& Uniforms, FName Name)
 	{
-		// The set has no numeric parameter count accessor. Adding a parameter no material has to a copy returns the count.
-		FUniformExpressionSet CountProbe = Uniforms;
-		const int32 NumNumericParameters = CountProbe.FindOrAddNumericParameter(EMaterialParameterType::Scalar, FMaterialParameterInfo(TEXT("__MaterialSubstrateTreeTestCountProbe__")), MAX_uint32);
-
 		TArray<float> Defaults;
-		for (int32 ParameterIndex = 0; ParameterIndex < NumNumericParameters; ++ParameterIndex)
+		for (const FMaterialNumericParameterInfo& Parameter : Uniforms.NumericParameters)
 		{
-			const FMaterialNumericParameterInfo& Parameter = Uniforms.GetNumericParameter(ParameterIndex);
 			if (Parameter.ParameterType == EMaterialParameterType::Scalar && Parameter.ParameterInfo.GetName() == Name)
 			{
 				Defaults.Add(Uniforms.GetDefaultParameterValue(Parameter.ParameterType, Parameter.DefaultValueOffset).AsFloatScalar());
@@ -104,7 +99,7 @@ namespace UE::MaterialSubstrateTreeTests
 			Translation.TranslateToHLSL();
 			Result.HLSL = Translation.ShaderParameters.FindRef(TEXT("calc_pixel_material_inputs_other_inputs"));
 			Result.NumClosures = Translation.CompilationOutput.SubstrateMaterialCompilationOutput.SubstrateClosureCount;
-			Result.Uniforms = Translation.CompilationOutput.UniformExpressionSet;
+			Result.Uniforms = Translation.CompilationOutput.UniformTable;
 		}
 		return Result;
 	}
@@ -417,7 +412,7 @@ bool FMaterialSubstrateTreeSlabProfilesTest::RunTest(const FString& Parameters)
 		Slab->SubsurfaceProfile = SlabSubsurfaceProfile.Get();
 		Slab->SpecularProfile = SlabSpecularProfile.Get();
 
-		const FUniformExpressionSet Uniforms = TranslateFrontMaterial(*this, *Material, Slab).Uniforms;
+		const FMaterialUniformTable Uniforms = TranslateFrontMaterial(*this, *Material, Slab).Uniforms;
 		UTEST_TRUE(TEXT("The parameter of the subsurface profile"), GetScalarParameterDefaults(Uniforms, SubsurfaceProfile::CreateSubsurfaceProfileParameterName(SlabSubsurfaceProfile.Get())) == OneParameterDefaultingToOne);
 		UTEST_TRUE(TEXT("The parameter of the specular profile"), GetScalarParameterDefaults(Uniforms, SpecularProfile::CreateSpecularProfileParameterName(SlabSpecularProfile.Get())) == OneParameterDefaultingToOne);
 	}

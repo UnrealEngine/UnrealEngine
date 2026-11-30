@@ -350,7 +350,7 @@ struct FType
 	// Returns true if the given type is a matrix primitive.
 	bool IsMatrix() const { return Is(ETypeKind::Primitive) && Primitive.IsMatrix(); }
 
-	// Returns whether this type is a built-in texture object stored in FTextureUniform.
+	// Returns whether this type is a built-in texture object stored in FTextureUniformRef.
 	bool IsTexture() const
 	{
 		return Kind == ETypeKind::Texture2D || Kind == ETypeKind::TextureCube || Kind == ETypeKind::Texture2DArray || Kind == ETypeKind::TextureCubeArray || Kind == ETypeKind::Texture3D || Kind == ETypeKind::TextureExternal;

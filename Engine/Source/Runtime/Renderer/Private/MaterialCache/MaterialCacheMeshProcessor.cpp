@@ -26,7 +26,7 @@ static uint32 GetMaterialCacheTagShaderIndex(const FMaterial* Material, const FG
 		return UINT32_MAX;
 	}
 	
-	TConstArrayView<FMaterialCacheTagStack> Stacks = ShaderMap->GetUniformExpressionSet().GetMaterialCacheTagStacks();
+	TConstArrayView<FMaterialCacheTagStack> Stacks = ShaderMap->GetUniforms().GetMaterialCacheTagStacks();
 
 	// Linear search for the right stack index
 	for (int32 i = 0; i < Stacks.Num(); i++)
@@ -293,7 +293,7 @@ static bool HasMaterialCacheShaders(const FMaterial* Material, EMaterialCacheSha
 	}
 
 	// We need to validate all tag shaders are ready
-	const int32 TagCount = ShaderMap->GetUniformExpressionSet().GetMaterialCacheTagStacks().Num();
+	const int32 TagCount = ShaderMap->GetUniforms().GetMaterialCacheTagStacks().Num();
 	if (!TagCount)
 	{
 		return false;

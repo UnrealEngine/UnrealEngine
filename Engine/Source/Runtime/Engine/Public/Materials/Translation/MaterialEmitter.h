@@ -74,6 +74,38 @@ enum EMaterialUsage : int;
 		return; \
 	} while (false)
 
+// What a uniform of a material holds.
+enum class EMaterialUniformSourceKind : uint8
+{
+	// The value of a parameter, or the texture or the texture collection bound by default.
+	Parameter,
+
+	// The size of a texture, or of one of its texels in UV space.
+	TextureSize,
+	TexelSize,
+
+	// One of the vectors a runtime virtual texture gives its shaders.
+	RuntimeVirtualTextureUniform,
+
+	// The uniform the renderer packs for a virtual texture.
+	VirtualTexture,
+
+	// The page table of a virtual texture stack: its textures, or one of the two uniforms the renderer packs for it.
+	VirtualTexturePageTable,
+
+	// One of the two uniforms the renderer packs for a sparse volume texture.
+	SparseVolumeTexture,
+
+	// One of the uniforms the renderer packs for a virtual texture collection.
+	VirtualTextureCollection,
+
+	// A material cache tag: its textures, or the uniform the renderer packs for its page table.
+	MaterialCacheTag,
+
+	// One of the uniforms the renderer packs for a material cache field.
+	MaterialCacheField,
+};
+
 // Whether a material output is computed per-vertex or per-pixel.
 enum class EMaterialOutputFrequency
 {
@@ -524,15 +556,16 @@ public:
 
 	[[nodiscard]] UE_API MIR::FValueRef MaterialCacheFieldUniform(FName Name);
 
-	// Emits a texture-like uniform with a caller-defined user type.
-	[[nodiscard]] UE_API MIR::FValueRef UserTypeTextureUniform(FName Name, UObject* TextureObject, MIR::FType Type, EMaterialSamplerType SamplerType);
+	// Emits a texture-like uniform with a caller-defined user type. Element tells apart the uniforms declared for one
+	// object, such as the layers of a runtime virtual texture.
+	[[nodiscard]] UE_API MIR::FValueRef UserTypeTextureUniform(FName Name, UObject* TextureObject, MIR::FType Type, EMaterialSamplerType SamplerType, int32 Element = 0);
 
 	// Emits a texture collection uniform with a caller-defined user type.
 	[[nodiscard]] UE_API MIR::FValueRef UserTypeTextureCollectionUniform(FName Name, UTextureCollection* Texture, MIR::FType Type);
 
-	// Emits a uniform holding a value read from the texture of a texture uniform, such as its size. TextureOp is the
-	// preshader operation reading it and TextureOpData the data it takes.
-	[[nodiscard]] UE_API MIR::FValueRef TextureValueUniform(MIR::FType Type, EPreshader2Opcode TextureOp, MIR::FValueRef TextureUniform, int32 TextureOpData = 0);
+	// Emits a uniform holding a value read from the texture of a texture uniform, such as its size. Element selects
+	// the vector of a value made of several.
+	[[nodiscard]] UE_API MIR::FValueRef TextureValueUniform(MIR::FType Type, EMaterialUniformSourceKind Kind, MIR::FValueRef TextureUniform, int32 Element = 0);
 
 	// Emits the vector with the given index of a material parameter collection.
 	[[nodiscard]] UE_API MIR::FValueRef ParameterCollectionVector(UMaterialParameterCollection* Collection, int32 VectorIndex);
@@ -1238,7 +1271,7 @@ private:
 	// Returns the parameter with the given name of the parameter owner of the current subgraph.
 	FMaterialParameterInfo GetUniformParameterInfo(FName Name) const;
 
-	MIR::FValueRef EmitTextureUniform(FName Name, UObject* TextureObject, MIR::FType Type, EMaterialSamplerType SamplerType);
+	MIR::FValueRef EmitTextureUniform(FName Name, UObject* TextureObject, MIR::FType Type, EMaterialSamplerType SamplerType, int32 Element = 0);
 	MIR::FValueRef EmitTextureCollectionUniform(FName Name, UTextureCollection* TextureCollection, MIR::FType Type);
 
 	// Declares the MaterialAttributes aggregate, the MIR equivalent of MaterialAttributesAggregate::Get().

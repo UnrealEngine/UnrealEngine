@@ -890,9 +890,9 @@ bool FMIRTuplePreshaderTest::RunTest(const FString& Parameters)
 	}
 
 	// Evaluate the preshader with the uniform values and read back the element.
-	const UE::Shader::FPreshaderData& PreshaderData = Test.AnalysisResult.Preshader;
+	const UE::Shader::FPreshaderData& PreshaderData = Test.AnalysisResult.UniformTables[Test.UniformTable.Index].Preshader;
 	TArray<float> Buffer;
-	Buffer.Init(-1.0f, (Test.AnalysisResult.NumPreshaderFloat4s + PreshaderData.Preshader2TemporarySize) * 4);
+	Buffer.Init(-1.0f, (Test.Module.GetUniformTable(Test.UniformTable).NumFloat4s + PreshaderData.Preshader2TemporarySize) * 4);
 	for (int32 Index = 0; Index < UniformParameters.Num(); ++Index)
 	{
 		if (UniformParameters[Index]->Analysis_PreshaderOffset)

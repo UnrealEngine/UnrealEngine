@@ -12,6 +12,7 @@
 #include "Algo/Reverse.h"
 #include "Algo/StableSort.h"
 #include "Containers/ArrayView.h"
+#include "DataDrivenShaderPlatformInfo.h"
 #include "Engine/SubsurfaceProfile.h"
 #include "Engine/Texture.h"
 #include "HAL/IConsoleManager.h"
@@ -104,6 +105,14 @@ static FMaterialModuleParams MakeMaterialModuleParams(const FTranslateMaterialPa
 // Sets up the module, the emitter and the builder auxiliary data, everything the expression graph traversal needs.
 void InitializeBuild(FTranslation& T)
 {
+	// The uniforms of the module are declared on one table, laid out for the material uniform buffer.
+	UMaterial const* Material = T.Params.MaterialInterface->GetMaterial();
+	T.ModuleData.UniformSources.Table = T.Module->AddUniformTable({
+		.bDefaultUniformsHalf = Material && Material->FloatPrecisionMode == EMaterialFloatPrecisionMode::MFPM_Half_WithShaderParameters,
+		.bVertexStageUniformsFirst = UseMaterialVSUniformBuffer(),
+		.bPadUniforms = FDataDrivenShaderPlatformInfo::GetPreferPaddedUniformBufferLayout(T.Params.ShaderPlatform),
+	});
+
 	// The emitter starts in the root scope for values emitted at the material level.
 	T.Graph->ResetToRootScope();
 
@@ -1068,8 +1077,7 @@ static void FinishSetupMaterialCompilationOutput(FTranslation& T, const MIR::FMo
 {
 	FMaterialCompilationOutput& CompilationOutput = T.ModuleData.CompilationOutput;
 
-	// UniformExpressionSet
-	CompilationOutput.UniformExpressionSet.SetParameterCollections(T.ModuleData.ParameterCollections);
+	MaterialTranslation::RegisterMaterialParameterCollections(*T.Module);
 
 	// NumUsedUVScalars
 	const int32 NumInterpolatedTexCoords = 32 - static_cast<int32>(FMath::CountLeadingZeros(T.ModuleData.InterpolatedTexCoordsMask));
@@ -1193,22 +1201,19 @@ static bool CompleteMaterialData(FTranslation& T, const MIR::FModuleAnalysisResu
 static void RecordPreshaderLayout(FTranslation& T, const MIR::FModuleAnalysisResult& Result)
 {
 	FMaterialCompilationOutput& CompilationOutput = T.ModuleData.CompilationOutput;
+	const MIR::FUniformTableId UniformTableId = T.ModuleData.UniformSources.Table;
 
 	// VS-frequency preshader outputs are allocated first, so the compact VS buffer is a prefix of the PreshaderBuffer.
+	CompilationOutput.UniformTable.CompactUniformsVS.Empty();
 	if (UseMaterialVSUniformBuffer())
 	{
-		FCompactUniformExpressionSet* CompactUniformsVS = CompilationOutput.UniformExpressionSet.CreateCompactUniformsVS();
-		check(CompactUniformsVS);
-		CompactUniformsVS->UniformPreshaderBufferSize = Result.NumVSPreshaderFloat4s;
-	}
-	else
-	{
-		CompilationOutput.UniformExpressionSet.EmptyCompactUniformsVS();
+		CompilationOutput.UniformTable.CompactUniformsVS.AddDefaulted_GetRef().UniformPreshaderBufferSize = T.Module->GetUniformTable(UniformTableId).NumVertexStageFloat4s;
 	}
 
 	// Counted by the preshader fixup and not recomputable later, so it has to be carried in the compilation output.
-	check(Result.NumPreshaderOutputs <= (int32)MAX_uint16);
-	CompilationOutput.NumPreshaderOutputs = (uint16)Result.NumPreshaderOutputs;
+	const int32 NumPreshaderOutputs = Result.UniformTables[UniformTableId.Index].NumPreshaderOutputs;
+	check(NumPreshaderOutputs <= (int32)MAX_uint16);
+	CompilationOutput.NumPreshaderOutputs = (uint16)NumPreshaderOutputs;
 }
 
 // Appends the caption of Expression, or its class name when it has none, followed by its class name and address.
@@ -1290,10 +1295,7 @@ static void GenerateDebugInsights(FTranslation& T, const MIR::FModuleAnalysisRes
 		ValueOrigins.Add(ValueOrigin.Key, *Description);
 	}
 
-	// The uniform expression set holds the complete preshader, with the instructions reading values from textures.
-	MIR::FModuleAnalysisResult DumpedResult = Result;
-	DumpedResult.Preshader = T.ModuleData.CompilationOutput.UniformExpressionSet.GetPreshaderData();
-	T.Params.TargetInsights->IRString = MIR::DebugDumpIR(MaterialName, *T.Module, &DumpedResult, &ValueOrigins, &T.Frontend);
+	T.Params.TargetInsights->IRString = MIR::DebugDumpIR(MaterialName, *T.Module, &Result, &ValueOrigins, &T.Frontend);
 
 	// Dump the requested debugging information
 	if (CVarMaterialIRDebugDumpLevel.GetValueOnGameThread() >= 1)
@@ -1305,15 +1307,10 @@ static void GenerateDebugInsights(FTranslation& T, const MIR::FModuleAnalysisRes
 
 MIR::FModuleAnalysisParams MakeModuleAnalysisParams(FTranslation& T)
 {
-	UMaterial const* Material = T.Params.MaterialInterface->GetMaterial();
-	T.bDefaultUniformsHalf = Material && Material->FloatPrecisionMode == EMaterialFloatPrecisionMode::MFPM_Half_WithShaderParameters;
-
 	return {
 		.Module = T.Module,
 		.Frontend = &T.Frontend,
-		.ShaderPlatform = T.Params.ShaderPlatform,
 		.BuildUserData = &T.BuildUserData,
-		.bDefaultUniformsHalf = T.bDefaultUniformsHalf,
 		.NumVertexInterpolatorSlotsPerPage = FMaterialIRToHLSLTranslation::NumVertexInterpolatorSlotsPerPage,
 		.MaxNumVertexInterpolatorPages = FMaterialIRToHLSLTranslation::MaxNumVertexInterpolatorPages,
 		.MaxLoopIterations = (int32)FShaderPlatformConfig::GetMaxMaterialLoopIterations(T.Params.ShaderPlatform),

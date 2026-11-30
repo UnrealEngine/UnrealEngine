@@ -3241,7 +3241,7 @@ void FLandscapeComponentSceneProxy::GetDynamicRayTracingInstances(FRayTracingIns
 
 				FMaterialRenderContext MaterialRenderContext(MaterialRenderProxy, Material, &SceneView);
 
-				const FUniformExpressionSet& UniformExpressionSet = Material.GetRenderingThreadShaderMap()->GetUniformExpressionSet();
+				const FMaterialUniformView UniformExpressionSet = Material.GetRenderingThreadShaderMap()->GetUniforms();
 				const uint32 Hash = UniformExpressionSet.GetReferencedTexture2DRHIHash(MaterialRenderContext);
 
 				if (RayTracingState->ReferencedTextureRHIHash != Hash)

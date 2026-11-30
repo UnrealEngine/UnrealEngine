@@ -515,7 +515,7 @@ void UMaterialInterface::GetUsedTexturesAndIndices(TArray<UTexture*>& OutTexture
 void UMaterialInterface::GetTextureExpressionValues(const FMaterialResource* MaterialResource, TArray<UTexture*>& OutTextures, TArray<TArray<int32>>* OutIndices, bool bIncludeTextureCollections, bool bAllowOverrides) const
 {
 	check(MaterialResource);
-	const FUniformExpressionSet& UniformExpressions = MaterialResource->GetUniformExpressions();
+	const FMaterialUniformView UniformExpressions = MaterialResource->GetUniforms();
 
 	// Pre-allocate array
 	if (OutIndices) 

@@ -71,8 +71,18 @@ void ResumeDeserializingMaterialShaderMapsOnCompletion();
 #include "RHIFeatureLevel.h"
 #include "RHIShaderPlatform.h"
 #include "SceneTypes.h"
+#include "ShaderParameterMetadata.h"
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinaryWriter.h"
+
+/** Records that the bytes of SrcMember are copied to DestMember when a uniform buffer is compacted. */
+void AddCopySegment(TArray<FCompactionMetaDataSegment>& CopySegments, const FShaderParametersMetadata::FMember& SrcMember, const FShaderParametersMetadata::FMember& DestMember, uint32 DestMemberSize);
+
+/** Creates the struct of a compact uniform buffer and the segments copied to it. Null without CompactUniformExpressions. */
+FShaderParametersMetadata* CreateCompactShaderParametersMetadata(FCompactUniformExpressionSet* CompactUniformExpressions,
+	const TCHAR* UniformBufferLayoutInitializerName,
+	const TCHAR* LayoutName, const TCHAR* StructTypeName, const TCHAR* ShaderVariableName,
+	const TArray<FShaderParametersMetadata::FMember>& MembersVS, uint32 StructSize, TArray<FCompactionMetaDataSegment>& CopySegments);
 
 namespace UE::Cook { class FCookEventContext; }
 struct FAppendToClassSchemaContext;

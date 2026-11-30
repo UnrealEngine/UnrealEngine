@@ -2455,7 +2455,7 @@ void UMaterialInstance::GetTextureExpressionValues(const FMaterialResource* Mate
 void UMaterialInstance::GetTextureCollectionExpressionValues(const FMaterialResource* MaterialResource, TArray<UTextureCollection*>& OutTextureCollections) const
 {
 	check(MaterialResource);
-	const FUniformExpressionSet& UniformExpressions = MaterialResource->GetUniformExpressions();
+	const FMaterialUniformView UniformExpressions = MaterialResource->GetUniforms();
 
 	for (int32 TextureCollectionIndex = 0; TextureCollectionIndex < UniformExpressions.GetNumTextureCollections(); TextureCollectionIndex++)
 	{
@@ -3061,7 +3061,7 @@ void UMaterialInstanceDynamic::CopyScalarAndVectorParameters(const UMaterialInte
 
 			if (!bFoundValue)
 			{
-				const UE::Shader::FValue DefaultValue = MaterialResource->GetUniformExpressions().GetDefaultParameterValue(Parameter.ParameterType, Parameter.DefaultValueOffset);
+				const UE::Shader::FValue DefaultValue = MaterialResource->GetUniforms().GetDefaultParameterValue(Parameter.ParameterType, Parameter.DefaultValueOffset);
 				ParameterValue.Value = FMaterialParameterValue(Parameter.ParameterType, DefaultValue);
 			}
 
@@ -8000,7 +8000,7 @@ bool UMaterialInstance::TryGetUsedTexturesInCookCache(TArray<TObjectPtr<UObject>
 
 	for (const FMaterialResource* CurrentResource : MatchedResources)
 	{
-		const FUniformExpressionSet& CurrentSet = CurrentResource->GetUniformExpressions();
+		const FMaterialUniformView CurrentSet = CurrentResource->GetUniforms();
 		for (int32 TypeIndex = 0; TypeIndex < NumMaterialTextureParameterTypes; ++TypeIndex)
 		{
 			for (int32 TextureIndex = 0; TextureIndex < CurrentSet.GetNumTextures((EMaterialTextureParameterType)TypeIndex); ++TextureIndex)
@@ -8688,7 +8688,7 @@ void UMaterialInstance::CopyMaterialUniformParametersInternal(UMaterialInterface
 					// Numeric
 					for (const FMaterialNumericParameterInfo& Parameter : MaterialResource->GetUniformNumericParameterExpressions())
 					{
-						const UE::Shader::FValue DefaultValue = MaterialResource->GetUniformExpressions().GetDefaultParameterValue(Parameter.ParameterType, Parameter.DefaultValueOffset);
+						const UE::Shader::FValue DefaultValue = MaterialResource->GetUniforms().GetDefaultParameterValue(Parameter.ParameterType, Parameter.DefaultValueOffset);
 						const FMaterialParameterMetadata Meta(Parameter.ParameterType, DefaultValue);
 						AddParameterValueInternal(Parameter.ParameterInfo.GetName(), Meta);
 					}

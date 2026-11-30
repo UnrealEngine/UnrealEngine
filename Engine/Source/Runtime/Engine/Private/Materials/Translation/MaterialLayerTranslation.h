@@ -24,11 +24,11 @@ struct FMaterialLayerUniformLayout
 {
 	GENERATED_BODY()
 
-	// The numeric parameters, preshaders, textures and virtual texture stacks of the layer. Not reflected, it holds no
+	// The numeric parameters, preshader, textures and virtual texture stacks of the layer. Not reflected, it holds no
 	// object references (parameter collections are referenced by id, textures by index into ReferencedTextures).
-	FUniformExpressionSet UniformExpressionSet;
+	FMaterialUniformTable UniformTable;
 
-	// The textures and texture collections the texture indices of UniformExpressionSet point into.
+	// The textures and texture collections the texture indices of UniformTable point into.
 	// The layer owns this list, it is not the referenced textures of any material.
 	UPROPERTY()
 	FMaterialReferencedTextures ReferencedTextures;

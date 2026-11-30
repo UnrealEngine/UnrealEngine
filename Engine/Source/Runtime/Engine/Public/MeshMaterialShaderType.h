@@ -14,7 +14,7 @@ class FMaterial;
 class FMaterialShaderMapId;
 class FShaderCommonCompileJob;
 class FShaderCompileJob;
-class FUniformExpressionSet;
+class FMaterialUniformView;
 class FVertexFactoryType;
 class FMeshMaterialShader;
 enum class EShaderCompileJobPriority : uint8;
@@ -32,13 +32,13 @@ public:
 			const FShaderType* InType,
 			int32 PermutationId,
 			const FShaderCompilerOutput& CompilerOutput,
-			const FUniformExpressionSet& InUniformExpressionSet,
+			const FMaterialUniformView& InUniforms,
 			uint64 InMaterialShaderMapHash,
 			const FString& InDebugDescription,
 			const FShaderPipelineType* InShaderPipeline,
 			const FVertexFactoryType* InVertexFactoryType
 			):
-			FMaterialShaderType::CompiledShaderInitializerType(InType,PermutationId,CompilerOutput,InUniformExpressionSet,InMaterialShaderMapHash,InShaderPipeline,InVertexFactoryType,InDebugDescription),
+			FMaterialShaderType::CompiledShaderInitializerType(InType,PermutationId,CompilerOutput,InUniforms,InMaterialShaderMapHash,InShaderPipeline,InVertexFactoryType,InDebugDescription),
 			VertexFactoryType(InVertexFactoryType)
 		{}
 	};
@@ -91,7 +91,7 @@ public:
 	 * @param CurrentJob - Compile job that was enqueued by BeginCompileShader.
 	 */
 	FShader* FinishCompileShader(
-		const FUniformExpressionSet& UniformExpressionSet, 
+		const FMaterialUniformView& Uniforms,
 		uint64 MaterialShaderMapHash,
 		const FShaderCompileJob& CurrentJob,
 		const FShaderPipelineType* ShaderPipeline,

@@ -23,9 +23,9 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_AnalysisError: return TEXT("AnalysisError");
 		case VK_Constant: return TEXT("Constant");
 		case VK_Builtin: return TEXT("Builtin");
-		case VK_PrimitiveUniform: return TEXT("PrimitiveUniform");
-		case VK_TextureUniform: return TEXT("TextureUniform");
-		case VK_TextureCollectionUniform: return TEXT("TextureCollectionUniform");
+		case VK_PrimitiveUniformRef: return TEXT("PrimitiveUniform");
+		case VK_TextureUniformRef: return TEXT("TextureUniform");
+		case VK_TextureCollectionUniformRef: return TEXT("TextureCollectionUniform");
 		case VK_GetVertexInterpolator: return TEXT("GetVertexInterpolator");
 		case VK_Nop: return TEXT("Nop");
 		case VK_SideEffect: return TEXT("SideEffect");
@@ -115,9 +115,9 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_AnalysisError: return sizeof(FAnalysisError);
 		case VK_Constant: return sizeof(FConstant);
 		case VK_Builtin: return sizeof(FBuiltin);
-		case VK_PrimitiveUniform: return sizeof(FPrimitiveUniform);
-		case VK_TextureUniform: return sizeof(FTextureUniform);
-		case VK_TextureCollectionUniform: return sizeof(FTextureCollectionUniform);
+		case VK_PrimitiveUniformRef: return sizeof(FPrimitiveUniformRef);
+		case VK_TextureUniformRef: return sizeof(FTextureUniformRef);
+		case VK_TextureCollectionUniformRef: return sizeof(FTextureCollectionUniformRef);
 		case VK_GetVertexInterpolator: return sizeof(FGetVertexInterpolator);
 		case VK_Nop: return sizeof(FNop) + sizeof(FValue*) * static_cast<const FNop*>(this)->NumArguments;
 		case VK_SideEffect: return sizeof(FSideEffect);
@@ -796,6 +796,12 @@ bool FValue::Equals(const FValue* Other) const
 		return false;
 	}
 
+	// So is a uniform ref, as each one is another uniform.
+	if (IsUniformRef())
+	{
+		return false;
+	}
+
 	// Get the size of this value in bytes. It should match that of Other, since the value kinds are the same.
 	uint32 SizeInBytes = GetSizeInBytes();
 	if (SizeInBytes != Other->GetSizeInBytes())
@@ -876,21 +882,21 @@ const FValue* FValue::GetUnderlyingValue() const
 
 UObject* FValue::GetTextureObject() const
 {
-	if (const FTextureUniform* Uniform = GetUnderlyingValue()->As<FTextureUniform>())
+	if (const FTextureUniformRef* Uniform = GetUnderlyingValue()->As<FTextureUniformRef>())
 	{
 		return Uniform->Texture;
 	}
 	return nullptr;
 }
 
-FTextureUniform* FValue::GetTextureUniform()
+FTextureUniformRef* FValue::GetTextureUniform()
 {
-	return GetUnderlyingValue()->As<FTextureUniform>();
+	return GetUnderlyingValue()->As<FTextureUniformRef>();
 }
 
-const FTextureUniform* FValue::GetTextureUniform() const
+const FTextureUniformRef* FValue::GetTextureUniform() const
 {
-	return GetUnderlyingValue()->As<FTextureUniform>();
+	return GetUnderlyingValue()->As<FTextureUniformRef>();
 }
 
 FInstruction* AsInstruction(FValue* Value)
@@ -1106,6 +1112,11 @@ bool FValue::IsPure() const
 		return Call->Function->bPure;
 	}
 	return true;
+}
+
+bool FValue::IsUniformRef() const
+{
+	return Kind == VK_PrimitiveUniformRef || Kind == VK_TextureUniformRef || Kind == VK_TextureCollectionUniformRef;
 }
 
 bool FInstruction::UsesScreenSpaceDerivatives() const
@@ -1394,7 +1405,7 @@ uint32 GetTypeHash(const FFunctionHLSL& F)
 	return Hash;
 }
 
-int32 FPrimitiveUniform::Analysis_NumComponents() const
+int32 FPrimitiveUniformRef::Analysis_NumComponents() const
 {
 	// Mask of zero means that no parent AnalyzeForPreshader pass ever marked a component used.
 	if (!Analysis_ComponentMask)
@@ -1405,7 +1416,7 @@ int32 FPrimitiveUniform::Analysis_NumComponents() const
 	return 32 - FMath::CountLeadingZeros(Analysis_ComponentMask);
 }
 
-int32 FPrimitiveUniform::Analysis_NumAllocatedComponents() const
+int32 FPrimitiveUniformRef::Analysis_NumAllocatedComponents() const
 {
 	if (!Type.IsVector())
 	{

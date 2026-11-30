@@ -7891,7 +7891,7 @@ bool UMaterial::TryGetUsedTexturesInCookCache(TArray<TObjectPtr<UObject>>& OutTe
 
 	for (const FMaterialResource* CurrentResource : MatchedResources)
 	{
-		const FUniformExpressionSet& CurrentSet = CurrentResource->GetUniformExpressions();
+		const FMaterialUniformView CurrentSet = CurrentResource->GetUniforms();
 
 		for (int32 TypeIdx = 0; TypeIdx < NumMaterialTextureParameterTypes; ++TypeIdx)
 		{

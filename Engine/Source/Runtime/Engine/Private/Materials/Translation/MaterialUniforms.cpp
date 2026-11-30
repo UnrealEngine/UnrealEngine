@@ -8,12 +8,14 @@
 #include "Engine/TextureCollection.h"
 #include "MaterialShared.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialSharedPrivate.h"
 #include "Materials/Translation/MaterialFrontend.h"
 #include "Materials/Translation/MaterialModuleData.h"
+#include "Materials/Translation/VirtualTextureTranslation.h"
+#include "MIR/MIRExtern.h"
 #include "MIR/MIRModule.h"
 #include "MIR/MIRModuleAnalyzer.h"
-#include "MIR/MIRPreshader.h"
 #include "MIR/MIRUtils.h"
 #include "MIR/MIRValues.h"
 #include "Shader/ShaderTypes.h"
@@ -24,9 +26,10 @@ uint32 GetTypeHash(const FMaterialUniformSource& Source)
 	Hash = HashCombineFast(Hash, PointerHash(Source.DefaultValue));
 	Hash = HashCombineFast(Hash, GetTypeHash((uint8)Source.ParameterType));
 	Hash = HashCombineFast(Hash, PointerHash(Source.DefaultObject));
-	Hash = HashCombineFast(Hash, GetTypeHash((uint8)Source.TextureOp));
-	Hash = HashCombineFast(Hash, PointerHash(Source.TextureUniform));
-	Hash = HashCombineFast(Hash, GetTypeHash(Source.TextureOpData));
+	Hash = HashCombineFast(Hash, GetTypeHash((uint8)Source.Kind));
+	Hash = HashCombineFast(Hash, PointerHash(Source.Owner));
+	Hash = HashCombineFast(Hash, GetTypeHash(Source.Id));
+	Hash = HashCombineFast(Hash, GetTypeHash(Source.Element));
 	return Hash;
 }
 
@@ -46,10 +49,52 @@ EMaterialSamplerType FMaterialUniformSources::GetSamplerType(const MIR::FValue* 
 	return SamplerType ? *SamplerType : SAMPLERTYPE_MAX;
 }
 
-int32 FMaterialUniformSources::GetUniformIndex(const MIR::FValue* Uniform) const
+MIR::FPrimitiveUniformId FMaterialUniformSources::FindDeclaredPrimitive(const FMaterialUniformSource& Source) const
 {
-	const int32* UniformIndex = UniformIndices.Find(Uniform);
-	return UniformIndex ? *UniformIndex : INDEX_NONE;
+	const int32* Index = DeclaredUniforms.Find(Source);
+	return { Table, Index ? *Index : INDEX_NONE };
+}
+
+MIR::FTextureUniformId FMaterialUniformSources::FindDeclaredTexture(const FMaterialUniformSource& Source) const
+{
+	const int32* Index = DeclaredUniforms.Find(Source);
+	return { Table, Index ? *Index : INDEX_NONE };
+}
+
+void FMaterialUniformSources::AddDeclared(const FMaterialUniformSource& Source, MIR::FPrimitiveUniformId Uniform)
+{
+	DeclaredUniforms.Add(Source, Uniform.Index);
+	DeclaredPrimitiveSources.Add(Uniform.Index, Source);
+}
+
+void FMaterialUniformSources::AddDeclared(const FMaterialUniformSource& Source, MIR::FTextureUniformId Uniform)
+{
+	DeclaredUniforms.Add(Source, Uniform.Index);
+	DeclaredTextureSources.Add(Uniform.Index, Source);
+}
+
+const FMaterialUniformSource& FMaterialUniformSources::GetSource(const MIR::FPrimitiveUniform& Uniform, MIR::FPrimitiveUniformId Id) const
+{
+	return Uniform.Ref ? Sources.FindChecked(Uniform.Ref) : DeclaredPrimitiveSources.FindChecked(Id.Index);
+}
+
+const FMaterialUniformSource& FMaterialUniformSources::GetSource(const MIR::FTextureUniform& Uniform, MIR::FTextureUniformId Id) const
+{
+	return Uniform.Ref ? Sources.FindChecked(Uniform.Ref) : DeclaredTextureSources.FindChecked(Id.Index);
+}
+
+int32 FMaterialUniformSources::GetTextureRow(MIR::FTextureUniformId Uniform) const
+{
+	return TextureRows.IsValidIndex(Uniform.Index) ? TextureRows[Uniform.Index] : INDEX_NONE;
+}
+
+void FMaterialUniformSources::SetTextureRow(MIR::FTextureUniformId Uniform, int32 Row)
+{
+	while (TextureRows.Num() <= Uniform.Index)
+	{
+		TextureRows.Add(INDEX_NONE);
+	}
+	TextureRows[Uniform.Index] = Row;
 }
 
 namespace
@@ -70,23 +115,32 @@ EMaterialTextureParameterType TextureTypeToParameterType(MIR::FType Type)
 	}
 }
 
-// Returns the shader frequencies of the stages Value was analyzed in.
-EShaderFrequencyMask GetShaderFrequencyMask(const MIR::FValue* Value)
+EShaderFrequencyMask GetShaderFrequencyMask(MIR::EStageMask Stages)
 {
 	EShaderFrequencyMask Mask = 0;
-	if (Value->IsAnalyzed(MIR::Stage_Vertex))
+	if (EnumHasAnyFlags(Stages, MIR::EStageMask::Vertex))
 	{
 		Mask |= static_cast<EShaderFrequencyMask>(1u << SF_Vertex);
 	}
-	if (Value->IsAnalyzed(MIR::Stage_Pixel))
+	if (EnumHasAnyFlags(Stages, MIR::EStageMask::Pixel))
 	{
 		Mask |= static_cast<EShaderFrequencyMask>(1u << SF_Pixel);
 	}
-	if (Value->IsAnalyzed(MIR::Stage_Compute))
+	if (EnumHasAnyFlags(Stages, MIR::EStageMask::Compute))
 	{
 		Mask |= static_cast<EShaderFrequencyMask>(1u << SF_Compute);
 	}
 	return Mask;
+}
+
+// Returns the uniform analysis allocated for a texture or texture collection uniform value.
+MIR::FTextureUniformId GetTextureUniformId(const MIR::FValue* Uniform)
+{
+	if (const MIR::FTextureUniformRef* Texture = Uniform->As<MIR::FTextureUniformRef>())
+	{
+		return Texture->Analysis_Uniform;
+	}
+	return Uniform->As<MIR::FTextureCollectionUniformRef>()->Analysis_Uniform;
 }
 
 // Returns the kind of numeric material parameter holding a value of the given type, None if no kind does.
@@ -144,53 +198,65 @@ UE::Shader::FValue ConstantToShaderValue(const MIR::FValue* Constant)
 	return ShaderValue;
 }
 
-struct FMaterialUniformRegistrar
+// Fills the uniform table of the compilation output from the uniform table of the module.
+struct FMaterialUniformTableBuilder
 {
 	MIR::FModule& Module;
 	FMaterialFrontend& Frontend;
 	FMaterialModuleData& ModuleData;
-	FUniformExpressionSet& UniformExpressionSet;
+	FMaterialUniformSources& UniformSources;
+	FMaterialUniformTable& Table;
 
-	// Maps default values to their offset in the default values of the uniform expression set.
+	// Maps default values to their offset in the default values of the table.
 	TMap<UE::Shader::FValue, uint32> DefaultValueOffsets;
 
-	FMaterialUniformRegistrar(MIR::FModule& InModule, FMaterialFrontend& InFrontend)
+	// Maps the id of a virtual texture stack to its index in the table.
+	TMap<int32, int32> VirtualTextureStackIndices;
+
+	// The textures nothing samples that have a row for the values read from them.
+	TSet<const MIR::FValue*> ValueTextures;
+
+	FMaterialUniformTableBuilder(MIR::FModule& InModule, FMaterialFrontend& InFrontend)
 		: Module(InModule)
 		, Frontend(InFrontend)
 		, ModuleData(FMaterialModuleData::Get(InModule))
-		, UniformExpressionSet(ModuleData.CompilationOutput.UniformExpressionSet)
+		, UniformSources(ModuleData.UniformSources)
+		, Table(ModuleData.CompilationOutput.UniformTable)
 	{
 	}
 
-	// A texture is registered once for itself and once for each value read from it: the frontend drops the repeated errors.
+	// A texture is reported once for itself and once for each value read from it: the frontend drops the repeated errors.
 	void ReportError(const MIR::FValue* Uniform, FStringView Message)
 	{
 		Frontend.AddError(Frontend.FindSource(Uniform), Message);
 	}
 
-	void RegisterPrimitiveUniform(const MIR::FPrimitiveUniform* Uniform)
+	template <typename RowType>
+	static void SetRow(TMemoryImageArray<RowType>& Rows, int32 Index, const RowType& Row)
 	{
-		const FMaterialUniformSource& Source = ModuleData.UniformSources.GetSource(Uniform);
-		if (Source.TextureOp != EPreshader2Opcode::Invalid)
+		if (Rows.Num() <= Index)
 		{
-			RegisterTextureValue(Uniform, Source);
+			Rows.SetNum(Index + 1);
 		}
-		else
-		{
-			RegisterNumericParameter(Uniform, Source);
-		}
+		Rows[Index] = Row;
 	}
 
-	void RegisterNumericParameter(const MIR::FPrimitiveUniform* Uniform, const FMaterialUniformSource& Source)
+	// Returns the row of the texture the source is of, INDEX_NONE when it failed to resolve.
+	int32 GetOwnerRow(const FMaterialUniformSource& Source) const
+	{
+		return UniformSources.GetTextureRow(GetTextureUniformId(Source.Owner));
+	}
+
+	void AddNumericParameter(const MIR::FPrimitiveUniform& Uniform, const FMaterialUniformSource& Source)
 	{
 		// TODO: By the way material parameters work we are confined to only a very limited set of types that we could potentially support.
 		//       We should rework the parameter system to accept any primitive type: for example, we should split parameters into "primitive" parameters
 		//       and all other "object" (e.g. texture) parameters. Then make primitive parameter be of any primitive type.
 		// The source names the kind of parameter when it is not the one matching the type, like a toon profile, a float.
-		const EMaterialParameterType ParameterType = Source.ParameterType != EMaterialParameterType::None ? Source.ParameterType : GetNumericParameterType(Uniform->Type);
+		const EMaterialParameterType ParameterType = Source.ParameterType != EMaterialParameterType::None ? Source.ParameterType : GetNumericParameterType(Uniform.Type);
 		if (ParameterType == EMaterialParameterType::None)
 		{
-			ReportError(Uniform, FString::Printf(TEXT("Material parameters can currently only be of these types: float, float4, double4 or bool. Specified type is '%s'."), *Uniform->Type.GetSpelling()));
+			ReportError(Uniform.Ref, FString::Printf(TEXT("Material parameters can currently only be of these types: float, float4, double4 or bool. Specified type is '%s'."), *Uniform.Type.GetSpelling()));
 			return;
 		}
 
@@ -199,144 +265,382 @@ struct FMaterialUniformRegistrar
 		uint32 DefaultValueOffset = 0;
 		if (!MIR::Find(DefaultValueOffsets, DefaultValue, DefaultValueOffset))
 		{
-			DefaultValueOffset = UniformExpressionSet.AddDefaultParameterValue(DefaultValue);
+			DefaultValueOffset = Table.AddDefaultParameterValue(DefaultValue);
 			DefaultValueOffsets.Add(DefaultValue, DefaultValueOffset);
 		}
 
-		const int32 ParameterIndex = UniformExpressionSet.FindOrAddNumericParameter(ParameterType, Source.ParameterInfo, DefaultValueOffset);
+		const int32 ParameterIndex = Table.FindOrAddNumericParameter(ParameterType, Source.ParameterInfo, DefaultValueOffset);
+		Table.NumericParameterSlots.Add({
+			.ParameterIndex = IntCastChecked<uint16>(ParameterIndex),
+			.BufferOffset = IntCastChecked<uint16>(Uniform.Location),
+			.ComponentCount = IntCastChecked<uint16>(Uniform.NumComponents)
+		});
 
-		// The offset is in bits for a bool, which is bit packed.
-		const int32 Offset = Uniform->Analysis_PreshaderOffset - 1;
-		const int32 NumComponents = Uniform->Analysis_NumAllocatedComponents();
-		UniformExpressionSet.AddNumericParameterEvaluation(ParameterIndex, Offset, NumComponents);
-
-		Frontend.OnUniformParameterAllocated(Source.ParameterInfo.Name, Offset, Uniform->Type.GetPrimitive().ScalarKind, NumComponents);
+		Frontend.OnUniformParameterAllocated(Source.ParameterInfo.Name, Uniform.Location, Uniform.Type.GetPrimitive().ScalarKind, Uniform.NumComponents);
 	}
 
-	// Registers the preshader operation computing the value a primitive uniform reads from a texture.
-	void RegisterTextureValue(const MIR::FPrimitiveUniform* Uniform, const FMaterialUniformSource& Source)
+	void AddTextureValue(const MIR::FPrimitiveUniform& Uniform, const FMaterialUniformSource& Source)
 	{
-		// A texture a value is read from is one of the textures of the material.
-		const MIR::FTextureUniform* TextureUniform = Source.TextureUniform;
-		RegisterTexture(TextureUniform, GetShaderFrequencyMask(Uniform));
-
-		const FMaterialParameterInfo& TextureParameterInfo = ModuleData.UniformSources.GetSource(TextureUniform).ParameterInfo;
-		const int32 TextureIndex = ModuleData.ResolveTextureIndex(TextureUniform->Texture);
-
-		// Shaders read doubles in the LWC representation.
-		EPreshader2Type Preshader2Type = MIR::FPreshaderEmitter::ToPreshader2Type(Uniform->Type.GetPrimitive().ScalarKind);
-		if (Preshader2Type == EPreshader2Type::Double)
-		{
-			Preshader2Type = EPreshader2Type::LWC;
-		}
-		const int32 Offset = Uniform->Analysis_PreshaderOffset - 1;
-		const int32 NumComponents = Uniform->Analysis_NumAllocatedComponents();
-		UE::Preshader2::EmitTextureOp(UniformExpressionSet.GetPreshaderData(), Source.TextureOp, Preshader2Type, (uint8)NumComponents, (uint16)Offset,
-			FHashedMaterialParameterInfo(TextureParameterInfo), TextureIndex, Source.TextureOpData);
-	}
-
-	void RegisterTexture(const MIR::FTextureUniform* Uniform, EShaderFrequencyMask ShaderFrequencyMask)
-	{
-		// The externs reading a texture of a user-defined type register it.
-		if (Uniform->Type.IsUserType())
-		{
-			return;
-		}
-
-		const int32 TextureIndex = ModuleData.ResolveTextureIndex(Uniform->Texture);
+		const MIR::FTextureUniformRef* Texture = Source.Owner->As<MIR::FTextureUniformRef>();
+		const int32 TextureIndex = ModuleData.ResolveTextureIndex(Texture->Texture);
 		if (TextureIndex == INDEX_NONE)
 		{
-			ReportError(Uniform, FString::Printf(TEXT("Could not resolve referenced texture '%s'."), *GetNameSafe(Uniform->Texture)));
+			ReportError(Uniform.Ref, FString::Printf(TEXT("Could not resolve referenced texture '%s'."), *GetNameSafe(Texture->Texture)));
 			return;
 		}
 
-		if (Uniform->Type.Is(MIR::ETypeKind::TextureExternal))
+		// A texture a value is read from is one of the textures of the material, also when nothing samples it. Among the
+		// textures of a user type, only the virtual ones have rows.
+		const bool bHasRows = !Texture->Type.IsUserType() || MaterialTranslation::IsVirtualTextureType(Texture->Type);
+		if (bHasRows && !Texture->Analysis_Uniform.IsValid() && !ValueTextures.Contains(Texture))
 		{
-			const FMaterialExternalTextureParameterInfo ExternalTextureInfo
-			{
-				.ExternalTextureGuid = CastChecked<UTexture>(Uniform->Texture)->GetExternalTextureGuid(),
-				.SourceTextureIndex = TextureIndex,
-			};
-			ModuleData.UniformSources.SetUniformIndex(Uniform, UniformExpressionSet.FindOrAddExternalTextureParameter(ExternalTextureInfo));
-			return;
+			ValueTextures.Add(Texture);
+			AddTextureRow(Texture, INDEX_NONE, Uniform.Stages, UniformSources.GetSource(Texture));
 		}
 
-		const FMaterialTextureParameterInfo TextureParameterInfo
+		FMaterialTextureValueInfo& TextureValue = Table.TextureValues.AddDefaulted_GetRef();
+		TextureValue.ParameterInfo = UniformSources.GetSource(Texture).ParameterInfo;
+		TextureValue.TextureIndex = TextureIndex;
+		TextureValue.BufferOffset = IntCastChecked<uint16>(Uniform.Location);
+		TextureValue.ComponentCount = IntCastChecked<uint8>(Uniform.NumComponents);
+		TextureValue.Element = IntCastChecked<uint8>(Source.Element);
+		TextureValue.bDouble = Uniform.Type.GetPrimitive().IsDouble();
+		switch (Source.Kind)
 		{
-			.ParameterInfo            = ModuleData.UniformSources.GetSource(Uniform).ParameterInfo,
-			.TextureIndex             = TextureIndex,
-			.SamplerSource            = SSM_FromTextureAsset,
-			.bResolvedHalfPrecision   = IsLDRSamplerType(ModuleData.UniformSources.GetSamplerType(Uniform)) && !IsHDRTexture(Uniform->Texture),
-		};
-
-		const EMaterialTextureParameterType ParameterType = TextureTypeToParameterType(Uniform->Type);
-		const int32 UniformIndex = UniformExpressionSet.FindOrAddTextureParameter(ParameterType, TextureParameterInfo);
-		ModuleData.UniformSources.SetUniformIndex(Uniform, UniformIndex);
-		UniformExpressionSet.AddTextureShaderFrequencyMask(ParameterType, UniformIndex, ShaderFrequencyMask);
-
-		// The element type the texture is declared with must match the precision its reads resolved to.
-		if (Uniform->Analysis_ReadPrecision != MIR::ETextureUniformPrecision::Unresolved)
-		{
-			UniformExpressionSet.SetTextureResolvedHalfPrecision(ParameterType, UniformIndex, Uniform->Analysis_ReadPrecision == MIR::ETextureUniformPrecision::Half);
+			case EMaterialUniformSourceKind::TextureSize: TextureValue.Value = EMaterialTextureValue::Size; break;
+			case EMaterialUniformSourceKind::TexelSize: TextureValue.Value = EMaterialTextureValue::TexelSize; break;
+			case EMaterialUniformSourceKind::RuntimeVirtualTextureUniform: TextureValue.Value = EMaterialTextureValue::RuntimeVirtualTextureUniform; break;
+			default: UE_MIR_UNREACHABLE();
 		}
 	}
 
-	void RegisterTextureCollection(const MIR::FTextureCollectionUniform* Uniform)
+	// SourceIndex is the row of the table the value is of.
+	void AddUniformValue(const MIR::FPrimitiveUniform& Uniform, EMaterialUniformValue Value, int32 SourceIndex, int32 Element)
 	{
-		UTextureCollection* Collection = Uniform->TextureCollection;
+		// The owner of the value has no row when it failed to resolve, which is reported.
+		if (SourceIndex == INDEX_NONE)
+		{
+			return;
+		}
+
+		checkf(Uniform.NumComponents == 4, TEXT("A packed uniform is written as a whole vector."));
+
+		FMaterialUniformValueInfo& UniformValue = Table.UniformValues.AddDefaulted_GetRef();
+		UniformValue.Value = Value;
+		UniformValue.Element = IntCastChecked<uint8>(Element);
+		UniformValue.SourceIndex = IntCastChecked<uint16>(SourceIndex);
+		UniformValue.BufferOffset = IntCastChecked<uint16>(Uniform.Location);
+	}
+
+	void AddPrimitive(const MIR::FPrimitiveUniform& Uniform, const FMaterialUniformSource& Source)
+	{
+		switch (Source.Kind)
+		{
+			case EMaterialUniformSourceKind::Parameter:
+				AddNumericParameter(Uniform, Source);
+				break;
+
+			case EMaterialUniformSourceKind::TextureSize:
+			case EMaterialUniformSourceKind::TexelSize:
+			case EMaterialUniformSourceKind::RuntimeVirtualTextureUniform:
+				AddTextureValue(Uniform, Source);
+				break;
+
+			case EMaterialUniformSourceKind::VirtualTexture:
+				AddUniformValue(Uniform, EMaterialUniformValue::VirtualTexture, GetOwnerRow(Source), 0);
+				break;
+
+			case EMaterialUniformSourceKind::VirtualTexturePageTable:
+				AddUniformValue(Uniform, EMaterialUniformValue::VirtualTexturePageTable, VirtualTextureStackIndices.FindChecked(Source.Id), Source.Element);
+				break;
+
+			case EMaterialUniformSourceKind::SparseVolumeTexture:
+				AddUniformValue(Uniform, EMaterialUniformValue::SparseVolumeTexture, GetOwnerRow(Source), Source.Element);
+				break;
+
+			case EMaterialUniformSourceKind::VirtualTextureCollection:
+				AddUniformValue(Uniform, EMaterialUniformValue::VirtualTextureCollection, GetOwnerRow(Source), Source.Element);
+				break;
+
+			case EMaterialUniformSourceKind::MaterialCacheTag:
+				AddUniformValue(Uniform, EMaterialUniformValue::MaterialCacheTag, Source.Id, 0);
+				break;
+
+			case EMaterialUniformSourceKind::MaterialCacheField:
+				AddUniformValue(Uniform, EMaterialUniformValue::MaterialCacheField, Source.Id, Source.Element);
+				break;
+		}
+	}
+
+	void AddTexture(MIR::FTextureUniformId Id, const MIR::FTextureUniform& Uniform, const FMaterialUniformSource& Source)
+	{
+		// The textures of a material cache tag are bound by its stack.
+		if (Source.Kind == EMaterialUniformSourceKind::MaterialCacheTag)
+		{
+			FMaterialCacheTagStack& Stack = Table.MaterialCacheTagStacks[Source.Id];
+			Stack.bHasResources = true;
+			Stack.ShaderFrequencyMask = GetShaderFrequencyMask(Uniform.Stages);
+			return;
+		}
+
+		const int32 Row = AddTextureRow(Uniform.Ref->As<MIR::FTextureUniformRef>(), Uniform.Index, Uniform.Stages, Source);
+		if (Row != INDEX_NONE)
+		{
+			UniformSources.SetTextureRow(Id, Row);
+		}
+	}
+
+	// Adds the row of a texture: the given one among the rows of its type, or the next one when Index is INDEX_NONE or
+	// the type shares its rows. Returns the row, INDEX_NONE when the texture failed to resolve.
+	int32 AddTextureRow(const MIR::FTextureUniformRef* Ref, int32 Index, MIR::EStageMask Stages, const FMaterialUniformSource& Source)
+	{
+		const EShaderFrequencyMask ShaderFrequencyMask = GetShaderFrequencyMask(Stages);
+		const int32 TextureIndex = ModuleData.ResolveTextureIndex(Ref->Texture);
+		if (TextureIndex == INDEX_NONE)
+		{
+			ReportError(Ref, FString::Printf(TEXT("Could not resolve referenced texture '%s'."), *GetNameSafe(Ref->Texture)));
+			return INDEX_NONE;
+		}
+
+		if (Ref->Type.Is(MIR::ETypeKind::TextureExternal))
+		{
+			FMaterialExternalTextureParameterInfo ExternalTexture
+			{
+				.ExternalTextureGuid = CastChecked<UTexture>(Ref->Texture)->GetExternalTextureGuid(),
+				.SourceTextureIndex = TextureIndex,
+			};
+			ExternalTexture.ShaderFrequencyMask = ShaderFrequencyMask;
+			const int32 Row = Index != INDEX_NONE ? Index : Table.ExternalTextureParameters.Num();
+			SetRow(Table.ExternalTextureParameters, Row, ExternalTexture);
+			return Row;
+		}
+
+		FMaterialTextureParameterInfo Texture
+		{
+			.ParameterInfo            = Source.ParameterInfo,
+			.TextureIndex             = TextureIndex,
+			.SamplerSource            = SSM_FromTextureAsset,
+			.bResolvedHalfPrecision   = IsLDRSamplerType(UniformSources.GetSamplerType(Ref)) && !IsHDRTexture(Ref->Texture),
+		};
+		Texture.ShaderFrequencyMask = ShaderFrequencyMask;
+
+		// Streaming and runtime virtual textures are of different types and share their rows.
+		if (MaterialTranslation::IsVirtualTextureType(Ref->Type))
+		{
+			// Only a runtime virtual texture knows the layer of its stack a texture is.
+			const bool bPreallocatedLayer = Source.Element != INDEX_NONE && !Ref->Texture->IsA<UTexture>();
+			Texture.VirtualTextureLayerIndex = bPreallocatedLayer ? IntCastChecked<uint8>(Source.Element) : UINT8_MAX;
+
+			return Table.TextureParameters[(uint32)EMaterialTextureParameterType::Virtual].Add(Texture);
+		}
+
+		// The element type the texture is declared with must match the precision its reads resolved to.
+		if (Ref->Analysis_ReadPrecision != MIR::ETextureUniformPrecision::Unresolved)
+		{
+			Texture.bResolvedHalfPrecision = Ref->Analysis_ReadPrecision == MIR::ETextureUniformPrecision::Half;
+		}
+
+		TMemoryImageArray<FMaterialTextureParameterInfo>& Textures = Table.TextureParameters[(uint32)TextureTypeToParameterType(Ref->Type)];
+		const int32 Row = Index != INDEX_NONE ? Index : Textures.Num();
+		SetRow(Textures, Row, Texture);
+		return Row;
+	}
+
+	void AddTextureCollection(MIR::FTextureUniformId Id, const MIR::FTextureUniform& Uniform, const FMaterialUniformSource& Source)
+	{
+		UTextureCollection* Collection = Uniform.Ref->As<MIR::FTextureCollectionUniformRef>()->TextureCollection;
 		const int32 TextureCollectionIndex = ModuleData.ResolveTextureCollectionIndex(Collection);
 		if (TextureCollectionIndex == INDEX_NONE)
 		{
-			ReportError(Uniform, FString::Printf(TEXT("Could not resolve referenced texture collection '%s'."), *Collection->GetName()));
+			ReportError(Uniform.Ref, FString::Printf(TEXT("Could not resolve referenced texture collection '%s'."), *GetNameSafe(Collection)));
 			return;
 		}
 
-		FMaterialTextureCollectionParameterInfo Info;
-		Info.ParameterInfo = ModuleData.UniformSources.GetSource(Uniform).ParameterInfo;
-		Info.TextureCollectionIndex = TextureCollectionIndex;
-		Info.ShaderFrequencyMask = static_cast<EShaderFrequencyMask>(0);
+		FMaterialTextureCollectionParameterInfo TextureCollection;
+		TextureCollection.ParameterInfo = Source.ParameterInfo;
+		TextureCollection.TextureCollectionIndex = TextureCollectionIndex;
+		TextureCollection.bIsVirtualCollection = MaterialTranslation::IsVirtualTextureCollectionType(Uniform.Type);
+		TextureCollection.ShaderFrequencyMask = GetShaderFrequencyMask(Uniform.Stages);
 
-		const int32 UniformIndex = UniformExpressionSet.FindOrAddTextureCollectionParameter(Info);
-		ModuleData.UniformSources.SetUniformIndex(Uniform, UniformIndex);
-		UniformExpressionSet.AddTextureCollectionShaderFrequencyMask(UniformIndex, GetShaderFrequencyMask(Uniform));
+		// Bindless and virtual collections are of different types and share their rows.
+		UniformSources.SetTextureRow(Id, Table.TextureCollectionParameters.Add(TextureCollection));
 	}
 
-	void RegisterUniforms(const MIR::FModuleAnalysisResult& Analysis)
+	// Uniform is the page table of the stack.
+	void AddVirtualTextureStack(MIR::FTextureUniformId Id, const MIR::FTextureUniform& Uniform, const FMaterialUniformSource& Source)
 	{
-		// The order of registration is the order of the parameters.
-		for (const MIR::FValue* Uniform : Analysis.Uniforms)
+		TArray<const MIR::FValue*, TInlineAllocator<VIRTUALTEXTURE_SPACE_MAXLAYERS>> Layers;
+		int32 PreallocatedStackTextureIndex = INDEX_NONE;
+		MaterialTranslation::GetVirtualTextureStackLayout(Module, Source.Id, Layers, PreallocatedStackTextureIndex);
+
+		FMaterialVirtualTextureStack Stack(PreallocatedStackTextureIndex);
+		for (int32 LayerIndex = 0; LayerIndex < Layers.Num(); ++LayerIndex)
 		{
-			switch (Uniform->Kind)
+			const int32 TextureRow = Layers[LayerIndex] ? UniformSources.GetTextureRow(GetTextureUniformId(Layers[LayerIndex])) : INDEX_NONE;
+			if (TextureRow != INDEX_NONE)
 			{
-				case MIR::VK_PrimitiveUniform: RegisterPrimitiveUniform(static_cast<const MIR::FPrimitiveUniform*>(Uniform)); break;
-				case MIR::VK_TextureUniform: RegisterTexture(static_cast<const MIR::FTextureUniform*>(Uniform), GetShaderFrequencyMask(Uniform)); break;
-				case MIR::VK_TextureCollectionUniform: RegisterTextureCollection(static_cast<const MIR::FTextureCollectionUniform*>(Uniform)); break;
-				default: UE_MIR_UNREACHABLE();
+				Stack.SetLayer(LayerIndex, TextureRow);
+			}
+		}
+		Stack.ShaderFrequencyMask = GetShaderFrequencyMask(Uniform.Stages);
+
+		const int32 StackIndex = Table.VTStacks.Add(Stack);
+		VirtualTextureStackIndices.Add(Source.Id, StackIndex);
+		UniformSources.SetTextureRow(Id, StackIndex);
+	}
+
+	void Build(const MIR::FModuleAnalysisResult& Analysis)
+	{
+		const MIR::FUniformTable& UniformTable = Module.GetUniformTable(UniformSources.Table);
+		const UE::Shader::FPreshaderData& Preshader = Analysis.UniformTables[UniformSources.Table.Index].Preshader;
+
+		// The stacks of the material cache are the ones of the module whether or not their uniforms are read.
+		TArray<FGuid> MaterialCacheTags;
+		TArray<FMaterialParameterInfo> MaterialCacheFieldParameters;
+		MaterialTranslation::GetMaterialCacheStacks(Module, MaterialCacheTags, MaterialCacheFieldParameters);
+		for (const FGuid& Tag : MaterialCacheTags)
+		{
+			FMaterialCacheTagStack& Stack = Table.MaterialCacheTagStacks.AddDefaulted_GetRef();
+			Stack.TagGuid = Tag;
+			Stack.ShaderFrequencyMask = EShaderFrequencyMask();
+		}
+		for (const FMaterialParameterInfo& FieldParameter : MaterialCacheFieldParameters)
+		{
+			FMaterialCacheFieldStack& Stack = Table.MaterialCacheFieldStacks.AddDefaulted_GetRef();
+			Stack.ParameterInfo = FHashedMaterialParameterInfo(FieldParameter);
+			Stack.ShaderFrequencyMask = EShaderFrequencyMask();
+		}
+
+		// The rows of the primitive uniforms index the ones of the textures, and a stack the ones of its layers.
+		TArray<MIR::FTextureUniformId, TInlineAllocator<8>> PageTables;
+		for (int32 Index = 0; Index < UniformTable.Textures.Num(); ++Index)
+		{
+			const MIR::FTextureUniformId Id{ UniformSources.Table, Index };
+			const MIR::FTextureUniform& Uniform = UniformTable.Textures[Index];
+			const FMaterialUniformSource& Source = UniformSources.GetSource(Uniform, Id);
+			if (Source.Kind == EMaterialUniformSourceKind::VirtualTexturePageTable)
+			{
+				PageTables.Add(Id);
+			}
+			else if (Uniform.Ref && Uniform.Ref->As<MIR::FTextureCollectionUniformRef>())
+			{
+				AddTextureCollection(Id, Uniform, Source);
+			}
+			else
+			{
+				AddTexture(Id, Uniform, Source);
 			}
 		}
 
-		UniformExpressionSet.AllocateFromUniformBuffer(Analysis.NumPreshaderFloat4s);
-		UniformExpressionSet.SetUniformBufferHalfHead(Analysis.NumPreshaderHalfHeadFloat4s);
-		UniformExpressionSet.SetUniformBufferHalfTail(Analysis.NumPreshaderHalfTailFloat4s);
-
-		// The texture operations precede the bytecode, which reads the uniforms they fill.
-		UE::Shader::FPreshaderData& Preshader = UniformExpressionSet.GetPreshaderData();
-		if (!Analysis.Preshader.Data.IsEmpty())
+		for (const MIR::FTextureUniformId Id : PageTables)
 		{
-			check(Analysis.Preshader.bPreshader2 && Analysis.Preshader.Names.IsEmpty());
-			Preshader.bPreshader2 = true;
-			Preshader.Data.Append(Analysis.Preshader.Data);
+			const MIR::FTextureUniform& Uniform = UniformTable.Textures[Id.Index];
+			AddVirtualTextureStack(Id, Uniform, UniformSources.GetSource(Uniform, Id));
 		}
-		Preshader.Preshader2TemporarySize = Analysis.Preshader.Preshader2TemporarySize;
+
+		for (int32 Index = 0; Index < UniformTable.Primitives.Num(); ++Index)
+		{
+			const MIR::FPrimitiveUniform& Uniform = UniformTable.Primitives[Index];
+			AddPrimitive(Uniform, UniformSources.GetSource(Uniform, { UniformSources.Table, Index }));
+		}
+
+		Table.NumPrimitiveFloat4s = UniformTable.NumFloat4s;
+		Table.NumHalfHeadFloat4s = IntCastChecked<uint16>(UniformTable.NumHalfHeadFloat4s);
+		Table.NumHalfTailFloat4s = IntCastChecked<uint16>(UniformTable.NumHalfTailFloat4s);
+
+		if (!Preshader.Data.IsEmpty())
+		{
+			check(Preshader.bPreshader2 && Preshader.Names.IsEmpty());
+			Table.PreshaderData.bPreshader2 = true;
+			Table.PreshaderData.Data.Append(Preshader.Data);
+		}
+		Table.PreshaderData.Preshader2TemporarySize = Preshader.Preshader2TemporarySize;
+
+		ModuleData.CompilationOutput.bUsesUniformTable = true;
 	}
 };
 
 } // namespace
 
+static FMaterialUniformSource MakePackedUniformSource(EMaterialUniformSourceKind Kind, const MIR::FValue* Owner, int32 Id, int32 Element)
+{
+	return { .Type = MIR::FType::MakeIntVector(4), .Kind = Kind, .Owner = Owner, .Id = Id, .Element = Element };
+}
+
+MIR::FPrimitiveUniformId MaterialTranslation::ReadPackedUniform(MIR::FExternAnalysisContext& Context, EMaterialUniformSourceKind Kind, const MIR::FValue* Owner, int32 Id, int32 Element)
+{
+	const FMaterialUniformSource Source = MakePackedUniformSource(Kind, Owner, Id, Element);
+	FMaterialUniformSources& UniformSources = FMaterialModuleData::Get(*Context.Module).UniformSources;
+	MIR::FPrimitiveUniformId Uniform = UniformSources.FindDeclaredPrimitive(Source);
+	if (Uniform.IsValid())
+	{
+		Context.ReadUniform(Uniform);
+	}
+	else
+	{
+		// MIR_TODO: an extern should name the uniform table it reads from, this is the one table of the module.
+		Uniform = Context.PrimitiveUniform(UniformSources.Table, Source.Type);
+		UniformSources.AddDeclared(Source, Uniform);
+	}
+	return Uniform;
+}
+
+MIR::FPrimitiveUniformId MaterialTranslation::GetPackedUniform(const MIR::FModule& Module, EMaterialUniformSourceKind Kind, const MIR::FValue* Owner, int32 Id, int32 Element)
+{
+	const MIR::FPrimitiveUniformId Uniform = FMaterialModuleData::Get(Module).UniformSources.FindDeclaredPrimitive(MakePackedUniformSource(Kind, Owner, Id, Element));
+	check(Uniform.IsValid());
+	return Uniform;
+}
+
+MIR::FTextureUniformId MaterialTranslation::ReadTextureUniform(MIR::FExternAnalysisContext& Context, MIR::FType Type, EMaterialUniformSourceKind Kind, int32 Id)
+{
+	const FMaterialUniformSource Source{ .Type = Type, .Kind = Kind, .Id = Id };
+	FMaterialUniformSources& UniformSources = FMaterialModuleData::Get(*Context.Module).UniformSources;
+	MIR::FTextureUniformId Uniform = UniformSources.FindDeclaredTexture(Source);
+	if (Uniform.IsValid())
+	{
+		Context.ReadUniform(Uniform);
+	}
+	else
+	{
+		// MIR_TODO: an extern should name the uniform table it reads from, this is the one table of the module.
+		Uniform = Context.TextureUniform(UniformSources.Table, Type);
+		UniformSources.AddDeclared(Source, Uniform);
+	}
+	return Uniform;
+}
+
+int32 MaterialTranslation::GetTextureRow(const MIR::FModule& Module, MIR::FType Type, EMaterialUniformSourceKind Kind, int32 Id)
+{
+	const FMaterialUniformSources& UniformSources = FMaterialModuleData::Get(Module).UniformSources;
+	const int32 Row = UniformSources.GetTextureRow(UniformSources.FindDeclaredTexture({ .Type = Type, .Kind = Kind, .Id = Id }));
+	check(Row != INDEX_NONE);
+	return Row;
+}
+
+int32 MaterialTranslation::GetTextureRow(const MIR::FModule& Module, const MIR::FValue* TextureUniform)
+{
+	const int32 Row = FMaterialModuleData::Get(Module).UniformSources.GetTextureRow(GetTextureUniformId(TextureUniform));
+	check(Row != INDEX_NONE);
+	return Row;
+}
+
 void MaterialTranslation::RegisterMaterialUniforms(MIR::FModule& Module, const MIR::FModuleAnalysisResult& Analysis, FMaterialFrontend& Frontend)
 {
-	FMaterialUniformRegistrar Registrar(Module, Frontend);
-	Registrar.RegisterUniforms(Analysis);
+	FMaterialUniformTableBuilder Builder(Module, Frontend);
+	Builder.Build(Analysis);
+}
+
+void MaterialTranslation::RegisterMaterialParameterCollections(MIR::FModule& Module)
+{
+	FMaterialModuleData& ModuleData = FMaterialModuleData::Get(Module);
+	FMaterialUniformTable& UniformTable = ModuleData.CompilationOutput.UniformTable;
+
+	UniformTable.ParameterCollections.Empty(ModuleData.ParameterCollections.Num());
+	for (const UMaterialParameterCollection* Collection : ModuleData.ParameterCollections)
+	{
+		UniformTable.ParameterCollections.Add(Collection->StateId);
+	}
 }
 
 #endif // WITH_EDITOR

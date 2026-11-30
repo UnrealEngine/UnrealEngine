@@ -2,6 +2,7 @@
 #pragma once
 
 #include "MIR/MIRValues.h"
+#include "MIR/MIRUniforms.h"
 #include "MIR/MIRUserData.h"
 #include "Math/NumericLimits.h"
 #include "Misc/Crc.h"
@@ -120,6 +121,20 @@ public:
 	// return the same descriptor, so tuple types compare by address. Elements must be storable and not column vectors.
 	const FTupleType* FindOrAddTupleType(TConstArrayView<FType> Elements);
 
+	// Adds a uniform table to declare uniforms on.
+	FUniformTableId AddUniformTable(const FUniformTableSettings& Settings);
+
+	// Returns the number of uniform tables in the module.
+	int32 GetNumUniformTables() const { return UniformTables.Num(); }
+
+	// A table lists its live uniforms and where they are allocated once the module is analyzed.
+	const FUniformTable& GetUniformTable(FUniformTableId Table) const { return UniformTables[Table.Index]; }
+	void SetUniformTable(FUniformTableId Table, FUniformTable InUniformTable) { UniformTables[Table.Index] = MoveTemp(InUniformTable); }
+
+	// Returns a live uniform of an analyzed module.
+	const FPrimitiveUniform& GetUniform(FPrimitiveUniformId Uniform) const { return UniformTables[Uniform.Table.Index].Primitives[Uniform.Index]; }
+	const FTextureUniform& GetUniform(FTextureUniformId Uniform) const { return UniformTables[Uniform.Table.Index].Textures[Uniform.Index]; }
+
 	// Returns the internal memory allocator backing all module-owned allocations.
 	FMemStackBase& GetAllocator() { return Allocator; }
 
@@ -166,6 +181,9 @@ private:
 
 	// Array of HLSL-defined user-functions in the module.
 	TArray<const MIR::FFunctionHLSL*> FunctionHLSLs;
+
+	// Array of uniform tables in this module.
+	TArray<FUniformTable> UniformTables;
 };
 
 } // namespace MIR

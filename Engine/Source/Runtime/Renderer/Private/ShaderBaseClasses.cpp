@@ -67,32 +67,32 @@ FDebugUniformExpressionSet::FDebugUniformExpressionSet()
 	FMemory::Memzero(NumTextureExpressions);
 }
 
-FDebugUniformExpressionSet::FDebugUniformExpressionSet(const FUniformExpressionSet& InUniformExpressionSet)
+FDebugUniformExpressionSet::FDebugUniformExpressionSet(const FMaterialUniformView& InUniforms)
 {
-	InitFromExpressionSet(InUniformExpressionSet);
+	InitFromExpressionSet(InUniforms);
 }
 
-/** Initialize from a uniform expression set. */
-void FDebugUniformExpressionSet::InitFromExpressionSet(const FUniformExpressionSet& InUniformExpressionSet)
+/** Initialize from the uniforms of a material. */
+void FDebugUniformExpressionSet::InitFromExpressionSet(const FMaterialUniformView& InUniforms)
 {
-	NumPreshaders = InUniformExpressionSet.UniformPreshaders.Num();
+	NumPreshaders = InUniforms.GetNumPreshaders();
 	for (uint32 TypeIndex = 0u; TypeIndex < NumMaterialTextureParameterTypes; ++TypeIndex)
 	{
-		NumTextureExpressions[TypeIndex] = InUniformExpressionSet.UniformTextureParameters[TypeIndex].Num();
+		NumTextureExpressions[TypeIndex] = InUniforms.GetNumTextures((EMaterialTextureParameterType)TypeIndex);
 	}
 }
 
 /** Returns true if the number of uniform expressions matches those with which the debug set was initialized. */
-bool FDebugUniformExpressionSet::Matches(const FUniformExpressionSet& InUniformExpressionSet) const
+bool FDebugUniformExpressionSet::Matches(const FMaterialUniformView& InUniforms) const
 {
 	for (uint32 TypeIndex = 0u; TypeIndex < NumMaterialTextureParameterTypes; ++TypeIndex)
 	{
-		if (NumTextureExpressions[TypeIndex] != InUniformExpressionSet.UniformTextureParameters[TypeIndex].Num())
+		if (NumTextureExpressions[TypeIndex] != InUniforms.GetNumTextures((EMaterialTextureParameterType)TypeIndex))
 		{
 			return false;
 		}
 	}
-	return NumPreshaders == InUniformExpressionSet.UniformPreshaders.Num();
+	return NumPreshaders == InUniforms.GetNumPreshaders();
 }
 
 FName FMaterialShader::UniformBufferLayoutName(TEXT("Material"));
@@ -102,20 +102,20 @@ FMaterialShader::FMaterialShader() = default;
 FMaterialShader::FMaterialShader(const FMaterialShaderType::CompiledShaderInitializerType& Initializer)
 :	FShader(Initializer)
 #if WITH_EDITORONLY_DATA
-,	DebugUniformExpressionSet(Initializer.UniformExpressionSet)
+,	DebugUniformExpressionSet(Initializer.Uniforms)
 ,	DebugDescription(Initializer.DebugDescription)
 #endif // WITH_EDITORONLY_DATA
 {
 #if WITH_EDITORONLY_DATA
 	check(UE_BUILD_SHIPPING || !DebugDescription.IsEmpty());
-	DebugUniformExpressionUBLayout.CopyFrom(Initializer.UniformExpressionSet.GetUniformBufferLayoutInitializer());
+	DebugUniformExpressionUBLayout.CopyFrom(Initializer.Uniforms.GetUniformBufferLayoutInitializer());
 #endif // WITH_EDITORONLY_DATA
 
 	// Bind the material uniform buffer parameter.
 	MaterialUniformBuffer.Bind(Initializer.ParameterMap,TEXT("Material"));
 	MaterialUniformBufferVS.Bind(Initializer.ParameterMap,TEXT("MaterialVS"));
 
-	for (int32 CollectionIndex = 0; CollectionIndex < Initializer.UniformExpressionSet.ParameterCollections.Num(); CollectionIndex++)
+	for (int32 CollectionIndex = 0; CollectionIndex < Initializer.Uniforms.GetParameterCollections().Num(); CollectionIndex++)
 	{
 		FShaderUniformBufferParameter CollectionParameter;
 		CollectionParameter.Bind(Initializer.ParameterMap,*FString::Printf(TEXT("MaterialCollection%u"), CollectionIndex));
@@ -195,10 +195,10 @@ void FMaterialShader::VerifyExpressionAndShaderMaps(const FMaterialRenderProxy* 
 	// only whether the uniform expression cache was built for this shader map is verified.
 	const FShaderMapResource* ShaderMapResource = ShaderMap->GetResource();
 	const bool bImportedShader = ShaderMapResource && ShaderMapResource->IsImportedShader(GetResourceIndex());
-	const FUniformExpressionSet& MaterialUniformExpressionSet = ShaderMap->GetUniformExpressionSet();
+	const FMaterialUniformView MaterialUniforms = ShaderMap->GetUniforms();
 
 	const bool bCachedUniformExpressionSetMismatch = UniformExpressionCache->CachedUniformExpressionShaderMap != ShaderMap;
-	const bool bDebugUniformExpressionSetMismatch = !bImportedShader && !DebugUniformExpressionSet.Matches(MaterialUniformExpressionSet);
+	const bool bDebugUniformExpressionSetMismatch = !bImportedShader && !DebugUniformExpressionSet.Matches(MaterialUniforms);
 	bool bUniformExpressionSetMismatch = bCachedUniformExpressionSetMismatch || bDebugUniformExpressionSetMismatch;
 
 	if (!bUniformExpressionSetMismatch && !bImportedShader)
@@ -237,12 +237,12 @@ void FMaterialShader::VerifyExpressionAndShaderMaps(const FMaterialRenderProxy* 
 			DebugUniformExpressionSet.NumTextureExpressions[(uint32)EMaterialTextureParameterType::Volume],
 			DebugUniformExpressionSet.NumTextureExpressions[(uint32)EMaterialTextureParameterType::Virtual],
 			UniformExpressionCache->CachedUniformExpressionShaderMap,
-			MaterialUniformExpressionSet.UniformPreshaders.Num(),
-			MaterialUniformExpressionSet.UniformTextureParameters[(uint32)EMaterialTextureParameterType::Standard2D].Num(),
-			MaterialUniformExpressionSet.UniformTextureParameters[(uint32)EMaterialTextureParameterType::Cube].Num(),
-			MaterialUniformExpressionSet.UniformTextureParameters[(uint32)EMaterialTextureParameterType::Array2D].Num(),
-			MaterialUniformExpressionSet.UniformTextureParameters[(uint32)EMaterialTextureParameterType::Volume].Num(),
-			MaterialUniformExpressionSet.UniformTextureParameters[(uint32)EMaterialTextureParameterType::Virtual].Num(),
+			MaterialUniforms.GetNumPreshaders(),
+			MaterialUniforms.GetNumTextures(EMaterialTextureParameterType::Standard2D),
+			MaterialUniforms.GetNumTextures(EMaterialTextureParameterType::Cube),
+			MaterialUniforms.GetNumTextures(EMaterialTextureParameterType::Array2D),
+			MaterialUniforms.GetNumTextures(EMaterialTextureParameterType::Volume),
+			MaterialUniforms.GetNumTextures(EMaterialTextureParameterType::Virtual),
 			ShaderMap
 		);
 	}

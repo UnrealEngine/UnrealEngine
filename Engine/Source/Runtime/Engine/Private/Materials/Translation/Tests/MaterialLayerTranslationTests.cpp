@@ -114,21 +114,39 @@ static UMaterialExpressionTextureSampleParameter2D* AddTextureParameter(UMateria
 	return Parameter;
 }
 
-// Returns whether the set holds a numeric parameter of the given type and name.
-static bool HasNumericParameter(FUniformExpressionSet const& InSet, EMaterialParameterType InType, FName InName)
+// Returns whether the table holds a numeric parameter of the given type and name.
+static bool HasNumericParameter(FMaterialUniformTable const& InTable, EMaterialParameterType InType, FName InName)
 {
-	// The set has no numeric parameter count accessor. Adding a parameter no layer can have to a copy returns the count.
-	FUniformExpressionSet CountProbe = InSet;
-	const int32 NumNumericParameters = CountProbe.FindOrAddNumericParameter(EMaterialParameterType::Scalar, FMaterialParameterInfo(TEXT("__MaterialLayerTestCountProbe__")), MAX_uint32);
-	for (int32 ParameterIndex = 0; ParameterIndex < NumNumericParameters; ++ParameterIndex)
+	return InTable.NumericParameters.ContainsByPredicate([InType, InName](FMaterialNumericParameterInfo const& Parameter)
 	{
-		FMaterialNumericParameterInfo const& Parameter = InSet.GetNumericParameter(ParameterIndex);
-		if (Parameter.ParameterType == InType && Parameter.ParameterInfo.GetName() == InName)
+		return Parameter.ParameterType == InType && Parameter.ParameterInfo.GetName() == InName;
+	});
+}
+
+// Returns whether two tables give the same parameters the same place in the uniform buffer.
+static bool HaveSameLayout(FMaterialUniformTable const& InA, FMaterialUniformTable const& InB)
+{
+	if (InA.NumPrimitiveFloat4s != InB.NumPrimitiveFloat4s || InA.NumericParameters != InB.NumericParameters || InA.NumericParameterSlots.Num() != InB.NumericParameterSlots.Num())
+	{
+		return false;
+	}
+	for (int32 SlotIndex = 0; SlotIndex < InA.NumericParameterSlots.Num(); ++SlotIndex)
+	{
+		FMaterialUniformParameterEvaluation const& A = InA.NumericParameterSlots[SlotIndex];
+		FMaterialUniformParameterEvaluation const& B = InB.NumericParameterSlots[SlotIndex];
+		if (A.ParameterIndex != B.ParameterIndex || A.BufferOffset != B.BufferOffset || A.ComponentCount != B.ComponentCount)
 		{
-			return true;
+			return false;
 		}
 	}
-	return false;
+	for (uint32 TypeIndex = 0; TypeIndex < NumMaterialTextureParameterTypes; ++TypeIndex)
+	{
+		if (InA.TextureParameters[TypeIndex] != InB.TextureParameters[TypeIndex])
+		{
+			return false;
+		}
+	}
+	return InA.PreshaderData == InB.PreshaderData;
 }
 
 } // namespace UE::MaterialLayerTranslationTests
@@ -175,15 +193,14 @@ bool FMaterialLayerTranslationUniformLayoutTest::RunTest(const FString& Paramete
 	UTEST_TRUE(TEXT("The layer translates"), Test.TranslateOrError(*this, *Function));
 
 	FMaterialLayerUniformLayout const& Layout = Test.Translation.UniformLayout;
-	UTEST_FALSE(TEXT("The uniform layout holds uniforms"), Layout.UniformExpressionSet.IsEmpty());
-	UTEST_TRUE(TEXT("The scalar parameter is the layer's"), HasNumericParameter(Layout.UniformExpressionSet, EMaterialParameterType::Scalar, TEXT("Roughness")));
-	UTEST_TRUE(TEXT("The vector parameter is the layer's"), HasNumericParameter(Layout.UniformExpressionSet, EMaterialParameterType::Vector, TEXT("Tint")));
-	UTEST_TRUE(TEXT("The scaled roughness is a preshader"), Layout.UniformExpressionSet.GetPreshaderData().Num() > 0);
-	// The texture parameter takes no room in the uniform buffer, the scalar and vector parameters and the preshader do.
-	UTEST_TRUE(TEXT("The numeric parameters and the preshader are in the uniform buffer"), Layout.UniformExpressionSet.GetUniformBufferSize() > 0u);
-	UTEST_EQUAL(TEXT("One 2D texture parameter"), Layout.UniformExpressionSet.GetNumTextures(EMaterialTextureParameterType::Standard2D), 1);
+	UTEST_TRUE(TEXT("The scalar parameter is the layer's"), HasNumericParameter(Layout.UniformTable, EMaterialParameterType::Scalar, TEXT("Roughness")));
+	UTEST_TRUE(TEXT("The vector parameter is the layer's"), HasNumericParameter(Layout.UniformTable, EMaterialParameterType::Vector, TEXT("Tint")));
+	UTEST_TRUE(TEXT("The scaled roughness is a preshader"), Layout.UniformTable.PreshaderData.Num() > 0);
+	// The texture parameter takes no primitive value of the uniform buffer, the scalar and vector parameters and the preshader do.
+	UTEST_TRUE(TEXT("The numeric parameters and the preshader are in the uniform buffer"), Layout.UniformTable.NumPrimitiveFloat4s > 0u);
+	UTEST_EQUAL(TEXT("One 2D texture parameter"), Layout.UniformTable.TextureParameters[(uint32)EMaterialTextureParameterType::Standard2D].Num(), 1);
 
-	FMaterialTextureParameterInfo const& TextureParameter = Layout.UniformExpressionSet.GetTextureParameter(EMaterialTextureParameterType::Standard2D, 0);
+	FMaterialTextureParameterInfo const& TextureParameter = Layout.UniformTable.TextureParameters[(uint32)EMaterialTextureParameterType::Standard2D][0];
 	UTEST_EQUAL(TEXT("The texture parameter is the layer's"), TextureParameter.ParameterInfo.GetName(), FName(TEXT("Albedo")));
 	UTEST_EQUAL(TEXT("The texture parameter indexes the first referenced texture"), TextureParameter.TextureIndex, 0);
 	UTEST_EQUAL(TEXT("The layer references one texture"), Layout.ReferencedTextures.Textures.Num(), 1);
@@ -192,9 +209,7 @@ bool FMaterialLayerTranslationUniformLayoutTest::RunTest(const FString& Paramete
 
 	FMaterialLayerTest SecondTest;
 	UTEST_TRUE(TEXT("The layer translates again"), SecondTest.TranslateOrError(*this, *Function));
-	UTEST_TRUE(TEXT("The uniform layout is the same"), SecondTest.Translation.UniformLayout.UniformExpressionSet == Layout.UniformExpressionSet);
-	// operator== does not compare the uniform buffer size.
-	UTEST_EQUAL(TEXT("The uniform buffer size is the same"), SecondTest.Translation.UniformLayout.UniformExpressionSet.GetUniformBufferSize(), Layout.UniformExpressionSet.GetUniformBufferSize());
+	UTEST_TRUE(TEXT("The uniform layout is the same"), HaveSameLayout(SecondTest.Translation.UniformLayout.UniformTable, Layout.UniformTable));
 	UTEST_TRUE(TEXT("The referenced textures are the same"), SecondTest.Translation.UniformLayout.ReferencedTextures.Textures == Layout.ReferencedTextures.Textures);
 
 	return true;
@@ -323,10 +338,7 @@ bool FMaterialLayerTranslationParameterCollectionTest::RunTest(const FString& Pa
 	FMaterialLayerTest Test;
 	UTEST_TRUE(TEXT("The layer translates"), Test.TranslateOrError(*this, *Function));
 
-	// FUniformExpressionSet has no accessor for its collections, so compare against the layout with them cleared.
-	FUniformExpressionSet WithoutCollections = Test.Translation.UniformLayout.UniformExpressionSet;
-	WithoutCollections.SetParameterCollections({});
-	UTEST_FALSE(TEXT("The uniform layout holds the parameter collection"), WithoutCollections == Test.Translation.UniformLayout.UniformExpressionSet);
+	UTEST_EQUAL(TEXT("The uniform layout holds the parameter collection"), Test.Translation.UniformLayout.UniformTable.ParameterCollections.Num(), 1);
 
 	return true;
 }

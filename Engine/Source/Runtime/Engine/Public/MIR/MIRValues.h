@@ -5,6 +5,7 @@
 #include "MIR/MIRCommon.h"
 #include "MIR/MIRTypes.h"
 #include "MIR/MIRExtern.h"
+#include "MIR/MIRUniforms.h"
 
 #include <type_traits>
 
@@ -88,9 +89,9 @@ enum EValueKind
 	VK_AnalysisError,
 	VK_Constant,
 	VK_Builtin,
-	VK_PrimitiveUniform,
-	VK_TextureUniform,
-	VK_TextureCollectionUniform,
+	VK_PrimitiveUniformRef,
+	VK_TextureUniformRef,
+	VK_TextureCollectionUniformRef,
 	VK_GetVertexInterpolator,
 
 	// Instructions
@@ -162,12 +163,18 @@ struct FValueAnalysisData
 	// or a tuple. Zero if it keeps none.
 	uint16 Analysis_LeafComponentStateIndex;
 
+	// Index plus one of the uniform table of the uniforms this value is computed from. Zero if it is computed from none.
+	uint16 Analysis_UniformTableIndex;
+
 	// Offset where this value will be written in the Preshader buffer plus one, with zero
 	// indicating the value is not a Preshader.  During value analyze, before PreshaderFixup has
 	// been called, stores a unique "register" index.  PreshaderFixup translates these registers
 	// to offsets once locations in the output buffer have all been computed, taking into
 	// account lifetimes and aliasing of the registers.
 	int32 Analysis_PreshaderOffset;
+
+	// Returns the uniform table of the uniforms this value is computed from, invalid if it is computed from none.
+	FUniformTableId Analysis_UniformTable() const { return { (int32)Analysis_UniformTableIndex - 1 }; }
 };
 
 // The integer type used inside MIR.
@@ -329,6 +336,9 @@ struct FValue : FValueAnalysisData
 	// impure one runs where it is emitted.
 	bool IsPure() const;
 
+	// Whether this value refers to a uniform.
+	bool IsUniformRef() const;
+
 	TOptional<bool> TryGetConstantBool() const;
 
 	TOptional<TInteger> TryGetConstantInteger() const;
@@ -360,8 +370,8 @@ struct FValue : FValueAnalysisData
 	UObject* GetTextureObject() const;
 
 	// Returns the texture uniform from this value if it exists. Returns null otherwise.
-	struct FTextureUniform* GetTextureUniform();
-	const struct FTextureUniform* GetTextureUniform() const;
+	struct FTextureUniformRef* GetTextureUniform();
+	const struct FTextureUniformRef* GetTextureUniform() const;
 
 	// Tries to cast this value to specified type T and returns the casted pointer, if possible (nullptr otherwise).
 	template <typename T>
@@ -511,10 +521,13 @@ struct FBuiltin : TValue<VK_Builtin>
 };
 
 // A primitive value provided from outside the module when it runs.
-struct FPrimitiveUniform : TValue<VK_PrimitiveUniform>
+struct FPrimitiveUniformRef : TValue<VK_PrimitiveUniformRef>
 {
-	// Serial number, unique among the uniforms of the module.
-	uint32 Id;
+	// The uniform table the uniform is declared on.
+	FUniformTableId Table;
+
+	// The uniform analysis allocates for the value, invalid when it is not live.
+	FPrimitiveUniformId Analysis_Uniform;
 
 	// Mask of which components of this uniform are actually used.
 	int32 Analysis_ComponentMask;
@@ -535,10 +548,13 @@ enum class ETextureUniformPrecision : uint8
 };
 
 // A texture-like value bound from outside the module when it runs.
-struct FTextureUniform : TValue<VK_TextureUniform>
+struct FTextureUniformRef : TValue<VK_TextureUniformRef>
 {
-	// Serial number, unique among the uniforms of the module.
-	uint32 Id;
+	// The uniform table the uniform is declared on.
+	FUniformTableId Table;
+
+	// The uniform analysis allocates for the value, invalid when it is not live.
+	FTextureUniformId Analysis_Uniform;
 
 	// The texture-like UObject this uniform is declared with.
 	UObject* Texture;
@@ -548,10 +564,13 @@ struct FTextureUniform : TValue<VK_TextureUniform>
 };
 
 // A texture collection bound from outside the module when it runs.
-struct FTextureCollectionUniform : TValue<VK_TextureCollectionUniform>
+struct FTextureCollectionUniformRef : TValue<VK_TextureCollectionUniformRef>
 {
-	// Serial number, unique among the uniforms of the module.
-	uint32 Id;
+	// The uniform table the uniform is declared on.
+	FUniformTableId Table;
+
+	// The uniform analysis allocates for the value, invalid when it is not live.
+	FTextureUniformId Analysis_Uniform;
 
 	// The texture collection asset this uniform is declared with.
 	UTextureCollection* TextureCollection;
@@ -1169,7 +1188,7 @@ struct FTextureRead : TInstruction<VK_TextureRead, 5>
 // the result texture kind (Texture2D, TextureCube, ...). Lowers to TextureFromCollection_<Type>(col, idx).
 struct FTextureFromCollection : TInstruction<VK_TextureFromCollection, 2>
 {
-	// The FTextureCollectionUniform value being indexed into.
+	// The FTextureCollectionUniformRef value being indexed into.
 	FValue* Collection;
 
 	// Runtime index (int scalar). Bounds are not validated; relies on the shader's runtime check.
@@ -1179,7 +1198,7 @@ struct FTextureFromCollection : TInstruction<VK_TextureFromCollection, 2>
 // Returns the number of entries in a UTextureCollection at runtime, as an int scalar.
 struct FTextureCollectionCount : TInstruction<VK_TextureCollectionCount, 1>
 {
-	// The FTextureCollectionUniform value being queried.
+	// The FTextureCollectionUniformRef value being queried.
 	FValue* Collection;
 };
 

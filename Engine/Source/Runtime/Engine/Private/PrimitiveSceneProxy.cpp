@@ -185,7 +185,7 @@ bool SupportsCachingMeshDrawCommands(const FMeshBatch& MeshBatch, ERHIFeatureLev
 		const FMaterialShaderMap* ShaderMap = Material.GetRenderingThreadShaderMap();
 		if (ShaderMap)
 		{
-			const FUniformExpressionSet& ExpressionSet = ShaderMap->GetUniformExpressionSet();
+			const FMaterialUniformView ExpressionSet = ShaderMap->GetUniforms();
 			if (ExpressionSet.HasExternalTextureExpressions())
 			{
 				return false;

@@ -2116,7 +2116,7 @@ void FMaterialShaderType::BeginCompileShaderPipeline(
  * @param CurrentJob - Compile job that was enqueued by BeginCompileShader.
  */
 FShader* FMaterialShaderType::FinishCompileShader(
-	const FUniformExpressionSet& UniformExpressionSet,
+	const FMaterialUniformView& Uniforms,
 	uint64 MaterialShaderMapHash,
 	const FShaderCompileJob& CurrentJob,
 	const FShaderPipelineType* ShaderPipelineType,
@@ -2131,7 +2131,7 @@ FShader* FMaterialShaderType::FinishCompileShader(
 		ShaderPipelineType = nullptr;
 	}
 
-	FShader* Shader = ConstructCompiled(CompiledShaderInitializerType(this, CurrentJob.Key.PermutationId, CurrentJob.Output, UniformExpressionSet, MaterialShaderMapHash, ShaderPipelineType, nullptr, InDebugDescription));
+	FShader* Shader = ConstructCompiled(CompiledShaderInitializerType(this, CurrentJob.Key.PermutationId, CurrentJob.Output, Uniforms, MaterialShaderMapHash, ShaderPipelineType, nullptr, InDebugDescription));
 	CurrentJob.Output.ParameterMap.VerifyBindingsAreComplete(GetName(), CurrentJob.Output.Target, CurrentJob.Key.VFType);
 
 	return Shader;
@@ -3366,6 +3366,7 @@ FShader* FMaterialShaderMap::ProcessCompilationResultsForSingleJob(FShaderCompil
 #if ALLOW_SHADERMAP_DEBUG_DATA
 	CompileTime += SingleJob->Output.CompileTime;
 #endif
+	const FMaterialUniformView Uniforms = GetUniforms();
 	FShader* Shader = nullptr;
 	if (CurrentJob.Key.VFType)
 	{
@@ -3376,7 +3377,7 @@ FShader* FMaterialShaderMap::ProcessCompilationResultsForSingleJob(FShaderCompil
 		check(MeshShaderMap);
 		const FMeshMaterialShaderType* MeshMaterialShaderType = CurrentJob.Key.ShaderType->GetMeshMaterialShaderType();
 		check(MeshMaterialShaderType);
-		Shader = MeshMaterialShaderType->FinishCompileShader(GetContent()->MaterialCompilationOutput.UniformExpressionSet, MaterialShaderMapHash, CurrentJob, ShaderPipeline, GetFriendlyName());
+		Shader = MeshMaterialShaderType->FinishCompileShader(Uniforms, MaterialShaderMapHash, CurrentJob, ShaderPipeline, GetFriendlyName());
 		check(Shader);
 		if (!ShaderPipeline)
 		{
@@ -3388,7 +3389,7 @@ FShader* FMaterialShaderMap::ProcessCompilationResultsForSingleJob(FShaderCompil
 	{
 		const FMaterialShaderType* MaterialShaderType = CurrentJob.Key.ShaderType->GetMaterialShaderType();
 		check(MaterialShaderType);
-		Shader = MaterialShaderType->FinishCompileShader(GetContent()->MaterialCompilationOutput.UniformExpressionSet, MaterialShaderMapHash, CurrentJob, ShaderPipeline, GetFriendlyName());
+		Shader = MaterialShaderType->FinishCompileShader(Uniforms, MaterialShaderMapHash, CurrentJob, ShaderPipeline, GetFriendlyName());
 
 		check(Shader);
 		if (!ShaderPipeline)
@@ -4567,8 +4568,9 @@ void FMaterialShaderMap::PostFinalizeContent()
 
 	if (GetContent())
 	{
-		UniformBufferLayout = RHICreateUniformBufferLayout(GetUniformExpressionSet().GetUniformBufferLayoutInitializer());
-		const FCompactUniformExpressionSet* CompactUniformsVS = GetUniformExpressionSet().GetCompactUniformsVS();
+		const FMaterialUniformView Uniforms = GetUniforms();
+		UniformBufferLayout = RHICreateUniformBufferLayout(Uniforms.GetUniformBufferLayoutInitializer());
+		const FCompactUniformExpressionSet* CompactUniformsVS = Uniforms.GetCompactUniformsVS();
 		if (CompactUniformsVS)
 		{
 			UniformBufferLayoutVS = RHICreateUniformBufferLayout(CompactUniformsVS->UniformBufferLayoutInitializer);

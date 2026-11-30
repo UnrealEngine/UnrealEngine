@@ -14,7 +14,7 @@
 #include "Serialization/MemoryLayout.h"
 
 class FScene;
-class FUniformExpressionSet;
+class FMaterialUniformView;
 class FViewUniformShaderParameters;
 
 template<typename TBufferStruct> class TUniformBufferRef;
@@ -28,13 +28,13 @@ class FDebugUniformExpressionSet
 public:
 	FDebugUniformExpressionSet();
 
-	explicit FDebugUniformExpressionSet(const FUniformExpressionSet& InUniformExpressionSet);
+	explicit FDebugUniformExpressionSet(const FMaterialUniformView& InUniforms);
 
-	/** Initialize from a uniform expression set. */
-	void InitFromExpressionSet(const FUniformExpressionSet& InUniformExpressionSet);
+	/** Initialize from the uniforms of a material. */
+	void InitFromExpressionSet(const FMaterialUniformView& InUniforms);
 
 	/** Returns true if the number of uniform expressions matches those with which the debug set was initialized. */
-	bool Matches(const FUniformExpressionSet& InUniformExpressionSet) const;
+	bool Matches(const FMaterialUniformView& InUniforms) const;
 	
 	/** The number of each type of expression contained in the set. */
 	LAYOUT_FIELD(int32, NumPreshaders);

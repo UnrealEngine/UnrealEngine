@@ -7,14 +7,19 @@
 #include "EngineModule.h"
 #include "ExternalTexture.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialUniformBuffer.h"
 #include "MaterialDomain.h"
 #include "MaterialShared.h"
+#include "Misc/MemStack.h"
 #include "RenderCore.h"
 #include "RendererInterface.h"
 #include "RenderingThread.h"
 #include "RenderUtils.h"
 #include "TextureResource.h"
 #include "RenderGraphBuilder.h"
+#include "Shader/Preshader2.h"
+#include "Shader/ShaderTypes.h"
+#include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "MaterialCache/IMaterialCacheFieldProvider.h"
 #include "MaterialCache/IMaterialCacheTagProvider.h"
 #include "Engine/TextureCollection.h"
@@ -112,12 +117,38 @@ void FUniformExpressionCacheAsyncUpdateScope::WaitForTask()
 	GUniformExpressionCacheAsyncUpdateTask.Wait();
 }
 
+void FillMaterialUniformBuffer(const FMaterialRenderContext& Context, const FMaterialUniformTable& UniformTable, TConstArrayView<IAllocatedVirtualTexture*> AllocatedVTs, FMaterialUniformBuffer& Buffer);
+
+// Uploads the buffer of the vertex stage too when LayoutVS is given. Allocates from the mem stack of the thread.
+static void UpdateUniformBuffers(
+	FRHICommandListBase& RHICmdList,
+	const FMaterialRenderContext& Context,
+	const FMaterialUniformTable& UniformTable,
+	TConstArrayView<IAllocatedVirtualTexture*> AllocatedVTs,
+	const FRHIUniformBufferLayout& Layout,
+	const FRHIUniformBufferLayout* LayoutVS,
+	FUniformBufferRHIRef& InOutUniformBuffer,
+	FUniformBufferRHIRef& InOutUniformBufferVS)
+{
+	FMemStack& MemStack = FMemStack::Get();
+	FMaterialUniformBuffer Buffer(MemStack, Layout, UniformTable.NumPrimitiveFloat4s, UniformTable.PreshaderData.Preshader2TemporarySize);
+
+	check(Context.MaterialRenderProxy);
+	FillMaterialUniformBuffer(Context, UniformTable, AllocatedVTs, Buffer);
+
+	Buffer.Upload(RHICmdList, InOutUniformBuffer);
+	if (LayoutVS)
+	{
+		Buffer.UploadCompact(RHICmdList, MemStack, *LayoutVS, *UniformTable.GetCompactUniformsVS(), InOutUniformBufferVS);
+	}
+}
+
 class FUniformExpressionCacheAsyncUpdater
 {
 public:
-	void Add(FUniformExpressionCache* UniformExpressionCache, const FUniformExpressionSet* UniformExpressionSet, const FRHIUniformBufferLayout* UniformBufferLayout, const FRHIUniformBufferLayout* InUniformBufferLayoutVS, const FMaterialRenderContext& Context)
+	void Add(FUniformExpressionCache* UniformExpressionCache, const FMaterialCompilationOutput* CompilationOutput, const FRHIUniformBufferLayout* UniformBufferLayout, const FRHIUniformBufferLayout* InUniformBufferLayoutVS, const FMaterialRenderContext& Context)
 	{
-		Items.Emplace(UniformExpressionCache, UniformExpressionSet, UniformBufferLayout, InUniformBufferLayoutVS, Context);
+		Items.Emplace(UniformExpressionCache, CompilationOutput, UniformBufferLayout, InUniformBufferLayoutVS, Context);
 	}
 
 	void Update(FRHICommandListBase& RHICmdList)
@@ -143,10 +174,18 @@ public:
 
 					for (const FItem& Item : Items)
 					{
+						FMaterialRenderContext Context(Item.MaterialRenderProxy, *Item.Material, Item.bShowSelection);
+
+						if (Item.UniformTable)
+						{
+							FUniformBufferRHIRef UniformBuffer = Item.UniformBuffer;
+							FUniformBufferRHIRef UniformBufferVS = Item.UniformBufferVS;
+							UpdateUniformBuffers(RHICmdList, Context, *Item.UniformTable, Item.AllocatedVTs, *Item.UniformBufferLayout, UniformBufferVS ? Item.UniformBufferLayoutVS : nullptr, UniformBuffer, UniformBufferVS);
+							continue;
+						}
+
 						uint32 TempBufferSize = Item.UniformBufferLayout->ConstantBufferSize + Item.UniformExpressionSet->GetTemporaryBufferSize() * (4 * sizeof(float));
 						uint8* TempBuffer = FMemStack::Get().PushBytes(TempBufferSize, SHADER_PARAMETER_STRUCT_ALIGNMENT);
-
-						FMaterialRenderContext Context(Item.MaterialRenderProxy, *Item.Material, Item.bShowSelection);
 
 						Item.UniformExpressionSet->FillUniformBuffer(Context, Item.AllocatedVTs, Item.UniformBufferLayout, TempBuffer, TempBufferSize);
 				
@@ -175,16 +214,17 @@ private:
 	struct FItem
 	{
 		FItem() = default;
-		FItem(FUniformExpressionCache* InUniformExpressionCache, const FUniformExpressionSet* InUniformExpressionSet, const FRHIUniformBufferLayout* InUniformBufferLayout, const FRHIUniformBufferLayout* InUniformBufferLayoutVS, const FMaterialRenderContext& Context)
+		FItem(FUniformExpressionCache* InUniformExpressionCache, const FMaterialCompilationOutput* InCompilationOutput, const FRHIUniformBufferLayout* InUniformBufferLayout, const FRHIUniformBufferLayout* InUniformBufferLayoutVS, const FMaterialRenderContext& Context)
 			: UniformBuffer(InUniformExpressionCache->UniformBuffer)
 			, UniformBufferVS(InUniformExpressionCache->UniformBufferVS)
 			, AllocatedVTs(InUniformExpressionCache->AllocatedVTs)
-			, UniformExpressionSet(InUniformExpressionSet)
+			, UniformExpressionSet(&InCompilationOutput->UniformExpressionSet)
+			, UniformTable(InCompilationOutput->UsesUniformTable() ? &InCompilationOutput->UniformTable : nullptr)
 			, UniformBufferLayout(InUniformBufferLayout)
 			, UniformBufferLayoutVS(InUniformBufferLayoutVS)
 			, MaterialRenderProxy(Context.MaterialRenderProxy)
 			, Material(&Context.Material)
-			, UniformsVS( InUniformExpressionSet->GetCompactUniformsVS())
+			, UniformsVS(FMaterialUniformView(*InCompilationOutput).GetCompactUniformsVS())
 			, bShowSelection(Context.bShowSelection)
 		{
 			check((UniformBufferVS == nullptr) || (UniformBufferVS != UniformBuffer));
@@ -194,6 +234,7 @@ private:
 		TRefCountPtr<FRHIUniformBuffer> UniformBufferVS;
 		TArray<IAllocatedVirtualTexture*, FConcurrentLinearArrayAllocator> AllocatedVTs;
 		const FUniformExpressionSet* UniformExpressionSet = nullptr;
+		const FMaterialUniformTable* UniformTable = nullptr;
 		const FRHIUniformBufferLayout* UniformBufferLayout = nullptr;
 		const FRHIUniformBufferLayout* UniformBufferLayoutVS = nullptr;
 		const FMaterialRenderProxy* MaterialRenderProxy = nullptr;
@@ -354,12 +395,12 @@ static void OnTagChangedCB(void* Baton)
 	InvalidateMaterialRenderProxyExpressionCache(static_cast<FMaterialRenderProxy*>(Baton));
 }
 
-IAllocatedVirtualTexture* FMaterialRenderProxy::GetPreallocatedVTStack(const FMaterialRenderContext& Context, const FUniformExpressionSet& UniformExpressionSet, const FMaterialVirtualTextureStack& VTStack) const
+IAllocatedVirtualTexture* FMaterialRenderProxy::GetPreallocatedVTStack(const FMaterialRenderContext& Context, const FMaterialUniformView& Uniforms, const FMaterialVirtualTextureStack& VTStack) const
 {
 	check(VTStack.IsPreallocatedStack());
 
 	const URuntimeVirtualTexture* Texture;
-	VTStack.GetTextureValue(Context, UniformExpressionSet, Texture);
+	VTStack.GetTextureValue(Context, Uniforms, Texture);
 
 	if (Texture == nullptr)
 	{
@@ -375,7 +416,7 @@ IAllocatedVirtualTexture* FMaterialRenderProxy::GetPreallocatedVTStack(const FMa
 	return Texture->GetAllocatedVirtualTexture();
 }
 
-IAllocatedVirtualTexture* FMaterialRenderProxy::AllocateVTStack(FRHICommandListBase& RHICmdList, const FMaterialRenderContext& Context, const FUniformExpressionSet& UniformExpressionSet, const FMaterialVirtualTextureStack& VTStack) const
+IAllocatedVirtualTexture* FMaterialRenderProxy::AllocateVTStack(FRHICommandListBase& RHICmdList, const FMaterialRenderContext& Context, const FMaterialUniformView& Uniforms, const FMaterialVirtualTextureStack& VTStack) const
 {
 	check(!VTStack.IsPreallocatedStack());
 	const uint32 NumLayers = VTStack.GetNumLayers();
@@ -385,7 +426,7 @@ IAllocatedVirtualTexture* FMaterialRenderProxy::AllocateVTStack(FRHICommandListB
 	}
 
 	const UTexture* LayerTextures[VIRTUALTEXTURE_SPACE_MAXLAYERS] = { nullptr };
-	VTStack.GetTextureValues(Context, UniformExpressionSet, LayerTextures);
+	VTStack.GetTextureValues(Context, Uniforms, LayerTextures);
 
 	const UMaterialInterface* MaterialInterface = GetMaterialInterface();
 
@@ -466,7 +507,9 @@ void FMaterialRenderProxy::EvaluateUniformExpressions(FRHICommandListBase& RHICm
 
 	// Retrieve the material's uniform expression set.
 	FMaterialShaderMap* ShaderMap = Context.Material.GetRenderingThreadShaderMap();
-	const FUniformExpressionSet& UniformExpressionSet = ShaderMap->GetUniformExpressionSet();
+	const FMaterialCompilationOutput& CompilationOutput = ShaderMap->GetCompilationOutput();
+	const FUniformExpressionSet& UniformExpressionSet = CompilationOutput.UniformExpressionSet;
+	const FMaterialUniformTable* UniformTable = CompilationOutput.UsesUniformTable() ? &CompilationOutput.UniformTable : nullptr;
 
 #if UE_RENDER_TRACING_ENABLED
 	// Captured before the buffers can be replaced below, only to be traced as IDs. They may have been released by the time we emit the event.
@@ -479,9 +522,12 @@ void FMaterialRenderProxy::EvaluateUniformExpressions(FRHICommandListBase& RHICm
 	// manifest as an assert in FMaterialShader::GetShaderBindings, called from various mesh draw command generation logic.
 	OutUniformExpressionCache.CachedUniformExpressionShaderMap = nullptr;
 
+	const FMaterialUniformView Uniforms = ShaderMap->GetUniforms();
+	const TConstArrayView<FMaterialVirtualTextureStack> VTStacks = Uniforms.GetVTStacks();
+
 	OutUniformExpressionCache.ResetAllocatedVTs();
-	OutUniformExpressionCache.AllocatedVTs.Empty(UniformExpressionSet.VTStacks.Num());
-	OutUniformExpressionCache.OwnedAllocatedVTs.Empty(UniformExpressionSet.VTStacks.Num());
+	OutUniformExpressionCache.AllocatedVTs.Empty(VTStacks.Num());
+	OutUniformExpressionCache.OwnedAllocatedVTs.Empty(VTStacks.Num());
 
 	if (bHasVirtualTextureCallbacks)
 	{
@@ -489,17 +535,16 @@ void FMaterialRenderProxy::EvaluateUniformExpressions(FRHICommandListBase& RHICm
 		bHasVirtualTextureCallbacks = false;
 	}
 
-	for (int32 i = 0; i < UniformExpressionSet.VTStacks.Num(); ++i)
+	for (const FMaterialVirtualTextureStack& VTStack : VTStacks)
 	{
-		const FMaterialVirtualTextureStack& VTStack = UniformExpressionSet.VTStacks[i];
 		IAllocatedVirtualTexture* AllocatedVT = nullptr;
 		if (VTStack.IsPreallocatedStack())
 		{
-			AllocatedVT = GetPreallocatedVTStack(Context, UniformExpressionSet, VTStack);
+			AllocatedVT = GetPreallocatedVTStack(Context, Uniforms, VTStack);
 		}
 		else
 		{
-			AllocatedVT = AllocateVTStack(RHICmdList, Context, UniformExpressionSet, VTStack);
+			AllocatedVT = AllocateVTStack(RHICmdList, Context, Uniforms, VTStack);
 			if (AllocatedVT != nullptr)
 			{
 				OutUniformExpressionCache.OwnedAllocatedVTs.Add(AllocatedVT);
@@ -508,9 +553,8 @@ void FMaterialRenderProxy::EvaluateUniformExpressions(FRHICommandListBase& RHICm
 		OutUniformExpressionCache.AllocatedVTs.Add(AllocatedVT);
 	}
 
-	for (int32 TagIndex = 0; TagIndex < UniformExpressionSet.MaterialCacheTagStacks.Num(); ++TagIndex)
+	for (const FMaterialCacheTagStack& Stack : Uniforms.GetMaterialCacheTagStacks())
 	{
-		const FMaterialCacheTagStack& Stack = UniformExpressionSet.MaterialCacheTagStacks[TagIndex];
 
 		// Subscribe to tag changes which require rebinding
 		IMaterialCacheTagProvider* TagProvider = GetRendererModule().GetMaterialCacheTagProvider();
@@ -518,23 +562,23 @@ void FMaterialRenderProxy::EvaluateUniformExpressions(FRHICommandListBase& RHICm
 		bHasMaterialCacheCallbacks = true;
 	}
 
-	if (UniformExpressionSet.MaterialCacheFieldStacks.Num())
+	if (!Uniforms.GetMaterialCacheFieldStacks().IsEmpty())
 	{
 		IMaterialCacheFieldProvider* FieldProvider = GetRendererModule().GetMaterialCacheFieldProvider();
 		FieldProvider->AddFieldInvalidationCallback(&OnTagChangedCB, const_cast<FMaterialRenderProxy*>(this));
 		bHasMaterialCacheCallbacks = true;
 	}
 
-	for (int32 VTCIndex = 0; VTCIndex < UniformExpressionSet.UniformTextureCollectionParameters.Num(); ++VTCIndex)
+	for (int32 VTCIndex = 0; VTCIndex < Uniforms.GetNumTextureCollections(); ++VTCIndex)
 	{
-		const FMaterialTextureCollectionParameterInfo& Parameter = UniformExpressionSet.UniformTextureCollectionParameters[VTCIndex];
+		const FMaterialTextureCollectionParameterInfo& Parameter = Uniforms.GetTextureCollectionParameters()[VTCIndex];
 		if (!Parameter.bIsVirtualCollection)
 		{
 			continue;
 		}
 
 		const UTextureCollection* Texture = nullptr;
-		UniformExpressionSet.GetTextureCollectionValue(VTCIndex, Context, Context.Material, Texture);
+		Uniforms.GetTextureCollectionValue(VTCIndex, Context, Context.Material, Texture);
 
 		// May not be bound, but must be a VTC
 		if (!Texture || !ensure(Texture->IsVirtualCollection()))
@@ -601,7 +645,7 @@ void FMaterialRenderProxy::EvaluateUniformExpressions(FRHICommandListBase& RHICm
 	ValidateLayout(OutUniformExpressionCache.UniformBuffer, UniformBufferLayout);
 	ValidateLayout(OutUniformExpressionCache.UniformBufferVS, UniformBufferLayoutVS);
 
-	const FCompactUniformExpressionSet* CompactUniformsVS = UniformExpressionSet.GetCompactUniformsVS();
+	const FCompactUniformExpressionSet* CompactUniformsVS = ShaderMap->GetUniforms().GetCompactUniformsVS();
 	bool bShouldHaveDedicatedMaterialUB = (CompactUniformsVS != nullptr && !CompactUniformsVS->CompactionSegments.IsEmpty());
 
 	if (Updater)
@@ -623,7 +667,16 @@ void FMaterialRenderProxy::EvaluateUniformExpressions(FRHICommandListBase& RHICm
 			OutUniformExpressionCache.UniformBufferVS = nullptr;
 		}
 
-		Updater->Add(&OutUniformExpressionCache, &UniformExpressionSet, UniformBufferLayout, UniformBufferLayoutVS, Context);
+		Updater->Add(&OutUniformExpressionCache, &CompilationOutput, UniformBufferLayout, UniformBufferLayoutVS, Context);
+	}
+	else if (UniformTable)
+	{
+		FMemMark Mark(FMemStack::Get());
+		if (!bShouldHaveDedicatedMaterialUB)
+		{
+			OutUniformExpressionCache.UniformBufferVS = nullptr;
+		}
+		UpdateUniformBuffers(RHICmdList, Context, *UniformTable, OutUniformExpressionCache.AllocatedVTs, *UniformBufferLayout, bShouldHaveDedicatedMaterialUB ? UniformBufferLayoutVS : nullptr, OutUniformExpressionCache.UniformBuffer, OutUniformExpressionCache.UniformBufferVS);
 	}
 	else
 	{
@@ -672,11 +725,8 @@ void FMaterialRenderProxy::EvaluateUniformExpressions(FRHICommandListBase& RHICm
 
 void FMaterialRenderProxy::EvaluateParameterCollections(FRHICommandListBase& RHICmdList, FUniformExpressionCache& OutUniformExpressionCache, const FMaterialRenderContext& Context, FUniformExpressionCacheAsyncUpdater* Updater) const
 {
-	// Retrieve the material's uniform expression set.
 	FMaterialShaderMap* ShaderMap = Context.Material.GetRenderingThreadShaderMap();
-	const FUniformExpressionSet& UniformExpressionSet = ShaderMap->GetUniformExpressionSet();
-
-	OutUniformExpressionCache.ParameterCollections = UniformExpressionSet.ParameterCollections;
+	OutUniformExpressionCache.ParameterCollections = TArray<FGuid>(ShaderMap->GetUniforms().GetParameterCollections());
 }
 
 void FMaterialRenderProxy::CacheUniformExpressions(FRHICommandListBase& RHICmdList, bool bRecreateUniformBuffer, uint64 MaterialUpdateID)

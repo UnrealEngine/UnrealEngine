@@ -5,6 +5,7 @@
 
 #include "MIR/MIRCommon.h"
 #include "MIR/MIRTypes.h"
+#include "MIR/MIRUniforms.h"
 
 #define UE_API ENGINE_API
 
@@ -46,6 +47,15 @@ struct FExternAnalysisContext
 	// Adds the given graph properties to the analyzed extern instruction in every entry point. Use this to declare
 	// intrinsic properties of the extern that hold regardless of which entry point reaches it.
 	void AddGraphProperties(MIR::EGraphProperties GraphProperties);
+
+	// MIR_TODO: find a better way for an extern to declare the uniforms it reads than through its analysis context.
+	// Declares a new uniform the extern reads on the given uniform table.
+	UE_API FPrimitiveUniformId PrimitiveUniform(FUniformTableId Table, FType Type);
+	UE_API FTextureUniformId TextureUniform(FUniformTableId Table, FType Type);
+
+	// Marks a uniform another extern declared as read by this extern too.
+	UE_API void ReadUniform(FPrimitiveUniformId Uniform);
+	UE_API void ReadUniform(FTextureUniformId Uniform);
 
 	// Returns one of the extern's value arguments.
 	UE_API MIR::FValue* GetArgument(int32 Index) const;
@@ -438,6 +448,8 @@ struct FExternPrinterHLSL
 	// Internal. Callback set by the IR-to-HLSL translator and called when a value argument needs to be lowered to HLSL,
 	// and its user data. Do not alter these.
 	void (*LowerValueFunction)(const FValue* Value, void* UserData) = {};
+	void (*LowerPrimitiveUniformFunction)(FPrimitiveUniformId Uniform, void* UserData) = {};
+	void (*LowerTextureUniformFunction)(FTextureUniformId Uniform, void* UserData) = {};
 	void* LowerValueUserData = {};
 
 	// Internal state used by the argument-list helpers (BeginArgs/ListSeparator/EndArgs). See those tags for usage.
@@ -528,6 +540,22 @@ struct FExternPrinterHLSL
 			Buffer.Append(TEXTVIEW(", "));
 		}
 		bFirstListItem = false;
+		return *this;
+	}
+
+	// Prints the read of a primitive uniform.
+	FExternPrinterHLSL& operator<<(FPrimitiveUniformId Uniform)
+	{
+		checkf(LowerPrimitiveUniformFunction, TEXT("No HLSL generator was provided to this printer instance."));
+		LowerPrimitiveUniformFunction(Uniform, LowerValueUserData);
+		return *this;
+	}
+
+	// Prints a texture uniform of a built-in type. An extern prints what a texture of a user type is made of itself.
+	FExternPrinterHLSL& operator<<(FTextureUniformId Uniform)
+	{
+		checkf(LowerTextureUniformFunction, TEXT("No HLSL generator was provided to this printer instance."));
+		LowerTextureUniformFunction(Uniform, LowerValueUserData);
 		return *this;
 	}
 

@@ -12,6 +12,7 @@
 #include "MIR/MIRValues.h"
 #include "MIR/MIRTypes.h"
 #include "MIR/MIRPreshader.h"
+#include "MIR/MIRUniformAllocator.h"
 
 static TAutoConsoleVariable<int32> CVarMaterialPrecisionBackwardProp(
 	TEXT("r.Material.Translator.PrecisionBackwardProp"),
@@ -64,8 +65,28 @@ static bool IsPreshaderCandidate(const MIR::FValue* Value)
 	return Value
 		&& Value->HasFlags(MIR::EValueFlags::Uniform)
 		&& !Value->IsConstant()
-		&& !Value->IsA(MIR::VK_TextureUniform)
-		&& !Value->IsA(MIR::VK_TextureCollectionUniform);
+		&& !Value->IsA(MIR::VK_TextureUniformRef)
+		&& !Value->IsA(MIR::VK_TextureCollectionUniformRef);
+}
+
+// Returns the uniform table a uniform ref is declared on.
+static MIR::FUniformTableId GetUniformRefTable(const MIR::FValue* Uniform)
+{
+	if (const MIR::FPrimitiveUniformRef* PrimitiveUniform = Uniform->As<MIR::FPrimitiveUniformRef>())
+	{
+		return PrimitiveUniform->Table;
+	}
+	if (const MIR::FTextureUniformRef* TextureUniform = Uniform->As<MIR::FTextureUniformRef>())
+	{
+		return TextureUniform->Table;
+	}
+	return Uniform->As<MIR::FTextureCollectionUniformRef>()->Table;
+}
+
+// Returns the preshader evaluating a preshader candidate: the one of its uniform table.
+static FPreshaderEmitter* GetPreshader(TArrayView<FPreshaderEmitter> Preshaders, const MIR::FValue* Value)
+{
+	return &Preshaders[Value->Analysis_UniformTable().Index];
 }
 
 // Marks the given value as PreshaderOut: it is a uniform value directly consumed by at least one
@@ -73,13 +94,14 @@ static bool IsPreshaderCandidate(const MIR::FValue* Value)
 // PreshaderOut is additive with Preshader (it does not clear it): every PreshaderOut is also a
 // Preshader since it is evaluated on the CPU-side preshader. Called for uniform uses of a non-uniform
 // value, i.e. on the fringe of the uniform subgraph.
-static void MarkPreshaderOut(FPreshaderEmitter* Preshader, MIR::FValue* Value)
+static void MarkPreshaderOut(TArrayView<FPreshaderEmitter> Preshaders, MIR::FValue* Value)
 {
 	if (!IsPreshaderCandidate(Value) || Value->HasFlags(MIR::EValueFlags::PreshaderOut))
 	{
 		return;
 	}
 
+	FPreshaderEmitter* Preshader = GetPreshader(Preshaders, Value);
 	Value->SetFlags(MIR::EValueFlags::PreshaderOut);
 
 	// If this is an alias, mark the underlying value as PreshaderOut as well.  This may waste some space in the output buffer
@@ -119,7 +141,7 @@ static void MarkPreshaderOut(FPreshaderEmitter* Preshader, MIR::FValue* Value)
 // order of components, but this optimization also applies if the components are reordered.  We want to apply this
 // optimization here, to simplify downstream logic, which may involve multiple passes over the tree.  We can also
 // accept constants as any of the parameters, as swizzling in a constant is also free.
-static bool ApplyTrivialTailSwizzle(FPreshaderEmitter* Preshader, MIR::FValue* Value)
+static bool ApplyTrivialTailSwizzle(TArrayView<FPreshaderEmitter> Preshaders, MIR::FValue* Value)
 {
 	if (Value->HasFlags(MIR::EValueFlags::TrivialTailSwizzle))
 	{
@@ -169,7 +191,7 @@ static bool ApplyTrivialTailSwizzle(FPreshaderEmitter* Preshader, MIR::FValue* V
 	// Push GPU materialization onto the source so this composite degenerates to a free swizzle.
 	if (SourceAlias)
 	{
-		MarkPreshaderOut(Preshader, SourceAlias);
+		MarkPreshaderOut(Preshaders, SourceAlias);
 	}
 
 	// Tag the composite so downstream codegen knows to emit it as a swizzle on its source rather than a real value.
@@ -181,7 +203,7 @@ static bool ApplyTrivialTailSwizzle(FPreshaderEmitter* Preshader, MIR::FValue* V
 // by a non-uniform Value), materializes it for the GPU as PreshaderOut.  Also keeps each uniform operand's used
 // component mask up to date.  May re-run when an aggregate composite acquires new live operands, but this function
 // only re-ORs masks and re-marks already-marked operands, both no-ops if previously done.
-static void MarkPreshaderOutFringe(FPreshaderEmitter* Preshader, MIR::FValue* Value)
+static void MarkPreshaderOutFringe(TArrayView<FPreshaderEmitter> Preshaders, MIR::FValue* Value)
 {
 	MIR::FSubscript* ValueAsSubscript = Value->As<MIR::FSubscript>();
 	for (MIR::FValue* Use : Value->GetUses())
@@ -193,7 +215,7 @@ static void MarkPreshaderOutFringe(FPreshaderEmitter* Preshader, MIR::FValue* Va
 
 		// Update used component mask of uniform values.  Can't be done in UniformParameter_Analyze, because it needs
 		// access to the parent Value to fetch its subscript index.
-		if (MIR::FPrimitiveUniform* UseAsPrimitiveUniform = Use->As<MIR::FPrimitiveUniform>())
+		if (MIR::FPrimitiveUniformRef* UseAsPrimitiveUniform = Use->As<MIR::FPrimitiveUniformRef>())
 		{
 			UseAsPrimitiveUniform->Analysis_ComponentMask |=
 				Use->Type.IsScalar() ? 1 << 0
@@ -217,17 +239,17 @@ static void MarkPreshaderOutFringe(FPreshaderEmitter* Preshader, MIR::FValue* Va
 		// optimization applied.
 		if (!Value->HasFlags(MIR::EValueFlags::Uniform) && IsPreshaderCandidate(Use))
 		{
-			if (!ApplyTrivialTailSwizzle(Preshader, Use))
+			if (!ApplyTrivialTailSwizzle(Preshaders, Use))
 			{
-				MarkPreshaderOut(Preshader, Use);
+				MarkPreshaderOut(Preshaders, Use);
 			}
 		}
 	}
 }
 
-static void AnalyzeForPreshader(FPreshaderEmitter* Preshader, MIR::FValue* Value)
+static void AnalyzeForPreshader(TArrayView<FPreshaderEmitter> Preshaders, MIR::FValue* Value)
 {
-	MarkPreshaderOutFringe(Preshader, Value);
+	MarkPreshaderOutFringe(Preshaders, Value);
 
 	// Every preshader candidate (uniform non-constant value) is evaluated on the CPU-side preshader and
 	// receives the Preshader flag. Values on the fringe also get PreshaderOut additively (set earlier
@@ -235,7 +257,7 @@ static void AnalyzeForPreshader(FPreshaderEmitter* Preshader, MIR::FValue* Value
 	if (IsPreshaderCandidate(Value))
 	{
 		Value->SetFlags(MIR::EValueFlags::Preshader);
-		Preshader->EmitValue(Value);
+		GetPreshader(Preshaders, Value)->EmitValue(Value);
 	}
 }
 
@@ -596,7 +618,7 @@ static void ResolveAnalysisPrecision(MIR::FValue* Value, bool bDefaultUniformsHa
 	{
 		// Primitive uniforms default to half if bDefaultUniformsHalf is set.
 		// Other leaves (Builtins, GetVertexInterpolator) stay full unless explicitly marked.
-		bResolvedHalf = (bDefaultUniformsHalf && Value->Kind == MIR::VK_PrimitiveUniform);
+		bResolvedHalf = (bDefaultUniformsHalf && Value->Kind == MIR::VK_PrimitiveUniformRef);
 	}
 
 	if (bResolvedHalf)
@@ -673,7 +695,7 @@ static bool BackwardPass_CanAdjust(const MIR::FValue* Value)
 		case MIR::VK_TextureRead:
 		case MIR::VK_ApplyAddressMode:
 			// GPU-side leaves with implicit precision, or kinds where precision propagation isn't supported.
-			// VK_PrimitiveUniform always has Analysis_PreshaderOffset set, and will be handled by the condition above.
+			// VK_PrimitiveUniformRef always has Analysis_PreshaderOffset set, and will be handled by the condition above.
 			return false;
 		default:
 			return true;
@@ -783,7 +805,28 @@ struct MIR::Internal::FModuleAnalyzer
 		: Params(InParams)
 		, Module(InParams.Module)
 	{
+		const int32 NumUniformTables = Module->GetNumUniformTables();
+		UniformAllocators.SetNum(NumUniformTables);
+		Preshaders.SetNum(NumUniformTables);
+		for (int32 TableIndex = 0; TableIndex < NumUniformTables; ++TableIndex)
+		{
+			MIR::FUniformAllocator& UniformAllocator = UniformAllocators[TableIndex];
+			UniformAllocator.TableId = { TableIndex };
+			UniformAllocator.Table.Settings = Module->GetUniformTable(UniformAllocator.TableId).Settings;
+		}
 	}
+
+	// The allocator filling each uniform table of the module, by table index.
+	TArray<MIR::FUniformAllocator> UniformAllocators;
+
+	struct FExternUniformRead
+	{
+		const MIR::FExtern* Extern;
+		bool bTexture;
+		MIR::FUniformTableId Table;
+		int32 Index;
+	};
+	TArray<FExternUniformRead> ExternUniformReads;
 
 	// Values in the order they were analyzed.
 	TArray<FValue*> AnalyzedValues;
@@ -801,8 +844,8 @@ struct MIR::Internal::FModuleAnalyzer
 	int32 CurrentVertexInterpolatorPageIndex = INDEX_NONE;
 	int32 CurrentVertexInterpolatorSlotIndex = 0;
 
-	// Preshader intermediate representation
-	FPreshaderEmitter Preshader;
+	// Preshader intermediate representation of each uniform table of the module, by table index.
+	TArray<FPreshaderEmitter> Preshaders;
 
 	// The state the analyzer keeps for a tuple value, one bit per leaf component (see
 	// MIR::FType::GetNumLeafComponents). It is relayed between the value and the values it is made of the way live components
@@ -917,29 +960,70 @@ struct MIR::Internal::FModuleAnalyzer
 		}
 	}
 
-	void PrimitiveUniform_Analyze(MIR::FPrimitiveUniform* PrimitiveUniform)
+	void PrimitiveUniformRef_Analyze(MIR::FPrimitiveUniformRef* PrimitiveUniform)
 	{
 		// Allocate the space for the uniform on the preshader buffer.  Bool uniforms load as packed bits.
+		FPreshaderEmitter& Preshader = Preshaders[PrimitiveUniform->Table.Index];
 		const int32 PreshaderIndex = Preshader.AddValueInfo(PrimitiveUniform);
 		Preshader.ValueInfos[PreshaderIndex].bPackedBool = PrimitiveUniform->Type.IsBoolean();
 
-		Result.Uniforms.Add(PrimitiveUniform);
+		PrimitiveUniform->Analysis_Uniform = UniformAllocators[PrimitiveUniform->Table.Index].AddPrimitiveUniform(PrimitiveUniform->Type, PrimitiveUniform);
 	}
 
-	void TextureUniform_Analyze(MIR::FTextureUniform* TextureUniform)
+	void TextureUniformRef_Analyze(MIR::FTextureUniformRef* TextureUniform)
 	{
-		// User-defined resource protocols analyze their backing object through the owning extern.
-		if (!TextureUniform->Type.IsUserType())
+		TextureUniform->Analysis_Uniform = UniformAllocators[TextureUniform->Table.Index].AddTextureUniform(TextureUniform->Type, TextureUniform);
+	}
+
+	void TextureCollectionUniformRef_Analyze(MIR::FTextureCollectionUniformRef* TextureCollectionUniform)
+	{
+		TextureCollectionUniform->Analysis_Uniform = UniformAllocators[TextureCollectionUniform->Table.Index].AddTextureUniform(TextureCollectionUniform->Type, TextureCollectionUniform);
+	}
+
+	// Gives a uniform value the uniform table of the uniforms it is computed from. A value computed from uniforms of
+	// different tables is reported.
+	void ResolveUniformTable(MIR::FValue* Value)
+	{
+		if (!Value->HasFlags(MIR::EValueFlags::Uniform) || Value->IsConstant())
 		{
-			Result.Uniforms.Add(TextureUniform);
+			return;
 		}
-	}
 
-	void TextureCollectionUniform_Analyze(MIR::FTextureCollectionUniform* TextureCollectionUniform)
-	{
-		if (!TextureCollectionUniform->Type.IsUserType())
+		if (Value->IsUniformRef())
 		{
-			Result.Uniforms.Add(TextureCollectionUniform);
+			Value->Analysis_UniformTableIndex = IntCastChecked<uint16>(GetUniformRefTable(Value).Index + 1);
+			return;
+		}
+
+		// Stays zero when the value is computed from no uniform, or from a value that has no table.
+		uint16 TableIndex = 0;
+		for (const MIR::FValue* Use : Value->GetUses())
+		{
+			if (!Use || Use->IsConstant() || !Use->IsAnalyzedInAnyStage())
+			{
+				continue;
+			}
+
+			if (!Use->HasFlags(MIR::EValueFlags::Uniform))
+			{
+				TableIndex = 0;
+				break;
+			}
+
+			if (TableIndex != 0 && TableIndex != Use->Analysis_UniformTableIndex)
+			{
+				ReportError(Value, TEXT("Internal translator error: a value is computed from uniforms of different uniform tables."));
+				TableIndex = 0;
+				break;
+			}
+			TableIndex = Use->Analysis_UniformTableIndex;
+		}
+
+		// No preshader evaluates a value that has no table: it stops being uniform, and the shader computes it.
+		Value->Analysis_UniformTableIndex = TableIndex;
+		if (TableIndex == 0)
+		{
+			Value->ClearFlags(MIR::EValueFlags::Uniform | MIR::EValueFlags::NonLegacyUniform);
 		}
 	}
 
@@ -1121,9 +1205,9 @@ struct MIR::Internal::FModuleAnalyzer
 			EXPAND_CASE(AnalysisError);
 			EXPAND_CASE(GetVertexInterpolator);
 			EXPAND_CASE(SetVertexInterpolator);
-			EXPAND_CASE(PrimitiveUniform);
-			EXPAND_CASE(TextureUniform);
-			EXPAND_CASE(TextureCollectionUniform);
+			EXPAND_CASE(PrimitiveUniformRef);
+			EXPAND_CASE(TextureUniformRef);
+			EXPAND_CASE(TextureCollectionUniformRef);
 			EXPAND_CASE(Extern);
 			EXPAND_CASE(Call);
 			default: break;
@@ -1138,9 +1222,12 @@ struct MIR::Internal::FModuleAnalyzer
 		{
 			ResolveTupleUnboundedElements(Value);
 		}
-		ResolveAnalysisPrecision(Value, Params.bDefaultUniformsHalf, ReadsUnboundedTupleElement(Value));
+		const MIR::FPrimitiveUniformRef* PrimitiveUniform = Value->As<MIR::FPrimitiveUniformRef>();
+		const bool bDefaultUniformsHalf = PrimitiveUniform && UniformAllocators[PrimitiveUniform->Table.Index].Table.Settings.bDefaultUniformsHalf;
+		ResolveAnalysisPrecision(Value, bDefaultUniformsHalf, ReadsUnboundedTupleElement(Value));
 
-		AnalyzeForPreshader(&Preshader, Value);
+		ResolveUniformTable(Value);
+		AnalyzeForPreshader(Preshaders, Value);
 	}
 
 		// Performs stage-specific analysis on the given value, if the value kind requires some.
@@ -1171,7 +1258,7 @@ struct MIR::Internal::FModuleAnalyzer
 		// call multiple times on the same Value).
 	void MarkLivePreshaderFringe(MIR::FValue* Value)
 	{
-		MarkPreshaderOutFringe(&Preshader, Value);
+		MarkPreshaderOutFringe(Preshaders, Value);
 	}
 
 	// Returns the owner of the block-scoped value with the given bit.
@@ -2080,9 +2167,9 @@ struct MIR::Internal::FModuleAnalyzer
 	void ReconcileTextureReadPrecision(const TArray<MIR::FValue*>& OrderedValues)
 	{
 		// Returns the texture uniform behind Texture, when its declared element type has a precision.
-		auto GetStandardUniform = [](MIR::FValue* Texture) -> MIR::FTextureUniform*
+		auto GetStandardUniform = [](MIR::FValue* Texture) -> MIR::FTextureUniformRef*
 		{
-			MIR::FTextureUniform* Uniform = Texture ? Texture->GetTextureUniform() : nullptr;
+			MIR::FTextureUniformRef* Uniform = Texture ? Texture->GetTextureUniform() : nullptr;
 			if (!Uniform)
 			{
 				return nullptr;
@@ -2101,7 +2188,7 @@ struct MIR::Internal::FModuleAnalyzer
 			}
 		};
 
-		auto GetReadUniform = [&GetStandardUniform](MIR::FTextureRead* Read) -> MIR::FTextureUniform*
+		auto GetReadUniform = [&GetStandardUniform](MIR::FTextureRead* Read) -> MIR::FTextureUniformRef*
 		{
 			if (!Read || !Read->IsAnalyzedInAnyStage() || !Read->Type.IsFloat())
 			{
@@ -2112,18 +2199,17 @@ struct MIR::Internal::FModuleAnalyzer
 
 		// Phase 1: a binding stays half only if every one of its reachable reads resolved half (conservative approach to minimise potential precision issues)
 		// Important: any full read makes the binding full precision
-		// Keyed by uniform Id.
-		TMap<uint32, bool> Bindings;
+		TMap<const MIR::FTextureUniformRef*, bool> Bindings;
 		for (MIR::FValue* Value : OrderedValues)
 		{
-			const MIR::FTextureUniform* Uniform = GetReadUniform(Value->As<MIR::FTextureRead>());
+			const MIR::FTextureUniformRef* Uniform = GetReadUniform(Value->As<MIR::FTextureRead>());
 			if (!Uniform)
 			{
 				continue;
 			}
 
 			const bool bReadHalf = Value->HasFlags(MIR::EValueFlags::Analysis_Half);
-			Bindings.FindOrAdd(Uniform->Id, true) &= bReadHalf;
+			Bindings.FindOrAdd(Uniform, true) &= bReadHalf;
 		}
 
 		// MIR_TODO: replace these whole-graph passes with a keyed reduction accumulated in the per-value Analyze callbacks, resolved once per group.
@@ -2139,13 +2225,13 @@ struct MIR::Internal::FModuleAnalyzer
 
 			for (int32 ArgIndex = 0; ArgIndex < Call->NumArguments; ++ArgIndex)
 			{
-				MIR::FTextureUniform* Uniform = GetStandardUniform(Call->Arguments[ArgIndex]);
+				MIR::FTextureUniformRef* Uniform = GetStandardUniform(Call->Arguments[ArgIndex]);
 				if (!Uniform)
 				{
 					continue;
 				}
 
-				Bindings.Add(Uniform->Id, false); // false = full precision
+				Bindings.Add(Uniform, false); // false = full precision
 				Uniform->Analysis_ReadPrecision = MIR::ETextureUniformPrecision::Full;
 			}
 		}
@@ -2159,13 +2245,13 @@ struct MIR::Internal::FModuleAnalyzer
 		// This only ever promotes a half read to full (a binding is full iff some read was already full), never the reverse (conservative approach)
 		for (MIR::FValue* Value : OrderedValues)
 		{
-			MIR::FTextureUniform* Uniform = GetReadUniform(Value->As<MIR::FTextureRead>());
+			MIR::FTextureUniformRef* Uniform = GetReadUniform(Value->As<MIR::FTextureRead>());
 			if (!Uniform)
 			{
 				continue;
 			}
 			// Phase 1 inserted an entry for every read passing this same GetReadUniform gate, so the key always exists
-			const bool bAllHalf = Bindings.FindChecked(Uniform->Id);
+			const bool bAllHalf = Bindings.FindChecked(Uniform);
 			Uniform->Analysis_ReadPrecision = bAllHalf ? MIR::ETextureUniformPrecision::Half : MIR::ETextureUniformPrecision::Full;
 			if (!bAllHalf)
 			{
@@ -2420,17 +2506,49 @@ struct MIR::Internal::FModuleAnalyzer
 		return bValid;
 	}
 
-	// Produces the debug insight payload consumed by the material editor for diagnostics display.
-	// Allocates preshader output buffer offsets and fixes up the preshader bytecode with those.
-	// Runs after LinkInstructions because GPU-visible slots are allocated in shader body first use order.
-	bool FixupPreshader()
+	// Returns the stages Value was analyzed in: its analyzed flags have the bits of the stage mask.
+	static MIR::EStageMask GetAnalyzedStages(const MIR::FValue* Value)
 	{
-		bFailed |= !Preshader.PreshaderFixup(Result.Preshader, Module, Params.ShaderPlatform, Params.Frontend);
-		Result.NumPreshaderFloat4s = Preshader.PreshaderFloat4s;
-		Result.NumPreshaderHalfHeadFloat4s = Preshader.HalfHeadFloat4s;
-		Result.NumPreshaderHalfTailFloat4s = Preshader.HalfTailFloat4s;
-		Result.NumVSPreshaderFloat4s = Preshader.VSPreshaderFloat4s;
-		Result.NumPreshaderOutputs = Preshader.OutputCount;
+		return (MIR::EStageMask)(Value->Flags & MIR::EValueFlags::AnalyzedInAllStagesMask);
+	}
+
+	// Runs after LinkInstructions because GPU-visible slots are allocated in shader body first use order.
+	bool AllocateUniforms()
+	{
+		// The stages reading a uniform: the ones its value was analyzed in, and the ones the externs reading it were.
+		for (MIR::FUniformAllocator& UniformAllocator : UniformAllocators)
+		{
+			for (FPrimitiveUniform& Uniform : UniformAllocator.Table.Primitives)
+			{
+				Uniform.Stages = Uniform.Ref ? GetAnalyzedStages(Uniform.Ref) : MIR::EStageMask::None;
+			}
+			for (FTextureUniform& Uniform : UniformAllocator.Table.Textures)
+			{
+				Uniform.Stages = Uniform.Ref ? GetAnalyzedStages(Uniform.Ref) : MIR::EStageMask::None;
+			}
+		}
+		for (const FExternUniformRead& Read : ExternUniformReads)
+		{
+			FUniformTable& UniformTable = UniformAllocators[Read.Table.Index].Table;
+			FUniform& Uniform = Read.bTexture ? static_cast<FUniform&>(UniformTable.Textures[Read.Index]) : UniformTable.Primitives[Read.Index];
+			Uniform.Stages |= GetAnalyzedStages(Read.Extern);
+		}
+
+		Result.UniformTables.SetNum(UniformAllocators.Num());
+		for (int32 TableIndex = 0; TableIndex < UniformAllocators.Num(); ++TableIndex)
+		{
+			MIR::FUniformAllocator& UniformAllocator = UniformAllocators[TableIndex];
+			FPreshaderEmitter& Preshader = Preshaders[TableIndex];
+			FUniformTableAnalysisResult& TableResult = Result.UniformTables[TableIndex];
+			if (!Preshader.PreshaderFixup(TableResult.Preshader, Module, UniformAllocator.TableId, UniformAllocator.Table, Params.Frontend))
+			{
+				bFailed = true;
+				return false;
+			}
+			TableResult.NumPreshaderOutputs = Preshader.OutputCount;
+
+			Module->SetUniformTable(UniformAllocator.TableId, MoveTemp(UniformAllocator.Table));
+		}
 		return !bFailed;
 	}
 
@@ -2481,13 +2599,37 @@ struct MIR::Internal::FModuleAnalyzer
 			return false;
 		}
 
-		return FixupPreshader();
+		return AllocateUniforms();
 	}
 };
 
 void FExternAnalysisContext::Error(FString Message)
 {
 	Analyzer_Internal->ReportError(Extern_Internal, MoveTemp(Message));
+}
+
+FPrimitiveUniformId FExternAnalysisContext::PrimitiveUniform(FUniformTableId Table, FType Type)
+{
+	const FPrimitiveUniformId Uniform = Analyzer_Internal->UniformAllocators[Table.Index].AddPrimitiveUniform(Type);
+	ReadUniform(Uniform);
+	return Uniform;
+}
+
+FTextureUniformId FExternAnalysisContext::TextureUniform(FUniformTableId Table, FType Type)
+{
+	const FTextureUniformId Uniform = Analyzer_Internal->UniformAllocators[Table.Index].AddTextureUniform(Type);
+	ReadUniform(Uniform);
+	return Uniform;
+}
+
+void FExternAnalysisContext::ReadUniform(FPrimitiveUniformId Uniform)
+{
+	Analyzer_Internal->ExternUniformReads.Add({ Extern_Internal, false, Uniform.Table, Uniform.Index });
+}
+
+void FExternAnalysisContext::ReadUniform(FTextureUniformId Uniform)
+{
+	Analyzer_Internal->ExternUniformReads.Add({ Extern_Internal, true, Uniform.Table, Uniform.Index });
 }
 
 void FExternAnalysisContext::MarkLive(FRootOutput* Output)

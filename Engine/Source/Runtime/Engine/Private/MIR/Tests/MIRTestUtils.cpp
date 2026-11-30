@@ -4,11 +4,13 @@
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
+#include "DataDrivenShaderPlatformInfo.h"
 #include "Engine/Texture.h"
 #include "Internationalization/Regex.h"
 #include "MIR/MIRDebug.h"
 #include "MIR/MIRModuleAnalyzer.h"
 #include "Misc/MemStack.h"
+#include "ShaderCompiler.h"
 
 namespace UE::MIRTests
 {
@@ -18,6 +20,9 @@ namespace UE::MIRTests
 		TMap<FName, MIR::FValue*> PrimitiveUniforms;
 		TMap<FName, MIR::FValue*> TextureUniforms;
 		TMap<const MIR::FValue*, MIR::FValue*> Defaults;
+
+		// The uniform table they are declared on.
+		MIR::FUniformTableId Table;
 	};
 
 	// Returns an already declared uniform, notifying the frontend of the new emission.
@@ -40,7 +45,7 @@ namespace UE::MIRTests
 			return ReuseUniform(*this, Uniform);
 		}
 
-		MIR::FValueRef Uniform = PrimitiveUniform(DefaultConstant->Type);
+		MIR::FValueRef Uniform = PrimitiveUniform(GetUniformTable(), DefaultConstant->Type);
 		if (!Uniform.IsNullOrPoison())
 		{
 			TestUniforms.PrimitiveUniforms.Add(Name, Uniform);
@@ -57,7 +62,7 @@ namespace UE::MIRTests
 			return ReuseUniform(*this, Uniform);
 		}
 
-		MIR::FValueRef Uniform = MIR::FEmitter::TextureUniform(Type, Texture);
+		MIR::FValueRef Uniform = MIR::FEmitter::TextureUniform(GetUniformTable(), Type, Texture);
 		if (!Uniform.IsNullOrPoison())
 		{
 			TestUniforms.TextureUniforms.Add(Name, Uniform);
@@ -65,7 +70,7 @@ namespace UE::MIRTests
 		return Uniform;
 	}
 
-	const MIR::FValue* FTestEmitter::GetUniformDefault(const MIR::FModule& Module, const MIR::FPrimitiveUniform* Uniform)
+	const MIR::FValue* FTestEmitter::GetUniformDefault(const MIR::FModule& Module, const MIR::FPrimitiveUniformRef* Uniform)
 	{
 		const FTestUniforms* TestUniforms = Module.UserData().Get<FTestUniforms>();
 		check(TestUniforms);
@@ -104,12 +109,28 @@ namespace UE::MIRTests
 		return EntryPointIndex;
 	}
 
+	MIR::FUniformTableId FTestEmitter::GetUniformTable()
+	{
+		FTestUniforms& TestUniforms = ModuleUserData().GetOrSetNew<FTestUniforms>();
+		if (!TestUniforms.Table.IsValid())
+		{
+			TestUniforms.Table = GetModule().AddUniformTable(UniformTableSettings);
+		}
+		return TestUniforms.Table;
+	}
+
 	bool FTestModule::Build(bool bCompatibilityMode, TFunctionRef<void(FTestEmitter&)> BuildFunction)
 	{
 		FMemMark MemMark{ FMemStack::Get() };
 		FTestErrorCollector ErrorCollector;
 		{
 			FTestEmitter Emitter{ { .Module = &Module, .Frontend = &ErrorCollector }, bCompatibilityMode };
+			Emitter.UniformTableSettings = {
+				.bDefaultUniformsHalf = bDefaultUniformsHalf,
+				.bVertexStageUniformsFirst = UseMaterialVSUniformBuffer(),
+				.bPadUniforms = FDataDrivenShaderPlatformInfo::GetPreferPaddedUniformBufferLayout(ShaderPlatform),
+			};
+			UniformTable = Emitter.GetUniformTable();
 			BuildFunction(Emitter);
 		}
 
@@ -119,8 +140,6 @@ namespace UE::MIRTests
 			const MIR::FModuleAnalysisParams AnalysisParams{
 				.Module = &Module,
 				.Frontend = &ErrorCollector,
-				.ShaderPlatform = ShaderPlatform,
-				.bDefaultUniformsHalf = bDefaultUniformsHalf,
 				.NumVertexInterpolatorSlotsPerPage = 2,
 				.MaxNumVertexInterpolatorPages = 16,
 			};

@@ -135,11 +135,11 @@ static void GatherValues(const MIR::FModule& Module, TArray<const MIR::FValue*>&
 }
 
 // Whether HLSL reads an N component bool from the given packed bit offset of the preshader buffer.
-static bool HasPackedBoolRead(const FString& Code, const FUniformExpressionSet& UniformExpressionSet, int32 PackedBitOffset, int32 NumComponents)
+static bool HasPackedBoolRead(const FString& Code, const FMaterialUniformTable& UniformTable, int32 PackedBitOffset, int32 NumComponents)
 {
 	const int32 WordOffset = PackedBitOffset / 32;
 	const FString Prefix = NumComponents > 1 ? FString::Printf(TEXT("UnpackUniform_bool%d(asuint("), NumComponents) : FString(TEXT("UnpackUniform_bool(asuint("));
-	const FString Suffix = FString::Printf(TEXT(".PreshaderBuffer[%d][%d]), %d)"), WordOffset / 4 - (int32)UniformExpressionSet.GetUniformBufferHalfHead(), WordOffset % 4, PackedBitOffset % 32);
+	const FString Suffix = FString::Printf(TEXT(".PreshaderBuffer[%d][%d]), %d)"), WordOffset / 4 - (int32)UniformTable.NumHalfHeadFloat4s, WordOffset % 4, PackedBitOffset % 32);
 
 	for (int32 Start = Code.Find(Prefix, ESearchCase::CaseSensitive); Start != INDEX_NONE; Start = Code.Find(Prefix, ESearchCase::CaseSensitive, ESearchDir::FromStart, Start + 1))
 	{
@@ -529,7 +529,7 @@ private:
 
 static FString DescribeValue(const FMaterialUniformSources& UniformSources, const MIR::FValue* Value)
 {
-	if (const MIR::FPrimitiveUniform* Parameter = MIR::As<MIR::FPrimitiveUniform>(Value))
+	if (const MIR::FPrimitiveUniformRef* Parameter = MIR::As<MIR::FPrimitiveUniformRef>(Value))
 	{
 		return FString::Printf(TEXT("parameter \"%s\""), *UniformSources.GetSource(Parameter).ParameterInfo.Name.ToString());
 	}
@@ -562,7 +562,7 @@ static void VerifyPreshaderOutputs(FAutomationTestBase& Test, const FString& Lab
 	// The uniforms reading a numeric parameter are the ones with a default value. The preshader computes the others.
 	const FMaterialUniformSources& UniformSources = FMaterialModuleData::Get(Translation.Module).UniformSources;
 
-	TArray<const MIR::FPrimitiveUniform*> Parameters;
+	TArray<const MIR::FPrimitiveUniformRef*> Parameters;
 	TArray<const MIR::FValue*> Outputs;
 	for (const MIR::FValue* Value : Values)
 	{
@@ -570,7 +570,7 @@ static void VerifyPreshaderOutputs(FAutomationTestBase& Test, const FString& Lab
 		{
 			continue;
 		}
-		const MIR::FPrimitiveUniform* Parameter = MIR::As<MIR::FPrimitiveUniform>(Value);
+		const MIR::FPrimitiveUniformRef* Parameter = MIR::As<MIR::FPrimitiveUniformRef>(Value);
 		if (Parameter && UniformSources.GetSource(Parameter).DefaultValue)
 		{
 			Parameters.Add(Parameter);
@@ -581,8 +581,8 @@ static void VerifyPreshaderOutputs(FAutomationTestBase& Test, const FString& Lab
 		}
 	}
 
-	const FUniformExpressionSet& UniformExpressionSet = Translation.CompilationOutput.UniformExpressionSet;
-	const UE::Shader::FPreshaderData& PreshaderData = UniformExpressionSet.GetPreshaderData();
+	const FMaterialUniformTable& UniformTable = Translation.CompilationOutput.UniformTable;
+	const UE::Shader::FPreshaderData& PreshaderData = UniformTable.PreshaderData;
 
 	TArray<FString> Instructions;
 	UE::Preshader2::Print(PreshaderData, {}, Instructions);
@@ -601,17 +601,17 @@ static void VerifyPreshaderOutputs(FAutomationTestBase& Test, const FString& Lab
 	}
 
 	TArray<float> Buffer;
-	Buffer.SetNumUninitialized((UniformExpressionSet.GetUniformBufferSize() + PreshaderData.Preshader2TemporarySize) * 4);
+	Buffer.SetNumUninitialized((UniformTable.NumPrimitiveFloat4s + PreshaderData.Preshader2TemporarySize) * 4);
 	uint32* Words = (uint32*)Buffer.GetData();
 
 	// Bits of the GPU visible buffer owned by packed bools.  Every other bit of a word holding packed bools must keep the background
 	// pattern, so packing can't clobber its neighbors.
 	const uint32 BackgroundWord = 0xa5a5a5a5u;
-	const int32 UniformBufferWords = UniformExpressionSet.GetUniformBufferSize() * 4;
+	const int32 UniformBufferWords = UniformTable.NumPrimitiveFloat4s * 4;
 	TMap<int32, uint32> PackedBoolMasks;
 	for (const MIR::FValue* Value : Values)
 	{
-		const MIR::FPrimitiveUniform* Parameter = MIR::As<MIR::FPrimitiveUniform>(Value);
+		const MIR::FPrimitiveUniformRef* Parameter = MIR::As<MIR::FPrimitiveUniformRef>(Value);
 		if (!Value->Analysis_PreshaderOffset || !Value->Type.IsBoolean() || (!Parameter && !Value->HasFlags(MIR::EValueFlags::PreshaderOut)))
 		{
 			continue;
@@ -629,7 +629,6 @@ static void VerifyPreshaderOutputs(FAutomationTestBase& Test, const FString& Lab
 
 	const float InterestingValues[] = { -2.0f, -1.0f, -0.5f, 0.0f, 0.25f, 0.5f, 1.0f, 2.0f, 3.0f };
 	FRandomStream Random(GetTypeHash(Label));
-	FMaterialRenderContext RenderContext(nullptr, Translation.Resource, false);
 
 	int32 ReportedMismatches = 0;
 	auto ReportMismatch = [&](const FString& Message)
@@ -649,7 +648,7 @@ static void VerifyPreshaderOutputs(FAutomationTestBase& Test, const FString& Lab
 		// Trial zero uses default values, the others random ones, biased towards small values that make comparisons go both ways, and
 		// towards repeating an earlier value so equality comparisons are hit too.
 		TArray<float, TInlineAllocator<32>> UsedFloats;
-		for (const MIR::FPrimitiveUniform* Parameter : Parameters)
+		for (const MIR::FPrimitiveUniformRef* Parameter : Parameters)
 		{
 			if (!IsCheckablePrimitive(Parameter->Type))
 			{
@@ -704,7 +703,7 @@ static void VerifyPreshaderOutputs(FAutomationTestBase& Test, const FString& Lab
 		}
 
 		UE::Shader::FPreshaderDataContext DataContext(PreshaderData, Buffer);
-		UE::Preshader2::Evaluate(DataContext, &RenderContext);
+		UE::Preshader2::Evaluate(DataContext);
 
 		for (const MIR::FValue* Output : Outputs)
 		{
@@ -721,7 +720,7 @@ static void VerifyPreshaderOutputs(FAutomationTestBase& Test, const FString& Lab
 				OutStats.CheckedDescriptions.Add(DescribeValue(UniformSources, Output));
 			}
 
-			const MIR::FPrimitiveUniform* OutputParameter = MIR::As<MIR::FPrimitiveUniform>(Output);
+			const MIR::FPrimitiveUniformRef* OutputParameter = MIR::As<MIR::FPrimitiveUniformRef>(Output);
 			const int32 Offset = Output->Analysis_PreshaderOffset - 1;
 			const int32 NumComponents = (OutputParameter && Output->Type.IsVector()) ? OutputParameter->Analysis_NumComponents() : Expected->NumComponents;
 			for (int32 Index = 0; Index < NumComponents; Index++)
@@ -823,7 +822,7 @@ bool FMIRPreshaderConditionalTest::RunTest(const FString& Parameters)
 			continue;
 		}
 
-		const MIR::FPrimitiveUniform* Parameter = MIR::As<MIR::FPrimitiveUniform>(Value);
+		const MIR::FPrimitiveUniformRef* Parameter = MIR::As<MIR::FPrimitiveUniformRef>(Value);
 		const MIR::FOperator* Operator = MIR::As<MIR::FOperator>(Value);
 		if (Parameter && FMaterialModuleData::Get(Translation.Module).UniformSources.GetSource(Parameter).ParameterInfo.Name == FName("Flag"))
 		{
@@ -841,8 +840,8 @@ bool FMIRPreshaderConditionalTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	const FUniformExpressionSet& UniformExpressionSet = Translation.CompilationOutput.UniformExpressionSet;
-	const TArray<FString> Instructions = LogBytecode(*this, UniformExpressionSet.GetPreshaderData());
+	const FMaterialUniformTable& UniformTable = Translation.CompilationOutput.UniformTable;
+	const TArray<FString> Instructions = LogBytecode(*this, UniformTable.PreshaderData);
 
 	// A > B is emitted as B < A.
 	for (const TCHAR* Expected : { TEXT("LessThan"), TEXT("UnpackBool"), TEXT("And"), TEXT("Select"), TEXT("PackBool") })
@@ -859,8 +858,8 @@ bool FMIRPreshaderConditionalTest::RunTest(const FString& Parameters)
 
 	// The GPU reads both packed bools at the bits the preshader writes.
 	const FString Code = Translation.TranslateToHLSL();
-	TestTrue(TEXT("HLSL reads (A > B) && Flag from its packed bit"), HasPackedBoolRead(Code, UniformExpressionSet, BothBit, 1));
-	TestTrue(TEXT("HLSL reads Flag from its packed bit"), HasPackedBoolRead(Code, UniformExpressionSet, FlagBit, 1));
+	TestTrue(TEXT("HLSL reads (A > B) && Flag from its packed bit"), HasPackedBoolRead(Code, UniformTable, BothBit, 1));
+	TestTrue(TEXT("HLSL reads Flag from its packed bit"), HasPackedBoolRead(Code, UniformTable, FlagBit, 1));
 
 	TestShadersCompile(*this, Material);
 	return true;
@@ -924,8 +923,8 @@ bool FMIRPreshaderBoolVectorTest::RunTest(const FString& Parameters)
 		}
 	}
 
-	const FUniformExpressionSet& UniformExpressionSet = Translation.CompilationOutput.UniformExpressionSet;
-	LogBytecode(*this, UniformExpressionSet.GetPreshaderData());
+	const FMaterialUniformTable& UniformTable = Translation.CompilationOutput.UniformTable;
+	LogBytecode(*this, UniformTable.PreshaderData);
 
 	if (!TestTrue(TEXT("!(V.rgb > 0) is a GPU visible bool3"), VectorBit != INDEX_NONE)
 		|| !TestTrue(TEXT("!(V.g > 0) is a GPU visible bool"), ComponentBit != INDEX_NONE))
@@ -943,8 +942,8 @@ bool FMIRPreshaderBoolVectorTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Bytecode packs the bool3 once"), Stats.PackBoolInstructions, 1);
 
 	const FString Code = Translation.TranslateToHLSL();
-	TestTrue(TEXT("HLSL reads the bool3 with UnpackUniform_bool3"), HasPackedBoolRead(Code, UniformExpressionSet, VectorBit, 3));
-	TestTrue(TEXT("HLSL reads the component from the bool3's second bit"), HasPackedBoolRead(Code, UniformExpressionSet, ComponentBit, 1));
+	TestTrue(TEXT("HLSL reads the bool3 with UnpackUniform_bool3"), HasPackedBoolRead(Code, UniformTable, VectorBit, 3));
+	TestTrue(TEXT("HLSL reads the component from the bool3's second bit"), HasPackedBoolRead(Code, UniformTable, ComponentBit, 1));
 
 	TestShadersCompile(*this, Material);
 	return true;

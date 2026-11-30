@@ -52,13 +52,19 @@ namespace UE::MIRTests
 		MIR::FValueRef TextureUniform(FName Name, UTexture* Texture, MIR::FType Type);
 
 		// Returns the default value of a named primitive uniform.
-		static const MIR::FValue* GetUniformDefault(const MIR::FModule& Module, const MIR::FPrimitiveUniform* Uniform);
+		static const MIR::FValue* GetUniformDefault(const MIR::FModule& Module, const MIR::FPrimitiveUniformRef* Uniform);
 
 		// Outputs each value as "<Name><Index>" from the entry point of the given stage, skipping null ones.
 		void Outputs(FStringView Name, TConstArrayView<MIR::FValueRef> Values, MIR::EStage Stage = MIR::Stage_Pixel);
 
 		// Returns the entry point of the given stage, adding it on first use.
 		int32 GetStageEntryPoint(MIR::EStage Stage);
+
+		// Returns the uniform table the named uniforms of the module are declared on, adding it with UniformTableSettings on
+		// first use.
+		MIR::FUniformTableId GetUniformTable();
+
+		MIR::FUniformTableSettings UniformTableSettings;
 
 	private:
 		int32 StageEntryPoints[MIR::NumStages];
@@ -91,6 +97,9 @@ namespace UE::MIRTests
 		bool bDefaultUniformsHalf = false;
 
 		MIR::FModule Module;
+
+		// The uniform table the named uniforms of the module are declared on. Set by Build.
+		MIR::FUniformTableId UniformTable;
 
 		// What the analysis of the module produced.
 		MIR::FModuleAnalysisResult AnalysisResult;

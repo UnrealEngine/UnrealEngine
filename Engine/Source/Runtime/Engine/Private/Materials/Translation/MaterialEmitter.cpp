@@ -870,7 +870,7 @@ FMaterialParameterInfo FMaterialEmitter::GetUniformParameterInfo(FName Name) con
 	return ParameterInfo;
 }
 
-// Returns the uniform that reads Source, declaring it with Declare on first use.
+// Returns the uniform that reads Source, declaring it with Declare on the uniform table of the module on first use.
 template <typename DeclareType>
 static MIR::FValueRef FindOrDeclareUniform(FMaterialEmitter& Em, const FMaterialUniformSource& Source, DeclareType&& Declare, EMaterialSamplerType SamplerType = SAMPLERTYPE_MAX)
 {
@@ -882,7 +882,7 @@ static MIR::FValueRef FindOrDeclareUniform(FMaterialEmitter& Em, const FMaterial
 		return Uniform;
 	}
 
-	MIR::FValueRef Uniform = Declare();
+	MIR::FValueRef Uniform = Declare(UniformSources.Table);
 	if (!Uniform.IsNullOrPoison())
 	{
 		UniformSources.Add(Source, Uniform, SamplerType);
@@ -907,9 +907,9 @@ MIR::FValueRef FMaterialEmitter::NamedPrimitiveUniform(FName Name, MIR::FValueRe
 		return Error(TEXT("Default value is expected to be constant."));
 	}
 
-	return FindOrDeclareUniform(*this, { .Type = DefaultConstant->Type, .ParameterInfo = GetUniformParameterInfo(Name), .DefaultValue = DefaultConstant.Value, .ParameterType = ParameterType }, [this, &DefaultConstant]()
+	return FindOrDeclareUniform(*this, { .Type = DefaultConstant->Type, .ParameterInfo = GetUniformParameterInfo(Name), .DefaultValue = DefaultConstant.Value, .ParameterType = ParameterType }, [this, &DefaultConstant](MIR::FUniformTableId Table)
 	{
-		return PrimitiveUniform(DefaultConstant->Type);
+		return PrimitiveUniform(Table, DefaultConstant->Type);
 	});
 }
 
@@ -938,10 +938,10 @@ MIR::FValueRef FMaterialEmitter::TextureUniform(FName Name, USparseVolumeTexture
 	return EmitTextureUniform(Name, SparseVolumeTexture, MIR::FType::MakeSparseVolumeTexture(), SamplerType);
 }
 
-MIR::FValueRef FMaterialEmitter::UserTypeTextureUniform(FName Name, UObject* TextureObject, MIR::FType Type, EMaterialSamplerType SamplerType)
+MIR::FValueRef FMaterialEmitter::UserTypeTextureUniform(FName Name, UObject* TextureObject, MIR::FType Type, EMaterialSamplerType SamplerType, int32 Element)
 {
 	check(Type.IsUserType());
-	return EmitTextureUniform(Name, TextureObject, Type, SamplerType);
+	return EmitTextureUniform(Name, TextureObject, Type, SamplerType, Element);
 }
 
 MIR::FValueRef FMaterialEmitter::UserTypeTextureCollectionUniform(FName Name, UTextureCollection* Texture, MIR::FType Type)
@@ -950,12 +950,12 @@ MIR::FValueRef FMaterialEmitter::UserTypeTextureCollectionUniform(FName Name, UT
 	return EmitTextureCollectionUniform(Name, Texture, Type);
 }
 
-MIR::FValueRef FMaterialEmitter::EmitTextureUniform(FName Name, UObject* TextureObject, MIR::FType Type, EMaterialSamplerType SamplerType)
+MIR::FValueRef FMaterialEmitter::EmitTextureUniform(FName Name, UObject* TextureObject, MIR::FType Type, EMaterialSamplerType SamplerType, int32 Element)
 {
 	// A texture is one uniform whatever sampler type declares it. The first sampler type is kept.
-	return FindOrDeclareUniform(*this, { .Type = Type, .ParameterInfo = GetUniformParameterInfo(Name), .DefaultObject = TextureObject }, [this, Type, TextureObject]()
+	return FindOrDeclareUniform(*this, { .Type = Type, .ParameterInfo = GetUniformParameterInfo(Name), .DefaultObject = TextureObject, .Element = Element }, [this, Type, TextureObject](MIR::FUniformTableId Table)
 	{
-		return MIR::FEmitter::TextureUniform(Type, TextureObject);
+		return MIR::FEmitter::TextureUniform(Table, Type, TextureObject);
 	}, SamplerType);
 }
 
@@ -963,19 +963,19 @@ EMaterialSamplerType FMaterialEmitter::GetTextureSamplerType(MIR::FValueRef Text
 {
 	// The texture value can be wrapped in side effects.
 	const MIR::FValueRef Uniform = MaterialTranslation::GetTextureUniformValue(Texture);
-	const MIR::FTextureUniform* TextureUniform = Uniform ? Uniform->GetTextureUniform() : nullptr;
+	const MIR::FTextureUniformRef* TextureUniform = Uniform ? Uniform->GetTextureUniform() : nullptr;
 	return TextureUniform ? FMaterialModuleData::Get(GetModule()).UniformSources.GetSamplerType(TextureUniform) : SAMPLERTYPE_MAX;
 }
 
 MIR::FValueRef FMaterialEmitter::EmitTextureCollectionUniform(FName Name, UTextureCollection* TextureCollection, MIR::FType Type)
 {
-	return FindOrDeclareUniform(*this, { .Type = Type, .ParameterInfo = GetUniformParameterInfo(Name), .DefaultObject = TextureCollection }, [this, Type, TextureCollection]()
+	return FindOrDeclareUniform(*this, { .Type = Type, .ParameterInfo = GetUniformParameterInfo(Name), .DefaultObject = TextureCollection }, [this, Type, TextureCollection](MIR::FUniformTableId Table)
 	{
-		return MIR::FEmitter::TextureCollectionUniform(Type, TextureCollection);
+		return MIR::FEmitter::TextureCollectionUniform(Table, Type, TextureCollection);
 	});
 }
 
-MIR::FValueRef FMaterialEmitter::TextureValueUniform(MIR::FType Type, EPreshader2Opcode TextureOp, MIR::FValueRef TextureUniform, int32 TextureOpData)
+MIR::FValueRef FMaterialEmitter::TextureValueUniform(MIR::FType Type, EMaterialUniformSourceKind Kind, MIR::FValueRef TextureUniform, int32 Element)
 {
 	if (TextureUniform.IsNullOrPoison())
 	{
@@ -985,18 +985,18 @@ MIR::FValueRef FMaterialEmitter::TextureValueUniform(MIR::FType Type, EPreshader
 	// The side effects the texture value carries stay live through the value read from it.
 	if (const MIR::FSideEffect* TextureSideEffect = TextureUniform->As<MIR::FSideEffect>())
 	{
-		return SideEffect(TextureValueUniform(Type, TextureOp, TextureUniform.To(TextureSideEffect->PassthroughValue), TextureOpData), TextureSideEffect->SideEffectValue);
+		return SideEffect(TextureValueUniform(Type, Kind, TextureUniform.To(TextureSideEffect->PassthroughValue), Element), TextureSideEffect->SideEffectValue);
 	}
 
-	const MIR::FTextureUniform* Uniform = TextureUniform->GetTextureUniform();
+	const MIR::FTextureUniformRef* Uniform = TextureUniform->GetTextureUniform();
 	if (!Uniform || !Uniform->Texture)
 	{
 		return Error(TEXT("Missing default texture from source parameter"));
 	}
 
-	MIR::FValueRef Value = FindOrDeclareUniform(*this, { .Type = Type, .TextureOp = TextureOp, .TextureUniform = Uniform, .TextureOpData = TextureOpData }, [this, Type]()
+	MIR::FValueRef Value = FindOrDeclareUniform(*this, { .Type = Type, .Kind = Kind, .Owner = Uniform, .Element = Element }, [this, Type](MIR::FUniformTableId Table)
 	{
-		return PrimitiveUniform(Type);
+		return PrimitiveUniform(Table, Type);
 	});
 
 	// A value read from a texture (its size, a virtual texture transform) is kept at full precision.
@@ -2549,7 +2549,7 @@ MIR::FValueRef FMaterialEmitter::SampleTexture(MIR::FValueRef Texture, MIR::FVal
 	if (IsCompatibilityMode())
 	{
 		MIR::FValueRef Uniform = MaterialTranslation::GetTextureUniformValue(Texture);
-		MIR::FTextureUniform const* UniformValue = Uniform ? Uniform->GetTextureUniform() : nullptr;
+		MIR::FTextureUniformRef const* UniformValue = Uniform ? Uniform->GetTextureUniform() : nullptr;
 		UTexture const* SampledTexture = UniformValue ? ::Cast<UTexture>(UniformValue->Texture) : nullptr;
 		FString SamplerTypeError;
 		if (SampledTexture && !MaterialExpressionUtils::VerifySamplerType(GetShaderPlatform(), GetTargetPlatform(), SampledTexture, SamplerType, SamplerTypeError))
@@ -2796,7 +2796,7 @@ static MIR::FValueRef EmitTextureProperty(FMaterialEmitter& Em, MIR::FValueRef T
 	}
 
 	const bool bTexelSizeInUVSpace = Property == ETextureProperty::TexelSize;
-	const EPreshader2Opcode PreshaderOpcode = bTexelSizeInUVSpace ? EPreshader2Opcode::TexelSize : EPreshader2Opcode::TextureSize;
+	const EMaterialUniformSourceKind ValueKind = bTexelSizeInUVSpace ? EMaterialUniformSourceKind::TexelSize : EMaterialUniformSourceKind::TextureSize;
 
 	UObject* SourceParameterTexture = MaterialTranslation::GetTextureObject(TextureValue);
 	if (MaterialTranslation::IsTextureFromVirtualCollection(TextureValue))
@@ -2852,7 +2852,7 @@ static MIR::FValueRef EmitTextureProperty(FMaterialEmitter& Em, MIR::FValueRef T
 	const EMaterialValueType TextureType = MaterialTranslation::GetTextureMaterialValueType(SourceParameterTexture);
 	const EMaterialValueType PropertyType = UE::MaterialTranslatorUtils::GetTexturePropertyValueType(TextureType);
 
-	return Em.TextureValueUniform(Em.TypeFromMaterialValue(PropertyType), PreshaderOpcode, Em.EmitTextureUniformValue(TextureValue));
+	return Em.TextureValueUniform(Em.TypeFromMaterialValue(PropertyType), ValueKind, Em.EmitTextureUniformValue(TextureValue));
 }
 
 MIR::FValueRef FMaterialEmitter::TextureSize(MIR::FValueRef Texture)
@@ -2875,7 +2875,7 @@ MIR::FValueRef FMaterialEmitter::SampleCurveAtlas(UCurveLinearColorAtlas* Atlas,
 	// The atlas may be a virtual texture, so route it through the frontend.
 	const MIR::FValueRef AtlasTexture = TextureUniform(NAME_None, Atlas, SAMPLERTYPE_LinearColor);
 
-	const MIR::FValueRef AtlasSize = TextureValueUniform(MIR::FType::MakeFloatVector(2), EPreshader2Opcode::TextureSize, EmitTextureUniformValue(AtlasTexture));
+	const MIR::FValueRef AtlasSize = TextureValueUniform(MIR::FType::MakeFloatVector(2), EMaterialUniformSourceKind::TextureSize, EmitTextureUniformValue(AtlasTexture));
 	const MIR::FValueRef AtlasWidth = Subscript(AtlasSize, 0);
 	const MIR::FValueRef AtlasHeight = Subscript(AtlasSize, 1);
 

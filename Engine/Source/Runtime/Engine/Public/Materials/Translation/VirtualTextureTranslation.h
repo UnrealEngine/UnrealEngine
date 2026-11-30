@@ -142,6 +142,14 @@ ENGINE_API void PostBuildVirtualTextures(FMaterialEmitter& Em, MIR::FModule& Mod
 
 ENGINE_API void PostAnalyzeVirtualTextures(MIR::FModule& Module);
 
+// Gets what the virtual texture stack with the given index reads once the module is analyzed: the uniform value of the
+// virtual texture of each layer, null for a layer no texture is set to, and the index of the referenced texture the
+// stack is preallocated for, INDEX_NONE if none.
+void GetVirtualTextureStackLayout(const MIR::FModule& Module, int32 StackIndex, TArray<const MIR::FValue*, TInlineAllocator<VIRTUALTEXTURE_SPACE_MAXLAYERS>>& OutLayers, int32& OutPreallocatedStackTextureIndex);
+
+// Gets the tag of each material cache tag stack of the module and the parameter of each of its field stacks.
+void GetMaterialCacheStacks(const MIR::FModule& Module, TArray<FGuid>& OutTags, TArray<FMaterialParameterInfo>& OutFieldParameters);
+
 ENGINE_API void GenerateVirtualTextureHLSL(const FMaterial* Material, const MIR::FModule* Module, TMap<FString, FString>& OutParameters);
 
 ENGINE_API void ModifyVirtualTextureCompilationEnvironment(const FMaterial* Material, const MIR::FModule* Module, FShaderCompilerEnvironment& OutEnvironment);

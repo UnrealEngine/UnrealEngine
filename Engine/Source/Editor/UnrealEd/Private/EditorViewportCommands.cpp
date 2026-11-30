@@ -423,7 +423,7 @@ static void AppendMaterialInfoToMenu(const UMaterialInterface* MaterialInterface
 	const FMaterialResource* Material = MaterialInterface->GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(FeatureLevel));
 	if (Material)
 	{
-		const FUniformExpressionSet& UniformExpressions = Material->GetUniformExpressions();
+		const FMaterialUniformView UniformExpressions = Material->GetUniforms();
 		EMaterialTextureParameterType TextureTypes[] = { EMaterialTextureParameterType::Standard2D, EMaterialTextureParameterType::Virtual };
 		for (EMaterialTextureParameterType TextureType : TextureTypes)
 		{

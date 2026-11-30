@@ -287,8 +287,9 @@ static FValueRef EmitPrototype(FEmitter& Emitter, FValue& Prototype)
 	// Optimization: See if we emitted this value before, and if so, since MIR is SSA, simply return
 	// the existing value which holds the already computed result. Still record the current scope as
 	// an additional origin so the debug dump attributes the reuse. Impure instructions, e.g. a discard in a
-	// branch arm, are never reused: each emission runs where it is emitted.
-	const bool bDeduplicated = Prototype.IsPure();
+	// branch arm, are never reused: each emission runs where it is emitted. Neither are uniform refs: each one is a
+	// uniform of its own.
+	const bool bDeduplicated = Prototype.IsPure() && !Prototype.IsUniformRef();
 	if (FValue* Existing = bDeduplicated ? FEmitter::FPrivate::FindValue(Emitter, &Prototype) : nullptr)
 	{
 		FEmitter::FPrivate::RecordValueEmission(Emitter, Existing);
@@ -1170,8 +1171,10 @@ FValueRef FEmitter::Builtin(EBuiltin Id)
 	return EmitPrototype(*this, Prototype);
 }
 
-FValueRef FEmitter::PrimitiveUniform(FType Type)
+FValueRef FEmitter::PrimitiveUniform(FUniformTableId Table, FType Type)
 {
+	check(Table.Index >= 0 && Table.Index < Module->GetNumUniformTables());
+
 	// The preshader buffer has no layout for matrices and column vectors.
 	const TOptional<FPrimitive> Primitive = Type.AsPrimitive();
 	if (!Primitive || !(Primitive->IsScalar() || Primitive->IsRowVector()))
@@ -1179,17 +1182,21 @@ FValueRef FEmitter::PrimitiveUniform(FType Type)
 		return Errorf(TEXT("Primitive uniforms can only be scalars and vectors. Specified type is '%s'."), *Type.GetSpelling());
 	}
 
-	FPrimitiveUniform Proto = MakePrototype<FPrimitiveUniform>(Type);
-	Proto.Id = NumUniforms++;
+	FPrimitiveUniformRef Proto = MakePrototype<FPrimitiveUniformRef>(Type);
+	Proto.Table = Table;
+	Proto.Analysis_Uniform = {};
 	Proto.SetFlags(EValueFlags::Uniform);
 
 	return EmitPrototype(*this, Proto);
 }
 
-FValueRef FEmitter::TextureUniform(FType Type, UObject* Texture)
+FValueRef FEmitter::TextureUniform(FUniformTableId Table, FType Type, UObject* Texture)
 {
-	FTextureUniform Proto = MakePrototype<FTextureUniform>(Type);
-	Proto.Id = NumUniforms++;
+	check(Table.Index >= 0 && Table.Index < Module->GetNumUniformTables());
+
+	FTextureUniformRef Proto = MakePrototype<FTextureUniformRef>(Type);
+	Proto.Table = Table;
+	Proto.Analysis_Uniform = {};
 	Proto.Texture = Texture;
 	Proto.SetFlags(EValueFlags::Uniform);
 
@@ -1213,15 +1220,18 @@ static bool IsValidTextureCollectionMemberType(const FType& Type)
 	}
 }
 
-FValueRef FEmitter::TextureCollectionUniform(FType Type, UTextureCollection* TextureCollection)
+FValueRef FEmitter::TextureCollectionUniform(FUniformTableId Table, FType Type, UTextureCollection* TextureCollection)
 {
+	check(Table.Index >= 0 && Table.Index < Module->GetNumUniformTables());
+
 	if (!TextureCollection)
 	{
 		return Error(TEXT("Missing texture collection."));
 	}
 
-	FTextureCollectionUniform Proto = MakePrototype<FTextureCollectionUniform>(Type);
-	Proto.Id = NumUniforms++;
+	FTextureCollectionUniformRef Proto = MakePrototype<FTextureCollectionUniformRef>(Type);
+	Proto.Table = Table;
+	Proto.Analysis_Uniform = {};
 	Proto.TextureCollection = TextureCollection;
 	Proto.SetFlags(EValueFlags::Uniform);
 
@@ -5584,7 +5594,7 @@ static FValueRef AnalyticalPartialDerivativeImplInner(FEmitter& E, FValueRef Val
 
 		// Finally, these values are uniform (constant) so their derivative is always zero.
 		case VK_Constant:
-		case VK_PrimitiveUniform:
+		case VK_PrimitiveUniformRef:
 			return E.Cast(E.ConstantZero(Value->Type.GetPrimitive().ScalarKind), Value->Type);
 
 		default:

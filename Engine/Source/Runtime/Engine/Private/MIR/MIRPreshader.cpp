@@ -3,9 +3,8 @@
 #include "MIR/MIRPreshader.h"
 
 #include "Containers/StaticArray.h"
-#include "DataDrivenShaderPlatformInfo.h"
-#include "GlobalBeginCompileShader.h"
 #include "MIR/MIRModule.h"
+#include "MIR/MIRUniforms.h"
 
 #if WITH_EDITOR
 
@@ -530,7 +529,7 @@ MIR::FValue* FPreshaderEmitter::EmitDummyConstant(const MIR::FValue* SourceConst
 
 void FPreshaderEmitter::EmitValue(MIR::FValue* Value)
 {
-	// FPrimitiveUniform will already have Analysis_PreshaderOffset set during module analysis, so we can ignore it here.
+	// FPrimitiveUniformRef will already have Analysis_PreshaderOffset set during module analysis, so we can ignore it here.
 	if (Value->Analysis_PreshaderOffset)
 	{
 		return;
@@ -730,7 +729,7 @@ void FPreshaderEmitter::EmitValue(MIR::FValue* Value)
 			UE_MIR_UNREACHABLE();
 		}
 	}
-	// FPrimitiveUniform will already have an analysis offset defined.  Everything else shouldn't be a preshader, and
+	// FPrimitiveUniformRef will already have an analysis offset defined.  Everything else shouldn't be a preshader, and
 	// shouldn't reach this code path.
 	else if (!Value->Analysis_PreshaderOffset)
 	{
@@ -1141,11 +1140,12 @@ struct FFirstUseRanks
 };
 
 // Walks one entry point's linked instruction lists in the same order the HLSL emitter lowers them.
-// It assigns the next rank to each PreshaderOut value the first time the walk reaches it.
+// It assigns the next rank to each PreshaderOut value of a uniform table the first time the walk reaches it.
 struct FFirstUseWalker
 {
 	int32 EntryPointIndex;
 	MIR::EStage Stage;
+	MIR::FUniformTableId Table;
 	TArray<uint32>& Rank;
 	uint32& Counter;
 	TSet<MIR::FValue const*> Visited;
@@ -1215,10 +1215,14 @@ struct FFirstUseWalker
 			// Before fixup, Analysis_PreshaderOffset still holds the value's ValueInfos index.
 			if (Value->Analysis_PreshaderOffset && Value->HasFlags(MIR::EValueFlags::PreshaderOut))
 			{
-				uint32& ValueRank = Rank[Value->Analysis_PreshaderOffset];
-				if (!ValueRank)
+				// The values of the other uniform tables are ranked among the ones of their own table.
+				if (Value->Analysis_UniformTable() == Table)
 				{
-					ValueRank = ++Counter;
+					uint32& ValueRank = Rank[Value->Analysis_PreshaderOffset];
+					if (!ValueRank)
+					{
+						ValueRank = ++Counter;
+					}
 				}
 				continue;
 			}
@@ -1263,9 +1267,9 @@ struct FFirstUseWalker
 	}
 };
 
-// Computes first reference ranks for every entry point in the module.
+// Computes first reference ranks of the values of a uniform table for every entry point in the module.
 // Entry points are walked in module order, which matches the order the emitter generates their bodies, and ranks accumulate per stage.
-static FFirstUseRanks ComputeFirstUseRanks(FPreshaderEmitter const* Preshader, MIR::FModule const* Module)
+static FFirstUseRanks ComputeFirstUseRanks(FPreshaderEmitter const* Preshader, MIR::FModule const* Module, MIR::FUniformTableId Table)
 {
 	const int32 NumValueInfos = Preshader->ValueInfos.Num();
 
@@ -1279,7 +1283,7 @@ static FFirstUseRanks ComputeFirstUseRanks(FPreshaderEmitter const* Preshader, M
 	for (int32 EntryPointIndex = 0; EntryPointIndex < Module->GetNumEntryPoints(); EntryPointIndex++)
 	{
 		MIR::FModule::FEntryPoint const& EntryPoint = Module->GetEntryPoint(EntryPointIndex);
-		FFirstUseWalker Walker{ EntryPointIndex, EntryPoint.Stage, Ranks.Rank[EntryPoint.Stage], Counters[EntryPoint.Stage] };
+		FFirstUseWalker Walker{ EntryPointIndex, EntryPoint.Stage, Table, Ranks.Rank[EntryPoint.Stage], Counters[EntryPoint.Stage] };
 		Walker.WalkBlock(EntryPoint.RootBlock);
 	}
 
@@ -1341,8 +1345,11 @@ static TArray<int32> MakeAllocationOrder(FFirstUseRanks const& Ranks, int32 NumV
 	return Order;
 }
 
-bool FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut, MIR::FModule* Module, EShaderPlatform ShaderPlatform, IFrontend* Frontend)
+bool FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut, MIR::FModule* Module, MIR::FUniformTableId TableId, MIR::FUniformTable& UniformTable, IFrontend* Frontend)
 {
+	const bool bPadded = UniformTable.Settings.bPadUniforms;
+	const bool bVertexStageFirst = UniformTable.Settings.bVertexStageUniformsFirst;
+
 	// One is added to Remap offsets during processing, so zero represents uninitialized, then subtracted after processing is finished.
 	// Note: for bool scalar values, the offset is a packed bit offset (component * 32 + bit) rather than a component offset.
 	TArray<uint16> Remap;
@@ -1363,7 +1370,7 @@ bool FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut,
 			continue;
 		}
 
-		if (MIR::FPrimitiveUniform* Parameter = Value->As<MIR::FPrimitiveUniform>())
+		if (MIR::FPrimitiveUniformRef* Parameter = Value->As<MIR::FPrimitiveUniformRef>())
 		{
 			if (Parameter->Type.IsVector())
 			{
@@ -1418,7 +1425,7 @@ bool FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut,
 	// Rank PreshaderOut values by where the emitted shader body first references them. 
 	// VS regions by the vertex body, and the others by the pixel body.
 	// Bools stay in unsorted IndexOrder since we only need to bit pack them into shared words.
-	const FFirstUseRanks FirstUseRanks = ComputeFirstUseRanks(this, Module);
+	const FFirstUseRanks FirstUseRanks = ComputeFirstUseRanks(this, Module, TableId);
 	const MIR::EStage VSStagePriority[] = { MIR::Stage_Vertex, MIR::Stage_Pixel, MIR::Stage_Compute };
 	const MIR::EStage PSStagePriority[] = { MIR::Stage_Pixel, MIR::Stage_Compute, MIR::Stage_Vertex };
 	const TArray<int32> VSOrder = MakeAllocationOrder(FirstUseRanks, ValueInfos.Num(), VSStagePriority);
@@ -1440,10 +1447,9 @@ bool FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut,
 
 	// Only the GPU-visible regions can be padded.
 	// Temporaries are allocated past the end of the uniform buffer and are never read by the shader.
-	const bool bSequentialPadded = FDataDrivenShaderPlatformInfo::GetPreferPaddedUniformBufferLayout(ShaderPlatform);
-	OutAllocatorHalfVS.bSequentialPadded = bSequentialPadded;
-	OutAllocatorFull.bSequentialPadded = bSequentialPadded;
-	OutAllocatorHalfPS.bSequentialPadded = bSequentialPadded;
+	OutAllocatorHalfVS.bSequentialPadded = bPadded;
+	OutAllocatorFull.bSequentialPadded = bPadded;
+	OutAllocatorHalfPS.bSequentialPadded = bPadded;
 
 	// Offsets are stored as uint16, and bool bit offsets (component * 32 + bit) exhaust that range first.
 	bool bOffsetOverflow = false;
@@ -1499,7 +1505,7 @@ bool FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut,
 		for (int32 PreshaderIndex = 1; PreshaderIndex < ValueInfos.Num(); PreshaderIndex++)
 		{
 			FPreshaderEmitter::FValueInfo& ValueInfo = ValueInfos[PreshaderIndex];
-			if (Remap[PreshaderIndex] || !ValueInfo.bPackedBool || !ValueInfo.Value || !ValueInfo.Value->As<MIR::FPrimitiveUniform>())
+			if (Remap[PreshaderIndex] || !ValueInfo.bPackedBool || !ValueInfo.Value || !ValueInfo.Value->As<MIR::FPrimitiveUniformRef>())
 			{
 				continue;
 			}
@@ -1516,11 +1522,28 @@ bool FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut,
 		}
 	};
 
+	// Allocates the primitive uniforms no value refers to from the full precision region: the ones the vertex stage reads, or the others.
+	auto AllocateDeclaredUniforms = [&UniformTable, &BoolAllocator, &OutAllocatorFull](bool bReadByVertexStage)
+	{
+		for (MIR::FPrimitiveUniform& Uniform : UniformTable.Primitives)
+		{
+			if (Uniform.Ref || EnumHasAnyFlags(Uniform.Stages, MIR::EStageMask::Vertex) != bReadByVertexStage)
+			{
+				continue;
+			}
+
+			MIR::FPrimitive PrimitiveType = Uniform.Type.GetPrimitive();
+			Uniform.NumComponents = PrimitiveType.NumComponents();
+			Uniform.Location = PrimitiveType.IsBoolean()
+				? BoolAllocator.Allocate(OutAllocatorFull, PrimitiveType.NumComponents()) + OutAllocatorFull.RemapOffset * 32
+				: OutAllocatorFull.BestComponentOffset(PrimitiveType) + OutAllocatorFull.RemapOffset;
+		}
+	};
+
 	// Allocate all PreshaderOut values first, so we know the starting offset for Preshader temporaries.
 	// We don't have to worry about lifetime tracking for these, since they are permanent.
-	// When UseMaterialVSUniformBuffer() is enabled, VS-frequency outputs must be allocated first
-	// so they occupy a contiguous prefix of the PreshaderBuffer that the compact MaterialVS UB can reference.
-	if (UseMaterialVSUniformBuffer())
+	// With bVertexStageFirst, VS-frequency outputs are allocated first so they occupy a contiguous prefix of the buffer.
+	if (bVertexStageFirst)
 	{
 		// VS-frequency half at the beginning of the buffer.
 		AllocatePreshaderOutInto(OutAllocatorHalfVS, VSOrder, [](const MIR::FValue* Value) { return Value->IsAnalyzed(MIR::Stage_Vertex) && Value->HasFlags(MIR::EValueFlags::Analysis_Half) && !Value->Type.IsBoolean(); });
@@ -1528,14 +1551,16 @@ bool FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut,
 		// VS-frequency full next.
 		OutAllocatorFull.RemapOffset = OutAllocatorHalfVS.AllocatedFloat4s * 4;
 		AllocatePreshaderOutInto(OutAllocatorFull, VSOrder, [](const MIR::FValue* Value) { return Value->IsAnalyzed(MIR::Stage_Vertex) && (!Value->HasFlags(MIR::EValueFlags::Analysis_Half) || Value->Type.IsBoolean()); });
+		AllocateDeclaredUniforms(true);
 
-		VSPreshaderFloat4s = OutAllocatorHalfVS.AllocatedFloat4s + OutAllocatorFull.AllocatedFloat4s;
+		UniformTable.NumVertexStageFloat4s = OutAllocatorHalfVS.AllocatedFloat4s + OutAllocatorFull.AllocatedFloat4s;
 
 		// PS/compute-frequency full follows VS full.  Do bools first to conserve address space, as bools use a
 		// bit index which can be much larger than a word index.
 		AllocatePreshaderOutInto(OutAllocatorFull, IndexOrder, [](const MIR::FValue* Value) { return !Value->IsAnalyzed(MIR::Stage_Vertex) && Value->Type.IsBoolean(); });
 		AllocatePreshaderOnlyBoolParameters();
 		AllocatePreshaderOutInto(OutAllocatorFull, PSOrder, [](const MIR::FValue* Value) { return !Value->IsAnalyzed(MIR::Stage_Vertex) && !Value->HasFlags(MIR::EValueFlags::Analysis_Half) && !Value->Type.IsBoolean(); });
+		AllocateDeclaredUniforms(false);
 
 		// PS/compute-frequency half is last.
 		OutAllocatorHalfPS.RemapOffset = (OutAllocatorHalfVS.AllocatedFloat4s + OutAllocatorFull.AllocatedFloat4s) * 4;
@@ -1548,6 +1573,8 @@ bool FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut,
 		AllocatePreshaderOutInto(OutAllocatorFull, IndexOrder, [](const MIR::FValue* Value) { return Value->Type.IsBoolean(); });
 		AllocatePreshaderOnlyBoolParameters();
 		AllocatePreshaderOutInto(OutAllocatorFull, PSOrder, [](const MIR::FValue* Value) { return !Value->HasFlags(MIR::EValueFlags::Analysis_Half) && !Value->Type.IsBoolean(); });
+		AllocateDeclaredUniforms(true);
+		AllocateDeclaredUniforms(false);
 
 		// Then all half precision.
 		OutAllocatorHalfPS.RemapOffset = OutAllocatorFull.AllocatedFloat4s * 4;
@@ -1561,19 +1588,19 @@ bool FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut,
 		return false;
 	}
 
-	PreshaderFloat4s = TotalPreshaderFloat4s;
+	UniformTable.NumFloat4s = (int32)TotalPreshaderFloat4s;
 
 	// If there are no full precision float4s in the middle, then we can use a single array for all half elements.
 	if (OutAllocatorFull.AllocatedFloat4s == 0)
 	{
 		// Set the head count to the combined number of allocated float4s.
-		HalfHeadFloat4s = OutAllocatorHalfVS.AllocatedFloat4s + OutAllocatorHalfPS.AllocatedFloat4s;
-		HalfTailFloat4s = 0;
+		UniformTable.NumHalfHeadFloat4s = OutAllocatorHalfVS.AllocatedFloat4s + OutAllocatorHalfPS.AllocatedFloat4s;
+		UniformTable.NumHalfTailFloat4s = 0;
 	}
 	else
 	{
-		HalfHeadFloat4s = OutAllocatorHalfVS.AllocatedFloat4s;
-		HalfTailFloat4s = OutAllocatorHalfPS.AllocatedFloat4s;
+		UniformTable.NumHalfHeadFloat4s = OutAllocatorHalfVS.AllocatedFloat4s;
+		UniformTable.NumHalfTailFloat4s = OutAllocatorHalfPS.AllocatedFloat4s;
 	}
 
 	const uint32 UniformBufferWords = TotalPreshaderFloat4s * 4;
@@ -1608,7 +1635,7 @@ bool FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut,
 			continue;
 		}
 
-		if (MIR::FPrimitiveUniform* Parameter = ValueInfo.Value->As<MIR::FPrimitiveUniform>())
+		if (MIR::FPrimitiveUniformRef* Parameter = ValueInfo.Value->As<MIR::FPrimitiveUniformRef>())
 		{
 			if (ValueInfo.OutputLocation && Remap[ValueInfo.OutputLocation])
 			{
@@ -1754,6 +1781,16 @@ bool FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut,
 		{
 			int32 Offset = PackedBoolOffsets[PreshaderIndex] != INDEX_NONE ? PackedBoolOffsets[PreshaderIndex] : Remap[PreshaderIndex];
 			Value->Analysis_PreshaderOffset = Offset + 1;
+		}
+	}
+
+	// A uniform a value refers to is located where that value is.
+	for (MIR::FPrimitiveUniform& Uniform : UniformTable.Primitives)
+	{
+		if (const MIR::FPrimitiveUniformRef* Ref = Uniform.Ref ? Uniform.Ref->As<MIR::FPrimitiveUniformRef>() : nullptr)
+		{
+			Uniform.Location = Ref->Analysis_PreshaderOffset - 1;
+			Uniform.NumComponents = Ref->Analysis_NumAllocatedComponents();
 		}
 	}
 

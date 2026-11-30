@@ -24,6 +24,7 @@ FModule::~FModule()
 
 void FModule::Empty()
 {
+	UniformTables.Empty();
 	FunctionHLSLs.Empty();
 	InternedStrings.Empty();
 	TupleTypes.Empty();
@@ -46,6 +47,12 @@ int32 FModule::AddEntryPoint(FStringView Name, MIR::EStage Stage, int32 NumOutpu
 	EntryPoints.Last().Outputs.Reserve(NumOutputsHint);
 
 	return Index;
+}
+
+FUniformTableId FModule::AddUniformTable(const FUniformTableSettings& Settings)
+{
+	UniformTables.Push({ .Settings = Settings });
+	return { UniformTables.Num() - 1 };
 }
 
 FStringView FModule::InternString(FStringView InString)

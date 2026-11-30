@@ -492,14 +492,17 @@ public:
 	// Emits an builtin value of given id and returns it.
 	[[nodiscard]] UE_API FValueRef Builtin(EBuiltin Id);
 
-	// Emits a new primitive uniform, distinct from any other: a scalar or a vector.
-	[[nodiscard]] UE_API FValueRef PrimitiveUniform(FType Type);
+	// Emits a new primitive uniform declared on the given uniform table, distinct from any other: a scalar or a vector.
+	[[nodiscard]] UE_API FValueRef PrimitiveUniform(FUniformTableId Table, FType Type);
 
-	// Emits a new texture uniform of the given texture type (built-in or user-defined), bound to the given object.
-	[[nodiscard]] UE_API FValueRef TextureUniform(FType Type, UObject* Texture);
+	// Emits a new texture uniform declared on the given uniform table, of the given texture type (built-in or
+	// user-defined), bound to the given object.
+	[[nodiscard]] UE_API FValueRef TextureUniform(FUniformTableId Table, FType Type, UObject* Texture);
 
-	// Emits a new texture collection uniform, of the texture collection type or of a user-defined type.
-	[[nodiscard]] UE_API FValueRef TextureCollectionUniform(FType Type, UTextureCollection* TextureCollection);
+	// Emits a new texture collection uniform declared on the given uniform table, of the texture collection type or of a
+	// user-defined type.
+	// MIR_TODO: move texture collections to the frontend.
+	[[nodiscard]] UE_API FValueRef TextureCollectionUniform(FUniformTableId Table, FType Type, UTextureCollection* TextureCollection);
 
 	// Resolves a member texture from a collection at the runtime Index. MemberType is the MIR type of the member
 	// being read (must be one of MakeTexture2D / TextureCube / Texture2DArray / TextureCubeArray / Texture3D).
@@ -929,9 +932,6 @@ private:
 	// values, explointing the strict SSA data-flow paradigm of MIR to efficiently reuse
 	// calculations.
 	TSet<FValue*, FValueKeyFuncs> ValueSet{};
-
-	// Number of uniforms declared, the Id of the next one.
-	uint32 NumUniforms = 0;
 
 	struct FAnalyticalDerivativeCacheEntry
 	{

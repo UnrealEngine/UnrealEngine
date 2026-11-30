@@ -882,10 +882,10 @@ struct FEntryPointCodeGen
 			{
 				case MIR::VK_Constant: LowerConstant(static_cast<const MIR::FConstant*>(Value)); break;
 				case MIR::VK_Builtin: LowerBuiltin(static_cast<const MIR::FBuiltin*>(Value)); break;
-				case MIR::VK_TextureUniform: LowerTextureUniform(static_cast<const MIR::FTextureUniform*>(Value)); break;
-				case MIR::VK_TextureCollectionUniform: LowerTextureCollectionUniform(static_cast<const MIR::FTextureCollectionUniform*>(Value)); break;
+				case MIR::VK_TextureUniformRef: LowerTextureUniform(static_cast<const MIR::FTextureUniformRef*>(Value)); break;
+				case MIR::VK_TextureCollectionUniformRef: LowerTextureCollectionUniform(static_cast<const MIR::FTextureCollectionUniformRef*>(Value)); break;
 				case MIR::VK_GetVertexInterpolator: LowerGetVertexInterpolator(static_cast<const MIR::FGetVertexInterpolator*>(Value)); break;
-				case MIR::VK_PrimitiveUniform: EmitPreshaderBufferRead(Value); break;
+				case MIR::VK_PrimitiveUniformRef: EmitPreshaderBufferRead(Value); break;
 				default: UE_MIR_UNREACHABLE();
 			}
 		}
@@ -977,6 +977,14 @@ struct FEntryPointCodeGen
 			{
 				static_cast<FEntryPointCodeGen*>(UserData)->LowerValue(Value);
 			},
+			.LowerPrimitiveUniformFunction = +[](MIR::FPrimitiveUniformId Uniform, void* UserData)
+			{
+				static_cast<FEntryPointCodeGen*>(UserData)->LowerPrimitiveUniform(Uniform);
+			},
+			.LowerTextureUniformFunction = +[](MIR::FTextureUniformId Uniform, void* UserData)
+			{
+				static_cast<FEntryPointCodeGen*>(UserData)->LowerTextureUniform(Uniform);
+			},
 			.LowerValueUserData = this,
 		};
 	}
@@ -987,23 +995,51 @@ struct FEntryPointCodeGen
 		Extern->ToHLSL(ExternPrinter);
 	}
 
-	void LowerTextureUniform(const MIR::FTextureUniform* TextureUniform)
+	// Returns the uniform table of the material uniform buffer.
+	const MIR::FUniformTable& GetUniformTable() const
 	{
-		const int32 N = FMaterialModuleData::Get(*Module).UniformSources.GetUniformIndex(TextureUniform);
-		if (TextureUniform->Type.IsSparseVolumeTexture())
-		{
-			check(N >= 0);
-			Printer << TEXTVIEW("SparseVolumeTextureUnpackUniforms(")
-				<< GetMaterialUBName() << TEXTVIEW(".SVTPackedUniform[") << N << TEXTVIEW("*2], ")
-				<< GetMaterialUBName() << TEXTVIEW(".SVTPackedUniform[") << N << TEXTVIEW("*2+1])");
-			return;
-		}
-		Printer << GetMaterialUBName() << TEXTVIEW(".") << LowerTextureTypeKind(TextureUniform->Type, true) << TEXTVIEW("_") << N;
+		return Module->GetUniformTable(FMaterialModuleData::Get(*Module).UniformSources.Table);
 	}
 
-	void LowerTextureCollectionUniform(const MIR::FTextureCollectionUniform* TextureCollectionUniform)
+	void LowerPrimitiveUniform(MIR::FPrimitiveUniformId Id)
 	{
-		Printer << GetMaterialUBName() << TEXTVIEW(".TextureCollection_") << FMaterialModuleData::Get(*Module).UniformSources.GetUniformIndex(TextureCollectionUniform);
+		const MIR::FPrimitiveUniform& Uniform = Module->GetUniform(Id);
+		if (Uniform.Ref)
+		{
+			LowerValue(Uniform.Ref);
+			return;
+		}
+
+		const MIR::FPrimitive PrimitiveType = Uniform.Type.GetPrimitive();
+		checkf(!PrimitiveType.IsBoolean(), TEXT("A bool uniform is read through the value referring to it."));
+		if (PrimitiveType.IsDouble())
+		{
+			EmitPreshaderBufferReadDoubleVector(Uniform.Location, Uniform.NumComponents, Uniform.NumComponents);
+		}
+		else
+		{
+			EmitPreshaderBufferReadFloatVector(PrimitiveType, Uniform.Location, Uniform.NumComponents, false);
+		}
+	}
+
+	void LowerTextureUniform(MIR::FTextureUniformId Id)
+	{
+		const MIR::FTextureUniform& Uniform = Module->GetUniform(Id);
+
+		// The externs reading a sparse volume texture or a texture of a user type print what they read of it.
+		checkf(!Uniform.Type.IsSparseVolumeTexture() && !Uniform.Type.IsUserType(), TEXT("A texture uniform of type '%s' has no value in HLSL."), *Uniform.Type.GetSpelling());
+
+		Printer << GetMaterialUBName() << TEXTVIEW(".") << LowerTextureTypeKind(Uniform.Type, true) << TEXTVIEW("_") << Uniform.Index;
+	}
+
+	void LowerTextureUniform(const MIR::FTextureUniformRef* TextureUniform)
+	{
+		LowerTextureUniform(TextureUniform->Analysis_Uniform);
+	}
+
+	void LowerTextureCollectionUniform(const MIR::FTextureCollectionUniformRef* TextureCollectionUniform)
+	{
+		Printer << GetMaterialUBName() << TEXTVIEW(".TextureCollection_") << MaterialTranslation::GetTextureRow(*Module, TextureCollectionUniform);
 	}
 
 	void LowerTextureFromCollection(const MIR::FTextureFromCollection* TextureFromCollection)
@@ -1013,12 +1049,12 @@ struct FEntryPointCodeGen
 		Printer << TEXTVIEW("TextureFromCollection_") << TextureFromCollection->Type << TEXT('(') << LowerValue(TextureFromCollection->Collection) << TEXTVIEW(", ") << LowerValue(TextureFromCollection->Index) << TEXT(')');
 	}
 
-	// Strips SideEffect wrappers and returns the underlying FTextureCollectionUniform. Asserts if not found.
-	static const MIR::FTextureCollectionUniform* ResolveCollectionUniform(const MIR::FValue* CollectionValue)
+	// Strips SideEffect wrappers and returns the underlying FTextureCollectionUniformRef. Asserts if not found.
+	static const MIR::FTextureCollectionUniformRef* ResolveCollectionUniform(const MIR::FValue* CollectionValue)
 	{
 		CollectionValue = CollectionValue ? CollectionValue->GetUnderlyingValue() : nullptr;
-		const MIR::FTextureCollectionUniform* Uniform = CollectionValue ? CollectionValue->As<MIR::FTextureCollectionUniform>() : nullptr;
-		checkf(Uniform, TEXT("Collection source must be reachable as an FTextureCollectionUniform."));
+		const MIR::FTextureCollectionUniformRef* Uniform = CollectionValue ? CollectionValue->As<MIR::FTextureCollectionUniformRef>() : nullptr;
+		checkf(Uniform, TEXT("Collection source must be reachable as an FTextureCollectionUniformRef."));
 		return Uniform;
 	}
 
@@ -1036,7 +1072,7 @@ struct FEntryPointCodeGen
 
 		// Global offsets include any half-precision head slots, which are emitted as a separate UB member.
 		// Doubles are always allocated in the full-precision region, at or beyond the head.
-		const uint32 HalfHead = FMaterialModuleData::Get(*Module).CompilationOutput.UniformExpressionSet.GetUniformBufferHalfHead();
+		const uint32 HalfHead = GetUniformTable().NumHalfHeadFloat4s;
 		check(GlobalComponentOffset / 4 >= HalfHead);
 		const uint32 BufferSlotIndex = GlobalComponentOffset / 4 - HalfHead;
 		const TCHAR* UBName = GetMaterialUBName();
@@ -1114,7 +1150,6 @@ struct FEntryPointCodeGen
 
 	void EmitPreshaderBufferReadFloatVector(const MIR::FPrimitive& PrimitiveType, uint32 GlobalComponentOffset, uint32 NumComponents, bool bHalfPrecision)
 	{
-		const FMaterialModuleData& ModuleData = FMaterialModuleData::Get(*Module);
 		// Index of the float4 slot
 		uint32 BufferSlotIndex = GlobalComponentOffset / 4;
 
@@ -1126,7 +1161,7 @@ struct FEntryPointCodeGen
 			Printer << TEXTVIEW("asint(");
 		}
 
-		uint32 HalfHead = ModuleData.CompilationOutput.UniformExpressionSet.GetUniformBufferHalfHead();
+		uint32 HalfHead = GetUniformTable().NumHalfHeadFloat4s;
 		if (bHalfPrecision)
 		{
 			if (BufferSlotIndex < HalfHead)
@@ -1135,7 +1170,7 @@ struct FEntryPointCodeGen
 			}
 			else
 			{
-				const uint32 TailOffset = ModuleData.CompilationOutput.UniformExpressionSet.GetUniformBufferHalfTailOffset();
+				const uint32 TailOffset = GetUniformTable().NumFloat4s - GetUniformTable().NumHalfTailFloat4s;
 				check(BufferSlotIndex >= TailOffset);
 				Printer << GetMaterialUBName() << TEXTVIEW(".PreshaderHalfTail[") << BufferSlotIndex - TailOffset << TEXTVIEW("]");
 			}
@@ -1168,7 +1203,7 @@ struct FEntryPointCodeGen
 			uint32 ComponentSlot = GlobalComponentOffset / 32;
 			uint32 BitOffset = GlobalComponentOffset % 32;
 			uint32 NumComponents = PrimitiveType.NumComponents();
-			uint32 HalfHead = FMaterialModuleData::Get(*Module).CompilationOutput.UniformExpressionSet.GetUniformBufferHalfHead();
+			uint32 HalfHead = GetUniformTable().NumHalfHeadFloat4s;
 			check(ComponentSlot / 4 >= HalfHead);
 			check(BitOffset + NumComponents <= 32);
 			uint32 RegisterIndex = ComponentSlot / 4 - HalfHead;
@@ -1189,7 +1224,7 @@ struct FEntryPointCodeGen
 			// For double uniform parameters, we need to get the analysis component count, because it affects the stride
 			// between the high and low portion in the DF format.
 			int32 NumComponents = PrimitiveType.NumComponents();
-			if (const MIR::FPrimitiveUniform* PrimitiveUniform = Value->As<MIR::FPrimitiveUniform>())
+			if (const MIR::FPrimitiveUniformRef* PrimitiveUniform = Value->As<MIR::FPrimitiveUniformRef>())
 			{
 				NumComponents = PrimitiveUniform->Analysis_NumComponents();
 			}
@@ -1200,7 +1235,7 @@ struct FEntryPointCodeGen
 		{
 			// Only the components read from a uniform are in the buffer, the leading ones of its type.
 			int32 NumComponents = PrimitiveType.NumComponents();
-			if (const MIR::FPrimitiveUniform* PrimitiveUniform = Value->As<MIR::FPrimitiveUniform>())
+			if (const MIR::FPrimitiveUniformRef* PrimitiveUniform = Value->As<MIR::FPrimitiveUniformRef>())
 			{
 				NumComponents = PrimitiveUniform->Analysis_NumAllocatedComponents();
 			}
@@ -1231,7 +1266,7 @@ struct FEntryPointCodeGen
 				if (ArgPrimitiveType.NumColumns >= NumComponents)
 				{
 					// Allow swizzle for non-LWC values or uniform parameters (the latter having a special case for LWC)
-					return !ArgPrimitiveType.IsDouble() || FirstComponentAsSubscript->Arg->As<MIR::FPrimitiveUniform>();
+					return !ArgPrimitiveType.IsDouble() || FirstComponentAsSubscript->Arg->As<MIR::FPrimitiveUniformRef>();
 				}
 			}
 		}
@@ -1333,7 +1368,7 @@ struct FEntryPointCodeGen
 		{
 			// Finally reached the inner subscript, print its vector argument
 			const MIR::FValue* Arg = FirstComponentAsSubscript->Arg;
-			const MIR::FPrimitiveUniform* ArgAsPrimitiveUniform = Arg->As<MIR::FPrimitiveUniform>();
+			const MIR::FPrimitiveUniformRef* ArgAsPrimitiveUniform = Arg->As<MIR::FPrimitiveUniformRef>();
 			if (ArgAsPrimitiveUniform)
 			{
 				check(Arg->Type.IsVector());

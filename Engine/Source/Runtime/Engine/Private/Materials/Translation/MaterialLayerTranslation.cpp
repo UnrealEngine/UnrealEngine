@@ -178,10 +178,11 @@ static bool AnalyzeLayerModule(FTranslation& T, FMaterialLayerTranslation& OutTr
 	// Record virtual texture feedback counts from the analyzed graph.
 	MaterialTranslation::PostAnalyzeVirtualTextures(*T.Module);
 
-	FMaterialCompilationOutput& CompilationOutput = T.ModuleData.CompilationOutput;
-	CompilationOutput.UniformExpressionSet.SetParameterCollections(T.ModuleData.ParameterCollections);
+	MaterialTranslation::RegisterMaterialParameterCollections(*T.Module);
 
-	OutTranslation.UniformLayout.UniformExpressionSet = CompilationOutput.UniformExpressionSet;
+	FMaterialCompilationOutput& CompilationOutput = T.ModuleData.CompilationOutput;
+
+	OutTranslation.UniformLayout.UniformTable = CompilationOutput.UniformTable;
 	OutTranslation.UniformLayout.ReferencedTextures = MoveTemp(T.ModuleData.OwnedReferencedTextures.GetValue());
 	FMaterialLayerRequiredInputs& RequiredInputs = OutTranslation.RequiredInputs;
 	RequiredInputs.TexCoordMask = T.ModuleData.InterpolatedTexCoordsMask;

@@ -2,12 +2,8 @@
 
 #include "Shader/Preshader2.h"
 #include "Shader/PreshaderEvaluate.h"
-#include "Materials/MaterialRenderProxy.h"
-#include "Materials/MaterialUniformExpressions.h"
-#include "Math/DoubleFloat.h"
+#include "Containers/StaticArray.h"
 #include "Misc/LargeWorldRenderPosition.h"
-#include "SparseVolumeTexture/SparseVolumeTexture.h"
-#include "VT/RuntimeVirtualTexture.h"
 
 namespace UE::Preshader2
 {
@@ -188,14 +184,6 @@ struct FOpDot {};
 struct FOpConstant {};
 struct FOpMove {};
 struct FOpMoveForFixup {};
-
-// External Inputs.
-struct FOpExternalTextureCoordinateOffset {};
-struct FOpExternalTextureCoordinateScaleRotation {};
-struct FOpRuntimeVirtualTextureUniform {};
-struct FOpSparseVolumeTextureUniform {};
-struct FOpTexelSize {};
-struct FOpTextureSize {};
 
 // Packed bool conversions.
 struct FOpUnpackBool {};
@@ -810,7 +798,7 @@ static void SelectEvaluate(TArrayView<float> Buffer, EPreshader2Type Type, int32
 }
 
 // OpEvaluate functions accept references to and modify Type, Dimension, and ResultOffset, as the subsequent op may reuse these.
-static void OpEvaluate(const FOpConstant&, const FMaterialRenderContext* Context, TArrayView<const FScriptName> Names, TArrayView<float> Buffer, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset)
+static void OpEvaluate(const FOpConstant&, TArrayView<float> Buffer, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset)
 {
 	// Opcode(1), ResultOffset(2), Dimension+Type(1), Data(N)
 	ResultOffset = FetchOffset(OpcodePtr);
@@ -843,7 +831,7 @@ static void OpFixup(const FOpConstant&, UE::Shader::FPreshaderData& PreshaderOut
 	OpcodePtr = DataPtr + CopySize;
 }
 
-static void OpEvaluate(const FOpMove&, const FMaterialRenderContext* Context, TArrayView<const FScriptName> Names, TArrayView<float> Buffer, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset)
+static void OpEvaluate(const FOpMove&, TArrayView<float> Buffer, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset)
 {
 	float* BufferData = Buffer.GetData();
 
@@ -914,7 +902,7 @@ static void OpFixup(const FOpMove&, UE::Shader::FPreshaderData& PreshaderOut, TC
 	UE_ASSUME(false);
 }
 
-static void OpEvaluate(const FOpMoveForFixup&, const FMaterialRenderContext* Context, TArrayView<const FScriptName> Names, TArrayView<float> Buffer, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset)
+static void OpEvaluate(const FOpMoveForFixup&, TArrayView<float> Buffer, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset)
 {
 	check(!"Attempting to evaluate wrong version of Move op!  Must call FixupAndCompress after using EmitMoveOpForFixup.");
 	UE_ASSUME(false);
@@ -946,262 +934,7 @@ static void OpFixup(const FOpMoveForFixup&, UE::Shader::FPreshaderData& Preshade
 	EmitMoveOp(PreshaderOut, Type, ResultOffset, SourceOffsets);
 }
 
-static const uint8* FetchHashedMaterialParameterInfo(TArrayView<const FScriptName> Names, const uint8* OpcodePtr, FHashedMaterialParameterInfo& OutParameterInfo)
-{
-	// Parameter name
-	uint16 NameIndex16;
-	FetchDataValue(OpcodePtr, NameIndex16);
-	OutParameterInfo.Name = Names[NameIndex16];
-
-	// Other fields of FHashedMaterialParameterInfo
-	FetchDataValue(OpcodePtr, OutParameterInfo.Index);
-	FetchDataValue(OpcodePtr, OutParameterInfo.Association);
-
-	return OpcodePtr;
-}
-
-// Should match "Fetch" function above, but just advances OpcodePtr without reading anything
-static const uint8* SkipHashedMaterialParameterInfo(const uint8* OpcodePtr)
-{
-	const FHashedMaterialParameterInfo* Dummy = (const FHashedMaterialParameterInfo*)nullptr;
-	return OpcodePtr + sizeof(uint16) + sizeof(Dummy->Index) + sizeof(Dummy->Association);
-}
-
-static const uint8* GetTextureParameter(const FMaterialRenderContext* Context, TArrayView<const FScriptName> Names, const uint8* OpcodePtr, const UTexture*& OutTexture, const USparseVolumeTexture*& OutSparseVolumeTexture)
-{
-	// Parameter info.
-	FHashedMaterialParameterInfo ParameterInfo;
-	OpcodePtr = FetchHashedMaterialParameterInfo(Names, OpcodePtr, ParameterInfo);
-
-	// Other data.
-	int32 TextureIndex;
-	FetchDataValue(OpcodePtr, TextureIndex);
-
-	OutTexture = nullptr;
-	OutSparseVolumeTexture = nullptr;
-
-	Context->GetTextureParameterValue(ParameterInfo, TextureIndex, OutTexture);
-	if (!OutTexture)
-	{
-		Context->GetTextureParameterValue(ParameterInfo, TextureIndex, OutSparseVolumeTexture);
-	}
-
-	// Return new OpcodePtr, advanced during calls to FetchDataValue.
-	return OpcodePtr;
-}
-
-static const uint8* SkipTextureParameter(const uint8* OpcodePtr)
-{
-	OpcodePtr = SkipHashedMaterialParameterInfo(OpcodePtr);
-	return OpcodePtr + sizeof(int32);							// TextureIndex
-}
-
-static void OpEvaluate(const FOpRuntimeVirtualTextureUniform&, const FMaterialRenderContext* Context, TArrayView<const FScriptName> Names, TArrayView<float> Buffer, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset)
-{
-	check(Context);
-
-	ResultOffset = FetchOffset(OpcodePtr);
-	Dimension = OpcodePtr[2];
-	Type = (EPreshader2Type)(Dimension >> 6);
-	Dimension = Dimension & 0x7;
-
-	int32 WordCount = Dimension * (Type == EPreshader2Type::Float ? 1 : 2);
-	BoundsCheck(Buffer, ResultOffset, WordCount);
-
-	// Parameter info.
-	FHashedMaterialParameterInfo ParameterInfo;
-	OpcodePtr = FetchHashedMaterialParameterInfo(Names, OpcodePtr + 3, ParameterInfo);
-
-	// Other data.
-	int32 TextureIndex;
-	int32 VectorIndex;
-	FetchDataValue(OpcodePtr, TextureIndex);
-	FetchDataValue(OpcodePtr, VectorIndex);
-
-	const URuntimeVirtualTexture* Texture = nullptr;
-	if (ParameterInfo.Name.IsNone() || !Context->MaterialRenderProxy || !Context->MaterialRenderProxy->GetTextureValue(ParameterInfo, &Texture, *Context))
-	{
-		Texture = GetIndexedTexture<URuntimeVirtualTexture>(Context->Material, TextureIndex);
-	}
-	if (Texture && VectorIndex != INDEX_NONE)
-	{
-		FVector4 Value = Texture->GetUniformParameter(VectorIndex);
-		if (Type == EPreshader2Type::Float)
-		{
-			FVector4f ValueF = FVector4f(Value);
-			FMemory::Memcpy(Buffer.GetData() + ResultOffset, &ValueF, Dimension * sizeof(float));
-		}
-		else
-		{
-			// Assume double types for runtime virtual textures are LWC.
-			check(Type == EPreshader2Type::LWC);
-
-			FDFVector4 ValueDF(Value);
-			FMemory::Memcpy(Buffer.GetData() + ResultOffset,             &ValueDF.High[0], Dimension * sizeof(float));
-			FMemory::Memcpy(Buffer.GetData() + ResultOffset + Dimension, &ValueDF.Low[0],  Dimension * sizeof(float));
-		}
-	}
-	else
-	{
-		FMemory::Memset(Buffer.GetData() + ResultOffset, 0, WordCount * sizeof(float));
-	}
-}
-
-static void OpFixup(const FOpRuntimeVirtualTextureUniform&, UE::Shader::FPreshaderData& PreshaderOut, TConstArrayView<uint16> Remap, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset)
-{
-	// We are emitting code here without explicitly calling the Emit function, so mark this as Preshader2 enabled
-	EnablePreshader2(PreshaderOut);
-
-	ResultOffset = Remap[FetchOffset(OpcodePtr)];
-	uint8 DimensionAndType = OpcodePtr[2];
-	Type = (EPreshader2Type)(DimensionAndType >> 6);
-	Dimension = DimensionAndType & 0x7;
-	OpcodePtr += 3;
-
-	// We can just append the data after the offset, which doesn't need fixup -- simpler than expanding the data to pass to the original emit function.
-	const uint8* PayloadStart = OpcodePtr;
-
-	OpcodePtr = SkipHashedMaterialParameterInfo(OpcodePtr);
-	OpcodePtr += sizeof(int32) + sizeof(int32);		// TextureIndex, VectorIndex
-
-	PreshaderOut.Data.Add((uint8)EPreshader2Opcode::RuntimeVirtualTextureUniform);
-	AppendOffset(PreshaderOut.Data, ResultOffset);
-	PreshaderOut.Data.Add(DimensionAndType);
-	PreshaderOut.Data.Append(PayloadStart, OpcodePtr - PayloadStart);
-}
-
-void OpEvaluate(const FOpTexelSize&, const FMaterialRenderContext* Context, TArrayView<const FScriptName> Names, TArrayView<float> Buffer, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset)
-{
-	check(Context);
-
-	float* BufferData = Buffer.GetData();
-
-	ResultOffset = FetchOffset(OpcodePtr);
-	Dimension = OpcodePtr[2];
-	Type = (EPreshader2Type)(Dimension >> 6);
-	Dimension = Dimension & 0x7;
-
-	BoundsCheck(Buffer, ResultOffset, Dimension);
-
-	const UTexture* Texture;
-	const USparseVolumeTexture* SparseVolumeTexture;
-	OpcodePtr = GetTextureParameter(Context, Names, OpcodePtr + 3, Texture, SparseVolumeTexture);
-
-	uint32 Sizes[3];
-	if (Texture && Texture->GetResource())
-	{
-		Sizes[0] = Texture->GetResource()->GetSizeX();
-		Sizes[1] = Texture->GetResource()->GetSizeY();
-		Sizes[2] = Texture->GetResource()->GetSizeZ();
-	}
-	else if (SparseVolumeTexture)
-	{
-		Sizes[0] = SparseVolumeTexture->GetSizeX();
-		Sizes[1] = SparseVolumeTexture->GetSizeY();
-		Sizes[2] = SparseVolumeTexture->GetSizeZ();
-	}
-	else
-	{
-		for (int32 Index = 0; Index < Dimension; Index++)
-		{
-			AsFloat(BufferData, ResultOffset, Index) = 0.0f;
-		}
-		return;
-	}
-
-	for (int32 Index = 0; Index < Dimension; Index++)
-	{
-		AsFloat(BufferData, ResultOffset, Index) = 1.0f / (float)Sizes[Index];
-	}
-}
-
-void OpEvaluate(const FOpTextureSize&, const FMaterialRenderContext* Context, TArrayView<const FScriptName> Names, TArrayView<float> Buffer, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset)
-{
-	check(Context);
-
-	float* BufferData = Buffer.GetData();
-
-	ResultOffset = FetchOffset(OpcodePtr);
-	Dimension = OpcodePtr[2];
-	Type = (EPreshader2Type)(Dimension >> 6);
-	Dimension = Dimension & 0x7;
-
-	BoundsCheck(Buffer, ResultOffset, Dimension);
-
-	const UTexture* Texture;
-	const USparseVolumeTexture* SparseVolumeTexture;
-	OpcodePtr = GetTextureParameter(Context, Names, OpcodePtr + 3, Texture, SparseVolumeTexture);
-
-	uint32 Sizes[3];
-	if (Texture && Texture->GetResource())
-	{
-		Sizes[0] = Texture->GetResource()->GetSizeX();
-		Sizes[1] = Texture->GetResource()->GetSizeY();
-		Sizes[2] = Texture->GetResource()->GetSizeZ();
-	}
-	else if (SparseVolumeTexture)
-	{
-		Sizes[0] = SparseVolumeTexture->GetSizeX();
-		Sizes[1] = SparseVolumeTexture->GetSizeY();
-		Sizes[2] = SparseVolumeTexture->GetSizeZ();
-	}
-	else
-	{
-		for (int32 Index = 0; Index < Dimension; Index++)
-		{
-			AsFloat(BufferData, ResultOffset, Index) = 0.0f;
-		}
-		return;
-	}
-
-	for (int32 Index = 0; Index < Dimension; Index++)
-	{
-		AsFloat(BufferData, ResultOffset, Index) = (float)Sizes[Index];
-	}
-}
-
-static void FixupTextureOp(EPreshader2Opcode Opcode, UE::Shader::FPreshaderData& PreshaderOut, TConstArrayView<uint16> Remap, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset)
-{
-	// We are emitting code here without explicitly calling the Emit function, so mark this as Preshader2 enabled
-	EnablePreshader2(PreshaderOut);
-
-	ResultOffset = Remap[FetchOffset(OpcodePtr)];
-	uint8 DimensionAndType = OpcodePtr[2];
-	Type = (EPreshader2Type)(DimensionAndType >> 6);
-	Dimension = DimensionAndType & 0x7;
-	OpcodePtr += 3;
-
-	// We can just append the data after the offset, which doesn't need fixup -- simpler than expanding the data to pass to the original emit function.
-	const uint8* PayloadStart = OpcodePtr;
-
-	OpcodePtr = SkipTextureParameter(OpcodePtr);
-
-	PreshaderOut.Data.Add((uint8)Opcode);
-	AppendOffset(PreshaderOut.Data, ResultOffset);
-	PreshaderOut.Data.Add(DimensionAndType);
-	PreshaderOut.Data.Append(PayloadStart, OpcodePtr - PayloadStart);
-}
-
-static void OpFixup(const FOpTexelSize&, UE::Shader::FPreshaderData& PreshaderOut, TConstArrayView<uint16> Remap, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset)
-{
-	FixupTextureOp(EPreshader2Opcode::TexelSize, PreshaderOut, Remap, OpcodePtr, Type, Dimension, ResultOffset);
-}
-
-static void OpFixup(const FOpTextureSize&, UE::Shader::FPreshaderData& PreshaderOut, TConstArrayView<uint16> Remap, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset)
-{
-	FixupTextureOp(EPreshader2Opcode::TextureSize, PreshaderOut, Remap, OpcodePtr, Type, Dimension, ResultOffset);
-}
-
-// TODO
-void OpEvaluate(const FOpExternalTextureCoordinateOffset&, const FMaterialRenderContext* Context, TArrayView<const FScriptName> Names, TArrayView<float> Buffer, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset) { checkNoEntry(); }
-void OpEvaluate(const FOpExternalTextureCoordinateScaleRotation&, const FMaterialRenderContext* Context, TArrayView<const FScriptName> Names, TArrayView<float> Buffer, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset) { checkNoEntry(); }
-void OpEvaluate(const FOpSparseVolumeTextureUniform&, const FMaterialRenderContext* Context, TArrayView<const FScriptName> Names, TArrayView<float> Buffer, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset) { checkNoEntry(); }
-
-void OpFixup(const FOpExternalTextureCoordinateOffset&, UE::Shader::FPreshaderData& PreshaderOut, TConstArrayView<uint16> Remap, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset) { checkNoEntry(); }
-void OpFixup(const FOpExternalTextureCoordinateScaleRotation&, UE::Shader::FPreshaderData& PreshaderOut, TConstArrayView<uint16> Remap, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset) { checkNoEntry(); }
-void OpFixup(const FOpSparseVolumeTextureUniform&, UE::Shader::FPreshaderData& PreshaderOut, TConstArrayView<uint16> Remap, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset) { checkNoEntry(); }
-
-static void OpEvaluate(const FOpUnpackBool&, const FMaterialRenderContext* Context, TArrayView<const FScriptName> Names, TArrayView<float> Buffer, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset)
+static void OpEvaluate(const FOpUnpackBool&, TArrayView<float> Buffer, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset)
 {
 	// Opcode(1), ResultOffset(2), PackedBitOffset(2), Dimension(1)
 	ResultOffset = FetchOffset(OpcodePtr);
@@ -1238,7 +971,7 @@ static void OpFixup(const FOpUnpackBool&, UE::Shader::FPreshaderData& PreshaderO
 	EmitUnpackBoolOp(PreshaderOut, (uint8)Dimension, (uint16)ResultOffset, PackedBitOffset);
 }
 
-static void OpEvaluate(const FOpPackBool&, const FMaterialRenderContext* Context, TArrayView<const FScriptName> Names, TArrayView<float> Buffer, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset)
+static void OpEvaluate(const FOpPackBool&, TArrayView<float> Buffer, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset)
 {
 	// Opcode(1), PackedBitOffset(2), SourceOffset(2), Dimension(1)
 	int32 PackedBitOffset = FetchOffset(OpcodePtr);
@@ -1424,7 +1157,7 @@ static void OpFixup(const FOpPackBool&, UE::Shader::FPreshaderData& PreshaderOut
 // Fully custom evaluation
 #define PRESHADER2_OP(OP_NAME) \
 	case EPreshader2Opcode::OP_NAME:																												\
-		OpEvaluate(FOp ## OP_NAME(), MaterialContext, DataContext.Names, DataContext.ResultsBuffer, OpcodePtr, Type, Dimension, ResultOffset);		\
+		OpEvaluate(FOp ## OP_NAME(), DataContext.ResultsBuffer, OpcodePtr, Type, Dimension, ResultOffset);										\
 		break;
 
 // Logical unary opcode variants.  Inputs and outputs are always integer predicates, so no type is stored.
@@ -1537,7 +1270,7 @@ static void OpFixup(const FOpPackBool&, UE::Shader::FPreshaderData& PreshaderOut
 		break;
 
 
-void Evaluate(UE::Shader::FPreshaderDataContext& DataContext, const FMaterialRenderContext* MaterialContext)
+void Evaluate(UE::Shader::FPreshaderDataContext& DataContext)
 {
 	const uint8* OpcodePtr = DataContext.Ptr;
 	const uint8* OpcodeEnd = DataContext.EndPtr;
@@ -2032,28 +1765,6 @@ void EmitPackBoolOp(UE::Shader::FPreshaderData& PreshaderData, uint8 Dimension, 
 	AppendOffset(PreshaderData.Data, SourceOffset);
 	PreshaderData.Data.Add(Dimension);
 }
-
-void EmitTextureOp(UE::Shader::FPreshaderData& PreshaderData, EPreshader2Opcode Op, EPreshader2Type Type, uint8 Dimension, uint16 ResultOffset, const FHashedMaterialParameterInfo& HashedSourceParameterInfo, int32 TextureIndex, int32 UniformIndex)
-{
-	EnablePreshader2(PreshaderData);
-
-	check(Op >= EPreshader2Opcode::TextureFirst && Op <= EPreshader2Opcode::TextureLast);
-	PreshaderData.Data.Add((uint8)Op);
-	AppendOffset(PreshaderData.Data, ResultOffset);
-	PreshaderData.Data.Add(Dimension | ((uint8)Type << 6));
-
-	// Material parameter info
-	PreshaderData.Write(HashedSourceParameterInfo);
-
-	// Other data
-	PreshaderData.Write(TextureIndex);
-
-	if (Op == EPreshader2Opcode::RuntimeVirtualTextureUniform)
-	{
-		PreshaderData.Write(UniformIndex);
-	}
-}
-
 
 // --------------------------------------------------------------------------------------------------------------------------------------------------------
 //
@@ -2777,72 +2488,6 @@ void OpPrint(const FOpConstant&, FPrintContext& Context, EPreshader2Opcode Opcod
 	Context.Instructions.Add(Result);
 	Context.MarkOffsetWritten(ResultOffset, Dimension, Type == EPreshader2Type::Double);
 }
-
-void OpPrint(const FOpRuntimeVirtualTextureUniform&, FPrintContext& Context, EPreshader2Opcode Opcode, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset)
-{
-	ResultOffset = FetchOffset(OpcodePtr);
-	Dimension = OpcodePtr[2];
-	Type = (EPreshader2Type)(Dimension >> 6);
-	Dimension = Dimension & 0x7;
-
-	// Parameter info.
-	FHashedMaterialParameterInfo ParameterInfo;
-	OpcodePtr = FetchHashedMaterialParameterInfo(Context.Names, OpcodePtr + 3, ParameterInfo);
-
-	// Other data.
-	int32 TextureIndex;
-	int32 VectorIndex;
-	FetchDataValue(OpcodePtr, TextureIndex);
-	FetchDataValue(OpcodePtr, VectorIndex);
-
-	FString Result;
-	Context.AppendUniformLocation(Type, Dimension, ResultOffset, 0, Result);
-	Result.Appendf(TEXT(" = RuntimeVirtualTexture(\"%s\", %d, %d)  %s%d"), *ParameterInfo.GetName().ToString(), TextureIndex, VectorIndex, GPreshader2TypeNames[(int32)Type], (int32)Dimension);
-
-	Context.Instructions.Add(Result);
-	Context.MarkOffsetWritten(ResultOffset, 8, false);
-}
-
-void PrintTextureOp(FPrintContext& Context, EPreshader2Opcode Opcode, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset)
-{
-	ResultOffset = FetchOffset(OpcodePtr);
-	Dimension = OpcodePtr[2];
-	Type = (EPreshader2Type)(Dimension >> 6);
-	Dimension = Dimension & 0x7;
-
-	// Parameter info.
-	FHashedMaterialParameterInfo ParameterInfo;
-	OpcodePtr = FetchHashedMaterialParameterInfo(Context.Names, OpcodePtr + 3, ParameterInfo);
-
-	// Other data.
-	int32 TextureIndex;
-	FetchDataValue(OpcodePtr, TextureIndex);
-
-	// Set output type to float
-	Type = EPreshader2Type::Float;
-
-	FString Result;
-	Context.AppendUniformLocation(Type, Dimension, ResultOffset, 0, Result);
-	Result.Appendf(TEXT(" = %s(\"%s\", %d)  %s%d"), GPreshader2OpcodeNames[(int32)Opcode], *ParameterInfo.GetName().ToString(), TextureIndex, GPreshader2TypeNames[(int32)Type], (int32)Dimension);
-
-	Context.Instructions.Add(Result);
-	Context.MarkOffsetWritten(ResultOffset, Dimension, false);
-}
-
-void OpPrint(const FOpTexelSize&, FPrintContext& Context, EPreshader2Opcode Opcode, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset)
-{
-	PrintTextureOp(Context, Opcode, OpcodePtr, Type, Dimension, ResultOffset);
-}
-
-void OpPrint(const FOpTextureSize&, FPrintContext& Context, EPreshader2Opcode Opcode, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset)
-{
-	PrintTextureOp(Context, Opcode, OpcodePtr, Type, Dimension, ResultOffset);
-}
-
-void OpPrint(const FOpExternalTextureCoordinateScaleRotation&, FPrintContext& Context, EPreshader2Opcode Opcode, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset) { checkNoEntry(); }
-void OpPrint(const FOpExternalTextureCoordinateOffset&, FPrintContext& Context, EPreshader2Opcode Opcode, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset) { checkNoEntry(); }
-void OpPrint(const FOpSparseVolumeTextureUniform&, FPrintContext& Context, EPreshader2Opcode Opcode, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset) { checkNoEntry(); }
-
 
 // Cut-and-paste from Evaluate, with print functions substituted -- see comments on the original macros for details.
 #define PRESHADER2_UNARY_OP(OP_NAME, ALLOW_INTEGER) \

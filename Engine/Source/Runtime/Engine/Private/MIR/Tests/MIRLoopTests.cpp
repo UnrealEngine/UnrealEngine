@@ -63,7 +63,7 @@ namespace UE::MIRLoopTests
 		}
 
 		FInterpreter Interpreter{ Test.Module, EntryPointIndex };
-		Interpreter.GetUniformDefault = [&Test](const MIR::FPrimitiveUniform* Uniform) { return FTestEmitter::GetUniformDefault(Test.Module, Uniform); };
+		Interpreter.GetUniformDefault = [&Test](const MIR::FPrimitiveUniformRef* Uniform) { return FTestEmitter::GetUniformDefault(Test.Module, Uniform); };
 		Interpreter.Run(Result.Value, Result.InterpreterError);
 		Result.Dump = Test.Dump();
 		return Result;
@@ -224,7 +224,7 @@ namespace UE::MIRLoopTests
 			}
 
 			FInterpreter Interpreter{ Test.Module, EntryPointIndex };
-			Interpreter.GetUniformDefault = [this](const MIR::FPrimitiveUniform* Uniform) { return FTestEmitter::GetUniformDefault(Test.Module, Uniform); };
+			Interpreter.GetUniformDefault = [this](const MIR::FPrimitiveUniformRef* Uniform) { return FTestEmitter::GetUniformDefault(Test.Module, Uniform); };
 			FString InterpreterError;
 			if (!Interpreter.Run(Value, InterpreterError))
 			{

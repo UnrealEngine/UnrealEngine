@@ -150,8 +150,8 @@ static inline FString GetJobName(const FShaderCompileJob* SingleJob, const FShad
 	return String;
 }
 
-FShader* FMeshMaterialShaderType::FinishCompileShader( 
-	const FUniformExpressionSet& UniformExpressionSet, 
+FShader* FMeshMaterialShaderType::FinishCompileShader(
+	const FMaterialUniformView& Uniforms,
 	uint64 MaterialShaderMapHash,
 	const FShaderCompileJob& CurrentJob,
 	const FShaderPipelineType* ShaderPipelineType,
@@ -166,7 +166,7 @@ FShader* FMeshMaterialShaderType::FinishCompileShader(
 		ShaderPipelineType = nullptr;
 	}
 
-	FShader* Shader = ConstructCompiled(CompiledShaderInitializerType(this, CurrentJob.Key.PermutationId, CurrentJob.Output, UniformExpressionSet, MaterialShaderMapHash, InDebugDescription, ShaderPipelineType, CurrentJob.Key.VFType));
+	FShader* Shader = ConstructCompiled(CompiledShaderInitializerType(this, CurrentJob.Key.PermutationId, CurrentJob.Output, Uniforms, MaterialShaderMapHash, InDebugDescription, ShaderPipelineType, CurrentJob.Key.VFType));
 	CurrentJob.Output.ParameterMap.VerifyBindingsAreComplete(GetName(), CurrentJob.Output.Target, CurrentJob.Key.VFType);
 
 	return Shader;

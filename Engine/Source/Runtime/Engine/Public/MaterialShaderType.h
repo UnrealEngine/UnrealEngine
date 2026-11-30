@@ -25,7 +25,7 @@ class FMaterialShaderMapId;
 class FShaderCommonCompileJob;
 class FShaderCompileJob;
 class FShaderKeyGenerator;
-class FUniformExpressionSet;
+class FMaterialUniformView;
 class FVertexFactoryType;
 struct FMaterialShaderParameters;
 struct FConservativeShaderParameters;
@@ -91,14 +91,14 @@ class FMaterialShaderType : public FShaderType
 public:
 	struct CompiledShaderInitializerType : FGlobalShaderType::CompiledShaderInitializerType
 	{
-		const FUniformExpressionSet& UniformExpressionSet;
+		const FMaterialUniformView& Uniforms;
 		const FString DebugDescription;
 
 		CompiledShaderInitializerType(
 			const FShaderType* InType,
 			int32 InPermutationId,
 			const FShaderCompilerOutput& CompilerOutput,
-			const FUniformExpressionSet& InUniformExpressionSet,
+			const FMaterialUniformView& InUniforms,
 			uint64 InMaterialShaderMapHash,
 			const FShaderPipelineType* InShaderPipeline,
 			const FVertexFactoryType* InVertexFactoryType,
@@ -113,7 +113,7 @@ public:
 			InShaderPipeline,
 			InVertexFactoryType
 			)
-		, UniformExpressionSet(InUniformExpressionSet)
+		, Uniforms(InUniforms)
 		, DebugDescription(InDebugDescription)
 		{}
 	};
@@ -161,7 +161,7 @@ public:
 	 * @param CurrentJob - Compile job that was enqueued by BeginCompileShader.
 	 */
 	FShader* FinishCompileShader(
-		const FUniformExpressionSet& UniformExpressionSet,
+		const FMaterialUniformView& Uniforms,
 		uint64 MaterialShaderMapHash,
 		const FShaderCompileJob& CurrentJob,
 		const FShaderPipelineType* ShaderPipeline,

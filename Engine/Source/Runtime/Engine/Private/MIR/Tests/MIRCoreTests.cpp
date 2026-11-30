@@ -6,6 +6,7 @@
 
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
+#include "MIR/MIRDebug.h"
 #include "MIR/MIREmitter.h"
 #include "MIR/MIRExtern.h"
 #include "MIR/MIRModule.h"
@@ -14,6 +15,8 @@
 #include "MIR/MIRValues.h"
 #include "Misc/MemStack.h"
 #include "RHIShaderPlatform.h"
+#include "Shader/Preshader2.h"
+#include "Shader/PreshaderEvaluate.h"
 
 // The MIR core on its own, with no frontend bound unless a test binds one to compare: error reporting and attribution,
 // and root output liveness through the module analysis.
@@ -45,6 +48,36 @@ struct FErrorTestExtern
 	}
 };
 
+// Declares a uniform on a uniform table when analyzed.
+struct FDeclareUniformTestExtern
+{
+	MIR::FUniformTableId Table;
+	MIR::FPrimitiveUniformId* Uniform;
+
+	MIR::FExternInfo GetInfo() const
+	{
+		return {
+			.Name = TEXT("DeclareUniformTest"),
+			.Type = MIR::FType::MakeFloatScalar(),
+		};
+	}
+
+	void Analyze(MIR::FExternAnalysisContext& Context)
+	{
+		*Uniform = Context.PrimitiveUniform(Table, MIR::FType::MakeIntVector(4));
+	}
+
+	void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+	{
+	}
+
+	void CopyTo(FDeclareUniformTestExtern& Other) const
+	{
+		Other.Table = Table;
+		Other.Uniform = Uniform;
+	}
+};
+
 // Marks a root output of an earlier stage live when analyzed.
 struct FMarkLiveTestExtern
 {
@@ -69,6 +102,13 @@ struct FMarkLiveTestExtern
 	}
 };
 
+// The uniforms a test reads from a uniform table, one in each stage.
+struct FStageUniforms
+{
+	FValueRef Vertex;
+	FValueRef Pixel;
+};
+
 // Names every tagged value "the test input" and records errors.
 struct FTestFrontend : MIR::FNullFrontend
 {
@@ -91,13 +131,24 @@ struct FTestFrontend : MIR::FNullFrontend
 	}
 };
 
+// Returns the first word a primitive uniform takes in the primitive buffer of its table. A bool is located by bit.
+static int32 GetFirstWord(const MIR::FPrimitiveUniform& Uniform)
+{
+	return Uniform.Type.IsBoolean() ? Uniform.Location / 32 : Uniform.Location;
+}
+
+// Returns the number of words a primitive uniform takes in the primitive buffer of its table.
+static int32 GetNumWords(const MIR::FPrimitiveUniform& Uniform)
+{
+	return Uniform.Type.IsBoolean() ? 1 : Uniform.NumComponents;
+}
+
 // Analyzes for the running shader platform, with no material.
 static bool Analyze(MIR::FModule& Module, MIR::IFrontend& Frontend, MIR::FModuleAnalysisResult& OutResult)
 {
 	const MIR::FModuleAnalysisParams AnalysisParams{
 		.Module = &Module,
 		.Frontend = &Frontend,
-		.ShaderPlatform = GMaxRHIShaderPlatform,
 		.NumVertexInterpolatorSlotsPerPage = 2,
 		.MaxNumVertexInterpolatorPages = 16,
 	};
@@ -218,9 +269,10 @@ bool FMIRUniformsTest::RunTest(const FString& Parameters)
 		MIR::FModule Module;
 		FTestFrontend Frontend;
 		MIR::FEmitter Emitter{ { .Module = &Module, .Frontend = &Frontend } };
-		UTEST_TRUE(TEXT("A matrix uniform is rejected"), Emitter.PrimitiveUniform(MIR::FType::MakePrimitive(MIR::EScalarKind::Float, 4, 4)).IsPoison());
-		UTEST_TRUE(TEXT("A column vector uniform is rejected"), Emitter.PrimitiveUniform(MIR::FType::MakePrimitive(MIR::EScalarKind::Float, 3, 1)).IsPoison());
-		UTEST_TRUE(TEXT("A uniform of a type that is not primitive is rejected"), Emitter.PrimitiveUniform(MIR::FType::MakeTexture2D()).IsPoison());
+		const MIR::FUniformTableId Table = Module.AddUniformTable({});
+		UTEST_TRUE(TEXT("A matrix uniform is rejected"), Emitter.PrimitiveUniform(Table, MIR::FType::MakePrimitive(MIR::EScalarKind::Float, 4, 4)).IsPoison());
+		UTEST_TRUE(TEXT("A column vector uniform is rejected"), Emitter.PrimitiveUniform(Table, MIR::FType::MakePrimitive(MIR::EScalarKind::Float, 3, 1)).IsPoison());
+		UTEST_TRUE(TEXT("A uniform of a type that is not primitive is rejected"), Emitter.PrimitiveUniform(Table, MIR::FType::MakeTexture2D()).IsPoison());
 	}
 
 	MIR::FModule Module;
@@ -228,21 +280,25 @@ bool FMIRUniformsTest::RunTest(const FString& Parameters)
 	FTestFrontend Frontend;
 	FTestEmitter Em{ { .Module = &Module, .Frontend = &Frontend }, /*bCompatibilityMode*/ false };
 	MIR::FEmitter& CoreEm = Em;
+	const MIR::FUniformTableId Table = Em.GetUniformTable();
 
 	const MIR::FType Float4 = MIR::FType::MakeFloatVector(4);
-	const FValueRef Uniform = CoreEm.PrimitiveUniform(Float4);
-	const FValueRef OtherUniform = CoreEm.PrimitiveUniform(Float4);
+	const FValueRef Uniform = CoreEm.PrimitiveUniform(Table, Float4);
+	const FValueRef OtherUniform = CoreEm.PrimitiveUniform(Table, Float4);
 	UTEST_TRUE(TEXT("Every declaration is another uniform"), OtherUniform != Uniform);
 
-	const FValueRef DeadUniform = CoreEm.PrimitiveUniform(Float4);
+	// Two uniforms of the same type stay different values when an operation on vectors of them folds per component.
+	{
+		const FValueRef ScalarA = CoreEm.PrimitiveUniform(Table, MIR::FType::MakeFloatScalar());
+		const FValueRef ScalarB = CoreEm.PrimitiveUniform(Table, MIR::FType::MakeFloatScalar());
+		const FValueRef Selected = Em.Select(Em.Vector2(Em.ConstantBool(true), Em.ConstantBool(false)), Em.Vector2(ScalarA, ScalarA), Em.Vector2(ScalarB, ScalarB));
+		UTEST_TRUE(TEXT("A fold per component keeps the uniform of each component"), Em.Subscript(Selected, 0) == ScalarA && Em.Subscript(Selected, 1) == ScalarB);
+	}
 
-	const FValueRef Texture = CoreEm.TextureUniform(MIR::FType::MakeTexture2D(), GEngine->DefaultTexture);
-	UTEST_TRUE(TEXT("Every declaration is another texture uniform"), CoreEm.TextureUniform(MIR::FType::MakeTexture2D(), GEngine->DefaultTexture) != Texture);
+	const FValueRef DeadUniform = CoreEm.PrimitiveUniform(Table, Float4);
 
-	// The uniforms are numbered in declaration order.
-	UTEST_EQUAL(TEXT("The first uniform has Id 0"), Uniform->As<MIR::FPrimitiveUniform>()->Id, 0u);
-	UTEST_EQUAL(TEXT("The second uniform has Id 1"), OtherUniform->As<MIR::FPrimitiveUniform>()->Id, 1u);
-	UTEST_EQUAL(TEXT("Texture uniforms are numbered with the others"), Texture->As<MIR::FTextureUniform>()->Id, 3u);
+	const FValueRef Texture = CoreEm.TextureUniform(Table, MIR::FType::MakeTexture2D(), GEngine->DefaultTexture);
+	UTEST_TRUE(TEXT("Every declaration is another texture uniform"), CoreEm.TextureUniform(Table, MIR::FType::MakeTexture2D(), GEngine->DefaultTexture) != Texture);
 
 	// Only the first two components of the first uniform are read.
 	const FValueRef Input = Em.TestInput();
@@ -251,39 +307,282 @@ bool FMIRUniformsTest::RunTest(const FString& Parameters)
 	Em.RootOutput(EntryPointIndex, TEXTVIEW("Sample"), Em.TextureSample(Texture, Input, false, {}));
 
 	// A uniform can be of any scalar kind.
-	const FValueRef IntUniform = CoreEm.PrimitiveUniform(MIR::FType::MakeIntScalar());
-	const FValueRef BoolVectorUniform = CoreEm.PrimitiveUniform(MIR::FType::MakePrimitive(MIR::EScalarKind::Boolean, 1, 3));
+	const FValueRef IntUniform = CoreEm.PrimitiveUniform(Table, MIR::FType::MakeIntScalar());
+	const FValueRef BoolVectorUniform = CoreEm.PrimitiveUniform(Table, MIR::FType::MakePrimitive(MIR::EScalarKind::Boolean, 1, 3));
 	const FDynamicValues Values(Em, Input);
 	Em.RootOutput(EntryPointIndex, TEXTVIEW("Int"), Em.Add(IntUniform, Em.CastToInt(Em.Subscript(Input, 0), 1)));
 	Em.RootOutput(EntryPointIndex, TEXTVIEW("BoolVector"), Em.Select(BoolVectorUniform, Values.B, Values.D));
 
+	// An extern declares a uniform of its own when it is analyzed.
+	MIR::FPrimitiveUniformId DeclaredUniform;
+	Em.RootOutput(EntryPointIndex, TEXTVIEW("Declared"), Em.Extern<FDeclareUniformTestExtern>({ Table, &DeclaredUniform }));
+
 	MIR::FModuleAnalysisResult Result;
 	UTEST_TRUE(TEXT("The analysis succeeds"), Analyze(Module, Frontend, Result));
 
-	UTEST_EQUAL(TEXT("The analysis reports the live uniforms"), Result.Uniforms.Num(), 5);
-	UTEST_TRUE(TEXT("A live integer uniform is reported"), Result.Uniforms.Contains(IntUniform.Value));
-	UTEST_TRUE(TEXT("A live bool vector uniform is reported"), Result.Uniforms.Contains(BoolVectorUniform.Value));
-	UTEST_TRUE(TEXT("Integer and bool vector uniforms have a location"), IntUniform->Analysis_PreshaderOffset != 0 && BoolVectorUniform->Analysis_PreshaderOffset != 0);
-	UTEST_TRUE(TEXT("A live primitive uniform is reported"), Result.Uniforms.Contains(Uniform.Value));
-	UTEST_TRUE(TEXT("The other live primitive uniform is reported"), Result.Uniforms.Contains(OtherUniform.Value));
-	UTEST_TRUE(TEXT("A live texture uniform is reported"), Result.Uniforms.Contains(Texture.Value));
-	UTEST_FALSE(TEXT("A uniform nothing reads is not reported"), Result.Uniforms.Contains(DeadUniform.Value));
+	auto GetUniform = [](FValueRef Value) { return Value->As<MIR::FPrimitiveUniformRef>()->Analysis_Uniform; };
 
-	// Primitive uniforms get a location in the preshader buffer, sized by the components read.
-	const MIR::FPrimitiveUniform* PartialUniform = Uniform->As<MIR::FPrimitiveUniform>();
-	const MIR::FPrimitiveUniform* WholeUniform = OtherUniform->As<MIR::FPrimitiveUniform>();
-	UTEST_EQUAL(TEXT("A partially read uniform takes the components read"), PartialUniform->Analysis_NumAllocatedComponents(), 2);
-	UTEST_EQUAL(TEXT("A wholly read uniform takes all its components"), WholeUniform->Analysis_NumAllocatedComponents(), 4);
-	UTEST_TRUE(TEXT("Live primitive uniforms have a location"), PartialUniform->Analysis_PreshaderOffset != 0 && WholeUniform->Analysis_PreshaderOffset != 0);
+	const MIR::FUniformTable& UniformTable = Module.GetUniformTable(Table);
+	UTEST_EQUAL(TEXT("The uniform table lists the live primitive uniforms"), UniformTable.Primitives.Num(), 5);
+	UTEST_EQUAL(TEXT("The uniform table lists the live texture uniforms"), UniformTable.Textures.Num(), 1);
+	UTEST_TRUE(TEXT("A live integer uniform is allocated"), GetUniform(IntUniform).IsValid());
+	UTEST_TRUE(TEXT("A live bool vector uniform is allocated"), GetUniform(BoolVectorUniform).IsValid());
+	UTEST_FALSE(TEXT("A uniform nothing reads is not allocated"), GetUniform(DeadUniform).IsValid());
 
-	const int32 PartialBegin = PartialUniform->Analysis_PreshaderOffset - 1;
-	const int32 WholeBegin = WholeUniform->Analysis_PreshaderOffset - 1;
-	const int32 NumBufferComponents = Result.NumPreshaderFloat4s * 4;
-	UTEST_TRUE(TEXT("The locations are inside the preshader buffer"), PartialBegin + 2 <= NumBufferComponents && WholeBegin + 4 <= NumBufferComponents);
-	UTEST_TRUE(TEXT("The locations do not overlap"), PartialBegin + 2 <= WholeBegin || WholeBegin + 4 <= PartialBegin);
+	// Primitive uniforms get a location in the primitive buffer, sized by the components read.
+	UTEST_TRUE(TEXT("Live primitive uniforms are allocated"), GetUniform(Uniform).IsValid() && GetUniform(OtherUniform).IsValid());
+	const MIR::FPrimitiveUniform& Partial = Module.GetUniform(GetUniform(Uniform));
+	const MIR::FPrimitiveUniform& Whole = Module.GetUniform(GetUniform(OtherUniform));
+	UTEST_TRUE(TEXT("A uniform knows the value referring to it"), Partial.Ref == Uniform.Value);
+	UTEST_TRUE(TEXT("A uniform knows the stages reading it"), Partial.Stages == MIR::EStageMask::Pixel);
+	UTEST_EQUAL(TEXT("A partially read uniform takes the components read"), Partial.NumComponents, 2);
+	UTEST_EQUAL(TEXT("A wholly read uniform takes all its components"), Whole.NumComponents, 4);
 
-	const MIR::FTextureUniform* TextureUniform = Texture->As<MIR::FTextureUniform>();
+	UTEST_TRUE(TEXT("The uniform an extern declares is allocated"), DeclaredUniform.IsValid());
+	const MIR::FPrimitiveUniform& Declared = Module.GetUniform(DeclaredUniform);
+	UTEST_TRUE(TEXT("No value refers to the uniform an extern declares"), Declared.Ref == nullptr);
+	UTEST_TRUE(TEXT("The stages reading it are the ones of the extern"), Declared.Stages == MIR::EStageMask::Pixel);
+	UTEST_EQUAL(TEXT("It takes all its components"), Declared.NumComponents, 4);
+
+	// Every live primitive uniform has words of its own inside the primitive buffer.
+	const int32 NumBufferWords = UniformTable.NumFloat4s * 4;
+	for (int32 Index = 0; Index < UniformTable.Primitives.Num(); ++Index)
+	{
+		const MIR::FPrimitiveUniform& Primitive = UniformTable.Primitives[Index];
+		const int32 Begin = GetFirstWord(Primitive);
+		const int32 End = Begin + GetNumWords(Primitive);
+		UTEST_TRUE(TEXT("The location of a uniform is inside the primitive buffer"), Begin >= 0 && Begin < End && End <= NumBufferWords);
+		for (int32 OtherIndex = Index + 1; OtherIndex < UniformTable.Primitives.Num(); ++OtherIndex)
+		{
+			const MIR::FPrimitiveUniform& Other = UniformTable.Primitives[OtherIndex];
+			const int32 OtherBegin = GetFirstWord(Other);
+			UTEST_TRUE(TEXT("The locations of two uniforms do not overlap"), End <= OtherBegin || OtherBegin + GetNumWords(Other) <= Begin);
+		}
+	}
+
+	// Textures are numbered among the live ones of their type.
+	const MIR::FTextureUniformRef* TextureUniform = Texture->As<MIR::FTextureUniformRef>();
+	UTEST_TRUE(TEXT("A live texture uniform is allocated"), TextureUniform->Analysis_Uniform.IsValid());
+	UTEST_EQUAL(TEXT("The only live texture of its type is the first one"), Module.GetUniform(TextureUniform->Analysis_Uniform).Index, 0);
+
 	UTEST_TRUE(TEXT("The reads of a texture resolve its precision"), TextureUniform->Analysis_ReadPrecision != MIR::ETextureUniformPrecision::Unresolved);
+
+	return true;
+}
+
+// A module has the uniform tables its frontend adds. Each one has its own uniforms, settings, buffer and preshader.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMIRUniformTablesTest, "System.Engine.MIR.UniformTables", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMIRUniformTablesTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::MIRCoreTests;
+
+	FMemMark MemMark{ FMemStack::Get() };
+
+	const MIR::FType Float = MIR::FType::MakeFloatScalar();
+
+	MIR::FModule Module;
+	const int32 EntryPointIndex = Module.AddEntryPoint(TEXTVIEW("Pixel"), MIR::Stage_Pixel, 4);
+	const MIR::FUniformTableId TableA = Module.AddUniformTable({});
+	const MIR::FUniformTableId TableB = Module.AddUniformTable({ .bDefaultUniformsHalf = true });
+	UTEST_EQUAL(TEXT("The module has the tables added to it"), Module.GetNumUniformTables(), 2);
+	UTEST_TRUE(TEXT("A table keeps its settings"), !Module.GetUniformTable(TableA).Settings.bDefaultUniformsHalf && Module.GetUniformTable(TableB).Settings.bDefaultUniformsHalf);
+
+	FTestFrontend Frontend;
+	FTestEmitter Em{ { .Module = &Module, .Frontend = &Frontend }, /*bCompatibilityMode*/ false };
+	MIR::FEmitter& CoreEm = Em;
+
+	const FValueRef UniformA = CoreEm.PrimitiveUniform(TableA, Float);
+	const FValueRef UniformB = CoreEm.PrimitiveUniform(TableB, Float);
+	const FValueRef TextureB = CoreEm.TextureUniform(TableB, MIR::FType::MakeTexture2D(), GEngine->DefaultTexture);
+
+	// One entry point reads values the preshader of each table computes.
+	const FValueRef Input = Em.TestInput();
+	const FValueRef SumA = Em.Add(UniformA, Em.ConstantFloat(1.0f));
+	const FValueRef ProductB = Em.Multiply(UniformB, Em.ConstantFloat(3.0f));
+	Em.RootOutput(EntryPointIndex, TEXTVIEW("A"), Em.Multiply(SumA, Em.Subscript(Input, 0)));
+	Em.RootOutput(EntryPointIndex, TEXTVIEW("B"), Em.Add(ProductB, Em.Subscript(Input, 1)));
+	Em.RootOutput(EntryPointIndex, TEXTVIEW("Sample"), Em.TextureSample(TextureB, Input, false, {}));
+
+	MIR::FPrimitiveUniformId DeclaredUniform;
+	Em.RootOutput(EntryPointIndex, TEXTVIEW("Declared"), Em.Extern<FDeclareUniformTestExtern>({ TableB, &DeclaredUniform }));
+
+	MIR::FModuleAnalysisResult Result;
+	UTEST_TRUE(TEXT("The analysis succeeds"), Analyze(Module, Frontend, Result));
+
+	// A uniform is allocated in the table it is declared on.
+	const MIR::FPrimitiveUniformId IdA = UniformA->As<MIR::FPrimitiveUniformRef>()->Analysis_Uniform;
+	const MIR::FPrimitiveUniformId IdB = UniformB->As<MIR::FPrimitiveUniformRef>()->Analysis_Uniform;
+	const MIR::FTextureUniformId TextureIdB = TextureB->As<MIR::FTextureUniformRef>()->Analysis_Uniform;
+	UTEST_TRUE(TEXT("The live uniforms are allocated"), IdA.IsValid() && IdB.IsValid() && TextureIdB.IsValid() && DeclaredUniform.IsValid());
+	UTEST_TRUE(TEXT("The id of a primitive uniform names its table"), IdA.Table == TableA && IdB.Table == TableB);
+	UTEST_TRUE(TEXT("The id of a texture uniform names its table"), TextureIdB.Table == TableB);
+	UTEST_TRUE(TEXT("The id of a uniform an extern declares names its table"), DeclaredUniform.Table == TableB);
+	UTEST_TRUE(TEXT("An id finds its uniform in the module"), Module.GetUniform(IdA).Ref == UniformA.Value && Module.GetUniform(IdB).Ref == UniformB.Value && Module.GetUniform(TextureIdB).Ref == TextureB.Value);
+
+	const MIR::FUniformTable& UniformTableA = Module.GetUniformTable(TableA);
+	const MIR::FUniformTable& UniformTableB = Module.GetUniformTable(TableB);
+	UTEST_EQUAL(TEXT("The first table lists its primitive uniform"), UniformTableA.Primitives.Num(), 1);
+	UTEST_EQUAL(TEXT("The first table lists no texture uniform"), UniformTableA.Textures.Num(), 0);
+	UTEST_EQUAL(TEXT("The second table lists its primitive uniforms"), UniformTableB.Primitives.Num(), 2);
+	UTEST_EQUAL(TEXT("The second table lists its texture uniform"), UniformTableB.Textures.Num(), 1);
+
+	// The uniforms of a table follow its settings.
+	UTEST_FALSE(TEXT("A uniform of a table defaulting to full precision is full"), UniformA->HasFlags(MIR::EValueFlags::Analysis_Half));
+	UTEST_TRUE(TEXT("A uniform of a table defaulting to half precision is half"), UniformB->HasFlags(MIR::EValueFlags::Analysis_Half));
+
+	// A value computed from the uniforms of a table is evaluated by the preshader of that table, into its buffer.
+	UTEST_TRUE(TEXT("The values computed from uniforms reach the shader"), SumA->HasFlags(MIR::EValueFlags::PreshaderOut) && ProductB->HasFlags(MIR::EValueFlags::PreshaderOut));
+	UTEST_TRUE(TEXT("A value computed from uniforms knows their table"), SumA->Analysis_UniformTable() == TableA && ProductB->Analysis_UniformTable() == TableB);
+	UTEST_EQUAL(TEXT("The analysis has a result for each table"), Result.UniformTables.Num(), 2);
+
+	auto Evaluate = [&Module, &Result](MIR::FUniformTableId Table, FValueRef Uniform, float UniformValue, FValueRef Output)
+	{
+		const UE::Shader::FPreshaderData& PreshaderData = Result.UniformTables[Table.Index].Preshader;
+		TArray<float> Buffer;
+		Buffer.Init(-1.0f, (Module.GetUniformTable(Table).NumFloat4s + PreshaderData.Preshader2TemporarySize) * 4);
+		Buffer[Uniform->Analysis_PreshaderOffset - 1] = UniformValue;
+
+		UE::Shader::FPreshaderDataContext DataContext(PreshaderData, Buffer);
+		UE::Preshader2::Evaluate(DataContext);
+		return Buffer[Output->Analysis_PreshaderOffset - 1];
+	};
+	UTEST_EQUAL(TEXT("The preshader of the first table computes its value"), Evaluate(TableA, UniformA, 2.0f, SumA), 3.0f);
+	UTEST_EQUAL(TEXT("The preshader of the second table computes its value"), Evaluate(TableB, UniformB, 2.0f, ProductB), 6.0f);
+
+	// A value computed from uniforms of different tables is an error, whether it reads the uniforms or values computed
+	// from them.
+	for (const bool bComputedOperands : { false, true })
+	{
+		MIR::FModule MixedModule;
+		const int32 MixedEntryPointIndex = MixedModule.AddEntryPoint(TEXTVIEW("Pixel"), MIR::Stage_Pixel, 1);
+		const MIR::FUniformTableId First = MixedModule.AddUniformTable({});
+		const MIR::FUniformTableId Second = MixedModule.AddUniformTable({});
+		FTestFrontend MixedFrontend;
+		FTestEmitter MixedEm{ { .Module = &MixedModule, .Frontend = &MixedFrontend }, /*bCompatibilityMode*/ false };
+		MIR::FEmitter& MixedCoreEm = MixedEm;
+
+		FValueRef FirstOperand = MixedCoreEm.PrimitiveUniform(First, Float);
+		FValueRef SecondOperand = MixedCoreEm.PrimitiveUniform(Second, Float);
+		if (bComputedOperands)
+		{
+			FirstOperand = MixedEm.Multiply(FirstOperand, MixedEm.ConstantFloat(2.0f));
+			SecondOperand = MixedEm.Multiply(SecondOperand, MixedEm.ConstantFloat(3.0f));
+		}
+		const FValueRef Sum = MixedEm.Add(FirstOperand, SecondOperand);
+		MixedEm.RootOutput(MixedEntryPointIndex, TEXTVIEW("Mixed"), MixedEm.Multiply(MixedEm.Multiply(Sum, MixedEm.ConstantFloat(2.0f)), MixedEm.Subscript(MixedEm.TestInput(), 0)));
+		UTEST_FALSE(TEXT("The analysis rejects a value computed from uniforms of different tables"), Analyze(MixedModule, MixedFrontend));
+		UTEST_EQUAL(TEXT("The value is reported once"), MixedFrontend.Errors.Num(), 1);
+		UTEST_TRUE(TEXT("The error is about the uniform tables"), MixedFrontend.Errors[0].Message.Contains(TEXT("different uniform tables")));
+		UTEST_TRUE(TEXT("The error is attributed to the value"), MixedFrontend.Errors[0].Value == Sum.Value);
+	}
+
+	return true;
+}
+
+// The buffer of each uniform table is laid out on its own, by the settings of the table.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMIRUniformTableLayoutsTest, "System.Engine.MIR.UniformTableLayouts", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMIRUniformTableLayoutsTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::MIRCoreTests;
+
+	FMemMark MemMark{ FMemStack::Get() };
+
+	const MIR::FType Float = MIR::FType::MakeFloatScalar();
+	const MIR::FType Texture2D = MIR::FType::MakeTexture2D();
+
+	MIR::FModule Module;
+	const int32 VertexEntryPointIndex = Module.AddEntryPoint(TEXTVIEW("Vertex"), MIR::Stage_Vertex, 3);
+	const int32 PixelEntryPointIndex = Module.AddEntryPoint(TEXTVIEW("Pixel"), MIR::Stage_Pixel, 6);
+	const MIR::FUniformTableId Packed = Module.AddUniformTable({});
+	const MIR::FUniformTableId Padded = Module.AddUniformTable({ .bPadUniforms = true });
+	const MIR::FUniformTableId VertexFirst = Module.AddUniformTable({ .bVertexStageUniformsFirst = true });
+	const MIR::FUniformTableId Unused = Module.AddUniformTable({});
+
+	FTestFrontend Frontend;
+	FTestEmitter Em{ { .Module = &Module, .Frontend = &Frontend }, /*bCompatibilityMode*/ false };
+	MIR::FEmitter& CoreEm = Em;
+
+	// Each table in use has a uniform the vertex stage reads and one the pixel stage reads.
+	auto DeclareUniforms = [&Em, &CoreEm, VertexEntryPointIndex, PixelEntryPointIndex, Float](MIR::FUniformTableId Table, FStringView VertexOutput, FStringView PixelOutput)
+	{
+		const FStageUniforms Uniforms{ CoreEm.PrimitiveUniform(Table, Float), CoreEm.PrimitiveUniform(Table, Float) };
+		Em.RootOutput(VertexEntryPointIndex, VertexOutput, Uniforms.Vertex);
+		Em.RootOutput(PixelEntryPointIndex, PixelOutput, Uniforms.Pixel);
+		return Uniforms;
+	};
+	const MIR::FUniformTableId UsedTables[] = { Packed, Padded, VertexFirst };
+	const FStageUniforms UsedUniforms[] = {
+		DeclareUniforms(Packed, TEXTVIEW("PackedVertex"), TEXTVIEW("PackedPixel")),
+		DeclareUniforms(Padded, TEXTVIEW("PaddedVertex"), TEXTVIEW("PaddedPixel")),
+		DeclareUniforms(VertexFirst, TEXTVIEW("VertexFirstVertex"), TEXTVIEW("VertexFirstPixel")),
+	};
+
+	// Two tables have textures of the same type.
+	const FValueRef Input = Em.TestInput();
+	const FValueRef PackedTextures[] = { CoreEm.TextureUniform(Packed, Texture2D, GEngine->DefaultTexture), CoreEm.TextureUniform(Packed, Texture2D, GEngine->DefaultTexture) };
+	const FValueRef PaddedTexture = CoreEm.TextureUniform(Padded, Texture2D, GEngine->DefaultTexture);
+	Em.RootOutput(PixelEntryPointIndex, TEXTVIEW("PackedSample0"), Em.TextureSample(PackedTextures[0], Input, false, {}));
+	Em.RootOutput(PixelEntryPointIndex, TEXTVIEW("PackedSample1"), Em.TextureSample(PackedTextures[1], Input, false, {}));
+	Em.RootOutput(PixelEntryPointIndex, TEXTVIEW("PaddedSample"), Em.TextureSample(PaddedTexture, Input, false, {}));
+
+	// Nothing reads the uniform of the last table.
+	const FValueRef UnusedUniform = CoreEm.PrimitiveUniform(Unused, Float);
+
+	MIR::FModuleAnalysisResult Result;
+	UTEST_TRUE(TEXT("The analysis succeeds"), Analyze(Module, Frontend, Result));
+	UTEST_EQUAL(TEXT("The analysis has a result for each table"), Result.UniformTables.Num(), 4);
+
+	auto GetUniformId = [](FValueRef Value) { return Value->As<MIR::FPrimitiveUniformRef>()->Analysis_Uniform; };
+
+	// The uniforms of a table are located in the buffer of that table.
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(UsedTables); ++Index)
+	{
+		const MIR::FUniformTableId Table = UsedTables[Index];
+		const MIR::FUniformTable& UniformTable = Module.GetUniformTable(Table);
+		const MIR::FPrimitiveUniformId VertexId = GetUniformId(UsedUniforms[Index].Vertex);
+		const MIR::FPrimitiveUniformId PixelId = GetUniformId(UsedUniforms[Index].Pixel);
+		UTEST_TRUE(TEXT("The uniforms of a table are allocated in it"), VertexId.IsValid() && PixelId.IsValid() && VertexId.Table == Table && PixelId.Table == Table);
+		UTEST_EQUAL(TEXT("A table lists its own primitive uniforms"), UniformTable.Primitives.Num(), 2);
+
+		const MIR::FPrimitiveUniform& Vertex = Module.GetUniform(VertexId);
+		const MIR::FPrimitiveUniform& Pixel = Module.GetUniform(PixelId);
+		UTEST_TRUE(TEXT("A uniform knows the stage reading it"), Vertex.Stages == MIR::EStageMask::Vertex && Pixel.Stages == MIR::EStageMask::Pixel);
+		UTEST_TRUE(TEXT("The locations are inside the buffer of the table"), Vertex.Location < UniformTable.NumFloat4s * 4 && Pixel.Location < UniformTable.NumFloat4s * 4);
+		UTEST_TRUE(TEXT("The locations do not overlap"), Vertex.Location != Pixel.Location);
+		UTEST_TRUE(TEXT("The preshader of a table outputs its uniforms"), Result.UniformTables[Table.Index].NumPreshaderOutputs > 0);
+	}
+
+	// Each buffer follows the settings of its table.
+	const MIR::FUniformTable& PackedTable = Module.GetUniformTable(Packed);
+	const MIR::FUniformTable& PaddedTable = Module.GetUniformTable(Padded);
+	const MIR::FUniformTable& VertexFirstTable = Module.GetUniformTable(VertexFirst);
+	UTEST_EQUAL(TEXT("The two uniforms of a packed table share a float4"), PackedTable.NumFloat4s, 1);
+	UTEST_TRUE(TEXT("The two uniforms of a padded table do not"), PaddedTable.NumFloat4s > PackedTable.NumFloat4s);
+	UTEST_EQUAL(TEXT("A table laying out the vertex stage uniforms first counts their float4s"), VertexFirstTable.NumVertexStageFloat4s, 1);
+	UTEST_TRUE(TEXT("Its vertex stage uniform is in them"), Module.GetUniform(GetUniformId(UsedUniforms[2].Vertex)).Location < VertexFirstTable.NumVertexStageFloat4s * 4);
+	UTEST_TRUE(TEXT("The other tables count none"), PackedTable.NumVertexStageFloat4s == 0 && PaddedTable.NumVertexStageFloat4s == 0);
+
+	// Textures are numbered among the live ones of their type in their table.
+	auto GetTextureIndex = [&Module](FValueRef Texture) { return Module.GetUniform(Texture->As<MIR::FTextureUniformRef>()->Analysis_Uniform).Index; };
+	const int32 PackedTextureIndices[] = { GetTextureIndex(PackedTextures[0]), GetTextureIndex(PackedTextures[1]) };
+	UTEST_TRUE(TEXT("A table lists its own texture uniforms"), PackedTable.Textures.Num() == 2 && PaddedTable.Textures.Num() == 1 && VertexFirstTable.Textures.IsEmpty());
+	UTEST_TRUE(TEXT("The textures of a table are numbered together"), (PackedTextureIndices[0] == 0 && PackedTextureIndices[1] == 1) || (PackedTextureIndices[0] == 1 && PackedTextureIndices[1] == 0));
+	UTEST_EQUAL(TEXT("The texture of another table is the first one of its table"), GetTextureIndex(PaddedTexture), 0);
+
+	// A table nothing reads has no uniform, an empty buffer and no preshader.
+	const MIR::FUniformTable& UnusedTable = Module.GetUniformTable(Unused);
+	UTEST_FALSE(TEXT("A uniform nothing reads is not allocated"), GetUniformId(UnusedUniform).IsValid());
+	UTEST_TRUE(TEXT("A table nothing reads lists no uniform"), UnusedTable.Primitives.IsEmpty() && UnusedTable.Textures.IsEmpty());
+	UTEST_EQUAL(TEXT("Its buffer is empty"), UnusedTable.NumFloat4s, 0);
+	UTEST_TRUE(TEXT("Its preshader is empty"), Result.UniformTables[Unused.Index].Preshader.Data.IsEmpty() && Result.UniformTables[Unused.Index].NumPreshaderOutputs == 0);
+
+	// The dump tells the tables and their uniforms apart.
+	const FString Dump = MIR::DebugDumpIR(TEXTVIEW("UniformTableLayouts"), Module, &Result);
+	UTEST_TRUE(TEXT("The dump has a section for each table"), Dump.Contains(TEXT("; Uniform table 0")) && Dump.Contains(TEXT("; Uniform table 3")));
+	UTEST_TRUE(TEXT("The dump names the uniforms of the first table by their index"), Dump.Contains(TEXT("[Uniform #0 ")) && Dump.Contains(TEXT("[Uniform #T0 ")));
+	UTEST_TRUE(TEXT("The dump names the uniforms of the other tables by table and index"), Dump.Contains(TEXT("[Uniform #1.0 ")) && Dump.Contains(TEXT("[Uniform #2.0 ")) && Dump.Contains(TEXT("[Uniform #T1.0 ")));
 
 	return true;
 }
@@ -356,7 +655,7 @@ bool FMIRIdempotentOperatorsTest::RunTest(const FString& Parameters)
 	FTestEmitter Em{ { .Module = &Module, .Frontend = &Frontend }, /*bCompatibilityMode*/ false };
 
 	// Idempotent operators fold, e.g. floor(floor(x)) is floor(x), for uniform, shader, vector and scalar operands.
-	const FValueRef Operands[] = { Em.PrimitiveUniform(MIR::FType::MakeFloatVector(3)), Em.TestInput(), Em.Subscript(Em.TestInput(), 0) };
+	const FValueRef Operands[] = { Em.PrimitiveUniform(Em.GetUniformTable(), MIR::FType::MakeFloatVector(3)), Em.TestInput(), Em.Subscript(Em.TestInput(), 0) };
 	for (const FValueRef& X : Operands)
 	{
 		for (const MIR::EOperator Op : { MIR::UO_Abs, MIR::UO_Ceil, MIR::UO_Floor, MIR::UO_Round, MIR::UO_Saturate, MIR::UO_Sign, MIR::UO_Truncate })

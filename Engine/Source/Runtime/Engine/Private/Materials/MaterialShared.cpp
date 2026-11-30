@@ -1164,19 +1164,31 @@ const FUniformExpressionSet& FMaterial::GetUniformExpressions() const
 	return EmptyExpressions;
 }
 
+FMaterialUniformView FMaterial::GetUniforms() const
+{
+	const FMaterialShaderMap* ShaderMapToUse = GetShaderMapForCurrentThread();
+	if (ShaderMapToUse)
+	{
+		return ShaderMapToUse->GetUniforms();
+	}
+
+	static const FMaterialCompilationOutput EmptyCompilationOutput;
+	return FMaterialUniformView(EmptyCompilationOutput);
+}
+
 TArrayView<const FMaterialTextureParameterInfo> FMaterial::GetUniformTextureExpressions(EMaterialTextureParameterType Type) const
 {
-	return GetUniformExpressions().UniformTextureParameters[(uint32)Type];
+	return GetUniforms().GetTextureParameters(Type);
 }
 
 TConstArrayView<FMaterialTextureCollectionParameterInfo> FMaterial::GetUniformTextureCollectionExpressions() const
 {
-	return GetUniformExpressions().UniformTextureCollectionParameters;
+	return GetUniforms().GetTextureCollectionParameters();
 }
 
 TArrayView<const FMaterialNumericParameterInfo> FMaterial::GetUniformNumericParameterExpressions() const
-{ 
-	return GetUniformExpressions().UniformNumericParameters;
+{
+	return GetUniforms().GetNumericParameters();
 }
 
 bool FMaterial::RequiresSceneColorCopy_GameThread() const
@@ -2717,7 +2729,7 @@ int32 FMaterialResource::GetNumCustomizedUVs() const
 
 int32 FMaterialResource::GetNumMaterialCacheTags() const
 {
-	return GetUniformExpressions().GetMaterialCacheTagStacks().Num();
+	return GetUniforms().GetMaterialCacheTagStacks().Num();
 }
 
 int32 FMaterialResource::GetBlendableLocation() const
@@ -3055,7 +3067,7 @@ FMaterial::~FMaterial()
 /** Populates OutEnvironment with defines needed to compile shaders for this material. */
 void FMaterial::SetupMaterialEnvironment(
 	TConstArrayView<FShaderParametersMetadata*> InUniformBufferStructs,
-	const FUniformExpressionSet& InUniformExpressionSet,
+	const FMaterialUniformView& InUniforms,
 	FShaderCompilerEnvironment& OutEnvironment
 	) const
 {
@@ -3071,7 +3083,7 @@ void FMaterial::SetupMaterialEnvironment(
 	}
 
 	// Mark as using external texture if uniform expression contains external texture
-	if (InUniformExpressionSet.UniformExternalTextureParameters.Num() > 0)
+	if (InUniforms.HasExternalTextureExpressions())
 	{
 		OutEnvironment.CompilerFlags.Add(CFLAG_UsesExternalTexture);
 	}
@@ -4091,16 +4103,25 @@ bool FMaterial::BeginCompileShaderMap(
 
 			// Sets the floating point precision to be used for the PreshaderBuffer uniform. This is controlled via this material's floating point override set in the material editor
 			EShaderPrecisionModifier::Type ParameterPrecision = (IsMobilePlatform((EShaderPlatform)GetShaderPlatform()) && MaterialFloatPrecisionMode == MFPM_Half_WithShaderParameters) ? EShaderPrecisionModifier::Half : EShaderPrecisionModifier::Float;
-			TArray<FShaderParametersMetadata*> UniformBufferStructs = NewCompilationOutput.UniformExpressionSet.CreateBufferStructs(ParameterPrecision);
-
 			// Mobile-preview: on D3D PCD3D_ES3_1 the constant buffer stays FP32 in memory, as D3D doesn't natively support half
 			// types in uniform buffers (would need manual unpacking logic).  So to emulate the lower precision with minimal added
-			// complexity, we round-trip the PreshaderBuffer floats through FFloat16 in FillUniformBuffer.
-			NewCompilationOutput.UniformExpressionSet.UniformPreshaderData.bQuantizePreshaderToHalf =
-				(MaterialFloatPrecisionMode == MFPM_Half_WithShaderParameters
-					&& ShouldEnableMobilePreviewHalfPrecision((EShaderPlatform)GetShaderPlatform()));
+			// complexity, we round-trip the PreshaderBuffer floats through FFloat16 when the uniform buffer is filled.
+			const bool bQuantizePreshaderToHalf = MaterialFloatPrecisionMode == MFPM_Half_WithShaderParameters
+				&& ShouldEnableMobilePreviewHalfPrecision((EShaderPlatform)GetShaderPlatform());
 
-			SetupMaterialEnvironment(UniformBufferStructs, NewCompilationOutput.UniformExpressionSet, *MaterialEnvironment);
+			TArray<FShaderParametersMetadata*> UniformBufferStructs;
+			if (NewCompilationOutput.UsesUniformTable())
+			{
+				UniformBufferStructs = NewCompilationOutput.UniformTable.CreateBufferStructs();
+				NewCompilationOutput.UniformTable.PreshaderData.bQuantizePreshaderToHalf = bQuantizePreshaderToHalf;
+			}
+			else
+			{
+				UniformBufferStructs = NewCompilationOutput.UniformExpressionSet.CreateBufferStructs(ParameterPrecision);
+				NewCompilationOutput.UniformExpressionSet.UniformPreshaderData.bQuantizePreshaderToHalf = bQuantizePreshaderToHalf;
+			}
+
+			SetupMaterialEnvironment(UniformBufferStructs, FMaterialUniformView(NewCompilationOutput), *MaterialEnvironment);
 			for (FShaderParametersMetadata* UniformBufferStruct : UniformBufferStructs)
 			{
 				delete UniformBufferStruct;
@@ -4957,7 +4978,7 @@ int32 FMaterialVirtualTextureStack::FindLayer(int32 UniformExpressionIndex) cons
 	return -1;
 }
 
-void FMaterialVirtualTextureStack::GetTextureValues(const FMaterialRenderContext& Context, const FUniformExpressionSet& UniformExpressionSet, UTexture const** OutValues) const
+void FMaterialVirtualTextureStack::GetTextureValues(const FMaterialRenderContext& Context, const FMaterialUniformView& Uniforms, UTexture const** OutValues) const
 {
 	FMemory::Memzero(OutValues, sizeof(UTexture*) * VIRTUALTEXTURE_SPACE_MAXLAYERS);
 	
@@ -4967,13 +4988,13 @@ void FMaterialVirtualTextureStack::GetTextureValues(const FMaterialRenderContext
 		if (ParameterIndex != INDEX_NONE)
 		{
 			const UTexture* Texture = nullptr;
-			UniformExpressionSet.GetTextureValue(EMaterialTextureParameterType::Virtual, ParameterIndex, Context, Context.Material, Texture);
+			Uniforms.GetTextureValue(EMaterialTextureParameterType::Virtual, ParameterIndex, Context, Context.Material, Texture);
 			OutValues[LayerIndex] = Texture;
 		}
 	}
 }
 
-void FMaterialVirtualTextureStack::GetTextureValue(const FMaterialRenderContext& Context, const FUniformExpressionSet& UniformExpressionSet, const URuntimeVirtualTexture*& OutValue) const
+void FMaterialVirtualTextureStack::GetTextureValue(const FMaterialRenderContext& Context, const FMaterialUniformView& Uniforms, const URuntimeVirtualTexture*& OutValue) const
 {
 	OutValue = nullptr;
 	for (uint32 LayerIndex = 0u; LayerIndex < NumLayers; ++LayerIndex)
@@ -4982,7 +5003,7 @@ void FMaterialVirtualTextureStack::GetTextureValue(const FMaterialRenderContext&
 		if (ParameterIndex != INDEX_NONE)
 		{
 			const URuntimeVirtualTexture* Texture = nullptr;
-			UniformExpressionSet.GetTextureValue(ParameterIndex, Context, Context.Material, Texture);
+			Uniforms.GetTextureValue(ParameterIndex, Context, Context.Material, Texture);
 			OutValue = Texture;
 			break;
 		}
@@ -5417,6 +5438,21 @@ void FMaterial::GetPreshaderStats(FPreshaderStats& OutStats) const
 	const FMaterialShaderMap* ShaderMap = GetGameThreadShaderMap();
 	if (ShaderMap)
 	{
+		const FMaterialCompilationOutput& CompilationOutput = ShaderMap->GetCompilationOutput();
+		if (CompilationOutput.UsesUniformTable())
+		{
+			const FMaterialUniformTable& UniformTable = CompilationOutput.UniformTable;
+
+			TArray<FString> PreshaderInstructions;
+			UE::Preshader2::Print(UniformTable.PreshaderData, {}, PreshaderInstructions);
+
+			OutStats.NumOutputs = CompilationOutput.NumPreshaderOutputs;
+			OutStats.NumParameters = (uint32)UniformTable.NumericParameterSlots.Num();
+			OutStats.NumOps = (uint32)(PreshaderInstructions.Num() + UniformTable.TextureValues.Num());
+			OutStats.NumOpBytes = UniformTable.PreshaderData.Data.Num();
+			return;
+		}
+
 		const FUniformExpressionSet& UniformExpressionSet = ShaderMap->GetUniformExpressionSet();
 
 		// Original translator: one opcode block per output, walked by the stack machine's debug evaluator.
@@ -8373,7 +8409,7 @@ bool ForEachMaterialShaderInLayout_GameThread(
 	const FMaterialCompilationOutput& CompilationOutput = InCompiledShaderMap ? InCompiledShaderMap->GetCompilationOutput() : TranslatedOutput;
 	FCompilationShaderParameters MaterialParameters(&ShaderInfoResource, CompilationOutput);
 	// The parameters read the material cache tag count off the resource's shader map, which this resource has none of.
-	MaterialParameters.NumMaterialCacheTags = (int8)CompilationOutput.UniformExpressionSet.GetMaterialCacheTagStacks().Num();
+	MaterialParameters.NumMaterialCacheTags = (int8)FMaterialUniformView(CompilationOutput).GetMaterialCacheTagStacks().Num();
 	const FMaterialShaderMapLayout& Layout = AcquireMaterialShaderMapLayout(InShaderPlatform, PermutationFlags, MaterialParameters);
 	FMaterialShaderMapId ShaderMapId;
 	if (InCompiledShaderMap)

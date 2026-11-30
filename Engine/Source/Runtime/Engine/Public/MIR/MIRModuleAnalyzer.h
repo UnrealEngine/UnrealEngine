@@ -20,14 +20,8 @@ struct FModuleAnalysisParams
 	// Receives the analysis errors and events. Required.
 	IFrontend* Frontend{};
 
-	// The shader platform the uniform buffer is laid out for.
-	EShaderPlatform ShaderPlatform{};
-
 	// Sidecar data produced while the graph was built, handed to extern analysis.
 	FUserData* BuildUserData{};
-
-	// Whether primitive uniforms default to half precision unless overridden by explicit precision markup.
-	bool bDefaultUniformsHalf = false;
 
 	// Layout of the vertex interpolators: number of scalar slots in a page and maximum number of pages (32 at most).
 	int32 NumVertexInterpolatorSlotsPerPage = 0;
@@ -36,6 +30,16 @@ struct FModuleAnalysisParams
 	// The maximum number of loop iterations an entry point can run, an iteration of a nested loop counting once per
 	// iteration of the loops around it.
 	int32 MaxLoopIterations = 256;
+};
+
+// Information the analysis produces for a uniform table besides what it records in the table itself.
+struct FUniformTableAnalysisResult
+{
+	// Number of values the preshader computes into the primitive uniform buffer.
+	int32 NumPreshaderOutputs = 0;
+
+	// Bytecode computing the preshader outputs from the primitive uniforms.
+	UE::Shader::FPreshaderData Preshader;
 };
 
 // Information the analysis produces besides what it records in the module itself.
@@ -52,21 +56,8 @@ struct FModuleAnalysisResult
 	bool bUsesVertexInterpolator = false;
 	int32 NumUsedVertexInterpolatorScalars = 0;
 
-	// The live primitive, texture and texture collection uniforms, in analysis order. Texture uniforms of user-defined
-	// types are excluded.
-	TArray<FValue*> Uniforms;
-
-	// Size of the preshader buffer in float4s, and number of half precision float4s at its head and tail.
-	int32 NumPreshaderFloat4s = 0;
-	int32 NumPreshaderHalfHeadFloat4s = 0;
-	int32 NumPreshaderHalfTailFloat4s = 0;
-
-	// Size of the preshader buffer part read by the vertex stage, in float4s, and number of preshader outputs.
-	int32 NumVSPreshaderFloat4s = 0;
-	int32 NumPreshaderOutputs = 0;
-
-	// Bytecode computing the preshader outputs from the primitive uniforms.
-	UE::Shader::FPreshaderData Preshader;
+	// One entry for each uniform table of the module, by table index.
+	TArray<FUniformTableAnalysisResult> UniformTables;
 };
 
 // Analyzes the IR graph a frontend built into Params.Module, completing it with what backends need to lower it.
@@ -74,7 +65,8 @@ struct FModuleAnalysisResult
 // Every live value analyzes itself, crawling the graph backwards from the outputs of each entry point. Entry points
 // are analyzed in reverse stage order, so that the vertex interpolators later stages read are enabled before the
 // vertex stage is analyzed. Precision is then resolved over all live values, the analyzed instructions of each entry
-// point are ordered into blocks a backend can lower, and the preshader buffer is laid out.
+// point are ordered into blocks a backend can lower, and the live uniforms of each uniform table are allocated in its
+// buffer, which the module records in the table.
 //
 // Returns false if an error was reported.
 UE_API bool AnalyzeModule(const FModuleAnalysisParams& Params, FModuleAnalysisResult& OutResult);

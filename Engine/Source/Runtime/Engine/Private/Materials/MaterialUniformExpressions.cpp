@@ -493,7 +493,7 @@ void AddCopySegment(TArray<FCompactionMetaDataSegment>& CopySegments,
 	CopySegments.Add(PerFrequencyUniformMetadata);
 }
 
-static FShaderParametersMetadata* CreateCompactShaderParametersMetadata(FCompactUniformExpressionSet* CompactUniformExpressions,
+FShaderParametersMetadata* CreateCompactShaderParametersMetadata(FCompactUniformExpressionSet* CompactUniformExpressions,
 	const TCHAR* UniformBufferLayoutInitializerName,
 	const TCHAR* LayoutName, const TCHAR* StructTypeName, const TCHAR* ShaderVariableName,
 	const TArray<FShaderParametersMetadata::FMember>& MembersVS, uint32 StructSize, TArray<FCompactionMetaDataSegment>& CopySegments)
@@ -1699,7 +1699,7 @@ void FUniformExpressionSet::FillUniformBuffer(const FMaterialRenderContext& Mate
 		{
 			// Preshader2 executes a single bytecode stream to write all outputs to the buffer.  UniformPreshaderBufferSize is a count of float4.
 			FPreshaderDataContext Preshader2Context(UniformPreshaderData, TArrayView<float>(PreshaderBuffer, (UniformPreshaderBufferSize + UniformPreshaderData.Preshader2TemporarySize)*4));
-			UE::Preshader2::Evaluate(Preshader2Context, &MaterialRenderContext);
+			UE::Preshader2::Evaluate(Preshader2Context);
 		}
 		else
 		{

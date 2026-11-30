@@ -56,7 +56,7 @@ namespace UE::MIRTests
 
 		// The default value of a primitive uniform, which the frontend that declared it knows (MIR uniforms have none).
 		// A uniform without one is an error.
-		TFunction<const MIR::FValue*(const MIR::FPrimitiveUniform*)> GetUniformDefault;
+		TFunction<const MIR::FValue*(const MIR::FPrimitiveUniformRef*)> GetUniformDefault;
 
 		// Whether a texture read returns a value made from its texture, mode, coordinates and mip operands instead of zero:
 		// equal reads return equal values, and reads differing in any of those return different ones, so a test can tell
@@ -215,7 +215,7 @@ namespace UE::MIRTests
 				}
 			}
 
-			if (const MIR::FPrimitiveUniform* Uniform = Value->As<MIR::FPrimitiveUniform>())
+			if (const MIR::FPrimitiveUniformRef* Uniform = Value->As<MIR::FPrimitiveUniformRef>())
 			{
 				const MIR::FValue* Default = GetUniformDefault ? GetUniformDefault(Uniform) : nullptr;
 				if (!Default)
@@ -264,8 +264,9 @@ namespace UE::MIRTests
 		// A value derived from what the texture read reads.
 		FComponents MakeTextureReadValue(const MIR::FTextureRead* TextureRead, TConstArrayView<FComponents> Operands)
 		{
-			const MIR::FTextureUniform* Texture = TextureRead->TextureUniform->As<MIR::FTextureUniform>();
-			uint32 Hash = HashCombine(GetTypeHash(Texture ? Texture->Id : MAX_uint32), GetTypeHash(static_cast<uint32>(TextureRead->Mode)));
+			const MIR::FTextureUniformRef* Texture = TextureRead->TextureUniform->As<MIR::FTextureUniformRef>();
+			const MIR::FTextureUniformId Uniform = Texture ? Texture->Analysis_Uniform : MIR::FTextureUniformId();
+			uint32 Hash = HashCombine(HashCombine(GetTypeHash(Uniform.Table.Index), GetTypeHash(Uniform.Index)), GetTypeHash(static_cast<uint32>(TextureRead->Mode)));
 			for (const FComponents& Operand : Operands)
 			{
 				Hash = HashCombine(Hash, GetTypeHash(Operand.Num()));

@@ -69,10 +69,6 @@ struct FTranslation
 
 	// Preview expression input for the material editor preview.
 	FColorMaterialInput PreviewInput;
-
-	// True when the material's EMaterialFloatPrecisionMode is MFPM_Half_WithShaderParameters, which makes leaf
-	// parameter values default to half precision unless overridden by explicit user markup.
-	bool bDefaultUniformsHalf = false;
 };
 
 // Returns whether the given property is a customized UV.

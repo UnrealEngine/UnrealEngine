@@ -160,7 +160,7 @@ bool FMaterialTranslationOwnSamplerTypeErrorTest::RunTest(const FString& Paramet
 			int32 NumTextureUniforms = 0;
 			for (const MIR::FValue* Value : Translation.Module.GetValues())
 			{
-				NumTextureUniforms += Value->IsA(MIR::VK_TextureUniform) ? 1 : 0;
+				NumTextureUniforms += Value->IsA(MIR::VK_TextureUniformRef) ? 1 : 0;
 			}
 			UTEST_EQUAL(*FString::Printf(TEXT("%s: the two expressions share the uniform of the texture"), Case.Name), NumTextureUniforms, 1);
 		}

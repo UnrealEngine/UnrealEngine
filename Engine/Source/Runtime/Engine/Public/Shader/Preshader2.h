@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include "Materials/MaterialParameters.h"
 #include "Shader/Preshader.h"
 #include "UObject/NameTypes.h"
 
@@ -79,9 +78,6 @@ enum class EPreshader2Opcode : uint8
 	BinaryNoInt = ATan2,		// First binary op that doesn't support integer types
 	BinaryCustom = Cross,		// First binary op with a single opcode variant, instead of 7 or 9
 	BinaryLast = Dot,
-
-	TextureFirst = RuntimeVirtualTextureUniform,
-	TextureLast = TextureSize,
 
 	// Logical ops on integer 0 / 1 predicates, three variations each:  normal, in place, and reuse.
 	LogicalFirst = Not,
@@ -173,17 +169,14 @@ void EmitUnpackBoolOp(UE::Shader::FPreshaderData& PreshaderData, uint8 Dimension
 // Writes predicates to packed bits, preserving all other bits of the destination word.  The bits must not straddle a word boundary.
 void EmitPackBoolOp(UE::Shader::FPreshaderData& PreshaderData, uint8 Dimension, uint16 PackedBitOffset, uint16 SourceOffset);
 
-// Emit texture related opcode (TexelSize, TextureSize, etc).
-void EmitTextureOp(UE::Shader::FPreshaderData& PreshaderData, EPreshader2Opcode Op, EPreshader2Type Type, uint8 Dimension, uint16 ResultOffset, const FHashedMaterialParameterInfo& HashedSourceParameterInfo, int32 TextureIndex, int32 UniformIndex = INDEX_NONE);
-
 // Fix up offsets and compress opcodes.  Useful for initially emitting opcodes with unique "registers" per intermediate, then once register lifetimes and usages
 // are known (after analyzing the whole tree), go back and remap registers and compress opcodes where in-place or reused destination execution is possible.  When
 // using this function, in-place and reuse variations of opcodes are not supported!  These won't be possible if each intermediate is unique.  PreshaderOut should
 // be a different empty buffer than PreshaderIn.
 void FixupAndCompress(UE::Shader::FPreshaderData& PreshaderOut, const UE::Shader::FPreshaderData& PreshaderIn, TConstArrayView<uint16> Remap);
 
-// Evaluate opcodes.  FMaterialRenderContext is required if any texture ops are used (TexelSize, TextureSize, etc).
-void Evaluate(UE::Shader::FPreshaderDataContext& DataContext, const FMaterialRenderContext* MaterialContext = nullptr);
+// Evaluate opcodes.
+void Evaluate(UE::Shader::FPreshaderDataContext& DataContext);
 
 // Each Preshader instruction is printed on its own line to the output array.  ParameterMap is an optional list of parameter offsets and sizes to improve readability.
 // 

@@ -3,11 +3,13 @@
 
 #if WITH_EDITOR
 
+#include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Engine/EngineTypes.h"
 #include "Materials/MaterialParameters.h"
+#include "Materials/Translation/MaterialEmitter.h"
 #include "MIR/MIRTypes.h"
-#include "Shader/Preshader2.h"
+#include "MIR/MIRUniforms.h"
 
 class FMaterialFrontend;
 class UObject;
@@ -15,18 +17,18 @@ class UObject;
 namespace MIR
 {
 	class FModule;
+	struct FExternAnalysisContext;
 	struct FModuleAnalysisResult;
-	struct FTextureUniform;
 	struct FValue;
 }
 
-// What provides the value of a uniform the material frontend declares.
+// What provides the value of a uniform of a material.
 struct FMaterialUniformSource
 {
 	MIR::FType Type;
 
 	// The parameter the value is read from, with its owner (a material layer or blend, none for global parameters).
-	// The name is None for a texture or texture collection no parameter overrides, and for a value read from a texture.
+	// The name is None for a texture or texture collection no parameter overrides, and for a source that is no parameter.
 	FMaterialParameterInfo ParameterInfo;
 
 	// Numeric parameter: its default value, a constant.
@@ -38,52 +40,95 @@ struct FMaterialUniformSource
 	// Texture or texture collection: the object bound by default.
 	UObject* DefaultObject = nullptr;
 
-	// Value read from a texture, such as its size: the operation reading it (Invalid for the other sources), the
-	// uniform of the texture and the data the operation takes.
-	EPreshader2Opcode TextureOp = EPreshader2Opcode::Invalid;
-	const MIR::FTextureUniform* TextureUniform = nullptr;
-	int32 TextureOpData = 0;
+	// A source that is no parameter: the uniform value it is of, or the id of the stack it is of.
+	EMaterialUniformSourceKind Kind = EMaterialUniformSourceKind::Parameter;
+	const MIR::FValue* Owner = nullptr;
+	int32 Id = 0;
+
+	// Which of the vectors of the source the uniform holds, or which of the uniforms declared for DefaultObject it is.
+	int32 Element = 0;
 
 	bool operator==(const FMaterialUniformSource& Other) const = default;
 
 	friend uint32 GetTypeHash(const FMaterialUniformSource& Source);
 };
 
-// The uniforms a material module declares and what each one reads.
+// The uniforms of a material module and what each one reads.
 struct FMaterialUniformSources
 {
-	// Returns the uniform declared for Source, null if none was.
+	// The uniform table of the module the uniforms are declared on.
+	MIR::FUniformTableId Table;
+
+	// Returns the uniform value emitted for Source, null if none was.
 	MIR::FValue* FindUniform(const FMaterialUniformSource& Source) const { return Uniforms.FindRef(Source); }
 
-	// Records Uniform as the uniform declared for Source. SamplerType is the sampler type a texture is declared with.
+	// Records Uniform as the uniform value emitted for Source. SamplerType is the sampler type a texture is declared with.
 	void Add(const FMaterialUniformSource& Source, MIR::FValue* Uniform, EMaterialSamplerType SamplerType = SAMPLERTYPE_MAX);
 
-	// Returns the source of Uniform, null if it has none.
+	// Returns the source of a uniform value, null if it has none.
 	const FMaterialUniformSource* FindSource(const MIR::FValue* Uniform) const { return Sources.Find(Uniform); }
 
-	// Returns the source of Uniform, which must have one.
+	// Returns the source of a uniform value, which must have one.
 	const FMaterialUniformSource& GetSource(const MIR::FValue* Uniform) const { return Sources.FindChecked(Uniform); }
 
 	// Returns the sampler type the texture Uniform was first declared with, SAMPLERTYPE_MAX if none.
 	EMaterialSamplerType GetSamplerType(const MIR::FValue* Uniform) const;
 
-	// Returns the slot a texture or texture collection uniform is bound to among the ones of its type, INDEX_NONE if none.
-	int32 GetUniformIndex(const MIR::FValue* Uniform) const;
-	void SetUniformIndex(const MIR::FValue* Uniform, int32 UniformIndex) { UniformIndices.Add(Uniform, UniformIndex); }
+	// Returns the uniform an extern declared for Source during analysis, invalid if none did.
+	MIR::FPrimitiveUniformId FindDeclaredPrimitive(const FMaterialUniformSource& Source) const;
+	MIR::FTextureUniformId FindDeclaredTexture(const FMaterialUniformSource& Source) const;
+
+	void AddDeclared(const FMaterialUniformSource& Source, MIR::FPrimitiveUniformId Uniform);
+	void AddDeclared(const FMaterialUniformSource& Source, MIR::FTextureUniformId Uniform);
+
+	// Returns the source of a uniform of the uniform table of the module.
+	const FMaterialUniformSource& GetSource(const MIR::FPrimitiveUniform& Uniform, MIR::FPrimitiveUniformId Id) const;
+	const FMaterialUniformSource& GetSource(const MIR::FTextureUniform& Uniform, MIR::FTextureUniformId Id) const;
+
+	// Returns the index of the row a texture uniform has in the uniform table of the material among the ones of its
+	// kind, INDEX_NONE if it has none.
+	int32 GetTextureRow(MIR::FTextureUniformId Uniform) const;
+	void SetTextureRow(MIR::FTextureUniformId Uniform, int32 Row);
 
 private:
 	TMap<FMaterialUniformSource, MIR::FValue*> Uniforms;
 	TMap<const MIR::FValue*, FMaterialUniformSource> Sources;
 	TMap<const MIR::FValue*, EMaterialSamplerType> SamplerTypes;
-	TMap<const MIR::FValue*, int32> UniformIndices;
+
+	// The index of a declared uniform among the primitive or the texture uniforms, depending on the type of its source.
+	TMap<FMaterialUniformSource, int32> DeclaredUniforms;
+	TMap<int32, FMaterialUniformSource> DeclaredPrimitiveSources;
+	TMap<int32, FMaterialUniformSource> DeclaredTextureSources;
+
+	TArray<int32> TextureRows;
 };
 
 namespace MaterialTranslation
 {
 
-// Registers the live uniforms of an analyzed module with the uniform expression set of its compilation output,
-// along with the preshader buffer layout and bytecode. Uniforms the material has no value for are module errors.
+// Returns the uniform holding what the renderer packs for a source, which the extern being analyzed reads. The first
+// extern reading it declares it.
+MIR::FPrimitiveUniformId ReadPackedUniform(MIR::FExternAnalysisContext& Context, EMaterialUniformSourceKind Kind, const MIR::FValue* Owner, int32 Id = 0, int32 Element = 0);
+
+// Returns the uniform an extern declared for what the renderer packs for a source.
+MIR::FPrimitiveUniformId GetPackedUniform(const MIR::FModule& Module, EMaterialUniformSourceKind Kind, const MIR::FValue* Owner, int32 Id = 0, int32 Element = 0);
+
+// Returns the uniform of the textures of the stack with the given id, which the extern being analyzed reads. The first
+// extern reading it declares it.
+MIR::FTextureUniformId ReadTextureUniform(MIR::FExternAnalysisContext& Context, MIR::FType Type, EMaterialUniformSourceKind Kind, int32 Id);
+
+// Returns the index of the row the uniform table of the material has for the textures of the stack with the given id,
+// or for the texture a uniform value refers to.
+int32 GetTextureRow(const MIR::FModule& Module, MIR::FType Type, EMaterialUniformSourceKind Kind, int32 Id);
+int32 GetTextureRow(const MIR::FModule& Module, const MIR::FValue* TextureUniform);
+
+// Records where the uniforms of an analyzed module are in the uniform buffer and what provides the value of each in the
+// uniform table of its compilation output, along with the preshader. Uniforms the material has no value for are
+// module errors.
 void RegisterMaterialUniforms(MIR::FModule& Module, const MIR::FModuleAnalysisResult& Analysis, FMaterialFrontend& Frontend);
+
+// Records the parameter collections the module reads in the uniform table of its compilation output.
+void RegisterMaterialParameterCollections(MIR::FModule& Module);
 
 } // namespace MaterialTranslation
 
