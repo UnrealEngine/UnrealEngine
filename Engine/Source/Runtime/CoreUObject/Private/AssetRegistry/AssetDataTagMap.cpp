@@ -695,7 +695,17 @@ namespace FixedTagPrivate
 		case EValueType::Name:					return EqualsInsensitive(StoreA.Names[A.Index],					StoreB.Names[B.Index]);
 		case EValueType::NumberlessExportPath:	return EqualsInsensitive(StoreA.NumberlessExportPaths[A.Index], StoreB.NumberlessExportPaths[B.Index]);
 		case EValueType::ExportPath:			return EqualsInsensitive(StoreA.ExportPaths[A.Index],			StoreB.ExportPaths[B.Index]);
-		case EValueType::LocalizedText:			return EqualsInsensitive(StoreA.GetText(A.Index),				StoreB.GetText(B.Index));
+		case EValueType::LocalizedText:
+			// Do not read deferred text to compare: the same store and index are equal; text that is not loaded is unequal.
+			if (&StoreA == &StoreB && A.Index == B.Index)
+			{
+				return true;
+			}
+			if (!StoreA.IsTextResident() || !StoreB.IsTextResident())
+			{
+				return false;
+			}
+			return EqualsInsensitive(StoreA.GetText(A.Index), StoreB.GetText(B.Index));
 		}
 
 		check(false);
@@ -2358,6 +2368,12 @@ void FAssetDataTagMapSharedView::Shrink()
 
 namespace FixedTagPrivate
 {
+	/** True for a LocalizedText value whose store has not loaded its deferred text; such values compare unequal. */
+	static bool IsUnresolvedDeferredText(uint32 StoreIndex, FValueId Value)
+	{
+		return Value.Type == EValueType::LocalizedText && !GStores[StoreIndex].IsTextResident();
+	}
+
 	static bool MapEqualsHelper(FixedTagPrivate::FMapHandle Fixed, const FAssetDataTagMap* Loose)
 	{
 		checkSlow(Fixed.Num == Loose->Num());
@@ -2368,7 +2384,7 @@ namespace FixedTagPrivate
 			for (FNumberlessPair Pair : Fixed.GetNumberlessView())
 			{
 				const FString* LooseValue = Loose->Find(MakeNumberedName(Pair.Key));
-				if (!LooseValue || FAssetTagValueRef(Fixed.StoreIndex, Pair.Value) != *LooseValue)
+				if (!LooseValue || IsUnresolvedDeferredText(Fixed.StoreIndex, Pair.Value) || FAssetTagValueRef(Fixed.StoreIndex, Pair.Value) != *LooseValue)
 				{
 					return false;
 				}
@@ -2379,7 +2395,7 @@ namespace FixedTagPrivate
 			for (FNumberedPair Pair : Fixed.GetNumberedView())
 			{
 				const FString* LooseValue = Loose->Find(Pair.Key);
-				if (!LooseValue || FAssetTagValueRef(Fixed.StoreIndex, Pair.Value) != *LooseValue)
+				if (!LooseValue || IsUnresolvedDeferredText(Fixed.StoreIndex, Pair.Value) || FAssetTagValueRef(Fixed.StoreIndex, Pair.Value) != *LooseValue)
 				{
 					return false;
 				}
