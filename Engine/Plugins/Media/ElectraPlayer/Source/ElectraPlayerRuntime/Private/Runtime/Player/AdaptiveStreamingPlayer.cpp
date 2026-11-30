@@ -65,6 +65,7 @@ FAdaptiveStreamingPlayer::FAdaptiveStreamingPlayer(const IAdaptiveStreamingPlaye
 
 	ExternalPlayerGUID = InCreateParameters.ExternalPlayerGUID;
 	UseSharedWorkerThreads = InCreateParameters.WorkerThreads;
+	LastFullHandleOnceMSec = 0;
 	CurrentState = EPlayerState::eState_Idle;
 	PipelineState = EPipelineState::ePipeline_Stopped;
 	DecoderState = EDecoderState::eDecoder_Paused;
@@ -1828,12 +1829,19 @@ void FAdaptiveStreamingPlayer::HandleOnce()
 	SCOPE_CYCLE_COUNTER(STAT_ElectraPlayer_AdaptiveWorker);
 	CSV_SCOPED_TIMING_STAT(ElectraPlayer, AdaptiveStreamingPlayer_Worker);
 
-	if (WorkerThread.bPumpOutputHandlers)
+	const int64 NowMSec = (int64)FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64());
+	const bool bPeriodicHandlingDue = NowMSec - LastFullHandleOnceMSec >= FAdaptiveStreamingPlayerWorkerThread::PeriodicHandlingIntervalMSec;
+
+	if (WorkerThread.bPumpOutputHandlers.exchange(false))
 	{
-		WorkerThread.bPumpOutputHandlers = false;
-		PumpOutputHandlers();
-		return;
+		if (!bPeriodicHandlingDue)
+		{
+			PumpOutputHandlers();
+			return;
+		}
 	}
+
+	LastFullHandleOnceMSec = NowMSec;
 
 	if (!InternalHandleThreadMessages())
 	{
@@ -5323,7 +5331,7 @@ void FAdaptiveStreamingPlayerWorkerThread::WorkerThreadFN()
 
 	while(!bTerminate)
 	{
-		HaveWorkSignal.WaitTimeoutAndReset(1000 * 20);
+		HaveWorkSignal.WaitTimeoutAndReset(1000 * PeriodicHandlingIntervalMSec);
 
 		FAdaptiveStreamingPlayer* NewInstance;
 		while(InstancesToAdd.Dequeue(NewInstance))

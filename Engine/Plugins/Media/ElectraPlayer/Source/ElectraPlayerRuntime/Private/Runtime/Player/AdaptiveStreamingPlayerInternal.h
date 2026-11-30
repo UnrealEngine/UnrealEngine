@@ -952,6 +952,8 @@ struct FMetricEvent
 class FAdaptiveStreamingPlayerWorkerThread
 {
 public:
+	static constexpr int64 PeriodicHandlingIntervalMSec = 20;
+
 	static TSharedPtrTS<FAdaptiveStreamingPlayerWorkerThread> Create(bool bUseSharedWorkerThread);
 
 	void AddPlayerInstance(FAdaptiveStreamingPlayer* Instance)
@@ -1875,7 +1877,7 @@ private:
 
 		TSharedPtrTS<FAdaptiveStreamingPlayerWorkerThread>	SharedWorkerThread;
 		TQueue<FMessage, EQueueMode::Mpsc>					WorkMessages;
-		bool												bPumpOutputHandlers = false;
+		std::atomic<bool>									bPumpOutputHandlers { false };
 	};
 
 	struct FPendingStartRequest
@@ -2355,6 +2357,7 @@ private:
 	TSharedPtrTS<FAdaptiveStreamingPlayerEventHandler>					EventDispatcher;
 	TSharedPtrTS<FAdaptiveStreamingPlayerWorkerThread>					SharedWorkerThread;
 	FWorkerThreadMessages												WorkerThread;
+	int64																LastFullHandleOnceMSec;
 	IAdaptiveStreamingPlayer::FCreateParam::EWorkerThreads				UseSharedWorkerThreads;
 
 	FParamDictTS														MediaInfoDictionary;
