@@ -1003,8 +1003,8 @@ void FPlayWorldCommandCallbacks::ResumePlaySession_Clicked()
 	{
 		LeaveDebuggingMode();
 		GUnrealEd->PlaySessionResumed();
-		uint32 UserIndex = 0;
-		FSlateApplication::Get().SetUserFocusToGameViewport(UserIndex);
+		// Every local player has its own Slate user, so give all of them their focus back, not only user 0.
+		FSlateApplication::Get().SetAllUserFocusToGameViewport();
 	}
 }
 
@@ -1819,8 +1819,8 @@ void FInternalPlayWorldCommandCallbacks::TogglePlayPause_Clicked()
 		{
 			LeaveDebuggingMode();
 			GUnrealEd->PlaySessionResumed();
-			uint32 UserIndex = 0;
-			FSlateApplication::Get().SetUserFocusToGameViewport(UserIndex);
+			// Every local player has its own Slate user, so give all of them their focus back, not only user 0.
+			FSlateApplication::Get().SetAllUserFocusToGameViewport();
 		}
 		else
 		{
