@@ -231,7 +231,7 @@ namespace uba
 				if (*path) { error = ENOTDIR; return -1; }
 				if (!g_runningRemote)
 					return Real_fchownat(error, dirfd, path, owner, group, flags);
-				struct stat attr;
+				struct stat attr = {};
 				return Real_fstat(error, dirfd, &attr) == 0 ? preserveOwner(attr.st_mode) : -1;
 			}
 			absolute.Append(fo->fileInfo->originalName);

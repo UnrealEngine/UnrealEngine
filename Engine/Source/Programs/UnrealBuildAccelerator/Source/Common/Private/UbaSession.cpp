@@ -3508,9 +3508,7 @@ namespace uba
 		// open→unlink→close pattern (GNU tac mkstemp+unlink): an entry in deletedFiles here means unlink fired AFTER our open.
 		// Treat the close as a delete — skip writtenFile registration, let the trailing overlay branch record the delete.
 		bool unlinkedWhileOpen = false;
-		bool checkUnlinked = !m_runningRemote;
-		if constexpr (IsWindows)
-			checkUnlinked = true;
+		bool checkUnlinked = IsWindows || !m_runningRemote;
 		if (checkUnlinked && !msg.deleteOnClose && msg.newName.IsEmpty())
 		{
 			OverlayEditScope scope(shared.overlay);

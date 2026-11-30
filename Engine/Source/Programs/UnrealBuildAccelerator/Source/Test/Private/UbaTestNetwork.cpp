@@ -795,7 +795,8 @@ namespace uba
 
 		auto dg = MakeGuard([&]() { client.Disconnect(); });
 		CHECK_TRUE(!client.Connect(clientBackend, TC("127.0.0.1"), port));
-		CHECK_TRUEF(clientWriter.m_warningCount == 1, TC("Client expected 1 error for the rejected connect, got %u"), clientWriter.m_warningCount.load());
+		// The server can reset the connection before the client reads the rejection, and the client then fails without logging
+		CHECK_TRUEF(clientWriter.m_warningCount <= 1, TC("Client expected at most 1 error for the rejected connect, got %u"), clientWriter.m_warningCount.load());
 		CHECK_TRUEF(countingWriter.m_warningCount == 1, TC("Expected 1 warning, got %u"), countingWriter.m_warningCount.load());
 		CHECK_TRUE(server.GetNonUbaConnectionCount() == 0);
 		return true;
