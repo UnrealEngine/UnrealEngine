@@ -218,15 +218,25 @@ void SRigMapperDefinitionGraphEditor::RefreshGraphNode(URigMapperDefinitionEdito
 
 TSet<UObject*> SRigMapperDefinitionGraphEditor::GetSelectedNodes() const
 {
-	if (!GraphEditor.IsValid())
+	if (!GraphEditor.IsValid() || !GraphObj)
 	{
 		return TSet<UObject*>();
 	}
 
-	// FGraphPanelSelectionSet is already a TSet<UObject*>; returned by value because the caller usually
-	// filters it, and because handing out a reference into the graph editor's live selection invites use
-	// after the panel rebuilds it.
-	return GraphEditor->GetSelectedNodes();
+	// Returned by value because the caller usually filters it, and because handing out a reference into the graph
+	// editor's live selection invites use after the panel rebuilds it. The panel's set holds raw pointers the GC does
+	// not see, and undo or a rebuild can remove a selected node from the graph and let it be freed, so only entries
+	// the graph still holds are returned; they are matched by address, never dereferenced.
+	const FGraphPanelSelectionSet& Selection = GraphEditor->GetSelectedNodes();
+	TSet<UObject*> SelectedNodes;
+	for (UEdGraphNode* Node : GraphObj->Nodes)
+	{
+		if (Node && Selection.Contains(Node))
+		{
+			SelectedNodes.Add(Node);
+		}
+	}
+	return SelectedNodes;
 }
 
 void SRigMapperDefinitionGraphEditor::FocusNode(URigMapperDefinitionEditorGraphNode* InNode)
@@ -435,8 +445,7 @@ void SRigMapperDefinitionGraphEditor::OnDeleteSelectedNodes()
 		return;
 	}
 
-	const FGraphPanelSelectionSet& Selection = GraphEditor->GetSelectedNodes();
-	TSharedPtr<FScopedTransaction> Transaction = MakeShared<FScopedTransaction>(FGenericCommands::Get().Delete->GetDescription());
+	const TSet<UObject*> Selection = GetSelectedNodes();
 
 	TArray<UEdGraphNode*> NodesToDelete;
 	NodesToDelete.Reserve(Selection.Num());
@@ -448,6 +457,14 @@ void SRigMapperDefinitionGraphEditor::OnDeleteSelectedNodes()
 			NodesToDelete.Add(Node);
 		}
 	}
+
+	// Opening a transaction drops the redo history even when nothing is then recorded.
+	if (NodesToDelete.IsEmpty())
+	{
+		GraphEditor->ClearSelectionSet();
+		return;
+	}
+	TSharedPtr<FScopedTransaction> Transaction = MakeShared<FScopedTransaction>(FGenericCommands::Get().Delete->GetDescription());
 
 	if (URigMapperDefinitionEditorGraph* RigMapperGraph = Cast<URigMapperDefinitionEditorGraph>(CurrentGraph))
 	{

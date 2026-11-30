@@ -1014,14 +1014,13 @@ void FRigMapperDefinitionEditorToolkit::PostUndo(bool bSuccess)
 			// Every restored node has run PostEditUndo by now, so the recompute a node deferred would repeat this one.
 			URigMapperDefinitionEditorGraphNode::CancelPendingUndoRecompute(Graph);
 		}
-		SelectedGraphNode = nullptr;
-		if (DetailsView)
+		// The graph panel's selection is a set of raw UObject pointers the GC does not see. Undo can take nodes out of
+		// the graph, and a later edit that drops the redo history frees them, so a selection kept across undo is left
+		// dangling; clear it with the Details, Structure and preview selections, as the engine's graph editors do.
+		ClearSelection();
+		if (StructureView)
 		{
-			DetailsView->SetObject(nullptr);
-		}
-		if (StructureView) 
-		{ 
-			StructureView->RebuildTree(); 
+			StructureView->RebuildTree();
 		}
 
 		if (PreviewViewModel.IsValid())
