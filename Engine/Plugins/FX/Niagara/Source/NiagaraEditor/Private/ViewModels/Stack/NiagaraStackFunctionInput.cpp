@@ -3,6 +3,7 @@
 #include "ViewModels/Stack/NiagaraStackFunctionInput.h"
 
 #include "AssetOperations/NiagaraGraphAssetOperations.h"
+#include "AssetOperations/NiagaraModuleAssetOperations.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "NiagaraTypes.h"
 #include "StructUtils/InstancedStruct.h"
@@ -2939,11 +2940,20 @@ void UNiagaraStackFunctionInput::DeleteInput()
 		// the input will prevent us from finding the override pin.
 		RemoveOverridePin();
 		FNiagaraVariable Var = FNiagaraVariable(GetInputType(), GetInputParameterHandle().GetName());
+		// Read while the module is still in its stack, whose output node gives the namespace its stack context targets run in.
+		const TOptional<FName> StackContextNamespace = FNiagaraStackGraphUtilities::GetNamespaceForOutputNode(FNiagaraStackGraphUtilities::GetEmitterOutputNodeForStackNode(*NodeAssignment));
 		NodeAssignment->Modify();
 		NodeAssignment->RemoveParameter(Var);
 		if (CachedSysViewModel->GetSystemStackViewModel())
 			CachedSysViewModel->GetSystemStackViewModel()->InvalidateCachedParameterUsage();
-		CachedSysViewModel->NotifyParameterRemovedExternally(Var, VersionedEmitter.Emitter);
+		FGuid EmitterHandleId;
+		const bool bCleared = UE::Niagara::AssetOperations::FindStackEmitterHandleId(CachedSysViewModel->GetSystem(), *NodeAssignment, EmitterHandleId)
+			&& UE::Niagara::AssetOperations::RemoveUnreferencedParameterUsers(CachedSysViewModel->GetSystem(), EmitterHandleId, { Var }, StackContextNamespace, false);
+		if (!bCleared)
+		{
+			// Still referenced, so nothing announced the change; the relay refreshes the parameter panel's usage.
+			CachedSysViewModel->NotifyParameterRemovedExternally(Var, VersionedEmitter.Emitter);
+		}
 	}
 }
 

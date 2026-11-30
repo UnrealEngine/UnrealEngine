@@ -293,6 +293,7 @@ void FNiagaraSystemViewModel::Initialize(UNiagaraSystem& InSystem, FNiagaraSyste
 	AddSystemEventHandlers();
 	UE::Niagara::AssetOperations::OnGraphChanged().AddSP(this, &FNiagaraSystemViewModel::GraphChanged);
 	UE::Niagara::AssetOperations::OnModuleRemoved().AddSP(this, &FNiagaraSystemViewModel::OnModuleRemoved);
+	UE::Niagara::AssetOperations::OnParameterUsersRemoved().AddSP(this, &FNiagaraSystemViewModel::OnParameterUsersRemoved);
 	UE::Niagara::AssetOperations::OnDataInterfacesRemoved().AddSP(this, &FNiagaraSystemViewModel::OnDataInterfacesRemoved);
 	UE::Niagara::AssetOperations::OnParameterBindingChanged().AddSP(this, &FNiagaraSystemViewModel::OnParameterBindingChanged);
 }
@@ -341,6 +342,7 @@ void FNiagaraSystemViewModel::Cleanup()
 {
 	UE::Niagara::AssetOperations::OnGraphChanged().RemoveAll(this);
 	UE::Niagara::AssetOperations::OnModuleRemoved().RemoveAll(this);
+	UE::Niagara::AssetOperations::OnParameterUsersRemoved().RemoveAll(this);
 	UE::Niagara::AssetOperations::OnDataInterfacesRemoved().RemoveAll(this);
 	UE::Niagara::AssetOperations::OnParameterBindingChanged().RemoveAll(this);
 
@@ -2195,24 +2197,30 @@ void FNiagaraSystemViewModel::ResetStack()
 void FNiagaraSystemViewModel::OnModuleRemoved(UNiagaraSystem& OwningSystem, UNiagaraNodeFunctionCall& ModuleNode,
 	const TArray<UObject*>& RemovedDataInterfaces)
 {
-	if (System == &OwningSystem)
+	if (System != &OwningSystem)
 	{
-		// Parameters only written by a removed assignment are also removed from downstream users like renderer bindings
-		if (const UNiagaraNodeAssignment* AssignmentNode = Cast<UNiagaraNodeAssignment>(&ModuleNode))
+		return;
+	}
+	if (RemovedDataInterfaces.IsEmpty() || RemovedDataInterfaces.ContainsByPredicate([](const UObject* Object) { return Object->IsA<UNiagaraDataInterfaceCurveBase>(); }))
+	{
+		CurveSelectionViewModel->Refresh();
+	}
+	// RemoveModule reinitializes the system's instances; the editor's reset adds rewinding the timeline and preview, and dependent systems when editing an emitter.
+	ResetSystem(ETimeResetMode::AllowResetTime, EMultiResetMode::ResetThisInstance, EReinitMode::ReinitializeSystem);
+	if (EditMode == ENiagaraSystemViewModelEditMode::EmitterAsset && EditorSettings->GetResetDependentSystemsWhenEditingEmitters())
+	{
+		FNiagaraEditorUtilities::ResetSystemsThatReferenceSystemViewModel(*this);
+	}
+}
+
+void FNiagaraSystemViewModel::OnParameterUsersRemoved(UNiagaraSystem& OwningSystem, FGuid EmitterHandleId, const TArray<FNiagaraVariable>& Parameters)
+{
+	if (System == &OwningSystem && EmitterHandleId.IsValid())
+	{
+		if (TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel = GetEmitterHandleViewModelById(EmitterHandleId))
 		{
-			UNiagaraEmitter* Emitter = ModuleNode.GetTypedOuter<UNiagaraEmitter>();
-			// Targets authored in the stack context namespace are bound downstream by the namespace of the stage they run in
-			const TOptional<FName> StackContextNamespace = FNiagaraStackGraphUtilities::GetNamespaceForOutputNode(FNiagaraStackGraphUtilities::GetEmitterOutputNodeForStackNode(ModuleNode));
-			for (FNiagaraVariable AssignmentTarget : AssignmentNode->GetAssignmentTargets())
-			{
-				if (StackContextNamespace.IsSet())
-				{
-					AssignmentTarget.ReplaceRootNamespace(FNiagaraConstants::StackContextNamespaceString, StackContextNamespace.GetValue().ToString());
-				}
-				NotifyParameterRemovedExternally(AssignmentTarget, Emitter);
-			}
+			EmitterHandleViewModel->GetEmitterStackViewModel()->RequestRefreshDeferred();
 		}
-		NotifyDataObjectChanged(RemovedDataInterfaces, ENiagaraDataObjectChange::Removed);
 	}
 }
 

@@ -6,8 +6,11 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AssetOperations/NiagaraModuleAssetOperations.h"
+#include "AssetOperations/NiagaraParameterBindingAssetOperations.h"
 #include "AssetOperations/NiagaraScratchPadAssetOperations.h"
 #include "AssetOperations/NiagaraScriptAssetOperations.h"
+#include "AssetOperations/NiagaraSimulationStageAssetOperations.h"
+#include "AssetOperations/NiagaraSystemAssetOperations.h"
 #include "Editor.h"
 #include "Editor/Transactor.h"
 #include "Misc/ScopeExit.h"
@@ -26,17 +29,21 @@
 #include "NiagaraScriptRuntimeData.h"
 #include "NiagaraScriptMergeManager.h"
 #include "NiagaraScriptSource.h"
+#include "NiagaraSimulationStageBase.h"
+#include "NiagaraSpriteRendererProperties.h"
 #include "NiagaraSystem.h"
 #include "ScopedTransaction.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UpgradeNiagaraScriptResults.h"
 #include "ViewModels/NiagaraCurveSelectionViewModel.h"
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
+#include "ViewModels/NiagaraParameterPanelViewModel.h"
 #include "Toolkits/SystemToolkitModes/NiagaraSystemToolkitModeBase.h"
 #include "ViewModels/NiagaraScratchPadScriptViewModel.h"
 #include "ViewModels/NiagaraScratchPadViewModel.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
 #include "ViewModels/Stack/NiagaraParameterHandle.h"
+#include "ViewModels/Stack/NiagaraStackFunctionInput.h"
 #include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
 #include "ViewModels/Stack/NiagaraStackModuleItem.h"
 #include "ViewModels/Stack/NiagaraStackScriptItemGroup.h"
@@ -83,6 +90,9 @@ BEGIN_DEFINE_SPEC(FNiagaraModuleAssetOperationsSpec, "Niagara.Editor.AssetOperat
 	int32 GlobalRemovalNotifications = 0;
 	bool bNotificationInsideTransaction = false;
 	TArray<UObject*> RemovedModuleDataInterfaces;
+	UNiagaraSpriteRendererProperties* Sprite = nullptr;
+	UNiagaraNodeOutput* UpdateOutput = nullptr;
+	FNiagaraVariable RemovalColor;
 
 	void CreateModel(bool bReadOnly = false, bool bProcessingOnly = false);
 	UNiagaraStackModuleItem* FindModuleItem(FGuid Id, bool bSystemStack = false);
@@ -705,6 +715,180 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 			NSLOCTEXT("NiagaraStackModuleItem", "CantDeleteOwnerDisabledToolTip",
 				"This module can not be deleted because its owner is disabled.").ToString());
 		TestTrue(TEXT("Owner gate does not change native inheritance eligibility"), Item->CanMoveAndDelete());
+	});
+
+	Describe("Removing a Set Parameters module", [this]()
+	{
+		BeforeEach([this]()
+		{
+			// These remove modules other than the fixture's, which its removal check expects.
+			OnModuleRemoved().Remove(RemovedDelegateHandle);
+			RemovalColor = FNiagaraVariable(FNiagaraTypeDefinition::GetColorDef(), FName("Particles.RemovalColor"));
+			const FVersionedNiagaraEmitter Instance = System->GetEmitterHandles()[0].GetInstance();
+			Sprite = NewObject<UNiagaraSpriteRendererProperties>(Instance.Emitter, NAME_None, RF_Transactional);
+			Instance.Emitter->AddRenderer(Sprite, Instance.Version);
+			UpdateOutput = Graph->FindOutputNode(ENiagaraScriptUsage::ParticleUpdateScript);
+		});
+
+		It("Clears a renderer binding to a parameter only it wrote, with no editor open, in one undo step", [this]()
+		{
+			UNiagaraNodeAssignment* Write = FNiagaraStackGraphUtilities::AddParameterModuleToStack({ RemovalColor }, *UpdateOutput, INDEX_NONE, { FString() });
+			if (!TestNotNull(TEXT("The Set Parameters module is added"), Write) || !TestTrue(TEXT("The sprite binds the colour"), SetParameterBinding(*Sprite, Sprite->ColorBinding, RemovalColor, false)))
+			{
+				return;
+			}
+			GEditor->Trans->Reset(NSLOCTEXT("NiagaraModuleAssetOperationsTests", "Bound", "Colour bound"));
+			FNiagaraEditorTestUtilities::TScopedDelegateCounter Cleared(OnParameterUsersRemoved());
+			TestTrue(TEXT("Removal succeeds"), RemoveModule(*System, EmitterId, *Write));
+			TestTrue(TEXT("The binding is reset"), IsParameterBindingAtDefault(*Sprite, Sprite->ColorBinding));
+			TestEqual(TEXT("The cleanup is announced once, inside the transaction"), Cleared.CountInsideTransaction, 1);
+			TestEqual(TEXT("It is one undo step"), GEditor->Trans->GetQueueLength(), 1);
+			TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+			TestTrue(TEXT("Undo brings the module back"), Graph->Nodes.Contains(Write));
+			TestEqual(TEXT("Undo restores the binding"), Sprite->ColorBinding.GetParamMapBindableVariable().GetName(), RemovalColor.GetName());
+			TestTrue(TEXT("Redo"), GEditor->RedoTransaction());
+			TestTrue(TEXT("Redo resets the binding again"), IsParameterBindingAtDefault(*Sprite, Sprite->ColorBinding));
+		});
+
+		It("Keeps the binding while another module still writes the parameter", [this]()
+		{
+			UNiagaraNodeAssignment* Write = FNiagaraStackGraphUtilities::AddParameterModuleToStack({ RemovalColor }, *UpdateOutput, INDEX_NONE, { FString() });
+			TestNotNull(TEXT("A second module writes the colour"), FNiagaraStackGraphUtilities::AddParameterModuleToStack({ RemovalColor }, *UpdateOutput, INDEX_NONE, { FString() }));
+			if (!TestNotNull(TEXT("The Set Parameters module is added"), Write) || !TestTrue(TEXT("The sprite binds the colour"), SetParameterBinding(*Sprite, Sprite->ColorBinding, RemovalColor, false)))
+			{
+				return;
+			}
+			FNiagaraEditorTestUtilities::TScopedDelegateCounter Cleared(OnParameterUsersRemoved());
+			TestTrue(TEXT("Removal succeeds"), RemoveModule(*System, EmitterId, *Write));
+			TestEqual(TEXT("The binding is kept"), Sprite->ColorBinding.GetParamMapBindableVariable().GetName(), RemovalColor.GetName());
+			TestEqual(TEXT("Nothing is announced"), Cleared.Count, 0);
+		});
+
+		It("Clears a stack context target in the namespace of the simulation stage it runs in", [this]()
+		{
+			UNiagaraSimulationStageBase* Stage = AddSimulationStage(System->GetEmitterHandles()[0].GetInstance(), UNiagaraSimulationStageGeneric::StaticClass(), INDEX_NONE, false);
+			UNiagaraNodeOutput* StageOutput = Stage != nullptr ? Graph->FindOutputNode(ENiagaraScriptUsage::ParticleSimulationStageScript, Stage->Script->GetUsageId()) : nullptr;
+			if (!TestNotNull(TEXT("The stage has a stack"), StageOutput))
+			{
+				return;
+			}
+			const FNiagaraVariable StackContextColor(RemovalColor.GetType(), FName("StackContext.RemovalColor"));
+			UNiagaraNodeAssignment* Write = FNiagaraStackGraphUtilities::AddParameterModuleToStack({ StackContextColor }, *StageOutput, INDEX_NONE, { FString() });
+			if (!TestNotNull(TEXT("The stage writes the colour"), Write) || !TestTrue(TEXT("The sprite binds the particle colour"), SetParameterBinding(*Sprite, Sprite->ColorBinding, RemovalColor, false)))
+			{
+				return;
+			}
+			TestTrue(TEXT("Removal succeeds"), RemoveModule(*System, EmitterId, *Write));
+			TestTrue(TEXT("The particle binding is reset"), IsParameterBindingAtDefault(*Sprite, Sprite->ColorBinding));
+		});
+
+		It("Records the system when it removes an exposed User parameter, and opens no transaction when there is nothing to clear", [this]()
+		{
+			const FNiagaraVariable UserValue(FNiagaraTypeDefinition::GetFloatDef(), FName("User.RemovalValue"));
+			AddUserParameter(*System, UserValue, false);
+			GEditor->Trans->Reset(NSLOCTEXT("NiagaraModuleAssetOperationsTests", "UserAdded", "User parameter added"));
+			RemoveUnreferencedParameterUsers(*System, FGuid(), { FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), FName("Module.NotAParameterUser")) });
+			TestEqual(TEXT("Nothing to clear records nothing"), GEditor->Trans->GetQueueLength(), 0);
+			RemoveUnreferencedParameterUsers(*System, FGuid(), { UserValue });
+			TestEqual(TEXT("The exposed parameter is removed"), System->GetExposedParameters().IndexOf(UserValue), INDEX_NONE);
+			TestEqual(TEXT("It is one undo step"), GEditor->Trans->GetQueueLength(), 1);
+			TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+			TestTrue(TEXT("Undo restores the exposed parameter"), System->GetExposedParameters().IndexOf(UserValue) != INDEX_NONE);
+		});
+
+		It("Runs once with an editor open, refreshing its views from the native notification only", [this]()
+		{
+			UNiagaraNodeAssignment* Write = FNiagaraStackGraphUtilities::AddParameterModuleToStack({ RemovalColor }, *UpdateOutput, INDEX_NONE, { FString() });
+			if (!TestNotNull(TEXT("The Set Parameters module is added"), Write) || !TestTrue(TEXT("The sprite binds the colour"), SetParameterBinding(*Sprite, Sprite->ColorBinding, RemovalColor, false)))
+			{
+				return;
+			}
+			CreateModel();
+			TSharedRef<FNiagaraSystemToolkitParameterPanelViewModel> Panel = MakeShared<FNiagaraSystemToolkitParameterPanelViewModel>(Model.ToSharedRef());
+			Panel->Init({});
+			ON_SCOPE_EXIT
+			{
+				Panel->Cleanup();
+			};
+			TestTrue(TEXT("The panel listens to the native notification"), OnParameterUsersRemoved().IsBoundToObject(&Panel.Get()));
+			FNiagaraEditorTestUtilities::TScopedDelegateCounter Cleared(OnParameterUsersRemoved());
+			FNiagaraEditorTestUtilities::TScopedDelegateCounter Relayed(Model->OnParameterRemovedExternally());
+			TestTrue(TEXT("Removal succeeds"), RemoveModule(*System, EmitterId, *Write));
+			TestTrue(TEXT("The binding is reset"), IsParameterBindingAtDefault(*Sprite, Sprite->ColorBinding));
+			TestEqual(TEXT("The cleanup runs once"), Cleared.Count, 1);
+			TestEqual(TEXT("The view model no longer relays the targets to the panel"), Relayed.Count, 0);
+		});
+
+		It("Deleting one Set Parameters entry in the stack clears what read it", [this]()
+		{
+			const FNiagaraVariable KeptValue(FNiagaraTypeDefinition::GetFloatDef(), FName("Particles.KeptValue"));
+			UNiagaraNodeAssignment* Write = FNiagaraStackGraphUtilities::AddParameterModuleToStack({ RemovalColor, KeptValue }, *UpdateOutput, INDEX_NONE, { FString(), TEXT("0.0") });
+			if (!TestNotNull(TEXT("The Set Parameters module is added"), Write) || !TestTrue(TEXT("The sprite binds the colour"), SetParameterBinding(*Sprite, Sprite->ColorBinding, RemovalColor, false)))
+			{
+				return;
+			}
+			CreateModel();
+			UNiagaraStackModuleItem* Item = FindModuleItem(Write->NodeGuid);
+			TArray<UNiagaraStackFunctionInput*> Inputs;
+			if (Item != nullptr)
+			{
+				Item->GetUnfilteredChildrenOfType(Inputs, true);
+			}
+			UNiagaraStackFunctionInput** ColorInput = Inputs.FindByPredicate([this](const UNiagaraStackFunctionInput* Input) { return Input->GetInputParameterHandle().GetName() == RemovalColor.GetName(); });
+			if (!TestNotNull(TEXT("The stack lists the colour entry"), ColorInput))
+			{
+				return;
+			}
+			FNiagaraEditorTestUtilities::TScopedDelegateCounter Relayed(Model->OnParameterRemovedExternally());
+			(*ColorInput)->DeleteInput();
+			TestTrue(TEXT("The binding is reset"), IsParameterBindingAtDefault(*Sprite, Sprite->ColorBinding));
+			TestTrue(TEXT("The other entry stays"), Write->GetAssignmentTargets().Contains(KeptValue));
+			TestEqual(TEXT("The cleanup's own notification refreshes the views"), Relayed.Count, 0);
+		});
+
+		It("Deleting an entry another module still writes keeps the binding and still refreshes the parameter panel", [this]()
+		{
+			const FNiagaraVariable KeptValue(FNiagaraTypeDefinition::GetFloatDef(), FName("Particles.KeptValue"));
+			UNiagaraNodeAssignment* Write = FNiagaraStackGraphUtilities::AddParameterModuleToStack({ RemovalColor, KeptValue }, *UpdateOutput, INDEX_NONE, { FString(), TEXT("0.0") });
+			TestNotNull(TEXT("A second module writes the colour"), FNiagaraStackGraphUtilities::AddParameterModuleToStack({ RemovalColor }, *UpdateOutput, INDEX_NONE, { FString() }));
+			if (!TestNotNull(TEXT("The Set Parameters module is added"), Write) || !TestTrue(TEXT("The sprite binds the colour"), SetParameterBinding(*Sprite, Sprite->ColorBinding, RemovalColor, false)))
+			{
+				return;
+			}
+			CreateModel();
+			UNiagaraStackModuleItem* Item = FindModuleItem(Write->NodeGuid);
+			TArray<UNiagaraStackFunctionInput*> Inputs;
+			if (Item != nullptr)
+			{
+				Item->GetUnfilteredChildrenOfType(Inputs, true);
+			}
+			UNiagaraStackFunctionInput** ColorInput = Inputs.FindByPredicate([this](const UNiagaraStackFunctionInput* Input) { return Input->GetInputParameterHandle().GetName() == RemovalColor.GetName(); });
+			if (!TestNotNull(TEXT("The stack lists the colour entry"), ColorInput))
+			{
+				return;
+			}
+			FNiagaraEditorTestUtilities::TScopedDelegateCounter Cleared(OnParameterUsersRemoved());
+			FNiagaraEditorTestUtilities::TScopedDelegateCounter Relayed(Model->OnParameterRemovedExternally());
+			(*ColorInput)->DeleteInput();
+			TestEqual(TEXT("The binding is kept"), Sprite->ColorBinding.GetParamMapBindableVariable().GetName(), RemovalColor.GetName());
+			TestEqual(TEXT("Nothing is cleared"), Cleared.Count, 0);
+			TestEqual(TEXT("The relay asks the parameter panel to refresh"), Relayed.Count, 1);
+		});
+	});
+
+	It("Removing a module with a data interface refreshes the system's compiled data without an editor", [this]()
+	{
+		AddCurveInput(*Module, "Curve");
+		System->RequestCompile(true);
+		System->WaitForCompilationComplete(true, false);
+		const TSharedPtr<const FNiagaraScriptRuntimeData> Before = System->GetScriptRuntimeData(FGuid(), ENiagaraScriptUsage::SystemSpawnScript, FGuid());
+		if (!TestTrue(TEXT("The system has runtime data"), Before.IsValid()))
+		{
+			return;
+		}
+		TestTrue(TEXT("Removal succeeds"), RemoveModule(*System, EmitterId, *Module));
+		const TSharedPtr<const FNiagaraScriptRuntimeData> After = System->GetScriptRuntimeData(FGuid(), ENiagaraScriptUsage::SystemSpawnScript, FGuid());
+		TestTrue(TEXT("The runtime data is rebuilt"), After.IsValid() && After != Before);
 	});
 
 	Describe("AddModule", [this]()

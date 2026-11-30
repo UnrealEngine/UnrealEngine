@@ -5,6 +5,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AssetOperations/NiagaraModuleAssetOperations.h"
+#include "AssetOperations/NiagaraParameterBindingAssetOperations.h"
 #include "Blueprint/ScriptExceptionCapture.h"
 #include "EditApi/NiagaraEditApiCodeModules.h"
 #include "EditApi/NiagaraEditApiLightweight.h"
@@ -26,6 +27,7 @@
 #include "NiagaraScriptMergeManager.h"
 #include "NiagaraScriptSource.h"
 #include "NiagaraSimulationStageBase.h"
+#include "NiagaraSpriteRendererProperties.h"
 #include "NiagaraSystem.h"
 #include "ScopedTransaction.h"
 #include "UObject/StrongObjectPtr.h"
@@ -463,6 +465,28 @@ void FNiagaraEditApiStacksSpec::Define()
 		TestTrue(TEXT("The inherited module stays"), GetNodeIds(&Handle(), ENiagaraScriptUsage::EmitterSpawnScript).Contains(InheritedModuleId));
 		TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
 		TestTrue(TEXT("Undo brings the removed module back"), GetNodeIds(&Handle(), ENiagaraScriptUsage::ParticleUpdateScript).Contains(Id.GetGuid()));
+	});
+	It("Removing a Set Parameters module with no editor open clears what read its target, in the same undo step", [this]()
+	{
+		const FNiagaraVariable Color(FNiagaraTypeDefinition::GetColorDef(), FName("Particles.StacksRemovalColor"));
+		const FVersionedNiagaraEmitter Instance = Handle().GetInstance();
+		UNiagaraSpriteRendererProperties* Sprite = NewObject<UNiagaraSpriteRendererProperties>(Instance.Emitter, NAME_None, RF_Transactional);
+		Instance.Emitter->AddRenderer(Sprite, Instance.Version);
+		UNiagaraGraph* Graph = CastChecked<UNiagaraScriptSource>(Handle().GetEmitterData()->GraphSource)->NodeGraph;
+		UNiagaraNodeAssignment* Write = FNiagaraStackGraphUtilities::AddParameterModuleToStack({ Color }, *Graph->FindOutputNode(ENiagaraScriptUsage::ParticleUpdateScript), INDEX_NONE, { FString() });
+		if (!TestNotNull(TEXT("The Set Parameters module is added"), Write) || !TestTrue(TEXT("The sprite binds the colour"), UE::Niagara::AssetOperations::SetParameterBinding(*Sprite, Sprite->ColorBinding, Color, false)))
+		{
+			return;
+		}
+		Transactions->Reset(NSLOCTEXT("NiagaraEditApiStacksTests", "ColourBound", "Colour bound"));
+		const FNiagaraApiScriptStack Update = FindStack(ENiagaraEditApiScriptUsage::ParticleUpdate);
+		const FNiagaraApiModuleId Id(Write->NodeGuid);
+		TestNotRaised(TEXT("Removing"), [this, &Update, &Id]() { Stacks()->RemoveModule(System.Get(), Update, Id); });
+		TestTrue(TEXT("The binding is reset"), UE::Niagara::AssetOperations::IsParameterBindingAtDefault(*Sprite, Sprite->ColorBinding));
+		TestFalse(TEXT("No view of the system was needed"), TNiagaraViewModelManager<UNiagaraSystem, FNiagaraSystemViewModel>::GetExistingViewModelForObject(System.Get()).IsValid());
+		TestEqual(TEXT("It is one undo step"), Transactions->GetQueueLength(), 1);
+		TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+		TestEqual(TEXT("Undo restores the binding"), Sprite->ColorBinding.GetParamMapBindableVariable().GetName(), Color.GetName());
 	});
 }
 

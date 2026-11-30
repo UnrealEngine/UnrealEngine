@@ -870,6 +870,7 @@ void FNiagaraSystemToolkitParameterPanelViewModel::Cleanup()
 
 	SystemViewModel->OnSystemCompiled().RemoveAll(this);
 	SystemViewModel->OnParameterRemovedExternally().RemoveAll(this);
+	UE::Niagara::AssetOperations::OnParameterUsersRemoved().RemoveAll(this);
 	SystemViewModel->OnParameterRenamedExternally().RemoveAll(this);
 
 	SystemViewModel->GetOnSubscribedParameterDefinitionsChangedDelegate().RemoveAll(this);
@@ -941,6 +942,7 @@ void FNiagaraSystemToolkitParameterPanelViewModel::Init(const FSystemToolkitUICo
 	// Bind OnChanged() bindings for compilation and external parameter modifications.
 	SystemViewModel->OnSystemCompiled().AddSP(this, &FNiagaraSystemToolkitParameterPanelViewModel::RefreshNextTick);
 	SystemViewModel->OnParameterRemovedExternally().AddSP(this, &FNiagaraSystemToolkitParameterPanelViewModel::OnParameterRemovedExternally);
+	UE::Niagara::AssetOperations::OnParameterUsersRemoved().AddSP(this, &FNiagaraSystemToolkitParameterPanelViewModel::OnParameterUsersRemoved);
 	SystemViewModel->OnParameterRenamedExternally().AddSP(this, &FNiagaraSystemToolkitParameterPanelViewModel::OnParameterRenamedExternally);
 
 	// Bind OnChanged() bindings for parameter definitions.
@@ -2596,67 +2598,38 @@ void FNiagaraSystemToolkitParameterPanelViewModel::OnParameterRenamedExternally(
 
 void FNiagaraSystemToolkitParameterPanelViewModel::OnParameterRemovedExternally(const FNiagaraVariableBase& InOldVar,  UNiagaraEmitter* InOptionalEmitter)
 {
-	using namespace NiagaraParameterPanelViewModelPrivate;
-
-	// See if this was the last reference to the parameter being removed, if so, remove it from all locations downstream, like renderer bindings.
-
-	// Emitter & Particle namespaces are just for the ones actively being worked on.
-	if (InOldVar.IsInNameSpace(FNiagaraConstants::EmitterNamespaceString) ||
-		InOldVar.IsInNameSpace(FNiagaraConstants::ParticleAttributeNamespaceString))
+	// The cleanup is the native operation's; the panel refreshes its usage even when nothing was cleared.
+	UNiagaraSystem& System = SystemViewModel->GetSystem();
+	const FNiagaraVariable Parameter(InOldVar);
+	if (InOldVar.IsInNameSpace(FNiagaraConstants::EmitterNamespaceString) || InOldVar.IsInNameSpace(FNiagaraConstants::ParticleAttributeNamespaceString))
 	{
-		const TArray<FGuid>& SelectedEmitterHandleIds = SystemViewModel->GetSelectionViewModel()->GetSelectedEmitterHandleIds();
-
-		// When the emitter is not known we might have multiple selections, so we have to go through all independently and examine them.
+		// Without the emitter, the selected emitters are the ones being worked on.
+		TArray<FGuid> EmitterHandleIds;
+		for (const FNiagaraEmitterHandle& Handle : System.GetEmitterHandles())
 		{
-			const TArray<TSharedRef<FNiagaraEmitterHandleViewModel>>& EmitterHandleViewModels = SystemViewModel->GetEmitterHandleViewModels();
-			for (const TSharedRef<FNiagaraEmitterHandleViewModel>& EmitterHandleViewModel : EmitterHandleViewModels)
+			if (InOptionalEmitter != nullptr ? Handle.GetInstance().Emitter == InOptionalEmitter : SystemViewModel->GetSelectionViewModel()->GetSelectedEmitterHandleIds().Contains(Handle.GetId()))
 			{
-				if (!IsEmitterAffected(EmitterHandleViewModel.Get(), InOptionalEmitter, SelectedEmitterHandleIds))
-				{
-					continue;
-				}
-
-				FVersionedNiagaraEmitter VersionedEmitter = EmitterHandleViewModel->GetEmitterHandle()->GetInstance();
-				FVersionedNiagaraEmitterData* EmitterData = VersionedEmitter.GetEmitterData();
-				UNiagaraGraph* Graph = EmitterData ? static_cast<UNiagaraScriptSource*>(EmitterData->GraphSource)->NodeGraph.Get() : nullptr;
-				if (Graph == nullptr || IsParameterReferencedByGraph(Graph, InOldVar))
-				{
-					continue;
-				}
-
-				VersionedEmitter.Emitter->HandleVariableRemoved(InOldVar, true, VersionedEmitter.Version);
-				EmitterHandleViewModel->GetEmitterStackViewModel()->RequestRefreshDeferred();
+				EmitterHandleIds.Add(Handle.GetId());
 			}
 		}
-	}
-	// User and System need to be checked for all graphs as they could be used anywhere.
-	else if (InOldVar.IsInNameSpace(FNiagaraConstants::UserNamespaceString) ||
-		InOldVar.IsInNameSpace(FNiagaraConstants::SystemNamespaceString))
-	{		
-		TArray<UNiagaraGraph*> Graphs;
-		Graphs.Add(SystemScriptGraph.Get());
-
-		const TArray<TSharedRef<FNiagaraEmitterHandleViewModel>>& EmitterHandleViewModels = SystemViewModel->GetEmitterHandleViewModels();
-		for (const TSharedRef<FNiagaraEmitterHandleViewModel>& EmitterHandleViewModel : EmitterHandleViewModels)
+		for (const FGuid& EmitterHandleId : EmitterHandleIds)
 		{
-			FVersionedNiagaraEmitterData* EmitterData = EmitterHandleViewModel->GetEmitterHandle()->GetEmitterData();
-			if (EmitterData && EmitterData->GraphSource)
-			{
-				if (UNiagaraGraph* Graph = static_cast<UNiagaraScriptSource*>(EmitterData->GraphSource)->NodeGraph)
-				{
-					Graphs.Add(Graph);
-				}
-			}
-		}
-
-		const bool bFound = Graphs.ContainsByPredicate([&InOldVar](const UNiagaraGraph* Graph) { return IsParameterReferencedByGraph(Graph, InOldVar); });
-		if (!bFound)
-		{
-			SystemViewModel->GetSystem().HandleVariableRemoved(InOldVar, true);
+			UE::Niagara::AssetOperations::RemoveUnreferencedParameterUsers(System, EmitterHandleId, { Parameter }, TOptional<FName>(), false);
 		}
 	}
-
+	else
+	{
+		UE::Niagara::AssetOperations::RemoveUnreferencedParameterUsers(System, FGuid(), { Parameter }, TOptional<FName>(), false);
+	}
 	Refresh();
+}
+
+void FNiagaraSystemToolkitParameterPanelViewModel::OnParameterUsersRemoved(UNiagaraSystem& OwningSystem, FGuid EmitterHandleId, const TArray<FNiagaraVariable>& Parameters)
+{
+	if (&OwningSystem == &SystemViewModel->GetSystem())
+	{
+		Refresh();
+	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////

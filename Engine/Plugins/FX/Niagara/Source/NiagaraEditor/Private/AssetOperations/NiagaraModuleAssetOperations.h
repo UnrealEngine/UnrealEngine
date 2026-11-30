@@ -3,9 +3,12 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Delegates/Delegate.h"
 #include "Misc/Guid.h"
+#include "Misc/Optional.h"
 #include "Templates/Function.h"
+#include "UObject/NameTypes.h"
 
 class FText;
 class UObject;
@@ -15,6 +18,7 @@ class UNiagaraNodeOutput;
 class UNiagaraScript;
 class UNiagaraSystem;
 enum class ENiagaraScriptUsage : uint8;
+struct FNiagaraVariable;
 struct FVersionedNiagaraEmitter;
 
 namespace UE::Niagara::AssetOperations
@@ -22,6 +26,7 @@ namespace UE::Niagara::AssetOperations
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnModuleEnabledChanged, UNiagaraNodeFunctionCall&);
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnModuleRemoved, UNiagaraSystem&, UNiagaraNodeFunctionCall&, const TArray<UObject*>&);
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnModuleAdded, UNiagaraSystem&, UNiagaraNodeFunctionCall&);
+	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnParameterUsersRemoved, UNiagaraSystem&, FGuid, const TArray<FNiagaraVariable>&);
 
 	/** Broadcasts after applying the enabled state, including repeated values, within the operation's transaction scope. */
 	FOnModuleEnabledChanged& OnModuleEnabledChanged();
@@ -32,15 +37,30 @@ namespace UE::Niagara::AssetOperations
 	/** Broadcasts after AddModule placed the module and laid out its graph, within the transaction scope. */
 	FOnModuleAdded& OnModuleAdded();
 
+	/** Broadcasts within the transaction scope with the emitter handle id given to RemoveUnreferencedParameterUsers and the parameters it cleared. */
+	FOnParameterUsersRemoved& OnParameterUsersRemoved();
+
 	/** BaseEmitter is selected by the caller; an empty context treats modules as non-inherited. */
 	bool CanMoveAndDeleteModule(const UNiagaraNodeFunctionCall& ModuleNode, const UNiagaraNodeOutput& OutputNode,
 		FVersionedNiagaraEmitter BaseEmitter);
 
 	void SetModuleEnabled(UNiagaraNodeFunctionCall& ModuleNode, bool bEnabled, bool bShouldTransact = true);
 
-	/** Requires a valid stack in OwningSystem. Successful removal publishes OnModuleRemoved. */
-	bool RemoveModule(UNiagaraSystem& OwningSystem, FGuid OwningEmitterId, UNiagaraNodeFunctionCall& ModuleNode,
-		bool bShouldTransact = true);
+	/**
+	 * Requires a valid stack in OwningSystem. Removing a Set Parameters module also clears what read its targets downstream, as
+	 * RemoveUnreferencedParameterUsers does, and running instances are reset. Successful removal publishes OnModuleRemoved.
+	 */
+	bool RemoveModule(UNiagaraSystem& OwningSystem, FGuid OwningEmitterId, UNiagaraNodeFunctionCall& ModuleNode, bool bShouldTransact = true);
+
+	/**
+	 * For each parameter no graph references any more, clears what reads it outside the graphs: renderer and simulation stage bindings and, for a
+	 * User parameter, data interface user parameter bindings and the exposed parameter. Emitter and Particles parameters are looked up in the
+	 * EmitterHandleId emitter's graph and cleared from that emitter; User and System parameters in the system's and every emitter's graph and
+	 * cleared from all of them; other namespaces are left alone. StackContext parameters, as a Set Parameters module in a simulation stage writes
+	 * them, are read in StackContextNamespace, the namespace of the stage they run in. Publishes OnParameterUsersRemoved and returns true when
+	 * it clears any.
+	 */
+	bool RemoveUnreferencedParameterUsers(UNiagaraSystem& System, FGuid EmitterHandleId, TConstArrayView<FNiagaraVariable> Parameters, TOptional<FName> StackContextNamespace = TOptional<FName>(), bool bShouldTransact = true);
 
 	/**
 	 * The output node of one of the system's stacks: a system stack with an invalid EmitterHandleId, else that emitter's, with UsageId telling

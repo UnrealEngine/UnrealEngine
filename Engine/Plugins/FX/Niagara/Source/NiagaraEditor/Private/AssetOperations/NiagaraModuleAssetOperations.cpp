@@ -2,11 +2,14 @@
 
 #include "AssetOperations/NiagaraModuleAssetOperations.h"
 
+#include "NiagaraCommon.h"
+#include "NiagaraConstants.h"
 #include "NiagaraDataInterface.h"
 #include "NiagaraEditorUtilities.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraEmitterHandle.h"
 #include "NiagaraGraph.h"
+#include "NiagaraNodeAssignment.h"
 #include "NiagaraNodeFunctionCall.h"
 #include "NiagaraNodeInput.h"
 #include "NiagaraNodeOutput.h"
@@ -41,6 +44,120 @@ FOnModuleAdded& OnModuleAdded()
 	return Delegate;
 }
 
+FOnParameterUsersRemoved& OnParameterUsersRemoved()
+{
+	static FOnParameterUsersRemoved Delegate;
+	return Delegate;
+}
+
+namespace ModuleAssetOperationsPrivate
+{
+	UNiagaraGraph* GetEmitterGraph(const FNiagaraEmitterHandle& Handle)
+	{
+		const FVersionedNiagaraEmitterData* EmitterData = Handle.GetEmitterData();
+		const UNiagaraScriptSource* Source = EmitterData != nullptr ? Cast<UNiagaraScriptSource>(EmitterData->GraphSource) : nullptr;
+		return Source != nullptr ? Source->NodeGraph : nullptr;
+	}
+
+	// Parameters a user created, or a binding names, leave empty reference collections behind, so only real references count.
+	bool IsReferencedByGraph(const UNiagaraGraph* Graph, const FNiagaraVariable& Parameter)
+	{
+		const FNiagaraGraphParameterReferenceCollection* References = Graph != nullptr ? Graph->GetParameterReferenceMap().Find(Parameter) : nullptr;
+		return References != nullptr && References->ParameterReferences.Num() > 0;
+	}
+
+	/** The parameters RemoveUnreferencedParameterUsers would clear, with stack context ones in the namespace they run in. */
+	TArray<FNiagaraVariable> FindUnreferencedParameters(const UNiagaraSystem& System, FGuid EmitterHandleId, TConstArrayView<FNiagaraVariable> Parameters, TOptional<FName> StackContextNamespace)
+	{
+		const FNiagaraEmitterHandle* OwningHandle = EmitterHandleId.IsValid() ? System.GetEmitterHandles().FindByPredicate([&EmitterHandleId](const FNiagaraEmitterHandle& Handle) { return Handle.GetId() == EmitterHandleId; }) : nullptr;
+		TArray<const UNiagaraGraph*> AllGraphs;
+		if (const UNiagaraScriptSource* SystemSource = System.GetSystemSpawnScript() != nullptr ? Cast<UNiagaraScriptSource>(System.GetSystemSpawnScript()->GetLatestSource()) : nullptr)
+		{
+			AllGraphs.Add(SystemSource->NodeGraph);
+		}
+		for (const FNiagaraEmitterHandle& Handle : System.GetEmitterHandles())
+		{
+			if (const UNiagaraGraph* Graph = GetEmitterGraph(Handle))
+			{
+				AllGraphs.Add(Graph);
+			}
+		}
+
+		TArray<FNiagaraVariable> Unreferenced;
+		for (const FNiagaraVariable& Authored : Parameters)
+		{
+			FNiagaraVariable Parameter = Authored;
+			if (StackContextNamespace.IsSet())
+			{
+				Parameter.ReplaceRootNamespace(FNiagaraConstants::StackContextNamespaceString, StackContextNamespace->ToString());
+			}
+			if (Parameter.IsInNameSpace(FNiagaraConstants::EmitterNamespaceString) || Parameter.IsInNameSpace(FNiagaraConstants::ParticleAttributeNamespaceString))
+			{
+				const UNiagaraGraph* Graph = OwningHandle != nullptr ? GetEmitterGraph(*OwningHandle) : nullptr;
+				if (Graph != nullptr && !IsReferencedByGraph(Graph, Parameter) && !IsReferencedByGraph(Graph, Authored))
+				{
+					Unreferenced.AddUnique(Parameter);
+				}
+			}
+			else if (Parameter.IsInNameSpace(FNiagaraConstants::UserNamespaceString) || Parameter.IsInNameSpace(FNiagaraConstants::SystemNamespaceString))
+			{
+				if (!AllGraphs.ContainsByPredicate([&Parameter](const UNiagaraGraph* Graph) { return IsReferencedByGraph(Graph, Parameter); }))
+				{
+					Unreferenced.AddUnique(Parameter);
+				}
+			}
+		}
+		return Unreferenced;
+	}
+
+	/** Clears Unreferenced, as FindUnreferencedParameters returns them; running instances are left for the caller to reset. */
+	void RemoveParameterUsers(UNiagaraSystem& System, FGuid EmitterHandleId, const TArray<FNiagaraVariable>& Unreferenced)
+	{
+		if (Unreferenced.IsEmpty())
+		{
+			return;
+		}
+		const FNiagaraEmitterHandle* OwningHandle = EmitterHandleId.IsValid() ? System.GetEmitterHandles().FindByPredicate([&EmitterHandleId](const FNiagaraEmitterHandle& Handle) { return Handle.GetId() == EmitterHandleId; }) : nullptr;
+		for (const FNiagaraVariable& Parameter : Unreferenced)
+		{
+			if (Parameter.IsInNameSpace(FNiagaraConstants::UserNamespaceString) || Parameter.IsInNameSpace(FNiagaraConstants::SystemNamespaceString))
+			{
+				// HandleVariableRemoved removes an exposed User parameter without recording the system for undo.
+				System.Modify();
+				System.HandleVariableRemoved(Parameter, false);
+			}
+			else if (OwningHandle != nullptr)
+			{
+				const FVersionedNiagaraEmitter Emitter = OwningHandle->GetInstance();
+				Emitter.Emitter->HandleVariableRemoved(Parameter, false, Emitter.Version);
+			}
+		}
+		OnParameterUsersRemoved().Broadcast(System, EmitterHandleId, Unreferenced);
+	}
+
+	/** The compiled copies of removed data interfaces are refreshed, as the system view model does for an open editor. */
+	void CompleteRemovedDataInterfaces(UNiagaraSystem& System, TConstArrayView<UObject*> RemovedDataInterfaces)
+	{
+		for (UObject* Object : RemovedDataInterfaces)
+		{
+			UNiagaraDataInterface* DataInterface = CastChecked<UNiagaraDataInterface>(Object);
+			if (UNiagaraDataInterface* Compiled = FNiagaraEditorUtilities::GetResolvedRuntimeInstanceForEditorDataInterfaceInstance(System, *DataInterface))
+			{
+				Compiled->Modify(false);
+				DataInterface->CopyTo(Compiled);
+			}
+			else if (System.GetExposedParameters().FindVariableFromDataInterface(DataInterface) != nullptr)
+			{
+				System.GetExposedParameters().OnInterfaceChange();
+			}
+		}
+		if (!RemovedDataInterfaces.IsEmpty())
+		{
+			System.OnCompiledDataInterfaceChanged();
+		}
+	}
+}
+
 bool CanMoveAndDeleteModule(const UNiagaraNodeFunctionCall& ModuleNode, const UNiagaraNodeOutput& OutputNode,
 	FVersionedNiagaraEmitter BaseEmitter)
 {
@@ -66,6 +183,10 @@ bool RemoveModule(UNiagaraSystem& OwningSystem, FGuid OwningEmitterId, UNiagaraN
 	bool bShouldTransact)
 {
 	const FScopedTransaction Transaction(LOCTEXT("RemoveModule", "Delete modules"), bShouldTransact);
+	// Read while the module is still in its stack, whose output node gives the namespace its stack context targets run in.
+	const UNiagaraNodeAssignment* Assignment = Cast<UNiagaraNodeAssignment>(&ModuleNode);
+	const TArray<FNiagaraVariable> AssignmentTargets = Assignment != nullptr ? Assignment->GetAssignmentTargets() : TArray<FNiagaraVariable>();
+	const TOptional<FName> StackContextNamespace = Assignment != nullptr ? FNiagaraStackGraphUtilities::GetNamespaceForOutputNode(FNiagaraStackGraphUtilities::GetEmitterOutputNodeForStackNode(ModuleNode)) : TOptional<FName>();
 	TArray<TWeakObjectPtr<UNiagaraNodeInput>> RemovedNodes;
 	if (FNiagaraStackGraphUtilities::RemoveModuleFromStack(OwningSystem, OwningEmitterId, ModuleNode, RemovedNodes) == false)
 	{
@@ -83,7 +204,23 @@ bool RemoveModule(UNiagaraSystem& OwningSystem, FGuid OwningEmitterId, UNiagaraN
 			RemovedDataInterfaces.Add(InputNode->GetDataInterface());
 		}
 	}
+	ModuleAssetOperationsPrivate::RemoveParameterUsers(OwningSystem, OwningEmitterId, ModuleAssetOperationsPrivate::FindUnreferencedParameters(OwningSystem, OwningEmitterId, AssignmentTargets, StackContextNamespace));
+	ModuleAssetOperationsPrivate::CompleteRemovedDataInterfaces(OwningSystem, RemovedDataInterfaces);
 	OnModuleRemoved().Broadcast(OwningSystem, ModuleNode, RemovedDataInterfaces);
+	FNiagaraSystemUpdateContext UpdateContext(&OwningSystem, true);
+	return true;
+}
+
+bool RemoveUnreferencedParameterUsers(UNiagaraSystem& System, FGuid EmitterHandleId, TConstArrayView<FNiagaraVariable> Parameters, TOptional<FName> StackContextNamespace, bool bShouldTransact)
+{
+	const TArray<FNiagaraVariable> Unreferenced = ModuleAssetOperationsPrivate::FindUnreferencedParameters(System, EmitterHandleId, Parameters, StackContextNamespace);
+	if (Unreferenced.IsEmpty())
+	{
+		return false;
+	}
+	const FScopedTransaction Transaction(LOCTEXT("RemoveUnreferencedParameterUsers", "Remove parameter users"), bShouldTransact);
+	ModuleAssetOperationsPrivate::RemoveParameterUsers(System, EmitterHandleId, Unreferenced);
+	FNiagaraSystemUpdateContext UpdateContext(&System, true);
 	return true;
 }
 
