@@ -36,11 +36,15 @@
 #include "StructUtils/InstancedStruct.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
+#include "Tests/ScopedFakePackageSave.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
 namespace UE::CustomizableObjectScripting::Tests
 {
+	using UE::Automation::FScopedFakePackageSave;
+
+
 	/** A project asset reference policy for tests: refuses the assets whose path contains Marker. */
 	class FRefusingAssetReferenceFilter : public IAssetReferenceFilter
 	{
@@ -1074,6 +1078,15 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 				[](const FCustomizableObjectScriptingNodeTypeInfo& Type) { return Type.bIsExperimental || Type.bIsDeprecated; }));
 			TestTrue(TEXT("Filter"), Scripting->ListNodeTypes(TEXT("FloatParameter"), true).ContainsByPredicate(
 				[](const FCustomizableObjectScriptingNodeTypeInfo& Type) { return Type.NodeType == TEXT("UCustomizableObjectNodeFloatParameter"); }));
+		});
+
+		It(TEXT("refuses to list and read node types while a package is saving"), [this]()
+		{
+			AddExpectedErrorPlain(TEXT("[OperationFailed:Filter] Node types cannot be listed while a package is saving; retry when the save finishes"));
+			AddExpectedErrorPlain(TEXT("[OperationFailed:NodeType] Node type information cannot be read while a package is saving; retry when the save finishes"));
+			UE::CustomizableObjectScripting::Tests::FScopedFakePackageSave Save;
+			TestTrue(TEXT("No node types"), Scripting->ListNodeTypes(FString(), false).IsEmpty());
+			TestTrue(TEXT("No node type"), Scripting->GetNodeTypeInfo(TEXT("UCustomizableObjectNodeFloatParameter")).NodeType.IsEmpty());
 		});
 
 		It(TEXT("gives node types the graph editor's context menu categories"), [this]()

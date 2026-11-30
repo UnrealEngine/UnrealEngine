@@ -68,6 +68,7 @@
 #include "Templates/Greater.h"
 #include "ToolsetCore/ToolsetPermissionProvider.h"
 #include "ToolsetCore/ToolsetRegistration.h"
+#include "UObject/GarbageCollection.h"
 #include "UObject/Package.h"
 #include "UObject/Stack.h"
 #include "UObject/StrongObjectPtr.h"
@@ -359,6 +360,29 @@ namespace UE::CustomizableObjectScripting::Private
 
 
 	/**
+	 * Building nodes creates and looks up objects, which is fatal while a package is written or the object hash tables are
+	 * locked. Raises a retryable error and returns true in that case.
+	 * @param OutError If not null, gets the raised error message.
+	 */
+	bool RefuseWhileSavingPackage(const TCHAR* Argument, const TCHAR* Subject, const TCHAR* Action, FString* OutError = nullptr)
+	{
+		const bool bSaving = UE::IsSavingPackage();
+		if (UE::IsFindObjectAllowed())
+		{
+			return false;
+		}
+
+		const TCHAR* Reason = bSaving ? TEXT("a package is saving; retry when the save finishes") : TEXT("garbage collection is running; retry when it finishes");
+		FString Error = RaiseError(ErrorCode::OperationFailed, Argument, FString::Printf(TEXT("%s cannot be %s while %s"), Subject, Action, Reason));
+		if (OutError)
+		{
+			*OutError = MoveTemp(Error);
+		}
+		return true;
+	}
+
+
+	/**
 	 * The graph of a Customizable Object. Raises if there is none.
 	 * @param OutError If not null, gets the raised error message on failure.
 	 */
@@ -381,6 +405,12 @@ namespace UE::CustomizableObjectScripting::Private
 
 		FString Error;
 		if (!ValidateVisible(Object, ArgumentName, &Error))
+		{
+			return Fail(MoveTemp(Error));
+		}
+
+		// Every graph and layout function reads node titles, meshes or UVs, which can load and create objects.
+		if (RefuseWhileSavingPackage(ArgumentName, TEXT("The graph"), TEXT("read"), &Error))
 		{
 			return Fail(MoveTemp(Error));
 		}
@@ -431,6 +461,11 @@ namespace UE::CustomizableObjectScripting::Private
 
 		const UCustomizableObjectMacroLibrary* Library = Cast<UCustomizableObjectMacroLibrary>(Macro->GetOuter());
 		if (!ValidateVisible(Macro, TEXT("ObjectOrMacro")))
+		{
+			return nullptr;
+		}
+
+		if (RefuseWhileSavingPackage(TEXT("ObjectOrMacro"), TEXT("The graph"), TEXT("read")))
 		{
 			return nullptr;
 		}
@@ -4628,6 +4663,11 @@ TArray<FCustomizableObjectScriptingNodeTypeInfo> UCustomizableObjectScriptingSub
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
+	if (RefuseWhileSavingPackage(TEXT("Filter"), TEXT("Node types"), TEXT("listed")))
+	{
+		return {};
+	}
+
 	TArray<UClass*> Classes;
 	for (TObjectIterator<UClass> It; It; ++It)
 	{
@@ -4675,6 +4715,11 @@ FCustomizableObjectScriptingNodeTypeInfo UCustomizableObjectScriptingSubsystem::
 	using namespace UE::CustomizableObjectScripting::Private;
 
 	FCustomizableObjectScriptingNodeTypeInfo Info;
+	if (RefuseWhileSavingPackage(TEXT("NodeType"), TEXT("Node type information"), TEXT("read")))
+	{
+		return Info;
+	}
+
 	UClass* NodeClass = ResolveNodeClass(NodeType);
 	if (!NodeClass)
 	{
