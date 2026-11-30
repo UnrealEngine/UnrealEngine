@@ -16,7 +16,6 @@
 #pragma once
 
 #include <bodyshapeeditor/BodySolveConfiguration.h>
-#include <bodyshapeeditor/ControlSelector.h>
 #include <carbon/Common.h>
 #include <nrr/VertexWeights.h>
 
@@ -32,16 +31,7 @@ struct PipelineBundle
 {
     std::map<std::string, std::vector<SolveStep>> pipelines;
     std::string activePipeline;
-    //! LEGACY: control groups as resolved GUI-control indices. Index lists are only
-    //! valid for the exact model they were authored against — rebuilding with
-    //! different mode counts shifts every index — so these are kept for reference
-    //! and migration, NOT for locking. Prefer controlGroupRules.
     std::map<std::string, std::vector<int>> controlGroups;
-
-    //! Control groups as name-based selectors, resolved against the loaded model's
-    //! GUI control names at use time (see ControlSelector.h). Index-free, so a model
-    //! rebuild is absorbed instead of silently mislocking.
-    std::map<std::string, std::vector<ControlRule>> controlGroupRules;
     std::map<std::string, VertexWeights<float>> masks;
     std::map<std::string, std::vector<std::string>> maskGroups;
 };

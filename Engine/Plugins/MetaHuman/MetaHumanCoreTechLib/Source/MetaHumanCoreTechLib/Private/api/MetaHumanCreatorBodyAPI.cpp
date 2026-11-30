@@ -314,10 +314,7 @@ std::shared_ptr<MetaHumanCreatorBodyAPI> MetaHumanCreatorBodyAPI::CreateMHCBodyA
             LOG_WARNING("No lod generation data supplied; only lod 0 will be available");
         }
 
-        if (CombinedLodGenerationData)
-        {
-            CombinedLodGenerationData->SetThreadPool(APIInstance->m->threadPool);
-        }
+        CombinedLodGenerationData->SetThreadPool(APIInstance->m->threadPool);
 
         // load in the configuration which defines which how joint weights are distributed to higher lods
         JsonElement json = FMetaHumanFileResourceLoader::GetJsonElementForFile(CombinedSkinningWeightGenerationConfigPath);
@@ -708,10 +705,7 @@ bool MetaHumanCreatorBodyAPI::GetPhysicsBodyBoundingBox(const State& State, cons
     try
     {
         TITAN_RESET_ERROR;
-        const auto volumesIt = m->physicsBodiesVolumes.find(JointName);
-        TITAN_CHECK_OR_RETURN(volumesIt != m->physicsBodiesVolumes.end() && BodyVolumeIndex >= 0 && BodyVolumeIndex < static_cast<int>(volumesIt->second.size()),
-            false, "no physics body volume {} for joint {}", BodyVolumeIndex, JointName);
-        PhysicsVolumeDefinition physicsVolumeDefinition = volumesIt->second[BodyVolumeIndex];
+        PhysicsVolumeDefinition physicsVolumeDefinition = m->physicsBodiesVolumes[JointName][BodyVolumeIndex];
 
         int jointIndex = m->ptr.GetJointIndex(JointName);
         const Eigen::Transform<float, 3, Eigen::Affine>& jointTransform = State.m->ptr->GetJointBindMatrices().at(jointIndex);

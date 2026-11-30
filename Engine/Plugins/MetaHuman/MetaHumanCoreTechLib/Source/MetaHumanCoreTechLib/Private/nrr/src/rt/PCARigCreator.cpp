@@ -11,24 +11,9 @@
 #include <nls/serialization/QsaSerialization.h>
 #include <nls/serialization/ObjFileFormat.h>
 
-#include <charconv>
 #include <filesystem>
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE::rt)
-
-namespace
-{
-
-// neck data matrices are mostly zero rows (vertices fully skinned to the head) and keep few modes, so only compute the leading modes
-std::pair<Eigen::VectorXf, Eigen::Matrix<float, -1, -1, Eigen::RowMajor>> CreateNeckPCAFromDataMatrix(const Eigen::Matrix<float, -1, -1>& dataMatrix, int maxModes)
-{
-    const float varianceToKeep = 0.99999f;
-    TopKEigPCA<float, Eigen::RowMajor> topKPCA;
-    topKPCA.Create(dataMatrix, varianceToKeep, maxModes);
-    return std::make_pair(std::move(topKPCA.mean), std::move(topKPCA.modes));
-}
-
-} // namespace
 
 bool PCARigCreator::LoadConfig(const std::string& configFilenameOrData)
 {
@@ -220,7 +205,7 @@ bool PCARigCreator::Create(int maxModes)
         timer.Restart();
 
         // calculate neck pca model from rig data
-        std::pair<Eigen::VectorXf, Eigen::Matrix<float, -1, -1, Eigen::RowMajor>> pcaNeck = CreateNeckPCAFromDataMatrix(neckDataMatrix, maxModes);
+        std::pair<Eigen::VectorXf, Eigen::Matrix<float, -1, -1, Eigen::RowMajor>> pcaNeck = CreatePCAFromDataMatrix(neckDataMatrix, maxModes);
         Eigen::VectorXf neckMean = pcaNeck.first;
         Eigen::Matrix<float, -1, -1, Eigen::RowMajor> neckModes = pcaNeck.second;
 
@@ -246,7 +231,7 @@ bool PCARigCreator::Create(int maxModes)
 
             for (size_t i = 0; i < headVertexStates.size(); ++i)
             {
-                Eigen::VectorXf pcaCoeffs = Eigen::VectorXf::Zero(modes.cols());
+                Eigen::VectorXf pcaCoeffs = Eigen::VectorXf::Zero(maxModes);
                 Eigen::VectorXf pcaCoeffsNeck = Eigen::VectorXf::Zero(neckModes.cols());
                 pcaCoeffs = m_pcaRig.Project(headVertexStates[i], pcaCoeffs);
                 rt::HeadVertexState<float> pcaHeadVertexState = m_pcaRig.EvaluatePCARig(pcaCoeffs);
@@ -288,7 +273,7 @@ bool PCARigCreator::Create(int maxModes)
             LOG_INFO("time to evalute neck bootstrapped expressions: {}", timer.Current());
             timer.Restart();
 
-            std::pair<Eigen::VectorXf, Eigen::Matrix<float, -1, -1, Eigen::RowMajor>> pcaNeckBS = CreateNeckPCAFromDataMatrix(neckDataMatrixBS, maxModes);
+            std::pair<Eigen::VectorXf, Eigen::Matrix<float, -1, -1, Eigen::RowMajor>> pcaNeckBS = CreatePCAFromDataMatrix(neckDataMatrixBS, maxModes);
             Eigen::VectorXf neckMeanBS = pcaNeckBS.first;
             Eigen::Matrix<float, -1, -1, Eigen::RowMajor> neckModesBS = pcaNeckBS.second;
 
@@ -657,115 +642,57 @@ void PCARigCreator::SetMeshTrainingSamples(const std::vector<std::vector<Eigen::
 
 bool PCARigCreator::LoadMeshTrainingSamples(const std::string& dirname, bool recursive, bool isNumpy, float rotAngle)
 {
-    std::error_code ec;
-    if (!std::filesystem::is_directory(dirname, ec))
-    {
-        LOG_ERROR("mesh training samples directory {} does not exist", dirname);
-        return false;
-    }
-
-    const size_t numSampleSets = m_meshTrainingSamples.size();
-    std::set<std::string> visitedDirectories;
-    if (!LoadMeshTrainingSamplesFromDirectory(dirname, recursive, isNumpy, rotAngle, visitedDirectories))
-    {
-        // do not keep the sample sets of a load that failed
-        m_meshTrainingSamples.erase(m_meshTrainingSamples.begin() + numSampleSets, m_meshTrainingSamples.end());
-        return false;
-    }
-    if (m_meshTrainingSamples.size() == numSampleSets)
-    {
-        LOG_ERROR("no {} frame file found in {}", isNumpy ? ".npy" : ".obj", dirname);
-        return false;
-    }
-    return true;
-}
-
-bool PCARigCreator::LoadMeshTrainingSamplesFromDirectory(const std::string& dirname,
-                                                         bool recursive,
-                                                         bool isNumpy,
-                                                         float rotAngle,
-                                                         std::set<std::string>& visitedDirectories)
-{
-    std::error_code ec;
-    const std::filesystem::path canonicalDirectory = std::filesystem::weakly_canonical(dirname, ec);
-    if (!visitedDirectories.insert((ec ? std::filesystem::path(dirname) : canonicalDirectory).string()).second)
-    {
-        LOG_WARNING("skipping mesh training samples directory {}: already loaded (directory link cycle)", dirname);
-        return true;
-    }
-
     std::map<int, rt::HeadVertexState<float>> headVertexStates;
 
     const Eigen::Transform<float, 3, Eigen::Affine> rot(Eigen::AngleAxisf(rotAngle, Eigen::Vector3f::UnitX()));
 
     std::vector<std::string> subdirectories;
 
-    try
+    std::filesystem::directory_iterator directoryIterator(dirname);
+    for (const auto& entry : directoryIterator)
     {
-        std::filesystem::directory_iterator directoryIterator(dirname);
-        for (const auto& entry : directoryIterator)
+        if (entry.is_directory())
         {
-            if (entry.is_directory())
+            subdirectories.push_back(entry.path().string());
+            continue;
+        }
+        const auto& path = entry.path();
+        const std::string& filename = path.string();
+        const std::string extension = path.extension().string();
+        const std::string stem = path.stem().string();
+        const bool valid = extension == (isNumpy ? ".npy" : ".obj");
+        if (valid)
+        {
+            const std::string frameNumberStr = stem.substr(stem.rfind('_') + 1);
+            const int frameNumber = std::stoi(frameNumberStr);
+            Eigen::Matrix<float, 3, -1> vertices;
+            if (isNumpy)
             {
-                subdirectories.push_back(entry.path().string());
-                continue;
+                TITAN_NAMESPACE::npy::LoadMatrixFromNpy(filename, vertices);
             }
-            const auto& path = entry.path();
-            const std::string& filename = path.string();
-            const std::string extension = path.extension().string();
-            const std::string stem = path.stem().string();
-            const bool valid = extension == (isNumpy ? ".npy" : ".obj");
-            if (valid)
+            else
             {
-                const std::string frameNumberStr = stem.substr(stem.rfind('_') + 1);
-                int frameNumber = 0;
-                const auto [ptr, parseError] = std::from_chars(frameNumberStr.data(), frameNumberStr.data() + frameNumberStr.size(), frameNumber);
-                if ((parseError != std::errc()) || (ptr != frameNumberStr.data() + frameNumberStr.size()))
-                {
-                    LOG_ERROR("no frame number in the name of mesh file {}", filename);
-                    return false;
-                }
-                Eigen::Matrix<float, 3, -1> vertices;
-                bool loaded = false;
-                if (isNumpy)
-                {
-                    TITAN_NAMESPACE::npy::LoadMatrixFromNpy(filename, vertices);
-                    loaded = true;
-                }
-                else
-                {
-                    Mesh<float> mesh;
-                    loaded = ObjFileReader<float>().readObj(filename, mesh);
-                    vertices = mesh.Vertices();
-                }
-                if (!loaded || (vertices.cols() == 0))
-                {
-                    LOG_ERROR("failed to read vertices from mesh file {}", filename);
-                    return false;
-                }
-                if (stem.rfind("frame", 0) == 0)
-                {
-                    headVertexStates[frameNumber].faceVertices = rot * vertices;
-                }
-                else if (stem.rfind("eyeLeft", 0) == 0)
-                {
-                    headVertexStates[frameNumber].eyeLeftVertices = rot * vertices;
-                }
-                else if (stem.rfind("eyeRight", 0) == 0)
-                {
-                    headVertexStates[frameNumber].eyeRightVertices = rot * vertices;
-                }
-                else if (stem.rfind("teeth", 0) == 0)
-                {
-                    headVertexStates[frameNumber].teethVertices = rot * vertices;
-                }
+                Mesh<float> mesh;
+                ObjFileReader<float>().readObj(filename, mesh);
+                vertices = mesh.Vertices();
+            }
+            if (stem.rfind("frame", 0) == 0)
+            {
+                headVertexStates[frameNumber].faceVertices = rot * vertices;
+            }
+            else if (stem.rfind("eyeLeft", 0) == 0)
+            {
+                headVertexStates[frameNumber].eyeLeftVertices = rot * vertices;
+            }
+            else if (stem.rfind("eyeRight", 0) == 0)
+            {
+                headVertexStates[frameNumber].eyeRightVertices = rot * vertices;
+            }
+            else if (stem.rfind("teeth", 0) == 0)
+            {
+                headVertexStates[frameNumber].teethVertices = rot * vertices;
             }
         }
-    }
-    catch (const std::exception& e)
-    {
-        LOG_ERROR("failed to load mesh training samples from {}: {}", dirname, e.what());
-        return false;
     }
 
     MeshTrainingData samples;
@@ -781,14 +708,11 @@ bool PCARigCreator::LoadMeshTrainingSamplesFromDirectory(const std::string& dirn
         m_meshTrainingSamples.emplace_back(std::move(samples));
     }
 
-    if (recursive)
+    if (recursive && (subdirectories.size() > 0))
     {
         for (const std::string& subdir : subdirectories)
         {
-            if (!LoadMeshTrainingSamplesFromDirectory(subdir, recursive, isNumpy, rotAngle, visitedDirectories))
-            {
-                return false;
-            }
+            LoadMeshTrainingSamples(subdir, recursive, isNumpy, rotAngle);
         }
     }
 

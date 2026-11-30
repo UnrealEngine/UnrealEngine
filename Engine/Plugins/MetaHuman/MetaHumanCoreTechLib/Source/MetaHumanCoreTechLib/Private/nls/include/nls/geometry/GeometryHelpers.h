@@ -115,7 +115,7 @@ static TITAN_NAMESPACE::Mesh<T> CreateCylinder(
 
     // Create circle at origin
     Eigen::Matrix<T, 3, -1> circleVertices(3, numSamplesCircle);
-    T theta = T(CARBON_PI) * T(0.5);
+    T theta = CARBON_PI * T(0.5);
     for (int i = 0; i < numSamplesCircle; ++i){
         circleVertices(0, i) = radius * cos(theta);
         circleVertices(1, i) = radius * sin(theta);
@@ -209,7 +209,7 @@ static TITAN_NAMESPACE::Mesh<T> CreateTorus(
     // Sample numSamplesPhiTheta[0] points over circle of circleRadius using displacement dTheta
     // The circle is translated along x of innerRadius
     Eigen::Matrix<T, 3, -1> circleVertices(3, numSamplesPhiTheta[0]);
-    T phi = T(CARBON_PI) * T(0.5);
+    T phi = CARBON_PI * T(0.5);
     for(int i = 0; i < numSamplesPhiTheta[0]; ++i){
         circleVertices(0, i) = circleRadius * cos(phi) + innerRadius + circleRadius;
         circleVertices(1, i) = circleRadius * sin(phi);

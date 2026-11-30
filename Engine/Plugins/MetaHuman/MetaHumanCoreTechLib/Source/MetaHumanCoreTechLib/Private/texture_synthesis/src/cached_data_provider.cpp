@@ -102,11 +102,7 @@ void CachedModelData::trim_cache(size_t max_cached_allocation_size)
         for (const auto& to_purge : purge_candidates)
         {
             _cached_allocation_size -= to_purge.size;
-            // the loaded flag is optional (only set for asynchronously loaded data)
-            if (_allocated_cached[to_purge.key]._loaded)
-            {
-                _allocated_cached[to_purge.key]._loaded->store(false);
-            }
+            _allocated_cached[to_purge.key]._loaded->store(false);
             delete[] _allocated_cached[to_purge.key]._data;
             _allocated_cached.erase(to_purge.key);
             if (_cached_allocation_size < max_cached_allocation_size)

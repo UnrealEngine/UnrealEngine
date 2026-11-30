@@ -2,7 +2,6 @@
 
 #include <carbon/common/Logger.h>
 #include <stdarg.h>
-#include <stdlib.h>
 #include <stdio.h>
 #include <cstdlib>
 #include <mutex>

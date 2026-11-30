@@ -141,9 +141,6 @@ public:
     // Solve Ax = b
     Eigen::Ref<Eigen::VectorX<T>> Solve(int iterations, const CGProblem& problem, const Eigen::VectorX<T>& xInit = Eigen::VectorX<T>())
     {
-        if (problem.NumSegments() <= 0) {
-            CARBON_CRITICAL("parallel pcg requires at least one segment");
-        }
         const int size = (int)problem.Rhs().size();
         if ((int)m_xrpzc.rows() != size) {
             m_xrpzc.resize(size, 5);
@@ -160,9 +157,13 @@ public:
             }
             x() = xInit;
             // r() = rhs - A * x()
-            m_threadPool->RunChunksAndWait(problem.NumSegments(), [&](int segmentId) {
-                problem.MatrixMultiply(q(segmentId), segmentId, x());
-            });
+            TaskFutures taskFutures;
+            for (int i = 0; i < problem.NumSegments(); ++i) {
+                taskFutures.Add(m_threadPool->AddTask(std::bind([&](int segmentId) {
+                    problem.MatrixMultiply(q(segmentId), segmentId, x());
+                }, i)));
+            }
+            taskFutures.Wait();
             for (int segmentId = 1; segmentId < problem.NumSegments(); ++segmentId) {
                 q(0) += q(segmentId);
             }
@@ -197,9 +198,13 @@ public:
         for (int iter = 0; iter < iterations; ++iter) {
             {
                 // m_q.noalias() = A * m_p;
-                m_threadPool->RunChunksAndWait(problem.NumSegments(), [&](int segmentId) {
-                    problem.MatrixMultiply(q(segmentId), segmentId, p());
-                });
+                TaskFutures taskFutures;
+                for (int i = 0; i < problem.NumSegments(); ++i) {
+                    taskFutures.Add(m_threadPool->AddTask(std::bind([&](int segmentId) {
+			            problem.MatrixMultiply(q(segmentId), segmentId, p());
+			        }, i)));
+                }
+                taskFutures.Wait();
                 for (int segmentId = 1; segmentId < problem.NumSegments(); ++segmentId) {
                     q(0) += q(segmentId);
                 }

@@ -13,17 +13,6 @@
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
-namespace
-{
-//! A copy of @p model to modify, or a new empty model when none has been loaded or set yet (so that a model can be built
-//! with the Set... functions and GenerateModel()).
-template <class T>
-std::shared_ptr<RegionBlendModel<T>> CopyOrCreateModel(const std::shared_ptr<const RegionBlendModel<T>>& model)
-{
-    return model ? std::make_shared<RegionBlendModel<T>>(*model) : std::make_shared<RegionBlendModel<T>>();
-}
-} // namespace
-
 template <class T>
 struct DeformationModelRegionBlend<T>::Private
 {
@@ -70,7 +59,7 @@ template <class T> DeformationModelRegionBlend<T>& DeformationModelRegionBlend<T
 template <class T>
 DiffDataMatrix<T, 3, -1> DeformationModelRegionBlend<T>::EvaluateVertices(Context<T>* context)
 {
-    if (!m->regionBlendModel || (m->regionBlendModel->NumParameters() == 0))
+    if (m->regionBlendModel->NumParameters() == 0)
     {
         CARBON_CRITICAL("no region blend model has been loaded");
     }
@@ -254,7 +243,7 @@ const std::vector<std::string>& DeformationModelRegionBlend<T>::RegionNames() co
 template <class T>
 void DeformationModelRegionBlend<T>::SetRegionNames(const std::vector<std::string>& regionNames)
 {
-    std::shared_ptr<RegionBlendModel<T>> currentRegionBlendModel = CopyOrCreateModel(m->regionBlendModel);
+    std::shared_ptr<RegionBlendModel<T>> currentRegionBlendModel = std::make_shared<RegionBlendModel<T>>(*m->regionBlendModel);
     currentRegionBlendModel->SetRegionNames(regionNames);
     m->regionBlendModel = currentRegionBlendModel;
 }
@@ -262,7 +251,7 @@ void DeformationModelRegionBlend<T>::SetRegionNames(const std::vector<std::strin
 template <class T>
 void DeformationModelRegionBlend<T>::SetRegion(const std::string& regionName, const Vector<T>& regionData)
 {
-    std::shared_ptr<RegionBlendModel<T>> currentRegionBlendModel = CopyOrCreateModel(m->regionBlendModel);
+    std::shared_ptr<RegionBlendModel<T>> currentRegionBlendModel = std::make_shared<RegionBlendModel<T>>(*m->regionBlendModel);
     currentRegionBlendModel->SetRegion(regionName, regionData);
     m->regionBlendModel = currentRegionBlendModel;
 }
@@ -270,7 +259,7 @@ void DeformationModelRegionBlend<T>::SetRegion(const std::string& regionName, co
 template <class T>
 void DeformationModelRegionBlend<T>::SetRegions(const std::map<std::string, Vector<T>>& regions)
 {
-    std::shared_ptr<RegionBlendModel<T>> currentRegionBlendModel = CopyOrCreateModel(m->regionBlendModel);
+    std::shared_ptr<RegionBlendModel<T>> currentRegionBlendModel = std::make_shared<RegionBlendModel<T>>(*m->regionBlendModel);
     currentRegionBlendModel->SetRegions(regions);
     m->regionBlendModel = currentRegionBlendModel;
 }
@@ -284,7 +273,7 @@ const std::vector<std::string>& DeformationModelRegionBlend<T>::CharacterNames()
 template <class T>
 void DeformationModelRegionBlend<T>::SetCharacterNames(const std::vector<std::string>& charNames)
 {
-    std::shared_ptr<RegionBlendModel<T>> currentRegionBlendModel = CopyOrCreateModel(m->regionBlendModel);
+    std::shared_ptr<RegionBlendModel<T>> currentRegionBlendModel = std::make_shared<RegionBlendModel<T>>(*m->regionBlendModel);
     currentRegionBlendModel->SetCharacterNames(charNames);
     m->regionBlendModel = currentRegionBlendModel;
 }
@@ -292,7 +281,7 @@ void DeformationModelRegionBlend<T>::SetCharacterNames(const std::vector<std::st
 template <class T>
 void DeformationModelRegionBlend<T>::SetCharacter(const std::string& charName, const Eigen::Matrix<T, 3, -1>& charData)
 {
-    std::shared_ptr<RegionBlendModel<T>> currentRegionBlendModel = CopyOrCreateModel(m->regionBlendModel);
+    std::shared_ptr<RegionBlendModel<T>> currentRegionBlendModel = std::make_shared<RegionBlendModel<T>>(*m->regionBlendModel);
     currentRegionBlendModel->SetCharacter(charName, charData);
     m->regionBlendModel = currentRegionBlendModel;
 }
@@ -300,7 +289,7 @@ void DeformationModelRegionBlend<T>::SetCharacter(const std::string& charName, c
 template <class T>
 void DeformationModelRegionBlend<T>::SetCharacters(const std::map<std::string, Eigen::Matrix<T, 3, -1>>& characters)
 {
-    std::shared_ptr<RegionBlendModel<T>> currentRegionBlendModel = CopyOrCreateModel(m->regionBlendModel);
+    std::shared_ptr<RegionBlendModel<T>> currentRegionBlendModel = std::make_shared<RegionBlendModel<T>>(*m->regionBlendModel);
     currentRegionBlendModel->SetCharacters(characters);
     m->regionBlendModel = currentRegionBlendModel;
 }
@@ -308,7 +297,7 @@ void DeformationModelRegionBlend<T>::SetCharacters(const std::map<std::string, E
 template <class T>
 void DeformationModelRegionBlend<T>::SetArchetype(const Eigen::Matrix<T, 3, -1>& archetype)
 {
-    std::shared_ptr<RegionBlendModel<T>> currentRegionBlendModel = CopyOrCreateModel(m->regionBlendModel);
+    std::shared_ptr<RegionBlendModel<T>> currentRegionBlendModel = std::make_shared<RegionBlendModel<T>>(*m->regionBlendModel);
     currentRegionBlendModel->SetArchetype(archetype);
     m->regionBlendModel = currentRegionBlendModel;
 }
@@ -316,7 +305,7 @@ void DeformationModelRegionBlend<T>::SetArchetype(const Eigen::Matrix<T, 3, -1>&
 template <class T>
 void DeformationModelRegionBlend<T>::SetSymmetricRegions(const std::vector<std::pair<std::string, std::string>>& symmetricRegions)
 {
-    std::shared_ptr<RegionBlendModel<T>> currentRegionBlendModel = CopyOrCreateModel(m->regionBlendModel);
+    std::shared_ptr<RegionBlendModel<T>> currentRegionBlendModel = std::make_shared<RegionBlendModel<T>>(*m->regionBlendModel);
     currentRegionBlendModel->SetSymmetricRegions(symmetricRegions);
     m->regionBlendModel = currentRegionBlendModel;
 }
@@ -324,7 +313,7 @@ void DeformationModelRegionBlend<T>::SetSymmetricRegions(const std::vector<std::
 template <class T>
 void DeformationModelRegionBlend<T>::GenerateModel()
 {
-    std::shared_ptr<RegionBlendModel<T>> currentRegionBlendModel = CopyOrCreateModel(m->regionBlendModel);
+    std::shared_ptr<RegionBlendModel<T>> currentRegionBlendModel = std::make_shared<RegionBlendModel<T>>(*m->regionBlendModel);
     currentRegionBlendModel->Generate();
     m->regionBlendModel = currentRegionBlendModel;
     ResetParameters();

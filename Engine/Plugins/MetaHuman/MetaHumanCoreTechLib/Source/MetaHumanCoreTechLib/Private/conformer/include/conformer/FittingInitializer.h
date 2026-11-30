@@ -79,8 +79,7 @@ struct CorrespondenceData
 template <class T>
 std::shared_ptr<const CorrespondenceData<T>> FindClosestCorrespondences(const std::shared_ptr<const Mesh<T>>& src,
                                                                         const std::shared_ptr<const Mesh<T>>& tgt,
-                                                                        const VertexWeights<T>& srcWeights,
-                                                                        T maxDistance = T(1e6));
+                                                                        const VertexWeights<T>& srcWeights);
 }
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE)

@@ -143,99 +143,16 @@ public:
     //! @return get name of variants for a certain variant type
     std::vector<std::string> TITAN_API GetVariantNames(const std::string& variantType) const;
 
-    //! Convert the current face state to DNA. Note that this does NOT currently include the updated skinning weights which should be generated post auto-rigging using func UpdateFaceSkinWeightsFromBody
+    //! Convert the current face state to DNA. Note that this does NOT currently include the updated skinning weights which should be generated post auto-rigging using func UpdateFaceSkinningWeightsFromBody
     bool TITAN_API StateToDna(const State& State, dna::Writer* InOutDnaWriter) const;
-
-    //! @returns true when this build includes the autorigging pipeline, i.e. StateToFullRigDna can be used
-    static bool TITAN_API IsAutoriggingAvailable();
-
-    /**
-     * Loads the autorigging database used by StateToFullRigDna. @p InAutorigDataPath contains
-     * uemhc_rig_calibration_data.json (or, as made for autorig_service_v2, rig_calibration_data_description.json),
-     * autorigging_configuration.json, refinement_template.json and optionally hf_database_description.json. The files
-     * are read through the resource loader, so the host can provide them (e.g. from a UE pak). Its model version identifier must match the one of this API's model.
-     * Loading takes the memory of all expression models, more with @p bBlendshapes; call UnloadAutorigging to release it.
-     * Replaces a previously loaded autorigging database once the new one is loaded; on failure the previous one stays.
-     */
-    bool TITAN_API LoadAutorigging(const char* InAutorigDataPath, bool bBlendshapes = false);
-
-    //! Releases the autorigging database loaded by LoadAutorigging; a StateToFullRigDna that is still running keeps it
-    //! until it finishes
-    void TITAN_API UnloadAutorigging();
-
-    //! @returns true when an autorigging database is loaded
-    bool TITAN_API IsAutoriggingLoaded() const;
-
-    struct FullRigOptions
-    {
-        //! run expression refinement (lip/eye closure, collision removal)
-        bool bRefinement { true };
-        //! generate the rig with the RBF layer
-        bool bRbf { true };
-        //! add the expression deltas of the state's high frequency variant; skipped with a warning, and the rig generated
-        //! without them, when the database has no high frequency set for the loaded rig (e.g. a joints-only rig without
-        //! a joints-only high frequency set); StateToFullRigDna fails when the database lists the variant but its DNA
-        //! cannot be read, or lists too few for the state's variant (the two are out of sync). The neutral is the
-        //! evaluated state's either way, which carries the variant's detail when the state has one.
-        bool bApplyHF { true };
-        /**
-         * The meshes the state was fitted to (FitToTarget), keyed by mesh index; they need the head (mesh 0). When given,
-         * the rig is placed on them the way autorigging places a rig on its targets, following the result coordinates of
-         * the autorigging configuration: "data" overlays them, "data_archetype_up" takes their scale and position but
-         * keeps the archetype up axis (e.g. Z-up targets give a Y-up rig), "default" (model space) ignores them. Without them the rig
-         * is in the space of Evaluate (with bRefitNeutral, see there). "data_with_fixed_body_joints" places the rig as "data";
-         * it gives the archetype's body joints only with bRefitNeutral, as it does only for a cold start.
-         */
-        std::map<int, Eigen::Matrix<float, 3, -1>> targetVertices;
-        /**
-         * Fit the autorig's own neutral to the evaluated state instead of taking the state's parameters and bind pose:
-         * the state's LOD0 meshes, with every edit made in MHC, are the targets of a cold start, as AutoriggingCmdApp
-         * autorigs target meshes. The meshes of the rig are the state's, placed as the result coordinates of the
-         * autorigging configuration place a cold start on its targets ("default" gives the model space of the autorig's
-         * neutral fit, unscaled, whereas without bRefitNeutral it is the space of Evaluate at the state's scale); its
-         * joints and expressions come from the autorig's fit, so they differ from the state's bind pose
-         * and expression preview, and joints moved onto a body are not kept unless bKeepBodyJoints. With targetVertices
-         * the meshes are first moved onto them.
-         */
-        bool bRefitNeutral { false };
-        /**
-         * With bRefitNeutral: the body and neck joints (the inactive joints of the autorigging configuration) keep the
-         * state's bind pose, e.g. joints moved onto a body, instead of the refitted ones; the expressions are updated to
-         * stay the same in world space. Without bRefitNeutral it is ignored: the rig has the state's bind pose anyway.
-         * StateToFullRigDna fails when the configuration has no inactive joints or its result coordinates are
-         * "data_with_fixed_body_joints", which takes the body joints from the archetype instead.
-         */
-        bool bKeepBodyJoints { false };
-    };
-
-    /**
-     * Generates the full rig (joints, skinning, expressions) for the neutral of @p State and writes it to
-     * @p InOutDnaWriter, which the caller then writes. This is the autorig that autorig_service_v2 runs, done locally:
-     * the state's LOD0 meshes, bind pose, parameters and scale are passed to the autorigging pipeline, which skips
-     * its neutral fit (FullRigOptions::bRefitNeutral fits it to the state's meshes instead). Expression activations of
-     * @p State are ignored. Requires LoadAutorigging. See FullRigOptions::targetVertices for where the rig is placed.
-     * As with the service result, the face skinning weights still need UpdateFaceSkinWeightsFromBody. Fails when the
-     * MHC data has LOD0 assets (meshes that are not model meshes) and the state does not evaluate them
-     * (Settings::GenerateAssetsAndEvaluateAllLODs, and lod generation data in the MHC data), as the pipeline takes every
-     * LOD0 mesh as given.
-     */
-    bool TITAN_API StateToFullRigDna(const State& State, const FullRigOptions& InOptions, dna::Writer* InOutDnaWriter) const;
 
     bool TITAN_API CopyBodyJointsToFace(const dna::Reader* InBodyDnaReader, const dna::Reader* InFaceDnaReader, dna::Writer* InOutDnaWriter, bool bUpdateDescendentJoints) const;
 
     bool TITAN_API AddRbfControlsFromReference(dna::Reader* InReferenceDnaReader, dna::Reader* InTargetDnaReader, dna::Writer* InOutDnaWriter) const;
 
     //! Update the face skinning weights from the combined body, such that the skinning weights exactly match those of the body at the neck seam and are blended between body and head in the neck region;
-    //! weights should be provided for each body lod the face lods use (face lod n uses body lod n / 2, so (face lod count + 1) / 2 of them) as a pair of number of combined model vertices at that lod
-    //! and triplets from a sparse joint influence matrix, with the joint indices of the body DNA the API was created with. The face DNA may be any rig of the model (e.g. an autorigged one): its joints
-    //! are matched to the body's by name. The head mesh of a lod is head_lod<n>_mesh, otherwise the first mesh of the lod with a neck seam snap config in the skinning weights config (e.g. head_mesh), whose neck falloff mask is loaded for it. A lod without a head mesh, or whose
-    //! fallback head mesh has no neck data, keeps its weights with a warning; it fails for lod 0 and for a head_lod<n>_mesh without neck data. A head mesh shared by several lods is updated at the
-    //! first of them that has its neck data (a snap config and a falloff mask, with seam vertices or a nonzero mask weight (at least one), and, for an odd lod, barycentric coordinates), and the other lods repeat that result; a lod whose mask or
-    //! barycentric coordinates do not match the shared mesh fails rather than being skipped.
+    //! weights should be provided for each lod as a pair of number of combined model vertices at that lod and triplets from a sparse joint influence matrix
     bool TITAN_API UpdateFaceSkinWeightsFromBody(const std::vector<std::pair<int, std::vector<Eigen::Triplet<float>>>>& InCombinedBodySkinWeights, const dna::Reader* InFaceDnaReader, dna::Writer* InOutDnaWriter) const;
-
-    //! Returns, for each face DNA lod, the head mesh index whose weights UpdateFaceSkinWeightsFromBody writes (-1 if that lod has none); the index is also returned for a lod skipped for missing optional neck data, whose mesh keeps its weights unless another lod sharing it is updated; lods sharing a head mesh give the same index
-    bool TITAN_API GetFaceHeadMeshIndicesForSkinWeightUpdate(const dna::Reader* InFaceDnaReader, std::vector<int>& OutHeadMeshIndices) const;
 
     //! Selects a vertex from @p Vertices based on the ray defined by @p Origin and @p Direction.
     int TITAN_API SelectVertex(const Eigen::Matrix<float, 3, -1>& Vertices, const Eigen::Vector3f& Origin, const Eigen::Vector3f& Direction) const;

@@ -81,13 +81,7 @@ public:
     //! @returns the number of mesh training sample sets.
     int NumMeshTrainingSampleSets() const { return int(m_meshTrainingSamples.size()); }
 
-    /**
-     * @brief Load training samples from a directory @p dirname
-     *
-     * @returns True if at least one frame file was loaded from @p dirname (or, if @p recursive, from its subdirectories).
-     * False if the directory does not exist, if no frame file was found or if any frame file cannot be read. A failed
-     * load does not add any sample set.
-     */
+    //! Load training samples from a directory @p dirname
     bool LoadMeshTrainingSamples(const std::string& dirname, bool recursive, bool isNumpy, float rotAngle);
 
     //! Set training samples from runtime
@@ -127,14 +121,6 @@ private:
 
     //! Load training samples from a qsa file @p qsaFilename
     bool LoadRigTrainingSamples(const std::string& qsaFilename, bool useForNeck);
-
-    //! Loads the frame files of @p dirname (and its subdirectories if @p recursive) as one sample set per directory. A directory (by its canonical path) that is
-    //! already in @p visitedDirectories is skipped, so a directory link back to an ancestor does not recurse without end. @returns false if a file cannot be read.
-    bool LoadMeshTrainingSamplesFromDirectory(const std::string& dirname,
-                                              bool recursive,
-                                              bool isNumpy,
-                                              float rotAngle,
-                                              std::set<std::string>& visitedDirectories);
 
     //! @returns all expressions for the face
     std::vector<Eigen::VectorXf> AllFaceExpressions() const;

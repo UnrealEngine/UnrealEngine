@@ -372,25 +372,23 @@ void PatchBlendModel<T>::State::DeserializeFromVector(const Eigen::VectorX<T>& v
     const int numPatches = (int)vector[0];
     verifySize(vector, 1, numPatches * 8);
 
-    // Parse into locals and assign only once the whole vector is validated, so a rejected vector leaves the state,
-    // vertex deltas included, unchanged.
-    std::vector<T> scales(numPatches);
-    std::vector<Eigen::Quaternion<T>> rotations(numPatches);
-    std::vector<Eigen::Vector3<T>> translations(numPatches);
-    std::vector<Eigen::VectorX<T>> pcaWeights(numPatches);
+    regionScales.resize(numPatches);
+    regionRotations.resize(numPatches);
+    regionTranslations.resize(numPatches);
+    regionPcaWeights.resize(numPatches);
 
     int inputVectorIterator = 1;
     for (int p = 0; p < numPatches; ++p)
     {
         verifySize(vector, inputVectorIterator, /*scale (1) + rotation(4) + translation(3)*/ 8);
 
-        scales[p] = vector[inputVectorIterator];
+        regionScales[p] = vector[inputVectorIterator];
         inputVectorIterator++;
 
-        rotations[p] = Eigen::Quaternion<T>(Eigen::Vector4<T>(vector.segment(inputVectorIterator, 4)));
+        regionRotations[p] = Eigen::Quaternion<T>(Eigen::Vector4<T>(vector.segment(inputVectorIterator, 4)));
         inputVectorIterator += 4;
 
-        translations[p] = vector.segment(inputVectorIterator, 3);
+        regionTranslations[p] = vector.segment(inputVectorIterator, 3);
         inputVectorIterator += 3;
 
         verifySize(vector, inputVectorIterator, 1);
@@ -400,18 +398,9 @@ void PatchBlendModel<T>::State::DeserializeFromVector(const Eigen::VectorX<T>& v
 
         verifySize(vector, inputVectorIterator, pcaWeightsCount);
 
-        pcaWeights[p] = vector.segment(inputVectorIterator, (size_t)pcaWeightsCount);
+        regionPcaWeights[p] = vector.segment(inputVectorIterator, (size_t)pcaWeightsCount);
         inputVectorIterator += pcaWeightsCount;
     }
-
-    // The vector holds no vertex deltas: keep the existing ones and size the array to the patch count, so the
-    // per-patch arrays stay in step. Resized first: it is the only step that can throw, and leaves the array
-    // unchanged if it does; the moves below cannot.
-    regionVertexDeltas.resize(numPatches);
-    regionScales = std::move(scales);
-    regionRotations = std::move(rotations);
-    regionTranslations = std::move(translations);
-    regionPcaWeights = std::move(pcaWeights);
 }
 
 template <class T>
@@ -1472,31 +1461,16 @@ void PatchBlendModel<T>::UpdateRegionModels(OptimizationState& state, bool withM
 
             if (withModes)
             {
-                // scale and rotate the modes.
-                //
-                // The two temporaries are hoisted out of the loop. Allocating them per mode meant two
-                // heap allocations for every PCA mode of every region on every solver iteration, and
-                // this runs inside a per-region thread task, so those allocations also contend on the
-                // allocator across threads. Assigning into an already-correctly-sized Eigen object
-                // does not reallocate, so the arithmetic is unchanged.
-                //
-                // The copy into `mode` cannot be skipped: m_modes is RowMajor, so a mode COLUMN is
-                // strided rather than contiguous, and Map<Matrix<T,3,-1>> needs contiguous storage.
-                const int numPcaModes = m_regionModels[k].NumPCAModes();
-                if (numPcaModes > 0)
+                // scale and rotate the modes
+                for (int j = 0; j < m_regionModels[k].NumPCAModes(); ++j)
                 {
-                    const auto& srcModes = m_regionModels[k].Modes(rt::LinearVertexModel<T>::EvaluationMode::STATIC);
-                    auto& dstModes = state.transformedRegionModels[k].MutableModes();
-                    const Eigen::Matrix<T, 3, 3> scaledR = scale * R;
-                    Eigen::VectorX<T> mode(3 * numRegionVertices);
-                    Eigen::Matrix<T, 3, -1> scaledRotatedMode(3, numRegionVertices);
-                    for (int j = 0; j < numPcaModes; ++j)
-                    {
-                        mode = srcModes.col(j);
-                        scaledRotatedMode.noalias() =
-                            scaledR * Eigen::Map<const Eigen::Matrix<T, 3, -1>>(mode.data(), 3, numRegionVertices);
-                        dstModes.col(j).noalias() = scaledRotatedMode.reshaped();
-                    }
+                    Eigen::VectorX<T> mode =
+                        m_regionModels[k].Modes(rt::LinearVertexModel<T>::EvaluationMode::STATIC).col(j);
+                    Eigen::Matrix<T, 3, -1> scaledRotatedMode = (scale * R) * Eigen::Map<const Eigen::Matrix<T, 3, -1>>(
+                        mode.data(),
+                        3,
+                        mode.size() / 3);
+                    state.transformedRegionModels[k].MutableModes().col(j).noalias() = scaledRotatedMode.reshaped();
                 }
             }
         }

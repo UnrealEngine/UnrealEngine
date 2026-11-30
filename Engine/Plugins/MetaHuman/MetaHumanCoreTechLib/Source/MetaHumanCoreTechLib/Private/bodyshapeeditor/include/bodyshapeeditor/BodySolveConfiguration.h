@@ -45,16 +45,11 @@ enum class SeamLockSide : int { None = 0, Face = 1, Body = 2 };
 //! that only make sense for a particular kind (alignRegion / seam* / …) are
 //! ignored when `kind` is something else.
 enum class StepKind : int {
-    BodySolve   = 0,
-    FaceSolve   = 1,
-    Align       = 2,
-    AdaptNeck   = 3,
-    Refine      = 4,
-    //! Point-to-point template fit: target shares the rig topology (same vertex count as the
-    //! combined mesh, the head block, or the body via mapping), so correspondence is 1:1 by
-    //! vertex index — NO ICP nearest-point search. Runs SolveForTemplateMesh (icp=0, keypoint
-    //! solve with free rigid controls = Procrustes-style align + PCA in one pass).
-    TemplateFit = 5,
+    BodySolve  = 0,
+    FaceSolve  = 1,
+    Align      = 2,
+    AdaptNeck  = 3,
+    Refine     = 4,
 };
 
 struct SolveStep {
@@ -84,13 +79,6 @@ struct SolveStep {
     // (pose + proportions still optimise). Lets the Align-produced scale stick
     // through later passes like finger_foot that should only refine pose.
     bool lockScale = false;
-
-    // Kind::BodySolve / Kind::Align — treat the target as a same-topology TEMPLATE and use 1:1
-    // vertex-index correspondence instead of ICP nearest-point.
-    //   BodySolve: adds 1:1 keypoints and runs the normal solve with THIS step's config (icp / keypoint /
-    //              regularization / iterations …), keypoint weight auto-normalized by point count.
-    //   Align:     Procrustes rigid+scale over the whole matched block (no landmarks) to seat the body.
-    bool pointToPoint = false;
 
     // Kind::Align — no per-step params (region auto-detected from target, rotation
     // always identity, scale from landmarks).

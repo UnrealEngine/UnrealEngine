@@ -41,75 +41,8 @@ public:
 
     std::shared_ptr<IdentityBlendModel> Reduce(const std::vector<int>& vertexIds) const;
 
-    //! Keep only the first @p maxModesPerRegion PCA modes of each region (in-place), for a faster/smaller fit.
-    //! <= 0 means no truncation. Rebuilds the blend-model matrix; callers must re-create dependent state.
-    void TruncateModes(int maxModesPerRegion);
-
-    //! Set the model data.
-    //! @param buildSparseMatrix  When true (default), constructs the internal sparse
-    //!   model matrix used by Evaluate(DiffData) and ModelMatrix(). When false, the
-    //!   sparse matrix is not built, saving ~60% of per-model memory. The simple
-    //!   Evaluate(Vector) overload falls back to per-region dense multiply + scatter.
-    //!   Evaluate(DiffData) and ModelMatrix() require the sparse matrix — calling
-    //!   them on a model built without it will dereference a null pointer.
-    void SetModel(Eigen::Matrix<T, D, -1>&& mean, std::vector<RegionData>&& regionsData,
-                  bool buildSparseMatrix = true);
-
-    //! Controls whether LoadModelBinary() builds the internal sparse model matrix.
-    //! Must be called before LoadModelBinary() to take effect. Default is true.
-    void SetBuildSparseMatrix(bool build);
-
-    /**
-     * Set the joint channel. A dedicated region (index @p jointRegionIndex) holds the joint
-     * pseudo-vertices, and @p skinWeights (mesh x joints) is the in-model skinning operator that lets
-     * joint deltas pull the mesh at evaluation time. Body/unified models only; face models leave this
-     * unset (jointRegionIndex == -1) so serialization stays v1 and behavior is unchanged.
-     */
-    void SetJointChannel(int numJoints, std::vector<std::string> jointNames, int jointRegionIndex, Eigen::SparseMatrix<T> skinWeights);
-
-    //! @returns true if the model carries a joint channel + skinning operator.
-    bool HasJointChannel() const;
-
-    //! @returns the number of joints in the joint channel (0 if none).
-    int NumJoints() const;
-
-    //! @returns the joint names of the joint channel.
-    const std::vector<std::string>& JointNames() const;
-
-    //! @returns the region index of the dedicated joint region (-1 if none).
-    int JointRegionIndex() const;
-
-    //! @returns the skinning weights (mesh x joints, column-major) used to pull mesh vertices with joint deltas.
-    const Eigen::SparseMatrix<T>& SkinWeights() const;
-
-    //! Controls whether SetModel / LoadModelBinary additionally precomputes a Cholesky
-    //! factor of @c (M^T M + lambda*I) for fast closed-form PCA projection. Must be
-    //! called before SetModel / LoadModelBinary to take effect. Default is false to
-    //! preserve the historical per-model memory footprint.
-    //!
-    //! When enabled, callers of
-    //! @c ExpressionParametersFittingOptimization<T>::ProjectPose can take a sparse
-    //! M^T b + cached LLT.solve(...) path, which is ~150x faster than the iterative
-    //! sparse-sparse @c M^T*M each call. The cached factor adds roughly
-    //! @c NumParameters^2 * sizeof(T) bytes of persistent memory per model
-    //! (~18 MB for a typical face PCA model with @c NumParameters ~= 2000).
-    //!
-    //! @param build   When true, builds @c LLT(M^T M + lambda*I) inside
-    //!                UpdateBlendModelMatrix(). Requires @c buildSparseMatrix == true
-    //!                (silently no-op otherwise).
-    //! @param lambda  L2 regularization weight baked into the factor. ProjectPose
-    //!                callers must pass the same @c regularization at use time;
-    //!                a mismatch falls back to the non-cached path.
-    void SetBuildProjectionCache(bool build, T lambda = T(1e-4));
-
-    //! @returns the cached Cholesky factor of @c (M^T M + lambda*I), or nullptr if
-    //!          @c SetBuildProjectionCache was not enabled or the factorization
-    //!          failed (e.g. due to a degenerate model).
-    const Eigen::LLT<Eigen::Matrix<T, -1, -1>>* CachedProjectionFactor() const;
-
-    //! @returns the lambda value the cached projection factor was built with.
-    //!          Meaningful only when @c CachedProjectionFactor() returns non-null.
-    T CachedProjectionLambda() const;
+    //! Set the model data
+    void SetModel(Eigen::Matrix<T, D, -1>&& mean, std::vector<RegionData>&& regionsData);
 
     // void UpdateModelWithScale(const Eigen::VectorX<T>& perRegionScale, const std::vector<bool>& scaleIds);
 

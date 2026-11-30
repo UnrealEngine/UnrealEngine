@@ -322,11 +322,11 @@ void Rig<T>::Mirror(const std::map<std::string, std::vector<int>>& symmetries, c
 }
 
 template <class T>
-void Rig<T>::UpdateRestOrientationEuler(const Eigen::Matrix<T, 3, -1>& restOrientationEuler, bool allowUniformScale)
+void Rig<T>::UpdateRestOrientationEuler(const Eigen::Matrix<T, 3, -1>& restOrientationEuler)
 {
     auto newRigGeometry = m_rigGeometry->Clone();
     auto newRigLogic = m_rigLogic->Clone();
-    newRigGeometry->UpdateRestOrientationEuler(restOrientationEuler, *newRigLogic, allowUniformScale);
+    newRigGeometry->UpdateRestOrientationEuler(restOrientationEuler, *newRigLogic);
     m_rigGeometry = newRigGeometry;
     m_rigLogic = newRigLogic;
 }

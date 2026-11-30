@@ -266,9 +266,7 @@ std::vector<Affine<T, 3, 3>> RigLogicFitting<T>::RegisterRigLogic(const std::vec
     {
         for (int i = 0; i < (int)m->fixedCorrespondenceData.size(); ++i)
         {
-            // a frame without fixed correspondences (nullptr) is reported in the evaluation below
-            knownCorrespondencesWeights.push_back(m->fixedCorrespondenceData[i] ? Eigen::VectorX<T>::Ones(m->fixedCorrespondenceData[i]->srcIDs.size())
-                                                                                : Eigen::VectorX<T>());
+            knownCorrespondencesWeights.push_back(Eigen::VectorX<T>::Ones(m->fixedCorrespondenceData[i]->srcIDs.size()));
         }
     }
 
@@ -383,12 +381,8 @@ std::vector<Affine<T, 3, 3>> RigLogicFitting<T>::RegisterRigLogic(const std::vec
 
             if (collisionWeight > T(0))
             {
-                // without the inner lip masks (SetInnerLipInterfaceVertices) there is no collision topology and no data
                 auto collisionConstraintsData = m->lipCollisionConstraints.CalculateCollisions(stabilizedVertices.Matrix(), stabilizedVertices.Matrix());
-                if (collisionConstraintsData)
-                {
-                    cost.Add(collisionConstraintsData->Evaluate(stabilizedVertices, stabilizedVertices), collisionWeight);
-                }
+                cost.Add(collisionConstraintsData->Evaluate(stabilizedVertices, stabilizedVertices), collisionWeight);
             }
 
             cost.Add(m->deformationModelRigLogic.EvaluateModelConstraints(context), T(1));

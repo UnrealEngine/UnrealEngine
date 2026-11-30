@@ -578,6 +578,8 @@ bool LodGeneration<T>::LoadModelBinary(const std::string& lodGenerationModelFile
         bSuccess = false;
     }
 
+    ModelData.release();
+    
     return bSuccess;
 }
 

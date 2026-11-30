@@ -104,11 +104,7 @@ void ParallelNoAliasGEMV(Eigen::Ref<Eigen::Matrix<T, -1, 1>, 0, Eigen::InnerStri
         auto func = [&](int start, int end) {
                 out.segment(start, end - start).noalias() = A.block(start, 0, end - start, A.cols()) * x;
             };
-        // Every row is computed on its own, so the chunk boundaries do not change the result. Chunks of a fixed
-        // number of rows (one chunk, on the calling thread, up to that size) keep each dispatch worth its cost
-        // instead of splitting every matrix into one chunk per thread.
-        constexpr int minRowsPerChunk = 4096;
-        taskThreadPool->ParallelForRange((int)A.rows(), minRowsPerChunk, func);
+        taskThreadPool->AddTaskRangeAndWait((int)A.rows(), func);
     }
     else
     {

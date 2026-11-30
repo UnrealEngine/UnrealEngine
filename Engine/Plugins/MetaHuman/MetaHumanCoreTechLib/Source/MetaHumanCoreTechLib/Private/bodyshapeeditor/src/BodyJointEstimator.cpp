@@ -220,7 +220,7 @@ void BodyJointEstimator::FixJointOrients(const BodyGeometry<float>& archetypeGeo
     {
         const auto& jointNames = archetypeGeometry.GetJointNames();
         if (jointIndex < 0 || jointIndex >= (int)jointNames.size())
-            return { Eigen::Vector3f::Zero(), false };   // not {}: a default-constructed Eigen vector is uninitialized
+            return { {}, false };
 
         const std::unordered_map<std::string, int> joint_vertex_ids = {
             { "thumb_03_l", 40259 },

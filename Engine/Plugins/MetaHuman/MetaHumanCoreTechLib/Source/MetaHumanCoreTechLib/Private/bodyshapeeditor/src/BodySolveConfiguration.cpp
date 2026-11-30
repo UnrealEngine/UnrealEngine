@@ -41,12 +41,6 @@ Configuration CreateBodySolveConfig()
         {"keypoint",         ConfigurationParameter(1.0f, 0.0f, 200.0f)},
         {"keypointEnd",      ConfigurationParameter(1.0f, 0.0f, 200.0f)},
         {"keypointCurve",    ConfigurationParameter(0, 0, 3)},
-        // Point-to-point fraction for point-to-PLANE keypoints (the template / point-to-point step).
-        // 0 = pure point-to-surface (slide tangentially, robust, but under-captures identity — the fit
-        // stays near the mean); 1 = pure point-to-point (locks all 3 axes, captures full 3D shape). For
-        // a topology-exact fixed correspondence, lean high. Only used when keypoints carry normals;
-        // ordinary point-to-point keypoints (no normals) ignore it. Mirrors ICPConstraints "point2point".
-        {"keypointP2P",      ConfigurationParameter(0.7f, 0.0f, 1.0f)},
         // Pose-driver chain consistency: penalises adjacent drivers in a
         // joint chain (e.g. neck_01 → neck_02 → head) rotating in opposite
         // directions on the same axis. Cost = Σ ||c_i − c_{i+1}||² per axis.
@@ -58,19 +52,9 @@ Configuration CreateBodySolveConfig()
         {"landmark2DEnd",    ConfigurationParameter(0.0f, 0.0f, 1.0f)},
         {"landmark2DCurve",  ConfigurationParameter(1, 0, 3)},
         // Joint2D weight schedule
-        {"joint2D",          ConfigurationParameter(1.0f, 0.0f, 1.0f)},
-        {"joint2DEnd",       ConfigurationParameter(1.0f, 0.0f, 1.0f)},
+        {"joint2D",          ConfigurationParameter(0.0f, 0.0f, 1.0f)},
+        {"joint2DEnd",       ConfigurationParameter(0.0f, 0.0f, 1.0f)},
         {"joint2DCurve",     ConfigurationParameter(0, 0, 3)},
-        // Silhouette (occluding-contour) weight schedule: fit the body mesh's
-        // projected outline to a per-view image silhouette polyline. 0 = off
-        // (the multi-view bundle only uses it when views carry a contour).
-        {"silhouette",       ConfigurationParameter(0.0f, 0.0f, 10.0f)},
-        {"silhouetteEnd",    ConfigurationParameter(0.0f, 0.0f, 10.0f)},
-        {"silhouetteCurve",  ConfigurationParameter(0, 0, 3)},
-        // Silhouette confidence smoothstep on mesh<->image contour normal agreement:
-        // matches below Low are dropped, above High get full weight, smoothstep between.
-        {"silhouetteSigmaLow",  ConfigurationParameter(0.5f, 0.0f, 1.0f)},
-        {"silhouetteSigmaHigh", ConfigurationParameter(0.85f, 0.0f, 1.0f)},
         // Regularization weight schedules
         {"regGlobal",        ConfigurationParameter(0.682f, 0.0f, 10.0f)},
         {"regGlobalEnd",     ConfigurationParameter(0.682f, 0.0f, 10.0f)},
@@ -78,8 +62,6 @@ Configuration CreateBodySolveConfig()
         {"regLocal",         ConfigurationParameter(1.0f, 0.0f, 10.0f)},
         {"regLocalEnd",      ConfigurationParameter(1.0f, 0.0f, 10.0f)},
         {"regLocalCurve",    ConfigurationParameter(0, 0, 3)},
-        // Deprecated: proportions were folded into shape (regLocal). Kept as
-        // accepted-but-ignored keys so existing solve configs still load.
         {"regProportions",   ConfigurationParameter(1.0f, 0.0f, 10.0f)},
         {"regProportionsEnd",ConfigurationParameter(1.0f, 0.0f, 10.0f)},
         {"regProportionsCurve", ConfigurationParameter(0, 0, 3)},
@@ -222,8 +204,6 @@ JsonElement StepToJson(const SolveStep& step)
     }
     if (step.kind == StepKind::BodySolve && step.lockScale)
         s.Insert("lockScale", JsonElement(step.lockScale));
-    if ((step.kind == StepKind::BodySolve || step.kind == StepKind::Align || step.kind == StepKind::Refine) && step.pointToPoint)
-        s.Insert("pointToPoint", JsonElement(step.pointToPoint));
     if (!step.maskNames.empty())
     {
         JsonElement arr2(JsonElement::JsonType::Array);
@@ -264,7 +244,6 @@ void StepFromJson(SolveStep& step, const JsonElement& s, int version)
 
     // BodySolve-specific: pin the uniform scaleVar during this step's solve.
     if (s.Contains("lockScale")) step.lockScale = s["lockScale"].Boolean();
-    if (s.Contains("pointToPoint")) step.pointToPoint = s["pointToPoint"].Boolean();
 
     // maskNames: v2 array; legacy single maskName string or "masks" array.
     if (s.Contains("maskNames") && s["maskNames"].IsArray())
@@ -311,11 +290,10 @@ static Configuration MakeConfigForKind(StepKind kind)
 {
     switch (kind)
     {
-        case StepKind::BodySolve:   return CreateBodySolveConfig();
-        case StepKind::FaceSolve:   return CreateFaceSolveConfig();
-        case StepKind::Refine:      return CreateRefinementConfig();
-        case StepKind::TemplateFit: return CreateBodySolveConfig();  // point-to-point uses body solve params (icp forced 0)
-        default:                    return Configuration("Empty", {});
+        case StepKind::BodySolve: return CreateBodySolveConfig();
+        case StepKind::FaceSolve: return CreateFaceSolveConfig();
+        case StepKind::Refine:    return CreateRefinementConfig();
+        default:                  return Configuration("Empty", {});
     }
 }
 

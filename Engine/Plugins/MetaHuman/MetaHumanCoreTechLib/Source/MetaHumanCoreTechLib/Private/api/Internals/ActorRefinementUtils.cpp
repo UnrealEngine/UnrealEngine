@@ -4,7 +4,6 @@
 #include <carbon/Common.h>
 #include <dna/Reader.h>
 #include <dna/Writer.h>
-#include <rig/RigUtils.h>
 #include <functional>
 
 namespace TITAN_API_NAMESPACE
@@ -63,7 +62,6 @@ void ApplyDNAInternal(dna::Reader* dna1, dna::Reader* dna2, dna::Writer* resultD
     if (operation == Operation::Add)
     {
         resultDna->setFrom(dna1);
-        TITAN_NAMESPACE::rigutils::SetLatestFileFormatVersion(resultDna);
     }
     else
     {

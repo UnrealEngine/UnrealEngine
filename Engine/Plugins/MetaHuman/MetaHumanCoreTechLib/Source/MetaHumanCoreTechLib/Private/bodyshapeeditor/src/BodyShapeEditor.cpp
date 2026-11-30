@@ -5,7 +5,6 @@
 #include <bodyshapeeditor/BodyMeasurement.h>
 #include <bodyshapeeditor/SerializationHelper.h>
 #include <bodyshapeeditor/BodyJointEstimator.h>
-#include <bodyshapeeditor/SparseMatrixPCA.h>
 #include <rig/RigLogic.h>
 #include <rig/TwistSwingLogic.h>
 #include <trio/Stream.h>
@@ -23,6 +22,7 @@
 #include <regex>
 #include <terse/archives/binary/InputArchive.h>
 #include <terse/archives/binary/OutputArchive.h>
+#include <tdm/Quat.h>
 #include <rig/BodyGeometry.h>
 #include <rig/BodyLogic.h>
 #include <rig/RBFLogic.h>
@@ -38,27 +38,20 @@
 #include <nls/geometry/Procrustes.h>
 #include <nrr/landmarks/LandmarkTriangulation.h>
 #include <nls/geometry/Quaternion.h>
-#include <nls/geometry/AffineVariable.h>
-#include <nls/geometry/QuaternionVariable.h>
 #include <nls/BoundedVectorVariable.h>
 #include <nls/solver/GaussNewtonSolver.h>
 #include <nls/DiffData.h>
-#include <nls/DiffScalar.h>
 #include <nls/math/Math.h>
 #include <nls/math/ParallelBLAS.h>
 #include <nls/VectorVariable.h>
-#include <nls/SubsetVectorVariable.h>
 #include <rig/LimitConstraintFunction.h>
 #include <nls/functions/ProjectionConstraintFunction.h>
 #include <nls/functions/AxisConstraintFunction.h>
 #include <nls/functions/LengthConstraintFunction.h>
 #include <nls/functions/SubtractFunction.h>
 #include <nls/functions/PointPointConstraintFunction.h>
-#include <nls/functions/PointSurfaceConstraintFunction.h>
 #include <nls/geometry/Mesh.h>
-#include <nls/geometry/Polyline.h>
 #include <nls/geometry/TriangleBending.h>
-#include <nrr/MeshContourPoint.h>
 #include <nls/geometry/VertexLaplacian.h>
 #include <nrr/landmarks/LandmarkConstraints2D.h>
 
@@ -69,9 +62,7 @@
 #include <algorithm>
 #include <cstring>
 #include <memory>
-#include <set>
 #include <string>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -79,6 +70,228 @@ CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
 namespace
 {
+struct SparseMatrixPCA
+{
+    SparseMatrix<float> mean;
+    std::vector<Eigen::MatrixXf> mods;
+    std::vector<std::vector<int>> rowsPerPart;
+    std::vector<std::vector<int>> colIndicesPerRow;
+    Eigen::MatrixXf globalToMods;
+
+
+    int pcaModCount()
+    {
+        int i = 0;
+        for (const auto& m : mods)
+        {
+            i += m.cols();
+        }
+        return i;
+    }
+
+    int numColsForRows(const std::vector<int>& rows)
+    {
+        int totalCols = 0;
+        for (int ri : rows)
+        {
+            totalCols += static_cast<int>(colIndicesPerRow[ri].size());
+        }
+        return totalCols;
+    }
+
+    void ReadFromDNA(const dna::Reader* reader, std::string model_name)
+    {
+        auto modelStr64 = reader->getMetaDataValue(model_name.c_str());
+        if (modelStr64.size() == 0u)
+        {
+            return;
+        }
+        auto modelStr = TITAN_NAMESPACE::Base64Decode(std::string { modelStr64.begin(), modelStr64.end() });
+        auto stream = pma::makeScoped<trio::MemoryStream>(modelStr.size());
+        stream->open();
+        stream->write(modelStr.data(), modelStr.size());
+        stream->seek(0);
+        modelStr.clear();
+        terse::BinaryInputArchive<trio::MemoryStream> archive { stream.get() };
+
+        std::vector<std::uint32_t> rows;
+        std::vector<std::uint32_t> cols;
+        std::vector<float> values;
+
+        SparseMatrix<float>::Index colCount;
+        SparseMatrix<float>::Index rowCount;
+        archive(colCount);
+        archive(rowCount);
+        archive(rows);
+        archive(cols);
+        archive(values);
+        CARBON_ASSERT(rows.size() == cols.size(), "Model matrix has wrong entries");
+        CARBON_ASSERT(rows.size() == values.size(), "Model matrix has wrong entries");
+        std::vector<Eigen::Triplet<float>> triplets;
+        triplets.reserve(values.size());
+        for (size_t j = 0; j < rows.size(); j++)
+        {
+            triplets.push_back(Eigen::Triplet<float>(rows[j], cols[j], values[j]));
+        }
+        mean.resize(rowCount, colCount);
+        mean.setFromTriplets(triplets.begin(), triplets.end());
+
+        auto archiveDynMatrix = [&](Eigen::MatrixXf& matrix)
+        {
+            Eigen::MatrixXf::Index colCount;
+            Eigen::MatrixXf::Index rowCount;
+            archive(colCount);
+            archive(rowCount);
+            std::vector<float> values;
+            archive(values);
+            matrix = Eigen::Map<Eigen::MatrixXf> { values.data(), rowCount, colCount };
+        };
+
+        decltype(mods)::size_type modCount;
+        archive(modCount);
+
+        mods.resize(modCount);
+        for (std::size_t mi = 0u; mi < modCount; ++mi)
+        {
+            archiveDynMatrix(mods[mi]);
+        }
+
+        archive(rowsPerPart);
+        archive(colIndicesPerRow);
+        archiveDynMatrix(globalToMods);
+    }
+
+    void WriteToStream(trio::BoundedIOStream* stream)
+    {
+        terse::BinaryOutputArchive<trio::BoundedIOStream> archive { stream };
+        std::string serializationVersion = ("0.0.2");
+        archive(serializationVersion);
+        std::vector<std::uint32_t> rows;
+        std::vector<std::uint32_t> cols;
+        std::vector<float> values;
+        for (int k = 0; k < mean.outerSize(); ++k)
+        {
+            for (SparseMatrix<float>::InnerIterator it(mean, k); it; ++it)
+            {
+                rows.push_back(it.row());
+                cols.push_back(it.col());
+                values.push_back(it.value());
+            }
+        }
+        archive(mean.cols());
+        archive(mean.rows());
+        archive(rows);
+        archive(cols);
+        archive(values);
+        archive(mods.size());
+        for (const auto& mod : mods)
+        {
+            archive(mod.cols());
+            archive(mod.rows());
+            archive(std::vector<float>(mod.data(), mod.data() + mod.size()));
+        }
+
+        archive(rowsPerPart);
+        archive(colIndicesPerRow);
+        archive(globalToMods.cols());
+        archive(globalToMods.rows());
+        archive(std::vector<float>(globalToMods.data(), globalToMods.data() + globalToMods.size()));
+    }
+
+    void ReadFromStream(trio::BoundedIOStream* stream)
+    {
+        terse::BinaryInputArchive<trio::BoundedIOStream> archive { stream };
+        std::string serializationVersion;
+        archive(serializationVersion);
+
+        if (serializationVersion != "0.0.2")
+        {
+            CARBON_CRITICAL("Serialization version mismatch: expected 0.0.2, got {}", serializationVersion.c_str());
+        }
+
+        std::vector<std::uint32_t> rows;
+        std::vector<std::uint32_t> cols;
+        std::vector<float> values;
+
+        SparseMatrix<float>::Index colCount;
+        SparseMatrix<float>::Index rowCount;
+        archive(colCount);
+        archive(rowCount);
+        archive(rows);
+        archive(cols);
+        archive(values);
+        CARBON_ASSERT(rows.size() == cols.size(), "Model matrix has wrong entries");
+        std::vector<Eigen::Triplet<float>> triplets;
+        triplets.reserve(values.size());
+        CARBON_ASSERT(rows.size() == values.size(), "Model matrix has wrong entries");
+        for (size_t j = 0; j < rows.size(); j++)
+        {
+            triplets.push_back(Eigen::Triplet<float>(rows[j], cols[j], values[j]));
+        }
+        {
+            mean.resize(rowCount, colCount);
+            mean.setFromTriplets(triplets.begin(), triplets.end());
+        }
+
+        auto archiveDynMatrix = [&](Eigen::MatrixXf& matrix)
+        {
+            Eigen::MatrixXf::Index colCount;
+            Eigen::MatrixXf::Index rowCount;
+            archive(colCount);
+            archive(rowCount);
+            std::vector<float> values;
+            archive(values);
+            matrix = Eigen::Map<Eigen::MatrixXf> { values.data(), rowCount, colCount };
+        };
+
+        decltype(mods)::size_type modCount;
+        archive(modCount);
+
+        mods.resize(modCount);
+        for (std::size_t mi = 0u; mi < modCount; ++mi)
+        {
+            archiveDynMatrix(mods[mi]);
+        }
+
+        archive(rowsPerPart);
+        archive(colIndicesPerRow);
+        archiveDynMatrix(globalToMods);
+    }
+
+    SparseMatrix<float> calculateResult(const Eigen::VectorXf& global)
+    {
+        auto pcaCoeffAllRegions = globalToMods * global;
+        std::size_t inputOffset = 0;
+        auto result = mean;
+        for (int ri = 0; ri < mods.size(); ++ri)
+        {
+            const auto& mod = mods[ri];
+            auto pcaCoeff = pcaCoeffAllRegions.middleRows(inputOffset, mod.cols()).transpose().array();
+            Eigen::VectorXf regionResult = mod.col(0) * pcaCoeff[0];
+
+            for (int mi = 1; mi < mod.cols(); ++mi)
+            {
+                regionResult += mod.col(mi) * pcaCoeff[mi];
+            }
+
+            inputOffset += mod.cols();
+
+            int jOffset = 0;
+            for (int i = 0; i < rowsPerPart[ri].size(); ++i)
+            {
+                const auto rowIndex = rowsPerPart[ri][i];
+                for (std::uint16_t j = 0; j < colIndicesPerRow[rowIndex].size(); ++j)
+                {
+                    const auto ji = colIndicesPerRow[rowIndex][j];
+                    result.coeffRef(rowIndex, ji) += regionResult[jOffset];
+                    jOffset++;
+                }
+            }
+        }
+        return result;
+    }
+};
+
 template <typename T>
 std::shared_ptr<BodyLogic<T>> PoseLogicFromString(const std::vector<std::string>& lines,
     const std::shared_ptr<BodyLogic<T>>& rl,
@@ -1179,6 +1392,7 @@ struct BodyShapeEditor::Private
     std::vector<std::pair<std::vector<std::string>, std::vector<std::string>>> solveSteps;
     std::vector<int> localIndices;
     std::vector<int> localShapeIndices;
+    std::vector<int> localSkeletonIndices;
     std::vector<int> globalIndices;
     std::vector<int> poseIndices;
     std::vector<int> rawLocalIndices;
@@ -1416,13 +1630,11 @@ BodyShapeEditor::FacePlaneResult BodyShapeEditor::ComputeOptimalLandmarkCameraEx
     const Eigen::Matrix3f Rinv = extr.Linear().transpose();
     const Eigen::Vector3f origin = -Rinv * extr.Translation();
 
-    // Use provided AABB tree or build one. AABBTree does not own its points and triangles, it maps the buffers it is
-    // given: a local tree maps the buffers of triMesh, so triMesh has to live as long as the tree. (It used to be local
-    // to the block below, and the ray casts then read freed memory.)
+    // Use provided AABB tree or build one
     std::unique_ptr<AABBTree<float>> localTree;
-    Mesh<float> triMesh;
     if (!aabbTree)
     {
+        Mesh<float> triMesh;
         triMesh.SetVertices(verts);
         if (targetMesh.NumTriangles() > 0)
             triMesh.SetTriangles(targetMesh.Triangles());
@@ -1442,9 +1654,7 @@ BodyShapeEditor::FacePlaneResult BodyShapeEditor::ComputeOptimalLandmarkCameraEx
 
     const auto& instance = targetLandmarks[0].first;
     const auto& pts = instance.Points();
-    // ray hits index the triangles of the tree: those of triMesh for the local tree (a quad-only scan is triangulated
-    // for it), or the target mesh triangles that a caller-provided tree is built from
-    const Eigen::Matrix<int, 3, -1>& meshTris = localTree ? triMesh.Triangles() : targetMesh.Triangles();
+    const auto& meshTris = targetMesh.Triangles();
     const auto& lmConfig = instance.GetLandmarkConfiguration();
 
     // Raycast a 2D point to 3D via AABB
@@ -1685,14 +1895,9 @@ void BodyShapeEditor::EvaluateState(State& State, CalcStrategy strategy, bool is
         {
             fullOffset = State.m->VertexDeltaScale * State.m->VertexDeltas;
         }
-        // BodySeamDelta scale: face models couple the seam blend to faceBlend (it blends the face into
-        // the body); a no-face model (numFaceVertices==0) has no faceBlend to speak of, so it rides
-        // seamBlend alone — otherwise faceBlend would silently zero the neck blend.
-        const float bsdScale = (m->numFaceVertices > 0) ? (State.m->faceBlend * State.m->seamBlend)
-                                                        : State.m->seamBlend;
-        if (State.m->BodySeamDelta.cols() == totalVertices && bsdScale > 0.0f)
+        if (State.m->BodySeamDelta.cols() == totalVertices && State.m->faceBlend > 0.0f && State.m->seamBlend > 0.0f)
         {
-            fullOffset += bsdScale * State.m->BodySeamDelta;
+            fullOffset += (State.m->faceBlend * State.m->seamBlend) * State.m->BodySeamDelta;
         }
         if (hasFaceOffset && State.m->faceBlend > 0.0f)
         {
@@ -1741,11 +1946,9 @@ void BodyShapeEditor::EvaluateState(State& State, CalcStrategy strategy, bool is
         {
             vertices.leftCols(m->numFaceVertices) += State.m->faceBlend * faceOffset;
         }
-        const float bsdScale = (m->numFaceVertices > 0) ? (State.m->faceBlend * State.m->seamBlend)
-                                                        : State.m->seamBlend;
-        if (State.m->BodySeamDelta.cols() == numVertices && bsdScale > 0.0f)
+        if (State.m->BodySeamDelta.cols() == numVertices && State.m->faceBlend > 0.0f && State.m->seamBlend > 0.0f)
         {
-            vertices += bsdScale * State.m->BodySeamDelta;
+            vertices += (State.m->faceBlend * State.m->seamBlend) * State.m->BodySeamDelta;
         }
 
         // Apply the root joint pose (translation + rotation) to all vertices.
@@ -2011,56 +2214,6 @@ void BodyShapeEditor::UpdateSkinningAndRBF(const Eigen::VectorXf& rawControls, c
     poseLogic->GetRbfJointMatrix(0) = m->rbfPCA.calculateResult(m->rawToGlobalGuiControlsSolveMatrix * rawControls);
 }
 
-BodyShapeEditor::AnimatableRig BodyShapeEditor::BuildAnimatableRig(const State& state) const
-{
-    AnimatableRig rig;
-    if (!m->rigGeometry || !m->poseLogic)
-        return rig;
-
-    rig.geometry   = m->rigGeometry->Clone();
-    rig.logic      = m->poseLogic->Clone();
-    rig.rbf        = m->rbfLogic;          // character-independent — shared
-    rig.twistSwing = m->twistSwingLogic;   // character-independent — shared
-
-    const int numJoints = m->rigGeometry->NumJoints();
-
-    // Bake EVERY joint's LOCAL rest pose + orientation from the State's neutral
-    // joint transforms (the same joint neutrals StateToDna writes). All joints
-    // — not just surface joints — so the skeleton hierarchy is complete.
-    const auto& bind    = state.GetJointBindMatrices();        // world rest, all joints
-    const auto& parents = m->rigGeometry->GetJointParentIndices();
-    auto& restPos = rig.geometry->GetJointRestPoses();         // 3 x N
-    auto& restOri = rig.geometry->GetJointRestOrientation();   // N x 3x3
-    for (int j = 0; j < numJoints && j < (int)bind.size(); ++j)
-    {
-        const int p = parents[(size_t)j];
-        const Eigen::Transform<float, 3, Eigen::Affine> local =
-            (p >= 0) ? Eigen::Transform<float, 3, Eigen::Affine>(bind[(size_t)p].inverse() * bind[(size_t)j])
-                     : bind[(size_t)j];
-        restPos.col(j) = local.translation();
-        restOri[(size_t)j] = local.linear();
-    }
-    rig.geometry->UpdateBindPoses();
-
-    // Per-character skin weights (the same PCA StateToDna writes).
-    std::vector<SparseMatrix<float>> weights;
-    GetVertexInfluenceWeights(state, weights);
-    if (!weights.empty() && weights[0].rows() > 0)
-        rig.geometry->GetVertexInfluenceWeights(0) = std::move(weights[0]);
-
-    // Neutral (shaped) mesh — what EvaluateBodyGeometry skins. Triangulate once
-    // so callers get a triangle index buffer (skinning is per-vertex,
-    // unaffected by polygon topology).
-    rig.geometry->GetMesh(0).SetVertices(state.GetMesh(0).Vertices());
-    rig.geometry->GetMesh(0).Triangulate();
-
-    // Per-character RBF joint matrix (same source as UpdateSkinningAndRBF /
-    // the DNA joint-group behavior).
-    rig.logic->GetRbfJointMatrix(0) = m->rbfPCA.calculateResult(state.GetGuiControls()(m->globalIndices));
-
-    return rig;
-}
-
 Vector<float> BodyShapeEditor::SolveForTemplateMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> TargetMesh,  const FitToTargetOptions& options, ConstArrayView<float> inJointRotations, Eigen::VectorXf vertexWeightOverride, IterationFunc iterationFunc)
 {
     auto poseGeometry = m->rigGeometry->Clone();
@@ -2206,11 +2359,14 @@ void BodyShapeEditor::AdaptNeckSeam(State& state, float laplacianWeight, int rin
                          : "face";
     LOG_INFO("AdaptNeckSeam: start — rings={}, iterations={}, laplacianWeight={}, neckSeamVerts={}, lock={}",
              rings, iterations, laplacianWeight, numSeamVerts, lockName);
-    if (iterations <= 0)
+    if (rings <= 0 || iterations <= 0 || numSeamVerts == 0)
     {
-        LOG_INFO("AdaptNeckSeam: skipped (iterations<=0)");
+        LOG_INFO("AdaptNeckSeam: skipped (rings<=0 or iters<=0 or no seam)");
         return;
     }
+    // AdaptNeckSeam is intentionally independent of the face PCA state.
+    // We never deform the face here — the face side acts as fixed
+    // boundary conditions for the Laplacian, treated as zero offset.
 
     const int numCombined = static_cast<int>(m->rigGeometry->GetMesh(0).Vertices().cols());
     const int numFace     = m->numFaceVertices;
@@ -2240,123 +2396,6 @@ void BodyShapeEditor::AdaptNeckSeam(State& state, float laplacianWeight, int rin
     auto adjEnd   = [&](int v) { return adj.data() + adjOffsets[v + 1]; };
     LOG_INFO("AdaptNeckSeam: adjacency built ({} verts, {} edges) in {} ms",
              numCombined, (int)adj.size() / 2, adjTimer.Current());
-
-    // ── No separate face PCA (unified / face-region body model) ──
-    // One continuous combined mesh, the fitted head lives entirely in VertexDeltas, and the
-    // seam / face-body Dirichlet machinery below doesn't apply. Just run a plain uniform-Laplacian
-    // smoothing ACROSS the VertexDelta field: Gauss-Seidel neighbour-averaging diffuses the fitted
-    // deltas into adjacent (un-fit) verts, dissolving the hard neck discontinuity — no seam needed.
-    // `iterations` passes control how far it spreads; ω = laplacianWeight (1<ω<2 over-relaxes).
-    if (!m->facePatchBlendModel)
-    {
-        if (state.m->VertexDeltas.cols() != numCombined)
-        {
-            LOG_INFO("AdaptNeckSeam: no face PCA and no VertexDeltas to smooth — nothing to do");
-            return;
-        }
-
-        // Head/body membership from the body→combined mapping (body verts = the mapped combined
-        // indices; head verts = the complement). Gives the lock a real split even with numFace==0.
-        std::vector<char> isBody(numCombined, 0);
-        int bodyCount = 0;
-        if (!m->bodyToCombinedMapping.empty())
-            for (int ci : m->bodyToCombinedMapping[0])
-                if (ci >= 0 && ci < numCombined && !isBody[ci]) { isBody[ci] = 1; ++bodyCount; }
-        const bool haveSplit = (bodyCount > 0 && bodyCount < numCombined);
-        if (lockSide != SeamLockSide::None && !haveSplit)
-            LOG_WARNING("AdaptNeckSeam: lock requested but no body/head split available "
-                        "(bodyToCombinedMapping empty or full) — smoothing the whole mesh");
-
-        // Band-limit to `rings` hops around the head↔body interface (the neck), so we only blend the
-        // transition and never touch the head interior / deep body. Interface (ring 0) = verts with a
-        // neighbour on the other side; grow rings-1 more. No split → whole mesh.
-        std::vector<char> inBand(numCombined, 0);
-        if (haveSplit && rings > 0)
-        {
-            std::vector<int> frontier;
-            for (int v = 0; v < numCombined; ++v)
-                for (const int* p = adjBegin(v); p != adjEnd(v); ++p)
-                    if (isBody[*p] != isBody[v]) { inBand[v] = 1; frontier.push_back(v); break; }
-            for (int r = 1; r < rings; ++r)
-            {
-                std::vector<int> next;
-                for (int v : frontier)
-                    for (const int* p = adjBegin(v); p != adjEnd(v); ++p)
-                        if (!inBand[*p]) { inBand[*p] = 1; next.push_back(*p); }
-                frontier = std::move(next);
-            }
-        }
-        else
-        {
-            std::fill(inBand.begin(), inBand.end(), (char)1);
-        }
-
-        // Free = band verts on the UNLOCKED side. Everything else is a pinned Dirichlet boundary.
-        //   Face lock → head pinned, body-band free (body adapts toward the head).
-        //   Body lock → body pinned, head-band free.
-        //   None      → whole band free (both sides blend).
-        std::vector<int> freeList;
-        for (int v = 0; v < numCombined; ++v)
-        {
-            if (!inBand[v]) continue;
-            if (haveSplit && lockSide == SeamLockSide::Face && !isBody[v]) continue;  // head pinned
-            if (haveSplit && lockSide == SeamLockSide::Body &&  isBody[v]) continue;  // body pinned
-            freeList.push_back(v);
-        }
-        LOG_INFO("AdaptNeckSeam: VD Laplacian → BodySeamDelta — lock={}, rings={}, {} free / {} verts "
-                 "({} body, {} head)", lockName, rings, (int)freeList.size(), numCombined, bodyCount,
-                 numCombined - bodyCount);
-
-        float omega = laplacianWeight;
-        if (omega <= 0.0f || omega >= 2.0f) omega = 1.0f;
-        // Smooth a COPY of the VertexDeltas — the original VertexDeltas (the fit) is never modified.
-        Eigen::Matrix<float, 3, -1> smoothed = state.m->VertexDeltas;
-        Timer smoothTimer;
-        // Iterate to CONVERGENCE, not a fixed count. Gauss-Seidel propagates the pinned boundary only
-        // ~1–2 verts/iteration, so a `rings`-wide band needs O(rings) sweeps to relax fully — a low
-        // `iterations` (e.g. 3 with rings=18) leaves the band half-blended and the seam looks kinked.
-        // `iterations` is treated as a MINIMUM; the cap scales with the band width so it always fills.
-        const float convEps = 1e-5f;                                  // ~0.1 micron at cm scale
-        const int   maxIters = std::max(iterations, 6 * rings + 20);
-        int usedIters = 0; float lastMax = 0.0f;
-        for (int iter = 0; iter < maxIters; ++iter)
-        {
-            float maxDelta = 0.0f;
-            for (int v : freeList)   // pinned verts keep their VD and act as Dirichlet boundary
-            {
-                Eigen::Vector3f sum = Eigen::Vector3f::Zero();
-                int n = 0;
-                for (const int* p = adjBegin(v); p != adjEnd(v); ++p) { sum += smoothed.col(*p); ++n; }
-                if (n == 0) continue;
-                const Eigen::Vector3f old = smoothed.col(v);
-                const Eigen::Vector3f upd = old + omega * (sum / float(n) - old);  // in-place Gauss-Seidel
-                smoothed.col(v) = upd;
-                const float d = (upd - old).norm();
-                if (d > maxDelta) maxDelta = d;
-            }
-            usedIters = iter + 1; lastMax = maxDelta;
-            if (iter + 1 >= iterations && maxDelta < convEps) break;   // converged (respect the min count)
-        }
-        LOG_INFO("AdaptNeckSeam: VD-Laplacian ran {} / {} max iters (maxDelta={}, {})",
-                 usedIters, maxIters, lastMax, (lastMax < convEps ? "converged" : "hit cap"));
-        // Write ONLY the seam-blend buffer; leave VertexDeltas (the fit) untouched — otherwise the fit
-        // gets decimated by the smoothing. eval composes fullOffset = VDS*VertexDeltas +
-        // (faceBlend*seamBlend)*BodySeamDelta, so BSD = smoothed − VD reproduces the smoothed field
-        // (blends default to 1). Non-band verts are unchanged ⇒ BSD is zero there. Idempotent: BSD is
-        // recomputed from the pristine VD each run, never accumulated.
-        state.m->BodySeamDelta = smoothed - state.m->VertexDeltas;
-        LOG_INFO("AdaptNeckSeam: BodySeamDelta written ({} iters, ω={}, {} free verts) in {} ms — "
-                 "VertexDeltas preserved", usedIters, omega, (int)freeList.size(), smoothTimer.Current());
-        EvaluateState(state);
-        return;
-    }
-
-    // ── Seam-based face↔body adaptation (needs a face PCA + a neck-seam loop) ──
-    if (rings <= 0 || numSeamVerts == 0)
-    {
-        LOG_INFO("AdaptNeckSeam: skipped (rings<=0 or no seam)");
-        return;
-    }
 
     // BFS `rings` hops outward from the seam loop — no face/body filter, so the
     // band expands into both face and body. Seam verts themselves are NOT part
@@ -2437,29 +2476,15 @@ void BodyShapeEditor::AdaptNeckSeam(State& state, float laplacianWeight, int rin
     //   None:      seam verts become free too (no inner Dirichlet boundary).
     //              Both face-ring and body-ring free. Outer face pin = faceOffset,
     //              outer body pin = 0.
-    // When the model has no separate face PCA (numFace == 0 — the unified / face-region body
-    // model, where the head lives in the body deformation + VertexDeltas), the `v < numFace`
-    // face/body split collapses: every ring vert reads as "body side". A Body lock would then pin
-    // the ENTIRE band, freeCount==0, and the Laplacian never runs — the head's VertexDeltas are
-    // left with a hard discontinuity at the seam. Fall back to None so the whole ring band (plus
-    // seam) is free and the VertexDelta field is actually smoothed across the neck.
-    SeamLockSide effLock = lockSide;
-    if (numFace == 0 && effLock != SeamLockSide::None)
-    {
-        LOG_INFO("AdaptNeckSeam: numFace==0 (no face PCA) — face/body split is meaningless; "
-                 "smoothing VertexDeltas across the seam with lock=None (was {})", lockName);
-        effLock = SeamLockSide::None;
-    }
-
     std::vector<char> isFree(numCombined, 0);
     for (int v : ringBand)
     {
         const bool isFaceSide = (v < numFace);
-        if (effLock == SeamLockSide::Face && isFaceSide)   continue;  // face side locked
-        if (effLock == SeamLockSide::Body && !isFaceSide)  continue;  // body side locked
+        if (lockSide == SeamLockSide::Face && isFaceSide)   continue;  // face side locked
+        if (lockSide == SeamLockSide::Body && !isFaceSide)  continue;  // body side locked
         isFree[v] = 1;
     }
-    if (effLock == SeamLockSide::None)
+    if (lockSide == SeamLockSide::None)
         for (int v = 0; v < numCombined; ++v)
             if (isSeam[v]) isFree[v] = 1;
 
@@ -2492,7 +2517,7 @@ void BodyShapeEditor::AdaptNeckSeam(State& state, float laplacianWeight, int rin
         }
         // else body pin = 0 (already zero-initialised)
     }
-    if (effLock == SeamLockSide::Body)
+    if (lockSide == SeamLockSide::Body)
     {
         // Override the face-side contribution at the seam: we want the seam
         // pin to follow body, not face, so drop faceOffset on seam verts.
@@ -2735,7 +2760,7 @@ bool BodyShapeEditor::SetTargetScaleAndRigidSolve(State& state, const Eigen::Mat
     return true;
 }
 
-void BodyShapeEditor::AlignToTargetMesh(State& state, const BodyShapeEditorTarget& target, bool pointToPoint)
+void BodyShapeEditor::AlignToTargetMesh(State& state, const BodyShapeEditorTarget& target)
 {
     using MeshSlot = BodyShapeEditorTarget::MeshSlot;
 
@@ -2800,95 +2825,10 @@ void BodyShapeEditor::AlignToTargetMesh(State& state, const BodyShapeEditorTarge
         LOG_INFO("AlignToTargetMesh: DONE");
     };
 
-    // Apply a rigid+scale (from a Procrustes over 1:1 correspondences) to the WHOLE body: set the uniform
-    // scale + pose_rigid_root translation + pose_rigid_pelvis rotation so the model lands on the target.
-    auto applyRigidScaleToBody = [&](float scale, const Eigen::Matrix3f& R, const Eigen::Vector3f& t) {
-        state.m->ScaleFactor = scale;
-        const Eigen::Vector3f pelvisPos  = state.GetJointBindMatrices()[1].translation();
-        const Eigen::Matrix3f pelvisBind = state.GetJointBindMatrices()[1].linear();
-        const Eigen::Vector3f t_root = t / scale + (R - Eigen::Matrix3f::Identity()) * pelvisPos;
-        const Eigen::Matrix3f pelvisLocalRot = pelvisBind.transpose() * R * pelvisBind;
-        applyRootT(t_root);
-        applyPelvisEuler(RotationMatrixToEulerXYZ<float>(pelvisLocalRot));
-    };
-
-    // ── Template align (point-to-point): the target shares rig topology, so align by 1:1 vertex
-    //    correspondence (Procrustes rigid+scale over the whole matched block) — no landmarks/ICP. Handles
-    //    a combined-mesh, head, or body(-mapped) template uniformly, then applies to the whole body.
-    if (pointToPoint && targetMeshPtr)
-    {
-        const Eigen::Matrix<float, 3, -1>& meshVerts = state.GetMesh(0).Vertices();  // neutral combined (rigid reset above)
-        const int combinedN = (int)meshVerts.cols();
-        const int tN        = (int)targetMeshPtr->NumVertices();
-        const Eigen::Matrix<float, 3, -1>& tv = targetMeshPtr->Vertices();
-        Eigen::Matrix<float, 3, -1> srcMat, tgtMat;
-        // Key off the target SLOT — m->numFaceVertices is unreliable (0 for the classical body model).
-        // body-only => map each body vertex to its combined index; combined OR head => 1:1 from index 0
-        // (the head is the FIRST block of the combined mesh, so a head target of tN verts maps to [0,tN)).
-        if (hasBody && !hasHead && !hasCombined && tN != combinedN && !m->bodyToCombinedMapping.empty())
-        {
-            const auto& map = m->bodyToCombinedMapping[0];
-            const int n = std::min<int>((int)map.size(), tN);
-            srcMat.resize(3, n); tgtMat.resize(3, n);
-            int k = 0;
-            for (int i = 0; i < n; ++i) { const int ci = map[i]; if (ci >= 0 && ci < combinedN) { srcMat.col(k) = meshVerts.col(ci); tgtMat.col(k) = tv.col(i); ++k; } }
-            srcMat.conservativeResize(3, k); tgtMat.conservativeResize(3, k);
-        }
-        else
-        {
-            const int n = std::min(tN, combinedN);
-            srcMat = meshVerts.leftCols(n);
-            tgtMat = tv.leftCols(n);
-        }
-        if (srcMat.cols() > 0)
-        {
-            auto [scale, affine] = Procrustes<float, 3>::AlignRigidAndScale(srcMat, tgtMat, /*withRotation=*/true);
-            if (scale > 1e-6f)
-            {
-                applyRigidScaleToBody(scale, affine.Linear(), affine.Translation());
-                LOG_INFO("AlignToTargetMesh[template p2p]: {} matched verts (target {}v), scale={}", (int)srcMat.cols(), tN, scale);
-                finish();
-                return;
-            }
-            LOG_WARNING("AlignToTargetMesh[template p2p]: degenerate scale {} — falling back to landmark align", scale);
-        }
-    }
-
     // ── Head-only target: full Procrustes on face landmarks + curves.
     //    Heads legitimately tilt, so rotation is allowed here.
     if (headOnly)
     {
-        // Point-to-point Procrustes: when the head target shares the rig's head topology (1:1 by
-        // vertex index, e.g. a MetaHuman head DNA), we don't need landmarks — align the model head
-        // block directly to the target head, then apply the rigid+scale to the WHOLE body so it lands
-        // around the head ("rigidly move the whole body to the head" before the shape fit).
-        const int headN = m->numFaceVertices;
-        if (targetMeshPtr && headN > 0 && (int)targetMeshPtr->NumVertices() == headN)
-        {
-            const Eigen::Matrix<float, 3, -1>& meshVerts = state.GetMesh(0).Vertices();  // neutral combined (rigid reset above)
-            const Eigen::Matrix<float, 3, -1> srcMat = meshVerts.leftCols(headN);        // model head block
-            const Eigen::Matrix<float, 3, -1>& tgtMat = targetMeshPtr->Vertices();       // target head, 1:1
-            auto [scale, affine] = Procrustes<float, 3>::AlignRigidAndScale(srcMat, tgtMat, true);
-            if (scale > 1e-6f)
-            {
-                const Eigen::Matrix3f R = affine.Linear();
-                const Eigen::Vector3f t = affine.Translation();
-                state.m->ScaleFactor = scale;
-                const Eigen::Vector3f pelvisPos  = state.GetJointBindMatrices()[1].translation();
-                const Eigen::Matrix3f pelvisBind = state.GetJointBindMatrices()[1].linear();
-                const Eigen::Vector3f t_root = t / scale + (R - Eigen::Matrix3f::Identity()) * pelvisPos;
-                const Eigen::Matrix3f pelvisLocalRot = pelvisBind.transpose() * R * pelvisBind;
-                const Eigen::Vector3f pelvisEuler = RotationMatrixToEulerXYZ<float>(pelvisLocalRot);
-                applyRootT(t_root);
-                applyPelvisEuler(pelvisEuler);
-                LOG_INFO("AlignToTargetMesh[head, point-to-point]: {} head verts, scale={} pelvisEuler=({},{},{}) t_root=({},{},{})",
-                         headN, scale, pelvisEuler.x(), pelvisEuler.y(), pelvisEuler.z(), t_root.x(), t_root.y(), t_root.z());
-                finish();
-                return;
-            }
-            LOG_WARNING("AlignToTargetMesh[head, point-to-point]: degenerate scale {} — falling back to landmarks", scale);
-        }
-
         if (!landmarks2D || !targetMeshPtr)
         {
             LOG_WARNING("AlignToTargetMesh: head-only but no landmarks/mesh, skipping");
@@ -3046,113 +2986,28 @@ void BodyShapeEditor::AlignToTargetMesh(State& state, const BodyShapeEditorTarge
     finish();
 }
 
-namespace
-{
-// Differentiable pinhole projection of camera-space points to pixels, with the
-// focal/principal carried by an intrinsics variable (f, cx, cy). u = f*X/Z + cx,
-// v = f*Y/Z + cy. Mirrors MeshEditingToolbox's MultiViewSolve projectAll.
-DiffDataMatrix<float, 2, -1> ProjectPinhole(const DiffDataMatrix<float, 3, -1>& camPts,
-                                            VectorVariable<float>& intrVar,
-                                            Context<float>* context)
-{
-    DiffData<float> intr = intrVar.Evaluate(context);
-    const int M = camPts.Cols();
-    DiffScalar<float> f  = ExtractScalar<float>(intr, 0);
-    DiffScalar<float> cx = ExtractScalar<float>(intr, 1);
-    DiffScalar<float> cy = ExtractScalar<float>(intr, 2);
-    std::vector<DiffScalar<float>> out;
-    out.reserve(static_cast<size_t>(2 * M));
-    for (int i = 0; i < M; ++i)
-    {
-        DiffScalar<float> X = ExtractScalar<float>(camPts, 3 * i + 0);
-        DiffScalar<float> Y = ExtractScalar<float>(camPts, 3 * i + 1);
-        DiffScalar<float> Z = ExtractScalar<float>(camPts, 3 * i + 2);
-        // Guard against points at/behind the camera (Z<=0): during bundle adjustment a
-        // mis-placed unknown camera can put body points behind the plane, and X/Z would
-        // then inject inf/NaN into both the residual and its Jacobian, corrupting the GN
-        // solve. Clamp the denominator to a small positive floor (constant => no gradient
-        // through a degenerate depth). Matches the z-buffer's z>eps guard elsewhere.
-        constexpr float kMinZ = 1e-4f;
-        if (Z.Value() < kMinZ) Z = DiffScalar<float>(kMinZ);
-        out.emplace_back(f * (X / Z) + cx);
-        out.emplace_back(f * (Y / Z) + cy);
-    }
-    return DiffDataMatrix<float, 2, -1>(2, M, AssembleDiffData<float>(out));
-}
-}  // namespace
-
 Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
     State& state,
     const BodyShapeEditorTarget& target,
     const BodySolveConfiguration& options,
     const std::vector<int>& lockedControlIndices,
-    IterationFunc iterationFunc,
-    std::vector<CameraView2D>* optimizableCameras)
+    IterationFunc iterationFunc)
 {
     Timer solveTimer;
 
     auto targetMeshPtr = target.PrimaryMesh();
+    if (!targetMeshPtr)
+    {
+        LOG_ERROR("SolveForArbitraryMeshWithICP: No target mesh provided");
+        return state.m->GuiControls;
+    }
 
     float uniformScale =  state.m->ScaleFactor;
     const auto& keypointCorrespondences = target.Keypoints();
-    // Point-to-plane keypoints: when the target carried a surface normal per keypoint (3-arg
-    // AddKeypoint), evaluate the fixed 1:1 correspondence with the point-to-PLANE metric ICP uses
-    // (penalise only the normal-direction error, letting the model slide tangentially into place)
-    // instead of the rigid point-to-point lock. The correspondence is fixed, so — unlike ICP —
-    // there's no per-iteration re-search; precompute the constant blocks once here.
-    const auto& keypointNormals = target.KeypointNormals();
-    const bool usePointToPlaneKeypoints = !keypointCorrespondences.empty()
-                                       && keypointNormals.size() == keypointCorrespondences.size();
-    Eigen::VectorXi planeKpIndices;
-    Eigen::Matrix<float, 3, -1> planeKpTargets, planeKpNormals;
-    Vector<float> planeKpWeights;
-    // Blend between point-to-surface (0, slide tangentially) and point-to-point (1, lock all 3 axes) on
-    // the fixed correspondence. Point-to-plane alone under-captures identity (tangential shape is
-    // invisible to it, so the fit relaxes to the mean); a point-to-point component pulls the identity
-    // modes onto the full 3D target. Only meaningful for point-to-plane keypoints.
-    // Guard existence: a step config loaded from a project saved before this key existed won't have
-    // it (stepConfig.body is a full replace of step.config, not a merge onto defaults), and a missing
-    // key CARBON_CRITICALs. Fall back to the default fraction.
-    const float keypointP2PFrac = std::clamp(
-        options.body.HasParameter("keypointP2P") ? options.body["keypointP2P"].Value<float>() : 0.7f,
-        0.0f, 1.0f);
-    if (usePointToPlaneKeypoints)
-    {
-        const int nP = (int)keypointCorrespondences.size();
-        planeKpIndices.resize(nP);
-        planeKpTargets.resize(3, nP);
-        planeKpNormals.resize(3, nP);
-        planeKpWeights = Vector<float>::Ones(nP);
-        for (int i = 0; i < nP; ++i)
-        {
-            planeKpIndices[i]     = keypointCorrespondences[(size_t)i].first;
-            planeKpTargets.col(i) = keypointCorrespondences[(size_t)i].second;
-            Eigen::Vector3f n = keypointNormals[(size_t)i];
-            const float len = n.norm();
-            if (len > 1e-8f) { n /= len; } else { n.setZero(); }  // unit normal; zero => that pair is inert
-            planeKpNormals.col(i) = n;
-        }
-        LOG_INFO("SolveForArbitraryMeshWithICP: point-to-plane keypoints active — {} fixed correspondences", nP);
-    }
     const auto& jointCorrespondences = target.Joints();
     const auto& viewportConstraints2D = target.Viewports();
     auto landmarks2DShared = target.Landmarks2D();
     auto* landmarkConstraints2D = landmarks2DShared.get();
-
-    // A target mesh is optional: 2D-driven fits (e.g. fitting from photos via
-    // viewport joint constraints) have no scan mesh and rely purely on the 2D /
-    // keypoint / landmark terms below. ICP is gated on a target mesh + icp>0, so
-    // it simply contributes nothing here. Only bail when there is genuinely
-    // nothing to solve against.
-    const bool hasBundleCameras = optimizableCameras && !optimizableCameras->empty();
-    if (!targetMeshPtr && viewportConstraints2D.empty() &&
-        keypointCorrespondences.empty() && jointCorrespondences.empty() && !landmarkConstraints2D &&
-        !hasBundleCameras)
-    {
-        LOG_ERROR("SolveForArbitraryMeshWithICP: no target mesh and no 2D/keypoint/landmark constraints");
-        return state.m->GuiControls;
-    }
-
     UpdateLandmarkConstraintsConfig(landmarkConstraints2D, options);
 
     auto poseGeometry = m->rigGeometry->Clone();
@@ -3401,93 +3256,11 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
         }
     }
 
-    // ── Per-view camera variables (extrinsics + focal) ──
-    // A view's camera is held fixed (KNOWN) or added to the solve (UNKNOWN) per
-    // its optimize* flags.
-    std::vector<std::unique_ptr<AffineVariable<QuaternionVariable<float>>>> camExtr;
-    std::vector<std::unique_ptr<VectorVariable<float>>> camIntr;
-    if (optimizableCameras && !optimizableCameras->empty())
-    {
-        bool anyKnownCamera = false;
-        for (const auto& view : *optimizableCameras)
-        {
-            auto extr = std::make_unique<AffineVariable<QuaternionVariable<float>>>();
-            Affine<float, 3, 3> aff;
-            aff.SetLinear(view.R);
-            aff.SetTranslation(view.t);
-            extr->SetAffine(aff);
-            if (!view.optimizeExtrinsics) { extr->MakeConstant(/*linear=*/true, /*translation=*/true); anyKnownCamera = true; }
-            camExtr.push_back(std::move(extr));
-
-            Eigen::VectorXf iv(3);
-            iv << view.focal, view.principal.x(), view.principal.y();
-            auto intr = std::make_unique<VectorVariable<float>>(iv);
-            std::vector<int> lockIntr{ 1, 2 };          // principal point fixed
-            if (!view.optimizeFocal) lockIntr.push_back(0);
-            intr->MakeIndividualIndicesConstant(lockIntr);
-            camIntr.push_back(std::move(intr));
-        }
-
-        // Gauge: the body's GLOBAL placement (rigid root + uniform scale) is fixed
-        // ONLY when nothing else can anchor the world frame — i.e. there's no scan
-        // mesh (ICP would anchor it metrically) AND no known/fixed camera (which
-        // anchors it too). With an anchor present, the body root + scale solve
-        // normally; without one, 2D joints leave them ambiguous so we pin them and
-        // let the cameras carry the global rigid/scale freedom.
-        const bool hasAnchor = (targetMeshPtr != nullptr) || anyKnownCamera;
-        if (!hasAnchor)
-        {
-            scaleVar.MakeConstant();
-            const auto rootIdx = startsWith({ "pose_rigid_root", "pose_rigid_pelvis" },
-                                            poseLogic->GuiControlNames());
-            constantIndices.insert(constantIndices.end(), rootIdx.begin(), rootIdx.end());
-            LOG_INFO("SolveForArbitraryMeshWithICP: {} cameras, no anchor — gauge: rigid root + scale locked ({} controls)",
-                     (int)camExtr.size(), (int)rootIdx.size());
-        }
-        else
-        {
-            LOG_INFO("SolveForArbitraryMeshWithICP: {} cameras, anchored by {} — body root/scale free",
-                     (int)camExtr.size(), targetMeshPtr ? "mesh" : "known camera");
-        }
-    }
-
     pose.MakeIndividualIndicesConstant(constantIndices);
     if (useSymmetry)
     {
         const auto symIndices = m->symControls->GuiIndicesToSymmetricIndices(constantIndices);
         symPose.MakeIndividualIndicesConstant(symIndices);
-    }
-
-    // Reduced (free-only) solve for the non-symmetric path. Locked controls are ELIMINATED from the
-    // update — the Gauss-Newton system becomes freeCount-wide instead of NumGUIControls-wide (~1300+).
-    // A fit driving only ~45 global identity controls now pays a ~45-wide linear solve rather than
-    // inverting a mostly-dead full-width J^T J. `nonSymPose` is the variable the cost/correspondence/
-    // readback all route through when !useSymmetry (the symmetric path keeps symPose + its zeroed
-    // columns, since the free-index remap doesn't compose with the gui<->symmetric control basis).
-    std::unique_ptr<SubsetVectorVariable<float>> reducedPose;
-    Variable<float>* nonSymPose = &pose;
-    if (!useSymmetry)
-    {
-        std::vector<char> locked((std::size_t)pose.Size(), 0);
-        for (int c : constantIndices)
-        {
-            if (c >= 0 && c < pose.Size()) { locked[(std::size_t)c] = 1; }
-        }
-        std::vector<int> freeIndices;
-        freeIndices.reserve((std::size_t)pose.Size());
-        for (int i = 0; i < pose.Size(); ++i)
-        {
-            if (!locked[(std::size_t)i]) { freeIndices.push_back(i); }
-        }
-        if (!freeIndices.empty())
-        {
-            reducedPose = std::make_unique<SubsetVectorVariable<float>>(pose.Value(), freeIndices);
-            nonSymPose = reducedPose.get();
-            LOG_INFO("SolveForArbitraryMeshWithICP: reduced solve — optimizing {} free / {} total GUI controls",
-                     (int)freeIndices.size(), pose.Size());
-        }
-        // else: everything is locked — leave nonSymPose == &pose (a no-op solve, matching prior behavior;
-        // a zero-width SubsetVectorVariable would hand the solver an empty Jacobian block).
     }
 
     auto geometryState = m->StatePoolJacobian.Aquire();
@@ -3497,12 +3270,12 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
 
     WeightSchedule regGlobalSchedule      = LoadWeightSchedule(options.body, "regGlobal");
     WeightSchedule regLocalSchedule       = LoadWeightSchedule(options.body, "regLocal");
+    WeightSchedule regProportionsSchedule = LoadWeightSchedule(options.body, "regProportions");
     WeightSchedule regPoseSchedule        = LoadWeightSchedule(options.body, "regPose");
 
     WeightSchedule icpSchedule        = LoadWeightSchedule(options.body, "icp");
     WeightSchedule keypointSchedule   = LoadWeightSchedule(options.body, "keypoint");
     WeightSchedule landmark2DSchedule = LoadWeightSchedule(options.body, "landmark2D");
-    WeightSchedule silhouetteSchedule = LoadWeightSchedule(options.body, "silhouette");
     WeightSchedule toleranceSchedule  = LoadWeightSchedule(options.body, "icpTol");
 
     const bool logCostBreakdown = options.body["logCostBreakdown"].Value<bool>();
@@ -3516,8 +3289,9 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
         for (const auto& [mat, constraints] : viewportConstraints2D)
             for (const auto& c : constraints)
                 if (c.isJoint) ++totalJoint2DConstraints;
-        LOG_INFO("Body solve: joint2DConstraints={} joint2DWeight={}",
-            totalJoint2DConstraints, joint2DSchedule.start);
+        LOG_INFO("Body solve: proportionIndices={} joint2DConstraints={} joint2DWeight={} regProportions={}",
+            m->localSkeletonIndices.size(), totalJoint2DConstraints,
+            joint2DSchedule.start, regProportionsSchedule.start);
     }
 
 
@@ -3558,79 +3332,36 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
     }
     const float poseChainWeight = options.body["poseChain"].Value<float>();
 
-    // ── Silhouette fitting setup ──────────────────────────────────────────────
-    // Active only when the "silhouette" weight is on, there are optimizable cameras,
-    // and at least one view carries an image contour. Precompute the body-mesh edge
-    // list once (each edge a 2-vertex path for MeshContourPoint::FindContourChanges).
-    // Per ICP iteration we extract the mesh occluding contour for each view's current
-    // camera and match it to that view's image contour polyline into silMatches; the
-    // differentiable point-to-curve term in the cost function consumes those matches.
-    struct SilMatch { int vID1; int vID2; float w1; Eigen::Vector2f target; Eigen::Vector2f normal; float weight; Eigen::Vector2f meshPx; float dot; };
-    const bool silhouetteActive = optimizableCameras && !optimizableCameras->empty() &&
-        (silhouetteSchedule.start > 1e-8f || silhouetteSchedule.end > 1e-8f) &&
-        std::any_of(optimizableCameras->begin(), optimizableCameras->end(),
-                    [](const CameraView2D& v) { return v.silhouette.size() >= 2; });
-    std::vector<std::vector<int>> silMeshEdges;
-    std::vector<std::vector<SilMatch>> silMatches(optimizableCameras ? optimizableCameras->size() : 0);
-    const float silSigmaLow  = options.body["silhouetteSigmaLow"].Value<float>();
-    const float silSigmaHigh = options.body["silhouetteSigmaHigh"].Value<float>();
-    // Confidence remap (toolbox-style): hard 0 below low, smoothstep to 1 at high.
-    auto silConfidence = [silSigmaLow, silSigmaHigh](float x) -> float {
-        if (silSigmaHigh <= silSigmaLow) return x >= silSigmaHigh ? 1.0f : 0.0f;
-        const float t = std::clamp((x - silSigmaLow) / (silSigmaHigh - silSigmaLow), 0.0f, 1.0f);
-        return t * t * (3.0f - 2.0f * t);
-    };
-    if (silhouetteActive)
-    {
-        if (poseGeometryMesh.Triangles().size() == 0) poseGeometryMesh.Triangulate();
-        const auto& tris = poseGeometryMesh.Triangles();
-        std::set<std::pair<int, int>> eset;
-        for (int t = 0; t < int(tris.cols()); ++t)
-            for (int e = 0; e < 3; ++e)
-            {
-                int a = tris(e, t), b = tris((e + 1) % 3, t);
-                if (a > b) std::swap(a, b);
-                eset.emplace(a, b);
-            }
-        silMeshEdges.reserve(eset.size());
-        for (const auto& [a, b] : eset) silMeshEdges.push_back({ a, b });
-        LOG_INFO("Body solve: silhouette fitting active — {} mesh edges across {} views",
-                 silMeshEdges.size(), optimizableCameras->size());
-    }
-
     SparseMatrix<float> gwm(poseLogic->NumGUIControls(), poseLogic->NumGUIControls());
+    Eigen::VectorXf prevPose = useSymmetry ? symControlsInit : state.m->GuiControls;
     for (int icpIter = 0; icpIter < totalIters; ++icpIter)
     {
         const float wRegGlobal      = regGlobalSchedule.Evaluate(icpIter, totalIters);
         const float wRegLocal       = regLocalSchedule.Evaluate(icpIter, totalIters);
+        const float wRegProportions = regProportionsSchedule.Evaluate(icpIter, totalIters);
         const float wRegPose        = regPoseSchedule.Evaluate(icpIter, totalIters);
         Eigen::VectorXf guiWeight = Eigen::VectorXf::Zero(poseLogic->NumGUIControls());
         for (const auto& index : poseDriverIndices) guiWeight[index] = wRegPose;
         for (const auto& index : m->localShapeIndices) guiWeight[index] = wRegLocal;
+        for (const auto& index : m->localSkeletonIndices) guiWeight[index] = wRegProportions;
         for (const auto& index : m->globalIndices) guiWeight[index] = wRegGlobal;
-        LOG_INFO("Body iter {}/{}: icp={} kp={} lm2d={} joint2D={} regG={} regL={} regPose={}",
+        LOG_INFO("Body iter {}/{}: icp={} kp={} lm2d={} joint2D={} regG={} regL={} regP={} regPose={}",
             icpIter + 1, totalIters,
             icpSchedule.Evaluate(icpIter, totalIters), keypointSchedule.Evaluate(icpIter, totalIters),
             landmark2DSchedule.Evaluate(icpIter, totalIters), joint2DSchedule.Evaluate(icpIter, totalIters),
-            wRegGlobal, wRegLocal, wRegPose);
+            wRegGlobal, wRegLocal, wRegProportions, wRegPose);
         gwm.setIdentity();
         gwm.diagonal() = guiWeight;
 
-        // The mesh + normals refresh below feeds BOTH ICP correspondence setup and
-        // silhouette contour extraction, so run it whenever either is active.
-        const bool icpActive = (icpSchedule.start > 0.0f || icpSchedule.end > 0.0f) && hasIcp;
-        if (icpActive || silhouetteActive)
+        if ((icpSchedule.start > 0.0f || icpSchedule.end > 0.0f) && hasIcp)
         {
-            if (icpActive)
-            {
-                (*icpConfig)["minimumDistanceThreshold"]      = toleranceSchedule.Evaluate(icpIter, totalIters);
-                (*icpConfig)["normalIncompatibilityThreshold"] = normalCompatSchedule.Evaluate(icpIter, totalIters);
-                for (auto& icp : icps) icp->SetConfiguration(*icpConfig);
-            }
+            (*icpConfig)["minimumDistanceThreshold"]      = toleranceSchedule.Evaluate(icpIter, totalIters);
+            (*icpConfig)["normalIncompatibilityThreshold"] = normalCompatSchedule.Evaluate(icpIter, totalIters);
+            for (auto& icp : icps) icp->SetConfiguration(*icpConfig);
 
             const DiffData<float> guiControls = useSymmetry
                 ? m->symControls->EvaluateSymmetricControls(symPose.Evaluate(&context))
-                : nonSymPose->Evaluate(&context);
+                : pose.Evaluate(&context);
             const DiffData<float> rawControls = poseLogic->EvaluateRawControls(guiControls);
             const DiffData<float> joints = poseLogic->EvaluateJoints(0, rawControls);
             const DiffData<float> rbfPsd = m->rbfLogic->EvaluatePoseControlsFromJoints(joints, true);
@@ -3670,164 +3401,8 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
             // Each ICP re-scans correspondences against its own target mesh using the
             // same evaluated rig vertices + normals; per-slot SetCorrespondenceSearchVertexWeights
             // already restricts which rig verts participate.
-            if (icpActive)
-                for (auto& icp : icps)
-                    icp->SetupCorrespondences(poseGeometryMesh.Vertices(), poseGeometryMesh.VertexNormals());
-        }
-
-        // Refresh silhouette correspondences for this ICP iteration: for each view,
-        // extract the body mesh occluding contour under the view's CURRENT camera and
-        // match each contour point to the nearest segment of the image contour polyline
-        // (point + normal). A pixel-distance gate (relative to image size) drops interior
-        // self-occlusion contours that don't belong on the outer silhouette.
-        if (silhouetteActive)
-        {
-            const float silWeightLog = silhouetteSchedule.Evaluate(icpIter, totalIters);
-            for (auto& viewMatches : silMatches) viewMatches.clear();
-            for (size_t vi = 0; vi < optimizableCameras->size(); ++vi)
-            {
-                const CameraView2D& view = (*optimizableCameras)[vi];
-                if (view.silhouette.size() < 2) continue;
-
-                Camera<float> cam;
-                const Eigen::VectorXf& iv = camIntr[vi]->Value();   // [focal, cx, cy]
-                Eigen::Matrix3f K;
-                K << iv[0], 0.0f, iv[1], 0.0f, iv[0], iv[2], 0.0f, 0.0f, 1.0f;
-                cam.SetIntrinsics(K);
-                cam.SetWidth(view.width);
-                cam.SetHeight(view.height);
-                cam.SetExtrinsics(camExtr[vi]->Affine());
-
-                Eigen::Matrix<float, 2, -1> cpts(2, int(view.silhouette.size()));
-                for (int i = 0; i < int(view.silhouette.size()); ++i) cpts.col(i) = view.silhouette[i];
-                Polyline<float, 2> poly;
-                poly.Set(std::move(cpts));
-                if (!poly.Valid()) continue;
-
-                const std::vector<MeshContourPoint<float>> contour = MeshContourPoint<float>::FindContourChanges(
-                    silMeshEdges, poseGeometryMesh.Vertices(), poseGeometryMesh.VertexNormals(), cam);
-
-                // Gate (5% of image size) drops deep-interior self-occlusion contours
-                // (they sit far from the outer outline). The pixel-distance gate is the
-                // mask-free stand-in for the toolbox's outward-walk outer-only filter.
-                const float maxDist = 0.05f * float(std::max(view.width, view.height));
-                // SEGMENT COMPETITION (mesh-toolbox technique): keep only the single
-                // CLOSEST mesh contour hit per image-polyline segment. Without it, many
-                // mesh contour points — including interior contours that survive the gate
-                // — pile onto the same outer-silhouette region and fight. One winner per
-                // segment gives a clean, well-distributed one-to-one outline match.
-                // OUTER-ONLY filter (toolbox's FilterSilhouetteHitsOuterOnly): using the
-                // view's downsampled foreground mask, keep only mesh contour points that
-                // have BACKGROUND within a few px — i.e. on the OUTER outline. Points
-                // surrounded by foreground are interior self-occlusion creases (arm over
-                // torso, between legs) and are dropped, so they don't drag the fit. No
-                // mask => the gate above is the only outer guard.
-                const bool haveMask = !view.fgMask.empty() && view.maskW > 0 && view.maskH > 0 &&
-                                      int(view.fgMask.size()) == view.maskW * view.maskH &&
-                                      view.width > 0 && view.height > 0;
-                const float msx = haveMask ? float(view.maskW) / float(view.width) : 0.0f;
-                const float msy = haveMask ? float(view.maskH) / float(view.height) : 0.0f;
-                const int rMask = haveMask ? std::max(2, int(0.01f * std::max(view.maskW, view.maskH))) : 0;
-                auto bgAt = [&](int x, int y) -> bool {
-                    if (x < 0 || y < 0 || x >= view.maskW || y >= view.maskH) return true;   // off-image = background
-                    return view.fgMask[size_t(y) * view.maskW + x] == 0;
-                };
-                auto isOuter = [&](const Eigen::Vector2f& px) -> bool {
-                    const int ix = int(px.x() * msx), iy = int(px.y() * msy);
-                    if (bgAt(ix, iy)) return true;
-                    static const int dxk[8] = { 1, -1, 0, 0, 1, 1, -1, -1 };
-                    static const int dyk[8] = { 0, 0, 1, -1, 1, -1, 1, -1 };
-                    for (int k = 0; k < 8; ++k) if (bgAt(ix + dxk[k] * rMask, iy + dyk[k] * rMask)) return true;
-                    return false;   // surrounded by foreground => interior crease
-                };
-
-                // OCCLUSION (depth) handling: build a coarse z-buffer from ALL projected
-                // mesh verts (frontmost camera-space depth per cell), then drop contour
-                // points that sit BEHIND nearer geometry (a limb occluded by the torso /
-                // the other leg, the far-side rim, etc.). The toolbox's
-                // UpdateContourBasedOnOcclusions compares two named contour groups; with a
-                // single body contour we use a real (coarse) z-buffer instead.
-                const int zCap = 256;
-                const float zs = float(zCap) / float(std::max(view.width, view.height));
-                const int zw = std::max(1, int(view.width * zs)), zh = std::max(1, int(view.height * zs));
-                std::vector<float> zbuf(size_t(zw) * zh, std::numeric_limits<float>::max());
-                {
-                    const auto& V = poseGeometryMesh.Vertices();
-                    const Affine<float, 3, 3> extrV = camExtr[vi]->Affine();
-                    const float f = iv[0], cx = iv[1], cy = iv[2];
-                    for (int i = 0; i < int(V.cols()); ++i)
-                    {
-                        const Eigen::Vector3f cpt = extrV.Transform(V.col(i));
-                        if (cpt.z() <= 1e-6f) continue;
-                        const int gx = int((f * cpt.x() / cpt.z() + cx) * zs);
-                        const int gy = int((f * cpt.y() / cpt.z() + cy) * zs);
-                        if (gx < 0 || gy < 0 || gx >= zw || gy >= zh) continue;
-                        float& d = zbuf[size_t(gy) * zw + gx];
-                        if (cpt.z() < d) d = cpt.z();
-                    }
-                }
-                auto occluded = [&](const Eigen::Vector3f& pix) -> bool {
-                    const int gx = int(pix.x() * zs), gy = int(pix.y() * zs);
-                    if (gx < 0 || gy < 0 || gx >= zw || gy >= zh) return false;
-                    const float front = zbuf[size_t(gy) * zw + gx];
-                    if (front == std::numeric_limits<float>::max()) return false;
-                    return pix.z() > front * 1.03f + 1e-3f;   // nearer surface in front => occluded
-                };
-
-                const Eigen::Matrix<float, 2, -1>& cp = poly.ControlPoints();
-                std::unordered_map<int, std::pair<float, SilMatch>> bySeg;
-                int nContour = 0, nOccluded = 0, nLowConf = 0;
-                for (const auto& mc : contour)
-                {
-                    if (mc.type != MeshContourPoint<float>::Type::CONTOUR) continue;
-                    ++nContour;
-                    const Eigen::Vector2f q = mc.pix.template head<2>();
-                    if (haveMask && !isOuter(q)) continue;          // interior crease — drop
-                    if (occluded(mc.pix)) { ++nOccluded; continue; } // behind nearer geometry — drop
-                    int seg = -1; float lambda = 0.0f;
-                    const float dist = poly.ClosestPoint(q, seg, lambda);
-                    if (dist > maxDist || seg < 0 || seg + 1 >= int(cp.cols())) continue;
-                    const Eigen::Vector2f polyTarget = poly.EvaluatePoint(seg, lambda);
-                    const Eigen::Vector2f dir = (cp.col(seg + 1) - cp.col(seg)).normalized();
-                    const Eigen::Vector2f normal(-dir.y(), dir.x());
-                    // SIGNED mesh<->image contour normal agreement. A correct match has the
-                    // two boundary normals pointing consistently; an interior edge that
-                    // grabbed the outer outline (e.g. the arm's inner edge pulling to the
-                    // arm's outer contour) has its normal pointing the OTHER way, so the
-                    // signed dot has the wrong sign and it's rejected. (abs() was the bug:
-                    // it accepted those anti-parallel matches.) The global sign convention
-                    // is calibrated below from the majority of (correct) matches.
-                    const float dot = mc.normal.normalized().dot(normal);
-                    auto it = bySeg.find(seg);
-                    if (it != bySeg.end() && it->second.first <= dist) continue;   // a closer hit already owns this segment
-                    bySeg[seg] = { dist, SilMatch{ mc.vID1, mc.vID2, mc.w1, polyTarget, normal, 0.0f, q, dot } };
-                }
-                // Calibrate the global normal-sign convention from the majority of matches
-                // (mesh-contour vs polyline normal sign conventions are otherwise unknown),
-                // then keep only matches whose SIGNED agreement is high; weight by it.
-                double dotSum = 0.0;
-                for (auto& kv : bySeg) dotSum += kv.second.second.dot;
-                const float sgn = (dotSum < 0.0) ? -1.0f : 1.0f;
-                auto& out = silMatches[vi];
-                out.reserve(bySeg.size());
-                double sumDist = 0.0; float maxObs = 0.0f;
-                for (auto& kv : bySeg)
-                {
-                    SilMatch sm = kv.second.second;
-                    const float conf = silConfidence(sgn * sm.dot);
-                    if (conf <= 1e-3f) { ++nLowConf; continue; }   // wrong-side / weakly-agreeing — drop
-                    sm.weight = conf;
-                    out.push_back(sm);
-                    sumDist += kv.second.first; maxObs = std::max(maxObs, kv.second.first);
-                }
-                // Stash the correspondences for the app's debug overlay (mesh px -> target px).
-                auto& dbg = (*optimizableCameras)[vi].silhouetteDebug;
-                dbg.clear(); dbg.reserve(out.size());
-                for (const auto& sm : out) dbg.push_back({ sm.meshPx, sm.target, sm.weight });
-                LOG_INFO("Body iter {}/{}: silhouette view {} — matched={} (of {} contour: {} occluded, {} lowConf) meanDist={:.1f}px maxDist={:.1f}px (gate {:.0f}px, w={:.3f})",
-                         icpIter + 1, totalIters, (int)vi, (int)out.size(), nContour, nOccluded, nLowConf,
-                         (out.empty() ? -1.0f : float(sumDist / out.size())), maxObs, maxDist, silWeightLog);
-            }
+            for (auto& icp : icps)
+                icp->SetupCorrespondences(poseGeometryMesh.Vertices(), poseGeometryMesh.VertexNormals());
         }
 
         std::function<Cost<float>(Context<float>*)> costFunction = [&, icpIter](Context<float>* context)
@@ -3836,7 +3411,7 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
 
             const DiffData<float> guiControls = useSymmetry
                 ? m->symControls->EvaluateSymmetricControls(symPose.Evaluate(context))
-                : nonSymPose->Evaluate(context);
+                : pose.Evaluate(context);
             const DiffData<float> rawControls = poseLogic->EvaluateRawControls(guiControls);
             const DiffData<float> joints = poseLogic->EvaluateJoints(0, rawControls);
             const DiffData<float> rbfPsd = m->rbfLogic->EvaluatePoseControlsFromJoints(joints, true);
@@ -3874,30 +3449,8 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
             }
 
             const float keypointWeight = keypointSchedule.Evaluate(icpIter, totalIters);
-            if (usePointToPlaneKeypoints)
-            {
-                // Fixed 1:1 correspondence, blended point-to-surface + point-to-point. average=true =>
-                // weight / N, matching how the ICP term is normalised (icp / activeCorrespondenceCount),
-                // so the keypoint knob is on the same scale as the ICP knob (not pre-divided by nKp).
-                if (keypointWeight > 0.0f)
-                {
-                    const float wPlane = keypointWeight * (1.0f - keypointP2PFrac);
-                    const float wPoint = keypointWeight * keypointP2PFrac;
-                    if (wPlane > 0.0f)
-                        cost.Add(PointSurfaceConstraintFunction<float, 3>::Evaluate(
-                                     scaledVertices, planeKpIndices, planeKpTargets, planeKpNormals, planeKpWeights, 1.0f),
-                                 wPlane, "keypoints_plane", /*average=*/true);
-                    if (wPoint > 0.0f)
-                        cost.Add(PointPointConstraintFunction<float, 3>::Evaluate(
-                                     scaledVertices, planeKpIndices, planeKpTargets, planeKpWeights, 1.0f),
-                                 wPoint, "keypoints_point", /*average=*/true);
-                }
-            }
-            else
-            {
-                AddKeypointConstraints(cost, scaledVertices, keypointCorrespondences,
-                    options.vertexMask, keypointWeight);
-            }
+            AddKeypointConstraints(cost, scaledVertices, keypointCorrespondences,
+                options.vertexMask, keypointWeight);
 
             std::vector<Eigen::Transform<float, 3, Eigen::Affine>> scaledWorldMatrices = geometryState->GetWorldMatrices();
             Eigen::Matrix<float, -1, -1, Eigen::RowMajor> scaledJacobian = geometryState->GetWorldMatricesJacobian();
@@ -3914,217 +3467,9 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
                 &scaledWorldMatrices, &scaledJacobian,
                 viewportConstraints2D, options.vertexMask, emptyJointMask, joint2DSchedule.Evaluate(icpIter, totalIters));
 
-            // ── Bundle: 2D-joint reprojection through the per-view camera variables ──
-            // The joints' world positions are wrapped as a DiffData whose Jacobian is
-            // d(jointPos)/d(optvars) = S * d(guiControls)/d(optvars) (S = the joint-
-            // translation rows of scaledJacobian). Transforming that by the camera
-            // extrinsics variable and projecting with the focal variable yields a
-            // residual whose Jacobian spans BOTH body and camera columns — so the GN
-            // step updates pose/shape and cameras together.
-            if (optimizableCameras && !optimizableCameras->empty())
-            {
-                const int numGui = guiControls.Size();
-                const int numVerts = scaledVertices.Cols();
-                // Bundle reprojection through the per-view camera variables: body
-                // joints (weighted by joint2D = "body2d") + sparse face landmark
-                // VERTICES (weighted by landmark2D = "face2d"). Both refine
-                // cameras + pose + shape jointly; either weight 0 drops that term.
-                const float jointWeight = joint2DSchedule.Evaluate(icpIter, totalIters);
-                const float faceVtxWeight = landmark2DSchedule.Evaluate(icpIter, totalIters);
-                for (size_t vi = 0; vi < optimizableCameras->size(); ++vi)
-                {
-                    const auto& view = (*optimizableCameras)[vi];
-                    DiffDataAffine<float, 3, 3> extr = camExtr[vi]->EvaluateAffine(context);
-
-                    // ── Body joints ── value-replace via the joint-translation rows
-                    // of the world-matrices Jacobian.
-                    const int M = static_cast<int>(view.joints.size());
-                    if (M >= 1 && jointWeight > 1e-8f)
-                    {
-                        Eigen::Matrix<float, -1, -1, Eigen::RowMajor> Sdense =
-                            Eigen::Matrix<float, -1, -1, Eigen::RowMajor>::Zero(3 * M, numGui);
-                        Vector<float> jointFlat(3 * M);
-                        Eigen::Matrix<float, 2, -1> targets(2, M);
-                        Vector<float> weights(M);
-                        bool ok = true;
-                        for (int mi = 0; mi < M; ++mi)
-                        {
-                            const int j = view.joints[mi].index;
-                            if (j < 0 || j >= static_cast<int>(scaledWorldMatrices.size()) ||
-                                (j * 12 + 11) >= static_cast<int>(scaledJacobian.rows()) ||
-                                scaledJacobian.cols() != numGui)
-                            { ok = false; break; }
-                            const Eigen::Vector3f p = scaledWorldMatrices[j].translation();
-                            jointFlat[3 * mi + 0] = p.x();
-                            jointFlat[3 * mi + 1] = p.y();
-                            jointFlat[3 * mi + 2] = p.z();
-                            Sdense.row(3 * mi + 0) = scaledJacobian.row(j * 12 + 9);
-                            Sdense.row(3 * mi + 1) = scaledJacobian.row(j * 12 + 10);
-                            Sdense.row(3 * mi + 2) = scaledJacobian.row(j * 12 + 11);
-                            targets.col(mi) = view.joints[mi].screenPosition;   // pixels
-                            weights[mi] = view.joints[mi].weight;
-                        }
-                        if (ok)
-                        {
-                            SparseMatrix<float> S = Sdense.sparseView();
-                            DiffData<float> lin = S * guiControls;       // value approx, Jacobian exact
-                            DiffData<float> jointFlatDiff(std::move(jointFlat),
-                                                          JacobianConstPtr<float>(lin.JacobianPtr()));
-                            DiffDataMatrix<float, 3, -1> jointsWorld(3, M, std::move(jointFlatDiff));
-                            DiffDataMatrix<float, 3, -1> camPts = extr.Transform(jointsWorld);
-                            DiffDataMatrix<float, 2, -1> proj = ProjectPinhole(camPts, *camIntr[vi], context);
-                            cost.Add(PointPointConstraintFunction<float, 2>::Evaluate(proj, targets, weights, jointWeight), 1.0f);
-                        }
-                    }
-
-                    // ── Mesh surface (barycentric) observations ── face landmarks /
-                    // DenseKp body points. The world point is sum_j w_j * vertex[idx_j]
-                    // (single landmark => weight 1 on one vertex; dense point keeps its
-                    // full barycentric so distinct points don't collapse). Gather the
-                    // weighted Jacobian rows out of scaledVertices as a SparseJacobian
-                    // (so DiffDataAffine::Transform's Add stays sparse), transform through
-                    // the SAME camera variable, project, match.
-                    // DenseKp body verts are weighted by body2d (joint2DSchedule), face
-                    // landmarks by face2d (landmark2DSchedule). Folding the per-channel
-                    // weight into each point's weight (overall weight 1) lets the two
-                    // ride the SAME projection/cost call yet be tuned independently — so
-                    // dropping face2d to 0 no longer also kills the body-vert anchor.
-                    const int Mv = static_cast<int>(view.vertices.size());
-                    if (Mv >= 1 && scaledVertices.HasJacobian() && (faceVtxWeight > 1e-8f || jointWeight > 1e-8f))
-                    {
-                        const auto& vjac = scaledVertices.Jacobian();
-                        const int jcols = vjac.Cols();
-                        const auto& vval = scaledVertices.Value();   // flat 3N (col-major xyz per vertex)
-                        std::vector<Eigen::Triplet<float>> jt;
-                        Vector<float> vflat(3 * Mv);
-                        Eigen::Matrix<float, 2, -1> vtargets(2, Mv);
-                        Vector<float> vweights(Mv);
-                        int kept = 0;
-                        for (int mi = 0; mi < Mv; ++mi)
-                        {
-                            const VertexConstraint2D& vc = view.vertices[mi];
-                            const float chanW = vc.body ? jointWeight : faceVtxWeight;   // body2d vs face2d
-                            if (chanW <= 1e-8f) continue;
-                            // Resolve the valid (idx, weight) pairs for this barycentric point.
-                            int vidx[3]; float w[3]; int nb = 0;
-                            for (int j = 0; j < 3; ++j)
-                            {
-                                const int v = vc.indices[j];
-                                if (v >= 0 && v < numVerts && vc.weights[j] != 0.0f)
-                                { vidx[nb] = v; w[nb] = vc.weights[j]; ++nb; }
-                            }
-                            if (nb == 0) continue;
-                            for (int r = 0; r < 3; ++r)
-                            {
-                                float val = 0.0f;
-                                for (int j = 0; j < nb; ++j)
-                                {
-                                    val += w[j] * vval[3 * vidx[j] + r];
-                                    const Eigen::SparseVector<float> row = vjac.Row(3 * vidx[j] + r);
-                                    for (Eigen::SparseVector<float>::InnerIterator it(row); it; ++it)
-                                        jt.emplace_back(3 * kept + r, static_cast<int>(it.index()), w[j] * it.value());
-                                }
-                                vflat[3 * kept + r] = val;
-                            }
-                            vtargets.col(kept) = vc.screenPosition;   // pixels
-                            vweights[kept] = vc.weight * std::sqrt(chanW);   // fold channel weight in
-                            ++kept;
-                        }
-                        if (kept >= 1)
-                        {
-                            vflat.conservativeResize(3 * kept);
-                            vtargets.conservativeResize(2, kept);
-                            vweights.conservativeResize(kept);
-                            auto Jv = std::make_shared<SparseMatrix<float>>(3 * kept, jcols);
-                            Jv->setFromTriplets(jt.begin(), jt.end());
-                            auto sjac = std::make_shared<SparseJacobian<float>>(std::move(Jv), vjac.StartCol());
-                            DiffData<float> vdiff(std::move(vflat), JacobianConstPtr<float>(sjac));
-                            DiffDataMatrix<float, 3, -1> vertsWorld(3, kept, std::move(vdiff));
-                            DiffDataMatrix<float, 3, -1> vcamPts = extr.Transform(vertsWorld);
-                            DiffDataMatrix<float, 2, -1> vproj = ProjectPinhole(vcamPts, *camIntr[vi], context);
-                            cost.Add(PointPointConstraintFunction<float, 2>::Evaluate(vproj, vtargets, vweights, 1.0f), 1.0f);
-                        }
-                    }
-
-                    // ── Silhouette (occluding contour) ── point-to-curve against the
-                    // image contour. Correspondences (silMatches[vi]) were fixed for this
-                    // ICP iteration above; here we build the differentiable projected
-                    // contour points (each a 2-vertex barycentric blend on the silhouette
-                    // edge) through the SAME camera and penalise their signed distance to
-                    // the matched image-contour segment: normal · (proj - target).
-                    const float silWeight = silhouetteSchedule.Evaluate(icpIter, totalIters);
-                    const std::vector<SilMatch>& sms = silMatches[vi];
-                    const int Ms = static_cast<int>(sms.size());
-                    if (Ms >= 1 && scaledVertices.HasJacobian() && silWeight > 1e-8f)
-                    {
-                        const auto& vjac = scaledVertices.Jacobian();
-                        const int jcols = vjac.Cols();
-                        const auto& vval = scaledVertices.Value();
-                        std::vector<Eigen::Triplet<float>> jt;
-                        Vector<float> sflat(3 * Ms);
-                        Eigen::Matrix<float, 2, -1> starg(2, Ms), snorm(2, Ms);
-                        Vector<float> sweights(Ms);
-                        int kept = 0;
-                        for (int mi = 0; mi < Ms; ++mi)
-                        {
-                            const SilMatch& sm = sms[mi];
-                            const int idx[2] = { sm.vID1, sm.vID2 };
-                            const float w[2]  = { sm.w1, 1.0f - sm.w1 };
-                            if (idx[0] < 0 || idx[0] >= numVerts || idx[1] < 0 || idx[1] >= numVerts) continue;
-                            for (int r = 0; r < 3; ++r)
-                            {
-                                float val = 0.0f;
-                                for (int j = 0; j < 2; ++j)
-                                {
-                                    val += w[j] * vval[3 * idx[j] + r];
-                                    const Eigen::SparseVector<float> row = vjac.Row(3 * idx[j] + r);
-                                    for (Eigen::SparseVector<float>::InnerIterator it(row); it; ++it)
-                                        jt.emplace_back(3 * kept + r, static_cast<int>(it.index()), w[j] * it.value());
-                                }
-                                sflat[3 * kept + r] = val;
-                            }
-                            starg.col(kept)  = sm.target;
-                            snorm.col(kept)  = sm.normal;
-                            sweights[kept]   = sm.weight;
-                            ++kept;
-                        }
-                        if (kept >= 1)
-                        {
-                            sflat.conservativeResize(3 * kept);
-                            starg.conservativeResize(2, kept);
-                            snorm.conservativeResize(2, kept);
-                            sweights.conservativeResize(kept);
-                            auto Js = std::make_shared<SparseMatrix<float>>(3 * kept, jcols);
-                            Js->setFromTriplets(jt.begin(), jt.end());
-                            auto sjac = std::make_shared<SparseJacobian<float>>(std::move(Js), vjac.StartCol());
-                            DiffData<float> sdiff(std::move(sflat), JacobianConstPtr<float>(sjac));
-                            DiffDataMatrix<float, 3, -1> sWorld(3, kept, std::move(sdiff));
-                            DiffDataMatrix<float, 3, -1> sCam = extr.Transform(sWorld);
-                            DiffDataMatrix<float, 2, -1> sProj = ProjectPinhole(sCam, *camIntr[vi], context);
-                            // Normalize to a REFERENCE count (~kSilRefCount effective
-                            // constraints), not a mean: tessellation-independent, yet
-                            // comparable to the ~437 body verts so `silhouette` is a real
-                            // knob (≈ body2d strength at 1.0). Dividing by the full count
-                            // (mean) made it ~1 point's worth — negligible.
-                            constexpr float kSilRefCount = 500.0f;
-                            cost.Add(PointSurfaceConstraintFunction<float, 2>::Evaluate(
-                                         sProj, starg, snorm, sweights, silWeight * kSilRefCount / float(kept)), 1.0f);
-                        }
-                    }
-                }
-            }
-
-            // Face 2D landmarks: when bundling (optimizable cameras), face is handled
-            // by the per-view bundle vertex term above through the SAME camera
-            // variables, so skip this FIXED-camera term to avoid double-counting.
-            // Without a bundle (e.g. scan fit) this is the face landmark term. The
-            // Face solve step (SolveFace) still uses these with fixed cameras.
-            if (!hasBundleCameras)
-            {
-                const float landmark2DWeight = landmark2DSchedule.Evaluate(icpIter, totalIters);
-                AddLandmark2DConstraints(cost, scaledVertices,
-                    poseGeometryMesh.VertexNormals(), landmarkConstraints2D, landmark2DWeight);
-            }
+            const float landmark2DWeight = landmark2DSchedule.Evaluate(icpIter, totalIters);
+            AddLandmark2DConstraints(cost, scaledVertices,
+                poseGeometryMesh.VertexNormals(), landmarkConstraints2D, landmark2DWeight);
 
             cost.Add(gwm * guiControls, 1.0f, "gui_regularization", false);
 
@@ -4149,7 +3494,7 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
         {
             const DiffData<float> guiControlsLog = useSymmetry
                 ? m->symControls->EvaluateSymmetricControls(symPose.Evaluate(&context))
-                : nonSymPose->Evaluate(&context);
+                : pose.Evaluate(&context);
             const DiffData<float> rawControlsLog = poseLogic->EvaluateRawControls(guiControlsLog);
             const DiffData<float> jointsLog = poseLogic->EvaluateJoints(0, rawControlsLog);
             const DiffData<float> rbfPsdLog = m->rbfLogic->EvaluatePoseControlsFromJoints(jointsLog, true);
@@ -4165,12 +3510,7 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
                     icpCostVal += icp->EvaluateICP(scaledVerticesLog).Value().squaredNorm();
             {
                 Cost<float> kpCost;
-                if (usePointToPlaneKeypoints)
-                    kpCost.Add(PointSurfaceConstraintFunction<float, 3>::Evaluate(
-                                   scaledVerticesLog, planeKpIndices, planeKpTargets, planeKpNormals, planeKpWeights, 1.0f),
-                               1.0f, "keypoints_plane", /*average=*/true);
-                else
-                    AddKeypointConstraints(kpCost, scaledVerticesLog, keypointCorrespondences, options.vertexMask, 1.0f);
+                AddKeypointConstraints(kpCost, scaledVerticesLog, keypointCorrespondences, options.vertexMask, 1.0f);
                 kpCostVal = kpCost.Value().squaredNorm();
             }
             {
@@ -4196,6 +3536,17 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
         state.m->ScaleFactor = uniformScale;
         LOG_INFO("Optimized scale: {}", uniformScale);
 
+        // Log proportion control changes
+        if (!m->localSkeletonIndices.empty())
+        {
+            const Eigen::VectorXf& curPose = useSymmetry ? symPose.Value() : pose.Value();
+            float maxProportionDelta = 0.0f;
+            for (int idx : m->localSkeletonIndices)
+                maxProportionDelta = std::max(maxProportionDelta, std::abs(curPose[idx] - prevPose[idx]));
+            LOG_INFO("  Proportion controls max delta: {}", maxProportionDelta);
+            prevPose = curPose;
+        }
+
         DiffDataMatrix<float, 3, -1> scaledVertices = ScaleVertices(geometryState->Vertices(), uniformScale);
         std::vector<Eigen::Transform<float, 3, Eigen::Affine>> scaledWorldMatrices = geometryState->GetWorldMatrices();
         Eigen::Matrix<float, -1, -1, Eigen::RowMajor> scaledJacobian = geometryState->GetWorldMatricesJacobian();
@@ -4215,20 +3566,6 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
         previousCost = currentCost;
     }
 
-    // Write the solved cameras (extrinsics + focal) back into the caller's views.
-    if (optimizableCameras && !optimizableCameras->empty())
-    {
-        for (size_t vi = 0; vi < optimizableCameras->size() && vi < camExtr.size(); ++vi)
-        {
-            const Affine<float, 3, 3> aff = camExtr[vi]->Affine();
-            (*optimizableCameras)[vi].R = aff.Linear();
-            (*optimizableCameras)[vi].t = aff.Translation();
-            (*optimizableCameras)[vi].focal = camIntr[vi]->Value()[0];
-            LOG_INFO("Bundle view {}: focal={} t=({},{},{})", (int)vi, camIntr[vi]->Value()[0],
-                     aff.Translation().x(), aff.Translation().y(), aff.Translation().z());
-        }
-    }
-
     state.m->JointDeltas.setZero();
     if (useSymmetry)
     {
@@ -4236,9 +3573,7 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
     }
     else
     {
-        // nonSymPose == reducedPose here: Value() is the full-length control vector with the free
-        // indices updated by the solve and the locked indices carried through unchanged.
-        state.m->GuiControls = nonSymPose->Value();
+        state.m->GuiControls = pose.Value();
     }
     // Check for solver divergence (NaN or huge values)
     if (!state.m->GuiControls.allFinite() || state.m->GuiControls.cwiseAbs().maxCoeff() > 1e6f)
@@ -4279,27 +3614,18 @@ void BodyShapeEditor::SolveFace(
     faceOptState.CopyFromState(*state.m->faceState);
 
     auto targetMeshPtr = target.MeshFor(BodyShapeEditorTarget::MeshSlot::Head);
+    if (!targetMeshPtr)
+    {
+        LOG_WARNING("SolveFace: No target mesh provided");
+        return;
+    }
+
     float uniformScale = state.m->ScaleFactor;
+    const Mesh<float>& targetMesh = *targetMeshPtr;
     const auto& keypointCorrespondences = target.Keypoints();
     const auto& viewportConstraints2D = target.Viewports();
     auto landmarks2DShared = target.Landmarks2D();
     auto* landmarkConstraints2D = landmarks2DShared.get();
-
-    // A target (head scan) mesh is optional: a photo-driven face fit has no scan and
-    // relies purely on the landmark2D / keypoint / viewport terms. Only bail when
-    // there's genuinely nothing to fit against (mirrors SolveForArbitraryMeshWithICP).
-    if (!targetMeshPtr && !landmarkConstraints2D &&
-        keypointCorrespondences.empty() && viewportConstraints2D.empty())
-    {
-        LOG_WARNING("SolveFace: no target mesh and no 2D/keypoint/landmark constraints");
-        return;
-    }
-    LOG_INFO("SolveFace: targetMesh={} landmark2D-views={} face2d={} keypoints={}",
-             targetMeshPtr ? "yes" : "NONE",
-             landmarkConstraints2D ? static_cast<int>(landmarkConstraints2D->GetTargetLandmarks().size()) : 0,
-             options.face["landmark2D"].Value<float>(),
-             static_cast<int>(keypointCorrespondences.size()));
-
     if (landmarkConstraints2D)
     {
         Configuration lmConfig = landmarkConstraints2D->GetConfiguration();
@@ -4314,9 +3640,8 @@ void BodyShapeEditor::SolveFace(
     std::unique_ptr<ICPConstraints<float>> icpConstraints;       // head-side
     std::unique_ptr<ICPConstraints<float>> bodyIcpConstraints;   // body-side (optional)
     std::optional<Configuration> faceIcpConfig;
-    if (targetMeshPtr && options.face["icp"].Value<float>() > 0.0f)
+    if ((options.face["icp"].Value<float>() > 0.0f))
     {
-        const Mesh<float>& targetMesh = *targetMeshPtr;
         icpConstraints = std::make_unique<ICPConstraints<float>>();
         icpConstraints->SetTargetMesh(targetMesh);
         if (target.NonDegenerateMaskFor(BodyShapeEditorTarget::MeshSlot::Head).size() == (int)targetMesh.NumVertices())
@@ -4658,8 +3983,7 @@ void BodyShapeEditor::RunPipeline(
     const BodySolveConfiguration& defaultConfig,
     const std::vector<SolveStep>& steps,
     IterationFunc iterationFunc,
-    std::function<void(int, int, const std::string&)> progressFunc,
-    std::vector<CameraView2D>* optimizableCameras)
+    std::function<void(int, int, const std::string&)> progressFunc)
 {
     const int totalSteps = static_cast<int>(steps.size());
 
@@ -4726,10 +4050,9 @@ void BodyShapeEditor::RunPipeline(
         BodySolveConfiguration stepConfig = defaultConfig;  // keeps defaults for unused slots
         switch (step.kind)
         {
-            case StepKind::BodySolve:   stepConfig.body       = step.config; break;
-            case StepKind::TemplateFit: stepConfig.body       = step.config; break;  // point-to-point body solve (icp forced 0)
-            case StepKind::FaceSolve:   stepConfig.face       = step.config; break;
-            case StepKind::Refine:      stepConfig.refinement = step.config; break;
+            case StepKind::BodySolve: stepConfig.body       = step.config; break;
+            case StepKind::FaceSolve: stepConfig.face       = step.config; break;
+            case StepKind::Refine:    stepConfig.refinement = step.config; break;
             default: break;  // Align / AdaptNeck don't use config
         }
         stepConfig.vertexMask = step.vertexMask.size() > 0 ? step.vertexMask : defaultConfig.vertexMask;
@@ -4780,117 +4103,11 @@ void BodyShapeEditor::RunPipeline(
         {
             case StepKind::Align:
                 progressFunc(stepIdx + 1, totalSteps, "Align");
-                AlignToTargetMesh(state, stepTarget, step.pointToPoint);
+                AlignToTargetMesh(state, stepTarget);
                 break;
             case StepKind::BodySolve:
                 progressFunc(stepIdx + 1, totalSteps, "Body Solve");
-                if (step.pointToPoint)
-                {
-                    // Unified point-to-point fit. The target shares rig topology, so correspondence is 1:1
-                    // by vertex index — NO ICP nearest-point search (that mis-maps on a template and blows
-                    // up scale/controls) and NO 2D-camera term (that fights the 3D correspondence, collapsing
-                    // scale). Map the resolved slot into a combined-topology target, add 1:1 keypoints, and
-                    // run a keypoints-ONLY solve (empty mesh, icp forced 0, no cameras). Keypoint weight =
-                    // the icp weight normalized by point count (the proven template weight, keypoint = icp/N);
-                    // regularization / iterations / controls come from your step config.
-                    const int combinedN = (int)m->rigGeometry->GetMesh(0).Vertices().cols();
-                    std::shared_ptr<const Mesh<float>> tgt;
-                    BodyShapeEditorTarget::MeshSlot chosen = BodyShapeEditorTarget::MeshSlot::Combined;
-                    for (auto s : { step.targetSlot,
-                                    BodyShapeEditorTarget::MeshSlot::Combined,
-                                    BodyShapeEditorTarget::MeshSlot::Head,
-                                    BodyShapeEditorTarget::MeshSlot::Body })
-                    {
-                        if (stepTarget.HasMesh(s)) { tgt = stepTarget.MeshFor(s); chosen = s; break; }
-                    }
-                    if (tgt)
-                    {
-                        const Eigen::Matrix<float, 3, -1>& tv = tgt->Vertices();
-                        const int tN = (int)tv.cols();
-                        // Target surface normals for the point-to-PLANE metric (compute on a copy — the
-                        // public mesh is immutable). Same frame as tv, so consistent with the model verts.
-                        Mesh<float> tgtWithNormals = *tgt;
-                        if (tgtWithNormals.VertexNormals().cols() != tgtWithNormals.NumVertices())
-                            tgtWithNormals.CalculateVertexNormals();
-                        const Eigen::Matrix<float, 3, -1>& tn = tgtWithNormals.VertexNormals();
-                        Eigen::Matrix<float, 3, -1> combinedTarget = Eigen::Matrix<float, 3, -1>::Zero(3, combinedN);
-                        Eigen::Matrix<float, 3, -1> combinedNormal = Eigen::Matrix<float, 3, -1>::Zero(3, combinedN);
-                        std::vector<uint8_t> hasTarget((size_t)combinedN, 0);
-                        if (chosen == BodyShapeEditorTarget::MeshSlot::Body && tN != combinedN && !m->bodyToCombinedMapping.empty())
-                        {
-                            // body-only: map each body vertex to its combined index
-                            const auto& map = m->bodyToCombinedMapping[0];
-                            for (int i = 0; i < (int)map.size() && i < tN; ++i)
-                            {
-                                const int ci = map[i];
-                                if (ci >= 0 && ci < combinedN)
-                                {
-                                    combinedTarget.col(ci) = tv.col(i);
-                                    if (i < (int)tn.cols()) combinedNormal.col(ci) = tn.col(i);
-                                    hasTarget[(size_t)ci] = 1;
-                                }
-                            }
-                        }
-                        else
-                        {
-                            // combined (all verts) or head (the head is the FIRST block of the combined mesh):
-                            // 1:1 from index 0. m->numFaceVertices is unreliable (0 for the classical body
-                            // model) so we key off the slot + the head-first-block convention.
-                            const int n = std::min(tN, combinedN);
-                            for (int i = 0; i < n; ++i)
-                            {
-                                combinedTarget.col(i) = tv.col(i);
-                                if (i < (int)tn.cols()) combinedNormal.col(i) = tn.col(i);
-                                hasTarget[(size_t)i] = 1;
-                            }
-                        }
-
-                        BodyShapeEditorTarget p2pTarget;
-                        p2pTarget.SetMesh(BodyShapeEditorTarget::MeshSlot::Combined, std::make_shared<Mesh<float>>());
-                        p2pTarget.SetJointRotations(stepTarget.JointRotations());
-                        int nKp = 0;
-                        // 3-arg AddKeypoint => point-to-PLANE (slide tangentially, like ICP). The solver
-                        // penalises only normal-direction error on this fixed 1:1 correspondence.
-                        for (int i = 0; i < combinedN; ++i)
-                            if (hasTarget[(size_t)i]) { p2pTarget.AddKeypoint(i, combinedTarget.col(i), combinedNormal.col(i)); ++nKp; }
-
-                        BodySolveConfiguration p2pConfig = stepConfig;
-                        const float strength    = stepConfig.body["icp"].Value<float>();      // icp knob = p2p data strength
-                        const float strengthEnd = stepConfig.body["icpEnd"].Value<float>();
-                        // Point-to-plane keypoints are added with average=true in the solve (weight / N),
-                        // so pass the RAW strength here — no manual /nKp. This puts the keypoint weight on
-                        // the same scale as the ICP knob (which also normalises by its correspondence count).
-                        p2pConfig.body["keypoint"].Set(strength);
-                        p2pConfig.body["keypointEnd"].Set(strengthEnd);
-                        p2pConfig.body["icp"].Set(0.0f);
-                        p2pConfig.body["icpEnd"].Set(0.0f);
-                        // Kill the 2D terms too: this is a pure 3D correspondence fit. Leaving landmark2D/
-                        // joint2D live lets them become the ONLY data term when the knob is low, quietly
-                        // steering the solve off the template. The keypoint term below is the sole driver.
-                        p2pConfig.body["landmark2D"].Set(0.0f);
-                        p2pConfig.body["landmark2DEnd"].Set(0.0f);
-                        p2pConfig.body["joint2D"].Set(0.0f);
-                        p2pConfig.body["joint2DEnd"].Set(0.0f);
-                        if (strength <= 0.0f)
-                        {
-                            LOG_WARNING("RunPipeline: BodySolve step '{}' pointToPoint — icp strength is {} so the "
-                                        "point-to-plane weight is 0; the fit will NOT move. In point-to-point mode "
-                                        "the ICP-strength knob IS the correspondence weight — set it > 0.",
-                                        step.name, strength);
-                        }
-                        LOG_INFO("RunPipeline: BodySolve step '{}' point-to-plane (unified fit) — slot={} {}v target, "
-                                 "{} fixed correspondences, keypoint weight {} (avg /N, icp strength {})",
-                                 step.name, (int)chosen, tN, nKp, strength, strength);
-                        SolveForArbitraryMeshWithICP(state, p2pTarget, p2pConfig, lockedControls, iterationFunc, /*optimizableCameras=*/nullptr);
-                        break;
-                    }
-                    LOG_WARNING("RunPipeline: BodySolve step '{}' pointToPoint but no target mesh — falling back to ICP", step.name);
-                }
-                // Forward the 2D views so this step refines unknown cameras (and
-                // holds known ones fixed) alongside pose/shape — the bundle is
-                // inferred from the views, not a step mode.
-                SolveForArbitraryMeshWithICP(state, stepTarget, stepConfig, lockedControls, iterationFunc,
-                                             optimizableCameras);
+                SolveForArbitraryMeshWithICP(state, stepTarget, stepConfig, lockedControls, iterationFunc);
                 break;
             case StepKind::FaceSolve:
                 progressFunc(stepIdx + 1, totalSteps, "Face Solve");
@@ -4902,55 +4119,8 @@ void BodyShapeEditor::RunPipeline(
                 break;
             case StepKind::Refine:
                 progressFunc(stepIdx + 1, totalSteps, "Refine Vertices");
-                // step.pointToPoint => template refine (fixed 1:1 target vertex, no closest-point search)
-                RefineVertices(state, stepTarget, stepConfig, step.pointToPoint);
+                RefineVertices(state, stepTarget, stepConfig);
                 break;
-            case StepKind::TemplateFit:
-            {
-                progressFunc(stepIdx + 1, totalSteps, "Template Fit");
-                // Point-to-point: the target shares rig topology, so correspondence is 1:1 by vertex
-                // index — no ICP. Map the resolved slot into a combined-topology target, then run
-                // SolveForTemplateMesh (icp=0, keypoint solve with free rigid controls = Procrustes-
-                // style rigid+scale align + PCA in one pass).
-                const int combinedN = (int)m->rigGeometry->GetMesh(0).Vertices().cols();
-                const int headN     = m->numFaceVertices;
-                std::shared_ptr<const Mesh<float>> tgt;
-                for (auto s : { step.targetSlot,
-                                BodyShapeEditorTarget::MeshSlot::Combined,
-                                BodyShapeEditorTarget::MeshSlot::Head,
-                                BodyShapeEditorTarget::MeshSlot::Body })
-                {
-                    if (stepTarget.HasMesh(s)) { tgt = stepTarget.MeshFor(s); break; }
-                }
-                if (!tgt)
-                {
-                    LOG_WARNING("TemplateFit: step '{}' has no target mesh — skipping", step.name);
-                    break;
-                }
-                const Eigen::Matrix<float, 3, -1>& tv = tgt->Vertices();
-                Eigen::Matrix<float, 3, -1> combinedTarget;
-                if ((int)tv.cols() == combinedN)
-                {
-                    combinedTarget = tv;                                       // full combined mesh, 1:1
-                }
-                else if (headN > 0 && (int)tv.cols() == headN)
-                {
-                    combinedTarget = m->rigGeometry->GetMesh(0).Vertices();    // keep archetype body block...
-                    combinedTarget.leftCols(headN) = tv;                       // ...fill head block 1:1 from target
-                }
-                else
-                {
-                    combinedTarget = tv;   // body-only / other: SolveForTemplateMesh maps via bodyToCombinedMapping
-                }
-                LOG_INFO("TemplateFit: step '{}' target {}v (combined={} head={}) -> point-to-point (icp=0)",
-                         step.name, (int)tv.cols(), combinedN, headN);
-                FitToTargetOptions fopts;
-                // Forward iterationFunc so the scene's per-iteration mesh visualization updates live,
-                // exactly like the BodySolve / FaceSolve steps.
-                SolveForTemplateMesh(state, combinedTarget, fopts, stepTarget.JointRotations(),
-                                     Eigen::VectorXf{}, iterationFunc);
-                break;
-            }
         }
 
         LOG_INFO("Pipeline step {} completed", stepIdx + 1);
@@ -4989,8 +4159,7 @@ void BodyShapeEditor::RunPipeline(
 void BodyShapeEditor::RefineVertices(
     State& state,
     const BodyShapeEditorTarget& target,
-    const BodySolveConfiguration& solveConfig,
-    bool pointToPoint)
+    const BodySolveConfiguration& solveConfig)
 {
     const auto& refinementSettings = solveConfig.refinement;
     auto targetMeshPtr = target.PrimaryMesh();
@@ -5055,41 +4224,6 @@ void BodyShapeEditor::RefineVertices(
     //   • else                        → single search against PrimaryMesh
     using MeshSlot = BodyShapeEditorTarget::MeshSlot;
     Eigen::Matrix<float, 3, -1> initialTargetPositions = scaledVertices;
-    if (pointToPoint)
-    {
-        // Template mode: fixed 1:1 correspondence (rig vertex i <- target vertex i), NO closest-point
-        // search. Requires the target to share rig topology (e.g. a MetaHuman-topology head). Head
-        // target = the first block of the combined mesh; body-only target maps via bodyToCombinedMapping;
-        // combined target is 1:1. Rig verts with no corresponding target vertex keep their current
-        // position (self-target => zero pull), so the un-covered body is left to the regularizers.
-        std::shared_ptr<const Mesh<float>> tgt;
-        MeshSlot chosen = MeshSlot::Combined;
-        for (auto s : { MeshSlot::Combined, MeshSlot::Head, MeshSlot::Body })
-            if (target.HasMesh(s)) { tgt = target.MeshFor(s); chosen = s; break; }
-        int matched = 0;
-        if (tgt)
-        {
-            const Eigen::Matrix<float, 3, -1>& tv = tgt->Vertices();
-            const int tN = (int)tv.cols();
-            if (chosen == MeshSlot::Body && tN != numVertices && !m->bodyToCombinedMapping.empty())
-            {
-                const auto& map = m->bodyToCombinedMapping[0];
-                for (int i = 0; i < (int)map.size() && i < tN; ++i)
-                {
-                    const int ci = map[i];
-                    if (ci >= 0 && ci < numVertices) { initialTargetPositions.col(ci) = tv.col(i); ++matched; }
-                }
-            }
-            else
-            {
-                const int n = std::min(tN, numVertices);
-                for (int i = 0; i < n; ++i) { initialTargetPositions.col(i) = tv.col(i); ++matched; }
-            }
-        }
-        LOG_INFO("RefineVertices: point-to-point (template) — {} fixed 1:1 correspondences (slot={}), "
-                 "no closest-point search", matched, (int)chosen);
-    }
-    else
     {
         const float icpTol = refinementSettings["icpTol"].Value<float>();
 
@@ -5569,6 +4703,7 @@ void BodyShapeEditor::Init(std::shared_ptr<BodyLogic<float>> bodyLogic,
 
     m->localIndices.clear();
     m->localShapeIndices.clear();
+    m->localSkeletonIndices.clear();
     m->globalIndices.clear();
     m->poseIndices.clear();
     {
@@ -5582,9 +4717,15 @@ void BodyShapeEditor::Init(std::shared_ptr<BodyLogic<float>> bodyLogic,
             else if (name.find("local_") != name.npos)
             {
                 m->localIndices.emplace_back(i);
-                // Proportions removed: every local control (shape and joint modes alike) is
-                // treated as shape. Bone-length variation is just another shape mode.
-                m->localShapeIndices.emplace_back(i);
+                // Joint controls ending with _0 are proportions (first PCA mode = bone lengths)
+                if (name.find("local_joint") != name.npos && name.ends_with("_0"))
+                {
+                    m->localSkeletonIndices.emplace_back(i);
+                }
+                else
+                {
+                    m->localShapeIndices.emplace_back(i);
+                }
             }
             else if (name.find("pose_") != name.npos)
             {
@@ -6872,12 +6013,6 @@ std::vector<int> GetUsedVertexIndices(int numVertices, const std::vector<BodyMea
 
 void BodyShapeEditor::Solve(State& State, float priorWeight, const int /*iterations*/) const
 {
-    // Measurements drive SHAPE only. The symmetric round-trip below
-    // (GuiToSymmetricControls -> symToGuiMat) can't represent an asymmetric POSE, so it
-    // would silently symmetrize the user's pose. Snapshot the pose controls now and
-    // restore them after the solve so the pose is left exactly as it was.
-    const Eigen::VectorXf origGui = State.m->GuiControls;
-
     const int numVertices = m->rigGeometry->GetMesh(0).NumVertices();
     // list of vertices that's being controlled
     const std::vector<int> indices = GetUsedVertexIndices(numVertices, State.m->Constraints);
@@ -7030,17 +6165,6 @@ void BodyShapeEditor::Solve(State& State, float priorWeight, const int /*iterati
     }
 
     State.m->GuiControls = symToGuiMat * symControls;
-    // Restore the POSE controls: measurements are shape-only, and the symmetric
-    // round-trip above can't carry an asymmetric pose, so without this it would
-    // symmetrize the user's pose. Proportion/identity (shape) controls are left solved.
-    {
-        const auto& guiNames = m->poseLogic->GuiControlNames();
-        const int n = std::min<int>(State.m->GuiControls.size(),
-                                    std::min<int>(origGui.size(), (int)guiNames.size()));
-        for (int i = 0; i < n; ++i)
-            if (guiNames[i].rfind("pose", 0) == 0)
-                State.m->GuiControls[i] = origGui[i];
-    }
     State.m->RawControls = m->poseLogic->EvaluateRawControls(DiffData<float>(State.m->GuiControls)).Value();
     const auto& rawControls = State.m->RawControls;
     const float rawMean = rawControls.mean();
@@ -7063,6 +6187,164 @@ void BodyShapeEditor::Solve(State& State, float priorWeight, const int /*iterati
     }
     UpdateGuiFromRawControls(State);
     EvaluateState(State);
+}
+
+void BodyShapeEditor::ShiftRBFTargetsToPosedNeutral(const State& State, dna::Writer* InOutDnaWriter) const
+{
+    constexpr int dofPerJoint = 9;
+
+    // Phase 0: evaluate the rig at the current custom pose to get per-joint Euler deltas.
+    const DiffData<float> baseJoints = m->poseLogic->EvaluateJoints(0, State.m->RawControls);
+    const Eigen::VectorXf& baseJointEulers = baseJoints.Value();
+
+    const uint16_t numJoints = m->rigGeometry->NumJoints();
+    CARBON_PRECONDITION(static_cast<int>(baseJointEulers.size()) == numJoints * dofPerJoint,
+                        "joint DOF stride mismatch in ShiftRBFTargetsToPosedNeutral");
+
+    // Phase 1: build conj(Q_C[j]) per joint, matching RBFLogic.cpp:283 conventions.
+    std::vector<tdm::quat<float>> qCustomInv(numJoints);
+    for (uint16_t jointIndex = 0; jointIndex < numJoints; ++jointIndex)
+    {
+        const float rx = baseJointEulers[jointIndex * dofPerJoint + 3];
+        const float ry = baseJointEulers[jointIndex * dofPerJoint + 4];
+        const float rz = baseJointEulers[jointIndex * dofPerJoint + 5];
+        const tdm::quat<float> q(
+            tdm::rad3<float>{ tdm::rad<float>(rx), tdm::rad<float>(ry), tdm::rad<float>(rz) },
+            tdm::rot_seq::xyz,
+            tdm::rot_sign{ tdm::rot_dir::positive, tdm::rot_dir::positive, tdm::rot_dir::positive });
+        qCustomInv[jointIndex] = tdm::quat<float>(-q.x, -q.y, -q.z, q.w);
+    }
+
+    // Phase 2: per solver, shift target raw quaternions.
+    const auto& solvers = m->rbfLogic->RBFSolvers();
+    const auto& driverJointControls = m->rbfLogic->GetDriverJointControls();
+
+    for (std::size_t solverIndex = 0; solverIndex < solvers.size(); ++solverIndex)
+    {
+        const auto rawControlIndices = m->rbfLogic->SolverRawControlIndices(static_cast<std::uint16_t>(solverIndex));
+        if (rawControlIndices.empty() || rawControlIndices.size() % 4u != 0u)
+        {
+            continue;
+        }
+
+        const std::size_t driverCount = rawControlIndices.size() / 4u;
+        std::vector<std::uint16_t> driverJoints;
+        driverJoints.reserve(driverCount);
+        for (std::size_t k = 0; k < driverCount; ++k)
+        {
+            const int jointIdx = driverJointControls.JointIndexFromRawControl(rawControlIndices[k * 4u]);
+            if (jointIdx < 0 || jointIdx >= numJoints)
+            {
+                CARBON_CRITICAL("Driver joint missing for solver {} driver {}", solverIndex, k);
+            }
+            driverJoints.push_back(static_cast<std::uint16_t>(jointIdx));
+        }
+
+        const std::vector<float>& originalTargets = m->rbfLogic->SolverRawTargetValues(static_cast<std::uint16_t>(solverIndex));
+        const std::size_t floatsPerTarget = driverCount * 4u;
+        if (originalTargets.empty() || originalTargets.size() % floatsPerTarget != 0u)
+        {
+            continue;
+        }
+        const std::size_t targetCount = originalTargets.size() / floatsPerTarget;
+
+        std::vector<float> shifted(originalTargets.begin(), originalTargets.end());
+
+        for (std::size_t targetIndex = 0; targetIndex < targetCount; ++targetIndex)
+        {
+            for (std::size_t k = 0; k < driverCount; ++k)
+            {
+                const std::size_t base = targetIndex * floatsPerTarget + k * 4u;
+                const tdm::quat<float> targetQuat{ shifted[base + 0], shifted[base + 1], shifted[base + 2], shifted[base + 3] };
+                tdm::quat<float> shiftedQuat = qCustomInv[driverJoints[k]] * targetQuat;
+                shiftedQuat.normalize();
+                shifted[base + 0] = shiftedQuat.x;
+                shifted[base + 1] = shiftedQuat.y;
+                shifted[base + 2] = shiftedQuat.z;
+                shifted[base + 3] = shiftedQuat.w;
+            }
+        }
+
+        CARBON_ASSERT(shifted.size() <= static_cast<std::size_t>(std::numeric_limits<std::uint16_t>::max()));
+        InOutDnaWriter->setRBFSolverRawControlValues(
+            static_cast<std::uint16_t>(solverIndex),
+            shifted.data(),
+            static_cast<std::uint16_t>(shifted.size()));
+    }
+}
+
+void BodyShapeEditor::ShiftJointGroupsForPosedNeutral(const State& State, dna::Writer* InOutDnaWriter) const
+{
+    constexpr float rad2deg = float(180.0 / CARBON_PI);
+    constexpr int dofPerJoint = 9;
+    const uint16_t numJoints = m->rigGeometry->NumJoints();
+
+    // Rest activation vector c_0: what the runtime's solvers will produce at rest in the
+    // re-anchored DNA (= the original rig's activations at the authored custom pose).
+    const DiffData<float> baseJoints = m->poseLogic->EvaluateJoints(0, State.m->RawControls);
+    const DiffData<float> rbfControlsAtPose = m->rbfLogic->EvaluatePoseControlsFromJoints(baseJoints, true);
+    const Eigen::VectorXf& restActivations = rbfControlsAtPose.Value(); // c_0
+
+    auto rbfMatrix = m->rbfPCA.calculateResult(State.m->GuiControls(m->globalIndices));
+
+    // Rest-time correction of the WRITTEN matrix: restCorrection = M_written * c_0
+    // (9-DOF per joint; rotation rows in radians, same raw units as rbfMatrix).
+    const Eigen::VectorXf restCorrection = rbfMatrix * restActivations;
+    CARBON_PRECONDITION(static_cast<int>(restCorrection.size()) == numJoints * dofPerJoint,
+                        "restCorrection stride mismatch in ShiftJointGroupsForPosedNeutral");
+
+    for (std::uint16_t jg = 0; jg < m->jointGroupInputIndices.size(); ++jg)
+    {
+        assert(jg < m->jointGroupOutputIndices.size());
+        assert(jg < m->jointGroupLODs.size());
+        const auto& inputIndices = m->jointGroupInputIndices[jg];
+        const auto& outputIndices = m->jointGroupOutputIndices[jg];
+        const auto& lods = m->jointGroupLODs[jg];
+
+        // Per-group rest activation sum S_g. Under the solver sum-invariant this is the
+        // same constant at every pose, which is what makes the column-shift exact.
+        float restActivationSum = 0.0f;
+        for (const auto ii : inputIndices)
+        {
+            restActivationSum += restActivations[ii - m->rbfControlOffset];
+        }
+
+        constexpr float kMinRestActivationSumForAssert = 1e-6f;
+        if (restActivationSum <= kMinRestActivationSumForAssert)
+        {
+            for (const auto oi : outputIndices)
+            {
+                CARBON_ASSERT(std::abs(restCorrection[oi]) < 1e-4f,
+                              "ShiftJointGroupsForPosedNeutral: group {} has ~zero rest activation but non-zero rest correction at row {}", jg, oi);
+            }
+        }
+
+        std::vector<float> values;
+        values.reserve(inputIndices.size() * outputIndices.size());
+        for (const auto oi : outputIndices)
+        {
+            float multiplier = 1.0f;
+            if (oi % 9 > 2 && oi % 9 < 6)
+            {
+                multiplier = rad2deg;
+            }
+
+            constexpr float kMinRestActivationSum = 1e-6f;
+            const float columnShift = (restActivationSum > kMinRestActivationSum)
+                ? -restCorrection[oi] / restActivationSum
+                : 0.0f;
+
+            for (const auto ii : inputIndices)
+            {
+                // D is in radians for rotation rows (same units as M's raw entries)
+                values.push_back((rbfMatrix.coeff(oi, ii - m->rbfControlOffset) + columnShift) * multiplier);
+            }
+        }
+        InOutDnaWriter->setJointGroupValues(jg, values.data(), static_cast<std::uint32_t>(values.size()));
+        InOutDnaWriter->setJointGroupInputIndices(jg, inputIndices.data(), static_cast<std::uint16_t>(inputIndices.size()));
+        InOutDnaWriter->setJointGroupOutputIndices(jg, outputIndices.data(), static_cast<std::uint16_t>(outputIndices.size()));
+        InOutDnaWriter->setJointGroupLODs(jg, lods.data(), static_cast<std::uint16_t>(lods.size()));
+    }
 }
 
 void BodyShapeEditor::StateToDna(const State& State, dna::Writer* InOutDnaWriter, bool combinedBodyAndFace, bool usePosedJoints) const
@@ -7183,91 +6465,61 @@ void BodyShapeEditor::StateToDna(const State& State, dna::Writer* InOutDnaWriter
     InOutDnaWriter->setNeutralJointTranslations((dna::Vector3*)jointTranslations.data(), numJoints);
     InOutDnaWriter->setNeutralJointRotations((dna::Vector3*)jointRotations.data(), numJoints);
 
-    // When baking a posed body as the DNA neutral, the RBF pose driver's
-    // registered pose quaternions (stored as orientations relative to the
-    // neutral) must be re-expressed against the new posed neutral, or the
-    // solver blends at the wrong driver-joint orientations. Compute the
-    // per-joint local-frame rotation from the old (bind/rest) neutral to
-    // the new (posed) neutral and hand it to RBFLogic, which rebases every
-    // solver's targets and writes them. No-op at rest (delta == identity).
-    if (usePosedJoints && m->rbfLogic)
-    {
-        const auto& bindMatrices  = State.GetJointBindMatrices();   // old/rest neutral
-        const auto& posedMatrices = State.GetWorldMatrices();        // new/posed neutral (== jointMatrices)
-        std::vector<Eigen::Quaternionf> jointLocalDelta(numJoints, Eigen::Quaternionf::Identity());
-        for (std::uint16_t ji = 0; ji < numJoints; ++ji)
-        {
-            const int parentJointIndex = getJointParent(ji);
-            Eigen::Matrix3f bindLocalR, posedLocalR;
-            if (parentJointIndex >= 0)
-            {
-                bindLocalR  = (bindMatrices[parentJointIndex].inverse()  * bindMatrices[ji]).linear();
-                posedLocalR = (posedMatrices[parentJointIndex].inverse() * posedMatrices[ji]).linear();
-            }
-            else
-            {
-                bindLocalR  = bindMatrices[ji].linear();
-                posedLocalR = posedMatrices[ji].linear();
-            }
-            const Eigen::Quaternionf qBind(bindLocalR);
-            const Eigen::Quaternionf qPosed(posedLocalR);
-            jointLocalDelta[ji] = (qPosed * qBind.inverse()).normalized();
-        }
-        m->rbfLogic->RebaseTargetsToNewNeutral(jointLocalDelta, InOutDnaWriter);
-    }
-
     if (m->rbfPCA.mods.size() > 0)
     {
-    	// Joint behavior matrix — ALWAYS the regular linearized RBF matrix,
-    	// independent of usePosedJoints. The previous posed path replaced
-    	// this with a finite-difference Jacobian around the posed operating
-    	// point (ComputePosedRBFJointGroups), which discarded the real RBF
-    	// behavior and produced wrong animation. The actual cause of
-    	// "weird results in pose" was a *geometry* mismatch: StateToDna
-    	// always writes the evaluated (posed) mesh, but with
-    	// usePosedJoints=false it wrote *rest* neutral joints — so a posed
-    	// body skinned to rest joints looked broken. usePosedJoints=true
-    	// now writes the matching posed neutral (see the jointMatrices
-    	// selection above), so rest geometry is consistent, while the
-    	// joint behavior stays the regular pose-independent mapping.
-    	auto rbfMatrix = m->rbfPCA.calculateResult(State.m->GuiControls(m->globalIndices));
-    	const float uniformScale = (State.m->ScaleFactor != 0.0f) ? State.m->ScaleFactor : 1.0f;
-    	for (std::uint16_t jg = 0; jg < m->jointGroupInputIndices.size(); ++jg)
+    	if (usePosedJoints)
     	{
-    		assert(jg < m->jointGroupOutputIndices.size());
-    		assert(jg < m->jointGroupLODs.size());
-    		const auto& inputIndices = m->jointGroupInputIndices[jg];
-    		const auto& outputIndices = m->jointGroupOutputIndices[jg];
-    		const auto& lods = m->jointGroupLODs[jg];
-    		std::vector<float> values;
-    		values.reserve(inputIndices.size() * outputIndices.size());
-    		for (const auto oi : outputIndices)
+			//Shift the RBF solver targets so that the runtime, which feeds the solver
+			//delta-from-new-neutral quaternions, sees the same activation pattern at any
+			//absolute pose as the original A-pose DNA would.
+			ShiftRBFTargetsToPosedNeutral(State, InOutDnaWriter);
+
+			//Column-shifted joint-group write: cancels the rest-time M*c_0 inside the
+			//matrix itself so the literal posed neutrals stored above are reproduced
+			//exactly at runtime rest. See ShiftJointGroupsForPosedNeutral for the math.
+			ShiftJointGroupsForPosedNeutral(State, InOutDnaWriter);
+    	}
+    	else
+    	{
+    		auto rbfMatrix = m->rbfPCA.calculateResult(State.m->GuiControls(m->globalIndices));
+    		const float uniformScale = (State.m->ScaleFactor != 0.0f) ? State.m->ScaleFactor : 1.0f;
+    		for (std::uint16_t jg = 0; jg < m->jointGroupInputIndices.size(); ++jg)
     		{
-    			const int dof = oi % 9;
-    			float multiplier = 1.0f;
-    			if (dof < 3)
+    			assert(jg < m->jointGroupOutputIndices.size());
+    			assert(jg < m->jointGroupLODs.size());
+    			const auto& inputIndices = m->jointGroupInputIndices[jg];
+    			const auto& outputIndices = m->jointGroupOutputIndices[jg];
+    			const auto& lods = m->jointGroupLODs[jg];
+    			std::vector<float> values;
+    			values.reserve(inputIndices.size() * outputIndices.size());
+    			for (const auto oi : outputIndices)
     			{
-    				// translation rows — pre-scale by character UniformScale.
-    				// Internally these deltas live unscaled and get folded
-    				// through ScaleVertices/ScaleJointMatrices at eval. The
-    				// DNA consumer doesn't apply UniformScale, so write the
-    				// already-scaled magnitude so the on-disk values match
-    				// the rendered mesh's joint deltas.
-    				multiplier = uniformScale;
+    				const int dof = oi % 9;
+    				float multiplier = 1.0f;
+    				if (dof < 3)
+    				{
+    					// translation rows — pre-scale by character UniformScale.
+    					// Internally these deltas live unscaled and get folded
+    					// through ScaleVertices/ScaleJointMatrices at eval. The
+    					// DNA consumer doesn't apply UniformScale, so write the
+    					// already-scaled magnitude so the on-disk values match
+    					// the rendered mesh's joint deltas.
+    					multiplier = uniformScale;
+    				}
+    				else if (dof < 6)
+    				{
+    					multiplier = rad2deg;
+    				}
+    				for (const auto ii : inputIndices)
+    				{
+    					values.push_back(rbfMatrix.coeff(oi, ii - m->rbfControlOffset) * multiplier);
+    				}
     			}
-    			else if (dof < 6)
-    			{
-    				multiplier = rad2deg;
-    			}
-    			for (const auto ii : inputIndices)
-    			{
-    				values.push_back(rbfMatrix.coeff(oi, ii - m->rbfControlOffset) * multiplier);
-    			}
+    			InOutDnaWriter->setJointGroupValues(jg, values.data(), static_cast<std::uint32_t>(values.size()));
+    			InOutDnaWriter->setJointGroupInputIndices(jg, inputIndices.data(), static_cast<std::uint16_t>(inputIndices.size()));
+    			InOutDnaWriter->setJointGroupOutputIndices(jg, outputIndices.data(), static_cast<std::uint16_t>(outputIndices.size()));
+    			InOutDnaWriter->setJointGroupLODs(jg, lods.data(), static_cast<std::uint16_t>(lods.size()));
     		}
-    		InOutDnaWriter->setJointGroupValues(jg, values.data(), static_cast<std::uint32_t>(values.size()));
-    		InOutDnaWriter->setJointGroupInputIndices(jg, inputIndices.data(), static_cast<std::uint16_t>(inputIndices.size()));
-    		InOutDnaWriter->setJointGroupOutputIndices(jg, outputIndices.data(), static_cast<std::uint16_t>(outputIndices.size()));
-    		InOutDnaWriter->setJointGroupLODs(jg, lods.data(), static_cast<std::uint16_t>(lods.size()));
     	}
     }
 }

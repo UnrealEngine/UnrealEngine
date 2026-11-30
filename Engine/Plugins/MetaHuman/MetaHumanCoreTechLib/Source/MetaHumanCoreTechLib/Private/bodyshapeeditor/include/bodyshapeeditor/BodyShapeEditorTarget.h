@@ -39,11 +39,6 @@ public:
 
     BodyShapeEditorTarget& SetMesh(MeshSlot slot, std::shared_ptr<const Mesh<float>> mesh);
     BodyShapeEditorTarget& AddKeypoint(int vertex, Eigen::Vector3f pos);
-    // Point-to-PLANE keypoint: same 1:1 correspondence as AddKeypoint, but also carries the target
-    // surface normal so the solver can penalise only the normal-direction error (letting the model
-    // slide tangentially — the metric ICP uses). Solvers switch a correspondence to point-to-plane
-    // iff a normal was supplied for it (KeypointNormals() aligned with Keypoints()).
-    BodyShapeEditorTarget& AddKeypoint(int vertex, Eigen::Vector3f pos, Eigen::Vector3f normal);
     BodyShapeEditorTarget& AddJointCorrespondence(int vertex, Eigen::Vector3f pos);
     BodyShapeEditorTarget& SetLandmarks2D(std::shared_ptr<LandmarkConstraints2D<float>> lm);
     BodyShapeEditorTarget& AddViewportConstraints(Eigen::Matrix4f mvp, std::vector<Constraint2D> c);
@@ -59,9 +54,6 @@ public:
     bool HasAnyMesh() const;
 
     const std::vector<std::pair<int, Eigen::Vector3f>>& Keypoints() const;
-    // Target surface normals aligned with Keypoints() when point-to-plane keypoints were added via
-    // the 3-arg AddKeypoint. Empty (or short) => those keypoints are plain point-to-point.
-    const std::vector<Eigen::Vector3f>& KeypointNormals() const;
     const std::vector<std::pair<int, Eigen::Vector3f>>& Joints() const;
     av::ConstArrayView<float> JointRotations() const;
     const std::vector<ViewportConstraints2D>& Viewports() const;

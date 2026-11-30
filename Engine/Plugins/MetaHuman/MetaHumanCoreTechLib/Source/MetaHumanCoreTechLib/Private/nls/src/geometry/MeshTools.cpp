@@ -189,15 +189,6 @@ void MeshTools::Prepare(const std::shared_ptr<const Mesh<float>>& topology, cons
     }
 }
 
-void MeshTools::NotifyVerticesChanged()
-{
-    m_requiresEdgesMapNoDiagonalsUpdate = true;
-    m_requiresEdgesMapIncludingDiagonalsUpdate = true;
-    // AABB and KdTree also depend on vertex positions
-    m_aabbTree.reset();
-    m_kdTree.reset();
-}
-
 void MeshTools::PrepareHalfEdgeTopology()
 {
     if (m_topology && !m_halfEdgeTopology)
@@ -434,14 +425,11 @@ std::vector<std::pair<float, int>> MeshTools::GeodesicDistance(const std::shared
     while (queue.size() > 0) {
         auto [currDist, vID] = queue.top();
         queue.pop();
-        // Skip stale entries: this vertex was already settled with a shorter distance.
-        // The min-heap can contain multiple entries per vertex; only the first (shortest) matters.
-        if (currDist > distances[vID]) continue;
         for (const auto& [oid, dist] : m_edgesMapIncludingDiagonals[vID]) {
             float newDist = currDist + dist;
             if (newDist < radius && (distances[oid] < 0 || newDist < distances[oid])) {
-                distances[oid] = newDist;
-                queue.push({newDist, oid});
+                distances[oid] = currDist + dist;
+                queue.push({distances[oid], oid});
             }
         }
     }

@@ -6,13 +6,8 @@
 #include <nls/geometry/GeometryHelpers.h>
 #include <nls/serialization/BinarySerialization.h>
 
-#include <rig/Rig.h>
 #include <rig/RigUtils.h>
 
-#include <dna/BinaryStreamReader.h>
-#include <pma/ScopedPtr.h>
-
-#include <carbon/io/JsonIO.h>
 #include <carbon/io/Utils.h>
 #include <carbon/common/Log.h>
 #include <carbon/utils/TaskThreadPool.h>
@@ -21,225 +16,12 @@
 
 #include "resourceloader/MetaHumanFileResourceLoader.h"
 
-#include <algorithm>
 #include <filesystem>
 #include <mutex>
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
-static void ReconstructDroppedJointRegions(
-    std::shared_ptr<IdentityBlendModel<float, -1>>& model,
-    const SymmetricModelConfig& config,
-    const std::vector<int>& symJoints,
-    int numJoints,
-    bool buildSparseMatrix = true)
-{
-    const int axis = config.mirrorAxis;
-    const std::string& keptSuffix = config.keptSideSuffix;
-    const std::string droppedSuffix = config.DroppedSideSuffix();
-
-    // If the model already contains a dropped-side region, it was not built
-    // with symmetry filtering and does not need reconstruction (e.g. neutral model).
-    for (int r = 0; r < model->NumRegions(); ++r)
-    {
-        const auto& rname = model->RegionName(r);
-        if (rname.size() >= droppedSuffix.size() &&
-            rname.substr(rname.size() - droppedSuffix.size()) == droppedSuffix)
-        {
-            return;
-        }
-    }
-
-    std::vector<IdentityBlendModel<float, -1>::RegionData> allRegions;
-
-    for (int r = 0; r < model->NumRegions(); ++r)
-    {
-        IdentityBlendModel<float, -1>::RegionData original;
-        original.regionName = model->RegionName(r);
-        original.modes = model->RegionModes(r);
-        original.vertexIDs = model->RegionVertexIds(r);
-        original.weights = model->RegionWeights(r);
-        original.modeNames = model->ModeNames(r);
-        allRegions.push_back(std::move(original));
-
-        const auto& name = model->RegionName(r);
-        if (name.size() >= keptSuffix.size() &&
-            name.substr(name.size() - keptSuffix.size()) == keptSuffix)
-        {
-            const auto& lVertexIDs = model->RegionVertexIds(r);
-            const auto& lModes = model->RegionModes(r);
-
-            IdentityBlendModel<float, -1>::RegionData mirrored;
-            mirrored.regionName = name.substr(0, name.size() - keptSuffix.size()) + droppedSuffix;
-            mirrored.modeNames = model->ModeNames(r);
-            mirrored.weights = model->RegionWeights(r);
-            mirrored.vertexIDs.resize(lVertexIDs.size());
-            mirrored.modes = lModes;
-
-            if (lVertexIDs.size() > 0)
-            {
-                const int D = (int)lModes.rows() / (int)lVertexIDs.size();
-                for (int i = 0; i < (int)lVertexIDs.size(); ++i)
-                {
-                    const int v = lVertexIDs[i];
-                    const int block = v / numJoints;
-                    const int jointIdx = v % numJoints;
-                    const int symJointIdx = symJoints[jointIdx];
-                    mirrored.vertexIDs[i] = block * numJoints + symJointIdx;
-
-                    // Translation block: negate the component along the mirror axis
-                    if (block == 0)
-                    {
-                        mirrored.modes.row(D * i + axis) *= -1;
-                    }
-                    // Rotation block (Euler XYZ): negate the two axes perpendicular to mirror axis
-                    else if (block == 1)
-                    {
-                        for (int a = 0; a < D; ++a)
-                        {
-                            if (a != axis)
-                            {
-                                mirrored.modes.row(D * i + a) *= -1;
-                            }
-                        }
-                    }
-                    // Scale block: no change
-                }
-            }
-
-            allRegions.push_back(std::move(mirrored));
-        }
-    }
-
-    auto reconstructed = std::make_shared<IdentityBlendModel<float, -1>>();
-    Eigen::MatrixXf base = model->Base();
-    reconstructed->SetModel(std::move(base), std::move(allRegions), buildSparseMatrix);
-    model = reconstructed;
-}
-
-static void ReconstructDroppedBsRegions(
-    std::shared_ptr<IdentityBlendModel<float, -1>>& model,
-    const SymmetricModelConfig& config,
-    const std::map<std::string, std::vector<int>>& meshVertexSymmetries,
-    const std::vector<std::string>& bsMeshNames,
-    const std::vector<int>& bsMeshVertexCounts,
-    const std::vector<int>& bsMeshOffsets,
-    const RigGeometry<float>& rigGeo,
-    bool buildSparseMatrix = true)
-{
-    const int axis = config.mirrorAxis;
-    const std::string& keptSuffix = config.keptSideSuffix;
-    const std::string droppedSuffix = config.DroppedSideSuffix();
-
-    // If the model already contains a dropped-side region, it was not built
-    // with symmetry filtering and does not need reconstruction.
-    for (int r = 0; r < model->NumRegions(); ++r)
-    {
-        const auto& rname = model->RegionName(r);
-        if (rname.size() >= droppedSuffix.size() &&
-            rname.substr(rname.size() - droppedSuffix.size()) == droppedSuffix)
-        {
-            return;
-        }
-    }
-
-    std::vector<IdentityBlendModel<float, -1>::RegionData> allRegions;
-
-    for (int r = 0; r < model->NumRegions(); ++r)
-    {
-        IdentityBlendModel<float, -1>::RegionData original;
-        original.regionName = model->RegionName(r);
-        original.modes = model->RegionModes(r);
-        original.vertexIDs = model->RegionVertexIds(r);
-        original.weights = model->RegionWeights(r);
-        original.modeNames = model->ModeNames(r);
-        allRegions.push_back(std::move(original));
-
-        const auto& name = model->RegionName(r);
-        if (name.size() >= keptSuffix.size() &&
-            name.substr(name.size() - keptSuffix.size()) == keptSuffix)
-        {
-            const auto& lVertexIDs = model->RegionVertexIds(r);
-            const auto& lModes = model->RegionModes(r);
-
-            IdentityBlendModel<float, -1>::RegionData mirrored;
-            mirrored.regionName = name.substr(0, name.size() - keptSuffix.size()) + droppedSuffix;
-            mirrored.modeNames = model->ModeNames(r);
-            mirrored.weights = model->RegionWeights(r);
-            mirrored.vertexIDs.resize(lVertexIDs.size());
-            mirrored.modes = lModes;
-
-            if (lVertexIDs.size() > 0)
-            {
-                const int D = (int)lModes.rows() / (int)lVertexIDs.size();
-                for (int i = 0; i < (int)lVertexIDs.size(); ++i)
-                {
-                    const int v = lVertexIDs[i];
-
-                    // Determine which mesh this vertex belongs to by offset ranges
-                    int meshLocalIdx = -1;
-                    int localVtx = -1;
-                    for (int m = 0; m < (int)bsMeshOffsets.size(); ++m)
-                    {
-                        if (v >= bsMeshOffsets[m] && v < bsMeshOffsets[m] + bsMeshVertexCounts[m])
-                        {
-                            meshLocalIdx = m;
-                            localVtx = v - bsMeshOffsets[m];
-                            break;
-                        }
-                    }
-                    if (meshLocalIdx < 0)
-                    {
-                        CARBON_CRITICAL("BS vertex ID {} does not belong to any known mesh", v);
-                    }
-
-                    const std::string& meshName = bsMeshNames[meshLocalIdx];
-                    const std::string symMeshName = rigGeo.GetSymmetricMeshName(meshName);
-
-                    // Find target mesh index (different for cross-symmetric meshes like eyeLeft/eyeRight)
-                    int targetMeshIdx = meshLocalIdx;
-                    if (symMeshName != meshName)
-                    {
-                        bool found = false;
-                        for (int m = 0; m < (int)bsMeshNames.size(); ++m)
-                        {
-                            if (bsMeshNames[m] == symMeshName)
-                            {
-                                targetMeshIdx = m;
-                                found = true;
-                                break;
-                            }
-                        }
-                        if (!found)
-                        {
-                            CARBON_CRITICAL("Cross-symmetric mesh '{}' (partner of '{}') not found in BS mesh list",
-                                            symMeshName, meshName);
-                        }
-                    }
-
-                    const int symLocalVtx = meshVertexSymmetries.at(meshName)[localVtx];
-                    mirrored.vertexIDs[i] = bsMeshOffsets[targetMeshIdx] + symLocalVtx;
-
-                    // BS vertex deltas: negate the component along the mirror axis
-                    mirrored.modes.row(D * i + axis) *= -1;
-                }
-            }
-
-            allRegions.push_back(std::move(mirrored));
-        }
-    }
-
-    auto reconstructed = std::make_shared<IdentityBlendModel<float, -1>>();
-    Eigen::MatrixXf base = model->Base();
-    reconstructed->SetModel(std::move(base), std::move(allRegions), buildSparseMatrix);
-    model = reconstructed;
-}
-
-std::shared_ptr<IdentityBlendModel<float, -1>> ConcatenateModels(const std::shared_ptr<IdentityBlendModel<float, -1>>& a,
-                                                                 const std::shared_ptr<IdentityBlendModel<float, -1>>& b,
-                                                                 bool buildSparseMatrix = true,
-                                                                 bool buildProjectionCache = false,
-                                                                 float projectionLambda = 1e-4f)
+std::shared_ptr<IdentityBlendModel<float, -1>> ConcatenateModels(const std::shared_ptr<IdentityBlendModel<float, -1>>& a, const std::shared_ptr<IdentityBlendModel<float, -1>>& b)
 {
     const int newModelDim = a->NumVertices() + b->NumVertices();
     const int numRegions = a->NumRegions();
@@ -252,21 +34,9 @@ std::shared_ptr<IdentityBlendModel<float, -1>> ConcatenateModels(const std::shar
 
     for (int r = 0; r < numRegions; ++r)
     {
-        const int numModesA = (int)a->RegionModes(r).cols();
-        const int numModesB = (int)b->RegionModes(r).cols();
-
-        if (numModesA < numModesB)
-        {
-            CARBON_CRITICAL("ConcatenateModels: joints model (a) has {} modes but blendshapes model (b) has {} modes "
-                            "for region {}. The joints model must have >= modes than the blendshapes model.",
-                            numModesA, numModesB, a->RegionName(r));
-        }
-
-        // When b has fewer modes than a (separate BS variance), extra columns are zero-padded.
-        // Those parameters will have no effect on blendshape reconstruction.
-        Eigen::Matrix<float, -1, -1> concatenatedModes = Eigen::Matrix<float, -1, -1>::Zero(a->RegionModes(r).rows() + b->RegionModes(r).rows(), numModesA);
+        Eigen::Matrix<float, -1, -1> concatenatedModes = Eigen::Matrix<float, -1, -1>::Zero(a->RegionModes(r).rows() + b->RegionModes(r).rows(), a->RegionModes(r).cols());
         concatenatedModes.topRows(a->RegionModes(r).rows()) = a->RegionModes(r);
-        concatenatedModes.bottomLeftCorner(b->RegionModes(r).rows(), numModesB) = b->RegionModes(r);
+        concatenatedModes.bottomRows(b->RegionModes(r).rows()) = b->RegionModes(r);
 
         auto fixedVtxIds = a->RegionVertexIds(r);
         auto updatedVtxIds = b->RegionVertexIds(r).array() + a->NumVertices();
@@ -286,12 +56,7 @@ std::shared_ptr<IdentityBlendModel<float, -1>> ConcatenateModels(const std::shar
         newRegionData[r] = std::move(concatenatedRegion);
     }
     auto outputModel = std::make_shared<IdentityBlendModel<float, -1>>();
-    // Opt-in projection cache must be requested before SetModel so that
-    // UpdateBlendModelMatrix builds the LLT factor in the same pass. No-op when
-    // buildProjectionCache is false; also no-op (cache stays empty) when
-    // buildSparseMatrix is false since the cache requires M to exist.
-    outputModel->SetBuildProjectionCache(buildProjectionCache, projectionLambda);
-    outputModel->SetModel(std::move(newMean), std::move(newRegionData), buildSparseMatrix);
+    outputModel->SetModel(std::move(newMean), std::move(newRegionData));
     return outputModel;
 }
 
@@ -405,8 +170,6 @@ struct ModelData::Private
     std::map<std::string, SkinningRegionData> skinningModel;
     std::vector<std::string> skinningRegions;
 
-    bool correctiveModels = false;
-
     //! flag whether to cancel initialization
     bool cancelInitialization = false;
 
@@ -466,13 +229,11 @@ void ModelData::Set(const std::map<std::string, std::shared_ptr<IdentityBlendMod
     m->initializationFirstPhaseCompleted = true;
 }
 
-bool ModelData::Load(const RigCalibrationDatabaseDescription& pcaDatabaseModelHandler, bool loadBlendshapes,
-                     bool buildSparseModelMatrix, bool buildProjectionCache, float projectionLambda)
+bool ModelData::Load(const RigCalibrationDatabaseDescription& pcaDatabaseModelHandler, bool loadBlendshapes)
 {
     std::vector<std::string> expressionNames = pcaDatabaseModelHandler.GetExpressionModelNames();
 
     m->modelVersionIdentifier = pcaDatabaseModelHandler.GetModelVersionIdentifer();
-    m->correctiveModels = pcaDatabaseModelHandler.IsCorrectiveDatabase();
 
     std::lock_guard<std::mutex> lock(m->mutex);
     m->cancelInitialization = true;
@@ -550,13 +311,6 @@ bool ModelData::Load(const RigCalibrationDatabaseDescription& pcaDatabaseModelHa
             CARBON_CRITICAL("Allocation failed for model {}", modelName);
         }
 
-        m->models[modelName]->SetBuildSparseMatrix(buildSparseModelMatrix);
-        // Opt-in projection cache. No-op for callers that pass buildProjectionCache=false
-        // (the default). Builds an LLT(M^T M + lambda*I) factor inside SetModel during the
-        // parallel LoadModelBinary task below so the cost is hidden behind FFA's already
-        // long model-load phase. Used by ProjectPose (G1d ingestion + future G1b/G1c paths).
-        m->models[modelName]->SetBuildProjectionCache(buildProjectionCache, projectionLambda);
-
         m->initializationFutures.Add(m->taskThreadPool->AddTask(
             [&, modelName, modelPath]()
             {
@@ -575,166 +329,9 @@ bool ModelData::Load(const RigCalibrationDatabaseDescription& pcaDatabaseModelHa
     }
 
     m->initializationFutures.Wait();
-    LOG_INFO("All {} expression models loaded from disk.", expressionModelsCount);
-
-    // Symmetric model reconstruction: load archetype + symmetry data, reconstruct dropped-side regions
-    const bool isSymmetric = pcaDatabaseModelHandler.IsSymmetricModels();
-    LOG_INFO("isSymmetric = {}", isSymmetric);
-    std::vector<int> symJointIndices;
-    int numJointsForSym = 0;
-    std::vector<std::string> symBsMeshNames;
-    std::vector<int> symBsMeshVertexCounts;
-    std::vector<int> symBsMeshOffsets;
-    std::map<std::string, std::vector<int>> symMeshVertexMap;
-    std::shared_ptr<const RigGeometry<float>> symRigGeo;
-
-    if (isSymmetric)
-    {
-        const auto& symConfig = pcaDatabaseModelHandler.GetSymmetricConfig();
-        LOG_INFO("Symmetric models detected. Loading archetype for reconstruction...");
-
-        Rig<float> archetypeRig;
-        auto archetypeStream = FMetaHumanFileResourceLoader::GetBoundedIOStreamFromFile(pcaDatabaseModelHandler.GetArchetypeDnaFilePath(/*withoutRbf=*/false));
-        pma::ScopedPtr<dna::BinaryStreamReader> archetypeReader;
-        if (archetypeStream)
-        {
-            archetypeReader = pma::makeScoped<dna::BinaryStreamReader>(archetypeStream.get(), dna::DataLayer::All);
-            archetypeReader->read();
-            if (!dna::Status::isOk())
-            {
-                CARBON_CRITICAL("Failed to read archetype dna {} for symmetry reconstruction: {}",
-                                pcaDatabaseModelHandler.GetArchetypeDnaFilePath(false), dna::Status::get().message);
-            }
-        }
-        if (!archetypeReader || !archetypeRig.LoadRig(archetypeReader.get(), /*withJointScaling=*/true))
-        {
-            CARBON_CRITICAL("Failed to load archetype rig for symmetry reconstruction: {}",
-                            pcaDatabaseModelHandler.GetArchetypeDnaFilePath(false));
-        }
-        symRigGeo = archetypeRig.GetRigGeometry();
-        const auto& jointRig = symRigGeo->GetJointRig();
-        symJointIndices = jointRig.GetSymmetricJointIndices();
-        numJointsForSym = jointRig.NumJoints();
-        LOG_INFO("Joint symmetry map loaded: {} joints", numJointsForSym);
-
-        if (loadBlendshapes && !symConfig.meshSymmetryFile.empty())
-        {
-            const auto& bsMeshIndices = symRigGeo->GetBlendshapeMeshIndices();
-            int offset = 0;
-            for (const int meshIdx : bsMeshIndices)
-            {
-                const std::string& meshName = symRigGeo->GetMeshName(meshIdx);
-                const int numVerts = symRigGeo->GetMesh(meshName).NumVertices();
-                symBsMeshNames.push_back(meshName);
-                symBsMeshVertexCounts.push_back(numVerts);
-                symBsMeshOffsets.push_back(offset);
-                offset += numVerts;
-            }
-
-            LOG_INFO("Loading mesh vertex symmetries from: {}", symConfig.meshSymmetryFile);
-            const auto meshSymJson = ReadJson(FMetaHumanFileResourceLoader::ReadTextFile(symConfig.meshSymmetryFile));
-            for (const auto& [key, value] : meshSymJson.Map())
-            {
-                symMeshVertexMap[key] = value.Get<std::vector<int>>();
-            }
-
-            // Validate mesh symmetry data
-            for (int mi = 0; mi < (int)symBsMeshNames.size(); ++mi)
-            {
-                const auto it = symMeshVertexMap.find(symBsMeshNames[mi]);
-                if (it == symMeshVertexMap.end())
-                {
-                    CARBON_CRITICAL("BS mesh '{}' not found in mesh_symmetry.json", symBsMeshNames[mi]);
-                }
-                if ((int)it->second.size() != symBsMeshVertexCounts[mi])
-                {
-                    CARBON_CRITICAL("Symmetry map size mismatch for mesh '{}': map has {} entries, mesh has {} vertices",
-                                    symBsMeshNames[mi], it->second.size(), symBsMeshVertexCounts[mi]);
-                }
-                // each vertex maps to its mirrored vertex in the symmetric mesh: the mesh itself, or its partner for
-                // cross-symmetric meshes (e.g. the left and right eye), whose offset the reconstruction adds
-                const std::string symMeshName = symRigGeo->GetSymmetricMeshName(symBsMeshNames[mi]);
-                const auto partnerIt = std::find(symBsMeshNames.begin(), symBsMeshNames.end(), symMeshName);
-                if (partnerIt == symBsMeshNames.end())
-                {
-                    CARBON_CRITICAL("Cross-symmetric mesh '{}' (partner of '{}') not found in BS mesh list", symMeshName,
-                                    symBsMeshNames[mi]);
-                }
-                const int symMeshVertexCount = symBsMeshVertexCounts[size_t(partnerIt - symBsMeshNames.begin())];
-                for (const int symmetricVertex : it->second)
-                {
-                    if ((symmetricVertex < 0) || (symmetricVertex >= symMeshVertexCount))
-                    {
-                        CARBON_CRITICAL("Symmetry map of mesh '{}' maps to vertex {}, but its symmetric mesh '{}' has {} vertices",
-                                        symBsMeshNames[mi], symmetricVertex, symMeshName, symMeshVertexCount);
-                    }
-                }
-            }
-        }
-
-        // Reconstruct dropped-side joint regions for all loaded expression models
-        LOG_INFO("Reconstructing dropped-side joint regions...");
-        for (int i = 0; i < expressionModelsCount; ++i)
-        {
-            const std::string modelName = m->expressionNames[i];
-            ReconstructDroppedJointRegions(m->models[modelName], symConfig, symJointIndices, numJointsForSym,
-                                             buildSparseModelMatrix);
-        }
-        LOG_INFO("Joint region reconstruction complete.");
-    }
 
     if (loadBlendshapes)
     {
-        // The description carries no joints-only marker, so a blendshape path is derived for every
-        // expression whether or not the database ships one. Without this the per-file failures are
-        // raised from worker threads, one for each expression, burying the cause.
-        int expectedBlendshapeModels = 0;
-        int missingBlendshapeModels = 0;
-        std::string firstMissingBlendshapeModel;
-        for (int i = 0; i < expressionModelsCount; ++i)
-        {
-            const std::string modelPath = pcaDatabaseModelHandler.GetExpressionBlendshapeModelPath(i);
-            if (modelPath.empty())
-            {
-                continue;
-            }
-            ++expectedBlendshapeModels;
-            // through the resource loader, as the models are loaded (they may be resources of a host, e.g. in a UE pak)
-            if (!FMetaHumanFileResourceLoader::ResourceExists(modelPath))
-            {
-                ++missingBlendshapeModels;
-                if (firstMissingBlendshapeModel.empty())
-                {
-                    firstMissingBlendshapeModel = modelPath;
-                }
-            }
-        }
-
-        if ((expectedBlendshapeModels > 0) && (missingBlendshapeModels == expectedBlendshapeModels))
-        {
-            CARBON_CRITICAL("This database ships no blendshape models: none of the {} expected \"{}\" files exist, "
-                            "starting with {}. It is a joints-only database and must be loaded as one - run with "
-                            "blendshapes disabled (AutoriggingCmdApp: --with_blendshapes=false). Refinement is a "
-                            "separate setting and still works.",
-                            expectedBlendshapeModels,
-                            pcaDatabaseModelHandler.GetBlendshapeModelSuffix(),
-                            firstMissingBlendshapeModel);
-        }
-
-        if (missingBlendshapeModels > 0)
-        {
-            CARBON_CRITICAL("This database is missing {} of its {} blendshape models, starting with {}. A partial set "
-                            "cannot be loaded: every expression must have one, or the database must be loaded as "
-                            "joints-only.",
-                            missingBlendshapeModels,
-                            expectedBlendshapeModels,
-                            firstMissingBlendshapeModel);
-        }
-
-        const auto* symConfigPtr = (isSymmetric && !symMeshVertexMap.empty())
-            ? &pcaDatabaseModelHandler.GetSymmetricConfig()
-            : nullptr;
-
         for (int i = 0; i < expressionModelsCount; ++i)
         {
             const std::string modelName = m->expressionNames[i];
@@ -742,36 +339,17 @@ bool ModelData::Load(const RigCalibrationDatabaseDescription& pcaDatabaseModelHa
             if (!modelPath.empty())
             {
                 m->initializationFutures.Add(m->taskThreadPool->AddTask(
-                    [&, modelName, modelPath, symConfigPtr, buildSparseModelMatrix, buildProjectionCache, projectionLambda]()
+                    [&, modelName, modelPath]()
                     {
                         if (m->cancelInitialization)
-                        {
                             return;
-                        }
                         auto blendshapeModel = std::make_shared<IdentityBlendModel<float, -1>>();
-                        blendshapeModel->SetBuildSparseMatrix(buildSparseModelMatrix);
-                        // No projection cache on the intermediate blendshape model — only the
-                        // final concatenated joints+BS model is what ProjectPose sees.
 
                         if (!blendshapeModel->LoadModelBinary(modelPath))
                         {
                             CARBON_CRITICAL("Failed to load file {}", modelPath);
                         }
-
-                        if (symConfigPtr != nullptr)
-                        {
-                            ReconstructDroppedBsRegions(blendshapeModel, *symConfigPtr,
-                                                        symMeshVertexMap, symBsMeshNames,
-                                                        symBsMeshVertexCounts, symBsMeshOffsets,
-                                                        *symRigGeo, buildSparseModelMatrix);
-                        }
-
-                        // ConcatenateModels builds the LLT factor as part of its SetModel call
-                        // when buildProjectionCache=true. The combined model replaces the
-                        // joints-only model in m->models[modelName].
-                        m->models[modelName] = ConcatenateModels(m->models[modelName], blendshapeModel,
-                                                                 buildSparseModelMatrix,
-                                                                 buildProjectionCache, projectionLambda);
+                        m->models[modelName] = ConcatenateModels(m->models[modelName], blendshapeModel);
                     }));
             }
         }
@@ -923,15 +501,6 @@ const std::shared_ptr<IdentityBlendModel<float>>& ModelData::GetStabilizationMod
     }
 
     return m->stabilizationModel;
-}
-
-bool ModelData::IsCorrectiveDatabase() const
-{
-    if (!m->initializationFirstPhaseCompleted)
-    {
-        CARBON_CRITICAL("RigCalibrationData not initialized");
-    }
-    return m->correctiveModels;
 }
 
 std::vector<std::pair<Eigen::VectorXf, Eigen::MatrixXf>> ModelData::GetExpressionGeneCodeModes(const std::string expressionName) const

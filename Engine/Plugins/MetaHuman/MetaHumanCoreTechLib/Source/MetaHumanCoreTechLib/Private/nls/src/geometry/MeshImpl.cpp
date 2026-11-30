@@ -688,7 +688,7 @@ void Mesh<T>::CalculateVertexNormals(const Eigen::Matrix<T, 3, -1>& vertices,
 
     if (vertices.cols() != m_vertices.cols())
     {
-        CARBON_CRITICAL("incorrect number of vertices: external={} vs mesh internal={}", vertices.cols(), m_vertices.cols());
+        CARBON_CRITICAL("incorrect number of vertices");
     }
 
     normals.resize(3, NumVertices());

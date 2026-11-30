@@ -89,7 +89,14 @@ public:
 
     Eigen::Matrix<T, R, -1> Transform(const Eigen::Matrix<T, C, -1>& vertices) const
     {
-        return (Linear() * vertices).colwise() + Translation();
+        const Eigen::Matrix<T, R, C> r = Linear();
+        const Eigen::Vector<T, R> t = Translation();
+        Eigen::Matrix<T, R, -1> output(R, vertices.cols());
+        for (int i = 0; i < vertices.cols(); i++)
+        {
+            output.col(i) = r * vertices.col(i) + t;
+        }
+        return output;
     }
 
     Affine operator*(const Affine& aff) const

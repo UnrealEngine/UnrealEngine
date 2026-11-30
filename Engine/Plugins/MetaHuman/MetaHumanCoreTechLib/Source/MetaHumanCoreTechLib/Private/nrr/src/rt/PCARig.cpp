@@ -401,8 +401,6 @@ void PCARig::SaveAsDNA(const std::string& filename) const
                                                                               dna::FileStream::OpenMode::Binary);
     pma::ScopedPtr<dna::BinaryStreamWriter> writer = pma::makeScoped<dna::BinaryStreamWriter>(stream.get());
 
-    // TODO: consider bumping to the latest DNA file format (rigutils::SetLatestFileFormatVersion)
-    // once all PCA rig consumers are verified to handle it
     // UNTILL LATEST DB VERSION CAME THROUGH WE SAVE IT AS PREVIOUS VERSION
     writer->setFileFormatVersion(2);
     writer->setFileFormatGeneration(2);

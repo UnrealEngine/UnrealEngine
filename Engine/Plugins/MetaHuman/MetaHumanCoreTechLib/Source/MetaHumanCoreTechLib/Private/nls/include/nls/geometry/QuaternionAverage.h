@@ -7,7 +7,7 @@
 
 CARBON_DISABLE_EIGEN_WARNINGS
 #include <Eigen/Geometry>
-CARBON_REENABLE_WARNINGS
+CARBON_RENABLE_WARNINGS
 
 #include <vector>
 

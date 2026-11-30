@@ -34,32 +34,7 @@ public:
     ModelData& operator=(ModelData&& other) = delete;
     ModelData& operator=(const ModelData& other) = delete;
 
-    //! @param buildSparseModelMatrix  When false, expression models skip building
-    //!   the internal sparse matrix, reducing per-model memory by ~60%. The simple
-    //!   Evaluate(Vector) path uses a per-region dense fallback. The DiffData path
-    //!   (used by fitting solvers) is not available without the sparse matrix.
-    //!   Only set to false for pipelines that do not use DiffData evaluation on the
-    //!   original loaded models (e.g. autorigging, where refinement builds its own
-    //!   temporary models that do get the sparse matrix).
-    //!
-    //! @param buildProjectionCache  When true, each expression model precomputes a
-    //!   Cholesky factor of @c (M^T M + projectionLambda*I) at load time. Used by
-    //!   @c ExpressionParametersFittingOptimization::ProjectPose (G1d expression-state
-    //!   ingestion + future G1b/G1c consumers) to skip the per-call sparse-sparse
-    //!   M^T*M step. Adds roughly @c NumParameters^2 * sizeof(float) bytes of
-    //!   persistent memory per model (~18 MB for typical face PCA models). Defaults
-    //!   to false so consumers that do not project don't pay for it. Requires
-    //!   @c buildSparseModelMatrix == true (no-op otherwise).
-    //!
-    //! @param projectionLambda  L2 regularization weight baked into the projection
-    //!   factor. Must match the @c regularization that ProjectPose callers pass; a
-    //!   mismatch causes a silent fall-back to the slower sparse path. Defaults to
-    //!   @c 1e-4f, matching @c main_character_code's convention.
-    bool Load(const RigCalibrationDatabaseDescription& modelHandler,
-              bool loadBlendshapes = true,
-              bool buildSparseModelMatrix = true,
-              bool buildProjectionCache = false,
-              float projectionLambda = 1e-4f);
+    bool Load(const RigCalibrationDatabaseDescription& modelHandler, bool loadBlendshapes = true);
 
     void Set(const std::map<std::string, std::shared_ptr<IdentityBlendModel<float, -1>>>& models,
         const std::string& neutralName,
@@ -85,8 +60,6 @@ public:
     const std::vector<std::string>& GetSkinningModelRegions() const;
 
     const std::shared_ptr<IdentityBlendModel<float>>& GetStabilizationModel() const;
-
-    bool IsCorrectiveDatabase() const;
 
     // per region, gene code modes for given expressions
     std::vector<std::pair<Eigen::VectorXf, Eigen::MatrixXf>> GetExpressionGeneCodeModes(const std::string expressionName) const;

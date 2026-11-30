@@ -24,7 +24,7 @@ Eigen::Matrix<T, 3, 3> QuaternionDerivativeMatrix(const Eigen::Vector3<T>& pt)
     return mat;
 }
 
-CARBON_SUPPRESS_MS_WARNING(4324)
+CARBON_SUPRESS_MS_WARNING(4324)
 //! Rigid transform using Quaternion rotation.
 template <class T>
 struct QRigidMotion

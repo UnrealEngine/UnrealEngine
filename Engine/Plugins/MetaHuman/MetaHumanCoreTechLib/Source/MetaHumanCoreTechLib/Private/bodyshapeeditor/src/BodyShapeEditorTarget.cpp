@@ -54,10 +54,6 @@ struct BodyShapeEditorTarget::Impl
     int primarySlot = -1;
 
     std::vector<std::pair<int, Eigen::Vector3f>> keypoints;
-    // Aligned 1:1 with `keypoints` when point-to-plane keypoints are used (3-arg AddKeypoint). Left
-    // empty by the 2-arg AddKeypoint; solvers treat the correspondences as point-to-plane only when
-    // this is the same length as `keypoints`.
-    std::vector<Eigen::Vector3f> keypointNormals;
     std::vector<std::pair<int, Eigen::Vector3f>> joints;
     std::vector<ViewportConstraints2D> viewports;
     std::shared_ptr<LandmarkConstraints2D<float>> landmarks2D;
@@ -108,13 +104,6 @@ BodyShapeEditorTarget& BodyShapeEditorTarget::SetMesh(MeshSlot slot, std::shared
 BodyShapeEditorTarget& BodyShapeEditorTarget::AddKeypoint(int vertex, Eigen::Vector3f pos)
 {
     m->keypoints.emplace_back(vertex, std::move(pos));
-    return *this;
-}
-
-BodyShapeEditorTarget& BodyShapeEditorTarget::AddKeypoint(int vertex, Eigen::Vector3f pos, Eigen::Vector3f normal)
-{
-    m->keypoints.emplace_back(vertex, std::move(pos));
-    m->keypointNormals.emplace_back(std::move(normal));
     return *this;
 }
 
@@ -170,7 +159,6 @@ bool BodyShapeEditorTarget::HasMesh(MeshSlot slot) const
 bool BodyShapeEditorTarget::HasAnyMesh() const { return m->primarySlot >= 0; }
 
 const std::vector<std::pair<int, Eigen::Vector3f>>& BodyShapeEditorTarget::Keypoints() const { return m->keypoints; }
-const std::vector<Eigen::Vector3f>& BodyShapeEditorTarget::KeypointNormals() const { return m->keypointNormals; }
 const std::vector<std::pair<int, Eigen::Vector3f>>& BodyShapeEditorTarget::Joints() const { return m->joints; }
 const std::vector<ViewportConstraints2D>& BodyShapeEditorTarget::Viewports() const { return m->viewports; }
 std::shared_ptr<LandmarkConstraints2D<float>> BodyShapeEditorTarget::Landmarks2D() const { return m->landmarks2D; }

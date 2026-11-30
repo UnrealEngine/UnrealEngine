@@ -201,39 +201,6 @@ bool RigCalibrationDatabaseDescription::Load(const std::string& inputFile, bool 
         m_skinningMeshIds = json["skinning_mesh_ids"].Get<std::vector<int>>();
     }
 
-    if (json.Contains("corrective_models"))
-    {
-        m_correctiveModels = json["corrective_models"].Boolean();
-    }
-
-    if (json.Contains("symmetric_models"))
-    {
-        const auto& symJson = json["symmetric_models"];
-        SymmetricModelConfig config;
-
-        if (!symJson.Contains("mirror_axis"))
-        {
-            CARBON_CRITICAL("symmetric_models config missing required key 'mirror_axis'");
-        }
-        if (!symJson.Contains("kept_side_suffix"))
-        {
-            CARBON_CRITICAL("symmetric_models config missing required key 'kept_side_suffix'");
-        }
-
-        config.mirrorAxis = SymmetricModelConfig::AxisFromString(symJson["mirror_axis"].String());
-        config.keptSideSuffix = symJson["kept_side_suffix"].String();
-
-        if (symJson.Contains("mesh_symmetry_file"))
-        {
-            config.meshSymmetryFile = FMetaHumanFileResourceLoader::GetResolvedPathForFile(
-                dataDescriptionDirectory, symJson["mesh_symmetry_file"].String());
-        }
-
-        m_symmetricConfig = config;
-        LOG_INFO("Symmetric models enabled: mirror_axis={}, kept_side='{}'",
-                 SymmetricModelConfig::AxisToString(config.mirrorAxis), config.keptSideSuffix);
-    }
-
     if (json.Contains("rdf"))
     {
         if (json["rdf"].IsObject())

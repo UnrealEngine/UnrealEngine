@@ -31,63 +31,10 @@ class JsonElement;
 
 struct Constraint2D
 {
-    Eigen::Vector2f screenPosition = Eigen::Vector2f::Zero();  // Normalized screen coords [-1,1]
+    Eigen::Vector2f screenPosition;  // Normalized screen coords [-1,1]
     int index = -1;                        // Joint or vertex index
     bool isJoint = false;
     float weight = 1.0f;
-};
-
-// A 2D view whose camera can be OPTIMIZED (bundle adjustment) rather than passed
-// as a fixed projection matrix. Carries the decomposed pinhole camera (world->cam
-// R,t + focal; principal fixed) because an optimizable camera must live on the
-// camera manifold — a flattened MVP can't be optimized. The 2D joint observations
-// reuse Constraint2D (isJoint, index = rig joint, screenPosition in NDC [-1,1]).
-// Seeded from PnP and refined in place by SolveForArbitraryMeshWithICP.
-// A 2D observation of a mesh SURFACE point given by barycentric coordinates over up
-// to 3 mesh vertices (a single named landmark is just weight 1 on one vertex; a dense
-// surface point keeps its full barycentric so distinct points don't collapse onto the
-// same vertex). screenPosition in PIXELS.
-struct VertexConstraint2D
-{
-    Eigen::Vector2f screenPosition = Eigen::Vector2f::Zero();
-    Eigen::Vector3i indices = Eigen::Vector3i(-1, -1, -1);   // mesh vertex ids (-1 = unused)
-    Eigen::Vector3f weights = Eigen::Vector3f::Zero();        // barycentric weights
-    float           weight  = 1.0f;                          // observation confidence
-    bool            body    = false;                         // true => weighted by body2d (DenseKp body verts); false => face2d (face landmarks)
-};
-
-struct CameraView2D
-{
-    std::vector<Constraint2D> joints;
-    // Optional mesh surface observations (barycentric) — e.g. sparse face landmarks or
-    // DenseKp body points. Reprojected through the SAME optimizable camera as the joints
-    // (weighted by face2d), so the bundle refines cameras + pose + shape from them too.
-    std::vector<VertexConstraint2D> vertices;
-    // Optional image silhouette / occluding contour for this view, as a polyline in
-    // PIXELS. When the "silhouette" weight is on, the bundle extracts the body mesh's
-    // occluding contour each ICP iteration and fits its projection to this curve
-    // (point-to-curve). Empty => no silhouette term for this view.
-    std::vector<Eigen::Vector2f> silhouette;
-    // Optional DOWNSAMPLED binary foreground mask (1 = foreground), row-major maskW*maskH,
-    // covering the full image. Used as the outer-only filter (toolbox's outward-walk to
-    // background): mesh contour points surrounded by foreground are interior creases and
-    // are dropped, so only the OUTER outline drives the fit. Empty => no outer filter.
-    std::vector<uint8_t> fgMask;
-    int maskW = 0;
-    int maskH = 0;
-    // Debug OUTPUT: the silhouette correspondences the bundle actually used on its last
-    // iteration — projected mesh-contour pixel -> matched image-contour target pixel, with
-    // the confidence weight. The app reads this to visualize what's driving the fit.
-    struct SilhouetteDebugMatch { Eigen::Vector2f meshPx = Eigen::Vector2f::Zero(); Eigen::Vector2f targetPx = Eigen::Vector2f::Zero(); float weight = 1.0f; };
-    std::vector<SilhouetteDebugMatch> silhouetteDebug;
-    Eigen::Matrix3f R = Eigen::Matrix3f::Identity();   // world->cam (IN/OUT)
-    Eigen::Vector3f t = Eigen::Vector3f::Zero();        // world->cam (IN/OUT)
-    float           focal = 1000.0f;                    // pixels (IN/OUT)
-    Eigen::Vector2f principal = Eigen::Vector2f::Zero();// cx,cy (fixed)
-    int             width = 0;
-    int             height = 0;
-    bool            optimizeExtrinsics = true;          // false => "known" camera
-    bool            optimizeFocal = true;
 };
 
 // <projection matrix, list of constraints> — kept here for callers that #include BodyShapeEditor.h;
@@ -96,8 +43,6 @@ struct CameraView2D
 
 template <class T> class Mesh;
 template <class T> class LandmarkConstraints2D;
-template <class T> class RBFLogic;
-template <class T> class TwistSwingLogic;
 
 class BodyShapeEditor
 {
@@ -194,38 +139,11 @@ public:
     //! mesh. Captures the current mesh under the OLD flag, flips the flag
     //! on the state, then re-derives VertexDeltas (via SetNeutralMesh) so
     //! the NEXT EvaluateState — under the new flag — reproduces the same
-    //! vertices. Always go through this (there is deliberately no
-    //! State::SetEvaluatePose) when you don't want the linear-vs-skeletal
-    //! cross-term drift to surface on toggle.
+    //! vertices. Use this instead of State::SetEvaluatePose when you don't
+    //! want the linear-vs-skeletal cross-term drift to surface on toggle.
     void SetEvaluatePose(State& State, bool evaluatePose) const;
 
     std::shared_ptr<BodyLogic<float>> GetBodyLogic() const;
-
-    // ── DNA-free animatable rig ─────────────────────────────────────────
-    // A per-character rig snapshot equivalent to what StateToDna → LoadRig
-    // produces, but built directly (no serialization): `geometry` + `logic`
-    // are deep clones of the editor's BodyGeometry/BodyLogic with the
-    // character baked in — neutral (shaped) mesh, skin weights, ALL joint
-    // rest poses/orientations, and the RBF joint matrix. `rbf` + `twistSwing`
-    // are the character-independent pose-driver / twist-swing logic, shared
-    // from this editor. Callers evaluate this bundle themselves (EvaluateJoints
-    // → overlay animation → RBF → twist/swing → EvaluateBodyGeometry); the
-    // editor only builds it.
-    struct AnimatableRig
-    {
-        std::shared_ptr<BodyGeometry<float>>    geometry;
-        std::shared_ptr<BodyLogic<float>>       logic;
-        std::shared_ptr<RBFLogic<float>>        rbf;
-        std::shared_ptr<TwistSwingLogic<float>> twistSwing;
-        bool IsValid() const { return geometry && logic && rbf && twistSwing; }
-    };
-
-    // Build an AnimatableRig from the given (already-evaluated) State. Bakes
-    // the State's neutral mesh / skin weights / joint rest transforms / RBF
-    // matrix into fresh clones — the same data StateToDna writes into a DNA.
-    // Toggle the State's EvaluatePose beforehand (as for StateToDna) to choose
-    // a rest vs posed neutral.
-    AnimatableRig BuildAnimatableRig(const State& state) const;
 
     const std::vector<std::string>& GetGuiControlNames() const;
     const std::vector<std::string>& GetRawControlNames() const;
@@ -252,7 +170,7 @@ public:
     };
 
     using IterationFunc = std::function<void(const Eigen::Matrix<float, 3, -1>&, const Eigen::Matrix<float, 3, -1>&, int, float, std::vector<Eigen::Transform<float, 3, Eigen::Affine>>)>;
-    Vector<float> SolveForTemplateMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InVertices, const FitToTargetOptions& fitToTargetOptions, av::ConstArrayView<float> inJointRotations = {}, Eigen::VectorXf vertexWeightsOverride = {},
+    Vector<float> SolveForTemplateMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InVertices, const FitToTargetOptions& fitToTargetOptions, av::ConstArrayView<float> inJointRotations = {}, Eigen::VectorXf vertexWeightsOverride = {}, 
     IterationFunc func = [](const Eigen::Matrix<float, 3, -1>&,
 						const Eigen::Matrix<float, 3, -1>&,
                         int,
@@ -266,7 +184,7 @@ public:
     void AdaptNeckSeam(State& state, float laplacianWeight, int rings, int iterations,
                        SeamLockSide lockSide = SeamLockSide::None);
 
-    CARBON_SUPPRESS_MS_WARNING(4324)
+    CARBON_SUPRESS_MS_WARNING(4324)
     struct FacePlaneResult
     {
         Camera<float> camera;
@@ -304,18 +222,8 @@ public:
     /// landmarks/curves if a Landmarks2D is present, body keypoints if any are set.
     /// Writes pose_rigid_root.tx/ty/tz and clears pose_rigid_pelvis.r*. No rotation
     /// is ever applied — rigs and scans are expected to share a canonical orientation.
-    //! @p pointToPoint: when true and the target shares the rig topology (combined / head / body via
-    //!   mapping), align by 1:1 vertex correspondence (Procrustes rigid+scale over the whole matched
-    //!   block) instead of landmarks/ICP — the "template" align. Head-only targets already do this.
-    void AlignToTargetMesh(State& state, const BodyShapeEditorTarget& target, bool pointToPoint = false);
+    void AlignToTargetMesh(State& state, const BodyShapeEditorTarget& target);
 
-    /// When `optimizableCameras` is non-null and non-empty, this becomes a
-    /// multi-view BUNDLE ADJUSTMENT: each view's camera (extrinsics + focal, per
-    /// its optimize* flags) is solved jointly with body pose/shape to minimize 2D
-    /// joint reprojection — in the same Gauss-Newton system as ICP/keypoints. The
-    /// body's rigid root is locked as the gauge so the cameras carry the global
-    /// rigid freedom. Cameras are seeded from PnP and written back in place (R/t/
-    /// focal). Pass nullptr (default) for the ordinary fixed-camera behavior.
     Vector<float> SolveForArbitraryMeshWithICP(
         State& state,
         const BodyShapeEditorTarget& target,
@@ -325,8 +233,7 @@ public:
                                         const Eigen::Matrix<float, 3, -1>&,
                                         int,
                                         float,
-                                        std::vector<Eigen::Transform<float, 3, Eigen::Affine>>) {},
-        std::vector<CameraView2D>* optimizableCameras = nullptr );
+                                        std::vector<Eigen::Transform<float, 3, Eigen::Affine>>) {} );
 
     void SolveFace(
         State& state,
@@ -338,11 +245,6 @@ public:
                                        float,
                                        std::vector<Eigen::Transform<float, 3, Eigen::Affine>>) {} );
 
-    // `optimizableCameras`, when non-null, are 2D views whose cameras may be
-    // refined: each BodySolve step receives them and — per each view's optimize*
-    // flags — holds a known camera fixed or adds an unknown camera's extrinsics/
-    // focal to the solve (i.e. multi-view bundle, inferred from the views, not a
-    // mode). Refined in place; pose/shape solved as usual.
     void RunPipeline(
         State& state,
         const BodyShapeEditorTarget& target,
@@ -351,18 +253,12 @@ public:
         IterationFunc iterationFunc = [](const Eigen::Matrix<float, 3, -1>&,
                                         const Eigen::Matrix<float, 3, -1>&, int, float,
                                         std::vector<Eigen::Transform<float, 3, Eigen::Affine>>) {},
-        std::function<void(int, int, const std::string&)> progressFunc = [](int, int, const std::string&) {},
-        std::vector<CameraView2D>* optimizableCameras = nullptr);
+        std::function<void(int, int, const std::string&)> progressFunc = [](int, int, const std::string&) {});
 
-    // When `pointToPoint` is true the per-vertex target is the SAME-INDEX target vertex (fixed 1:1
-    // correspondence — the target must share rig topology, e.g. a MetaHuman-topology head), instead
-    // of a closest-point search on the target mesh. Use for topology-exact template targets where
-    // nearest-point would mis-map; ordinary scans keep the default (closest-point) search.
     void RefineVertices(
         State& state,
         const BodyShapeEditorTarget& target,
-        const BodySolveConfiguration& solveConfig,
-        bool pointToPoint = false);
+        const BodySolveConfiguration& solveConfig);
 
     void SetNeutralJointRotations(State& state, av::ConstArrayView<float> inJointRotations);
 
@@ -411,7 +307,7 @@ public:
     //!
     //! Works regardless of the state's `EvaluatePose` flag: both bind and
     //! world matrices are composed via `ComposePoseFrame` from the same
-    //! evaluation, so callers can A-pose the body (`SetEvaluatePose(state, false)`)
+    //! evaluation, so callers can A-pose the body (`UpdateEvaluatePose(false)`)
     //! before invoking this — the head-joint un-skin still uses the
     //! fitted-pose transform implied by the state's GuiControls.
     //!
@@ -490,6 +386,13 @@ public:
 
 private:
     void UpdateSkinningAndRBF(const Eigen::VectorXf& rawControls, const Eigen::VectorXf& joints, std::shared_ptr<BodyGeometry<float>> poseLogic, std::shared_ptr<BodyLogic<float>> poseGeometry) const;
+
+	//Re-anchor each RBF solver's example-pose target quaternions to the current custom pose by left-multiplying every per-driver-joint target by the
+	//conjugate of that joint's current pose delta quaternion. Writes the shifted targets via dna::Writer::setRBFSolverRawControlValues.
+	void ShiftRBFTargetsToPosedNeutral(const State& State, dna::Writer* InOutDnaWriter) const;
+
+	//Column-shift the RBF joint-group matrix for posed DNA export so LITERAL posed joint transforms can be stored as neutrals
+	void ShiftJointGroupsForPosedNeutral(const State& State, dna::Writer* InOutDnaWriter) const;
 
 private:
     struct Private;

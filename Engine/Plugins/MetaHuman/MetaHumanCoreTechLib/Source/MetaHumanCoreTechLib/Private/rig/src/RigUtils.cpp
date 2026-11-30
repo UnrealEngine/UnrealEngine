@@ -194,16 +194,9 @@ template std::vector<Affine<float, 3, 3>> WorldToLocalJointDeltas(const RigGeome
 template std::vector<Affine<double, 3, 3>> WorldToLocalJointDeltas(const RigGeometry<double>& rigGeometry,
                                                                    const std::vector<Affine<double, 3, 3>>& worldTransforms);
 
-void SetLatestFileFormatVersion(dna::Writer* writer)
-{
-    // dna::FileVersion::latest (2.8) is not exposed through the public DNA API, so the value is pinned here
-    writer->setFileFormatGeneration(2);
-    writer->setFileFormatVersion(8);
-}
-
 void ReindexControls(dna::Reader* reader, dna::Writer* writer, const std::map<int, int>& mapping, const std::vector<std::string>& newControlNames)
 {
-    SetLatestFileFormatVersion(writer);
+    writer->setFileFormatVersion(5);
 
     // raw controls
     writer->clearRawControlNames();

@@ -14,7 +14,7 @@ CARBON_DISABLE_EIGEN_WARNINGS
 // #include <Eigen/SparseCholesky>
     #include <Eigen/SparseLU>
 #endif
-CARBON_REENABLE_WARNINGS
+CARBON_RENABLE_WARNINGS
 
 #include <chrono>
 

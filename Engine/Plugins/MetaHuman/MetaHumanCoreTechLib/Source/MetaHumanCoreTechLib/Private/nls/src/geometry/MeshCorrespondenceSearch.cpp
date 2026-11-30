@@ -36,15 +36,11 @@ template <class T> MeshCorrespondenceSearch<T>::MeshCorrespondenceSearch(MeshCor
 template <class T> MeshCorrespondenceSearch<T>& MeshCorrespondenceSearch<T>::operator=(MeshCorrespondenceSearch&& o) = default;
 
 template <class T>
-void MeshCorrespondenceSearch<T>::Init(const Mesh<T>& mesh, bool triangulate)
+void MeshCorrespondenceSearch<T>::Init(const Mesh<T>& mesh)
 {
     std::unique_lock<std::mutex> lock(m->mutex);
 
     m->mesh = mesh;
-    if (triangulate)
-    {
-        m->mesh.Triangulate();
-    }
     m->mesh.CalculateVertexNormals();
 
     m->targetWeights.resize(m->mesh.NumVertices());
@@ -110,18 +106,6 @@ void MeshCorrespondenceSearch<T>::Search(const Eigen::Matrix<T, 3, -1>& srcVerti
                                          const Eigen::VectorX<T>* weights,
                                          T normalIncompatibilityThreshold) const
 {
-    const int numVertices = int(srcVertices.cols());
-    Search(srcVertices, srcNormals, Eigen::VectorXi::LinSpaced(numVertices, 0, numVertices - 1), result, weights, normalIncompatibilityThreshold);
-}
-
-template <class T>
-void MeshCorrespondenceSearch<T>::Search(const Eigen::Matrix<T, 3, -1>& srcVertices,
-                                         const Eigen::Matrix<T, 3, -1>& srcNormals,
-                                         const Eigen::VectorXi& srcIndices,
-                                         Result& result,
-                                         const Eigen::VectorX<T>* weights,
-                                         T normalIncompatibilityThreshold) const
-{
     std::unique_lock<std::mutex> lock(m->mutex);
 
     if (srcVertices.cols() != srcNormals.cols())
@@ -133,53 +117,36 @@ void MeshCorrespondenceSearch<T>::Search(const Eigen::Matrix<T, 3, -1>& srcVerti
         CARBON_CRITICAL("search structure is not set up");
     }
 
-    const int numQueries = int(srcIndices.size());
-    if (numQueries > 0)
-    {
-        if ((srcIndices.minCoeff() < 0) || (srcIndices.maxCoeff() >= int(srcVertices.cols())))
-        {
-            CARBON_CRITICAL("mesh correspondence search: source indices out of range");
-        }
-        if (weights && (srcIndices.maxCoeff() >= int(weights->size())))
-        {
-            CARBON_CRITICAL("mesh correspondence search: weights do not cover the source indices");
-        }
-    }
-    Eigen::Matrix<T, 3, -1> queries(3, numQueries);
-    for (int i = 0; i < numQueries; i++)
-    {
-        queries.col(i) = srcVertices.col(srcIndices[i]);
-    }
-
     // single-threaded queries to the kd tree
-    // const Eigen::VectorXi indices = m->kdTree->Search(queries.data(), numQueries);
+    // const Eigen::VectorXi indices = m->kdTree->Search(srcVertices.data(), int(srcVertices.cols()));
 
     // multi-threaded queries to the kd tree
+    const int numQueries = int(srcVertices.cols());
     Eigen::VectorXi indices(numQueries);
     m->taskThreadPool->AddTaskRangeAndWait(numQueries, [&](int start, int end){
-            m->kdTree->Search(queries.data() + 3 * start, end - start, indices.data() + start);
+            m->kdTree->Search(srcVertices.data() + 3 * start, end - start, indices.data() + start);
         });
 
     const T normalIncompatibilityMultiplier = T(1.0) / std::max<T>(T(1e-6), (T(1) - normalIncompatibilityThreshold));
 
-    result.srcIndices = srcIndices;
-    result.targetVertices.resize(3, numQueries);
-    result.targetNormals.resize(3, numQueries);
-    result.weights.resize(numQueries);
-    for (int i = 0; i < numQueries; i++)
+    result.srcIndices.resize(indices.size());
+    result.targetVertices.resize(3, indices.size());
+    result.targetNormals.resize(3, indices.size());
+    result.weights.resize(indices.size());
+    for (int i = 0; i < int(indices.size()); i++)
     {
-        const int vID = srcIndices[i];
         const Eigen::Vector3<T>& targetNormal = m->mesh.VertexNormals().col(indices[i]);
         const T normalCompatibilityWeight = std::max<T>(0,
-                                                        (srcNormals.col(vID).dot(targetNormal) - normalIncompatibilityThreshold) *
+                                                        (srcNormals.col(i).dot(targetNormal) - normalIncompatibilityThreshold) *
                                                         normalIncompatibilityMultiplier);
 
+        result.srcIndices[i] = i;
         result.targetVertices.col(i) = m->mesh.Vertices().col(indices[i]);
         result.targetNormals.col(i) = m->mesh.VertexNormals().col(indices[i]);
         result.weights[i] = normalCompatibilityWeight * normalCompatibilityWeight * m->targetWeights[indices[i]];
         if (weights)
         {
-            result.weights[i] *= (*weights)[vID];
+            result.weights[i] *= (*weights)[i];
         }
     }
 }

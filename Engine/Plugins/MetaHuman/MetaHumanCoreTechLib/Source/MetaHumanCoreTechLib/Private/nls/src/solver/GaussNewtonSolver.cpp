@@ -15,7 +15,7 @@ CARBON_DISABLE_EIGEN_WARNINGS
 #else
     #include <Eigen/IterativeLinearSolvers>
 #endif
-CARBON_REENABLE_WARNINGS
+CARBON_RENABLE_WARNINGS
 
 #include <chrono>
 
@@ -83,19 +83,15 @@ bool GaussNewtonSolver<T>::Solve(const std::function<DiffData<T>(Context<T>*)>& 
         DiscardEmptyInnerDimensions(Jt, mapping);
 
         Eigen::SparseMatrix<T, Eigen::RowMajor> JtJ;
-        Eigen::Matrix<T, -1, -1> JtJDenseFull;
         if (settings.optimizeForRectangularDenseJacobian)
         {
-            // From the pruned Jt so JtJ has the same (non-empty) variables as Jtb below.
-            Eigen::Matrix<T, -1, -1, Eigen::RowMajor> J(Jt.transpose());
+            Eigen::Matrix<T, -1, -1, Eigen::RowMajor> J(*diffData.Jacobian().AsSparseMatrix());
             Eigen::Matrix<T, -1, -1> JtJDense = Eigen::Matrix<T, -1, -1>::Zero(J.cols(), J.cols());
 
             ParallelAtALowerAdd<T>(JtJDense, J, TaskThreadPool::GlobalInstance(true).get());
 
-            // For a rectangular dense Jacobian JtJ is fully dense: keep it dense and solve it
-            // directly below. Converting it back to a sparse matrix (element-wise insert) and running
-            // a sparse solver on a matrix with no zeros is pure overhead and dominates the runtime.
-            JtJDenseFull = JtJDense.template selfadjointView<Eigen::Lower>();
+            Eigen::Matrix<T, -1, -1, Eigen::RowMajor> temp = JtJDense.template selfadjointView<Eigen::Lower>();
+            JtJ = Eigen::SparseMatrix<T, Eigen::RowMajor>(temp.sparseView());  
         }
         else
         {
@@ -108,56 +104,33 @@ bool GaussNewtonSolver<T>::Solve(const std::function<DiffData<T>(Context<T>*)>& 
 
         if (settings.reg > 0)
         {
-            if (settings.optimizeForRectangularDenseJacobian)
+            for (int i = 0; i < JtJ.cols(); i++)
             {
-                JtJDenseFull.diagonal().array() += settings.reg;
-            }
-            else
-            {
-                for (int i = 0; i < JtJ.cols(); i++)
-                {
-                    // only fast if the entry already exists, which is the case whenever the variable is used in the Jacobian (see DiscardEmptyInnerDimensions
-                    // above)
-                    JtJ.coeffRef(i, i) += settings.reg;
-                }
+                // only fast if the entry already exists, which is the case whenever the variable is used in the Jacobian (see DiscardEmptyInnerDimensions
+                // above)
+                JtJ.coeffRef(i, i) += settings.reg;
             }
         }
 
         const Vector<T> Jtb = -Jt * fx;
 
-        Vector<T> dx;
-        if (settings.optimizeForRectangularDenseJacobian)
+        #ifdef EIGEN_USE_MKL_ALL
+        if (jtjPatternChecker.checkAndUpdatePattern(JtJ))
         {
-            // Dense direct solve of the dense normal equations. JtJDenseFull is symmetric positive
-            // (semi-)definite; LDLT handles the semi-definite case robustly.
-            // A rank-deficient JtJ (reg == 0) can report NumericalIssue and still give a usable step, so only
-            // a non-finite step is fatal.
-            dx = JtJDenseFull.ldlt().solve(Jtb);
-            if (!dx.allFinite())
-            {
-                CARBON_CRITICAL("Gauss Newton: the dense JtJ solve gave a non-finite step - singularity?");
-            }
+            solver.analyzePattern(JtJ);
         }
-        else
+
+        solver.factorize(JtJ);
+
+        if (solver.info() != Eigen::Success)
         {
-            #ifdef EIGEN_USE_MKL_ALL
-            if (jtjPatternChecker.checkAndUpdatePattern(JtJ))
-            {
-                solver.analyzePattern(JtJ);
-            }
-
-            solver.factorize(JtJ);
-
-            if (solver.info() != Eigen::Success)
-            {
-                CARBON_CRITICAL("Gauss Newton: failed to analyze matrix - singularity?");
-            }
-
-            dx = solver.solve(Jtb);
-            #else
-            dx = solver.Solve(settings.cgIterations, JtJ, Jtb, Eigen::VectorX<T>());
-            #endif
+            CARBON_CRITICAL("Gauss Newton: failed to analyze matrix - singularity?");
         }
+
+        const Vector<T> dx = solver.solve(Jtb);
+        #else
+        const Vector<T> dx = solver.Solve(settings.cgIterations, JtJ, Jtb, Eigen::VectorX<T>());
+        #endif
         const T normStep = dx.norm();
         const T stepRegCost = normStep * normStep * settings.reg;
         const T predictedReduction = Jtb.dot(dx) - stepRegCost;

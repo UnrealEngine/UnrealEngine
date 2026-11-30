@@ -31,7 +31,7 @@
 
 CARBON_DISABLE_EIGEN_WARNINGS
 #include <Eigen/IterativeLinearSolvers>
-CARBON_REENABLE_WARNINGS
+CARBON_RENABLE_WARNINGS
 
 #include <filesystem>
 
@@ -200,21 +200,6 @@ template <class T>
 void FaceFitting<T>::LoadModelBinary(const std::string& patchModelBinaryFilepath)
 {
     m->patchBlendModel.LoadModelBinary(patchModelBinaryFilepath);
-    m->patchBlendModelState = m->patchBlendModel.CreateOptimizationState();
-    m->sourceBase = Eigen::Matrix<T, 3, -1>::Zero(3, m->patchBlendModel.DeformedVertices(m->patchBlendModelState).cols());
-    m->sourceOffsets = Eigen::Matrix<T, 3, -1>::Zero(3, m->patchBlendModel.DeformedVertices(m->patchBlendModelState).cols());
-
-    m->isIdentityFit = true;
-    m->UpdateDeformed();
-}
-
-template <class T>
-void FaceFitting<T>::LoadFromIdentityModel(const std::shared_ptr<const IdentityBlendModel<T>>& identityModel)
-{
-    // LoadModelBinary above, minus the file read: PatchBlendModel::LoadModelBinary is itself a
-    // LoadModelBinary-into-IdentityBlendModel followed by LoadFromIdentityModel, so an in-memory model can skip
-    // straight to the second half. Everything after the first line is identical.
-    m->patchBlendModel.LoadFromIdentityModel(identityModel);
     m->patchBlendModelState = m->patchBlendModel.CreateOptimizationState();
     m->sourceBase = Eigen::Matrix<T, 3, -1>::Zero(3, m->patchBlendModel.DeformedVertices(m->patchBlendModelState).cols());
     m->sourceOffsets = Eigen::Matrix<T, 3, -1>::Zero(3, m->patchBlendModel.DeformedVertices(m->patchBlendModelState).cols());
@@ -536,40 +521,6 @@ const Eigen::VectorX<T>& FaceFitting<T>::CurrentModelParameters() const
 }
 
 template <class T>
-typename PatchBlendModel<T>::State FaceFitting<T>::CurrentPatchBlendState() const
-{
-    return m->patchBlendModelState.CreateState();
-}
-
-template <class T>
-void FaceFitting<T>::SetCurrentPatchBlendState(const typename PatchBlendModel<T>::State& patchBlendState)
-{
-    // Checked in every build: CopyFromState indexes the input per destination patch, copies each patch's PCA
-    // weights into a segment sized for the model, and has no place for per-patch vertex deltas.
-    if (patchBlendState.NumPatches() != m->patchBlendModelState.NumPatches())
-    {
-        CARBON_CRITICAL("input patch blend state has {} patches, the identity model {}", patchBlendState.NumPatches(),
-                        m->patchBlendModelState.NumPatches());
-    }
-    for (int patch = 0; patch < patchBlendState.NumPatches(); ++patch)
-    {
-        if (int(patchBlendState.PatchPcaWeights(patch).size()) != m->patchBlendModelState.NumPcaModesForPatch(patch))
-        {
-            CARBON_CRITICAL("input patch blend state has {} PCA weights for patch {}, the identity model {}",
-                            int(patchBlendState.PatchPcaWeights(patch).size()), patch,
-                            m->patchBlendModelState.NumPcaModesForPatch(patch));
-        }
-    }
-    if (patchBlendState.HasPatchVertexDeltas())
-    {
-        CARBON_CRITICAL("input patch blend state has per-patch vertex deltas, which the identity fit cannot hold");
-    }
-    m->isIdentityFit = true;
-    m->patchBlendModelState.CopyFromState(patchBlendState);
-    m->UpdateDeformed();
-}
-
-template <class T>
 const Eigen::Matrix<T, 3, -1>& FaceFitting<T>::CurrentDeformedVertices() const
 {
     return m->CurrentDeformed();
@@ -639,9 +590,7 @@ Affine<T, 3, 3> FaceFitting<T>::RegisterRigid(const Affine<T, 3, 3>& source2targ
     {
         for (int i = 0; i < (int)m->fixedCorrespondenceData.size(); ++i)
         {
-            // a frame without fixed correspondences (nullptr) is reported in the evaluation below
-            knownCorrespondencesWeights.push_back(m->fixedCorrespondenceData[i] ? Eigen::VectorX<T>::Ones(m->fixedCorrespondenceData[i]->srcIDs.size())
-                                                                                : Eigen::VectorX<T>());
+            knownCorrespondencesWeights.push_back(Eigen::VectorX<T>::Ones(m->fixedCorrespondenceData[i]->srcIDs.size()));
         }
     }
 
@@ -1151,9 +1100,7 @@ std::vector<Affine<T, 3, 3>> FaceFitting<T>::RegisterFine(const std::vector<Affi
     {
         for (int i = 0; i < (int)m->fixedCorrespondenceData.size(); ++i)
         {
-            // a frame without fixed correspondences (nullptr) is reported in the evaluation below
-            knownCorrespondencesWeights.push_back(m->fixedCorrespondenceData[i] ? Eigen::VectorX<T>::Ones(m->fixedCorrespondenceData[i]->srcIDs.size())
-                                                                                : Eigen::VectorX<T>());
+            knownCorrespondencesWeights.push_back(Eigen::VectorX<T>::Ones(m->fixedCorrespondenceData[i]->srcIDs.size()));
         }
     }
 

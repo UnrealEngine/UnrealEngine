@@ -141,7 +141,7 @@ Mesh<T> BodyGeometry<T>::ReadMesh(const dna::Reader* reader, int meshIndex)
                     vertexCount);
     }
     rl4::ConstArrayView<std::uint32_t> vertexLayoutPositions = reader->getVertexLayoutPositionIndices(std::uint16_t(meshIndex));
-    rl4::ConstArrayView<std::uint32_t> texLayoutPositions = reader->getVertexLayoutTextureCoordinateIndices(std::uint16_t(meshIndex));
+    rl4::ConstArrayView<std::uint32_t> texLayoutPositons = reader->getVertexLayoutTextureCoordinateIndices(std::uint16_t(meshIndex));
     Eigen::Matrix<int, 4, -1> quads(4, numQuads);
     Eigen::Matrix<int, 3, -1> tris(3, numTris);
     Eigen::Matrix<int, 4, -1> texQuads(4, numQuads);
@@ -158,9 +158,9 @@ Mesh<T> BodyGeometry<T>::ReadMesh(const dna::Reader* reader, int meshIndex)
             tris(1, trisIter) = vertexLayoutPositions[faceLayoutIndices[1]];
             tris(2, trisIter) = vertexLayoutPositions[faceLayoutIndices[2]];
 
-            texTris(0, trisIter) = texLayoutPositions[faceLayoutIndices[0]];
-            texTris(1, trisIter) = texLayoutPositions[faceLayoutIndices[1]];
-            texTris(2, trisIter) = texLayoutPositions[faceLayoutIndices[2]];
+            texTris(0, trisIter) = texLayoutPositons[faceLayoutIndices[0]];
+            texTris(1, trisIter) = texLayoutPositons[faceLayoutIndices[1]];
+            texTris(2, trisIter) = texLayoutPositons[faceLayoutIndices[2]];
 
             trisIter++;
         }
@@ -171,10 +171,10 @@ Mesh<T> BodyGeometry<T>::ReadMesh(const dna::Reader* reader, int meshIndex)
             quads(2, quadsIter) = vertexLayoutPositions[faceLayoutIndices[2]];
             quads(3, quadsIter) = vertexLayoutPositions[faceLayoutIndices[3]];
 
-            texQuads(0, quadsIter) = texLayoutPositions[faceLayoutIndices[0]];
-            texQuads(1, quadsIter) = texLayoutPositions[faceLayoutIndices[1]];
-            texQuads(2, quadsIter) = texLayoutPositions[faceLayoutIndices[2]];
-            texQuads(3, quadsIter) = texLayoutPositions[faceLayoutIndices[3]];
+            texQuads(0, quadsIter) = texLayoutPositons[faceLayoutIndices[0]];
+            texQuads(1, quadsIter) = texLayoutPositons[faceLayoutIndices[1]];
+            texQuads(2, quadsIter) = texLayoutPositons[faceLayoutIndices[2]];
+            texQuads(3, quadsIter) = texLayoutPositons[faceLayoutIndices[3]];
             quadsIter++;
         }
     }
