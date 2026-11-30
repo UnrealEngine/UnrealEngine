@@ -259,15 +259,102 @@ namespace UnrealBuildTool
 			}
 
 			// Delete the project files folder
-			if (DirectoryReference.Exists(inIntermediateProjectFilesDirectory))
+			DeleteProjectFilesDirectory(inIntermediateProjectFilesDirectory, logger);
+
+			// With -Platforms, the names already end in the platforms, and the outputs of runs with other platforms are left alone
+			if (!IsPlatformSuffixApplied)
+			{
+				DeletePlatformSuffixedProjectFiles(inPrimaryProjectDirectory, inPrimaryProjectName, inIntermediateProjectFilesDirectory, UnrealTargetPlatform.GetValidPlatformNames(), logger);
+			}
+		}
+
+		/// <summary>
+		/// Deletes the solutions that runs with -Platforms wrote, whose names end in their platform names, such as UE_Win64.sln, and the project file folders of those solutions, such as ProjectFilesWin64
+		/// </summary>
+		/// <param name="primaryProjectDirectory">Directory of the primary project</param>
+		/// <param name="primaryProjectName">Name of the primary project</param>
+		/// <param name="intermediateProjectFilesDirectory">Intermediate project files folder</param>
+		/// <param name="platformNames">Names of the valid platforms</param>
+		/// <param name="logger">Logger for output</param>
+		internal static void DeletePlatformSuffixedProjectFiles(DirectoryReference primaryProjectDirectory, string primaryProjectName, DirectoryReference intermediateProjectFilesDirectory, IReadOnlyCollection<string> platformNames, ILogger logger)
+		{
+			HashSet<string> deletedSuffixes = new(StringComparer.OrdinalIgnoreCase);
+			if (DirectoryReference.Exists(primaryProjectDirectory))
+			{
+				string[] solutionPrefixes = [$"{primaryProjectName}_", $"DotNet_{primaryProjectName}_", $"Automation_{primaryProjectName}_"];
+				foreach (FileReference solutionFile in DirectoryReference.EnumerateFiles(primaryProjectDirectory).Where(x => x.HasExtension(".sln") || x.HasExtension(".slnx")))
+				{
+					string fileName = solutionFile.GetFileNameWithoutExtension();
+					string? solutionPrefix = solutionPrefixes.FirstOrDefault(x => HasPlatformSuffix(fileName, x, platformNames));
+					if (solutionPrefix != null)
+					{
+						FileReference.Delete(solutionFile);
+						deletedSuffixes.Add(fileName[solutionPrefix.Length..]);
+					}
+				}
+			}
+
+			// Other generators' runs with -Platforms use the same folder names, so only the folders of the deleted solutions go
+			DirectoryReference? intermediateDirectory = intermediateProjectFilesDirectory.ParentDirectory;
+			if (intermediateDirectory != null)
+			{
+				foreach (string suffix in deletedSuffixes)
+				{
+					DeleteProjectFilesDirectory(DirectoryReference.Combine(intermediateDirectory, intermediateProjectFilesDirectory.GetDirectoryName() + suffix), logger);
+				}
+			}
+		}
+
+		/// <summary>
+		/// Checks whether a name is a prefix followed by platform names in the sorted order that -Platforms writes them, such as UE_LinuxWin64 for the prefix UE_
+		/// </summary>
+		/// <param name="name">Name to check</param>
+		/// <param name="prefix">Prefix before the platform names</param>
+		/// <param name="platformNames">Names of the valid platforms</param>
+		/// <returns>True if the rest of the name after the prefix is one or more platform names, each sorting after the one before it</returns>
+		internal static bool HasPlatformSuffix(string name, string prefix, IReadOnlyCollection<string> platformNames)
+		{
+			if (name.Length <= prefix.Length || !name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+			{
+				return false;
+			}
+
+			// lastPlatforms[i] holds the last platform name of every sorted split of the characters from the end of the prefix to i, so Linux and LinuxArm64 both work
+			List<string>?[] lastPlatforms = new List<string>?[name.Length + 1];
+			lastPlatforms[prefix.Length] = [];
+			for (int end = prefix.Length + 1; end <= name.Length; end++)
+			{
+				foreach (string platformName in platformNames)
+				{
+					int start = end - platformName.Length;
+					if (start >= prefix.Length
+						&& lastPlatforms[start] is List<string> previousPlatforms
+						&& String.Compare(name, start, platformName, 0, platformName.Length, StringComparison.OrdinalIgnoreCase) == 0
+						&& (start == prefix.Length || previousPlatforms.Any(x => Comparer<string>.Default.Compare(x, platformName) < 0)))
+					{
+						(lastPlatforms[end] ??= []).Add(platformName);
+					}
+				}
+			}
+			return lastPlatforms[name.Length] != null;
+		}
+
+		/// <summary>
+		/// Deletes a project files folder, ignoring errors
+		/// </summary>
+		/// <param name="projectFilesDirectory">Folder to delete</param>
+		/// <param name="logger">Logger for output</param>
+		private static void DeleteProjectFilesDirectory(DirectoryReference projectFilesDirectory, ILogger logger)
+		{
+			if (DirectoryReference.Exists(projectFilesDirectory))
 			{
 				try
 				{
-					DirectoryReference.Delete(inIntermediateProjectFilesDirectory, true);
+					DirectoryReference.Delete(projectFilesDirectory, true);
 				}
 				catch (Exception ex)
 				{
-					logger.LogInformation("Error while trying to clean project files path {InIntermediateProjectFilesDirectory}. Ignored.", inIntermediateProjectFilesDirectory);
+					logger.LogInformation("Error while trying to clean project files path {ProjectFilesDirectory}. Ignored.", projectFilesDirectory);
 					logger.LogInformation("\t{Message}", ex.Message);
 				}
 			}

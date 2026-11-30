@@ -142,4 +142,23 @@ public class ProjectFileGeneratorTests
 
 		Assert.IsTrue(FileReference.Exists(settings.Location));
 	}
+
+	/// <summary>
+	/// Checks that a run with -Platforms writes the primary project location files only when one of them is missing
+	/// </summary>
+	[TestMethod]
+	public void TestPrimaryProjectLocationWithPlatformSuffix()
+	{
+		using SafeTestDirectory testDirectory = TestDirs.Create();
+		DirectoryReference root = new(testDirectory.TemporaryDirectory);
+		FileReference nameLocation = FileReference.Combine(root, "PrimaryProjectName.txt");
+		FileReference pathLocation = FileReference.Combine(root, "PrimaryProjectPath.txt");
+
+		Assert.IsTrue(ProjectFileGenerator.ShouldWritePrimaryProjectLocation(true, nameLocation, pathLocation));
+		FileReference.WriteAllText(nameLocation, "UE");
+		Assert.IsTrue(ProjectFileGenerator.ShouldWritePrimaryProjectLocation(true, nameLocation, pathLocation));
+		FileReference.WriteAllText(pathLocation, "UE");
+		Assert.IsFalse(ProjectFileGenerator.ShouldWritePrimaryProjectLocation(true, nameLocation, pathLocation));
+		Assert.IsTrue(ProjectFileGenerator.ShouldWritePrimaryProjectLocation(false, nameLocation, pathLocation));
+	}
 }

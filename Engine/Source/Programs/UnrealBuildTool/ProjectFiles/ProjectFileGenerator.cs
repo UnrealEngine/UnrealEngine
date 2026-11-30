@@ -300,6 +300,11 @@ namespace UnrealBuildTool
 		public bool AppendPlatformSuffix;
 
 		/// <summary>
+		/// Whether the primary project name and the intermediate project files folder end in the platforms given with -Platforms
+		/// </summary>
+		protected bool IsPlatformSuffixApplied => ProjectPlatforms.Count > 0 && AppendPlatformSuffix;
+
+		/// <summary>
 		/// When bGeneratingGameProjectFiles=true, this is the game name we're generating projects for
 		/// </summary>
 		protected string? GameProjectName = null;
@@ -1280,7 +1285,7 @@ namespace UnrealBuildTool
 			}
 
 			// Modify the name if specific platforms were given
-			if (ProjectPlatforms.Count > 0 && AppendPlatformSuffix)
+			if (IsPlatformSuffixApplied)
 			{
 				// Sort the platforms names so we get consistent names
 				List<string> sortedPlatformNames = [];
@@ -1312,6 +1317,18 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Decides whether to write PrimaryProjectName.txt and PrimaryProjectPath.txt. A run with -Platforms writes them only when one is missing.
+		/// </summary>
+		/// <param name="isPlatformSuffixApplied">Whether the primary project name ends in the -Platforms platforms</param>
+		/// <param name="primaryProjectNameLocation">Path of PrimaryProjectName.txt</param>
+		/// <param name="primaryProjectPathLocation">Path of PrimaryProjectPath.txt</param>
+		/// <returns>True if the files should be written</returns>
+		internal static bool ShouldWritePrimaryProjectLocation(bool isPlatformSuffixApplied, FileReference primaryProjectNameLocation, FileReference primaryProjectPathLocation)
+		{
+			return !isPlatformSuffixApplied || !FileReference.Exists(primaryProjectNameLocation) || !FileReference.Exists(primaryProjectPathLocation);
+		}
+
+		/// <summary>
 		/// Discovers the modules, targets and source code, and writes the project files, while the generator holds its file hash cache
 		/// </summary>
 		/// <param name="platformProjectGenerators">The registered platform project generators</param>
@@ -1322,12 +1339,12 @@ namespace UnrealBuildTool
 		/// <returns>Task that completes when the project files are written</returns>
 		private async Task DiscoverAndWriteProjectFilesAsync(PlatformProjectGeneratorCollection platformProjectGenerators, string[] arguments, bool includeAllPlatforms, FileHashCache fileHashCache, ILogger logger)
 		{
-			if (WritePrimaryProjectLocation)
+			FileReference primaryProjectNameLocation = FileReference.Combine(Unreal.EngineDirectory, "Intermediate", "ProjectFiles", "PrimaryProjectName.txt");
+			FileReference primaryProjectPathLocation = FileReference.Combine(Unreal.EngineDirectory, "Intermediate", "ProjectFiles", "PrimaryProjectPath.txt");
+			if (WritePrimaryProjectLocation && ShouldWritePrimaryProjectLocation(IsPlatformSuffixApplied, primaryProjectNameLocation, primaryProjectPathLocation))
 			{
-				// Write out the name of the primary project file and it's path, so the runtime knows to use it
-				FileReference primaryProjectNameLocation = FileReference.Combine(Unreal.EngineDirectory, "Intermediate", "ProjectFiles", "PrimaryProjectName.txt");
+				// Write out the name of the primary project file and its path, so the runtime knows to use it
 				await fileHashCache.WriteFileIfChangedAsync(FileItem.GetItemByFileReference(primaryProjectNameLocation), PrimaryProjectName, logger, false);
-				FileReference primaryProjectPathLocation = FileReference.Combine(Unreal.EngineDirectory, "Intermediate", "ProjectFiles", "PrimaryProjectPath.txt");
 				await fileHashCache.WriteFileIfChangedAsync(FileItem.GetItemByFileReference(primaryProjectPathLocation), DirectoryReference.Combine(PrimaryProjectDirectory, PrimaryProjectName).FullName.Replace("\\", "/", StringComparison.InvariantCultureIgnoreCase), logger, false);
 			}
 
@@ -1978,7 +1995,12 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private bool DoesProgramMatchOnlyGameProject(FileReference targetFile)
+		/// <summary>
+		/// Checks whether a program target belongs to the program project given with -project=
+		/// </summary>
+		/// <param name="targetFile">Target file of the program</param>
+		/// <returns>True if the target is under the program project's directory or its additional root directories, or has the program project's name</returns>
+		protected bool DoesProgramMatchOnlyGameProject(FileReference targetFile)
 		{
 			// this function is for programs, and when running with -project=
 			if (OnlyGameProject == null || !OnlyGameProject.ContainsName("Programs", 0))
