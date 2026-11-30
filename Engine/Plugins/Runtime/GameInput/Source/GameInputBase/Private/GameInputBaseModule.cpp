@@ -9,6 +9,7 @@
 #include "GameInputLogging.h"
 #include "GameInputUtils.h"
 #include "HAL/CriticalSection.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/App.h"
 #include "Modules/ModuleManager.h"
@@ -62,6 +63,17 @@ namespace UE::GameInput
 		FGenericPlatformInputPump::Get().WaitForOffThreadPolls();
 	}
 #endif	// #if WITH_RELOAD
+
+#if PLATFORM_WINDOWS
+	static TAutoConsoleVariable<bool> CVarGameInputReleaseInterfaceOnEngineExit
+	(
+		TEXT("gameinput.bReleaseInterfaceOnEngineExit"),
+		false,
+		TEXT("If false, the IGameInput interface is intentionally leaked when the module shuts down during engine exit, and the OS reclaims it when the process ends. "
+			 "When the GameInput redistributable service does not respond, the final release can block the game thread for several seconds or crash inside the GameInput runtime."),
+		ECVF_Default
+	);
+#endif	// PLATFORM_WINDOWS
 }
 
 #if PLATFORM_WINDOWS
@@ -224,9 +236,20 @@ void FGameInputBaseModule::ShutdownModule()
 
 #if PLATFORM_WINDOWS
 	FScopeLock Lock(&GameInputCreationLock);
+
+	// The final release of IGameInput waits for the GameInput runtime's dispatcher threads. If a dispatcher thread is stuck
+	// in an activation of the GameInput service, this blocks the game thread and can crash inside the runtime.
+	// The process is about to end, so leak the interface instead and let the OS reclaim it.
+	// When the engine is embedded as a library its host process keeps running after engine exit, so release it as usual there.
+	if (IsEngineExitRequested() && !GUELibraryOverrideSettings.bIsEmbedded && !UE::GameInput::CVarGameInputReleaseInterfaceOnEngineExit.GetValueOnAnyThread())
+	{
+		UE_LOGF(LogGameInput, Log, "[%hs] Engine exit requested, skipping the final IGameInput release.", __func__);
+		UE::GameInput::GGameInputInterface.Detach();
+		return;
+	}
 #endif
-	
-	UE::GameInput::GGameInputInterface.Reset();	
+
+	UE::GameInput::GGameInputInterface.Reset();
 
 }
 
