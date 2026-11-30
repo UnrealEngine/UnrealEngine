@@ -4,44 +4,68 @@
 
 #include "CoreMinimal.h"
 
+#include "CascadeConvOptions.generated.h"
+
+/** How to handle materials that lack the Niagara usage flags the converted renderers need. */
+UENUM()
 enum class ECascadeConvMaterialUsagePolicy : uint8
 {
-	CreateCopies,
-	UpdateExisting,
-	Preserve,
+	/**
+	 * Reuse materials that already support the required Niagara renderers. If usage flags are missing, create a compatible material instance beside the converted system and enable the required flags on it.
+	 * For an existing constant material instance, copy its overrides and retain its parent. Unsupported material types or restricted instance permutations report a conversion error. Renderers within one converted system that use the same source material share one copy. Save the new material instances along with the converted system; the converter leaves the original materials and source meshes unchanged.
+	 */
+	CreateCopies UMETA(DisplayName = "Create compatible material copies"),
+	/**
+	 * Keep the existing material assignments and enable missing Niagara usage flags directly on the referenced materials or material instances. Updating an instance leaves its parent unchanged.
+	 * This modifies shared assets used by other effects and may compile additional shaders. Save the changed materials along with the converted system. This option must be selected again for each conversion.
+	 */
+	UpdateExisting UMETA(DisplayName = "Update existing materials"),
+	/**
+	 * Keep the existing material assignments without creating copies or requesting usage-flag changes. Missing Niagara usage flags are reported as conversion errors, and affected renderers may display the default material.
+	 * Use this option to review and fix material compatibility yourself. The batch converter reports failure and does not save an unsuccessful conversion. Any automatic material-usage updates configured in the editor still apply.
+	 */
+	Preserve UMETA(DisplayName = "Preserve existing materials"),
 };
 
-/** How parameter distributions handle Cascade's random instance parameter types (Scalar Rand / Vector Rand). */
+/** How parameter distributions handle Blueprints that pass Scalar Rand or Vector Rand instance parameters. */
+UENUM()
 enum class ECascadeConvRandomParameterMode : uint8
 {
-	/** Only User.<Name> is exposed; a Blueprint's random lower bound is ignored and the conversion warns. */
-	IgnoreAndWarn,
-	/** Also expose User.<Name>_Low, defaulting to an unset marker value that falls back to User.<Name>. */
-	LowWithMarkerValue,
-	/** Also expose User.<Name>_Low and a User.<Name>_UseRange bool that enables the random range. */
-	LowWithBoolGate,
+	/** Cascade parameter distributions become a single User.<Name> parameter. A Blueprint that passes Scalar Rand or Vector Rand gets the upper bound only, and the conversion warns. */
+	IgnoreAndWarn UMETA(DisplayName = "Ignore random parameters and warn"),
+	/** Also add User.<Name>_Low, defaulting to 1000000000 to mean unset. Blueprints migrated with Scalar Rand or Vector Rand set it, and each particle picks between <Name>_Low and <Name> like Cascade; plain values leave it unset and use <Name>. No migration changes are needed. */
+	LowWithMarkerValue UMETA(DisplayName = "Add _Low parameters with an unset marker value"),
+	/** Also add User.<Name>_Low (defaulting to the Cascade value) and a User.<Name>_UseRange bool. When _UseRange is true each particle picks between <Name>_Low and <Name> like Cascade. Whatever drives the system must set _UseRange for Rand parameters. */
+	LowWithBoolGate UMETA(DisplayName = "Add _Low and _UseRange parameters"),
 };
 
 /** User-facing options for a Cascade->Niagara conversion, chosen in the convert dialog (or defaulted for headless). */
+USTRUCT()
 struct FCascadeConvOptions
 {
-	/** Create compatible material instances when Niagara usage is missing, unless changing shared materials is explicitly requested. */
-	ECascadeConvMaterialUsagePolicy MaterialUsagePolicy = ECascadeConvMaterialUsagePolicy::CreateCopies;
+	GENERATED_BODY()
 
-	/** When true, emitters that classify as Lightweight-eligible are emitted as stateless (LWE) emitters; the rest
-	 *  fall back to the stateful stack. When false, every emitter is converted to the stateful stack (original behaviour). */
+	/** Convert eligible emitters to Lightweight (stateless) emitters. Emitters that map cleanly to the stateless pipeline are emitted as Lightweight emitters; emitters that use unsupported features (events, skeletal sampling, vector fields, etc.) fall back to the stateful stack. */
+	UPROPERTY(EditAnywhere, Category = "Emitters", meta = (DisplayName = "Lightweight Emitters"))
 	bool bConvertToLightweightEmitters = false;
 
-	/** Stateless emitters always simulate in local space. By default a world-space Cascade emitter falls back to the
-	 *  stateful stack (fidelity). When true, world-space emitters are also converted to Lightweight — motion may differ. */
+	/** Stateless emitters always simulate in local space. By default a world-space Cascade emitter falls back to the stateful stack; enable this to convert it to Lightweight anyway (position-affecting motion may differ). */
+	UPROPERTY(EditAnywhere, Category = "Emitters", meta = (DisplayName = "Include World-Space Emitters", EditCondition = "bConvertToLightweightEmitters"))
 	bool bConvertWorldSpaceToLightweight = false;
 
-	/** When true, a summary window listing material changes and conversion warnings/errors (asset -> emitter -> message) opens after the batch. */
-	bool bShowWarningsWindow = false;
+	/** How to handle materials that lack the Niagara usage flags the converted renderers need. Hover each choice for details. */
+	UPROPERTY(EditAnywhere, Category = "Materials", meta = (DisplayName = "Material Usage"))
+	ECascadeConvMaterialUsagePolicy MaterialUsagePolicy = ECascadeConvMaterialUsagePolicy::CreateCopies;
 
-	/** When true, a Cascade actor parameter that selects a runtime source object (e.g. the bone/socket source mesh) is
-	 *  exposed as an Object user parameter and bound to the relevant data interface. When false it is skipped (logged). */
+	/** Expose actor parameters as Niagara user parameters. When a Cascade module selects its source object from a named actor parameter (e.g. the bone/socket source mesh), create a matching Object user parameter and bind the data interface to it. When disabled, the parameter is skipped and noted in the conversion log. */
+	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (DisplayName = "Expose Actor Parameters"))
 	bool bBindActorParametersToUserParameters = false;
 
+	/** How Cascade parameter distributions handle Blueprints that pass Scalar Rand or Vector Rand instance parameters. Hover each choice for details. */
+	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (DisplayName = "Random Parameters"))
 	ECascadeConvRandomParameterMode RandomParameterMode = ECascadeConvRandomParameterMode::IgnoreAndWarn;
+
+	/** After the batch finishes, show created or updated materials and their enabled usage flags, alongside conversion warnings and errors, sorted by asset, emitter, then message. */
+	UPROPERTY(EditAnywhere, Category = "Output", meta = (DisplayName = "Show Summary Window"))
+	bool bShowWarningsWindow = false;
 };
