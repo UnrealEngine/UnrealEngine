@@ -13,6 +13,7 @@
 #define UE_API MASSGAMEPLAYEDITOR_API
 
 class UClass;
+class UMassAgentComponent;
 class UScriptStruct;
 class UWorld;
 
@@ -203,6 +204,40 @@ struct FMassDebuggerQuery
 
 	UPROPERTY(meta = (PythonReadWrite))
 	TArray<FMassDebuggerQueryRequirement> Tags;
+};
+
+/**
+ * A Mass agent component's state, as the Gameplay Debugger's Mass category shows it for a picked actor ("Type: AGENT / PUPPET"):
+ * an agent's actor creates its own Mass entity, while a puppet's actor is driven by an existing entity, e.g. an actor Mass
+ * representation spawned for it.
+ */
+USTRUCT(meta = (PythonType))
+struct FMassAgentComponentInfo
+{
+	GENERATED_BODY()
+
+	/** The component's entity handle; unset while it has none. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FMassEntityHandle Entity;
+
+	/** Whether Entity is a live entity of the component's world. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bHasEntity = false;
+
+	/**
+	 * Whether the actor is a puppet rather than an agent, as UMassAgentComponent::IsPuppet and the Gameplay Debugger's Mass category
+	 * report it; a puppet waiting for its entity's fragments counts. A client's replicated puppet that still waits for replication, or
+	 * lost its entity, shows only in State (PuppetPendingReplication, PuppetReplicatedOrphan).
+	 */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bIsPuppet = false;
+
+	/**
+	 * The component's state: None, EntityPendingCreation, EntityCreated, PuppetPendingInitialization, PuppetInitialized, PuppetPaused,
+	 * PuppetPendingReplication or PuppetReplicatedOrphan.
+	 */
+	UPROPERTY(meta = (PythonReadOnly))
+	FName State;
 };
 
 /**
@@ -402,6 +437,15 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Mass|Debugger")
 	UE_API FString GetEntityFragmentText(UWorld* World, FMassEntityHandle Entity, UScriptStruct* FragmentType) const;
+
+	/**
+	 * Whether a Mass agent component created its Mass entity or drives an existing one, which entity it is, and whether its actor is a
+	 * Mass agent or a puppet. A component registers with Mass in a game world, e.g. the PIE world, and gets its entity on the next
+	 * Mass frame.
+	 * @param Component A Mass agent component, e.g. one of an actor in the PIE world.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Mass|Debugger")
+	UE_API FMassAgentComponentInfo GetAgentComponentInfo(const UMassAgentComponent* Component) const;
 };
 
 #undef UE_API

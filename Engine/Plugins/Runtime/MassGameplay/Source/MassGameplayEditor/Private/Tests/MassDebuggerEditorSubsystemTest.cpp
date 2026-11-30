@@ -84,8 +84,15 @@ void UMassDebuggerEditorTestLastProcessor::ConfigureQueries(const TSharedRef<FMa
 #include "Editor.h"
 #include "Engine/World.h"
 #include "Framework/Docking/TabManager.h"
+#include "GameFramework/Actor.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
+#include "MassActorSubsystem.h"
+#include "MassAgentComponent.h"
+#include "MassAssortedFragmentsTrait.h"
+#include "MassEntityConfigAsset.h"
+#include "StructUtils/InstancedStruct.h"
+#include "UObject/UnrealType.h"
 #include "Mass/Debugger.h"
 #include "Mass/EntityManager.h"
 #include "Mass/ProcessingTypes.h"
@@ -689,6 +696,100 @@ bool FMassDebuggerEditorSubsystemDebugLoggingTest::RunTest(const FString& Parame
 	}
 	TestTrue(TEXT("The switch's value and priority are put back"), LogEverything->GetBool() == bSavedLogEverything
 		&& (bSavedSetByConsole ? (LogEverything->GetFlags() & ECVF_SetByMask) == SavedSetBy : (LogEverything->GetFlags() & ECVF_SetByMask) != ECVF_SetByConsole));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMassDebuggerEditorSubsystemAgentComponentTest, "System.Mass.Editor.AgentComponentInfo",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMassDebuggerEditorSubsystemAgentComponentTest::RunTest(const FString& Parameters)
+{
+	UMassDebuggerEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UMassDebuggerEditorSubsystem>() : nullptr;
+	if (!TestNotNull(TEXT("Subsystem"), Subsystem))
+	{
+		return false;
+	}
+	const UFunction* Function = UMassDebuggerEditorSubsystem::StaticClass()->FindFunctionByName(TEXT("GetAgentComponentInfo"));
+	TestTrue(TEXT("GetAgentComponentInfo is Python only"),
+		Function && Function->HasMetaData(TEXT("PythonCallable")) && !Function->HasAnyFunctionFlags(FUNC_BlueprintCallable));
+	TestTrue(TEXT("FMassAgentComponentInfo reaches Python"), FMassAgentComponentInfo::StaticStruct()->HasMetaData(TEXT("PythonType")));
+	for (TFieldIterator<FProperty> It(FMassAgentComponentInfo::StaticStruct()); It; ++It)
+	{
+		TestTrue(FString::Printf(TEXT("FMassAgentComponentInfo.%s is a read-only Python attribute, not an editor or Blueprint property"), *It->GetName()),
+			It->HasMetaData(TEXT("PythonReadOnly")) && !It->HasAnyPropertyFlags(CPF_Edit | CPF_BlueprintVisible));
+	}
+
+	FTestWorldWrapper GameWorld;
+	if (!GameWorld.CreateTestWorld(EWorldType::Game) || !GameWorld.BeginPlayInTestWorld())
+	{
+		GameWorld.ForwardErrorMessages(this);
+		return false;
+	}
+	UWorld* World = GameWorld.GetTestWorld();
+	UMassEntitySubsystem* EntitySubsystem = World->GetSubsystem<UMassEntitySubsystem>();
+	if (!TestNotNull(TEXT("The game world has Mass entities"), EntitySubsystem))
+	{
+		return false;
+	}
+	FMassEntityManager& EntityManager = EntitySubsystem->GetMutableEntityManager();
+
+	// An actor with a Mass agent component whose embedded entity config adds one fragment
+	FArrayProperty* FragmentsProperty = FindFProperty<FArrayProperty>(UMassAssortedFragmentsTrait::StaticClass(), TEXT("Fragments"));
+	if (!TestNotNull(TEXT("The assorted fragments trait lists its fragments"), FragmentsProperty))
+	{
+		return false;
+	}
+	const auto MakeAgentComponent = [World, FragmentsProperty]()
+	{
+		AActor* Actor = World->SpawnActor<AActor>();
+		UMassAgentComponent* Component = NewObject<UMassAgentComponent>(Actor);
+		UMassAssortedFragmentsTrait* Trait = NewObject<UMassAssortedFragmentsTrait>(Component);
+		FragmentsProperty->ContainerPtrToValuePtr<TArray<FInstancedStruct>>(Trait)->Add(FInstancedStruct::Make<FMassDebuggerEditorTestFragment>());
+		FMassEntityConfig Config(*Component);
+		Config.AddTrait(*Trait);
+		Component->SetEntityConfig(Config);
+		return Component;
+	};
+
+	// An agent creates its own entity on the next Mass frame
+	UMassAgentComponent* Agent = MakeAgentComponent();
+	FMassAgentComponentInfo Info = Subsystem->GetAgentComponentInfo(Agent);
+	TestTrue(TEXT("An unregistered component has no entity and is no puppet"),
+		Info.State == TEXT("None") && !Info.Entity.IsSet() && !Info.bHasEntity && !Info.bIsPuppet);
+	Agent->RegisterComponent();
+	Info = Subsystem->GetAgentComponentInfo(Agent);
+	TestTrue(TEXT("A registered agent waits for its entity"), Info.State == TEXT("EntityPendingCreation") && !Info.bHasEntity && !Info.bIsPuppet);
+	GameWorld.TickTestWorld();
+	Info = Subsystem->GetAgentComponentInfo(Agent);
+	TestTrue(TEXT("An agent has its entity after a Mass frame"), Info.State == TEXT("EntityCreated") && Info.bHasEntity && !Info.bIsPuppet
+		&& Info.Entity == Agent->GetEntityHandle() && EntityManager.GetFragmentDataPtr<FMassDebuggerEditorTestFragment>(Info.Entity) != nullptr);
+
+	// A puppet is handed an existing entity, as Mass representation does for an actor it spawns, and gets the config's fragments on it
+	UMassAgentComponent* Puppet = MakeAgentComponent();
+	Puppet->RegisterComponent();
+	// a representation entity carries the actor fragment that ties it to its actor
+	const FMassEntityHandle PuppetEntity = EntityManager.CreateEntity(EntityManager.CreateArchetype({ FTransformFragment::StaticStruct(), FMassActorFragment::StaticStruct() }));
+	Puppet->SetPuppetHandle(PuppetEntity);
+	Info = Subsystem->GetAgentComponentInfo(Puppet);
+	TestTrue(TEXT("A puppet waits for its entity's fragments"), Info.State == TEXT("PuppetPendingInitialization") && Info.bIsPuppet
+		&& Info.bHasEntity && Info.Entity == PuppetEntity);
+	GameWorld.TickTestWorld();
+	Info = Subsystem->GetAgentComponentInfo(Puppet);
+	TestTrue(TEXT("A puppet is initialized after a Mass frame"), Info.State == TEXT("PuppetInitialized") && Info.bIsPuppet && Info.bHasEntity
+		&& Info.Entity == PuppetEntity && EntityManager.GetFragmentDataPtr<FMassDebuggerEditorTestFragment>(PuppetEntity) != nullptr);
+
+	// A destroyed entity is reported gone while the component still holds its handle
+	const FMassEntityHandle AgentEntity = Agent->GetEntityHandle();
+	EntityManager.DestroyEntity(AgentEntity);
+	Info = Subsystem->GetAgentComponentInfo(Agent);
+	TestTrue(TEXT("A destroyed entity is not reported as the component's entity"), Info.Entity == AgentEntity && !Info.bHasEntity);
+
+	AddExpectedErrorPlain(TEXT("GetAgentComponentInfo: needs a Mass agent component"), EAutomationExpectedErrorFlags::Contains, 1);
+	Info = Subsystem->GetAgentComponentInfo(nullptr);
+	TestTrue(TEXT("No component, no state"), Info.State.IsNone() && !Info.Entity.IsSet());
+
+	Puppet->GetOwner()->Destroy();
+	EntityManager.DestroyEntity(PuppetEntity);
 	return true;
 }
 

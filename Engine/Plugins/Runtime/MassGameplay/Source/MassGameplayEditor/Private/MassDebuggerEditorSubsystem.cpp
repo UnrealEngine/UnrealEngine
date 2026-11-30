@@ -18,6 +18,7 @@
 #include "Mass/Processor.h"
 #include "Mass/ProcessorDependencySolver.h"
 #include "Mass/TypeManager.h"
+#include "MassAgentComponent.h"
 #include "MassSystem.h"
 #include "MassEntitySubsystem.h"
 #include "MassProcessingPhaseManager.h"
@@ -1034,4 +1035,23 @@ TArray<FMassEntityHandle> UMassDebuggerEditorSubsystem::GetQueryEntities(UWorld*
 	GetEntityManager(World, TEXT("GetQueryEntities"));
 #endif // WITH_MASSENTITY_DEBUG
 	return Entities;
+}
+
+FMassAgentComponentInfo UMassDebuggerEditorSubsystem::GetAgentComponentInfo(const UMassAgentComponent* Component) const
+{
+	using namespace UE::MassDebuggerEditor::Private;
+
+	FMassAgentComponentInfo Info;
+	if (Component == nullptr)
+	{
+		RaiseScriptError(TEXT("GetAgentComponentInfo: needs a Mass agent component"));
+		return Info;
+	}
+	Info.Entity = Component->GetEntityHandle();
+	Info.bIsPuppet = Component->IsPuppet();
+	Info.State = FName(StaticEnum<EAgentComponentState>()->GetNameStringByValue(static_cast<int64>(Component->GetState())));
+	// the handle stays on the component after its entity is destroyed, until the component unregisters
+	const UMassEntitySubsystem* EntitySubsystem = UWorld::GetSubsystem<UMassEntitySubsystem>(Component->GetWorld());
+	Info.bHasEntity = Info.Entity.IsSet() && EntitySubsystem != nullptr && EntitySubsystem->GetEntityManager().IsEntityValid(Info.Entity);
+	return Info;
 }
