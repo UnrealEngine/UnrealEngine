@@ -11,6 +11,18 @@
 
 namespace Audio
 {
+	// The target platforms create their audio formats through this.
+	static struct FAudioFormatSettingsFactory final : ITargetPlatformAudioFormatsFactory
+	{
+		FAudioFormatSettingsFactory() { IModularFeatures::Get().RegisterModularFeature(GetModularFeatureName(), this); }
+		~FAudioFormatSettingsFactory() { IModularFeatures::Get().UnregisterModularFeature(GetModularFeatureName(), this); }
+
+		virtual TUniquePtr<ITargetPlatformAudioFormats> Create(FConfigCacheIni* ConfigSystem, const FString& ConfigFilename, const FString& IniPlatformName) override
+		{
+			return MakeUnique<FAudioFormatSettings>(ConfigSystem, ConfigFilename, IniPlatformName);
+		}
+	} GAudioFormatSettingsFactory;
+
 	static bool ShouldAllowHardwareFormats()
 	{
 		/** AudioLink allows other audio engines to take control of the hardware

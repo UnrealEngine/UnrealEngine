@@ -32,6 +32,8 @@
 #include "DesktopPlatformModule.h"
 
 #include "DebugToolExec.h"
+#include "SourceControlEditorHost.h"
+#include "SourceControlHost.h"
 #include "Modules/ModuleManager.h"
 #include "Interfaces/IMainFrameModule.h"
 #include "EngineAnalytics.h"
@@ -495,12 +497,16 @@ public:
 		// asset can load.
 		FModuleManager::Get().LoadModule(TEXT("BlueprintGraph"));
 
+		// Set here and not by the editor engine, so commandlets get it too.
+		ISourceControlHost::Set(&GetSourceControlEditorHost());
+
 		ActorSubsystemToolsetRegistration.Emplace(UEditorActorSubsystem::StaticClass());
 	}
 
 	virtual void ShutdownModule() override
 	{
 		ActorSubsystemToolsetRegistration.Reset();
+		ISourceControlHost::Set(nullptr);
 	}
 
 private:

@@ -7,8 +7,6 @@
 #include "Interfaces/IProjectManager.h"
 #include "Interfaces/IPluginManager.h"
 #include "AnalyticsEventAttribute.h"
-#include "Sound/AudioFormatSettings.h"
-#include "DeviceBrowserDefaultPlatformWidgetCreator.h"
 #include "Features/IModularFeatures.h"
 #include "Misc/App.h"
 #include "HAL/IConsoleManager.h"
@@ -189,8 +187,7 @@ bool FTargetPlatformControlsBase::IsEnabledForPlugin(const IPlugin& Plugin) cons
 
 TSharedPtr<IDeviceManagerCustomPlatformWidgetCreator> FTargetPlatformControlsBase::GetCustomWidgetCreator() const
 {
-	static TSharedPtr<FDeviceBrowserDefaultPlatformWidgetCreator> DefaultWidgetCreator = MakeShared<FDeviceBrowserDefaultPlatformWidgetCreator>();
-	return DefaultWidgetCreator;
+	return nullptr;
 }
 
 bool FTargetPlatformControlsBase::HasDefaultBuildSettings() const
@@ -285,21 +282,13 @@ FTargetPlatformControlsBase::FTargetPlatformControlsBase(const PlatformInfo::FTa
 	checkf(PlatformInfo, TEXT("Null PlatformInfo was passed to FTargetPlatformControlsBase. Check the static IsUsable function before creating this object. See FWindowsTargetPlatformModule::GetTargetPlatform()"));
 
 	PlatformOrdinal = AssignPlatformOrdinal(*this);
-
-#if WITH_ENGINE
-	// Build Audio Format Settings, Using long form equiv of GetConfigSysten to avoid calling a virtual
-	AudioFormatSettings = MakePimpl<Audio::FAudioFormatSettings>(
-		FConfigCacheIni::ForPlatform(InPlatformInfo->IniPlatformName), GEngineIni, InPlatformInfo->IniPlatformName.ToString());
-#endif //WITH_ENGINE
-
 }
 
 #if WITH_ENGINE
 
-const Audio::FAudioFormatSettings& FTargetPlatformControlsBase::GetAudioFormatSettings() const
+const ITargetPlatformAudioFormats& FTargetPlatformControlsBase::GetAudioFormatSettings() const
 {
-	check(AudioFormatSettings.IsValid())
-		return *AudioFormatSettings;
+	return AudioFormatSettings.Get(*PlatformInfo);
 }
 
 FName FTargetPlatformControlsBase::GetWaveFormat(const class USoundWave* InWave) const

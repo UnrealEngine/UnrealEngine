@@ -5,6 +5,8 @@
 #include "Templates/SharedPointer.h"
 #include "Interfaces/IDeviceManagerCustomPlatformWidgetCreator.h"
 
+class ITargetPlatformControls;
+
 class FDeviceBrowserDefaultPlatformWidgetCreator : public IDeviceManagerCustomPlatformWidgetCreator
 {
 public:
@@ -15,3 +17,6 @@ public:
 
 	virtual void AddDevice(const FString& InPlatformName, const TSharedPtr<SWidget>& UserData) override;
 };
+
+/** The platform's own widget creator, or the default one for a platform without. */
+TSharedRef<IDeviceManagerCustomPlatformWidgetCreator> GetDeviceBrowserWidgetCreator(const ITargetPlatformControls& Platform);

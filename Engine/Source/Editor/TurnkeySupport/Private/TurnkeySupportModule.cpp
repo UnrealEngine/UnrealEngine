@@ -3944,15 +3944,31 @@ bool FTurnkeySupportModule::Exec_Editor( UWorld* InWorld, const TCHAR* Cmd, FOut
 #endif
 
 
+void FTurnkeySupportModule::OnUpdatedAfterSDKInstall(FName PlatformName, bool bPlatformInitialized)
+{
+	if (bPlatformInitialized)
+	{
+		UpdateSdkInfo();
+	}
+	ClearDeviceStatus(PlatformName);
+}
+
+
 void FTurnkeySupportModule::StartupModule( )
 {
-	
-
+	FModuleManager::LoadModuleChecked<ITargetPlatformManagerModule>("TargetPlatform").GetOnUpdatedAfterSDKInstallDelegate().AddRaw(this, &FTurnkeySupportModule::OnUpdatedAfterSDKInstall);
+#if WITH_EDITOR
+	UpdateSdkInfo();
+#endif
 }
 
 
 void FTurnkeySupportModule::ShutdownModule( )
 {
+	if (ITargetPlatformManagerModule* TargetPlatformManager = FModuleManager::GetModulePtr<ITargetPlatformManagerModule>("TargetPlatform"))
+	{
+		TargetPlatformManager->GetOnUpdatedAfterSDKInstallDelegate().RemoveAll(this);
+	}
 }
 
 

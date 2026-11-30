@@ -3,6 +3,7 @@
 #include "Widgets/Browser/SDeviceBrowserDeviceAdder.h"
 
 #include "Internationalization/Text.h"
+#include "Widgets/Browser/DeviceBrowserDefaultPlatformWidgetCreator.h"
 #include "ITargetDeviceServiceManager.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/CoreMisc.h"
@@ -34,7 +35,7 @@ void SDeviceBrowserDeviceAdder::Construct(const FArguments& InArgs, const TShare
 		ITargetPlatform* TargetPlatform = GetTargetPlatformManager()->FindTargetPlatform(*PlatformComboBox->GetSelectedItem());
 		check(TargetPlatform);
 
-		TargetPlatform->GetCustomWidgetCreator()->AddDevice(TargetPlatform->PlatformName(), CustomPlatformWidget);
+		GetDeviceBrowserWidgetCreator(*TargetPlatform)->AddDevice(TargetPlatform->PlatformName(), CustomPlatformWidget);
 
 		return FReply::Handled();
 	};
@@ -47,7 +48,7 @@ void SDeviceBrowserDeviceAdder::Construct(const FArguments& InArgs, const TShare
 		{
 			ITargetPlatform* TargetPlatform = GetTargetPlatformManager()->FindTargetPlatform(*PlatformComboBox->GetSelectedItem());
 			check(TargetPlatform);
-			return TargetPlatform->GetCustomWidgetCreator()->IsAddDeviceInputValid(*PlatformName, CustomPlatformWidget);
+			return GetDeviceBrowserWidgetCreator(*TargetPlatform)->IsAddDeviceInputValid(*PlatformName, CustomPlatformWidget);
 		}
 
 		return false;
@@ -97,7 +98,7 @@ void SDeviceBrowserDeviceAdder::Construct(const FArguments& InArgs, const TShare
 		check(TargetPlatform);
 
 		// create custom widget for the platform and place it in the panel
-		CustomPlatformWidget = TargetPlatform->GetCustomWidgetCreator()->CreateAddDeviceWidget(PlatformName);
+		CustomPlatformWidget = GetDeviceBrowserWidgetCreator(*TargetPlatform)->CreateAddDeviceWidget(PlatformName);
 		CustomPlatformWidgetPanel->SetContent(CustomPlatformWidget.ToSharedRef());
 	};
 

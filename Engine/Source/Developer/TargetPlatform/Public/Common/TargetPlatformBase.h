@@ -13,6 +13,7 @@
 #include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformMisc.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "Common/TargetPlatformAudioFormats.h"
 #include "Internationalization/Text.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/ConfigCacheIni.h"
@@ -26,12 +27,6 @@
 class IDeviceManagerCustomPlatformWidgetCreator;
 class IPlugin;
 struct FDataDrivenPlatformInfo;
-
-// Forward declare.
-namespace Audio 
-{
-	class FAudioFormatSettings;
-}
 
 /**
  * Base class for target platforms.
@@ -295,7 +290,7 @@ protected:
 	const PlatformInfo::FTargetPlatformInfo *PlatformInfo;
 	int32 PlatformOrdinal;
 	
-	TARGETPLATFORM_API const Audio::FAudioFormatSettings& GetAudioFormatSettings() const;
+	TARGETPLATFORM_API const ITargetPlatformAudioFormats& GetAudioFormatSettings() const;
 
 	/** Analytics helper functions */
 	TARGETPLATFORM_API static void AppendAnalyticsEventConfigBool( TArray<struct FAnalyticsEventAttribute>& AnalyticsParamArray, const TCHAR* ConfigSection, const TCHAR* ConfigKey, const FString& IniFileName, const TCHAR* AnalyticsKeyNameOverride = nullptr );
@@ -305,7 +300,7 @@ protected:
 	TARGETPLATFORM_API static void AppendAnalyticsEventConfigArray( TArray<struct FAnalyticsEventAttribute>& AnalyticsParamArray, const TCHAR* ConfigSection, const TCHAR* ConfigKey, const FString& IniFileName, const TCHAR* AnalyticsKeyNameOverride = nullptr );
 
 private:
-	TPimplPtr<Audio::FAudioFormatSettings> AudioFormatSettings;
+	FTargetPlatformAudioFormats AudioFormatSettings;
 	
 	bool HasDefaultBuildSettings() const;
 	static bool DoProjectSettingsMatchDefault(const FString& InPlatformName, const FString& InSection, const TArray<FString>* InBoolKeys, const TArray<FString>* InIntKeys, const TArray<FString>* InStringKeys);

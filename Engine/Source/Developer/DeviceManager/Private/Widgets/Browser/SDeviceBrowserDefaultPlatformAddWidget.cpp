@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SDeviceBrowserDefaultPlatformAddWidget.h"
+#include "Widgets/Browser/SDeviceBrowserDefaultPlatformAddWidget.h"
 
 #include "Internationalization/Text.h"
 #include "Misc/MessageDialog.h"

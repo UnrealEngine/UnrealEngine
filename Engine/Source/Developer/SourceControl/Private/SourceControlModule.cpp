@@ -5,6 +5,7 @@
 #include "SSourceControlLogin.h"
 #include "SourceControlOperations.h"
 #include "SourceControlHelpers.h"
+#include "SourceControlHost.h"
 #include "SourceControlAssetDataCache.h"
 #include "SourceControlFileStatusMonitor.h"
 #include "SourceControlCVars.h"
@@ -26,8 +27,7 @@
 #endif
 
 #if WITH_EDITOR && WITH_ENGINE
-	#include "EngineAnalytics.h"
-	#include "Interfaces/IAnalyticsProvider.h"
+	#include "AnalyticsEventAttribute.h"
 #endif
 
 DEFINE_LOG_CATEGORY(LogSourceControl);
@@ -260,9 +260,9 @@ void FSourceControlModule::OnSourceControlDialogClosed(const TSharedRef<SWindow>
 
 #if WITH_EDITOR && WITH_ENGINE
 	FString NewProvider = CurrentSourceControlProvider->GetName().ToString();
-	if( FEngineAnalytics::IsAvailable() && !ActiveProviderName.Equals( NewProvider, ESearchCase::IgnoreCase ))
+	if (!ActiveProviderName.Equals(NewProvider, ESearchCase::IgnoreCase)
+		&& ISourceControlHost::Get().RecordAnalyticsEvent("Editor.Usage.SourceControl", { FAnalyticsEventAttribute(TEXT("Provider"), NewProvider) }))
 	{
-		FEngineAnalytics::GetProvider().RecordEvent( TEXT( "Editor.Usage.SourceControl" ), TEXT( "Provider" ), NewProvider );
 		ActiveProviderName = NewProvider;
 	}
 #endif

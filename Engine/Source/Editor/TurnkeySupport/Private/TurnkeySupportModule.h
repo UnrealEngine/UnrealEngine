@@ -56,6 +56,8 @@ private:
 	TMap<FString, FTurnkeySdkInfo> PerDeviceSdkInfo;
 
 
+	void OnUpdatedAfterSDKInstall(FName PlatformName, bool bPlatformInitialized);
+
 	// menu helpers
 	TSharedRef<SWidget> MakeTurnkeyMenuWidget() const;
 

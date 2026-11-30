@@ -17,10 +17,6 @@
 #include "SourceControlOperations.h"
 #include "SourceControlProviders.h"
 
-#if WITH_EDITOR && WITH_ENGINE
-#include "GameFramework/Actor.h"
-#endif
-
 static TAutoConsoleVariable<int32> CVarSourceControlAssetDataCacheMaxAsyncTask(
 	TEXT("SourceControlAssetDataCache.MaxAsyncTask"),
 	8,
@@ -48,7 +44,11 @@ void FSourceControlAssetDataCache::Startup()
 	};
 
 #if WITH_ENGINE
-	ActorLabelChangedDelegateHandle = FCoreDelegates::OnActorLabelChanged.AddLambda(ClearCachedAssetData);
+	// AActor is defined in Engine, above this module. Every actor is a UObject.
+	ActorLabelChangedDelegateHandle = FCoreDelegates::OnActorLabelChanged.AddLambda([ClearCachedAssetData](AActor* Actor)
+	{
+		ClearCachedAssetData(reinterpret_cast<const UObject*>(Actor));
+	});
 #endif
 
 	FCoreDelegates::OnAllModuleLoadingPhasesComplete.AddLambda([this, &ClearCachedAssetData]()

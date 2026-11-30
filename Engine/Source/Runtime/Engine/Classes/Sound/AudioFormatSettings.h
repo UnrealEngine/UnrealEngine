@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Interfaces/ITargetPlatformAudioFormats.h"
 #include "Interfaces/ITargetPlatformSettings.h"
 #include "UObject/NameTypes.h"
 
@@ -12,18 +13,16 @@ class IAudioFormat;
 
 namespace Audio
 {
-	class FAudioFormatSettings
+	class FAudioFormatSettings final : public ITargetPlatformAudioFormats
 	{
 	public:
 		ENGINE_API FAudioFormatSettings(FConfigCacheIni* InConfigSystem, const FString& InConfigFilename, const FString& IniPlatformName);
 
-		~FAudioFormatSettings() = default;
+		ENGINE_API virtual FName GetWaveFormat(const USoundWave* Wave) const override;
+		ENGINE_API virtual void GetAllWaveFormats(TArray<FName>& OutFormats) const override;
+		ENGINE_API virtual void GetWaveFormatModuleHints(TArray<FName>& OutHints) const override;
 
-		ENGINE_API FName GetWaveFormat(const USoundWave* Wave) const;
-		ENGINE_API void GetAllWaveFormats(TArray<FName>& OutFormats) const;
-		ENGINE_API void GetWaveFormatModuleHints(TArray<FName>& OutHints) const;
-
-		FName GetFallbackFormat() const { return FallbackFormat; }
+		virtual FName GetFallbackFormat() const override { return FallbackFormat; }
 
 	private:
 		ENGINE_API void ReadConfiguration(FConfigCacheIni*, const FString& InConfigFilename);

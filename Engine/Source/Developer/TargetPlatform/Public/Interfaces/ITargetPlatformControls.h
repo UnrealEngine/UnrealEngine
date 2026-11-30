@@ -470,7 +470,7 @@ public:
 	TARGETPLATFORM_API static const ITargetPlatformControls* GetPlatformFromOrdinal(int32 Ordinal);
 
 	/**
-	 * Returns custom DeviceManager widget creator for this platform
+	 * Returns custom DeviceManager widget creator for this platform, or null for the DeviceManager's default widgets
 	 */
 	virtual TSharedPtr<IDeviceManagerCustomPlatformWidgetCreator> GetCustomWidgetCreator() const = 0;
 

@@ -14,6 +14,7 @@
 #include "ISourceControlChangelistState.h"
 #include "ISourceControlRevision.h"
 #include "ISourceControlState.h"
+#include "SourceControlHost.h"
 #include "SourceControlSubmitOverride.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
@@ -44,11 +45,7 @@
 #include "Misc/PackagePath.h"
 #include "UObject/LinkerInstancingContext.h"
 #if WITH_ENGINE
-#include "EngineAnalytics.h"
-#include "Interfaces/IAnalyticsProvider.h"
-#include "Engine/Level.h"
-#include "Engine/World.h"
-#include "Kismet/KismetSystemLibrary.h"
+#include "AnalyticsEventAttribute.h"
 #endif
 #endif
 
@@ -1140,7 +1137,7 @@ bool USourceControlHelpers::ApplyOperationAndReloadPackages(const TArray<FString
 		
 		if (Package != nullptr)
 		{
-			if (UWorld* World = UWorld::FindWorldInPackage(Package))
+			if (ISourceControlHost::Get().IsWorldPackage(Package))
 			{
 				if (!bReloadWorld)
 				{
@@ -1152,7 +1149,8 @@ bool USourceControlHelpers::ApplyOperationAndReloadPackages(const TArray<FString
 			{
 				if (Asset->IsPackageExternal())
 				{
-					const bool bIsAssetPartOfWorld = Asset->GetWorld() && Asset->GetWorld()->GetPackage();
+					UPackage* WorldPackage = ISourceControlHost::Get().GetWorldPackage(Asset);
+					const bool bIsAssetPartOfWorld = WorldPackage != nullptr;
 					// In case this is an explicit world object/actor reload or just an external object unload/detach it 
 					if (bReloadWorld || !bIsAssetPartOfWorld)
 					{
@@ -1162,7 +1160,7 @@ bool USourceControlHelpers::ApplyOperationAndReloadPackages(const TArray<FString
 						// track its world for reloading - not the object package itself
 						if (bIsAssetPartOfWorld)
 						{
-							UniqueLoadedPackages.Add(Asset->GetWorld()->GetPackage());
+							UniqueLoadedPackages.Add(WorldPackage);
 						}
 
 						return false;
@@ -1235,29 +1233,7 @@ bool USourceControlHelpers::ApplyOperationAndReloadPackages(const TArray<FString
 		}
 
 		// See if any of the loaded levels stores their external actors in any of those paths...
-		for (TObjectIterator<ULevel> LevelIt; LevelIt; ++LevelIt)
-		{
-			ULevel* Level = (*LevelIt);
-			if (Level->IsUsingExternalActors())
-			{
-				const FString& ExternalActorPath = ULevel::GetExternalActorsPath(Level->GetPackage());
-				if (NotFoundExternalPaths.Contains(ExternalActorPath))
-				{
-					UniqueLoadedPackages.Add(Level->GetWorld()->GetPackage());
-				}
-			}
-			if (Level->IsUsingExternalObjects())
-			{
-				const TArray<FString> ExternalObjectPaths = ULevel::GetExternalObjectsPaths(Level->GetPackage()->GetName());
-				for (const FString& ExternalObjectPath : ExternalObjectPaths)
-				{
-					if (NotFoundExternalPaths.Contains(ExternalObjectPath))
-					{
-						UniqueLoadedPackages.Add(Level->GetWorld()->GetPackage());
-					}
-				}
-			}
-		}
+		ISourceControlHost::Get().GetWorldPackagesUsingExternalPaths(NotFoundExternalPaths, UniqueLoadedPackages);
 	}
 
 	// Prepare the packages to be reverted...
@@ -1365,7 +1341,7 @@ bool USourceControlHelpers::ApplyOperationAndReloadPackages(const TArray<FString
 
 		for (UPackage* Package : LoadedPackages)
 		{
-			if (UWorld::FindWorldInPackage(Package))
+			if (ISourceControlHost::Get().IsWorldPackage(Package))
 			{
 				LoadedWorldPackages.Add(Package);
 			}
@@ -1460,17 +1436,13 @@ bool USourceControlHelpers::ApplyOperationAndReloadPackages(const TArray<FString
 		}
 		UE_LOGF(LogSourceControl, Log, "%ls", *TimingMessage);
 
-		if (FEngineAnalytics::IsAvailable())
-		{
-			TArray<FAnalyticsEventAttribute> Attributes;
-			Attributes.Emplace(TEXT("Duration.Seconds"), TimeTaken);
-			Attributes.Emplace(TEXT("Duration.Seconds.Operation"), TimeTakenOperation);
-			Attributes.Emplace(TEXT("Duration.Seconds.Reload"), TimeTakenReload);
-			Attributes.Emplace(TEXT("Duration.Seconds.Flush"), TimeTakenFlush);
-			Attributes.Emplace(TEXT("Duration.Seconds.Unload"), TimeTakenUnload);
-
-			FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.SourceControl.ApplyOperationAndReloadPackages"), Attributes);
-		}
+		TArray<FAnalyticsEventAttribute> Attributes;
+		Attributes.Emplace(TEXT("Duration.Seconds"), TimeTaken);
+		Attributes.Emplace(TEXT("Duration.Seconds.Operation"), TimeTakenOperation);
+		Attributes.Emplace(TEXT("Duration.Seconds.Reload"), TimeTakenReload);
+		Attributes.Emplace(TEXT("Duration.Seconds.Flush"), TimeTakenFlush);
+		Attributes.Emplace(TEXT("Duration.Seconds.Unload"), TimeTakenUnload);
+		ISourceControlHost::Get().RecordAnalyticsEvent("Editor.Usage.SourceControl.ApplyOperationAndReloadPackages", Attributes);
 	}
 
 	return bSuccess;
@@ -2003,14 +1975,7 @@ namespace
 {
 	void RaiseScriptError(const FString& Message)
 	{
-#if WITH_EDITOR && WITH_ENGINE
-		UKismetSystemLibrary::RaiseScriptError(Message);
-#else
-		if (FFrame::GetThreadLocalTopStackFrame())
-		{
-			FFrame::KismetExecutionMessage(*Message, ELogVerbosity::Error);
-		}
-#endif
+		ISourceControlHost::Get().RaiseScriptError(Message);
 	}
 
 	FString WithOperationErrors(const FString& Message, const FSourceControlOperationRef& Operation)
@@ -5040,9 +5005,7 @@ UPackage* USourceControlHelpers::LoadPackageForDiff(const FPackagePath& InTempPa
 	FLinkerInstancingContext Context;
 	if (!InOriginalPackagePath.GetLocalFullPath().IsEmpty())
 	{
-#if WITH_ENGINE
-		Context.AddTag(ULevel::DontLoadExternalObjectsTag);
-#endif
+		ISourceControlHost::Get().PrepareLoadForDiff(Context);
 		Context.AddPackageMapping(InOriginalPackagePath.GetPackageFName(), InTempPackagePath.GetPackageFName());
 	}
 

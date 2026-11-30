@@ -8,15 +8,11 @@
 #include "CoreGlobals.h"
 #include "PlatformInfo.h"
 #include "Interfaces/ITargetDevice.h"
+#include "Common/TargetPlatformAudioFormats.h"
 #include "Interfaces/ITargetPlatformSettings.h"
 #include "Templates/PimplPtr.h"
 #include "Misc/Paths.h"
 #include "Misc/ConfigCacheIni.h"
-// Forward declare.
-namespace Audio
-{
-	class FAudioFormatSettings;
-}
 
 class FTargetPlatformControlsBase
 	: public ITargetPlatformControls
@@ -207,7 +203,7 @@ protected:
 	const PlatformInfo::FTargetPlatformInfo* PlatformInfo;
 	int32 PlatformOrdinal;
 
-	TARGETPLATFORM_API const Audio::FAudioFormatSettings& GetAudioFormatSettings() const;
+	TARGETPLATFORM_API const ITargetPlatformAudioFormats& GetAudioFormatSettings() const;
 
 	/** Analytics helper functions */
 	TARGETPLATFORM_API static void AppendAnalyticsEventConfigBool(TArray<struct FAnalyticsEventAttribute>& AnalyticsParamArray, const TCHAR* ConfigSection, const TCHAR* ConfigKey, const FString& IniFileName, const TCHAR* AnalyticsKeyNameOverride = nullptr);
@@ -217,7 +213,7 @@ protected:
 	TARGETPLATFORM_API static void AppendAnalyticsEventConfigArray(TArray<struct FAnalyticsEventAttribute>& AnalyticsParamArray, const TCHAR* ConfigSection, const TCHAR* ConfigKey, const FString& IniFileName, const TCHAR* AnalyticsKeyNameOverride = nullptr);
 
 private:
-	TPimplPtr<Audio::FAudioFormatSettings> AudioFormatSettings;
+	FTargetPlatformAudioFormats AudioFormatSettings;
 
 	bool HasDefaultBuildSettings() const;
 	static bool DoProjectSettingsMatchDefault(const FString& InPlatformName, const FString& InSection, const TArray<FString>* InBoolKeys, const TArray<FString>* InIntKeys, const TArray<FString>* InStringKeys);

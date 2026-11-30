@@ -29,7 +29,6 @@
 #include "Logging/StructuredLog.h"
 #include "PlatformInfo.h"
 #include "DesktopPlatformModule.h"
-#include "Interfaces/ITurnkeySupportModule.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -648,8 +647,12 @@ public:
 
 		bIsInitialized = true;
 
-#if WITH_EDITOR && UE_WITH_TURNKEY_SUPPORT
-		ITurnkeySupportModule::Get().UpdateSdkInfo();
+#if WITH_EDITOR
+		// TurnkeySupport reads the manually installed SDK versions when it loads, which has to happen before AutoSDK changes the environment.
+		if (FModuleManager::Get().ModuleExists(TEXT("TurnkeySupport")))
+		{
+			FModuleManager::Get().LoadModule("TurnkeySupport");
+		}
 #endif
 
 		SDKSetup();
@@ -712,6 +715,11 @@ public:
 	virtual FOnTargetPlatformsInvalidated& GetOnTargetPlatformsInvalidatedDelegate() override
 	{
 		return OnTargetPlatformsInvalidated;
+	}
+
+	virtual FOnUpdatedAfterSDKInstall& GetOnUpdatedAfterSDKInstallDelegate() override
+	{
+		return OnUpdatedAfterSDKInstall;
 	}
 
 	virtual const TArray<ITargetPlatform*>& GetTargetPlatforms() override
@@ -1523,14 +1531,7 @@ protected:
 			bTPInitialized = TargetPlatform->InitializeHostPlatform();
 		}
 
-#if UE_WITH_TURNKEY_SUPPORT
-		if (bTPInitialized)
-		{
-			ITurnkeySupportModule::Get().UpdateSdkInfo();
-		}
-
-		ITurnkeySupportModule::Get().ClearDeviceStatus(PlatformName);
-#endif
+		OnUpdatedAfterSDKInstall.Broadcast(PlatformName, bTPInitialized);
 		Invalidate();
 
 		return bTPInitialized;
@@ -1741,6 +1742,7 @@ private:
 
 	// Delegate used to notify users of returned ITargetPlatform* pointers when those pointers are destructed due to a call to Invalidate
 	FOnTargetPlatformsInvalidated OnTargetPlatformsInvalidated;
+	FOnUpdatedAfterSDKInstall OnUpdatedAfterSDKInstall;
 
 	// If true we should build formats that are actually required for use by the runtime. 
 	// This happens for an ordinary editor run and more specifically whenever there is no

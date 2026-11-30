@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "DeviceBrowserDefaultPlatformWidgetCreator.h"
+#include "Widgets/Browser/DeviceBrowserDefaultPlatformWidgetCreator.h"
 #include "Internationalization/Text.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/CoreMisc.h"
@@ -11,7 +11,7 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "PlatformInfo.h"
-#include "SDeviceBrowserDefaultPlatformAddWidget.h"
+#include "Widgets/Browser/SDeviceBrowserDefaultPlatformAddWidget.h"
 
 #define LOCTEXT_NAMESPACE "FDeviceBrowserDefaultPlatformWidgetCreator"
 
@@ -79,6 +79,13 @@ TSharedPtr<SWidget> FDeviceBrowserDefaultPlatformWidgetCreator::CreateAddDeviceW
 TSharedPtr<SWidget> FDeviceBrowserDefaultPlatformWidgetCreator::CreateDeviceInfoWidget(const FString& InPlatformName, const ITargetDevicePtr& InDevice)
 {
 	return nullptr;
+}
+
+TSharedRef<IDeviceManagerCustomPlatformWidgetCreator> GetDeviceBrowserWidgetCreator(const ITargetPlatformControls& Platform)
+{
+	static const TSharedRef<IDeviceManagerCustomPlatformWidgetCreator> DefaultWidgetCreator = MakeShared<FDeviceBrowserDefaultPlatformWidgetCreator>();
+	TSharedPtr<IDeviceManagerCustomPlatformWidgetCreator> Custom = Platform.GetCustomWidgetCreator();
+	return Custom ? Custom.ToSharedRef() : DefaultWidgetCreator;
 }
 
 #undef LOCTEXT_NAMESPACE

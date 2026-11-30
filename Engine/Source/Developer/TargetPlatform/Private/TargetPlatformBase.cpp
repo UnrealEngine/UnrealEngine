@@ -3,7 +3,6 @@
 #include "Common/TargetPlatformBase.h"
 #include "Common/TargetPlatformControlsBase.h"
 #include "HAL/IConsoleManager.h"
-#include "DeviceBrowserDefaultPlatformWidgetCreator.h"
 #include "Interfaces/IProjectBuildMutatorFeature.h"
 #include "Features/IModularFeatures.h"
 #include "Interfaces/IProjectManager.h"
@@ -11,7 +10,6 @@
 #include "ProjectDescriptor.h"
 #include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
-#include "Sound/AudioFormatSettings.h"
 #include "AnalyticsEventAttribute.h"
 
 #define LOCTEXT_NAMESPACE "TargetPlatform"
@@ -304,8 +302,7 @@ bool FTargetPlatformBase::IsEnabledForPlugin(const IPlugin& Plugin) const
 
 TSharedPtr<IDeviceManagerCustomPlatformWidgetCreator> FTargetPlatformBase::GetCustomWidgetCreator() const
 {
-	static TSharedPtr<FDeviceBrowserDefaultPlatformWidgetCreator> DefaultWidgetCreator = MakeShared<FDeviceBrowserDefaultPlatformWidgetCreator>();
-	return DefaultWidgetCreator;
+	return nullptr;
 }
 
 bool FTargetPlatformBase::HasDefaultBuildSettings() const
@@ -399,21 +396,13 @@ FTargetPlatformBase::FTargetPlatformBase(const PlatformInfo::FTargetPlatformInfo
 	checkf(PlatformInfo, TEXT("Null PlatformInfo was passed to FTargetPlatformBase. Check the static IsUsable function before creating this object. See FWindowsTargetPlatformModule::GetTargetPlatform()"));
 
 	PlatformOrdinal = ITargetPlatformControls::AssignPlatformOrdinal(*this);
-
-#if WITH_ENGINE
-	// Build Audio Format Settings, Using long form equiv of GetConfigSysten to avoid calling a virtual
-	AudioFormatSettings = MakePimpl<Audio::FAudioFormatSettings>(
-		FConfigCacheIni::ForPlatform(InPlatformInfo->IniPlatformName), GEngineIni, InPlatformInfo->IniPlatformName.ToString());
-#endif //WITH_ENGINE
-
 }
 
 #if WITH_ENGINE
 
-const Audio::FAudioFormatSettings& FTargetPlatformBase::GetAudioFormatSettings() const
+const ITargetPlatformAudioFormats& FTargetPlatformBase::GetAudioFormatSettings() const
 {
-	check(AudioFormatSettings.IsValid())
-	return *AudioFormatSettings;
+	return AudioFormatSettings.Get(*PlatformInfo);
 }
 
 FName FTargetPlatformBase::GetWaveFormat(const class USoundWave* InWave) const

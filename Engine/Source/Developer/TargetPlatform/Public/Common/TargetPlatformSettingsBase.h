@@ -4,11 +4,6 @@
 
 #include "Interfaces/ITargetPlatformSettings.h"
 #include "Misc/ConfigCacheIni.h"
-// Forward declare.
-namespace Audio
-{
-	class FAudioFormatSettings;
-}
 
 class ITargetPlatform;
 

@@ -13,6 +13,7 @@ class ITargetPlatformControls;
 class ITargetPlatformSettings;
 
 DECLARE_MULTICAST_DELEGATE(FOnTargetPlatformsInvalidated);
+DECLARE_MULTICAST_DELEGATE_TwoParams(FOnUpdatedAfterSDKInstall, FName /*PlatformName*/, bool /*bPlatformInitialized*/);
 
 /**
  * Module for the target platform manager
@@ -215,6 +216,9 @@ public:
 	 * After installing an SDK with Turnkey, this will refresh the TargetPlatform, find devices, etc
 	 */
 	virtual bool UpdateAfterSDKInstall(FName TargetPlatformName) = 0;
+
+	/** Broadcast by UpdateAfterSDKInstall once the platform is refreshed, before the target platforms are invalidated. */
+	virtual FOnUpdatedAfterSDKInstall& GetOnUpdatedAfterSDKInstallDelegate() = 0;
 
 
 	/** Virtual destructor. */
