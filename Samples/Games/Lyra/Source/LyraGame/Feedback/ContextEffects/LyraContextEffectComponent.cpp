@@ -3,8 +3,10 @@
 
 #include "LyraContextEffectComponent.h"
 
+#include "Components/AudioComponent.h"
 #include "Engine/World.h"
 #include "LyraContextEffectsSubsystem.h"
+#include "NiagaraComponent.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LyraContextEffectComponent)
@@ -100,20 +102,20 @@ void ULyraContextEffectComponent::AnimMotionEffect_Implementation(const FName Bo
 	}
 
 	// Cycle through Active Audio Components and cache
-	for (UAudioComponent* ActiveAudioComponent : ActiveAudioComponents)
+	for (const TWeakObjectPtr<UAudioComponent>& ActiveAudioComponent : ActiveAudioComponents)
 	{
-		if (ActiveAudioComponent)
+		if (ActiveAudioComponent.IsValid())
 		{
-			AudioComponentsToAdd.Add(ActiveAudioComponent);
+			AudioComponentsToAdd.Add(ActiveAudioComponent.Get());
 		}
 	}
 
 	// Cycle through Active Niagara Components and cache
-	for (UNiagaraComponent* ActiveNiagaraComponent : ActiveNiagaraComponents)
+	for (const TWeakObjectPtr<UNiagaraComponent>& ActiveNiagaraComponent : ActiveNiagaraComponents)
 	{
-		if (ActiveNiagaraComponent)
+		if (ActiveNiagaraComponent.IsValid())
 		{
-			NiagaraComponentsToAdd.Add(ActiveNiagaraComponent);
+			NiagaraComponentsToAdd.Add(ActiveNiagaraComponent.Get());
 		}
 	}
 

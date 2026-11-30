@@ -70,10 +70,10 @@ private:
 	TSet<TSoftObjectPtr<ULyraContextEffectsLibrary>> CurrentContextEffectsLibraries;
 
 	UPROPERTY(Transient)
-	TArray<TObjectPtr<UAudioComponent>> ActiveAudioComponents;
+	TArray<TWeakObjectPtr<UAudioComponent>> ActiveAudioComponents;
 
 	UPROPERTY(Transient)
-	TArray<TObjectPtr<UNiagaraComponent>> ActiveNiagaraComponents;
+	TArray<TWeakObjectPtr<UNiagaraComponent>> ActiveNiagaraComponents;
 };
 
 #undef UE_API
