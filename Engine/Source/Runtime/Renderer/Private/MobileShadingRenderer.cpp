@@ -1761,6 +1761,24 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 					RenderCustomRenderPassBasePass(GraphBuilder, CustomRenderPassViews, ViewFamilyTexture, CustomRenderPassSceneTextures, CustomRenderPassBasePassTextures, InstanceCullingManager, CustomRenderPass->IsTranslucentIncluded());
 				}
 
+				// Views with no visible primitives skip the depth and base passes, clear what the copy below reads
+				if (!CustomRenderPassViews.ContainsByPredicate([](const FViewInfo& View) { return !View.bHasNoVisiblePrimitive; }))
+				{
+					const auto CanClear = [](FRDGTextureRef Texture) { return Texture && !EnumHasAnyFlags(Texture->Desc.Flags, TexCreate_Memoryless); };
+					if (CanClear(CustomRenderPassSceneTextures.Depth.Resolve))
+					{
+						AddClearDepthStencilPass(GraphBuilder, CustomRenderPassSceneTextures.Depth.Resolve);
+					}
+					if (bRenderBasePass && CanClear(CustomRenderPassSceneTextures.Color.Resolve))
+					{
+						AddClearRenderTargetPass(GraphBuilder, CustomRenderPassSceneTextures.Color.Resolve);
+					}
+					if (bRenderBasePass && bRequiresSceneDepthAux && CanClear(CustomRenderPassSceneTextures.DepthAux.Resolve))
+					{
+						AddClearRenderTargetPass(GraphBuilder, CustomRenderPassSceneTextures.DepthAux.Resolve);
+					}
+				}
+
 				CustomRenderPassSceneTextures.SetupMode = ESceneTextureSetupMode::SceneDepth;
 				if (bRenderBasePass)
 				{
