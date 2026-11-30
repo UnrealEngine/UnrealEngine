@@ -418,17 +418,21 @@ namespace LumenScreenProbeGather
 		return FMath::Clamp(CVarLumenScreenProbeIntegrateDownsampleFactor.GetValueOnAnyThread(), 1, 2);
 	}
 
+	bool SupportsIntegrateDownsample(EShaderPlatform ShaderPlatform)
+	{
+		// For now, we don't support ScreenProbeGather integrate downsample factor !=1 with multiple closure evaluation.
+		// Substrate overflow tiles are randomly scatter (i.e.,  not grouped in 2x2 8px-Tile), which causes a lot of complication.
+		// * Classification: this can be handled by loading 4 8x8-subtile to mark correctly the type of integration.
+		// * BuildTileList: the BuildTileList output a single 8x8 tile, which makes difficult to use the 4 8x8-subtile approch. The 8x8 tile is mapped onto a 16x16 pixel region during the Integrate step.
+		// * Integrate: 8x8 pixels out of the 16x16 area are selected with a jitter for the actual shading.
+		return !Lumen::SupportsMultipleClosureEvaluation(ShaderPlatform);
+	}
+
 	uint32 GetIntegrateDownsampleFactor(const FViewInfo& View)
 	{
 		uint32 IntegrateDownsampleFactor = GetRequestedIntegrateDownsampleFactor();
 
-		if (GLumenScreenProbeIntegrationTileClassification == 0
-			// For now, we don't support ScreenProbeGather integrate downsample factor !=1.
-			// Substrate overflow tiles are randomly scatter (i.e.,  not grouped in 2x2 8px-Tile), which causes a lot of complication. 
-			// * Classification: this can be handled by loading 4 8x8-subtile to mark correctly the type of integration. 
-			// * BuildTileList: the BuildTileList output a single 8x8 tile, which makes difficult to use the 4 8x8-subtile approch. The 8x8 tile is mapped onto a 16x16 pixel region during the Integrate step.
-			// * Integrate: 8x8 pixels out of the 16x16 area are selected with a jitter for the actual shading.
-			|| (Substrate::IsSubstrateEnabled() && !Substrate::IsSubstrateBlendableGBufferEnabled(View.GetShaderPlatform()))) 
+		if (GLumenScreenProbeIntegrationTileClassification == 0 || !SupportsIntegrateDownsample(View.GetShaderPlatform()))
 		{
 			return 1;
 		}
@@ -524,13 +528,18 @@ namespace LumenScreenProbeGather
 		return GLumenScreenProbeGatherReferenceMode ? 2 : GLumenScreenProbeDiffuseIntegralMethod;
 	}
 
+	EScreenProbeIrradianceFormat GetBentNormalIrradianceFormat()
+	{
+		// At the moment only SH3 supports bent normal
+		return EScreenProbeIrradianceFormat::SH3;
+	}
+
 	EScreenProbeIrradianceFormat GetScreenProbeIrradianceFormat(const FEngineShowFlags& ShowFlags, float LumenAmbientOcclusionIntensity)
 	{
 		const bool bApplyShortRangeAOBentNormal = UseShortRangeAmbientOcclusion(ShowFlags, LumenAmbientOcclusionIntensity) && LumenShortRangeAO::ShouldApplyDuringIntegration() && LumenShortRangeAO::UseBentNormal();
 		if (bApplyShortRangeAOBentNormal)
 		{
-			// At the moment only SH3 support bent normal path
-			return EScreenProbeIrradianceFormat::SH3;
+			return GetBentNormalIrradianceFormat();
 		}
 
 		return (EScreenProbeIrradianceFormat)FMath::Clamp(GLumenScreenProbeIrradianceFormat, 0, 1);
@@ -1030,9 +1039,23 @@ class FScreenProbeTileClassificationBuildListsCS : public FGlobalShader
 	class FOverflowTile : SHADER_PERMUTATION_BOOL("PERMUTATION_OVERFLOW_TILE");
 	using FPermutationDomain = TShaderPermutationDomain<FIntegrateDownsampleFactor, FWaveOps, FOverflowTile>;
 
+	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector, EShaderPlatform ShaderPlatform)
+	{
+		if (!LumenScreenProbeGather::SupportsIntegrateDownsample(ShaderPlatform))
+		{
+			PermutationVector.Set<FIntegrateDownsampleFactor>(1);
+		}
+
+		return PermutationVector;
+	}
+
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (RemapPermutation(PermutationVector, Parameters.Platform) != PermutationVector)
+		{
+			return false;
+		}
 
 		if (PermutationVector.Get<FWaveOps>() && !RHISupportsWaveOperations(Parameters.Platform))
 		{
@@ -1086,8 +1109,24 @@ class FScreenProbeIntegrateClearUnusedTileDataCS : public FGlobalShader
 	class FSupportBackfaceDiffuse : SHADER_PERMUTATION_BOOL("SUPPORT_BACKFACE_DIFFUSE");
 	using FPermutationDomain = TShaderPermutationDomain<FIntegrateDownsampleFactor, FSupportBackfaceDiffuse>;
 
+	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector, EShaderPlatform ShaderPlatform)
+	{
+		if (!LumenScreenProbeGather::SupportsIntegrateDownsample(ShaderPlatform))
+		{
+			PermutationVector.Set<FIntegrateDownsampleFactor>(1);
+		}
+
+		return PermutationVector;
+	}
+
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (RemapPermutation(PermutationVector, Parameters.Platform) != PermutationVector)
+		{
+			return false;
+		}
+
 		return DoesPlatformSupportLumenGI(Parameters.Platform);
 	}
 };
@@ -1129,6 +1168,11 @@ class FScreenProbeIntegrateCS : public FGlobalShader
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (RemapPermutation(PermutationVector, Parameters.Platform) != PermutationVector)
+		{
+			return false;
+		}
+
 		if (PermutationVector.Get<FOverflowTile>() && !Lumen::SupportsMultipleClosureEvaluation(Parameters.Platform))
 		{
 			return false;
@@ -1190,11 +1234,21 @@ class FScreenProbeIntegrateCS : public FGlobalShader
 	class FScreenProbeExtraAO : SHADER_PERMUTATION_BOOL("SCREEN_PROBE_EXTRA_AO");
 	using FPermutationDomain = TShaderPermutationDomain<FTileClassificationMode, FShortRangeAO, FShortRangeAOBentNormal, FProbeIrradianceFormat, FStochasticProbeInterpolation, FOverflowTile, FSupportBackfaceDiffuse, FScreenProbeExtraAO, FIntegrateDownsampleFactor>;
 
-	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
+	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector, EShaderPlatform ShaderPlatform)
 	{
 		if (!PermutationVector.Get<FShortRangeAO>())
 		{
 			PermutationVector.Set<FShortRangeAOBentNormal>(false);
+		}
+
+		if (PermutationVector.Get<FShortRangeAOBentNormal>())
+		{
+			PermutationVector.Set<FProbeIrradianceFormat>(LumenScreenProbeGather::GetBentNormalIrradianceFormat());
+		}
+
+		if (!LumenScreenProbeGather::SupportsIntegrateDownsample(ShaderPlatform))
+		{
+			PermutationVector.Set<FIntegrateDownsampleFactor>(1);
 		}
 
 		return PermutationVector;
@@ -1265,6 +1319,12 @@ class FScreenProbeTemporalReprojectionCS : public FGlobalShader
 
 	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector, EShaderPlatform ShaderPlatform)
 	{
+		// Neighborhood clamp only applies to history
+		if (!PermutationVector.Get<FValidHistory>())
+		{
+			PermutationVector.Set<FFastUpdateModeNeighborhoodClamp>(false);
+		}
+
 		if (PermutationVector.Get<FShortRangeAOMode>() == 0)
 		{
 			PermutationVector.Set<FShortRangeAODownsampleFactor>(1);
@@ -1273,6 +1333,11 @@ class FScreenProbeTemporalReprojectionCS : public FGlobalShader
 		if (!Lumen::SupportsMultipleClosureEvaluation(ShaderPlatform))
 		{
 			PermutationVector.Set<FOverflowTile>(false);
+		}
+
+		if (!LumenScreenProbeGather::SupportsIntegrateDownsample(ShaderPlatform))
+		{
+			PermutationVector.Set<FIntegrateDownsampleFactor>(1);
 		}
 
 		return PermutationVector;
@@ -1557,6 +1622,7 @@ void InterpolateAndIntegrate(
 				PermutationVector.Set<FScreenProbeTileClassificationBuildListsCS::FIntegrateDownsampleFactor>(IntegrateDownsampleFactor);
 				PermutationVector.Set<FScreenProbeTileClassificationBuildListsCS::FWaveOps>(LumenScreenProbeGather::UseWaveOps(View.GetShaderPlatform()));
 				PermutationVector.Set<FScreenProbeTileClassificationBuildListsCS::FOverflowTile>(bOverflow);
+				PermutationVector = FScreenProbeTileClassificationBuildListsCS::RemapPermutation(PermutationVector, View.GetShaderPlatform());
 				auto ComputeShader = View.ShaderMap->GetShader<FScreenProbeTileClassificationBuildListsCS>(PermutationVector);
 
 				if (bOverflow)
@@ -1609,6 +1675,7 @@ void InterpolateAndIntegrate(
 			FScreenProbeIntegrateClearUnusedTileDataCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FScreenProbeIntegrateClearUnusedTileDataCS::FIntegrateDownsampleFactor>(IntegrateDownsampleFactor);
 			PermutationVector.Set<FScreenProbeIntegrateClearUnusedTileDataCS::FSupportBackfaceDiffuse>(bSupportBackfaceDiffuse);
+			PermutationVector = FScreenProbeIntegrateClearUnusedTileDataCS::RemapPermutation(PermutationVector, View.GetShaderPlatform());
 			auto ComputeShader = View.ShaderMap->GetShader<FScreenProbeIntegrateClearUnusedTileDataCS>(PermutationVector);
 
 			FComputeShaderUtils::AddPass(
@@ -1661,6 +1728,7 @@ void InterpolateAndIntegrate(
 				PermutationVector.Set< FScreenProbeIntegrateCS::FSupportBackfaceDiffuse >(bSupportBackfaceDiffuse);
 				PermutationVector.Set< FScreenProbeIntegrateCS::FIntegrateDownsampleFactor >(IntegrateDownsampleFactor);
 				PermutationVector.Set< FScreenProbeIntegrateCS::FScreenProbeExtraAO >(GatherParameters.ScreenProbeExtraAOWithBorder != nullptr);
+				PermutationVector = FScreenProbeIntegrateCS::RemapPermutation(PermutationVector, View.GetShaderPlatform());
 				auto ComputeShader = View.ShaderMap->GetShader<FScreenProbeIntegrateCS>(PermutationVector);
 
 				FComputeShaderUtils::AddPass(
@@ -1733,6 +1801,7 @@ void InterpolateAndIntegrate(
 			PermutationVector.Set< FScreenProbeIntegrateCS::FSupportBackfaceDiffuse >(bSupportBackfaceDiffuse);
 			PermutationVector.Set< FScreenProbeIntegrateCS::FIntegrateDownsampleFactor >(IntegrateDownsampleFactor);
 			PermutationVector.Set< FScreenProbeIntegrateCS::FScreenProbeExtraAO >(GatherParameters.ScreenProbeExtraAOWithBorder != nullptr);
+			PermutationVector = FScreenProbeIntegrateCS::RemapPermutation(PermutationVector, View.GetShaderPlatform());
 			auto ComputeShader = View.ShaderMap->GetShader<FScreenProbeIntegrateCS>(PermutationVector);
 
 			const FIntPoint DispatchViewRect = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), IntegrateDownsampleFactor);
