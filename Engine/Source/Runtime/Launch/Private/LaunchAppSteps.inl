@@ -4,6 +4,12 @@
 // The middle of FEngineLoop::PreInitPreStartupScreen as step tables: what runs before FEngineLoop::AppInit, AppInit
 // itself, and what runs after it up to the engine steps. A table runs top to bottom.
 
+#if UE_LAUNCH_RENDER_STEPS
+// LaunchLoop.cpp has these includes for Engine builds only
+#include "DeviceProfiles/DeviceProfileManager.h"
+#include "Scalability.h"
+#endif
+
 #if WITH_ENGINE
 // The modules, config and plugins loaded before the FPlatformSplash::Show() call below take many seconds in a large editor build
 static void ShowEarlySplash(UE::MainLoop::FContext& Context)
@@ -779,13 +785,6 @@ static void InitSystemSettings(UE::MainLoop::FContext& Context)
 #endif // !UE_SERVER
 }
 
-// Init scalability system and defaults
-static void InitScalability(UE::MainLoop::FContext&)
-{
-	SCOPED_BOOT_TIMING("InitScalabilitySystem");
-	Scalability::InitScalabilitySystem();
-}
-
 #if UE_WITH_CONSTINIT_UOBJECT
 static void ConstructCompiledInObjectsEarly(UE::MainLoop::FContext&)
 {
@@ -793,6 +792,15 @@ static void ConstructCompiledInObjectsEarly(UE::MainLoop::FContext&)
 	UE::CoreUObject::ConstructCompiledInObjects();
 }
 #endif // UE_WITH_CONSTINIT_UOBJECT
+#endif // WITH_ENGINE
+
+#if WITH_ENGINE || UE_LAUNCH_RENDER_STEPS
+// Init scalability system and defaults
+static void InitScalability(UE::MainLoop::FContext&)
+{
+	SCOPED_BOOT_TIMING("InitScalabilitySystem");
+	Scalability::InitScalabilitySystem();
+}
 
 static void InitDeviceProfileCVars(UE::MainLoop::FContext&)
 {
@@ -803,7 +811,9 @@ static void InitDeviceProfileCVars(UE::MainLoop::FContext&)
 	// the game user settings are loaded and applied.
 	UDeviceProfileManager::InitializeCVarsForActiveDeviceProfile();
 }
+#endif
 
+#if WITH_ENGINE
 static void LoadScalabilityState(UE::MainLoop::FContext& Context)
 {
 	const FLaunchMode& Mode = *Context.Find<FLaunchMode>(GLaunchModeStep);
@@ -934,11 +944,17 @@ static const UE::MainLoop::FStep GLaunchPostAppInitSteps[] =
 	{ .Id = "Launch.IoThreadPool", .Function = CreateIoThreadPool },
 #if WITH_ENGINE
 	{ .Id = "Launch.SystemSettings", .Function = InitSystemSettings },
+#endif
+#if WITH_ENGINE || UE_LAUNCH_RENDER_STEPS
 	{ .Id = "Launch.Scalability", .Function = InitScalability },
-#if UE_WITH_CONSTINIT_UOBJECT
+#endif
+#if WITH_ENGINE && UE_WITH_CONSTINIT_UOBJECT
 	{ .Id = "Launch.CompiledInObjectsEarly", .Function = ConstructCompiledInObjectsEarly },
 #endif
+#if WITH_ENGINE || UE_LAUNCH_RENDER_STEPS
 	{ .Id = "Launch.DeviceProfileCVars", .Function = InitDeviceProfileCVars },
+#endif
+#if WITH_ENGINE
 	{ .Id = "Launch.ScalabilityState", .Function = LoadScalabilityState },
 	{ .Id = "Launch.ThreadedRendering", .Function = InitThreadedRendering },
 #endif // WITH_ENGINE
