@@ -21,6 +21,8 @@
 #include "Templates/Casts.h"
 #include "Templates/SubclassOf.h"
 #include "Templates/UnrealTemplate.h"
+#include "UObject/Linker.h"
+#include "UObject/LinkerLoad.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
@@ -208,6 +210,21 @@ static TOptional<FCommitTarget> FindCommitTarget(const TWeakObjectPtr<UObject>& 
 	}
 
 	return FCommitTarget{ .Asset = ResolvedAsset, .UserData = UserData, .Payload = StoredPayload };
+}
+
+/** Loads InPackage's bulk data and detaches its loader from InPackagePath, which the loader otherwise keeps open. */
+static void ReleasePackageFile(UPackage& InPackage, const FString& InPackagePath)
+{
+	const FLinkerLoad* const Loader = FLinkerLoad::FindExistingLinkerForPackage(&InPackage);
+	if (!Loader)
+	{
+		return;
+	}
+
+	UE_LOGF(LogAssetProvenance, Display, "Detaching the loader of '%ls' from '%ls' so the signed package can replace it.",
+		*InPackage.GetName(), *Loader->GetDebugName()
+		);
+	ResetLoadersForSave(&InPackage, *InPackagePath);
 }
 }
 
@@ -500,6 +517,12 @@ bool FUnrealAssetProvenanceEmbedder::CommitStagedPackage(TConstArrayView<uint8> 
 		return false;
 	}
 
+	UPackage* const Package = Target->Asset->GetPackage();
+	if (Package)
+	{
+		UassetEmbedderDetail::ReleasePackageFile(*Package, PackagePath);
+	}
+
 	// The staged package is what was signed and checked, so it replaces the asset's file whole rather than being written
 	// into it. This is the first thing to need that file writable; ReserveProvenanceData opened it for edit.
 	if (!IFileManager::Get().Move(*PackagePath, *StagingPath))
@@ -520,7 +543,6 @@ bool FUnrealAssetProvenanceEmbedder::CommitStagedPackage(TConstArrayView<uint8> 
 
 	// Staging kept the package dirty because its file had not been written. It has been now, and what is in memory
 	// matches it, so a package left dirty here would invite the save that overwrites the binding.
-	UPackage* const Package = Target->Asset->GetPackage();
 	if (Package)
 	{
 		Package->SetDirtyFlag(false);
