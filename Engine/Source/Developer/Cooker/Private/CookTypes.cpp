@@ -683,6 +683,7 @@ void FBeginCookConfigSettings::CopyFromLocal(const UCookOnTheFlyServer& COTFS)
 	bKeepRuntimeDependencyCache = COTFS.RuntimeDependencyCache ? COTFS.RuntimeDependencyCache->IsKeepingEntries() : false;
 	bCookIncrementalAllowAllClasses = COTFS.bCookIncrementalAllowAllClasses;
 	bRuntimeDependenciesDebug = COTFS.bRuntimeDependenciesDebug;
+	bCookImportsCheckerEnabled = COTFS.bCookImportsCheckerEnabled;
 	TSet<FName> COTFSNeverCookPackageList;
 	COTFS.PackageTracker->NeverCookPackageList.GetValues(COTFSNeverCookPackageList);
 	NeverCookPackageList = COTFSNeverCookPackageList.Array();
@@ -702,6 +703,7 @@ FCbWriter& operator<<(FCbWriter& Writer, const UE::Cook::FBeginCookConfigSetting
 	Writer << "KeepRuntimeDependencyCache" << Value.bKeepRuntimeDependencyCache;
 	Writer << "CookIncrementalAllowAllClasses" << Value.bCookIncrementalAllowAllClasses;
 	Writer << "RuntimeDependenciesDebug" << Value.bRuntimeDependenciesDebug;
+	Writer << "CookImportsCheckerEnabled" << Value.bCookImportsCheckerEnabled;
 	Writer << "NeverCookPackageList" << Value.NeverCookPackageList;
 	
 	Writer.BeginArray("PlatformSpecificNeverCookPackages");
@@ -738,6 +740,7 @@ bool LoadFromCompactBinary(FCbFieldView Field, UE::Cook::FBeginCookConfigSetting
 	bOk = LoadFromCompactBinary(Field["KeepRuntimeDependencyCache"], OutValue.bKeepRuntimeDependencyCache) & bOk;
 	bOk = LoadFromCompactBinary(Field["CookIncrementalAllowAllClasses"], OutValue.bCookIncrementalAllowAllClasses) & bOk;
 	bOk = LoadFromCompactBinary(Field["RuntimeDependenciesDebug"], OutValue.bRuntimeDependenciesDebug) & bOk;
+	bOk = LoadFromCompactBinary(Field["CookImportsCheckerEnabled"], OutValue.bCookImportsCheckerEnabled) & bOk;
 	bOk = LoadFromCompactBinary(Field["NeverCookPackageList"], OutValue.NeverCookPackageList) & bOk;
 
 	ITargetPlatformManagerModule& TPM(GetTargetPlatformManagerRef());

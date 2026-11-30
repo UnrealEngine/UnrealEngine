@@ -20,11 +20,9 @@
 #include "Logging/StructuredLog.h"
 #include "Math/NumericLimits.h"
 #include "Math/UnrealMathUtility.h"
-#include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/PackageName.h"
 #include "Misc/PackagePath.h"
-#include "Misc/Parse.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/StringBuilder.h"
@@ -41,16 +39,16 @@
 #include "UObject/SoftObjectPath.h"
 #include "UObject/UObjectHash.h"
 
-LLM_DEFINE_TAG(EDLCookChecker);
+LLM_DEFINE_TAG(CookImportsChecker);
 
-FEDLCookChecker::FEDLNodeHash::FEDLNodeHash()
+FCookImportsChecker::FNodeHash::FNodeHash()
 	: ObjectTypeData { nullptr }
 	, NodeHashType(ENodeHashType::Object)
 	, ObjectEvent(EObjectEvent::Create)
 {
 }
 
-FEDLCookChecker::FEDLNodeHash::FEDLNodeHash(const FEDLNodeHash& Other)
+FCookImportsChecker::FNodeHash::FNodeHash(const FNodeHash& Other)
 	: ObjectTypeData{ nullptr }
 	, NodeHashType(ENodeHashType::Object)
 	, ObjectEvent(EObjectEvent::Create)
@@ -58,7 +56,7 @@ FEDLCookChecker::FEDLNodeHash::FEDLNodeHash(const FEDLNodeHash& Other)
 	*this = Other;
 }
 
-FEDLCookChecker::FEDLNodeHash::FEDLNodeHash(const TArray<FEDLNodeData>* InNodes, FEDLNodeID InNodeID,
+FCookImportsChecker::FNodeHash::FNodeHash(const TArray<FNodeData>* InNodes, FNodeID InNodeID,
 	EObjectEvent InObjectEvent)
 	: NodeTypeData { InNodes, InNodeID }
 	, NodeHashType(ENodeHashType::Node)
@@ -66,7 +64,7 @@ FEDLCookChecker::FEDLNodeHash::FEDLNodeHash(const TArray<FEDLNodeData>* InNodes,
 {
 }
 
-FEDLCookChecker::FEDLNodeHash::FEDLNodeHash(const TArray<FEDLNodeData>* InNodes, FEDLNodeID InParentNodeID,
+FCookImportsChecker::FNodeHash::FNodeHash(const TArray<FNodeData>* InNodes, FNodeID InParentNodeID,
 	FName InObjectName, EObjectEvent InObjectEvent)
 	: NameTypeData{ InObjectName, InNodes, InParentNodeID }
 	, NodeHashType(ENodeHashType::NameAndParentNode)
@@ -74,14 +72,14 @@ FEDLCookChecker::FEDLNodeHash::FEDLNodeHash(const TArray<FEDLNodeData>* InNodes,
 {
 }
 
-FEDLCookChecker::FEDLNodeHash::FEDLNodeHash(TObjectPtr<UObject> InObject, EObjectEvent InObjectEvent)
+FCookImportsChecker::FNodeHash::FNodeHash(TObjectPtr<UObject> InObject, EObjectEvent InObjectEvent)
 	: ObjectTypeData{ InObject }
 	, NodeHashType(ENodeHashType::Object)
 	, ObjectEvent(InObjectEvent)
 {
 }
 
-bool FEDLCookChecker::FEDLNodeHash::operator==(const FEDLNodeHash& Other) const
+bool FCookImportsChecker::FNodeHash::operator==(const FNodeHash& Other) const
 {
 	if (ObjectEvent != Other.ObjectEvent)
 	{
@@ -92,8 +90,8 @@ bool FEDLCookChecker::FEDLNodeHash::operator==(const FEDLNodeHash& Other) const
 	{
 		return false;
 	}
-	FEDLCookChecker::FEDLNodeHash CurrentThis;
-	FEDLCookChecker::FEDLNodeHash CurrentOther;
+	FCookImportsChecker::FNodeHash CurrentThis;
+	FCookImportsChecker::FNodeHash CurrentOther;
 	bool bCurrentThisValid = TryGetParent(CurrentThis);
 	bool bOtherThisValid = Other.TryGetParent(CurrentOther);
 
@@ -109,7 +107,7 @@ bool FEDLCookChecker::FEDLNodeHash::operator==(const FEDLNodeHash& Other) const
 	return bCurrentThisValid == bOtherThisValid;
 }
 
-FEDLCookChecker::FEDLNodeHash& FEDLCookChecker::FEDLNodeHash::operator=(const FEDLNodeHash& Other)
+FCookImportsChecker::FNodeHash& FCookImportsChecker::FNodeHash::operator=(const FNodeHash& Other)
 {
 	NodeHashType = Other.NodeHashType;
 	switch (NodeHashType)
@@ -135,21 +133,21 @@ FEDLCookChecker::FEDLNodeHash& FEDLCookChecker::FEDLNodeHash::operator=(const FE
 	return *this;
 }
 
-uint32 GetTypeHash(const FEDLCookChecker::FEDLNodeHash& A)
+uint32 GetTypeHash(const FCookImportsChecker::FNodeHash& A)
 {
-	return FEDLCookChecker::FEDLNodeHash::GetTypeHashInternal(A);
+	return FCookImportsChecker::FNodeHash::GetTypeHashInternal(A);
 }
 
-uint32 FEDLCookChecker::FEDLNodeHash::GetTypeHashInternal(const FEDLCookChecker::FEDLNodeHash& A)
+uint32 FCookImportsChecker::FNodeHash::GetTypeHashInternal(const FCookImportsChecker::FNodeHash& A)
 {
 	auto GetTypeHashFromNodeOuterChain =
-		[](uint32 Hash, const TArray<FEDLCookChecker::FEDLNodeData>& Nodes, FEDLCookChecker::FEDLNodeID ParentNodeID,
+		[](uint32 Hash, const TArray<FCookImportsChecker::FNodeData>& Nodes, FCookImportsChecker::FNodeID ParentNodeID,
 			FName ObjectName)
 		{
 			Hash = HashCombine(Hash, GetTypeHash(ObjectName));
 			while (ParentNodeID != NodeIDInvalid)
 			{
-				const FEDLCookChecker::FEDLNodeData& ParentNode = Nodes[ParentNodeID];
+				const FCookImportsChecker::FNodeData& ParentNode = Nodes[ParentNodeID];
 				Hash = HashCombine(Hash, GetTypeHash(ParentNode.Name));
 				ParentNodeID = ParentNode.ParentID;
 			}
@@ -161,8 +159,8 @@ uint32 FEDLCookChecker::FEDLNodeHash::GetTypeHashInternal(const FEDLCookChecker:
 	{
 	case ENodeHashType::Node:
 	{
-		const TArray<FEDLCookChecker::FEDLNodeData>& Nodes = *A.NodeTypeData.Nodes;
-		const FEDLCookChecker::FEDLNodeData& Node = Nodes[A.NodeTypeData.NodeID];
+		const TArray<FCookImportsChecker::FNodeData>& Nodes = *A.NodeTypeData.Nodes;
+		const FCookImportsChecker::FNodeData& Node = Nodes[A.NodeTypeData.NodeID];
 		Hash = GetTypeHashFromNodeOuterChain(Hash, Nodes, Node.ParentID, Node.Name);
 		break;
 	}
@@ -178,7 +176,7 @@ uint32 FEDLCookChecker::FEDLNodeHash::GetTypeHashInternal(const FEDLCookChecker:
 	}
 	case ENodeHashType::NameAndParentNode:
 	{
-		const TArray<FEDLCookChecker::FEDLNodeData>& Nodes = *A.NameTypeData.Nodes;
+		const TArray<FCookImportsChecker::FNodeData>& Nodes = *A.NameTypeData.Nodes;
 		Hash = GetTypeHashFromNodeOuterChain(Hash, Nodes, A.NameTypeData.ParentID, A.NameTypeData.ObjectName);
 		break;
 	}
@@ -190,7 +188,7 @@ uint32 FEDLCookChecker::FEDLNodeHash::GetTypeHashInternal(const FEDLCookChecker:
 	return (Hash << 1) | (uint32)A.ObjectEvent;
 }
 
-FName FEDLCookChecker::FEDLNodeHash::GetName() const
+FName FCookImportsChecker::FNodeHash::GetName() const
 {
 	switch (NodeHashType)
 	{
@@ -206,17 +204,17 @@ FName FEDLCookChecker::FEDLNodeHash::GetName() const
 	}
 }
 
-bool FEDLCookChecker::FEDLNodeHash::TryGetParent(FEDLCookChecker::FEDLNodeHash& Parent) const
+bool FCookImportsChecker::FNodeHash::TryGetParent(FCookImportsChecker::FNodeHash& Parent) const
 {
 	EObjectEvent ParentObjectEvent = EObjectEvent::Create; // For purposes of parents, which is used only to get the ObjectPath, we always use the Create version of the node as the parent
 	switch (NodeHashType)
 	{
 	case ENodeHashType::Node:
 	{
-		FEDLNodeID ParentID = (*NodeTypeData.Nodes)[NodeTypeData.NodeID].ParentID;
+		FNodeID ParentID = (*NodeTypeData.Nodes)[NodeTypeData.NodeID].ParentID;
 		if (ParentID != NodeIDInvalid)
 		{
-			Parent = FEDLNodeHash(NodeTypeData.Nodes, ParentID, ParentObjectEvent);
+			Parent = FNodeHash(NodeTypeData.Nodes, ParentID, ParentObjectEvent);
 			return true;
 		}
 		return false;
@@ -226,7 +224,7 @@ bool FEDLCookChecker::FEDLNodeHash::TryGetParent(FEDLCookChecker::FEDLNodeHash& 
 		TObjectPtr<UObject> ParentObject = ObjectTypeData.Object.GetOuter();
 		if (ParentObject)
 		{
-			Parent = FEDLNodeHash(ParentObject, ParentObjectEvent);
+			Parent = FNodeHash(ParentObject, ParentObjectEvent);
 			return true;
 		}
 		return false;
@@ -234,7 +232,7 @@ bool FEDLCookChecker::FEDLNodeHash::TryGetParent(FEDLCookChecker::FEDLNodeHash& 
 	case ENodeHashType::NameAndParentNode:
 		if (NameTypeData.ParentID != NodeIDInvalid)
 		{
-			Parent = FEDLNodeHash(NameTypeData.Nodes, NameTypeData.ParentID, ParentObjectEvent);
+			Parent = FNodeHash(NameTypeData.Nodes, NameTypeData.ParentID, ParentObjectEvent);
 			return true;
 		}
 		return false;
@@ -244,12 +242,12 @@ bool FEDLCookChecker::FEDLNodeHash::TryGetParent(FEDLCookChecker::FEDLNodeHash& 
 	}
 }
 
-FEDLCookChecker::EObjectEvent FEDLCookChecker::FEDLNodeHash::GetObjectEvent() const
+FCookImportsChecker::EObjectEvent FCookImportsChecker::FNodeHash::GetObjectEvent() const
 {
 	return ObjectEvent;
 }
 
-FEDLCookChecker::FEDLNodeData::FEDLNodeData(FEDLNodeID InID, FEDLNodeID InParentID, FName InName, EObjectEvent InObjectEvent)
+FCookImportsChecker::FNodeData::FNodeData(FNodeID InID, FNodeID InParentID, FName InName, EObjectEvent InObjectEvent)
 	: Name(InName)
 	, ID(InID)
 	, ParentID(InParentID)
@@ -258,7 +256,7 @@ FEDLCookChecker::FEDLNodeData::FEDLNodeData(FEDLNodeID InID, FEDLNodeID InParent
 {
 }
 
-FEDLCookChecker::FEDLNodeData::FEDLNodeData(FEDLNodeID InID, FEDLNodeID InParentID, FName InName, FEDLNodeData&& Other)
+FCookImportsChecker::FNodeData::FNodeData(FNodeID InID, FNodeID InParentID, FName InName, FNodeData&& Other)
 	: Name(InName)
 	, ID(InID)
 	, ImportingPackagesSorted(MoveTemp(Other.ImportingPackagesSorted))
@@ -271,12 +269,12 @@ FEDLCookChecker::FEDLNodeData::FEDLNodeData(FEDLNodeID InID, FEDLNodeID InParent
 	Other.ImportingPackagesSorted.Empty();
 }
 
-FEDLCookChecker::FEDLNodeHash FEDLCookChecker::FEDLNodeData::GetNodeHash(const FEDLCookChecker& Owner) const
+FCookImportsChecker::FNodeHash FCookImportsChecker::FNodeData::GetNodeHash(const FCookImportsChecker& Owner) const
 {
-	return FEDLNodeHash(&Owner.Nodes, ID, ObjectEvent);
+	return FNodeHash(&Owner.Nodes, ID, ObjectEvent);
 }
 
-FString FEDLCookChecker::FEDLNodeData::ToString(const FEDLCookChecker& Owner) const
+FString FCookImportsChecker::FNodeData::ToString(const FCookImportsChecker& Owner) const
 {
 	TStringBuilder<NAME_SIZE> Result;
 	switch (ObjectEvent)
@@ -295,11 +293,11 @@ FString FEDLCookChecker::FEDLNodeData::ToString(const FEDLCookChecker& Owner) co
 	return FString(Result);
 }
 
-void FEDLCookChecker::FEDLNodeData::AppendPathName(const FEDLCookChecker& Owner, FStringBuilderBase& Result) const
+void FCookImportsChecker::FNodeData::AppendPathName(const FCookImportsChecker& Owner, FStringBuilderBase& Result) const
 {
 	if (ParentID != NodeIDInvalid)
 	{
-		const FEDLNodeData& ParentNode = Owner.Nodes[ParentID];
+		const FNodeData& ParentNode = Owner.Nodes[ParentID];
 		ParentNode.AppendPathName(Owner, Result);
 		bool bParentIsOutermost = ParentNode.ParentID == NodeIDInvalid;
 		Result << (bParentIsOutermost ? TEXT(".") : SUBOBJECT_DELIMITER);
@@ -307,7 +305,7 @@ void FEDLCookChecker::FEDLNodeData::AppendPathName(const FEDLCookChecker& Owner,
 	Name.AppendString(Result);
 }
 
-const FEDLCookChecker::FEDLNodeData* FEDLCookChecker::FEDLNodeData::GetPackageNode(const FEDLCookChecker& Owner) const
+const FCookImportsChecker::FNodeData* FCookImportsChecker::FNodeData::GetPackageNode(const FCookImportsChecker& Owner) const
 {
 	if (ParentID != NodeIDInvalid)
 	{
@@ -317,20 +315,20 @@ const FEDLCookChecker::FEDLNodeData* FEDLCookChecker::FEDLNodeData::GetPackageNo
 	return this;
 }
 
-void FEDLCookChecker::FEDLNodeData::Merge(FEDLCookChecker::FEDLNodeData&& Other)
+void FCookImportsChecker::FNodeData::Merge(FCookImportsChecker::FNodeData&& Other)
 {
 	check(ObjectEvent == Other.ObjectEvent);
 	bIsExport = bIsExport || Other.bIsExport;
 
 	ImportingPackagesSorted.Append(Other.ImportingPackagesSorted);
 	Algo::SortBy(ImportingPackagesSorted,
-		[](const FEDLNodeImportData& ImportData) { return ImportData.PackageName; }, FNameFastLess());
-	// Coalesce neighboring FEDLNodeImportData with duplicate packagenames.
+		[](const FNodeImportData& ImportData) { return ImportData.PackageName; }, FNameFastLess());
+	// Coalesce neighboring FNodeImportData with duplicate packagenames.
 	int32 NumWritten = 0;
 	for (int32 Index = 0; Index < ImportingPackagesSorted.Num(); ++Index)
 	{
-		const FEDLNodeImportData& ImportData = ImportingPackagesSorted[Index];
-		FEDLNodeImportData* Previous = NumWritten > 0 ? &ImportingPackagesSorted[NumWritten - 1] : nullptr;
+		const FNodeImportData& ImportData = ImportingPackagesSorted[Index];
+		FNodeImportData* Previous = NumWritten > 0 ? &ImportingPackagesSorted[NumWritten - 1] : nullptr;
 		if (Previous && Previous->PackageName == ImportData.PackageName)
 		{
 			Previous->bHard = Previous->bHard || ImportData.bHard;
@@ -343,11 +341,11 @@ void FEDLCookChecker::FEDLNodeData::Merge(FEDLCookChecker::FEDLNodeData&& Other)
 	ImportingPackagesSorted.SetNum(NumWritten, EAllowShrinking::Yes);
 }
 
-FEDLCookCheckerThreadState::FEDLCookCheckerThreadState()
+FCookImportsCheckerThreadState::FCookImportsCheckerThreadState()
 {
-	FScopeLock CookCheckerInstanceLock(&FEDLCookChecker::CookCheckerInstanceCritical);
-	Checker.SetActiveIfNeeded(FEDLCookChecker::GlobalTargetPlatform);
-	FEDLCookChecker::CookCheckerInstances.Add(&Checker);
+	FScopeLock CookCheckerInstanceLock(&FCookImportsChecker::CookCheckerInstanceCritical);
+	Checker.SetTargetPlatform(FCookImportsChecker::GlobalTargetPlatform);
+	FCookImportsChecker::CookCheckerInstances.Add(&Checker);
 }
 
 /**
@@ -355,7 +353,7 @@ FEDLCookCheckerThreadState::FEDLCookCheckerThreadState()
  * CookCheckerInstances, so AccumulateAndClear merges it with the per-thread checkers.
  * Add and Flush are safe to call from any thread, but an Add that races a Flush can be added after the Flush returns.
  */
-class FEDLCookChecker::FAsyncAddQueue
+class FCookImportsChecker::FAsyncAddQueue
 {
 public:
 	FAsyncAddQueue();
@@ -392,18 +390,18 @@ private:
 	 * Accessed under CookCheckerInstanceCritical, by the tasks of Pipe and by the functions that visit
 	 * CookCheckerInstances.
 	 */
-	FEDLCookChecker Checker;
+	FCookImportsChecker Checker;
 };
 
-FEDLCookChecker::FAsyncAddQueue::FAsyncAddQueue()
-	: Pipe(TEXT("EDLCookCheckerAsyncAdd"))
+FCookImportsChecker::FAsyncAddQueue::FAsyncAddQueue()
+	: Pipe(TEXT("CookImportsCheckerAsyncAdd"))
 {
 	FScopeLock CookCheckerInstanceLock(&CookCheckerInstanceCritical);
-	Checker.SetActiveIfNeeded(GlobalTargetPlatform);
+	Checker.SetTargetPlatform(GlobalTargetPlatform);
 	CookCheckerInstances.Add(&Checker);
 }
 
-void FEDLCookChecker::FAsyncAddQueue::Add(const ITargetPlatform* InTargetPlatform,
+void FCookImportsChecker::FAsyncAddQueue::Add(const ITargetPlatform* InTargetPlatform,
 	UE::Cook::FImportsCheckerData&& ImportsCheckerData, FName PackageName)
 {
 	FScopeLock PendingLock(&PendingCritical);
@@ -414,7 +412,7 @@ void FEDLCookChecker::FAsyncAddQueue::Add(const ITargetPlatform* InTargetPlatfor
 	}
 }
 
-void FEDLCookChecker::FAsyncAddQueue::Flush()
+void FCookImportsChecker::FAsyncAddQueue::Flush()
 {
 	UE::Tasks::FTask LastTask;
 	{
@@ -425,13 +423,13 @@ void FEDLCookChecker::FAsyncAddQueue::Flush()
 	LastTask.Wait();
 }
 
-void FEDLCookChecker::FAsyncAddQueue::LaunchPending()
+void FCookImportsChecker::FAsyncAddQueue::LaunchPending()
 {
 	if (Pending.IsEmpty())
 	{
 		return;
 	}
-	LastLaunched = Pipe.Launch(TEXT("EDLCookCheckerAsyncAdd"), [this, Batch = MoveTemp(Pending)]()
+	LastLaunched = Pipe.Launch(TEXT("CookImportsCheckerAsyncAdd"), [this, Batch = MoveTemp(Pending)]()
 		{
 			FScopeLock CookCheckerInstanceLock(&CookCheckerInstanceCritical);
 			for (const FPendingAdd& PendingAdd : Batch)
@@ -442,7 +440,7 @@ void FEDLCookChecker::FAsyncAddQueue::LaunchPending()
 	Pending.Reset(BatchSize);
 }
 
-void FEDLCookChecker::FlushAsyncAdds()
+void FCookImportsChecker::FlushAsyncAdds()
 {
 	if (AsyncAddQueue)
 	{
@@ -450,26 +448,25 @@ void FEDLCookChecker::FlushAsyncAdds()
 	}
 }
 
-void FEDLCookCheckerThreadState::AddAsync(const ITargetPlatform* InTargetPlatform,
+void FCookImportsCheckerThreadState::AddAsync(const ITargetPlatform* InTargetPlatform,
 	UE::Cook::FImportsCheckerData&& ImportsCheckerData, FName PackageName)
 {
-	// The test FEDLCookChecker::Add makes, so that data it would ignore is not queued.
-	if (!Checker.bIsActive || !Checker.HasTargetPlatform(InTargetPlatform) || ImportsCheckerData.IsEmpty())
+	// The test FCookImportsChecker::Add makes, so that data it would ignore is not queued.
+	if (!Checker.TargetPlatform || !Checker.HasTargetPlatform(InTargetPlatform) || ImportsCheckerData.IsEmpty())
 	{
 		return;
 	}
-	// A checker is only active after StartSavingEDLCookInfoForVerification set a platform, which creates the queue.
-	check(FEDLCookChecker::AsyncAddQueue);
-	FEDLCookChecker::AsyncAddQueue->Add(InTargetPlatform, MoveTemp(ImportsCheckerData), PackageName);
+	// A checker is only active after StartSavingCookImportsInfoForVerification set a platform, which creates the queue.
+	check(FCookImportsChecker::AsyncAddQueue);
+	FCookImportsChecker::AsyncAddQueue->Add(InTargetPlatform, MoveTemp(ImportsCheckerData), PackageName);
 }
 
-void FEDLCookChecker::SetActiveIfNeeded(const ITargetPlatform* InTargetPlatform)
+void FCookImportsChecker::SetTargetPlatform(const ITargetPlatform* InTargetPlatform)
 {
 	TargetPlatform = InTargetPlatform;
-	bIsActive = TargetPlatform != nullptr;
 }
 
-void FEDLCookChecker::Reset()
+void FCookImportsChecker::Reset()
 {
 	check(!UE::IsSavingPackage());
 
@@ -477,49 +474,48 @@ void FEDLCookChecker::Reset()
 	NodeLookup.Empty();
 	Edges.Empty();
 	PackagesWithUnknownExports.Reset();
-	bIsActive = false;
 	TargetPlatform = nullptr;
 }
 
-void FEDLCookChecker::RecordImportFromPackage(FEDLNodeID NodeId, FName ImportingPackageName, bool bHard)
+void FCookImportsChecker::RecordImportFromPackage(FNodeID NodeId, FName ImportingPackageName, bool bHard)
 {
-	FEDLNodeData& NodeData = Nodes[NodeId];
-	TArray<FEDLNodeImportData>& Sorted = NodeData.ImportingPackagesSorted;
+	FNodeData& NodeData = Nodes[NodeId];
+	TArray<FNodeImportData>& Sorted = NodeData.ImportingPackagesSorted;
 	int32 InsertionIndex = Algo::LowerBoundBy(Sorted, ImportingPackageName,
-		[](const FEDLNodeImportData& ImportData) { return ImportData.PackageName; }, FNameFastLess());
+		[](const FNodeImportData& ImportData) { return ImportData.PackageName; }, FNameFastLess());
 	if (InsertionIndex == Sorted.Num() || Sorted[InsertionIndex].PackageName != ImportingPackageName)
 	{
-		Sorted.Insert(FEDLNodeImportData{ ImportingPackageName, bHard }, InsertionIndex);
+		Sorted.Insert(FNodeImportData{ ImportingPackageName, bHard }, InsertionIndex);
 	}
 	else
 	{
 		// The package already references this node; the recorded reference is the union of all of its references,
 		// so a hard reference from any of them makes the recorded reference hard.
-		FEDLNodeImportData& ImportData = Sorted[InsertionIndex];
+		FNodeImportData& ImportData = Sorted[InsertionIndex];
 		ImportData.bHard = ImportData.bHard || bHard;
 	}
 }
 
 template <typename AddNodeType>
-void FEDLCookChecker::AddImportExportNodeList(TConstArrayView<UE::Cook::FImportExportNode> NodeList, AddNodeType&& AddNode)
+void FCookImportsChecker::AddImportExportNodeList(TConstArrayView<UE::Cook::FImportExportNode> NodeList, AddNodeType&& AddNode)
 {
 	// See the comment in FImportsCheckerData::ObjectListToNodeList, this is the same algorithm. Recursively
-	// calculate and cache EDLNodes for parent nodes.
+	// calculate and cache nodes for parent nodes.
 	TArray<int32, TInlineAllocator<10>> Stack;
-	TArray<FEDLNodeID> NodeIDForExternalIndex;
+	TArray<FNodeID> NodeIDForExternalIndex;
 	NodeIDForExternalIndex.SetNumUninitialized(NodeList.Num());
-	for (FEDLNodeID& NodeID : NodeIDForExternalIndex)
+	for (FNodeID& NodeID : NodeIDForExternalIndex)
 	{
 		NodeID = NodeIDInvalid;
 	}
 	for (int32 ExternalIndex = 0; ExternalIndex < NodeList.Num(); ++ExternalIndex)
 	{
 		check(Stack.IsEmpty());
-		FEDLNodeID ParentNodeID = NodeIDInvalid;
+		FNodeID ParentNodeID = NodeIDInvalid;
 		int32 CurrentExternalIndex = ExternalIndex;
 		while (CurrentExternalIndex != -1)
 		{
-			FEDLNodeID& CurrentNodeID = NodeIDForExternalIndex[CurrentExternalIndex];
+			FNodeID& CurrentNodeID = NodeIDForExternalIndex[CurrentExternalIndex];
 			if (CurrentNodeID == NodeIDInvalid)
 			{
 				const UE::Cook::FImportExportNode& Node = NodeList[CurrentExternalIndex];
@@ -530,7 +526,7 @@ void FEDLCookChecker::AddImportExportNodeList(TConstArrayView<UE::Cook::FImportE
 					continue;
 				}
 
-				CurrentNodeID = FindOrAddNode(FEDLNodeHash(&Nodes, ParentNodeID,
+				CurrentNodeID = FindOrAddNode(FNodeHash(&Nodes, ParentNodeID,
 					Node.ObjectName, EObjectEvent::Serialize));
 				AddNode(Node, CurrentNodeID, ParentNodeID);
 			}
@@ -542,20 +538,20 @@ void FEDLCookChecker::AddImportExportNodeList(TConstArrayView<UE::Cook::FImportE
 	}
 }
 
-void FEDLCookChecker::Add(const ITargetPlatform* InTargetPlatform,
+void FCookImportsChecker::Add(const ITargetPlatform* InTargetPlatform,
 	const UE::Cook::FImportsCheckerData& ImportsCheckerData, FName PackageName)
 {
-	if (!bIsActive || InTargetPlatform != TargetPlatform)
+	if (!TargetPlatform || InTargetPlatform != TargetPlatform)
 	{
 		return;
 	}
-	LLM_SCOPE_BYTAG(EDLCookChecker);
+	LLM_SCOPE_BYTAG(CookImportsChecker);
 
 	AddImportExportNodeList(ImportsCheckerData.Exports,
-		[this](const UE::Cook::FImportExportNode& ExportNode, FEDLNodeID SerializeID, FEDLNodeID ParentNodeID)
+		[this](const UE::Cook::FImportExportNode& ExportNode, FNodeID SerializeID, FNodeID ParentNodeID)
 		{
 			// AddImportExportNodeList added the Serialize node for us, we also need to add the Create node
-			FEDLNodeID CreateID = FindOrAddNode(FEDLNodeHash(&Nodes, ParentNodeID,
+			FNodeID CreateID = FindOrAddNode(FNodeHash(&Nodes, ParentNodeID,
 				ExportNode.ObjectName, EObjectEvent::Create));
 
 			Nodes[SerializeID].bIsExport = true;
@@ -568,67 +564,61 @@ void FEDLCookChecker::Add(const ITargetPlatform* InTargetPlatform,
 
 	AddImportExportNodeList(ImportsCheckerData.Imports,
 		[PackageName, this]
-		(const UE::Cook::FImportExportNode& ImportNode, FEDLNodeID NodeID, FEDLNodeID ParentNodeID)
+		(const UE::Cook::FImportExportNode& ImportNode, FNodeID NodeID, FNodeID ParentNodeID)
 		{
 			RecordImportFromPackage(NodeID, PackageName, true /* bHard */);
 		});
 
 	AddImportExportNodeList(ImportsCheckerData.SoftImports,
 		[PackageName, this]
-		(const UE::Cook::FImportExportNode& ImportNode, FEDLNodeID NodeID, FEDLNodeID ParentNodeID)
+		(const UE::Cook::FImportExportNode& ImportNode, FNodeID NodeID, FNodeID ParentNodeID)
 		{
 			RecordImportFromPackage(NodeID, PackageName, false /* bHard */);
 		});
 }
 
-void FEDLCookChecker::AddArc(const ITargetPlatform* InTargetPlatform, UObject* DepObject, bool bDepIsSerialize,
+void FCookImportsChecker::AddArc(const ITargetPlatform* InTargetPlatform, UObject* DepObject, bool bDepIsSerialize,
 	UObject* Export, bool bExportIsSerialize)
 {
-	if (!bIsActive || InTargetPlatform != TargetPlatform)
+	if (!TargetPlatform || InTargetPlatform != TargetPlatform)
 	{
 		return;
 	}
 
-	LLM_SCOPE_BYTAG(EDLCookChecker);
-	FEDLNodeID ExportID = FindOrAddNode(FEDLNodeHash(Export, bExportIsSerialize ? EObjectEvent::Serialize : EObjectEvent::Create));
-	FEDLNodeID DepID = FindOrAddNode(FEDLNodeHash(DepObject, bDepIsSerialize ? EObjectEvent::Serialize : EObjectEvent::Create));
+	LLM_SCOPE_BYTAG(CookImportsChecker);
+	FNodeID ExportID = FindOrAddNode(FNodeHash(Export, bExportIsSerialize ? EObjectEvent::Serialize : EObjectEvent::Create));
+	FNodeID DepID = FindOrAddNode(FNodeHash(DepObject, bDepIsSerialize ? EObjectEvent::Serialize : EObjectEvent::Create));
 	AddDependency(ExportID, DepID);
 }
 
-void FEDLCookChecker::AddPackageWithUnknownExports(const ITargetPlatform* InTargetPlatform, FName LongPackageName)
+void FCookImportsChecker::AddPackageWithUnknownExports(const ITargetPlatform* InTargetPlatform, FName LongPackageName)
 {
-	if (!bIsActive || InTargetPlatform != TargetPlatform)
+	if (!TargetPlatform || InTargetPlatform != TargetPlatform)
 	{
 		return;
 	}
 
-	LLM_SCOPE_BYTAG(EDLCookChecker);
+	LLM_SCOPE_BYTAG(CookImportsChecker);
 	PackagesWithUnknownExports.Add(LongPackageName);
 }
 
-bool FEDLCookChecker::HasTargetPlatform(const ITargetPlatform* InTargetPlatform) const
+bool FCookImportsChecker::HasTargetPlatform(const ITargetPlatform* InTargetPlatform) const
 {
 	return InTargetPlatform == TargetPlatform;
 }
 
-void FEDLCookChecker::AddDependency(FEDLNodeID SourceID, FEDLNodeID TargetID)
+void FCookImportsChecker::AddDependency(FNodeID SourceID, FNodeID TargetID)
 {
 	// Add the edge; to save time don't check for uniqueness. BuildEdgeLists removes duplicates.
 	// TChunkedArray counts its elements and chunks in int32 without checking for overflow.
-	checkf(Edges.Num() < MAX_int32 - static_cast<int32>(EdgesChunkBytes / sizeof(FEDLEdge)),
-		TEXT("FEDLCookChecker has too many edges."));
-	Edges.AddElement(FEDLEdge{ SourceID, TargetID });
+	checkf(Edges.Num() < MAX_int32 - static_cast<int32>(EdgesChunkBytes / sizeof(FEdge)),
+		TEXT("FCookImportsChecker has too many edges."));
+	Edges.AddElement(FEdge{ SourceID, TargetID });
 }
 
-void FEDLCookChecker::StartSavingEDLCookInfoForVerification(const ITargetPlatform* InTargetPlatform)
+void FCookImportsChecker::StartSavingCookImportsInfoForVerification(const ITargetPlatform* InTargetPlatform)
 {
-	LLM_SCOPE_BYTAG(EDLCookChecker);
-
-	bool bGlobalIsActive = !FParse::Param(FCommandLine::Get(), TEXT("DisableEDLCookChecker"));
-	if (!bGlobalIsActive)
-	{
-		InTargetPlatform = nullptr;
-	}
+	LLM_SCOPE_BYTAG(CookImportsChecker);
 
 	FlushAsyncAdds();
 	if (InTargetPlatform && !AsyncAddQueue)
@@ -639,38 +629,38 @@ void FEDLCookChecker::StartSavingEDLCookInfoForVerification(const ITargetPlatfor
 
 	FScopeLock CookCheckerInstanceLock(&CookCheckerInstanceCritical);
 	GlobalTargetPlatform = InTargetPlatform;
-	for (FEDLCookChecker* Checker : CookCheckerInstances)
+	for (FCookImportsChecker* Checker : CookCheckerInstances)
 	{
 		Checker->Reset();
-		Checker->SetActiveIfNeeded(GlobalTargetPlatform);
+		Checker->SetTargetPlatform(GlobalTargetPlatform);
 	}
 }
 
-void FEDLCookChecker::Shutdown()
+void FCookImportsChecker::Shutdown()
 {
 	FlushAsyncAdds();
 	FScopeLock CookCheckerInstanceLock(&CookCheckerInstanceCritical);
-	for (FEDLCookChecker* Checker : CookCheckerInstances)
+	for (FCookImportsChecker* Checker : CookCheckerInstances)
 	{
 		Checker->Reset();
 	}
 	GlobalTargetPlatform = nullptr;
 }
 
-TConstArrayView<FEDLCookChecker::FEDLNodeID> FEDLCookChecker::FEDLEdgeLists::GetTargets(FEDLNodeID SourceID) const
+TConstArrayView<FCookImportsChecker::FNodeID> FCookImportsChecker::FEdgeLists::GetTargets(FNodeID SourceID) const
 {
 	const uint32 Begin = Offsets[SourceID];
-	return TConstArrayView<FEDLNodeID>(Targets.GetData() + Begin, static_cast<int32>(Offsets[SourceID + 1] - Begin));
+	return TConstArrayView<FNodeID>(Targets.GetData() + Begin, static_cast<int32>(Offsets[SourceID + 1] - Begin));
 }
 
-FEDLCookChecker::FEDLEdgeLists FEDLCookChecker::BuildEdgeLists() const
+FCookImportsChecker::FEdgeLists FCookImportsChecker::BuildEdgeLists() const
 {
-	FEDLEdgeLists Result;
+	FEdgeLists Result;
 	const int32 NumNodes = Nodes.Num();
 
 	// Counting sort of the edges by source.
 	Result.Offsets.SetNumZeroed(NumNodes + 1);
-	for (const FEDLEdge& Edge : Edges)
+	for (const FEdge& Edge : Edges)
 	{
 		++Result.Offsets[Edge.Source + 1];
 	}
@@ -681,7 +671,7 @@ FEDLCookChecker::FEDLEdgeLists FEDLCookChecker::BuildEdgeLists() const
 	Result.Targets.SetNumUninitialized(Edges.Num());
 	{
 		TArray<uint32> WriteOffsets(Result.Offsets);
-		for (const FEDLEdge& Edge : Edges)
+		for (const FEdge& Edge : Edges)
 		{
 			Result.Targets[WriteOffsets[Edge.Source]++] = Edge.Target;
 		}
@@ -697,7 +687,7 @@ FEDLCookChecker::FEDLEdgeLists FEDLCookChecker::BuildEdgeLists() const
 		Result.Offsets[NodeIndex] = WriteIndex;
 		for (uint32 ReadIndex = ReadBegin; ReadIndex < ReadEnd; ++ReadIndex)
 		{
-			const FEDLNodeID Target = Result.Targets[ReadIndex];
+			const FNodeID Target = Result.Targets[ReadIndex];
 			if (ReadIndex == ReadBegin || Target != Result.Targets[WriteIndex - 1])
 			{
 				Result.Targets[WriteIndex++] = Target;
@@ -710,8 +700,8 @@ FEDLCookChecker::FEDLEdgeLists FEDLCookChecker::BuildEdgeLists() const
 	return Result;
 }
 
-bool FEDLCookChecker::CheckForCyclesInner(const FEDLEdgeLists& EdgeLists, TSet<FEDLNodeID>& Visited,
-	TSet<FEDLNodeID>& Stack, const FEDLNodeID& Visit, FEDLNodeID& FailNode)
+bool FCookImportsChecker::CheckForCyclesInner(const FEdgeLists& EdgeLists, TSet<FNodeID>& Visited,
+	TSet<FNodeID>& Stack, const FNodeID& Visit, FNodeID& FailNode)
 {
 	bool bResult = false;
 	if (Stack.Contains(Visit))
@@ -726,7 +716,7 @@ bool FEDLCookChecker::CheckForCyclesInner(const FEDLEdgeLists& EdgeLists, TSet<F
 		if (!bWasAlreadyTested)
 		{
 			Stack.Add(Visit);
-			TConstArrayView<FEDLNodeID> EdgeList = EdgeLists.GetTargets(Visit);
+			TConstArrayView<FNodeID> EdgeList = EdgeLists.GetTargets(Visit);
 			for (int32 EdgeListIndex = 0; !bResult && EdgeListIndex < EdgeList.Num(); ++EdgeListIndex)
 			{
 				bResult = CheckForCyclesInner(EdgeLists, Visited, Stack, EdgeList[EdgeListIndex], FailNode);
@@ -739,7 +729,7 @@ bool FEDLCookChecker::CheckForCyclesInner(const FEDLEdgeLists& EdgeLists, TSet<F
 }
 
 template <typename PredicateType>
-FEDLCookChecker::FEDLNodeID FEDLCookChecker::FEDLNodeLookup::FindByHash(uint32 TypeHash, PredicateType&& IsMatch) const
+FCookImportsChecker::FNodeID FCookImportsChecker::FNodeLookup::FindByHash(uint32 TypeHash, PredicateType&& IsMatch) const
 {
 	for (uint32 NodeID = Table.First(TypeHash); Table.IsValid(NodeID); NodeID = Table.Next(NodeID))
 	{
@@ -751,37 +741,37 @@ FEDLCookChecker::FEDLNodeID FEDLCookChecker::FEDLNodeLookup::FindByHash(uint32 T
 	return NodeIDInvalid;
 }
 
-uint32 FEDLCookChecker::FEDLNodeLookup::GetHash(FEDLNodeID NodeID) const
+uint32 FCookImportsChecker::FNodeLookup::GetHash(FNodeID NodeID) const
 {
 	return Hashes[NodeID];
 }
 
-int32 FEDLCookChecker::FEDLNodeLookup::Num() const
+int32 FCookImportsChecker::FNodeLookup::Num() const
 {
 	return Hashes.Num();
 }
 
-void FEDLCookChecker::FEDLNodeLookup::Reserve(int32 NumNodes)
+void FCookImportsChecker::FNodeLookup::Reserve(int32 NumNodes)
 {
 	Hashes.Reserve(NumNodes);
 }
 
-void FEDLCookChecker::FEDLNodeLookup::FreeTable()
+void FCookImportsChecker::FNodeLookup::FreeTable()
 {
 	Table.Free();
 }
 
-FEDLCookChecker::FEDLNodeID FEDLCookChecker::FindNodeByHash(uint32 TypeHash, const FEDLNodeHash& NodeHash) const
+FCookImportsChecker::FNodeID FCookImportsChecker::FindNodeByHash(uint32 TypeHash, const FNodeHash& NodeHash) const
 {
-	return NodeLookup.FindByHash(TypeHash, [this, &NodeHash](FEDLNodeID NodeID)
+	return NodeLookup.FindByHash(TypeHash, [this, &NodeHash](FNodeID NodeID)
 		{
 			return Nodes[NodeID].GetNodeHash(*this) == NodeHash;
 		});
 }
 
-void FEDLCookChecker::FEDLNodeLookup::Add(uint32 TypeHash, FEDLNodeID NodeID)
+void FCookImportsChecker::FNodeLookup::Add(uint32 TypeHash, FNodeID NodeID)
 {
-	check(NodeID == static_cast<FEDLNodeID>(Hashes.Num()));
+	check(NodeID == static_cast<FNodeID>(Hashes.Num()));
 	Hashes.Add(TypeHash);
 
 	// FHashTable computes the byte sizes of its hash and index in uint32.
@@ -789,7 +779,7 @@ void FEDLCookChecker::FEDLNodeLookup::Add(uint32 TypeHash, FEDLNodeID NodeID)
 	constexpr uint32 MaxHashSize = 1u << 29;
 	constexpr uint32 MaxNumNodes = 1u << 30;
 	const uint32 NumNodes = static_cast<uint32>(Hashes.Num());
-	checkf(NumNodes <= MaxNumNodes, TEXT("FEDLCookChecker has too many nodes."));
+	checkf(NumNodes <= MaxNumNodes, TEXT("FCookImportsChecker has too many nodes."));
 	const uint32 HashSize = FMath::Clamp(FMath::RoundUpToPowerOfTwo(NumNodes), MinHashSize, MaxHashSize);
 	// FHashTable::Add may only grow the index of an allocated table: growing an unallocated one truncates its hash
 	// mask to 16 bits.
@@ -802,60 +792,60 @@ void FEDLCookChecker::FEDLNodeLookup::Add(uint32 TypeHash, FEDLNodeID NodeID)
 	// FHashTable grows its index but not its hash, so allocate both at the new size and relink every node; the
 	// stored hashes make this a linear pass.
 	Table.Clear(HashSize, FMath::Max(HashSize, NumNodes));
-	for (FEDLNodeID ExistingID = 0; ExistingID < NumNodes; ++ExistingID)
+	for (FNodeID ExistingID = 0; ExistingID < NumNodes; ++ExistingID)
 	{
 		Table.Add(Hashes[ExistingID], ExistingID);
 	}
 }
 
-void FEDLCookChecker::FEDLNodeLookup::Empty()
+void FCookImportsChecker::FNodeLookup::Empty()
 {
 	Table.Free();
 	Hashes.Empty();
 }
 
-FEDLCookChecker::FEDLNodeID FEDLCookChecker::FindOrAddNode(const FEDLNodeHash& NodeHash)
+FCookImportsChecker::FNodeID FCookImportsChecker::FindOrAddNode(const FNodeHash& NodeHash)
 {
 	uint32 TypeHash = GetTypeHash(NodeHash);
-	FEDLNodeID ExistingID = FindNodeByHash(TypeHash, NodeHash);
+	FNodeID ExistingID = FindNodeByHash(TypeHash, NodeHash);
 	if (ExistingID != NodeIDInvalid)
 	{
 		return ExistingID;
 	}
 
 	FName Name = NodeHash.GetName();
-	FEDLNodeHash ParentHash;
-	FEDLNodeID ParentID = NodeHash.TryGetParent(ParentHash) ? FindOrAddNode(ParentHash) : NodeIDInvalid;
-	FEDLNodeID NodeID = Nodes.Num();
+	FNodeHash ParentHash;
+	FNodeID ParentID = NodeHash.TryGetParent(ParentHash) ? FindOrAddNode(ParentHash) : NodeIDInvalid;
+	FNodeID NodeID = Nodes.Num();
 	Nodes.Emplace(NodeID, ParentID, Name, NodeHash.GetObjectEvent());
 	NodeLookup.Add(TypeHash, NodeID);
 	return NodeID;
 }
 
-FEDLCookChecker::FEDLNodeID FEDLCookChecker::FindOrAddNode(FEDLNodeData&& NodeData, const FEDLCookChecker& OldOwnerOfNode, FEDLNodeID ParentIDInThis, bool& bNew)
+FCookImportsChecker::FNodeID FCookImportsChecker::FindOrAddNode(FNodeData&& NodeData, const FCookImportsChecker& OldOwnerOfNode, FNodeID ParentIDInThis, bool& bNew)
 {
 	// Note that NodeData's Name and ParentID must be unmodified, since they might still be needed to compare the paths
 	// of its children
 
-	FEDLNodeHash NodeHash = NodeData.GetNodeHash(OldOwnerOfNode);
+	FNodeHash NodeHash = NodeData.GetNodeHash(OldOwnerOfNode);
 	// The hash depends only on the object path and event, so the hash stored by the old owner is valid in this.
 	uint32 TypeHash = OldOwnerOfNode.NodeLookup.GetHash(NodeData.ID);
 	checkSlow(TypeHash == GetTypeHash(NodeHash));
-	FEDLNodeID ExistingID = FindNodeByHash(TypeHash, NodeHash);
+	FNodeID ExistingID = FindNodeByHash(TypeHash, NodeHash);
 	if (ExistingID != NodeIDInvalid)
 	{
 		bNew = false;
 		return ExistingID;
 	}
 
-	FEDLNodeID NodeID = Nodes.Num();
+	FNodeID NodeID = Nodes.Num();
 	Nodes.Emplace(NodeID, ParentIDInThis, NodeData.Name, MoveTemp(NodeData));
 	NodeLookup.Add(TypeHash, NodeID);
 	bNew = true;
 	return NodeID;
 }
 
-void FEDLCookChecker::Merge(FEDLCookChecker&& Other)
+void FCookImportsChecker::Merge(FCookImportsChecker&& Other)
 {
 	if (Nodes.Num() == 0)
 	{
@@ -870,11 +860,11 @@ void FEDLCookChecker::Merge(FEDLCookChecker&& Other)
 		Other.NodeLookup.FreeTable();
 		check(Other.NodeLookup.Num() == Other.Nodes.Num());
 
-		TArray<FEDLNodeID> RemapIDs;
+		TArray<FNodeID> RemapIDs;
 		RemapIDs.Reserve(Other.Nodes.Num());
-		for (FEDLNodeData& NodeData : Other.Nodes)
+		for (FNodeData& NodeData : Other.Nodes)
 		{
-			FEDLNodeID ParentID;
+			FNodeID ParentID;
 			if (NodeData.ParentID == NodeIDInvalid)
 			{
 				ParentID = NodeIDInvalid;
@@ -888,7 +878,7 @@ void FEDLCookChecker::Merge(FEDLCookChecker&& Other)
 			}
 
 			bool bNew;
-			FEDLNodeID NodeID = FindOrAddNode(MoveTemp(NodeData), Other, ParentID, bNew);
+			FNodeID NodeID = FindOrAddNode(MoveTemp(NodeData), Other, ParentID, bNew);
 			if (!bNew)
 			{
 				Nodes[NodeID].Merge(MoveTemp(NodeData));
@@ -896,7 +886,7 @@ void FEDLCookChecker::Merge(FEDLCookChecker&& Other)
 			RemapIDs.Add(NodeID);
 		}
 
-		for (const FEDLEdge& Edge : Other.Edges)
+		for (const FEdge& Edge : Other.Edges)
 		{
 			AddDependency(RemapIDs[Edge.Source], RemapIDs[Edge.Target]);
 		}
@@ -921,30 +911,26 @@ void FEDLCookChecker::Merge(FEDLCookChecker&& Other)
 	}
 }
 
-FEDLCookChecker FEDLCookChecker::AccumulateAndClear()
+FCookImportsChecker FCookImportsChecker::AccumulateAndClear()
 {
 	FlushAsyncAdds();
 
-	FEDLCookChecker Accumulator;
+	FCookImportsChecker Accumulator;
 
 	FScopeLock CookCheckerInstanceLock(&CookCheckerInstanceCritical);
 	// Merging into an empty checker takes the other checker's nodes as they are, and every later merge takes time for
 	// each node it merges, so start with the checker that has the most nodes.
-	TArray<FEDLCookChecker*> LargestFirst = CookCheckerInstances;
-	Algo::StableSortBy(LargestFirst, [](const FEDLCookChecker* Checker) { return Checker->Nodes.Num(); },
+	TArray<FCookImportsChecker*> LargestFirst = CookCheckerInstances;
+	Algo::StableSortBy(LargestFirst, [](const FCookImportsChecker* Checker) { return Checker->Nodes.Num(); },
 		TGreater<>());
-	for (FEDLCookChecker* Checker : LargestFirst)
+	for (FCookImportsChecker* Checker : LargestFirst)
 	{
-		if (Checker->bIsActive)
+		if (Checker->TargetPlatform)
 		{
-			if (!Accumulator.bIsActive)
-			{
-				Accumulator.TargetPlatform = GlobalTargetPlatform;
-				Accumulator.bIsActive = true;
-			}
+			Accumulator.TargetPlatform = GlobalTargetPlatform;
 			Accumulator.Merge(MoveTemp(*Checker));
 			Checker->Reset();
-			Checker->SetActiveIfNeeded(GlobalTargetPlatform);
+			Checker->SetTargetPlatform(GlobalTargetPlatform);
 		}
 	}
 	return Accumulator;
@@ -975,7 +961,7 @@ bool IsAvailableAtRuntimeFromAnotherCook(UE::Cook::EWhereCooked WhereCooked)
 
 } // anonymous namespace
 
-bool FEDLCookChecker::IsPackageAvailableAtRuntimeFromAnotherCook(UCookOnTheFlyServer& COTFS, FName PackageName) const
+bool FCookImportsChecker::IsPackageAvailableAtRuntimeFromAnotherCook(UCookOnTheFlyServer& COTFS, FName PackageName) const
 {
 	using namespace UE::Cook;
 
@@ -998,7 +984,7 @@ bool FEDLCookChecker::IsPackageAvailableAtRuntimeFromAnotherCook(UCookOnTheFlySe
 	return false;
 }
 
-bool FEDLCookChecker::IsPackageStaged(UCookOnTheFlyServer& COTFS, FName PackageName) const
+bool FCookImportsChecker::IsPackageStaged(UCookOnTheFlyServer& COTFS, FName PackageName) const
 {
 	using namespace UE::Cook;
 
@@ -1021,9 +1007,9 @@ bool FEDLCookChecker::IsPackageStaged(UCookOnTheFlyServer& COTFS, FName PackageN
 	return PackagePlatformData->IsReachable(EReachability::TargetStaged);
 }
 
-bool FEDLCookChecker::IsImportedByAnyStagedPackage(UCookOnTheFlyServer& COTFS, const FEDLNodeData& NodeData) const
+bool FCookImportsChecker::IsImportedByAnyStagedPackage(UCookOnTheFlyServer& COTFS, const FNodeData& NodeData) const
 {
-	for (const FEDLNodeImportData& ImportData : NodeData.ImportingPackagesSorted)
+	for (const FNodeImportData& ImportData : NodeData.ImportingPackagesSorted)
 	{
 		if (IsPackageStaged(COTFS, ImportData.PackageName))
 		{
@@ -1033,20 +1019,20 @@ bool FEDLCookChecker::IsImportedByAnyStagedPackage(UCookOnTheFlyServer& COTFS, c
 	return false;
 }
 
-TSet<FName> FEDLCookChecker::GetReferencedUncookedPackages(UCookOnTheFlyServer& COTFS,
+TSet<FName> FCookImportsChecker::GetReferencedUncookedPackages(UCookOnTheFlyServer& COTFS,
 	const ITargetPlatform* InTargetPlatform) const
 {
 	using namespace UE::Cook;
 
-	LLM_SCOPE_BYTAG(EDLCookChecker);
+	LLM_SCOPE_BYTAG(CookImportsChecker);
 
 	TSet<FName> Result;
-	if (!bIsActive || InTargetPlatform != TargetPlatform)
+	if (!TargetPlatform || InTargetPlatform != TargetPlatform)
 	{
 		return Result;
 	}
 
-	for (const FEDLNodeData& NodeData : Nodes)
+	for (const FNodeData& NodeData : Nodes)
 	{
 		// If nothing is importing the node then we do not have a reference to an uncooked package.
 		if (NodeData.ImportingPackagesSorted.IsEmpty())
@@ -1054,7 +1040,7 @@ TSet<FName> FEDLCookChecker::GetReferencedUncookedPackages(UCookOnTheFlyServer& 
 			continue;
 		}
 
-		const FEDLNodeData* NodeDataOfExportPackage = NodeData.GetPackageNode(*this);
+		const FNodeData* NodeDataOfExportPackage = NodeData.GetPackageNode(*this);
 		FName TargetPackageName = NodeDataOfExportPackage->Name;
 		bool bTargetPackageStaged = IsPackageStaged(COTFS, TargetPackageName);
 
@@ -1090,18 +1076,18 @@ TSet<FName> FEDLCookChecker::GetReferencedUncookedPackages(UCookOnTheFlyServer& 
 	return Result;
 }
 
-TMultiMap<FName, FName> FEDLCookChecker::GetReferencesOfUncookedPackages(UCookOnTheFlyServer& COTFS,
+TMultiMap<FName, FName> FCookImportsChecker::GetReferencesOfUncookedPackages(UCookOnTheFlyServer& COTFS,
 	const ITargetPlatform* InTargetPlatform) const
 {
-	LLM_SCOPE_BYTAG(EDLCookChecker);
+	LLM_SCOPE_BYTAG(CookImportsChecker);
 
 	TMultiMap<FName, FName> Result;
-	if (!bIsActive || InTargetPlatform != TargetPlatform)
+	if (!TargetPlatform || InTargetPlatform != TargetPlatform)
 	{
 		return Result;
 	}
 
-	for (const FEDLNodeData& NodeData : Nodes)
+	for (const FNodeData& NodeData : Nodes)
 	{
 		// If nothing is importing the node then we do not have a reference to an uncooked package.
 		if (NodeData.ImportingPackagesSorted.IsEmpty())
@@ -1109,7 +1095,7 @@ TMultiMap<FName, FName> FEDLCookChecker::GetReferencesOfUncookedPackages(UCookOn
 			continue;
 		}
 
-		const FEDLNodeData* NodeDataOfExportPackage = NodeData.GetPackageNode(*this);
+		const FNodeData* NodeDataOfExportPackage = NodeData.GetPackageNode(*this);
 		FName TargetPackageName = NodeDataOfExportPackage->Name;
 		bool bTargetPackageStaged = IsPackageStaged(COTFS, TargetPackageName);
 
@@ -1137,7 +1123,7 @@ TMultiMap<FName, FName> FEDLCookChecker::GetReferencesOfUncookedPackages(UCookOn
 		// Reference of uncooked confirmed: something has an import of the node and we have no record of its export,
 		// and we have no excuse why not. This is an error (if hard) and a state we need to report (if soft).
 
-		for (const FEDLNodeImportData& ImportData : NodeData.ImportingPackagesSorted)
+		for (const FNodeImportData& ImportData : NodeData.ImportingPackagesSorted)
 		{
 			if (ImportData.bHard)
 			{
@@ -1159,11 +1145,11 @@ TMultiMap<FName, FName> FEDLCookChecker::GetReferencesOfUncookedPackages(UCookOn
 	return Result;
 }
 
-void FEDLCookChecker::Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatform* InTargetPlatform, bool bFullReferencesExpected)
+void FCookImportsChecker::Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatform* InTargetPlatform, bool bFullReferencesExpected)
 {
 	using namespace UE::Cook;
 
-	LLM_SCOPE_BYTAG(EDLCookChecker);
+	LLM_SCOPE_BYTAG(CookImportsChecker);
 
 	FString SeverityStr;
 	FString SoftSeverityStr;
@@ -1176,7 +1162,7 @@ void FEDLCookChecker::Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatform* 
 		MissingSoftContentSeverity = ParseLogVerbosityFromString(SoftSeverityStr);
 	}
 
-	if (!bIsActive || InTargetPlatform != TargetPlatform)
+	if (!TargetPlatform || InTargetPlatform != TargetPlatform)
 	{
 		return;
 	}
@@ -1195,7 +1181,7 @@ void FEDLCookChecker::Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatform* 
 		TSet<FTopLevelAssetPath> NeedsCookReportedClasses;
 
 		// imports to things that are not exports...
-		for (const FEDLNodeData& NodeData : Nodes)
+		for (const FNodeData& NodeData : Nodes)
 		{
 			// If nothing is importing the node then we do not have an error.
 			if (NodeData.ImportingPackagesSorted.IsEmpty())
@@ -1203,7 +1189,7 @@ void FEDLCookChecker::Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatform* 
 				continue;
 			}
 
-			const FEDLNodeData* NodeDataOfExportPackage = NodeData.GetPackageNode(*this);
+			const FNodeData* NodeDataOfExportPackage = NodeData.GetPackageNode(*this);
 			FName TargetPackageName = NodeDataOfExportPackage->Name;
 			bool bTargetPackageStaged = IsPackageStaged(COTFS, TargetPackageName);
 
@@ -1223,7 +1209,7 @@ void FEDLCookChecker::Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatform* 
 			// Only imports from packages that will ship need to be satisfied; see IsPackageStaged.
 			bool bHasHardImport = false;
 			bool bHasStagedImport = false;
-			for (const FEDLNodeImportData& ImportData : NodeData.ImportingPackagesSorted)
+			for (const FNodeImportData& ImportData : NodeData.ImportingPackagesSorted)
 			{
 				if (!IsPackageStaged(COTFS, ImportData.PackageName))
 				{
@@ -1346,7 +1332,7 @@ void FEDLCookChecker::Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatform* 
 				UTF8TEXT("\n\tReferenced object: {ReferencedObject}")
 				UTF8TEXT("\n\tSourceInstigator: {SourceInstigator}");
 
-			for (const FEDLNodeImportData& ImportData : NodeData.ImportingPackagesSorted)
+			for (const FNodeImportData& ImportData : NodeData.ImportingPackagesSorted)
 			{
 				ELogVerbosity::Type Verbosity = ImportData.bHard ? MissingContentSeverity : MissingSoftContentSeverity;
 				if (Verbosity == ELogVerbosity::NoLogging)
@@ -1457,17 +1443,17 @@ void FEDLCookChecker::Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatform* 
 #endif // !NO_LOGGING
 
 	// cycles in the dep graph
-	TSet<FEDLNodeID> Visited;
-	TSet<FEDLNodeID> Stack;
+	TSet<FNodeID> Visited;
+	TSet<FNodeID> Stack;
 	bool bHadCycle = false;
-	const FEDLEdgeLists EdgeLists = BuildEdgeLists();
-	for (const FEDLNodeData& NodeData : Nodes)
+	const FEdgeLists EdgeLists = BuildEdgeLists();
+	for (const FNodeData& NodeData : Nodes)
 	{
 		if (!NodeData.bIsExport)
 		{
 			continue;
 		}
-		FEDLNodeID FailNode;
+		FNodeID FailNode;
 		if (CheckForCyclesInner(EdgeLists, Visited, Stack, NodeData.ID, FailNode))
 		{
 			UE_LOGF(LogSavePackage, Error, "----- %ls contained a cycle (listed above).", *Nodes[FailNode].ToString(*this));
@@ -1481,13 +1467,13 @@ void FEDLCookChecker::Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatform* 
 	UE_LOGF(LogSavePackage, Display, "Took %fs to verify the EDL loading graph.", float(FPlatformTime::Seconds() - StartTime));
 }
 
-void FEDLCookChecker::MoveToCompactBinaryAndClear(FCbWriter& Writer, bool& bOutHasData)
+void FCookImportsChecker::MoveToCompactBinaryAndClear(FCbWriter& Writer, bool& bOutHasData)
 {
-	LLM_SCOPE_BYTAG(EDLCookChecker);
+	LLM_SCOPE_BYTAG(CookImportsChecker);
 
 	bOutHasData = false;
-	FEDLCookChecker Accumulator = AccumulateAndClear();
-	if (!Accumulator.bIsActive)
+	FCookImportsChecker Accumulator = AccumulateAndClear();
+	if (!Accumulator.TargetPlatform)
 	{
 		return;
 	}
@@ -1500,10 +1486,10 @@ void FEDLCookChecker::MoveToCompactBinaryAndClear(FCbWriter& Writer, bool& bOutH
 	Accumulator.WriteToCompactBinary(Writer);
 }
 
-bool FEDLCookChecker::AppendFromCompactBinary(FCbFieldView Field)
+bool FCookImportsChecker::AppendFromCompactBinary(FCbFieldView Field)
 {
-	LLM_SCOPE_BYTAG(EDLCookChecker);
-	FEDLCookChecker Instance;
+	LLM_SCOPE_BYTAG(CookImportsChecker);
+	FCookImportsChecker Instance;
 	if (!Instance.ReadFromCompactBinary(Field))
 	{
 		return false;
@@ -1512,24 +1498,24 @@ bool FEDLCookChecker::AppendFromCompactBinary(FCbFieldView Field)
 		|| !Instance.Edges.IsEmpty()
 		|| !Instance.PackagesWithUnknownExports.IsEmpty())
 	{
-		FEDLCookChecker& CurrentChecker = FEDLCookCheckerThreadState::Get().Checker;
+		FCookImportsChecker& CurrentChecker = FCookImportsCheckerThreadState::Get().Checker;
 		CurrentChecker.Merge(MoveTemp(Instance));
 	}
 
 	return true;
 }
 
-void FEDLCookChecker::WriteToCompactBinary(FCbWriter& Writer)
+void FCookImportsChecker::WriteToCompactBinary(FCbWriter& Writer)
 {
 	Writer.BeginObject();
 	{
 		Writer.BeginArray("Nodes");
-		for (const FEDLNodeData& Node : Nodes)
+		for (const FNodeData& Node : Nodes)
 		{
 			Writer << Node.Name;
 			// Transmit the importing packages as a flat array of (PackageName, bHard) pairs
 			Writer.BeginArray();
-			for (const FEDLNodeImportData& ImportData : Node.ImportingPackagesSorted)
+			for (const FNodeImportData& ImportData : Node.ImportingPackagesSorted)
 			{
 				Writer << ImportData.PackageName;
 				Writer << static_cast<bool>(ImportData.bHard);
@@ -1541,10 +1527,10 @@ void FEDLCookChecker::WriteToCompactBinary(FCbWriter& Writer)
 		}
 		Writer.EndArray();
 		Writer.BeginArray("NodePrereqs");
-		const FEDLEdgeLists EdgeLists = BuildEdgeLists();
-		const FEDLNodeID NumNodes = static_cast<FEDLNodeID>(Nodes.Num());
+		const FEdgeLists EdgeLists = BuildEdgeLists();
+		const FNodeID NumNodes = static_cast<FNodeID>(Nodes.Num());
 		uint32 NumSources = 0;
-		for (FEDLNodeID SourceID = 0; SourceID < NumNodes; ++SourceID)
+		for (FNodeID SourceID = 0; SourceID < NumNodes; ++SourceID)
 		{
 			NumSources += EdgeLists.GetTargets(SourceID).IsEmpty() ? 0 : 1;
 		}
@@ -1552,9 +1538,9 @@ void FEDLCookChecker::WriteToCompactBinary(FCbWriter& Writer)
 		Writer << NumSources;
 		// Transmit the edgelist as (Source, NumEdgeList, EdgeListElements). Use a flat list of concatenated
 		// objects to reduce transmission size.
-		for (FEDLNodeID SourceID = 0; SourceID < NumNodes; ++SourceID)
+		for (FNodeID SourceID = 0; SourceID < NumNodes; ++SourceID)
 		{
-			TConstArrayView<FEDLNodeID> EdgeList = EdgeLists.GetTargets(SourceID);
+			TConstArrayView<FNodeID> EdgeList = EdgeLists.GetTargets(SourceID);
 			if (EdgeList.IsEmpty())
 			{
 				continue;
@@ -1562,7 +1548,7 @@ void FEDLCookChecker::WriteToCompactBinary(FCbWriter& Writer)
 			Writer << static_cast<uint32>(SourceID);
 			uint32 NumDests = static_cast<uint32>(EdgeList.Num());
 			Writer << NumDests;
-			for (FEDLNodeID Dest : EdgeList)
+			for (FNodeID Dest : EdgeList)
 			{
 				Writer << static_cast<uint32>(Dest);
 			}
@@ -1578,7 +1564,7 @@ void FEDLCookChecker::WriteToCompactBinary(FCbWriter& Writer)
 	Writer.EndObject();
 }
 
-bool FEDLCookChecker::ReadFromCompactBinary(FCbFieldView Field)
+bool FCookImportsChecker::ReadFromCompactBinary(FCbFieldView Field)
 {
 	Reset();
 
@@ -1605,8 +1591,8 @@ bool FEDLCookChecker::ReadFromCompactBinary(FCbFieldView Field)
 	FCbFieldViewIterator NodeIter = NodesField.CreateViewIterator();
 	while (NodeIter)
 	{
-		FEDLNodeID NodeID = Nodes.Num();
-		FEDLNodeData& Node = Nodes.Emplace_GetRef();
+		FNodeID NodeID = Nodes.Num();
+		FNodeData& Node = Nodes.Emplace_GetRef();
 		Node.ID = NodeID;
 		if (!LoadFromCompactBinary(NodeIter, Node.Name)) { return false; }
 		++NodeIter;
@@ -1617,7 +1603,7 @@ bool FEDLCookChecker::ReadFromCompactBinary(FCbFieldView Field)
 			Node.ImportingPackagesSorted.Reserve(static_cast<int32>(NumImports));
 			for (FCbFieldViewIterator ImportIter = ImportsArrayView.CreateViewIterator(); ImportIter;)
 			{
-				FEDLNodeImportData& ImportData = Node.ImportingPackagesSorted.Emplace_GetRef();
+				FNodeImportData& ImportData = Node.ImportingPackagesSorted.Emplace_GetRef();
 				if (!LoadFromCompactBinary(ImportIter, ImportData.PackageName)) { return false; }
 				++ImportIter;
 				bool bHard;
@@ -1657,11 +1643,11 @@ bool FEDLCookChecker::ReadFromCompactBinary(FCbFieldView Field)
 			if (SourceAsInt >= NumReadNodes || DestAsInt >= NumReadNodes)
 			{
 				UE_LOGF(LogCook, Error,
-					"FEDLCookChecker: discarding a message with an edge %u -> %u between nodes it did not send; it sent %u nodes.",
+					"FCookImportsChecker: discarding a message with an edge %u -> %u between nodes it did not send; it sent %u nodes.",
 					SourceAsInt, DestAsInt, NumReadNodes);
 				return false;
 			}
-			AddDependency(static_cast<FEDLNodeID>(SourceAsInt), static_cast<FEDLNodeID>(DestAsInt));
+			AddDependency(static_cast<FNodeID>(SourceAsInt), static_cast<FNodeID>(DestAsInt));
 		}
 	}
 
@@ -1687,7 +1673,7 @@ bool FEDLCookChecker::ReadFromCompactBinary(FCbFieldView Field)
 	}
 
 	NodeLookup.Reserve(Nodes.Num());
-	for (const FEDLNodeData& Node : Nodes)
+	for (const FNodeData& Node : Nodes)
 	{
 		NodeLookup.Add(GetTypeHash(Node.GetNodeHash(*this)), Node.ID);
 	}
@@ -1696,10 +1682,10 @@ bool FEDLCookChecker::ReadFromCompactBinary(FCbFieldView Field)
 	return true;
 }
 
-FCriticalSection FEDLCookChecker::CookCheckerInstanceCritical;
-TArray<FEDLCookChecker*> FEDLCookChecker::CookCheckerInstances;
-const ITargetPlatform* FEDLCookChecker::GlobalTargetPlatform = nullptr;
-FEDLCookChecker::FAsyncAddQueue* FEDLCookChecker::AsyncAddQueue = nullptr;
+FCriticalSection FCookImportsChecker::CookCheckerInstanceCritical;
+TArray<FCookImportsChecker*> FCookImportsChecker::CookCheckerInstances;
+const ITargetPlatform* FCookImportsChecker::GlobalTargetPlatform = nullptr;
+FCookImportsChecker::FAsyncAddQueue* FCookImportsChecker::AsyncAddQueue = nullptr;
 
 namespace UE::Cook
 {

@@ -1427,7 +1427,7 @@ void FSaveCookedPackageContext::RecordCookImportsCheckerData()
 {
 	if (HasSavePackageResult())
 	{
-		FEDLCookCheckerThreadState& CookChecker = FEDLCookCheckerThreadState::Get();
+		FCookImportsCheckerThreadState& CookChecker = FCookImportsCheckerThreadState::Get();
 		CookChecker.Add(TargetPlatform, ImportsCheckerData, Package->GetFName());
 		for (UE::SavePackageUtilities::FPreloadDependency& PreloadDependency : SavePackageResult.PreloadDependencies)
 		{

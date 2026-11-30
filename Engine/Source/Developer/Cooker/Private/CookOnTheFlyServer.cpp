@@ -7680,8 +7680,8 @@ void UCookOnTheFlyServer::PopulateCookedPackages(TArrayView<const ITargetPlatfor
 						{
 							COOK_STAT(++DetailedCookStats::NumPackagesIncrementallySkipped);
 						}
-						// Declare the package to the EDLCookInfo verification so we don't warn about missing exports from it
-						FEDLCookCheckerThreadState::Get().AddPackageWithUnknownExports(TargetPlatform, PackageName);
+						// Declare the package to the CookImportsChecker verification so we don't warn about missing exports from it
+						FCookImportsCheckerThreadState::Get().AddPackageWithUnknownExports(TargetPlatform, PackageName);
 					}
 					else
 					{
@@ -9674,8 +9674,8 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 		GenerateCachedEditorThumbnails();
 	}
 
-	// Accumulate the per-thread EDLCookCheckers
-	FEDLCookChecker EDLCookChecker = FEDLCookChecker::AccumulateAndClear();
+	// Accumulate the per-thread CookImportsCheckers
+	FCookImportsChecker CookImportsChecker = FCookImportsChecker::AccumulateAndClear();
 
 	{
 		UE_SCOPED_HIERARCHICAL_COOKTIMER(FinalizePackageStore);
@@ -9684,7 +9684,7 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 		for (const ITargetPlatform* TargetPlatform : PlatformManager->GetSessionPlatforms())
 		{
 			FEndCookPlatformData& EndCookPlatformData = EndCookPlatformDatas[PlatformIndex++];
-			FinalizePackageStore(TargetPlatform, EndCookPlatformData.CookedPackageNames, &EDLCookChecker);
+			FinalizePackageStore(TargetPlatform, EndCookPlatformData.CookedPackageNames, &CookImportsChecker);
 		}
 	}
 
@@ -9707,7 +9707,7 @@ void UCookOnTheFlyServer::ShutdownCookSession()
 {
 	using namespace UE::Cook;
 
-	FEDLCookChecker::Shutdown();
+	FCookImportsChecker::Shutdown();
 
 	if (CookDirector)
 	{
@@ -10230,6 +10230,8 @@ void FBeginCookConfigSettings::LoadLocal(FBeginCookContext& BeginContext)
 	// are used for validation.
 	LoadRequiredReachabilityLocal(BeginContext);
 
+	LoadCookImportsCheckerEnabledLocal(BeginContext);
+
 	for (const ITargetPlatform* TargetPlatform : BeginContext.TargetPlatforms)
 	{
 		FConfigFile PlatformEngineIni;
@@ -10263,20 +10265,36 @@ void UCookOnTheFlyServer::SetBeginCookConfigSettings(FBeginCookContext& BeginCon
 	UE::Cook::WarnAboutUnappliedTargetCustomConfigs(BeginContext.TargetPlatforms);
 	UE::Cook::CVarControl::UpdateCVars(BeginContext, OverrideDeviceProfileName, OverrideCookCVarControl);
 
-	DiffModeHelper->Initialize();
+	bCookImportsCheckerEnabled = Settings.bCookImportsCheckerEnabled;
 
-	// Initialize bCookImportsCheckerEnabled. True by default if available, can be disabled from commandline.
-	bool bCookImportsCheckerAvailable = !bCookFilter && !DiffModeHelper->IsDiffModeActive()
-		&& IsDirectorCookByTheBook();
-	if (FParse::Bool(FCommandLine::Get(), TEXT("-Cook.ImportsChecker="), bCookImportsCheckerEnabled))
+	DiffModeHelper->Initialize();
+}
+
+namespace UE::Cook
+{
+
+void FBeginCookConfigSettings::LoadCookImportsCheckerEnabledLocal(FBeginCookContext& BeginContext)
+{
+	UCookOnTheFlyServer& COTFS = BeginContext.COTFS;
+	COTFS.DiffModeHelper->Initialize();
+
+	// True by default if available, can be disabled from commandline.
+	bool bCookImportsCheckerAvailable = !COTFS.bCookFilter && !COTFS.DiffModeHelper->IsDiffModeActive()
+		&& COTFS.IsDirectorCookByTheBook();
+	if (FParse::Param(FCommandLine::Get(), TEXT("DisableEDLCookChecker")))
+	{
+		// Legacy alias for -Cook.ImportsChecker=false.
+		bCookImportsCheckerEnabled = false;
+	}
+	else if (FParse::Bool(FCommandLine::Get(), TEXT("-Cook.ImportsChecker="), bCookImportsCheckerEnabled))
 	{
 		if (bCookImportsCheckerEnabled && !bCookImportsCheckerAvailable)
 		{
 			UE_LOGF(LogCook, Error,
 				"-Cook.ImportsChecker=true was requested, but it is not available. "
 				"bCookFilter=%d, IsDiffModeActive=%d, IsDirectorCookByTheBook=%d.",
-				(int32)bCookFilter, (int32)DiffModeHelper->IsDiffModeActive(),
-				(int32)IsDirectorCookByTheBook());
+				(int32)COTFS.bCookFilter, (int32)COTFS.DiffModeHelper->IsDiffModeActive(),
+				(int32)COTFS.IsDirectorCookByTheBook());
 			bCookImportsCheckerEnabled = false;
 		}
 	}
@@ -10285,9 +10303,6 @@ void UCookOnTheFlyServer::SetBeginCookConfigSettings(FBeginCookContext& BeginCon
 		bCookImportsCheckerEnabled = bCookImportsCheckerAvailable;
 	}
 }
-
-namespace UE::Cook
-{
 
 void FBeginCookConfigSettings::LoadNeverCookLocal(FBeginCookContext& BeginContext)
 {
@@ -11111,7 +11126,7 @@ void UCookOnTheFlyServer::DeleteOutputForPackage(FName PackageName, const ITarge
 }
 
 void UCookOnTheFlyServer::FinalizePackageStore(const ITargetPlatform* TargetPlatform, const TSet<FName>& CookedPackageNames,
-	FEDLCookChecker* EDLCookChecker)
+	FCookImportsChecker* CookImportsChecker)
 {
 	using namespace UE::Cook;
 
@@ -11132,9 +11147,9 @@ void UCookOnTheFlyServer::FinalizePackageStore(const ITargetPlatform* TargetPlat
 
 	if (!CookInfo.bWorkerOnSharedSandbox && !CookInfo.bReadOnly)
 	{
-		if (EDLCookChecker)
+		if (CookImportsChecker)
 		{
-			FinalizeCookImportsChecker(TargetPlatform, CookWriter, *EDLCookChecker);
+			FinalizeCookImportsChecker(TargetPlatform, CookWriter, *CookImportsChecker);
 		}
 
 		// Collect end-of-cook metadata from artifacts and the asset manager.
@@ -11902,7 +11917,7 @@ void UCookOnTheFlyServer::CookAsCookWorkerFinished()
 		UE_LOGF(LogCook, Display, "Finalize package store(s)...");
 		for (const ITargetPlatform* TargetPlatform : PlatformManager->GetSessionPlatforms())
 		{
-			FinalizePackageStore(TargetPlatform, TSet<FName>(), nullptr /* EDLCookChecker */);
+			FinalizePackageStore(TargetPlatform, TSet<FName>(), nullptr /* CookImportsChecker */);
 		}
 	}
 
@@ -12506,36 +12521,36 @@ void UCookOnTheFlyServer::BeginCookDirector(FBeginCookContext& BeginContext,
 namespace UE::Cook
 {
 
-/** CookMultiprocess collector for FEDLCookChecker data. */
-class FEDLMPCollector : public IMPCollector
+/** CookMultiprocess collector for FCookImportsChecker data. */
+class FCookImportsMPCollector : public IMPCollector
 {
 public:
 	virtual FGuid GetMessageType() const override { return MessageType; }
-	virtual const TCHAR* GetDebugName() const override { return TEXT("FEDLMPCollector"); }
+	virtual const TCHAR* GetDebugName() const override { return TEXT("FCookImportsMPCollector"); }
 
 	virtual void ClientTickPackage(FMPCollectorClientTickPackageContext& Context) override;
 	virtual void ServerReceiveMessage(FMPCollectorServerMessageContext& Context, FCbObjectView Message) override;
 
 	static FGuid MessageType;
 };
-FGuid FEDLMPCollector::MessageType(TEXT("0164FD08F6884F6A82D2D00F8F70B182"));
+FGuid FCookImportsMPCollector::MessageType(TEXT("0164FD08F6884F6A82D2D00F8F70B182"));
 
-void FEDLMPCollector::ClientTickPackage(FMPCollectorClientTickPackageContext& Context)
+void FCookImportsMPCollector::ClientTickPackage(FMPCollectorClientTickPackageContext& Context)
 {
 	FCbWriter Writer;
 	bool bHasData;
 
 	// For simplicity, instead of sending only information related to the given Package, we send all data.
-	FEDLCookChecker::MoveToCompactBinaryAndClear(Writer, bHasData);
+	FCookImportsChecker::MoveToCompactBinaryAndClear(Writer, bHasData);
 	if (bHasData)
 	{
 		Context.AddMessage(Writer.Save().AsObject());
 	}
 }
 
-void FEDLMPCollector::ServerReceiveMessage(FMPCollectorServerMessageContext& Context, FCbObjectView Message)
+void FCookImportsMPCollector::ServerReceiveMessage(FMPCollectorServerMessageContext& Context, FCbObjectView Message)
 {
-	FEDLCookChecker::AppendFromCompactBinary(Message.AsFieldView());
+	FCookImportsChecker::AppendFromCompactBinary(Message.AsFieldView());
 }
 
 }
@@ -12554,6 +12569,11 @@ void UCookOnTheFlyServer::BeginCookCookImportsChecker(FBeginCookContext& BeginCo
 	}
 	if (PlatformManager->GetSessionPlatforms().IsEmpty())
 	{
+		return;
+	}
+	if (!IsCookImportsCheckerEnabled())
+	{
+		UE_CLOGF(!IsCookWorkerMode(), LogCook, Display, "CookImportsChecker is disabled.");
 		return;
 	}
 	// The checker records one platform. In a DLC cook, FinalizeCookImportsChecker writes results only for a platform
@@ -12587,28 +12607,35 @@ void UCookOnTheFlyServer::BeginCookCookImportsChecker(FBeginCookContext& BeginCo
 			}
 		}
 	}
-	if (SessionPlatforms.Num() > 1 && IsCookImportsCheckerEnabled()
-		&& !FParse::Param(FCommandLine::Get(), TEXT("DisableEDLCookChecker")))
+	if (!IsCookWorkerMode())
 	{
-		UE_LOGF(LogCook, Display, "EDL cook checker is recording platform %ls only.", *CheckerPlatform->PlatformName());
+		if (SessionPlatforms.Num() == 1)
+		{
+			UE_LOGF(LogCook, Display, "CookImportsChecker is enabled.");
+		}
+		else
+		{
+			UE_LOGF(LogCook, Display, "CookImportsChecker is enabled, but is recording platform %ls only.",
+				*CheckerPlatform->PlatformName());
+		}
 	}
-	FEDLCookChecker::StartSavingEDLCookInfoForVerification(CheckerPlatform);
+	FCookImportsChecker::StartSavingCookImportsInfoForVerification(CheckerPlatform);
 	if (CookDirector)
 	{
-		CookDirector->Register(new UE::Cook::FEDLMPCollector());
+		CookDirector->Register(new UE::Cook::FCookImportsMPCollector());
 	}
 	else if (CookWorkerClient)
 	{
-		CookWorkerClient->Register(new UE::Cook::FEDLMPCollector());
+		CookWorkerClient->Register(new UE::Cook::FCookImportsMPCollector());
 	}
 }
 
 void UCookOnTheFlyServer::FinalizeCookImportsChecker(const ITargetPlatform* TargetPlatform,
-	ICookedPackageWriter& CookWriter, FEDLCookChecker& EDLCookChecker)
+	ICookedPackageWriter& CookWriter, FCookImportsChecker& CookImportsChecker)
 {
 	bool bValid = IsCookImportsCheckerEnabled()
 		&& (!IsCookingDLC() || FindOrCreateSaveContext(TargetPlatform).BaseGameAssetRegistry)
-		&& EDLCookChecker.HasTargetPlatform(TargetPlatform);
+		&& CookImportsChecker.HasTargetPlatform(TargetPlatform);
 	const FString LooseFilename = IsUsingZenStore()
 		? FString()
 		: GetCookMetadataOutputFolderInternal(TargetPlatform) / TEXT("Cook.ReferencesOfUncooked.cb");
@@ -12619,11 +12646,11 @@ void UCookOnTheFlyServer::FinalizeCookImportsChecker(const ITargetPlatform* Targ
 		{
 			// We skipped the load of the basegame's AssetRegistry because we wanted to save time; we only allowed
 			// cooking of packages in the plugin. But we still allowed runtime references of packages from elsewhere,
-			// and those were collected by EDLCookChecker. Get a list of those referenced packages, and record their
+			// and those were collected by CookImportsChecker. Get a list of those referenced packages, and record their
 			// WhereCooked information if present in the basegame's AssetRegistry, loading the basegame AssetRegistry
 			// as cheaply as possible, or if they are in a plugin dependency that will be cooked separately. Only after
 			// setting that up should we call Verify and WriteReferencesOfUncooked.
-			TSet<FName> UncookedPackages = EDLCookChecker.GetReferencedUncookedPackages(*this, TargetPlatform);
+			TSet<FName> UncookedPackages = CookImportsChecker.GetReferencedUncookedPackages(*this, TargetPlatform);
 			if (!UncookedPackages.IsEmpty())
 			{
 				SelectivelyRecordDLCPackagesFromBaseGame(UncookedPackages, TargetPlatform);
@@ -12632,9 +12659,9 @@ void UCookOnTheFlyServer::FinalizeCookImportsChecker(const ITargetPlatform* Targ
 		}
 
 		bool bFullReferencesExpected = !(CookByTheBookOptions->StartupOptions & ECookByTheBookOptions::SkipHardReferences);
-		EDLCookChecker.Verify(*this, TargetPlatform, bFullReferencesExpected);
+		CookImportsChecker.Verify(*this, TargetPlatform, bFullReferencesExpected);
 
-		TMultiMap<FName, FName> References = EDLCookChecker.GetReferencesOfUncookedPackages(*this, TargetPlatform);
+		TMultiMap<FName, FName> References = CookImportsChecker.GetReferencesOfUncookedPackages(*this, TargetPlatform);
 		WriteReferencesOfUncooked(CookWriter, LooseFilename, References, bValid);
 	}
 	else

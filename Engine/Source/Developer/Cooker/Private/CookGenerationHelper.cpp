@@ -3122,8 +3122,8 @@ void FCookGenerationInfo::LegacyIterativeCookValidateOrClear(FGenerationHelper& 
 		{
 			COOK_STAT(++DetailedCookStats::NumPackagesIncrementallySkipped);
 		}
-		// Declare the package to the EDLCookInfo verification so we don't warn about missing exports from it
-		FEDLCookCheckerThreadState::Get().AddPackageWithUnknownExports(TargetPlatform, PackageData->GetPackageName());
+		// Declare the package to the CookImportsChecker verification so we don't warn about missing exports from it
+		FCookImportsCheckerThreadState::Get().AddPackageWithUnknownExports(TargetPlatform, PackageData->GetPackageName());
 	}
 	else
 	{

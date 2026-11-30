@@ -2631,7 +2631,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::DecideWhetherToSkip(in
 
 				// Replay the package's saved data into our collectors of packagedata. The imports checker data is
 				// moved out; nothing else reads it from the vertex.
-				FEDLCookCheckerThreadState::Get().AddAsync(TargetPlatform,
+				FCookImportsCheckerThreadState::Get().AddAsync(TargetPlatform,
 					MoveTemp(QueryPlatformData.CookAttachments.ImportsCheckerData), PackageData->GetPackageName());
 				TConstArrayView<FReplicatedLogData> LogMessages = QueryPlatformData.CookAttachments.LogMessages;
 				if (!LogMessages.IsEmpty() && !PackageData->HasReplayedLogMessages())

@@ -50,7 +50,7 @@ namespace UE::LinkerLoad { enum class EImportBehavior : uint8; }
 namespace UE::PackageStoreWriter { struct FCommitEventArgs; }
 struct FBeginCookContext;
 struct FCrashContextExtendedWriter;
-struct FEDLCookChecker;
+struct FCookImportsChecker;
 struct FGenericMemoryStats;
 struct FResourceSizeEx;
 
@@ -991,7 +991,7 @@ private:
 	void BeginCookCookImportsChecker(FBeginCookContext& BeginContext);
 	/** If enabled, verify the CookImports for the given platform, and (even if not enabled) write its artifacts. */
 	void FinalizeCookImportsChecker(const ITargetPlatform* TargetPlatform, ICookedPackageWriter& CookWriter,
-		FEDLCookChecker& EDLCookChecker);
+		FCookImportsChecker& CookImportsChecker);
 
 	/** Collect all the files which need to be cooked for a cook by the book session */
 	void CollectFilesToCook(TArray<FName>& FilesInPath, TMap<FName, UE::Cook::FInstigator>& Instigators,
@@ -1113,9 +1113,9 @@ private:
 	void SetBeginCookConfigSettings(FBeginCookContext& BeginContext, UE::Cook::FBeginCookConfigSettings&& Settings);
 	void SetNeverCookPackageConfigSettings(FBeginCookContext& BeginContext, UE::Cook::FBeginCookConfigSettings& Settings);
 
-	/** Finalize the package store. Behaves differently on Director or Worker, and EDLCookChecker is null on worker. */
+	/** Finalize the package store. Behaves differently on Director or Worker, and CookImportsChecker is null on worker. */
 	void FinalizePackageStore(const ITargetPlatform* TargetPlatform, const TSet<FName>& CookedPackageNames,
-		FEDLCookChecker* EDLCookChecker);
+		FCookImportsChecker* CookImportsChecker);
 	/**
 	 * Calculate which Plugins (and also /Game and /Engine) had packages referenced in the current session,
 	 * this is important to know for DLC cooks.
@@ -1638,7 +1638,7 @@ private:
 	TArray<TPair<FName, FName>> AsyncCommitCompleteReports;
 
 	friend FAssetRegistryGenerator;
-	friend FEDLCookChecker;
+	friend FCookImportsChecker;
 	friend FDiffPackageWriter;
 	friend FIncrementalValidatePackageWriter;
 	friend UE::Cook::FAssetRegistryMPCollector;

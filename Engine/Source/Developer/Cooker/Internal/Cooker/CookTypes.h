@@ -159,6 +159,8 @@ namespace UE::Cook
 		void LoadNeverCookLocal(FBeginCookContext& BeginContext);
 		/** Helper for LoadLocal: Loads and validates the TargetReachability settings. */
 		void LoadRequiredReachabilityLocal(FBeginCookContext& BeginContext);
+		/** Helper for LoadLocal: Loads whether the CookImportsChecker is enabled. */
+		void LoadCookImportsCheckerEnabledLocal(FBeginCookContext& BeginContext);
 		/** Helper for FCookWorkerServer: populate *this by copying from COTFS's copy of the settings. */
 		void CopyFromLocal(const UCookOnTheFlyServer& COTFS);
 
@@ -169,6 +171,7 @@ namespace UE::Cook
 		bool bKeepRuntimeDependencyCache = false;
 		bool bCookIncrementalAllowAllClasses = false;
 		bool bRuntimeDependenciesDebug = false;
+		bool bCookImportsCheckerEnabled = false;
 		TArray<FName> NeverCookPackageList;
 		TMap<const ITargetPlatform*, TSet<FName>> PlatformSpecificNeverCookPackages;
 
