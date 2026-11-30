@@ -8,16 +8,20 @@
 #include "CineCameraActor.h"
 #include "CameraRig_Rail.h"
 #include "CameraRig_Crane.h"
+#include "Components/BrushComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/SplineComponent.h"
 #include "Containers/ArrayBuilder.h"
 #include "Editor/EditorEngine.h"
+#include "Engine/Brush.h"
 #include "Engine/Selection.h"
 #include "EngineUtils.h"
 #include "Exporters/Exporter.h"
 #include "Factories.h"
 #include "Misc/Attribute.h"
 #include "Misc/Paths.h"
+#include "Model.h"
+#include "PhysicsEngine/BodySetup.h"
 #include "Layout/Margin.h"
 #include "ILevelEditor.h"
 #include "LevelEditor.h"
@@ -1545,6 +1549,40 @@ FMovieScenePossessable* FSequencerUtilities::ConvertToPossessable(TSharedRef<ISe
 
 			// The transform needs to be set again for deferred construction and dynamic root components. Until the fix for: UE-67537
 			PossessedActor->SetActorTransform(DefaultTransform);
+
+			// Spawning from the template copies the brush component's model and collision by reference, so the level actor would
+			// point at objects private to the template's package and its level could not be saved. Give the actor its own copies.
+			// This runs after the final transform because the collision's mirroring follows the component's scale.
+			if (ABrush* PossessedBrush = Cast<ABrush>(PossessedActor))
+			{
+				const ABrush* BrushTemplate = Cast<ABrush>(SpawnableActorTemplate);
+				UBrushComponent* PossessedBrushComponent = PossessedBrush->GetBrushComponent();
+				if (BrushTemplate && PossessedBrushComponent)
+				{
+					if (BrushTemplate->Brush)
+					{
+						PossessedBrush->Brush = DuplicateObject<UModel>(BrushTemplate->Brush, PossessedBrush);
+						PossessedBrushComponent->Brush = PossessedBrush->Brush;
+						PossessedBrushComponent->BrushBodySetup = nullptr;
+						PossessedBrushComponent->BuildSimpleBrushCollision();
+					}
+					else
+					{
+						// Without a model the collision can't be rebuilt, so the template's body setup is the only source of it.
+						const UBrushComponent* TemplateBrushComponent = BrushTemplate->GetBrushComponent();
+						UBodySetup* TemplateBodySetup = TemplateBrushComponent ? TemplateBrushComponent->BrushBodySetup.Get() : nullptr;
+						PossessedBrush->Brush = nullptr;
+						PossessedBrushComponent->Brush = nullptr;
+						PossessedBrushComponent->BrushBodySetup = TemplateBodySetup ? DuplicateObject<UBodySetup>(TemplateBodySetup, PossessedBrushComponent) : nullptr;
+						PossessedBrushComponent->RequestUpdateBrushCollision();
+						PossessedBrushComponent->RecreatePhysicsState();
+						PossessedBrushComponent->UpdateBounds();
+					}
+
+					// The scene proxy was created at registration and still points at the template's body setup.
+					PossessedBrushComponent->MarkRenderStateDirty();
+				}
+			}
 
 			PossessedObject = PossessedActor;
 		}
