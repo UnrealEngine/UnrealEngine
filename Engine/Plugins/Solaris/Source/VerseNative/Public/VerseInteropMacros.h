@@ -211,9 +211,12 @@
 	V_DECLARE_STRUCT_RUNTIME_TRAITS(CppNamespace, CppName, VersePackageName, DecoratedName)
 #endif
 
+#define V_DECLARE_STRUCT_INTEROP_STRUCT(CppNamespace, CppName) \
+	template<> struct ::_Verse_Private___::TIsInteropStruct<CppNamespace::CppName> { static constexpr bool Value = true; };
+
 #define V_DECLARE_STRUCT_TRAITS(CppNamespace, CppName, VersePackageName, DecoratedName, APIMacro) \
 	namespace CppNamespace { UScriptStruct* _VerseInterop___StaticStruct##CppName(); }; \
-	template<> struct ::_Verse_Private___::TIsInteropStruct<CppNamespace::CppName> { static constexpr bool Value = true; }; \
+	V_DECLARE_STRUCT_INTEROP_STRUCT(CppNamespace, CppName) \
 	template<> inline UScriptStruct* StaticStruct<CppNamespace::CppName>() \
 	{ \
 		return CppNamespace::_VerseInterop___StaticStruct##CppName(); \

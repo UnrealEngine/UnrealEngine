@@ -79,6 +79,14 @@ static class UhtCodeGeneratorScriptStruct
 					builder
 						.Append($"V_DECLARE_STRUCT_RUNTIME_TRAITS({scriptStruct.Namespace.FullSourceNameWithoutTrailingColons}, {scriptStruct.SourceName}, \"{scriptStruct.Module.VerseUEPackageName}\", \"")
 						.AppendVerseScopeAndName(scriptStruct, UhtVerseNameMode.UnqualifiedWithUnderscores).Append("\")\r\n");
+					builder
+						.Append($"V_DECLARE_STRUCT_INTEROP_STRUCT({scriptStruct.Namespace.FullSourceNameWithoutTrailingColons}, {scriptStruct.SourceName})\r\n");
+				}
+				else if (scriptStruct.VerseType != null)
+				{
+					builder
+						.Append($"V_DECLARE_IMPORTED_STRUCT({scriptStruct.Namespace.FullSourceNameWithoutTrailingColons}, {scriptStruct.SourceName}, \"{scriptStruct.VerseType.Module.VerseUEPackageName}\", \"")
+						.AppendVerseScopeAndName(scriptStruct, UhtVerseNameMode.UnqualifiedWithUnderscores).Append("\")\r\n");
 				}
 
 				session.Tables!.CodeGeneratorInjectorTable.Inject(builder, scriptStruct, UhtCodeGeneratorInjectionLocation.Header);

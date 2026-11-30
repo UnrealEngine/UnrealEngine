@@ -1244,6 +1244,12 @@ namespace EpicGames.UHT.Types
 			{
 				headers.HasVerseScriptStruct = true;
 			}
+			// This check is specifically for the case where Verse is doing an @import_as on 
+			// a native structure that isn't a Verse native structure.
+			if (VerseType != null)
+			{
+				headers.VerseCodeGen = true;
+			}
 			if (RigVMStructInfo is not null)
 			{
 				headers.RigVM = true;
