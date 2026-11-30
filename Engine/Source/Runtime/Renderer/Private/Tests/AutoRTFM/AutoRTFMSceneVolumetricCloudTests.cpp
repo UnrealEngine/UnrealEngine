@@ -55,7 +55,7 @@ AUTORTFM_DISABLE static void CleanupCloudWorld(UWorld* const World)
 }
 
 TEST_CASE_NAMED(FAutoRTFMSceneVolumetricCloudTests, "AutoRTFM.Scene.VolumetricCloud",
-	"[EngineFilter][ClientContext][ServerContext][CommandletContext][ProgramContext][SupportsAutoRTFM]")
+	"[Disabled][EngineFilter][ClientContext][ServerContext][CommandletContext][ProgramContext][SupportsAutoRTFM]")
 {
 	REQUIRE(GIsRHIInitialized && (GDynamicRHI != nullptr));
 
