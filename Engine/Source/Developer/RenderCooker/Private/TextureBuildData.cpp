@@ -119,12 +119,12 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
-void UTexture::SerializeBuildDataImpl(FArchive& Ar, const FStripDataFlags& StripFlags)
+void FTextureBuildData::SerializeBuildData(FArchive& Ar, const FStripDataFlags& StripFlags)
 {
-	FTextureBuildData& Build = GetPartial<FTextureBuildData>();
+	UTexture& Texture = GetOwner();
 	if (Ar.IsLoading())
 	{
-		Build.LoadedMainStreamObjectVersion = Ar.CustomVer(FUE5MainStreamObjectVersion::GUID);
+		LoadedMainStreamObjectVersion = Ar.CustomVer(FUE5MainStreamObjectVersion::GUID);
 	}
 
 	// When new mip filter is ready to be enabled:
@@ -146,26 +146,26 @@ void UTexture::SerializeBuildDataImpl(FArchive& Ar, const FStripDataFlags& Strip
 	{
 		// bDoScaleMipsForAlphaCoverage was not transmitted in old versions
 		//	and AlphaCoverageThresholds was being incorrectly set to (0,0,0,1)
-		check( Build.bDoScaleMipsForAlphaCoverage == false );
+		check( bDoScaleMipsForAlphaCoverage == false );
 	
-		if ( Build.AlphaCoverageThresholds != FVector4(0,0,0,0) && Build.AlphaCoverageThresholds != FVector4(0,0,0,1) )
+		if ( AlphaCoverageThresholds != FVector4(0,0,0,0) && AlphaCoverageThresholds != FVector4(0,0,0,1) )
 		{
 			// AlphaCoverageThresholds is a non-default value, assume that means they wanted it on
-			Build.bDoScaleMipsForAlphaCoverage = true;
+			bDoScaleMipsForAlphaCoverage = true;
 		}
-		else if ( Build.AlphaCoverageThresholds == FVector4(0,0,0,1) )
+		else if ( AlphaCoverageThresholds == FVector4(0,0,0,1) )
 		{
 			// if value is (0,0,0,1)
 			//	that was previously incorrectly being set by default and enabling alpha coverage processing
 			// we don't want that, but to optionally preserve old behavior you can set a config option
-			Build.bDoScaleMipsForAlphaCoverage = IsEnableLegacyAlphaCoverageThresholdScaling();
+			bDoScaleMipsForAlphaCoverage = IsEnableLegacyAlphaCoverageThresholdScaling();
 		}
 	}
 
 	if (!StripFlags.IsEditorDataStripped())
 	{
 #if WITH_EDITOR
-		FScopeLock BulkDataExclusiveScope(&Build.Source.BulkDataLock.Get());
+		FScopeLock BulkDataExclusiveScope(&Source.BulkDataLock.Get());
 #endif
 
 		if (Ar.IsLoading() && Ar.CustomVer(FUE5MainStreamObjectVersion::GUID) < FUE5MainStreamObjectVersion::VirtualizedBulkDataHaveUniqueGuids)
@@ -173,23 +173,23 @@ void UTexture::SerializeBuildDataImpl(FArchive& Ar, const FStripDataFlags& Strip
 			if (Ar.CustomVer(FUE5MainStreamObjectVersion::GUID) < FUE5MainStreamObjectVersion::TextureSourceVirtualization)
 			{
 				FByteBulkData TempBulkData;
-				TempBulkData.Serialize(Ar, this);
+				TempBulkData.Serialize(Ar, &Texture);
 
 #if WITH_EDITOR
-				FGuid LegacyPersistentId = Build.Source.GetId();
-				Build.Source.BulkData.CreateFromBulkData(TempBulkData, LegacyPersistentId, this);
+				FGuid LegacyPersistentId = Source.GetId();
+				Source.BulkData.CreateFromBulkData(TempBulkData, LegacyPersistentId, &Texture);
 #endif
 			}
 			else
 			{
-				Build.Source.BulkData.Serialize(Ar, this, false /* bAllowRegister */);
-				Build.Source.BulkData.CreateLegacyUniqueIdentifier(this);
+				Source.BulkData.Serialize(Ar, &Texture, false /* bAllowRegister */);
+				Source.BulkData.CreateLegacyUniqueIdentifier(&Texture);
 			}
 
 		}
 		else
 		{
-			Build.Source.BulkData.Serialize(Ar, this);
+			Source.BulkData.Serialize(Ar, &Texture);
 		}
 	}
 
@@ -199,12 +199,12 @@ void UTexture::SerializeBuildDataImpl(FArchive& Ar, const FStripDataFlags& Strip
 		//	if they were saved, they are not changed
 		// this mainly acts to create a BlockDataOffsets array for legacy non-UDIM textures that had none
 #if WITH_EDITOR
-		Build.Source.EnsureBlocksAreSorted();
+		Source.EnsureBlocksAreSorted();
 #endif
 
 		if (Ar.UEVer() < VER_UE4_TEXTURE_LEGACY_GAMMA)
 		{
-			Build.bUseLegacyGamma = true;
+			bUseLegacyGamma = true;
 		}
 	}
 
@@ -226,37 +226,37 @@ void UTexture::SerializeBuildDataImpl(FArchive& Ar, const FStripDataFlags& Strip
 		// that CompressionFormat always matches the contents.	
 
 		if (Ar.CustomVer(FUE5MainStreamObjectVersion::GUID) < FUE5MainStreamObjectVersion::VolumetricCloudReflectionSampleCountDefaultUpdate
-			&& !Build.Source.bPNGCompressed_DEPRECATED
-			&& Build.Source.CompressionFormat == TSCF_PNG)
+			&& !Source.bPNGCompressed_DEPRECATED
+			&& Source.CompressionFormat == TSCF_PNG)
 		{
-			UE_LOGF(LogTexture, Display, "Texture \"%ls\" has CompressionFormat=PNG but not bPNGCompressed, assuming texture is actually uncompressed.", *GetPathName());
-			Build.Source.CompressionFormat = TSCF_None;
+			UE_LOGF(LogTexture, Display, "Texture \"%ls\" has CompressionFormat=PNG but not bPNGCompressed, assuming texture is actually uncompressed.", *Texture.GetPathName());
+			Source.CompressionFormat = TSCF_None;
 		}
 
-		if ( Build.Source.bPNGCompressed_DEPRECATED )
+		if ( Source.bPNGCompressed_DEPRECATED )
 		{
-			if ( Build.Source.CompressionFormat == TSCF_None )
+			if ( Source.CompressionFormat == TSCF_None )
 			{
 				// loaded with deprecated "bPNGCompressed" (but not the newer CompressionFormat)
 				// change to CompressionFormat PNG
 				// this is expected on assets older than the CompressionFormat field
-				Build.Source.CompressionFormat = TSCF_PNG;
+				Source.CompressionFormat = TSCF_PNG;
 			}
 #if WITH_EDITOR
-			else if ( Build.Source.CompressionFormat != TSCF_PNG )
+			else if ( Source.CompressionFormat != TSCF_PNG )
 			{
 				UE_LOGF(LogTexture, Warning, "Texture \"%ls\" has CompressionFormat=%d=%ls with bPNGCompressed, ignoring bPNGCompressed.", 
-					*GetPathName(), (int)Build.Source.CompressionFormat, *Build.Source.GetSourceCompressionAsString() );
+					*Texture.GetPathName(), (int)Source.CompressionFormat, *Source.GetSourceCompressionAsString() );
 			}
 #endif
 		}
 		
 		// bPNGCompressed_DEPRECATED is not kept in sync with CompressionFormat any more, do not check it after this point
-		Build.Source.bPNGCompressed_DEPRECATED = false;
+		Source.bPNGCompressed_DEPRECATED = false;
 
 #if WITH_EDITOR
-		if ( Build.Source.GetFormat() == TSF_RGBA8_DEPRECATED
-			|| Build.Source.GetFormat() == TSF_RGBE8_DEPRECATED )
+		if ( Source.GetFormat() == TSF_RGBA8_DEPRECATED
+			|| Source.GetFormat() == TSF_RGBE8_DEPRECATED )
 		{
 			// ensure that later code doesn't ever see the _DEPRECATED formats
 
@@ -267,64 +267,64 @@ void UTexture::SerializeBuildDataImpl(FArchive& Ar, const FStripDataFlags& Strip
 			// these formats are incredibly rare and old
 			// just warn and change the enum but don't swap the bits
 			// will appear RB swapped until reimported
-			UE_LOGF(LogTexture, Warning, "TextureSource is a deprecated RB swapped format, needs reimport!: %ls", *GetPathName());
+			UE_LOGF(LogTexture, Warning, "TextureSource is a deprecated RB swapped format, needs reimport!: %ls", *Texture.GetPathName());
 		
-			for(int i=0;i<Build.Source.LayerFormat.Num();i++)
+			for(int i=0;i<Source.LayerFormat.Num();i++)
 			{
-				if ( Build.Source.LayerFormat[i] == TSF_RGBA8_DEPRECATED )
+				if ( Source.LayerFormat[i] == TSF_RGBA8_DEPRECATED )
 				{
-					Build.Source.LayerFormat[i] = TSF_BGRA8;
+					Source.LayerFormat[i] = TSF_BGRA8;
 				}
-				else if ( Build.Source.LayerFormat[i] == TSF_RGBE8_DEPRECATED )
+				else if ( Source.LayerFormat[i] == TSF_RGBE8_DEPRECATED )
 				{
-					Build.Source.LayerFormat[i] = TSF_BGRE8;
+					Source.LayerFormat[i] = TSF_BGRE8;
 				}
 			}
 		}
 #endif
 
 		// CTM_MAX is mis-named, it's actually one higher than the maximum valid value
-		if ( (uint32)Build.CompositeTextureMode >= (uint32)CTM_MAX )
+		if ( (uint32)CompositeTextureMode >= (uint32)CTM_MAX )
 		{
-			UE_LOGF(LogTexture, Warning, "CompositeTextureMode was invalid in uasset, disabled.  Fix content and re-save : %ls", *GetPathName());
+			UE_LOGF(LogTexture, Warning, "CompositeTextureMode was invalid in uasset, disabled.  Fix content and re-save : %ls", *Texture.GetPathName());
 			
-			Build.CompositeTextureMode = CTM_Disabled;
+			CompositeTextureMode = CTM_Disabled;
 		}
 	}
 
 #if WITH_EDITOR
-	Build.NotifyIfCompositeTextureChanged();
+	NotifyIfCompositeTextureChanged();
 #endif
 }
 
-void UTexture::GetAssetRegistryTagsImpl(FAssetRegistryTagsContext Context) const
+void FTextureBuildData::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
-	const FTextureBuildData& Build = GetPartial<FTextureBuildData>();
+	const UTexture& Texture = GetOwner();
 #if WITH_EDITOR
-	Context.AddTag(FAssetRegistryTag("SourceCompression", Build.Source.GetSourceCompressionAsString(), FAssetRegistryTag::TT_Alphabetical));
+	Context.AddTag(UObject::FAssetRegistryTag("SourceCompression", Source.GetSourceCompressionAsString(), UObject::FAssetRegistryTag::TT_Alphabetical));
 
-	Context.AddTag(FAssetRegistryTag("SourceFormat", 
-		StaticEnum<ETextureSourceFormat>()->GetDisplayNameTextByValue(Build.Source.GetFormat()).ToString(),
-		FAssetRegistryTag::TT_Alphabetical));
+	Context.AddTag(UObject::FAssetRegistryTag("SourceFormat", 
+		StaticEnum<ETextureSourceFormat>()->GetDisplayNameTextByValue(Source.GetFormat()).ToString(),
+		UObject::FAssetRegistryTag::TT_Alphabetical));
 	
-	Context.AddTag(FAssetRegistryTag("IsSourceValid", Build.Source.IsValid() ? TEXT("True") : TEXT("False"), FAssetRegistryTag::TT_Alphabetical));
+	Context.AddTag(UObject::FAssetRegistryTag("IsSourceValid", Source.IsValid() ? TEXT("True") : TEXT("False"), UObject::FAssetRegistryTag::TT_Alphabetical));
 #endif
 
-	const FString PowerOfTwoModeStr = StaticEnum<ETexturePowerOfTwoSetting::Type>()->GetNameStringByValue(static_cast<int64>(Build.PowerOfTwoMode));
-	Context.AddTag(FAssetRegistryTag("PowerOfTwoMode", *PowerOfTwoModeStr, FAssetRegistryTag::TT_Alphabetical));
-	const FString MipGenSettingsStr = StaticEnum<TextureMipGenSettings>()->GetNameStringByValue(static_cast<int64>(Build.MipGenSettings));
-	Context.AddTag(FAssetRegistryTag("MipGenSettings", *MipGenSettingsStr, FAssetRegistryTag::TT_Alphabetical));
-	Context.AddTag(FAssetRegistryTag("MaxTextureSize", FString::FromInt(Build.MaxTextureSize), FAssetRegistryTag::TT_Numerical));
+	const FString PowerOfTwoModeStr = StaticEnum<ETexturePowerOfTwoSetting::Type>()->GetNameStringByValue(static_cast<int64>(PowerOfTwoMode));
+	Context.AddTag(UObject::FAssetRegistryTag("PowerOfTwoMode", *PowerOfTwoModeStr, UObject::FAssetRegistryTag::TT_Alphabetical));
+	const FString MipGenSettingsStr = StaticEnum<TextureMipGenSettings>()->GetNameStringByValue(static_cast<int64>(MipGenSettings));
+	Context.AddTag(UObject::FAssetRegistryTag("MipGenSettings", *MipGenSettingsStr, UObject::FAssetRegistryTag::TT_Alphabetical));
+	Context.AddTag(UObject::FAssetRegistryTag("MaxTextureSize", FString::FromInt(MaxTextureSize), UObject::FAssetRegistryTag::TT_Numerical));
 }
 
-bool UTexture::IsPossibleToStreamImpl() const
+bool FTextureBuildData::IsPossibleToStream() const
 {
-	const FTextureBuildData& Build = GetPartial<FTextureBuildData>();
-	if (!GetOutermost()->HasAnyPackageFlags(PKG_FilterEditorOnly))
+	const UTexture& Texture = GetOwner();
+	if (!Texture.GetOutermost()->HasAnyPackageFlags(PKG_FilterEditorOnly))
 	{
 		// MipGenSettings is WITH_EDITORONLY_DATA, if we touch it here without checking we always get default values rather than
 		// what users specified
-		if ( Build.MipGenSettings == TMGS_NoMipmaps ) 
+		if ( MipGenSettings == TMGS_NoMipmaps ) 
 		{
 			return false;
 		}
@@ -332,7 +332,7 @@ bool UTexture::IsPossibleToStreamImpl() const
 #if WITH_EDITOR
 	// VirtualTextureStreaming can be true here and we will still stream if VT is disabled
 	
-	if ( Build.Source.IsValid() )
+	if ( Source.IsValid() )
 	{
 		// turn off streaming for non-pow2 sources :
 
@@ -341,17 +341,17 @@ bool UTexture::IsPossibleToStreamImpl() const
 		// more correct would be to use GetBuiltTextureSize here.
 
 		// AreAllBlocksPowerOfTwo only checks XY :
-		bool bIsPowerOfTwo = Build.Source.AreAllBlocksPowerOfTwo();
-		if ( ! FMath::IsPowerOfTwo(Build.Source.GetVolumeSizeZ()) )
+		bool bIsPowerOfTwo = Source.AreAllBlocksPowerOfTwo();
+		if ( ! FMath::IsPowerOfTwo(Source.GetVolumeSizeZ()) )
 		{
 			bIsPowerOfTwo = false;
 		}
-		if ( Build.PowerOfTwoMode != ETexturePowerOfTwoSetting::None )
+		if ( PowerOfTwoMode != ETexturePowerOfTwoSetting::None )
 		{
 			bIsPowerOfTwo = true;
 			// @@ not correct for ETexturePowerOfTwoSetting::ResizeToSpecificResolution
 		}
-		if ( Build.Source.IsLongLatCubemap() )
+		if ( Source.IsLongLatCubemap() )
 		{
 			// longlat cube always generates pow2 output
 			bIsPowerOfTwo = true;
@@ -474,113 +474,113 @@ static FName ConditionalGetPrefixedFormat(FName TextureFormatName, const ITarget
 	return ConditionalGetPrefixedFormat(TextureFormatName, TargetPlatform->GetTargetPlatformSettings(), bOodleTextureSdkVersionIsNone);
 }
 
-void UTexture::SetModernSettingsForNewOrChangedTextureImpl()
+void FTextureBuildData::SetModernSettingsForNewOrChangedTexture()
 {
-	FTextureBuildData& Build = GetPartial<FTextureBuildData>();
-	UpdateOodleTextureSdkVersionToLatest();
+	UTexture& Texture = GetOwner();
+	Texture.UpdateOodleTextureSdkVersionToLatest();
 
 	// here we can change values that must have different defaults for backwards compatibility
 	// we set them to the new desired value here, the Texture constructor sets the legacy value
 	
-	if ( Build.GetCompositeTexture() == nullptr )
+	if ( GetCompositeTexture() == nullptr )
 	{
-		Build.CompositeTextureMode = CTM_Disabled;
+		CompositeTextureMode = CTM_Disabled;
 	}
 
 	// set AlphaCoverageThresholds to a better default than zero :
-	if ( Build.bDoScaleMipsForAlphaCoverage == false && Build.AlphaCoverageThresholds == FVector4(0,0,0,0) )
+	if ( bDoScaleMipsForAlphaCoverage == false && AlphaCoverageThresholds == FVector4(0,0,0,0) )
 	{
-		Build.AlphaCoverageThresholds = FVector4(0, 0, 0, 0.75f);
+		AlphaCoverageThresholds = FVector4(0, 0, 0, 0.75f);
 	}
 
 	// bNormalizeNormals is ignored if we're not a normal map
-	Build.bNormalizeNormals = true;
+	bNormalizeNormals = true;
 	
-	Build.bUseNewMipFilter = true;
+	bUseNewMipFilter = true;
 }
 
-void UTexture::ExportCustomPropertiesImpl(FOutputDevice& Out, uint32 Indent)
+void FTextureBuildData::ExportCustomProperties(FOutputDevice& Out, uint32 Indent)
 {
-	FTextureBuildData& Build = GetPartial<FTextureBuildData>();
-	if (HasAnyFlags(RF_ClassDefaultObject))
+	UTexture& Texture = GetOwner();
+	if (Texture.HasAnyFlags(RF_ClassDefaultObject))
 	{
 		return;
 	}
 
 	// Texture source data export : first, make sure it is ready for export :
-	FinishCachePlatformData();
+	Texture.FinishCachePlatformData();
 
-	Build.Source.ExportCustomProperties(Out, Indent);
+	Source.ExportCustomProperties(Out, Indent);
 
 	Out.Logf(TEXT("\r\n"));
 }
 
-void UTexture::ImportCustomPropertiesImpl(const TCHAR* SourceText, FFeedbackContext* Warn)
+void FTextureBuildData::ImportCustomProperties(const TCHAR* SourceText, FFeedbackContext* Warn)
 {
-	FTextureBuildData& Build = GetPartial<FTextureBuildData>();
-	Build.Source.ImportCustomProperties(SourceText, Warn);
+	UTexture& Texture = GetOwner();
+	Source.ImportCustomProperties(SourceText, Warn);
 
-	BeginCachePlatformData();
+	Texture.BeginCachePlatformData();
 
-	Build.bCustomPropertiesImported = true;
+	bCustomPropertiesImported = true;
 }
 
-void UTexture::PostEditImportImpl()
+void FTextureBuildData::PostEditImport()
 {
-	FTextureBuildData& Build = GetPartial<FTextureBuildData>();
-	Build.bIsImporting = true;
+	UTexture& Texture = GetOwner();
+	bIsImporting = true;
 
-	if (Build.bCustomPropertiesImported)
+	if (bCustomPropertiesImported)
 	{
-		FinishCachePlatformData();
+		Texture.FinishCachePlatformData();
 	}
 }
 
-bool UTexture::CanEditChangeImpl(const FProperty* InProperty) const
+bool FTextureBuildData::CanEditChange(const FProperty* InProperty) const
 {
-	const FTextureBuildData& Build = GetPartial<FTextureBuildData>();
+	const UTexture& Texture = GetOwner();
 	const FName PropertyName = InProperty->GetFName();
 
 	// Only enable chromatic adapation method when the white points differ.
 	if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FTextureSourceColorSettings, ChromaticAdaptationMethod))
 	{
-		if (Build.SourceColorSettings.ColorSpace == ETextureColorSpace::TCS_None)
+		if (SourceColorSettings.ColorSpace == ETextureColorSpace::TCS_None)
 		{
 			return false;
 		}
 
-		return !GetHost()->GetWhiteChromaticityCoordinate().Equals(Build.SourceColorSettings.WhiteChromaticityCoordinate);
+		return !UTexture::GetHost()->GetWhiteChromaticityCoordinate().Equals(SourceColorSettings.WhiteChromaticityCoordinate);
 	}
 	return true;
 }
 
-void UTexture::UpdateOodleTextureSdkVersionToLatestImpl(bool bDoPrePostEditChangeIfChanging)
+void FTextureBuildData::UpdateOodleTextureSdkVersionToLatest(bool bDoPrePostEditChangeIfChanging)
 {
-	FTextureBuildData& Build = GetPartial<FTextureBuildData>();
+	UTexture& Texture = GetOwner();
 	FName LatestVersion = CachedGetLatestOodleSdkVersion();
-	if ( Build.OodleTextureSdkVersion == LatestVersion )
+	if ( OodleTextureSdkVersion == LatestVersion )
 	{
 		return;
 	}
 
 	if ( bDoPrePostEditChangeIfChanging )
 	{
-		PreEditChange(nullptr);
+		Texture.PreEditChange(nullptr);
 	}
 
 	// OodleTextureSdkVersion = get latest sdk version
 	//	this needs to get the actual version number so it will be IO'd frozen (not just "latest")
-	Build.OodleTextureSdkVersion = LatestVersion;
+	OodleTextureSdkVersion = LatestVersion;
 	
 	if ( bDoPrePostEditChangeIfChanging )
 	{
-		PostEditChange();
+		Texture.PostEditChange();
 	}
 }
 
-void UTexture::ValidateSettingsAfterImportOrEditImpl(bool* pRequiresNotifyMaterials)
+void FTextureBuildData::ValidateSettingsAfterImportOrEdit(bool* pRequiresNotifyMaterials)
 {
-	FTextureBuildData& Build = GetPartial<FTextureBuildData>();
+	UTexture& Texture = GetOwner();
 	bool bRequiresNotifyMaterialsDummy = false;
 	bool & bRequiresNotifyMaterials = pRequiresNotifyMaterials ? *pRequiresNotifyMaterials : bRequiresNotifyMaterialsDummy;
 
@@ -595,17 +595,17 @@ void UTexture::ValidateSettingsAfterImportOrEditImpl(bool* pRequiresNotifyMateri
 	//	not really right to ever be using it, queries should be about the target platform
 	// GetMaximumDimensionOfNonVT is just a constant 16384
 	// beware GetMaximumDimension() can be over 16384 but we don't support that; it should always be clamepd
-	const int32 RHIMaximumDimension = FMath::Min<int32>(GetMaximumDimension(),GetMaximumDimensionOfNonVT());
+	const int32 RHIMaximumDimension = FMath::Min<int32>(Texture.GetMaximumDimension(),Texture.GetMaximumDimensionOfNonVT());
 	check( RHIMaximumDimension > 0 );
 
-	if (Build.Source.IsValid()) // we can have an empty source if the last source in a texture2d array is removed via the editor.
+	if (Source.IsValid()) // we can have an empty source if the last source in a texture2d array is removed via the editor.
 	{
-		if ( Build.MipGenSettings == TMGS_LeaveExistingMips && Build.PowerOfTwoMode != ETexturePowerOfTwoSetting::None )
+		if ( MipGenSettings == TMGS_LeaveExistingMips && PowerOfTwoMode != ETexturePowerOfTwoSetting::None )
 		{
 			// power of 2 padding or stretching is not allowed with LeaveExistingMips
-			UE_LOGF(LogTexture, Display, "Texture padding or resizing cannot be used with LeaveExistingMips, disabled. (%ls)", *GetName());
+			UE_LOGF(LogTexture, Display, "Texture padding or resizing cannot be used with LeaveExistingMips, disabled. (%ls)", *Texture.GetName());
 
-			Build.PowerOfTwoMode = ETexturePowerOfTwoSetting::None;
+			PowerOfTwoMode = ETexturePowerOfTwoSetting::None;
 		}
 
 		// PadToPow2 for CubeMaps will almost never do something useful, but go ahead and allow it
@@ -613,28 +613,28 @@ void UTexture::ValidateSettingsAfterImportOrEditImpl(bool* pRequiresNotifyMateri
 		//	 which is pretty pointless (output cube will always be pow2 anyway)
 		//	 but again, allow it if it's requested
 		
-		if ( Build.PowerOfTwoMode == ETexturePowerOfTwoSetting::ResizeToSpecificResolution && GetTextureClass() != ETextureClass::TwoD )
+		if ( PowerOfTwoMode == ETexturePowerOfTwoSetting::ResizeToSpecificResolution && Texture.GetTextureClass() != ETextureClass::TwoD )
 		{
 			// currently resizing is only supported for 2D textures, but can be implemented for other types of textures in the future
-			UE_LOGF(LogTexture, Display, "Currently resizing is only supported for Texture2D, forcing PowerOfTwoMode to None. (%ls)", *GetName());
+			UE_LOGF(LogTexture, Display, "Currently resizing is only supported for Texture2D, forcing PowerOfTwoMode to None. (%ls)", *Texture.GetName());
 
-			Build.PowerOfTwoMode = ETexturePowerOfTwoSetting::None;
+			PowerOfTwoMode = ETexturePowerOfTwoSetting::None;
 		}
 
-		Build.ResizeDuringBuildX = FMath::Max(0, FMath::Min(RHIMaximumDimension, Build.ResizeDuringBuildX));
-		Build.ResizeDuringBuildY = FMath::Max(0, FMath::Min(RHIMaximumDimension, Build.ResizeDuringBuildY));
+		ResizeDuringBuildX = FMath::Max(0, FMath::Min(RHIMaximumDimension, ResizeDuringBuildX));
+		ResizeDuringBuildY = FMath::Max(0, FMath::Min(RHIMaximumDimension, ResizeDuringBuildY));
 
 		// IsPowerOfTwo only checks XY
-		bool bIsPowerOfTwo = Build.Source.AreAllBlocksPowerOfTwo();
-		if ( ! FMath::IsPowerOfTwo(Build.Source.GetVolumeSizeZ()) )
+		bool bIsPowerOfTwo = Source.AreAllBlocksPowerOfTwo();
+		if ( ! FMath::IsPowerOfTwo(Source.GetVolumeSizeZ()) )
 		{
 			bIsPowerOfTwo = false;
 		}
-		if ( Build.PowerOfTwoMode != ETexturePowerOfTwoSetting::None )
+		if ( PowerOfTwoMode != ETexturePowerOfTwoSetting::None )
 		{
 			bIsPowerOfTwo = true;
 		}
-		if ( Build.Source.IsLongLatCubemap() )
+		if ( Source.IsLongLatCubemap() )
 		{
 			// longlat cube always generates pow2 output
 			bIsPowerOfTwo = true;
@@ -644,90 +644,90 @@ void UTexture::ValidateSettingsAfterImportOrEditImpl(bool* pRequiresNotifyMateri
 		// note: NeverStream used to be turned on here if !bIsPowerOfTwo
 		//	now we leave it off to reflect artist intent, and rely on it being set at runtime by IsPossibleToStream
 		
-		const int32 LargerSourceDimension = FMath::Max( Build.Source.GetSizeX() , Build.Source.GetSizeY() );
-		bool bLargeTextureMustBeVT = LargerSourceDimension > GetMaximumDimensionOfNonVT();
+		const int32 LargerSourceDimension = FMath::Max( Source.GetSizeX() , Source.GetSizeY() );
+		bool bLargeTextureMustBeVT = LargerSourceDimension > Texture.GetMaximumDimensionOfNonVT();
 
 		// note : checking the VirtualTextureStreaming without checking the TargetPlatform is potentially buggy
 		//	if the VT-enabled-ness of the platforms is not all the same as the Editor host platform
 
-		if ( VirtualTextureStreaming && ! IsVirtualTexturingEnabled() )
+		if ( Texture.VirtualTextureStreaming && ! Texture.IsVirtualTexturingEnabled() )
 		{
 			// VT was turned on for this texture, but off for the project
 			//	fix it now, turn off on the texture:
-			UE_LOGF(LogTexture, Display, "Texture %ls was VT, but VT is off on the project, turning off on texture.", *GetName());
-			VirtualTextureStreaming = false;
+			UE_LOGF(LogTexture, Display, "Texture %ls was VT, but VT is off on the project, turning off on texture.", *Texture.GetName());
+			Texture.VirtualTextureStreaming = false;
 			bRequiresNotifyMaterials = true;
 		}
 
-		if ( bLargeTextureMustBeVT && ! VirtualTextureStreaming && ( Build.MaxTextureSize == 0 || Build.MaxTextureSize > RHIMaximumDimension ) )
+		if ( bLargeTextureMustBeVT && ! Texture.VirtualTextureStreaming && ( MaxTextureSize == 0 || MaxTextureSize > RHIMaximumDimension ) )
 		{
-			if ( IsVirtualTexturingEnabled() )
+			if ( Texture.IsVirtualTexturingEnabled() )
 			{
-				if ( GetTextureClass() == ETextureClass::TwoD )
+				if ( Texture.GetTextureClass() == ETextureClass::TwoD )
 				{
-					UE_LOGF(LogTexture, Display, "Large Texture %ls Dimension=%d changed to VT; to disable VT set MaxTextureSize first", *GetName(), LargerSourceDimension);
-					VirtualTextureStreaming = true;
+					UE_LOGF(LogTexture, Display, "Large Texture %ls Dimension=%d changed to VT; to disable VT set MaxTextureSize first", *Texture.GetName(), LargerSourceDimension);
+					Texture.VirtualTextureStreaming = true;
 					bRequiresNotifyMaterials = true;
 				}
 				else
 				{
-					UE_LOGF(LogTexture, Warning, "Large Texture %ls Dimension=%d needs to be VT but is not 2d, changing MaxTextureSize", *GetName(), LargerSourceDimension);
+					UE_LOGF(LogTexture, Warning, "Large Texture %ls Dimension=%d needs to be VT but is not 2d, changing MaxTextureSize", *Texture.GetName(), LargerSourceDimension);
 				
-					Build.MaxTextureSize = RHIMaximumDimension;
+					MaxTextureSize = RHIMaximumDimension;
 				}
 			}
 			else
 			{
-				UE_LOGF(LogTexture, Warning, "Large Texture %ls Dimension=%d must be VT but VirtualTextures are disabled, changing MaxTextureSize", *GetName(), LargerSourceDimension);
+				UE_LOGF(LogTexture, Warning, "Large Texture %ls Dimension=%d must be VT but VirtualTextures are disabled, changing MaxTextureSize", *Texture.GetName(), LargerSourceDimension);
 
-				Build.MaxTextureSize = RHIMaximumDimension;
+				MaxTextureSize = RHIMaximumDimension;
 			}
 		}
 	
-		if (VirtualTextureStreaming)
+		if (Texture.VirtualTextureStreaming)
 		{
 			// note: does not check CVAR VT enabled! may not actually be VT
 
 			if (!bIsPowerOfTwo)
 			{
-				if ( bLargeTextureMustBeVT || Build.Source.GetNumBlocks() > 1 )
+				if ( bLargeTextureMustBeVT || Source.GetNumBlocks() > 1 )
 				{
-					UE_LOGF(LogTexture, Warning, "Large VT \"%ls\", must be padded to power-of-2 for VT support (%" INT64_FMT "x%" INT64_FMT ")", *GetName(), Build.Source.GetSizeX(),Build.Source.GetSizeY());
+					UE_LOGF(LogTexture, Warning, "Large VT \"%ls\", must be padded to power-of-2 for VT support (%" INT64_FMT "x%" INT64_FMT ")", *Texture.GetName(), Source.GetSizeX(),Source.GetSizeY());
 					// VT nonpow2 will fail to build
 					// force it into a state that will succeed? or just let it fail?
 					// you can either pad to pow2 or set MaxTextureSize and turn off VT
-					Build.PowerOfTwoMode = ETexturePowerOfTwoSetting::PadToPowerOfTwo;
+					PowerOfTwoMode = ETexturePowerOfTwoSetting::PadToPowerOfTwo;
 				}
 				else
 				{
-					UE_LOGF(LogTexture, Warning, "VirtualTextureStreaming not supported for \"%ls\", texture size is not a power-of-2", *GetName());
-					VirtualTextureStreaming = false;
+					UE_LOGF(LogTexture, Warning, "VirtualTextureStreaming not supported for \"%ls\", texture size is not a power-of-2", *Texture.GetName());
+					Texture.VirtualTextureStreaming = false;
 					bRequiresNotifyMaterials = true;
 				}
 			}
 
-			if (LODGroup == TEXTUREGROUP_ColorLookupTable)
+			if (Texture.LODGroup == TEXTUREGROUP_ColorLookupTable)
 			{
-				UE_LOGF(LogTexture, Warning, "VirtualTextureStreaming is not compatible with ColorLookupTable LODGroup as virtual textures require mips (%ls)", *GetName());
-				VirtualTextureStreaming = false;
+				UE_LOGF(LogTexture, Warning, "VirtualTextureStreaming is not compatible with ColorLookupTable LODGroup as virtual textures require mips (%ls)", *Texture.GetName());
+				Texture.VirtualTextureStreaming = false;
 				bRequiresNotifyMaterials = true;
 			}
 
 			// VTs require mips as VT memory management assumes 1:1 texel/pixel mapping, which requires mips to enforce.
-			if (Build.MipGenSettings == TMGS_NoMipmaps)
+			if (MipGenSettings == TMGS_NoMipmaps)
 			{
-				UE_LOGF(LogTexture, Display, "Virtual textures require mips and MipGenSettings is NoMipmaps: Forcing to SimpleAverage (%ls)", *GetName());
-				Build.MipGenSettings = TMGS_SimpleAverage;
+				UE_LOGF(LogTexture, Display, "Virtual textures require mips and MipGenSettings is NoMipmaps: Forcing to SimpleAverage (%ls)", *Texture.GetName());
+				MipGenSettings = TMGS_SimpleAverage;
 			}
 		}
 
 		// Make sure settings are correct for LUT textures.
-		if (LODGroup == TEXTUREGROUP_ColorLookupTable)
+		if (Texture.LODGroup == TEXTUREGROUP_ColorLookupTable)
 		{
-			if ( Build.MipGenSettings != TMGS_NoMipmaps || SRGB != false )
+			if ( MipGenSettings != TMGS_NoMipmaps || Texture.SRGB != false )
 			{
-				Build.MipGenSettings = TMGS_NoMipmaps;
-				SRGB = false;
+				MipGenSettings = TMGS_NoMipmaps;
+				Texture.SRGB = false;
 				bRequiresNotifyMaterials = true;
 			}
 		}
@@ -735,58 +735,58 @@ void UTexture::ValidateSettingsAfterImportOrEditImpl(bool* pRequiresNotifyMateri
 #endif // #if WITH_EDITORONLY_DATA
 
 	// check TC_ CompressionSettings that should have SRGB off
-	const bool bPreventSRGB = CompressionSettings == TC_Alpha || CompressionSettings == TC_Normalmap || CompressionSettings == TC_Masks || 
-		UE::TextureDefines::IsHDR(CompressionSettings);
-	if (bPreventSRGB && SRGB == true)
+	const bool bPreventSRGB = Texture.CompressionSettings == TC_Alpha || Texture.CompressionSettings == TC_Normalmap || Texture.CompressionSettings == TC_Masks || 
+		UE::TextureDefines::IsHDR(Texture.CompressionSettings);
+	if (bPreventSRGB && Texture.SRGB == true)
 	{
-		SRGB = false;
+		Texture.SRGB = false;
 		bRequiresNotifyMaterials = true;
 	}
 
 #if WITH_EDITORONLY_DATA
-	if ( ! SRGB )
+	if ( ! Texture.SRGB )
 	{
 		// bUseLegacyGamma will be ignored if SRGB is off
 		// go ahead and switch it off
-		Build.bUseLegacyGamma = false;
+		bUseLegacyGamma = false;
 	}
 
-	if (Build.MaxTextureSize <= 0)
+	if (MaxTextureSize <= 0)
 	{
-		Build.MaxTextureSize = 0;
+		MaxTextureSize = 0;
 	}
 	else
 	{
-		Build.MaxTextureSize = FMath::Min<int32>(FMath::RoundUpToPowerOfTwo(Build.MaxTextureSize), RHIMaximumDimension);
+		MaxTextureSize = FMath::Min<int32>(FMath::RoundUpToPowerOfTwo(MaxTextureSize), RHIMaximumDimension);
 	}
 #endif
 	
-	NumCinematicMipLevels = FMath::Max<int32>( NumCinematicMipLevels, 0 );
+	Texture.NumCinematicMipLevels = FMath::Max<int32>( Texture.NumCinematicMipLevels, 0 );
 }
 
-void UTexture::PostEditChangePropertyImpl(FPropertyChangedEvent& PropertyChangedEvent)
+void FTextureBuildData::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-	FTextureBuildData& Build = GetPartial<FTextureBuildData>();
+	UTexture& Texture = GetOwner();
 	TRACE_CPUPROFILER_EVENT_SCOPE(UTexture_PostEditChangeProperty);
 
-	Super::PostEditChangeProperty(PropertyChangedEvent);
+	Texture.UStreamableRenderAsset::PostEditChangeProperty(PropertyChangedEvent);
 
 	ON_SCOPE_EXIT
 	{
 		// PostEditChange is the last step in the import sequence (PreEditChange/PostEditImport/PostEditChange, called twice : see further details) so reset the import-related flags here:
-		Build.bIsImporting = false;
-		Build.bCustomPropertiesImported = false;
+		bIsImporting = false;
+		bCustomPropertiesImported = false;
 	};
 
 	// When PostEditChange is called as part of the import process (PostEditImport has just been called), it may be called twice : once for the (sub-)object declaration, and once for the definition, the latter being 
 	//  when ImportCustomProperties is called. Because texture bulk data is only being copied to in ImportCustomProperties, it's invalid to do anything the first time so we postpone it to the second call :
-	if (Build.bIsImporting && !Build.bCustomPropertiesImported)
+	if (bIsImporting && !bCustomPropertiesImported)
 	{
 		return;
 	}
 
 	// assume there was a change that needs a new lighting guid :
-	SetLightingGuid();
+	Texture.SetLightingGuid();
 
 	// Determine whether any property that requires recompression of the texture, or notification to Materials has changed.
 	bool RequiresNotifyMaterials = false;
@@ -795,7 +795,7 @@ void UTexture::PostEditChangePropertyImpl(FPropertyChangedEvent& PropertyChanged
 
 	FProperty* PropertyThatChanged = PropertyChangedEvent.Property;
 	
-	ValidateSettingsAfterImportOrEdit(&RequiresNotifyMaterials);
+	Texture.ValidateSettingsAfterImportOrEdit(&RequiresNotifyMaterials);
 
 	if ( PropertyThatChanged == nullptr && RequiresNotifyMaterials )
 	{
@@ -835,40 +835,40 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (PropertyName == LODGroupName)
 			{
 				// should this be in Validate ? or only when switching to this LODGroup ? (allowing change after)
-				if (LODGroup == TEXTUREGROUP_8BitData)
+				if (Texture.LODGroup == TEXTUREGROUP_8BitData)
 				{
-					CompressionSettings = TC_VectorDisplacementmap;
-					SRGB = false;
-					Filter = TF_Default;
-					Build.MipGenSettings = TMGS_FromTextureGroup;
+					Texture.CompressionSettings = TC_VectorDisplacementmap;
+					Texture.SRGB = false;
+					Texture.Filter = TF_Default;
+					MipGenSettings = TMGS_FromTextureGroup;
 				}
-				else if (LODGroup == TEXTUREGROUP_16BitData)
+				else if (Texture.LODGroup == TEXTUREGROUP_16BitData)
 				{
-					CompressionSettings = TC_HDR;
-					SRGB = false;
-					Filter = TF_Default;
-					Build.MipGenSettings = TMGS_FromTextureGroup;
+					Texture.CompressionSettings = TC_HDR;
+					Texture.SRGB = false;
+					Texture.Filter = TF_Default;
+					MipGenSettings = TMGS_FromTextureGroup;
 				}
-				else if ( (uint32)LODGroup >= (uint32)TEXTUREGROUP_MAX )
+				else if ( (uint32)Texture.LODGroup >= (uint32)TEXTUREGROUP_MAX )
 				{
 					// "MAX" is actually the count and not a valid value
 					// UE enum code is inconsistent about handling this, sometimes it treats TEXTUREGROUP_MAX as a settable value
 
 					UE_LOGF(LogTexture, Warning, "LODGroup was invalid in uasset [%d vs num=%d], changled to 0.  Fix content and re-save : %ls", 
-						(int)LODGroup,(int)TEXTUREGROUP_MAX,*GetPathName());
+						(int)Texture.LODGroup,(int)TEXTUREGROUP_MAX,*Texture.GetPathName());
 			
-					LODGroup = (TextureGroup)0;
+					Texture.LODGroup = (TextureGroup)0;
 				}
 			}
 		}
 		else if (PropertyName == DeferCompressionName)
 		{
-			DeferCompressionWasEnabled = Build.DeferCompression;
+			DeferCompressionWasEnabled = DeferCompression;
 		}
 #if WITH_EDITORONLY_DATA
 		else if (PropertyName == SourceColorSpaceName)
 		{
-			Build.SourceColorSettings.UpdateColorSpaceChromaticities();
+			SourceColorSettings.UpdateColorSpaceChromaticities();
 		}
 		else if (PropertyName == CompressionQualityName)
 		{
@@ -884,21 +884,21 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			// if you write "latest" in editor it becomes the number of the latest version
 			static const FName NameLatest("latest");
 			static const FName NameCurrent("current");
-			if ( Build.OodleTextureSdkVersion == NameLatest || Build.OodleTextureSdkVersion == NameCurrent )
+			if ( OodleTextureSdkVersion == NameLatest || OodleTextureSdkVersion == NameCurrent )
 			{
-				Build.OodleTextureSdkVersion = CachedGetLatestOodleSdkVersion();
+				OodleTextureSdkVersion = CachedGetLatestOodleSdkVersion();
 			}
 		}
 		else if ( PropertyName == CompositeTextureName )
 		{
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			if (Build.CompositeTexture && Build.CompositeTexture->GetPartial<FTextureBuildData>().CompositeTexture == this)
+			if (CompositeTexture && CompositeTexture->GetPartial<FTextureBuildData>().CompositeTexture == &Texture)
 			{
 				UE_LOGF(LogTexture, Warning, "Cycle detected: Requested composite texture has this texture as its composite texture!");
-				Build.CompositeTexture = nullptr;
+				CompositeTexture = nullptr;
 			}
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
-			Build.NotifyIfCompositeTextureChanged();
+			NotifyIfCompositeTextureChanged();
 		}
 #endif //WITH_EDITORONLY_DATA
 	}
@@ -909,12 +909,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		TRACE_CPUPROFILER_EVENT_SCOPE(UpdateDependentMaterials);
 
 		// Update any material that uses this texture and must force a recompile of cache resource
-		GetHost()->UpdateDependentMaterials(*this);
+		UTexture::GetHost()->UpdateDependentMaterials(Texture);
 	}
 
 	// If it's a render target, we always need to update the resource, to avoid an assert when rendering to it,
 	// due to a mismatch between the render target and scene render.
-	if ( (PropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive) == 0 || GetTextureClass() == ETextureClass::RenderTarget )
+	if ( (PropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive) == 0 || Texture.GetTextureClass() == ETextureClass::RenderTarget )
 	{
 		// Update the texture resource. This will recache derived data if necessary
 		// which may involve recompressing the texture.
@@ -926,13 +926,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		// but in other cases you could skip this UpdateResource to leave the existing rendertarget contents valid
 		// -> not attempting to do that for now
 
-		UpdateResource();
+		Texture.UpdateResource();
 	}
 
 	// Notify any loaded material instances if changed our compression format
 	if (RequiresNotifyMaterials)
 	{
-		NotifyMaterials(bInvalidatesMaterialShaders ? ENotifyMaterialsEffectOnShaders::Default : ENotifyMaterialsEffectOnShaders::DoesNotInvalidate);
+		Texture.NotifyMaterials(bInvalidatesMaterialShaders ? UTexture::ENotifyMaterialsEffectOnShaders::Default : UTexture::ENotifyMaterialsEffectOnShaders::DoesNotInvalidate);
 	}
 		
 #if WITH_EDITORONLY_DATA
@@ -940,14 +940,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UpdateDependentTextures);
 
-		for (UTexture* Texture : GetTexturesAffectedByTexture(*this))
+		for (UTexture* Affected : GetTexturesAffectedByTexture(Texture))
 		{
-			Texture->PostEditChange();
+			Affected->PostEditChange();
 		}
 	}
 #endif
 
-	for (UAssetUserData* Datum : AssetUserData)
+	for (UAssetUserData* Datum : Texture.AssetUserData)
 	{
 		if (Datum != nullptr)
 		{
@@ -956,21 +956,21 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 
-void UTexture::PostInitPropertiesImpl()
+void FTextureBuildData::PostInitTextureProperties()
 {
-	FTextureBuildData& Build = GetPartial<FTextureBuildData>();
+	UTexture& Texture = GetOwner();
 	// this was set in the constructor :
 	// but it can be stomped from the archetype in duplication
 	// re-set it now :
 	//check( Source.Owner == this );
-	Build.Source.SetOwner(this);
+	Source.SetOwner(&Texture);
 
-	if (!HasAnyFlags(RF_ClassDefaultObject | RF_NeedLoad))
+	if (!Texture.HasAnyFlags(RF_ClassDefaultObject | RF_NeedLoad))
 	{
 		// this is for textures that are not being loaded
 		// eg. created from code, eg. lightmaps
 		// we want them to go ahead and use the latest oodle sdk, since their content is new anyway
-		UpdateOodleTextureSdkVersionToLatest();
+		Texture.UpdateOodleTextureSdkVersionToLatest();
 	}
 }
 
@@ -995,97 +995,97 @@ private:
 	UTexture* Texture;
 };
 
-void UTexture::PreSaveImpl(FObjectPreSaveContext ObjectSaveContext)
+void FTextureBuildData::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
-	FTextureBuildData& Build = GetPartial<FTextureBuildData>();
-	bool bIsAutosaving = GetHost()->IsAutosaving();
+	UTexture& Texture = GetOwner();
+	bool bIsAutosaving = UTexture::GetHost()->IsAutosaving();
 	if (!bIsAutosaving && !ObjectSaveContext.IsProceduralSave())
 	{
-		GWarn->StatusUpdate(0, 0, FText::Format(NSLOCTEXT("UnrealEd", "SavingPackage_CompressingSourceArt", "Compressing source art for texture:  {0}"), FText::FromString(GetName())));
-		Build.Source.Compress();
+		GWarn->StatusUpdate(0, 0, FText::Format(NSLOCTEXT("UnrealEd", "SavingPackage_CompressingSourceArt", "Compressing source art for texture:  {0}"), FText::FromString(Texture.GetName())));
+		Source.Compress();
 	}
 	
-	if (Build.DeferCompression)
+	if (DeferCompression)
 	{
-		GWarn->StatusUpdate( 0, 0, FText::Format( NSLOCTEXT("UnrealEd", "SavingPackage_CompressingTexture", "Compressing texture:  {0}"), FText::FromString(GetName()) ) );
-		Build.DeferCompression = false;
-		UpdateResource();
+		GWarn->StatusUpdate( 0, 0, FText::Format( NSLOCTEXT("UnrealEd", "SavingPackage_CompressingTexture", "Compressing texture:  {0}"), FText::FromString(Texture.GetName()) ) );
+		DeferCompression = false;
+		Texture.UpdateResource();
 	}
 
 	if (ObjectSaveContext.IsDeterminismDebug())
 	{
-		ObjectSaveContext.RegisterDeterminismHelper(new FTextureDeterminismHelper(this));
+		ObjectSaveContext.RegisterDeterminismHelper(new FTextureDeterminismHelper(&Texture));
 	}
 }
 
-bool UTexture::IsPossibleToStreamWhileSavingImpl(const UPackage* SavingPackage) const
+bool FTextureBuildData::IsPossibleToStreamWhileSaving(const UPackage* SavingPackage) const
 {
-	const FTextureBuildData& Build = GetPartial<FTextureBuildData>();
+	const UTexture& Texture = GetOwner();
 	// bIsCookedForEditor is the package's PKG_FilterEditorOnly at load time, which a save batch does not change.
-	const UPackage* Package = GetOutermost();
-	if (Package != SavingPackage && !Package->bIsCookedForEditor && Build.MipGenSettings == TMGS_NoMipmaps)
+	const UPackage* Package = Texture.GetOutermost();
+	if (Package != SavingPackage && !Package->bIsCookedForEditor && MipGenSettings == TMGS_NoMipmaps)
 	{
 		return false;
 	}
-	return IsPossibleToStream();
+	return Texture.IsPossibleToStream();
 }
 
-void UTexture::GetDefaultFormatSettingsImpl(FTextureFormatSettings& OutSettings) const
+void FTextureBuildData::GetDefaultFormatSettings(FTextureFormatSettings& OutSettings) const
 {
-	const FTextureBuildData& Build = GetPartial<FTextureBuildData>();
-	OutSettings.CompressionSettings = CompressionSettings;
-	OutSettings.CompressionNone = Build.CompressionNone;
-	OutSettings.CompressionNoAlpha = Build.CompressionNoAlpha;
-	OutSettings.CompressionForceAlpha = Build.CompressionForceAlpha;
-	OutSettings.CompressionYCoCg = CompressionYCoCg;
-	OutSettings.SRGB = SRGB;
+	const UTexture& Texture = GetOwner();
+	OutSettings.CompressionSettings = Texture.CompressionSettings;
+	OutSettings.CompressionNone = CompressionNone;
+	OutSettings.CompressionNoAlpha = CompressionNoAlpha;
+	OutSettings.CompressionForceAlpha = CompressionForceAlpha;
+	OutSettings.CompressionYCoCg = Texture.CompressionYCoCg;
+	OutSettings.SRGB = Texture.SRGB;
 }
 
-void UTexture::GetLayerFormatSettingsImpl(int32 LayerIndex, FTextureFormatSettings& OutSettings) const
+void FTextureBuildData::GetLayerFormatSettings(int32 LayerIndex, FTextureFormatSettings& OutSettings) const
 {
-	const FTextureBuildData& Build = GetPartial<FTextureBuildData>();
+	const UTexture& Texture = GetOwner();
 #if WITH_EDITORONLY_DATA
-	check( Build.Source.Owner == this );
+	check( Source.Owner == &Texture );
 #endif
 
 	check(LayerIndex >= 0);
-	if (LayerIndex < Build.LayerFormatSettings.Num())
+	if (LayerIndex < LayerFormatSettings.Num())
 	{
-		OutSettings = Build.LayerFormatSettings[LayerIndex];
+		OutSettings = LayerFormatSettings[LayerIndex];
 	}
 	else
 	{
-		GetDefaultFormatSettings(OutSettings);
+		Texture.GetDefaultFormatSettings(OutSettings);
 	}
 }
 
-void UTexture::SetLayerFormatSettingsImpl(int32 LayerIndex, const FTextureFormatSettings& InSettings)
+void FTextureBuildData::SetLayerFormatSettings(int32 LayerIndex, const FTextureFormatSettings& InSettings)
 {
-	FTextureBuildData& Build = GetPartial<FTextureBuildData>();
+	UTexture& Texture = GetOwner();
 	check(LayerIndex >= 0);
-	if (LayerIndex == 0 && Build.LayerFormatSettings.Num() == 0)
+	if (LayerIndex == 0 && LayerFormatSettings.Num() == 0)
 	{
 		// Apply layer0 settings directly to texture properties
-		CompressionSettings = InSettings.CompressionSettings;
-		Build.CompressionNone = InSettings.CompressionNone;
-		Build.CompressionNoAlpha = InSettings.CompressionNoAlpha;
-		Build.CompressionForceAlpha = InSettings.CompressionForceAlpha;
-		CompressionYCoCg = InSettings.CompressionYCoCg;
-		SRGB = InSettings.SRGB;
+		Texture.CompressionSettings = InSettings.CompressionSettings;
+		CompressionNone = InSettings.CompressionNone;
+		CompressionNoAlpha = InSettings.CompressionNoAlpha;
+		CompressionForceAlpha = InSettings.CompressionForceAlpha;
+		Texture.CompressionYCoCg = InSettings.CompressionYCoCg;
+		Texture.SRGB = InSettings.SRGB;
 	}
 	else
 	{
-		if (LayerIndex >= Build.LayerFormatSettings.Num())
+		if (LayerIndex >= LayerFormatSettings.Num())
 		{
 			FTextureFormatSettings DefaultSettings;
-			GetDefaultFormatSettings(DefaultSettings);
-			Build.LayerFormatSettings.Reserve(LayerIndex + 1);
-			while (LayerIndex >= Build.LayerFormatSettings.Num())
+			Texture.GetDefaultFormatSettings(DefaultSettings);
+			LayerFormatSettings.Reserve(LayerIndex + 1);
+			while (LayerIndex >= LayerFormatSettings.Num())
 			{
-				Build.LayerFormatSettings.Add(DefaultSettings);
+				LayerFormatSettings.Add(DefaultSettings);
 			}
 		}
-		Build.LayerFormatSettings[LayerIndex] = InSettings;
+		LayerFormatSettings[LayerIndex] = InSettings;
 
 		// @todo Oodle : inconsistency in SetLayerFormatSettings(0) and possible bug?
 		// should SetLayerFormatSettings(0,Settings) always set the base Texture properties?
@@ -1095,43 +1095,43 @@ void UTexture::SetLayerFormatSettingsImpl(int32 LayerIndex, const FTextureFormat
 	}
 }
 
-void UTexture::GetBuiltTextureSizeImpl(const ITargetPlatformSettings* TargetPlatformSettings, int32& SizeX, int32& SizeY, int32& SizeZ) const
+void FTextureBuildData::GetBuiltTextureSize(const ITargetPlatformSettings* TargetPlatformSettings, int32& SizeX, int32& SizeY, int32& SizeZ) const
 {
-	const FTextureBuildData& Build = GetPartial<FTextureBuildData>();
+	const UTexture& Texture = GetOwner();
 	// TargetPlatformControls not currently used
-	if ( Build.Source.IsValid() && TargetPlatformSettings )
+	if ( Source.IsValid() && TargetPlatformSettings )
 	{
-		FIntPoint SourceSize = Build.Source.GetLogicalSize();
+		FIntPoint SourceSize = Source.GetLogicalSize();
 		SizeX = SourceSize.X;
 		SizeY = SourceSize.Y;
 	
-		SizeZ = Build.Source.GetNumSlices();
-		if ( Build.Source.IsLongLatCubemap() )
+		SizeZ = Source.GetNumSlices();
+		if ( Source.IsLongLatCubemap() )
 		{
 			SizeZ *= 6;
 		}
 	
 		// Volumes mip down Z, other types don't
-		ETextureClass TextureClass = GetTextureClass();
+		ETextureClass TextureClass = Texture.GetTextureClass();
 		bool bIsVolume = ( TextureClass == ETextureClass::Volume );
 	
 		UE::TextureBuildUtilities::GetPowerOfTwoTargetTextureSize(
 			SizeX, SizeY, SizeZ,
-			bIsVolume, Build.PowerOfTwoMode, Build.ResizeDuringBuildX, Build.ResizeDuringBuildY,
+			bIsVolume, PowerOfTwoMode, ResizeDuringBuildX, ResizeDuringBuildY,
 			SizeX, SizeY, SizeZ);
 
-		if (Build.Source.IsLongLatCubemap())
+		if (Source.IsLongLatCubemap())
 		{
-			SizeX = SizeY = UE::TextureBuildUtilities::ComputeLongLatCubemapExtents(SizeX, Build.MaxTextureSize);
+			SizeX = SizeY = UE::TextureBuildUtilities::ComputeLongLatCubemapExtents(SizeX, MaxTextureSize);
 		}
 
 		//we need to really have the actual top mip size of output platformdata
 		//	(hence the LODBias check below)
 		// trying to reproduce here exactly what TextureCompressor + serialization will do = brittle
 
-		if ( Build.MaxTextureSize != 0 )
+		if ( MaxTextureSize != 0 )
 		{
-			while( SizeX > Build.MaxTextureSize || SizeY > Build.MaxTextureSize )
+			while( SizeX > MaxTextureSize || SizeY > MaxTextureSize )
 			{
 				SizeX = FMath::Max(SizeX>>1,1);
 				SizeY = FMath::Max(SizeY>>1,1);
@@ -1142,10 +1142,10 @@ void UTexture::GetBuiltTextureSizeImpl(const ITargetPlatformSettings* TargetPlat
 			}
 		}
 	
-		const bool bVirtualTextureStreaming = VirtualTextureStreaming && IsVirtualTexturingEnabled(TargetPlatformSettings);
+		const bool bVirtualTextureStreaming = Texture.VirtualTextureStreaming && Texture.IsVirtualTexturingEnabled(TargetPlatformSettings);
 
 		const UTextureLODSettings& LODSettings = UE::TargetPlatformQueries::GetLODSettings(*TargetPlatformSettings);
-		const uint32 LODBiasNoCinematics = FMath::Max<int32>(LODSettings.CalculateLODBias(SizeX, SizeY, GetMinTextureSize(), GetMaxTextureSize(), LODGroup, LODBias, 0, Build.MipGenSettings, bVirtualTextureStreaming, IsStreamable()), 0);
+		const uint32 LODBiasNoCinematics = FMath::Max<int32>(LODSettings.CalculateLODBias(SizeX, SizeY, Texture.GetMinTextureSize(), Texture.GetMaxTextureSize(), Texture.LODGroup, Texture.LODBias, 0, MipGenSettings, bVirtualTextureStreaming, Texture.IsStreamable()), 0);
 		SizeX = FMath::Max<int32>(SizeX >> LODBiasNoCinematics, 1);
 		SizeY = FMath::Max<int32>(SizeY >> LODBiasNoCinematics, 1);
 		if ( bIsVolume )
@@ -1155,9 +1155,9 @@ void UTexture::GetBuiltTextureSizeImpl(const ITargetPlatformSettings* TargetPlat
 	}
 }
 
-FName UTexture::GetDefaultTextureFormatNameImpl(const ITargetPlatformSettings* TargetPlatformSettings, const ITargetPlatformControls* TargetPlatformControls, int32 LayerIndex, bool bSupportCompressedVolumeTexture, bool bSupportFilteredFloat32Textures) const
+FName FTextureBuildData::GetDefaultTextureFormatName(const ITargetPlatformSettings* TargetPlatformSettings, const ITargetPlatformControls* TargetPlatformControls, int32 LayerIndex, bool bSupportCompressedVolumeTexture, bool bSupportFilteredFloat32Textures) const
 {
-	const FTextureBuildData& Build = GetPartial<FTextureBuildData>();
+	const UTexture& Texture = GetOwner();
 	FName TextureFormatName = NAME_None;
 
 	// Supported texture format names.
@@ -1185,26 +1185,26 @@ FName UTexture::GetDefaultTextureFormatNameImpl(const ITargetPlatformSettings* T
 	check(TargetPlatformSettings);
 
 	FTextureFormatSettings FormatSettings;
-	GetLayerFormatSettings(LayerIndex, FormatSettings);
+	Texture.GetLayerFormatSettings(LayerIndex, FormatSettings);
 
-	const ETextureSourceFormat SourceFormat = Build.Source.GetFormat(LayerIndex);
+	const ETextureSourceFormat SourceFormat = Source.GetFormat(LayerIndex);
 
 	// output format is primarily determined from the CompressionSettings (TC)
 
 	// see if compression needs to be forced off even if requested :
 	bool bNoCompression = FormatSettings.CompressionNone				// Code wants the texture uncompressed.
-		|| (TargetPlatformControls->HasEditorOnlyData() && Build.DeferCompression)	// The user wishes to defer compression, this is ok for the Editor only.
+		|| (TargetPlatformControls->HasEditorOnlyData() && DeferCompression)	// The user wishes to defer compression, this is ok for the Editor only.
 		|| (FormatSettings.CompressionSettings == TC_EditorIcon) // TC_EditorIcon is "UserInterface2D"
-		|| (LODGroup == TEXTUREGROUP_ColorLookupTable)	// Textures in certain LOD groups should remain uncompressed.
-		|| (LODGroup == TEXTUREGROUP_Bokeh)
-		|| (LODGroup == TEXTUREGROUP_IESLightProfile)
-		|| ((GetMaterialType() == MCT_VolumeTexture) && !bSupportCompressedVolumeTexture)
+		|| (Texture.LODGroup == TEXTUREGROUP_ColorLookupTable)	// Textures in certain LOD groups should remain uncompressed.
+		|| (Texture.LODGroup == TEXTUREGROUP_Bokeh)
+		|| (Texture.LODGroup == TEXTUREGROUP_IESLightProfile)
+		|| ((Texture.GetMaterialType() == MCT_VolumeTexture) && !bSupportCompressedVolumeTexture)
 		|| FormatSettings.CompressionSettings == TC_EncodedReflectionCapture;
 
 	if (!bNoCompression)
 	{
 		int32 SizeX,SizeY;
-		GetBuiltTextureSize(TargetPlatformSettings,TargetPlatformControls,SizeX,SizeY);
+		Texture.GetBuiltTextureSize(TargetPlatformSettings,TargetPlatformControls,SizeX,SizeY);
 
 	
 		// Don't compress textures smaller than the DXT block size.
@@ -1363,7 +1363,7 @@ FName UTexture::GetDefaultTextureFormatNameImpl(const ITargetPlatformSettings* T
 		{
 			TextureFormatName = NameRGBA16F;
 		}
-		else if (HasHDRSource(LayerIndex))
+		else if (Texture.HasHDRSource(LayerIndex))
 		{
 			// note that if user actually selected an HDR TC we do not come in here
 			// @todo Oodle : consider removing HasHDRSource ; user did not pick an HDR TC output format
@@ -1409,13 +1409,13 @@ FName UTexture::GetDefaultTextureFormatNameImpl(const ITargetPlatformSettings* T
 		// Texture::Filter can be manually set to TF_Nearest , if it's Default it comes from LOD Group
 		//   eg. Nearest for TEXTUREGROUP_ColorLookupTable and TEXTUREGROUP_Pixels2D
 		const UTextureLODSettings& LODSettings = UE::TargetPlatformQueries::GetLODSettings(*TargetPlatformSettings);
-		ETextureSamplerFilter SamplerFilter = LODSettings.GetSamplerFilter(this);
+		ETextureSamplerFilter SamplerFilter = LODSettings.GetSamplerFilter(&Texture);
 
 		if ( SamplerFilter != ETextureSamplerFilter::Point )
 		{
 			// non-Point filters require remap
 
-			UE_LOGF(LogTexture, Display, "32 bit float texture changed to 16F because Filter is not Nearest and !bSupportFilteredFloat32Textures : %ls", *GetPathName());
+			UE_LOGF(LogTexture, Display, "32 bit float texture changed to 16F because Filter is not Nearest and !bSupportFilteredFloat32Textures : %ls", *Texture.GetPathName());
 
 			if (TextureFormatName == NameR32F)
 			{
@@ -1431,7 +1431,7 @@ FName UTexture::GetDefaultTextureFormatNameImpl(const ITargetPlatformSettings* T
 	}
 
 	// if we are using a placeholder texture, just DXT it with no alpha.
-	if (Availability == ETextureAvailability::CPU)
+	if (Texture.Availability == ETextureAvailability::CPU)
 	{
 		TextureFormatName = NameDXT1;
 	}
@@ -1439,14 +1439,14 @@ FName UTexture::GetDefaultTextureFormatNameImpl(const ITargetPlatformSettings* T
 	return TextureFormatName;
 }
 
-void UTexture::GetPlatformTextureFormatNamesWithPrefixImpl(const ITargetPlatform* TargetPlatform, TArray<TArray<FName>>& OutFormats) const
+void FTextureBuildData::GetPlatformTextureFormatNamesWithPrefix(const ITargetPlatform* TargetPlatform, TArray<TArray<FName>>& OutFormats) const
 {
-	const FTextureBuildData& Build = GetPartial<FTextureBuildData>();
+	const UTexture& Texture = GetOwner();
 	check( OutFormats.Num() == 0 );
 
 	// does GetDefaultTextureFormatNamePerLayer then per-platform remaps , then (optionally) adds platform prefix
 	//   (platform prefix implies tiling)
-	UE::TargetPlatformQueries::GetTextureFormats(*TargetPlatform, this, OutFormats);
+	UE::TargetPlatformQueries::GetTextureFormats(*TargetPlatform, &Texture, OutFormats);
 
 	// almost always == 1, except for Android_Multi, which makes an array of layer formats per variant
 	// also OutFormats.Num() == 0 for server-only platforms
@@ -1455,7 +1455,7 @@ void UTexture::GetPlatformTextureFormatNamesWithPrefixImpl(const ITargetPlatform
 
 	// now do optional Oodle prefix after platform remaps :
 
-	bool bOodleTextureSdkVersionIsNone = Build.OodleTextureSdkVersion.IsNone();
+	bool bOodleTextureSdkVersionIsNone = OodleTextureSdkVersion.IsNone();
 
 	for( TArray<FName> & LayerFormats : OutFormats )
 	{
@@ -1502,25 +1502,25 @@ void UTexture::GetPlatformTextureFormatNamesWithPrefixImpl(const ITargetPlatform
 	//  (platform and prefix both optional)
 }
 
-bool UTexture::ComputeTextureSourceChannelMinMaxImpl(FLinearColor& OutColorMin, FLinearColor& OutColorMax) const
+bool FTextureBuildData::ComputeTextureSourceChannelMinMax(FLinearColor& OutColorMin, FLinearColor& OutColorMax) const
 {
-	const FTextureBuildData& Build = GetPartial<FTextureBuildData>();
-	if (Build.Source.HasLayerColorInfo())
+	const UTexture& Texture = GetOwner();
+	if (Source.HasLayerColorInfo())
 	{
 		TArray<FTextureSourceLayerColorInfo> LayerColorInfo;
-		Build.Source.GetLayerColorInfo(LayerColorInfo);
+		Source.GetLayerColorInfo(LayerColorInfo);
 
 		// This function only operates on layer 1. 
 		OutColorMin = LayerColorInfo[0].ColorMin;
 		OutColorMax = LayerColorInfo[0].ColorMax;
 		return true;
 	}
-	else if (Build.Source.ComputeChannelLinearMinMax(0 /* layer index */, OutColorMin, OutColorMax))
+	else if (Source.ComputeChannelLinearMinMax(0 /* layer index */, OutColorMin, OutColorMax))
 	{
 		return true;
 	}
 
-	UE_LOGF(LogTexture, Error, "ComputeTextureSourceChannelMinMax failed to GetMipImage. (%ls)", *GetName());
+	UE_LOGF(LogTexture, Error, "ComputeTextureSourceChannelMinMax failed to GetMipImage. (%ls)", *Texture.GetName());
 	return false;
 }
 

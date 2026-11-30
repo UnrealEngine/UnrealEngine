@@ -293,7 +293,31 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// Override the platform to cache for, instead of using "running plaform". NAME_None to use default editor platform.
 	FName OverrideRunningPlatformName;
 
+	void SerializeBuildData(FArchive& Ar, const FStripDataFlags& StripFlags);
+	void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const;
+	bool IsPossibleToStream() const;
+
 #if WITH_EDITOR
+	void SetModernSettingsForNewOrChangedTexture();
+	void ExportCustomProperties(FOutputDevice& Out, uint32 Indent);
+	void ImportCustomProperties(const TCHAR* SourceText, FFeedbackContext* Warn);
+	void PostEditImport();
+	bool CanEditChange(const FProperty* InProperty) const;
+	void UpdateOodleTextureSdkVersionToLatest(bool bDoPrePostEditChangeIfChanging);
+	void ValidateSettingsAfterImportOrEdit(bool* pRequiresNotifyMaterials);
+	void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent);
+	// Not named PostInitProperties: that name would make the partial system call it a second time.
+	void PostInitTextureProperties();
+	void PreSave(FObjectPreSaveContext ObjectSaveContext);
+	bool IsPossibleToStreamWhileSaving(const UPackage* SavingPackage) const;
+	void GetDefaultFormatSettings(FTextureFormatSettings& OutSettings) const;
+	void GetLayerFormatSettings(int32 LayerIndex, FTextureFormatSettings& OutSettings) const;
+	void SetLayerFormatSettings(int32 LayerIndex, const FTextureFormatSettings& InSettings);
+	void GetBuiltTextureSize(const ITargetPlatformSettings* TargetPlatformSettings, int32& SizeX, int32& SizeY, int32& SizeZ) const;
+	FName GetDefaultTextureFormatName(const ITargetPlatformSettings* TargetPlatformSettings, const ITargetPlatformControls* TargetPlatformControls, int32 LayerIndex, bool bSupportCompressedVolumeTexture, bool bSupportFilteredFloat32Textures) const;
+	void GetPlatformTextureFormatNamesWithPrefix(const ITargetPlatform* TargetPlatform, TArray<TArray<FName>>& OutFormats) const;
+	bool ComputeTextureSourceChannelMinMax(FLinearColor& OutColorMin, FLinearColor& OutColorMax) const;
+
 	/** Used to record texture streamable state when cooking.
 	This a per-platform bool to record whether the PlatformData being cooked made streamable mips.
 	Key is TargetPlatform->PlatformName */

@@ -360,15 +360,6 @@ public:
 	bool AreDerivedVTChunksAvailable() const;
 
 	// Bodies of the texture build. They live in RenderCooker and are called through ITextureBuildHost.
-	bool IsAsyncWorkCompleteImpl() const;
-	void FinishCacheImpl();
-	bool TryInlineMipDataImpl(int32 FirstMipToLoad, FStringView DebugContext);
-	bool LoadDerivedStreamingMipsImpl(int32 FirstMipToLoad, void** OutMipData, int64* OutMipSize, FStringView DebugContext, int32& NumMipsCached);
-	TFuture<TTuple<uint64, uint64>> LaunchEstimateOnDiskSizeTaskImpl(
-		FOodleDataCompression::ECompressor InOodleCompressor,
-		FOodleDataCompression::ECompressionLevel InOodleCompressionLevel,
-		uint32 InCompressionBlockSize,
-		FStringView InDebugContext);
 #endif
 
 	/** Return the number of mips that are not streamable. */

@@ -535,6 +535,7 @@ struct FTextureSource
 private:
 	/** Allow UTexture access to internals. */
 	friend class UTexture;
+	friend struct FTextureBuildData;
 	friend class UTexture2D;
 	friend class UTextureCube;
 	friend class UVolumeTexture;

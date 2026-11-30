@@ -4,6 +4,8 @@
 	TextureDerivedData.cpp: Derived data management for textures.
 =============================================================================*/
 
+#include "TextureDerivedData.h"
+
 #include "Algo/AllOf.h"
 #include "EngineCoreLogs.h"
 #include "Modules/ModuleManager.h"
@@ -1701,14 +1703,14 @@ int64 PutDerivedDataInCache(FTexturePlatformData* DerivedData, const FString& De
 
 #if WITH_EDITORONLY_DATA
 
-FGuid UTexture::BuildLightingGuidFromHashImpl()
+FGuid UE::TextureDerivedData::BuildLightingGuidFromHash(UTexture& Texture)
 {
 #if !WITH_EDITOR
 	return FGuid::NewGuid();
 #else
-	if (!GetPartial<FTextureBuildData>().Source.IsValid())
+	if (!Texture.GetPartial<FTextureBuildData>().Source.IsValid())
 	{
-		return FGuid::NewDeterministicGuid(GetPathName());
+		return FGuid::NewDeterministicGuid(Texture.GetPathName());
 	}
 
 	// Use the DDC key rather than reading just the texels, because the DDC key includes some lighting settings
@@ -1721,24 +1723,24 @@ FGuid UTexture::BuildLightingGuidFromHashImpl()
 	ITargetPlatformManagerModule* TPM = GetTargetPlatformManager();
 	if (!TPM)
 	{
-		return FGuid::NewDeterministicGuid(GetPathName());
+		return FGuid::NewDeterministicGuid(Texture.GetPathName());
 	}
 	ITargetPlatform* SettingsPlatform = TPM->FindTargetPlatform(TEXT("Windows"));
 	if (!SettingsPlatform)
 	{
-		return FGuid::NewDeterministicGuid(GetPathName());
+		return FGuid::NewDeterministicGuid(Texture.GetPathName());
 	}
 
 	TArray<FTextureBuildSettings> BuildSettings;
-	GetBuildSettingsForTargetPlatform(*this, SettingsPlatform, ETextureEncodeSpeed::Final,
+	GetBuildSettingsForTargetPlatform(Texture, SettingsPlatform, ETextureEncodeSpeed::Final,
 		BuildSettings, nullptr /* OutResultMetadataPerLayer */);
-	if (BuildSettings.IsEmpty() || BuildSettings.Num() < GetPartial<FTextureBuildData>().Source.GetNumLayers())
+	if (BuildSettings.IsEmpty() || BuildSettings.Num() < Texture.GetPartial<FTextureBuildData>().Source.GetNumLayers())
 	{
-		return FGuid::NewDeterministicGuid(GetPathName());
+		return FGuid::NewDeterministicGuid(Texture.GetPathName());
 	}
 
 	FString DerivedDataKey;
-	GetTextureDerivedDataKey(*this, BuildSettings.GetData(), DerivedDataKey);
+	GetTextureDerivedDataKey(Texture, BuildSettings.GetData(), DerivedDataKey);
 
 	FXxHash128Builder Hasher;
 	Hasher.Update(*DerivedDataKey, DerivedDataKey.Len() * sizeof(**DerivedDataKey));
@@ -1923,26 +1925,26 @@ void FTexturePlatformData::CancelCache()
 	}
 }
 
-bool FTexturePlatformData::IsAsyncWorkCompleteImpl() const
+bool UE::TextureDerivedData::IsAsyncWorkComplete(const FTexturePlatformData& PlatformData)
 {
-	return !AsyncTask || AsyncTask->Poll();
+	return !PlatformData.AsyncTask || PlatformData.AsyncTask->Poll();
 }
 
-void FTexturePlatformData::FinishCacheImpl()
+void UE::TextureDerivedData::FinishCache(FTexturePlatformData& PlatformData)
 {
-	if (AsyncTask)
+	if (PlatformData.AsyncTask)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FTexturePlatformData::FinishCache)
 		{
 			COOK_STAT(auto Timer = TextureCookStats::UsageStats.TimeAsyncWait());
 			bool bFoundInCache = false;
 			uint64 ProcessedByteCount = 0;
-			AsyncTask->Wait();
-			AsyncTask->Finalize(bFoundInCache, ProcessedByteCount);
+			PlatformData.AsyncTask->Wait();
+			PlatformData.AsyncTask->Finalize(bFoundInCache, ProcessedByteCount);
 			COOK_STAT(Timer.AddHitOrMiss(bFoundInCache ? FCookStats::CallStats::EHitOrMiss::Hit : FCookStats::CallStats::EHitOrMiss::Miss, int64(ProcessedByteCount)));
 		}
-		delete AsyncTask;
-		AsyncTask = nullptr;
+		delete PlatformData.AsyncTask;
+		PlatformData.AsyncTask = nullptr;
 	}
 }
 
@@ -2395,16 +2397,11 @@ static void EstimateOnDiskCompressionForTextureData(
 // Returns the future result of the compression, with the compressed byte count
 // in the first of the pair and the total in the second.
 //
-TFuture<TTuple<uint64, uint64>> FTexturePlatformData::LaunchEstimateOnDiskSizeTaskImpl(
-	FOodleDataCompression::ECompressor InOodleCompressor,
-	FOodleDataCompression::ECompressionLevel InOodleCompressionLevel,
-	uint32 InCompressionBlockSize,
-	FStringView InDebugContext
-	)
+TFuture<TTuple<uint64, uint64>> UE::TextureDerivedData::LaunchEstimateOnDiskSizeTask(FTexturePlatformData& PlatformData, FOodleDataCompression::ECompressor InOodleCompressor, FOodleDataCompression::ECompressionLevel InOodleCompressionLevel, uint32 InCompressionBlockSize, FStringView InDebugContext)
 {
 	TArray<TArray64<uint8>> MipData;
 	TArray<TArray64<uint8>> VTChunkData;
-	if (FetchAllTextureDataSynchronous(this, InDebugContext, MipData, VTChunkData) == false)
+	if (FetchAllTextureDataSynchronous(&PlatformData, InDebugContext, MipData, VTChunkData) == false)
 	{
 		return TFuture<TTuple<uint64, uint64>>();
 	}
@@ -2457,34 +2454,34 @@ void FTexturePlatformData::TouchStreamingMipDDCData(int32 InMipCount, FStringVie
 	LoadDerivedStreamingMips(*this, 0, InMipCount, true, DebugContext, [](int32, FSharedBuffer){});
 }
 
-bool FTexturePlatformData::TryInlineMipDataImpl(int32 FirstMipToLoad, FStringView DebugContext)
+bool UE::TextureDerivedData::TryInlineMipData(FTexturePlatformData& PlatformData, int32 FirstMipToLoad, FStringView DebugContext)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FTexturePlatformData::TryInlineMipData);
 
-	const auto StoreMip = [this](int32 MipIndex, FSharedBuffer MipBuffer)
+	const auto StoreMip = [&PlatformData](int32 MipIndex, FSharedBuffer MipBuffer)
 	{
-		FTexture2DMipMap& Mip = Mips[MipIndex];
+		FTexture2DMipMap& Mip = PlatformData.Mips[MipIndex];
 		Mip.BulkData.Lock(LOCK_READ_WRITE);
 		void* MipData = Mip.BulkData.Realloc(int64(MipBuffer.GetSize()));
 		FMemory::Memcpy(MipData, MipBuffer.GetData(), MipBuffer.GetSize());
 		Mip.BulkData.Unlock();
 	};
 
-	if (!LoadDerivedStreamingMips(*this, FirstMipToLoad, Mips.Num(), false, DebugContext, StoreMip))
+	if (!::LoadDerivedStreamingMips(PlatformData, FirstMipToLoad, PlatformData.Mips.Num(), false, DebugContext, StoreMip))
 	{
 		return false;
 	}
 
-	const auto StoreChunk = [this](int32 ChunkIndex, FSharedBuffer ChunkBuffer)
+	const auto StoreChunk = [&PlatformData](int32 ChunkIndex, FSharedBuffer ChunkBuffer)
 	{
-		FVirtualTextureDataChunk& Chunk = VTData->Chunks[ChunkIndex];
+		FVirtualTextureDataChunk& Chunk = PlatformData.VTData->Chunks[ChunkIndex];
 		Chunk.BulkData.Lock(LOCK_READ_WRITE);
 		void* ChunkData = Chunk.BulkData.Realloc(int64(ChunkBuffer.GetSize()));
 		FMemory::Memcpy(ChunkData, ChunkBuffer.GetData(), ChunkBuffer.GetSize());
 		Chunk.BulkData.Unlock();
 	};
 
-	if (VTData && !LoadDerivedStreamingVTChunks(VTData->Chunks, DebugContext, StoreChunk))
+	if (PlatformData.VTData && !LoadDerivedStreamingVTChunks(PlatformData.VTData->Chunks, DebugContext, StoreChunk))
 	{
 		return false;
 	}
@@ -2492,14 +2489,14 @@ bool FTexturePlatformData::TryInlineMipDataImpl(int32 FirstMipToLoad, FStringVie
 	return true;
 }
 
-bool FTexturePlatformData::LoadDerivedStreamingMipsImpl(int32 FirstMipToLoad, void** OutMipData, int64* OutMipSize, FStringView DebugContext, int32& NumMipsCached)
+bool UE::TextureDerivedData::LoadDerivedStreamingMips(FTexturePlatformData& PlatformData, int32 FirstMipToLoad, void** OutMipData, int64* OutMipSize, FStringView DebugContext, int32& NumMipsCached)
 {
-	const auto StoreMip = [this, OutMipData, OutMipSize, FirstMipToLoad, &NumMipsCached](int32 MipIndex, FSharedBuffer MipBuffer)
+	const auto StoreMip = [&PlatformData, OutMipData, OutMipSize, FirstMipToLoad, &NumMipsCached](int32 MipIndex, FSharedBuffer MipBuffer)
 	{
-		FTexture2DMipMap& Mip = Mips[MipIndex];
+		FTexture2DMipMap& Mip = PlatformData.Mips[MipIndex];
 
 		const int64 MipSize = static_cast<int64>(MipBuffer.GetSize());
-		CheckMipSize(Mip, PixelFormat, MipSize);
+		CheckMipSize(Mip, PlatformData.PixelFormat, MipSize);
 		NumMipsCached++;
 
 		if (OutMipData)
@@ -2513,7 +2510,7 @@ bool FTexturePlatformData::LoadDerivedStreamingMipsImpl(int32 FirstMipToLoad, vo
 		}
 	};
 
-	return LoadDerivedStreamingMips(*this, FirstMipToLoad, Mips.Num(), false, DebugContext, StoreMip);
+	return ::LoadDerivedStreamingMips(PlatformData, FirstMipToLoad, PlatformData.Mips.Num(), false, DebugContext, StoreMip);
 }
 
 bool FTexturePlatformData::AreDerivedMipsAvailable(FStringView Context) const
@@ -2627,7 +2624,7 @@ bool FTexturePlatformData::AreDerivedVTChunksAvailable() const
 
 #if WITH_EDITOR
 
-void UTexture::CachePlatformDataImpl(bool bAsyncCache, bool bAllowAsyncBuild, bool bAllowAsyncLoading, ITextureCompressorModule* Compressor, bool bForceRebuild)
+void UE::TextureDerivedData::CachePlatformData(UTexture& Texture, bool bAsyncCache, bool bAllowAsyncBuild, bool bAllowAsyncLoading, ITextureCompressorModule* Compressor, bool bForceRebuild)
 {
 	//
 	// NOTE this can be called off the main thread via FAsyncEncode<> for shadow/light maps!
@@ -2636,11 +2633,11 @@ void UTexture::CachePlatformDataImpl(bool bAsyncCache, bool bAllowAsyncBuild, bo
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(UTexture::CachePlatformData);
 
-	FTexturePlatformData** PlatformDataLinkPtr = GetRunningPlatformData();
+	FTexturePlatformData** PlatformDataLinkPtr = Texture.GetRunningPlatformData();
 	if (PlatformDataLinkPtr)
 	{
 		FTexturePlatformData*& PlatformDataLink = *PlatformDataLinkPtr;
-		if ( FApp::CanEverRender() && CanBuildPlatformData() )
+		if ( FApp::CanEverRender() && Texture.CanBuildPlatformData() )
 		{
 			bool bPerformCache = false;
 
@@ -2650,7 +2647,7 @@ void UTexture::CachePlatformDataImpl(bool bAsyncCache, bool bAllowAsyncBuild, bo
 				(bAllowAsyncLoading? ETextureCacheFlags::AllowAsyncLoading : ETextureCacheFlags::None) |
 				(bForceRebuild ? ETextureCacheFlags::ForceRebuild : ETextureCacheFlags::None);
 
-			ETextureEncodeSpeed EncodeSpeed = GetDesiredEncodeSpeed();
+			ETextureEncodeSpeed EncodeSpeed = Texture.GetDesiredEncodeSpeed();
 
 			//
 			// Step 1 of the caching process is to determine whether or not we need to actually
@@ -2669,18 +2666,18 @@ void UTexture::CachePlatformDataImpl(bool bAsyncCache, bool bAllowAsyncBuild, bo
 			{
 			case ETextureEncodeSpeed::FinalIfAvailable:
 				{
-					GetBuildSettingsForRunningPlatform(*this, ETextureEncodeSpeed::Final, BuildSettingsFetchFirst, &ResultMetadataFetchFirst);
-					GetBuildSettingsForRunningPlatform(*this, ETextureEncodeSpeed::Fast, BuildSettingsFetchOrBuild, &ResultMetadataFetchOrBuild);
+					GetBuildSettingsForRunningPlatform(Texture, ETextureEncodeSpeed::Final, BuildSettingsFetchFirst, &ResultMetadataFetchFirst);
+					GetBuildSettingsForRunningPlatform(Texture, ETextureEncodeSpeed::Fast, BuildSettingsFetchOrBuild, &ResultMetadataFetchOrBuild);
 					break;
 				}
 			case ETextureEncodeSpeed::Fast:
 				{
-					GetBuildSettingsForRunningPlatform(*this, ETextureEncodeSpeed::Fast, BuildSettingsFetchOrBuild, &ResultMetadataFetchOrBuild);
+					GetBuildSettingsForRunningPlatform(Texture, ETextureEncodeSpeed::Fast, BuildSettingsFetchOrBuild, &ResultMetadataFetchOrBuild);
 					break;
 				}
 			case ETextureEncodeSpeed::Final:
 				{
-					GetBuildSettingsForRunningPlatform(*this, ETextureEncodeSpeed::Final, BuildSettingsFetchOrBuild, &ResultMetadataFetchOrBuild);
+					GetBuildSettingsForRunningPlatform(Texture, ETextureEncodeSpeed::Final, BuildSettingsFetchOrBuild, &ResultMetadataFetchOrBuild);
 					break;
 				}
 			default:
@@ -2690,9 +2687,9 @@ void UTexture::CachePlatformDataImpl(bool bAsyncCache, bool bAllowAsyncBuild, bo
 			}
 
 			// If we're open in a texture editor, then we might have custom build settings.
-			if (GetPartial<FTextureBuildData>().TextureEditorCustomEncoding.IsValid())
+			if (Texture.GetPartial<FTextureBuildData>().TextureEditorCustomEncoding.IsValid())
 			{
-				TSharedPtr<FTextureEditorCustomEncode> CustomEncoding = GetPartial<FTextureBuildData>().TextureEditorCustomEncoding.Pin();
+				TSharedPtr<FTextureEditorCustomEncode> CustomEncoding = Texture.GetPartial<FTextureBuildData>().TextureEditorCustomEncoding.Pin();
 				if (CustomEncoding.IsValid() && // (threading) could have been destroyed between weak ptr IsValid and Pin
 					CustomEncoding->bUseCustomEncode)
 				{
@@ -2723,7 +2720,7 @@ void UTexture::CachePlatformDataImpl(bool bAsyncCache, bool bAllowAsyncBuild, bo
 				}
 			}
 
-			check(BuildSettingsFetchOrBuild.Num() == GetPartial<FTextureBuildData>().Source.GetNumLayers());
+			check(BuildSettingsFetchOrBuild.Num() == Texture.GetPartial<FTextureBuildData>().Source.GetNumLayers());
 
 			// The only time we don't cache is if we a) have existing data and b) it matches what we want.
 			bPerformCache = true;
@@ -2733,13 +2730,13 @@ void UTexture::CachePlatformDataImpl(bool bAsyncCache, bool bAllowAsyncBuild, bo
 
 				// Check if our keys match. If we have two, they both have to match, otherwise a change that only affects one
 				// might not cause a rebuild, leading to confusion in the texture editor.
-				if (IsUsingNewDerivedData() && (GetPartial<FTextureBuildData>().Source.GetNumLayers() == 1) && !BuildSettingsFetchOrBuild[0].bVirtualStreamable)
+				if (IsUsingNewDerivedData() && (Texture.GetPartial<FTextureBuildData>().Source.GetNumLayers() == 1) && !BuildSettingsFetchOrBuild[0].bVirtualStreamable)
 				{
 					// DDC2 version
 					using namespace UE::DerivedData;
 					if (const FTexturePlatformData::FStructuredDerivedDataKey* ExistingDerivedDataKey = PlatformDataLink->FetchOrBuildDerivedDataKey.TryGet<FTexturePlatformData::FStructuredDerivedDataKey>())
 					{
-						if (*ExistingDerivedDataKey != CreateTextureDerivedDataKey(*this, CacheFlags, BuildSettingsFetchOrBuild[0]))
+						if (*ExistingDerivedDataKey != CreateTextureDerivedDataKey(Texture, CacheFlags, BuildSettingsFetchOrBuild[0]))
 						{
 							bPerformCache = true;
 						}						
@@ -2749,7 +2746,7 @@ void UTexture::CachePlatformDataImpl(bool bAsyncCache, bool bAllowAsyncBuild, bo
 					{
 						if (const FTexturePlatformData::FStructuredDerivedDataKey* ExistingDerivedDataKey = PlatformDataLink->FetchFirstDerivedDataKey.TryGet<FTexturePlatformData::FStructuredDerivedDataKey>())
 						{
-							if (*ExistingDerivedDataKey != CreateTextureDerivedDataKey(*this, CacheFlags, BuildSettingsFetchFirst[0]))
+							if (*ExistingDerivedDataKey != CreateTextureDerivedDataKey(Texture, CacheFlags, BuildSettingsFetchFirst[0]))
 							{
 								bPerformCache = true;
 							}
@@ -2762,7 +2759,7 @@ void UTexture::CachePlatformDataImpl(bool bAsyncCache, bool bAllowAsyncBuild, bo
 					if (const FString* ExistingDerivedDataKey = PlatformDataLink->FetchOrBuildDerivedDataKey.TryGet<FString>())
 					{
 						FString DerivedDataKey;
-						GetTextureDerivedDataKey(*this, BuildSettingsFetchOrBuild.GetData(), DerivedDataKey);
+						GetTextureDerivedDataKey(Texture, BuildSettingsFetchOrBuild.GetData(), DerivedDataKey);
 						if (*ExistingDerivedDataKey != DerivedDataKey)
 						{
 							bPerformCache = true;
@@ -2774,7 +2771,7 @@ void UTexture::CachePlatformDataImpl(bool bAsyncCache, bool bAllowAsyncBuild, bo
 						if (const FString* ExistingDerivedDataKey = PlatformDataLink->FetchFirstDerivedDataKey.TryGet<FString>())
 						{
 							FString DerivedDataKey;
-							GetTextureDerivedDataKey(*this, BuildSettingsFetchFirst.GetData(), DerivedDataKey);
+							GetTextureDerivedDataKey(Texture, BuildSettingsFetchFirst.GetData(), DerivedDataKey);
 							if (*ExistingDerivedDataKey != DerivedDataKey)
 							{
 								bPerformCache = true;
@@ -2789,7 +2786,7 @@ void UTexture::CachePlatformDataImpl(bool bAsyncCache, bool bAllowAsyncBuild, bo
 				// Release our resource if there is existing derived data.
 				if (PlatformDataLink)
 				{
-					ReleaseResource();
+					Texture.ReleaseResource();
 
 					// Need to wait for any previous InitRHI() to complete before modifying PlatformData
 					// We could remove this flush if InitRHI() was modified to not access PlatformData directly
@@ -2801,7 +2798,7 @@ void UTexture::CachePlatformDataImpl(bool bAsyncCache, bool bAllowAsyncBuild, bo
 				}
 
 				PlatformDataLink->Cache(
-					*this, 
+					Texture, 
 					BuildSettingsFetchFirst.Num() ? BuildSettingsFetchFirst.GetData() : nullptr, 
 					BuildSettingsFetchOrBuild.GetData(), 
 					ResultMetadataFetchFirst.Num() ? ResultMetadataFetchFirst.GetData() : nullptr,
@@ -2818,22 +2815,22 @@ void UTexture::CachePlatformDataImpl(bool bAsyncCache, bool bAllowAsyncBuild, bo
 	}
 }
 
-void UTexture::BeginCachePlatformDataImpl()
+void UE::TextureDerivedData::BeginCachePlatformData(UTexture& Texture)
 {
-	CachePlatformData(true, true, true);
+	Texture.CachePlatformData(true, true, true);
 }
 
-void UTexture::BeginCacheForCookedPlatformDataImpl( const ITargetPlatform *TargetPlatform )
+void UE::TextureDerivedData::BeginCacheForCookedPlatformData(UTexture& Texture, const ITargetPlatform *TargetPlatform)
 {
 	// @todo Oodle : if TargetPlatform->IsServerOnly() early exit?
 
-	if ( ! CanBuildPlatformData(TargetPlatform) )
+	if ( ! Texture.CanBuildPlatformData(TargetPlatform) )
 	{
 		return;
 	}
 
-	TMap<FString, FTexturePlatformData*>* CookedPlatformDataPtr = GetCookedPlatformData();
-	if (CookedPlatformDataPtr && !GetOutermost()->HasAnyPackageFlags(PKG_FilterEditorOnly))
+	TMap<FString, FTexturePlatformData*>* CookedPlatformDataPtr = Texture.GetCookedPlatformData();
+	if (CookedPlatformDataPtr && !Texture.GetOutermost()->HasAnyPackageFlags(PKG_FilterEditorOnly))
 	{
 		TMap<FString,FTexturePlatformData*>& CookedPlatformData = *CookedPlatformDataPtr;
 		
@@ -2844,23 +2841,23 @@ void UTexture::BeginCacheForCookedPlatformDataImpl( const ITargetPlatform *Targe
 		bool HaveFetch = false;
 		TArray< TArray<FTextureBuildSettings> > BuildSettingsToCacheFetch; // can be empty
 		TArray< TArray<FTextureBuildSettings> > BuildSettingsToCacheFetchOrBuild;
-		ETextureEncodeSpeed EncodeSpeed = GetDesiredEncodeSpeed();
+		ETextureEncodeSpeed EncodeSpeed = Texture.GetDesiredEncodeSpeed();
 		if (EncodeSpeed == ETextureEncodeSpeed::FinalIfAvailable)
 		{			
 			FTextureBuildSettings BuildSettingsFinal, BuildSettingsFast;
-			GetTextureBuildSettings(*this, UE::TargetPlatformQueries::GetLODSettings(*TargetPlatform), *TargetPlatform, ETextureEncodeSpeed::Final, BuildSettingsFinal, nullptr);
-			GetTextureBuildSettings(*this, UE::TargetPlatformQueries::GetLODSettings(*TargetPlatform), *TargetPlatform, ETextureEncodeSpeed::Fast, BuildSettingsFast, nullptr);
+			GetTextureBuildSettings(Texture, UE::TargetPlatformQueries::GetLODSettings(*TargetPlatform), *TargetPlatform, ETextureEncodeSpeed::Final, BuildSettingsFinal, nullptr);
+			GetTextureBuildSettings(Texture, UE::TargetPlatformQueries::GetLODSettings(*TargetPlatform), *TargetPlatform, ETextureEncodeSpeed::Fast, BuildSettingsFast, nullptr);
 
 			// Try and fetch Final, but build Fast.
-			GetBuildSettingsPerFormat(*this, BuildSettingsFinal, nullptr, TargetPlatform, ETextureEncodeSpeed::Final, BuildSettingsToCacheFetch, nullptr);
-			GetBuildSettingsPerFormat(*this, BuildSettingsFast, nullptr, TargetPlatform, ETextureEncodeSpeed::Fast, BuildSettingsToCacheFetchOrBuild, nullptr);
+			GetBuildSettingsPerFormat(Texture, BuildSettingsFinal, nullptr, TargetPlatform, ETextureEncodeSpeed::Final, BuildSettingsToCacheFetch, nullptr);
+			GetBuildSettingsPerFormat(Texture, BuildSettingsFast, nullptr, TargetPlatform, ETextureEncodeSpeed::Fast, BuildSettingsToCacheFetchOrBuild, nullptr);
 			HaveFetch = true;
 		}
 		else
 		{
 			FTextureBuildSettings BuildSettings;
-			GetTextureBuildSettings(*this, UE::TargetPlatformQueries::GetLODSettings(*TargetPlatform), *TargetPlatform, EncodeSpeed, BuildSettings, nullptr);
-			GetBuildSettingsPerFormat(*this, BuildSettings, nullptr, TargetPlatform, EncodeSpeed, BuildSettingsToCacheFetchOrBuild, nullptr);
+			GetTextureBuildSettings(Texture, UE::TargetPlatformQueries::GetLODSettings(*TargetPlatform), *TargetPlatform, EncodeSpeed, BuildSettings, nullptr);
+			GetBuildSettingsPerFormat(Texture, BuildSettings, nullptr, TargetPlatform, EncodeSpeed, BuildSettingsToCacheFetchOrBuild, nullptr);
 		}
 		
 		// Cull redundant settings by comparing derived data keys.
@@ -2872,10 +2869,10 @@ void UTexture::BeginCacheForCookedPlatformDataImpl( const ITargetPlatform *Targe
 		for (int32 i=0; i<BuildSettingsToCacheFetchOrBuild.Num(); i++)
 		{
 			TArray<FTextureBuildSettings>& LayerBuildSettingsFetchOrBuild = BuildSettingsToCacheFetchOrBuild[i];
-			check(LayerBuildSettingsFetchOrBuild.Num() == GetPartial<FTextureBuildData>().Source.GetNumLayers());
+			check(LayerBuildSettingsFetchOrBuild.Num() == Texture.GetPartial<FTextureBuildData>().Source.GetNumLayers());
 
 			FString DerivedDataKeyFetchOrBuild;
-			GetTextureDerivedDataKey(*this, LayerBuildSettingsFetchOrBuild.GetData(), DerivedDataKeyFetchOrBuild);
+			GetTextureDerivedDataKey(Texture, LayerBuildSettingsFetchOrBuild.GetData(), DerivedDataKeyFetchOrBuild);
 
 			if (BuildSettingsCacheKeysFetchOrBuild.Find(DerivedDataKeyFetchOrBuild) != INDEX_NONE)
 			{
@@ -2902,7 +2899,7 @@ void UTexture::BeginCacheForCookedPlatformDataImpl( const ITargetPlatform *Targe
 
 			FTexturePlatformData* PlatformDataToCache = new FTexturePlatformData();
 			PlatformDataToCache->Cache(
-				*this,
+				Texture,
 				HaveFetch ? BuildSettingsToCacheFetch[SettingsIndex].GetData() : nullptr,
 				BuildSettingsToCacheFetchOrBuild[SettingsIndex].GetData(),
 				nullptr,
@@ -2916,14 +2913,14 @@ void UTexture::BeginCacheForCookedPlatformDataImpl( const ITargetPlatform *Targe
 	}
 }
 
-void UTexture::ClearCachedCookedPlatformDataImpl( const ITargetPlatform* TargetPlatform )
+void UE::TextureDerivedData::ClearCachedCookedPlatformData(UTexture& Texture, const ITargetPlatform* TargetPlatform)
 {
-	if ( ! CanBuildPlatformData(TargetPlatform) )
+	if ( ! Texture.CanBuildPlatformData(TargetPlatform) )
 	{
 		return;
 	}
 
-	TMap<FString, FTexturePlatformData*> *CookedPlatformDataPtr = GetCookedPlatformData();
+	TMap<FString, FTexturePlatformData*> *CookedPlatformDataPtr = Texture.GetCookedPlatformData();
 
 	if ( CookedPlatformDataPtr )
 	{
@@ -2939,19 +2936,19 @@ void UTexture::ClearCachedCookedPlatformDataImpl( const ITargetPlatform* TargetP
 		// bother generating the Fetch one.
 		// Retrieve formats to cache for target platform.			
 		TArray< TArray<FTextureBuildSettings> > BuildSettingsForPlatform;
-		ETextureEncodeSpeed EncodeSpeed = GetDesiredEncodeSpeed();
+		ETextureEncodeSpeed EncodeSpeed = Texture.GetDesiredEncodeSpeed();
 		if (EncodeSpeed == ETextureEncodeSpeed::FinalIfAvailable ||
 			EncodeSpeed == ETextureEncodeSpeed::Fast)
 		{
 			FTextureBuildSettings BuildSettings;
-			GetTextureBuildSettings(*this, UE::TargetPlatformQueries::GetLODSettings(*TargetPlatform), *TargetPlatform, ETextureEncodeSpeed::Fast, BuildSettings, nullptr);
-			GetBuildSettingsPerFormat(*this, BuildSettings, nullptr, TargetPlatform, ETextureEncodeSpeed::Fast, BuildSettingsForPlatform, nullptr);
+			GetTextureBuildSettings(Texture, UE::TargetPlatformQueries::GetLODSettings(*TargetPlatform), *TargetPlatform, ETextureEncodeSpeed::Fast, BuildSettings, nullptr);
+			GetBuildSettingsPerFormat(Texture, BuildSettings, nullptr, TargetPlatform, ETextureEncodeSpeed::Fast, BuildSettingsForPlatform, nullptr);
 		}
 		else
 		{
 			FTextureBuildSettings BuildSettings;
-			GetTextureBuildSettings(*this, UE::TargetPlatformQueries::GetLODSettings(*TargetPlatform), *TargetPlatform, ETextureEncodeSpeed::Final, BuildSettings, nullptr);
-			GetBuildSettingsPerFormat(*this, BuildSettings, nullptr, TargetPlatform, ETextureEncodeSpeed::Final, BuildSettingsForPlatform, nullptr);
+			GetTextureBuildSettings(Texture, UE::TargetPlatformQueries::GetLODSettings(*TargetPlatform), *TargetPlatform, ETextureEncodeSpeed::Final, BuildSettings, nullptr);
+			GetBuildSettingsPerFormat(Texture, BuildSettings, nullptr, TargetPlatform, ETextureEncodeSpeed::Final, BuildSettingsForPlatform, nullptr);
 		}
 		
 		// If the cooked platform data contains our data, evict it
@@ -2959,10 +2956,10 @@ void UTexture::ClearCachedCookedPlatformDataImpl( const ITargetPlatform* TargetP
 		// FTargetPlatformSet track what platforms the data is valid for. Once all are cleared, wipe...
 		for (int32 SettingsIndex = 0; SettingsIndex < BuildSettingsForPlatform.Num(); ++SettingsIndex)
 		{
-			check(BuildSettingsForPlatform[SettingsIndex].Num() == GetPartial<FTextureBuildData>().Source.GetNumLayers());
+			check(BuildSettingsForPlatform[SettingsIndex].Num() == Texture.GetPartial<FTextureBuildData>().Source.GetNumLayers());
 
 			FString DerivedDataKey;
-			GetTextureDerivedDataKey(*this, BuildSettingsForPlatform[SettingsIndex].GetData(), DerivedDataKey);
+			GetTextureDerivedDataKey(Texture, BuildSettingsForPlatform[SettingsIndex].GetData(), DerivedDataKey);
 
 			if ( CookedPlatformData.Contains( DerivedDataKey ) )
 			{
@@ -2973,9 +2970,9 @@ void UTexture::ClearCachedCookedPlatformDataImpl( const ITargetPlatform* TargetP
 	}
 }
 
-void UTexture::ClearAllCachedCookedPlatformDataImpl()
+void UE::TextureDerivedData::ClearAllCachedCookedPlatformData(UTexture& Texture)
 {
-	TMap<FString, FTexturePlatformData*> *CookedPlatformDataPtr = GetCookedPlatformData();
+	TMap<FString, FTexturePlatformData*> *CookedPlatformDataPtr = Texture.GetCookedPlatformData();
 
 	if ( CookedPlatformDataPtr )
 	{
@@ -2990,11 +2987,11 @@ void UTexture::ClearAllCachedCookedPlatformDataImpl()
 	}
 }
 
-bool UTexture::IsCachedCookedPlatformDataLoadedImpl(const ITargetPlatform* TargetPlatform)
+bool UE::TextureDerivedData::IsCachedCookedPlatformDataLoaded(UTexture& Texture, const ITargetPlatform* TargetPlatform)
 {
 	// @todo Oodle : if TargetPlatform->IsServerOnly() early exit?
 
-	const TMap<FString, FTexturePlatformData*>* CookedPlatformDataPtr = GetCookedPlatformData();
+	const TMap<FString, FTexturePlatformData*>* CookedPlatformDataPtr = Texture.GetCookedPlatformData();
 	if (!CookedPlatformDataPtr)
 	{
 		// when WITH_EDITOR is 0, the derived classes don't compile their GetCookedPlatformData()
@@ -3003,47 +3000,47 @@ bool UTexture::IsCachedCookedPlatformDataLoadedImpl(const ITargetPlatform* Targe
 		return true; 
 	}
 
-	if ( ! CanBuildPlatformData(TargetPlatform) )
+	if ( ! Texture.CanBuildPlatformData(TargetPlatform) )
 	{
 		return true; // signify that the cook should move on without us.
 	}
 
 	// CookedPlatformData is keyed off of FetchOrBuild settings.
-	ETextureEncodeSpeed EncodeSpeed = GetDesiredEncodeSpeed();
+	ETextureEncodeSpeed EncodeSpeed = Texture.GetDesiredEncodeSpeed();
 
 	TArray<TArray<FTextureBuildSettings>> BuildSettingsAllFormats;	
 	if (EncodeSpeed == ETextureEncodeSpeed::Fast ||
 		EncodeSpeed == ETextureEncodeSpeed::FinalIfAvailable)
 	{
 		FTextureBuildSettings BuildSettings;
-		GetTextureBuildSettings(*this, UE::TargetPlatformQueries::GetLODSettings(*TargetPlatform), *TargetPlatform, ETextureEncodeSpeed::Fast, BuildSettings, nullptr);
-		GetBuildSettingsPerFormat(*this, BuildSettings, nullptr, TargetPlatform, ETextureEncodeSpeed::Fast, BuildSettingsAllFormats, nullptr);
+		GetTextureBuildSettings(Texture, UE::TargetPlatformQueries::GetLODSettings(*TargetPlatform), *TargetPlatform, ETextureEncodeSpeed::Fast, BuildSettings, nullptr);
+		GetBuildSettingsPerFormat(Texture, BuildSettings, nullptr, TargetPlatform, ETextureEncodeSpeed::Fast, BuildSettingsAllFormats, nullptr);
 	}
 	else
 	{
 		FTextureBuildSettings BuildSettings;
-		GetTextureBuildSettings(*this, UE::TargetPlatformQueries::GetLODSettings(*TargetPlatform), *TargetPlatform, ETextureEncodeSpeed::Final, BuildSettings, nullptr);
-		GetBuildSettingsPerFormat(*this, BuildSettings, nullptr, TargetPlatform, ETextureEncodeSpeed::Final, BuildSettingsAllFormats, nullptr);
+		GetTextureBuildSettings(Texture, UE::TargetPlatformQueries::GetLODSettings(*TargetPlatform), *TargetPlatform, ETextureEncodeSpeed::Final, BuildSettings, nullptr);
+		GetBuildSettingsPerFormat(Texture, BuildSettings, nullptr, TargetPlatform, ETextureEncodeSpeed::Final, BuildSettingsAllFormats, nullptr);
 	}
 	
 	// on server-only platforms, BuildSettingsAllFormats is empty
 
 	for (const TArray<FTextureBuildSettings>& FormatBuildSettings : BuildSettingsAllFormats)
 	{
-		check(FormatBuildSettings.Num() == GetPartial<FTextureBuildData>().Source.GetNumLayers());
+		check(FormatBuildSettings.Num() == Texture.GetPartial<FTextureBuildData>().Source.GetNumLayers());
 
 		FString DerivedDataKey;
-		GetTextureDerivedDataKey(*this, FormatBuildSettings.GetData(), DerivedDataKey);
+		GetTextureDerivedDataKey(Texture, FormatBuildSettings.GetData(), DerivedDataKey);
 
 		FTexturePlatformData* PlatformData = (*CookedPlatformDataPtr).FindRef(DerivedDataKey);
 
 		// begin cache hasn't been called
 		if (!PlatformData)
 		{
-			if (!HasAnyFlags(RF_ClassDefaultObject) && GetPartial<FTextureBuildData>().Source.SizeX != 0 && GetPartial<FTextureBuildData>().Source.SizeY != 0)
+			if (!Texture.HasAnyFlags(RF_ClassDefaultObject) && Texture.GetPartial<FTextureBuildData>().Source.GetSizeX() != 0 && Texture.GetPartial<FTextureBuildData>().Source.GetSizeY() != 0)
 			{
 				// In case an UpdateResource happens, cooked platform data might be cleared and we might need to reschedule
-				BeginCacheForCookedPlatformData(TargetPlatform);
+				Texture.BeginCacheForCookedPlatformData(TargetPlatform);
 			}
 			return false;
 		}
@@ -3062,9 +3059,9 @@ bool UTexture::IsCachedCookedPlatformDataLoadedImpl(const ITargetPlatform* Targe
 	return true;
 }
 
-bool UTexture::IsAsyncCacheCompleteImpl() const
+bool UE::TextureDerivedData::IsAsyncCacheComplete(const UTexture& Texture)
 {
-	if (const FTexturePlatformData* const* RunningPlatformDataPtr = const_cast<UTexture*>(this)->GetRunningPlatformData())
+	if (const FTexturePlatformData* const* RunningPlatformDataPtr = const_cast<UTexture*>(&Texture)->GetRunningPlatformData())
 	{
 		if (const FTexturePlatformData* PlatformData = *RunningPlatformDataPtr)
 		{
@@ -3075,7 +3072,7 @@ bool UTexture::IsAsyncCacheCompleteImpl() const
 		}
 	}
 
-	if (const TMap<FString, FTexturePlatformData*>* CookedPlatformDataPtr = const_cast<UTexture*>(this)->GetCookedPlatformData())
+	if (const TMap<FString, FTexturePlatformData*>* CookedPlatformDataPtr = const_cast<UTexture*>(&Texture)->GetCookedPlatformData())
 	{
 		for (const TTuple<FString, FTexturePlatformData*>& Kvp : *CookedPlatformDataPtr)
 		{
@@ -3092,11 +3089,11 @@ bool UTexture::IsAsyncCacheCompleteImpl() const
 	return true;
 }
 
-bool UTexture::TryCancelCachePlatformDataImpl()
+bool UE::TextureDerivedData::TryCancelCachePlatformData(UTexture& Texture)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UTexture::TryCancelCachePlatformData);
 
-	FTexturePlatformData* const* RunningPlatformDataPtr = GetRunningPlatformData();
+	FTexturePlatformData* const* RunningPlatformDataPtr = Texture.GetRunningPlatformData();
 	if (RunningPlatformDataPtr)
 	{
 		FTexturePlatformData* RunningPlatformData = *RunningPlatformDataPtr;
@@ -3106,7 +3103,7 @@ bool UTexture::TryCancelCachePlatformDataImpl()
 		}
 	}
 
-	TMap<FString, FTexturePlatformData*>* CookedPlatformDataPtr = GetCookedPlatformData();
+	TMap<FString, FTexturePlatformData*>* CookedPlatformDataPtr = Texture.GetCookedPlatformData();
 	if (CookedPlatformDataPtr)
 	{
 		for (TTuple<FString, FTexturePlatformData*>& Kvp : *CookedPlatformDataPtr)
@@ -3122,22 +3119,22 @@ bool UTexture::TryCancelCachePlatformDataImpl()
 	return true;
 }
 
-void UTexture::FinishCachePlatformDataImpl()
+void UE::TextureDerivedData::FinishCachePlatformData(UTexture& Texture)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UTexture::FinishCachePlatformData);
 
-	FTexturePlatformData** RunningPlatformDataPtr = GetRunningPlatformData();
+	FTexturePlatformData** RunningPlatformDataPtr = Texture.GetRunningPlatformData();
 	if (RunningPlatformDataPtr)
 	{
 		FTexturePlatformData*& RunningPlatformData = *RunningPlatformDataPtr;
 		
-		if (CanBuildPlatformData() && FApp::CanEverRender())
+		if (Texture.CanBuildPlatformData() && FApp::CanEverRender())
 		{
 			if ( RunningPlatformData == NULL )
 			{
 				// begin cache never called
 				//  do a non-async cache :
-				CachePlatformData();
+				Texture.CachePlatformData();
 			}
 			else
 			{
@@ -3151,23 +3148,23 @@ void UTexture::FinishCachePlatformDataImpl()
 	//  this is not a good place to put code that finalizes caching
 }
 
-void UTexture::ForceRebuildPlatformDataImpl()
+void UE::TextureDerivedData::ForceRebuildPlatformData(UTexture& Texture)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UTexture::ForceRebuildPlatformData)
 
-	FTexturePlatformData** PlatformDataLinkPtr = GetRunningPlatformData();
+	FTexturePlatformData** PlatformDataLinkPtr = Texture.GetRunningPlatformData();
 	if (PlatformDataLinkPtr && *PlatformDataLinkPtr && FApp::CanEverRender())
 	{
 		// Cache() will clear FTexturePlatformData::Mips which can be accessed by the streaming update
-		WaitForPendingInitOrStreaming();
+		Texture.WaitForPendingInitOrStreaming();
 
 		// Make sure the flush actually releases our resource.
-		ReleaseResource();
+		Texture.ReleaseResource();
 
 		FTexturePlatformData *&PlatformDataLink = *PlatformDataLinkPtr;
 		FlushRenderingCommands();
 
-		ETextureEncodeSpeed EncodeSpeed = GetDesiredEncodeSpeed();
+		ETextureEncodeSpeed EncodeSpeed = Texture.GetDesiredEncodeSpeed();
 
 		// Since we are forcing a rebuild, build what is desired rather than what is available
 		if (EncodeSpeed == ETextureEncodeSpeed::FinalIfAvailable)
@@ -3177,12 +3174,12 @@ void UTexture::ForceRebuildPlatformDataImpl()
 
 		TArray<FTextureBuildSettings> BuildSettingsFetchOrBuild;
 		TArray<FTexturePlatformData::FTextureEncodeResultMetadata> ResultMetadataFetchOrBuild;
-		GetBuildSettingsForRunningPlatform(*this, EncodeSpeed, BuildSettingsFetchOrBuild, &ResultMetadataFetchOrBuild);
+		GetBuildSettingsForRunningPlatform(Texture, EncodeSpeed, BuildSettingsFetchOrBuild, &ResultMetadataFetchOrBuild);
 		
-		check(BuildSettingsFetchOrBuild.Num() == GetPartial<FTextureBuildData>().Source.GetNumLayers());
+		check(BuildSettingsFetchOrBuild.Num() == Texture.GetPartial<FTextureBuildData>().Source.GetNumLayers());
 
 		PlatformDataLink->Cache(
-			*this,
+			Texture,
 			nullptr,
 			BuildSettingsFetchOrBuild.GetData(),
 			nullptr,
@@ -3192,11 +3189,11 @@ void UTexture::ForceRebuildPlatformDataImpl()
 			);
 
 		// The build was synchronous but we still need to complete the compilation.
-		BlockOnAnyAsyncBuild();
+		Texture.BlockOnAnyAsyncBuild();
 	}
 }
 
-void UTexture::SerializeCookedPlatformDataImpl(FArchive& Ar, const bool bSerializeMipData)
+void UE::TextureDerivedData::SerializeCookedPlatformData(UTexture& Texture, FArchive& Ar, const bool bSerializeMipData)
 {
 	UEnum* PixelFormatEnum = UTexture::GetPixelFormatEnum();
 
@@ -3206,10 +3203,10 @@ void UTexture::SerializeCookedPlatformDataImpl(FArchive& Ar, const bool bSeriali
 		{
 			TArray<FTexturePlatformData*> PlatformDataToSerialize;
 
-			if (GetOutermost()->bIsCookedForEditor)
+			if (Texture.GetOutermost()->bIsCookedForEditor)
 			{
 				// For cooked packages, simply grab the current platform data and serialize it
-				FTexturePlatformData** RunningPlatformDataPtr = GetRunningPlatformData();
+				FTexturePlatformData** RunningPlatformDataPtr = Texture.GetRunningPlatformData();
 				if (RunningPlatformDataPtr == nullptr)
 				{
 					return;
@@ -3221,49 +3218,49 @@ void UTexture::SerializeCookedPlatformDataImpl(FArchive& Ar, const bool bSeriali
 				}
 				PlatformDataToSerialize.Add(RunningPlatformData);
 			}
-			else if (CanBuildPlatformData())
+			else if (Texture.CanBuildPlatformData())
 			{
-				TMap<FString, FTexturePlatformData*> *CookedPlatformDataPtr = GetCookedPlatformData();
+				TMap<FString, FTexturePlatformData*> *CookedPlatformDataPtr = Texture.GetCookedPlatformData();
 				if (CookedPlatformDataPtr == nullptr)
 				{
 					return;
 				}
 
 				// Kick off builds for anything we don't have on hand already.
-				ETextureEncodeSpeed EncodeSpeed = GetDesiredEncodeSpeed();
+				ETextureEncodeSpeed EncodeSpeed = Texture.GetDesiredEncodeSpeed();
 
 				TArray< TArray<FTextureBuildSettings> > BuildSettingsToCacheFetch;
 				TArray< TArray<FTextureBuildSettings> > BuildSettingsToCacheFetchOrBuild;
 				if (EncodeSpeed == ETextureEncodeSpeed::FinalIfAvailable)
 				{
 					FTextureBuildSettings BuildSettingsFetch;
-					GetTextureBuildSettings(*this, UE::TargetPlatformQueries::GetLODSettings(*Ar.CookingTarget()), *Ar.CookingTarget(), ETextureEncodeSpeed::Final, BuildSettingsFetch, nullptr);
-					GetBuildSettingsPerFormat(*this, BuildSettingsFetch, nullptr, Ar.CookingTarget(), ETextureEncodeSpeed::Final, BuildSettingsToCacheFetch, nullptr);
+					GetTextureBuildSettings(Texture, UE::TargetPlatformQueries::GetLODSettings(*Ar.CookingTarget()), *Ar.CookingTarget(), ETextureEncodeSpeed::Final, BuildSettingsFetch, nullptr);
+					GetBuildSettingsPerFormat(Texture, BuildSettingsFetch, nullptr, Ar.CookingTarget(), ETextureEncodeSpeed::Final, BuildSettingsToCacheFetch, nullptr);
 
 					FTextureBuildSettings BuildSettingsFetchOrBuild;
-					GetTextureBuildSettings(*this, UE::TargetPlatformQueries::GetLODSettings(*Ar.CookingTarget()), *Ar.CookingTarget(), ETextureEncodeSpeed::Fast, BuildSettingsFetchOrBuild, nullptr);
-					GetBuildSettingsPerFormat(*this, BuildSettingsFetchOrBuild, nullptr, Ar.CookingTarget(), ETextureEncodeSpeed::Fast, BuildSettingsToCacheFetchOrBuild, nullptr);
+					GetTextureBuildSettings(Texture, UE::TargetPlatformQueries::GetLODSettings(*Ar.CookingTarget()), *Ar.CookingTarget(), ETextureEncodeSpeed::Fast, BuildSettingsFetchOrBuild, nullptr);
+					GetBuildSettingsPerFormat(Texture, BuildSettingsFetchOrBuild, nullptr, Ar.CookingTarget(), ETextureEncodeSpeed::Fast, BuildSettingsToCacheFetchOrBuild, nullptr);
 				}
 				else
 				{
 					FTextureBuildSettings BuildSettingsFetchOrBuild;
-					GetTextureBuildSettings(*this, UE::TargetPlatformQueries::GetLODSettings(*Ar.CookingTarget()), *Ar.CookingTarget(), EncodeSpeed, BuildSettingsFetchOrBuild, nullptr);
-					GetBuildSettingsPerFormat(*this, BuildSettingsFetchOrBuild, nullptr, Ar.CookingTarget(), EncodeSpeed, BuildSettingsToCacheFetchOrBuild, nullptr);
+					GetTextureBuildSettings(Texture, UE::TargetPlatformQueries::GetLODSettings(*Ar.CookingTarget()), *Ar.CookingTarget(), EncodeSpeed, BuildSettingsFetchOrBuild, nullptr);
+					GetBuildSettingsPerFormat(Texture, BuildSettingsFetchOrBuild, nullptr, Ar.CookingTarget(), EncodeSpeed, BuildSettingsToCacheFetchOrBuild, nullptr);
 				}
 
 				for (int32 SettingIndex = 0; SettingIndex < BuildSettingsToCacheFetchOrBuild.Num(); SettingIndex++)
 				{
-					check(BuildSettingsToCacheFetchOrBuild[SettingIndex].Num() == GetPartial<FTextureBuildData>().Source.GetNumLayers());
+					check(BuildSettingsToCacheFetchOrBuild[SettingIndex].Num() == Texture.GetPartial<FTextureBuildData>().Source.GetNumLayers());
 
 					// CookedPlatformData is keyed off of the fetchorbuild key.
 					FString DerivedDataKeyFetchOrBuild;
-					GetTextureDerivedDataKey(*this, BuildSettingsToCacheFetchOrBuild[SettingIndex].GetData(), DerivedDataKeyFetchOrBuild);
+					GetTextureDerivedDataKey(Texture, BuildSettingsToCacheFetchOrBuild[SettingIndex].GetData(), DerivedDataKeyFetchOrBuild);
 
 					FTexturePlatformData *PlatformDataPtr = (*CookedPlatformDataPtr).FindRef(DerivedDataKeyFetchOrBuild);
 					if (PlatformDataPtr == NULL)
 					{
 						PlatformDataPtr = new FTexturePlatformData();
-						PlatformDataPtr->Cache(*this, 
+						PlatformDataPtr->Cache(Texture, 
 							BuildSettingsToCacheFetch.Num() ? BuildSettingsToCacheFetch[SettingIndex].GetData() : nullptr,
 							BuildSettingsToCacheFetchOrBuild[SettingIndex].GetData(), 
 							nullptr,
@@ -3279,7 +3276,7 @@ void UTexture::SerializeCookedPlatformDataImpl(FArchive& Ar, const bool bSeriali
 
 			// set DidSerializeStreamingMipsForPlatform to false, then it will change to true if any SerializeCooked makes streaming mips
 			const FString PlatformName = Ar.CookingTarget()->PlatformName();
-			GetPartial<FTextureBuildData>().DidSerializeStreamingMipsForPlatform.Add( PlatformName, false );
+			Texture.GetPartial<FTextureBuildData>().DidSerializeStreamingMipsForPlatform.Add( PlatformName, false );
 
 			// this iteration is over NumLayers :
 			for (FTexturePlatformData* PlatformDataToSave : PlatformDataToSerialize)
@@ -3298,10 +3295,10 @@ void UTexture::SerializeCookedPlatformDataImpl(FArchive& Ar, const bool bSeriali
 				}
 
 				// Pass streamable flag for inlining mips
-				bool bTextureIsStreamable = UE::Cook::GetTextureCookHost().IsStreamable(*this, *Ar.CookingTarget());
+				bool bTextureIsStreamable = UE::Cook::GetTextureCookHost().IsStreamable(Texture, *Ar.CookingTarget());
 
 				// serialize the platform data
-				PlatformDataToSave->SerializeCooked(Ar, this, bTextureIsStreamable, bSerializeMipData);
+				PlatformDataToSave->SerializeCooked(Ar, &Texture, bTextureIsStreamable, bSerializeMipData);
 
 				// go back and patch the skip offset
 				SkipOffset = Ar.Tell() - SkipOffsetLoc;
@@ -3370,7 +3367,7 @@ bool TryWriteCookDeterminismDiagnostics(FCbWriter& Writer, UTexture* Texture, co
 // return value false for critical errors
 // may return true even if nothing was done; check OutMadeChanges
 // InOutImage is modified in place ; output image will be same format but changed dimensions
-bool UTexture::DownsizeImageUsingTextureSettingsImpl(const ITargetPlatform* TargetPlatform, FImage& InOutImage, int32 TargetSize, int32 LayerIndex, bool & OutMadeChanges) const
+bool UE::TextureDerivedData::DownsizeImageUsingTextureSettings(const UTexture& Texture, const ITargetPlatform* TargetPlatform, FImage& InOutImage, int32 TargetSize, int32 LayerIndex, bool & OutMadeChanges)
 {
 	// resize so that the largest dimension is <= TargetSize
 	OutMadeChanges = false;
@@ -3391,7 +3388,7 @@ bool UTexture::DownsizeImageUsingTextureSettingsImpl(const ITargetPlatform* Targ
 
 	// Ideally this code wouldn't live here but at the moment of writing this code the coupling between the texture and the texture compressor make it hard to move that logic elsewhere
 	TArray<FTextureBuildSettings> SettingPerLayer;
-	GetBuildSettingsForTargetPlatform(*this, TargetPlatform, ETextureEncodeSpeed::Final, SettingPerLayer, nullptr);
+	GetBuildSettingsForTargetPlatform(Texture, TargetPlatform, ETextureEncodeSpeed::Final, SettingPerLayer, nullptr);
 
 	if (LayerIndex >= SettingPerLayer.Num())
 	{
@@ -3411,7 +3408,7 @@ bool UTexture::DownsizeImageUsingTextureSettingsImpl(const ITargetPlatform* Targ
 	// make sure modern options are set:
 	BuildSettings.bUseNewMipFilter = true;
 	BuildSettings.bSharpenWithoutColorShift = false;
-	if ( IsNormalMap() )
+	if ( Texture.IsNormalMap() )
 	{
 		BuildSettings.bNormalizeNormals = true;
 	}
@@ -3427,7 +3424,7 @@ bool UTexture::DownsizeImageUsingTextureSettingsImpl(const ITargetPlatform* Targ
 
 	// we turned off bCubeMap, make sure cube face filters clamp, not wrap
 	//  see ComputeAddressMode
-	if ( GetTextureClass() == ETextureClass::Cube || GetTextureClass() == ETextureClass::CubeArray )
+	if ( Texture.GetTextureClass() == ETextureClass::Cube || Texture.GetTextureClass() == ETextureClass::CubeArray )
 	{
 		// for 6-face cubes, just clamp
 		// for LatLong we want to Clamp Y but Wrap X ; that's not supported so just clamp
@@ -3481,7 +3478,7 @@ bool UTexture::DownsizeImageUsingTextureSettingsImpl(const ITargetPlatform* Targ
 }
 
 
-void UTexture::GetTargetPlatformBuildSettingsImpl(const ITargetPlatform* TargetPlatform, TArray<TArray<FTextureBuildSettings>>& OutSettingPerSupportedFormatPerLayer) const
+void UE::TextureDerivedData::GetTargetPlatformBuildSettings(const UTexture& Texture, const ITargetPlatform* TargetPlatform, TArray<TArray<FTextureBuildSettings>>& OutSettingPerSupportedFormatPerLayer)
 {
 	// OutSettingPerSupportedFormatPerLayer is an array for platforms that have multiple different texture format modes (eg. Android_Multi)
 
@@ -3500,16 +3497,16 @@ void UTexture::GetTargetPlatformBuildSettingsImpl(const ITargetPlatform* TargetP
 	const UTextureLODSettings* LODSettings = &UE::Cook::GetTextureCookHost().GetLODSettings(*TargetPlatform);
 	FTextureBuildSettings SourceBuildSettings;
 	FTexturePlatformData::FTextureEncodeResultMetadata SourceMetadata;
-	GetTextureBuildSettings(*this, *LODSettings, *TargetPlatform, EncodeSpeed, SourceBuildSettings, &SourceMetadata);
+	GetTextureBuildSettings(Texture, *LODSettings, *TargetPlatform, EncodeSpeed, SourceBuildSettings, &SourceMetadata);
 
 	TArray< TArray<FName> > PlatformFormats;
-	GetPlatformTextureFormatNamesWithPrefix(TargetPlatform, PlatformFormats);
+	Texture.GetPlatformTextureFormatNamesWithPrefix(TargetPlatform, PlatformFormats);
 
 	int32 NumFormats = PlatformFormats.Num();
 	OutSettingPerSupportedFormatPerLayer.SetNum(NumFormats);
 	for ( int32 FormatIndex = 0; FormatIndex < NumFormats; ++FormatIndex)
 	{
-		const int32 NumLayers = GetPartial<FTextureBuildData>().Source.GetNumLayers();
+		const int32 NumLayers = Texture.GetPartial<FTextureBuildData>().Source.GetNumLayers();
 		check(PlatformFormats[FormatIndex].Num() == NumLayers);
 
 		OutSettingPerSupportedFormatPerLayer[FormatIndex].Reserve(NumLayers);
@@ -3519,7 +3516,7 @@ void UTexture::GetTargetPlatformBuildSettingsImpl(const ITargetPlatform* TargetP
 			OutSettings.TextureFormatName = PlatformFormats[FormatIndex][LayerIndex];
 
 			FTexturePlatformData::FTextureEncodeResultMetadata* OutMetadata = nullptr;
-			FinalizeBuildSettingsForLayer(*this, LayerIndex, TargetPlatform, EncodeSpeed, OutSettings, OutMetadata);
+			FinalizeBuildSettingsForLayer(Texture, LayerIndex, TargetPlatform, EncodeSpeed, OutSettings, OutMetadata);
 		}
 	}
 }

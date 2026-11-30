@@ -828,45 +828,6 @@ public:
 #endif
 
 	// Bodies of the texture build. They live in RenderCooker and are called through ITextureBuildHost.
-#if WITH_EDITORONLY_DATA
-	FGuid BuildLightingGuidFromHashImpl();
-	void SerializeBuildDataImpl(FArchive& Ar, const FStripDataFlags& StripFlags);
-	void GetAssetRegistryTagsImpl(FAssetRegistryTagsContext Context) const;
-	bool IsPossibleToStreamImpl() const;
-#endif
-#if WITH_EDITOR
-	void CachePlatformDataImpl(bool bAsyncCache, bool bAllowAsyncBuild, bool bAllowAsyncLoading, class ITextureCompressorModule* Compressor, bool bForceRebuild);
-	void BeginCachePlatformDataImpl();
-	void BeginCacheForCookedPlatformDataImpl(const ITargetPlatform* TargetPlatform);
-	void ClearCachedCookedPlatformDataImpl(const ITargetPlatform* TargetPlatform);
-	void ClearAllCachedCookedPlatformDataImpl();
-	bool IsCachedCookedPlatformDataLoadedImpl(const ITargetPlatform* TargetPlatform);
-	bool IsAsyncCacheCompleteImpl() const;
-	bool TryCancelCachePlatformDataImpl();
-	void FinishCachePlatformDataImpl();
-	void ForceRebuildPlatformDataImpl();
-	void SerializeCookedPlatformDataImpl(FArchive& Ar, bool bSerializeMipData);
-	bool DownsizeImageUsingTextureSettingsImpl(const ITargetPlatform* TargetPlatform, FImage& InOutImage, int32 TargetSize, int32 LayerIndex, bool& OutMadeChanges) const;
-	void GetTargetPlatformBuildSettingsImpl(const ITargetPlatform* TargetPlatform, TArray<TArray<FTextureBuildSettings>>& OutSettingPerSupportedFormatPerLayer) const;
-	void SetModernSettingsForNewOrChangedTextureImpl();
-	void ExportCustomPropertiesImpl(FOutputDevice& Out, uint32 Indent);
-	void ImportCustomPropertiesImpl(const TCHAR* SourceText, FFeedbackContext* Warn);
-	void PostEditImportImpl();
-	bool CanEditChangeImpl(const FProperty* InProperty) const;
-	void UpdateOodleTextureSdkVersionToLatestImpl(bool bDoPrePostEditChangeIfChanging);
-	void ValidateSettingsAfterImportOrEditImpl(bool* pRequiresNotifyMaterials);
-	void PostEditChangePropertyImpl(FPropertyChangedEvent& PropertyChangedEvent);
-	void PostInitPropertiesImpl();
-	void PreSaveImpl(FObjectPreSaveContext ObjectSaveContext);
-	bool IsPossibleToStreamWhileSavingImpl(const UPackage* SavingPackage) const;
-	void GetDefaultFormatSettingsImpl(FTextureFormatSettings& OutSettings) const;
-	void GetLayerFormatSettingsImpl(int32 LayerIndex, FTextureFormatSettings& OutSettings) const;
-	void SetLayerFormatSettingsImpl(int32 LayerIndex, const FTextureFormatSettings& InSettings);
-	void GetBuiltTextureSizeImpl(const ITargetPlatformSettings* TargetPlatformSettings, int32& SizeX, int32& SizeY, int32& SizeZ) const;
-	FName GetDefaultTextureFormatNameImpl(const ITargetPlatformSettings* TargetPlatformSettings, const ITargetPlatformControls* TargetPlatformControls, int32 LayerIndex, bool bSupportCompressedVolumeTexture, bool bSupportFilteredFloat32Textures) const;
-	void GetPlatformTextureFormatNamesWithPrefixImpl(const ITargetPlatform* TargetPlatform, TArray<TArray<FName>>& OutFormats) const;
-	bool ComputeTextureSourceChannelMinMaxImpl(FLinearColor& OutColorMin, FLinearColor& OutColorMax) const;
-#endif
 
 protected:
 
@@ -876,6 +837,8 @@ protected:
 #if WITH_EDITOR
 	// The Texture compiler might use TryCancelCachePlatformData on shutdown
 	friend class FTextureCompilingManager;
+	// The build partial holds the editor bodies of this class.
+	friend struct FTextureBuildData;
 
 	enum class ENotifyMaterialsEffectOnShaders
 	{
