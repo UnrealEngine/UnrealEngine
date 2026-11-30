@@ -82,6 +82,7 @@ void FVulkanMemoryPool::Init()
 
 	const bool bManualSubAllocation = (Config.Strategy == ERHIResourceAllocationStrategy::ManualSubAllocation);
 	float Priority = VULKAN_MEMORY_HIGHEST_PRIORITY;
+	VkDeviceSize AllocationSize = PoolSize;
 
 	if (bManualSubAllocation)
 	{
@@ -95,9 +96,9 @@ void FVulkanMemoryPool::Init()
 		VulkanRHI::vkGetBufferMemoryRequirements(Device.GetHandle(), Buffer, &MemoryRequirements);
 
 		// The shared buffer is what picks the memory type, so unlike a placed pool this one cannot
-		// be told its type index up front.
-		if (DeviceMemoryManager.GetMemoryTypeFromProperties(MemoryRequirements.memoryTypeBits, Config.MemoryPropertyFlags, &MemoryTypeIndex) != VK_SUCCESS
-			|| MemoryRequirements.alignment > PoolAlignment)
+		// be told its type index up front. Its memory alignment needs no check: the buffer is bound at
+		// offset 0, and offsets within it only need PoolAlignment (PowerVR asks 4096 against a 256 pool).
+		if (DeviceMemoryManager.GetMemoryTypeFromProperties(MemoryRequirements.memoryTypeBits, Config.MemoryPropertyFlags, &MemoryTypeIndex) != VK_SUCCESS)
 		{
 			VulkanRHI::vkDestroyBuffer(Device.GetHandle(), Buffer, VULKAN_CPU_ALLOCATOR);
 			Buffer = VK_NULL_HANDLE;
@@ -105,9 +106,11 @@ void FVulkanMemoryPool::Init()
 		}
 
 		Priority = VulkanRHI::FMemoryManager::CalculateBufferPriority(Config.BufferUsageFlags);
+		// The driver can require more memory than the buffer size, e.g. rounded up to its alignment.
+		AllocationSize = FMath::Max<VkDeviceSize>(PoolSize, MemoryRequirements.size);
 	}
 
-	MemoryAllocation = DeviceMemoryManager.Alloc(true /*bCanFail*/, PoolSize, MemoryTypeIndex, nullptr, Priority, false /*bExternal*/, __FILE__, __LINE__);
+	MemoryAllocation = DeviceMemoryManager.Alloc(true /*bCanFail*/, AllocationSize, MemoryTypeIndex, nullptr, Priority, false /*bExternal*/, __FILE__, __LINE__);
 	if (MemoryAllocation == nullptr)
 	{
 		if (Buffer != VK_NULL_HANDLE)
@@ -125,7 +128,7 @@ void FVulkanMemoryPool::Init()
 
 	if (MemoryAllocation->CanBeMapped())
 	{
-		MemoryAllocation->Map(PoolSize, 0);
+		MemoryAllocation->Map(AllocationSize, 0);
 	}
 
 	if (UseVulkanDescriptorCache())

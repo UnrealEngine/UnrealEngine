@@ -2026,6 +2026,24 @@ namespace VulkanRHI
 		return FMath::Max((uint32)Alignment, 256u);
 	}
 
+	// Like ProbeImagePoolAlignment: some drivers report buffer memory alignment above the descriptor
+	// alignments (PowerVR asks 4096), and anything stricter than the pool is declined to the legacy heaps.
+	static uint32 ProbePlacedBufferPoolAlignment(FVulkanDevice& InDevice, uint32 InMinAlignment)
+	{
+		constexpr VkBufferUsageFlags Usage =
+			VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+			VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_TEXEL_BUFFER_BIT |
+			VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+			VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
+
+		const VkBuffer Buffer = InDevice.CreateBuffer(64 * 1024, Usage);
+		VkMemoryRequirements MemoryRequirements;
+		VulkanRHI::vkGetBufferMemoryRequirements(InDevice.GetHandle(), Buffer, &MemoryRequirements);
+		VulkanRHI::vkDestroyBuffer(InDevice.GetHandle(), Buffer, VULKAN_CPU_ALLOCATOR);
+
+		return FMath::Max(InMinAlignment, (uint32)MemoryRequirements.alignment);
+	}
+
 	uint64 FMemoryManager::GetPoolSizeForMemoryType(uint32 InMemoryTypeIndex, bool bInIsImage) const
 	{
 		// The upload and download heaps are built with an explicit page size override; mirroring it keeps
@@ -2067,7 +2085,7 @@ namespace VulkanRHI
 		Config.ResourceTypes = (InResourceType == EVulkanResourceType::Buffer) ? ERHIPoolResourceTypes::Buffers : ERHIPoolResourceTypes::RTDSTextures | ERHIPoolResourceTypes::NonRTDSTextures;
 		Config.Strategy = ERHIResourceAllocationStrategy::PlacedResource;
 		Config.MemoryTypeIndex = InMemoryTypeIndex;
-		Config.PoolAlignment = (InResourceType == EVulkanResourceType::Buffer) ? BufferPoolAlignment : ImagePoolAlignment;
+		Config.PoolAlignment = (InResourceType == EVulkanResourceType::Buffer) ? PlacedBufferPoolAlignment : ImagePoolAlignment;
 		Config.bDeviceLocal = VKHasAllFlags(DeviceMemoryManager->GetMemoryProperties().memoryTypes[InMemoryTypeIndex].propertyFlags, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
 
 		Config.PoolSize = GetPoolSizeForMemoryType(InMemoryTypeIndex, (InResourceType == EVulkanResourceType::Image));
@@ -2105,6 +2123,8 @@ namespace VulkanRHI
 
 		ImagePoolAlignment = ProbeImagePoolAlignment(Device);
 		BufferPoolAlignment = GetBufferPoolAlignment(Device);
+		PlacedBufferPoolAlignment = ProbePlacedBufferPoolAlignment(Device, BufferPoolAlignment);
+		UE_LOGF(LogVulkanRHI, Log, "Vulkan pool alignments: images %u, placed buffers %u, sub-allocated buffers %u.", ImagePoolAlignment, PlacedBufferPoolAlignment, BufferPoolAlignment);
 
 		// Create all the placed resources pools
 		for (uint32 ResourceTypeIndex = 0; ResourceTypeIndex < (uint32)EVulkanResourceType::Count; ++ResourceTypeIndex)
@@ -5362,9 +5382,15 @@ public:
 		{
 			checkf(Offset + Size <= Allocation->Size, TEXT("Flushing memory beyond the allocation size."));
 		}
-		VulkanRHI::FVulkanSubresourceAllocator* Allocator = Allocation->GetSubresourceAllocator(&Device);
 		Offset += Allocation->Offset;
-		Allocator->Flush(Offset, Size);
+		if (Allocation->bPoolAllocated)
+		{
+			MemoryManager.GetPoolAllocator(Allocation->AllocatorIndex).GetPool(*Allocation).FlushMappedMemory(Offset, Size);
+		}
+		else
+		{
+			Allocation->GetSubresourceAllocator(&Device)->Flush(Offset, Size);
+		}
 	}
 
 	virtual void InvalidateMemory(const AllocHandle& AllocHandle, VkDeviceSize Offset, VkDeviceSize Size) override final
@@ -5379,9 +5405,15 @@ public:
 		{
 			checkf(Offset + Size <= Allocation->Size, TEXT("Invalidating memory beyond the allocation size."));
 		}
-		VulkanRHI::FVulkanSubresourceAllocator* Allocator = Allocation->GetSubresourceAllocator(&Device);
 		Offset += Allocation->Offset;
-		Allocator->Invalidate(Offset, Size);
+		if (Allocation->bPoolAllocated)
+		{
+			MemoryManager.GetPoolAllocator(Allocation->AllocatorIndex).GetPool(*Allocation).InvalidateMappedMemory(Offset, Size);
+		}
+		else
+		{
+			Allocation->GetSubresourceAllocator(&Device)->Invalidate(Offset, Size);
+		}
 	}
 
 	virtual FRHIMemoryStats GetMemoryStats() override final

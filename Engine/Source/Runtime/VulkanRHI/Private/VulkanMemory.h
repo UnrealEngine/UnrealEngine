@@ -854,6 +854,8 @@ namespace VulkanRHI
 		// FRHIMemoryPool takes a single value; probed once from representative images at Init.
 		uint32 ImagePoolAlignment = 0;
 		uint32 BufferPoolAlignment = 0;
+		// Placed buffers also need their memory alignment, which can exceed BufferPoolAlignment; manual pools don't.
+		uint32 PlacedBufferPoolAlignment = 0;
 
 		enum
 		{
