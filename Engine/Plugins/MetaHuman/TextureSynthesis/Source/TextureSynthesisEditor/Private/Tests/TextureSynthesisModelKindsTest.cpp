@@ -607,13 +607,21 @@ bool FTextureSynthesisModelKindsContentVersionTest::RunTest(const FString& Param
 	using namespace UE::TextureSynthesis::Tests::ModelKinds;
 
 	const UTextureSynthesisConfig* Config = LoadObject<UTextureSynthesisConfig>(nullptr, DefaultConfigPath);
+	if (!TestNotNull(TEXT("The default TS config asset loads"), Config))
+	{
+		return false;
+	}
 	FString Error;
-	const TSharedPtr<const IResourceSource> AssetSource = Config ? Config->GetResourceSource(Error) : nullptr;
+	const TSharedPtr<const IResourceSource> AssetSource = Config->GetResourceSource(Error);
 	if (!TestTrueWithError(*this, TEXT("The default asset's source"), AssetSource.IsValid(), Error))
 	{
 		return false;
 	}
 	const TSharedPtr<ITextureSynthesisModel> Model = Config->CreateModel();
+	if (!TestTrue(TEXT("CreateModel makes a model"), Model.IsValid()))
+	{
+		return false;
+	}
 
 	FString AssetVersion;
 	if (!TestTrueWithError(*this, TEXT("The asset's content version reads"), Model->ReadContentVersion(AssetSource.ToSharedRef(), AssetVersion, Error), Error))
