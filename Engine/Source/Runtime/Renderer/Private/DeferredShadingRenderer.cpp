@@ -3541,7 +3541,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				StochasticLighting::TileClassificationMarkFrontLayerTranslucency(GraphBuilder, Views, ViewReflectionsMethods, SceneTextures, FrontLayerTranslucencyData, FrontLayerTranslucencyComputePassFlags);
 			}
 
-			if (MegaLightsContext.IsValid())
+			if (bRenderDeferredLighting)
 			{
 				MegaLightsRenderer.RenderMegaLightsFrontLayerTranslucency(GraphBuilder, MegaLightsContext, LumenFrameTemporaries, FrontLayerTranslucencyData, VirtualShadowMapArray, FrontLayerTranslucencyComputePassFlags);
 			}

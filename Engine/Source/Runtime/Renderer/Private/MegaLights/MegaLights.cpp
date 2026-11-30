@@ -2493,8 +2493,26 @@ void FMegaLightsSceneRenderer::RenderMegaLightsFrontLayerTranslucency(
 	const FVirtualShadowMapArray& VirtualShadowMapArray,
 	ERDGPassFlags ComputePassFlags)
 {
-	if (!MegaLightsFrameTemporaries.IsValid() || !FrontLayerTranslucencyData.IsValid())
+	if (!FrontLayerTranslucencyData.IsValid())
 	{
+		return;
+	}
+
+	if (!MegaLightsFrameTemporaries.IsValid())
+	{
+		// No MegaLights lights are visible this frame, so the MegaLights contribution is black.
+		// Still enable front layer direct lighting so front layer pixels keep evaluating non-MegaLights lights the same way as when MegaLights lights are visible.
+		// Otherwise front layer pixels switch between the translucency lighting volume and per-pixel lighting depending on visible lights.
+		for (FViewInfo& View : Views)
+		{
+			if (MegaLights::UseFrontLayerTranslucencyDirectLighting(View))
+			{
+				View.FrontLayerTranslucency.bDirectLightingEnabled = true;
+				View.FrontLayerTranslucency.bSpecularOnly = CVarMegaLightsFrontLayerTranslucencySpecularOnly.GetValueOnRenderThread();
+				View.FrontLayerTranslucency.DirectLighting = GSystemTextures.GetBlackDummy(GraphBuilder);
+			}
+		}
+
 		return;
 	}
 

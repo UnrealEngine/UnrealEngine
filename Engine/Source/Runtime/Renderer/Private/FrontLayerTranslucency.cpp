@@ -1103,7 +1103,7 @@ FFrontLayerTranslucencyParameters GetFrontLayerTranslucencyParameters(
 	Parameters.SpecularOnly = FrontLayerTranslucency.bSpecularOnly ? 1 : 0;
 	Parameters.RelativeDepthThreshold = FrontLayerTranslucency.RelativeDepthThreshold;
 	Parameters.Reflection = OrBlack2DArrayIfNull(GraphBuilder, FrontLayerTranslucency.Reflection);
-	Parameters.DirectLighting = OrBlack2DArrayIfNull(GraphBuilder, FrontLayerTranslucency.DirectLighting);
+	Parameters.DirectLighting = OrBlack2DIfNull(GraphBuilder, FrontLayerTranslucency.DirectLighting);
 	Parameters.GBufferA = OrBlack2DIfNull(GraphBuilder, FrontLayerTranslucency.GBufferA);
 	Parameters.GBufferB = OrBlack2DIfNull(GraphBuilder, FrontLayerTranslucency.GBufferB);
 	Parameters.GBufferC = OrBlack2DIfNull(GraphBuilder, FrontLayerTranslucency.GBufferC);
