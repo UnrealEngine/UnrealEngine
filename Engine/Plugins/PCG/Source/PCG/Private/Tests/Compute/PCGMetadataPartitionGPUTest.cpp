@@ -9,8 +9,11 @@
 #include "Compute/Elements/PCGCustomHLSL.h"
 #include "Data/PCGBasePointData.h"
 #include "Elements/PCGCreateAttribute.h"
+#include "Elements/PCGCreatePoints.h"
 #include "Elements/PCGGather.h"
 #include "Elements/PCGMergeAttributes.h"
+#include "Elements/PCGMergeElement.h"
+#include "Elements/PCGSortAttributes.h"
 #include "Elements/Metadata/PCGMetadataPartition.h"
 #include "Helpers/PCGHelpers.h"
 #include "Metadata/PCGMetadataAttributeTpl.h"
@@ -778,6 +781,95 @@ bool FPCGMetadataPartitionRemappedStringKeysTest::RunTest(const FString& Paramet
 		for (int32 Index = 0; Index < Points->GetNumPoints(); ++Index)
 		{
 			TestEqual(TEXT("Each point retains its category"), Category->GetValueFromItemKey(Keys[Index]), FString(Branch == 0 ? TEXT("Alpha") : TEXT("Beta")));
+		}
+	}
+
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGMetadataPartitionCPUInputEncounterOrderTest, FPCGTestBaseClass,
+	"Plugins.PCG.Compute.MetadataPartition.CPUInputEncounterOrder", PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
+
+bool FPCGMetadataPartitionCPUInputEncounterOrderTest::RunTest(const FString& Parameters)
+{
+	const FName CategoryName("Category");
+	for (bool bExecuteOnGPU : { false, true })
+	{
+		FPCGGPUGraphTestRunner Runner;
+		auto CreateBranch = [&Runner, CategoryName](const FString& Value, int32 Count, float DensityOffset)
+		{
+			UPCGCreatePointsSettings* PointsSettings = nullptr;
+			UPCGNode* PointsNode = Runner.Graph->AddNodeOfType<UPCGCreatePointsSettings>(PointsSettings);
+			PointsSettings->PointsToCreate.Empty();
+			PointsSettings->CoordinateSpace = EPCGCoordinateSpace::World;
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				PointsSettings->PointsToCreate.AddDefaulted_GetRef().Density = Index * 0.2f + DensityOffset;
+			}
+
+			UPCGAddAttributeSettings* AttributeSettings = nullptr;
+			UPCGNode* AttributeNode = Runner.Graph->AddNodeOfType<UPCGAddAttributeSettings>(AttributeSettings);
+			AttributeSettings->AttributeTypes.Type = EPCGMetadataTypes::String;
+			AttributeSettings->AttributeTypes.StringValue = Value;
+			AttributeSettings->OutputTarget.SetAttributeName(CategoryName);
+			Runner.Graph->AddEdge(PointsNode, PCGPinConstants::DefaultOutputLabel, AttributeNode, PCGPinConstants::DefaultInputLabel);
+			return AttributeNode;
+		};
+
+		// Metadata stores Alpha before Beta; sorting interleaves the points with Beta encountered first.
+		UPCGNode* AlphaNode = CreateBranch(TEXT("Alpha"), 4, 0.1f);
+		UPCGNode* BetaNode = CreateBranch(TEXT("Beta"), 3, 0.0f);
+		UPCGMergeSettings* MergeSettings = nullptr;
+		UPCGNode* MergeNode = Runner.Graph->AddNodeOfType<UPCGMergeSettings>(MergeSettings);
+		UPCGSortAttributesSettings* SortSettings = nullptr;
+		UPCGNode* SortNode = Runner.Graph->AddNodeOfType<UPCGSortAttributesSettings>(SortSettings);
+		SortSettings->SortAttributes[0].InputSource.SetPointProperty(EPCGPointProperties::Density);
+		SortSettings->SortAttributes[0].SortMethod = EPCGSortMethod::Ascending;
+		Runner.Graph->AddEdge(AlphaNode, PCGPinConstants::DefaultOutputLabel, MergeNode, PCGPinConstants::DefaultInputLabel);
+		Runner.Graph->AddEdge(BetaNode, PCGPinConstants::DefaultOutputLabel, MergeNode, PCGPinConstants::DefaultInputLabel);
+		Runner.Graph->AddEdge(MergeNode, PCGPinConstants::DefaultOutputLabel, SortNode, PCGPinConstants::DefaultInputLabel);
+
+		FPCGDataCollection Output;
+		if (!PCGMetadataPartitionGPUTestHelpers::RunPartition(Runner, this, SortNode, CategoryName, Output, bExecuteOnGPU))
+		{
+			return false;
+		}
+
+		if (!TestEqual(TEXT("Both execution modes produce two partitions"), Output.TaggedData.Num(), 2))
+		{
+			return false;
+		}
+
+		for (int32 PartitionIndex = 0; PartitionIndex < Output.TaggedData.Num(); ++PartitionIndex)
+		{
+			const UPCGBasePointData* Points = Cast<UPCGBasePointData>(Output.TaggedData[PartitionIndex].Data);
+			TestNotNull(TEXT("Partition is point data"), Points);
+			if (Points == nullptr)
+			{
+				return false;
+			}
+
+			const UPCGMetadata* Metadata = Points->ConstMetadata();
+			TestNotNull(TEXT("Partition has metadata"), Metadata);
+			if (Metadata == nullptr)
+			{
+				return false;
+			}
+
+			const FPCGMetadataAttribute<FString>* Attribute = Metadata->GetConstTypedAttribute<FString>(CategoryName);
+			TestNotNull(TEXT("Partition has Category"), Attribute);
+			if (Attribute == nullptr)
+			{
+				return false;
+			}
+
+			const FString ExpectedValue = PartitionIndex == 0 ? TEXT("Beta") : TEXT("Alpha");
+			TestEqual(TEXT("Partition point count"), Points->GetNumPoints(), PartitionIndex == 0 ? 3 : 4);
+			const TConstPCGValueRange<int64> EntryKeys = Points->GetConstMetadataEntryValueRange();
+			for (int32 PointIndex = 0; PointIndex < Points->GetNumPoints(); ++PointIndex)
+			{
+				TestEqual(TEXT("Partition order follows input encounters"), Attribute->GetValueFromItemKey(EntryKeys[PointIndex]), ExpectedValue);
+			}
 		}
 	}
 

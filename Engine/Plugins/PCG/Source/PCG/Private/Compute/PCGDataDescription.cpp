@@ -2,6 +2,7 @@
 
 #include "Compute/PCGDataDescription.h"
 
+#include "Compute/PCGComputeCommon.h"
 #include "Compute/PCGDataBinding.h"
 #include "Compute/PCGPinPropertiesGPU.h"
 #include "Compute/Packing/PCGDataCollectionPacking.h"
@@ -660,14 +661,14 @@ void FPCGDataDesc::InitializeAttributeDescs(const UPCGData* InData, const UPCGDa
 				check(Accessor && Keys);
 
 				// Match string-table collection: names and soft paths also need conversion to strings.
-				PCGMetadataElementCommon::ApplyOnAccessor<FString>(*Keys, *Accessor, [&UniqueStringKeys, &StringTable = InBinding->GetStringTable()](const FString& InValue, int32)
+				PCGComputeHelpers::ForEachAttributeString(*AttributeBase, *Accessor, *Keys, [&UniqueStringKeys, &StringTable = InBinding->GetStringTable()](const FString& InValue)
 				{
-					const int StringTableIndex = StringTable.IndexOfByKey(InValue);
+					const int32 StringTableIndex = StringTable.IndexOfByKey(InValue);
 					if (StringTableIndex != INDEX_NONE)
 					{
 						UniqueStringKeys.AddUnique(StringTableIndex);
 					}
-				}, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible);
+				});
 			}
 
 			const int32 AttributeId = InBinding->GetAttributeId(AttributeIdentifier, AttributeType);

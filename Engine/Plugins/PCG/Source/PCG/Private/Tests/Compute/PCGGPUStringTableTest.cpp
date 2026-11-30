@@ -14,13 +14,238 @@
 #include "Compute/PCGDataUploadAdaptor.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
 #include "Compute/Elements/PCGCustomHLSL.h"
+#include "Compute/Packing/PCGDataCollectionPacking.h"
 #include "Data/PCGBasePointData.h"
+#include "Data/PCGPointArrayData.h"
+#include "Data/PCGPointData.h"
 #include "Elements/PCGCreateAttribute.h"
 #include "Elements/PCGGather.h"
 #include "Metadata/PCGMetadataAttributeTpl.h"
 
 #include "RenderGraphResources.h"
 #include "Misc/ScopeExit.h"
+
+namespace PCGStringTableTests
+{
+	template<typename T>
+	bool PopulateAttribute(FAutomationTestBase& Test, UPCGMetadata* Metadata, const TArray<FString>& Values, const FString& DefaultValue, bool bDefaultOnly, bool bOverwrite)
+	{
+		FPCGMetadataAttribute<T>* Attribute = Metadata->CreateAttribute<T>("Value", T(*DefaultValue), false, false);
+		Test.TestNotNull(TEXT("String-like attribute created"), Attribute);
+		if (Attribute == nullptr)
+		{
+			return false;
+		}
+
+		for (const FString& Value : Values)
+		{
+			const PCGMetadataEntryKey EntryKey = Metadata->AddEntry();
+			if (bOverwrite)
+			{
+				Attribute->SetValue(EntryKey, T(TEXT("/Game/Unused.Unused")));
+			}
+
+			if (!bDefaultOnly)
+			{
+				Attribute->SetValue(EntryKey, T(*Value));
+			}
+		}
+
+		return true;
+	}
+}
+
+IMPLEMENT_CUSTOM_COMPLEX_AUTOMATION_TEST(FPCGStringTableValueKeysTest, FPCGTestBaseClass,
+	"Plugins.PCG.Compute.StringTable.ValueKeys", PCGTestsCommon::TestFlags)
+
+void FPCGStringTableValueKeysTest::GetTests(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutTestCommands) const
+{
+	for (const TCHAR* Type : { TEXT("String"), TEXT("SoftObjectPath"), TEXT("SoftClassPath"), TEXT("Name") })
+	{
+		for (const TCHAR* Case : { TEXT("Repeated"), TEXT("Unique"), TEXT("DefaultOnly"), TEXT("Empty"), TEXT("InheritedSubset"), TEXT("Overwritten") })
+		{
+			for (const TCHAR* Representation : { TEXT("Param"), TEXT("Point"), TEXT("PointArray") })
+			{
+				if (FCString::Strcmp(Case, TEXT("InheritedSubset")) == 0 && FCString::Strcmp(Representation, TEXT("Param")) == 0)
+				{
+					continue;
+				}
+
+				const FString Name = FString::Printf(TEXT("%s.%s.%s"), Type, Case, Representation);
+				OutBeautifiedNames.Add(Name);
+				OutTestCommands.Add(Name);
+			}
+		}
+	}
+}
+
+bool FPCGStringTableValueKeysTest::RunTest(const FString& Parameters)
+{
+	TArray<FString> Parts;
+	Parameters.ParseIntoArray(Parts, TEXT("."));
+	if (Parts.Num() != 3)
+	{
+		AddError(TEXT("Expected type, case and representation"));
+		return false;
+	}
+
+	const bool bInheritedSubset = Parts[1] == TEXT("InheritedSubset");
+	const bool bDefaultOnly = Parts[1] == TEXT("DefaultOnly");
+	const bool bOverwrite = Parts[1] == TEXT("Overwritten");
+	const bool bUnique = Parts[1] == TEXT("Unique") || bInheritedSubset;
+	const int32 EntryCount = Parts[1] == TEXT("Empty") ? 0 : (bInheritedSubset ? 2048 : (bUnique ? 128 : 1024));
+	const FString DefaultValue(TEXT("/Game/Default.Default"));
+	TArray<FString> Values;
+	for (int32 Index = 0; Index < EntryCount; ++Index)
+	{
+		Values.Add(bDefaultOnly ? DefaultValue : (bUnique ? FString::Printf(TEXT("/Game/Value_%d.Value_%d"), Index, Index) :
+			(Index % 17 == 0 ? FString() : (Index % 2 == 0 ? TEXT("/Game/Alpha.Alpha") : TEXT("/Game/Beta.Beta")))));
+	}
+
+	UPCGParamData* Parent = NewObject<UPCGParamData>();
+	UPCGMetadata* Metadata = Parent->MutableMetadata();
+	TestNotNull(TEXT("Parent metadata"), Metadata);
+	if (Metadata == nullptr)
+	{
+		return false;
+	}
+
+	bool bPopulated = false;
+	if (Parts[0] == TEXT("String"))
+	{
+		bPopulated = PCGStringTableTests::PopulateAttribute<FString>(*this, Metadata, Values, DefaultValue, bDefaultOnly, bOverwrite);
+	}
+	else if (Parts[0] == TEXT("SoftObjectPath"))
+	{
+		bPopulated = PCGStringTableTests::PopulateAttribute<FSoftObjectPath>(*this, Metadata, Values, DefaultValue, bDefaultOnly, bOverwrite);
+	}
+	else if (Parts[0] == TEXT("SoftClassPath"))
+	{
+		bPopulated = PCGStringTableTests::PopulateAttribute<FSoftClassPath>(*this, Metadata, Values, DefaultValue, bDefaultOnly, bOverwrite);
+	}
+	else if (Parts[0] == TEXT("Name"))
+	{
+		bPopulated = PCGStringTableTests::PopulateAttribute<FName>(*this, Metadata, Values, DefaultValue, bDefaultOnly, bOverwrite);
+	}
+
+	if (!bPopulated)
+	{
+		return false;
+	}
+
+	UPCGData* Input = Parent;
+	TArray<FString> Expected = Values;
+	if (Parts[2] != TEXT("Param"))
+	{
+		UPCGBasePointData* Points = Parts[2] == TEXT("Point") ? static_cast<UPCGBasePointData*>(NewObject<UPCGPointData>()) : NewObject<UPCGPointArrayData>();
+		UPCGMetadata* ChildMetadata = Points->MutableMetadata();
+		TestNotNull(TEXT("Child metadata"), ChildMetadata);
+		if (ChildMetadata == nullptr)
+		{
+			return false;
+		}
+
+		// Filtering retains parent metadata even when only a few of its entries are referenced.
+		ChildMetadata->Initialize(Metadata);
+		const int32 PointCount = bInheritedSubset ? 16 : EntryCount;
+		Points->SetNumPoints(PointCount);
+		TPCGValueRange<int64> EntryKeys = Points->GetMetadataEntryValueRange();
+		Expected.SetNum(PointCount);
+		for (int32 Index = 0; Index < PointCount; ++Index)
+		{
+			const int32 ParentIndex = bInheritedSubset ? EntryCount - 1 - (Index % 2) : EntryCount - 1 - Index;
+			EntryKeys[Index] = bDefaultOnly ? PCGInvalidEntryKey : ParentIndex;
+			Expected[Index] = Values[ParentIndex];
+		}
+
+		Input = Points;
+	}
+
+	if (Parts[0] == TEXT("Name"))
+	{
+		for (FString& Value : Expected)
+		{
+			Value = FName(*Value).ToString();
+		}
+	}
+
+	FPCGContext* Context = new FPCGContext;
+	ON_SCOPE_EXIT { FPCGContext::Release(Context); };
+	UPCGComputeGraph* Graph = NewObject<UPCGComputeGraph>();
+	UPCGDataBinding* Binding = NewObject<UPCGDataBinding>();
+	Binding->Initialize(Graph, Context);
+	FPCGTaggedData& Tagged = Binding->GetInputDataCollectionMutable().TaggedData.Emplace_GetRef();
+	Tagged.Data = Input;
+	Tagged.Pin = PCGPinConstants::DefaultInputLabel;
+	Binding->InitializeTables(Context);
+
+	const TArray<FString>& StringTable = Binding->GetStringTable();
+	if (!TestTrue(TEXT("String key zero remains the empty string"), !StringTable.IsEmpty() && StringTable[0].IsEmpty()))
+	{
+		return false;
+	}
+
+	TSharedPtr<FPCGDataCollectionDesc> CollectionDesc = FPCGDataCollectionDesc::MakeShared();
+	FPCGDataDesc& Desc = CollectionDesc->GetDataDescriptionsMutable().Emplace_GetRef(Tagged, Binding);
+	const FPCGKernelAttributeDesc* AttributeDesc = Desc.GetAttributeDescriptions().FindByPredicate([](const FPCGKernelAttributeDesc& Attribute)
+	{
+		return Attribute.GetAttributeKey().GetIdentifier().Name == FName("Value");
+	});
+	TestNotNull(TEXT("Description contains the string-like attribute"), AttributeDesc);
+	if (AttributeDesc == nullptr)
+	{
+		return false;
+	}
+
+	TArray<uint32> Packed;
+	PCGDataCollectionPackingHelpers::PackDataCollection(Binding->GetInputDataCollection(), CollectionDesc, Tagged.Pin, Binding, Packed);
+	if (Expected.IsEmpty())
+	{
+		return TestEqual(TEXT("Empty data has zero elements"), Desc.ComputeTotalElementCount(), 0);
+	}
+
+	const int32 HeaderOffset = (PCGDataCollectionPackingConstants::DATA_COLLECTION_HEADER_SIZE_BYTES +
+		PCGDataCollectionPackingConstants::DATA_HEADER_PREAMBLE_SIZE_BYTES + AttributeDesc->GetAttributeId() *
+		PCGDataCollectionPackingConstants::ATTRIBUTE_HEADER_SIZE_BYTES + sizeof(uint32)) / sizeof(uint32);
+	if (!TestTrue(TEXT("Packed attribute header is in bounds"), Packed.IsValidIndex(HeaderOffset)))
+	{
+		return false;
+	}
+
+	const uint32 Address = Packed[HeaderOffset] / sizeof(uint32);
+	const int32 PackedCount = Desc.GetElementCountForAttribute(*AttributeDesc).X;
+	if (!TestTrue(TEXT("Packed values are uniform or match the input element count"), PackedCount == 1 || PackedCount == Expected.Num()))
+	{
+		return false;
+	}
+
+	if (!TestTrue(TEXT("Packed attribute values are in bounds"), Address + PackedCount <= static_cast<uint32>(Packed.Num())))
+	{
+		return false;
+	}
+
+	for (int32 Index = 0; Index < Expected.Num(); ++Index)
+	{
+		const int32 StringKey = Packed[Address + (PackedCount == 1 ? 0 : Index)];
+		if (!TestTrue(TEXT("Packed string key is valid"), StringTable.IsValidIndex(StringKey)))
+		{
+			return false;
+		}
+
+		TestEqual(TEXT("Packed key resolves to the original entry value"), StringTable[StringKey], Expected[Index]);
+		TestTrue(TEXT("Description includes every referenced string key"), AttributeDesc->GetUniqueStringKeys().Contains(StringKey));
+	}
+
+	// Descriptions are conservative candidate sets, not a claim that every stored value is used.
+	if (bInheritedSubset)
+	{
+		TSet<FString> UsedValues;
+		UsedValues.Append(Expected);
+		AddInfo(FString::Printf(TEXT("%d input points, %d used strings, %d candidate strings"), Expected.Num(), UsedValues.Num(), AttributeDesc->GetUniqueStringKeys().Num()));
+	}
+
+	return true;
+}
 
 /**
  * GPU test: FName attribute passes through an AttributeSetProcessor unchanged.

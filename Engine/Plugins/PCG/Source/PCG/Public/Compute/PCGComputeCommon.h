@@ -3,9 +3,16 @@
 #pragma once
 
 #include "PCGCommon.h"
+#include "Metadata/PCGMetadataAttributeTpl.h"
 #include "Data/Registry/PCGDataTypeIdentifier.h"
+#include "Elements/Metadata/PCGMetadataElementCommon.h"
 
+#include "Containers/UnrealString.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "Templates/UnrealTemplate.h"
+#include "UObject/SoftObjectPath.h"
+
+#include <type_traits>
 
 #include "PCGComputeCommon.generated.h"
 
@@ -126,6 +133,55 @@ struct FPCGCullingCellStorage
 
 namespace PCGComputeHelpers
 {
+	/** Visits each stored value key, including the default and inherited values, as a string. T must match the attribute's string or soft-path type. */
+	template<typename T, typename CallbackType>
+	void ForEachStoredString(const FPCGMetadataAttributeBase& AttributeBase, CallbackType& Callback)
+	{
+		const FPCGMetadataAttribute<T>& Attribute = static_cast<const FPCGMetadataAttribute<T>&>(AttributeBase);
+		const PCGMetadataValueKey MaxValueKey = Attribute.GetValueKeyOffsetForChild();
+
+		for (PCGMetadataValueKey ValueKey = PCGDefaultValueKey; ValueKey < MaxValueKey; ++ValueKey)
+		{
+			if constexpr (std::is_same_v<T, FString>)
+			{
+				Callback(Attribute.GetValue(ValueKey));
+			}
+			else
+			{
+				Callback(Attribute.GetValue(ValueKey).ToString());
+			}
+		}
+	}
+
+	/** Enumerates candidate strings for GPU tables and descriptions. May include unused defaults and inherited values. */
+	template<typename CallbackType>
+	void ForEachAttributeString(const FPCGMetadataAttributeBase& Attribute, const IPCGAttributeAccessor& Accessor, const IPCGAttributeAccessorKeys& Keys, CallbackType&& Callback)
+	{
+		if (Attribute.UsesValueKeys())
+		{
+			switch (Attribute.GetTypeId())
+			{
+			case PCG::Private::MetadataTypes<FString>::Id:
+				ForEachStoredString<FString>(Attribute, Callback);
+				return;
+			case PCG::Private::MetadataTypes<FSoftObjectPath>::Id:
+				ForEachStoredString<FSoftObjectPath>(Attribute, Callback);
+				return;
+			case PCG::Private::MetadataTypes<FSoftClassPath>::Id:
+				ForEachStoredString<FSoftClassPath>(Attribute, Callback);
+				return;
+			default:
+				break;
+			}
+		}
+
+		// FName is not compressed and needs conversion through the accessor.
+		PCGMetadataElementCommon::ApplyOnAccessor<FString>(Keys, Accessor, [&Callback](FString&& Value, int32)
+		{
+			Callback(MoveTemp(Value));
+		}, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible);
+	}
+
 	/** Reads CPU data without replacing the input proxy, which retains the result. Returns false while pending and null data on failure. */
 	bool GetCPUData(const UPCGDataBinding* InBinding, const UPCGData* InData, const UPCGData*& OutCPUData);
 
