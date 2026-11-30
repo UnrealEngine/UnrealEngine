@@ -1270,6 +1270,7 @@ void FMispredictTimeoutTest::Define()
 			TestEqual(TEXT("it landed in the history, not in the live slot"), NumLiveLandings(Landings), 0);
 		});
 
+#if 0 /** Calls predicts_timeout_probe members this stream does not have yet */
 		It("a var only the client changes is corrected while a move the server confirms stays where it is drawn", [this]()
 		{
 			const UObject* ClientTransform = ClientMover->GetEntity()->GetComponentByType<verse::transform_component>();
@@ -1329,6 +1330,7 @@ void FMispredictTimeoutTest::Define()
 			TestTrue(FString::Printf(TEXT("the entity kept its lead on the server's copy (%.1f cm, moved by %.1f cm at most)"), LeadZ, LeadFarthest), LeadFarthest <= 3.0);
 			TestEqual(TEXT("the server's copy of the var never changed"), ReadClientOnly(Fixture.ServerContext.World, ServerMover), (int64)0);
 		});
+#endif
 
 		It("a move that ends while the server is silent waits where it stopped, and is corrected once the server is heard again", [this]()
 		{
@@ -1717,6 +1719,7 @@ void FMispredictTimeoutTest::Define()
 			TestTrue(FString::Printf(TEXT("the server's copy stayed where its moves left it (%.2f cm)"), FVector::Dist(ServerTransform->GetGlobalFTransform().GetLocation(), ServerAt)), FVector::Dist(ServerTransform->GetGlobalFTransform().GetLocation(), ServerAt) < 0.01);
 		});
 
+#if 0 /** Calls predicts_timeout_probe members this stream does not have yet */
 		It("a var the server changes while the cache takes no states is left as the server set it", [this]()
 		{
 			ClientCorrections.Reset();
@@ -1740,6 +1743,7 @@ void FMispredictTimeoutTest::Define()
 			/** A correction may well be made: a resim from a frame before the stock path's write takes the value off the object, and the timeout, judging against the value the server set, puts it back. What may not happen is the value the client held before coming back for good. */
 			TestEqual(FString::Printf(TEXT("the client still holds the value the server set, after %d correction(s)"), NumTimeoutCorrectionsFor(ClientStill)), After, Before + 1);
 		});
+#endif
 
 		It("an entity the server moves while the cache takes no states is corrected back to where that move left it", [this]()
 		{
