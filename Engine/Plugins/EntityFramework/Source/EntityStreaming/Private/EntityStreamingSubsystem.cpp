@@ -29,6 +29,7 @@
 #include "Compiler/ProcDumpHText.h"
 #include "Compiler/ProcLHGrid.h"
 #include "Compiler/ProcMergeAssets.h"
+#include "Compiler/ProcSplitFilters.h"
 #endif // WITH_EDITOR
 
 #if UE_ENABLE_DEBUG_DRAWING
@@ -591,7 +592,9 @@ void UEntityStreamingSubsystem::OnUpdateStreamingState()
 				for (const TPair<FObjectKey, FContainerInstance>& EntityContainerStreamingDataEntry : EntityContainersStreamingData)
 				{
 					// Keep gathering while cells are loaded, so they unload once every source left the container.
-					bool bShouldBeActive = EntityContainerStreamingDataEntry.Value.ContainerInterface->IsActive() || EntityContainerStreamingDataEntry.Value.ContainerInterface->HasStreamedCells();
+					// A streaming filter state that changed is a reason to gather too: the cells it allows are wanted wherever the sources are.
+					bool bShouldBeActive = EntityContainerStreamingDataEntry.Value.ContainerInterface->IsActive() || EntityContainerStreamingDataEntry.Value.ContainerInterface->HasStreamedCells()
+						|| EntityContainerStreamingDataEntry.Value.ContainerInterface->HasPendingFilterChange();
 
 					if (!bShouldBeActive)
 					{
@@ -737,6 +740,7 @@ UEntityStreamingSubsystem::FContainerInstance UEntityStreamingSubsystem::Generat
 {
 	FProcDumpHText ProcDumpNodeGraph(TEXT("NodeGraph"));
 	FProcLHGrid ProcLHGrid;
+	FProcSplitFilters ProcSplitFilters;
 	FProcMergeAssets ProcMergeAssets;
 	FProcDumpHText ProcDumpdNodeGraphOptimized(TEXT("NodeGraphOptimized"));
 
@@ -748,6 +752,7 @@ UEntityStreamingSubsystem::FContainerInstance UEntityStreamingSubsystem::Generat
 		{
 			&ProcDumpNodeGraph,
 			&ProcLHGrid,
+			&ProcSplitFilters,
 			&ProcMergeAssets,
 			&ProcDumpdNodeGraphOptimized
 		},

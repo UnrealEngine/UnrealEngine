@@ -3,6 +3,7 @@
 #include "Compiler/GraphCompiler.h"
 
 #if WITH_EDITOR
+#include "Algo/AllOf.h"
 #include "Assets/AssetTypes.h"
 #include "Bounded.h"
 #include "Editor.h"
@@ -245,6 +246,48 @@ TUniquePtr<FArchive> FGraphCompiler::CreateLogFileArchive(const FString& LogName
 	return LogFileAr;
 }
 
+void FGraphCompiler::AddFilterGroup(TArray<FEntityStreamingFilterGroup>& InOutGroups, TConstArrayView<UClass*> InFilters)
+{
+	auto IsSubsetOf = [](const FEntityStreamingFilterGroup& InGroup, const FEntityStreamingFilterGroup& InOfGroup)
+	{
+		return Algo::AllOf(InGroup.Filters, [&InOfGroup](const TObjectPtr<UClass>& Filter) { return InOfGroup.Filters.Contains(Filter); });
+	};
+	auto GetGroupKey = [](const FEntityStreamingFilterGroup& InGroup)
+	{
+		return FString::JoinBy(InGroup.Filters, TEXT("|"), [](const TObjectPtr<UClass>& Filter) { return Filter->GetPathName(); });
+	};
+
+	// The group: sorted and without duplicates, so the order filters are listed in does not matter.
+	FEntityStreamingFilterGroup NewGroup;
+	for (UClass* Filter : InFilters)
+	{
+		if (Filter)
+		{
+			NewGroup.Filters.AddUnique(Filter);
+		}
+	}
+	if (NewGroup.Filters.IsEmpty())
+	{
+		return;
+	}
+	NewGroup.Filters.Sort([](const UClass& A, const UClass& B) { return A.GetPathName() < B.GetPathName(); });
+
+	// Every group must allow the entity, so a group that contains another one adds nothing: whenever the smaller one
+	// allows, the larger one does. Dropping it keeps entities that are filtered the same way in the same cells.
+	for (const FEntityStreamingFilterGroup& Group : InOutGroups)
+	{
+		if (IsSubsetOf(Group, NewGroup))
+		{
+			return;
+		}
+	}
+	InOutGroups.RemoveAll([&NewGroup, &IsSubsetOf](const FEntityStreamingFilterGroup& Group) { return IsSubsetOf(NewGroup, Group); });
+	InOutGroups.Add(MoveTemp(NewGroup));
+
+	// Sorted, so two entities with the same groups always compare equal.
+	InOutGroups.Sort([&GetGroupKey](const FEntityStreamingFilterGroup& A, const FEntityStreamingFilterGroup& B) { return GetGroupKey(A) < GetGroupKey(B); });
+}
+
 int32 FGraphCompiler::FFrontEnd::ParseEntity(verse::entity* InEntity, int32 InParentDescIndex)
 {
 	// Register the current entity descriptor
@@ -254,6 +297,12 @@ int32 FGraphCompiler::FFrontEnd::ParseEntity(verse::entity* InEntity, int32 InPa
 	EntityDesc.EntityPackage = InEntity->GetPackage()->GetLoadedPath().GetPackageFName();
 	EntityDesc.EntityPath = FSoftObjectPath(InEntity);
 	EntityDesc.ParentDescIndex = InParentDescIndex;
+
+	// The filter groups of the enclosing entities; the entity's own group is added below.
+	if (InParentDescIndex != INDEX_NONE)
+	{
+		EntityDesc.Filters = EntityDescs[InParentDescIndex].Filters;
+	}
 
 	// Gather referenced entities
 	TArray<TNotNull<const verse::entity*>> ReferencedEntities;
@@ -299,6 +348,16 @@ int32 FGraphCompiler::FFrontEnd::ParseEntity(verse::entity* InEntity, int32 InPa
 		EntityDesc.EntityStreamingPolicy = StreamingComponent->GetStreamingEntityPolicy();
 		EntityDesc.ChildrenStreamingPolicy = StreamingComponent->GetStreamingChildrenPolicy();
 		EntityDesc.StreamingDistance = StreamingComponent->GetStreamingDistance();
+
+		// An entry without a class filters nothing, so an entity that only has such entries is not filtered by its own
+		// list: say so, as a class that was deleted leaves this behind.
+		const TArray<UClass*> EntityFilters = StreamingComponent->GetFilters();
+		if (EntityFilters.Num() != StreamingComponent->GetNumFilterEntries())
+		{
+			UE_LOGF(LogEntityStreaming, Warning, "Entity '%ls' lists %d streaming filter(s) without a class, which are ignored%ls", *EntityDesc.EntityPath.ToString(),
+				StreamingComponent->GetNumFilterEntries() - EntityFilters.Num(), EntityFilters.IsEmpty() ? TEXT(": its own list does not filter it") : TEXT(""));
+		}
+		AddFilterGroup(EntityDesc.Filters, EntityFilters);
 	}
 
 	// Gather owned entities
@@ -339,14 +398,15 @@ void FGraphCompiler::FFrontEnd::GenerateNodes(UWorld* InWorld)
 		const EChildrenStreamingPolicy ChildrenStreamingPolicy = EntityContainerDesc.ChildrenStreamingPolicy.Get(EChildrenStreamingPolicy::Discrete);
 		const double StreamingDistance = EntityContainerDesc.StreamingDistance.Get(3200.0);
 
-		// Register the entity container node
-		const int32 EntityContainerNodeIndex = 
+		// Register the entity container node. The container entity is always there: it is loaded with its level, not by
+		// streaming, so its own filters do not filter it. They filter every entity below it, which got them in ParseEntity.
+		const int32 EntityContainerNodeIndex =
 			CellNodes.AddElement(
 			{
 				.Guid = UE::EntityStreaming::Private::MakeEntityNodeGuid(EntityContainerDesc.EntityPath),
 				.bIsSpatial = false,
 				.StreamingDistance = StreamingDistance,
-				.Entities = { { EntityContainerDesc.EntityPackage, EntityContainerDesc.EntityPath, EntityContainerDesc.Assets, StreamingDistance } },
+				.Entities = { { EntityContainerDesc.EntityPackage, EntityContainerDesc.EntityPath, EntityContainerDesc.Assets, StreamingDistance, TArray<FEntityStreamingFilterGroup>() } },
 			});
 
 		FCellNode& EntityContainerNode = CellNodes[EntityContainerNodeIndex];
@@ -395,7 +455,7 @@ void FGraphCompiler::FFrontEnd::GenerateNodesInternal(const FNodeState& InParent
 				.Guid = UE::EntityStreaming::Private::MakeEntityNodeGuid(ChildEntityDesc.EntityPath),
 				.bIsSpatial = false,
 				.StreamingDistance = ChildEntityStreamingDistance,
-				.Entities = { { ChildEntityDesc.EntityPackage, ChildEntityDesc.EntityPath, ChildEntityDesc.Assets, ChildEntityStreamingDistance } },
+				.Entities = { { ChildEntityDesc.EntityPackage, ChildEntityDesc.EntityPath, ChildEntityDesc.Assets, ChildEntityStreamingDistance, ChildEntityDesc.Filters } },
 				.Prerequisites = { InParentState.EntityNodeIndex }
 			});
 
@@ -425,7 +485,7 @@ void FGraphCompiler::FFrontEnd::GenerateNodesInternal(const FNodeState& InParent
 					.Guid = UE::EntityStreaming::Private::MakeEntityNodeGuid(ChildEntityDesc.EntityPath),
 					.bIsSpatial = false,
 					.StreamingDistance = ChildEntityStreamingDistance,
-					.Entities = { { ChildEntityDesc.EntityPackage, ChildEntityDesc.EntityPath, ChildEntityDesc.Assets, ChildEntityStreamingDistance } },
+					.Entities = { { ChildEntityDesc.EntityPackage, ChildEntityDesc.EntityPath, ChildEntityDesc.Assets, ChildEntityStreamingDistance, ChildEntityDesc.Filters } },
 					.Prerequisites = { InParentState.EntityNodeIndex }
 				});
 
@@ -448,7 +508,8 @@ void FGraphCompiler::FFrontEnd::GenerateNodesInternal(const FNodeState& InParent
 			}
 			else
 			{
-				EntityNode.InnerEntities.Add({ ChildEntityDesc.EntityPackage, ChildEntityDesc.EntityPath, ChildEntityDesc.Assets, ChildEntityStreamingDistance });
+				// The child streams as part of this node, unless it has filters of its own: FProcSplitFilters then gives it its own cell.
+				EntityNode.InnerEntities.Add({ ChildEntityDesc.EntityPackage, ChildEntityDesc.EntityPath, ChildEntityDesc.Assets, ChildEntityStreamingDistance, ChildEntityDesc.Filters });
 
 				const FNodeState SubNodeState = 
 				{
@@ -473,7 +534,7 @@ void FGraphCompiler::FFrontEnd::GenerateNodesInternal(const FNodeState& InParent
 					.Guid = UE::EntityStreaming::Private::MakeEntityNodeGuid(ChildEntityDesc.EntityPath),
 					.bIsSpatial = true,
 					.StreamingDistance = ChildEntityStreamingDistance,
-					.Entities = { { ChildEntityDesc.EntityPackage, ChildEntityDesc.EntityPath, ChildEntityDesc.Assets, ChildEntityStreamingDistance } },
+					.Entities = { { ChildEntityDesc.EntityPackage, ChildEntityDesc.EntityPath, ChildEntityDesc.Assets, ChildEntityStreamingDistance, ChildEntityDesc.Filters } },
 					.Prerequisites = { InParentState.EntityNodeIndex }
 				});
 

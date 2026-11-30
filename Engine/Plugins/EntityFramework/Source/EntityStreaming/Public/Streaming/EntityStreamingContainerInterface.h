@@ -63,6 +63,12 @@ public:
 	virtual bool HasStreamedCells() const = 0;
 
 	/**
+	 * True when the container has to be gathered wherever the sources are, because a streaming filter state changed since its last gather
+	 * (or it has filters and was never gathered): a cell follows its filters whatever the distance.
+	 */
+	virtual bool HasPendingFilterChange() const { return false; }
+
+	/**
 	 * Adds the cells the state machine or the async loader still refers to: the ones that are neither unloaded nor initialized.
 	 * Game thread, with no streaming update task running.
 	 */

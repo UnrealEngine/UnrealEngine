@@ -74,4 +74,17 @@ struct FStreamingCellInstance
 	std::atomic<uint32> InitFrame = 0;	// The last frame this cell instance was intersecting with a streaming context for initialization.
 
 	double MinSortingPriority = MAX_dbl;
+
+	/**
+	 * The filters of the cell, group after group, as indices in the filter states of the world, and for each group the
+	 * index in FilterIndices one past its last filter. Set when the container starts streaming.
+	 */
+	TArray<int32> FilterIndices;
+	TArray<int32> FilterGroupEnds;
+
+	/**
+	 * The state of the cell's filter groups, as an EEntityStreamingFilterState (Included for a cell without
+	 * filters). Evaluated by the container when a filter state changes, read by the streaming update task.
+	 */
+	std::atomic<uint8> FilterState = 2;
 };

@@ -178,26 +178,26 @@ void FEntityStreamingStateMachine::UpdateStreamingState_GameThread(uint32 InUpda
 						{
 							verse::entity* LoadedEntity = LoadedEntitiesStack.Pop();
 
-							bool bBreakLinks = true;
-
 							ForEachObjectWithOuter(LoadedEntity,
-								[&CellInnerEntities, LoadedEntity, &LoadedEntitiesStack, &bBreakLinks](UObject* LoadedObject)
+								[&CellInnerEntities, LoadedEntity, &LoadedEntitiesStack](UObject* LoadedObject)
 								{
 									if (verse::entity* SubEntity = Cast<verse::entity>(LoadedObject))
 									{
 										if (CellInnerEntities.Contains(SubEntity))
 										{
-											bBreakLinks = false;
 											FEntityOwnedEntitiesAccess::Get(CastChecked<verse::entity>(SubEntity->GetOuter())).AddUnique(SubEntity);
 											LoadedEntitiesStack.Push(SubEntity);
 										}
 									}
 								}, EGetObjectsFlags::None);
 
-							if (bBreakLinks)
+							// Only the entities of this cell stay linked. A child from the same package that is in another cell
+							// (a child with other streaming filters, for one) would otherwise enter the scene with its parent,
+							// whatever the state of its own cell, which adds it when it initializes.
+							FEntityOwnedEntitiesAccess::Get(LoadedEntity).RemoveAll([&CellInnerEntities](const TObjectPtr<UObject>& OwnedEntity)
 							{
-								FEntityOwnedEntitiesAccess::Get(LoadedEntity).Empty();
-							}
+								return !CellInnerEntities.Contains(Cast<verse::entity>(OwnedEntity));
+							});
 						}
 					}
 					else

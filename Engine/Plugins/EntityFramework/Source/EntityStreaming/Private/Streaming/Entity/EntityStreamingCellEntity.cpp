@@ -47,7 +47,8 @@ UEntityStreamingAssetUserData* FEntityStreamingCellEntity::Link(const FGraphComp
 					.StreamingDistance = CellNode.StreamingDistance,
 					.Assets = CellNode.Assets,
 					.Dependents = CellNode.Dependents,
-					.Prerequisites = CellNode.Prerequisites
+					.Prerequisites = CellNode.Prerequisites,
+					.Filters = CellNode.Filters
 				});
 
 				UEntityStreamingAssetUserData::FUncookedContext::FCell& UncookedCell = EntityStreamingAssetUserData->UncookedContext->CellEntityMap.FindOrAdd(EntityStreamingCell.Guid);
@@ -218,7 +219,8 @@ bool FEntityStreamingCellEntity::PopulateGeneratorPackage(ICookPackageSplitter::
 			.StreamingDistance = CellNode.StreamingDistance,
 			.Assets = CellNode.Assets,
 			.Dependents = CellNode.Dependents,
-			.Prerequisites = CellNode.Prerequisites
+			.Prerequisites = CellNode.Prerequisites,
+			.Filters = CellNode.Filters
 		});
 	}
 

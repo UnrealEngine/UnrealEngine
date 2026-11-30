@@ -40,21 +40,40 @@ bool FProcMergeAssets::Execute(const FGraphCompiler& InCompiler, FGraphCompiler:
 					TMap<FTopLevelAssetPath, int32> DependentAssets;
 
 					FGraphCompiler::FCellNode& CellNode = InOutIGT[NodeIndex];
+					// An asset moved here loads with this cell, so it is only taken from dependents with the same streaming
+					// filters: taking it from a cell with other filters would load it while that cell is filtered out.
+					// It still has to be in every dependent, as without filters: a dependent with other filters stops the merge.
+					bool bCanMerge = true;
 					for (int32 DependentIndex : CellNode.Dependents)
 					{
 						FGraphCompiler::FCellNode& DependentCellNode = InOutIGT[DependentIndex];
-				
+						if (DependentCellNode.Filters != CellNode.Filters)
+						{
+							bCanMerge = false;
+							break;
+						}
+
+						// A dependent counts once for an asset, however many times it lists it
+						TSet<FTopLevelAssetPath> CountedAssets;
 						for (const FTopLevelAssetPath& DependentAsset : DependentCellNode.Assets)
 						{
-							DependentAssets.FindOrAdd(DependentAsset)++;
+							bool bAlreadyCounted = false;
+							CountedAssets.Add(DependentAsset, &bAlreadyCounted);
+							if (!bAlreadyCounted)
+							{
+								DependentAssets.FindOrAdd(DependentAsset)++;
+							}
 						}
 					}
 
-					for (TPair<FTopLevelAssetPath, int32> DependentAssetPair : DependentAssets)
+					if (bCanMerge)
 					{
-						if (DependentAssetPair.Value == CellNode.Dependents.Num())
+						for (TPair<FTopLevelAssetPath, int32> DependentAssetPair : DependentAssets)
 						{
-							CellNode.Assets.Add(DependentAssetPair.Key);
+							if (DependentAssetPair.Value == CellNode.Dependents.Num())
+							{
+								CellNode.Assets.AddUnique(DependentAssetPair.Key);
+							}
 						}
 					}
 				}

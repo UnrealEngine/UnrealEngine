@@ -7,6 +7,7 @@
 #include "Misc/Guid.h"
 #include "UObject/SoftObjectPath.h"
 #include "EntityStreamingFwd.h"
+#include "Streaming/EntityStreamingAssetUserData.h"
 
 class UEntityStreamingAssetUserData;
 
@@ -60,6 +61,12 @@ public:
 			FSoftObjectPath Path;
 			TArray<FTopLevelAssetPath> Assets;
 			double StreamingDistance;
+
+			/**
+			 * The streaming filters of this entity: the group of filters its streaming_component lists, and the groups of
+			 * the entities above it, in canonical form (see ParseEntity). Empty when nothing filters it.
+			 */
+			TArray<FEntityStreamingFilterGroup> Filters;
 		};
 
 		/**
@@ -76,6 +83,12 @@ public:
 		 * The set of assets that needs to be loaded prior to load the cell.
 		 */
 		TArray<FTopLevelAssetPath> Assets;
+
+		/**
+		 * The streaming filter groups of this cell. Set by FProcSplitFilters, which makes sure every entity of a cell
+		 * has the same.
+		 */
+		TArray<FEntityStreamingFilterGroup> Filters;
 
 		/** 
 		 * Dependant cells can't be loaded until this cell is fully loaded.
@@ -140,6 +153,12 @@ public:
 
 	TUniquePtr<FArchive> CreateLogFileArchive(const FString& LogName, const FString& LogExtension) const;
 
+	/**
+	 * Adds the group of filters an entity lists to the groups it got from the entities above it, and keeps them in
+	 * canonical form: no empty group, no group made redundant by another one, groups and filters sorted by class path.
+	 */
+	ENTITYSTREAMING_API static void AddFilterGroup(TArray<FEntityStreamingFilterGroup>& InOutGroups, TConstArrayView<UClass*> InFilters);
+
 private:
 	struct FEntityDesc
 	{
@@ -154,6 +173,9 @@ private:
 		TOptional<EEntityStreamingPolicy> EntityStreamingPolicy;
 		TOptional<EChildrenStreamingPolicy> ChildrenStreamingPolicy;
 		TOptional<double> StreamingDistance;
+
+		/** The streaming filter groups of this entity and of every entity above it, in canonical form. */
+		TArray<FEntityStreamingFilterGroup> Filters;
 	};
 
 	struct FNodeState

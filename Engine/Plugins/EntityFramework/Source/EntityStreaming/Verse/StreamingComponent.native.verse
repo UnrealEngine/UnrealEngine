@@ -37,3 +37,7 @@ streaming_component<native><epic_internal> := class<final_super>(component):
     @doc("Determines the streaming distance at which the entity will be loaded on clients, in meters.")
     @editable
     StreamingDistance<epic_internal><native>:?float = false
+
+    @doc("The streaming filters of the entity. The entity and its children are only loaded while any of these filters allows it, and the filters of the entities above it allow it. Empty: the entity adds no filter.")
+    @editable
+    Filters<epic_internal><native>:[]concrete_subtype(streaming_filter) = array{}

@@ -8,6 +8,24 @@
 
 struct FStreamingCellInstance;
 
+/**
+ * The streaming filter classes an entity lists in its streaming_component (see EntityStreamingFilters.h): the group
+ * allows what any one of them allows. Sorted by class path and without duplicates, so equal groups compare equal.
+ */
+USTRUCT()
+struct FEntityStreamingFilterGroup
+{
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY()
+	TArray<TObjectPtr<UClass>> Filters;
+
+	bool operator==(const FEntityStreamingFilterGroup& InOther) const
+	{
+		return Filters == InOther.Filters;
+	}
+};
+
 USTRUCT()
 struct FEntityStreamingCell
 {
@@ -61,6 +79,14 @@ struct FEntityStreamingCell
 	 */
 	UPROPERTY()
 	TArray<int32> Prerequisites;
+
+	/**
+	 * The streaming filters of the entities of this cell (see EntityStreamingFilters.h): one group per entity that
+	 * lists filters, from the entities of the cell up to the root. The cell is only wanted while every group allows it,
+	 * and a group allows what any of its filters allows. Empty for a cell that nothing filters.
+	 */
+	UPROPERTY()
+	TArray<FEntityStreamingFilterGroup> Filters;
 };
 
 UCLASS()

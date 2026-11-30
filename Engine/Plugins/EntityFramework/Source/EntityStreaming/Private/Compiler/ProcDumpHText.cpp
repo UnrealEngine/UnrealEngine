@@ -30,6 +30,13 @@ bool FProcDumpHText::Execute(const FGraphCompiler& InCompiler, FGraphCompiler::F
 				{
 					FHierarchicalLogArchive::FIndentScope EntityIndentScope = HLogAr.PrintIndent(*Entity.Path.ToString());
 					HLogAr.Printf(TEXT("Package: %s"), *Entity.Package.ToString());
+					if (Entity.Filters.Num())
+					{
+						HLogAr.Printf(TEXT("Filters: %s"), *FString::JoinBy(Entity.Filters, TEXT(" & "), [](const FEntityStreamingFilterGroup& Group)
+						{
+							return FString::Printf(TEXT("(%s)"), *FString::JoinBy(Group.Filters, TEXT(" | "), [](const TObjectPtr<UClass>& Filter) { return GetPathNameSafe(Filter); }));
+						}));
+					}
 					HLogAr.Printf(TEXT("StreamingDistance: %.2f"), Entity.StreamingDistance);
 
 					if (Entity.Assets.Num())
@@ -50,6 +57,13 @@ bool FProcDumpHText::Execute(const FGraphCompiler& InCompiler, FGraphCompiler::F
 				{
 					FHierarchicalLogArchive::FIndentScope EntityIndentScope = HLogAr.PrintIndent(*Entity.Path.ToString());
 					HLogAr.Printf(TEXT("Package: %s"), *Entity.Package.ToString());
+					if (Entity.Filters.Num())
+					{
+						HLogAr.Printf(TEXT("Filters: %s"), *FString::JoinBy(Entity.Filters, TEXT(" & "), [](const FEntityStreamingFilterGroup& Group)
+						{
+							return FString::Printf(TEXT("(%s)"), *FString::JoinBy(Group.Filters, TEXT(" | "), [](const TObjectPtr<UClass>& Filter) { return GetPathNameSafe(Filter); }));
+						}));
+					}
 					{
 						FHierarchicalLogArchive::FIndentScope AssetsIndentScope = HLogAr.PrintIndent(TEXT("Assets"));
 						for (const FTopLevelAssetPath& Asset : Entity.Assets)
