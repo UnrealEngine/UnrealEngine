@@ -86,6 +86,7 @@ public:
 	/** Validates a resource extraction operation. */
 	RENDERCORE_API void ValidateExtractTexture(FRDGTextureRef Texture, TRefCountPtr<IPooledRenderTarget>* OutTexturePtr);
 	RENDERCORE_API void ValidateExtractBuffer(FRDGBufferRef Buffer, TRefCountPtr<FRDGPooledBuffer>* OutBufferPtr);
+	RENDERCORE_API void ValidateExtractUniformBufferResource(const FRDGUniformBuffer* UniformBuffer, const FRDGViewableResource* Resource);
 
 	RENDERCORE_API void ValidateConvertToExternalResource(FRDGViewableResource* Resource);
 	RENDERCORE_API void ValidateConvertToExternalUniformBuffer(FRDGUniformBuffer* UniformBuffer);

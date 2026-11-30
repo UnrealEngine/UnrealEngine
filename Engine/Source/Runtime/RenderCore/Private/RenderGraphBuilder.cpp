@@ -290,6 +290,26 @@ void EnumerateBufferAccess(FRDGParameterStruct PassParameters, ERDGPassFlags Pas
 	});
 }
 
+/** Enumerates every graph resource a uniform buffer references, with the view it is referenced through (null for direct
+ *  references). A resource referenced several times is enumerated once per reference.
+ */
+template <typename TFunction>
+void EnumerateUniformBufferResources(const FRDGUniformBuffer* UniformBuffer, TFunction Function)
+{
+	const FRDGParameterStruct Parameters = UniformBuffer->GetParameters();
+	const ERDGPassFlags AccessPassFlags = ERDGPassFlags::Compute;
+
+	EnumerateTextureAccess(Parameters, AccessPassFlags, [&Function](FRDGViewRef View, FRDGTextureRef Texture, ERHIAccess, ERDGTextureAccessFlags, FRDGTextureSubresourceRange)
+	{
+		Function(View, Texture);
+	});
+
+	EnumerateBufferAccess(Parameters, AccessPassFlags, [&Function](FRDGViewRef View, FRDGBufferRef Buffer, ERHIAccess)
+	{
+		Function(View, Buffer);
+	});
+}
+
 inline FRDGViewHandle GetHandleIfNoUAVBarrier(FRDGViewRef Resource)
 {
 	if (Resource && (Resource->Type == ERDGViewType::BufferUAV || Resource->Type == ERDGViewType::TextureUAV))
@@ -960,6 +980,12 @@ FRHIUniformBuffer* FRDGBuilder::ConvertToExternalUniformBuffer(FRDGUniformBuffer
 		}
 	}
 	return UniformBuffer->GetRHIUnchecked();
+}
+
+void FRDGBuilder::QueueUniformBufferExtraction(FRDGUniformBuffer* UniformBuffer, FUniformBufferRHIRef* OutUniformBufferPtr)
+{
+	*OutUniformBufferPtr = nullptr;
+	ExtractedUniformBuffers.Add({ UniformBuffer, OutUniformBufferPtr });
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2064,6 +2090,16 @@ void FRDGBuilder::Execute()
 	IF_RDG_ENABLE_DEBUG(UserValidation.ValidateExecuteBegin());
 	IF_RDG_ENABLE_DEBUG(GRDGAllowRHIAccess.store(true, std::memory_order_relaxed));
 
+#if RDG_ENABLE_DEBUG
+	for (const FExtractedUniformBuffer& ExtractedUniformBuffer : ExtractedUniformBuffers)
+	{
+		EnumerateUniformBufferResources(ExtractedUniformBuffer.UniformBuffer, [this, &ExtractedUniformBuffer](FRDGViewRef, FRDGViewableResource* Resource)
+		{
+			UserValidation.ValidateExtractUniformBufferResource(ExtractedUniformBuffer.UniformBuffer, Resource);
+		});
+	}
+#endif
+
 	FCollectResourceContext CollectResourceContext;
 
 	bCompiling = true;
@@ -2268,6 +2304,11 @@ void FRDGBuilder::Execute()
 				}
 			}
 
+			for (const FExtractedUniformBuffer& ExtractedUniformBuffer : ExtractedUniformBuffers)
+			{
+				CollectExtractedUniformBuffer(CollectResourceContext, ExtractedUniformBuffer.UniformBuffer);
+			}
+
 			EnumerateExtendedLifetimeResources(Textures, [&](FRDGTextureRef Texture)
 			{
 				CollectDeallocateTexture(CollectResourceContext, ERHIPipeline::Graphics, EpiloguePassHandle, Texture, 1);
@@ -2358,6 +2399,26 @@ void FRDGBuilder::Execute()
 	{
 		SubmitBufferUploads(RHICmdList, UploadedBuffers.Num());
 		FinalizeResources();
+
+		for (const FExtractedUniformBuffer& ExtractedUniformBuffer : ExtractedUniformBuffers)
+		{
+			FRDGUniformBuffer* UniformBuffer = ExtractedUniformBuffer.UniformBuffer;
+
+			if (UniformBuffer->GetRHIUnchecked())
+			{
+				continue;
+			}
+
+			EnumerateUniformBufferResources(UniformBuffer, [this](FRDGViewRef View, FRDGViewableResource*)
+			{
+				if (View && !View->ResourceRHI)
+				{
+					InitViewRHI(RHICmdList, View);
+				}
+			});
+
+			UniformBuffer->InitRHI();
+		}
 	}
 
 	EndFlushResourcesRHI();
@@ -2539,6 +2600,13 @@ void FRDGBuilder::Execute()
 	{
 		check(ExtractedBuffer.Buffer->PooledBuffer);
 		*ExtractedBuffer.PooledBuffer = ExtractedBuffer.Buffer->PooledBuffer;
+	}
+
+	for (const FExtractedUniformBuffer& ExtractedUniformBuffer : ExtractedUniformBuffers)
+	{
+		FRHIUniformBuffer* RHIUniformBuffer = ExtractedUniformBuffer.UniformBuffer->GetRHIUnchecked();
+		check(RHIUniformBuffer);
+		*ExtractedUniformBuffer.RHIUniformBuffer = RHIUniformBuffer;
 	}
 
 	for (TUniqueFunction<void()>& Callback : PostExecuteCallbacks)
@@ -5083,6 +5151,29 @@ void FRDGBuilder::CollectAllocations(FCollectResourceContext& Context, FRDGPass*
 			Context.Views = PassToBegin->Views;
 		}
 	}
+}
+
+void FRDGBuilder::CollectExtractedUniformBuffer(FCollectResourceContext& Context, FRDGUniformBuffer* UniformBuffer)
+{
+	if (auto BitRef = Context.UniformBufferMap[UniformBuffer->Handle]; BitRef)
+	{
+		Context.UniformBuffers.Add(UniformBuffer->Handle);
+		BitRef = false;
+	}
+
+	EnumerateUniformBufferResources(UniformBuffer, [&Context](FRDGViewRef View, FRDGViewableResource*)
+	{
+		if (!View)
+		{
+			return;
+		}
+
+		if (auto BitRef = Context.ViewMap[View->Handle]; BitRef)
+		{
+			Context.Views.Add(View->Handle);
+			BitRef = false;
+		}
+	});
 }
 
 void FRDGBuilder::CollectDeallocations(FCollectResourceContext& Context, FRDGPass* Pass)

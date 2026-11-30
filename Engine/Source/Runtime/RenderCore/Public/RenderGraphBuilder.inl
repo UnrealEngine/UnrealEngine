@@ -525,6 +525,14 @@ inline void FRDGBuilder::QueueBufferExtraction(FRDGBufferRef Buffer, TRefCountPt
 	SetBufferAccessFinal(Buffer, AccessFinal);
 }
 
+template <typename TUniformStruct>
+inline void FRDGBuilder::QueueUniformBufferExtraction(TRDGUniformBufferRef<TUniformStruct> UniformBuffer, TUniformBufferRef<TUniformStruct>* OutUniformBufferPtr)
+{
+	FRDGUniformBuffer* BaseUniformBuffer = UniformBuffer;
+	FUniformBufferRHIRef* BaseUniformBufferPtr = OutUniformBufferPtr;
+	QueueUniformBufferExtraction(BaseUniformBuffer, BaseUniformBufferPtr);
+}
+
 inline void FRDGBuilder::AddDispatchHint()
 {
 	if (IsImmediateMode())

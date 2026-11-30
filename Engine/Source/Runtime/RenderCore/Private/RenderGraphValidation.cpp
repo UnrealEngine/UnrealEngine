@@ -443,6 +443,17 @@ void FRDGUserValidation::ValidateExtractBuffer(FRDGBufferRef Buffer, TRefCountPt
 	checkf(OutBufferPtr, TEXT("Texture %s was extracted, but the output texture pointer is null."), Buffer->Name);
 }
 
+void FRDGUserValidation::ValidateExtractUniformBufferResource(const FRDGUniformBuffer* UniformBuffer, const FRDGViewableResource* Resource)
+{
+	if (!GRDGValidation)
+	{
+		return;
+	}
+
+	checkf(Resource->IsExternal() || Resource->bExtracted,
+		TEXT("Uniform buffer %s was extracted, but it references %s, which is neither external nor extracted."), UniformBuffer->Name, Resource->Name);
+}
+
 void FRDGUserValidation::ValidateExtractResource(FRDGViewableResource* Resource)
 {
 	check(Resource);

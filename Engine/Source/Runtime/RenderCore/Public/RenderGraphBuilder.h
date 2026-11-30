@@ -387,6 +387,13 @@ public:
 	void QueueBufferExtraction(FRDGBufferRef Buffer, TRefCountPtr<FRDGPooledBuffer>* OutPooledBufferPtr);
 	void QueueBufferExtraction(FRDGBufferRef Buffer, TRefCountPtr<FRDGPooledBuffer>* OutPooledBufferPtr, ERHIAccess AccessFinal);
 
+	/** Queues a uniform buffer extraction to happen at the end of graph execution, at which point the pointer is filled with the
+	 *  RHI uniform buffer. Every graph resource it references must be external or extracted; extracting the uniform buffer
+	 *  doesn't extend their lifetime or change their final access. The RHI uniform buffer is valid until the end of the frame.
+	 */
+	template <typename TUniformStruct>
+	void QueueUniformBufferExtraction(TRDGUniformBufferRef<TUniformStruct> UniformBuffer, TUniformBufferRef<TUniformStruct>* OutUniformBufferPtr);
+
 	/** For graph-created resources, this forces immediate allocation of the underlying pooled resource, effectively promoting it
 	 *  to an external resource. This will increase memory pressure, but allows for querying the pooled resource with GetPooled{Texture, Buffer}.
 	 *  This is primarily used as an aid for porting code incrementally to RDG.
@@ -395,6 +402,7 @@ public:
 	 */
 	RENDERCORE_API const TRefCountPtr<IPooledRenderTarget>& ConvertToExternalTexture(FRDGTextureRef Texture);
 	RENDERCORE_API const TRefCountPtr<FRDGPooledBuffer>& ConvertToExternalBuffer(FRDGBufferRef Buffer, ERDGPooledBufferAlignment Alignment = ERDGPooledBufferAlignment::Page);
+
 	/** For a graph-created uniform buffer, this forces immediate allocation of the underlying resource, effectively promoting it
 	 *  to an external resource. This will increase memory pressure, but allows access to the RHI resource.
 	 *  Graph resources that are referenced in the buffer will be converted to external.
@@ -616,6 +624,16 @@ private:
 
 	TArray<FExtractedBuffer, FRDGArrayAllocator> ExtractedBuffers;
 
+	struct FExtractedUniformBuffer
+	{
+		FRDGUniformBuffer* UniformBuffer{};
+		FUniformBufferRHIRef* RHIUniformBuffer{};
+	};
+
+	TArray<FExtractedUniformBuffer, FRDGArrayAllocator> ExtractedUniformBuffers;
+
+	RENDERCORE_API void QueueUniformBufferExtraction(FRDGUniformBuffer* UniformBuffer, FUniformBufferRHIRef* OutUniformBufferPtr);
+
 	/** Tracks external resources to their registered render graph counterparts for de-duplication. */
 	Experimental::TRobinHoodHashMap<FRHITexture*, FRDGTexture*, DefaultKeyFuncs<FRHITexture*>, FRDGArrayAllocator> ExternalTextures;
 	Experimental::TRobinHoodHashMap<FRHIBuffer*,  FRDGBuffer*,  DefaultKeyFuncs<FRHIBuffer*>,  FRDGArrayAllocator> ExternalBuffers;
@@ -721,6 +739,7 @@ private:
 	void CollectAllocations(FCollectResourceContext& Context, FRDGPass* Pass);
 	void CollectAllocateTexture(FCollectResourceContext& Context, ERHIPipeline PassPipeline, FRDGPassHandle PassHandle, FRDGTexture* Texture);
 	void CollectAllocateBuffer(FCollectResourceContext& Context, ERHIPipeline PassPipeline, FRDGPassHandle PassHandle, FRDGBuffer* Buffer);
+	void CollectExtractedUniformBuffer(FCollectResourceContext& Context, FRDGUniformBuffer* UniformBuffer);
 
 	/** Collects new resource deallocations for the pass into the provided context. */
 	void CollectDeallocations(FCollectResourceContext& Context, FRDGPass* Pass);
