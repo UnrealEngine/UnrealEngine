@@ -34,30 +34,48 @@ float3 GetBackfaceDiffuseColor(FLumenMaterialData Material)
 #endif
 }
 
-// First bounce from the GBuffer, following LumenScreenProbeGather and LumenReflection
-FWorldCacheGBufferRay CreateGBufferRay(uint2 PathCoord, FLumenMaterialData Material, float3 TranslatedWorldPosition)
+// Lobe weights following LumenScreenProbeGather and LumenReflection
+struct FGBufferRayLobes
 {
-	const float3 CameraVector = GetCameraVectorFromTranslatedWorldPosition(TranslatedWorldPosition);
-	const float TopLayerRoughness = max(ApplyLumenReflectionsSmoothBias(Material.TopLayerRoughness), MIN_ROUGHNESS);
-	const bool bHasBackfaceDiffuse = HasBackfaceDiffuse(Material);
+	float TopLayerRoughness;
+	float ReflectionWeight;
+	float DiffuseWeight;
+	float BackfaceDiffuseWeight;
 
+	float GetWeightSum()
+	{
+		return ReflectionWeight + DiffuseWeight + BackfaceDiffuseWeight;
+	}
+};
+
+FGBufferRayLobes GetGBufferRayLobes(FLumenMaterialData Material, float3 CameraVector)
+{
+	FGBufferRayLobes Lobes;
+	Lobes.TopLayerRoughness = max(ApplyLumenReflectionsSmoothBias(Material.TopLayerRoughness), MIN_ROUGHNESS);
+
+	const bool bHasBackfaceDiffuse = HasBackfaceDiffuse(Material);
 	const bool bTraceReflections = TraceReflectionRays != 0
-		&& NeedsLumenReflections(TopLayerRoughness, TopLayerRoughness, bHasBackfaceDiffuse, IsClearCoat(Material));
+		&& NeedsLumenReflections(Lobes.TopLayerRoughness, Lobes.TopLayerRoughness, bHasBackfaceDiffuse, IsClearCoat(Material));
 
 	const float NoV = saturate(dot(Material.WorldNormal, -CameraVector));
-	const FBxDFEnergyTerms SpecEnergyTerms = ComputeGGXSpecEnergyTerms(TopLayerRoughness, NoV, Material.SpecularColor);
+	const FBxDFEnergyTerms SpecEnergyTerms = ComputeGGXSpecEnergyTerms(Lobes.TopLayerRoughness, NoV, Material.SpecularColor);
 	const float SpecularWeight = Luminance(SpecEnergyTerms.E);
 
 	// Reflections only replace the specular of screen probe gather up to the roughness fade
-	const float ReflectionsAlpha = bTraceReflections ? LumenCombineReflectionsAlpha(TopLayerRoughness, bHasBackfaceDiffuse) : 0.0f;
+	const float ReflectionsAlpha = bTraceReflections ? LumenCombineReflectionsAlpha(Lobes.TopLayerRoughness, bHasBackfaceDiffuse) : 0.0f;
 
-	const float ReflectionWeight = SpecularWeight * ReflectionsAlpha;
-	const float DiffuseWeight = Luminance(Material.DiffuseColor) * ComputeEnergyPreservation(SpecEnergyTerms) + SpecularWeight * (1.0f - ReflectionsAlpha);
-	const float BackfaceDiffuseWeight = bHasBackfaceDiffuse ? Luminance(GetBackfaceDiffuseColor(Material)) : 0.0f;
+	Lobes.ReflectionWeight = SpecularWeight * ReflectionsAlpha;
+	Lobes.DiffuseWeight = Luminance(Material.DiffuseColor) * ComputeEnergyPreservation(SpecEnergyTerms) + SpecularWeight * (1.0f - ReflectionsAlpha);
+	Lobes.BackfaceDiffuseWeight = bHasBackfaceDiffuse ? Luminance(GetBackfaceDiffuseColor(Material)) : 0.0f;
+	return Lobes;
+}
 
-	const float WeightSum = ReflectionWeight + DiffuseWeight + BackfaceDiffuseWeight;
-	const float ReflectionProbability = WeightSum > 0.0f ? ReflectionWeight / WeightSum : 0.0f;
-	const float BackfaceDiffuseProbability = WeightSum > 0.0f ? BackfaceDiffuseWeight / WeightSum : 0.0f;
+// First bounce from the GBuffer, selects a single lobe of the material closure
+FWorldCacheGBufferRay CreateGBufferRay(uint2 PathCoord, FLumenMaterialData Material, FGBufferRayLobes Lobes, float3 TranslatedWorldPosition, float3 CameraVector)
+{
+	const float WeightSum = Lobes.GetWeightSum();
+	const float ReflectionProbability = WeightSum > 0.0f ? Lobes.ReflectionWeight / WeightSum : 0.0f;
+	const float BackfaceDiffuseProbability = WeightSum > 0.0f ? Lobes.BackfaceDiffuseWeight / WeightSum : 0.0f;
 
 	const float3 GBufferRayRandom = GetPathRandom16(PathCoord, /*VertexIndex*/ 0, PATH_RANDOM_GBUFFER_RAY);
 	const float LobeRand = GBufferRayRandom.z;
@@ -70,7 +88,7 @@ FWorldCacheGBufferRay CreateGBufferRay(uint2 PathCoord, FLumenMaterialData Mater
 		const float3x3 TangentBasis = GetTangentBasis(Material);
 		const float3 TangentV = mul(TangentBasis, -CameraVector);
 
-		float2 Alpha = Pow2(TopLayerRoughness).xx;
+		float2 Alpha = Pow2(Lobes.TopLayerRoughness).xx;
 
 		if (HasAnisotropy(Material))
 		{
@@ -120,7 +138,7 @@ void LumenWorldCacheGeneratePathsCS(uint2 DispatchThreadId : SV_DispatchThreadID
 	const uint2 ScreenCoord = (uint2)View.ViewRectMinAndSize.xy + min(PathCoord * PathDownsampleFactor + PixelInTile, (uint2)View.ViewRectMinAndSize.zw - 1);
 	const float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
 
-	const FLumenMaterialData Material = ReadMaterialData(GetLumenMaterialCoord(ScreenCoord, /*InClosureIndex*/ 0), MaxRoughnessToTrace);
+	FLumenMaterialData Material = ReadMaterialData(GetLumenMaterialCoord(ScreenCoord, /*InClosureIndex*/ 0), MaxRoughnessToTrace);
 	const uint2 HitRayCoord = GetWorldCachePathVertexCoord(PathCoord, /*VertexIndex*/ 0);
 
 	if (!IsValid(Material))
@@ -130,6 +148,44 @@ void LumenWorldCacheGeneratePathsCS(uint2 DispatchThreadId : SV_DispatchThreadID
 	}
 
 	const float3 PixelTranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, Material.SceneDepth);
-	const FWorldCacheGBufferRay Ray = CreateGBufferRay(PathCoord, Material, PixelTranslatedWorldPosition);
+	const float3 CameraVector = GetCameraVectorFromTranslatedWorldPosition(PixelTranslatedWorldPosition);
+	FGBufferRayLobes Lobes = GetGBufferRayLobes(Material, CameraVector);
+
+#if SUBSTRATE_GBUFFER_FORMAT == 1 && SUBSTRATE_MATERIAL_CLOSURE_COUNT > 1
+	{
+		// Select one closure proportionally to its lobe weights using weighted reservoir sampling
+		const uint ClosureCount = min(Material.ClosureCount, SUBSTRATE_MATERIAL_CLOSURE_COUNT);
+		float WeightSum = Lobes.GetWeightSum() * Material.ClosureLuminanceWeight;
+		float ClosureRandom = min(BlueNoiseScalar(PathCoord, LumenWorldCacheFrameIndex), FLOAT_ONE_MINUS_EPS);
+
+		for (uint ClosureIndex = 1; ClosureIndex < ClosureCount; ++ClosureIndex)
+		{
+			const FLumenMaterialData ClosureMaterial = ReadMaterialData(GetLumenMaterialCoord(ScreenCoord, ClosureIndex), MaxRoughnessToTrace);
+			const FGBufferRayLobes ClosureLobes = GetGBufferRayLobes(ClosureMaterial, CameraVector);
+			const float ClosureWeight = ClosureLobes.GetWeightSum() * ClosureMaterial.ClosureLuminanceWeight;
+
+			if (ClosureWeight > 0.0f)
+			{
+				const float Tau = WeightSum / (WeightSum + ClosureWeight);
+				WeightSum += ClosureWeight;
+
+				if (ClosureRandom < Tau)
+				{
+					ClosureRandom /= Tau;
+				}
+				else
+				{
+					Material = ClosureMaterial;
+					Lobes = ClosureLobes;
+					ClosureRandom = (ClosureRandom - Tau) / (1.0f - Tau);
+				}
+
+				ClosureRandom = clamp(ClosureRandom, 0.0f, FLOAT_ONE_MINUS_EPS);
+			}
+		}
+	}
+#endif
+
+	const FWorldCacheGBufferRay Ray = CreateGBufferRay(PathCoord, Material, Lobes, PixelTranslatedWorldPosition, CameraVector);
 	RWPathVertexHitRay[HitRayCoord] = PackWorldCacheRay(Ray.TranslatedWorldOrigin, PackWorldCacheRayDirection(Ray.Direction));
 }
