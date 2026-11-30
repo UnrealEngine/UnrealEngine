@@ -21,7 +21,7 @@ enum class EStateTreeFunctionCallFrequency
  * Base struct for all AnimNext StateTree Evaluators.
  */
 USTRUCT(meta = (DisplayName = "UAF Evaluator Base", Hidden))
-struct UAFSTATETREE_API FAnimNextStateTreeEvaluatorBase : public FStateTreeEvaluatorBase
+struct FAnimNextStateTreeEvaluatorBase : public FStateTreeEvaluatorBase
 {
 	GENERATED_BODY()
 };
@@ -30,7 +30,7 @@ struct UAFSTATETREE_API FAnimNextStateTreeEvaluatorBase : public FStateTreeEvalu
  * Base struct for all AnimNext StateTree Tasks.
  */
 USTRUCT(meta = (DisplayName = "UAF Task Base", Hidden))
-struct UAFSTATETREE_API FAnimNextStateTreeTaskBase : public FStateTreeTaskBase
+struct FAnimNextStateTreeTaskBase : public FStateTreeTaskBase
 {
 	GENERATED_BODY()
 
