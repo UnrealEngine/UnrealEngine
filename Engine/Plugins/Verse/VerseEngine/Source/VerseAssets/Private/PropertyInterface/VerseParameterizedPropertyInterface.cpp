@@ -16,7 +16,6 @@
 #include "PropertyInterface/PropertyInterface.h"
 #include "PropertyConversion.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
-#include "ProfilingDebugging/CountersTrace.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "UObject/ObjectInstancingGraph.h"
 #include "Assets.property_interface_UE5_definition.gen.ipp"
@@ -43,15 +42,6 @@ TAutoConsoleVariable<float> CVarVerseClientAsyncLoadPropertyInterfacesDelay(
 	TEXT("verse.ClientAsyncLoadPropertyInterfacesDelay"), 0.f,
 	TEXT("How long to artificially extend the async load time"),
 	ECVF_Default);
-
-TAutoConsoleVariable<float> CVarVerseTimeBetweenPropertyInterfaceCleanUp(
-	TEXT("verse.TimeBetweenPropertyInterfaceCleanUp"), 10.f,
-	TEXT("How long to wait before cleaning up unreferenced property interfaces. It is valid to reuse unreferenced property interfaces before they are cleaned up."),
-	ECVF_Default);
-
-// ReferenceRepairs isolates genuine healing work - AddInheritedReference's own dedup check makes the common,
-// already-correct case cheap, so this counter should stay near zero outside of an actual erosion event.
-TRACE_DECLARE_INT_COUNTER(COUNTER_VersePropertyInterface_ReferenceRepairs, TEXT("Verse/PropertyInterface/ReferenceRepairs"));
 
 FPropertyInterfaceMessageReplicatorItem::FPropertyInterfaceMessageReplicatorItem(FName InPropertyName, int32 InArrayIndex, FLocalizableMessage& InMessage)
 	: PropertyName(InPropertyName)
@@ -461,120 +451,6 @@ void parameterized_property_interface::FClientEntry::ForEachChild(TFunctionRef<v
 	}
 }
 
-void parameterized_property_interface::FClientEntry::ForEachReferenceHandle(TFunctionRef<void(const FDirectReferenceHandle&)> Predicate) const
-{
-	TSet<FDirectReferenceHandle> References;
-	References.Reserve(DirectReferences.Num() + InheritedReferences.Num());
-	InheritedReferences.GetKeys(References);
-
-	TArray<FDirectReferenceHandle> DirectReferenceHandles;
-	DirectReferences.GenerateValueArray(DirectReferenceHandles);
-	
-	References.Append(DirectReferenceHandles);
-
-	for (const FDirectReferenceHandle& Handle : References)
-	{
-		Predicate(Handle);
-	}
-}
-
-void parameterized_property_interface::FClientEntry::AddDirectReference(APlayerController* Client, parameterized_property_interface* PropertyInterface, FObjectKey Referencer)
-{	
-	if (!DirectReferences.Contains(Referencer))
-	{
-		const bool bWasReferenced = IsReferenced();
-		const FDirectReferenceHandle& ReferenceHandle = DirectReferences.Add(Referencer, FDirectReferenceHandle::MakeHandle());
-
-		UE_LOGF(LogVerseAssets, Verbose, "Added Direct Reference from [%ls] direct reference count is [%d] for [%ls] client [%ls]", *GetNameSafe(Referencer.ResolveObjectPtr()), DirectReferences.Num(), *Verse::Names::UEPropToVerseName(PropertyInterface->GetName()), *GetControllerUniqueNetIdDebugString(ReplicationOwner->GetPlayerController()));
-
-		ForEachChild([&](const FChildPropertyInterface& ChildPropertyInterface)
-		{
-			if (parameterized_property_interface* Child = ChildPropertyInterface.PropertyInterface.Get())
-			{
-				Child->AuthorityAddInheritedReference(Client, PropertyInterface, ReferenceHandle, {});
-			}
-		});
-
-		if (!bWasReferenced)
-		{
-			PropertyInterface->RepairChildReplicatedPointers(*this);
-		}
-	}
-}
-
-void parameterized_property_interface::FClientEntry::RemoveDirectReference(parameterized_property_interface* PropertyInterface, FObjectKey Referencer)
-{
-	FDirectReferenceHandle ReferenceHandle;
-	if (DirectReferences.RemoveAndCopyValue(Referencer, ReferenceHandle))
-	{
-		UE_LOGF(LogVerseAssets, Verbose, "Removed Direct Reference from [%ls] direct reference count is [%d] for [%ls] client [%ls]", *GetNameSafe(Referencer.ResolveObjectPtr()), DirectReferences.Num(), *Verse::Names::UEPropToVerseName(PropertyInterface->GetName()), ReplicationOwner.IsValid() ? *GetControllerUniqueNetIdDebugString(ReplicationOwner->GetPlayerController()) : TEXT("invalid"));
-		
-		ForEachChild([&](const FChildPropertyInterface& ChildPropertyInterface)
-		{
-			if (parameterized_property_interface* Child = ChildPropertyInterface.PropertyInterface.Get())
-			{
-				Child->AuthorityRemoveInheritedReference(ChildPropertyInterface.Key, PropertyInterface, ReferenceHandle, {});
-			}
-		});
-	}
-}
-
-void parameterized_property_interface::FClientEntry::AddInheritedReference(APlayerController* Client, parameterized_property_interface* PropertyInterface, FObjectKey Referencer, FDirectReferenceHandle ReferenceHandle, TSet<parameterized_property_interface*> RecursiveCallers)
-{
-	if (!InheritedReferences.Contains(ReferenceHandle) || InheritedReferences.FindPair(ReferenceHandle, Referencer) == nullptr)
-	{
-		const bool bWasReferenced = IsReferenced();
-		InheritedReferences.Add(ReferenceHandle, Referencer);
-
-		UE_LOGF(LogVerseAssets, Verbose, "Added inherited reference [%ls] inherited reference count is [%d] for [%ls] client [%ls]", *GetNameSafe(Referencer.ResolveObjectPtr()), InheritedReferences.Num(), *Verse::Names::UEPropToVerseName(PropertyInterface->GetName()), *GetControllerUniqueNetIdDebugString(ReplicationOwner->GetPlayerController()));
-
-		ForEachChild([&](const FChildPropertyInterface& ChildPropertyInterface)
-		{
-			if (parameterized_property_interface* Child = ChildPropertyInterface.PropertyInterface.Get())
-			{
-				Child->AuthorityAddInheritedReference(Client, PropertyInterface, ReferenceHandle, RecursiveCallers);
-			}
-		});
-
-		if (!bWasReferenced)
-		{
-			PropertyInterface->RepairChildReplicatedPointers(*this);
-		}
-	}
-}
-
-void parameterized_property_interface::FClientEntry::RemoveInheritedReference(parameterized_property_interface* PropertyInterface, FObjectKey Referencer, FDirectReferenceHandle ReferenceHandle, TSet<parameterized_property_interface*> RecursiveCallers)
-{
-	if (InheritedReferences.Contains(ReferenceHandle) && InheritedReferences.RemoveSingle(ReferenceHandle, Referencer) > 0)
-	{
-		UE_LOGF(LogVerseAssets, Verbose, "Removed inherited reference [%ls] inherited reference count is [%d] for [%ls] client [%ls]", *GetNameSafe(Referencer.ResolveObjectPtr()), InheritedReferences.Num(), *Verse::Names::UEPropToVerseName(PropertyInterface->GetName()), ReplicationOwner.IsValid() ? *GetControllerUniqueNetIdDebugString(ReplicationOwner->GetPlayerController()) : TEXT("invalid"));
-		
-		ForEachChild([&](const FChildPropertyInterface& ChildPropertyInterface)
-		{
-			if (parameterized_property_interface* Child = ChildPropertyInterface.PropertyInterface.Get())
-			{
-				Child->AuthorityRemoveInheritedReference(ChildPropertyInterface.Key, PropertyInterface, ReferenceHandle, RecursiveCallers);
-			}
-		});
-	}
-}
-
-void parameterized_property_interface::FClientEntry::RemoveAllReferences(parameterized_property_interface* PropertyInterface)
-{
-	TArray<FObjectKey> Referencers;
-	DirectReferences.GenerateKeyArray(Referencers);
-	for (const FObjectKey& Referencer : Referencers)
-	{
-		RemoveDirectReference(PropertyInterface, Referencer);
-	}
-
-	TMultiMap<FDirectReferenceHandle, FObjectKey> InheritedReferencesCopy = InheritedReferences;
-	for (const TPair<FDirectReferenceHandle, FObjectKey>& Pair : InheritedReferencesCopy)
-	{
-		RemoveInheritedReference(PropertyInterface, Pair.Value, Pair.Key, {});
-	}
-}
-
 void parameterized_property_interface::FClientEntry::CleanUpSubObjects()
 {
 	if (ReplicationOwner.IsValid() && ReplicationCopy)
@@ -598,108 +474,57 @@ FPropertyInterfaceKey parameterized_property_interface::AuthorityAddUser(APlayer
 {
 	check(Client);
 
-	auto AddDirectReference = [this, Client, Referencer](FClientEntry& ClientEntry)
+	AVersePerPlayerDataReplication* ReplicationOwner = UVersePerPlayerDataReplicationSubsystem::GetOrCreateReplicationActorForPlayer(Client);
+	if (!ensureMsgf(ReplicationOwner, TEXT("No per-player replication actor for [%s]; [%s] is not replicated to it."), *GetNameSafe(Client), *GetName()))
 	{
-		ClientEntry.AddDirectReference(Client, this, Referencer);
-	};
-
-	FClientEntry* FoundEntry = AuthorityEntries.FindByPredicate([Client](const FClientEntry& Other)
-	{
-		return Other.ReplicationOwner.IsValid() && Other.ReplicationOwner->GetPlayerController() == Client;
-	});
-	
-	FPropertyInterfaceKey ResultKey;
-	if (FoundEntry)
-	{
-		AddDirectReference(*FoundEntry);
-		ResultKey = FoundEntry->Key;
+		return FPropertyInterfaceKey();
 	}
-	else
+
+	return AuthorityAddUser(*ReplicationOwner, Referencer);
+}
+
+FPropertyInterfaceKey parameterized_property_interface::AuthorityAddUser(AVersePerPlayerDataReplication& ReplicationOwner, FObjectKey Referencer)
+{
+	// An actor being destroyed has broadcast, or is about to broadcast, OnPerPlayerDataReplicationDestroyed: an entry added to it now would never be cleaned up.
+	// IsValid alone does not reject it while its destruction callbacks run.
+	if (!ensureMsgf(IsValid(&ReplicationOwner) && !ReplicationOwner.IsActorBeingDestroyed(), TEXT("[%s] cannot be replicated through [%s], which is being destroyed."), *GetName(), *GetNameSafe(&ReplicationOwner)))
 	{
-		const FClientEntry& ClientEntry = AddClientEntry(Client, AddDirectReference);
-		ResultKey = ClientEntry.Key;
+		return FPropertyInterfaceKey();
+	}
+
+	const FPropertyInterfaceKey ResultKey = FindOrAddClientEntry(ReplicationOwner);
+	if (FClientEntry* ClientEntry = AuthorityEntries.FindByPredicate([ResultKey](const FClientEntry& Other) { return Other.Key == ResultKey; }))
+	{
+		bool bIsAlreadyReferenced = false;
+		ClientEntry->DirectReferences.Add(Referencer, &bIsAlreadyReferenced);
+		if (!bIsAlreadyReferenced)
+		{
+			UE_LOGF(LogVerseAssets, Verbose, "Added Direct Reference from [%ls] direct reference count is [%d] for [%ls] client [%ls]", *GetNameSafe(Referencer.ResolveObjectPtr()), ClientEntry->DirectReferences.Num(), *Verse::Names::UEPropToVerseName(GetName()), *GetControllerUniqueNetIdDebugString(ReplicationOwner.GetPlayerController()));
+		}
 	}
 
 	return ResultKey;
 }
 
 void parameterized_property_interface::AuthorityRemoveUser(FPropertyInterfaceKey InKey, FObjectKey Referencer)
-{	
-	for (FClientEntry& ClientEntry : AuthorityEntries)
+{
+	FClientEntry* ClientEntry = AuthorityEntries.FindByPredicate([InKey](const FClientEntry& Other) { return Other.Key == InKey; });
+	if (ClientEntry != nullptr && ClientEntry->DirectReferences.Remove(Referencer) > 0)
 	{
-		if (ClientEntry.Key != InKey)
-		{
-			continue;
-		}
-		
-		ClientEntry.RemoveDirectReference(this, Referencer);
+		UE_LOGF(LogVerseAssets, Verbose, "Removed Direct Reference from [%ls] direct reference count is [%d] for [%ls] client [%ls]", *GetNameSafe(Referencer.ResolveObjectPtr()), ClientEntry->DirectReferences.Num(), *Verse::Names::UEPropToVerseName(GetName()), ClientEntry->ReplicationOwner.IsValid() ? *GetControllerUniqueNetIdDebugString(ClientEntry->ReplicationOwner->GetPlayerController()) : TEXT("invalid"));
 
-		if (!ClientEntry.IsReferenced())
+		if (ClientEntry->DirectReferences.IsEmpty())
 		{
-			RegisterCleanUpTimer();
+			RequestSweep(*ClientEntry);
 		}
 	}
 }
 
-void parameterized_property_interface::AuthorityAddInheritedReference(APlayerController* Client, FObjectKey Referencer, FDirectReferenceHandle ReferenceHandle, TSet<parameterized_property_interface*> RecursiveCallers)
+void parameterized_property_interface::RequestSweep(const FClientEntry& ClientEntry)
 {
-	// A null client means the caller's entry replicates through a parked actor: its player left and may come back, and the
-	// actor has no player controller meanwhile. There is nobody to propagate the reference to, and looking an entry up by a
-	// null controller would pick some other parked entry, so the parked entry is left alone until a player is attached again.
-	if (Client == nullptr)
+	if (AVersePerPlayerDataReplication* ReplicationOwner = ClientEntry.ReplicationOwner.Get())
 	{
-		return;
-	}
-
-	if (RecursiveCallers.Contains(this))
-	{
-		return;
-	}
-
-	RecursiveCallers.Add(this);
-
-	auto AddInheritedReference = [this, Client, Referencer, ReferenceHandle, &RecursiveCallers](FClientEntry& ClientEntry)
-	{
-		ClientEntry.AddInheritedReference(Client, this, Referencer, ReferenceHandle, RecursiveCallers);
-	};
-
-	FClientEntry* ClientEntry = AuthorityEntries.FindByPredicate([Client](const FClientEntry& Other)
-	{
-		return Other.ReplicationOwner.IsValid() && Other.ReplicationOwner->GetPlayerController() == Client;
-	});
-
-	if (ClientEntry)
-	{
-		AddInheritedReference(*ClientEntry);
-	}
-	else
-	{
-		AddClientEntry(Client, AddInheritedReference);
-	}
-}
-
-void parameterized_property_interface::AuthorityRemoveInheritedReference(FPropertyInterfaceKey InKey, FObjectKey Referencer, FDirectReferenceHandle ReferenceHandle, TSet<parameterized_property_interface*> RecursiveCallers)
-{
-	if (RecursiveCallers.Contains(this))
-	{
-		return;
-	}
-
-	RecursiveCallers.Add(this);
-
-	for (FClientEntry& ClientEntry : AuthorityEntries)
-	{
-		if (ClientEntry.Key != InKey)
-		{
-			continue;
-		}
-		
-		ClientEntry.RemoveInheritedReference(this, Referencer, ReferenceHandle, RecursiveCallers);
-
-		if (!ClientEntry.IsReferenced())
-		{
-			RegisterCleanUpTimer();
-		}
+		ReplicationOwner->RequestPropertyInterfaceSweep();
 	}
 }
 
@@ -715,57 +540,52 @@ bool parameterized_property_interface::AuthorityHasDirectReference(FPropertyInte
 	return FoundEntry != nullptr && !FoundEntry->DirectReferences.IsEmpty();
 }
 
-void parameterized_property_interface::AuthorityForEachChildKey(FPropertyInterfaceKey InKey, TFunctionRef<void(FPropertyInterfaceKey)> Predicate)
+void parameterized_property_interface::AuthorityForEachChildKey(FPropertyInterfaceKey InKey, TFunctionRef<void(FPropertyInterfaceKey)> Predicate) const
 {
-	// Called once per reachable node per RebuildReachablePropertyInterfaces walk.
+	// Called once per reachable node per sweep.
 	TRACE_CPUPROFILER_EVENT_SCOPE(parameterized_property_interface::AuthorityForEachChildKey);
 
-	FClientEntry* FoundEntry = AuthorityEntries.FindByPredicate([InKey](const FClientEntry& Other) { return Other.Key == InKey; });
+	const FClientEntry* FoundEntry = AuthorityEntries.FindByPredicate([InKey](const FClientEntry& Other) { return Other.Key == InKey; });
 	if (FoundEntry == nullptr || !FoundEntry->ReplicationOwner.IsValid())
 	{
 		return;
 	}
 
-	APlayerController* Client = FoundEntry->ReplicationOwner->GetPlayerController();
-
-	// A parked entry (no player controller) is left as it is; its children are reported as recorded without any repair.
-	if (Client == nullptr)
+	const AVersePerPlayerDataReplication* ReplicationOwner = FoundEntry->ReplicationOwner.Get();
+	FoundEntry->ForEachChild([&Predicate, ReplicationOwner](const FChildPropertyInterface& ChildPropertyInterface)
 	{
-		FoundEntry->ForEachChild([&Predicate](const FChildPropertyInterface& ChildPropertyInterface)
+		const parameterized_property_interface* Child = ChildPropertyInterface.PropertyInterface.Get();
+		FPropertyInterfaceKey ChildKey = ChildPropertyInterface.Key;
+		// The recorded key is the child's live entry unless the child's entry was replaced; checking it against the replication actor's registry
+		// avoids scanning every client's entry of widely shared view models on each sweep.
+		if (Child != nullptr && !ReplicationOwner->IsPropertyInterfaceRegistered(ChildKey, Child))
 		{
-			if (ChildPropertyInterface.Key.IsValid())
-			{
-				Predicate(ChildPropertyInterface.Key);
-			}
-		});
+			ChildKey = Child->GetClientKey(ReplicationOwner);
+		}
+		if (ChildKey.IsValid())
+		{
+			Predicate(ChildKey);
+		}
+	});
+}
+
+void parameterized_property_interface::AuthorityDestroyClientEntry(FPropertyInterfaceKey InKey)
+{
+	const int32 EntryIndex = AuthorityEntries.IndexOfByPredicate([InKey](const FClientEntry& Other) { return Other.Key == InKey; });
+	if (EntryIndex == INDEX_NONE)
+	{
 		return;
 	}
 
-	FoundEntry->ForEachChild([this, &Predicate, FoundEntry, Client](const FChildPropertyInterface& ChildPropertyInterface)
+	FClientEntry& ClientEntry = AuthorityEntries[EntryIndex];
+	if (ClientEntry.ReplicationOwner.IsValid())
 	{
-		if (parameterized_property_interface* Child = ChildPropertyInterface.PropertyInterface.Get())
-		{
-			// This edge is live - the mark-sweep walk just reached it. Re-issue the propagation
-			// CreateChild/AddDirectReference/AddInheritedReference would have made across it, in case the
-			// incremental inherited-reference bookkeeping eroded the pair away. If Child was fully
-			// unreferenced, AuthorityAddInheritedReference's own AddInheritedReference recurses into Child's
-			// children and repairs Child's deferred replicated pointers, so one healed edge cascades down the
-			// rest of the reachable subtree instead of only clearing the destroy decision.
-			FoundEntry->ForEachReferenceHandle([this, Child, Client](const FDirectReferenceHandle& ReferenceHandle)
-			{
-				Child->AuthorityAddInheritedReference(Client, this, ReferenceHandle, {});
-			});
+		UE_LOGF(LogVerseAssets, Verbose, "Destroying unreachable replicated copy of [%ls] for client [%ls]", *Verse::Names::UEPropToVerseName(GetName()), *GetControllerUniqueNetIdDebugString(ClientEntry.ReplicationOwner->GetPlayerController()));
+		ClientEntry.ReplicationOwner->OnPerPlayerDataReplicationDestroyed.RemoveAll(this);
+	}
 
-			// A key recorded while the child had no entry is stale. Resolving it live matters because treating
-			// the child as absent here would report it unreachable and destroy a replica still pointed at.
-			// Re-check after the repair above: a child with no entry a moment ago may have one now.
-			const FPropertyInterfaceKey ChildKey = ChildPropertyInterface.Key.IsValid() ? ChildPropertyInterface.Key : Child->GetClientKey(Client);
-			if (ChildKey.IsValid())
-			{
-				Predicate(ChildKey);
-			}
-		}
-	});
+	ClientEntry.CleanUpSubObjects();
+	AuthorityEntries.RemoveAtSwap(EntryIndex, EAllowShrinking::No);
 }
 
 bool parameterized_property_interface::HasCompletedLoading() const
@@ -971,17 +791,18 @@ void parameterized_property_interface::OnPropertyChanged(const FProperty* VerseP
 			for (FClientEntry& ClientEntry : AuthorityEntries)
 			{
 				bool bMarkAsRepDirty = false;
-				if (FChildPropertyInterface* PropertyInterfaceChild = ClientEntry.PropertyInterfaceChildrenByPropertyName.Find(VerseProperty->GetFName()))
+				if (ClientEntry.PropertyInterfaceChildrenByPropertyName.Remove(VerseProperty->GetFName()) > 0)
 				{
-					if (parameterized_property_interface* Child = PropertyInterfaceChild->PropertyInterface.Get())
-					{
-						ClientEntry.ForEachReferenceHandle([this, Child, &bMarkAsRepDirty, InKey = PropertyInterfaceChild->Key](const FDirectReferenceHandle& ReferenceHandle)
-						{
-							Child->AuthorityRemoveInheritedReference(InKey, this, ReferenceHandle, {});
-							bMarkAsRepDirty = true;
-						});
-					}
-					ClientEntry.PropertyInterfaceChildrenByPropertyName.Remove(VerseProperty->GetFName());
+					// The previous child may now be unreachable for this client.
+					RequestSweep(ClientEntry);
+					bMarkAsRepDirty = true;
+				}
+
+				if (bIsOptionalValueUnset && OptionalProperty && ClientEntry.ReplicationCopy)
+				{
+					// Leaving the copy set would keep the client on the previous child's copy, which the sweep may destroy.
+					OptionalProperty->MarkUnset(OptionalProperty->ContainerPtrToValuePtr<void>(ClientEntry.ReplicationCopy.Get()));
+					bMarkAsRepDirty = true;
 				}
 
 				if (ensure(ClientEntry.ReplicationOwner.IsValid()) && !bIsOptionalValueUnset)
@@ -1007,7 +828,8 @@ void parameterized_property_interface::OnPropertyChanged(const FProperty* VerseP
 		}
 		else if (VerseObjectProperty->PropertyClass->IsChildOf(message::StaticClass()))
 		{
-			if (message* VerseMessage = Cast<message>(VerseObjectProperty->GetObjectPropertyValue_InContainer(OptionalValuePtr ? OptionalValuePtr : this)))
+			// An unset optional has no value to read: reading the value property from the object itself would read unrelated memory.
+			if (message* VerseMessage = bIsOptionalValueUnset ? nullptr : Cast<message>(VerseObjectProperty->GetObjectPropertyValue_InContainer(OptionalValuePtr ? OptionalValuePtr : this)))
 			{
 				FLocalizableMessage LocalizableMessage = IVerseModule::Get().GetLocalizationProcessor().ToLocalizableMessage(VerseMessage, this);
 
@@ -1090,29 +912,20 @@ void parameterized_property_interface::OnPropertyChanged(const FProperty* VerseP
 							}
 						}
 
-						// Step 2. remove the references to elements in the old array that we know we won't be using and then clear out the array.
-						for (int32 ArrayIndex = ExistingArray->Num() - 1; ArrayIndex >= 0; --ArrayIndex)
+						// Step 2. clear out the array; elements no longer in it may now be unreachable for this client.
+						for (const FChildPropertyInterface& ExistingElement : *ExistingArray)
 						{
-							const FChildPropertyInterface& ExistingElement = (*ExistingArray)[ArrayIndex];
-
-							if (parameterized_property_interface* ExistingPropertyInterface = ExistingElement.PropertyInterface.Get())
+							int32* Count = ElementsToKeep.Find(ExistingElement.PropertyInterface.Get());
+							if (Count == nullptr || *Count < 1)
 							{
-								int32* Count = ElementsToKeep.Find(ExistingPropertyInterface);
-								if (Count == nullptr || *Count < 1)
-								{
-									ClientEntry.ForEachReferenceHandle([this, ExistingPropertyInterface, InKey = ExistingElement.Key](const FDirectReferenceHandle& ReferenceHandle)
-									{
-										ExistingPropertyInterface->AuthorityRemoveInheritedReference(InKey, this, ReferenceHandle, {});
-									});
-								}
-								if (Count)
-								{
-									*Count -= 1;
-								}
+								RequestSweep(ClientEntry);
 							}
-							ExistingArray->RemoveAt(ArrayIndex);
+							if (Count)
+							{
+								*Count -= 1;
+							}
 						}
-						ensure(ExistingArray->Num() == 0);
+						ExistingArray->Reset();
 
 					}
 
@@ -1268,20 +1081,16 @@ void parameterized_property_interface::BeginDestroy()
 
 	MessageReplicatorArray.Items.Empty();
 
-	if (CleanUpHandle.IsValid())
-	{
-		FTSTicker::RemoveTicker(CleanUpHandle);
-		CleanUpHandle.Reset();
-	}
-
 	for (FClientEntry& ClientEntry : AuthorityEntries)
 	{
 		if (ClientEntry.ReplicationOwner.IsValid())
 		{
 			ClientEntry.ReplicationOwner->OnPerPlayerDataReplicationDestroyed.RemoveAll(this);
 		}
-		ClientEntry.RemoveAllReferences(this);
 		ClientEntry.CleanUpSubObjects();
+
+		// Children only this entry reached are now unreachable, and nothing else will ask for a sweep.
+		RequestSweep(ClientEntry);
 	}
 }
 
@@ -1593,30 +1402,14 @@ void parameterized_property_interface::OnLocalClientPropertyChanged(UObject* InS
 
 void parameterized_property_interface::CreateChild(FClientEntry& ClientEntry, parameterized_property_interface* Child, const FProperty* Property)
 {
-	if (ensure(ClientEntry.ReplicationOwner.IsValid()))
+	if (AVersePerPlayerDataReplication* ReplicationOwner = ClientEntry.ReplicationOwner.Get(); ensure(ReplicationOwner))
 	{
-		APlayerController* Client = ClientEntry.ReplicationOwner->GetPlayerController();
+		// Only adds entries to other property interfaces (a cycle leads back to ClientEntry, which already exists), so ClientEntry stays valid.
+		Child->FindOrAddClientEntry(*ReplicationOwner);
 
-		// No player controller means the entry's replication actor is parked: its player left and may come back. Nothing is
-		// recorded or propagated for the child until a player is attached again; the island records and replicates it when it
-		// next sets this property for the returning player.
-		if (Client == nullptr)
-		{
-			return;
-		}
 		FChildPropertyInterface& NewChildPropertyInterface = ClientEntry.PropertyInterfaceChildrenByPropertyName.FindOrAdd(Property->GetFName());
 		NewChildPropertyInterface.PropertyInterface = Child;
-
-		ClientEntry.ForEachReferenceHandle([this, Child, Client](const FDirectReferenceHandle& ReferenceHandle)
-		{
-			Child->AuthorityAddInheritedReference(Client, this, ReferenceHandle, {});
-			return true;
-		});
-
-		if (!SetChildReplicatedPointer(ClientEntry, NewChildPropertyInterface, Child, Property))
-		{
-			UE_LOGF(LogVerseAssets, Verbose, "Deferring replicated pointer for child [%ls] of [%ls] client [%ls]: entry holds no reference handles", *Verse::Names::UEPropToVerseName(Child->GetName()), *Verse::Names::UEPropToVerseName(GetName()), *GetControllerUniqueNetIdDebugString(Client));
-		}
+		ensureMsgf(SetChildReplicatedPointer(ClientEntry, NewChildPropertyInterface, Child, Property), TEXT("Child [%s] of [%s] has no replication copy to point at"), *Child->GetName(), *GetName());
 	}
 }
 
@@ -1627,19 +1420,7 @@ bool parameterized_property_interface::SetChildReplicatedPointer(FClientEntry& C
 		return false;
 	}
 
-	// Refresh the key rather than trusting the recorded one: a key captured while the child had no entry is
-	// invalid, and an invalid key silently no-ops the matching AuthorityRemoveInheritedReference later.
-	// A parked entry (no player controller) keeps its deferred pointer until a player is attached again.
-	if (ClientEntry.ReplicationOwner->GetPlayerController() == nullptr)
-	{
-		return false;
-	}
-
-	ChildEntry.Key = Child->GetClientKey(ClientEntry.ReplicationOwner->GetPlayerController());
-
-	// The child has no replication copy until it holds at least one reference. When this entry is
-	// unreferenced the caller added none, so there is nothing to point at yet. Writing the null through
-	// would strand the client on it permanently, because only a later property set rewrites the pointer.
+	ChildEntry.Key = Child->GetClientKey(ClientEntry.ReplicationOwner.Get());
 	UObject* NewReplicatedValue = Child->GetReplicationCopy(ChildEntry.Key);
 	if (NewReplicatedValue == nullptr)
 	{
@@ -1674,14 +1455,7 @@ bool parameterized_property_interface::SetArrayElementReplicatedPointer(FClientE
 		return false;
 	}
 
-	// A parked entry (no player controller) keeps its deferred pointer until a player is attached again.
-	if (ClientEntry.ReplicationOwner->GetPlayerController() == nullptr)
-	{
-		return false;
-	}
-
-	ChildEntry.Key = Child->GetClientKey(ClientEntry.ReplicationOwner->GetPlayerController());
-
+	ChildEntry.Key = Child->GetClientKey(ClientEntry.ReplicationOwner.Get());
 	UObject* NewReplicatedValue = Child->GetReplicationCopy(ChildEntry.Key);
 	if (NewReplicatedValue == nullptr)
 	{
@@ -1692,142 +1466,18 @@ bool parameterized_property_interface::SetArrayElementReplicatedPointer(FClientE
 	return true;
 }
 
-UObject* parameterized_property_interface::GetChildReplicatedPointer(const FClientEntry& ClientEntry, const FProperty* Property) const
-{
-	if (!ClientEntry.ReplicationCopy)
-	{
-		return nullptr;
-	}
-
-	if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Property))
-	{
-		const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(OptionalProperty->GetValueProperty());
-		const uint8* OptionalValuePtr = OptionalProperty->ContainerPtrToValuePtr<uint8>(ClientEntry.ReplicationCopy.Get());
-		const void* ValuePtr = OptionalProperty->GetValuePointerForReadIfSet(OptionalValuePtr);
-
-		return (ObjectProperty != nullptr && ValuePtr != nullptr) ? ObjectProperty->GetObjectPropertyValue_InContainer(ValuePtr) : nullptr;
-	}
-
-	if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property))
-	{
-		return ObjectProperty->GetObjectPropertyValue_InContainer(ClientEntry.ReplicationCopy.Get());
-	}
-
-	return nullptr;
-}
-
-void parameterized_property_interface::RepairChildReplicatedPointers(FClientEntry& ClientEntry)
-{
-	// This is the genuine-healing-work half of the fix; AuthorityForEachChildKey's dedup check filters out the
-	// already-correct case before it gets here, so this scope's Count should track actual erosion events, not
-	// rebuild frequency. ReferenceRepairs (below) counts individual repaired children/elements, which is finer
-	// grained than this scope's call count when one entry has several deferred pointers at once.
-	TRACE_CPUPROFILER_EVENT_SCOPE(parameterized_property_interface::RepairChildReplicatedPointers);
-
-	// AddClientEntry runs its initializer, and therefore the reference adds that call this, before the
-	// replication copy exists. Its own CreateChild pass populates the children afterwards.
-	if (!ClientEntry.ReplicationOwner.IsValid() || !ClientEntry.ReplicationCopy)
-	{
-		return;
-	}
-
-	bool bMarkAsRepDirty = false;
-
-	for (TPair<FName, FChildPropertyInterface>& ChildPair : ClientEntry.PropertyInterfaceChildrenByPropertyName)
-	{
-		parameterized_property_interface* Child = ChildPair.Value.PropertyInterface.Get();
-		if (Child == nullptr)
-		{
-			continue;
-		}
-
-		const FProperty* Property = GetClass()->FindPropertyByName(ChildPair.Key);
-		if (Property == nullptr)
-		{
-			continue;
-		}
-
-		// Compare against the value the child should have rather than testing for null. A property set that
-		// landed while this entry was unreferenced leaves the pointer on the previous child's replica, which
-		// breaks the same way as a null once that replica is swept. An unset optional reads as null here,
-		// which is also the deferred state, since SetChildReplicatedPointer bails before marking it set.
-		const UObject* PreviousValue = GetChildReplicatedPointer(ClientEntry, Property);
-		if (SetChildReplicatedPointer(ClientEntry, ChildPair.Value, Child, Property) && GetChildReplicatedPointer(ClientEntry, Property) != PreviousValue)
-		{
-			UE_LOGF(LogVerseAssets, Verbose, "Repaired deferred replicated pointer for child [%ls] of [%ls] client [%ls]", *Verse::Names::UEPropToVerseName(Child->GetName()), *Verse::Names::UEPropToVerseName(GetName()), *GetControllerUniqueNetIdDebugString(ClientEntry.ReplicationOwner->GetPlayerController()));
-			UNetPushModelHelpers::MarkPropertyDirtyFromRepIndex(ClientEntry.ReplicationCopy.Get(), Property->RepIndex, ChildPair.Key);
-			bMarkAsRepDirty = true;
-			TRACE_COUNTER_INCREMENT(COUNTER_VersePropertyInterface_ReferenceRepairs);
-		}
-	}
-
-	for (TPair<FName, TArray<FChildPropertyInterface>>& ArrayPair : ClientEntry.PropertyInterfaceArraysByPropertyName)
-	{
-		const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(GetClass()->FindPropertyByName(ArrayPair.Key));
-		const FObjectProperty* ElementProperty = ArrayProperty ? CastField<FObjectProperty>(ArrayProperty->Inner) : nullptr;
-		if (ElementProperty == nullptr)
-		{
-			continue;
-		}
-
-		void* ArrayAddress = ArrayProperty->ContainerPtrToValuePtr<void>(ClientEntry.ReplicationCopy.Get());
-		FScriptArrayHelper ArrayHelper(ArrayProperty, ArrayAddress);
-
-		for (FChildPropertyInterface& ChildEntry : ArrayPair.Value)
-		{
-			parameterized_property_interface* Child = ChildEntry.PropertyInterface.Get();
-			if (Child == nullptr || !ArrayHelper.IsValidIndex(ChildEntry.SourceArrayIndex))
-			{
-				continue;
-			}
-
-			void* ElementAddress = ArrayHelper.GetElementPtr(ChildEntry.SourceArrayIndex);
-
-			const UObject* PreviousValue = ElementProperty->GetObjectPropertyValue(ElementAddress);
-			if (SetArrayElementReplicatedPointer(ClientEntry, ChildEntry, Child, ElementProperty, ElementAddress) && ElementProperty->GetObjectPropertyValue(ElementAddress) != PreviousValue)
-			{
-				UE_LOGF(LogVerseAssets, Verbose, "Repaired deferred replicated pointer for element [%d] of [%ls] on [%ls] client [%ls]", ChildEntry.SourceArrayIndex, *Verse::Names::UEPropToVerseName(ArrayPair.Key.ToString()), *Verse::Names::UEPropToVerseName(GetName()), *GetControllerUniqueNetIdDebugString(ClientEntry.ReplicationOwner->GetPlayerController()));
-				UNetPushModelHelpers::MarkPropertyDirtyFromRepIndex(ClientEntry.ReplicationCopy.Get(), ArrayProperty->RepIndex, ArrayPair.Key);
-				bMarkAsRepDirty = true;
-				TRACE_COUNTER_INCREMENT(COUNTER_VersePropertyInterface_ReferenceRepairs);
-			}
-		}
-	}
-
-	if (bMarkAsRepDirty)
-	{
-		ClientEntry.ReplicationOwner->ForceNetUpdate();
-	}
-}
-
 void parameterized_property_interface::CreateArrayElement(FClientEntry& ClientEntry, parameterized_property_interface* Child, const FObjectProperty* ArrayElementProperty, void* ElementSourceAddress, const FName& ArrayPropertyName, int32 SourceArrayIndex)
 {
-	if (ensure(ClientEntry.ReplicationOwner.IsValid()))
+	if (AVersePerPlayerDataReplication* ReplicationOwner = ClientEntry.ReplicationOwner.Get(); ensure(ReplicationOwner))
 	{
-		APlayerController* Client = ClientEntry.ReplicationOwner->GetPlayerController();
+		// Only adds entries to other property interfaces (a cycle leads back to ClientEntry, which already exists), so ClientEntry stays valid.
+		Child->FindOrAddClientEntry(*ReplicationOwner);
 
-		// No player controller means the entry's replication actor is parked: its player left and may come back. Nothing is
-		// recorded or propagated for the child until a player is attached again; the island records and replicates it when it
-		// next sets this property for the returning player.
-		if (Client == nullptr)
-		{
-			return;
-		}
 		TArray<FChildPropertyInterface>& Array = ClientEntry.PropertyInterfaceArraysByPropertyName.FindOrAdd(ArrayPropertyName);
 		FChildPropertyInterface& NewChildPropertyInterface = Array.AddDefaulted_GetRef();
 		NewChildPropertyInterface.PropertyInterface = Child;
 		NewChildPropertyInterface.SourceArrayIndex = SourceArrayIndex;
-
-		ClientEntry.ForEachReferenceHandle([this, Child, Client](const FDirectReferenceHandle& ReferenceHandle)
-		{
-			Child->AuthorityAddInheritedReference(Client, this, ReferenceHandle, {});
-			return true;
-		});
-
-		if (!SetArrayElementReplicatedPointer(ClientEntry, NewChildPropertyInterface, Child, ArrayElementProperty, ElementSourceAddress))
-		{
-			UE_LOGF(LogVerseAssets, Verbose, "Deferring replicated pointer for element [%d] of [%ls] on [%ls] client [%ls]: entry holds no reference handles", SourceArrayIndex, *Verse::Names::UEPropToVerseName(ArrayPropertyName.ToString()), *Verse::Names::UEPropToVerseName(GetName()), *GetControllerUniqueNetIdDebugString(Client));
-		}
+		ensureMsgf(SetArrayElementReplicatedPointer(ClientEntry, NewChildPropertyInterface, Child, ArrayElementProperty, ElementSourceAddress), TEXT("Element [%d] [%s] of [%s] has no replication copy to point at"), SourceArrayIndex, *Child->GetName(), *GetName());
 	}
 }
 
@@ -1878,27 +1528,6 @@ void parameterized_property_interface::OnTwoWayPropertyReplicated(UPropertyInter
 	}
 }
 
-void parameterized_property_interface::RegisterCleanUpTimer()
-{
-	// Delay destruction of unreferenced client property interfaces at least 1 frame to support the case of circular references
-	if (!CleanUpHandle.IsValid())
-	{
-		UE_LOGF(LogVerseAssets, Verbose, "Started Property Interface Clean Up Timer of %f seconds", CVarVerseTimeBetweenPropertyInterfaceCleanUp.GetValueOnGameThread());
-		CleanUpHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float DeltaTime)
-		{
-			// Keep rescheduling at the same delay while entries are being kept alive as unreferenced-but-
-			// still-reachable, so they get re-checked against the live graph instead of relying on remove
-			// propagation - which can never reach them once a parent's own reference bookkeeping has eroded.
-			if (CleanUpUnreferencedClientEntries())
-			{
-				return true;
-			}
-			CleanUpHandle.Reset();
-			return false;
-		}), CVarVerseTimeBetweenPropertyInterfaceCleanUp.GetValueOnGameThread());
-	}
-}
-
 void parameterized_property_interface::CleanUpClientEntries()
 {
 	for (int32 i = AuthorityEntries.Num() - 1; i >= 0; --i)
@@ -1916,77 +1545,30 @@ void parameterized_property_interface::CleanUpClientEntries()
 	AuthorityEntries.Empty();
 }
 
-bool parameterized_property_interface::CleanUpUnreferencedClientEntries()
+FPropertyInterfaceKey parameterized_property_interface::FindOrAddClientEntry(AVersePerPlayerDataReplication& ReplicationOwner)
 {
-	// The ticker callback that indirectly drives RebuildReachablePropertyInterfaces (via
-	// IsPropertyInterfaceEntryReachable below) - fires once per RegisterCleanUpTimer arm, at
-	// verse.TimeBetweenPropertyInterfaceCleanUp cadence. Useful as the outer bound when reading the nested
-	// AVersePerPlayerDataReplication::RebuildReachablePropertyInterfaces scope in the same trace.
-	TRACE_CPUPROFILER_EVENT_SCOPE(parameterized_property_interface::CleanUpUnreferencedClientEntries);
-
-	bool bHasKeptEntries = false;
-
-	// Uses two passes so every IsPropertyInterfaceEntryReachable() read below (pass 1) happens before any
-	// destroy-triggered UnregisterPropertyInterface() write (pass 2). UnregisterPropertyInterface resets the
-	// per-ReplicationOwner reachability cache's frame stamp, so interleaving reads and destroys - as a single
-	// combined pass would - forces a full graph rebuild after every single destroyed entry instead of at most
-	// one rebuild per distinct ReplicationOwner touched by this pass.
-	TArray<int32> IndicesToDestroy;
-	IndicesToDestroy.Reserve(AuthorityEntries.Num());
-
-	for (int32 i = AuthorityEntries.Num() - 1; i >= 0; --i)
+	const FPropertyInterfaceKey ExistingKey = GetClientKey(&ReplicationOwner);
+	if (ExistingKey.IsValid())
 	{
-		FClientEntry& ClientEntry = AuthorityEntries[i];
-		if (!ClientEntry.IsReferenced())
-		{
-			// IsReferenced only reflects the incremental inherited-reference bookkeeping, which erodes in
-			// cyclic view model graphs: add propagation stops at the first node already on the current path
-			// while remove propagation starts from whichever node changed, so a remove can retire a reference
-			// no matching add ever created. Confirm against the live child graph before destroying a replica
-			// a parent may still be pointing at.
-			if (ClientEntry.ReplicationOwner.IsValid() && ClientEntry.ReplicationOwner->IsPropertyInterfaceEntryReachable(ClientEntry.Key))
-			{
-				UE_LOGF(LogVerseAssets, Verbose, "Keeping unreferenced but still reachable replicated copy of [%ls] for client [%ls]", *Verse::Names::UEPropToVerseName(GetName()), *GetControllerUniqueNetIdDebugString(ClientEntry.ReplicationOwner->GetPlayerController()));
-				bHasKeptEntries = true;
-				continue;
-			}
-
-			IndicesToDestroy.Add(i);
-		}
+		// Every direct reference and every parent edge goes through here: the entry is wanted again, so the sweep gives it a full delay.
+		ReplicationOwner.KeepPropertyInterfaceAlive(ExistingKey);
+		return ExistingKey;
 	}
-
-	for (int32 Index : IndicesToDestroy)
-	{
-		FClientEntry& ClientEntry = AuthorityEntries[Index];
-
-		if (ClientEntry.ReplicationOwner.IsValid())
-		{
-			UE_LOGF(LogVerseAssets, Verbose, "Destroying unreferenced replicated copy of [%ls] for client [%ls]", *Verse::Names::UEPropToVerseName(GetName()), *GetControllerUniqueNetIdDebugString(ClientEntry.ReplicationOwner->GetPlayerController()));
-			ClientEntry.ReplicationOwner->OnPerPlayerDataReplicationDestroyed.RemoveAll(this);
-		}
-
-		ClientEntry.CleanUpSubObjects();
-		AuthorityEntries.RemoveAtSwap(Index, EAllowShrinking::No);
-	}
-
-	return bHasKeptEntries;
+	return AddClientEntry(ReplicationOwner).Key;
 }
 
-parameterized_property_interface::FClientEntry& parameterized_property_interface::AddClientEntry(APlayerController* Client, TFunctionRef<void(FClientEntry&)> EntryInitializer)
+parameterized_property_interface::FClientEntry& parameterized_property_interface::AddClientEntry(AVersePerPlayerDataReplication& InReplicationOwner)
 {
 	// This technically isn't the "correct" place to put this, but it guarantees this PI has an AuthoritativeKey setup before it's duplicated for replication
 	GetOrCreateAuthoritativeKey();
-	
-	AVersePerPlayerDataReplication* ReplicationOwner = UVersePerPlayerDataReplicationSubsystem::GetOrCreateReplicationActorForPlayer(Client);
-	check(ReplicationOwner);
-	
+
+	AVersePerPlayerDataReplication* ReplicationOwner = &InReplicationOwner;
+
 	FClientEntry& ClientEntry = AuthorityEntries.AddDefaulted_GetRef();
 	ClientEntry.Key = FPropertyInterfaceKey::MakeKey();
 	ClientEntry.ReplicationOwner = ReplicationOwner;
 
 	ReplicationOwner->OnPerPlayerDataReplicationDestroyed.AddUObject(this, &parameterized_property_interface::OnReplicationOwnerDestroyed, ClientEntry.Key);
-	
-	EntryInitializer(ClientEntry);
 	
 	// Don't propagate flags like RF_WasLoaded because stable replication won't work
 	EObjectFlags FlagMask = RF_AllFlags & ~(RF_WasLoaded | RF_LoadCompleted | RF_ArchetypeObject | RF_ClassDefaultObject);
@@ -2121,17 +1703,16 @@ void parameterized_property_interface::ReplicatePropertyInterfaceForClient(FProp
 	}
 }
 
-FPropertyInterfaceKey parameterized_property_interface::GetClientKey(APlayerController* Client) const
+FPropertyInterfaceKey parameterized_property_interface::GetClientKey(const AVersePerPlayerDataReplication* ReplicationOwner) const
 {
-	// Entries of parked replication actors have no player controller; a null client must not match them.
-	if (Client == nullptr)
+	if (ReplicationOwner == nullptr)
 	{
 		return FPropertyInterfaceKey();
 	}
 
 	for (const FClientEntry& ClientEntry : AuthorityEntries)
 	{
-		if (ClientEntry.ReplicationOwner.IsValid() && ClientEntry.ReplicationOwner->GetPlayerController() == Client)
+		if (ClientEntry.ReplicationOwner.Get() == ReplicationOwner)
 		{
 			return ClientEntry.Key;
 		}

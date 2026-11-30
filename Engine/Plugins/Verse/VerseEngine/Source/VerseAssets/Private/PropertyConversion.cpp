@@ -263,6 +263,15 @@ bool FPropertyConversion::CopyCompleteValue_Direct_VerseToUnreal(const UObject* 
 		VerseAddress = VerseOptionalProperty->GetValuePointerForReadIfSet(VerseAddress);
 		if (!VerseAddress)
 		{
+			// An unset optional view model field clears the UE5 field, so that a widget bound to it stops showing the previous child's instance.
+			// Other optionals keep their UE5 value: an optional message, for instance, is never filled on the client and always reads as unset.
+			const FObjectProperty* VerseObjectProperty = CastField<FObjectProperty>(VerseOptionalProperty->GetValueProperty());
+			const FObjectProperty* UE5ObjectProperty = CastField<FObjectProperty>(UE5Property);
+			if (VerseObjectProperty && UE5ObjectProperty && VerseObjectProperty->PropertyClass->IsChildOf(parameterized_property_interface::StaticClass()))
+			{
+				UE5ObjectProperty->SetObjectPropertyValue(UE5Address, nullptr);
+				return true;
+			}
 			return false;
 		}
 

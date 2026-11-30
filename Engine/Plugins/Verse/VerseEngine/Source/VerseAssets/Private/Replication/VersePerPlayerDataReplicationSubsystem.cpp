@@ -16,6 +16,11 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogVersePerPlayerDataReplication, Log, All);
 
+TAutoConsoleVariable<float> CVarVerseTimeBetweenPropertyInterfaceCleanUp(
+	TEXT("verse.TimeBetweenPropertyInterfaceCleanUp"), 10.f,
+	TEXT("How long to wait before cleaning up unreferenced property interfaces. It is valid to reuse unreferenced property interfaces before they are cleaned up."),
+	ECVF_Default);
+
 TAutoConsoleVariable<bool> CVarVersePerPlayerDataKeepForReturningPlayers(
 	TEXT("verse.PerPlayerData.KeepForReturningPlayers"),
 	false,
@@ -197,17 +202,19 @@ AVersePerPlayerDataReplication::AVersePerPlayerDataReplication()
 
 void AVersePerPlayerDataReplication::OnPreLevelRemovedFromWorld()
 {
-	for(const TPair<FPropertyInterfaceKey, TWeakObjectPtr<verse::parameterized_property_interface>> Pair : KeyParamMap)
+	// Cleaning up a property interface's entries unregisters them from KeyParamMap, so iterate over a copy.
+	TArray<TWeakObjectPtr<verse::parameterized_property_interface>> PropertyInterfaces;
+	KeyParamMap.GenerateValueArray(PropertyInterfaces);
+	for (const TWeakObjectPtr<verse::parameterized_property_interface>& PropertyInterface : PropertyInterfaces)
 	{
-		TWeakObjectPtr<verse::parameterized_property_interface> PropertyInterface = Pair.Value;
 		if (PropertyInterface.IsValid())
 		{
 			PropertyInterface->CleanUpClientEntries();
 		}
 	}
 	KeyParamMap.Empty();
-	ReachablePropertyInterfaces.Reset();
-	ReachablePropertyInterfacesFrame = 0;
+	UnreachableAtLastSweep.Empty();
+	CancelPropertyInterfaceSweep();
 }
 
 void AVersePerPlayerDataReplication::OnNetUpdateFrequencyChanged(IConsoleVariable* Var)
@@ -227,8 +234,9 @@ void AVersePerPlayerDataReplication::OnNetPriorityChanged(IConsoleVariable* Var)
 
 void AVersePerPlayerDataReplication::Destroyed()
 {
+	CancelPropertyInterfaceSweep();
 	OnPerPlayerDataReplicationDestroyed.Broadcast();
-	
+
 	Super::Destroyed();
 }
 
@@ -238,61 +246,133 @@ void AVersePerPlayerDataReplication::RegisterPropertyInterface(FPropertyInterfac
 	check(KeyParamMap.Find(Key) == nullptr);
 
 	KeyParamMap.Add(Key, PropertyInterface);
-	ReachablePropertyInterfacesFrame = 0;
 }
 
 void AVersePerPlayerDataReplication::UnregisterPropertyInterface(FPropertyInterfaceKey Key)
 {
 	KeyParamMap.Remove(Key);
-	ReachablePropertyInterfacesFrame = 0;
+	UnreachableAtLastSweep.Remove(Key);
 }
 
-bool AVersePerPlayerDataReplication::IsPropertyInterfaceEntryReachable(FPropertyInterfaceKey Key)
+void AVersePerPlayerDataReplication::RequestPropertyInterfaceSweep()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(AVersePerPlayerDataReplication::IsPropertyInterfaceEntryReachable);
-
-	// A cache miss here is what actually pays for RebuildReachablePropertyInterfaces below.
-	if (ReachablePropertyInterfacesFrame != GFrameCounter + 1)
+	if (SweepPropertyInterfacesHandle.IsValid())
 	{
-		RebuildReachablePropertyInterfaces();
-		ReachablePropertyInterfacesFrame = GFrameCounter + 1;
+		return;
 	}
 
-	return ReachablePropertyInterfaces.Contains(Key);
+	UE_LOGF(LogVersePerPlayerDataReplication, Verbose, "Scheduled a sweep of unreachable property interfaces in %f seconds", CVarVerseTimeBetweenPropertyInterfaceCleanUp.GetValueOnGameThread());
+	SweepPropertyInterfacesHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float)
+	{
+		// Keeping this ticker, rather than adding a new one, runs the next sweep a full delay later: a ticker added while the core ticker
+		// ticks runs in the same tick when the delay is 0.
+		const bool bSweepAgain = SweepUnreachablePropertyInterfaces();
+		if (!bSweepAgain)
+		{
+			SweepPropertyInterfacesHandle.Reset();
+		}
+		return bSweepAgain;
+	}), CVarVerseTimeBetweenPropertyInterfaceCleanUp.GetValueOnGameThread());
 }
 
-void AVersePerPlayerDataReplication::RebuildReachablePropertyInterfaces()
+void AVersePerPlayerDataReplication::CancelPropertyInterfaceSweep()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(AVersePerPlayerDataReplication::RebuildReachablePropertyInterfaces);
+	if (SweepPropertyInterfacesHandle.IsValid())
+	{
+		FTSTicker::RemoveTicker(SweepPropertyInterfacesHandle);
+		SweepPropertyInterfacesHandle.Reset();
+	}
+}
 
-	ReachablePropertyInterfaces.Reset();
-	ReachablePropertyInterfaces.Reserve(KeyParamMap.Num());
+bool AVersePerPlayerDataReplication::SweepUnreachablePropertyInterfaces()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(AVersePerPlayerDataReplication::SweepUnreachablePropertyInterfaces);
 
-	TArray<FPropertyInterfaceKey> Pending;
-	Pending.Reserve(KeyParamMap.Num());
-
+	TArray<FPropertyInterfaceKey> Roots;
 	for (const TPair<FPropertyInterfaceKey, TWeakObjectPtr<verse::parameterized_property_interface>>& Pair : KeyParamMap)
 	{
 		const verse::parameterized_property_interface* PropertyInterface = Pair.Value.Get();
 		if (PropertyInterface != nullptr && PropertyInterface->AuthorityHasDirectReference(Pair.Key))
 		{
-			Pending.Add(Pair.Key);
+			Roots.Add(Pair.Key);
 		}
 	}
+	TSet<FPropertyInterfaceKey> Reachable;
+	GatherPropertyInterfacesReachableFrom(MoveTemp(Roots), Reachable);
+
+	// An entry found unreachable now is only destroyed if the previous sweep found it unreachable too: requests are merged into the pending sweep,
+	// so without this an entry dropped just before a pending sweep would get no delay at all.
+	TArray<FPropertyInterfaceKey> SecondStrike;
+	TSet<FPropertyInterfaceKey> NewlyUnreachable;
+	for (const TPair<FPropertyInterfaceKey, TWeakObjectPtr<verse::parameterized_property_interface>>& Pair : KeyParamMap)
+	{
+		if (!Reachable.Contains(Pair.Key))
+		{
+			if (UnreachableAtLastSweep.Contains(Pair.Key))
+			{
+				SecondStrike.Add(Pair.Key);
+			}
+			else
+			{
+				NewlyUnreachable.Add(Pair.Key);
+			}
+		}
+	}
+
+	// An entry on its first strike survives this sweep and may be referenced again before the next one, so nothing it points at may be destroyed now:
+	// its copy would keep pointing at the destroyed copy. Such entries stay marked and go with it at the next sweep, unless it is referenced again.
+	TSet<FPropertyInterfaceKey> PointedAtBySurvivors = Reachable;
+	GatherPropertyInterfacesReachableFrom(NewlyUnreachable.Array(), PointedAtBySurvivors);
+
+	// Destroying an entry unregisters it, so collect first.
+	TArray<TPair<FPropertyInterfaceKey, TWeakObjectPtr<verse::parameterized_property_interface>>> Unreachable;
+	for (const FPropertyInterfaceKey& Key : SecondStrike)
+	{
+		if (PointedAtBySurvivors.Contains(Key))
+		{
+			NewlyUnreachable.Add(Key);
+		}
+		else
+		{
+			Unreachable.Emplace(Key, KeyParamMap.FindRef(Key));
+		}
+	}
+	UnreachableAtLastSweep = MoveTemp(NewlyUnreachable);
+
+	for (const TPair<FPropertyInterfaceKey, TWeakObjectPtr<verse::parameterized_property_interface>>& Pair : Unreachable)
+	{
+		if (verse::parameterized_property_interface* PropertyInterface = Pair.Value.Get())
+		{
+			PropertyInterface->AuthorityDestroyClientEntry(Pair.Key);
+		}
+		else
+		{
+			KeyParamMap.Remove(Pair.Key);
+		}
+	}
+
+	return !UnreachableAtLastSweep.IsEmpty();
+}
+
+void AVersePerPlayerDataReplication::GatherPropertyInterfacesReachableFrom(TArray<FPropertyInterfaceKey>&& Pending, TSet<FPropertyInterfaceKey>& InOutReached) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(AVersePerPlayerDataReplication::GatherPropertyInterfacesReachableFrom);
+
+	InOutReached.Reserve(KeyParamMap.Num());
 
 	while (!Pending.IsEmpty())
 	{
 		const FPropertyInterfaceKey Key = Pending.Pop(EAllowShrinking::No);
 
 		// The visited set spans the whole walk rather than a single path, so cycles terminate and the answer does not depend on which node the walk happened to reach first.
-		bool bIsAlreadyReachable = false;
-		ReachablePropertyInterfaces.Add(Key, &bIsAlreadyReachable);
-		if (bIsAlreadyReachable)
+		bool bIsAlreadyReached = false;
+		InOutReached.Add(Key, &bIsAlreadyReached);
+		if (bIsAlreadyReached)
 		{
 			continue;
 		}
 
-		if (verse::parameterized_property_interface* PropertyInterface = KeyParamMap.FindRef(Key).Get())
+		if (const verse::parameterized_property_interface* PropertyInterface = KeyParamMap.FindRef(Key).Get())
 		{
 			PropertyInterface->AuthorityForEachChildKey(Key, [&Pending](FPropertyInterfaceKey ChildKey)
 			{
@@ -364,6 +444,7 @@ void AVersePerPlayerDataReplication::EndPlay(const EEndPlayReason::Type EndPlayR
 		}
 	}
 	ReplicatedMaterialRefs.Empty();
+	CancelPropertyInterfaceSweep();
 
 	Super::EndPlay(EndPlayReason);
 }

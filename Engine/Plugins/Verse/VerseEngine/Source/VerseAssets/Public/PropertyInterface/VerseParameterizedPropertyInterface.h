@@ -3,7 +3,6 @@
 #pragma once
 
 #include "Assets/AssetTypes.h"
-#include "Containers/Ticker.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Engine/World.h"
 #include "FieldNotificationId.h"
@@ -258,7 +257,6 @@ private:
 	struct FChildPropertyInterface;
 	struct FClientEntry;
 	struct FUE5PropertyEntry;
-	struct FDirectReferenceHandle;
 
 public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FClientInstanceCreatedDelegate, parameterized_property_interface*);
@@ -267,6 +265,12 @@ public:
 public:
 	/** Replicate the property_interface on that specific client. */
 	VERSEASSETS_API FPropertyInterfaceKey AuthorityAddUser(APlayerController* Client, FObjectKey Referencer);
+	/**
+	 * Replicate the property_interface through that player's replication actor.
+	 * Unlike the player controller overload, this also works while the actor is parked (its player left and may come back): the copy is kept up to date
+	 * and reaches the player when they return.
+	 */
+	VERSEASSETS_API FPropertyInterfaceKey AuthorityAddUser(AVersePerPlayerDataReplication& ReplicationOwner, FObjectKey Referencer);
 	/** Remove the property_interface from the client it was registered to. */
 	VERSEASSETS_API void AuthorityRemoveUser(FPropertyInterfaceKey Key, FObjectKey Referencer);
 
@@ -367,20 +371,13 @@ public:
 	/** True if the entry replicating under InKey is held by at least one direct reference, i.e. it is a root of the replicated view model graph. */
 	bool AuthorityHasDirectReference(FPropertyInterfaceKey InKey) const;
 
-	/**
-	 * Invokes Predicate with the entry key of every child property interface the entry replicating under InKey
-	 * currently points at. Also re-issues AuthorityAddInheritedReference across each edge it walks, using
-	 * InKey's own currently-held reference handles: the incremental inherited-reference bookkeeping on a child
-	 * can erode away a pair that a live edge still needs, and this is the one place that has both
-	 * the still-valid handle and the live edge at hand to restore it. A no-op when the pair is already intact.
-	 * Not const: healing an eroded pair can create a client entry for a child that had none.
-	 */
-	void AuthorityForEachChildKey(FPropertyInterfaceKey InKey, TFunctionRef<void(FPropertyInterfaceKey)> Predicate);
+	/** Invokes Predicate with the entry key of every child property interface the entry replicating under InKey currently points at. */
+	void AuthorityForEachChildKey(FPropertyInterfaceKey InKey, TFunctionRef<void(FPropertyInterfaceKey)> Predicate) const;
+
+	/** Destroys the entry replicating under InKey. Called by the replication actor's sweep once the entry can no longer be reached from a direct reference. */
+	void AuthorityDestroyClientEntry(FPropertyInterfaceKey InKey);
 
 private:
-	void AuthorityAddInheritedReference(APlayerController* Client, FObjectKey Referencer, FDirectReferenceHandle ReferenceHandle, TSet<parameterized_property_interface*> RecursiveCallers);
-	void AuthorityRemoveInheritedReference(FPropertyInterfaceKey InKey, FObjectKey Referencer, FDirectReferenceHandle ReferenceHandle, TSet<parameterized_property_interface*> RecursiveCallers);
-	
 	void OnPropertyChanged(const FProperty* Property);
 	void OnLocalClientPropertyChanged(UObject* Source, UE::FieldNotification::FFieldId FieldId);
 
@@ -389,30 +386,26 @@ private:
 	void CreateChild(FClientEntry& ClientEntry, parameterized_property_interface* Child, const FProperty* Property);
 	void CreateArrayElement(FClientEntry& ClientEntry, parameterized_property_interface* Child, const FObjectProperty* ArrayElementProperty, void* ElementSourceAddress, const FName& ArrayPropertyName, int32 SourceArrayIndex);
 
-	/**
-	 * Points the replicated copy of Property at Child's replication copy and refreshes ChildEntry.Key.
-	 * Returns false and writes nothing when Child has no replication copy for this client yet, which happens
-	 * whenever ClientEntry holds no reference handles at the time the property is set.
-	 */
+	/** Points the replicated copy of Property at Child's replication copy for the same client and refreshes ChildEntry.Key. */
 	bool SetChildReplicatedPointer(FClientEntry& ClientEntry, FChildPropertyInterface& ChildEntry, parameterized_property_interface* Child, const FProperty* Property);
 	bool SetArrayElementReplicatedPointer(FClientEntry& ClientEntry, FChildPropertyInterface& ChildEntry, parameterized_property_interface* Child, const FObjectProperty* ArrayElementProperty, void* ElementSourceAddress);
-
-	/** The replica Property currently points at on ClientEntry's replication copy, or null when unset or not an object property. */
-	UObject* GetChildReplicatedPointer(const FClientEntry& ClientEntry, const FProperty* Property) const;
-
-	/** Writes the replicated child pointers that SetChildReplicatedPointer had to leave alone, now that ClientEntry is referenced again. */
-	void RepairChildReplicatedPointers(FClientEntry& ClientEntry);
 
 	void OnMessageReplicated(FName PropertyName, int32 ArrayIndex, const FLocalizableMessage& Message);
 	void OnTwoWayPropertyReplicated(UPropertyInterfaceValueBase* PropertyInterfaceValueBase);
 
-	void RegisterCleanUpTimer();
-	/** Returns true if any entry was kept alive as unreferenced-but-still-reachable, meaning the caller should reschedule to re-check it. */
-	bool CleanUpUnreferencedClientEntries();
+	/** Asks ClientEntry's replication actor to sweep, because something ClientEntry pointed at or was held by may no longer be reachable. */
+	static void RequestSweep(const FClientEntry& ClientEntry);
 
-	FClientEntry& AddClientEntry(APlayerController* Client, TFunctionRef<void(FClientEntry&)> EntryInitializer);
+	/**
+	 * Returns the key of ReplicationOwner's entry, creating the entry, and recursively the entries of every child property interface it points at, if there is none.
+	 * A child always gets its entry before its parent points at it, so that every pointer between replication copies targets a live copy.
+	 * Entries are looked up by replication actor rather than by player controller: the actor stays the same while its player is away (parked) and after they
+	 * return, so a parked entry is updated like any other.
+	 */
+	FPropertyInterfaceKey FindOrAddClientEntry(AVersePerPlayerDataReplication& ReplicationOwner);
+	FClientEntry& AddClientEntry(AVersePerPlayerDataReplication& ReplicationOwner);
 
-	FPropertyInterfaceKey GetClientKey(APlayerController* Client) const;
+	FPropertyInterfaceKey GetClientKey(const AVersePerPlayerDataReplication* ReplicationOwner) const;
 
 	void AsyncLoadPropertyInterface(FStreamableDelegate AsyncLoadDelegte);
 	void ReplicatePropertyInterfaceForClient(FPropertyInterfaceKey InKey);
@@ -439,41 +432,12 @@ private:
 		int32 SourceArrayIndex = INDEX_NONE;
 	};
 
-	struct FDirectReferenceHandle
-	{
-		FDirectReferenceHandle() = default;
-		FDirectReferenceHandle(const FDirectReferenceHandle& Other) = default;
-		FDirectReferenceHandle(FDirectReferenceHandle&& Other) = default;
-		FDirectReferenceHandle& operator=(const FDirectReferenceHandle& Other) = default;
-		FDirectReferenceHandle& operator=(FDirectReferenceHandle&& Other) = default;
-	
-		static FDirectReferenceHandle MakeHandle()
-		{
-			static uint64 GeneratedId = 0;
-			++GeneratedId;		
-			return FDirectReferenceHandle(GeneratedId);
-		}
-	
-		bool IsValid() const
-		{
-			return Id != 0;
-		}
-
-		friend uint32 GetTypeHash(FDirectReferenceHandle UserKey)
-		{
-			return ::GetTypeHash(UserKey.Id);
-		}
-
-		bool operator==(const FDirectReferenceHandle& Other) const
-		{
-			return Other.Id == Id;
-		}
-
-	private:
-		explicit FDirectReferenceHandle(uint64 Id) : Id(Id) {}
-		uint64 Id = 0;
-	};
-
+	/**
+	 * One client's replication copy. Entries are kept alive by reachability, not by reference counting: the replication actor's sweep destroys
+	 * every entry that cannot be reached by following child pointers down from an entry with a direct reference. Counting references across a
+	 * cyclic view model graph (agent -> match state -> team -> agents) cannot be kept balanced while the graph changes, and an unbalanced
+	 * count either destroys a copy a live parent still points at or keeps a whole cycle replicating forever.
+	 */
 	struct FClientEntry
 	{
 		FPropertyInterfaceKey Key;
@@ -481,21 +445,10 @@ private:
 		TMap<FName, FChildPropertyInterface> PropertyInterfaceChildrenByPropertyName;
 		TMap<FName, TArray<FChildPropertyInterface>> PropertyInterfaceArraysByPropertyName;
 		TObjectPtr<parameterized_property_interface> ReplicationCopy;
-		// Referencers that are requesting this PI replicates to ReplicationOwner
-		TMap<FObjectKey, FDirectReferenceHandle> DirectReferences;
-		// References from other PIs that are replicating to ReplicationOwner. FObjectKeys point to the PIs.
-		TMultiMap<FDirectReferenceHandle, FObjectKey> InheritedReferences;
+		// Referencers that are requesting this PI replicates to ReplicationOwner. They are the roots of the reachability walk.
+		TSet<FObjectKey> DirectReferences;
 
 		void ForEachChild(TFunctionRef<void(const FChildPropertyInterface&)> Predicate) const;
-		void ForEachReferenceHandle(TFunctionRef<void(const FDirectReferenceHandle&)> Predicate) const;
-
-		bool IsReferenced() const { return !DirectReferences.IsEmpty() || !InheritedReferences.IsEmpty(); }
-
-		void AddDirectReference(APlayerController* Client, parameterized_property_interface* PropertyInterface, FObjectKey Referencer);
-		void RemoveDirectReference(parameterized_property_interface* PropertyInterface, FObjectKey Referencer);
-		void AddInheritedReference(APlayerController* Client, parameterized_property_interface* PropertyInterface, FObjectKey Referencer, FDirectReferenceHandle ReferenceHandle, TSet<parameterized_property_interface*> RecursiveCallers);
-		void RemoveInheritedReference(parameterized_property_interface* PropertyInterface, FObjectKey Referencer, FDirectReferenceHandle ReferenceHandle, TSet<parameterized_property_interface*> RecursiveCallers);
-		void RemoveAllReferences(parameterized_property_interface* PropertyInterface);
 		void CleanUpSubObjects();
 	};
 
@@ -520,7 +473,6 @@ private:
 	bool bPostNetReceived = false;
 	TSharedPtr<FStreamableHandle> LoadHandle;
 	FSimpleMulticastDelegate OnInitialized;
-	FTSTicker::FDelegateHandle CleanUpHandle;
 
 	friend FPropertyInterfaceMessageReplicatorArray;
 	friend UPropertyInterfaceValueBase;

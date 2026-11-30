@@ -4,6 +4,7 @@
 
 #include "Concepts/PointerConvertibleTo.h"
 #include "Containers/Set.h"
+#include "Containers/Ticker.h"
 #include "Engine/TimerHandle.h"
 #include "GameFramework/Info.h"
 #include "GameFramework/OnlineReplStructs.h"
@@ -56,10 +57,28 @@ public:
 	void UnregisterPropertyInterface(FPropertyInterfaceKey Key);
 
 	/**
-	 * True if the property interface entry registered under Key is reachable by walking the child graph down
-	 * from an entry held by a direct reference. The reachable set is rebuilt at most once per frame.
+	 * Schedules a sweep, verse.TimeBetweenPropertyInterfaceCleanUp from now unless one is already pending, of the property interface entries registered here.
+	 * An entry is destroyed once two consecutive sweeps found it unreachable from every entry held by a direct reference, with nothing referencing it or
+	 * pointing at it in between (see KeepPropertyInterfaceAlive), so an entry dropped and picked up again within that delay keeps its replication copy.
+	 * Call it whenever a direct reference or a child edge goes away.
 	 */
-	bool IsPropertyInterfaceEntryReachable(FPropertyInterfaceKey Key);
+	void RequestPropertyInterfaceSweep();
+
+	/**
+	 * Restarts the delay of the entry registered under Key: call it when the entry gets a direct reference or a parent entry points at it.
+	 * Without it, an entry the last sweep found unreachable could be destroyed by the next one while a parent that survives that sweep (itself waiting
+	 * for the sweep) points at it, and that parent, referenced again, would keep pointing at the destroyed copy.
+	 */
+	void KeepPropertyInterfaceAlive(FPropertyInterfaceKey Key)
+	{
+		UnreachableAtLastSweep.Remove(Key);
+	}
+
+	/** True if Key is registered here for PropertyInterface. */
+	bool IsPropertyInterfaceRegistered(FPropertyInterfaceKey Key, const verse::parameterized_property_interface* PropertyInterface) const
+	{
+		return Key.IsValid() && KeyParamMap.FindRef(Key).Get() == PropertyInterface;
+	}
 
 	void OnPreLevelRemovedFromWorld();
 
@@ -84,14 +103,18 @@ private:
 
 	virtual void Destroyed() override;
 
-	void RebuildReachablePropertyInterfaces();
+	/** Returns true if some entries were found unreachable for the first time, so that another sweep must follow. */
+	bool SweepUnreachablePropertyInterfaces();
+	void CancelPropertyInterfaceSweep();
+	/** Adds to InOutReached every entry reachable from Pending through child pointers, Pending included. Entries already in InOutReached are not walked again. */
+	void GatherPropertyInterfacesReachableFrom(TArray<FPropertyInterfaceKey>&& Pending, TSet<FPropertyInterfaceKey>& InOutReached) const;
 
 	TMap<FPropertyInterfaceKey, TWeakObjectPtr<verse::parameterized_property_interface>> KeyParamMap;
 	TMap<TObjectKey<verse::material>, int32> ReplicatedMaterialRefs;
 
-	TSet<FPropertyInterfaceKey> ReachablePropertyInterfaces;
-	/** Frame ReachablePropertyInterfaces was built on, offset by one so that zero always reads as stale. */
-	uint64 ReachablePropertyInterfacesFrame = 0;
+	FTSTicker::FDelegateHandle SweepPropertyInterfacesHandle;
+	/** Entries the last sweep found unreachable; the next sweep destroys the ones that are still unreachable. */
+	TSet<FPropertyInterfaceKey> UnreachableAtLastSweep;
 };
 
 UCLASS(MinimalAPI)
