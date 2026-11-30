@@ -4,6 +4,7 @@
 
 #include "GPUScene.h"
 #include "LevelCommandSceneExtension.h"
+#include "LogRenderer.h"
 #include "PrimitiveSceneInfo.h"
 #include "PrimitiveSceneProxy.h"
 #include "PrimitiveTracing.h"
@@ -130,10 +131,21 @@ void FPrimitiveSceneExtension::ProcessRemovedPrimitives(FSceneUpdateChangeSetSto
 	// Created and released before this update: the primitive never reached the scene, which only deletes its scene info and proxy.
 	RenderConsumer->ForeachFilteredComponents(
 		UE::StateStream::Filter::Created && UE::StateStream::Filter::Deleted && UE::StateStream::Filter::Valid<FPrimitiveProxyComponent>,
-		[&DeletedPrimitives](const UE::StateStream::TComponentIterator<FPrimitiveEntity>& ComponentIterator, const FPrimitiveContext&)
+		[&DeletedPrimitives](const UE::StateStream::TComponentIterator<FPrimitiveEntity>& ComponentIterator, const FPrimitiveContext& ConsumerContext)
 	{
 		FPrimitiveSceneProxy* SceneProxy = ComponentIterator.GetComponentData<FPrimitiveProxyComponent>().SceneProxy;
-		FPrimitiveSceneInfo* PrimitiveSceneInfo = SceneProxy->GetPrimitiveSceneInfo();
+		FPrimitiveSceneInfo* PrimitiveSceneInfo = SceneProxy ? SceneProxy->GetPrimitiveSceneInfo() : nullptr;
+
+		// Skip rather than crash when the proxy or its scene info is null. A proxy with no scene info
+		// is leaked, as nothing else deletes it.
+		if (!PrimitiveSceneInfo)
+		{
+			UE_LOGF(LogRenderer, Warning, "ProcessRemovedPrimitives: created and released primitive entity %d has %ls (owner %ls); skipped.",
+				ConsumerContext.EntityIndex, SceneProxy ? TEXT("a proxy with no scene info") : TEXT("no scene proxy"),
+				SceneProxy ? *SceneProxy->GetOwnerName().ToString() : TEXT("unknown"));
+			return;
+		}
+
 		PrimitiveSceneInfo->bPendingDelete = true;
 		DeletedPrimitives.Add(PrimitiveSceneInfo);
 	});
