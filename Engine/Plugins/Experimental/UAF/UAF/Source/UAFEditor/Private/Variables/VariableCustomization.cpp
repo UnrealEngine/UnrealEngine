@@ -286,23 +286,19 @@ void FVariableCustomization::SetCategory(const FText& InNewCategory, ETextCommit
 
 		const FScopedTransaction Transaction(LOCTEXT("ChangeVariableCategory", "Change Variable Category"));
 
-		if (!EditorData->VariableAndFunctionCategories.Contains(CategoryString))
+		// Empty means Default, which is not an added category
+		if (!CategoryString.IsEmpty() && !EditorData->VariableAndFunctionCategories.Contains(CategoryString))
 		{
 			EditorData->AddCategory(CategoryString);
 		}
-		
+
 		SetCategory(CategoryString);
 	}
 }
 
 bool FVariableCustomization::OnVerifyCategoryName(const FText& InText, FText& OutErrorMessage)
 {
-	if (InText.IsEmpty())
-	{
-		OutErrorMessage = LOCTEXT("CategoryEmpty", "Cannot add a category with an empty string.");
-		return false;
-	}
-	else if (InText.ToString() == DefaultCategoryName)
+	if (InText.ToString() == DefaultCategoryName)
 	{
 		OutErrorMessage = LOCTEXT("CategoryDefault", "Cannot add a category with name 'Default'.");
 		return false;
