@@ -6,17 +6,14 @@
 	"MinSoftwareVersion": "10.0.26100.0",
 
 	"PreferredClangVersions": [
-		"23.1.1-23.999",
-		"20.1.8-20.999"
+		"23.1.0-23.999"
 	],
 
 	"//00.1": "23.1.0-23.1.0: Compiler crash fixed in 23.1.1",
-	"//00.2": "21.0.0-22.1.3: Compiler crash fixed in 22.1.4",
 	"BannedClangVersions": [
-		"23.1.0-23.1.0",
-		"21.0.0-22.1.3"
+		"23.1.0-23.1.0"
 	],
-	"MinimumClangVersion": "20.1.8",
+	"MinimumClangVersion": "23.1.0",
 
 	"//01.1": "this is a strange format, but instead of a version range, this maps min clang version for each MSVC version",
 	"//01.2": "14.52 = VS2026 18.12 -> clang 22",
