@@ -489,7 +489,7 @@ bool FEntityMetaDataComponentStructureTest::RunTest(const FString& Parameters)
 				});
 				AddInfo(FString::Printf(TEXT("[ComponentStructure] level operations: %d records compared, %d prefab levels with shadowed components"), NumCompared, NumShadowing));
 				TestTrue(TEXT("Level operations: records compared"), NumCompared > 0);
-				TestTrue(TEXT("Level operations: prefab levels keep shadowed components, which the levels composed over them inherit"), NumShadowing > 0);
+				TestTrue(TEXT("Level operations: prefab levels keep shadowed components, which the levels composed over them inherit"), NumShadowing > 0); //-V547
 			}
 			const TUniquePtr<Read::FResolvedEntityTree> Tree = UE::EntityMetaData::Tests::Utils::MakeBuiltTree(Store, ClassMetaData);
 			Tree->ForEachDepthFirst([&](Read::FResolvedEntityId Entity, int32 Depth)

@@ -198,7 +198,7 @@ static const FProperty* FindPropertyPath(const UStruct* InStruct, std::initializ
 		}
 		Offset += Property->GetOffset_ForInternal();
 		const FStructProperty* StructProperty = CastField<FStructProperty>(Property);
-		InStruct = StructProperty ? StructProperty->Struct : nullptr;
+		InStruct = StructProperty ? StructProperty->Struct.Get() : nullptr;
 	}
 	if (OutOffset)
 	{
@@ -359,7 +359,7 @@ static FOverriddenPropertyNode& FindOrAddNode(const UStruct* InStruct, std::init
 		checkf(Found, TEXT("No override node for %s"), *Name.ToString());
 		Node = Found;
 		const FStructProperty* StructProperty = CastField<FStructProperty>(Property);
-		Current = StructProperty ? StructProperty->Struct : nullptr;
+		Current = StructProperty ? StructProperty->Struct.Get() : nullptr;
 	}
 	return *Node;
 }
@@ -386,7 +386,7 @@ static const FOverriddenPropertyNode* FindNode(const FOverriddenPropertySet& InS
 		}
 		Node = Node->FindNode(FOverriddenPropertyNodeID(Property));
 		const FStructProperty* StructProperty = CastField<FStructProperty>(Property);
-		Current = StructProperty ? StructProperty->Struct : nullptr;
+		Current = StructProperty ? StructProperty->Struct.Get() : nullptr;
 	}
 	return Node;
 }

@@ -134,12 +134,16 @@ inline TUniquePtr<UE::EntityMetaData::Read::FResolvedEntityTree> MakeBuiltTree(c
 inline UE::EntityMetaData::Read::FResolvedEntityTree* GetFlushedWorldTree(const UWorld* InWorld)
 {
 	UEntityWorldMetaDataResolvedTree* Subsystem = UEntityWorldMetaDataResolvedTree::Get(InWorld);
-	UE::EntityMetaData::Read::FResolvedEntityTree* Tree = Subsystem != nullptr && Subsystem->HasTree() ? Subsystem->GetTree() : nullptr;
-	if (Tree != nullptr && Subsystem->HasTree())
+	if (Subsystem == nullptr || !Subsystem->HasTree())
+	{
+		return nullptr;
+	}
+	UE::EntityMetaData::Read::FResolvedEntityTree* Tree = Subsystem->GetTree();
+	if (Tree != nullptr)
 	{
 		Tree->FlushPendingChanges();
 	}
-	return Subsystem != nullptr && Subsystem->HasTree() ? Tree : nullptr;
+	return Subsystem->HasTree() ? Tree : nullptr;
 }
 
 /** What a template-only entity reads from metadata (GetTemplateOnlyEntities). */

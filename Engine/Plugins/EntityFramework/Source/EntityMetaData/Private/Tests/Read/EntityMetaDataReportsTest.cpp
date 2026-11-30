@@ -524,7 +524,7 @@ bool FEntityMetaDataEntityLevelsReportReAddedTest::RunTest(const FString& Parame
 	UTEST_TRUE("LRR_Map saved (instance)", UE::EntityMetaData::Tests::Utils::SaveOwnedDirtyPackages({ Folder }, /*bSaveMapPackages*/ true));
 
 	FEditorFileUtils::LoadMap(FPackageName::LongPackageNameToFilename(MapPackage, FPackageName::GetMapPackageExtension()), /*LoadAsTemplate*/ false, /*bShowProgress*/ false);
-	World = GEditor != nullptr ? GEditor->GetEditorWorldContext().World() : nullptr;
+	World = GEditor->GetEditorWorldContext().World();
 	UEntityWorldMetaData* WorldMetaData = UEntityWorldMetaData::Get(World);
 	UEntityClassMetaData* ClassMetaData = UEntityClassMetaData::Get();
 	UTEST_NOT_NULL("LRR_Map has entity metadata", WorldMetaData);

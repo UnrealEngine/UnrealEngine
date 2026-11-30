@@ -230,7 +230,7 @@ inline const FOverriddenPropertyNode* FindNodeByVersePath(const FOverriddenPrope
 		}
 		Node = Node->FindNode(FOverriddenPropertyNodeID(Property));
 		const FStructProperty* StructProperty = CastField<FStructProperty>(Property);
-		InStruct = StructProperty != nullptr ? StructProperty->Struct : nullptr;
+		InStruct = StructProperty != nullptr ? StructProperty->Struct.Get() : nullptr;
 	}
 	return Node;
 }
@@ -265,7 +265,7 @@ const T* FindValueByVersePath(const FInstancedStruct& InValue, std::initializer_
 		}
 		Data = Property->ContainerPtrToValuePtr<uint8>(Data);
 		const FStructProperty* StructProperty = CastField<FStructProperty>(Property);
-		Struct = StructProperty != nullptr ? StructProperty->Struct : nullptr;
+		Struct = StructProperty != nullptr ? StructProperty->Struct.Get() : nullptr;
 	}
 	return CastField<PropertyType>(Property) != nullptr ? reinterpret_cast<const T*>(Data) : nullptr;
 }

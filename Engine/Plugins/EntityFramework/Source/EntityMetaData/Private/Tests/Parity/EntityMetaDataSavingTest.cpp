@@ -968,7 +968,7 @@ bool FEntityMetaDataCommitOnSaveOwnerFolderTest::RunTest(const FString& Paramete
 		WorldMetaData->FlushPendingPackageChanges();
 		CheckStoreEqualsFreshScan(*this, TEXT("Two owners and a nested owner in one save"), *WorldMetaData, MapPath, ClassMetaData);
 		TestTrue(TEXT("Plain keeps its id"), WorldMetaData->GetStore().FindEntity(PlainPath) == PlainId && WorldMetaData->GetStore().IsValid(PlainId));
-		for (const FEntityMetaDataId Id : Removed)
+		for (const FEntityMetaDataId Id : Removed) //-V1078
 		{
 			const FString* Path = PathsBefore.Find(Id);
 			TestTrue(*FString::Printf(TEXT("Removed '%s' is an entity below one of the new owners"), Path != nullptr ? **Path : TEXT("<unknown id>")), Path != nullptr && Owners.ContainsByPredicate([Path](const FString& Owner) { return Path->StartsWith(Owner + TEXT(".")); }));

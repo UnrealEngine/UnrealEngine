@@ -193,7 +193,7 @@ const void* Read::FindPayloadFieldValue(const FEntityMetaDataComposedComponent& 
 		Value = Field->ContainerPtrToValuePtr<void>(Value);
 		OutField = Field;
 		const FStructProperty* StructField = CastField<FStructProperty>(Field);
-		Type = StructField != nullptr ? StructField->Struct : nullptr;
+		Type = StructField != nullptr ? StructField->Struct.Get() : nullptr;
 	}
 	return OutField != nullptr ? Value : nullptr;
 }

@@ -686,7 +686,7 @@ bool FKEBRenamedOrRetypedPropertyConvertedOnLoadTest::RunTest(const FString& Par
 
 	TestTrue(FString::Printf(TEXT("%s (an FColor into an FLinearColor is dropped with a LogClass Warning: the color keeps its default)"), *Changed(TEXT("KEB_RenamedOrRetypedPropertyConvertedOnLoad"))), Loaded.ColorToLinearColor == Defaults.ColorToLinearColor && IsSingleLine(Log.FindLines(TEXT("ColorToLinearColor")), ClassCategory, ELogVerbosity::Warning));
 
-	TestTrue(FString::Printf(TEXT("%s (an enum value whose name still exists loads as saved, silently)"), *Changed(TEXT("KEB_RenamedOrRetypedPropertyConvertedOnLoad"))), Loaded.EnumValueKept == EEntityMetaDataKEBRetypedPropertyCurrentEnum::Kept && Loaded.EnumValueKept != Defaults.EnumValueKept && Log.FindLines(TEXT("EnumValueKept")).IsEmpty());
+	TestTrue(FString::Printf(TEXT("%s (an enum value whose name still exists loads as saved, silently)"), *Changed(TEXT("KEB_RenamedOrRetypedPropertyConvertedOnLoad"))), Loaded.EnumValueKept == EEntityMetaDataKEBRetypedPropertyCurrentEnum::Kept && Loaded.EnumValueKept != Defaults.EnumValueKept && Log.FindLines(TEXT("EnumValueKept")).IsEmpty()); //-V590
 
 	const int64 EnumMax = StaticEnum<EEntityMetaDataKEBRetypedPropertyCurrentEnum>()->GetMaxEnumValue();
 	TestTrue(FString::Printf(TEXT("%s (an enum value whose name is gone loads as the enum's _MAX with a LogEnum Warning)"), *Changed(TEXT("KEB_RenamedOrRetypedPropertyConvertedOnLoad"))), int64(Loaded.EnumValueRemoved) == EnumMax && IsSingleLine(Log.FindLines(TEXT("Removed")), EnumCategory, ELogVerbosity::Warning));

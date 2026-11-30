@@ -1539,7 +1539,7 @@ bool FEntityMetaDataAssetDefaultsPropagateTest::RunTest(const FString& Parameter
 	}
 
 	const FName ParameterSlotName = StaticMaterials[ParameterSlot].MaterialSlotName;
-	const FName ParameterName = VectorExpression != nullptr ? VectorExpression->ParameterName : ScalarExpression->ParameterName;
+	const FName ParameterName = VectorExpression != nullptr ? VectorExpression->ParameterName : ScalarExpression->ParameterName; //-V595
 	const FLinearColor OriginalVector = VectorExpression != nullptr ? VectorExpression->DefaultValue : FLinearColor::Black;
 	const float OriginalScalar = ScalarExpression != nullptr ? ScalarExpression->DefaultValue : 0.f;
 	const FLinearColor NewVector(OriginalVector.R < 0.5f ? OriginalVector.R + 0.35f : OriginalVector.R - 0.35f, OriginalVector.G < 0.5f ? OriginalVector.G + 0.25f : OriginalVector.G - 0.25f, OriginalVector.B, OriginalVector.A);
