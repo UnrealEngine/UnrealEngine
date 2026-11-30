@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "LayeredMoveGroup.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "MoverLog.h"
 #include "MoverTestBackendLiaison.h"
@@ -588,4 +589,49 @@ TEST_CASE("Mover::Workflow::LayeredMoveLogicUnregisterAndReregister", "[Mover][W
 	Liaison->Uninitialize();
 	Liaison->MarkAsGarbage();
 	TestObj->MarkAsGarbage();
+}
+
+TEST_CASE("Mover::Workflow::LayeredMoveInstanceGroupCopiesAreIndependent", "[Mover][Workflow][LayeredMove]")
+{
+	UTestLayeredMoveLogic* Logic = NewObject<UTestLayeredMoveLogic>();
+	REQUIRE(Logic != nullptr);
+
+	FLayeredMoveInstanceGroup Original;
+	TSharedRef<FLayeredMoveInstancedData> Data = MakeShared<FLayeredMoveInstancedData>();
+	Data->DurationMs = 100.0;
+	Original.QueueLayeredMove(MakeShared<FLayeredMoveInstance>(Data, Logic));
+
+	FMoverTimeStep TimeStep;
+	TimeStep.BaseSimTimeMs = 250.0;
+	TimeStep.StepMs = 100.0f;
+
+	const FLayeredMoveInstance* OriginalMove = Original.FindQueuedMove<UTestLayeredMoveLogic>();
+	REQUIRE(OriginalMove != nullptr);
+	const double OriginalStartSimTimeMs = OriginalMove->GetMoveData()->GetStartSimTimeMs();
+
+	// Both a copy constructed from the group and one assigned from it own their moves: starting the copy's move leaves the original's queued
+	FLayeredMoveInstanceGroup Constructed(Original);
+	FLayeredMoveInstanceGroup Assigned;
+	Assigned = Original;
+	for (FLayeredMoveInstanceGroup* Copy : TArray<FLayeredMoveInstanceGroup*>({ &Constructed, &Assigned }))
+	{
+		const FLayeredMoveInstance* CopiedMove = Copy->FindQueuedMove<UTestLayeredMoveLogic>();
+		REQUIRE(CopiedMove != nullptr);
+		CHECK(CopiedMove != OriginalMove);
+		CHECK(CopiedMove->GetMoveData() != OriginalMove->GetMoveData());
+		CHECK(CopiedMove->GetLogicObject() == Logic);
+		CHECK(CopiedMove->GetMoveData()->DurationMs == 100.0);
+
+		Copy->FlushMoveArrays(TimeStep, nullptr);
+		const FLayeredMoveInstance* StartedMove = Copy->FindActiveMove<UTestLayeredMoveLogic>();
+		REQUIRE(StartedMove != nullptr);
+		CHECK(StartedMove->GetMoveData()->GetStartSimTimeMs() == TimeStep.BaseSimTimeMs);
+
+		CHECK(Original.FindQueuedMove<UTestLayeredMoveLogic>() == OriginalMove);
+		CHECK(Original.FindActiveMove<UTestLayeredMoveLogic>() == nullptr);
+		CHECK(OriginalMove->GetMoveData()->GetStartSimTimeMs() == OriginalStartSimTimeMs);
+	}
+	CHECK(Logic->StartCallCount == 2);
+
+	Logic->MarkAsGarbage();
 }

@@ -15,16 +15,33 @@ FLayeredMoveInstanceGroup::FLayeredMoveInstanceGroup()
 {
 }
 
+FLayeredMoveInstanceGroup::FLayeredMoveInstanceGroup(const FLayeredMoveInstanceGroup& Other)
+	: ResidualClamping(Other.ResidualClamping)
+	, bApplyResidualVelocity(Other.bApplyResidualVelocity)
+	, ResidualVelocity(Other.ResidualVelocity)
+{
+	*this = Other;
+}
+
 FLayeredMoveInstanceGroup& FLayeredMoveInstanceGroup::operator=(const FLayeredMoveInstanceGroup& Other)
 {
 	if (this != &Other)
 	{
+		// Each copy owns its moves' data: starting or running a move writes to it, so a shared instance would also change every other
+		// copy of the group, including the states a backend keeps as history
 		const auto DeepCopyMovesFunc = [](const TArray<TSharedPtr<FLayeredMoveInstance>>& From, TArray<TSharedPtr<FLayeredMoveInstance>>& To)
 		{
 			To.Empty(From.Num());
 			for (const TSharedPtr<FLayeredMoveInstance>& Move : From)
 			{
-				To.Add(Move);
+				if (Move.IsValid() && Move->GetMoveData() != nullptr)
+				{
+					To.Add(MakeShared<FLayeredMoveInstance>(Move->Clone()));
+				}
+				else
+				{
+					To.Add(Move);
+				}
 			}
 		};
 		DeepCopyMovesFunc(Other.ActiveMoves, ActiveMoves);

@@ -28,6 +28,8 @@ struct FLayeredMoveInstanceGroup
 	GENERATED_BODY()
 
 	UE_API FLayeredMoveInstanceGroup();
+	/** Copies clone each move, so a copy is an independent snapshot whose moves can start and run without changing the original */
+	UE_API FLayeredMoveInstanceGroup(const FLayeredMoveInstanceGroup& Other);
 	UE_API FLayeredMoveInstanceGroup& operator=(const FLayeredMoveInstanceGroup& Other);
 	UE_API bool operator==(const FLayeredMoveInstanceGroup& Other) const;
 	bool operator!=(const FLayeredMoveInstanceGroup& Other) const { return !operator==(Other); }
