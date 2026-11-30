@@ -316,7 +316,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	void GetBuiltTextureSize(const ITargetPlatformSettings* TargetPlatformSettings, int32& SizeX, int32& SizeY, int32& SizeZ) const;
 	FName GetDefaultTextureFormatName(const ITargetPlatformSettings* TargetPlatformSettings, const ITargetPlatformControls* TargetPlatformControls, int32 LayerIndex, bool bSupportCompressedVolumeTexture, bool bSupportFilteredFloat32Textures) const;
 	void GetPlatformTextureFormatNamesWithPrefix(const ITargetPlatform* TargetPlatform, TArray<TArray<FName>>& OutFormats) const;
-	bool ComputeTextureSourceChannelMinMax(FLinearColor& OutColorMin, FLinearColor& OutColorMax) const;
+	UE_API bool ComputeTextureSourceChannelMinMax(FLinearColor& OutColorMin, FLinearColor& OutColorMax) const;
 
 	/** Used to record texture streamable state when cooking.
 	This a per-platform bool to record whether the PlatformData being cooked made streamable mips.

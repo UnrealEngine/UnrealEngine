@@ -170,7 +170,7 @@ class FTextureCacheDerivedDataWorker : public FNonAbandonableTask
 public:
 
 	/** Initialization constructor. */
-	FTextureCacheDerivedDataWorker(
+	RENDERCOOKER_API FTextureCacheDerivedDataWorker(
 		ITextureCompressorModule* InCompressor,
 		FTexturePlatformData* InDerivedData,
 		UTexture* InTexture,
@@ -181,10 +181,10 @@ public:
 		ETextureCacheFlags InCacheFlags);
 
 	/** Does the work to cache derived data. Safe to call from any thread. */
-	void DoWork();
+	RENDERCOOKER_API void DoWork();
 
 	/** Finalize work. Must be called ONLY by the game thread! */
-	void Finalize();
+	RENDERCOOKER_API void Finalize();
 
 	/** Expose bytes cached for telemetry. */
 	int64 GetBytesCached() const
