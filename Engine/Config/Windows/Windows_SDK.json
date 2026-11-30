@@ -41,6 +41,7 @@
 	"MinimumVisualCppVersion": "14.50.35723",
 
 	"PreferredIntelOneApiVersions": [
+		"2026.2.0-2026.2.9999",
 		"2026.1.0-2026.1.9999",
 		"2026.0.0-2026.0.9999"
 	],
