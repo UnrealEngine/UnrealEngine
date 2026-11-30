@@ -23,6 +23,7 @@
 #include "Channels/MovieSceneObjectPathChannel.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "EntitySystem/MovieSceneSharedPlaybackState.h"
 #include "GameFramework/Actor.h"
 #include "LevelSequence.h"
 #include "MovieScene.h"
@@ -353,6 +354,8 @@ namespace UE::Interchange::Private
 
 		FGuid BindActorToLevelSequence(AActor* Actor);
 		FGuid BindComponentToLevelSequence(AActor* Actor);
+		/** Returns the binding of the Level Sequence that binds Object, or an invalid FGuid if there's none */
+		FGuid FindExistingBinding(UObject& Object);
 		void LogMissingActor(const UInterchangeAnimationTrackNode& TrackNode) const;
 		void UpdateTransformChannels(TArrayView<FMovieSceneDoubleChannel*>& Channels, int32 IndexOffset, const TArray<FRichCurve>& Curves, const FFrameNumber& FrameDuration);
 
@@ -421,6 +424,10 @@ namespace UE::Interchange::Private
 		EInterchangeLevelSequenceTrackCollision TrackCollisionHandling = EInterchangeLevelSequenceTrackCollision::Replace;
 		bool bAllowCreatingBindings = true;
 		bool bAllowCreatingTracks = true;
+
+		// Which binding of the Level Sequence binds each object, filled in by FindExistingBinding and the Bind functions
+		TMap<UObject*, FGuid> ObjectToBinding;
+		bool bGatheredExistingBindings = false;
 
 		TRange<FFrameNumber> PlaybackRange = TRange<FFrameNumber>::Empty(); // [StartFrame, EndFrame[ in TickResolution
 		bool ClearSubsequenceTrack = true;
@@ -1035,8 +1042,7 @@ namespace UE::Interchange::Private
 
 	FGuid FLevelSequenceHelper::BindActorToLevelSequence(AActor* Actor)
 	{
-		TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState = MovieSceneHelpers::CreateTransientSharedPlaybackState(Actor, &LevelSequence);
-		FGuid ActorBinding = LevelSequence.FindBindingFromObject(Actor, SharedPlaybackState);
+		FGuid ActorBinding = FindExistingBinding(*Actor);
 		if(!ActorBinding.IsValid())
 		{
 			if(!bAllowCreatingBindings)
@@ -1047,6 +1053,7 @@ namespace UE::Interchange::Private
 
 			ActorBinding = MovieScene->AddPossessable(Actor->GetActorLabel(), Actor->GetClass());
 			LevelSequence.BindPossessableObject(ActorBinding, *Actor, Actor->GetWorld());
+			ObjectToBinding.Add(Actor, ActorBinding);
 		}
 
 		return ActorBinding;
@@ -1054,14 +1061,13 @@ namespace UE::Interchange::Private
 
 	FGuid FLevelSequenceHelper::BindComponentToLevelSequence(AActor* Actor)
 	{
-		TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState = MovieSceneHelpers::CreateTransientSharedPlaybackState(Actor, &LevelSequence);
 		USceneComponent* Component = Actor->GetDefaultAttachComponent();
 		if(!Component)
 		{
 			return FGuid();
 		}
 
-		FGuid ComponentBinding = LevelSequence.FindBindingFromObject(Component, SharedPlaybackState);
+		FGuid ComponentBinding = FindExistingBinding(*Component);
 		if(!ComponentBinding.IsValid())
 		{
 			if(!bAllowCreatingBindings)
@@ -1089,9 +1095,37 @@ namespace UE::Interchange::Private
 
 			// Bind component
 			LevelSequence.BindPossessableObject(ComponentBinding, *Component, Actor);
+			ObjectToBinding.Add(Component, ComponentBinding);
 		}
 
 		return ComponentBinding;
+	}
+
+	FGuid FLevelSequenceHelper::FindExistingBinding(UObject& Object)
+	{
+		// Asking the Level Sequence which binding binds an object makes it resolve all of its bindings every time, which gets very
+		// slow when an import animates thousands of actors. So we resolve the bindings the Level Sequence already had only once,
+		// and the Bind functions remember the bindings they create
+		if (!bGatheredExistingBindings)
+		{
+			bGatheredExistingBindings = true;
+
+			TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState = MovieSceneHelpers::CreateTransientSharedPlaybackState(&Object, &LevelSequence);
+			for (int32 Index = 0; Index < MovieScene->GetPossessableCount(); ++Index)
+			{
+				const FGuid Binding = MovieScene->GetPossessable(Index).GetGuid();
+				for (const TWeakObjectPtr<>& BoundObject : SharedPlaybackState->FindBoundObjects(Binding, MovieSceneSequenceID::Root))
+				{
+					if (UObject* BoundObjectPtr = BoundObject.Get())
+					{
+						// If several bindings bind the same object, keep the first one, which is the one the Level Sequence would return
+						ObjectToBinding.FindOrAdd(BoundObjectPtr, Binding);
+					}
+				}
+			}
+		}
+
+		return ObjectToBinding.FindRef(&Object);
 	}
 
 	void FLevelSequenceHelper::UpdateTransformChannels(TArrayView<FMovieSceneDoubleChannel*>& Channels, int32 IndexOffset, const TArray<FRichCurve>& Curves, const FFrameNumber& FrameDuration)
