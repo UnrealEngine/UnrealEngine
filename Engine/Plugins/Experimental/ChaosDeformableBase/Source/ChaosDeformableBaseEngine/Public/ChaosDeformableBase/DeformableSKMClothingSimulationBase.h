@@ -61,6 +61,12 @@ namespace UE::Chaos::Deformable
 		/** Recreate the simulation proxy, e.g. after a physics asset update. */
 		void RecreateSimulationProxy();
 
+		/** Return the simulation proxy, null until the simulation is initialized. */
+		const TSharedPtr<FDeformableSimulationProxyBase>& GetSimulationProxy() const
+		{
+			return Proxy;
+		}
+
 		/** Return the revision incremented whenever the property facades are recreated, so interactors only refresh on change. */
 		uint32 GetPropertyFacadesRevision() const
 		{
