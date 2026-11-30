@@ -727,4 +727,7 @@ public:
 	 */
 	UFUNCTION(Category = "Debug|VisualLogger", meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
 	static void SetFreeCameraEnabled(bool bEnabled);
+
+	/** Starts this module before any ProcessEvent on this class; past engine exit, raises a script error if the module is gone. */
+	virtual void ProcessEvent(UFunction* Function, void* Parms) override;
 };

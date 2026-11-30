@@ -3,6 +3,8 @@
 #include "Scripting/LogVisualizerSubsystem.h"
 
 #include "Kismet/KismetSystemLibrary.h"
+#include "Modules/ModuleManager.h"
+#include "UObject/Stack.h"
 #include "VisualLogger/VisualLoggerDefines.h"
 
 #if UE_DEBUG_VISUALIZER_TOOL_ENABLED
@@ -25,6 +27,31 @@
 #endif // UE_DEBUG_VISUALIZER_TOOL_ENABLED
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LogVisualizerSubsystem)
+
+void ULogVisualizerSubsystem::ProcessEvent(UFunction* Function, void* Parms)
+{
+	// a headless commandlet can map this DLL only as another module's import, so StartupModule never created the state every function reads;
+	// past engine exit the module may already be shut down, and loading it again is fatal
+	const TCHAR* FailureReason = nullptr;
+	if (IsEngineExitRequested())
+	{
+		FailureReason = FModuleManager::Get().IsModuleLoaded(UE_MODULE_NAME) ? nullptr : TEXT("is not loaded during engine exit");
+	}
+	else if (FModuleManager::Get().LoadModule(UE_MODULE_NAME) == nullptr)
+	{
+		FailureReason = TEXT("could not be started");
+	}
+
+	if (FailureReason)
+	{
+		// RaiseScriptError reports through the thread-local top frame, which Super::ProcessEvent would only create for the call
+		FFrame Stack(this, Function, Parms, nullptr, Function->ChildProperties);
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("%s: the LogVisualizer module %s, so the Log Visualizer is unavailable."), *Function->GetName(), FailureReason));
+		return;
+	}
+	Super::ProcessEvent(Function, Parms);
+}
 
 #if UE_DEBUG_VISUALIZER_TOOL_ENABLED
 
