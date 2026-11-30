@@ -19,20 +19,24 @@ if [ ! -f ../Build/BatchFiles/BuildUAT.sh ]; then
   exit 1
 fi
 
+if [ "$(uname)" = "Darwin" ]; then
+  # Setup Environment
+  source "$SCRIPT_DIR/Mac/SetupEnvironment.sh" -dotnet "$SCRIPT_DIR/Mac"
+elif [ "$(uname)" = "Linux" ]; then
+  # Setup Environment
+  source "$SCRIPT_DIR/Linux/SetupEnvironment.sh" -dotnet "$SCRIPT_DIR/Linux"
+fi
+
 MSBuild_Verbosity="${1:-quiet}"
 
-# Check to see if the files in the AutomationTool solution have changed. It must list every project AutomationTool builds
-# from, UnrealBuildTool's included, since UnrealBuildTool is only checked when this finds a change.
-
-mkdir -p ../Intermediate/Build
-
-DEPENDS_FILE=../Intermediate/Build/AutomationTool.dep.csv
-TEMP_DEPENDS_FILE=$(mktemp)
-trap 'rm -f "$TEMP_DEPENDS_FILE"' EXIT
-
-"$SCRIPT_DIR/DotnetDepends.sh" Programs/AutomationTool/AutomationTool.sln "$TEMP_DEPENDS_FILE" "$MSBuild_Verbosity"
+BUILD_RECORD_DIR=../Intermediate/Build/DotnetDepends/AutomationTool
+DOTNET_DEPENDS=../Binaries/DotNET/DotnetDepends/DotnetDepends.dll
+# Each dotnet command below passes -p:Platform=AnyCPU, so that a Platform environment variable, which MSBuild reads as a
+# property, can't make the build unoptimized or the build records see a change, as on Windows from a developer prompt.
 
 PERFORM_REBUILD=0
+PREPARED=0
+CHECK_RESULT=0
 if [ "$2" == "FORCE" ]; then
   PERFORM_REBUILD=1
   echo "Rebuilding: Force build requested"
@@ -45,27 +49,52 @@ elif [ ! -f ../Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll ]; then
   PERFORM_REBUILD=1
   echo "Rebuilding: UnrealBuildTool assembly not found"
 
-elif [ -f ../Intermediate/Build/AutomationTool.dep.csv ]; then
-  if ! cmp --silent $DEPENDS_FILE "$TEMP_DEPENDS_FILE"; then
-    PERFORM_REBUILD=1
-    echo "Rebuilding: Found updated files"
-  fi
+elif [ ! -f "$DOTNET_DEPENDS" ]; then
+  PERFORM_REBUILD=1
+  echo "Rebuilding: $DOTNET_DEPENDS not found, so AutomationTool is built every time"
 
 else
-  PERFORM_REBUILD=1
-  echo "Rebuilding: No record of previous build"
+  # Check whether anything AutomationTool is built from has changed since the build records were written, and that its
+  # published files are all there. The records cover every project AutomationTool builds from, UnrealBuildTool's
+  # included, since UnrealBuildTool is only checked when this finds a change. It prints why if so. With --prepare, the
+  # same run records what that build is about to read, as prepare does below when nothing is checked. With --also, a run
+  # that finds AutomationTool out of date checks UnrealBuildTool too, and prepares its build from the same evaluation.
+  dotnet "$DOTNET_DEPENDS" check Programs/AutomationTool/AutomationTool/AutomationTool.csproj "$BUILD_RECORD_DIR" ../Binaries/DotNET/AutomationTool --prepare -p:Configuration=Development -p:Platform=AnyCPU --also Programs/UnrealBuildTool/UnrealBuildTool.csproj ../Intermediate/Build/DotnetDepends/UnrealBuildTool ../Binaries/DotNET/UnrealBuildTool
+  CHECK_RESULT=$?
+  if [ $CHECK_RESULT -ne 0 ]; then
+    PERFORM_REBUILD=1
+    PREPARED=1
+  fi
 fi
 
 if [ $PERFORM_REBUILD -eq 1 ]; then
-  # Everything UnrealBuildTool builds from is among AutomationTool's files, so it only needs checking when AutomationTool is out of date
-  "$SCRIPT_DIR/BuildUBT.sh"
-  if [ $? -ne 0 ]; then
+  # Record what the build is about to read, before it reads it, so that the next run finds anything that changes
+  # meanwhile. AutomationTool is built either way, so a failure is a warning, and the next run builds it again.
+  if [ $PREPARED -eq 0 ] && [ -f "$DOTNET_DEPENDS" ]; then
+    dotnet "$DOTNET_DEPENDS" prepare Programs/AutomationTool/AutomationTool/AutomationTool.csproj "$BUILD_RECORD_DIR" -p:Configuration=Development -p:Platform=AnyCPU
+  fi
+
+  # Everything UnrealBuildTool builds from is among AutomationTool's files, so it only needs checking when AutomationTool is out of date.
+  # The check above exits with 1 if it found UnrealBuildTool up to date, and 2 if it found it out of date and prepared its
+  # build; anything else leaves UnrealBuildTool to check itself.
+  UBT_RESULT=0
+  if [ $CHECK_RESULT -eq 2 ]; then
+    "$SCRIPT_DIR/BuildUBT.sh" "$MSBuild_Verbosity" PREPARED
+    UBT_RESULT=$?
+  elif [ $CHECK_RESULT -ne 1 ]; then
+    "$SCRIPT_DIR/BuildUBT.sh"
+    UBT_RESULT=$?
+  fi
+  if [ $UBT_RESULT -ne 0 ]; then
     popd >/dev/null || exit 1
     exit 1
   fi
 
+  # The records of the last build would vouch for a build that fails
+  rm -rf "${BUILD_RECORD_DIR:?}"
+
   echo "Building AutomationTool..."
-  "$SCRIPT_DIR/DotnetRetry.sh" build Programs/AutomationTool/AutomationTool/AutomationTool.csproj -c Development -v "$MSBuild_Verbosity"
+  "$SCRIPT_DIR/DotnetRetry.sh" build Programs/AutomationTool/AutomationTool/AutomationTool.csproj -c Development -p:Platform=AnyCPU -v "$MSBuild_Verbosity"
   if [ $? -ne 0 ]; then
     echo "AutomationTool compilation failed"
     popd >/dev/null || exit 1
@@ -79,14 +108,17 @@ if [ $PERFORM_REBUILD -eq 1 ]; then
   if [ ! -d ../Binaries/DotNET/AutomationTool ]; then
     mkdir -p ../Binaries/DotNET/AutomationTool >/dev/null
   fi
-  "$SCRIPT_DIR/DotnetRetry.sh" publish Programs/AutomationTool/AutomationTool/AutomationTool.csproj -c Development --output ../Binaries/DotNET/AutomationTool --no-build -v "$MSBuild_Verbosity"
+  "$SCRIPT_DIR/DotnetRetry.sh" publish Programs/AutomationTool/AutomationTool/AutomationTool.csproj -c Development -p:Platform=AnyCPU --output ../Binaries/DotNET/AutomationTool --no-build -v "$MSBuild_Verbosity"
   if [ $? -ne 0 ]; then
     echo "AutomationTool publish failed"
     popd >/dev/null || exit 1
     exit 1
   fi
 
-  mv -f "$TEMP_DEPENDS_FILE" $DEPENDS_FILE >/dev/null
+  # Finish the records with what the build wrote, for the next run to check
+  if [ -f "$DOTNET_DEPENDS" ]; then
+    dotnet "$DOTNET_DEPENDS" complete Programs/AutomationTool/AutomationTool/AutomationTool.csproj "$BUILD_RECORD_DIR"
+  fi
 else
   echo "AutomationTool is up to date"
 fi

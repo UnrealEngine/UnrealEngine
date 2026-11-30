@@ -26,11 +26,10 @@ set TMP=%TEMP%
 if not exist "%TEMP%" mkdir "%TEMP%"
 
 rem ## Properties
-set DEPENDS_FILE=..\Intermediate\Build\AutomationTool.dep.csv 
-set BAK_DEPENDS_FILE=..\Intermediate\Build\AutomationTool.dep.bak.csv
-:tempRetry
-set TEMP_DEPENDS_FILE=..\Intermediate\Build\AutomationTool.dep.tmp-%random%%random%.csv
-if exist "%TEMP_DEPENDS_FILE%" goto :tempRetry
+set BUILD_RECORD_DIR=..\Intermediate\Build\DotnetDepends\AutomationTool
+set DOTNET_DEPENDS=..\Binaries\DotNET\DotnetDepends\DotnetDepends.dll
+rem Each dotnet command below passes -p:Platform=AnyCPU. A developer command prompt sets Platform=x64, which MSBuild reads as a
+rem property, so a build from one would otherwise be unoptimized, and the build records would see each change of prompt.
 
 rem ## Command line arguments
 set MSBUILD_LOGLEVEL=%1
@@ -41,43 +40,65 @@ rem of the path and gives up if one fails with anything but "already exists", as
 if not exist ..\Intermediate mkdir ..\Intermediate >nul 2>&1
 if not exist ..\Intermediate\Build mkdir ..\Intermediate\Build >nul 2>&1
 
-rem Force build by deleting dependency file
-if /I "%2" == "FORCE" del %DEPENDS_FILE% >nul 2>&1
-
-rem Check to see if the files in the AutomationTool solution have changed. It must list every project AutomationTool builds
-rem from, UnrealBuildTool's included, since UnrealBuildTool is only checked when this finds a change.
-call "%~dp0DotnetDepends.bat" Programs\AutomationTool\AutomationTool.sln %TEMP_DEPENDS_FILE% %MSBUILD_LOGLEVEL%
-if errorlevel 1 goto Error_UATDependsFailed
+if /I "%2" == "FORCE" goto Build_AutomationTool
 
 :Check_UpToDate
 if not exist ..\Binaries\DotNET\AutomationTool\AutomationTool.dll goto Build_AutomationTool
 if not exist ..\Binaries\DotNET\UnrealBuildTool\UnrealBuildTool.dll goto Build_AutomationTool
-rem per https://ss64.com/nt/fc.html using redirection syntax rather than errorlevel, based on observed inconsistent results from this function
-fc /C "%TEMP_DEPENDS_FILE%" %DEPENDS_FILE% >nul 2>&1 && (
-	echo AutomationTool is up-to-date
-	set RUNUAT_EXITCODE=0
-	goto Exit
+if not exist "%DOTNET_DEPENDS%" (
+	echo Warning: %DOTNET_DEPENDS% not found, so AutomationTool is built every time
+	goto Build_AutomationTool
 )
+rem Check whether anything AutomationTool is built from has changed since the build records were written, and that its published
+rem files are all there. The records cover every project AutomationTool builds from, UnrealBuildTool's included, since
+rem UnrealBuildTool is only checked when this finds a change. Any exit code but 0, a crash's negative one included, builds.
+rem With --prepare, the same run records what that build is about to read, as prepare does below when nothing is checked.
+rem With --also, a run that finds AutomationTool out of date checks UnrealBuildTool too, and prepares its build from the same
+rem evaluation: 1 means only AutomationTool is out of date, 2 that both are, and anything else that UnrealBuildTool is left
+rem to check itself.
+dotnet "%DOTNET_DEPENDS%" check Programs\AutomationTool\AutomationTool\AutomationTool.csproj "%BUILD_RECORD_DIR%" ..\Binaries\DotNET\AutomationTool --prepare -p:Configuration=Development -p:Platform=AnyCPU --also Programs\UnrealBuildTool\UnrealBuildTool.csproj ..\Intermediate\Build\DotnetDepends\UnrealBuildTool ..\Binaries\DotNET\UnrealBuildTool
+if errorlevel 3 goto Build_AutomationTool_Prepared
+if errorlevel 2 goto Build_Both_Prepared
+if errorlevel 1 goto Build_AutomationTool_Itself
+if not errorlevel 0 goto Build_AutomationTool_Prepared
+echo AutomationTool is up-to-date
+set RUNUAT_EXITCODE=0
+goto Exit
 
 :Build_AutomationTool
+rem Record what the build is about to read, before it reads it, so that the next run finds anything that changes meanwhile.
+rem AutomationTool is built either way, so a failure is a warning, and the next run builds it again.
+if exist "%DOTNET_DEPENDS%" dotnet "%DOTNET_DEPENDS%" prepare Programs\AutomationTool\AutomationTool\AutomationTool.csproj "%BUILD_RECORD_DIR%" -p:Configuration=Development -p:Platform=AnyCPU
+
+:Build_AutomationTool_Prepared
 rem Everything UnrealBuildTool builds from is among AutomationTool's files, so it only needs checking when AutomationTool is out of date
 rem Forward the arguments when building UBT
 call "%~dp0\BuildUBT.bat" %*
 if errorlevel 1 goto Error_UBTCompileFailed
+goto Build_AutomationTool_Itself
+
+:Build_Both_Prepared
+rem The check above found UnrealBuildTool out of date too, and prepared its build
+call "%~dp0\BuildUBT.bat" %MSBUILD_LOGLEVEL% PREPARED
+if errorlevel 1 goto Error_UBTCompileFailed
+
+:Build_AutomationTool_Itself
+rem The records of the last build would vouch for a build that fails
+if exist "%BUILD_RECORD_DIR%" rmdir /s /q "%BUILD_RECORD_DIR%"
 
 echo Building AutomationTool...
-dotnet build Programs\AutomationTool\AutomationTool\AutomationTool.csproj -c Development -v %MSBUILD_LOGLEVEL%
+dotnet build Programs\AutomationTool\AutomationTool\AutomationTool.csproj -c Development -p:Platform=AnyCPU -v %MSBUILD_LOGLEVEL%
 if errorlevel 1 goto Error_UATCompileFailed
 
 echo Publishing AutomationTool...
 if exist ..\Binaries\DotNET\AutomationTool del /f /q ..\Binaries\DotNET\AutomationTool\* >nul 2>&1
 if not exist ..\Binaries\DotNET\AutomationTool mkdir ..\Binaries\DotNET\AutomationTool >nul 2>&1
-dotnet publish Programs\AutomationTool\AutomationTool\AutomationTool.csproj -c Development --output ..\Binaries\DotNET\AutomationTool --no-build -v %MSBUILD_LOGLEVEL%
+dotnet publish Programs\AutomationTool\AutomationTool\AutomationTool.csproj -c Development -p:Platform=AnyCPU --output ..\Binaries\DotNET\AutomationTool --no-build -v %MSBUILD_LOGLEVEL%
 if errorlevel 1 goto Error_UATCompileFailed
 
-rem record input files - regardless of how we got here, these are now our point of reference
-copy /y "%DEPENDS_FILE%" "%BAK_DEPENDS_FILE%" >nul
-move /y "%TEMP_DEPENDS_FILE%" "%DEPENDS_FILE%" >nul
+rem Finish the records with what the build wrote, for the next run to check
+if exist "%DOTNET_DEPENDS%" dotnet "%DOTNET_DEPENDS%" complete Programs\AutomationTool\AutomationTool\AutomationTool.csproj "%BUILD_RECORD_DIR%"
+set RUNUAT_EXITCODE=0
 
 goto Exit
 
@@ -96,13 +117,6 @@ echo.
 set RUNUAT_EXITCODE=1
 goto Exit
 
-:Error_UATDependsFailed
-echo.
-echo RunUAT ERROR: AutomationTool failed to check dependencies.
-echo.
-set RUNUAT_EXITCODE=1
-goto Exit
-
 :Error_UATCompileFailed
 echo.
 echo RunUAT ERROR: AutomationTool failed to compile.
@@ -115,8 +129,6 @@ set RUNUAT_EXITCODE=1
 goto Exit
 
 :Exit
-rem ## Clean up temp files
-del "%TEMP_DEPENDS_FILE%" >nul 2>&1
 rem ## Restore original CWD in case we change it
 popd
 exit /B %RUNUAT_EXITCODE%

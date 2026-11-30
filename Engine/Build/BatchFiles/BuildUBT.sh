@@ -29,39 +29,50 @@ fi
 
 MSBuild_Verbosity="${1:-quiet}"
 
-# Check to see if the files in the UnrealBuildTool solution have changed
-
-mkdir -p ../Intermediate/Build
-
-DEPENDS_FILE=../Intermediate/Build/UnrealBuildTool.dep.csv
-TEMP_DEPENDS_FILE=$(mktemp)
-trap 'rm -f "$TEMP_DEPENDS_FILE"' EXIT
-
-"$SCRIPT_DIR/DotnetDepends.sh" Programs/UnrealBuildTool/UnrealBuildTool.slnx "$TEMP_DEPENDS_FILE" "$MSBuild_Verbosity"
+BUILD_RECORD_DIR=../Intermediate/Build/DotnetDepends/UnrealBuildTool
+DOTNET_DEPENDS=../Binaries/DotNET/DotnetDepends/DotnetDepends.dll
+# Each dotnet command below passes -p:Platform=AnyCPU, so that a Platform environment variable, which MSBuild reads as a
+# property, can't make the build unoptimized or the build records see a change, as on Windows from a developer prompt.
 
 PERFORM_REBUILD=0
+PREPARED=0
 if [ "$2" == "FORCE" ]; then
   PERFORM_REBUILD=1
   echo "Rebuilding: Force build requested"
+
+elif [ "$2" == "PREPARED" ]; then
+  # BuildUAT has checked UnrealBuildTool and prepared its build, in the same run as its own check
+  PERFORM_REBUILD=1
+  PREPARED=1
 
 elif [ ! -f ../Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll ]; then
   PERFORM_REBUILD=1
   echo "Rebuilding: UnrealBuildTool assembly not found"
 
-elif [ -f ../Intermediate/Build/UnrealBuildTool.dep.csv ]; then
-  if ! cmp --silent $DEPENDS_FILE "$TEMP_DEPENDS_FILE"; then
-    PERFORM_REBUILD=1
-    echo "Rebuilding: Found updated files"
-  fi
-
-else
+elif [ ! -f "$DOTNET_DEPENDS" ]; then
   PERFORM_REBUILD=1
-  echo "Rebuilding: No record of previous build"
+  echo "Rebuilding: $DOTNET_DEPENDS not found, so UnrealBuildTool is built every time"
+
+# Check whether anything UnrealBuildTool is built from has changed since the build records were written, and that its
+# published files are all there. It prints why if so. With --prepare, the same run records what that build is about to
+# read, as prepare does below when nothing is checked.
+elif ! dotnet "$DOTNET_DEPENDS" check Programs/UnrealBuildTool/UnrealBuildTool.csproj "$BUILD_RECORD_DIR" ../Binaries/DotNET/UnrealBuildTool --prepare -p:Configuration=Development -p:Platform=AnyCPU; then
+  PERFORM_REBUILD=1
+  PREPARED=1
 fi
 
 if [ $PERFORM_REBUILD -eq 1 ]; then
+  # Record what the build is about to read, before it reads it, so that the next run finds anything that changes
+  # meanwhile. UnrealBuildTool is built either way, so a failure is a warning, and the next run builds it again.
+  if [ $PREPARED -eq 0 ] && [ -f "$DOTNET_DEPENDS" ]; then
+    dotnet "$DOTNET_DEPENDS" prepare Programs/UnrealBuildTool/UnrealBuildTool.csproj "$BUILD_RECORD_DIR" -p:Configuration=Development -p:Platform=AnyCPU
+  fi
+
+  # The records of the last build would vouch for a build that fails
+  rm -rf "${BUILD_RECORD_DIR:?}"
+
   echo "Building UnrealBuildTool..."
-  "$SCRIPT_DIR/DotnetRetry.sh" build Programs/UnrealBuildTool/UnrealBuildTool.csproj -c Development -v "$MSBuild_Verbosity"
+  "$SCRIPT_DIR/DotnetRetry.sh" build Programs/UnrealBuildTool/UnrealBuildTool.csproj -c Development -p:Platform=AnyCPU -v "$MSBuild_Verbosity"
   if [ $? -ne 0 ]; then
     echo "UnrealBuildTool compilation failed"
     popd >/dev/null || exit 1
@@ -75,14 +86,17 @@ if [ $PERFORM_REBUILD -eq 1 ]; then
   if [ ! -d ../Binaries/DotNET/UnrealBuildTool ]; then
     mkdir -p ../Binaries/DotNET/UnrealBuildTool >/dev/null
   fi
-  "$SCRIPT_DIR/DotnetRetry.sh" publish Programs/UnrealBuildTool/UnrealBuildTool.csproj -c Development --output ../Binaries/DotNET/UnrealBuildTool --no-build -v "$MSBuild_Verbosity"
+  "$SCRIPT_DIR/DotnetRetry.sh" publish Programs/UnrealBuildTool/UnrealBuildTool.csproj -c Development -p:Platform=AnyCPU --output ../Binaries/DotNET/UnrealBuildTool --no-build -v "$MSBuild_Verbosity"
   if [ $? -ne 0 ]; then
     echo "UnrealBuildTool publish failed"
     popd >/dev/null || exit 1
     exit 1
   fi
 
-  mv -f "$TEMP_DEPENDS_FILE" $DEPENDS_FILE >/dev/null
+  # Finish the records with what the build wrote, for the next run to check
+  if [ -f "$DOTNET_DEPENDS" ]; then
+    dotnet "$DOTNET_DEPENDS" complete Programs/UnrealBuildTool/UnrealBuildTool.csproj "$BUILD_RECORD_DIR"
+  fi
 else
   echo "UnrealBuildTool is up to date"
 fi

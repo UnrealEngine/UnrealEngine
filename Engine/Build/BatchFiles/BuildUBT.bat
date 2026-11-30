@@ -26,12 +26,10 @@ set TMP=%TEMP%
 if not exist "%TEMP%" mkdir "%TEMP%"
 
 rem ## Properties
-set DEPENDS_FILE=..\Intermediate\Build\UnrealBuildTool.dep.csv
-set BAK_DEPENDS_FILE=..\Intermediate\Build\UnrealBuildTool.dep.bak.csv
-:tempRetry
-set TEMP_DEPENDS_FILE=..\Intermediate\Build\UnrealBuildTool.dep.tmp-%random%%random%.csv
-if exist "%TEMP_DEPENDS_FILE%" goto :tempRetry
-echo >"%TEMP_DEPENDS_FILE%" >nul 2>&1
+set BUILD_RECORD_DIR=..\Intermediate\Build\DotnetDepends\UnrealBuildTool
+set DOTNET_DEPENDS=..\Binaries\DotNET\DotnetDepends\DotnetDepends.dll
+rem Each dotnet command below passes -p:Platform=AnyCPU. A developer command prompt sets Platform=x64, which MSBuild reads as a
+rem property, so a build from one would otherwise be unoptimized, and the build records would see each change of prompt.
 
 rem ## Command line arguments
 set MSBUILD_LOGLEVEL=%1
@@ -42,36 +40,48 @@ rem of the path and gives up if one fails with anything but "already exists", as
 if not exist ..\Intermediate mkdir ..\Intermediate >nul 2>&1
 if not exist ..\Intermediate\Build mkdir ..\Intermediate\Build >nul 2>&1
 
-rem Force build by deleting dependency file
-if /I "%2" == "FORCE" del %DEPENDS_FILE% >nul 2>&1
-
-rem Check to see if the files in the UnrealBuildTool solution have changed
-call "%~dp0DotnetDepends.bat" Programs\UnrealBuildTool\UnrealBuildTool.slnx %TEMP_DEPENDS_FILE% %MSBUILD_LOGLEVEL%
-if errorlevel 1 goto Error_UBTDependsFailed
+if /I "%2" == "FORCE" goto Build_UnrealBuildTool
+rem BuildUAT has checked UnrealBuildTool and prepared its build, in the same run as its own check
+if /I "%2" == "PREPARED" goto Build_UnrealBuildTool_Prepared
 
 :Check_UpToDate
 if not exist ..\Binaries\DotNET\UnrealBuildTool\UnrealBuildTool.dll goto Build_UnrealBuildTool
-rem per https://ss64.com/nt/fc.html using redirection syntax rather than errorlevel, based on observed inconsistent results from this function
-fc /C "%TEMP_DEPENDS_FILE%" %DEPENDS_FILE% >nul 2>&1 && (
-	rem echo UnrealBuildTool is up-to-date
-	set RUNUBT_EXITCODE=0
-	goto Exit
+if not exist "%DOTNET_DEPENDS%" (
+	echo Warning: %DOTNET_DEPENDS% not found, so UnrealBuildTool is built every time
+	goto Build_UnrealBuildTool
 )
+rem Check whether anything UnrealBuildTool is built from has changed since the build records were written, and that its published
+rem files are all there. Any exit code but 0, a crash's negative one included, builds. With --prepare, the same run records
+rem what that build is about to read, as prepare does below when nothing is checked.
+dotnet "%DOTNET_DEPENDS%" check Programs\UnrealBuildTool\UnrealBuildTool.csproj "%BUILD_RECORD_DIR%" ..\Binaries\DotNET\UnrealBuildTool --prepare -p:Configuration=Development -p:Platform=AnyCPU
+if errorlevel 1 goto Build_UnrealBuildTool_Prepared
+if not errorlevel 0 goto Build_UnrealBuildTool_Prepared
+rem echo UnrealBuildTool is up-to-date
+set RUNUBT_EXITCODE=0
+goto Exit
 
 :Build_UnrealBuildTool
+rem Record what the build is about to read, before it reads it, so that the next run finds anything that changes meanwhile.
+rem UnrealBuildTool is built either way, so a failure is a warning, and the next run builds it again.
+if exist "%DOTNET_DEPENDS%" dotnet "%DOTNET_DEPENDS%" prepare Programs\UnrealBuildTool\UnrealBuildTool.csproj "%BUILD_RECORD_DIR%" -p:Configuration=Development -p:Platform=AnyCPU
+
+:Build_UnrealBuildTool_Prepared
+rem The records of the last build would vouch for a build that fails
+if exist "%BUILD_RECORD_DIR%" rmdir /s /q "%BUILD_RECORD_DIR%"
+
 echo Building UnrealBuildTool...
-dotnet build Programs\UnrealBuildTool\UnrealBuildTool.csproj -c Development -v %MSBUILD_LOGLEVEL%
+dotnet build Programs\UnrealBuildTool\UnrealBuildTool.csproj -c Development -p:Platform=AnyCPU -v %MSBUILD_LOGLEVEL%
 if errorlevel 1 goto Error_UBTCompileFailed
 
 echo Publishing UnrealBuildTool...
 if exist ..\Binaries\DotNET\UnrealBuildTool del /f /q ..\Binaries\DotNET\UnrealBuildTool\* >nul 2>&1
 if not exist ..\Binaries\DotNET\UnrealBuildTool mkdir ..\Binaries\DotNET\UnrealBuildTool >nul 2>&1
-dotnet publish Programs\UnrealBuildTool\UnrealBuildTool.csproj -c Development --output ..\Binaries\DotNET\UnrealBuildTool --no-build -v %MSBUILD_LOGLEVEL%
+dotnet publish Programs\UnrealBuildTool\UnrealBuildTool.csproj -c Development -p:Platform=AnyCPU --output ..\Binaries\DotNET\UnrealBuildTool --no-build -v %MSBUILD_LOGLEVEL%
 if errorlevel 1 goto Error_UBTCompileFailed
 
-rem record input files - regardless of how we got here, these are now our point of reference
-copy /y "%DEPENDS_FILE%" "%BAK_DEPENDS_FILE%" >nul
-move /y "%TEMP_DEPENDS_FILE%" "%DEPENDS_FILE%" >nul
+rem Finish the records with what the build wrote, for the next run to check
+if exist "%DOTNET_DEPENDS%" dotnet "%DOTNET_DEPENDS%" complete Programs\UnrealBuildTool\UnrealBuildTool.csproj "%BUILD_RECORD_DIR%"
+set RUNUBT_EXITCODE=0
 
 goto Exit
 
@@ -90,13 +100,6 @@ echo.
 set RUNUBT_EXITCODE=1
 goto Exit
 
-:Error_UBTDependsFailed
-echo.
-echo RunUBT ERROR: UnrealBuildTool failed to check dependencies.
-echo.
-set RUNUBT_EXITCODE=1
-goto Exit
-
 :Error_UBTCompileFailed
 echo.
 echo RunUBT ERROR: UnrealBuildTool failed to compile.
@@ -105,8 +108,6 @@ set RUNUBT_EXITCODE=1
 goto Exit
 
 :Exit
-rem ## Clean up temp files
-del "%TEMP_DEPENDS_FILE%" >nul 2>&1
 rem ## Restore original CWD in case we change it
 popd
 exit /B %RUNUBT_EXITCODE%
