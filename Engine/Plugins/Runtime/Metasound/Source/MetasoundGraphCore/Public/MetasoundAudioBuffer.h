@@ -144,6 +144,8 @@ namespace Metasound
 				return PredictedConsumers;
 			}
 
+			// The destination ends up holding the source's samples: shared when both are on one live table, copied when
+			// the buffer table modes mix, and absent when the source is.
 			METASOUNDGRAPHCORE_API static void Forward(const FAudioBuffer& InSource, FAudioBuffer& InOutDestination);
 
 			METASOUNDGRAPHCORE_API static void ForwardFrom(Audio::FAudioBufferTable& InTable, const Audio::FAudioBufferHandle& InSourceHandle, FAudioBuffer& InOutDestination);
@@ -157,6 +159,10 @@ namespace Metasound
 			[[nodiscard]] METASOUNDGRAPHCORE_API static bool CanClaim(const FAudioBuffer& InBuffer);
 
 			METASOUNDGRAPHCORE_API static void Claim(const FAudioBuffer& InSource, FAudioBuffer& InOutDestination);
+
+			// Claims the source's row when nothing else reads it, otherwise copies it in (silence for an absent source).
+			// Returns the destination's writable samples either way.
+			[[nodiscard]] METASOUNDGRAPHCORE_API static TArrayView<float> ClaimOrCopy(const FAudioBuffer& InSource, FAudioBuffer& InOutDestination);
 
 			UE_METASOUND_DEPRECATED_ACCESSOR(UE_METASOUND_READ_ACCESSOR_MESSAGE)
 			inline operator const Audio::FAlignedFloatBuffer& () const
@@ -212,6 +218,8 @@ namespace Metasound
 			[[nodiscard]] Audio::FAudioBufferTable* GetLiveTable() const;
 
 			[[nodiscard]] Audio::FAudioBufferTable* BindToWritableTable();
+
+			static TArrayView<float> CopyInto(TArrayView<const float> InSamples, FAudioBuffer& InOutDestination);
 
 			// Never written and holding nothing, with or without a table: reads see shared silence.
 			[[nodiscard]] inline bool IsUnwrittenBuffer() const

@@ -216,18 +216,51 @@ namespace Metasound
 		}
 
 		Audio::FAudioBufferTable* DestinationTable = InOutDestination.BindToWritableTable();
-		if (!ensureMsgf(DestinationTable != nullptr, TEXT("Forward outside a graph with a buffer table.")))
+		if (DestinationTable != nullptr && InSource.GetLiveTable() == DestinationTable)
 		{
+			DestinationTable->Forward(InSource.Handle, InOutDestination.Handle);
 			return;
 		}
 
-		if (InSource.GetLiveTable() != DestinationTable)
+		// The modes mix: an inline source, one on another graph's table, or a destination with no table. Copy, since
+		// releasing here would turn a present input into silence.
+		if (InSource.IsAbsent())
 		{
-			DestinationTable->Release(InOutDestination.Handle);
+			InOutDestination.Zero();
 			return;
 		}
+		CopyInto(InSource.GetView(), InOutDestination);
+	}
 
-		DestinationTable->Forward(InSource.Handle, InOutDestination.Handle);
+	TArrayView<float> FAudioBuffer::ClaimOrCopy(const FAudioBuffer& InSource, FAudioBuffer& InOutDestination)
+	{
+		checkf(&InSource != &InOutDestination, TEXT("Claiming a buffer onto itself."));
+
+		Audio::FAudioBufferTable* DestinationTable = InOutDestination.BindToWritableTable();
+		if (DestinationTable != nullptr && InSource.GetLiveTable() == DestinationTable && CanClaim(InSource))
+		{
+			DestinationTable->Claim(const_cast<FAudioBuffer&>(InSource).Handle, InOutDestination.Handle);
+			return InOutDestination.GetOrCreateView();
+		}
+
+		return CopyInto(InSource.GetViewOrSilence(), InOutDestination);
+	}
+
+	TArrayView<float> FAudioBuffer::CopyInto(const TArrayView<const float> InSamples, FAudioBuffer& InOutDestination)
+	{
+		// A row the destination still shares, from forwarding last block, would be cloned on write; take a fresh one.
+		if (Audio::FAudioBufferTable* Table = InOutDestination.GetLiveTable())
+		{
+			if (Table->GetShareCount(InOutDestination.Handle) > 1)
+			{
+				Table->Release(InOutDestination.Handle);
+			}
+		}
+
+		const TArrayView<float> Destination = InOutDestination.GetOrCreateView();
+		ensureMsgf(InSamples.Num() == Destination.Num(), TEXT("Copying %d samples into a %d-sample buffer."), InSamples.Num(), Destination.Num());
+		FMemory::Memcpy(Destination.GetData(), InSamples.GetData(), FMath::Min(InSamples.Num(), Destination.Num()) * sizeof(float));
+		return Destination;
 	}
 
 	void FAudioBuffer::ForwardFrom(Audio::FAudioBufferTable& InTable, const Audio::FAudioBufferHandle& InSourceHandle, FAudioBuffer& InOutDestination)
@@ -254,12 +287,22 @@ namespace Metasound
 			return;
 		}
 
-		if (!ensureMsgf(SourceTable == &InTable,
-			TEXT("Forwarding a row between two live audio buffer tables: source %p (id %llu), destination %p (id %llu)."),
-			SourceTable, static_cast<unsigned long long>(SourceTable->GetTableId()),
-			&InTable, static_cast<unsigned long long>(InTable.GetTableId())))
+		// A source on another graph's table can't be shared here, so it's copied into a row of this table's own.
+		if (SourceTable != &InTable)
 		{
-			InTable.Release(InOutDestinationHandle);
+			if (InTable.GetShareCount(InOutDestinationHandle) > 1)
+			{
+				InTable.Release(InOutDestinationHandle);
+			}
+			const TArrayView<const float> Source = SourceTable->GetView(InSource.Handle);
+			if (Source.IsEmpty())
+			{
+				InTable.Release(InOutDestinationHandle);
+				return;
+			}
+			const TArrayView<float> Destination = InTable.GetOrCreateView(InOutDestinationHandle);
+			ensureMsgf(Source.Num() == Destination.Num(), TEXT("Copying %d samples into a %d-sample row."), Source.Num(), Destination.Num());
+			FMemory::Memcpy(Destination.GetData(), Source.GetData(), FMath::Min(Source.Num(), Destination.Num()) * sizeof(float));
 			return;
 		}
 

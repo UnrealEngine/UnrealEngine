@@ -1260,13 +1260,7 @@ namespace Metasound
 				}
 			}
 
-			if (OutResult->IsTableBacked())
-			{
-				CalculateWithBufferLifetimes(InInstanceData, InPrimaryOperand, InAdditionalOperands, OutResult);
-				return;
-			}
-
-			ApplyGains(InInstanceData, InAdditionalOperands, CopyPrimary(InPrimaryOperand, OutResult));
+			CalculateWithBufferLifetimes(InInstanceData, InPrimaryOperand, InAdditionalOperands, OutResult);
 		}
 
 		static void Reset(TMathOpMultiply& InInstanceData, const FAudioBufferReadRef& InPrimaryOperand, const TArray<FFloatReadRef>& InAdditionalOperands, FAudioBufferWriteRef& OutResult)
@@ -1276,14 +1270,6 @@ namespace Metasound
 		}
 
 	private:
-		static TArrayView<float> CopyPrimary(const FAudioBufferReadRef& InPrimaryOperand, FAudioBufferWriteRef& OutResult)
-		{
-			const TArrayView<const float> PrimaryView = InPrimaryOperand->GetView();
-			const TArrayView<float> OutResultView = OutResult->GetOrCreateView().Left(PrimaryView.Num());
-			FMemory::Memcpy(OutResultView.GetData(), PrimaryView.GetData(), sizeof(float) * OutResultView.Num());
-			return OutResultView;
-		}
-
 		static void ApplyGains(TMathOpMultiply& InInstanceData, const TArray<FFloatReadRef>& InAdditionalOperands, TArrayView<float> OutResultView)
 		{
 			float NewGain = 1.0f;
@@ -1324,20 +1310,8 @@ namespace Metasound
 				return;
 			}
 
-			// Sole holder with its last read to come, so the row can move here instead of being copied.
-			TArrayView<float> OutResultView;
-			if (FAudioBuffer::CanClaim(*InPrimaryOperand))
-			{
-				FAudioBuffer::Claim(*InPrimaryOperand, *OutResult);
-				OutResultView = OutResult->GetOrCreateView();
-			}
-			else
-			{
-				OutResultView = CopyPrimary(InPrimaryOperand, OutResult);
-			}
-
-			// Shared with Calculate, so the table changes what this costs and never what it sounds like.
-			ApplyGains(InInstanceData, InAdditionalOperands, OutResultView);
+			// The row moves here when nothing else reads it, and is copied otherwise; either way the gains apply alike.
+			ApplyGains(InInstanceData, InAdditionalOperands, FAudioBuffer::ClaimOrCopy(*InPrimaryOperand, *OutResult));
 		}
 	};
 

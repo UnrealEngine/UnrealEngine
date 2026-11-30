@@ -289,16 +289,8 @@ namespace Metasound
 		{
 			if (*bIsBypassedInput)
 			{
-				if (AudioOutput->IsTableBacked())
-				{
-					// The envelope needs no clearing: nothing writes it while bypassed, so the sweep's release stands.
-					FAudioBuffer::Forward(*AudioInput, *AudioOutput);
-					return;
-				}
-
-				// The processor carries state, so an absent input runs through it as silence.
-				const TArrayView<const float> InputBuffer = AudioInput->GetViewOrSilence();
-				FMemory::Memcpy(AudioOutput->GetOrCreateView().GetData(), InputBuffer.GetData(), InputBuffer.Num() * sizeof(float));
+				// Shares the input's row on one table and copies it when the modes mix, so bypass never drops audio.
+				FAudioBuffer::Forward(*AudioInput, *AudioOutput);
 				if (!bEnvelopeOutputIsZero)
 				{
 					EnvelopeOutput->Zero();

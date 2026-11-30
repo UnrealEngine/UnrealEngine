@@ -236,7 +236,8 @@ namespace Metasound
 				OutputViews.Add(OutputView);
 				if (const FAudioBufferReadRef *InputPtr = Inputs[Idx].GetPtrOrNull())
 				{
-					TArrayView<const float> InputView = (*InputPtr)->GetView();
+					// An inline mix can still be fed a released row when the buffer table modes mix.
+					TArrayView<const float> InputView = (*InputPtr)->GetViewOrSilence();
 					check(InputView.Num() == OutputView.Num());
 					Audio::ArrayFade(InputView, PrevGain, NextGain, OutputView);
 				}
@@ -260,7 +261,7 @@ namespace Metasound
 					int32 InputBufferIndex = InputIndex * NumChannels + ChanIndex;
 					if (const FAudioBufferReadRef* InputPtr = Inputs[InputBufferIndex].GetPtrOrNull())
 					{
-						Audio::ArrayMixIn((*InputPtr)->GetView(), OutputViews[ChanIndex], PrevGain, NextGain);
+						Audio::ArrayMixIn((*InputPtr)->GetViewOrSilence(), OutputViews[ChanIndex], PrevGain, NextGain);
 					}
 				}
 

@@ -180,7 +180,11 @@ namespace Metasound
 
 		void Reset(const FResetParams& InParams)
 		{
-			Execute();
+			// The operator cache resets with no table before pooling, and the output has no rows to write.
+			if (InParams.OperatorSettings.GetAudioBufferTable())
+			{
+				Execute();
+			}
 		}
 
 		void Execute()
@@ -192,11 +196,11 @@ namespace Metasound
 					continue;
 				}
 
-				// Nothing to forward, so copy into a row of our own.
-				const TArrayView<const float> Src = InputAudioVertices[Index]->GetView();
+				// An inline input has no row to share, so copy it into one of our own. CAT channels only live on a table, so
+				// an output without one fails the check below whatever the input.
+				const TArrayView<const float> Src = InputAudioVertices[Index]->GetViewOrSilence();
 				TArrayView<float> Dst = OutputCat->GetOrCreateChannel(Index);
-				// Length comes from the source so an absent source can never over-read. Equality rather than
-				// <= on purpose: a short source would leave the tail of Dst holding the previous block.
+				// Equality rather than <= on purpose: a short source would leave the tail of Dst holding the previous block.
 				check(Src.Num() == Dst.Num());
 				FMemory::Memcpy(Dst.GetData(), Src.GetData(), Src.Num() * sizeof(float));
 			}
