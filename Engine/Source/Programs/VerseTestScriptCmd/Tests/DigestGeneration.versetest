@@ -1210,3 +1210,37 @@ assert_digest_generated
             @deprecated {Message := "Use NewCorge instead."}
             Corge<public>(X:baz):void = external {}
 }
+
+# A parameter named like a module-level definition elsewhere in the program is
+# qualified with `local`, in case digest amalgamation makes that definition
+# visible, but only where the language version has `local` qualifiers.  A
+# digest of an older package does without, as its source does.
+assert_digest_generated
+{
+    vpackage(P0, /Foo):
+        snippet:
+            Character<public> := class:
+
+    vpackage(P1, /Qux, ?Dependencies := (P0)):
+        snippet:
+            F<public>(Character:int):void = {}
+
+    expected_digest(Package := P1, ?Variant := PublicOnly):
+        # Verse path: /Qux
+        F<public>((local:)Character:int):void = external {}
+}
+
+assert_digest_generated
+{
+    vpackage(P0, /Foo):
+        snippet:
+            Character<public> := class:
+
+    vpackage(P1, /Qux, ?Dependencies := (P0), ?VerseVersion := 0):
+        snippet:
+            F<public>(Character:int):void = {}
+
+    expected_digest(Package := P1, ?Variant := PublicOnly):
+        # Verse path: /Qux
+        F<public>(Character:int):void = external {}
+}

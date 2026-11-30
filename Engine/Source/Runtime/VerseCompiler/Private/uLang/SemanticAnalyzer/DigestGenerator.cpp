@@ -18,6 +18,7 @@
 #include "uLang/Semantics/TypeAlias.h"
 #include "uLang/Semantics/TypeVariable.h"
 #include "uLang/SourceProject/UploadedAtFNVersion.h"
+#include "uLang/SourceProject/VerseVersion.h"
 #include "uLang/Syntax/VstNode.h"
 #include "uLang/Syntax/vsyntax_types.h"
 
@@ -2606,6 +2607,13 @@ private:
         return Verse::Vst::TNodeRef<Verse::Vst::PathLiteral>::New(QualifierPath, NullWhence());
     }
 
+    bool CanQualify(const SQualifier& Qualifier) const
+    {
+        return _Package._EffectiveVerseVersion >= Verse::Version::LocalQualifiers
+            ? Qualifier._Type != SQualifier::EType::Unknown
+            : Qualifier._Type != Cases<SQualifier::EType::Unknown, SQualifier::EType::Local>;
+    }
+
     bool NeedsQualification(CSymbol Symbol, const CScope* Scope) const
     {
         ULANG_ASSERT(Scope); // Workaround StaticAnalyzer bug: spurious warning C28182: Dereferencing NULL pointer
@@ -2679,12 +2687,9 @@ private:
         TNodeRef<Identifier> IdentifierNode = TNodeRef<Identifier>::New(IdentifierString, NullWhence());
 
         TNodePtr<Node> QualifierNode;
-        if (!ImplicitQualifier.IsUnspecified())
+        if (!bNeverQualify && CanQualify(ImplicitQualifier) && NeedsQualification(SymbolToResolve, Scope))
         {
-            if (!bNeverQualify && NeedsQualification(SymbolToResolve, Scope))
-            {
-                QualifierNode = GenerateForQualifier(IdentifierNode, ImplicitQualifier, Scope);
-            }
+            QualifierNode = GenerateForQualifier(IdentifierNode, ImplicitQualifier, Scope);
         }
 
         if (QualifierNode)
