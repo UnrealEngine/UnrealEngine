@@ -121,6 +121,7 @@ namespace Chaos
 		{
 			bAnimationEnabled = true;
 			bSimulationEnabled = true;
+			bUpdateModuleVelocities = true;
 			SimTreeProcessingOrder = ESimTreeProcessingOrder::LeafFirst;
 			SimBlackboard = MakeUnique<FVehicleBlackboard>();
 		}
@@ -186,6 +187,33 @@ namespace Chaos
 		bool IsAnimationEnabled() { return bAnimationEnabled; }
 		void SetSimulationEnabled(bool bInEnabled) { bSimulationEnabled = bInEnabled; }
 		bool IsSimulationEnabled() { return bSimulationEnabled; }
+
+		/** Under ManualOverride, false skips the per-module velocity update in Simulate for a callback that runs UpdateModuleVelocity itself. The wake still runs. */
+		void SetUpdateModuleVelocities(bool bInUpdate)
+		{
+			bUpdateModuleVelocities = bInUpdate;
+		}
+
+		bool ShouldUpdateModuleVelocities() const
+		{
+			return bUpdateModuleVelocities || SimTreeProcessingOrder != ESimTreeProcessingOrder::ManualOverride;
+		}
+
+		/** The root particle values the per-module velocity update reads, taken once per step. */
+		struct FModuleVelocityBodyState
+		{
+			const Chaos::FPBDRigidParticleHandle* RootParticle = nullptr;
+			FTransform BodyTransform;
+			Chaos::FVec3 BodyX;
+			Chaos::FVec3 BodyV;
+			Chaos::FVec3 BodyW;
+			FVector BodyLocalAngular;
+		};
+
+		UE_API static FModuleVelocityBodyState MakeModuleVelocityBodyState(const Chaos::FPBDRigidParticleHandle& RootParticle);
+
+		/** Sets the local linear and angular velocity of a module with the Velocity behaviour. */
+		UE_API static void UpdateModuleVelocity(ISimulationModuleBase& Module, const FModuleVelocityBodyState& Body);
 
 
 		const FVehicleState& GetVehicleState() const
@@ -283,6 +311,7 @@ namespace Chaos
 
 		bool bAnimationEnabled;
 		bool bSimulationEnabled;
+		bool bUpdateModuleVelocities;
 
 		FVehicleState VehicleState;
 		ESimTreeProcessingOrder SimTreeProcessingOrder;

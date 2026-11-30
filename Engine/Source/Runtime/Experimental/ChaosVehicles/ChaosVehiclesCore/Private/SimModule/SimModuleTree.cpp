@@ -486,14 +486,9 @@ void FSimModuleTree::UpdateModuleVelocites(IPhysicsProxyBase* PhysicsProxy, Chao
 		}
 	}
 
-	if (RootParticle)
+	if (RootParticle && ShouldUpdateModuleVelocities())
 	{
-		// BodyTransform has unit scale, so the NoScale inverse is exact and skips the scale reciprocal
-		const FTransform BodyTransform(RootParticle->GetR(), RootParticle->GetX());
-		const Chaos::FVec3 BodyX = RootParticle->GetX();
-		const Chaos::FVec3 BodyV = RootParticle->GetV();
-		const Chaos::FVec3 BodyW = RootParticle->GetW();
-		const FVector BodyLocalAngular = BodyTransform.InverseTransformVectorNoScale(BodyW);
+		const FModuleVelocityBodyState Body = MakeModuleVelocityBodyState(*RootParticle);
 
 		// capture the velocities at the start of each sim iteration
 		for (int i = 0; i < SimulationModuleTree.Num(); i++)
@@ -502,37 +497,54 @@ void FSimModuleTree::UpdateModuleVelocites(IPhysicsProxyBase* PhysicsProxy, Chao
 			{
 				if (Module->IsBehaviourType(eSimModuleTypeFlags::Velocity))
 				{
-					const FTransform& OffsetTransform = Module->GetComponentTransform();
-					FVector LocalPos = Module->GetParentRelativeTransform().GetLocation();
-					FVector WorldLocation = BodyTransform.TransformPosition(LocalPos);
-					const Chaos::FVec3 Arm = WorldLocation - BodyX;
-
-					// Take surface velocity into account
-					Chaos::FPBDRigidParticleHandle* GroundParticle = nullptr;
-					FVector GroundVel = FVector::ZeroVector;
-					if (FWheelBaseInterface* Wheel = Module->Cast<FWheelBaseInterface>())
-					{
-						GroundParticle = Wheel->GetGroundBody();
-						if (GroundParticle && GroundParticle != RootParticle)
-						{
-							const Chaos::FVec3 GroundArm = WorldLocation - GroundParticle->GetX();
-							GroundVel = GroundParticle->GetV() - Chaos::FVec3::CrossProduct(GroundArm, GroundParticle->GetW());
-						}
-					}
-
-					FVector WorldVelocity = BodyV - Chaos::FVec3::CrossProduct(Arm, BodyW) - GroundVel;
-					FVector LocalVelocity = OffsetTransform.InverseTransformVector(BodyTransform.InverseTransformVectorNoScale(WorldVelocity));
-
-					FVector LocalAngular = Module->GetClusteredTransform().InverseTransformVector(BodyLocalAngular);
-
-					Module->SetLocalLinearVelocity(LocalVelocity);
-					Module->SetLocalAngularVelocity(LocalAngular);
-
-					//Chaos::FDebugDrawQueue::GetInstance().DrawDebugLine(WorldLocation, WorldLocation + WorldVelocity, FColor::White, false, -1.f, 0, 5.f);
+					UpdateModuleVelocity(*Module, Body);
 				}
 			}
 		}
 	}
+}
+
+FSimModuleTree::FModuleVelocityBodyState FSimModuleTree::MakeModuleVelocityBodyState(const Chaos::FPBDRigidParticleHandle& RootParticle)
+{
+	FModuleVelocityBodyState Body;
+	Body.RootParticle = &RootParticle;
+	// BodyTransform has unit scale, so the NoScale inverse is exact and skips the scale reciprocal
+	Body.BodyTransform = FTransform(RootParticle.GetR(), RootParticle.GetX());
+	Body.BodyX = RootParticle.GetX();
+	Body.BodyV = RootParticle.GetV();
+	Body.BodyW = RootParticle.GetW();
+	Body.BodyLocalAngular = Body.BodyTransform.InverseTransformVectorNoScale(Body.BodyW);
+	return Body;
+}
+
+void FSimModuleTree::UpdateModuleVelocity(ISimulationModuleBase& Module, const FModuleVelocityBodyState& Body)
+{
+	const FTransform& OffsetTransform = Module.GetComponentTransform();
+	FVector LocalPos = Module.GetParentRelativeTransform().GetLocation();
+	FVector WorldLocation = Body.BodyTransform.TransformPosition(LocalPos);
+	const Chaos::FVec3 Arm = WorldLocation - Body.BodyX;
+
+	// Take surface velocity into account
+	FVector GroundVel = FVector::ZeroVector;
+	if (const FWheelBaseInterface* Wheel = Module.Cast<FWheelBaseInterface>())
+	{
+		const Chaos::FPBDRigidParticleHandle* GroundParticle = Wheel->GetGroundBody();
+		if (GroundParticle && GroundParticle != Body.RootParticle)
+		{
+			const Chaos::FVec3 GroundArm = WorldLocation - GroundParticle->GetX();
+			GroundVel = GroundParticle->GetV() - Chaos::FVec3::CrossProduct(GroundArm, GroundParticle->GetW());
+		}
+	}
+
+	FVector WorldVelocity = Body.BodyV - Chaos::FVec3::CrossProduct(Arm, Body.BodyW) - GroundVel;
+	FVector LocalVelocity = OffsetTransform.InverseTransformVector(Body.BodyTransform.InverseTransformVectorNoScale(WorldVelocity));
+
+	FVector LocalAngular = Module.GetClusteredTransform().InverseTransformVector(Body.BodyLocalAngular);
+
+	Module.SetLocalLinearVelocity(LocalVelocity);
+	Module.SetLocalAngularVelocity(LocalAngular);
+
+	//Chaos::FDebugDrawQueue::GetInstance().DrawDebugLine(WorldLocation, WorldLocation + WorldVelocity, FColor::White, false, -1.f, 0, 5.f);
 }
 
 void FSimModuleTree::UpdateVehicleState(Chaos::FPBDRigidParticleHandle* RootParticle)
