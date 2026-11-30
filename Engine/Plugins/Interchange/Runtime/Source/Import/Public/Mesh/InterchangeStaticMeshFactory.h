@@ -18,6 +18,7 @@
 
 
 class UBodySetup;
+class UPrimitiveComponent;
 class UStaticMesh;
 class UInterchangeStaticMeshFactoryNode;
 class UInterchangeStaticMeshLodDataNode;
@@ -38,6 +39,7 @@ public:
 	UE_API virtual FImportAssetResult BeginImportAsset_GameThread(const FImportAssetObjectParams& Arguments) override;
 	UE_API virtual FImportAssetResult ImportAsset_Async(const FImportAssetObjectParams& Arguments) override;
 	UE_API virtual FImportAssetResult EndImportAsset_GameThread(const FImportAssetObjectParams& Arguments) override;
+	UE_API virtual void Cancel() override;
 	UE_API virtual void SetupObject_GameThread(const FSetupObjectParams& Arguments) override;
 	UE_API virtual void BuildObject_GameThread(const FSetupObjectParams& Arguments, bool& OutPostEditchangeCalled) override;
 	UE_API virtual bool GetSourceFilenames(const UObject* Object, TArray<FString>& OutSourceFilenames) const override;
@@ -75,6 +77,9 @@ private:
 		bool bIsAppGame = false;
 		bool bImportedCustomCollision = false;
 		bool bImportCollision = false;
+
+		// Components using the existing mesh, whose physics state is destroyed while the import replaces its collision
+		TArray<TWeakObjectPtr<UPrimitiveComponent>> ComponentsWithoutPhysicsState;
 	};
 	FImportAssetObjectData ImportAssetObjectData;
 };
