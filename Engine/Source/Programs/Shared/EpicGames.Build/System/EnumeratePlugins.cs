@@ -148,6 +148,23 @@ namespace UnrealBuildBase
 		public static bool BuildUbtPlugins(FileReference? projectFile, IEnumerable<FileReference> foundPlugins,
 			IReadOnlyDictionary<string, IEnumerable<string>>? customGlobalProperties, ILogger logger, out (FileReference ProjectFile, FileReference TargetAssembly)[]? plugins)
 		{
+			return BuildUbtPlugins(projectFile, foundPlugins, Unreal.EngineDirectory, Unreal.IsEngineInstalled(), customGlobalProperties, logger, out plugins);
+		}
+
+		/// <summary>
+		/// Build the given collection of plugins
+		/// </summary>
+		/// <param name="projectFile">Path to the project file</param>
+		/// <param name="foundPlugins">Collection of plugins to build</param>
+		/// <param name="engineDirectory">Engine directory</param>
+		/// <param name="isEngineInstalled">Whether the engine is installed, so its plugins are prebuilt</param>
+		/// <param name="customGlobalProperties">Additional MSBuild global properties to set while building the plugins</param>
+		/// <param name="logger">Logger for output</param>
+		/// <param name="plugins">Collection of built plugins</param>
+		/// <returns>True if the plugins compiled</returns>
+		internal static bool BuildUbtPlugins(FileReference? projectFile, IEnumerable<FileReference> foundPlugins, DirectoryReference engineDirectory, bool isEngineInstalled,
+			IReadOnlyDictionary<string, IEnumerable<string>>? customGlobalProperties, ILogger logger, out (FileReference ProjectFile, FileReference TargetAssembly)[]? plugins)
+		{
 			lock (s_ubtPluginFileCache)
 			{
 
@@ -166,15 +183,15 @@ namespace UnrealBuildBase
 					// Other processes in this workspace check and write the same build records
 					using IDisposable buildMutex = SingleInstanceMutex.Acquire(GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_BuildUbtPlugins", Unreal.RootDirectory));
 
-					if (Unreal.IsEngineInstalled())
+					if (isEngineInstalled)
 					{
-						buildSuccess = BuildUbtPluginsInternal(PluginSet.EngineOnly, projectFile, built, notBuilt, customGlobalProperties, logger);
-						buildSuccess |= BuildUbtPluginsInternal(PluginSet.ProjectOnly, projectFile, built, notBuilt, customGlobalProperties, logger);
+						buildSuccess = BuildUbtPluginsInternal(PluginSet.EngineOnly, projectFile, engineDirectory, built, notBuilt, customGlobalProperties, logger);
+						buildSuccess &= BuildUbtPluginsInternal(PluginSet.ProjectOnly, projectFile, engineDirectory, built, notBuilt, customGlobalProperties, logger);
 					}
 					else
 					{
 						buildSuccess =
-							BuildUbtPluginsInternal(PluginSet.Both, projectFile, built, notBuilt, customGlobalProperties, logger);
+							BuildUbtPluginsInternal(PluginSet.Both, projectFile, engineDirectory, built, notBuilt, customGlobalProperties, logger);
 					}
 				}
 
@@ -190,7 +207,7 @@ namespace UnrealBuildBase
 			Both,
 		}
 
-		private static bool BuildUbtPluginsInternal(PluginSet pluginSet, FileReference? projectFile,
+		private static bool BuildUbtPluginsInternal(PluginSet pluginSet, FileReference? projectFile, DirectoryReference engineDirectory,
 			List<FileReference> built, IEnumerable<FileReference> notBuilt, IReadOnlyDictionary<string, IEnumerable<string>>? customGlobalProperties, ILogger logger)
 		{
 			// Collect the work to be done
@@ -200,19 +217,19 @@ namespace UnrealBuildBase
 			switch (pluginSet)
 			{
 				case PluginSet.EngineOnly:
-					baseDirectories.Add(Unreal.EngineDirectory);
-					buildFlags |= CompileScriptModule.BuildFlags.NoCompile | CompileScriptModule.BuildFlags.ErrorOnMissingTarget;
-					toBuild = notBuilt.Where(p => p.IsUnderDirectory(Unreal.EngineDirectory));
+					baseDirectories.Add(engineDirectory);
+					buildFlags |= CompileScriptModule.BuildFlags.NoCompile | CompileScriptModule.BuildFlags.OnlyGivenProjects;
+					toBuild = notBuilt.Where(p => p.IsUnderDirectory(engineDirectory));
 					break;
 				case PluginSet.ProjectOnly:
 					if (projectFile != null)
 					{
 						baseDirectories.Add(projectFile.Directory);
-						toBuild = notBuilt.Where(p => !p.IsUnderDirectory(Unreal.EngineDirectory));
+						toBuild = notBuilt.Where(p => !p.IsUnderDirectory(engineDirectory));
 					}
 					break;
 				case PluginSet.Both:
-					baseDirectories.Add(Unreal.EngineDirectory);
+					baseDirectories.Add(engineDirectory);
 					if (projectFile != null)
 					{
 						baseDirectories.Add(projectFile.Directory);
@@ -228,10 +245,41 @@ namespace UnrealBuildBase
 			}
 
 			// Build the things needing to be built
-			bool buildSuccess = true;
-			Dictionary<FileReference, CsProjBuildRecordEntry>? builtPlugins =
-				CompileScriptModule.Build(Rules.RulesFileType.UbtPlugin, [.. notBuilt],
-				baseDirectories, customGlobalProperties, CompileScriptModule.BuildFlags.UseBuildRecords, out buildSuccess, logger);
+			HashSet<FileReference> pluginsToBuild = [.. toBuild];
+			Dictionary<FileReference, CsProjBuildRecordEntry> builtPlugins =
+				CompileScriptModule.Build(Rules.RulesFileType.UbtPlugin, pluginsToBuild,
+				baseDirectories, customGlobalProperties, buildFlags, out bool buildSuccess, logger);
+
+			// Without compiling, Build returns nothing for a plugin with no record or no built assembly, so build those
+			if (buildFlags.HasFlag(CompileScriptModule.BuildFlags.NoCompile))
+			{
+				HashSet<FileReference> notPrebuiltPlugins = [.. pluginsToBuild.Where(x => !builtPlugins.ContainsKey(x))];
+				if (notPrebuiltPlugins.Count > 0)
+				{
+					Dictionary<FileReference, CsProjBuildRecordEntry> compiledPlugins =
+						CompileScriptModule.Build(Rules.RulesFileType.UbtPlugin, notPrebuiltPlugins,
+						baseDirectories, customGlobalProperties, CompileScriptModule.BuildFlags.UseBuildRecords, out bool compileSuccess, logger);
+					bool allTargetsExist = true;
+					foreach (KeyValuePair<FileReference, CsProjBuildRecordEntry> compiledPlugin in compiledPlugins)
+					{
+						// An installed engine treats its own records as valid without checking them, so a record whose assembly is missing comes back here without a compile
+						FileReference targetPath = CompileScriptModule.GetTargetPath(compiledPlugin);
+						if (FileReference.Exists(targetPath))
+						{
+							builtPlugins.Add(compiledPlugin.Key, compiledPlugin.Value);
+						}
+						else
+						{
+							if (compileSuccess)
+							{
+								logger.LogError("UBT plugin {Plugin} has a build record but no assembly at {TargetPath}", compiledPlugin.Key, targetPath);
+							}
+							allTargetsExist = false;
+						}
+					}
+					buildSuccess &= compileSuccess && allTargetsExist;
+				}
+			}
 
 			// Add any built plugins back into the cache
 			foreach (KeyValuePair<FileReference, CsProjBuildRecordEntry> builtPlugin in builtPlugins)

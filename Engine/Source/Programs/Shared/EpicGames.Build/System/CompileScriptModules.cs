@@ -53,10 +53,15 @@ namespace UnrealBuildBase
 			UseBuildRecords = 1 << 2,
 
 			/// <summary>
-			/// Force compile when the NoCompile options aren't specified regardless of the 
+			/// Force compile when the NoCompile options aren't specified regardless of the
 			/// state of the build records.
 			/// </summary>
 			ForceCompile = 1 << 3,
+
+			/// <summary>
+			/// If not compiling, use only the build records of the given projects, instead of every record in the base directories
+			/// </summary>
+			OnlyGivenProjects = 1 << 4,
 		}
 
 		internal class Hook : ICsProjBuildHook
@@ -575,7 +580,8 @@ namespace UnrealBuildBase
 			{
 				string filterExtension = GetBuildRecordExtension(rulesFileType);
 				Dictionary<FileReference, CsProjBuildRecordEntry> outRecords = new(buildRecords.Count);
-				foreach (KeyValuePair<FileReference, CsProjBuildRecordEntry> record in buildRecords.Where(x => x.Value.BuildRecordFile.HasExtension(filterExtension)))
+				bool onlyGivenProjects = buildFlags.HasFlag(BuildFlags.OnlyGivenProjects);
+				foreach (KeyValuePair<FileReference, CsProjBuildRecordEntry> record in buildRecords.Where(x => x.Value.BuildRecordFile.HasExtension(filterExtension) && (!onlyGivenProjects || foundProjects.Contains(x.Key))))
 				{
 					FileReference targetPath = FileReference.Combine(record.Key.Directory, record.Value.BuildRecord.TargetPath!);
 
