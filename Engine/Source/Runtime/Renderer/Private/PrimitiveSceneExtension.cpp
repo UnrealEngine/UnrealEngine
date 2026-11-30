@@ -10,6 +10,7 @@
 #include "PrimitiveTracing.h"
 #include "RenderCore.h"
 #include "SceneExtensions.h"
+#include "Shadows/LightPrimitivePairSceneExtension.h"
 #include "StateStream/StateStreamSceneExtension.h"
 #include "Streaming/SimpleStreamableAssetManager.h"
 
@@ -215,6 +216,7 @@ void FPrimitiveSceneExtension::RemoveScenePrimitives(TConstArrayView<FPrimitiveS
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(RemovePrimitiveSceneInfos);
 	SCOPE_CYCLE_COUNTER(STAT_RemoveScenePrimitiveTime);
 
+	UE::Shadow::FLightPrimitivePairSceneExtension& LightPrimitivePairs = Scene.GetExtension<UE::Shadow::FLightPrimitivePairSceneExtension>();
 	for (FPrimitiveSceneInfo* PrimitiveSceneInfo : RemovedPrimitives)
 	{
 		FPrimitiveSceneProxy* SceneProxy = PrimitiveSceneInfo->Proxy;
@@ -224,8 +226,7 @@ void FPrimitiveSceneExtension::RemoveScenePrimitives(TConstArrayView<FPrimitiveS
 
 		DEC_MEMORY_STAT_BY(STAT_PrimitiveInfoMemory, sizeof(*PrimitiveSceneInfo) + SceneProxy->GetMemoryFootprint());
 
-		// Remove the primitive from the LPI list.
-		PrimitiveSceneInfo->RemoveFromLightPrimitiveInteractionList();
+		LightPrimitivePairs.RemovePrimitive(*PrimitiveSceneInfo);
 
 		Scene.PrimitiveData.Free(PrimitiveSceneInfo->ScenePrimitiveId);
 		PrimitiveSceneInfo->ScenePrimitiveId = SceneData::FPrimitiveId{};

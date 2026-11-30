@@ -13,6 +13,7 @@
 #include "SceneRendering.h"
 #include "ScenePrivate.h"
 #include "ShadowRendering.h"
+#include "Shadows/LightPrimitivePairSceneExtension.h"
 #include "Shadows/ShadowRasterView.h"
 #include "VirtualShadowMaps/VirtualShadowMapClipmap.h"
 
@@ -63,7 +64,7 @@ namespace UE::Shadow::Debug
 
 	static FAutoConsoleCommand GShadowDebugDumpCommand(
 		TEXT("r.Shadow.Debug.Dump"),
-		TEXT("Writes, for every renderer of the next frame, the shadow request list (every FProjectedShadowInfo in AllProjectedShadows; occluded per-object shadows are only occlusion queried and are not listed), the sorted shadow depth mesh draw commands and the shadow view uniform buffer fields to Saved/ShadowDumps/<Label>/R<RendererIndex>.{Requests,MeshDrawCommands,ViewUniformBuffer}.txt, replacing the label's earlier dump. Argument: label (default Frame<N>)."),
+		TEXT("Writes, for every renderer of the next frame, the shadow request list (every FProjectedShadowInfo in AllProjectedShadows; occluded per-object shadows are only occlusion queried and are not listed), the sorted shadow depth mesh draw commands, the shadow view uniform buffer fields and the scene's light-primitive relation to Saved/ShadowDumps/<Label>/R<RendererIndex>.{Requests,MeshDrawCommands,ViewUniformBuffer,Relation}.txt, replacing the label's earlier dump. Argument: label (default Frame<N>)."),
 		FConsoleCommandWithArgsDelegate::CreateStatic(&ArmDump));
 
 	static const TCHAR* GetLightTypeName(uint8 LightType)
@@ -391,6 +392,83 @@ namespace UE::Shadow::Debug
 		}
 	}
 
+	/** Calls Function(const FPrimitiveSceneInfo&, const FString& Flags) for every light-primitive pair of the light. */
+	template <typename FunctionType>
+	static void ForEachLightPrimitivePair(const FScene& Scene, const FLightSceneInfo& Light, FunctionType&& Function)
+	{
+		const UE::Shadow::FLightPrimitivePairSceneExtension& LightPrimitivePairs = Scene.GetExtension<UE::Shadow::FLightPrimitivePairSceneExtension>();
+		for (const UE::Shadow::FLightPrimitivePair& Pair : LightPrimitivePairs.GetPairs(Light.Id, UE::Shadow::EPairSet::All))
+		{
+			const UE::Shadow::FPairDecision& Decision = Pair.Decision;
+			const FPrimitiveSceneInfo& Primitive = *Scene.GetPrimitiveSceneInfo(Pair.Primitive);
+			const FPrimitiveSceneProxy& Proxy = *Primitive.Proxy;
+
+			FString Flags;
+			AppendFlag(Flags, Decision.CastsShadow(), TEXT("CastShadow"));
+			AppendFlag(Flags, Decision.Casting == UE::Shadow::EPairCasting::DynamicWithPrecomputedShadow, TEXT("ShadowMapped"));
+			AppendFlag(Flags, EnumHasAnyFlags(Decision.ObjectShadows, UE::Shadow::EPairObjectShadows::Translucent), TEXT("TranslucentObjectShadow"));
+			AppendFlag(Flags, EnumHasAnyFlags(Decision.ObjectShadows, UE::Shadow::EPairObjectShadows::Inset), TEXT("InsetObjectShadow"));
+			AppendFlag(Flags, EnumHasAnyFlags(Decision.Status, UE::Shadow::EPairStatus::UnbuiltShadow), TEXT("Unbuilt"));
+			AppendFlag(Flags, Proxy.CastsSelfShadowOnly(), TEXT("SelfShadowOnly"));
+			AppendFlag(Flags, Proxy.IsNaniteMesh(), TEXT("Nanite"));
+			AppendFlag(Flags, Proxy.AllVertexFactoriesSupportGPUScene(), TEXT("SupportsGPUScene"));
+			Function(Primitive, Flags);
+		}
+	}
+
+	/**
+	 * The scene's light-primitive pairs: every pair per light with its flags, the unbuilt counters and the
+	 * mobile local light counts. Sorted by name, so two dumps compare line by line.
+	 */
+	static void AppendLightPrimitivePairs(FString& Out, const FScene& Scene)
+	{
+		TArray<FString> LightBlocks;
+		TArray<FString> PairLines;
+		for (const SceneData::FLightId LightId : Scene.LightSceneData.GetIdView())
+		{
+			const FLightSceneInfo& Light = *Scene.LightSceneData.LightSceneInfoCompact[LightId].LightSceneInfo;
+			PairLines.Reset();
+			ForEachLightPrimitivePair(Scene, Light, [&PairLines](const FPrimitiveSceneInfo& Primitive, const FString& Flags)
+			{
+				PairLines.Add(FString::Printf(TEXT("  %s Flags=%s\n"), *GetPrimitiveName(&Primitive), Flags.IsEmpty() ? TEXT("None") : *Flags));
+			});
+			PairLines.Sort(IsLessCaseSensitive);
+			FString Block = FString::Printf(TEXT("Light %s|%s Pairs=%d Unbuilt=%d\n"), *Light.Proxy->GetOwnerNameOrLabel(), GetLightTypeName(Light.Proxy->GetLightType()),
+				PairLines.Num(), Light.NumUnbuiltInteractions);
+			for (const FString& Line : PairLines)
+			{
+				Block += Line;
+			}
+
+			LightBlocks.Add(MoveTemp(Block));
+		}
+
+		LightBlocks.Sort(IsLessCaseSensitive);
+
+		TArray<FString> MobileLines;
+		for (const SceneData::FPrimitiveId PrimitiveId : Scene.PrimitiveData.GetIdView())
+		{
+			const FPrimitiveSceneInfo* Primitive = Scene.GetPrimitiveSceneInfo(PrimitiveId);
+			if (Primitive && Primitive->NumMobileDynamicLocalLights != 0)
+			{
+				MobileLines.Add(FString::Printf(TEXT("MobileDynamicLocalLights %s=%d\n"), *GetPrimitiveName(Primitive), Primitive->NumMobileDynamicLocalLights));
+			}
+		}
+
+		MobileLines.Sort(IsLessCaseSensitive);
+
+		Out += FString::Printf(TEXT("SceneUnbuilt=%d\n"), Scene.NumUncachedStaticLightingInteractions);
+		for (const FString& Block : LightBlocks)
+		{
+			Out += Block;
+		}
+
+		for (const FString& Line : MobileLines)
+		{
+			Out += Line;
+		}
+	}
+
 	static bool WriteFile(const FString& Directory, const FString& FileName, const FString& Text)
 	{
 		const FString Path = Directory / FileName;
@@ -506,6 +584,11 @@ namespace UE::Shadow::Debug
 		bool bWritten = WriteFile(Directory, Prefix + TEXT(".Requests.txt"), Requests);
 		bWritten &= WriteFile(Directory, Prefix + TEXT(".MeshDrawCommands.txt"), MeshDrawCommands);
 		bWritten &= WriteFile(Directory, Prefix + TEXT(".ViewUniformBuffer.txt"), ViewUniformBuffer);
+		// Scene-level data only: the shadow counts of the renderer header must not mark the relation different.
+		FString Relation = FString::Printf(TEXT("Relation of the scene of renderer %d\n"), RendererIndex);
+		Renderer.Scene->WaitForLightPrimitivePairTask();
+		AppendLightPrimitivePairs(Relation, *Renderer.Scene);
+		bWritten &= WriteFile(Directory, Prefix + TEXT(".Relation.txt"), Relation);
 		if (bWritten)
 		{
 			UE_LOGF(LogShadowDebugDump, Display, "Wrote shadow dump %ls/%ls (%d shadows)", *Directory, *Prefix, Shadows.Num());

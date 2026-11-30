@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LevelCommandSceneExtension.h"
-#include "SceneCore.h"
 #include "ScenePrivate.h"
 #include "ScenePrimitiveDataRenderer.h"
+#include "Shadows/LightPrimitivePairSceneExtension.h"
 #include "VirtualShadowMaps/VirtualShadowMapCacheManager.h"
 
 IMPLEMENT_SCENE_EXTENSION(FLevelCommandSceneExtension);
@@ -49,15 +49,7 @@ void FLevelCommandSceneExtension::ProcessLevelCommands(EOp OpToProcess)
 	// (GPU scene, VSM, Occlusion culling) monitor changes to this.
 	FVirtualShadowMapArrayCacheManager* VirtualShadowMapArrayCacheManager = Scene.GetExtensionPtr<FVirtualShadowMapArrayCacheManager>();
 
-	auto FlushCachedShadowMaps = [&](FPrimitiveSceneInfo* PrimitiveSceneInfo)
-	{
-		FLightPrimitiveInteraction* NodeLightList = PrimitiveSceneInfo->LightList;
-		while (NodeLightList)
-		{
-			NodeLightList->FlushCachedShadowMapData();
-			NodeLightList = NodeLightList->GetNextLight();
-		}
-	};
+	UE::Shadow::FLightPrimitivePairSceneExtension& LightPrimitivePairs = Scene.GetExtension<UE::Shadow::FLightPrimitivePairSceneExtension>();
 
 	auto PrimitiveFlagsCompactRW = Scene.PrimitiveData.PrimitiveFlagsCompact.GetWriteView();
 	auto OcclusionFlagsRW = Scene.PrimitiveData.OcclusionFlags.GetWriteView();
@@ -95,7 +87,8 @@ void FLevelCommandSceneExtension::ProcessLevelCommands(EOp OpToProcess)
 						{
 							VirtualShadowMapArrayCacheManager->RequestInvalidation(Id);
 						}
-						FlushCachedShadowMaps(PrimitiveSceneInfo);
+
+						LightPrimitivePairs.InvalidatePrimitive(*PrimitiveSceneInfo);
 
 						GPUSceneDirtyRW.MarkDirty(Id);
 					}

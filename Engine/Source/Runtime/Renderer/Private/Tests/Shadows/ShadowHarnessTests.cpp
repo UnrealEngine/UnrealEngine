@@ -14,14 +14,16 @@
 #include "PrimitiveOctreeExtension.h"
 #include "PrimitiveSceneInfo.h"
 #include "ScenePrivate.h"
-#include "SceneCore.h"
+#include "Shadows/LightPrimitivePairSceneExtension.h"
+#include "Shadows/Tests/ShadowCasterReference.h"
+#include "Shadows/Tests/ShadowCasterTestWorld.h"
 #include "Tests/Shadows/ShadowTestScene.h"
 
 namespace UE::Shadow::Test
 {
 	/**
-	 * Compares every light's interactions with the full evaluation of every (light, primitive) pair, AffectsPrimitive + ShouldCreate:
-	 * the reference the caster grid must match. Returns the number of pairs that should interact, so a table that tests nothing shows.
+	 * Compares every light's stored pairs with the full evaluation of every (light, primitive) pair (the brute-force
+	 * reference of the rule). Returns the number of pairs that should interact, so a table that tests nothing shows.
 	 */
 	static int32 CheckInteractionsMatchFullEvaluation(FAutomationTestBase& Test, const TCHAR* Stage, FShadowTestScene& TestScene,
 		TConstArrayView<ULightComponent*> Lights, TConstArrayView<UStaticMeshComponent*> Primitives)
@@ -29,46 +31,52 @@ namespace UE::Shadow::Test
 		FScene& Scene = TestScene.GetScene();
 		int32 NumInteracting = 0;
 		TSet<const FPrimitiveSceneInfo*> Interacting;
-		for (const ULightComponent* Light : Lights)
+		TArray<FString> Errors;
+		// The pairs and the rule's render-thread state (r.Visibility.LocalLightPrimitiveInteraction) are read on the render thread.
+		ENQUEUE_RENDER_COMMAND(ShadowHarnessFullEvaluation)([&](FRHICommandListImmediate&)
 		{
-			FLightSceneInfo* LightSceneInfo = TestScene.FindLightSceneInfo(*Light);
-			if (!LightSceneInfo)
+			for (const ULightComponent* Light : Lights)
 			{
-				Test.AddError(FString::Printf(TEXT("%s: %s has no light scene info (render state %d, proxy %d, affects world %d, visible %d)."), Stage, *Light->GetName(),
-					Light->IsRenderStateCreated(), Light->SceneProxy != nullptr, Light->bAffectsWorld, Light->ShouldRender()));
-				continue;
-			}
-
-			Interacting.Reset();
-			for (const FLightPrimitiveInteraction* List : { LightSceneInfo->GetDynamicInteractionOftenMovingPrimitiveList(), LightSceneInfo->GetDynamicInteractionStaticPrimitiveList() })
-			{
-				for (const FLightPrimitiveInteraction* Interaction = List; Interaction; Interaction = Interaction->GetNextPrimitive())
+				FLightSceneInfo* LightSceneInfo = TestScene.FindLightSceneInfo(*Light);
+				if (!LightSceneInfo)
 				{
-					Interacting.Add(Interaction->GetPrimitiveSceneInfo());
-				}
-			}
-
-			const FLightSceneInfoCompact LightCompact(LightSceneInfo);
-			for (const UStaticMeshComponent* Primitive : Primitives)
-			{
-				const FPrimitiveSceneInfo* PrimitiveSceneInfo = TestScene.FindPrimitiveSceneInfo(*Primitive);
-				if (!PrimitiveSceneInfo)
-				{
-					Test.AddError(FString::Printf(TEXT("%s: %s is not in the scene."), Stage, *Primitive->GetName()));
+					Errors.Add(FString::Printf(TEXT("%s: %s has no light scene info (render state %d, proxy %d, affects world %d, visible %d)."), Stage, *Light->GetName(),
+						Light->IsRenderStateCreated(), Light->SceneProxy != nullptr, Light->bAffectsWorld, Light->ShouldRender()));
 					continue;
 				}
 
-				const FPrimitiveSceneInfoCompact PrimitiveCompact(Scene.PrimitiveData, PrimitiveSceneInfo->GetSceneDataId());
-				const bool bExpected = LightSceneInfo->ShouldCreateLightPrimitiveInteraction(LightCompact, PrimitiveCompact);
-				// zach-lint: allow lookup-in-loop reference check over a handful of pairs
-				const bool bActual = Interacting.Contains(PrimitiveSceneInfo);
-				NumInteracting += bExpected ? 1 : 0;
-				if (bExpected != bActual)
+				Interacting.Reset();
+				for (const UE::Shadow::FLightPrimitivePair& Pair : Scene.GetExtension<UE::Shadow::FLightPrimitivePairSceneExtension>().GetPairs(LightSceneInfo->Id, UE::Shadow::EPairSet::All))
 				{
-					Test.AddError(FString::Printf(TEXT("%s: %s and %s have %s interaction, but the full evaluation says they %s."), Stage, *Light->GetName(), *Primitive->GetName(),
-						bActual ? TEXT("an") : TEXT("no"), bExpected ? TEXT("interact") : TEXT("do not")));
+					Interacting.Add(Scene.GetPrimitiveSceneInfo(Pair.Primitive));
+				}
+
+				const bool bParticipates = UE::Shadow::CasterReference::LightParticipates(Scene, *LightSceneInfo);
+				for (const UStaticMeshComponent* Primitive : Primitives)
+				{
+					const FPrimitiveSceneInfo* PrimitiveSceneInfo = TestScene.FindPrimitiveSceneInfo(*Primitive);
+					if (!PrimitiveSceneInfo)
+					{
+						Errors.Add(FString::Printf(TEXT("%s: %s is not in the scene."), Stage, *Primitive->GetName()));
+						continue;
+					}
+
+					UE::Shadow::FPairDecision Decision;
+					const bool bExpected = bParticipates && UE::Shadow::CasterReference::EvaluatePair(Scene, *LightSceneInfo, *PrimitiveSceneInfo, Decision);
+					const bool bActual = Interacting.Contains(PrimitiveSceneInfo);
+					NumInteracting += bExpected ? 1 : 0;
+					if (bExpected != bActual)
+					{
+						Errors.Add(FString::Printf(TEXT("%s: %s and %s have %s interaction, but the full evaluation says they %s."), Stage, *Light->GetName(), *Primitive->GetName(),
+							bActual ? TEXT("an") : TEXT("no"), bExpected ? TEXT("interact") : TEXT("do not")));
+					}
 				}
 			}
+		});
+		FlushRenderingCommands();
+		for (const FString& Error : Errors)
+		{
+			Test.AddError(Error);
 		}
 		return NumInteracting;
 	}
@@ -82,6 +90,9 @@ bool FShadowHarnessInteractionsTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::Shadow::Test;
 
+	// Primitives re-added after the lights pair with local lights only where the platform needs local light pairs; 2, the default, turns
+	// them off in MegaLights projects.
+	UE::Shadow::CasterTestWorld::FScopedCVar LocalLightPairs(TEXT("r.Visibility.LocalLightPrimitiveInteraction"), 1);
 	FShadowTestScene TestScene;
 	if (!TestTrue(TEXT("Engine cube is available"), TestScene.IsValid()))
 	{
