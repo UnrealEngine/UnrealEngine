@@ -21,12 +21,15 @@ void GetDebugEntitiesAndLocations(const FMassEntityManager& EntityManager, TArra
 		return;
 	}
 
-	OutEntities.Reserve(DebugEntityEnd - DebugEntityBegin);
-	OutLocations.Reserve(DebugEntityEnd - DebugEntityBegin);
+	// the console sets the range freely, so it is clamped to the indices the storage holds
+	// LastIndex < INT_MAX keeps the inclusive loop from overflowing
+	// nothing is reserved up front: a wide range can name many more indices than it holds live entities
+	const int32 FirstIndex = FMath::Max(DebugEntityBegin, 0);
+	const int32 LastIndex = FMath::Min(DebugEntityEnd, EntityManager.DebugGetEntityStorageInterface().Num() - 1);
 
-	for (int32 i = DebugEntityBegin; i <= DebugEntityEnd; ++i)
+	for (int32 EntityIndex = FirstIndex; EntityIndex <= LastIndex; ++EntityIndex)
 	{
-		const FMassEntityHandle EntityHandle = ConvertEntityIndexToHandle(EntityManager, i);
+		const FMassEntityHandle EntityHandle = ConvertEntityIndexToHandle(EntityManager, EntityIndex);
 		if (EntityHandle.IsSet())
 		{
 			if (const FTransformFragment* TransformFragment = EntityManager.GetFragmentDataPtr<FTransformFragment>(EntityHandle))
