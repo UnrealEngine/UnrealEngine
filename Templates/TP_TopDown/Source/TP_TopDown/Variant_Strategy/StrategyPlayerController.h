@@ -168,7 +168,7 @@ public:
 	virtual void SetupInputComponent() override;
 
 	/** Pawn initialization */
-	virtual void OnPossess(APawn* InPawn);
+	virtual void OnPossess(APawn* InPawn) override;
 
 public:
 
