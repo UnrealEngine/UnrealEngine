@@ -411,12 +411,17 @@ TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsyst
 	FString PackageFilename;
 	if ((bCheckDeletedActors || bCheckAllActors) && FPackageName::DoesPackageExist(PackageFName.ToString(), &PackageFilename))
 	{
+		// The soft object path table holds every soft path the package serializes, including untracked ones (e.g. NeverCollect),
+		// which are left out of the soft package reference list and so aren't dependencies
 		TArray<FSoftObjectPath> SoftObjectPaths;
+		TArray<FName> SoftPackageReferences;
 		FPackageReader PackageReader;
 		if (PackageReader.OpenPackageFile(PackageFilename))
 		{
 			PackageReader.GetSoftObjectPaths(SoftObjectPaths);
+			PackageReader.GetSoftPackageReferenceList(SoftPackageReferences);
 		}
+		const TSet<FName> TrackedSoftPackages(SoftPackageReferences);
 
 		struct FMapInfo
 		{
@@ -427,6 +432,11 @@ TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsyst
 		TSet<FSoftObjectPath> ReportedActorPaths;
 		for (const FSoftObjectPath& SoftObjectPath : SoftObjectPaths)
 		{
+			if (!TrackedSoftPackages.Contains(SoftObjectPath.GetLongPackageFName()))
+			{
+				continue;
+			}
+
 			// An actor is a direct child of its level, e.g. Map.Map:PersistentLevel.Actor, and a reference to one of its components names the actor too
 			FString ActorSubPath(UTF8_TO_TCHAR(*SoftObjectPath.GetSubPathUtf8String()));
 			const int32 LevelEnd = ActorSubPath.Find(TEXT("."));
