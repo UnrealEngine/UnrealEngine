@@ -542,6 +542,7 @@ FUObjectPacket SaveUObjectPacket(const FLinkerSave& LinkerSave, FUObjectPacketRe
 
 	TArray<FExportClass, TInlineAllocator<8>> Exports = IndexExportClasses(LinkerSave);
 	BindExportClasses(Exports);
+	DispatchDefaultBinds();
 
 	FRecordingDynamicIds DynamicIds(GetUEDynamicIds());
 	FLinkerBatchSaver BatchSaver(LinkerSave, GUE.Customs, DynamicIds);

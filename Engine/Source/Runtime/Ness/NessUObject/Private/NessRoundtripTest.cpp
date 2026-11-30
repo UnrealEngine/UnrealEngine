@@ -1428,6 +1428,7 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, TConstArrayView<
 			CacheParametricProperties(Struct);
 		}
 	}
+	DispatchDefaultBinds();
 
 	for (FInstance& Instance : Instances)
 	{

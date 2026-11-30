@@ -545,12 +545,10 @@ void FLinkerBatchLoader::LoadMetaStruct(UStruct* Struct, int32 ObjectIndex)
 		return;
 	}
 
-	// UserDefinedStruct needs to load its default before we can bind it
-	SchemaBindPendingDataDefinedTypes(/*bBindDefaults*/false);
+	// The default instance loads through the schema just bound. Its default is only built before a save, see DispatchDefaultBinds
+	SchemaBindPendingDataDefinedTypes();
 
 	LoadDefaultInstance(Struct, ObjectIndex);
-
-	DispatchDefaultBinds();
 }
 
 void FLinkerBatchLoader::LoadDefaultInstance(UStruct* Struct, int32 ObjectIndex)

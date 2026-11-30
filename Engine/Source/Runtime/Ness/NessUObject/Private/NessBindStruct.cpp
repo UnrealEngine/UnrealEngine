@@ -1189,12 +1189,10 @@ static void DropStructBinding(FBindId Id, const UStruct* Struct)
 
 		GUE.Schemas.DropStruct(Id);
 
-		if (Struct->HasAnyCastFlags(CASTCLASS_UScriptStruct))
+		// A struct loaded and never saved has no default yet, see DispatchDefaultBinds
+		if (Struct->HasAnyCastFlags(CASTCLASS_UScriptStruct) && GUE.Defaults.IsBound(Id))
 		{
-			if (!!GUE.Defaults.Find(Id))
-			{
-				GUE.Defaults.Drop(Id);
-			}
+			GUE.Defaults.Drop(Id);
 		}
 	}
 }

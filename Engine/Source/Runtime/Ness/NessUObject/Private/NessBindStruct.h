@@ -44,7 +44,7 @@ void			DropTypes(TConstArrayView<const UStruct*> Structs, TConstArrayView<const 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 // Flush operations
 
-void			SchemaBindPendingDataDefinedTypes(bool bBindDefaults = true);
+void			SchemaBindPendingDataDefinedTypes();
 uint32			GetSchemaBindGeneration();
 void			NoteSchemaBound();
 void			DispatchDefaultBinds();

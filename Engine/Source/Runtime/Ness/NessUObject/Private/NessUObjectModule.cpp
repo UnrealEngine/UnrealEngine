@@ -7,6 +7,7 @@
 #include "NessRegister.h"
 #include "NessRoundtripTest.h"
 #include "NessUObjectBindingsInternal.h"
+#include "NessUObjectDynamicIdsInternal.h"
 #include "NessUObjectMetaBindingsInternal.h"
 #include "NessVisualize.h"
 #include "Ness/NessUObjectHooksInternal.h"
@@ -98,7 +99,7 @@ public:
 							FNessBindingCapture();
 							~FNessBindingCapture();
 
-	void					SchemaBindPendingDataDefinedTypes(bool bBindDefaults);
+	void					SchemaBindPendingDataDefinedTypes();
 	void					DispatchDefaultBinds();
 	void					OnTypeRegistered(const UField* Field);
 	void					OnTypeUnregistered(const UField* Field);
@@ -110,10 +111,11 @@ protected:
 private:
 	void					OnNewEnums(TConstArrayView<const UEnum*> NewEnums);
 	void					OnNewStructs(TConstArrayView<const UStruct*> NewStruct);
+	void					QueueDefaultBind(FIndexedStruct Bound);
 	
 	FDelegateHandle			PostCDODelegateHandle;
 	TSet<TWeakObjectPtr<const UField>>	PendingDataDefinedTypes;
-	TArray<FIndexedStruct>	PendingDefaultBinds;
+	TSet<FBindId>			PendingDefaultBinds;
 	TSet<FName>				CompletedCompiledInPackages;
 };
 
@@ -175,7 +177,6 @@ void FNessBindingCapture::OnTypeUnregistered(const UField* Field)
 	}
 
 	// Bindings are found by pointer, drop them before another type reuses this address
-	PendingDefaultBinds.RemoveAll([Field](FIndexedStruct In) { return In.Struct == Field; });
 	if (const UEnum* Enum = Cast<UEnum>(Field))
 	{
 		DropEnum(Enum);
@@ -186,7 +187,7 @@ void FNessBindingCapture::OnTypeUnregistered(const UField* Field)
 	}
 }
 
-void FNessBindingCapture::SchemaBindPendingDataDefinedTypes(bool bBindDefaults)
+void FNessBindingCapture::SchemaBindPendingDataDefinedTypes()
 {
 	// todo: thread-safety
 	check(IsInGameThread());
@@ -227,11 +228,6 @@ void FNessBindingCapture::SchemaBindPendingDataDefinedTypes(bool bBindDefaults)
 
 	OnNewEnums(NewEnums);
 	OnNewStructs(NewStructs);
-
-	if (bBindDefaults)
-	{
-		DispatchDefaultBinds();
-	}
 }
 
 void FNessBindingCapture::OnNewEnums(TConstArrayView<const UEnum*> NewEnums)
@@ -241,7 +237,22 @@ void FNessBindingCapture::OnNewEnums(TConstArrayView<const UEnum*> NewEnums)
 
 void FNessBindingCapture::OnNewStructs(TConstArrayView<const UStruct*> NewStructs)
 {
-	BindStructSchemas(NewStructs, PendingDefaultBinds);
+	TArray<FIndexedStruct> BoundStructs;
+	BindStructSchemas(NewStructs, BoundStructs);
+	for (FIndexedStruct BoundStruct : BoundStructs)
+	{
+		QueueDefaultBind(BoundStruct);
+	}
+}
+
+void FNessBindingCapture::QueueDefaultBind(FIndexedStruct Bound)
+{
+	if (!Bound.Struct->HasAnyCastFlags(CASTCLASS_UScriptStruct))
+	{
+		return;
+	}
+
+	PendingDefaultBinds.Add(Bound.Id);
 }
 
 void FNessBindingCapture::OnNewCompiledInTypes()
@@ -310,9 +321,38 @@ void FNessBindingCapture::BindStaticRegistrations()
 
 void FNessBindingCapture::DispatchDefaultBinds()
 {
-	TArray<FIndexedStruct> DefaultBinds;
-	Swap(DefaultBinds, PendingDefaultBinds);
-	BindStructDefaults(DefaultBinds);
+	if (PendingDefaultBinds.IsEmpty())
+	{
+		return;
+	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(DispatchDefaultBinds);
+
+	TSet<FBindId> Queued;
+	Swap(Queued, PendingDefaultBinds);
+
+	TArray<FIndexedStruct> Ready;
+	Ready.Reserve(Queued.Num());
+	for (FBindId Id : Queued)
+	{
+		const UStruct* Struct = FindDynamicStructOwner(Id);
+		if (!Struct)
+		{
+			continue;
+		}
+		// Bound directly in the meantime, like a property bag the loader rebinds under a dropped id
+		if (GUE.Defaults.IsBound(Id))
+		{
+			continue;
+		}
+		if (Struct->HasAnyFlags(RF_NeedLoad) || Struct->HasAnyInternalFlags(EInternalObjectFlags_AsyncLoading))
+		{
+			PendingDefaultBinds.Add(Id);
+			continue;
+		}
+		Ready.Add({Id, Struct});
+	}
+	BindStructDefaults(Ready);
 }
 
 
@@ -539,11 +579,11 @@ void DispatchDefaultBinds()
 	}
 }
 
-void SchemaBindPendingDataDefinedTypes(bool bBindDefaults)
+void SchemaBindPendingDataDefinedTypes()
 {
 	if (BindingScopePtr)
 	{
-		BindingScopePtr->SchemaBindPendingDataDefinedTypes(bBindDefaults);
+		BindingScopePtr->SchemaBindPendingDataDefinedTypes();
 	}
 }
 
