@@ -1933,8 +1933,11 @@ void FUnrealCanvasGBufferCapture::GetVisibleStencilIds(TArray<uint8>& Out)
 
 void FUnrealCanvasGBufferCapture::SetProxyInstances(const TArray<FUnrealCanvasProxyInstance>& In)
 {
-	FScopeLock Lock(&ProxyMutex);
-	ProxyInstances = In;
+	ENQUEUE_RENDER_COMMAND(UnrealCanvasSetProxyInstances)(
+		[Self = StaticCastSharedRef<FUnrealCanvasGBufferCapture>(AsShared()), Instances = In](FRHICommandListImmediate&) mutable
+		{
+			Self->ProxyInstances = MoveTemp(Instances);
+		});
 }
 
 bool FUnrealCanvasGBufferCapture::RenderAnnotationMeshes_RenderThread(
@@ -1942,12 +1945,6 @@ bool FUnrealCanvasGBufferCapture::RenderAnnotationMeshes_RenderThread(
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UnrealCanvas::AnnotationRaster);
 	const bool bCaptureProxiesEnabled = bCaptureProxies.load(std::memory_order_relaxed);
-
-	TArray<FUnrealCanvasProxyInstance> LocalInstances;
-	{
-		FScopeLock Lock(&ProxyMutex);
-		LocalInstances = ProxyInstances;
-	}
 
 	if (!bCaptureProxiesEnabled || !AnnTarget || Size.X < 2 || Size.Y < 2)
 	{
@@ -1963,7 +1960,7 @@ bool FUnrealCanvasGBufferCapture::RenderAnnotationMeshes_RenderThread(
 		}
 	}
 
-	if (LocalInstances.Num() == 0)
+	if (ProxyInstances.Num() == 0)
 	{
 		// Matte mode must not clear: the stencil groups just written have to survive.
 		if (bCompositeOver || bMatteMode)
@@ -2016,6 +2013,9 @@ bool FUnrealCanvasGBufferCapture::RenderAnnotationMeshes_RenderThread(
 		GAnnotationPositionDecl = PipelineStateCache::GetOrCreateVertexDeclaration(Elements);
 	}
 
+	FRHIVertexDeclaration* PositionDecl = GAnnotationPositionDecl.GetReference();
+	const int32 BoxCull = CVarUnrealCanvasAnnotationCull.GetValueOnRenderThread();
+
 	TShaderMapRef<FUnrealCanvasAnnotationMeshVS> VS(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 	TShaderMapRef<FUnrealCanvasAnnotationMeshPS> PS(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
@@ -2029,7 +2029,7 @@ bool FUnrealCanvasGBufferCapture::RenderAnnotationMeshes_RenderThread(
 		1.0f);
 
 	bool bAnyDrawn = false;
-	for (const FUnrealCanvasProxyInstance& Instance : LocalInstances)
+	for (const FUnrealCanvasProxyInstance& Instance : ProxyInstances)
 	{
 		FRHIBuffer* PositionVB      = Instance.PositionVertexBuffer.GetReference();
 		FRHIBuffer* IndexBuf        = Instance.IndexBuffer.GetReference();
@@ -2072,22 +2072,21 @@ bool FUnrealCanvasGBufferCapture::RenderAnnotationMeshes_RenderThread(
 		bAnyDrawn = true;
 
 		GraphBuilder.AddPass(RDG_EVENT_NAME("UnrealCanvas::AnnotationMesh"), PassParams, ERDGPassFlags::Raster,
-			[PassParams, VS, PS, Size = DrawSize, bCompositeOver = DrawComposite, bOutlinePass, PositionVB, IndexBuf, NumVerts, NumPrims](FRHICommandList& RHICmdList)
+			[PassParams, VS, PS, PositionDecl, BoxCull, Size = DrawSize, bCompositeOver = DrawComposite, bOutlinePass, PositionVB, IndexBuf, NumVerts, NumPrims](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				RHICmdList.SetViewport(0.0f, 0.0f, 0.0f, static_cast<float>(Size.X), static_cast<float>(Size.Y), 1.0f);
 
 				FGraphicsPipelineStateInitializer PSOInit;
 				RHICmdList.ApplyCachedRenderTargets(PSOInit);
 				PSOInit.PrimitiveType = PT_TriangleList;
-				PSOInit.BoundShaderState.VertexDeclarationRHI = GAnnotationPositionDecl;
+				PSOInit.BoundShaderState.VertexDeclarationRHI = PositionDecl;
 				PSOInit.BoundShaderState.VertexShaderRHI = VS.GetVertexShader();
 				PSOInit.BoundShaderState.PixelShaderRHI  = PS.GetPixelShader();
-					const int32 BoxCull = CVarUnrealCanvasAnnotationCull.GetValueOnRenderThread();
-					PSOInit.RasterizerState = bOutlinePass
-						? TStaticRasterizerState<FM_Solid, CM_CCW>::GetRHI()
-						: (BoxCull == 1) ? TStaticRasterizerState<FM_Solid, CM_CW>::GetRHI()
-						: (BoxCull == 2) ? TStaticRasterizerState<FM_Solid, CM_CCW>::GetRHI()
-						:                  TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
+				PSOInit.RasterizerState = bOutlinePass
+					? TStaticRasterizerState<FM_Solid, CM_CCW>::GetRHI()
+					: (BoxCull == 1) ? TStaticRasterizerState<FM_Solid, CM_CW>::GetRHI()
+					: (BoxCull == 2) ? TStaticRasterizerState<FM_Solid, CM_CCW>::GetRHI()
+					:                  TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
 				PSOInit.DepthStencilState = bOutlinePass
 					? TStaticDepthStencilState<false, CF_GreaterEqual>::GetRHI()
 					: TStaticDepthStencilState<true, CF_GreaterEqual>::GetRHI();

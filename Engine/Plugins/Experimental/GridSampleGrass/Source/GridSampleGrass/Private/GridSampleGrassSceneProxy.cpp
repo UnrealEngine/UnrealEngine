@@ -2421,6 +2421,7 @@ void AddCapturePasses(FRDGBuilder& GraphBuilder, FGridSampleGrassImpostorState& 
 	const int32 NumAzimuths = Args.NumAzimuths;
 	check(NumTypes > 0 && Atlas != nullptr);
 	const int32 NumHulls = NumTypes * NumAzimuths;
+	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(Args.ShaderPlatform);
 
 	const FIntPoint AtlasSize = Atlas->Desc.Extent;
 	const FGridSampleGrassAtlasLayout AtlasLayout(Args.TileSizePx);
@@ -2438,8 +2439,36 @@ void AddCapturePasses(FRDGBuilder& GraphBuilder, FGridSampleGrassImpostorState& 
 		PassParameters->RenderTargets[0] = FRenderTargetBinding(CaptureAtlas, ERenderTargetLoadAction::ELoad);
 		PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(CaptureDepth, ERenderTargetLoadAction::EClear, ERenderTargetLoadAction::ENoAction, FExclusiveDepthStencil::DepthWrite_StencilNop);
 
-		// Copy what the lambda needs. Views into Args stay valid because the proxy owns the meshes.
-		TArray<const FGridSampleGrassClumpBuffers*, TInlineAllocator<8>> TypeMeshes(Args.TypeMeshes);
+		struct FCaptureDraw
+		{
+			FRHIBuffer* PositionBuffer;
+			FRHIBuffer* NormalBuffer;
+			FRHIBuffer* IndexBuffer;
+			uint32 NumVertices;
+			uint32 NumIndices;
+		};
+
+		TArrayView<FCaptureDraw> Draws = GraphBuilder.AllocPODArrayView<FCaptureDraw>(NumTypes);
+		for (int32 TypeIndex = 0; TypeIndex < NumTypes; ++TypeIndex)
+		{
+			const FGridSampleGrassClumpBuffers* Mesh = Args.TypeMeshes[TypeIndex];
+			FCaptureDraw& Draw = Draws[TypeIndex];
+			Draw.PositionBuffer = Mesh->PositionBuffer.VertexBufferRHI;
+			Draw.NormalBuffer = Mesh->NormalBuffer.VertexBufferRHI;
+			Draw.IndexBuffer = Mesh->IndexBuffer.IndexBufferRHI;
+			Draw.NumVertices = Mesh->NumVertices;
+			Draw.NumIndices = Mesh->NumIndices;
+		}
+
+		TShaderMapRef<FGridSampleGrassCaptureVS> VertexShader(ShaderMap);
+		TShaderMapRef<FGridSampleGrassCapturePS> PixelShader(ShaderMap);
+
+		// Capture the same curved surface normals used by the geometry.
+		FVertexDeclarationElementList Elements;
+		Elements.Add(FVertexElement(0, 0, VET_Float3, 0, sizeof(FVector3f)));
+		Elements.Add(FVertexElement(1, 0, VET_PackedNormal, 1, sizeof(FPackedNormal)));
+		FRHIVertexDeclaration* VertexDeclaration = PipelineStateCache::GetOrCreateVertexDeclaration(Elements);
+
 		const FVector2f LocalHalfSizeCm = Args.LocalHalfSizeCm;
 		const int32 TilePx = Args.TileSizePx;
 		const int32 TileStride = AtlasLayout.Stride;
@@ -2450,20 +2479,10 @@ void AddCapturePasses(FRDGBuilder& GraphBuilder, FGridSampleGrassImpostorState& 
 		// Capped at a quarter tile, or the spread clips and cards outgrow the clumps they replace.
 		const float RisePerCm = FMath::Sin(FMath::DegreesToRadians(CapturePitch)) * 2.0f / LocalHalfSizeCm.Y;
 		const float SpreadCm = (RisePerCm > UE_SMALL_NUMBER) ? FMath::Min(Args.ClumpSpreadCm, 0.5f / RisePerCm) : 0.0f;
-		const EShaderPlatform ShaderPlatform = Args.ShaderPlatform;
 
 		GraphBuilder.AddPass(RDG_EVENT_NAME("GridSampleGrass.ImpostorCapture %d tiles x %d clumps", NumTypes * NumAzimuths, NumCopies), PassParameters, ERDGPassFlags::Raster,
-			[TypeMeshes, LocalHalfSizeCm, TilePx, TileStride, TilePadding, NumAz, CapturePitch, NumCopies, SpreadCm, ShaderPlatform](FRHICommandList& RHICmdList)
+			[Draws, VertexShader, PixelShader, VertexDeclaration, LocalHalfSizeCm, TilePx, TileStride, TilePadding, NumAz, CapturePitch, NumCopies, SpreadCm](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
-			TShaderMapRef<FGridSampleGrassCaptureVS> VertexShader(GetGlobalShaderMap(ShaderPlatform));
-			TShaderMapRef<FGridSampleGrassCapturePS> PixelShader(GetGlobalShaderMap(ShaderPlatform));
-
-			// Capture the same curved surface normals used by the geometry.
-			FVertexDeclarationElementList Elements;
-			Elements.Add(FVertexElement(0, 0, VET_Float3, 0, sizeof(FVector3f)));
-			Elements.Add(FVertexElement(1, 0, VET_PackedNormal, 1, sizeof(FPackedNormal)));
-			FVertexDeclarationRHIRef VertexDeclaration = PipelineStateCache::GetOrCreateVertexDeclaration(Elements);
-
 			FGraphicsPipelineStateInitializer GraphicsPSOInit;
 			RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
 			GraphicsPSOInit.BlendState = TStaticBlendState<>::GetRHI();
@@ -2475,11 +2494,11 @@ void AddCapturePasses(FRDGBuilder& GraphBuilder, FGridSampleGrassImpostorState& 
 			GraphicsPSOInit.PrimitiveType = PT_TriangleList;
 			SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
 
-			for (int32 TypeIndex = 0; TypeIndex < TypeMeshes.Num(); ++TypeIndex)
+			for (int32 TypeIndex = 0; TypeIndex < Draws.Num(); ++TypeIndex)
 			{
-				const FGridSampleGrassClumpBuffers* Mesh = TypeMeshes[TypeIndex];
-				RHICmdList.SetStreamSource(0, Mesh->PositionBuffer.VertexBufferRHI, 0);
-				RHICmdList.SetStreamSource(1, Mesh->NormalBuffer.VertexBufferRHI, 0);
+				const FCaptureDraw& Draw = Draws[TypeIndex];
+				RHICmdList.SetStreamSource(0, Draw.PositionBuffer, 0);
+				RHICmdList.SetStreamSource(1, Draw.NormalBuffer, 0);
 
 				for (int32 AzimuthIndex = 0; AzimuthIndex < NumAz; ++AzimuthIndex)
 				{
@@ -2500,7 +2519,7 @@ void AddCapturePasses(FRDGBuilder& GraphBuilder, FGridSampleGrassImpostorState& 
 						VSParameters.CaptureLocalToClip = MakeCaptureMatrix(BaseAngle + YawRad, CapturePitch, LocalHalfSizeCm, CopyFraction * SpreadCm, LocalHalfSizeCm.X + LocalHalfSizeCm.Y + SpreadCm);
 						SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), VSParameters);
 
-						RHICmdList.DrawIndexedPrimitive(Mesh->IndexBuffer.IndexBufferRHI, 0, 0, Mesh->NumVertices, 0, Mesh->NumIndices / 3, 1);
+						RHICmdList.DrawIndexedPrimitive(Draw.IndexBuffer, 0, 0, Draw.NumVertices, 0, Draw.NumIndices / 3, 1);
 					}
 				}
 			}
@@ -2515,7 +2534,7 @@ void AddCapturePasses(FRDGBuilder& GraphBuilder, FGridSampleGrassImpostorState& 
 		Parameters->DilateTarget = GraphBuilder.CreateUAV(Dilated);
 		Parameters->DilateSize = AtlasSize;
 		Parameters->DilateTile = FIntVector(AtlasLayout.Stride, AtlasLayout.Padding, AtlasLayout.CaptureSize);
-		TShaderMapRef<FGridSampleGrassDilateCS> Shader(GetGlobalShaderMap(Args.ShaderPlatform));
+		TShaderMapRef<FGridSampleGrassDilateCS> Shader(ShaderMap);
 		FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("GridSampleGrass.AtlasDilate"), ERDGPassFlags::Compute, Shader, Parameters, FComputeShaderUtils::GetGroupCount(AtlasSize, (int32)FGridSampleGrassDilateCS::ThreadGroupSize));
 		AddCopyTexturePass(GraphBuilder, Dilated, Atlas);
 	}
@@ -2531,7 +2550,7 @@ void AddCapturePasses(FRDGBuilder& GraphBuilder, FGridSampleGrassImpostorState& 
 		Parameters->CoverageBaseTile = FIntVector(AtlasLayout.Stride, AtlasLayout.Padding, AtlasLayout.CaptureSize);
 		Parameters->CoverageTileCount = FIntPoint(NumAzimuths, NumTypes);
 		Parameters->CoverageClipValue = CoverageClipValue;
-		TShaderMapRef<FGridSampleGrassBaseCoverageCS> Shader(GetGlobalShaderMap(Args.ShaderPlatform));
+		TShaderMapRef<FGridSampleGrassBaseCoverageCS> Shader(ShaderMap);
 		FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("GridSampleGrass.AtlasBaseCoverage"), Shader, Parameters, FIntVector(NumAzimuths, NumTypes, 1));
 	}
 
@@ -2551,7 +2570,7 @@ void AddCapturePasses(FRDGBuilder& GraphBuilder, FGridSampleGrassImpostorState& 
 			Parameters->MipTarget = GraphBuilder.CreateUAV(RawMip);
 			Parameters->MipExtent = MipExtent;
 			Parameters->MipTile = FIntVector(MipStride, MipPadding, MipInterior);
-			TShaderMapRef<FGridSampleGrassMipCS> Shader(GetGlobalShaderMap(Args.ShaderPlatform));
+			TShaderMapRef<FGridSampleGrassMipCS> Shader(ShaderMap);
 			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("GridSampleGrass.AtlasMip %d", Mip), Shader, Parameters, FComputeShaderUtils::GetGroupCount(MipExtent, (int32)FGridSampleGrassMipCS::ThreadGroupSize));
 		}
 		FRDGTextureRef DilatedMip = GraphBuilder.CreateTexture(RawDesc, TEXT("GridSampleGrass.AtlasDilatedMip"));
@@ -2561,7 +2580,7 @@ void AddCapturePasses(FRDGBuilder& GraphBuilder, FGridSampleGrassImpostorState& 
 			Parameters->DilateTarget = GraphBuilder.CreateUAV(DilatedMip);
 			Parameters->DilateSize = MipExtent;
 			Parameters->DilateTile = FIntVector(MipStride, MipPadding, MipInterior);
-			TShaderMapRef<FGridSampleGrassDilateCS> Shader(GetGlobalShaderMap(Args.ShaderPlatform));
+			TShaderMapRef<FGridSampleGrassDilateCS> Shader(ShaderMap);
 			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("GridSampleGrass.AtlasDilateMip %d", Mip), ERDGPassFlags::Compute, Shader, Parameters, FComputeShaderUtils::GetGroupCount(MipExtent, (int32)FGridSampleGrassDilateCS::ThreadGroupSize));
 		}
 		{
@@ -2573,7 +2592,7 @@ void AddCapturePasses(FRDGBuilder& GraphBuilder, FGridSampleGrassImpostorState& 
 			Parameters->CoverageMipTile = FIntVector(MipStride, MipPadding, MipInterior);
 			Parameters->CoverageTileCount = FIntPoint(NumAzimuths, NumTypes);
 			Parameters->CoverageClipValue = CoverageClipValue;
-			TShaderMapRef<FGridSampleGrassMipCoverageCS> Shader(GetGlobalShaderMap(Args.ShaderPlatform));
+			TShaderMapRef<FGridSampleGrassMipCoverageCS> Shader(ShaderMap);
 			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("GridSampleGrass.AtlasCoverage %d", Mip), Shader, Parameters, FIntVector(NumAzimuths, NumTypes, 1));
 		}
 		PreviousRawMip = DilatedMip;
@@ -2588,7 +2607,7 @@ void AddCapturePasses(FRDGBuilder& GraphBuilder, FGridSampleGrassImpostorState& 
 	FRDGBufferRef HullUVs = GraphBuilder.CreateBuffer(UVsDesc, TEXT("GridSampleGrass.HullUVs"));
 
 	{
-		TShaderMapRef<FGridSampleGrassHullFitCS> Shader(GetGlobalShaderMap(Args.ShaderPlatform));
+		TShaderMapRef<FGridSampleGrassHullFitCS> Shader(ShaderMap);
 		for (int32 TypeIndex = 0; TypeIndex < NumTypes; ++TypeIndex)
 		{
 			for (int32 AzimuthIndex = 0; AzimuthIndex < NumAzimuths; ++AzimuthIndex)

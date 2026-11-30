@@ -351,7 +351,6 @@ private:
 	TArray<uint8>    VisibleStencilIds;
 
 	std::atomic<bool> bCaptureProxies{false};
-	FCriticalSection  ProxyMutex;
 	TArray<FUnrealCanvasProxyInstance> ProxyInstances;
 
 	std::atomic<bool> bHasAnnotationOverlay{false};

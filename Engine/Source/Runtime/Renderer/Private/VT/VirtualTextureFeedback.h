@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "RenderResource.h"
+#include "Tasks/Task.h"
 #include "VT/VirtualTextureFeedbackBuffer.h"
 
 /** 
@@ -55,7 +56,27 @@ private:
 		FVirtualTextureFeedbackBufferDesc Desc;
 		FRHIGPUMask GPUMask;
 		FStagingBufferRHIRef StagingBuffer;
+
+		/** Completes once the transfer's commands are recorded. Its fence must not be polled before then. */
+		UE::Tasks::FTask RecordTask;
 	};
+
+	struct FTransfer
+	{
+		FRHIStagingBuffer* StagingBuffer = nullptr;
+		FRHIGPUFence* Fence = nullptr;
+		FRHIGPUMask GPUMask;
+		uint32 NumBytes = 0;
+	};
+
+	/** Reserves the next ring slot. Returns a transfer with NumBytes == 0 when the ring is full. The pointers stay valid until ReleaseRHI(). */
+	FTransfer ReserveTransfer(FRHIGPUMask CurrentGPUMask, FVirtualTextureFeedbackBufferDesc const& Desc);
+
+	/** Records the copy and fence write of a non-empty transfer returned by ReserveTransfer(). Reads only its arguments. */
+	static void RecordTransfer(FRHICommandList& RHICmdList, FRHIBuffer* SourceBuffer, const FTransfer& Transfer);
+
+	/** Returns true when the transfer in ring slot Index is recorded and its GPU copy has completed. */
+	bool IsTransferReady(FRHICommandList& RHICmdList, int32 Index) const;
 
 	/** The maximum number of pending feedback transfers that can be held before we start dropping them. */
 	static const uint32 MaxTransfers = 8u;

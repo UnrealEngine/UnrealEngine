@@ -42,7 +42,7 @@ public:
 		}
 	}
 
-	void Allocate(FRHICommandList& RHICmdList, int32 Index)
+	void Allocate(int32 Index)
 	{
 		if (!Fences[Index])
 		{
@@ -51,24 +51,14 @@ public:
 		Fences[Index]->Clear();
 	}
 
-	void Write(FRHICommandList& RHICmdList, int32 Index)
-	{
-		RHICmdList.WriteGPUFence(Fences[Index]);
-	}
-
 	bool Poll(FRHICommandList& RHICmdList, int32 Index)
 	{
 		return Fences[Index]->Poll(RHICmdList.GetGPUMask());
 	}
 
-	FGPUFenceRHIRef GetMapFence(int32 Index)
+	FRHIGPUFence* GetMapFence(int32 Index) const
 	{
 		return Fences[Index];
-	}
-
-	void Release(int32 Index)
-	{
-		Fences[Index].SafeRelease();
 	}
 };
 
@@ -106,43 +96,75 @@ void FVirtualTextureFeedback::ReleaseRHI()
 	Fences->ReleaseRHI();
 }
 
-void FVirtualTextureFeedback::TransferGPUToCPU(FRHICommandList& RHICmdList, FBufferRHIRef const& Buffer, FVirtualTextureFeedbackBufferDesc const& Desc)
+FVirtualTextureFeedback::FTransfer FVirtualTextureFeedback::ReserveTransfer(FRHIGPUMask CurrentGPUMask, FVirtualTextureFeedbackBufferDesc const& Desc)
 {
+	FTransfer Transfer;
+
 	// Validate that we don't have an empty buffer.
 	if (!ensure(Desc.BufferSize > 0))
 	{
-		return;
+		return Transfer;
 	}
 
 	INC_DWORD_STAT(STAT_VirtualTexture_WriteFeedback);
 
+	// Drop the new transfer when the ring is full: the pending transfers' passes may not have recorded yet, so their fences and staging buffers must stay alive.
 	if (NumPending >= MaxTransfers)
 	{
-		// If we have too many pending transfers, start throwing away the oldest in the ring buffer.
-		// We will need to allocate a new fence, since the previous fence will still be set on the old CopyToResolveTarget command (which we will now ignore/discard).
 		INC_DWORD_STAT(STAT_VirtualTexture_LostFeedback);
-
-		Fences->Release(ReadIndex);
-		NumPending --;
-		ReadIndex = (ReadIndex + 1) % MaxTransfers;
+		return Transfer;
 	}
 
 	FFeedbackItem& FeedbackItem = FeedbackItems[WriteIndex];
 	FeedbackItem.Desc = Desc;
+	FeedbackItem.RecordTask = {};
 
 	// We only need to transfer 1 copy of the data, so restrict mask to the first active GPU.
-	FeedbackItem.GPUMask = FRHIGPUMask::FromIndex(RHICmdList.GetGPUMask().GetFirstIndex());
-	SCOPED_GPU_MASK(RHICmdList, FeedbackItem.GPUMask);
+	FeedbackItem.GPUMask = FRHIGPUMask::FromIndex(CurrentGPUMask.GetFirstIndex());
+
+	Fences->Allocate(WriteIndex);
 
 	const uint32 FeedbackStride = Desc.bPageAndCount ? 2 : 1;
-	RHICmdList.CopyToStagingBuffer(Buffer, FeedbackItem.StagingBuffer, 0, Desc.BufferSize * FeedbackStride * sizeof(uint32));
-
-	Fences->Allocate(RHICmdList, WriteIndex);
-	Fences->Write(RHICmdList, WriteIndex);
+	Transfer.StagingBuffer = FeedbackItem.StagingBuffer;
+	Transfer.Fence = Fences->GetMapFence(WriteIndex);
+	Transfer.GPUMask = FeedbackItem.GPUMask;
+	Transfer.NumBytes = Desc.BufferSize * FeedbackStride * sizeof(uint32);
 
 	// Increment the ring buffer write position.
 	WriteIndex = (WriteIndex + 1) % MaxTransfers;
 	++NumPending;
+
+	return Transfer;
+}
+
+void FVirtualTextureFeedback::RecordTransfer(FRHICommandList& RHICmdList, FRHIBuffer* SourceBuffer, const FTransfer& Transfer)
+{
+	SCOPED_GPU_MASK(RHICmdList, Transfer.GPUMask);
+	RHICmdList.CopyToStagingBuffer(SourceBuffer, Transfer.StagingBuffer, 0, Transfer.NumBytes);
+	RHICmdList.WriteGPUFence(Transfer.Fence);
+}
+
+bool FVirtualTextureFeedback::IsTransferReady(FRHICommandList& RHICmdList, int32 Index) const
+{
+	const FFeedbackItem& FeedbackItem = FeedbackItems[Index];
+
+	if (!FeedbackItem.RecordTask.IsCompleted())
+	{
+		return false;
+	}
+
+	SCOPED_GPU_MASK(RHICmdList, FeedbackItem.GPUMask);
+	return Fences->Poll(RHICmdList, Index);
+}
+
+void FVirtualTextureFeedback::TransferGPUToCPU(FRHICommandList& RHICmdList, FBufferRHIRef const& Buffer, FVirtualTextureFeedbackBufferDesc const& Desc)
+{
+	const FTransfer Transfer = ReserveTransfer(RHICmdList.GetGPUMask(), Desc);
+
+	if (Transfer.NumBytes > 0)
+	{
+		RecordTransfer(RHICmdList, Buffer, Transfer);
+	}
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FVirtualTextureFeedbackCopyParameters, )
@@ -151,6 +173,14 @@ END_SHADER_PARAMETER_STRUCT()
 
 void FVirtualTextureFeedback::TransferGPUToCPU(FRDGBuilder& GraphBuilder, FRDGBuffer* Buffer, FVirtualTextureFeedbackBufferDesc const& Desc)
 {
+	const uint32 SlotIndex = WriteIndex;
+	const FTransfer Transfer = ReserveTransfer(GraphBuilder.RHICmdList.GetGPUMask(), Desc);
+
+	if (Transfer.NumBytes == 0)
+	{
+		return;
+	}
+
 	FVirtualTextureFeedbackCopyParameters* Parameters = GraphBuilder.AllocParameters<FVirtualTextureFeedbackCopyParameters>();
 	Parameters->Input = Buffer;
 
@@ -158,9 +188,14 @@ void FVirtualTextureFeedback::TransferGPUToCPU(FRDGBuilder& GraphBuilder, FRDGBu
 		RDG_EVENT_NAME("VirtualTextureFeedbackCopy"),
 		Parameters,
 		ERDGPassFlags::Readback,
-		[this, Buffer, Desc](FRHICommandListImmediate& InRHICmdList)
+		[Buffer, Transfer](FRDGAsyncTask, FRHICommandList& InRHICmdList)
 	{
-		TransferGPUToCPU(InRHICmdList, Buffer->GetRHI(), Desc);
+		RecordTransfer(InRHICmdList, Buffer->GetRHI(), Transfer);
+	});
+
+	GraphBuilder.AddPostExecuteCallback([this, SlotIndex]
+	{
+		FeedbackItems[SlotIndex].RecordTask = FRDGBuilder::GetAsyncExecuteTask();
 	});
 }
 
@@ -168,8 +203,7 @@ bool FVirtualTextureFeedback::CanMap(FRHICommandListImmediate& RHICmdList)
 {
 	if (NumPending > 0u)
 	{
-		SCOPED_GPU_MASK(RHICmdList, FeedbackItems[ReadIndex].GPUMask);
-		return Fences->Poll(RHICmdList, ReadIndex);
+		return IsTransferReady(RHICmdList, ReadIndex);
 	}
 	else
 	{
@@ -205,16 +239,13 @@ FVirtualTextureFeedback::FMapResult FVirtualTextureFeedback::Map(FRHICommandList
 	for (int32 ResultIndex = 0; ResultIndex < MaxTransfersToMap && ResultIndex < NumPending; ++ResultIndex)
 	{
 		const int32 FeedbackIndex = (ReadIndex + ResultIndex) % MaxTransfers;
-		FVirtualTextureFeedbackBufferDesc const& FeedbackItemDesc = FeedbackItems[FeedbackIndex].Desc;
-
-		SCOPED_GPU_MASK(RHICmdList, FeedbackItems[FeedbackIndex].GPUMask);
-		if (!Fences->Poll(RHICmdList, FeedbackIndex))
+		if (!IsTransferReady(RHICmdList, FeedbackIndex))
 		{
 			break;
 		}
 
 		NumResults ++;
-		TotalReadSize += FeedbackItemDesc.BufferSize;
+		TotalReadSize += FeedbackItems[FeedbackIndex].Desc.BufferSize;
 	}
 
 	// Fetch the valid results.

@@ -174,7 +174,9 @@ static void InternalGenerateFollicleTexture_GPU(
 {
 	const ERHIFeatureLevel::Type FeatureLevel = GMaxRHIFeatureLevel;
 
-	if (OutTexture == nullptr || !OutTexture->GetResource() || !OutTexture->GetResource()->GetTexture2DRHI() ||
+	FTextureResource* OutTextureResource = OutTexture ? OutTexture->GetResource() : nullptr;
+	FRHITexture* OutTextureRHI = OutTextureResource ? OutTextureResource->GetTexture2DRHI() : nullptr;
+	if (OutTextureRHI == nullptr ||
 		(InRootUVBuffers_R.Num() == 0 &&
 		 InRootUVBuffers_G.Num() == 0 &&
 		 InRootUVBuffers_B.Num() == 0 &&
@@ -239,28 +241,13 @@ static void InternalGenerateFollicleTexture_GPU(
 	}
 	AddComputeMipsPass(GraphBuilder, ShaderMap, FollicleMaskTexture);
 
-	// Select if the generated texture should be copy back to a CPU texture for being saved, or directly used
-	AddReadbackTexturePass(
-		GraphBuilder,
-		RDG_EVENT_NAME("CopyRDGToTexture2D"),
-		FollicleMaskTexture,
-		[FollicleMaskTexture, MipCount, OutTexture](FRHICommandListImmediate& RHICmdList)
-	{
-		if (OutTexture && OutTexture->GetResource() && OutTexture->GetResource()->GetTexture2DRHI())
-		{
-			FRHITexture* DstTexture = OutTexture->GetResource()->GetTexture2DRHI();
-			RHICmdList.Transition(FRHITransitionInfo(DstTexture, ERHIAccess::SRVMask, ERHIAccess::CopyDest));
+	FRDGTextureRef OutRDGTexture = RegisterExternalTexture(GraphBuilder, OutTextureRHI, TEXT("Hair.FollicleTexture"));
 
-			FRHICopyTextureInfo CopyInfo;
-			CopyInfo.NumMips = MipCount;
-			RHICmdList.CopyTexture(
-				FollicleMaskTexture->GetRHI(),
-				DstTexture,
-				CopyInfo);
+	FRHICopyTextureInfo CopyInfo;
+	CopyInfo.NumMips = MipCount;
+	AddCopyTexturePass(GraphBuilder, FollicleMaskTexture, OutRDGTexture, CopyInfo);
 
-			RHICmdList.Transition(FRHITransitionInfo(DstTexture, ERHIAccess::CopyDest, ERHIAccess::SRVMask));
-		}
-	});
+	GraphBuilder.UseExternalAccessMode(OutRDGTexture, ERHIAccess::SRVMask, ERHIPipeline::All);
 }
 
 
