@@ -76,8 +76,9 @@ if exist "%~dp0\BuildUBT.bat" (
 	rem ## Only build if UnrealBuildTool.dll is missing if BuildUBT.bat does not exist
 	if not exist %UBTPath% (
 		echo Building UnrealBuildTool with dotnet...
-		dotnet build %ProjectFile% -c Development -v quiet
-		dotnet publish %ProjectFile% -c Development --output ..\Binaries\DotNET\UnrealBuildTool --no-build -v quiet
+		rem ## A developer command prompt sets Platform=x64, which MSBuild reads as a property, building UBT unoptimized
+		dotnet build %ProjectFile% -c Development -p:Platform=AnyCPU -v quiet
+		dotnet publish %ProjectFile% -c Development -p:Platform=AnyCPU --output ..\Binaries\DotNET\UnrealBuildTool --no-build -v quiet
 		if errorlevel 1 goto Error_UBTCompileFailed
 	)
 )
