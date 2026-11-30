@@ -530,12 +530,28 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 		}
 	}
 
+	const TOptional<TSet<FName>> MountedPlugins = ReadMountedPluginList();
+
+	// Plugins' redirects, which assets saved before a rename need whether or not the plugin's code ever starts. This boot
+	// never registers plugins with the config system, so their files are looked for here.
+	{
+		TArray<FString> PluginDirs;
+		for (const TSharedRef<IPlugin>& Plugin : IPluginManager::Get().GetDiscoveredPlugins())
+		{
+			if (!MountedPlugins || MountedPlugins->Contains(FName(*Plugin->GetName())))
+			{
+				PluginDirs.Add(Plugin->GetBaseDir());
+			}
+		}
+		FCoreRedirects::ReadRedirectsFromPluginDirs(PluginDirs);
+	}
+	LOG_TIME("plugin redirects");
+
 	// Register content-dir mount points for every discovered content plugin (e.g. /Interchange), so
 	// Interchange's pipeline assets (/Interchange/Pipelines/Default*) resolve. Runs for BOTH modes: the
 	// Standalone branch above refreshed the plugin list; the editor host discovered plugins before handoff
 	// and loaded AssetRegistry, so its OnContentPathMounted listener still catches each new mount. Stays
 	// plugin-side (not in the shared header) because it uses the plugin's ForeignContent marker.
-	const TOptional<TSet<FName>> MountedPlugins = ReadMountedPluginList();
 	for (const TSharedRef<IPlugin>& Plugin : IPluginManager::Get().GetDiscoveredPlugins())
 	{
 		if (!Plugin->CanContainContent() || (MountedPlugins && !MountedPlugins->Contains(FName(*Plugin->GetName()))))
