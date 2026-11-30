@@ -509,6 +509,7 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 	TSharedRef<IPropertyHandle> BodyTrackingConfidenceProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, BodyTrackingConfidence));
 	TSharedRef<IPropertyHandle> EnableFootLockingProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bEnableFootLocking));
 	TSharedRef<IPropertyHandle> EnableTiltCorrectionProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bEnableTiltCorrection));
+	TSharedRef<IPropertyHandle> EstimateCameraMotionProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bEstimateCameraMotion));
 
 	InDetailBuilder.HideProperty(FaceTrackingProperty);
 	InDetailBuilder.HideProperty(BodyTrackingProperty);
@@ -650,6 +651,8 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 			BodyTrackingGroup.AddPropertyRow(
 				InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bEnableTiltCorrection)));
 
+			BodyTrackingGroup.AddPropertyRow(EstimateCameraMotionProperty);
+
 			IDetailGroup& BodyAdvancedGroup = BodyTrackingGroup.AddGroup(
 				TEXT("Advanced"), LOCTEXT("Advanced", "Advanced"), false);
 
@@ -723,6 +726,7 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 		IDetailPropertyRow* BodyTrackingConfidenceRow = InDetailBuilder.EditDefaultProperty(BodyTrackingConfidenceProperty);
 		IDetailPropertyRow* EnableFootLockingRow = InDetailBuilder.EditDefaultProperty(EnableFootLockingProperty);
 		IDetailPropertyRow* EnableTiltCorrectionRow = InDetailBuilder.EditDefaultProperty(EnableTiltCorrectionProperty);
+		IDetailPropertyRow* EstimateCameraMotionRow = InDetailBuilder.EditDefaultProperty(EstimateCameraMotionProperty);
 
 		check(AutoBodyHeightRow);
 		check(BodyHeightRow);
@@ -730,6 +734,7 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 		check(BodyTrackingConfidenceRow);
 		check(EnableFootLockingRow);
 		check(EnableTiltCorrectionRow);
+		check(EstimateCameraMotionRow);
 
 		AutoBodyHeightRow->Visibility(EVisibility::Collapsed);
 		BodyHeightRow->Visibility(EVisibility::Collapsed);
@@ -737,6 +742,7 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 		BodyTrackingConfidenceRow->Visibility(EVisibility::Collapsed);
 		EnableFootLockingRow->Visibility(EVisibility::Collapsed);
 		EnableTiltCorrectionRow->Visibility(EVisibility::Collapsed);
+		EstimateCameraMotionRow->Visibility(EVisibility::Collapsed);
 	}
 
 	if (IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))

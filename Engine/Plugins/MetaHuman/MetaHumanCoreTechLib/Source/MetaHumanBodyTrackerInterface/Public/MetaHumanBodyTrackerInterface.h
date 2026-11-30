@@ -118,6 +118,8 @@ public:
 		class UMetaHumanPerformance* Performance = nullptr;
 		bool bEnableFootLocking = true;
 		bool bEnableTiltCorrection = true;
+		/** Estimate the camera of every frame (moving or panning camera); UMetaHumanPerformance::bEstimateCameraMotion */
+		bool bEstimateCameraMotion = false;
 
 		TSharedPtr<FBodyTrackerDataInterface> BodyTrackerData;
 
