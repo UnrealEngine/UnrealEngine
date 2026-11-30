@@ -29,6 +29,14 @@ namespace UE::UAF
 		
 		UE_API void SetAdditiveWeight(float InWeight);
 		UE_API float GetAdditiveWeight() const;
+
+		/**
+		 * Sets the blend mask that weights the additive per value.
+		 * This call is the only place that checks the bone weights of a skeleton blend mask against its skeleton, so call it again after the weights change.
+		 * A skeleton blend mask without a skeleton, or with a bone weight count that differs from the bone count of its skeleton, gives no bone the additive.
+		 * Curves and attributes still use the mask weights.
+		 * The op logs a warning when the mask changes to such a mask, or when the bone weights of the same mask stop matching.
+		 */
 		UE_API void SetBlendMask(const TObjectPtr<UUAFBlendMask> InBlendMask);
 
 		// Applies the additive onto the base in place.
@@ -51,6 +59,10 @@ namespace UE::UAF
 		// The uniform weight to apply the additive with 
 		UPROPERTY(VisibleAnywhere, Category = Default)
 		float AdditiveWeight = 1.0f;
+
+		// True when SetBlendMask found a skeleton blend mask without a skeleton, or with a bone weight count that differs from the bone count of its skeleton.
+		// BuildPerValueWeights then gives every bone a zero weight.
+		bool bHasStaleMaskBoneWeights = false;
 	};
 }
 
