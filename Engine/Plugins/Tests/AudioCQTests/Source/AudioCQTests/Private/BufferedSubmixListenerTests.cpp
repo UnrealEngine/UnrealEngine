@@ -326,8 +326,11 @@ TEST_CLASS_WITH_FLAGS(BufferedSubmixListener_SmokeTest, "Audio.Mixer", EAutomati
 
 	AFTER_EACH()
 	{
-		VoiceChatSim->Stop();
-		VoiceChatSim.Reset();
+		if (VoiceChatSim)
+		{
+			VoiceChatSim->Stop();
+			VoiceChatSim.Reset();
+		}
 
 		if (SineGenerator)
 		{
