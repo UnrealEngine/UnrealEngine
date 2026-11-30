@@ -14,6 +14,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/ScopeExit.h"
+#include "GrpcCoreNghttp2/GrpcCoreNghttp2Module.h"
 #include "Nghttp2/Nghttp2Transport.h"
 #include "Threading/GrpcPumpHost.h"
 #include "Threading/GrpcTransportSettings.h"
@@ -360,6 +361,7 @@ TEST_CASE("TransportThread::Commands behind the self-releasing command still pos
 TEST_CASE("TransportThread::A stale execution context is inert after the join and never matches a new thread",
 	"[GrpcCoreNghttp2][TransportThread][MustPass]")
 {
+	UE::Grpc::Nghttp2::Test::FScopedLogSuppression QuietDroppedCommands(LogGrpcNghttp2); // the race drops posts after the stop on purpose
 	INFO("A previous test leaked a reference to the transport thread (a holder is still alive)");
 	REQUIRE_FALSE(FGrpcTransportThread::HasLiveInstanceForTesting());
 	TSharedPtr<IGrpcExecutionContext> Old;
@@ -492,6 +494,7 @@ TEST_CASE("TransportThread::Concurrent Acquire and release never yields a dead t
 TEST_CASE("TransportThread::Contexts survive the last release racing with concurrent Post",
 	"[GrpcCoreNghttp2][TransportThread][MustPass]")
 {
+	UE::Grpc::Nghttp2::Test::FScopedLogSuppression QuietDroppedCommands(LogGrpcNghttp2); // the race drops posts after the stop on purpose
 	for (int32 Round = 0; Round < 50; ++Round)
 	{
 		REQUIRE_FALSE(FGrpcTransportThread::HasLiveInstanceForTesting());
@@ -545,6 +548,7 @@ TEST_CASE("TransportThread::Contexts survive the last release racing with concur
 TEST_CASE("TransportThread::Once stopping, posts from other threads are refused and queued commands still run",
 	"[GrpcCoreNghttp2][TransportThread][MustPass]")
 {
+	UE::Grpc::Nghttp2::Test::FScopedLogSuppression QuietDroppedCommands(LogGrpcNghttp2); // the race drops posts after the stop on purpose
 	// Regression (seen on a platform): posts from other threads were accepted until after the final drain, and each drain runs until
 	// the queue is empty, so producers that kept posting kept a stopping thread alive. Declared before the thread: the
 	// commands use them until the join.
@@ -584,6 +588,7 @@ TEST_CASE("TransportThread::Once stopping, posts from other threads are refused 
 TEST_CASE("TransportThread::A last release stops the thread while other threads keep posting faster than it runs commands",
 	"[GrpcCoreNghttp2][TransportThread][MustPass]")
 {
+	UE::Grpc::Nghttp2::Test::FScopedLogSuppression QuietDroppedCommands(LogGrpcNghttp2); // the race drops posts after the stop on purpose
 	// A failure on a platform of "Contexts survive the last release racing with concurrent Post", made deterministic: each
 	// command costs the thread about 100 us while 4 producers post one every 20 us, so the queue never empties while
 	// they run. The thread must still stop: once it is stopping, their posts are refused.
@@ -682,6 +687,7 @@ TEST_CASE("TransportThread::Cancelling a timer that holds the last reference doe
 TEST_CASE("TransportThread::After an explicit Stop, AddTimer is rejected and rejected closures holding the last reference are safe",
 	"[GrpcCoreNghttp2][TransportThread][MustPass]")
 {
+	UE::Grpc::Nghttp2::Test::FScopedLogSuppression QuietDroppedCommands(LogGrpcNghttp2); // the race drops posts after the stop on purpose
 	INFO("A previous test leaked a reference to the transport thread (a holder is still alive)");
 	REQUIRE_FALSE(FGrpcTransportThread::HasLiveInstanceForTesting());
 	TSharedPtr<FGrpcTransportThread, ESPMode::ThreadSafe> Thread = FGrpcTransportThread::Acquire();
@@ -737,6 +743,7 @@ TEST_CASE("TransportThread::After an explicit Stop, AddTimer is rejected and rej
 TEST_CASE("TransportThread::Raw Post of a closure holding the last reference after an explicit Stop is safe",
 	"[GrpcCoreNghttp2][TransportThread][MustPass]")
 {
+	UE::Grpc::Nghttp2::Test::FScopedLogSuppression QuietDroppedCommands(LogGrpcNghttp2); // the race drops posts after the stop on purpose
 	INFO("A previous test leaked a reference to the transport thread (a holder is still alive)");
 	REQUIRE_FALSE(FGrpcTransportThread::HasLiveInstanceForTesting());
 	TSharedPtr<FGrpcTransportThread, ESPMode::ThreadSafe> Thread = FGrpcTransportThread::Acquire();

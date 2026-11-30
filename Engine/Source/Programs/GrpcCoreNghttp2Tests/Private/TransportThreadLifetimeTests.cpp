@@ -32,6 +32,7 @@
 #include "GrpcCore/GrpcResult.h"
 #include "GrpcCore/GrpcStatus.h"
 
+#include "GrpcCoreNghttp2/GrpcCoreNghttp2Module.h"
 #include "Harness/GrpcNghttp2TestUtils.h"
 #include "Nghttp2/Nghttp2Common.h"
 #include "Threading/GrpcTransportSettings.h"
@@ -282,6 +283,7 @@ TEST_CASE("GrpcCoreNghttp2::TransportThread destroying the channel on the game t
 TEST_CASE("GrpcCoreNghttp2::TransportThread module shutdown with 32 calls in flight completes every call and delivers queued completions",
 	"[GrpcCoreNghttp2][TransportThreadLifetime][MustPass]")
 {
+	UE::Grpc::Nghttp2::Test::FScopedLogSuppression QuietDroppedCommands(LogGrpcNghttp2); // the race drops posts after the stop on purpose
 	if (!TransportThreadModeAvailable())
 	{
 		SKIP("TransportThread mode is disabled in this process");
@@ -402,6 +404,7 @@ TEST_CASE("GrpcCoreNghttp2::TransportThread module shutdown does not wait for a 
 TEST_CASE("GrpcCoreNghttp2::TransportThread calls started after the transport thread stopped complete Unavailable",
 	"[GrpcCoreNghttp2][TransportThreadLifetime][MustPass]")
 {
+	UE::Grpc::Nghttp2::Test::FScopedLogSuppression QuietDroppedCommands(LogGrpcNghttp2); // the race drops posts after the stop on purpose
 	if (!TransportThreadModeAvailable())
 	{
 		SKIP("TransportThread mode is disabled in this process");
@@ -465,6 +468,7 @@ TEST_CASE("GrpcCoreNghttp2::TransportThread calls started after the transport th
 TEST_CASE("GrpcCoreNghttp2::TransportThread a Cancel dropped by the stopped context is harmless and the call is freed",
 	"[GrpcCoreNghttp2][TransportThreadLifetime][MustPass]")
 {
+	UE::Grpc::Nghttp2::Test::FScopedLogSuppression QuietDroppedCommands(LogGrpcNghttp2); // the race drops posts after the stop on purpose
 	if (!TransportThreadModeAvailable())
 	{
 		SKIP("TransportThread mode is disabled in this process");

@@ -14,7 +14,10 @@
 #include "HAL/PlatformTime.h"
 #include "GrpcCore/GrpcCalls.h"
 #include "GrpcCore/GrpcExecutionContext.h"
+#include "GrpcCore/GrpcCoreModule.h"
 #include "GrpcCore/GrpcExecutionContextInternal.h"
+
+#include "GrpcTestUtils.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -271,6 +274,7 @@ TEST_CASE("Grpc::GameThreadContext does not fire a timer early when tick deltas 
 
 TEST_CASE("Grpc::GameThreadContext registers one ticker delegate when worker posts race shutdown and restart", "[ExecutionContext]")
 {
+	GrpcTest::FScopedLogSuppression QuietShutdownRace(LogGrpcCore); // the shutdown race logs this Warning on purpose
 	FScopedGameThreadTestClock TestClock; // fast-forwards timers with synthetic tick deltas
 	struct FRestart
 	{
