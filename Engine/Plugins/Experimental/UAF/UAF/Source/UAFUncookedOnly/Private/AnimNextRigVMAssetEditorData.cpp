@@ -4334,7 +4334,14 @@ TArray<FUAFBindingSourceInfo> UUAFRigVMAssetLibrary::GetBindingSources(UUAFRigVM
 }
 URigVMLibraryNode* UUAFRigVMAssetEditorData::AddFunction(FName InFunctionName, bool bInMutable, bool bInSetupUndoRedo, bool bPrintPythonCommand)
 {
-	URigVMController* Controller = RigVMClient.GetOrCreateController(GetLocalFunctionLibrary());
+	const URigVMFunctionLibrary* FunctionLibrary = GetOrCreateLocalFunctionLibrary(bInSetupUndoRedo);
+	URigVMController* Controller = RigVMClient.GetOrCreateController(FunctionLibrary);
+	if (Controller == nullptr)
+	{
+		ReportError(*FString::Printf(TEXT("UUAFRigVMAssetEditorData::AddFunction: Asset '%s' has no controller for its function library."), *GetPathName()));
+		return nullptr;
+	}
+
 	URigVMLibraryNode* Node = Controller->AddFunctionToLibrary(InFunctionName, bInMutable, FVector2D::ZeroVector, bInSetupUndoRedo, false);
 	
 	if (bPrintPythonCommand)
