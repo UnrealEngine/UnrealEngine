@@ -26,6 +26,14 @@ Use original section bounds for alignment: skirts expand render bounds and can o
 
 In the editor the query returns preview sections, built from the preview build variant, and they can be much larger than runtime sections: a whole partition can be a single preview section. On every execution the sampler unwraps the whole mesh of each overlapping section into a position texture at section resolution (section extent divided by surface texel size, rounded up to whole tiles), and only then clips points to the generation bounds. Per-cell bake time and memory therefore scale with section size, not cell size, and a finer grid repeats the full-section bake more often. Sections whose resolution exceeds the GPU texture limit are skipped with an error. Count the preview sections and read their bounds before choosing the grid, and report the bake cost and any difference from the runtime sections. Do not change preview build settings to reduce it without asking.
 
+## Streaming readiness
+
+Check `pcg.RuntimeGeneration.EnableWorldStreamingQueries` and that the scheduling policy waits for streaming on the query/sampling grid.
+
+Inspect the selected runtime terrain's actual streaming-cell data layers (or its World Partition transformer settings); empty actor `data_layer_assets` alone is inconclusive. Compare them with the grass scheduling policy's `world_partition_target_data_layers`. During setup or an authorized fix, merge only missing required layers using `set_world_partition_target_data_layers`, preserve existing dependencies, read back and save. Terrain outside data layers needs no data-layer entry; an empty target-grid list does not include every data layer. Avoid unrelated platform layers.
+
+For query semantics, see `PCGRuntimeGenScheduler.cpp` (`IsWorldStreamingComplete`) and `WorldPartitionRuntimeHashSet.cpp` (`ShouldAddCell`).
+
 ## Terrain and mask branch
 
 Use Unbounded as the graph default with hierarchical generation enabled. Set a bounded scattering grid before the section query using its execution dependency pin:
@@ -52,7 +60,7 @@ Get Mesh Terrain Section has two paths:
 
 With exclusion on and an empty list nothing is excluded. Every compiled variant is then emitted, which can include non-render variants, such as gameplay data, that describe the same surface as the render sections. For grass, list the render variants resolved above and turn exclusion off.
 
-Compiled sections exist only after the Mesh Partition has been built for those variants. In a level that has never been built, PIE finds no sections and generates nothing; that is not a graph defect. Verify preview and cooked selection separately.
+Runtime queries need built, loaded compiled sections for the selected variants. PIE can build missing sections asynchronously; verify [streaming readiness](#streaming-readiness) and check preview/runtime selection separately.
 
 The live query's emit_multiple_sections=false selects only the section with the largest overlap volume. Use that deliberately only when one section covers the intended surface. For coverage spanning sections, configure multiple-section output and verify downstream processing of all data items, omissions and duplicates. Do not combine overlapping representations indiscriminately or move terrain to make a query fit one cell.
 

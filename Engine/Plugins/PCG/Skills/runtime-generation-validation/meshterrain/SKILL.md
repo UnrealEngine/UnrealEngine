@@ -23,6 +23,10 @@ Trace culling through the actual mesh selector. Primitive-table `EndCullDistance
 
 Preserve valid custom distances. A proposed correction may retain 100 m culling and use approximately 110 m generation as an initial allowance, then verify travel speed and generation latency. Do not silently apply it or impose the shared new-setup defaults on an existing graph.
 
+## Streaming readiness
+
+Follow the [setup readiness check](../../runtime-generation-setup/meshterrain/SKILL.md#streaming-readiness); report dependencies as satisfied, missing, unnecessary or unverified. Validation alone does not authorize changes. Verify first-generation section availability in fresh PIE/standalone when authorized: grass appearing only after regeneration can indicate a readiness race and does not validate startup.
+
 ## Surface sections, bounds and channels
 
 Apply [the setup grid-selection procedure](../../runtime-generation-setup/meshterrain/SKILL.md#choose-the-execution-grid-from-meshterrain). Compare MT sections with effective PCG query/sampling bounds, including multipliers and grid transitions. Report size/alignment mismatches and their rationale; a measured, intentional finer grid is not inherently defective.
