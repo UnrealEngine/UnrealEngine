@@ -39,7 +39,9 @@ FSkyLightVisibilityData GetSkyLightVisibilityData(float3 SkyLightingNormal, cons
 	#if USE_DIRECTIONAL_OCCLUSION_ON_SKY_DIFFUSE
 	{
 		SkyVisibility = length(BentNormal);
-		float3 NormalizedBentNormal = BentNormal / (max(SkyVisibility, .00001f));
+		// A fully occluded bent normal can be exactly 0 (FP16 underflow); normalized, it zeroes DotProductFactor and bypasses MinOcclusion.
+		// Bias toward WorldNormal: 1e-4 is near the smallest FP16 normal value (6.1e-5), so bent normals much longer than that barely change.
+		float3 NormalizedBentNormal = normalize(BentNormal + WorldNormal * 1e-4f);
 
 		// Use more bent normal in corners
 		float BentNormalWeightFactor = SkyVisibility;
