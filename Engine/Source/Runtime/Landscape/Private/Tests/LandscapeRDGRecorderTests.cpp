@@ -5,7 +5,8 @@
 #include "RenderGraphBuilder.h"
 #include "RenderingThread.h"
 
-#if WITH_DEV_AUTOMATION_TESTS
+// Disabled until its async render graph passes compile in AutoRTFMEngineTests.
+#if 0 && WITH_DEV_AUTOMATION_TESTS
 
 namespace UE::Landscape
 {
