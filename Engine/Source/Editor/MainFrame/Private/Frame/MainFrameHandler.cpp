@@ -7,6 +7,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "HAL/PlatformSplash.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 
 static bool ShowRestoreAssetsPromptOnStartup = true;
@@ -36,6 +37,8 @@ void FMainFrameHandler::ShowMainFrameWindow(TSharedRef<SWindow> Window, const bo
 
 		LevelEditor.StartPlayInEditorSession();
 		Window->ShowWindow();
+		// Not deferred until the main window has been drawn, as a long first frame would keep the splash screen up over it
+		FPlatformSplash::Hide();
 		// Ensure the window is at the front or else we could end up capturing and locking the mouse to a window that isn't visible
 		bool bForceWindowToFront = true;
 		Window->BringToFront( bForceWindowToFront );
@@ -69,6 +72,8 @@ void FMainFrameHandler::ShowMainFrameWindow(TSharedRef<SWindow> Window, const bo
 
 		// Show the window!
 		Window->ShowWindow();
+		// Not deferred until the main window has been drawn, as a long first frame would keep the splash screen up over it
+		FPlatformSplash::Hide();
 
 		if( bStartImmersive )
 		{

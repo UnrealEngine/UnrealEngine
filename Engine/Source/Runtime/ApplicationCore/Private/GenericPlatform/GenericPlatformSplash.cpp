@@ -57,11 +57,6 @@ static TAutoConsoleVariable<bool> CVarSplashShowInGame(
 	true,
 	TEXT("Whether to show the splash screen when starting the game (default = true). Ignored by the editor."));
 
-void FGenericPlatformSplash::HideAfterMainWindowShown()
-{
-	FPlatformSplash::Hide();
-}
-
 bool FGenericPlatformSplash::IsSplashAllowed()
 {
 	return GIsEditor || CVarSplashShowInGame.GetValueOnAnyThread();

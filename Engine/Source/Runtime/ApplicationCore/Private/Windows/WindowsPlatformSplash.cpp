@@ -111,7 +111,6 @@ struct FSplashScreenStartupState
 	std::atomic<bool> bWasPrompted = false;
 	/** Where the time elapsed and left is drawn. Only used by the splash thread. */
 	RECT TimeLeftRect = {};
-	FDelegateHandle EndFrameHandle;
 	FDelegateHandle PreExitHandle;
 };
 static FSplashScreenStartupState GSplashScreenStartup;
@@ -1162,9 +1161,7 @@ void FWindowsPlatformSplash::Hide()
 		GSplashScreenStartup.bShownEarly = false;
 		GSplashScreenStartup.bEarlyHighDPI = false;
 		GSplashScreenStartup.bBrandingPending = false;
-		FCoreDelegates::OnEndFrame.Remove(GSplashScreenStartup.EndFrameHandle);
 		FCoreDelegates::OnPreExit.Remove(GSplashScreenStartup.PreExitHandle);
-		GSplashScreenStartup.EndFrameHandle.Reset();
 		GSplashScreenStartup.PreExitHandle.Reset();
 
 		// Only startups that got as far as running the engine count towards the estimate for the next one
@@ -1176,15 +1173,6 @@ void FWindowsPlatformSplash::Hide()
 			}
 			SaveBranding();
 		}
-	}
-}
-
-void FWindowsPlatformSplash::HideAfterMainWindowShown()
-{
-	// The main window has nothing on it until the engine frame that draws it for the first time has ended
-	if (GSplashScreenThread && !GSplashScreenStartup.EndFrameHandle.IsValid())
-	{
-		GSplashScreenStartup.EndFrameHandle = FCoreDelegates::OnEndFrame.AddStatic(&FWindowsPlatformSplash::Hide);
 	}
 }
 

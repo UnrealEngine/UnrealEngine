@@ -109,9 +109,6 @@ struct FGenericPlatformSplash
 	/** Hide the splash screen. */
 	inline static void Hide() { }
 
-	/** Hide the splash screen once the main window, which is created after this call, has been drawn. Platforms that can't do that hide it right away. */
-	APPLICATIONCORE_API static void HideAfterMainWindowShown();
-
 	/** Checks Splash.ShowInGame; editor sessions bypass this setting. */
 	APPLICATIONCORE_API static bool IsSplashAllowed();
 

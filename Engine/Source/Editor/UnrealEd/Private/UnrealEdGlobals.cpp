@@ -360,9 +360,6 @@ int32 EditorInit( IEngineLoop& EngineLoop )
 
 	// =================== CORE EDITOR INIT FINISHED ===================
 
-	// The splash screen stays up until the main window has been drawn
-	FPlatformSplash::HideAfterMainWindowShown();
-
 	// Are we in immersive mode?
 	const bool bIsImmersive = FPaths::IsProjectFilePathSet() && FParse::Param( FCommandLine::Get(), TEXT( "immersive" ) );
 	const bool bIsPlayInEditorRequested = FPaths::IsProjectFilePathSet() && FParse::Param(FCommandLine::Get(), TEXT("pie"));

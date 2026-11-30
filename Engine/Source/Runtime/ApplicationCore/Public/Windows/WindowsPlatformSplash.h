@@ -23,9 +23,6 @@ struct FWindowsPlatformSplash
 	/** Hide the splash screen. */
 	static APPLICATIONCORE_API void Hide();
 
-	/** Keep the splash screen up while the main window is created, and hide it when the next engine frame ends, which is when that window has first been drawn. */
-	static APPLICATIONCORE_API void HideAfterMainWindowShown();
-
 	/**
 	 * Sets the progress displayed on the application icon (for startup/loading progress).
 	 *
