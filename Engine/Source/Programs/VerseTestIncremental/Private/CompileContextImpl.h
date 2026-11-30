@@ -9,7 +9,7 @@
 class FCompileContext final : public ICompileContext
 {
 public:
-	explicit FCompileContext(ICompileSession& InSession);
+	FCompileContext(ICompileSession& InSession, const FIoHash& InQueryIdentity);
 
 	FCompileContext(const FCompileContext&) = delete;
 	FCompileContext& operator=(const FCompileContext&) = delete;
@@ -18,21 +18,13 @@ public:
 
 	virtual ICompileSession& GetSession() override;
 
-	virtual void NotifyHandleAllocated(const FIoHash& Identity) override;
-
 	virtual void NotifyHandleOpened(const FIoHash& Identity) override;
 
-	virtual void FinalizeHandle(const FIoHash& Identity) override;
-
+	virtual void FinalizeHandle(const FIoHash& Identity, void* Object, const FDataItemType* Type) override;
+	virtual void FinalizeHandleBytes(const FIoHash& Identity, TArray64<uint8>&& Bytes) override;
 	virtual void FinalizeEmptyHandle(const FIoHash& Identity) override;
 
 	virtual void Suspend(const TCompileHandleUntyped& WaitingOnHandle) override;
-
-	// Finalizes what the query allocated and did not finalize itself
-	void FinalizeAllocatedHandles();
-
-	// Allocated by this query, not yet finalized
-	TArray<FIoHash> AllocatedIdentities;
 
 	// Handles the query read, each once, in the order it first read them
 	TArray<FOpenedHandle> OpenedHandles;
@@ -44,5 +36,11 @@ public:
 	FIoHash WaitingOnIdentity;
 
 private:
+	// Asserts that the handle is one the query produces
+	void CheckProducesHandle(const FIoHash& Identity) const;
+
 	ICompileSession& Session;
+
+	// Identity of the query that runs in the context
+	const FIoHash QueryIdentity;
 };

@@ -29,13 +29,13 @@ FCompileSession::~FCompileSession()
 	check(GCurrentCompileSession == this);
 	GCurrentCompileSession = nullptr;
 
-	for (const FDataItem& DataItem : DataItems)
+	for (const TPair<FIoHash, FHandleEntry>& Handle : Handles)
 	{
-		if (DataItem.Type != nullptr)
+		if (Handle.Value.Object != nullptr)
 		{
-			DataItem.Type->Destroy(DataItem.Memory);
+			Handle.Value.Type->Destroy(Handle.Value.Object);
+			FMemory::Free(Handle.Value.Object);
 		}
-		FMemory::Free(DataItem.Memory);
 	}
 }
 
@@ -58,7 +58,16 @@ void FCompileSession::Execute()
 
 		if (Executing->Fiber.IsFinished())
 		{
-			Executing->Context.FinalizeAllocatedHandles();
+			const FIoHash OutputIdentity = MakeHandleIdentity(Executing->Record.Request.Identity, 0);
+			const bool bFinalizedOutput = GetDataItemState(OutputIdentity) == EDataItemState::Finalized;
+			if (!bFinalizedOutput)
+			{
+				const FQueryRegistration* Registration = FindQueryRegistrationByBaseIdentity(Executing->Record.Request.BaseIdentity);
+				UE_LOGF(LogVerseCompileSession, Error, "Query %hs returned without finalizing its output handle %ls.",
+					Registration != nullptr ? Registration->Name : "<unregistered>", *LexToString(OutputIdentity));
+			}
+			check(bFinalizedOutput);
+
 			Executing->Record.State = EQueryExecutionState::Completed;
 			Executing->Record.Result.NumHandles = 1;
 
@@ -121,7 +130,7 @@ void FCompileSession::WakeWaitingQueries(const TArray<FIoHash>& FilledIdentities
 
 bool FCompileSession::AreInputsFilled(const FQueryRequest& Request)
 {
-	for (const FIoHash& InputIdentity : Request.InputIdentities)
+	for (const FIoHash& InputIdentity : Request.InputHandleDependencies)
 	{
 		if (GetDataItemState(InputIdentity) != EDataItemState::Finalized)
 		{
@@ -137,12 +146,13 @@ EQueryExecutionState FCompileSession::GetQueryExecutionState(const FIoHash& Quer
 	return Record != nullptr ? (*Record)->State : EQueryExecutionState::NotRequested;
 }
 
-void FCompileSession::CreateDataItemSlot(const FIoHash& Identity)
+void FCompileSession::CreateHandle(const FIoHash& Identity, const FIoHash& ProducingQuery)
 {
-	check(!Identity.IsZero() && !DataItemIndices.Contains(Identity));
+	check(!Identity.IsZero() && !Handles.Contains(Identity));
 
-	DataItemIndices.Add(Identity, DataItems.AddDefaulted());
-	DataItems.Last().Identity = Identity;
+	FHandleEntry Handle;
+	Handle.ProducingQuery = ProducingQuery;
+	Handles.Add(Identity, MoveTemp(Handle));
 }
 
 void FCompileSession::CountReusedRequest(const FIoHash& QueryIdentity)
@@ -157,109 +167,119 @@ void FCompileSession::CountReusedRequest(const FIoHash& QueryIdentity)
 	}
 }
 
-void* FCompileSession::AllocateDataItem(const FIoHash& Identity, uint64 Size, uint64 Alignment, const FDataItemType* Type)
+void FCompileSession::FinalizeDataItem(const FIoHash& Identity, void* Object, const FDataItemType* Type)
 {
-	FDataItem& DataItem = GetDataItemSlot(Identity);
-	checkf(DataItem.State == EDataItemState::Pending, TEXT("Handle %ls was allocated twice, or after it was finalized as empty."), *LexToString(Identity));
+	check(Object != nullptr && Type != nullptr);
 
-	DataItem.Memory = FMemory::MallocZeroed(Size, static_cast<uint32>(Alignment));
-	DataItem.Size = Size;
-	DataItem.Type = Type;
-	DataItem.State = EDataItemState::Allocated;
-	return DataItem.Memory;
-}
+	FHandleEntry& Handle = GetHandleEntry(Identity);
+	checkf(Handle.State == EDataItemState::Pending, TEXT("Handle %ls was finalized twice."), *LexToString(Identity));
 
-void FCompileSession::FinalizeDataItem(const FIoHash& Identity)
-{
-	FDataItem& DataItem = GetDataItemSlot(Identity);
-	check(DataItem.State == EDataItemState::Allocated);
+	Handle.Type = Type;
+	Handle.Object = Object;
+	FinalizeWithContent(Handle, Type->Save(Object));
 
-	if (DataItem.Type == nullptr)
+	if (CVarPedanticContentHash.GetValueOnAnyThread())
 	{
-		DataItem.ContentHash = FIoHash::HashBuffer(DataItem.Memory, DataItem.Size);
-	}
-	else
-	{
-		DataItem.SavedBlob = DataItem.Type->Save(DataItem.Memory);
-		const TArray64<uint8>& Blob = DataItem.SavedBlob;
-		DataItem.ContentHash = FIoHash::HashBuffer(Blob.GetData(), static_cast<uint64>(Blob.Num()));
-
-		if (CVarPedanticContentHash.GetValueOnAnyThread())
+		TArray64<uint8> BlobAgain;
+		if (!Type->Resave(MakeMemoryView(Contents.FindChecked(Handle.ContentHash)), BlobAgain))
 		{
-			TArray64<uint8> BlobAgain;
-			if (!DataItem.Type->Resave(MakeMemoryView(Blob), BlobAgain))
+			UE_LOGF(LogVerseCompileSession, Error, "Handle %ls: the saved value could not be loaded back.", *LexToString(Identity));
+		}
+		else
+		{
+			const FIoHash HashAgain = FIoHash::HashBuffer(BlobAgain.GetData(), static_cast<uint64>(BlobAgain.Num()));
+			if (HashAgain != Handle.ContentHash)
 			{
-				UE_LOGF(LogVerseCompileSession, Error, "Handle %ls: the saved value could not be loaded back.", *LexToString(Identity));
-			}
-			else
-			{
-				const FIoHash HashAgain = FIoHash::HashBuffer(BlobAgain.GetData(), static_cast<uint64>(BlobAgain.Num()));
-				if (HashAgain != DataItem.ContentHash)
-				{
-					UE_LOGF(LogVerseCompileSession, Error, "Handle %ls: the value does not survive a save and load. Content hash %ls, after loading and saving again %ls.",
-						*LexToString(Identity), *LexToString(DataItem.ContentHash), *LexToString(HashAgain));
-				}
+				UE_LOGF(LogVerseCompileSession, Error, "Handle %ls: the value does not survive a save and load. Content hash %ls, after loading and saving again %ls.",
+					*LexToString(Identity), *LexToString(Handle.ContentHash), *LexToString(HashAgain));
 			}
 		}
 	}
+}
 
-	DataItem.State = EDataItemState::Finalized;
+void FCompileSession::FinalizeDataItemBytes(const FIoHash& Identity, TArray64<uint8>&& Bytes)
+{
+	FHandleEntry& Handle = GetHandleEntry(Identity);
+	checkf(Handle.State == EDataItemState::Pending, TEXT("Handle %ls was finalized twice."), *LexToString(Identity));
+
+	FinalizeWithContent(Handle, MoveTemp(Bytes));
+}
+
+void FCompileSession::FinalizeWithContent(FHandleEntry& Handle, TArray64<uint8>&& Bytes)
+{
+	Handle.ContentHash = FIoHash::HashBuffer(Bytes.GetData(), static_cast<uint64>(Bytes.Num()));
+	Handle.State = EDataItemState::Finalized;
+
+	if (!Contents.Contains(Handle.ContentHash))
+	{
+		Contents.Add(Handle.ContentHash, MoveTemp(Bytes));
+	}
 }
 
 void FCompileSession::FinalizeEmptyDataItem(const FIoHash& Identity)
 {
-	FDataItem& DataItem = GetDataItemSlot(Identity);
-	checkf(DataItem.State == EDataItemState::Pending, TEXT("Handle %ls was finalized as empty after it was allocated or finalized."), *LexToString(Identity));
+	FHandleEntry& Handle = GetHandleEntry(Identity);
+	checkf(Handle.State == EDataItemState::Pending, TEXT("Handle %ls was finalized twice."), *LexToString(Identity));
 
-	DataItem.State = EDataItemState::Finalized;
-	DataItem.bEmpty = true;
+	Handle.State = EDataItemState::Finalized;
 }
 
 EDataItemState FCompileSession::GetDataItemState(const FIoHash& Identity)
 {
-	return GetDataItemSlot(Identity).State;
+	return GetHandleEntry(Identity).State;
+}
+
+FIoHash FCompileSession::GetDataItemProducingQuery(const FIoHash& Identity)
+{
+	return GetHandleEntry(Identity).ProducingQuery;
 }
 
 void* FCompileSession::GetDataItem(const FIoHash& Identity)
 {
-	const FDataItem& DataItem = GetDataItemSlot(Identity);
-	checkf(DataItem.State == EDataItemState::Finalized, TEXT("Handle %ls was read before it was finalized."), *LexToString(Identity));
-	return DataItem.Memory;
+	const FHandleEntry& Handle = GetFinalizedHandleEntry(Identity);
+	if (Handle.ContentHash.IsZero())
+	{
+		return nullptr;
+	}
+	return Handle.Type != nullptr ? Handle.Object : Contents.FindChecked(Handle.ContentHash).GetData();
 }
 
 bool FCompileSession::IsDataItemEmpty(const FIoHash& Identity)
 {
-	const FDataItem& DataItem = GetDataItemSlot(Identity);
-	checkf(DataItem.State == EDataItemState::Finalized, TEXT("Handle %ls was read before it was finalized."), *LexToString(Identity));
-	return DataItem.bEmpty;
+	return GetFinalizedHandleEntry(Identity).ContentHash.IsZero();
 }
 
 FMemoryView FCompileSession::GetDataItemBytes(const FIoHash& Identity)
 {
-	const FDataItem& DataItem = GetDataItemSlot(Identity);
-	checkf(DataItem.State == EDataItemState::Finalized, TEXT("Handle %ls was read before it was finalized."), *LexToString(Identity));
-	return FMemoryView(DataItem.Memory, DataItem.Size);
+	const FHandleEntry& Handle = GetFinalizedHandleEntry(Identity);
+	checkf(Handle.Type == nullptr, TEXT("Handle %ls holds a typed value, not raw bytes."), *LexToString(Identity));
+	return Handle.ContentHash.IsZero() ? FMemoryView() : MakeMemoryView(Contents.FindChecked(Handle.ContentHash));
 }
 
 FIoHash FCompileSession::GetDataItemContentHash(const FIoHash& Identity)
 {
-	const FDataItem& DataItem = GetDataItemSlot(Identity);
-	checkf(DataItem.State == EDataItemState::Finalized, TEXT("Handle %ls was read before it was finalized."), *LexToString(Identity));
-	return DataItem.ContentHash;
+	return GetFinalizedHandleEntry(Identity).ContentHash;
 }
 
-FCompileSession::FDataItem& FCompileSession::GetDataItemSlot(const FIoHash& Identity)
+FCompileSession::FHandleEntry& FCompileSession::GetHandleEntry(const FIoHash& Identity)
 {
-	const int32* Index = DataItemIndices.Find(Identity);
-	checkf(Index != nullptr, TEXT("Handle %ls does not exist."), *LexToString(Identity));
-	return DataItems[*Index];
+	FHandleEntry* Handle = Handles.Find(Identity);
+	checkf(Handle != nullptr, TEXT("Handle %ls does not exist."), *LexToString(Identity));
+	return *Handle;
+}
+
+FCompileSession::FHandleEntry& FCompileSession::GetFinalizedHandleEntry(const FIoHash& Identity)
+{
+	FHandleEntry& Handle = GetHandleEntry(Identity);
+	checkf(Handle.State == EDataItemState::Finalized, TEXT("Handle %ls was read before it was finalized."), *LexToString(Identity));
+	return Handle;
 }
 
 void FCompileSession::EnqueueQuery(FQueryRequest&& Query)
 {
 	check(!ExecutionRecords.Contains(Query.Identity));
 
-	CreateDataItemSlot(MakeHandleIdentity(Query.Identity, 0));
+	CreateHandle(MakeHandleIdentity(Query.Identity, 0), Query.Identity);
 
 	const FIoHash Identity = Query.Identity;
 	TUniquePtr<FExecutionRecord>& Record = ExecutionRecords.Add(Identity, MakeUnique<FExecutionRecord>());

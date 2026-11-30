@@ -5,8 +5,8 @@
 #include "CompileContext.h"
 #include "CompileSession.h"
 
-#include "HAL/UnrealMemory.h"
 #include "Misc/AssertionMacros.h"
+#include "Templates/UnrealTemplate.h"
 
 ICompileSession* GCurrentCompileSession = nullptr;
 
@@ -66,11 +66,11 @@ FIoHash TCompileHandleUntyped::GetContentHash() const
 	return GCurrentCompileSession->GetDataItemContentHash(Identity);
 }
 
-void FOutputHandleUntyped::Finalize() const
+void FOutputHandleUntyped::FinalizeBytes(TArray64<uint8>&& Bytes) const
 {
 	check(!Identity.IsZero());
 	check(GCurrentCompileContext != nullptr);
-	GCurrentCompileContext->FinalizeHandle(Identity);
+	GCurrentCompileContext->FinalizeHandleBytes(Identity, MoveTemp(Bytes));
 }
 
 void FOutputHandleUntyped::FinalizeEmpty() const
@@ -80,17 +80,9 @@ void FOutputHandleUntyped::FinalizeEmpty() const
 	GCurrentCompileContext->FinalizeEmptyHandle(Identity);
 }
 
-FMutableMemoryView FOutputHandleUntyped::AllocateBytes(uint64 Size) const
-{
-	return FMutableMemoryView(AllocateUntyped(Size, DEFAULT_ALIGNMENT, nullptr), Size);
-}
-
-void* FOutputHandleUntyped::AllocateUntyped(uint64 Size, uint64 Alignment, const FDataItemType* Type) const
+void FOutputHandleUntyped::FinalizeUntyped(void* Object, const FDataItemType* Type) const
 {
 	check(!Identity.IsZero());
-	check(GCurrentCompileSession != nullptr);
 	check(GCurrentCompileContext != nullptr);
-	void* Memory = GCurrentCompileSession->AllocateDataItem(Identity, Size, Alignment, Type);
-	GCurrentCompileContext->NotifyHandleAllocated(Identity);
-	return Memory;
+	GCurrentCompileContext->FinalizeHandle(Identity, Object, Type);
 }

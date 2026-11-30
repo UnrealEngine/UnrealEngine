@@ -6,8 +6,10 @@
 
 #include "Containers/Array.h"
 #include "HAL/Platform.h"
+#include "HAL/UnrealMemory.h"
 #include "IO/IoHash.h"
 #include "Memory/MemoryView.h"
+#include "Templates/UnrealTemplate.h"
 
 #include <new>
 
@@ -67,18 +69,15 @@ inline const FDataItemType TDataItemType = {
 class FOutputHandleUntyped : public TCompileHandleUntyped
 {
 public:
-	/** Fills the pending slot with Size zeroed bytes. Call once. Readers do not see it until it is finalized. */
-	FMutableMemoryView AllocateBytes(uint64 Size) const;
+	/** Publishes the bytes as the handle's value. A handle is finalized once. */
+	void FinalizeBytes(TArray64<uint8>&& Bytes) const;
 
-	/** Publishes the value to readers; do not write to it afterwards. Done automatically when the query returns. */
-	void Finalize() const;
-
-	/** Publishes the slot with no value. Call in place of allocating. */
+	/** Publishes the handle with no value. */
 	void FinalizeEmpty() const;
 
 protected:
-	/** Type is null for raw bytes. */
-	void* AllocateUntyped(uint64 Size, uint64 Alignment, const FDataItemType* Type) const;
+	/** The session takes ownership of Object, which must be allocated with FMemory::Malloc. */
+	void FinalizeUntyped(void* Object, const FDataItemType* Type) const;
 };
 
 template <typename T>
@@ -104,12 +103,12 @@ class TOutputHandle : public FOutputHandleUntyped
 {
 public:
 	/**
-	 * Fills the pending slot with a default constructed T. Call once. Readers do not see it until it is finalized.
+	 * Publishes the value. A handle is finalized once.
 	 * T must be reflected for Ness, or have a custom Ness binding.
 	 */
-	T* Allocate() const;
+	void Finalize(T Value) const;
 
-	FMutableMemoryView AllocateBytes(uint64 Size) const = delete;
+	void FinalizeBytes(TArray64<uint8>&& Bytes) const = delete;
 };
 
 template <typename T>
@@ -137,8 +136,8 @@ const T* TCompileHandle<T>::Get() const
 }
 
 template <typename T>
-T* TOutputHandle<T>::Allocate() const
+void TOutputHandle<T>::Finalize(T Value) const
 {
-	void* Memory = AllocateUntyped(sizeof(T), alignof(T), &TDataItemType<T>);
-	return new (Memory) T();
+	void* Memory = FMemory::Malloc(sizeof(T), alignof(T));
+	FinalizeUntyped(new (Memory) T(MoveTemp(Value)), &TDataItemType<T>);
 }

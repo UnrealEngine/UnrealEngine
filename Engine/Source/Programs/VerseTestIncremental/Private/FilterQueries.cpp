@@ -24,13 +24,14 @@ void FilterSnippetQuery(ICompileContext& Context, TOutputHandle<FParsedSnippet> 
 	// The parsed snippet belongs to its handle, so the output is a copy.
 	const Verse::Vst::TNodeRef<Verse::Vst::Snippet> Snippet = ParsedSnippet->Vst->CloneNode().As<Verse::Vst::Snippet>();
 
-	FParsedSnippet* Filtered = OutHandle.Allocate();
-	Filtered->Vst = Snippet;
-	Filtered->Glitches = ParsedSnippet->Glitches;
+	FParsedSnippet Filtered;
+	Filtered.Vst = Snippet;
+	Filtered.Glitches = ParsedSnippet->Glitches;
 
 	// As CToolchain::ParseSnippet, the filter does not run on a snippet that has errors.
 	if (ParsedSnippet->HasErrors())
 	{
+		OutHandle.Finalize(MoveTemp(Filtered));
 		return;
 	}
 
@@ -43,6 +44,8 @@ void FilterSnippetQuery(ICompileContext& Context, TOutputHandle<FParsedSnippet> 
 
 	for (const uLang::TSRef<uLang::SGlitch>& Glitch : BuildContext._Diagnostics->GetGlitches())
 	{
-		Filtered->Glitches.Add(MakeGlitchRecord(*Glitch));
+		Filtered.Glitches.Add(MakeGlitchRecord(*Glitch));
 	}
+
+	OutHandle.Finalize(MoveTemp(Filtered));
 }

@@ -5,10 +5,15 @@
 #include "CompileSession.h"
 #include "Fiber.h"
 
+#include "Logging/LogMacros.h"
 #include "Misc/AssertionMacros.h"
+#include "Templates/UnrealTemplate.h"
 
-FCompileContext::FCompileContext(ICompileSession& InSession)
+DEFINE_LOG_CATEGORY_STATIC(LogVerseCompileContext, Display, All);
+
+FCompileContext::FCompileContext(ICompileSession& InSession, const FIoHash& InQueryIdentity)
 	: Session(InSession)
+	, QueryIdentity(InQueryIdentity)
 {
 }
 
@@ -22,11 +27,6 @@ ICompileSession& FCompileContext::GetSession()
 	return Session;
 }
 
-void FCompileContext::NotifyHandleAllocated(const FIoHash& Identity)
-{
-	AllocatedIdentities.Add(Identity);
-}
-
 void FCompileContext::NotifyHandleOpened(const FIoHash& Identity)
 {
 	if (!OpenedHandles.ContainsByPredicate([&Identity](const FOpenedHandle& Opened) { return Opened.Identity == Identity; }))
@@ -35,35 +35,50 @@ void FCompileContext::NotifyHandleOpened(const FIoHash& Identity)
 	}
 }
 
-void FCompileContext::FinalizeHandle(const FIoHash& Identity)
+void FCompileContext::FinalizeHandle(const FIoHash& Identity, void* Object, const FDataItemType* Type)
 {
-	const int32 NumRemoved = AllocatedIdentities.RemoveSingleSwap(Identity);
-	checkf(NumRemoved == 1, TEXT("Handle %ls was finalized twice, or by a query that did not allocate it."), *LexToString(Identity));
+	CheckProducesHandle(Identity);
+	Session.FinalizeDataItem(Identity, Object, Type);
+	FilledIdentities.Add(Identity);
+}
 
-	Session.FinalizeDataItem(Identity);
+void FCompileContext::FinalizeHandleBytes(const FIoHash& Identity, TArray64<uint8>&& Bytes)
+{
+	CheckProducesHandle(Identity);
+	Session.FinalizeDataItemBytes(Identity, MoveTemp(Bytes));
 	FilledIdentities.Add(Identity);
 }
 
 void FCompileContext::FinalizeEmptyHandle(const FIoHash& Identity)
 {
+	CheckProducesHandle(Identity);
 	Session.FinalizeEmptyDataItem(Identity);
 	FilledIdentities.Add(Identity);
 }
 
-void FCompileContext::FinalizeAllocatedHandles()
+void FCompileContext::CheckProducesHandle(const FIoHash& Identity) const
 {
-	for (const FIoHash& Identity : AllocatedIdentities)
+	const bool bProduces = Session.GetDataItemProducingQuery(Identity) == QueryIdentity;
+	if (!bProduces)
 	{
-		Session.FinalizeDataItem(Identity);
-		FilledIdentities.Add(Identity);
+		// Logged first: a failed check prints nothing in this host.
+		UE_LOGF(LogVerseCompileContext, Error, "Handle %ls was finalized by a query that does not produce it.", *LexToString(Identity));
 	}
-	AllocatedIdentities.Reset();
+	check(bProduces);
 }
 
 void FCompileContext::Suspend(const TCompileHandleUntyped& WaitingOnHandle)
 {
 	check(!WaitingOnHandle.Identity.IsZero());
-	checkf(!AllocatedIdentities.Contains(WaitingOnHandle.Identity), TEXT("A query read handle %ls, which it allocated and has not finalized."), *LexToString(WaitingOnHandle.Identity));
+
+	const bool bWaitsOnItself = Session.GetDataItemProducingQuery(WaitingOnHandle.Identity) == QueryIdentity;
+	if (bWaitsOnItself)
+	{
+		// Logged first: a failed check prints nothing in this host.
+		UE_LOGF(LogVerseCompileContext, Error, "A query read handle %ls, which it produces and has not finalized.", *LexToString(WaitingOnHandle.Identity));
+	}
+	check(!bWaitsOnItself);
+
 	WaitingOnIdentity = WaitingOnHandle.Identity;
 	FFiber::Suspend();
 }

@@ -5,6 +5,7 @@
 #include "CompileHandle.h"
 #include "CompileSession.h"
 
+#include "Containers/Array.h"
 #include "HAL/Platform.h"
 #include "Templates/UnrealTemplate.h"
 
@@ -38,12 +39,13 @@ public:
 
 	virtual ICompileSession& GetSession() = 0;
 
-	virtual void NotifyHandleAllocated(const FIoHash& Identity) = 0;
-
 	/** The query read the handle, which is finalized. */
 	virtual void NotifyHandleOpened(const FIoHash& Identity) = 0;
 
-	virtual void FinalizeHandle(const FIoHash& Identity) = 0;
+	/** See ICompileSession::FinalizeDataItem. */
+	virtual void FinalizeHandle(const FIoHash& Identity, void* Object, const FDataItemType* Type) = 0;
+
+	virtual void FinalizeHandleBytes(const FIoHash& Identity, TArray64<uint8>&& Bytes) = 0;
 
 	virtual void FinalizeEmptyHandle(const FIoHash& Identity) = 0;
 

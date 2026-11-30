@@ -61,10 +61,12 @@ void ParseSnippetQuery(ICompileContext& Context, TOutputHandle<FParsedSnippet> O
 	const uLang::CParserPass Parser;
 	Parser.ProcessSnippet(Snippet, Text, BuildContext, Settings.VerseVersion, Settings.UploadedAtFNVersion);
 
-	FParsedSnippet* Parsed = OutHandle.Allocate();
-	Parsed->Vst = Snippet;
+	FParsedSnippet Parsed;
+	Parsed.Vst = Snippet;
 	for (const uLang::TSRef<uLang::SGlitch>& Glitch : BuildContext._Diagnostics->GetGlitches())
 	{
-		Parsed->Glitches.Add(MakeGlitchRecord(*Glitch));
+		Parsed.Glitches.Add(MakeGlitchRecord(*Glitch));
 	}
+
+	OutHandle.Finalize(MoveTemp(Parsed));
 }

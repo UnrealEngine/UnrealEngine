@@ -19,82 +19,50 @@ class ICompileFileSystem;
 
 enum class EDataItemState : uint8
 {
-	// Not filled in yet
-	Pending,
-
-	// The owning query is still writing it
-	Allocated,
-
-	// Readable. Empty if it was finalized with no value.
-	Finalized,
+	Pending, // Not filled in yet
+	Finalized, // Readable. Empty if it was finalized with no value.
 };
 
 enum class EQueryExecutionState : uint8
 {
-	// Never asked for
-	NotRequested,
-
-	// Waiting for its inputs
-	Queued,
-
-	// Started, running or suspended
-	Executing,
-
+	NotRequested, // Never asked for
+	Queued,       // Waiting for its inputs
+	Executing,    // Started, running or suspended
 	Completed,
 };
 
 struct FQueryRequest
 {
-	/** Names the query function: FQueryRegistration::BaseIdentity. */
-	FIoHash BaseIdentity;
-
-	/** Hash of the query function's base identity and its input arguments. The output handle is MakeHandleIdentity(Identity, 0). */
-	FIoHash Identity;
-
-	/** Must all be filled in before the query can run. */
-	TArray<FIoHash> InputIdentities;
-
-	/** The input arguments, as the Ness blob of a TQueryArguments. Empty if the query has no inputs. */
-	TArray64<uint8> Arguments;
+	FIoHash BaseIdentity; // corresponds to FQueryRegistration::BaseIdentity
+	FIoHash Identity; // Hash of the BaseIdentity and its input argument values
+	TArray<FIoHash> InputHandleDependencies; // Handles passed as direct arguments. Must all be finalized before the query can start
+	TArray64<uint8> Arguments; //The input argument data blob (TQueryArguments)
 };
 
 struct FOpenedHandle
 {
 	FIoHash Identity;
-
-	// Of the handle's value when the query read it. Zero if it was empty.
 	FIoHash ContentHash;
 };
 
 struct FQueryResult
 {
-	// Handles the query made. Handle I has identity MakeHandleIdentity(Request.Identity, I).
 	uint32 NumHandles = 0;
-
-	// Handles the query read, in the order it first read them. Its own handles are not listed.
 	TArray<FOpenedHandle> OpenedHandles;
 };
 
-// Kept for the life of the session
 struct FExecutionRecord
 {
-	FQueryRequest Request;
-
 	EQueryExecutionState State = EQueryExecutionState::Queued;
 
-	// Set when the query completes
+	FQueryRequest Request;
 	FQueryResult Result;
 };
 
 struct FQueryCounters
 {
-	// Queries that were started
 	uint64 NumRun = 0;
-
-	// Requests answered by a query that had completed
 	uint64 NumReusedFinished = 0;
-
-	// Requests answered by a query that was still queued or executing
 	uint64 NumReusedInProgress = 0;
 
 	FQueryCounters operator-(const FQueryCounters& Other) const
@@ -167,15 +135,19 @@ public:
 	/** A request found a query that was asked for before. */
 	virtual void CountReusedRequest(const FIoHash& QueryIdentity) = 0;
 
-	/** Type is null for raw bytes. */
-	virtual void* AllocateDataItem(const FIoHash& Identity, uint64 Size, uint64 Alignment, const FDataItemType* Type) = 0;
+	/** Pending to finalized, with a typed value. Takes ownership of Object, which must be allocated with FMemory::Malloc. */
+	virtual void FinalizeDataItem(const FIoHash& Identity, void* Object, const FDataItemType* Type) = 0;
 
-	virtual void FinalizeDataItem(const FIoHash& Identity) = 0;
+	/** Pending to finalized, with raw bytes. */
+	virtual void FinalizeDataItemBytes(const FIoHash& Identity, TArray64<uint8>&& Bytes) = 0;
 
 	/** Pending to finalized, with no value. */
 	virtual void FinalizeEmptyDataItem(const FIoHash& Identity) = 0;
 
 	virtual EDataItemState GetDataItemState(const FIoHash& Identity) = 0;
+
+	/** Identity of the query that fills the handle in. */
+	virtual FIoHash GetDataItemProducingQuery(const FIoHash& Identity) = 0;
 
 	/** The slot must be finalized. Null if it is empty. */
 	virtual void* GetDataItem(const FIoHash& Identity) = 0;
@@ -183,7 +155,7 @@ public:
 	/** The slot must be finalized. */
 	virtual bool IsDataItemEmpty(const FIoHash& Identity) = 0;
 
-	/** The slot must be finalized. No bytes if it is empty. */
+	/** The slot must be finalized and hold raw bytes, not a typed value. No bytes if it is empty. */
 	virtual FMemoryView GetDataItemBytes(const FIoHash& Identity) = 0;
 
 	/** The slot must be finalized. Zero if it is empty. */
@@ -201,7 +173,7 @@ private:
 		if constexpr (std::is_base_of_v<TCompileHandleUntyped, TArgument>)
 		{
 			check(!Argument.Identity.IsZero());
-			Query.InputIdentities.Add(Argument.Identity);
+			Query.InputHandleDependencies.Add(Argument.Identity);
 		}
 	}
 };

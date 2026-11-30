@@ -367,7 +367,7 @@ private:
 		check(Current != nullptr && Current->ProjectFilePath == ProjectPath);
 		FBuildRecord Record;
 		Current->RunBuild(Context, Settings, Record);
-		*OutHandle.Allocate() = Record;
+		OutHandle.Finalize(MoveTemp(Record));
 	}
 
 	// 1 - initial version
@@ -535,16 +535,18 @@ private:
 
 	static void ReadQuery(ICompileContext& Context, TOutputHandle<FReadRecord> OutHandle, uLang::CUTF8String Path)
 	{
-		FReadRecord* Record = OutHandle.Allocate();
+		FReadRecord Record;
 
 		const TCompileHandleUntyped Contents = Context.ReadFile(Path);
-		Record->ContentHash = Contents.GetContentHash();
-		Record->ContentIdentity = Contents.Identity;
+		Record.ContentHash = Contents.GetContentHash();
+		Record.ContentIdentity = Contents.Identity;
 		if (!Contents.IsEmpty())
 		{
-			Record->bRead = true;
-			Record->NumBytes = static_cast<int32>(Contents.GetBytes().GetSize());
+			Record.bRead = true;
+			Record.NumBytes = static_cast<int32>(Contents.GetBytes().GetSize());
 		}
+
+		OutHandle.Finalize(MoveTemp(Record));
 	}
 
 	// 1 - initial version
