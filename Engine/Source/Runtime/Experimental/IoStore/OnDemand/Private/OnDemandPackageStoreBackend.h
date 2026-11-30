@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "IO/IoStatus.h"
 #include "Serialization/PackageStore.h"
 #include "Templates/SharedPointer.h"
@@ -10,6 +11,9 @@ class FOnDemandIoStore;
 
 namespace UE::IoStore
 {
+
+struct FOnDemandContainer;
+using FSharedOnDemandContainer = TSharedPtr<FOnDemandContainer, ESPMode::ThreadSafe>;
 
 class IOnDemandPackageStoreBackend
 	: public IPackageStoreBackend
@@ -37,5 +41,10 @@ public:
 };
 
 TSharedPtr<IOnDemandPackageStoreBackend> MakeOnDemandPackageStoreBackend(TWeakPtr<FOnDemandIoStore> OnDemandIoStore);
+
+/**
+ * Makes a store that answers only for the reference-only packages of Containers.
+ */
+TSharedPtr<IOnDemandPackageStoreBackend> MakeOnDemandReferenceOnlyPackageStore(TArray<FSharedOnDemandContainer> Containers);
 
 } // namespace UE::IoStore

@@ -98,12 +98,20 @@ private:
 		FName						FilterName;
 	};
 
+	const TSet<FPackageId>& GetExemptPackages() const;
+
 	/** Keeps ActiveFilters alive */
 	FSharedOnDemandContentFilters			Filters;
 	TArray<const FOnDemandContentFilter*>	ActiveFilters;
 	TArray<FFilteredContainer>				FilteredContainers;
+	/** The containers mounted with RequestMountId */
 	TArray<FSharedOnDemandContainer>		ExemptContainers;
+	/**
+	 * The packages of ExemptContainers, so that FindFilter is O(1).  Built lazily.
+	 */
+	mutable TOptional<TSet<FPackageId>>		ExemptPackages;
 	TMap<FPackageId, FName>					FilteredTagSetPackages;
+	TMap<FPackageId, FName>					FilteredRefOnlyPackages;
 	FString									RequestMountId;
 };
 

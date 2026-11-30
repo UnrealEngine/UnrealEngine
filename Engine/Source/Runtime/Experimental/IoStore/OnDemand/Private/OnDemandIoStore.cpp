@@ -2728,6 +2728,32 @@ FIoStatus FOnDemandIoStore::GetContainersForInstall(
 	return FIoStatus::Ok;
 }
 
+/**
+ * Adds every package Header declares, apart from ExcludedPackageIds: its real packages and its reference-only packages.
+ */
+static void AddAllPackagesOfContainer(
+	const FIoContainerHeaderView& Header,
+	TConstArrayView<FPackageId> ExcludedPackageIds,
+	TSet<FPackageId>& OutPackageIds)
+{
+	for (const TConstArrayView<FPackageId> PackageIds : { Header.PackageIds, Header.RefOnlyPackages.PackageIds })
+	{
+		if (ExcludedPackageIds.IsEmpty())
+		{
+			OutPackageIds.Append(PackageIds);
+			continue;
+		}
+
+		for (const FPackageId PackageId : PackageIds)
+		{
+			if (ExcludedPackageIds.Contains(PackageId) == false)
+			{
+				OutPackageIds.Add(PackageId);
+			}
+		}
+	}
+}
+
 FIoStatus FOnDemandIoStore::GetContainersAndPackagesForInstall(
 	FStringView MountId,
 	const TArray<FString>& TagSets,
@@ -2776,23 +2802,12 @@ FIoStatus FOnDemandIoStore::GetContainersAndPackagesForInstall(
 			{
 				continue;
 			}
-			UE_LOGF(LogIoStoreOnDemand, Log, "Installing all %d package(s) from container '%ls'",
-				Container->ChunkIds.Num(), *Container->UniqueName());
+			UE_LOGF(LogIoStoreOnDemand, Log,
+				"Installing all %d package(s) and %d reference-only package(s) from container '%ls'",
+				Container->ContainerHeader.PackageIds.Num(), Container->ContainerHeader.RefOnlyPackages.PackageIds.Num(),
+				*Container->UniqueName());
 
-			if (ExcludedPackageIds.IsEmpty())
-			{
-				OutPackageIdsToInstall.Append(Container->ContainerHeader.PackageIds);
-			}
-			else
-			{
-				for (FPackageId PkgId : Container->ContainerHeader.PackageIds)
-				{
-					if (ExcludedPackageIds.Contains(PkgId) == false)
-					{
-						OutPackageIdsToInstall.Add(PkgId);
-					}
-				}
-			}
+			AddAllPackagesOfContainer(Container->ContainerHeader, ExcludedPackageIds, OutPackageIdsToInstall);
 		}
 
 		return FIoStatus::Ok;
@@ -3296,6 +3311,38 @@ void FOnDemandIoStore::OnAsyncPackageImport(FName PackageName, FName ImportingPa
 #endif // UE_WITH_ASYNC_PACKAGE_IMPORT_OBSERVER
 
 #if WITH_IOSTORE_ONDEMAND_TESTS
+
+TEST_CASE("IoStore::OnDemand::IoStore::InstallingAContainerIncludesItsReferenceOnlyPackages", "[IoStoreOnDemand]")
+{
+	const FPackageId RealA = FPackageId::FromValue(1);
+	const FPackageId RealB = FPackageId::FromValue(2);
+	const FPackageId RefOnly = FPackageId::FromValue(3);
+	const TArray<FPackageId> RealPackageIds = { RealA, RealB };
+	const TArray<FPackageId> RefOnlyPackageIds = { RefOnly };
+
+	FIoContainerHeaderView Header;
+	Header.PackageIds = RealPackageIds;
+	Header.RefOnlyPackages.PackageIds = RefOnlyPackageIds;
+
+	SECTION("BothTablesAreAdded")
+	{
+		TSet<FPackageId> PackageIds;
+		AddAllPackagesOfContainer(Header, {}, PackageIds);
+		CHECK(PackageIds.Num() == 3);
+		CHECK(PackageIds.Contains(RealA));
+		CHECK(PackageIds.Contains(RealB));
+		CHECK(PackageIds.Contains(RefOnly));
+	}
+
+	SECTION("ExclusionsApplyToBothTables")
+	{
+		const TArray<FPackageId> Excluded = { RealB, RefOnly };
+		TSet<FPackageId> PackageIds;
+		AddAllPackagesOfContainer(Header, Excluded, PackageIds);
+		CHECK(PackageIds.Num() == 1);
+		CHECK(PackageIds.Contains(RealA));
+	}
+}
 
 TEST_CASE("IoStore::OnDemand::IoStore::InstallSizeCountsEachChunkOnce", "[IoStoreOnDemand]")
 {

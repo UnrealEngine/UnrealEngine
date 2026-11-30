@@ -46,6 +46,11 @@
 #include "Templates/Dereference.h"
 #include <atomic>
 
+#if WITH_IOSTORE_ONDEMAND_TESTS
+#include "Misc/ScopeExit.h"
+#include "TestHarness.h"
+#endif
+
 #ifndef UE_ONDEMAND_CONTENT_TRACKING_ENABLED
 #define UE_ONDEMAND_CONTENT_TRACKING_ENABLED !UE_BUILD_SHIPPING
 #endif
@@ -608,7 +613,9 @@ void VisitPackageDependencies(
 				// by editor-only data are never recorded. Whether the cook should record them is an open question; if it
 				// starts to, they need the same editor-only tolerance as imports.
 				TConstArrayView<FPackageId> SoftReferences;
-				TConstArrayView<uint32> Indices = PackageStore.GetSoftReferences(PackageId, SoftReferences);
+				TConstArrayView<uint32> Indices = bOnDemand && OnDemandPackageStore.IsValid()
+					? OnDemandPackageStore->GetSoftReferences(PackageId, SoftReferences)
+					: PackageStore.GetSoftReferences(PackageId, SoftReferences);
 				for (uint32 Idx : Indices)
 				{
 					const FPackageId& SoftRef = SoftReferences[Idx];
@@ -1894,6 +1901,7 @@ FResult FOnDemandContentInstaller::PinCachedChunks(
 void FOnDemandContentInstaller::CompleteInstallRequestWithoutCache(FRequest& Request)
 {
 	using namespace UE::IoStore::Private;
+	using namespace UE::Serialization;
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::CompleteInstallRequestWithoutCache);
 
@@ -1907,8 +1915,9 @@ void FOnDemandContentInstaller::CompleteInstallRequestWithoutCache(FRequest& Req
 		return CompleteInstallRequest(Request);
 	}
 
-	// Replicate what the install path does to expand the package IDs and containers
-	// based on a given request.
+	// Without an install cache nothing can be downloaded, so this path only answers whether the request's content
+	// (according to on-demand container headers) is already local (according to non-ondemand stores), replicating what
+	// the install path does to expand the package IDs and containers of such a request.
 	TSet<FSharedOnDemandContainer> ContainersForInstallation;
 	TSet<FPackageId> RequestedPackageIds;
 	FOnDemandContentFilterSet ContentFilterSet;
@@ -1932,8 +1941,16 @@ void FOnDemandContentInstaller::CompleteInstallRequestWithoutCache(FRequest& Req
 
 		FPackageStoreReadScope ReadScope(FPackageStore::Get());
 
+		// Omitting OnDemand backend altogether would skip the ref-only graph, so we just create the ref-traversing
+		// layer without the chunk-downloading layer.
+		const TSharedPtr<IOnDemandPackageStoreBackend> ReferenceOnlyPackageStore =
+			MakeOnDemandReferenceOnlyPackageStore(
+				IoStore.GetMountedContainers(IsPackageStreamingEnabled()
+					? EOnDemandContainerFlags::StreamOnDemand | EOnDemandContainerFlags::InstallOnDemand
+					: EOnDemandContainerFlags::InstallOnDemand));
+
 		VisitPackageDependencies(
-			IoStore.PackageStoreBackend,
+			ReferenceOnlyPackageStore,
 			RequestedPackageIds,
 			bIncludeSoftReferences,
 			[&bContentAvailableLocally, bAllowMissingDependencies, &RequestedPackageIds](
@@ -1942,9 +1959,10 @@ void FOnDemandContentInstaller::CompleteInstallRequestWithoutCache(FRequest& Req
 				const FPackageStoreEntry& PackageStoreEntry,
 				bool bIsOnDemand)
 			{
-				// The on-demand backend is never mounted on this path (it is created together with
-				// the install cache), so on-demand only packages are technically missing here.
-				if (EntryStatus == EPackageStoreEntryStatus::Ok && !bIsOnDemand)
+				// Only local backends answer for content on this path, see above, so on-demand only packages are missing
+				// here. The only on-demand store is the reference-only one, whose entries have no content to be missing.
+				if (EntryStatus == EPackageStoreEntryStatus::Ok
+					&& ensure(!bIsOnDemand || EnumHasAnyFlags(PackageStoreEntry.Flags, EPackageStoreEntryRuntimeFlags::ReferenceOnly)))
 				{
 					return true;
 				}
@@ -1960,7 +1978,9 @@ void FOnDemandContentInstaller::CompleteInstallRequestWithoutCache(FRequest& Req
 				return false;
 			},
 			SoftRefFilter,
-			&ReadScope);
+			&ReadScope,
+			// The reference-only store is not mounted with the global one, so it must be asked first to be asked at all
+			/*bPreferOnDemandPackageStore=*/ true);
 	}
 
 	if (bContentAvailableLocally == false)
@@ -3714,5 +3734,79 @@ void FOnDemandContentInstaller::Shutdown()
 		FOnDemandContentInstallerStats::LogAnalytics();
 	}
 }
+
+#if WITH_IOSTORE_ONDEMAND_TESTS
+
+TEST_CASE("IoStore::OnDemand::ContentInstaller::WalkFollowsAReferenceOnlyStore", "[IoStoreOnDemand]")
+{
+	using namespace UE::IoStore::Private;
+	using namespace UE::Serialization;
+
+	const FPackageId RefOnlyRoot	= FPackageId::FromValue(2);
+	const FPackageId RefOnlyChild	= FPackageId::FromValue(3);
+	const FPackageId AssetA			= FPackageId::FromValue(4);
+	const FPackageId AssetB			= FPackageId::FromValue(5);
+	const FPackageId FilteredAsset	= FPackageId::FromValue(6);
+
+	// RefOnlyRoot -> { AssetA, RefOnlyChild, FilteredAsset } and RefOnlyChild -> { AssetB, RefOnlyRoot }: two self-relative
+	// {uint32 Num, uint32 Offset} views followed by their indices into the soft package IDs
+	const uint32 SoftReferenceLists[] = { 3, 16, 2, 20, 0, 1, 2, 3, 4 };
+
+	FIoContainerHeader Header;
+	Header.SoftPackageReferences.bContainsSoftPackageReferences = true;
+	Header.RefOnlyPackages.PackageIds = { RefOnlyRoot, RefOnlyChild };
+	Header.RefOnlyPackages.SoftPackageReferences.PackageIds = { AssetA, RefOnlyChild, FilteredAsset, AssetB, RefOnlyRoot };
+	Header.RefOnlyPackages.SoftPackageReferences.PackageIndices =
+		TArray<uint8>(reinterpret_cast<const uint8*>(SoftReferenceLists), sizeof(SoftReferenceLists));
+
+	FSharedOnDemandContainer Container = MakeShared<FOnDemandContainer>();
+	Container->ContainerHeader = Header.AsView();
+	const TSharedPtr<IOnDemandPackageStoreBackend> Store = MakeOnDemandReferenceOnlyPackageStore({ Container });
+
+	// The walk's audit log names packages through the I/O dispatcher, which this test program does not create
+	const ELogVerbosity::Type AuditVerbosity = LogIoStoreOnDemandGraphAudit.GetVerbosity();
+	LogIoStoreOnDemandGraphAudit.SetVerbosity(ELogVerbosity::NoLogging);
+	ON_SCOPE_EXIT { LogIoStoreOnDemandGraphAudit.SetVerbosity(AuditVerbosity); };
+
+	// Every package the walk visits, and whether it was visited as reference-only. Nothing else answers for the assets,
+	// so they are visited as missing.
+	auto Walk = [&Store, RefOnlyRoot](bool bIncludeSoftReferences, TOptional<FFPackageDependencySoftRefFilter> SoftRefFilter)
+	{
+		TMap<FPackageId, bool> Visited;
+		VisitPackageDependencies(
+			Store,
+			TSet<FPackageId>{ RefOnlyRoot },
+			bIncludeSoftReferences,
+			[&Visited](FPackageId PackageId, EPackageStoreEntryStatus, const FPackageStoreEntry& Entry, bool)
+			{
+				Visited.Add(PackageId, EnumHasAnyFlags(Entry.Flags, EPackageStoreEntryRuntimeFlags::ReferenceOnly));
+				return true;
+			},
+			SoftRefFilter,
+			/*InReadScope=*/nullptr,
+			/*bPreferOnDemandPackageStore=*/true);
+		return Visited;
+	};
+
+	SECTION("SoftReferencesAreFollowedThroughReferenceOnlyPackages")
+	{
+		auto Filter = [FilteredAsset](FPackageId SoftRef, FPackageId /*Referencer*/) { return SoftRef != FilteredAsset; };
+		const TMap<FPackageId, bool> Visited = Walk(true, FFPackageDependencySoftRefFilter(Filter));
+		CHECK(Visited.Num() == 4);
+		CHECK(Visited.FindRef(RefOnlyRoot) == true);
+		CHECK(Visited.FindRef(RefOnlyChild) == true);
+		CHECK((Visited.Contains(AssetA) && Visited[AssetA] == false));
+		CHECK((Visited.Contains(AssetB) && Visited[AssetB] == false));
+	}
+
+	SECTION("WithoutSoftReferencesOnlyTheRootIsVisited")
+	{
+		const TMap<FPackageId, bool> Visited = Walk(false, {});
+		CHECK(Visited.Num() == 1);
+		CHECK(Visited.FindRef(RefOnlyRoot) == true);
+	}
+}
+
+#endif // WITH_IOSTORE_ONDEMAND_TESTS
 
 } // namespace UE::IoStore

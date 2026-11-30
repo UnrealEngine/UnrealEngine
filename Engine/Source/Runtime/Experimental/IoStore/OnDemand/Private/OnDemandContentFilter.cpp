@@ -372,6 +372,10 @@ FOnDemandContentFilterSet::FOnDemandContentFilterSet(
 		if (const FName FilterName = FindFilter(FStringView(Container->MountId)); FilterName.IsNone() == false)
 		{
 			FilteredContainers.Add(FFilteredContainer{ Container, FilterName });
+			for (const FPackageId RefOnlyPackageId : Container->ContainerHeader.RefOnlyPackages.PackageIds)
+			{
+				FilteredRefOnlyPackages.FindOrAdd(RefOnlyPackageId, FilterName);
+			}
 			continue;
 		}
 
@@ -402,6 +406,33 @@ FOnDemandContentFilterSet::FOnDemandContentFilterSet(
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+const TSet<FPackageId>& FOnDemandContentFilterSet::GetExemptPackages() const
+{
+	if (ExemptPackages.IsSet())
+	{
+		return ExemptPackages.GetValue();
+	}
+
+	TSet<FPackageId>& Packages = ExemptPackages.Emplace();
+	for (const FSharedOnDemandContainer& Container : ExemptContainers)
+	{
+		const FIoContainerHeaderView& Header = Container->ContainerHeader;
+		Packages.Reserve(Packages.Num() + Header.PackageIds.Num() + Header.RefOnlyPackages.PackageIds.Num());
+		for (const FPackageId PackageId : Header.PackageIds)
+		{
+			// A header can list a package without holding it, such as a deleted package of a patch container; only
+			// add based on chunk residence (instead of appending the entire package ID list).
+			if (Container->FindChunkEntryIndex(CreatePackageDataChunkId(PackageId)) != INDEX_NONE)
+			{
+				Packages.Add(PackageId);
+			}
+		}
+		Packages.Append(Header.RefOnlyPackages.PackageIds);
+	}
+	return Packages;
+}
+
+////////////////////////////////////////////////////////////////////////////////
 FName FOnDemandContentFilterSet::FindFilter(FPackageId PackageId) const
 {
 	if (ActiveFilters.IsEmpty())
@@ -409,13 +440,9 @@ FName FOnDemandContentFilterSet::FindFilter(FPackageId PackageId) const
 		return NAME_None;
 	}
 
-	const FIoChunkId ChunkId = CreatePackageDataChunkId(PackageId);
-	for (const FSharedOnDemandContainer& ExemptContainer : ExemptContainers)
+	if (ExemptContainers.IsEmpty() == false && GetExemptPackages().Contains(PackageId))
 	{
-		if (ExemptContainer->FindChunkEntryIndex(ChunkId) != INDEX_NONE)
-		{
-			return NAME_None;
-		}
+		return NAME_None;
 	}
 
 	for (const FOnDemandContentFilter* Filter : ActiveFilters)
@@ -431,8 +458,14 @@ FName FOnDemandContentFilterSet::FindFilter(FPackageId PackageId) const
 		return *FilterName;
 	}
 
+	if (const FName* FilterName = FilteredRefOnlyPackages.Find(PackageId))
+	{
+		return *FilterName;
+	}
+
 	if (FilteredContainers.IsEmpty() == false)
 	{
+		const FIoChunkId ChunkId = CreatePackageDataChunkId(PackageId);
 		for (const FFilteredContainer& FilteredContainer : FilteredContainers)
 		{
 			if (FilteredContainer.Container->FindChunkEntryIndex(ChunkId) != INDEX_NONE)
@@ -598,6 +631,51 @@ TEST_CASE("IoStore::OnDemand::ContentFilter::Active", "[IoStoreOnDemand][Iad]")
 		const FOnDemandContentFilterSet OwnMountFilterSet(SharedFilters, GetActiveContentFilters(*SharedFilters, {}, {}), {}, TEXTVIEW("mounta"));
 		CHECK(OwnMountFilterSet.IsEmpty() == false);
 		CHECK(OwnMountFilterSet.FindFilter(TEXTVIEW("MountA")).IsNone());
+
+		// A reference-only package has no chunks, so only the container header's reference-only packages say which
+		// container it belongs to: that decides both exemption and filtering, as a package data chunk does otherwise.
+		const FPackageId IslandRefOnlyId = FPackageId::FromValue(0x10);
+		const FPackageId FilteredRefOnlyId = FPackageId::FromValue(0x20);
+		const TArray<FPackageId> IslandRefOnlyIds = { IslandRefOnlyId };
+		const TArray<FPackageId> FilteredRefOnlyIds = { FilteredRefOnlyId };
+
+		// A real package the island holds, and one its header lists without holding, as a patch container lists a
+		// deleted package
+		const FPackageId IslandPackageId = FPackageId::FromValue(0x30);
+		const FPackageId IslandDeletedPackageId = FPackageId::FromValue(0x40);
+		const TArray<FPackageId> IslandPackageIds = { IslandPackageId, IslandDeletedPackageId };
+		const TArray<FIoChunkId> IslandChunkIds = { CreatePackageDataChunkId(IslandPackageId) };
+
+		FSharedOnDemandContainer IslandContainer = MakeShared<FOnDemandContainer>();
+		IslandContainer->MountId = TEXT("Island");
+		IslandContainer->ChunkIds = IslandChunkIds;
+		IslandContainer->ContainerHeader.PackageIds = IslandPackageIds;
+		IslandContainer->ContainerHeader.RefOnlyPackages.PackageIds = IslandRefOnlyIds;
+
+		FSharedOnDemandContainer FilteredContainer = MakeShared<FOnDemandContainer>();
+		FilteredContainer->MountId = TEXT("MountA");
+		FilteredContainer->ContainerHeader.RefOnlyPackages.PackageIds = FilteredRefOnlyIds;
+
+		const TSet<FSharedOnDemandContainer> Containers = { IslandContainer, FilteredContainer };
+
+		// A mount filter covers the reference-only packages of the mount it filters, so the walk stops there
+		const FOnDemandContentFilterSet MountFilterWithContainers(SharedFilters, GetActiveContentFilters(*SharedFilters, {}, {}), Containers, TEXTVIEW("Island"));
+		CHECK(MountFilterWithContainers.FindFilter(FilteredRefOnlyId) == DefaultOn);
+		CHECK(MountFilterWithContainers.FindFilter(IslandRefOnlyId).IsNone());
+
+		// A package filter naming a package of the request's own mount does not apply to that request, reference-only or
+		// not, provided the container holds the package
+		TArray<FOnDemandContentFilter> RefOnlyPackageFilters;
+		RefOnlyPackageFilters.Add(FOnDemandContentFilter{ .Name = DefaultOn, .PackageIds = { IslandRefOnlyId, IslandPackageId, IslandDeletedPackageId }, .bEnabledByDefault = true });
+		const FSharedOnDemandContentFilters SharedRefOnlyPackageFilters = MakeShared<TArray<FOnDemandContentFilter>, ESPMode::ThreadSafe>(RefOnlyPackageFilters);
+		const FOnDemandContentFilterSet OwnMountPackageFilter(SharedRefOnlyPackageFilters, GetActiveContentFilters(*SharedRefOnlyPackageFilters, {}, {}), Containers, TEXTVIEW("Island"));
+		CHECK(OwnMountPackageFilter.FindFilter(IslandRefOnlyId).IsNone());
+		CHECK(OwnMountPackageFilter.FindFilter(IslandPackageId).IsNone());
+		CHECK(OwnMountPackageFilter.FindFilter(IslandDeletedPackageId) == DefaultOn);
+
+		// ...but does to any other request
+		const FOnDemandContentFilterSet OtherMountPackageFilter(SharedRefOnlyPackageFilters, GetActiveContentFilters(*SharedRefOnlyPackageFilters, {}, {}), Containers, TEXTVIEW("Elsewhere"));
+		CHECK(OtherMountPackageFilter.FindFilter(IslandRefOnlyId) == DefaultOn);
 	}
 }
 
