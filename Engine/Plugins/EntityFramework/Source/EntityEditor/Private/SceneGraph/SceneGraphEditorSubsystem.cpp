@@ -413,13 +413,22 @@ FSceneGraphEntityComponentInfo USceneGraphEditorSubsystem::AddComponent(UBaseEnt
 		return Out;
 	}
 
-	// Components are one-per-type: report the existing one rather than silently returning a
-	// duplicate. (Probe only after the class is validated non-null: GetComponentByType
-	// check()-crashes on a null class.)
-	if (verse::component* Existing = VerseEntity->GetComponentByType(VerseComponentClass))
+	// The engine keeps one component per key type, so a sibling class is refused too: name the holder rather
+	// than surface the engine's reasonless refusal. (Probe only after the class is validated: both calls check() on null.)
+	const TSubclassOf<verse::component> KeyType = verse::component::GetComponentKeyType(VerseComponentClass);
+	if (verse::component* Existing = VerseEntity->GetComponentByType(KeyType))
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("A component of class '%s' already exists at '%s'."), *ComponentClass->GetPathName(), *Existing->GetPathName()));
+		if (Existing->IsA(VerseComponentClass))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("A component of class '%s' already exists at '%s'."), *ComponentClass->GetPathName(), *Existing->GetPathName()));
+		}
+		else
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("Cannot add '%s': '%s' (class '%s') already holds its component key type '%s'. An entity has one component per key type; remove the existing one first."),
+				*ComponentClass->GetPathName(), *Existing->GetPathName(), *Existing->GetClass()->GetPathName(), *KeyType->GetPathName()));
+		}
 		return Out;
 	}
 

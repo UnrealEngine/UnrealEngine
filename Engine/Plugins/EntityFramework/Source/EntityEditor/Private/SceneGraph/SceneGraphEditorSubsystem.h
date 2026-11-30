@@ -166,7 +166,9 @@ public:
 	 * @param Entity The target entity.
 	 * @param ComponentClass The component class to attach (a verse::component subclass). Classes the
 	 *        editor does not offer are refused.
-	 * @return The attached component. Only one component per type is allowed (including subclasses).
+	 * @return The attached component. An entity holds one component per component key type, the class's
+	 *         <final_super> ancestor: a sphere light and a spot light both have key type light_component,
+	 *         so either one refuses the other. Remove the existing component first.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"))
 	FSceneGraphEntityComponentInfo AddComponent(UBaseEntity* Entity, TSubclassOf<UBaseComponent> ComponentClass);

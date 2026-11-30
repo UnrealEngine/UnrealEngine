@@ -35,6 +35,7 @@
 #include "SceneGraphUtil.h"
 #include "SimulationEntity.h"
 #include "SphereLightEntityComponent.h"
+#include "SpotLightEntityComponent.h"
 #include "TagComponent.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
@@ -69,7 +70,11 @@ BEGIN_DEFINE_SPEC(
 		AddExpectedMessagePlain(ErrorMessage, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 		RaisedErrors->CaptureErrorsIn(Call);
 		const FString Raised = RaisedErrors->GetErrors();
-		TestTrue(*FString::Printf(TEXT("Error contains '%s'"), *ErrorMessage), Raised.Contains(ErrorMessage));
+		// Keep ErrorMessage out of the failure text: the expected message above would swallow the failure.
+		if (!TestTrue(TEXT("The raised error contains the expected text"), Raised.Contains(ErrorMessage)))
+		{
+			AddInfo(FString::Printf(TEXT("Expected '%s' in '%s'"), *ErrorMessage, *Raised));
+		}
 		RaisedErrors = MakeUnique<UE::SceneGraphEditorSubsystem::Tests::FRaisedErrors>();
 		return Raised;
 	}
@@ -1090,6 +1095,36 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 
 			DeleteScratchEntity(Entity);
 			ExpectNoException();
+		});
+
+		It(TEXT("Raises, naming the holder and the key type, when a sibling class already holds the component key type"), [this]()
+		{
+			UBaseEntity* Entity = CreateScratchEntity();
+			ON_SCOPE_EXIT { DeleteScratchEntity(Entity); };
+			ExpectNoException();
+			if (!Entity)
+			{
+				return;
+			}
+
+			// Sphere and spot lights are siblings under light_component, their shared key type.
+			FSceneGraphEntityComponentInfo Sphere;
+			RaisedErrors->CaptureErrorsIn([this, &Sphere, Entity]() { Sphere = Subsystem->AddComponent(Entity, verse::sphere_light_component::StaticClass()); });
+			ExpectNoException();
+			if (!TestNotNull(TEXT("The sphere light is attached"), Sphere.Component.Get()))
+			{
+				return;
+			}
+
+			const int32 NumComponentsBefore = Subsystem->GetComponents(Entity).Num();
+			FSceneGraphEntityComponentInfo Spot;
+			const FString Raised = ExpectRaise(verse::light_component::StaticClass()->GetPathName(), [this, &Spot, Entity]()
+			{
+				Spot = Subsystem->AddComponent(Entity, verse::spot_light_component::StaticClass());
+			});
+			TestTrue(TEXT("The error names the existing component"), Raised.Contains(Sphere.Component->GetPathName()));
+			TestNull(TEXT("No component is returned"), Spot.Component.Get());
+			TestEqual(TEXT("The entity's components are unchanged"), Subsystem->GetComponents(Entity).Num(), NumComponentsBefore);
 		});
 	});
 
