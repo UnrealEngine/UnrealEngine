@@ -839,8 +839,8 @@ void FEntityElementEditorPasteImporter::Import(FContext& InContext)
 		}
 
 		// The import leaves bShouldCallEditChange off, so no object in the tree has been told it was imported.  Objects that
-		// derive transient state from imported properties rely on PostEditImport for that (e.g. UVerseAssetPtr resolving its
-		// path from AssetForEditor), and it must happen before AddEntity below initializes the components that read it.
+		// derive transient state from imported properties rely on PostEditImport for that (e.g. UVerseAssetPtr dropping the
+		// cached asset the import doesn't carry), and it must happen before AddEntity below initializes the components that read it.
 		// Pre/PostEditChange are deliberately not called, as the tree isn't in the world yet.
 		//
 		// The tree is gathered up front rather than visited with ForEachObjectWithOuter, as PostEditImport may create,

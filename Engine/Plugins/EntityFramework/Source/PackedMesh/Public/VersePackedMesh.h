@@ -58,6 +58,9 @@ public:
 protected:
 	UE_API virtual UObject* Load() override;
 
+	/** An inlined packed mesh is resolved without a path, so it's kept as the cached asset while the wrapper holds it and no path. */
+	UE_API virtual bool ResolvesTo(const UObject* InObject) const override;
+
 private:
 	/**
 	 * Serialized by hand: Verse native classes carry no UHT reflection, so a UPROPERTY here would be inert. For the same

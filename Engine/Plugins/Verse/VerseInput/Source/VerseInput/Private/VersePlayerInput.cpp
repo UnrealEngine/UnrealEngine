@@ -97,9 +97,9 @@ namespace verse
 		// servers and digest-generated assets never join it.
 		if (!NativeInputAction)
 		{
-			if (ActionToBind->GetAssetPath().IsNone())
+			if (ActionToBind->GetSoftObjectPath().IsNull())
 			{
-				// GetAssetPath is None when MakeAsset could not resolve the path it was given, so that path cannot be named.
+				// The object path is null when MakeAsset could not resolve the path it was given, so that path cannot be named.
 				RAISE_VERSE_RUNTIME_ERROR_FORMAT(::Verse::ERuntimeDiagnostic::ErrRuntime_NativeInternal,
 					TEXT("GetInputEvents: input_action '%s' has no asset path. Either it was not created with MakeAsset, or the asset given to MakeAsset was not found or cannot be loaded in this project. Use MakeAsset with a valid asset path, or expose the asset through the asset digest."),
 					*VerseInputUtils::GetVerseDisplayName(ActionToBind.Get()));
@@ -109,7 +109,7 @@ namespace verse
 				RAISE_VERSE_RUNTIME_ERROR_FORMAT(::Verse::ERuntimeDiagnostic::ErrRuntime_NativeInternal,
 					TEXT("GetInputEvents: input_action '%s' (path '%s') does not resolve to an Input Action asset."),
 					*VerseInputUtils::GetVerseDisplayName(ActionToBind.Get()),
-					*ActionToBind->GetAssetPath().ToString());
+					*ActionToBind->GetSoftObjectPath().ToString());
 			}
 
 			return TNonNullPtr<verse::input_events>(EDefaultConstructNonNullPtr::Uninitialized);

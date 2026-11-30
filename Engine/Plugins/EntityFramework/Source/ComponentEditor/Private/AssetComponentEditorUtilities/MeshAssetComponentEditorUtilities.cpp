@@ -8,8 +8,9 @@
 FTopLevelAssetPath FMeshAssetComponentEditorUtilities::GetAssetPathFromComponent(TNotNull<const verse::component*> InComponent) const
 {
 	const verse::mesh_component* MeshComponent = Cast<verse::mesh_component>(InComponent);
+	// Read through GetSoftObjectPtr, which drops an asset cached for a previous path, so the asset GetAssetObjectFromComponent returns matches the path.
 	return MeshComponent != nullptr
-		? FTopLevelAssetPath(MeshComponent->Mesh->GetAssetPath().ToString()) 
+		? FTopLevelAssetPath(MeshComponent->Mesh->GetSoftObjectPtr().ToSoftObjectPath().ToString())
 		: FTopLevelAssetPath();
 }
 

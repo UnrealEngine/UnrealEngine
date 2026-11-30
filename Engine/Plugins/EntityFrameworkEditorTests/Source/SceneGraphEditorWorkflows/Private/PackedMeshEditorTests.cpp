@@ -182,7 +182,7 @@ namespace FPackedMeshEditorTests
 		static bool CarriesNoSoftPath(verse::mesh_component& MeshComponent)
 		{
 			verse::packed_mesh* Wrapper = Cast<verse::packed_mesh>(MeshComponent.Mesh.Get().Get());
-			if (Wrapper == nullptr || !Wrapper->GetAssetPath().IsNone() || !Wrapper->AssetForEditor.IsNull() || !Wrapper->GetSoftObjectPtr().IsNull())
+			if (Wrapper == nullptr || !Wrapper->GetSoftObjectPath().IsNull() || !Wrapper->GetSoftObjectPtr().IsNull())
 			{
 				return false;
 			}
@@ -525,7 +525,7 @@ namespace FPackedMeshEditorTests
 				ENTITY_TEST_NOT_NULL(TEXT("Standalone packed mesh built"), PackedMesh);
 
 				verse::mesh* CubeMesh = CubeComponentDefaults->Mesh.Get().Get();
-				const FString CubeAssetPath = CubeMesh->GetAssetPath().ToString();
+				const FString CubeAssetPath = CubeMesh->GetSoftObjectPath().ToString();
 				CubeMesh->SetAssetPath(PackedMesh->GetPathName());
 				ON_SCOPE_EXIT
 				{
@@ -631,8 +631,8 @@ namespace FPackedMeshEditorTests
 				WorldInterface->CopyElements(MakeArrayView(&SourceHandle, 1), CopyText);
 
 				// The copy's reference names a packed mesh the pasted entity does not hold, and the wrapper block also carries an
-				// editor reference to the source's packed mesh: the value an empty path is backfilled from, so the paste must
-				// clear it rather than let it resolve another entity's packed mesh.
+				// asset path naming the source's packed mesh, so the paste must clear both rather than let it resolve another
+				// entity's packed mesh.
 				FString Text = CopyText;
 				const int32 ReferenceStart = Text.Find(TEXT("CustomProperties InlinedPackedMesh"), ESearchCase::CaseSensitive);
 				ENTITY_TEST_TRUE(TEXT("Copy text carries the wrapper's inlined packed mesh reference"), ReferenceStart != INDEX_NONE);
@@ -666,8 +666,7 @@ namespace FPackedMeshEditorTests
 
 				ENTITY_TEST_NULL(TEXT("Pasted wrapper holds no inlined packed mesh"), PastedWrapper->GetInlinedPackedMesh());
 				ENTITY_TEST_NULL(TEXT("Pasted mesh component resolves nothing, never the source packed mesh"), PastedMeshComponent->GetUEAsset());
-				ENTITY_TEST_TRUE(TEXT("Pasted wrapper records no asset path"), PastedWrapper->GetAssetPath().IsNone());
-				ENTITY_TEST_TRUE(TEXT("Pasted wrapper editor reference is cleared"), PastedWrapper->AssetForEditor.IsNull());
+				ENTITY_TEST_TRUE(TEXT("Pasted wrapper records no asset path"), PastedWrapper->GetSoftObjectPath().IsNull());
 				ENTITY_TEST_TRUE(TEXT("Source mesh component still resolves the source packed mesh"), SourceMeshComponent->GetUEAsset() == SourcePackedMesh);
 			});
 

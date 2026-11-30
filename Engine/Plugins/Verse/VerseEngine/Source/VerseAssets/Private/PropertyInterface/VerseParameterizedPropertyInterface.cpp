@@ -1480,10 +1480,10 @@ void parameterized_property_interface::OnPropertyInterfaceObjectLoaded()
 	LoadHandle.Reset();
 	property_interface_UE5_definition* DefinitionPtr = UE5Class.Get().Get();
 	UPropertyInterfaceGeneratedClass* DefinitionClass = CastChecked<UPropertyInterfaceGeneratedClass>(DefinitionPtr->Get(), ECastCheckedType::NullAllowed);
-	ensureMsgf(DefinitionClass, TEXT("Failed to load property interface class [%s]"), *DefinitionPtr->GetAssetPath().ToString());
+	ensureMsgf(DefinitionClass, TEXT("Failed to load property interface class [%s]"), *DefinitionPtr->GetSoftObjectPath().ToString());
 	if (DefinitionClass == nullptr)
 	{
-		UE_LOGF(LogVerseAssets, Error, "Failed to load property interface class [%ls]", *DefinitionPtr->GetAssetPath().ToString());
+		UE_LOGF(LogVerseAssets, Error, "Failed to load property interface class [%ls]", *DefinitionPtr->GetSoftObjectPath().ToString());
 		return;
 	}
 	LocalClientInstance = NewObject<UPropertyInterface>(this, DefinitionClass);
@@ -1552,7 +1552,7 @@ void parameterized_property_interface::OnLocalClientPropertyChanged(UObject* InS
 	UPropertyInterfaceGeneratedClass* DefinitionClass = CastChecked<UPropertyInterfaceGeneratedClass>(DefinitionPtr->Get(), ECastCheckedType::NullAllowed);
 	if (DefinitionClass == nullptr)
 	{
-		UE_LOGF(LogVerseAssets, Error, "Failed to load property interface class [%ls]", *DefinitionPtr->GetAssetPath().ToString());
+		UE_LOGF(LogVerseAssets, Error, "Failed to load property interface class [%ls]", *DefinitionPtr->GetSoftObjectPath().ToString());
 		return;
 	}
 

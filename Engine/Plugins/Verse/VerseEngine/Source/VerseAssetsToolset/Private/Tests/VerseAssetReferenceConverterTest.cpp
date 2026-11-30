@@ -452,9 +452,7 @@ void FVerseAssetReferenceConverterSpec::Define()
 				return;
 			}
 			TestTrue(TEXT("Wrapper is owned by the store"), Wrapper->IsIn(Store));
-			// GetAssetPath reads ResolvedAssetPath, which only the setter derives from AssetForEditor.
-			TestEqual(TEXT("Wrapper's asset path"), Wrapper->GetAssetPath().ToString(), MaterialPath);
-			TestEqual(TEXT("Wrapper's editor-facing path"), Wrapper->AssetForEditor.ToString(), MaterialPath);
+			TestEqual(TEXT("Wrapper's asset path"), Wrapper->GetSoftObjectPath().ToString(), MaterialPath);
 			TestEqual(TEXT("Reads back as the asset path, not the wrapper"), ReadRefPath(Store, AssetRefName).Get(FString()), MaterialPath);
 		});
 
@@ -530,8 +528,7 @@ void FVerseAssetReferenceConverterSpec::Define()
 			TestFalse(TEXT("Changing the asset is rejected"),
 				WriteRefused(Store, AssetRefName, RefValue(OtherSoundPath), TEXT("assign a value for this asset in Verse first")));
 			TestTrue(TEXT("Rejection keeps the existing wrapper"), Store->AssetRef == Wrapper);
-			TestEqual(TEXT("Rejection keeps the editor asset path"), Wrapper->AssetForEditor.ToString(), SoundPath);
-			TestEqual(TEXT("Rejection keeps the runtime asset path"), Wrapper->GetAssetPath().ToString(), SoundPath);
+			TestEqual(TEXT("Rejection keeps the runtime asset path"), Wrapper->GetSoftObjectPath().ToString(), SoundPath);
 
 			TestTrue(TEXT("Writing back the current asset succeeds"), WriteField(Store, AssetRefName, RefValue(SoundPath)));
 			ExpectNoException();
@@ -565,7 +562,7 @@ void FVerseAssetReferenceConverterSpec::Define()
 			TestTrue(TEXT("Write succeeded"), WriteField(Store, AssetRefName, RefValue(MaterialPath)));
 			ExpectNoException();
 			TestTrue(TEXT("A new wrapper owned by the store"), Store->AssetRef && Store->AssetRef != Shared && Store->AssetRef->IsIn(Store));
-			TestEqual(TEXT("Shared wrapper untouched"), Shared->AssetForEditor.ToString(), MaterialPath);
+			TestEqual(TEXT("Shared wrapper untouched"), Shared->GetSoftObjectPath().ToString(), MaterialPath);
 			TestEqual(TEXT("Read-back path"), ReadRefPath(Store, AssetRefName).Get(FString()), MaterialPath);
 		});
 
@@ -608,9 +605,7 @@ void FVerseAssetReferenceConverterSpec::Define()
 				{
 					continue;
 				}
-				// Both paths, since clearing only ResolvedAssetPath resolves the asset back off AssetForEditor.
-				TestTrue(TEXT("Wrapper's asset path is empty"), Cleared->GetAssetPath().IsNone());
-				TestTrue(TEXT("Wrapper's editor-facing path is empty"), Cleared->AssetForEditor.IsNull());
+				TestTrue(TEXT("Wrapper's asset path is empty"), Cleared->GetSoftObjectPath().IsNull());
 				TestFalse(TEXT("Cleared reference reads back as unset"), ReadRefPath(Store, AssetRefName).IsSet());
 				TestTrue(TEXT("Cleared reference is still reported"), ReportsField(Store, AssetRefName));
 			}
@@ -627,7 +622,7 @@ void FVerseAssetReferenceConverterSpec::Define()
 
 				TestTrue(*FString::Printf(TEXT("Clear with %s succeeded"), *ClearValue), WriteField(Store, AssetRefName, ClearValue));
 				ExpectNoException();
-				TestTrue(TEXT("Wrapper stays, unbound"), Store->AssetRef && Store->AssetRef->AssetForEditor.IsNull());
+				TestTrue(TEXT("Wrapper stays, unbound"), Store->AssetRef && Store->AssetRef->GetSoftObjectPath().IsNull());
 				TestFalse(TEXT("Reads back as unset"), ReadRefPath(Store, AssetRefName).IsSet());
 			}
 		});
@@ -658,8 +653,8 @@ void FVerseAssetReferenceConverterSpec::Define()
 			TestTrue(TEXT("Clear succeeded"), WriteField(Store, AssetRefName, TEXT("null")));
 			ExpectNoException();
 			TestTrue(TEXT("A new unbound wrapper owned by the store"),
-				Store->AssetRef && Store->AssetRef != Shared && Store->AssetRef->IsIn(Store) && Store->AssetRef->AssetForEditor.IsNull());
-			TestEqual(TEXT("Shared wrapper untouched"), Shared->AssetForEditor.ToString(), MaterialPath);
+				Store->AssetRef && Store->AssetRef != Shared && Store->AssetRef->IsIn(Store) && Store->AssetRef->GetSoftObjectPath().IsNull());
+			TestEqual(TEXT("Shared wrapper untouched"), Shared->GetSoftObjectPath().ToString(), MaterialPath);
 		});
 	});
 
@@ -942,7 +937,7 @@ void FVerseAssetReferenceConverterSpec::Define()
 			ExpectNoException();
 			UVerseAssetPtr* Wrapper = Store->AssetRef;
 			TestTrue(TEXT("Wrapper is of the incoming asset's reflected class"), Wrapper && Wrapper->GetClass() == SharingClass);
-			TestEqual(TEXT("Wrapper is bound to the incoming asset"), Wrapper ? Wrapper->AssetForEditor.ToString() : FString(), OtherMaterialPath);
+			TestEqual(TEXT("Wrapper is bound to the incoming asset"), Wrapper ? Wrapper->GetSoftObjectPath().ToString() : FString(), OtherMaterialPath);
 			TestEqual(TEXT("Shared plain parameter is carried over"), GetFloatParam(Wrapper, RoughnessName), 0.25f);
 			TestEqual(TEXT("Shared accessor parameter is carried over"), GetFloatParam(Wrapper, TintAmountName()), 0.5f);
 			TestEqual(TEXT("Parameter only the incoming class has is at its default"), GetFloatParam(Wrapper, OtherParamName), 0.0f);
@@ -1008,7 +1003,7 @@ void FVerseAssetReferenceConverterSpec::Define()
 			UVerseAssetPtr* Wrapper = Store->AssetRef;
 			TestTrue(TEXT("A new wrapper owned by the store"), Wrapper && Wrapper != Shared && Wrapper->IsIn(Store));
 			TestTrue(TEXT("Reflected class is kept"), Wrapper && Wrapper->GetClass() == ReflectedClass);
-			TestEqual(TEXT("Wrapper is bound to the same asset"), Wrapper ? Wrapper->AssetForEditor.ToString() : FString(), MaterialPath);
+			TestEqual(TEXT("Wrapper is bound to the same asset"), Wrapper ? Wrapper->GetSoftObjectPath().ToString() : FString(), MaterialPath);
 			TestEqual(TEXT("Parameter written to the new wrapper"), GetFloatParam(Wrapper, RoughnessName), 0.75f);
 			TestEqual(TEXT("Other parameter values carried over"), GetFloatParam(Wrapper, TintAmountName()), 0.5f);
 		});
@@ -1067,8 +1062,8 @@ void FVerseAssetReferenceConverterSpec::Define()
 			{
 				return;
 			}
-			TestTrue(TEXT("First element owned and bound"), Store->AssetRefs[0] && Store->AssetRefs[0]->IsIn(Store) && Store->AssetRefs[0]->AssetForEditor.ToString() == MaterialPath);
-			TestTrue(TEXT("Second element owned and bound"), Store->AssetRefs[1] && Store->AssetRefs[1]->IsIn(Store) && Store->AssetRefs[1]->AssetForEditor.ToString() == OtherMaterialPath);
+			TestTrue(TEXT("First element owned and bound"), Store->AssetRefs[0] && Store->AssetRefs[0]->IsIn(Store) && Store->AssetRefs[0]->GetSoftObjectPath().ToString() == MaterialPath);
+			TestTrue(TEXT("Second element owned and bound"), Store->AssetRefs[1] && Store->AssetRefs[1]->IsIn(Store) && Store->AssetRefs[1]->GetSoftObjectPath().ToString() == OtherMaterialPath);
 
 			const TSharedPtr<FJsonObject> Parsed = Read(Store, AssetRefsName);
 			const TArray<TSharedPtr<FJsonValue>>* ReadBack = nullptr;

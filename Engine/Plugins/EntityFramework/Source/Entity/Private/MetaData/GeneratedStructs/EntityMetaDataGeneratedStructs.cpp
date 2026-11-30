@@ -689,7 +689,7 @@ bool Generated::Private::HoldsObjectReference(const FProperty& InProperty)
 
 FName Generated::GetAssetPathFieldName()
 {
-	return GET_MEMBER_NAME_CHECKED(UVerseAssetPtr, AssetForEditor);
+	return UVerseAssetPtr::GetSoftObjectPathPropertyName();
 }
 
 FName Generated::GetUnrecordedSavedValuesFieldName()

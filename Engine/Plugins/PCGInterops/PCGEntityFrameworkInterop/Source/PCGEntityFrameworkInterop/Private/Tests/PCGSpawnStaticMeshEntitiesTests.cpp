@@ -222,7 +222,7 @@ namespace PCGSpawnStaticMeshEntitiesTests
 		{
 			const verse::mesh_component* MeshComponent = MeshComponentOf(Entity);
 			const verse::material* Material = MeshComponent ? MeshComponent->GetMaterial(SlotIndex) : nullptr;
-			return Material ? FSoftObjectPath(Material->GetAssetPath().ToString()) : FSoftObjectPath();
+			return Material ? Material->GetSoftObjectPath() : FSoftObjectPath();
 		}
 
 		static FVector LocalLocationOf(verse::entity* Entity)

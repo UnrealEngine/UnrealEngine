@@ -7,6 +7,7 @@
 #include "ISolarisModule.h"
 
 #include "Misc/CommandLine.h"
+#include "Misc/StringBuilder.h"
 
 #include "rapidjson/writer.h"
 
@@ -313,7 +314,7 @@ struct AUTORTFM_DISABLE FImpl
 		, Diagnostics{Diagnostics}
 		, KeyName{GetFName(MessageDefinition, "Key", Diagnostics)}
 		, IconName{GetFName(HasIconDefinition, "Icon", Diagnostics)}
-		, ResolvedAssetPathName{"ResolvedAssetPath"}
+		, AssetForEditorName{"AssetForEditor"}
 		, NameName{GetFName(HasDescriptionDefinition, "Name", Diagnostics)}
 		, DescriptionName{GetFName(HasDescriptionDefinition, "Description", Diagnostics)}
 		, ShortDescriptionName{GetFName(HasDescriptionDefinition, "ShortDescription", Diagnostics)}
@@ -431,11 +432,23 @@ private:
 		{
 			if (UObject* IconObject = ::Private::GetRefUObject(Context, Property, Object))
 			{
-				// The verse asset's path (UVerseAssetPtr::GetAssetPath); AssetPathName is deprecated and empty once loaded
-				if (FProperty* ResolvedAssetPathProperty = IconObject->GetClass()->FindPropertyByName(ResolvedAssetPathName))
+				// The verse asset's path, read off AssetForEditor. An unset path is written as None, as the FName path read here
+				// before was.
+				if (FProperty* AssetForEditorProperty = IconObject->GetClass()->FindPropertyByName(AssetForEditorName))
 				{
-					FName AssetPath = CastFieldChecked<FNameProperty>(ResolvedAssetPathProperty)->GetPropertyValue_InContainer(IconObject);
-					Result.Icon = AssetPath.ToUtf8String();
+					const FSoftObjectPtr& AssetForEditor = CastFieldChecked<FSoftObjectProperty>(AssetForEditorProperty)->GetPropertyValue_InContainer(IconObject);
+					const FSoftObjectPath& IconPath = AssetForEditor.ToSoftObjectPath();
+					TStringBuilder<FName::StringBufferSize> AssetPath;
+					if (IconPath.IsNull())
+					{
+						FName(NAME_None).AppendString(AssetPath);
+					}
+					else
+					{
+						IconPath.AppendString(AssetPath);
+					}
+					const auto Utf8AssetPath = StringCast<UTF8CHAR>(AssetPath.GetData(), AssetPath.Len());
+					Result.Icon = FUtf8String(FUtf8StringView(Utf8AssetPath.Get(), Utf8AssetPath.Length()));
 				}
 			}
 		}
@@ -560,7 +573,7 @@ private:
 
 	FName IconName;
 
-	FName ResolvedAssetPathName;
+	FName AssetForEditorName;
 
 	FName NameName;
 

@@ -339,7 +339,7 @@ namespace verse
 
 	FTopLevelAssetPath sound_component::GetSoundAssetPath() const
 	{
-		return FTopLevelAssetPath(InternalMetaSoundAssetPath->GetAssetPath().ToString());
+		return FTopLevelAssetPath(InternalMetaSoundAssetPath->GetSoftObjectPath().ToString());
 	}
 #endif //WITH_EDITOR
 

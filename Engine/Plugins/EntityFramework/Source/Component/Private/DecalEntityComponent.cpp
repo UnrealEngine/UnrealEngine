@@ -170,9 +170,9 @@ namespace verse
 		return nullptr;
 	}
 
-	const FName decal_component::GetDecalAssetName() const
+	FSoftObjectPath decal_component::GetDecalAssetName() const
 	{
-		return Material->GetAssetPath();
+		return Material->GetSoftObjectPath();
 	}
 
 	void decal_component::SetRenderAsSelected(bool bSelected)

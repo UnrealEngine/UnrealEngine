@@ -25,18 +25,8 @@ FSoftObjectPath Record::GetEffectiveAssetPath(const UObject* InObject)
 	{
 		return FSoftObjectPath(InObject);
 	}
-	// The wrapper's resolved path is a name the VerseAssets plugin keeps; it is read as a path here, never built into a new name
-	const FName ResolvedPath = Asset->GetAssetPath();
-	FSoftObjectPath Path(ResolvedPath.IsNone() ? FString() : ResolvedPath.ToString());
-	// AssetForEditor is the path the package saves and loading rebuilds the wrapper from (UVerseAssetPtr::UpdateSoftObjectPtr); the
-	// resolved path GetAssetPath returns is a cache, brought up to date only by the next read of the wrapper. After a direct write of
-	// AssetForEditor (a property importer, a text paste, a tool), the two differ until then: AssetForEditor is what loading gives.
-	// @todo_sg_metadata read the synced path through a const accessor of UVerseAssetPtr (agreed with the VerseAssets owners) instead of
-	// comparing the two copies here; add a parity case that writes AssetForEditor directly on an instance's wrapper, saves, and loads.
-	if (!Asset->AssetForEditor.IsNull() && Asset->AssetForEditor.ToSoftObjectPath() != Path)
-	{
-		Path = Asset->AssetForEditor.ToSoftObjectPath();
-	}
+	// The wrapper's only path, the one its package saves and loading gives (AssetForEditor), including after a direct write of it
+	FSoftObjectPath Path = Asset->GetSoftObjectPath();
 	if (Path.IsNull())
 	{
 		// A material wrapper with no path takes its class's MaterialPath, as loading gives it (RecordLoadingRules::GetMaterialPathFallback)

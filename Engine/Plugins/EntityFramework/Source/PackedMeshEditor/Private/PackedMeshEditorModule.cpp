@@ -21,7 +21,7 @@ namespace UE::PackedMeshEditor::Private
 		virtual FTopLevelAssetPath GetAssetPathFromComponent(TNotNull<const verse::component*> InComponent) const override
 		{
 			const verse::mesh_component* MeshComponent = Cast<verse::mesh_component>(InComponent);
-			return MeshComponent != nullptr ? FTopLevelAssetPath(MeshComponent->Mesh->GetAssetPath().ToString()) : FTopLevelAssetPath();
+			return MeshComponent != nullptr ? FTopLevelAssetPath(MeshComponent->Mesh->GetSoftObjectPath().ToString()) : FTopLevelAssetPath();
 		}
 	};
 }

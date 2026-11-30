@@ -34,15 +34,14 @@ namespace verse
 	void packed_mesh::SetInlinedPackedMesh(UPackedMesh* InPackedMesh)
 	{
 		InlinedPackedMesh = InPackedMesh;
-		// The editor reference goes first: an empty path is backfilled from it, which would bring back a path left by a
-		// standalone asset or pasted with the wrapper. SetAssetPath only runs when a path is actually dropped, since it
-		// reports every change to the components holding a snapshot of the previous resolution.
-		AssetForEditor.Reset();
-		if (!GetAssetPath().IsNone())
+		// SetAssetPath only runs when there's a path to drop, since it dirty-marks the path and runs PostSetAssetPath even
+		// when the path is unchanged.
+		if (!GetSoftObjectPath().IsNull())
 		{
 			SetAssetPath(FString());
 		}
-		// SetAssetPath drops the resolved object whenever the path changes; the inlined packed mesh is known, so resolve it now.
+		// The cached object may be missing or stale (SetAssetPath only drops one the wrapper no longer resolves to, and doesn't
+		// run without a path), and the inlined packed mesh is known, so cache it now.
 		Object = InPackedMesh;
 	}
 
@@ -82,6 +81,17 @@ namespace verse
 		Super::Serialize(Ar);
 
 		Ar << InlinedPackedMesh;
+
+		if (Ar.IsLoading())
+		{
+			// The base synced the cached asset before InlinedPackedMesh was read, so it's synced again against the loaded state. A
+			// loaded inlined packed mesh is known, so it's cached as SetInlinedPackedMesh caches it.
+			SyncAssetPath(/*bReportToSnapshotConsumers*/ false);
+			if (InlinedPackedMesh != nullptr)
+			{
+				Object = InlinedPackedMesh;
+			}
+		}
 	}
 
 	void packed_mesh::PostLoad()
@@ -92,8 +102,7 @@ namespace verse
 		// here so the wrapper always matches the state SetInlinedPackedMesh itself produces.
 		if (InlinedPackedMesh != nullptr)
 		{
-			AssetForEditor.Reset();
-			if (!GetAssetPath().IsNone())
+			if (!GetSoftObjectPath().IsNull())
 			{
 				SetAssetPath(FString());
 			}
@@ -151,7 +160,7 @@ namespace verse
 			}
 		}
 
-		// Whatever else the pasted text could resolve (an editor reference, a stale path) names another entity's packed mesh,
+		// Whatever else the pasted text could resolve (a path carried in AssetForEditor) names another entity's packed mesh,
 		// usually the source's; resolving nothing is safer than drawing it and saving a reference to it.
 		UE_CLOGF(PackedMesh == nullptr, LogPackedMesh, Warning, "'%ls': the inlined packed mesh was not found in the pasted entity, so the packed mesh reference is cleared", *GetPathName());
 		SetInlinedPackedMesh(PackedMesh);
@@ -175,5 +184,10 @@ namespace verse
 
 		WarnIfArchetypeHoldsInlinedPackedMesh();
 		return Super::Load();
+	}
+
+	bool packed_mesh::ResolvesTo(const UObject* InObject) const
+	{
+		return InlinedPackedMesh != nullptr ? InObject == InlinedPackedMesh && AssetForEditor.IsNull() : Super::ResolvesTo(InObject);
 	}
 }

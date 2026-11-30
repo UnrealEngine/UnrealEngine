@@ -36,6 +36,8 @@
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
 #include "Misc/App.h"
+#include "Misc/ScopeLock.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "Net/Core/PushModel/PushModel.h"
 #include "Net/UnrealNetwork.h"
 #include "NiagaraSystem.h"
@@ -83,6 +85,7 @@
 
 #if WITH_EDITOR
 #include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Assets/ManifestGenerationUtils.h"
 #include "ControlRigBlueprintLegacy.h"
 #include "Math/Vector2D.h"
@@ -175,66 +178,79 @@ UObject* UVerseAssetPtr::Get(bool bLoadIfNotFound)
 
 void UVerseAssetPtr::UpdateSoftObjectPtr()
 {
-	// AssetForEditor written directly, without SetAssetPath (property importers, tools): the resolved path follows it
-	if (AssetForEditor.ToSoftObjectPath() != SyncedAssetForEditorPath)
-	{
-		SyncAssetPath();
-		return;
-	}
-
-	// Otherwise the resolved path is the current one. A replicated copy gets the path in ResolvedAssetPath before
-	// OnRep_AssetPathName, and reads in between (PostNetReceive, other objects' callbacks) adopt it: a sync from AssetForEditor
-	// there would replace the server's path with the stale local one.
-	const FString ResolvedPathString = ResolvedAssetPath.IsNone() ? FString() : ResolvedAssetPath.ToString();
-	const FSoftObjectPath ResolvedPath(ResolvedPathString);
-	if (AssetForEditor.ToSoftObjectPath() != ResolvedPath)
-	{
+	// AssetForEditor written directly, without SetAssetPath (property importers, tools): the cached asset follows it
 #if WITH_VERSE_ASSET_PATH_CHECKS
-		// The replicated value is already in ResolvedAssetPath; AssetForEditor still names the previous path.
-		ReportPathChangeUnderSnapshotConsumers(AssetForEditor.ToString(), ResolvedPathString);
+	// A net client gets its path through replication, and OnRep_AssetForEditor reports that change from the previous value, so a
+	// read there (e.g. by PostNetReceive callbacks before the rep notify) doesn't report it again
+	const UWorld* World = NumSnapshotConsumers > 0 ? GetWorld() : nullptr;
+	SyncAssetPath(/*bReportToSnapshotConsumers*/ World == nullptr || World->GetNetMode() != NM_Client);
+#else
+	SyncAssetPath();
 #endif // WITH_VERSE_ASSET_PATH_CHECKS
-
-		AssetForEditor = TSoftObjectPtr<UObject>(ResolvedPath);
-		SyncedAssetForEditorPath = ResolvedPath;
-		Object = nullptr;
-	}
 }
 
-bool UVerseAssetPtr::SyncAssetPath(bool bReportToSnapshotConsumers, const FString* AuthoredPath)
+bool UVerseAssetPtr::SyncAssetPath(bool bReportToSnapshotConsumers, const FSoftObjectPath* PreviousPath)
 {
 	const FSoftObjectPath& Path = AssetForEditor.ToSoftObjectPath();
-	const FString PathString = Path.ToString();
 
-	// The assigned string keeps its casing when it names the same path. Without one, a path that only differs in case is left
-	// alone, so a later sync does not replace the authored casing with the split one.
-	const bool bUseAuthoredPath = AuthoredPath && !Path.IsNull() && AuthoredPath->Equals(PathString, ESearchCase::IgnoreCase);
-	const FName NewResolvedPath = Path.IsNull() ? NAME_None : FName(bUseAuthoredPath ? **AuthoredPath : *PathString);
-	const bool bChanged = bUseAuthoredPath ? !NewResolvedPath.IsEqual(ResolvedAssetPath, ENameCase::CaseSensitive) : NewResolvedPath != ResolvedAssetPath;
+	// The cached asset stands for the path it was resolved from, so one that AssetForEditor no longer resolves to shows a direct write.
+	const bool bObjectIsStale = Object && !ResolvesTo(Object);
+	const bool bChanged = bObjectIsStale || (PreviousPath && *PreviousPath != Path);
 	if (bChanged)
 	{
 #if WITH_VERSE_ASSET_PATH_CHECKS
 		if (bReportToSnapshotConsumers)
 		{
-			ReportPathChangeUnderSnapshotConsumers(ResolvedAssetPath.IsNone() ? FString() : ResolvedAssetPath.ToString(), bUseAuthoredPath ? *AuthoredPath : PathString);
+			ReportPathChangeUnderSnapshotConsumers(bObjectIsStale ? FSoftObjectPath(Object) : *PreviousPath, Path);
 		}
 #endif // WITH_VERSE_ASSET_PATH_CHECKS
 
-		ResolvedAssetPath = NewResolvedPath;
-		MARK_PROPERTY_DIRTY_FROM_NAME(UVerseAssetPtr, ResolvedAssetPath, this);
+		MARK_PROPERTY_DIRTY_FROM_NAME(UVerseAssetPtr, AssetForEditor, this);
+	}
 
-		// Clear the old object
+	// Only an asset resolved for another path is dropped, so one already resolved for a changed path (e.g. by PostNetReceive
+	// callbacks before the rep notify) is kept.
+	if (bObjectIsStale)
+	{
 		Object = nullptr;
 	}
 
-	SyncedAssetForEditorPath = Path;
 	return bChanged;
+}
+
+bool UVerseAssetPtr::ResolvesTo(const UObject* InObject) const
+{
+	// A path through a redirector resolves to the redirect's destination, whose own path differs, so a miss is checked against
+	// what the soft pointer resolves to. The order is intentional: the path compare is cheap (no string for a top-level asset),
+	// while resolving the soft pointer can mean an object lookup.
+	const FSoftObjectPath ObjectPath(InObject);
+	if (ObjectPath == AssetForEditor.ToSoftObjectPath())
+	{
+		return true;
+	}
+	const UObject* Resolved = AssetForEditor.Get();
+	if (Resolved == InObject)
+	{
+		return true;
+	}
+
+#if WITH_EDITOR
+	// A redirector collected since the soft pointer last resolved no longer leads to its destination: in PIE the soft pointer
+	// resolves its path again instead of using its cached object, and a load or undo of the same path resets that cache. The asset
+	// registry still knows where a saved redirector points. Only asked when nothing resolves, as only then can that be the case.
+	IAssetRegistry* AssetRegistry = Resolved == nullptr ? IAssetRegistry::Get() : nullptr;
+	if (AssetRegistry != nullptr)
+	{
+		return AssetRegistry->GetRedirectedObjectPath(AssetForEditor.ToSoftObjectPath()) == ObjectPath;
+	}
+#endif // WITH_EDITOR
+
+	return false;
 }
 
 void UVerseAssetPtr::InitializeDefaultAssetPath(const FString& InAssetPath)
 {
 	AssetForEditor = TSoftObjectPtr<UObject>(FSoftObjectPath(InAssetPath));
-	SyncedAssetForEditorPath = AssetForEditor.ToSoftObjectPath();
-	ResolvedAssetPath = InAssetPath.IsEmpty() ? NAME_None : FName(*InAssetPath);
 }
 
 UObject* UVerseAssetPtr::Load()
@@ -279,6 +295,7 @@ UObject* UVerseAssetPtr::Load()
 TSharedPtr<FStreamableHandle> UVerseAssetPtr::AsyncLoad(FStreamableDelegate DelegateToCall)
 {
 	UpdateSoftObjectPtr();
+
 	TWeakObjectPtr<UVerseAssetPtr> WeakThis(this);
 	return UAssetManager::GetStreamableManager().RequestAsyncLoad(
 		AssetForEditor.ToSoftObjectPath(),
@@ -297,27 +314,80 @@ TSharedPtr<FStreamableHandle> UVerseAssetPtr::AsyncLoad(FStreamableDelegate Dele
 		});
 }
 
-void UVerseAssetPtr::SetAssetPath(const FString& InAssetPath)
+FName UVerseAssetPtr::GetAssetPath() const
 {
-	AssetForEditor = TSoftObjectPtr<UObject>(FSoftObjectPath(InAssetPath));
-	SyncAssetPath(/*bReportToSnapshotConsumers*/ true, &InAssetPath);
+	// A path too long for one FName will fail.
+	FNameBuilder PathString;
+	GetSoftObjectPath().AppendString(PathString);
+	return FName(PathString.ToView());
+}
+
+void UVerseAssetPtr::SetAssetPath(const FSoftObjectPath& InObjectPath)
+{
+	const FSoftObjectPath PreviousPath = AssetForEditor.ToSoftObjectPath();
+	// An unchanged path keeps the soft pointer, and with it the object it resolved, e.g. through a redirector since collected.
+	if (PreviousPath != InObjectPath)
+	{
+		AssetForEditor = TSoftObjectPtr<UObject>(InObjectPath);
+	}
+
+	SyncAssetPath(/*bReportToSnapshotConsumers*/ true, &PreviousPath);
+
+	// Marked even when unchanged here, since the path may have been written without marking it; replication only sends a change.
+	MARK_PROPERTY_DIRTY_FROM_NAME(UVerseAssetPtr, AssetForEditor, this);
+
+	// Allow subtypes to further handle the path change.
 	PostSetAssetPath();
 }
 
+void UVerseAssetPtr::SetFromAsset(const UObject* InAsset)
+{
+	SetAssetPath(FSoftObjectPath(InAsset));
+}
+
 #if WITH_VERSE_ASSET_PATH_CHECKS
+#if WITH_DEV_AUTOMATION_TESTS
+// Lets a test take the reports itself rather than raise real ensures, which would need an ensure cap override, expected errors
+// and the ensure delegate. Locked since reports can come from any thread, and a reset has to wait for one in flight.
+namespace UE::VerseAssets::Private
+{
+	FTransactionallySafeCriticalSection SnapshotReportHandlerLock;
+	TFunction<void(const UVerseAssetPtr&, const FSoftObjectPath&, const FSoftObjectPath&, int32)> SnapshotReportHandlerForTests;
+}
+
+void UVerseAssetPtr::SetSnapshotReportHandlerForTests(TFunction<void(const UVerseAssetPtr& Asset, const FSoftObjectPath& PreviousPath, const FSoftObjectPath& NewPath, int32 NumConsumers)> Handler)
+{
+	UE::TScopeLock ScopeLock(UE::VerseAssets::Private::SnapshotReportHandlerLock);
+	UE::VerseAssets::Private::SnapshotReportHandlerForTests = MoveTemp(Handler);
+}
+#endif // WITH_DEV_AUTOMATION_TESTS
+
 void UVerseAssetPtr::UnregisterSnapshotConsumer()
 {
 	ensureMsgf(NumSnapshotConsumers > 0, TEXT("'%s' has no registered snapshot consumer to unregister"), *GetPathName());
 	NumSnapshotConsumers = FMath::Max(NumSnapshotConsumers - 1, 0);
 }
 
-void UVerseAssetPtr::ReportPathChangeUnderSnapshotConsumers(const FString& InPreviousAssetPath, const FString& InNewAssetPath) const
+void UVerseAssetPtr::ReportPathChangeUnderSnapshotConsumers(const FSoftObjectPath& InPreviousAssetPath, const FSoftObjectPath& InNewAssetPath) const
 {
+#if WITH_DEV_AUTOMATION_TESTS
+	// A test that set a handler takes the report instead of the ensure below. Called under the lock, so a reset waits for it.
+	if (NumSnapshotConsumers > 0)
+	{
+		UE::TScopeLock ScopeLock(UE::VerseAssets::Private::SnapshotReportHandlerLock);
+		if (UE::VerseAssets::Private::SnapshotReportHandlerForTests)
+		{
+			UE::VerseAssets::Private::SnapshotReportHandlerForTests(*this, InPreviousAssetPath, InNewAssetPath, NumSnapshotConsumers);
+			return;
+		}
+	}
+#endif // WITH_DEV_AUTOMATION_TESTS
+
 	// A registered consumer's snapshot is not refreshed (see RegisterSnapshotConsumer), so a late path change is a bug in
 	// the assigning code, not a supported flow.
 	// Every occurrence names a different stale consumer, hence ensureAlways rather than the once-per-site ensure.
 	ensureAlwaysMsgf(NumSnapshotConsumers == 0, TEXT("Asset path of '%s' changed from '%s' to '%s' while %d consumer(s) hold a snapshot of the previous resolution"),
-		*GetPathName(), *InPreviousAssetPath, *InNewAssetPath, NumSnapshotConsumers);
+		*GetPathName(), *InPreviousAssetPath.ToString(), *InNewAssetPath.ToString(), NumSnapshotConsumers);
 }
 #endif // WITH_VERSE_ASSET_PATH_CHECKS
 
@@ -332,22 +402,11 @@ const TSoftObjectPtr<UObject>& UVerseAssetPtr::GetSoftObjectPtr()
 	return AssetForEditor;
 }
 
-void UVerseAssetPtr::OnRep_AssetPathName()
+void UVerseAssetPtr::OnRep_AssetForEditor(const TSoftObjectPtr<UObject>& PreviousAssetForEditor)
 {
-	const FString ReplicatedPath = ResolvedAssetPath.IsNone() ? FString() : ResolvedAssetPath.ToString();
-	// The soft pointer splits package and asset names, and either can lose its casing on builds that do not preserve name case
-	if (!ReplicatedPath.Equals(AssetForEditor.ToString(), ESearchCase::IgnoreCase))
-	{
-#if WITH_VERSE_ASSET_PATH_CHECKS
-		// The replicated value is already in ResolvedAssetPath; AssetForEditor still names the previous path.
-		ReportPathChangeUnderSnapshotConsumers(AssetForEditor.ToString(), ReplicatedPath);
-#endif // WITH_VERSE_ASSET_PATH_CHECKS
-		Object = nullptr;
-	}
-
-	// The server's path is authoritative: AssetForEditor follows it, so the next sync keeps it
-	AssetForEditor = TSoftObjectPtr<UObject>(FSoftObjectPath(ReplicatedPath));
-	SyncedAssetForEditorPath = AssetForEditor.ToSoftObjectPath();
+	// Replication has already written AssetForEditor, so the rep notify's previous value is the path a change is reported from.
+	// An asset PostNetReceive callbacks already resolved for the received path is kept; one cached for the previous path is dropped.
+	SyncAssetPath(/*bReportToSnapshotConsumers*/ true, &PreviousAssetForEditor.ToSoftObjectPath());
 
 	PostSetAssetPath();
 	OnAssetPathNameReplicated.Broadcast();
@@ -369,7 +428,7 @@ void UVerseAssetPtr::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 
 	FDoRepLifetimeParams Params;
 	Params.bIsPushBased = true;
-	DOREPLIFETIME_WITH_PARAMS_FAST(UVerseAssetPtr, ResolvedAssetPath, Params);
+	DOREPLIFETIME_WITH_PARAMS_FAST(UVerseAssetPtr, AssetForEditor, Params);
 }
 
 void UVerseAssetPtr::FillRootObjectReplicationParams(const UE::Net::FRootObjectReplicationParamsContext& Context, UE::Net::FRootObjectReplicationParams& OutParams) const
@@ -393,10 +452,11 @@ void UVerseAssetPtr::PostEditChangeProperty(FPropertyChangedEvent& PropertyChang
 		}
 	}
 
-	// An edit of the asset in the details panel: the resolved path follows
-	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UVerseAssetPtr, AssetForEditor) && SyncAssetPath())
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UVerseAssetPtr, AssetForEditor))
 	{
-		PostSetAssetPath();
+		// An edit in the details panel has already written AssetForEditor, so its previous path is gone: assigning the written path
+		// does the setter's work, but only an asset still cached for the old path can show that the edit changed it
+		SetAssetPath(AssetForEditor.ToSoftObjectPath());
 	}
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -404,7 +464,7 @@ void UVerseAssetPtr::PostEditChangeProperty(FPropertyChangedEvent& PropertyChang
 
 void UVerseAssetPtr::SetFromAsset(const FAssetData& AssetData)
 {
-	SetAssetPath(AssetData.GetSoftObjectPath().ToString());
+	SetAssetPath(AssetData.GetSoftObjectPath());
 }
 
 bool UVerseAssetPtr::IsAssetDataSupported(const FAssetData& InAssetData) const
@@ -425,41 +485,41 @@ void UVerseAssetPtr::PostInitProperties()
 
 	AssetClass = GetAssetStaticClass();
 
-	// The resolved path is transient: an instance starts with its class default's and takes its archetype's AssetForEditor
+	// The cached asset is transient: an instance starts with its class default's and takes its archetype's AssetForEditor
 	SyncAssetPath(/*bReportToSnapshotConsumers*/ false);
 }
 
 void UVerseAssetPtr::Serialize(FArchive& Ar)
 {
+	const FSoftObjectPath PreviousPath = Ar.IsLoading() ? AssetForEditor.ToSoftObjectPath() : FSoftObjectPath();
 	Super::Serialize(Ar);
 
 	// Load, duplication, copies between objects and undo write AssetForEditor after PostInitProperties, and the transient
-	// resolved path does not travel with it. The legacy path is folded here rather than waiting for PostLoad, so the path is
-	// valid for other objects of the package that resolve it from their own PostLoad first.
+	// cached asset does not always travel with it. A changed path (e.g. undo, or a copy onto a live object) replicates. The legacy
+	// path is folded here rather than waiting for PostLoad, so the path is valid for other objects of the package that resolve it
+	// from their own PostLoad first.
 	if (Ar.IsLoading())
 	{
-		const FString LegacyPath = FoldLegacyAssetPath();
-		SyncAssetPath(/*bReportToSnapshotConsumers*/ false, LegacyPath.IsEmpty() ? nullptr : &LegacyPath);
+		FoldLegacyAssetPath();
+		SyncAssetPath(/*bReportToSnapshotConsumers*/ false, &PreviousPath);
 	}
 }
 
-FString UVerseAssetPtr::FoldLegacyAssetPath()
+void UVerseAssetPtr::FoldLegacyAssetPath()
 {
 #if WITH_EDITORONLY_DATA
 	if (!AssetPathName_DEPRECATED.IsNone())
 	{
 		// Packages saved before AssetForEditor became the only saved path: their path fills in an unset AssetForEditor. A set
 		// AssetForEditor wins over a differing path, as it did on load before.
-		FString LegacyPath = AssetPathName_DEPRECATED.ToString();
 		if (AssetForEditor.IsNull())
 		{
+			const FString LegacyPath = AssetPathName_DEPRECATED.ToString();
 			AssetForEditor = TSoftObjectPtr<UObject>(FSoftObjectPath(LegacyPath));
 		}
 		AssetPathName_DEPRECATED = NAME_None;
-		return LegacyPath;
 	}
 #endif // WITH_EDITORONLY_DATA
-	return FString();
 }
 
 #if WITH_EDITOR
@@ -477,8 +537,8 @@ void UVerseAssetPtr::PostLoad()
 	Super::PostLoad();
 
 	// Serialize folds the legacy path already; this covers loads that set the property without it
-	const FString LegacyPath = FoldLegacyAssetPath();
-	SyncAssetPath(/*bReportToSnapshotConsumers*/ false, LegacyPath.IsEmpty() ? nullptr : &LegacyPath);
+	FoldLegacyAssetPath();
+	SyncAssetPath(/*bReportToSnapshotConsumers*/ false);
 }
 
 void UVerseAssetPtr::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
@@ -807,7 +867,7 @@ UClass* verse::material::GetAssetStaticClass() const
 void verse::material::PostSetAssetPath()
 {
 	Super::PostSetAssetPath();
-	
+
 	// Use this for now since AsyncLoad is not thread-safe
 	UpdateSoftObjectPtr();
 
@@ -824,10 +884,10 @@ void verse::material::PostSetAssetPath()
 		{
 			AssetForEditor.LoadAsync(
 				FLoadSoftObjectPathAsyncDelegate::CreateWeakLambda(this,
-					[this, SoftObjectPathSnapshot = AssetForEditor.ToSoftObjectPath()](const FSoftObjectPath& InSoftObjectPath, UObject* InObject)
+					[this](const FSoftObjectPath& InSoftObjectPath, UObject* InObject)
 					{
 						// Only overwrite Object if nothing changed since we issued the load
-						if (SoftObjectPathSnapshot == InSoftObjectPath)
+						if (InSoftObjectPath == AssetForEditor.ToSoftObjectPath())
 						{
 							Object = InObject;
 							InitializeMID();
@@ -1299,7 +1359,7 @@ void verse::material::ResolveAssetPathFromMaterialPath()
 	// There are many paths through editor code where the Verse AssetPath is not set from the MaterialPath
 	// as the Verse constructor block is not run.  This can leave the UI in a confusing state where the material
 	// shows as 'none' but will work as expected at runtime.
-	if (GetAssetPath().IsNone() && !MaterialPath.Get().IsEmpty())
+	if (GetSoftObjectPath().IsNull() && !MaterialPath.Get().IsEmpty())
 	{
 		SetAssetPath(VerseStringToFString(MaterialPath.Get()));
 	}

@@ -95,7 +95,7 @@ static FSoftObjectPath GetCapturedAssetPath(const UVerseAssetPtr& InAsset, bool 
 	{
 		return Record::GetEffectiveAssetPath(&InAsset);
 	}
-	return InAsset.AssetForEditor.ToSoftObjectPath();
+	return InAsset.GetSoftObjectPath();
 }
 
 void Record::Private::CopyFieldValue(const UObject& InSourceObject, const FProperty& InSourceProperty, const FProperty& InGeneratedField, bool bInSavedObject, void* InOutGeneratedValue)

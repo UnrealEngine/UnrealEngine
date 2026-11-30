@@ -147,8 +147,7 @@ namespace UE::Editor::DataStorage::VerseModuleInstances
 			return;
 		}
 
-		const FName AssetPathName = Asset->GetAssetPath();
-		const FSoftObjectPath AssetPath = AssetPathName.IsNone() ? FSoftObjectPath() : FSoftObjectPath(AssetPathName.ToString());
+		const FSoftObjectPath& AssetPath = Asset->GetSoftObjectPath();
 		if (!Storage.HasColumns<FVerseAssetTag>(Row))
 		{
 			Storage.AddColumn<FVerseAssetTag>(Row);

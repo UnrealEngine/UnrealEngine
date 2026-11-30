@@ -425,12 +425,12 @@ void FSceneGraphMaterials::Define()
 				ENTITY_TEST_NOT_NULL(TEXT("Unable to get test component on the client prefab"), ClientPrefabEntity.TestComponent);
 
 				verse::material* ClientMaterial = ClientPrefabEntity.TestComponent->EditableMaterial.Get();
-				UE_LOGF(LogNet, Display, "Client material: %ls (%ls)", *GetNameSafe(ClientMaterial), *ClientMaterial->GetAssetPath().ToString());
+				UE_LOGF(LogNet, Display, "Client material: %ls (%ls)", *GetNameSafe(ClientMaterial), *ClientMaterial->GetSoftObjectPath().ToString());
 
 				verse::material* ServerMaterial = ServerPrefabEntity.TestComponent->EditableMaterial.Get();
-				UE_LOGF(LogNet, Display, "Server material: %ls (%ls)", *GetNameSafe(ServerMaterial), *ServerMaterial->GetAssetPath().ToString());
+				UE_LOGF(LogNet, Display, "Server material: %ls (%ls)", *GetNameSafe(ServerMaterial), *ServerMaterial->GetSoftObjectPath().ToString());
 
-				ENTITY_TEST_EQUAL(TEXT("Asset path is not correctly initialized on the client"), ClientPrefabEntity.TestComponent->EditableMaterial.Get()->GetAssetPath().ToString(), MaterialAssetPath.ToString());
+				ENTITY_TEST_EQUAL(TEXT("Asset path is not correctly initialized on the client"), ClientPrefabEntity.TestComponent->EditableMaterial.Get()->GetSoftObjectPath().ToString(), MaterialAssetPath.ToString());
 			}
 		});
 

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AssetRegistry/AssetData.h"
+#include "Assets/AssetTypes.h"
 #include "Containers/UnrealString.h"
 #include "Entity.h"  // verse::entity::StaticClass(), for the CDO cases
 #include "EntityPrefab.h"
@@ -8,6 +9,7 @@
 #include "IAssetTools.h"
 #include "LevelEntity.h"      // verse::level_entity: @hide_in_editor, the engine-internal base case
 #include "Math/Transform.h"
+#include "MeshEntityComponent.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
 #include "Misc/NamePermissionList.h"
@@ -500,6 +502,100 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 			RaisedErrors->CaptureErrorsIn([this, &Owner, &Conversion]() { Owner = Subsystem->GetPrefabForEntity(Conversion.Instance.Entity); });
 			ExpectNoException();
 			TestSamePtr(TEXT("The instance comes from the new prefab"), Owner.Prefab.Get(), Conversion.Prefab.Prefab.Get());
+		});
+
+		It(TEXT("Keeps the mesh assigned to a mesh component of a converted entity"), [this]()
+		{
+			UBaseEntity* Source = PlaceScratchEntity(verse::entity::StaticClass());
+			FSceneGraphPrefabConversion Conversion;
+			ON_SCOPE_EXIT
+			{
+				if (Conversion.Instance.Entity)
+				{
+					DeleteScratchEntity(Conversion.Instance.Entity);
+				}
+				else
+				{
+					DeleteScratchEntity(Source);
+				}
+				DeleteScratchPrefab(Conversion.Prefab.Prefab);
+			};
+			ExpectNoException();
+			if (!Source)
+			{
+				return;
+			}
+
+			FSceneGraphEntityComponentInfo Added;
+			RaisedErrors->CaptureErrorsIn([this, &Added, Source]() { Added = Subsystem->AddComponent(Source, verse::mesh_component::StaticClass()); });
+			ExpectNoException();
+			verse::mesh_component* MeshComponent = Cast<verse::mesh_component>(Added.Component.Get());
+			// The Verse field's property name is mangled, so it is found by its type: the one mesh field mesh_component declares.
+			const FObjectProperty* MeshProperty = nullptr;
+			for (TFieldIterator<FObjectProperty> It(verse::mesh_component::StaticClass(), EFieldIteratorFlags::ExcludeSuper); It; ++It)
+			{
+				if (It->PropertyClass && It->PropertyClass->IsChildOf(verse::mesh::StaticClass()))
+				{
+					MeshProperty = *It;
+					break;
+				}
+			}
+			if (!TestNotNull(TEXT("The entity has a mesh component"), MeshComponent) || !TestNotNull(TEXT("The mesh component has a Mesh property"), MeshProperty))
+			{
+				return;
+			}
+
+			// Assigned the way the asset picker assigns it: a fresh wrapper subobject with all of its properties overridden, set
+			// into the component's Mesh field with that field overridden. The class default is the cube, so a sphere tells the two apart.
+			const FSoftObjectPath MeshPath(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+			verse::mesh* Wrapper = NewObject<verse::mesh>(MeshComponent, NAME_None, MeshComponent->GetMaskedFlags(RF_PropagateToSubObjects));
+			Wrapper->SetAssetPath(MeshPath);
+			if (FOverridableManager::Get().IsEnabled(Wrapper))
+			{
+				FOverridableManager::Get().OverrideAllObjectProperties(Wrapper);
+			}
+			MeshProperty->SetObjectPropertyValue_InContainer(MeshComponent, Wrapper);
+			FPropertyVisitorPath MeshFieldPath;
+			MeshFieldPath.Push(FPropertyVisitorInfo(MeshProperty));
+			FOverridableManager::Get().OverrideProperty(MeshComponent, MeshFieldPath);
+
+			const FString AssetName = UniqueAssetName();
+			RaisedErrors->CaptureErrorsIn([this, &Conversion, Source, &AssetName]()
+			{
+				Conversion = Subsystem->CreatePrefabFromEntities({Source}, PrefabScratchFolder, AssetName);
+			});
+			ExpectNoException();
+			if (!TestNotNull(TEXT("The instance standing in for the source is returned"), Conversion.Instance.Entity.Get())
+				|| !TestNotNull(TEXT("The prefab's contents are reachable as an entity"), Conversion.Prefab.RootEntity.Get()))
+			{
+				return;
+			}
+
+			// Looked up through the entity's own components, so a mesh component left outered to it but not added doesn't count.
+			auto MeshPathOf = [this, MeshProperty](UBaseEntity* Entity, FSoftObjectPath& OutPath)
+			{
+				for (const FSceneGraphEntityComponentInfo& Info : Subsystem->GetComponents(Entity))
+				{
+					if (const verse::mesh_component* Component = Cast<verse::mesh_component>(Info.Component.Get()))
+					{
+						const verse::mesh* Mesh = Cast<verse::mesh>(MeshProperty->GetObjectPropertyValue_InContainer(Component));
+						OutPath = Mesh ? Mesh->GetSoftObjectPath() : FSoftObjectPath();
+						return true;
+					}
+				}
+				return false;
+			};
+
+			FSoftObjectPath InstancePath;
+			if (TestTrue(TEXT("The instance carries the mesh component"), MeshPathOf(Conversion.Instance.Entity.Get(), InstancePath)))
+			{
+				TestEqual(TEXT("The instance's mesh component keeps the assigned mesh"), InstancePath, MeshPath);
+			}
+			FSoftObjectPath PrefabPath;
+			if (TestTrue(TEXT("The prefab carries the mesh component"), MeshPathOf(Conversion.Prefab.RootEntity.Get(), PrefabPath)))
+			{
+				TestEqual(TEXT("The prefab's mesh component keeps the assigned mesh"), PrefabPath, MeshPath);
+			}
 		});
 
 		It(TEXT("Raises when no entities are given"), [this]()

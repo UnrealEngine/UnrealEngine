@@ -69,35 +69,45 @@ public:
 	virtual bool ShouldLoadOnServer() const { return true; }
 
 	/**
-	 * The path AssetForEditor names, as one combined name: with the casing of the string it was last assigned from when that
-	 * names the same path, since FSoftObjectPath splits package and asset names and either can lose its casing on builds that
-	 * do not preserve name case. On a replicated copy it is the server's path, which can be ahead of AssetForEditor until the
-	 * next read or OnRep_AssetPathName. A direct write of AssetForEditor only shows here after the next read (Get, Load, GetSoftObjectPtr).
+	 * The path AssetForEditor names, as one combined name. It is built from FSoftObjectPath's package and asset names on each
+	 * call rather than cached, so it takes their casing, which can differ from the authored string on builds that do not
+	 * preserve name case. NAME_None when the path is unset.
 	 */
-	FName GetAssetPath() const { return ResolvedAssetPath; }
+	UE_DEPRECATED(6.0, "Use GetSoftObjectPath() instead.")
+	UE_API FName GetAssetPath() const;
 
 	/**
 	 * Assigns AssetForEditor. Like any property set from code, the change is only kept by saves and copies under overridable
 	 * serialization when the caller records it as an override (FOverridableManager), as the details customization does.
 	 */
-	UE_API void SetAssetPath(const FString& InAssetPath);
-	virtual void PostSetAssetPath() {}
+	void SetAssetPath(const FString& InAssetPath)
+	{
+		SetAssetPath(FSoftObjectPath(InAssetPath));
+	}
 
 	/**
-	 * Brings the resolved path in line with AssetForEditor. For the editor and the server only: on a replicated
-	 * copy it would replace a received path with AssetForEditor before OnRep_AssetPathName.
+	 * Assigns AssetForEditor from an object path. A NULL path resets it.
 	 */
+	UE_API void SetAssetPath(const FSoftObjectPath& InObjectPath);
+
+	/** Assigns AssetForEditor from an asset already in memory. */
+	UE_API void SetFromAsset(const UObject* InAsset);
+
+	template<typename T>
+	void SetFromAsset(TObjectPtr<T> InAsset)
+	{
+		SetFromAsset(static_cast<const UObject*>(InAsset.Get()));
+	}
+
+	/** Brings the cached asset in line with AssetForEditor, e.g. after a direct write of it. */
 	UE_API void UpdateAssetForEditor();
 
 	UE_API const TSoftObjectPtr<UObject>& GetSoftObjectPtr();
-
-	/**
-	 * The asset, and the only path that is saved: every other path member is derived from it. Saves, copies and prefab
-	 * instancing under overridable serialization carry only overridden properties, so a second saved copy of the path could
-	 * not stay in step with it. Hidden from the details panel.
-	 */
-	UPROPERTY(EditAnywhere, SaveGame, Category = Asset, meta = (EditCondition = "false", EditConditionHides))
-	TSoftObjectPtr<UObject> AssetForEditor;
+	
+	const FSoftObjectPath& GetSoftObjectPath() const
+	{
+		return AssetForEditor.ToSoftObjectPath();
+	}
 
 #if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
@@ -113,7 +123,14 @@ public:
 	virtual void InitializeFromAssetData(const FAssetData& AssetData) {}
 #endif
 
+	/** For code that needs the property itself, e.g. the details customization's property handle. */
+	static FName GetSoftObjectPathPropertyName()
+	{
+		return GET_MEMBER_NAME_CHECKED(UVerseAssetPtr, AssetForEditor);
+	}
+
 	UE_API virtual UClass* GetAssetStaticClass() const;
+
 	UE_API virtual void Serialize(FArchive& Ar) override;
 	UE_API virtual void PostInitProperties() override;
 	UE_API virtual void PostLoad() override;
@@ -151,48 +168,58 @@ public:
 		++NumSnapshotConsumers;
 	}
 	UE_API void UnregisterSnapshotConsumer();
+#if WITH_DEV_AUTOMATION_TESTS
+	/** Test only: reports a path change under snapshot consumers to Handler instead of raising an ensure, until reset with an empty one. */
+	UE_API static void SetSnapshotReportHandlerForTests(TFunction<void(const UVerseAssetPtr& Asset, const FSoftObjectPath& PreviousPath, const FSoftObjectPath& NewPath, int32 NumConsumers)> Handler);
+#endif // WITH_DEV_AUTOMATION_TESTS
 #endif // WITH_VERSE_ASSET_PATH_CHECKS
 
 protected:
 
-	/**
-	 * For reads: syncs from AssetForEditor only when it was written since the last sync, and otherwise moves AssetForEditor to
-	 * ResolvedAssetPath without changing it, since on a replicated copy it can be ahead of AssetForEditor.
-	 */
+	/** For subtypes: runs after AssetForEditor is assigned (setters, details panel edits, replication), even with an unchanged path. */
+	virtual void PostSetAssetPath() {}
+
+	/** For reads: syncs the cached asset with AssetForEditor, which may have been written directly since the last sync. */
 	UE_API void UpdateSoftObjectPtr();
 
 	/**
-	 * Rebuilds ResolvedAssetPath from AssetForEditor, dropping the resolved object when the path changed.
-	 * Returns whether the path changed. Snapshot consumers are not told when the values arrived wholesale (construction, load,
-	 * duplication, copy, undo): the cache only catches up with them, as the saved path used to arrive with them.
-	 * AuthoredPath, when it names the same path, is kept as the resolved path with its casing (see GetAssetPath).
+	 * Drops the cached asset (Object) when AssetForEditor no longer resolves to it. Returns whether the path changed: from
+	 * PreviousPath, AssetForEditor's path before an assignment the caller made, or from the cached asset's own path, the only
+	 * record of it without one. Snapshot consumers are not told when the values arrived wholesale (construction, load,
+	 * duplication, copy, undo): the cache only catches up with them.
 	 */
-	UE_API bool SyncAssetPath(bool bReportToSnapshotConsumers = true, const FString* AuthoredPath = nullptr);
+	UE_API bool SyncAssetPath(bool bReportToSnapshotConsumers = true, const FSoftObjectPath* PreviousPath = nullptr);
 
-	/** Moves AssetPathName_DEPRECATED into an unset AssetForEditor and clears it. Returns the legacy path, empty when none. */
-	UE_API FString FoldLegacyAssetPath();
+	/** Whether InObject is the asset AssetForEditor resolves to, so a cached Object for it is kept. */
+	UE_API virtual bool ResolvesTo(const UObject* InObject) const;
+
+	/** Moves AssetPathName_DEPRECATED into an unset AssetForEditor and clears it. */
+	UE_API void FoldLegacyAssetPath();
 
 	/** For constructors: the class default path, which instances replace with their archetype's AssetForEditor. */
 	UE_API void InitializeDefaultAssetPath(const FString& InAssetPath);
 
 	UFUNCTION()
-	UE_API void OnRep_AssetPathName();
+	UE_API void OnRep_AssetForEditor(const TSoftObjectPtr<UObject>& PreviousAssetForEditor);
 
 #if WITH_VERSE_ASSET_PATH_CHECKS
-	// Called from both the local and the replicated assignment; the caller supplies both paths, since the replicated one
-	// arrives with ResolvedAssetPath already overwritten.
-	UE_API void ReportPathChangeUnderSnapshotConsumers(const FString& InPreviousAssetPath, const FString& InNewAssetPath) const;
+	// Called from both the local and the replicated assignment, and from a sync that finds a direct write; the caller supplies
+	// both paths. A direct write is only found while an asset is cached, as that asset's path is the only record of the previous
+	// one, so a direct write made while nothing is cached is not reported.
+	UE_API void ReportPathChangeUnderSnapshotConsumers(const FSoftObjectPath& InPreviousAssetPath, const FSoftObjectPath& InNewAssetPath) const;
 #endif // WITH_VERSE_ASSET_PATH_CHECKS
 
 	// INetRootObjectFactoryExtension
 	UE_API virtual void FillRootObjectReplicationParams(const UE::Net::FRootObjectReplicationParamsContext& Context, UE::Net::FRootObjectReplicationParams& OutParams) const override;
 
 	/**
-	 * AssetForEditor's path, never saved: rebuilt whenever AssetForEditor may have changed (SyncAssetPath). Replicated, since a
-	 * client has no other source for a path the server assigns at runtime.
+	 * The asset, and its only path: saved and replicated. Saves, copies and prefab instancing under overridable serialization carry
+	 * only overridden properties, so a second copy of the path could not stay in step with it. Replication is push based, so writes
+	 * go through SetAssetPath. A direct write reaches the cached asset at the next sync (Load, AsyncLoad, GetSoftObjectPtr). Hidden
+	 * from the details panel.
 	 */
-	UPROPERTY(Transient, ReplicatedUsing = OnRep_AssetPathName)
-	FName ResolvedAssetPath;
+	UPROPERTY(EditAnywhere, SaveGame, ReplicatedUsing = OnRep_AssetForEditor, Category = Asset, meta = (EditCondition = "false", EditConditionHides))
+	TSoftObjectPtr<UObject> AssetForEditor;
 
 #if WITH_EDITORONLY_DATA
 	/** Saved next to AssetForEditor by older packages; Serialize and PostLoad fold it into AssetForEditor. */
@@ -202,9 +229,6 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UObject> Object = nullptr;
-
-	/** AssetForEditor's path as of the last sync, to tell a direct write of AssetForEditor from a replicated path. */
-	FSoftObjectPath SyncedAssetForEditorPath;
 
 	FSimpleMulticastDelegate OnAssetPathNameReplicated;
 
@@ -330,7 +354,6 @@ public:
 	UE_API material();
 
 	UE_API virtual UClass* GetAssetStaticClass() const override;
-	UE_API virtual void PostSetAssetPath() override;
 	UE_API virtual void PostLoad() override;
 	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
 	UE_API virtual void BeginDestroy() override;
@@ -409,6 +432,7 @@ public:
 	virtual bool ShouldLoadOnServer() const override { return false; }
 
 protected:
+	UE_API virtual void PostSetAssetPath() override;
 	UE_API virtual bool IsReplicatedAsRootObject() const override;
 	UE_API virtual void OnFirstReplicationLinkCreated() override;
 	UE_API virtual void OnLastReplicationLinkRemoved() override;

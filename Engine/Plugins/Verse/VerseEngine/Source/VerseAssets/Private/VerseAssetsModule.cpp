@@ -40,19 +40,22 @@ void FVerseAssetsModule::StartupModule()
 		TEXT("VerseAssets:UVerseAssetPtr"),
 		[](FVersePredictsManagedObjectHandler& Handler)
 		{
+			// Only a wrapper with a path is claimed, as before: an unset one sends no managed ID, so its client shell keeps the class
+			// default path. That holds for any path cleared before the first claim, by a setter or a direct write alike.
 			Handler.ServerClaimObject = [](UObject* Obj)
 			{
 				auto* AssetPtr = Cast<UVerseAssetPtr>(Obj);
-				return AssetPtr && AssetPtr->GetAssetPath() != NAME_None;
+				return AssetPtr && !AssetPtr->GetSoftObjectPath().IsNull();
 			};
 
 			Handler.ServerGetObjectID = [](UObject* Obj, FVersePredictsManagedObjectServer& Info)
 			{
 				auto* AssetPtr = Cast<UVerseAssetPtr>(Obj);
 				check(AssetPtr);
-				const FName AssetPath = AssetPtr->GetAssetPath();
-				check(AssetPath != NAME_None);
-				FString ID{AssetPath.ToString()};
+				// Not expected: the depot check()ed it, and a path is set when the claim is made. If one was cleared since, the ensure
+				// flags that caller and an empty ID is sent, which clears the client's path, rather than crashing the server.
+				ensure(!AssetPtr->GetSoftObjectPath().IsNull());
+				FString ID = AssetPtr->GetSoftObjectPath().ToString();
 				Info.ManagedID << ID;
 			};
 

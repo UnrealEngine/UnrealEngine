@@ -777,7 +777,7 @@ namespace FPCGAddVersePackedMeshTests
 				{
 					return;
 				}
-				TestTrue(TEXT("Child's wrapper records no asset path"), Wrapper->GetAssetPath().IsNone() && Wrapper->GetSoftObjectPtr().IsNull());
+				TestTrue(TEXT("Child's wrapper records no asset path"), Wrapper->GetSoftObjectPath().IsNull() && Wrapper->GetSoftObjectPtr().IsNull());
 				// CollectReferencedAssets only adds a wrapper whose soft path is non-null; an inlined packed mesh's null path
 				// means it is never considered in the first place, so the walk collecting nothing is the expected outcome.
 				TArray<TObjectPtr<UVerseAssetPtr>> ReferencedAssets;

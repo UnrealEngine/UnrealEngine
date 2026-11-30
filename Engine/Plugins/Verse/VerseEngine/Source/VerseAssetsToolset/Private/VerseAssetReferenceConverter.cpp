@@ -78,8 +78,6 @@ namespace UE::VerseAssetReferenceConverter::Private
 	UVerseAssetPtr* NewUnboundWrapper(UObject* Outer, const UClass* WrapperClass)
 	{
 		UVerseAssetPtr* Wrapper = NewObject<UVerseAssetPtr>(Outer, WrapperClass, NAME_None, RF_Transactional | Outer->GetMaskedFlags(RF_PropagateToSubObjects));
-		// AssetForEditor first, as the editor's force-delete path does: clearing the path alone resolves it back off AssetForEditor.
-		Wrapper->AssetForEditor = nullptr;
 		Wrapper->SetAssetPath(FString());
 		if (FOverridableManager::Get().IsEnabled(Wrapper))
 		{
@@ -90,7 +88,7 @@ namespace UE::VerseAssetReferenceConverter::Private
 
 	FToolsetJsonImportResult ClearPlainReference(UObject* Outer, const FString& FieldName, const FObjectProperty* ObjectProperty, void* Slot, const UVerseAssetPtr* Existing)
 	{
-		if (Existing && Existing->AssetForEditor.IsNull() && Existing->IsInOuter(Outer))
+		if (Existing && Existing->GetSoftObjectPath().IsNull() && Existing->IsInOuter(Outer))
 		{
 			return FToolsetJsonImportResult::Imported();
 		}
@@ -144,7 +142,7 @@ namespace UE::VerseAssetReferenceConverter::Private
 		// the details panel's Enable Parameters button.  Writing back the asset a field already holds keeps whatever class it
 		// has, so parameters enabled on it survive.
 		const FAssetData TargetData(Target);
-		const bool bReplacesExistingAsset = Existing && Existing->AssetForEditor.ToSoftObjectPath() != TargetData.GetSoftObjectPath();
+		const bool bReplacesExistingAsset = Existing && Existing->GetSoftObjectPath() != TargetData.GetSoftObjectPath();
 		const bool bKeepsExistingClass = Existing && !bReplacesExistingAsset && Existing->IsA(ObjectProperty->PropertyClass);
 
 		// A kept class only reaches NewVerseAsset when Existing belongs to another outer, such as a prefab template's
@@ -168,7 +166,7 @@ namespace UE::VerseAssetReferenceConverter::Private
 		if (WrapperClass->HasAnyClassFlags(CLASS_Abstract))
 		{
 			// The existing class may belong to one specific asset, so only reuse it for that same asset.
-			if (!Existing || Existing->AssetForEditor.ToSoftObjectPath() != TargetData.GetSoftObjectPath())
+			if (!Existing || Existing->GetSoftObjectPath() != TargetData.GetSoftObjectPath())
 			{
 				return FToolsetJsonImportResult::Rejected(FString::Printf(TEXT("'%s' is declared as the abstract type %s, and '%s' has no Verse class of its own to hold it; assign a value for this asset in Verse first."),
 					*FieldName, *WrapperClass->GetName(), *TargetPath.ToString()));
@@ -183,7 +181,7 @@ namespace UE::VerseAssetReferenceConverter::Private
 
 		// The pointer is kept, so the library sees an unchanged value and a write-back preserves edited parameters.
 		if (Existing && Existing->GetClass() == WrapperClass && Existing->IsInOuter(Outer) &&
-			Existing->AssetForEditor.ToSoftObjectPath() == TargetData.GetSoftObjectPath())
+			Existing->GetSoftObjectPath() == TargetData.GetSoftObjectPath())
 		{
 			return FToolsetJsonImportResult::Imported();
 		}
@@ -255,7 +253,7 @@ TSharedPtr<FJsonValue> FVerseAssetReferenceConverter::PropertyToJsonData(TNotNul
 	const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Property);
 	const void* Slot = OptionalProperty ? OptionalProperty->GetValuePointerForReadIfSet(Value) : Value;
 	const UVerseAssetPtr* Wrapper = Slot ? Cast<UVerseAssetPtr>(ObjectProperty->GetObjectPropertyValue(Slot)) : nullptr;
-	const FSoftObjectPath AssetPath = Wrapper ? Wrapper->AssetForEditor.ToSoftObjectPath() : FSoftObjectPath();
+	const FSoftObjectPath AssetPath = Wrapper ? Wrapper->GetSoftObjectPath() : FSoftObjectPath();
 	if (AssetPath.IsNull())
 	{
 		return MakeShared<FJsonValueNull>();

@@ -372,7 +372,7 @@ void FVerseAssetCustomizationBase::CustomizeHeader(const TSharedRef<IPropertyHan
 {
 	PropertyHandle = InPropertyHandle;
 	PropertyUtils = CustomizationUtils.GetPropertyUtilities();
-	AssetPropertyHandle = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(UVerseAssetPtr, AssetForEditor), true);
+	AssetPropertyHandle = PropertyHandle->GetChildHandle(UVerseAssetPtr::GetSoftObjectPathPropertyName(), true);
 
 	bHasCachedClipboardResult = false;
 
@@ -651,17 +651,13 @@ bool FVerseAssetCustomizationBase::TryGetUniformWrapperState(FSoftObjectPath& Ou
 	for (void* Data : RawData)
 	{
 		verse::asset** AssetPtrRawData = static_cast<verse::asset**>(Data);
-		// Non-const because GetSoftObjectPtr mutates: see below.
+		// Non-const because GetSoftObjectPtr syncs the cached asset with AssetForEditor first.
 		verse::asset* Asset = AssetPtrRawData ? *AssetPtrRawData : nullptr;
 		if (Asset == nullptr)
 		{
 			return false;
 		}
 
-		/**
-		* GetSoftObjectPtr rather than the raw GetAssetPath: it runs UpdateSoftObjectPtr first, which back-fills an
-		* empty AssetPathName from AssetForEditor if necessary.
-		*/
 		const FSoftObjectPath AssetPath = Asset->GetSoftObjectPtr().ToSoftObjectPath();
 		if (OutWrapperClass == nullptr)
 		{

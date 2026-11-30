@@ -38,7 +38,7 @@ public:
 #if WITH_EDITOR
 	/** Get const access to the proxy's decal component - Temporary for DecalEntityComponentVisualizer */
 	COMPONENT_API const UDecalComponent* GetProxyDecalComponent() const;
-	COMPONENT_API const FName GetDecalAssetName() const;
+	COMPONENT_API FSoftObjectPath GetDecalAssetName() const;
 	COMPONENT_API virtual void SetRenderAsSelected(bool bSelected) override;
 #endif
 private:

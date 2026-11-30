@@ -46,16 +46,16 @@ namespace UE::VerseAssetsEditor
 		 * an asset path, while a base class such as verse::material or verse::texture has none, which is how
 		 * FindUnreflectedVerseAssetClass recognizes an unreflected class.
 		 *
-		 * Falls back to MaterialPath if AssetPathName on the verse::asset is missing.  AssetPathName is initialized in a
+		 * Falls back to MaterialPath if the verse::asset's object path is missing.  The object path is initialized in a
 		 * deferred Tick, so a CDO observed before that Tick only has MaterialPath set, which is always the case straight
 		 * after the Verse compile that first generates the class.
 		 */
 		static FSoftObjectPath GetBoundAssetPath(const verse::asset& ClassDefaultObject)
 		{
-			const FName AssetPath = ClassDefaultObject.GetAssetPath();
-			if (!AssetPath.IsNone())
+			const FSoftObjectPath& AssetPath = ClassDefaultObject.GetSoftObjectPath();
+			if (!AssetPath.IsNull())
 			{
-				return FSoftObjectPath(AssetPath.ToString());
+				return AssetPath;
 			}
 
 			if (const verse::material* MaterialDefaultObject = Cast<verse::material>(&ClassDefaultObject))
@@ -542,7 +542,6 @@ namespace UE::VerseAssetsEditor
 
 		static FAssetData GetWrapperAssetData(verse::asset& Wrapper)
 		{
-			// GetSoftObjectPtr rather than the raw path, as it back-fills an unsynced path from AssetForEditor first.
 			const FSoftObjectPath AssetPath = Wrapper.GetSoftObjectPtr().ToSoftObjectPath();
 			return AssetPath.IsNull() ? FAssetData() : IAssetRegistry::GetChecked().GetAssetByObjectPath(AssetPath);
 		}

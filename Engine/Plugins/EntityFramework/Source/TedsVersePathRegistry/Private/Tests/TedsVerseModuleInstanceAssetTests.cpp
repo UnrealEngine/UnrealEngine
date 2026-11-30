@@ -23,6 +23,7 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/SoftObjectPtr.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/UnrealType.h"
 #include "UObject/UObjectGlobals.h"
 #include "VerseFields/VerseFieldsAPI.h"
 
@@ -166,21 +167,23 @@ namespace UE::Editor::DataStorage::VerseModuleInstances::Tests
 			Test.TestFalse(TEXT("Non-Verse assets are not tagged"), Storage.HasColumns<FVerseAssetTag>(NonAssetRow));
 
 			const TStrongObjectPtr<verse::material> MaterialAsset(NewObject<verse::material>());
-			MaterialAsset->AssetForEditor = TSoftObjectPtr<UObject>(FirstPath);
+			// Written as reflection-based editors write it, so the material setter's async load doesn't run ahead of the check below.
+			FSoftObjectProperty* AssetProperty = FindFProperty<FSoftObjectProperty>(UVerseAssetPtr::StaticClass(), UVerseAssetPtr::GetSoftObjectPathPropertyName());
+			check(AssetProperty);
+			AssetProperty->SetPropertyValue_InContainer(MaterialAsset.Get(), FSoftObjectPtr(FirstPath));
 			const RowHandle MaterialRow = AddRow();
 			ReconcileAsset(Storage, MaterialRow, *MaterialAsset.Get());
-			Test.TestTrue(TEXT("Materials do not enter lazy path initialization"), MaterialAsset->GetAssetPath().IsNone());
+			Test.TestTrue(TEXT("A material's path is the assigned path"), MaterialAsset->GetSoftObjectPath() == FirstPath);
 			Test.TestNull(TEXT("The material backing asset was not loaded"), MaterialAsset->Get(false));
 
-			FirstAsset->AssetForEditor.Reset();
 			FirstAsset->SetAssetPath(FString());
 			FirstRow = AddInstance(*FirstAsset.Get());
 			Test.TestTrue(TEXT("Empty-path Verse assets are tagged"), Storage.HasColumns<FVerseAssetTag>(FirstRow));
 			Test.TestFalse(TEXT("An empty path does not request a relation"), Storage.HasColumns<FUnresolvedVerseAssetRelationColumn>(FirstRow));
-			FirstAsset->AssetForEditor = TSoftObjectPtr<UObject>(FirstPath);
+			FirstAsset->SetAssetPath(FirstPath);
 			ReconcileAsset(Storage, FirstRow, *FirstAsset.Get());
-			Test.TestTrue(TEXT("Reconciliation does not lazily initialize the wrapper path"), FirstAsset->GetAssetPath().IsNone());
-			Test.TestFalse(TEXT("Editor-only paths wait for wrapper initialization"), Storage.HasColumns<FUnresolvedVerseAssetRelationColumn>(FirstRow));
+			Test.TestTrue(TEXT("An assigned path is the wrapper path"), FirstAsset->GetSoftObjectPath() == FirstPath);
+			Test.TestTrue(TEXT("An assigned path requests a relation"), Storage.HasColumns<FUnresolvedVerseAssetRelationColumn>(FirstRow));
 			FirstAsset->SetAssetPath(FirstPath.ToString());
 			ReconcileAsset(Storage, FirstRow, *FirstAsset.Get());
 			SecondAsset->SetAssetPath(FirstPath.ToString());
@@ -201,7 +204,7 @@ namespace UE::Editor::DataStorage::VerseModuleInstances::Tests
 		{
 			TArray<RowHandle> Subjects;
 			Storage.GetRelationSubjects(Relation, FirstTarget, Subjects);
-			Test.TestEqual(TEXT("Instance and generic Verse sources share the asset"), Subjects.Num(), 3);
+			Test.TestEqual(TEXT("Instance, material and generic Verse sources share the asset"), Subjects.Num(), 4);
 			Test.TestEqual(TEXT("Each Verse source has at most one asset"), Storage.CreateRelation(Relation, FirstRow, AddRow()), InvalidRowHandle);
 			Test.TestFalse(TEXT("The shared resolver consumes pending requests"), Storage.HasColumns<FUnresolvedVerseAssetRelationColumn>(FirstRow));
 			Test.TestNull(TEXT("The first backing asset was not loaded"), FirstAsset->Get(false));
@@ -214,7 +217,6 @@ namespace UE::Editor::DataStorage::VerseModuleInstances::Tests
 
 		void ValidateReplacementAndRename()
 		{
-			FirstAsset->AssetForEditor.Reset();
 			FirstAsset->SetAssetPath(FString());
 			ReconcileAsset(Storage, FirstRow, *FirstAsset.Get());
 			Test.TestEqual(TEXT("Clearing the wrapper path removes its link"), Storage.GetRelationObject(Relation, FirstRow), InvalidRowHandle);

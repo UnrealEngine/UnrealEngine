@@ -32,7 +32,7 @@ FTopLevelAssetPath FParticleSystemAssetComponentEditorUtilities::GetAssetPathFro
 {
 	const verse::particle_system_component* ParticleSystemComponent = Cast<verse::particle_system_component>(InComponent);
 	return ParticleSystemComponent != nullptr
-		? FTopLevelAssetPath(ParticleSystemComponent->GetParticleSystem()->GetAssetPath().ToString())
+		? FTopLevelAssetPath(ParticleSystemComponent->GetParticleSystem()->GetSoftObjectPath().ToString())
 		: FTopLevelAssetPath();
 }
 
