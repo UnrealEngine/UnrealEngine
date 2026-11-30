@@ -358,6 +358,32 @@ else
 fi
 
 # -----------------------------------------------------------------------------
+# PythonScriptPlugin: its Python modules (_unreal_content_lifecycle, called at
+# startup, unreal_core, ...) ship in the plugin's own directory, with its
+# descriptor, so the plugin is discovered and registers its Content/Python as in
+# the engine tree; Python then works without -enginedir. Mirrors the Windows
+# .bat: only *.py, without __pycache__/, Lib/, PipInstallUtils/ or
+# init_unreal.py. Not Engine/Content: an export with that directory is treated
+# as carrying engine content, and -enginedir= stops remapping /Engine/.
+# -----------------------------------------------------------------------------
+PY_PLUGIN_SRC="$ENGINEROOT/Plugins/Experimental/PythonScriptPlugin"
+PY_PLUGIN_OUT="$OUTDIR/Engine/Plugins/Experimental/PythonScriptPlugin"
+if [[ ! -f "$PY_PLUGIN_SRC/PythonScriptPlugin.uplugin" || ! -d "$PY_PLUGIN_SRC/Content/Python" ]]; then
+    echo "ERROR: PythonScriptPlugin descriptor or Content/Python not found under $PY_PLUGIN_SRC" >&2
+    exit 1
+fi
+mkdir -p "$PY_PLUGIN_OUT/Content/Python"
+cp -p "$PY_PLUGIN_SRC/PythonScriptPlugin.uplugin" "$PY_PLUGIN_OUT/"
+(
+    cd "$PY_PLUGIN_SRC/Content/Python"
+    find . \( -type d \( -name "__pycache__" -o -name "Lib" -o -name "PipInstallUtils" \) -prune \) -o \
+        \( -type f -name "*.py" ! -name "init_unreal.py" -print \) | while IFS= read -r f; do
+        mkdir -p "$PY_PLUGIN_OUT/Content/Python/$(dirname "$f")"
+        cp -p "$f" "$PY_PLUGIN_OUT/Content/Python/$f"
+    done
+)
+
+# -----------------------------------------------------------------------------
 # Build UnrealPak manifest for Engine/Config + Engine/Config/<Platform>/
 # -----------------------------------------------------------------------------
 MANIFEST="$(mktemp)"
