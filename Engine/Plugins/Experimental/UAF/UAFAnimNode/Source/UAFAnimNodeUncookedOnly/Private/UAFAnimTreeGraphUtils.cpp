@@ -22,6 +22,8 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 #include "UAF/AnimNodeCore/UAFAnimTree.h"
+#include "UAF/AnimNodeCore/UAFAssetParameterBindings.h"
+#include "UAF/AnimNodes/IUAFAnimNodeDescHasParameterBindings.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDescValidationSink.h"
 #include "UAF/AnimNodes/UAFModifierInputNode.h"
 #include "UAF/AnimNodes/UAFModifierTreeNode.h"
@@ -83,6 +85,24 @@ namespace UE::UAF::UncookedOnly::AnimTreeGraph
 					FInstancedStruct* Nested = Entry.Property->ContainerPtrToValuePtr<FInstancedStruct>(AuthoredMemory);
 					Child.Desc = MakeDescFromInstancedStruct(*Nested);
 					Nested->Reset();
+				}
+			}
+
+			// Sub tree inputs are pins too, so their constants become linked nodes.
+			if (FUAFAssetParameterBindings* ParameterBindings = FindMutableParameterBindings(Authored.GetMutable()))
+			{
+				TArray<FName> SubTreeInputNames;
+				ParameterBindings->GetSubTreeInputNames(SubTreeInputNames);
+				for (const FName SubTreeInputName : SubTreeInputNames)
+				{
+					FExtractedChild& Child = ExtractedChildren.AddDefaulted_GetRef();
+					Child.EntryName = SubTreeInputName;
+					// A copy, because clearing the constant below frees the node that the sub tree holds.
+					if (const FUAFAnimNodeDescEx* SubTree = ParameterBindings->FindSubTree(SubTreeInputName))
+					{
+						Child.Desc = SubTree->Get();
+					}
+					ParameterBindings->SetSubTreeInput(SubTreeInputName, TInstancedStruct<FUAFAnimNodeDesc>());
 				}
 			}
 
@@ -373,6 +393,36 @@ namespace UE::UAF::UncookedOnly::AnimTreeGraph
 						else
 						{
 							Nested = static_cast<const FInstancedStruct&>(Child);
+						}
+					}
+				}
+
+				// The node linked to a sub tree input's pin becomes the parameter's constant.
+				if (FUAFAssetParameterBindings* ParameterBindings = FindMutableParameterBindings(Compiled.GetMutable()))
+				{
+					TArray<FName> SubTreeInputNames;
+					ParameterBindings->GetSubTreeInputNames(SubTreeInputNames);
+					for (const FName SubTreeInputName : SubTreeInputNames)
+					{
+						TInstancedStruct<FUAFAnimNodeDesc> Child = BuildFromPin(Node.GetInputPin(SubTreeInputName), Context);
+						if (!Child.IsValid())
+						{
+							ReportNodeIssue(Context, &Node, EMessageSeverity::Warning,
+								FText::Format(
+									LOCTEXT("SubTreeInputNotConnectedFormat", "@@ pose input '{0}' is not connected, so the asset's default for it plays."),
+									FText::FromName(SubTreeInputName)).ToString());
+						}
+
+						// A read back tree keeps each sub tree unbaked, as it keeps DescEx entries, so that setting it again rebuilds its nested nodes.
+						if (Context.bBakeDescEx)
+						{
+							ParameterBindings->SetSubTreeInput(SubTreeInputName, Child);
+						}
+						else
+						{
+							FUAFAnimNodeDescEx SubTree;
+							SetBaseWithoutBaking(SubTree, Child);
+							ParameterBindings->SetSubTree(SubTreeInputName, SubTree);
 						}
 					}
 				}
@@ -716,6 +766,11 @@ namespace UE::UAF::UncookedOnly::AnimTreeGraph
 			{
 				Graph->NotifyGraphChanged();
 			}
+		}
+		else
+		{
+			// The same desc type with a different asset can still have different sub tree inputs (e.g. two anim trees).
+			Node.SyncInputPins();
 		}
 
 		Node.MarkGraphModifiedForCompile();

@@ -129,12 +129,20 @@ void UUAFAnimTree_EditorData::OnPreCompileAsset(FRigVMCompileSettings& InSetting
 			if (UUAFAnimTreeEdGraphNode* AnimNode = Cast<UUAFAnimTreeEdGraphNode>(Node))
 			{
 				TArray<FName> DroppedBindings;
-				if (AnimNode->RefreshParameterBindingsForCompile(&DroppedBindings))
+				TArray<FName> DroppedPoseLinks;
+				if (AnimNode->RefreshParameterBindingsForCompile(&DroppedBindings, &DroppedPoseLinks))
 				{
 					// The asset the node plays renamed, retyped or removed these parameters, so their bindings are gone.
 					for (const FName DroppedBinding : DroppedBindings)
 					{
 						const FText Message = FText::Format(LOCTEXT("DroppedParameterBinding", "@@ lost its binding for parameter '{0}', because the parameter changed on the asset the node plays."), FText::FromName(DroppedBinding));
+						Log.Warning(*Message.ToString(), AnimNode);
+					}
+
+					// The compile clears the node's own messages, so the log is the only place a dropped pose link stays reported.
+					for (const FName DroppedPoseLink : DroppedPoseLinks)
+					{
+						const FText Message = FText::Format(LOCTEXT("DroppedSubTreeInputLink", "@@ lost the link on pose input '{0}', because the asset the node plays no longer has that sub tree input."), FText::FromName(DroppedPoseLink));
 						Log.Warning(*Message.ToString(), AnimNode);
 					}
 

@@ -5,6 +5,7 @@
 #include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
+#include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
 #include "Math/Color.h"
 #include "Math/Vector2D.h"
@@ -34,8 +35,12 @@ namespace UE::UAF::UncookedOnly::EdGraphScripting
 	/** Splits "Node.Rest" at its first '.', which cannot appear in an object name. False when there is no '.'. */
 	bool SplitNodePath(const FString& InPath, FString& OutNodeName, FString& OutRest);
 
-	/** The pin a "Node.Pin" path names, or null with OutError saying why. */
-	UEdGraphPin* ResolvePinPath(const UEdGraph& Graph, const FString& InPinPath, FString& OutError);
+	/**
+	 * The pin a "Node.Pin" path names, or null with OutError saying why.
+	 * InDirection picks between an input pin and an output pin that share a name.
+	 * With EGPD_MAX, a name that both an input pin and an output pin carry is an error, because the path can't say which one it means.
+	 */
+	UEdGraphPin* ResolvePinPath(const UEdGraph& Graph, const FString& InPinPath, FString& OutError, EEdGraphPinDirection InDirection = EGPD_MAX);
 
 	/** "Node.Pin" for Pin. */
 	FString MakePinPath(const UEdGraphPin& Pin);

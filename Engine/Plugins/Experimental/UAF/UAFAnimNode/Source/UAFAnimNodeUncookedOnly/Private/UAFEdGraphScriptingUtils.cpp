@@ -36,7 +36,7 @@ namespace UE::UAF::UncookedOnly::EdGraphScripting
 			&& !OutRest.IsEmpty();
 	}
 
-	UEdGraphPin* ResolvePinPath(const UEdGraph& Graph, const FString& InPinPath, FString& OutError)
+	UEdGraphPin* ResolvePinPath(const UEdGraph& Graph, const FString& InPinPath, FString& OutError, EEdGraphPinDirection InDirection)
 	{
 		FString NodeName, PinName;
 		if (!SplitNodePath(InPinPath, NodeName, PinName))
@@ -52,7 +52,21 @@ namespace UE::UAF::UncookedOnly::EdGraphScripting
 			return nullptr;
 		}
 
-		UEdGraphPin* Pin = Node->FindPin(FName(*PinName));
+		const FName PinFName(*PinName);
+		UEdGraphPin* Pin = Node->FindPin(PinFName, InDirection);
+		if (Pin == nullptr && InDirection != EGPD_MAX && Node->FindPin(PinFName) != nullptr)
+		{
+			OutError = FString::Printf(TEXT("Node '%s' has no %s pin '%s'."), *NodeName, InDirection == EGPD_Input ? TEXT("input") : TEXT("output"), *PinName);
+			return nullptr;
+		}
+
+		// An anim tree node can carry an input and an output pin of the same name, e.g. a sub tree input named after the output pose pin.
+		if (Pin != nullptr && InDirection == EGPD_MAX && Node->FindPin(PinFName, Pin->Direction == EGPD_Input ? EGPD_Output : EGPD_Input) != nullptr)
+		{
+			OutError = FString::Printf(TEXT("Node '%s' has both an input pin and an output pin named '%s', so the path '%s' is ambiguous."), *NodeName, *PinName, *InPinPath);
+			return nullptr;
+		}
+
 		if (Pin == nullptr)
 		{
 			TArray<FString> PinNames;

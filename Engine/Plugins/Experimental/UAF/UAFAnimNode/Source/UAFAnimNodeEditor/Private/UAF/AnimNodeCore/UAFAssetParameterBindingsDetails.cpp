@@ -24,9 +24,11 @@ namespace UE::UAF::AnimNodeEditor
 		class FParameterBindingsBagDetails : public FPropertyBagInstanceDataDetails
 		{
 		public:
-			FParameterBindingsBagDetails(TSharedPtr<IPropertyHandle> InBagHandle, const TSharedPtr<IPropertyUtilities>& InPropertyUtilities, bool bInFixedLayout, const FResetToDefaultOverride& InEntryReset)
+			FParameterBindingsBagDetails(TSharedPtr<IPropertyHandle> InBagHandle, const TSharedPtr<IPropertyUtilities>& InPropertyUtilities, bool bInFixedLayout, const FResetToDefaultOverride& InEntryReset,
+				TSharedPtr<IPropertyHandle> InParametersHandle)
 				: FPropertyBagInstanceDataDetails(InBagHandle, InPropertyUtilities, bInFixedLayout)
 				, EntryReset(InEntryReset)
+				, ParametersHandle(MoveTemp(InParametersHandle))
 			{
 			}
 
@@ -34,10 +36,39 @@ namespace UE::UAF::AnimNodeEditor
 			{
 				FPropertyBagInstanceDataDetails::OnChildRowAdded(ChildRow);
 				ChildRow.OverrideResetToDefault(EntryReset);
+
+				const TSharedPtr<IPropertyHandle> EntryHandle = ChildRow.GetPropertyHandle();
+				const FProperty* EntryProperty = EntryHandle.IsValid() ? EntryHandle->GetProperty() : nullptr;
+				if (EntryProperty != nullptr && IsPinAuthored(EntryProperty->GetFName()))
+				{
+					// Authored as a pin connection instead.
+					ChildRow.Visibility(EVisibility::Collapsed);
+				}
 			}
 
 		private:
+			// True if the owner authors the entry InName as a pose pin, in any selected value.
+			// The owner's flag is read here, when the rows are built, because the owner sets it as it adds the Parameters row.
+			bool IsPinAuthored(FName InName) const
+			{
+				if (!ParametersHandle.IsValid() || ParametersHandle->GetInstanceMetaData(FAssetParameterBindingsDetails::PinAuthoredSubTreeInputsMetaName) == nullptr)
+				{
+					return false;
+				}
+
+				bool bIsSubTreeInput = false;
+				ParametersHandle->EnumerateConstRawData([InName, &bIsSubTreeInput](const void* RawData, const int32, const int32) -> bool
+				{
+					bIsSubTreeInput = RawData != nullptr && static_cast<const FUAFAssetParameterBindings*>(RawData)->IsSubTreeInput(InName);
+					return !bIsSubTreeInput;
+				});
+				return bIsSubTreeInput;
+			}
+
 			FResetToDefaultOverride EntryReset;
+
+			// The FUAFAssetParameterBindings handle whose bag this shows.
+			TSharedPtr<IPropertyHandle> ParametersHandle;
 		};
 
 		// The asset that the desc in InMemory plays, or null when InStruct is not a desc that plays a UAF asset.
@@ -52,6 +83,8 @@ namespace UE::UAF::AnimNodeEditor
 			return HasAsset != nullptr ? ::Cast<UUAFRigVMAsset>(HasAsset->GetAsset()) : nullptr;
 		}
 	}
+
+	const FName FAssetParameterBindingsDetails::PinAuthoredSubTreeInputsMetaName("PinAuthoredSubTreeInputs");
 
 	TSharedRef<IPropertyTypeCustomization> FAssetParameterBindingsDetails::MakeInstance()
 	{
@@ -85,7 +118,7 @@ namespace UE::UAF::AnimNodeEditor
 		const FResetToDefaultOverride EntryReset = FResetToDefaultOverride::Create(
 			FIsResetToDefaultVisible::CreateSP(this, &FAssetParameterBindingsDetails::IsEntryResetToDefaultVisible),
 			FResetToDefaultHandler::CreateSP(this, &FAssetParameterBindingsDetails::ResetEntryToDefault));
-		InChildBuilder.AddCustomBuilder(MakeShared<Private::FParameterBindingsBagDetails>(BindingsHandle, PropertyUtilities, bFixedLayout, EntryReset));
+		InChildBuilder.AddCustomBuilder(MakeShared<Private::FParameterBindingsBagDetails>(BindingsHandle, PropertyUtilities, bFixedLayout, EntryReset, InPropertyHandle));
 	}
 
 	TArray<const UUAFRigVMAsset*> FAssetParameterBindingsDetails::FindPlayedAssets() const

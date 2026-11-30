@@ -10,7 +10,10 @@
 #include "Param/ParamType.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "StructUtils/InstancedStruct.h"
+#include "Templates/NonNullPointer.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
+#include "UAF/AnimNodeCore/UAFSubTreeInput.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDescHasAsset.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDescHasParameterBindings.h"
 #include "UAFAssetInstance.h"
@@ -32,7 +35,37 @@ namespace UE::UAF::Private
 			&& ValueStruct->IsChildOf(FBindableValueBase::StaticStruct());
 	}
 
+	// InBindable as a sub tree input entry: a struct bindable that holds a FUAFSubTreeInput.
+	// Null for every other entry.
+	static const FBindableStruct* AsPoseEntry(const UScriptStruct* InBindableStruct, const FBindableValueBase& InBindable)
+	{
+		if (InBindableStruct != FBindableStruct::StaticStruct())
+		{
+			return nullptr;
+		}
+
+		const FBindableStruct& Bindable = static_cast<const FBindableStruct&>(InBindable);
+		return Bindable.GetStructClass() == FUAFSubTreeInput::StaticStruct() ? &Bindable : nullptr;
+	}
+
 #if WITH_EDITOR
+	// Gives InBindable the constant that a new entry starts with.
+	// A sub tree input starts with an empty sub tree, so the asset's own default plays, in the asset's scope, until a host sets a pose.
+	// A copy of that default would go stale when the asset changes, and a Sub Tree Input node would resolve it against the host's variables.
+	// Every other entry starts with a copy of the variable's default.
+	static void SetInitialConstant(FBindableValueBase& InBindable, TNonNullPtr<const UScriptStruct> InBindableStruct, TNonNullPtr<const FProperty> InVariableProperty,
+		TNonNullPtr<const uint8> InVariableDefaults)
+	{
+		if (AsPoseEntry(InBindableStruct, InBindable) != nullptr)
+		{
+			static_cast<FBindableStruct&>(InBindable).SetConstantValue(FInstancedStruct::Make(FUAFSubTreeInput()));
+			return;
+		}
+
+		const uint8* DefaultValue = InVariableDefaults.Get() + InVariableProperty->GetOffset_ForInternal();
+		BindableValue::SetBindableConstantFromMemory(InBindable, InBindableStruct, InVariableProperty, DefaultValue);
+	}
+
 	// The names of the entries in InBindings that have a binding.
 	static TArray<FName> GetBoundNames(const FInstancedPropertyBag& InBindings)
 	{
@@ -178,8 +211,7 @@ bool FUAFAssetParameterBindings::Refresh(const UUAFRigVMAsset* InAsset, TArray<F
 
 		if (bTypeChanged || bIsNewEntry)
 		{
-			const uint8* DefaultValue = VariableDefaults.GetValue().GetMemory() + VariableDesc.CachedProperty->GetOffset_ForInternal();
-			BindableValue::SetBindableConstantFromMemory(Bindable, BindableStruct, VariableDesc.CachedProperty, DefaultValue);
+			Private::SetInitialConstant(Bindable, BindableStruct, VariableDesc.CachedProperty, VariableDefaults.GetValue().GetMemory());
 		}
 	}
 
@@ -207,9 +239,93 @@ TInstancedStruct<FBindableValueBase> FUAFAssetParameterBindings::MakeDefaultEntr
 	Entry.InitializeAsScriptStruct(BindableStruct);
 	BindableValue::ConfigureBindableForType(Entry.GetMutable(), BindableStruct, FAnimNextParamType::FromProperty(VariableDesc->CachedProperty));
 
-	const uint8* DefaultValue = InAsset->GetInternalVariableDefaults().GetValue().GetMemory() + VariableDesc->CachedProperty->GetOffset_ForInternal();
-	BindableValue::SetBindableConstantFromMemory(Entry.GetMutable(), BindableStruct, VariableDesc->CachedProperty, DefaultValue);
+	Private::SetInitialConstant(Entry.GetMutable(), BindableStruct, VariableDesc->CachedProperty, InAsset->GetInternalVariableDefaults().GetValue().GetMemory());
 	return Entry;
+}
+
+bool FUAFAssetParameterBindings::IsSubTreeInput(FName InName) const
+{
+	return FindSubTreeInputEntry(InName) != nullptr;
+}
+
+bool FUAFAssetParameterBindings::IsSubTreeInputEntry(const FPropertyBagPropertyDesc& InDesc) const
+{
+	if (InDesc.ValueTypeObject != FBindableStruct::StaticStruct() || !InDesc.ContainerTypes.IsEmpty())
+	{
+		return false;
+	}
+
+	TValueOrError<FBindableStruct*, EPropertyBagResult> Bindable = Bindings.GetValueStruct<FBindableStruct>(InDesc);
+	return Bindable.HasValue() && UE::UAF::Private::AsPoseEntry(FBindableStruct::StaticStruct(), *Bindable.GetValue()) != nullptr;
+}
+
+void FUAFAssetParameterBindings::GetSubTreeInputNames(TArray<FName>& OutNames) const
+{
+	OutNames.Reset();
+	if (const UPropertyBag* BindingsStruct = Bindings.GetPropertyBagStruct())
+	{
+		for (const FPropertyBagPropertyDesc& BindingDesc : BindingsStruct->GetPropertyDescs())
+		{
+			if (IsSubTreeInputEntry(BindingDesc))
+			{
+				OutNames.Add(BindingDesc.Name);
+			}
+		}
+	}
+}
+
+FBindableStruct* FUAFAssetParameterBindings::FindSubTreeInputEntry(FName InName) const
+{
+	const FPropertyBagPropertyDesc* BindingDesc = Bindings.FindPropertyDescByName(InName);
+	if (BindingDesc == nullptr || !IsSubTreeInputEntry(*BindingDesc))
+	{
+		return nullptr;
+	}
+	return Bindings.GetValueStruct<FBindableStruct>(*BindingDesc).GetValue();
+}
+
+const UE::UAF::FUAFAnimNodeDescEx* FUAFAssetParameterBindings::FindSubTree(FName InName) const
+{
+	using namespace UE::UAF;
+
+	const FBindableStruct* Bindable = FindSubTreeInputEntry(InName);
+	const FUAFSubTreeInput* SubTreeInput = Bindable != nullptr ? Bindable->GetConstantValue().GetPtr<FUAFSubTreeInput>() : nullptr;
+	return SubTreeInput != nullptr ? &SubTreeInput->SubTree : nullptr;
+}
+
+bool FUAFAssetParameterBindings::SetSubTreeInput(FName InName, const TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>& InPose)
+{
+	return SetSubTree(InName, UE::UAF::FUAFAnimNodeDescEx::Make(InPose, {}));
+}
+
+bool FUAFAssetParameterBindings::SetSubTree(FName InName, const UE::UAF::FUAFAnimNodeDescEx& InSubTree)
+{
+	using namespace UE::UAF;
+
+	FBindableStruct* Bindable = FindSubTreeInputEntry(InName);
+	if (Bindable == nullptr)
+	{
+		return false;
+	}
+
+	// An empty sub tree rather than an empty constant, so the constant keeps the type the bindable expects.
+	FUAFSubTreeInput SubTreeInput;
+	SubTreeInput.SubTree = InSubTree;
+	Bindable->SetConstantValue(FInstancedStruct::Make(MoveTemp(SubTreeInput)));
+
+	// The pin is the only source of a sub tree input, and a binding would win over the constant at runtime.
+	Bindable->ClearBinding();
+	return true;
+}
+
+void FUAFAssetParameterBindings::ResetSubTreeInputs()
+{
+	TArray<FName> PoseNames;
+	GetSubTreeInputNames(PoseNames);
+	for (const FName PoseName : PoseNames)
+	{
+		SetSubTreeInput(PoseName, TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>());
+	}
 }
 #endif // WITH_EDITOR
 
@@ -294,6 +410,7 @@ void FAssetParameterBindingsInstance::Initialize(const FUAFAssetParameterBinding
 
 	TArray<FBoundEntry, TInlineAllocator<8>> ApplyEntries;
 	TArray<int32, TInlineAllocator<8>> ApplyVariableIndices;
+	TArray<int32, TInlineAllocator<4>> PoseVariableIndices;
 
 	TConstArrayView<FPropertyBagPropertyDesc> VariableDescs = VariablesStruct->GetPropertyDescs();
 	TConstArrayView<FPropertyBagPropertyDesc> BindingDescs = NewBindingsStruct->GetPropertyDescs();
@@ -322,6 +439,22 @@ void FAssetParameterBindingsInstance::Initialize(const FUAFAssetParameterBinding
 			continue;
 		}
 
+		if (const FBindableStruct* PoseEntry = Private::AsPoseEntry(BindableStruct, Bindable))
+		{
+			// An unlinked pose input holds an empty sub tree, and the asset's own default plays instead.
+			const FUAFSubTreeInput* SubTreeInput = PoseEntry->GetConstantValue().GetPtr<FUAFSubTreeInput>();
+			if (!PoseEntry->HasBinding() && (SubTreeInput == nullptr || !SubTreeInput->SubTree.IsValid()))
+			{
+				continue;
+			}
+
+			// An Input Pose reads its pose once, when it is created, so re-applying the pose every update would copy the whole tree for nothing.
+			ApplyEntries.Add({ BindingDesc.CachedProperty, Evaluator });
+			ApplyVariableIndices.Add(VariableIndex);
+			PoseVariableIndices.Add(VariableIndex);
+			continue;
+		}
+
 		ApplyEntries.Add({ BindingDesc.CachedProperty, Evaluator });
 		ApplyVariableIndices.Add(VariableIndex);
 
@@ -338,6 +471,15 @@ void FAssetParameterBindingsInstance::Initialize(const FUAFAssetParameterBinding
 	}
 
 	Apply(BindingsMemory, ApplyEntries, ApplyVariableIndices, InTarget, InSource);
+
+	// The host authored these poses, so a Sub Tree Input node resolves them against the host's variables.
+	if (!PoseVariableIndices.IsEmpty())
+	{
+		InTarget.GetVariables().AccessVariablePropertiesByIndex(PoseVariableIndices, [](int32, const FProperty*, TArrayView<uint8> InData)
+		{
+			reinterpret_cast<FUAFSubTreeInput*>(InData.GetData())->bSuppliedByHost = true;
+		});
+	}
 }
 
 void FAssetParameterBindingsInstance::Update(FUAFAssetInstance& InTarget, FUAFAssetInstance* InSource) const

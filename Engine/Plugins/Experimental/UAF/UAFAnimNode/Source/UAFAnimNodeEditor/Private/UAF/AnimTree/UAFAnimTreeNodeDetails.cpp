@@ -10,6 +10,9 @@
 #include "InstancedStructDetails.h"
 #include "Layout/Visibility.h"
 #include "PropertyHandle.h"
+#include "UAF/AnimNodeCore/UAFAssetParameterBindings.h"
+#include "UAF/AnimNodeCore/UAFAssetParameterBindingsDetails.h"
+#include "UObject/UnrealType.h"
 
 namespace UE::UAF::AnimNodeEditor
 {
@@ -38,6 +41,13 @@ namespace UE::UAF::AnimNodeEditor
 				{
 					// Authored as a pin connection instead.
 					ChildRow.Visibility(EVisibility::Collapsed);
+				}
+
+				// The node authors sub tree inputs as pose pins, so the bindings customization hides their entries.
+				const FStructProperty* ChildStructProperty = CastField<FStructProperty>(ChildHandle->GetProperty());
+				if (ChildStructProperty != nullptr && ChildStructProperty->Struct == FUAFAssetParameterBindings::StaticStruct())
+				{
+					ChildHandle->SetInstanceMetaData(FAssetParameterBindingsDetails::PinAuthoredSubTreeInputsMetaName, TEXT("true"));
 				}
 			}
 		};

@@ -8,6 +8,7 @@
 #include "AssetDefinition.h"
 #include "AssetDefinitionRegistry.h"
 #include "AssetRegistry/AssetData.h"
+#include "BindableValue/UAFBindableTypes.h"
 #include "DetailsViewArgs.h"
 #include "EdGraph/EdGraph.h"
 #include "Editor.h"
@@ -441,6 +442,8 @@ namespace UE::UAF::AnimNodeEditor
 		TArray<TSharedRef<IDetailTreeNode>> Rows;
 		Private::GatherDescriptorRows(PropertyRowGenerator->GetRootTreeNodes(), Rows);
 
+		Node->GetSubTreeInputNames(SubTreeInputNames);
+
 		const FName AssetPropertyName = Node->GetAssetPropertyName();
 
 		TSharedRef<SGridPanel> Grid = SNew(SGridPanel)
@@ -480,8 +483,21 @@ namespace UE::UAF::AnimNodeEditor
 
 	void SUAFAnimTreeGraphNode::AddPropertyRow(const TSharedRef<IDetailTreeNode>& InRow, const FString& InParentKey, int32 InDepth, SGridPanel& InGrid, int32& InOutGridRow)
 	{
+		// Sub tree inputs are pose pins on the node, so the node does not repeat them as rows.
+		// Only an entry of a parameter bindings bag can be a sub tree input, so a descriptor property with the same name still shows.
+		auto IsSubTreeInputRow = [this](const TSharedRef<IDetailTreeNode>& InCandidate)
+		{
+			const TSharedPtr<IPropertyHandle> Handle = InCandidate->CreatePropertyHandle();
+			const FStructProperty* StructProperty = Handle.IsValid() ? CastField<FStructProperty>(Handle->GetProperty()) : nullptr;
+			return StructProperty != nullptr
+				&& StructProperty->Struct == FBindableStruct::StaticStruct()
+				&& Cast<UPropertyBag>(StructProperty->GetOwnerStruct()) != nullptr
+				&& SubTreeInputNames.Contains(StructProperty->GetFName());
+		};
+
 		TArray<TSharedRef<IDetailTreeNode>> ChildRows;
 		InRow->GetChildren(ChildRows);
+		ChildRows.RemoveAll(IsSubTreeInputRow);
 		const bool bHasChildren = !ChildRows.IsEmpty();
 
 		if (Private::IsEmptyPropertyBagRow(InRow, bHasChildren))

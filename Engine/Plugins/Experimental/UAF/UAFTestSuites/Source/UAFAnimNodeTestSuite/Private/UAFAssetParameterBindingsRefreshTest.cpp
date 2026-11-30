@@ -5,26 +5,41 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "AnimNextRigVMAsset.h"
+#include "AnimNode/UAFAnimTreeController.h"
+#include "AnimNode/UAFAnimTreeEdGraphNode.h"
+#include "AnimNode/UAFAnimTreeGraphUtils.h"
+#include "AnimNode/UAFAnimTreeLibrary.h"
 #include "BindableValue/UAFBindableTypes.h"
 #include "BindableValue/UAFBindableUtils.h"
 #include "BindableValue/UAFPropertyBinding.h"
 #include "DetailWidgetRow.h"
+#include "EdGraph/EdGraphPin.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Engine/EngineTypes.h"
 #include "IDetailPropertyRow.h"
 #include "IDetailTreeNode.h"
 #include "IPropertyRowGenerator.h"
+#include "Kismet2/CompilerResultsLog.h"
 #include "Modules/ModuleManager.h"
 #include "Param/ParamType.h"
 #include "PropertyEditorModule.h"
 #include "PropertyHandle.h"
 #include "StructUtils/InstancedStruct.h"
+#include "StructUtils/StructView.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 #include "UAF/AnimNodeCore/UAFAnimTree.h"
 #include "UAF/AnimNodeCore/UAFAssetParameterBindings.h"
+#include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
+#include "UAF/AnimNodeCore/UAFSubTreeInput.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDescHasParameterBindings.h"
 #include "UAF/AnimNodes/UAFAnimTreeNode.h"
+#include "UAF/AnimNodes/UAFScalePlayRateNode.h"
+#include "UAF/AnimNodes/UAFSequencePlayerNode.h"
+#include "UAF/AnimNodes/UAFTwoWayBlendNode.h"
+#include "UAFAnimTreeTestUtils.h"
 #include "UObject/Package.h"
 #include "UObject/StructOnScope.h"
+#include "UObject/UnrealType.h"
 #include "Variables/AnimNextSharedVariables.h"
 #include "Variables/UAFVariableScope.h"
 
@@ -135,6 +150,13 @@ namespace UE::UAF::AnimNode::Tests
 				}
 			}
 			return nullptr;
+		}
+
+		// The baked node that sub tree input InName holds, or null when it holds none or there is no such sub tree input.
+		static const TInstancedStruct<FUAFAnimNodeDesc>* FindPoseNode(const FUAFAssetParameterBindings& InBindings, FName InName)
+		{
+			const FUAFAnimNodeDescEx* SubTree = InBindings.FindSubTree(InName);
+			return SubTree != nullptr && SubTree->IsValid() ? &SubTree->Get() : nullptr;
 		}
 
 		// Gives entry InName a binding, or reports a test failure.
@@ -362,6 +384,96 @@ namespace UE::UAF::AnimNode::Tests
 		return true;
 	}
 
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FParameterBindings_SubTreeInputs, "Animation.AnimNext.Editor.ParameterBindings.SubTreeInputs", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FParameterBindings_SubTreeInputs::RunTest(const FString& InParameters)
+	{
+		const UUAFSharedVariables* Asset = ParameterBindingsRefresh::FFixture::CreateAsset(
+			{
+				{ TEXT("Speed"), EPropertyBagPropertyType::Float, EUAFVariableScope::Parameter },
+				{ TEXT("Input"), EPropertyBagPropertyType::Struct, EUAFVariableScope::Parameter, FUAFSubTreeInput::StaticStruct() },
+				{ TEXT("RawNode"), EPropertyBagPropertyType::Struct, EUAFVariableScope::Parameter, FUAFAnimNodeDescEx::StaticStruct() },
+				{ TEXT("Offset"), EPropertyBagPropertyType::Struct, EUAFVariableScope::Parameter, TBaseStructure<FLinearColor>::Get() },
+			});
+
+		FUAFAssetParameterBindings Bindings;
+		Bindings.Refresh(Asset);
+
+		// Only a sub tree input is a sub tree input.
+		// Other structs are plain parameters, a bare FUAFAnimNodeDescEx included.
+		TArray<FName> PoseNames;
+		Bindings.GetSubTreeInputNames(PoseNames);
+		TestTrue(TEXT("The sub tree input is the only sub tree input"), PoseNames == TArray<FName>({ FName(TEXT("Input")) }));
+
+		const FPropertyBagPropertyDesc* InputDesc = Bindings.Bindings.FindPropertyDescByName(TEXT("Input"));
+		const FPropertyBagPropertyDesc* RawNodeDesc = Bindings.Bindings.FindPropertyDescByName(TEXT("RawNode"));
+		const FPropertyBagPropertyDesc* OffsetDesc = Bindings.Bindings.FindPropertyDescByName(TEXT("Offset"));
+		if (!TestNotNull(TEXT("The sub tree input has an entry"), InputDesc)
+			|| !TestNotNull(TEXT("The bare FUAFAnimNodeDescEx parameter has an entry"), RawNodeDesc)
+			|| !TestNotNull(TEXT("The plain struct parameter has an entry"), OffsetDesc))
+		{
+			return false;
+		}
+		TestTrue(TEXT("A sub tree input is a struct bindable"), InputDesc->ValueTypeObject == FBindableStruct::StaticStruct());
+		TestTrue(TEXT("A sub tree input is a sub tree input"), Bindings.IsSubTreeInput(TEXT("Input")));
+		TestFalse(TEXT("A bare FUAFAnimNodeDescEx parameter is not a sub tree input"), Bindings.IsSubTreeInput(TEXT("RawNode")));
+		TestFalse(TEXT("A plain struct parameter is not a sub tree input"), Bindings.IsSubTreeInput(TEXT("Offset")));
+		TestFalse(TEXT("A missing name is not a sub tree input"), Bindings.IsSubTreeInput(TEXT("Missing")));
+
+		// The constant keeps the type the bindable expects through every set and reset.
+		const auto KeepsItsType = [this, &Bindings](const TCHAR* InWhen)
+		{
+			const FBindableStruct* Input = ParameterBindingsRefresh::GetEntry<FBindableStruct>(*this, Bindings, TEXT("Input"));
+			if (Input != nullptr)
+			{
+				TestTrue(*FString::Printf(TEXT("The bindable holds a sub tree input %s"), InWhen), Input->GetStructClass() == FUAFSubTreeInput::StaticStruct());
+				TestTrue(*FString::Printf(TEXT("The constant is a sub tree input %s"), InWhen), Input->GetConstantValue().GetScriptStruct() == FUAFSubTreeInput::StaticStruct());
+			}
+		};
+		KeepsItsType(TEXT("after the refresh"));
+
+		// A pose round-trips through the entry's constant, and resetting clears the constant.
+		TestNull(TEXT("A new sub tree input holds no node"), ParameterBindingsRefresh::FindPoseNode(Bindings, TEXT("Input")));
+
+		FUAFSequencePlayerNodeDesc Clip;
+		Clip.NodeName = TEXT("Clip");
+		TestTrue(TEXT("A sub tree input can be set"), Bindings.SetSubTreeInput(TEXT("Input"), TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFSequencePlayerNodeDesc>(Clip)));
+		const TInstancedStruct<FUAFAnimNodeDesc>* Read = ParameterBindingsRefresh::FindPoseNode(Bindings, TEXT("Input"));
+		TestTrue(TEXT("The node set is the node read"), Read != nullptr && Read->GetPtr<FUAFSequencePlayerNodeDesc>() != nullptr && Read->Get().NodeName == TEXT("Clip"));
+		KeepsItsType(TEXT("after a set"));
+
+		Bindings.ResetSubTreeInputs();
+		TestNull(TEXT("Resetting clears the sub tree input"), ParameterBindingsRefresh::FindPoseNode(Bindings, TEXT("Input")));
+		KeepsItsType(TEXT("after a reset"));
+
+		// A pin is the only source of a sub tree input, so setting the constant clears a binding that would win over it.
+		if (!ParameterBindingsRefresh::Bind(*this, Bindings, TEXT("Input")))
+		{
+			return false;
+		}
+		Bindings.SetSubTreeInput(TEXT("Input"), TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFSequencePlayerNodeDesc>(Clip));
+		const FBindableStruct* Input = ParameterBindingsRefresh::GetEntry<FBindableStruct>(*this, Bindings, TEXT("Input"));
+		TestTrue(TEXT("Setting a sub tree input clears its binding"), Input != nullptr && !Input->HasBinding());
+
+		ParameterBindingsRefresh::Bind(*this, Bindings, TEXT("Input"));
+		Bindings.ResetSubTreeInputs();
+		Input = ParameterBindingsRefresh::GetEntry<FBindableStruct>(*this, Bindings, TEXT("Input"));
+		TestTrue(TEXT("Resetting a sub tree input clears its binding"), Input != nullptr && !Input->HasBinding());
+
+		// A sub tree is stored as given, modifiers included, where SetSubTreeInput bakes a bare node.
+		const FUAFAnimNodeDescEx WithModifier = FUAFAnimNodeDescEx::Make(TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFSequencePlayerNodeDesc>(Clip),
+			{ TInstancedStruct<FUAFModifierAnimNodeDesc>::Make<FUAFScalePlayRateNodeDesc>() });
+		TestTrue(TEXT("A sub tree can be set"), Bindings.SetSubTree(TEXT("Input"), WithModifier));
+		const FUAFAnimNodeDescEx* Stored = Bindings.FindSubTree(TEXT("Input"));
+		TestTrue(TEXT("The sub tree set keeps its modifiers"), Stored != nullptr && Stored->GetModifiers().Num() == 1);
+		TestTrue(TEXT("The sub tree set keeps its base"), Stored != nullptr && Stored->GetBase().GetPtr<FUAFSequencePlayerNodeDesc>() != nullptr);
+
+		TestFalse(TEXT("A plain parameter is not a sub tree input"), Bindings.SetSubTreeInput(TEXT("Offset"), TInstancedStruct<FUAFAnimNodeDesc>()));
+		TestFalse(TEXT("A missing name is not a sub tree input"), Bindings.SetSubTreeInput(TEXT("Missing"), TInstancedStruct<FUAFAnimNodeDesc>()));
+		TestNull(TEXT("A plain parameter has no sub tree"), Bindings.FindSubTree(TEXT("Offset")));
+		return true;
+	}
+
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FParameterBindingsRefresh_CompileKeepsBindingsWithoutAsset, "Animation.AnimNext.Editor.ParameterBindings.Refresh.CompileKeepsBindingsWithoutAsset", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 	bool FParameterBindingsRefresh_CompileKeepsBindingsWithoutAsset::RunTest(const FString& InParameters)
@@ -504,6 +616,346 @@ namespace UE::UAF::AnimNode::Tests
 		TestTrue(TEXT("The reset entry keeps the variable's enum"), Mode->GetEnumClass() == ChannelEnum);
 		TestEqual(TEXT("The reset entry has the variable's default"), Mode->GetConstantValue(), static_cast<int32>(ECC_Pawn));
 		TestFalse(TEXT("The reset hides"), Override->IsResetToDefaultVisible(ModeHandle));
+		return true;
+	}
+
+	namespace SubTreeInputs
+	{
+		using FFixture = UE::UAF::Tests::FAssetParameterBindingsRefreshTestFixture;
+
+		// An Anim Tree with one sub tree input per name in InNames, and a sequence player as its root.
+		static UUAFAnimTree* CreateTree(TConstArrayView<FName> InNames)
+		{
+			TArray<FFixture::FVariable> Variables;
+			for (const FName Name : InNames)
+			{
+				Variables.Add({ Name, EPropertyBagPropertyType::Struct, EUAFVariableScope::Parameter, FUAFSubTreeInput::StaticStruct() });
+			}
+
+			UUAFAnimTree* Tree = FFixture::CreateAsset<UUAFAnimTree>(Variables);
+			Tree->NodeDesc = FUAFAnimNodeDescEx::Make(TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFSequencePlayerNodeDesc>(), {});
+			return Tree;
+		}
+
+		// Refreshes InNode's parameter bindings as an edit of its descriptor in the details panel does.
+		static void EditNodeData(UUAFAnimTreeEdGraphNode& InNode)
+		{
+			FProperty* NodeDataProperty = UUAFAnimTreeEdGraphNode::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UUAFAnimTreeEdGraphNode, NodeData));
+			FPropertyChangedEvent Event(NodeDataProperty);
+			InNode.PostEditChangeProperty(Event);
+		}
+
+		// The first node of InGraph whose descriptor is a DescType.
+		template<typename DescType>
+		static UUAFAnimTreeEdGraphNode* FindNodeOfType(const UUAFAnimTreeEdGraph& InGraph)
+		{
+			for (UEdGraphNode* Node : InGraph.Nodes)
+			{
+				UUAFAnimTreeEdGraphNode* AnimNode = Cast<UUAFAnimTreeEdGraphNode>(Node);
+				if (AnimNode != nullptr && AnimNode->NodeData.GetPtr<DescType>() != nullptr)
+				{
+					return AnimNode;
+				}
+			}
+			return nullptr;
+		}
+
+		// The first row, depth first, that shows a property named InName.
+		// Rows that are collapsed, and the rows under them, count only when bInIgnoreVisibility is true.
+		static TSharedPtr<IDetailTreeNode> FindNodeByName(const TArray<TSharedRef<IDetailTreeNode>>& InNodes, FName InName, bool bInIgnoreVisibility)
+		{
+			for (const TSharedRef<IDetailTreeNode>& Node : InNodes)
+			{
+				const TSharedPtr<IPropertyHandle> Handle = Node->CreatePropertyHandle();
+				if (Handle.IsValid() && Handle->GetProperty() != nullptr && Handle->GetProperty()->GetFName() == InName)
+				{
+					return Node;
+				}
+
+				TArray<TSharedRef<IDetailTreeNode>> Children;
+				Node->GetChildren(Children, bInIgnoreVisibility);
+				if (TSharedPtr<IDetailTreeNode> Found = FindNodeByName(Children, InName, bInIgnoreVisibility))
+				{
+					return Found;
+				}
+			}
+			return nullptr;
+		}
+
+		// The node whose output feeds InPin, or null when nothing does.
+		static const UUAFAnimTreeEdGraphNode* GetLinkedNode(const UEdGraphPin* InPin)
+		{
+			return InPin != nullptr && InPin->LinkedTo.Num() == 1 ? Cast<UUAFAnimTreeEdGraphNode>(InPin->LinkedTo[0]->GetOwningNode()) : nullptr;
+		}
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimTreeSubTreeInputs_CompileAndRebuild, "Animation.AnimNext.Editor.AnimTree.SubTreeInputs.CompileAndRebuild", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FAnimTreeSubTreeInputs_CompileAndRebuild::RunTest(const FString& InParameters)
+	{
+		using namespace UE::UAF::UncookedOnly::AnimTreeGraph;
+		using FFixture = SubTreeInputs::FFixture;
+
+		// The asset's own default for Input, which an unlinked pose input leaves in place.
+		UUAFAnimTree* Inner = SubTreeInputs::CreateTree({ TEXT("Input") });
+		FUAFSubTreeInput Default;
+		Default.SubTree = FUAFAnimNodeDescEx::Make(TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFSequencePlayerNodeDesc>(), {});
+		FFixture::GetVariableDefaults(*Inner).SetValueStruct(TEXT("Input"), FConstStructView::Make(Default));
+
+		FTestAnimTree Tree;
+		FUAFAnimTreeNodeDesc TreeDesc;
+		TreeDesc.AnimTree = Inner;
+		UUAFAnimTreeEdGraphNode* TreeNode = AddNode(*Tree.Graph, TreeDesc);
+		SubTreeInputs::EditNodeData(*TreeNode);
+
+		UEdGraphPin* InputPin = TreeNode->GetInputPin(TEXT("Input"));
+		if (!TestNotNull(TEXT("The sub tree input has a pin"), InputPin))
+		{
+			return false;
+		}
+		TestTrue(TEXT("The pin is a sub tree input pin"), TreeNode->IsSubTreeInputPin(*InputPin));
+
+		// The node authors the pose as a link, so its entry keeps no copy of the default.
+		const FUAFAssetParameterBindings* NodeBindings = FindParameterBindings(TreeNode->NodeData.Get());
+		TestTrue(TEXT("The node keeps no copy of the default"), NodeBindings != nullptr && ParameterBindingsRefresh::FindPoseNode(*NodeBindings, TEXT("Input")) == nullptr);
+
+		// A desc outside a graph, as a State Tree task or a layer holds one, has no pins.
+		// Its sub tree input starts empty too, so the asset's own default plays in the asset's scope.
+		{
+			FUAFAnimTreeNodeDesc StandaloneDesc;
+			StandaloneDesc.AnimTree = Inner;
+			RefreshParameterBindings(StandaloneDesc);
+			TestTrue(TEXT("A refresh starts a sub tree input with an empty sub tree"), StandaloneDesc.Parameters.IsSubTreeInput(TEXT("Input"))
+				&& ParameterBindingsRefresh::FindPoseNode(StandaloneDesc.Parameters, TEXT("Input")) == nullptr);
+
+			const TInstancedStruct<FBindableValueBase> DefaultEntry = FUAFAssetParameterBindings::MakeDefaultEntry(Inner, TEXT("Input"));
+			const FBindableStruct* DefaultPose = DefaultEntry.GetPtr<FBindableStruct>();
+			const FUAFSubTreeInput* DefaultSubTree = DefaultPose != nullptr ? DefaultPose->GetConstantValue().GetPtr<FUAFSubTreeInput>() : nullptr;
+			TestTrue(TEXT("Reset to Default gives a sub tree input an empty sub tree"), DefaultSubTree != nullptr && !DefaultSubTree->SubTree.IsValid());
+		}
+
+		Link(*TreeNode, Tree.GetOutputNodePin());
+
+		// An unlinked pose input compiles to an empty sub tree, so the asset's default plays.
+		{
+			FCompilerResultsLog Log;
+			Log.SetSilentMode(true);
+			TestTrue(TEXT("A graph with an unlinked pose input compiles"), CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log, ECompileReason::Compile));
+			TestEqual(TEXT("An unlinked pose input warns"), Log.NumWarnings, 1);
+
+			const FUAFAnimTreeNodeDesc* Compiled = Tree.Asset->NodeDesc.Get().GetPtr<FUAFAnimTreeNodeDesc>();
+			TestTrue(TEXT("An unlinked pose input compiles to an empty sub tree"), Compiled != nullptr && ParameterBindingsRefresh::FindPoseNode(Compiled->Parameters, TEXT("Input")) == nullptr);
+		}
+
+		// A linked pose input compiles into the parameter's constant.
+		UUAFAnimTreeEdGraphNode* Clip = AddNode(*Tree.Graph, FUAFSequencePlayerNodeDesc());
+		Link(*Clip, InputPin);
+		{
+			FCompilerResultsLog Log;
+			Log.SetSilentMode(true);
+			TestTrue(TEXT("A graph with a linked pose input compiles"), CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log, ECompileReason::Compile));
+			TestEqual(TEXT("A linked pose input does not warn"), Log.NumWarnings, 0);
+
+			const FUAFAnimTreeNodeDesc* Compiled = Tree.Asset->NodeDesc.Get().GetPtr<FUAFAnimTreeNodeDesc>();
+			const TInstancedStruct<FUAFAnimNodeDesc>* CompiledPose = Compiled != nullptr ? ParameterBindingsRefresh::FindPoseNode(Compiled->Parameters, TEXT("Input")) : nullptr;
+			TestTrue(TEXT("The linked node is the parameter's constant"), CompiledPose != nullptr && CompiledPose->GetPtr<FUAFSequencePlayerNodeDesc>() != nullptr);
+		}
+
+		// A graph built from the compiled tree turns the constant back into a linked node.
+		FTestAnimTree Rebuilt;
+		Rebuilt.Asset->NodeDesc = Tree.Asset->NodeDesc;
+		InitializeGraphFromNodeDesc(*Rebuilt.Graph, *Rebuilt.Asset);
+
+		const UUAFAnimTreeEdGraphNode* RebuiltTreeNode = SubTreeInputs::FindNodeOfType<FUAFAnimTreeNodeDesc>(*Rebuilt.Graph);
+		if (!TestNotNull(TEXT("The rebuilt graph has the Anim Tree node"), RebuiltTreeNode))
+		{
+			return false;
+		}
+		const UUAFAnimTreeEdGraphNode* RebuiltClip = SubTreeInputs::GetLinkedNode(RebuiltTreeNode->GetInputPin(TEXT("Input")));
+		TestTrue(TEXT("The constant becomes a node linked to the pose input"), RebuiltClip != nullptr && RebuiltClip->NodeData.GetPtr<FUAFSequencePlayerNodeDesc>() != nullptr);
+
+		const FUAFAssetParameterBindings* RebuiltBindings = FindParameterBindings(RebuiltTreeNode->NodeData.Get());
+		TestTrue(TEXT("The rebuilt node keeps no copy of the constant"), RebuiltBindings != nullptr && ParameterBindingsRefresh::FindPoseNode(*RebuiltBindings, TEXT("Input")) == nullptr);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimTreeSubTreeInputs_DetailsHideOnlyPinAuthoredEntries, "Animation.AnimNext.Editor.AnimTree.SubTreeInputs.DetailsHideOnlyPinAuthoredEntries", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FAnimTreeSubTreeInputs_DetailsHideOnlyPinAuthoredEntries::RunTest(const FString& InParameters)
+	{
+		using FFixture = SubTreeInputs::FFixture;
+
+		UUAFAnimTree* Inner = FFixture::CreateAsset<UUAFAnimTree>(
+			{
+				{ TEXT("Input"), EPropertyBagPropertyType::Struct, EUAFVariableScope::Parameter, FUAFSubTreeInput::StaticStruct() },
+				{ TEXT("Speed"), EPropertyBagPropertyType::Float, EUAFVariableScope::Parameter },
+			});
+
+		FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+
+		// A graph node authors Input as a pose pin, so its details hide the entry and keep the plain parameter.
+		// The bindable customizations need the editor data of a real anim tree, so the node is made through a controller.
+		{
+			UUAFAnimTree* Outer = UUAFAnimTreeLibrary::CreateAnimTreeAsset(FString(), TEXT("SubTreeInputDetailsTree"));
+			UUAFAnimTreeController* Controller = Outer != nullptr ? UUAFAnimTreeLibrary::GetAnimTreeController(Outer) : nullptr;
+			if (!TestNotNull(TEXT("Controller"), Controller))
+			{
+				return false;
+			}
+
+			FUAFAnimTreeNodeDesc TreeDesc;
+			TreeDesc.AnimTree = Inner;
+			RefreshParameterBindings(TreeDesc);
+			Controller->AddNode(TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFAnimTreeNodeDesc>(TreeDesc), FVector2D::ZeroVector, TEXT("Tree"));
+			UUAFAnimTreeEdGraphNode* TreeNode = Cast<UUAFAnimTreeEdGraphNode>(Controller->GetNode(TEXT("Tree")));
+			if (!TestNotNull(TEXT("The Anim Tree node"), TreeNode))
+			{
+				return false;
+			}
+
+			const TSharedRef<IPropertyRowGenerator> RowGenerator = PropertyEditorModule.CreatePropertyRowGenerator(FPropertyRowGeneratorArgs());
+			RowGenerator->SetObjects({ TreeNode });
+
+			TestNotNull(TEXT("The graph node's details have an Input entry"), SubTreeInputs::FindNodeByName(RowGenerator->GetRootTreeNodes(), TEXT("Input"), true).Get());
+			TestNull(TEXT("The graph node's details hide the Input entry"), SubTreeInputs::FindNodeByName(RowGenerator->GetRootTreeNodes(), TEXT("Input"), false).Get());
+			TestNotNull(TEXT("The graph node's details show the Speed entry"), SubTreeInputs::FindNodeByName(RowGenerator->GetRootTreeNodes(), TEXT("Speed"), false).Get());
+		}
+
+		// A desc shown on its own, as a State Tree task shows one, has no pins and shows every entry.
+		{
+			const TSharedRef<FStructOnScope> DescScope = MakeShared<FStructOnScope>(FUAFAnimTreeNodeDesc::StaticStruct());
+			FUAFAnimTreeNodeDesc& Desc = *reinterpret_cast<FUAFAnimTreeNodeDesc*>(DescScope->GetStructMemory());
+			Desc.AnimTree = Inner;
+			RefreshParameterBindings(Desc);
+
+			const TSharedRef<IPropertyRowGenerator> RowGenerator = PropertyEditorModule.CreatePropertyRowGenerator(FPropertyRowGeneratorArgs());
+			RowGenerator->SetStructure(DescScope);
+
+			TestNotNull(TEXT("A desc on its own shows the Input entry"), SubTreeInputs::FindNodeByName(RowGenerator->GetRootTreeNodes(), TEXT("Input"), false).Get());
+		}
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimTreeSubTreeInputs_RemovedParameterDropsItsLink, "Animation.AnimNext.Editor.AnimTree.SubTreeInputs.RemovedParameterDropsItsLink", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FAnimTreeSubTreeInputs_RemovedParameterDropsItsLink::RunTest(const FString& InParameters)
+	{
+		using FFixture = SubTreeInputs::FFixture;
+
+		UUAFAnimTree* Inner = SubTreeInputs::CreateTree({ TEXT("Base"), TEXT("Overlay") });
+
+		FTestAnimTree Tree;
+		FUAFAnimTreeNodeDesc TreeDesc;
+		TreeDesc.AnimTree = Inner;
+		UUAFAnimTreeEdGraphNode* TreeNode = AddNode(*Tree.Graph, TreeDesc);
+		SubTreeInputs::EditNodeData(*TreeNode);
+
+		UUAFAnimTreeEdGraphNode* Clip = AddNode(*Tree.Graph, FUAFSequencePlayerNodeDesc());
+		UEdGraphPin* BasePin = TreeNode->GetInputPin(TEXT("Base"));
+		if (!TestNotNull(TEXT("Base has a pin"), BasePin) || !TestNotNull(TEXT("Overlay has a pin"), TreeNode->GetInputPin(TEXT("Overlay"))))
+		{
+			return false;
+		}
+		Link(*Clip, BasePin);
+
+		TestFalse(TEXT("Pins that match the descriptor are left alone"), TreeNode->SyncInputPins());
+
+		// Base stops being a Parameter, so its entry and its pin go.
+		FFixture::SetScope(*Inner, TEXT("Base"), EUAFVariableScope::Internal);
+		TestTrue(TEXT("The refresh drops Base"), RefreshParameterBindings(TreeNode->NodeData.GetMutable()));
+
+		TArray<FName> DroppedLinks;
+		TestTrue(TEXT("The pins are rebuilt"), TreeNode->SyncInputPins(&DroppedLinks));
+		TestTrue(TEXT("The dropped link is reported"), DroppedLinks == TArray<FName>({ FName(TEXT("Base")) }));
+		TestNull(TEXT("Base's pin is gone"), TreeNode->GetInputPin(TEXT("Base")));
+
+		// The one unmatched link and the one free pin would pair up for a descriptor type change, but not for a lost sub tree input.
+		const UEdGraphPin* OverlayPin = TreeNode->GetInputPin(TEXT("Overlay"));
+		TestTrue(TEXT("The link does not move to another sub tree input"), OverlayPin != nullptr && OverlayPin->LinkedTo.IsEmpty());
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimTreeSubTreeInputs_SubtreeRoundTrip, "Animation.AnimNext.Editor.AnimTree.SubTreeInputs.SubtreeRoundTrip", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FAnimTreeSubTreeInputs_SubtreeRoundTrip::RunTest(const FString& InParameters)
+	{
+		UUAFAnimTree* Inner = SubTreeInputs::CreateTree({ TEXT("Input") });
+
+		UUAFAnimTree* Outer = UUAFAnimTreeLibrary::CreateAnimTreeAsset(FString(), TEXT("SubTreeInputSubtreeTree"));
+		UUAFAnimTreeController* Controller = Outer != nullptr ? UUAFAnimTreeLibrary::GetAnimTreeController(Outer) : nullptr;
+		if (!TestNotNull(TEXT("Controller"), Controller))
+		{
+			return false;
+		}
+
+		// A script fills the bindings before it adds the node, so the node is made with its pose pin.
+		FUAFAnimTreeNodeDesc TreeDesc;
+		TreeDesc.AnimTree = Inner;
+		RefreshParameterBindings(TreeDesc);
+
+		Controller->AddNode(TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFAnimTreeNodeDesc>(TreeDesc), FVector2D::ZeroVector, TEXT("Tree"));
+		Controller->AddNode(TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFSequencePlayerNodeDesc>(), FVector2D::ZeroVector, TEXT("ClipA"));
+		Controller->AddNode(TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFTwoWayBlendDesc>(), FVector2D::ZeroVector, TEXT("Blend"));
+		Controller->AddLink(TEXT("ClipA.Pose"), TEXT("Blend.InputA"));
+		Controller->AddLink(TEXT("Blend.Pose"), TEXT("Tree.Input"));
+		Controller->SetOutputPose(TEXT("Tree"));
+		TestEqual(TEXT("The blend feeds the pose input"), Controller->GetLinkedPin(TEXT("Tree.Input")), FString(TEXT("Blend.Pose")));
+
+		// A read keeps each sub tree unbaked, as it keeps FUAFAnimNodeDescEx inputs.
+		const TInstancedStruct<FUAFAnimNodeDesc> Whole = Controller->GetSubtreeDesc();
+		const FUAFAnimTreeNodeDesc* ReadTree = Whole.GetPtr<FUAFAnimTreeNodeDesc>();
+		const FUAFAnimNodeDescEx* SubTree = ReadTree != nullptr ? ReadTree->Parameters.FindSubTree(TEXT("Input")) : nullptr;
+		if (!TestNotNull(TEXT("The pose input reads as a sub tree"), SubTree))
+		{
+			return false;
+		}
+		TestFalse(TEXT("The sub tree has no baked copy"), SubTree->Get().IsValid());
+		const FUAFTwoWayBlendDesc* ReadBlend = SubTree->GetBase().GetPtr<FUAFTwoWayBlendDesc>();
+		TestTrue(TEXT("The sub tree holds the blend as its base"), ReadBlend != nullptr && ReadBlend->InputA.GetBase().GetPtr<FUAFSequencePlayerNodeDesc>() != nullptr);
+
+		// Writing the read back rebuilds every node under a pose input, nested inputs included.
+		const TArray<FName> Rebuilt = Controller->SetSubtreeDesc(Whole);
+		TestEqual(TEXT("Every node is rebuilt"), Rebuilt.Num(), 3);
+		TestEqual(TEXT("The blend feeds the pose input again"), Controller->GetLinkedPin(TEXT("Tree.Input")), FString(TEXT("Blend.Pose")));
+		TestEqual(TEXT("The clip feeds the blend again"), Controller->GetLinkedPin(TEXT("Blend.InputA")), FString(TEXT("ClipA.Pose")));
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimTreeSubTreeInputs_SubTreeInputNamedPose, "Animation.AnimNext.Editor.AnimTree.SubTreeInputs.SubTreeInputNamedPose", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FAnimTreeSubTreeInputs_SubTreeInputNamedPose::RunTest(const FString& InParameters)
+	{
+		// A sub tree input named Pose gives the node an input pin with the same name as its output pose pin.
+		UUAFAnimTree* Inner = SubTreeInputs::CreateTree({ TEXT("Pose") });
+
+		UUAFAnimTree* Outer = UUAFAnimTreeLibrary::CreateAnimTreeAsset(FString(), TEXT("SubTreeInputNamedPoseTree"));
+		UUAFAnimTreeController* Controller = Outer != nullptr ? UUAFAnimTreeLibrary::GetAnimTreeController(Outer) : nullptr;
+		if (!TestNotNull(TEXT("Controller"), Controller))
+		{
+			return false;
+		}
+
+		FUAFAnimTreeNodeDesc TreeDesc;
+		TreeDesc.AnimTree = Inner;
+		RefreshParameterBindings(TreeDesc);
+		Controller->AddNode(TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFAnimTreeNodeDesc>(TreeDesc), FVector2D::ZeroVector, TEXT("Tree"));
+		Controller->AddNode(TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFSequencePlayerNodeDesc>(), FVector2D::ZeroVector, TEXT("Clip"));
+
+		// Each end of a link resolves in its own direction, so Tree.Pose is the sub tree input as the input and the output pose as the output.
+		TestTrue(TEXT("A link into the sub tree input named Pose succeeds"), Controller->AddLink(TEXT("Clip.Pose"), TEXT("Tree.Pose")));
+		TestTrue(TEXT("The node's output pose still becomes the output pose"), Controller->SetOutputPose(TEXT("Tree")));
+
+		const UUAFAnimTreeEdGraphNode* TreeNode = Cast<UUAFAnimTreeEdGraphNode>(Controller->GetNode(TEXT("Tree")));
+		if (!TestNotNull(TEXT("The Anim Tree node"), TreeNode))
+		{
+			return false;
+		}
+
+		const UUAFAnimTreeEdGraphNode* LinkedNode = SubTreeInputs::GetLinkedNode(TreeNode->GetInputPin(TEXT("Pose")));
+		TestTrue(TEXT("The clip feeds the sub tree input"), LinkedNode != nullptr && LinkedNode->NodeData.GetPtr<FUAFSequencePlayerNodeDesc>() != nullptr);
+
+		const UEdGraphPin* OutputPin = TreeNode->GetOutputPin();
+		TestTrue(TEXT("The node's output pose feeds the graph output"), OutputPin != nullptr && !OutputPin->LinkedTo.IsEmpty());
 		return true;
 	}
 }

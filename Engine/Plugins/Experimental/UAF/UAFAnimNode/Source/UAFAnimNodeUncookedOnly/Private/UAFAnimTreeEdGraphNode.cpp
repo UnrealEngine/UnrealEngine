@@ -63,20 +63,106 @@ UEdGraphPin* UUAFAnimTreeEdGraphNode::GetInputPin(FName EntryName) const
 	return FindPin(EntryName, EGPD_Input);
 }
 
-void UUAFAnimTreeEdGraphNode::GetInputPins(TArray<UEdGraphPin*>& OutPins) const
+void UUAFAnimTreeEdGraphNode::GetInputPinNames(TArray<FName>& OutNames) const
 {
 	using namespace UE::UAF::UncookedOnly::AnimTreeGraph;
 
-	OutPins.Reset();
+	TArray<FName> SubTreeInputNames;
+	GetSubTreeInputNames(SubTreeInputNames);
 
-	// Driven by the entry list rather than the Pins array, so the order always matches the descriptor's property order
+	OutNames.Reset();
 	for (const FUAFChildNodeEntry& Entry : GetChildNodeEntries(NodeData.GetScriptStruct()))
 	{
-		if (UEdGraphPin* Pin = FindPin(Entry.Name, EGPD_Input))
+		OutNames.Add(Entry.Name);
+	}
+	OutNames.Append(SubTreeInputNames);
+}
+
+void UUAFAnimTreeEdGraphNode::GetInputPins(TArray<UEdGraphPin*>& OutPins) const
+{
+	OutPins.Reset();
+
+	// Driven by the input names rather than the Pins array, so the order always matches the descriptor's property order, then the bag order.
+	TArray<FName> InputNames;
+	GetInputPinNames(InputNames);
+	for (const FName InputName : InputNames)
+	{
+		if (UEdGraphPin* Pin = FindPin(InputName, EGPD_Input))
 		{
 			OutPins.Add(Pin);
 		}
 	}
+}
+
+void UUAFAnimTreeEdGraphNode::GetSubTreeInputNames(TArray<FName>& OutNames) const
+{
+	OutNames.Reset();
+	if (const UE::UAF::FUAFAnimNodeDesc* Desc = NodeData.GetPtr<UE::UAF::FUAFAnimNodeDesc>())
+	{
+		if (const FUAFAssetParameterBindings* ParameterBindings = UE::UAF::FindParameterBindings(*Desc))
+		{
+			ParameterBindings->GetSubTreeInputNames(OutNames);
+		}
+	}
+}
+
+bool UUAFAnimTreeEdGraphNode::IsSubTreeInputPin(const UEdGraphPin& Pin) const
+{
+	if (Pin.Direction != EGPD_Input || Pin.GetOwningNodeUnchecked() != this)
+	{
+		return false;
+	}
+
+	const UE::UAF::FUAFAnimNodeDesc* Desc = NodeData.GetPtr<UE::UAF::FUAFAnimNodeDesc>();
+	const FUAFAssetParameterBindings* ParameterBindings = Desc != nullptr ? UE::UAF::FindParameterBindings(*Desc) : nullptr;
+	return ParameterBindings != nullptr && ParameterBindings->IsSubTreeInput(Pin.PinName);
+}
+
+bool UUAFAnimTreeEdGraphNode::SyncInputPins(TArray<FName>* OutDroppedLinks)
+{
+	namespace GraphPrivate = UE::UAF::UncookedOnly::AnimTreeGraph::Private;
+
+	TArray<FName> ExpectedNames;
+	GetInputPinNames(ExpectedNames);
+
+	TArray<FName> CurrentNames;
+	TArray<FName> DroppedLinks;
+	for (const UEdGraphPin* Pin : Pins)
+	{
+		if (Pin != nullptr && Pin->Direction == EGPD_Input)
+		{
+			CurrentNames.Add(Pin->PinName);
+
+			if (!ExpectedNames.Contains(Pin->PinName) && Pin->LinkedTo.ContainsByPredicate(&GraphPrivate::IsLiveLink))
+			{
+				DroppedLinks.Add(Pin->PinName);
+			}
+		}
+	}
+
+	if (CurrentNames == ExpectedNames)
+	{
+		return false;
+	}
+
+	Modify();
+	{
+		TGuardValue<bool> MatchByName(bMatchInputPinsByName, true);
+		ReconstructNode();
+	}
+
+	if (OutDroppedLinks != nullptr)
+	{
+		OutDroppedLinks->Append(DroppedLinks);
+	}
+
+	// Open panels hold widgets for the old pins.
+	if (UEdGraph* Graph = GetGraph())
+	{
+		Graph->NotifyGraphChanged();
+	}
+
+	return true;
 }
 
 void UUAFAnimTreeEdGraphNode::SanitizeChildNodeEntries()
@@ -87,6 +173,12 @@ void UUAFAnimTreeEdGraphNode::SanitizeChildNodeEntries()
 	if (!NodeData.IsValid())
 	{
 		return;
+	}
+
+	// Sub tree inputs are authored as pin links too.
+	if (FUAFAssetParameterBindings* ParameterBindings = FindMutableParameterBindings(NodeData.GetMutable<FUAFAnimNodeDesc>()))
+	{
+		ParameterBindings->ResetSubTreeInputs();
 	}
 
 	uint8* DescMemory = NodeData.GetMutableMemory();
@@ -261,10 +353,11 @@ void UUAFAnimTreeEdGraphNode::UpgradeNodeData()
 		return;
 	}
 
-	// An authored node keeps its children as pin links rather than on the descriptor, and the pins survive
-	// a descriptor type change because AllocateDefaultPins only runs on a reconstruct. So a linked input
-	// pin with no matching child entry is a connection the new descriptor type no longer accounts for
-	const TConstArrayView<FUAFChildNodeEntry> Entries = GetChildNodeEntries(NodeData.GetScriptStruct());
+	// An authored node keeps its children as pin links rather than on the descriptor.
+	// The pins survive a descriptor type change because AllocateDefaultPins only runs on a reconstruct.
+	// So a linked input pin with no matching child entry or sub tree input is a connection the new descriptor no longer accounts for.
+	TArray<FName> DeclaredInputNames;
+	GetInputPinNames(DeclaredInputNames);
 
 	TArray<FName> ConnectedInputNames;
 
@@ -294,12 +387,7 @@ void UUAFAnimTreeEdGraphNode::UpgradeNodeData()
 			continue;
 		}
 
-		const bool bIsDeclared = Entries.ContainsByPredicate([Pin](const FUAFChildNodeEntry& Entry)
-			{
-				return Entry.Name == Pin->PinName;
-			});
-
-		if (!bIsDeclared)
+		if (!DeclaredInputNames.Contains(Pin->PinName))
 		{
 			ConnectedInputNames.Add(Pin->PinName);
 		}
@@ -384,12 +472,13 @@ bool UUAFAnimTreeEdGraphNode::RefreshParameterBindings(TArray<FName>* OutDropped
 	return RefreshParameterBindingsWith(&UE::UAF::RefreshParameterBindings, OutDroppedBindings);
 }
 
-bool UUAFAnimTreeEdGraphNode::RefreshParameterBindingsForCompile(TArray<FName>* OutDroppedBindings)
+bool UUAFAnimTreeEdGraphNode::RefreshParameterBindingsForCompile(TArray<FName>* OutDroppedBindings, TArray<FName>* OutDroppedPoseLinks)
 {
-	return RefreshParameterBindingsWith(&UE::UAF::RefreshParameterBindingsForCompile, OutDroppedBindings);
+	return RefreshParameterBindingsWith(&UE::UAF::RefreshParameterBindingsForCompile, OutDroppedBindings, OutDroppedPoseLinks);
 }
 
-bool UUAFAnimTreeEdGraphNode::RefreshParameterBindingsWith(bool (*InRefresh)(UE::UAF::FUAFAnimNodeDesc&, TArray<FName>*), TArray<FName>* OutDroppedBindings)
+bool UUAFAnimTreeEdGraphNode::RefreshParameterBindingsWith(bool (*InRefresh)(UE::UAF::FUAFAnimNodeDesc&, TArray<FName>*), TArray<FName>* OutDroppedBindings,
+	TArray<FName>* OutDroppedPoseLinks)
 {
 	using UE::UAF::FUAFAnimNodeDesc;
 
@@ -407,6 +496,9 @@ bool UUAFAnimTreeEdGraphNode::RefreshParameterBindingsWith(bool (*InRefresh)(UE:
 
 	Modify();
 	NodeData = MoveTemp(RefreshedNodeData);
+
+	// The refresh can add or remove sub tree inputs, and each sub tree input is a pin.
+	SyncInputPins(OutDroppedPoseLinks);
 	return true;
 }
 
@@ -469,6 +561,14 @@ void UUAFAnimTreeEdGraphNode::AllocateDefaultPins()
 		CreatePin(EGPD_Input, EntryPinType, Entry.Name);
 	}
 
+	// Sub tree inputs take any descriptor, as a DescEx entry does.
+	TArray<FName> SubTreeInputNames;
+	GetSubTreeInputNames(SubTreeInputNames);
+	for (const FName SubTreeInputName : SubTreeInputNames)
+	{
+		CreatePin(EGPD_Input, PosePinType, SubTreeInputName);
+	}
+
 	CreatePin(EGPD_Output, PosePinType, PosePinName);
 }
 
@@ -508,7 +608,7 @@ void UUAFAnimTreeEdGraphNode::ReconstructNode()
 
 	// A single renamed entry is the common case - a descriptor swapped for another single-child type - so carry the
 	// connection across rather than making the user redo it.
-	if (UnmatchedOldPins.Num() == 1)
+	if (UnmatchedOldPins.Num() == 1 && !bMatchInputPinsByName)
 	{
 		TArray<UEdGraphPin*> FreeInputPins;
 		for (UEdGraphPin* Pin : Pins)
@@ -568,6 +668,12 @@ FText UUAFAnimTreeEdGraphNode::GetPinDisplayName(const UEdGraphPin* Pin) const
 	if (Pin == nullptr || Pin->Direction == EGPD_Output)
 	{
 		return FText::GetEmpty();
+	}
+
+	// The asset's author names each sub tree input, so the pin always shows that name.
+	if (IsSubTreeInputPin(*Pin))
+	{
+		return FText::FromName(Pin->PinName);
 	}
 
 	// With a single child there is nothing to disambiguate, so the pin reads better bare.

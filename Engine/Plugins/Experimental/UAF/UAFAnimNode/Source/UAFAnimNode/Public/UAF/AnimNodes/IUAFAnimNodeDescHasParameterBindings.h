@@ -33,6 +33,16 @@ namespace UE::UAF
 		 * @return true if the bindings changed.
 		 */
 		virtual bool RefreshParameterBindings(TArray<FName>* OutDroppedBindings = nullptr) = 0;
+
+		/**
+		 * Returns the desc's parameter bindings for editing.
+		 * An anim tree graph uses them to compile its pose pins into the sub tree inputs.
+		 * Not virtual: every implementer owns the bindings that GetParameterBindings returns, so mutable access to them is safe.
+		 */
+		[[nodiscard]] FUAFAssetParameterBindings& GetMutableParameterBindings()
+		{
+			return const_cast<FUAFAssetParameterBindings&>(GetParameterBindings());
+		}
 #endif
 	};
 
@@ -68,5 +78,19 @@ namespace UE::UAF
 	 * @return true if any bindings changed.
 	 */
 	UAFANIMNODE_API bool RefreshParameterBindingsIn(UObject& InOwner, TArray<FName>* OutDroppedBindings = nullptr);
+
+	/** Returns the parameter bindings of InDesc for editing, or nullptr if it has none. */
+	inline FUAFAssetParameterBindings* FindMutableParameterBindings(FUAFAnimNodeDesc& InDesc)
+	{
+		IAnimNodeDescHasParameterBindings* ParameterBindings = Cast<IAnimNodeDescHasParameterBindings>(&InDesc);
+		return ParameterBindings != nullptr ? &ParameterBindings->GetMutableParameterBindings() : nullptr;
+	}
 #endif
+
+	/** Returns the parameter bindings of InDesc, or nullptr if it has none. */
+	inline const FUAFAssetParameterBindings* FindParameterBindings(const FUAFAnimNodeDesc& InDesc)
+	{
+		const IAnimNodeDescHasParameterBindings* ParameterBindings = Cast<IAnimNodeDescHasParameterBindings>(&InDesc);
+		return ParameterBindings != nullptr ? &ParameterBindings->GetParameterBindings() : nullptr;
+	}
 }
