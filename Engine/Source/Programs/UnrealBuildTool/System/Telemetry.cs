@@ -302,6 +302,11 @@ namespace UnrealBuildTool
 		const string ConfigCategoryPrefix = "StudioTelemetry.";
 		static readonly string? s_hordeUrl = HordeEnvVars.HordeUrl?.ToString();
 
+		/// <summary>
+		/// Longest time FlushEvents waits for the posts to finish. Events still being posted after that are dropped.
+		/// </summary>
+		static readonly TimeSpan s_flushTimeout = TimeSpan.FromSeconds(5);
+
 		// Lazy to defer resolution until an event is first sent
 		readonly Lazy<TelemetryMetadata> _metadata = new(() =>
 		{
@@ -431,7 +436,10 @@ namespace UnrealBuildTool
 		public void FlushEvents()
 		{
 			IEnumerable<Task> flushTasks = _endpoints.Select(x => x.Value.FlushEventsAsync());
-			Task.WaitAll([.. flushTasks]);
+			if (!Task.WaitAll([.. flushTasks], s_flushTimeout))
+			{
+				Log.Logger.LogDebug("Telemetry posts did not finish within {TimeoutSeconds} s.", s_flushTimeout.TotalSeconds);
+			}
 		}
 		#endregion
 
