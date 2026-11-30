@@ -18,7 +18,7 @@ namespace UnrealBuildTool.Rules
 
 			string DNACalib2LibPath = Path.GetFullPath(Path.Combine(ModuleDirectory, "../DNACalib2Lib"));
 
-			if (Target.LinkType == TargetLinkType.Monolithic)
+			if (Target.LinkType == TargetLinkType.Monolithic || Target.bMergeModules)
 			{
 				PublicDependencyModuleNames.Add("DNACalib2Lib");
 				// Only tests (this module) should have access to Lib module's Private directory, so that's why Private was not made Internal.
