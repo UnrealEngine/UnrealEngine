@@ -41,10 +41,10 @@ public class DataStoreRecordMergeTests
 	}
 
 	[TestMethod]
-	public void IdenticalExplicitPutsDifferButRetriesAndRefreshKeepTheirMutation()
+	public void DifferentContentMutationsDifferButRetriesAndRefreshKeepTheirMutation()
 	{
 		DataStoreRefRecord first = new DataStoreRefRecord { BlobHash = s_payloadA, Blob = Array.Empty<byte>(), Metadata = DataStoreMergeMetadata.CreateMutation(s_now) };
-		DataStoreRefRecord second = new DataStoreRefRecord { BlobHash = s_payloadA, Blob = Array.Empty<byte>(), Metadata = DataStoreMergeMetadata.CreateMutation(s_now) };
+		DataStoreRefRecord second = new DataStoreRefRecord { BlobHash = s_payloadB, Blob = Array.Empty<byte>(), Metadata = DataStoreMergeMetadata.CreateMutation(s_now) };
 		Assert.AreNotEqual(first.Metadata.MutationId, second.Metadata.MutationId);
 		Assert.IsTrue(Merge(first, second).WriteRequired);
 		Assert.IsFalse(Merge(second, second).WriteRequired);

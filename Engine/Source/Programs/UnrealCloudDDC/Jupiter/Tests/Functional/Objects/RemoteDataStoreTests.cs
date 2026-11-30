@@ -109,6 +109,21 @@ public class RemoteDataStoreTests : FunctionalTestBase
 		await refs.FinalizeAsync(s_namespace, s_bucket, s_ref, hash);
 		(await remoteRefs.FindAsync(keyspace, s_bucket.ToString(), key)).AsObject(out DataStoreRefRecord finalized);
 		Assert.AreEqual(before.Metadata with { IsFinalized = true }, finalized.Metadata);
+		IDataStoreTableLog refLog = _api!.Services.GetRequiredService<IDataStoreTableLogService>().GetLogFor(keyspace, TableType.Ref, s_bucket.ToString());
+		await refLog.FlushAsync();
+		int entriesBeforeRepeat = await refLog.GetEntriesAsync().CountAsync();
+		int requestsBeforeRepeat = _requests.Count;
+		int callbacksBeforeRepeat = _apiResolver.Calls;
+		await refs.PutAsync(s_namespace, s_bucket, s_ref, hash, payload, false);
+		string[] repeatedRequests = _requests.Skip(requestsBeforeRepeat).ToArray();
+		Assert.AreEqual(2, repeatedRequests.Length, "An accepted remote Put needs one admission lookup and one awaited refresh.");
+		Assert.IsTrue(repeatedRequests.Last().EndsWith("/refresh", StringComparison.Ordinal));
+		Assert.AreEqual(callbacksBeforeRepeat, _apiResolver.Calls, "Fresh equal-content use must not repeat dependency refresh.");
+		await refLog.FlushAsync();
+		Assert.AreEqual(entriesBeforeRepeat, await refLog.GetEntriesAsync().CountAsync());
+		(await remoteRefs.FindAsync(keyspace, s_bucket.ToString(), key)).AsObject(out DataStoreRefRecord repeated);
+		Assert.AreEqual(finalized.Metadata, repeated.Metadata);
+		CollectionAssert.AreEqual(finalized.Blob, repeated.Blob);
 		byte[] different = CbObject.Build(w => w.WriteString("value", "different")).GetView().ToArray();
 		await Assert.ThrowsExactlyAsync<RefAlreadyExistsException>(() => refs.PutAsync(s_namespace, s_bucket, s_ref, BlobId.FromBlob(different), different, true));
 
@@ -184,6 +199,41 @@ public class RemoteDataStoreTests : FunctionalTestBase
 		Assert.IsFalse(_requests.Any(path => path.Contains("/datastore/ref/", StringComparison.Ordinal)));
 		CollectionAssert.AreEquivalent(new[] { TableType.Ref, TableType.ImportReceipt }, tables.GetLocalTableTypes().ToArray());
 		Assert.IsTrue(worker.GetRequiredService<IDataStoreTableLogService>().GetAllLogs().All(log => log.Type == TableType.Ref));
+	}
+
+	[TestMethod]
+	public async Task IdenticalPutInsertsWhenRefDisappearsBetweenRemoteRequestsAsync()
+	{
+		await StartPairAsync(new[] { TableType.Ref });
+		IReferencesStore refs = _worker!.Services.GetRequiredService<IReferencesStore>();
+		IDataStoreTable<DataStoreRefRecord> local = _api!.Services.GetRequiredService<IDataStoreTableService>().GetLocalTableByType<DataStoreRefRecord>();
+		KeyspaceId keyspace = KeyspaceId.FromNamespace(s_namespace);
+		DataStorePartitionKey key = DataStoreRefRecord.GetPartitionKey(s_ref);
+		byte[] payload = CbObject.Empty.GetView().ToArray();
+		BlobId hash = BlobId.FromBlob(payload);
+		await refs.PutAsync(s_namespace, s_bucket, s_ref, hash, payload, true);
+		(await local.FindAsync(keyspace, s_bucket.ToString(), key)).AsObject(out DataStoreRefRecord original);
+		_afterResponse = async (request, response, token) =>
+		{
+			if (request.Method == HttpMethod.Get && response.StatusCode == HttpStatusCode.OK)
+			{
+				await local.DeleteAsync(keyspace, s_bucket.ToString(), key, token);
+			}
+		};
+		try
+		{
+			await refs.PutAsync(s_namespace, s_bucket, s_ref, hash, payload, true);
+		}
+		finally
+		{
+			_afterResponse = null;
+		}
+		DataStoreRecordView retained = await local.FindAsync(keyspace, s_bucket.ToString(), key);
+		Assert.IsTrue(retained.Found);
+		retained.AsObject(out DataStoreRefRecord recreated);
+		Assert.AreEqual(original.BlobHash, recreated.BlobHash);
+		CollectionAssert.AreEqual(payload, recreated.Blob);
+		Assert.AreNotEqual(original.Metadata.MutationId, recreated.Metadata.MutationId);
 	}
 
 	[TestMethod]

@@ -21,15 +21,15 @@ public enum DataStoreMergeOutcome
 /// <summary>Record operations, independent of table residency and partition management.</summary>
 public interface IDataStoreTable<T> where T : struct, IDataStoreTableObject<T>
 {
-	/// <summary>Reads a visible record, optionally projecting metadata without loading its payload.</summary>
+	/// <summary>Reads a visible record, optionally projecting metadata without loading its payload or skipping lifetime refresh.</summary>
 	Task<DataStoreRecordView> FindAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key,
-		bool consistentRead = false, bool throwOnIncompleteState = false, bool includePayload = true, CancellationToken cancellationToken = default);
+		bool consistentRead = false, bool throwOnIncompleteState = false, bool includePayload = true, bool refresh = true, CancellationToken cancellationToken = default);
 
 	Task InsertAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, T record, bool isFinalized, CancellationToken cancellationToken);
 	Task DeleteAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, CancellationToken cancellationToken);
 
-	/// <summary>Refreshes native record lifetime with the existing foreground/background admission behavior.</summary>
-	Task EnsureRefreshAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, bool onRequestPath, CancellationToken cancellationToken);
+	/// <summary>Refreshes native record lifetime; returns whether a stored record (including a tombstone) is present.</summary>
+	Task<bool> EnsureRefreshAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, bool onRequestPath, CancellationToken cancellationToken);
 
 	/// <summary>Merges a typed import without performing an ordinary-use dependency refresh.</summary>
 	Task<DataStoreMergeOutcome> MergeAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, T record, CancellationToken cancellationToken);

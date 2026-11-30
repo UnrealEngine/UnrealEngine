@@ -58,9 +58,9 @@ public sealed class RemoteDataStoreTable<T> : IDataStoreTable<T> where T : struc
 	}
 
 	public Task<DataStoreRecordView> FindAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, bool consistentRead = false,
-		bool throwOnIncompleteState = false, bool includePayload = true, CancellationToken cancellationToken = default)
+		bool throwOnIncompleteState = false, bool includePayload = true, bool refresh = true, CancellationToken cancellationToken = default)
 		=> ExecuteAsync("find", HttpMethod.Get, keyspace, prefix,
-			$"{FormatKey(key)}?consistentRead={consistentRead}&throwOnIncompleteState={throwOnIncompleteState}&includePayload={includePayload}",
+			$"{FormatKey(key)}?consistentRead={consistentRead}&throwOnIncompleteState={throwOnIncompleteState}&includePayload={includePayload}&refresh={refresh}",
 			null, HttpStatusCode.OK, (response, bytes) => ReadRecord(ReadModel<DataStoreRecordResponse>(response, bytes), includePayload), cancellationToken);
 
 	public async Task InsertAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, T record, bool isFinalized, CancellationToken cancellationToken)
@@ -70,7 +70,7 @@ public sealed class RemoteDataStoreTable<T> : IDataStoreTable<T> where T : struc
 	public async Task DeleteAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, CancellationToken cancellationToken)
 		=> await ExecuteAsync("delete", HttpMethod.Delete, keyspace, prefix, FormatKey(key), null, HttpStatusCode.NoContent, (_, _) => true, cancellationToken);
 
-	public async Task EnsureRefreshAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, bool onRequestPath, CancellationToken cancellationToken)
+	public async Task<bool> EnsureRefreshAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, bool onRequestPath, CancellationToken cancellationToken)
 		=> await ExecuteAsync("refresh", HttpMethod.Post, keyspace, prefix, FormatKey(key) + "/refresh", null, HttpStatusCode.NoContent, (_, _) => true, cancellationToken);
 
 	public Task<DataStoreMergeOutcome> MergeAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, T record, CancellationToken cancellationToken)
@@ -143,7 +143,7 @@ public sealed class RemoteDataStoreTable<T> : IDataStoreTable<T> where T : struc
 			if (response.StatusCode != expectedStatus)
 			{
 				ProblemDetails? problem = ReadProblem(response, bytes);
-				if (method == HttpMethod.Get && response.StatusCode == HttpStatusCode.NotFound && problem?.Type == "record_not_found")
+				if ((method == HttpMethod.Get || operation == "refresh") && response.StatusCode == HttpStatusCode.NotFound && problem?.Type == "record_not_found")
 				{
 					scope.SetAttribute("outcome", "missing");
 					return default!;

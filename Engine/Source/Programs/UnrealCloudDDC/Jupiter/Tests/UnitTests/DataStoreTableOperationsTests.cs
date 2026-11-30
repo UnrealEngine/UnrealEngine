@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -82,6 +83,48 @@ public class DataStoreTableOperationsTests
 	}
 
 	[TestMethod]
+	public async Task IdenticalRefPutAwaitsForegroundRefreshWithoutLocalTableAsync()
+	{
+		byte[] blob = [4, 5, 6];
+		BlobId hash = BlobId.FromBlob(blob);
+		DataStoreRefRecord record = new DataStoreRefRecord(hash, blob)
+		{
+			Metadata = DataStoreMergeMetadata.CreateMutation(DateTime.UtcNow, isFinalized: true),
+		};
+		OperationTable<DataStoreRefRecord> table = new OperationTable<DataStoreRefRecord>
+		{
+			Result = DataStoreRecordView.FromPayload(DataStoreRefRecord.Serialize(record), true),
+		};
+		Mock<IDataStoreTableService> tables = Tables(table);
+		DataStoreReferencesStore refs = new DataStoreReferencesStore(tables.Object, s_tracer, Policy(""), Options(new DataStoreSettings { RefMergeWritesEnabled = true }));
+		using CancellationTokenSource cancellation = new CancellationTokenSource();
+		TaskCompletionSource completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		table.Refresh = completion.Task;
+		Task put = refs.PutAsync(s_namespace, s_bucket, s_ref, hash, blob, false, cancellationToken: cancellation.Token);
+		Assert.IsFalse(put.IsCompleted);
+		Assert.AreEqual(1, table.Refreshes);
+		Assert.IsTrue(table.OnRequestPath);
+		Assert.IsTrue(table.ConsistentRead);
+		Assert.IsTrue(table.ThrowOnIncompleteState);
+		Assert.IsFalse(table.RefreshOnRead);
+		Assert.AreEqual(cancellation.Token, table.CancellationToken);
+		Assert.AreEqual(KeyspaceId.FromNamespace(s_namespace), table.Keyspace);
+		Assert.AreEqual(s_bucket.ToString(), table.Prefix);
+		Assert.AreEqual(DataStoreRefRecord.GetPartitionKey(s_ref), table.Key);
+		Assert.AreEqual(cancellation.Token, table.RefreshCancellationToken);
+		Assert.AreEqual(KeyspaceId.FromNamespace(s_namespace), table.RefreshKeyspace);
+		Assert.AreEqual(s_bucket.ToString(), table.RefreshPrefix);
+		Assert.AreEqual(DataStoreRefRecord.GetPartitionKey(s_ref), table.RefreshKey);
+		completion.SetException(new IOException("Remote retention failed."));
+		await Assert.ThrowsExactlyAsync<IOException>(() => put);
+		table.Refresh = Task.CompletedTask;
+		await refs.PutAsync(s_namespace, s_bucket, s_ref, hash, blob, false);
+		Assert.AreEqual(2, table.Refreshes);
+		Assert.AreEqual(0, table.Inserts);
+		tables.Verify(t => t.GetLocalTableByType<DataStoreRefRecord>(), Times.Never);
+	}
+
+	[TestMethod]
 	[DataRow("")]
 	[DataRow("shared-pool")]
 	public async Task BlobOperationsUseConfiguredPoolWithoutLocalTableAsync(string pool)
@@ -154,11 +197,20 @@ public class DataStoreTableOperationsTests
 		public T Inserted { get; private set; }
 		public bool InsertedFinalized { get; private set; }
 		public int Deletes { get; private set; }
+		public int Inserts { get; private set; }
+		public int Refreshes { get; private set; }
+		public bool RefreshOnRead { get; private set; }
+		public bool OnRequestPath { get; private set; }
+		public KeyspaceId RefreshKeyspace { get; private set; }
+		public string RefreshPrefix { get; private set; } = "";
+		public DataStorePartitionKey RefreshKey { get; private set; }
+		public CancellationToken RefreshCancellationToken { get; private set; }
+		public Task Refresh { get; set; } = Task.CompletedTask;
 
-		public Task<DataStoreRecordView> FindAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, bool consistentRead, bool throwOnIncompleteState, bool includePayload, CancellationToken cancellationToken)
+		public Task<DataStoreRecordView> FindAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, bool consistentRead, bool throwOnIncompleteState, bool includePayload, bool refresh, CancellationToken cancellationToken)
 		{
 			(Keyspace, Prefix, Key) = (keyspace, prefix, key);
-			(ConsistentRead, ThrowOnIncompleteState, IncludePayload, CancellationToken) = (consistentRead, throwOnIncompleteState, includePayload, cancellationToken);
+			(ConsistentRead, ThrowOnIncompleteState, IncludePayload, RefreshOnRead, CancellationToken) = (consistentRead, throwOnIncompleteState, includePayload, refresh, cancellationToken);
 			return Task.FromResult(Result);
 		}
 
@@ -166,6 +218,7 @@ public class DataStoreTableOperationsTests
 		{
 			(Keyspace, Prefix, Key) = (keyspace, prefix, key);
 			(Inserted, InsertedFinalized) = (record, isFinalized);
+			Inserts++;
 			return Task.CompletedTask;
 		}
 
@@ -176,8 +229,14 @@ public class DataStoreTableOperationsTests
 			return Task.CompletedTask;
 		}
 
-		public Task EnsureRefreshAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, bool onRequestPath, CancellationToken cancellationToken)
-			=> throw new NotSupportedException();
+		public async Task<bool> EnsureRefreshAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, bool onRequestPath, CancellationToken cancellationToken)
+		{
+			(RefreshKeyspace, RefreshPrefix, RefreshKey) = (keyspace, prefix, key);
+			(OnRequestPath, RefreshCancellationToken) = (onRequestPath, cancellationToken);
+			Refreshes++;
+			await Refresh;
+			return true;
+		}
 
 		public Task<DataStoreMergeOutcome> MergeAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, T record, CancellationToken cancellationToken)
 			=> throw new NotSupportedException();

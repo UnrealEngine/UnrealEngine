@@ -255,7 +255,7 @@ public class DataStoreController : ControllerBase
 	{
 		IDataStoreTable<T> local = _tables.GetLocalTableByType<T>();
 		DataStoreRecordView record = await local.FindAsync(new KeyspaceId(keyspace), prefix, ParseKey(key),
-			options.ConsistentRead, options.ThrowOnIncompleteState, options.IncludePayload, cancellationToken);
+			options.ConsistentRead, options.ThrowOnIncompleteState, options.IncludePayload, options.Refresh, cancellationToken);
 		if (!record.Found)
 		{
 			return Error(404, "record_not_found", "DataStore record was not found.");
@@ -303,8 +303,8 @@ public class DataStoreController : ControllerBase
 	private async Task<IActionResult> RefreshAsync<T>(string keyspace, string prefix, string key, CancellationToken cancellationToken) where T : struct, IDataStoreTableObject<T>
 	{
 		IDataStoreTable<T> local = _tables.GetLocalTableByType<T>();
-		await local.EnsureRefreshAsync(new KeyspaceId(keyspace), prefix, ParseKey(key), onRequestPath: false, cancellationToken);
-		return NoContent();
+		bool found = await local.EnsureRefreshAsync(new KeyspaceId(keyspace), prefix, ParseKey(key), onRequestPath: false, cancellationToken);
+		return found ? NoContent() : Error(404, "record_not_found", "DataStore record was not found.");
 	}
 
 	private async Task<IActionResult> MergeAsync<T>(string keyspace, string prefix, DataStoreMergeRequest request, CancellationToken cancellationToken) where T : struct, IDataStoreTableObject<T>

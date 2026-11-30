@@ -82,4 +82,5 @@ public sealed class DataStoreReadOptions
 	public bool ConsistentRead { get; init; }
 	public bool ThrowOnIncompleteState { get; init; }
 	public bool IncludePayload { get; init; } = true;
+	public bool Refresh { get; init; } = true;
 }

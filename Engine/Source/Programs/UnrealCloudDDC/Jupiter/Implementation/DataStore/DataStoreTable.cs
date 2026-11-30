@@ -57,13 +57,13 @@ public class DataStoreTable<TObjectType> : IDataStoreTable<TObjectType> where TO
 		return await partition.ReadWithoutRefreshAsync(key, token);
 	}
 
-	public async Task EnsureRefreshAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, CancellationToken cancellationToken, bool onRequestPath = true)
+	public async Task<bool> EnsureRefreshAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, CancellationToken cancellationToken, bool onRequestPath = true)
 	{
 		DataStoreTablePartition<TObjectType> partition = await GetPartitionForPrefixAsync(keyspace, prefix, cancellationToken);
-		await partition.EnsureRefreshAsync(key, cancellationToken, onRequestPath);
+		return await partition.EnsureRefreshAsync(key, cancellationToken, onRequestPath);
 	}
 
-	Task IDataStoreTable<TObjectType>.EnsureRefreshAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, bool onRequestPath, CancellationToken cancellationToken)
+	Task<bool> IDataStoreTable<TObjectType>.EnsureRefreshAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, bool onRequestPath, CancellationToken cancellationToken)
 		=> EnsureRefreshAsync(keyspace, prefix, key, cancellationToken, onRequestPath);
 
 	/// <summary>
@@ -78,14 +78,14 @@ public class DataStoreTable<TObjectType> : IDataStoreTable<TObjectType> where TO
 	}
 
 	async Task<DataStoreRecordView> IDataStoreTable<TObjectType>.FindAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key,
-		bool consistentRead, bool throwOnIncompleteState, bool includePayload, CancellationToken cancellationToken)
+		bool consistentRead, bool throwOnIncompleteState, bool includePayload, bool refresh, CancellationToken cancellationToken)
 	{
 		if (TObjectType.HasSortKey())
 		{
 			throw new NotSupportedException("Record operations require a table without sort keys.");
 		}
 		DataStoreTablePartition<TObjectType> partition = await GetPartitionForPrefixAsync(keyspace, prefix, cancellationToken);
-		PartitionReadResult result = await partition.FindRecordAsync(key, consistentRead, throwOnIncompleteState, includePayload, cancellationToken);
+		PartitionReadResult result = await partition.FindRecordAsync(key, consistentRead, throwOnIncompleteState, includePayload, refresh, cancellationToken);
 		if (result.Metadata is PartitionRecordMetadata metadata)
 		{
 			return DataStoreRecordView.FromMetadata(metadata.Header, metadata.PayloadLength, metadata.IsFinalized);

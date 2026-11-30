@@ -60,9 +60,11 @@ public class RemoteDataStoreTableTests
 	}
 
 	[TestMethod]
-	[DataRow(false)]
-	[DataRow(true)]
-	public async Task ReadsPreserveProjectionAndPhysicalFinalizationAsync(bool payload)
+	[DataRow(false, false)]
+	[DataRow(false, true)]
+	[DataRow(true, false)]
+	[DataRow(true, true)]
+	public async Task ReadsPreserveProjectionAndPhysicalFinalizationAsync(bool payload, bool refresh)
 	{
 		byte[] native = DataStoreCidRecord.Serialize(s_record);
 		DataStoreRecordResponse model = payload
@@ -73,9 +75,10 @@ public class RemoteDataStoreTableTests
 			StringAssert.Contains(request.RequestUri!.Query, "consistentRead=True", StringComparison.Ordinal);
 			StringAssert.Contains(request.RequestUri.Query, "throwOnIncompleteState=True", StringComparison.Ordinal);
 			StringAssert.Contains(request.RequestUri.Query, $"includePayload={payload}", StringComparison.Ordinal);
+			StringAssert.Contains(request.RequestUri.Query, $"refresh={refresh}", StringComparison.Ordinal);
 			return Task.FromResult(ModelResponse(model));
 		});
-		DataStoreRecordView view = await Table(handler).FindAsync(s_keyspace, "ab", s_key, true, true, payload);
+		DataStoreRecordView view = await Table(handler).FindAsync(s_keyspace, "ab", s_key, true, true, payload, refresh);
 		Assert.IsTrue(view.Found);
 		Assert.IsFalse(view.IsFinalized);
 		Assert.AreEqual(native.Length, view.SerializedLength);
@@ -112,6 +115,24 @@ public class RemoteDataStoreTableTests
 		Assert.AreEqual(TableType.Cid, incomplete.TableType);
 		type = "admission_overload";
 		await Assert.ThrowsExactlyAsync<PartitionAdmissionException>(() => table.FindAsync(s_keyspace, "ab", s_key));
+	}
+
+	[TestMethod]
+	[DataRow("record_not_found", true)]
+	[DataRow("unknown_table", false)]
+	[DataRow("", false)]
+	public async Task RefreshOnlyReportsMissingForExplicitRecordMissesAsync(string type, bool missing)
+	{
+		using Handler handler = new Handler((_, _) => Task.FromResult(Problem(HttpStatusCode.NotFound, type)));
+		Task<bool> refresh = Table(handler).EnsureRefreshAsync(s_keyspace, "ab", s_key, true, default);
+		if (missing)
+		{
+			Assert.IsFalse(await refresh);
+		}
+		else
+		{
+			await Assert.ThrowsExactlyAsync<RemoteServiceException>(() => refresh);
+		}
 	}
 
 	[TestMethod]

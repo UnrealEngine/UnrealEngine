@@ -76,11 +76,14 @@ internal partial class DataStoreTablePartition<TObjectType>
 		return read != null ? await (forMerge ? read.ReadForMergeAsync(token) : read.ReadAsync(false, token)) : null;
 	}
 
-	internal async Task<PartitionReadResult> FindRecordAsync(DataStorePartitionKey key, bool consistentRead, bool throwOnIncompleteState, bool includePayload, CancellationToken token)
+	internal Task<PartitionReadResult> FindRecordAsync(DataStorePartitionKey key, bool consistentRead, bool throwOnIncompleteState, bool includePayload, CancellationToken token)
+		=> FindRecordAsync(key, consistentRead, throwOnIncompleteState, includePayload, refreshLifetime: true, token);
+
+	internal async Task<PartitionReadResult> FindRecordAsync(DataStorePartitionKey key, bool consistentRead, bool throwOnIncompleteState, bool includePayload, bool refreshLifetime, CancellationToken token)
 	{
 		if (_store is not BlockPartitionStore { UsesPayloadFiles: true })
 		{
-			return new(await FindResidentAsync(key, consistentRead, throwOnIncompleteState, token), null);
+			return new(await FindResidentAsync(key, consistentRead, throwOnIncompleteState, refreshLifetime, token), null);
 		}
 		using OperationScope operation = BeginOperation();
 		bool consistent = consistentRead && _tableLog.ReadRecentValueSupported;
@@ -91,7 +94,7 @@ internal partial class DataStoreTablePartition<TObjectType>
 		RefreshWork? refresh = null;
 		try
 		{
-			if (captured != null && captured.IsFinalized && (ShouldRefresh(captured.LastLogWriteTimeUtc) || HasFailedRefresh(key)))
+			if (refreshLifetime && captured != null && captured.IsFinalized && (ShouldRefresh(captured.LastLogWriteTimeUtc) || HasFailedRefresh(key)))
 			{
 				captured.Dispose();
 				captured = null;

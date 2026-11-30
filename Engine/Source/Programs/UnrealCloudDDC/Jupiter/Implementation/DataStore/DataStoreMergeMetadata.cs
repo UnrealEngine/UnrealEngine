@@ -27,7 +27,7 @@ internal readonly record struct DataStoreMergeMetadata(CbObjectId MutationId, lo
 {
 	public bool IsLegacy => MutationId == CbObjectId.Zero;
 
-	/// <summary>Allocate once after explicit write admission; retries reuse the returned metadata.</summary>
+	/// <summary>Allocate once for a new mutation; retries and accepted use retain existing metadata.</summary>
 	public static DataStoreMergeMetadata CreateMutation(DateTime utcNow, bool isDeleted = false, bool isFinalized = false)
 	{
 		ValidateUseTime(utcNow);

@@ -1735,7 +1735,7 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 		}
 	}
 
-	private async Task RefreshAsync(DataStorePartitionKey key, CancellationToken cancellationToken, RefreshWork? pending = null, bool onRequestPath = true, byte[]? knownRecentValue = null, bool throwOnIncompleteState = false)
+	private async Task<bool> RefreshAsync(DataStorePartitionKey key, CancellationToken cancellationToken, RefreshWork? pending = null, bool onRequestPath = true, byte[]? knownRecentValue = null, bool throwOnIncompleteState = false)
 	{
 		// A queued refresh holds an operation reservation; explicit callers hold their own. Resolve the value
 		// only after taking the mutation gate, never republish the payload captured by the original read.
@@ -1744,7 +1744,7 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 		cancellationToken.ThrowIfCancellationRequested();
 		if (pending != null && pending.Generation != Volatile.Read(ref _refreshGeneration))
 		{
-			return;
+			return true;
 		}
 		DataStorePartitionValue? selected;
 		if (_store is BlockPartitionStore)
@@ -1753,14 +1753,15 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 			if (read == null)
 			{
 				ThrowIfStateIncomplete(throwOnIncompleteState);
-				return;
+				// Recent state can retain another pod's mutation after a local rebuild removes the record.
+				return _tableLog.ReadRecentValueSupported && await ReadRecentValueAsync(key, cancellationToken) != null;
 			}
 			// Fresh dependencies need no payload read, but replayed appends may still owe a callback.
 			// Explicit refresh must also check possible tombstones before accepting an incomplete partition.
 			bool needsVisibilityCheck = throwOnIncompleteState && IsDegraded && !read.IsFinalized && TObjectType.MayContainTombstone(read.Length);
 			if (!needsVisibilityCheck && !ShouldRefresh(read.LastLogWriteTimeUtc) && pending?.AttemptedPayload == null && !HasFailedRefresh(key))
 			{
-				return;
+				return true;
 			}
 			selected = await read.ReadAsync(false, cancellationToken);
 		}
@@ -1771,11 +1772,11 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 		if (!selected.HasValue || !IsVisible(selected.Value))
 		{
 			ThrowIfStateIncomplete(throwOnIncompleteState);
-			return;
+			return selected.HasValue || (_tableLog.ReadRecentValueSupported && await ReadRecentValueAsync(key, cancellationToken) != null);
 		}
 		if (!selected.Value.IsFinalized)
 		{
-			return;
+			return true;
 		}
 
 		DataStorePartitionValue value = selected.Value;
@@ -1784,13 +1785,13 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 		if (knownRecentValue != null && !ByteArrayComparer.Default.Equals(payload, knownRecentValue)
 			&& !(pending?.AttemptedPayload != null && ByteArrayComparer.Default.Equals(payload, pending.AttemptedPayload)))
 		{
-			return;
+			return true;
 		}
 		// An append can commit before reporting failure. Retain the attempted refresh across replay.
 		bool unfinishedAttempt = pending?.AttemptedPayload != null && ByteArrayComparer.Default.Equals(payload, pending.AttemptedPayload);
 		if (!ShouldRefresh(value.LastLogWriteTimeUtc) && !unfinishedAttempt && !HasFailedRefresh(key))
 		{
-			return;
+			return true;
 		}
 		if ((_backgroundRefreshEnabled || TObjectType.MergeCapabilities != DataStoreMergeCapabilities.None) && _tableLog.ReadRecentValueSupported)
 		{
@@ -1801,7 +1802,7 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 				&& !(pending?.AttemptedPayload != null && ByteArrayComparer.Default.Equals(recent, pending.AttemptedPayload)
 					&& ByteArrayComparer.Default.Equals(payload, pending.SourcePayload)))
 			{
-				return;
+				return true;
 			}
 		}
 
@@ -1837,13 +1838,14 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 			if (recent != null && !ByteArrayComparer.Default.Equals(value.GetFirstRow(), recent)
 				&& !ByteArrayComparer.Default.Equals(payload, recent))
 			{
-				return;
+				return true;
 			}
 		}
 		cancellationToken.ThrowIfCancellationRequested();
 		await InsertIntoLogAsync(key, payload, cancellationToken);
 		UpsertRecord(key, new DataStorePartitionValue(payload, value.IsFinalized), admission: admission);
 		_refreshFailures.TryRemove(new KeyValuePair<DataStorePartitionKey, int>(key, Volatile.Read(ref _refreshGeneration)));
+		return true;
 	}
 
 	private async Task<byte[]?> ReadRecentValueAsync(DataStorePartitionKey key, CancellationToken cancellationToken)
@@ -1909,14 +1911,14 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 		return false;
 	}
 
-	public async Task EnsureRefreshAsync(DataStorePartitionKey key, CancellationToken cancellationToken, bool onRequestPath = true)
+	public async Task<bool> EnsureRefreshAsync(DataStorePartitionKey key, CancellationToken cancellationToken, bool onRequestPath = true)
 	{
 		using OperationScope op = BeginOperation();
 		await EnsureHydrationAsync(cancellationToken, onRequestPath);
 
 		cancellationToken.ThrowIfCancellationRequested();
 
-		await RefreshAsync(key, cancellationToken, onRequestPath: onRequestPath, throwOnIncompleteState: true);
+		return await RefreshAsync(key, cancellationToken, onRequestPath: onRequestPath, throwOnIncompleteState: true);
 	}
 
 	/// <summary>
@@ -1927,7 +1929,7 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 	public async Task<DataStorePartitionValue?> FindAsync(DataStorePartitionKey key, bool consistentRead, bool throwOnIncompleteState, CancellationToken cancellationToken)
 		=> (await FindRecordAsync(key, consistentRead, throwOnIncompleteState, true, cancellationToken)).Value;
 
-	private async Task<DataStorePartitionValue?> FindResidentAsync(DataStorePartitionKey key, bool consistentRead, bool throwOnIncompleteState, CancellationToken cancellationToken)
+	private async Task<DataStorePartitionValue?> FindResidentAsync(DataStorePartitionKey key, bool consistentRead, bool throwOnIncompleteState, bool refreshLifetime, CancellationToken cancellationToken)
 	{
 		using OperationScope op = BeginOperation();
 		bool shouldAttemptConsistentRead = consistentRead && _tableLog.ReadRecentValueSupported;
@@ -1936,7 +1938,7 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 
 		cancellationToken.ThrowIfCancellationRequested();
 
-		bool found = _backgroundRefreshEnabled
+		bool found = refreshLifetime && _backgroundRefreshEnabled
 			? TryFindAndQueueRefresh(key, shouldAttemptConsistentRead ? readTask : null, out DataStorePartitionValue value)
 			: TryReadRecord(key, out value);
 		if (found)
@@ -1945,7 +1947,7 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 			try
 			{
 				// Background eligibility was checked while reserving the response value above.
-				if (!_backgroundRefreshEnabled && (ShouldRefresh(value.LastLogWriteTimeUtc) || HasFailedRefresh(key)))
+				if (refreshLifetime && !_backgroundRefreshEnabled && (ShouldRefresh(value.LastLogWriteTimeUtc) || HasFailedRefresh(key)))
 				{
 					await RefreshAsync(key, cancellationToken, knownRecentValue: recentValue);
 				}

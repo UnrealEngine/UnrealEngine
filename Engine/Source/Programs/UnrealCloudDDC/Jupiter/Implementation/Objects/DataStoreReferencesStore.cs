@@ -3,6 +3,7 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.Diagnostics.Metrics;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -18,6 +19,8 @@ namespace Jupiter.Implementation;
 
 public class DataStoreReferencesStore : IReferencesStore
 {
+	private static readonly Counter<long> s_putOutcomes = DataStoreTelemetry.Meter.CreateCounter<long>(
+		"datastore.ref_put.outcomes", description: "Ref Put completions by admission outcome; equal content may still require a lifetime refresh.");
 	private readonly Tracer _tracer;
 	private readonly IOptionsMonitor<DataStoreSettings> _settings;
 	private readonly INamespacePolicyResolver _namespacePolicyResolver;
@@ -44,7 +47,7 @@ public class DataStoreReferencesStore : IReferencesStore
 		// an ordinary miss below
 		bool throwOnIncompleteState = opFlags.HasFlag(IReferencesStore.OperationFlags.ThrowOnIncompleteState);
 		DataStoreRecordView result = await _refTable.FindAsync(GetKeyspace(ns), bucket.ToString(), DataStoreRefRecord.GetPartitionKey(key),
-			consistentRead, throwOnIncompleteState, fieldFlags.HasFlag(IReferencesStore.FieldFlags.IncludePayload), cancellationToken);
+			consistentRead, throwOnIncompleteState, fieldFlags.HasFlag(IReferencesStore.FieldFlags.IncludePayload), cancellationToken: cancellationToken);
 		if (!result.Found)
 		{
 			return null;
@@ -61,31 +64,65 @@ public class DataStoreReferencesStore : IReferencesStore
 	public async Task PutAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobHash, byte[] blob, bool isFinalized, bool allowOverwrite = false, CancellationToken cancellationToken = default)
 	{
 		using DataStoreOperation scope = _tracer.BeginDataStoreOperation("datastore.ref_put");
-		NamespacePolicy policy = _namespacePolicyResolver.GetPoliciesForNs(ns);
-		bool allowOverwrites = policy.AllowOverwritesOfRefs || allowOverwrite;
-
-		KeyspaceId keyspace = GetKeyspace(ns);
-		DataStoreRecordView partitionValue = await _refTable.FindAsync(keyspace, bucket.ToString(), DataStoreRefRecord.GetPartitionKey(key), consistentRead: true, cancellationToken: cancellationToken);
-		if (!allowOverwrites)
+		string outcome = "error";
+		try
 		{
+			NamespacePolicy policy = _namespacePolicyResolver.GetPoliciesForNs(ns);
+			bool allowOverwrites = policy.AllowOverwritesOfRefs || allowOverwrite;
+			bool nativeWrites = _settings.CurrentValue.RefMergeWritesEnabled;
+			scope.SetAttribute("request_allow_overwrite", allowOverwrite)
+				.SetAttribute("namespace_allow_overwrite", policy.AllowOverwritesOfRefs)
+				.SetAttribute("native_writes", nativeWrites);
+
+			KeyspaceId keyspace = GetKeyspace(ns);
+			DataStorePartitionKey partitionKey = DataStoreRefRecord.GetPartitionKey(key);
+			DataStoreRecordView partitionValue = await _refTable.FindAsync(keyspace, bucket.ToString(), partitionKey,
+				consistentRead: true, throwOnIncompleteState: nativeWrites, refresh: !nativeWrites, cancellationToken: cancellationToken);
 			if (partitionValue.Found)
 			{
 				partitionValue.AsObject(out DataStoreRefRecord oldRecord);
-				if (!oldRecord.BlobHash.Equals(blobHash.AsIoHash()))
+				bool equalContent = oldRecord.BlobHash.Equals(blobHash.AsIoHash());
+				scope.SetAttribute("equal_content", equalContent)
+					.SetAttribute("existing_finalized", partitionValue.IsFinalized)
+					.SetAttribute("existing_native", !oldRecord.Metadata.IsLegacy);
+				if (!equalContent && !allowOverwrites)
 				{
-					// blob was not the same, e.g. we attempted to change the value, this is not allowed
+					outcome = "conflict";
 					throw new RefAlreadyExistsException(ns, bucket, key, oldRecord.ToRefRecord(ns, bucket, key, isFinalized: partitionValue.IsFinalized));
 				}
+				if (nativeWrites && equalContent && partitionValue.IsFinalized && !oldRecord.Metadata.IsLegacy && !oldRecord.Metadata.IsDeleted)
+				{
+					// Identical finalized Puts use the existing mutation; freshness never outranks a newer content mutation.
+					// Refresh resolves current state under its mutation gate instead of reinserting this snapshot.
+					if (await _refTable.EnsureRefreshAsync(keyspace, bucket.ToString(), partitionKey, onRequestPath: true, cancellationToken))
+					{
+						outcome = "equal_content";
+						return;
+					}
+					// A rebuild may remove the reuse candidate; admit the incoming Put as a new record.
+					partitionValue = default;
+				}
 			}
-		}
 
-		DataStoreRefRecord record = new DataStoreRefRecord(blobHash, blob);
-		if (_settings.CurrentValue.RefMergeWritesEnabled)
-		{
-			record.Metadata = DataStoreMergeMetadata.CreateMutation(DateTime.UtcNow, isFinalized: isFinalized);
-			record = DataStoreRefRecord.WithFinalization(record, partitionValue.IsFinalized);
+			DataStoreRefRecord record = new DataStoreRefRecord(blobHash, blob);
+			if (nativeWrites)
+			{
+				record.Metadata = DataStoreMergeMetadata.CreateMutation(DateTime.UtcNow, isFinalized: isFinalized);
+				record = DataStoreRefRecord.WithFinalization(record, partitionValue.IsFinalized);
+			}
+			await _refTable.InsertAsync(keyspace, bucket.ToString(), partitionKey, record, isFinalized, cancellationToken);
+			outcome = "put";
 		}
-		await _refTable.InsertAsync(keyspace, bucket.ToString(), DataStoreRefRecord.GetPartitionKey(key), record, isFinalized, cancellationToken);
+		catch (OperationCanceledException)
+		{
+			outcome = "canceled";
+			throw;
+		}
+		finally
+		{
+			scope.SetAttribute("outcome", outcome);
+			s_putOutcomes.Add(1, new KeyValuePair<string, object?>("outcome", outcome));
+		}
 	}
 
 	public async Task<RefWriteResult> FinalizeAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobIdentifier, CancellationToken cancellationToken = default)

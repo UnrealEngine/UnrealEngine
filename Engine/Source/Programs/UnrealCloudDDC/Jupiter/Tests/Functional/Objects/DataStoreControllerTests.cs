@@ -593,7 +593,7 @@ public class DataStoreControllerTests : FunctionalTestBase
 	[TestMethod]
 	[DataRow(false)]
 	[DataRow(true)]
-	public async Task ExplicitRefreshOnlyAcknowledgesMissingRecordsInCompletePartitionsAsync(bool incomplete)
+	public async Task ExplicitRefreshReportsMissingRecordsOnlyInCompletePartitionsAsync(bool incomplete)
 	{
 		int appends = 0;
 		(DataStoreController controller, IDataStoreTable<DataStoreCidRecord> _) = ControlledController((_, _, _) =>
@@ -610,7 +610,9 @@ public class DataStoreControllerTests : FunctionalTestBase
 		}
 		else
 		{
-			Assert.IsInstanceOfType<NoContentResult>(result);
+			ObjectResult missing = (ObjectResult)result;
+			Assert.AreEqual(404, missing.StatusCode);
+			Assert.AreEqual("record_not_found", ((ProblemDetails)missing.Value!).Type);
 		}
 		Assert.AreEqual(0, appends);
 	}
