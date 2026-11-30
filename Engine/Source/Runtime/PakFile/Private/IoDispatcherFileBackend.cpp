@@ -920,7 +920,11 @@ FIoStatus FFileIoStoreReader::Close()
 
 	for (FFileIoStoreContainerFilePartition& Partition : ContainerFile.Partitions)
 	{
-		PlatformImpl.CloseContainer(Partition.FileHandle);
+		// A partition whose container file failed to open has no handle to close
+		if (Partition.FileHandle)
+		{
+			PlatformImpl.CloseContainer(Partition.FileHandle);
+		}
 	}
 
 	Stats.OnTocUnmounted(GetTocAllocatedSize());
