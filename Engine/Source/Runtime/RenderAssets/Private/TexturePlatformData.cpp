@@ -6,7 +6,7 @@
 #include "AssetRegistry/CookTagList.h"
 #include "Engine/Texture.h"
 #include "Engine/TextureLODSettings.h"
-#include "EngineCoreLogs.h"
+#include "RenderAssetsLogs.h"
 #include "HAL/IConsoleManager.h"
 #include "Hash/xxhash.h"
 #include "Interfaces/ITargetPlatform.h"

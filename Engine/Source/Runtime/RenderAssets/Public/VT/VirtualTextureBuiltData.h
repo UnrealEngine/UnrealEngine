@@ -9,7 +9,7 @@
 #include "Engine/Texture.h"
 #include "HAL/ThreadSafeBool.h"
 
-#define UE_API ENGINECORE_API
+#define UE_API RENDERASSETS_API
 
 // This header contains the all the structs and classes pertaining to the
 // virtual texture on-disc file format.

@@ -15,7 +15,7 @@ class ITextureCompressorModule;
 class UTextureLODSettings;
 struct FTextureFormatSettings;
 
-/** What UTexture needs from the layers above EngineCore. Registered with UTexture::SetHost. */
+/** What UTexture needs from the layers above RenderAssets. Registered with UTexture::SetHost. */
 class ITextureHost
 {
 public:
@@ -25,7 +25,7 @@ public:
 	virtual void OnLoaded(UTexture& Texture) = 0;
 	virtual void OnDestroyed(UTexture& Texture) = 0;
 
-	// The streamable and virtual texture resources still live above EngineCore.
+	// The streamable and virtual texture resources still live above RenderAssets.
 	virtual EPixelFormat GetPixelFormat(const FStreamableTextureResource& Resource) = 0;
 	virtual FStreamableRenderResourceState GetPostInitState(const FStreamableTextureResource& Resource) = 0;
 	virtual void GetVirtualTextureInfo(const FVirtualTexture2DResource& Resource, uint32& OutTileSize, uint32& OutNumMips) = 0;

@@ -16,7 +16,7 @@ class UStruct;
  * The unversioned schema of a struct is its PropertyLink order, which changes when a property moves to a partial (they
  * go after the class's own properties) or to a base class. List each moved property in the engine ini:
  *   [CookedPropertyOrder]
- *   +Move=(Struct=/Script/EngineCore.StreamableRenderAsset,Property=NoRefStreamingLODBias,Before=StreamingIndex)
+ *   +Move=(Struct=/Script/RenderAssets.StreamableRenderAsset,Property=NoRefStreamingLODBias,Before=StreamingIndex)
  * Struct is the type whose old order to keep (the type the property used to be in), with its path as it is now. Property
  * and Before are current names: the moved property and the property it came before in the old order, or None if it was
  * last (or is new and must not shift the properties after it). The move applies to the schema of Struct and of every

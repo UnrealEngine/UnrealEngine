@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "VirtualTextureBuildSettings.generated.h"
 
-#define UE_API ENGINECORE_API
+#define UE_API RENDERASSETS_API
 
 /** Build settings used for virtual textures. */
 USTRUCT()

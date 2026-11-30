@@ -8,7 +8,7 @@
 #include "Engine/AssetUserData.h"
 #include "Interface_AssetUserData.generated.h"
 
-#define UE_API ENGINECORE_API
+#define UE_API RENDERASSETS_API
 
 template <typename T> class TSubclassOf;
 

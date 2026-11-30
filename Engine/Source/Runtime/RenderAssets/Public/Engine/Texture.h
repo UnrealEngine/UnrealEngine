@@ -30,7 +30,7 @@
 
 #include "Texture.generated.h"
 
-#define UE_API ENGINECORE_API
+#define UE_API RENDERASSETS_API
 
 /**
 

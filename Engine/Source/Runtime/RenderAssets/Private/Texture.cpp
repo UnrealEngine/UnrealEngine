@@ -3,7 +3,7 @@
 #include "Engine/Texture.h"
 
 #include "CoreGlobals.h"
-#include "EngineCoreLogs.h"
+#include "RenderAssetsLogs.h"
 #include "Modules/ModuleManager.h"
 #include "Math/ColorList.h"
 #include "Misc/ConfigCacheIni.h"

@@ -8,7 +8,7 @@
 
 class FArchive;
 
-#define UE_API ENGINECORE_API
+#define UE_API RENDERASSETS_API
 
 /** Helper class for serializing flags describing which data have been stripped (if any). */
 class FStripDataFlags

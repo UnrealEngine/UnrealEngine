@@ -13,7 +13,7 @@ RenderAssetUpdate.h: Base class of helpers to stream in and out texture/mesh LOD
 #include "Streaming/StreamableRenderResourceState.h"
 #include <atomic>
 
-#define UE_API ENGINECORE_API
+#define UE_API RENDERASSETS_API
 
 UE_API DECLARE_LOG_CATEGORY_EXTERN(LogContentStreaming, Log, All);
 

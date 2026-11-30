@@ -6,7 +6,7 @@
 #include "Serialization/BulkData.h"
 #include "Serialization/DerivedData.h"
 
-#define UE_API ENGINECORE_API
+#define UE_API RENDERASSETS_API
 
 /**
  * A 2D texture mip-map.

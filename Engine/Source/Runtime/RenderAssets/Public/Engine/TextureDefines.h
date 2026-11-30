@@ -13,7 +13,7 @@
 #include "TextureDefines.generated.h"
 #endif // WITH_ENGINE
 
-#define UE_API ENGINECORE_API
+#define UE_API RENDERASSETS_API
 
 enum EPixelFormat : uint8;
 

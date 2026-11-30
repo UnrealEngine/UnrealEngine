@@ -9,7 +9,7 @@
 #include "Engine/TextureDefines.h"
 #include "TextureLODSettings.generated.h"
 
-#define UE_API ENGINECORE_API
+#define UE_API RENDERASSETS_API
 
 class UTexture;
 enum class EVTProducerPriority : uint8;

@@ -6,7 +6,7 @@
 #include "IO/IoHash.h"
 #include "Templates/TypeCompatibleBytes.h"
 
-#define UE_API ENGINECORE_API
+#define UE_API RENDERASSETS_API
 
 namespace UE::DerivedData
 {

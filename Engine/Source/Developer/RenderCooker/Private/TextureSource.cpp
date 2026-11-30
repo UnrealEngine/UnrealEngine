@@ -7,7 +7,7 @@
 #include "Async/ParallelFor.h"
 #include "Compression/OodleDataCompression.h"
 #include "Engine/Texture.h"
-#include "EngineCoreLogs.h"
+#include "RenderAssetsLogs.h"
 #include "IImageWrapper.h"
 #include "IImageWrapperModule.h"
 #include "ImageCoreDelta.h"

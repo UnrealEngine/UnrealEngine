@@ -3,7 +3,7 @@
 #include "VT/VirtualTextureBuiltData.h"
 
 #include "Engine/Texture.h"
-#include "EngineCoreLogs.h"
+#include "RenderAssetsLogs.h"
 #include "Misc/Compression.h"
 #include "Misc/SecureHash.h"
 

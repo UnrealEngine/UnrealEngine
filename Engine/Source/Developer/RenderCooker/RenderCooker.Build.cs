@@ -12,7 +12,7 @@ public class RenderCooker : ModuleRules
 		PublicDependencyModuleNames.AddRange([
 			"Core",
 			"CoreUObject",
-			"EngineCore",
+			"RenderAssets",
 		]);
 
 		PrivateDependencyModuleNames.AddRange([
@@ -23,6 +23,7 @@ public class RenderCooker : ModuleRules
 			"DerivedDataCache",
 			"DeveloperSettings",
 			"DeveloperToolSettings",
+			"EngineCore",
 			"ImageCore",
 			"IoStoreUtilities",
 			"Json",

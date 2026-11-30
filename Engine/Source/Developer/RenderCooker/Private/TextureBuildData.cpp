@@ -9,7 +9,7 @@
 #include "CoreGlobals.h"
 #include "Engine/TextureHost.h"
 #include "Engine/TextureLODSettings.h"
-#include "EngineCoreLogs.h"
+#include "RenderAssetsLogs.h"
 #include "ImageCoreUtils.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"

@@ -4,7 +4,7 @@
 
 #pragma once
 
-#include "EngineCoreLogs.h"
+#include "RenderAssetsLogs.h"
 #include "Logging/LogMacros.h"
 
 class Error;

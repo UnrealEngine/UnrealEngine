@@ -17,7 +17,7 @@ class UPackage;
  *
  * Opt in per destination script package in the engine ini:
  *   [CookedScriptPathAliases]
- *   +Package=/Script/EngineCore
+ *   +Package=/Script/RenderAssets
  * Each class, struct and enum in a listed package that has a CoreRedirect from another script package cooks under the
  * redirect's old path, and the loader finds it under both paths. The old script package must still exist; saving a
  * package that uses the type is an error otherwise. Use one class, struct or enum redirect per moved type; package

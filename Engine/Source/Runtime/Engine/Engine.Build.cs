@@ -88,6 +88,7 @@ public class Engine : ModuleRules
 				"MessagingCommon",
 				"RenderCore",
 				"EngineCore",
+				"RenderAssets",
 				"ShaderCompiling",
 				"AnalyticsET",
 				"RHI",
@@ -118,6 +119,7 @@ public class Engine : ModuleRules
 		// Dependents of Engine keep linking what moved to these modules.
 		PublicLinkDependencyModuleNames.AddRange([
 			"EngineCore",
+			"RenderAssets",
 			"RenderScene",
 			"ShaderCompiling",
 		]);

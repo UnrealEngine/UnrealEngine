@@ -5,7 +5,7 @@
 #include "Containers/Array.h"
 #include "UObject/NameTypes.h"
 
-#define UE_API ENGINECORE_API
+#define UE_API RENDERASSETS_API
 
 class ITargetPlatformControls;
 class ITargetPlatformSettings;

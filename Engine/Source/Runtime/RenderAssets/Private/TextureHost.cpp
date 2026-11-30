@@ -9,7 +9,7 @@
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/ObjectSaveContext.h"
 
-// The hosts of a process without the layers above EngineCore: no streaming, no materials and no texture build.
+// The hosts of a process without the layers above RenderAssets: no streaming, no materials and no texture build.
 
 static struct FDefaultTextureHost final : ITextureHost
 {

@@ -7,7 +7,7 @@
 
 #include "TextureSourceBlock.generated.h"
 
-#define UE_API ENGINECORE_API
+#define UE_API RENDERASSETS_API
 
 /** Placement and size of one block (UDIM tile) of texture source data. */
 USTRUCT()

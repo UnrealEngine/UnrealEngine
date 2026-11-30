@@ -207,11 +207,11 @@ TEST_CASE("RenderCooker::Texture::Types saved under Engine redirect to the modul
 	};
 	const FMovedType MovedTypes[] =
 	{
-		{ ECoreRedirectFlags::Type_Class, TEXT("Texture"), TEXT("/Script/EngineCore") },
-		{ ECoreRedirectFlags::Type_Class, TEXT("TextureLODSettings"), TEXT("/Script/EngineCore") },
-		{ ECoreRedirectFlags::Type_Struct, TEXT("TexturePlatformData"), TEXT("/Script/EngineCore") },
-		{ ECoreRedirectFlags::Type_Struct, TEXT("TextureSourceBlock"), TEXT("/Script/EngineCore") },
-		{ ECoreRedirectFlags::Type_Struct, TEXT("TextureSourceColorSettings"), TEXT("/Script/EngineCore") },
+		{ ECoreRedirectFlags::Type_Class, TEXT("Texture"), TEXT("/Script/RenderAssets") },
+		{ ECoreRedirectFlags::Type_Class, TEXT("TextureLODSettings"), TEXT("/Script/RenderAssets") },
+		{ ECoreRedirectFlags::Type_Struct, TEXT("TexturePlatformData"), TEXT("/Script/RenderAssets") },
+		{ ECoreRedirectFlags::Type_Struct, TEXT("TextureSourceBlock"), TEXT("/Script/RenderAssets") },
+		{ ECoreRedirectFlags::Type_Struct, TEXT("TextureSourceColorSettings"), TEXT("/Script/RenderAssets") },
 		{ ECoreRedirectFlags::Type_Struct, TEXT("TextureSource"), TEXT("/Script/RenderCooker") },
 		{ ECoreRedirectFlags::Type_Struct, TEXT("TextureSourceLayerColorInfo"), TEXT("/Script/RenderCooker") },
 		{ ECoreRedirectFlags::Type_Struct, TEXT("TextureFormatSettings"), TEXT("/Script/RenderCooker") },
