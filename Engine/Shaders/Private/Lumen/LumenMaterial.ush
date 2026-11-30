@@ -279,6 +279,7 @@ struct FLumenMaterialData
 	float3x3 TangentBasis;
 	uint ClosureIndex;
 	uint ClosureCount;
+	float ClosureLuminanceWeight;
 #elif !FRONT_LAYER_TRANSLUCENCY
 	FGBufferData GBufferData;
 #endif
@@ -373,6 +374,7 @@ FLumenMaterialData InternalReadMaterialData_Substrate_Stochastic(uint2 InCoord, 
 			Out.BottomNormalOct					= 0.0f;	// SUBSTRATE_TODO
 			Out.ClosureIndex					= SampledMaterial.ClosureIndex;
 			Out.ClosureCount					= 1; // SUBSTRATE_TODO: this is not correct and need to be stored
+			Out.ClosureLuminanceWeight			= 1.0f;
 			Out.bIsFirstPerson 					= SampledMaterial.bIsFirstPerson;
 			Out.bIsMegaLightsValid              = Out.bIsValid;
 
@@ -446,6 +448,7 @@ FLumenMaterialData InternalReadMaterialData_Substrate_Regular(uint2 InPixelPos)
 	Out.bIsValid 						= SubstratePixelHeader.ClosureCount > 0;
 	Out.bIsFirstPerson					= SubstratePixelHeader.IsFirstPerson();
 	Out.ClosureCount 					= SubstratePixelHeader.ClosureCount;
+	Out.ClosureLuminanceWeight			= 1.0f;
 	Out.bIsMegaLightsValid				= Out.bIsValid;
 
 	// SUBSTRATE_TODO: For now, use only the last BSDF (arbitrary)
@@ -518,6 +521,7 @@ FLumenMaterialData InternalReadMaterialData_Substrate_Regular(uint2 InCoord, uin
 			Out.Anisotropy						= SubstrateGetBSDFAnisotropy(BSDF);
 			Out.ClosureIndex					= InClosureIndex;
 			Out.ClosureCount 					= SubstratePixelHeader.ClosureCount;
+			Out.ClosureLuminanceWeight			= Luminance(BSDF.LuminanceWeightV * lerp(1.0f, BSDF.TransmittanceAboveAlongN, BSDF.CoverageAboveAlongN));
 			Out.bIsMegaLightsValid				= Out.bIsValid;
 
 			Out.Roughness				= SubstrateGetBSDFRoughness(BSDF);
