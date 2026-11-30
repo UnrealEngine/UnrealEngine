@@ -909,6 +909,35 @@ namespace NiagaraDiffApplyPrivate
 		}
 	}
 
+	/** Points the scratch pad calls in a module's group at the target's, returning each changed call with the script to restore. */
+	TArray<TPair<UNiagaraNodeFunctionCall*, UNiagaraScript*>> PointGroupScratchPadCallsAtTarget(UNiagaraNodeFunctionCall& Module, TConstArrayView<const FNiagaraDiffEntry*> Chain, const FDiffApplyContext& Context)
+	{
+		TArray<TPair<UNiagaraNodeFunctionCall*, UNiagaraScript*>> OriginalScripts;
+		TArray<FNiagaraStackGraphUtilities::FStackNodeGroup> Groups;
+		FNiagaraStackGraphUtilities::GetStackNodeGroups(Module, Groups);
+		const FNiagaraStackGraphUtilities::FStackNodeGroup* Group = Groups.FindByPredicate([&Module](const FNiagaraStackGraphUtilities::FStackNodeGroup& Candidate) { return Candidate.EndNode == &Module; });
+		if (Group == nullptr)
+		{
+			return OriginalScripts;
+		}
+		TArray<UNiagaraNode*> GroupNodes;
+		Group->GetAllNodesInGroup(GroupNodes);
+		for (UNiagaraNode* GroupNode : GroupNodes)
+		{
+			UNiagaraNodeFunctionCall* Call = Cast<UNiagaraNodeFunctionCall>(GroupNode);
+			UNiagaraScript* SourceScript = Call ? Call->FunctionScript.Get() : nullptr;
+			const UObject* SourceOuter = SourceScript ? SourceScript->GetOuter() : nullptr;
+			const bool bIsScratchPad = SourceOuter != nullptr && (SourceOuter == &Context.GetSource() || SourceOuter->IsA<UNiagaraScratchPadContainer>());
+			UNiagaraScript* TargetScript = bIsScratchPad ? MapScriptToTarget(SourceScript, Chain, Context) : nullptr;
+			if (TargetScript != nullptr && TargetScript != SourceScript)
+			{
+				OriginalScripts.Emplace(Call, SourceScript);
+				Call->FunctionScript = TargetScript;
+			}
+		}
+		return OriginalScripts;
+	}
+
 	/** A copied emitter still calls the source system's scratch pads; its own are copied with it. */
 	void RetargetSystemScratchPadCalls(const FNiagaraEmitterHandle& CopiedHandle, const FDiffApplyContext& Context)
 	{
@@ -1140,7 +1169,13 @@ namespace NiagaraDiffApplyPrivate
 				OutError = LOCTEXT("SourceScriptNotFound", "The module's script couldn't be found on the source.");
 				return false;
 			}
+			// The copy goes through text, which can't reference a scratch pad private to the source's package, so the source calls the target's while it's copied.
+			const TArray<TPair<UNiagaraNodeFunctionCall*, UNiagaraScript*>> OriginalScripts = PointGroupScratchPadCallsAtTarget(*SourceModule.Node, Chain, Context);
 			FNiagaraStackGraphUtilities::MoveModule(*SourceModule.Stack.Script, *SourceModule.Node, TargetSystem, TargetHandleId, TargetStack->Usage, TargetStack->UsageId, InsertIndex, true, MovedModule);
+			for (const TPair<UNiagaraNodeFunctionCall*, UNiagaraScript*>& OriginalScript : OriginalScripts)
+			{
+				OriginalScript.Key->FunctionScript = OriginalScript.Value;
+			}
 			if (MovedModule != nullptr)
 			{
 				// Copies get new ids; the module keeps its own so later diffs pair it with the source again.
