@@ -102,7 +102,7 @@ namespace PlayCheckMp4FrameIndexTest
 
 // One condensed, LF-terminated line per mp4 frame, line k describing frame k: its sample's time, duration and keyframe flag,
 // its engine frame and wall clock, its readings' clocks and camera in the manifest rows' absence forms, its input state
-// derived over the mp4 frames' own engine frames, and the still that shows it. Camera steps are only ever between
+// derived over the mp4 frames' own engine frames, and a null still. Camera steps are only ever between
 // consecutive mp4 frames.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckMp4FrameLinesTest, "PlayCheck.Capture.Mp4FrameLines", PlayCheckMp4FrameIndexTest::Flags)
 
@@ -125,9 +125,6 @@ bool FPlayCheckMp4FrameLinesTest::RunTest(const FString& Parameters)
 	CameraReadings.Camera = Camera;
 	Frames[2].Readings = CameraReadings;
 
-	TMap<int64, FString> StillByEngineFrame;
-	StillByEngineFrame.Add(101, TEXT("run_frame_0000.png"));
-
 	FPlayCheckRecordedInputDesc KeyW;
 	KeyW.Name = TEXT("W");
 	KeyW.AskedName = TEXT("W");
@@ -142,7 +139,7 @@ bool FPlayCheckMp4FrameLinesTest::RunTest(const FString& Parameters)
 	const TArray<int64> EngineFrames = { 100, 101, 103, INDEX_NONE };
 	const FPlayCheckInputFrames InputFrames = UE::PlayCheck::DeriveInputFrames(Record, EngineFrames, 0);
 
-	const FString Text = UE::PlayCheck::MakeMp4FrameLines(Frames, StillByEngineFrame, &Record, &InputFrames);
+	const FString Text = UE::PlayCheck::MakeMp4FrameLines(Frames, &Record, &InputFrames);
 	TestTrue(TEXT("the text ends in LF"), Text.EndsWith(TEXT("\n")));
 	TestTrue(TEXT("engine_frame is condensed, so a grep finds it"), Text.Contains(TEXT("\"engine_frame\":101")));
 	const TArray<TSharedPtr<FJsonObject>> Lines = ParseLines(Text);
@@ -202,8 +199,7 @@ bool FPlayCheckMp4FrameLinesTest::RunTest(const FString& Parameters)
 		Lines[2]->TryGetNumberField(TEXT("subject_bearing_deg"), SubjectBearing) && SubjectBearing == -1.0);
 	TestEqual(TEXT("line 2 subject_id"), Lines[2]->GetStringField(TEXT("subject_id")), FString(TEXT("BP_Hero")));
 
-	TestEqual(TEXT("line 1 names its still"), Lines[1]->GetStringField(TEXT("still")), FString(TEXT("run_frame_0000.png")));
-	for (const int32 LineIndex : { 0, 2, 3 })
+	for (const int32 LineIndex : { 0, 1, 2, 3 })
 	{
 		TestTrue(*FString::Printf(TEXT("line %d shows no still"), LineIndex), IsNullField(*Lines[LineIndex], TEXT("still")));
 	}
@@ -222,7 +218,7 @@ bool FPlayCheckMp4FrameLinesTest::RunTest(const FString& Parameters)
 		TestTrue(*FString::Printf(TEXT("line 3, with no engine frame, has %s null"), Key), IsNullField(*Lines[3], Key));
 	}
 
-	const TArray<TSharedPtr<FJsonObject>> LinesWithoutInput = ParseLines(UE::PlayCheck::MakeMp4FrameLines(Frames, StillByEngineFrame, nullptr, nullptr));
+	const TArray<TSharedPtr<FJsonObject>> LinesWithoutInput = ParseLines(UE::PlayCheck::MakeMp4FrameLines(Frames, nullptr, nullptr));
 	TestEqual(TEXT("without a record, still one line per frame"), LinesWithoutInput.Num(), 4);
 	for (int32 LineIndex = 0; LineIndex < LinesWithoutInput.Num(); ++LineIndex)
 	{
@@ -243,7 +239,7 @@ bool FPlayCheckMp4FrameLinesTest::RunTest(const FString& Parameters)
 	StepFrames[0].Readings->Camera = MakeCamera(FVector(0.0, 0.0, 0.0), FRotator(0.0, 0.0, 0.0));
 	StepFrames[1].Readings->Camera = MakeCamera(FVector(3.0, 4.0, 0.0), FRotator(0.0, 90.0, 0.0));
 	StepFrames[3].Readings->Camera = MakeCamera(FVector(3.0, 4.0, 0.0), FRotator(0.0, 90.0, 0.0));
-	const TArray<TSharedPtr<FJsonObject>> StepLines = ParseLines(UE::PlayCheck::MakeMp4FrameLines(StepFrames, TMap<int64, FString>(), nullptr, nullptr));
+	const TArray<TSharedPtr<FJsonObject>> StepLines = ParseLines(UE::PlayCheck::MakeMp4FrameLines(StepFrames, nullptr, nullptr));
 	if (TestEqual(TEXT("four step lines"), StepLines.Num(), 4) && StepLines[1].IsValid() && StepLines[3].IsValid())
 	{
 		TestEqual(TEXT("line 1 steps 5 uu from line 0"), StepLines[1]->GetNumberField(TEXT("camera_step_distance_uu")), 5.0, 1.0e-6);

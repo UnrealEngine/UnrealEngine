@@ -62,7 +62,7 @@ public:
 
 	// The process-wide capture manager. Asserts rather than returning null, so a caller that can run
 	// while the module is not loaded -- during engine teardown, say -- asks IsAvailable() first. Not
-	// every caller needs a world: Postprocess, Compose, capture.status and capture.stop, and the
+	// every caller needs a world: capture.status and capture.stop, and the
 	// subsystem's state queries all reach it without one.
 	static UE_API FPlayCheckBurstManager& Get();
 

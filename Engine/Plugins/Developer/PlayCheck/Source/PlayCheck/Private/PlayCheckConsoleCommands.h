@@ -100,7 +100,6 @@ private:
 	void OnStartCommand(const TArray<FString>& Args, UWorld* World);
 	void OnStopCommand(const TArray<FString>& Args);
 	void OnStatusCommand(const TArray<FString>& Args);
-	void OnComposeCommand(const TArray<FString>& Args);
 
 	// playcheck.players logs every live player's number and facts, as ListPlayers reports them.
 	void OnPlayersCommand(const TArray<FString>& Args, UWorld* World);
@@ -152,7 +151,7 @@ private:
 	IConsoleObject* StartCommand = nullptr;
 	IConsoleObject* StopCommand = nullptr;
 	IConsoleObject* StatusCommand = nullptr;
-	IConsoleObject* ComposeCommand = nullptr;
+
 	IConsoleObject* PlayersCommand = nullptr;
 	IConsoleObject* RenderCommand = nullptr;
 	IConsoleObject* WindowCommand = nullptr;

@@ -4,6 +4,7 @@
 
 #include "Misc/AutomationTest.h"
 #include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "HAL/Event.h"
 #include "HAL/FileManager.h"
@@ -16,8 +17,11 @@
 #include "Modules/ModuleManager.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "Slate/SceneViewport.h"
 #include "Tasks/Task.h"
+#include "UObject/StrongObjectPtr.h"
 #include "PlayCheckBurstManager.h"
+#include "PlayCheckCaptureTypes.h"
 #include "PlayCheckFrameSource.h"
 #include "PlayCheckModule.h"
 #include "PlayCheckSceneSnapshot.h"
@@ -175,32 +179,6 @@ namespace PlayCheckCaptureTestHelpers
 		return Root;
 	}
 
-	// Postprocesses RunDirectory and ticks the capture engine until the backfill's result is served.
-	inline bool RunPostprocess(FAutomationTestBase& Test, const FString& RunDirectory, FPlayCheckBurstResult& OutResult)
-	{
-		FPlayCheckBurstManager& Manager = FPlayCheckModule::Get();
-		FString Error;
-		const uint64 Token = Manager.Postprocess(RunDirectory, FPlayCheckBurstOptions(), Error);
-		if (!Test.TestNotEqual(FString::Printf(TEXT("the backfill of %s starts (%s)"), *RunDirectory, *Error), Token, uint64(0)))
-		{
-			return false;
-		}
-		const double DeadlineSeconds = FPlatformTime::Seconds() + 120.0;
-		while (Manager.GetState() != EPlayCheckBurstState::Completed && Manager.GetState() != EPlayCheckBurstState::Failed
-			&& FPlatformTime::Seconds() < DeadlineSeconds)
-		{
-			Manager.Tick(1.0f / 60.0f);
-			FPlatformProcess::Sleep(0.001f);
-		}
-		if (!Test.TestTrue(TEXT("the backfill finished and its result is served"), Manager.TryConsumeResult(Token, OutResult)))
-		{
-			Manager.AbortForShutdown();
-			Manager.TryConsumeResult(Token, OutResult);
-			return false;
-		}
-		return true;
-	}
-
 	// Every file under Directory, relative to it, sorted.
 	inline TArray<FString> ListFiles(const FString& Directory)
 	{
@@ -219,17 +197,27 @@ namespace PlayCheckCaptureTestHelpers
 		return ListFiles(Directory).FilterByPredicate([](const FString& Path) { return Path.Contains(TEXT("_frame_")) && Path.EndsWith(TEXT(".png")); });
 	}
 
-	// A transient Game world registered as a world context with no game viewport, which a capture then films.
+	// A transient Game world registered as a world context, which a capture then films: with no game viewport, or as
+	// player Player of a play session, with a viewport that never draws.
 	class FScopedTestGameWorld
 	{
 	public:
-		FScopedTestGameWorld()
+		explicit FScopedTestGameWorld(const int32 Player = INDEX_NONE)
 		{
 			check(GEngine);
 			World = UWorld::CreateWorld(EWorldType::Game, /*bInformEngineOfWorld=*/false);
 			check(World);
 			FWorldContext& WorldContext = GEngine->CreateNewWorldContext(EWorldType::Game);
 			WorldContext.SetCurrentWorld(World);
+			if (Player != INDEX_NONE)
+			{
+				WorldContext.PIEInstance = Player;
+				ViewportClient.Reset(NewObject<UGameViewportClient>(GEngine));
+				Viewport = FSceneViewport::Create(TStrongPtrVariant<FViewportClient>(ViewportClient.Get()), nullptr);
+				Viewport->SetInitialSize(FIntPoint(FPlayCheckBurstOptions::DefaultResolutionX, FPlayCheckBurstOptions::DefaultResolutionY));
+				ViewportClient->Viewport = Viewport.Get();
+				WorldContext.GameViewport = ViewportClient.Get();
+			}
 			World->InitializeActorsForPlay(FURL());
 			World->BeginPlay();
 		}
@@ -237,6 +225,13 @@ namespace PlayCheckCaptureTestHelpers
 		~FScopedTestGameWorld()
 		{
 			World->EndPlay(EEndPlayReason::Quit);
+			if (ViewportClient.IsValid())
+			{
+				GEngine->GetWorldContextFromWorldChecked(World).GameViewport = nullptr;
+				ViewportClient->Viewport = nullptr;
+			}
+			// The viewport holds its client, so it goes first.
+			Viewport.Reset();
 			GEngine->DestroyWorldContext(World);
 			World->DestroyWorld(/*bInformEngineOfWorld=*/false);
 		}
@@ -245,6 +240,8 @@ namespace PlayCheckCaptureTestHelpers
 
 	private:
 		UWorld* World = nullptr;
+		TStrongObjectPtr<UGameViewportClient> ViewportClient;
+		TSharedPtr<FSceneViewport> Viewport;
 	};
 
 	// Holds an integer console variable at Value until it goes out of scope, at the priority it already has; nothing in
@@ -301,16 +298,19 @@ namespace PlayCheckCaptureTestHelpers
 		int32 FixedFps = 30;
 		int32 Every = 1;
 		int32 PlaybackFps = 0;
-		int32 SampleEvery = 6;
-		bool bTimecode = false;
+		// The deprecated setting, as a caller's settings give it.
+		EPlayCheckCaptureStills Stills = EPlayCheckCaptureStills::None;
+		// The players filmed, each a world with a viewport of its own; empty films one world with none.
+		TArray<int32> Players;
 		// Seconds slept before the tick that may make frame N due.
 		TFunction<double(int32 Frame)> SleepBeforeFrame;
 	};
 
 	// Films FrameCount numbered frames of Size as a Fixed run on a manager of the test's own, in a world with no viewport,
-	// each frame arriving as its viewport's draw would deliver it; then the run's own pipeline writes what Stills keeps.
+	// each frame arriving as its viewport's draw would deliver it; then the run's own pipeline writes its mp4 and manifest.
+	// With Spec.Players every one of them is delivered each frame, and OutRun's folder and manifest are the run's own.
 	// BeforeEnd, when given, runs with the folder the frames are in once they are all on their way to disk.
-	inline bool FilmNumberedRun(FAutomationTestBase& Test, const FString& Tag, const EPlayCheckBurstStills Stills, const FIntPoint Size, const int32 FrameCount,
+	inline bool FilmNumberedRun(FAutomationTestBase& Test, const FString& Tag, const FIntPoint Size, const int32 FrameCount,
 		const TFunction<void(const FString& Directory)>& BeforeEnd, FFilmedRun& OutRun, const FRunSpec& Spec = FRunSpec())
 	{
 		if (!FPlayCheckModule::Get().IsIdle() || UE::PlayCheckScene::GetPlayWorld() != nullptr)
@@ -322,24 +322,32 @@ namespace PlayCheckCaptureTestHelpers
 		IFileManager::Get().DeleteDirectory(*TagDirectory, /*RequireExists=*/false, /*Tree=*/true);
 		const FScopedConsoleVariable Recorder(TEXT("capture.GpuRecorder"), Spec.bRecorder ? 1 : 0);
 		const FScopedConsoleVariable EncodeDelay(TEXT("capture.GpuRecorderDebugEncodeDelayMs"), Spec.EncodeDelayMs);
-		const FScopedTestGameWorld TestWorld;
+		TArray<TUniquePtr<FScopedTestGameWorld>> TestWorlds;
+		for (const int32 Player : Spec.Players.IsEmpty() ? TArray<int32>({ INDEX_NONE }) : Spec.Players)
+		{
+			TestWorlds.Add(MakeUnique<FScopedTestGameWorld>(Player));
+		}
 
+		// Through the settings layer, where Stills is read and goes no further.
+		FPlayCheckCaptureOptions Settings;
+		Settings.Stills = Spec.Stills;
 		FPlayCheckBurstOptions Options;
+		FString Error;
+		Settings.ToBurstOptions(Options, Error);
 		Options.bFixedTimestep = Spec.bFixed;
 		Options.FixedFps = Spec.FixedFps;
 		Options.IntervalRenderFrames = Spec.Every;
 		Options.PlaybackFpsRequested = Spec.PlaybackFps;
-		Options.SampleEveryEncodedFrames = Spec.SampleEvery;
 		Options.bSettleLighting = false;
-		// Nothing drawn over the frames unless asked: their pixels spell their numbers.
-		Options.bTimecode = Spec.bTimecode;
-		Options.bCameraTelemetry = false;
+		Options.Players = Spec.Players;
+		if (!Spec.Players.IsEmpty())
+		{
+			// Each viewport is filmed at its own size.
+			Options.Resolution = FIntPoint::ZeroValue;
+		}
+		// Nothing drawn over the frames: their pixels spell their numbers.
 		Options.bInputBurnIn = false;
-		Options.TileWidth = 160;
-		Options.TileHeight = 90;
-		Options.Stills = Stills;
 		FPlayCheckBurstManager Manager;
-		FString Error;
 		const uint64 Token = Manager.Begin(Tag, Options, Error);
 		if (!Test.TestNotEqual(FString::Printf(TEXT("%s: the run begins (%s)"), *Tag, *Error), Token, uint64(0)))
 		{
@@ -357,7 +365,7 @@ namespace PlayCheckCaptureTestHelpers
 			Delivered += Manager.DeliverDueFramesForTest(Size, [&Delivered, Size](const FString&, TArray<FColor>& OutPixels)
 			{
 				FillNumberedFrame(Delivered, Size, OutPixels);
-			});
+			}) / TestWorlds.Num();
 		}
 		Test.TestEqual(FString::Printf(TEXT("%s: frames delivered"), *Tag), Delivered, FrameCount);
 		OutRun.FramePngsWhileFilming = ListFramePngs(TagDirectory);

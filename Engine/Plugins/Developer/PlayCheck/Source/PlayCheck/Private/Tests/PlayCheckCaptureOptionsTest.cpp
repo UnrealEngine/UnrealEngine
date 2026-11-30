@@ -14,9 +14,8 @@ namespace PlayCheckCaptureOptionsTest
 }
 
 // A default-constructed FPlayCheckCaptureOptions must convert to exactly the capture engine's own
-// defaults. The console command parses into this struct and Postprocess backfills fall back to
-// FPlayCheckBurstOptions defaults, so any drift here is a capture that behaves differently depending
-// on which door it came in through.
+// defaults. The console command parses into this struct, so any drift here is a capture that behaves
+// differently depending on which door it came in through.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckCaptureOptionsDefaultsTest,
 	"PlayCheck.CaptureOptions.DefaultsMatchBurstOptions", PlayCheckCaptureOptionsTest::Flags)
 
@@ -36,26 +35,15 @@ bool FPlayCheckCaptureOptionsDefaultsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("bRealtime"), Converted.bRealtime, Expected.bRealtime);
 	TestEqual(TEXT("SlomoFactor"), Converted.SlomoFactor, Expected.SlomoFactor);
 	TestEqual(TEXT("IntervalRenderFrames"), Converted.IntervalRenderFrames, Expected.IntervalRenderFrames);
-	TestEqual(TEXT("SheetGridCols"), Converted.SheetGridCols, Expected.SheetGridCols);
-	TestEqual(TEXT("SheetGridRows"), Converted.SheetGridRows, Expected.SheetGridRows);
-	TestEqual(TEXT("TileWidth"), Converted.TileWidth, Expected.TileWidth);
-	TestEqual(TEXT("TileHeight"), Converted.TileHeight, Expected.TileHeight);
-	TestEqual(TEXT("OverviewTileCount"), Converted.OverviewTileCount, Expected.OverviewTileCount);
-	TestEqual(TEXT("OverviewTileHeight"), Converted.OverviewTileHeight, Expected.OverviewTileHeight);
-	TestEqual(TEXT("OverviewGridCols"), Converted.OverviewGridCols, Expected.OverviewGridCols);
 	TestEqual(TEXT("PlaybackFpsRequested"), Converted.PlaybackFpsRequested, Expected.PlaybackFpsRequested);
 	TestEqual(TEXT("Label"), Converted.Label, Expected.Label);
 	TestEqual(TEXT("WarmupFrames"), Converted.WarmupFrames, Expected.WarmupFrames);
 	TestEqual(TEXT("bShowUI"), Converted.bShowUI, Expected.bShowUI);
-	TestEqual(TEXT("bTimecode"), Converted.bTimecode, Expected.bTimecode);
-	TestEqual(TEXT("TimecodeScale"), Converted.TimecodeScale, Expected.TimecodeScale);
-	TestEqual(TEXT("bCameraTelemetry"), Converted.bCameraTelemetry, Expected.bCameraTelemetry);
 	TestEqual(TEXT("bInputData"), Converted.bInputData, Expected.bInputData);
 	TestEqual(TEXT("bInputBurnIn"), Converted.bInputBurnIn, Expected.bInputBurnIn);
 	TestEqual(TEXT("FixedFps"), Converted.FixedFps, Expected.FixedFps);
 	TestEqual(TEXT("RecordFps"), Converted.RecordFps, Expected.RecordFps);
 	TestEqual(TEXT("BitrateKbps"), Converted.BitrateKbps, Expected.BitrateKbps);
-	TestEqual(TEXT("SampleEveryEncodedFrames"), Converted.SampleEveryEncodedFrames, Expected.SampleEveryEncodedFrames);
 	TestEqual(TEXT("StopAfterFrames"), Converted.StopAfterFrames, Expected.StopAfterFrames);
 	TestTrue(TEXT("Players"), Converted.Players == Expected.Players);
 	TestFalse(TEXT("Resolution unset on the options"), Options.Resolution.IsSet());
@@ -69,22 +57,10 @@ bool FPlayCheckCaptureOptionsDefaultsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("documented every"), Options.Every, 1);
 	TestEqual(TEXT("documented record_fps"), Options.RecordFps, 30);
 	TestEqual(TEXT("documented bitrate_kbps"), Options.BitrateKbps, 12000);
-	TestEqual(TEXT("documented sample_every"), Options.SampleEvery, 6);
-	TestEqual(TEXT("documented stills"), Options.Stills, EPlayCheckCaptureStills::Auto);
-	TestTrue(TEXT("default stills converts to the capture engine's default"), Converted.Stills == Expected.Stills && Expected.Stills == EPlayCheckBurstStills::Auto);
-	TestEqual(TEXT("documented sheet_cols"), Options.SheetCols, 4);
-	TestEqual(TEXT("documented sheet_rows"), Options.SheetRows, 3);
-	TestEqual(TEXT("documented tile_width"), Options.TileWidth, 480);
-	TestEqual(TEXT("documented tile_height"), Options.TileHeight, 270);
-	TestEqual(TEXT("documented overview_tiles"), Options.OverviewTiles, 12);
-	TestEqual(TEXT("documented overview_tile_height"), Options.OverviewTileHeight, 180);
-	TestEqual(TEXT("documented overview_cols"), Options.OverviewCols, 4);
+	TestEqual(TEXT("documented stills"), Options.Stills, EPlayCheckCaptureStills::None);
 	TestEqual(TEXT("documented playback_fps"), Options.PlaybackFps, 0);
 	TestEqual(TEXT("documented warmup_frames"), Options.WarmupFrames, 0);
 	TestFalse(TEXT("documented show_ui"), Options.bShowUI);
-	TestTrue(TEXT("documented timecode"), Options.bTimecode);
-	TestEqual(TEXT("documented timecode_scale"), Options.TimecodeScale, 3);
-	TestTrue(TEXT("documented camera_telemetry"), Options.bCameraTelemetry);
 	TestTrue(TEXT("documented input_data"), Options.bInputData);
 	TestTrue(TEXT("documented input_burn_in"), Options.bInputBurnIn);
 	TestTrue(TEXT("documented players: empty films the first client"), Options.Players.IsEmpty());
@@ -105,20 +81,9 @@ bool FPlayCheckCaptureOptionsConversionTest::RunTest(const FString& Parameters)
 	Options.Every = 2;
 	Options.RecordFps = 60;
 	Options.BitrateKbps = 8000;
-	Options.SampleEvery = 3;
-	Options.SheetCols = 5;
-	Options.SheetRows = 2;
-	Options.TileWidth = 320;
-	Options.TileHeight = 200;
-	Options.OverviewTiles = 9;
-	Options.OverviewTileHeight = 150;
-	Options.OverviewCols = 3;
 	Options.PlaybackFps = 12;
 	Options.WarmupFrames = 4;
 	Options.bShowUI = true;
-	Options.bTimecode = false;
-	Options.TimecodeScale = 5;
-	Options.bCameraTelemetry = false;
 	Options.bInputData = false;
 	Options.bInputBurnIn = false;
 	Options.Players = { 3, 1 };
@@ -135,26 +100,9 @@ bool FPlayCheckCaptureOptionsConversionTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("IntervalRenderFrames"), Converted.IntervalRenderFrames, 2);
 	TestEqual(TEXT("RecordFps"), Converted.RecordFps, 60);
 	TestEqual(TEXT("BitrateKbps"), Converted.BitrateKbps, 8000);
-	TestEqual(TEXT("SampleEveryEncodedFrames"), Converted.SampleEveryEncodedFrames, 3);
-	Options.Stills = EPlayCheckCaptureStills::Sheets;
-	TestTrue(TEXT("stills sheets converts"), Options.ToBurstOptions(Converted, Error) && Converted.Stills == EPlayCheckBurstStills::Sheets);
-	Options.Stills = EPlayCheckCaptureStills::None;
-	TestTrue(TEXT("stills none converts"), Options.ToBurstOptions(Converted, Error) && Converted.Stills == EPlayCheckBurstStills::None);
-	Options.Stills = EPlayCheckCaptureStills::Auto;
-	TestTrue(TEXT("stills auto converts"), Options.ToBurstOptions(Converted, Error) && Converted.Stills == EPlayCheckBurstStills::Auto);
-	TestEqual(TEXT("SheetGridCols"), Converted.SheetGridCols, 5);
-	TestEqual(TEXT("SheetGridRows"), Converted.SheetGridRows, 2);
-	TestEqual(TEXT("TileWidth"), Converted.TileWidth, 320);
-	TestEqual(TEXT("TileHeight"), Converted.TileHeight, 200);
-	TestEqual(TEXT("OverviewTileCount"), Converted.OverviewTileCount, 9);
-	TestEqual(TEXT("OverviewTileHeight"), Converted.OverviewTileHeight, 150);
-	TestEqual(TEXT("OverviewGridCols"), Converted.OverviewGridCols, 3);
 	TestEqual(TEXT("PlaybackFpsRequested"), Converted.PlaybackFpsRequested, 12);
 	TestEqual(TEXT("WarmupFrames"), Converted.WarmupFrames, 4);
 	TestTrue(TEXT("bShowUI"), Converted.bShowUI);
-	TestFalse(TEXT("bTimecode"), Converted.bTimecode);
-	TestEqual(TEXT("TimecodeScale"), Converted.TimecodeScale, 5);
-	TestFalse(TEXT("bCameraTelemetry"), Converted.bCameraTelemetry);
 	TestFalse(TEXT("bInputData"), Converted.bInputData);
 	TestFalse(TEXT("bInputBurnIn"), Converted.bInputBurnIn);
 
@@ -223,36 +171,14 @@ bool FPlayCheckCaptureOptionsRejectionTest::RunTest(const FString& Parameters)
 		{ TEXT("every"), [](FPlayCheckCaptureOptions& Options) { Options.Every = 0; } },
 		{ TEXT("record_fps"), [](FPlayCheckCaptureOptions& Options) { Options.RecordFps = 0; } },
 		{ TEXT("bitrate_kbps"), [](FPlayCheckCaptureOptions& Options) { Options.BitrateKbps = 999; } },
-		{ TEXT("sample_every"), [](FPlayCheckCaptureOptions& Options) { Options.SampleEvery = 0; } },
-		{ TEXT("sheet_cols"), [](FPlayCheckCaptureOptions& Options) { Options.SheetCols = 0; } },
-		{ TEXT("sheet_rows"), [](FPlayCheckCaptureOptions& Options) { Options.SheetRows = 0; } },
-		{ TEXT("tile_width"), [](FPlayCheckCaptureOptions& Options) { Options.TileWidth = 0; } },
-		{ TEXT("tile_height"), [](FPlayCheckCaptureOptions& Options) { Options.TileHeight = 0; } },
-		{ TEXT("overview_tiles"), [](FPlayCheckCaptureOptions& Options) { Options.OverviewTiles = -1; } },
-		{ TEXT("overview_tile_height"), [](FPlayCheckCaptureOptions& Options) { Options.OverviewTileHeight = FPlayCheckBurstOptions::MaxOverviewTileHeight + 1; } },
-		{ TEXT("overview_cols"), [](FPlayCheckCaptureOptions& Options) { Options.OverviewCols = 0; } },
 		{ TEXT("playback_fps"), [](FPlayCheckCaptureOptions& Options) { Options.PlaybackFps = -1; } },
 		{ TEXT("warmup_frames"), [](FPlayCheckCaptureOptions& Options) { Options.WarmupFrames = -1; } },
-		{ TEXT("timecode_scale"), [](FPlayCheckCaptureOptions& Options) { Options.TimecodeScale = 17; } },
-		// Upper bounds: every size or count that reaches the composer's int32-indexed sheet buffer, or the
-		// encoder's int32 bit rate.
+		// Upper bounds: the encoder's int32 bit rate.
 		{ TEXT("bitrate_kbps"), [](FPlayCheckCaptureOptions& Options) { Options.BitrateKbps = FPlayCheckBurstOptions::MaxBitrateKbps + 1; } },
-		{ TEXT("sheet_cols"), [](FPlayCheckCaptureOptions& Options) { Options.SheetCols = FPlayCheckBurstOptions::MaxSheetGridDimension + 1; } },
-		{ TEXT("sheet_rows"), [](FPlayCheckCaptureOptions& Options) { Options.SheetRows = FPlayCheckBurstOptions::MaxSheetGridDimension + 1; } },
-		{ TEXT("tile_width"), [](FPlayCheckCaptureOptions& Options) { Options.TileWidth = FPlayCheckBurstOptions::MaxTileDimension + 1; } },
-		{ TEXT("tile_height"), [](FPlayCheckCaptureOptions& Options) { Options.TileHeight = FPlayCheckBurstOptions::MaxTileDimension + 1; } },
-		{ TEXT("overview_tiles"), [](FPlayCheckCaptureOptions& Options) { Options.OverviewTiles = FPlayCheckBurstOptions::MaxOverviewTileCount + 1; } },
-		{ TEXT("overview_cols"), [](FPlayCheckCaptureOptions& Options) { Options.OverviewCols = FPlayCheckBurstOptions::MaxOverviewGridCols + 1; } },
-		// And every frame rate, which the encoders' sample times and capture.compose take.
+		// And every frame rate, which the encoders' sample times take.
 		{ TEXT("fixed_fps"), [](FPlayCheckCaptureOptions& Options) { Options.FixedFps = FPlayCheckBurstOptions::MaxFps + 1; } },
 		{ TEXT("record_fps"), [](FPlayCheckCaptureOptions& Options) { Options.RecordFps = FPlayCheckBurstOptions::MaxFps + 1; } },
 		{ TEXT("playback_fps"), [](FPlayCheckCaptureOptions& Options) { Options.PlaybackFps = FPlayCheckBurstOptions::MaxFps + 1; } },
-		// Each value in range, the composed sheet not: 64x1024 by 64x1024 is 4.3e9 pixels.
-		{ TEXT("sheet_cols"), [](FPlayCheckCaptureOptions& Options)
-			{ Options.SheetCols = 64; Options.SheetRows = 64; Options.TileWidth = 1024; Options.TileHeight = 1024; } },
-		// The reviewer's case: a single-column overview of 1024 tiles at height 4096.
-		{ TEXT("overview_tiles"), [](FPlayCheckCaptureOptions& Options)
-			{ Options.OverviewTiles = 1024; Options.OverviewCols = 1; Options.OverviewTileHeight = 4096; } },
 		// Resolution: odd, too small, too large, one axis zero, negative, and any size beside show_ui.
 		{ TEXT("resolution"), [](FPlayCheckCaptureOptions& Options) { Options.Resolution = FIntPoint(1001, 1000); } },
 		{ TEXT("resolution"), [](FPlayCheckCaptureOptions& Options) { Options.Resolution = FIntPoint(318, 180); } },
@@ -277,35 +203,16 @@ bool FPlayCheckCaptureOptionsRejectionTest::RunTest(const FString& Parameters)
 			Error.StartsWith(Case.ExpectedName));
 	}
 
-	FPlayCheckCaptureOptions ZeroOverview;
-	ZeroOverview.OverviewTiles = 0;
 	FPlayCheckBurstOptions Converted;
 	FString Error;
-	TestTrue(TEXT("overview_tiles=0 is the documented off switch"), ZeroOverview.ToBurstOptions(Converted, Error));
-
-	// The budgets refuse only what cannot fit: large sheets that do fit still convert.
-	FPlayCheckCaptureOptions LargeDense;
-	LargeDense.SheetCols = 8;
-	LargeDense.SheetRows = 8;
-	LargeDense.TileWidth = 4096;
-	LargeDense.TileHeight = 2048;
-	// Converted before the message is formatted: as arguments of one call, the conversion and the read
-	// of Error are unsequenced, and the message could show the previous conversion's Error.
-	const bool bLargeDenseFits = LargeDense.ToBurstOptions(Converted, Error);
-	TestTrue(FString::Printf(TEXT("an 8x8 grid of 4096x2048 tiles fits one sheet (%s)"), *Error), bLargeDenseFits);
-
-	FPlayCheckCaptureOptions LargeOverview;
-	LargeOverview.OverviewTiles = 12;
-	LargeOverview.OverviewCols = 4;
-	LargeOverview.OverviewTileHeight = FPlayCheckBurstOptions::MaxOverviewTileHeight;
-	const bool bLargeOverviewFits = LargeOverview.ToBurstOptions(Converted, Error);
-	TestTrue(FString::Printf(TEXT("12 overview tiles at the maximum height in 4 columns fit one sheet (%s)"), *Error), bLargeOverviewFits);
 
 	// The frame-rate bound is inclusive.
 	FPlayCheckCaptureOptions FastestRates;
 	FastestRates.FixedFps = FPlayCheckBurstOptions::MaxFps;
 	FastestRates.RecordFps = FPlayCheckBurstOptions::MaxFps;
 	FastestRates.PlaybackFps = FPlayCheckBurstOptions::MaxFps;
+	// Converted before the message is formatted: as arguments of one call, the conversion and the read
+	// of Error are unsequenced, and the message could show the previous conversion's Error.
 	const bool bFastestRatesConvert = FastestRates.ToBurstOptions(Converted, Error);
 	TestTrue(FString::Printf(TEXT("every rate at exactly %d fps converts (%s)"), FPlayCheckBurstOptions::MaxFps, *Error), bFastestRatesConvert);
 
@@ -428,10 +335,12 @@ bool FPlayCheckCaptureOptionsResolutionKeyTest::RunTest(const FString& Parameter
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckCaptureOptionsStillsKeyTest,
-	"PlayCheck.CaptureOptions.ParsesStillsKey", PlayCheckCaptureOptionsTest::Flags)
+// Stills is deprecated and ignored: every value parses and converts, Auto and Sheets each with one warning and None
+// with none. The keys of the options that went with it are unknown to capture.start.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckCaptureOptionsStillsDeprecatedTest,
+	"PlayCheck.CaptureOptions.StillsIsDeprecatedAndItsOptionsAreGone", PlayCheckCaptureOptionsTest::Flags)
 
-bool FPlayCheckCaptureOptionsStillsKeyTest::RunTest(const FString& Parameters)
+bool FPlayCheckCaptureOptionsStillsDeprecatedTest::RunTest(const FString& Parameters)
 {
 	struct FParsedCase
 	{
@@ -444,6 +353,7 @@ bool FPlayCheckCaptureOptionsStillsKeyTest::RunTest(const FString& Parameters)
 		{ TEXT("stills=none"), EPlayCheckCaptureStills::None },
 		{ TEXT("stills=NONE"), EPlayCheckCaptureStills::None },
 	};
+	AddExpectedMessagePlain(TEXT("Stills is deprecated and ignored"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
 	for (const FParsedCase& Case : ParsedCases)
 	{
 		FPlayCheckCaptureOptions Options;
@@ -451,6 +361,10 @@ bool FPlayCheckCaptureOptionsStillsKeyTest::RunTest(const FString& Parameters)
 		Options.Stills = Case.Expected == EPlayCheckCaptureStills::Auto ? EPlayCheckCaptureStills::None : EPlayCheckCaptureStills::Auto;
 		TestTrue(FString::Printf(TEXT("%s parses"), Case.Argument), FPlayCheckConsoleCommands::ParseOptions({ FString(Case.Argument) }, 0, Options));
 		TestEqual(FString::Printf(TEXT("%s sets Stills"), Case.Argument), Options.Stills, Case.Expected);
+		FPlayCheckBurstOptions Converted;
+		FString Error;
+		const bool bConverted = Options.ToBurstOptions(Converted, Error);
+		TestTrue(FString::Printf(TEXT("%s converts (%s)"), Case.Argument, *Error), bConverted);
 	}
 
 	const TArray<const TCHAR*> RefusedArguments = {
@@ -461,6 +375,27 @@ bool FPlayCheckCaptureOptionsStillsKeyTest::RunTest(const FString& Parameters)
 	AddExpectedMessagePlain(TEXT("capture.start: stills must be"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains,
 		RefusedArguments.Num());
 	for (const TCHAR* const Argument : RefusedArguments)
+	{
+		FPlayCheckCaptureOptions Options;
+		TestFalse(FString::Printf(TEXT("%s is refused"), Argument),
+			FPlayCheckConsoleCommands::ParseOptions({ FString(Argument) }, 0, Options));
+	}
+
+	const TArray<const TCHAR*> RemovedArguments = {
+		TEXT("timecode=1"),
+		TEXT("camera_telemetry=1"),
+		TEXT("sample_every=6"),
+		TEXT("sheet_cols=4"),
+		TEXT("sheet_rows=3"),
+		TEXT("tile_width=480"),
+		TEXT("tile_height=270"),
+		TEXT("overview_tiles=12"),
+		TEXT("overview_tile_height=180"),
+		TEXT("overview_cols=4"),
+	};
+	AddExpectedMessagePlain(TEXT("capture.start: unknown option"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains,
+		RemovedArguments.Num());
+	for (const TCHAR* const Argument : RemovedArguments)
 	{
 		FPlayCheckCaptureOptions Options;
 		TestFalse(FString::Printf(TEXT("%s is refused"), Argument),

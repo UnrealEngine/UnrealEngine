@@ -22,7 +22,6 @@ struct FPlayCheckReadbackTag
 	double Seconds = -1.0;
 	// A time on the caller's own clock in 100 ns units; -1 when it has none.
 	int64 TimeHns = -1;
-	uint32 Flags = 0;
 };
 
 // One readback the ring finished, or one that failed. Its identity is its Tag, never its position.

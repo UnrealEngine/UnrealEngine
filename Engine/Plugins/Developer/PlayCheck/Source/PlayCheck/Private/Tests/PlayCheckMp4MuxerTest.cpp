@@ -775,15 +775,9 @@ bool FPlayCheckMp4ContentsOfCutFilesTest::RunTest(const FString& Parameters)
 		FString Note;
 		UTEST_EQUAL("the next recording gets the usual partial path", ClaimPlayCheckPartialPath(Mp4Path, TEXT("ContentsOfCutFiles"), Note), PartialPath);
 		UTEST_EQUAL(*FString::Printf(TEXT("and the cut partial is set aside, not deleted (%s)"), *Note), FindMatching(AsideWildcard).Num(), 1);
-		UTEST_TRUE("set-aside names are partial names", IsPlayCheckPartialMp4Filename(FPaths::GetCleanFilename(FindMatching(AsideWildcard)[0]), TEXT("cut")));
 	}
 	UTEST_TRUE("cut in its header", CutAt(Boxes[MoofIndices[0]].Offset - 1));
 	UTEST_TRUE("holds no frame", ReadPlayCheckMp4Contents(CutPath) == EPlayCheckMp4Contents::NoFrame);
-	UTEST_TRUE("<tag>.partial.mp4 is a partial name", IsPlayCheckPartialMp4Filename(TEXT("match.partial.mp4"), TEXT("match")));
-	UTEST_TRUE("so is a set-aside one with a suffix", IsPlayCheckPartialMp4Filename(TEXT("match.partial.20261110-001234-2.mp4"), TEXT("match")));
-	UTEST_FALSE("a published mp4 whose tag holds .partial. is not",
-		IsPlayCheckPartialMp4Filename(TEXT("match.partial.test.mp4"), TEXT("match.partial.test")));
-	UTEST_FALSE("nor is another tag's partial", IsPlayCheckPartialMp4Filename(TEXT("other.partial.mp4"), TEXT("match")));
 
 	UTEST_TRUE("the whole file is copied", CutAt(Bytes.Num()));
 	{

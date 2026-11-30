@@ -160,83 +160,6 @@ FPlayCheckCaptureResult UPlayCheckCaptureSubsystem::GetLastResult() const
 	return LastResult;
 }
 
-int64 UPlayCheckCaptureSubsystem::Postprocess(const FString& RunDirectory, const FPlayCheckCaptureOptions& Options,
-	FString& OutError)
-{
-	OutError.Reset();
-	if (bDeinitializing)
-	{
-		OutError = TEXT("the capture subsystem is shutting down");
-		UE_LOGF(LogPlayCheck, Error, "Postprocess: rejected dir=%ls -- %ls", *RunDirectory, *OutError);
-		return 0;
-	}
-	if (RunDirectory.IsEmpty())
-	{
-		OutError = TEXT("run directory must not be empty");
-		UE_LOGF(LogPlayCheck, Error, "Postprocess: rejected -- %ls", *OutError);
-		return 0;
-	}
-
-	FPlayCheckBurstOptions BurstOptions;
-	if (!Options.ToBurstOptions(BurstOptions, OutError))
-	{
-		UE_LOGF(LogPlayCheck, Error, "Postprocess: rejected dir=%ls -- %ls", *RunDirectory, *OutError);
-		return 0;
-	}
-
-	FString PostprocessError;
-	const uint64 RunToken = FPlayCheckModule::Get().Postprocess(RunDirectory, BurstOptions, PostprocessError);
-	if (RunToken == 0)
-	{
-		OutError = FString::Printf(TEXT("could not start a backfill of '%s' -- %s"), *RunDirectory, *PostprocessError);
-		UE_LOGF(LogPlayCheck, Error, "Postprocess: rejected -- %ls", *OutError);
-		return 0;
-	}
-
-	FPlayCheckModule::WatchToken(RunToken);
-	UE_LOGF(LogPlayCheck, Log, "Postprocess: dir=%ls token=%llu", *RunDirectory, RunToken);
-	return static_cast<int64>(RunToken);
-}
-
-FPlayCheckComposeCapturesResult UPlayCheckCaptureSubsystem::ComposeCaptures(const TArray<FString>& Inputs,
-	bool bSideBySide, const FString& OutputPath)
-{
-	FPlayCheckComposeCapturesResult Result;
-	Result.Mode = bSideBySide ? TEXT("sidebyside") : TEXT("reel");
-	Result.Status = TEXT("failed");
-
-	if (Inputs.Num() == 0)
-	{
-		Result.FailureReason = TEXT("inputs must not be empty");
-	}
-	else if (bSideBySide && Inputs.Num() != 2)
-	{
-		Result.FailureReason = FString::Printf(TEXT("side-by-side needs exactly 2 inputs, got %d"), Inputs.Num());
-	}
-	if (!Result.FailureReason.IsEmpty())
-	{
-		UE_LOGF(LogPlayCheck, Error, "ComposeCaptures: rejected -- %ls", *Result.FailureReason);
-		return Result;
-	}
-
-	const FPlayCheckComposeResult Composed =
-		FPlayCheckModule::Get().Compose(Inputs, Result.Mode, OutputPath);
-	Result.bSuccess = Composed.bSuccess;
-	Result.Status = Composed.Status;
-	Result.FailureReason = Composed.FailureReason;
-	Result.OutputPath = Composed.OutputPath;
-	Result.InputsUsed = Composed.InputsUsed;
-	Result.FrameCount = Composed.FrameCount;
-	Result.Fps = Composed.Fps;
-	Result.Width = Composed.Width;
-	Result.Height = Composed.Height;
-	UE_LOGF(LogPlayCheck, Log, "ComposeCaptures: mode=%ls success=%d status=%ls output=%ls inputs=%d frames=%d %dx%d @ %d fps%ls%ls",
-		*Result.Mode, Result.bSuccess ? 1 : 0, *Result.Status, *Result.OutputPath, Result.InputsUsed.Num(),
-		Result.FrameCount, Result.Width, Result.Height, Result.Fps,
-		Result.FailureReason.IsEmpty() ? TEXT("") : TEXT(" -- "), *Result.FailureReason);
-	return Result;
-}
-
 void UPlayCheckCaptureSubsystem::HandleCaptureCompleted(const FPlayCheckBurstResult& Result)
 {
 	// A local, not LastResult: the broadcast runs script listeners that can deliver another run on this
@@ -249,9 +172,8 @@ void UPlayCheckCaptureSubsystem::HandleCaptureCompleted(const FPlayCheckBurstRes
 		RecentResults.RemoveAt(0);
 	}
 	UE_LOGF(LogPlayCheck, Log,
-		"OnCaptureCompleted: token=%lld success=%d tag=%ls frames=%d overview=%ls mp4_status=%ls codec=%ls",
-		Delivered.RunToken, Delivered.bSuccess ? 1 : 0, *Delivered.Tag, Delivered.FrameCount,
-		Delivered.OverviewSheetPath.IsEmpty() ? TEXT("none") : TEXT("yes"), *Delivered.Mp4Status,
+		"OnCaptureCompleted: token=%lld success=%d tag=%ls frames=%d mp4_status=%ls codec=%ls",
+		Delivered.RunToken, Delivered.bSuccess ? 1 : 0, *Delivered.Tag, Delivered.FrameCount, *Delivered.Mp4Status,
 		*Delivered.Mp4CodecUsed);
 	OnCaptureCompleted.Broadcast(Delivered);
 
@@ -283,18 +205,6 @@ UPlayCheckCaptureAsyncResult* UPlayCheckCaptureSubsystem::CaptureAsync(const FPl
 	if (RunToken == 0)
 	{
 		return MakeRefusedAsyncResult(FString::Printf(TEXT("%s was not started: %s"), *Description, *Error));
-	}
-	return MakePendingAsyncResult(RunToken);
-}
-
-UPlayCheckCaptureAsyncResult* UPlayCheckCaptureSubsystem::PostprocessAsync(const FString& RunDirectory,
-	const FPlayCheckCaptureOptions& Options)
-{
-	FString Error;
-	const int64 RunToken = Postprocess(RunDirectory, Options, Error);
-	if (RunToken == 0)
-	{
-		return MakeRefusedAsyncResult(FString::Printf(TEXT("postprocess of '%s' was not started: %s"), *RunDirectory, *Error));
 	}
 	return MakePendingAsyncResult(RunToken);
 }
@@ -350,7 +260,7 @@ UPlayCheckCaptureAsyncResult* UPlayCheckCaptureSubsystem::MakeRefusedAsyncResult
 
 UPlayCheckCaptureAsyncResult* UPlayCheckCaptureSubsystem::MakePendingAsyncResult(const int64 RunToken)
 {
-	// Called right after StartCapture / Postprocess issued the token. A run delivers only from the
+	// Called right after StartCapture issued the token. A run delivers only from the
 	// module's tick or a world teardown, never inside the call that started it, so it cannot have
 	// delivered yet.
 	check(RunToken != 0);

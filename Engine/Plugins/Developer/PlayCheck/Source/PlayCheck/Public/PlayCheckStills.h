@@ -97,6 +97,11 @@ struct FPlayCheckStillsResult
 struct FPlayCheckContactSheetRequest
 {
 	FString Run;
+	// INDEX_NONE on a run directory that filmed several players draws them side by side: a column per player, ascending,
+	// and Rows rows, each a moment of the first player's recording with every other player's frame nearest it in wall
+	// clock (in each mp4's own time for a moment with no wall clock, or a player with none), in its own shape. Columns
+	// is ignored, the sheet is written under the run's own stills folder, and the result's Source is the first player's
+	// recording.
 	int32 Player = INDEX_NONE;
 	// The grid; Columns x Rows tiles at most, spread evenly over the range, fewer when the range holds fewer frames.
 	int32 Columns = 4;

@@ -200,26 +200,26 @@ namespace PlayCheckStillsTest
 			5000.0 + Frame, RowWorldElapsed(Frame));
 	}
 
-	// A row for every Stride-th frame of the clip, in order; with a row whose frame never reached the mp4 (a null
+	// A row for every frame of the clip, in order; with a row whose frame never reached the mp4 (a null
 	// mp4_frame) before frame 2's when bWithUnfilmedRow.
-	TArray<FString> MakeRows(const bool bWithMp4Frame = true, const bool bWithUnfilmedRow = false, const int32 Stride = 1)
+	TArray<FString> MakeRows(const bool bWithMp4Frame = true, const bool bWithUnfilmedRow = false)
 	{
 		TArray<FString> Rows;
-		for (int32 Frame = 0; Frame < ClipFrameCount; Frame += Stride)
+		for (int32 Frame = 0; Frame < ClipFrameCount; ++Frame)
 		{
 			if (bWithUnfilmedRow && Frame == 2)
 			{
 				Rows.Add(TEXT("{\"file\":null,\"mp4_frame\":null,\"engine_frame\":7,\"world_elapsed_time\":1.0}"));
 			}
-			Rows.Add(MakeRow(Frame, Frame / Stride, bWithMp4Frame));
+			Rows.Add(MakeRow(Frame, Frame, bWithMp4Frame));
 		}
 		return Rows;
 	}
 
 	// A player's folder as its capture leaves it beside the mp4: a manifest naming the mp4, with Rows as its
-	// frame_timings[] and no frame listed, saying the run was filmed with Stills when given. Realtime also has
-	// mp4_frames.jsonl, IndexLines lines of it, every SheetsStride-th naming the run's own still when bIndexNamesStills.
-	bool WriteRun(const FString& Directory, const bool bRealtime, const TArray<FString>& Rows, const TCHAR* const Stills = nullptr, const int32 Player = 1,
+	// frame_timings[] and no frame listed. Realtime also has mp4_frames.jsonl, IndexLines lines of it, every
+	// SheetsStride-th naming the run's own still when bIndexNamesStills.
+	bool WriteRun(const FString& Directory, const bool bRealtime, const TArray<FString>& Rows, const int32 Player = 1,
 		const int32 IndexLines = ClipFrameCount, const bool bIndexNamesStills = false)
 	{
 		IFileManager::Get().MakeDirectory(*Directory, true);
@@ -233,11 +233,9 @@ namespace PlayCheckStillsTest
 		const FString Mode = bRealtime
 			? FString::Printf(TEXT("\"timing_mode\":\"realtime\",\"mp4_codec_used\":\"nvenc_h264\",\"mp4_frames_path\":\"mp4_frames.jsonl\",\"mp4_frame_count\":%d,"), IndexLines)
 			: FString(TEXT("\"timing_mode\":\"fixed\",\"fixed_fps\":30,\"mp4_codec_used\":\"h264_mf\",\"mp4_keyframe_interval_frames\":10,\"mp4_frames_path\":null,"));
-		const FString FilmedWith = Stills == nullptr ? FString()
-			: FString::Printf(TEXT("\"stills\":\"%s\",\"stills_pixels\":\"%s\","), Stills, bRealtime && !Rows.IsEmpty() ? TEXT("mp4") : TEXT("capture"));
-		const FString Manifest = FString::Printf(TEXT("{\"manifest_version\":8,\"manifest_kind\":\"single_client\",\"tag\":\"clip\",\"run_timestamp\":\"20260102-030405\",%s%s")
+		const FString Manifest = FString::Printf(TEXT("{\"manifest_version\":8,\"manifest_kind\":\"single_client\",\"tag\":\"clip\",\"run_timestamp\":\"20260102-030405\",%s")
 			TEXT("\"filmed_player\":{\"number\":%d},\"delivered_frames\":%d,\"mp4_path\":\"clip.mp4\",\"mp4_status\":\"ok\",\"playback_fps_used\":30,\"frames\":[],\"frame_timings\":[%s]}"),
-			*Mode, *FilmedWith, Player, Rows.Num(), *FString::Join(Rows, TEXT(",")));
+			*Mode, Player, Rows.Num(), *FString::Join(Rows, TEXT(",")));
 		return (!bRealtime || FFileHelper::SaveStringToFile(Lines, *(Directory / TEXT("mp4_frames.jsonl")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
 			&& FFileHelper::SaveStringToFile(Manifest, *(Directory / TEXT("manifest.json")));
 	}
@@ -245,20 +243,7 @@ namespace PlayCheckStillsTest
 	// A Realtime player's folder with RowCount lines in its frame index.
 	bool WriteRealtimeRun(const FString& Directory, const int32 Player, const int32 RowCount)
 	{
-		return WriteRun(Directory, /*bRealtime=*/true, TArray<FString>(), nullptr, Player, RowCount, /*bIndexNamesStills=*/true);
-	}
-
-	// A run filmed with stills sheets or none, as its capture leaves it: the mp4, unless !bWithMp4, and no frame PNG. Fixed
-	// keeps a row per mp4 frame; Realtime a row for every SheetsStride-th with sheets, and none with none.
-	bool WriteRunWithoutFramePngs(FAutomationTestBase& Test, const FString& Directory, const bool bRealtime, const TCHAR* const Stills, const bool bWithMp4 = true)
-	{
-		IFileManager::Get().MakeDirectory(*Directory, true);
-		if (bWithMp4 && !EncodeNumberedClip(Test, Directory / TEXT("clip.mp4")))
-		{
-			return false;
-		}
-		const bool bWithRows = !bRealtime || FCString::Strcmp(Stills, TEXT("sheets")) == 0;
-		return WriteRun(Directory, bRealtime, bWithRows ? MakeRows(true, false, bRealtime ? SheetsStride : 1) : TArray<FString>(), Stills);
+		return WriteRun(Directory, /*bRealtime=*/true, TArray<FString>(), Player, RowCount, /*bIndexNamesStills=*/true);
 	}
 
 	// Ticks Service until Future has its result.
@@ -974,6 +959,102 @@ bool FPlayCheckStillsContactSheetTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// On a run that filmed several players, a sheet with no player named has a column for each and a row per moment of the
+// first one's recording, and every tile shows its own player's frame in its own shape: the one filmed nearest that moment.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckStillsPlayersSheetTest,
+	"PlayCheck.Stills.ContactSheetOfEveryPlayer", PlayCheckStillsTest::Flags)
+
+bool FPlayCheckStillsPlayersSheetTest::RunTest(const FString& Parameters)
+{
+	using namespace PlayCheckStillsTest;
+	if (!IsPlayCheckMediaFoundationAvailable())
+	{
+		AddWarning(SkippedWithoutMediaFoundation);
+		return true;
+	}
+	const FString Directory = MakeTestDirectory(TEXT("PlayersSheet"));
+	ON_SCOPE_EXIT { IFileManager::Get().DeleteDirectory(*Directory, false, true); };
+	// Player 3's recording starts Lag frames after player 1's, its frames spell their numbers NumberOffset higher, they
+	// are half as wide, and one of its rows has no wall clock.
+	constexpr int32 Lag = 4;
+	constexpr int32 NumberOffset = 50;
+	constexpr int32 LaggingWidth = Width / 2;
+	TArray<FString> LaggingRows;
+	for (int32 Frame = 0; Frame < ClipFrameCount; ++Frame)
+	{
+		LaggingRows.Add(MakeRow(Frame + Lag, Frame, /*bWithMp4Frame=*/false));
+	}
+	TestEqual(TEXT("a row of player 3 loses its wall clock"), LaggingRows[10].ReplaceInline(TEXT("\"wall_clock_time\":5014.000"), TEXT("\"wall_clock_time\":-1.000")), 1);
+	const FPlayCheckMp4EncodeOutcome Lagging = UE::PlayCheck::EncodeFrameSequenceOnWorker(Directory / TEXT("client_3") / TEXT("clip.mp4"), ClipFrameCount, Fps,
+		KeyframeInterval, [](const int32 FrameIndex, TArray<FColor>& OutPixels, int32& OutWidth, int32& OutHeight, FString&)
+		{
+			OutWidth = LaggingWidth;
+			OutHeight = Height;
+			FillNumberedFrame(FrameIndex + NumberOffset, FIntPoint(LaggingWidth, Height), OutPixels);
+			return true;
+		});
+	if (!TestTrue(FString::Printf(TEXT("player 3's clip encoded (%s)"), *Lagging.Error), Lagging.bSuccess)
+		|| !EncodeNumberedClip(*this, Directory / TEXT("client_1") / TEXT("clip.mp4")))
+	{
+		return false;
+	}
+	WriteRun(Directory / TEXT("client_1"), /*bRealtime=*/false, MakeRows(), 1);
+	WriteRun(Directory / TEXT("client_3"), /*bRealtime=*/false, LaggingRows, 3);
+	FFileHelper::SaveStringToFile(TEXT("{\"manifest_kind\":\"multi_client\",\"tag\":\"clip\",\"clients\":[{\"number\":1,\"directory\":\"client_1\"},{\"number\":3,\"directory\":\"client_3\"}]}"),
+		*(Directory / TEXT("manifest.json")));
+
+	FPlayCheckStills Service;
+	FPlayCheckContactSheetRequest Request;
+	Request.Run = Directory;
+	Request.Rows = 3;
+	Request.FromSeconds = 6.0 / Fps;
+	Request.ToSeconds = 36.0 / Fps;
+	const TFuture<FPlayCheckContactSheetResult> Future = Service.MakeContactSheet(Request);
+	const FPlayCheckContactSheetResult Sheet = WaitForResult(*this, Service, Future, TEXT("the sheet")) ? Future.Get() : FPlayCheckContactSheetResult();
+	Service.Shutdown();
+	if (!TestTrue(FString::Printf(TEXT("the sheet was made (%s)"), *Sheet.Error), Sheet.Error.IsEmpty()))
+	{
+		return false;
+	}
+	const FIntPoint TileSize(480, 270);
+	TestEqual(TEXT("a column for each player, whatever Columns asks"), Sheet.Columns, 2);
+	TestEqual(TEXT("rows"), Sheet.Rows, 3);
+	const bool bSheetSized = TestEqual(TEXT("sheet size"), Sheet.Size, FIntPoint(2 * TileSize.X, 3 * TileSize.Y));
+	TestEqual(TEXT("the sheet is in the run's own stills folder"), Sheet.PngPath, Directory / TEXT("stills") / TEXT("clip_20260102-030405_mp4_sheet_00006-00036_2x3.png"));
+	const TSharedPtr<FJsonObject> Index = LoadJson(Sheet.IndexPath);
+	const TArray<TSharedPtr<FJsonValue>>* Sheets = nullptr;
+	const TArray<TSharedPtr<FJsonValue>>* IndexTiles = nullptr;
+	const bool bIndexed = Index.IsValid() && Index->TryGetArrayField(TEXT("contact_sheets"), Sheets) && Sheets != nullptr && Sheets->Num() == 1
+		&& (*Sheets)[0]->AsObject()->TryGetArrayField(TEXT("tiles"), IndexTiles) && IndexTiles != nullptr && IndexTiles->Num() == 6;
+	TestTrue(TEXT("the index lists the sheet with its six tiles"), bIndexed);
+	FString IndexMp4;
+	TestTrue(TEXT("the index names the first player's mp4 from the run's folder"),
+		Index.IsValid() && Index->TryGetStringField(TEXT("mp4"), IndexMp4) && IndexMp4 == TEXT("client_1/clip.mp4"));
+	TArray<FColor> SheetPixels;
+	FIntPoint SheetSize;
+	if (TestTrue(TEXT("the sheet PNG reads back at the size reported"), LoadPng(Sheet.PngPath, SheetPixels, SheetSize) && SheetSize == Sheet.Size && bSheetSized)
+		&& TestEqual(TEXT("tiles"), Sheet.Tiles.Num(), 6))
+	{
+		const int32 Moments[] = { 6, 21, 36 };
+		for (int32 Tile = 0; Tile < 6; ++Tile)
+		{
+			const bool bLagging = Tile % 2 == 1;
+			const int32 Frame = Moments[Tile / 2] - (bLagging ? Lag : 0);
+			TestEqual(FString::Printf(TEXT("tile %d's frame"), Tile), Sheet.Tiles[Tile].Mp4Frame, Frame);
+			// Player 3's frame fills the middle half of its tile, black either side.
+			const FIntPoint Origin((Tile % 2) * TileSize.X, (Tile / 2) * TileSize.Y);
+			TestEqual(FString::Printf(TEXT("tile %d's pixels are its own player's frame"), Tile),
+				ReadFrameNumber(SheetPixels, SheetSize.X, Origin.X + (bLagging ? TileSize.X / 4 : 0), Origin.Y, bLagging ? TileSize.X / 2 : TileSize.X, TileSize.Y),
+				Frame + (bLagging ? NumberOffset : 0));
+			const FColor& Beside = SheetPixels[(Origin.Y + TileSize.Y / 2) * SheetSize.X + Origin.X + TileSize.X * 7 / 8];
+			TestEqual(FString::Printf(TEXT("tile %d is black beside a narrower frame"), Tile), Beside.R + Beside.G + Beside.B == 0, bLagging);
+			TestEqual(FString::Printf(TEXT("tile %d's player in the index"), Tile),
+				bIndexed ? static_cast<int32>((*IndexTiles)[Tile]->AsObject()->GetNumberField(TEXT("player"))) : INDEX_NONE, bLagging ? 3 : 1);
+		}
+	}
+	return true;
+}
+
 // A grid out of range fails its call, a call past the most that may wait is refused at once, and a service shut down
 // completes what waits and refuses what follows.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckStillsServiceTest,
@@ -1021,212 +1102,6 @@ bool FPlayCheckStillsServiceTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a request after the shutdown is refused at once"), Late.IsReady() && Late.Get().Error.Contains(TEXT("shutting down")));
 
 	IFileManager::Get().DeleteDirectory(*Directory, false, true);
-	return true;
-}
-
-// A run that kept no frame PNG gets them back from its mp4 when it is postprocessed: each frame under the name its row
-// carries, showing its own mp4 frame, with sheets and an overview cut from them, and the mp4 as filmed.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckStillsPostprocessFromMp4Test,
-	"PlayCheck.Stills.PostprocessWritesFramesFromMp4", PlayCheckStillsTest::Flags)
-
-bool FPlayCheckStillsPostprocessFromMp4Test::RunTest(const FString& Parameters)
-{
-	using namespace PlayCheckStillsTest;
-	if (!IsPlayCheckMediaFoundationAvailable())
-	{
-		AddWarning(SkippedWithoutMediaFoundation);
-		return true;
-	}
-	const FString Directory = MakeTestDirectory(TEXT("PostprocessFromMp4"));
-	ON_SCOPE_EXIT { IFileManager::Get().DeleteDirectory(*Directory, false, true); };
-	const FString RunDirectory = Directory / TEXT("run");
-	if (!TestTrue(TEXT("the run was written"), WriteRunWithoutFramePngs(*this, RunDirectory, /*bRealtime=*/false, TEXT("none"))))
-	{
-		return false;
-	}
-	TArray<uint8> Mp4Before;
-	FFileHelper::LoadFileToArray(Mp4Before, *(RunDirectory / TEXT("clip.mp4")));
-
-	FPlayCheckBurstManager& Manager = FPlayCheckModule::Get();
-	if (!Manager.IsIdle())
-	{
-		AddError(TEXT("a capture is in flight -- run this with no capture running"));
-		return false;
-	}
-	// Compose re-encodes frame PNGs, so it refuses the run as filmed and names what gives it its frames.
-	const FString ReelPath = Directory / TEXT("reel.mp4");
-	AddExpectedErrorPlain(TEXT("FPlayCheckBurstManager::Compose: refused"), EAutomationExpectedErrorFlags::Contains, 1);
-	const FPlayCheckComposeResult Refused = Manager.Compose({ RunDirectory, RunDirectory }, TEXT("reel"), ReelPath);
-	TestTrue(FString::Printf(TEXT("compose refuses a run with no frame PNG and says what writes them (%s)"), *Refused.FailureReason),
-		!Refused.bSuccess && Refused.FailureReason.Contains(TEXT("stills=none")) && Refused.FailureReason.Contains(TEXT("Postprocess")));
-
-	FPlayCheckBurstResult Result;
-	if (!RunPostprocess(*this, RunDirectory, Result))
-	{
-		return false;
-	}
-	TestTrue(FString::Printf(TEXT("the backfill succeeded (%s)"), *Result.FailureReason), Result.bSuccess);
-	TestEqual(TEXT("frames the backfill reports"), Result.FrameCount, ClipFrameCount);
-	TestEqual(TEXT("the mp4 is republished as filmed"), Result.Mp4Status, FString(TEXT("ok")));
-	TArray<uint8> Mp4After;
-	FFileHelper::LoadFileToArray(Mp4After, *(RunDirectory / TEXT("clip.mp4")));
-	TestTrue(TEXT("the mp4 is the file that was filmed, byte for byte"), !Mp4Before.IsEmpty() && Mp4After == Mp4Before);
-
-	for (int32 Frame = 0; Frame < ClipFrameCount; ++Frame)
-	{
-		TArray<FColor> Pixels;
-		FIntPoint Size;
-		TestTrue(FString::Printf(TEXT("%s was written and shows mp4 frame %d"), *RunFrameName(Frame), Frame),
-			LoadPng(RunDirectory / RunFrameName(Frame), Pixels, Size) && Size == FIntPoint(Width, Height) && ReadFrameNumber(Pixels) == Frame);
-	}
-	// The default grid is 4 x 3: 40 frames fill three sheets and start a fourth.
-	TestEqual(TEXT("contact sheets composed from the frames"), Result.ContactSheetPaths.Num(), 4);
-	for (const FString& SheetPath : Result.ContactSheetPaths)
-	{
-		TestTrue(FString::Printf(TEXT("%s is on disk"), *SheetPath), IFileManager::Get().FileExists(*SheetPath));
-	}
-	TestTrue(TEXT("the overview is on disk"), !Result.OverviewSheetPath.IsEmpty() && IFileManager::Get().FileExists(*Result.OverviewSheetPath));
-
-	const TSharedPtr<FJsonObject> Manifest = LoadJson(RunDirectory / TEXT("manifest.json"));
-	const TArray<TSharedPtr<FJsonValue>>* Frames = nullptr;
-	const TArray<TSharedPtr<FJsonValue>>* Rows = nullptr;
-	// The pointers are tested here too: static analysis does not see that TestTrue returns its condition.
-	if (TestTrue(TEXT("the manifest reads back with frames and rows"), Manifest.IsValid() && Manifest->TryGetArrayField(TEXT("frames"), Frames)
-		&& Manifest->TryGetArrayField(TEXT("frame_timings"), Rows))
-		&& Frames != nullptr && Rows != nullptr)
-	{
-		TestEqual(TEXT("frames[] lists every frame written"), Frames->Num(), ClipFrameCount);
-		TestEqual(TEXT("frames[] names them as the rows do"), Frames->Num() > 7 ? (*Frames)[7]->AsString() : FString(), RunFrameName(7));
-		TestEqual(TEXT("stills is republished as filmed"), Manifest->GetStringField(TEXT("stills")), FString(TEXT("none")));
-		TestEqual(TEXT("stills_pixels says the frames were decoded from the mp4"), Manifest->GetStringField(TEXT("stills_pixels")), FString(TEXT("mp4")));
-		TestEqual(TEXT("the mp4 keeps its codec"), Manifest->GetStringField(TEXT("mp4_codec_used")), FString(TEXT("h264_mf")));
-		double FilmedInterval = 0.0;
-		TestTrue(TEXT("and the keyframe interval it was filmed with"), Manifest->TryGetNumberField(TEXT("mp4_keyframe_interval_frames"), FilmedInterval) && FilmedInterval == 10.0);
-		if (TestEqual(TEXT("frame_timings[] keeps every row"), Rows->Num(), ClipFrameCount))
-		{
-			const TSharedPtr<FJsonObject> Row = (*Rows)[23]->AsObject();
-			TestEqual(TEXT("row 23 is frame 23's"), Row->GetStringField(TEXT("file")), RunFrameName(23));
-			TestEqual(TEXT("row 23 keeps its mp4 frame"), static_cast<int32>(Row->GetNumberField(TEXT("mp4_frame"))), 23);
-			TestEqual(TEXT("row 23 keeps its engine frame"), static_cast<int64>(Row->GetNumberField(TEXT("engine_frame"))), RowEngineFrame(23));
-		}
-	}
-
-	const FPlayCheckComposeResult Reel = Manager.Compose({ RunDirectory, RunDirectory }, TEXT("reel"), ReelPath);
-	TestTrue(FString::Printf(TEXT("compose takes the run once its frames are back (%s)"), *Reel.FailureReason), Reel.bSuccess && Reel.FrameCount == 2 * ClipFrameCount);
-
-	// A second backfill finds the frames on disk, and still keeps the mp4 they came from: encoding them again would
-	// replace the footage as filmed with a copy of a copy.
-	FPlayCheckBurstResult SecondResult;
-	if (RunPostprocess(*this, RunDirectory, SecondResult))
-	{
-		TestTrue(FString::Printf(TEXT("the second backfill succeeded (%s)"), *SecondResult.FailureReason), SecondResult.bSuccess && SecondResult.FrameCount == ClipFrameCount);
-		const TSharedPtr<FJsonObject> SecondManifest = LoadJson(RunDirectory / TEXT("manifest.json"));
-		TestTrue(TEXT("and still says its frames came from the mp4"), SecondManifest.IsValid() && SecondManifest->GetStringField(TEXT("stills_pixels")) == TEXT("mp4"));
-		TArray<uint8> Mp4AfterSecond;
-		FFileHelper::LoadFileToArray(Mp4AfterSecond, *(RunDirectory / TEXT("clip.mp4")));
-		TestTrue(TEXT("and the mp4 is still the file that was filmed, byte for byte"), Mp4AfterSecond == Mp4Before);
-	}
-
-	// Without the mp4 there is nothing to write the frames from, and the refusal says so.
-	AddExpectedMessagePlain(TEXT("Postprocess: refused"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
-	const FString NoMp4Directory = Directory / TEXT("no_mp4");
-	TestTrue(TEXT("the run without its mp4 was written"), WriteRunWithoutFramePngs(*this, NoMp4Directory, /*bRealtime=*/false, TEXT("none"), /*bWithMp4=*/false));
-	FString Error;
-	const uint64 RefusedToken = Manager.Postprocess(NoMp4Directory, FPlayCheckBurstOptions(), Error);
-	TestEqual(TEXT("a run with neither frame PNGs nor its mp4 is refused"), RefusedToken, uint64(0));
-	TestTrue(FString::Printf(TEXT("and the refusal names what is missing (%s)"), *Error),
-		Error.Contains(TEXT("keeps no PNG of 40 of its 40 frames")) && Error.Contains(TEXT("clip.mp4")) && Error.Contains(TEXT("is missing")));
-	TestTrue(TEXT("the manager is idle after the refusal"), Manager.IsIdle());
-	return true;
-}
-
-// A Realtime run filmed with stills sheets keeps a row for every sampled mp4 frame and no PNG: a backfill writes row k's
-// PNG from the mp4 frame the row names, not from mp4 frame k, and leaves the mp4 and its frame index as filmed. Filmed
-// with stills none it has no row, and the refusal says what reads it instead.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckStillsPostprocessRealtimeTest,
-	"PlayCheck.Stills.PostprocessRealtimeRunWithoutStills", PlayCheckStillsTest::Flags)
-
-bool FPlayCheckStillsPostprocessRealtimeTest::RunTest(const FString& Parameters)
-{
-	using namespace PlayCheckStillsTest;
-	if (!IsPlayCheckMediaFoundationAvailable())
-	{
-		AddWarning(SkippedWithoutMediaFoundation);
-		return true;
-	}
-	FPlayCheckBurstManager& Manager = FPlayCheckModule::Get();
-	if (!Manager.IsIdle())
-	{
-		AddError(TEXT("a capture is in flight -- run this with no capture running"));
-		return false;
-	}
-	const FString Directory = MakeTestDirectory(TEXT("PostprocessRealtime"));
-	ON_SCOPE_EXIT { IFileManager::Get().DeleteDirectory(*Directory, false, true); };
-	const FString RunDirectory = Directory / TEXT("sheets");
-	if (!TestTrue(TEXT("the run was written"), WriteRunWithoutFramePngs(*this, RunDirectory, /*bRealtime=*/true, TEXT("sheets"))))
-	{
-		return false;
-	}
-	TArray<uint8> Mp4Before;
-	TArray<uint8> IndexBefore;
-	FFileHelper::LoadFileToArray(Mp4Before, *(RunDirectory / TEXT("clip.mp4")));
-	FFileHelper::LoadFileToArray(IndexBefore, *(RunDirectory / TEXT("mp4_frames.jsonl")));
-
-	FPlayCheckBurstResult Result;
-	if (!RunPostprocess(*this, RunDirectory, Result))
-	{
-		return false;
-	}
-	const int32 StillCount = (ClipFrameCount + SheetsStride - 1) / SheetsStride;
-	TestTrue(FString::Printf(TEXT("the backfill succeeded (%s)"), *Result.FailureReason), Result.bSuccess);
-	TestEqual(TEXT("frames the backfill reports"), Result.FrameCount, StillCount);
-	for (int32 Still = 0; Still < StillCount; ++Still)
-	{
-		TArray<FColor> Pixels;
-		FIntPoint Size;
-		TestTrue(FString::Printf(TEXT("%s was written and shows mp4 frame %d"), *RunFrameName(Still), Still * SheetsStride),
-			LoadPng(RunDirectory / RunFrameName(Still), Pixels, Size) && Size == FIntPoint(Width, Height) && ReadFrameNumber(Pixels) == Still * SheetsStride);
-	}
-	TestFalse(TEXT("no PNG is written past the rows"), IFileManager::Get().FileExists(*(RunDirectory / RunFrameName(StillCount))));
-	TestTrue(TEXT("one contact sheet holds them all"), Result.ContactSheetPaths.Num() == 1 && IFileManager::Get().FileExists(*Result.ContactSheetPaths[0]));
-
-	TArray<uint8> Mp4After;
-	TArray<uint8> IndexAfter;
-	FFileHelper::LoadFileToArray(Mp4After, *(RunDirectory / TEXT("clip.mp4")));
-	FFileHelper::LoadFileToArray(IndexAfter, *(RunDirectory / TEXT("mp4_frames.jsonl")));
-	TestTrue(TEXT("the mp4 is the file that was filmed, byte for byte"), !Mp4Before.IsEmpty() && Mp4After == Mp4Before);
-	TestTrue(TEXT("mp4_frames.jsonl is the file that was filmed, byte for byte"), !IndexBefore.IsEmpty() && IndexAfter == IndexBefore);
-
-	const TSharedPtr<FJsonObject> Manifest = LoadJson(RunDirectory / TEXT("manifest.json"));
-	const TArray<TSharedPtr<FJsonValue>>* Frames = nullptr;
-	const TArray<TSharedPtr<FJsonValue>>* Rows = nullptr;
-	// The pointers are tested here too: static analysis does not see that TestTrue returns its condition.
-	if (TestTrue(TEXT("the manifest reads back with frames and rows"), Manifest.IsValid() && Manifest->TryGetArrayField(TEXT("frames"), Frames)
-		&& Manifest->TryGetArrayField(TEXT("frame_timings"), Rows))
-		&& Frames != nullptr && Rows != nullptr)
-	{
-		TestEqual(TEXT("frames[] lists every frame written"), Frames->Num(), StillCount);
-		TestEqual(TEXT("timing_mode is republished"), Manifest->GetStringField(TEXT("timing_mode")), FString(TEXT("realtime")));
-		TestEqual(TEXT("stills is republished as filmed"), Manifest->GetStringField(TEXT("stills")), FString(TEXT("sheets")));
-		TestEqual(TEXT("stills_pixels says the frames were decoded from the mp4"), Manifest->GetStringField(TEXT("stills_pixels")), FString(TEXT("mp4")));
-		TestEqual(TEXT("the frame index is still named"), Manifest->GetStringField(TEXT("mp4_frames_path")), FString(TEXT("mp4_frames.jsonl")));
-		if (TestEqual(TEXT("frame_timings[] keeps every row"), Rows->Num(), StillCount))
-		{
-			const TSharedPtr<FJsonObject> Row = (*Rows)[3]->AsObject();
-			TestEqual(TEXT("row 3 is still 3's"), Row->GetStringField(TEXT("file")), RunFrameName(3));
-			TestEqual(TEXT("row 3 keeps its mp4 frame"), static_cast<int32>(Row->GetNumberField(TEXT("mp4_frame"))), 3 * SheetsStride);
-			TestEqual(TEXT("row 3 keeps its engine frame"), static_cast<int64>(Row->GetNumberField(TEXT("engine_frame"))), RowEngineFrame(3 * SheetsStride));
-		}
-	}
-
-	AddExpectedMessagePlain(TEXT("Postprocess: refused"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
-	const FString NoneDirectory = Directory / TEXT("none");
-	TestTrue(TEXT("the run filmed with stills none was written"), WriteRunWithoutFramePngs(*this, NoneDirectory, /*bRealtime=*/true, TEXT("none")));
-	FString Error;
-	TestEqual(TEXT("a run with no row to compose from is refused"), Manager.Postprocess(NoneDirectory, FPlayCheckBurstOptions(), Error), uint64(0));
-	TestTrue(FString::Printf(TEXT("and the refusal names the setting and what reads the mp4 (%s)"), *Error),
-		Error.Contains(TEXT("stills=none")) && Error.Contains(TEXT("MakeContactSheet")));
-	TestTrue(TEXT("the manager is idle after the refusal"), Manager.IsIdle());
 	return true;
 }
 
@@ -1807,7 +1682,7 @@ bool FPlayCheckStillsShutdownTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// The pass that writes a run's frames from its mp4 writes nothing once cancelled, and otherwise loses only the frames
+// The pass that writes frames from an mp4 writes nothing once cancelled, and otherwise loses only the frames
 // it could not decode or write, each counted by its place.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckStillsFramePngsTest,
 	"PlayCheck.Stills.FramePngsPassCountsWhatItLost", PlayCheckStillsTest::Flags)
@@ -1871,28 +1746,6 @@ bool FPlayCheckStillsFramePngsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("cancelled: the pass says it was stopped before its first frame"), Cancelled.Outcome.bCancelled && Cancelled.Outcome.FirstNotReached == 0);
 	TestEqual(TEXT("cancelled: files written"), ListFiles(Directory / TEXT("cancelled")).Num(), 0);
 
-	// What a task cancelled before it started runs, here on the thread that waits for it: nothing is opened. The file is
-	// no mp4, and opening it is logged as an error, expected only once the cancelled call has been judged.
-	const FString NoMp4Path = Directory / TEXT("no_mp4.mp4");
-	FFileHelper::SaveStringToFile(TEXT("this is not an mp4, though it is named as one\n"), *NoMp4Path);
-	const TArray<FString> NotStartedPaths = MakePaths(TEXT("not_started"), Ten);
-	const std::atomic<bool> bCancelledBeforeStart(true);
-	const FPlayCheckMp4StillsOutcome NotStarted = WritePlayCheckMp4Stills(NoMp4Path, Ten, NotStartedPaths, FIntPoint::ZeroValue, *ImageWrapperModule,
-		bCancelledBeforeStart);
-	TestTrue(TEXT("cancelled before it started: the pass says it was stopped before its first frame"),
-		NotStarted.Pngs.bCancelled && NotStarted.Pngs.FirstNotReached == 0);
-	TestTrue(FString::Printf(TEXT("cancelled before it started: the mp4 was not opened (%s)"), *NotStarted.OpenError),
-		NotStarted.OpenError.IsEmpty() && NotStarted.FrameSize == FIntPoint::ZeroValue && NotStarted.Stats.FramesDecoded == 0);
-	TestEqual(TEXT("cancelled before it started: files written"), ListFiles(Directory / TEXT("not_started")).Num(), 0);
-	AddExpectedMessagePlain(TEXT("MFCreateSourceReaderFromURL"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
-	const FPlayCheckMp4StillsOutcome Started = RunOnWorker<FPlayCheckMp4StillsOutcome>([NoMp4Path, Ten, NotStartedPaths, ImageWrapperModule]()
-	{
-		const std::atomic<bool> bCancel(false);
-		return WritePlayCheckMp4Stills(NoMp4Path, Ten, NotStartedPaths, FIntPoint::ZeroValue, *ImageWrapperModule, bCancel);
-	});
-	TestTrue(FString::Printf(TEXT("not cancelled: the same file is opened, and refused (%s)"), *Started.OpenError),
-		!Started.OpenError.IsEmpty() && !Started.Pngs.bCancelled);
-
 	const FPass Whole = Write(Ten, MakePaths(TEXT("whole"), Ten), /*bCancelled=*/false);
 	TestTrue(TEXT("whole: nothing was lost"), !Whole.Outcome.bCancelled && Whole.Outcome.NotDecoded.IsEmpty() && Whole.Outcome.NotWritten.IsEmpty());
 	for (const int32 Frame : Ten)
@@ -1926,230 +1779,10 @@ bool FPlayCheckStillsFramePngsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// A backfill stopped while it writes a run's frames back from the mp4, or that could not write one of them or its
-// manifest, leaves the run as it was filmed: no frame PNG, the manifest untouched, so a later backfill starts from the
-// same run.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckStillsPostprocessLeavesRunAsFilmedTest,
-	"PlayCheck.Stills.PostprocessStoppedOrFailedLeavesTheRunAsFilmed", PlayCheckStillsTest::Flags)
-
-bool FPlayCheckStillsPostprocessLeavesRunAsFilmedTest::RunTest(const FString& Parameters)
-{
-	using namespace PlayCheckStillsTest;
-	if (!IsPlayCheckMediaFoundationAvailable())
-	{
-		AddWarning(SkippedWithoutMediaFoundation);
-		return true;
-	}
-	FPlayCheckBurstManager& Manager = FPlayCheckModule::Get();
-	if (!Manager.IsIdle())
-	{
-		AddError(TEXT("a capture is in flight -- run this with no capture running"));
-		return false;
-	}
-	const FString Directory = MakeTestDirectory(TEXT("PostprocessAsFilmed"));
-	ON_SCOPE_EXIT { IFileManager::Get().DeleteDirectory(*Directory, false, true); };
-
-	// Stopped while the frames are written.
-	AddExpectedMessagePlain(TEXT("while stills were written from the mp4"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("stopping the in-flight run"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("reason=module_shutdown"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
-	const FString StoppedDirectory = Directory / TEXT("stopped");
-	if (!TestTrue(TEXT("the run to stop was written"), WriteRunWithoutFramePngs(*this, StoppedDirectory, /*bRealtime=*/false, TEXT("none"))))
-	{
-		return false;
-	}
-	const TArray<FString> StoppedFilesBefore = ListFiles(StoppedDirectory);
-	TArray<uint8> StoppedManifestBefore;
-	FFileHelper::LoadFileToArray(StoppedManifestBefore, *(StoppedDirectory / TEXT("manifest.json")));
-	FString Error;
-	const uint64 StoppedToken = Manager.Postprocess(StoppedDirectory, FPlayCheckBurstOptions(), Error);
-	if (!TestNotEqual(FString::Printf(TEXT("the backfill to stop starts (%s)"), *Error), StoppedToken, uint64(0)))
-	{
-		return false;
-	}
-	// The first tick of the backfill's compose stage starts the pass; the stop lands while it opens the mp4.
-	Manager.Tick(1.0f / 60.0f);
-	Manager.Tick(1.0f / 60.0f);
-	Manager.AbortForShutdown();
-	FPlayCheckBurstResult Stopped;
-	TestTrue(TEXT("the stopped backfill's result is served"), Manager.TryConsumeResult(StoppedToken, Stopped));
-	TestFalse(TEXT("the stopped backfill failed"), Stopped.bSuccess);
-	TestEqual(TEXT("stopped: the files in the run's folder are those it was filmed with"), ListFiles(StoppedDirectory), StoppedFilesBefore);
-	TArray<uint8> StoppedManifestAfter;
-	FFileHelper::LoadFileToArray(StoppedManifestAfter, *(StoppedDirectory / TEXT("manifest.json")));
-	TestTrue(TEXT("stopped: the manifest is the one that was filmed, byte for byte"), !StoppedManifestBefore.IsEmpty() && StoppedManifestAfter == StoppedManifestBefore);
-	TestTrue(TEXT("the manager is idle after the stop"), Manager.IsIdle());
-
-	// One frame's PNG cannot be written: a folder has its name.
-	AddExpectedMessagePlain(TEXT("FPlayCheckStills: could not write"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("could not all be written back from its mp4"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("reason=stills_from_mp4_failed"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
-	const FString BlockedDirectory = Directory / TEXT("blocked");
-	if (!TestTrue(TEXT("the run with a blocked frame was written"), WriteRunWithoutFramePngs(*this, BlockedDirectory, /*bRealtime=*/false, TEXT("none"))))
-	{
-		return false;
-	}
-	IFileManager::Get().MakeDirectory(*(BlockedDirectory / RunFrameName(7)), /*Tree=*/true);
-	const TArray<FString> BlockedFilesBefore = ListFiles(BlockedDirectory);
-	TArray<uint8> BlockedManifestBefore;
-	FFileHelper::LoadFileToArray(BlockedManifestBefore, *(BlockedDirectory / TEXT("manifest.json")));
-	FPlayCheckBurstResult Blocked;
-	if (!RunPostprocess(*this, BlockedDirectory, Blocked))
-	{
-		return false;
-	}
-	TestFalse(TEXT("blocked: the backfill failed"), Blocked.bSuccess);
-	TestEqual(TEXT("blocked: with the reason for a frame the mp4 did not give"), Blocked.FailureReason, FString(TEXT("stills_from_mp4_failed")));
-	TestTrue(FString::Printf(TEXT("blocked: the cause counts the frames lost and names the first (%s)"), *Blocked.FailureCause),
-		Blocked.FailureCause.Contains(TEXT("1 of 40 stills could not be written")) && Blocked.FailureCause.Contains(RunFrameName(7)));
-	TestEqual(TEXT("blocked: the 39 frames it did write are deleted again, so the folder holds what was filmed"), ListFiles(BlockedDirectory), BlockedFilesBefore);
-	TArray<uint8> BlockedManifestAfter;
-	FFileHelper::LoadFileToArray(BlockedManifestAfter, *(BlockedDirectory / TEXT("manifest.json")));
-	TestTrue(TEXT("blocked: the manifest is the one that was filmed, byte for byte"), !BlockedManifestBefore.IsEmpty() && BlockedManifestAfter == BlockedManifestBefore);
-
-	// With the folder out of the way the same run backfills whole.
-	IFileManager::Get().DeleteDirectory(*(BlockedDirectory / RunFrameName(7)), false, true);
-	FPlayCheckBurstResult Retried;
-	if (RunPostprocess(*this, BlockedDirectory, Retried))
-	{
-		TestTrue(FString::Printf(TEXT("retried: the backfill succeeds (%s)"), *Retried.FailureReason), Retried.bSuccess && Retried.FrameCount == ClipFrameCount);
-		TArray<FColor> Pixels;
-		FIntPoint Size;
-		TestTrue(TEXT("retried: the frame that was blocked is written and is its own"), LoadPng(BlockedDirectory / RunFrameName(7), Pixels, Size) && ReadFrameNumber(Pixels) == 7);
-	}
-
-	// The manifest cannot be written: a folder has its .tmp's name. The frames written back are in no manifest, so they go.
-	AddExpectedMessagePlain(TEXT("manifest.json.tmp -- is the run directory writable?"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("reason=manifest_write_failed"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
-	const FString UnwrittenDirectory = Directory / TEXT("unwritten");
-	if (!TestTrue(TEXT("the run with a blocked manifest was written"), WriteRunWithoutFramePngs(*this, UnwrittenDirectory, /*bRealtime=*/false, TEXT("none"))))
-	{
-		return false;
-	}
-	IFileManager::Get().MakeDirectory(*(UnwrittenDirectory / TEXT("manifest.json.tmp")), /*Tree=*/true);
-	TArray<uint8> UnwrittenManifestBefore;
-	FFileHelper::LoadFileToArray(UnwrittenManifestBefore, *(UnwrittenDirectory / TEXT("manifest.json")));
-	TArray<uint8> UnwrittenMp4Before;
-	FFileHelper::LoadFileToArray(UnwrittenMp4Before, *(UnwrittenDirectory / TEXT("clip.mp4")));
-	FPlayCheckBurstResult Unwritten;
-	if (!RunPostprocess(*this, UnwrittenDirectory, Unwritten))
-	{
-		return false;
-	}
-	TestEqual(TEXT("unwritten: the backfill failed on its manifest"), Unwritten.FailureReason, FString(TEXT("manifest_write_failed")));
-	TestFalse(TEXT("unwritten: the frames it wrote back are deleted again"),
-		ListFiles(UnwrittenDirectory).ContainsByPredicate([](const FString& Name) { return Name.Contains(TEXT("_frame_")); }));
-	TArray<uint8> UnwrittenManifestAfter;
-	FFileHelper::LoadFileToArray(UnwrittenManifestAfter, *(UnwrittenDirectory / TEXT("manifest.json")));
-	TestTrue(TEXT("unwritten: the manifest is the one that was filmed, byte for byte"), !UnwrittenManifestBefore.IsEmpty() && UnwrittenManifestAfter == UnwrittenManifestBefore);
-
-	// With the folder out of the way the same run backfills from its mp4 again, and the mp4 is not encoded anew.
-	IFileManager::Get().DeleteDirectory(*(UnwrittenDirectory / TEXT("manifest.json.tmp")), false, true);
-	FPlayCheckBurstResult Rewritten;
-	if (RunPostprocess(*this, UnwrittenDirectory, Rewritten))
-	{
-		TestTrue(FString::Printf(TEXT("rewritten: the backfill succeeds (%s)"), *Rewritten.FailureReason), Rewritten.bSuccess && Rewritten.FrameCount == ClipFrameCount);
-		TArray<uint8> RewrittenMp4;
-		FFileHelper::LoadFileToArray(RewrittenMp4, *(UnwrittenDirectory / TEXT("clip.mp4")));
-		TestTrue(TEXT("rewritten: the mp4 is the file that was filmed, byte for byte"), !UnwrittenMp4Before.IsEmpty() && RewrittenMp4 == UnwrittenMp4Before);
-	}
-	return true;
-}
-
-// A Fixed run filmed with stills sheets keeps its sheets and no frame PNG: its manifest lists no frame, keeps a row for
-// every frame with the mp4 frame that shows it, and a backfill writes each frame back as its own.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckStillsCaptureSheetsTest,
-	"PlayCheck.Stills.Capture.SheetsKeepsNoFramePng", PlayCheckStillsTest::Flags)
-
-bool FPlayCheckStillsCaptureSheetsTest::RunTest(const FString& Parameters)
-{
-	using namespace PlayCheckStillsTest;
-	if (!IsPlayCheckMediaFoundationAvailable())
-	{
-		AddWarning(SkippedWithoutMediaFoundation);
-		return true;
-	}
-	AddExpectedMessagePlain(TEXT("which has no game viewport"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
-	const FString Tag = TEXT("playcheck_stills_sheets_test");
-	ON_SCOPE_EXIT { IFileManager::Get().DeleteDirectory(*(FPaths::ProjectSavedDir() / TEXT("Capture") / Tag), false, true); };
-	constexpr int32 FrameCount = 24;
-	const FIntPoint Size(Width, Height);
-	FFilmedRun Run;
-	if (!FilmNumberedRun(*this, Tag, EPlayCheckBurstStills::Sheets, Size, FrameCount, [](const FString&) {}, Run))
-	{
-		return false;
-	}
-	TestTrue(FString::Printf(TEXT("the run succeeded (%s)"), *Run.Result.FailureReason), Run.Result.bSuccess);
-	TestEqual(TEXT("the mp4 holds the footage"), Run.Result.Mp4Status, FString(TEXT("ok")));
-	TestEqual(TEXT("frames the run delivered"), Run.Result.FrameCount, FrameCount);
-	TestEqual(TEXT("frame PNGs left in the run's folder"), ListFramePngs(Run.Directory).Num(), 0);
-	TestEqual(TEXT("two sheets of twelve tiles"), Run.Result.ContactSheetPaths.Num(), 2);
-	for (const FString& SheetPath : Run.Result.ContactSheetPaths)
-	{
-		TestTrue(FString::Printf(TEXT("%s is on disk"), *SheetPath), IFileManager::Get().FileExists(*SheetPath));
-	}
-	// The sheets were cut from the frames before they were deleted: a tile shows its frame.
-	TArray<FColor> SheetPixels;
-	FIntPoint SheetSize;
-	if (Run.Result.ContactSheetPaths.Num() == 2 && TestTrue(TEXT("the second sheet reads back"), LoadPng(Run.Result.ContactSheetPaths[1], SheetPixels, SheetSize))
-		&& TestEqual(TEXT("at four tiles by three"), SheetSize, FIntPoint(4 * 160, 3 * 90)))
-	{
-		TestEqual(TEXT("the second sheet's sixth tile is frame 17"), ReadFrameNumber(SheetPixels, SheetSize.X, 160, 90, 160, 90), 17);
-	}
-
-	const TArray<TSharedPtr<FJsonValue>>* Frames = nullptr;
-	TestTrue(TEXT("frames[] is empty"), Run.Manifest->TryGetArrayField(TEXT("frames"), Frames) && Frames->IsEmpty());
-	TestEqual(TEXT("stills is as asked"), Run.Manifest->GetStringField(TEXT("stills")), FString(TEXT("sheets")));
-	TestEqual(TEXT("stills_pixels says the sheets were cut from the capture's frames"), Run.Manifest->GetStringField(TEXT("stills_pixels")), FString(TEXT("capture")));
-	TestEqual(TEXT("frame_size"), ReadSizeField(*Run.Manifest, TEXT("frame_size")), Size);
-	TestEqual(TEXT("capture_frame_size"), ReadSizeField(*Run.Manifest, TEXT("capture_frame_size")), Size);
-	TestEqual(TEXT("mp4_size"), ReadSizeField(*Run.Manifest, TEXT("mp4_size")), Size);
-	CheckRowsNameEveryFrame(*this, Run, FrameCount);
-	const TArray<TSharedPtr<FJsonValue>>* Sheets = nullptr;
-	if (TestTrue(TEXT("the manifest lists the sheets"), Run.Manifest->TryGetArrayField(TEXT("contact_sheets"), Sheets) && Sheets->Num() == 2))
-	{
-		const TSharedPtr<FJsonObject> Second = (*Sheets)[1]->AsObject();
-		TestTrue(TEXT("the second sheet's frame indices count frame_timings[] rows"),
-			static_cast<int32>(Second->GetNumberField(TEXT("frame_first"))) == 12 && static_cast<int32>(Second->GetNumberField(TEXT("frame_last"))) == 23);
-	}
-
-	// The stills call reads the run as filmed: each frame its own, with its row, and no PNG of the run's to name.
-	FPlayCheckStills Service;
-	const TFuture<FPlayCheckStillsResult> Future = Service.ExtractStills(MakeFramesRequest(Run.Directory, { 0, 11, 23 }));
-	if (WaitForResult(*this, Service, Future, TEXT("the stills call on the run")))
-	{
-		const FPlayCheckStillsResult& Result = Future.Get();
-		TestTrue(FString::Printf(TEXT("the stills call succeeded (%s; note %s)"), *Result.Error, *Result.Source.Note), Result.Error.IsEmpty() && Result.Source.Note.IsEmpty());
-		for (const FPlayCheckStill& Still : Result.Stills)
-		{
-			TArray<FColor> Pixels;
-			FIntPoint StillSize;
-			TestTrue(FString::Printf(TEXT("the still of mp4 frame %d shows frame %d"), Still.Mp4Frame, Still.Mp4Frame),
-				LoadPng(Still.PngPath, Pixels, StillSize) && StillSize == Size && ReadFrameNumber(Pixels) == Still.Mp4Frame);
-			TestTrue(FString::Printf(TEXT("the still of mp4 frame %d carries that frame's row"), Still.Mp4Frame),
-				Still.RowJson.Contains(FString::Printf(TEXT("_frame_%04d.png"), Still.Mp4Frame)));
-			TestTrue(FString::Printf(TEXT("the still of mp4 frame %d names no PNG of the run's, as none is kept"), Still.Mp4Frame), Still.RunFrameFile.IsEmpty());
-		}
-	}
-	Service.Shutdown();
-
-	FPlayCheckBurstResult Backfill;
-	if (RunPostprocess(*this, FPaths::GetPath(Run.Result.ManifestPath), Backfill))
-	{
-		TestTrue(FString::Printf(TEXT("the backfill succeeded (%s)"), *Backfill.FailureReason), Backfill.bSuccess && Backfill.FrameCount == FrameCount);
-		CheckFramePngs(*this, Run, FrameCount, Size);
-		const TSharedPtr<FJsonObject> After = LoadJson(Run.Result.ManifestPath);
-		const TArray<TSharedPtr<FJsonValue>>* FramesAfter = nullptr;
-		TestTrue(TEXT("the backfilled manifest lists every frame"), After.IsValid() && After->TryGetArrayField(TEXT("frames"), FramesAfter) && FramesAfter->Num() == FrameCount);
-		TestTrue(TEXT("and says they were decoded from the mp4"), After.IsValid() && After->GetStringField(TEXT("stills_pixels")) == TEXT("mp4"));
-	}
-	return true;
-}
-
-// Filmed with stills none, a Fixed run keeps its mp4 and its rows alone, at an odd size too: the frames a backfill writes
-// back are the size that was filmed, not the mp4's padded one.
+// A Fixed run keeps its mp4 and its rows alone, at an odd size too: frame_size is the size filmed, mp4_size that size
+// padded to even sides.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckStillsCaptureNoneTest,
-	"PlayCheck.Stills.Capture.NoneKeepsOnlyTheMp4AndItsRows", PlayCheckStillsTest::Flags)
+	"PlayCheck.Stills.Capture.KeepsOnlyTheMp4AndItsRows", PlayCheckStillsTest::Flags)
 
 bool FPlayCheckStillsCaptureNoneTest::RunTest(const FString& Parameters)
 {
@@ -2166,49 +1799,28 @@ bool FPlayCheckStillsCaptureNoneTest::RunTest(const FString& Parameters)
 	const FIntPoint Size(321, 181);
 	const FIntPoint PaddedSize(322, 182);
 	FFilmedRun Run;
-	if (!FilmNumberedRun(*this, Tag, EPlayCheckBurstStills::None, Size, FrameCount, [](const FString&) {}, Run))
+	if (!FilmNumberedRun(*this, Tag, Size, FrameCount, [](const FString&) {}, Run))
 	{
 		return false;
 	}
 	TestTrue(FString::Printf(TEXT("the run succeeded (%s)"), *Run.Result.FailureReason), Run.Result.bSuccess);
 	TestEqual(TEXT("the mp4 holds the footage"), Run.Result.Mp4Status, FString(TEXT("ok")));
 	TestEqual(TEXT("frame PNGs left in the run's folder"), ListFramePngs(Run.Directory).Num(), 0);
-	TestEqual(TEXT("contact sheets"), Run.Result.ContactSheetPaths.Num(), 0);
-	TestTrue(TEXT("and no overview"), Run.Result.OverviewSheetPath.IsEmpty());
 	TestEqual(TEXT("PNGs of any kind in the run's folder"), ListFiles(Run.Directory).FilterByPredicate([](const FString& Path) { return Path.EndsWith(TEXT(".png")); }).Num(), 0);
 
 	const TArray<TSharedPtr<FJsonValue>>* Frames = nullptr;
 	TestTrue(TEXT("frames[] is empty"), Run.Manifest->TryGetArrayField(TEXT("frames"), Frames) && Frames->IsEmpty());
-	TestEqual(TEXT("stills is as asked"), Run.Manifest->GetStringField(TEXT("stills")), FString(TEXT("none")));
-	TestTrue(TEXT("stills_pixels is null: the manifest publishes no frame and no sheet"), Run.Manifest->HasTypedField<EJson::Null>(TEXT("stills_pixels")));
+	TestTrue(TEXT("stills_pixels is null: the manifest publishes no frame"), Run.Manifest->HasTypedField<EJson::Null>(TEXT("stills_pixels")));
 	TestEqual(TEXT("frame_size is the size filmed"), ReadSizeField(*Run.Manifest, TEXT("frame_size")), Size);
 	TestEqual(TEXT("capture_frame_size is the size filmed"), ReadSizeField(*Run.Manifest, TEXT("capture_frame_size")), Size);
 	TestEqual(TEXT("mp4_size is the size filmed padded to even sides"), ReadSizeField(*Run.Manifest, TEXT("mp4_size")), PaddedSize);
 	CheckRowsNameEveryFrame(*this, Run, FrameCount);
-
-	FPlayCheckBurstResult Backfill;
-	if (RunPostprocess(*this, FPaths::GetPath(Run.Result.ManifestPath), Backfill))
-	{
-		TestTrue(FString::Printf(TEXT("the backfill succeeded (%s)"), *Backfill.FailureReason), Backfill.bSuccess && Backfill.FrameCount == FrameCount);
-		CheckFramePngs(*this, Run, FrameCount, Size);
-		const TSharedPtr<FJsonObject> After = LoadJson(Run.Result.ManifestPath);
-		if (TestTrue(TEXT("the backfilled manifest reads back"), After.IsValid()))
-		{
-			TestEqual(TEXT("backfilled: frame_size is still the size filmed"), ReadSizeField(*After, TEXT("frame_size")), Size);
-			TestEqual(TEXT("backfilled: capture_frame_size is still the size filmed"), ReadSizeField(*After, TEXT("capture_frame_size")), Size);
-			TestEqual(TEXT("backfilled: mp4_size is unchanged"), ReadSizeField(*After, TEXT("mp4_size")), PaddedSize);
-			TestEqual(TEXT("backfilled: stills_pixels says the frames were decoded from the mp4"), After->GetStringField(TEXT("stills_pixels")), FString(TEXT("mp4")));
-			TestEqual(TEXT("backfilled: stills is republished as filmed"), After->GetStringField(TEXT("stills")), FString(TEXT("none")));
-		}
-		TestTrue(TEXT("backfilled: sheets are composed from the frames written back"), !Backfill.ContactSheetPaths.IsEmpty());
-	}
 	return true;
 }
 
-// Stills auto keeps every frame PNG; and stills sheets keeps them too when the mp4 did not come out whole, since they
-// are then the only footage.
+// A run that saves a PNG per frame keeps them when the mp4 did not come out whole, since they are then the only footage.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckStillsCaptureKeepsFramesTest,
-	"PlayCheck.Stills.Capture.FramePngsStayWithAutoOrWithoutAnOkMp4", PlayCheckStillsTest::Flags)
+	"PlayCheck.Stills.Capture.FramePngsStayWithoutAnOkMp4", PlayCheckStillsTest::Flags)
 
 bool FPlayCheckStillsCaptureKeepsFramesTest::RunTest(const FString& Parameters)
 {
@@ -2218,28 +1830,11 @@ bool FPlayCheckStillsCaptureKeepsFramesTest::RunTest(const FString& Parameters)
 		AddWarning(SkippedWithoutMediaFoundation);
 		return true;
 	}
-	AddExpectedMessagePlain(TEXT("which has no game viewport"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
-	const FString AutoTag = TEXT("playcheck_stills_auto_test");
+	AddExpectedMessagePlain(TEXT("which has no game viewport"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 	const FString BlockedTag = TEXT("playcheck_stills_blocked_mp4_test");
-	ON_SCOPE_EXIT
-	{
-		IFileManager::Get().DeleteDirectory(*(FPaths::ProjectSavedDir() / TEXT("Capture") / AutoTag), false, true);
-		IFileManager::Get().DeleteDirectory(*(FPaths::ProjectSavedDir() / TEXT("Capture") / BlockedTag), false, true);
-	};
+	ON_SCOPE_EXIT { IFileManager::Get().DeleteDirectory(*(FPaths::ProjectSavedDir() / TEXT("Capture") / BlockedTag), false, true); };
 	constexpr int32 FrameCount = 12;
 	const FIntPoint Size(Width, Height);
-
-	FFilmedRun Auto;
-	if (!FilmNumberedRun(*this, AutoTag, EPlayCheckBurstStills::Auto, Size, FrameCount, [](const FString&) {}, Auto))
-	{
-		return false;
-	}
-	TestTrue(FString::Printf(TEXT("auto: the run succeeded (%s)"), *Auto.Result.FailureReason), Auto.Result.bSuccess && Auto.Result.Mp4Status == TEXT("ok"));
-	const TArray<TSharedPtr<FJsonValue>>* AutoFrames = nullptr;
-	TestTrue(TEXT("auto: frames[] lists every frame"), Auto.Manifest->TryGetArrayField(TEXT("frames"), AutoFrames) && AutoFrames->Num() == FrameCount);
-	TestEqual(TEXT("auto: stills_pixels"), Auto.Manifest->GetStringField(TEXT("stills_pixels")), FString(TEXT("capture")));
-	CheckFramePngs(*this, Auto, FrameCount, Size);
-	CheckRowsNameEveryFrame(*this, Auto, FrameCount);
 
 	// A folder has the name the mp4 is published under, so the encode cannot finish.
 	AddExpectedMessagePlain(TEXT("MoveFile was unable to move"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
@@ -2251,101 +1846,16 @@ bool FPlayCheckStillsCaptureKeepsFramesTest::RunTest(const FString& Parameters)
 	{
 		IFileManager::Get().MakeDirectory(*(Directory / (BlockedTag + TEXT(".mp4"))), /*Tree=*/true);
 	};
-	if (!FilmNumberedRun(*this, BlockedTag, EPlayCheckBurstStills::Sheets, Size, FrameCount, BlockMp4, Blocked))
+	if (!FilmNumberedRun(*this, BlockedTag, Size, FrameCount, BlockMp4, Blocked))
 	{
 		return false;
 	}
 	TestNotEqual(TEXT("blocked: the mp4 did not come out whole"), Blocked.Result.Mp4Status, FString(TEXT("ok")));
 	const TArray<TSharedPtr<FJsonValue>>* BlockedFrames = nullptr;
-	TestTrue(TEXT("blocked: frames[] lists every frame though stills sheets was asked for"),
+	TestTrue(TEXT("blocked: frames[] lists every frame"),
 		Blocked.Manifest->TryGetArrayField(TEXT("frames"), BlockedFrames) && BlockedFrames->Num() == FrameCount);
-	TestEqual(TEXT("blocked: stills is as asked"), Blocked.Manifest->GetStringField(TEXT("stills")), FString(TEXT("sheets")));
 	TestEqual(TEXT("blocked: stills_pixels"), Blocked.Manifest->GetStringField(TEXT("stills_pixels")), FString(TEXT("capture")));
 	CheckFramePngs(*this, Blocked, FrameCount, Size);
-	return true;
-}
-
-// A Realtime run that samples no still lists its frames from its mp4: every sample_every-th mp4 frame, named as a
-// recorder names its stills, each with the readings of the mp4 frame it shows and none of its neighbour's.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckStillsRealtimeRowsTest,
-	"PlayCheck.Stills.Capture.RealtimeRowsComeFromTheMp4", PlayCheckStillsTest::Flags)
-
-bool FPlayCheckStillsRealtimeRowsTest::RunTest(const FString& Parameters)
-{
-	using namespace PlayCheckStillsTest;
-	IConsoleVariable* const FromMp4 = IConsoleManager::Get().FindConsoleVariable(TEXT("capture.StillsFromMp4"));
-	if (!TestNotNull(TEXT("capture.StillsFromMp4 exists"), FromMp4))
-	{
-		return false;
-	}
-	const int32 FromMp4Before = FromMp4->GetInt();
-	ON_SCOPE_EXIT { FromMp4->Set(FromMp4Before, ECVF_SetByCode); };
-	FromMp4->Set(0, ECVF_SetByCode);
-	TestTrue(TEXT("stills sheets takes its rows from the mp4"), FPlayCheckBurstManager::TakesRealtimeStillsFromMp4(EPlayCheckBurstStills::Sheets));
-	TestFalse(TEXT("stills none takes no rows"), FPlayCheckBurstManager::TakesRealtimeStillsFromMp4(EPlayCheckBurstStills::None));
-	TestFalse(TEXT("stills auto samples its stills while recording"), FPlayCheckBurstManager::TakesRealtimeStillsFromMp4(EPlayCheckBurstStills::Auto));
-	FromMp4->Set(1, ECVF_SetByCode);
-	TestTrue(TEXT("stills auto under capture.StillsFromMp4 takes its rows from the mp4"), FPlayCheckBurstManager::TakesRealtimeStillsFromMp4(EPlayCheckBurstStills::Auto));
-	TestFalse(TEXT("which leaves stills none as it is"), FPlayCheckBurstManager::TakesRealtimeStillsFromMp4(EPlayCheckBurstStills::None));
-
-	// Forty mp4 frames; frame 6 has no readings, frame 12 no engine frame, frame 18 no present clock.
-	FPlayCheckFilmedClient Client;
-	for (int32 Frame = 0; Frame < ClipFrameCount; ++Frame)
-	{
-		FPlayCheckMp4Frame& Mp4Frame = Client.RealtimeMp4Frames.AddDefaulted_GetRef();
-		Mp4Frame.TimeHns = static_cast<int64>(Frame) * 10000000 / Fps;
-		Mp4Frame.DurationHns = 10000000 / Fps;
-		Mp4Frame.EngineFrame = Frame == 12 ? -1 : RowEngineFrame(Frame);
-		Mp4Frame.WallClockSeconds = Frame == 18 ? -1.0 : 5000.0 + Frame;
-		if (Frame != 6)
-		{
-			FPlayCheckFrameReadings Readings;
-			Readings.WorldElapsedTime = RowWorldElapsed(Frame);
-			Readings.WorldTickCounter = 300 + Frame;
-			Readings.EngineClock.EngineFrame = RowEngineFrame(Frame);
-			Mp4Frame.Readings = Readings;
-		}
-	}
-	// What a recorder that sampled stills would have left is replaced.
-	Client.CapturedFrameFilenames = { TEXT("stale.png") };
-	FPlayCheckBurstManager::ListRealtimeStillsFromMp4(Client, TEXT("clip"), TEXT("20260102-030405"), SheetsStride);
-
-	const int32 StillCount = (ClipFrameCount + SheetsStride - 1) / SheetsStride;
-	TestTrue(TEXT("the client's stills are marked as the mp4's"), Client.bStillsFromMp4);
-	TestFalse(TEXT("and as not yet written"), Client.bMp4StillsWritten);
-	TestEqual(TEXT("frames the client delivered"), Client.DeliveredFrameCount, StillCount);
-	if (TestEqual(TEXT("stills to write from the mp4"), Client.Mp4Stills.Num(), StillCount) && TestEqual(TEXT("frames listed"), Client.CapturedFrameFilenames.Num(), StillCount))
-	{
-		for (int32 Still = 0; Still < StillCount; ++Still)
-		{
-			const int32 Frame = Still * SheetsStride;
-			const FString Name = RunFrameName(Still);
-			TestEqual(FString::Printf(TEXT("still %d is named as a recorder names it"), Still), Client.Mp4Stills[Still].Filename, Name);
-			TestEqual(FString::Printf(TEXT("still %d is mp4 frame %d"), Still, Frame), Client.Mp4Stills[Still].Mp4Frame, Frame);
-			TestEqual(FString::Printf(TEXT("frame %d listed is still %d"), Still, Still), Client.CapturedFrameFilenames[Still], Name);
-			const TPair<double, int32>* const Timing = Client.CapturedFrameTimingsByFilename.Find(Name);
-			const double* const WallClock = Client.CapturedFrameWallClockByFilename.Find(Name);
-			const int64* const EngineFrame = Client.RealtimeStillEngineFrameByFilename.Find(Name);
-			if (Frame == 6)
-			{
-				TestTrue(TEXT("the still of the frame without readings keeps its sentinels"), Timing == nullptr && !Client.CapturedFrameEngineClockByFilename.Contains(Name));
-			}
-			else
-			{
-				TestTrue(FString::Printf(TEXT("still %d carries mp4 frame %d's world clock"), Still, Frame),
-					Timing != nullptr && FMath::IsNearlyEqual(Timing->Key, RowWorldElapsed(Frame), 1.0e-9) && Timing->Value == 300 + Frame);
-			}
-			TestTrue(FString::Printf(TEXT("still %d carries mp4 frame %d's present clock, or none where it has none"), Still, Frame),
-				Frame == 18 ? WallClock == nullptr : WallClock != nullptr && *WallClock == 5000.0 + Frame);
-			TestTrue(FString::Printf(TEXT("still %d carries mp4 frame %d's engine frame, or none where it has none"), Still, Frame),
-				Frame == 12 ? EngineFrame == nullptr : EngineFrame != nullptr && *EngineFrame == RowEngineFrame(Frame));
-		}
-	}
-
-	FPlayCheckFilmedClient EveryFrame;
-	EveryFrame.RealtimeMp4Frames.SetNum(5);
-	FPlayCheckBurstManager::ListRealtimeStillsFromMp4(EveryFrame, TEXT("clip"), TEXT("20260102-030405"), 0);
-	TestEqual(TEXT("a sample_every below 1 takes every frame"), EveryFrame.Mp4Stills.Num(), 5);
 	return true;
 }
 

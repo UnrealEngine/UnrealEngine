@@ -5,6 +5,7 @@
 #include "PlayCheckGlyphAtlas.h"
 #include "PlayCheckModule.h"
 
+#include "Algo/MinElement.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "HAL/FileManager.h"
@@ -191,9 +192,6 @@ namespace PlayCheckStillsPrivate
 			return MoveTemp(FailedPaths);
 		}
 
-		// Seconds the caller has spent waiting for a write to finish.
-		double GetWaitSeconds() const { return WaitSeconds; }
-
 	private:
 		struct FWrite
 		{
@@ -203,19 +201,16 @@ namespace PlayCheckStillsPrivate
 
 		void CollectOldest()
 		{
-			const double StartSeconds = FPlatformTime::Seconds();
 			if (!InFlight[0].Task.GetResult())
 			{
 				FailedPaths.Add(InFlight[0].Path);
 			}
-			WaitSeconds += FPlatformTime::Seconds() - StartSeconds;
 			InFlight.RemoveAt(0);
 		}
 
 		IImageWrapperModule& ImageWrapperModule;
 		TArray<FWrite> InFlight;
 		TArray<FString> FailedPaths;
-		double WaitSeconds = 0.0;
 	};
 
 	TArray<TSharedPtr<FJsonValue>> MakeSizeValues(const FIntPoint Size)
@@ -260,8 +255,10 @@ namespace PlayCheckStillsPrivate
 		const TArray<TSharedPtr<FJsonValue>>& Sheets, FString& OutError)
 	{
 		const TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
-		// Beside the stills folder.
-		Root->SetStringField(TEXT("mp4"), FPaths::GetCleanFilename(Source.Mp4Path));
+		// From the folder the stills folder is in: beside it, or in its player's folder for a sheet of several players.
+		const bool bBeside = FPaths::IsSamePath(FPaths::GetPath(IndexPath), Source.Directory / StillsFolderName);
+		Root->SetStringField(TEXT("mp4"),
+			(bBeside ? FString() : FPaths::GetCleanFilename(Source.Directory) + TEXT("/")) + FPaths::GetCleanFilename(Source.Mp4Path));
 		SetStringOrNull(*Root, TEXT("tag"), Source.Tag);
 		SetStringOrNull(*Root, TEXT("run_timestamp"), Source.RunTimestamp);
 		SetStringOrNull(*Root, TEXT("timing_mode"), Source.TimingMode);
@@ -321,6 +318,13 @@ namespace PlayCheckStillsPrivate
 		OutSource = MakeSource(Recording, *OutFrames, Note);
 		return true;
 	}
+
+	// The wall clock a frame was filmed at; negative where its row has none.
+	double GetWallClock(const FPlayCheckSourceFrame& Frame)
+	{
+		double Clock = -1.0;
+		return Frame.Row.IsValid() && Frame.Row->TryGetNumberField(TEXT("wall_clock_time"), Clock) ? Clock : -1.0;
+	}
 }
 
 void WritePlayCheckFramePngs(IPlayCheckFrameSource& Source, const TConstArrayView<int32> Frames, const TConstArrayView<FString> Paths,
@@ -342,10 +346,7 @@ void WritePlayCheckFramePngs(IPlayCheckFrameSource& Source, const TConstArrayVie
 		}
 		TArray<FColor> Pixels;
 		FString Error;
-		const double StartSeconds = FPlatformTime::Seconds();
-		const bool bDecoded = Source.ReadFrame(Frames[Index], Pixels, Error);
-		Out.DecodeSeconds += FPlatformTime::Seconds() - StartSeconds;
-		if (!bDecoded)
+		if (!Source.ReadFrame(Frames[Index], Pixels, Error))
 		{
 			if (Out.NotDecoded.IsEmpty())
 			{
@@ -366,32 +367,6 @@ void WritePlayCheckFramePngs(IPlayCheckFrameSource& Source, const TConstArrayVie
 		Out.NotWritten.Add(PlaceByPath.FindChecked(FailedPath));
 	}
 	Out.NotWritten.Sort();
-	Out.WriteWaitSeconds = Writes.GetWaitSeconds();
-}
-
-FPlayCheckMp4StillsOutcome WritePlayCheckMp4Stills(const FString& Mp4Path, const TConstArrayView<int32> Frames, const TConstArrayView<FString> Paths,
-	const FIntPoint PictureSize, IImageWrapperModule& ImageWrapperModule, const std::atomic<bool>& bCancel)
-{
-	FPlayCheckMp4StillsOutcome Outcome;
-	const double StartSeconds = FPlatformTime::Seconds();
-	// Before the mp4 is opened: a cancelled task may be running on a thread Media Foundation must not decode on.
-	if (bCancel.load(std::memory_order_relaxed))
-	{
-		Outcome.Pngs.bCancelled = true;
-		Outcome.Pngs.FirstNotReached = 0;
-		return Outcome;
-	}
-	FString JoinNote;
-	const TUniquePtr<IPlayCheckFrameSource> Source = OpenPlayCheckMp4FrameSource(Mp4Path, TArray<TSharedPtr<FJsonObject>>(), PictureSize, JoinNote,
-		Outcome.OpenError);
-	if (Source.IsValid())
-	{
-		WritePlayCheckFramePngs(*Source, Frames, Paths, ImageWrapperModule, &bCancel, Outcome.Pngs);
-		Outcome.FrameSize = Source->GetFrameSize();
-		Outcome.Stats = Source->GetStats();
-	}
-	Outcome.Seconds = FPlatformTime::Seconds() - StartSeconds;
-	return Outcome;
 }
 
 bool ResolvePlayCheckFrameSelection(const FPlayCheckFrameSelection& Selection, const IPlayCheckFrameSource& Source, const int32 MaxFrames,
@@ -574,25 +549,41 @@ static FPlayCheckContactSheetResult MakeContactSheetNow(const FPlayCheckContactS
 	using namespace PlayCheckStillsPrivate;
 	TRACE_CPUPROFILER_EVENT_SCOPE(PlayCheckStills_Sheet);
 	FPlayCheckContactSheetResult Result;
-	if (Request.Columns < 1 || Request.Columns > FPlayCheckStills::MaxGridSide || Request.Rows < 1 || Request.Rows > FPlayCheckStills::MaxGridSide)
+	// With no player named, a run of several is drawn side by side: a column each, a row per moment of the first one's recording.
+	const TArray<int32> RunPlayers = Request.Player == INDEX_NONE ? FindPlayCheckRunPlayers(Request.Run) : TArray<int32>();
+	const bool bSideBySide = RunPlayers.Num() > 1;
+	if ((!bSideBySide && (Request.Columns < 1 || Request.Columns > FPlayCheckStills::MaxGridSide))
+		|| Request.Rows < 1 || Request.Rows > FPlayCheckStills::MaxGridSide)
 	{
 		Result.Error = FString::Printf(TEXT("a %dx%d grid is out of range; Columns and Rows are each 1..%d"), Request.Columns, Request.Rows,
 			FPlayCheckStills::MaxGridSide);
 		return Result;
 	}
-	if (IsCancelled(bCancel))
+	const int32 Columns = bSideBySide ? RunPlayers.Num() : Request.Columns;
+	TArray<TUniquePtr<IPlayCheckFrameSource>> Recordings;
+	TArray<FPlayCheckStillsSource> Sources;
+	for (int32 Column = 0; Column < (bSideBySide ? Columns : 1); ++Column)
 	{
-		Result.Error = ShuttingDownError;
-		return Result;
+		if (IsCancelled(bCancel))
+		{
+			Result.Error = ShuttingDownError;
+			return Result;
+		}
+		if (!OpenRecording(Request.Run, bSideBySide ? RunPlayers[Column] : Request.Player, Recordings.AddDefaulted_GetRef(),
+				Sources.AddDefaulted_GetRef(), Result.Error))
+		{
+			return Result;
+		}
 	}
-	TUniquePtr<IPlayCheckFrameSource> Frames;
+	Result.Source = Sources[0];
+	const IPlayCheckFrameSource* const Frames = Recordings[0].Get();
 	TArray<int32> Selected;
-	if (!OpenRecording(Request.Run, Request.Player, Frames, Result.Source, Result.Error)
-		|| !ChoosePlayCheckSheetFrames(*Frames, Request.FromSeconds, Request.ToSeconds, Request.Columns * Request.Rows, Selected, Result.Error))
+	if (!ChoosePlayCheckSheetFrames(*Frames, Request.FromSeconds, Request.ToSeconds, bSideBySide ? Request.Rows : Columns * Request.Rows, Selected,
+			Result.Error))
 	{
 		return Result;
 	}
-	const FString OutputDirectory = Result.Source.Directory / StillsFolderName;
+	const FString OutputDirectory = (bSideBySide ? Request.Run : Result.Source.Directory) / StillsFolderName;
 	if (!IFileManager::Get().MakeDirectory(*OutputDirectory, /*Tree=*/true))
 	{
 		Result.Error = FString::Printf(TEXT("could not create %s"), *OutputDirectory);
@@ -603,49 +594,92 @@ static FPlayCheckContactSheetResult MakeContactSheetNow(const FPlayCheckContactS
 	const FIntPoint FrameSize = Result.Source.FrameSize;
 	const double FitScale = FMath::Min(static_cast<double>(SheetTileWidth) / FrameSize.X, static_cast<double>(SheetTileHeight) / FrameSize.Y);
 	const FIntPoint TileSize(FMath::Max(1, FMath::RoundToInt(FrameSize.X * FitScale)), FMath::Max(1, FMath::RoundToInt(FrameSize.Y * FitScale)));
-	const int32 RowsUsed = FMath::DivideAndRoundUp(Selected.Num(), Request.Columns);
-	const FIntPoint SheetSize(Request.Columns * TileSize.X, RowsUsed * TileSize.Y);
+	const int32 TileCount = bSideBySide ? Selected.Num() * Columns : Selected.Num();
+	const int32 RowsUsed = FMath::DivideAndRoundUp(TileCount, Columns);
+	const FIntPoint SheetSize(Columns * TileSize.X, RowsUsed * TileSize.Y);
 	TArray<FColor> SheetPixels;
 	SheetPixels.Init(FColor::Black, SheetSize.X * SheetSize.Y);
 	const int32 LabelScale = FMath::Clamp(TileSize.X / 140, 1, 4);
 	const int32 LabelLineAdvance = (PlayCheckTimecodeFont::GlyphHeight + 3) * LabelScale;
 	TArray<FColor> FramePixels;
+	TArray<FColor> FittedPixels;
 	TArray<FColor> TilePixels;
 	TArray<TSharedPtr<FJsonValue>> TileEntries;
-	for (int32 Tile = 0; Tile < Selected.Num(); ++Tile)
+	for (int32 Tile = 0; Tile < TileCount; ++Tile)
 	{
 		if (IsCancelled(bCancel))
 		{
 			Result.Error = ShuttingDownError;
 			return Result;
 		}
-		const FPlayCheckSourceFrame& Frame = Frames->GetFrames()[Selected[Tile]];
-		if (!Frames->ReadFrame(Frame.Index, FramePixels, Result.Error))
+		const int32 Column = bSideBySide ? Tile % Columns : 0;
+		IPlayCheckFrameSource& TileFrames = *Recordings[Column];
+		const FPlayCheckSourceFrame& Moment = Frames->GetFrames()[Selected[bSideBySide ? Tile / Columns : Tile]];
+		// Another player's frame is the nearest in wall clock of its frames that have one; in each mp4's own time for a
+		// moment with no wall clock, or a player with none.
+		const double MomentClock = GetWallClock(Moment);
+		const bool bByClock = MomentClock >= 0.0
+			&& TileFrames.GetFrames().ContainsByPredicate([](const FPlayCheckSourceFrame& Other) { return GetWallClock(Other) >= 0.0; });
+		const FPlayCheckSourceFrame& Frame = Column == 0 ? Moment : *Algo::MinElementBy(TileFrames.GetFrames(),
+			[&Moment, MomentClock, bByClock](const FPlayCheckSourceFrame& Other)
+			{
+				if (!bByClock)
+				{
+					return FMath::Abs(Other.TimeSeconds - Moment.TimeSeconds);
+				}
+				const double Clock = GetWallClock(Other);
+				return Clock >= 0.0 ? FMath::Abs(Clock - MomentClock) : TNumericLimits<double>::Max();
+			});
+		if (!TileFrames.ReadFrame(Frame.Index, FramePixels, Result.Error))
 		{
 			return Result;
 		}
-		TilePixels.SetNumUninitialized(TileSize.X * TileSize.Y);
-		FImageCore::ResizeImage(FImageView(FramePixels.GetData(), FrameSize.X, FrameSize.Y, EGammaSpace::sRGB),
-			FImageView(TilePixels.GetData(), TileSize.X, TileSize.Y, EGammaSpace::sRGB));
-		FPlayCheckStill Still = MakeStill(Frame, Result.Source.Directory);
+		// A player's frame of another shape is fitted inside the tile with its shape kept, on black.
+		const FIntPoint SourceSize = Sources[Column].FrameSize;
+		const double TileFit = FMath::Min(static_cast<double>(TileSize.X) / SourceSize.X, static_cast<double>(TileSize.Y) / SourceSize.Y);
+		const FIntPoint FittedSize = SourceSize == FrameSize ? TileSize
+			: FIntPoint(FMath::Clamp(FMath::RoundToInt(SourceSize.X * TileFit), 1, TileSize.X), FMath::Clamp(FMath::RoundToInt(SourceSize.Y * TileFit), 1, TileSize.Y));
+		FittedPixels.SetNumUninitialized(FittedSize.X * FittedSize.Y);
+		FImageCore::ResizeImage(FImageView(FramePixels.GetData(), SourceSize.X, SourceSize.Y, EGammaSpace::sRGB),
+			FImageView(FittedPixels.GetData(), FittedSize.X, FittedSize.Y, EGammaSpace::sRGB));
+		TilePixels.Init(FColor::Black, TileSize.X * TileSize.Y);
+		const FIntPoint FittedOrigin = (TileSize - FittedSize) / 2;
+		for (int32 Row = 0; Row < FittedSize.Y; ++Row)
+		{
+			FMemory::Memcpy(&TilePixels[(FittedOrigin.Y + Row) * TileSize.X + FittedOrigin.X], &FittedPixels[Row * FittedSize.X],
+				static_cast<SIZE_T>(FittedSize.X) * sizeof(FColor));
+		}
+		FPlayCheckStill Still = MakeStill(Frame, Sources[Column].Directory);
+		if (Column > 0)
+		{
+			// The result's Source, which a run frame file is read against, is the first player's.
+			Still.RunFrameFile.Reset();
+		}
 		PlayCheckTimecodeFont::DrawText(TilePixels, TileSize.X, TileSize.Y, LabelScale, LabelScale,
-			FString::Printf(TEXT("F%05d %.3fS"), Frame.Index, Frame.TimeSeconds), LabelScale, AtlasOrNull);
+			FString::Printf(TEXT("%sF%05d %.3fS"), bSideBySide ? *FString::Printf(TEXT("P%d "), RunPlayers[Column]) : TEXT(""), Frame.Index,
+				Frame.TimeSeconds),
+			LabelScale, AtlasOrNull);
 		if (Still.WorldElapsedTime >= 0.0)
 		{
 			PlayCheckTimecodeFont::DrawText(TilePixels, TileSize.X, TileSize.Y, LabelScale, LabelScale + LabelLineAdvance,
 				FString::Printf(TEXT("WORLD %.3fS"), Still.WorldElapsedTime), LabelScale, AtlasOrNull);
 		}
-		const FIntPoint Origin((Tile % Request.Columns) * TileSize.X, (Tile / Request.Columns) * TileSize.Y);
+		const FIntPoint Origin((Tile % Columns) * TileSize.X, (Tile / Columns) * TileSize.Y);
 		for (int32 Row = 0; Row < TileSize.Y; ++Row)
 		{
 			FMemory::Memcpy(&SheetPixels[(Origin.Y + Row) * SheetSize.X + Origin.X], &TilePixels[Row * TileSize.X], static_cast<SIZE_T>(TileSize.X) * sizeof(FColor));
 		}
-		TileEntries.Add(MakeShared<FJsonValueObject>(MakeFrameEntry(Frame)));
+		const TSharedRef<FJsonObject> TileEntry = MakeFrameEntry(Frame);
+		if (bSideBySide)
+		{
+			TileEntry->SetNumberField(TEXT("player"), RunPlayers[Column]);
+		}
+		TileEntries.Add(MakeShared<FJsonValueObject>(TileEntry));
 		Result.Tiles.Add(MoveTemp(Still));
 	}
 
 	const FString SheetPath = OutputDirectory / FString::Printf(TEXT("%s_mp4_sheet_%05d-%05d_%dx%d.png"), *MakeFilePrefix(Result.Source),
-		Selected[0], Selected.Last(), Request.Columns, Request.Rows);
+		Selected[0], Selected.Last(), Columns, Request.Rows);
 	if (!WritePng(ImageWrapperModule, SheetPath, SheetPixels, SheetSize))
 	{
 		Result.Error = FString::Printf(TEXT("could not write %s"), *SheetPath);
@@ -654,7 +688,7 @@ static FPlayCheckContactSheetResult MakeContactSheetNow(const FPlayCheckContactS
 	}
 	Result.PngPath = SheetPath;
 	Result.Size = SheetSize;
-	Result.Columns = Request.Columns;
+	Result.Columns = Columns;
 	Result.Rows = RowsUsed;
 	Result.TileSize = TileSize;
 	Result.IndexPath = OutputDirectory / MakeIndexFilename(Result.Source);

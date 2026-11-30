@@ -276,6 +276,10 @@ bool FPlayCheckInputUsedSetTest::RunTest(const FString& Parameters)
 	const TArray<int32> Expected = { 4, 1, 2, 3, 0 };
 	TestTrue(*FString::Printf(TEXT("used set and order: %s"), *FString::JoinBy(Frames.UsedInputs, TEXT(","), [](const int32 Index) { return FString::FromInt(Index); })),
 		Frames.UsedInputs == Expected);
+	// The live display's window: open-ended from the frame a capture began on.
+	const int64 OpenWindow[] = { 95, TNumericLimits<int64>::Max() };
+	TestTrue(TEXT("an input held when an open-ended window opens is used, with every input changed after it"),
+		UE::PlayCheck::DeriveInputFrames(Record, OpenWindow, 0).UsedInputs == Expected);
 	TestEqual(TEXT("display group of a trigger"), UE::PlayCheck::GetInputDisplayGroup(Record.Inputs[2]), 1);
 	TestEqual(TEXT("display group of a Boolean"), UE::PlayCheck::GetInputDisplayGroup(Record.Inputs[0]), 3);
 	TestTrue(TEXT("input used only before the range shows nothing"), !Frames.Frames.ContainsByPredicate(

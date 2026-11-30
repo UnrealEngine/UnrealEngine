@@ -62,7 +62,7 @@ public class PlayCheck : ModuleRules
 		}
 
 		// UE6 lets a UFUNCTION return a UAsyncFunctionResult that Python awaits natively, and the capture
-		// subsystem returns one from CaptureAsync / PostprocessAsync. The module does not exist before 6.0;
+		// subsystem returns one from CaptureAsync. The module does not exist before 6.0;
 		// the header and source blocks that use it are gated on UE_VERSION_NEWER_THAN_OR_EQUAL(6, 0, 0),
 		// which UHT evaluates too.
 		if (Target.Version.MajorVersion >= 6)

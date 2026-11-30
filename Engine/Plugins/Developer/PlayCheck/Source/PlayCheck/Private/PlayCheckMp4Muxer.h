@@ -26,7 +26,7 @@ enum class EPlayCheckMp4MuxWrite : uint8
 //
 // All calls must come from one thread at a time, in order (the realtime recorder drives it from the
 // game thread). Windows-only; on other platforms every method is a no-op that fails, so the
-// recorder soft-fails the mp4 and still delivers PNG frames + contact sheets.
+// recorder soft-fails the mp4.
 class FPlayCheckMp4Muxer
 {
 public:

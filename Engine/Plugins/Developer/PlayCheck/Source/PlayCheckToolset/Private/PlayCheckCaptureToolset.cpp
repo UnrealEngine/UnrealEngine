@@ -37,15 +37,7 @@ void FPlayCheckCaptureSettings::ApplyTo(FPlayCheckCaptureOptions& Options) const
 	Options.Every = Every.Get(Options.Every);
 	Options.RecordFps = RecordFps.Get(Options.RecordFps);
 	Options.BitrateKbps = BitrateKbps.Get(Options.BitrateKbps);
-	Options.SampleEvery = SampleEvery.Get(Options.SampleEvery);
 	Options.Stills = Stills.Get(Options.Stills);
-	Options.SheetCols = SheetCols.Get(Options.SheetCols);
-	Options.SheetRows = SheetRows.Get(Options.SheetRows);
-	Options.TileWidth = TileWidth.Get(Options.TileWidth);
-	Options.TileHeight = TileHeight.Get(Options.TileHeight);
-	Options.OverviewTiles = OverviewTiles.Get(Options.OverviewTiles);
-	Options.OverviewTileHeight = OverviewTileHeight.Get(Options.OverviewTileHeight);
-	Options.OverviewCols = OverviewCols.Get(Options.OverviewCols);
 	Options.PlaybackFps = PlaybackFps.Get(Options.PlaybackFps);
 	Options.WarmupFrames = WarmupFrames.Get(Options.WarmupFrames);
 	Options.bSettleLighting = bSettleLighting.Get(Options.bSettleLighting);
@@ -54,9 +46,6 @@ void FPlayCheckCaptureSettings::ApplyTo(FPlayCheckCaptureOptions& Options) const
 		Options.Resolution = Resolution;
 	}
 	Options.bShowUI = bShowUI.Get(Options.bShowUI);
-	Options.bTimecode = bTimecode.Get(Options.bTimecode);
-	Options.TimecodeScale = TimecodeScale.Get(Options.TimecodeScale);
-	Options.bCameraTelemetry = bCameraTelemetry.Get(Options.bCameraTelemetry);
 	Options.bInputData = bInputData.Get(Options.bInputData);
 	Options.bInputBurnIn = bInputBurnIn.Get(Options.bInputBurnIn);
 	Options.Players = Players.Get(Options.Players);
@@ -73,7 +62,7 @@ namespace
 	// agent's context than the detail it adds; contact sheets and 1440p frames fit.
 	constexpr int32 MaxReturnedImageEdge = 2560;
 	// The most pixels GetCaptureImage decodes. The full image is decoded on the game thread before it is
-	// scaled, and the capture options allow a dense sheet of about 2 GB decoded; 64M pixels (an 8K
+	// scaled; 64M pixels (an 8K
 	// square) is 256 MB at 8 bits a channel, as every image PlayCheck writes is, and twice that for a
 	// 16-bit PNG.
 	constexpr int64 MaxDecodedImagePixels = 64LL * 1024 * 1024;
@@ -318,60 +307,6 @@ FPlayCheckCaptureStatus UPlayCheckCaptureToolset::GetCaptureStatus()
 	return Status;
 }
 
-UPlayCheckCaptureAsyncResult* UPlayCheckCaptureToolset::Postprocess(const FString& RunDirectory, const TOptional<FPlayCheckCaptureSettings>& Settings)
-{
-	// The checked path is the one passed on, so nothing downstream can resolve the caller's string
-	// against another base and open a directory that never passed the check.
-	const FString FullRunDirectory = UE::PlayCheckToolset::ResolveUnderCaptureRoot(RunDirectory);
-	if (FullRunDirectory.IsEmpty())
-	{
-		UPlayCheckCaptureAsyncResult* const Refused = NewObject<UPlayCheckCaptureAsyncResult>();
-		Refused->SetError(UE::PlayCheckToolset::DescribeOutsideCaptureRoot(TEXT("RunDirectory"), RunDirectory));
-		return Refused;
-	}
-	FPlayCheckCaptureOptions Options;
-	if (Settings.IsSet())
-	{
-		Settings->ApplyTo(Options);
-	}
-	return UPlayCheckCaptureSubsystem::GetPlayCheckCaptureSubsystem()->PostprocessAsync(FullRunDirectory, Options);
-}
-
-FPlayCheckComposeCapturesResult UPlayCheckCaptureToolset::ComposeCaptures(const TArray<FString>& Inputs, const bool bSideBySide, const FString& OutputPath)
-{
-	// As Postprocess: the checked full paths are the ones passed on.
-	FString FullOutputPath;
-	if (!OutputPath.IsEmpty())
-	{
-		FullOutputPath = UE::PlayCheckToolset::RequireUnderCaptureRoot(TEXT("OutputPath"), OutputPath);
-		if (FullOutputPath.IsEmpty())
-		{
-			return FPlayCheckComposeCapturesResult();
-		}
-		if (!FPaths::GetExtension(FullOutputPath).Equals(TEXT("mp4"), ESearchCase::IgnoreCase))
-		{
-			UE::PlayCheckToolset::RaiseToolError(FString::Printf(TEXT("OutputPath %s must be an .mp4"), *OutputPath));
-			return FPlayCheckComposeCapturesResult();
-		}
-	}
-	TArray<FString> FullInputs;
-	for (const FString& Input : Inputs)
-	{
-		const FString FullInput = UE::PlayCheckToolset::RequireUnderCaptureRoot(TEXT("Input"), Input);
-		if (FullInput.IsEmpty())
-		{
-			return FPlayCheckComposeCapturesResult();
-		}
-		FullInputs.Add(FullInput);
-	}
-	FPlayCheckComposeCapturesResult Result = UPlayCheckCaptureSubsystem::GetPlayCheckCaptureSubsystem()->ComposeCaptures(FullInputs, bSideBySide, FullOutputPath);
-	if (!Result.bSuccess)
-	{
-		UE::PlayCheckToolset::RaiseToolError(FString::Printf(TEXT("compose failed (%s): %s"), *Result.Status, *Result.FailureReason));
-	}
-	return Result;
-}
-
 UPlayCheckScreenshotAsyncResult* UPlayCheckCaptureToolset::Screenshot(const FString& Tag, const TOptional<TArray<int32>>& Players, const bool bShowUI,
 	const float TimeoutSeconds)
 {
@@ -467,7 +402,7 @@ UPlayCheckStillsAsyncResult* UPlayCheckCaptureToolset::ExtractStills(const FStri
 {
 	UPlayCheckStillsAsyncResult* const Result = NewObject<UPlayCheckStillsAsyncResult>();
 	FPlayCheckStillsRequest Request;
-	// As Postprocess: the checked full path is the one passed on.
+	// The checked full path is the one passed on.
 	Request.Run = UE::PlayCheckToolset::ResolveUnderCaptureRoot(Run);
 	if (Request.Run.IsEmpty())
 	{
@@ -579,7 +514,7 @@ FToolsetImage UPlayCheckCaptureToolset::GetCaptureImage(const FString& ImagePath
 	if (HeaderPixels > UE::PlayCheckToolset::MaxDecodedImagePixels)
 	{
 		UE::PlayCheckToolset::RaiseToolError(FString::Printf(
-			TEXT("%s is %lldx%lld, %lld pixels, more than the %lld this tool decodes -- read the overview sheet, a frame, or a sheet composed with fewer or smaller tiles"),
+			TEXT("%s is %lldx%lld, %lld pixels, more than the %lld this tool decodes -- read a still, or a sheet made with fewer tiles"),
 			*FullPath, HeaderReader->GetWidth(), HeaderReader->GetHeight(), HeaderPixels, UE::PlayCheckToolset::MaxDecodedImagePixels));
 		return Image;
 	}

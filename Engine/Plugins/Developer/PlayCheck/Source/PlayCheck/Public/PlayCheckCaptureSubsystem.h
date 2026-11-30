@@ -22,7 +22,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FPlayCheckCaptureCompletedSignature,
 	const FPlayCheckCaptureResult&, Result);
 
 #if UE_VERSION_NEWER_THAN_OR_EQUAL(6, 0, 0)
-// What CaptureAsync, PostprocessAsync and WaitForCaptureAsync return. Awaiting it gives Value, the run's
+// What CaptureAsync and WaitForCaptureAsync return. Awaiting it gives Value, the run's
 // result, or fails with Error. The subsystem completes it on the game thread when the run with RunToken
 // delivers its result, or at once when the run was refused.
 UCLASS(BlueprintType, MinimalAPI)
@@ -70,8 +70,8 @@ public:
 	static UE_API UPlayCheckCaptureSubsystem* GetPlayCheckCaptureSubsystem();
 
 	// Begin a capture and return its run token, or 0 with the reason in OutError when it could not
-	// start: an empty Tag, an out-of-range option, or a run still in flight (a run that is composing
-	// or encoding counts -- its result is still to come). int64 because Blueprint has no uint64; the
+	// start: an empty Tag, an out-of-range option, or a run still in flight (a run still writing its
+	// files counts -- its result is still to come). int64 because Blueprint has no uint64; the
 	// value is an opaque handle, not arithmetic.
 	//
 	// Options.Seconds > 0 arms an automatic stop, making a fixed-length capture a single call (under
@@ -83,12 +83,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "PlayCheck")
 	UE_API int64 StartCapture(const FPlayCheckCaptureOptions& Options, FString& OutError);
 
-	// End the in-flight capture. Composition continues asynchronously; OnCaptureCompleted fires when
+	// End the in-flight capture. Its files are finished asynchronously; OnCaptureCompleted fires when
 	// the artifacts exist. Returns false when nothing was in flight.
 	UFUNCTION(BlueprintCallable, Category = "PlayCheck")
 	UE_API bool StopCapture();
 
-	// True only while frames are being collected. False again while the sheets and the mp4 are
+	// True only while frames are being collected. False again while the mp4 and the manifest are
 	// still being written -- poll GetCaptureState to learn when a run's files exist.
 	UFUNCTION(BlueprintPure, Category = "PlayCheck")
 	bool IsCapturing() const;
@@ -98,33 +98,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "PlayCheck")
 	UE_API EPlayCheckCaptureState GetCaptureState() const;
 
-	// The most recent result this subsystem delivered through OnCaptureCompleted, from a capture or
-	// a backfill started through it or the console. RunToken is 0 when no run has finished yet.
+	// The most recent result this subsystem delivered through OnCaptureCompleted, from a capture
+	// started through it or the console. RunToken is 0 when no run has finished yet.
 	UFUNCTION(BlueprintPure, Category = "PlayCheck")
 	UE_API FPlayCheckCaptureResult GetLastResult() const;
-
-	// Re-compose an existing run's contact sheets, overview and mp4 from the frames already on disk
-	// (a "backfill"), and rewrite its manifest.json. Returns a run token, or 0 with the reason in
-	// OutError; completion is reported through OnCaptureCompleted exactly as for a live capture.
-	//
-	// RunDirectory is a capture run directory holding manifest.json. Only the sheet, tile,
-	// overview and PlaybackFps fields of Options change the result, though every field is still
-	// range-checked as for a capture -- the timing and cadence come
-	// from the manifest, because they describe how the frames on disk were filmed. Frames are never
-	// re-stamped.
-	UFUNCTION(BlueprintCallable, Category = "PlayCheck")
-	int64 Postprocess(const FString& RunDirectory, const FPlayCheckCaptureOptions& Options, FString& OutError);
-
-	// Re-encode finished runs from their PNG frames into one H.264 mp4, in-process. Inputs are Fixed
-	// or Dilation run directories holding manifest.json, in playback order; an .mp4 or a Realtime run
-	// is refused. bSideBySide=false plays them one after another as a reel at the first input's size;
-	// true places exactly two side by side, the second scaled to the first's height. The output runs
-	// at the first input's playback rate. OutputPath empty writes under Saved/Capture/_compose/.
-	// Synchronous: blocks the calling thread while a worker encodes.
-	UFUNCTION(BlueprintCallable, Category = "PlayCheck",
-		meta = (AdvancedDisplay = "2", AutoCreateRefTerm = "OutputPath"))
-	UE_API FPlayCheckComposeCapturesResult ComposeCaptures(const TArray<FString>& Inputs, bool bSideBySide,
-		const FString& OutputPath = TEXT(""));
 
 #if UE_VERSION_NEWER_THAN_OR_EQUAL(6, 0, 0)
 	// UE6: a fixed-length capture as one awaitable -- StartCapture, then the result of that run.
@@ -134,20 +111,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "PlayCheck")
 	UE_API UPlayCheckCaptureAsyncResult* CaptureAsync(const FPlayCheckCaptureOptions& Options);
 
-	// UE6: Postprocess as one awaitable, completed exactly as CaptureAsync's result is.
-	UFUNCTION(BlueprintCallable, Category = "PlayCheck")
-	UE_API UPlayCheckCaptureAsyncResult* PostprocessAsync(const FString& RunDirectory, const FPlayCheckCaptureOptions& Options);
-
-	// UE6: the result of a run already started through StartCapture, Postprocess or the console,
+	// UE6: the result of a run already started through StartCapture or the console,
 	// completed when that run delivers -- at once when it is one of the last MaxRecentResults runs
 	// delivered. Completed at once with an Error for any other token.
 	UFUNCTION(BlueprintCallable, Category = "PlayCheck")
 	UE_API UPlayCheckCaptureAsyncResult* WaitForCaptureAsync(int64 RunToken);
 #endif
 
-	// Fires on the game thread when a capture or backfill started through this subsystem (or the
+	// Fires on the game thread when a capture started through this subsystem (or the
 	// capture.start console command) has finished -- successfully or not -- and its artifacts are on
-	// disk. Match Result.RunToken against the token StartCapture / Postprocess returned. The exception
+	// disk. Match Result.RunToken against the token StartCapture returned. The exception
 	// is a token the module had no result for at shutdown, or could not collect: it fails with an empty
 	// RunDirectory, no manifest and no frames. A run aborted while still live keeps its directory and
 	// manifest, whatever its Mp4Status says.
@@ -167,7 +140,7 @@ private:
 	TArray<FPlayCheckCaptureResult> RecentResults;
 
 	// Set when Deinitialize begins. A run started after it would never be delivered to this subsystem,
-	// so StartCapture and Postprocess refuse from then on.
+	// so StartCapture refuses from then on.
 	bool bDeinitializing = false;
 
 	FDelegateHandle CaptureCompletedHandle;

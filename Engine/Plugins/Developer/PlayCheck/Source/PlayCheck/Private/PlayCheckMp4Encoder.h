@@ -46,9 +46,6 @@ const TCHAR* DescribePlayCheckMp4Contents(EPlayCheckMp4Contents Contents);
 // holds no frame, else moved aside to <name>.partial.<date-time>.mp4 without retrying; one that cannot be read, deleted
 // or moved stays, and the new file gets a timestamped name instead. OutNote says what was kept; logged as OwnerName.
 FString ClaimPlayCheckPartialPath(const FString& AbsoluteMp4Path, const TCHAR* OwnerName, FString& OutNote);
-// Whether Filename is one of Tag's partial files as ClaimPlayCheckPartialPath names them, and not a published mp4 whose tag
-// happens to contain ".partial.".
-bool IsPlayCheckPartialMp4Filename(const FString& Filename, const FString& Tag);
 
 #if PLATFORM_WINDOWS
 // The system's description of a COM or Media Foundation HRESULT, for the encoder's and decoder's errors.
@@ -112,9 +109,6 @@ public:
 	// frame to frame.
 	bool WriteFrameInPlaceAt(const int32 Width, const int32 Height, TFunctionRef<void(FColor* OutPixels)> Fill, const int64 SampleTimeHns,
 		const int64 DurationHns, const bool bForceKeyframe);
-
-	// WriteFrame of a source-size frame a row at a time, as ConvertBgraRowsToI420 reads it; the source must fit unscaled.
-	bool WriteFrameRows(TFunctionRef<const FColor*(int32 Row, FColor* Scratch)> GetRow);
 
 	// Flushes and closes the container, then moves the partial file over AbsoluteMp4Path. Once only.
 	// False when either step fails; a container that finalized but could not be moved stays at the
@@ -216,11 +210,6 @@ namespace UE::PlayCheck
 		const int32 KeyframeIntervalFrames,
 		TFunctionRef<bool(int32 FrameIndex, TArray<FColor>& OutPixels, int32& OutWidth, int32& OutHeight, FString& OutError)> ProduceFrame,
 		const std::atomic<bool>& bCancelRequested);
-
-	// EncodeFrameSequence of Width x Height frames: ProduceFrame readies frame FrameIndex, then WriteFrameRows reads it through GetRow.
-	FPlayCheckMp4EncodeOutcome EncodeFrameRowsSequence(const FString& AbsoluteMp4Path, const int32 FrameCount, const int32 Fps,
-		const int32 KeyframeIntervalFrames, const int32 Width, const int32 Height, TFunctionRef<bool(int32 FrameIndex, FString& OutError)> ProduceFrame,
-		TFunctionRef<const FColor*(int32 Row, FColor* Scratch)> GetRow, const std::atomic<bool>& bCancelRequested);
 
 	// EncodeFrameSequence on a background UE::Tasks worker, never cancelled, blocking the caller until it
 	// finishes. The producer is moved into the task and called only from the worker. Without worker

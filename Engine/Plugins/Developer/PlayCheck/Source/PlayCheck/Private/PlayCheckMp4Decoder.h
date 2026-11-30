@@ -23,7 +23,7 @@ TArray<FPlayCheckMp4Sample> ReadPlayCheckMp4Samples(const FString& Path, FString
 
 // FPlayCheckMp4Decoder: reads an .mp4 back into top-down 8-bit BGRA frames with their presentation times, through
 // a Media Foundation IMFSourceReader whose Video Processor MFT converts the first video stream to RGB32. It only ever
-// opens mp4s PlayCheck wrote: to tile a run's per-client mp4s into one combined.mp4, and to hand back single frames.
+// opens mp4s PlayCheck wrote, to hand back their frames.
 // A frame is cropped to the stream's display aperture, so a decoder that pads to whole macroblocks still hands back
 // the size that was encoded.
 //

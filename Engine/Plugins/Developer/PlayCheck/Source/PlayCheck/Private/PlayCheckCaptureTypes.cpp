@@ -2,6 +2,7 @@
 
 #include "PlayCheckCaptureTypes.h"
 #include "PlayCheckBurstManager.h"
+#include "PlayCheckModule.h"
 #include "Algo/AllOf.h"
 #include "Misc/Paths.h"
 
@@ -14,9 +15,7 @@ FPlayCheckCaptureOptions::FPlayCheckCaptureOptions()
 	Timing = Defaults.bRealtime ? EPlayCheckCaptureTiming::Realtime
 		: Defaults.bFixedTimestep ? EPlayCheckCaptureTiming::Fixed
 		: EPlayCheckCaptureTiming::Dilation;
-	Stills = Defaults.Stills == EPlayCheckBurstStills::Sheets ? EPlayCheckCaptureStills::Sheets
-		: Defaults.Stills == EPlayCheckBurstStills::None ? EPlayCheckCaptureStills::None
-		: EPlayCheckCaptureStills::Auto;
+	Stills = EPlayCheckCaptureStills::None;
 	PRAGMA_RESTORE_UNREACHABLE_CODE_WARNINGS
 
 	FixedFps = Defaults.FixedFps;
@@ -24,22 +23,11 @@ FPlayCheckCaptureOptions::FPlayCheckCaptureOptions()
 	Every = Defaults.IntervalRenderFrames;
 	RecordFps = Defaults.RecordFps;
 	BitrateKbps = Defaults.BitrateKbps;
-	SampleEvery = Defaults.SampleEveryEncodedFrames;
-	SheetCols = Defaults.SheetGridCols;
-	SheetRows = Defaults.SheetGridRows;
-	TileWidth = Defaults.TileWidth;
-	TileHeight = Defaults.TileHeight;
-	OverviewTiles = Defaults.OverviewTileCount;
-	OverviewTileHeight = Defaults.OverviewTileHeight;
-	OverviewCols = Defaults.OverviewGridCols;
 	PlaybackFps = Defaults.PlaybackFpsRequested;
 	WarmupFrames = Defaults.WarmupFrames;
 	bSettleLighting = Defaults.bSettleLighting;
 	Resolution = Defaults.Resolution;
 	bShowUI = Defaults.bShowUI;
-	bTimecode = Defaults.bTimecode;
-	TimecodeScale = Defaults.TimecodeScale;
-	bCameraTelemetry = Defaults.bCameraTelemetry;
 	bInputData = Defaults.bInputData;
 	bInputBurnIn = Defaults.bInputBurnIn;
 	Players = Defaults.Players;
@@ -88,21 +76,8 @@ bool FPlayCheckCaptureOptions::ToBurstOptions(FPlayCheckBurstOptions& OutOptions
 	RequireWithin(TEXT("every"), Every, 1, FPlayCheckBurstOptions::MaxIntervalRenderFrames);
 	RequireWithin(bPaced ? TEXT("fps") : TEXT("record_fps"), PathRecordFps, 1, FPlayCheckBurstOptions::MaxFps);
 	RequireWithin(TEXT("bitrate_kbps"), BitrateKbps, 1000, FPlayCheckBurstOptions::MaxBitrateKbps);
-	RequireAtLeast(TEXT("sample_every"), SampleEvery, 1);
-	// The composer's sheet buffers are TArray<FColor> indexed by int32. Each dimension is bounded on
-	// its own so no product of two wraps, and the two budgets below refuse the combinations whose
-	// sheet would not fit -- the composer asserts that, and reaching the assert would crash the
-	// process after the whole capture was filmed.
-	RequireWithin(TEXT("sheet_cols"), SheetCols, 1, FPlayCheckBurstOptions::MaxSheetGridDimension);
-	RequireWithin(TEXT("sheet_rows"), SheetRows, 1, FPlayCheckBurstOptions::MaxSheetGridDimension);
-	RequireWithin(TEXT("tile_width"), TileWidth, 1, FPlayCheckBurstOptions::MaxTileDimension);
-	RequireWithin(TEXT("tile_height"), TileHeight, 1, FPlayCheckBurstOptions::MaxTileDimension);
-	RequireWithin(TEXT("overview_tiles"), OverviewTiles, 0, FPlayCheckBurstOptions::MaxOverviewTileCount);
-	RequireWithin(TEXT("overview_tile_height"), OverviewTileHeight, 1, FPlayCheckBurstOptions::MaxOverviewTileHeight);
-	RequireWithin(TEXT("overview_cols"), OverviewCols, 1, FPlayCheckBurstOptions::MaxOverviewGridCols);
 	RequireWithin(TEXT("playback_fps"), PlaybackFps, 0, FPlayCheckBurstOptions::MaxFps);
 	RequireAtLeast(TEXT("warmup_frames"), WarmupFrames, 0);
-	RequireWithin(TEXT("timecode_scale"), TimecodeScale, 1, 16);
 	// A Fixed window becomes a frame count, which must fit the int32 it is counted in.
 	if (OutError.IsEmpty() && PathTiming == EPlayCheckCaptureTiming::Fixed
 		&& static_cast<double>(Seconds) * PathFixedFps > static_cast<double>(MAX_int32))
@@ -135,37 +110,6 @@ bool FPlayCheckCaptureOptions::ToBurstOptions(FPlayCheckBurstOptions& OutOptions
 		return false;
 	}
 
-	// A fitted dense tile never exceeds its box, so the box is the dense sheet's worst case.
-	const int64 DenseSheetPixels = static_cast<int64>(SheetCols) * TileWidth * static_cast<int64>(SheetRows) * TileHeight;
-	if (DenseSheetPixels > MAX_int32)
-	{
-		OutError = FString::Printf(
-			TEXT("sheet_cols x tile_width by sheet_rows x tile_height (%d x %d by %d x %d) is a %lld-pixel contact sheet, more than the %d one sheet can index -- lower the grid or the tile box"),
-			SheetCols, TileWidth, SheetRows, TileHeight, DenseSheetPixels, MAX_int32);
-		return false;
-	}
-
-	// The overview's tile width follows the source aspect, so its worst case is taken at the widest
-	// source the bounds budget for; the composer refuses by name an overview of a wider one.
-	if (OverviewTiles > 0)
-	{
-		// The composer lays out no more columns than it has tiles.
-		const int64 ComposedOverviewCols = FMath::Min(OverviewCols, OverviewTiles);
-		const int64 OverviewRows = FMath::DivideAndRoundUp(static_cast<int64>(OverviewTiles), ComposedOverviewCols);
-		const int64 WidestOverviewTileWidth =
-			static_cast<int64>(OverviewTileHeight) * FPlayCheckBurstOptions::MaxCheckedOverviewSourceAspect;
-		const int64 OverviewSheetPixels =
-			ComposedOverviewCols * WidestOverviewTileWidth * OverviewRows * OverviewTileHeight;
-		if (OverviewSheetPixels > MAX_int32)
-		{
-			OutError = FString::Printf(
-				TEXT("overview_tiles=%d at overview_tile_height=%d in overview_cols=%d can compose a %lld-pixel overview (for a source up to %d:1), more than the %d one sheet can index -- lower overview_tiles, overview_tile_height or overview_cols"),
-				OverviewTiles, OverviewTileHeight, OverviewCols, OverviewSheetPixels,
-				FPlayCheckBurstOptions::MaxCheckedOverviewSourceAspect, MAX_int32);
-			return false;
-		}
-	}
-
 	OutOptions = FPlayCheckBurstOptions();
 	OutOptions.Label = Label;
 	OutOptions.bFixedTimestep = PathTiming == EPlayCheckCaptureTiming::Fixed;
@@ -185,25 +129,17 @@ bool FPlayCheckCaptureOptions::ToBurstOptions(FPlayCheckBurstOptions& OutOptions
 	OutOptions.IntervalRenderFrames = Every;
 	OutOptions.RecordFps = PathRecordFps;
 	OutOptions.BitrateKbps = BitrateKbps;
-	OutOptions.SampleEveryEncodedFrames = SampleEvery;
-	OutOptions.Stills = Stills == EPlayCheckCaptureStills::Sheets ? EPlayCheckBurstStills::Sheets
-		: Stills == EPlayCheckCaptureStills::None ? EPlayCheckBurstStills::None
-		: EPlayCheckBurstStills::Auto;
-	OutOptions.SheetGridCols = SheetCols;
-	OutOptions.SheetGridRows = SheetRows;
-	OutOptions.TileWidth = TileWidth;
-	OutOptions.TileHeight = TileHeight;
-	OutOptions.OverviewTileCount = OverviewTiles;
-	OutOptions.OverviewTileHeight = OverviewTileHeight;
-	OutOptions.OverviewGridCols = OverviewCols;
+	if (Stills != EPlayCheckCaptureStills::None)
+	{
+		UE_LOGF(LogPlayCheck, Warning,
+			"Stills is deprecated and ignored: a capture writes its mp4 and manifest only, no stills and no sheets. Ask for them afterwards with ExtractStills or MakeContactSheet.");
+	}
 	OutOptions.PlaybackFpsRequested = PlaybackFps;
 	OutOptions.WarmupFrames = WarmupFrames;
 	OutOptions.bSettleLighting = bSettleLighting;
 	OutOptions.Resolution = Resolution;
 	OutOptions.bShowUI = bShowUI;
-	OutOptions.bTimecode = bTimecode;
-	OutOptions.TimecodeScale = TimecodeScale;
-	OutOptions.bCameraTelemetry = bCameraTelemetry;
+
 	OutOptions.bInputData = bInputData;
 	OutOptions.bInputBurnIn = bInputBurnIn;
 	// Resolved, deduplicated and refused by number in the capture engine's Begin, which is the one place
@@ -215,8 +151,7 @@ bool FPlayCheckCaptureOptions::ToBurstOptions(FPlayCheckBurstOptions& OutOptions
 FPlayCheckCaptureResult FPlayCheckCaptureResult::FromBurstResult(const FPlayCheckBurstResult& BurstResult)
 {
 	// The engine builds run paths from FPaths::ProjectSavedDir(), which is relative to the binary
-	// directory in an editor process, while a backfill's are absolute -- so the same run came back
-	// under two spellings. Every published path is made absolute; an empty one stays empty rather
+	// directory in an editor process. Every published path is made absolute; an empty one stays empty rather
 	// than becoming the base directory.
 	const auto ToFullPath = [](const FString& Path)
 	{
@@ -233,13 +168,9 @@ FPlayCheckCaptureResult FPlayCheckCaptureResult::FromBurstResult(const FPlayChec
 	Result.RunTimestamp = BurstResult.RunTimestamp;
 	Result.RunDirectory = ToFullPath(BurstResult.OutputDirectory);
 	Result.ManifestPath = ToFullPath(BurstResult.ManifestPath);
-	Result.OverviewSheetPath = ToFullPath(BurstResult.OverviewSheetPath);
-	for (const FString& SheetPath : BurstResult.ContactSheetPaths)
-	{
-		Result.ContactSheetPaths.Add(ToFullPath(SheetPath));
-	}
+
 	Result.Mp4Path = ToFullPath(BurstResult.Mp4Path);
-	Result.Mp4MissingPlayers = BurstResult.Mp4MissingPlayers;
+
 	Result.Mp4FramesPath = ToFullPath(BurstResult.Mp4FramesPath);
 	Result.Mp4Status = BurstResult.Mp4Status;
 	Result.Mp4CodecUsed = BurstResult.Mp4CodecUsed;
@@ -267,11 +198,7 @@ FPlayCheckCaptureResult FPlayCheckCaptureResult::FromBurstResult(const FPlayChec
 		Client.Player = BurstClient.Player;
 		Client.Directory = ToFullPath(BurstClient.OutputDirectory);
 		Client.ManifestPath = ToFullPath(BurstClient.ManifestPath);
-		Client.OverviewSheetPath = ToFullPath(BurstClient.OverviewSheetPath);
-		for (const FString& SheetPath : BurstClient.ContactSheetPaths)
-		{
-			Client.ContactSheetPaths.Add(ToFullPath(SheetPath));
-		}
+
 		Client.Mp4Path = ToFullPath(BurstClient.Mp4Path);
 		Client.Mp4FramesPath = ToFullPath(BurstClient.Mp4FramesPath);
 		Client.Mp4Status = BurstClient.Mp4Status;

@@ -23,8 +23,8 @@ namespace PlayCheckInputDisplay
 		1,
 		TEXT("PlayCheck's live input display, the one global switch (Python: SetInputDisplay). 1 (default): while PlayCheck ")
 		TEXT("drives a player, that player's own window shows every input it can trigger, lit as PlayCheck drives them. 0: off, ")
-		TEXT("except during a Realtime capture with input_burn_in, which shows it in every filmed window PlayCheck drives. ")
-		TEXT("Saved Fixed and Dilation frames never contain the live display."),
+		TEXT("except during a capture that films it with input_burn_in, which shows it in every filmed window PlayCheck drives, ")
+		TEXT("listing only the inputs that capture has used."),
 		ECVF_Default);
 
 	TAutoConsoleVariable<int32> CVarAfterEffectFrames(
@@ -119,8 +119,12 @@ struct FPlayCheckInputDisplay::FPlayerDisplay
 	TSharedPtr<SBox> AnchorBox;
 	TSharedPtr<SPlayCheckInputDeck> Deck;
 
-	// In the order they were first seen. Nothing is removed or reordered while the overlay lives.
+	// In the order they were first seen. Nothing is removed or reordered while the overlay lives, but that a capture starting
+	// to film it with input_burn_in empties the list.
 	TArray<FDisplayedInput> Inputs;
+
+	// The run filming the player with input_burn_in, whose used inputs are the only ones listed; 0 when none does.
+	uint64 FilmingRunToken = 0;
 
 	// What the Deck was last given, to rebuild its content only when something changed.
 	bool bContentSet = false;
@@ -265,7 +269,7 @@ void FPlayCheckInputDisplay::Tick()
 				Hide(PlayerNumber, TEXT("its render mode is Headless"));
 				continue;
 			}
-			const bool bInputsChanged = RefreshInputs(Display, nullptr, false, Record);
+			const bool bInputsChanged = RefreshInputs(Display, &Player, false, Record, Demand);
 			UpdateContent(Display, Settings, bInputsChanged);
 			UpdateViewState(Display, Record, Demand, NowSeconds);
 			if (Display.bEffectsShown || Demand.RecordedFramesByPlayer.Contains(PlayerNumber))
@@ -343,7 +347,7 @@ void FPlayCheckInputDisplay::Tick()
 		{
 			Display.TicksSincePoll = 0;
 		}
-		const bool bInputsChanged = RefreshInputs(Display, &Player, bPollActions, Record);
+		const bool bInputsChanged = RefreshInputs(Display, &Player, bPollActions, Record, Demand);
 		UpdateContent(Display, Settings, bInputsChanged);
 		UpdateViewState(Display, Record, Demand, NowSeconds);
 		Display.IdleSinceSeconds.Reset();
@@ -425,11 +429,28 @@ void FPlayCheckInputDisplay::NoteNotShown(const int32 PlayerNumber, const FStrin
 }
 
 bool FPlayCheckInputDisplay::RefreshInputs(FPlayerDisplay& Display, const FPlayCheckPlayer* const Player, const bool bPollActions,
-	const FPlayCheckPlayerInputRecord* const Record)
+	const FPlayCheckPlayerInputRecord* const Record, const FPlayCheckLiveInputDisplayDemand& Demand)
 {
 	using namespace PlayCheckInputDisplay;
+	const uint64 FilmingRunToken = Demand.ForcedPlayers.Contains(Display.PlayerNumber) ? Demand.RunToken : 0;
+	const bool bFilmed = FilmingRunToken != 0;
+	const bool bFilmingChanged = FilmingRunToken != Display.FilmingRunToken;
+	if (bFilmingChanged)
+	{
+		Display.FilmingRunToken = FilmingRunToken;
+		Display.MergedRecordDriveCount = INDEX_NONE;
+		if (bFilmed)
+		{
+			Display.Inputs.Reset();
+			for (FRecordedInputView& View : Display.RecordedViews)
+			{
+				View.DisplayIndex = INDEX_NONE;
+			}
+		}
+	}
+
 	TArray<FInputCandidate> Candidates;
-	if (bPollActions && Player != nullptr)
+	if ((bPollActions || bFilmingChanged) && !bFilmed && Player != nullptr)
 	{
 		if (const APlayerController* const Controller = Player->Controller.Get())
 		{
@@ -449,17 +470,49 @@ bool FPlayCheckInputDisplay::RefreshInputs(FPlayerDisplay& Display, const FPlayC
 		Display.ReadEventSequence = 0;
 		Display.RecordedViews.Reset();
 	}
+	// A filmed display gains an entry with the entry's first event of the run, which no new drive need bring.
 	const bool bMergeRecord = Record != nullptr
-		&& (Record->Drives.Num() != Display.MergedRecordDriveCount || Record->Inputs.Num() != Display.RecordedViews.Num());
+		&& (Record->Drives.Num() != Display.MergedRecordDriveCount || Record->Inputs.Num() != Display.RecordedViews.Num()
+			|| (bFilmed && Record->LastEventSequence > Display.ReadEventSequence));
 	const int32 PreviousViewCount = Display.RecordedViews.Num();
 	if (bMergeRecord)
 	{
 		Display.MergedRecordDriveCount = Record->Drives.Num();
 		// The events already read stay with their entries; an entry only ever gains a place.
 		Display.RecordedViews.SetNum(Record->Inputs.Num());
-		for (int32 RecordIndex = 0; RecordIndex < Record->Inputs.Num(); ++RecordIndex)
+		if (bFilmed && bFilmingChanged)
 		{
-			Candidates.Add({ Record->Inputs[RecordIndex], RecordIndex });
+			// Held when the run's input window opened, or changed since: the inputs its manifest lists.
+			const int64 InputWindow[] = { Demand.FirstEngineFrame, TNumericLimits<int64>::Max() };
+			for (const int32 RecordIndex : UE::PlayCheck::DeriveInputFrames(*Record, InputWindow, 0).UsedInputs)
+			{
+				Candidates.Add({ Record->Inputs[RecordIndex], RecordIndex });
+			}
+		}
+		else if (bFilmed)
+		{
+			// From then on, the inputs of the events not read yet: the newest by Sequence, found from the end back.
+			TBitArray<> Unread(false, Record->Inputs.Num());
+			uint64 UnreadCount = FMath::Min<uint64>(Record->LastEventSequence - Display.ReadEventSequence, Record->Events.Num());
+			for (int32 EventIndex = Record->Events.Num() - 1; EventIndex >= 0 && UnreadCount > 0; --EventIndex)
+			{
+				if (Record->Events[EventIndex].Sequence > Display.ReadEventSequence)
+				{
+					Unread[Record->Events[EventIndex].InputIndex] = true;
+					--UnreadCount;
+				}
+			}
+			for (TConstSetBitIterator<> UnreadInput(Unread); UnreadInput; ++UnreadInput)
+			{
+				Candidates.Add({ Record->Inputs[UnreadInput.GetIndex()], UnreadInput.GetIndex() });
+			}
+		}
+		else
+		{
+			for (int32 RecordIndex = 0; RecordIndex < Record->Inputs.Num(); ++RecordIndex)
+			{
+				Candidates.Add({ Record->Inputs[RecordIndex], RecordIndex });
+			}
 		}
 	}
 
@@ -519,6 +572,12 @@ bool FPlayCheckInputDisplay::RefreshInputs(FPlayerDisplay& Display, const FPlayC
 		UE_LOGF(LogPlayCheck, Log, "input display on player %d: %d control(s) appended (%ls), %d now", Display.PlayerNumber, AppendedNames.Num(),
 			*FString::Join(AppendedNames, TEXT(", ")), Display.Inputs.Num());
 	}
+	if (bFilmingChanged && bFilmed)
+	{
+		UE_LOGF(LogPlayCheck, Log, "input display on player %d: a capture films it with input_burn_in, so it lists only the inputs that capture uses (%d so far: %ls)",
+			Display.PlayerNumber, AppendedNames.Num(), *FString::Join(AppendedNames, TEXT(", ")));
+		return true;
+	}
 	return !AppendedNames.IsEmpty();
 }
 
@@ -547,6 +606,8 @@ void FPlayCheckInputDisplay::UpdateContent(FPlayerDisplay& Display, const FPlayC
 	}
 	const FPlayCheckDeckLayout Layout = UE::PlayCheck::BuildDeckLayout(Controls, AvailableSize, Settings);
 	Display.Deck->SetContent(Layout, Controls, Settings);
+	// A filmed display whose capture has used no input yet draws nothing.
+	Display.Deck->SetVisibility(Controls.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible);
 	if (!Display.bContentSet || Settings.Anchor != Display.ShownSettings.Anchor || Settings.Offset != Display.ShownSettings.Offset)
 	{
 		const FPlayCheckDeckAlignment Alignment = UE::PlayCheck::GetDeckAlignment(Settings.Anchor, Settings.Offset);
@@ -604,13 +665,13 @@ void FPlayCheckInputDisplay::UpdateViewState(FPlayerDisplay& Display, const FPla
 	}
 
 	// Strikes and after-effects are counted in frames of footage. A change a Realtime capture filming this window recorded is
-	// timed in the frames its recorder actually fed, and its strike lasts a still's whole sampling interval plus the
-	// draw-to-present lag, so every still catches every change however unevenly frames arrive. Any other change -- none
+	// timed in the frames its recorder actually fed, and its strike lasts one recorded frame plus the
+	// draw-to-present lag, so the mp4 catches every change however unevenly frames arrive. Any other change -- none
 	// films the window, it came before the capture, or it was placed on another run's recorder (a hold that spans two
 	// captures) -- keeps a one-frame strike in nominal frames of wall time, so a capture starting never relights a change
 	// whose effect had already played out.
 	const double NominalFps = static_cast<double>(FMath::Clamp(CVarNominalFps.GetValueOnGameThread(), 1, 240));
-	const double RecordedStrikeFrames = static_cast<double>(FMath::Max(1, Demand.SampleEveryEncodedFrames) + UE::PlayCheck::InputDisplayRecordedFrameLag);
+	const double RecordedStrikeFrames = static_cast<double>(1 + UE::PlayCheck::InputDisplayRecordedFrameLag);
 	const double AfterEffectFrames = static_cast<double>(UE::PlayCheck::GetInputAfterEffectFrames());
 	const auto IsOnRecordedFrames = [RecordedFrames, &Demand](const FLastEvent& Event)
 	{
@@ -742,7 +803,7 @@ TOptional<uint64> FPlayCheckInputDisplay::FindFirstOpaqueFrame(const int32 Playe
 TOptional<FPlayCheckShownDeck> FPlayCheckInputDisplay::FindShownDeck(const int32 PlayerNumber) const
 {
 	const TUniquePtr<FPlayerDisplay>* const Found = Displays.Find(PlayerNumber);
-	if (Found == nullptr || !(*Found)->bContentSet)
+	if (Found == nullptr || !(*Found)->bContentSet || (*Found)->ShownControls.IsEmpty())
 	{
 		return {};
 	}

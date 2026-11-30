@@ -94,6 +94,10 @@ bool IsPlayCheckRunFileName(const FString& Name);
 // manifest gives a tag, timestamp, folder or file that is not IsPlayCheckRunFileName.
 bool ReadPlayCheckRecording(const FString& RunPath, int32 Player, FPlayCheckRecording& OutRecording, FString& OutError);
 
+// The filmed players of the run directory RunPath, ascending, as its manifest lists their folders; none for a run of one
+// player or anything else.
+TArray<int32> FindPlayCheckRunPlayers(const FString& RunPath);
+
 // Opens Recording's mp4 on the calling thread; see OpenPlayCheckMp4FrameSource. OutNote is Recording's note, or what the
 // join left out. Null, with OutError, when it cannot be read.
 TUniquePtr<IPlayCheckFrameSource> OpenPlayCheckFrameSource(const FPlayCheckRecording& Recording, FString& OutNote, FString& OutError);
@@ -121,9 +125,6 @@ struct FPlayCheckFramePngsOutcome
 	// The cancel flag stopped the pass: places from FirstNotReached on were not looked at.
 	bool bCancelled = false;
 	int32 FirstNotReached = INDEX_NONE;
-	// Where the time went: decoding, and waiting for a PNG write to finish.
-	double DecodeSeconds = 0.0;
-	double WriteWaitSeconds = 0.0;
 };
 
 // Writes Source's frame Frames[i] as the PNG Paths[i], for each i, Frames ascending: decoded on the calling thread, which
@@ -131,23 +132,6 @@ struct FPlayCheckFramePngsOutcome
 // memory allow. bCancel, when given and set, stops the pass before its next frame; PNGs already written stay.
 void WritePlayCheckFramePngs(IPlayCheckFrameSource& Source, TConstArrayView<int32> Frames, TConstArrayView<FString> Paths,
 	IImageWrapperModule& ImageWrapperModule, const std::atomic<bool>* bCancel, FPlayCheckFramePngsOutcome& Out);
-
-// What WritePlayCheckMp4Stills came to.
-struct FPlayCheckMp4StillsOutcome
-{
-	// Why the mp4 could not be opened, which loses every still; empty when it was, or was not tried.
-	FString OpenError;
-	FPlayCheckFramePngsOutcome Pngs;
-	// The size the stills were written at; 0,0 when the mp4 was not opened.
-	FIntPoint FrameSize = FIntPoint::ZeroValue;
-	FPlayCheckFrameSourceStats Stats;
-	double Seconds = 0.0;
-};
-
-// WritePlayCheckFramePngs over Mp4Path, opened here as OpenPlayCheckMp4FrameSource opens it. With bCancel already set
-// nothing is opened or decoded, so a task that runs this may be cancelled and then waited for on any thread.
-FPlayCheckMp4StillsOutcome WritePlayCheckMp4Stills(const FString& Mp4Path, TConstArrayView<int32> Frames, TConstArrayView<FString> Paths,
-	FIntPoint PictureSize, IImageWrapperModule& ImageWrapperModule, const std::atomic<bool>& bCancel);
 
 struct FPlayCheckFrameSelection;
 

@@ -662,7 +662,7 @@ bool ReadPlayCheckRecording(const FString& RunPath, const int32 Player, FPlayChe
 	}
 	else if (bRunOfSeveral)
 	{
-		// An mp4 beside the run's own manifest is the combined one, which has no rows of its own.
+		// An mp4 beside a several-player run's own manifest has no rows of its own.
 		Manifest.Reset();
 	}
 
@@ -734,6 +734,23 @@ bool ReadPlayCheckRecording(const FString& RunPath, const int32 Player, FPlayChe
 	OutRecording.bNoManifest = true;
 	OutRecording.PictureSize = FIntPoint::ZeroValue;
 	return true;
+}
+
+TArray<int32> FindPlayCheckRunPlayers(const FString& RunPath)
+{
+	using namespace PlayCheckFrameSourcePrivate;
+	TMap<int32, FString> Folders;
+	FString Error;
+	const FString ManifestPath = RunPath / TEXT("manifest.json");
+	const TSharedPtr<FJsonObject> Manifest = IFileManager::Get().FileExists(*ManifestPath) ? LoadJsonObject(ManifestPath, Error) : nullptr;
+	if (Manifest.IsValid())
+	{
+		FindClientFolders(RunPath, *Manifest, Folders, Error);
+	}
+	TArray<int32> Players;
+	Folders.GetKeys(Players);
+	Players.Sort();
+	return Players;
 }
 
 TUniquePtr<IPlayCheckFrameSource> OpenPlayCheckMp4FrameSource(const FString& Mp4Path, const TArray<TSharedPtr<FJsonObject>>& Rows, const FIntPoint PictureSize,

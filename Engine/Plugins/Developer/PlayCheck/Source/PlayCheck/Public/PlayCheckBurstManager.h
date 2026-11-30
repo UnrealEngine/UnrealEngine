@@ -37,21 +37,12 @@ class ULevel;
 // task system and the encoder, which no consumer of this header needs.
 struct FPlayCheckMp4EncodeInFlight;
 
-// The in-flight timecode stamp pass and contact-sheet compose, forward-declared for the same reason.
+// The in-flight stamp pass and frame delete, forward-declared for the same reason.
 struct FPlayCheckStampPassInFlight;
-struct FPlayCheckSheetComposeInFlight;
-struct FPlayCheckMp4StillsInFlight;
 struct FPlayCheckFrameDeleteInFlight;
-
-// The in-flight top-level stage of a run filming several players (the cross-client grid and combined.mp4),
-// forward-declared for the same reason.
-struct FPlayCheckCrossClientInFlight;
 
 // The pipeline client's input burn-in being rendered, forward-declared because it holds a Slate widget renderer.
 struct FPlayCheckInputBurnInInFlight;
-
-// The anti-aliased glyphs burned-in text is drawn with.
-class FPlayCheckGlyphAtlas;
 
 class IImageWrapperModule;
 
@@ -67,7 +58,6 @@ class AWorldSettings;
 // against them.
 class UWorld;
 
-// A backfill carries the filmed run's time_dilation record through verbatim.
 class FJsonObject;
 class FJsonValue;
 
@@ -150,73 +140,15 @@ struct FPlayCheckMp4Frame
 // ComposingSheets -> EncodingMp4 (optional) -> Completed/Failed -> Idle
 // (when TryConsumeResult drains).
 
-// Which stills a capture leaves beside its mp4 and manifest (opts.stills).
-enum class EPlayCheckBurstStills : uint8
-{
-	// Frame PNGs, contact sheets and the overview.
-	Auto,
-	// Contact sheets and the overview; no frame PNG is kept once the mp4 holds the footage.
-	Sheets,
-	// Neither.
-	None
-};
-
 struct FPlayCheckBurstOptions
 {
 	float SlomoFactor = 1.0f;
 	int32 IntervalRenderFrames = 1;
-	// Default grid 4x3 = 12 tiles per sheet.
-	int32 SheetGridCols = 4;
-	int32 SheetGridRows = 3;
-	// Default tile 480x270 (16:9 downsample of 1920x1080).
-	int32 TileWidth = 480;
-	int32 TileHeight = 270;
-	// Overview sheet: ONE strided sheet spanning the whole run, written beside the dense
-	// sheets as a SEPARATE artifact so a reader has a root node to descend from rather than having
-	// to read every sheet in order. 12 tiles in a 4x3 grid at tile height 180 composes to roughly
-	// 760x540 for the near-square (1282x1216) camshot55_* sources -- about 560 visual tokens by the
-	// ceil(w/28)*ceil(h/28) rule -- and about 1280x540, some 920 tokens, for a 16:9 source. That is
-	// the smallest rung measured on the eight camshot55_* runs that still keeps the
-	// subject's silhouette readable tile to tile; at height 135 the pose is gone.
-	// OverviewTileCount = 0 writes NO overview, which is why there is no separate enable flag for
-	// a boolean to disagree with the count. Overrides via opts.overview / capture.start
-	// overview_tiles=N overview_tile_height=N overview_cols=N.
-	//
-	// The size is specified by HEIGHT because TileWidth above is a bounding MAXIMUM: the composer
-	// fits the source inside the box with its aspect preserved, so the nominal 480x270 tile is
-	// 285x270 on disk for the 1282x1216 sources in the measurement corpus, and an overview asked
-	// for by width would come out a size nobody asked for.
-	//
-	// The non-zero default is load-bearing and not a convenience: Postprocess() assigns
-	// ActiveOptions = Options wholesale and ParseManifestForPostprocess never reads sheet geometry
-	// back out of the manifest, so a backfill invoked with default options takes its sheet
-	// geometry entirely from this struct. A zero default would make a routine re-compose quietly
-	// delete the root node from a capture that already had one.
-	int32 OverviewTileCount = 12;
-	int32 OverviewTileHeight = 180;
-	int32 OverviewGridCols = 4;
-	// Upper bounds every option parser rejects against before the values reach
-	// the composer, whose sheet buffer is one TArray<FColor> indexed by int32. A 20000-high tile on
-	// a 1282x1216 source composes to 5.06e9 pixels, which overflows that index; the composer asserts
-	// the invariant, and these bounds are what keep a typo from tripping it.
-	static constexpr int32 MaxOverviewTileHeight = 4096;
-	static constexpr int32 MaxOverviewGridCols = 64;
-	static constexpr int32 MaxOverviewTileCount = 1024;
-	// The dense sheet's grid and tile box. Each is bounded on its own so no product of two can wrap
-	// an int32, and FPlayCheckCaptureOptions::ToBurstOptions also refuses the combination whose
-	// sheet would exceed the int32 pixel index.
-	static constexpr int32 MaxSheetGridDimension = 64;
-	static constexpr int32 MaxTileDimension = 8192;
-	// The overview's tile width follows the SOURCE aspect, which no parser can know, so the
-	// overview pixel budget is checked against a source this wide (width:height). The composer
-	// refuses the overview by name for a wider source whose sheet would not fit.
-	static constexpr int32 MaxCheckedOverviewSourceAspect = 4;
 	// The encoder is handed BitrateKbps * 1000 as an int32 bit rate.
 	static constexpr int32 MaxBitrateKbps = 200000;
 	// One captured frame a minute at 60 fps.
 	static constexpr int32 MaxIntervalRenderFrames = 3600;
-	// fixed_fps, playback_fps and record_fps: the rate capture.compose takes a run at, so every run it
-	// films can be composed. The encoders' sample times also stop advancing far beyond it.
+	// fixed_fps, playback_fps and record_fps. The encoders' sample times stop advancing far beyond it.
 	static constexpr int32 MaxFps = 240;
 	// Playback framerate hint. 0 = "not requested; compute default from slomo".
 	int32 PlaybackFpsRequested = 0;
@@ -269,36 +201,6 @@ struct FPlayCheckBurstOptions
 	// UE::PlayCheck::ResolveDefaultPlayWorld picks. Resolved and refused by number in Begin().
 	TArray<int32> Players;
 
-	// opts.timecode -- burn each frame's own clock readings into its pixels, after the contact
-	// sheets are composed and before the mp4 is built: the frames and the mp4 carry the stamp,
-	// the sheets carry only their own per-tile stamp. On by default.
-	// The stamp carries TWO independent clocks per frame: the world elapsed time (the same double
-	// the Animation trace stamps as RecordingTime) and the wall clock, both read on the draw that
-	// produced the frame's pixels, each with its delta from the previous frame. A single clock in a
-	// log line cannot distinguish "the sim advanced unevenly" from "something outside the engine stole
-	// wall time"; two clocks side by side in the image can, and a reader can check the cadence of the footage
-	// they are actually looking at without trusting any log, any status field, or the dilation
-	// setting. Measured 2026-09-11: a dilation-timing capture that reported success had a median
-	// sim step of 229 ms with a 74x spread between its shortest and longest step -- invisible in
-	// every status field, and obvious the moment the numbers are in the tiles.
-	bool bTimecode = true;
-	// opts.timecode_scale -- integer pixel scale for the stamp's built-in 5x7 font. Contact-sheet
-	// tiles are downscaled hard (a 1239x1216 frame becomes a 275x270 tile), so a stamp that is
-	// legible in the frame can be unreadable in the sheet; raise this when reading sheets.
-	int32 TimecodeScale = 3;
-
-	// opts.camera_telemetry -- burn the staged camera's own lens state into each frame's pixels,
-	// on the same path and with the same treatment as the timecode above. On by default, for the
-	// same reason: timing was not trusted in this pipeline until it was in the pixels, and framing
-	// has the identical gap -- nothing in a clean image proves which frame a logged number belongs
-	// to. Each frame carries the lens position, its rotation and field of view, and the resolved
-	// subject's identity, distance and bearing.
-	//
-	// The OFF switch exists for presentation-quality footage, where a stamp over the image is the
-	// whole problem. It governs the PIXELS ONLY: manifest.json's per-frame camera fields are
-	// written either way, so choosing clean footage never costs a reviewer the record.
-	bool bCameraTelemetry = true;
-
 	// opts.input_data -- publish the inputs PlayCheck injected into the filmed player in manifest.json: every
 	// frame_timings[] row's input_held, input_events and input_unregistered, and the top-level input object.
 	// Governs the manifest's input fields only; the live input display and the burn-in have their own switches.
@@ -308,6 +210,7 @@ struct FPlayCheckBurstOptions
 	// for its duration, even with capture.InputDisplay 0, in the window of every filmed client PlayCheck drives, so the
 	// mp4 and its stills record it; a Fixed or Dilation capture burns the input display into its saved frames after
 	// capture. Saved frames never contain the live display itself.
+	// With capture.GpuRecorder 1 a Fixed or Dilation capture films the live display instead, as a Realtime capture does.
 	bool bInputBurnIn = true;
 
 	// Fixed-timestep screenshot capture (opts.timing = "fixed"). Advances the sim by exactly
@@ -336,31 +239,25 @@ struct FPlayCheckBurstOptions
 	bool bRealtime = false;
 	int32 RecordFps = 30;               // opts.record_fps -- mp4 cadence / encoder feed rate
 	int32 BitrateKbps = 12000;          // opts.bitrate_kbps -- NVENC target bitrate
-	int32 SampleEveryEncodedFrames = 6; // opts.sample_every -- 1 PNG per N frames fed to the encoder (encoded or not)
-
-	// opts.stills. Fixed and Dilation film through their frame PNGs whatever this says, and with Sheets or None delete
-	// them when the run completes with an "ok" mp4; None also composes no sheet. Realtime with Sheets samples no still
-	// while it records and cuts its sheets from every SampleEveryEncodedFrames-th frame of its mp4; with None it writes
-	// the mp4 and its frame index only. A backfill ignores it: it is asked for sheets.
-	EPlayCheckBurstStills Stills = EPlayCheckBurstStills::Auto;
 };
 
 // What a capture asks of PlayCheck's live input display on this tick (FPlayCheckBurstManager::GetLiveInputDisplayDemand).
 struct FPlayCheckLiveInputDisplayDemand
 {
-	// The filmed players of a Realtime run with input_burn_in while it captures or flushes: their display is shown even
-	// with capture.InputDisplay 0, wherever PlayCheck drives them.
+	// The filmed players of a Realtime or capture.GpuRecorder run with input_burn_in while it captures or flushes: their
+	// display is shown even with capture.InputDisplay 0, wherever PlayCheck drives them.
 	TArray<int32> ForcedPlayers;
 
 	// The filmed players of any Realtime run while it captures or flushes, each with the frames its recorder has fed so far:
-	// their display times the changes recorded on them in those frames, so a strike lasts until a still has been taken. A
+	// their display times the changes recorded on them in those frames, so a strike lasts until a frame has recorded it. A
 	// player whose recorder did not start is left out.
 	TMap<int32, int32> RecordedFramesByPlayer;
 
 	// The run those recorders belong to; 0 when none films. A frame count from one run means nothing in another.
 	uint64 RunToken = 0;
 
-	int32 SampleEveryEncodedFrames = 1;
+	// The engine frame that run's input window opens on.
+	int64 FirstEngineFrame = INDEX_NONE;
 };
 
 enum class EPlayCheckBurstState : uint8
@@ -368,7 +265,7 @@ enum class EPlayCheckBurstState : uint8
 	Idle,
 	Capturing,
 	FlushingFrames,
-	ComposingSheets,      // native PNG composer; always runs
+	ComposingSheets,      // the old path burns the input display into its frame PNGs; nothing is composed
 	EncodingMp4,          // the in-process H.264 encode, polled on a worker task
 	Completed,
 	Failed,
@@ -388,15 +285,13 @@ struct FPlayCheckBurstShotEnd
 	int32 FirstMp4FrameAfter = INDEX_NONE;
 };
 
-// One filmed player's share of a run: its own folder, manifest, sheets and mp4. A single-player run has one,
+// One filmed player's share of a run: its own folder, manifest and mp4. A single-player run has one,
 // describing the run directory itself; a run filming several has one per client_<N>/ folder.
 struct FPlayCheckBurstClientResult
 {
 	FPlayCheckPlayerRef Player;
 	FString OutputDirectory;
 	FString ManifestPath;
-	FString OverviewSheetPath;
-	TArray<FString> ContactSheetPaths;
 	FString Mp4Path;
 	// mp4_frames.jsonl in this client's folder when its manifest published mp4_frames_path; empty otherwise.
 	FString Mp4FramesPath;
@@ -418,26 +313,19 @@ struct FPlayCheckBurstClientResult
 
 struct FPlayCheckBurstResult
 {
-	// The run token Begin() / Postprocess() returned, so a listener that did not start the run can
+	// The run token Begin() returned, so a listener that did not start the run can
 	// still tell which run this is.
 	uint64 RunToken = 0;
 	FString Tag;
 	FString RunTimestamp;
 	FString OutputDirectory;
 	FString ManifestPath;
-	FString ContactSheetPath;     // legacy alias for ContactSheetPaths[0] when present; empty otherwise
-	TArray<FString> ContactSheetPaths;  // all sheets, ordered
-	// The strided overview sheet; empty when none was composed. In a run filming several players, the
-	// cross-client grid (<run>/cross_client_grid.png), and Mp4Path, Mp4Status and Mp4Error below describe
-	// <run>/combined.mp4; each player's own overview, mp4 and mp4 frame index are in Clients.
-	FString OverviewSheetPath;
-	FString Mp4Path;              // empty when mp4_status is neither "ok" nor "partial"
-	// A single-player run's mp4_frames.jsonl, its one client's; empty for a run filming several, whose combined.mp4 has
-	// none (each client's is in Clients).
+	// A run filming several players has no mp4 or mp4 frame index of its own, so the two paths are empty: each player's
+	// are in Clients, and Mp4Status, Mp4Error and Mp4CodecUsed are those of the first player whose mp4 is not "ok", else
+	// the first player's.
+	FString Mp4Path;              // empty when mp4_status is not "ok"
 	FString Mp4FramesPath;
-	FString Mp4Status;            // "ok" | "partial" (combined.mp4 only) | "failed" | "skipped:no_frames" | "skipped:no_encoder" | "skipped:sheet_failed" | "skipped:realtime_mp4_missing" | "aborted:<reason>"
-	// Filmed players a written combined.mp4 holds no footage of, ascending; Mp4Status is "partial" when there are any.
-	TArray<int32> Mp4MissingPlayers;
+	FString Mp4Status;            // "ok" | "failed" | "skipped:no_frames" | "skipped:no_encoder" | "aborted:<reason>"
 	FString Mp4CodecUsed;         // "h264_mf" | "nvenc_h264" | "none"
 	int32 PlaybackFpsUsed = 0;
 	int32 PlaybackFpsRequested = 0;  // 0 if not requested
@@ -450,10 +338,10 @@ struct FPlayCheckBurstResult
 	FString FailureReason;        // empty on success
 	// Each failing player's cause, "player <N>: <cause>" joined by "; " (FPlayCheckCaptureResult::FailureCause).
 	FString FailureCause;
-	// LightingSettle::IsRecipeSuppressed when filming ended; on a backfill, what the manifest it reloaded says.
+	// LightingSettle::IsRecipeSuppressed when filming ended.
 	bool bLightingRecipeSuppressed = false;
 	// Warnings and errors logged (any category, any thread, every PIE client and the server) from Begin() until filming ended;
-	// they do not affect bSuccess. manifest.json log_summary holds the same; a backfill reports the one it reloaded.
+	// they do not affect bSuccess. manifest.json log_summary holds the same.
 	int32 LogErrorCount = 0;        // Error and Fatal, each Blueprint script exception once
 	int32 LogWarningCount = 0;      // not counting the LogScript warnings that echo a script exception
 	int32 LogScriptErrorCount = 0;  // how many of LogErrorCount were Blueprint script exceptions
@@ -466,30 +354,6 @@ struct FPlayCheckBurstResult
 	TArray<int32> OtherPlayers;
 };
 
-// Result of Compose(): finished runs re-encoded from their PNG frames into one H.264 mp4, as a
-// reel (in order) or a side-by-side comparison of exactly two. Independent of the capture state
-// machine -- the caller blocks for the encode and gets this back directly (no token/coroutine).
-struct FPlayCheckComposeResult
-{
-	bool bSuccess = false;
-	FString OutputPath;            // composed mp4 (empty when not "ok")
-	FString Mode;                  // "reel" | "sidebyside"
-	FString Status;                // "ok" | "failed"
-	FString FailureReason;         // why it was refused or failed; empty on "ok"
-	int32 FrameCount = 0;          // frames encoded
-	int32 Fps = 0;                 // the output rate: the first input's playback_fps_used
-	int32 Width = 0;               // encoded size, after even padding or scaling to fit
-	int32 Height = 0;
-	TArray<FString> InputsUsed;    // the absolute run directories read, in order
-};
-
-// A row whose pixels only its client's mp4 holds: the mp4 frame, from 0, and the clean filename its PNG takes.
-struct FPlayCheckMp4Still
-{
-	int32 Mp4Frame = INDEX_NONE;
-	FString Filename;
-};
-
 // One captured frame's PNG, compressed and written on a worker task from the pixels its viewport's own
 // draw read back. The frame counts as delivered when the task succeeds and as missing when it fails.
 struct FPlayCheckFramePngWrite
@@ -498,57 +362,6 @@ struct FPlayCheckFramePngWrite
 	UE::Tasks::TTask<bool> Task;
 	// The pixels the task holds until it finishes, counted against the client's pending-byte cap.
 	int64 Bytes = 0;
-	// The still of a frame its recorder already filmed: written, it joins RecorderStillFilenames; failed, the frame keeps
-	// its row and loses only the still.
-	bool bRecorderStill = false;
-};
-
-// One tile of the cross-client grid: top-down BGRA, cut from a clean frame at the overview's tile height.
-struct FPlayCheckGridTile
-{
-	TArray<FColor> Pixels;
-	int32 Width = 0;
-	int32 Height = 0;
-};
-
-// A cross-client grid tile left black because its frame could not be decoded.
-struct FPlayCheckGridTileError
-{
-	int32 PlayerNumber = 0;
-	int32 Row = 0;
-	FString Error;
-};
-
-// What the top-level stage of a run filming several players produced: <run>/cross_client_grid.png for agents
-// and <run>/combined.mp4 for people, as the multi_client manifest's cross_client_grid and combined publish them.
-struct FPlayCheckCrossClientRecord
-{
-	// "ok", "failed" or "skipped:<why>", with the error when it failed and the file name under the run
-	// directory when it was written.
-	FString GridStatus;
-	FString GridError;
-	FString GridFilename;
-	int32 GridWidth = 0;
-	int32 GridHeight = 0;
-	double GridSeconds = 0.0;
-	// Every tile left black, by player and row, as the manifest's tile_errors lists them.
-	TArray<FPlayCheckGridTileError> GridTileErrors;
-	// mp4_status in a client's vocabulary: "ok", "failed", "skipped:<why>" or "aborted:<reason>". Width and
-	// height are the encoded size, after the encoder's scale-to-fit and even padding.
-	FString CombinedMp4Status;
-	FString CombinedMp4Error;
-	FString CombinedMp4Filename;
-	int32 CombinedColumns = 0;
-	int32 CombinedRows = 0;
-	int32 CombinedWidth = 0;
-	int32 CombinedHeight = 0;
-	int32 CombinedFrameCount = 0;
-	// Cells that showed no new frame of their own client: a client with no frame at that moment holds its
-	// previous one, or black before its first.
-	int32 CombinedHeldTiles = 0;
-	double CombinedSeconds = 0.0;
-	// Filmed players with nothing to show in combined.mp4 (no frame, or on Realtime no mp4), ascending; their cells stay black.
-	TArray<int32> CombinedMissingPlayers;
 };
 
 // One filmed player inside a run: who it is, the viewport its frames are grabbed from, where its files
@@ -584,13 +397,11 @@ struct FPlayCheckFilmedClient
 	// filmed_player.viewport_size.
 	FIntPoint ViewportSize = FIntPoint::ZeroValue;
 
-	// The size of the frames saved, updated by each frame read back; 0,0 until one is. On Realtime, set when the recorder
-	// stops: its stills' size, or with stills sheets or none its mp4's. Stills written from the mp4 set it to their size.
-	// manifest.json's frame_size.
+	// The size of the frames saved, updated by each frame read back; 0,0 until one is. On Realtime, its mp4's, set when
+	// the recorder stops. manifest.json's frame_size.
 	FIntPoint FrameSize = FIntPoint::ZeroValue;
 
-	// The size the frames were captured at, which FrameSize is too unless stills were written from an mp4 the encoder
-	// scaled down; 0,0 when no frame was captured as pixels (a Realtime run that sampled no still). manifest.json's
+	// The size the frames were captured at; 0,0 when no frame was captured as pixels (a Realtime run). manifest.json's
 	// capture_frame_size.
 	FIntPoint CaptureFrameSize = FIntPoint::ZeroValue;
 
@@ -609,16 +420,15 @@ struct FPlayCheckFilmedClient
 	// (FPlayCheckBurstManager::RestoreViewportSizes). Null when no size was applied.
 	TUniquePtr<UE::PlayCheck::FViewportSizeOverride> SizeOverride;
 
-	// Where this client's frames, sheets, mp4 and manifest are written: the run directory of a run filming
+	// Where this client's frames, mp4 and manifest are written: the run directory of a run filming
 	// one player, or its client_<N>/ folder in a run filming several.
 	FString OutputDirectory;
 
 	// The frame due from this client's next viewport draw, as a clean filename; empty when none is due.
 	FString PendingFrameFilename;
 
-	// Delivered frames: a frame is appended when its PNG write completes, so the list is exactly the
-	// files on disk. Wholesale reassigned on the realtime stop and a backfill's manifest seed, which is
-	// why every per-frame record below is a map keyed by filename and not a parallel array.
+	// Delivered frames by name: one is appended when its PNG write completes, or when its recorder films it.
+	// The per-frame records below are maps keyed by that name.
 	TArray<FString> CapturedFrameFilenames;
 	int32 DeliveredFrameCount = 0;
 
@@ -632,8 +442,7 @@ struct FPlayCheckFilmedClient
 	int32 FramesNotDrawn = 0;
 
 	// MissingFrameFilenames counted by reason (manifest.json's missing_frame_reasons), and the lowest-numbered one as
-	// "<file> (<reason>: <detail>)" beside its name. A live run fills them only through FPlayCheckBurstManager::NoteLostFrame;
-	// a backfill reloads the counts alone.
+	// "<file> (<reason>: <detail>)" beside its name. Filled only through FPlayCheckBurstManager::NoteLostFrame.
 	TMap<FString, int32> LostFrameReasons;
 	FString EarliestLostFrame;
 	FString EarliestLostFrameFilename;
@@ -651,15 +460,14 @@ struct FPlayCheckFilmedClient
 	int32 ReadbackDropped = 0;
 
 	// The staged shot this client's world had armed at Begin, and every shot that world ended while the client was filmed, in
-	// order, their first frames placed when the manifest is written; manifest.json's shot_at_begin and shots_ended. A
-	// backfill reloads the shots ended, first frames included.
+	// order, their first frames placed when the manifest is written; manifest.json's shot_at_begin and shots_ended.
 	TOptional<FPlayCheckShotProgress> ShotAtBegin;
 	TArray<FPlayCheckBurstShotEnd> ShotsEnded;
 
 	// The world clock read on the draw that produced each frame's pixels, keyed by clean filename:
 	// <world_elapsed_time, world_tick_counter>. On the realtime path, the reading taken for the engine frame the
 	// still's pixels were presented on. A filename with no entry simply has no timing, which is the truthful
-	// answer on the backfill path and for a realtime still whose engine frame was never read.
+	// answer for a realtime still whose engine frame was never read.
 	TMap<FString, TPair<double, int32>> CapturedFrameTimingsByFilename;
 
 	// Wall clock (FPlatformTime::Seconds) read on the same draw. Independent of the world clock and of
@@ -681,17 +489,9 @@ struct FPlayCheckFilmedClient
 
 	// Realtime timing: this client's readings for every engine frame filmed so far, by GFrameCounter, taken on each
 	// tick of the run. When the recorder stops, each still and each mp4 frame gets the reading of its engine frame, the
-	// one its pixels were presented on (FPlayCheckRealtimeRecorder::GetFrameEngineFrames and GetMuxedFrames); the
+	// one its pixels were presented on (FPlayCheckRealtimeRecorder::GetMuxedFrames); the
 	// readings are then dropped.
 	TMap<int64, FPlayCheckFrameReadings> RealtimeReadingsByEngineFrame;
-
-	// The mean absolute per-channel difference between a frame's composed tile and the previous frame's,
-	// keyed by clean filename. Filled by ComposeContactSheetsNative and read once, by the manifest writer's
-	// sorted loop, as frame_difference_mean_abs. Unlike the camera map it IS written on the realtime path
-	// and on a backfill: it is a function of two PNG files already on disk, so there is no attribution
-	// hazard. The FIRST frame of a run has no entry, and neither does any frame the composer never reached,
-	// so "no predecessor" and "the composer bailed" are one code path; the writer turns both into null.
-	TMap<FString, double> CapturedFrameMotionByFilename;
 
 	// In-flight PNG writes, oldest first, harvested in that order so frames are delivered in request order.
 	TArray<FPlayCheckFramePngWrite> PendingPngWrites;
@@ -725,15 +525,6 @@ struct FPlayCheckFilmedClient
 	// client's replication lag, or a game's own dilation on either world.
 	int32 FilmingTicksOffExpectedTimeDilation = 0;
 
-	// The cross-client grid of a run filming several players: this client's frame for each grid row, chosen
-	// when capture ends, as a clean filename (empty when it has no frame for that row) with the label its tile
-	// carries, and the tiles cut from those frames during this client's own sheet compose, which reads them
-	// before the stamp pass rewrites them in place. GridTileErrors names every tile that could not be cut.
-	TArray<FString> GridTileFilenames;
-	TArray<FString> GridTileLabels;
-	TArray<FPlayCheckGridTile> GridTiles;
-	TArray<FPlayCheckGridTileError> GridTileErrors;
-
 	// PlayCheck's own overlays in this client's viewport, hidden from the tick a show-UI frame of it falls due until the
 	// next tick, by which time the window has painted and presented that frame without them. Null otherwise.
 	TUniquePtr<FPlayCheckOverlayRegistry::FScopedHideOverlays> HiddenOverlays;
@@ -746,7 +537,6 @@ struct FPlayCheckFilmedClient
 	FString RealtimeMp4Status;
 	FString RealtimeMp4Error;
 	FString RealtimeMp4Note;
-	FString RealtimeMp4Path;
 	double RealtimeFirstFrameWallClock = -1.0;
 	bool bRealtimeEncoderFailedToOpen = false;
 	// Why the recorder left neither a still nor an mp4 (FPlayCheckRealtimeRecorder::GetNoFootageCause), or why none could
@@ -762,8 +552,6 @@ struct FPlayCheckFilmedClient
 	int32 RealtimeEncoderFenceTimeouts = -1;
 	// Whether this client's Realtime mp4 was encoded in software because no hardware encoder exists (mp4_codec_used h264_mf).
 	bool bRealtimeSoftwareEncode = false;
-	// Realtime stills sampled but never delivered (manifest realtime_dropped_stills); -1 on a screenshot-path run.
-	int32 RealtimeDroppedStills = -1;
 	// Each Realtime still's engine frame, the one it was rendered from, by clean filename, and the engine frame of the last
 	// frame the mp4 holds (-1 for none, or an mp4 that did not come out). They place shot ends, and are kept for every
 	// still, including one no readings were taken for, whose row then carries no engine clock.
@@ -773,14 +561,13 @@ struct FPlayCheckFilmedClient
 	// and only when its mp4 came out "ok". The manifest writer writes them as mp4_frames.jsonl and PlaceShotsEnded places
 	// first_mp4_frame_after on them.
 	TArray<FPlayCheckMp4Frame> RealtimeMp4Frames;
-	// The index this client's manifest names in mp4_frames_path: "mp4_frames.jsonl" once a live run has written it, or the
-	// filmed manifest's value as a backfill reloads it; empty otherwise. Set before the manifest's shot fields are written,
+	// The index this client's manifest names in mp4_frames_path: "mp4_frames.jsonl" once the run has written it;
+	// empty otherwise. Set before the manifest's shot fields are written,
 	// since first_mp4_frame_after names a line of the index and is null without one; the results' Mp4FramesPath follow it.
 	FString Mp4FramesFilename;
 
 	// What PlayCheck injected into this client's player, copied from the drive manager's input recorder when
-	// capture ends, or when an aborted run writes its manifest; never on a backfill, which republishes what its
-	// manifest holds. InputFrames is the per-row state derived from it and this client's rows, the first time
+	// capture ends, or when an aborted run writes its manifest. InputFrames is the per-row state derived from it and this client's rows, the first time
 	// the manifest needs it.
 	FPlayCheckPlayerInputRecord InputRecord;
 	bool bInputRecordTaken = false;
@@ -792,37 +579,16 @@ struct FPlayCheckFilmedClient
 	// skipped:aborted).
 	FString InputBurnInStatus;
 
-	// Rows whose pixels only this client's mp4 holds, ascending by mp4 frame: those of a Realtime run that sampled no
-	// still while it recorded, or of a backfilled run that kept no frame PNG. Each one's PNG is written from the mp4
-	// before the sheets are composed (FPlayCheckBurstManager::LaunchMp4Stills), so every later pass finds the files it
-	// expects.
-	TArray<FPlayCheckMp4Still> Mp4Stills;
-	// The pass over Mp4Stills ran to its end and its outcome is applied: a live run lists exactly the frames on disk,
-	// the stills it could not write among its lost frames.
-	bool bMp4StillsWritten = false;
-	// This client's stills and sheets hold pixels decoded from its mp4; manifest.json's stills_pixels.
-	bool bStillsFromMp4 = false;
-	// This client's manifest lists no frame PNG and the files go before the run's result is published: Stills Sheets or
-	// None with an "ok" mp4. Decided when its manifest is written.
+	// This client's manifest lists no frame PNG and the files go before the run's result is published: its mp4 is "ok".
+	// Decided when its manifest is written.
 	bool bFramePngsDropped = false;
-	// A backfill ended with its manifest as filmed, so the PNGs written for Mp4Stills are in no manifest and go too.
-	bool bMp4StillsUnlisted = false;
 
 	// A Fixed or Dilation run under capture.GpuRecorder: this client's frames went to its Recorder as they were drawn, so
-	// CapturedFrameFilenames names the frames its mp4 holds, one row each, and RecorderStillFilenames the PNGs on disk.
+	// CapturedFrameFilenames names the frames its mp4 holds, one row each, and no PNG is on disk.
 	bool bRecorderRows = false;
-	// The exact stills written, a subset of CapturedFrameFilenames: every SampleEveryEncodedFrames-th frame with Stills
-	// Auto, else none.
-	TSet<FString> RecorderStillFilenames;
-	// Set when the recorder stops: the mp4 frame of each row, and the time on the run's clock, in 100 ns units, of the
-	// mp4's first frame (-1 when it holds none).
-	TMap<FString, int32> RecorderMp4FrameByFilename;
-	int64 RecorderMp4TimeOriginHns = -1;
 	// Frames that waited for the encoder, and the longest wait.
 	int32 RecorderEncoderWaits = 0;
 	double RecorderEncoderWaitSecondsMax = 0.0;
-	// Stills read back whose PNG could not be written.
-	int32 RecorderFailedStillWrites = 0;
 };
 
 class FPlayCheckBurstManager
@@ -851,20 +617,20 @@ public:
 	// v7 key keeps its name, type and meaning. Top-level input_burn_in echoes the capture's option of that name: inputs in
 	// the capture's pixels, the live input display on a Realtime run and the burned-in display on a Fixed or Dilation one.
 	// Top-level input_burn_in_status says what happened to the burn-in: "ok" (the frames carry the Deck of the inputs the
-	// capture used), "partial" (some frames failed to stamp and lack it), "skipped:off", "skipped:realtime" (the stills and
-	// the mp4 hold the live display instead), "skipped:no_input" (nothing was driven on this player in the saved range),
-	// "skipped:gpu_recorder" (a capture.GpuRecorder run, whose mp4 and stills are the frames as filmed),
+	// capture used), "partial" (some frames failed to stamp and lack it), "skipped:off", "skipped:realtime" (the mp4
+	// holds the live display instead), "skipped:no_input" (nothing was driven on this player in the saved range),
+	// "skipped:gpu_recorder" (a capture.GpuRecorder run, whose mp4 holds the live display instead),
 	// "skipped:no_renderer" (nothing can render in this process) or "skipped:aborted" (the run ended before the Deck was
-	// burned in). frames_stamped is true whenever the stamp pass re-wrote the frames, a burn-in alone included. A backfill
-	// republishes both verbatim. Top-level shot_at_begin {subject_id, shot_frames, shot_world_seconds, budget_frames,
+	// burned in). frames_stamped is true when the stamp pass re-wrote the frames.
+	// Top-level shot_at_begin {subject_id, shot_frames, shot_world_seconds, budget_frames,
 	// budget_world_seconds} is the staged shot armed as the capture began (null for none), and shots_ended lists each staged
 	// shot that ended while the player was filmed, except one after the last saved frame (on Realtime, the last frame in the
 	// mp4) where the player saved a frame to place it against, with those keys plus reason, engine_frame,
 	// world_time_seconds, wall_clock_time, ended_before_camera_update, camera_held_by_pause and first_frame_after: the first
 	// saved frame drawn without it, placed
 	// by engine frame (that engine frame's own when the end came before its camera update, else the next), null when only a
-	// Realtime mp4 holds footage after it, the player saved no frame or a pause held the camera. Both are additive within v8;
-	// a backfill republishes them verbatim, null when its manifest predates them. shots_ended entries also carry
+	// Realtime mp4 holds footage after it, the player saved no frame or a pause held the camera. Both are additive within v8.
+	// shots_ended entries also carry
 	// first_mp4_frame_after, the first frame of a Realtime player's mp4 drawn without the shot, counted from 0 (null on the
 	// screenshot paths, when the manifest publishes no mp4_frames_path, when no later mp4 frame has a known engine frame
 	// (usually because the mp4 ends before the shot does), or when a pause held the camera). Top-level mp4_frames_path ("mp4_frames.jsonl" or null) and mp4_frame_count (or null) name a
@@ -876,24 +642,16 @@ public:
 	// null), in the rows' units and absence forms. A line's engine_frame is the recorder's own, so it is known even where
 	// the still it names took no readings and that still's row carries -1. A multi_client manifest's clients[] entries
 	// carry mp4_frames_path too, relative to it (client_<N>/...), beside the shots_ended whose first_mp4_frame_after name
-	// its lines. All are additive within v8; a backfill republishes them verbatim and never rewrites the sidecar.
+	// its lines. All are additive within v8.
 	// Top-level realtime_delivered_fps is the frames a second a Realtime player's mp4 averaged (null on the screenshot paths
-	// and when the run's mp4 did not come out); additive within v8, republished verbatim by a backfill.
-	// Top-level stills ("auto", "sheets" or "none") echoes the capture's option of that name, and stills_pixels says where
-	// the pixels of frames[] and the sheets came from: "capture", or "mp4" when they were decoded from the mp4 (H.264
-	// 4:2:0, close to the frames filmed and not equal to them); null when the manifest publishes no frame and no sheet.
-	// With stills sheets or none and an "ok" mp4, frames[] is empty (FPlayCheckCaptureOptions::Stills): each row's file
-	// in frame_timings[] is then the name the frame had and no file on disk, kept because a Postprocess writes the frame
-	// back under it and the rows are joined on it, and the frame indices of contact_sheets[] and overview_sheet count
-	// frame_timings[], which is in frames[]'s order. Every frame_timings[] row carries mp4_frame,
-	// the frame of the mp4 that shows it, counted from 0 (null when the mp4 holds none of it). A still that was to be
-	// written from the mp4 and could not be is a lost frame like any other, under missing_frame_reasons mp4_decode_failed
-	// or png_write_failed. Top-level capture_frame_size is the size the frames were captured at (null when none was
-	// captured as pixels: a Realtime run that sampled no still). frame_size, the size of the frame PNGs and of the frames
-	// the sheets were cut from, equals it, an mp4's padding of an odd side cut away, except where they were decoded from
-	// an mp4 the encoder scaled down to its largest size: frame_size is then mp4_size. A Realtime run with stills sheets or
-	// none gives frame_size as mp4_size too; with stills auto and no still delivered it is null. All are additive within
-	// v8; a backfill republishes stills as filmed, "auto" when its manifest predates it.
+	// and when the run's mp4 did not come out); additive within v8.
+	// Top-level stills_pixels is "capture" when frames[] lists frame PNGs,
+	// null when the manifest publishes no frame. With an "ok" mp4, frames[] is empty: each
+	// row's file in frame_timings[] is then the name the frame had and no file on disk, kept because the rows are joined
+	// on it. Every frame_timings[] row carries mp4_frame, the frame of the mp4 that shows it, counted from 0 (null when
+	// the mp4 holds none of it). Top-level capture_frame_size is the size the frames were captured at (null on a
+	// Realtime run, which captures none as pixels). frame_size equals it, an mp4's padding of an odd side cut away; a
+	// Realtime run gives frame_size as mp4_size. All are additive within v8.
 	//
 	// 7: every manifest says which player it filmed and what else was live. Purely additive top-level keys,
 	// present on every manifest: manifest_kind ("single_client" for a manifest that describes one filmed
@@ -918,23 +676,7 @@ public:
 	// screenshot path). The field SHAPE is identical between 3 and 4, which is exactly why the
 	// number had to move: a reader cannot otherwise tell a corrected manifest from an off-by-one
 	// one.
-	//
-	// A manifest already on disk NEVER has its version restamped -- a Postprocess() backfill rewrites
-	// the file but republishes the version it parsed. The one exception is a v1/v2 manifest, which has no frame_timings[] to carry
-	// an attribution; its backfill writes the current body shape and republishes it as
-	// LastPrefixedFrameManifestVersion, the newest version that still describes its "mi_" frames.
 	static constexpr int32 CurrentManifestVersion = 8;
-
-	// The first manifest_version whose rows carry engine_frame and world_time_seconds. A backfill of an
-	// older manifest republishes its own version and so writes neither.
-	static constexpr int32 FirstEngineClockManifestVersion = 6;
-
-	// The first manifest_version whose rows carry input_held, input_events and input_unregistered and whose top level
-	// carries input_data and input. A backfill of an older manifest republishes its own version and writes none.
-	static constexpr int32 FirstInputManifestVersion = 8;
-
-	// The last manifest_version whose frame PNGs carry the "mi_" prefix.
-	static constexpr int32 LastPrefixedFrameManifestVersion = 4;
 
 	// A Realtime mp4 averaging below this fraction of record_fps is warned about as degraded footage. The recorder feeds a
 	// frame only on a present, so a healthy editor presenting at 60 Hz already averages 20-30 fps against 30: the margin
@@ -948,38 +690,10 @@ public:
 	FPlayCheckBurstManager& operator=(const FPlayCheckBurstManager&) = delete;
 
 	// Begin a live capture and return its run token, or 0 with the reason in OutError when another
-	// run is still in flight (capturing, flushing, composing or encoding -- each has an owner waiting
-	// on its result). Begin and Postprocess are the only ways into a run and both refuse here, so no
+	// run is still in flight (capturing, flushing, stamping or encoding -- each has an owner waiting
+	// on its result). Begin is the only way into a run and refuses here, so no
 	// caller -- console, reflected API, Python or a script binding -- can reset a run under its owner.
 	uint64 Begin(const FString& Tag, const FPlayCheckBurstOptions& Options, FString& OutError);
-
-	// Backfill helper: re-run native contact-sheet composition and optional mp4 emission
-	// against an existing capture directory by reading its manifest.json, seeding active-run state,
-	// and entering the state machine at ComposingSheets. Returns a run token like Begin() does;
-	// the result is drained through TryConsumeResult exactly as for a live run.
-	//
-	// Returns 0 with the reason in OutError -- refused by the same in-flight gate as Begin(), or
-	// CaptureDir's manifest.json is missing or malformed -- rather than throwing, since an exception
-	// crossing a script binding boundary tends to collapse to an opaque "C++ exception" string.
-	// CaptureDir must contain a manifest.json.
-	// Options.PlaybackFpsRequested overrides the recomputation from manifest.slomo_factor.
-	// Options.SheetGrid/TileSize override the engine defaults for the regenerated sheets.
-	//
-	// A frame the manifest lists whose PNG is not on disk is written back from the mp4 first, from its row's mp4_frame,
-	// whatever stills the run was filmed with: the mp4's picture of that frame, not the pixels filmed. The manifest then
-	// says stills_pixels "mp4", and the filmed mp4 is kept rather than encoded again from the frames.
-	uint64 Postprocess(const FString& CaptureDir, const FPlayCheckBurstOptions& Options, FString& OutError);
-
-	// Re-encode finished runs from their PNG frames into one H.264 mp4, in-process. Inputs are Fixed or
-	// Dilation run directories holding manifest.json; an .mp4 or a Realtime run is refused, since
-	// compose does not decode video. Mode "reel" plays every input in order at the first input's size;
-	// "sidebyside" places exactly two, the second scaled to the first's height, the shorter holding
-	// its last frame. The output rate is the first input's playback_fps_used and every input is
-	// resampled to it by time. OutputPath empty writes under Saved/Capture/_compose/. The encode runs
-	// on a worker and the caller blocks for it -- fine for this deliberately-invoked dev utility.
-	// Never throws; a refusal or failure is Status "failed" with a FailureReason. Does NOT touch
-	// capture run state.
-	FPlayCheckComposeResult Compose(const TArray<FString>& Inputs, const FString& Mode, const FString& OutputPath);
 
 	bool RequestEnd(const uint64 RunToken);
 
@@ -1001,17 +715,14 @@ public:
 	// teardown -- a test world, an editor preview, another PIE client or standalone world, even one the
 	// run slowed -- leaves the run alone. Returns the aborted run's token, whose failed result is set
 	// aside for HasResult / TryConsumeResult, or 0 when nothing was aborted. Only a run still collecting
-	// frames is aborted: a run composing its sheets or encoding its mp4 works on frames already on disk
-	// and carries on (its timing overrides are released here), as does a backfill, which needs no world,
-	// and a finished run awaiting collection.
+	// frames is aborted: a run stamping its frames or encoding its mp4 works on frames already on disk
+	// and carries on (its timing overrides are released here), as does a finished run awaiting collection.
 	uint64 OnWorldTeardown(const UWorld* const TornDownWorld);
 
-	// Abort whatever is in flight, a backfill included, because the process is shutting down.
+	// Abort whatever is in flight because the process is shutting down.
 	// Returns the released run's token, its result set aside like OnWorldTeardown's, or 0 when the
-	// manager was Idle. An aborted backfill's manifest is left as it was, since it still describes
-	// the run as filmed. A run whose mp4 encode had already concluded -- finished, or failed on its
-	// own -- is not aborted: it completes normally and its manifest is rewritten, a backfill's
-	// included.
+	// manager was Idle. A run whose mp4 encode had already concluded -- finished, or failed on its
+	// own -- is not aborted: it completes normally and its manifest is written.
 	uint64 AbortForShutdown();
 
 	bool IsCapturing() const
@@ -1056,29 +767,11 @@ public:
 	// driver did not recover. Empty for any other. A lost device is not covered: it ends the process.
 	static FString DescribeRhiHint(bool bUsingNullRhi, const FString& AdapterName);
 
-	// combined.mp4's status as results and manifests publish it: "partial" for a written file that lacks a filmed player's
-	// footage (Record.CombinedMissingPlayers), else Record.CombinedMp4Status.
-	static FString GetCombinedMp4Status(const FPlayCheckCrossClientRecord& Record);
-
 #if WITH_DEV_AUTOMATION_TESTS
-	// Tests only: a Realtime run's combined.mp4 written into RunDirectory from each player's mp4 (an empty path is a player
-	// without one), every mp4's first sample placed at the same wall clock.
-	static FPlayCheckCrossClientRecord EncodeCombinedFromMp4sForTest(const FString& RunDirectory, const TArray<TPair<int32, FString>>& PlayerMp4Paths,
-		int32 Fps);
-
 	// Tests only: the frame due from each filmed client of a Fixed or Dilation run arrives as Size pixels from MakePixels,
 	// as its viewport's draw would deliver it, with sentinel world clocks. Returns how many clients had one due.
 	int32 DeliverDueFramesForTest(FIntPoint Size, TFunctionRef<void(const FString& FrameFilename, TArray<FColor>& OutPixels)> MakePixels);
 #endif
-
-	// Whether a Realtime run with these stills samples none while recording and takes its rows from its mp4 instead:
-	// Sheets, or Auto under capture.StillsFromMp4. Game thread.
-	static bool TakesRealtimeStillsFromMp4(EPlayCheckBurstStills Stills);
-
-	// Lists FilmedClient's frames as every SampleEveryEncodedFrames-th frame of its RealtimeMp4Frames, named as a recorder
-	// names its stills, each with the readings of the mp4 frame it shows; their PNGs are still to be written (Mp4Stills).
-	static void ListRealtimeStillsFromMp4(FPlayCheckFilmedClient& FilmedClient, const FString& Tag, const FString& RunTimestamp,
-		int32 SampleEveryEncodedFrames);
 
 private:
 	// The next frame's clean filename, <tag>_<run_timestamp>_frame_NNNN.png; each filmed client writes it
@@ -1105,7 +798,7 @@ private:
 	// caps, which count the write as FrameBytes held. MakePixels runs on the worker and fills the frame's Size.X * Size.Y
 	// BGRA pixels; false when it cannot.
 	void QueueFramePngWrite(FPlayCheckFilmedClient& FilmedClient, const FString& FrameFilename, const FIntPoint& Size, int64 FrameBytes,
-		TUniqueFunction<bool(TArray<FColor>&)> MakePixels, bool bRecorderStill = false);
+		TUniqueFunction<bool(TArray<FColor>&)> MakePixels);
 
 	enum class EWindowFrameHarvest : uint8
 	{
@@ -1131,7 +824,7 @@ private:
 	// Lists a client's due frame as not drawn and missing; a no-op when none is due.
 	void MarkPendingFrameNotDrawn(FPlayCheckFilmedClient& FilmedClient, const TCHAR* const Why);
 
-	// The filmed client whose files the post-capture passes (sheets, stamp, mp4, manifest) are working on.
+	// The filmed client whose files the post-capture passes (stamp, mp4, manifest) are working on.
 	FPlayCheckFilmedClient& PipelineClient();
 	const FPlayCheckFilmedClient& PipelineClient() const;
 
@@ -1143,45 +836,13 @@ private:
 	void SuppressScreenMessagesForDueFrame();
 	void RestoreScreenMessagesIfSuppressed();
 
-	// Native multi-sheet PNG composer: decode each frame PNG, downsample via
-	// FImageCore::ResizeImage, blit into a grid, encode the sheet PNG. Returns false on hard error.
-	// Runs on a worker task launched by LaunchSheetCompose, or synchronously when a shutdown lands
-	// before one started; it touches no world and takes the image module from the game thread. Mp4Frames, when given,
-	// is the client's mp4 opened on the calling thread, and each frame is read from it instead of a PNG.
-	bool ComposeContactSheetsNative(IImageWrapperModule& ImageWrapperModule, class IPlayCheckFrameSource* Mp4Frames = nullptr);
-
-	// Starts ComposeContactSheetsNative on a worker task, which the ComposingSheets branch polls.
-	void LaunchSheetCompose();
-
-	// Collects the finished compose and returns its result.
-	bool CollectSheetCompose();
-
-	// Starts the worker task that writes the PNG of every row in the pipeline client's Mp4Stills from its mp4, under the
-	// names the capture's own frames take. The task touches no state of the run; ComposingSheets polls it before the
-	// compose, and an abort cancels it and waits without running it on the game thread.
-	void LaunchMp4Stills();
-
-	// Collects the finished task. A still it could not write is a lost frame of a live run, which goes on with the rest.
-	// False, with nothing listed that has no file, only when the task was cancelled or a backfill lost a still
-	// (Mp4StillsError says which).
-	bool CollectMp4Stills();
-
-	// A run that ends before FilmedClient's Mp4Stills were written: the rows are forgotten, so its manifest lists no
-	// frame that has no file.
-	void ForgetUnwrittenMp4Stills(FPlayCheckFilmedClient& FilmedClient);
-
-	// The frame PNGs no manifest of the run lists: those of every client whose manifest dropped them, and the stills a
-	// backfill wrote before it failed.
+	// The frame PNGs no manifest of the run lists: those of every client whose manifest dropped them.
 	TArray<FString> CollectFramePngsToDelete() const;
 
 	// Every run ends here: the result is published and State becomes FinalState once the files above are deleted, on a
 	// worker task that Tick polls. An abort, which hands the result on before it returns, deletes inline.
 	void PublishResult(FPlayCheckBurstResult&& Result, EPlayCheckBurstState FinalState);
 	void FinishFrameDelete();
-
-	// Forget every composed sheet and the overview: a new run, a backfill, or a compose that failed
-	// part way, whose sheets so far must not be published as a set.
-	void ResetComposedSheets();
 
 	// Launch the H.264 encode of the frame PNGs into <tag>.mp4 on a worker task and enter
 	// EncodingMp4, which polls it. A failed encode soft-fails the mp4 only.
@@ -1250,51 +911,6 @@ private:
 	// cvar per run.
 	void ReassertFrameLimits();
 
-	// The filmed run's own mp4 record, reloaded for a backfill that must republish rather than redo
-	// it: a Realtime run's footage exists only in its filmed mp4, which a backfill never re-encodes.
-	struct FFilmedMp4Record
-	{
-		FString Mp4Status;
-		FString Mp4CodecUsed;
-		FString Mp4Error;
-		FString Mp4Note;
-		int32 PlaybackFpsUsed = 0;
-	};
-
-	// Parse the manifest at <CaptureDir>/manifest.json. Populates Out* params from manifest fields
-	// (handles v1 through v7). Returns false if the manifest is missing or malformed.
-	//
-	// OutManifestVersion is carried out rather than only logged because a backfill REWRITES the
-	// manifest it just read, from the maps it just reloaded. Stamping the current version onto rows
-	// that were sampled by an older build would relabel an off-by-one record as a corrected one --
-	// the one claim a version number exists to make.
-	//
-	// frame_timings[] is reloaded into the four frame maps (OutFrameTimings, OutFrameWallClocks,
-	// OutFrameCameraSamples, OutFrameEngineClocks), and that is a DATA-LOSS fix rather than
-	// a convenience: a backfill re-enters the state machine at ComposingSheets and rewrites
-	// manifest.json from these maps, so leaving them empty replaced a run's whole per-frame clock
-	// and camera record -- a published contract -- with "nothing was recorded". Entries
-	// carrying the sentinel form are skipped rather than reloaded as readings, so a frame that
-	// genuinely had no clock or no camera still round-trips as one.
-	bool ParseManifestForPostprocess(
-		const FString& CaptureDir,
-		FString& OutTag,
-		FString& OutRunTimestamp,
-		float& OutSlomoFactor,
-		bool& OutFixedTimestep,
-		FString& OutTimingModeName,
-		int32& OutFixedFps,
-		int32& OutDeliveredFrames,
-		TArray<FString>& OutFrameFilenames,
-		TMap<FString, TPair<double, int32>>& OutFrameTimings,
-		TMap<FString, double>& OutFrameWallClocks,
-		TMap<FString, FPlayCheckFrameCameraSample>& OutFrameCameraSamples,
-		TMap<FString, FPlayCheckFrameEngineClock>& OutFrameEngineClocks,
-		int32& OutManifestVersion,
-		TSharedPtr<FJsonObject>& OutTimeDilationRecord,
-		FFilmedMp4Record& OutFilmedMp4,
-		TSharedPtr<FJsonObject>& OutRoot) const;
-
 	// Codec label for the manifest/result: a Realtime run's pipeline client's recorder's ("nvenc_h264", or "h264_mf" in
 	// software); else Mp4CodecLabelOverride when set; else "h264_mf" once the in-process encode was attempted, else "none".
 	FString ResolveMp4CodecLabel() const;
@@ -1327,32 +943,26 @@ private:
 	// It also carries the join diagnostic's pixel-side log line (cvar capture.JoinDiagnostics).
 	void OnViewportRenderedCaptureFrame(FViewport* RenderedViewport);
 
-	// Starts burning each delivered frame's own clock and camera readings into its pixels on disk,
-	// after the contact sheets are composed and before the mp4 is built. The lines are formatted here,
-	// on the game thread, from the run's recorded samples; the decode, draw and re-encode of every
-	// frame run on worker tasks, which the ComposingSheets branch polls. Never fails the capture: a
-	// frame that cannot be read or re-encoded is logged and left as it was, because unstamped footage
-	// is worth more than no footage.
-	//
-	// The composer runs BEFORE this pass, once, so the sheets and the overview are cut from the clean
-	// frames and carry only the stamp drawn for them; the mp4 stage waits for the pass, because the
-	// encode reads the very files it rewrites.
+	// Starts burning the input display into each delivered frame on disk, before the mp4 is built. The decode, draw and
+	// re-encode of every frame run on worker tasks, which the
+	// ComposingSheets branch polls. Never fails the capture: a frame that cannot be read or re-encoded is logged and
+	// left as it was. The mp4 stage waits for the pass, because the encode reads the files it rewrites.
 	void LaunchStampPass();
 
-	// Collects the finished stamp pass: its stamped count, its glyph misses and its summary line.
+	// Collects the finished stamp pass: its stamped count and its summary line.
 	void CollectStampPass();
 
-	// The pipeline client's input burn-in, on the game thread between the sheet compose and the stamp pass:
+	// The pipeline client's input burn-in, on the game thread before the stamp pass:
 	// decides whether it is owed, derives every saved frame's view state from the client's input record, and renders each
 	// distinct one offscreen, at most capture.InputDisplay.BurnInRendersPerTick per call. False while renders remain;
 	// true once every image is ready or the client is owed none, with its skipped status set.
+	//
+	// May be removed once every capture runs on capture.GpuRecorder, whose recorder films the live display instead.
 	bool AdvanceInputBurnIn();
 	// False, logged as an error, when manifest.json could not be written or moved into place.
 	bool WriteManifestV2();
 	void CompleteWithSuccess();
-	// bWriteManifest=false leaves manifest.json as it is -- an aborted backfill's manifest still
-	// describes the filmed run correctly, and rewriting it would record a good run as failed.
-	void CompleteWithFailure(const FString& Reason, const bool bWriteManifest = true);
+	void CompleteWithFailure(const FString& Reason);
 	// Reason is the token mp4_status records as aborted:<reason>; a non-empty Detail is appended to the
 	// failure reason after it ("world_teardown: player 2 ... left the session").
 	uint64 AbortActiveRun(const TCHAR* const Reason, const FString& Detail = FString());
@@ -1370,7 +980,7 @@ private:
 	void ParkPendingResult();
 	void ResetActiveRunState();
 
-	// The gate in front of Begin and Postprocess. False, with the reason in OutError, while a run is
+	// The gate in front of Begin. False, with the reason in OutError, while a run is
 	// still in flight; a run that finished but was never collected is cleared out of the way.
 	bool PrepareForNewRun(FString& OutError);
 
@@ -1382,19 +992,8 @@ private:
 	FString ActiveOutputDirectory;
 	FPlayCheckBurstOptions ActiveOptions;
 
-	// manifest.json's manifest_version for the run in flight. CurrentManifestVersion for a live
-	// capture; for a Postprocess() backfill it is whatever the parsed manifest declared (a v1/v2
-	// manifest becomes LastPrefixedFrameManifestVersion), for the same reason ActiveTimingModeName
-	// is carried through verbatim -- a backfill rebuilds the file from rows an older build sampled,
-	// and re-stamping the version onto them would claim a correction that never happened to those
-	// rows.
-	int32 ActiveManifestVersion = CurrentManifestVersion;
-
 	// manifest.json's timing_mode for the run in flight, resolved once at Begin() rather than
-	// re-derived at write time. A Postprocess() backfill restores it VERBATIM from the manifest it
-	// reloads, because the backfill rewrites that manifest from its own ActiveOptions -- deriving
-	// the value there would relabel a realtime run as whatever the backfill's options happened to
-	// say, which is the same bug in a second place.
+	// re-derived at write time.
 	FString ActiveTimingModeName;
 	int32 RequestedFrameCount = 0;
 	int32 FramesUntilNextRequest = 0;
@@ -1408,23 +1007,11 @@ private:
 	int32 StampedCount = 0;
 	// Ticks the ComposingSheets branch waited on the pass, for its summary line.
 	int32 StampWaitTickCount = 0;
-	// The contact-sheet compose: launched on the first ComposingSheets tick and polled like the stamp
-	// pass. It writes the run's sheet records, so every exit from ComposingSheets waits for it first.
-	TUniquePtr<FPlayCheckSheetComposeInFlight> SheetCompose;
-	// The composer ran for this run and succeeded, before the stamp pass starts.
-	bool bSheetsComposed = false;
-	// The pipeline client's stills being written from its mp4; ComposingSheets polls it before the compose.
-	TUniquePtr<FPlayCheckMp4StillsInFlight> Mp4StillsWrite;
-	// The stills the pipeline client's mp4 did not give; empty when the pass did not run or wrote every still.
-	FString Mp4StillsError;
 	// A finished run's result, held back until the frame PNGs no manifest lists are deleted.
 	TUniquePtr<FPlayCheckFrameDeleteInFlight> FrameDelete;
 	// Inside AbortActiveRun, which must hand the result on before it returns.
 	bool bAbortingRun = false;
-	// Realtime: each client's rows are frames of its mp4, their PNGs written from it once it is final, and no still is
-	// sampled while recording: Stills Sheets, or Auto under capture.StillsFromMp4. Set by each Realtime Begin; a run of
-	// another timing leaves the last one's value, so read it only with ActiveOptions.bRealtime.
-	bool bRealtimeStillsFromMp4 = false;
+
 	// A Fixed or Dilation run whose frames go to each client's recorder as they are drawn (capture.GpuRecorder at Begin)
 	// instead of to a PNG each. Never set with ActiveOptions.bRealtime.
 	bool bGpuRecorderRun = false;
@@ -1435,8 +1022,6 @@ private:
 	int32 PendingFrameNumber = 0;
 	int64 PendingFrameTimeHns = 0;
 	double RecorderFirstDueSeconds = -1.0;
-	// The glyphs the composer's tile and overview stamps are drawn with, set on the game thread before every compose.
-	TSharedPtr<const FPlayCheckGlyphAtlas> SheetGlyphAtlas;
 
 	// The pipeline client's burn-in, from the first AdvanceInputBurnIn until the client's turn ends; the stamp pass takes
 	// its images once they are all rendered.
@@ -1445,15 +1030,9 @@ private:
 	// skipped:no_renderer is logged once per run.
 	bool bInputBurnInNoRendererLogged = false;
 
-	// True only for a Postprocess() backfill, which re-enters the state machine at ComposingSheets
-	// over PNGs that are already on disk. It gates the stamp pass off: those pixels already carry
-	// their own frame's numbers, and re-stamping draws a fresh darkened box and fresh glyphs OVER
-	// them in place, which destroyed the burned-in readings unrecoverably on every re-compose.
-	bool bBackfillRun = false;
-
 	// Every filmed client of the run, ascending by player number, recorded at Begin and never changed after
-	// it: a late joiner is not filmed, and a filmed client's world tearing down aborts the run. A backfill and
-	// a realtime run have exactly one. Always at least one while a run is in flight.
+	// it: a late joiner is not filmed, and a filmed client's world tearing down aborts the run.
+	// Always at least one while a run is in flight.
 	TArray<FPlayCheckFilmedClient> FilmedClients;
 
 	// Reads a show-UI Fixed or Dilation run's frames from the filmed windows' presents, from Begin until the flush ends or
@@ -1496,7 +1075,7 @@ private:
 	FPlayCheckTimeDilationRecord MakeTimeDilationRecord(const FPlayCheckFilmedClient& FilmedClient) const;
 
 	// The time_dilation of the manifest describing FilmedClient's frames; null when nothing was observed (a
-	// realtime run) or a backfill reloaded none.
+	// realtime run).
 	TSharedPtr<FJsonValue> MakeTimeDilationJson(const FPlayCheckFilmedClient& FilmedClient) const;
 
 	// The time_dilation at the top of a multi_client manifest: the run's slowed world as slowed_world names it,
@@ -1506,9 +1085,6 @@ private:
 	// manifest.json's slowed_worlds: every world a Dilation run slowed, the authority first; empty when it
 	// slowed none.
 	TArray<TSharedPtr<FJsonValue>> MakeSlowedWorldsJson() const;
-
-	// FilmedClient's shots ended, as PlaceShotsEnded places them, or as a backfill reloaded them.
-	TArray<FPlayCheckBurstShotEnd> CollectShotsEnded(const FPlayCheckFilmedClient& FilmedClient) const;
 
 	// manifest.json's shot_at_begin and shots_ended for FilmedClient, onto JsonObj.
 	void WriteShotFields(FJsonObject& JsonObj, const FPlayCheckFilmedClient& FilmedClient) const;
@@ -1522,60 +1098,36 @@ private:
 	void FinishPipelineClient();
 
 	// After a client's passes, finished or failed, in a run filming several: the next client's passes, or,
-	// after the last, the run's top-level stage (LaunchCrossClientStage) and then the end of the run, failed
-	// when any client failed (MultiClientFailureReason).
+	// after the last, the end of the run, failed when any client failed (MultiClientFailureReason).
 	void AdvanceMultiClientPipeline();
 
-	// Every move from FlushingFrames into ComposingSheets. A run filming several players chooses its
-	// cross-client grid rows there, once, before any post-capture pass runs.
+	// Every move from FlushingFrames into ComposingSheets.
 	void EnterComposingSheets();
 
 	// Copies each filmed client's input record from the drive manager, once per client, closing the capture's input
-	// window. Called when capture ends and before any manifest a run writes without passing through it (an abort);
-	// never on a backfill.
+	// window. Called when capture ends and before any manifest a run writes without passing through it (an abort).
 	void TakeInputRecords();
 
 	// The capture's input window: the engine frame at Begin and when the input records were taken.
 	int64 InputWindowFirstEngineFrame = INDEX_NONE;
 	int64 InputWindowLastEngineFrame = INDEX_NONE;
 
-	// The cross-client grid's rows: OverviewTileCount engine_frame values delivered by every filmed client,
-	// picked with the overview's stride convention and recorded rather than replayed, and each client's frame
-	// and tile label for each of them. A run with no shared moment gets no rows and says why.
-	void ChooseCrossClientGridRows();
-
-	// ChooseCrossClientGridRows for Realtime, whose clients each sample their stills by their own count of frames, so
-	// their stills need not share an engine_frame: OverviewTileCount wall-clock moments evenly spaced over the span every
-	// client covered, and each client's still nearest each.
-	void ChooseCrossClientGridMomentsWallClock();
-
-	// On the sheet compose worker, after the pipeline client's own sheets: decodes that client's grid frames,
-	// still clean, and fits each to the overview's tile height. Mp4Frames as ComposeContactSheetsNative's.
-	void CutCrossClientGridTiles(IImageWrapperModule& ImageWrapperModule, class IPlayCheckFrameSource* Mp4Frames);
-
-	// After the last client's passes in a run filming several: composes <run>/cross_client_grid.png and then
-	// encodes <run>/combined.mp4 on one worker task, which the EncodingMp4 branch polls.
-	void LaunchCrossClientStage();
-
-	// Collects the finished top-level stage into CrossClientRecord, logging each output.
-	void CollectCrossClientStage();
-
-	// Stops FilmedClient's realtime recorder and takes its stills, their wall clocks and its mp4 outcome.
+	// Stops FilmedClient's realtime recorder and takes its mp4 outcome.
 	void StopRealtimeRecorder(FPlayCheckFilmedClient& FilmedClient);
 	// A stopped Recorder's mp4: its frames, each with the readings of the engine frame it shows, and its outcome (status,
 	// error, note, path, sizes and counts).
 	void TakeRecorderMp4(FPlayCheckFilmedClient& FilmedClient, const FPlayCheckRealtimeRecorder& Recorder);
 
-	// bGpuRecorderRun. Whether this run's mp4s are recorders' (Realtime too), and so its combined.mp4 is made from them.
+	// bGpuRecorderRun. Whether this run's mp4s are recorders' (Realtime too).
 	bool UsesRecorders() const { return ActiveOptions.bRealtime || bGpuRecorderRun; }
 	// From OnViewportRenderedCaptureFrame: hands the frame FrameFilename, which FilmedClient's viewport just drew, to its
-	// recorder at PendingFrameTimeHns, with an exact still when Stills and SampleEveryEncodedFrames ask for one.
+	// recorder at PendingFrameTimeHns.
 	void FilmFrameWithRecorder(FPlayCheckFilmedClient& FilmedClient, const FString& FrameFilename, FViewport& RenderedViewport);
-	// Takes every recorder's settled frames (a row each, or a lost frame) and queues the PNG of each still read back.
+	// Takes every recorder's settled frames (a row each, or a lost frame).
 	void HarvestRecorderFrames();
 	void HarvestRecorderClient(FPlayCheckFilmedClient& FilmedClient);
-	// Stops every client's recorder as filming ends: the frames its mp4 lacks move to missing_frames, and each other one
-	// gets its mp4 frame. Nothing on a run without them.
+	// Stops every client's recorder as filming ends: the frames its mp4 lacks move to missing_frames. Nothing on a run
+	// without them.
 	void StopPacedRecorders();
 
 	// Gives every client left with no frame and no Realtime mp4 the FailureCause it lacks, and warns of it. Called as filming
@@ -1593,11 +1145,7 @@ private:
 	// failed, then the first client failure (MultiClientFailureReason).
 	FString MakeMultiClientRunFailureReason() const;
 
-	// The multi_client manifest's cross_client_grid and combined blocks.
-	TSharedRef<FJsonObject> MakeCrossClientGridJson() const;
-	TSharedRef<FJsonObject> MakeCombinedJson() const;
-
-	// Forget the pipeline client's sheets, stamp pass and mp4 outcome, so the next client starts clean.
+	// Forget the pipeline client's stamp pass and mp4 outcome, so the next client starts clean.
 	void ResetPipelineState();
 
 	// <run>/manifest.json of a run filming several players: the run-level keys and one clients[] entry per
@@ -1611,9 +1159,7 @@ private:
 	void AbortMultiClientRun(const FString& FailureReason);
 
 	// Ends a run filming several players: every client still without a manifest -- the run was aborted before
-	// the pipeline reached it -- gets one, with no mp4 and, when the abort came during the post-capture passes
-	// and its frames are owed a stamp (timecode on), its sheets composed and its frames stamped; then the
-	// multi_client manifest, then the run's result.
+	// the pipeline reached it -- gets one, with no mp4; then the multi_client manifest, then the run's result.
 	void CompleteMultiClientRun(const bool bSuccess, const FString& FailureReason);
 
 	// Writes the pipeline client's manifest and keeps its share of the result, naming the .tmp beside
@@ -1628,25 +1174,9 @@ private:
 	// or, when an abort ends the run first, with the abort's reason followed by this one (AbortMultiClientRun).
 	FString MultiClientFailureReason;
 
-	// The cross-client grid's rows (ChooseCrossClientGridRows): its alignment, "engine_frame" with the
-	// engine_frame values it shows, or "wall_clock" (Realtime) with the wall-clock moments; ascending, and empty,
-	// with CrossClientGridSkipReason saying why, when it has none.
-	FString CrossClientGridAlignment;
-	TArray<int64> CrossClientGridEngineFrames;
-	TArray<double> CrossClientGridMomentsWallClock;
-	FString CrossClientGridSkipReason;
-
 	// The players of a Realtime run filming several whose encoder failed to open, or whose mp4 ended failed:
-	// each such client's mp4 is "failed", and the run fails as realtime_encoder_failed naming them, rather than
-	// degrading silently to stills.
+	// each such client's mp4 is "failed", and the run fails as realtime_encoder_failed naming them.
 	TArray<int32> RealtimeEncoderFailedPlayers;
-
-	// The top-level stage of a run filming several players: in flight from the last client's passes until it
-	// is collected or the run is aborted, polled by the EncodingMp4 branch.
-	TUniquePtr<FPlayCheckCrossClientInFlight> CrossClientStage;
-	// What it produced, once collected; bCrossClientStageRan is false for a run that ended before it.
-	FPlayCheckCrossClientRecord CrossClientRecord;
-	bool bCrossClientStageRan = false;
 
 	// play_net_mode and network_emulation from SessionPlaySettingsAtBegin, onto JsonObj; both null outside
 	// the editor.
@@ -1710,51 +1240,13 @@ private:
 	static constexpr int32 MaxParkedResults = 16;
 
 	// Mp4 stage outputs (populated by the ComposingSheets decision and the EncodingMp4 poll).
-	FString Mp4StatusDuringRun;            // "ok" | "failed" | "skipped:no_frames" | "skipped:no_encoder" | "skipped:sheet_failed" | "skipped:realtime_mp4_missing" | "aborted:<reason>"
+	FString Mp4StatusDuringRun;            // "ok" | "failed" | "skipped:no_frames" | "skipped:no_encoder" | "aborted:<reason>"
 	// LaunchMp4Encode ran for this run, whatever its outcome.
 	bool bMp4EncodeAttempted = false;
 	// The encoder's or the frame reader's error when Mp4StatusDuringRun is "failed"; empty otherwise.
 	FString Mp4ErrorDuringRun;
 	// What an "ok" mp4 lacks, or what became of an earlier run's partial file (manifest mp4_note).
 	FString Mp4NoteDuringRun;
-	TArray<FString> ComposedSheetFilenames;  // populated during ComposingSheets
-	TArray<int32> ComposedSheetFrameFirsts;
-	TArray<int32> ComposedSheetFrameLasts;
-	// The tiles each dense sheet ACTUALLY holds, stored rather than derived. The manifest used to
-	// publish tile_count as frame_last - frame_first + 1, which is true of a contiguous sheet and
-	// of nothing else: it is wrong by a factor of the stride for anything that strides, and the
-	// overview sheet beside it already strides. Storing the count on both kinds of sheet is what
-	// lets a reader use one vocabulary for both instead of knowing which entries it may subtract.
-	TArray<int32> ComposedSheetTileCounts;
-
-	// The overview sheet's published outputs. DELIBERATELY SEPARATE from the three arrays above
-	// rather than three more entries in them, for two independent reasons:
-	//
-	//  - ComposedSheetFilenames becomes FPlayCheckBurstResult::ContactSheetPaths (and its singular
-	//    alias ContactSheetPaths[0]), which the capture subsystem surfaces to Blueprint. A strided
-	//    sheet arriving there would silently change what "the contact sheet" means for every
-	//    caller that already reads it.
-	//  - It also becomes manifest.json's contact_sheets[], whose every entry a reader may pool into
-	//    ONE tile-difference mean and whose tile geometry it may re-derive per sheet from the run's
-	//    sheet_grid. Such a reader fails on a sheet whose pixels are not a whole number of tiles
-	//    for that grid, which an overview at its own tile height is not.
-	//
-	// ComposedOverviewFrameIndices stores the indices ACTUALLY used and never a stride to replay:
-	// integer division leaves a remainder and the last tile is clamped, so first + k*stride names
-	// the wrong frame for exactly the tile a reader is most likely to open.
-	FString ComposedOverviewSheetFilename;
-	int32 ComposedOverviewStride = 0;
-	TArray<int32> ComposedOverviewFrameIndices;
-
-	// The overview's OWN composed geometry, stored rather than re-derived by the manifest writer:
-	// the tile width falls out of the aspect fit and the column count is clamped, so neither is
-	// recoverable from FPlayCheckBurstOptions. Publishing the unclamped option instead would let the
-	// manifest disagree with the image, as sheet_grid once did: an unparseable sheet_cols becomes 0
-	// and the composer substitutes 1.
-	int32 ComposedOverviewTileWidth = 0;
-	int32 ComposedOverviewTileHeight = 0;
-	int32 ComposedOverviewGridCols = 0;
-	int32 ComposedOverviewGridRows = 0;
 	int32 ResolvedPlaybackFpsRequested = 0;  // mirror of options for manifest
 	int32 ResolvedPlaybackFpsUsed = 0;       // post-compute
 
@@ -1777,17 +1269,10 @@ private:
 	// Every screenshot-path run observes its filmed worlds' dilation, set or not, because a game can run
 	// its own dilation under any timing mode; each filmed client holds its own observation. The fields
 	// here describe the run's own slowed world, the one governing the first filmed client.
-	// TimeDilationRestoreOutcome is "restored", "left_game_value", "world_gone" or "not_set_by_capture". A
-	// backfill republishes the filmed run's record instead (ReloadedTimeDilationRecord), since it films
-	// nothing.
+	// TimeDilationRestoreOutcome is "restored", "left_game_value", "world_gone" or "not_set_by_capture".
 	bool bTimeDilationObserved = false;
 	FString TimeDilationRestoreOutcome;
 	TWeakObjectPtr<AWorldSettings> TimeDilationWorldSettings;
-	TSharedPtr<FJsonObject> ReloadedTimeDilationRecord;
-	// A backfill's reloaded mp4 record; see FFilmedMp4Record.
-	FFilmedMp4Record ReloadedFilmedMp4;
-	// The whole manifest a backfill reloaded, for the fields that record the filming (WriteManifestV2).
-	TSharedPtr<FJsonObject> ReloadedManifestRoot;
 
 	// The run's own slowed world by name, the authority TimeDilationWorldSettings above belongs to; each
 	// filmed client names the world it was filmed on and the one governing it (FPlayCheckFilmedClient).
@@ -1833,7 +1318,7 @@ private:
 
 	// The engine-frame windows settles spanned this run ([FirstEngineFrame, EndEngineFrame); MAX_int64 while still open),
 	// published as manifest.json's lighting_settle and as "lighting_unsettled" on the frame_timings[] rows rendered inside
-	// one. A backfill reloads them from the manifest.
+	// one.
 	struct FLightingSettleWindow
 	{
 		int64 FirstEngineFrame = 0;
@@ -1851,7 +1336,7 @@ private:
 	static constexpr double MaxWarmupHoldSeconds = 5.0;
 	// The once-per-run warning about a settle over saved frames has been logged.
 	bool bLightingSettleWarned = false;
-	// LightingSettle::IsRecipeSuppressed as filming ended or was aborted, or as a backfill reloaded it.
+	// LightingSettle::IsRecipeSuppressed as filming ended or was aborted.
 	bool bLightingRecipeSuppressedAtEnd = false;
 
 	// Realtime NVENC->mp4 path: each filmed client holds its own recorder (FPlayCheckFilmedClient::Recorder).
@@ -1863,7 +1348,7 @@ private:
 	TUniquePtr<FPlayCheckMp4EncodeInFlight> Mp4Encode;
 
 	// Counts the log, through PlayCheckScene's shared capture, from Begin() until filming ends (Tick collects it
-	// while filming and finishes it once the run is no longer IsCapturing()), so the compose and encode passes'
+	// while filming and finishes it once the run is no longer IsCapturing()), so the stamp and encode passes'
 	// own lines are not counted.
 	TUniquePtr<UE::PlayCheckScene::FLogTally> RunLog;
 	// What FinishRunLog summarized, for the result and WriteManifestV2.

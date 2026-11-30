@@ -267,35 +267,28 @@ FPlayCheckConsoleCommands::FPlayCheckConsoleCommands()
 	StartCommand = IConsoleManager::Get().RegisterConsoleCommand(
 		TEXT("capture.start"),
 		TEXT("capture.start <tag> [seconds=N] [pacing=realtime|worldtime] [fps=N] [timing=dilation|fixed|realtime] [fixed_fps=N] [slomo=F] "
-		     "[realtime=1] [record_fps=N] [bitrate_kbps=N] [sample_every=N] [stills=auto|sheets|none] [every=N] "
-		     "[sheet_cols=N] [sheet_rows=N] [tile_width=N] [tile_height=N] [playback_fps=N] "
-		     "[overview_tiles=N] [overview_tile_height=N] [overview_cols=N] "
-		     "[warmup_frames=N] [res=WxH|native] [show_ui=0|1] [timecode=0|1] [timecode_scale=N] "
-		     "[camera_telemetry=0|1] [input_data=0|1] [input_burn_in=0|1] [settle_lighting=0|1] [label=S] [player=N[,N...]]\n"
+		     "[realtime=1] [record_fps=N] [bitrate_kbps=N] [every=N] [playback_fps=N] "
+		     "[warmup_frames=N] [res=WxH|native] [show_ui=0|1] "
+		     "[input_data=0|1] [input_burn_in=0|1] [settle_lighting=0|1] [label=S] [player=N[,N...]]\n"
 		     "Flags take 0, 1, true or false.\n"
 		     "res=WxH films every player at that size (default 1920x1080; even, 320..4096 by 180..2304); res=native "
 		     "films each viewport at its own size. show_ui=1 films the viewport as shown at its on-screen size, and "
 		     "cannot be combined with res=WxH.\n"
 		     "Begin a capture. With seconds=N it stops itself after N seconds -- of wall clock, or under "
 		     "timing=fixed of world time, round(N * fixed_fps) ticks, which can take far longer to film; "
-		     "without, end it with capture.stop. Artifacts land under <Project>/Saved/Capture/<tag>/<timestamp>/.\n"
+		     "without, end it with capture.stop. The mp4 and manifest.json land under <Project>/Saved/Capture/<tag>/<timestamp>/.\n"
 		     "pacing= replaces timing= (deprecated, read only without it): worldtime advances every world exactly 1/fps "
 		     "times its time dilation per engine frame (timing=fixed at fixed_fps=fps), realtime records at wall-clock speed at fps; fps defaults to 30.\n"
 		     "Every key is a property of FPlayCheckCaptureOptions (Python: unreal.PlayCheckCaptureOptions, "
 		     "same names) and is validated by the same rules as StartCapture.\n"
-		     "overview_tiles (default 12) writes ONE extra strided sheet spanning the whole run "
-		     "beside the dense sheets, sized by overview_tile_height (default 180) in an "
-		     "overview_cols-wide grid (default 4); overview_tiles=0 writes no overview sheet.\n"
-		     "camera_telemetry (default 1) burns the staged camera's lens position, rotation, "
-		     "field of view, and the subject's identity, distance and bearing into every frame, "
-		     "beside the timecode. Turn it off for presentation-quality footage: it suppresses "
-		     "the PIXELS only, and manifest.json's per-frame camera fields are written either way.\n"
+
 		     "input_data (default 1) publishes the inputs PlayCheck injected into the filmed player in manifest.json: "
 		     "each frame_timings[] row's input_held, input_events and input_unregistered, and the top-level input "
 		     "object. input_data=0 writes them as null.\n"
 		     "input_burn_in (default 1) puts the inputs in this capture's pixels: timing=realtime turns the live input "
 		     "display on for the capture's duration (even with capture.InputDisplay 0) in every filmed window PlayCheck "
-		     "drives, so the mp4 and its stills record it; timing=fixed or dilation burns it into the saved frames after capture.\n"
+		     "drives, so the mp4 records it, and so does timing=fixed or dilation; with capture.GpuRecorder 0 those burn it "
+		     "into the saved frames after capture.\n"
 		     "player= names the players to film by the number in their PIE window titles (Client 2 is 2), one "
 		     "number or a comma list such as player=2,3; playcheck.players lists the live numbers. Without it, "
 		     "capture.start films the player whose window it was typed in, and typed in the editor's Output Log "
@@ -304,21 +297,13 @@ FPlayCheckConsoleCommands::FPlayCheckConsoleCommands()
 
 	StopCommand = IConsoleManager::Get().RegisterConsoleCommand(
 		TEXT("capture.stop"),
-		TEXT("capture.stop -- end the in-flight capture, compose contact sheets, and emit the mp4."),
+		TEXT("capture.stop -- end the in-flight capture and finish its mp4."),
 		FConsoleCommandWithArgsDelegate::CreateRaw(this, &FPlayCheckConsoleCommands::OnStopCommand));
 
 	StatusCommand = IConsoleManager::Get().RegisterConsoleCommand(
 		TEXT("capture.status"),
 		TEXT("capture.status -- report the capture lifecycle state and the active run token."),
 		FConsoleCommandWithArgsDelegate::CreateRaw(this, &FPlayCheckConsoleCommands::OnStatusCommand));
-
-	ComposeCommand = IConsoleManager::Get().RegisterConsoleCommand(
-		TEXT("capture.compose"),
-		TEXT("capture.compose <reel|sidebyside> <run-dir> <run-dir> [...] -- re-encode finished Fixed or "
-		     "Dilation runs from their PNG frames into one H.264 mp4 under Saved/Capture/_compose/. "
-		     "Inputs are run directories holding manifest.json; an .mp4 or a Realtime run is refused. "
-		     "sidebyside takes exactly 2 inputs. Blocks until the encode finishes."),
-		FConsoleCommandWithArgsDelegate::CreateRaw(this, &FPlayCheckConsoleCommands::OnComposeCommand));
 
 	PlayersCommand = IConsoleManager::Get().RegisterConsoleCommand(
 		TEXT("playcheck.players"),
@@ -493,7 +478,7 @@ FPlayCheckConsoleCommands::~FPlayCheckConsoleCommands()
 	IConsoleManager::Get().UnregisterConsoleObject(StartCommand);
 	IConsoleManager::Get().UnregisterConsoleObject(StopCommand);
 	IConsoleManager::Get().UnregisterConsoleObject(StatusCommand);
-	IConsoleManager::Get().UnregisterConsoleObject(ComposeCommand);
+
 	IConsoleManager::Get().UnregisterConsoleObject(PlayersCommand);
 	IConsoleManager::Get().UnregisterConsoleObject(RenderCommand);
 	IConsoleManager::Get().UnregisterConsoleObject(WindowCommand);
@@ -1352,22 +1337,11 @@ bool FPlayCheckConsoleCommands::ParseOptions(const TArray<FString>& Args, const 
 		else if (Key == TEXT("fixed_fps"))            { WholeNumberTarget = &Options.FixedFps; }
 		else if (Key == TEXT("record_fps"))           { WholeNumberTarget = &Options.RecordFps; }
 		else if (Key == TEXT("bitrate_kbps"))         { WholeNumberTarget = &Options.BitrateKbps; }
-		else if (Key == TEXT("sample_every"))         { WholeNumberTarget = &Options.SampleEvery; }
-		else if (Key == TEXT("sheet_cols"))           { WholeNumberTarget = &Options.SheetCols; }
-		else if (Key == TEXT("sheet_rows"))           { WholeNumberTarget = &Options.SheetRows; }
-		else if (Key == TEXT("tile_width"))           { WholeNumberTarget = &Options.TileWidth; }
-		else if (Key == TEXT("tile_height"))          { WholeNumberTarget = &Options.TileHeight; }
-		else if (Key == TEXT("overview_tiles"))       { WholeNumberTarget = &Options.OverviewTiles; }
-		else if (Key == TEXT("overview_tile_height")) { WholeNumberTarget = &Options.OverviewTileHeight; }
-		else if (Key == TEXT("overview_cols"))        { WholeNumberTarget = &Options.OverviewCols; }
+
 		else if (Key == TEXT("playback_fps"))         { WholeNumberTarget = &Options.PlaybackFps; }
 		else if (Key == TEXT("warmup_frames"))        { WholeNumberTarget = &Options.WarmupFrames; }
-		else if (Key == TEXT("timecode_scale"))       { WholeNumberTarget = &Options.TimecodeScale; }
 		else if (Key == TEXT("show_ui"))              { FlagTarget = &Options.bShowUI; }
-		else if (Key == TEXT("timecode"))             { FlagTarget = &Options.bTimecode; }
-		// The PIXELS only. manifest.json's per-frame camera fields are written either way, so a
-		// reviewer who wants clean presentation footage never loses the record to get it.
-		else if (Key == TEXT("camera_telemetry"))     { FlagTarget = &Options.bCameraTelemetry; }
+
 		else if (Key == TEXT("input_data"))           { FlagTarget = &Options.bInputData; }
 		else if (Key == TEXT("input_burn_in"))        { FlagTarget = &Options.bInputBurnIn; }
 		else if (Key == TEXT("settle_lighting"))      { FlagTarget = &Options.bSettleLighting; }
@@ -1609,55 +1583,6 @@ void FPlayCheckConsoleCommands::OnStatusCommand(const TArray<FString>& Args)
 		"capture.status: state=%ls capturing=%d idle=%d active_token=%llu",
 		*UEnum::GetValueAsString(Subsystem->GetCaptureState()), Manager.IsCapturing() ? 1 : 0,
 		Manager.IsIdle() ? 1 : 0, Manager.GetActiveRunToken());
-}
-
-void FPlayCheckConsoleCommands::OnComposeCommand(const TArray<FString>& Args)
-{
-	if (Args.Num() < 2)
-	{
-		UE_LOGF(LogPlayCheck, Error,
-			"capture.compose: needs a mode and at least two inputs. See `capture.compose ?`");
-		return;
-	}
-
-	const FString Mode = Args[0].ToLower();
-	if (Mode != TEXT("reel") && Mode != TEXT("sidebyside"))
-	{
-		UE_LOGF(LogPlayCheck, Error,
-			"capture.compose: mode must be 'reel' or 'sidebyside', got '%ls'", *Args[0]);
-		return;
-	}
-
-	TArray<FString> Inputs;
-	for (int32 ArgIndex = 1; ArgIndex < Args.Num(); ++ArgIndex)
-	{
-		Inputs.Add(Args[ArgIndex]);
-	}
-
-	if (Inputs.Num() < 2)
-	{
-		UE_LOGF(LogPlayCheck, Error, "capture.compose: needs at least two inputs, got %d", Inputs.Num());
-		return;
-	}
-
-	if (Mode == TEXT("sidebyside") && Inputs.Num() != 2)
-	{
-		UE_LOGF(LogPlayCheck, Error,
-			"capture.compose: sidebyside needs exactly 2 inputs, got %d", Inputs.Num());
-		return;
-	}
-
-	// Compose blocks the game thread while its worker encodes; that is acceptable for a deliberately
-	// invoked dev command.
-	const FPlayCheckComposeResult Result = FPlayCheckModule::Get().Compose(Inputs, Mode, FString());
-	UE_LOGF(LogPlayCheck, Display,
-		"capture.compose: mode=%ls success=%d status=%ls output=%ls frames=%d %dx%d @ %d fps",
-		*Result.Mode, Result.bSuccess ? 1 : 0, *Result.Status, *Result.OutputPath, Result.FrameCount,
-		Result.Width, Result.Height, Result.Fps);
-	if (!Result.bSuccess)
-	{
-		UE_LOGF(LogPlayCheck, Error, "capture.compose: %ls", *Result.FailureReason);
-	}
 }
 
 void FPlayCheckConsoleCommands::OnRenderCommand(const TArray<FString>& Args, UWorld* World)

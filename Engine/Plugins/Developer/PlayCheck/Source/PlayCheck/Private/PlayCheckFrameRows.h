@@ -36,10 +36,9 @@ namespace UE::PlayCheck
 	// mp4_frames.jsonl's text: one condensed JSON object per LF-terminated line, line k (from 0) describing Frames[k], with
 	// mp4_frame, mp4_time_seconds, mp4_duration_seconds, keyframe, engine_frame, wall_clock_time, world_elapsed_time,
 	// world_tick_counter, world_time_seconds, the frame_timings camera keys (steps between consecutive mp4 frames),
-	// input_held, input_events, input_unregistered and still (the clean filename of the still showing that engine frame,
-	// from StillByEngineFrame, or null), in the rows' units and absence forms. Record and InputFrames are both null (the
-	// three input keys are null on every line) or both set, InputFrames derived over the frames' own engine frames, one
-	// entry per frame; a frame with no engine frame carries null input keys either way.
-	FString MakeMp4FrameLines(TConstArrayView<FPlayCheckMp4Frame> Frames, const TMap<int64, FString>& StillByEngineFrame,
-		const FPlayCheckPlayerInputRecord* Record, const FPlayCheckInputFrames* InputFrames);
+	// input_held, input_events, input_unregistered and still (always null), in the rows' units and absence forms. Record
+	// and InputFrames are both null (the three input keys are null on every line) or both set, InputFrames derived over
+	// the frames' own engine frames, one entry per frame; a frame with no engine frame carries null input keys either way.
+	FString MakeMp4FrameLines(TConstArrayView<FPlayCheckMp4Frame> Frames, const FPlayCheckPlayerInputRecord* Record,
+		const FPlayCheckInputFrames* InputFrames);
 }

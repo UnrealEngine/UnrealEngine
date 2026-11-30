@@ -24,7 +24,8 @@ struct FPlayCheckCaptureSettings
 	 * How time advances while frames are collected; set it rather than Timing. WorldTime: every engine frame advances
 	 * every world of the session exactly 1/Fps times its time dilation, however long it takes to render, so the video
 	 * shows each world at the speed it runs at; what the settings below say of Fixed timing holds for it. It is refused
-	 * while a custom time step paces the engine (a Movie Render Queue render, the project's CustomTimeStepClassName).
+	 * while a custom time step paces the engine (a Movie Render Queue render, the project's CustomTimeStepClassName)
+	 * or the console variable t.OverrideFPS is set.
 	 * Realtime: recorded at wall-clock speed at Fps, as Realtime timing is; players are filmed on the same engine frames,
 	 * each at the wall clock it began at, and a frame one player's recorder loses is missing from that player's mp4 only.
 	 * Once set, Timing, FixedFps and RecordFps are not used.
@@ -67,46 +68,9 @@ struct FPlayCheckCaptureSettings
 	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<int32> BitrateKbps;
 
-	/** Realtime timing only: write one PNG still per N frames fed to the encoder (about RecordFps a second). Default 6. */
-	UPROPERTY(meta = (PythonReadWrite))
-	TOptional<int32> SampleEvery;
-
-	/**
-	 * Which stills the capture writes before it completes. Default Auto: frame PNGs, contact sheets and the overview.
-	 * Sheets: the sheets and the overview, no frame PNG. None: the mp4 and manifest only. With Sheets or None the result's
-	 * frame count still counts the frames filmed; get any frame's pixels with ExtractStills. On Realtime, Sheets cuts its
-	 * tiles from the mp4 (H.264 4:2:0).
-	 */
+	/** Deprecated and ignored: a capture writes its mp4 and manifest only; use ExtractStills or MakeContactSheet. */
 	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<EPlayCheckCaptureStills> Stills;
-
-	/** Dense contact-sheet columns. Default 4, 1..64. */
-	UPROPERTY(meta = (PythonReadWrite))
-	TOptional<int32> SheetCols;
-
-	/** Dense contact-sheet rows. Default 3, 1..64. */
-	UPROPERTY(meta = (PythonReadWrite))
-	TOptional<int32> SheetRows;
-
-	/** Width of the box each dense-sheet tile is fitted into, in pixels. Default 480. */
-	UPROPERTY(meta = (PythonReadWrite))
-	TOptional<int32> TileWidth;
-
-	/** Height of the box each dense-sheet tile is fitted into, in pixels. Default 270. */
-	UPROPERTY(meta = (PythonReadWrite))
-	TOptional<int32> TileHeight;
-
-	/** Tiles in the single overview sheet spanning the whole run, the sheet to read first. Default 12; 0 writes none. */
-	UPROPERTY(meta = (PythonReadWrite))
-	TOptional<int32> OverviewTiles;
-
-	/** Overview tile height in pixels. Default 180. */
-	UPROPERTY(meta = (PythonReadWrite))
-	TOptional<int32> OverviewTileHeight;
-
-	/** Overview grid width in tiles. Default 4. */
-	UPROPERTY(meta = (PythonReadWrite))
-	TOptional<int32> OverviewCols;
 
 	/** mp4 playback framerate; 0 derives it from the timing. Default 0, at most 240. */
 	UPROPERTY(meta = (PythonReadWrite))
@@ -130,7 +94,7 @@ struct FPlayCheckCaptureSettings
 	 * The size every filmed player's frames and mp4 are, on every timing, as {"x": 1920, "y": 1080}. Default 1920x1080
 	 * with bShowUI off; {"x": 0, "y": 0} films each viewport at its own size. Otherwise both even, x 320..4096 and
 	 * y 180..2304. The game renders at this size while it is filmed and its window shows the picture scaled, so a UMG HUD
-	 * looks larger until the capture ends. Frames hold the 3D view, the HUD canvas, PlayCheck's stamp and input display,
+	 * looks larger until the capture ends. Frames hold the 3D view, the HUD canvas and PlayCheck's input display,
 	 * never UMG or debug canvas text (turn bShowUI on for those). A size other than 0,0 is refused with bShowUI on. A
 	 * -game window is never resized: it is filmed at its own size (-ResX/-ResY), and an explicit Resolution is refused
 	 * there.
@@ -142,27 +106,15 @@ struct FPlayCheckCaptureSettings
 	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<bool> bShowUI;
 
-	/** Burn each frame's world and wall clocks into its pixels. Default true. */
-	UPROPERTY(meta = (PythonReadWrite))
-	TOptional<bool> bTimecode;
-
-	/** Pixel scale of the burned-in stamp font. Default 3, 1..16. */
-	UPROPERTY(meta = (PythonReadWrite))
-	TOptional<int32> TimecodeScale;
-
-	/** Burn the staged camera's lens and the subject's distance and bearing into each frame. Default true; drawn only with timecode on. manifest.json records them either way. */
-	UPROPERTY(meta = (PythonReadWrite))
-	TOptional<bool> bCameraTelemetry;
-
 	/** Publish the inputs PlayCheck injected into the filmed player in manifest.json: each frame_timings[] row's input_held, input_events and input_unregistered, and the top-level input object. Default true; false writes them as null. */
 	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<bool> bInputData;
 
-	/** Inputs in this capture's pixels. Default true. Realtime timing turns PlayCheck's live input display on for the capture's duration in every filmed window PlayCheck drives, and its mp4 and stills carry it (composited into the frames, or filmed off the screen with bShowUI); Fixed and Dilation timing burn it into the saved frames after capture. */
+	/** Inputs in this capture's pixels. Default true. Realtime timing turns PlayCheck's live input display on for the capture's duration in every filmed window PlayCheck drives, and its mp4 carries it (composited into the frames, or filmed off the screen with bShowUI). Fixed and Dilation timing film it the same way; with capture.GpuRecorder 0 they burn it into the saved frames after capture. */
 	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<bool> bInputBurnIn;
 
-	/** Player numbers to film, as ListPlayers reports them (Client 2 is 2, 0 is the server or listen host). Default empty, which films the first client. Several write a client_<N> folder each, a cross_client_grid.png and a combined.mp4. A number no live player has, or a player with no viewport (a dedicated server), is refused with the live players listed. */
+	/** Player numbers to film, as ListPlayers reports them (Client 2 is 2, 0 is the server or listen host). Default empty, which films the first client. Several write a client_<N> folder each. A number no live player has, or a player with no viewport (a dedicated server), is refused with the live players listed. */
 	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<TArray<int32>> Players;
 
@@ -348,7 +300,7 @@ struct FPlayCheckStillInfo
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	double WorldTimeSeconds = -1.0;
 
-	/** The run's own frame PNG of the same frame (the row's "file" or "still"), which holds the exact pixels; empty when the run has no such file, as with Stills Sheets or None. */
+	/** The run's own frame PNG of the same frame (the row's "file" or "still"), which holds the exact pixels; empty when the run kept none, as once its mp4 is ok. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	FString RunFrameFile;
 
@@ -455,7 +407,7 @@ public:
 
 /**
  * Films the running game (PIE or -game) so you can see your own gameplay, animation, camera, VFX or multiplayer change
- * work before calling it done, or record a reported bug. Writes frames, contact sheets, an mp4 and a per-frame
+ * work before calling it done, or record a reported bug. Writes an mp4 and a per-frame
  * manifest.json to read back, takes single screenshots of what each player sees without stalling the game, and cuts
  * stills and contact sheets out of a finished run's mp4. Pairs
  * with PlayCheckDriveToolset and PlayCheckCameraToolset; for renderer diagnostic views or an editor viewport use
@@ -471,13 +423,13 @@ public:
 	 * Films the running game for a fixed length and completes once its files exist. Needs a running game (PIE, which
 	 * PlayCheckSessionToolset.StartSession starts, or -game): with none, a capture naming no players fails as
 	 * no_frames_delivered and one naming players is refused. To drive the player while filming, use StartCapture, then
-	 * the drive tools, then WaitForCapture. Success only means the files were written: read the manifest and the overview
-	 * sheet (GetCaptureImage) to judge what was filmed.
+	 * the drive tools, then WaitForCapture. Success only means the files were written: read the manifest, and a sheet
+	 * made with MakeContactSheet (GetCaptureImage), to judge what was filmed.
 	 * @param Tag Names the run; files land under <Project>/Saved/Capture/<Tag>/<timestamp>[_<Label>]/.
 	 * @param Seconds How long to film, greater than 0. Under Fixed timing it is world time: exactly
 	 *        Seconds x FixedFps ticks, filming every Every-th one. Under Dilation and Realtime it is wall-clock time.
 	 * @param Settings Capture settings to change from their defaults.
-	 * @return The run's paths (manifest, overview and contact sheets, mp4, and on Realtime its per-frame index), frame counts, the frames' FrameSize and FrameSource ("render_target" or "on_screen"), and in Clients each filmed player's own files, frame size and source and the staged shots that ended while it was filmed.
+	 * @return The run's paths (manifest, mp4 and its per-frame index), frame counts, the frames' FrameSize and FrameSource ("render_target" or "on_screen"), and in Clients each filmed player's own files, frame size and source and the staged shots that ended while it was filmed.
 	 */
 	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write", CPP_Default_Settings = ""), Category = "PlayCheck")
 	static UPlayCheckCaptureAsyncResult* Capture(const FString& Tag, float Seconds, const TOptional<FPlayCheckCaptureSettings>& Settings = TOptional<FPlayCheckCaptureSettings>());
@@ -515,35 +467,6 @@ public:
 	 */
 	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "PlayCheck")
 	static FPlayCheckCaptureStatus GetCaptureStatus();
-
-	/**
-	 * Re-composes an existing run's contact sheets, overview and mp4 from the frames already on disk, and
-	 * rewrites its manifest.json, e.g. with a different sheet layout. A Fixed or Dilation run's mp4 is re-encoded;
-	 * a Realtime run keeps its recorded mp4 and mp4_frames.jsonl untouched (or reports the mp4 missing). Only the
-	 * sheet, tile, overview and PlaybackFps settings change the result, though every setting must still be in range.
-	 * A frame PNG the manifest lists that is not on disk is first written back from the run's mp4, whatever Stills it was
-	 * filmed with: that frame is then the mp4's picture of it (lossy), stills_pixels becomes "mp4", and the filmed mp4 is
-	 * kept, not re-encoded.
-	 * A run that filmed several players is re-composed one client_<N> folder at a time.
-	 * @param RunDirectory A run directory under the project's Saved/Capture directory holding manifest.json: a single-player run, or one client_<N> folder of a multi-player run.
-	 * @param Settings Settings to change from their defaults.
-	 * @return The re-composed run's result.
-	 */
-	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write", CPP_Default_Settings = ""), Category = "PlayCheck")
-	static UPlayCheckCaptureAsyncResult* Postprocess(const FString& RunDirectory, const TOptional<FPlayCheckCaptureSettings>& Settings = TOptional<FPlayCheckCaptureSettings>());
-
-	/**
-	 * Stitches finished runs into one H.264 mp4, re-encoded in-process from their frames: a reel, or two
-	 * side by side for a before/after comparison. Blocks until the encode finishes. The output plays at
-	 * the first run's rate; a reel takes the first run's size, and side by side scales the second run to
-	 * the first's height and holds the shorter run's last frame.
-	 * @param Inputs Fixed or Dilation run directories (each holding manifest.json; for a multi-player run, one client_<N> folder), in playback order. An .mp4 file or a Realtime run is refused.
-	 * @param bSideBySide False concatenates every input into a reel; true places exactly two side by side.
-	 * @param OutputPath Where to write the .mp4, under the project's Saved/Capture directory; empty writes under Saved/Capture/_compose/.
-	 * @return The status, the output path, the run directories used, and the frame count, fps and size encoded.
-	 */
-	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write"), Category = "PlayCheck")
-	static FPlayCheckComposeCapturesResult ComposeCaptures(const TArray<FString>& Inputs, bool bSideBySide, const FString& OutputPath = TEXT(""));
 
 	/**
 	 * Takes a screenshot of what one or several players see, at full size, without stalling the game: the pixels are
@@ -607,12 +530,15 @@ public:
 	/**
 	 * Composes one contact sheet from a finished run's mp4: up to Columns x Rows frames spread evenly over a time range,
 	 * first and last frame of the range included, each fitted into a 480x270 tile and labelled with its mp4 frame number
-	 * and time (and its world time when the run recorded one). Use it to look closer at a stretch the run's own sheets
-	 * pass over, or to get sheets from a run that wrote none. Same sources and the same lossy pixels as ExtractStills.
+	 * and time (and its world time when the run recorded one). On a run directory that filmed several players, with
+	 * Player -1, the sheet has one column per filmed player, ascending, and Rows rows: each row is one moment, spread
+	 * evenly over the first player's recording, and shows every player's frame nearest it in wall clock (in each mp4's
+	 * own time for a moment with no wall clock, or a player with none), in its own shape and labelled with the player's
+	 * number. Same sources and the same lossy pixels as ExtractStills.
 	 * The first sheet of an editor session builds the label font on the game thread before the call returns (about 0.2 s).
 	 * @param Run A run directory under the project's Saved/Capture directory, one client_<N> folder of it, or an .mp4 in either.
-	 * @param Player The filmed player to read, for a run directory that filmed several; -1 where there is one.
-	 * @param Columns Grid width in tiles, 1..16.
+	 * @param Player The filmed player to read, for a run directory that filmed several; -1 where there is one, or for every player side by side.
+	 * @param Columns Grid width in tiles, 1..16; ignored when every player is drawn.
 	 * @param Rows Grid height in tiles, 1..16; a range with fewer frames than tiles draws fewer rows.
 	 * @param FromSeconds Start of the range in seconds into the mp4; negative starts at the first frame.
 	 * @param ToSeconds End of the range, included; negative, or past the end, ends at the last frame.
@@ -623,7 +549,7 @@ public:
 		double FromSeconds = -1.0, double ToSeconds = -1.0);
 
 	/**
-	 * Returns an image a capture or a screenshot wrote -- the overview sheet, a contact sheet or a single frame -- so it
+	 * Returns an image PlayCheck wrote -- a contact sheet, a still or a screenshot -- so it
 	 * can be looked at directly. An image longer than 2560 pixels on its long edge is scaled down to it,
 	 * and its label says so. Read manifest.json and mp4_frames.jsonl as text with a file tool instead.
 	 * @param ImagePath Absolute path of a .png or .jpg under the project's Saved/Capture directory, as a capture result reports it.

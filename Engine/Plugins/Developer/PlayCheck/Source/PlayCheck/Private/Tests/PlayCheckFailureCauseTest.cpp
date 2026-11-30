@@ -16,7 +16,6 @@
 #include "PlayCheckCaptureTypes.h"
 #include "PlayCheckLightingSettle.h"
 #include "PlayCheckModule.h"
-#include "PlayCheckMp4Encoder.h"
 #include "PlayCheckRealtimeRecorder.h"
 #include "PlayCheckSceneSnapshot.h"
 #include "RHIGlobals.h"
@@ -26,8 +25,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 // A run that fails for want of frames or footage says why, in the result and in the manifest, without changing the
-// failure reason callers compare; a run that only lost some frames counts them by reason; and a combined.mp4 written
-// without a player's footage says which.
+// failure reason callers compare; a run that only lost some frames counts them by reason.
 namespace PlayCheckFailureCauseTest
 {
 	constexpr EAutomationTestFlags EditorFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter;
@@ -168,7 +166,6 @@ bool FPlayCheckNoFramesCauseNoViewportTest::RunTest(const FString& Parameters)
 	AddExpectedMessagePlain(TEXT("was not drawn"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
 	AddExpectedMessagePlain(TEXT("delivered no frames: the player has no game viewport"), ELogVerbosity::Warning,
 		EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("no frames delivered; skipping sheet composition"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 	AddExpectedMessagePlain(TEXT("delivered no frames and no footage"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 	AddExpectedMessagePlain(TEXT("reason=no_frames_delivered"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
 
@@ -236,7 +233,6 @@ bool FPlayCheckNoFramesCauseNoPlaySessionTest::RunTest(const FString& Parameters
 	AddExpectedMessagePlain(TEXT("was not drawn"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
 	AddExpectedMessagePlain(TEXT("the run delivered no frames: no play session was live when the capture began"), ELogVerbosity::Warning,
 		EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessagePlain(TEXT("no frames delivered; skipping sheet composition"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 	AddExpectedMessagePlain(TEXT("delivered no frames and no footage"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 	AddExpectedMessagePlain(TEXT("reason=no_frames_delivered"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
 
@@ -450,7 +446,6 @@ bool FPlayCheckRealtimeNoFootageCauseTest::RunTest(const FString& Parameters)
 	Refused.Mp4Error = TEXT("no session left");
 	Refused.TargetDrawCount = 12;
 	Refused.FedFrameCount = 12;
-	Refused.LostStillCount = 2;
 	Refused.bEncoderOpenFailed = true;
 	TestEqual(TEXT("an encoder that refused to open"), FPlayCheckRealtimeRecorder::DescribeNoFootage(Refused),
 		FString(TEXT("its window drew 12 times but the encoder refused to open: no session left")));
@@ -466,18 +461,15 @@ bool FPlayCheckRealtimeNoFootageCauseTest::RunTest(const FString& Parameters)
 	Counted.bEncoderOpenFailed = false;
 	Counted.EncodedFrameCount = 10;
 	TestEqual(TEXT("otherwise the counts"), FPlayCheckRealtimeRecorder::DescribeNoFootage(Counted),
-		FString(TEXT("its window drew 12 times: 12 frames fed, 10 sent to the encoder, 2 stills lost, mp4 failed: no session left")));
+		FString(TEXT("its window drew 12 times: 12 frames fed, 10 sent to the encoder, mp4 failed: no session left")));
 	Counted.TargetDrawCount = 15;
 	Counted.WarmupSkipCount = 3;
 	TestEqual(TEXT("with the draws discarded before them"), FPlayCheckRealtimeRecorder::DescribeNoFootage(Counted),
-		FString(TEXT("its window drew 15 times: 3 in the warm-up, 12 frames fed, 10 sent to the encoder, 2 stills lost, mp4 failed: no session left")));
+		FString(TEXT("its window drew 15 times: 3 in the warm-up, 12 frames fed, 10 sent to the encoder, mp4 failed: no session left")));
 
-	FFacts WithStill = NeverPresented;
-	WithStill.DeliveredStillCount = 1;
-	TestTrue(TEXT("a recording that left a still has no cause"), FPlayCheckRealtimeRecorder::DescribeNoFootage(WithStill).IsEmpty());
 	FFacts WithMp4 = NeverPresented;
 	WithMp4.Mp4Status = TEXT("ok");
-	TestTrue(TEXT("nor has one that left an mp4"), FPlayCheckRealtimeRecorder::DescribeNoFootage(WithMp4).IsEmpty());
+	TestTrue(TEXT("a recording that left an mp4 has no cause"), FPlayCheckRealtimeRecorder::DescribeNoFootage(WithMp4).IsEmpty());
 
 	const FDisplayMetrics TwoDisplays = MakeTwoDisplays();
 	TestEqual(TEXT("a window on the second display"),
@@ -501,74 +493,6 @@ bool FPlayCheckRealtimeNoFootageCauseTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("and a window off it"),
 		FPlayCheckRealtimeRecorder::DescribeWindowPlacement(FSlateRect(-6000.0f, 0.0f, -4400.0f, 900.0f), NoMonitors),
 		FString(TEXT("the window, at -6000,0, 1600x900, is on no display")));
-	return true;
-}
-
-// combined.mp4 is still written when a filmed player has no mp4, names that player, and reads as "partial" rather than
-// "ok"; with every player's footage it stays "ok".
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckCombinedPartialTest,
-	"PlayCheck.Capture.CombinedPartial", PlayCheckFailureCauseTest::AnyContextFlags)
-
-bool FPlayCheckCombinedPartialTest::RunTest(const FString& Parameters)
-{
-	FPlayCheckCrossClientRecord Failed;
-	Failed.CombinedMp4Status = TEXT("failed");
-	Failed.CombinedMissingPlayers = { 2 };
-	TestEqual(TEXT("only a written combined.mp4 is called partial: a failed one stays failed with a player missing"),
-		FPlayCheckBurstManager::GetCombinedMp4Status(Failed), FString(TEXT("failed")));
-
-	// The clip is encoded and decoded through Media Foundation, which Windows N and Server installs can lack.
-	if (!IsPlayCheckMediaFoundationAvailable())
-	{
-		AddWarning(TEXT("skipped: Media Foundation is not installed on this machine"));
-		return true;
-	}
-	const FString RunDirectory = FPaths::ConvertRelativePathToFull(FPaths::AutomationTransientDir() / TEXT("PlayCheckCombinedPartial"));
-	IFileManager::Get().DeleteDirectory(*RunDirectory, /*RequireExists=*/false, /*Tree=*/true);
-	IFileManager::Get().MakeDirectory(*RunDirectory, /*Tree=*/true);
-	ON_SCOPE_EXIT
-	{
-		IFileManager::Get().DeleteDirectory(*RunDirectory, /*RequireExists=*/false, /*Tree=*/true);
-	};
-
-	constexpr int32 Fps = 30;
-	constexpr int32 ClipFrames = 6;
-	const FString ClientMp4Path = RunDirectory / TEXT("client_1.mp4");
-	const FPlayCheckMp4EncodeOutcome Clip = UE::PlayCheck::EncodeFrameSequenceOnWorker(ClientMp4Path, ClipFrames, Fps, Fps,
-		[](const int32 FrameIndex, TArray<FColor>& OutPixels, int32& OutWidth, int32& OutHeight, FString& OutError) -> bool
-		{
-			OutWidth = 320;
-			OutHeight = 180;
-			OutPixels.Init(FColor(static_cast<uint8>(40 * FrameIndex), 128, 64, 255), OutWidth * OutHeight);
-			return true;
-		});
-	if (!TestTrue(FString::Printf(TEXT("the client's clip is encoded (%s)"), *Clip.Error), Clip.bSuccess))
-	{
-		return false;
-	}
-
-	const FPlayCheckCrossClientRecord Partial = FPlayCheckBurstManager::EncodeCombinedFromMp4sForTest(RunDirectory,
-		{ TPair<int32, FString>(1, ClientMp4Path), TPair<int32, FString>(2, FString()) }, Fps);
-	TestEqual(FString::Printf(TEXT("combined.mp4 is written without player 2 (%s)"), *Partial.CombinedMp4Error),
-		Partial.CombinedMp4Status, FString(TEXT("ok")));
-	TestTrue(TEXT("player 2 is named missing"), Partial.CombinedMissingPlayers == TArray<int32>({ 2 }));
-	TestEqual(TEXT("which the published status calls partial"), FPlayCheckBurstManager::GetCombinedMp4Status(Partial), FString(TEXT("partial")));
-	TestTrue(TEXT("the file is there"), IFileManager::Get().FileSize(*(RunDirectory / Partial.CombinedMp4Filename)) > 0);
-	TestTrue(TEXT("and is a finished container"),
-		ReadPlayCheckMp4Contents(RunDirectory / Partial.CombinedMp4Filename) == EPlayCheckMp4Contents::Complete);
-	TestTrue(TEXT("with frames in it"), Partial.CombinedFrameCount > 0);
-
-	const FPlayCheckCrossClientRecord Whole = FPlayCheckBurstManager::EncodeCombinedFromMp4sForTest(RunDirectory,
-		{ TPair<int32, FString>(1, ClientMp4Path), TPair<int32, FString>(2, ClientMp4Path) }, Fps);
-	TestEqual(FString::Printf(TEXT("combined.mp4 is written with both players (%s)"), *Whole.CombinedMp4Error),
-		Whole.CombinedMp4Status, FString(TEXT("ok")));
-	TestTrue(TEXT("no player is missing"), Whole.CombinedMissingPlayers.IsEmpty());
-	TestEqual(TEXT("and the status stays ok"), FPlayCheckBurstManager::GetCombinedMp4Status(Whole), FString(TEXT("ok")));
-
-	const FPlayCheckCrossClientRecord None = FPlayCheckBurstManager::EncodeCombinedFromMp4sForTest(RunDirectory,
-		{ TPair<int32, FString>(1, FString()), TPair<int32, FString>(2, FString()) }, Fps);
-	TestEqual(TEXT("with no player's mp4 nothing is written, and that status is not rewritten"),
-		FPlayCheckBurstManager::GetCombinedMp4Status(None), FString(TEXT("skipped:no_client_mp4")));
 	return true;
 }
 

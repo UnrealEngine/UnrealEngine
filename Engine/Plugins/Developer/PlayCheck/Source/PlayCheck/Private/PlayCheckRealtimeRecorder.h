@@ -5,10 +5,8 @@
 #include "CoreMinimal.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
-#include "PixelFormat.h"
 #include "RHIFwd.h"
 #include "HAL/CriticalSection.h"
-#include "Tasks/Task.h"
 #include "PlayCheckReadbackRing.h"
 #include <atomic>
 
@@ -59,14 +57,11 @@ private:
 	FDelegateHandle FrameBeganHandle;
 };
 
-// Tunables for a realtime capture recording. Defaults give a ~30fps mp4 plus a sparser PNG
-// sample stream (every 6th frame fed to the encoder) feeding the existing contact-sheet composer.
+// Tunables for a realtime capture recording.
 struct FPlayCheckRealtimeRecordOptions
 {
 	int32 RecordFps = 30;               // mp4 cadence; FrameSchedule films about this many engine frames a second
 	int32 BitrateKbps = 12000;          // NVENC target bitrate
-	int32 SampleEveryEncodedFrames = 6; // 1 PNG sampled per N frames fed (passed the throttle), encoded or not
-	bool bSampleStills = true;          // false samples no PNG: the caller cuts its stills from the mp4, or wants none
 	int32 WarmupFrames = 0;             // discard the first N presented frames so TSR/Lumen converge first
 	// Discard presents of engine frames before this one (a present of frame N carries GFrameCounterRenderThread N), drawn
 	// before the live input display a capture just showed; 0 keeps every present.
@@ -75,7 +70,7 @@ struct FPlayCheckRealtimeRecordOptions
 	// at each present: the 3D view and HUD canvas at the render size, with the live input display composited in.
 	bool bFilmRenderTarget = false;
 	// The caller chooses each frame filmed and when the mp4 shows it (FilmViewportFrame, FilmPresentedFrame): RecordFps is
-	// only the mp4's clock, and the throttle, warm-up, first-frame skip and still cadence above do not apply. No frame is
+	// only the mp4's clock, and the throttle, warm-up and first-frame skip above do not apply. No frame is
 	// dropped for a busy encoder or ring before a bounded wait has run out.
 	bool bPaced = false;
 	// Not paced: chooses and times the frames filmed after the first-frame skip and warm-up. Required, one for the run.
@@ -85,14 +80,12 @@ struct FPlayCheckRealtimeRecordOptions
 // One frame a paced recording films.
 struct FPlayCheckPacedFrame
 {
-	// Names the frame in its outcome and its still; unique in the recording.
+	// Names the frame in its outcome; unique in the recording.
 	FString Key;
 	// When the mp4 shows it, in 100 ns units on the caller's clock, rising; the mp4 starts at its first frame's.
 	int64 TimeHns = 0;
 	// GFrameCounter of the draw filmed.
 	uint64 EngineFrame = 0;
-	// Also read back, for TakePacedStills.
-	bool bStill = false;
 };
 
 // What became of a paced frame. A frame filmed was taken by the encoder; GetMuxedFrames says whether the mp4 holds it.
@@ -105,15 +98,6 @@ struct FPlayCheckPacedOutcome
 	FString LostDetail;
 };
 
-// A paced frame's pixels as read back, its rows packed tight in Format.
-struct FPlayCheckPacedStill
-{
-	FString Key;
-	TArray<uint8> SurfaceBytes;
-	EPixelFormat Format = PF_Unknown;
-	FIntPoint Size = FIntPoint::ZeroValue;
-};
-
 // A paced recording's waits and losses.
 struct FPlayCheckPacedStats
 {
@@ -122,8 +106,6 @@ struct FPlayCheckPacedStats
 	double EncoderWaitSecondsMax = 0.0;
 	// Its ring's: a frame refused a slot is lost when the software encoder needed it.
 	FPlayCheckReadbackRingStats Readback;
-	// Stills of filmed frames that were not read back.
-	int32 LostStills = 0;
 };
 
 // One frame written into the mp4, in mp4 order, so its index is its sample's index: the sample's time (from 0) and duration as
@@ -142,12 +124,8 @@ struct FPlayCheckMuxedFrame
 // time off the Slate OnBackBufferReadyToPresent hook (the GameplayMediaEncoder pattern). The region is
 // the viewport widget's own rect in its window: the whole client area of a standalone game window, the
 // window below its Slate title bar for New Editor Window PIE, and the viewport's panel when PIE plays
-// in a level editor viewport, whose window is the editor's. Each presented frame is:
-//   (a) fed to an NVENC H.264 encoder (wall-clock throttled to RecordFps) and muxed straight to
-//       a real .mp4 via FPlayCheckMp4Muxer -- the "proper real-time video"; and
-//   (b) every Nth fed frame -- encoded or not, so stills keep coming without NVENC -- asynchronously
-//       read back to CPU and written as a PNG, reusing
-//       the existing FPlayCheckBurstManager contact-sheet/manifest pipeline.
+// in a level editor viewport, whose window is the editor's. Each presented frame is fed to an NVENC
+// H.264 encoder (wall-clock throttled to RecordFps) and muxed straight to an .mp4 via FPlayCheckMp4Muxer.
 //
 // Unlike the legacy FScreenshotRequest path, nothing here flushes the rendering thread or runs
 // under slomo, so animation timing is preserved.
@@ -156,16 +134,15 @@ struct FPlayCheckMuxedFrame
 // (UGameViewportClient::OnViewportRendered), one render command reads its render target on the render thread -- the
 // viewport's own texture, or in -game, where it draws straight to its window, the backbuffer before Slate draws UMG over it
 // -- and draws it into one composite texture with the live input display's Deck blended over it (UpdateDeck). The encoder
-// and the stills both read that composite, so a minimized or hidden window still records and a resized panel changes
-// nothing.
+// reads that composite, so a minimized or hidden window still records and a resized panel changes nothing.
 //
 // Without a hardware H.264 encoder the frames fed are read back through the recorder's FPlayCheckReadbackRing and encoded in
-// software by FPlayCheckSoftwareVideoSink once they are on the CPU; a still shares its fed frame's copy. A frame the ring or
+// software by FPlayCheckSoftwareVideoSink once they are on the CPU. A frame the ring or
 // the sink has no room for is dropped and counted (GetEncoderDroppedFrameCount); only Stop waits, for the copies in flight,
 // at most StopReadbackWaitSeconds.
 //
 // Threading: encoder submission and readback copies happen on the render thread; the game thread harvests the ring's
-// readbacks, names each sampled frame, hands its PNG write to a worker task and runs the hardware mp4's muxer; the software
+// readbacks and runs the hardware mp4's muxer; the software
 // sink encodes on its own thread. Start()/Pump()/Stop() are game-thread only.
 class FPlayCheckRealtimeRecorder
 {
@@ -183,9 +160,9 @@ public:
 	// window to capture. With bFilmRenderTarget only the viewport is needed, and the viewport-render
 	// binding replaces the present hook; false when GameViewport has no viewport to record.
 	bool Start(const UGameViewportClient* const GameViewport, const FString& OutputDirectory, const FString& Tag,
-		const FString& RunTimestamp, const FPlayCheckRealtimeRecordOptions& InOptions);
+		const FPlayCheckRealtimeRecordOptions& InOptions);
 
-	// Game thread: drain completed CPU frames -> PNG files, and encoded packets -> mp4 muxer.
+	// Game thread: drain read-back frames -> software encoder, and encoded packets -> mp4 muxer.
 	void Pump();
 
 	// Game thread, while recording: the live input display's Deck as it is shown now, or unset when it is not. With
@@ -199,10 +176,9 @@ public:
 	// engine frame as Frame. The frame is lost (not_presented) when a later engine frame is presented first, none is for
 	// PresentStallFrames engine frames and PresentStallSeconds, the window closes or the recording stops.
 	void FilmPresentedFrame(FPlayCheckPacedFrame Frame);
-	// Game thread: every paced frame settled since the last call, and every still read back since.
+	// Game thread: every paced frame settled since the last call.
 	void TakePacedOutcomes(TArray<FPlayCheckPacedOutcome>& OutOutcomes);
-	void TakePacedStills(TArray<FPlayCheckPacedStill>& OutStills);
-	// Paced frames whose outcome or still has not been taken yet. Game thread.
+	// Paced frames whose outcome has not been taken yet. Game thread.
 	int32 GetOutstandingPacedCount() const;
 	// Final after Stop.
 	FPlayCheckPacedStats GetPacedStats() const { return PacedStats; }
@@ -212,15 +188,13 @@ public:
 	static constexpr uint64 PresentStallFrames = 30;
 	static constexpr double PresentStallSeconds = 5.0;
 
-	// Game thread: detach the hook, wait for the GPU and the PNG writes, drain the tail, finalize the mp4.
+	// Game thread: detach the hook, wait for the GPU, drain the tail, finalize the mp4.
 	// Only after a Start that returned true, and only once.
 	void Stop();
 
 	bool IsRecording() const { return bRecording; }
-	// Frames fed to the encoder so far (every SampleEveryEncodedFrames-th one is a still), as the render thread last
-	// published it. Any thread.
+	// Frames fed to the encoder so far, as the render thread last published it. Any thread.
 	int32 GetFedFrameCount() const { return PublishedFedFrameCount.load(std::memory_order_relaxed); }
-	const TArray<FString>& GetDeliveredFrameFilenames() const { return DeliveredFrameFilenames; }
 	const FString& GetMp4Status() const { return Mp4Status; }
 	// Why the mp4 failed; empty unless GetMp4Status() is "failed".
 	const FString& GetMp4Error() const { return Mp4Error; }
@@ -228,14 +202,6 @@ public:
 	const FString& GetMp4Note() const { return Mp4Note; }
 	FString GetMp4Path() const;
 
-	// The wall clock of the frame each delivered still shows (see FPlayCheckMuxedFrame), by filename; its name is minted
-	// later on the game thread.
-	const TMap<FString, double>& GetFrameWallClocks() const { return FrameWallClockByFilename; }
-	// The engine frame each delivered still's pixels show, by filename: GFrameCounterRenderThread on the present that
-	// was grabbed, which is the GFrameCounter of the game frame whose world state that present drew. It is what lets
-	// the burst manager attach that frame's own clocks and camera to the still, however late the name was minted, and
-	// place a staged shot's end on the first still drawn without it.
-	const TMap<FString, uint64>& GetFrameEngineFrames() const { return FrameEngineFrameByFilename; }
 	// FPlatformTime::Seconds() of the mp4's first sample, placing the mp4 on the wall clock beside another client's. When
 	// no frame reached the mp4, when the first frame was fed to the encoder; -1 when none was. Read after Stop.
 	double GetFirstEncodedFrameWallClock() const { return Mp4FirstSampleWallClock >= 0.0 ? Mp4FirstSampleWallClock : FirstEncodedFrameWallClock; }
@@ -246,7 +212,7 @@ public:
 	const TArray<FPlayCheckMuxedFrame>& GetMuxedFrames() const { return MuxedFrames; }
 	// Whether NVENC was asked to open and refused -- a busy or exhausted encoder. Read after Stop.
 	bool DidEncoderFailToOpen() const { return bEncoderOpenFailed; }
-	// Why neither a still nor the mp4 came out, from what the recorder saw of its window or viewport; empty when either did.
+	// Why no mp4 came out, from what the recorder saw of its window or viewport; empty when one did.
 	// Read after Stop.
 	const FString& GetNoFootageCause() const { return NoFootageCause; }
 	// Whether the mp4 was encoded in software because no hardware encoder exists. Read after Stop.
@@ -264,7 +230,6 @@ public:
 	struct FNoFootageFacts
 	{
 		bool bFilmRenderTarget = false;
-		int32 DeliveredStillCount = 0;
 		FString Mp4Status;
 		FString Mp4Error;
 		// Presents of the filmed window, or renders of the filmed viewport, while it recorded.
@@ -277,14 +242,12 @@ public:
 		int32 FedFrameCount = 0;
 		// Frames sent to the encoder, which can still refuse or drop one.
 		int32 EncodedFrameCount = 0;
-		// Sampled stills with no file: dropped before their readback, or their PNG write failed.
-		int32 LostStillCount = 0;
 		bool bEncoderOpenFailed = false;
 		bool bTargetWindowDestroyed = false;
 		// The filmed window's state or placement, in words; empty when not known.
 		FString WindowState;
 	};
-	// Why a recording left no still and no mp4; empty when it left either.
+	// Why a recording left no mp4; empty when it left one.
 	static FString DescribeNoFootage(const FNoFootageFacts& Facts);
 	// Where a window at WindowRect, in screen space, sits among Metrics' displays: the one holding most of it, or none.
 	static FString DescribeWindowPlacement(const FSlateRect& WindowRect, const FDisplayMetrics& Metrics);
@@ -304,17 +267,12 @@ public:
 	void MuxPacketsForTest(const FString& Mp4Path, int32 Width, int32 Height, double InStartSeconds, const TArray<FTestPacket>& Packets);
 	// Tests only: a paced recording with no viewport or window, encoded in software from the frames FilmCpuFrameForTest
 	// gives it, so it runs without a GPU. Stop ends it as any other.
-	void StartPacedForTest(const FString& OutputDirectory, const FString& Tag, const FString& RunTimestamp, const FPlayCheckRealtimeRecordOptions& InOptions);
+	void StartPacedForTest(const FString& OutputDirectory, const FString& Tag, const FPlayCheckRealtimeRecordOptions& InOptions);
 	// Tests only: Frame with Pixels (Size.X * Size.Y, BGRA) as its readback.
 	void FilmCpuFrameForTest(FPlayCheckPacedFrame Frame, const FIntPoint& Size, TConstArrayView<FColor> Pixels);
 #endif
-	// The size a paced recording's frames were filmed at, 0,0 when none was, and the time its mp4's first frame was given
-	// (FPlayCheckPacedFrame::TimeHns), -1 when it holds none. Read after Stop.
+	// The size a paced recording's frames were filmed at, 0,0 when none was. Read after Stop.
 	FIntPoint GetPacedCaptureSize() const { return FIntPoint(OpenedExtentX, OpenedExtentY); }
-	int64 GetMp4TimeOriginHns() const { return Mp4TimeOriginHns; }
-	// The size of the stills delivered (with bFilmRenderTarget always the composite's, which the mp4 is too; on the present
-	// path the first one's, and a still of another size, after a resize, is warned of); 0,0 when none was. Read after Stop.
-	FIntPoint GetFrameSize() const { return DeliveredFrameSize; }
 	// The size the mp4 was encoded at (the capture size floored even, or in software scaled to fit the encoder's maximum); 0,0
 	// when no encoder opened. Read after Stop.
 	FIntPoint GetEncodeSize() const { return bSoftwareEncode ? SoftwareEncodedSize : FIntPoint(EncodeWidth, EncodeHeight); }
@@ -324,8 +282,6 @@ public:
 	// Frames the encoder encoded though their copy into its texture was not seen complete within its wait; each may show
 	// part of an earlier frame. Read after Stop.
 	int32 GetEncoderFenceTimeoutCount() const { return EncoderFenceTimeoutCount; }
-	// Stills sampled but never delivered: no ring slot, a failed copy or the PNG backlog. Read after Stop.
-	int32 GetDroppedStillCount() const { return DroppedStillCount; }
 
 private:
 	// Render thread: the present-hook entry point.
@@ -338,27 +294,27 @@ private:
 		bool bRingReserved = false;
 		double RequestSeconds = 0.0;
 	};
-	// Game thread: counts Frame outstanding and reserves the ring slot its still or a software encoder needs, waiting at
+	// Game thread: counts Frame outstanding and reserves the ring slot a software encoder needs, waiting at
 	// most MaxSecondsWaitingForReadbackSlot.
 	FPacedRequest MakePacedRequest(FPlayCheckPacedFrame&& Frame);
 	// Any thread: settles Request as lost, handing back its ring slot.
 	void LosePacedFrame(const FPacedRequest& Request, const TCHAR* Reason, const FString& Detail);
 	void SettlePacedFrame(const FString& Key, bool bFilmed, const TCHAR* Reason, const FString& Detail);
 	// Render thread: films Request's frame, drawn at NowSeconds. EncodeSource, which already holds it, goes to the hardware
-	// encoder, waited for when it is busy; ReadRegion of ReadSource is read back for its still or the software encoder.
+	// encoder, waited for when it is busy; ReadRegion of ReadSource is read back for the software encoder.
 	// Settles the frame, but for a software frame, which its readback settles.
 	void FilmPacedFrame_RenderThread(const FTextureRHIRef& EncodeSource, FRHITexture* ReadSource, const FIntRect& ReadRegion, const FPacedRequest& Request,
 		double NowSeconds);
 	// Render thread: the tag of Request's ring copy.
-	FPlayCheckReadbackTag MakePacedTag(const FPacedRequest& Request, bool bForSoftwareEncode, double NowSeconds) const;
+	FPlayCheckReadbackTag MakePacedTag(const FPacedRequest& Request, double NowSeconds) const;
 	// Game thread: loses present requests no present has taken for too long, or all of them.
 	void ExpirePacedPresentRequests(bool bAll, const TCHAR* Why);
 
 	// Render thread helpers (called from inside OnBackBufferReady).
 	void EncodeAndDrain_RenderThread(class FRHITexture* BackBuffer, double NowSeconds);
-	// Reserves one ring slot for a fed frame that is a still (bSampleStill), the software encoder's (bForSoftwareEncode), or
-	// both, and fills OutTag for its copy. False, the frame dropped and counted against each, when the ring is full.
-	bool ReserveFedFrame_RenderThread(bool bSampleStill, bool bForSoftwareEncode, bool bOpaque, double NowSeconds, struct FPlayCheckReadbackTag& OutTag);
+	// Reserves one ring slot for a fed frame the software encoder reads back, and fills OutTag for its copy. False, the
+	// frame dropped and counted, when the ring is full.
+	bool ReserveFedFrame_RenderThread(double NowSeconds, struct FPlayCheckReadbackTag& OutTag);
 	void QueueEncodedPackets_RenderThread(const TArray<FPlayCheckVideoPacket>& Packets);
 	// Copy/convert the region of the backbuffer at CaptureMin into EncodeTexture (B8G8R8A8_UNORM).
 	// Same-format -> fast RHI copy; format mismatch (e.g. 10-bit HDR backbuffer) -> shader draw.
@@ -377,7 +333,7 @@ private:
 	void OnViewportRendered(FViewport* RenderedViewport);
 	// Render thread: reads Viewport's render target (the frame's own texture, or -game's backbuffer) and films it.
 	void CaptureViewport_RenderThread(FViewport& Viewport, const FIntPoint& RegionSize, const FPacedRequest* Request = nullptr);
-	// The present path's pacing, warm-up and sampling around the composite: Region, the viewport's render size floored
+	// The present path's pacing and warm-up around the composite: Region, the viewport's render size floored
 	// even, is drawn 1:1 into the composite, or scaled onto it once it differs from the size the composite was made at.
 	// Paced: Request is the frame this draw is, or null for a draw that only opens the encoder.
 	void EncodeRenderTarget_RenderThread(FRHITexture* Source, const FIntPoint& RegionSize, double NowSeconds, const FPacedRequest* Request = nullptr);
@@ -394,10 +350,9 @@ private:
 	void OnWindowBeingDestroyed(const SWindow& Window);
 
 	// Game thread helpers.
-	// Moves the ring's landed frames on: stills to CpuFrameQueue, the software encoder's to its sink. bAtStop lets the sink's
-	// queue be waited for, since no frame follows.
+	// Moves the ring's landed frames on to the software encoder's sink. bAtStop lets the sink's queue be waited for, since
+	// no frame follows.
 	void HarvestReadbacks(bool bAtStop);
-	void WritePendingPngs();
 	void WritePendingPackets();
 	struct FEncodedPacket;
 	void WritePacket(const FEncodedPacket& Packet);
@@ -405,9 +360,6 @@ private:
 	void FinishMp4(bool bEncoderWasOpen);
 	// FinishMp4 for the software encoder: finalize its mp4 and take the frames it wrote.
 	void FinishSoftwareMp4();
-	// Moves finished PNG writes, in the order their frames were named, into DeliveredFrameFilenames;
-	// bWait waits for every one still running.
-	void HarvestPngWrites(bool bWait);
 
 	// What a frame sent to the encoder shows, kept until its packet comes back.
 	struct FSentFrame
@@ -424,55 +376,16 @@ private:
 		int64 TimestampHns = 0;
 		// The engine frame its frame was rendered from, -1 when it is not known.
 		int64 EngineFrame = -1;
-		// Its frame's wall clock (see FPlayCheckMuxedFrame), -1 when it is not known; a still of the same frame records
-		// the same value.
+		// Its frame's wall clock (see FPlayCheckMuxedFrame), -1 when it is not known.
 		double PresentWallClockSeconds = -1.0;
 		int32 Width = 0;
 		int32 Height = 0;
 		bool bKeyframe = false;
 	};
 
-	struct FCpuFrame
-	{
-		// The readback's rows as the GPU wrote them, packed tight, in Format. Converted to 8-bit BGRA on
-		// the PNG worker: a per-pixel conversion of a 10-bit backbuffer cost the render thread about 15 ms
-		// a still at 1080p, where this copy costs about one.
-		TArray<uint8> SurfaceBytes;
-		EPixelFormat Format = PF_Unknown;
-		int32 Width = 0;
-		int32 Height = 0;
-		// The render-thread frame counter the backbuffer these pixels came from was presented on,
-		// carried in the readback's tag so the game thread can say how far behind the pixels the
-		// filename it is about to mint is. This is the realtime path's half of the
-		// request-to-pixels join (cvar capture.JoinDiagnostics), the measured reason no clock or
-		// camera is READ at minting, and the key the burst manager joins this still to the readings
-		// it took on the game thread for that engine frame.
-		uint64 GrabFrameCounterRenderThread = 0;
-		// The wall clock of the frame the pixels show (see FPlayCheckMuxedFrame).
-		double GrabWallClockSeconds = -1.0;
-		// Every alpha is written 255 before the PNG is made: a render target's alpha is not opacity.
-		bool bOpaque = false;
-	};
-
-	// A sampled frame named on the game thread whose PNG is compressed and written by Task.
-	struct FPngWrite
-	{
-		FString Filename;
-		UE::Tasks::TTask<bool> Task;
-		// The surface the task holds until it finishes, counted against MaxPendingPngBytes.
-		int64 Bytes = 0;
-		FIntPoint Size = FIntPoint::ZeroValue;
-	};
-
-	// What a read-back frame was taken for, in its tag's flags.
-	static constexpr uint32 ReadbackForStill = 1u << 0;
-	static constexpr uint32 ReadbackForSoftwareEncode = 1u << 1;
-	static constexpr uint32 ReadbackOpaque = 1u << 2;
-
 	// Config / identity (set in Start, read-only thereafter).
 	FString OutputDir;
 	FString ActiveTag;
-	FString ActiveRunTimestamp;
 	FString Mp4AbsolutePath;
 	FPlayCheckRealtimeRecordOptions Options;
 	// Compared by address on the render thread, never dereferenced there. Cleared on the game thread when
@@ -500,7 +413,7 @@ private:
 	// The encoder is created on the game thread (Start) but opened lazily on the render
 	// thread at the FIRST present, at the capture rect resolved against the true backbuffer Extent
 	// (which differs from the viewport's reported size). Frames whose capture rect later differs in
-	// size from the opened one skip encoding (PNG sampling still happens), so a resize never crashes NVENC.
+	// size from the opened one skip encoding, so a resize never crashes NVENC.
 	// Any skipped frame makes the mp4 "failed", with Mp4Error counting the footage it lost.
 	// AVCodecs' hardware H.264 encoder.
 	TUniquePtr<FPlayCheckVideoEncoder> Encoder;
@@ -550,11 +463,10 @@ private:
 	// Presented frames still to discard before the clip starts (opts.warmup_frames). Counts down on
 	// the render thread; the first kept frame becomes the PTS baseline so playback starts at t=0.
 	int32 WarmupRemaining = 0;
-	// The stills and the software encoder's frames are read back through this, made in Start; render commands hold it too.
+	// The software encoder's frames are read back through this, made in Start; render commands hold it too.
 	TSharedPtr<FPlayCheckReadbackRing, ESPMode::ThreadSafe> Ring;
 	bool bUnconvertedFormatLogged = false;
-	// Fed frames the ring had no room for: stills and software frames, counted on the render thread.
-	int32 RingDroppedStillCount = 0;
+	// Fed frames the ring had no room for, counted on the render thread.
 	int32 RingDroppedSoftwareFrameCount = 0;
 
 	// No hardware encoder exists, so the software one encodes: set on the render thread where the open fails, read on the
@@ -572,21 +484,16 @@ private:
 	// Cross-thread queues (render produces, game consumes).
 	FCriticalSection QueueCS;
 	TArray<FEncodedPacket> EncodedPacketQueue;
-	TArray<FCpuFrame> CpuFrameQueue;
 	// Paced, under QueueCS: frames settled and not yet taken, and present requests no present has taken yet, oldest first.
 	TArray<FPlayCheckPacedOutcome> PacedOutcomes;
 	TArray<FPacedRequest> PacedPresentRequests;
-	// Paced, game thread: stills read back and not yet taken; frames requested whose outcome has not been taken.
-	TArray<FPlayCheckPacedStill> PacedStills;
+	// Paced, game thread: frames requested whose outcome has not been taken.
 	int32 PacedOutstandingCount = 0;
-	// Paced: still copies enqueued and not yet harvested.
-	std::atomic<int32> PacedStillsInFlight = 0;
 	// Paced: 0 until the encoder's open was tried, then 1 hardware, 2 software, 3 none. Written on the render thread.
 	std::atomic<int32> PublishedEncoderKind = 0;
 	// Paced. The encoder's fields are the render thread's on the hardware path and the game thread's in software; Stop
 	// fills the rest. Read after Stop's flushes.
 	FPlayCheckPacedStats PacedStats;
-	std::atomic<int32> PacedLostStills = 0;
 	// Paced, render thread: frames the encoder took since it last took a forced keyframe.
 	int32 PacedFramesSinceKeyframe = 0;
 	// Paced: a wait for the encoder ran out and it has taken no frame since. The render thread's, or the game thread's in software.
@@ -609,7 +516,7 @@ private:
 	TWeakObjectPtr<const UGameViewportClient> TargetViewportClient;
 	FDelegateHandle ViewportRenderedHandle;
 	FIntPoint NotedRegionSize = FIntPoint::ZeroValue;
-	// Render thread only: what every kept frame is drawn into, encoded from and sampled from (PF_B8G8R8A8, the frame size),
+	// Render thread only: what every kept frame is drawn into and encoded from (PF_B8G8R8A8, the frame size),
 	// created at the first kept frame; the region size last scaled onto it, so a change is warned of once.
 	FTextureRHIRef CompositeTexture;
 	FIntPoint LastScaledRegion = FIntPoint::ZeroValue;
@@ -639,24 +546,6 @@ private:
 	int64 Mp4TimeOriginHns = -1;
 	// Set by Stop from Mp4TimeOriginHns; -1 when no frame reached the mp4.
 	double Mp4FirstSampleWallClock = -1.0;
-	TArray<FPngWrite> PendingPngWrites;
-	static constexpr int32 MaxPendingPngWritesBeforeWarning = 16;
-	// The most writes queued at once, and the most surface bytes they may hold; a still sampled beyond
-	// either is dropped and counted. The byte cap binds above about 1440p, where 64 frames would hold
-	// gigabytes.
-	static constexpr int32 MaxPendingPngWrites = 64;
-	static constexpr int64 MaxPendingPngBytes = 1024ll * 1024 * 1024;
-	int64 PendingPngBytes = 0;
-	int32 DroppedStillCount = 0;
-	bool bPngBacklogLogged = false;
-	int32 NamedFrameCount = 0;
-	int32 FailedPngWriteCount = 0;
-	TArray<FString> DeliveredFrameFilenames;
-	// The first delivered still's size, and whether a later one had another.
-	FIntPoint DeliveredFrameSize = FIntPoint::ZeroValue;
-	bool bDeliveredFrameSizeChanged = false;
-	TMap<FString, double> FrameWallClockByFilename;
-	TMap<FString, uint64> FrameEngineFrameByFilename;
 	FString Mp4Status = TEXT("skipped:no_encoder");
 	FString Mp4Error;
 	FString Mp4Note;

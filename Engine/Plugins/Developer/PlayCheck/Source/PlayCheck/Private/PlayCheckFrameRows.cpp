@@ -63,17 +63,6 @@ void UE::PlayCheck::WriteCameraRowFields(FJsonObject& Row, const FPlayCheckFrame
 	// consumer testing those against -1 for "absent" would misclassify real frames. null is the
 	// form the rest of this manifest already uses for absence (mp4_path, mp4_error,
 	// playback_fps_requested), and subject_id == "" stays the authoritative subject test.
-	//
-	// frame_difference_mean_abs, which a manifest row carries before these keys, takes the null
-	// form even though a mean of absolute differences cannot be negative either, and that is the
-	// same rule applied to a different input rather than an inconsistency: the first row's
-	// absence there is STRUCTURAL and permanent (frame 0 has no predecessor and never will)
-	// rather than a measurement that was attempted and failed, and that column exists to be
-	// SCANNED, where a -1.0 among small positives is the most visually salient number in the
-	// index and reads as the biggest event in the capture. camera_step_distance_uu keeps its
-	// published -1.0 and carries a documented warning that a reader averaging the column without
-	// filtering the sentinel is wrong by one frame; that warning is exactly why the trap is not
-	// reproduced here.
 	if (bCameraSamplePresent)
 	{
 		Row.SetArrayField(TEXT("camera_location_uu"), CameraLocationArray);
@@ -99,8 +88,8 @@ void UE::PlayCheck::WriteCameraRowFields(FJsonObject& Row, const FPlayCheckFrame
 	Row.SetStringField(TEXT("subject_id"), SubjectId);
 }
 
-FString UE::PlayCheck::MakeMp4FrameLines(const TConstArrayView<FPlayCheckMp4Frame> Frames, const TMap<int64, FString>& StillByEngineFrame,
-	const FPlayCheckPlayerInputRecord* const Record, const FPlayCheckInputFrames* const InputFrames)
+FString UE::PlayCheck::MakeMp4FrameLines(const TConstArrayView<FPlayCheckMp4Frame> Frames, const FPlayCheckPlayerInputRecord* const Record,
+	const FPlayCheckInputFrames* const InputFrames)
 {
 	check((Record == nullptr) == (InputFrames == nullptr));
 	check(InputFrames == nullptr || InputFrames->Frames.Num() == Frames.Num());
@@ -141,15 +130,7 @@ FString UE::PlayCheck::MakeMp4FrameLines(const TConstArrayView<FPlayCheckMp4Fram
 			WriteInputRowNull(*Row);
 		}
 
-		const FString* const Still = Frame.EngineFrame >= 0 ? StillByEngineFrame.Find(Frame.EngineFrame) : nullptr;
-		if (Still != nullptr)
-		{
-			Row->SetStringField(TEXT("still"), *Still);
-		}
-		else
-		{
-			Row->SetField(TEXT("still"), MakeShared<FJsonValueNull>());
-		}
+		Row->SetField(TEXT("still"), MakeShared<FJsonValueNull>());
 
 		FString Line;
 		FJsonSerializer::Serialize(Row, TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Line));

@@ -387,33 +387,6 @@ bool ReadPlayCheckMp4SyncSamples(const FString& Path, TArray<bool>& OutIsSync)
 	return true;
 }
 
-bool IsPlayCheckPartialMp4Filename(const FString& Filename, const FString& Tag)
-{
-	const FString Prefix = Tag + TEXT(".partial");
-	if (Tag.IsEmpty() || !Filename.StartsWith(Prefix) || !Filename.EndsWith(TEXT(".mp4")))
-	{
-		return false;
-	}
-	// ".mp4", or ".<YYYYMMDD-HHMMSS>[-n].mp4" as ClaimPlayCheckPartialPath names them.
-	const FString Rest = Filename.Mid(Prefix.Len(), Filename.Len() - Prefix.Len() - 4);
-	if (Rest.IsEmpty())
-	{
-		return true;
-	}
-	if (Rest.Len() < 16 || Rest[0] != TEXT('.') || Rest[9] != TEXT('-') || (Rest.Len() > 16 && (Rest.Len() < 18 || Rest[16] != TEXT('-'))))
-	{
-		return false;
-	}
-	for (int32 Index = 1; Index < Rest.Len(); ++Index)
-	{
-		if (Index != 9 && Index != 16 && !FChar::IsDigit(Rest[Index]))
-		{
-			return false;
-		}
-	}
-	return true;
-}
-
 FString ClaimPlayCheckPartialPath(const FString& AbsoluteMp4Path, const TCHAR* const OwnerName, FString& OutNote)
 {
 	OutNote.Reset();
@@ -795,13 +768,6 @@ bool FPlayCheckMp4Encoder::WriteFrame(TConstArrayView<FColor> Pixels, const int3
 	return WriteFrameAt(Pixels, Width, Height, SampleTime, GetPlayCheckFixedRateSampleTime(FramesWritten + 1, Fps) - SampleTime);
 }
 
-bool FPlayCheckMp4Encoder::WriteFrameRows(TFunctionRef<const FColor*(int32 Row, FColor* Scratch)> GetRow)
-{
-	check(ContentWidth == SourceWidth && ContentHeight == SourceHeight);
-	const int64 SampleTime = GetPlayCheckFixedRateSampleTime(FramesWritten, Fps);
-	return WriteSample(SampleTime, GetPlayCheckFixedRateSampleTime(FramesWritten + 1, Fps) - SampleTime, false, GetRow);
-}
-
 bool FPlayCheckMp4Encoder::WriteFrameInPlaceAt(const int32 Width, const int32 Height, TFunctionRef<void(FColor* OutPixels)> Fill,
 	const int64 SampleTime, const int64 SampleDuration, const bool bForceKeyframe)
 {
@@ -1044,12 +1010,6 @@ bool FPlayCheckMp4Encoder::WriteFrameInPlaceAt(const int32, const int32, TFuncti
 	return false;
 }
 
-bool FPlayCheckMp4Encoder::WriteFrameRows(TFunctionRef<const FColor*(int32, FColor*)>)
-{
-	LastError = TEXT("mp4 encoding is only supported on Windows (Media Foundation)");
-	return false;
-}
-
 bool FPlayCheckMp4Encoder::Finalize()
 {
 	LastError = TEXT("mp4 encoding is only supported on Windows (Media Foundation)");
@@ -1119,21 +1079,6 @@ namespace UE::PlayCheck
 				return true;
 			},
 			[&FramePixels](FPlayCheckMp4Encoder& Encoder, const int32 Width, const int32 Height) { return Encoder.WriteFrame(FramePixels, Width, Height); },
-			bCancelRequested);
-	}
-
-	FPlayCheckMp4EncodeOutcome EncodeFrameRowsSequence(const FString& AbsoluteMp4Path, const int32 FrameCount, const int32 Fps,
-		const int32 KeyframeIntervalFrames, const int32 Width, const int32 Height, TFunctionRef<bool(int32 FrameIndex, FString& OutError)> ProduceFrame,
-		TFunctionRef<const FColor*(int32 Row, FColor* Scratch)> GetRow, const std::atomic<bool>& bCancelRequested)
-	{
-		return EncodeFrames(AbsoluteMp4Path, FrameCount, Fps, KeyframeIntervalFrames,
-			[&ProduceFrame, Width, Height](const int32 FrameIndex, int32& OutWidth, int32& OutHeight, FString& OutError)
-			{
-				OutWidth = Width;
-				OutHeight = Height;
-				return ProduceFrame(FrameIndex, OutError);
-			},
-			[&GetRow](FPlayCheckMp4Encoder& Encoder, const int32, const int32) { return Encoder.WriteFrameRows(GetRow); },
 			bCancelRequested);
 	}
 

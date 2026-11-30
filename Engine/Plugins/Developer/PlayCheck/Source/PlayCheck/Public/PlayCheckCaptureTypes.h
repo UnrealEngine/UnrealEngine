@@ -41,29 +41,18 @@ enum class EPlayCheckCapturePacing : uint8
 	WorldTime
 };
 
-// Which stills a capture writes beside its mp4 and manifest.json before it completes. Whatever it writes, ExtractStills
-// and MakeContactSheet (PlayCheckCaptureToolset) decode any frame of the finished mp4 afterwards; those pixels are H.264
-// 4:2:0, close to the frames filmed and not equal to them.
+// Deprecated and ignored: a capture writes its mp4 and manifest only; use ExtractStills or MakeContactSheet.
 UENUM(BlueprintType)
 enum class EPlayCheckCaptureStills : uint8
 {
-	// Frame PNGs (every frame on Fixed and Dilation, one per SampleEvery frames on Realtime), contact sheets and the overview.
-	// SampleEvery says what capture.GpuRecorder 1 changes for Auto and Sheets.
 	Auto,
-
-	// Contact sheets and the overview, and no frame PNG. Fixed and Dilation cut the sheets from the frames as filmed and
-	// delete the frame PNGs once the mp4 is "ok"; Realtime samples no still while it records and cuts the sheets from
-	// every SampleEvery-th frame of its mp4, so its tiles are decoded H.264.
 	Sheets,
-
-	// The mp4 and manifest.json only (and mp4_frames.jsonl on Realtime). Fixed and Dilation delete the frame PNGs once the
-	// mp4 is "ok".
 	None
 };
 
 // Where the capture engine is in its lifecycle. Truthful across the WHOLE run, which is what makes
 // it pollable: IsCapturing() goes false the moment frames stop being collected, long before the
-// contact sheets, the mp4 and manifest.json exist. Idle is only reported once a run's result has
+// mp4 and manifest.json exist. Idle is only reported once a run's result has
 // been delivered (OnCaptureCompleted has fired, or a script binding drained it), so a poller that
 // sees Idle after a run started can read the run's files.
 UENUM(BlueprintType)
@@ -78,8 +67,7 @@ enum class EPlayCheckCaptureState : uint8
 	// Stop was requested; frames already requested are still landing on disk.
 	FlushingFrames,
 
-	// Contact sheets and the overview are being composed, then each frame's timecode and camera
-	// telemetry are burned in on worker tasks.
+	// With capture.GpuRecorder 0, the input burn-in is stamped into the frame PNGs on worker tasks. Nothing is composed.
 	ComposingSheets,
 
 	// The frame PNGs are being encoded into the H.264 mp4 on a worker task.
@@ -168,48 +156,10 @@ struct FPlayCheckCaptureOptions
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	int32 BitrateKbps;
 
-	// Realtime timing only: write one PNG still per N frames fed to the encoder (about RecordFps a second). Default 6, at least 1.
-	// Fixed and Dilation with capture.GpuRecorder 1: Stills Auto keeps one exact PNG per N frames filmed, so 1 keeps every
-	// frame, and the sheets of Auto and Sheets are cut from the mp4.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
-	int32 SampleEvery;
-
-	// Which stills the capture leaves beside its mp4 and manifest.json. Default Auto, which writes what a capture always
-	// wrote. With Sheets or None the manifest's frames[] is empty, frame_timings[] still describes every frame, and a
-	// Fixed or Dilation capture whose mp4 fails keeps its frame PNGs. Console: `stills=auto|sheets|none`.
+	// Deprecated and ignored: a capture writes its mp4 and manifest only; use ExtractStills or MakeContactSheet. Auto and
+	// Sheets log a warning. Default None.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	EPlayCheckCaptureStills Stills;
-
-	// Dense contact-sheet grid, in tiles. Default 4 columns x 3 rows, each 1..64. The grid times the
-	// tile box must stay within one sheet's int32 pixel index, or the options are refused.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
-	int32 SheetCols;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
-	int32 SheetRows;
-
-	// The box each dense-sheet tile is fitted into, aspect preserved, in pixels. Default 480x270,
-	// each 1..8192.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
-	int32 TileWidth;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
-	int32 TileHeight;
-
-	// Tiles in the ONE strided overview sheet spanning the whole run, written beside the dense
-	// sheets -- the sheet to read first. Default 12, 0..1024; 0 writes no overview sheet. The tiles,
-	// their height and the columns must compose within one sheet's int32 pixel index for a source up
-	// to 4:1, or the options are refused.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
-	int32 OverviewTiles;
-
-	// Overview tile height in pixels (the width follows the frame's aspect). Default 180, 1..4096.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
-	int32 OverviewTileHeight;
-
-	// Overview grid width in tiles. Default 4, 1..64; an overview of fewer tiles is that many wide.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
-	int32 OverviewCols;
 
 	// mp4 playback framerate. 0 (the default) derives it: FixedFps for Fixed timing, RecordFps
 	// for Realtime, clamp(Slomo * 30, 1, 30) for Dilation. At most 240.
@@ -232,7 +182,7 @@ struct FPlayCheckCaptureOptions
 	// for 0,0). Unset films 1920x1080 with bShowUI off. 0,0 films each viewport at its own size. Otherwise both even, X
 	// 320..4096 and Y 180..2304. A size other than 0,0 is refused with bShowUI on, which films the on-screen size. The
 	// window shows the game scaled while the capture runs, so a UMG HUD looks larger until it ends. Frames hold the 3D
-	// view, the HUD canvas, PlayCheck's stamp and input display, never UMG or the debug canvas. A -game window is never
+	// view, the HUD canvas and PlayCheck's input display, never UMG or the debug canvas. A -game window is never
 	// resized: it is filmed at its own size (-ResX/-ResY), and an explicit Resolution is refused there.
 	UPROPERTY(EditAnywhere, Category = "PlayCheck")
 	TOptional<FIntPoint> Resolution;
@@ -243,23 +193,6 @@ struct FPlayCheckCaptureOptions
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	bool bShowUI;
 
-	// Burn each frame's world clock and wall clock, with their deltas, into its pixels. Default
-	// true -- a cadence problem is invisible in every status field and obvious in the tiles.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
-	bool bTimecode;
-
-	// Integer pixel scale of the burned-in stamp font; raise it when reading downscaled sheets.
-	// Default 3, 1..16.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
-	int32 TimecodeScale;
-
-	// Burn the staged camera's lens position, rotation, field of view and the subject's identity,
-	// distance and bearing into each frame. Default true. Drawn only with Timecode on, as part of the same
-	// stamp. Governs the PIXELS only: manifest.json's per-frame camera fields are written either way, so
-	// clean footage never costs the record.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
-	bool bCameraTelemetry;
-
 	// Publish the inputs PlayCheck injected into the filmed player in manifest.json: per frame_timings[] row what
 	// was held, what changed since the previous saved frame and what the game did not register, plus a top-level
 	// list of every input event. Default true. Governs the manifest only.
@@ -267,9 +200,9 @@ struct FPlayCheckCaptureOptions
 	bool bInputData;
 
 	// Inputs in this capture's pixels. Default true. A Realtime capture turns PlayCheck's live input display on for its
-	// duration (even with capture.InputDisplay 0) in the window of every filmed player PlayCheck drives, so the mp4 and its
-	// stills record it: composited into the frames with bShowUI off, filmed off the screen with it on. A Fixed or Dilation
-	// capture burns the input display into its saved frames after capture.
+	// duration (even with capture.InputDisplay 0) in the window of every filmed player PlayCheck drives, so the mp4
+	// records it: composited into the frames with bShowUI off, filmed off the screen with it on. So does a Fixed or
+	// Dilation capture; with capture.GpuRecorder 0 it burns the input display into its saved frames after capture.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	bool bInputBurnIn;
 
@@ -278,8 +211,7 @@ struct FPlayCheckCaptureOptions
 	TArray<int32> Players;
 
 	// The one validation and conversion every entry point goes through. False, with a
-	// human-readable reason in OutError, when a value is out of range. Tag is not checked here:
-	// a backfill has none of its own.
+	// human-readable reason in OutError, when a value is out of range. Tag is not checked here.
 	bool ToBurstOptions(FPlayCheckBurstOptions& OutOptions, FString& OutError) const;
 };
 
@@ -317,7 +249,7 @@ struct FPlayCheckCaptureShotEnd
 	double ShotWorldSeconds = 0.0;
 };
 
-// One filmed player's share of a capture: its own folder, manifest, sheets and mp4. A single-player run has
+// One filmed player's share of a capture: its own folder, manifest and mp4. A single-player run has
 // one, describing the run directory itself; a run filming several players has one per client_<N>/ folder.
 USTRUCT(BlueprintType, MinimalAPI)
 struct FPlayCheckCaptureClientResult
@@ -335,14 +267,6 @@ struct FPlayCheckCaptureClientResult
 	// The player's own single-client manifest.json.
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	FString ManifestPath;
-
-	// The player's overview sheet, spanning its whole run; read it first. Empty when none was composed.
-	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
-	FString OverviewSheetPath;
-
-	// The player's dense contact sheets, in frame order.
-	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
-	TArray<FString> ContactSheetPaths;
 
 	// The player's mp4; empty unless Mp4Status is "ok".
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
@@ -376,9 +300,8 @@ struct FPlayCheckCaptureClientResult
 	int32 MissingFrameCount = 0;
 
 	// MissingFrameCount by why each frame was lost: "not_drawn", "readback_slot", "readback_empty", "readback_failed",
-	// "unconverted_format", "png_write_failed", "mp4_decode_failed" (a still that was to be written from the mp4). Its
-	// manifest's missing_frame_reasons. Empty when none was lost, and after a Postprocess of a manifest that has no
-	// missing_frame_reasons.
+	// "unconverted_format", "png_write_failed", "no_encoder", "encoder_dropped", "encoder_wait_timeout". Its manifest's
+	// missing_frame_reasons. Empty when none was lost.
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	TMap<FString, int32> MissingFrameReasons;
 
@@ -386,8 +309,8 @@ struct FPlayCheckCaptureClientResult
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	int32 FramesNotDrawn = 0;
 
-	// The size of this player's frames, in pixels, its manifest's frame_size: as filmed, or as decoded from its mp4 when
-	// its stills came from there; its mp4's size on a Realtime run with Stills Sheets or None; 0,0 when it has none.
+	// The size of this player's frames, in pixels, its manifest's frame_size: as filmed; its mp4's size on a Realtime
+	// run; 0,0 when it has none.
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	FIntPoint FrameSize = FIntPoint::ZeroValue;
 
@@ -431,21 +354,19 @@ struct FPlayCheckCaptureLogMessage
 	FString CallStack;
 };
 
-// What a finished capture (or Postprocess) produced. Contact sheets are composed natively and are
-// always present on success; Mp4Path may be empty with an explanatory Mp4Status (a failed encode,
-// for instance, with Mp4Error saying why), which is not a failure of the capture. Every path is
-// absolute.
+// What a finished capture produced: the mp4 and manifest.json. Mp4Path may be empty with an
+// explanatory Mp4Status (a failed encode, for instance, with Mp4Error saying why), which is not a failure of
+// the capture. Every path is absolute.
 USTRUCT(BlueprintType, MinimalAPI)
 struct FPlayCheckCaptureResult
 {
 	GENERATED_BODY()
 
-	// The run's token (StartCapture returns it; Capture and Postprocess runs get their own). 0 means no run has finished yet.
+	// The run's token (StartCapture returns it; a Capture run gets its own). 0 means no run has finished yet.
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	int64 RunToken = 0;
 
-	// True when the frames and the contact sheets landed, or a realtime run's mp4 did. An mp4 failure
-	// does not clear it.
+	// True when the frames landed, or a recorder's mp4 did. An mp4 failure does not clear it.
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	bool bSuccess = false;
 
@@ -471,7 +392,7 @@ struct FPlayCheckCaptureResult
 	// ended), each Blueprint script exception counted once; next to bSuccess so a result printed in part still shows
 	// them. CHECK THIS before judging the footage: a Blueprint runtime error ("Accessed None ...") leaves the
 	// frames looking fine while the gameplay under them is broken. It does not clear bSuccess, which is about
-	// the files. manifest.json log_summary holds the same record; a backfill reports the one it reloaded.
+	// the files. manifest.json log_summary holds the same record.
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	int32 LogErrorCount = 0;
 
@@ -488,7 +409,7 @@ struct FPlayCheckCaptureResult
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	TArray<FPlayCheckCaptureLogMessage> LogTopMessages;
 
-	// The run's tag, with characters illegal in a filename replaced (on Postprocess, the filmed run's).
+	// The run's tag, with characters illegal in a filename replaced.
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	FString Tag;
 
@@ -500,41 +421,25 @@ struct FPlayCheckCaptureResult
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	FString RunDirectory;
 
-	// manifest.json: every option, every frame's clocks and camera sample, every sheet's frame range.
+	// manifest.json: every option, every frame's clocks and camera sample.
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	FString ManifestPath;
 
-	// The strided sheet spanning the whole run; read this first. Empty when OverviewTiles was 0 or
-	// the run fit on one dense sheet. In a multi-player run it is cross_client_grid.png, every filmed
-	// player side by side at the same moments (empty when the grid could not be composed); each player's
-	// own overview is in Clients.
-	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
-	FString OverviewSheetPath;
-
-	// The dense sheets, in frame order; in a multi-player run each player's are in Clients.
-	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
-	TArray<FString> ContactSheetPaths;
-
-	// The mp4; in a multi-player run, combined.mp4 tiling every filmed player. Empty unless Mp4Status is "ok" or "partial".
+	// The mp4. Empty unless Mp4Status is "ok", and in a multi-player run, where each player's own mp4 is in Clients.
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	FString Mp4Path;
 
-	// The filmed players a multi-player run's combined.mp4 holds no footage of (their cells stay black), ascending;
-	// Mp4Status is then "partial". Empty otherwise.
-	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
-	TArray<int32> Mp4MissingPlayers;
-
 	// A single-player Realtime run's mp4_frames.jsonl, as on its one entry in Clients; empty for a run filming several
-	// players (combined.mp4 has none; each player's is in Clients) and whenever no index was published.
+	// players (each player's is in Clients) and whenever no index was published.
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	FString Mp4FramesPath;
 
 	// "ok" | "failed" (the encode failed, or a Realtime recording failed or lost footage to a resize of the
 	// filmed window; Mp4Error says why) | "skipped:no_frames" | "skipped:no_encoder" (a Realtime recording whose
-	// encoder never opened) | "skipped:sheet_failed" | "skipped:realtime_mp4_missing" (Postprocess of a Realtime
-	// run whose mp4 is gone) | "aborted:<reason>", where reason is world_teardown, module_shutdown or
-	// result_unavailable; a multi-player run's combined.mp4 can also be "skipped:no_client_mp4", "aborted" or "partial"
-	// (written, but without the footage of the players Mp4MissingPlayers names).
+	// encoder never opened) | "aborted:<reason>", where reason is what stopped the run before its mp4 was done:
+	// world_teardown, module_shutdown, result_unavailable, or a failure while filming such as
+	// override_fps_during_capture. In a multi-player run this, Mp4Error and Mp4CodecUsed are those of the first player
+	// whose mp4 is not "ok", else the first player's.
 	// A failed mp4 is not a failed capture. Check this rather than inferring from an empty Mp4Path.
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	FString Mp4Status;
@@ -554,13 +459,12 @@ struct FPlayCheckCaptureResult
 
 	// Requested frames that never reached disk: the filmed viewport did not draw before the next frame was
 	// due, or the frame's PNG could not be written. manifest.json missing_frames names them. They are absent
-	// from FrameCount, the sheets and the mp4.
+	// from FrameCount and the mp4.
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	int32 MissingFrameCount = 0;
 
 	// MissingFrameCount by why each frame was lost, summed over the filmed players (each player's own is in Clients); the
-	// reasons are listed there. Filled on every live run that lost a frame, failed or not; empty when none was lost, and
-	// after a Postprocess of a manifest that has no missing_frame_reasons, whatever MissingFrameCount says.
+	// reasons are listed there. Filled on every run that lost a frame, failed or not; empty when none was lost.
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	TMap<FString, int32> MissingFrameReasons;
 
@@ -585,7 +489,7 @@ struct FPlayCheckCaptureResult
 
 	// Every filmed player's share, ascending by number. One entry for a single-player run, the same files
 	// as the fields above. A run filming several players has one per client_<N>/ folder: RunDirectory and
-	// ManifestPath above then name the run and its multi_client manifest, each client's sheets, mp4 and mp4 frame
+	// ManifestPath above then name the run and its multi_client manifest, each client's mp4 and mp4 frame
 	// index are here, FrameCount is the fewest any client delivered and MissingFrameCount the sum over all of them.
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	TArray<FPlayCheckCaptureClientResult> Clients;
@@ -598,53 +502,6 @@ struct FPlayCheckCaptureResult
 
 	// The error text a failed run's waiter gets. Callers match its start, so anything new goes on the end.
 	FString DescribeFailure() const;
-};
-
-// What ComposeCaptures produced: finished runs re-encoded from their frames into one H.264 mp4.
-USTRUCT(BlueprintType, MinimalAPI)
-struct FPlayCheckComposeCapturesResult
-{
-	GENERATED_BODY()
-
-	// True when the mp4 was written.
-	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
-	bool bSuccess = false;
-
-	// "ok" | "failed".
-	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
-	FString Status;
-
-	// Why the compose was refused or failed. Empty on success.
-	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
-	FString FailureReason;
-
-	// The composed mp4. Empty unless Status is "ok".
-	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
-	FString OutputPath;
-
-	// "reel" | "sidebyside".
-	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
-	FString Mode;
-
-	// The run directories read, absolute, in playback order.
-	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
-	TArray<FString> InputsUsed;
-
-	// Frames encoded, at Fps (the first input's playback rate).
-	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
-	int32 FrameCount = 0;
-
-	// The framerate the mp4 plays at.
-	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
-	int32 Fps = 0;
-
-	// The encoded width in pixels, after padding an odd side to even or scaling to fit the encoder's maximum.
-	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
-	int32 Width = 0;
-
-	// The encoded height in pixels, after the same padding or scaling.
-	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
-	int32 Height = 0;
 };
 
 #undef UE_API

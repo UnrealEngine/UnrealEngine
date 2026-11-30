@@ -31,8 +31,8 @@ struct FPlayCheckShownDeck
 // nothing is drawn through the HUD canvas or the debug-draw service.
 //
 // Shown while a drive runs on the player (or one recorded input on it since the last tick) and capture.InputDisplay is
-// non-zero, or while a Realtime capture with input_burn_in films the player; never for a player with no viewport or a
-// Headless one. Once no drive runs, the overlay stays until the last change's after-effect has played out and no Realtime
+// non-zero, or while a capture with input_burn_in films the player, when it lists only the inputs that capture has used so
+// far; never for a player with no viewport or a Headless one. Once no drive runs, the overlay stays until the last change's after-effect has played out and no Realtime
 // capture films the player, then for capture.InputDisplay.HoldSeconds, and fades out over capture.InputDisplay.FadeSeconds,
 // so a short drive does not flash it on and off; a new input makes it opaque again at once. Owned and ticked by
 // FPlayCheckModule, after the drive manager; a Realtime capture also ticks it as it begins, before its recorders start.
@@ -53,7 +53,7 @@ public:
 	TOptional<uint64> FindFirstOpaqueFrame(int32 PlayerNumber) const;
 
 	// What PlayerNumber's Deck shows: its controls, settings and view state. Unset when the player has no overlay or its
-	// overlay has no content yet.
+	// overlay has no control to show.
 	TOptional<FPlayCheckShownDeck> FindShownDeck(int32 PlayerNumber) const;
 
 	// Removes the overlay of every player in World.
@@ -77,9 +77,11 @@ private:
 
 	// Merges the player's drivable inputs (when bPollActions) and, when the record has gained a drive or an entry since the
 	// last merge, every record entry into the displayed inputs, appending a newly seen input at the end of its group. A
-	// driven key that reaches an action is folded into that action's control rather than appended. True when a control was
-	// appended.
-	bool RefreshInputs(FPlayerDisplay& Display, const FPlayCheckPlayer* Player, bool bPollActions, const FPlayCheckPlayerInputRecord* Record);
+	// driven key that reaches an action is folded into that action's control rather than appended. While Demand's run films
+	// the player with input_burn_in the list starts empty and gains only the record entries that run has used, with no poll.
+	// True when the list changed.
+	bool RefreshInputs(FPlayerDisplay& Display, const FPlayCheckPlayer* Player, bool bPollActions, const FPlayCheckPlayerInputRecord* Record,
+		const FPlayCheckLiveInputDisplayDemand& Demand);
 
 	// Rebuilds the Deck's content when its inputs changed (bInputsChanged), or the look settings or the viewport size did,
 	// and re-applies the anchor when the settings did.
@@ -104,7 +106,7 @@ namespace UE::PlayCheck
 	// Frames between the display taking a state and a recorded present that shows it. A state set on engine frame N is drawn
 	// by frame N's Slate paint, or by N+1's when it was set after that paint (PlayCheck ticks after it), and the recorder
 	// publishes its fed-frame count from the render thread, which presents behind the game thread. A live strike is held
-	// this many recorded frames past a still's interval, and a recorder starting as the display is first shown, or made
+	// this many recorded frames past its first, and a recorder starting as the display is first shown, or made
 	// opaque again mid-fade, keeps no present of an engine frame before N plus this, one frame of margin past the first
 	// that is sure to hold the opaque Deck.
 	inline constexpr int32 InputDisplayRecordedFrameLag = 2;

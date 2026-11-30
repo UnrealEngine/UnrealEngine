@@ -340,10 +340,6 @@ void FPlayCheckToolsetSpec::Define()
 		{
 			TestRaises(TEXT("outside root"), []() { UPlayCheckCaptureToolset::GetCaptureImage(TEXT("C:/Windows/win.ini")); }, TEXT("not under the capture directory"));
 			TestRaises(TEXT("escape"), []() { UPlayCheckCaptureToolset::GetCaptureImage(FPaths::ProjectSavedDir() / TEXT("Capture/../Config/x.png")); }, TEXT("not under the capture directory"));
-			TestRaises(TEXT("compose output"), []() { UPlayCheckCaptureToolset::ComposeCaptures({}, false, TEXT("C:/Temp/out.mp4")); }, TEXT("not under the capture directory"));
-			TestRaises(TEXT("compose input"), []() { UPlayCheckCaptureToolset::ComposeCaptures({ TEXT("C:/Temp/in.mp4") }, false); }, TEXT("not under the capture directory"));
-			const UPlayCheckCaptureAsyncResult* const Postprocess = UPlayCheckCaptureToolset::Postprocess(TEXT("C:/Temp"), {});
-			TestTrue(TEXT("postprocess refused"), Postprocess->bIsComplete && Postprocess->Error.Contains(TEXT("not under the capture directory")));
 		});
 
 		It("refuses a drive budget and an animation debug name it does not know", [this]()
@@ -412,21 +408,24 @@ void FPlayCheckToolsetSpec::Define()
 				SheetOutside->bIsComplete && SheetOutside->Error.StartsWith(TEXT("MakeContactSheet: ")) && SheetOutside->Error.Contains(TEXT("not under the capture directory")));
 		});
 
-		It("passes the Stills setting to the capture's options and leaves the default where it is not set", [this]()
+		It("passes the deprecated Stills setting on, and has no setting for the options that went with it", [this]()
 		{
 			FPlayCheckCaptureOptions Options;
 			FPlayCheckCaptureSettings Settings;
 			Settings.ApplyTo(Options);
-			TestEqual(TEXT("unset keeps Auto"), Options.Stills, EPlayCheckCaptureStills::Auto);
+			TestEqual(TEXT("unset keeps None"), Options.Stills, EPlayCheckCaptureStills::None);
 			Settings.Stills = EPlayCheckCaptureStills::Sheets;
 			Settings.ApplyTo(Options);
 			TestEqual(TEXT("Sheets is passed on"), Options.Stills, EPlayCheckCaptureStills::Sheets);
-			Settings.Stills = EPlayCheckCaptureStills::None;
-			Settings.ApplyTo(Options);
-			TestEqual(TEXT("None is passed on"), Options.Stills, EPlayCheckCaptureStills::None);
 			Settings.Stills.Reset();
 			Settings.ApplyTo(Options);
-			TestEqual(TEXT("unset keeps what the options held"), Options.Stills, EPlayCheckCaptureStills::None);
+			TestEqual(TEXT("unset keeps what the options held"), Options.Stills, EPlayCheckCaptureStills::Sheets);
+			TestNotNull(TEXT("Stills is a setting"), FPlayCheckCaptureSettings::StaticStruct()->FindPropertyByName(TEXT("Stills")));
+			for (const TCHAR* const Removed : { TEXT("bTimecode"), TEXT("bCameraTelemetry"), TEXT("SampleEvery"), TEXT("SheetCols"), TEXT("SheetRows"),
+				TEXT("TileWidth"), TEXT("TileHeight"), TEXT("OverviewTiles"), TEXT("OverviewTileHeight"), TEXT("OverviewCols") })
+			{
+				TestNull(FString::Printf(TEXT("%s is not a setting"), Removed), FPlayCheckCaptureSettings::StaticStruct()->FindPropertyByName(Removed));
+			}
 		});
 
 		It("refuses RemoveClient at once with no play session running", [this]()

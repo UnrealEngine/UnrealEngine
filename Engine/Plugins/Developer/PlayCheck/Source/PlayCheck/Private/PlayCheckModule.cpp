@@ -106,8 +106,8 @@ void FPlayCheckModule::ShutdownModule()
 
 	// Abort rather than abandon: an in-flight capture owns a running mp4 encode task and the
 	// fixed-timestep/throttle overrides, and dropping the manager without unwinding would leave both
-	// behind for the rest of the process's life. Unlike a world teardown, this also stops a backfill and
-	// a run composing its sheets or encoding its mp4, since the process they run in is going away.
+	// behind for the rest of the process's life. Unlike a world teardown, this also stops
+	// a run stamping its frames or encoding its mp4, since the process it runs in is going away.
 	check(CaptureBurstManager.IsValid() && DriveManager.IsValid());
 	UE_LOGF(LogPlayCheck, Log, "PlayCheck shutdown: %d run(s) watched, drive manager %ls",
 		WatchedTokens.Num(), DriveManager->IsIdle() ? TEXT("idle") : TEXT("busy"));
@@ -397,9 +397,8 @@ void FPlayCheckModule::DrainWatchedTokens()
 		}
 
 		UE_LOGF(LogPlayCheck, Log,
-			"capture complete: tag=%ls success=%d frames=%d sheets=%d mp4_status=%ls dir=%ls",
-			*Result.Tag, Result.bSuccess ? 1 : 0, Result.FrameCount, Result.ContactSheetPaths.Num(),
-			*Result.Mp4Status, *Result.OutputDirectory);
+			"capture complete: tag=%ls success=%d frames=%d mp4_status=%ls dir=%ls",
+			*Result.Tag, Result.bSuccess ? 1 : 0, Result.FrameCount, *Result.Mp4Status, *Result.OutputDirectory);
 
 		CaptureCompletedDelegate.Broadcast(Result);
 	}
@@ -426,8 +425,8 @@ void FPlayCheckModule::OnWorldBeginTearDown(UWorld* World)
 	InputDisplay->OnWorldBeginTearDown(*World);
 	RenderModes->OnWorldBeginTearDown(*World);
 
-	// OnWorldTeardown early-returns when idle, for a world the run does not film or slow, for a
-	// backfill, for a run composing its sheets or encoding its mp4, and for a finished run, so this
+	// OnWorldTeardown early-returns when idle, for a world the run does not film or slow,
+	// for a run stamping its frames or encoding its mp4, and for a finished run, so this
 	// costs nothing on the common path and is safe for the several worlds a PIE session tears down.
 	const uint64 AbortedToken = CaptureBurstManager->OnWorldTeardown(World);
 	if (AbortedToken == 0)

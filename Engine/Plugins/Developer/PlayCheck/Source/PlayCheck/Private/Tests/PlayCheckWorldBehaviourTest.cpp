@@ -610,7 +610,6 @@ bool FPlayCheckShotEndDuringCaptureTest::RunTest(const FString& Parameters)
 			FPlayCheckFrameEngineClock EngineClock;
 			EngineClock.EngineFrame = EndEngineFrame + FrameIndex;
 			Filmed.CapturedFrameEngineClockByFilename.Add(Filename, EngineClock);
-			Filmed.RealtimeStillEngineFrameByFilename.Add(Filename, EndEngineFrame + FrameIndex);
 		}
 		Filmed.RealtimeLastMp4EngineFrame = EndEngineFrame + 1;
 		Filmed.ShotsEnded = { ShotsEndedInResult[1], StoppedAfterWorldTick };
@@ -659,8 +658,8 @@ bool FPlayCheckShotEndDuringCaptureTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// A shot's end is placed at the first saved frame drawn without it, by the engine frame each frame was drawn in (a Realtime
-// still, rendered from): the end's own when it came before that frame's camera update, else the next. On Realtime the same
+// A shot's end is placed at the first saved frame drawn without it, by the engine frame each frame was drawn in: the end's
+// own when it came before that frame's camera update, else the next. On Realtime the same
 // rule names the first mp4 frame drawn without it, skipping one whose engine frame is unknown, when the client published
 // its index and the mp4 runs on past the end; the screenshot paths name none. An end while a pause held the camera names
 // neither. An end with nothing filmed after it is left out, and a client that saved no frame keeps its end.
@@ -724,10 +723,9 @@ bool FPlayCheckShotEndPlacementTest::RunTest(const FString& Parameters)
 	}
 
 	// Realtime: an mp4 frame on every other engine frame from 100 to 114, as the encoder's rate leaves them, with one whose
-	// engine frame was not known (-1) after 104, so mp4 frames 0..8 show 100, 102, 104, -1, 106, 108, 110, 112 and 114, and
-	// stills rendered from 100, 106 and 112. With bStillAfterMp4 a fourth still is rendered from 116, after the mp4's last
-	// frame, as an encoder drop at the end leaves one; without bIndexPublished the client published no mp4_frames.jsonl.
-	const auto FillRealtime = [&MakeShotEnd](FPlayCheckFilmedClient& Client, const bool bIndexPublished, const bool bStillAfterMp4)
+	// engine frame was not known (-1) after 104, so mp4 frames 0..8 show 100, 102, 104, -1, 106, 108, 110, 112 and 114.
+	// Without bIndexPublished the client published no mp4_frames.jsonl.
+	const auto FillRealtime = [&MakeShotEnd](FPlayCheckFilmedClient& Client, const bool bIndexPublished)
 	{
 		const TArray<int64> Mp4EngineFrames = { 100, 102, 104, -1, 106, 108, 110, 112, 114 };
 		for (int32 Mp4FrameIndex = 0; Mp4FrameIndex < Mp4EngineFrames.Num(); ++Mp4FrameIndex)
@@ -740,18 +738,6 @@ bool FPlayCheckShotEndPlacementTest::RunTest(const FString& Parameters)
 		if (bIndexPublished)
 		{
 			Client.Mp4FramesFilename = TEXT("mp4_frames.jsonl");
-		}
-		TArray<int64> StillEngineFrames = { 100, 106, 112 };
-		if (bStillAfterMp4)
-		{
-			StillEngineFrames.Add(116);
-		}
-		for (int32 StillIndex = 0; StillIndex < StillEngineFrames.Num(); ++StillIndex)
-		{
-			const FString Filename = FString::Printf(TEXT("still_%04d.png"), StillIndex);
-			Client.CapturedFrameFilenames.Add(Filename);
-			Client.RealtimeStillEngineFrameByFilename.Add(Filename, StillEngineFrames[StillIndex]);
-			Client.CapturedFrameWallClockByFilename.Add(Filename, 1000.0 + StillIndex);
 		}
 		Client.RealtimeLastMp4EngineFrame = 114;
 		FPlayCheckBurstShotEnd RealtimeHeldByPause = MakeShotEnd(TEXT("while a pause held the camera, before the camera update"), 108, true);
@@ -767,50 +753,28 @@ bool FPlayCheckShotEndPlacementTest::RunTest(const FString& Parameters)
 	};
 
 	FPlayCheckFilmedClient Realtime;
-	FillRealtime(Realtime, true, false);
+	FillRealtime(Realtime, true);
 	const TArray<FPlayCheckBurstShotEnd> RealtimePlaced = FPlayCheckBurstManager::PlaceShotsEnded(Realtime, true);
 	if (TestEqual(TEXT("realtime: the ends with nothing in the mp4 after them are left out"), RealtimePlaced.Num(), 4))
 	{
-		TestEqual(TEXT("realtime: an end before the camera update leaves its own still the first without the shot"),
-			RealtimePlaced[0].FirstFrameAfter, FString(TEXT("still_0001.png")));
 		TestEqual(TEXT("realtime: an end before the camera update leaves its own engine frame's mp4 frame the first, past the unknown one"),
 			RealtimePlaced[0].FirstMp4FrameAfter, 4);
-		TestEqual(TEXT("realtime: an end after it leaves the next still the first"), RealtimePlaced[1].FirstFrameAfter,
-			FString(TEXT("still_0002.png")));
 		TestEqual(TEXT("realtime: an end after it, on an engine frame the mp4 skipped, names the next mp4 frame"),
 			RealtimePlaced[1].FirstMp4FrameAfter, 5);
-		TestTrue(TEXT("realtime: an end while a pause held the camera names no still"), RealtimePlaced[2].FirstFrameAfter.IsEmpty());
 		TestEqual(TEXT("realtime: an end while a pause held the camera names no mp4 frame"), RealtimePlaced[2].FirstMp4FrameAfter,
 			static_cast<int32>(INDEX_NONE));
-		TestTrue(TEXT("realtime: an end only the mp4 films after has no still"), RealtimePlaced[3].FirstFrameAfter.IsEmpty());
 		TestEqual(TEXT("realtime: an end only the mp4 films after names its mp4 frame"), RealtimePlaced[3].FirstMp4FrameAfter, 8);
 	}
 
-	// No published index: the same ends and stills, and no mp4 frame named.
+	// No published index: the same ends, and no mp4 frame named.
 	FPlayCheckFilmedClient Unpublished;
-	FillRealtime(Unpublished, false, false);
+	FillRealtime(Unpublished, false);
 	const TArray<FPlayCheckBurstShotEnd> UnpublishedPlaced = FPlayCheckBurstManager::PlaceShotsEnded(Unpublished, true);
 	if (TestEqual(TEXT("no index: the same ends are placed"), UnpublishedPlaced.Num(), 4))
 	{
-		TestEqual(TEXT("no index: the stills are named as before"), UnpublishedPlaced[1].FirstFrameAfter, FString(TEXT("still_0002.png")));
 		for (const FPlayCheckBurstShotEnd& Placed : UnpublishedPlaced)
 		{
 			TestEqual(TEXT("no index: no end names an mp4 frame"), Placed.FirstMp4FrameAfter, static_cast<int32>(INDEX_NONE));
-		}
-	}
-
-	// A still after the mp4's last frame: the ends past the mp4 are placed on it, and name no mp4 frame.
-	FPlayCheckFilmedClient StillAfterMp4;
-	FillRealtime(StillAfterMp4, true, true);
-	const TArray<FPlayCheckBurstShotEnd> StillAfterMp4Placed = FPlayCheckBurstManager::PlaceShotsEnded(StillAfterMp4, true);
-	if (TestEqual(TEXT("still after the mp4: every end is placed"), StillAfterMp4Placed.Num(), 6))
-	{
-		for (int32 EndIndex = 4; EndIndex < 6; ++EndIndex)
-		{
-			TestEqual(FString::Printf(TEXT("still after the mp4: end %d is placed on the last still"), EndIndex),
-				StillAfterMp4Placed[EndIndex].FirstFrameAfter, FString(TEXT("still_0003.png")));
-			TestEqual(FString::Printf(TEXT("still after the mp4: end %d names no mp4 frame, as the mp4 ended first"), EndIndex),
-				StillAfterMp4Placed[EndIndex].FirstMp4FrameAfter, static_cast<int32>(INDEX_NONE));
 		}
 	}
 
