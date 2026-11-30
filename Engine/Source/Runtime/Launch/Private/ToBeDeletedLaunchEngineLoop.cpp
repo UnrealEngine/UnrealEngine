@@ -120,6 +120,7 @@
 #endif
 
 #if WITH_COREUOBJECT
+	#include "UObject/CoreRedirects.h"
 	#include "Internationalization/PackageLocalizationManager.h"
 	#include "Misc/PackageName.h"
 	#include "UObject/UObjectHash.h"
@@ -6691,6 +6692,19 @@ bool FEngineLoop::AppInit()
 		SCOPED_BOOT_TIMING("FCoreDelegates::OnInit");
 		FCoreDelegates::OnInit.Broadcast();
 	}
+
+#if WITH_COREUOBJECT
+	// Plugins keep their redirects in Config/CoreRedirects.ini, outside the config branches that InitUObject read.
+	{
+		SCOPED_BOOT_TIMING("ReadPluginCoreRedirects");
+		TArray<FName> PluginNames;
+		for (const TSharedRef<IPlugin>& Plugin : IPluginManager::Get().GetEnabledPlugins())
+		{
+			PluginNames.Add(FName(Plugin->GetName()));
+		}
+		FCoreRedirects::ReadRedirectsFromRegisteredPlugins(PluginNames);
+	}
+#endif
 
 	FEmbeddedCommunication::ForceTick(19);
 

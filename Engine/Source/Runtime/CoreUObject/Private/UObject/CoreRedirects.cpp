@@ -12,12 +12,16 @@
 #include "UObject/UnrealType.h"
 
 #include "Algo/Compare.h"
+#include "Async/ParallelFor.h"
 #include "GenericPlatform/GenericPlatformFile.h"
+#include "HAL/CriticalSection.h"
+#include "HAL/FileManager.h"
 #include "Hash/Blake3.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/PackageName.h"
+#include "Misc/ScopeLock.h"
 #include "Misc/ScopeRWLock.h"
 #include "Serialization/DeferredMessageLog.h"
 #include "Templates/Casts.h"
@@ -3003,6 +3007,137 @@ bool FCoreRedirectTest::RunTest(const FString& Parameters)
 	return FCoreRedirects::RunTests();
 }
 
+/** Parses one [CoreRedirects] entry into OutRedirects, logging an error and adding nothing if it is malformed. */
+static void ParseConfigRedirect(const TMap<FName, ECoreRedirectFlags>& ConfigKeyMap, FName Key, const FString& ValueString,
+	const FString& SourceName, TArray<FCoreRedirect>& OutRedirects)
+{
+	FString OldName, NewName, OverrideClassName;
+
+	bool bInstanceOnly = false;
+	bool bIterate = false;
+	bool bRemoved = false;
+	bool bMatchSubstring = false;
+	bool bMatchWildcard = false;
+	bool bSuppressIterateWarning = false;
+
+	FParse::Bool(*ValueString, TEXT("InstanceOnly="), bInstanceOnly);
+	FParse::Bool(*ValueString, TEXT("Iterate="), bIterate);
+	FParse::Bool(*ValueString, TEXT("Removed="), bRemoved);
+	FParse::Bool(*ValueString, TEXT("MatchSubstring="), bMatchSubstring);
+	FParse::Bool(*ValueString, TEXT("MatchWildcard="), bMatchWildcard);
+	FParse::Bool(*ValueString, TEXT("SuppressIterateWarning="), bSuppressIterateWarning);
+
+	FParse::Value(*ValueString, TEXT("OldName="), OldName);
+	FParse::Value(*ValueString, TEXT("NewName="), NewName);
+
+	FParse::Value(*ValueString, TEXT("OverrideClassName="), OverrideClassName);
+
+	const ECoreRedirectFlags* FlagPtr = ConfigKeyMap.Find(Key);
+
+	// If valid type
+	if (FlagPtr)
+	{
+		ECoreRedirectFlags NewFlags = *FlagPtr;
+
+		if (bInstanceOnly)
+		{
+			NewFlags |= ECoreRedirectFlags::Category_InstanceOnly;
+		}
+
+		if (bRemoved)
+		{
+			NewFlags |= ECoreRedirectFlags::Category_Removed;
+		}
+
+		if (bIterate)
+		{
+			NewFlags |= ECoreRedirectFlags::Option_Iterate;
+
+			if (!bSuppressIterateWarning)
+			{
+				UE_LOGF(LogCoreRedirects, Warning,
+					"ReadRedirectsFromIni(%ls) Redirect %ls is iterative. Iterative redirects are expensive, and should be used with caution.",
+					*SourceName, *ValueString);
+			}
+		}
+
+		if (bMatchWildcard || bMatchSubstring)
+		{
+			UE_CLOGF(bMatchSubstring, LogCoreRedirects, Warning, "ReadRedirectsFromIni(%ls) 'MatchSubstring=' is deprecated. "
+				"Please prefer `MatchWildcard=' instead for redirect %ls.\n\t"
+				"For more information refer to the documentation in Engine/Config/BaseEngine.ini.", *SourceName, *ValueString);
+
+			constexpr FStringView WildcardMarker(TEXTVIEW("..."));
+			bool bMatchPrefix = OldName.EndsWith(WildcardMarker, ESearchCase::CaseSensitive);
+			bool bMatchSuffix = OldName.StartsWith(WildcardMarker, ESearchCase::CaseSensitive);
+
+			bMatchSubstring = bMatchSubstring || (bMatchPrefix && bMatchSuffix);
+
+			// Count how many '...' there are to ensure the OldName is not malformed
+			int WildcardCount = 0;
+			int StartPos = 0;
+			FStringView OldNameView(OldName);
+			while ((StartPos = OldNameView.Find(WildcardMarker, StartPos)) != INDEX_NONE)
+			{
+				StartPos += WildcardMarker.Len();
+				WildcardCount++;
+			}
+
+			if ((!bMatchPrefix && !bMatchSuffix && !bMatchSubstring)		  // No wildcards found and not handling MatchSubstring (no '...')
+				|| (WildcardCount > ((int)bMatchPrefix + (int)bMatchSuffix))) // Ensure we don't have more wildcards than necessary
+			{
+				UE_LOGF(LogCoreRedirects, Error, "ReadRedirectsFromIni(%ls) failed to parse OldName for wildcard redirect %ls! "
+					"OldName must be of the form 'PrefixName...', '...SubstringName...' or '...SuffixName'. For more information refer to the documentation in Engine/Config/BaseEngine.ini.", *SourceName, *ValueString);
+				return;
+			}
+
+			if (bMatchPrefix)
+			{
+				NewFlags |= ECoreRedirectFlags::Option_MatchPrefix;
+				OldName.LeftChopInline(WildcardMarker.Len(), EAllowShrinking::No);
+			}
+
+			if (bMatchSuffix)
+			{
+				NewFlags |= ECoreRedirectFlags::Option_MatchSuffix;
+				OldName.RightChopInline(WildcardMarker.Len(), EAllowShrinking::No);
+			}
+
+			NewFlags |= bMatchSubstring ? ECoreRedirectFlags::Option_MatchSubstring : ECoreRedirectFlags::None;
+		}
+
+		FCoreRedirect* Redirect = &OutRedirects.Emplace_GetRef(NewFlags, FCoreRedirectObjectName(OldName), FCoreRedirectObjectName(NewName));
+
+		if (!OverrideClassName.IsEmpty())
+		{
+			Redirect->OverrideClassName = FCoreRedirectObjectName(OverrideClassName);
+		}
+
+		int32 ValueChangesIndex = ValueString.Find(TEXT("ValueChanges="));
+		if (ValueChangesIndex != INDEX_NONE)
+		{
+			// Look for first (
+			ValueChangesIndex = ValueString.Find(TEXT("("), ESearchCase::CaseSensitive, ESearchDir::FromStart, ValueChangesIndex);
+
+			FString ValueChangesString = ValueString.Mid(ValueChangesIndex);
+			const TCHAR* Buffer = Redirect->ParseValueChanges(GetData(ValueChangesString));
+
+			if (!Buffer)
+			{
+				UE_LOGF(LogCoreRedirects, Error, "ReadRedirectsFromIni(%ls) failed to parse ValueChanges for redirect %ls!", *SourceName, *ValueString);
+
+				// Remove added redirect
+				Redirect = nullptr;
+				OutRedirects.RemoveAt(OutRedirects.Num() - 1);
+			}
+		}
+	}
+	else
+	{
+		UE_LOGF(LogCoreRedirects, Error, "ReadRedirectsFromIni(%ls) failed to parse type for redirect %ls!", *SourceName, *ValueString);
+	}
+}
+
 bool FCoreRedirects::ReadRedirectsFromIni(const FString& IniName)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FCoreRedirects::ReadRedirectsFromIni");
@@ -3016,133 +3151,9 @@ bool FCoreRedirects::ReadRedirectsFromIni(const FString& IniName)
 		{
 			TArray<FCoreRedirect> NewRedirects;
 
-			GConfig->ForEachValueInSection(RedirectSectionName, IniName, [&](FName Key, const FString& ValueString)
+			GConfig->ForEachValueInSection(RedirectSectionName, IniName, [&LockedContext, &IniName, &NewRedirects](FName Key, const FString& ValueString)
 			{
-				FString OldName, NewName, OverrideClassName;
-
-				bool bInstanceOnly = false;
-				bool bIterate = false;
-				bool bRemoved = false;
-				bool bMatchSubstring = false;
-				bool bMatchWildcard = false;
-				bool bSuppressIterateWarning = false;
-
-				FParse::Bool(*ValueString, TEXT("InstanceOnly="), bInstanceOnly);
-				FParse::Bool(*ValueString, TEXT("Iterate="), bIterate);
-				FParse::Bool(*ValueString, TEXT("Removed="), bRemoved);
-				FParse::Bool(*ValueString, TEXT("MatchSubstring="), bMatchSubstring);
-				FParse::Bool(*ValueString, TEXT("MatchWildcard="), bMatchWildcard);
-				FParse::Bool(*ValueString, TEXT("SuppressIterateWarning="), bSuppressIterateWarning);
-
-				FParse::Value(*ValueString, TEXT("OldName="), OldName);
-				FParse::Value(*ValueString, TEXT("NewName="), NewName);
-
-				FParse::Value(*ValueString, TEXT("OverrideClassName="), OverrideClassName);
-
-				ECoreRedirectFlags* FlagPtr = LockedContext.Get().GetConfigKeyMap().Find(Key);
-
-				// If valid type
-				if (FlagPtr)
-				{
-					ECoreRedirectFlags NewFlags = *FlagPtr;
-
-					if (bInstanceOnly)
-					{
-						NewFlags |= ECoreRedirectFlags::Category_InstanceOnly;
-					}
-
-					if (bRemoved)
-					{
-						NewFlags |= ECoreRedirectFlags::Category_Removed;
-					}
-
-					if (bIterate)
-					{
-						NewFlags |= ECoreRedirectFlags::Option_Iterate;
-
-						if (!bSuppressIterateWarning)
-						{
-							UE_LOGF(LogCoreRedirects, Warning,
-								"ReadRedirectsFromIni(%ls) Redirect %ls is iterative. Iterative redirects are expensive, and should be used with caution.",
-								*IniName, *ValueString);
-						}
-					}
-
-					if (bMatchWildcard || bMatchSubstring)
-					{
-						UE_CLOGF(bMatchSubstring, LogCoreRedirects, Warning, "ReadRedirectsFromIni(%ls) 'MatchSubstring=' is deprecated. "
-							"Please prefer `MatchWildcard=' instead for redirect %ls.\n\t"
-							"For more information refer to the documentation in Engine/Config/BaseEngine.ini.", *IniName, *ValueString);
-
-						constexpr FStringView WildcardMarker(TEXTVIEW("..."));
-						bool bMatchPrefix = OldName.EndsWith(WildcardMarker, ESearchCase::CaseSensitive);
-						bool bMatchSuffix = OldName.StartsWith(WildcardMarker, ESearchCase::CaseSensitive);
-
-						bMatchSubstring = bMatchSubstring || (bMatchPrefix && bMatchSuffix);
-
-						// Count how many '...' there are to ensure the OldName is not malformed
-						int WildcardCount = 0;
-						int StartPos = 0;
-						FStringView OldNameView(OldName);
-						while ((StartPos = OldNameView.Find(WildcardMarker, StartPos)) != INDEX_NONE)
-						{
-							StartPos += WildcardMarker.Len();
-							WildcardCount++;
-						}
-
-						if ((!bMatchPrefix && !bMatchSuffix && !bMatchSubstring)		  // No wildcards found and not handling MatchSubstring (no '...')
-							|| (WildcardCount > ((int)bMatchPrefix + (int)bMatchSuffix))) // Ensure we don't have more wildcards than necessary
-						{
-							UE_LOGF(LogCoreRedirects, Error, "ReadRedirectsFromIni(%ls) failed to parse OldName for wildcard redirect %ls! "
-								"OldName must be of the form 'PrefixName...', '...SubstringName...' or '...SuffixName'. For more information refer to the documentation in Engine/Config/BaseEngine.ini.", *IniName, *ValueString);
-							return;
-						}
-
-						if (bMatchPrefix)
-						{
-							NewFlags |= ECoreRedirectFlags::Option_MatchPrefix;
-							OldName.LeftChopInline(WildcardMarker.Len(), EAllowShrinking::No);
-						}
-
-						if (bMatchSuffix)
-						{
-							NewFlags |= ECoreRedirectFlags::Option_MatchSuffix;
-							OldName.RightChopInline(WildcardMarker.Len(), EAllowShrinking::No);
-						}
-
-						NewFlags |= bMatchSubstring ? ECoreRedirectFlags::Option_MatchSubstring : ECoreRedirectFlags::None;
-					}
-
-					FCoreRedirect* Redirect = &NewRedirects.Emplace_GetRef(NewFlags, FCoreRedirectObjectName(OldName), FCoreRedirectObjectName(NewName));
-
-					if (!OverrideClassName.IsEmpty())
-					{
-						Redirect->OverrideClassName = FCoreRedirectObjectName(OverrideClassName);
-					}
-
-					int32 ValueChangesIndex = ValueString.Find(TEXT("ValueChanges="));
-					if (ValueChangesIndex != INDEX_NONE)
-					{
-						// Look for first (
-						ValueChangesIndex = ValueString.Find(TEXT("("), ESearchCase::CaseSensitive, ESearchDir::FromStart, ValueChangesIndex);
-
-						FString ValueChangesString = ValueString.Mid(ValueChangesIndex);
-						const TCHAR* Buffer = Redirect->ParseValueChanges(GetData(ValueChangesString));
-
-						if (!Buffer)
-						{
-							UE_LOGF(LogCoreRedirects, Error, "ReadRedirectsFromIni(%ls) failed to parse ValueChanges for redirect %ls!", *IniName, *ValueString);
-
-							// Remove added redirect
-							Redirect = nullptr;
-							NewRedirects.RemoveAt(NewRedirects.Num() - 1);
-						}
-					}
-				}
-				else
-				{
-					UE_LOGF(LogCoreRedirects, Error, "ReadRedirectsFromIni(%ls) failed to parse type for redirect %ls!", *IniName, *ValueString);
-				}
+				ParseConfigRedirect(LockedContext.Get().GetConfigKeyMap(), Key, ValueString, IniName, NewRedirects);
 			});
 
 			// We no longer need the redirect config data in memory so remove it entirely
@@ -3160,6 +3171,147 @@ bool FCoreRedirects::ReadRedirectsFromIni(const FString& IniName)
 		UE_LOGF(LogCoreRedirects, Warning, " **** CORE REDIRECTS UNABLE TO INITIALIZE! **** ");
 	}
 	return false;
+}
+
+namespace UE::CoreRedirects::Private
+{
+	/** Loose redirect files already added, so a plugin read at startup and again when it is mounted adds them once. */
+	FCriticalSection LooseFilesReadLock;
+	TSet<FString> LooseFilesRead;
+
+	bool WasLooseFileRead(const FString& Filename)
+	{
+		UE::TScopeLock Lock(LooseFilesReadLock);
+		return LooseFilesRead.Contains(Filename);
+	}
+
+	/** Returns false if the file had already been marked. */
+	bool MarkLooseFileRead(const FString& Filename)
+	{
+		UE::TScopeLock Lock(LooseFilesReadLock);
+		bool bAlreadyRead = false;
+		LooseFilesRead.Add(Filename, &bAlreadyRead);
+		return !bAlreadyRead;
+	}
+
+	/** Parses the [CoreRedirects] of a loose ini into OutRedirects. Returns false if it has none. Safe off the game thread. */
+	bool ParseRedirectsFile(const TMap<FName, ECoreRedirectFlags>& ConfigKeyMap, const FString& Filename, TArray<FCoreRedirect>& OutRedirects)
+	{
+		FConfigFile File;
+		File.Read(Filename);
+		const FConfigSection* Section = File.FindSection(TEXT("CoreRedirects"));
+		if (Section == nullptr)
+		{
+			UE_LOGF(LogCoreRedirects, Verbose, "ReadRedirectsFromFile(%ls) did not find any redirects", *Filename);
+			return false;
+		}
+
+		OutRedirects.Reserve(Section->Num());
+		for (FConfigSection::TConstIterator It(*Section); It; ++It)
+		{
+			// A file read on its own keeps the array-add prefixes that combining a hierarchy would consume, and has nothing
+			// for a removal to remove from.
+			FString Key = It.Key().ToString();
+			if (Key.StartsWith(TEXT("+")) || Key.StartsWith(TEXT(".")))
+			{
+				Key.RightChopInline(1);
+			}
+			else if (Key.StartsWith(TEXT("-")) || Key.StartsWith(TEXT("!")))
+			{
+				UE_LOGF(LogCoreRedirects, Error, "ReadRedirectsFromFile(%ls) ignored %ls: a redirects file has no lower layer to remove from", *Filename, *Key);
+				continue;
+			}
+			ParseConfigRedirect(ConfigKeyMap, FName(Key), It.Value().GetValue(), Filename, OutRedirects);
+		}
+		return true;
+	}
+}
+
+bool FCoreRedirects::ReadRedirectsFromFile(const FString& Filename)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FCoreRedirects::ReadRedirectsFromFile");
+	return ReadRedirectsFromFiles(MakeArrayView(&Filename, 1), true);
+}
+
+void FCoreRedirects::ReadRedirectsFromPluginDirs(TConstArrayView<FString> PluginDirs)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FCoreRedirects::ReadRedirectsFromPluginDirs");
+
+	TArray<FString> Filenames;
+	Filenames.Reserve(PluginDirs.Num() * (WITH_EDITOR ? 2 : 1));
+	for (const FString& PluginDir : PluginDirs)
+	{
+		Filenames.Add(PluginDir / TEXT("Config") / TEXT("CoreRedirects.ini"));
+#if WITH_EDITOR
+		// Redirects for editor-only types and data, which games neither stage nor read, as with Editor.ini
+		Filenames.Add(PluginDir / TEXT("Config") / TEXT("CoreRedirectsEditor.ini"));
+#endif
+	}
+	ReadRedirectsFromFiles(Filenames, true);
+}
+
+void FCoreRedirects::ReadRedirectsFromRegisteredPlugins(TConstArrayView<FName> PluginNames)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FCoreRedirects::ReadRedirectsFromRegisteredPlugins");
+
+	TArray<FString> Filenames;
+	for (FName PluginName : PluginNames)
+	{
+		FConfigCacheIni::GetRegisteredPluginCoreRedirectsFiles(PluginName, Filenames);
+	}
+	ReadRedirectsFromFiles(Filenames, false);
+}
+
+bool FCoreRedirects::ReadRedirectsFromFiles(TConstArrayView<FString> Filenames, bool bCheckExistence)
+{
+	using namespace UE::CoreRedirects::Private;
+	if (Filenames.IsEmpty())
+	{
+		return false;
+	}
+	ensureMsgf(IsInitialized(), TEXT("FCoreRedirects must be initialized on the game thread before use."));
+	// Filled when the context initializes and only read afterwards
+	const TMap<FName, ECoreRedirectFlags>& ConfigKeyMap = GetConfigKeyMap();
+
+	TArray<TArray<FCoreRedirect>> ParsedRedirects;
+	ParsedRedirects.SetNum(Filenames.Num());
+	TArray<bool> bParsed;
+	bParsed.SetNumZeroed(Filenames.Num());
+	// Files already read are skipped only in the global context; a scoped context has its own redirects and reads them again
+	const bool bSkipFilesRead = &FCoreRedirectsContext::GetThreadContext() == &FCoreRedirectsContext::GetGlobalContext();
+	auto ReadFile = [&Filenames, &ParsedRedirects, &bParsed, &ConfigKeyMap, bCheckExistence, bSkipFilesRead](int32 Index)
+	{
+		const FString& Filename = Filenames[Index];
+		if ((!bSkipFilesRead || !WasLooseFileRead(Filename)) && (!bCheckExistence || IFileManager::Get().FileExists(*Filename)))
+		{
+			bParsed[Index] = ParseRedirectsFile(ConfigKeyMap, Filename, ParsedRedirects[Index]);
+		}
+	};
+
+	// A single plugin, such as one being mounted, isn't worth the task overhead
+	constexpr int32 MinFilesForParallelRead = 16;
+	if (Filenames.Num() < MinFilesForParallelRead)
+	{
+		for (int32 Index = 0; Index < Filenames.Num(); ++Index)
+		{
+			ReadFile(Index);
+		}
+	}
+	else
+	{
+		ParallelFor(Filenames.Num(), ReadFile);
+	}
+
+	bool bAddedAny = false;
+	FScopeCoreRedirectsWriteLockedContext LockedContext(FCoreRedirectsContext::GetThreadContext());
+	for (int32 Index = 0; Index < Filenames.Num(); ++Index)
+	{
+		if (bParsed[Index] && (!bSkipFilesRead || MarkLooseFileRead(Filenames[Index])))
+		{
+			bAddedAny |= AddRedirectListUnderWriteLock(ParsedRedirects[Index], Filenames[Index], LockedContext);
+		}
+	}
+	return bAddedAny;
 }
 
 bool FCoreRedirects::AddRedirectList(TArrayView<const FCoreRedirect> Redirects, const FString& SourceString)

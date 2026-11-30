@@ -568,6 +568,20 @@ void FConfigContext::ComputeDestIniFilename(const TCHAR* InBaseIniName)
 	}
 }
 
+bool FConfigContext::DoesPluginHaveCoreRedirectsFiles() const
+{
+	// Their redirects used to live in a static layer of this branch, which kept it alive for other plugins' layers and hotfixes
+	if (ConfigSystem == nullptr)
+	{
+		return false;
+	}
+
+	UE::TScopeLock Lock(FConfigCacheIni::RegisteredPluginsLock);
+	const FName PluginName = ConfigFileTag == NAME_None ? FName(*BaseIniName) : ConfigFileTag;
+	const FConfigCacheIni::FPluginInfo* PluginInfo = ConfigSystem->RegisteredPlugins.FindRef(PluginName);
+	return PluginInfo != nullptr && PluginInfo->CoreRedirectsFiles.Num() > 0;
+}
+
 bool FConfigContext::PrepareForLoad(bool& bPerformLoad)
 {
 #if !UE_BUILD_SHIPPING
@@ -646,7 +660,7 @@ bool FConfigContext::PrepareForLoad(bool& bPerformLoad)
 			if (bIsForPlugin)
 			{
 				static bool bRemoveEmptyPluginBranches = !FParse::Param(FCommandLine::Get(), TEXT("NoIniPluginBranchClean"));
-				bCanRemoveBranchIfEmpty = bRemoveEmptyPluginBranches;
+				bCanRemoveBranchIfEmpty = bRemoveEmptyPluginBranches && !DoesPluginHaveCoreRedirectsFiles();
 			}
 		}
 	}

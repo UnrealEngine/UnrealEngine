@@ -207,6 +207,7 @@ void UGameFeatureData::InitializeBasePluginIniFile(const FString& PluginInstalle
 			GameFeatureData::FScopeGlobalCoreRedirectAdded ScopeWarnOnDlcAddingGlobalCoreRedirect(PluginName, PluginConfigFilename);
 
 			FCoreRedirects::ReadRedirectsFromIni(PluginConfigFilename);
+			FCoreRedirects::ReadRedirectsFromPluginDirs({ FPaths::GetPath(PluginInstalledFilename) });
 			ReloadConfigs(PluginConfig);
 
 			return;
@@ -222,6 +223,9 @@ void UGameFeatureData::InitializeBasePluginIniFile(const FString& PluginInstalle
 
 		const FName PluginFName(*PluginName);
 		FConfigCacheIni::RegisterPlugin(PluginFName, Plugin->GetBaseDir(), Plugin->GetExtensionBaseDirs(), DynamicLayerPriority::GameFeature, bIncludePluginNameInBranchName);
+
+		// Redirects live outside the config branch, so a plugin with no other config can still have them
+		FCoreRedirects::ReadRedirectsFromRegisteredPlugins(MakeArrayView(&PluginFName, 1));
 
 		// do nothing if the plugin has no configs at all (needs to come after the above Register)
 		if (!FConfigCacheIni::DoesRegisteredPluginHaveConfigs(PluginFName))
@@ -254,6 +258,9 @@ void UGameFeatureData::InitializeBasePluginIniFile(const FString& PluginInstalle
 	}
 
 	{
+		// Redirects live outside the config hierarchy, so a plugin with no other config can still have them
+		FCoreRedirects::ReadRedirectsFromPluginDirs({ FPaths::GetPath(PluginInstalledFilename) });
+
 		// Now use old method to load the plugin hierarchy without the registering plugin stuff above
 		FString PluginConfigFilename = GConfig->GetConfigFilename(*PluginName);
 		FConfigFile& PluginConfig = GConfig->Add(PluginConfigFilename, FConfigFile());

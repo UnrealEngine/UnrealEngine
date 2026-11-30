@@ -387,6 +387,25 @@ struct FCoreRedirects
 	/** Parse all redirects out of a given ini file */
 	static COREUOBJECT_API bool ReadRedirectsFromIni(const FString& IniName);
 
+	/**
+	 * Parse the [CoreRedirects] of a loose ini read straight from disk instead of a config branch, such as the
+	 * Config/CoreRedirects.ini of the engine, a project or a plugin. Returns false if the file is missing or has none.
+	 */
+	static COREUOBJECT_API bool ReadRedirectsFromFile(const FString& Filename);
+
+	/**
+	 * Reads Config/CoreRedirects.ini, and in editor builds Config/CoreRedirectsEditor.ini, under each of the given plugin
+	 * directories that has one, for plugins that were never registered with FConfigCacheIni::RegisterPlugin. Few
+	 * plugins have the files, so the existence checks are the cost; a large batch runs them in parallel.
+	 */
+	static COREUOBJECT_API void ReadRedirectsFromPluginDirs(TConstArrayView<FString> PluginDirs);
+
+	/**
+	 * Reads the CoreRedirects*.ini files that FConfigCacheIni::RegisterPlugin found for each of the given plugins, with no
+	 * existence checks of their own. Each file is added once, however often its plugin is read.
+	 */
+	static COREUOBJECT_API void ReadRedirectsFromRegisteredPlugins(TConstArrayView<FName> PluginNames);
+
 	/** Adds an array of redirects to global list */
 	static COREUOBJECT_API bool AddRedirectList(TArrayView<const FCoreRedirect> Redirects, const FString& SourceString);
 
@@ -467,6 +486,9 @@ private:
 
 	/** Static only class, never constructed */
 	COREUOBJECT_API FCoreRedirects();
+
+	/** Reads the [CoreRedirects] of loose ini files, checking that they exist first if bCheckExistence */
+	static bool ReadRedirectsFromFiles(TConstArrayView<FString> Filenames, bool bCheckExistence);
 
 	/** Internal implementation for AddRedirectList that requires a write lock to already have been acquired */
 	static COREUOBJECT_API bool AddRedirectListUnderWriteLock(TArrayView<const FCoreRedirect> Redirects, 

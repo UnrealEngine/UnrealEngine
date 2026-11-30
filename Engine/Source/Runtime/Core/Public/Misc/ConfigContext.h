@@ -299,6 +299,7 @@ private:
 	FConfigBranch* ReserveBranch(const TCHAR* IniName, FString& OutFinalFilename);
 
 	bool PrepareForLoad(bool& bPerformLoad);
+	bool DoesPluginHaveCoreRedirectsFiles() const;
 	bool PerformLoad();
 	bool PerformSingleFileLoad();
 

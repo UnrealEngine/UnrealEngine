@@ -120,6 +120,7 @@
 #include "MainLoopFrame.h"
 
 #if WITH_COREUOBJECT
+	#include "UObject/CoreRedirects.h"
 	#include "Internationalization/PackageLocalizationManager.h"
 	#include "Misc/PackageName.h"
 	#include "UObject/UObjectHash.h"

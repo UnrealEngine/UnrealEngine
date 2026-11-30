@@ -2084,6 +2084,9 @@ namespace AutomationScripts
 					List<KeyValuePair<StagedFileReference, FileReference>> GlobalConfigCache = SC.FilesToStage.UFSFiles.Where(x => x.Value.HasExtension(".ini")).ToList();
 					Dictionary<StagedFileReference, List<KeyValuePair<StagedFileReference, FileReference>>> PluginConfigCache = new();
 
+					// CoreRedirectsEditor.ini is read only by editor builds, which include cooked editors
+					bool bStageEditorRedirects = SC.StageTargets.Any(x => x.Receipt.TargetType == TargetType.Editor);
+
 					List<PluginInfo> AvailablePlugins = new List<PluginInfo>();
 					if (StagedPlugins.Count > 0 && PlatformExtensionsToStage.Count > 0)
 					{
@@ -2105,7 +2108,8 @@ namespace AutomationScripts
 						DirectoryReference PluginConfigDirectory = DirectoryReference.Combine(StagedPlugin.Value.Directory, "Config");
 						if (DirectoryReference.Exists(PluginConfigDirectory))
 						{
-							SC.StageFiles(StagedFileType.UFS, PluginConfigDirectory, "*.ini", StageFilesSearch.AllDirectories);
+							SC.StageFiles(StagedFileType.UFS, SC.FindFilesToStage(PluginConfigDirectory, "*.ini", StageFilesSearch.AllDirectories)
+								.Where(x => bStageEditorRedirects || !x.GetFileName().Equals("CoreRedirectsEditor.ini", StringComparison.OrdinalIgnoreCase)));
 
 							// extensions will be added in the child loop below
 							if (bTrackConfigs)

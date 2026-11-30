@@ -2425,6 +2425,58 @@ void FillFileFromBuffer(FileType* File, FStringView Buffer, bool bHandleSymbolCo
 	File->Shrink();
 }
 
+/** Whether ini text has a [CoreRedirects] section with at least one entry; comment lines and empty sections don't count. */
+static bool HasCoreRedirectsEntries(FStringView Text)
+{
+	bool bInSection = false;
+	while (!Text.IsEmpty())
+	{
+		int32 LineEnd = INDEX_NONE;
+		Text.FindChar(TEXT('\n'), LineEnd);
+		const FStringView Line = (LineEnd == INDEX_NONE ? Text : Text.Left(LineEnd)).TrimStartAndEnd();
+		Text.RightChopInline(LineEnd == INDEX_NONE ? Text.Len() : LineEnd + 1);
+
+		if (Line.StartsWith(TEXT('[')))
+		{
+			bInSection = Line == TEXTVIEW("[CoreRedirects]");
+		}
+		else if (bInSection && !Line.IsEmpty() && !Line.StartsWith(TEXT(';')) && !Line.StartsWith(TEXT('#')) && !Line.StartsWith(TEXTVIEW("//")))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+/** Warns once per file about [CoreRedirects] in a plugin's config files, which moved to the plugin's Config/CoreRedirects.ini. */
+static void WarnOnDeprecatedPluginRedirects(const FString& Filename, const FString& Text)
+{
+	const bool bIsPluginConfig = Filename.Contains(TEXT("/Plugins/"), ESearchCase::IgnoreCase) || Filename.Contains(TEXT("\\Plugins\\"), ESearchCase::IgnoreCase);
+	if (!bIsPluginConfig || !Text.Contains(TEXT("[CoreRedirects]"), ESearchCase::CaseSensitive))
+	{
+		return;
+	}
+	const FStringView CleanFilename = FPathViews::GetCleanFilename(Filename);
+	if (CleanFilename == TEXTVIEW("CoreRedirects.ini") || CleanFilename == TEXTVIEW("CoreRedirectsEditor.ini") || !HasCoreRedirectsEntries(Text))
+	{
+		return;
+	}
+
+	static FCriticalSection WarnedLock;
+	static TSet<FString> Warned;
+	{
+		UE::TScopeLock Lock(WarnedLock);
+		bool bAlreadyWarned = false;
+		Warned.Add(Filename, &bAlreadyWarned);
+		if (bAlreadyWarned)
+		{
+			return;
+		}
+	}
+	UE_LOGF(LogConfig, Warning, "%ls has a deprecated [CoreRedirects] section. Move its redirects to the plugin's Config/CoreRedirects.ini, "
+		"or Config/CoreRedirectsEditor.ini for editor-only ones.", *Filename);
+}
+
 template<typename FileType>
 bool FillFileFromDisk(FileType* File, const FString& Filename, bool bHandleSymbolCommands)
 {
@@ -2435,6 +2487,7 @@ bool FillFileFromDisk(FileType* File, const FString& Filename, bool bHandleSymbo
 
 	if (LoadConfigFileWrapper(*FinalFileName, Text, bFoundOverride))
 	{
+		WarnOnDeprecatedPluginRedirects(FinalFileName, Text);
 		FillFileFromBuffer(File, Text, bHandleSymbolCommands, Filename);
 		return true;
 	}
@@ -8031,18 +8084,66 @@ void FConfigCacheIni::RegisterPlugin(FName PluginName, const FString& PluginDir,
 	Info->Priority = Priority;
 	Info->bIncludePluginNameInBranchName = bIncludePluginNameInBranchName;
 
-	// Pre-compute whether any Config/ subdir exists as an optimization to know that there is no reason to crank up an FConfigContext 
+	// Pre-compute whether any Config/ subdir exists as an optimization to know that there is no reason to crank up an FConfigContext
 	// just to load nothing. Look in BinaryConfig's cache if it exists.
-	bool bAnyConfigDir;
+	// A Config dir holding only CoreRedirects*.ini files still counts, so the plugin keeps its config branch and the work done
+	// for it, as when those redirects were in its Default*.ini. The redirect files are recorded here so that FCoreRedirects
+	// can read them on their own without existence checks.
+	auto IsCoreRedirectsFile = [](FStringView Path)
+	{
+		const FStringView Filename = FPathViews::GetCleanFilename(Path);
+		return Filename == TEXTVIEW("CoreRedirects.ini") || Filename == TEXTVIEW("CoreRedirectsEditor.ini");
+	};
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(FConfigCacheIni::RegisterPlugin);
+
+	bool bAnyConfigDir = false;
 	const TSet<FString>* StagedCache = (GConfig != nullptr) ? GConfig->GetStagedPluginConfigCache(PluginName) : nullptr;
 	if (StagedCache != nullptr)
 	{
-		bAnyConfigDir = (StagedCache->Num() > 0);
+		bAnyConfigDir = StagedCache->Num() > 0;
+		const FString ConfigDir = PluginDir / TEXT("Config");
+		for (const FString& Path : *StagedCache)
+		{
+			// Only the plugin's own Config dir, as on disk; the cache also lists subdirs and platform extensions
+			if (IsCoreRedirectsFile(Path) && FPaths::IsSamePath(FString(FPathViews::GetPath(Path)), ConfigDir))
+			{
+#if !WITH_EDITOR
+				// Games don't stage it, but a stage made before that was filtered may still list it
+				if (FPathViews::GetCleanFilename(Path) == TEXTVIEW("CoreRedirectsEditor.ini"))
+				{
+					continue;
+				}
+#endif
+				Info->CoreRedirectsFiles.Add(Path);
+			}
+		}
 	}
 	else
 	{
-		bAnyConfigDir = FPaths::DirectoryExists(PluginDir / TEXT("Config"));
-		if (!bAnyConfigDir)
+		// CoreRedirects*.ini files live only in the plugin's own Config dir, not its extensions'. Few plugins have them, so
+		// check for each by name, which costs a fraction of a directory search.
+		const FString ConfigDir = PluginDir / TEXT("Config");
+		if (FPaths::DirectoryExists(ConfigDir))
+		{
+			bAnyConfigDir = true;
+
+			// Editor builds alone read CoreRedirectsEditor.ini
+			static constexpr const TCHAR* RedirectsFilenames[] = { TEXT("CoreRedirects.ini"),
+#if WITH_EDITOR
+				TEXT("CoreRedirectsEditor.ini"),
+#endif
+			};
+			for (const TCHAR* RedirectsFilename : RedirectsFilenames)
+			{
+				FString Path = ConfigDir / RedirectsFilename;
+				if (IFileManager::Get().FileExists(*Path))
+				{
+					Info->CoreRedirectsFiles.Add(MoveTemp(Path));
+				}
+			}
+		}
+		else
 		{
 			for (const FString& ChildDir : ChildPluginDirs)
 			{
@@ -8087,6 +8188,17 @@ void FConfigCacheIni::MarkPluginAsHavingConfigs(FName PluginName)
 {
 	UE::TScopeLock Lock(RegisteredPluginsLock);
 	PluginsMarkedAsHavingConfigs.Add(PluginName);
+}
+
+bool FConfigCacheIni::GetRegisteredPluginCoreRedirectsFiles(FName PluginName, TArray<FString>& OutFilenames)
+{
+	UE::TScopeLock Lock(RegisteredPluginsLock);
+	if (const FPluginInfo* const* InfoPtr = RegisteredPlugins.Find(PluginName))
+	{
+		OutFilenames.Append((*InfoPtr)->CoreRedirectsFiles);
+		return true;
+	}
+	return false;
 }
 
 

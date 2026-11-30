@@ -2257,6 +2257,14 @@ public:
 	 */
 	static CORE_API void MarkPluginAsHavingConfigs(FName PluginName);
 
+	/**
+	 * Gets the CoreRedirects*.ini files in the Config dirs of a plugin registered with RegisterPlugin, found while
+	 * registering it (from BinaryConfig's cache when there is one), leaving out CoreRedirectsEditor.ini outside editor
+	 * builds. Those files are read by FCoreRedirects, not into a config branch. Returns false if the plugin was never
+	 * registered.
+	 */
+	static CORE_API bool GetRegisteredPluginCoreRedirectsFiles(FName PluginName, TArray<FString>& OutFilenames);
+
 	static CORE_API void AddPluginToAllBranches(FName PluginName, FConfigModificationTracker* ModificationTracker=nullptr);
 	static CORE_API void AddMultiplePluginsToAllBranches(const TArray<FName>& PluginName, FConfigModificationTracker* ModificationTracker=nullptr);
 	static CORE_API void RemoveTagFromAllBranches(FName Tag, FConfigModificationTracker* ModificationTracker=nullptr);
@@ -2329,6 +2337,8 @@ private:
 	{
 		FString PluginDir;
 		TArray<FString> ChildPluginDirs;
+		// CoreRedirects*.ini files found in the Config dirs, which FCoreRedirects reads instead of a config branch
+		TArray<FString> CoreRedirectsFiles;
 		DynamicLayerPriority Priority;
 		// packing in with priority
 		uint8 bIncludePluginNameInBranchName : 1;
