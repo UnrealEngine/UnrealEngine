@@ -2072,6 +2072,15 @@ public:
 	}
 
 	/**
+	 * The frame rate limit used when the game's settings set none (FrameRateLimit 0), such as the display's refresh rate on a
+	 * platform that is not paced by it. 0: no limit.
+	 */
+	FORCEINLINE static float GetDefaultFrameRateLimit()
+	{
+		return 0.0f;
+	}
+
+	/**
 	 * retrieves the current maximum refresh rate supported by the platform
 	 */
 	static inline int32 GetMaxRefreshRate()

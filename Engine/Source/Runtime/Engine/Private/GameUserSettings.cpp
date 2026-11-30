@@ -423,6 +423,11 @@ void UGameUserSettings::SetSyncTypeCVar(int32 InType)
 
 float UGameUserSettings::GetEffectiveFrameRateLimit()
 {
+	// No limit set: the platform's default, never stored, so SaveSettings keeps the player's 0.
+	if (FrameRateLimit <= 0.0f)
+	{
+		return FMath::Max(FPlatformMisc::GetDefaultFrameRateLimit(), 0.0f);
+	}
 	return FrameRateLimit;
 }
 
