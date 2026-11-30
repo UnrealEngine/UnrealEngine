@@ -11,6 +11,7 @@
 #include <nls/geometry/Mesh.h>
 #include <nls/serialization/BinarySerialization.h>
 #include <nls/serialization/EigenSerialization.h>
+#include <Eigen/Cholesky>
 
 #include <type_traits>
 
@@ -20,7 +21,10 @@
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
 static constexpr uint32_t IdentityBlendModelMagicNumber = 0x88770001;
-static constexpr int32_t IdentityBlendModelVersion = 1;
+// Version 2 adds an optional trailing joint channel block (numJoints, jointNames, jointRegionIndex,
+// skinWeights). Version 1 models (all existing face/body .pbm) contain no such block; models without a
+// joint channel are still written as version 1 so their bytes are unchanged.
+static constexpr int32_t IdentityBlendModelVersion = 2;
 
 template <class T, int D>
 std::shared_ptr<IdentityBlendModel<T, D>> IdentityBlendModel<T, D>::Reduce(const std::vector<int>& vertexIds) const
@@ -120,6 +124,22 @@ struct IdentityBlendModel<T, D>::Private
     SparseMatrixConstPtr<T> identityBlendModelMatrix;
     std::vector<std::pair<int, int>> regionRanges;
     int numDimensions;
+
+    // optional joint channel (body/unified models only; jointRegionIndex == -1 means none)
+    int numJoints = 0;
+    std::vector<std::string> jointNames;
+    int jointRegionIndex = -1;
+    Eigen::SparseMatrix<T> skinWeights; //!< mesh x joints skinning operator (column-major)
+
+    bool buildSparseMatrix = true;
+
+    // Opt-in projection cache. See SetBuildProjectionCache(). When @c buildProjectionCache
+    // is true and the sparse matrix has been built, @c projectionFactor holds an
+    // @c Eigen::LLT factorization of @c (M^T M + projectionLambda*I), ready for
+    // O(NumParams^2) closed-form projection in ExpressionParametersFittingOptimization::ProjectPose.
+    bool buildProjectionCache = false;
+    T projectionLambda = T(1e-4);
+    std::unique_ptr<Eigen::LLT<Eigen::Matrix<T, -1, -1>>> projectionFactor;
 };
 
 
@@ -134,12 +154,81 @@ template <class T, int D>
 IdentityBlendModel<T, D>& IdentityBlendModel<T, D>::operator=(IdentityBlendModel&&) = default;
 
 template <class T, int D>
-void IdentityBlendModel<T, D>::SetModel(Eigen::Matrix<T, D, -1>&& mean, std::vector<RegionData>&& regionsData)
+void IdentityBlendModel<T, D>::SetModel(Eigen::Matrix<T, D, -1>&& mean, std::vector<RegionData>&& regionsData,
+                                         bool buildSparseMatrix)
 {
     m->base = std::move(mean);
     m->regionsData = std::move(regionsData);
     m->numDimensions = (int)m->base.rows();
-    UpdateBlendModelMatrix();
+    m->buildSparseMatrix = buildSparseMatrix;
+    if (buildSparseMatrix)
+    {
+        UpdateBlendModelMatrix();
+    }
+    else
+    {
+        // Build regionRanges even without the sparse matrix, since they are
+        // needed by RegionRanges() and the per-region Evaluate fallback.
+        std::vector<std::pair<int, int>> regionRanges;
+        int totalModes = 0;
+        for (auto& regionData : m->regionsData)
+        {
+            const int numRegionModes = int(regionData.modes.cols());
+            regionRanges.push_back({ totalModes, totalModes + numRegionModes });
+            totalModes += numRegionModes;
+
+            if (int(regionData.modeNames.size()) != numRegionModes)
+            {
+                regionData.modeNames.clear();
+                for (int k = 0; k < numRegionModes; ++k)
+                {
+                    regionData.modeNames.push_back("mode " + std::to_string(k));
+                }
+            }
+        }
+        m->regionRanges = std::move(regionRanges);
+    }
+}
+
+template <class T, int D>
+void IdentityBlendModel<T, D>::SetBuildSparseMatrix(bool build)
+{
+    m->buildSparseMatrix = build;
+}
+
+template <class T, int D>
+void IdentityBlendModel<T, D>::SetBuildProjectionCache(bool build, T lambda)
+{
+    m->buildProjectionCache = build;
+    m->projectionLambda = lambda;
+}
+
+template <class T, int D>
+const Eigen::LLT<Eigen::Matrix<T, -1, -1>>* IdentityBlendModel<T, D>::CachedProjectionFactor() const
+{
+    return m->projectionFactor.get();
+}
+
+template <class T, int D>
+T IdentityBlendModel<T, D>::CachedProjectionLambda() const
+{
+    return m->projectionLambda;
+}
+
+template <class T, int D>
+void IdentityBlendModel<T, D>::TruncateModes(int maxModesPerRegion)
+{
+    if (maxModesPerRegion <= 0) { return; }
+    bool changed = false;
+    for (auto& region : m->regionsData)
+    {
+        const int n = (int)region.modes.cols();
+        if (n <= maxModesPerRegion) { continue; }
+        region.modes = region.modes.leftCols(maxModesPerRegion).eval();   // keep the leading (highest-variance) modes
+        if ((int)region.modeNames.size() > maxModesPerRegion) { region.modeNames.resize(maxModesPerRegion); }
+        changed = true;
+    }
+    if (changed) { UpdateBlendModelMatrix(); }
 }
 
 template <class T, int D>
@@ -228,6 +317,42 @@ void IdentityBlendModel<T, D>::UpdateBlendModelMatrix()
 
     m->regionRanges = std::move(regionRanges);
     m->identityBlendModelMatrix = identityBlendModelMatrix;
+
+    // Opt-in projection cache. Computed once per model when the consumer set
+    // SetBuildProjectionCache(true, lambda) before this call. Used by
+    // ExpressionParametersFittingOptimization<T>::ProjectPose to take a
+    // O(NumParams^2) triangular-solve path instead of recomputing the sparse-sparse
+    // M^T*M and dense QR factor on every call. See the docstring on
+    // SetBuildProjectionCache for the motivation and memory cost.
+    if (m->buildProjectionCache && m->identityBlendModelMatrix)
+    {
+        const auto& M = *m->identityBlendModelMatrix;
+        const Eigen::SparseMatrix<T, Eigen::RowMajor> MtM_sparse = M.transpose() * M;
+        Eigen::Matrix<T, -1, -1> S(MtM_sparse);
+        // S = M^T M + lambda I. Adding lambda on the diagonal makes S strictly
+        // positive-definite (assuming lambda > 0), which is the precondition for LLT.
+        S.diagonal().array() += m->projectionLambda;
+        auto llt = std::make_unique<Eigen::LLT<Eigen::Matrix<T, -1, -1>>>(S);
+        if (llt->info() == Eigen::Success)
+        {
+            m->projectionFactor = std::move(llt);
+        }
+        else
+        {
+            // Cache stays empty; ProjectPose will silently fall back to the sparse path.
+            // (LLT failures should never happen for M^T M + lambda*I with lambda > 0,
+            // but log a warning if it ever does so we notice.)
+            LOG_WARNING("IdentityBlendModel: LLT factorization of (M^T M + lambda*I) "
+                        "failed (Eigen LLT info != Success) for a model with N={}; "
+                        "ProjectPose will fall back to the per-call sparse path.",
+                        static_cast<int>(S.rows()));
+            m->projectionFactor.reset();
+        }
+    }
+    else
+    {
+        m->projectionFactor.reset();
+    }
 }
 
 template <class T, int D>
@@ -257,7 +382,11 @@ bool IdentityBlendModel<T, D>::LoadModelBinary(const std::string& identityModelF
         if (hasVersion)
         {
             success &= io::FromBinaryFile(ModelData.get(), currVersion);
-            if (currVersion != IdentityBlendModelVersion)
+            // Accept any known-or-older version, so v1 models keep loading after the version constant
+            // was bumped to 2. Still reject anything below 1: the previous check was an equality test,
+            // which rejected a zero or negative version, and loosening it to an upper bound alone
+            // would let a corrupt header through into the field reads below.
+            if ((currVersion < 1) || (currVersion > IdentityBlendModelVersion))
             {
                 CARBON_CRITICAL("Version not supported {}", currVersion);
             }
@@ -291,7 +420,43 @@ bool IdentityBlendModel<T, D>::LoadModelBinary(const std::string& identityModelF
             regionsData[i] = std::move(regionData);
         }
 
-        SetModel(std::move(mean), std::move(regionsData));
+        // optional joint channel (version >= 2)
+        int32_t jNumJoints = 0;
+        std::vector<std::string> jJointNames;
+        int32_t jJointRegionIndex = -1;
+        Eigen::SparseMatrix<T> jSkinWeights;
+        if (currVersion >= 2)
+        {
+            success &= io::FromBinaryFile(ModelData.get(), jNumJoints);
+            success &= io::FromBinaryFile(ModelData.get(), jJointNames);
+            success &= io::FromBinaryFile(ModelData.get(), jJointRegionIndex);
+            success &= io::FromBinaryFile(ModelData.get(), jSkinWeights);
+            if (!success)
+            {
+                CARBON_CRITICAL("Failed to load joint channel from {}", identityModelFile);
+            }
+        }
+
+        SetModel(std::move(mean), std::move(regionsData), m->buildSparseMatrix);
+
+        if (currVersion >= 2)
+        {
+            m->numJoints = jNumJoints;
+            m->jointNames = std::move(jJointNames);
+            m->jointRegionIndex = jJointRegionIndex;
+            m->skinWeights = std::move(jSkinWeights);
+        }
+        else
+        {
+            // A version-1 file carries no joint channel. Reset rather than leave the previous one in
+            // place: loading a v1 model into an instance that already held a v2 one would otherwise
+            // leave HasJointChannel() and SkinWeights() describing the old model's joints while the
+            // base and regions describe the new one.
+            m->numJoints = 0;
+            m->jointNames.clear();
+            m->jointRegionIndex = -1;
+            m->skinWeights.resize(0, 0);
+        }
 
         return success;
     }
@@ -335,8 +500,11 @@ void IdentityBlendModel<T, D>::SaveModelBinary(const std::string& filename) cons
     FILE* pFile = OpenUtf8File(filename, "wb");
     if (pFile)
     {
+        // only bump to the joint-channel format when a joint channel is present; otherwise write the
+        // exact v1 byte layout so existing (face/body) models round-trip unchanged.
+        const bool hasJoints = (m->jointRegionIndex >= 0);
         io::ToBinaryFile<uint32_t>(pFile, IdentityBlendModelMagicNumber);
-        io::ToBinaryFile<int32_t>(pFile, IdentityBlendModelVersion);
+        io::ToBinaryFile<int32_t>(pFile, hasJoints ? IdentityBlendModelVersion : int32_t(1));
         const int numOfRegions = (int)m->regionsData.size();
         io::ToBinaryFile<int>(pFile, numOfRegions);
         io::ToBinaryFile(pFile, m->base);
@@ -348,6 +516,14 @@ void IdentityBlendModel<T, D>::SaveModelBinary(const std::string& filename) cons
             io::ToBinaryFile(pFile, regionData.vertexIDs);
             io::ToBinaryFile(pFile, regionData.weights);
             io::ToBinaryFile(pFile, regionData.modeNames);
+        }
+
+        if (hasJoints)
+        {
+            io::ToBinaryFile<int32_t>(pFile, (int32_t)m->numJoints);
+            io::ToBinaryFile(pFile, m->jointNames);
+            io::ToBinaryFile<int32_t>(pFile, (int32_t)m->jointRegionIndex);
+            io::ToBinaryFile(pFile, m->skinWeights);
         }
 
         fclose(pFile);
@@ -391,10 +567,11 @@ int IdentityBlendModel<T, D>::NumParameters() const
     {
         return int(m->identityBlendModelMatrix->cols());
     }
-    else
+    if (!m->regionRanges.empty())
     {
-        return 0;
+        return m->regionRanges.back().second;
     }
+    return 0;
 }
 
 template <class T, int D>
@@ -406,7 +583,11 @@ int IdentityBlendModel<T, D>::NumRegions() const
 template <class T, int D>
 int IdentityBlendModel<T, D>::NumVertices() const
 {
-    return int(m->identityBlendModelMatrix->rows() / m->numDimensions);
+    if (m->identityBlendModelMatrix)
+    {
+        return int(m->identityBlendModelMatrix->rows() / m->numDimensions);
+    }
+    return int(m->base.cols());
 }
 
 template <class T, int D>
@@ -424,6 +605,19 @@ const Eigen::Matrix<T, D, -1>& IdentityBlendModel<T, D>::Base() const
 template <class T, int D>
 SparseMatrixConstPtr<T> IdentityBlendModel<T, D>::ModelMatrix() const
 {
+    // B26: the sparse model matrix is optional - LoadModelBinary() skips building it when
+    // buildSparseMatrix is false, which saves roughly 60% of per-model memory and is how the
+    // autorigging pipeline loads. The header documents that this function and Evaluate(DiffData)
+    // require it and "will dereference a null pointer" otherwise, and nothing checked. The
+    // invariant that no autorigging-path caller reaches here does hold today, but it was
+    // maintained only by that comment. Failing loudly names the cause instead of crashing at
+    // whatever dereferences the returned null.
+    if (!m->identityBlendModelMatrix)
+    {
+        CARBON_CRITICAL("IdentityBlendModel::ModelMatrix: the sparse model matrix was not built. "
+                        "Load the model with buildSparseMatrix = true, or use Evaluate(Vector), "
+                        "which does not need it.");
+    }
     return m->identityBlendModelMatrix;
 }
 
@@ -431,7 +625,42 @@ template <class T, int D>
 Eigen::Matrix<T, D, -1> IdentityBlendModel<T, D>::Evaluate(const Vector<T>& parameters) const
 {
     Eigen::Matrix<T, D, -1> mat = m->base;
-    Eigen::Map<Eigen::VectorX<T>>(mat.data(), mat.size()) += *(m->identityBlendModelMatrix) * parameters;
+
+    if (m->identityBlendModelMatrix)
+    {
+        Eigen::Map<Eigen::VectorX<T>>(mat.data(), mat.size()) += *(m->identityBlendModelMatrix) * parameters;
+        return mat;
+    }
+
+    // Memory-saving fallback: per-region dense multiply + weighted scatter.
+    // Used when SetBuildSparseMatrix(false) was called before loading, so the
+    // sparse matrix was never constructed. Produces identical results — the
+    // sparse matrix is a pre-assembled version of the same per-region modes
+    // with weights baked in.
+    int modeOffset = 0;
+    for (const auto& region : m->regionsData)
+    {
+        const int numModes = int(region.modes.cols());
+        if (numModes == 0)
+        {
+            continue;
+        }
+
+        const auto regionParams = parameters.segment(modeOffset, numModes);
+        const Eigen::VectorX<T> regionResult = region.modes * regionParams;
+
+        for (int i = 0; i < int(region.vertexIDs.size()); ++i)
+        {
+            const int vID = region.vertexIDs[i];
+            const T w = region.weights[i];
+            for (int d = 0; d < m->numDimensions; ++d)
+            {
+                mat(d, vID) += w * regionResult[i * m->numDimensions + d];
+            }
+        }
+
+        modeOffset += numModes;
+    }
     return mat;
 }
 
@@ -441,6 +670,15 @@ DiffDataMatrix<T, D, -1> IdentityBlendModel<T, D>::Evaluate(const DiffData<T>& p
     if (parameters.Size() != NumParameters())
     {
         throw std::runtime_error("parameters have incorrect size");
+    }
+
+    // B26: see ModelMatrix() above. This overload needs the sparse model matrix for the Jacobian,
+    // and a model loaded with buildSparseMatrix = false does not have one.
+    if (!m->identityBlendModelMatrix)
+    {
+        CARBON_CRITICAL("IdentityBlendModel::Evaluate(DiffData): the sparse model matrix was not "
+                        "built, so no Jacobian can be formed. Load the model with "
+                        "buildSparseMatrix = true, or use the Evaluate(Vector) overload.");
     }
 
     Vector<T> mat =
@@ -501,6 +739,45 @@ template <class T, int D>
 const std::vector<std::pair<int, int>>& IdentityBlendModel<T, D>::RegionRanges() const
 {
     return m->regionRanges;
+}
+
+template <class T, int D>
+void IdentityBlendModel<T, D>::SetJointChannel(int numJoints, std::vector<std::string> jointNames, int jointRegionIndex, Eigen::SparseMatrix<T> skinWeights)
+{
+    m->numJoints = numJoints;
+    m->jointNames = std::move(jointNames);
+    m->jointRegionIndex = jointRegionIndex;
+    m->skinWeights = std::move(skinWeights);
+}
+
+template <class T, int D>
+bool IdentityBlendModel<T, D>::HasJointChannel() const
+{
+    return m->jointRegionIndex >= 0 && m->skinWeights.nonZeros() > 0;
+}
+
+template <class T, int D>
+int IdentityBlendModel<T, D>::NumJoints() const
+{
+    return m->numJoints;
+}
+
+template <class T, int D>
+const std::vector<std::string>& IdentityBlendModel<T, D>::JointNames() const
+{
+    return m->jointNames;
+}
+
+template <class T, int D>
+int IdentityBlendModel<T, D>::JointRegionIndex() const
+{
+    return m->jointRegionIndex;
+}
+
+template <class T, int D>
+const Eigen::SparseMatrix<T>& IdentityBlendModel<T, D>::SkinWeights() const
+{
+    return m->skinWeights;
 }
 
 // explicitly instantiate the IdentityBlendModel classes

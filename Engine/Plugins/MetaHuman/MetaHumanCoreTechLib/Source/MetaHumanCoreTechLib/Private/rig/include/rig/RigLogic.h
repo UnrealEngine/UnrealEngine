@@ -46,6 +46,9 @@ public:
 
     std::shared_ptr<RigLogic> Clone() const;
 
+    //! Scale every translation/scale delta in each LOD's joint matrix by @p scale.
+    void ScaleJointDeltas(T scale);
+
     //! Initializes RigLogic with the data from the dna::Reader
     bool Init(const dna::Reader* reader, bool withJointScaling = false);
 
@@ -174,8 +177,15 @@ public:
      */
     const SparseMatrix<T>& JointMatrix(int lod) const;
 
-    //! Set the joint matrix @p mat for lod @p load.
-    void SetJointMatrix(int lod, const SparseMatrix<T>& mat);
+    /**
+     * Set the joint matrix @p mat for lod @p lod.
+     * @param reconfigureGroups  When true and the row count of @p mat implies a different joint count than the
+     *                           currently configured one (or any joint has an unassigned joint group),
+     *                           collapse all joints into a single joint group and rebuild
+     *                           jointGroupJointIndices / jointGroupInputIndices accordingly.
+     *                           Default (false) preserves the master behavior of overwriting just the matrix.
+     */
+    void SetJointMatrix(int lod, const SparseMatrix<T>& mat, bool reconfigureGroups = false);
 
     //! Remove all LODs besides the highest.
     void ReduceToLOD0Only();
@@ -258,8 +268,17 @@ public:
     //! Get the joint group LODs
     const std::vector<Eigen::VectorX<std::uint16_t>>& GetJointGroupLODs() const;
 
+    //! Flatten every LOD's joint matrix (column-major dense form) into a single contiguous vector.
+    std::vector<T> DataAsVector() const;
+
+    //! Inverse of DataAsVector(): reinterpret @p data into per-LOD joint matrices using the current shapes.
+    void LoadFromVector(const std::vector<T>& data);
+
     //! Save joint deltas to the dna binary stream
     void SaveJointDeltas(dna::Writer* writer) const;
+
+    //! Save the riglogic definition (controls, gui-to-raw mapping, PSD, joint indices) to the dna binary stream.
+    void SaveDefinition(dna::Writer* writer) const;
 
 private:
     void SortGuiControlMapping();

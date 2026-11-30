@@ -252,6 +252,12 @@ public:
     //! Get topologyical symmetry based on a selected edge
     std::vector<int> TopologicalSymmetry(const std::shared_ptr<const Mesh<float>>& topology, const std::shared_ptr<const Mesh<float>>& mesh, const FaceCoord& coord);
 
+    //! Notify that vertex positions have changed in-place (e.g., via Mesh::SetVertices)
+    //! without the mesh shared_ptr changing. Resets the AABB tree and KdTree so that
+    //! spatial queries (Select, EuclideanDistance) and edge-distance
+    //! caches are rebuilt against the new vertices on next use.
+    void NotifyVerticesChanged();
+
 private:
     void Prepare(const std::shared_ptr<const Mesh<float>>& topology, const std::shared_ptr<const Mesh<float>>& mesh);
     void PrepareHalfEdgeTopology();

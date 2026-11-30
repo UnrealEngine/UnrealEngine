@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include <MetaHumanCreatorAPI.h>
+#include <MetaHumanCreatorAutorig.h>
 #include <Common.h>
 
 #include <bodyshapeeditor/SerializationHelper.h>
@@ -37,11 +38,16 @@
 #include <nrr/LoadNeckFalloffMasks.h>
 #include <nrr/UpdateHeadMeshSkinningWeightsFromBody.h>
 
+#include <algorithm>
+#include <bit>
+#include <cmath>
+#include <cstdint>
 #include <filesystem>
 #include <map>
 #include <numeric>
 #include <mutex>
 #include <random>
+#include <set>
 
 #include <dna/Reader.h>
 #include <dna/BinaryStreamReader.h>
@@ -517,12 +523,6 @@ struct MetaHumanCreatorAPI::Private
     //! body surface joint map (only joints that are part of head mesh, but are driven by the body rig) - indices in the full patch blend model
     std::vector<std::pair<int, int>> bodySurfaceJointMap;
 
-    //! for each face joint the equivalent body joint index (if true), or the mapping to the parent face joint that has an equivalent body joint (if false)
-    std::vector<std::pair<int, bool>> faceBodyJointMapping;
-
-    //! for each body joint the equivalent face joint index (if true) or -1 if not
-    std::vector<std::pair<int, bool>> bodyFaceJointMapping;
-
     //! High frequency variants
     Eigen::MatrixXf hfVariants;
 
@@ -553,6 +553,11 @@ struct MetaHumanCreatorAPI::Private
         std::shared_ptr<AABBTree<float>> aabbTree;
         Eigen::Matrix<int, 3, -1> triangles;
     } meshQuery;
+
+    //! autorigging database loaded by LoadAutorigging; a solve keeps its own reference, so unloading does not wait for it
+    //! (the backend runs solves one at a time)
+    std::shared_ptr<const MetaHumanCreatorAutorigBackend> autorigBackend;
+    mutable std::mutex autorigMutex;
 };
 
 const std::shared_ptr<const PatchBlendModel<float>::State>& MetaHumanCreatorAPI::State::Private::State() const
@@ -783,6 +788,13 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
             numFaceTeethEyeVerts += curMeshRange.second - curMeshRange.first;
         }
         auto faceMeshRange = mhcApi->m->patchBlendModelDataManipulator->GetRangeForMeshIndex(0);
+        if (faceMeshRange.first < 0 || faceMeshRange.first + numFaceTeethEyeVerts > mhcApi->m->patchBlendModel->NumVertices())
+        {
+            // the model meshes are not all part of the identity model (e.g. the rig calibration description did not load
+            // or has no mesh_ids for a model that does not cover all LOD 0 meshes); Reduce() below would read out of range
+            CARBON_CRITICAL("the model meshes ({} vertices from index {}) are not part of the identity model ({} vertices)",
+                            numFaceTeethEyeVerts, faceMeshRange.first, mhcApi->m->patchBlendModel->NumVertices());
+        }
         const size_t numFaceVert = faceMeshRange.second - faceMeshRange.first;
         std::vector<int> faceIndices(numFaceVert);
         std::iota(faceIndices.begin(), faceIndices.end(), faceMeshRange.first);
@@ -808,18 +820,6 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
                 CARBON_CRITICAL("Failed to load skinning weights config file: {}, error: {}", inputSkinningWeightsConfigJsonFilename, e.what());
             }
 
-            if (skinningWeightsConfigJson.Contains("body_falloff_weights_map") && skinningWeightsConfigJson["body_falloff_weights_map"].IsObject())
-            {
-                bool bLoadedMasks = LoadNeckFalloffMasks<float>(skinningWeightsConfigJson["body_falloff_weights_map"], *rigGeometry, mhcApi->m->headVertexSkinningWeightsMasks);
-                if (!bLoadedMasks)
-                {
-                    CARBON_CRITICAL("Failed to parse neck falloff masks from skinning weight config: {}", inputSkinningWeightsConfigJsonFilename);
-                }
-            }
-            else
-            {
-                CARBON_CRITICAL("Failed to find element body_falloff_weights_map in skinning weight config: {}", inputSkinningWeightsConfigJsonFilename);
-            }  
             if (skinningWeightsConfigJson.Contains("neck_seam_snap_config") && skinningWeightsConfigJson["neck_seam_snap_config"].IsObject())
             {
                 NeckSeamSnapConfig<float> snapConfig;
@@ -839,6 +839,7 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
                     }
                 }
 
+                // read before the masks, which are loaded for the head meshes it picks
                 mhcApi->m->neckBodySnapConfig = snapConfig.GetLodNeckSeamSnapConfigs();
             }
             else
@@ -846,6 +847,19 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
                 CARBON_CRITICAL("Failed to find element neck_seam_snap_config in skinning weight config: {}", inputSkinningWeightsConfigJsonFilename);
             }
 
+            if (skinningWeightsConfigJson.Contains("body_falloff_weights_map") && skinningWeightsConfigJson["body_falloff_weights_map"].IsObject())
+            {
+                bool bLoadedMasks = LoadNeckFalloffMasks<float>(skinningWeightsConfigJson["body_falloff_weights_map"], *rigGeometry, mhcApi->m->neckBodySnapConfig,
+                                                                 mhcApi->m->headVertexSkinningWeightsMasks);
+                if (!bLoadedMasks)
+                {
+                    CARBON_CRITICAL("Failed to parse neck falloff masks from skinning weight config: {}", inputSkinningWeightsConfigJsonFilename);
+                }
+            }
+            else
+            {
+                CARBON_CRITICAL("Failed to find element body_falloff_weights_map in skinning weight config: {}", inputSkinningWeightsConfigJsonFilename);
+            }  
             if (skinningWeightsConfigJson.Contains("barycentric_coordinates_for_odd_lods") && skinningWeightsConfigJson["barycentric_coordinates_for_odd_lods"].IsObject())
             {
                 BarycentricCoordinatesForOddLods<float> bcs;
@@ -1106,8 +1120,6 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
             TITAN_CHECK_OR_RETURN(bodyRigGeometry->Init(bodyStream, true), nullptr, "cannot load body rig geometry");
             mhcApi->m->archetypeBodyGeometry = bodyRigGeometry;
 
-            mhcApi->m->faceBodyJointMapping = skinningweightutils::CalculateFaceBodyJointMapping(rigGeometry->GetJointRig(), bodyRigGeometry->GetJointRig());
-            mhcApi->m->bodyFaceJointMapping = skinningweightutils::CalculateBodyFaceJointMapping(rigGeometry->GetJointRig(), bodyRigGeometry->GetJointRig());
         }
 
         if (mhcApi->m->archetypeBodyGeometry)
@@ -1820,8 +1832,8 @@ bool MetaHumanCreatorAPI::Evaluate(const State& State, Eigen::Matrix<float, 3, -
     {
         TITAN_RESET_ERROR;
         OutVertices.resize(3, NumVertices());
-        Evaluate(State, OutVertices.data());
-        return true;
+        // the pointer overload fails without throwing (e.g. asset or lod generation), leaving the vertices unset
+        return Evaluate(State, OutVertices.data());
     }
     catch (const std::exception& e)
     {
@@ -2028,7 +2040,14 @@ bool TITAN_API MetaHumanCreatorAPI::UpdateFaceSkinWeightsFromBody(const std::vec
             CARBON_CRITICAL("Failed to initialize face DNA rig geometry");
         }
 
+        if (!m->archetypeBodyGeometry)
+        {
+            CARBON_CRITICAL("the body archetype is not loaded");
+        }
         const int numBodyJoints = m->archetypeBodyGeometry->GetJointRig().NumJoints();
+        // the joints of the face DNA given, which need not be the archetype's (e.g. an autorigged rig)
+        const std::vector<std::pair<int, bool>> faceBodyJointMapping = skinningweightutils::CalculateFaceBodyJointMapping(rigGeometry.GetJointRig(), m->archetypeBodyGeometry->GetJointRig());
+        const std::vector<std::pair<int, bool>> bodyFaceJointMapping = skinningweightutils::CalculateBodyFaceJointMapping(rigGeometry.GetJointRig(), m->archetypeBodyGeometry->GetJointRig());
         // set up the skinning weight matrices from the triplets
         std::vector<SparseMatrix<float>> combinedBodySkinningWeights(InCombinedBodySkinWeights.size());
         for (size_t lod = 0; lod < combinedBodySkinningWeights.size(); ++lod)
@@ -2038,14 +2057,23 @@ bool TITAN_API MetaHumanCreatorAPI::UpdateFaceSkinWeightsFromBody(const std::vec
         }
 
         std::vector<Eigen::Matrix<float, -1, -1>> updatedHeadSkinningWeights;
-        UpdateHeadMeshSkinningWeightsFromBody(rigGeometry, combinedBodySkinningWeights, m->neckBodySnapConfig, m->headVertexSkinningWeightsMasks, m->bodyFaceJointMapping, m->faceBodyJointMapping,
+        UpdateHeadMeshSkinningWeightsFromBody(rigGeometry, combinedBodySkinningWeights, m->neckBodySnapConfig, m->headVertexSkinningWeightsMasks, bodyFaceJointMapping, faceBodyJointMapping,
             m->barycentricCoordinatesForOddLods, updatedHeadSkinningWeights, m->threadPool);
 
 
-        int lod = 0;
-        for (const auto& denseWeights : updatedHeadSkinningWeights)
+        const int lodCount = static_cast<int>(updatedHeadSkinningWeights.size());
+        std::set<int> writtenHeadMeshIndices;
+        for (int lod = 0; lod < lodCount; ++lod)
         {
-            uint16_t headMeshIndex = (uint16_t)rigGeometry.HeadMeshIndex(lod);
+            const Eigen::Matrix<float, -1, -1>& denseWeights = updatedHeadSkinningWeights[static_cast<size_t>(lod)];
+            // use the same head mesh as the weight update, including rigs without head_lod<n>_mesh names. A lod that
+            // was not updated has no result, and a lod sharing its head mesh with an earlier lod repeats its result.
+            const int resolvedHeadMeshIndex = HeadMeshIndexForSkinningWeightUpdate(rigGeometry, lod, m->neckBodySnapConfig);
+            if ((resolvedHeadMeshIndex < 0) || (denseWeights.rows() == 0) || !writtenHeadMeshIndices.insert(resolvedHeadMeshIndex).second)
+            {
+                continue;
+            }
+            const uint16_t headMeshIndex = static_cast<uint16_t>(resolvedHeadMeshIndex);
 
             // write updated skinning weights to DNA
             for (int v = 0; v < denseWeights.rows(); ++v) // iterate over vertices in head
@@ -2065,8 +2093,6 @@ bool TITAN_API MetaHumanCreatorAPI::UpdateFaceSkinWeightsFromBody(const std::vec
                 InOutDnaWriter->setSkinWeightsValues(headMeshIndex, v, weights.data(), (uint16_t)weights.size());
                 InOutDnaWriter->setSkinWeightsJointIndices(headMeshIndex, v, indices.data(), (uint16_t)indices.size());
             }
-
-            lod++;
         }
 
         return true;
@@ -2074,6 +2100,37 @@ bool TITAN_API MetaHumanCreatorAPI::UpdateFaceSkinWeightsFromBody(const std::vec
     catch (const std::exception& e)
     {
         TITAN_HANDLE_EXCEPTION("failure updating head skinning weights from body: {}", e.what());
+    }
+}
+
+bool TITAN_API MetaHumanCreatorAPI::GetFaceHeadMeshIndicesForSkinWeightUpdate(const dna::Reader* InFaceDnaReader, std::vector<int>& OutHeadMeshIndices) const
+{
+    OutHeadMeshIndices.clear();
+    try
+    {
+        TITAN_RESET_ERROR;
+        if (!InFaceDnaReader)
+        {
+            CARBON_CRITICAL("Face DNA reader is null");
+        }
+
+        // same resolution as UpdateFaceSkinWeightsFromBody, so callers read and write the meshes it updates; read from
+        // the DNA directly, as only mesh names are needed
+        const int numMeshes = int(InFaceDnaReader->getMeshCount());
+        const auto meshName = [&](int meshIndex) { return std::string(InFaceDnaReader->getMeshName(std::uint16_t(meshIndex)).c_str()); };
+        OutHeadMeshIndices.resize(size_t(InFaceDnaReader->getLODCount()));
+        for (int lod = 0; lod < int(OutHeadMeshIndices.size()); ++lod)
+        {
+            OutHeadMeshIndices[size_t(lod)] = HeadMeshIndexForSkinningWeightUpdate(lod, numMeshes, meshName, InFaceDnaReader->getMeshIndicesForLOD(std::uint16_t(lod)),
+                                                                                    m->neckBodySnapConfig);
+        }
+
+        return true;
+    }
+    catch (const std::exception& e)
+    {
+        OutHeadMeshIndices.clear();
+        TITAN_HANDLE_EXCEPTION("failure resolving head meshes for skinning weight update: {}", e.what());
     }
 }
 
@@ -2152,6 +2209,188 @@ bool MetaHumanCreatorAPI::StateToDna(const State& State, dna::Writer* InOutDnaWr
     catch (const std::exception& e)
     {
         TITAN_HANDLE_EXCEPTION("failure serialize state to dna: {}", e.what());
+    }
+}
+
+#if !(defined(TITAN_WITH_AUTORIGGING) && TITAN_WITH_AUTORIGGING)
+// Builds without the autorigging pipeline, e.g. MetaHumanCoreTechLib in UE when DNACalib2 is not available.
+// MetaHumanCreatorAutorig.cpp has the implementation for builds that include it.
+bool MetaHumanCreatorAutorigBackend::IsAvailable()
+{
+    return false;
+}
+
+std::shared_ptr<const MetaHumanCreatorAutorigBackend> MetaHumanCreatorAutorigBackend::Create(const std::string&, bool, int)
+{
+    CARBON_CRITICAL("this build does not include the autorigging pipeline");
+}
+#endif
+
+bool MetaHumanCreatorAPI::IsAutoriggingAvailable()
+{
+    return MetaHumanCreatorAutorigBackend::IsAvailable();
+}
+
+bool MetaHumanCreatorAPI::LoadAutorigging(const char* InAutorigDataPath, bool bBlendshapes)
+{
+    try
+    {
+        TITAN_RESET_ERROR;
+        TITAN_CHECK_OR_RETURN(InAutorigDataPath, false, "autorigging data path is not valid");
+        TITAN_CHECK_OR_RETURN(MetaHumanCreatorAutorigBackend::IsAvailable(), false, "this build does not include the autorigging pipeline");
+
+        // the autorig takes the state's parameters as they are, so they have to come from the same model. An empty
+        // identifier would match any other empty one (e.g. MHC data without a model description, which has no meshes to
+        // autorig), so it is rejected before the database is loaded.
+        const std::string& modelIdentifier = m->rigCalibrationModelData->GetModelVersionIdentifier();
+        TITAN_CHECK_OR_RETURN(!modelIdentifier.empty(), false, "the MHC data has no model version identifier, so it cannot be matched to an autorigging database");
+
+        // the API's thread count (where the pool takes it: a global pool that already exists keeps its own); an API
+        // created single-threaded has no pool and asks for 1, as -1 would ask for every core
+        const int numThreads = m->threadPool ? (int)m->threadPool->NumThreads() : 1;
+        std::shared_ptr<const MetaHumanCreatorAutorigBackend> backend = MetaHumanCreatorAutorigBackend::Create(InAutorigDataPath, bBlendshapes, numThreads);
+
+        TITAN_CHECK_OR_RETURN(backend->ModelVersionIdentifier() == modelIdentifier, false,
+            "autorigging database model {} does not match the model {} of the MHC data", backend->ModelVersionIdentifier(), modelIdentifier);
+
+        // replaced once the new one is valid; a solve that still runs keeps the previous one until it finishes
+        std::lock_guard<std::mutex> lock(m->autorigMutex);
+        m->autorigBackend = std::move(backend);
+        return true;
+    }
+    catch (const std::exception& e)
+    {
+        TITAN_HANDLE_EXCEPTION("failure to load autorigging: {}", e.what());
+    }
+}
+
+void MetaHumanCreatorAPI::UnloadAutorigging()
+{
+    std::lock_guard<std::mutex> lock(m->autorigMutex);
+    m->autorigBackend.reset();
+}
+
+bool MetaHumanCreatorAPI::IsAutoriggingLoaded() const
+{
+    std::lock_guard<std::mutex> lock(m->autorigMutex);
+    return m->autorigBackend != nullptr;
+}
+
+bool MetaHumanCreatorAPI::StateToFullRigDna(const State& State, const FullRigOptions& InOptions, dna::Writer* InOutDnaWriter) const
+{
+    try
+    {
+        TITAN_RESET_ERROR;
+        TITAN_CHECK_OR_RETURN(InOutDnaWriter, false, "dna writer is not valid");
+        TITAN_CHECK_OR_RETURN(m->archetypeFaceGeometry, false, "archetype geometry is not loaded");
+
+        std::shared_ptr<const MetaHumanCreatorAutorigBackend> backend;
+        {
+            std::lock_guard<std::mutex> lock(m->autorigMutex);
+            backend = m->autorigBackend;
+        }
+        TITAN_CHECK_OR_RETURN(backend, false, "autorigging is not loaded, call LoadAutorigging first");
+
+        // the autorig takes the neutral; expression activations would pose the evaluated meshes and joints
+        const MetaHumanCreatorAPI::State* neutralState = &State;
+        std::shared_ptr<MetaHumanCreatorAPI::State> neutralStateCopy;
+        if (State.m->expressionActivations && !State.m->expressionActivations->empty())
+        {
+            neutralStateCopy = State.Clone();
+            TITAN_CHECK_OR_RETURN(neutralStateCopy, false, "failure to copy the state");
+            TITAN_CHECK_OR_RETURN(neutralStateCopy->SetExpressionActivations({}), false, "failure to reset the expression activations");
+            neutralState = neutralStateCopy.get();
+        }
+
+        // every LOD0 mesh is passed below, so the pipeline generates none of them: the assets (the LOD0 meshes that are
+        // not model meshes: eyelashes, eye shell, saliva and so on) must come from Evaluate, which fills them only with
+        // asset generation on (otherwise they stay at zero and the rig would have them collapsed to a point)
+        const bool bHasAssets = std::any_of(m->lod0MeshIds.begin(), m->lod0MeshIds.end(), [&](int meshIndex) {
+            return std::find(m->modelMeshIds.begin(), m->modelMeshIds.end(), meshIndex) == m->modelMeshIds.end();
+        });
+        TITAN_CHECK_OR_RETURN(!bHasAssets || (m->lodGenerationData && neutralState->m->settings->m->evaluationSettings.generateAssetsAndEvaluateAllLODs), false,
+            "the full rig needs the LOD0 assets of the state: its settings need GenerateAssetsAndEvaluateAllLODs, and the MHC data lod generation data");
+
+        Eigen::Matrix<float, 3, -1> vertices;
+        TITAN_CHECK_OR_RETURN(Evaluate(*neutralState, vertices), false, "failure to evaluate the state");
+
+        // the same data DumpDataForAR writes for autorig_service_v2
+        MetaHumanCreatorAutorigBackend::SolveInput solveInput;
+        for (int meshIndex : m->lod0MeshIds)
+        {
+            Eigen::Matrix<float, 3, -1> meshVertices;
+            TITAN_CHECK_OR_RETURN(GetMeshVertices(vertices.data(), meshIndex, meshVertices), false, "failure to get the vertices of mesh {}", meshIndex);
+            // Evaluate leaves a mesh it does not produce at zero, e.g. an asset the MHC data's asset generation lacks
+            TITAN_CHECK_OR_RETURN(!meshVertices.isZero(0), false, "the state evaluates no vertices for lod 0 mesh {}",
+                                  m->archetypeFaceGeometry->GetMeshName(meshIndex));
+            solveInput.lod0Meshes[m->archetypeFaceGeometry->GetMeshName(meshIndex)] = std::move(meshVertices);
+        }
+        TITAN_CHECK_OR_RETURN(GetBindPose(vertices.data(), solveInput.bindPose), false, "failure to get the bind pose");
+        solveInput.params = neutralState->m->State()->SerializeToVector();
+        solveInput.scale = neutralState->m->combinedScale;
+        solveInput.hfId = InOptions.bApplyHF ? neutralState->m->hfVariant : -1;
+        solveInput.refinement = InOptions.bRefinement;
+        solveInput.rbf = InOptions.bRbf;
+
+        if (!InOptions.targetVertices.empty())
+        {
+            // the similarity that maps the state's model onto its targets, from the meshes they share vertex for vertex
+            const auto headIt = InOptions.targetVertices.find(0);
+            TITAN_CHECK_OR_RETURN(headIt != InOptions.targetVertices.end(), false, "the target vertices need the head mesh");
+            std::vector<Eigen::Matrix<float, 3, -1>> modelParts, targetParts;
+            int numVertices = 0;
+            for (const auto& [meshIndex, targetVertices] : InOptions.targetVertices)
+            {
+                const auto meshIt = solveInput.lod0Meshes.find(m->archetypeFaceGeometry->GetMeshName(meshIndex));
+                TITAN_CHECK_OR_RETURN(meshIt != solveInput.lod0Meshes.end(), false, "target mesh {} is not a lod 0 mesh", meshIndex);
+                TITAN_CHECK_OR_RETURN(meshIt->second.cols() == targetVertices.cols(), false,
+                    "target mesh {} has {} vertices instead of {}", meshIndex, targetVertices.cols(), meshIt->second.cols());
+                // the pipeline takes the model as the state unscaled
+                modelParts.push_back(meshIt->second / solveInput.scale);
+                targetParts.push_back(targetVertices);
+                numVertices += (int)targetVertices.cols();
+            }
+            Eigen::Matrix<float, 3, -1> modelVertices(3, numVertices), allTargetVertices(3, numVertices);
+            for (size_t i = 0, offset = 0; i < modelParts.size(); offset += modelParts[i].cols(), ++i)
+            {
+                modelVertices.middleCols(offset, modelParts[i].cols()) = modelParts[i];
+                allTargetVertices.middleCols(offset, targetParts[i].cols()) = targetParts[i];
+            }
+            // target = transform * (scale * model), while the pipeline uses target = scale * (transform' * model)
+            auto [scale, transform] = Procrustes<float, 3>::AlignRigidAndScale(modelVertices, allTargetVertices);
+            // finite from the exponent bits, as std::isfinite folds to true with -ffast-math (gcc, clang)
+            const bool bFiniteScale = (std::bit_cast<std::uint32_t>(scale) & 0x7f800000u) != 0x7f800000u;
+            TITAN_CHECK_OR_RETURN(bFiniteScale && (scale > 0), false, "the target vertices give no valid placement (scale {})", scale);
+            transform.SetTranslation(transform.Translation() / scale);
+            solveInput.modelToTarget = std::make_pair(scale, transform);
+        }
+
+        if (InOptions.bRefitNeutral)
+        {
+            // the evaluated state is the target of a cold start, on its targets if there are any
+            solveInput.refitNeutral = true;
+            solveInput.keepBodyJoints = InOptions.bKeepBodyJoints;
+            if (solveInput.modelToTarget)
+            {
+                const auto& [scale, transform] = *solveInput.modelToTarget;
+                for (auto& [meshName, meshVertices] : solveInput.lod0Meshes)
+                {
+                    meshVertices = scale * transform.Transform(meshVertices / solveInput.scale);
+                }
+            }
+            else
+            {
+                // the meshes stay where the state is, and so does its bind pose
+                solveInput.modelToTarget = std::make_pair(solveInput.scale, TITAN_NAMESPACE::Affine<float, 3, 3>());
+            }
+        }
+
+        backend->Solve(solveInput, InOutDnaWriter);
+        return true;
+    }
+    catch (const std::exception& e)
+    {
+        TITAN_HANDLE_EXCEPTION("failure to generate the full rig: {}", e.what());
     }
 }
 

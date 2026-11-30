@@ -50,6 +50,49 @@ void UpdateHeadMeshSkinningWeightsFromBody(const SparseMatrix<T>& skinningWeight
     const SkinningWeightUpdateParams<T>& skinningWeightUpdateParams, Eigen::Matrix<T, -1, -1>& updatedHeadSkinningWeightsDense, std::shared_ptr<TITAN_NAMESPACE::TaskThreadPool> taskThreadPool = TITAN_NAMESPACE::TaskThreadPool::GlobalInstance(/*createIfNotAvailable=*/true));
 
 /**
+* Returns the head mesh index for a lod: the standard head_lod<n>_mesh if present (the first mesh of that name, as RigGeometry::HeadMeshIndex),
+* otherwise the first mesh of that lod which has a neck seam snap config (rigs such as FN_MH_v2 name their head mesh head_mesh). Returns -1 if
+* neither exists. The rig is given by @p MeshName(meshIndex) for its @p NumMeshes meshes and by the mesh indices @p LodMeshIndices of the lod,
+* so the rule can be applied to a RigGeometry or directly to a DNA reader.
+*/
+template <class MeshNameFunction, class MeshIndices, class SnapConfigs>
+int HeadMeshIndexForSkinningWeightUpdate(int Lod, int NumMeshes, const MeshNameFunction& MeshName, const MeshIndices& LodMeshIndices, const SnapConfigs& NeckBodySnapConfig)
+{
+    const std::string StandardHeadMeshName = "head_lod" + std::to_string(Lod) + "_mesh";
+    for (int MeshIndex = 0; MeshIndex < NumMeshes; ++MeshIndex)
+    {
+        if (MeshName(MeshIndex) == StandardHeadMeshName)
+        {
+            return MeshIndex;
+        }
+    }
+
+    for (const auto MeshIndex : LodMeshIndices)
+    {
+        if (NeckBodySnapConfig.find(std::string(MeshName(int(MeshIndex)))) != NeckBodySnapConfig.end())
+        {
+            return int(MeshIndex);
+        }
+    }
+
+    return -1;
+}
+
+//! HeadMeshIndexForSkinningWeightUpdate for a RigGeometry; meshes removed from the rig (e.g. by ReduceToMeshes) are skipped, as in RigGeometry::HeadMeshIndex,
+//! and a lod the rig does not have (e.g. after ReduceToLOD0Only) has no head mesh
+template <class T>
+int HeadMeshIndexForSkinningWeightUpdate(const RigGeometry<T>& HeadRigGeometry, int Lod, const std::map<std::string, std::pair<int, SnapConfig<T>>>& NeckBodySnapConfig)
+{
+    if ((Lod < 0) || (Lod >= int(HeadRigGeometry.NumLODs())))
+    {
+        return -1;
+    }
+    return HeadMeshIndexForSkinningWeightUpdate(Lod, HeadRigGeometry.NumMeshes(),
+                                                [&](int MeshIndex) { return HeadRigGeometry.IsValid(MeshIndex) ? HeadRigGeometry.GetMeshName(MeshIndex) : std::string(); },
+                                                HeadRigGeometry.GetMeshIndicesForLOD(Lod), NeckBodySnapConfig);
+}
+
+/**
 * Take the supplied head and combined body rigs, and update the head from the body to give updatedHeadSkinningWeightsMap as the output. Results are provided for the head mesh at each lod.
 * A set of neck blend masks is used to blend skinning weights from the neck (on the body) with those on the head, and in each case the neck seam is snapped to exactly match the skinning weights on the 
 * body. Output weights are in a dense matrix for each lod. 
@@ -59,10 +102,14 @@ void UpdateHeadMeshSkinningWeightsFromBody(const SparseMatrix<T>& skinningWeight
 * @param[in] bodyFaceJointMapping: a vector for each combined body rig joint which gives the corresponding face rig joint index (or -1 if not present), and a flag set to true if there is a correspondence or false if not
 * @param[in] faceBodyJointMapping: a vector for each face rig joint which gives the corresponding combined body rig joint index (or if no direct correspondence, contains the face rig parent joint id which maps directly to the body), 
 * and a flag set to true if there is a direct correspondence or false if not
-* @params[in] barycentricCoordinatesForOddLods: a map of (face) lod number to a vector which must contain, for each ODD numbered lod, for each vertex in the previous face lod, i) a flag saying whether the barycentric
-* coordinates are valid and ii) barycentric coordinates for how to map the vertex from the previous lod onto the mesh for the current lod. 
+* @params[in] barycentricCoordinatesForOddLods: a map of (face) lod number to a vector which must contain, for each ODD numbered lod, for each vertex of that lod's head mesh, i) a flag saying whether the barycentric
+* coordinates are valid and ii) barycentric coordinates of the vertex on the combined body mesh of body lod lod / 2 (the lod below), whose weights it takes. 
 * @param[out] updatedHeadSkinningWeights: on completion contains a vector of skinning weight matrices at each lod. Each skinning matrix is represented as a dense matrix containing the updated skinning weights for the 
-* head mesh for each vertex for each joint. Weights are normalized such that they sum to 1 for each vertex and no more than the original non-zero skinning weights should have non-zero values
+* head mesh for each vertex for each joint. Weights are normalized such that they sum to 1 for each vertex and no more than the original non-zero skinning weights should have non-zero values.
+* A head mesh shared by several lods is updated at the first of them that has its neck data (a snap config and a non-empty falloff mask, with seam vertices or a nonzero mask weight (at least one), and, for an odd lod, barycentric coordinates), and the other lods sharing it
+* repeat that result. Only missing neck data lets a lod pass the mesh on to a later lod: a mask or barycentric coordinates whose vertex count does not match the mesh still fail. A lod that is not updated
+* (no head mesh, or a fallback head mesh without neck data at any of its lods) gets an empty matrix. Missing neck data fails instead (throws) at lod 0 and at
+* every lod with a head_lod<n>_mesh, and so does neck data that addresses vertices outside the head or the combined body.
 * @param[in] taskThreadPool: a thread pool which operations will be parallelized over
 */
 template <class T>

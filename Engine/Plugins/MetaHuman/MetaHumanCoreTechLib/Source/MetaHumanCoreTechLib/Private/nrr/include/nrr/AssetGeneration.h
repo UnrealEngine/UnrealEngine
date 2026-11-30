@@ -7,6 +7,7 @@
 #include <carbon/io/Utils.h>
 #include <nls/math/Math.h>
 #include <nls/serialization/BinarySerialization.h>
+#include <nls/geometry/Mesh.h>
 #include <nls/geometry/WrapDeformer.h>
 #include <nls/geometry/SnapConfig.h>
 #include <nls/serialization/ObjFileFormat.h>
@@ -14,12 +15,15 @@
 #include <nrr/EyeAssetGenerator.h>
 #include <filesystem>
 
-namespace trio { class BoundedIOStream; }
+namespace trio
+{
+class BoundedIOStream;
+}
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
 // forward declarations
-template<class T>
+template <class T>
 class AssetGeneration;
 
 /**
@@ -29,7 +33,6 @@ template <class T>
 class AssetGenerationConfiguration
 {
 public:
-
     AssetGenerationConfiguration() = default;
 
     //! Load data from either file or the data directly.
@@ -54,7 +57,7 @@ private:
     std::string m_salivaDriverMeshName;
     std::string m_salivaMeshName;
     WrapDeformerParams<T> m_salivaWrapDeformerParams;
-    
+
     std::string m_cartilageDriverMeshName;
     std::string m_cartilageMeshName;
     WrapDeformerParams<T> m_cartilageWrapDeformerParams;
@@ -91,7 +94,7 @@ class AssetGeneration
 {
 public:
     AssetGeneration();
-    
+
     //! Set a threadpool for parallelization of  asset generation tasks (if not set, the default global threadpool will be used)
     void SetThreadPool(const std::shared_ptr<TITAN_NAMESPACE::TaskThreadPool>& taskThreadPool);
 
@@ -107,13 +110,22 @@ public:
     //! save to a binary asset generation model filename
     bool SaveModelBinary(const std::string& assetGenerationModelFile) const;
 
+    //! @return the name of the head driver mesh in the archetype (base topology)
+    const std::string& HeadMeshName() const;
+
+    //! @return the archetype (base topology) mesh @p meshName. Valid after Init()/LoadModelBinary().
+    const Mesh<T>& GetArchetypeMesh(const std::string& meshName) const;
+
 private:
+    //! @return the mesh @p meshName, or nullptr if it is not present. Unlike operator[], does not insert into m_allMeshes.
+    std::shared_ptr<const Mesh<T>> FindMesh(const std::string& meshName) const;
+
     static constexpr int32_t m_version = 1;
 
     AssetGenerationConfiguration<T> m_config;
     WrapDeformer<T> m_salivaWrapDeformer;
     WrapDeformer<T> m_cartilageWrapDeformer;
-    EyelashesGenerator<T> m_eyelashesGenerator; 
+    EyelashesGenerator<T> m_eyelashesGenerator;
     EyeAssetGenerator<T> m_eyeEdgeGenerator;
     EyeAssetGenerator<T> m_eyeshellGenerator;
     std::map<std::string, std::shared_ptr<const Mesh<T>>> m_allMeshes;

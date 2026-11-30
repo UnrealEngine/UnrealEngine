@@ -330,7 +330,8 @@ void RigAndControlsOptimization<T>::OptimizeRigAndControls(std::map<std::string,
     int totalNonzeros = 0;
     for (int k = 0; k < jointMatrixT.outerSize(); ++k) // row: psd index
     {
-        if (k == m->activeControlIndices[reducedIdx]) {
+        // reducedIdx reaches activeControlIndices.size() once the last active control is scattered: do not read past the end
+        if (reducedIdx < int(m->activeControlIndices.size()) && k == m->activeControlIndices[reducedIdx]) {
             for (typename SparseMatrix<T>::InnerIterator it(jointMatrixReducedT, reducedIdx); it; ++it) // column: joint index
             {
                 triplets.emplace_back(k, static_cast<int>(it.col()), it.value());

@@ -3,12 +3,69 @@
 #pragma once
 
 #include <carbon/Common.h>
+#include <carbon/common/Log.h>
 #include <vector>
 #include <string>
 #include <array>
 #include <map>
+#include <optional>
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
+
+struct SymmetricModelConfig
+{
+    int mirrorAxis = 0;
+    std::string keptSideSuffix = "_L";
+    std::string meshSymmetryFile;
+
+    std::string DroppedSideSuffix() const
+    {
+        if (keptSideSuffix == "_L")
+        {
+            return "_R";
+        }
+        return "_L";
+    }
+
+    bool IsKeptRegion(const std::string& regionName) const
+    {
+        const std::string dropped = DroppedSideSuffix();
+        if (regionName.size() >= dropped.size())
+        {
+            return regionName.substr(regionName.size() - dropped.size()) != dropped;
+        }
+        return true;
+    }
+
+    static int AxisFromString(const std::string& s)
+    {
+        if (s == "X" || s == "x")
+        {
+            return 0;
+        }
+        if (s == "Y" || s == "y")
+        {
+            return 1;
+        }
+        if (s == "Z" || s == "z")
+        {
+            return 2;
+        }
+        CARBON_CRITICAL("Invalid mirror axis string: '{}'. Expected X, Y, or Z.", s);
+    }
+
+    static std::string AxisToString(int axis)
+    {
+        switch (axis)
+        {
+            case 0: return "X";
+            case 1: return "Y";
+            case 2: return "Z";
+            default:
+                CARBON_CRITICAL("Invalid mirror axis index: {}. Expected 0, 1, or 2.", axis);
+        }
+    }
+};
 
 class RigCalibrationDatabaseDescription
 {
@@ -52,6 +109,18 @@ public:
 
     const std::string& GetStabilizationModelFilePath() const { return m_stabModelPath; }
 
+    bool IsCorrectiveDatabase() const { return m_correctiveModels; }
+
+    bool IsSymmetricModels() const { return m_symmetricConfig.has_value(); }
+    const SymmetricModelConfig& GetSymmetricConfig() const
+    {
+        if (!m_symmetricConfig.has_value())
+        {
+            CARBON_CRITICAL("GetSymmetricConfig() called but no symmetric models config is loaded");
+        }
+        return m_symmetricConfig.value();
+    }
+
 private:
     std::vector<std::string> m_loadedModelPaths;
     std::vector<std::string> m_loadedBlendshapeModelPaths;
@@ -69,6 +138,8 @@ private:
     std::string m_modelVersionIdentifier;
     std::vector<int> m_modelMeshIds;
     std::vector<int> m_skinningMeshIds;
+    bool m_correctiveModels = false;
+    std::optional<SymmetricModelConfig> m_symmetricConfig;
 };
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE)

@@ -13,8 +13,8 @@ CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 template <class T>
 struct ICPConstraints<T>::Private
 {
-    //! The target mesh
-    Mesh<T> targetMesh;
+    //! Whether a target mesh is set (the correspondence search keeps the mesh)
+    bool hasTargetMesh = false;
 
     //! Correspondence search on the target Mesh
     MeshCorrespondenceSearch<T> correspondenceSearch;
@@ -25,6 +25,9 @@ struct ICPConstraints<T>::Private
     //! Weighting mask defining the weight per search point
     VertexWeights<T> correspondenceSearchWeights;
     std::vector<std::pair<int, T>> nonzeroCorrespondenceSearchWeights;
+
+    //! The search points with nonzero weight, the only ones whose correspondences can have a nonzero weight
+    Eigen::VectorXi nonzeroCorrespondenceSearchIndices;
 
     //! The correspondences from the last search
     typename MeshCorrespondenceSearch<T>::Result correspondences;
@@ -73,16 +76,16 @@ void ICPConstraints<T>::SetCorrespondenceSearchVertexWeights(const VertexWeights
 {
     m->correspondenceSearchWeights = vertexWeights;
     m->nonzeroCorrespondenceSearchWeights = vertexWeights.NonzeroVerticesAndWeights();
+    const std::vector<int>& nonzeroVertices = vertexWeights.NonzeroVertices();
+    m->nonzeroCorrespondenceSearchIndices = Eigen::Map<const Eigen::VectorXi>(nonzeroVertices.data(), int(nonzeroVertices.size()));
     ClearPreviousCorrespondences();
 }
 
 template <class T>
 void ICPConstraints<T>::SetTargetMesh(const Mesh<T>& targetMesh)
 {
-    m->targetMesh = targetMesh;
-    m->targetMesh.Triangulate();
-    m->targetMesh.CalculateVertexNormals();
-    m->correspondenceSearch.Init(m->targetMesh);
+    m->hasTargetMesh = (targetMesh.NumVertices() > 0);
+    m->correspondenceSearch.Init(targetMesh, /*triangulate=*/true);
     ClearPreviousCorrespondences();
 }
 
@@ -187,15 +190,41 @@ void ICPConstraints<T>::FindCorrespondences(const Eigen::Matrix<T, 3, -1>& verti
     correspondences = typename MeshCorrespondenceSearch<T>::Result();
 
     // search mesh correspondences if available
-    if (m->targetMesh.NumVertices() > 0)
+    if (m->hasTargetMesh)
     {
-        m->correspondenceSearch.Search(vertices,
-                                       normals,
-                                       correspondences,
-                                       (m->correspondenceSearchWeights.NumVertices() > 0 ? &m->correspondenceSearchWeights.Weights() : nullptr),
-                                       normalIncompatibilityThreshold);
+        if (m->correspondenceSearchWeights.NumVertices() > 0)
+        {
+            // Only search the vertices with nonzero weight. The others keep an entry with zero weight (targeting their own
+            // position and normal), so that the constraints keep one row per vertex: dropping the rows would change how
+            // the solver sums the residuals and so its results.
+            typename MeshCorrespondenceSearch<T>::Result nonzeroCorrespondences;
+            m->correspondenceSearch.Search(vertices,
+                                           normals,
+                                           m->nonzeroCorrespondenceSearchIndices,
+                                           nonzeroCorrespondences,
+                                           &m->correspondenceSearchWeights.Weights(),
+                                           normalIncompatibilityThreshold);
 
-        if (useDistanceTreshold)
+            const int numVertices = int(vertices.cols());
+            correspondences.srcIndices = Eigen::VectorXi::LinSpaced(numVertices, 0, numVertices - 1);
+            correspondences.targetVertices = vertices;
+            correspondences.targetNormals = normals;
+            correspondences.weights = Eigen::Vector<T, -1>::Zero(numVertices);
+            for (int i = 0; i < int(nonzeroCorrespondences.srcIndices.size()); ++i)
+            {
+                const int vID = nonzeroCorrespondences.srcIndices[i];
+                correspondences.targetVertices.col(vID) = nonzeroCorrespondences.targetVertices.col(i);
+                correspondences.targetNormals.col(vID) = nonzeroCorrespondences.targetNormals.col(i);
+                correspondences.weights[vID] = nonzeroCorrespondences.weights[i];
+            }
+        }
+        else
+        {
+            m->correspondenceSearch.Search(vertices, normals, correspondences, nullptr, normalIncompatibilityThreshold);
+        }
+
+        // without a nonzero weight (e.g. an all-zero search mask) there is nothing to reweight, and no median distance
+        if (useDistanceTreshold && (correspondences.weights.array() > T(0)).any())
         {
             // robust reweighting based on distances
             std::vector<T> distances;

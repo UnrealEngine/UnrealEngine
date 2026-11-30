@@ -55,6 +55,9 @@ public:
     //! Loads the vertex weights @p weightsName from a file @p filename (either .json or .csv file) targeting a mask of size @p numVertices
     void Load(const std::string& filename, const std::string& weightsName, int numVertices);
 
+    //! Loads the vertex weights from the content @p csvData of a .csv file (e.g. one read through a resource loader) targeting a mask of size @p numVertices
+    void LoadCSV(const std::string& csvData, int numVertices);
+
     //! Loads all vertex weights from json file @p json targeting a mask of size @p numVertices
     static std::map<std::string, VertexWeights> LoadAllVertexWeights(const JsonElement& json, int numVertices);
 

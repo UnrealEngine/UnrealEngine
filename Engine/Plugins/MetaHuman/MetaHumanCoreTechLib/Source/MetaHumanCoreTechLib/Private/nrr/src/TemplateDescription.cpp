@@ -34,7 +34,8 @@ bool TemplateDescription::LoadJson(const std::string& jsonString, const std::str
     {
         const JsonElement j = ReadJson(jsonString);
 
-        auto makeAbsolute = [&](const std::string& filename) {
+        // makeAbsolute and loadObj capture by value as the subdivision data is loaded later (see LoadedSubdiv())
+        auto makeAbsolute = [baseDir](const std::string& filename) {
                 if (std::filesystem::path(filename).is_relative())
                 {
                     return baseDir + "/" + filename;
@@ -94,7 +95,7 @@ bool TemplateDescription::LoadJson(const std::string& jsonString, const std::str
                 }
             };
 
-        auto loadObj = [&](const std::string& str, Mesh<float>& mesh) {
+        auto loadObj = [isFileBased, makeAbsolute](const std::string& str, Mesh<float>& mesh) {
                 if (isFileBased)
                 {
                     const std::string objFilename = makeAbsolute(str);
@@ -322,26 +323,28 @@ bool TemplateDescription::LoadJson(const std::string& jsonString, const std::str
             m_textureFilename = makeAbsolute(j["texture"].String());
         }
 
-        // parse subdiv
+        // parse subdiv (the mesh and stencil weights are loaded on first access)
         if (j.Contains("subdiv"))
         {
-            if (j["subdiv"].Contains("mesh"))
-            {
-                loadObj(j["subdiv"]["mesh"].String(), m_subdivMesh);
-            }
-            else
+            if (!j["subdiv"].Contains("mesh"))
             {
                 CARBON_CRITICAL("mesh missing in the subdivision part of the template description");
             }
-            if (j["subdiv"].Contains("stencils"))
-            {
-                const std::string subdivStencilsFilename = makeAbsolute(j["subdiv"]["stencils"].String());
-                m_subdivStencilWeights = ReadJson(ReadFile(subdivStencilsFilename)).Get<std::vector<std::tuple<int, int, float>>>();
-            }
-            else
+            if (!j["subdiv"].Contains("stencils"))
             {
                 CARBON_CRITICAL("stencil weights missing in the subdivision part of the template description");
             }
+            const std::string subdivMesh = j["subdiv"]["mesh"].String();
+            const std::string subdivStencilsFilename = makeAbsolute(j["subdiv"]["stencils"].String());
+            if (!FileExists(subdivStencilsFilename))
+            {
+                CARBON_CRITICAL("subdivision stencil weights file {} does not exist", subdivStencilsFilename);
+            }
+            m_subdiv = std::make_shared<Subdiv>();
+            m_subdiv->load = [loadObj, subdivMesh, subdivStencilsFilename](Subdiv& subdiv) {
+                    loadObj(subdivMesh, subdiv.mesh);
+                    subdiv.stencilWeights = ReadJson(ReadFile(subdivStencilsFilename)).Get<std::vector<std::tuple<int, int, float>>>();
+                };
         }
 
         if (j.Contains("volumetric_model"))
@@ -360,6 +363,23 @@ bool TemplateDescription::LoadJson(const std::string& jsonString, const std::str
     }
 
     return true;
+}
+
+const TemplateDescription::Subdiv& TemplateDescription::LoadedSubdiv() const
+{
+    if (!m_subdiv)
+    {
+        // only a moved-from description has no subdivision data object: it has no subdivision data
+        static const Subdiv noSubdiv;
+        return noSubdiv;
+    }
+    std::call_once(m_subdiv->loaded, [&]() {
+            if (m_subdiv->load)
+            {
+                m_subdiv->load(*m_subdiv);
+            }
+        });
+    return *m_subdiv;
 }
 
 template <typename T>

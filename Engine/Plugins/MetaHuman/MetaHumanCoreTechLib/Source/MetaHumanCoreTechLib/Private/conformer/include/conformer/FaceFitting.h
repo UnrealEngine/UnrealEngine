@@ -10,7 +10,9 @@
 #include <nls/geometry/Mesh.h>
 #include <nls/geometry/MeshCorrespondenceSearch.h>
 #include <nls/utils/Configuration.h>
+#include <nrr/IdentityBlendModel.h>
 #include <nrr/MeshLandmarks.h>
+#include <nrr/PatchBlendModel.h>
 #include <nrr/VertexWeights.h>
 #include <nrr/landmarks/LandmarkConfiguration.h>
 #include <nrr/landmarks/LandmarkConstraints2D.h>
@@ -137,6 +139,13 @@ public:
     //! @see PatchBlendModel::LoadModelBinary() load model from filename
     void LoadModelBinary(const std::string& patchModelBinaryFilepath);
 
+    /**
+     * @see PatchBlendModel::LoadFromIdentityModel() load the patch model from an already 
+     * loaded identity model, with no file round trip. Same post-state as LoadModelBinary.
+     * Use when building an identity model in memory.
+     */
+    void LoadFromIdentityModel(const std::shared_ptr<const IdentityBlendModel<T>>& identityModel);
+
     //! Set the current deformed vertices
     void SetCurrentDeformedVertices(const Eigen::Matrix<T, 3, -1>& deformedVertices);
 
@@ -144,6 +153,20 @@ public:
     void SetCurrentModelParameters(const Eigen::VectorXf& modelParameters);
 
     const Eigen::VectorX<T>& CurrentModelParameters() const;
+
+    /**
+     * @return the full patch blend state of the current fit: the model parameters and the patch rotations that
+     * non-rigid registration bakes out of the parameter vector, which CurrentModelParameters() does not include.
+     * The state has no per-patch vertex deltas.
+     */
+    typename PatchBlendModel<T>::State CurrentPatchBlendState() const;
+
+    /**
+     * Set the full patch blend state, patch rotations included, and update the deformed vertices.
+     * Throws if the state's patch count or any patch's PCA weight count differs from the identity model's, or if the
+     * state has per-patch vertex deltas, which the identity fit cannot hold.
+     */
+    void SetCurrentPatchBlendState(const typename PatchBlendModel<T>::State& patchBlendState);
 
     //! @return the current deformed vertices
     const Eigen::Matrix<T, 3, -1>& CurrentDeformedVertices() const;

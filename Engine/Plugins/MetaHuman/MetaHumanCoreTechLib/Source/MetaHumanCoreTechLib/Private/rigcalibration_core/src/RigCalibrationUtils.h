@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include <carbon/io/Utils.h>
+#include <resourceloader/MetaHumanFileResourceLoader.h>
 #include <nls/geometry/BarycentricCoordinates.h>
 #include <nls/geometry/AffineVariable.h>
 #include <nls/geometry/QuaternionVariable.h>
@@ -35,7 +36,7 @@ inline std::pair<std::vector<int>, std::vector<DiffDataMatrix<float, 3, -1>>> Bl
 
 inline void LoadConfiguration(const std::string& filename, const std::string& configurationNameSuffix, Configuration& configuration)
 {
-    const std::string configData = ReadFile(filename);
+    const std::string configData = FMetaHumanFileResourceLoader::ReadTextFile(filename);
     JsonElement jsonConfig = ReadJson(configData);
     if (jsonConfig.Contains(configuration.Name() + configurationNameSuffix))
     {

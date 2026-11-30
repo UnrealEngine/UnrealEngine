@@ -77,6 +77,16 @@ bool EyelashConnectedVertices<T>::InitializeEyelashMapping(const Mesh<T>& headMe
     }
     for (int i = 0; i < eyelashesMesh.NumVertices(); ++i)
     {
+        if (!eyelashConnectedVertices[i])
+        {
+            // the vertex is not connected to any root
+            LOG_ERROR("eyelash vertex {} is not connected to any eyelash root", i);
+            eyelashConnectedVertices.clear();
+            return false;
+        }
+    }
+    for (int i = 0; i < eyelashesMesh.NumVertices(); ++i)
+    {
         if (!eyelashConnectedVertices[i]->valid)
         {
             std::set<int> headvIDs;

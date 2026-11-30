@@ -4,6 +4,7 @@
 #include <nls/serialization/EigenSerialization.h>
 #include <carbon/io/Utils.h>
 
+#include <cstdlib>
 #include <filesystem>
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
@@ -59,7 +60,12 @@ void VertexWeights<T>::Load(const JsonElement& json, const std::string& weightsN
             m_weights = Eigen::VectorX<T>::Zero(numVertices);
             for (const auto& item : json[weightsName].Array())
             {
-                m_weights[item[0].Get<int>()] = item[1].Get<T>();
+                const int index = item[0].Get<int>();
+                if ((index < 0) || (index >= numVertices))
+                {
+                    CARBON_CRITICAL("vertex mask \"{}\" references vertex {} but the mesh only has {} vertices", weightsName, index, numVertices);
+                }
+                m_weights[index] = item[1].Get<T>();
             }
         }
         else if (json[weightsName].Size() > 0)
@@ -82,6 +88,35 @@ void VertexWeights<T>::Load(const JsonElement& json, const std::string& weightsN
     {
         CARBON_CRITICAL("no vertex mask data in json with name {}", weightsName);
     }
+}
+
+//! the weights in csv data as LoadWeightsFromCSV reads them from a file: strtof takes the numbers fscanf's %f does
+template <class T>
+static std::vector<T> WeightsFromCSVData(const std::string& csvData)
+{
+    std::vector<T> weights;
+    const char* data = csvData.c_str();
+    while (true)
+    {
+        char* end = nullptr;
+        const float weight = std::strtof(data, &end);
+        if (end == data) { break; }
+        weights.push_back(T(weight));
+        data = end;
+    }
+    return weights;
+}
+
+template <class T>
+void VertexWeights<T>::LoadCSV(const std::string& csvData, int numVertices)
+{
+    const std::vector<T> weights = WeightsFromCSVData<T>(csvData);
+    if (int(weights.size()) != numVertices)
+    {
+        CARBON_CRITICAL("csv contains vertices of size {} instead of {}", weights.size(), numVertices);
+    }
+    m_weights = Eigen::VectorX<T>::Map(weights.data(), weights.size());
+    CalculateNonzeroData();
 }
 
 template <class T>

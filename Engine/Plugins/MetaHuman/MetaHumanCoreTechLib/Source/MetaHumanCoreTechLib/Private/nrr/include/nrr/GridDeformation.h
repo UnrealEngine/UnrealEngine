@@ -222,7 +222,6 @@ private:
             {
                 for (int xc = 0; xc < 2; ++xc)
                 {
-                    auto [gridIndex, _] = EvaluateGridPositionWeight(gridPos, xc, yc, zc);
                     Eigen::Vector3<T> srcPt((gridPos.xi + xc) * m_delta[0], (gridPos.yi + yc) * m_delta[1], (gridPos.zi + zc) * m_delta[2]);
                     Eigen::Vector3<T> targetPt = srcPt + m_vertexOffsets.col(GridToIndex(gridPos.xi + xc, gridPos.yi + yc, gridPos.zi + zc));
                     src.col(zc * 4 + yc * 2 + xc) = srcPt;

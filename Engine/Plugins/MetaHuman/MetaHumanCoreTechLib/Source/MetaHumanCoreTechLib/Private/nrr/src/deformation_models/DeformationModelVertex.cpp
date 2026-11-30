@@ -22,6 +22,19 @@ struct DeformationModelVertex<T>::Private
     TriangleStrain<T> triangleStrain;
     TriangleBending<T> triangleBending;
     VertexLaplacian<T> vertexLaplacian;
+    //! whether the strain and bending rest poses need to be recomputed from restVertices before their next use
+    bool strainRestPoseStale = false;
+
+    //! computes the strain and bending rest poses on first use, as they are only needed when one of their weights is > 0
+    void EnsureStrainRestPose()
+    {
+        if (strainRestPoseStale && (triangleStrain.Triangles().cols() > 0))
+        {
+            triangleStrain.SetRestPose(restVertices);
+            triangleBending.SetRestPose(restVertices);
+            strainRestPoseStale = false;
+        }
+    }
 
     Configuration config = { DeformationModelVertex<T>::ConfigName(), {
                                  //!< weight on regularizing the per-vertex offset
@@ -95,21 +108,25 @@ Cost<T> DeformationModelVertex<T>::EvaluateModelConstraints(Context<T>* context)
 
     if (projectiveStrain > 0)
     {
+        m->EnsureStrainRestPose();
         cost.Add(m->triangleStrain.EvaluateProjectiveStrain(vertices, projectiveStrain), T(1), "projectiveStrain");
     }
 
     if (greenStrain > 0)
     {
+        m->EnsureStrainRestPose();
         cost.Add(m->triangleStrain.EvaluateGreenStrain(vertices, greenStrain), T(1), "greenStrain");
     }
 
     if (quadraticBending > 0)
     {
+        m->EnsureStrainRestPose();
         cost.Add(m->triangleBending.EvaluateQuadratic(vertices, quadraticBending), T(1), "quadraticBending");
     }
 
     if (dihedralBending > 0)
     {
+        m->EnsureStrainRestPose();
         cost.Add(m->triangleBending.EvaluateDihedral(vertices, dihedralBending), T(1), "dihedralBending");
     }
 
@@ -139,8 +156,7 @@ void DeformationModelVertex<T>::SetMeshTopology(const Mesh<T>& mesh)
 
     if (int(m->restVertices.cols()) == mesh.NumVertices())
     {
-        m->triangleStrain.SetRestPose(m->restVertices);
-        m->triangleBending.SetRestPose(m->restVertices);
+        m->strainRestPoseStale = true;
     }
 
     m->vertexLaplacian.SetRestPose(mesh, VertexLaplacian<T>::Type::MEANVALUE);
@@ -156,11 +172,7 @@ void DeformationModelVertex<T>::SetRestVertices(const Eigen::Matrix<T, 3, -1>& v
         m->varOffsets->SetZero();
     }
 
-    if (m->triangleStrain.Triangles().cols() > 0)
-    {
-        m->triangleStrain.SetRestPose(m->restVertices);
-        m->triangleBending.SetRestPose(m->restVertices);
-    }
+    m->strainRestPoseStale = true;
 
     m->defModelRigid.SetVertices(m->restVertices);
 }

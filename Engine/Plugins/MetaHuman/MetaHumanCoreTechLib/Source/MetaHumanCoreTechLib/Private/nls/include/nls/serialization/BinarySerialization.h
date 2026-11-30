@@ -10,6 +10,7 @@
 #include <terse/archives/binary/InputArchive.h>
 #include <terse/archives/binary/OutputArchive.h>
 
+#include <limits>
 #include <stdio.h>
 #include <string>
 
@@ -17,9 +18,19 @@ CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE::io)
 
 template <class T>
 bool ToBinaryFile(FILE* pFile, const Eigen::SparseMatrix<T>& mat) {
-    int rows = mat.rows();
-    int cols = mat.cols();
-    int nnz  = mat.nonZeros();
+    // The on-disk format stores extents and indices as 32-bit, while Eigen::Index is 64-bit, so
+    // every one of these is a narrowing conversion. Spell the casts out (MSVC builds /W4 /WX and
+    // rejects the implicit ones) and refuse outright rather than silently writing a truncated
+    // index for a matrix too large to represent -- that would produce a file that loads without
+    // complaint and is wrong.
+    constexpr Eigen::Index kMaxIndex = static_cast<Eigen::Index>(std::numeric_limits<int>::max());
+    if ((mat.rows() > kMaxIndex) || (mat.cols() > kMaxIndex) || (mat.nonZeros() > kMaxIndex)) {
+        return false;
+    }
+
+    const int rows = static_cast<int>(mat.rows());
+    const int cols = static_cast<int>(mat.cols());
+    const int nnz  = static_cast<int>(mat.nonZeros());
 
     bool success = true;
 
@@ -27,11 +38,11 @@ bool ToBinaryFile(FILE* pFile, const Eigen::SparseMatrix<T>& mat) {
     success &= (fwrite(&cols, sizeof(int), 1, pFile) == 1);
     success &= (fwrite(&nnz,  sizeof(int), 1, pFile) == 1);
 
-    for (int k = 0; k < mat.outerSize(); ++k) {
+    for (Eigen::Index k = 0; k < mat.outerSize(); ++k) {
         for (typename Eigen::SparseMatrix<T>::InnerIterator it(mat, k); it; ++it) {
-            int row = it.row();
-            int col = it.col();
-            T value = it.value();
+            const int row = static_cast<int>(it.row());
+            const int col = static_cast<int>(it.col());
+            const T value = it.value();
             success &= (fwrite(&row, sizeof(int), 1, pFile) == 1);
             success &= (fwrite(&col, sizeof(int), 1, pFile) == 1);
             success &= (fwrite(&value, sizeof(T), 1, pFile) == 1);
@@ -655,10 +666,10 @@ bool FromBinaryFile(trio::BoundedIOStream* stream, Mesh<T>& mesh)
     }
 
     bool success = true;
-    int32_t version;
+    int32_t version = -1;
 
-    success &= io::FromBinaryFile(stream, version);    
-    if (version == 1)
+    success &= io::FromBinaryFile(stream, version);
+    if (success && version == 1)
     {
         success &= FromBinaryFile(stream, mesh.m_vertices);
         success &= FromBinaryFile(stream, mesh.m_tris);

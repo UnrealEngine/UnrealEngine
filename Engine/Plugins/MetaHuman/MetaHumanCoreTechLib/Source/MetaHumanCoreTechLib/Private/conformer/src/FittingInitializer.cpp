@@ -233,7 +233,8 @@ namespace fitting_tools
 template <class T>
 std::shared_ptr<const CorrespondenceData<T>> FindClosestCorrespondences(const std::shared_ptr<const Mesh<T>>& src,
     const std::shared_ptr<const Mesh<T>>& tgt,
-    const VertexWeights<T>& srcWeights)
+    const VertexWeights<T>& srcWeights,
+    T maxDistance)
 {
     std::shared_ptr<CorrespondenceData<T>> correspondenceData = std::make_shared<CorrespondenceData<T>>();
 
@@ -247,7 +248,7 @@ std::shared_ptr<const CorrespondenceData<T>> FindClosestCorrespondences(const st
     TITAN_NAMESPACE::AABBTree<T> targetAabbTree(tgt->Vertices().transpose(), tgt->Triangles().transpose());
     for (int vID : srcMask)
     {
-        auto [tID, bcWeights, dist] = targetAabbTree.getClosestPoint(src->Vertices().col(vID).transpose(), T(1e6));
+        auto [tID, bcWeights, dist] = targetAabbTree.getClosestPoint(src->Vertices().col(vID).transpose(), maxDistance);
         if (tID >= 0)
         {
             BarycentricCoordinates<T> bc(tgt->Triangles().col(tID), bcWeights.transpose());
@@ -349,7 +350,8 @@ TITAN_NAMESPACE::JsonElement CorrespondenceData<T>::SaveToJson() const
 
 template std::shared_ptr<const CorrespondenceData<float>> FindClosestCorrespondences(const std::shared_ptr<const Mesh<float>>& src,
                                                                                      const std::shared_ptr<const Mesh<float>>& tgt,
-                                                                                     const VertexWeights<float>& srcWeights);
+                                                                                     const VertexWeights<float>& srcWeights,
+                                                                                     float maxDistance);
 template struct CorrespondenceData<float>;
 } // namespace fitting_tools
 
