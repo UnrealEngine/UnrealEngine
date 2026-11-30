@@ -2,6 +2,7 @@
 
 #include "Engine/CollisionProfile.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/ScopeRWLock.h"
 #include "Components/PrimitiveComponent.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/UnrealType.h"
@@ -50,8 +51,43 @@ ENGINE_API const FName UCollisionProfile::DefaultProjectile_ProfileName = FName(
 
 UCollisionProfile::UCollisionProfile(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
+	, RuntimeData(MakeShared<FRuntimeData>())
 {
 	SectionName = TEXT("Collision");
+}
+
+TSharedRef<const UCollisionProfile::FRuntimeData> UCollisionProfile::GetRuntimeData() const
+{
+	// The game thread is the only writer, so it can skip the lock. This also keeps the lock out of Verse transactions,
+	// where AutoRTFM turns a shared lock into an exclusive one held until the transaction ends.
+	if (IsInGameThread())
+	{
+		return RuntimeData.ToSharedRef();
+	}
+
+	UE::TReadScopeLock ReadLock(RuntimeDataLock);
+	return RuntimeData.ToSharedRef();
+}
+
+void UCollisionProfile::PublishRuntimeData()
+{
+	ensureMsgf(IsInGameThread(), TEXT("Collision profile data must only be published on the game thread, which reads it without locking"));
+
+	TSharedRef<FRuntimeData> NewData = MakeShared<FRuntimeData>();
+	NewData->Profiles = Profiles;
+	NewData->ProfileRedirectsMap = ProfileRedirectsMap;
+	NewData->CollisionChannelRedirectsMap = CollisionChannelRedirectsMap;
+	NewData->ChannelDisplayNames = ChannelDisplayNames;
+	NewData->ObjectTypeMapping = ObjectTypeMapping;
+	NewData->TraceTypeMapping = TraceTypeMapping;
+
+	// Swapped out rather than overwritten so the previous copy is freed after the lock is released, not while readers wait on it.
+	TSharedPtr<const FRuntimeData> PreviousData;
+	{
+		UE::TWriteScopeLock WriteLock(RuntimeDataLock);
+		PreviousData = MoveTemp(RuntimeData);
+		RuntimeData = MoveTemp(NewData);
+	}
 }
 
 UCollisionProfile* UCollisionProfile::Get()
@@ -82,16 +118,13 @@ void UCollisionProfile::GetProfileNames(TArray<TSharedPtr<FName>>& OutNameList)
 	const UCollisionProfile* CollisionProfile = UCollisionProfile::Get();
 	check(CollisionProfile);
 
-	int32 NumProfiles = CollisionProfile->GetNumOfProfiles();
+	const TSharedRef<const FRuntimeData> Data = CollisionProfile->GetRuntimeData();
 
-	OutNameList.Empty(NumProfiles);
+	OutNameList.Empty(Data->Profiles.Num());
 
-	for (int32 ProfileId = 0; ProfileId < NumProfiles; ++ProfileId)
+	for (const FCollisionResponseTemplate& ProfileTemplate : Data->Profiles)
 	{
-		const FCollisionResponseTemplate* ProfileTemplate = CollisionProfile->GetProfileByIndex(ProfileId);
-		check(ProfileTemplate);
-
-		OutNameList.Add(MakeShareable(new FName(ProfileTemplate->Name)));
+		OutNameList.Add(MakeShareable(new FName(ProfileTemplate.Name)));
 	}
 }
 
@@ -100,9 +133,10 @@ bool UCollisionProfile::GetChannelAndResponseParams(FName ProfileName, ECollisio
 	const UCollisionProfile* CollisionProfile = UCollisionProfile::Get();
 	check(CollisionProfile);
 
+	const TSharedRef<const FRuntimeData> Data = CollisionProfile->GetRuntimeData();
 	FCollisionResponseTemplate Template;
 
-	if (CollisionProfile->GetProfileTemplate(ProfileName, Template))
+	if (CollisionProfile->FindProfileData(Data->Profiles, ProfileName, Template))
 	{
 		CollisionChannel = Template.ObjectType;
 		ResponseParams = FCollisionResponseParams(Template.ResponseToChannels);
@@ -110,8 +144,8 @@ bool UCollisionProfile::GetChannelAndResponseParams(FName ProfileName, ECollisio
 	}
 
 	// Check for redirects
-	const FName* RedirectName = CollisionProfile->LookForProfileRedirect(ProfileName);
-	if (RedirectName && CollisionProfile->GetProfileTemplate(*RedirectName, Template))
+	const FName* RedirectName = Data->ProfileRedirectsMap.Find(ProfileName);
+	if (RedirectName && CollisionProfile->FindProfileData(Data->Profiles, *RedirectName, Template))
 	{
 		CollisionChannel = Template.ObjectType;
 		ResponseParams = FCollisionResponseParams(Template.ResponseToChannels);
@@ -126,18 +160,18 @@ bool UCollisionProfile::GetProfileTemplate(FName ProfileName, struct FCollisionR
 	// verify if it is in redirect first
 	if ( ProfileName != NAME_None )
 	{
-		return FindProfileData(Profiles, ProfileName, ProfileData);
+		return FindProfileData(GetRuntimeData()->Profiles, ProfileName, ProfileData);
 	}
 
 	return false;
 }
 
-bool UCollisionProfile::CheckRedirect(FName ProfileName, FBodyInstance& BodyInstance, struct FCollisionResponseTemplate& Template) const
+bool UCollisionProfile::CheckRedirect(const FRuntimeData& Data, FName ProfileName, FBodyInstance& BodyInstance, struct FCollisionResponseTemplate& Template) const
 {
 	// make sure we're not setting invalid collision profile name
 	if ( FBodyInstance::IsValidCollisionProfileName(ProfileName) )
 	{
-		const FName* NewName = ProfileRedirectsMap.Find(ProfileName);
+		const FName* NewName = Data.ProfileRedirectsMap.Find(ProfileName);
 		if ( NewName )
 		{
 			// if it's same as old version
@@ -148,7 +182,7 @@ bool UCollisionProfile::CheckRedirect(FName ProfileName, FBodyInstance& BodyInst
 			// if new profile name exists
 			if ( *NewName != NAME_None )
 			{
-				const bool bSuccessfullyFoundProfileData = FindProfileData(Profiles, *NewName, Template);
+				const bool bSuccessfullyFoundProfileData = FindProfileData(Data.Profiles, *NewName, Template);
 				check(bSuccessfullyFoundProfileData);
 			}
 
@@ -161,7 +195,8 @@ bool UCollisionProfile::CheckRedirect(FName ProfileName, FBodyInstance& BodyInst
 
 const FName* UCollisionProfile::LookForProfileRedirect(FName ProfileName) const
 {
-	return ProfileRedirectsMap.Find(ProfileName);
+	ensureMsgf(IsInGameThread(), TEXT("LookForProfileRedirect returns a pointer that is only valid on the game thread"));
+	return GetRuntimeData()->ProfileRedirectsMap.Find(ProfileName);
 }
 
 bool UCollisionProfile::FindProfileData(const TArray<FCollisionResponseTemplate>& ProfileList, FName ProfileName, struct FCollisionResponseTemplate& ProfileData) const
@@ -183,12 +218,13 @@ bool UCollisionProfile::FindProfileData(const TArray<FCollisionResponseTemplate>
 
 bool UCollisionProfile::ReadConfig(FName ProfileName, FBodyInstance& BodyInstance) const
 {
+	const TSharedRef<const FRuntimeData> Data = GetRuntimeData();
 	FCollisionResponseTemplate Template;
 
 	// first check redirect
 	// if that fails, just get profile
-	if ( CheckRedirect(ProfileName, BodyInstance, Template) ||
-		GetProfileTemplate(ProfileName, Template) )
+	if ( CheckRedirect(*Data, ProfileName, BodyInstance, Template) ||
+		FindProfileData(Data->Profiles, ProfileName, Template) )
 	{
 		// note that this can be called during loading or run-time (because of the function)
 		// from property, it just uses property handle to set all data
@@ -204,14 +240,21 @@ bool UCollisionProfile::ReadConfig(FName ProfileName, FBodyInstance& BodyInstanc
 	return false;
 }
 
+int32 UCollisionProfile::GetNumOfProfiles() const
+{
+	return GetRuntimeData()->Profiles.Num();
+}
+
 const FCollisionResponseTemplate* UCollisionProfile::GetProfileByIndex(int32 Index) const
-{ 
-	if (Profiles.IsValidIndex(Index))
+{
+	ensureMsgf(IsInGameThread(), TEXT("GetProfileByIndex returns a pointer that is only valid on the game thread"));
+	const TSharedRef<const FRuntimeData> Data = GetRuntimeData();
+	if (Data->Profiles.IsValidIndex(Index))
 	{
-		return &Profiles[Index]; 
+		return &Data->Profiles[Index];
 	}
 
-	return NULL;
+	return nullptr;
 }
 
 // @todo check with Terrence, if this gets saved or not to local
@@ -270,8 +313,6 @@ void UCollisionProfile::LoadProfileConfig(bool bForceInit)
 	 * 3. Second it sets up Correct ResponseToChannel for all profiles
 	 * 4. It loads profile redirect data 
 	 **/
-	OnLoadProfileConfig.Broadcast(this);
-
 	// before any op, verify if profiles contains invalid name - such as Custom profile name - remove all of them
 	for (auto Iter=Profiles.CreateConstIterator(); Iter; ++Iter)
 	{
@@ -384,8 +425,11 @@ void UCollisionProfile::LoadProfileConfig(bool bForceInit)
 
 	// Now Load Channel setups, and set display names if customized
 	// also initialize DefaultResposneContainer with default response for each channel
-	FCollisionResponseContainer::DefaultResponseContainer.SetAllChannels(ECR_Block);
-	FCollisionResponseContainer::DefaultResponseContainer.SetResponse( COLLISION_GIZMO, ECR_Ignore );
+	// Built in a local because the static is read off the game thread (e.g. FCollisionResponseContainer's default
+	// constructor during async loading); resetting and refilling it in place would expose intermediate responses.
+	// Assigning it is still not atomic, so a reload that changes channel defaults can be observed mid-copy.
+	FCollisionResponseContainer NewDefaultResponseContainer(ECR_Block);
+	NewDefaultResponseContainer.SetResponse( COLLISION_GIZMO, ECR_Ignore );
 
 	// we can't guarantee that DefaultChannelResponses was loaded ordered (from
 	// config) - in the following loop, we fill out TraceTypeMapping and 
@@ -476,13 +520,18 @@ void UCollisionProfile::LoadProfileConfig(bool bForceInit)
 			}
 
 			// allow it to set default response
-			FCollisionResponseContainer::DefaultResponseContainer.SetResponse((ECollisionChannel) EnumIndex, CustomChannel.DefaultResponse);
+			NewDefaultResponseContainer.SetResponse((ECollisionChannel) EnumIndex, CustomChannel.DefaultResponse);
 		}
 		else
 		{
 			// you can't customize those channels
 			UE_LOGF(LogCollisionProfile, Warning, "Default Setup doesn't allow for predefined engine channels (%d) ", EnumIndex);
 		}
+	}
+
+	if (NewDefaultResponseContainer != FCollisionResponseContainer::DefaultResponseContainer)
+	{
+		FCollisionResponseContainer::DefaultResponseContainer = NewDefaultResponseContainer;
 	}
 
 #if WITH_EDITOR
@@ -589,6 +638,10 @@ void UCollisionProfile::LoadProfileConfig(bool bForceInit)
 		}
 	}
 
+	PublishRuntimeData();
+
+	OnLoadProfileConfig.Broadcast(this);
+
 #if WITH_EDITOR
 	if (bForceInit)
 	{
@@ -638,13 +691,12 @@ void UCollisionProfile::FillProfileData(TArray<FCollisionResponseTemplate>& Prof
 		if (Template.ObjectTypeName!=NAME_None)
 		{
 			// find what object type it is and fill it up
-			int32 EnumIndex = ReturnContainerIndexFromChannelName(Template.ObjectTypeName);
+			int32 EnumIndex = FindContainerIndexFromChannelName(ChannelDisplayNames, CollisionChannelRedirectsMap, Template.ObjectTypeName);
 			if (EnumIndex != INDEX_NONE)
 			{
 				// first verify if this is real object type
 				ECollisionChannel ObjectTypeEnum = (ECollisionChannel)EnumIndex;
-				EObjectTypeQuery ObjectTypeQuery = ConvertToObjectType(ObjectTypeEnum);
-				if (ObjectTypeQuery != ObjectTypeQuery_MAX)
+				if (ObjectTypeMapping.Contains(ObjectTypeEnum))
 				{
 					Template.ObjectType = ObjectTypeEnum;
 				}
@@ -698,7 +750,7 @@ int32 UCollisionProfile::LoadCustomResponses(FCollisionResponseTemplate& Templat
 		FResponseChannel& Custom = *ChannelIter;
 		bool bValueFound=false;
 
-		int32 EnumIndex = ReturnContainerIndexFromChannelName(Custom.Channel);
+		int32 EnumIndex = FindContainerIndexFromChannelName(ChannelDisplayNames, CollisionChannelRedirectsMap, Custom.Channel);
 		if (EnumIndex != INDEX_NONE)
 		{
 			// use the enum index to set to response to channel
@@ -740,20 +792,24 @@ void UCollisionProfile::SaveCustomResponses(FCollisionResponseTemplate& Template
 
 int32 UCollisionProfile::ReturnContainerIndexFromChannelName(FName& DisplayName)  const
 {
-	// if we don't find it in new name
-	// @note: I think we can search redirect first in case anybody would like to reuse the name
-	// but that seems overhead moving forward. However that is possibility. 
-	// this code is only one that has to support old redirects
-	// other code should only use new names
-	int32 NameIndex = ChannelDisplayNames.Find(DisplayName);
+	const TSharedRef<const FRuntimeData> Data = GetRuntimeData();
+	return FindContainerIndexFromChannelName(Data->ChannelDisplayNames, Data->CollisionChannelRedirectsMap, DisplayName);
+}
+
+int32 UCollisionProfile::FindContainerIndexFromChannelName(const TArray<FName>& DisplayNames, const TMap<FName, FName>& ChannelRedirects, FName& DisplayName)
+{
+	// Current names are checked before redirects. Checking redirects first would let a project reuse an old channel
+	// name, but would add a map lookup to every call. This is the only place that needs to resolve old channel
+	// names; other code should use current names.
+	int32 NameIndex = DisplayNames.Find(DisplayName);
 	if (NameIndex == INDEX_NONE)
 	{
 		// search for redirects
-		const FName* NewName = CollisionChannelRedirectsMap.Find(DisplayName);
+		const FName* NewName = ChannelRedirects.Find(DisplayName);
 		if (NewName)
 		{
 			DisplayName = *NewName;
-			return ChannelDisplayNames.Find(*NewName);
+			return DisplayNames.Find(*NewName);
 		}
 	}
 
@@ -762,9 +818,10 @@ int32 UCollisionProfile::ReturnContainerIndexFromChannelName(FName& DisplayName)
 
 FName UCollisionProfile::ReturnChannelNameFromContainerIndex(int32 ContainerIndex) const
 {
-	if (ChannelDisplayNames.IsValidIndex(ContainerIndex))
+	const TSharedRef<const FRuntimeData> Data = GetRuntimeData();
+	if (Data->ChannelDisplayNames.IsValidIndex(ContainerIndex))
 	{
-		return ChannelDisplayNames[ContainerIndex];
+		return Data->ChannelDisplayNames[ContainerIndex];
 	}
 
 	return NAME_None;
@@ -772,18 +829,19 @@ FName UCollisionProfile::ReturnChannelNameFromContainerIndex(int32 ContainerInde
 
 ECollisionChannel UCollisionProfile::ConvertToCollisionChannel(bool TraceType, int32 Index) const
 {
+	const TSharedRef<const FRuntimeData> Data = GetRuntimeData();
 	if (TraceType)
 	{
-		if ( TraceTypeMapping.IsValidIndex(Index) )
+		if ( Data->TraceTypeMapping.IsValidIndex(Index) )
 		{
-			return TraceTypeMapping[Index];
+			return Data->TraceTypeMapping[Index];
 		}
 	}
 	else
 	{
-		if ( ObjectTypeMapping.IsValidIndex(Index) )
+		if ( Data->ObjectTypeMapping.IsValidIndex(Index) )
 		{
-			return ObjectTypeMapping[Index];
+			return Data->ObjectTypeMapping[Index];
 		}
 	}
 
@@ -795,8 +853,9 @@ EObjectTypeQuery UCollisionProfile::ConvertToObjectType(ECollisionChannel Collis
 {
 	if (CollisionChannel < ECC_MAX)
 	{
+		const TSharedRef<const FRuntimeData> Data = GetRuntimeData();
 		int32 ObjectTypeIndex = 0;
-		for(const auto& MappedCollisionChannel : ObjectTypeMapping)
+		for(const auto& MappedCollisionChannel : Data->ObjectTypeMapping)
 		{
 			if(MappedCollisionChannel == CollisionChannel)
 			{
@@ -814,8 +873,9 @@ ETraceTypeQuery UCollisionProfile::ConvertToTraceType(ECollisionChannel Collisio
 {
 	if (CollisionChannel < ECC_MAX)
 	{
+		const TSharedRef<const FRuntimeData> Data = GetRuntimeData();
 		int32 TraceTypeIndex = 0;
-		for(const auto& MappedCollisionChannel : TraceTypeMapping)
+		for(const auto& MappedCollisionChannel : Data->TraceTypeMapping)
 		{
 			if(MappedCollisionChannel == CollisionChannel)
 			{
@@ -842,11 +902,11 @@ bool FCollisionProfilePrivateAccessor::AddProfileTemplate(FCollisionResponseTemp
 {
 	UCollisionProfile* CollisionProfile = UCollisionProfile::Get();
 	FCollisionResponseTemplate ProfileData;
-	if (!CollisionProfile->GetProfileTemplate(NewProfileData.Name, ProfileData))
+	if (!CollisionProfile->FindProfileData(CollisionProfile->Profiles, NewProfileData.Name, ProfileData))
 	{
 		CollisionProfile->SaveCustomResponses(NewProfileData);
 		CollisionProfile->Profiles.Add(NewProfileData);
-		if (CollisionProfile->GetProfileTemplate(NewProfileData.Name, ProfileData))
+		if (CollisionProfile->FindProfileData(CollisionProfile->Profiles, NewProfileData.Name, ProfileData))
 		{
 			CollisionProfile->LoadProfileConfig(true);
 			CollisionProfile->TryUpdateDefaultConfigFile();

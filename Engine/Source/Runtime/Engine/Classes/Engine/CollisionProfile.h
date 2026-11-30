@@ -6,6 +6,8 @@
 #include "UObject/ObjectMacros.h"
 #include "Engine/EngineTypes.h"
 #include "Engine/DeveloperSettings.h"
+#include "Misc/TransactionallySafeRWLock.h"
+#include "Templates/SharedPointer.h"
 
 /**
  *	This will hold all of our enums and types and such that we need to
@@ -218,13 +220,19 @@ public:
 	/** Fill up the loaded config of the profile name to the BodyInstance **/
 	ENGINE_API bool GetProfileTemplate(FName ProfileName, struct FCollisionResponseTemplate& ProfileData) const;
 
-	/** Check if this profile name has been redirected **/
+	/**
+	 * Check if this profile name has been redirected.
+	 * Game thread only: the returned pointer is invalidated by the next LoadProfileConfig.
+	 **/
 	ENGINE_API const FName* LookForProfileRedirect(FName ProfileName) const;
 
 	/** Accessor for UI customization **/
-	int32 GetNumOfProfiles() const { return Profiles.Num(); }
+	ENGINE_API int32 GetNumOfProfiles() const;
 
-	/** Accessor for UI customization **/
+	/**
+	 * Accessor for UI customization.
+	 * Game thread only: the returned pointer is invalidated by the next LoadProfileConfig.
+	 **/
 	ENGINE_API const FCollisionResponseTemplate* GetProfileByIndex(int32 Index) const;
 
 	/** 
@@ -287,15 +295,37 @@ private:
 	TArray<ECollisionChannel> ObjectTypeMapping;
 	TArray<ECollisionChannel> TraceTypeMapping;
 
+	/**
+	 * Immutable copy of the profile data that lookups read, published at the end of LoadProfileConfig.
+	 * Lookups can run on any thread, while config reloads rebuild the members above in place on the game thread.
+	 */
+	struct FRuntimeData
+	{
+		TArray<FCollisionResponseTemplate> Profiles;
+		TMap<FName, FName> ProfileRedirectsMap;
+		TMap<FName, FName> CollisionChannelRedirectsMap;
+		TArray<FName> ChannelDisplayNames;
+		TArray<ECollisionChannel> ObjectTypeMapping;
+		TArray<ECollisionChannel> TraceTypeMapping;
+	};
+
+	TSharedPtr<const FRuntimeData> RuntimeData;
+	mutable FTransactionallySafeRWLock RuntimeDataLock;
+
+	TSharedRef<const FRuntimeData> GetRuntimeData() const;
+	void PublishRuntimeData();
+
 	/** Get Profile Data from the list given **/
 	bool FindProfileData(const TArray<FCollisionResponseTemplate>& ProfileList, FName ProfileName, struct FCollisionResponseTemplate& ProfileData) const;
+
+	static int32 FindContainerIndexFromChannelName(const TArray<FName>& DisplayNames, const TMap<FName, FName>& ChannelRedirects, FName& DisplayName);
 
 	/** Check redirect and see if this needs to replace
 	 * 
 	 * returns true if it has been replaced
 	 * returns false if it hasn't 
 	 */
-	bool CheckRedirect(FName ProfileName, FBodyInstance& BodyInstance, struct FCollisionResponseTemplate& Template) const;
+	bool CheckRedirect(const FRuntimeData& Data, FName ProfileName, FBodyInstance& BodyInstance, struct FCollisionResponseTemplate& Template) const;
 
 	/**
 	 * Fill up ResponseToChannels for ProfileList data from config
