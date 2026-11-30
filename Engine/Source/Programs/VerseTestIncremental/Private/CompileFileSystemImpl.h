@@ -10,6 +10,7 @@
 #include "Misc/AssertionMacros.h"
 
 #include "uLang/Common/Containers/SharedPointer.h"
+#include "uLang/Common/Text/FilePathUtils.h"
 #include "uLang/Common/Text/UTF8String.h"
 #include "uLang/SourceProject/IFileSystem.h"
 
@@ -45,6 +46,20 @@ public:
 		return FFileSystemCounters{NumFileReads.load(), NumBytesRead.load(), NumDirectoryScans.load(), NumExistenceChecks.load()};
 	}
 
+	// A file under BaseDirectory is read from the same relative path under OverlayDirectory, if it exists there.
+	// Only the read is redirected: directory scans and existence checks see BaseDirectory alone.
+	void SetOverlay(const uLang::CUTF8String& BaseDirectory, const uLang::CUTF8String& OverlayDirectory)
+	{
+		OverlayBase = BaseDirectory;
+		Overlay = OverlayDirectory;
+	}
+
+	void ClearOverlay()
+	{
+		OverlayBase.Reset();
+		Overlay.Reset();
+	}
+
 	virtual bool IterateDirectory(const char* Directory, bool bRecurse, const CFileDirectoryVisitor& Visitor, bool bIsVisitorThreadSafe = false) override
 	{
 		++NumDirectoryScans;
@@ -75,7 +90,10 @@ public:
 	{
 		++NumFileReads;
 
-		return Inner->FileRead(Filename.AsCString(), [this, &Allocator](size_t NumBytes) -> void*
+		const uLang::CUTF8String OverlayFilename = GetOverlayFilename(Filename);
+		const uLang::CUTF8String& PhysicalFilename = OverlayFilename.IsFilled() ? OverlayFilename : Filename;
+
+		return Inner->FileRead(PhysicalFilename.AsCString(), [this, &Allocator](size_t NumBytes) -> void*
 		{
 			NumBytesRead += static_cast<uint64>(NumBytes);
 			return Allocator(static_cast<uint64>(NumBytes));
@@ -115,7 +133,24 @@ public:
 	virtual bool SetReadOnly(const char* Filename, const bool bReadOnly) override { return Inner->SetReadOnly(Filename, bReadOnly); }
 
 private:
+	// Empty if Filename has no file in the overlay
+	uLang::CUTF8String GetOverlayFilename(const uLang::CUTF8String& Filename) const
+	{
+		const uLang::CUTF8StringView FilenameView = Filename.ToStringView();
+		if (Overlay.IsEmpty() || !FilenameView.StartsWith(OverlayBase.ToStringView()))
+		{
+			return uLang::CUTF8String();
+		}
+
+		const uLang::CUTF8String Candidate = uLang::FilePathUtils::CombinePaths(Overlay.ToStringView(), FilenameView.SubViewTrimBegin(OverlayBase.ByteLen()));
+		return Inner->DoesFileExist(Candidate.AsCString()) ? Candidate : uLang::CUTF8String();
+	}
+
 	uLang::TSRef<uLang::IFileSystem> Inner;
+
+	// Both end with a slash, or both are empty.
+	uLang::CUTF8String OverlayBase;
+	uLang::CUTF8String Overlay;
 
 	std::atomic<uint64> NumFileReads{0};
 	std::atomic<uint64> NumBytesRead{0};

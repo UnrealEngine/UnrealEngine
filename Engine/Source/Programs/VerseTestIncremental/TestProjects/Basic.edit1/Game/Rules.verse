@@ -1,0 +1,10 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+MaxScore<public>:int = 200
+
+ClampScore<public>(Score:int):int =
+    Clamp(Score, 0, MaxScore)
+
+# Succeeds if Score is high enough to win.
+IsWinner<public>(Score:int)<decides><transacts>:void =
+    Score >= MaxScore

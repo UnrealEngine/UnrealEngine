@@ -188,6 +188,10 @@ public:
 		{
 			Read(Arguments.TrimQuotes());
 		}
+		else if (Command == TEXT("overlay"))
+		{
+			Overlay(Arguments.TrimQuotes());
+		}
 		else if (Command == TEXT("files"))
 		{
 			PrintFiles();
@@ -244,6 +248,7 @@ public:
 			{
 				ProjectFilePath = uLang::FilePathUtils::NormalizePath(ToUtf8String(Candidate));
 				LastProject.Reset();
+				FileSystem->ClearOverlay();
 				UE_LOGF(LogVerseTestIncremental, Display, "Opened %s", ProjectFilePath.AsCString());
 				return true;
 			}
@@ -492,6 +497,38 @@ private:
 		return SearchPaths;
 	}
 
+	void Overlay(const FString& Path)
+	{
+		if (Path.IsEmpty())
+		{
+			FileSystem->ClearOverlay();
+			UE_LOGF(LogVerseTestIncremental, Display, "No overlay");
+			return;
+		}
+		if (ProjectFilePath.IsEmpty())
+		{
+			UE_LOGF(LogVerseTestIncremental, Display, "No project is open. Use `open <project>` first.");
+			return;
+		}
+
+		const TArray<FString> SearchPaths = GetSearchPaths(Path);
+		const FString* FoundPath = SearchPaths.FindByPredicate([](const FString& SearchPath) { return FPaths::DirectoryExists(SearchPath); });
+		if (FoundPath == nullptr)
+		{
+			UE_LOGF(LogVerseTestIncremental, Display, "Could not find a directory for `%ls`. Looked for:", *Path);
+			for (const FString& SearchPath : SearchPaths)
+			{
+				UE_LOGF(LogVerseTestIncremental, Display, "  %ls", *SearchPath);
+			}
+			return;
+		}
+
+		const uLang::CUTF8String BaseDirectory = uLang::FilePathUtils::GetDirectory(ProjectFilePath, /*bIncludeDirEndSlash =*/true);
+		const uLang::CUTF8String OverlayDirectory = uLang::FilePathUtils::NormalizePath(ToUtf8String(*FoundPath / TEXT("")));
+		FileSystem->SetOverlay(BaseDirectory, OverlayDirectory);
+		UE_LOGF(LogVerseTestIncremental, Display, "Files under %s are read from %s when they exist there", BaseDirectory.AsCString(), OverlayDirectory.AsCString());
+	}
+
 	void Read(const FString& Path)
 	{
 		if (Path.IsEmpty())
@@ -638,6 +675,8 @@ private:
 		UE_LOGF(LogVerseTestIncremental, Display, "                 With no argument, shows where it looks and lists the test projects.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  build [count]  Recreate the source project from disk and compile it, count times (default 1).");
 		UE_LOGF(LogVerseTestIncremental, Display, "  read <path>    Read one file through the query based compiler.");
+		UE_LOGF(LogVerseTestIncremental, Display, "  overlay [dir]  Read the project's files from dir where it has one at the same relative path.");
+		UE_LOGF(LogVerseTestIncremental, Display, "                 With no argument, removes the overlay.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  files          List the packages and source files of the last build.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  stats          Show one line per build so far: result and file reads.");
 		UE_LOGF(LogVerseTestIncremental, Display, "  help           Show this list.");
