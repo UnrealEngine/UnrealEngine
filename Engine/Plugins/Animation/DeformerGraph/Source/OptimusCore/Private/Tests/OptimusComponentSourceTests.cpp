@@ -267,7 +267,7 @@ bool FOptimusSkinnedMeshReadOnlyGraphTest::RunTest(const FString& Parameters)
 	FSceneInterface* Scene = Component->GetScene();
 	const uint64 ReadEveryInput = MAX_uint64;
 	const bool bIsPrimaryComponent = true;
-	FOptimusSkinnedMeshReadDataProviderProxy ReadProxy(Component->GetSkinnedMeshComponentInterface(), ReadEveryInput, bIsPrimaryComponent, NAME_None);
+	FOptimusSkinnedMeshReadDataProviderProxy ReadProxy(Component->GetSkinnedMeshComponentInterface(), ReadEveryInput, bIsPrimaryComponent, NAME_None, FOptimusGraphInvocation());
 	FSkeletalMeshObject* MeshObject = Component->MeshObject;
 	bool bHasDeformedPositions = false;
 

@@ -184,12 +184,14 @@ FComputeDataProviderRenderProxy* UOptimusSkinnedMeshWriteDataProvider::GetRender
 		Proxy->SceneInterface = PrimitiveComponent->GetScene();
 		Proxy->ComponentId = PrimitiveComponent->GetPrimitiveSceneId();
 	}
+
 	Proxy->OutputMask = OutputMask;
 	Proxy->PerKernelMasks = PerKernelMasks;
 
 	if (WeakDeformerInstance.IsValid())
 	{
 		Proxy->ExecutionGroup = WeakDeformerInstance->CurrentExecutionGroupName;
+		Proxy->Writer = WeakDeformerInstance->CurrentGraphInvocation;
 	}
 
 #if WITH_EDITORONLY_DATA
@@ -352,7 +354,7 @@ void FOptimusSkinnedMeshWriteDataProviderProxy::PostSubmit(FComputeContext& Cont
 		DeformerOutputBuffers |= EMeshDeformerOutputBuffer::SkinnedMeshVertexColor;
 	}
 
-	FOptimusSkinnedMeshTrackingExtension::MarkDeformed(Context.GraphBuilder, SceneInterface, ComponentId, SkeletalMeshObject, DeformerOutputBuffers, ExecutionGroup);
+	FOptimusSkinnedMeshTrackingExtension::MarkDeformed(Context.GraphBuilder, SceneInterface, ComponentId, SkeletalMeshObject, DeformerOutputBuffers, ExecutionGroup, Writer);
 }
 
 void FOptimusSkinnedMeshWriteDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)

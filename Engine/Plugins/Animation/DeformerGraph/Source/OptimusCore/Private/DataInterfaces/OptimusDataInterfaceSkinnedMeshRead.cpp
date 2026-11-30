@@ -153,16 +153,18 @@ FComputeDataProviderRenderProxy* UOptimusSkinnedMeshReadDataProvider::GetRenderP
 {
 	bool bIsPrimary = true;
 	FName ExecGroup;
+	FOptimusGraphInvocation Invocation;
 
 	if (WeakDeformerInstance.IsValid())
 	{
 		UOptimusDeformerInstance* Instance = WeakDeformerInstance.Get();
 		bIsPrimary = (SkinnedMesh.Get() == Instance->GetMeshComponent());
 		ExecGroup = Instance->CurrentExecutionGroupName;
+		Invocation = Instance->CurrentGraphInvocation;
 	}
 
 	ISkinnedMeshComponent* SkinnedMeshComponent = SkinnedMesh.IsValid() ? SkinnedMesh->GetSkinnedMeshComponentInterface() : nullptr;
-	return new FOptimusSkinnedMeshReadDataProviderProxy(SkinnedMeshComponent, InputMask, bIsPrimary, ExecGroup);
+	return new FOptimusSkinnedMeshReadDataProviderProxy(SkinnedMeshComponent, InputMask, bIsPrimary, ExecGroup, Invocation);
 }
 
 void UOptimusSkinnedMeshReadDataProvider::SetDeformerInstance(UOptimusDeformerInstance* InInstance)
@@ -174,7 +176,8 @@ FOptimusSkinnedMeshReadDataProviderProxy::FOptimusSkinnedMeshReadDataProviderPro
 	ISkinnedMeshComponent* InSkinnedMeshComponent,
 	uint64 InInputMask,
 	bool bInIsPrimaryComponent,
-	FName InReaderExecutionGroup)
+	FName InReaderExecutionGroup,
+	FOptimusGraphInvocation InReader)
 {
 	IPrimitiveComponent* PrimitiveComponent = InSkinnedMeshComponent ? InSkinnedMeshComponent->GetPrimitiveComponentInterface() : nullptr;
 	if (PrimitiveComponent && PrimitiveComponent->IsRegistered())
@@ -185,6 +188,7 @@ FOptimusSkinnedMeshReadDataProviderProxy::FOptimusSkinnedMeshReadDataProviderPro
 	InputMask = InInputMask;
 	bIsPrimaryComponent = bInIsPrimaryComponent;
 	ReaderExecutionGroup = InReaderExecutionGroup;
+	Reader = InReader;
 }
 
 bool FOptimusSkinnedMeshReadDataProviderProxy::IsValid(FValidationData const& InValidationData) const
@@ -267,7 +271,7 @@ void FOptimusSkinnedMeshReadDataProviderProxy::GatherDispatchData(FDispatchData 
 	// SkinnedMeshWrite's PostSubmit calls MarkDeformed after each kernel dispatch in sorted order,
 	// so this sees only outputs from kernels that have already dispatched.
 	const EMeshDeformerOutputBuffer ReadableBuffers = FOptimusSkinnedMeshTrackingExtension::GetReadableDeformedBuffers(
-		SceneInterface, ComponentId, ReaderExecutionGroup, bIsPrimaryComponent);
+		SceneInterface, ComponentId, ReaderExecutionGroup, bIsPrimaryComponent, Reader);
 
 	FRHIShaderResourceView* NullSRVBinding = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI.GetReference();
 

@@ -47,9 +47,76 @@ ISceneExtensionUpdater* FOptimusSkinnedMeshTrackingExtension::CreateUpdater()
 // Accessors
 // ---------------------------------------------------------------------------
 
+namespace UE::Optimus::Private
+{
+	constexpr EMeshDeformerOutputBuffer RecordedOutputBuffers[] = { EMeshDeformerOutputBuffer::SkinnedMeshPosition, EMeshDeformerOutputBuffer::SkinnedMeshTangents, EMeshDeformerOutputBuffer::SkinnedMeshVertexColor };
+
+	FOptimusSkinnedMeshTrackingExtension::FRecordedOutputs* FindGroupOutputs(FOptimusSkinnedMeshTrackingExtension::FComponentData& Data, FName ExecutionGroup)
+	{
+		if (ExecutionGroup == ComputeTaskExecutionGroup::EndOfFrameUpdate)
+		{
+			return &Data.EndOfFrameUpdateOutputs;
+		}
+
+		if (ExecutionGroup == ComputeTaskExecutionGroup::BeginInitViews)
+		{
+			return &Data.BeginInitViewsOutputs;
+		}
+
+		return nullptr;
+	}
+}
+
+void FOptimusSkinnedMeshTrackingExtension::FRecordedOutputs::Record(EMeshDeformerOutputBuffer InBuffers, FOptimusGraphInvocation Writer)
+{
+	check(Writer.Graph);
+
+	for (int32 BufferIndex = 0; BufferIndex < UE_ARRAY_COUNT(UE::Optimus::Private::RecordedOutputBuffers); ++BufferIndex)
+	{
+		if (EnumHasAnyFlags(InBuffers, UE::Optimus::Private::RecordedOutputBuffers[BufferIndex]))
+		{
+			Writers[BufferIndex] = Writer;
+		}
+	}
+}
+
+EMeshDeformerOutputBuffer FOptimusSkinnedMeshTrackingExtension::FRecordedOutputs::GetReadableBuffers(FOptimusGraphInvocation Reader) const
+{
+	EMeshDeformerOutputBuffer Buffers = EMeshDeformerOutputBuffer::None;
+
+	for (int32 BufferIndex = 0; BufferIndex < UE_ARRAY_COUNT(UE::Optimus::Private::RecordedOutputBuffers); ++BufferIndex)
+	{
+		const FOptimusGraphInvocation& Writer = Writers[BufferIndex];
+		const bool bIsWritten = Writer.Graph != nullptr;
+		const bool bIsOwnEarlierOutput = Writer.Graph == Reader.Graph && Writer.Serial != Reader.Serial;
+
+		if (bIsWritten && !bIsOwnEarlierOutput)
+		{
+			Buffers |= UE::Optimus::Private::RecordedOutputBuffers[BufferIndex];
+		}
+	}
+
+	return Buffers;
+}
+
+EMeshDeformerOutputBuffer FOptimusSkinnedMeshTrackingExtension::FRecordedOutputs::GetWrittenBuffers() const
+{
+	EMeshDeformerOutputBuffer Buffers = EMeshDeformerOutputBuffer::None;
+
+	for (int32 BufferIndex = 0; BufferIndex < UE_ARRAY_COUNT(UE::Optimus::Private::RecordedOutputBuffers); ++BufferIndex)
+	{
+		if (Writers[BufferIndex].Graph)
+		{
+			Buffers |= UE::Optimus::Private::RecordedOutputBuffers[BufferIndex];
+		}
+	}
+
+	return Buffers;
+}
+
 void FOptimusSkinnedMeshTrackingExtension::MarkDeformed(
 	FRDGBuilder& GraphBuilder, FSceneInterface* SceneInterface, FPrimitiveComponentId ComponentId, FSkeletalMeshObject* MeshObject,
-	EMeshDeformerOutputBuffer OutputBuffers, FName ExecutionGroup)
+	EMeshDeformerOutputBuffer OutputBuffers, FName ExecutionGroup, FOptimusGraphInvocation Writer)
 {
 	if (!SceneInterface || !MeshObject || !ComponentId.IsValid())
 	{
@@ -86,23 +153,19 @@ void FOptimusSkinnedMeshTrackingExtension::MarkDeformed(
 			GraphBuilder, MeshObject, LodIndex, bInvalidatePreviousPosition);
 		
 		// Restart output buffer tracking
-		Data.EndOfFrameUpdateOutputBuffers = EMeshDeformerOutputBuffer::None;
-		Data.BeginInitViewsOutputBuffers = EMeshDeformerOutputBuffer::None;
+		Data.EndOfFrameUpdateOutputs = FRecordedOutputs();
+		Data.BeginInitViewsOutputs = FRecordedOutputs();
 	}
 
-	if (ExecutionGroup == ComputeTaskExecutionGroup::EndOfFrameUpdate)
+	if (FRecordedOutputs* GroupOutputs = UE::Optimus::Private::FindGroupOutputs(Data, ExecutionGroup))
 	{
-		Data.EndOfFrameUpdateOutputBuffers |= OutputBuffers;
-	}
-	else if (ExecutionGroup == ComputeTaskExecutionGroup::BeginInitViews)
-	{
-		Data.BeginInitViewsOutputBuffers |= OutputBuffers;
+		GroupOutputs->Record(OutputBuffers, Writer);
 	}
 }
 
 EMeshDeformerOutputBuffer FOptimusSkinnedMeshTrackingExtension::GetReadableDeformedBuffers(
 	FSceneInterface* SceneInterface, FPrimitiveComponentId ComponentId,
-	FName ReaderExecutionGroup, bool bIsPrimaryComponent)
+	FName ReaderExecutionGroup, bool bIsPrimaryComponent, FOptimusGraphInvocation Reader)
 {
 	FOptimusSkinnedMeshTrackingExtension* Extension = Get(SceneInterface);
 	if (!Extension)
@@ -121,15 +184,15 @@ EMeshDeformerOutputBuffer FOptimusSkinnedMeshTrackingExtension::GetReadableDefor
 
 	if (bIsPrimaryComponent)
 	{
-		// Same-component reads are serialized via sort priority — all buffers are safe
-		Result = Data->EndOfFrameUpdateOutputBuffers | Data->BeginInitViewsOutputBuffers;
+		const EMeshDeformerOutputBuffer EndOfFrameUpdateReadable = Data->EndOfFrameUpdateOutputs.GetReadableBuffers(Reader) & ~Data->BeginInitViewsOutputs.GetWrittenBuffers();
+		Result = EndOfFrameUpdateReadable | Data->BeginInitViewsOutputs.GetReadableBuffers(Reader);
 	}
 	else
 	{
 		// Secondary read from BeginInitViews can read EndOfFrameUpdate outputs (earlier group)
 		if (ReaderExecutionGroup == ComputeTaskExecutionGroup::BeginInitViews)
 		{
-			Result = Data->EndOfFrameUpdateOutputBuffers;
+			Result = Data->EndOfFrameUpdateOutputs.GetReadableBuffers(Reader);
 		}
 	}
 	

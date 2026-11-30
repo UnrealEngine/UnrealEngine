@@ -4,6 +4,7 @@
 
 #include "IOptimusDeformerInstanceAccessor.h"
 #include "OptimusComputeDataInterface.h"
+#include "OptimusDeformerInstance.h"
 #include "ComputeFramework/ComputeDataProvider.h"
 #include "PrimitiveComponentId.h"
 #include "RHIFwd.h"
@@ -85,7 +86,8 @@ public:
 		ISkinnedMeshComponent* InSkinnedMeshComponent,
 		uint64 InInputMask,
 		bool bInIsPrimaryComponent,
-		FName InReaderExecutionGroup);
+		FName InReaderExecutionGroup,
+		FOptimusGraphInvocation InReader);
 
 	//~ Begin FComputeDataProviderRenderProxy Interface
 	bool IsValid(FValidationData const& InValidationData) const override;
@@ -101,6 +103,7 @@ private:
 	uint64 InputMask = 0;
 	bool bIsPrimaryComponent = true;
 	FName ReaderExecutionGroup;
+	FOptimusGraphInvocation Reader;
 
 	FShaderResourceViewRHIRef TangentsSRV;
 	FShaderResourceViewRHIRef ColorsSRV;

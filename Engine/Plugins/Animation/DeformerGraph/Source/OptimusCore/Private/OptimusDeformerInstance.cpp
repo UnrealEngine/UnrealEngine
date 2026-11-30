@@ -618,6 +618,7 @@ void UOptimusDeformerInstance::EnqueueWork(UMeshDeformerInstance::FEnqueueWorkDe
 				{
 					if (Info.GraphType == EOptimusNodeGraphType::Setup)
 					{
+						CurrentGraphInvocation = { .Graph = Info.ComputeGraph, .Serial = CurrentGraphInvocation.Serial + 1 };
 						bIsSetupEnqueued &= Info.ComputeGraphInstance.EnqueueWork(Info.ComputeGraph, InDesc.Scene, ExecutionGroupName, InDesc.OwnerName, InDesc.FallbackDelegate, this, GraphSortPriorityOffset);
 					}
 				}
@@ -641,6 +642,7 @@ void UOptimusDeformerInstance::EnqueueWork(UMeshDeformerInstance::FEnqueueWorkDe
 				{
 					if (Info.GraphType == EOptimusNodeGraphType::Update || GraphsToRun.Contains(Info.GraphName))
 					{
+						CurrentGraphInvocation = { .Graph = Info.ComputeGraph, .Serial = CurrentGraphInvocation.Serial + 1 };
 						bIsWorkEnqueued |= Info.ComputeGraphInstance.EnqueueWork(Info.ComputeGraph, InDesc.Scene, ExecutionGroupName, InDesc.OwnerName, InDesc.FallbackDelegate, this, GraphSortPriorityOffset);
 					}
 				}

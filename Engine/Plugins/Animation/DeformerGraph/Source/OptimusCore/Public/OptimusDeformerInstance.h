@@ -27,6 +27,14 @@ class UOptimusComponentSourceBinding;
 struct FShaderValueContainer;
 struct FOptimusValueContainerStruct;
 class UComputeDataInterface;
+class UComputeGraph;
+
+/** Identifies one enqueue of one compute graph of a deformer instance. Graph is only compared, never dereferenced; nullptr means none. */
+struct FOptimusGraphInvocation
+{
+	const UComputeGraph* Graph = nullptr;
+	uint32 Serial = 0;
+};
 
 class FOptimusPersistentBufferPool
 {
@@ -325,6 +333,9 @@ public:
 	/** The execution group name for the current EnqueueWork call (e.g. EndOfFrameUpdate, BeginInitViews).
 	 *  Set on game thread before GetRenderProxy() calls, used by read/write proxies to inform the tracking extension. */
 	FName CurrentExecutionGroupName = NAME_None;
+
+	/** The graph enqueue that render proxies are currently being built for. Serial increases with every enqueue. */
+	FOptimusGraphInvocation CurrentGraphInvocation;
 
 	/** Get the primary mesh component that owns this deformer instance. */
 	UMeshComponent* GetMeshComponent() const { return MeshComponent.Get(); }

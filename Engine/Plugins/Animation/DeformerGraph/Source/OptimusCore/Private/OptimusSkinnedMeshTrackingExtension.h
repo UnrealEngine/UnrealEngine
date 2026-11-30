@@ -3,6 +3,8 @@
 #pragma once
 
 #include "Animation/MeshDeformerInstance.h"
+#include "Containers/StaticArray.h"
+#include "OptimusDeformerInstance.h"
 #include "PrimitiveComponentId.h"
 #include "SceneExtensions.h"
 
@@ -21,13 +23,25 @@ class FOptimusSkinnedMeshTrackingExtension : public ISceneExtension
 	DECLARE_SCENE_EXTENSION(OPTIMUSCORE_API, FOptimusSkinnedMeshTrackingExtension);
 
 public:
-	/** Per-component tracking data. Packed to 2 DWords (8 bytes). */
+	/** Output buffers one execution group wrote this frame, with the graph enqueue that wrote each buffer last. */
+	struct FRecordedOutputs
+	{
+		void Record(EMeshDeformerOutputBuffer InBuffers, FOptimusGraphInvocation Writer);
+
+		/** Returns the recorded buffers, except those that Reader's graph wrote last in an earlier enqueue. */
+		EMeshDeformerOutputBuffer GetReadableBuffers(FOptimusGraphInvocation Reader) const;
+
+		EMeshDeformerOutputBuffer GetWrittenBuffers() const;
+
+		TStaticArray<FOptimusGraphInvocation, 3> Writers;
+	};
+
 	struct FComponentData
 	{
-		int8 LastLodIndex = INDEX_NONE;
-		EMeshDeformerOutputBuffer EndOfFrameUpdateOutputBuffers = EMeshDeformerOutputBuffer::None;
-		EMeshDeformerOutputBuffer BeginInitViewsOutputBuffers = EMeshDeformerOutputBuffer::None;
+		FRecordedOutputs EndOfFrameUpdateOutputs;
+		FRecordedOutputs BeginInitViewsOutputs;
 		uint32 DeformedFrame = 0;
+		int8 LastLodIndex = INDEX_NONE;
 	};
 
 	using ISceneExtension::ISceneExtension;
@@ -46,7 +60,8 @@ public:
 		FPrimitiveComponentId ComponentId, 
 		FSkeletalMeshObject* MeshObject,
 		EMeshDeformerOutputBuffer OutputBuffers, 
-		FName ExecutionGroup
+		FName ExecutionGroup,
+		FOptimusGraphInvocation Writer
 		);
 
 	/**
@@ -56,12 +71,14 @@ public:
 	 * For secondary component reads, only output buffers from execution groups that dispatched earlier
 	 * than the reader's execution group are returned — same-group cross-component reads are excluded
 	 * because their relative dispatch order is not guaranteed.
+	 * Buffers that Reader's graph wrote last in an earlier enqueue are never returned.
 	 */
 	static EMeshDeformerOutputBuffer GetReadableDeformedBuffers(
 		FSceneInterface* SceneInterface, 
 		FPrimitiveComponentId ComponentId,
 		FName ReaderExecutionGroup, 
-		bool bIsPrimaryComponent);
+		bool bIsPrimaryComponent,
+		FOptimusGraphInvocation Reader);
 
 private:
 	class FUpdater;

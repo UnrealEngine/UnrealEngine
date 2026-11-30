@@ -6,6 +6,7 @@
 #include "IOptimusDeformerGeometryReadbackProvider.h"
 #include "IOptimusOutputBufferWriter.h"
 #include "OptimusComputeDataInterface.h"
+#include "OptimusDeformerInstance.h"
 #include "ComputeFramework/ComputeDataProvider.h"
 #include "PrimitiveComponentId.h"
 
@@ -128,6 +129,7 @@ public:
 	uint64 OutputMask = 0;
 	TMap<int32, UComputeDataProvider::FInputOutputMask> PerKernelMasks;
 	FName ExecutionGroup;
+	FOptimusGraphInvocation Writer;
 
 #if WITH_EDITORONLY_DATA
 
