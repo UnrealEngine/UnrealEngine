@@ -184,14 +184,15 @@ bool FNullDialogService::LoadAnswers(const FString& InPath, TMap<FString, FStrin
 	}
 
 	OutAnswers.Reset();
-	for (const TPair<FString, TSharedPtr<FJsonValue>>& Entry : Root->Values)
+	for (const auto& Entry : Root->Values)
 	{
+		const FString Key(*Entry.Key);
 		if (Entry.Value->Type != EJson::String)
 		{
-			OutError = FString::Printf(TEXT("the answer for '%s' in '%s' is not a string"), *Entry.Key, *InPath);
+			OutError = FString::Printf(TEXT("the answer for '%s' in '%s' is not a string"), *Key, *InPath);
 			return false;
 		}
-		OutAnswers.Add(Entry.Key, Entry.Value->AsString());
+		OutAnswers.Add(Key, Entry.Value->AsString());
 	}
 	return true;
 }

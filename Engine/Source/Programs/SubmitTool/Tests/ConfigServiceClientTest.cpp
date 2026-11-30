@@ -170,8 +170,11 @@ namespace ConfigServiceClientTestPrivate
 			{
 				return false;
 			}
+			// Rebinding the ports of routers earlier tests left registered logs LogHttpListener: Error, which Horde would otherwise count as a step error.
+			UE_LOGF(LogSubmitToolDebug, Display, "<-- Suspend Log Parsing -->");
 			FHttpServerModule::Get().StartAllListeners();
 			Router = FHttpServerModule::Get().GetHttpRouter(Port, true);
+			UE_LOGF(LogSubmitToolDebug, Display, "<-- Resume Log Parsing -->");
 			return Router.IsValid();
 		}
 
