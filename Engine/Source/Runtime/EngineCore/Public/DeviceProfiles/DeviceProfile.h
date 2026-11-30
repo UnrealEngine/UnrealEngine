@@ -12,6 +12,8 @@
 #include "DeviceProfiles/DeviceProfileMatching.h"
 #include "DeviceProfile.generated.h"
 
+#define UE_API ENGINECORE_API
+
 struct FPropertyChangedEvent;
 
 DECLARE_DELEGATE(FOnCVarsUpdated);
@@ -81,7 +83,7 @@ public:
 	 *
 	 * @param CVarInformation - The list of inherited CVars in the format of<key:CVarName,value:CVarCompleteString>
 	 */
-	ENGINE_API void GatherParentCVarInformationRecursively(OUT TMap<FString, FString>& CVarInformation) const;
+	UE_API void GatherParentCVarInformationRecursively(OUT TMap<FString, FString>& CVarInformation) const;
 
 	/** 
 	 * Accessor to the delegate object fired when there has been any changes to the console variables 
@@ -96,23 +98,23 @@ public:
 	 * @param FragmentTag the name of the tag to find
 	 * @return FSelectedFragmentProperties ptr or null if FragmentTag not found.
 	 */	
-	ENGINE_API const FSelectedFragmentProperties* GetFragmentByTag(FName& FragmentTag) const;
+	UE_API const FSelectedFragmentProperties* GetFragmentByTag(FName& FragmentTag) const;
 
 	bool IsVisibleForAssets()const { return bIsVisibleForAssets; }
 public:
 	/** 
 	 * Access to the device profiles Texture LOD Settings
 	 */
-	ENGINE_API UTextureLODSettings* GetTextureLODSettings() const;
+	UE_API UTextureLODSettings* GetTextureLODSettings() const;
 
 	/**
 	 * Returns the parent device profile, optionally including the default object
 	 */
-	ENGINE_API UDeviceProfile* GetParentProfile(bool bIncludeDefaultObject = false) const;
+	UE_API UDeviceProfile* GetParentProfile(bool bIncludeDefaultObject = false) const;
 	
 private:
 	// Make sure our TextureLODGroups array is sorted correctly and complete
-	ENGINE_API void ValidateTextureLODGroups();
+	UE_API void ValidateTextureLODGroups();
 	/** Delegate object fired when there has been any changes to the console variables */
 	FOnCVarsUpdated CVarsUpdatedDelegate;
 
@@ -123,32 +125,32 @@ public:
 	/* ValidateProfile()
 	* Validate the Profile after changes by loading it's config (.ini)
 	*/
-	ENGINE_API void ValidateProfile();
+	UE_API void ValidateProfile();
 
 	//~ Begin UObject Interface
-	ENGINE_API virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 	//~ End UObject Interface
 
 #if WITH_EDITOR
 	//~ Begin UObject Interface
-	ENGINE_API virtual void PostEditChangeProperty( FPropertyChangedEvent& PropertyChangedEvent ) override;
+	UE_API virtual void PostEditChangeProperty( FPropertyChangedEvent& PropertyChangedEvent ) override;
 	//~ End UObject Interface
 
-	ENGINE_API bool ModifyCVarValue(const FString& CVarName, const FString& CVarValue, bool bAddIfNonExistant = false);
-	ENGINE_API FString GetCVarValue(const FString& CVarName) const;
+	UE_API bool ModifyCVarValue(const FString& CVarName, const FString& CVarValue, bool bAddIfNonExistant = false);
+	UE_API FString GetCVarValue(const FString& CVarName) const;
 
 	/** Lazily generate a consolidated list of CVars, recursing up the device profile hierarchy 
 	 *  This will not include any cvars from the device's selected fragments.
 	 *  This is _not_ thread-safe (for thread-safety use ForEachConsolidatedCVar or GetConsolidatedCVarValue API instead)
 	*/
 	UE_DEPRECATED(5.6, "GetConsolidatedCVars is no longer supported due to being non-thread safe, use ForEachConsolidatedCvar or GetConsolidatedCVarValue instead")
-	ENGINE_API const TMap<FString, FString>& GetConsolidatedCVars() const;
+	UE_API const TMap<FString, FString>& GetConsolidatedCVars() const;
 
 	/** 
 	 * Iterates over all consolidated string key-value CVar pairs held in this device profile, or in any parent device profile.
 	 * @param	FuncRef		Iteration function (returning false will early out and stop subsequent calls)
 	 */
-	ENGINE_API void ForEachConsolidatedCVar(const TFunctionRef<bool(const FString&, const FString&)>& FuncRef) const;
+	UE_API void ForEachConsolidatedCVar(const TFunctionRef<bool(const FString&, const FString&)>& FuncRef) const;
 
 	/** 
 	 * Get the string value of a CVar that is held in this device profile, or in any parent device profile.
@@ -157,7 +159,7 @@ public:
 	 * @param	bCheckDefaults	Whether to also check the IConsoleManager for the global default value for the CVar
 	 * @return true if the CVar was found in this device profile
 	 */
-	ENGINE_API bool GetConsolidatedCVarValue(const TCHAR* CVarName, FString& OutString, bool bCheckDefaults = false) const;
+	UE_API bool GetConsolidatedCVarValue(const TCHAR* CVarName, FString& OutString, bool bCheckDefaults = false) const;
 
 	/** 
 	 * Get the int32 value of a CVar that is held in this device profile, or in any parent device profile.
@@ -166,7 +168,7 @@ public:
 	 * @param	bCheckDefaults	Whether to also check the IConsoleManager for the global default value for the CVar
 	 * @return true if the CVar was found in this device profile
 	 */
-	ENGINE_API bool GetConsolidatedCVarValue(const TCHAR* CVarName, int32& OutValue, bool bCheckDefaults = false) const;
+	UE_API bool GetConsolidatedCVarValue(const TCHAR* CVarName, int32& OutValue, bool bCheckDefaults = false) const;
 
 	/** 
 	 * Get the float value of a CVar that is held in this device profile, or in any parent device profile.
@@ -175,11 +177,11 @@ public:
 	 * @param	bCheckDefaults	Whether to also check the IConsoleManager for the global default value for the CVar
 	 * @return true if the CVar was found in this device profile
 	 */
-	ENGINE_API bool GetConsolidatedCVarValue(const TCHAR* CVarName, float& OutValue, bool bCheckDefaults = false) const;
+	UE_API bool GetConsolidatedCVarValue(const TCHAR* CVarName, float& OutValue, bool bCheckDefaults = false) const;
 
 private:
 	/** Helper function to broadcast when CVars change and clear consolidated map */
-	ENGINE_API void HandleCVarsChanged();
+	UE_API void HandleCVarsChanged();
 
 private:
 	/** Consolidated CVars, lazy initialized - access via GetConsolidatedCVars */
@@ -190,14 +192,14 @@ private:
 
 #if ALLOW_OTHER_PLATFORM_CONFIG
 public:
-	ENGINE_API const TMap<FString, FString>& GetAllExpandedCVars();
-	ENGINE_API const TMap<FString, FString>& GetAllPreviewCVars();
-	ENGINE_API void ClearAllExpandedCVars();
+	UE_API const TMap<FString, FString>& GetAllExpandedCVars();
+	UE_API const TMap<FString, FString>& GetAllPreviewCVars();
+	UE_API void ClearAllExpandedCVars();
 	/** Set the memory size bucket to be used when previewing this DP, changing this will reset the expanded cvars. */
-	ENGINE_API void SetPreviewMemorySizeBucket(EPlatformMemorySizeBucket PreviewMemorySizeBucketIn);
-	ENGINE_API EPlatformMemorySizeBucket GetPreviewMemorySizeBucket() const;
+	UE_API void SetPreviewMemorySizeBucket(EPlatformMemorySizeBucket PreviewMemorySizeBucketIn);
+	UE_API EPlatformMemorySizeBucket GetPreviewMemorySizeBucket() const;
 	
-	ENGINE_API void SetPreviewTextureGroupRedirect(const UTextureLODSettings* InPreviewTextureGroupRedirect);
+	UE_API void SetPreviewTextureGroupRedirect(const UTextureLODSettings* InPreviewTextureGroupRedirect);
 
 	const UTextureLODSettings* GetPreviewTextureGroupRedirect() const
 	{
@@ -207,7 +209,7 @@ public:
 private:
 	
 	// calculate the cvars for another platform's deviceprofile
-	ENGINE_API void ExpandDeviceProfileCVars();
+	UE_API void ExpandDeviceProfileCVars();
 		
 	/** Resolved CVars, including expanded scalability cvars used to properly emulate one platform on another */
 	TMap<FString, FString> AllExpandedCVars;
@@ -222,3 +224,5 @@ private:
 
 #endif
 };
+
+#undef UE_API

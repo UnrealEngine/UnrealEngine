@@ -12,6 +12,7 @@
 #include "Styling/AppStyle.h"
 #include "Editor.h"
 #include "Settings/EditorSettings.h"
+#include "ScalabilityAnalytics.h"
 #include "Editor/EditorPerformanceSettings.h"
 #include "SceneUtils.h"
 #include "Slate/SceneViewport.h"

@@ -2,7 +2,6 @@
 
 #include "DeviceProfiles/DeviceProfile.h"
 #include "Misc/Paths.h"
-#include "Scalability.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectIterator.h"
@@ -71,7 +70,7 @@ void UDeviceProfile::GatherParentCVarInformationRecursively(OUT TMap<FString, FS
 
 
 #if ALLOW_OTHER_PLATFORM_CONFIG
-ENGINE_API void UDeviceProfile::SetPreviewTextureGroupRedirect(const UTextureLODSettings* InPreviewTextureGroupRedirect)
+void UDeviceProfile::SetPreviewTextureGroupRedirect(const UTextureLODSettings* InPreviewTextureGroupRedirect)
 {
 	PreviewTextureGroupRedirect = InPreviewTextureGroupRedirect;
 }
@@ -430,9 +429,6 @@ void UDeviceProfile::ForEachConsolidatedCVar(const TFunctionRef<bool(const FStri
 
 void UDeviceProfile::ExpandDeviceProfileCVars()
 {
-	// VisitPlatformCVarsForEmulation can't access Scalability.h, so make sure it doesn't change away from 3, or if it does, to fix up the hardcoded number
-	static_assert(Scalability::DefaultQualityLevel == 3, "If this trips, update this and IConsoleManager::VisitPlatformCVarsForEmulation with the new value!");
-
 	IConsoleManager::VisitPlatformCVarsForEmulation(*DeviceType, GetName(),
 		[this](const FString& CVarName, const FString& CVarValue, EConsoleVariableFlags SetByAndPreview)
 		{

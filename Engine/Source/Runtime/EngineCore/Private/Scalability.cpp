@@ -2,25 +2,27 @@
 
 #include "Scalability.h"
 #include "GenericPlatform/GenericPlatformSurvey.h"
-#include "IAnalyticsProviderET.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ConfigUtilities.h"
 #include "HAL/IConsoleManager.h"
 #include "RHIShaderPlatform.h"
 #include "SynthBenchmark.h"
-#include "EngineAnalytics.h"
-#include "Interfaces/IProjectManager.h"
 #include "Misc/App.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "ProfilingDebugging/MetricsTrace.h"
 
 #if WITH_EDITOR
-#include "Editor/IEditorPreviewPlatformProvider.h"
 #include "DeviceProfiles/DeviceProfile.h"
 #include "DeviceProfiles/DeviceProfileManager.h"
 #endif
 
+static_assert(Scalability::DefaultQualityLevel == 3, "If this trips, update UDeviceProfile::ExpandDeviceProfileCVars and IConsoleManager::VisitPlatformCVarsForEmulation with the new value!");
+
 Scalability::FOnScalabilitySettingsChanged Scalability::OnScalabilitySettingsChanged;
+
+#if WITH_EDITOR
+bool (*Scalability::IsPreviewPlatformActive)() = nullptr;
+#endif
 
 #if !UE_BUILD_SHIPPING
 
@@ -546,12 +548,17 @@ static void SetResolutionQualityLevel(float InResolutionQualityLevel)
 
 //	UE_LOGF(LogConsoleResponse, Display, "  ResolutionQuality %.2f", "", InResolutionQualityLevel);
 
-	static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"));
+	static IConsoleVariable* CVar = nullptr;
+	if (!CVar)
+	{
+		CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"));
+	}
 
-	// if it wasn't created yet we either need to change the order or store like we do for ini loading
-	check(CVar);
-
-	CVar->Set(InResolutionQualityLevel, ECVF_SetByScalability);
+	// Engine registers it: a game built without Engine has no screen percentage to set
+	if (CVar)
+	{
+		CVar->Set(InResolutionQualityLevel, ECVF_SetByScalability);
+	}
 }
 
 void OnChangeResolutionQuality(IConsoleVariable* Var)
@@ -708,12 +715,12 @@ TArray<FResolutionPreset> GetResolutionPresets()
 	return Presets;
 }
 
-ENGINE_API float GetResolutionQualityFromGPUPerfIndex(float GPUPerfIndex)
+ENGINECORE_API float GetResolutionQualityFromGPUPerfIndex(float GPUPerfIndex)
 {
 	 return GetRenderScaleLevelFromQualityLevel(ComputeOptionFromPerfIndex(TEXT("ResolutionQuality"), 0, GPUPerfIndex));
 }
 
-ENGINE_API FQualityLevels ComputeQualityLevelsFromPerfIndex(float CPUPerfIndex, float GPUPerfIndex)
+ENGINECORE_API FQualityLevels ComputeQualityLevelsFromPerfIndex(float CPUPerfIndex, float GPUPerfIndex)
 {
 	FQualityLevels Results;
 	Results.ResolutionQuality = GetResolutionQualityFromGPUPerfIndex(GPUPerfIndex);
@@ -894,7 +901,7 @@ template<typename T> void SetQualityLevelCVar(TAutoConsoleVariable<T>& CVarToEdi
 		CVarToEdit.AsVariable()->SetWithCurrentPriority(DesiredValue);
 	}
 #if WITH_EDITOR
-	else if (IEditorPreviewPlatformProvider* PreviewPlatformProvider = GetEditorPreviewPlatformProvider(); PreviewPlatformProvider && PreviewPlatformProvider->IsPreviewPlatformActive())
+	else if (Scalability::IsPreviewPlatformActive && Scalability::IsPreviewPlatformActive())
 	{
 		EConsoleVariableFlags MaxPriority = ECVF_SetByPreview;
 		EConsoleVariableFlags MinPriority = ECVF_SetByScalability;
@@ -1278,33 +1285,6 @@ void SaveState(const FString& IniName, const TCHAR* Section)
 	GConfig->SetInt(Section, TEXT("sg.FoliageQuality"), State.FoliageQuality, IniName);
 	GConfig->SetInt(Section, TEXT("sg.ShadingQuality"), State.ShadingQuality, IniName);
 	GConfig->SetInt(Section, TEXT("sg.LandscapeQuality"), State.LandscapeQuality, IniName);
-}
-
-void RecordQualityLevelsAnalytics(bool bAutoApplied)
-{
-	if( FEngineAnalytics::IsAvailable() )
-	{
-		FQualityLevels State = GetQualityLevels();
-
-		TArray<FAnalyticsEventAttribute> Attributes;
-
-		Attributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionQuality"), State.ResolutionQuality));
-		Attributes.Add(FAnalyticsEventAttribute(TEXT("ViewDistanceQuality"), State.ViewDistanceQuality));
-		Attributes.Add(FAnalyticsEventAttribute(TEXT("AntiAliasingQuality"), State.AntiAliasingQuality));
-		Attributes.Add(FAnalyticsEventAttribute(TEXT("ShadowQuality"), State.ShadowQuality));
-		Attributes.Add(FAnalyticsEventAttribute(TEXT("GlobalIlluminationQuality"), State.GlobalIlluminationQuality));
-		Attributes.Add(FAnalyticsEventAttribute(TEXT("ReflectionQuality"), State.ReflectionQuality));
-		Attributes.Add(FAnalyticsEventAttribute(TEXT("PostProcessQuality"), State.PostProcessQuality));
-		Attributes.Add(FAnalyticsEventAttribute(TEXT("TextureQuality"), State.TextureQuality));
-		Attributes.Add(FAnalyticsEventAttribute(TEXT("EffectsQuality"), State.EffectsQuality));
-		Attributes.Add(FAnalyticsEventAttribute(TEXT("FoliageQuality"), State.FoliageQuality));
-		Attributes.Add(FAnalyticsEventAttribute(TEXT("ShadingQuality"), State.ShadingQuality));
-		Attributes.Add( FAnalyticsEventAttribute(TEXT("LandscapeQuality"), State.LandscapeQuality));
-		Attributes.Add(FAnalyticsEventAttribute(TEXT("AutoAppliedSettings"), bAutoApplied));
-		Attributes.Add(FAnalyticsEventAttribute(TEXT("Enterprise"), IProjectManager::Get().IsEnterpriseProject()));
-
-		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Performance.ScalabiltySettings"), Attributes);
-	}
 }
 
 FQualityLevels GetQualityLevelCounts()

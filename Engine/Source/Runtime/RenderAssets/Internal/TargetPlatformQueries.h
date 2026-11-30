@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/UnrealString.h"
 #include "UObject/NameTypes.h"
 
 #define UE_API RENDERASSETS_API
@@ -17,6 +18,8 @@ namespace UE::TargetPlatformQueries
 {
 
 UE_API const UTextureLODSettings& GetLODSettings(const ITargetPlatformSettings& Settings);
+// The texture groups of the platform's cooking device profile. Set by the device profile manager, which is above this module.
+UE_API extern const UTextureLODSettings* (*FindLODSettings)(const ITargetPlatformSettings& Settings);
 UE_API void GetTextureFormats(const ITargetPlatformControls& Controls, const UTexture* Texture, TArray<TArray<FName>>& OutFormats);
 UE_API bool SupportsLQCompressionTextureFormat(const ITargetPlatformControls& Controls);
 UE_API void GetTextureSizeLimits(const ITargetPlatformControls& Controls, uint64& OutMaxSurfaceBytes, uint64& OutMaxPackageBytes);

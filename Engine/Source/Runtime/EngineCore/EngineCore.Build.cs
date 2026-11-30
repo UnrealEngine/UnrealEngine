@@ -9,8 +9,15 @@ public class EngineCore : ModuleRules
 	{
 		PublicDependencyModuleNames.AddRange([
 			"Core",
+			"CoreUObject",
 			"RHI",
 			"RenderCore",
+			"RenderAssets",
 		]);
+
+		PrivateDependencyModuleNames.Add("ApplicationCore");
+
+		PrivateIncludePathModuleNames.AddRange(["TargetPlatform", "SynthBenchmark"]);
+		DynamicallyLoadedModuleNames.Add("SynthBenchmark");
 	}
 }

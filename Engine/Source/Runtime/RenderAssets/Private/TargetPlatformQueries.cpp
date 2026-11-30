@@ -2,18 +2,23 @@
 
 #include "TargetPlatformQueries.h"
 
+#include "Engine/Texture.h"
 #include "Engine/TextureLODSettings.h"
 #include "Interfaces/ITargetPlatform.h"
 
 namespace UE::TargetPlatformQueries
 {
 
+const UTextureLODSettings* (*FindLODSettings)(const ITargetPlatformSettings& Settings);
+
 const UTextureLODSettings& GetLODSettings(const ITargetPlatformSettings& Settings)
 {
 #if WITH_ENGINE
 	return Settings.GetTextureLODSettings();
 #else
-	return *GetDefault<UTextureLODSettings>();
+	const UTextureLODSettings* Result = FindLODSettings ? FindLODSettings(Settings) : nullptr;
+	checkf(Result, TEXT("No texture groups for %s. A program that cooks textures links EngineCore, which has the device profiles."), *Settings.IniPlatformName());
+	return *Result;
 #endif
 }
 
@@ -21,6 +26,9 @@ void GetTextureFormats(const ITargetPlatformControls& Controls, const UTexture* 
 {
 #if WITH_ENGINE
 	Controls.GetTextureFormats(Texture, OutFormats);
+#else
+	// A platform chooses its formats in code that compiles with Engine only. Without it the choice is that of a desktop platform.
+	GetDefaultTextureFormatNamePerLayer(OutFormats.AddDefaulted_GetRef(), Controls.GetTargetPlatformSettings(), &Controls, Texture, true, 4, true);
 #endif
 }
 

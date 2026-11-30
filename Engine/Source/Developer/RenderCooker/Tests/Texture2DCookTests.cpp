@@ -1,0 +1,143 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Cooks by the book of a project with a UTexture2D package, in a process without Engine.
+
+#if WITH_LOW_LEVEL_TESTS && UE_LLT_WITH_OWN_TEST_INITIALIZATION
+
+#include "AssetRegistry/IAssetRegistry.h"
+#include "Cooker/DefaultCookHost.h"
+#include "CookOnTheSide/CookOnTheFlyServer.h"
+#include "Engine/Texture2D.h"
+#include "HAL/FileManager.h"
+#include "Interfaces/ITargetPlatform.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
+#include "Misc/FileHelper.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "RenderCooker/TextureBuildData.h"
+#include "RenderCookerTestShaders.h"
+#include "TargetPlatformQueries.h"
+#include "TestHarness.h"
+#include "UObject/Package.h"
+#include "UObject/SavePackage.h"
+
+namespace UE::Cook::Tests
+{
+
+// A project mounted at /RenderCookerTextures/ and the directory its cooks write to.
+struct FTextureTestProject
+{
+	FTextureTestProject()
+	{
+		FPackageName::RegisterMountPoint(MountPoint, ContentDir);
+	}
+
+	~FTextureTestProject()
+	{
+		FPackageName::UnRegisterMountPoint(MountPoint, ContentDir);
+		IFileManager::Get().DeleteDirectory(*RootDir, false, true);
+	}
+
+	// Saves /RenderCookerTextures/<Name>: an uncompressed 8x4 texture of Pixels.
+	void SaveTexture(const TCHAR* Name, TConstArrayView<uint8> Pixels)
+	{
+		UPackage* Package = CreatePackage(*(FString(MountPoint) + Name));
+		UTexture2D* Texture = NewObject<UTexture2D>(Package, Name, RF_Public | RF_Standalone);
+		FTextureBuildData& Build = Texture->GetPartial<FTextureBuildData>();
+		Build.Source.Init(8, 4, 1, 1, TSF_BGRA8, Pixels.GetData());
+		Build.CompressionNone = true;
+		Texture->SRGB = false;
+
+		const FString Filename = FPackageName::LongPackageNameToFilename(Package->GetName(), FPackageName::GetAssetPackageExtension());
+		FSavePackageArgs SaveArgs;
+		SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
+		REQUIRE(UPackage::SavePackage(Package, Texture, *Filename, SaveArgs));
+		IAssetRegistry::GetChecked().ScanModifiedAssetFiles({ Filename });
+	}
+
+	void Cook(std::initializer_list<const TCHAR*> Names)
+	{
+		FDefaultCookHost Host;
+		UCookOnTheFlyServer Server(Host);
+		Server.Initialize(ECookMode::CookByTheBook, ECookInitializationFlags::None, CookedDir);
+		UCookOnTheFlyServer::FCookByTheBookStartupOptions Options;
+		Options.TargetPlatforms.Add(GetTestTargetPlatform());
+		for (const TCHAR* Name : Names)
+		{
+			Options.CookMaps.Add(FString(MountPoint) + Name);
+		}
+		Options.CookOptions = ECookByTheBookOptions::NoGameAlwaysCookPackages | ECookByTheBookOptions::NoAlwaysCookMaps
+			| ECookByTheBookOptions::NoDefaultMaps | ECookByTheBookOptions::NoStartupPackages | ECookByTheBookOptions::NoInputPackages;
+		UE::Cook::InitializeCookGlobals();
+		Server.StartCookByTheBook(Options);
+		while (Server.IsCookByTheBookRunning())
+		{
+			Server.TickCookByTheBook(1.f);
+		}
+	}
+
+	// The bytes of the one cooked file of the name. Empty if there is none.
+	TArray<uint8> LoadCooked(const TCHAR* Filename) const
+	{
+		TArray<FString> Files;
+		IFileManager::Get().FindFilesRecursive(Files, *CookedDir, Filename, true, false);
+		TArray<uint8> Bytes;
+		if (Files.Num() == 1)
+		{
+			FFileHelper::LoadFileToArray(Bytes, *Files[0]);
+		}
+		return Bytes;
+	}
+
+	static constexpr const TCHAR* MountPoint = TEXT("/RenderCookerTextures/");
+	const FString RootDir = MakeTestOutputDirectory();
+	const FString ContentDir = RootDir / TEXT("Content/");
+	const FString CookedDir = RootDir / TEXT("Cooked");
+};
+
+static int32 Count(TConstArrayView<uint8> Bytes, TConstArrayView<uint8> Part)
+{
+	int32 Num = 0;
+	for (int32 Index = 0; Index + Part.Num() <= Bytes.Num(); ++Index)
+	{
+		Num += FMemory::Memcmp(&Bytes[Index], Part.GetData(), Part.Num()) == 0;
+	}
+	return Num;
+}
+
+TEST_CASE("RenderCooker::Texture2DCook::A texture package cooks with its mips", "[RenderCooker]")
+{
+	TArray<uint8> Pixels;
+	for (int32 Index = 0; Index < 8 * 4 * 4; ++Index)
+	{
+		Pixels.Add(uint8(Index * 37 + 11));
+	}
+
+	FTextureTestProject Project;
+	Project.SaveTexture(TEXT("Checker"), Pixels);
+	Project.Cook({ TEXT("Checker") });
+
+	CHECK(!Project.LoadCooked(TEXT("Checker.uasset")).IsEmpty());
+	// The mips are inline in the exports, and the top mip is the only copy of the pixels: the source art is not cooked.
+	CHECK(Count(Project.LoadCooked(TEXT("Checker.uexp")), Pixels) == 1);
+	CHECK(Project.LoadCooked(TEXT("Checker.ubulk")).IsEmpty());
+}
+
+TEST_CASE("RenderCooker::Texture2DCook::A target platform and its settings object have the same texture groups", "[RenderCooker]")
+{
+	const ITargetPlatform* Platform = GetTestTargetPlatform();
+	int32 Num = 0;
+	for (const ITargetPlatformControls* Controls : GetTargetPlatformManagerRef().GetTargetPlatformControls())
+	{
+		if (Controls->PlatformName() == Platform->PlatformName())
+		{
+			CHECK(&TargetPlatformQueries::GetLODSettings(*Controls->GetTargetPlatformSettings()) == &TargetPlatformQueries::GetLODSettings(*Platform));
+			++Num;
+		}
+	}
+	CHECK(Num == 1);
+}
+
+} // namespace UE::Cook::Tests
+
+#endif // WITH_LOW_LEVEL_TESTS && UE_LLT_WITH_OWN_TEST_INITIALIZATION

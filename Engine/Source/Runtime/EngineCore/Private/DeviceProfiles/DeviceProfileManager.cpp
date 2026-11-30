@@ -7,9 +7,9 @@
 #include "Misc/ConfigUtilities.h"
 #include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "UObject/Package.h"
-#include "SceneManagement.h"
 #include "DeviceProfiles/DeviceProfile.h"
 #include "Misc/DataDrivenPlatformInfoRegistry.h"
 #include "UObject/UnrealType.h"
@@ -25,6 +25,7 @@
 #include "Misc/StringBuilder.h"
 #include "Containers/Ticker.h"
 #include "Templates/UnrealTemplate.h"
+#include "TargetPlatformQueries.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DeviceProfileManager)
 
@@ -91,6 +92,19 @@ UDeviceProfileManager* UDeviceProfileManager::DeviceProfileManagerSingleton = nu
 // when objects are ready, we can create the singleton properly, this makes it as early as possible, just in case other Object creation
 // didnt't create it along the way
 FDelayedAutoRegisterHelper GDPManagerSingletonHelper(EDelayedRegisterRunPhase::ObjectSystemReady, [] { UDeviceProfileManager::Get(); });
+
+#if WITH_EDITOR && !WITH_ENGINE
+// Target platforms only hold their texture groups WITH_ENGINE, so LoadProfiles keeps them here
+static TMap<const ITargetPlatformSettings*, const UTextureLODSettings*> GTargetPlatformLODSettings;
+
+static const UTextureLODSettings* FindLODSettings(const ITargetPlatformSettings& Settings)
+{
+	UDeviceProfileManager::Get();
+	return GTargetPlatformLODSettings.FindRef(&Settings);
+}
+
+static const bool GFindLODSettingsSet = (UE::TargetPlatformQueries::FindLODSettings = &FindLODSettings) != nullptr;
+#endif
 
 namespace UE::CVarApplyMode
 {
@@ -822,8 +836,6 @@ UDeviceProfileManager& UDeviceProfileManager::Get(bool bFromPostCDOContruct)
 			}),
 			ECVF_Default
 		);
-
-		InitializeSharedSamplerStates();
 
 #if ALLOW_OTHER_PLATFORM_CONFIG
 		FCoreDelegates::GatherDeviceProfileCVars.BindLambda([](const FString& DeviceProfileName) { return UDeviceProfileManager::Get().GatherDeviceProfileCVars({ &DeviceProfileName, EDeviceProfileMode::DPM_CacheValues }); });
@@ -2317,8 +2329,12 @@ void UDeviceProfileManager::LoadProfiles()
 		if (!FPlatformProperties::RequiresCookedData())
 		{
 			// Register Texture LOD settings with each Target Platform
-			ITargetPlatformManagerModule& TargetPlatformManager = GetTargetPlatformManagerRef();
-			const TArray<ITargetPlatform*>& TargetPlatforms = TargetPlatformManager.GetTargetPlatforms();
+#if WITH_ENGINE
+			const TArray<ITargetPlatform*>& TargetPlatforms = GetTargetPlatformManagerRef().GetTargetPlatforms();
+#else // A program may have no target platforms
+			ITargetPlatformManagerModule* TargetPlatformManager = GetTargetPlatformManager();
+			const TArray<ITargetPlatform*> TargetPlatforms = TargetPlatformManager ? TargetPlatformManager->GetTargetPlatforms() : TArray<ITargetPlatform*>();
+#endif
 			for (int32 PlatformIndex = 0; PlatformIndex < TargetPlatforms.Num(); ++PlatformIndex)
 			{
 				ITargetPlatform* Platform = TargetPlatforms[PlatformIndex];
@@ -2334,8 +2350,24 @@ void UDeviceProfileManager::LoadProfiles()
 
 				const UTextureLODSettings* TextureLODSettingsObj = DP->GetTextureLODSettings();
 
+#if WITH_ENGINE
 				Platform->RegisterTextureLODSettings(TextureLODSettingsObj);
+#else
+				GTargetPlatformLODSettings.Add(Platform, TextureLODSettingsObj);
+#endif
 			}
+#if !WITH_ENGINE // A target platform wraps a settings object that is also asked directly
+			if (TargetPlatformManager)
+			{
+				for (ITargetPlatformControls* Controls : TargetPlatformManager->GetTargetPlatformControls())
+				{
+					if (const UDeviceProfile* DP = FindProfile(Controls->CookingDeviceProfileName(), false))
+					{
+						GTargetPlatformLODSettings.Add(Controls->GetTargetPlatformSettings(), DP->GetTextureLODSettings());
+					}
+				}
+			}
+#endif
 
 			// Make backup copies to allow proper saving from the the interactive profile editor
 			if (GIsEditor && !IsRunningCommandlet())

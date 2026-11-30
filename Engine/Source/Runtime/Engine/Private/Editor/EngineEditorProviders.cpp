@@ -32,6 +32,7 @@
 #include "Editor/IEditorEngineProvider.h"
 #include "Editor/IEditorMeshBuilderProvider.h"
 #include "Modules/ModuleManager.h"
+#include "Scalability.h"
 
 // WITH_EDITORONLY_DATA provider (wider than the WITH_EDITOR block below — see header comment).
 #if WITH_EDITORONLY_DATA
@@ -115,7 +116,11 @@ IEditorTransactionProvider* GetEditorTransactionProvider() { return GEditorTrans
 void SetEditorViewportProvider(IEditorViewportProvider* InProvider) { GEditorViewportProvider = InProvider; }
 IEditorViewportProvider* GetEditorViewportProvider() { return GEditorViewportProvider; }
 
-void SetEditorPreviewPlatformProvider(IEditorPreviewPlatformProvider* InProvider) { GEditorPreviewPlatformProvider = InProvider; }
+void SetEditorPreviewPlatformProvider(IEditorPreviewPlatformProvider* InProvider)
+{
+	GEditorPreviewPlatformProvider = InProvider;
+	Scalability::IsPreviewPlatformActive = [] { return GEditorPreviewPlatformProvider && GEditorPreviewPlatformProvider->IsPreviewPlatformActive(); };
+}
 IEditorPreviewPlatformProvider* GetEditorPreviewPlatformProvider() { return GEditorPreviewPlatformProvider; }
 
 void SetEditorAssetProvider(IEditorAssetProvider* InProvider) { GEditorAssetProvider = InProvider; }

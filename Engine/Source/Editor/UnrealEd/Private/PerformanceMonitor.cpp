@@ -21,6 +21,7 @@
 #include "EngineGlobals.h"
 #include "Editor.h"
 #include "SScalabilitySettings.h"
+#include "ScalabilityAnalytics.h"
 #include "ShaderCompiler.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"

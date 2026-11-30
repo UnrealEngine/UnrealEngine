@@ -15,6 +15,8 @@
 #include "Misc/Optional.h"
 #include "DeviceProfileManager.generated.h"
 
+#define UE_API ENGINECORE_API
+
 class UDeviceProfile;
 class FConfigModificationTracker;
 
@@ -69,13 +71,13 @@ public:
 	 * Startup and select the active device profile
 	 * Then Init the CVars from this profile and it's Device profile parent tree.
 	 */
-	static ENGINE_API void InitializeCVarsForActiveDeviceProfile(bool bPushSettings = false, bool bIsDeviceProfilePreview = false, bool bForceReload = false);
+	static UE_API void InitializeCVarsForActiveDeviceProfile(bool bPushSettings = false, bool bIsDeviceProfilePreview = false, bool bForceReload = false);
 
 	/**
 	 * Reapplies the device profile. Useful when configs have changed (i.e. hotfix)
 	 * Applies base and then any overridden device profile. If ModifiedCVars is specified, then only the given CVars will be updated
 	 */
-	ENGINE_API void ReapplyDeviceProfile(bool bForceReload = false, TSet<FString>* ModifiedCVars=nullptr);
+	UE_API void ReapplyDeviceProfile(bool bForceReload = false, TSet<FString>* ModifiedCVars=nullptr);
 
 	/**
 	 * Examine the currently active or overridden profile for references to entries in DeviceProfilesToQuery
@@ -83,7 +85,7 @@ public:
 	 * 
 	 * @return true if any profiles contained in DeviceProfilesToQuery are referenced by active or overridden profile.
 	 */
-	ENGINE_API bool DoActiveProfilesReference(const TSet<FString>& DeviceProfilesToQuery);
+	UE_API bool DoActiveProfilesReference(const TSet<FString>& DeviceProfilesToQuery);
 
 	/**
 	 * Create a copy of a device profile from a copy.
@@ -93,7 +95,7 @@ public:
 	 *
 	 * @return the created profile.
 	 */
-	ENGINE_API UDeviceProfile* CreateProfile(const FString& ProfileName, const FString& ProfileType, const FString& ParentName=TEXT(""), const TCHAR* ConfigPlatform=nullptr);
+	UE_API UDeviceProfile* CreateProfile(const FString& ProfileName, const FString& ProfileType, const FString& ParentName=TEXT(""), const TCHAR* ConfigPlatform=nullptr);
 
 	/**
 	 * Tests to see if a named device profile is available to call CreateProfile with.
@@ -103,7 +105,7 @@ public:
 	 *
 	 * @return the created profile.
 	 */
-	ENGINE_API bool HasLoadableProfileName(const FString& ProfileName, FName OptionalPlatformName = FName());
+	UE_API bool HasLoadableProfileName(const FString& ProfileName, FName OptionalPlatformName = FName());
 
 	/**
 	 * Get a list of all a named device profiles that are available to call CreateProfile with.
@@ -112,14 +114,14 @@ public:
 	 *
 	 * @return matching profiles.
 	 */
-	ENGINE_API TArray<FString> GetLoadableProfileNames(FName OptionalPlatformName = FName()) const;
+	UE_API TArray<FString> GetLoadableProfileNames(FName OptionalPlatformName = FName()) const;
 
 	/**
 	 * Delete a profile.
 	 *
 	 * @param Profile - The profile to delete.
 	 */
-	ENGINE_API void DeleteProfile( UDeviceProfile* Profile );
+	UE_API void DeleteProfile( UDeviceProfile* Profile );
 
 	/**
 	 * Find a profile based on the name.
@@ -132,29 +134,29 @@ public:
 	 * NOTE: when finding a profile for a TargetPlatform, use TargetPlatform->CookingDeviceProfileName()
 	 *   do NOT use TargetPlatform->PlatformName() or ->IniPlatformName()
 	 */
-	ENGINE_API UDeviceProfile* FindProfile(const FString& ProfileName, bool bCreateProfileOnFail = true, FName OptionalPlatformName = FName());
+	UE_API UDeviceProfile* FindProfile(const FString& ProfileName, bool bCreateProfileOnFail = true, FName OptionalPlatformName = FName());
 
 	/**
 	* Overrides the device profile. The original profile can be restored with RestoreDefaultDeviceProfile
 	*/
-	ENGINE_API void SetOverrideDeviceProfile(UDeviceProfile* DeviceProfile);
+	UE_API void SetOverrideDeviceProfile(UDeviceProfile* DeviceProfile);
 
 	/** Same as above, but pre-seeds matched fragments and skips the matching-rules rematch. */
-	ENGINE_API void SetOverrideDeviceProfile(UDeviceProfile* DeviceProfile, const TArray<FSelectedFragmentProperties>& Fragments);
+	UE_API void SetOverrideDeviceProfile(UDeviceProfile* DeviceProfile, const TArray<FSelectedFragmentProperties>& Fragments);
 
 	/** Read and process all of the fragment matching rules. Returns an array containing the names of fragments selected. */
-	static ENGINE_API TArray<FSelectedFragmentProperties> FindMatchingFragments(const FString& ParentDP, class FConfigCacheIni* PreviewConfigSystem);
+	static UE_API TArray<FSelectedFragmentProperties> FindMatchingFragments(const FString& ParentDP, class FConfigCacheIni* PreviewConfigSystem);
 
 	/** Convert a FSelectedFragmentProperties array to a string. */
-	static ENGINE_API const FString FragmentPropertyArrayToFragmentString(const TArray<FSelectedFragmentProperties>& FragmentProperties, bool bEnabledOnly, bool bIncludeTags, bool bAlphaSort);
+	static UE_API const FString FragmentPropertyArrayToFragmentString(const TArray<FSelectedFragmentProperties>& FragmentProperties, bool bEnabledOnly, bool bIncludeTags, bool bAlphaSort);
 
 	/** Parse the engine's fragment-string format ("Frag1,[tag]Frag2,...") into a fragment array. Inverse of FragmentPropertyArrayToFragmentString. */
-	static ENGINE_API TArray<FSelectedFragmentProperties> FragmentStringToFragmentProperties(const FString& FragmentString);
+	static UE_API TArray<FSelectedFragmentProperties> FragmentStringToFragmentProperties(const FString& FragmentString);
 
 	/**
 	* Restore the device profile to the default for this device
 	*/
-	ENGINE_API void RestoreDefaultDeviceProfile();
+	UE_API void RestoreDefaultDeviceProfile();
 
 #if ALLOW_OTHER_PLATFORM_CONFIG
 	/**
@@ -163,19 +165,19 @@ public:
 	* Use RestorePreviewDeviceProfile to revert.
 	* @param OutSelectedFragments  When non-null, receives the device profile's matched fragments gathered during this call.
 	*/
-	ENGINE_API void SetPreviewDeviceProfile(UDeviceProfile* DeviceProfile, FName PreviewModeTag=NAME_None, TArray<FSelectedFragmentProperties>* OutSelectedFragments=nullptr);
+	UE_API void SetPreviewDeviceProfile(UDeviceProfile* DeviceProfile, FName PreviewModeTag=NAME_None, TArray<FSelectedFragmentProperties>* OutSelectedFragments=nullptr);
 
 	/**
 	* Revert the preview state.
 	*/
-	ENGINE_API void RestorePreviewDeviceProfile(FName PreviewModeTag=NAME_None);
+	UE_API void RestorePreviewDeviceProfile(FName PreviewModeTag=NAME_None);
 
 	/**
 	* Drops every cached other-platform cvar value and, if a preview device profile is active, unsets and re-applies it.
 	* Called after dynamic config changes (GameFeaturePlugin activation/deactivation, hotfixes) so the preview follows them,
 	* once per tick for the whole burst of changes notified since the previous tick.
 	*/
-	ENGINE_API void RefreshPreviewAfterDynamicConfig();
+	UE_API void RefreshPreviewAfterDynamicConfig();
 
 	/**
 	*	Invoked when the preview deviceprofile changes
@@ -186,52 +188,52 @@ public:
 	/**
 	 * Load the device profiles from the config file.
 	 */
-	ENGINE_API void LoadProfiles();
+	UE_API void LoadProfiles();
 
 	/**
 	 * Returns a delegate that is invoked when manager is updated.
 	 *
 	 * @return The delegate.
 	 */
-	ENGINE_API FOnDeviceProfileManagerUpdated& OnManagerUpdated();
+	UE_API FOnDeviceProfileManagerUpdated& OnManagerUpdated();
 
 	/**
 	 * Returns a delegate that is invoked when the active device profile changes
 	 *
 	 * @return The delegate.
 	 */
-	ENGINE_API FOnActiveDeviceProfileChanged& OnActiveDeviceProfileChanged();
+	UE_API FOnActiveDeviceProfileChanged& OnActiveDeviceProfileChanged();
 
 	/**
 	 * Returns a delegate that is invoked pre reapply device profiles
 	 *
 	 * @return The delegate.
 	 */
-	ENGINE_API FWillReapplyDeviceProfiles& WillReapplyDeviceProfiles();
+	UE_API FWillReapplyDeviceProfiles& WillReapplyDeviceProfiles();
 
 	/**
 	 * Returns a delegate that is invoked post reapply device profiles
 	 *
 	 * @return The delegate.
 	 */
-	ENGINE_API FOnReapplyDeviceProfiles& OnReapplyDeviceProfiles();
+	UE_API FOnReapplyDeviceProfiles& OnReapplyDeviceProfiles();
 
 	/**
 	 * Returns the config files for all loaded device profiles, this will include platform-specific ones 
 	 */
-	ENGINE_API void GetProfileConfigFiles(OUT TArray<FString>& OutConfigFiles);
+	UE_API void GetProfileConfigFiles(OUT TArray<FString>& OutConfigFiles);
 
 	/**
 	 * Save the device profiles.
 	 */
-	ENGINE_API void SaveProfiles(bool bSaveToDefaults = false);
+	UE_API void SaveProfiles(bool bSaveToDefaults = false);
 
 	/**
 	 * Get the selected device profile
 	 *
 	 * @return The selected profile.
 	 */
-	ENGINE_API UDeviceProfile* GetActiveProfile() const;
+	UE_API UDeviceProfile* GetActiveProfile() const;
 
 	/** 
 	 * @return The ordered device-profile/fragment chain currently applied by the active device profile (populated when dp.CVarApplyMode > 0; empty otherwise). 
@@ -243,7 +245,7 @@ public:
 	 *
 	 * @return The preview profile.
 	 */
-	ENGINE_API UDeviceProfile* GetPreviewDeviceProfile() const;
+	UE_API UDeviceProfile* GetPreviewDeviceProfile() const;
 
 	/**
 	* Get a list of all possible parent profiles for a given device profile
@@ -251,14 +253,14 @@ public:
 	* @param ChildProfile				- The profile we are looking for potential parents
 	* @param PossibleParentProfiles	- The list of profiles which would be suitable as a parent for the given profile
 	*/
-	ENGINE_API void GetAllPossibleParentProfiles(const UDeviceProfile* ChildProfile, OUT TArray<UDeviceProfile*>& PossibleParentProfiles) const;
+	UE_API void GetAllPossibleParentProfiles(const UDeviceProfile* ChildProfile, OUT TArray<UDeviceProfile*>& PossibleParentProfiles) const;
 
 	/**
 	* Get the current active profile name.
 	*
 	* @return The selected profile.
 	*/
-	ENGINE_API const FString GetActiveDeviceProfileName();
+	UE_API const FString GetActiveDeviceProfileName();
 
 	/**
 	* Get a string containing the current matched fragment list.
@@ -270,7 +272,7 @@ public:
 	* @param bAlphaSort					- If true the Fragments will be in alphabetical order as opposed to application order.
 	* @return csv string of the current matched fragments.
 	*/
-	ENGINE_API const FString GetActiveDeviceProfileMatchedFragmentsString(bool bEnabledOnly, bool bIncludeTags, bool bAlphaSort);
+	UE_API const FString GetActiveDeviceProfileMatchedFragmentsString(bool bEnabledOnly, bool bIncludeTags, bool bAlphaSort);
 
 	/**
 	* Get the selected device profile name, either the platform name, or the name
@@ -279,7 +281,7 @@ public:
 	* @return The selected profile.
 	*/
 	UE_DEPRECATED(4.25, "Use either GetActiveDeviceProfileName to have the current active device profile or GetPlatformDeviceProfileName to have the default one. Note, GetActiveDeviceProfileName will fallback on GetPlatformDeviceProfileName, if there is no active device profile ")
-	static ENGINE_API const FString GetActiveProfileName();
+	static UE_API const FString GetActiveProfileName();
 
 	/**
 	* Get the selected device profile name, either the platform name, or the name
@@ -287,23 +289,23 @@ public:
 	*
 	* @return The selected profile.
 	*/
-	static ENGINE_API const FString GetPlatformDeviceProfileName();
+	static UE_API const FString GetPlatformDeviceProfileName();
 	
 	/** Retrieves the value of a scalability group cvar if it was set by the active device profile. */
-	static ENGINE_API bool GetScalabilityCVar(const FString& CvarName, int32& OutValue);
-	static ENGINE_API bool GetScalabilityCVar(const FString& CvarName, float& OutValue);
+	static UE_API bool GetScalabilityCVar(const FString& CvarName, int32& OutValue);
+	static UE_API bool GetScalabilityCVar(const FString& CvarName, float& OutValue);
 
 	/**
 	* Enable/Disable a tagged fragment of the active device profile.
 	* This unsets the entire cvar DP state, then re-sets the new DP+fragment state.
 	*/
-	ENGINE_API void ChangeTaggedFragmentState(FName FragmentTag, bool bNewState);
+	UE_API void ChangeTaggedFragmentState(FName FragmentTag, bool bNewState);
 
 	/**
 	* Return the selected fragment property from the currently active device profile.
 	* null if the tag is not found.
 	*/
-	ENGINE_API const FSelectedFragmentProperties* GetActiveDeviceProfileFragmentByTag(FName& FragmentTag) const;
+	UE_API const FSelectedFragmentProperties* GetActiveDeviceProfileFragmentByTag(FName& FragmentTag) const;
 
 
 	enum class EDeviceProfileMode : uint8
@@ -338,7 +340,7 @@ public:
 	/**
 	 * Walk the device profile/fragment chain to get the final set ot CVars in a unified way
 	 */
-	static ENGINE_API TMap<FName, FString> GatherDeviceProfileCVars(const FGatherCVarsContext& Context);
+	static UE_API TMap<FName, FString> GatherDeviceProfileCVars(const FGatherCVarsContext& Context);
 
 	UE_DEPRECATED(5.9, "Use GatherDeviceProfileCVars(const FGatherCVarsContext&) instead.")
 	static TMap<FName, FString> GatherDeviceProfileCVars(const FString& DeviceProfileName, EDeviceProfileMode GatherMode)
@@ -349,7 +351,7 @@ public:
 	/**
 	 * Gather all the cvars from the static device profile and then add all of the possible cvars+values from the dynamic/matched rule fragments.
 	 */
-	static ENGINE_API TMap<FName, TSet<FString>> GetAllReferencedDeviceProfileCVars(UDeviceProfile* DeviceProfile);
+	static UE_API TMap<FName, TSet<FString>> GetAllReferencedDeviceProfileCVars(UDeviceProfile* DeviceProfile);
 
 	/**
 	 * Gets the parent chain and fragment that make up the final DP settings
@@ -366,12 +368,12 @@ public:
 	* is taken at file scope to register the cvar callback (forming a pointer to a private member is rejected by
 	* Clang/GCC even though MSVC permits it).
 	*/
-	static ENGINE_API void HandleApplyModeChanged(class IConsoleVariable* Variable);
+	static UE_API void HandleApplyModeChanged(class IConsoleVariable* Variable);
 
 	/** Propagates a dynamic config change (a plugin layer added or removed, a hotfix) to the active profile and any preview. */
-	static ENGINE_API void UpdateCVarsAfterDynamicConfig(const FConfigModificationTracker* ChangeTracker);
+	static UE_API void UpdateCVarsAfterDynamicConfig(const FConfigModificationTracker* ChangeTracker);
 
-	ENGINE_API virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 
 #if WITH_DEV_AUTOMATION_TESTS
 	/**
@@ -380,13 +382,13 @@ public:
 	 * (HandleApplyModeChanged), it tears the active profile down under the outgoing mode and re-applies it under the
 	 * incoming one, so the profile applied at boot never keeps the other mode's bookkeeping.
 	 */
-	static ENGINE_API void SetCVarApplyModeForTesting(TOptional<int32> Mode);
+	static UE_API void SetCVarApplyModeForTesting(TOptional<int32> Mode);
 
 	/**
 	 * Test-only: runs the pass the core ticker runs each tick over dynamic config changes deferred by an operation,
 	 * including the deferred refresh of the editor preview.
 	 */
-	static ENGINE_API void ReconcilePendingDynamicConfigChangesForTesting();
+	static UE_API void ReconcilePendingDynamicConfigChangesForTesting();
 #endif
 
 private:
@@ -395,39 +397,39 @@ private:
 	 *
 	 * @param DeviceProfileName - The profile name.
 	 */
-	ENGINE_API void SetActiveDeviceProfile( UDeviceProfile* DeviceProfile );
+	UE_API void SetActiveDeviceProfile( UDeviceProfile* DeviceProfile );
 
 	/**
 	* Override CVar value change callback
 	*/
-	ENGINE_API void HandleDeviceProfileOverrideChange();
+	UE_API void HandleDeviceProfileOverrideChange();
 
 	/** Sees if two profiles are considered identical for saving */
-	ENGINE_API bool AreProfilesTheSame(UDeviceProfile* Profile1, UDeviceProfile* Profile2) const;
+	UE_API bool AreProfilesTheSame(UDeviceProfile* Profile1, UDeviceProfile* Profile2) const;
 
 	/** Sees if the texture settings are the same between two profiles */
-	ENGINE_API bool AreTextureGroupsTheSame(UDeviceProfile* Profile1, UDeviceProfile* Profile2) const;
+	UE_API bool AreTextureGroupsTheSame(UDeviceProfile* Profile1, UDeviceProfile* Profile2) const;
 
 	/**
 	 * Perform the processing of ini sections, going up to parents, etc. Depending on runtime vs editor processing of another platform,
 	 * the Mode will control how the settings are handled
 	 */
-	static ENGINE_API void SetDeviceProfileCVars(const FString& DeviceProfileName);
+	static UE_API void SetDeviceProfileCVars(const FString& DeviceProfileName);
 
 	/** Read and discover all of the possible fragments referenced by the matching rules. Returns an array containing the names of fragments selected. */
-	static ENGINE_API TArray<FString> FindAllReferencedFragmentsFromMatchedRules(const FString& ParentDP, FConfigCacheIni* ConfigSystem);
+	static UE_API TArray<FString> FindAllReferencedFragmentsFromMatchedRules(const FString& ParentDP, FConfigCacheIni* ConfigSystem);
 
 	/** Get the current platform's the selector module. Can return null */
-	static ENGINE_API class IDeviceProfileSelectorModule* GetDeviceProfileSelectorModule();
+	static UE_API class IDeviceProfileSelectorModule* GetDeviceProfileSelectorModule();
 
 public:
 #if ALLOW_OTHER_PLATFORM_CONFIG && WITH_EDITOR
 	/** Get another platform's selector module. Can return null */
-	static ENGINE_API class IDeviceProfileSelectorModule* GetPreviewDeviceProfileSelectorModule(class FConfigCacheIni* PreviewConfigSystem);
+	static UE_API class IDeviceProfileSelectorModule* GetPreviewDeviceProfileSelectorModule(class FConfigCacheIni* PreviewConfigSystem);
 #endif
 
-	static ENGINE_API class UDeviceProfileManager* DeviceProfileManagerSingleton;
-	static ENGINE_API UDeviceProfileManager& Get(bool bFromPostCDOContruct = false);
+	static UE_API class UDeviceProfileManager* DeviceProfileManagerSingleton;
+	static UE_API UDeviceProfileManager& Get(bool bFromPostCDOContruct = false);
 
 	virtual void PostCDOContruct() override
 	{
@@ -469,14 +471,14 @@ private:
 	// if a dynamic config change modifies the chain. See GetDPChain() for data structure.
 	// Static (process-global, like PushedSettings) so the static SetDeviceProfileCVars/RestorePushedState can
 	// record and read it without forcing early singleton creation via Get().
-	static ENGINE_API TArray<TTuple<FName, FString>> ActiveDeviceProfileChain;
+	static UE_API TArray<TTuple<FName, FString>> ActiveDeviceProfileChain;
 
 	// Add to profile to get load time backup
-	static ENGINE_API FString BackupSuffix;
+	static UE_API FString BackupSuffix;
 
 	// Original values of all the CVars modified by the DP.
 	// Used to undo the DP before applying new state.
-	static ENGINE_API TMap<FString, FPushedCVarSetting> PushedSettings;
+	static UE_API TMap<FString, FPushedCVarSetting> PushedSettings;
 
 	// Holds the device profile that has been overridden, null no override active.
 	UDeviceProfile* BaseDeviceProfile = nullptr;
@@ -490,7 +492,7 @@ private:
 #endif
 
 	// Stores any scalability group settings set by the active device profile.
-	static ENGINE_API TMap<FString, FString> DeviceProfileScalabilityCVars;
+	static UE_API TMap<FString, FString> DeviceProfileScalabilityCVars;
 
 	// Operations run their work inside this scope; a callback requesting one while it is held is rejected. When it ends,
 	// a dynamic config change notified meanwhile is reconciled, before the sinks and delegates that follow the operation;
@@ -523,10 +525,10 @@ private:
 	static void RefreshDeviceProfileScalabilityCVars();
 
 	// Stores any scalability group settings set by the preview device profile.
-	static ENGINE_API TMap<FString, FString> PreviewDeviceProfileScalabilityCVars;
+	static UE_API TMap<FString, FString> PreviewDeviceProfileScalabilityCVars;
 	
 	// The list of fragments that have been selected by the active profile.
-	static ENGINE_API TArray<FSelectedFragmentProperties> PlatformFragmentsSelected;
+	static UE_API TArray<FSelectedFragmentProperties> PlatformFragmentsSelected;
 	// The active profile's selection, matched once against the config system that holds the profile, keeping the
 	// toggles of the selection it replaces; after ResetPlatformFragmentsSelected or RefreshPlatformFragmentsSelected the
 	// next call matches again. Any other profile gets a match that is not kept.
@@ -545,3 +547,5 @@ private:
 	static void ResetPlatformFragmentsSelected();
 	static TArray<TTuple<FName, FString>> GetDPChain(const FString& DeviceProfileName, FConfigCacheIni* ConfigSystem, const TArray<FSelectedFragmentProperties>& Fragments);
 };
+
+#undef UE_API

@@ -8,6 +8,8 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API ENGINECORE_API
+
 enum EShaderPlatform : uint16;
 
 namespace Scalability
@@ -95,71 +97,71 @@ namespace Scalability
 
 		// Sets all other settings based on an overall value
 		// @param Value 0:low, 1:medium, 2:high, 3:epic, 4:cinematic (gets clamped if needed)
-		ENGINE_API void SetFromSingleQualityLevel(int32 Value);
+		UE_API void SetFromSingleQualityLevel(int32 Value);
 
 		// Sets all other settings based on an overall value, but relative to the maximum.
 		// @param Value 0: maximum level, 1: maximumlevel -1, etc
-		ENGINE_API void SetFromSingleQualityLevelRelativeToMax(int32 Value);
+		UE_API void SetFromSingleQualityLevelRelativeToMax(int32 Value);
 
 		// Returns the overall value if all settings are set to the same thing
 		// @param Value -1:custom, 0:low, 1:medium, 2:high, 3:epic, 4:cinematic
-		ENGINE_API int32 GetSingleQualityLevel() const;
+		UE_API int32 GetSingleQualityLevel() const;
 
 		// Returns the minimum set quality level from all settings
 		// @param Value -1:custom, 0:low, 1:medium, 2:high, 3:epic, 4:cinematic
-		ENGINE_API int32 GetMinQualityLevel() const;
+		UE_API int32 GetMinQualityLevel() const;
 
 		// Sets view distance quality
 		// @param Value 0:low, 1:medium, 2:high, 3:epic, 4:cinematic (gets clamped if needed)
-		ENGINE_API void SetViewDistanceQuality(int32 Value);
+		UE_API void SetViewDistanceQuality(int32 Value);
 
 		// Sets anti-aliasing quality
 		// @param Value 0:low, 1:medium, 2:high, 3:epic, 4:cinematic (gets clamped if needed)
-		ENGINE_API void SetAntiAliasingQuality(int32 Value);
+		UE_API void SetAntiAliasingQuality(int32 Value);
 
 		// Sets shadow quality
 		// @param Value 0:low, 1:medium, 2:high, 3:epic, 4:cinematic (gets clamped if needed)
-		ENGINE_API void SetShadowQuality(int32 Value);
+		UE_API void SetShadowQuality(int32 Value);
 
 		// Sets shadow quality
 		// @param Value 0:low, 1:medium, 2:high, 3:epic, 4:cinematic (gets clamped if needed)
-		ENGINE_API void SetGlobalIlluminationQuality(int32 Value);
+		UE_API void SetGlobalIlluminationQuality(int32 Value);
 
 		// Sets shadow quality
 		// @param Value 0:low, 1:medium, 2:high, 3:epic, 4:cinematic (gets clamped if needed)
-		ENGINE_API void SetReflectionQuality(int32 Value);
+		UE_API void SetReflectionQuality(int32 Value);
 
 		// Sets the post-processing quality
 		// @param Value 0:low, 1:medium, 2:high, 3:epic, 4:cinematic (gets clamped if needed)
-		ENGINE_API void SetPostProcessQuality(int32 Value);
+		UE_API void SetPostProcessQuality(int32 Value);
 
 		// Sets the texture quality
 		// @param Value 0:low, 1:medium, 2:high, 3:epic, 4:cinematic (gets clamped if needed)
-		ENGINE_API void SetTextureQuality(int32 Value);
+		UE_API void SetTextureQuality(int32 Value);
 
 		// Sets the visual effects quality
 		// @param Value 0:low, 1:medium, 2:high, 3:epic, 4:cinematic (gets clamped if needed)
-		ENGINE_API void SetEffectsQuality(int32 Value);
+		UE_API void SetEffectsQuality(int32 Value);
 
 		// Sets the foliage quality
 		// @param Value 0:low, 1:medium, 2:high, 3:epic, 4:cinematic (gets clamped if needed)
-		ENGINE_API void SetFoliageQuality(int32 Value);
+		UE_API void SetFoliageQuality(int32 Value);
 
 		// Sets the shading quality
 		// @param Value 0:low, 1:medium, 2:high, 3:epic, 4:cinematic (gets clamped if needed)
-		ENGINE_API void SetShadingQuality(int32 Value);
+		UE_API void SetShadingQuality(int32 Value);
 
 		// Sets the landscape quality
 		// @param Value 0:low, 1:medium, 2:high, 3:epic, 4:cinematic (gets clamped if needed)
-		ENGINE_API void SetLandscapeQuality(int32 Value);
+		UE_API void SetLandscapeQuality(int32 Value);
 
-		ENGINE_API void SetBenchmarkFallback();
+		UE_API void SetBenchmarkFallback();
 
-		ENGINE_API void SetDefaults();
+		UE_API void SetDefaults();
 	};
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnScalabilitySettingsChanged, const Scalability::FQualityLevels&);
-	ENGINE_API extern FOnScalabilitySettingsChanged OnScalabilitySettingsChanged;
+	UE_API extern FOnScalabilitySettingsChanged OnScalabilitySettingsChanged;
 
 	/** Structure holding the details of a preset. */
 	struct FResolutionPreset
@@ -169,74 +171,67 @@ namespace Scalability
 		float ResolutionQuality = 100.0f;
 	};
 
-	ENGINE_API TArray<FResolutionPreset> GetResolutionPresets();
+	UE_API TArray<FResolutionPreset> GetResolutionPresets();
 
 	/** This is the only suggested way to set the current state - don't set CVars directly **/
-	ENGINE_API void SetQualityLevels(const FQualityLevels& QualityLevels, bool bForce = false);
+	UE_API void SetQualityLevels(const FQualityLevels& QualityLevels, bool bForce = false);
 
 #if WITH_EDITOR
-	ENGINE_API void ApplyCachedQualityLevels();
+	UE_API void ApplyCachedQualityLevels();
 	/** Gets the default quality level from the Device Profile or system defaults */
-	ENGINE_API FQualityLevels GetDefaultQualityLevels();
+	UE_API FQualityLevels GetDefaultQualityLevels();
 	/** Resets the Quality Levels to the Device Profile or system defaults */
-	ENGINE_API void ResetQualityLevelsToDefault();
+	UE_API void ResetQualityLevelsToDefault();
 #endif
 
 	/** This is the only suggested way to get the current state - don't get CVars directly */
-	ENGINE_API FQualityLevels GetQualityLevels();
+	UE_API FQualityLevels GetQualityLevels();
 
 	/** Applies quality levels for temporary status which will NOT be saved to user settings e.g. mobile device low-power mode.
 		Originally active settings are backed-up or restored on toggle. */
-	ENGINE_API void ToggleTemporaryQualityLevels(bool bEnable, const FQualityLevels& QualityLevelsOverride = FQualityLevels());
+	UE_API void ToggleTemporaryQualityLevels(bool bEnable, const FQualityLevels& QualityLevelsOverride = FQualityLevels());
 
 	/** Are active scalability settings a temporary override. */
-	ENGINE_API bool IsTemporaryQualityLevelActive();
+	UE_API bool IsTemporaryQualityLevelActive();
 
 	/** Gets the effects quality directly for the passed thread.
 	*
 	* @param bGameThread	If true, the game thread value for the CVar is returned, otherwise the render thread value is returned. Useful when accessing the CVar from a game task.
 	*/
-	ENGINE_API int32 GetEffectsQualityDirect(bool bGameThread);
+	UE_API int32 GetEffectsQualityDirect(bool bGameThread);
 
 	/**  */
-	ENGINE_API void InitScalabilitySystem();
+	UE_API void InitScalabilitySystem();
 
 	/** @param IniName e.g. GEditorPerProjectIni or GGameUserSettingsIni */
-	ENGINE_API void LoadState(const FString& IniName);
+	UE_API void LoadState(const FString& IniName);
 
 	/**
 	 * @param IniName e.g. GEditorPerProjectIni or GGameUserSettingsIni
 	 * @param Section the section to load from
 	 */
-	ENGINE_API void LoadState(const FString& IniName, const TCHAR* Section);
+	UE_API void LoadState(const FString& IniName, const TCHAR* Section);
 	
 	/** @param IniName e.g. GEditorPerProjectIni or GGameUserSettingsIni */
-	ENGINE_API void SaveState(const FString& IniName);
+	UE_API void SaveState(const FString& IniName);
 	
 	/** 
 	 * @param IniName e.g. GEditorPerProjectIni or GGameUserSettingsIni 
 	 * @param Section the section to save into
 	 */
-	ENGINE_API void SaveState(const FString& IniName, const TCHAR* Section);
-
-	/**
-	 * Sends an analytic event with all quality level data
-	 *
-	 * @param bAutoApplied	Whether or not the quality levels were auto-applied (true) or applied by the user (false).
-	 */
-	ENGINE_API void RecordQualityLevelsAnalytics(bool bAutoApplied);
+	UE_API void SaveState(const FString& IniName, const TCHAR* Section);
 
 	/** Compute scalability quality levels from existing CPU and GPU perf indices **/
-	ENGINE_API FQualityLevels ComputeQualityLevelsFromPerfIndex(float CPUPerfIndex, float GPUPerfIndex);
+	UE_API FQualityLevels ComputeQualityLevelsFromPerfIndex(float CPUPerfIndex, float GPUPerfIndex);
 	
 	/** Run synthbenchmark and configure scalability based on results **/
-	ENGINE_API FQualityLevels BenchmarkQualityLevels(uint32 WorkScale=10, float CPUMultiplier = 1.0f, float GPUMultiplier = 1.0f);
+	UE_API FQualityLevels BenchmarkQualityLevels(uint32 WorkScale=10, float CPUMultiplier = 1.0f, float GPUMultiplier = 1.0f);
 
 	/** Process a console command line **/
-	ENGINE_API void ProcessCommand(const TCHAR* Cmd, FOutputDevice& Ar);
+	UE_API void ProcessCommand(const TCHAR* Cmd, FOutputDevice& Ar);
 
 	/** Returns the number of steps for each quality level */
-	ENGINE_API FQualityLevels GetQualityLevelCounts();
+	UE_API FQualityLevels GetQualityLevelCounts();
 
 	/** Minimum single axis scale for render resolution */
 	inline constexpr float MinResolutionScale = 0.0f;
@@ -245,17 +240,22 @@ namespace Scalability
 	inline constexpr float MaxResolutionScale = 100.0f;
 
 	UE_DEPRECATED(5.3, "Uses FLegacyScreenPercentageDriver::GetCVarResolutionFraction() instead")
-	ENGINE_API float GetResolutionScreenPercentage();
+	UE_API float GetResolutionScreenPercentage();
 
 	/** Returns a human readable name for a scalability quality level */
-	ENGINE_API FText GetScalabilityNameFromQualityLevel(int32 QualityLevel);
+	UE_API FText GetScalabilityNameFromQualityLevel(int32 QualityLevel);
 
 #if WITH_EDITOR
 	/** Set an Editor preview scalability platform */
-	void ENGINE_API ChangeScalabilityPreviewPlatform(FName NewPlatformScalabilityName, const EShaderPlatform& ShaderPlatform);
+	UE_API void ChangeScalabilityPreviewPlatform(FName NewPlatformScalabilityName, const EShaderPlatform& ShaderPlatform);
+
+	/** Set by the editor: whether a preview platform is active */
+	UE_API extern bool (*IsPreviewPlatformActive)();
 #endif
 
-	ENGINE_API FText GetQualityLevelText(int32 Value, int32 NumLevels);
+	UE_API FText GetQualityLevelText(int32 Value, int32 NumLevels);
 
-	ENGINE_API FString GetScalabilitySectionString(const TCHAR* InGroupName, int32 InQualityLevel, int32 InNumLevels);
+	UE_API FString GetScalabilitySectionString(const TCHAR* InGroupName, int32 InQualityLevel, int32 InNumLevels);
 }
+
+#undef UE_API

@@ -10,6 +10,7 @@
 #include "RHIStaticStates.h"
 #include "SceneView.h"
 #include "Async/ParallelFor.h"
+#include "Misc/DelayedAutoRegister.h"
 #include "LightMap.h"
 #include "LightSceneProxy.h"
 #include "ShadowMap.h"
@@ -1182,6 +1183,8 @@ void InitializeSharedSamplerStates()
 		BeginInitResource(Clamp_WorldGroupSettings);
 	}
 }
+
+static FDelayedAutoRegisterHelper GInitializeSharedSamplerStates(EDelayedRegisterRunPhase::DeviceProfileManagerReady, [] { InitializeSharedSamplerStates(); });
 
 void FLightCacheInterface::CreatePrecomputedLightingUniformBuffer_RenderingThread(ERHIFeatureLevel::Type FeatureLevel)
 {
