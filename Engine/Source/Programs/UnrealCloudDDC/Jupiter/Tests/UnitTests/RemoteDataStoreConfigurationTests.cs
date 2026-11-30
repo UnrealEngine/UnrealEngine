@@ -3,11 +3,13 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using Jupiter.Common;
 using Jupiter.DataStore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Moq;
 
 namespace Jupiter.Tests.Unit;
 
@@ -100,6 +102,8 @@ public class RemoteDataStoreConfigurationTests
 		IConfiguration configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).AddInMemoryCollection(overrides).Build();
 		ServiceCollection services = new ServiceCollection();
 		services.AddLogging();
+		// BaseStartup normally registers this; the replication settings validator depends on it.
+		services.AddSingleton(Mock.Of<INamespacePolicyResolver>());
 		new SettingsStartup(configuration).ConfigureSettings(services);
 		return services.BuildServiceProvider();
 	}
