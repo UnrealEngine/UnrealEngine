@@ -111,6 +111,9 @@ add_spvtools_unittest(TARGET opt
        scalar_replacement_test.cpp
        set_spec_const_default_value_test.cpp
        simplification_test.cpp
+# UE Change Begin: Sort globals into a canonical order
+       sort_globals_test.cpp
+# UE Change End: Sort globals into a canonical order
        split_combined_image_sampler_pass_test.cpp
        spread_volatile_semantics_test.cpp
        strength_reduction_test.cpp

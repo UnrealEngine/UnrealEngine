@@ -716,6 +716,10 @@ bool Optimizer::RegisterPassFromFlag(const std::string& flag,
     RegisterPass(CreateResolveBindingConflictsPass());
   } else if (pass_name == "canonicalize-ids") {
     RegisterPass(CreateCanonicalizeIdsPass());
+// UE Change Begin: Sort globals into a canonical order
+  } else if (pass_name == "sort-globals") {
+    RegisterPass(CreateSortGlobalsPass());
+// UE Change End: Sort globals into a canonical order
     // UE Change Begin: Interface variable scalar replacement pass rewrite
   } else if (pass_name == "adv-interface-variable-scalar-replacement") {
     bool process_matrices = true;
@@ -1331,6 +1335,13 @@ Optimizer::PassToken CreateCanonicalizeIdsPass() {
   return MakeUnique<Optimizer::PassToken::Impl>(
       MakeUnique<opt::CanonicalizeIdsPass>());
 }
+
+// UE Change Begin: Sort globals into a canonical order
+Optimizer::PassToken CreateSortGlobalsPass() {
+  return MakeUnique<Optimizer::PassToken::Impl>(
+      MakeUnique<opt::SortGlobalsPass>());
+}
+// UE Change End: Sort globals into a canonical order
 
 // UE Change Begin: Added support for Android driver patch pass to fix platform specific issues
 Optimizer::PassToken CreateAndroidDriverPatchPass() {

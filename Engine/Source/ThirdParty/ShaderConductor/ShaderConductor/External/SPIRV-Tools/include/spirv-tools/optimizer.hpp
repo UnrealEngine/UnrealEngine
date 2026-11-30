@@ -1106,6 +1106,18 @@ Optimizer::PassToken CreateResolveBindingConflictsPass();
 // --strip-debug because this pass will use OpName to canonicalize IDs. i.e. Run
 // --strip-debug after this pass.
 Optimizer::PassToken CreateCanonicalizeIdsPass();
+
+// UE Change Begin: Sort globals into a canonical order
+// Creates a sort globals pass.
+// The pass sorts the types, constants and global variables of the module into
+// an order that depends only on what they are: by how deep their operands
+// go, then by opcode, operands and decorations.  It does not depend on the
+// ids, the names or the order the definitions came in, so two modules that
+// only differ by the order a front end happened to define the same globals in
+// get the same order.  The ids are not changed: run the compact ids pass after
+// this one to make such modules the same binary.
+Optimizer::PassToken CreateSortGlobalsPass();
+// UE Change End: Sort globals into a canonical order
 }  // namespace spvtools
 
 #endif  // INCLUDE_SPIRV_TOOLS_OPTIMIZER_HPP_
