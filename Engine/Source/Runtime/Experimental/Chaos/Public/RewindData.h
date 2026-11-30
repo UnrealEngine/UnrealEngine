@@ -1928,6 +1928,16 @@ public:
 	 *  Used during adaptive resim coalescing to skip intermediate frames. */
 	void SkipFrames(int32 NumFramesToSkip);
 
+	/**
+	 * Bracket a coalesced resim step that simulates frames GroupStartFrame..TargetFrame in one larger step, with p.Resim.WriteCoalescedFrameHistory.
+	 * Call BeginCoalescedStep at GroupStartFrame, after the targets of that frame and before its push data and SimCommands: it caches the state
+	 * of GroupStartFrame like a normal frame. The cache inside the step then records the other properties under TargetFrame, and
+	 * EndCoalescedStep, after the step, writes interpolated position, rotation and velocity history for the merged frames.
+	 * Without this, a later server state for a merged frame is compared against the state of GroupStartFrame and can trigger a false rewind.
+	 */
+	UE_INTERNAL void BeginCoalescedStep(int32 GroupStartFrame, int32 TargetFrame);
+	UE_INTERNAL void EndCoalescedStep();
+
 	bool IsResim() const
 	{
 		return CurFrame < LatestFrame;
@@ -2065,6 +2075,10 @@ public:
 	/** Set if RewindData optimizations should be enabled or not. 
 	* Effect: Only alter the minimum required properties during a resim for particles not marked for FullResim */
 	void SetRewindDataOptimization(bool InRewindDataOptimization) { bRewindDataOptimization = InRewindDataOptimization; }
+
+	/** True when a coalesced resim step writes history for its merged frames, see BeginCoalescedStep. The step then applies the server targets
+	  * of its first frame, before the skipped frames, instead of those of its last frame. */
+	UE_INTERNAL bool WritesCoalescedFrameHistory() const;
 
 	/** Check if RewindData optimizations are enabled */
 	bool GetRewindDataOptimization() const { return bRewindDataOptimization; }
@@ -2370,6 +2384,25 @@ private:
 	bool bResimDrivenExternally = false;	//See SetResimDrivenExternally
 	int32 ResimFrame = INDEX_NONE;
 
+	struct FCoalescedStartState
+	{
+		FGeometryParticleHandle* Particle = nullptr;
+		FVec3 X;
+		FRotation3 R;
+		FVec3 V;
+		FVec3 W;
+		/** The particle matched its history at the start of the step and the merged solve did not move it off, so its merged-frame
+		  * entries stay valid and EndCoalescedStep keeps them. See CheckCoalescedStepDivergence. */
+		bool bInSync = false;
+	};
+
+	// See BeginCoalescedStep. INDEX_NONE outside a coalesced step.
+	int32 CoalescedGroupStartFrame = INDEX_NONE;
+	int32 CoalescedTargetFrame = INDEX_NONE;
+	TArray<FCoalescedStartState> CoalescedStartStates;
+	/** The particles in CoalescedStartStates, so RecordCoalescedStartState finds a duplicate in constant time. */
+	TSet<const FGeometryParticleHandle*> CoalescedStartParticles;
+
 	// Frame on which RequestResimulation last accepted a request
 	int32 LastResimAcceptedOnFrame = INDEX_NONE;
 
@@ -2458,6 +2491,14 @@ private:
 	/** Mark Info's object HardDesync when its state differs from the recorded history. CallSite names the caller in the resim sync log. */
 	template <bool bSkipDynamics, typename TDirtyInfo>
 	void DesyncIfNecessary(TDirtyInfo& Info, const FFrameAndPhase FrameAndPhase, const TCHAR* CallSite);
+
+	/** Remember the pre-step state of a particle with history in a coalesced step, as the start point of the interpolation. bInSync is true
+	  * when the particle still matches its history, so EndCoalescedStep writes its merged frames only if the merged solve moves it off. */
+	void RecordCoalescedStartState(FGeometryParticleHandle& Handle, bool bInSync);
+
+	/** In FinishFrame of a coalesced step: desync a particle that was in sync at the start of the step but whose end state no longer matches
+	  * its history, and clear its merged-frame position and velocity entries, so EndCoalescedStep writes them instead of keeping those of the old path. */
+	void CheckCoalescedStepDivergence(const FFrameAndPhase FutureFrame);
 
 	void CachePreResimState(FGeometryParticleHandle& Handle);
 

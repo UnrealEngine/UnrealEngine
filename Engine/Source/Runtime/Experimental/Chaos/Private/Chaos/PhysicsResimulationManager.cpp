@@ -1362,6 +1362,10 @@ namespace Chaos
 								const bool bStepNonResimParticlesOnSkippedFrames = !(bSkipStepNonResimParticlesOnCoalescedFrames
 									&& bTargetStepHasPushData
 									&& Solver.MRewindData->GetRewindDataOptimization());
+								// With the coalesced frame history the step starts from the state of its first frame, so the targets of that frame are
+								// its entry point: they are applied before the push data and SimCommands of the merged frames, as in a normal frame.
+								const bool bWriteCoalescedFrameHistory = ActualMultiplier > 1 && bTargetStepHasPushData
+									&& Solver.MRewindData->WritesCoalescedFrameHistory();
 								for (int32 Skip = Step; Skip < TargetStep; ++Skip)
 								{
 									FPushPhysicsData* SkippedPD = ((LastStep - Skip) < RecordedPushData.Num()) ? RecordedPushData[LastStep - Skip] : nullptr;
@@ -1384,6 +1388,17 @@ namespace Chaos
 									if (!bFirst && !Solver.bUseCollisionResimCache && (bStepNonResimParticlesOnSkippedFrames || bSkippedFrameRunsSimCommands))
 									{
 										Solver.MRewindData->StepNonResimParticles(Skip);
+									}
+
+									if (bWriteCoalescedFrameHistory && Skip == Step)
+									{
+										if (PhysicsReplicationCVars::ResimulationCVars::bApplyTargetsWhileResimulating || bFirst)
+										{
+											Solver.MRewindData->ApplyTargets(Step, bFirst);
+										}
+
+										// Caches the state of the first frame before its push data and SimCommands, like a normal frame.
+										Solver.MRewindData->BeginCoalescedStep(Step, TargetStep);
 									}
 
 									Solver.SetSolverTime(Solver.GetSolverTime() + FixedDt);
@@ -1421,7 +1436,8 @@ namespace Chaos
 										Solver.MRewindData->StepNonResimParticles(TargetStep);
 									}
 
-									if (PhysicsReplicationCVars::ResimulationCVars::bApplyTargetsWhileResimulating || bFirst)
+									// With the coalesced frame history the targets of the first frame were applied before the skipped frames.
+									if (!bWriteCoalescedFrameHistory && (PhysicsReplicationCVars::ResimulationCVars::bApplyTargetsWhileResimulating || bFirst))
 									{
 										// Update all the particles having received a target from the server
 										Solver.MRewindData->ApplyTargets(TargetStep, bFirst);
@@ -1516,6 +1532,10 @@ namespace Chaos
 #if CSV_PROFILER_STATS
 									FCsvProfiler::BeginStat("ResimulationOverhead", CSV_CATEGORY_INDEX(NetworkPhysics), "CSV_ResimulationOverhead");
 #endif
+									if (ActualMultiplier > 1)
+									{
+										Solver.MRewindData->EndCoalescedStep();
+									}
 									{
 										QUICK_SCOPE_CYCLE_COUNTER(ChaosRewindAndResim_RewindCallback_PostResimStep_Internal);
 										Solver.MRewindCallback->PostResimStep_Internal(TargetStep);

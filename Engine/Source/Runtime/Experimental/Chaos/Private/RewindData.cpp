@@ -89,6 +89,12 @@ namespace Chaos
 			TEXT("p.Resim.DeferParticleViewUpdates"),
 			bDeferParticleViewUpdates,
 			TEXT("In RewindToFrame, ApplyTargets and StepNonResimParticles (StepNonResimParticles only with p.Resim.RewindDataOptimization), refresh the particle views once at the end instead of after every particle enable, disable or state change."));
+
+		bool bWriteCoalescedFrameHistory = false;
+		static FAutoConsoleVariableRef CVarWriteCoalescedFrameHistory(
+			TEXT("p.Resim.WriteCoalescedFrameHistory"),
+			bWriteCoalescedFrameHistory,
+			TEXT("With adaptive resim coalescing, record the history of a coalesced step under the first frame of the group (instead of the last) and write interpolated position and velocity history for the merged frames. The coalesced step then also applies the server targets of the first frame of the group instead of the last. Requires p.Resim.RewindDataOptimization."));
 	}
 	
 	namespace ResimDefines
@@ -1859,6 +1865,8 @@ void FRewindData::FinishFrame()
 			}
 		};
 
+		CheckCoalescedStepDivergence(FutureFrame);
+
 		bool bIsFinalResim = IsFinalResim();
 
 		if (!bIsFinalResim)
@@ -1886,6 +1894,187 @@ void FRewindData::SkipFrames(int32 NumFramesToSkip)
 	// these frames were already saved during the original simulation.
 	CurFrame += NumFramesToSkip;
 	LatestFrame = FMath::Max(LatestFrame, CurFrame);
+}
+
+void FRewindData::BeginCoalescedStep(int32 GroupStartFrame, int32 TargetFrame)
+{
+	if (!WritesCoalescedFrameHistory() || !IsResim() || TargetFrame <= GroupStartFrame)
+	{
+		return;
+	}
+
+	if (!ensure(CurFrame == GroupStartFrame))
+	{
+		return;
+	}
+
+	CoalescedGroupStartFrame = GroupStartFrame;
+	CoalescedTargetFrame = TargetFrame;
+	CoalescedStartStates.Reset();
+	CoalescedStartParticles.Reset();
+
+	// The PrePushData state of the first frame, before the push data and SimCommands of the merged frames go on top of it. Also records the
+	// start states of the interpolation.
+	CacheCurrentDirtyData(FFrameAndPhase::PrePushData);
+}
+
+bool FRewindData::WritesCoalescedFrameHistory() const
+{
+	return ResimConsoleVars::bWriteCoalescedFrameHistory && bRewindDataOptimization;
+}
+
+void FRewindData::RecordCoalescedStartState(FGeometryParticleHandle& Handle, const bool bInSync)
+{
+	bool bAlreadyRecorded = false;
+	CoalescedStartParticles.Add(&Handle, &bAlreadyRecorded);
+	if (bAlreadyRecorded)
+	{
+		return;
+	}
+
+	FCoalescedStartState& Start = CoalescedStartStates.AddDefaulted_GetRef();
+	Start.Particle = &Handle;
+	Start.bInSync = bInSync;
+	Start.X = Handle.GetX();
+	Start.R = Handle.GetR();
+	if (const FKinematicGeometryParticleHandle* Kinematic = Handle.CastToKinematicParticle())
+	{
+		Start.V = Kinematic->GetV();
+		Start.W = Kinematic->GetW();
+	}
+	else
+	{
+		Start.V = FVec3::ZeroVector;
+		Start.W = FVec3::ZeroVector;
+	}
+}
+
+void FRewindData::CheckCoalescedStepDivergence(const FFrameAndPhase FutureFrame)
+{
+	if (CoalescedGroupStartFrame == INDEX_NONE || FutureFrame.Frame != CoalescedTargetFrame + 1)
+	{
+		return;
+	}
+
+	const FFrameAndPhase FirstMergedFrame{ CoalescedGroupStartFrame + 1, FFrameAndPhase::PrePushData };
+	for (FCoalescedStartState& Start : CoalescedStartStates)
+	{
+		if (!Start.bInSync)
+		{
+			continue;
+		}
+
+		FDirtyParticleInfo* DirtyParticleInfo = FindDirtyObj(*Start.Particle);
+		if (DirtyParticleInfo == nullptr)
+		{
+			continue;
+		}
+
+		// The same test as the cache of the next step, but that one would clear the history only from FutureFrame on, and the merged frames
+		// would keep the entries of the old path. Dynamics are skipped like in the non-optimized FinishFrame test, since the solver does not
+		// change them.
+		DesyncIfNecessary</*bSkipDynamics=*/true>(*DirtyParticleInfo, FutureFrame, TEXT("CheckCoalescedStepDivergence"));
+		if (Start.Particle->SyncState() != ESyncState::InSync)
+		{
+			// Only the position and velocity of the merged frames come from the merged solve, EndCoalescedStep writes them. The particle was in
+			// sync at the start of the step, so its other entries for the merged frames stay valid; DesyncObject cleared them from FutureFrame on.
+			FGeometryParticleStateBase& History = DirtyParticleInfo->GetHistory();
+			History.ParticlePositionRotation.ClearEntryAndFuture(FirstMergedFrame);
+			History.Velocities.ClearEntryAndFuture(FirstMergedFrame);
+			Start.bInSync = false;
+		}
+	}
+}
+
+void FRewindData::EndCoalescedStep()
+{
+	if (CoalescedGroupStartFrame == INDEX_NONE)
+	{
+		return;
+	}
+
+	QUICK_SCOPE_CYCLE_COUNTER(ChaosRewindAndResim_WriteCoalescedFrameHistory);
+
+	// The particle now holds the state at the start of CoalescedTargetFrame + 1, the end point of the interpolation.
+	const FReal NumIntervals = static_cast<FReal>(CoalescedTargetFrame + 1 - CoalescedGroupStartFrame);
+
+	// The property buffers require non-decreasing writes. A later entry means something else already recorded this range. An empty buffer
+	// reads the current value for every frame, which is the end state of the step, so it takes the entries too.
+	auto CanWriteAt = [](const auto& Property, const FFrameAndPhase FrameAndPhase)
+	{
+		FFrameAndPhase HeadFrameAndPhase{ 0, FFrameAndPhase::PrePushData };
+		return !Property.GetHeadFrameAndPhase(HeadFrameAndPhase) || HeadFrameAndPhase < FrameAndPhase;
+	};
+	const FFrameAndPhase StartFrameAndPhase{ CoalescedGroupStartFrame, FFrameAndPhase::PrePushData };
+
+	for (const FCoalescedStartState& Start : CoalescedStartStates)
+	{
+		if (Start.bInSync)
+		{
+			// Its merged-frame entries still match, see CheckCoalescedStepDivergence.
+			continue;
+		}
+
+		FGeometryParticleHandle* Particle = Start.Particle;
+		FDirtyParticleInfo* DirtyParticleInfo = FindDirtyObj(*Particle);
+		if (DirtyParticleInfo == nullptr)
+		{
+			continue;
+		}
+
+		FGeometryParticleStateBase& History = DirtyParticleInfo->GetHistory();
+		const FKinematicGeometryParticleHandle* Kinematic = Particle->CastToKinematicParticle();
+		const FVec3 EndX = Particle->GetX();
+		const FRotation3 EndR = Particle->GetR();
+
+		// A particle that was in sync at the start has no entry of its own for the first frame if a later entry covered it, and the
+		// divergence check cleared that one.
+		if (CanWriteAt(History.ParticlePositionRotation, StartFrameAndPhase))
+		{
+			if (FParticlePositionRotation* Data = History.ParticlePositionRotation.WriteAccessNonDecreasing(StartFrameAndPhase, PropertiesPool))
+			{
+				Data->SetX(Start.X);
+				Data->SetR(Start.R);
+			}
+		}
+		if (Kinematic != nullptr && CanWriteAt(History.Velocities, StartFrameAndPhase))
+		{
+			if (FParticleVelocities* Data = History.Velocities.WriteAccessNonDecreasing(StartFrameAndPhase, PropertiesPool))
+			{
+				Data->SetV(Start.V);
+				Data->SetW(Start.W);
+			}
+		}
+
+		for (int32 Frame = CoalescedGroupStartFrame + 1; Frame <= CoalescedTargetFrame; ++Frame)
+		{
+			const FReal Alpha = static_cast<FReal>(Frame - CoalescedGroupStartFrame) / NumIntervals;
+			const FFrameAndPhase FrameAndPhase{ Frame, FFrameAndPhase::PrePushData };
+
+			if (CanWriteAt(History.ParticlePositionRotation, FrameAndPhase))
+			{
+				if (FParticlePositionRotation* Data = History.ParticlePositionRotation.WriteAccessNonDecreasing(FrameAndPhase, PropertiesPool))
+				{
+					Data->SetX(FMath::Lerp(Start.X, EndX, Alpha));
+					Data->SetR(FRotation3(FQuat::Slerp(Start.R, EndR, Alpha)));
+				}
+			}
+
+			if (Kinematic != nullptr && CanWriteAt(History.Velocities, FrameAndPhase))
+			{
+				if (FParticleVelocities* Data = History.Velocities.WriteAccessNonDecreasing(FrameAndPhase, PropertiesPool))
+				{
+					Data->SetV(FMath::Lerp(Start.V, Kinematic->GetV(), Alpha));
+					Data->SetW(FMath::Lerp(Start.W, Kinematic->GetW(), Alpha));
+				}
+			}
+		}
+	}
+
+	CoalescedGroupStartFrame = INDEX_NONE;
+	CoalescedTargetFrame = INDEX_NONE;
+	CoalescedStartStates.Reset();
+	CoalescedStartParticles.Reset();
 }
 
 void FRewindData::DumpHistory_Internal(const int32 FramePrintOffset, const FString& Filename)
@@ -3053,15 +3242,33 @@ void FRewindData::CacheDirtyParticleData(FGeometryParticleHandle* Particle, cons
 		return;
 	}
 
+	// A coalesced step does not move the particle before its solve, so it holds the pose of the first frame of the group until then.
+	// A particle initialized inside the group has no state at the group start and is cached as in a normal frame.
+	const bool bInCoalescedStep = CoalescedGroupStartFrame != INDEX_NONE
+		&& (DirtyParticleInfo.InitializedOnStep == INDEX_NONE || DirtyParticleInfo.InitializedOnStep <= CoalescedGroupStartFrame);
+	// BeginCoalescedStep cached this particle under the first frame. A later cache in the step has the push data and SimCommands of the
+	// merged frames on top: it records the other properties under CurFrame and leaves the position and velocity to EndCoalescedStep.
+	const bool bMergedFramesCache = bInCoalescedStep && CurFrame > CoalescedGroupStartFrame && CoalescedStartParticles.Contains(Particle);
+	// A particle first tracked after BeginCoalescedStep still has the state of the first frame, so record it under that frame.
+	const bool bUseCoalescedFrame = bInCoalescedStep && !bMergedFramesCache;
+
 	// When using optimization we always cache data in the PrePushData phase
-	const FFrameAndPhase FrameAndPhase{ CurFrame, bRewindDataOptimization ? FFrameAndPhase::PrePushData : CurrentPhase };
+	const FFrameAndPhase FrameAndPhase{ bUseCoalescedFrame ? CoalescedGroupStartFrame : CurFrame, bRewindDataOptimization ? FFrameAndPhase::PrePushData : CurrentPhase };
 
 	if (IsResim())
 	{
 		// NOTE, we have already checked that the particle is EResimType::FullResim during resimulation
+		// No test in the merged frames: the pose is still that of the first frame. CheckCoalescedStepDivergence tests the end state.
+		if (!bMergedFramesCache)
 		{
 			// Check if particle differ from the currently cached history for this frame, if so, clear the history and mark particle as desynced so it will cache data during resimulation
 			DesyncIfNecessary</*bSkipDynamics=*/false>(DirtyParticleInfo, FrameAndPhase, TEXT("CacheDirtyParticleData"));
+		}
+
+		if (bInCoalescedStep && !bMergedFramesCache && CurrentPhase == FFrameAndPhase::PrePushData)
+		{
+			// Also for a particle in sync: the merged solve can still move it off its history, see CheckCoalescedStepDivergence.
+			RecordCoalescedStartState(*Particle, Particle->SyncState() == ESyncState::InSync);
 		}
 
 		if (Particle->SyncState() == ESyncState::InSync)
@@ -3091,23 +3298,26 @@ void FRewindData::CacheDirtyParticleData(FGeometryParticleHandle* Particle, cons
 
 	FGeometryParticleStateBase& Latest = DirtyParticleInfo.GetHistory();
 
-	DirtyPropHelper(Latest.ParticlePositionRotation, *Particle, [this, &bCachePreFromPost, &RigidParticle](const auto& Particle, FParticlePositionRotation& Data)
+	if (!bMergedFramesCache)
 	{
-		if (bCachePreFromPost && RigidParticle && RigidParticle->IsMovingKinematic())
+		DirtyPropHelper(Latest.ParticlePositionRotation, *Particle, [this, &bCachePreFromPost, &RigidParticle](const auto& Particle, FParticlePositionRotation& Data)
 		{
-			/** FFrameAndPhase::PostCallbacks is called at the end of the physics solve
-			* If this is a kinematic moving object then XR have been updated already in the integrate step via KinematicTarget and the velocity has been updated based on the XR change
-			* Get the pre-solve state by stepping XR back once via the velocities. */
+			if (bCachePreFromPost && RigidParticle && RigidParticle->IsMovingKinematic())
+			{
+				/** FFrameAndPhase::PostCallbacks is called at the end of the physics solve
+				* If this is a kinematic moving object then XR have been updated already in the integrate step via KinematicTarget and the velocity has been updated based on the XR change
+				* Get the pre-solve state by stepping XR back once via the velocities. */
 
-			Data.SetX(RigidParticle->GetX() - (RigidParticle->GetV() * Solver->GetLastDt()));
-			Data.SetR(Chaos::FRotation3::IntegrateRotationWithAngularVelocity(RigidParticle->GetR(), RigidParticle->GetWf(), -Solver->GetLastDt()));
-		}
-		else
-		{
-			// This works during PostCallback since XR is not yet updated from PQ even if it's actually called PostSolve instead of PostCallback
-			CopyDataFromObject(Data, Particle); 
-		}
-	});
+				Data.SetX(RigidParticle->GetX() - (RigidParticle->GetV() * Solver->GetLastDt()));
+				Data.SetR(Chaos::FRotation3::IntegrateRotationWithAngularVelocity(RigidParticle->GetR(), RigidParticle->GetWf(), -Solver->GetLastDt()));
+			}
+			else
+			{
+				// This works during PostCallback since XR is not yet updated from PQ even if it's actually called PostSolve instead of PostCallback
+				CopyDataFromObject(Data, Particle); 
+			}
+		});
+	}
 
 	DirtyPropHelper(Latest.NonFrequentData, *Particle, [this](const auto& Particle, FParticleNonFrequentData& Data)
 	{
@@ -3116,18 +3326,21 @@ void FRewindData::CacheDirtyParticleData(FGeometryParticleHandle* Particle, cons
 
 	if (KinematicParticle)
 	{
-		DirtyPropHelper(Latest.Velocities, *KinematicParticle, [this, &bCachePreFromPost, &RigidParticle](const auto& Particle, FParticleVelocities& Data)
+		if (!bMergedFramesCache)
 		{
-			if (bCachePreFromPost && RigidParticle)
+			DirtyPropHelper(Latest.Velocities, *KinematicParticle, [this, &bCachePreFromPost, &RigidParticle](const auto& Particle, FParticleVelocities& Data)
 			{
-				Data.SetV(RigidParticle->GetPreV());
-				Data.SetW(RigidParticle->GetPreW());
-			}
-			else
-			{
-				CopyDataFromObject(Data, Particle);
-			}
-		});
+				if (bCachePreFromPost && RigidParticle)
+				{
+					Data.SetV(RigidParticle->GetPreV());
+					Data.SetW(RigidParticle->GetPreW());
+				}
+				else
+				{
+					CopyDataFromObject(Data, Particle);
+				}
+			});
+		}
 
 		if (!bRewindDataOptimization)
 		{

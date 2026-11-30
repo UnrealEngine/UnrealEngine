@@ -98,6 +98,631 @@ namespace
 				}
 			}
 		};
+
+		/** FixedSync solver with rewind capture and NumBodies falling spheres far enough apart never to touch, not yet stepped. */
+		FPBDRigidsSolver* CreateResimSolverWithBodies(int32 NumBodies, TArray<FSingleParticlePhysicsProxy*>& OutProxies)
+		{
+			FPBDRigidsSolver* Solver = CreateSteppingSolver();
+			Solver->SetStepMode(EPhysicsSolverStepMode::FixedSync, FixedDt);
+			Solver->EnableRewindCapture(/*NumFrames=*/20, /*InUseCollisionResimCache=*/false);
+			Solver->GetEvolution()->GetGravityForces().SetAcceleration(FVec3(0, 0, -1), 0);
+
+			for (int32 Body = 0; Body < NumBodies; ++Body)
+			{
+				FSingleParticlePhysicsProxy* Proxy = FSingleParticlePhysicsProxy::Create(FPBDRigidParticle::CreateParticle());
+				FRigidBodyHandle_External& Particle = Proxy->GetGameThreadAPI();
+				Particle.SetGeometry(FImplicitObjectPtr(new Chaos::FSphere(FVec3(0), 10)));
+				Particle.SetGravityEnabled(true);
+				Particle.SetX(FVec3(1000 * Body, 0, 100));
+				Solver->RegisterObject(Proxy);
+				OutProxies.Add(Proxy);
+			}
+
+			return Solver;
+		}
+
+		/** Records the particle state around every solver-run resim step; can push the particle off its history on the first step. */
+		struct FCoalescedHistoryRewindCallback : public IRewindCallback
+		{
+			struct FResimStepState
+			{
+				int32 Step = INDEX_NONE;
+				FVec3 StartX = FVec3(0);
+				FRotation3 StartR = FRotation3::Identity;
+				FVec3 StartV = FVec3(0);
+				FVec3 StartW = FVec3(0);
+				FVec3 EndX = FVec3(0);
+				FRotation3 EndR = FRotation3::Identity;
+				FVec3 EndV = FVec3(0);
+				FVec3 EndW = FVec3(0);
+			};
+
+			FSingleParticlePhysicsProxy* Proxy = nullptr;
+			int32 RequestedFrame = INDEX_NONE;
+			bool bDesyncOnFirstStep = false;
+			FVec3 DesyncVelocity = FVec3(0);
+			FVec3 DesyncAngularVelocity = FVec3(0);
+			TArray<FResimStepState> Steps;
+
+			virtual int32 TriggerRewindIfNeeded_Internal(int32 LatestStepCompleted) override
+			{
+				const int32 Frame = RequestedFrame;
+				RequestedFrame = INDEX_NONE;
+				return Frame;
+			}
+
+			virtual void PreResimStep_Internal(int32 Step, bool bFirst) override
+			{
+				FPBDRigidParticleHandle* Rigid = Proxy->GetHandle_LowLevel()->CastToRigidParticle();
+				if (bFirst && bDesyncOnFirstStep)
+				{
+					Rigid->SetV(DesyncVelocity);
+					Rigid->SetW(DesyncAngularVelocity);
+					bDesyncOnFirstStep = false;
+				}
+
+				/** For a coalesced step, Step is the last frame of the group and the particle holds the state at the start of the group. */
+				FResimStepState& State = Steps.AddDefaulted_GetRef();
+				State.Step = Step;
+				State.StartX = Rigid->GetX();
+				State.StartR = Rigid->GetR();
+				State.StartV = Rigid->GetV();
+				State.StartW = Rigid->GetW();
+			}
+
+			virtual void PostResimStep_Internal(int32 Step) override
+			{
+				if (Steps.Num() > 0 && Steps.Last().Step == Step)
+				{
+					const FPBDRigidParticleHandle* Rigid = Proxy->GetHandle_LowLevel()->CastToRigidParticle();
+					Steps.Last().EndX = Rigid->GetX();
+					Steps.Last().EndR = Rigid->GetR();
+					Steps.Last().EndV = Rigid->GetV();
+					Steps.Last().EndW = Rigid->GetW();
+				}
+			}
+		};
+
+		struct FCoalescedHistoryScenario
+		{
+			FPBDRigidsSolver* Solver = nullptr;
+			FSingleParticlePhysicsProxy* Proxy = nullptr;
+			/** Falls next to Proxy and is never pushed off its history. */
+			FSingleParticlePhysicsProxy* InSyncProxy = nullptr;
+			/** Falls under gravity and is never pushed off its history, but a coalesced step moves it off: one step of 4 dt does not land where
+			  * 4 steps of dt do. */
+			FSingleParticlePhysicsProxy* DivergingProxy = nullptr;
+			FCoalescedHistoryRewindCallback* Callback = nullptr;
+			/** First and last frame of the first group of 3 or more coalesced frames. */
+			int32 GroupStart = INDEX_NONE;
+			int32 GroupTarget = INDEX_NONE;
+			FCoalescedHistoryRewindCallback::FResimStepState Group;
+		};
+
+		void SetCoalescedHistoryCVars(FScopedConsoleVariables& CVars, bool bWriteHistory, bool bOptimizedRewindData = true, bool bCoalescing = true)
+		{
+			CVars.Set(TEXT("p.Resim.EnableAdaptiveCoalescing"), bCoalescing ? TEXT("1") : TEXT("0"));
+			CVars.Set(TEXT("p.Resim.CoalescingAccurateHeadFrames"), TEXT("1"));
+			CVars.Set(TEXT("p.Resim.MaxCoalesceMultiplier"), TEXT("4"));
+			/** A budget of a microsecond is always exceeded, so every frame past the accurate head coalesces. */
+			CVars.Set(TEXT("p.Resim.CoalescingBudgetMultiplier"), TEXT("0.000001"));
+			CVars.Set(TEXT("p.Resim.CooldownFrames"), TEXT("0"));
+			/** Read when the rewind data is created, so set it before the solver. */
+			CVars.Set(TEXT("p.Resim.RewindDataOptimization"), bOptimizedRewindData ? TEXT("1") : TEXT("0"));
+			CVars.Set(TEXT("p.Resim.WriteCoalescedFrameHistory"), bWriteHistory ? TEXT("1") : TEXT("0"));
+		}
+
+		/** Steps 8 frames forward, then runs one solver-run resim from frame 2. The first resim step changes the velocity, so the
+		  * particle leaves its history and the resim records new history; the frames after it coalesce in groups of up to 4. */
+		[[nodiscard]] bool RunCoalescedResim(FCoalescedHistoryScenario& Out, const FVec3& DesyncAngularVelocity = FVec3(0), bool bRequireGroup = true,
+			const TFunction<void(const FCoalescedHistoryScenario&)>& BeforeResim = nullptr)
+		{
+			constexpr int32 NumSteps = 8;
+			constexpr int32 ResimFrame = 2;
+			TArray<FSingleParticlePhysicsProxy*> Proxies;
+			Out.Solver = CreateResimSolverWithBodies(3, Proxies);
+			/** With one sub step, a coalesced step longer than the max delta time loses the rest of its time. */
+			Out.Solver->SetMaxDeltaTime_External(4 * FixedDt);
+			Out.Proxy = Proxies[0];
+			/** Without gravity a coalesced step moves this body exactly like the single steps it replaces, so it stays in sync. */
+			Out.InSyncProxy = Proxies[1];
+			Out.InSyncProxy->GetGameThreadAPI().SetGravityEnabled(false);
+			Out.InSyncProxy->GetGameThreadAPI().SetV(FVec3(0, 0, 1));
+			Out.DivergingProxy = Proxies[2];
+			TUniquePtr<FCoalescedHistoryRewindCallback> OwnedCallback = MakeUnique<FCoalescedHistoryRewindCallback>();
+			Out.Callback = OwnedCallback.Get();
+			Out.Callback->Proxy = Out.Proxy;
+			Out.Solver->SetRewindCallback(MoveTemp(OwnedCallback));
+			StepForward(Out.Solver, NumSteps);
+			if (BeforeResim)
+			{
+				BeforeResim(Out);
+			}
+
+			Out.Callback->RequestedFrame = ResimFrame;
+			Out.Callback->bDesyncOnFirstStep = true;
+			/** Large enough that the velocity of the first coalesced group stays positive, so the group moves the body. */
+			Out.Callback->DesyncVelocity = FVec3(0, 0, 7);
+			Out.Callback->DesyncAngularVelocity = DesyncAngularVelocity;
+			StepForward(Out.Solver, 1);
+
+			const TArray<FCoalescedHistoryRewindCallback::FResimStepState>& Steps = Out.Callback->Steps;
+			if (Steps.Num() == 0 || Steps[0].Step != ResimFrame)
+			{
+				FAIL_CHECK("The resim did not start at frame " << ResimFrame);
+				return false;
+			}
+			if (!bRequireGroup)
+			{
+				return true;
+			}
+			for (int32 Idx = 1; Idx < Steps.Num(); ++Idx)
+			{
+				if (Steps[Idx].Step - Steps[Idx - 1].Step >= 3)
+				{
+					Out.GroupStart = Steps[Idx - 1].Step + 1;
+					Out.GroupTarget = Steps[Idx].Step;
+					Out.Group = Steps[Idx];
+					return true;
+				}
+			}
+			FAIL_CHECK("The resim has no group of 3 or more coalesced frames");
+			return false;
+		}
+
+		FVec3 PastX(const FCoalescedHistoryScenario& Scenario, int32 Frame)
+		{
+			return Scenario.Solver->GetRewindData()->GetPastStateAtFrame(*Scenario.Proxy->GetHandle_LowLevel(), Frame, FFrameAndPhase::PrePushData).GetX();
+		}
+
+		FVec3 PastV(const FCoalescedHistoryScenario& Scenario, int32 Frame)
+		{
+			return Scenario.Solver->GetRewindData()->GetPastStateAtFrame(*Scenario.Proxy->GetHandle_LowLevel(), Frame, FFrameAndPhase::PrePushData).GetV();
+		}
+
+		/** Rewinds to Frame with a second solver-run resim and returns the state the rewind restored from the history. */
+		[[nodiscard]] bool RewindAndCaptureRestoredState(FCoalescedHistoryScenario& Scenario, int32 Frame, FVec3& OutX, FVec3& OutV)
+		{
+			Scenario.Callback->Steps.Reset();
+			Scenario.Callback->RequestedFrame = Frame;
+			StepForward(Scenario.Solver, 1);
+			if (Scenario.Callback->Steps.Num() == 0 || Scenario.Callback->Steps[0].Step != Frame)
+			{
+				FAIL_CHECK("The second resim did not start at frame " << Frame);
+				return false;
+			}
+			OutX = Scenario.Callback->Steps[0].StartX;
+			OutV = Scenario.Callback->Steps[0].StartV;
+			return true;
+		}
+
+		constexpr FReal CoalescedHistoryTolerance = 1.e-4;
+
+		TEST_CASE("Resim - ResimCoalescing_WriteCoalescedFrameHistory", "[Chaos][Resim][unit]")
+		{
+			FScopedConsoleVariables CVars;
+			SetCoalescedHistoryCVars(CVars, /*bWriteHistory=*/true);
+
+			FCoalescedHistoryScenario Scenario;
+			ON_SCOPE_EXIT { if (Scenario.Solver != nullptr) { DestroySteppingSolver(Scenario.Solver); } };
+			REQUIRE((RunCoalescedResim(Scenario)));
+			const int32 Start = Scenario.GroupStart;
+			const int32 Target = Scenario.GroupTarget;
+			const FCoalescedHistoryRewindCallback::FResimStepState& Group = Scenario.Group;
+			const FReal NumIntervals = FReal(Target + 1 - Start);
+
+			/** The coalesced step records its pre-step state under the first frame of the group, the frame that state belongs to. */
+			CHECK((FVec3::Dist(PastX(Scenario, Start), Group.StartX)) < (CoalescedHistoryTolerance));
+			CHECK((FVec3::Dist(PastV(Scenario, Start), Group.StartV)) < (CoalescedHistoryTolerance));
+
+			/** Each merged frame has its own entry, interpolated between the start and the end state of the step. */
+			for (int32 Frame = Start + 1; Frame <= Target; ++Frame)
+			{
+				const FReal Alpha = FReal(Frame - Start) / NumIntervals;
+				{
+					INFO("Frame " << Frame);
+					CHECK((FVec3::Dist(PastX(Scenario, Frame), FMath::Lerp(Group.StartX, Group.EndX, Alpha))) < (CoalescedHistoryTolerance));
+				}
+				{
+					INFO("Frame " << Frame);
+					CHECK((FVec3::Dist(PastV(Scenario, Frame), FMath::Lerp(Group.StartV, Group.EndV, Alpha))) < (CoalescedHistoryTolerance));
+				}
+			}
+			CHECK((FVec3::Dist(PastX(Scenario, Start + 1), PastX(Scenario, Start))) > (CoalescedHistoryTolerance));
+
+			/** The frame after the group starts from the end state of the coalesced step. */
+			CHECK((FVec3::Dist(PastX(Scenario, Target + 1), Group.EndX)) < (CoalescedHistoryTolerance));
+
+			/** A later rewind into the group finds the interpolated entry and restores it. */
+			FVec3 RestoredX(0);
+			FVec3 RestoredV(0);
+			REQUIRE((RewindAndCaptureRestoredState(Scenario, Start + 1, RestoredX, RestoredV)));
+			CHECK((FVec3::Dist(RestoredX, FMath::Lerp(Group.StartX, Group.EndX, 1 / NumIntervals))) < (CoalescedHistoryTolerance));
+			CHECK((FVec3::Dist(RestoredV, FMath::Lerp(Group.StartV, Group.EndV, 1 / NumIntervals))) < (CoalescedHistoryTolerance));
+		}
+
+		/** Control for ResimCoalescing_WriteCoalescedFrameHistory: documents the behaviour with the CVar off. */
+		TEST_CASE("Resim - ResimCoalescing_WriteCoalescedFrameHistoryOff", "[Chaos][Resim][unit]")
+		{
+			FScopedConsoleVariables CVars;
+			SetCoalescedHistoryCVars(CVars, /*bWriteHistory=*/false);
+
+			FCoalescedHistoryScenario Scenario;
+			ON_SCOPE_EXIT { if (Scenario.Solver != nullptr) { DestroySteppingSolver(Scenario.Solver); } };
+			REQUIRE((RunCoalescedResim(Scenario)));
+			const int32 Start = Scenario.GroupStart;
+			const int32 Target = Scenario.GroupTarget;
+			const FCoalescedHistoryRewindCallback::FResimStepState& Group = Scenario.Group;
+			const FVec3 InterpolatedX = FMath::Lerp(Group.StartX, Group.EndX, 1 / FReal(Target + 1 - Start));
+
+			/** The coalesced step records the state of the group start under the last frame of the group. */
+			CHECK((FVec3::Dist(PastX(Scenario, Target), Group.StartX)) < (CoalescedHistoryTolerance));
+
+			/** The other frames of the group have no entry of their own: a lookup returns the same older entry for all of them. */
+			const FVec3 StartEntryX = PastX(Scenario, Start);
+			for (int32 Frame = Start + 1; Frame < Target; ++Frame)
+			{
+				{
+					INFO("Frame " << Frame);
+					CHECK((FVec3::Dist(PastX(Scenario, Frame), StartEntryX)) < (CoalescedHistoryTolerance));
+				}
+			}
+			CHECK((FVec3::Dist(PastX(Scenario, Start + 1), InterpolatedX)) > (CoalescedHistoryTolerance));
+
+			/** A later rewind into the group restores that older entry, not a state between the start and the end of the step. */
+			FVec3 RestoredX(0);
+			FVec3 RestoredV(0);
+			REQUIRE((RewindAndCaptureRestoredState(Scenario, Start + 1, RestoredX, RestoredV)));
+			CHECK((FVec3::Dist(RestoredX, StartEntryX)) < (CoalescedHistoryTolerance));
+			CHECK((FVec3::Dist(RestoredX, InterpolatedX)) > (CoalescedHistoryTolerance));
+		}
+
+		/** Reference: the same resim without coalescing has an exact entry for every frame. The interpolated entries of the merged frames
+		  * are closer to it than the entries the coalesced step leaves without the CVar. The end error against the head is no measure of
+		  * this: the head itself is the result of the coalesced resim. */
+		TEST_CASE("Resim - ResimCoalescing_WriteCoalescedFrameHistoryCloserToUncoalescedResim", "[Chaos][Resim][unit]")
+		{
+			int32 Start = INDEX_NONE;
+			int32 Target = INDEX_NONE;
+			TArray<FVec3> HistoryX[2];
+			for (int32 WriteHistory = 0; WriteHistory < 2; ++WriteHistory)
+			{
+				INFO((WriteHistory ? "WriteCoalescedFrameHistory 1" : "WriteCoalescedFrameHistory 0"));
+				FScopedConsoleVariables CVars;
+				SetCoalescedHistoryCVars(CVars, WriteHistory == 1);
+				FCoalescedHistoryScenario Scenario;
+				ON_SCOPE_EXIT { if (Scenario.Solver != nullptr) { DestroySteppingSolver(Scenario.Solver); } };
+				REQUIRE((RunCoalescedResim(Scenario)));
+				Start = Scenario.GroupStart;
+				Target = Scenario.GroupTarget;
+				for (int32 Frame = Start + 1; Frame <= Target; ++Frame)
+				{
+					HistoryX[WriteHistory].Add(PastX(Scenario, Frame));
+				}
+			}
+
+			TArray<FVec3> ReferenceX;
+			{
+				FScopedConsoleVariables CVars;
+				SetCoalescedHistoryCVars(CVars, /*bWriteHistory=*/false, /*bOptimizedRewindData=*/true, /*bCoalescing=*/false);
+				FCoalescedHistoryScenario Reference;
+				ON_SCOPE_EXIT { if (Reference.Solver != nullptr) { DestroySteppingSolver(Reference.Solver); } };
+				REQUIRE((RunCoalescedResim(Reference, /*DesyncAngularVelocity=*/FVec3(0), /*bRequireGroup=*/false)));
+				for (int32 Frame = Start + 1; Frame <= Target; ++Frame)
+				{
+					ReferenceX.Add(PastX(Reference, Frame));
+				}
+			}
+
+			for (int32 Idx = 0; Idx < ReferenceX.Num(); ++Idx)
+			{
+				const FReal ErrorOff = FVec3::Dist(HistoryX[0][Idx], ReferenceX[Idx]);
+				const FReal ErrorOn = FVec3::Dist(HistoryX[1][Idx], ReferenceX[Idx]);
+				{
+					INFO("Frame " << Start + 1 + Idx);
+					CHECK((ErrorOn) < (ErrorOff));
+				}
+			}
+		}
+
+		/** Runs RunCoalescedResim, then NumCycles cycles of one frame with a resim ResimDepth frames deep and one frame without, like the
+		  * forced corrections of p.Resim.Debug.SimulateCorrections. No cycle pushes a body off its history, so without coalescing each resim
+		  * reproduces the head exactly. Returns the head positions of Proxy and DivergingProxy after each cycle. */
+		[[nodiscard]] bool RunRepeatedResims(FCoalescedHistoryScenario& Scenario, const int32 NumCycles, const int32 ResimDepth, const bool bCoalescing,
+			TArray<FVec3>& OutHeadX, TArray<FVec3>& OutDivergingHeadX, int32& OutNumCoalescedSteps)
+		{
+			if (!RunCoalescedResim(Scenario, FVec3(0), /*bRequireGroup=*/bCoalescing))
+			{
+				return false;
+			}
+			OutNumCoalescedSteps = 0;
+			for (int32 Cycle = 0; Cycle < NumCycles; ++Cycle)
+			{
+				const int32 RewindFrame = Scenario.Solver->GetCurrentFrame() - ResimDepth;
+				Scenario.Callback->Steps.Reset();
+				Scenario.Callback->RequestedFrame = RewindFrame;
+				StepForward(Scenario.Solver, 1);
+				const TArray<FCoalescedHistoryRewindCallback::FResimStepState>& Steps = Scenario.Callback->Steps;
+				if (Steps.Num() == 0 || Steps[0].Step != RewindFrame)
+				{
+					FAIL_CHECK("Resim " << Cycle << " did not start at frame " << RewindFrame);
+					return false;
+				}
+				for (int32 Idx = 1; Idx < Steps.Num(); ++Idx)
+				{
+					if (Steps[Idx].Step - Steps[Idx - 1].Step > 1)
+					{
+						++OutNumCoalescedSteps;
+					}
+				}
+				StepForward(Scenario.Solver, 1);
+				OutHeadX.Add(Scenario.Proxy->GetHandle_LowLevel()->GetX());
+				OutDivergingHeadX.Add(Scenario.DivergingProxy->GetHandle_LowLevel()->GetX());
+			}
+			return true;
+		}
+
+		/** Accuracy over repeated resims: each resim rewinds into frames that the resim before it wrote, as with forced corrections in a
+		  * replay. The reference is the same sequence without coalescing. */
+		TEST_CASE("Resim - ResimCoalescing_WriteCoalescedFrameHistoryRepeatedResimAccuracy", "[Chaos][Resim][unit]")
+		{
+			constexpr int32 NumCycles = 6;
+			constexpr int32 ResimDepth = 6;
+			/** 0 = no coalescing (reference), 1 = coalescing with WriteCoalescedFrameHistory 0, 2 = coalescing with WriteCoalescedFrameHistory 1. */
+			TArray<FVec3> HeadX[3];
+			TArray<FVec3> DivergingHeadX[3];
+			int32 NumCoalescedSteps[3] = { 0, 0, 0 };
+			for (int32 Config = 0; Config < 3; ++Config)
+			{
+				INFO("Config " << Config);
+				FScopedConsoleVariables CVars;
+				SetCoalescedHistoryCVars(CVars, /*bWriteHistory=*/Config == 2, /*bOptimizedRewindData=*/true, /*bCoalescing=*/Config != 0);
+				FCoalescedHistoryScenario Scenario;
+				ON_SCOPE_EXIT { if (Scenario.Solver != nullptr) { DestroySteppingSolver(Scenario.Solver); } };
+				REQUIRE((RunRepeatedResims(Scenario, NumCycles, ResimDepth, Config != 0, HeadX[Config], DivergingHeadX[Config], NumCoalescedSteps[Config])));
+			}
+			CHECK((NumCoalescedSteps[0]) == (0));
+			CHECK((NumCoalescedSteps[1]) > (0));
+			CHECK((NumCoalescedSteps[2]) > (0));
+
+			FReal SumError[3] = { 0, 0, 0 };
+			FReal SumDivergingError[3] = { 0, 0, 0 };
+			for (int32 Cycle = 0; Cycle < NumCycles; ++Cycle)
+			{
+				for (int32 Config = 1; Config < 3; ++Config)
+				{
+					SumError[Config] += FVec3::Dist(HeadX[Config][Cycle], HeadX[0][Cycle]);
+					SumDivergingError[Config] += FVec3::Dist(DivergingHeadX[Config][Cycle], DivergingHeadX[0][Cycle]);
+				}
+				UNSCOPED_INFO("Cycle " << Cycle << " head error Off " << FVec3::Dist(HeadX[1][Cycle], HeadX[0][Cycle]) << " On " << FVec3::Dist(HeadX[2][Cycle], HeadX[0][Cycle])
+					<< " | diverging body Off " << FVec3::Dist(DivergingHeadX[1][Cycle], DivergingHeadX[0][Cycle]) << " On " << FVec3::Dist(DivergingHeadX[2][Cycle], DivergingHeadX[0][Cycle]));
+			}
+			UNSCOPED_INFO("Sum head error Off " << SumError[1] << " On " << SumError[2] << " | diverging body Off " << SumDivergingError[1] << " On " << SumDivergingError[2]
+				<< " | coalesced steps Off " << NumCoalescedSteps[1] << " On " << NumCoalescedSteps[2]);
+			CHECK((SumError[2]) < (SumError[1]));
+		}
+
+		/** The merged frames get the rotation slerped and the angular velocity lerped between the start and the end of the step. */
+		TEST_CASE("Resim - ResimCoalescing_WriteCoalescedFrameHistoryRotation", "[Chaos][Resim][unit]")
+		{
+			FScopedConsoleVariables CVars;
+			SetCoalescedHistoryCVars(CVars, /*bWriteHistory=*/true);
+
+			FCoalescedHistoryScenario Scenario;
+			ON_SCOPE_EXIT { if (Scenario.Solver != nullptr) { DestroySteppingSolver(Scenario.Solver); } };
+			/** Small enough that a group turns less than half a revolution, so the slerp takes the same arc as the integration. */
+			REQUIRE((RunCoalescedResim(Scenario, /*DesyncAngularVelocity=*/FVec3(0, 0, 0.2))));
+			const int32 Start = Scenario.GroupStart;
+			const int32 Target = Scenario.GroupTarget;
+			const FCoalescedHistoryRewindCallback::FResimStepState& Group = Scenario.Group;
+			const FReal NumIntervals = FReal(Target + 1 - Start);
+			REQUIRE_FALSE((Group.StartR.Equals(Group.EndR, CoalescedHistoryTolerance)));
+
+			const FGeometryParticleHandle& Handle = *Scenario.Proxy->GetHandle_LowLevel();
+			for (int32 Frame = Start + 1; Frame <= Target; ++Frame)
+			{
+				const FReal Alpha = FReal(Frame - Start) / NumIntervals;
+				const FGeometryParticleState State = Scenario.Solver->GetRewindData()->GetPastStateAtFrame(Handle, Frame, FFrameAndPhase::PrePushData);
+				const FRotation3 ExpectedR = FRotation3(FQuat::Slerp(Group.StartR, Group.EndR, Alpha));
+				{
+					INFO("Frame " << Frame);
+					CHECK((State.GetR().Equals(ExpectedR, CoalescedHistoryTolerance)));
+				}
+				{
+					INFO("Frame " << Frame);
+					CHECK((FVec3::Dist(State.GetW(), FMath::Lerp(Group.StartW, Group.EndW, Alpha))) < (CoalescedHistoryTolerance));
+				}
+			}
+		}
+
+		/** The signed turn of To against From about Axis, in (-pi, pi]. */
+		FReal TurnAbout(const FRotation3& From, const FRotation3& To, const FVec3& Axis)
+		{
+			FQuat Turn = To * From.Inverse();
+			if (Turn.W < 0)
+			{
+				Turn = -Turn;
+			}
+			FVec3 TurnAxis(0);
+			FReal TurnAngle = 0;
+			Turn.ToAxisAndAngle(TurnAxis, TurnAngle);
+			return ((TurnAxis | Axis) < 0) ? -TurnAngle : TurnAngle;
+		}
+
+		/** One solver step turns a body by less than half a revolution: the default integration by 2 * atan(|W| * Dt / 2), the exponential map
+		  * (p.Chaos.ExponentialMapForRotationIntegration) by at most a quarter of pi. So also for a spin that would turn more than half a
+		  * revolution in the group at its start angular velocity, the short arc of the slerp is the arc the coalesced step turned. */
+		TEST_CASE("Resim - ResimCoalescing_WriteCoalescedFrameHistoryRotationFastSpin", "[Chaos][Resim][unit]")
+		{
+			for (int32 ExponentialMap = 0; ExponentialMap < 2; ++ExponentialMap)
+			{
+				INFO((ExponentialMap ? "ExponentialMapForRotationIntegration 1" : "ExponentialMapForRotationIntegration 0"));
+				FScopedConsoleVariables CVars;
+				SetCoalescedHistoryCVars(CVars, /*bWriteHistory=*/true);
+				CVars.Set(TEXT("p.Chaos.ExponentialMapForRotationIntegration"), ExponentialMap ? TEXT("1") : TEXT("0"));
+
+				FCoalescedHistoryScenario Scenario;
+				ON_SCOPE_EXIT { if (Scenario.Solver != nullptr) { DestroySteppingSolver(Scenario.Solver); } };
+				REQUIRE((RunCoalescedResim(Scenario, /*DesyncAngularVelocity=*/FVec3(0, 0, 10))));
+				const int32 Start = Scenario.GroupStart;
+				const int32 Target = Scenario.GroupTarget;
+				const FCoalescedHistoryRewindCallback::FResimStepState& Group = Scenario.Group;
+				const FVec3 Axis(0, 0, 1);
+				const FReal NumIntervals = FReal(Target + 1 - Start);
+				{
+					INFO("At its start angular velocity the group must turn more than half a revolution, or the test proves nothing");
+					REQUIRE((Group.StartW.Z * NumIntervals * FixedDt) > (UE_PI));
+				}
+				const FReal StepTurn = TurnAbout(Group.StartR, Group.EndR, Axis);
+				{
+					INFO("The coalesced step must turn the body forward by less than half a revolution");
+					CHECK((StepTurn) > (0));
+					CHECK((StepTurn) < (UE_PI));
+				}
+
+				const FGeometryParticleHandle& Handle = *Scenario.Proxy->GetHandle_LowLevel();
+				FRotation3 PreviousR = Group.StartR;
+				for (int32 Frame = Start + 1; Frame <= Target + 1; ++Frame)
+				{
+					const FRotation3 R = Scenario.Solver->GetRewindData()->GetPastStateAtFrame(Handle, Frame, FFrameAndPhase::PrePushData).GetR();
+					INFO("Frame " << Frame << ": every frame turns the same part of the step forward");
+					CHECK((FMath::Abs(TurnAbout(PreviousR, R, Axis) - StepTurn / NumIntervals)) < (1.e-4));
+					PreviousR = R;
+				}
+			}
+		}
+
+		/** The interpolated history needs p.Resim.RewindDataOptimization: without it the CVar changes no history entry and no resim. */
+		TEST_CASE("Resim - ResimCoalescing_WriteCoalescedFrameHistoryNeedsOptimization", "[Chaos][Resim][unit]")
+		{
+			TArray<FVec3> HistoryX[2];
+			FVec3 RestoredX[2];
+			FVec3 RestoredV[2];
+			FVec3 SecondResimEndX[2];
+			FVec3 SecondResimEndV[2];
+			for (int32 WriteHistory = 0; WriteHistory < 2; ++WriteHistory)
+			{
+				INFO((WriteHistory ? "WriteCoalescedFrameHistory 1" : "WriteCoalescedFrameHistory 0"));
+				FScopedConsoleVariables CVars;
+				SetCoalescedHistoryCVars(CVars, WriteHistory == 1, /*bOptimizedRewindData=*/false);
+
+				FCoalescedHistoryScenario Scenario;
+				ON_SCOPE_EXIT { if (Scenario.Solver != nullptr) { DestroySteppingSolver(Scenario.Solver); } };
+				REQUIRE((RunCoalescedResim(Scenario)));
+				for (int32 Frame = 0; Frame <= Scenario.Callback->Steps.Last().Step + 1; ++Frame)
+				{
+					HistoryX[WriteHistory].Add(PastX(Scenario, Frame));
+				}
+				REQUIRE((RewindAndCaptureRestoredState(Scenario, Scenario.GroupStart + 1, RestoredX[WriteHistory], RestoredV[WriteHistory])));
+				SecondResimEndX[WriteHistory] = Scenario.Callback->Steps.Last().EndX;
+				SecondResimEndV[WriteHistory] = Scenario.Callback->Steps.Last().EndV;
+			}
+
+			REQUIRE((HistoryX[0].Num()) == (HistoryX[1].Num()));
+			for (int32 Frame = 0; Frame < HistoryX[0].Num(); ++Frame)
+			{
+				{
+					INFO("Frame " << Frame);
+					CHECK((FVec3::Dist(HistoryX[0][Frame], HistoryX[1][Frame])) < (CoalescedHistoryTolerance));
+				}
+			}
+			/** A second rewind into the group restores the same state and resims to the same end with the CVar on and off. */
+			CHECK((FVec3::Dist(RestoredX[0], RestoredX[1])) < (CoalescedHistoryTolerance));
+			CHECK((FVec3::Dist(RestoredV[0], RestoredV[1])) < (CoalescedHistoryTolerance));
+			CHECK((FVec3::Dist(SecondResimEndX[0], SecondResimEndX[1])) < (CoalescedHistoryTolerance));
+			CHECK((FVec3::Dist(SecondResimEndV[0], SecondResimEndV[1])) < (CoalescedHistoryTolerance));
+		}
+
+		/** A body that stays in sync through the resim keeps the correct entry for every frame with the CVar on. With the CVar off, the
+		  * coalesced step writes the state of the group start under the target frame of the group, also for this body. */
+		TEST_CASE("Resim - ResimCoalescing_WriteCoalescedFrameHistoryInSyncBody", "[Chaos][Resim][unit]")
+		{
+			for (int32 WriteHistory = 0; WriteHistory < 2; ++WriteHistory)
+			{
+				INFO((WriteHistory ? "WriteCoalescedFrameHistory 1" : "WriteCoalescedFrameHistory 0"));
+				FScopedConsoleVariables CVars;
+				SetCoalescedHistoryCVars(CVars, WriteHistory == 1);
+
+				FCoalescedHistoryScenario Scenario;
+				ON_SCOPE_EXIT { if (Scenario.Solver != nullptr) { DestroySteppingSolver(Scenario.Solver); } };
+				REQUIRE((RunCoalescedResim(Scenario)));
+				const FGeometryParticleHandle& InSyncHandle = *Scenario.InSyncProxy->GetHandle_LowLevel();
+				const FVec3 StartX = Scenario.Solver->GetRewindData()->GetPastStateAtFrame(InSyncHandle, 0, FFrameAndPhase::PrePushData).GetX();
+				for (int32 Frame = Scenario.GroupStart; Frame <= Scenario.GroupTarget + 1; ++Frame)
+				{
+					/** No gravity and a velocity of 1, so the body is at StartX + Frame at the start of every frame. */
+					const FVec3 CorrectX = StartX + FVec3(0, 0, Frame);
+					const FVec3 HistoryX = Scenario.Solver->GetRewindData()->GetPastStateAtFrame(InSyncHandle, Frame, FFrameAndPhase::PrePushData).GetX();
+					if (WriteHistory == 1 || Frame != Scenario.GroupTarget)
+					{
+						{
+							INFO("Frame " << Frame);
+							CHECK((FVec3::Dist(HistoryX, CorrectX)) < (CoalescedHistoryTolerance));
+						}
+					}
+					else
+					{
+						{
+							INFO("Frame " << Frame);
+							CHECK((FVec3::Dist(HistoryX, StartX + FVec3(0, 0, Scenario.GroupStart))) < (CoalescedHistoryTolerance));
+						}
+					}
+				}
+			}
+		}
+		/** BugHawk 1362105: a body in sync at the start of a coalesced group that the merged solve moves off its history must not keep the
+		  * forward-run entries of the merged frames, or a rewind into the group restores the old path. With p.Resim.WriteCoalescedFrameHistory
+		  * the merged frames hold the interpolation between the group start and the end of the coalesced step, like for a desynced body. */
+		TEST_CASE("Resim - ResimCoalescing_WriteCoalescedFrameHistoryDivergesInMergedSolve", "[Chaos][Resim][unit]")
+		{
+			FScopedConsoleVariables CVars;
+			SetCoalescedHistoryCVars(CVars, /*bWriteHistory=*/true);
+
+			FCoalescedHistoryScenario Scenario;
+			ON_SCOPE_EXIT { if (Scenario.Solver != nullptr) { DestroySteppingSolver(Scenario.Solver); } };
+			auto HistoryX = [&Scenario](int32 Frame) -> FVec3
+			{
+				return Scenario.Solver->GetRewindData()->GetPastStateAtFrame(*Scenario.DivergingProxy->GetHandle_LowLevel(), Frame, FFrameAndPhase::PrePushData).GetX();
+			};
+			auto HistoryV = [&Scenario](int32 Frame) -> FVec3
+			{
+				return Scenario.Solver->GetRewindData()->GetPastStateAtFrame(*Scenario.DivergingProxy->GetHandle_LowLevel(), Frame, FFrameAndPhase::PrePushData).GetV();
+			};
+			TArray<FVec3> ForwardX;
+			REQUIRE((RunCoalescedResim(Scenario, FVec3(0), /*bRequireGroup=*/true, [&ForwardX, &HistoryX](const FCoalescedHistoryScenario&)
+			{
+				for (int32 Frame = 0; Frame <= 8; ++Frame)
+				{
+					ForwardX.Add(HistoryX(Frame));
+				}
+			})));
+
+			const int32 EndFrame = Scenario.GroupTarget + 1;
+			REQUIRE((EndFrame) < (ForwardX.Num()));
+			{
+				INFO("The body must be in sync at the start of the group");
+				CHECK((FVec3::Dist(HistoryX(Scenario.GroupStart), ForwardX[Scenario.GroupStart])) < (CoalescedHistoryTolerance));
+			}
+			{
+				INFO("The coalesced step must move the body off its forward path");
+				CHECK((FVec3::Dist(HistoryX(EndFrame), ForwardX[EndFrame])) > (1.0));
+			}
+
+			const FVec3 StartX = HistoryX(Scenario.GroupStart);
+			const FVec3 StartV = HistoryV(Scenario.GroupStart);
+			const FVec3 EndX = HistoryX(EndFrame);
+			const FVec3 EndV = HistoryV(EndFrame);
+			const FReal NumIntervals = static_cast<FReal>(EndFrame - Scenario.GroupStart);
+			for (int32 Frame = Scenario.GroupStart + 1; Frame < EndFrame; ++Frame)
+			{
+				INFO("Merged frame " << Frame);
+				const FReal Alpha = static_cast<FReal>(Frame - Scenario.GroupStart) / NumIntervals;
+				CHECK((FVec3::Dist(HistoryX(Frame), FMath::Lerp(StartX, EndX, Alpha))) < (CoalescedHistoryTolerance));
+				CHECK((FVec3::Dist(HistoryV(Frame), FMath::Lerp(StartV, EndV, Alpha))) < (CoalescedHistoryTolerance));
+				/** Under gravity the forward path is not linear, so the interpolation differs from the old entries. */
+				CHECK((FVec3::Dist(HistoryX(Frame), ForwardX[Frame])) > (0.1));
+			}
+		}
 	}
 
 	namespace RewindSkipUnchangedTest
@@ -497,6 +1122,8 @@ namespace
 			TArray<TPair<const TCHAR*, const TCHAR*>> CVars;
 			/** Runs on the game thread before each forward step. The resim replays the changes from the recorded push data. */
 			TFunction<void(const TArray<FSingleParticlePhysicsProxy*>& Proxies, int32 Frame)> GameThreadInputs;
+			/** Runs after the resim, before the solver is destroyed, for example to read the rewind history. */
+			TFunction<void(FPBDRigidsSolver& Solver, const TArray<FSingleParticlePhysicsProxy*>& Proxies)> AfterResim;
 		};
 
 		struct FResimScenarioResult
@@ -659,6 +1286,10 @@ namespace
 			Callback->RequestedFrame = Settings.ResimFrame;
 			Step();
 
+			if (Settings.AfterResim)
+			{
+				Settings.AfterResim(*Solver, Callback->Proxies);
+			}
 			Out.ResimSteps = Callback->ResimSteps;
 			Out.ResimEndStates = Callback->ResimEndStates;
 			Out.PreStepStates = Callback->PreStepStates;
@@ -2105,5 +2736,306 @@ namespace
 			ResimConsistencyTest::ExpectSameResimSteps(Results[0], Results[1], IslandBodyNames);
 		}
 	}
+	/** Tests for the server targets of a coalesced step with p.Resim.WriteCoalescedFrameHistory: the step starts from the state of the first frame
+	  * of its group, so it applies the targets of that frame and files the corrected pose under it. */
+	namespace CoalescedTargetsTest
+	{
+		using namespace ResimDriverTest;
+		using RewindSkipUnchangedTest::FBodyState;
+		using ResimConsistencyTest::FResimScenarioResult;
+
+		/** With one accurate head frame and groups of 4, the resim from frame 2 steps 3..6, 7..10 and 11..14 as groups. */
+		constexpr int32 TargetsGroupStart = 7;
+		constexpr int32 TargetsGroupEnd = 10;
+		constexpr FReal GroupStartTargetY = 300;
+		constexpr FReal GroupEndTargetY = 600;
+
+		void AddTargetedSphere(FPBDRigidsSolver& Solver, TArray<FSingleParticlePhysicsProxy*>& OutProxies)
+		{
+			OutProxies.Add(ResimConsistencyTest::AddSphere(Solver, FVec3(0, 0, 100), EObjectStateType::Dynamic, FVec3(0, 0, 1)));
+		}
+
+		/** Server targets for the first and the last frame of the group, far from the simulated path so each one is easy to tell apart. */
+		void SetGroupTargets(FPBDRigidsSolver& Solver, const TArray<FSingleParticlePhysicsProxy*>& Proxies, int32 PhysicsStep)
+		{
+			if (PhysicsStep == TargetsGroupStart || PhysicsStep == TargetsGroupEnd)
+			{
+				FGeometryParticleHandle& Handle = *Proxies[0]->GetHandle_LowLevel();
+				const FReal Y = (PhysicsStep == TargetsGroupStart) ? GroupStartTargetY : GroupEndTargetY;
+				Solver.GetRewindData()->SetTargetStateAtFrame(Handle, PhysicsStep, FFrameAndPhase::PrePushData, FVec3(0, Y, 100 + PhysicsStep), FRotation3::Identity,
+					FVec3(0, 0, 1), FVec3(0), /*bShouldSleep=*/false);
+			}
+		}
+
+		/** The coalesced step of the group 7..10 must start from the target of frame 7 with p.Resim.WriteCoalescedFrameHistory, and the history must
+		  * hold that corrected pose under frame 7, not the target of frame 10. Without the CVar the step keeps applying the target of frame 10. */
+		TEST_CASE("Resim - ResimCoalescing_WriteCoalescedFrameHistoryAppliesGroupStartTargets", "[Chaos][Resim][unit]")
+		{
+			for (int32 WriteHistory = 0; WriteHistory < 2; ++WriteHistory)
+			{
+				INFO((WriteHistory ? "WriteCoalescedFrameHistory 1" : "WriteCoalescedFrameHistory 0"));
+				ResimConsistencyTest::FResimScenarioSettings Settings;
+				Settings.bCoalescing = true;
+				Settings.CVars = { { TEXT("p.Resim.WriteCoalescedFrameHistory"), WriteHistory ? TEXT("1") : TEXT("0") } };
+				FVec3 HistoryAtGroupStart(0);
+				Settings.AfterResim = [&HistoryAtGroupStart](FPBDRigidsSolver& Solver, const TArray<FSingleParticlePhysicsProxy*>& Proxies)
+				{
+					HistoryAtGroupStart = Solver.GetRewindData()->GetPastStateAtFrame(*Proxies[0]->GetHandle_LowLevel(), TargetsGroupStart, FFrameAndPhase::PrePushData).GetX();
+				};
+				FResimScenarioResult Result;
+				REQUIRE((ResimConsistencyTest::RunResimScenario(Settings, AddTargetedSphere, SetGroupTargets, Result)));
+				{
+					INFO("The frames 7..10 must be one coalesced group");
+					REQUIRE((Result.ResimSteps.Contains(TargetsGroupStart - 1)));
+					REQUIRE((Result.ResimSteps.Contains(TargetsGroupEnd)));
+					for (int32 Frame = TargetsGroupStart; Frame < TargetsGroupEnd; ++Frame)
+					{
+						REQUIRE_FALSE((Result.ResimSteps.Contains(Frame)));
+					}
+				}
+
+				const FVec3 StartX = Result.PreStepStates.FindChecked(TargetsGroupEnd)[0].X;
+				const FReal ExpectedY = WriteHistory ? GroupStartTargetY : GroupEndTargetY;
+				{
+					INFO("The coalesced step must start from the target of frame " << (WriteHistory ? TargetsGroupStart : TargetsGroupEnd));
+					CHECK((FMath::Abs(StartX.Y - ExpectedY)) < (UE_KINDA_SMALL_NUMBER));
+				}
+				if (WriteHistory)
+				{
+					INFO("The history under frame 7 must hold the corrected pose of frame 7");
+					CHECK((FMath::Abs(HistoryAtGroupStart.Y - GroupStartTargetY)) < (UE_KINDA_SMALL_NUMBER));
+				}
+			}
+		}
+		/** A sleep target for the last frame of the group 7..10. */
+		void SetGroupEndSleepTarget(FPBDRigidsSolver& Solver, const TArray<FSingleParticlePhysicsProxy*>& Proxies, int32 PhysicsStep)
+		{
+			if (PhysicsStep == TargetsGroupEnd)
+			{
+				FGeometryParticleHandle& Handle = *Proxies[0]->GetHandle_LowLevel();
+				Solver.GetRewindData()->SetTargetStateAtFrame(Handle, PhysicsStep, FFrameAndPhase::PrePushData, Handle.GetX(), Handle.GetR(), FVec3(0), FVec3(0),
+					/*bShouldSleep=*/true);
+			}
+		}
+
+		/** The coalesced step files the state of the first frame of the group under that frame, also the object state, while EndCoalescedStep
+		  * interpolates only the pose and the velocities of the merged frames. That is correct only if that state holds nothing of a later frame:
+		  * with p.Resim.WriteCoalescedFrameHistory the step applies the targets of the first frame, so a sleep target for the last frame of the
+		  * group must not appear in the history of a merged frame. */
+		TEST_CASE("Resim - ResimCoalescing_WriteCoalescedFrameHistoryNoLaterObjectState", "[Chaos][Resim][unit]")
+		{
+			ResimConsistencyTest::FResimScenarioSettings Settings;
+			Settings.bCoalescing = true;
+			Settings.CVars = { { TEXT("p.Resim.WriteCoalescedFrameHistory"), TEXT("1") } };
+			TArray<EObjectStateType> HistoryStates;
+			Settings.AfterResim = [&HistoryStates](FPBDRigidsSolver& Solver, const TArray<FSingleParticlePhysicsProxy*>& Proxies)
+			{
+				for (int32 Frame = TargetsGroupStart; Frame <= TargetsGroupEnd; ++Frame)
+				{
+					HistoryStates.Add(Solver.GetRewindData()->GetPastStateAtFrame(*Proxies[0]->GetHandle_LowLevel(), Frame, FFrameAndPhase::PrePushData).ObjectState());
+				}
+			};
+			FResimScenarioResult Result;
+			REQUIRE((ResimConsistencyTest::RunResimScenario(Settings, AddTargetedSphere, SetGroupEndSleepTarget, Result)));
+			REQUIRE((Result.ResimSteps.Contains(TargetsGroupStart - 1)));
+			REQUIRE((Result.ResimSteps.Contains(TargetsGroupEnd)));
+			REQUIRE((HistoryStates.Num()) == (TargetsGroupEnd - TargetsGroupStart + 1));
+			for (int32 Index = 0; Index < HistoryStates.Num(); ++Index)
+			{
+				INFO("History object state at frame " << TargetsGroupStart + Index);
+				CHECK((static_cast<int32>(HistoryStates[Index])) == (static_cast<int32>(EObjectStateType::Dynamic)));
+			}
+		}
+
+		constexpr FReal SimCommandY = 450;
+
+		/** The first sphere gets the target of frame 7, the second sphere none. */
+		void AddTwoSpheres(FPBDRigidsSolver& Solver, TArray<FSingleParticlePhysicsProxy*>& OutProxies)
+		{
+			OutProxies.Add(ResimConsistencyTest::AddSphere(Solver, FVec3(0, 0, 100), EObjectStateType::Dynamic, FVec3(0, 0, 1)));
+			OutProxies.Add(ResimConsistencyTest::AddSphere(Solver, FVec3(1000, 0, 100), EObjectStateType::Dynamic, FVec3(0, 0, 1)));
+		}
+
+		/** A server target for the first frame of the group 7..10, for the first sphere only. */
+		void SetGroupStartTarget(FPBDRigidsSolver& Solver, const TArray<FSingleParticlePhysicsProxy*>& Proxies, int32 PhysicsStep)
+		{
+			if (PhysicsStep == TargetsGroupStart)
+			{
+				FGeometryParticleHandle& Handle = *Proxies[0]->GetHandle_LowLevel();
+				Solver.GetRewindData()->SetTargetStateAtFrame(Handle, PhysicsStep, FFrameAndPhase::PrePushData, FVec3(0, GroupStartTargetY, 100 + PhysicsStep),
+					FRotation3::Identity, FVec3(0, 0, 1), FVec3(0), /*bShouldSleep=*/false);
+			}
+		}
+
+		/** Schedules OnPhysicsThread as a SimCommand on Frame, in the forward run and again in the resim. */
+		void ScheduleSimCommand(const TArray<FSingleParticlePhysicsProxy*>& Proxies, int32 Frame, TFunction<void(const TArray<FSingleParticlePhysicsProxy*>&)> OnPhysicsThread)
+		{
+			FPBDRigidsSolver* Solver = Proxies[0]->GetSolver<FPBDRigidsSolver>();
+			Solver->EnqueueCommandScheduled_External(Frame, [Proxies, OnPhysicsThread = MoveTemp(OnPhysicsThread)]()
+			{
+				OnPhysicsThread(Proxies);
+			});
+		}
+
+		void RequireGroup7To10(const FResimScenarioResult& Result)
+		{
+			INFO("The frames 7..10 must be one coalesced group");
+			REQUIRE((Result.ResimSteps.Contains(TargetsGroupStart - 1)));
+			REQUIRE((Result.ResimSteps.Contains(TargetsGroupEnd)));
+			for (int32 Frame = TargetsGroupStart; Frame < TargetsGroupEnd; ++Frame)
+			{
+				REQUIRE_FALSE((Result.ResimSteps.Contains(Frame)));
+			}
+		}
+
+		/** A SimCommand on frame 7, the first frame of the group, moves both spheres to Y = SimCommandY. As in a normal frame, the command must
+		  * run on top of the target of frame 7, and the history under frame 7 must hold the state before the command: the corrected pose for the
+		  * targeted sphere, the forward pose for the other one, which stays in sync. */
+		TEST_CASE("Resim - ResimCoalescing_WriteCoalescedFrameHistoryGroupStartTargetBeforeSimCommands", "[Chaos][Resim][unit]")
+		{
+			ResimConsistencyTest::FResimScenarioSettings Settings;
+			Settings.bCoalescing = true;
+			Settings.CVars = { { TEXT("p.Resim.WriteCoalescedFrameHistory"), TEXT("1") } };
+			Settings.GameThreadInputs = [](const TArray<FSingleParticlePhysicsProxy*>& Proxies, int32 Frame)
+			{
+				if (Frame == 0)
+				{
+					ScheduleSimCommand(Proxies, TargetsGroupStart, [](const TArray<FSingleParticlePhysicsProxy*>& Spheres)
+					{
+						for (FSingleParticlePhysicsProxy* Sphere : Spheres)
+						{
+							FRigidBodyHandle_Internal* Body = Sphere->GetPhysicsThreadAPI();
+							Body->SetX(FVec3(Body->GetX().X, SimCommandY, Body->GetX().Z));
+						}
+					});
+				}
+			};
+			FVec3 HistoryAtGroupStart[2] = { FVec3(0), FVec3(0) };
+			Settings.AfterResim = [&HistoryAtGroupStart](FPBDRigidsSolver& Solver, const TArray<FSingleParticlePhysicsProxy*>& Proxies)
+			{
+				for (int32 Sphere = 0; Sphere < 2; ++Sphere)
+				{
+					HistoryAtGroupStart[Sphere] = Solver.GetRewindData()->GetPastStateAtFrame(*Proxies[Sphere]->GetHandle_LowLevel(), TargetsGroupStart, FFrameAndPhase::PrePushData).GetX();
+				}
+			};
+			FResimScenarioResult Result;
+			REQUIRE((ResimConsistencyTest::RunResimScenario(Settings, AddTwoSpheres, SetGroupStartTarget, Result)));
+			RequireGroup7To10(Result);
+
+			{
+				INFO("The coalesced step must start from the SimCommand on top of the target, not from the target");
+				CHECK((FMath::Abs(Result.PreStepStates.FindChecked(TargetsGroupEnd)[0].X.Y - SimCommandY)) < (UE_KINDA_SMALL_NUMBER));
+			}
+			{
+				INFO("The history under frame 7 must hold the corrected pose of frame 7, before the SimCommand");
+				CHECK((FMath::Abs(HistoryAtGroupStart[0].Y - GroupStartTargetY)) < (UE_KINDA_SMALL_NUMBER));
+			}
+			{
+				INFO("The history under frame 7 must hold the pose of the untargeted sphere before the SimCommand");
+				CHECK((FMath::Abs(HistoryAtGroupStart[1].Y)) < (UE_KINDA_SMALL_NUMBER));
+			}
+		}
+
+		/** A SimCommand on frame 10, the last frame of the group, puts the targeted sphere to sleep, so it ends the coalesced step asleep. The
+		  * merged frames 8..10 must read the object state from before the step, not the one at its end. */
+		TEST_CASE("Resim - ResimCoalescing_WriteCoalescedFrameHistoryMergedFramesKeepObjectState", "[Chaos][Resim][unit]")
+		{
+			ResimConsistencyTest::FResimScenarioSettings Settings;
+			Settings.bCoalescing = true;
+			Settings.CVars = { { TEXT("p.Resim.WriteCoalescedFrameHistory"), TEXT("1") } };
+			Settings.GameThreadInputs = [](const TArray<FSingleParticlePhysicsProxy*>& Proxies, int32 Frame)
+			{
+				if (Frame == 0)
+				{
+					ScheduleSimCommand(Proxies, TargetsGroupEnd, [](const TArray<FSingleParticlePhysicsProxy*>& Spheres)
+					{
+						Spheres[0]->GetPhysicsThreadAPI()->SetObjectState(EObjectStateType::Sleeping);
+					});
+				}
+			};
+			TArray<EObjectStateType> HistoryStates;
+			Settings.AfterResim = [&HistoryStates](FPBDRigidsSolver& Solver, const TArray<FSingleParticlePhysicsProxy*>& Proxies)
+			{
+				for (int32 Frame = TargetsGroupStart; Frame <= TargetsGroupEnd + 1; ++Frame)
+				{
+					HistoryStates.Add(Solver.GetRewindData()->GetPastStateAtFrame(*Proxies[0]->GetHandle_LowLevel(), Frame, FFrameAndPhase::PrePushData).ObjectState());
+				}
+			};
+			FResimScenarioResult Result;
+			REQUIRE((ResimConsistencyTest::RunResimScenario(Settings, AddTargetedSphere, SetGroupStartTarget, Result)));
+			RequireGroup7To10(Result);
+			REQUIRE((HistoryStates.Num()) == (TargetsGroupEnd - TargetsGroupStart + 2));
+			{
+				INFO("The sphere must be asleep after the step, or the test proves nothing");
+				REQUIRE((static_cast<int32>(HistoryStates.Last())) == (static_cast<int32>(EObjectStateType::Sleeping)));
+			}
+			for (int32 Index = 0; Index + 1 < HistoryStates.Num(); ++Index)
+			{
+				INFO("History object state at frame " << TargetsGroupStart + Index);
+				CHECK((static_cast<int32>(HistoryStates[Index])) == (static_cast<int32>(EObjectStateType::Dynamic)));
+			}
+		}
+		constexpr FReal LateSphereVY = 100;
+		constexpr FReal ForwardKickVY = -300;
+
+		/** A sphere initialized on frame 7, the first frame of the group, with a velocity along Y. In the forward run only, it gets a
+		  * velocity kick on frame 8, so the merged solve diverges from its history and EndCoalescedStep must write the merged frames
+		  * 8..10 on the line from frame 7 to frame 11.
+		  *
+		  * DISABLED: it fails because of a pre-existing coalescing bug, not because of the coalesced frame history.
+		  * FPBDRigidsSolver::ProcessSkippedFramePushData_Internal processes only the callbacks and SimCommands of a merged frame. It
+		  * does not call ProcessSinglePushedData_Internal, so the dirty proxy data of frames 7..9 is dropped in the resim. The sphere
+		  * registered on frame 7 then resims at its spawn pose with V = 0, also with p.Resim.WriteCoalescedFrameHistory 0. Without
+		  * coalescing it moves to Y = 1000 as expected. Game-thread changes to existing particles on merged frames (e.g. SetV) are
+		  * probably lost the same way. Enable this test again with the fix: process the dirty proxy data of each merged frame, after the
+		  * callbacks and before the SimCommands, as ProcessPushedData_Internal does. */
+		DISABLED_TEST_CASE("Resim - ResimCoalescing_WriteCoalescedFrameHistoryParticleInitializedOnGroupStart", "[Chaos][Resim][unit]")
+		{
+			ResimConsistencyTest::FResimScenarioSettings Settings;
+			Settings.bCoalescing = true;
+			Settings.CVars = { { TEXT("p.Resim.WriteCoalescedFrameHistory"), TEXT("1") } };
+			TSharedRef<FSingleParticlePhysicsProxy*> LateSphere = MakeShared<FSingleParticlePhysicsProxy*>(nullptr);
+			Settings.GameThreadInputs = [LateSphere](const TArray<FSingleParticlePhysicsProxy*>& Proxies, int32 Frame)
+			{
+				if (Frame == TargetsGroupStart)
+				{
+					FPBDRigidsSolver* Solver = Proxies[0]->GetSolver<FPBDRigidsSolver>();
+					*LateSphere = ResimConsistencyTest::AddSphere(*Solver, FVec3(1000, 0, 100), EObjectStateType::Dynamic, FVec3(0, LateSphereVY, 0));
+				}
+			};
+			auto KickInForwardRun = [LateSphere](FPBDRigidsSolver& Solver, const TArray<FSingleParticlePhysicsProxy*>& Proxies, int32 PhysicsStep)
+			{
+				if (PhysicsStep == TargetsGroupStart + 1 && *LateSphere != nullptr)
+				{
+					(*LateSphere)->GetPhysicsThreadAPI()->SetV(FVec3(0, ForwardKickVY, 0));
+				}
+			};
+			TArray<FVec3> HistoryX;
+			Settings.AfterResim = [&HistoryX, LateSphere](FPBDRigidsSolver& Solver, const TArray<FSingleParticlePhysicsProxy*>& Proxies)
+			{
+				for (int32 Frame = TargetsGroupStart; Frame <= TargetsGroupEnd + 1; ++Frame)
+				{
+					HistoryX.Add(Solver.GetRewindData()->GetPastStateAtFrame(*(*LateSphere)->GetHandle_LowLevel(), Frame, FFrameAndPhase::PrePushData).GetX());
+				}
+			};
+			FResimScenarioResult Result;
+			REQUIRE((ResimConsistencyTest::RunResimScenario(Settings, AddTargetedSphere, KickInForwardRun, Result)));
+			RequireGroup7To10(Result);
+			REQUIRE((HistoryX.Num()) == (TargetsGroupEnd - TargetsGroupStart + 2));
+			const FVec3 StartX = HistoryX[0];
+			const FVec3 EndX = HistoryX.Last();
+			{
+				INFO("Without the kick the sphere must move forward in the group, or the test proves nothing");
+				REQUIRE((EndX.Y - StartX.Y) > (1.0));
+			}
+			const FReal NumIntervals = FReal(TargetsGroupEnd + 1 - TargetsGroupStart);
+			for (int32 Index = 1; Index + 1 < HistoryX.Num(); ++Index)
+			{
+				INFO("History position at frame " << TargetsGroupStart + Index << ": " << HistoryX[Index].ToString());
+				CHECK((FVec3::Dist(HistoryX[Index], FMath::Lerp(StartX, EndX, FReal(Index) / NumIntervals))) < (UE_KINDA_SMALL_NUMBER));
+			}
+		}
+	}
+
 } // namespace
 } // namespace ChaosResimTests
