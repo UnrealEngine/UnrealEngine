@@ -5,6 +5,9 @@
 #include "Containers/VersePath.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "EntityPrefab.h"
+#include "Misc/PackageName.h"
+#include "Misc/PathViews.h"
+#include "Misc/StringBuilder.h"
 #include "TedsVersePathClassRow.h"
 #include "TedsVersePathRegistry.h"
 #include "UObject/Class.h"
@@ -17,8 +20,7 @@ namespace UE::EntityPrefabEditor
 {
 	namespace Private
 	{
-		// Mirrors the legacy path, where the generated code's access specifiers were derived from the
-		// package's flags.
+		// Derives access from the package's flags, matching what the digest writes for a prefab with no authored access.
 		UE::Editor::DataStorage::FVersePathClassRowParams MakeDerivedParamsForPrefab(const UEntityPrefab& Prefab)
 		{
 			using namespace UE::Editor::DataStorage;
@@ -40,16 +42,13 @@ namespace UE::EntityPrefabEditor
 				{
 					Params.ReadAccess = EVerseAccessLevel::Scoped;
 
-					// A private prefab is readable only from its own enclosing module.
-					const UClass* Class = Prefab.GeneratedClass.Get();
-					const UE::Core::FVersePath ClassVersePath = Class ? Class->GetVersePath() : UE::Core::FVersePath();
-					if (ClassVersePath.IsValid())
+					// Scoped to the owning project's Verse path, as the digest and the Verse compiler do for private assets.
+					const FString PackageName = Package ? Package->GetName() : FString();
+					const FStringView MountPoint = FPathViews::GetMountPointNameFromPath(PackageName);
+					const UE::Core::FVersePath ProjectVersePath = FPackageName::LongPackagePathToVersePath(WriteToString<128>(TEXT("/"), MountPoint));
+					if (ProjectVersePath.IsValid())
 					{
-						FString EnclosingModulePath = GetParentVersePath(ClassVersePath.ToString());
-						if (!EnclosingModulePath.IsEmpty())
-						{
-							Params.ReadGrantPaths.Add(MoveTemp(EnclosingModulePath));
-						}
+						Params.ReadGrantPaths.Add(ProjectVersePath.ToString());
 					}
 				}
 				break;
