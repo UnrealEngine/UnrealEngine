@@ -747,6 +747,12 @@ void FVersionedNiagaraEmitterData::PostLoad(UNiagaraEmitter& Emitter, int32 Niag
 	{
 		InterpolatedSpawnMode = ENiagaraInterpolatedSpawnMode::Interpolation;
 	}
+
+	if (bDeterminism_DEPRECATED)
+	{
+		DeterminismMode = ENiagaraDeterminismMode::Unique;
+		bDeterminism_DEPRECATED = false;
+	}
 #endif
 
 #if WITH_EDITORONLY_DATA && WITH_EDITOR
@@ -1368,7 +1374,7 @@ void UNiagaraEmitter::PostEditChangeVersionedProperty(FPropertyChangedEvent& Pro
 
 		bNeedsRecompile = true;
 	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(FVersionedNiagaraEmitterData, bDeterminism))
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(FVersionedNiagaraEmitterData, DeterminismMode))
 	{
 		if (EmitterData->GraphSource != nullptr)
 		{
@@ -3018,7 +3024,7 @@ void UNiagaraEmitter::CheckVersionDataAvailable()
 	Data.bLocalSpace = bLocalSpace_DEPRECATED;
 	Data.FixedBounds = FixedBounds_DEPRECATED;
 	Data.GraphSource = GraphSource_DEPRECATED;
-	Data.bDeterminism = bDeterminism_DEPRECATED;
+	Data.DeterminismMode = bDeterminism_DEPRECATED ? ENiagaraDeterminismMode::Unique : ENiagaraDeterminismMode::Disabled;
 	Data.AllocationMode = AllocationMode_DEPRECATED;
 	Data.SpawnScriptProps = SpawnScriptProps_DEPRECATED;
 	Data.SimulationStages = SimulationStages_DEPRECATED;

@@ -984,7 +984,7 @@ void SNiagaraBakerWidget::FindWarnings()
 			for (const FNiagaraEmitterHandle& EmitterHandle : NiagaraSystem->GetEmitterHandles() )
 			{
 				FVersionedNiagaraEmitterData* EmitterData = EmitterHandle.GetInstance().GetEmitterData();
-				if (EmitterData == nullptr || EmitterData->bDeterminism)
+				if (EmitterData == nullptr || EmitterData->IsDeterministic())
 				{
 					continue;
 				}

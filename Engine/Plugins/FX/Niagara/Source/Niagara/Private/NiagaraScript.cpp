@@ -1260,9 +1260,13 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 		{
 			Id.AdditionalDefines.Add(TEXT("Emitter.Localspace"));
 		}
-		if (EmitterData->bDeterminism)
+		if (EmitterData->IsDeterministic())
 		{
 			Id.AdditionalDefines.Add(TEXT("Emitter.Determinism"));
+			if (EmitterData->DeterminismMode == ENiagaraDeterminismMode::Fixed)
+			{
+				Id.AdditionalDefines.Add(FNiagaraCompileOptions::FixedDeterminismDefine);
+			}
 		}
 
 		// Append all Shader Parameter compile hashes
@@ -1330,9 +1334,13 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 				{
 					Id.AdditionalDefines.Add(EmitterHandle.GetUniqueInstanceName() + TEXT(".Localspace"));
 				}
-				if (HandleData->bDeterminism)
+				if (HandleData->IsDeterministic())
 				{
 					Id.AdditionalDefines.Add(EmitterHandle.GetUniqueInstanceName() + TEXT(".Determinism"));
+					if (HandleData->DeterminismMode == ENiagaraDeterminismMode::Fixed)
+					{
+						Id.AdditionalDefines.Add(EmitterHandle.GetUniqueInstanceName() + TEXT(".") + FNiagaraCompileOptions::FixedDeterminismDefine);
+					}
 				}
 				if (HandleData->UsesInterpolatedSpawning())
 				{

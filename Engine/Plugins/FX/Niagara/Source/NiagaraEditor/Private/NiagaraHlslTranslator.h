@@ -393,6 +393,7 @@ public:
 
 	NIAGARAEDITOR_API bool GetFunctionParameter(const FNiagaraVariable& Parameter, int32& OutParam)const;
 	NIAGARAEDITOR_API int32 GetUniqueCallerID();
+	int32 GetInitialCallID() const;
 
 	NIAGARAEDITOR_API bool CanReadAttributes()const;
 	NIAGARAEDITOR_API ENiagaraScriptUsage GetTargetUsage() const;
@@ -790,6 +791,9 @@ private:
 
 	// Make sure that the function call names match up on the second traversal.
 	FParamMapHistoryBuilder ActiveHistoryForFunctionCalls;
+
+	// Unique name of the Fixed determinism emitter whose stack is being translated into a system script, empty otherwise.
+	FString FixedDeterminismEmitterName;
 
 	// Map of primary output variable description to its default value pin
 	TMap<FNiagaraVariable, const FInputPin*> UniqueVarToDefaultPin;

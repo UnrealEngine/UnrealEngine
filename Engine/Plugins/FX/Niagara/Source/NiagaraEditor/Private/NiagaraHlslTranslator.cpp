@@ -997,6 +997,13 @@ void TNiagaraHlslTranslator<GraphBridge>::GenerateFunctionSignature(ENiagaraScri
 			FunctionAliasContext.CompileUsage = GetCurrentUsage();
 			FunctionAliasContext.ScriptUsage = TranslationStages[ActiveStageIdx].ScriptUsage;
 
+			// A body shared with another emitter would not consume the Fixed emitter's own call ids, shifting every id after it.
+			if (!FixedDeterminismEmitterName.IsEmpty())
+			{
+				static const FName NAME_FixedDeterminismEmitter = TEXT("FixedDeterminismEmitter");
+				FunctionAliasContext.AddPermutationIdentifier(NAME_FixedDeterminismEmitter, FixedDeterminismEmitterName);
+			}
+
 			for (const FNiagaraVariableBase& StaticSwitchInput : GraphBridge::GraphGetStaticSwitchInputs(FuncGraph))
 			{
 				const FInputPin* const* FoundInputPinPtr = CallInputs.FindByPredicate([PinName = StaticSwitchInput.GetName()](const FInputPin* Pin) -> bool
@@ -7615,9 +7622,31 @@ void TNiagaraHlslTranslator<GraphBridge>::Emitter(const FEmitterNode* EmitterNod
 			}
 		}
 
+		// Emitters in a system script share the stage's call id counter, so a Fixed emitter gets its own sequence to match other Fixed emitters.
+		// The shared counter still advances by the ids the emitter used, so the emitters after it keep their ids.
+		const bool bFixedDeterminism = CompileOptions.AdditionalDefines.Contains(EmitterUniqueName + TEXT(".") + FNiagaraCompileOptions::FixedDeterminismDefine);
+		const int32 FixedCallIDStart = (int32)((uint8)ScriptUsage * 1024);
+		int32 SharedCallID = 0;
+		if (bFixedDeterminism)
+		{
+			if (!TranslationStages[ActiveStageIdx].bCallIDInitialized)
+			{
+				TranslationStages[ActiveStageIdx].CurrentCallID = GetInitialCallID();
+				TranslationStages[ActiveStageIdx].bCallIDInitialized = true;
+			}
+			SharedCallID = TranslationStages[ActiveStageIdx].CurrentCallID;
+			TranslationStages[ActiveStageIdx].CurrentCallID = FixedCallIDStart;
+		}
+		TGuardValue<FString> FixedDeterminismEmitterGuard(FixedDeterminismEmitterName, bFixedDeterminism ? EmitterUniqueName : FString());
+
 		// We act like a function call here as the semantics are identical.
 		RegisterFunctionCall(ScriptUsage, Name, FName(FullName), EmitterNode->NodeGuid, GraphBridge::GetEmitterHandleIdString(EmitterNode), EmitterGraph, Signature, false, FString(), {}, Inputs, CallInputs, CallOutputs, Signature);
 		GenerateFunctionCall(ScriptUsage, Signature, Inputs, Outputs);
+
+		if (bFixedDeterminism)
+		{
+			TranslationStages[ActiveStageIdx].CurrentCallID = SharedCallID + (TranslationStages[ActiveStageIdx].CurrentCallID - FixedCallIDStart);
+		}
 
 		// Clear out the parameter map writes to emitter module parameters as they should not be shared across emitters.
 		if (ParamMapHistoryIdx != -1 && ParamMapHistoryIdx < ParamMapHistories.Num())
@@ -11333,13 +11362,19 @@ bool FNiagaraHlslTranslator::GetFunctionParameter(const FNiagaraVariable& Parame
 	return false;
 }
 
+int32 FNiagaraHlslTranslator::GetInitialCallID() const
+{
+	// The Call ID is changed every time a compiled node requests it, but we want to randomize it a bit from the start.
+	// Otherwise compilation units all start from the same ID (resulting in the same chain of generated randoms).
+	const uint32 EmitterNameOffset = CompileOptions.AdditionalDefines.Contains(FNiagaraCompileOptions::FixedDeterminismDefine) ? 0 : GetTypeHash(GetEmitterUniqueName());
+	return (int32)(EmitterNameOffset + (uint8)TranslationStages[ActiveStageIdx].ScriptUsage * 1024);
+}
+
 int32 FNiagaraHlslTranslator::GetUniqueCallerID()
 {
 	if (!TranslationStages[ActiveStageIdx].bCallIDInitialized)
 	{
-		// The Call ID is changed every time a compiled node requests it, but we want to randomize it a bit from the start.
-		// Otherwise compilation units all start from the same ID (resulting in the same chain of generated randoms).
-		TranslationStages[ActiveStageIdx].CurrentCallID = (int32)(GetTypeHash(GetEmitterUniqueName()) + (uint8)TranslationStages[ActiveStageIdx].ScriptUsage * 1024);
+		TranslationStages[ActiveStageIdx].CurrentCallID = GetInitialCallID();
 		TranslationStages[ActiveStageIdx].bCallIDInitialized = true;
 	}
 	return TranslationStages[ActiveStageIdx].CurrentCallID++;

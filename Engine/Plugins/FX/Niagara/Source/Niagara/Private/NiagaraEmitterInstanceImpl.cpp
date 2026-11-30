@@ -254,7 +254,7 @@ void FNiagaraEmitterInstanceImpl::Init(int32 InEmitterIndex)
 	}
 
 	bLocalSpace = EmitterData->bLocalSpace;
-	bDeterministic = EmitterData->bDeterminism;
+	bDeterministic = EmitterData->IsDeterministic();
 	bNeedsPartialDepthTexture = EmitterData->NeedsPartialDepthTexture();
 	bNeedsEarlyViewUniformBuffer = EmitterData->RequiresViewUniformBuffer();
 	SimTarget = EmitterData->SimTarget;

@@ -80,7 +80,7 @@ namespace NiagaraStandardConversion::Converter
 		}
 		// Stateless simulation is always local, irrespective of the dormant standard handle instance.
 		Target.bLocalSpace = true;
-		Target.bDeterminism = Deterministic->GetPropertyValue_InContainer(&Source);
+		Target.DeterminismMode = Deterministic->GetPropertyValue_InContainer(&Source) ? ENiagaraDeterminismMode::Unique : ENiagaraDeterminismMode::Disabled;
 		Target.RandomSeed = Seed->GetPropertyValue_InContainer(&Source);
 		Target.FixedBounds = *Bounds->ContainerPtrToValuePtr<FBox>(&Source);
 		Target.CalculateBoundsMode = ENiagaraEmitterCalculateBoundMode::Fixed;

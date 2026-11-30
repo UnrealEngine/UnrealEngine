@@ -2426,7 +2426,7 @@ bool FCompileConstantResolver::ResolveConstant(FNiagaraVariable& OutConstant) co
 		}
 		if (OutConstant == FNiagaraVariable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Emitter.Determinism")))
 		{
-			OutConstant.SetValue(EmitterData->bDeterminism ? FNiagaraBool(true) : FNiagaraBool(false));
+			OutConstant.SetValue(FNiagaraBool(EmitterData->IsDeterministic()));
 			return true;
 		}
 		if (OutConstant == FNiagaraVariable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Emitter.InterpolatedSpawn")))
@@ -2570,7 +2570,7 @@ uint32 FCompileConstantResolver::BuildTypeHash() const
 		{
 			HashUnion.EmitterSimTarget = static_cast<uint8>(EmitterData->SimTarget);
 			HashUnion.bEmitterLocalSpace = EmitterData->bLocalSpace;
-			HashUnion.bEmitterDeterminism = EmitterData->bDeterminism;
+			HashUnion.bEmitterDeterminism = EmitterData->IsDeterministic();
 			HashUnion.bEmitterInterpolatedSpawn = EmitterData->UsesInterpolatedSpawning();
 		}
 	}

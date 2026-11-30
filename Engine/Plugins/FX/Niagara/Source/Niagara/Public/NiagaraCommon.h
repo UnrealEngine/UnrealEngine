@@ -265,6 +265,19 @@ enum class ENiagaraInterpolatedSpawnMode : uint8
 	Interpolation
 };
 
+UENUM()
+enum class ENiagaraDeterminismMode : uint8
+{
+	/** Random numbers differ every time the emitter runs. */
+	Disabled,
+
+	/** Deterministic random numbers are offset by the emitter's name, so duplicated emitters differ and renaming an emitter changes its results. */
+	Unique,
+
+	/** Deterministic random numbers only depend on the scripts and the random seed, so duplicated or renamed emitters produce the same results. */
+	Fixed
+};
+
 /**
 * Enumerates states a Niagara script can be in.
 */

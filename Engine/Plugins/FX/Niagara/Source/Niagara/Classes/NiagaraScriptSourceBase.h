@@ -73,6 +73,7 @@ public:
 	NIAGARA_API static const FString EventSpawnDefine;
 	NIAGARA_API static const FString EventSpawnInitialAttribWritesDefine;
 	NIAGARA_API static const FString AccurateQuatInterpolation;
+	NIAGARA_API static const FString FixedDeterminismDefine;
 
 	FNiagaraCompileOptions() : TargetUsage(ENiagaraScriptUsage::Function), TargetUsageBitmask(0)
 	{

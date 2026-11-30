@@ -121,7 +121,7 @@ void FStaticContextBuilder::AddEnumValue(FStaticContext& TargetContext, ESelectK
 void FStaticContextBuilder::GatherContextFromEmitterObject(FStaticContext& StaticContext, const FVersionedNiagaraEmitterData& EmitterData)
 {
 	AddBoolValue(StaticContext, ESelectKeySource::ExternalConstant, SYS_PARAM_EMITTER_LOCALSPACE, NAME_None, EmitterData.bLocalSpace);
-	AddBoolValue(StaticContext, ESelectKeySource::ExternalConstant, SYS_PARAM_EMITTER_DETERMINISM, NAME_None, EmitterData.bDeterminism);
+	AddBoolValue(StaticContext, ESelectKeySource::ExternalConstant, SYS_PARAM_EMITTER_DETERMINISM, NAME_None, EmitterData.IsDeterministic());
 	AddEnumValue(StaticContext, ESelectKeySource::ExternalConstant, SYS_PARAM_EMITTER_SIMULATION_TARGET, NAME_None, (int32)EmitterData.SimTarget);
 }
 

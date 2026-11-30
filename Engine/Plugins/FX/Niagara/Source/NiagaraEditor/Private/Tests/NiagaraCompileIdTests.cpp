@@ -291,8 +291,13 @@ void FNiagaraCompileIdSpec::Define()
 			EmitterData->bLocalSpace = bOriginalLocalSpace;
 			TestTrue(TEXT("Restoring emitter local space restores the VM compilation id"), ComputeVMId() == Before);
 
-			EmitterData->bDeterminism = !EmitterData->bDeterminism;
-			TestFalse(TEXT("Toggling emitter determinism changes the VM compilation id"), ComputeVMId() == Before);
+			EmitterData->DeterminismMode = ENiagaraDeterminismMode::Disabled;
+			const FNiagaraVMExecutableDataId DisabledDeterminism = ComputeVMId();
+			EmitterData->DeterminismMode = ENiagaraDeterminismMode::Unique;
+			const FNiagaraVMExecutableDataId UniqueDeterminism = ComputeVMId();
+			TestFalse(TEXT("Enabling emitter determinism changes the VM compilation id"), UniqueDeterminism == DisabledDeterminism);
+			EmitterData->DeterminismMode = ENiagaraDeterminismMode::Fixed;
+			TestFalse(TEXT("Switching determinism to Fixed changes the VM compilation id (else bytecode seeded from the emitter name is reused)"), ComputeVMId() == UniqueDeterminism);
 		});
 
 		It(TEXT("ModuleAddedToTheStackChangesIt"), [this]()

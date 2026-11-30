@@ -308,12 +308,12 @@ struct FVersionedNiagaraEmitterData
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Emitter")
 	bool bLocalSpace = false;
 
-	/** Toggles whether to globally make the random number generator be deterministic or non-deterministic. Any random calculation that is set to the emitter defaults will inherit this value. It is still possible to tweak individual random to be deterministic or not. In this case deterministic means that it will return the same results for the same configuration of the emitter as long as delta time is not variable. Any changes to the emitter's individual scripts will adjust the results. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Emitter")
-	bool bDeterminism = false;
+	/** Controls whether the random number generator is deterministic. Any random calculation that is set to the emitter defaults will inherit this value. It is still possible to tweak individual random to be deterministic or not. In this case deterministic means that it will return the same results for the same configuration of the emitter as long as delta time is not variable. Any changes to the emitter's individual scripts will adjust the results. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Emitter", meta = (SegmentedDisplay))
+	ENiagaraDeterminismMode DeterminismMode = ENiagaraDeterminismMode::Disabled;
 
 	/** An emitter-based seed for the deterministic random number generator. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Emitter", meta = (EditCondition = "bDeterminism", EditConditionHides="true"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Emitter", meta = (EditCondition = "DeterminismMode != ENiagaraDeterminismMode::Disabled", EditConditionHides="true"))
 	int32 RandomSeed = 0;
 
 	/** This defines if newly spawned particles run only the spawn script on the first frame or both spawn and update with optional parameter interpolation. */
@@ -324,7 +324,10 @@ struct FVersionedNiagaraEmitterData
 
 	UPROPERTY(meta = (DeprecatedProperty))
 	uint32 bInterpolatedSpawning_DEPRECATED : 1;
-	
+
+	UPROPERTY(meta = (DeprecatedProperty))
+	bool bDeterminism_DEPRECATED = false;
+
 	/**
 	GPU scripts were incorrectly running both particle spawn & update, CPU only runs spawn when interpolated spawning is disabled.
 	This flag allows backwards compatibility so content does not change post the fix.
@@ -427,6 +430,7 @@ struct FVersionedNiagaraEmitterData
 	NIAGARA_API void CacheFromShaderCompiled();
 	bool IsAllowedToExecute() const { return bIsAllowedToExecute; }
 	NIAGARA_API bool UsesInterpolatedSpawning() const;
+	bool IsDeterministic() const { return DeterminismMode != ENiagaraDeterminismMode::Disabled; }
 
 	NIAGARA_API FGraphEventArray PrecacheComputePSOs(const UNiagaraEmitter& NiagaraEmitter);
 	bool DidPSOPrecacheFail() const { return PSOPrecacheResult == EPSOPrecacheResult::NotSupported; }

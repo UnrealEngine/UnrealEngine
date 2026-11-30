@@ -26,7 +26,7 @@ void SNiagaraDeterminismToggle::Construct(const FArguments& InArgs, TSharedPtr<F
 	FProperty* MatchingProperty = nullptr;
 	for(TFieldIterator<FProperty> It(FVersionedNiagaraEmitterData::StaticStruct()); It; ++It)
 	{
-		if(*It->GetName() == GET_MEMBER_NAME_CHECKED(FVersionedNiagaraEmitterData, bDeterminism))
+		if(*It->GetName() == GET_MEMBER_NAME_CHECKED(FVersionedNiagaraEmitterData, DeterminismMode))
 		{
 			MatchingProperty = *It;
 		}
@@ -69,7 +69,7 @@ void SNiagaraDeterminismToggle::ToggleDeterminism() const
 	FProperty* MatchingProperty = nullptr;
 	for(TFieldIterator<FProperty> It(FVersionedNiagaraEmitterData::StaticStruct()); It; ++It)
 	{
-		if(*It->GetName() == GET_MEMBER_NAME_CHECKED(FVersionedNiagaraEmitterData, bDeterminism))
+		if(*It->GetName() == GET_MEMBER_NAME_CHECKED(FVersionedNiagaraEmitterData, DeterminismMode))
 		{
 			MatchingProperty = *It;
 		}
@@ -79,7 +79,8 @@ void SNiagaraDeterminismToggle::ToggleDeterminism() const
 	FScopedTransaction Transaction(LOCTEXT("ToggleDeterminismTransaction", "Determinism Changed"));
 	EmitterHandleViewModel.Pin()->GetEmitterViewModel()->GetEmitter().Emitter->PreEditChange(MatchingProperty);
 	
-	EmitterHandleViewModel.Pin()->GetEmitterViewModel()->GetEmitter().GetEmitterData()->bDeterminism = !EmitterHandleViewModel.Pin()->GetEmitterViewModel()->GetEmitter().GetEmitterData()->bDeterminism;
+	FVersionedNiagaraEmitterData* EmitterData = EmitterHandleViewModel.Pin()->GetEmitterViewModel()->GetEmitter().GetEmitterData();
+	EmitterData->DeterminismMode = EmitterData->IsDeterministic() ? ENiagaraDeterminismMode::Disabled : ENiagaraDeterminismMode::Unique;
 
 	FPropertyChangedEvent PropertyChangedEvent(MatchingProperty);
 	UNiagaraSystem::RequestCompileForEmitter(EmitterHandleViewModel.Pin()->GetEmitterViewModel()->GetEmitter());
@@ -98,7 +99,7 @@ FText SNiagaraDeterminismToggle::GetDeterminismButtonText() const
 		return FText::GetEmpty();
 	}
 
-	return EmitterHandleViewModel.Pin()->GetEmitterViewModel()->GetEmitter().GetEmitterData()->bDeterminism == true
+	return EmitterHandleViewModel.Pin()->GetEmitterViewModel()->GetEmitter().GetEmitterData()->IsDeterministic()
 		? FText::FromString("D")
 		: FText::FromString("N D");
 }
@@ -110,7 +111,7 @@ const FSlateBrush* SNiagaraDeterminismToggle::GetDeterminismImage() const
 		return FAppStyle::GetNoBrush();
 	}
 	
-	return EmitterHandleViewModel.Pin()->GetEmitterViewModel()->GetEmitter().GetEmitterData()->bDeterminism == true
+	return EmitterHandleViewModel.Pin()->GetEmitterViewModel()->GetEmitter().GetEmitterData()->IsDeterministic()
 		? FNiagaraEditorStyle::Get().GetBrush("NiagaraEditor.Determinism.Enabled")
 		: FNiagaraEditorStyle::Get().GetBrush("NiagaraEditor.Determinism.Disabled");
 }
@@ -122,10 +123,9 @@ FText SNiagaraDeterminismToggle::GetDeterminismToggleTooltip() const
 		return FText::GetEmpty();
 	}
 	
-	FText DeterminismEnabledText = EmitterHandleViewModel.Pin()->GetEmitterViewModel()->GetEmitter().GetEmitterData()->bDeterminism == true
-	   ? LOCTEXT("DeterminismEnabled", "Determinism Enabled")
-	   : LOCTEXT("DeterminismDisabled", "Determinism Disabled");
-	
+	const ENiagaraDeterminismMode DeterminismMode = EmitterHandleViewModel.Pin()->GetEmitterViewModel()->GetEmitter().GetEmitterData()->DeterminismMode;
+	const FText DeterminismEnabledText = FText::Format(LOCTEXT("DeterminismModeFormat", "Determinism: {0}"), StaticEnum<ENiagaraDeterminismMode>()->GetDisplayNameTextByValue(int64(DeterminismMode)));
+
 	FText Tooltip = FText::FormatOrdered(FText::FromString("{0}\n{1}"), DeterminismEnabledText, PropertyDescription);
 	return Tooltip;
 }
