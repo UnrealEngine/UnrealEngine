@@ -211,7 +211,7 @@ FNiagaraBoundsCalculator* UNiagaraNaniteRendererProperties::CreateBoundsCalculat
 	{
 		// Take the bounding center into account with the extents, as it may not be at the origin
 		const FVector Extents = LocalBounds.Max.GetAbs().ComponentMax(LocalBounds.Min.GetAbs());
-		return new FNiagaraBoundsCalculatorHelper<false, true, false>(Extents, MaxLocalMeshOffset, MaxWorldMeshOffset, bLocalSpace);
+		return UE::Niagara::BoundsCalculator::MakeMesh(Extents, MaxLocalMeshOffset, MaxWorldMeshOffset, bLocalSpace, PositionBinding, ScaleBinding);
 	}
 	return nullptr;
 }

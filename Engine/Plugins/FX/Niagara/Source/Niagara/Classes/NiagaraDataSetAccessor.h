@@ -116,12 +116,13 @@ struct FNiagaraDataSetReaderFloat
 		}
 		else
 		{
-			int16 MaxValue = static_cast<int16>(0xfc00u);
+			// Halves are sign-magnitude, so their bits only order like integers for non-negative values; the sample goes first so a NaN keeps the accumulated value
+			float MaxValue = -FLT_MAX;
 			for (int i = 0; i < NumInstances; ++i)
 			{
-				MaxValue = FMath::Max(MaxValue, reinterpret_cast<const int16*>(ComponentData[ElementIndex])[i]);
+				MaxValue = FMath::Max(FPlatformMath::LoadHalf(&reinterpret_cast<const uint16*>(ComponentData[ElementIndex])[i]), MaxValue);
 			}
-			return FPlatformMath::LoadHalf((uint16*)&MaxValue);
+			return MaxValue;
 		}
 	}
 
@@ -143,15 +144,16 @@ struct FNiagaraDataSetReaderFloat
 		}
 		else
 		{
-			int16 MinValue = static_cast<int16>(0x7c00u);
-			int16 MaxValue = static_cast<int16>(0xfc00u);
+			float MinValue = FLT_MAX;
+			float MaxValue = -FLT_MAX;
 			for (int i = 0; i < NumInstances; ++i)
 			{
-				MinValue = FMath::Min(MinValue, reinterpret_cast<const int16*>(ComponentData[ElementIndex])[i]);
-				MaxValue = FMath::Max(MaxValue, reinterpret_cast<const int16*>(ComponentData[ElementIndex])[i]);
+				const float Value = FPlatformMath::LoadHalf(&reinterpret_cast<const uint16*>(ComponentData[ElementIndex])[i]);
+				MinValue = FMath::Min(Value, MinValue);
+				MaxValue = FMath::Max(Value, MaxValue);
 			}
-			MinValueOut = FPlatformMath::LoadHalf((uint16*)&MinValue);
-			MaxValueOut = FPlatformMath::LoadHalf((uint16*)&MaxValue);
+			MinValueOut = MinValue;
+			MaxValueOut = MaxValue;
 		}
 	}
 

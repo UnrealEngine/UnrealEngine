@@ -13,35 +13,38 @@ class FNiagaraBoundsCalculatorHelper : public FNiagaraBoundsCalculator
 public:
 
 	FNiagaraBoundsCalculatorHelper() = default;
-	explicit FNiagaraBoundsCalculatorHelper(float InRibbonShapeExtent)
-		: RibbonShapeExtent(InRibbonShapeExtent)
+	FNiagaraBoundsCalculatorHelper(const FNiagaraVariableAttributeBinding& PositionBinding, const FNiagaraVariableAttributeBinding& SpriteSizeBinding)
+		: PositionName(GetBoundAttributeName(PositionBinding, DefaultPositionName()))
+		, SpriteSizeName(GetBoundAttributeName(SpriteSizeBinding, DefaultSpriteSizeName()))
 	{}
-	FNiagaraBoundsCalculatorHelper(const FVector& InMeshExtents, const FVector& InMaxLocalMeshOffset, const FVector& InMaxWorldMeshOffset, bool bInLocalSpace)
-		: MeshExtents(InMeshExtents)
+	FNiagaraBoundsCalculatorHelper(const FVector& InMeshExtents, const FVector& InMaxLocalMeshOffset, const FVector& InMaxWorldMeshOffset, bool bInLocalSpace, const FNiagaraVariableAttributeBinding& PositionBinding, const FNiagaraVariableAttributeBinding& ScaleBinding)
+		: PositionName(GetBoundAttributeName(PositionBinding, DefaultPositionName()))
+		, ScaleName(GetBoundAttributeName(ScaleBinding, DefaultScaleName()))
+		, MeshExtents(InMeshExtents)
 		, MaxLocalMeshOffset(InMaxLocalMeshOffset)
 		, MaxWorldMeshOffset(InMaxWorldMeshOffset)
 		, bLocalSpace(bInLocalSpace)
 	{}
+	FNiagaraBoundsCalculatorHelper(float InRibbonShapeExtent, const FNiagaraVariableAttributeBinding& PositionBinding, const FNiagaraVariableAttributeBinding& RibbonWidthBinding)
+		: PositionName(GetBoundAttributeName(PositionBinding, DefaultPositionName()))
+		, RibbonWidthName(GetBoundAttributeName(RibbonWidthBinding, DefaultRibbonWidthName()))
+		, RibbonShapeExtent(InRibbonShapeExtent)
+	{}
 
 	virtual void InitAccessors(const FNiagaraDataSetCompiledData* CompiledData) override final
 	{
-		static const FName PositionName(TEXT("Position"));
-		static const FName SpriteSizeName(TEXT("SpriteSize"));
-		static const FName ScaleName(TEXT("Scale"));
-		static const FName RibbonWidthName(TEXT("RibbonWidth"));
-
-		PositionAccessor.Init(CompiledData, PositionName);
+		InitAccessor(PositionAccessor, CompiledData, PositionName, DefaultPositionName());
 		if (bUsedWithSprites)
 		{
-			SpriteSizeAccessor.Init(CompiledData, SpriteSizeName);
+			InitAccessor(SpriteSizeAccessor, CompiledData, SpriteSizeName, DefaultSpriteSizeName());
 		}
 		if (bUsedWithMeshes)
 		{
-			ScaleAccessor.Init(CompiledData, ScaleName);
+			InitAccessor(ScaleAccessor, CompiledData, ScaleName, DefaultScaleName());
 		}
 		if (bUsedWithRibbons)
 		{
-			RibbonWidthAccessor.Init(CompiledData, RibbonWidthName);
+			InitAccessor(RibbonWidthAccessor, CompiledData, RibbonWidthName, DefaultRibbonWidthName());
 		}
 	}
 
@@ -65,7 +68,7 @@ public:
 			FVector3f MaxScale(1.0f, 1.0f, 1.0f);
 			if (ScaleAccessor.IsValid())
 			{
-				MaxScale = ScaleAccessor.GetReader(DataSet).GetMax();
+				MaxScale = ScaleAccessor.GetReader(DataSet).GetAbsMax();
 			}
 
 			// NOTE: Since we're not taking particle rotation into account we have to treat the extents like a sphere,
@@ -94,7 +97,7 @@ public:
 
 			if (SpriteSizeAccessor.IsValid())
 			{
-				const FVector2f MaxSpriteSize2D = SpriteSizeAccessor.GetReader(DataSet).GetMax();
+				const FVector2f MaxSpriteSize2D = SpriteSizeAccessor.GetReader(DataSet).GetAbsMax();
 				MaxSpriteSize = FMath::Max(MaxSpriteSize2D.X, MaxSpriteSize2D.Y);
 			}
 			MaxSize = FMath::Max(MaxSize, FMath::IsNearlyZero(MaxSpriteSize) ? 1.0f : MaxSpriteSize);
@@ -105,7 +108,7 @@ public:
 			float MaxRibbonWidth = kDefaultSize;
 			if (RibbonWidthAccessor.IsValid())
 			{
-				MaxRibbonWidth = RibbonWidthAccessor.GetReader(DataSet).GetMax();
+				MaxRibbonWidth = RibbonWidthAccessor.GetReader(DataSet).GetAbsMax();
 			}
 
 			MaxRibbonWidth = FMath::IsNearlyZero(MaxRibbonWidth) ? 1.0f : MaxRibbonWidth;
@@ -116,6 +119,33 @@ public:
 
 		return Bounds.ExpandBy(MaxSize);
 	}
+
+	static FName GetBoundAttributeName(const FNiagaraVariableAttributeBinding& Binding, FName DefaultName)
+	{
+		// Non-particle sources live in a parameter store the data set can't see, so those (and unset bindings) keep the default attribute
+		return Binding.IsParticleBinding() && Binding.IsValid() ? Binding.GetDataSetBindableVariable().GetName() : DefaultName;
+	}
+
+	template<typename TAccessor>
+	static void InitAccessor(TAccessor& Accessor, const FNiagaraDataSetCompiledData* CompiledData, FName BoundName, FName DefaultName)
+	{
+		Accessor.Init(CompiledData, BoundName);
+		// A binding to an attribute nothing writes keeps the old behaviour of reading the default attribute
+		if (!Accessor.IsValid() && BoundName != DefaultName)
+		{
+			Accessor.Init(CompiledData, DefaultName);
+		}
+	}
+
+	static FName DefaultPositionName() { static const FName Name(TEXT("Position")); return Name; }
+	static FName DefaultSpriteSizeName() { static const FName Name(TEXT("SpriteSize")); return Name; }
+	static FName DefaultScaleName() { static const FName Name(TEXT("Scale")); return Name; }
+	static FName DefaultRibbonWidthName() { static const FName Name(TEXT("RibbonWidth")); return Name; }
+
+	const FName PositionName = DefaultPositionName();
+	const FName SpriteSizeName = DefaultSpriteSizeName();
+	const FName ScaleName = DefaultScaleName();
+	const FName RibbonWidthName = DefaultRibbonWidthName();
 
 	FNiagaraDataSetAccessor<FNiagaraPosition> PositionAccessor;
 	FNiagaraDataSetAccessor<FVector2f> SpriteSizeAccessor;
@@ -128,3 +158,21 @@ public:
 	const float RibbonShapeExtent = 1.0f;
 	const bool bLocalSpace = false;
 };
+
+namespace UE::Niagara::BoundsCalculator
+{
+	inline FNiagaraBoundsCalculator* MakeSprite(const FNiagaraVariableAttributeBinding& PositionBinding, const FNiagaraVariableAttributeBinding& SpriteSizeBinding)
+	{
+		return new FNiagaraBoundsCalculatorHelper<true, false, false>(PositionBinding, SpriteSizeBinding);
+	}
+
+	inline FNiagaraBoundsCalculator* MakeMesh(const FVector& MeshExtents, const FVector& MaxLocalMeshOffset, const FVector& MaxWorldMeshOffset, bool bLocalSpace, const FNiagaraVariableAttributeBinding& PositionBinding, const FNiagaraVariableAttributeBinding& ScaleBinding)
+	{
+		return new FNiagaraBoundsCalculatorHelper<false, true, false>(MeshExtents, MaxLocalMeshOffset, MaxWorldMeshOffset, bLocalSpace, PositionBinding, ScaleBinding);
+	}
+
+	inline FNiagaraBoundsCalculator* MakeRibbon(float RibbonShapeExtent, const FNiagaraVariableAttributeBinding& PositionBinding, const FNiagaraVariableAttributeBinding& RibbonWidthBinding)
+	{
+		return new FNiagaraBoundsCalculatorHelper<false, false, true>(RibbonShapeExtent, PositionBinding, RibbonWidthBinding);
+	}
+}

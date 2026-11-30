@@ -119,7 +119,7 @@ FNiagaraBoundsCalculator* UNiagaraSpriteRendererProperties::CreateBoundsCalculat
 		return nullptr;
 	}
 
-	return new FNiagaraBoundsCalculatorHelper<true, false, false>();
+	return UE::Niagara::BoundsCalculator::MakeSprite(PositionBinding, SpriteSizeBinding);
 }
 
 void UNiagaraSpriteRendererProperties::GetUsedMaterials(const FNiagaraEmitterInstance* InEmitter, TArray<UMaterialInterface*>& OutMaterials) const
