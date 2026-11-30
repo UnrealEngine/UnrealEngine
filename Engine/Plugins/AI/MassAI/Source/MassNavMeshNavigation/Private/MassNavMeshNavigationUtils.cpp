@@ -7,11 +7,21 @@
 #include "MassNavigationFragments.h"
 #include "MassNavMeshNavigationFragments.h"
 #include "NavCorridor.h"
-#include "Translators/MassCapsuleComponentTranslators.h"
+#include "Translators/MassTransformHeightAboveFeetFragment.h"
 #include "VisualLogger/VisualLogger.h"
 
 namespace UE::MassNavigation::Private
 {
+	/** Distance within which a section boundary can share one portal, see AppendSectionPortals, and so how close path points are the same place. */
+	constexpr double SameLocationTolerance = 1.;
+
+	/** Whether two locations are within SameLocationTolerance of each other on each axis, or on each horizontal one when bIgnoreHeight. */
+	bool IsSameLocation(const FVector& A, const FVector& B, const bool bIgnoreHeight = false)
+	{
+		return FMath::Abs(A.X - B.X) <= SameLocationTolerance && FMath::Abs(A.Y - B.Y) <= SameLocationTolerance
+			&& (bIgnoreHeight || FMath::Abs(A.Z - B.Z) <= SameLocationTolerance);
+	}
+
 	/** Distance from a point of the short path that is close enough to it, like to the end of the path. */
 	FVector::FReal GetPointNearDistance(const FMassNavMeshShortPathFragment& ShortPath)
 	{
@@ -181,18 +191,15 @@ namespace UE::MassNavigation
 			&& FVector::DotProduct(NextPortal.Right - Portal.Right, Forward) >= 0.;
 	}
 
-	float GetTransformHeightAboveFeet(const bool bTransformFromCapsule, const FCapsuleComponentWrapperFragment* Capsule)
+	float GetTransformHeightAboveFeet(const FMassTransformHeightAboveFeetFragment* HeightAboveFeet)
 	{
-		// The translator's own test, so that this follows it through representation changes, e.g. an actor kept a frame longer. Called
-		// from worker threads, so the thread safe test.
-		const bool bHasCapsule = Capsule != nullptr && Capsule->Component.IsValid(/*bEvenIfGarbage*/false, /*bThreadsafeTest*/true);
-		return bTransformFromCapsule && bHasCapsule ? Capsule->ScaledHalfHeight : 0.f;
+		return HeightAboveFeet ? HeightAboveFeet->Height : 0.f;
 	}
 
 	FVector GetAgentFeetLocation(const FMassEntityView& EntityView, const FVector& TransformLocation)
 	{
-		return TransformLocation - FVector(0., 0., GetTransformHeightAboveFeet(EntityView.HasTag<FMassCapsuleTransformCopyToMassTag>(),
-			EntityView.GetFragmentDataPtr<FCapsuleComponentWrapperFragment>()));
+		return TransformLocation - FVector(0., 0.,
+			GetTransformHeightAboveFeet(EntityView.GetFragmentDataPtr<FMassTransformHeightAboveFeetFragment>()));
 	}
 
 	bool HasAgentPassedPoint(const FMassNavMeshShortPathFragment& ShortPath, const uint8 PointIndex, const FVector& EntityLocation,
@@ -268,6 +275,30 @@ namespace UE::MassNavigation
 		return EntityAlongGate >= OutsideLimit && EntityAlongGate <= InsideLimit;
 	}
 
+	int32 GetLastSegmentStartIndex(const FMassNavMeshShortPathFragment& ShortPath, const uint8 PointIndex)
+	{
+		check(PointIndex > 0);
+		const FVector& Position = ShortPath.Points[PointIndex].Position;
+		int32 SegmentStartIndex = PointIndex - 1;
+		// Both boundary portals can be kept that close, when they can't be shared, see AppendSectionPortals, and at another height.
+		while (SegmentStartIndex > 0 && Private::IsSameLocation(ShortPath.Points[SegmentStartIndex].Position, Position, /*bIgnoreHeight*/true))
+		{
+			SegmentStartIndex--;
+		}
+		return SegmentStartIndex;
+	}
+
+	int32 GetWayInSegmentStartIndex(const FMassNavMeshShortPathFragment& ShortPath, const uint8 PointIndex)
+	{
+		// Where the last segment only joins two portals kept apart at a section boundary, see AppendSectionPortals, which belongs to neither
+		// section, the agent comes along the segment before it.
+		const int32 LastSegmentStartIndex = GetLastSegmentStartIndex(ShortPath, PointIndex);
+		const FMassNavMeshPathPoint& LastSegmentStartPoint = ShortPath.Points[LastSegmentStartIndex];
+		const bool bLastSegmentJoinsKeptPortals = LastSegmentStartIndex > 0 && LastSegmentStartPoint.bNoBoundaryToNext
+			&& !LastSegmentStartPoint.bNavLinkToNext;
+		return bLastSegmentJoinsKeptPortals ? LastSegmentStartIndex - 1 : LastSegmentStartIndex;
+	}
+
 	// BH-RULE: EntityLocation is the agent's feet: the caller takes the transform's height above the feet off it, see
 	// BH-RULE: GetTransformHeightAboveFeet, so comparing its height with path point heights is intended.
 	FMassNavMeshUpdatePointReach GetUpdatePointReach(const FMassNavMeshShortPathFragment& ShortPath, const FVector& EntityLocation,
@@ -278,16 +309,10 @@ namespace UE::MassNavigation
 		// for EntityDistanceToGoal can run past the end of that corner's segment. An agent with FMassOffLODTag only gets there
 		// when UMassOffLODNavigationProcessor snaps it onto the move target, on frames its chunk ticks, and any other one is
 		// steered there whatever its LOD, as the steering and movement processors only skip entities with that tag.
-		// Points can coincide with the update point, e.g. where a section boundary keeps both of its portals, so the last
-		// segment into it is the last one with a horizontal length, and the closest segment can be any of those ending at it.
+		// Points can coincide with the update point, so the closest segment can be any of those ending at it.
 		// Measured in 2D like the reach radius, so that a height difference on a slope can't count as being past the point.
 		const FVector& UpdatePosition = ShortPath.Points[UpdatePointIndex].Position;
-		int32 LastSegmentStartIndex = UpdatePointIndex - 1;
-		while (LastSegmentStartIndex > 0
-			&& FVector::DistSquared2D(ShortPath.Points[LastSegmentStartIndex].Position, UpdatePosition) <= UE_KINDA_SMALL_NUMBER)
-		{
-			LastSegmentStartIndex--;
-		}
+		const int32 LastSegmentStartIndex = GetLastSegmentStartIndex(ShortPath, UpdatePointIndex);
 		const FVector& LastSegmentStart = ShortPath.Points[LastSegmentStartIndex].Position;
 		const FVector LastSegmentDirection2D = (UpdatePosition - LastSegmentStart).GetSafeNormal2D();
 		// Where the path doubles back over itself, an earlier segment can be as close as the last one, so a tie counts too, but
@@ -378,18 +403,18 @@ namespace UE::MassNavigation
 				: FMath::Max<FVector::FReal>(ShortPath.UpdatePointReachRadius,
 					FMath::Min(NearRadius, 0.5 * FVector::Dist2D(LastSegmentStart, UpdatePosition)));
 		// Like the actor's acceptance radius, which it checks against the end of its current segment, the reach radius only
-		// counts on the last segment, so that an earlier pass close to the point doesn't count. Where the last segment only joins two portals
-		// kept apart at a section boundary, see AppendSectionPortals, which belongs to neither section, the segment into it counts too, as the
-		// agent comes along it, e.g. into the acceptance radius of a link start.
-		const FMassNavMeshPathPoint& LastSegmentStartPoint = ShortPath.Points[LastSegmentStartIndex];
-		const bool bLastSegmentJoinsKeptPortals = LastSegmentStartIndex > 0 && LastSegmentStartPoint.bNoBoundaryToNext
-			&& !LastSegmentStartPoint.bNavLinkToNext;
-		const bool bAgentOnWayIn = bAgentOnLastSegment || (bLastSegmentJoinsKeptPortals && ClosestSegmentIndex + 1 >= LastSegmentStartIndex);
+		// counts on the way into the point, so that an earlier pass close to it doesn't count. That is the last segment, and the one before it
+		// where that only joins two portals kept apart, see GetWayInSegmentStartIndex, as the agent comes along it, e.g. into the acceptance
+		// radius of a link start.
+		const int32 WayInSegmentStartIndex = GetWayInSegmentStartIndex(ShortPath, UpdatePointIndex);
+		const bool bAgentOnWayIn = bAgentOnLastSegment
+			|| (WayInSegmentStartIndex < LastSegmentStartIndex && ClosestSegmentIndex >= WayInSegmentStartIndex);
 		const bool bAgentWithinReachRadius = bAgentOnWayIn
 			&& FVector::DistSquared2D(EntityLocation, UpdatePosition) <= FMath::Square(ReachRadius);
-		// Arrival is in 2D, within the reach radius, and at the point's height, within the reach height, each within the end of path distance
-		// at the end of the path, rather than in 3D. A destination dropped for overlapping a link end the path then ends at is a unit away from
-		// it in 2D, and within the end of path distance in height, so arriving at the link end is arriving at the destination too.
+		// Arrival is in 2D, within the reach radius, and at the point's height, within the reach height, rather than in 3D. At the end of the
+		// path, each is at least the end of path distance, e.g. a link end that ends it is reached within the larger of that and about half the
+		// agent's height. A destination dropped for overlapping that link end is a unit away from it in 2D, and within the end of path distance
+		// in height, so arriving at the link end is arriving at the destination too.
 		// BH-RULE: Arrival at an update point, including a link end that ends the path, is in 2D plus a height tolerance, not in 3D, by design.
 		const bool bAgentReachedUpdatePoint = !ShortPath.bAgentMustReachUpdatePoint
 			|| (bAgentAtUpdatePointHeight && (bAgentPastUpdatePoint || bAgentWithinReachRadius));
@@ -508,10 +533,9 @@ namespace UE::MassNavigation
 		// A walk section's corridor can move the location at its ends away from the path point, e.g. onto its portal there when the navmesh
 		// clips it, while a nav link section's portals stay at the link ends, which the agent must reach. Moving either would lose the
 		// navmesh clipping or the link end, so where they are apart, both portals are kept, like at a sharp turn.
-		constexpr double SameLocationTolerance = 1.;
 		const FNavCorridorPortal& FirstPortal = SectionPortals[0];
 		const bool bMeetsPreviousSection = bStartsAtPreviousSectionEnd && !PathCorridor.Portals.IsEmpty()
-			&& PathCorridor.Portals.Last().Location.Equals(FirstPortal.Location, SameLocationTolerance);
+			&& Private::IsSameLocation(PathCorridor.Portals.Last().Location, FirstPortal.Location);
 
 		// Where the path turns sharply at the boundary, one portal can't follow both sections: kept facing either one, its sides reach into the
 		// other's lane and the edges joining them come close to or cross the path, and turned in between, they can leave the walk section's

@@ -315,12 +315,6 @@ struct FMassNavMeshCachedPathFragment : public FMassFragment
 	/** Index of the section the agent last reached in Sections, INDEX_NONE before the first one. */
 	int32 CurrentSectionIndex = INDEX_NONE;
 
-	/**
-	 * Distance from the end of the path within which it is reached. Less than the path follow task's end distance threshold when the
-	 * destination was dropped next to a link end, so that arriving at the link end still counts within that threshold of the destination.
-	 */
-	float EndReachedDistance = 20.f;
-
 	/** Movement intent at the end of the path. Intermediate short paths end with Move so that agents keep their speed between them. */
 	EMassMovementAction EndOfPathIntent = EMassMovementAction::Stand;
 

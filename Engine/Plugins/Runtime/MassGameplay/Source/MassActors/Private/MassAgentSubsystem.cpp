@@ -15,6 +15,9 @@
 #include "Mass/EntityView.h"
 #include "MassNetworkSubsystem.h"
 #include "MassNetworkTypes.h"
+#include "MassCommonFragments.h"
+#include "Translators/MassCapsuleComponentTranslators.h"
+#include "Translators/MassTransformHeightAboveFeetFragment.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassAgentSubsystem)
 
@@ -29,6 +32,29 @@ inline void InitializeAgentComponentFragments(const UMassAgentComponent& AgentCo
 	for (const FMassEntityTemplateData::FObjectFragmentInitializerFunction& Initializer : ObjectFragmentInitializers)
 	{
 		Initializer(*Owner, EntityView, Direction);
+	}
+}
+
+/**
+ * Before the puppet's fragments are removed: when they include the capsule's transform copy, the transform can be at the capsule's center,
+ * which nothing copies any more once the copy goes with the puppet, so it goes back down to the feet, where Mass movement keeps it. The
+ * height above the feet can be from before the puppet, and then stays.
+ */
+// BH-RULE: MoveTransformToFeet only undoes the capsule translator's copy of the capsule's center, which leaves the transform at the height above
+// BH-RULE: the feet; other processors writing the transform without updating that height is a separate, existing issue.
+void MoveTransformToFeet(FMassEntityManager& EntityManager, const FMassEntityHandle Entity, const FMassArchetypeCompositionDescriptor& RemovedComposition)
+{
+	if (!RemovedComposition.Contains<FMassCapsuleTransformCopyToMassTag>())
+	{
+		return;
+	}
+	const FMassEntityView EntityView(EntityManager, Entity);
+	FMassTransformHeightAboveFeetFragment* HeightAboveFeet = EntityView.GetFragmentDataPtr<FMassTransformHeightAboveFeetFragment>();
+	FTransformFragment* TransformFragment = EntityView.GetFragmentDataPtr<FTransformFragment>();
+	if (HeightAboveFeet && TransformFragment)
+	{
+		TransformFragment->GetMutableTransform().AddToTranslation(FVector(0., 0., -HeightAboveFeet->Height));
+		HeightAboveFeet->Height = 0.f;
 	}
 }
 
@@ -213,11 +239,13 @@ void UMassAgentSubsystem::UnregisterAgentComponent(UMassAgentComponent& AgentCom
 							{
 								return;
 							}
+							FMassAgentSubsystemHelper::MoveTransformToFeet(InOutEntityManager, Entity, Composition);
 							InOutEntityManager.RemoveCompositionFromEntity(Entity, Composition);
 						});
 				}
 				else
 				{
+					FMassAgentSubsystemHelper::MoveTransformToFeet(*EntityManager, Entity, AgentComp.GetPuppetSpecificAddition());
 					EntityManager->RemoveCompositionFromEntity(Entity, AgentComp.GetPuppetSpecificAddition());
 				}
 			}

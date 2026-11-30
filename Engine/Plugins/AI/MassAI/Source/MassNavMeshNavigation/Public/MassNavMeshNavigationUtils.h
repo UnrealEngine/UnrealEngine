@@ -7,12 +7,12 @@
 #include "Math/Vector.h"
 
 class UObject;
-struct FCapsuleComponentWrapperFragment;
 struct FMassEntityHandle;
 struct FMassEntityView;
 struct FMassMoveTargetFragment;
 struct FMassNavMeshPathSection;
 struct FMassNavMeshShortPathFragment;
+struct FMassTransformHeightAboveFeetFragment;
 struct FNavCorridor;
 struct FNavCorridorPortal;
 
@@ -25,16 +25,11 @@ namespace UE::MassNavigation
 		const UObject* Requester, const FMassEntityHandle Entity, FMassMoveTargetFragment& MoveTarget);
 
 	/**
-	 * Height of the entity's transform above the agent's feet, which is where Mass navigation keeps it, and where
-	 * UMassAgentFeetLocationSyncTrait and UMassCharacterMovementToMassTranslator copy it from an actor. An actor's capsule copied to it
-	 * (UMassAgentCapsuleCollisionSyncTrait, actor to Mass) puts it at the capsule's center instead, the capsule's half height up, which
-	 * UMassCapsuleTransformToMassTranslator keeps along with it. That is only while the entity has the capsule, as the translator only
-	 * copies it then, e.g. not at a LOD that Mass representation spawns no actor for.
-	 * @param bTransformFromCapsule Whether the entity has FMassCapsuleTransformCopyToMassTag.
-	 * @param Capsule The entity's capsule, if it has the fragment.
+	 * Height of the entity's transform above the agent's feet, which is where Mass navigation keeps it: the capsule's half height while
+	 * capsule sync alone copies the capsule's center to the transform, see FMassTransformHeightAboveFeetFragment, and otherwise 0.
+	 * @param HeightAboveFeet The entity's fragment, null when it has none, which leaves the transform at the feet.
 	 */
-	MASSNAVMESHNAVIGATION_API float GetTransformHeightAboveFeet(const bool bTransformFromCapsule,
-		const FCapsuleComponentWrapperFragment* Capsule);
+	MASSNAVMESHNAVIGATION_API float GetTransformHeightAboveFeet(const FMassTransformHeightAboveFeetFragment* HeightAboveFeet);
 
 	/** The agent's feet from its transform's TransformLocation, see GetTransformHeightAboveFeet. */
 	MASSNAVMESHNAVIGATION_API FVector GetAgentFeetLocation(const FMassEntityView& EntityView, const FVector& TransformLocation);
@@ -53,6 +48,21 @@ namespace UE::MassNavigation
 	 */
 	MASSNAVMESHNAVIGATION_API bool HasAgentPassedPoint(const FMassNavMeshShortPathFragment& ShortPath, const uint8 PointIndex,
 		const FVector& EntityLocation, const float MoveTargetPastPointDistance);
+
+	/**
+	 * Start of the last segment into a point of the short path that is more than a unit long on a horizontal axis. Points can be within that
+	 * of it, e.g. where a section boundary keeps both of its portals, so this is the point before those, or the first point of the short path
+	 * when all are.
+	 * @param PointIndex A point after the first one.
+	 */
+	MASSNAVMESHNAVIGATION_API int32 GetLastSegmentStartIndex(const FMassNavMeshShortPathFragment& ShortPath, const uint8 PointIndex);
+
+	/**
+	 * Start of the first segment of the way into a point of the short path, on which the agent is coming to it: the last segment into it, see
+	 * GetLastSegmentStartIndex, or the one before that, where the last one only joins two portals kept apart at a section boundary.
+	 * @param PointIndex A point after the first one.
+	 */
+	MASSNAVMESHNAVIGATION_API int32 GetWayInSegmentStartIndex(const FMassNavMeshShortPathFragment& ShortPath, const uint8 PointIndex);
 
 	/** Where an agent stands with regard to the update point of its short path, see GetUpdatePointReach. */
 	struct FMassNavMeshUpdatePointReach

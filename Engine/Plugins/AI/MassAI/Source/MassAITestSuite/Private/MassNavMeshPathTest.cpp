@@ -798,6 +798,155 @@ struct FUpdatePointReach_VerticalLinkEnd : FAITestBase
 };
 IMPLEMENT_AI_INSTANT_TEST(FUpdatePointReach_VerticalLinkEnd, "System.Mass.Navigation.NavMesh.UpdatePointReach.VerticalLinkEnd");
 
+struct FUpdatePointReach_LinkEndHeight : FAITestBase
+{
+	virtual bool InstantTest() override
+	{
+		// A walk along +X to a link that goes 100 up over 200 along +X, shallower than a vertical link, then a walk on, with the link end
+		// as the update point, reached within the half height of a 180 high agent.
+		FMassNavMeshPathSection Sections[3];
+		const TSharedPtr<FNavCorridor> Corridor = MakeWalkLinkWalkCorridor({ FVector(0., 0., 0.), FVector(100., 0., 0.) },
+			{ FVector(100., 0., 0.), FVector(300., 0., 100.) }, { FVector(300., 0., 100.), FVector(400., 0., 100.) }, Sections);
+		const auto GetReach = [&Corridor, &Sections](const float ReachHeight, const FVector& EntityLocation)
+			{
+				FMassNavMeshShortPathFragment ShortPath;
+				ShortPath.RequestShortPath(Corridor, /*InNavCorridorStartIndex*/0, /*InNumLeadingPoints*/0, /*InEndReachedDistance*/20.f,
+					/*InUpdatePortalIndex*/2, /*InUpdatePointReachRadius*/0.f, ReachHeight, Sections);
+				return UE::MassNavigation::GetUpdatePointReach(ShortPath, EntityLocation, /*UpdatePointIndex*/2, /*ClosestSegmentIndex*/1,
+					/*ClosestDistanceSquare*/0.f);
+			};
+		AITEST_TRUE("An agent past the link end on ground 30 below it is expected to have reached it within half its height",
+			GetReach(/*ReachHeight*/90.f, FVector(305., 0., 70.)).bReached);
+		AITEST_FALSE("Within only the block distance, the same agent is expected not to have reached it",
+			GetReach(/*ReachHeight*/FMassNavMeshShortPathFragment::UpdatePointBlockDistance, FVector(305., 0., 70.)).bReached);
+		AITEST_FALSE("An agent past the link end on a floor below it is expected not to have reached it",
+			GetReach(/*ReachHeight*/90.f, FVector(305., 0., -100.)).bReached);
+
+		// At the end of a vertical link, only the height tells the ends apart, so half the agent's height doesn't apply there.
+		FMassNavMeshPathSection VerticalSections[3];
+		const TSharedPtr<FNavCorridor> VerticalCorridor = MakeWalkLinkWalkCorridor({ FVector(0., 0., 0.), FVector(100., 0., 0.) },
+			{ FVector(100., 0., 0.), FVector(100., 0., 200.) }, { FVector(100., 0., 200.), FVector(200., 0., 200.) }, VerticalSections);
+		FMassNavMeshShortPathFragment VerticalShortPath;
+		VerticalShortPath.RequestShortPath(VerticalCorridor, /*InNavCorridorStartIndex*/0, /*InNumLeadingPoints*/0, /*InEndReachedDistance*/20.f,
+			/*InUpdatePortalIndex*/2, /*InUpdatePointReachRadius*/0.f, /*InUpdatePointReachHeight*/90.f, VerticalSections);
+		AITEST_FALSE("An agent 30 below the top of a vertical link is expected not to have reached its end",
+			UE::MassNavigation::GetUpdatePointReach(VerticalShortPath, FVector(105., 0., 170.), /*UpdatePointIndex*/2,
+				/*ClosestSegmentIndex*/1, /*ClosestDistanceSquare*/0.f).bReached);
+		AITEST_TRUE("An agent at the top of a vertical link is expected to have reached its end",
+			UE::MassNavigation::GetUpdatePointReach(VerticalShortPath, FVector(105., 0., 195.), /*UpdatePointIndex*/2,
+				/*ClosestSegmentIndex*/1, /*ClosestDistanceSquare*/0.f).bReached);
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FUpdatePointReach_LinkEndHeight, "System.Mass.Navigation.NavMesh.UpdatePointReach.LinkEndHeight");
+
+struct FUpdatePointReach_LastSegmentStart : FAITestBase
+{
+	virtual bool InstantTest() override
+	{
+		// A walk along +X whose end portal at (200, 0) is kept next to the start portal of a link turning left there, as when their sides
+		// face too differently to share one.
+		const TSharedPtr<FNavCorridor> Corridor = MakeShared<FNavCorridor>();
+		Corridor->Portals = MakePortalsAt({ FVector(0., 0., 0.), FVector(100., 0., 0.), FVector(200., 0., 0.), FVector(200., 0., 0.),
+			FVector(200., 200., 0.) });
+		FMassNavMeshShortPathFragment ShortPath;
+		ShortPath.RequestShortPath(Corridor, /*InNavCorridorStartIndex*/0, /*InNumLeadingPoints*/0, /*InEndReachedDistance*/20.f,
+			/*InUpdatePortalIndex*/3, /*InUpdatePointReachRadius*/0.f, /*InUpdatePointReachHeight*/20.f);
+		AITEST_EQUAL("The link start is expected to be the update point", (int32)ShortPath.UpdatePointIndex, 3);
+
+		AITEST_EQUAL("The last segment into the link start is expected to be the walk's approach, not the joint of the two portals",
+			UE::MassNavigation::GetLastSegmentStartIndex(ShortPath, /*PointIndex*/3), 1);
+		AITEST_EQUAL("The last segment into the walk's end portal is expected to start at the point before it",
+			UE::MassNavigation::GetLastSegmentStartIndex(ShortPath, /*PointIndex*/2), 1);
+
+		// The two portals can be kept up to a unit apart.
+		const TSharedPtr<FNavCorridor> GapCorridor = MakeShared<FNavCorridor>();
+		GapCorridor->Portals = MakePortalsAt({ FVector(0., 0., 0.), FVector(100., 0., 0.), FVector(200., 0., 0.), FVector(200.5, 0., 0.),
+			FVector(200.5, 200., 0.) });
+		FMassNavMeshShortPathFragment GapShortPath;
+		GapShortPath.RequestShortPath(GapCorridor, /*InNavCorridorStartIndex*/0, /*InNumLeadingPoints*/0, /*InEndReachedDistance*/20.f,
+			/*InUpdatePortalIndex*/3, /*InUpdatePointReachRadius*/0.f, /*InUpdatePointReachHeight*/20.f);
+		AITEST_EQUAL("With the portals half a unit apart, the link start is expected to be the update point", (int32)GapShortPath.UpdatePointIndex, 3);
+		AITEST_EQUAL("With the portals half a unit apart, the last segment into the link start is expected to be the walk's approach",
+			UE::MassNavigation::GetLastSegmentStartIndex(GapShortPath, /*PointIndex*/3), 1);
+
+		// They are kept when they are more than a unit apart on any axis, height too, as for a link start up a step, while still within a
+		// unit of each other on each horizontal one, more than a unit apart in 2D.
+		const TSharedPtr<FNavCorridor> StepCorridor = MakeShared<FNavCorridor>();
+		StepCorridor->Portals = MakePortalsAt({ FVector(0., 0., 0.), FVector(100., 0., 0.), FVector(200., 0., 0.), FVector(200.8, 0.8, 5.),
+			FVector(200.8, 200., 5.) });
+		FMassNavMeshShortPathFragment StepShortPath;
+		StepShortPath.RequestShortPath(StepCorridor, /*InNavCorridorStartIndex*/0, /*InNumLeadingPoints*/0, /*InEndReachedDistance*/20.f,
+			/*InUpdatePortalIndex*/3, /*InUpdatePointReachRadius*/0.f, /*InUpdatePointReachHeight*/20.f);
+		AITEST_EQUAL("With the portals at different heights, the link start is expected to be the update point", (int32)StepShortPath.UpdatePointIndex, 3);
+		AITEST_EQUAL("With the portals at different heights, the last segment into the link start is expected to be the walk's approach",
+			UE::MassNavigation::GetLastSegmentStartIndex(StepShortPath, /*PointIndex*/3), 1);
+
+		const TSharedPtr<FNavCorridor> SameSpotCorridor = MakeShared<FNavCorridor>();
+		SameSpotCorridor->Portals = MakePortalsAt({ FVector(0., 0., 0.), FVector(0., 0., 0.), FVector(0., 0., 0.) });
+		FMassNavMeshShortPathFragment SameSpotShortPath;
+		SameSpotShortPath.RequestShortPath(SameSpotCorridor, /*InNavCorridorStartIndex*/0, /*InNumLeadingPoints*/0, /*InEndReachedDistance*/20.f);
+		AITEST_EQUAL("With every point at the same spot, the last segment is expected to start at the first point",
+			UE::MassNavigation::GetLastSegmentStartIndex(SameSpotShortPath, /*PointIndex*/2), 0);
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FUpdatePointReach_LastSegmentStart, "System.Mass.Navigation.NavMesh.UpdatePointReach.LastSegmentStart");
+
+struct FUpdatePointReach_WayInSegmentStart : FAITestBase
+{
+	virtual bool InstantTest() override
+	{
+		// A walk along +X to (200, 0), then a link starting 5 units to its left, so the section boundary keeps both portals, with a segment
+		// between them that belongs to neither section.
+		const TSharedPtr<FNavCorridor> Corridor = MakeShared<FNavCorridor>();
+		FMassNavMeshPathSection Sections[2];
+		Sections[1].bIsNavLink = true;
+		UE::MassNavigation::AppendSectionPortals(*Corridor, MakePortals(3), Sections[0], /*bStartsAtPreviousSectionEnd*/false);
+		UE::MassNavigation::AppendSectionPortals(*Corridor, MakePortalsAt({ FVector(200., 5., 0.), FVector(200., 200., 0.) }), Sections[1],
+			/*bStartsAtPreviousSectionEnd*/true);
+		AITEST_EQUAL("The walk end and the link start 5 apart are expected to be kept as two portals", Corridor->Portals.Num(), 5);
+
+		FMassNavMeshShortPathFragment ShortPath;
+		ShortPath.RequestShortPath(Corridor, /*InNavCorridorStartIndex*/0, /*InNumLeadingPoints*/0, /*InEndReachedDistance*/20.f,
+			/*InUpdatePortalIndex*/3, /*InUpdatePointReachRadius*/50.f, /*InUpdatePointReachHeight*/20.f, Sections);
+		AITEST_EQUAL("The link start is expected to be the update point", (int32)ShortPath.UpdatePointIndex, 3);
+		AITEST_TRUE("The two kept portals are expected to have no corridor between them", ShortPath.Points[2].bNoBoundaryToNext != 0);
+
+		AITEST_EQUAL("The last segment into the link start is expected to be the joint of the two portals",
+			UE::MassNavigation::GetLastSegmentStartIndex(ShortPath, /*PointIndex*/3), 2);
+		AITEST_EQUAL("The way into the link start is expected to begin on the walk's approach, before the joint",
+			UE::MassNavigation::GetWayInSegmentStartIndex(ShortPath, /*PointIndex*/3), 1);
+		AITEST_EQUAL("Into the link end, the way in is expected to be the link itself",
+			UE::MassNavigation::GetWayInSegmentStartIndex(ShortPath, /*PointIndex*/4), 3);
+
+		// The agent on the walk's approach is on its way into the link start, so it counts within the acceptance radius there.
+		const FVector NearLinkStart(190., 0., 0.);
+		AITEST_TRUE("An agent on the walk's approach, within the reach radius, is expected to have reached the link start",
+			UE::MassNavigation::GetUpdatePointReach(ShortPath, NearLinkStart, /*UpdatePointIndex*/3, /*ClosestSegmentIndex*/1,
+				/*ClosestDistanceSquare*/0.f).bReached);
+		AITEST_FALSE("An agent on an earlier segment is expected not to have reached the link start",
+			UE::MassNavigation::GetUpdatePointReach(ShortPath, NearLinkStart, /*UpdatePointIndex*/3, /*ClosestSegmentIndex*/0,
+				/*ClosestDistanceSquare*/0.f).bReached);
+
+		// Where the walk and the link share their boundary portal, the way in is the last segment.
+		const TSharedPtr<FNavCorridor> SharedCorridor = MakeShared<FNavCorridor>();
+		FMassNavMeshPathSection SharedSections[2];
+		SharedSections[1].bIsNavLink = true;
+		UE::MassNavigation::AppendSectionPortals(*SharedCorridor, MakePortals(3), SharedSections[0], /*bStartsAtPreviousSectionEnd*/false);
+		UE::MassNavigation::AppendSectionPortals(*SharedCorridor, MakePortals(2, 2. * PortalSpacing), SharedSections[1],
+			/*bStartsAtPreviousSectionEnd*/true);
+		AITEST_EQUAL("A walk and a link straight on are expected to share their boundary portal", SharedCorridor->Portals.Num(), 4);
+		FMassNavMeshShortPathFragment SharedShortPath;
+		SharedShortPath.RequestShortPath(SharedCorridor, /*InNavCorridorStartIndex*/0, /*InNumLeadingPoints*/0, /*InEndReachedDistance*/20.f,
+			/*InUpdatePortalIndex*/2, /*InUpdatePointReachRadius*/50.f, /*InUpdatePointReachHeight*/20.f, SharedSections);
+		AITEST_EQUAL("With a shared portal, the way into the link start is expected to be the last segment",
+			UE::MassNavigation::GetWayInSegmentStartIndex(SharedShortPath, /*PointIndex*/2), 1);
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FUpdatePointReach_WayInSegmentStart, "System.Mass.Navigation.NavMesh.UpdatePointReach.WayInSegmentStart");
+
 struct FUpdatePointReach_ConsecutiveVerticalLinks : FAITestBase
 {
 	virtual bool InstantTest() override

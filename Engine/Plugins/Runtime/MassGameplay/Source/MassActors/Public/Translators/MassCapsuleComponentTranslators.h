@@ -18,13 +18,6 @@ struct FCapsuleComponentWrapperFragment : public FObjectWrapperFragment
 {
 	GENERATED_BODY()
 	TWeakObjectPtr<UCapsuleComponent> Component;
-
-	/**
-	 * Component's scaled half height, for what can't read the component, e.g. off the game thread: how far the capsule's center, which
-	 * UMassCapsuleTransformToMassTranslator copies to the transform, is above the capsule's bottom. Kept by that translator, as the capsule
-	 * can change size, e.g. to crouch.
-	 */
-	float ScaledHalfHeight = 0.f;
 };
 
 /**
@@ -41,6 +34,11 @@ struct FMassCapsuleTransformCopyToMassTag : public FMassTag
 	GENERATED_BODY()
 };
 
+/**
+ * Copies the capsule's transform, at its center, to the entity, and the capsule's half height to FMassTransformHeightAboveFeetFragment
+ * when the entity has it. With FMassFeetLocationSyncTag, only the rotation, as another translator copies the feet. Once the capsule is gone,
+ * moves the transform back down to the feet.
+ */
 UCLASS(MinimalAPI)
 class UMassCapsuleTransformToMassTranslator : public UMassTranslator
 {
@@ -61,6 +59,10 @@ struct FMassCapsuleTransformCopyToActorTag : public FMassTag
 	GENERATED_BODY()
 };
 
+/**
+ * Sets the capsule's transform from the entity's, with the capsule's center its half height above the feet, as given by
+ * FMassTransformHeightAboveFeetFragment when the entity has it.
+ */
 UCLASS(MinimalAPI)
 class UMassTransformToActorCapsuleTranslator : public UMassTranslator
 {

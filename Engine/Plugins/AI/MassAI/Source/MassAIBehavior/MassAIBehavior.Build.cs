@@ -8,6 +8,12 @@ namespace UnrealBuildTool.Rules
 		{
 			CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
 
+			PrivateIncludePathModuleNames.AddRange(
+				new string[] {
+					"AIModule"
+				}
+			);
+
 			PublicDependencyModuleNames.AddRange(
 				new string[] {
 					"MassCore",
@@ -41,7 +47,6 @@ namespace UnrealBuildTool.Rules
 
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
-					"AIModule",
 					"PropertyBindingUtils"
 				}
 			);

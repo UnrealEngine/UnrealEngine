@@ -2,9 +2,9 @@
 
 #include "Tasks/MassNavMeshPathfollowTask.h"
 
-#include "AISystem.h"
 #include "MassActorSubsystem.h"
 #include "MassAIBehaviorTypes.h"
+#include "MassBehaviorSettings.h"
 #include "MassCommonFragments.h"
 #include "Mass/CommandBuffer.h"
 #include "Mass/Debugger.h"
@@ -14,6 +14,7 @@
 #include "MassNavigationFragments.h"
 #include "MassNavMeshNavigationUtils.h"
 #include "MassSignalSubsystem.h"
+#include "MassStateTreeDependency.h"
 #include "MassStateTreeExecutionContext.h"
 #include "NavCorridor.h"
 #include "NavigationSystem.h"
@@ -21,7 +22,7 @@
 #include "NavMesh/NavMeshPath.h"
 #include "NavMesh/RecastNavMesh.h"
 #include "StateTreeLinker.h"
-#include "Translators/MassCapsuleComponentTranslators.h"
+#include "Translators/MassTransformHeightAboveFeetFragment.h"
 
 namespace UE::MassBehavior::Private
 {
@@ -119,7 +120,7 @@ namespace UE::MassBehavior::Private
 			// the point after it is the end of that next link, so it stays too. A corridor can't be built through overlapping points, see
 			// FNavCorridor::OverlappingPointTolerance, so the destination is dropped too when it is within the end of path distance of the link
 			// end in height: the tolerance only lets it be a unit away in 2D, and a link end that ends the path is arrived at in 2D, within
-			// the end of path distance in height, see UE::MassNavigation::GetUpdatePointReach, so arriving there is arriving at it.
+			// at least the end of path distance in height, see UE::MassNavigation::GetUpdatePointReach, so arriving there is arriving at it.
 			const int32 NextPathPointIndex = PathPointIndex + 1;
 			const bool bNextIsDestination = NextPathPointIndex == PathPoints.Num() - 1;
 			// The tolerance allows more height difference than that, so where floors overlap, a point within it can be on another polygon,
@@ -273,16 +274,10 @@ namespace UE::MassBehavior::Private
 		return UE::MassNavigation::GetAgentFeetLocation(FMassEntityView(EntityManager, Entity), TransformLocation);
 	}
 
-	/**
-	 * Same from the task, which can run on worker threads, so the fragments are the ones it declares as external data. Only the tag is read
-	 * from the entity's archetype, which doesn't change while Mass processes it.
-	 */
-	FVector GetAgentFeetLocation(const FMassStateTreeExecutionContext& MassContext, const FCapsuleComponentWrapperFragment* Capsule,
-		const FVector& TransformLocation)
+	/** Same from the task, which can run on worker threads, so from the fragment it declares as external data. */
+	FVector GetAgentFeetLocation(const FMassTransformHeightAboveFeetFragment* HeightAboveFeet, const FVector& TransformLocation)
 	{
-		const bool bTransformFromCapsule = FMassEntityView(MassContext.GetEntityManager(), MassContext.GetEntity())
-			.HasTag<FMassCapsuleTransformCopyToMassTag>();
-		return TransformLocation - FVector(0., 0., UE::MassNavigation::GetTransformHeightAboveFeet(bTransformFromCapsule, Capsule));
+		return TransformLocation - FVector(0., 0., UE::MassNavigation::GetTransformHeightAboveFeet(HeightAboveFeet));
 	}
 
 	/** The custom nav link section not entered yet that starts at PortalIndex of the path corridor, if any. */
@@ -337,13 +332,26 @@ bool FMassNavMeshPathFollowTask::Link(FStateTreeLinker& Linker)
 	Linker.LinkExternalData(MoveTargetHandle);
 	Linker.LinkExternalData(AgentRadiusHandle);
 	Linker.LinkExternalData(AgentHeightHandle);
-	Linker.LinkExternalData(CapsuleHandle);
+	Linker.LinkExternalData(HeightAboveFeetHandle);
 	Linker.LinkExternalData(DesiredMovementHandle);
 	Linker.LinkExternalData(MovementParamsHandle);
 	Linker.LinkExternalData(CachedPathHandle);
 	Linker.LinkExternalData(ShortPathHandle);
 
 	return true;
+}
+
+void FMassNavMeshPathFollowTask::GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const
+{
+	Builder.AddReadOnly(TransformHandle);
+	Builder.AddReadWrite(MoveTargetHandle);
+	Builder.AddReadOnly(AgentRadiusHandle);
+	Builder.AddReadOnly(AgentHeightHandle);
+	Builder.AddReadOnly(HeightAboveFeetHandle);
+	Builder.AddReadOnly(DesiredMovementHandle);
+	Builder.AddReadOnly(MovementParamsHandle);
+	Builder.AddReadWrite(CachedPathHandle);
+	Builder.AddReadWrite(ShortPathHandle);
 }
 
 bool FMassNavMeshPathFollowTask::RequestPath(FStateTreeExecutionContext& Context, const FMassTargetLocation& InTargetLocation) const
@@ -376,7 +384,7 @@ bool FMassNavMeshPathFollowTask::RequestPath(FStateTreeExecutionContext& Context
 		return false;
 	}
 		
-	const FVector AgentNavLocation = UE::MassBehavior::Private::GetAgentFeetLocation(MassContext, Context.GetExternalDataPtr(CapsuleHandle),
+	const FVector AgentNavLocation = UE::MassBehavior::Private::GetAgentFeetLocation(Context.GetExternalDataPtr(HeightAboveFeetHandle),
 		AgentLocation);
 
 	FPathFindingQuery Query(NavMeshSubsystem, *NavData, AgentNavLocation, InTargetLocation.EndOfPathPosition.GetValue());
@@ -439,7 +447,6 @@ bool FMassNavMeshPathFollowTask::RequestPath(FStateTreeExecutionContext& Context
 
 			FMassNavMeshCachedPathFragment& CachedPathFragment = Context.GetExternalData(CachedPathHandle);
 			CachedPathFragment.NavPath = Result.Path;
-			CachedPathFragment.EndReachedDistance = InstanceData.EndDistanceThreshold;
 
 			CachedPathFragment.PathSource = EMassNavigationPathSource::NavMesh;
 
@@ -569,21 +576,24 @@ void FMassNavMeshPathFollowTask::RequestShortPathFromPortal(FStateTreeExecutionC
 
 	const float NavLinkAcceptanceRadius = InstanceData.bOverrideNavLinkAcceptanceRadius
 		? InstanceData.NavLinkAcceptanceRadius
-		: GET_AI_CONFIG_VAR(PathfollowingNavLinkAcceptanceRadius);
+		: GetDefault<UMassBehaviorSettings>()->NavLinkAcceptanceRadius;
 
-	// The acceptance radius is 2D, so a link start also needs the agent within about half its height of it, as UPathFollowingComponent
-	// checks, so that an agent on another floor right above or below it doesn't count as there. Both heights allow for the agent's height
-	// stopping short of the move target's, see FMassNavMeshShortPathFragment::UpdatePointReachHeight.
+	// The acceptance radius is 2D, so a link start or end also needs the agent within about half its height of it, as UPathFollowingComponent
+	// checks, so that an agent on another floor right above or below it doesn't count as there. No tighter than that, as the agent's height
+	// can differ from the point's: an agent whose actor drives its transform stands on the ground, e.g. on a slope or a step next to a link end,
+	// and height smoothing stops short of the move target's, see FMassNavMeshShortPathFragment::UpdatePointReachHeight. At the end of a
+	// vertical link, where only the height tells the ends apart, UE::MassNavigation::GetUpdatePointReach lowers it.
 	constexpr float BlockDistance = FMassNavMeshShortPathFragment::UpdatePointBlockDistance;
-	const float LinkStartReachHeight = FMath::Max(0.5f * Context.GetExternalData(AgentHeightHandle).Height, BlockDistance);
-	// The end of path distance only applies to a link end that ends the path.
+	const float LinkReachHeight = FMath::Max(0.5f * Context.GetExternalData(AgentHeightHandle).Height, BlockDistance);
+	// That includes a link end that ends the path, as UPathFollowingComponent also accepts its destination within about the agent's half
+	// height. The end of path distance only applies there, when it is larger.
 	const bool bLinkEndEndsPath = CachedPathFragment.Corridor.IsValid() && UpdatePortalIndex == CachedPathFragment.Corridor->Portals.Num() - 1;
-	const float LinkEndReachHeight = bLinkEndEndsPath ? FMath::Max(InstanceData.EndDistanceThreshold, BlockDistance) : BlockDistance;
+	const float LinkEndReachHeight = bLinkEndEndsPath ? FMath::Max(InstanceData.EndDistanceThreshold, LinkReachHeight) : LinkReachHeight;
 
 	FMassNavMeshShortPathFragment& ShortPathFragment = Context.GetExternalData(ShortPathHandle);
 	ShortPathFragment.RequestShortPath(CachedPathFragment.Corridor, StartPortalIndex, NumLeadingPoints,
-		CachedPathFragment.EndReachedDistance, UpdatePortalIndex,
-		bUpdateAtLinkEnd ? 0.f : NavLinkAcceptanceRadius, bUpdateAtLinkEnd ? LinkEndReachHeight : LinkStartReachHeight,
+		InstanceData.EndDistanceThreshold, UpdatePortalIndex,
+		bUpdateAtLinkEnd ? 0.f : NavLinkAcceptanceRadius, bUpdateAtLinkEnd ? LinkEndReachHeight : LinkReachHeight,
 		CachedPathFragment.Sections);
 	ShortPathFragment.UpdatePointBlockTimeout = InstanceData.NavLinkBlockTimeout;
 
@@ -836,9 +846,8 @@ bool FMassNavMeshPathFollowTask::HasReachedCustomNavLinkStart(FStateTreeExecutio
 
 	// Like the block detection of the short path, only time without getting closer to the link start counts.
 	const double CurrentTime = Context.GetWorld()->GetTimeSeconds();
-	const FMassStateTreeExecutionContext& MassContext = static_cast<FMassStateTreeExecutionContext&>(Context);
-	const FVector::FReal DistanceToLinkStart = FVector::Dist(UE::MassBehavior::Private::GetAgentFeetLocation(MassContext,
-		Context.GetExternalDataPtr(CapsuleHandle), Context.GetExternalData(TransformHandle).GetTransform().GetLocation()),
+	const FVector::FReal DistanceToLinkStart = FVector::Dist(UE::MassBehavior::Private::GetAgentFeetLocation(
+		Context.GetExternalDataPtr(HeightAboveFeetHandle), Context.GetExternalData(TransformHandle).GetTransform().GetLocation()),
 		LinkSection->LinkStart.Location);
 	if (DistanceToLinkStart < ReachCheck->ClosestDistance - FMassNavMeshShortPathFragment::UpdatePointBlockDistance)
 	{
@@ -983,9 +992,11 @@ EStateTreeRunStatus FMassNavMeshPathFollowTask::Tick(FStateTreeExecutionContext&
 	if (!ShortPathFragment.IsDone() && ShortPathFragment.bPartialResult && ApproachReachCheck.IsValid()
 		&& ApproachReachCheck->LinkStartPortalIndex == CachedPathFragment.NavPathNextStartIndex + FMassNavMeshCachedPathFragment::NumLeadingPoints)
 	{
-		// Like UPathFollowingComponent, which asks the link for its current move segment only, the agent must have reached the segment into
-		// the link start.
-		const bool bOnSegmentIntoLink = ShortPathFragment.EntityReachedSegmentIndex + 1 >= ShortPathFragment.UpdatePointIndex;
+		// Like UPathFollowingComponent, which asks the link for its current move segment only, the agent must have reached the way into the
+		// link start, see GetWayInSegmentStartIndex, as points can coincide with the link start. This goes by the segment the agent has reached,
+		// while GetUpdatePointReach goes by the one it is closest to, which can be an earlier one where the path doubles back.
+		const bool bOnSegmentIntoLink = ShortPathFragment.EntityReachedSegmentIndex
+			>= UE::MassNavigation::GetWayInSegmentStartIndex(ShortPathFragment, ShortPathFragment.UpdatePointIndex);
 		if (ApproachReachCheck->Result == FMassNavMeshCustomNavLinkReachCheck::EResult::Reached && ApproachReachCheck->bAskedFromSegmentIntoLink)
 		{
 			ShortPathFragment.bDone = true;
@@ -1025,7 +1036,7 @@ EStateTreeRunStatus FMassNavMeshPathFollowTask::Tick(FStateTreeExecutionContext&
 		MASSBEHAVIOR_LOGF(Log, "blocked before reaching a nav link.");
 		FMassMoveTargetFragment& MoveTarget = Context.GetExternalData(MoveTargetHandle);
 		MoveTarget.CreateNewAction(EMassMovementAction::Stand, *Context.GetWorld());
-		MoveTarget.Center = UE::MassBehavior::Private::GetAgentFeetLocation(MassContext, Context.GetExternalDataPtr(CapsuleHandle),
+		MoveTarget.Center = UE::MassBehavior::Private::GetAgentFeetLocation(Context.GetExternalDataPtr(HeightAboveFeetHandle),
 			Context.GetExternalData(TransformHandle).GetTransform().GetLocation());
 		UE::MassNavigation::ActivateActionStand(Context.GetOwner(), MassContext.GetEntity(), /*DesiredSpeed*/0.f, MoveTarget, ShortPathFragment);
 		return EStateTreeRunStatus::Failed;

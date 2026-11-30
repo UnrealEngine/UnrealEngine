@@ -27,6 +27,14 @@ public:
 	 */
 	UPROPERTY(Config, EditAnywhere, Category="Mass|StateTree", NoClear)
 	TSoftClassPtr<UMassStateTreeProcessor> DynamicStateTreeProcessorClass;
+
+	/**
+	 * 2D distance from the start of a nav link at which an agent following a navmesh path has reached it and starts using the link, unless
+	 * its task overrides it. The default matches UAISystem::PathfollowingNavLinkAcceptanceRadius's unconfigured value, which
+	 * UPathFollowingComponent uses.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category="Mass|Navigation", meta = (ClampMin = "0.0", ForceUnits = "cm"))
+	float NavLinkAcceptanceRadius = 0.f;
 };
 
 #undef UE_API

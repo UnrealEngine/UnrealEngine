@@ -7,6 +7,7 @@
 #include "MassEntityTemplate.h"
 #include "MassEntityTemplateRegistry.h"
 #include "MoverMassTranslators.h"
+#include "Translators/MassTransformHeightAboveFeetFragment.h"
 #include "GameFramework/Actor.h"
 #include "VisualLogger/VisualLogger.h"
 #include "Mass/EntityView.h"
@@ -90,6 +91,9 @@ void UMoverMassAgentTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildC
 
 	if (EnumHasAnyFlags(SyncDirection, EMassTranslationDirection::ActorToMass) || BuildContext.IsInspectingData())
 	{
+		// UMassNavMoverToMassTranslator only runs with it, and with the tag, the feet it copies are the only location the entity gets.
+		BuildContext.AddFragment<FMassDesiredMovementFragment>();
+		BuildContext.AddTag<FMassFeetLocationSyncTag>();
 		BuildContext.AddTranslator<UMassNavMoverToMassTranslator>();
 	}
 

@@ -15,7 +15,7 @@
 #include "MassSignalSubsystem.h"
 #include "MassSimulationLOD.h"
 #include "Engine/World.h"
-#include "Translators/MassCapsuleComponentTranslators.h"
+#include "Translators/MassTransformHeightAboveFeetFragment.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassNavMeshNavigationProcessors)
 
@@ -43,7 +43,7 @@ void UMassNavMeshPathFollowProcessor::ConfigureQueries(const TSharedRef<FMassEnt
 	EntityQuery_Conditional.AddRequirement<FMassNavMeshShortPathFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery_Conditional.AddRequirement<FMassMoveTargetFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery_Conditional.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
-	EntityQuery_Conditional.AddRequirement<FCapsuleComponentWrapperFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
+	EntityQuery_Conditional.AddRequirement<FMassTransformHeightAboveFeetFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 
 	// @todo: validate LOD and variable ticking
 	EntityQuery_Conditional.AddRequirement<FMassSimulationLODFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
@@ -84,8 +84,7 @@ void UMassNavMeshPathFollowProcessor::Execute(FMassEntityManager& EntityManager,
 		const TArrayView<FMassNavMeshShortPathFragment> ShortPathList = Context.GetMutableFragmentView<FMassNavMeshShortPathFragment>();
 		const TArrayView<FMassMoveTargetFragment> MoveTargetList = Context.GetMutableFragmentView<FMassMoveTargetFragment>();
 		const TConstArrayView<FTransformFragment> TransformList = Context.GetFragmentView<FTransformFragment>();
-		const TConstArrayView<FCapsuleComponentWrapperFragment> CapsuleList = Context.GetFragmentView<FCapsuleComponentWrapperFragment>();
-		const bool bTransformFromCapsule = Context.DoesArchetypeHaveTag<FMassCapsuleTransformCopyToMassTag>();
+		const TConstArrayView<FMassTransformHeightAboveFeetFragment> HeightAboveFeetList = Context.GetFragmentView<FMassTransformHeightAboveFeetFragment>();
 
 		// @todo: validate LOD and variable ticking
 		// The steering and movement processors skip entities with this tag, which UMassOffLODNavigationProcessor snaps onto their move
@@ -131,7 +130,7 @@ void UMassNavMeshPathFollowProcessor::Execute(FMassEntityManager& EntityManager,
 					// At the agent's feet, like the path, whatever point of the agent its transform is at. One that snaps to the move target is
 					// put at its height, which is the path's.
 					const float TransformHeightAboveFeet = bSnapsToMoveTarget ? 0.f : UE::MassNavigation::GetTransformHeightAboveFeet(
-						bTransformFromCapsule, CapsuleList.Num() > 0 ? &CapsuleList[EntityIt] : nullptr);
+						HeightAboveFeetList.Num() > 0 ? &HeightAboveFeetList[EntityIt] : nullptr);
 					const FVector EntityLocation = TransformFragment.GetTransform().GetLocation() - FVector(0., 0., TransformHeightAboveFeet);
 					
 					const uint8 LastIndex = ShortPath.NumPoints - 1;

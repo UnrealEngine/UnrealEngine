@@ -15,7 +15,7 @@ struct FTransformFragment;
 struct FMassMoveTargetFragment;
 struct FAgentRadiusFragment;
 struct FAgentHeightFragment;
-struct FCapsuleComponentWrapperFragment;
+struct FMassTransformHeightAboveFeetFragment;
 struct FMassMovementParameters;
 struct FMassDesiredMovementFragment;
 
@@ -53,7 +53,7 @@ struct FMassNavMeshPathFollowTaskInstanceData
 
 	/**
 	 * 2D distance from the start of a nav link at which the agent has reached it and starts using the link.
-	 * When not overridden, UAISystem::PathfollowingNavLinkAcceptanceRadius is used, like UPathFollowingComponent does.
+	 * When not overridden, UMassBehaviorSettings::NavLinkAcceptanceRadius is used.
 	 */
 	UPROPERTY(EditAnywhere, Category = Parameter, meta = (EditCondition = "bOverrideNavLinkAcceptanceRadius", ClampMin = "0.0"))
 	float NavLinkAcceptanceRadius = 0.f;
@@ -91,6 +91,7 @@ struct FMassNavMeshPathFollowTask : public FMassStateTreeTaskBase
 
 protected:
 	UE_API virtual bool Link(FStateTreeLinker& Linker) override;
+	UE_API virtual void GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const override;
 	virtual const UStruct* GetInstanceDataType() const override { return FMassNavMeshPathFollowTaskInstanceData::StaticStruct(); };
 
 	UE_API bool RequestPath(FStateTreeExecutionContext& Context, const FMassTargetLocation& InTargetLocation) const;
@@ -129,7 +130,7 @@ protected:
 	TStateTreeExternalDataHandle<FAgentRadiusFragment> AgentRadiusHandle;
 	TStateTreeExternalDataHandle<FAgentHeightFragment> AgentHeightHandle;
 	/** Read for where the agent's feet are, see UE::MassNavigation::GetTransformHeightAboveFeet. */
-	TStateTreeExternalDataHandle<FCapsuleComponentWrapperFragment, EStateTreeExternalDataRequirement::Optional> CapsuleHandle;
+	TStateTreeExternalDataHandle<FMassTransformHeightAboveFeetFragment, EStateTreeExternalDataRequirement::Optional> HeightAboveFeetHandle;
 	TStateTreeExternalDataHandle<FMassDesiredMovementFragment> DesiredMovementHandle;
 	TStateTreeExternalDataHandle<FMassMovementParameters> MovementParamsHandle;
 

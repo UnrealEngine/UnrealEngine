@@ -8,6 +8,7 @@
 #include "Translators/MassCapsuleComponentTranslators.h"
 #include "Translators/MassCharacterMovementTranslators.h"
 #include "Translators/MassSceneComponentLocationTranslator.h"
+#include "Translators/MassTransformHeightAboveFeetFragment.h"
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -48,6 +49,8 @@ void UMassAgentCapsuleCollisionSyncTrait::BuildTemplate(FMassEntityTemplateBuild
 	if (bSyncTransform || BuildContext.IsInspectingData())
 	{
 		BuildContext.AddFragment<FTransformFragment>();
+		// The transform can be at the capsule's center, so what compares it with the ground needs to know how far up that is.
+		BuildContext.AddFragment<FMassTransformHeightAboveFeetFragment>();
 	}
 	
 	BuildContext.GetMutableObjectFragmentInitializers().Add([this](UObject& Owner, FMassEntityView& EntityView, const EMassTranslationDirection CurrentDirection)
@@ -56,7 +59,6 @@ void UMassAgentCapsuleCollisionSyncTrait::BuildTemplate(FMassEntityTemplateBuild
 			{
 				FCapsuleComponentWrapperFragment& CapsuleFragment = EntityView.GetFragmentData<FCapsuleComponentWrapperFragment>();
 				CapsuleFragment.Component = CapsuleComponent;
-				CapsuleFragment.ScaledHalfHeight = FMath::Abs(CapsuleComponent->GetScaledCapsuleHalfHeight());
 
 				FAgentRadiusFragment& RadiusFragment = EntityView.GetFragmentData<FAgentRadiusFragment>();
 				RadiusFragment.Radius = CapsuleComponent->GetScaledCapsuleRadius();
@@ -64,7 +66,26 @@ void UMassAgentCapsuleCollisionSyncTrait::BuildTemplate(FMassEntityTemplateBuild
 				if (bSyncTransform)
 				{
 					FTransformFragment& TransformFragment = EntityView.GetFragmentData<FTransformFragment>();
-					TransformFragment.GetMutableTransform() = CapsuleComponent->GetComponentTransform();
+					FMassTransformHeightAboveFeetFragment& HeightAboveFeet = EntityView.GetFragmentData<FMassTransformHeightAboveFeetFragment>();
+					const float CapsuleHalfHeight = FMath::Abs(CapsuleComponent->GetScaledCapsuleHalfHeight());
+					// When the entity is the authority, Mass keeps its transform at the feet, and the capsule is lifted above them to the actor.
+					if (CurrentDirection == EMassTranslationDirection::MassToActor)
+					{
+						HeightAboveFeet.Height = 0.f;
+					}
+					// With another trait syncing the feet, see FMassFeetLocationSyncTag, the transform is at the feet: the capsule's bottom, until
+					// that trait's translator copies them.
+					else if (EntityView.HasTag<FMassFeetLocationSyncTag>())
+					{
+						TransformFragment.GetMutableTransform() = CapsuleComponent->GetComponentTransform();
+						TransformFragment.GetMutableTransform().AddToTranslation(FVector(0., 0., -CapsuleHalfHeight));
+						HeightAboveFeet.Height = 0.f;
+					}
+					else
+					{
+						TransformFragment.GetMutableTransform() = CapsuleComponent->GetComponentTransform();
+						HeightAboveFeet.Height = CapsuleHalfHeight;
+					}
 				}
 			}
 		});
@@ -117,6 +138,7 @@ void UMassAgentMovementSyncTrait::BuildTemplate(FMassEntityTemplateBuildContext&
 
 	if (EnumHasAnyFlags(SyncDirection, EMassTranslationDirection::ActorToMass) || BuildContext.IsInspectingData())
 	{
+		BuildContext.AddTag<FMassFeetLocationSyncTag>();
 		BuildContext.AddTranslator<UMassCharacterMovementToMassTranslator>();
 	}
 
@@ -182,6 +204,8 @@ void UMassAgentFeetLocationSyncTrait::BuildTemplate(FMassEntityTemplateBuildCont
 				}
 			}
 		});
+
+	BuildContext.AddTag<FMassFeetLocationSyncTag>();
 
 	if (EnumHasAnyFlags(SyncDirection, EMassTranslationDirection::ActorToMass)
 		|| BuildContext.IsInspectingData())

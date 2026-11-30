@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Translators/MassCapsuleComponentTranslators.h"
+#include "Translators/MassTransformHeightAboveFeetFragment.h"
 #include "MassCommonTypes.h"
 #include "Mass/EntityManager.h"
 #include "Mass/ExecutionContext.h"
@@ -26,23 +27,47 @@ UMassCapsuleTransformToMassTranslator::UMassCapsuleTransformToMassTranslator()
 void UMassCapsuleTransformToMassTranslator::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	AddRequiredTagsToQuery(EntityQuery);
-	EntityQuery.AddRequirement<FCapsuleComponentWrapperFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FCapsuleComponentWrapperFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FMassTransformHeightAboveFeetFragment>(EMassFragmentAccess::ReadWrite, EMassFragmentPresence::Optional);
 }
 
 void UMassCapsuleTransformToMassTranslator::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
 {
 	EntityQuery.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context)
 		{
-			const TArrayView<FCapsuleComponentWrapperFragment> CapsuleComponentList = Context.GetMutableFragmentView<FCapsuleComponentWrapperFragment>();
+			const TConstArrayView<FCapsuleComponentWrapperFragment> CapsuleComponentList = Context.GetFragmentView<FCapsuleComponentWrapperFragment>();
 			const TArrayView<FTransformFragment> LocationList = Context.GetMutableFragmentView<FTransformFragment>();
+			const TArrayView<FMassTransformHeightAboveFeetFragment> HeightAboveFeetList = Context.GetMutableFragmentView<FMassTransformHeightAboveFeetFragment>();
+			const bool bFeetLocationSynced = Context.DoesArchetypeHaveTag<FMassFeetLocationSyncTag>();
 			for (int i = 0; i < CapsuleComponentList.Num(); ++i)
 			{
+				FTransform& Transform = LocationList[i].GetMutableTransform();
 				if (const UCapsuleComponent* CapsuleComp = CapsuleComponentList[i].Component.Get())
 				{
-					LocationList[i].GetMutableTransform() = CapsuleComp->GetComponentTransform();
-					// The scale can be negative, e.g. mirrored, but the capsule's extent isn't.
-					CapsuleComponentList[i].ScaledHalfHeight = FMath::Abs(CapsuleComp->GetScaledCapsuleHalfHeight());
+					if (bFeetLocationSynced)
+					{
+						Transform.SetRotation(CapsuleComp->GetComponentQuat());
+						if (HeightAboveFeetList.Num() > 0)
+						{
+							HeightAboveFeetList[i].Height = 0.f;
+						}
+					}
+					else
+					{
+						Transform = CapsuleComp->GetComponentTransform();
+						if (HeightAboveFeetList.Num() > 0)
+						{
+							// The scale can be negative, e.g. mirrored, but the capsule's extent isn't.
+							HeightAboveFeetList[i].Height = FMath::Abs(CapsuleComp->GetScaledCapsuleHalfHeight());
+						}
+					}
+				}
+				else if (HeightAboveFeetList.Num() > 0 && HeightAboveFeetList[i].Height != 0.f)
+				{
+					// The capsule is gone, so nothing copies its center any more: back to the feet, where Mass movement keeps the transform.
+					Transform.AddToTranslation(FVector(0., 0., -HeightAboveFeetList[i].Height));
+					HeightAboveFeetList[i].Height = 0.f;
 				}
 			}
 		});
@@ -66,6 +91,7 @@ void UMassTransformToActorCapsuleTranslator::ConfigureQueries(const TSharedRef<F
 	AddRequiredTagsToQuery(EntityQuery);
 	EntityQuery.AddRequirement<FCapsuleComponentWrapperFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FMassTransformHeightAboveFeetFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery.RequireMutatingWorldAccess(); // due to mutating World by setting component transform
 }
 
@@ -75,11 +101,19 @@ void UMassTransformToActorCapsuleTranslator::Execute(FMassEntityManager& EntityM
 		{
 			const TArrayView<FCapsuleComponentWrapperFragment> CapsuleComponentList = Context.GetMutableFragmentView<FCapsuleComponentWrapperFragment>();
 			const TConstArrayView<FTransformFragment> LocationList = Context.GetFragmentView<FTransformFragment>();
+			const TConstArrayView<FMassTransformHeightAboveFeetFragment> HeightAboveFeetList = Context.GetFragmentView<FMassTransformHeightAboveFeetFragment>();
 			for (int i = 0; i < CapsuleComponentList.Num(); ++i)
 			{
 				if (UCapsuleComponent* CapsuleComp = CapsuleComponentList[i].Component.Get())
 				{
-					CapsuleComp->SetWorldTransform(LocationList[i].GetTransform(), /*bSweep=*/false);
+					// The capsule's center is its half height above the feet, and the transform is above them by its height above the feet.
+					FTransform CapsuleTransform = LocationList[i].GetTransform();
+					if (HeightAboveFeetList.Num() > 0)
+					{
+						const float Lift = FMath::Abs(CapsuleComp->GetScaledCapsuleHalfHeight()) - HeightAboveFeetList[i].Height;
+						CapsuleTransform.AddToTranslation(FVector(0., 0., Lift));
+					}
+					CapsuleComp->SetWorldTransform(CapsuleTransform, /*bSweep=*/false);
 				}
 			}
 		});

@@ -25,6 +25,8 @@ UMassNavMoverToMassTranslator::UMassNavMoverToMassTranslator()
 	ExecutionFlags = (int32)EProcessorExecutionFlags::AllNetModes;
 	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::SyncWorldToMass;
 	RequiredTags.Add<FMassNavMoverCopyToMassTag>();
+	// Reads the Mover component, like the other component translators.
+	bRequiresGameThreadExecution = true;
 }
 
 void UMassNavMoverToMassTranslator::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
