@@ -5481,6 +5481,12 @@ namespace AutomationScripts
 							}
 						}
 					}
+					else
+					{
+						// IasTool neither starts ZenServer nor owns it. Owning it from this process keeps a ZenServer
+						// with a limited lifetime running until the upload is done.
+						ZenUtils.ZenLaunch(SC.RawProjectPath);
+					}
 
 					string PakPathPrefix = CombinePaths(SC.ShortProjectName, "Content", "Paks");
 					if (SC.StageTargetPlatform.PlatformType == UnrealTargetPlatform.IOS)
