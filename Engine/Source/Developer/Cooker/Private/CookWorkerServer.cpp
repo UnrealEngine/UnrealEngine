@@ -671,7 +671,7 @@ void FCookWorkerServer::SendPendingMessages()
 	// the abort.
 	// Because we contractually are not allowed to send QueuedMessagesToSendAfterPackagesToAssign until after we have sent
 	// the assignment message, do not allow those to be sent out either.
-	if (LastReceivedHeartbeatNumber <= LastAbortHeartbeatNumber)
+	if (LastAbortHeartbeatNumber >= 0 && LastReceivedHeartbeatNumber <= LastAbortHeartbeatNumber)
 	{
 		return;
 	}
