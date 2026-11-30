@@ -35,4 +35,14 @@ public:
 	 * Implementers should treat Actor as game-thread-only and self-filter by type.
 	 */
 	virtual void OnSequencerActorPostSpawn(AActor* Actor) = 0;
+
+	/**
+	 * Called for each actor the sequence spawns (in standalone playback, each actor spawned in the world), before the actor and its components
+	 * are initialized. Return true to have the actor begin play as a simulated proxy, as it would in a replay,
+	 * instead of with authority. Meant for actors whose authority-only BeginPlay cannot work during playback.
+	 */
+	virtual bool ShouldBeginPlayAsSimulatedProxy(const AActor& Actor) const
+	{
+		return false;
+	}
 };
