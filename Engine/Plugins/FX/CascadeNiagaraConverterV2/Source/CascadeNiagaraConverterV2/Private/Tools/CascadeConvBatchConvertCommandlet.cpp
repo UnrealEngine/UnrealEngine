@@ -12,38 +12,277 @@
 #include "AssetRegistry/ARFilter.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Interfaces/ISlateRHIRendererModule.h"
+#include "CanvasTypes.h"
 #include "Components/DirectionalLightComponent.h"
-#include "Components/SceneCaptureComponent2D.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/Engine.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "CustomResourcePool.h"
 #include "Engine/World.h"
+#include "EngineModule.h"
 #include "FXSystem.h"
 #include "GameFramework/Actor.h"
 #include "ImageUtils.h"
 #include "HAL/PlatformFileManager.h"
+#include "LegacyScreenPercentageDriver.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/App.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "PreviewScene.h"
+#include "RendererInterface.h"
+#include "RenderGraphBuilder.h"
 #include "RenderingThread.h"
+#include "RenderTargetPool.h"
 #include "SceneInterface.h"
+#include "SceneView.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
+#include "TextureResource.h"
 #include "UObject/SavePackage.h"
 
 #include "NiagaraComponent.h"
 #include "NiagaraScript.h"
+#include "NiagaraSimCache.h"
 #include "NiagaraSystem.h"
 #include "NiagaraSystemImpl.h"
+#include "ParticleEmitterInstances.h"
+#include "ParticleHelper.h"
 #include "Particles/ParticleEmitter.h"
 #include "Particles/ParticleLODLevel.h"
 #include "Particles/ParticleModule.h"
 #include "Particles/ParticleSystem.h"
 #include "Particles/ParticleSystemComponent.h"
 #include "Particles/TypeData/ParticleModuleTypeDataBase.h"
+#include "Particles/TypeData/ParticleModuleTypeDataGpu.h"
+
+namespace CascadeConvBatchConvertCommandletPrivate
+{
+	// Instance-major: Values[Instance * NumComponents + Component].
+	struct FAttributeSamples
+	{
+		int32 NumComponents = 0;
+		TArray<float> Values;
+	};
+
+	struct FEmitterSamples
+	{
+		// Cascade GPU particles live in GPU textures and are not read back.
+		bool bUnreadable = false;
+		int32 Count = 0;
+		TMap<FString, FAttributeSamples> Attributes;
+	};
+
+	using FSystemSamples = TMap<FString, FEmitterSamples>;
+
+	struct FAttributeFrame
+	{
+		int32 Frame = 0;
+		float SimSeconds = 0.0f;
+		FSystemSamples Cascade;
+		FSystemSamples Niagara;
+	};
+
+	void AddValues(FEmitterSamples& Emitter, const TCHAR* Name, std::initializer_list<float> Values)
+	{
+		FAttributeSamples& Samples = Emitter.Attributes.FindOrAdd(Name);
+		Samples.NumComponents = static_cast<int32>(Values.size());
+		Samples.Values.Append(Values);
+	}
+
+	FSystemSamples SampleCascade(const UParticleSystemComponent* Component)
+	{
+		FSystemSamples Result;
+		TMap<FName, int32> NameUseCounts;
+		for (const FParticleEmitterInstance* Instance : Component->EmitterInstances)
+		{
+			if (Instance == nullptr || Instance->SpriteTemplate == nullptr)
+			{
+				continue;
+			}
+
+			// Duplicate Cascade names become Name001, Name002... to line up with Niagara's unique emitter names.
+			const FName BaseName = Instance->SpriteTemplate->GetEmitterName();
+			int32& UseCount = NameUseCounts.FindOrAdd(BaseName);
+			const FString EmitterName = UseCount == 0 ? BaseName.ToString() : FString::Printf(TEXT("%ls%03d"), *BaseName.ToString(), UseCount);
+			++UseCount;
+
+			FEmitterSamples& Emitter = Result.FindOrAdd(EmitterName);
+			if (Instance->CurrentLODLevel != nullptr && Cast<UParticleModuleTypeDataGpu>(Instance->CurrentLODLevel->TypeDataModule) != nullptr)
+			{
+				Emitter.bUnreadable = true;
+				continue;
+			}
+			if (Instance->ParticleData == nullptr || Instance->ParticleIndices == nullptr)
+			{
+				continue;
+			}
+
+			Emitter.Count += Instance->ActiveParticles;
+			for (int32 ParticleIndex = 0; ParticleIndex < Instance->ActiveParticles; ++ParticleIndex)
+			{
+				const FBaseParticle& Particle = *reinterpret_cast<const FBaseParticle*>(Instance->ParticleData + Instance->ParticleStride * Instance->ParticleIndices[ParticleIndex]);
+				const float Lifetime = Particle.OneOverMaxLifetime > 0.0f ? 1.0f / Particle.OneOverMaxLifetime : 0.0f;
+				AddValues(Emitter, TEXT("Position"), { float(Particle.Location.X), float(Particle.Location.Y), float(Particle.Location.Z) });
+				AddValues(Emitter, TEXT("Velocity"), { Particle.Velocity.X, Particle.Velocity.Y, Particle.Velocity.Z });
+				AddValues(Emitter, TEXT("Color"), { Particle.Color.R, Particle.Color.G, Particle.Color.B, Particle.Color.A });
+				AddValues(Emitter, TEXT("Size"), { Particle.Size.X, Particle.Size.Y, Particle.Size.Z });
+				AddValues(Emitter, TEXT("RotationDegrees"), { FMath::RadiansToDegrees(Particle.Rotation) });
+				AddValues(Emitter, TEXT("NormalizedAge"), { Particle.RelativeTime });
+				AddValues(Emitter, TEXT("Age"), { Particle.RelativeTime * Lifetime });
+				AddValues(Emitter, TEXT("Lifetime"), { Lifetime });
+			}
+		}
+		return Result;
+	}
+
+	FSystemSamples SampleNiagara(const UNiagaraSimCache* SimCache, int32 CacheFrame)
+	{
+		static const FName AttributeNames[] = { FName("Velocity"), FName("Color"), FName("SpriteSize"), FName("Scale"), FName("RibbonWidth"), FName("ScaledRibbonWidth"), FName("SpriteRotation"), FName("NormalizedAge"), FName("Age"), FName("Lifetime") };
+
+		FSystemSamples Result;
+		const TArray<FName> EmitterNames = SimCache->GetEmitterNames();
+		for (int32 EmitterIndex = 0; EmitterIndex < EmitterNames.Num(); ++EmitterIndex)
+		{
+			const FName EmitterName = EmitterNames[EmitterIndex];
+			FEmitterSamples& Emitter = Result.FindOrAdd(EmitterName.ToString());
+			Emitter.Count = SimCache->GetEmitterNumInstances(EmitterIndex, CacheFrame);
+			if (Emitter.Count <= 0)
+			{
+				continue;
+			}
+
+			TArray<FVector> Positions;
+			SimCache->ReadPositionAttribute(Positions, FName("Position"), EmitterName, true, CacheFrame);
+			if (Positions.Num() == Emitter.Count)
+			{
+				FAttributeSamples& Samples = Emitter.Attributes.FindOrAdd(TEXT("Position"));
+				Samples.NumComponents = 3;
+				for (const FVector& Position : Positions)
+				{
+					Samples.Values.Append({ float(Position.X), float(Position.Y), float(Position.Z) });
+				}
+			}
+
+			for (const FName AttributeName : AttributeNames)
+			{
+				TArray<float> Floats;
+				TArray<FFloat16> Halfs;
+				TArray<int32> Ints;
+				SimCache->ReadAttribute(Floats, Halfs, Ints, AttributeName, EmitterName, CacheFrame);
+				const int32 NumComponents = (Floats.Num() + Halfs.Num()) / Emitter.Count;
+				if (NumComponents == 0)
+				{
+					continue;
+				}
+
+				// ReadAttribute is component-major: floats first, then halfs.
+				FAttributeSamples& Samples = Emitter.Attributes.FindOrAdd(AttributeName.ToString());
+				Samples.NumComponents = NumComponents;
+				Samples.Values.SetNumUninitialized(NumComponents * Emitter.Count);
+				const int32 NumFloatComponents = Floats.Num() / Emitter.Count;
+				for (int32 Component = 0; Component < NumComponents; ++Component)
+				{
+					for (int32 Instance = 0; Instance < Emitter.Count; ++Instance)
+					{
+						const float Value = Component < NumFloatComponents ? Floats[Component * Emitter.Count + Instance] : float(Halfs[(Component - NumFloatComponents) * Emitter.Count + Instance]);
+						Samples.Values[Instance * NumComponents + Component] = Value;
+					}
+				}
+			}
+		}
+		return Result;
+	}
+
+	void WriteAttributeStats(TJsonWriter<>& Writer, const FString& Name, const FAttributeSamples& Samples)
+	{
+		const int32 Count = Samples.NumComponents > 0 ? Samples.Values.Num() / Samples.NumComponents : 0;
+		TArray<float> Min, P10, Mean, P90, Max;
+		int32 NonFinite = 0;
+		TArray<float> Sorted;
+		for (int32 Component = 0; Component < Samples.NumComponents; ++Component)
+		{
+			Sorted.Reset(Count);
+			double Sum = 0.0;
+			for (int32 Instance = 0; Instance < Count; ++Instance)
+			{
+				const float Value = Samples.Values[Instance * Samples.NumComponents + Component];
+				if (FMath::IsFinite(Value))
+				{
+					Sorted.Add(Value);
+					Sum += Value;
+				}
+				else
+				{
+					++NonFinite;
+				}
+			}
+			Sorted.Sort();
+			const int32 Last = Sorted.Num() - 1;
+			Min.Add(Last >= 0 ? Sorted[0] : 0.0f);
+			P10.Add(Last >= 0 ? Sorted[FMath::RoundToInt(0.1f * Last)] : 0.0f);
+			Mean.Add(Last >= 0 ? float(Sum / Sorted.Num()) : 0.0f);
+			P90.Add(Last >= 0 ? Sorted[FMath::RoundToInt(0.9f * Last)] : 0.0f);
+			Max.Add(Last >= 0 ? Sorted[Last] : 0.0f);
+		}
+		Writer.WriteObjectStart(Name);
+		const TPair<const TCHAR*, const TArray<float>*> Rows[] = { { TEXT("min"), &Min }, { TEXT("p10"), &P10 }, { TEXT("mean"), &Mean }, { TEXT("p90"), &P90 }, { TEXT("max"), &Max } };
+		for (const TPair<const TCHAR*, const TArray<float>*>& Row : Rows)
+		{
+			Writer.WriteArrayStart(Row.Key);
+			for (float Value : *Row.Value) { Writer.WriteValue(Value); }
+			Writer.WriteArrayEnd();
+		}
+		if (NonFinite > 0)
+		{
+			Writer.WriteValue(TEXT("nonFinite"), NonFinite);
+		}
+		Writer.WriteObjectEnd();
+	}
+
+	void WriteSystemSamples(TJsonWriter<>& Writer, const TCHAR* Name, const FSystemSamples& System)
+	{
+		Writer.WriteObjectStart(Name);
+		for (const TPair<FString, FEmitterSamples>& EmitterPair : System)
+		{
+			Writer.WriteObjectStart(EmitterPair.Key);
+			Writer.WriteValue(TEXT("count"), EmitterPair.Value.Count);
+			if (EmitterPair.Value.bUnreadable)
+			{
+				Writer.WriteValue(TEXT("unreadable"), true);
+			}
+			for (const TPair<FString, FAttributeSamples>& AttributePair : EmitterPair.Value.Attributes)
+			{
+				WriteAttributeStats(Writer, AttributePair.Key, AttributePair.Value);
+			}
+			Writer.WriteObjectEnd();
+		}
+		Writer.WriteObjectEnd();
+	}
+
+	void WriteAttributeFrames(const TArray<FAttributeFrame>& Frames, const FString& FilePath)
+	{
+		FString Out;
+		TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Out);
+		Writer->WriteArrayStart();
+		for (const FAttributeFrame& Frame : Frames)
+		{
+			Writer->WriteObjectStart();
+			Writer->WriteValue(TEXT("frame"), Frame.Frame);
+			Writer->WriteValue(TEXT("t"), Frame.SimSeconds);
+			WriteSystemSamples(*Writer, TEXT("cascade"), Frame.Cascade);
+			WriteSystemSamples(*Writer, TEXT("niagara"), Frame.Niagara);
+			Writer->WriteObjectEnd();
+		}
+		Writer->WriteArrayEnd();
+		Writer->Close();
+		if (!FFileHelper::SaveStringToFile(Out, *FilePath))
+		{
+			UE_LOGF(LogFXConverterV2, Error, "Could not write \"%ls\".", *FilePath);
+		}
+	}
+}
 
 namespace
 {
@@ -57,6 +296,9 @@ namespace
 		bool bCapture = false;
 		int32 CaptureInterval = 5;
 		int32 CaptureFrames = 120;
+		bool bAttributes = false;
+		int32 AttributeInterval = 2;
+		bool bNoImages = false;
 		int32 WarmupFrames = 10;
 		float FrameRate = 30.0f;
 		FString OutDir;
@@ -85,10 +327,32 @@ namespace
 			}
 		}
 
+		// One object path per line; for lists too long for the command line.
+		FString AssetsFile;
+		if (FParse::Value(*Params, TEXT("AssetsFile="), AssetsFile))
+		{
+			TArray<FString> FileLines;
+			if (!FFileHelper::LoadFileToStringArray(FileLines, *AssetsFile))
+			{
+				UE_LOGF(LogFXConverterV2, Error, "Could not read -AssetsFile \"%ls\".", *AssetsFile);
+			}
+			for (const FString& Line : FileLines)
+			{
+				const FString Trimmed = Line.TrimStartAndEnd();
+				if (!Trimmed.IsEmpty())
+				{
+					Args.AssetPaths.Add(Trimmed);
+				}
+			}
+		}
+
 		FParse::Value(*Params, TEXT("AssetDir="), Args.AssetDir);
 		Args.bSave = FParse::Param(*Params, TEXT("Save"));
 		Args.bCapture = FParse::Param(*Params, TEXT("Capture"));
 		FParse::Value(*Params, TEXT("CaptureInterval="), Args.CaptureInterval);
+		Args.bAttributes = FParse::Param(*Params, TEXT("Attributes"));
+		FParse::Value(*Params, TEXT("AttributeInterval="), Args.AttributeInterval);
+		Args.bNoImages = FParse::Param(*Params, TEXT("NoImages"));
 		FParse::Value(*Params, TEXT("FrameRate="), Args.FrameRate);
 
 		float CaptureSeconds = 0.0f;
@@ -154,6 +418,7 @@ namespace
 		Args.WarmupFrames = FMath::Max(0, Args.WarmupFrames);
 
 		Args.CaptureInterval = FMath::Max(1, Args.CaptureInterval);
+		Args.AttributeInterval = FMath::Max(1, Args.AttributeInterval);
 		Args.CaptureFrames = FMath::Max(1, Args.CaptureFrames);
 		return Args;
 	}
@@ -475,51 +740,59 @@ namespace
 		return bSaved;
 	}
 
-	// Create a scene capture (+ its render target) registered in the preview scene.
-	USceneCaptureComponent2D* CreateCapture(FPreviewScene& PreviewScene, UTextureRenderTarget2D*& OutRenderTarget)
+	UTextureRenderTarget2D* CreateRenderTarget()
 	{
-		OutRenderTarget = NewObject<UTextureRenderTarget2D>();
-		OutRenderTarget->RenderTargetFormat = RTF_RGBA8_SRGB;
-		OutRenderTarget->ClearColor = FLinearColor(0.04f, 0.04f, 0.05f, 1.0f);
-		OutRenderTarget->InitAutoFormat(512, 512);
-		OutRenderTarget->UpdateResourceImmediate(true);
-
-		USceneCaptureComponent2D* Capture = NewObject<USceneCaptureComponent2D>();
-		Capture->TextureTarget = OutRenderTarget;
-		Capture->CaptureSource = ESceneCaptureSource::SCS_FinalColorLDR;
-		Capture->bCaptureEveryFrame = false;
-		Capture->bCaptureOnMovement = false;
-		// Without this, on-demand captures in a non-realtime (commandlet) context render black.
-		Capture->bAlwaysPersistRenderingState = true;
-		// Render unlit: the preview scene's sky light captures an empty (black) scene, so lit surfaces would be
-		// near-black. Unlit shows base/emissive color, which is what we want for verifying geometry and motion.
-		FEngineShowFlagsSetting UnlitSetting;
-		UnlitSetting.ShowFlagName = TEXT("Lighting");
-		UnlitSetting.Enabled = false;
-		Capture->SetShowFlagSettings({ UnlitSetting });
-		PreviewScene.AddComponent(Capture, FTransform::Identity);
-		return Capture;
+		UTextureRenderTarget2D* RenderTarget = NewObject<UTextureRenderTarget2D>();
+		RenderTarget->RenderTargetFormat = RTF_RGBA8_SRGB;
+		RenderTarget->ClearColor = FLinearColor(0.04f, 0.04f, 0.05f, 1.0f);
+		RenderTarget->InitAutoFormat(512, 512);
+		RenderTarget->UpdateResourceImmediate(true);
+		return RenderTarget;
 	}
 
-	// Render to a PNG using an explicit shared framing (both systems use one camera so the pair is comparable).
-	void CaptureComponentToPng(FPreviewScene& PreviewScene, USceneCaptureComponent2D* Capture, UTextureRenderTarget2D* RenderTarget, const FVector& FocusOrigin, float FramingRadius, const FString& OutFilePath)
+	// Renders a main view, not a scene capture: scene captures fail AllowGPUParticleUpdate, so Cascade GPU emitters would never simulate.
+	void RenderComponent(FPreviewScene& PreviewScene, UPrimitiveComponent* Component, UTextureRenderTarget2D* RenderTarget, const FVector& FocusOrigin, float FramingRadius, double TimeSeconds, float DeltaSeconds, const FString& OutFilePath)
 	{
-		if (Capture == nullptr)
-		{
-			return;
-		}
-
 		const float Radius = FMath::Max(FramingRadius, 25.0f);
 		const float FOV = 50.0f;
 		const float Distance = Radius / FMath::Tan(FMath::DegreesToRadians(FOV * 0.5f)) * 1.6f;
 		const FVector CameraLocation = FocusOrigin + FVector(-Distance, 0.0, Radius * 0.35);
-		Capture->FOVAngle = FOV;
-		Capture->SetWorldLocationAndRotation(CameraLocation, (FocusOrigin - CameraLocation).Rotation());
+		const FRotator CameraRotation = (FocusOrigin - CameraLocation).Rotation();
 
-		PreviewScene.UpdateCaptureContents();
-		Capture->CaptureScene();
+		FSceneInterface* Scene = PreviewScene.GetScene();
+		FTextureRenderTargetResource* RenderTargetResource = RenderTarget->GameThread_GetRenderTargetResource();
+		const FGameTime Time = FGameTime::CreateUndilated(TimeSeconds, DeltaSeconds);
+		FCanvas Canvas(RenderTargetResource, nullptr, Time, Scene->GetShaderPlatform());
+		Canvas.Clear(RenderTarget->ClearColor);
 
-		if (OutFilePath.IsEmpty()) // priming render only (trip material usage flags); nothing to save
+		FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(RenderTargetResource, Scene, FEngineShowFlags(ESFIM_Game)).SetTime(Time).SetRealtimeUpdate(true));
+		ViewFamily.EngineShowFlags.DisableAdvancedFeatures();
+		ViewFamily.EngineShowFlags.SetMotionBlur(false);
+		// Unlit: the preview sky light captures an empty scene, so lit surfaces would be near-black.
+		ViewFamily.EngineShowFlags.SetLighting(false);
+		ViewFamily.EngineShowFlags.SetScreenPercentage(false);
+		ViewFamily.SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(ViewFamily, 1.0f));
+
+		FSceneViewInitOptions ViewInitOptions;
+		ViewInitOptions.ViewFamily = &ViewFamily;
+		ViewInitOptions.SetViewRectangle(FIntRect(0, 0, RenderTarget->SizeX, RenderTarget->SizeY));
+		ViewInitOptions.ViewOrigin = CameraLocation;
+		ViewInitOptions.ViewRotationMatrix = FInverseRotationMatrix(CameraRotation) * FMatrix(FPlane(0, 0, 1, 0), FPlane(1, 0, 0, 0), FPlane(0, 1, 0, 0), FPlane(0, 0, 0, 1));
+		ViewInitOptions.ProjectionMatrix = FReversedZPerspectiveMatrix(FMath::DegreesToRadians(FOV * 0.5f), 1.0f, 1.0f, GNearClippingPlane);
+		ViewInitOptions.BackgroundColor = RenderTarget->ClearColor;
+		ViewInitOptions.ShowOnlyPrimitives.Emplace();
+		ViewInitOptions.ShowOnlyPrimitives->Add(Component->GetPrimitiveSceneId());
+
+		FSceneView* View = new FSceneView(ViewInitOptions);
+		ViewFamily.Views.Add(View);
+		View->StartFinalPostprocessSettings(CameraLocation);
+		View->EndFinalPostprocessSettings(ViewInitOptions);
+
+		GetRendererModule().BeginRenderingViewFamily(&Canvas, &ViewFamily);
+		Canvas.Flush_GameThread();
+		FlushRenderingCommands();
+
+		if (OutFilePath.IsEmpty())
 		{
 			return;
 		}
@@ -531,18 +804,26 @@ namespace
 		}
 	}
 
-	// Add the Cascade + Niagara systems to the lit preview scene, simulate, and capture screenshot pairs.
-	void CaptureComparison(FPreviewScene& PreviewScene, UParticleSystem* CascadeSystem, UNiagaraSystem* NiagaraSystem, const FBatchArgs& Args, const FString& AssetOutDir)
+	// Nothing ticks the engine in a commandlet, so end the RHI frame and age the render pools here; otherwise released GPU memory is never reclaimed.
+	void ReleaseRenderMemory()
 	{
-		// (The system was already compiled via WaitForCompilationComplete before this call.)
-		// A commandlet world has no FX system (UWorld::CreateFXSystem bails under IsRunningCommandlet), so GPU
-		// emitters — Cascade GPU sprites and Niagara compute sims — never dispatch. Create one on the scene and
-		// tick it manually, mirroring FParticleSystemThumbnailScene.
-		FSceneInterface* Scene = PreviewScene.GetScene();
-		TSharedPtr<FFXSystemInterface> FXSystem = FFXSystemInterface::Create(Scene->GetFeatureLevel(), Scene);
-		Scene->SetFXSystem(FXSystem.Get());
+		ENQUEUE_RENDER_COMMAND(CascadeConvBatch_ReleaseRenderMemory)([](FRHICommandListImmediate& RHICmdList)
+		{
+			const uint32 NumTicks = 1u + FMath::Max<uint32>(FRenderTargetPool::kUnusedFrameThreshold, FRDGBuilder::kPoolFramesUntilRelease);
+			for (uint32 Index = 0; Index < NumTicks; ++Index)
+			{
+				GRenderTargetPool.TickPoolElements();
+				FRDGBuilder::TickPoolElements();
+			}
+			ICustomResourcePool::TickPoolElements(RHICmdList);
+			RHICmdList.EndFrame();
+		});
+		FlushRenderingCommands();
+	}
 
-		// Both systems sit at the origin; each capture restricts itself to its own component (ShowOnlyComponent).
+	// Both systems sit at the origin; each capture restricts itself to its own component (ShowOnlyComponent).
+	UParticleSystemComponent* CreateCascadeComponent(FPreviewScene& PreviewScene, UParticleSystem* CascadeSystem, const FBatchArgs& Args)
+	{
 		UParticleSystemComponent* CascadeComp = NewObject<UParticleSystemComponent>();
 		CascadeComp->SetTemplate(CascadeSystem);
 		PreviewScene.AddComponent(CascadeComp, FTransform::Identity);
@@ -561,8 +842,12 @@ namespace
 				}
 			}
 		}
+		return CascadeComp;
+	}
 
-		// Mirror the sim-cache preview setup so AdvanceSimulation has a valid instance controller in a headless world.
+	// Mirror the sim-cache preview setup so AdvanceSimulation has a valid instance controller in a headless world.
+	UNiagaraComponent* CreateNiagaraComponent(FPreviewScene& PreviewScene, UNiagaraSystem* NiagaraSystem)
+	{
 		UNiagaraComponent* NiagaraComp = NewObject<UNiagaraComponent>();
 		NiagaraComp->SetAllowScalability(false);
 		NiagaraComp->SetAsset(NiagaraSystem);
@@ -570,15 +855,25 @@ namespace
 		PreviewScene.AddComponent(NiagaraComp, FTransform::Identity);
 		NiagaraComp->Activate(true);
 		NiagaraComp->SetComponentTickEnabled(false); // driven manually via AdvanceSimulation
+		return NiagaraComp;
+	}
 
-		UTextureRenderTarget2D* CascadeRT = nullptr;
-		USceneCaptureComponent2D* CascadeCap = CreateCapture(PreviewScene, CascadeRT);
-		CascadeCap->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
-		CascadeCap->ShowOnlyComponent(CascadeComp);
-		UTextureRenderTarget2D* NiagaraRT = nullptr;
-		USceneCaptureComponent2D* NiagaraCap = CreateCapture(PreviewScene, NiagaraRT);
-		NiagaraCap->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
-		NiagaraCap->ShowOnlyComponent(NiagaraComp);
+	// Add the Cascade + Niagara systems to the lit preview scene, simulate, and capture screenshot pairs.
+	void CaptureComparison(FPreviewScene& PreviewScene, UParticleSystem* CascadeSystem, UNiagaraSystem* NiagaraSystem, const FBatchArgs& Args, const FString& AssetOutDir)
+	{
+		// (The system was already compiled via WaitForCompilationComplete before this call.)
+		// A commandlet world has no FX system (UWorld::CreateFXSystem bails under IsRunningCommandlet), so GPU
+		// emitters — Cascade GPU sprites and Niagara compute sims — never dispatch. Create one on the scene and
+		// tick it manually, mirroring FParticleSystemThumbnailScene.
+		FSceneInterface* Scene = PreviewScene.GetScene();
+		TSharedPtr<FFXSystemInterface> FXSystem = FFXSystemInterface::Create(Scene->GetFeatureLevel(), Scene);
+		Scene->SetFXSystem(FXSystem.Get());
+
+		UParticleSystemComponent* CascadeComp = CreateCascadeComponent(PreviewScene, CascadeSystem, Args);
+		UNiagaraComponent* NiagaraComp = CreateNiagaraComponent(PreviewScene, NiagaraSystem);
+
+		UTextureRenderTarget2D* CascadeRT = CreateRenderTarget();
+		UTextureRenderTarget2D* NiagaraRT = CreateRenderTarget();
 
 		UWorld* World = PreviewScene.GetWorld();
 		const float DeltaSeconds = (Args.FrameRate > 0.0f) ? (1.0f / Args.FrameRate) : (1.0f / 30.0f);
@@ -603,9 +898,17 @@ namespace
 			OutRadius = static_cast<float>(TightBounds.SphereRadius);
 		};
 
+		// Cascade GPU emitters only simulate when the scene renders, so every frame renders both views; Cascade consumes
+		// its GPU delta per simulate, so the second view does not simulate again.
 		for (int32 WarmupFrame = 0; WarmupFrame < Args.WarmupFrames; ++WarmupFrame)
 		{
 			AdvanceOneFrame();
+
+			FVector FocusOrigin;
+			float FramingRadius;
+			ComputeSharedFraming(FocusOrigin, FramingRadius);
+			RenderComponent(PreviewScene, CascadeComp, CascadeRT, FocusOrigin, FramingRadius, World->GetTimeSeconds(), DeltaSeconds, FString());
+			RenderComponent(PreviewScene, NiagaraComp, NiagaraRT, FocusOrigin, FramingRadius, World->GetTimeSeconds(), DeltaSeconds, FString());
 		}
 
 		// Materials render as the default checker until their shadermaps exist, and Niagara mesh materials only request
@@ -617,38 +920,89 @@ namespace
 			FVector FocusOrigin;
 			float FramingRadius;
 			ComputeSharedFraming(FocusOrigin, FramingRadius);
-			CaptureComponentToPng(PreviewScene, CascadeCap, CascadeRT, FocusOrigin, FramingRadius, FString());
-			CaptureComponentToPng(PreviewScene, NiagaraCap, NiagaraRT, FocusOrigin, FramingRadius, FString());
+			RenderComponent(PreviewScene, CascadeComp, CascadeRT, FocusOrigin, FramingRadius, World->GetTimeSeconds(), DeltaSeconds, FString());
+			RenderComponent(PreviewScene, NiagaraComp, NiagaraRT, FocusOrigin, FramingRadius, World->GetTimeSeconds(), DeltaSeconds, FString());
 
 			UMaterialInterface::SubmitRemainingJobsForWorld(World);
 			FAssetCompilingManager::Get().FinishAllCompilation();
 			FlushRenderingCommands();
 		}
 
+		// Fresh components so captures begin at t=0; one-shot bursts would otherwise finish during warmup, and a Niagara
+		// reset keeps warmup particles alive. Shader priming lives on the materials, so it carries over.
+		PreviewScene.RemoveComponent(CascadeComp);
+		PreviewScene.RemoveComponent(NiagaraComp);
+		CascadeComp = CreateCascadeComponent(PreviewScene, CascadeSystem, Args);
+		NiagaraComp = CreateNiagaraComponent(PreviewScene, NiagaraSystem);
+
+		using namespace CascadeConvBatchConvertCommandletPrivate;
+		UNiagaraSimCache* SimCache = nullptr;
+		TArray<FAttributeFrame> AttributeFrames;
+		if (Args.bAttributes)
+		{
+			FNiagaraSimCacheCreateParameters CreateParameters;
+			CreateParameters.bAllowDataInterfaceCaching = false;
+			SimCache = NewObject<UNiagaraSimCache>(GetTransientPackage());
+			if (!SimCache->BeginWrite(CreateParameters, NiagaraComp))
+			{
+				UE_LOGF(LogFXConverterV2, Warning, "Attribute capture: sim cache BeginWrite failed for \"%ls\"; Niagara attributes will be empty.", *NiagaraSystem->GetName());
+				SimCache = nullptr;
+			}
+		}
+
 		for (int32 Frame = 0; Frame < Args.CaptureFrames; ++Frame)
 		{
 			AdvanceOneFrame();
 
-			if ((Frame % Args.CaptureInterval) == 0)
+			const bool bSaveFrame = !Args.bNoImages && (Frame % Args.CaptureInterval) == 0;
+			if (bSaveFrame)
 			{
 				UE_LOGF(LogFXConverterV2, Display, "Capture frame %d (t=%.2fs): Cascade active=%d emitters=%d particles=%d bounds r=%.1f | Niagara active=%d bounds r=%.1f.",
 					Frame, World->GetTimeSeconds(), CascadeComp->IsActive(), CascadeComp->EmitterInstances.Num(), CascadeComp->GetNumActiveParticles(),
 					CascadeComp->Bounds.SphereRadius, NiagaraComp->IsActive(), NiagaraComp->Bounds.SphereRadius);
-
-				FVector FocusOrigin;
-				float FramingRadius;
-				ComputeSharedFraming(FocusOrigin, FramingRadius);
-
-				const FString Suffix = FString::Printf(TEXT("%04d.png"), Frame);
-				CaptureComponentToPng(PreviewScene, CascadeCap, CascadeRT, FocusOrigin, FramingRadius, FPaths::Combine(AssetOutDir, TEXT("cascade_") + Suffix));
-				CaptureComponentToPng(PreviewScene, NiagaraCap, NiagaraRT, FocusOrigin, FramingRadius, FPaths::Combine(AssetOutDir, TEXT("niagara_") + Suffix));
 			}
+
+			FVector FocusOrigin;
+			float FramingRadius;
+			ComputeSharedFraming(FocusOrigin, FramingRadius);
+
+			const FString Suffix = FString::Printf(TEXT("%04d.png"), Frame);
+			RenderComponent(PreviewScene, CascadeComp, CascadeRT, FocusOrigin, FramingRadius, World->GetTimeSeconds(), DeltaSeconds, bSaveFrame ? FPaths::Combine(AssetOutDir, TEXT("cascade_") + Suffix) : FString());
+			RenderComponent(PreviewScene, NiagaraComp, NiagaraRT, FocusOrigin, FramingRadius, World->GetTimeSeconds(), DeltaSeconds, bSaveFrame ? FPaths::Combine(AssetOutDir, TEXT("niagara_") + Suffix) : FString());
+
+			// Sampled after the renders, which dispatch the GPU sims.
+			if (Args.bAttributes && (Frame % Args.AttributeInterval) == 0)
+			{
+				FAttributeFrame& AttributeFrame = AttributeFrames.AddDefaulted_GetRef();
+				AttributeFrame.Frame = Frame;
+				AttributeFrame.SimSeconds = (Frame + 1) * DeltaSeconds;
+				AttributeFrame.Cascade = SampleCascade(CascadeComp);
+				if (SimCache != nullptr && !NiagaraComp->IsComplete() && SimCache->WriteFrame(NiagaraComp))
+				{
+					AttributeFrame.Niagara = SampleNiagara(SimCache, SimCache->GetNumFrames() - 1);
+				}
+				else
+				{
+					// A completed system has no particles left; record its emitters as empty.
+					for (const FNiagaraEmitterHandle& Handle : NiagaraSystem->GetEmitterHandles())
+					{
+						AttributeFrame.Niagara.FindOrAdd(Handle.GetUniqueInstanceName());
+					}
+				}
+			}
+		}
+
+		if (Args.bAttributes)
+		{
+			if (SimCache != nullptr)
+			{
+				SimCache->EndWrite();
+			}
+			WriteAttributeFrames(AttributeFrames, FPaths::Combine(AssetOutDir, TEXT("attributes.json")));
 		}
 
 		PreviewScene.RemoveComponent(CascadeComp);
 		PreviewScene.RemoveComponent(NiagaraComp);
-		PreviewScene.RemoveComponent(CascadeCap);
-		PreviewScene.RemoveComponent(NiagaraCap);
 
 		Scene->SetFXSystem(nullptr);
 		FFXSystemInterface::MarkPendingKill(FXSystem.Get());
@@ -755,7 +1109,7 @@ int32 UCascadeConvBatchConvertCommandlet::Main(const FString& Params)
 		return 1;
 	}
 
-	const bool bCanCapture = Args.bCapture;
+	const bool bCanCapture = Args.bCapture || Args.bAttributes;
 
 	IFileManager::Get().MakeDirectory(*Args.OutDir, true);
 
@@ -824,6 +1178,16 @@ int32 UCascadeConvBatchConvertCommandlet::Main(const FString& Params)
 				SkippedReport.SkipReason = TEXT("A previous UpdateExisting conversion changed a shared material but did not complete successfully.");
 			}
 			break;
+		}
+
+		// Unsaved conversions are standalone, so purge them too; long batches otherwise grow until memory runs out.
+		if (!Args.bSave)
+		{
+			CollectGarbage(RF_NoFlags);
+		}
+		if (PreviewScene.IsValid())
+		{
+			ReleaseRenderMemory();
 		}
 	}
 

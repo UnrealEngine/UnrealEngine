@@ -17,6 +17,7 @@ class UNiagaraSystem;
  * Usage:
  *   UnrealEditor-Cmd <project> -run=CascadeConvBatchConvert -Assets=/Game/FX/A.A,/Game/FX/B.B [flags]
  *   UnrealEditor-Cmd <project> -run=CascadeConvBatchConvert -AssetDir=/Game/FX [flags]
+ *   UnrealEditor-Cmd <project> -run=CascadeConvBatchConvert -AssetsFile=<one object path per line> [flags]
  *
  * Returns nonzero if any asset fails to load, convert, compile or save.
  *
@@ -30,7 +31,10 @@ class UNiagaraSystem;
  *   -Capture                  Render screenshot pairs (REQUIRES -AllowCommandletRendering, no -nullrhi).
  *   -CaptureInterval=N        Capture every N ticks (default 5).
  *   -CaptureFrames=N          Number of ticks to simulate (default 120); or -CaptureSeconds=T.
- *   -FrameRate=30             Tick rate used for both simulation delta and CaptureSeconds.
+ *   -Attributes               Write per-emitter particle attribute stats (min/p10/mean/p90/max) for both sides to attributes.json.
+ *   -AttributeInterval=N      Sample attributes every N ticks (default 2).
+ *   -NoImages                 Skip writing screenshot PNGs.
+ *   -FrameRate=30            Tick rate used for both simulation delta and CaptureSeconds.
  *   -OutDir=<path>            Output directory (default <project>/Saved/CascadeConvReports).
  */
 UCLASS()
