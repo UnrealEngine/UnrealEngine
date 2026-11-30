@@ -459,7 +459,7 @@ public:
 
 	/** Fraction of distillation rollouts that start from a random pose rather than the pose matching the control input. */
 	UPROPERTY(EditAnywhere, Category = "Training", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
-	float DistillationRandomPoseSampleRate = 0.25f;
+	float DistillationRandomPoseSampleRate = 0.5f;
 
 	/**
 	* If to enable logging to the UE log in the training subprocess. Enable this if training is failing for an unknown reason as it will allow you 
