@@ -23,6 +23,10 @@ RWStructuredBuffer<uint> RWGeometryHitCountBuffer;
 RWStructuredBuffer<uint> RWGeometryHandleBuffer;
 
 uint NumInstances;
+// Geometry indices below NumGeometrySlots are geometry table slots, shared by all views.
+// The ones above are this view's geometries without a slot, moved by TailOffset to this view's range of the scatter target.
+uint NumGeometrySlots;
+uint TailOffset;
 
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void RayTracingUpdateGeometryHitCountCS(uint3 GroupId : SV_GroupID, int GroupThreadIndex : SV_GroupIndex)
@@ -41,13 +45,18 @@ void RayTracingUpdateGeometryHitCountCS(uint3 GroupId : SV_GroupID, int GroupThr
 
 		const uint InstanceHitCount = InstanceHitCountBuffer[Index];
 
-		const uint GeometryIndex = AccelerationStructureIndexBuffer[SceneInstanceIndex];
+		uint GeometryIndex = AccelerationStructureIndexBuffer[SceneInstanceIndex];
 
 		if (GeometryIndex == 0xFFFFFFFFu)
 		{
 			// Nanite ray tracing instances resolve their geometry on the GPU and have no entry here
 			// TODO: Support this
 			return;
+		}
+
+		if (GeometryIndex >= NumGeometrySlots)
+		{
+			GeometryIndex += TailOffset;
 		}
 
 		InterlockedAdd(RWGeometryHitCountBuffer[GeometryIndex], InstanceHitCount);

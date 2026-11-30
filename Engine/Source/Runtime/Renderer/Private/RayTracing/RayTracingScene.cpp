@@ -875,27 +875,27 @@ void FRayTracingScene::Update(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Sc
 					AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(LayerView.HitGroupContributionsBuffer), 0, ComputePassFlags);
 				}
 			}
+		}
 
-			// Feedback
-			if (bTracingFeedbackEnabled)
-			{
-				static_assert(sizeof(typename decltype(Layer.InstanceGeometryHandles)::ElementType) == sizeof(uint32));
+		// Indexed by SceneInstanceIndex, so shared by every view of the layer.
+		if (bTracingFeedbackEnabled)
+		{
+			static_assert(sizeof(typename decltype(Layer.InstanceGeometryHandles)::ElementType) == sizeof(uint32));
 
-				FRDGBufferDesc InstanceGeometryHandleBufferDesc;
-				InstanceGeometryHandleBufferDesc.Usage = EBufferUsageFlags::ShaderResource | EBufferUsageFlags::StructuredBuffer;
-				InstanceGeometryHandleBufferDesc.BytesPerElement = sizeof(uint32);
-				InstanceGeometryHandleBufferDesc.NumElements = FMath::Max(Layer.InstanceGeometryHandles.Num(), 1);
+			FRDGBufferDesc InstanceGeometryHandleBufferDesc;
+			InstanceGeometryHandleBufferDesc.Usage = EBufferUsageFlags::ShaderResource | EBufferUsageFlags::StructuredBuffer;
+			InstanceGeometryHandleBufferDesc.BytesPerElement = sizeof(uint32);
+			InstanceGeometryHandleBufferDesc.NumElements = FMath::Max(Layer.InstanceGeometryHandles.Num(), 1);
 
-				Layer.InstanceGeometryHandleBuffer = GraphBuilder.CreateBuffer(InstanceGeometryHandleBufferDesc, TEXT("FRayTracingScene::InstanceGeometryHandleBuffer"));
-				GraphBuilder.QueueBufferUpload(Layer.InstanceGeometryHandleBuffer, Layer.InstanceGeometryHandles.GetData(), Layer.InstanceGeometryHandles.GetTypeSize() * Layer.InstanceGeometryHandles.Num());
-			}
+			Layer.InstanceGeometryHandleBuffer = GraphBuilder.CreateBuffer(InstanceGeometryHandleBufferDesc, TEXT("FRayTracingScene::InstanceGeometryHandleBuffer"));
+			GraphBuilder.QueueBufferUpload(Layer.InstanceGeometryHandleBuffer, Layer.InstanceGeometryHandles.GetData(), Layer.InstanceGeometryHandles.GetTypeSize() * Layer.InstanceGeometryHandles.Num());
+		}
 
-			if (Layer.InstancesDebugData.Num() > 0)
-			{
-				check(Layer.InstancesDebugData.Num() == Layer.Instances.Num());
+		if (Layer.InstancesDebugData.Num() > 0)
+		{
+			check(Layer.InstancesDebugData.Num() == Layer.Instances.Num());
 
-				Layer.InstanceDebugBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("FRayTracingScene::InstanceDebugData"), Layer.InstancesDebugData);
-			}
+			Layer.InstanceDebugBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("FRayTracingScene::InstanceDebugData"), Layer.InstancesDebugData);
 		}
 	}
 }
@@ -1074,6 +1074,8 @@ struct FRayTracingUpdateGeometryHitCountCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, RWGeometryHandleBuffer)
 
 		SHADER_PARAMETER(uint32, NumInstances)
+		SHADER_PARAMETER(uint32, NumGeometrySlots)
+		SHADER_PARAMETER(uint32, TailOffset)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static constexpr uint32 ThreadGroupSize = 64;
@@ -1144,13 +1146,52 @@ void FRayTracingScene::FinishTracingFeedback(FRDGBuilder& GraphBuilder, ERDGPass
 	}
 
 	RDG_EVENT_SCOPE(GraphBuilder, "RayTracingScene::FinishTracingFeedback");
-	
-	const FLayer& Layer = Layers[0];
-	const FLayerView& LayerView = Layer.Views[0];
-	const uint32 NumGeometries = (uint32)LayerView.InstanceStream.GetData().GetAccelerationStructureAddressGeometries().Num();
-	const uint32 NumInstances = LayerView.MaxNumInstances;
 
-	if (NumGeometries == 0)
+	const FLayer& Layer = Layers[0];
+
+	if (Layer.InstanceGeometryHandleBuffer == nullptr)
+	{
+		return;
+	}
+
+	struct FFeedbackView
+	{
+		const FLayerView* LayerView;
+		uint32 TailOffset;
+	};
+
+	// Cached instances are locked while the scene is rendered, so the geometry table still has the slot count every stream was built with.
+	const uint32 NumGeometrySlots = GeometryTable.GetNumSlots();
+
+	// The slot range is shared by all views, so views that hit the same geometry write the same entry and the hits are deduplicated before the readback.
+	// The geometries without a slot differ per view and get a range each, after the slots.
+	uint32 NumGeometries = NumGeometrySlots;
+	TArray<FFeedbackView, TInlineAllocator<4>> FeedbackViews;
+
+	for (int32 ViewIndex : CurrentRendererViewIndices)
+	{
+		const FLayerView& LayerView = Layer.Views[ViewIndex];
+		const FRayTracingInstanceStreamData& StreamData = LayerView.InstanceStream.GetData();
+
+		if (StreamData.GetAccelerationStructureAddressGeometries().IsEmpty()
+			|| LayerView.MaxNumInstances == 0
+			|| LayerView.InstanceHitCountBuffer == nullptr
+			|| LayerView.AccelerationStructureIndexBuffer == nullptr
+			|| LayerView.InstanceExtraDataBuffer == nullptr)
+		{
+			continue;
+		}
+
+		const uint32 NumViewGeometries = (uint32)StreamData.GetAccelerationStructureAddressGeometries().Num();
+
+		checkf(NumViewGeometries >= NumGeometrySlots,
+			TEXT("Ray tracing view stream has %u geometries but the geometry table has %u slots; the stream is expected to be built with the scene's geometry table."), NumViewGeometries, NumGeometrySlots);
+
+		FeedbackViews.Add({ &LayerView, NumGeometries - NumGeometrySlots });
+		NumGeometries += NumViewGeometries - NumGeometrySlots;
+	}
+
+	if (FeedbackViews.IsEmpty())
 	{
 		return;
 	}
@@ -1165,28 +1206,40 @@ void FRayTracingScene::FinishTracingFeedback(FRDGBuilder& GraphBuilder, ERDGPass
 
 	// Update geometry hit count
 	{
-		FRayTracingUpdateGeometryHitCountCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FRayTracingUpdateGeometryHitCountCS::FParameters>();
-
-		PassParameters->InstanceGeometryHandleBuffer = GraphBuilder.CreateSRV(Layer.InstanceGeometryHandleBuffer);
-		PassParameters->AccelerationStructureIndexBuffer = GraphBuilder.CreateSRV(LayerView.AccelerationStructureIndexBuffer);
-		PassParameters->InstanceHitCountBuffer = GraphBuilder.CreateSRV(LayerView.InstanceHitCountBuffer);
-		PassParameters->RWGeometryHitCountBuffer = GraphBuilder.CreateUAV(GeometryHitCountBuffer);
-		PassParameters->RWGeometryHandleBuffer = GraphBuilder.CreateUAV(GeometryHandleBuffer);
-		PassParameters->InstanceExtraDataBuffer = GraphBuilder.CreateSRV(LayerView.InstanceExtraDataBuffer);
-		PassParameters->NumInstances = NumInstances;
-
-		const FIntVector GroupSize = FComputeShaderUtils::GetGroupCountWrapped(NumInstances, FRayTracingUpdateGeometryHitCountCS::ThreadGroupSize);
+		FRDGBufferUAVRef GeometryHitCountUAV = GraphBuilder.CreateUAV(GeometryHitCountBuffer, ERDGUnorderedAccessViewFlags::SkipBarrier);
+		FRDGBufferUAVRef GeometryHandleUAV = GraphBuilder.CreateUAV(GeometryHandleBuffer, ERDGUnorderedAccessViewFlags::SkipBarrier);
+		FRDGBufferSRVRef InstanceGeometryHandleSRV = GraphBuilder.CreateSRV(Layer.InstanceGeometryHandleBuffer);
 
 		auto ComputeShader = ShaderMap->GetShader<FRayTracingUpdateGeometryHitCountCS>();
 
-		FComputeShaderUtils::AddPass(
-			GraphBuilder,
-			RDG_EVENT_NAME("FRayTracingScene::RayTracingUpdateGeometryHitCount"),
-			ComputePassFlags,
-			ComputeShader,
-			PassParameters,
-			GroupSize);
-	}	
+		for (const FFeedbackView& FeedbackView : FeedbackViews)
+		{
+			const FLayerView& LayerView = *FeedbackView.LayerView;
+			const uint32 NumInstances = LayerView.MaxNumInstances;
+
+			FRayTracingUpdateGeometryHitCountCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FRayTracingUpdateGeometryHitCountCS::FParameters>();
+
+			PassParameters->InstanceGeometryHandleBuffer = InstanceGeometryHandleSRV;
+			PassParameters->AccelerationStructureIndexBuffer = GraphBuilder.CreateSRV(LayerView.AccelerationStructureIndexBuffer);
+			PassParameters->InstanceHitCountBuffer = GraphBuilder.CreateSRV(LayerView.InstanceHitCountBuffer);
+			PassParameters->RWGeometryHitCountBuffer = GeometryHitCountUAV;
+			PassParameters->RWGeometryHandleBuffer = GeometryHandleUAV;
+			PassParameters->InstanceExtraDataBuffer = GraphBuilder.CreateSRV(LayerView.InstanceExtraDataBuffer);
+			PassParameters->NumInstances = NumInstances;
+			PassParameters->NumGeometrySlots = NumGeometrySlots;
+			PassParameters->TailOffset = FeedbackView.TailOffset;
+
+			const FIntVector GroupSize = FComputeShaderUtils::GetGroupCountWrapped(NumInstances, FRayTracingUpdateGeometryHitCountCS::ThreadGroupSize);
+
+			FComputeShaderUtils::AddPass(
+				GraphBuilder,
+				RDG_EVENT_NAME("FRayTracingScene::RayTracingUpdateGeometryHitCount"),
+				ComputePassFlags,
+				ComputeShader,
+				PassParameters,
+				GroupSize);
+		}
+	}
 
 	// Compact into geometry handle buffer
 
