@@ -297,10 +297,6 @@ FClothConstraints::FClothConstraints()
 	, ParticleOffset(0)
 	, ParticleRangeId(0)
 	, NumParticles(0)
-	, NumConstraintInits(0)
-	, NumConstraintRules(0)
-	, NumPostCollisionConstraintRules(0)
-	, NumPostprocessingConstraintRules(0)
 
 	, PerSolverField(nullptr)
 	, Normals(nullptr)
@@ -309,12 +305,6 @@ FClothConstraints::FClothConstraints()
 	, CollisionContacts(nullptr)
 	, CollisionNormals(nullptr)
 	, CollisionPhis(nullptr)
-	, NumPreSubstepInits(0)
-	, NumExternalForceRules(0)
-	, NumPreSubstepConstraintRules(0)
-	, NumCollisionConstraintRules(0)
-	, NumUpdateLinearSystemRules(0)
-	, NumUpdateLinearSystemCollisionsRules(0)
 
 	, ConstraintInitOffset(INDEX_NONE)
 	, ConstraintRuleOffset(INDEX_NONE)
@@ -435,26 +425,29 @@ void FClothConstraints::AddRules(
 	// Edge constraints
 	CreateStretchConstraints(ConfigProperties, WeightMaps, TriangleMesh, PatternData, ManagedArrayCollection, MeshScale);
 
+	const FClothConstraintParticles ConstraintParticles = GetConstraintParticles();
+
 	// Bending constraints
-	CreateBendingConstraints(ConfigProperties, WeightMaps, TriangleMesh, PatternData);
+	CreateBendingConstraints(ConstraintParticles, ConfigProperties, WeightMaps, TriangleMesh, PatternData);
 
 	// Extreme deformation constraints
-	CreateExtremeDeformationConstraints(ConfigProperties, WeightMaps, VertexSets, TriangleMesh, PatternData);
+	CreateExtremeDeformationConstraints(ConstraintParticles, ConfigProperties, WeightMaps, VertexSets, TriangleMesh);
 
 	// Area constraints
-	CreateAreaConstraints(ConfigProperties, WeightMaps, TriangleMesh, PatternData);
+	CreateAreaConstraints(ConstraintParticles, ConfigProperties, WeightMaps, TriangleMesh, PatternData);
 
 	// Long range constraints
-	CreateLongRangeConstraints(ConfigProperties, WeightMaps, Tethers, MeshScale);
+	CreateLongRangeConstraints(ConstraintParticles, ConfigProperties, WeightMaps, Tethers, MeshScale);
 
 	// Max distances
-	CreateMaxDistanceConstraints(ConfigProperties, WeightMaps, MeshScale);
+	CreateMaxDistanceConstraints(ConstraintParticles, *AnimationPositions, ConfigProperties, WeightMaps, MeshScale);
 
 	// Backstop Constraints
-	CreateBackstopConstraints(ConfigProperties, WeightMaps, MeshScale, AccessoryMeshes);
+	CreateBackstopConstraints(ConstraintParticles, *AnimationPositions, *AnimationNormals, ConfigProperties, WeightMaps, MeshScale, AccessoryMeshes);
 
 	// Animation Drive Constraints
-	CreateAnimDriveConstraints(ConfigProperties, WeightMaps);
+	check(AnimationVelocities); // Legacy code didn't use to have AnimationVelocities
+	CreateAnimDriveConstraints(ConstraintParticles, *AnimationPositions, *AnimationVelocities, ConfigProperties, WeightMaps);
 
 	if (Evolution)
 	{
@@ -464,7 +457,7 @@ void FClothConstraints::AddRules(
 		if (!ClothConstraints::Private::bEnableBuoyancy)
 		{
 			// Velocity Field
-			CreateVelocityAndPressureField(ConfigProperties, WeightMaps, TriangleMesh);
+			CreateVelocityAndPressureField(ConstraintParticles, ConfigProperties, WeightMaps, TriangleMesh);
 		}
 		else
 		{		
@@ -482,7 +475,7 @@ void FClothConstraints::AddRules(
 		CreateCollisionConstraint(ConfigProperties, MeshScale, WeightMaps, ComplexColliders);
 
 		// ClothCloth Springs
-		CreateClothClothConstraints(ConfigProperties, WeightMaps, ManagedArrayCollection);
+		CreateClothClothConstraints(ConstraintParticles, ConfigProperties, WeightMaps, ManagedArrayCollection);
 	}
 
 	// Commit rules to solver
@@ -702,416 +695,14 @@ void FClothConstraints::CreateStretchConstraints(
 	}
 }
 
-void FClothConstraints::CreateBendingConstraints(
-	const Softs::FCollectionPropertyConstFacade& ConfigProperties,
-	const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
-	const FTriangleMesh& TriangleMesh,
-	const FClothingPatternData* PatternData)
-{
-	if (PatternData && PatternData->PatternPositions.Num() && Softs::FXPBDAnisotropicBendingConstraints::IsEnabled(ConfigProperties))
-	{
-		if (Evolution)
-		{
-			XAnisoBendingElementConstraints = MakeShared<Softs::FXPBDAnisotropicBendingConstraints>(
-				Evolution->GetSoftBodyParticles(ParticleRangeId),
-				TriangleMesh,
-				PatternData->WeldedFaceVertexPatternPositions,
-				WeightMaps,
-				ConfigProperties);
-		}
-		else
-		{
-			XAnisoBendingElementConstraints = MakeShared<Softs::FXPBDAnisotropicBendingConstraints>(
-				PBDEvolution->Particles(),
-				ParticleOffset, NumParticles,
-				TriangleMesh,
-				PatternData->WeldedFaceVertexPatternPositions,
-				WeightMaps,
-				ConfigProperties);
-		}
-
-		++NumConstraintInits;  // Uses init to update the property tables
-		++NumConstraintRules;
-	}
-	else if (Softs::FXPBDBendingConstraints::IsEnabled(ConfigProperties))
-	{
-		TArray<Chaos::TVec4<int32>> BendingElements = TriangleMesh.GetUniqueAdjacentElements();
-
-		if (Evolution)
-		{
-			XBendingElementConstraints = MakeShared<Softs::FXPBDBendingConstraints>(
-				Evolution->GetSoftBodyParticles(ParticleRangeId),
-				MoveTemp(BendingElements),
-				WeightMaps,
-				ConfigProperties);
-		}
-		else
-		{
-			XBendingElementConstraints = MakeShared<Softs::FXPBDBendingConstraints>(
-				PBDEvolution->Particles(),
-				ParticleOffset, NumParticles,
-				MoveTemp(BendingElements),
-				WeightMaps,
-				ConfigProperties);
-		}
-
-		++NumConstraintInits;  // Uses init to update the property tables
-		++NumConstraintRules;
-	}
-	else if (Softs::FPBDBendingConstraints::IsEnabled(ConfigProperties))
-	{
-		TArray<Chaos::TVec4<int32>> BendingElements = TriangleMesh.GetUniqueAdjacentElements();
-
-		if (Evolution)
-		{
-			BendingElementConstraints = MakeShared<Softs::FPBDBendingConstraints>(
-				Evolution->GetSoftBodyParticles(ParticleRangeId),
-				MoveTemp(BendingElements),
-				WeightMaps,
-				ConfigProperties,
-				/*bTrimKinematicConstraints =*/ true);
-		}
-		else
-		{
-			BendingElementConstraints = MakeShared<Softs::FPBDBendingConstraints>(
-				PBDEvolution->Particles(),
-				ParticleOffset, NumParticles,
-				MoveTemp(BendingElements),
-				WeightMaps,
-				ConfigProperties,
-				/*bTrimKinematicConstraints =*/ true);
-		}
-
-		++NumConstraintInits;  // Uses init to update the property tables
-		++NumConstraintRules;
-	}
-	else if (Softs::FXPBDBendingSpringConstraints::IsEnabled(ConfigProperties))
-	{
-		const TArray<Chaos::TVec2<int32>> CrossEdges = TriangleMesh.GetUniqueAdjacentPoints();
-
-		if (Evolution)
-		{
-			XBendingConstraints = MakeShared<Softs::FXPBDBendingSpringConstraints>(
-				Evolution->GetSoftBodyParticles(ParticleRangeId),
-				CrossEdges,
-				WeightMaps,
-				ConfigProperties);
-			++NumUpdateLinearSystemRules;
-		}
-		else
-		{
-			XBendingConstraints = MakeShared<Softs::FXPBDBendingSpringConstraints>(
-				PBDEvolution->Particles(),
-				ParticleOffset, NumParticles,
-				CrossEdges,
-				WeightMaps,
-				ConfigProperties);
-		}
-
-		++NumConstraintInits;
-		++NumConstraintRules;
-	}
-	else if (Softs::FPBDBendingSpringConstraints::IsEnabled(ConfigProperties))
-	{
-		const TArray<Chaos::TVec2<int32>> CrossEdges = TriangleMesh.GetUniqueAdjacentPoints();
-
-		if (Evolution)
-		{
-			BendingConstraints = MakeShared<Softs::FPBDBendingSpringConstraints>(
-				Evolution->GetSoftBodyParticles(ParticleRangeId),
-				CrossEdges,
-				WeightMaps,
-				ConfigProperties,
-				/*bTrimKinematicConstraints =*/ true);
-		}
-		else
-		{
-			BendingConstraints = MakeShared<Softs::FPBDBendingSpringConstraints>(
-				PBDEvolution->Particles(),
-				ParticleOffset,
-				NumParticles,
-				CrossEdges,
-				WeightMaps,
-				ConfigProperties,
-				/*bTrimKinematicConstraints =*/ true);
-		}
-
-		++NumConstraintInits;  // Uses init to update the property tables
-		++NumConstraintRules;
-	}
-}
-
-void FClothConstraints::CreateExtremeDeformationConstraints(
-	const Softs::FCollectionPropertyConstFacade& ConfigProperties,
-	const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
-	const TMap<FString, const TSet<int32>*>& VertexSets,
-	const FTriangleMesh& TriangleMesh,
-	const FClothingPatternData* PatternData)
-{
-	if (Softs::FPBDExtremeDeformationConstraints::IsEnabled(ConfigProperties))
-	{
-		const TArray<Chaos::TVec2<int32>> CrossEdges = TriangleMesh.GetUniqueAdjacentPoints();
-
-		if (Evolution)
-		{
-			ExtremeDeformationConstraints = MakeShared<Softs::FPBDExtremeDeformationConstraints>(
-				Evolution->GetSoftBodyParticles(ParticleRangeId),
-				CrossEdges,
-				WeightMaps,
-				VertexSets,
-				ConfigProperties,
-				/*bTrimKinematicConstraints =*/ true);
-		}
-		else
-		{
-			ExtremeDeformationConstraints = MakeShared<Softs::FPBDExtremeDeformationConstraints>(
-				PBDEvolution->Particles(),
-				ParticleOffset,
-				NumParticles,
-				CrossEdges,
-				WeightMaps,
-				VertexSets,
-				ConfigProperties,
-				/*bTrimKinematicConstraints =*/ true);
-		}
-		//No ConstraintInits or ConstraintRules
-	}
-}
-
-void FClothConstraints::CreateAreaConstraints(
-	const Softs::FCollectionPropertyConstFacade& ConfigProperties,
-	const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
-	const FTriangleMesh& TriangleMesh,
-	const FClothingPatternData* PatternData)
-{
-	if (Softs::FXPBDAreaSpringConstraints::IsEnabled(ConfigProperties))
-	{
-		if (Evolution)
-		{
-			XAreaConstraints = MakeShared<Softs::FXPBDAreaSpringConstraints>(
-				Evolution->GetSoftBodyParticles(ParticleRangeId),
-				TriangleMesh.GetSurfaceElements(),
-				WeightMaps,
-				ConfigProperties,
-				/*bTrimKinematicConstraints =*/ true);
-		}
-		else
-		{
-			XAreaConstraints = MakeShared<Softs::FXPBDAreaSpringConstraints>(
-				PBDEvolution->Particles(),
-				ParticleOffset,
-				NumParticles,
-				TriangleMesh.GetSurfaceElements(),
-				WeightMaps,
-				ConfigProperties,
-				/*bTrimKinematicConstraints =*/ true);
-		}
-
-		++NumConstraintInits;
-		++NumConstraintRules;
-	}
-	else if (Softs::FPBDAreaSpringConstraints::IsEnabled(ConfigProperties))
-	{
-		if (Evolution)
-		{
-			if (PatternData && PatternData->PatternPositions.Num())
-			{
-				AreaConstraints = MakeShared<Softs::FPBDAreaSpringConstraints>(
-					Evolution->GetSoftBodyParticles(ParticleRangeId),
-					TriangleMesh,
-					PatternData->WeldedFaceVertexPatternPositions,
-					WeightMaps,
-					ConfigProperties,
-					/*bTrimKinematicConstraints =*/ true);
-
-			}
-			else
-			{
-				AreaConstraints = MakeShared<Softs::FPBDAreaSpringConstraints>(
-					Evolution->GetSoftBodyParticles(ParticleRangeId),
-					TriangleMesh.GetSurfaceElements(),
-					WeightMaps,
-					ConfigProperties,
-					/*bTrimKinematicConstraints =*/ true);
-			}
-		}
-		else
-		{
-			AreaConstraints = MakeShared<Softs::FPBDAreaSpringConstraints>(
-				PBDEvolution->Particles(),
-				ParticleOffset,
-				NumParticles,
-				TriangleMesh.GetSurfaceElements(),
-				WeightMaps,
-				ConfigProperties,
-				/*bTrimKinematicConstraints =*/ true);
-		}
-
-		++NumConstraintInits;  // Uses init to update the property tables
-		++NumConstraintRules;
-	}
-}
-
-void FClothConstraints::CreateLongRangeConstraints(
-	const Softs::FCollectionPropertyConstFacade& ConfigProperties,
-	const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
-	const TArray<TConstArrayView<TTuple<int32, int32, FRealSingle>>>& Tethers,
-	Softs::FSolverReal MeshScale)
-{
-	if (Softs::FPBDLongRangeConstraints::IsEnabled(ConfigProperties))
-	{
-		if (Evolution)
-		{
-			//  Now that we're only doing a single iteration of Long range constraints, and they're more of a fake constraint to jump start our initial guess, it's not clear that using XPBD makes sense here.
-			LongRangeConstraints = MakeShared<Softs::FPBDLongRangeConstraints>(
-				Evolution->GetSoftBodyParticles(ParticleRangeId),
-				Tethers,
-				WeightMaps,
-				ConfigProperties,
-				MeshScale);
-			++NumPreSubstepConstraintRules;
-		}
-		else
-		{
-			LongRangeConstraints = MakeShared<Softs::FPBDLongRangeConstraints>(
-				PBDEvolution->Particles(),
-				ParticleOffset,
-				NumParticles,
-				Tethers,
-				WeightMaps,
-				ConfigProperties,
-				MeshScale);
-			++NumConstraintInits;
-		}
-	}
-}
-
-void FClothConstraints::CreateMaxDistanceConstraints(
-	const Softs::FCollectionPropertyConstFacade& ConfigProperties,
-	const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
-	Softs::FSolverReal MeshScale)
-{
-	if (ConfigProperties.GetValue(FClothingSimulationConfig::UseLegacyConfigName, false))
-	{
-		FString MaxDistanceString = TEXT("MaxDistance");
-		MaxDistanceString = Softs::FPBDSphericalConstraint::GetMaxDistanceString(ConfigProperties, MaxDistanceString);  // Uses the same string for both the default weight map name and the property name
-		const TConstArrayView<FRealSingle> MaxDistances = WeightMaps.FindRef(MaxDistanceString);
-		if (MaxDistances.Num() != NumParticles)
-		{
-			return;  // Legacy configs disable the constraint when the weight map is missing
-		}
-	}
-
-	if (Softs::FPBDSphericalConstraint::IsEnabled(ConfigProperties))
-	{
-		MaximumDistanceConstraints = MakeShared<Softs::FPBDSphericalConstraint>(
-			ParticleOffset,
-			NumParticles,
-			*AnimationPositions,
-			WeightMaps,
-			ConfigProperties,
-			MeshScale);
-
-		++NumConstraintRules;
-	}
-}
-
-void FClothConstraints::CreateBackstopConstraints(
-	const Softs::FCollectionPropertyConstFacade& ConfigProperties,
-	const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
-	Softs::FSolverReal MeshScale,
-	const TMap<FName, FClothingAccessoryMeshData>* AccessoryMeshes)
-{
-	if (ConfigProperties.GetValue(FClothingSimulationConfig::UseLegacyConfigName, false))
-	{
-		FString BackstopRadiusString = TEXT("BackstopRadius");
-		FString BackstopDistanceString = TEXT("BackstopDistance");
-		BackstopRadiusString = Softs::FPBDSphericalBackstopConstraint::GetBackstopRadiusString(ConfigProperties, BackstopRadiusString);        // Uses the same string for both the default weight map name and the property name
-		BackstopDistanceString = Softs::FPBDSphericalBackstopConstraint::GetBackstopDistanceString(ConfigProperties, BackstopDistanceString);  //
-		const TConstArrayView<FRealSingle> BackstopRadiuses = WeightMaps.FindRef(BackstopRadiusString);
-		const TConstArrayView<FRealSingle> BackstopDistances = WeightMaps.FindRef(BackstopDistanceString);
-
-		if (BackstopRadiuses.Num() != NumParticles || BackstopDistances.Num() != NumParticles)
-		{
-			return;  // Legacy configs disable the constraint when the weight maps are missing
-		}
-	}
-
-	if (Softs::FPBDSphericalBackstopConstraint::IsEnabled(ConfigProperties))
-	{
-		// Get name of backstop mesh
-		const TArray<Softs::FSolverVec3>* BackstopPositions = AnimationPositions;
-		const TArray<Softs::FSolverVec3>* BackstopNormals = AnimationNormals;
-		bool bUseGlobalIndexation = true;
-
-		if (AccessoryMeshes)
-		{
-			const FName BackstopMeshName = FName(Softs::FPBDSphericalBackstopConstraint::GetBackstopMeshNameString(ConfigProperties, TEXT("")));
-			if (const FClothingAccessoryMeshData* const BackstopMeshData = AccessoryMeshes->Find(BackstopMeshName))
-			{
-				if (BackstopMeshData->GetInterpolatedAnimationPositions().Num() == NumParticles && BackstopMeshData->GetInterpolatedAnimationNormals().Num() == NumParticles)
-				{
-					BackstopPositions = &BackstopMeshData->GetInterpolatedAnimationPositions();
-					BackstopNormals = &BackstopMeshData->GetInterpolatedAnimationNormals();
-					bUseGlobalIndexation = false;
-				}
-			}
-		}
-
-
-		BackstopConstraints = MakeShared<Softs::FPBDSphericalBackstopConstraint>(
-			ParticleOffset,
-			NumParticles,
-			*BackstopPositions,
-			*BackstopNormals,
-			WeightMaps,
-			ConfigProperties,
-			MeshScale,
-			bUseGlobalIndexation);
-
-		++NumConstraintRules;
-	}
-}
-
-void FClothConstraints::CreateAnimDriveConstraints(
-	const Softs::FCollectionPropertyConstFacade& ConfigProperties,
-	const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps)
-{
-	if (Softs::FPBDAnimDriveConstraint::IsEnabled(ConfigProperties))
-	{
-		check(AnimationVelocities); // Legacy code didn't use to have AnimationVelocities
-
-		AnimDriveConstraints = MakeShared<Softs::FPBDAnimDriveConstraint>(
-			ParticleOffset,
-			NumParticles,
-			*AnimationPositions,
-			*AnimationVelocities,
-			WeightMaps,
-			ConfigProperties);
-
-		++NumConstraintInits;  // Uses init to update the property tables
-		++NumConstraintRules;
-	}
-}
-
-void FClothConstraints::CreateVelocityAndPressureField(
-	const Softs::FCollectionPropertyConstFacade& ConfigProperties,
-	const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
-	const FTriangleMesh& TriangleMesh)
+FClothConstraintParticles FClothConstraints::GetConstraintParticles() const
 {
 	if (Evolution)
 	{
-		// Always create velocity field--we allow turning it on via blueprints
-		constexpr Softs::FSolverReal WorldScale = (Softs::FSolverReal)100.;
-		VelocityAndPressureField = MakeShared<Softs::FVelocityAndPressureField>(
-			Evolution->GetSoftBodyParticles(ParticleRangeId),
-			&TriangleMesh,
-			ConfigProperties,
-			WeightMaps,
-			WorldScale
-			);
-		++NumExternalForceRules;
+		return FClothConstraintParticles(Evolution->GetSoftBodyParticles(ParticleRangeId), NumParticles);
 	}
+	check(PBDEvolution);
+	return FClothConstraintParticles(PBDEvolution->Particles(), ParticleOffset, NumParticles);
 }
 
 void FClothConstraints::CreateVelocityPressureAndBuoyancyField(
@@ -1211,89 +802,6 @@ void FClothConstraints::CreateCollisionConstraint(
 		}
 		++NumConstraintInits;
 		++NumPostCollisionConstraintRules;
-	}
-}
-
-void FClothConstraints::CreateClothClothConstraints(
-	const Softs::FCollectionPropertyConstFacade& ConfigProperties,
-	const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
-	const TSharedPtr<const FManagedArrayCollection>& ManagedArrayCollection)
-{
-	if (ManagedArrayCollection)
-	{
-		const Softs::FEmbeddedSpringFacade SpringFacade(*ManagedArrayCollection, FName(TEXT("SimVertices3D")));
-		for (int32 ConstraintIndex = 0; ConstraintIndex < SpringFacade.GetNumSpringConstraints(); ++ConstraintIndex)
-		{
-			const Softs::FEmbeddedSpringConstraintFacade SpringConstraintFacade = SpringFacade.GetSpringConstraintConst(ConstraintIndex);
-			if (SpringConstraintFacade.IsValid())
-			{
-				const FUintVector2 EndPoints = SpringConstraintFacade.GetConstraintEndPointNumIndices();
-				const FString& ConstraintName = SpringConstraintFacade.GetConstraintName();
-				if (EndPoints == FUintVector2(1, 1))
-				{
-					if (Softs::FEmbeddedSpringBaseFacade::IsConstraintSetOfType(ConstraintName, Softs::FXPBDVertexConstraints::ConstraintNameBase))
-					{
-						if (Softs::FXPBDVertexConstraints::IsEnabled(ConfigProperties, ConstraintName))
-						{
-							ClothVertexSpringConstraints.Emplace(MakeShared<Softs::FXPBDVertexConstraints>(
-								Evolution->GetSoftBodyParticles(ParticleRangeId),
-								WeightMaps,
-								ConfigProperties,
-								SpringConstraintFacade
-							));
-							++NumConstraintInits;
-							++NumConstraintRules;
-						}
-					}
-				}
-				else if (EndPoints == FUintVector2(1, 3))
-				{
-					if (Softs::FEmbeddedSpringBaseFacade::IsConstraintSetOfType(ConstraintName, Softs::FXPBDVertexFaceConstraints::ConstraintNameBase))
-					{
-						if (Softs::FXPBDVertexFaceConstraints::IsEnabled(ConfigProperties, ConstraintName))
-						{
-							ClothVertexFaceSpringConstraints.Emplace(MakeShared<Softs::FXPBDVertexFaceConstraints>(
-								Evolution->GetSoftBodyParticles(ParticleRangeId),
-								WeightMaps,
-								ConfigProperties,
-								SpringConstraintFacade
-							));
-							++NumConstraintInits;
-							++NumConstraintRules;
-						}
-					}
-					else if (Softs::FEmbeddedSpringBaseFacade::IsConstraintSetOfType(ConstraintName, Softs::FPBDVertexFaceRepulsionConstraints::ConstraintNameBase))
-					{
-						if (Softs::FPBDVertexFaceRepulsionConstraints::IsEnabled(ConfigProperties, ConstraintName))
-						{
-							RepulsionConstraints.Emplace(MakeShared<Softs::FPBDVertexFaceRepulsionConstraints>(
-								Evolution->GetSoftBodyParticles(ParticleRangeId),
-								ConfigProperties,
-								SpringConstraintFacade
-							));
-							++NumPostCollisionConstraintRules;
-						}
-					}
-				}
-				else if (EndPoints == FUintVector2(3, 3))
-				{
-					if (Softs::FEmbeddedSpringBaseFacade::IsConstraintSetOfType(ConstraintName, Softs::FXPBDFaceConstraints::ConstraintNameBase))
-					{
-						if (Softs::FXPBDFaceConstraints::IsEnabled(ConfigProperties, ConstraintName))
-						{
-							ClothFaceSpringConstraints.Emplace(MakeShared<Softs::FXPBDFaceConstraints>(
-								Evolution->GetSoftBodyParticles(ParticleRangeId),
-								WeightMaps,
-								ConfigProperties,
-								SpringConstraintFacade
-							));
-							++NumConstraintInits;
-							++NumConstraintRules;
-						}
-					}
-				}
-			}
-		}
 	}
 }
 
@@ -1954,127 +1462,13 @@ void FClothConstraints::Update(
 	const FReal LocalSpaceScale,
 	const FSolverVec3 LocalSpaceLocation)
 {
-	if (EdgeConstraints)
-	{
-		EdgeConstraints->SetProperties(ConfigProperties, WeightMaps);
-	}
-	if (XEdgeConstraints)
-	{
-		XEdgeConstraints->SetProperties(ConfigProperties, WeightMaps);
-	}
-	if (XStretchBiasConstraints)
-	{
-		XStretchBiasConstraints->SetProperties(ConfigProperties, WeightMaps);
-	}
-	if (XAnisoSpringConstraints)
-	{
-		XAnisoSpringConstraints->SetProperties(ConfigProperties, WeightMaps);
-	}
-	if (BendingConstraints)
-	{
-		BendingConstraints->SetProperties(ConfigProperties, WeightMaps);
-	}
-	if (XBendingConstraints)
-	{
-		XBendingConstraints->SetProperties(ConfigProperties, WeightMaps);
-	}
-	if (BendingElementConstraints)
-	{
-		BendingElementConstraints->SetProperties(ConfigProperties, WeightMaps);
-	}
-	if (XBendingElementConstraints)
-	{
-		XBendingElementConstraints->SetProperties(ConfigProperties, WeightMaps);
-	}
-	if (XAnisoBendingElementConstraints)
-	{
-		XAnisoBendingElementConstraints->SetProperties(ConfigProperties, WeightMaps);
-	}
-	if (ExtremeDeformationConstraints)
-	{
-		ExtremeDeformationConstraints->SetProperties(ConfigProperties, WeightMaps);
-	}
-	if (AreaConstraints)
-	{
-		AreaConstraints->SetProperties(ConfigProperties, WeightMaps);
-	}
-	if (XAreaConstraints)
-	{
-		XAreaConstraints->SetProperties(ConfigProperties, WeightMaps);
-	}
-	if (LongRangeConstraints)
-	{
-		LongRangeConstraints->SetProperties(ConfigProperties, WeightMaps, MeshScale);
-	}
-	if (MaximumDistanceConstraints)
-	{
-		MaximumDistanceConstraints->SetProperties(ConfigProperties, WeightMaps, MeshScale * MaxDistancesScale);
-	}
-	if (BackstopConstraints)
-	{
-		BackstopConstraints->SetProperties(ConfigProperties, WeightMaps, MeshScale);
-	}
-	if (AnimDriveConstraints)
-	{
-		AnimDriveConstraints->SetProperties(ConfigProperties, WeightMaps);
-	}
-	for (const TSharedPtr<Softs::FXPBDVertexConstraints>& ClothVertexSpringConstraint : ClothVertexSpringConstraints)
-	{
-		ClothVertexSpringConstraint->SetProperties(ConfigProperties);
-	}
-	for (const TSharedPtr<Softs::FXPBDVertexFaceConstraints>& ClothVertexFaceSpringConstraint : ClothVertexFaceSpringConstraints)
-	{
-		ClothVertexFaceSpringConstraint->SetProperties(ConfigProperties);
-	}
-	for (const TSharedPtr<Softs::FXPBDFaceConstraints>& ClothFaceSpringConstraint : ClothFaceSpringConstraints)
-	{
-		ClothFaceSpringConstraint->SetProperties(ConfigProperties);
-	}
-	bool bSelfCollisionInitCollidableSubMeshWillRebuild = false;
-	if (SelfCollisionInit)
-	{
-		SelfCollisionInit->SetProperties(ConfigProperties, FaceSets);
-		bSelfCollisionInitCollidableSubMeshWillRebuild = SelfCollisionInit->GetCollidableSubMeshDirty();
-	}
-	if (SelfCollisionConstraints)
-	{
-		SelfCollisionConstraints->SetProperties(ConfigProperties, WeightMaps, FaceIntMaps);
-		if (bSelfCollisionInitCollidableSubMeshWillRebuild)
-		{
-			// Kinematic collider indices will change on rebuild. Reset any existing constraints.
-			SelfCollisionConstraints->ResetKinematicCollider();
-		}
-	}
-	if (SelfCollisionSphereConstraints)
-	{
-		SelfCollisionSphereConstraints->SetProperties(ConfigProperties, VertexSets);
-	}
-	for (const TSharedPtr<Softs::FPBDVertexFaceRepulsionConstraints>& RepulsionConstraint : RepulsionConstraints)
-	{
-		RepulsionConstraint->SetProperties(ConfigProperties);
-	}
-
 	bool bUsePointBasedWindModel = false;
 	if (ExternalForces)
 	{
 		ExternalForces->SetProperties(ConfigProperties, WeightMaps);
 		bUsePointBasedWindModel = ExternalForces->UsePointBasedWindModel();
 	}
-	if (VelocityAndPressureField)
-	{
-		constexpr FSolverReal WorldScale = 100.f;
-		const bool bPointBasedWindDisablesAccurateWind = ClothingSimulationClothConsoleVariables::CVarLegacyDisablesAccurateWind.GetValueOnAnyThread();
-		const bool bEnableAerodynamics = !(bUsePointBasedWindModel && bPointBasedWindDisablesAccurateWind);
-		VelocityAndPressureField->SetPropertiesAndWind(
-			ConfigProperties,
-			WeightMaps,
-			WorldScale,
-			bEnableAerodynamics,
-			SolverWindVelocity,
-			LocalSpaceRotation,
-			ReferenceSpaceRotation
-		);
-	}
+	UpdateConstraintSet(ConfigProperties, WeightMaps, VertexSets, FaceSets, FaceIntMaps, MeshScale, MaxDistancesScale, LocalSpaceRotation, ReferenceSpaceRotation, bUsePointBasedWindModel);
 	if (VelocityPressureAndBuoyancyField)
 	{
 		constexpr FSolverReal WorldScale = 100.f;
@@ -2098,62 +1492,6 @@ void FClothConstraints::Update(
 		const bool bWriteCCDContacts = WriteCCDContacts ? WriteCCDContacts->GetBool() : false;
 		CollisionConstraint->SetProperties(ConfigProperties, WeightMaps);
 		CollisionConstraint->SetWriteDebugContacts(bWriteCCDContacts);
-	}
-	if (SkinnedTriangleCollisionsConstraint)
-	{
-		SkinnedTriangleCollisionsConstraint->SetProperties(ConfigProperties, WeightMaps);
-	}
-}
-
-void FClothConstraints::ResetRestLengths(
-	const TConstArrayView<Softs::FSolverVec3>& NewRestLengthPositions,
-	const Softs::FCollectionPropertyConstFacade& ConfigProperties,
-	const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps
-)
-{
-	if (XStretchBiasConstraints)
-	{ 
-		// TODO. There is no way to create these from the cloth UI
-	}
-	if (XEdgeConstraints)
-	{
-		XEdgeConstraints->ResetRestLengths(NewRestLengthPositions);
-	}
-	if (EdgeConstraints)
-	{
-		EdgeConstraints->ResetRestLengths(NewRestLengthPositions);
-	}
-	if (XAnisoSpringConstraints)
-	{
-		XAnisoSpringConstraints->ResetRestLengths(NewRestLengthPositions);
-	}
-	if (XBendingConstraints)
-	{
-		XBendingConstraints->ResetRestLengths(NewRestLengthPositions);
-	}
-	if (BendingConstraints)
-	{
-		BendingConstraints->ResetRestLengths(NewRestLengthPositions);
-	}
-	if (BendingElementConstraints)
-	{
-		BendingElementConstraints->ResetRestLengths(NewRestLengthPositions, ConfigProperties, WeightMaps);
-	}
-	if (XBendingElementConstraints)
-	{
-		XBendingElementConstraints->ResetRestLengths(NewRestLengthPositions, ConfigProperties, WeightMaps);
-	}
-	if (XAnisoBendingElementConstraints)
-	{
-		XAnisoBendingElementConstraints->ResetRestLengths(NewRestLengthPositions, ConfigProperties, WeightMaps);
-	}
-	if (XAreaConstraints)
-	{
-		XAreaConstraints->ResetRestLengths(NewRestLengthPositions);
-	}
-	if (AreaConstraints)
-	{
-		AreaConstraints->ResetRestLengths(NewRestLengthPositions);
 	}
 }
 }  // End namespace Chaos

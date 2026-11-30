@@ -9,6 +9,7 @@
 #include "Chaos/PBDCollisionSpringConstraintsBase.h"
 #include "Chaos/XPBDPlanarConstraints.h"
 #include "Chaos/PBDExtremeDeformationConstraints.h"
+#include "ChaosCloth/ChaosClothConstraintSet.h"
 
 namespace Buoyancy
 {
@@ -24,7 +25,7 @@ namespace Chaos
 	struct FClothingAccessoryMeshData;
 	class FClothComplexColliders;
 
-	class FClothConstraints final
+	class FClothConstraints final : private FClothConstraintSet
 	{
 	public:
 		FClothConstraints();
@@ -121,10 +122,7 @@ namespace Chaos
 		// when activating a particle range.
 		void Enable(bool bEnable);
 
-		void ResetRestLengths(
-			const TConstArrayView<Softs::FSolverVec3>& NewRestLengthPositions,
-			const Softs::FCollectionPropertyConstFacade& ConfigProperties,
-			const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps);
+		using FClothConstraintSet::ResetRestLengths;
 		// ---- End of Cloth interface ----
 
 		// ---- Debug functions ----
@@ -187,44 +185,8 @@ namespace Chaos
 			const FClothingPatternData* PatternData,
 			const TSharedPtr<const FManagedArrayCollection>& ManagedArrayCollection,
 			Softs::FSolverReal MeshScale);
-		void CreateBendingConstraints(
-			const Softs::FCollectionPropertyConstFacade& ConfigProperties,
-			const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
-			const FTriangleMesh& TriangleMesh,
-			const FClothingPatternData* PatternData);
-		void CreateExtremeDeformationConstraints(
-			const Softs::FCollectionPropertyConstFacade& ConfigProperties,
-			const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
-			const TMap<FString, const TSet<int32>*>& VertexSets,
-			const FTriangleMesh& TriangleMesh,
-			const FClothingPatternData* PatternData);
-		void CreateAreaConstraints(
-			const Softs::FCollectionPropertyConstFacade& ConfigProperties,
-			const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
-			const FTriangleMesh& TriangleMesh,
-			const FClothingPatternData* PatternData);
-		void CreateLongRangeConstraints(
-			const Softs::FCollectionPropertyConstFacade& ConfigProperties,
-			const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
-			const TArray<TConstArrayView<TTuple<int32, int32, FRealSingle>>>& Tethers,
-			Softs::FSolverReal MeshScale);
-		void CreateMaxDistanceConstraints(
-			const Softs::FCollectionPropertyConstFacade& ConfigProperties,
-			const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
-			Softs::FSolverReal MeshScale);
-		void CreateBackstopConstraints(
-			const Softs::FCollectionPropertyConstFacade& ConfigProperties,
-			const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
-			Softs::FSolverReal MeshScale,
-			const TMap<FName, FClothingAccessoryMeshData>* AccessoryMeshes);
-		void CreateAnimDriveConstraints(
-			const Softs::FCollectionPropertyConstFacade& ConfigProperties,
-			const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps);
-		void CreateVelocityAndPressureField(
-			const Softs::FCollectionPropertyConstFacade& ConfigProperties,
-			const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
-			const FTriangleMesh& TriangleMesh
-		);
+		FClothConstraintParticles GetConstraintParticles() const;
+
 		void CreateVelocityPressureAndBuoyancyField(
 			const Softs::FCollectionPropertyConstFacade& ConfigProperties,
 			const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
@@ -240,45 +202,13 @@ namespace Chaos
 			Softs::FSolverReal MeshScale,
 			const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
 			const TArray<const FClothComplexColliders*>& ComplexColliders);
-		void CreateClothClothConstraints(
-			const Softs::FCollectionPropertyConstFacade& ConfigProperties,
-			const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
-			const TSharedPtr<const FManagedArrayCollection>& ManagedArrayCollection);
-
 		void CreateForceBasedRules();
 		void CreatePBDRules();
 
-		TSharedPtr<Softs::FPBDEdgeSpringConstraints> EdgeConstraints;
-		TSharedPtr<Softs::FXPBDEdgeSpringConstraints> XEdgeConstraints;
-		TSharedPtr<Softs::FXPBDStretchBiasElementConstraints> XStretchBiasConstraints;
-		TSharedPtr<Softs::FXPBDAnisotropicSpringConstraints> XAnisoSpringConstraints;
-		TSharedPtr<Softs::FPBDBendingSpringConstraints> BendingConstraints;
-		TSharedPtr<Softs::FXPBDBendingSpringConstraints> XBendingConstraints;
-		TSharedPtr<Softs::FPBDBendingConstraints> BendingElementConstraints;
-		TSharedPtr<Softs::FXPBDBendingConstraints> XBendingElementConstraints;
-		TSharedPtr<Softs::FXPBDAnisotropicBendingConstraints> XAnisoBendingElementConstraints;
-		TSharedPtr<Softs::FPBDAreaSpringConstraints> AreaConstraints;
-		TSharedPtr<Softs::FXPBDAreaSpringConstraints> XAreaConstraints;
-		TSharedPtr<Softs::FPBDLongRangeConstraints> LongRangeConstraints; 
-		TSharedPtr<Softs::FPBDSphericalConstraint> MaximumDistanceConstraints;
-		TSharedPtr<Softs::FPBDSphericalBackstopConstraint> BackstopConstraints;
-		TSharedPtr<Softs::FPBDAnimDriveConstraint> AnimDriveConstraints;
-		TSharedPtr<Softs::FPBDTriangleMeshCollisions> SelfCollisionInit;
-		TSharedPtr<Softs::FPBDCollisionSpringConstraints> SelfCollisionConstraints;
-		TSharedPtr<Softs::FPBDTriangleMeshIntersections> SelfIntersectionConstraints;
-		TSharedPtr<Softs::FPBDSelfCollisionSphereConstraints> SelfCollisionSphereConstraints;
-		TSharedPtr<Softs::FPBDExtremeDeformationConstraints> ExtremeDeformationConstraints;
 		//~ Begin Force-based solver only constraints
-		Softs::FSolverVec3 SolverWindVelocity; // Set from solver and added to wind from the config
-		TSharedPtr<Softs::FVelocityAndPressureField> VelocityAndPressureField;
 		TSharedPtr<Buoyancy::FBuoyancyField> VelocityPressureAndBuoyancyField;
 		TSharedPtr<Softs::FExternalForces> ExternalForces;
 		TSharedPtr<Softs::FPBDSoftBodyCollisionConstraint> CollisionConstraint;
-		TSharedPtr<Softs::FPBDSkinnedTriangleMeshCollisionConstraints> SkinnedTriangleCollisionsConstraint;
-		TArray<TSharedPtr<Softs::FXPBDVertexConstraints>> ClothVertexSpringConstraints;
-		TArray<TSharedPtr<Softs::FXPBDVertexFaceConstraints>> ClothVertexFaceSpringConstraints;
-		TArray<TSharedPtr<Softs::FXPBDFaceConstraints>> ClothFaceSpringConstraints;
-		TArray<TSharedPtr<Softs::FPBDVertexFaceRepulsionConstraints>> RepulsionConstraints;
 		//~ End Force-based solver only constraints
 
 		// Exactly one of these should be non-null
@@ -293,11 +223,6 @@ namespace Chaos
 		int32 ParticleRangeId;
 		int32 NumParticles;
 
-		int32 NumConstraintInits;
-		int32 NumConstraintRules;
-		int32 NumPostCollisionConstraintRules;
-		int32 NumPostprocessingConstraintRules;
-
 		bool bSkipSelfCollisionInit = false;
 
 		//~ Begin Force-based solver only fields
@@ -308,13 +233,6 @@ namespace Chaos
 		TArray<Softs::FSolverVec3>* CollisionContacts;
 		TArray<Softs::FSolverVec3>* CollisionNormals;
 		TArray<Softs::FSolverReal>* CollisionPhis;
-
-		int32 NumPreSubstepInits;
-		int32 NumExternalForceRules;
-		int32 NumPreSubstepConstraintRules;
-		int32 NumCollisionConstraintRules;
-		int32 NumUpdateLinearSystemRules;
-		int32 NumUpdateLinearSystemCollisionsRules;
 		//~ End Force-based solver only fields
 
 		//~ Begin PBD solver only fields

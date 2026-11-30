@@ -15,7 +15,7 @@ class UStaticMeshComponent;
 namespace UE::Chaos::Deformable
 {
 	/**
-	 * Cloth collision source container.
+	 * Collision source container shared by the deformable component family.
 	 */
 	class FCollisionSources final
 	{
