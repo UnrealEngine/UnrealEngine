@@ -1,26 +1,36 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SLoreSourceControlBranchExplorerRevisionDetails.h"
+#include "Brushes/SlateColorBrush.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Framework/Application/IMenu.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Application/SlateUser.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "ILoreSourceControlBranchExplorerController.h"
 #include "ILoreSourceControlBranchExplorerRevisionDetailsController.h"
+#include "Input/Events.h"
+#include "InputCoreTypes.h"
 #include "Internationalization/Text.h"
+#include "Layout/Geometry.h"
+#include "Math/Color.h"
 #include "Misc/PackageName.h"
 #include "RevisionControlStyle/RevisionControlStyle.h"
 #include "SAvatar.h"
 #include "Styling/AppStyle.h"
+#include "Styling/SlateBrush.h"
 #include "Styling/SlateColor.h"
 #include "Styling/SlateTypes.h"
 #include "Styling/StyleColors.h"
+#include "Styling/StyleDefaults.h"
 #include "Textures/SlateIcon.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Images/SThrobber.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SComboButton.h"
+#include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScrollBox.h"
@@ -40,10 +50,42 @@ namespace BranchExplorerRevisionDetailsDefs
 	const FName ColumnID_Title("Title");
 	const FName ColumnID_Asset("Asset");
 	const FName ColumnID_State("State");
+
+	/** Rows paint their own background, inset from the panel edges */
+	const FTableRowStyle& GetPlainRowStyle()
+	{
+		static const FTableRowStyle PlainRowStyle = FTableRowStyle(FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.Row"))
+			.SetEvenRowBackgroundBrush(FSlateNoResource())
+			.SetOddRowBackgroundBrush(FSlateNoResource());
+		return PlainRowStyle;
+	}
 }
 
+/** What an entry of the Revision Details list shows */
+enum class ELoreBranchExplorerRevisionDetailsEntryType : uint8
+{
+	/** Author, date, description, change counts and the asset toolbar, which scroll along with the files */
+	Details,
+	File,
+	/** A throbber while the files load, or why none is listed */
+	FilesStatus,
+};
+
+struct FLoreBranchExplorerRevisionDetailsEntry
+{
+	ELoreBranchExplorerRevisionDetailsEntryType Type = ELoreBranchExplorerRevisionDetailsEntryType::File;
+	TSharedPtr<FLoreBranchExplorerRevisionFileData> File;
+};
+
+/** Opens up the clipped widget reveal, which scrolls by the widget's geometry rather than by item index */
+class SLoreBranchExplorerRevisionDetailsListView : public SListView<TSharedPtr<FLoreBranchExplorerRevisionDetailsEntry>>
+{
+public:
+	using SListView<TSharedPtr<FLoreBranchExplorerRevisionDetailsEntry>>::ScrollNestedClippedWidgetIntoView;
+};
+
 /** Row of the files changed by the shown revision */
-class SLoreBranchExplorerRevisionFileRow : public SMultiColumnTableRow<TSharedPtr<FLoreBranchExplorerRevisionFileData>>
+class SLoreBranchExplorerRevisionFileRow : public STableRow<TSharedPtr<FLoreBranchExplorerRevisionDetailsEntry>>
 {
 public:
 	SLATE_BEGIN_ARGS(SLoreBranchExplorerRevisionFileRow) {}
@@ -56,6 +98,10 @@ public:
 		SLATE_ATTRIBUTE(bool, IsSyncableBranch)
 		SLATE_ATTRIBUTE(bool, IsSyncedRevision)
 		SLATE_ATTRIBUTE(bool, CanSyncToRevision)
+		/** Searched text, highlighted in the name */
+		SLATE_ATTRIBUTE(FText, HighlightText)
+		/** Keyboard navigation moved the focus to this row */
+		SLATE_EVENT(FSimpleDelegate, OnNavigatedTo)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView)
@@ -67,39 +113,100 @@ public:
 		IsSyncableBranch = InArgs._IsSyncableBranch;
 		IsSyncedRevision = InArgs._IsSyncedRevision;
 		CanSyncToRevision = InArgs._CanSyncToRevision;
+		HighlightText = InArgs._HighlightText;
+		OnNavigatedTo = InArgs._OnNavigatedTo;
 
 		FocusButtonStyle = FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton");
 		FocusButtonStyle.SetNormalPadding(FMargin(1.f, 1.f, 1.f, 1.f));
 		FocusButtonStyle.SetPressedPadding(FMargin(1.f, 2.f, 1.f, 0.f));
 
-		SMultiColumnTableRow<TSharedPtr<FLoreBranchExplorerRevisionFileData>>::Construct(
-			FSuperRowType::FArguments()
-			.Style(FAppStyle::Get(), "TableView.AlternatingRow"),
+		STableRow<TSharedPtr<FLoreBranchExplorerRevisionDetailsEntry>>::Construct(
+			STableRow<TSharedPtr<FLoreBranchExplorerRevisionDetailsEntry>>::FArguments()
+			.Style(&BranchExplorerRevisionDetailsDefs::GetPlainRowStyle())
+			.ShowSelection(false)
+			.Padding(FMargin(12.f, 0.f))
+			.Content()
+			[
+				SNew(SBorder)
+				.BorderImage(this, &SLoreBranchExplorerRevisionFileRow::GetBackgroundBrush)
+				.Padding(0.f)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.FillWidth(1.f)
+					[
+						MakeAssetCell()
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					[
+						SNew(SBox)
+						.WidthOverride(98.f)
+						.HAlign(HAlign_Center)
+						.VAlign(VAlign_Center)
+						[
+							MakeStateIcon()
+						]
+					]
+				]
+			],
 			InOwnerTableView);
 	}
 
-	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override
+	/** Focusable so keyboard navigation can reach the focus actions, which only show on a hovered or navigated row */
+	virtual bool SupportsKeyboardFocus() const override
 	{
-		if (ColumnName == BranchExplorerRevisionDetailsDefs::ColumnID_Asset)
+		return true;
+	}
+
+	virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override
+	{
+		// Arrows only reach rows already built, so revealing a clipped row builds the next one; a click must not scroll
+		if (InFocusEvent.GetCause() == EFocusCause::Navigation)
 		{
-			return SNew(SHorizontalBox)
-				.ToolTipText(FText::FromString(Item->RelativeFilePath))
+			OnNavigatedTo.ExecuteIfBound();
+		}
+		return STableRow<TSharedPtr<FLoreBranchExplorerRevisionDetailsEntry>>::OnFocusReceived(MyGeometry, InFocusEvent);
+	}
+
+private:
+	TSharedRef<SWidget> MakeAssetCell()
+	{
+		// Follows the foreground so highlighted matches keep their own text color
+		static const FTextBlockStyle NameTextStyle = FTextBlockStyle(FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("NormalText"))
+			.SetColorAndOpacity(FSlateColor::UseForeground())
+			.SetHighlightColor(FStyleColors::Background);
+
+		return SNew(SBox)
+			.HeightOverride(22.f)
+			.ToolTipText(FText::FromString(Item->RelativeFilePath))
+			[
+				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
 				.VAlign(VAlign_Center)
-				.Padding(4.f, 8.f)
+				.Padding(4.f, 0.f)
 				[
 					SNew(SClassPill)
 					.ClassName(Item->AssetType)
 					.ToolTipText(FText::FromString(Item->AssetType))
 				]
 				+ SHorizontalBox::Slot()
+				.FillWidth(1.f)
 				.VAlign(VAlign_Center)
 				.Padding(4.f, 0.f, 0.f, 0.f)
 				[
-					SNew(STextBlock)
-					.Text(FText::FromString(Item->Name))
-					.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+					SNew(SBorder)
+					.BorderImage(FStyleDefaults::GetNoBrush())
+					.Padding(0.f)
+					.ForegroundColor(this, &SLoreBranchExplorerRevisionFileRow::GetNameColor)
+					[
+						SNew(STextBlock)
+						.TextStyle(&NameTextStyle)
+						.Text(FText::FromString(Item->Name))
+						.HighlightText(HighlightText)
+						.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+					]
 				]
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
@@ -132,55 +239,56 @@ public:
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
 				.VAlign(VAlign_Center)
-				.Padding(4.f, 0.f, 0.f, 0.f)
+				.Padding(4.f, 0.f)
 				[
 					MakeFocusButton(
 						ELoreBranchExplorerFocusTarget::ReferenceViewer,
 						FAppStyle::GetBrush("Icons.Link"),
 						NSLOCTEXT("SLoreSourceControlConflictResolution", "Button_FocusReferenceViewer_ToolTip", "See what other content uses or refers to this asset."))
-				];
-		}
-
-		if (ColumnName == BranchExplorerRevisionDetailsDefs::ColumnID_State)
-		{
-			FName StateBrushName;
-			FText StateToolTip;
-			switch (Item->State)
-			{
-			case ELoreBranchExplorerFileState::Added:
-				StateBrushName = "RevisionControl.BranchHistory.Added";
-				StateToolTip = LOCTEXT("FileState_Added", "Added");
-				break;
-			case ELoreBranchExplorerFileState::Removed:
-				StateBrushName = "RevisionControl.BranchHistory.Removed";
-				StateToolTip = LOCTEXT("FileState_Removed", "Removed");
-				break;
-			case ELoreBranchExplorerFileState::Modified:
-				StateBrushName = "RevisionControl.BranchHistory.Modified";
-				StateToolTip = LOCTEXT("FileState_Modified", "Modified");
-				break;
-			}
-
-			return SNew(SBox)
-				.HAlign(HAlign_Center)
-				.VAlign(VAlign_Center)
-				[
-					SNew(SImage)
-					.Image(FRevisionControlStyleManager::Get().GetBrush(StateBrushName))
-					.ToolTipText(StateToolTip)
-				];
-		}
-
-		return SNullWidget::NullWidget;
+				]
+			];
 	}
 
-private:
+	TSharedRef<SWidget> MakeStateIcon()
+	{
+		FName StateBrushName;
+		FText StateToolTip;
+		switch (Item->State)
+		{
+		case ELoreBranchExplorerFileState::Added:
+			StateBrushName = "RevisionControl.BranchHistory.Added";
+			StateToolTip = LOCTEXT("FileState_Added", "Added");
+			break;
+		case ELoreBranchExplorerFileState::Removed:
+			StateBrushName = "RevisionControl.BranchHistory.Removed";
+			StateToolTip = LOCTEXT("FileState_Deleted", "Deleted");
+			break;
+		case ELoreBranchExplorerFileState::Modified:
+			StateBrushName = "RevisionControl.BranchHistory.Modified";
+			StateToolTip = LOCTEXT("FileState_Modified", "Modified");
+			break;
+		}
+
+		return SNew(SImage)
+			.Image(FRevisionControlStyleManager::Get().GetBrush(StateBrushName))
+			.DesiredSizeOverride(FVector2D(12.f, 12.f))
+			.ToolTipText(StateToolTip);
+	}
+
+	const FSlateBrush* GetBackgroundBrush() const
+	{
+		// Through FLinearColor, as the brush would otherwise take the sRGB FColor as linear and paint it far lighter
+		static const FSlateColorBrush FirstFileBrush(FLinearColor(FColor(0x1F, 0x1F, 0x1F)));
+		static const FSlateColorBrush SecondFileBrush(FStyleColors::Panel);
+		// The details entry comes first, so the files start at index 1
+		return IndexInList % 2 == 1 ? &FirstFileBrush : &SecondFileBrush;
+	}
+
 	TSharedRef<SWidget> MakeFocusButton(ELoreBranchExplorerFocusTarget InTarget, const FSlateBrush* InIcon, const FText& InToolTip)
 	{
 		return SNew(SButton)
 			.ButtonStyle(&FocusButtonStyle)
 			.ContentPadding(0.f)
-			.IsFocusable(false)
 			.ToolTipText(InToolTip)
 			.Visibility(this, &SLoreBranchExplorerRevisionFileRow::GetFocusButtonVisibility)
 			.IsEnabled(this, &SLoreBranchExplorerRevisionFileRow::IsFocusEnabled, InTarget)
@@ -188,14 +296,31 @@ private:
 			[
 				SNew(SImage)
 				.Image(InIcon)
+				.DesiredSizeOverride(FVector2D(12.f, 12.f))
 				.ColorAndOpacity(FSlateColor::UseForeground())
 			];
 	}
 
 	EVisibility GetFocusButtonVisibility() const
 	{
-		// Hidden rather than collapsed so the asset name doesn't reflow on hover
-		return IsSyncableBranch.Get() && (IsHovered() || FocusMenu.IsValid()) ? EVisibility::Visible : EVisibility::Hidden;
+		// Collapsed so the name takes the whole column until the row is hovered
+		return IsSyncableBranch.Get() && (IsHovered() || FocusMenu.IsValid() || IsNavigatedTo()) ? EVisibility::Visible : EVisibility::Collapsed;
+	}
+
+	/** Whether keyboard navigation left the focus on this row or its actions; a click also focuses them, but must not keep the actions shown */
+	bool IsNavigatedTo() const
+	{
+		const TSharedPtr<FSlateUser> User = FSlateApplication::Get().GetUser(FSlateApplication::Get().GetUserIndexForKeyboard());
+		return User.IsValid() && User->IsWidgetInFocusPath(AsShared()) && User->ShouldShowFocus(User->GetFocusedWidget());
+	}
+
+	FSlateColor GetNameColor() const
+	{
+		if (IsHovered())
+		{
+			return FStyleColors::ForegroundHover;
+		}
+		return Item->State == ELoreBranchExplorerFileState::Removed ? FStyleColors::Hover : FStyleColors::Foreground;
 	}
 
 	bool IsFocusEnabled(ELoreBranchExplorerFocusTarget InTarget) const
@@ -292,6 +417,8 @@ private:
 	TAttribute<bool> IsSyncableBranch;
 	TAttribute<bool> IsSyncedRevision;
 	TAttribute<bool> CanSyncToRevision;
+	TAttribute<FText> HighlightText;
+	FSimpleDelegate OnNavigatedTo;
 	FButtonStyle FocusButtonStyle;
 	/** Keeps the focus buttons shown while their menu is open */
 	TSharedPtr<IMenu> FocusMenu;
@@ -303,6 +430,9 @@ void SLoreSourceControlBranchExplorerRevisionDetails::Construct(const FArguments
 	check(Controller.IsValid());
 	DetailsController = Controller->GetRevisionDetailsController();
 	OnShowRevisionInOtherViewDelegate = InArgs._OnShowRevisionInOtherView;
+
+	FilesStatusEntry = MakeShared<FLoreBranchExplorerRevisionDetailsEntry>();
+	FilesStatusEntry->Type = ELoreBranchExplorerRevisionDetailsEntryType::FilesStatus;
 
 	Controller->OnRevisionSelected().AddSP(this, &SLoreSourceControlBranchExplorerRevisionDetails::OnRevisionSelected);
 	DetailsController->OnRevisionDetailsChanged().AddSP(this, &SLoreSourceControlBranchExplorerRevisionDetails::OnRevisionDetailsChanged);
@@ -323,7 +453,6 @@ void SLoreSourceControlBranchExplorerRevisionDetails::Construct(const FArguments
 			]
 			+ SVerticalBox::Slot()
 			.FillHeight(1.f)
-			.Padding(12.f, 8.f)
 			[
 				SNew(SOverlay)
 				+ SOverlay::Slot()
@@ -332,19 +461,23 @@ void SLoreSourceControlBranchExplorerRevisionDetails::Construct(const FArguments
 					.Visibility_Lambda([this]() { return Revision.IsValid() ? EVisibility::Visible : EVisibility::Collapsed; })
 					+ SVerticalBox::Slot()
 					.AutoHeight()
+					.Padding(12.f, 8.f)
 					[
-						SAssignNew(SummaryBox, SBox)
-					]
-					+ SVerticalBox::Slot()
-					.AutoHeight()
-					.Padding(0.f, 8.f)
-					[
-						MakeChangeCounts()
+						SAssignNew(TitleBox, SBox)
 					]
 					+ SVerticalBox::Slot()
 					.FillHeight(1.f)
 					[
-						MakeFileList()
+						// The whole details scroll as entries of this list, so its files stay virtualized
+						SAssignNew(ListView, SLoreBranchExplorerRevisionDetailsListView)
+						.ListViewStyle(&FAppStyle::Get().GetWidgetStyle<FTableViewStyle>("SimpleListView"))
+						.ListItemsSource(&ListEntries)
+						.OnGenerateRow(this, &SLoreSourceControlBranchExplorerRevisionDetails::OnGenerateListRow)
+						.SelectionMode(ESelectionMode::None)
+						// Without selection the list can't track a row to move from, so arrows move focus between rows instead
+						.HandleDirectionalNavigation(false)
+						// Scrolls a navigated row just enough to show it, instead of centering it
+						.ScrollIntoViewAlignment(EScrollIntoViewAlignment::IntoView)
 					]
 				]
 				+ SOverlay::Slot()
@@ -387,7 +520,7 @@ void SLoreSourceControlBranchExplorerRevisionDetails::RefreshDetails()
 	bIsDetailsRequestPending = true;
 }
 
-TSharedRef<SWidget> SLoreSourceControlBranchExplorerRevisionDetails::MakeSummary()
+TSharedRef<SWidget> SLoreSourceControlBranchExplorerRevisionDetails::MakeTitle()
 {
 	if (!Revision.IsValid())
 	{
@@ -399,100 +532,104 @@ TSharedRef<SWidget> SLoreSourceControlBranchExplorerRevisionDetails::MakeSummary
 		Controller->GetBranchDisplayName(Controller->GetRepositoryRoot(), Revision->BranchId),
 		FText::FromString(FString::Printf(TEXT("%" INT64_FMT), Revision->Number)));
 
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.VAlign(VAlign_Center)
+		[
+			SNew(STextBlock)
+			.Text(Title)
+			.ToolTipText(Title)
+			.Font(FAppStyle::Get().GetFontStyle("NormalFontBold"))
+			.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+		]
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(4.f, 0.f, 0.f, 0.f)
+		[
+			SNew(SButton)
+			.Visibility(this, &SLoreSourceControlBranchExplorerRevisionDetails::GetHoverActionVisibility)
+			.ContentPadding(FMargin(-7.f, 2.f)) // Intentional negative padding
+			.ToolTipText_Lambda([this]()
+			{
+				return Controller->GetCurrentView() == ELoreBranchExplorerView::RevisionHistory
+					? LOCTEXT("OpenInGraph_ToolTip", "Open revision in Graph")
+					: LOCTEXT("OpenInHistory_ToolTip", "Open revision in Revision History");
+			})
+			.OnClicked_Lambda([this]()
+			{
+				OnShowRevisionInOtherViewDelegate.ExecuteIfBound(Revision->BranchId, Revision->Id);
+				return FReply::Handled();
+			})
+			[
+				SNew(SImage)
+				.Image(FRevisionControlStyleManager::Get().GetBrush("RevisionControl.BranchExplorer.RevisionChangeView"))
+			]
+		]
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(2.f, 0.f, 0.f, 0.f)
+		[
+			SNew(SButton)
+			.Visibility(this, &SLoreSourceControlBranchExplorerRevisionDetails::GetSyncButtonVisibility)
+			.IsEnabled_Lambda([this]()
+			{
+				return Controller->CanSyncToRevision(RevisionId);
+			})
+			.ContentPadding(FMargin(-7.f, 2.f)) // Intentional negative padding
+			.ToolTipText_Lambda([this, RevisionNumber = Revision->Number]()
+			{
+				FText ErrorMessage;
+				if (!Controller->CanSyncToRevision(RevisionId, &ErrorMessage))
+				{
+					return ErrorMessage;
+				}
+				return FText::Format(LOCTEXT("Sync_ToolTip", "Sync your local copy of the project to revision {0}."), RevisionNumber);
+			})
+			.OnClicked_Lambda([this]()
+			{
+				Controller->SyncToRevision(RevisionId);
+				return FReply::Handled();
+			})
+			[
+				SNew(SImage)
+				.Image(FRevisionControlStyleManager::Get().GetBrush("RevisionControl.StatusBar.NotAtLatestRevision"))
+			]
+		]
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(2.f, 0.f, 0.f, 0.f)
+		[
+			SNew(SButton)
+			.Visibility(this, &SLoreSourceControlBranchExplorerRevisionDetails::GetRestoreAsLatestButtonVisibility)
+			.ContentPadding(FMargin(-7.f, 2.f)) // Intentional negative padding
+			.ToolTipText(LOCTEXT("RestoreAsLatest_ToolTip", "Restore this copy of the project as the latest revision."))
+			.OnClicked_Lambda([this]()
+			{
+				Controller->RestoreAsLatest(RevisionId);
+				return FReply::Handled();
+			})
+			[
+				SNew(SImage)
+				.Image(FRevisionControlStyleManager::Get().GetBrush("RevisionControl.StatusBar.Promote"))
+			]
+		];
+}
+
+TSharedRef<SWidget> SLoreSourceControlBranchExplorerRevisionDetails::MakeSummary()
+{
+	if (!Revision.IsValid())
+	{
+		return SNullWidget::NullWidget;
+	}
+
 	const FSlateFontInfo SmallFont = FAppStyle::Get().GetFontStyle("SmallFont");
 
 	return SNew(SVerticalBox)
 		+ SVerticalBox::Slot()
 		.AutoHeight()
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.VAlign(VAlign_Center)
-			[
-				SNew(STextBlock)
-				.Text(Title)
-				.ToolTipText(Title)
-				.Font(FAppStyle::Get().GetFontStyle("NormalFontBold"))
-				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
-			]
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.Padding(4.f, 0.f, 0.f, 0.f)
-			[
-				SNew(SButton)
-				.Visibility(this, &SLoreSourceControlBranchExplorerRevisionDetails::GetHoverActionVisibility)
-				.ContentPadding(FMargin(-7.f, 2.f)) // Intentional negative padding
-				.ToolTipText_Lambda([this]()
-				{
-					return Controller->GetCurrentView() == ELoreBranchExplorerView::RevisionHistory
-						? LOCTEXT("OpenInGraph_ToolTip", "Open revision in Graph")
-						: LOCTEXT("OpenInHistory_ToolTip", "Open revision in Revision History");
-				})
-				.OnClicked_Lambda([this]()
-				{
-					OnShowRevisionInOtherViewDelegate.ExecuteIfBound(Revision->BranchId, Revision->Id);
-					return FReply::Handled();
-				})
-				[
-					SNew(SImage)
-					.Image(FRevisionControlStyleManager::Get().GetBrush("RevisionControl.BranchExplorer.RevisionChangeView"))
-				]
-			]
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.Padding(2.f, 0.f, 0.f, 0.f)
-			[
-				SNew(SButton)
-				.Visibility(this, &SLoreSourceControlBranchExplorerRevisionDetails::GetSyncButtonVisibility)
-				.IsEnabled_Lambda([this]()
-				{
-					return Controller->CanSyncToRevision(RevisionId);
-				})
-				.ContentPadding(FMargin(-7.f, 2.f)) // Intentional negative padding
-				.ToolTipText_Lambda([this, RevisionNumber = Revision->Number]()
-				{
-					FText ErrorMessage;
-					if (!Controller->CanSyncToRevision(RevisionId, &ErrorMessage))
-					{
-						return ErrorMessage;
-					}
-					return FText::Format(LOCTEXT("Sync_ToolTip", "Sync your local copy of the project to revision {0}."), RevisionNumber);
-				})
-				.OnClicked_Lambda([this]()
-				{
-					Controller->SyncToRevision(RevisionId);
-					return FReply::Handled();
-				})
-				[
-					SNew(SImage)
-					.Image(FRevisionControlStyleManager::Get().GetBrush("RevisionControl.StatusBar.NotAtLatestRevision"))
-				]
-			]
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.Padding(2.f, 0.f, 0.f, 0.f)
-			[
-				SNew(SButton)
-				.Visibility(this, &SLoreSourceControlBranchExplorerRevisionDetails::GetRestoreAsLatestButtonVisibility)
-				.ContentPadding(FMargin(-7.f, 2.f)) // Intentional negative padding
-				.ToolTipText(LOCTEXT("RestoreAsLatest_ToolTip", "Restore this copy of the project as the latest revision."))
-				.OnClicked_Lambda([this]()
-				{
-					Controller->RestoreAsLatest(RevisionId);
-					return FReply::Handled();
-				})
-				[
-					SNew(SImage)
-					.Image(FRevisionControlStyleManager::Get().GetBrush("RevisionControl.StatusBar.Promote"))
-				]
-			]
-		]
-		+ SVerticalBox::Slot()
-		.AutoHeight()
-		.Padding(0.f, 6.f, 0.f, 0.f)
 		[
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
@@ -680,51 +817,226 @@ TSharedRef<SWidget> SLoreSourceControlBranchExplorerRevisionDetails::MakeChangeC
 		];
 }
 
-TSharedRef<SWidget> SLoreSourceControlBranchExplorerRevisionDetails::MakeFileList()
+TSharedRef<SWidget> SLoreSourceControlBranchExplorerRevisionDetails::MakeAssetToolbar()
 {
-	return SNew(SOverlay)
-		+ SOverlay::Slot()
+	static const FSlateRoundedBoxBrush FilterActiveDotBrush(FStyleColors::AccentRed, 3.f);
+
+	return SNew(SVerticalBox)
+		+ SVerticalBox::Slot()
+		.AutoHeight()
 		[
-			SAssignNew(FileListView, SListView<TSharedPtr<FLoreBranchExplorerRevisionFileData>>)
-			.Visibility_Lambda([this]() { return IsLoadingFiles() ? EVisibility::Collapsed : EVisibility::Visible; })
-			.ListItemsSource(&Files)
-			.OnGenerateRow(this, &SLoreSourceControlBranchExplorerRevisionDetails::OnGenerateFileRow)
-			.SelectionMode(ESelectionMode::None)
-			.HeaderRow
-			(
-				SNew(SHeaderRow)
-				+ SHeaderRow::Column(BranchExplorerRevisionDetailsDefs::ColumnID_Asset)
-				.DefaultLabel(LOCTEXT("ColumnLabel_Asset", "Asset"))
-				.FillWidth(1.f)
-				+ SHeaderRow::Column(BranchExplorerRevisionDetailsDefs::ColumnID_State)
-				.DefaultLabel(LOCTEXT("ColumnLabel_State", "State"))
-				.FixedWidth(50.f)
-				.HAlignHeader(HAlign_Center)
-			)
+			SNew(SBorder)
+			.BorderImage(FAppStyle::GetBrush("Brushes.Header"))
+			.Padding(4.f, 0.f)
+			[
+				SNew(SBox)
+				.HeightOverride(29.f)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					[
+						SNew(SComboButton)
+						.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+						.ToolTipText(LOCTEXT("StateFilter_ToolTip", "Filter assets by state"))
+						.OnGetMenuContent(this, &SLoreSourceControlBranchExplorerRevisionDetails::MakeStateFilterMenu)
+						.ButtonContent()
+						[
+							SNew(SOverlay)
+							+ SOverlay::Slot()
+							[
+								SNew(SImage)
+								.Image(FAppStyle::Get().GetBrush("Icons.Filter"))
+								.ColorAndOpacity(FSlateColor::UseForeground())
+							]
+							+ SOverlay::Slot()
+							.HAlign(HAlign_Right)
+							.VAlign(VAlign_Top)
+							[
+								SNew(SImage)
+								.Visibility_Lambda([this]() { return HiddenStates.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })
+								.Image(&FilterActiveDotBrush)
+								.DesiredSizeOverride(FVector2D(6.f, 6.f))
+							]
+						]
+					]
+					+ SHorizontalBox::Slot()
+					.FillWidth(1.f)
+					.VAlign(VAlign_Center)
+					.Padding(4.f, 0.f, 0.f, 0.f)
+					[
+						SNew(SBox)
+						.HeightOverride(22.f)
+						[
+							SAssignNew(SearchBox, SSearchBox)
+							.InitialText(SearchText)
+							.HintText(LOCTEXT("Search_Hint", "Start typing to search"))
+							.OnTextChanged(this, &SLoreSourceControlBranchExplorerRevisionDetails::OnSearchTextChanged)
+							.OnKeyDownHandler(this, &SLoreSourceControlBranchExplorerRevisionDetails::OnSearchKeyDown)
+						]
+					]
+				]
+			]
 		]
-		+ SOverlay::Slot()
-		.HAlign(HAlign_Center)
-		.VAlign(VAlign_Center)
+		+ SVerticalBox::Slot()
+		.AutoHeight()
 		[
-			SNew(SThrobber)
-			.Visibility_Lambda([this]() { return IsLoadingFiles() ? EVisibility::Visible : EVisibility::Collapsed; })
+			SNew(SBox)
+			.HeightOverride(1.f)
+			[
+				SNew(SImage)
+				.Image(FAppStyle::Get().GetBrush("Brushes.Recessed"))
+			]
 		];
 }
 
-TSharedRef<ITableRow> SLoreSourceControlBranchExplorerRevisionDetails::OnGenerateFileRow(TSharedPtr<FLoreBranchExplorerRevisionFileData> InItem, const TSharedRef<STableViewBase>& InOwnerTable)
+TSharedRef<SWidget> SLoreSourceControlBranchExplorerRevisionDetails::MakeStateFilterMenu()
 {
-	return SNew(SLoreBranchExplorerRevisionFileRow, InOwnerTable)
-		.Item(InItem)
-		.DetailsController(DetailsController)
-		.RevisionId(Revision->Id)
-		.RevisionNumber(Revision->Number)
-		.IsSyncableBranch(this, &SLoreSourceControlBranchExplorerRevisionDetails::IsSyncableBranch)
-		.IsSyncedRevision(this, &SLoreSourceControlBranchExplorerRevisionDetails::IsSyncedRevision)
-		.CanSyncToRevision_Lambda([this]() { return Controller->CanSyncToRevision(RevisionId); });
+	// Stays open so several states can be toggled in a row
+	FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/false, nullptr);
+
+	MenuBuilder.BeginSection(NAME_None, LOCTEXT("StateFilter_Header", "Filter by state"));
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("ResetFilters_Label", "Reset filters"),
+		LOCTEXT("ResetFilters_ToolTip", "Show assets in every state"),
+		FSlateIcon(FRevisionControlStyleManager::Get().GetStyleSetName(), "RevisionControl.Filter.ResetToDefault"),
+		FUIAction(FExecuteAction::CreateSP(this, &SLoreSourceControlBranchExplorerRevisionDetails::ResetStateFilter)));
+
+	const auto AddStateEntry = [this, &MenuBuilder](ELoreBranchExplorerFileState InState, const FText& InLabel)
+	{
+		MenuBuilder.AddMenuEntry(
+			InLabel,
+			FText::GetEmpty(),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &SLoreSourceControlBranchExplorerRevisionDetails::ToggleStateShown, InState),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateSP(this, &SLoreSourceControlBranchExplorerRevisionDetails::IsStateShown, InState)),
+			NAME_None,
+			EUserInterfaceActionType::ToggleButton);
+	};
+	AddStateEntry(ELoreBranchExplorerFileState::Modified, LOCTEXT("StateFilter_Modified", "Modified Assets"));
+	AddStateEntry(ELoreBranchExplorerFileState::Removed, LOCTEXT("StateFilter_Deleted", "Deleted Assets"));
+	AddStateEntry(ELoreBranchExplorerFileState::Added, LOCTEXT("StateFilter_Added", "Added Assets"));
+
+	MenuBuilder.EndSection();
+
+	return MenuBuilder.MakeWidget();
+}
+
+TSharedRef<SWidget> SLoreSourceControlBranchExplorerRevisionDetails::MakeAssetColumnsHeader()
+{
+	return SNew(SHeaderRow)
+		+ SHeaderRow::Column(BranchExplorerRevisionDetailsDefs::ColumnID_Asset)
+		.DefaultLabel(LOCTEXT("ColumnLabel_Asset", "Asset"))
+		.FillWidth(1.f)
+		+ SHeaderRow::Column(BranchExplorerRevisionDetailsDefs::ColumnID_State)
+		.DefaultLabel(LOCTEXT("ColumnLabel_State", "State"))
+		.FixedWidth(98.f)
+		.HAlignHeader(HAlign_Center);
+}
+
+TSharedRef<ITableRow> SLoreSourceControlBranchExplorerRevisionDetails::OnGenerateListRow(TSharedPtr<FLoreBranchExplorerRevisionDetailsEntry> InEntry, const TSharedRef<STableViewBase>& InOwnerTable)
+{
+	switch (InEntry->Type)
+	{
+	case ELoreBranchExplorerRevisionDetailsEntryType::Details:
+		return SNew(STableRow<TSharedPtr<FLoreBranchExplorerRevisionDetailsEntry>>, InOwnerTable)
+			.Style(&BranchExplorerRevisionDetailsDefs::GetPlainRowStyle())
+			.ShowSelection(false)
+			.Padding(FMargin(12.f, 0.f))
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					MakeSummary()
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(0.f, 8.f)
+				[
+					MakeChangeCounts()
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					MakeAssetToolbar()
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					MakeAssetColumnsHeader()
+				]
+			];
+
+	case ELoreBranchExplorerRevisionDetailsEntryType::FilesStatus:
+		return SNew(STableRow<TSharedPtr<FLoreBranchExplorerRevisionDetailsEntry>>, InOwnerTable)
+			.Style(&BranchExplorerRevisionDetailsDefs::GetPlainRowStyle())
+			.ShowSelection(false)
+			.Padding(FMargin(20.f, 20.f))
+			[
+				SNew(SOverlay)
+				+ SOverlay::Slot()
+				.HAlign(HAlign_Center)
+				[
+					SNew(SThrobber)
+					.Visibility_Lambda([this]() { return IsLoadingFiles() ? EVisibility::Visible : EVisibility::Collapsed; })
+				]
+				+ SOverlay::Slot()
+				.HAlign(HAlign_Center)
+				[
+					SNew(STextBlock)
+					.Visibility_Lambda([this]()
+					{
+						// A failed fetch leaves the files unknown, which is neither message
+						return Revision.IsValid() && Revision->Files.IsSet() ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
+					})
+					.Text_Lambda([this]()
+					{
+						return Files.IsEmpty()
+							? LOCTEXT("NoAssetsChanged", "No assets changed in this revision.")
+							: LOCTEXT("NoAssetsMatch", "No assets match your filters.");
+					})
+					.ColorAndOpacity(FStyleColors::Hover2)
+				]
+			];
+
+	case ELoreBranchExplorerRevisionDetailsEntryType::File:
+	default:
+		return SNew(SLoreBranchExplorerRevisionFileRow, InOwnerTable)
+			.Item(InEntry->File)
+			.DetailsController(DetailsController)
+			.RevisionId(Revision->Id)
+			.RevisionNumber(Revision->Number)
+			.IsSyncableBranch(this, &SLoreSourceControlBranchExplorerRevisionDetails::IsSyncableBranch)
+			.IsSyncedRevision(this, &SLoreSourceControlBranchExplorerRevisionDetails::IsSyncedRevision)
+			.CanSyncToRevision_Lambda([this]() { return Controller->CanSyncToRevision(RevisionId); })
+			.HighlightText_Lambda([this]() { return SearchText; })
+			.OnNavigatedTo_Lambda([this, InEntry]()
+			{
+				// By the row's geometry, as scrolling to an item index assumes even entries and the details entry is far taller
+				if (const TSharedPtr<ITableRow> Row = ListView->WidgetFromItem(InEntry))
+				{
+					ListView->ScrollNestedClippedWidgetIntoView(*Row->AsWidget());
+				}
+			});
+	}
 }
 
 void SLoreSourceControlBranchExplorerRevisionDetails::OnRevisionSelected(const FString& InBranchId, const FString& InRevisionId)
 {
+	// Not in UpdateDetailsView, which also runs when the shown revision finishes loading
+	if (InRevisionId != RevisionId)
+	{
+		ResetAssetFilters();
+
+		// The details are the list's first entry, so the new revision starts with them in view
+		ListView->ScrollToTop();
+	}
+
 	BranchId = InBranchId;
 	RevisionId = InRevisionId;
 	RefreshDetails();
@@ -745,17 +1057,61 @@ void SLoreSourceControlBranchExplorerRevisionDetails::UpdateDetailsView()
 	if (NewRevision != Revision)
 	{
 		Revision = NewRevision;
-		SummaryBox->SetContent(MakeSummary());
+		TitleBox->SetContent(MakeTitle());
+
+		// A new entry, so the list builds the details of this revision instead of reusing the previous row
+		DetailsEntry = MakeShared<FLoreBranchExplorerRevisionDetailsEntry>();
+		DetailsEntry->Type = ELoreBranchExplorerRevisionDetailsEntryType::Details;
 	}
 
 	Files = Revision.IsValid() && Revision->Files.IsSet() ? Revision->Files.GetValue() : TArray<TSharedPtr<FLoreBranchExplorerRevisionFileData>>();
 
+	// Kept across filter changes, so the list reuses the rows of files that stay shown
+	FileEntries.Reset(Files.Num());
+	for (const TSharedPtr<FLoreBranchExplorerRevisionFileData>& File : Files)
+	{
+		TSharedPtr<FLoreBranchExplorerRevisionDetailsEntry> FileEntry = MakeShared<FLoreBranchExplorerRevisionDetailsEntry>();
+		FileEntry->File = File;
+		FileEntries.Add(MoveTemp(FileEntry));
+	}
+
+	UpdateShownFiles();
+}
+
+void SLoreSourceControlBranchExplorerRevisionDetails::UpdateShownFiles()
+{
+	ListEntries.Reset();
 	NumModified = 0;
 	NumRemoved = 0;
 	NumAdded = 0;
-	for (const TSharedPtr<FLoreBranchExplorerRevisionFileData>& File : Files)
+
+	if (!Revision.IsValid())
 	{
-		switch (File->State)
+		ListView->RequestListRefresh();
+		return;
+	}
+
+	ListEntries.Add(DetailsEntry);
+
+	const FString SearchString = SearchText.ToString();
+	for (const TSharedPtr<FLoreBranchExplorerRevisionDetailsEntry>& FileEntry : FileEntries)
+	{
+		const FLoreBranchExplorerRevisionFileData& File = *FileEntry->File;
+		if (HiddenStates.Contains(File.State))
+		{
+			continue;
+		}
+
+		// The path lets a search reach a folder, like every external actor of a level
+		if (!SearchString.IsEmpty()
+			&& !File.Name.Contains(SearchString, ESearchCase::IgnoreCase)
+			&& !File.RelativeFilePath.Contains(SearchString, ESearchCase::IgnoreCase))
+		{
+			continue;
+		}
+
+		ListEntries.Add(FileEntry);
+		switch (File.State)
 		{
 		case ELoreBranchExplorerFileState::Modified:
 			++NumModified;
@@ -769,7 +1125,60 @@ void SLoreSourceControlBranchExplorerRevisionDetails::UpdateDetailsView()
 		}
 	}
 
-	FileListView->RequestListRefresh();
+	if (ListEntries.Num() == 1)
+	{
+		ListEntries.Add(FilesStatusEntry);
+	}
+
+	ListView->RequestListRefresh();
+}
+
+void SLoreSourceControlBranchExplorerRevisionDetails::OnSearchTextChanged(const FText& InText)
+{
+	SearchText = InText;
+	UpdateShownFiles();
+}
+
+FReply SLoreSourceControlBranchExplorerRevisionDetails::OnSearchKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+{
+	// The search box would revert to the text it had when focused, rather than clear it
+	if (InKeyEvent.GetKey() == EKeys::Escape && !SearchBox->GetText().IsEmpty())
+	{
+		SearchBox->SetText(FText::GetEmpty());
+		return FReply::Handled();
+	}
+	return FReply::Unhandled();
+}
+
+bool SLoreSourceControlBranchExplorerRevisionDetails::IsStateShown(ELoreBranchExplorerFileState InState) const
+{
+	return !HiddenStates.Contains(InState);
+}
+
+void SLoreSourceControlBranchExplorerRevisionDetails::ToggleStateShown(ELoreBranchExplorerFileState InState)
+{
+	if (HiddenStates.Remove(InState) == 0)
+	{
+		HiddenStates.Add(InState);
+	}
+	UpdateShownFiles();
+}
+
+void SLoreSourceControlBranchExplorerRevisionDetails::ResetStateFilter()
+{
+	HiddenStates.Reset();
+	UpdateShownFiles();
+}
+
+void SLoreSourceControlBranchExplorerRevisionDetails::ResetAssetFilters()
+{
+	HiddenStates.Reset();
+	SearchText = FText::GetEmpty();
+	// None until the list first builds the details entry
+	if (SearchBox.IsValid())
+	{
+		SearchBox->SetText(FText::GetEmpty());
+	}
 }
 
 bool SLoreSourceControlBranchExplorerRevisionDetails::IsLoadingRevision() const

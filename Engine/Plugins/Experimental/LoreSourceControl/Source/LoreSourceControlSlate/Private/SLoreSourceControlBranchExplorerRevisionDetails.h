@@ -3,19 +3,27 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "Delegates/Delegate.h"
+#include "HAL/Platform.h"
+#include "Input/Reply.h"
+#include "Internationalization/Text.h"
 #include "Layout/Visibility.h"
 #include "Templates/SharedPointer.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/SListView.h"
 
-class FText;
 class ILoreSourceControlBranchExplorerController;
 class ILoreSourceControlBranchExplorerRevisionDetailsController;
 class SBox;
+class SLoreBranchExplorerRevisionDetailsListView;
+class SSearchBox;
+enum class ELoreBranchExplorerFileState : uint8;
+struct FKeyEvent;
 struct FLoreBranchExplorerRevisionData;
+struct FLoreBranchExplorerRevisionDetailsEntry;
 struct FLoreBranchExplorerRevisionFileData;
 
 DECLARE_DELEGATE_TwoParams(FOnShowRevisionInOtherView, const FString& /*InBranchId*/, const FString& /*InRevisionId*/);
@@ -39,17 +47,32 @@ public:
 	void RefreshDetails();
 
 private:
-	/** Branch, author, date and description of the shown revision */
+	/** Branch and number of the shown revision with its actions, kept above the scrolled details */
+	TSharedRef<SWidget> MakeTitle();
+	/** Author, date and description of the shown revision */
 	TSharedRef<SWidget> MakeSummary();
-	/** Number of modified, deleted and added files */
+	/** Number of modified, deleted and added files shown */
 	TSharedRef<SWidget> MakeChangeCounts();
-	TSharedRef<SWidget> MakeFileList();
-	TSharedRef<ITableRow> OnGenerateFileRow(TSharedPtr<FLoreBranchExplorerRevisionFileData> InItem, const TSharedRef<STableViewBase>& InOwnerTable);
+	/** State filter and name search over the file list */
+	TSharedRef<SWidget> MakeAssetToolbar();
+	TSharedRef<SWidget> MakeStateFilterMenu();
+	TSharedRef<SWidget> MakeAssetColumnsHeader();
+	TSharedRef<ITableRow> OnGenerateListRow(TSharedPtr<FLoreBranchExplorerRevisionDetailsEntry> InEntry, const TSharedRef<STableViewBase>& InOwnerTable);
 
 	void OnRevisionSelected(const FString& InBranchId, const FString& InRevisionId);
 	void OnRevisionDetailsChanged(const FString& InRevisionId);
 	/** Shows what is cached of the selected revision */
 	void UpdateDetailsView();
+	/** Lists the files that pass the search and the state filter, and counts them */
+	void UpdateShownFiles();
+
+	void OnSearchTextChanged(const FText& InText);
+	FReply OnSearchKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent);
+	bool IsStateShown(ELoreBranchExplorerFileState InState) const;
+	void ToggleStateShown(ELoreBranchExplorerFileState InState);
+	void ResetStateFilter();
+	/** Clears the search and shows every state again */
+	void ResetAssetFilters();
 
 	bool IsLoadingRevision() const;
 	bool IsLoadingFiles() const;
@@ -78,12 +101,26 @@ private:
 	/** Set until the details are requested, which waits for the panel to be visible */
 	bool bIsDetailsRequestPending = false;
 
-	/** Files listed, must be kept alive for SListView */
+	/** Every file changed by the shown revision */
 	TArray<TSharedPtr<FLoreBranchExplorerRevisionFileData>> Files;
+	/** One per file, in the same order */
+	TArray<TSharedPtr<FLoreBranchExplorerRevisionDetailsEntry>> FileEntries;
+	/** Replaced whenever another revision is shown */
+	TSharedPtr<FLoreBranchExplorerRevisionDetailsEntry> DetailsEntry;
+	TSharedPtr<FLoreBranchExplorerRevisionDetailsEntry> FilesStatusEntry;
+	/** The details, then the files that pass the search and the state filter, or the files status; must be kept alive for SListView */
+	TArray<TSharedPtr<FLoreBranchExplorerRevisionDetailsEntry>> ListEntries;
 	int32 NumModified = 0;
 	int32 NumRemoved = 0;
 	int32 NumAdded = 0;
 
-	TSharedPtr<SBox> SummaryBox;
-	TSharedPtr<SListView<TSharedPtr<FLoreBranchExplorerRevisionFileData>>> FileListView;
+	/** Matched against the asset names and paths, empty to show all */
+	FText SearchText;
+	/** States unchecked in the filter menu, empty to show all */
+	TSet<ELoreBranchExplorerFileState> HiddenStates;
+
+	TSharedPtr<SBox> TitleBox;
+	/** Lives in the details entry, so it is rebuilt along with it */
+	TSharedPtr<SSearchBox> SearchBox;
+	TSharedPtr<SLoreBranchExplorerRevisionDetailsListView> ListView;
 };

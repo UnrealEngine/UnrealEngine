@@ -265,18 +265,12 @@ void FLoreSourceControlBranchExplorerRevisionDetailsController::OnFilesFetched(c
 		Files.Add(MoveTemp(File));
 	}
 
-	// Grouped by state, then files that hold no asset, which have no type, go first
+	// Alphabetical whatever the state or type, the path keeps files of the same name in a stable order
 	Files.Sort([](const TSharedPtr<FLoreBranchExplorerRevisionFileData>& Lhs, const TSharedPtr<FLoreBranchExplorerRevisionFileData>& Rhs)
 	{
-		if (Lhs->State != Rhs->State)
-		{
-			return Lhs->State < Rhs->State;
-		}
-		if (Lhs->AssetType.IsEmpty() != Rhs->AssetType.IsEmpty())
-		{
-			return Lhs->AssetType.IsEmpty();
-		}
-		return Lhs->Name < Rhs->Name;
+		const int32 NameOrder = Lhs->Name.Compare(Rhs->Name, ESearchCase::IgnoreCase);
+		// Case-sensitive, so a case-only rename still sorts its two paths the same way every time
+		return NameOrder != 0 ? NameOrder < 0 : Lhs->RelativeFilePath.Compare(Rhs->RelativeFilePath, ESearchCase::CaseSensitive) < 0;
 	});
 }
 
