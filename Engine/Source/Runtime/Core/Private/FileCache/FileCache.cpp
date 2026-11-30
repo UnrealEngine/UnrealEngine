@@ -829,11 +829,11 @@ FFileCacheHandle::FValidLineInfo FFileCacheHandle::AcquireSlotAndReadLine(FFileC
 	{
 		// Here we don't know the FileSize yet, so we schedule an async task to kick the read once the size request has completed
 		// It's important to know the size of the file before performing the read, to ensure that we don't read past end-of-file
-		FFunctionGraphTask::CreateAndDispatchWhenReady([this, SlotID, LineID, Priority, CompletionEvent]
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, SlotID, LineID, Priority, CompletionEvent]
 		{
 			this->ReadLine(GetCache(), SlotID, LineID, Priority, CompletionEvent);
 		},
-			TStatId(), SizeRequestEvent);
+			UE::Tasks::Prerequisites(SizeRequestEvent));
 	}
 
 	return { LineInfo, false };

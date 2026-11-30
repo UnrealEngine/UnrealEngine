@@ -18,6 +18,7 @@
 #include "ProfilingDebugging/StallDetector.h"
 #include "SlateOptMacros.h"
 #include "Stats/Stats.h"
+#include "Tasks/Task.h"
 #include "ToolMenus.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Images/SImage.h"
@@ -618,20 +619,19 @@ void UStallLogSubsystem::RegisterStallDetectedDelegates()
 				// Helps understand the context of the stall on the thread timeline
 				TRACE_BOOKMARK(TEXT("Stall [%s]"), *FString(Params.StatName));
 
-				FFunctionGraphTask::CreateAndDispatchWhenReady(
+				UE::Tasks::Launch(UE_SOURCE_LOCATION,
 					[StallLogHistory,
 						UniqueID = Params.UniqueID,
 						Backtrace = Params.Backtrace,
 						StatName = FText::FromStringView(Params.StatName),
 						Now,
 						ThreadID = Params.ThreadId]() mutable {
+						SCOPE_CYCLE_COUNTER(STAT_FDelegateGraphTask_StallLogger);
 						check(IsInGameThread())
 
 							StallLogHistory->OnStallDetected(UniqueID, Now, Backtrace);
 					},
-					GET_STATID(STAT_FDelegateGraphTask_StallLogger),
-					nullptr,
-					ENamedThreads::GameThread);
+					UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 			});
 	
 	OnStallCompletedDelegate = UE::FStallDetector::StallCompleted.AddLambda(
@@ -643,28 +643,24 @@ void UStallLogSubsystem::RegisterStallDetectedDelegates()
 				}
 				
 				// Log the end event to the message log. Make sure we're doing that from the game thread.
-				const FGraphEventArray* Prerequisites = nullptr;
+				UE::Tasks::Launch(UE_SOURCE_LOCATION,
+					[Params,
+						Now = FDateTime::Now(),
+						StallLogHistory]() {
+						SCOPE_CYCLE_COUNTER(STAT_FDelegateGraphTask_StallLogger);
+						check(IsInGameThread());
 
-				FGraphEventRef LogStallEndAsyncTask_GameThread(
-					FFunctionGraphTask::CreateAndDispatchWhenReady(
-						[Params,
-							Now = FDateTime::Now(),
-							StallLogHistory]() {
-							check(IsInGameThread());
+						FMessageLog MessageLog("StallLog");
 
-							FMessageLog MessageLog("StallLog");
-
-							StallLogHistory->OnStallCompleted(
-								Params.ThreadId,
-								Params.StatName,
-								Params.UniqueID,
-								Now,
-								float( Params.BudgetSeconds + Params.OverbudgetSeconds ),
-								Params.bWasTriggered);
-						},
-						GET_STATID(STAT_FDelegateGraphTask_StallLogger),
-						Prerequisites,
-						ENamedThreads::GameThread));
+						StallLogHistory->OnStallCompleted(
+							Params.ThreadId,
+							Params.StatName,
+							Params.UniqueID,
+							Now,
+							float( Params.BudgetSeconds + Params.OverbudgetSeconds ),
+							Params.bWasTriggered);
+					},
+					UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 			}
 		);
 #endif // STALL_DETECTOR
@@ -691,7 +687,7 @@ namespace UE::Debug
 			LexFromString(SecondsToStall, *Arguments[0]);
 		}
 	
-		FFunctionGraphTask::CreateAndDispatchWhenReady(
+		UE::Tasks::Launch(UE_SOURCE_LOCATION,
 			[SecondsToStall]()
 			{
 				SCOPED_NAMED_EVENT_TEXT(TEXT("Fake Stall"), FColor::Red);
@@ -704,7 +700,7 @@ namespace UE::Debug
 				{
 					// Busy wait the rest if not slept long enough
 				}
-			}, TStatId(), nullptr, ENamedThreads::AnyThread);
+			});
 	}
 
 	static void StallAndReportCommand(const TArray<FString>& Arguments)
@@ -715,7 +711,7 @@ namespace UE::Debug
 			LexFromString(SecondsToStall, *Arguments[0]);
 		}
 	
-		FFunctionGraphTask::CreateAndDispatchWhenReady(
+		UE::Tasks::Launch(UE_SOURCE_LOCATION,
 			[SecondsToStall]()
 			{
 				SCOPED_NAMED_EVENT_TEXT(TEXT("Fake Stall"), FColor::Red);
@@ -728,7 +724,7 @@ namespace UE::Debug
 				{
 					// Busy wait the rest if not slept long enough
 				}
-			}, TStatId(), nullptr, ENamedThreads::AnyThread);
+			});
 	}
 
 	static FAutoConsoleCommand CmdEditorStallLoggingStall(

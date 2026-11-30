@@ -1333,7 +1333,7 @@ void FLiveCodingModule::UpdateModules(bool bAllowStarting)
 
 		TArray<ModuleChange> Changes;
 		TArray<uintptr_t> Pages;
-		FGraphEventRef Task;
+		UE::Tasks::FTask Task;
 		{
 			ReservePagesGlobalData& Global = GetReservePagesGlobalData();
 			FScopeLock lock(&Global.ModuleChangeCs);
@@ -1345,7 +1345,7 @@ void FLiveCodingModule::UpdateModules(bool bAllowStarting)
 
 		if (Task.IsValid())
 		{
-			FTaskGraphInterface::Get().WaitUntilTaskCompletes(Task);
+			Task.Wait();
 		}
 
 #if IS_MONOLITHIC
@@ -1442,7 +1442,7 @@ void FLiveCodingModule::ReservePagesTask()
 			uint32 NewModules = Global.ModuleChanges.Num() - Global.LastReservePagesModuleCount;
 			if (NewModules < NewModuleCountThreshhold)
 			{
-				Global.ReservePagesTaskRef = FGraphEventRef();
+				Global.ReservePagesTaskRef = {};
 				return;
 			}
 			Changes.Append(Global.ModuleChanges.GetData() + Global.LastReservePagesModuleCount, NewModules);
@@ -1624,7 +1624,7 @@ void FLiveCodingModule::OnDllLoaded(const FString& FullPath)
 		Global.ModuleChanges.Emplace(ModuleChange{ FName(FullPath), true });
 		if (!Global.ReservePagesTaskRef.IsValid() && Global.ModuleChanges.Num() - Global.LastReservePagesModuleCount >= NewModuleCountThreshhold)
 		{
-			Global.ReservePagesTaskRef = FFunctionGraphTask::CreateAndDispatchWhenReady([this]() { ReservePagesTask(); });
+			Global.ReservePagesTaskRef = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this]() { ReservePagesTask(); });
 		}
 	}
 }

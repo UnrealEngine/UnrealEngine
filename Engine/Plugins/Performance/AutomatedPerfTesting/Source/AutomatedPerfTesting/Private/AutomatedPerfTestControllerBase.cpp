@@ -14,6 +14,7 @@
 #include "TimerManager.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "Tasks/Task.h"
 #include "VideoRecordingSystem.h"
 #include "PlatformFeatures.h"
 #include "Engine/Engine.h"
@@ -399,7 +400,8 @@ void UAutomatedPerfTestControllerBase::Exit()
 	}
 
 	TWeakObjectPtr<UAutomatedPerfTestControllerBase> WeakThis(this);
-	FFunctionGraphTask::CreateAndDispatchWhenReady(
+	UE::Tasks::Launch(
+	    UE_SOURCE_LOCATION,
 	    [WeakThis]()
 	    {
 		    UAutomatedPerfTestControllerBase* This = WeakThis.Get();
@@ -411,9 +413,9 @@ void UAutomatedPerfTestControllerBase::Exit()
 			// Exit the test, requesting the process exit.
 		    This->EndTestSuccess();
 	    },
-	    TStatId(),
-	    &Prerequisites,
-	    ENamedThreads::GameThread
+	    UE::Tasks::Prerequisites(Prerequisites),
+	    UE::Tasks::ETaskPriority::Normal,
+	    UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri
 	);
 }
 

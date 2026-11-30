@@ -18,6 +18,7 @@
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
 #include "Misc/ScopeRWLock.h"
+#include "Tasks/Task.h"
 #include "TraceServices/Model/AnalysisCache.h"
 #include "TraceServices/Model/AnalysisSession.h"
 
@@ -115,7 +116,7 @@ private:
 	IAnalysisSession& Session;
 	FString Platform;
 	TUniquePtr<SymbolResolverType> Resolver;
-	FGraphEventRef LoadSymbolsTask;
+	UE::Tasks::FTask LoadSymbolsTask;
 	bool LoadSymbolsAbort = false;
 
 	FResolvedSymbolFilter SymbolFilter;
@@ -140,10 +141,10 @@ TModuleProvider<SymbolResolverType>::TModuleProvider(IAnalysisSession& Session)
 template <typename SymbolResolverType>
 TModuleProvider<SymbolResolverType>::~TModuleProvider()
 {
-	if (LoadSymbolsTask)
+	if (LoadSymbolsTask.IsValid())
 	{
 		LoadSymbolsAbort = true;
-		LoadSymbolsTask->Wait();
+		LoadSymbolsTask.Wait();
 	}
 	// Delete the resolver in order to flush all pending resolves
 	Resolver.Reset();
@@ -232,7 +233,7 @@ FGraphEventRef TModuleProvider<SymbolResolverType>::LoadSymbolsForModuleUsingPat
 		{
 			// Setup a task to queue and watch the queued module. If it succeeds in resolving with the new path
 			// re-resolve any cached symbols
-			LoadSymbolsTask = FFunctionGraphTask::CreateAndDispatchWhenReady([this, Module, FullPath]()
+			LoadSymbolsTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Module, FullPath]()
 			{
 				auto ReloadModuleFn = [this] (FModule* InModule, const TCHAR* InPath)
 				{
@@ -308,7 +309,7 @@ FGraphEventRef TModuleProvider<SymbolResolverType>::LoadSymbolsForModuleUsingPat
 				UE_LOGF(LogTraceServices, Display, "[Modules] Completed loading symbols for path %ls.", *FullPath);
 			});
 
-			return LoadSymbolsTask;
+			return UE::Tasks::Private::AsGraphEvent(LoadSymbolsTask);
 		}
 	}
 	return FGraphEventRef();

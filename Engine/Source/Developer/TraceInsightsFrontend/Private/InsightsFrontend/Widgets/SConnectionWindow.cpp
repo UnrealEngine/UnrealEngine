@@ -2,11 +2,11 @@
 
 #include "SConnectionWindow.h"
 
-#include "Async/TaskGraphInterfaces.h"
 #include "Internationalization/Internationalization.h"
 #include "SlateOptMacros.h"
 #include "SocketSubsystem.h"
 #include "Styling/StyleColors.h"
+#include "Tasks/Task.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
@@ -48,10 +48,10 @@ SConnectionWindow::SConnectionWindow()
 
 SConnectionWindow::~SConnectionWindow()
 {
-	if (ConnectTask && !ConnectTask->IsComplete())
+	if (ConnectTask.IsValid() && !ConnectTask.IsCompleted())
 	{
-		FTaskGraphInterface::Get().WaitUntilTaskCompletes(ConnectTask);
-		ConnectTask = nullptr;
+		ConnectTask.Wait();
+		ConnectTask = {};
 	}
 }
 
@@ -648,17 +648,15 @@ FReply SConnectionWindow::Connect_OnClicked()
 	}
 	const FString& RunningInstanceAddressStr = RunningInstanceAddressText.ToString();
 
-	FGraphEventArray Prerequisites;
-	FGraphEventArray* PrerequisitesPtr = nullptr;
+	TArray<UE::Tasks::FTask> Prerequisites;
 	if (ConnectTask.IsValid())
 	{
 		Prerequisites.Add(ConnectTask);
-		PrerequisitesPtr = &Prerequisites;
 	}
 
 	const FString ChannelsExpandedStr = ChannelsTextBox->GetText().ToString().Replace(TEXT("default"), GInsightsDefaultChannelPreset);
 
-	FGraphEventRef PreConnectTask = FFunctionGraphTask::CreateAndDispatchWhenReady(
+	UE::Tasks::FTask PreConnectTask = UE::Tasks::Launch(UE_SOURCE_LOCATION,
 		[this, TraceRecorderAddressStr, RunningInstanceAddressStr, ChannelsExpandedStr]
 		{
 			bIsConnecting = true;
@@ -690,9 +688,9 @@ FReply SConnectionWindow::Connect_OnClicked()
 				bIsConnectedSuccessfully = false;
 			}
 		},
-		TStatId{}, PrerequisitesPtr, ENamedThreads::AnyBackgroundThreadNormalTask);
+		UE::Tasks::Prerequisites(Prerequisites), UE::Tasks::ETaskPriority::BackgroundNormal);
 
-	ConnectTask = FFunctionGraphTask::CreateAndDispatchWhenReady(
+	ConnectTask = UE::Tasks::Launch(UE_SOURCE_LOCATION,
 		[this, RunningInstanceAddressStr]
 		{
 			if (bIsConnectedSuccessfully)
@@ -724,7 +722,7 @@ FReply SConnectionWindow::Connect_OnClicked()
 
 			bIsConnecting = false;
 		},
-		TStatId{}, PreConnectTask, ENamedThreads::GameThread);
+		UE::Tasks::Prerequisites(PreConnectTask), UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 
 	return FReply::Handled();
 }

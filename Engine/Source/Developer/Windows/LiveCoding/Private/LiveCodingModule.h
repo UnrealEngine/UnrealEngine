@@ -10,7 +10,7 @@
 #include "Modules/ModuleManager.h"
 #include "Templates/SharedPointer.h"
 #include "Internationalization/Text.h"
-#include "Async/TaskGraphFwd.h"
+#include "Tasks/Task.h"
 #include <atomic>
 #include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
@@ -92,7 +92,7 @@ private:
 		TArray<ModuleChange> ModuleChanges;
 		TArray<uintptr_t> ReservedPages;
 		int LastReservePagesModuleCount = 0;
-		FGraphEventRef ReservePagesTaskRef;
+		UE::Tasks::FTask ReservePagesTaskRef;
 	};
 	static ReservePagesGlobalData& GetReservePagesGlobalData();
 	static void ReservePagesTask();

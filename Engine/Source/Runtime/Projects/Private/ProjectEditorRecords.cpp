@@ -8,6 +8,7 @@
 #include "Misc/App.h"
 #include "HAL/ConsoleManager.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "Tasks/Task.h"
 
 const FString FProjectEditorRecord::ProjectsProperty = TEXT("Projects");
 const FString FProjectEditorRecord::SubProjectProperty = TEXT("SubProjects");
@@ -15,7 +16,7 @@ const FString FProjectEditorRecord::EngineLocationProperty = TEXT("EngineLocatio
 const FString FProjectEditorRecord::BaseDirProperty = TEXT("BaseDir");
 const FString FProjectEditorRecord::TimestampProperty = TEXT("LastAccessed");
 const FString FProjectEditorRecord::EpicAppProperty = TEXT("EpicApp");
-FGraphEventRef FProjectEditorRecord::AsyncUpdateTask = nullptr;
+UE::Tasks::FTask FProjectEditorRecord::AsyncUpdateTask;
 
 
 namespace ProjectEditorRecords
@@ -107,13 +108,13 @@ void FProjectEditorRecord::QueueUpdate(TUniqueFunction<void(FProjectEditorRecord
 
 		if (FTaskGraphInterface::IsRunning())
 		{
-			if (AsyncUpdateTask)
+			if (AsyncUpdateTask.IsValid())
 			{
-				AsyncUpdateTask = FFunctionGraphTask::CreateAndDispatchWhenReady(MoveTemp(Task), TStatId(), AsyncUpdateTask);
+				AsyncUpdateTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, MoveTemp(Task), UE::Tasks::Prerequisites(AsyncUpdateTask));
 			}
 			else
 			{
-				AsyncUpdateTask = FFunctionGraphTask::CreateAndDispatchWhenReady(MoveTemp(Task), TStatId());
+				AsyncUpdateTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, MoveTemp(Task));
 			}
 		}
 		else
@@ -125,13 +126,13 @@ void FProjectEditorRecord::QueueUpdate(TUniqueFunction<void(FProjectEditorRecord
  
 void FProjectEditorRecord::TearDown()
 {
-	if (AsyncUpdateTask)
+	if (AsyncUpdateTask.IsValid())
 	{
 		if (FTaskGraphInterface::IsRunning())
 		{
-			FTaskGraphInterface::Get().WaitUntilTaskCompletes(AsyncUpdateTask);
+			AsyncUpdateTask.Wait();
 		}
-		AsyncUpdateTask.SafeRelease();
+		AsyncUpdateTask = {};
 	}
 }
 

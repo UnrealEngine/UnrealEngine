@@ -4,8 +4,8 @@
 
 #include "CoreTypes.h"
 
-#include "Async/TaskGraphFwd.h"
 #include "Input/Reply.h"
+#include "Tasks/Task.h"
 #include "Templates/SharedPointer.h"
 #include "Widgets/SCompoundWidget.h"
 
@@ -61,7 +61,7 @@ private:
 	/** Widget for the non-intrusive notifications. */
 	TSharedPtr<SNotificationList> NotificationList;
 
-	FGraphEventRef ConnectTask;
+	UE::Tasks::FTask ConnectTask;
 
 	std::atomic<bool> bIsConnecting = false;
 	std::atomic<bool> bIsConnectedSuccessfully = false;

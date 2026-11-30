@@ -15,6 +15,7 @@
 #include "MassArchetypeData.h"
 #include "Misc/ScopeLock.h"
 #include "Mass/EntityQuery.h"
+#include "Tasks/Task.h"
 #include "MassProcessingThreadMark.h"
 
 #define LOCTEXT_NAMESPACE "MassProcessingQueue"
@@ -240,13 +241,12 @@ namespace UE::Mass
 
 			FMassExecutionContext* StateExecutionContextPtr = &State->ExecutionContext;
 
-			FGraphEventRef RunnerEvent = FFunctionGraphTask::CreateAndDispatchWhenReady(
+			UE::Tasks::FTask RunnerTask = UE::Tasks::Launch(UE_SOURCE_LOCATION,
 				[this, StateExecutionContextPtr]()
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE_TEXT("MassProcessingQueue Async Runner Task");
 					Run(*StateExecutionContextPtr);
-				},
-				TStatId(), nullptr, ENamedThreads::AnyThread);
+				});
 
 			if (MainThreadProcessorCount > 0)
 			{
@@ -263,8 +263,7 @@ namespace UE::Mass
 			}
 
 			// GT cleanup task, prereq'd on the async runner.
-			FGraphEventArray CleanupPrereqs{ RunnerEvent };
-			FGraphEventRef CleanupEvent = FFunctionGraphTask::CreateAndDispatchWhenReady(
+			UE::Tasks::FTask CleanupTask = UE::Tasks::Launch(UE_SOURCE_LOCATION,
 				[this, OwnedState = MoveTemp(State)]() mutable
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE_TEXT("MassProcessingQueue GT Cleanup");
@@ -281,9 +280,10 @@ namespace UE::Mass
 
 					FinalizeAsyncCleanup(LocalExecutionContext, LocalOnDoneNotification, LocalOnPreCommandFlushNotification);
 				},
-				TStatId(), &CleanupPrereqs, ENamedThreads::GameThread);
+				UE::Tasks::Prerequisites(RunnerTask),
+				UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 
-			return CleanupEvent;
+			return UE::Tasks::Private::AsGraphEvent(CleanupTask);
 		}
 #else
 		RunInline(ExecutionContext);

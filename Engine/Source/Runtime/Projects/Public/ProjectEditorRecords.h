@@ -4,6 +4,7 @@
 
 #include "Async/TaskGraphFwd.h"
 #include "Dom/JsonObject.h"
+#include "Tasks/Task.h"
 
 /**
  * Struct specifying the structure of the records file, this is used to maintain
@@ -88,7 +89,7 @@ private:
 	FProjectEditorRecord() = default;
 
 	/** Handle for the latest async task */
-	static FGraphEventRef AsyncUpdateTask;
+	static UE::Tasks::FTask AsyncUpdateTask;
 
 	/** Number of days that have to pass for an entry to be considered stale and be removed on save */
 	const int32 DaysToKeepRecords = 60;
