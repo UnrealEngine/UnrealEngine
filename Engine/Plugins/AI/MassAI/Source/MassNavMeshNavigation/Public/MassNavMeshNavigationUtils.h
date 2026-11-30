@@ -6,6 +6,7 @@
 #include "EngineDefines.h"
 #include "Math/Vector.h"
 
+class ANavigationData;
 class UObject;
 struct FMassEntityHandle;
 struct FMassEntityView;
@@ -119,4 +120,11 @@ namespace UE::MassNavigation
 	 */
 	MASSNAVMESHNAVIGATION_API void AppendSectionPortals(FNavCorridor& PathCorridor,
 		TConstArrayView<FNavCorridorPortal> SectionPortals, FMassNavMeshPathSection& Section, const bool bStartsAtPreviousSectionEnd);
+
+	/**
+	 * Records the nav area of a nav link section, see FMassNavMeshPathSection::LinkAreaClass, from its LinkStart, whose flags hold the area of
+	 * the polygon after it, the link's own, see FNavMeshNodeFlags.
+	 * @param NavData The navigation data the path was found on, for the area's class. Null leaves the class null, e.g. in tests.
+	 */
+	MASSNAVMESHNAVIGATION_API void SetNavLinkArea(FMassNavMeshPathSection& Section, const ANavigationData* NavData);
 };

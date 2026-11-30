@@ -7,6 +7,8 @@
 #include "MassNavigationFragments.h"
 #include "MassNavMeshNavigationFragments.h"
 #include "NavCorridor.h"
+#include "NavigationData.h"
+#include "NavMesh/NavMeshPath.h"
 #include "Translators/MassTransformHeightAboveFeetFragment.h"
 #include "VisualLogger/VisualLogger.h"
 
@@ -518,6 +520,14 @@ namespace UE::MassNavigation
 			return ProjectionOnSegment > (SegmentSize - ShortPath.EndReachedDistance);
 		}
 		return false;
+	}
+
+	void SetNavLinkArea(FMassNavMeshPathSection& Section, const ANavigationData* NavData)
+	{
+		const FNavMeshNodeFlags LinkStartFlags(Section.LinkStart.Flags);
+		Section.LinkAreaID = LinkStartFlags.Area;
+		Section.LinkAreaFlags = LinkStartFlags.AreaFlags;
+		Section.LinkAreaClass = NavData ? NavData->GetAreaClass(LinkStartFlags.Area) : nullptr;
 	}
 
 	void AppendSectionPortals(FNavCorridor& PathCorridor, TConstArrayView<FNavCorridorPortal> SectionPortals, FMassNavMeshPathSection& Section,

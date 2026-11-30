@@ -4,6 +4,7 @@
 #include "MassNavMeshNavigationFragments.h"
 #include "MassNavMeshNavigationUtils.h"
 #include "NavCorridor.h"
+#include "NavMesh/NavMeshPath.h"
 
 namespace UE::Mass::Navigation::NavMesh::Tests
 {
@@ -344,6 +345,27 @@ struct FPathSections_RightAngle : FAITestBase
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FPathSections_RightAngle, "System.Mass.Navigation.NavMesh.PathSections.RightAngle");
+
+struct FPathSections_LinkArea : FAITestBase
+{
+	virtual bool InstantTest() override
+	{
+		// A link start as the navmesh path gives it: the off-mesh flag, and the area of the link after it with that area's flags.
+		FNavMeshNodeFlags LinkStartFlags;
+		LinkStartFlags.PathFlags = RECAST_STRAIGHTPATH_OFFMESH_CONNECTION;
+		LinkStartFlags.Area = 5;
+		LinkStartFlags.AreaFlags = 0x0102;
+		FMassNavMeshPathSection Section;
+		Section.LinkStart = FNavPathPoint(FVector(100., 0., 0.));
+		Section.LinkStart.Flags = LinkStartFlags.Pack();
+		UE::MassNavigation::SetNavLinkArea(Section, /*NavData*/nullptr);
+		AITEST_EQUAL("The section is expected to have the link's area ID", (int32)Section.LinkAreaID, 5);
+		AITEST_EQUAL("The section is expected to have the link's area flags", (int32)Section.LinkAreaFlags, 0x0102);
+		AITEST_NULL("Without navigation data, the section is expected to have no area class", Section.LinkAreaClass.Get());
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FPathSections_LinkArea, "System.Mass.Navigation.NavMesh.PathSections.LinkArea");
 
 struct FPathSections_SharedBoundaryKeepsWalkPortal : FAITestBase
 {

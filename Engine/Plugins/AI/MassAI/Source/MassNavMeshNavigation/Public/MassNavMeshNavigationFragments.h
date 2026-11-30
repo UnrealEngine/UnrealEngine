@@ -242,6 +242,20 @@ struct FMassNavMeshPathSection
 	/** Id of the custom nav link crossed by this section. Invalid for walking sections and for simple nav links. */
 	FNavLinkId CustomNavLinkId;
 
+	/**
+	 * The nav area of the link, which tells how it is to be crossed, set by UE::MassNavigation::SetNavLinkArea. Every kind of nav link has
+	 * one, unlike CustomNavLinkId. LinkAreaClass, LinkAreaID and LinkAreaFlags only mean something for a nav link section: a walk section
+	 * keeps their defaults, and an area ID of 0 is also a real one.
+	 * The class is null when the navigation data has no class for LinkAreaID, or once that class is unloaded.
+	 */
+	TWeakObjectPtr<const UClass> LinkAreaClass;
+
+	/** The link's area ID on the navigation data the path was found on, see LinkAreaClass and FNavMeshNodeFlags::Area. */
+	uint8 LinkAreaID = 0;
+
+	/** The flags of the link's area, see LinkAreaClass, FNavMeshNodeFlags::AreaFlags and UNavArea::GetAreaFlags. */
+	uint16 LinkAreaFlags = 0;
+
 	/** True if this section crosses a nav link. */
 	bool bIsNavLink = false;
 };

@@ -17,6 +17,7 @@
 #include "MassStateTreeDependency.h"
 #include "MassStateTreeExecutionContext.h"
 #include "NavCorridor.h"
+#include "NavigationData.h"
 #include "NavigationSystem.h"
 #include "NavLinkCustomInterface.h"
 #include "NavMesh/NavMeshPath.h"
@@ -54,8 +55,8 @@ namespace UE::MassBehavior::Private
 			/*bStartsAtPreviousSectionEnd*/CachedPathFragment.Sections.Num() > 1);
 	}
 
-	void AddNavLinkSection(const FNavigationPath& NavPath, const int32 LinkStartPathPointIndex, const float CorridorWidth,
-		FMassNavMeshCachedPathFragment& CachedPathFragment)
+	void AddNavLinkSection(const FNavigationPath& NavPath, const ANavigationData& NavData, const int32 LinkStartPathPointIndex,
+		const float CorridorWidth, FMassNavMeshCachedPathFragment& CachedPathFragment)
 	{
 		const FNavPathPoint& LinkStart = NavPath.GetPathPoints()[LinkStartPathPointIndex];
 		const FNavPathPoint& LinkEnd = NavPath.GetPathPoints()[LinkStartPathPointIndex + 1];
@@ -67,6 +68,8 @@ namespace UE::MassBehavior::Private
 		Section.bIsNavLink = true;
 		Section.LinkStart = LinkStart;
 		Section.LinkEnd = LinkEnd;
+
+		UE::MassNavigation::SetNavLinkArea(Section, &NavData);
 
 		// A vertical link (ladder, straight drop) has no horizontal direction, so orient its lane along the path around it instead.
 		const TArray<FNavPathPoint>& PathPoints = NavPath.GetPathPoints();
@@ -299,8 +302,9 @@ namespace UE::MassBehavior::Private
 	}
 
 	/** Splits the path of CachedPathFragment into sections at nav links and builds the path corridor out of the corridor of each section. */
-	void BuildPathSections(FMassNavMeshCachedPathFragment& CachedPathFragment, const FSharedConstNavQueryFilter& NavQueryFilter,
-						   const FNavCorridorParams& CorridorParams, const float OffsetCornersFromBoundaries)
+	void BuildPathSections(FMassNavMeshCachedPathFragment& CachedPathFragment, const ANavigationData& NavData,
+						   const FSharedConstNavQueryFilter& NavQueryFilter, const FNavCorridorParams& CorridorParams,
+						   const float OffsetCornersFromBoundaries)
 	{
 		CachedPathFragment.Sections.Reset();
 		CachedPathFragment.Corridor = MakeShared<FNavCorridor>();
@@ -317,7 +321,7 @@ namespace UE::MassBehavior::Private
 			{
 				AddWalkSection(NavPath, WalkStartPathPointIndex, PathPointIndex, NavQueryFilter, CorridorParams,
 					OffsetCornersFromBoundaries, CachedPathFragment);
-				AddNavLinkSection(NavPath, PathPointIndex, CorridorParams.Width, CachedPathFragment);
+				AddNavLinkSection(NavPath, NavData, PathPointIndex, CorridorParams.Width, CachedPathFragment);
 				WalkStartPathPointIndex = PathPointIndex + 1;
 			}
 		}
@@ -460,9 +464,21 @@ bool FMassNavMeshPathFollowTask::RequestPath(FStateTreeExecutionContext& Context
 				*CachedPathFragment.NavPath->GetPathPoints().Last().Location.ToCompactString());
 			MASSBEHAVIOR_LOGF(Verbose, "Corridor params - %ls", *CorridorParams.ToString());
 
-			UE::MassBehavior::Private::BuildPathSections(CachedPathFragment, NavQueryFilter, CorridorParams,
+			UE::MassBehavior::Private::BuildPathSections(CachedPathFragment, *NavData, NavQueryFilter, CorridorParams,
 				InstanceData.OffsetCornersFromBoundaries);
 			MASSBEHAVIOR_LOGF(Verbose, "Path split in %d section(s)", CachedPathFragment.Sections.Num());
+			if (bDisplayDebug)
+			{
+				for (const FMassNavMeshPathSection& Section : CachedPathFragment.Sections)
+				{
+					if (Section.bIsNavLink)
+					{
+						MASSBEHAVIOR_LOGF(Verbose, "Nav link section at path points %d-%d, area %ls (ID %d, flags 0x%x)",
+							Section.StartPathPointIndex, Section.EndPathPointIndex, *GetNameSafe(Section.LinkAreaClass.Get()),
+							Section.LinkAreaID, Section.LinkAreaFlags);
+					}
+				}
+			}
 
 			FMassMoveTargetFragment& MoveTarget = Context.GetExternalData(MoveTargetHandle);
 			CachedPathFragment.EndOfPathIntent = InTargetLocation.EndOfPathIntent;
