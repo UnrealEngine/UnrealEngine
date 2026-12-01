@@ -260,6 +260,11 @@ namespace UE::Subsonic::Test
 			ASSERT_THAT(IsNotNull(Target));
 			AddEventParameter(*Target, SoundName, EPropertyBagPropertyType::Object, ESubsonicMemberAccess::Public, USoundWave::StaticClass());
 
+			// The source event's own Public Sound, which its execution passes, as an execution takes only those.
+			Core::FSubsonicEvent* Source = Definition.FindMutableEvent(SourceHandle);
+			ASSERT_THAT(IsNotNull(Source));
+			AddEventParameter(*Source, SoundName, EPropertyBagPropertyType::Object, ESubsonicMemberAccess::Public, USoundWave::StaticClass());
+
 			// Bound to the value the source event executes with, so once that execution ends only the pending delay holds it.
 			Core::FSubsonicEventActionBase* DelayEvent = AddDelayEvent(Definition, SourceHandle, TargetEventName);
 			ASSERT_THAT(IsNotNull(DelayEvent));

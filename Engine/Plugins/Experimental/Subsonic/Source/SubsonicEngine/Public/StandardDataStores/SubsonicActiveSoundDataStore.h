@@ -99,6 +99,9 @@ namespace UE::Subsonic
 		/** Visits every sound at the executor's scope, addressable or released. */
 		UE_INTERNAL UE_API void ForEachActiveSound(const Core::FExecutorScopeKey& InKey, TFunctionRef<void(const FSubsonicActiveSoundInstance&)> Visitor) const;
 
+		/** Visits the sounds under the name at the executor's scope, addressable or released, for an action to update them. */
+		UE_INTERNAL UE_API void ForEachActiveSound(const Core::FExecutorScopeKey& InKey, FName Name, TFunctionRef<void(FSubsonicActiveSoundInstance&)> Visitor);
+
 		//~ Begin FTickableGameObject interface
 		UE_API virtual void Tick(float DeltaTime) override;
 		virtual bool IsTickableInEditor() const override { return true; }

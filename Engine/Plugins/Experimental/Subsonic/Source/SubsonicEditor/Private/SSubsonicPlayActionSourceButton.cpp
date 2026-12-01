@@ -78,6 +78,12 @@ namespace UE::Subsonic::Editor
 		{
 			return !PlayActionCardModel::IsPlayableSoundAsset(Asset);
 		}
+
+		// The note both pages show while a binding drives the whole container, which supplies the mode and every entry.
+		FText MakeSoundsBoundNote()
+		{
+			return LOCTEXT("SoundsBoundNote", "A parameter binding drives the sounds; unbind them with the bind button that ends the action's header to change them here.");
+		}
 	} // namespace PlayActionSourceButtonPrivate
 
 	void SSubsonicPlayActionSourceButton::Construct(const FArguments& InArgs)
@@ -177,6 +183,10 @@ namespace UE::Subsonic::Editor
 		// A selector made from a bound Sound keeps the binding on its first entry, where the card no longer shows it. A
 		// selector's own rule changes leave its bindings alone.
 		const TOptional<PlayActionCardModel::FCardAction> Action = PlayActionCardModel::FindCardAction(Context);
+		if (Action && PlayActionCardModel::IsContainerBound(*Action))
+		{
+			return SSubsonicSourceDropdown::MakeNote(PlayActionSourceButtonPrivate::MakeSoundsBoundNote());
+		}
 		if (Action && Action->Sounds.IsMode<FSoundContainerMode_Sound>() && PlayActionCardModel::IsSoundBound(*Action))
 		{
 			return SSubsonicSourceDropdown::MakeNote(LOCTEXT("SelectorBoundNote", "A parameter binding drives the Sound; unbind it in the Inspector to make this action a selector."));
@@ -205,6 +215,10 @@ namespace UE::Subsonic::Editor
 		using namespace PlayActionSourceButtonPrivate;
 
 		const TOptional<PlayActionCardModel::FCardAction> Action = PlayActionCardModel::FindCardAction(Context);
+		if (Action && PlayActionCardModel::IsContainerBound(*Action))
+		{
+			return SSubsonicSourceDropdown::MakeNote(MakeSoundsBoundNote());
+		}
 		if (Action && PlayActionCardModel::IsSoundBound(*Action))
 		{
 			return SSubsonicSourceDropdown::MakeNote(LOCTEXT("SoundBoundNote", "A parameter binding drives the Sound; unbind it in the Inspector to pick one here."));

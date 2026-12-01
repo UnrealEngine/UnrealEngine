@@ -1,10 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CQTest.h"
+#include "EdGraph/EdGraphPin.h"
+#include "EdGraphSchema_K2.h"
 #include "StructUtils/PropertyBag.h"
 #include "SubsonicBindingMenu.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicEventCollectionObjects.h"
+#include "SubsonicParameterBagSchema.h"
 #include "SubsonicParameterStore.h"
 #include "SubsonicSoundContainer.h"
 #include "UObject/NameTypes.h"
@@ -58,7 +61,7 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsTrue(FindParameterLevel(Definition, EventName, "Missing") == EParameterLevel::None));
 
 			// So does a binding on a value both can drive, as the menu and the runtime read it.
-			const FProperty* VolumeProperty = FSoundContainerPlaybackMetadata::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FSoundContainerPlaybackMetadata, Volume));
+			const FProperty* VolumeProperty = FSoundContainerPlaybackData::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FSoundContainerPlaybackData, Volume));
 			ASSERT_THAT(IsNotNull(VolumeProperty));
 			ASSERT_THAT(IsTrue(FindParameterLevel(Definition, EventName, "Both", VolumeProperty) == EParameterLevel::Event));
 			ASSERT_THAT(IsTrue(FindParameterLevel(Definition, EventName, "Shared", VolumeProperty) == EParameterLevel::Collection));
@@ -82,7 +85,7 @@ namespace UE::Subsonic::Editor::Test
 
 			// A float field. An event object parameter cannot drive it, so the runtime passes over it to the collection's
 			// float parameter of the same name, which the menu offers and the level names.
-			const FProperty* VolumeProperty = FSoundContainerPlaybackMetadata::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FSoundContainerPlaybackMetadata, Volume));
+			const FProperty* VolumeProperty = FSoundContainerPlaybackData::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FSoundContainerPlaybackData, Volume));
 			ASSERT_THAT(IsNotNull(VolumeProperty));
 			GetEventParameters(*Event).GetParameters().AddProperty("Gain", EPropertyBagPropertyType::Object, UObject::StaticClass());
 			ASSERT_THAT(IsFalse(HasCompatibleParameter(Definition, EventName, *VolumeProperty)));
@@ -108,7 +111,7 @@ namespace UE::Subsonic::Editor::Test
 			Definition.AddReferencedCollection(TScriptInterface<Core::ISubsonicEventCollectionCore>(Parent));
 
 			// An ancestor's float parameter, public, as a cooked build keeps it, drives a float field.
-			const FProperty* VolumeProperty = FSoundContainerPlaybackMetadata::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FSoundContainerPlaybackMetadata, Volume));
+			const FProperty* VolumeProperty = FSoundContainerPlaybackData::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FSoundContainerPlaybackData, Volume));
 			ASSERT_THAT(IsNotNull(VolumeProperty));
 			Parent->GetMutableDefinition().GetMutableParameters().GetParameters().AddProperty("Gain", EPropertyBagPropertyType::Float);
 			Parent->GetMutableDefinition().GetMutableParameters().SetMemberAccess("Gain", ESubsonicMemberAccess::Public);
@@ -126,6 +129,42 @@ namespace UE::Subsonic::Editor::Test
 			Definition.GetMutableParameters().SetMemberAccess("Gain", ESubsonicMemberAccess::Public);
 			ASSERT_THAT(IsFalse(HasCompatibleParameter(Definition, EventName, *VolumeProperty)));
 			ASSERT_THAT(IsTrue(FindParameterLevel(Definition, EventName, "Gain", VolumeProperty) == EParameterLevel::None));
+		}
+
+		TEST_METHOD(TheParameterTypesOfferOnlyWhatABindingTakes)
+		{
+			// Of the structs, the sound container alone, under the parent node that lets the tree expand to it. Vector, Rotator
+			// and Transform, which the type tree lists at its top level, no binding takes.
+			FEdGraphPinType StructNode;
+			StructNode.PinCategory = UEdGraphSchema_K2::PC_Struct;
+			ASSERT_THAT(IsTrue(USubsonicParameterBagSchema::IsPinTypeAccepted(StructNode, false)));
+
+			FEdGraphPinType SoundContainerType = StructNode;
+			SoundContainerType.PinSubCategoryObject = FSoundContainer::StaticStruct();
+			ASSERT_THAT(IsTrue(USubsonicParameterBagSchema::IsPinTypeAccepted(SoundContainerType, true)));
+
+			for (UScriptStruct* TopLevelStruct : { TBaseStructure<FVector>::Get(), TBaseStructure<FRotator>::Get(), TBaseStructure<FTransform>::Get() })
+			{
+				FEdGraphPinType TopLevelType = StructNode;
+				TopLevelType.PinSubCategoryObject = TopLevelStruct;
+				ASSERT_THAT(IsFalse(USubsonicParameterBagSchema::IsPinTypeAccepted(TopLevelType, false)));
+			}
+
+			// A value as one or an array, an object as a set too, and the sound container as one value only.
+			const USubsonicParameterBagSchema* Schema = GetDefault<USubsonicParameterBagSchema>();
+			const TWeakPtr<const FEdGraphSchemaAction> NoAction;
+			FEdGraphPinType FloatType;
+			FloatType.PinCategory = UEdGraphSchema_K2::PC_Real;
+			FEdGraphPinType ObjectType;
+			ObjectType.PinCategory = UEdGraphSchema_K2::PC_Object;
+			ASSERT_THAT(IsTrue(Schema->SupportsPinTypeContainer(NoAction, FloatType, EPinContainerType::None)));
+			ASSERT_THAT(IsTrue(Schema->SupportsPinTypeContainer(NoAction, FloatType, EPinContainerType::Array)));
+			ASSERT_THAT(IsFalse(Schema->SupportsPinTypeContainer(NoAction, FloatType, EPinContainerType::Set)));
+			ASSERT_THAT(IsFalse(Schema->SupportsPinTypeContainer(NoAction, FloatType, EPinContainerType::Map)));
+			ASSERT_THAT(IsTrue(Schema->SupportsPinTypeContainer(NoAction, ObjectType, EPinContainerType::Set)));
+			ASSERT_THAT(IsTrue(Schema->SupportsPinTypeContainer(NoAction, SoundContainerType, EPinContainerType::None)));
+			ASSERT_THAT(IsFalse(Schema->SupportsPinTypeContainer(NoAction, SoundContainerType, EPinContainerType::Array)));
+			ASSERT_THAT(IsFalse(Schema->SupportsPinTypeContainer(NoAction, SoundContainerType, EPinContainerType::Set)));
 		}
 	};
 } // namespace UE::Subsonic::Editor::Test

@@ -93,6 +93,11 @@ namespace UE::Subsonic::Core
 	 *
 	 * Execute is const. An action needing run-time mutable state should keep it in a data store
 	 * rather than reaching for mutable; see SubsonicDataStoreBase.h.
+	 *
+	 * An action whose work outlives Execute, such as a sound that plays on, can follow a bound value that
+	 * changes afterward: ObservesBoundValue names the bindings it follows, and OnBoundValuesChanged hears
+	 * of their changes, which only a Public collection parameter has at runtime (see
+	 * FSubsonicExecutor::SetParameters). Each action decides what its use takes live.
 	 */
 	USTRUCT(MinimalAPI, BlueprintType, meta = (Abstract, Hidden))
 	struct FSubsonicEventActionBase
@@ -177,6 +182,26 @@ namespace UE::Subsonic::Core
 		// The name of the handle the member at MemberPath binds to (see SubsonicDataStoreHandle.h): the key its data store
 		// holds the addressed object under. NAME_None when the member has no handle.
 		UE_API FName GetAudioHandleName(FName MemberPath) const;
+
+		// Whether the action follows the value bound at PropertyPath as it changes after the action executed. At runtime only a
+		// binding on a public collection parameter can change then, as script sets the parameter on an executor (see
+		// FSubsonicExecutor::SetParameters): an event's own parameter is passed anew with each execution, and a Private one is
+		// never set, as a cook strips it once seeding has copied its value into the properties bound to it. In the editor, an
+		// edit of a collection parameter's value, Private ones included, also reaches the action, so an audition follows it
+		// (see FSubsonicExecutor::NotifyCollectionParametersEdited). An action whose work outlives its execution, such as a
+		// playing sound, returns true for the values that work can still take, and OnBoundValuesChanged then hears of them.
+		// OutKey takes a value of the action's own, such as what the path sets, which comes back with each change of the
+		// binding, so the action need not read the path again. Asked once per binding as the executors of a collection
+		// gather the bindings they watch, so it should not read state that changes. False by default, as an action that
+		// finishes as it executes has nothing left to update.
+		virtual bool ObservesBoundValue(FName PropertyPath, uint32& OutKey) const { return false; }
+
+		// Called on the game thread when collection parameters that bindings of the action read change on InExecutor, with a
+		// change for each binding ObservesBoundValue took: the parameter, the property path and its key. InContext reads the
+		// parameters as they now stand at the collection's levels, the executor's and then the collection's, with no event's,
+		// so a value an execution read from its event stays as that execution read it. InHandle is the action, as Execute
+		// receives it, and this is the instance that executed.
+		virtual void OnBoundValuesChanged(const FSubsonicExecutor& InExecutor, const FActionHandle& InHandle, const FExecutorContext& InContext, TConstArrayView<FObservedBindingChange> Changes) const { }
 
 #if WITH_EDITOR
 		// Binds the handle member at MemberPath to Name, stored as a parameter bag key, or unbinds it for NAME_None.
@@ -683,6 +708,11 @@ namespace UE::Subsonic::Core
 		// Runs SyncAudioHandles first. Handle bindings are never stale: validation reports a handle whose entry has
 		// another type.
 		UE_INTERNAL UE_API bool RemoveStaleBindings(const FCollectionHandle& ParentHandle, bool bPromptRemoval = false);
+
+		// Makes the collection's parameter store, and each of its events', remember its parameters' names as they stand,
+		// moving no access level (see FSubsonicParameterStore::MoveAccessToRenamedParameters). An undo or redo restores the
+		// access levels along with the names, so it runs this before RemoveStaleBindings reads a rename from them.
+		UE_INTERNAL UE_API void RememberParameterNames();
 
 		// Runs SyncAudioHandles, then copies into each value the collection's own events' actions bind the value of the
 		// parameter its binding reads: the event's own, the collection's or an ancestor's, as a cooked build reads them (see

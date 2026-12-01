@@ -19,10 +19,10 @@ namespace UE::Subsonic
 		Limit
 	};
 
-	// Whether a play plays a wave once or loops it, as Play Source and Play Sound decide it. A MetaSound plays as its graph
-	// does, so it has no playback mode: one that declares the OneShot interface plays once, and any other plays until
-	// stopped.
-	UENUM()
+	// Whether a play plays a wave once or loops it, as the sound container Play Source and Play Sound play from decides it
+	// (see FSoundContainer::PlaybackMode). A MetaSound plays as its graph does, so it has no playback mode: one that
+	// declares the OneShot interface plays once, and any other plays until stopped.
+	UENUM(BlueprintType)
 	enum class ESubsonicPlaybackMode : uint8
 	{
 		// Plays the wave once, whether or not it loops by itself.

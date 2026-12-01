@@ -196,8 +196,10 @@ namespace UE::Subsonic
 
 		/**
 		 * Sets one property of an action of a local event from text, in the format DescribeEventCollection exports. PropertyPath is
-		 * dot-qualified and may index arrays, as in "MaxCount" or "Context.Sounds.SoundData[0].Metadata.Volume".
+		 * dot-qualified and may index arrays, as in "MaxCount" or "Context.Sounds.SoundData[0].EntryData.Volume".
 		 * To change which sound a Play Source plays, use SetPlaySourceSound; to change the audio object, SetActionAudioHandle.
+		 * A path a binding supplies is refused, as is an entry's playback value while a binding supplies the entry's wave, which
+		 * holds the entry's values at their defaults.
 		 */
 		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
 		void SetActionProperty(USubsonicEventCollection* Collection, FName EventName, int32 ActionIndex, FName PropertyPath, const FString& Value);

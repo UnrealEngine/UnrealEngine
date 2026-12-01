@@ -2,6 +2,7 @@
 
 #include "StandardDataStores/SubsonicGeneratorSourceDataStore.h"
 
+#include "Algo/AnyOf.h"
 #include "Algo/Transform.h"
 #include "AudioDevice.h"
 #include "AudioDeviceManager.h"
@@ -45,10 +46,11 @@ namespace UE::Subsonic
 		// Splits ParameterStore into isolated generator parameters (for the render-thread relay)
 		// and an FAudioParameter array (for the FAudioThread transmitter dispatch). These should
 		// ideally follow the same path through the relay, but this requires a refactor from the
-		// transmitter system. Generator parameters are sent to the transmitter if the associated
-		// sound supports direct parameter transmission (ex. MetaSound has an input with the shared
-		// name).
-		static void SplitTransmitterParameters(const FGeneratorSourceParameterStore& ParameterStore, const FSubsonicGenerator& Generator, FGeneratorSourceParameterStore& OutBuiltInParams, TArray<FAudioParameter>& OutInputs)
+		// transmitter system. A built-in name goes to the transmitter if Sound consumes a float input
+		// of that name (see GetConsumedFloatInputNames), since the graph then takes the value rather
+		// than the DSP. The asset tells this before the MetaSound's graph is built, so a value sent
+		// before then reaches the graph once it renders, as the transmitter holds it until then.
+		static void SplitTransmitterParameters(const FGeneratorSourceParameterStore& ParameterStore, USoundBase* Sound, FGeneratorSourceParameterStore& OutBuiltInParams, TArray<FAudioParameter>& OutInputs)
 		{
 			const FInstancedPropertyBag& Bag = ParameterStore.GetConstParameters();
 			const UPropertyBag* BagStruct = Bag.GetPropertyBagStruct();
@@ -62,19 +64,24 @@ namespace UE::Subsonic
 			// FSourceParameterInfo::ParameterName, so the recovery is a direct lookup.
 			const TMap<FName, FSourceParameterInfo>& ParamInfo = ParameterStore.GetParameterInfo();
 
+			// Only a built-in needs to know which names Sound consumes, so a store of Sound's own inputs asks nothing.
+			const bool bHasBuiltIn = Algo::AnyOf(BagStruct->GetPropertyDescs(), [&ParamInfo](const FPropertyBagPropertyDesc& Desc)
+			{
+				const FSourceParameterInfo* Info = ParamInfo.Find(Desc.Name);
+				return FSubsonicGenerator::IsBuiltInParameter(Info ? Info->ParameterName : Desc.Name);
+			});
+			const TSet<FName> ConsumedNames = bHasBuiltIn ? GetConsumedFloatInputNames(Sound) : TSet<FName>();
+
 			TArray<FPropertyBagPropertyDesc> BuiltInDescs;
 			for (const FPropertyBagPropertyDesc& Desc : BagStruct->GetPropertyDescs())
 			{
 				const FSourceParameterInfo* Info = ParamInfo.Find(Desc.Name);
 				const FName OriginalName = Info ? Info->ParameterName : Desc.Name;
 
-				if (FSubsonicGenerator::IsBuiltInParameter(OriginalName))
+				if (FSubsonicGenerator::IsBuiltInParameter(OriginalName) && !ConsumedNames.Contains(OriginalName))
 				{
-					if (!Generator.HasGraphInput<float>(OriginalName))
-					{
-						BuiltInDescs.Add(Desc);
-						continue;
-					}
+					BuiltInDescs.Add(Desc);
+					continue;
 				}
 
 				FAudioParameter Param;
@@ -226,10 +233,11 @@ namespace UE::Subsonic
 			return NumPlaying;
 		}
 
-		// Stops the Count oldest of the sounds CountPlayingSounds counts, as Steal does to make room for a new sound: released
-		// ones in the order they started, then the addressable one, which started last. The addressable one is only marked,
-		// so the play that releases it next stops it.
-		void StealOldestSounds(FInstanceSources& Instances, FSubsonicRelay& Relay, int32 Count)
+		// Stops the Count oldest of the sounds CountPlayingSounds counts: released ones in the order they started, then the
+		// addressable one, which started last. The addressable one is only marked, so the play that releases it next stops
+		// it. Only Steal reaches it, to make room for its own sound: Limit stops no more than the sounds past Max Count, which
+		// is at least one, so the newest always stays.
+		void StopOldestSounds(FInstanceSources& Instances, FSubsonicRelay& Relay, int32 Count)
 		{
 			for (FReleasedSource& Released : Instances.ReleasedSources)
 			{
@@ -240,11 +248,7 @@ namespace UE::Subsonic
 
 				if (IsReleasedSourceCounted(Released) && Released.Generator)
 				{
-					Relay.EnqueueCommand(FRelayCommand
-					{
-						.Type = FRelayCommand::EType::Stop,
-						.Target = Released.Generator
-					});
+					Relay.EnqueueCommand(FRelayCommand(Released.Generator, FRelayCommand::FStop()));
 					Released.bStopped = true;
 					--Count;
 				}
@@ -266,17 +270,21 @@ namespace UE::Subsonic
 			FSubsonicRelay& Relay,
 			const FGeneratorSourceParameterStore& Params,
 			const FGeneratorSourceTrigger& Trigger,
-			const FSoundContainerEntryPlaybackMetadata* StackedValues)
+			const FSoundContainerEntryPlaybackData* StackedValues,
+			const FSoundContainerPlay* ContainerPlay)
 		{
 			// Sounds that finished since the last tick do not count.
 			ClearStaleSoundsOnInstance(InstanceSources);
 			const int32 NumPlaying = CountPlayingSounds(InstanceSources);
 			if (!Trigger.CanPlay(NumPlaying))
 			{
+				// Limit first brings the name within its Max Count, stopping the oldest of the sounds a play under a looser
+				// policy left, so no sound plays past the policy the name plays under now.
+				StopOldestSounds(InstanceSources, Relay, NumPlaying - Trigger.MaxCount);
 				UE_LOGF(LogSubsonic, Warning,
 					"Ignoring play of '%ls' on GeneratorSource '%ls': "
 						"%d of its sounds are playing, which is its Max Count.",
-					*Sound.GetName(), *Name.ToString(), NumPlaying)
+					*Sound.GetName(), *Name.ToString(), FMath::Min(NumPlaying, Trigger.MaxCount))
 				return false;
 			}
 
@@ -314,7 +322,7 @@ namespace UE::Subsonic
 					if (NewSource.IsValid())
 					{
 						// Only now that the new sound is sure to start, so a start the mixer refuses stops nothing.
-						StealOldestSounds(InstanceSources, Relay, Trigger.CountToSteal(NumPlaying));
+						StopOldestSounds(InstanceSources, Relay, Trigger.CountToSteal(NumPlaying));
 
 						if (InstanceSources.ActiveSource != nullptr)
 						{
@@ -323,17 +331,15 @@ namespace UE::Subsonic
 							const bool bStop = InstanceSources.bActiveSourceStoppedByNextPlay;
 							if (bStop)
 							{
-								Relay.EnqueueCommand(FRelayCommand
-								{
-									.Type = FRelayCommand::EType::Stop,
-									.Target = InstanceSources.Generator
-								});
+								Relay.EnqueueCommand(FRelayCommand(InstanceSources.Generator, FRelayCommand::FStop()));
 							}
 
 							FReleasedSource Released;
 							Released.Source = MoveTemp(InstanceSources.ActiveSource);
 							Released.Generator = InstanceSources.Generator;
 							Released.bStopped = bStop;
+							Released.Sound = InstanceSources.Sound;
+							Released.ContainerPlay = MoveTemp(InstanceSources.ContainerPlay);
 							InstanceSources.ReleasedSources.Add(MoveTemp(Released));
 						}
 
@@ -341,13 +347,14 @@ namespace UE::Subsonic
 						InstanceSources.Transmitter = MoveTemp(Created.Transmitter);
 						InstanceSources.InstanceID = Created.InstanceID;
 						InstanceSources.Sound = &Sound;
+						InstanceSources.ContainerPlay = ContainerPlay ? TOptional<FSoundContainerPlay>(*ContainerPlay) : TOptional<FSoundContainerPlay>();
 						InstanceSources.bActiveSourceStoppedByNextPlay = Trigger.bStoppedByNextPlay;
 						InstanceSources.ParameterStore = { };
 						Params.MergeInto(InstanceSources.ParameterStore);
 						InstanceSources.ApplyParameters(Relay);
 
 						InstanceSources.Generator->SetSource(NewSource.ToWeakPtr());
-						Relay.EnqueueCommand(FRelayCommand { FRelayCommand::EType::Play, { } /* payload */, InstanceSources.Generator});
+						Relay.EnqueueCommand(FRelayCommand(InstanceSources.Generator, FRelayCommand::FPlay()));
 
 						InstanceSources.ActiveSource = MoveTemp(NewSource);
 						return true;
@@ -366,14 +373,11 @@ namespace UE::Subsonic
 				Released.Source = MoveTemp(Instances.ActiveSource);
 				Released.Generator = Instances.Generator;
 				Released.bStopped = true;
+				Released.Sound = Instances.Sound;
+				Released.ContainerPlay = MoveTemp(Instances.ContainerPlay);
 				Instances.ReleasedSources.Add(MoveTemp(Released));
 
-				Relay.EnqueueCommand(FRelayCommand
-				{
-					.Type = FRelayCommand::EType::Stop,
-					.Target = Instances.Generator,
-					.ReleaseTime = ReleaseTime
-				});
+				Relay.EnqueueCommand(FRelayCommand(Instances.Generator, FRelayCommand::FStop{ .ReleaseTime = ReleaseTime }));
 
 				Instances.Generator.Reset();
 				Instances.Transmitter.Reset();
@@ -384,22 +388,14 @@ namespace UE::Subsonic
 		{
 			if (Instances.Generator)
 			{
-				Relay.EnqueueCommand(FRelayCommand
-				{
-					.Type = FRelayCommand::EType::Stop,
-					.Target = Instances.Generator
-				});
+				Relay.EnqueueCommand(FRelayCommand(Instances.Generator, FRelayCommand::FStop()));
 			}
 
 			for (FReleasedSource& Released : Instances.ReleasedSources)
 			{
 				if (Released.Generator)
 				{
-					Relay.EnqueueCommand(FRelayCommand
-					{
-						.Type = FRelayCommand::EType::Stop,
-						.Target = Released.Generator
-					});
+					Relay.EnqueueCommand(FRelayCommand(Released.Generator, FRelayCommand::FStop()));
 				}
 			}
 
@@ -412,6 +408,11 @@ namespace UE::Subsonic
 
 	void FInstanceSources::ApplyParameters(FSubsonicRelay& Relay)
 	{
+		ApplyParameters(Relay, ParameterStore);
+	}
+
+	void FInstanceSources::ApplyParameters(FSubsonicRelay& Relay, const FGeneratorSourceParameterStore& Params)
+	{
 		using namespace GeneratorSourceDataStorePrivate;
 
 		if (!Generator)
@@ -419,23 +420,18 @@ namespace UE::Subsonic
 			return;
 		}
 
+		USoundBase* SoundPtr = Sound.Get();
 		FGeneratorSourceParameterStore SourceParams;
 		TArray<FAudioParameter> TransmitterParams;
-		SplitTransmitterParameters(ParameterStore, *Generator, SourceParams, TransmitterParams);
+		SplitTransmitterParameters(Params, SoundPtr, SourceParams, TransmitterParams);
 
 		// Source Params -> render thread via the existing relay command queue.
 		if (!SourceParams.IsEmpty())
 		{
-			TSharedPtr<FGeneratorSourceParameterStore> Payload = MakeShared<FGeneratorSourceParameterStore>(MoveTemp(SourceParams));
-			FRelayCommand Cmd;
-			Cmd.Type = FRelayCommand::EType::SetParameters;
-			Cmd.Payload = MoveTemp(Payload);
-			Cmd.Target = Generator;
-			Relay.EnqueueCommand(MoveTemp(Cmd));
+			Relay.EnqueueCommand(FRelayCommand(Generator, FRelayCommand::FSetParameters{ .Payload = MakeShared<FGeneratorSourceParameterStore>(MoveTemp(SourceParams)) }));
 		}
 
 		// Convert UObject pointers to ProxyData and deliver them through the Sound's parameter transmitter.
-		USoundBase* SoundPtr = Sound.Get();
 		if (Transmitter.IsValid() && !TransmitterParams.IsEmpty() && SoundPtr)
 		{
 			SoundPtr->InitParameters(TransmitterParams, FName("Subsonic"));
@@ -516,10 +512,66 @@ namespace UE::Subsonic
 		Sources.Remove(Key);
 	}
 
-	bool USubsonicGeneratorSourceDataStore::PlaySound(const FExecutorScopeKey& InKey, FName Name, USoundWave& Sound, const FGeneratorSourceParameterStore& Params, const FGeneratorSourceTrigger& Trigger, const FSoundContainerEntryPlaybackMetadata* StackedValues)
+	bool USubsonicGeneratorSourceDataStore::PlaySound(const FExecutorScopeKey& InKey, FName Name, USoundWave& Sound, const FGeneratorSourceParameterStore& Params, const FGeneratorSourceTrigger& Trigger,
+		const FSoundContainerEntryPlaybackData* StackedValues, const FSoundContainerPlay* ContainerPlay)
 	{
 		FInstanceSources& Instances = Sources.FindOrAdd(InKey, Name);
-		return GeneratorSourceDataStorePrivate::PlaySoundOnInstance(*this, Name, Sound, Instances, *Relay, Params, Trigger, StackedValues);
+		return GeneratorSourceDataStorePrivate::PlaySoundOnInstance(*this, Name, Sound, Instances, *Relay, Params, Trigger, StackedValues, ContainerPlay);
+	}
+
+	const FSoundContainerPlay* USubsonicGeneratorSourceDataStore::FindContainerPlay(const FExecutorScopeKey& InKey, FName Name) const
+	{
+		const FInstanceSources* Instances = Sources.Find(InKey, Name);
+		return Instances && Instances->ActiveSource ? Instances->ContainerPlay.GetPtrOrNull() : nullptr;
+	}
+
+	void USubsonicGeneratorSourceDataStore::UpdatePlayedSounds(const FExecutorScopeKey& InKey, FName Name, const void* ActionId,
+		TFunctionRef<void(FSoundContainerPlay& Play, const USoundBase& Sound, bool bIsAddressable, FGeneratorSourceSoundUpdate& OutUpdate)> MakeUpdate)
+	{
+		FInstanceSources* Instances = ActionId ? Sources.Find(InKey, Name) : nullptr;
+		if (!Instances)
+		{
+			return;
+		}
+
+		// Levels go to the generator as they are, with no parameter store to build or split.
+		const auto SendLevels = [this](const TSharedPtr<FSubsonicGenerator>& Generator, const SoundContainer::FGeneratorLevels& Levels)
+		{
+			Relay->EnqueueCommand(FRelayCommand(Generator, FRelayCommand::FSetLevels{ .Levels = Levels }));
+		};
+
+		const USoundBase* ActiveSound = Instances->Sound.Get();
+		if (Instances->ActiveSource && Instances->Generator && ActiveSound && Instances->ContainerPlay && Instances->ContainerPlay->ActionId == ActionId)
+		{
+			FGeneratorSourceSoundUpdate Update;
+			MakeUpdate(Instances->ContainerPlay.GetValue(), *ActiveSound, /*bIsAddressable*/ true, Update);
+			if (Update.Levels.IsSet())
+			{
+				SendLevels(Instances->Generator, Update.Levels.GetValue());
+			}
+			if (!Update.Inputs.IsEmpty())
+			{
+				Instances->ApplyParameters(*Relay, Update.Inputs);
+			}
+		}
+
+		// A released sound takes the levels its generator applies; a MetaSound's inputs need the transmitter, which only the
+		// addressable sound keeps.
+		for (FReleasedSource& Released : Instances->ReleasedSources)
+		{
+			const USoundBase* ReleasedSound = Released.Sound.Get();
+			if (!Released.Generator || !ReleasedSound || !Released.ContainerPlay || Released.ContainerPlay->ActionId != ActionId)
+			{
+				continue;
+			}
+
+			FGeneratorSourceSoundUpdate Update;
+			MakeUpdate(Released.ContainerPlay.GetValue(), *ReleasedSound, /*bIsAddressable*/ false, Update);
+			if (Update.Levels.IsSet())
+			{
+				SendLevels(Released.Generator, Update.Levels.GetValue());
+			}
+		}
 	}
 
 	void USubsonicGeneratorSourceDataStore::StopSound(const FExecutorScopeKey& InKey, FName Name, TOptional<float> ReleaseTime)
@@ -536,6 +588,14 @@ namespace UE::Subsonic
 		{
 			Instances->ParameterStore = MoveTemp(Params);
 			Instances->ApplyParameters(*Relay);
+		}
+	}
+
+	void USubsonicGeneratorSourceDataStore::StopOldestSounds(const FExecutorScopeKey& InKey, const FName Name, const int32 Count)
+	{
+		if (FInstanceSources* Instances = Count > 0 ? Sources.Find(InKey, Name) : nullptr)
+		{
+			GeneratorSourceDataStorePrivate::StopOldestSounds(*Instances, *Relay, Count);
 		}
 	}
 

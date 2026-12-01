@@ -98,10 +98,12 @@ namespace UE::Subsonic::Editor
 			SLATE_ARGUMENT(bool, bStackChannels) // false: one lane of per-bin max magnitude across channels
 			SLATE_ATTRIBUTE(TSharedPtr<const FWaveformLaneData>, Data)
 			SLATE_ATTRIBUTE(FWaveformLaneEnvelope, Envelope)
+			SLATE_ATTRIBUTE(bool, IsWaveBound) // a binding supplies the wave: its bars and envelope draw in a desaturated BoundColor
 			SLATE_ARGUMENT(float, LaneHeight) // desired height, 76 by default (16 for a collapsed summary); a taller slot stretches the lane
 			SLATE_ATTRIBUTE(TOptional<float>, PlayheadSeconds)
 			SLATE_STYLE_ARGUMENT(FWaveformLaneStyle, Style) // unset: "SubsonicEditor.WaveformLane" from the SubsonicStyle set
 			SLATE_EVENT(FIsWaveformLaneHandleBindable, CanBindHandle) // unbound, no box shows a binding button
+			SLATE_EVENT(FGetWaveformLaneHandleLabel, GetHandleBindBlockedReason) // why a box's binding button takes no press, as when no parameter can drive its value, shown as its tooltip; empty, or unbound, while it can bind
 			SLATE_EVENT(FGetWaveformLaneHandleLabel, GetHandleLabel) // a hovered or bound box's label; unbound, none shows
 			SLATE_EVENT(FIsWaveformLaneHandleBound, IsHandleBound) // unbound, no box reads as bound
 			SLATE_EVENT(FIsWaveformLaneHandleEditable, IsHandleEditable) // unbound, nothing on the lane drags
@@ -148,6 +150,12 @@ namespace UE::Subsonic::Editor
 		// button. Unset on a lane without the envelope, without a wave, or off every box.
 		TOptional<EWaveformLaneHandle> FindHoveredBox(FVector2f WavePosition, FVector2f WaveSize) const;
 
+		// Why Handle's binding button takes no press (see GetHandleBindBlockedReason); empty while it can bind.
+		FText GetBindBlockedReason(EWaveformLaneHandle Handle) const;
+
+		// The lane's tooltip: why the binding button under the cursor takes no press, and empty everywhere else.
+		FText GetBindButtonToolTip() const;
+
 		// The handle a press at WavePosition, within the wave area of WaveSize, would drag, if it is editable and there is
 		// a wave. OutDurationSeconds is the duration of the data it was found against.
 		TOptional<EWaveformLaneHandle> FindDraggableHandle(FVector2f WavePosition, FVector2f WaveSize, float& OutDurationSeconds) const;
@@ -175,8 +183,10 @@ namespace UE::Subsonic::Editor
 		bool bShowEnvelope = false;
 		bool bStackChannels = false;
 		FIsWaveformLaneHandleBindable CanBindHandle;
+		FGetWaveformLaneHandleLabel GetHandleBindBlockedReason;
 		TAttribute<TSharedPtr<const FWaveformLaneData>> Data;
 		TAttribute<FWaveformLaneEnvelope> Envelope;
+		TAttribute<bool> IsWaveBound;
 		FGetWaveformLaneHandleLabel GetHandleLabel;
 		FIsWaveformLaneHandleBound IsHandleBound;
 		FIsWaveformLaneHandleEditable IsHandleEditable;
@@ -197,6 +207,9 @@ namespace UE::Subsonic::Editor
 
 		// The box under the pointer, or whose binding button is, between moves; unset off the boxes and while dragging.
 		TOptional<EWaveformLaneHandle> HoveredBox;
+
+		// The box whose binding button is under the cursor, which the tooltip speaks for.
+		TOptional<EWaveformLaneHandle> HoveredBindButton;
 
 		// Outer index is the band (1 unless bStackChannels); inner index is the bar.
 		mutable TArray<TArray<FBarPeaks>> CachedBands;

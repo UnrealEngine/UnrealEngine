@@ -6,6 +6,7 @@
 #include "Containers/ArrayView.h"
 #include "Input/Reply.h"
 #include "Internationalization/Text.h"
+#include "Math/Vector2D.h"
 #include "Misc/Optional.h"
 #include "SubsonicActionEventViewCustomization.h"
 #include "SubsonicPlayModes.h"
@@ -26,7 +27,7 @@ namespace UE::Subsonic
 {
 	struct FSoundContainer;
 	struct FSoundContainerConsumer;
-	struct FSoundContainerEntryPlaybackMetadata;
+	struct FSoundContainerEntryPlaybackData;
 	struct FSubsonicEventAction_GeneratorSourcePlay;
 }
 
@@ -59,7 +60,8 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 		Other
 	};
 
-	// One knob per built-in playback value (see FSoundContainerPlaybackMetadata and FSoundContainerEntryPlaybackMetadata).
+	// One knob per built-in playback value (see FSoundContainerPlaybackData and
+	// FSoundContainerEntryPlaybackData).
 	enum class EKnob : uint8
 	{
 		Volume,
@@ -147,6 +149,11 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 	// when that type plays from none.
 	FSoundContainer* FindMutableCardSounds(Core::FSubsonicEventActionBase& Action, const UScriptStruct& ActionStruct, const FSoundContainerConsumer*& OutConsumer);
 
+	// The random offset an Alt drag of the knob sets: how far above Value, kept within the arc, the top of the span a play
+	// picks within lies when it is at UpperArcPosition, in the knob's units and never below zero. The top of a filter's arc
+	// is its highest cutoff here, not its bypass.
+	float ArcPositionToKnobRandomOffset(const FKnobSpec& Spec, float Value, float UpperArcPosition);
+
 	// Value a drag to ArcPosition (0 at the start of the arc, 1 at its end) writes; a filter's bypass end
 	// writes 0.
 	float ArcPositionToKnobValue(const FKnobSpec& Spec, float ArcPosition);
@@ -156,6 +163,19 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 
 	// Whether a pick or a drop may write Action's Sound mode sound: an editable row whose sound no binding drives.
 	bool CanAcceptWave(const FCardAction& Action, bool bIsReadOnly);
+
+	// Whether the knob's value can randomize, so a play moves it within a random offset of it either way: every value of an
+	// entry (see SoundContainer::RandomizeEntryValues), and the container's shared Volume, Pitch and filters (see
+	// SoundContainer::RandomizeSharedValues), the shared values a knob shows.
+	bool CanRandomizeKnob(const FKnobTarget& Target);
+
+	// A value typed into a knob's readout, kept within the knob's bounds, Spec's MinValue to its MaxValue. On a knob with a
+	// bypass end, a value of zero or less stays zero, its bypass, as "off" and "end" read.
+	float ClampKnobToBounds(const FKnobSpec& Spec, float Value);
+
+	// A random offset typed into a knob's offset readout, kept from zero to the knob's span, Spec's MaxValue less its
+	// MinValue, past which the band a play picks within covers the whole arc.
+	float ClampKnobRandomOffset(const FKnobSpec& Spec, float Offset);
 
 	// Value as the knob writes it: only Volume and Pitch may go below zero, and a time knob stops at its MaxValue,
 	// the wave's length.
@@ -167,16 +187,19 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 	// past Start, and each fade within what the other leaves of the window. With no room for that below the knob's top, a
 	// set Stop plays to the end. Other knobs pass Value through. Weigh an edit against GetEditableEntryTimes, not the
 	// stored values, so a bound value holds none back.
-	float ClampKnobToWindow(const FKnobSpec& Spec, const FSoundContainerEntryPlaybackMetadata& Entry, float Value);
+	float ClampKnobToWindow(const FKnobSpec& Spec, const FSoundContainerEntryPlaybackData& Entry, float Value);
 
 	// The time values of the entry at EntryIndex as an edit of one of them weighs them (see ClampKnobToWindow): a value a
 	// binding drives, or one the action leaves out, as a loop leaves out its window's end, counts as none, so it neither
 	// holds the others back nor is held back by them. A stored Stop that counts as none plays to the wave's end.
-	FSoundContainerEntryPlaybackMetadata GetEditableEntryTimes(const FCardAction& Action, int32 EntryIndex);
+	FSoundContainerEntryPlaybackData GetEditableEntryTimes(const FCardAction& Action, int32 EntryIndex);
 
 	// The exact USoundWaves among Assets that Action's entries do not hold yet, in drop order and without repeats. Reads
 	// only the class and path, so nothing loads.
 	TArray<FAssetData> FindWavesToAdd(const FCardAction& Action, TConstArrayView<FAssetData> Assets);
+
+	// The readout of a random offset: the amount after a plus-minus sign (U+00B1), with the knob's units.
+	FText FormatKnobRandomOffset(const FKnobSpec& Spec, float Offset);
 
 	// BypassText at the bypass end, else the value with the knob's units, even outside the knob's range.
 	FText FormatKnobValue(const FKnobSpec& Spec, float Value);
@@ -199,18 +222,22 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 	// for the window's bounds.
 	EKnob GetKnobForLaneHandle(EWaveformLaneHandle Handle);
 
-	// Binding path of the knob's value within the container at ContainerPath, e.g. "<ContainerPath>.ContainerMetadata.Volume"
-	// or "<ContainerPath>.SoundData[2].Metadata.AttackTime".
+	// Binding path of the knob's value within the container at ContainerPath, e.g.
+	// "<ContainerPath>.ContainerData.Volume" or "<ContainerPath>.SoundData[2].EntryData.AttackTime".
 	FName GetKnobPropertyPath(FName ContainerPath, const FKnobTarget& Target);
 
 	// Action-relative binding path (see BindingUtils::MakePathName) of the knob's value on a Play Source, whose container
 	// is "Context.Sounds".
 	FName GetKnobPropertyPath(const FKnobTarget& Target);
 
-	// The property the knob's value is, in FSoundContainerPlaybackMetadata for a shared value or in
-	// FSoundContainerEntryPlaybackMetadata for an entry's, which decides the parameters that can drive it. Null for a time
-	// knob without an entry.
+	// The property the knob's value is, in FSoundContainerPlaybackData for a shared value or in
+	// FSoundContainerEntryPlaybackData for an entry's, which decides the parameters that can drive it. Null for
+	// a time knob without an entry.
 	const FProperty* GetKnobProperty(const FKnobTarget& Target);
+
+	// The span of the arc a play can pick the knob's value within, in arc positions: Value moved by Offset either way, kept
+	// within the arc. Unset with no offset, and for a bypassed filter, which a play leaves bypassed.
+	TOptional<FVector2f> GetKnobRandomArcSpan(const FKnobSpec& Spec, float Value, float Offset);
 
 	// TimeLimitSeconds is the top of the Start, Stop, Attack, Decay and Release arcs (see GetKnobTimeLimit); the other
 	// knobs ignore it. bStacked words a level knob's tooltip for an entry's own value, which stacks on the shared one.
@@ -219,6 +246,10 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 	// The longest time a time knob of the entry at EntryIndex means anything: its wave's length. INDEX_NONE takes the
 	// longest of Action's card waves (see GetCardWaves). 10 s without a wave.
 	float GetKnobTimeLimit(const FCardAction& Action, int32 EntryIndex);
+
+	// The length an entry's time knobs span over Wave: the wave's length, or 10 s with no wave, as before a sound is picked.
+	// A wave taking the place of Wave, or of none, scales the entry's time values from it (see ScaleEntryTimeValues).
+	float GetWaveTimeLimit(const USoundWave* Wave);
 
 	// The knob a drag of Handle on the lane of the entry at EntryIndex edits: the shared Volume for the level in Sound
 	// mode, the entry's own in Selector mode, and the entry's value for every other handle.
@@ -262,16 +293,16 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 	bool IsKnobAppliedByRules(const FCardAction& Action, EKnob Knob);
 
 	// Whether the action, as it is set now, applies the knob's value: its rules apply it, and its settings do not leave it
-	// out, as a loop leaves out a fade out to its window's end (see FSoundContainerConsumer::AppliesEntryValue). A card
+	// out, as a loop leaves out a fade out to its window's end (see FSoundContainer::PlaybackMode). A card
 	// grays out a knob its rules apply but its settings leave out.
 	bool IsKnobApplied(const FCardAction& Action, EKnob Knob);
 
-	// The playback mode the action's lanes toggle (see FSoundContainerConsumer::PlaybackModePath): unset for an action
-	// without one, or while the action hides it, as a MetaSound plays as its graph does.
+	// The playback mode of the action's container, which its lanes toggle (see FSoundContainer::PlaybackMode): unset while
+	// Sound mode's sound is a MetaSound, which plays as its graph does.
 	TOptional<ESubsonicPlaybackMode> GetPlaybackMode(const FCardAction& Action);
 
-	// Writes Mode to the playback mode of Action, of the type ActionStruct, for an edit to make. False for an action
-	// without one.
+	// Writes Mode to the playback mode of the container of Action, of the type ActionStruct, for an edit to make. False for
+	// an action that plays from no container.
 	bool WritePlaybackMode(Core::FSubsonicEventActionBase& Action, const UScriptStruct& ActionStruct, ESubsonicPlaybackMode Mode);
 
 	// Whether Value is the knob's bypass value (see EKnobBypassEnd).
@@ -290,6 +321,25 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 	// Whether a binding drives the Sound mode sound, on its path or one that holds it (see FindBoundParameter). Cheap
 	// enough to evaluate per frame.
 	bool IsSoundBound(const FCardAction& Action);
+
+	// Whether a binding drives the action's whole container (see SoundContainer::IsContainerBound): the card then shows the
+	// binding's default and disables every control, the shared knobs' bindings included, as the binding supplies all of
+	// it. Cheap enough to evaluate per frame.
+	bool IsContainerBound(const FCardAction& Action);
+
+	// The parameter whose binding supplies what the row's Sound and Selector drop-down would set: the whole container's,
+	// else, in Sound mode, its sound's (see FindBoundParameter). The row then names it in place of the drop-down, which
+	// could set none of it. None while the drop-down sets them. Cheap enough to evaluate per frame.
+	FName FindSoundsParameter(const FCardAction& Action);
+
+	// Whether the knob's value stays at its default, taking no edit or binding, while a binding of its own supplies the wave
+	// of the entry the value belongs to (see SoundContainer::ResetValuesOfBoundWaves). A shared value never does.
+	bool IsKnobHeldAtDefault(const FCardAction& Action, const FKnobTarget& Target);
+
+	// Whether the knob's value randomizes (see CanRandomizeKnob): its random offset is above zero, which alone moves a play,
+	// or Randomize is on with the offset still at zero, which the card shows to set. False while the container, or the
+	// knob's entry, holds no playback data.
+	bool IsKnobRandomized(const FSoundContainer& Sounds, const FKnobTarget& Target);
 
 	// Whether Knob is a time value: Start, Stop, Attack, Decay or Release, which belong to an entry's wave.
 	bool IsTimeKnob(EKnob Knob);
@@ -313,14 +363,22 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 
 	// The lane of the entry at EntryIndex as the action plays it: MakeLaneEnvelope, stacked in Selector mode, without a
 	// window end or a fade out the action does not apply, and with the wave before the start playing when the action plays
-	// it there too (see FSoundContainerConsumer::PlaysBeforeStart).
+	// it there too, as a loop's later passes do (see FSoundContainer::PlaybackMode).
 	FWaveformLaneEnvelope MakeCardLaneEnvelope(const FCardAction& Action, int32 EntryIndex);
+
+	// A random offset as ParseKnobValue reads a value, after a plus-minus sign, a plus or a minus, and as its size, since it
+	// reaches both ways. The BypassText reads as nothing.
+	TOptional<float> ParseKnobRandomOffset(const FKnobSpec& Spec, const FText& Text);
 
 	// A number in the current culture's decimal format or with a point, optionally followed by the knob's units, or
 	// the knob's BypassText. Unset for anything else.
 	TOptional<float> ParseKnobValue(const FKnobSpec& Spec, const FText& Text);
 
-	// The knob's value, or its default while the container or the entry holds no playback metadata.
+	// The random offset of the knob's value; zero for a knob that cannot randomize, for one that does not, or while the
+	// container, or the knob's entry, holds no playback data.
+	float ReadKnobRandomOffset(const FSoundContainer& Sounds, const FKnobTarget& Target);
+
+	// The knob's value, or its default while the container or the entry holds no playback data.
 	float ReadKnobValue(const FSoundContainer& Sounds, const FKnobTarget& Target);
 
 	// What dropping Assets on Action's card or row does. In Sound mode, one wave or MetaSound replaces the sound, and
@@ -347,25 +405,34 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 	// Conforms the sounds of Action, of the type ActionStruct, to their rules and drops parameters its sound no longer offers.
 	void ConformSounds(Core::FSubsonicEventActionBase& Action, const UScriptStruct& ActionStruct);
 
+	// Stores whether the knob's value randomizes, and its random offset, floored at zero, as WriteKnobValue stores the
+	// value, giving the container or the entry its playback data first if it holds none. Stopping randomizing
+	// sets the offset back to zero, as a play reads only the offset. Writes nothing for a knob that cannot randomize.
+	void WriteKnobRandomized(FSoundContainer& Sounds, const FKnobTarget& Target, bool bRandomize);
+	void WriteKnobRandomOffset(FSoundContainer& Sounds, const FKnobTarget& Target, float Offset);
+
 	// Stores Value in the knob's field, floored at zero for every field but Volume and PitchShift, as their ClampMin
-	// metadata says. The container or the entry gets its playback metadata first if it holds none, and Sound mode's one
-	// entry is made if there is none. Writes nothing for a time knob without an entry, or an entry index past the others.
+	// metadata says. The container or the entry gets its playback data first if it holds none, and Sound mode's
+	// one entry is made if there is none. Writes nothing for a time knob without an entry, or past the last entry.
 	void WriteKnobValue(FSoundContainer& Sounds, const FKnobTarget& Target, float Value);
 
 	// Scales the time values of the entry at EntryIndex, its window, fades and release, by NewSeconds / OldSeconds, as a
-	// wave of another length takes the entry's place, so each keeps its place in the wave: a 0.5 s fade in on a 1 s wave
-	// becomes 0.25 s on a 0.5 s one. A value a binding drives keeps its own (see IsKnobBound), and nothing changes unless
-	// both lengths are known. Action is the card action of Sounds.
+	// wave of another length takes the entry's place, so each keeps its place on its knob: a 0.5 s fade in on a 1 s wave
+	// becomes 0.25 s on a 0.5 s one, and a first wave scales from the 10 s the knobs span without one (see
+	// GetWaveTimeLimit). A value a binding drives keeps its own (see IsKnobBound), a zero one stays without a write, and
+	// nothing changes unless both lengths are known. Action is the card action of Sounds.
 	void ScaleEntryTimeValues(const FCardAction& Action, FSoundContainer& Sounds, int32 EntryIndex, float OldSeconds, float NewSeconds);
 } // namespace UE::Subsonic::Editor::PlayActionCardModel
 
 namespace UE::Subsonic::Editor
 {
 	// Event view for an action that plays from a sound container, Play Source and Play Sound: a sound drop-down in
-	// the row (Sound, with a picker of plain waves and MetaSounds, or Selector, with its rules), and while the action has a
-	// card (see PlayActionCardModel::HasCard), the body: the wave's lane beside knobs for its playback values, or a row per
-	// selector wave, each opening to its own lane and knobs, beside knobs for the shared values. Each knob and lane box
-	// offers a binding button (see SSubsonicPlayActionCard). A drop on either follows PlayActionCardModel::ResolveSoundDrop.
+	// the row (Sound, with a picker of plain waves and MetaSounds, or Selector, with its rules), which gives way to the
+	// parameter's name while a binding supplies all it would set (see PlayActionCardModel::FindSoundsParameter), and
+	// while the action has a card (see PlayActionCardModel::HasCard), the body: the wave's lane beside knobs for its
+	// playback values, or a row per selector wave, each opening to its own lane and knobs, beside knobs for the shared
+	// values. Each knob and lane box offers a binding button (see SSubsonicPlayActionCard). A drop on either follows
+	// PlayActionCardModel::ResolveSoundDrop.
 	class FPlayActionEventViewCustomization : public ISubsonicActionEventViewCustomization
 	{
 	public:

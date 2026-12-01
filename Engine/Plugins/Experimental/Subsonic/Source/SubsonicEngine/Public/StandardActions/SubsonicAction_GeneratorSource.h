@@ -69,9 +69,9 @@ namespace UE::Subsonic
 			ConformSoundsToMode();
 		}
 
-		// What Play Source plays from a container: a plain wave or a MetaSound alone, and only a plain wave in a selector.
-		// It reads FSoundContainerPlaybackMetadata from the container and FSoundContainerEntryPlaybackMetadata from each
-		// entry.
+		// What Play Source plays from a container: a plain wave or a MetaSound alone, and only a plain wave in a
+		// selector. It reads FSoundContainerPlaybackData from the container and
+		// FSoundContainerEntryPlaybackData from each entry.
 		UE_INTERNAL UE_API static const FSoundContainerRules& GetSoundRules();
 
 		// Conforms Sounds to its mode under GetSoundRules (see FSoundContainer::Conform).
@@ -127,6 +127,17 @@ namespace UE::Subsonic
 
 		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const override;
 
+		// A playing source takes the level, pitch and filters of the container's shared values and of its entries, and what
+		// holds them, and a MetaSound's inputs. The window and the fades shape only a play's start and end, and a wave only the
+		// next play. The key says which (see SoundContainer::FLiveValueKey).
+		virtual bool ObservesBoundValue(FName PropertyPath, uint32& OutKey) const override;
+
+		// Brings each sound the action started under its handle that still plays in line with the bindings that changed (see
+		// USubsonicGeneratorSourceDataStore::UpdatePlayedSounds): a wave's level, pitch and filters, a selector wave's own
+		// stacked on the shared ones, moved by the random amounts its play picked (see SoundContainer::FPlayLevelUpdater), and
+		// a MetaSound's inputs, which reach only the addressable sound. A value its event passed stays.
+		virtual void OnBoundValuesChanged(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext, TConstArrayView<Core::FObservedBindingChange> Changes) const override;
+
 		// Action-relative binding path (see BindingUtils::MakePathName) of Context's sound container, "Context.Sounds".
 		UE_INTERNAL UE_API static FName MakeSoundsPropertyPath();
 
@@ -145,9 +156,9 @@ namespace UE::Subsonic
 
 		virtual void IsDataValid(const Core::FSubsonicEventCollectionDefinition& Definition, const Core::FSubsonicEvent& OwningEvent, int32 ActionIndex, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const override;
 
-		// Shows PlaybackMode unless Sound mode's sound is a MetaSound, which plays as its graph does, and TriggerMode and
-		// MaxCount unless the sound plays until stopped, which the next play stops: a looping wave, or a MetaSound that does
-		// not declare the OneShot interface.
+		// Shows TriggerMode and MaxCount unless the sound plays until stopped, which the next play stops: a wave its container
+		// loops (see FSoundContainer::PlaybackMode), or a MetaSound that does not declare the OneShot interface. Both show
+		// while a binding supplies the sound, as a play can get another kind of sound, or another playback mode.
 		virtual bool IsPropertyVisible(FName PropertyName) const override;
 
 		virtual void OnPostLoad() override;
@@ -174,12 +185,6 @@ namespace UE::Subsonic
 		// at a time.
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding, ClampMin = "1", UIMin = "1"))
 		int32 MaxCount = 4;
-
-		// Whether a wave plays once or loops until a Stop Source. A loop plays the whole wave, as Play Sound's does: its
-		// entry's StartTime applies to the first pass only, and it has no window end. A wave that cannot seek plays once
-		// instead, with a warning. A MetaSound plays as its graph does.
-		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
-		ESubsonicPlaybackMode PlaybackMode = ESubsonicPlaybackMode::OneShot;
 
 		// What plays. SourceParametersSoundClass hides the MetaSound store while the sound is a plain wave.
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (SourceParametersSoundClass = "/Script/MetasoundEngine.MetaSoundSource"))

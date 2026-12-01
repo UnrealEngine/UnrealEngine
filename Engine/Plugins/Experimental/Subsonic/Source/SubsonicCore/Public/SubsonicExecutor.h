@@ -25,6 +25,15 @@ struct FSubsonicEventCollectionDefinition;
 
 namespace UE::Subsonic::Core
 {
+	// A change of a bound value an action observes (see FSubsonicEventActionBase::ObservesBoundValue): the parameter the
+	// binding reads, the property path the binding drives, and the key the action gave the path when it said it observes it.
+	struct FObservedBindingChange
+	{
+		FName ParameterName;
+		FName PropertyPath;
+		uint32 Key = 0;
+	};
+
 	/**
 	 * Execution object that tracks explicit execution context for any caller of events related to a
 	 * given collection. RAII: Create registers with the Subsonic Event Registry and by extension
@@ -36,6 +45,15 @@ namespace UE::Subsonic::Core
 	 * The collection is reached through an ICollectionAccessor indirection rather than a raw
 	 * pointer, so a UObject-backed asset and a transient native definition present the same
 	 * interface.
+	 *
+	 * SetParameters, ClearParameters and ClearParameter tell each action observing a binding on a Public
+	 * collection parameter whose value they change (see FSubsonicEventActionBase::ObservesBoundValue), so
+	 * what the action started follows the value while it plays. The executors of one collection share the
+	 * table of those bindings: a cooked build gathers it once, as its collection never changes, and the
+	 * editor again after an edit that can change it (see MarkCollectionsEdited). A write compares only the
+	 * names an action observes, and NotifyCollectionParametersEdited carries an edit of a collection
+	 * parameter, Private ones included, to an audition. Event parameters and Private ones never change
+	 * under an action that executed, so nothing watches them at runtime.
 	 *
 	 * ExecuteEvent resolves across the effective set in the editor and against local storage in
 	 * cooked builds (where inheritance was already flattened), gates on the event being Public, and
@@ -71,6 +89,9 @@ namespace UE::Subsonic::Core
 
 		UE_API static TSharedRef<FSubsonicExecutor> Create(::Audio::FDeviceId InDeviceId, FCollectionAccessorPtr&& CollectionPtr, UObject* Parent);
 
+		// Executes the named Public event with InParameters as its Event Instance store. The store keeps only the event's own
+		// Public parameters, the ones Execute Subsonic Event offers, and the rest is dropped with a warning, so no script passes a
+		// value for a Private parameter, which is a constant of authoring.
 		UE_API bool ExecuteEvent(FName EventName, const FSubsonicParameterStore& InParameters) const;
 
 		UE_INTERNAL UE_API UObject* GetParent() const;
@@ -88,6 +109,12 @@ namespace UE::Subsonic::Core
 
 		UE_API void Unregister();
 
+		// Sets the executor parameter store. It keeps only the collection's Public parameters, its own and its ancestors', the ones
+		// Set Collection Parameters offers, and the rest is dropped with a warning, so no script writes a Private parameter, an
+		// event's or the collection's, which is a constant of authoring. Each public collection parameter whose value the set
+		// changes reaches the actions that observe a binding on it (see FSubsonicEventActionBase::ObservesBoundValue), so what
+		// they started follows it. So do ClearParameters and ClearParameter, which bring back the collection's values. A set of
+		// the value a parameter holds already reaches no action, and only the names an action observes are compared.
 		UE_API void SetParameters(FSubsonicParameterStore NewParameters, ESubsonicParameterSetMode Mode = ESubsonicParameterSetMode::Merge);
 
 		// Empties the executor parameter store.
@@ -100,8 +127,51 @@ namespace UE::Subsonic::Core
 		// Returns the top-level executor parameter store.
 		UE_API const FSubsonicParameterStore& GetParameters() const;
 
+#if WITH_EDITOR
+		// Tells the actions observing a binding on a collection parameter in EditedNames, Public or Private, that an edit changed
+		// its authored value, so what an audition started follows the edit. Call it after BindAllParameters, which seeds a
+		// Private parameter's value into the properties bound to it (see BindingUtils::SeedBindings). A cooked build has no such
+		// edit, and keeps no Private parameter to observe.
+		UE_INTERNAL UE_API void NotifyCollectionParametersEdited(TConstArrayView<FName> EditedNames) const;
+
+		// Has every executor gather the bindings its collection's actions observe again at its next write, after an edit that
+		// can change them: a binding, an action, an event, a parameter's access or an ancestor. A cooked build has no such edit.
+		UE_INTERNAL UE_API static void MarkCollectionsEdited();
+#endif // WITH_EDITOR
+
 	private:
 		void Register();
+
+		// A binding an action observes on a collection parameter: the action, the property path the binding drives and the
+		// key the action gave the path.
+		struct FObservedBinding
+		{
+			FActionHandle Action;
+			FName PropertyPath;
+			uint32 Key = 0;
+		};
+		using FObservedBindingMap = TMap<FName, TArray<FObservedBinding>>;
+
+		// The bindings one collection's actions observe on its public parameters, shared by its executors, and the edit revision
+		// they were gathered at.
+		struct FSharedObservedBindings;
+
+		// Gathers into OutBindings, by the collection parameter each reads, the bindings the collection's actions observe.
+		// An event's own parameter is passed anew with each execution, so its bindings are left out, as are those of actions
+		// that observe nothing. Only an edit in the editor changes a Private collection parameter, so its bindings are left
+		// out too unless bIncludePrivate.
+		void GatherObservedBindings(FObservedBindingMap& OutBindings, bool bIncludePrivate) const;
+
+		// The bindings the collection's actions observe on its public parameters, which script sets, as the collection's
+		// executors share them: gathered by the first that writes, and again after an edit in the editor.
+		const FObservedBindingMap& GetObservedBindings() const;
+
+		// Tells each action observing a binding of Bindings on a parameter in ChangedNames, once, with all its changes. With
+		// bReadsPrivateParameters, the context the actions read reads the collection's Private parameters too, as an edit of one
+		// in the editor reaches an audition; otherwise it reads them as a cooked build does, which keeps none.
+		void NotifyBoundValuesChanged(const FObservedBindingMap& Bindings, TConstArrayView<FName> ChangedNames, bool bReadsPrivateParameters = false) const;
+
+		mutable TSharedPtr<const FSharedObservedBindings> ObservedBindings;
 
 		FCollectionAccessorPtr CollectionAccessor;
 

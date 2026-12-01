@@ -2,9 +2,9 @@
 
 #include "StandardActions/ActiveSound/SubsonicActiveSoundParameterUtils.h"
 
+#include "Algo/AnyOf.h"
 #include "AudioParameter.h"
 #include "DSP/Dsp.h"
-#include "MetasoundSource.h"
 #include "Sound/SoundBase.h"
 #include "StandardDataStores/SubsonicActiveSoundInstance.h"
 #include "StructUtils/PropertyBag.h"
@@ -25,30 +25,7 @@ namespace UE::Subsonic::ActiveSoundPrivate
 			|| Name == BuiltInParameters::ReleaseTime;
 	}
 
-	// Parameter names the Sound exposes as its own inputs. A plain USoundWave exposes none; a
-	// UMetaSoundSource reports its graph/interface inputs. Names are the unsanitized asset
-	// parameter names, matching FSourceParameterInfo::ParameterName.
-	static TSet<FName> GetSoundExposedParameterNames(const USoundBase* Sound)
-	{
-		TSet<FName> Names;
-		if (Sound)
-		{
-			TArray<FAudioParameter> SoundParams;
-			if (Sound->GetAllDefaultParameters(SoundParams))
-			{
-				Names.Reserve(SoundParams.Num());
-				for (const FAudioParameter& SoundParam : SoundParams)
-				{
-					Names.Add(SoundParam.ParamName);
-				}
-			}
-		}
-		return Names;
-	}
-
-	// Forwards a single built-in parameter to the matching native playback control, converting
-	// from the GeneratorSource canonical unit into the engine control space.
-	static void ApplyBuiltInParameter(FSubsonicActiveSoundInstance& ActiveSound, FName Name, float Value)
+	void ApplyBuiltInParameter(FSubsonicActiveSoundInstance& ActiveSound, FName Name, float Value)
 	{
 		if (Name == BuiltInParameters::Volume)
 		{
@@ -74,7 +51,7 @@ namespace UE::Subsonic::ActiveSoundPrivate
 		{
 			// A sound has no release-time control and a fade out cannot reproduce the generator's
 			// per-source release, so a ReleaseTime the Sound does not consume is ignored.
-			// A Sound that exposes a ReleaseTime input receives it via SetParameters instead.
+			// A Sound that consumes a ReleaseTime input receives it via SetParameters instead.
 		}
 	}
 
@@ -97,20 +74,18 @@ namespace UE::Subsonic::ActiveSoundPrivate
 			return;
 		}
 
-		// A built-in the Sound consumes flows to the Sound; one it does not is applied natively. A
-		// MetaSound only reports its inputs once its runtime resources are built, so initialize them
-		// first; otherwise the exposure query returns nothing and a built-in the graph consumes would
-		// be misrouted to a native control.
-		USoundBase* Sound = ActiveSound.GetSound();
-		if (UMetaSoundSource* MetaSound = Cast<UMetaSoundSource>(Sound))
-		{
-			MetaSound->InitResources();
-		}
-		const TSet<FName> ExposedNames = GetSoundExposedParameterNames(Sound);
-
 		// Bag descriptors carry sanitized names; ParameterInfo is keyed identically and holds the
-		// unsanitized Sound-asset parameter name used both for the exposure test and on FAudioParameter.
+		// unsanitized Sound-asset parameter name used both for the consumption test and on FAudioParameter.
 		const TMap<FName, FSourceParameterInfo>& ParamInfo = Store.GetParameterInfo();
+
+		// A built-in the Sound consumes flows to the Sound; one it does not is applied natively. Only a built-in needs to know
+		// which, so a store of the Sound's own inputs, as a live update sends, asks nothing.
+		const bool bHasBuiltIn = Algo::AnyOf(BagStruct->GetPropertyDescs(), [&ParamInfo](const FPropertyBagPropertyDesc& Desc)
+		{
+			const FSourceParameterInfo* Info = ParamInfo.Find(Desc.Name);
+			return IsBuiltInParameter(Info ? Info->ParameterName : Desc.Name);
+		});
+		const TSet<FName> ConsumedNames = bHasBuiltIn ? GetConsumedFloatInputNames(ActiveSound.GetSound()) : TSet<FName>();
 
 		TArray<FAudioParameter> SoundParams;
 		for (const FPropertyBagPropertyDesc& Desc : BagStruct->GetPropertyDescs())
@@ -118,7 +93,7 @@ namespace UE::Subsonic::ActiveSoundPrivate
 			const FSourceParameterInfo* Info = ParamInfo.Find(Desc.Name);
 			const FName OriginalName = Info ? Info->ParameterName : Desc.Name;
 
-			if (IsBuiltInParameter(OriginalName) && !ExposedNames.Contains(OriginalName))
+			if (IsBuiltInParameter(OriginalName) && !ConsumedNames.Contains(OriginalName))
 			{
 				const TValueOrError<float, EPropertyBagResult> Value = Bag.GetValueFloat(Desc);
 				if (Value.IsValid())

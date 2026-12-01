@@ -32,6 +32,10 @@ namespace UE::Subsonic
 
 #if WITH_EDITOR
 		UE_INTERNAL UE_API virtual Core::FSubsonicEventCollectionDefinition& GetMutableDefinition() override;
+
+		// Each edit of the collection begins here, transacted or not, so every executor gathers again what its actions observe
+		// (see Core::FSubsonicExecutor::MarkCollectionsEdited).
+		UE_API virtual bool Modify(bool bAlwaysMarkDirty = true) override;
 #endif // WITH_EDITOR
 
 		UE_API void SetDefinition(Core::FSubsonicEventCollectionDefinition&& Definition);

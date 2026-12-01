@@ -28,11 +28,9 @@
 #include "SubsonicDataStoreHandle.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicEventCollectionObjects.h"
-#include "SubsonicEditorUserSettings.h"
 #include "SubsonicGeneratorSourceContextCustomization.h"
 #include "SubsonicParameterStore.h"
 #include "SubsonicParameterStoreCustomization.h"
-#include "SubsonicPlayActionEventViewCustomization.h"
 #include "SubsonicSoundContainer.h"
 #include "Textures/SlateIcon.h"
 #include "UObject/StructOnScope.h"
@@ -159,27 +157,6 @@ namespace UE::Subsonic::Editor
 			return !Action || Action->IsPropertyVisible(PropertyName);
 		}
 
-		// Whether the card edits the member PropertyName of the action ActionHandle holds in place of the Inspector, as a
-		// lane's Loop toggle edits the playback mode (see FSoundContainerConsumer::PlaybackModePath) while the card has a lane
-		// and the action's type is not viewed in the Details panel.
-		bool IsActionPropertyOnCard(const IPropertyHandle& ActionHandle, FName PropertyName)
-		{
-			void* ActionData = nullptr;
-			if (PropertyName.IsNone() || !ActionHandle.IsValidHandle() || ActionHandle.GetValueData(ActionData) != FPropertyAccess::Success || !ActionData)
-			{
-				return false;
-			}
-
-			const FInstancedStruct& ActionInstance = *static_cast<const FInstancedStruct*>(ActionData);
-			const UScriptStruct* ActionStruct = ActionInstance.GetScriptStruct();
-			const UE::Subsonic::Core::FSubsonicEventActionBase* Action = ActionInstance.GetPtr<UE::Subsonic::Core::FSubsonicEventActionBase>();
-			const TOptional<PlayActionCardModel::FCardAction> CardAction = ActionStruct && Action
-				? PlayActionCardModel::FindCardAction(*Action, *ActionStruct)
-				: TOptional<PlayActionCardModel::FCardAction>();
-			return CardAction && CardAction->Consumer.PlaybackModePath == PropertyName && PlayActionCardModel::HasLane(*CardAction)
-				&& !GetDefault<USubsonicEditorUserSettings>()->AdvancedActionEventViewStructs.Contains(CardAction->ActionStruct.GetFName());
-		}
-
 		// Whether a binding drives the whole member PropertyName of the action ActionHandle holds.
 		bool IsActionPropertyBound(const IPropertyHandle& ActionHandle, FName PropertyName)
 		{
@@ -243,15 +220,15 @@ namespace UE::Subsonic::Editor
 					return &FieldRow;
 				};
 
-				// Asks the action whether it shows MemberName, and leaves a member the card edits to the card. A flattened
-				// shell's fields ask about the shell member they came from, so hiding the member hides all of them.
+				// Asks the action whether it shows MemberName. A flattened shell's fields ask about the shell member they came
+				// from, so hiding the member hides all of them.
 				auto BindMemberVisibility = [ActionHandle](IDetailPropertyRow* Row, FName MemberName)
 				{
 					if (Row)
 					{
 						Row->Visibility(TAttribute<EVisibility>::CreateLambda([ActionHandle, MemberName]()
 						{
-							return IsActionPropertyVisible(*ActionHandle, MemberName) && !IsActionPropertyOnCard(*ActionHandle, MemberName)
+							return IsActionPropertyVisible(*ActionHandle, MemberName)
 								? EVisibility::Visible
 								: EVisibility::Collapsed;
 						}));

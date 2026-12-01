@@ -106,6 +106,15 @@ namespace UE::Subsonic::Editor
 		// Whether a binding drives Sound mode's Sound, read from the action that holds the context.
 		bool IsSoundBound() const;
 
+		// False while a binding drives the whole container of an action that holds the context, of every one selected: the
+		// container's rows then show the binding's default, read-only, the values every wave plays with included, as the
+		// binding supplies all of them.
+		bool IsContainerUnbound() const;
+
+		// False while the entry at EntryIndex takes no edit: while the whole container is bound, or while a binding of its
+		// own supplies the entry's wave, which holds the entry's values at their defaults.
+		bool IsEntryValueEditable(int32 EntryIndex) const;
+
 		// False when the owning property's SourceParametersSoundClass metadata names a class the Sound is not
 		// of. Read when the rows are built; OnSoundChanged rebuilds them.
 		bool AreSourceParametersShown() const;
@@ -155,9 +164,10 @@ namespace UE::Subsonic::Editor
 		TSharedPtr<IPropertyHandle> SoundHandle;
 
 		// The container's members other than its entries.
-		TSharedPtr<IPropertyHandle> ContainerMetadataHandle;
+		TSharedPtr<IPropertyHandle> ContainerDataHandle;
 		TSharedPtr<IPropertyHandle> LoadBehaviorHandle;
 		TSharedPtr<IPropertyHandle> SoundModeHandle;
+		TSharedPtr<IPropertyHandle> PlaybackModeHandle;
 
 		TSharedPtr<IPropertyHandle> SourceParametersHandle;
 		TSharedPtr<FAssetThumbnailPool> ThumbnailPool;

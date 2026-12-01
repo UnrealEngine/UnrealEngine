@@ -22,8 +22,8 @@ namespace UE::Subsonic
 	 * Loads the waves of sound containers (see SubsonicSoundContainer.h) for the executors that play them, and keeps them
 	 * loaded while those executors are registered.
 	 *
-	 * As an executor registers, the data store requests, without waiting, every wave of each WithCollection container in
-	 * its collection's effective, enabled actions; SoundContainer::GatherWavesToLoadWithCollection finds them by reflection, so any
+	 * As an executor registers, the data store requests, without waiting, every wave of each WithParent container in
+	 * its collection's effective, enabled actions; SoundContainer::GatherWavesToLoadWithParent finds them by reflection, so any
 	 * action holding a container is covered. LoadWave gives a play its pick, loading it then if no request has, and
 	 * KeepWave keeps the pick that plays with the executor. Both let go of the waves as the executor unregisters. A playing
 	 * wave decodes through its own proxy, so letting go never cuts a sound that is still playing.
@@ -47,7 +47,7 @@ namespace UE::Subsonic
 
 		static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
-		// The wave of Container's entry at Index, loaded if it is not yet. A WithCollection container's wave loads here only
+		// The wave of Container's entry at Index, loaded if it is not yet. A WithParent container's wave loads here only
 		// if its request has not finished, or it was added after the executor registered, which warns. Null if the entry
 		// names no wave or the load fails. Only the pick that plays is kept (see KeepWave), so one set aside unplayed stays
 		// loaded only while something else holds it.
@@ -65,7 +65,7 @@ namespace UE::Subsonic
 
 		struct FExecutorWaves
 		{
-			// The request made as the executor registered; null when it had no WithCollection wave.
+			// The request made as the executor registered; null when it had no WithParent wave.
 			TSharedPtr<FStreamableHandle> Request;
 
 			// The picks the executor's plays played (see KeepWave).

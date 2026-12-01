@@ -6,7 +6,9 @@
 #include "HAL/CriticalSection.h"
 #include "Misc/CoreMiscDefines.h"
 #include "Misc/Optional.h"
+#include "Misc/TVariant.h"
 #include "SubsonicGeneratorSourceParameterStore.h"
+#include "SubsonicSoundContainer.h"
 #include "Templates/SharedPointer.h"
 
 
@@ -22,23 +24,43 @@ namespace UE::Subsonic
 
 	using FRelayPayload = TSharedPtr<FGeneratorSourceParameterStore>;
 
-	// Typed command for the per-device command queue on FSubsonicRelay. Commands are expected to be added on the game thread but can
-	//  be safely added from other threads. All commands in one game tick are pushed to the audio render thread in a single batch.
+	// Typed command for the per-device command queue on FSubsonicRelay: a target generator and one command for it, which
+	// holds only its own data. Commands are expected to be added on the game thread but can be safely added from other
+	// threads. All commands in one game tick are pushed to the audio render thread in a single batch.
 	struct FRelayCommand
 	{
-		enum class EType : uint8
+		// Applies Payload's parameters to the target.
+		struct FSetParameters
 		{
-			SetParameters,
-			Play,
-			Stop
+			FRelayPayload Payload;
 		};
 
-		EType Type = EType::SetParameters;
-		FRelayPayload Payload;
-		TSharedPtr<FSubsonicGenerator> Target;
+		// Sends the target a live update of its level, pitch and filters (see FSubsonicGenerator::ApplyLevels).
+		struct FSetLevels
+		{
+			SoundContainer::FGeneratorLevels Levels;
+		};
 
-		// Stop only: the release this stop takes in place of the target's own ReleaseTime.
-		TOptional<float> ReleaseTime;
+		// Starts the target.
+		struct FPlay
+		{
+		};
+
+		// Stops the target, with ReleaseTime, if set, in place of the target's own release.
+		struct FStop
+		{
+			TOptional<float> ReleaseTime;
+		};
+
+		template <typename CommandType>
+		FRelayCommand(TSharedPtr<FSubsonicGenerator> InTarget, CommandType&& InCommand)
+			: Target(MoveTemp(InTarget))
+			, Command(TInPlaceType<std::decay_t<CommandType>>(), Forward<CommandType>(InCommand))
+		{
+		}
+
+		TSharedPtr<FSubsonicGenerator> Target;
+		TVariant<FSetParameters, FSetLevels, FPlay, FStop> Command;
 	};
 
 	// Per-device object responsible for communicating state changes to the audio render thread.

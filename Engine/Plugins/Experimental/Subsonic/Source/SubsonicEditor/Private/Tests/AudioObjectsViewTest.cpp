@@ -9,9 +9,11 @@
 #include "SubsonicDataStoreHandle.h"
 #include "SubsonicEditorTestTransactions.h"
 #include "SubsonicEventCollection.h"
+#include "SubsonicEventCollectionEditor.h"
 #include "SubsonicEventCollectionObjects.h"
 #include "SubsonicEventCollectionViews.h"
 #include "SubsonicParameterStore.h"
+#include "SubsonicSoundContainer.h"
 #include "SubsonicValidation.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
@@ -319,6 +321,44 @@ namespace UE::Subsonic::Editor::Test
 			// A namespace clash names the event and the collection parameter of its name, and shows on the parameter's row.
 			Parameters.GetParameters().AddProperty("Play", EPropertyBagPropertyType::Float);
 			ASSERT_THAT(IsTrue(CollectParameterDiagnostics(*Collection).Contains("Play")));
+		}
+
+		TEST_METHOD(AnEditInTheVariablesTabNamesTheParameterItChanged)
+		{
+			// The Details panel chains an edit from the collection's store through its bag and the bag's Value to the parameter,
+			// and on into the parameter for a member of a UStruct one. The audition updates the bindings on the name it finds.
+			FInstancedPropertyBag Bag;
+			Bag.AddProperty("Pitch", EPropertyBagPropertyType::Float);
+			Bag.AddProperty("Sounds", EPropertyBagPropertyType::Struct, FSoundContainer::StaticStruct());
+			const FPropertyBagPropertyDesc* PitchDesc = Bag.FindPropertyDescByName("Pitch");
+			const FPropertyBagPropertyDesc* SoundsDesc = Bag.FindPropertyDescByName("Sounds");
+			ASSERT_THAT(IsTrue(PitchDesc && PitchDesc->CachedProperty && SoundsDesc && SoundsDesc->CachedProperty));
+			CA_ASSUME(PitchDesc && SoundsDesc);
+
+			FProperty* StoreProperty = Core::FSubsonicEventCollectionDefinition::StaticStruct()->FindPropertyByName(Core::FSubsonicEventCollectionDefinition::GetParametersPropertyName());
+			FProperty* BagProperty = FSubsonicParameterStore::StaticStruct()->FindPropertyByName(FSubsonicParameterStore::GetParametersPropertyName());
+			FProperty* ValueProperty = FInstancedPropertyBag::StaticStruct()->FindPropertyByName("Value");
+			FProperty* ModeProperty = FSoundContainer::StaticStruct()->FindPropertyByName("Mode");
+			ASSERT_THAT(IsTrue(StoreProperty && BagProperty && ValueProperty && ModeProperty));
+
+			FProperty* Pitch = const_cast<FProperty*>(PitchDesc->CachedProperty);
+			FProperty* Sounds = const_cast<FProperty*>(SoundsDesc->CachedProperty);
+			const auto NameEditedBy = [](std::initializer_list<FProperty*> Properties)
+			{
+				FEditPropertyChain Chain;
+				for (FProperty* Property : Properties)
+				{
+					Chain.AddTail(Property);
+				}
+				return FindEditedParameterName(Chain);
+			};
+			ASSERT_THAT(AreEqual(FName("Pitch"), NameEditedBy({ StoreProperty, BagProperty, ValueProperty, Pitch })));
+			ASSERT_THAT(AreEqual(FName("Sounds"), NameEditedBy({ StoreProperty, BagProperty, ValueProperty, Sounds, ModeProperty })));
+			ASSERT_THAT(AreEqual(FName("Pitch"), NameEditedBy({ StoreProperty, BagProperty, Pitch })));
+
+			// An edit of the whole bag, as a paste over it, names none, so the audition updates the bindings on every parameter.
+			ASSERT_THAT(IsTrue(NameEditedBy({ StoreProperty, BagProperty, ValueProperty }).IsNone()));
+			ASSERT_THAT(IsTrue(NameEditedBy({ StoreProperty, BagProperty }).IsNone()));
 		}
 	};
 } // namespace UE::Subsonic::Editor::Test

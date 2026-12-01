@@ -131,17 +131,26 @@ namespace UE::Subsonic::Core
 
 	void FSubsonicEventActionBase::AddPropertyBinding(FName ParameterName, FName PropertyPath)
 	{
+		// What the collection's actions observe can change (see FSubsonicExecutor::MarkCollectionsEdited).
+		FSubsonicExecutor::MarkCollectionsEdited();
+
 		RemovePropertyBinding(PropertyPath);
 		Bindings.FindOrAdd(ParameterName).Properties.AddUnique(PropertyPath);
 	}
 
 	bool FSubsonicEventActionBase::RemoveAllPropertyBindingsToParameter(FName ParameterName)
 	{
+		// What the collection's actions observe can change (see FSubsonicExecutor::MarkCollectionsEdited).
+		FSubsonicExecutor::MarkCollectionsEdited();
+
 		return Bindings.Remove(ParameterName) > 0;
 	}
 
 	void FSubsonicEventActionBase::RemovePropertyBinding(FName PropertyPath)
 	{
+		// What the collection's actions observe can change (see FSubsonicExecutor::MarkCollectionsEdited).
+		FSubsonicExecutor::MarkCollectionsEdited();
+
 		TArray<FName> ToRemove;
 		for (TPair<FName, FSubsonicEventActionBoundProperties>& Pair : Bindings)
 		{
@@ -172,11 +181,17 @@ namespace UE::Subsonic::Core
 #if WITH_EDITOR
 	void FSubsonicEventActionDefinition::SetAction(TInstancedStruct<FSubsonicEventActionBase> NewAction)
 	{
+		// What the collection's actions observe can change (see FSubsonicExecutor::MarkCollectionsEdited).
+		FSubsonicExecutor::MarkCollectionsEdited();
+
 		Action = MoveTemp(NewAction);
 	}
 
 	void FSubsonicEventActionDefinition::SetEnabled(bool bInEnabled)
 	{
+		// What the collection's actions observe can change (see FSubsonicExecutor::MarkCollectionsEdited).
+		FSubsonicExecutor::MarkCollectionsEdited();
+
 		bEnabled = bInEnabled;
 	}
 
@@ -390,6 +405,9 @@ namespace UE::Subsonic::Core
 #if WITH_EDITOR
 	FSubsonicEventActionDefinition* FSubsonicEventCollectionDefinition::AddAction(const FEventHandle& InHandle, int32 InsertIndex)
 	{
+		// What the collection's actions observe can change (see FSubsonicExecutor::MarkCollectionsEdited).
+		FSubsonicExecutor::MarkCollectionsEdited();
+
 		if (FSubsonicEvent* Event = FindMutableEvent(InHandle))
 		{
 			TArray<FSubsonicEventActionDefinition>& ActionCollection = Event->GetMutableActionCollection();
@@ -406,6 +424,9 @@ namespace UE::Subsonic::Core
 
 	FSubsonicEvent* FSubsonicEventCollectionDefinition::AddEvent(FName InName, FSubsonicEvent NewEvent)
 	{
+		// What the collection's actions observe can change (see FSubsonicExecutor::MarkCollectionsEdited).
+		FSubsonicExecutor::MarkCollectionsEdited();
+
 		if (ContainsEvent(InName))
 		{
 			return nullptr;
@@ -416,6 +437,9 @@ namespace UE::Subsonic::Core
 
 	void FSubsonicEventCollectionDefinition::BindAllParameters()
 	{
+		// What the collection's actions observe can change (see FSubsonicExecutor::MarkCollectionsEdited).
+		FSubsonicExecutor::MarkCollectionsEdited();
+
 		SyncAudioHandles();
 
 		// Each binding takes the value of the parameter it reads, the event's own, the collection's or an inherited
@@ -447,13 +471,41 @@ namespace UE::Subsonic::Core
 		return bBindingsRemoved;
 	}
 
+	void FSubsonicEventCollectionDefinition::RememberParameterNames()
+	{
+#if WITH_EDITORONLY_DATA
+		Parameters.RememberParameterNames();
+		for (TPair<FName, FSubsonicEvent>& EventPair : Events)
+		{
+			EventPair.Value.Parameters.RememberParameterNames();
+		}
+#endif // WITH_EDITORONLY_DATA
+	}
+
 	bool FSubsonicEventCollectionDefinition::RemoveStaleBindings(const FCollectionHandle& ParentHandle, bool bPromptRemoval)
 	{
+		// What the collection's actions observe can change (see FSubsonicExecutor::MarkCollectionsEdited).
+		FSubsonicExecutor::MarkCollectionsEdited();
+
 #if WITH_EDITORONLY_DATA
 		using EStaleBindingResponse = BindingUtils::EStaleBindingResponse;
 		using FStalePropertyHandle = BindingUtils::FStalePropertyHandle;
 
 		SyncAudioHandles();
+
+		// Once the bindings name the parameters as they stand, the stores remember those names, so a later rename in place
+		// is told apart from another parameter of its type (see BindingUtils::FindRenameCandidate). Each store first moves
+		// the access levels of the parameters renamed since, which the rename left under the old names.
+		const auto RememberParameterNames = [this]()
+		{
+			Parameters.MoveAccessToRenamedParameters();
+			Parameters.RememberParameterNames();
+			for (TPair<FName, FSubsonicEvent>& EventPair : Events)
+			{
+				EventPair.Value.Parameters.MoveAccessToRenamedParameters();
+				EventPair.Value.Parameters.RememberParameterNames();
+			}
+		};
 
 		// Check for stale bindings caused by structural changes (type or name changes) to parameter bags.
 		const TMap<FName, TArray<FStalePropertyHandle>> StaleBindings = BindingUtils::FindStaleBindings(*this, ParentHandle);
@@ -505,12 +557,14 @@ namespace UE::Subsonic::Core
 							}
 						}
 					}
+					RememberParameterNames();
 					return true;
 				}
 			}
 		}
 		else
 		{
+			RememberParameterNames();
 			return false;
 		}
 
@@ -528,6 +582,7 @@ namespace UE::Subsonic::Core
 			}
 		}
 
+		RememberParameterNames();
 		return true;
 #else // !WITH_EDITORONLY_DATA
 		return false;
@@ -1007,6 +1062,9 @@ namespace UE::Subsonic::Core
 
 	void FSubsonicEventCollectionDefinition::AddReferencedCollection(TScriptInterface<Core::ISubsonicEventCollectionCore> Reference)
 	{
+		// What the collection's actions observe can change (see FSubsonicExecutor::MarkCollectionsEdited).
+		FSubsonicExecutor::MarkCollectionsEdited();
+
 		if (Reference)
 		{
 			CollectionReferences.Add(MoveTemp(Reference));
@@ -1015,6 +1073,9 @@ namespace UE::Subsonic::Core
 
 	bool FSubsonicEventCollectionDefinition::RemoveReferencedCollectionById(uint32 ReferencedCollectionId)
 	{
+		// What the collection's actions observe can change (see FSubsonicExecutor::MarkCollectionsEdited).
+		FSubsonicExecutor::MarkCollectionsEdited();
+
 		const int32 NumRemoved = CollectionReferences.RemoveAll(
 			[ReferencedCollectionId](const TScriptInterface<Core::ISubsonicEventCollectionCore>& Ref)
 			{
@@ -1258,6 +1319,9 @@ namespace UE::Subsonic::Core
 #if WITH_EDITOR
 	bool FSubsonicEventCollectionDefinition::RemoveAction(const FActionHandle& InHandle)
 	{
+		// What the collection's actions observe can change (see FSubsonicExecutor::MarkCollectionsEdited).
+		FSubsonicExecutor::MarkCollectionsEdited();
+
 		if (FSubsonicEvent* Event = FindMutableEvent(InHandle.Event))
 		{
 			TArray<FSubsonicEventActionDefinition>& Actions = Event->GetMutableActionCollection();
@@ -1273,6 +1337,9 @@ namespace UE::Subsonic::Core
 
 	bool FSubsonicEventCollectionDefinition::RemoveEvent(const FEventHandle& InHandle)
 	{
+		// What the collection's actions observe can change (see FSubsonicExecutor::MarkCollectionsEdited).
+		FSubsonicExecutor::MarkCollectionsEdited();
+
 		if (InHandle.Collection.CollectionId == CollectionId)
 		{
 			return Events.Remove(InHandle.EventName) > 0;

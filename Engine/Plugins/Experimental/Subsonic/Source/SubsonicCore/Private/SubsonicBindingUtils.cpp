@@ -594,8 +594,8 @@ namespace UE::Subsonic::Core::BindingUtils
 	{
 		// The property each stale binding drives, with the event whose action holds it. Each entry's path resolves as
 		// FindStaleBindings resolves it, so a nested, instanced or array-element path (e.g.
-		// "Context.Sounds.SoundData[0].Metadata.AttackTime") gives its leaf property, where a lookup among the action's own
-		// members would find none and leave every such binding behind on a rename.
+		// "Context.Sounds.SoundData[0].EntryData.AttackTime") gives its leaf property, where a lookup among the
+		// action's own members would find none and leave every such binding behind on a rename.
 		struct FStaleTarget
 		{
 			const FSubsonicEvent* Event = nullptr;
@@ -627,6 +627,37 @@ namespace UE::Subsonic::Core::BindingUtils
 		if (StaleTargets.IsEmpty())
 		{
 			return NAME_None;
+		}
+
+		// A parameter renamed in place keeps its ID, so the one that had OldParamName's ID takes its bindings, if it can drive
+		// every stale target and each reads it under its new name (see FSubsonicParameterStore::FindRenamedParameter). This
+		// settles a rename the search by type below finds ambiguous, as when another parameter of the type is bound nowhere.
+		const auto FindRenamedInStore = [&Definition, &StaleTargets, OldParamName](const FSubsonicParameterStore& Store)
+		{
+			const FName Renamed = Store.FindRenamedParameter(OldParamName);
+			const FPropertyBagPropertyDesc* Desc = Renamed.IsNone() ? nullptr : Store.FindPropertyDescByName(Renamed);
+			const bool bTakesEveryBinding = Desc && Desc->CachedProperty && Algo::AllOf(StaleTargets, [&Definition, &Store, Desc, Renamed](const FStaleTarget& Target)
+			{
+				return ArePropertiesBindingCompatible(Desc->CachedProperty, Target.Property)
+					&& FindBindingSource(Definition, Target.Event, Renamed, *Target.Property).Store == &Store;
+			});
+			return bTakesEveryBinding ? Renamed : FName();
+		};
+
+		if (const FName Renamed = FindRenamedInStore(Definition.GetParameters()); !Renamed.IsNone())
+		{
+			return Renamed;
+		}
+
+		if (StaleEventNames.Num() == 1)
+		{
+			if (const FSubsonicEvent* Event = Definition.FindEvent(*StaleEventNames.CreateConstIterator()))
+			{
+				if (const FName Renamed = FindRenamedInStore(Event->GetParameters()); !Renamed.IsNone())
+				{
+					return Renamed;
+				}
+			}
 		}
 
 		// Collect all parameter names referenced by ANY binding across the ENTIRE collection,

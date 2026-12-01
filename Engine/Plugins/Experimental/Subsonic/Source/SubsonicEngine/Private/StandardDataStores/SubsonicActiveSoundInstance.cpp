@@ -230,7 +230,7 @@ namespace UE::Subsonic
 		return PitchMultiplier * (Sound ? Sound->GetPitchMultiplier() : 1.0f);
 	}
 
-	void FSubsonicActiveSoundInstance::StartWindowEnd(const FSoundContainerEntryPlaybackMetadata& Entry)
+	void FSubsonicActiveSoundInstance::StartWindowEnd(const FSoundContainerEntryPlaybackData& Entry)
 	{
 		ClearWindowEnd();
 
@@ -263,7 +263,7 @@ namespace UE::Subsonic
 		ScheduleWindowEnd();
 	}
 
-	void FSubsonicActiveSoundInstance::UpdateWindowEnd(const FSoundContainerEntryPlaybackMetadata& Entry)
+	void FSubsonicActiveSoundInstance::UpdateWindowEnd(const FSoundContainerEntryPlaybackData& Entry)
 	{
 		if (!WindowEnd.IsSet())
 		{
@@ -294,7 +294,7 @@ namespace UE::Subsonic
 	{
 		check(WindowEnd.IsSet());
 
-		FSoundContainerEntryPlaybackMetadata Window;
+		FSoundContainerEntryPlaybackData Window;
 		Window.StopTime = WindowEnd->StopTime;
 		Window.DecayTime = WindowEnd->DecayTime;
 		const float Played = bIsPaused ? 0.0f : static_cast<float>(FPlatformTime::Seconds() - WindowEnd->AnchorSeconds) * WindowEnd->PlaybackRate;
@@ -498,6 +498,12 @@ namespace UE::Subsonic
 
 	void FSubsonicActiveSoundInstance::SetSound(USoundBase* InSound)
 	{
+		// The container play describes the sound it started, so a sound set in its place takes no live update meant for that
+		// one; a play sets its record after its sound.
+		if (InSound != Sound)
+		{
+			ContainerPlay.Reset();
+		}
 		Sound = InSound;
 
 		// A playing sound restarts on the new asset from the top, as UAudioComponent::SetSound stops and plays a component

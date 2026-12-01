@@ -134,10 +134,12 @@ namespace UE::Subsonic
 
 		// Defer until the graph is ready (matters only for MetaSound paths; the wave path sets
 		// bGraphReady=true in its constructor). Once ready, OnGenerateAudio drains DeferredParams.
-		if (!bGraphReady.load(std::memory_order_acquire))
+		const bool bIsGraphReady = bGraphReady.load(std::memory_order_acquire);
+
+		// If the graph went ready since values were deferred, then they apply first, since these are newer.
+		if (bIsGraphReady)
 		{
-			DeferredParams = MakeShared<FGeneratorSourceParameterStore>(Store);
-			return;
+			ApplyDeferredParameters();
 		}
 
 		const TMap<FName, FBuiltInParamHandler>& BuiltInParams = GetBuiltInParams();
@@ -155,18 +157,119 @@ namespace UE::Subsonic
 
 			if (const FBuiltInParamHandler* Handler = BuiltInParams.Find(Desc.Name))
 			{
-				(this->**Handler)(FloatValue);
+				if (bIsGraphReady)
+				{
+					(this->**Handler)(FloatValue);
+				}
+				else
+				{
+					DeferParameter(Desc.Name, FloatValue);
+				}
 			}
 		}
 	}
 
+	void FSubsonicGenerator::ApplyLevels(const SoundContainer::FGeneratorLevels& Levels)
+	{
+		using SoundContainer::ELevels;
+
+		// The stacked values are plain values the handlers read, so they take the update at once.
+		StackedVolumeDecibels = EnumHasAnyFlags(Levels.EntryLevels, ELevels::Volume) ? Levels.EntryVolume : StackedVolumeDecibels;
+		StackedPitchSemitones = EnumHasAnyFlags(Levels.EntryLevels, ELevels::PitchShift) ? Levels.EntryPitchShift : StackedPitchSemitones;
+		StackedLowpassHertz = EnumHasAnyFlags(Levels.EntryLevels, ELevels::LowpassCutoff) ? Levels.EntryLowpassCutoff : StackedLowpassHertz;
+		StackedHighpassHertz = EnumHasAnyFlags(Levels.EntryLevels, ELevels::HighpassCutoff) ? Levels.EntryHighpassCutoff : StackedHighpassHertz;
+
+		const bool bIsGraphReady = bGraphReady.load(std::memory_order_acquire);
+		if (bIsGraphReady)
+		{
+			ApplyDeferredParameters();
+		}
+
+		// Each level either moved re-applies its shared value, which stacks with the stacked one: the update's if the shared
+		// value moved, and otherwise the one the handler last took, which a Set Parameters after the play can have set.
+		struct FLevelValues
+		{
+			ELevels Level;
+			FName Name;
+			float Shared;
+			float LastShared;
+		};
+		const FLevelValues LevelValues[] =
+		{
+			{ ELevels::Volume, BuiltInParameters::Volume, Levels.Volume, SharedVolumeDecibels },
+			{ ELevels::PitchShift, BuiltInParameters::PitchShift, Levels.PitchShift, SharedPitchSemitones },
+			{ ELevels::LowpassCutoff, BuiltInParameters::LowpassCutoff, Levels.LowpassCutoff, SharedLowpassHertz },
+			{ ELevels::HighpassCutoff, BuiltInParameters::HighpassCutoff, Levels.HighpassCutoff, SharedHighpassHertz }
+		};
+		const TMap<FName, FBuiltInParamHandler>& BuiltInParams = GetBuiltInParams();
+		for (const FLevelValues& Values : LevelValues)
+		{
+			const bool bSharedMoved = EnumHasAnyFlags(Levels.SharedLevels, Values.Level);
+			if (!bSharedMoved && !EnumHasAnyFlags(Levels.EntryLevels, Values.Level))
+			{
+				continue;
+			}
+
+			const float Shared = bSharedMoved ? Values.Shared : Values.LastShared;
+			if (!bIsGraphReady)
+			{
+				// A shared value waiting for the graph applies with the new stacked value once it is ready.
+				const bool bIsDeferred = DeferredParams.ContainsByPredicate([&Values](const TPair<FName, float>& Deferred)
+				{
+					return Deferred.Key == Values.Name;
+				});
+				if (bSharedMoved || !bIsDeferred)
+				{
+					DeferParameter(Values.Name, Shared);
+				}
+			}
+			else if (const FBuiltInParamHandler* Handler = BuiltInParams.Find(Values.Name))
+			{
+				(this->**Handler)(Shared);
+			}
+		}
+	}
+
+	void FSubsonicGenerator::DeferParameter(const FName Name, const float Value)
+	{
+		for (TPair<FName, float>& Deferred : DeferredParams)
+		{
+			if (Deferred.Key == Name)
+			{
+				Deferred.Value = Value;
+				return;
+			}
+		}
+		DeferredParams.Emplace(Name, Value);
+	}
+
+	void FSubsonicGenerator::ApplyDeferredParameters()
+	{
+		if (DeferredParams.IsEmpty())
+		{
+			return;
+		}
+
+		const TMap<FName, FBuiltInParamHandler>& BuiltInParams = GetBuiltInParams();
+		for (const TPair<FName, float>& Deferred : DeferredParams)
+		{
+			if (const FBuiltInParamHandler* Handler = BuiltInParams.Find(Deferred.Key))
+			{
+				(this->**Handler)(Deferred.Value);
+			}
+		}
+		DeferredParams.Reset();
+	}
+
 	void FSubsonicGenerator::SetVolume(float dB)
 	{
+		SharedVolumeDecibels = dB;
 		VolumeLinear = Audio::ConvertToLinear(SoundContainer::StackDecibels(dB, StackedVolumeDecibels));
 	}
 
 	void FSubsonicGenerator::SetPitchShift(float SharedSemitones)
 	{
+		SharedPitchSemitones = SharedSemitones;
 		constexpr int32 PitchShiftInterpolationFrames = 64;
 		const float Semitones = SoundContainer::StackSemitones(SharedSemitones, StackedPitchSemitones);
 
@@ -183,6 +286,7 @@ namespace UE::Subsonic
 
 	void FSubsonicGenerator::SetHighpassCutoff(float SharedFreqHz)
 	{
+		SharedHighpassHertz = SharedFreqHz;
 		const float FreqHz = SoundContainer::StackHighpassCutoff(SharedFreqHz, StackedHighpassHertz);
 		if (FreqHz <= 0.0f)
 		{
@@ -197,6 +301,7 @@ namespace UE::Subsonic
 
 	void FSubsonicGenerator::SetLowpassCutoff(float SharedFreqHz)
 	{
+		SharedLowpassHertz = SharedFreqHz;
 		const float FreqHz = SoundContainer::StackLowpassCutoff(SharedFreqHz, StackedLowpassHertz);
 		if (FreqHz <= 0.0f || FreqHz >= SampleRate * 0.5f)
 		{
@@ -294,7 +399,7 @@ namespace UE::Subsonic
 		Source = InSource;
 	}
 
-	void FSubsonicGenerator::SetStackedValues(const FSoundContainerEntryPlaybackMetadata& InStackedValues)
+	void FSubsonicGenerator::SetStackedValues(const FSoundContainerEntryPlaybackData& InStackedValues)
 	{
 		StackedVolumeDecibels = InStackedValues.Volume;
 		StackedPitchSemitones = InStackedValues.PitchShift;
@@ -411,11 +516,7 @@ namespace UE::Subsonic
 		// Apply deferred params once graph becomes ready.
 		if (bGraphReady.load(std::memory_order_acquire))
 		{
-			if (DeferredParams)
-			{
-				ApplyParameters(*DeferredParams);
-				DeferredParams.Reset();
-			}
+			ApplyDeferredParameters();
 
 			// A graph that is not ready renders silence, so the onset is the first block after it is.
 			if (!bHasOnsetStarted && WaveGenerator.IsValid())

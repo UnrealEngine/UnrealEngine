@@ -26,6 +26,41 @@ namespace UE::Subsonic::Test
 		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const override;
 	};
 
+	// Observes the bindings on Level and not those on Unobserved, and records each change of a bound value it hears of, with
+	// Level as the context then resolves it, so a test can see which changes reach an action. Hidden keeps it out of the
+	// editor's Add Action menu.
+	USTRUCT(meta = (Hidden))
+	struct FSubsonicObservingTestAction : public Core::FSubsonicEventActionBase
+	{
+		GENERATED_BODY()
+
+		UPROPERTY()
+		float Level = 0.0f;
+
+		UPROPERTY()
+		float Unobserved = 0.0f;
+
+		struct FNotification
+		{
+			Core::FActionHandle Action;
+			TArray<FName> ParameterNames;
+			TArray<FName> PropertyPaths;
+			TArray<uint32> Keys;
+			float Level = 0.0f;
+		};
+
+		// The key Level's binding takes, which each of its changes carries back.
+		static constexpr uint32 LevelKey = 7;
+
+		static TArray<FNotification>& GetNotifications();
+
+		virtual bool ObservesBoundValue(FName PropertyPath, uint32& OutKey) const override;
+		virtual void OnBoundValuesChanged(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext, TConstArrayView<Core::FObservedBindingChange> Changes) const override;
+
+	protected:
+		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const override { }
+	};
+
 	// Holds a sound container and resolves it as an action does, so a test can see how the bindings nested in it overlay.
 	// Hidden keeps it out of the editor's Add Action menu.
 	USTRUCT(meta = (Hidden))

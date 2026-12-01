@@ -98,10 +98,11 @@ namespace UE::Subsonic
 			ConformSoundsToMode();
 		}
 
-		// What Play Sound plays from a container: what Play Source plays, a plain wave alone or picked by a selector, or a
-		// MetaSound alone. It reads FSoundContainerPlaybackMetadata from the container and FSoundContainerEntryPlaybackMetadata
-		// from each entry, except an entry's ReleaseTime: a sound has no release. It cannot end a wave at a point in it
-		// either, so a timer ends an entry's window (see FSubsonicActiveSoundInstance::StartWindowEnd).
+		// What Play Sound plays from a container: what Play Source plays, a plain wave alone or picked by a selector,
+		// or a MetaSound alone. It reads FSoundContainerPlaybackData from the container and
+		// FSoundContainerEntryPlaybackData from each entry, except an entry's ReleaseTime: a sound has no
+		// release. It cannot end a wave at a point in it either, so a timer ends an entry's window (see
+		// FSubsonicActiveSoundInstance::StartWindowEnd).
 		static const FSoundContainerRules& GetSoundRules();
 
 		// Conforms Sounds to its mode under GetSoundRules (see FSoundContainer::Conform).
@@ -166,6 +167,16 @@ namespace UE::Subsonic
 
 		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const override;
 
+		// A playing sound takes the level, pitch and filters of the container's shared values and of its entries, and what
+		// holds them, a MetaSound's inputs, and the attenuation. The window and the fade in shape only its start, and a
+		// wave only the next play. The key says which (see SoundContainer::FLiveValueKey).
+		virtual bool ObservesBoundValue(FName PropertyPath, uint32& OutKey) const override;
+
+		// Brings each sound the action started under its handle that still plays, addressable or released, in line with the
+		// bindings that changed: a wave's level, pitch and filters, moved by the random amounts its play picked (see
+		// SoundContainer::FPlayLevelUpdater), a MetaSound's inputs, and the attenuation. A value its event passed stays.
+		virtual void OnBoundValuesChanged(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext, TConstArrayView<Core::FObservedBindingChange> Changes) const override;
+
 		// Action-relative binding path of Context's sound container, "Context.Sounds".
 		static FName MakeSoundsPropertyPath();
 
@@ -177,9 +188,9 @@ namespace UE::Subsonic
 		virtual const FSlateBrush* GetEditorIcon() const override;
 		virtual void IsDataValid(const Core::FSubsonicEventCollectionDefinition& Definition, const Core::FSubsonicEvent& OwningEvent, int32 ActionIndex, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const override;
 
-		// Shows PlaybackMode unless Sound mode's sound is a MetaSound, which plays as its graph does, and TriggerMode and
-		// MaxCount unless the sound plays until stopped, which the next play stops: a looping wave, or a MetaSound that does
-		// not declare the OneShot interface.
+		// Shows TriggerMode and MaxCount unless the sound plays until stopped, which the next play stops: a wave its container
+		// loops (see FSoundContainer::PlaybackMode), or a MetaSound that does not declare the OneShot interface. Both show
+		// while a binding supplies the sound, as a play can get another kind of sound, or another playback mode.
 		virtual bool IsPropertyVisible(FName PropertyName) const override;
 
 		virtual void OnPostLoad() override;
@@ -205,11 +216,6 @@ namespace UE::Subsonic
 		// Count of 1 plays one sound at a time.
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding, ClampMin = "1", UIMin = "1"))
 		int32 MaxCount = 4;
-
-		// Whether a wave plays once or loops until a Stop Sound. A loop plays the whole wave: its entry's StartTime applies
-		// to the first pass only, and it has no window end. A MetaSound plays as its graph does.
-		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
-		ESubsonicPlaybackMode PlaybackMode = ESubsonicPlaybackMode::OneShot;
 
 		// What plays. SourceParametersSoundClass hides the MetaSound store while the sound is a wave, and a sound has no
 		// release for the store to set.

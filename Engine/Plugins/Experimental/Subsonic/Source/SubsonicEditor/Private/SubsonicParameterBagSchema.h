@@ -9,12 +9,13 @@
 namespace UE::Subsonic::Editor
 {
 	// Property-bag schema for Subsonic Collection and Event parameter stores. Constrains the authorable
-	// parameter types to those a Subsonic parameter carries end to end: the MetaSound value types that
-	// also map to an FAudioParameter for Sound actions (Bool, Int32, Float, String, and the
-	// object/asset classes MetaSound registers or that a registered Subsonic action or modifier declares
-	// as a bindable object property), authored as single values, arrays, or sets. Map containers and
-	// every other type (Byte, Int64, Name, Text, Struct, Interface, Class, etc.) are dropped from the
-	// type selector.
+	// parameter types to those a binding takes: the MetaSound value types that also map to an
+	// FAudioParameter for Sound actions (Bool, Int32, Float, String, and the object/asset classes MetaSound
+	// registers or that a registered Subsonic action or modifier declares as a bindable object property),
+	// authored as single values or arrays, objects also as sets, and the sound container, as a single value,
+	// which a binding on a play action's whole container takes. Map containers, sets of values, and every
+	// other type (Byte, Int64, Name, Text, Vector, Rotator, Transform and any other Struct, Interface, Class,
+	// etc.) are dropped from the type selector.
 	UCLASS()
 	class USubsonicParameterBagSchema : public UPropertyBagSchema
 	{
@@ -32,8 +33,9 @@ namespace UE::Subsonic::Editor
 		UFUNCTION()
 		static bool IsPinTypeAccepted(FEdGraphPinType InPinType, bool bIsChild);
 
-		// Restricts containers to single values, arrays, and sets. Sets are offered because engine audio
-		// properties such as concurrency and modulators are authored as object sets.
+		// Restricts containers to those a binding takes: single values; arrays of value and object types,
+		// which MetaSound array inputs take; and sets of objects alone, as engine audio properties such as
+		// concurrency and modulators are authored. The sound container is a single value only.
 		virtual bool SupportsPinTypeContainer(TWeakPtr<const FEdGraphSchemaAction> SchemaAction, const FEdGraphPinType& PinType, const EPinContainerType& ContainerType) const override;
 	};
 } // namespace UE::Subsonic::Editor

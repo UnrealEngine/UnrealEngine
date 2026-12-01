@@ -3,6 +3,10 @@
 #include "SubsonicAudioParameterConversion.h"
 
 #include "AudioParameter.h"
+#include "MetasoundFrontendDataTypeRegistry.h"
+#include "MetasoundFrontendDocument.h"
+#include "MetasoundSource.h"
+#include "Sound/SoundBase.h"
 #include "StructUtils/PropertyBag.h"
 
 namespace UE::Subsonic
@@ -176,5 +180,43 @@ namespace UE::Subsonic
 		}
 
 		return false;
+	}
+
+	TSet<FName> GetConsumedFloatInputNames(USoundBase* Sound)
+	{
+		using namespace Metasound::Frontend;
+
+		TSet<FName> Names;
+		UMetaSoundSource* MetaSound = Cast<UMetaSoundSource>(Sound);
+		if (!MetaSound)
+		{
+			return Names;
+		}
+
+		// The defaults name the inputs parameters can reach, leaving out those an interface routes elsewhere.
+		MetaSound->InitResources();
+		TArray<FAudioParameter> Defaults;
+		if (!Sound->GetAllDefaultParameters(Defaults))
+		{
+			return Names;
+		}
+
+		const IDataTypeRegistry& DataTypeRegistry = IDataTypeRegistry::Get();
+		for (const FMetasoundFrontendClassInput& Input : MetaSound->GetConstDocument().RootGraph.GetDefaultInterface().Inputs)
+		{
+			// If the graph reads the input by value, as a constructor input does, or its type is not transmittable or does not
+			// parse a float, then the transmitter drops a float sent to it, since it sets only transmittable inputs read by
+			// reference.
+			FDataTypeRegistryInfo Info;
+			if (Input.AccessType == EMetasoundFrontendVertexAccessType::Reference
+				&& DataTypeRegistry.GetDataTypeInfo(Input.TypeName, Info)
+				&& Info.bIsTransmittable
+				&& Info.bIsFloatParsable
+				&& FAudioParameter::FindParam(Defaults, Input.Name))
+			{
+				Names.Add(Input.Name);
+			}
+		}
+		return Names;
 	}
 } // namespace UE::Subsonic

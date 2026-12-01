@@ -298,6 +298,15 @@ namespace UE::Subsonic
 				});
 			}
 
+			void ForEachInstance(const Core::FExecutorScopeKey& InKey, const FName Name, TFunctionRef<void(FSubsonicActiveSoundInstance&)> Visitor) const
+			{
+				const FInstanceActiveSoundsPtr* Instances = Sounds.Find(InKey, Name);
+				if (Instances && Instances->IsValid())
+				{
+					(*Instances)->ForEachInstance(Visitor);
+				}
+			}
+
 			void ForEachInstance(const Core::FExecutorScopeKey& InKey, TFunctionRef<void(FSubsonicActiveSoundInstance&)> Visitor)
 			{
 				Sounds.ForEach(InKey, [&Visitor](FName, FInstanceActiveSoundsPtr& Instances)
@@ -443,6 +452,11 @@ namespace UE::Subsonic
 		{
 			Visitor(Instance);
 		});
+	}
+
+	void USubsonicActiveSoundDataStore::ForEachActiveSound(const Core::FExecutorScopeKey& InKey, const FName Name, TFunctionRef<void(FSubsonicActiveSoundInstance&)> Visitor)
+	{
+		Impl->ForEachInstance(InKey, Name, Visitor);
 	}
 
 	const UScriptStruct* USubsonicActiveSoundDataStore::GetAudioHandleType() const

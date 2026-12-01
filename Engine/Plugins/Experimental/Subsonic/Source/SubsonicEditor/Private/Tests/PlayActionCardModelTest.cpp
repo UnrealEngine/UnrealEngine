@@ -29,6 +29,7 @@
 #include "UObject/Class.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Package.h"
+#include "UObject/UnrealType.h"
 #include "WaveformLaneData.h"
 
 #include <initializer_list>
@@ -298,6 +299,35 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsTrue(CanAcceptWave(*Play, false)));
 		}
 
+		TEST_METHOD(TheParameterSupplyingTheSoundsStandsInForTheDropDown)
+		{
+			using namespace PlayActionCardModel;
+			using namespace PlayActionCardModelTestPrivate;
+
+			TInstancedStruct<Core::FSubsonicEventActionBase> PlayAction = MakePlayAction();
+			FSubsonicEventAction_GeneratorSourcePlay* Play = PlayAction.GetMutablePtr<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+
+			// Unbound, the drop-down sets the sounds, and a binding on a shared value leaves them to it.
+			ASSERT_THAT(IsTrue(FindSoundsParameter(*Play).IsNone()));
+			Play->AddPropertyBinding("Level", GetKnobPropertyPath(MakeTarget(EKnob::Volume, INDEX_NONE)));
+			ASSERT_THAT(IsTrue(FindSoundsParameter(*Play).IsNone()));
+
+			// A binding on Sound mode's sound supplies all the drop-down sets.
+			Play->AddPropertyBinding(BoundParameterName, GetSoundPropertyPath());
+			ASSERT_THAT(AreEqual(BoundParameterName, FindSoundsParameter(*Play)));
+
+			// A selector's first wave bound leaves the drop-down its rule to set.
+			Play->Context.Sounds.Mode.InitializeAs<FSoundContainerMode_Random>();
+			ASSERT_THAT(IsTrue(FindSoundsParameter(*Play).IsNone()));
+
+			// The whole container's binding supplies the sounds in either mode, named over a leftover one on a wave.
+			Play->AddPropertyBinding("Footsteps", FSubsonicEventAction_GeneratorSourcePlay::MakeSoundsPropertyPath());
+			ASSERT_THAT(AreEqual(FName("Footsteps"), FindSoundsParameter(*Play)));
+			Play->Context.Sounds.Mode.InitializeAs<FSoundContainerMode_Sound>();
+			ASSERT_THAT(AreEqual(FName("Footsteps"), FindSoundsParameter(*Play)));
+		}
+
 		TEST_METHOD(SetSoundWritesOneUndoableEdit)
 		{
 			using namespace PlayActionCardModel;
@@ -388,12 +418,12 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(AreEqual(TransactionCount + 1, TransactionBuffer.GetUndoableTransactionCount()));
 			const FSubsonicEventAction_GeneratorSourcePlay* Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
 			ASSERT_THAT(IsNotNull(Play));
-			ASSERT_THAT(IsTrue(Play->PlaybackMode == ESubsonicPlaybackMode::Loop));
+			ASSERT_THAT(IsTrue(Play->Context.Sounds.PlaybackMode == ESubsonicPlaybackMode::Loop));
 
 			ASSERT_THAT(IsTrue(GEditor->UndoTransaction()));
 			Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
 			ASSERT_THAT(IsNotNull(Play));
-			ASSERT_THAT(IsTrue(Play->PlaybackMode == ESubsonicPlaybackMode::OneShot));
+			ASSERT_THAT(IsTrue(Play->Context.Sounds.PlaybackMode == ESubsonicPlaybackMode::OneShot));
 
 			// A wave gives the card its lane.
 			SSubsonicPlayActionCard::SetSound(Context, MakeWave());
@@ -401,7 +431,7 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsTrue(Action.IsSet()));
 			ASSERT_THAT(IsTrue(HasLane(*Action)));
 
-			// A MetaSound plays as its graph does, so the action hides its playback mode and the card has no lane for a toggle.
+			// A MetaSound plays as its graph does, so the card shows no playback mode and has no lane for a toggle.
 			FSubsonicEventAction_GeneratorSourcePlay* MutablePlay = FindMutablePlay(*Collection, ActionHandle);
 			ASSERT_THAT(IsNotNull(MutablePlay));
 			CA_ASSUME(MutablePlay);
@@ -411,10 +441,10 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsFalse(GetPlaybackMode(*Action).IsSet()));
 			ASSERT_THAT(IsFalse(HasLane(*Action)));
 			SSubsonicPlayActionCard::SetPlaybackMode(Context, ESubsonicPlaybackMode::Loop);
-			ASSERT_THAT(IsTrue(MutablePlay->PlaybackMode == ESubsonicPlaybackMode::OneShot));
+			ASSERT_THAT(IsTrue(MutablePlay->Context.Sounds.PlaybackMode == ESubsonicPlaybackMode::OneShot));
 
-			// Play Sound's lanes toggle its playback mode too, found through its registration, as its type is private to
-			// SubsonicEngine.
+			// Play Sound's lanes toggle its container's playback mode too, found through its registration, as its type is private
+			// to SubsonicEngine.
 			const UScriptStruct* PlaySoundStruct = FindObject<UScriptStruct>(nullptr, TEXT("/Script/SubsonicEngine.SubsonicEventAction_ActiveSoundPlay"));
 			ASSERT_THAT(IsNotNull(PlaySoundStruct));
 			CA_ASSUME(PlaySoundStruct);
@@ -427,6 +457,248 @@ namespace UE::Subsonic::Editor::Test
 			const TOptional<FCardAction> LoopingSound = FindCardAction(PlaySound.Get(), *PlaySoundStruct);
 			ASSERT_THAT(IsTrue(LoopingSound.IsSet()));
 			ASSERT_THAT(IsTrue(GetPlaybackMode(*LoopingSound) == ESubsonicPlaybackMode::Loop));
+		}
+
+		TEST_METHOD(BindingTheSoundsTakesTheBindingsInsideThemAwayInOneUndoableEdit)
+		{
+			using namespace PlayActionCardModel;
+			using namespace PlayActionCardModelTestPrivate;
+
+			ASSERT_THAT(IsNotNull(GEditor));
+			const FScopedTestTransactionBuffer TransactionBuffer;
+
+			Core::FActionHandle ActionHandle;
+			USubsonicEventCollection* Collection = MakeCollectionWithPlayAction(ActionHandle);
+			FActionEventViewContext Context;
+			Context.ActionHandle = ActionHandle;
+			Context.Collection = Collection;
+
+			// A selector of two waves.
+			FSubsonicEventAction_GeneratorSourcePlay* MutablePlay = FindMutablePlay(*Collection, ActionHandle);
+			ASSERT_THAT(IsNotNull(MutablePlay));
+			CA_ASSUME(MutablePlay);
+			MutablePlay->Context.SetSoundMode(TInstancedStruct<FSoundContainerMode>::Make<FSoundContainerMode_Random>());
+			SetEntries(MutablePlay->Context.Sounds, { MakeWave(), MakeWave() });
+
+			// Collection parameters for a wave, for the whole container, whose default holds three waves that loop, and for a
+			// level.
+			FSoundContainer DefaultSounds = MutablePlay->Context.Sounds;
+			SetEntries(DefaultSounds, { MakeWave(), MakeWave(), MakeWave() });
+			DefaultSounds.PlaybackMode = ESubsonicPlaybackMode::Loop;
+			const FName WaveParameterName = "WaveParameter";
+			const FName SoundsParameterName = "SoundsParameter";
+			const FName LevelParameterName = "LevelParameter";
+			FInstancedPropertyBag& CollectionParameters = Collection->GetMutableDefinition().GetMutableParameters().GetParameters();
+			CollectionParameters.AddProperty(WaveParameterName, EPropertyBagPropertyType::Object, USoundWave::StaticClass());
+			CollectionParameters.AddProperty(SoundsParameterName, EPropertyBagPropertyType::Struct, FSoundContainer::StaticStruct());
+			CollectionParameters.AddProperty(LevelParameterName, EPropertyBagPropertyType::Float);
+			ASSERT_THAT(IsTrue(CollectionParameters.SetValueStruct(SoundsParameterName, FConstStructView::Make(DefaultSounds)) == EPropertyBagResult::Success));
+
+			// Binding the second wave and the shared level is one edit each.
+			const FName ContainerPath = "Context.Sounds";
+			const FName SecondWavePath = SoundContainer::MakeWavePropertyPath(ContainerPath, 1);
+			const FKnobTarget SharedVolume = MakeTarget(EKnob::Volume, INDEX_NONE);
+			const int32 TransactionCount = TransactionBuffer.GetUndoableTransactionCount();
+			SSubsonicPlayActionCard::SetWaveBinding(Context, 1, WaveParameterName);
+			SSubsonicPlayActionCard::SetKnobBinding(Context, SharedVolume, LevelParameterName);
+			ASSERT_THAT(AreEqual(TransactionCount + 2, TransactionBuffer.GetUndoableTransactionCount()));
+			const FSubsonicEventAction_GeneratorSourcePlay* Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			CA_ASSUME(Play);
+			ASSERT_THAT(AreEqual(WaveParameterName, Play->GetBoundParameterForProperty(SecondWavePath)));
+			ASSERT_THAT(AreEqual(LevelParameterName, Play->GetBoundParameterForProperty(GetKnobPropertyPath(SharedVolume))));
+
+			// Binding the sounds is one more edit, which takes the second wave's binding and the shared level's away, and the
+			// card shows the parameter's three waves, which loop.
+			SSubsonicPlayActionCard::SetContainerBinding(Context, SoundsParameterName);
+			ASSERT_THAT(AreEqual(TransactionCount + 3, TransactionBuffer.GetUndoableTransactionCount()));
+			Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			CA_ASSUME(Play);
+			ASSERT_THAT(AreEqual(SoundsParameterName, Play->GetBoundParameterForProperty(ContainerPath)));
+			ASSERT_THAT(IsTrue(Play->GetBoundParameterForProperty(SecondWavePath).IsNone()));
+			ASSERT_THAT(IsTrue(Play->GetBoundParameterForProperty(GetKnobPropertyPath(SharedVolume)).IsNone()));
+			ASSERT_THAT(AreEqual(3, Play->Context.Sounds.SoundData.Num()));
+			ASSERT_THAT(IsTrue(Play->Context.Sounds.PlaybackMode == ESubsonicPlaybackMode::Loop));
+			TOptional<FCardAction> Action = FindCardAction(Context);
+			ASSERT_THAT(IsTrue(Action.IsSet()));
+			ASSERT_THAT(IsTrue(IsContainerBound(*Action)));
+
+			// The parameter supplies everything in the container, the shared values included, so the card's edits to it and
+			// its bindings inside it write nothing, and a drop adds nothing.
+			USoundWave* OtherWave = MakeWave();
+			SSubsonicPlayActionCard::SetPlaybackMode(Context, ESubsonicPlaybackMode::OneShot);
+			SSubsonicPlayActionCard::RemoveWave(Context, 0);
+			SSubsonicPlayActionCard::AddWaves(Context, { OtherWave });
+			SSubsonicPlayActionCard::ReplaceWave(Context, 0, OtherWave);
+			SSubsonicPlayActionCard::SetSound(Context, OtherWave);
+			SSubsonicPlayActionCard::SetSoundMode(Context, *FSoundContainerMode_Shuffle::StaticStruct());
+			SSubsonicPlayActionCard::SetWaveBinding(Context, 0, WaveParameterName);
+			SSubsonicPlayActionCard::SetKnobBinding(Context, SharedVolume, LevelParameterName);
+			ASSERT_THAT(AreEqual(TransactionCount + 3, TransactionBuffer.GetUndoableTransactionCount()));
+			Action = FindCardAction(Context);
+			ASSERT_THAT(IsTrue(Action.IsSet()));
+			ASSERT_THAT(IsTrue(ResolveSoundDrop(*Action, { FAssetData(OtherWave) }, false) == ESoundDrop::None));
+			ASSERT_THAT(IsTrue(Action->Action.GetBoundParameterForProperty(GetKnobPropertyPath(SharedVolume)).IsNone()));
+
+			// An undo puts the second wave's binding and the shared level's back in place of the sounds'.
+			ASSERT_THAT(IsTrue(GEditor->UndoTransaction()));
+			Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			CA_ASSUME(Play);
+			ASSERT_THAT(IsTrue(Play->GetBoundParameterForProperty(ContainerPath).IsNone()));
+			ASSERT_THAT(AreEqual(WaveParameterName, Play->GetBoundParameterForProperty(SecondWavePath)));
+			ASSERT_THAT(AreEqual(LevelParameterName, Play->GetBoundParameterForProperty(GetKnobPropertyPath(SharedVolume))));
+			ASSERT_THAT(AreEqual(2, Play->Context.Sounds.SoundData.Num()));
+
+			// Unbinding the sounds keeps the waves the binding last gave them.
+			ASSERT_THAT(IsTrue(GEditor->RedoTransaction()));
+			SSubsonicPlayActionCard::RemoveContainerBinding(Context);
+			Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			CA_ASSUME(Play);
+			ASSERT_THAT(IsTrue(Play->GetBoundParameterForProperty(ContainerPath).IsNone()));
+			ASSERT_THAT(AreEqual(3, Play->Context.Sounds.SoundData.Num()));
+			Action = FindCardAction(Context);
+			ASSERT_THAT(IsTrue(Action.IsSet()));
+			ASSERT_THAT(IsFalse(IsContainerBound(*Action)));
+		}
+
+		TEST_METHOD(TurningTheLoopOnTakesTheStopAndDecayBindingsAwayInTheSameEdit)
+		{
+			using namespace PlayActionCardModel;
+			using namespace PlayActionCardModelTestPrivate;
+
+			ASSERT_THAT(IsNotNull(GEditor));
+			const FScopedTestTransactionBuffer TransactionBuffer;
+
+			Core::FActionHandle ActionHandle;
+			USubsonicEventCollection* Collection = MakeCollectionWithPlayAction(ActionHandle);
+			FActionEventViewContext Context;
+			Context.ActionHandle = ActionHandle;
+			Context.Collection = Collection;
+
+			// One wave, playing once, and collection parameters for the bindings, which an undo would otherwise remove as stale.
+			FSubsonicEventAction_GeneratorSourcePlay* MutablePlay = FindMutablePlay(*Collection, ActionHandle);
+			ASSERT_THAT(IsNotNull(MutablePlay));
+			CA_ASSUME(MutablePlay);
+			SetEntries(MutablePlay->Context.Sounds, { MakeWave() });
+			MutablePlay->Context.Sounds.PlaybackMode = ESubsonicPlaybackMode::OneShot;
+			FInstancedPropertyBag& CollectionParameters = Collection->GetMutableDefinition().GetMutableParameters().GetParameters();
+			CollectionParameters.AddProperty("EndParameter", EPropertyBagPropertyType::Float);
+			CollectionParameters.AddProperty("FadeParameter", EPropertyBagPropertyType::Float);
+			CollectionParameters.AddProperty("StartParameter", EPropertyBagPropertyType::Float);
+
+			// Playing once, the stop, the decay and the start take bindings.
+			const FKnobTarget Stop = MakeTarget(EKnob::Stop, 0);
+			const FKnobTarget Decay = MakeTarget(EKnob::Decay, 0);
+			const FKnobTarget Start = MakeTarget(EKnob::Start, 0);
+			const int32 TransactionCount = TransactionBuffer.GetUndoableTransactionCount();
+			SSubsonicPlayActionCard::SetKnobBinding(Context, Stop, "EndParameter");
+			SSubsonicPlayActionCard::SetKnobBinding(Context, Decay, "FadeParameter");
+			SSubsonicPlayActionCard::SetKnobBinding(Context, Start, "StartParameter");
+			ASSERT_THAT(AreEqual(TransactionCount + 3, TransactionBuffer.GetUndoableTransactionCount()));
+			const FSubsonicEventAction_GeneratorSourcePlay* Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			CA_ASSUME(Play);
+			ASSERT_THAT(AreEqual(FName("EndParameter"), Play->GetBoundParameterForProperty(GetKnobPropertyPath(Stop))));
+			ASSERT_THAT(AreEqual(FName("FadeParameter"), Play->GetBoundParameterForProperty(GetKnobPropertyPath(Decay))));
+
+			// Turning the loop on is one edit, which takes the stop's and the decay's bindings away, as a loop leaves both out,
+			// and keeps the start's.
+			SSubsonicPlayActionCard::SetPlaybackMode(Context, ESubsonicPlaybackMode::Loop);
+			ASSERT_THAT(AreEqual(TransactionCount + 4, TransactionBuffer.GetUndoableTransactionCount()));
+			Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			CA_ASSUME(Play);
+			ASSERT_THAT(IsTrue(Play->Context.Sounds.PlaybackMode == ESubsonicPlaybackMode::Loop));
+			ASSERT_THAT(IsTrue(Play->GetBoundParameterForProperty(GetKnobPropertyPath(Stop)).IsNone()));
+			ASSERT_THAT(IsTrue(Play->GetBoundParameterForProperty(GetKnobPropertyPath(Decay)).IsNone()));
+			ASSERT_THAT(AreEqual(FName("StartParameter"), Play->GetBoundParameterForProperty(GetKnobPropertyPath(Start))));
+
+			// While it loops, the stop and the decay take no binding.
+			SSubsonicPlayActionCard::SetKnobBinding(Context, Stop, "EndParameter");
+			SSubsonicPlayActionCard::SetKnobBinding(Context, Decay, "FadeParameter");
+			ASSERT_THAT(AreEqual(TransactionCount + 4, TransactionBuffer.GetUndoableTransactionCount()));
+
+			// An undo plays it once again, with both bindings back.
+			ASSERT_THAT(IsTrue(GEditor->UndoTransaction()));
+			Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			CA_ASSUME(Play);
+			ASSERT_THAT(IsTrue(Play->Context.Sounds.PlaybackMode == ESubsonicPlaybackMode::OneShot));
+			ASSERT_THAT(AreEqual(FName("EndParameter"), Play->GetBoundParameterForProperty(GetKnobPropertyPath(Stop))));
+			ASSERT_THAT(AreEqual(FName("FadeParameter"), Play->GetBoundParameterForProperty(GetKnobPropertyPath(Decay))));
+		}
+
+		TEST_METHOD(BindingAWaveHoldsItsEntrysValuesAtTheirDefaults)
+		{
+			using namespace PlayActionCardModel;
+			using namespace PlayActionCardModelTestPrivate;
+
+			ASSERT_THAT(IsNotNull(GEditor));
+			const FScopedTestTransactionBuffer TransactionBuffer;
+
+			Core::FActionHandle ActionHandle;
+			USubsonicEventCollection* Collection = MakeCollectionWithPlayAction(ActionHandle);
+			FActionEventViewContext Context;
+			Context.ActionHandle = ActionHandle;
+			Context.Collection = Collection;
+
+			// Collection parameters for the bindings, which an undo would otherwise remove as stale.
+			FInstancedPropertyBag& CollectionParameters = Collection->GetMutableDefinition().GetMutableParameters().GetParameters();
+			CollectionParameters.AddProperty("LevelParameter", EPropertyBagPropertyType::Float);
+			CollectionParameters.AddProperty("StartParameter", EPropertyBagPropertyType::Float);
+			CollectionParameters.AddProperty("WaveParameter", EPropertyBagPropertyType::Object, USoundWave::StaticClass());
+			ASSERT_THAT(IsTrue(CollectionParameters.SetValueObject("WaveParameter", MakeWave()) == EPropertyBagResult::Success));
+
+			// A selector of two waves, each with a window start of its own, and the second's level bound.
+			FSubsonicEventAction_GeneratorSourcePlay* MutablePlay = FindMutablePlay(*Collection, ActionHandle);
+			ASSERT_THAT(IsNotNull(MutablePlay));
+			CA_ASSUME(MutablePlay);
+			MutablePlay->Context.SetSoundMode(TInstancedStruct<FSoundContainerMode>::Make<FSoundContainerMode_Random>());
+			SetEntries(MutablePlay->Context.Sounds, { MakeWave(), MakeWave() });
+			const FKnobTarget FirstStart = MakeTarget(EKnob::Start, 0);
+			const FKnobTarget SecondStart = MakeTarget(EKnob::Start, 1);
+			const FKnobTarget SecondVolume = MakeTarget(EKnob::Volume, 1);
+			WriteKnobValue(MutablePlay->Context.Sounds, FirstStart, 0.5f);
+			WriteKnobValue(MutablePlay->Context.Sounds, SecondStart, 0.25f);
+			MutablePlay->AddPropertyBinding("LevelParameter", GetKnobPropertyPath(SecondVolume));
+
+			// Binding the second wave is one edit, which puts its entry's values back to their defaults without their bindings.
+			const FName SecondWavePath = SoundContainer::MakeWavePropertyPath("Context.Sounds", 1);
+			const int32 TransactionCount = TransactionBuffer.GetUndoableTransactionCount();
+			SSubsonicPlayActionCard::SetWaveBinding(Context, 1, "WaveParameter");
+			ASSERT_THAT(AreEqual(TransactionCount + 1, TransactionBuffer.GetUndoableTransactionCount()));
+			const FSubsonicEventAction_GeneratorSourcePlay* Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			CA_ASSUME(Play);
+			ASSERT_THAT(AreEqual(FName("WaveParameter"), Play->GetBoundParameterForProperty(SecondWavePath)));
+			ASSERT_THAT(IsTrue(ReadKnobValue(Play->Context.Sounds, SecondStart) == 0.0f));
+			ASSERT_THAT(IsTrue(ReadKnobValue(Play->Context.Sounds, FirstStart) == 0.5f));
+			ASSERT_THAT(IsTrue(Play->GetBoundParameterForProperty(GetKnobPropertyPath(SecondVolume)).IsNone()));
+
+			// The second wave's values are held there, so they take no binding; the first wave's still do.
+			TOptional<FCardAction> Action = FindCardAction(Context);
+			ASSERT_THAT(IsTrue(Action.IsSet()));
+			ASSERT_THAT(IsTrue(IsKnobHeldAtDefault(*Action, SecondStart)));
+			ASSERT_THAT(IsTrue(IsKnobHeldAtDefault(*Action, SecondVolume)));
+			ASSERT_THAT(IsFalse(IsKnobHeldAtDefault(*Action, FirstStart)));
+			ASSERT_THAT(IsFalse(IsKnobHeldAtDefault(*Action, MakeTarget(EKnob::Volume, INDEX_NONE))));
+			SSubsonicPlayActionCard::SetKnobBinding(Context, SecondStart, "StartParameter");
+			ASSERT_THAT(AreEqual(TransactionCount + 1, TransactionBuffer.GetUndoableTransactionCount()));
+			SSubsonicPlayActionCard::SetKnobBinding(Context, FirstStart, "StartParameter");
+			ASSERT_THAT(AreEqual(TransactionCount + 2, TransactionBuffer.GetUndoableTransactionCount()));
+
+			// Two undos give the second wave its values and their binding back, and take its wave's binding away.
+			ASSERT_THAT(IsTrue(GEditor->UndoTransaction()));
+			ASSERT_THAT(IsTrue(GEditor->UndoTransaction()));
+			Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			CA_ASSUME(Play);
+			ASSERT_THAT(IsTrue(Play->GetBoundParameterForProperty(SecondWavePath).IsNone()));
+			ASSERT_THAT(IsTrue(ReadKnobValue(Play->Context.Sounds, SecondStart) == 0.25f));
+			ASSERT_THAT(AreEqual(FName("LevelParameter"), Play->GetBoundParameterForProperty(GetKnobPropertyPath(SecondVolume))));
 		}
 
 		TEST_METHOD(ANewSoundScalesTheTimeValuesByItsLength)
@@ -475,6 +747,80 @@ namespace UE::Subsonic::Editor::Test
 			Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
 			ASSERT_THAT(IsNotNull(Play));
 			ASSERT_THAT(IsNear(0.25f, ReadKnobValue(Play->Context.Sounds, Attack), UE_KINDA_SMALL_NUMBER));
+		}
+
+		TEST_METHOD(AFirstWaveScalesTheTimeValuesFromTheKnobsDefaultSpan)
+		{
+			using namespace PlayActionCardModel;
+			using namespace PlayActionCardModelTestPrivate;
+
+			ASSERT_THAT(IsNotNull(GEditor));
+			const FScopedTestTransactionBuffer TransactionBuffer;
+
+			Core::FActionHandle ActionHandle;
+			USubsonicEventCollection* Collection = MakeCollectionWithPlayAction(ActionHandle);
+			FActionEventViewContext Context;
+			Context.ActionHandle = ActionHandle;
+			Context.Collection = Collection;
+
+			// With no sound the time knobs span 10 s, over which a 2 s fade in and a window from 1 s to 8 s are set.
+			const float DefaultSpan = GetWaveTimeLimit(nullptr);
+			ASSERT_THAT(IsNear(10.0f, DefaultSpan, UE_KINDA_SMALL_NUMBER));
+			const FKnobTarget Attack = MakeTarget(EKnob::Attack, 0);
+			const FKnobTarget Start = MakeTarget(EKnob::Start, 0);
+			const FKnobTarget Stop = MakeTarget(EKnob::Stop, 0);
+			SSubsonicPlayActionCard::SetKnobValue(Context, Attack, GetKnobSpec(EKnob::Attack, DefaultSpan), 2.0f);
+			SSubsonicPlayActionCard::SetKnobValue(Context, Start, GetKnobSpec(EKnob::Start, DefaultSpan), 1.0f);
+			SSubsonicPlayActionCard::SetKnobValue(Context, Stop, GetKnobSpec(EKnob::Stop, DefaultSpan), 8.0f);
+
+			// A first sound 2 s long keeps each where it was on its knob, which now spans 2 s.
+			USoundWave* FirstWave = MakeWave();
+			FirstWave->Duration = 2.0f;
+			SSubsonicPlayActionCard::SetSound(Context, FirstWave);
+			const FSubsonicEventAction_GeneratorSourcePlay* Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			ASSERT_THAT(IsTrue(Play->Context.GetSound() == FirstWave));
+			ASSERT_THAT(IsNear(0.4f, ReadKnobValue(Play->Context.Sounds, Attack), UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsNear(0.2f, ReadKnobValue(Play->Context.Sounds, Start), UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsNear(1.6f, ReadKnobValue(Play->Context.Sounds, Stop), UE_KINDA_SMALL_NUMBER));
+
+			// A selector's empty entry, set over the default span, scales the same way when a drop on its row gives it a wave.
+			USoundWave* SecondWave = MakeWave();
+			SecondWave->Duration = 1.0f;
+			USoundWave* ThirdWave = MakeWave();
+			ThirdWave->Duration = 1.0f;
+			const TArray<USoundWave*> AddedWaves = { SecondWave, ThirdWave };
+			SSubsonicPlayActionCard::AddWaves(Context, AddedWaves);
+			FSubsonicEventAction_GeneratorSourcePlay* MutablePlay = FindMutablePlay(*Collection, ActionHandle);
+			ASSERT_THAT(IsNotNull(MutablePlay));
+			CA_ASSUME(MutablePlay);
+			ASSERT_THAT(AreEqual(3, MutablePlay->Context.Sounds.SoundData.Num()));
+			MutablePlay->Context.Sounds.SoundData[1].SoundWave = nullptr;
+			const FKnobTarget SecondAttack = MakeTarget(EKnob::Attack, 1);
+			SSubsonicPlayActionCard::SetKnobValue(Context, SecondAttack, GetKnobSpec(EKnob::Attack, DefaultSpan), 5.0f);
+			USoundWave* Replacement = MakeWave();
+			Replacement->Duration = 4.0f;
+			SSubsonicPlayActionCard::ReplaceWave(Context, 1, Replacement);
+			Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			ASSERT_THAT(IsTrue(GetEntrySound(*Play, 1) == Replacement));
+			ASSERT_THAT(IsNear(2.0f, ReadKnobValue(Play->Context.Sounds, SecondAttack), UE_KINDA_SMALL_NUMBER));
+
+			// And when Add Waves fills it.
+			MutablePlay = FindMutablePlay(*Collection, ActionHandle);
+			ASSERT_THAT(IsNotNull(MutablePlay));
+			CA_ASSUME(MutablePlay);
+			MutablePlay->Context.Sounds.SoundData[2].SoundWave = nullptr;
+			const FKnobTarget ThirdAttack = MakeTarget(EKnob::Attack, 2);
+			SSubsonicPlayActionCard::SetKnobValue(Context, ThirdAttack, GetKnobSpec(EKnob::Attack, DefaultSpan), 5.0f);
+			USoundWave* FillingWave = MakeWave();
+			FillingWave->Duration = 5.0f;
+			SSubsonicPlayActionCard::AddWaves(Context, { FillingWave });
+			Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			ASSERT_THAT(AreEqual(3, Play->Context.Sounds.SoundData.Num()));
+			ASSERT_THAT(IsTrue(GetEntrySound(*Play, 2) == FillingWave));
+			ASSERT_THAT(IsNear(2.5f, ReadKnobValue(Play->Context.Sounds, ThirdAttack), UE_KINDA_SMALL_NUMBER));
 		}
 
 		TEST_METHOD(ADropOnASelectorRowReplacesItsWave)
@@ -650,8 +996,8 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsNotNull(Play));
 			ASSERT_THAT(IsTrue(Play->Context.IsSoundMode<FSoundContainerMode_Random>()));
 			ASSERT_THAT(AreEqual(2, Play->Context.Sounds.SoundData.Num()));
-			ASSERT_THAT(IsNotNull(Play->Context.Sounds.GetEntryMetadata<FSoundContainerEntryPlaybackMetadata>(0)));
-			ASSERT_THAT(IsNotNull(Play->Context.Sounds.GetEntryMetadata<FSoundContainerEntryPlaybackMetadata>(1)));
+			ASSERT_THAT(IsNotNull(Play->Context.Sounds.GetEntryData<FSoundContainerEntryPlaybackData>(0)));
+			ASSERT_THAT(IsNotNull(Play->Context.Sounds.GetEntryData<FSoundContainerEntryPlaybackData>(1)));
 			SSubsonicPlayActionCard::AddWaves(Context, Waves);
 			ASSERT_THAT(AreEqual(TransactionCount + 1, TransactionBuffer.GetUndoableTransactionCount()));
 
@@ -810,12 +1156,12 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsTrue(ClampKnobValue(Pitch, 30.0f) == 30.0f));
 		}
 
-		TEST_METHOD(KnobEditedStateFollowsTheMetadataDefaults)
+		TEST_METHOD(KnobEditedStateFollowsThePlaybackDataDefaults)
 		{
 			using namespace PlayActionCardModel;
 			using namespace PlayActionCardModelTestPrivate;
 
-			// Without metadata every knob reads its default.
+			// Without playback data every knob reads its default.
 			FSoundContainer Sounds;
 			for (const EKnob Knob : { EKnob::Volume, EKnob::Pitch, EKnob::LowPass, EKnob::HighPass })
 			{
@@ -826,10 +1172,10 @@ namespace UE::Subsonic::Editor::Test
 				ASSERT_THAT(IsFalse(IsKnobEdited(Sounds, MakeTarget(Knob, 0))));
 			}
 
-			// A shared value gives the container its metadata.
+			// A shared value gives the container its playback data.
 			const FKnobTarget SharedVolume = MakeTarget(EKnob::Volume, INDEX_NONE);
 			WriteKnobValue(Sounds, SharedVolume, -6.0f);
-			const FSoundContainerPlaybackMetadata* Shared = Sounds.ContainerMetadata.GetPtr<FSoundContainerPlaybackMetadata>();
+			const FSoundContainerPlaybackData* Shared = Sounds.ContainerData.GetPtr<FSoundContainerPlaybackData>();
 			ASSERT_THAT(IsNotNull(Shared));
 			ASSERT_THAT(IsTrue(Shared->Volume == -6.0f));
 			ASSERT_THAT(IsTrue(IsKnobEdited(Sounds, SharedVolume)));
@@ -839,9 +1185,9 @@ namespace UE::Subsonic::Editor::Test
 			// Only Volume and Pitch may go below zero, as the fields' ClampMin metadata says. Sound mode's first value of
 			// its entry makes the entry.
 			WriteKnobValue(Sounds, MakeTarget(EKnob::Pitch, INDEX_NONE), -12.0f);
-			ASSERT_THAT(IsTrue(Sounds.ContainerMetadata.Get<FSoundContainerPlaybackMetadata>().PitchShift == -12.0f));
+			ASSERT_THAT(IsTrue(Sounds.ContainerData.Get<FSoundContainerPlaybackData>().PitchShift == -12.0f));
 			WriteKnobValue(Sounds, MakeTarget(EKnob::Attack, 0), -1.0f);
-			const FSoundContainerEntryPlaybackMetadata* Entry = Sounds.GetEntryMetadata<FSoundContainerEntryPlaybackMetadata>(0);
+			const FSoundContainerEntryPlaybackData* Entry = Sounds.GetEntryData<FSoundContainerEntryPlaybackData>(0);
 			ASSERT_THAT(IsNotNull(Entry));
 			ASSERT_THAT(IsTrue(Entry->AttackTime == 0.0f));
 
@@ -851,7 +1197,7 @@ namespace UE::Subsonic::Editor::Test
 			WriteKnobValue(Sounds, MakeTarget(EKnob::Start, 0), 0.25f);
 			WriteKnobValue(Sounds, MakeTarget(EKnob::Stop, 0), 1.25f);
 			WriteKnobValue(Sounds, MakeTarget(EKnob::Volume, 0), -3.0f);
-			Entry = Sounds.GetEntryMetadata<FSoundContainerEntryPlaybackMetadata>(0);
+			Entry = Sounds.GetEntryData<FSoundContainerEntryPlaybackData>(0);
 			ASSERT_THAT(IsNotNull(Entry));
 			ASSERT_THAT(IsTrue(Entry->DecayTime == 0.75f));
 			ASSERT_THAT(IsTrue(Entry->ReleaseTime == 1.5f));
@@ -937,7 +1283,7 @@ namespace UE::Subsonic::Editor::Test
 			using namespace PlayActionCardModel;
 			using namespace PlayActionCardModelTestPrivate;
 
-			FSoundContainerEntryPlaybackMetadata Entry;
+			FSoundContainerEntryPlaybackData Entry;
 			Entry.StartTime = 0.5f;
 			Entry.StopTime = 1.5f;
 			const FKnobSpec Start = GetKnobSpec(EKnob::Start, WaveSeconds);
@@ -966,7 +1312,7 @@ namespace UE::Subsonic::Editor::Test
 			using namespace PlayActionCardModel;
 			using namespace PlayActionCardModelTestPrivate;
 
-			FSoundContainerEntryPlaybackMetadata Entry;
+			FSoundContainerEntryPlaybackData Entry;
 			Entry.StartTime = 0.5f;
 			Entry.StopTime = 1.5f;
 			Entry.DecayTime = 0.25f;
@@ -1005,13 +1351,13 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsTrue(GetEditableEntryTimes(FCardAction(*Play), 0).DecayTime == 0.5f));
 
 			// A loop never reaches its fade out, so the fade out holds nothing back while it loops.
-			Play->PlaybackMode = ESubsonicPlaybackMode::Loop;
+			Play->Context.Sounds.PlaybackMode = ESubsonicPlaybackMode::Loop;
 			ASSERT_THAT(IsTrue(GetEditableEntryTimes(FCardAction(*Play), 0).DecayTime == 0.0f));
-			Play->PlaybackMode = ESubsonicPlaybackMode::OneShot;
+			Play->Context.Sounds.PlaybackMode = ESubsonicPlaybackMode::OneShot;
 
 			// A bound fade out counts as none too, as its parameter decides it; the start, unbound, still counts.
 			Play->AddPropertyBinding(BoundParameterName, GetKnobPropertyPath(MakeTarget(EKnob::Decay, 0)));
-			const FSoundContainerEntryPlaybackMetadata Times = GetEditableEntryTimes(FCardAction(*Play), 0);
+			const FSoundContainerEntryPlaybackData Times = GetEditableEntryTimes(FCardAction(*Play), 0);
 			ASSERT_THAT(IsTrue(Times.DecayTime == 0.0f));
 			ASSERT_THAT(IsTrue(Times.StartTime == 0.25f));
 		}
@@ -1059,6 +1405,35 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsFalse(ParseKnobValue(Release, FText::FromString(TEXT("1,5 s"))).IsSet()));
 		}
 
+		TEST_METHOD(TypedValuesAndOffsetsClampToTheKnobsBounds)
+		{
+			using namespace PlayActionCardModel;
+
+			// A level past either end of its arc stops there, and one within it stays.
+			const FKnobSpec Volume = GetKnobSpec(EKnob::Volume, 0.0f);
+			ASSERT_THAT(IsNear(6.0f, ClampKnobToBounds(Volume, 50.0f), UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsNear(-60.0f, ClampKnobToBounds(Volume, -100.0f), UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsNear(-3.0f, ClampKnobToBounds(Volume, -3.0f), UE_KINDA_SMALL_NUMBER));
+
+			// A cutoff stops at its arc's ends, and "off", zero or below, stays the bypass.
+			const FKnobSpec LowPass = GetKnobSpec(EKnob::LowPass, 0.0f);
+			ASSERT_THAT(IsNear(20000.0f, ClampKnobToBounds(LowPass, 25000.0f), UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsNear(200.0f, ClampKnobToBounds(LowPass, 50.0f), UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsTrue(ClampKnobToBounds(LowPass, 0.0f) == 0.0f));
+			ASSERT_THAT(IsTrue(ClampKnobToBounds(LowPass, -5.0f) == 0.0f));
+
+			// A time stops at the wave's length and at zero.
+			const FKnobSpec Attack = GetKnobSpec(EKnob::Attack, 2.0f);
+			ASSERT_THAT(IsNear(2.0f, ClampKnobToBounds(Attack, 5.0f), UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsNear(0.0f, ClampKnobToBounds(Attack, -1.0f), UE_KINDA_SMALL_NUMBER));
+
+			// An offset stops at the knob's span, beyond which its band covers the whole arc.
+			ASSERT_THAT(IsNear(66.0f, ClampKnobRandomOffset(Volume, 100.0f), UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsNear(3.0f, ClampKnobRandomOffset(Volume, 3.0f), UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsNear(2.0f, ClampKnobRandomOffset(Attack, 5.0f), UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsNear(0.0f, ClampKnobRandomOffset(Attack, -1.0f), UE_KINDA_SMALL_NUMBER));
+		}
+
 		TEST_METHOD(KnobBindingFollowsItsField)
 		{
 			using namespace PlayActionCardModel;
@@ -1068,12 +1443,12 @@ namespace UE::Subsonic::Editor::Test
 			FSubsonicEventAction_GeneratorSourcePlay* Play = PlayAction.GetMutablePtr<FSubsonicEventAction_GeneratorSourcePlay>();
 			ASSERT_THAT(IsNotNull(Play));
 
-			// The paths the Details binding extension writes for a field inside the container's instanced metadata, and any
-			// container's own.
+			// The paths the Details binding extension writes for a field inside the container's instanced playback
+			// data, and any container's own.
 			const FKnobTarget SharedVolume = MakeTarget(EKnob::Volume, INDEX_NONE);
-			ASSERT_THAT(IsTrue(GetKnobPropertyPath(SharedVolume) == FName("Context.Sounds.ContainerMetadata.Volume")));
-			ASSERT_THAT(IsTrue(GetKnobPropertyPath(MakeTarget(EKnob::Attack, 2)) == FName("Context.Sounds.SoundData[2].Metadata.AttackTime")));
-			ASSERT_THAT(IsTrue(GetKnobPropertyPath("Shell.Sounds", MakeTarget(EKnob::Pitch, 0)) == FName("Shell.Sounds.SoundData[0].Metadata.PitchShift")));
+			ASSERT_THAT(IsTrue(GetKnobPropertyPath(SharedVolume) == FName("Context.Sounds.ContainerData.Volume")));
+			ASSERT_THAT(IsTrue(GetKnobPropertyPath(MakeTarget(EKnob::Attack, 2)) == FName("Context.Sounds.SoundData[2].EntryData.AttackTime")));
+			ASSERT_THAT(IsTrue(GetKnobPropertyPath("Shell.Sounds", MakeTarget(EKnob::Pitch, 0)) == FName("Shell.Sounds.SoundData[0].EntryData.PitchShift")));
 
 			Play->AddPropertyBinding(BoundParameterName, GetKnobPropertyPath(SharedVolume));
 			ASSERT_THAT(IsTrue(IsKnobBound(*Play, SharedVolume)));
@@ -1086,8 +1461,8 @@ namespace UE::Subsonic::Editor::Test
 			const FProperty* EntryProperty = GetKnobProperty(MakeTarget(EKnob::Attack, 0));
 			ASSERT_THAT(IsNotNull(SharedProperty));
 			ASSERT_THAT(IsNotNull(EntryProperty));
-			ASSERT_THAT(IsTrue(SharedProperty->GetOwnerStruct() == FSoundContainerPlaybackMetadata::StaticStruct()));
-			ASSERT_THAT(IsTrue(EntryProperty->GetOwnerStruct() == FSoundContainerEntryPlaybackMetadata::StaticStruct()));
+			ASSERT_THAT(IsTrue(SharedProperty->GetOwnerStruct() == FSoundContainerPlaybackData::StaticStruct()));
+			ASSERT_THAT(IsTrue(EntryProperty->GetOwnerStruct() == FSoundContainerEntryPlaybackData::StaticStruct()));
 			ASSERT_THAT(IsNull(GetKnobProperty(MakeTarget(EKnob::Attack, INDEX_NONE))));
 		}
 
@@ -1172,11 +1547,11 @@ namespace UE::Subsonic::Editor::Test
 			using namespace PlayActionCardModel;
 
 			FSoundContainer Sounds;
-			Sounds.ContainerMetadata.InitializeAs<FSoundContainerPlaybackMetadata>();
-			Sounds.ContainerMetadata.GetMutable<FSoundContainerPlaybackMetadata>().Volume = -6.0f;
+			Sounds.ContainerData.InitializeAs<FSoundContainerPlaybackData>();
+			Sounds.ContainerData.GetMutable<FSoundContainerPlaybackData>().Volume = -6.0f;
 			FSoundContainerEntry& Entry = Sounds.SoundData.AddDefaulted_GetRef();
-			Entry.Metadata.InitializeAs<FSoundContainerEntryPlaybackMetadata>();
-			FSoundContainerEntryPlaybackMetadata& Values = Entry.Metadata.GetMutable<FSoundContainerEntryPlaybackMetadata>();
+			Entry.EntryData.InitializeAs<FSoundContainerEntryPlaybackData>();
+			FSoundContainerEntryPlaybackData& Values = Entry.EntryData.GetMutable<FSoundContainerEntryPlaybackData>();
 			Values.AttackTime = 0.5f;
 			Values.DecayTime = 0.75f;
 			Values.ReleaseTime = 2.0f;
@@ -1372,7 +1747,7 @@ namespace UE::Subsonic::Editor::Test
 			SSubsonicPlayActionCard::SetKnobBinding(ReadOnlyContext, MakeTarget(EKnob::Pitch, INDEX_NONE), BoundParameterName);
 			ASSERT_THAT(AreEqual(TransactionCount + 1, TransactionBuffer.GetUndoableTransactionCount()));
 
-			// An entry's value binds through its entry, and takes the parameter's value inside the entry's metadata.
+			// An entry's value binds through its entry, and takes the parameter's value in the entry's playback data.
 			const FKnobTarget FirstAttack = MakeTarget(EKnob::Attack, 0);
 			SSubsonicPlayActionCard::SetKnobBinding(Context, FirstAttack, AttackParameterName);
 			ASSERT_THAT(AreEqual(TransactionCount + 2, TransactionBuffer.GetUndoableTransactionCount()));
@@ -1392,6 +1767,308 @@ namespace UE::Subsonic::Editor::Test
 			Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
 			ASSERT_THAT(IsNotNull(Play));
 			ASSERT_THAT(IsTrue(IsKnobBound(*Play, SharedVolume)));
+		}
+
+		TEST_METHOD(ARandomOffsetSpansTheArcAroundItsValue)
+		{
+			using namespace PlayActionCardModel;
+			using namespace PlayActionCardModelTestPrivate;
+
+			// Every value of an entry randomizes, and of the shared values, the level, pitch and filters, the only ones there are.
+			for (int32 KnobIndex = 0; KnobIndex <= static_cast<int32>(EKnob::Stop); ++KnobIndex)
+			{
+				ASSERT_THAT(IsTrue(CanRandomizeKnob(MakeTarget(static_cast<EKnob>(KnobIndex), 1))));
+			}
+			ASSERT_THAT(IsTrue(CanRandomizeKnob(MakeTarget(EKnob::Volume, INDEX_NONE))));
+			ASSERT_THAT(IsTrue(CanRandomizeKnob(MakeTarget(EKnob::HighPass, INDEX_NONE))));
+			ASSERT_THAT(IsFalse(CanRandomizeKnob(MakeTarget(EKnob::Attack, INDEX_NONE))));
+
+			// The pitch knob is linear, so its span sits evenly around the value, and stops at the end of the arc.
+			const FKnobSpec Pitch = GetKnobSpec(EKnob::Pitch, 0.0f);
+			const TOptional<FVector2f> PitchSpan = GetKnobRandomArcSpan(Pitch, 0.0f, 12.0f);
+			ASSERT_THAT(IsTrue(PitchSpan.IsSet()));
+			ASSERT_THAT(IsNear(0.25f, PitchSpan->X, UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsNear(0.75f, PitchSpan->Y, UE_KINDA_SMALL_NUMBER));
+			const TOptional<FVector2f> ClampedSpan = GetKnobRandomArcSpan(Pitch, 20.0f, 12.0f);
+			ASSERT_THAT(IsTrue(ClampedSpan.IsSet()));
+			ASSERT_THAT(IsNear(1.0f, ClampedSpan->Y, UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsFalse(GetKnobRandomArcSpan(Pitch, 0.0f, 0.0f).IsSet()));
+
+			// A bypassed filter has no span, as a play leaves it bypassed, and a low-pass span past the top of the arc ends at the
+			// highest cutoff rather than at off.
+			const FKnobSpec LowPass = GetKnobSpec(EKnob::LowPass, 0.0f);
+			ASSERT_THAT(IsFalse(GetKnobRandomArcSpan(LowPass, 0.0f, 1000.0f).IsSet()));
+			const TOptional<FVector2f> LowPassSpan = GetKnobRandomArcSpan(LowPass, 15000.0f, 10000.0f);
+			ASSERT_THAT(IsTrue(LowPassSpan.IsSet()));
+			ASSERT_THAT(IsNear(1.0f, LowPassSpan->Y, UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsTrue(LowPassSpan->X < KnobValueToArcPosition(LowPass, 15000.0f)));
+
+			// An Alt drag's top end gives the offset above the value, never below zero.
+			ASSERT_THAT(IsNear(12.0f, ArcPositionToKnobRandomOffset(Pitch, 0.0f, 0.75f), 0.001f));
+			ASSERT_THAT(IsNear(0.0f, ArcPositionToKnobRandomOffset(Pitch, 0.0f, 0.25f), UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsNear(5000.0f, ArcPositionToKnobRandomOffset(LowPass, 15000.0f, 1.0f), 0.5f));
+
+			// The readout shows a plus-minus amount, and typing reads the sign, a plus, the units, or a minus as the size.
+			// Read back through the culture's own number format, so the check holds in any culture.
+			const FText PitchOffsetText = FormatKnobRandomOffset(Pitch, 12.0f);
+			ASSERT_THAT(IsTrue(PitchOffsetText.ToString().StartsWith(TEXT("\u00B1")) && PitchOffsetText.ToString().EndsWith(TEXT(" st"))));
+			ASSERT_THAT(IsNear(12.0f, ParseKnobRandomOffset(Pitch, PitchOffsetText).Get(0.0f), UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsNear(3.0f, ParseKnobRandomOffset(Pitch, FText::FromString(TEXT("\u00B13 st"))).Get(0.0f), UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsNear(3.0f, ParseKnobRandomOffset(Pitch, FText::FromString(TEXT("+3"))).Get(0.0f), UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsNear(3.0f, ParseKnobRandomOffset(Pitch, FText::FromString(TEXT("-3"))).Get(0.0f), UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsFalse(ParseKnobRandomOffset(LowPass, FText::FromString(TEXT("off"))).IsSet()));
+		}
+
+		TEST_METHOD(RandomizingAKnobWritesOneUndoableEditAndStoppingClearsItsOffset)
+		{
+			using namespace PlayActionCardModel;
+			using namespace PlayActionCardModelTestPrivate;
+
+			ASSERT_THAT(IsNotNull(GEditor));
+			const FScopedTestTransactionBuffer TransactionBuffer;
+
+			Core::FActionHandle ActionHandle;
+			USubsonicEventCollection* Collection = MakeCollectionWithPlayAction(ActionHandle);
+			FActionEventViewContext Context;
+			Context.ActionHandle = ActionHandle;
+			Context.Collection = Collection;
+
+			// An offset waits for randomizing to turn on, which is one edit.
+			const FKnobTarget SharedVolume = MakeTarget(EKnob::Volume, INDEX_NONE);
+			const int32 TransactionCount = TransactionBuffer.GetUndoableTransactionCount();
+			SSubsonicPlayActionCard::SetKnobRandomOffset(Context, SharedVolume, 3.0f);
+			ASSERT_THAT(AreEqual(TransactionCount, TransactionBuffer.GetUndoableTransactionCount()));
+			SSubsonicPlayActionCard::SetKnobRandomized(Context, SharedVolume, true);
+			SSubsonicPlayActionCard::SetKnobRandomized(Context, SharedVolume, true);
+			ASSERT_THAT(AreEqual(TransactionCount + 1, TransactionBuffer.GetUndoableTransactionCount()));
+
+			SSubsonicPlayActionCard::SetKnobRandomOffset(Context, SharedVolume, 3.0f);
+			ASSERT_THAT(AreEqual(TransactionCount + 2, TransactionBuffer.GetUndoableTransactionCount()));
+			const FSubsonicEventAction_GeneratorSourcePlay* Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			ASSERT_THAT(IsTrue(IsKnobRandomized(Play->Context.Sounds, SharedVolume)));
+			ASSERT_THAT(IsTrue(ReadKnobRandomOffset(Play->Context.Sounds, SharedVolume) == 3.0f));
+
+			// Stopping is one edit that sets the offset back to zero, as a play reads only the offset, and undo brings the
+			// randomizing and the offset back.
+			SSubsonicPlayActionCard::SetKnobRandomized(Context, SharedVolume, false);
+			ASSERT_THAT(AreEqual(TransactionCount + 3, TransactionBuffer.GetUndoableTransactionCount()));
+			Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			ASSERT_THAT(IsFalse(IsKnobRandomized(Play->Context.Sounds, SharedVolume)));
+			ASSERT_THAT(IsTrue(ReadKnobRandomOffset(Play->Context.Sounds, SharedVolume) == 0.0f));
+
+			ASSERT_THAT(IsTrue(GEditor->UndoTransaction()));
+			Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			ASSERT_THAT(IsTrue(IsKnobRandomized(Play->Context.Sounds, SharedVolume)));
+			ASSERT_THAT(IsTrue(ReadKnobRandomOffset(Play->Context.Sounds, SharedVolume) == 3.0f));
+
+			// A wave's value randomizes too, in an edit of its own that leaves the shared value as it is.
+			const FKnobTarget EntryAttack = MakeTarget(EKnob::Attack, 0);
+			SSubsonicPlayActionCard::SetKnobRandomized(Context, EntryAttack, true);
+			ASSERT_THAT(AreEqual(TransactionCount + 3, TransactionBuffer.GetUndoableTransactionCount()));
+			Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			ASSERT_THAT(IsTrue(IsKnobRandomized(Play->Context.Sounds, EntryAttack)));
+			ASSERT_THAT(IsTrue(IsKnobRandomized(Play->Context.Sounds, SharedVolume)));
+
+			// A read-only row writes nothing, nor does a wave a binding supplies, which holds its entry's values at their defaults.
+			FActionEventViewContext ReadOnlyContext = Context;
+			ReadOnlyContext.bIsReadOnly = true;
+			SSubsonicPlayActionCard::SetKnobRandomized(ReadOnlyContext, MakeTarget(EKnob::Pitch, INDEX_NONE), true);
+			FSubsonicEventAction_GeneratorSourcePlay* MutablePlay = FindMutablePlay(*Collection, ActionHandle);
+			ASSERT_THAT(IsNotNull(MutablePlay));
+			CA_ASSUME(MutablePlay);
+			MutablePlay->AddPropertyBinding(BoundParameterName, SoundContainer::MakeWavePropertyPath(FSubsonicEventAction_GeneratorSourcePlay::MakeSoundsPropertyPath(), 0));
+			SSubsonicPlayActionCard::SetKnobRandomized(Context, MakeTarget(EKnob::Decay, 0), true);
+			ASSERT_THAT(AreEqual(TransactionCount + 3, TransactionBuffer.GetUndoableTransactionCount()));
+		}
+
+		TEST_METHOD(ResettingARandomizedKnobReturnsItsOffsetToNoneInTheSameEdit)
+		{
+			using namespace PlayActionCardModel;
+			using namespace PlayActionCardModelTestPrivate;
+
+			ASSERT_THAT(IsNotNull(GEditor));
+			const FScopedTestTransactionBuffer TransactionBuffer;
+
+			Core::FActionHandle ActionHandle;
+			USubsonicEventCollection* Collection = MakeCollectionWithPlayAction(ActionHandle);
+			FActionEventViewContext Context;
+			Context.ActionHandle = ActionHandle;
+			Context.Collection = Collection;
+
+			const FKnobTarget SharedVolume = MakeTarget(EKnob::Volume, INDEX_NONE);
+			const FKnobSpec Spec = GetKnobSpec(EKnob::Volume, 0.0f);
+			SSubsonicPlayActionCard::SetKnobValue(Context, SharedVolume, Spec, -6.0f);
+			SSubsonicPlayActionCard::SetKnobRandomized(Context, SharedVolume, true);
+			SSubsonicPlayActionCard::SetKnobRandomOffset(Context, SharedVolume, 4.0f);
+
+			// One edit returns the level to its default and stops its randomizing, the offset at none.
+			const int32 TransactionCount = TransactionBuffer.GetUndoableTransactionCount();
+			SSubsonicPlayActionCard::ResetKnob(Context, SharedVolume, Spec);
+			ASSERT_THAT(AreEqual(TransactionCount + 1, TransactionBuffer.GetUndoableTransactionCount()));
+			const FSubsonicEventAction_GeneratorSourcePlay* Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			ASSERT_THAT(IsTrue(ReadKnobValue(Play->Context.Sounds, SharedVolume) == GetKnobDefaultValue(EKnob::Volume)));
+			ASSERT_THAT(IsFalse(IsKnobRandomized(Play->Context.Sounds, SharedVolume)));
+			ASSERT_THAT(IsTrue(ReadKnobRandomOffset(Play->Context.Sounds, SharedVolume) == 0.0f));
+
+			// A knob already back at its default writes nothing.
+			SSubsonicPlayActionCard::ResetKnob(Context, SharedVolume, Spec);
+			ASSERT_THAT(AreEqual(TransactionCount + 1, TransactionBuffer.GetUndoableTransactionCount()));
+
+			// Undo brings the value, the randomizing and the offset back together.
+			ASSERT_THAT(IsTrue(GEditor->UndoTransaction()));
+			Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			ASSERT_THAT(IsNear(-6.0f, ReadKnobValue(Play->Context.Sounds, SharedVolume), UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsTrue(IsKnobRandomized(Play->Context.Sounds, SharedVolume)));
+			ASSERT_THAT(IsTrue(ReadKnobRandomOffset(Play->Context.Sounds, SharedVolume) == 4.0f));
+
+			// A value at its default still has its randomizing to stop, an offset written with Randomize off included, as the
+			// Variables tab writes one, since the offset alone moves a play.
+			SSubsonicPlayActionCard::SetKnobValue(Context, SharedVolume, Spec, GetKnobDefaultValue(EKnob::Volume));
+			SSubsonicPlayActionCard::ResetKnob(Context, SharedVolume, Spec);
+			Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			ASSERT_THAT(IsFalse(IsKnobRandomized(Play->Context.Sounds, SharedVolume)));
+			FSubsonicEventAction_GeneratorSourcePlay* MutablePlay = FindMutablePlay(*Collection, ActionHandle);
+			ASSERT_THAT(IsNotNull(MutablePlay));
+			CA_ASSUME(MutablePlay);
+			WriteKnobRandomOffset(MutablePlay->Context.Sounds, SharedVolume, 2.0f);
+			ASSERT_THAT(IsTrue(IsKnobRandomized(MutablePlay->Context.Sounds, SharedVolume)));
+			const int32 OffsetAloneCount = TransactionBuffer.GetUndoableTransactionCount();
+			SSubsonicPlayActionCard::ResetKnob(Context, SharedVolume, Spec);
+			ASSERT_THAT(AreEqual(OffsetAloneCount + 1, TransactionBuffer.GetUndoableTransactionCount()));
+			Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			ASSERT_THAT(IsFalse(IsKnobRandomized(Play->Context.Sounds, SharedVolume)));
+			ASSERT_THAT(IsTrue(ReadKnobRandomOffset(Play->Context.Sounds, SharedVolume) == 0.0f));
+
+			// A read-only row writes nothing.
+			SSubsonicPlayActionCard::SetKnobRandomized(Context, SharedVolume, true);
+			SSubsonicPlayActionCard::SetKnobValue(Context, SharedVolume, Spec, -3.0f);
+			FActionEventViewContext ReadOnlyContext = Context;
+			ReadOnlyContext.bIsReadOnly = true;
+			const int32 ReadOnlyCount = TransactionBuffer.GetUndoableTransactionCount();
+			SSubsonicPlayActionCard::ResetKnob(ReadOnlyContext, SharedVolume, Spec);
+			ASSERT_THAT(AreEqual(ReadOnlyCount, TransactionBuffer.GetUndoableTransactionCount()));
+		}
+
+		TEST_METHOD(AWavesValueRandomizesInItsOwnEntryAndItsOffsetScalesWithANewWave)
+		{
+			using namespace PlayActionCardModel;
+			using namespace PlayActionCardModelTestPrivate;
+
+			ASSERT_THAT(IsNotNull(GEditor));
+			const FScopedTestTransactionBuffer TransactionBuffer;
+
+			Core::FActionHandle ActionHandle;
+			USubsonicEventCollection* Collection = MakeCollectionWithPlayAction(ActionHandle);
+			FActionEventViewContext Context;
+			Context.ActionHandle = ActionHandle;
+			Context.Collection = Collection;
+
+			// A fade in of 0.4 s on a 1 s wave, randomized within 0.2 s, set on the wave's entry alone.
+			USoundWave* LongWave = MakeWave();
+			LongWave->Duration = 1.0f;
+			SSubsonicPlayActionCard::SetSound(Context, LongWave);
+			const FKnobTarget Attack = MakeTarget(EKnob::Attack, 0);
+			SSubsonicPlayActionCard::SetKnobValue(Context, Attack, GetKnobSpec(EKnob::Attack, LongWave->Duration), 0.4f);
+			SSubsonicPlayActionCard::SetKnobRandomized(Context, Attack, true);
+			SSubsonicPlayActionCard::SetKnobRandomOffset(Context, Attack, 0.2f);
+			const FSubsonicEventAction_GeneratorSourcePlay* Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			const FSoundContainerEntryPlaybackData* EntryValues = Play->Context.Sounds.GetEntryData<FSoundContainerEntryPlaybackData>(0);
+			ASSERT_THAT(IsNotNull(EntryValues));
+			CA_ASSUME(EntryValues);
+			ASSERT_THAT(IsTrue(EntryValues->bRandomizeAttackTime));
+			ASSERT_THAT(IsNear(0.2f, EntryValues->AttackTimeRandomOffset, UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsFalse(IsKnobRandomized(Play->Context.Sounds, MakeTarget(EKnob::Volume, INDEX_NONE))));
+
+			// The span a play picks within draws over the knob's 1 s arc, from 0.2 s to 0.6 s.
+			const TOptional<FVector2f> Span = GetKnobRandomArcSpan(GetKnobSpec(EKnob::Attack, LongWave->Duration), 0.4f, 0.2f);
+			ASSERT_THAT(IsTrue(Span.IsSet()));
+			ASSERT_THAT(IsNear(KnobValueToArcPosition(GetKnobSpec(EKnob::Attack, LongWave->Duration), 0.2f), Span->X, UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsNear(KnobValueToArcPosition(GetKnobSpec(EKnob::Attack, LongWave->Duration), 0.6f), Span->Y, UE_KINDA_SMALL_NUMBER));
+
+			// A wave half as long halves the fade in and its offset alike.
+			USoundWave* ShortWave = MakeWave();
+			ShortWave->Duration = 0.5f;
+			SSubsonicPlayActionCard::SetSound(Context, ShortWave);
+			Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			ASSERT_THAT(IsNear(0.2f, ReadKnobValue(Play->Context.Sounds, Attack), UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsNear(0.1f, ReadKnobRandomOffset(Play->Context.Sounds, Attack), UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsTrue(IsKnobRandomized(Play->Context.Sounds, Attack)));
+
+			// A reset stops the entry's randomizing in one edit.
+			const int32 TransactionCount = TransactionBuffer.GetUndoableTransactionCount();
+			SSubsonicPlayActionCard::ResetKnob(Context, Attack, GetKnobSpec(EKnob::Attack, ShortWave->Duration));
+			ASSERT_THAT(AreEqual(TransactionCount + 1, TransactionBuffer.GetUndoableTransactionCount()));
+			Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			ASSERT_THAT(IsFalse(IsKnobRandomized(Play->Context.Sounds, Attack)));
+			ASSERT_THAT(IsTrue(ReadKnobRandomOffset(Play->Context.Sounds, Attack) == 0.0f));
+		}
+
+		TEST_METHOD(ABoundValueStillRandomizesWithAnOffsetThatTakesNoBinding)
+		{
+			using namespace PlayActionCardModel;
+			using namespace PlayActionCardModelTestPrivate;
+
+			ASSERT_THAT(IsNotNull(GEditor));
+			const FScopedTestTransactionBuffer TransactionBuffer;
+
+			Core::FActionHandle ActionHandle;
+			USubsonicEventCollection* Collection = MakeCollectionWithPlayAction(ActionHandle);
+			FActionEventViewContext Context;
+			Context.ActionHandle = ActionHandle;
+			Context.Collection = Collection;
+
+			// A collection parameter for the level.
+			const FName LevelParameterName = "Level";
+			FInstancedPropertyBag& CollectionParameters = Collection->GetMutableDefinition().GetMutableParameters().GetParameters();
+			CollectionParameters.AddProperty(LevelParameterName, EPropertyBagPropertyType::Float);
+			CollectionParameters.SetValueFloat(LevelParameterName, -12.0f);
+
+			// With the level bound, its randomizing still turns on, and its offset still takes an edit.
+			const FKnobTarget SharedVolume = MakeTarget(EKnob::Volume, INDEX_NONE);
+			SSubsonicPlayActionCard::SetKnobBinding(Context, SharedVolume, LevelParameterName);
+			SSubsonicPlayActionCard::SetKnobRandomized(Context, SharedVolume, true);
+			SSubsonicPlayActionCard::SetKnobRandomOffset(Context, SharedVolume, 2.0f);
+			const FSubsonicEventAction_GeneratorSourcePlay* Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			ASSERT_THAT(IsTrue(IsKnobBound(*Play, SharedVolume)));
+			ASSERT_THAT(IsTrue(IsKnobRandomized(Play->Context.Sounds, SharedVolume)));
+			ASSERT_THAT(IsNear(2.0f, ReadKnobRandomOffset(Play->Context.Sounds, SharedVolume), UE_KINDA_SMALL_NUMBER));
+
+			// No random offset takes a binding, as a sound keeps the amount its play picked within it while a bound value moves.
+			for (const UScriptStruct* DataStruct : { FSoundContainerPlaybackData::StaticStruct(), FSoundContainerEntryPlaybackData::StaticStruct() })
+			{
+				int32 NumOffsets = 0;
+				for (TFieldIterator<FProperty> PropertyIt(DataStruct); PropertyIt; ++PropertyIt)
+				{
+					if (PropertyIt->GetName().EndsWith(TEXT("RandomOffset")))
+					{
+						++NumOffsets;
+						ASSERT_THAT(IsTrue(PropertyIt->HasMetaData(TEXT("NoBinding"))));
+					}
+				}
+				ASSERT_THAT(IsTrue(NumOffsets > 0));
+			}
+
+			// A reset stops the randomizing and leaves the level's binding.
+			const int32 TransactionCount = TransactionBuffer.GetUndoableTransactionCount();
+			SSubsonicPlayActionCard::ResetKnob(Context, SharedVolume, GetKnobSpec(EKnob::Volume, 0.0f));
+			ASSERT_THAT(AreEqual(TransactionCount + 1, TransactionBuffer.GetUndoableTransactionCount()));
+			Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			ASSERT_THAT(IsTrue(IsKnobBound(*Play, SharedVolume)));
+			ASSERT_THAT(IsFalse(IsKnobRandomized(Play->Context.Sounds, SharedVolume)));
+			ASSERT_THAT(IsTrue(ReadKnobRandomOffset(Play->Context.Sounds, SharedVolume) == 0.0f));
 		}
 
 		TEST_METHOD(AddedWavesFillAnEmptyEntryFirst)
@@ -1469,16 +2146,14 @@ namespace UE::Subsonic::Editor::Test
 		{
 			using namespace PlayActionCardModel;
 
-			// Play Sound's type is private to SubsonicEngine, so it is found by name and set to Loop through reflection.
+			// Play Sound's type is private to SubsonicEngine, so it is found by name, and its container set to Loop through its
+			// registration.
 			const UScriptStruct* PlaySoundStruct = FindObject<UScriptStruct>(nullptr, TEXT("/Script/SubsonicEngine.SubsonicEventAction_ActiveSoundPlay"));
 			ASSERT_THAT(IsNotNull(PlaySoundStruct));
 			CA_ASSUME(PlaySoundStruct);
-			const FProperty* PlaybackModeProperty = PlaySoundStruct->FindPropertyByName("PlaybackMode");
-			ASSERT_THAT(IsNotNull(PlaybackModeProperty));
-			CA_ASSUME(PlaybackModeProperty);
 			TInstancedStruct<Core::FSubsonicEventActionBase> PlaySound;
 			PlaySound.InitializeAsScriptStruct(PlaySoundStruct);
-			*PlaybackModeProperty->ContainerPtrToValuePtr<ESubsonicPlaybackMode>(PlaySound.GetMutableMemory()) = ESubsonicPlaybackMode::Loop;
+			ASSERT_THAT(IsTrue(WritePlaybackMode(PlaySound.GetMutable(), *PlaySoundStruct, ESubsonicPlaybackMode::Loop)));
 
 			// Play Sound's loop plays the whole wave: it has no window end, or fade out to it, whose knobs stay but gray out,
 			// and its later passes play the wave before the start, which its lane shows.
@@ -1506,7 +2181,7 @@ namespace UE::Subsonic::Editor::Test
 			FSubsonicEventAction_GeneratorSourcePlay* PlaySource = PlaySourceAction.GetMutablePtr<FSubsonicEventAction_GeneratorSourcePlay>();
 			ASSERT_THAT(IsNotNull(PlaySource));
 			CA_ASSUME(PlaySource);
-			PlaySource->PlaybackMode = ESubsonicPlaybackMode::Loop;
+			PlaySource->Context.Sounds.PlaybackMode = ESubsonicPlaybackMode::Loop;
 			for (const EKnob Knob : { EKnob::Stop, EKnob::Decay })
 			{
 				ASSERT_THAT(IsTrue(IsKnobAppliedByRules(FCardAction(*PlaySource), Knob)));
@@ -1519,7 +2194,7 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsTrue(SourceLane.bPlaysBeforeStart));
 
 			// One Shot applies them again.
-			PlaySource->PlaybackMode = ESubsonicPlaybackMode::OneShot;
+			PlaySource->Context.Sounds.PlaybackMode = ESubsonicPlaybackMode::OneShot;
 			ASSERT_THAT(IsTrue(IsKnobApplied(FCardAction(*PlaySource), EKnob::Stop)));
 			ASSERT_THAT(IsTrue(IsKnobApplied(FCardAction(*PlaySource), EKnob::Decay)));
 			const FWaveformLaneEnvelope OneShotLane = MakeCardLaneEnvelope(FCardAction(*PlaySource), 0);
@@ -1550,7 +2225,7 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsTrue(NewAction.IsSet()));
 			ASSERT_THAT(AreEqual(FName("Context.Sounds"), NewAction->Consumer.ContainerPath));
 			ASSERT_THAT(AreEqual(FName("Context.Sounds.SoundData[0].SoundWave"), GetSoundPropertyPath(*NewAction)));
-			ASSERT_THAT(AreEqual(FName("Context.Sounds.SoundData[1].Metadata.AttackTime"), GetKnobPropertyPath(NewAction->Consumer.ContainerPath, MakeTarget(EKnob::Attack, 1))));
+			ASSERT_THAT(AreEqual(FName("Context.Sounds.SoundData[1].EntryData.AttackTime"), GetKnobPropertyPath(NewAction->Consumer.ContainerPath, MakeTarget(EKnob::Attack, 1))));
 			ASSERT_THAT(IsTrue(HasCard(*NewAction)));
 			for (const EKnob Knob : { EKnob::Volume, EKnob::Pitch, EKnob::LowPass, EKnob::HighPass, EKnob::Attack, EKnob::Decay, EKnob::Release, EKnob::Start, EKnob::Stop })
 			{
@@ -1582,7 +2257,7 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsTrue(Added.IsSet()));
 			ASSERT_THAT(IsTrue(Added->Sounds.IsMode<FSoundContainerMode_Selector>()));
 			ASSERT_THAT(AreEqual(2, Added->Sounds.SoundData.Num()));
-			ASSERT_THAT(IsNotNull(Added->Sounds.GetEntryMetadata<FSoundContainerEntryPlaybackMetadata>(0)));
+			ASSERT_THAT(IsNotNull(Added->Sounds.GetEntryData<FSoundContainerEntryPlaybackData>(0)));
 			ASSERT_THAT(IsTrue(ReadKnobValue(Added->Sounds, MakeTarget(EKnob::Start, 1)) == 0.25f));
 
 			// A window end and a fade out draw on the entry's lane, as the sound applies them.
@@ -1594,7 +2269,7 @@ namespace UE::Subsonic::Editor::Test
 			FSoundContainer* MutableSounds = FindMutableCardSounds(*MutableAction, *PlaySoundStruct, Consumer);
 			ASSERT_THAT(IsNotNull(MutableSounds));
 			CA_ASSUME(MutableSounds);
-			FSoundContainerEntryPlaybackMetadata* Entry = MutableSounds->GetMutableEntryMetadata<FSoundContainerEntryPlaybackMetadata>(1);
+			FSoundContainerEntryPlaybackData* Entry = MutableSounds->GetMutableEntryData<FSoundContainerEntryPlaybackData>(1);
 			ASSERT_THAT(IsNotNull(Entry));
 			CA_ASSUME(Entry);
 			Entry->StopTime = 1.5f;

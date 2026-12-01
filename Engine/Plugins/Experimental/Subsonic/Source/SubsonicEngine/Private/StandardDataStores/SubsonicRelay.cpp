@@ -7,6 +7,38 @@
 
 namespace UE::Subsonic
 {
+	namespace RelayPrivate
+	{
+		// Runs one relayed command on its target, on the audio render thread.
+		struct FApplyCommand
+		{
+			FSubsonicGenerator& Target;
+
+			void operator()(const FRelayCommand::FSetParameters& Command) const
+			{
+				if (Command.Payload.IsValid())
+				{
+					Target.ApplyParameters(*Command.Payload);
+				}
+			}
+
+			void operator()(const FRelayCommand::FSetLevels& Command) const
+			{
+				Target.ApplyLevels(Command.Levels);
+			}
+
+			void operator()(const FRelayCommand::FPlay&) const
+			{
+				Target.Play();
+			}
+
+			void operator()(const FRelayCommand::FStop& Command) const
+			{
+				Target.Stop(Command.ReleaseTime);
+			}
+		};
+	} // namespace RelayPrivate
+
 	void FSubsonicRelay::EnqueueCommand(FRelayCommand&& Cmd)
 	{
 		FScopeLock ScopeLock(&CommandLock);
@@ -31,33 +63,9 @@ namespace UE::Subsonic
 		{
 			for (const FRelayCommand& Cmd : Cmds)
 			{
-				if (!Cmd.Target)
+				if (Cmd.Target)
 				{
-					continue;
-				}
-
-				switch (Cmd.Type)
-				{
-					case FRelayCommand::EType::SetParameters:
-					{
-						if (Cmd.Payload.IsValid())
-						{
-							Cmd.Target->ApplyParameters(*Cmd.Payload);
-						}
-					}
-					break;
-
-					case FRelayCommand::EType::Play:
-					{
-						Cmd.Target->Play();
-					}
-					break;
-
-					case FRelayCommand::EType::Stop:
-					{
-						Cmd.Target->Stop(Cmd.ReleaseTime);
-					}
-					break;
+					Visit(RelayPrivate::FApplyCommand{ *Cmd.Target }, Cmd.Command);
 				}
 			}
 		});

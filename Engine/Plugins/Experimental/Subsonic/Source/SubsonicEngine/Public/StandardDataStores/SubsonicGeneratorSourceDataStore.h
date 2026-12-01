@@ -41,6 +41,11 @@ namespace UE::Subsonic
 		// Whether it was sent a Stop. A stopped source plays until its release ends, but no longer counts toward Max Count,
 		// and Steal cannot pick it again.
 		bool bStopped = false;
+
+		// The sound it plays, and the play that started it, through which a bound value that changes while it plays reaches
+		// it (see USubsonicGeneratorSourceDataStore::UpdatePlayedSounds).
+		TWeakObjectPtr<USoundBase> Sound;
+		TOptional<FSoundContainerPlay> ContainerPlay;
 	};
 
 	struct FInstanceSources
@@ -74,6 +79,10 @@ namespace UE::Subsonic
 		// Local source parameter store housing all mutable source parameters.
 		FGeneratorSourceParameterStore ParameterStore;
 
+		// The play that started ActiveSource, through which a bound value that changes while it plays reaches it (see
+		// USubsonicGeneratorSourceDataStore::UpdatePlayedSounds).
+		TOptional<FSoundContainerPlay> ContainerPlay;
+
 		// Whether the next play stops ActiveSource as it releases it: one the play's trigger stops by next play (see
 		// FGeneratorSourceTrigger::bStoppedByNextPlay), or one a Steal picked. Read only while ActiveSource is set.
 		bool bActiveSourceStoppedByNextPlay = false;
@@ -83,6 +92,18 @@ namespace UE::Subsonic
 		// thread - DSP via the relay (render thread), graph inputs via FAudioThread to the
 		// transmitter.
 		UE_INTERNAL void ApplyParameters(FSubsonicRelay& Relay);
+
+		// Sends Params to ActiveSource's sound, split as ApplyParameters splits ParameterStore, leaving ParameterStore as it is.
+		UE_INTERNAL void ApplyParameters(FSubsonicRelay& Relay, const FGeneratorSourceParameterStore& Params);
+	};
+
+	// What USubsonicGeneratorSourceDataStore::UpdatePlayedSounds sends one sound: level, pitch and filters, which reach every
+	// sound, and a MetaSound's inputs, which only the addressable sound takes, as a released one keeps no transmitter to take
+	// them through.
+	struct FGeneratorSourceSoundUpdate
+	{
+		TOptional<SoundContainer::FGeneratorLevels> Levels;
+		FGeneratorSourceParameterStore Inputs;
 	};
 
 	/**
@@ -113,12 +134,14 @@ namespace UE::Subsonic
 
 		// Makes Sound the name's addressable sound. The one it displaces is stopped if the next play stops it (see
 		// FGeneratorSourceTrigger::bStoppedByNextPlay), and otherwise left to play out. When the name already has Trigger's
-		// MaxCount sounds playing, Steal stops its oldest once the new sound is sure to start, and Limit plays nothing, with
-		// a warning. A set StackedValues gives the sound level, pitch and filter values of its own, which every value Params
-		// or a later SetParameters writes stacks with (see FSubsonicGenerator::SetStackedValues). Returns whether the sound
-		// started: false when Limit refuses it, or when no device, generator or free mixer generator source can play it,
-		// which leaves the name's sounds as they were.
-		UE_INTERNAL bool PlaySound(const FExecutorScopeKey& InKey, FName Name, USoundWave& Sound, const FGeneratorSourceParameterStore& Params, const FGeneratorSourceTrigger& Trigger, const FSoundContainerEntryPlaybackMetadata* StackedValues = nullptr);
+		// MaxCount sounds playing, Steal stops its oldest once the new sound is sure to start, and Limit stops those past
+		// MaxCount, oldest first, then plays nothing, with a warning. A set StackedValues gives the sound level, pitch and
+		// filter values of its own, which every value Params or a later SetParameters writes stacks with (see
+		// FSubsonicGenerator::SetStackedValues). A set ContainerPlay is the play that started the sound, by which
+		// UpdatePlayedSounds finds it. Returns whether the sound started: false when Limit refuses it, or when no device,
+		// generator or free mixer generator source can play it, which leaves the name's sounds as they were.
+		UE_INTERNAL bool PlaySound(const FExecutorScopeKey& InKey, FName Name, USoundWave& Sound, const FGeneratorSourceParameterStore& Params, const FGeneratorSourceTrigger& Trigger,
+			const FSoundContainerEntryPlaybackData* StackedValues = nullptr, const FSoundContainerPlay* ContainerPlay = nullptr);
 
 		UE_INTERNAL UE_API void SetParameters(const FExecutorScopeKey& InKey, FName SourceName, FGeneratorSourceParameterStore Params);
 
@@ -127,8 +150,23 @@ namespace UE::Subsonic
 		// sound already stopped is left out, as is one the next play stops.
 		UE_INTERNAL UE_API int32 ReleaseFinishedAndCountPlaying(const FExecutorScopeKey& InKey, FName Name);
 
+		// Stops the Count oldest of the sounds ReleaseFinishedAndCountPlaying counts under the name, released ones in the order
+		// they started, as Limit does to bring a name within its Max Count before it refuses a play. Does nothing for a Count
+		// below one.
+		UE_INTERNAL UE_API void StopOldestSounds(const FExecutorScopeKey& InKey, FName Name, int32 Count);
+
 		// The sound the name's addressable source plays, the one SetParameters reaches; null while it has none.
 		UE_INTERNAL UE_API const USoundBase* FindPlayingSound(const FExecutorScopeKey& InKey, FName Name) const;
+
+		// The play that started the name's addressable sound, or null.
+		UE_INTERNAL UE_API const FSoundContainerPlay* FindContainerPlay(const FExecutorScopeKey& InKey, FName Name) const;
+
+		// Sends each of the name's sounds that the action ActionId names played and that still plays the update MakeUpdate
+		// gives it, over what it plays with: the addressable sound, the one SetParameters reaches, and each released one.
+		// MakeUpdate receives the play that started the sound, which it can bring in line with the update, the sound, and
+		// whether it is the addressable one, and leaves the update empty to send nothing.
+		UE_INTERNAL UE_API void UpdatePlayedSounds(const FExecutorScopeKey& InKey, FName Name, const void* ActionId,
+			TFunctionRef<void(FSoundContainerPlay& Play, const USoundBase& Sound, bool bIsAddressable, FGeneratorSourceSoundUpdate& OutUpdate)> MakeUpdate);
 
 		// A set ReleaseTime replaces the release the source was played with, for this stop only.
 		UE_INTERNAL void StopSound(const FExecutorScopeKey& InKey, FName Name, TOptional<float> ReleaseTime = { });

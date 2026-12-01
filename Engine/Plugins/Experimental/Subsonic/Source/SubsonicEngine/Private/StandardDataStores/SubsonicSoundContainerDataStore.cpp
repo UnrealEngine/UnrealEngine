@@ -34,7 +34,7 @@ namespace UE::Subsonic
 		}
 
 		TArray<FSoftObjectPath> Paths;
-		SoundContainer::GatherWavesToLoadWithCollection(*Collection, Paths);
+		SoundContainer::GatherWavesToLoadWithParent(*Collection, Paths);
 		if (Paths.IsEmpty())
 		{
 			return;
@@ -118,7 +118,7 @@ namespace UE::Subsonic
 		USoundWave* Wave = SoftWave.Get();
 		if (!Wave && !SoftWave.IsNull())
 		{
-			if (Container.LoadBehavior == ESubsonicSoundContainerLoadBehavior::WithCollection)
+			if (Container.LoadBehavior == ESubsonicSoundContainerLoadBehavior::WithParent)
 			{
 				UE_LOGF(LogSubsonic, Warning,
 					"Loading '%ls' as it plays: its container loads with the executor, which has not loaded it yet.",

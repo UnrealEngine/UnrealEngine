@@ -42,8 +42,8 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 		// every knob. Both structs name a value the same way.
 		struct FKnobField
 		{
-			float FSoundContainerPlaybackMetadata::* Shared = nullptr;
-			float FSoundContainerEntryPlaybackMetadata::* Entry = nullptr;
+			float FSoundContainerPlaybackData::* Shared = nullptr;
+			float FSoundContainerEntryPlaybackData::* Entry = nullptr;
 			FName FieldName;
 		};
 
@@ -51,19 +51,112 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 		{
 			static const FKnobField Fields[] =
 			{
-				{ &FSoundContainerPlaybackMetadata::Volume, &FSoundContainerEntryPlaybackMetadata::Volume, GET_MEMBER_NAME_CHECKED(FSoundContainerPlaybackMetadata, Volume) },
-				{ &FSoundContainerPlaybackMetadata::PitchShift, &FSoundContainerEntryPlaybackMetadata::PitchShift, GET_MEMBER_NAME_CHECKED(FSoundContainerPlaybackMetadata, PitchShift) },
-				{ &FSoundContainerPlaybackMetadata::LowpassCutoff, &FSoundContainerEntryPlaybackMetadata::LowpassCutoff, GET_MEMBER_NAME_CHECKED(FSoundContainerPlaybackMetadata, LowpassCutoff) },
-				{ &FSoundContainerPlaybackMetadata::HighpassCutoff, &FSoundContainerEntryPlaybackMetadata::HighpassCutoff, GET_MEMBER_NAME_CHECKED(FSoundContainerPlaybackMetadata, HighpassCutoff) },
-				{ nullptr, &FSoundContainerEntryPlaybackMetadata::AttackTime, GET_MEMBER_NAME_CHECKED(FSoundContainerEntryPlaybackMetadata, AttackTime) },
-				{ nullptr, &FSoundContainerEntryPlaybackMetadata::DecayTime, GET_MEMBER_NAME_CHECKED(FSoundContainerEntryPlaybackMetadata, DecayTime) },
-				{ nullptr, &FSoundContainerEntryPlaybackMetadata::ReleaseTime, GET_MEMBER_NAME_CHECKED(FSoundContainerEntryPlaybackMetadata, ReleaseTime) },
-				{ nullptr, &FSoundContainerEntryPlaybackMetadata::StartTime, GET_MEMBER_NAME_CHECKED(FSoundContainerEntryPlaybackMetadata, StartTime) },
-				{ nullptr, &FSoundContainerEntryPlaybackMetadata::StopTime, GET_MEMBER_NAME_CHECKED(FSoundContainerEntryPlaybackMetadata, StopTime) }
+				{ &FSoundContainerPlaybackData::Volume, &FSoundContainerEntryPlaybackData::Volume, GET_MEMBER_NAME_CHECKED(FSoundContainerPlaybackData, Volume) },
+				{ &FSoundContainerPlaybackData::PitchShift, &FSoundContainerEntryPlaybackData::PitchShift, GET_MEMBER_NAME_CHECKED(FSoundContainerPlaybackData, PitchShift) },
+				{ &FSoundContainerPlaybackData::LowpassCutoff, &FSoundContainerEntryPlaybackData::LowpassCutoff, GET_MEMBER_NAME_CHECKED(FSoundContainerPlaybackData, LowpassCutoff) },
+				{ &FSoundContainerPlaybackData::HighpassCutoff, &FSoundContainerEntryPlaybackData::HighpassCutoff, GET_MEMBER_NAME_CHECKED(FSoundContainerPlaybackData, HighpassCutoff) },
+				{ nullptr, &FSoundContainerEntryPlaybackData::AttackTime, GET_MEMBER_NAME_CHECKED(FSoundContainerEntryPlaybackData, AttackTime) },
+				{ nullptr, &FSoundContainerEntryPlaybackData::DecayTime, GET_MEMBER_NAME_CHECKED(FSoundContainerEntryPlaybackData, DecayTime) },
+				{ nullptr, &FSoundContainerEntryPlaybackData::ReleaseTime, GET_MEMBER_NAME_CHECKED(FSoundContainerEntryPlaybackData, ReleaseTime) },
+				{ nullptr, &FSoundContainerEntryPlaybackData::StartTime, GET_MEMBER_NAME_CHECKED(FSoundContainerEntryPlaybackData, StartTime) },
+				{ nullptr, &FSoundContainerEntryPlaybackData::StopTime, GET_MEMBER_NAME_CHECKED(FSoundContainerEntryPlaybackData, StopTime) }
 			};
 			static_assert(UE_ARRAY_COUNT(Fields) == static_cast<int32>(EKnob::Stop) + 1, "Fields are indexed by EKnob");
 
 			return Fields[static_cast<int32>(Knob)];
+		}
+
+		// Where a knob's randomizing lives, beside its value (see FKnobField): how far, which alone randomizes a play, and the
+		// editor-only toggle that keeps a zero offset shown, in the container's shared values for a level knob and in each
+		// entry's values for every knob. Both structs name them the same way.
+		struct FKnobRandomField
+		{
+			bool FSoundContainerPlaybackData::* SharedFlag = nullptr;
+			float FSoundContainerPlaybackData::* SharedOffset = nullptr;
+			bool FSoundContainerEntryPlaybackData::* EntryFlag = nullptr;
+			float FSoundContainerEntryPlaybackData::* EntryOffset = nullptr;
+		};
+
+		const FKnobRandomField& GetKnobRandomField(EKnob Knob)
+		{
+			using FShared = FSoundContainerPlaybackData;
+			using FEntry = FSoundContainerEntryPlaybackData;
+			static const FKnobRandomField Fields[] =
+			{
+				{ &FShared::bRandomizeVolume, &FShared::VolumeRandomOffset, &FEntry::bRandomizeVolume, &FEntry::VolumeRandomOffset },
+				{ &FShared::bRandomizePitchShift, &FShared::PitchShiftRandomOffset, &FEntry::bRandomizePitchShift, &FEntry::PitchShiftRandomOffset },
+				{ &FShared::bRandomizeLowpassCutoff, &FShared::LowpassCutoffRandomOffset, &FEntry::bRandomizeLowpassCutoff, &FEntry::LowpassCutoffRandomOffset },
+				{ &FShared::bRandomizeHighpassCutoff, &FShared::HighpassCutoffRandomOffset, &FEntry::bRandomizeHighpassCutoff, &FEntry::HighpassCutoffRandomOffset },
+				{ nullptr, nullptr, &FEntry::bRandomizeAttackTime, &FEntry::AttackTimeRandomOffset },
+				{ nullptr, nullptr, &FEntry::bRandomizeDecayTime, &FEntry::DecayTimeRandomOffset },
+				{ nullptr, nullptr, &FEntry::bRandomizeReleaseTime, &FEntry::ReleaseTimeRandomOffset },
+				{ nullptr, nullptr, &FEntry::bRandomizeStartTime, &FEntry::StartTimeRandomOffset },
+				{ nullptr, nullptr, &FEntry::bRandomizeStopTime, &FEntry::StopTimeRandomOffset }
+			};
+			static_assert(UE_ARRAY_COUNT(Fields) == static_cast<int32>(EKnob::Stop) + 1, "Fields are indexed by EKnob");
+
+			return Fields[static_cast<int32>(Knob)];
+		}
+
+		// The binding path of FieldName in the container's shared values, or with an EntryIndex, in that entry's values:
+		// "Sounds.ContainerData.Volume", "Sounds.SoundData[2].EntryData.AttackTime".
+		FName MakeValuePath(FName ContainerPath, int32 EntryIndex, FName FieldName)
+		{
+			TStringBuilder<160> Path;
+			Path << ContainerPath << TEXT('.');
+			if (EntryIndex == INDEX_NONE)
+			{
+				Path << GET_MEMBER_NAME_CHECKED(FSoundContainer, ContainerData);
+			}
+			else
+			{
+				Path << GET_MEMBER_NAME_CHECKED(FSoundContainer, SoundData) << TEXT('[') << EntryIndex << TEXT("].")
+					<< GET_MEMBER_NAME_CHECKED(FSoundContainerEntry, EntryData);
+			}
+			Path << TEXT('.') << FieldName;
+			return FName(Path);
+		}
+
+		// The shared values, made at their defaults first if the container has none.
+		FSoundContainerPlaybackData& FindOrMakeSharedValues(FSoundContainer& Sounds)
+		{
+			if (!Sounds.ContainerData.GetPtr<FSoundContainerPlaybackData>())
+			{
+				Sounds.ContainerData.InitializeAs<FSoundContainerPlaybackData>();
+			}
+			return Sounds.ContainerData.GetMutable<FSoundContainerPlaybackData>();
+		}
+
+		// The values of the entry at EntryIndex, made at their defaults first if it has none. Sound mode keeps one entry, which
+		// a clear empties rather than removes, so its first value may need the entry made too. Null for any other entry the
+		// container does not hold.
+		FSoundContainerEntryPlaybackData* FindOrMakeEntryValues(FSoundContainer& Sounds, int32 EntryIndex)
+		{
+			if (EntryIndex == 0 && Sounds.SoundData.IsEmpty() && Sounds.IsMode<FSoundContainerMode_Sound>())
+			{
+				Sounds.SoundData.AddDefaulted();
+			}
+
+			if (!Sounds.SoundData.IsValidIndex(EntryIndex))
+			{
+				return nullptr;
+			}
+
+			TInstancedStruct<FSoundContainerEntryDataBase>& EntryData = Sounds.SoundData[EntryIndex].EntryData;
+			if (!EntryData.GetPtr<FSoundContainerEntryPlaybackData>())
+			{
+				EntryData.InitializeAs<FSoundContainerEntryPlaybackData>();
+			}
+			return &EntryData.GetMutable<FSoundContainerEntryPlaybackData>();
+		}
+
+		// Spec without its bypass end, so the top of a low-pass arc maps to its highest cutoff rather than to off, for a span
+		// that reaches it.
+		FKnobSpec WithoutBypass(const FKnobSpec& Spec)
+		{
+			FKnobSpec Unbypassed = Spec;
+			Unbypassed.BypassEnd = EKnobBypassEnd::None;
+			return Unbypassed;
 		}
 
 		// The time knobs' range while there is no wave to measure.
@@ -116,26 +209,13 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 			return static_cast<const FSoundContainer*>(Resolved.ValueAddress);
 		}
 
-		// The playback mode member of Action, of the type ActionStruct, that Consumer names, and where it is; null for an action
-		// without one.
-		const FEnumProperty* FindPlaybackModeProperty(const Core::FSubsonicEventActionBase& Action, const UScriptStruct& ActionStruct, const FSoundContainerConsumer& Consumer, void*& OutValueAddress)
+		// Whether a play of Sounds applies ValueName, a member of FSoundContainerEntryPlaybackData: a loop plays
+		// the whole wave, so it never reaches its window's end, or the fade out to it.
+		bool AppliesEntryValue(const FSoundContainer& Sounds, const FName ValueName)
 		{
-			OutValueAddress = nullptr;
-			if (Consumer.PlaybackModePath.IsNone())
-			{
-				return nullptr;
-			}
-
-			const Core::BindingUtils::FResolvedActionProperty Resolved = Core::BindingUtils::ResolvePropertyByPath(&Action, &ActionStruct, Consumer.PlaybackModePath);
-			const FEnumProperty* Property = CastField<FEnumProperty>(Resolved.Property);
-			if (!Property || Property->GetEnum() != StaticEnum<ESubsonicPlaybackMode>() || !Resolved.ValueAddress)
-			{
-				return nullptr;
-			}
-
-			// The address is the action's own memory, which a caller holding the mutable action may write.
-			OutValueAddress = const_cast<void*>(Resolved.ValueAddress);
-			return Property;
+			return Sounds.PlaybackMode != ESubsonicPlaybackMode::Loop
+				|| (ValueName != GET_MEMBER_NAME_CHECKED(FSoundContainerEntryPlaybackData, StopTime)
+					&& ValueName != GET_MEMBER_NAME_CHECKED(FSoundContainerEntryPlaybackData, DecayTime));
 		}
 
 		// Reads Input as one number written with Rules, refusing any text after it. Grouping is off because a knob never
@@ -189,6 +269,12 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 		// The container is the mutable action's own memory.
 		return const_cast<FSoundContainer*>(PlayActionCardModelPrivate::FindCardSounds(Action, ActionStruct, OutConsumer));
 	}
+	float ArcPositionToKnobRandomOffset(const FKnobSpec& Spec, float Value, float UpperArcPosition)
+	{
+		const float Upper = ArcPositionToKnobValue(PlayActionCardModelPrivate::WithoutBypass(Spec), UpperArcPosition);
+		return FMath::Max(0.0f, Upper - FMath::Clamp(Value, Spec.MinValue, Spec.MaxValue));
+	}
+
 	float ArcPositionToKnobValue(const FKnobSpec& Spec, float ArcPosition)
 	{
 		const float Position = FMath::Clamp(ArcPosition, 0.0f, 1.0f);
@@ -216,10 +302,26 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 		return !bIsReadOnly && !IsSoundBound(Action);
 	}
 
+	bool CanRandomizeKnob(const FKnobTarget& Target)
+	{
+		const PlayActionCardModelPrivate::FKnobRandomField& Field = PlayActionCardModelPrivate::GetKnobRandomField(Target.Knob);
+		return Target.EntryIndex == INDEX_NONE ? Field.SharedFlag != nullptr : Field.EntryFlag != nullptr;
+	}
+
 	bool CanSelectWave(const FCardAction& Action, const USoundWave& Wave)
 	{
 		const FSoundContainerRules* Rules = Action.Consumer.Rules;
 		return !Rules || !Rules->CanSelect || Rules->CanSelect(Wave);
+	}
+
+	float ClampKnobToBounds(const FKnobSpec& Spec, float Value)
+	{
+		return IsKnobBypassed(Spec, Value) ? 0.0f : FMath::Clamp(Value, Spec.MinValue, Spec.MaxValue);
+	}
+
+	float ClampKnobRandomOffset(const FKnobSpec& Spec, float Offset)
+	{
+		return FMath::Clamp(Offset, 0.0f, FMath::Max(0.0f, Spec.MaxValue - Spec.MinValue));
 	}
 
 	float ClampKnobValue(const FKnobSpec& Spec, float Value)
@@ -228,7 +330,7 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 		return IsTimeKnob(Spec.Knob) ? FMath::Min(FieldValue, Spec.MaxValue) : FieldValue;
 	}
 
-	float ClampKnobToWindow(const FKnobSpec& Spec, const FSoundContainerEntryPlaybackMetadata& Entry, float Value)
+	float ClampKnobToWindow(const FKnobSpec& Spec, const FSoundContainerEntryPlaybackData& Entry, float Value)
 	{
 		const float EndSeconds = Entry.StopTime > 0.0f ? Entry.StopTime : Spec.MaxValue;
 		const float FadesSeconds = FMath::Max(0.0f, Entry.AttackTime) + FMath::Max(0.0f, Entry.DecayTime);
@@ -262,10 +364,10 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 		}
 	}
 
-	FSoundContainerEntryPlaybackMetadata GetEditableEntryTimes(const FCardAction& Action, const int32 EntryIndex)
+	FSoundContainerEntryPlaybackData GetEditableEntryTimes(const FCardAction& Action, const int32 EntryIndex)
 	{
-		const FSoundContainerEntryPlaybackMetadata* Entry = Action.Sounds.GetEntryMetadata<FSoundContainerEntryPlaybackMetadata>(EntryIndex);
-		FSoundContainerEntryPlaybackMetadata Times = Entry ? *Entry : FSoundContainerEntryPlaybackMetadata();
+		const FSoundContainerEntryPlaybackData* Entry = Action.Sounds.GetEntryData<FSoundContainerEntryPlaybackData>(EntryIndex);
+		FSoundContainerEntryPlaybackData Times = Entry ? *Entry : FSoundContainerEntryPlaybackData();
 		const auto CountsAsNone = [&Action, EntryIndex](const EKnob Knob)
 		{
 			return !IsKnobApplied(Action, Knob) || IsKnobBound(Action, FKnobTarget{ .Knob = Knob, .EntryIndex = EntryIndex });
@@ -321,6 +423,17 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 		}
 
 		return WavesToAdd;
+	}
+
+	FText FormatKnobRandomOffset(const FKnobSpec& Spec, float Offset)
+	{
+		const int32 FractionalDigits = PlayActionCardModelPrivate::GetFractionalDigits(Spec);
+		const FNumberFormattingOptions Format = FNumberFormattingOptions()
+			.SetUseGrouping(false)
+			.SetMinimumFractionalDigits(FractionalDigits)
+			.SetMaximumFractionalDigits(FractionalDigits);
+
+		return FText::Format(LOCTEXT("KnobRandomOffset", "\u00B1{0} {1}"), FText::AsNumber(FMath::Max(0.0f, Offset), &Format), Spec.Units);
 	}
 
 	FText FormatKnobValue(const FKnobSpec& Spec, float Value)
@@ -395,7 +508,7 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 
 	float GetKnobDefaultValue(EKnob Knob)
 	{
-		return FSoundContainerEntryPlaybackMetadata().*PlayActionCardModelPrivate::GetKnobField(Knob).Entry;
+		return FSoundContainerEntryPlaybackData().*PlayActionCardModelPrivate::GetKnobField(Knob).Entry;
 	}
 
 	EKnob GetKnobForLaneHandle(EWaveformLaneHandle Handle)
@@ -408,21 +521,7 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 
 	FName GetKnobPropertyPath(FName ContainerPath, const FKnobTarget& Target)
 	{
-		const FName FieldName = PlayActionCardModelPrivate::GetKnobField(Target.Knob).FieldName;
-
-		TStringBuilder<160> Path;
-		Path << ContainerPath << TEXT('.');
-		if (Target.EntryIndex == INDEX_NONE)
-		{
-			Path << GET_MEMBER_NAME_CHECKED(FSoundContainer, ContainerMetadata);
-		}
-		else
-		{
-			Path << GET_MEMBER_NAME_CHECKED(FSoundContainer, SoundData) << TEXT('[') << Target.EntryIndex << TEXT("].")
-				<< GET_MEMBER_NAME_CHECKED(FSoundContainerEntry, Metadata);
-		}
-		Path << TEXT('.') << FieldName;
-		return FName(Path);
+		return PlayActionCardModelPrivate::MakeValuePath(ContainerPath, Target.EntryIndex, PlayActionCardModelPrivate::GetKnobField(Target.Knob).FieldName);
 	}
 
 	FName GetKnobPropertyPath(const FKnobTarget& Target)
@@ -433,8 +532,22 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 
 	const FProperty* GetKnobProperty(const FKnobTarget& Target)
 	{
-		const UScriptStruct* MetadataStruct = Target.EntryIndex == INDEX_NONE ? FSoundContainerPlaybackMetadata::StaticStruct() : FSoundContainerEntryPlaybackMetadata::StaticStruct();
-		return MetadataStruct->FindPropertyByName(PlayActionCardModelPrivate::GetKnobField(Target.Knob).FieldName);
+		const UScriptStruct* DataStruct = Target.EntryIndex == INDEX_NONE ? FSoundContainerPlaybackData::StaticStruct() : FSoundContainerEntryPlaybackData::StaticStruct();
+		return DataStruct->FindPropertyByName(PlayActionCardModelPrivate::GetKnobField(Target.Knob).FieldName);
+	}
+
+	TOptional<FVector2f> GetKnobRandomArcSpan(const FKnobSpec& Spec, float Value, float Offset)
+	{
+		// If the filter is bypassed, then a play leaves it so, and there is no span to show.
+		if (!(Offset > 0.0f) || IsKnobBypassed(Spec, Value))
+		{
+			return { };
+		}
+
+		const FKnobSpec Unbypassed = PlayActionCardModelPrivate::WithoutBypass(Spec);
+		const float Low = KnobValueToArcPosition(Unbypassed, Value - Offset);
+		const float High = KnobValueToArcPosition(Unbypassed, Value + Offset);
+		return High > Low ? FVector2f(Low, High) : TOptional<FVector2f>();
 	}
 
 	FKnobSpec GetKnobSpec(EKnob Knob, float TimeLimitSeconds, bool bStacked)
@@ -536,20 +649,22 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 
 	float GetKnobTimeLimit(const FCardAction& Action, int32 EntryIndex)
 	{
-		float LongestSeconds = 0.0f;
-		if (EntryIndex == INDEX_NONE)
+		if (EntryIndex != INDEX_NONE)
 		{
-			for (const USoundWave* Wave : GetCardWaves(Action))
-			{
-				LongestSeconds = FMath::Max(LongestSeconds, Wave->Duration);
-			}
-		}
-		else if (const USoundWave* Wave = GetEntryWave(Action, EntryIndex))
-		{
-			LongestSeconds = Wave->Duration;
+			return GetWaveTimeLimit(GetEntryWave(Action, EntryIndex));
 		}
 
+		float LongestSeconds = 0.0f;
+		for (const USoundWave* Wave : GetCardWaves(Action))
+		{
+			LongestSeconds = FMath::Max(LongestSeconds, Wave->Duration);
+		}
 		return LongestSeconds > 0.0f ? LongestSeconds : PlayActionCardModelPrivate::DefaultTimeLimitSeconds;
+	}
+
+	float GetWaveTimeLimit(const USoundWave* Wave)
+	{
+		return Wave && Wave->Duration > 0.0f ? Wave->Duration : PlayActionCardModelPrivate::DefaultTimeLimitSeconds;
 	}
 
 	FKnobTarget GetLaneHandleTarget(const FCardAction& Action, EWaveformLaneHandle Handle, int32 EntryIndex)
@@ -692,32 +807,32 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 	bool IsKnobApplied(const FCardAction& Action, EKnob Knob)
 	{
 		return IsKnobAppliedByRules(Action, Knob)
-			&& (!Action.Consumer.AppliesEntryValue || Action.Consumer.AppliesEntryValue(Action.Action, PlayActionCardModelPrivate::GetKnobField(Knob).FieldName));
+			&& PlayActionCardModelPrivate::AppliesEntryValue(Action.Sounds, PlayActionCardModelPrivate::GetKnobField(Knob).FieldName);
 	}
 
 	TOptional<ESubsonicPlaybackMode> GetPlaybackMode(const FCardAction& Action)
 	{
-		void* ValueAddress = nullptr;
-		const FEnumProperty* Property = PlayActionCardModelPrivate::FindPlaybackModeProperty(Action.Action, Action.ActionStruct, Action.Consumer, ValueAddress);
-		if (!Property || !Action.Action.IsPropertyVisible(Action.Consumer.PlaybackModePath))
+		// Only a loaded sound, so it can be asked per frame.
+		const bool bIsSoundMode = Action.Sounds.IsMode<FSoundContainerMode_Sound>();
+		const USoundWave* Sound = bIsSoundMode && !Action.Sounds.SoundData.IsEmpty() ? Action.Sounds.SoundData[0].SoundWave.Get() : nullptr;
+		if (Sound && Sound->IsA<UMetaSoundSource>())
 		{
 			return { };
 		}
 
-		return static_cast<ESubsonicPlaybackMode>(Property->GetUnderlyingProperty()->GetSignedIntPropertyValue(ValueAddress));
+		return Action.Sounds.PlaybackMode;
 	}
 
 	bool WritePlaybackMode(Core::FSubsonicEventActionBase& Action, const UScriptStruct& ActionStruct, const ESubsonicPlaybackMode Mode)
 	{
-		const FSoundContainerConsumer* Consumer = SoundContainer::FindConsumer(ActionStruct);
-		void* ValueAddress = nullptr;
-		const FEnumProperty* Property = Consumer ? PlayActionCardModelPrivate::FindPlaybackModeProperty(Action, ActionStruct, *Consumer, ValueAddress) : nullptr;
-		if (!Property)
+		const FSoundContainerConsumer* Consumer = nullptr;
+		FSoundContainer* Sounds = FindMutableCardSounds(Action, ActionStruct, Consumer);
+		if (!Sounds)
 		{
 			return false;
 		}
 
-		Property->GetUnderlyingProperty()->SetIntPropertyValue(ValueAddress, static_cast<int64>(Mode));
+		Sounds->PlaybackMode = Mode;
 		return true;
 	}
 
@@ -774,6 +889,43 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 		return !FindBoundParameter(Action, GetSoundPropertyPath(Action)).IsNone();
 	}
 
+	bool IsContainerBound(const FCardAction& Action)
+	{
+		return SoundContainer::IsContainerBound(Action.Action, Action.Consumer.ContainerPath);
+	}
+
+	FName FindSoundsParameter(const FCardAction& Action)
+	{
+		// If the whole container is bound, then its parameter is named over any leftover binding on a wave, since a play
+		// resolves the container's.
+		const FName ContainerParameter = Action.Action.GetBoundParameterForProperty(Action.Consumer.ContainerPath);
+		if (!ContainerParameter.IsNone() || !Action.Sounds.IsMode<FSoundContainerMode_Sound>())
+		{
+			return ContainerParameter;
+		}
+
+		return FindBoundParameter(Action, GetSoundPropertyPath(Action));
+	}
+
+	bool IsKnobHeldAtDefault(const FCardAction& Action, const FKnobTarget& Target)
+	{
+		return Target.EntryIndex != INDEX_NONE
+			&& !Action.Action.GetBoundParameterForProperty(SoundContainer::MakeWavePropertyPath(Action.Consumer.ContainerPath, Target.EntryIndex)).IsNone();
+	}
+
+	bool IsKnobRandomized(const FSoundContainer& Sounds, const FKnobTarget& Target)
+	{
+		const PlayActionCardModelPrivate::FKnobRandomField& Field = PlayActionCardModelPrivate::GetKnobRandomField(Target.Knob);
+		if (Target.EntryIndex == INDEX_NONE)
+		{
+			const FSoundContainerPlaybackData* Shared = Sounds.ContainerData.GetPtr<FSoundContainerPlaybackData>();
+			return Field.SharedFlag && Shared && (Shared->*Field.SharedFlag || Shared->*Field.SharedOffset > 0.0f);
+		}
+
+		const FSoundContainerEntryPlaybackData* Entry = Sounds.GetEntryData<FSoundContainerEntryPlaybackData>(Target.EntryIndex);
+		return Entry && (Entry->*Field.EntryFlag || Entry->*Field.EntryOffset > 0.0f);
+	}
+
 	bool IsTimeKnob(EKnob Knob)
 	{
 		return Knob == EKnob::Attack || Knob == EKnob::Decay || Knob == EKnob::Release || Knob == EKnob::Start || Knob == EKnob::Stop;
@@ -817,10 +969,10 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 
 	FWaveformLaneEnvelope MakeLaneEnvelope(const FSoundContainer& Sounds, int32 EntryIndex, bool bStacked)
 	{
-		const FSoundContainerPlaybackMetadata* SharedValues = Sounds.ContainerMetadata.GetPtr<FSoundContainerPlaybackMetadata>();
-		const FSoundContainerEntryPlaybackMetadata* EntryValues = Sounds.GetEntryMetadata<FSoundContainerEntryPlaybackMetadata>(EntryIndex);
-		const FSoundContainerPlaybackMetadata Shared = SharedValues ? *SharedValues : FSoundContainerPlaybackMetadata();
-		const FSoundContainerEntryPlaybackMetadata Entry = EntryValues ? *EntryValues : FSoundContainerEntryPlaybackMetadata();
+		const FSoundContainerPlaybackData* SharedValues = Sounds.ContainerData.GetPtr<FSoundContainerPlaybackData>();
+		const FSoundContainerEntryPlaybackData* EntryValues = Sounds.GetEntryData<FSoundContainerEntryPlaybackData>(EntryIndex);
+		const FSoundContainerPlaybackData Shared = SharedValues ? *SharedValues : FSoundContainerPlaybackData();
+		const FSoundContainerEntryPlaybackData Entry = EntryValues ? *EntryValues : FSoundContainerEntryPlaybackData();
 
 		FWaveformLaneEnvelope Envelope;
 		Envelope.EndSeconds = Entry.StopTime > 0.0f ? Entry.StopTime : -1.0f;
@@ -846,8 +998,22 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 			Envelope.bHasFadeOut = false;
 		}
 
-		Envelope.bPlaysBeforeStart = Action.Consumer.PlaysBeforeStart && Action.Consumer.PlaysBeforeStart(Action.Action);
+		Envelope.bPlaysBeforeStart = Action.Sounds.PlaybackMode == ESubsonicPlaybackMode::Loop;
 		return Envelope;
+	}
+
+	TOptional<float> ParseKnobRandomOffset(const FKnobSpec& Spec, const FText& Text)
+	{
+		// If the text starts with the sign the readout shows, or a plus typed in its place, then the sign comes off first, since
+		// the number reader takes neither. A minus stays for the reader, and the size is the offset.
+		FString Input = Text.ToString().TrimStartAndEnd();
+		if (Input.StartsWith(TEXT("\u00B1")) || Input.StartsWith(TEXT("+")))
+		{
+			Input.RightChopInline(1);
+		}
+
+		const TOptional<float> Value = ParseKnobValue(PlayActionCardModelPrivate::WithoutBypass(Spec), FText::FromString(Input));
+		return Value.IsSet() ? FMath::Abs(*Value) : TOptional<float>();
 	}
 
 	TOptional<float> ParseKnobValue(const FKnobSpec& Spec, const FText& Text)
@@ -879,22 +1045,36 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 		return Value;
 	}
 
+	float ReadKnobRandomOffset(const FSoundContainer& Sounds, const FKnobTarget& Target)
+	{
+		const PlayActionCardModelPrivate::FKnobRandomField& Field = PlayActionCardModelPrivate::GetKnobRandomField(Target.Knob);
+		if (Target.EntryIndex == INDEX_NONE)
+		{
+			const FSoundContainerPlaybackData* Shared = Sounds.ContainerData.GetPtr<FSoundContainerPlaybackData>();
+			return Field.SharedOffset && Shared ? Shared->*Field.SharedOffset : 0.0f;
+		}
+
+		const FSoundContainerEntryPlaybackData* Entry = Sounds.GetEntryData<FSoundContainerEntryPlaybackData>(Target.EntryIndex);
+		return Entry ? Entry->*Field.EntryOffset : 0.0f;
+	}
+
 	float ReadKnobValue(const FSoundContainer& Sounds, const FKnobTarget& Target)
 	{
 		const PlayActionCardModelPrivate::FKnobField& Field = PlayActionCardModelPrivate::GetKnobField(Target.Knob);
 		if (Target.EntryIndex == INDEX_NONE)
 		{
-			const FSoundContainerPlaybackMetadata* Shared = Sounds.ContainerMetadata.GetPtr<FSoundContainerPlaybackMetadata>();
+			const FSoundContainerPlaybackData* Shared = Sounds.ContainerData.GetPtr<FSoundContainerPlaybackData>();
 			return Field.Shared && Shared ? Shared->*Field.Shared : GetKnobDefaultValue(Target.Knob);
 		}
 
-		const FSoundContainerEntryPlaybackMetadata* Entry = Sounds.GetEntryMetadata<FSoundContainerEntryPlaybackMetadata>(Target.EntryIndex);
+		const FSoundContainerEntryPlaybackData* Entry = Sounds.GetEntryData<FSoundContainerEntryPlaybackData>(Target.EntryIndex);
 		return Entry ? Entry->*Field.Entry : GetKnobDefaultValue(Target.Knob);
 	}
 
 	ESoundDrop ResolveSoundDrop(const FCardAction& Action, TConstArrayView<FAssetData> Assets, bool bIsReadOnly)
 	{
-		if (bIsReadOnly)
+		// If a binding drives the whole container, then a drop adds nothing, since the binding supplies every entry.
+		if (bIsReadOnly || IsContainerBound(Action))
 		{
 			return ESoundDrop::None;
 		}
@@ -933,13 +1113,24 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 			return;
 		}
 
+		// If a value is zero, then it stays so without a write, since scaling leaves it there, so an entry without playback
+		// values of its own gains none.
 		const float Ratio = NewSeconds / OldSeconds;
 		for (const EKnob Knob : { EKnob::Attack, EKnob::Decay, EKnob::Release, EKnob::Start, EKnob::Stop })
 		{
 			const FKnobTarget Target{ .Knob = Knob, .EntryIndex = EntryIndex };
-			if (!IsKnobBound(Action, Target))
+			const float Value = ReadKnobValue(Sounds, Target);
+			if (Value != 0.0f && !IsKnobBound(Action, Target))
 			{
-				WriteKnobValue(Sounds, Target, ReadKnobValue(Sounds, Target) * Ratio);
+				WriteKnobValue(Sounds, Target, Value * Ratio);
+			}
+
+			// The random offset keeps its share of the wave too, so the span a play picks within covers the same part of the new
+			// wave.
+			const float Offset = ReadKnobRandomOffset(Sounds, Target);
+			if (Offset != 0.0f)
+			{
+				WriteKnobRandomOffset(Sounds, Target, Offset * Ratio);
 			}
 		}
 	}
@@ -967,12 +1158,12 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 		Sounds->SoundData = { MoveTemp(Entry) };
 		Sounds->Conform(*Consumer->Rules);
 
-		// A wave in place of a wave keeps the window, fades and release where they were in it.
-		const bool bIsWaveForWave = OldWave && Sound && ResolveSoundKind(OldWave) == ESoundKind::Wave && ResolveSoundKind(Sound) == ESoundKind::Wave;
-		if (bIsWaveForWave)
+		// A wave in place of a wave, or of no sound, keeps the window, fades and release where they were on the knobs, which
+		// span the old wave, or with no sound the default limit (see GetWaveTimeLimit).
+		if (Sound && ResolveSoundKind(Sound) == ESoundKind::Wave && (!OldWave || ResolveSoundKind(OldWave) == ESoundKind::Wave))
 		{
 			const FCardAction CardAction(Action, ActionStruct, *Sounds, *Consumer);
-			ScaleEntryTimeValues(CardAction, *Sounds, 0, OldWave->Duration, Sound->Duration);
+			ScaleEntryTimeValues(CardAction, *Sounds, 0, GetWaveTimeLimit(OldWave), Sound->Duration);
 		}
 		if (Sound)
 		{
@@ -1014,43 +1205,64 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 		}
 	}
 
+	void WriteKnobRandomized(FSoundContainer& Sounds, const FKnobTarget& Target, bool bRandomize)
+	{
+		// If randomizing stops, then the offset goes back to zero too, since a play reads only the offset.
+		const PlayActionCardModelPrivate::FKnobRandomField& Field = PlayActionCardModelPrivate::GetKnobRandomField(Target.Knob);
+		if (Target.EntryIndex == INDEX_NONE)
+		{
+			if (Field.SharedFlag)
+			{
+				FSoundContainerPlaybackData& Shared = PlayActionCardModelPrivate::FindOrMakeSharedValues(Sounds);
+				Shared.*Field.SharedFlag = bRandomize;
+				if (!bRandomize)
+				{
+					Shared.*Field.SharedOffset = 0.0f;
+				}
+			}
+		}
+		else if (FSoundContainerEntryPlaybackData* Entry = PlayActionCardModelPrivate::FindOrMakeEntryValues(Sounds, Target.EntryIndex))
+		{
+			Entry->*Field.EntryFlag = bRandomize;
+			if (!bRandomize)
+			{
+				Entry->*Field.EntryOffset = 0.0f;
+			}
+		}
+	}
+
+	void WriteKnobRandomOffset(FSoundContainer& Sounds, const FKnobTarget& Target, float Offset)
+	{
+		const PlayActionCardModelPrivate::FKnobRandomField& Field = PlayActionCardModelPrivate::GetKnobRandomField(Target.Knob);
+		const float FieldOffset = FMath::Max(0.0f, Offset);
+		if (Target.EntryIndex == INDEX_NONE)
+		{
+			if (Field.SharedOffset)
+			{
+				PlayActionCardModelPrivate::FindOrMakeSharedValues(Sounds).*Field.SharedOffset = FieldOffset;
+			}
+		}
+		else if (FSoundContainerEntryPlaybackData* Entry = PlayActionCardModelPrivate::FindOrMakeEntryValues(Sounds, Target.EntryIndex))
+		{
+			Entry->*Field.EntryOffset = FieldOffset;
+		}
+	}
+
 	void WriteKnobValue(FSoundContainer& Sounds, const FKnobTarget& Target, float Value)
 	{
 		const PlayActionCardModelPrivate::FKnobField& Field = PlayActionCardModelPrivate::GetKnobField(Target.Knob);
 		const float FieldValue = PlayActionCardModelPrivate::ClampToField(Target.Knob, Value);
-
 		if (Target.EntryIndex == INDEX_NONE)
 		{
-			if (!Field.Shared)
+			if (Field.Shared)
 			{
-				return;
+				PlayActionCardModelPrivate::FindOrMakeSharedValues(Sounds).*Field.Shared = FieldValue;
 			}
-
-			if (!Sounds.ContainerMetadata.GetPtr<FSoundContainerPlaybackMetadata>())
-			{
-				Sounds.ContainerMetadata.InitializeAs<FSoundContainerPlaybackMetadata>();
-			}
-			Sounds.ContainerMetadata.GetMutable<FSoundContainerPlaybackMetadata>().*Field.Shared = FieldValue;
-			return;
 		}
-
-		// Sound mode keeps one entry, which a clear empties rather than removes, so its first value may need it made.
-		if (Target.EntryIndex == 0 && Sounds.SoundData.IsEmpty() && Sounds.IsMode<FSoundContainerMode_Sound>())
+		else if (FSoundContainerEntryPlaybackData* Entry = PlayActionCardModelPrivate::FindOrMakeEntryValues(Sounds, Target.EntryIndex))
 		{
-			Sounds.SoundData.AddDefaulted();
+			Entry->*Field.Entry = FieldValue;
 		}
-
-		if (!Sounds.SoundData.IsValidIndex(Target.EntryIndex))
-		{
-			return;
-		}
-
-		TInstancedStruct<FSoundContainerEntryMetadataBase>& Metadata = Sounds.SoundData[Target.EntryIndex].Metadata;
-		if (!Metadata.GetPtr<FSoundContainerEntryPlaybackMetadata>())
-		{
-			Metadata.InitializeAs<FSoundContainerEntryPlaybackMetadata>();
-		}
-		Metadata.GetMutable<FSoundContainerEntryPlaybackMetadata>().*Field.Entry = FieldValue;
 	}
 } // namespace UE::Subsonic::Editor::PlayActionCardModel
 
@@ -1058,11 +1270,17 @@ namespace UE::Subsonic::Editor
 {
 	namespace PlayActionEventViewCustomizationPrivate
 	{
-		// The binding driving the sound, which only Sound mode plays.
-		FName GetBoundSoundParameter(const FActionEventViewContext& Context)
+		// The parameter supplying what the drop-down would set (see PlayActionCardModel::FindSoundsParameter).
+		FName GetSoundsParameter(const FActionEventViewContext& Context)
 		{
 			const TOptional<PlayActionCardModel::FCardAction> Action = PlayActionCardModel::FindCardAction(Context);
-			return Action && Action->Sounds.IsMode<FSoundContainerMode_Sound>() ? PlayActionCardModel::FindBoundParameter(*Action, PlayActionCardModel::GetSoundPropertyPath(*Action)) : NAME_None;
+			return Action ? PlayActionCardModel::FindSoundsParameter(*Action) : NAME_None;
+		}
+
+		// Visible while the drop-down sets the sounds, for "with" and the drop-down itself.
+		EVisibility GetSourceButtonVisibility(const FActionEventViewContext& Context)
+		{
+			return GetSoundsParameter(Context).IsNone() ? EVisibility::Visible : EVisibility::Collapsed;
 		}
 	} // namespace PlayActionEventViewCustomizationPrivate
 
@@ -1092,7 +1310,9 @@ namespace UE::Subsonic::Editor
 	{
 		using namespace PlayActionEventViewCustomizationPrivate;
 
-		// Continues the header's sentence, "Play Source <name>", in the style of its words.
+		// Continues the header's sentence, "Play Source <name>", in the style of its words. If a binding supplies what the
+		// drop-down would set, then the parameter's name stands in for "with" and the drop-down, since the drop-down could
+		// set none of it.
 		return SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
@@ -1101,6 +1321,10 @@ namespace UE::Subsonic::Editor
 			[
 				SNew(STextBlock)
 				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+				.Visibility_Lambda([Context]()
+				{
+					return GetSourceButtonVisibility(Context);
+				})
 				.Text(LOCTEXT("SoundLeadIn", "with"))
 			]
 			+ SHorizontalBox::Slot()
@@ -1109,22 +1333,25 @@ namespace UE::Subsonic::Editor
 			[
 				SNew(SSubsonicPlayActionSourceButton)
 				.Context(Context)
+				.Visibility_Lambda([Context]()
+				{
+					return GetSourceButtonVisibility(Context);
+				})
 			]
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
 			.VAlign(VAlign_Center)
-			.Padding(6.0f, 0.0f, 0.0f, 0.0f)
 			[
 				SNew(STextBlock)
 				.Font(FCoreStyle::GetDefaultFontStyle("Italic", 8))
 				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 				.Visibility_Lambda([Context]()
 				{
-					return GetBoundSoundParameter(Context).IsNone() ? EVisibility::Collapsed : EVisibility::Visible;
+					return GetSoundsParameter(Context).IsNone() ? EVisibility::Collapsed : EVisibility::Visible;
 				})
 				.Text_Lambda([Context]()
 				{
-					return FText::Format(LOCTEXT("SoundDrivenByParameter", "driven by {0}"), FText::FromName(GetBoundSoundParameter(Context)));
+					return FText::Format(LOCTEXT("SoundDrivenByParameter", "driven by '{0}'"), FText::FromName(GetSoundsParameter(Context)));
 				})
 			];
 	}

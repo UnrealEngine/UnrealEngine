@@ -2,11 +2,13 @@
 
 #include "SubsonicPropertyBindingExtension.h"
 
+#include "Algo/AnyOf.h"
 #include "Features/IModularFeatures.h"
 #include "PropertyHandle.h"
 #include "SubsonicBindingUtils.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicEventCollectionViews.h"
+#include "SubsonicSoundContainer.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SToolTip.h"
 #include "Widgets/Text/STextBlock.h"
@@ -113,51 +115,68 @@ namespace UE::Subsonic::Editor
 			return FName(PathBuilder.ToView());
 		}
 
-		// Returns true when any of Paths is currently bound on the selected action. Used to detect that a
-		// row is a descendant of a bound property (e.g. an element of a bound array): the binding drives
-		// the whole value, so such rows are shown read-only and offer no binding widget of their own.
-		bool IsAnyPathBound(const TWeakObjectPtr<USubsonicEventCollection>& WeakCollection, const TWeakObjectPtr<USubsonicEventTreeDetailsView>& WeakView, const TArray<FName>& Paths)
+		// The definition of the action the Inspector views, or null.
+		const Core::FSubsonicEventActionDefinition* FindViewedActionDefinition(const TWeakObjectPtr<USubsonicEventCollection>& WeakCollection, const TWeakObjectPtr<USubsonicEventTreeDetailsView>& WeakView)
 		{
-			using namespace UE::Subsonic::Core;
-
-			if (Paths.IsEmpty())
-			{
-				return false;
-			}
-
 			const USubsonicEventCollection* Collection = WeakCollection.Get();
 			const USubsonicEventTreeDetailsView* DetailsView = WeakView.Get();
-			if (!Collection || !DetailsView)
+			const Core::FSubsonicEvent* Event = Collection && DetailsView ? Collection->GetDefinition().FindEffectiveEvent(DetailsView->Event) : nullptr;
+			if (!Event || !Event->GetActionCollection().IsValidIndex(DetailsView->ActionIndex))
 			{
-				return false;
+				return nullptr;
 			}
+			return &Event->GetActionCollection()[DetailsView->ActionIndex];
+		}
 
-			const FSubsonicEvent* Event = Collection->GetDefinition().FindEffectiveEvent(DetailsView->Event);
-			if (!Event)
+		// The path of the sound container an action of the type ActionStruct plays from, or None.
+		FName FindContainerPath(const UScriptStruct* ActionStruct)
+		{
+			const FSoundContainerConsumer* Consumer = ActionStruct ? SoundContainer::FindConsumer(*ActionStruct) : nullptr;
+			return Consumer ? Consumer->ContainerPath : NAME_None;
+		}
+
+		// Returns true when any of Paths is currently bound on the selected action. Used to detect that a
+		// row is a descendant of a bound property (e.g. an element of a bound array): the binding drives
+		// the whole value, so such rows are shown read-only.
+		bool IsAnyPathBound(const TWeakObjectPtr<USubsonicEventCollection>& WeakCollection, const TWeakObjectPtr<USubsonicEventTreeDetailsView>& WeakView, const TArray<FName>& Paths)
+		{
+			const Core::FSubsonicEventActionDefinition* ActionDef = Paths.IsEmpty() ? nullptr : FindViewedActionDefinition(WeakCollection, WeakView);
+			const Core::FSubsonicEventActionBase* ActionBase = ActionDef ? ActionDef->GetAction().GetPtr() : nullptr;
+			return ActionBase && Algo::AnyOf(Paths, [ActionBase](const FName& Path)
 			{
-				return false;
-			}
+				return !ActionBase->GetBoundParameterForProperty(Path).IsNone();
+			});
+		}
 
-			const TArray<FSubsonicEventActionDefinition>& ActionCollection = Event->GetActionCollection();
-			if (!ActionCollection.IsValidIndex(DetailsView->ActionIndex))
+		// Whether a binding on one of AncestorPaths, which hold the row at PropertyPath, keeps the row from a binding of its
+		// own, as a bound array keeps its entries from theirs. A binding on the whole sound container at ContainerPath keeps
+		// every row inside it from one, the values every wave plays with included (see SoundContainer::CanBindInContainer).
+		bool IsBindingBlockedByAncestor(const TWeakObjectPtr<USubsonicEventCollection>& WeakCollection, const TWeakObjectPtr<USubsonicEventTreeDetailsView>& WeakView, const TArray<FName>& AncestorPaths, FName ContainerPath, FName PropertyPath)
+		{
+			const Core::FSubsonicEventActionDefinition* ActionDef = AncestorPaths.IsEmpty() ? nullptr : FindViewedActionDefinition(WeakCollection, WeakView);
+			const Core::FSubsonicEventActionBase* ActionBase = ActionDef ? ActionDef->GetAction().GetPtr() : nullptr;
+			return ActionBase && Algo::AnyOf(AncestorPaths, [ActionBase, ContainerPath, PropertyPath](const FName& Path)
 			{
-				return false;
-			}
+				return !ActionBase->GetBoundParameterForProperty(Path).IsNone()
+					&& (Path != ContainerPath || !SoundContainer::CanBindInContainer(*ActionBase, ContainerPath, PropertyPath));
+			});
+		}
 
-			const FSubsonicEventActionBase* ActionBase = ActionCollection[DetailsView->ActionIndex].GetAction().GetPtr();
+		// Whether the viewed action's sound container, at ContainerPath, loops and so leaves out the row at PropertyPath, an
+		// entry's stop or decay, which then takes no binding (see SoundContainer::IsBindingLeftOutByLoop).
+		bool IsLeftOutByLoop(const TWeakObjectPtr<USubsonicEventCollection>& WeakCollection, const TWeakObjectPtr<USubsonicEventTreeDetailsView>& WeakView, FName ContainerPath, FName PropertyPath)
+		{
+			const Core::FSubsonicEventActionDefinition* ActionDef = ContainerPath.IsNone() ? nullptr : FindViewedActionDefinition(WeakCollection, WeakView);
+			const Core::FSubsonicEventActionBase* ActionBase = ActionDef ? ActionDef->GetAction().GetPtr() : nullptr;
 			if (!ActionBase)
 			{
 				return false;
 			}
 
-			for (const FName& Path : Paths)
-			{
-				if (!ActionBase->GetBoundParameterForProperty(Path).IsNone())
-				{
-					return true;
-				}
-			}
-			return false;
+			const Core::BindingUtils::FResolvedActionProperty Resolved = Core::BindingUtils::ResolvePropertyByPath(ActionBase, ActionDef->GetAction().GetScriptStruct(), ContainerPath);
+			const FStructProperty* ContainerProperty = CastField<FStructProperty>(Resolved.Property);
+			return ContainerProperty && ContainerProperty->Struct == FSoundContainer::StaticStruct() && Resolved.ValueAddress
+				&& SoundContainer::IsBindingLeftOutByLoop(*static_cast<const FSoundContainer*>(Resolved.ValueAddress), ContainerPath, PropertyPath);
 		}
 	} // namespace BindingExtensionPrivate
 
@@ -524,16 +543,19 @@ namespace UE::Subsonic::Editor
 		}
 
 		// Hide this row's binding widget while an ancestor is bound so a bound array's entries cannot be
-		// bound individually.
+		// bound individually, a whole sound container's values included, as its binding supplies all of them, and while a
+		// loop leaves the row out, as it does an entry's stop and decay.
 		TWeakObjectPtr<USubsonicEventCollection> WeakCollection(&Collection);
 		TWeakObjectPtr<USubsonicEventTreeDetailsView> WeakView(&View);
+		const FName ContainerPath = BindingExtensionPrivate::FindContainerPath(ActionStruct);
 		IPropertyAccessEditor& PropertyAccessEditor = IModularFeatures::Get().GetModularFeature<IPropertyAccessEditor>("PropertyAccessEditor");
 		WidgetRow.ExtensionContent()
 		[
 			SNew(SBox)
-			.Visibility_Lambda([WeakCollection, WeakView, AncestorPaths]()
+			.Visibility_Lambda([WeakCollection, WeakView, AncestorPaths, ContainerPath, PropertyPath]()
 			{
-				return BindingExtensionPrivate::IsAnyPathBound(WeakCollection, WeakView, AncestorPaths)
+				return BindingExtensionPrivate::IsBindingBlockedByAncestor(WeakCollection, WeakView, AncestorPaths, ContainerPath, PropertyPath)
+						|| BindingExtensionPrivate::IsLeftOutByLoop(WeakCollection, WeakView, ContainerPath, PropertyPath)
 					? EVisibility::Collapsed
 					: EVisibility::Visible;
 			})

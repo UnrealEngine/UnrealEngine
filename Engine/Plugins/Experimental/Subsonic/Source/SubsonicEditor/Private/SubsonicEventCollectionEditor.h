@@ -23,6 +23,7 @@
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
 
+class FEditPropertyChain;
 class FUICommandList;
 class IPropertyHandle;
 class SEditableTextBox;
@@ -49,6 +50,11 @@ namespace UE::Subsonic
 		{
 			using FAudioHandleSlot = Core::DataStoreNames::FAudioHandleSlot;
 		} // namespace AudioHandleTypes
+
+		// The parameter an edit of a parameter store changed, as PropertyChain names it: the first property past the store's
+		// bag that the bag holds, since the Details panel puts the bag's Value node between them. NAME_None if the chain ends
+		// at the bag or its Value, as a paste over the whole bag does, which can change any of them.
+		FName FindEditedParameterName(const FEditPropertyChain& PropertyChain);
 
 		/**
 		 * Asset editor toolkit for a collection: tabs for the event tree, details, variables,

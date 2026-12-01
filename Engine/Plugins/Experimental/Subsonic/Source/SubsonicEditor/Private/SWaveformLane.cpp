@@ -122,8 +122,11 @@ namespace UE::Subsonic::Editor
 		bShowEnvelope = InArgs._bShowEnvelope;
 		bStackChannels = InArgs._bStackChannels;
 		CanBindHandle = InArgs._CanBindHandle;
+		GetHandleBindBlockedReason = InArgs._GetHandleBindBlockedReason;
+		SetToolTipText(TAttribute<FText>::CreateSP(this, &SWaveformLane::GetBindButtonToolTip));
 		Data = InArgs._Data;
 		Envelope = InArgs._Envelope;
+		IsWaveBound = InArgs._IsWaveBound;
 		GetHandleLabel = InArgs._GetHandleLabel;
 		IsHandleBound = InArgs._IsHandleBound;
 		IsHandleEditable = InArgs._IsHandleEditable;
@@ -188,13 +191,15 @@ namespace UE::Subsonic::Editor
 			const FVector2f ButtonTopLeft(ButtonRect->Left, ButtonRect->Top);
 			if (bBound || (CanBindHandle.IsBound() && CanBindHandle.Execute(Handle)))
 			{
+				// If the button takes no press, then it draws faded, as a disabled button does, and its tooltip says why.
+				const FLinearColor ButtonOpacity(1.0f, 1.0f, 1.0f, !bBound && !GetBindBlockedReason(Handle).IsEmpty() ? 0.35f : 1.0f);
 				FSlateDrawElement::MakeBox(
 					OutDrawElements,
 					LayerId + 3,
 					WaveGeometry.ToPaintGeometry(FVector2f(BindButtonSize, BindButtonSize), FSlateLayoutTransform(ButtonTopLeft)),
 					&Style.BindButtonBrush,
 					ESlateDrawEffect::None,
-					bBound ? Style.BoundColor : Style.BindButtonColor);
+					bBound ? Style.BoundColor : Style.BindButtonColor * ButtonOpacity);
 
 				const float IconInset = 0.5f * (BindButtonSize - BindIconSize);
 				FSlateDrawElement::MakeBox(
@@ -203,7 +208,7 @@ namespace UE::Subsonic::Editor
 					WaveGeometry.ToPaintGeometry(FVector2f(BindIconSize, BindIconSize), FSlateLayoutTransform(ButtonTopLeft + FVector2f(IconInset))),
 					LinkBrush,
 					ESlateDrawEffect::None,
-					bBound ? Style.BoundIconColor : Style.BindIconColor);
+					bBound ? Style.BoundIconColor : Style.BindIconColor * ButtonOpacity);
 			}
 
 			const FText Label = GetHandleLabel.IsBound() ? GetHandleLabel.Execute(Handle) : FText::GetEmpty();
@@ -262,6 +267,13 @@ namespace UE::Subsonic::Editor
 	{
 		using namespace WaveformLanePrivate;
 
+		// If a binding supplies the wave, then the envelope draws in the bars' desaturated binding blue, as the level and fades
+		// it shows are inherited from the binding's default rather than values of the card's own. Desaturate lerps the alpha
+		// toward zero too, so the opacity is set after it.
+		const FLinearColor LineColor = IsWaveBound.Get(false)
+			? Style.BoundColor.Desaturate(0.5f).CopyWithNewOpacity(Style.EnvelopeColor.A)
+			: Style.EnvelopeColor;
+
 		// Each line on its own, so overlapping fades cross rather than join.
 		const FVector2f LocalSize = WaveGeometry.GetLocalSize();
 		for (const TArray<FVector2f>& Line : BuildWaveformEnvelopeOutline(Envelope.Get(FWaveformLaneEnvelope()), DurationSeconds))
@@ -273,7 +285,7 @@ namespace UE::Subsonic::Editor
 				LinePoints.Add(FVector2f(Point.X / DurationSeconds * LocalSize.X, LocalSize.Y * GetWaveformLaneEnvelopeY(Point.Y)));
 			}
 
-			FSlateDrawElement::MakeLines(OutDrawElements, LayerId, WaveGeometry.ToPaintGeometry(), MoveTemp(LinePoints), ESlateDrawEffect::None, Style.EnvelopeColor, true, EnvelopeThickness);
+			FSlateDrawElement::MakeLines(OutDrawElements, LayerId, WaveGeometry.ToPaintGeometry(), MoveTemp(LinePoints), ESlateDrawEffect::None, LineColor, true, EnvelopeThickness);
 		}
 	}
 
@@ -363,7 +375,11 @@ namespace UE::Subsonic::Editor
 		const float BarPitch = GetBarPitch(Style);
 		const FWaveformLaneEnvelope CurrentEnvelope = Envelope.Get(FWaveformLaneEnvelope());
 		const FSlateBrush* BarBrush = FAppStyle::Get().GetBrush(TEXT("WhiteBrush"));
-		const FLinearColor BarColor = Style.WaveformColor.CopyWithNewOpacity(Style.WaveformOpacity);
+		// If a binding supplies the wave, then its bars draw in the binding color, desaturated, since they show the binding's
+		// default rather than a value of the card's own. Desaturate lerps the alpha toward zero too, so the opacity is set
+		// after it.
+		const FLinearColor WaveColor = IsWaveBound.Get(false) ? Style.BoundColor.Desaturate(0.5f) : Style.WaveformColor;
+		const FLinearColor BarColor = WaveColor.CopyWithNewOpacity(Style.WaveformOpacity);
 		const FLinearColor ClippedBarColor = Style.ClipColor.CopyWithNewOpacity(Style.WaveformOpacity);
 
 		// A wave that plays before its window's start, as a loop's later passes play it, draws desaturated there, which sets
@@ -632,7 +648,7 @@ namespace UE::Subsonic::Editor
 		const FVector2f WavePosition = WaveGeometry.AbsoluteToLocal(CursorEvent.GetScreenSpacePosition());
 		const FVector2f WaveSize(WaveGeometry.GetLocalSize());
 
-		if (!DraggedHandle.IsSet() && HoveredBox.IsSet() && CanBindHandle.IsBound() && CanBindHandle.Execute(*HoveredBox))
+		if (!DraggedHandle.IsSet() && HoveredBox.IsSet() && CanBindHandle.IsBound() && CanBindHandle.Execute(*HoveredBox) && GetBindBlockedReason(*HoveredBox).IsEmpty())
 		{
 			const TSharedPtr<const FWaveformLaneData> DataPtr = Data.Get();
 			const TOptional<FSlateRect> ButtonRect = DataPtr.IsValid() ? GetBindButtonRect(*HoveredBox, WaveSize, DataPtr->DurationSeconds) : TOptional<FSlateRect>();
@@ -682,7 +698,11 @@ namespace UE::Subsonic::Editor
 				const TOptional<FSlateRect> ButtonRect = GetBindButtonRect(*HoveredOrButton, WaveSize, DataPtr->DurationSeconds);
 				if (ButtonRect.IsSet() && ButtonRect->ContainsPoint(WavePosition))
 				{
-					OnHandleBindRequested.ExecuteIfBound(*HoveredOrButton, FVector2D(WaveGeometry.LocalToAbsolute(FVector2f(ButtonRect->Left, ButtonRect->Bottom))));
+					// If the button takes no press, then the press ends here, since it is the button's and not the box's.
+					if (GetBindBlockedReason(*HoveredOrButton).IsEmpty())
+					{
+						OnHandleBindRequested.ExecuteIfBound(*HoveredOrButton, FVector2D(WaveGeometry.LocalToAbsolute(FVector2f(ButtonRect->Left, ButtonRect->Bottom))));
+					}
 					return FReply::Handled();
 				}
 			}
@@ -756,6 +776,17 @@ namespace UE::Subsonic::Editor
 			HoveredBox.Reset();
 			Invalidate(EInvalidateWidgetReason::Paint);
 		}
+		HoveredBindButton.Reset();
+	}
+
+	FText SWaveformLane::GetBindBlockedReason(const EWaveformLaneHandle Handle) const
+	{
+		return GetHandleBindBlockedReason.IsBound() ? GetHandleBindBlockedReason.Execute(Handle) : FText::GetEmpty();
+	}
+
+	FText SWaveformLane::GetBindButtonToolTip() const
+	{
+		return HoveredBindButton.IsSet() ? GetBindBlockedReason(*HoveredBindButton) : FText::GetEmpty();
 	}
 
 	FReply SWaveformLane::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
@@ -764,12 +795,21 @@ namespace UE::Subsonic::Editor
 		if (!DraggedHandle.IsSet() || !HasMouseCapture() || LocalSize.X < 1.0f)
 		{
 			const FGeometry WaveGeometry = MakeWaveGeometry(MyGeometry);
-			const TOptional<EWaveformLaneHandle> NewHoveredBox = FindHoveredBox(WaveGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()), FVector2f(WaveGeometry.GetLocalSize()));
+			const FVector2f WavePosition = WaveGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+			const FVector2f WaveSize(WaveGeometry.GetLocalSize());
+			const TOptional<EWaveformLaneHandle> NewHoveredBox = FindHoveredBox(WavePosition, WaveSize);
 			if (NewHoveredBox != HoveredBox)
 			{
 				HoveredBox = NewHoveredBox;
 				Invalidate(EInvalidateWidgetReason::Paint);
 			}
+
+			// The box whose binding button is under the cursor, for the tooltip.
+			const TSharedPtr<const FWaveformLaneData> DataPtr = Data.Get();
+			const TOptional<FSlateRect> ButtonRect = HoveredBox.IsSet() && DataPtr.IsValid() && CanBindHandle.IsBound() && CanBindHandle.Execute(*HoveredBox)
+				? GetBindButtonRect(*HoveredBox, WaveSize, DataPtr->DurationSeconds)
+				: TOptional<FSlateRect>();
+			HoveredBindButton = ButtonRect.IsSet() && ButtonRect->ContainsPoint(WavePosition) ? HoveredBox : TOptional<EWaveformLaneHandle>();
 			return FReply::Unhandled();
 		}
 

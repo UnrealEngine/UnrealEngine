@@ -29,12 +29,13 @@ namespace UE::Subsonic
 	 * THREADING. Audio state belongs to the audio render thread: Play, Stop and ApplyParameters are
 	 * reached only through FSubsonicRelay, which batches a game tick's commands into a single hop
 	 * and holds each target by shared pointer so it cannot be destroyed mid-flight. SetSource and
-	 * HasGraphInput are the game-thread surface. Fields commented render-thread only have no
+	 * SetStackedValues are the game-thread surface. Fields commented render-thread only have no
 	 * synchronization. bGraphReady is atomic. Source is set on the game thread before the relay
 	 * carries the Play command; after that only the render thread uses it.
 	 *
 	 * Parameter handling. ApplyParameters only ever sees built-in DSP entries; anything the
-	 * MetaSound graph also exposes was routed to the parameter transmitter upstream. Volume,
+	 * MetaSound consumes as an input was routed to the parameter transmitter upstream, which reads
+	 * the inputs from the asset, so this holds before the graph is ready too. Volume,
 	 * PitchShift and the two cutoffs stack with the sound's own values SetStackedValues stored before
 	 * playback (a selector entry's), so a live write moves what every sound shares and keeps what is
 	 * this sound's. Volume is
@@ -59,10 +60,10 @@ namespace UE::Subsonic
 	 * no end known ahead, so the MetaSound path has no window and no decay. ReleaseTime is ignored
 	 * while a release is already running, so a late write cannot retime it.
 	 *
-	 * Graph readiness. A MetaSound graph may not exist when parameters arrive, so ApplyParameters
-	 * stores a whole-store copy in DeferredParams and OnGenerateAudio drains it once the graph goes
-	 * ready. That copy is last-writer-wins: successive pre-ready writes collapse to the most recent
-	 * store rather than merging.
+	 * Graph readiness. A MetaSound graph may not exist when parameters arrive, so ApplyParameters and
+	 * ApplyLevels keep the last value of each built-in name in DeferredParams, which takes no allocation,
+	 * and OnGenerateAudio, or the first write after, applies them once the graph goes ready. A later
+	 * write can carry only the values that changed, so every name keeps its own last value.
 	 *
 	 * Block reconciliation. The MetaSound path renders whole blocks and returns nothing for a
 	 * sub-block request, while the mixer asks for arbitrary sizes, so GenerateFromInner drains
@@ -98,34 +99,19 @@ namespace UE::Subsonic
 
 		// Audio render thread: apply named parameters from the store to the built-in DSP handlers (Volume,
 		// PitchShift, HighpassCutoff, LowpassCutoff, StartTime, StopTime, AttackTime, DecayTime, ReleaseTime).
-		// Names the graph already exposes are filtered out upstream by
+		// Names the MetaSound consumes as inputs are filtered out upstream by
 		// FInstanceSources::ApplyParameters, so this method only ever sees DSP entries.
 		void ApplyParameters(const FGeneratorSourceParameterStore& Store);
 
+		// Audio render thread: applies a live update's level, pitch and filters, the stacked values first when the update has
+		// them, then each shared value, which stacks with them, as Volume and its siblings in ApplyParameters do.
+		void ApplyLevels(const SoundContainer::FGeneratorLevels& Levels);
+
+		// Audio render thread: applies the last value of each built-in name that arrived while the graph was not ready.
+		void ApplyDeferredParameters();
+
 		// Whether ApplyParameters has a DSP handler for Name, which is one of BuiltInParameters.
 		static bool IsBuiltInParameter(FName Name);
-
-		// Game thread: returns true when the inner MetaSound graph exposes an input vertex named
-		// Name, which is a vertex name and so carries the unsanitized form a bag key would have
-		// mangled ("UE.Interface.NoteNumber", not "UE_Interface_NoteNumber"); callers holding a bag
-		// key recover it from FSourceParameterInfo::ParameterName. Used by the data store's bag-split
-		// logic to decide whether a built-in DSP name should route to the DSP handler or be forwarded
-		// as a graph input via the parameter transmitter. Always false on the wave path or when the
-		// graph isn't ready yet.
-		template <typename DataType>
-		bool HasGraphInput(FName Name) const
-		{
-			TSharedPtr<Metasound::FMetasoundGenerator, ESPMode::ThreadSafe> MSGen = MetaSoundGeneratorWeak.Pin();
-			if (MSGen.IsValid())
-			{
-				if (bGraphReady.load(std::memory_order_acquire))
-				{
-					return MSGen->GetInputWriteReference<DataType>(Name).IsSet();
-				}
-			}
-
-			return false;
-		}
 
 		// Game thread: associates the GeneratorSource this generator plays and stops.
 		void SetSource(TWeakPtr<Audio::IAudioMixerGeneratorSource> InSource);
@@ -133,7 +119,7 @@ namespace UE::Subsonic
 		// Game thread, before any relay command reaches the generator: the level, pitch and filter values of the sound's own,
 		// which every Volume, PitchShift, HighpassCutoff and LowpassCutoff after it stacks with (see
 		// SoundContainer::StackDecibels and its siblings).
-		void SetStackedValues(const FSoundContainerEntryPlaybackMetadata& InStackedValues);
+		void SetStackedValues(const FSoundContainerEntryPlaybackData& InStackedValues);
 
 		// Render thread, via the relay. A set ReleaseTimeOverride replaces ReleaseTime for this stop.
 		void Play();
@@ -195,9 +181,12 @@ namespace UE::Subsonic
 		// Handle for the graph-set callback, unregistered in the destructor.
 		FDelegateHandle GraphSetCallbackHandle;
 
-		// Holds the most recent SetParameters payload when the MetaSound graph is not yet ready.
-		// Applied and cleared once bGraphReady becomes true. Last-writer-wins.
-		TSharedPtr<FGeneratorSourceParameterStore> DeferredParams;
+		// The last value of each built-in name that arrived while the MetaSound graph was not yet ready, in the order the names
+		// first arrived. Applied and cleared once bGraphReady becomes true. Holds no more than the built-in names, inline.
+		TArray<TPair<FName, float>, TInlineAllocator<9>> DeferredParams;
+
+		// Keeps Value as the last of Name to apply once the graph is ready.
+		void DeferParameter(FName Name, float Value);
 
 		// Current volume as linear gain. Updated from the "Volume" parameter (interpreted as dB).
 		// 0 dB = 1.0 linear (unity gain). Render thread only.
@@ -209,6 +198,13 @@ namespace UE::Subsonic
 		float StackedPitchSemitones = 0.0f;
 		float StackedHighpassHertz = 0.0f;
 		float StackedLowpassHertz = 0.0f;
+
+		// The shared level, pitch and filter values the handlers last took, which a live update that moves only the stacked
+		// values applies again with them (see ApplyLevels). Render thread only.
+		float SharedVolumeDecibels = 0.0f;
+		float SharedPitchSemitones = 0.0f;
+		float SharedHighpassHertz = 0.0f;
+		float SharedLowpassHertz = 0.0f;
 
 		// Cached sample rate from the audio device.
 		float SampleRate = 0.0f;

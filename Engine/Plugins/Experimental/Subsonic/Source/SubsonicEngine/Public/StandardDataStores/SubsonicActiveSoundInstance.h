@@ -13,6 +13,7 @@
 #include "Math/Transform.h"
 #include "Misc/Optional.h"
 #include "Sound/SoundModulationDestination.h"
+#include "SubsonicSoundContainer.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
@@ -34,7 +35,7 @@ class UWorld;
 
 namespace UE::Subsonic
 {
-	struct FSoundContainerEntryPlaybackMetadata;
+	struct FSoundContainerEntryPlaybackData;
 
 	namespace SoundContainer
 	{
@@ -124,7 +125,10 @@ namespace UE::Subsonic
 		/** Holds the sound where it is rather than ending it, so a resume continues from the same position. */
 		UE_API void SetPaused(bool bInIsPaused);
 
-		/** Replaces the sound, restarting a playing one from the top on the new asset, as UAudioComponent::SetSound does. */
+		/**
+		 * Replaces the sound, restarting a playing one from the top on the new asset, as UAudioComponent::SetSound does. Another
+		 * sound drops the container play (see SetContainerPlay), which described the one it started.
+		 */
 		UE_API void SetSound(USoundBase* InSound);
 
 		/**
@@ -181,13 +185,13 @@ namespace UE::Subsonic
 		 * timer and a pitch set here retimes it; the start and a stop drop it. Does nothing for a sound with no timeline to
 		 * time, a MetaSound or another procedural wave, or one that loops.
 		 */
-		UE_API void StartWindowEnd(const FSoundContainerEntryPlaybackMetadata& Entry);
+		UE_API void StartWindowEnd(const FSoundContainerEntryPlaybackData& Entry);
 
 		/**
 		 * Retimes the window end for Entry's values, from where the wave is, as a live edit reaches it. Does nothing once the
 		 * window has begun ending the sound, or for a play StartWindowEnd does not follow.
 		 */
-		UE_API void UpdateWindowEnd(const FSoundContainerEntryPlaybackMetadata& Entry);
+		UE_API void UpdateWindowEnd(const FSoundContainerEntryPlaybackData& Entry);
 
 		/**
 		 * The rate the sound's wave plays at against wall time: the pitch set here times the sound's own pitch multiplier.
@@ -204,6 +208,23 @@ namespace UE::Subsonic
 		int32 GetContainerEntryIndex() const
 		{
 			return ContainerEntryIndex;
+		}
+
+		/** The container play that started the sound, through which a bound value that changes during the play reaches it. */
+		void SetContainerPlay(const FSoundContainerPlay& InPlay)
+		{
+			ContainerPlay = InPlay;
+		}
+
+		const FSoundContainerPlay* GetContainerPlay() const
+		{
+			return ContainerPlay.GetPtrOrNull();
+		}
+
+		/** The container play, for a live update to bring in line with what it sends the sound. */
+		FSoundContainerPlay* GetMutableContainerPlay()
+		{
+			return ContainerPlay.GetPtrOrNull();
 		}
 
 		/** Merges the given values over the ones already authored, so a value not listed keeps what it had. */
@@ -422,6 +443,8 @@ namespace UE::Subsonic
 		TOptional<FWindowEnd> WindowEnd;
 
 		int32 ContainerEntryIndex = INDEX_NONE;
+
+		TOptional<FSoundContainerPlay> ContainerPlay;
 
 		/** Playbacks started under the id that the device has not reported a completion for yet. */
 		int32 LivePlaybackCount = 0;

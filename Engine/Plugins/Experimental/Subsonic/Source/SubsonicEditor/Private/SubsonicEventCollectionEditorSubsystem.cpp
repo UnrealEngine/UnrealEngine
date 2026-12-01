@@ -435,7 +435,7 @@ namespace UE::Subsonic::EventCollectionEditorSubsystemPrivate
 	const UScriptStruct* GetStructType(const FProperty* Property)
 	{
 		const FStructProperty* StructProperty = CastField<FStructProperty>(Property);
-		return StructProperty ? StructProperty->Struct : nullptr;
+		return StructProperty ? StructProperty->Struct.Get() : nullptr;
 	}
 
 	// Whether writing a value of Struct whole would replace what decides which sound plays.
@@ -478,10 +478,11 @@ namespace UE::Subsonic::EventCollectionEditorSubsystemPrivate
 		return Path.Mid(SegmentStart, SegmentEnd - SegmentStart);
 	}
 
-	// Whether what follows a container's SoundData only reaches an entry's playback values: "[N].Metadata", then the end or a member.
-	bool IsEntryMetadataPath(const FString& PathAfterSoundData)
+	// Whether what follows a container's SoundData only reaches an entry's playback values: "[N].EntryData", then the
+	// end or a member.
+	bool IsEntryDataPath(const FString& PathAfterSoundData)
 	{
-		static const FString MetadataSegment = FString(TEXT(".")) + GET_MEMBER_NAME_STRING_CHECKED(FSoundContainerEntry, Metadata);
+		static const FString EntryDataSegment = FString(TEXT(".")) + GET_MEMBER_NAME_STRING_CHECKED(FSoundContainerEntry, EntryData);
 		int32 CloseBracketIndex = INDEX_NONE;
 		if (!PathAfterSoundData.StartsWith(TEXT("[")) || !PathAfterSoundData.FindChar(TEXT(']'), CloseBracketIndex))
 		{
@@ -489,7 +490,7 @@ namespace UE::Subsonic::EventCollectionEditorSubsystemPrivate
 		}
 
 		const FString PathAfterIndex = PathAfterSoundData.Mid(CloseBracketIndex + 1);
-		return PathAfterIndex == MetadataSegment || PathAfterIndex.StartsWith(MetadataSegment + TEXT("."));
+		return PathAfterIndex == EntryDataSegment || PathAfterIndex.StartsWith(EntryDataSegment + TEXT("."));
 	}
 
 	// Whether writing Path changes which sound plays: a container's mode or entries other than their playback values, or a
@@ -507,11 +508,36 @@ namespace UE::Subsonic::EventCollectionEditorSubsystemPrivate
 			if (NextSegment.Equals(SoundDataName, ESearchCase::IgnoreCase))
 			{
 				const FString PathAfterSoundData = Path.Mid(EnclosingPath.Len() + 1 + NextSegment.Len());
-				return !IsEntryMetadataPath(PathAfterSoundData);
+				return !IsEntryDataPath(PathAfterSoundData);
 			}
 			return NextSegment.Equals(ModeName, ESearchCase::IgnoreCase);
 		}
 		return IsGeneratorSourceContext(EnclosingStruct) && NextSegment.Equals(SoundName, ESearchCase::IgnoreCase);
+	}
+
+	// The index of the entry whose playback values Path writes, inside the container at EnclosingPath, or INDEX_NONE for any
+	// other path.
+	int32 FindEntryDataIndex(const FString& Path, const FString& EnclosingPath, const FProperty* EnclosingProperty)
+	{
+		static const FString SoundDataName = GET_MEMBER_NAME_STRING_CHECKED(FSoundContainer, SoundData);
+		if (!IsSoundContainer(GetStructType(EnclosingProperty)))
+		{
+			return INDEX_NONE;
+		}
+
+		const FString NextSegment = GetNextSegment(Path, EnclosingPath);
+		if (!NextSegment.Equals(SoundDataName, ESearchCase::IgnoreCase))
+		{
+			return INDEX_NONE;
+		}
+
+		const FString PathAfterSoundData = Path.Mid(EnclosingPath.Len() + 1 + NextSegment.Len());
+		int32 CloseBracketIndex = INDEX_NONE;
+		if (!IsEntryDataPath(PathAfterSoundData) || !PathAfterSoundData.FindChar(TEXT(']'), CloseBracketIndex))
+		{
+			return INDEX_NONE;
+		}
+		return FCString::Atoi(*PathAfterSoundData.Mid(1, CloseBracketIndex - 1));
 	}
 
 	void RaiseSoundEditError(const TCHAR* FunctionName, const FString& Path)
@@ -1605,6 +1631,22 @@ namespace UE::Subsonic
 				RaiseSoundEditError(TEXT("SetActionProperty"), Path);
 				return;
 			}
+
+			// If the path writes an entry's playback values while a binding supplies the entry's wave, then it is refused, since
+			// the values stay at their defaults for whatever wave the binding passes (see SoundContainer::ResetValuesOfBoundWaves).
+			const int32 EntryIndex = FindEntryDataIndex(Path, EnclosingPath, EnclosingProperty);
+			if (EntryIndex != INDEX_NONE)
+			{
+				const FName WavePath = SoundContainer::MakeWavePropertyPath(FName(EnclosingPath), EntryIndex);
+				const FName WaveParameter = Action.Get().GetBoundParameterForProperty(WavePath);
+				if (!WaveParameter.IsNone())
+				{
+					RaiseError(TEXT("SetActionProperty"), FString::Printf(TEXT("'%s' stays at its default while the entry's wave is bound to parameter '%s' (at '%s')"),
+						*Path, *WaveParameter.ToString(), *WavePath.ToString()));
+					return;
+				}
+			}
+
 			if (EnclosingProperty && !IsEditableInEditor(*EnclosingProperty))
 			{
 				RaiseError(TEXT("SetActionProperty"), FString::Printf(TEXT("'%s' is read-only"), *EnclosingPath));

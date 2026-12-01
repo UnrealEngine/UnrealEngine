@@ -28,6 +28,7 @@
 #include "SubsonicEventCollectionObjects.h"
 #include "SubsonicExecutor.h"
 #include "SubsonicExecutorHost.h"
+#include "SubsonicExecutorHostTestAction.h"
 #include "SubsonicGeneratorSourceParameterStore.h"
 #include "SubsonicHandles.h"
 #include "SubsonicParameterStore.h"
@@ -104,8 +105,8 @@ namespace UE::Subsonic::Test
 			{
 				.CanPlayAlone = [](const USoundWave&) { return true; },
 				.CanSelect = [](const USoundWave& Wave) { return Wave.GetClass() == USoundWave::StaticClass(); },
-				.ContainerMetadataType = FSoundContainerPlaybackMetadata::StaticStruct(),
-				.EntryMetadataType = FSoundContainerEntryPlaybackMetadata::StaticStruct()
+				.ContainerDataType = FSoundContainerPlaybackData::StaticStruct(),
+				.EntryDataType = FSoundContainerEntryPlaybackData::StaticStruct()
 			};
 		}
 
@@ -254,7 +255,7 @@ namespace UE::Subsonic::Test
 			using namespace SoundContainer;
 
 			// A window of a 4 s wave that ends at 2 s, fading out over the 0.5 s before, played from 1 s.
-			FSoundContainerEntryPlaybackMetadata Entry;
+			FSoundContainerEntryPlaybackData Entry;
 			Entry.StopTime = 2.0f;
 			Entry.DecayTime = 0.5f;
 			TOptional<FWindowEndTiming> Timing = TimeWindowEnd(Entry, 4.0f, 1.0f, 1.0f);
@@ -534,7 +535,7 @@ namespace UE::Subsonic::Test
 			ASSERT_THAT(IsTrue(Container.SoundData[Next].SoundWave != JustPlayed));
 		}
 
-		TEST_METHOD(ConformingFollowsTheConsumersRulesAndMetadataTypes)
+		TEST_METHOD(ConformingFollowsTheConsumersRulesAndDataTypes)
 		{
 			using namespace SoundContainerTestPrivate;
 
@@ -543,7 +544,7 @@ namespace UE::Subsonic::Test
 			USoundWave* OtherWave = MakeWave();
 
 			// A selector empties, in place, an entry its consumer cannot select, so later entries keep the indices their
-			// bindings name. Every entry, and the container, gets the metadata type the rules name.
+			// bindings name. Every entry, and the container, gets the data type the rules name.
 			FSoundContainer Container;
 			Container.SoundData = { MakeEntry(Wave), MakeEntry(NewObject<UMetaSoundSource>(GetTransientPackage())), MakeEntry(OtherWave) };
 			Container.SetMode(MakeMode<FSoundContainerMode_Random>(), Rules);
@@ -551,34 +552,39 @@ namespace UE::Subsonic::Test
 			ASSERT_THAT(IsTrue(Container.SoundData[0].SoundWave.Get() == Wave));
 			ASSERT_THAT(IsTrue(Container.SoundData[1].SoundWave.IsNull()));
 			ASSERT_THAT(IsTrue(Container.SoundData[2].SoundWave.Get() == OtherWave));
-			ASSERT_THAT(IsNotNull(Container.ContainerMetadata.GetPtr<FSoundContainerPlaybackMetadata>()));
+			ASSERT_THAT(IsNotNull(Container.ContainerData.GetPtr<FSoundContainerPlaybackData>()));
 			for (int32 Index = 0; Index < Container.SoundData.Num(); ++Index)
 			{
-				ASSERT_THAT(IsNotNull(Container.GetEntryMetadata<FSoundContainerEntryPlaybackMetadata>(Index)));
+				ASSERT_THAT(IsNotNull(Container.GetEntryData<FSoundContainerEntryPlaybackData>(Index)));
 			}
 
-			// Metadata already of the named type keeps its values; Sound mode keeps only the first entry.
-			Container.GetMutableEntryMetadata<FSoundContainerEntryPlaybackMetadata>(0)->StartTime = 0.5f;
+			// Data already of the named type keeps its values; Sound mode keeps only the first entry.
+			Container.GetMutableEntryData<FSoundContainerEntryPlaybackData>(0)->StartTime = 0.5f;
 			Container.SetMode(MakeMode<FSoundContainerMode_Sound>(), Rules);
 			ASSERT_THAT(AreEqual(1, Container.SoundData.Num()));
-			ASSERT_THAT(IsNear(0.5f, Container.GetEntryMetadata<FSoundContainerEntryPlaybackMetadata>(0)->StartTime, UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsNear(0.5f, Container.GetEntryData<FSoundContainerEntryPlaybackData>(0)->StartTime, UE_KINDA_SMALL_NUMBER));
 
-			// Rules naming no types leave the metadata as it is: none stays none, and values stay.
+			// A new container and its entries start with the built-in playback values, as one a parameter or a Blueprint makes
+			// has them before any consumer conforms it.
 			FSoundContainer Untyped;
 			Untyped.SoundData = { MakeEntry(Wave) };
-			Untyped.Conform(FSoundContainerRules());
-			ASSERT_THAT(IsFalse(Untyped.ContainerMetadata.IsValid()));
-			ASSERT_THAT(IsFalse(Untyped.SoundData[0].Metadata.IsValid()));
+			ASSERT_THAT(IsNotNull(Untyped.ContainerData.GetPtr<FSoundContainerPlaybackData>()));
+			ASSERT_THAT(IsNotNull(Untyped.GetEntryData<FSoundContainerEntryPlaybackData>(0)));
 
-			Untyped.ContainerMetadata.InitializeAs<FSoundContainerPlaybackMetadata>();
-			Untyped.ContainerMetadata.GetMutable<FSoundContainerPlaybackMetadata>().Volume = -3.0f;
-			Untyped.SoundData[0].Metadata.InitializeAs<FSoundContainerEntryPlaybackMetadata>();
-			Untyped.SoundData[0].Metadata.GetMutable<FSoundContainerEntryPlaybackMetadata>().StartTime = 0.25f;
+			// Rules naming no types leave the data as it is: values stay, and none, once taken away, stays none.
+			Untyped.ContainerData.GetMutable<FSoundContainerPlaybackData>().Volume = -3.0f;
+			Untyped.SoundData[0].EntryData.GetMutable<FSoundContainerEntryPlaybackData>().StartTime = 0.25f;
 			Untyped.Conform(FSoundContainerRules());
-			ASSERT_THAT(IsNotNull(Untyped.ContainerMetadata.GetPtr<FSoundContainerPlaybackMetadata>()));
-			ASSERT_THAT(IsNear(-3.0f, Untyped.ContainerMetadata.Get<FSoundContainerPlaybackMetadata>().Volume, UE_KINDA_SMALL_NUMBER));
-			ASSERT_THAT(IsNotNull(Untyped.GetEntryMetadata<FSoundContainerEntryPlaybackMetadata>(0)));
-			ASSERT_THAT(IsNear(0.25f, Untyped.GetEntryMetadata<FSoundContainerEntryPlaybackMetadata>(0)->StartTime, UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsNotNull(Untyped.ContainerData.GetPtr<FSoundContainerPlaybackData>()));
+			ASSERT_THAT(IsNear(-3.0f, Untyped.ContainerData.Get<FSoundContainerPlaybackData>().Volume, UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsNotNull(Untyped.GetEntryData<FSoundContainerEntryPlaybackData>(0)));
+			ASSERT_THAT(IsNear(0.25f, Untyped.GetEntryData<FSoundContainerEntryPlaybackData>(0)->StartTime, UE_KINDA_SMALL_NUMBER));
+
+			Untyped.ContainerData.Reset();
+			Untyped.SoundData[0].EntryData.Reset();
+			Untyped.Conform(FSoundContainerRules());
+			ASSERT_THAT(IsFalse(Untyped.ContainerData.IsValid()));
+			ASSERT_THAT(IsFalse(Untyped.SoundData[0].EntryData.IsValid()));
 		}
 
 		TEST_METHOD(EntryValuesStackOnTheSharedOnes)
@@ -602,16 +608,394 @@ namespace UE::Subsonic::Test
 			ASSERT_THAT(IsNear(0.0f, StackLowpassCutoff(0.0f, 0.0f), UE_KINDA_SMALL_NUMBER));
 		}
 
+		TEST_METHOD(OnlyTheRandomOffsetsReachACookAsAPlayReadsNothingElseToRandomize)
+		{
+			// Each value's Randomize toggle only keeps a zero offset shown on the card, so a cook drops it; each offset stays.
+			for (const UScriptStruct* ValuesStruct : { FSoundContainerPlaybackData::StaticStruct(), FSoundContainerEntryPlaybackData::StaticStruct() })
+			{
+				int32 NumToggles = 0;
+				int32 NumOffsets = 0;
+				for (TFieldIterator<FProperty> PropertyIt(ValuesStruct); PropertyIt; ++PropertyIt)
+				{
+					if (PropertyIt->GetName().StartsWith(TEXT("bRandomize")))
+					{
+						++NumToggles;
+						ASSERT_THAT(IsTrue(PropertyIt->IsEditorOnlyProperty()));
+					}
+					else if (PropertyIt->GetName().EndsWith(TEXT("RandomOffset")))
+					{
+						++NumOffsets;
+						ASSERT_THAT(IsFalse(PropertyIt->IsEditorOnlyProperty()));
+					}
+				}
+				ASSERT_THAT(IsTrue(NumOffsets > 0));
+				ASSERT_THAT(AreEqual(NumOffsets, NumToggles));
+			}
+		}
+
+		TEST_METHOD(EachPlayPicksARandomizedSharedValueWithinItsOffset)
+		{
+			using namespace SoundContainer;
+
+			// Every value with an offset moves: the level, a low-pass near the bottom of the audible range, and a bypassed
+			// high-pass, which stays bypassed. The pitch, with no offset, stays.
+			FSoundContainerPlaybackData Shared;
+			Shared.Volume = -6.0f;
+			Shared.VolumeRandomOffset = 3.0f;
+			Shared.PitchShift = 2.0f;
+			Shared.LowpassCutoff = 100.0f;
+			Shared.LowpassCutoffRandomOffset = 500.0f;
+			Shared.HighpassCutoff = 0.0f;
+			Shared.HighpassCutoffRandomOffset = 100.0f;
+
+			float LowestVolume = TNumericLimits<float>::Max();
+			float HighestVolume = TNumericLimits<float>::Lowest();
+			for (int32 Play = 0; Play < 200; ++Play)
+			{
+				const FSoundContainerPlaybackData Played = RandomizeSharedValues(Shared);
+				ASSERT_THAT(IsTrue(Played.Volume >= -9.0f && Played.Volume <= -3.0f));
+				ASSERT_THAT(IsTrue(Played.PitchShift == 2.0f));
+
+				// A low-pass cutoff below 20 Hz stops there, as zero would bypass the filter.
+				ASSERT_THAT(IsTrue(Played.LowpassCutoff >= 20.0f && Played.LowpassCutoff <= 600.0f));
+				ASSERT_THAT(IsTrue(Played.HighpassCutoff == 0.0f));
+
+				LowestVolume = FMath::Min(LowestVolume, Played.Volume);
+				HighestVolume = FMath::Max(HighestVolume, Played.Volume);
+			}
+
+			// The plays spread across the range rather than repeat one value.
+			ASSERT_THAT(IsTrue(HighestVolume - LowestVolume > 3.0f));
+		}
+
+		TEST_METHOD(EachPlayPicksRandomizedEntryValuesWithinTheirOffsetsAndTheWindow)
+		{
+			using namespace SoundContainer;
+
+			// On a 1 s wave: a level that moves, a pitch with no offset, which does not, a bypassed low-pass, a fade in that
+			// could fall below zero, and a window from 0.3 s to 0.6 s whose ends both move.
+			constexpr float Tolerance = 1.0e-4f;
+			FSoundContainerEntryPlaybackData Entry;
+			Entry.Volume = -6.0f;
+			Entry.VolumeRandomOffset = 3.0f;
+			Entry.PitchShift = 2.0f;
+			Entry.LowpassCutoffRandomOffset = 500.0f;
+			Entry.AttackTime = 0.1f;
+			Entry.AttackTimeRandomOffset = 0.2f;
+			Entry.StartTime = 0.3f;
+			Entry.StartTimeRandomOffset = 0.5f;
+			Entry.StopTime = 0.6f;
+			Entry.StopTimeRandomOffset = 0.3f;
+
+			float LowestStart = TNumericLimits<float>::Max();
+			float HighestStart = TNumericLimits<float>::Lowest();
+			for (int32 Play = 0; Play < 200; ++Play)
+			{
+				const FSoundContainerEntryPlaybackData Played = RandomizeEntryValues(Entry, 1.0f, ESubsonicPlaybackMode::OneShot);
+				ASSERT_THAT(IsTrue(Played.Volume >= -9.0f && Played.Volume <= -3.0f));
+				ASSERT_THAT(IsTrue(Played.PitchShift == 2.0f));
+				ASSERT_THAT(IsTrue(Played.LowpassCutoff == 0.0f));
+
+				// A fade in below zero stops there.
+				ASSERT_THAT(IsTrue(Played.AttackTime >= 0.0f && Played.AttackTime <= 0.3f + Tolerance));
+
+				// The window keeps a length: the end moves within its offset, and the start stays at zero or above, before it.
+				ASSERT_THAT(IsTrue(Played.StopTime >= 0.3f - Tolerance && Played.StopTime <= 0.9f + Tolerance));
+				ASSERT_THAT(IsTrue(Played.StartTime >= 0.0f && Played.StartTime < Played.StopTime));
+
+				LowestStart = FMath::Min(LowestStart, Played.StartTime);
+				HighestStart = FMath::Max(HighestStart, Played.StartTime);
+			}
+			ASSERT_THAT(IsTrue(HighestStart - LowestStart > 0.2f));
+
+			// An end of zero, which plays to the end of the wave, stays so, and a start that moves stays before the wave's end.
+			FSoundContainerEntryPlaybackData ToTheEnd;
+			ToTheEnd.StartTime = 0.9f;
+			ToTheEnd.StartTimeRandomOffset = 0.5f;
+			ToTheEnd.StopTimeRandomOffset = 0.5f;
+			for (int32 Play = 0; Play < 100; ++Play)
+			{
+				const FSoundContainerEntryPlaybackData Played = RandomizeEntryValues(ToTheEnd, 1.0f, ESubsonicPlaybackMode::OneShot);
+				ASSERT_THAT(IsTrue(Played.StopTime == 0.0f));
+				ASSERT_THAT(IsTrue(Played.StartTime >= 0.4f - Tolerance && Played.StartTime < 1.0f));
+			}
+
+			// A loop plays the whole wave, so a start that moves stays within its offset past an end it never reaches, and that
+			// end stays as it is.
+			FSoundContainerEntryPlaybackData Looped;
+			Looped.StartTime = 0.8f;
+			Looped.StartTimeRandomOffset = 0.1f;
+			Looped.StopTime = 0.2f;
+			Looped.StopTimeRandomOffset = 0.1f;
+			for (int32 Play = 0; Play < 100; ++Play)
+			{
+				const FSoundContainerEntryPlaybackData Played = RandomizeEntryValues(Looped, 1.0f, ESubsonicPlaybackMode::Loop);
+				ASSERT_THAT(IsTrue(Played.StartTime >= 0.7f - Tolerance && Played.StartTime <= 0.9f + Tolerance));
+				ASSERT_THAT(IsTrue(Played.StopTime == 0.2f));
+			}
+
+			// Values with no offset stay as they are, even a start past the window's end.
+			FSoundContainerEntryPlaybackData Fixed;
+			Fixed.StartTime = 2.0f;
+			Fixed.StopTime = 0.5f;
+			Fixed.ReleaseTime = 0.25f;
+			const FSoundContainerEntryPlaybackData PlayedFixed = RandomizeEntryValues(Fixed, 1.0f, ESubsonicPlaybackMode::OneShot);
+			ASSERT_THAT(IsTrue(PlayedFixed.StartTime == 2.0f && PlayedFixed.StopTime == 0.5f && PlayedFixed.ReleaseTime == 0.25f));
+		}
+
+		TEST_METHOD(AValueThatChangesDuringAPlayMovesByTheAmountThePlayPicked)
+		{
+			using namespace SoundContainer;
+
+			// A play's pick keeps its value moved as a bound value changes: it reports the amounts, and they move the new value.
+			FSoundContainerPlaybackData Shared;
+			Shared.Volume = -6.0f;
+			Shared.VolumeRandomOffset = 3.0f;
+			FSoundContainerRandomDeltas Picked;
+			const FSoundContainerPlaybackData Played = RandomizeSharedValues(Shared, &Picked);
+			ASSERT_THAT(IsNear(Shared.Volume + Picked.Volume, Played.Volume, UE_KINDA_SMALL_NUMBER));
+			Shared.Volume = -12.0f;
+			ASSERT_THAT(IsNear(-12.0f + Picked.Volume, ApplyRandomDeltas(Shared, Picked).Volume, UE_KINDA_SMALL_NUMBER));
+
+			// Each value with an offset moves by its amount, held within the offset it has now; one with no offset, as when a
+			// binding replaced the values holding it, and a bypassed filter, stay as they are; a cutoff stays within 20 Hz to
+			// 20 kHz.
+			const FSoundContainerRandomDeltas Deltas{ .Volume = 2.5f, .PitchShift = -1.0f, .LowpassCutoff = 400.0f, .HighpassCutoff = 50.0f };
+			FSoundContainerPlaybackData Moved;
+			Moved.Volume = -6.0f;
+			Moved.VolumeRandomOffset = 1.0f;
+			Moved.PitchShift = 2.0f;
+			Moved.LowpassCutoff = 19900.0f;
+			Moved.LowpassCutoffRandomOffset = 500.0f;
+			Moved.HighpassCutoffRandomOffset = 100.0f;
+			const FSoundContainerPlaybackData MovedShared = ApplyRandomDeltas(Moved, Deltas);
+			ASSERT_THAT(IsNear(-5.0f, MovedShared.Volume, UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsNear(2.0f, MovedShared.PitchShift, UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsNear(20000.0f, MovedShared.LowpassCutoff, UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsNear(0.0f, MovedShared.HighpassCutoff, UE_KINDA_SMALL_NUMBER));
+
+			// An entry's level moves alike, and its times, which shape only the play's start, stay as they are.
+			FSoundContainerEntryPlaybackData Entry;
+			Entry.Volume = 1.0f;
+			Entry.VolumeRandomOffset = 3.0f;
+			Entry.StartTime = 0.5f;
+			Entry.StartTimeRandomOffset = 0.25f;
+			const FSoundContainerEntryPlaybackData MovedEntry = ApplyRandomDeltas(Entry, Deltas);
+			ASSERT_THAT(IsNear(3.5f, MovedEntry.Volume, UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsNear(0.5f, MovedEntry.StartTime, UE_KINDA_SMALL_NUMBER));
+		}
+
+		TEST_METHOD(ABindingPathNamesTheLevelsAPlayingSoundTakes)
+		{
+			using namespace SoundContainer;
+			using EHolder = FBoundLevels::EHolder;
+
+			const FName ContainerPath("Context.Sounds");
+			const auto Matches = [&ContainerPath](const TCHAR* Path, const EHolder Holder, const ELevels Levels, const bool bShared, const int32 EntryIndex)
+			{
+				const FBoundLevels Bound = FindBoundLevels(ContainerPath, FName(Path));
+				return Bound.Holder == Holder && Bound.Levels == Levels && Bound.bShared == bShared && Bound.EntryIndex == EntryIndex;
+			};
+
+			// The container, and what holds levels, set all of them; a level sets itself, its entry's alone.
+			ASSERT_THAT(IsTrue(Matches(TEXT("Context.Sounds"), EHolder::Container, ELevels::All, false, INDEX_NONE)));
+			ASSERT_THAT(IsTrue(Matches(TEXT("Context.Sounds.ContainerData"), EHolder::SharedValues, ELevels::All, false, INDEX_NONE)));
+			ASSERT_THAT(IsTrue(Matches(TEXT("Context.Sounds.ContainerData.Volume"), EHolder::Level, ELevels::Volume, true, INDEX_NONE)));
+			ASSERT_THAT(IsTrue(Matches(TEXT("Context.Sounds.SoundData"), EHolder::Entries, ELevels::All, false, INDEX_NONE)));
+			ASSERT_THAT(IsTrue(Matches(TEXT("Context.Sounds.SoundData[12]"), EHolder::Entry, ELevels::All, false, 12)));
+			ASSERT_THAT(IsTrue(Matches(TEXT("Context.Sounds.SoundData[2].EntryData"), EHolder::EntryValues, ELevels::All, false, 2)));
+			ASSERT_THAT(IsTrue(Matches(TEXT("Context.Sounds.SoundData[2].EntryData.HighpassCutoff"), EHolder::Level, ELevels::HighpassCutoff, false, 2)));
+
+			// A time, a wave, a mode and a path outside the container set none.
+			const TCHAR* NoLevelPaths[] =
+			{
+				TEXT("Context.Sounds.SoundData[2].EntryData.StartTime"),
+				TEXT("Context.Sounds.SoundData[2].SoundWave"),
+				TEXT("Context.Sounds.SoundData[x]"),
+				TEXT("Context.Sounds.PlaybackMode"),
+				TEXT("Context.SoundsAlike.ContainerData.Volume"),
+				TEXT("Context.SourceParameters.Parameters.Volume")
+			};
+			for (const TCHAR* Path : NoLevelPaths)
+			{
+				ASSERT_THAT(IsTrue(FindBoundLevels(ContainerPath, FName(Path)).Holder == EHolder::None));
+			}
+
+			// Each holder sets the shared values or an entry's as far as it reaches.
+			ASSERT_THAT(IsTrue(FindBoundLevels(ContainerPath, "Context.Sounds").SetsShared() && FindBoundLevels(ContainerPath, "Context.Sounds").SetsEntry(5)));
+			ASSERT_THAT(IsFalse(FindBoundLevels(ContainerPath, "Context.Sounds.SoundData[1]").SetsShared()));
+			ASSERT_THAT(IsFalse(FindBoundLevels(ContainerPath, "Context.Sounds.SoundData[1]").SetsEntry(2)));
+			ASSERT_THAT(IsTrue(FindBoundLevels(ContainerPath, "Context.Sounds.SoundData").SetsEntry(2)));
+
+			// The key an observing action keeps carries all of it back.
+			FLiveValueKey Key;
+			Key.Value = FLiveValueKey::EValue::Levels;
+			Key.Levels = FindBoundLevels(ContainerPath, "Context.Sounds.SoundData[300].EntryData.PitchShift");
+			const FLiveValueKey Unpacked = FLiveValueKey::Unpack(Key.Pack());
+			ASSERT_THAT(IsTrue(Unpacked.Value == FLiveValueKey::EValue::Levels));
+			ASSERT_THAT(IsTrue(Unpacked.Levels.Holder == EHolder::Level && Unpacked.Levels.Levels == ELevels::PitchShift));
+			ASSERT_THAT(IsTrue(!Unpacked.Levels.bShared && Unpacked.Levels.EntryIndex == 300));
+			ASSERT_THAT(IsTrue(FLiveValueKey::Unpack(FLiveValueKey{ .Value = FLiveValueKey::EValue::Routing }.Pack()).Levels.EntryIndex == INDEX_NONE));
+
+			// A parameter store's paths: the store, its bag and a parameter, but not a sibling that shares its prefix.
+			const FName StorePath("Context.SourceParameters");
+			ASSERT_THAT(IsTrue(IsInParameterStore(StorePath, "Context.SourceParameters")));
+			ASSERT_THAT(IsTrue(IsInParameterStore(StorePath, "Context.SourceParameters.Parameters.Frequency")));
+			ASSERT_THAT(IsFalse(IsInParameterStore(StorePath, "Context.SourceParametersAlike")));
+		}
+
+		TEST_METHOD(AStoreKeepsOnlyTheParametersTheChangedBindingsSet)
+		{
+			using namespace SoundContainer;
+
+			const FName StorePath("Context.SourceParameters");
+			const auto MakeStore = []()
+			{
+				FGeneratorSourceParameterStore Store;
+				for (const TCHAR* Name : { TEXT("Frequency"), TEXT("Gain"), TEXT("Shape") })
+				{
+					Store.GetParameters().AddProperty(Name, EPropertyBagPropertyType::Float);
+				}
+				return Store;
+			};
+			const auto CountParameters = [](const FGeneratorSourceParameterStore& Store)
+			{
+				const UPropertyBag* BagStruct = Store.GetConstParameters().GetPropertyBagStruct();
+				return BagStruct ? BagStruct->GetPropertyDescs().Num() : 0;
+			};
+			const auto MakeChange = [](const TCHAR* Path)
+			{
+				return Core::FObservedBindingChange{ .ParameterName = "Bound", .PropertyPath = FName(Path) };
+			};
+
+			// A binding on one parameter, or on a value inside one, keeps that parameter.
+			FSubsonicResolveTestAction Action;
+			FGeneratorSourceParameterStore One = MakeStore();
+			const Core::FObservedBindingChange OneChanges[] =
+			{
+				MakeChange(TEXT("Context.SourceParameters.Parameters.Gain")),
+				MakeChange(TEXT("Context.SourceParameters.Parameters.Shape.Inner")),
+				MakeChange(TEXT("Context.Sounds"))
+			};
+			KeepChangedParameters(Action, One, StorePath, OneChanges);
+			ASSERT_THAT(AreEqual(2, CountParameters(One)));
+			ASSERT_THAT(IsTrue(One.HasParameter("Gain") && One.HasParameter("Shape")));
+
+			// A binding on the store, or on its bag, keeps each parameter that has no binding of its own, as a value an event
+			// passes keeps what it passed.
+			Action.AddPropertyBinding("EventGain", "Context.SourceParameters.Parameters.Gain");
+			for (const TCHAR* WholePath : { TEXT("Context.SourceParameters"), TEXT("Context.SourceParameters.Parameters") })
+			{
+				FGeneratorSourceParameterStore Whole = MakeStore();
+				const Core::FObservedBindingChange WholeChange = MakeChange(WholePath);
+				KeepChangedParameters(Action, Whole, StorePath, MakeArrayView(&WholeChange, 1));
+				ASSERT_THAT(AreEqual(2, CountParameters(Whole)));
+				ASSERT_THAT(IsFalse(Whole.HasParameter("Gain")));
+			}
+		}
+
+		TEST_METHOD(APlayFollowsOnlyTheBindingsThatChangedAndKeepsWhatItsEventPassed)
+		{
+			using namespace SoundContainer;
+			using namespace SoundContainerTestPrivate;
+			using EHolder = FBoundLevels::EHolder;
+
+			// The executor's RPM, and a bank: a container whose shared pitch is 7, randomized within 0.5, and whose one entry plays
+			// the wave the play plays with a pitch of 3 and a level of -1.
+			USoundWave* Wave = MakeWave();
+			FSoundContainer Bank;
+			Bank.SoundData = { MakeEntry(Wave) };
+			Bank.ContainerData.GetMutable<FSoundContainerPlaybackData>().PitchShift = 7.0f;
+			Bank.ContainerData.GetMutable<FSoundContainerPlaybackData>().PitchShiftRandomOffset = 0.5f;
+			FSoundContainerEntryPlaybackData& BankEntry = Bank.SoundData[0].EntryData.GetMutable<FSoundContainerEntryPlaybackData>();
+			BankEntry.PitchShift = 3.0f;
+			BankEntry.Volume = -1.0f;
+			FSubsonicParameterStore Store;
+			Store.GetParameters().AddProperty("RPM", EPropertyBagPropertyType::Float);
+			Store.GetParameters().SetValueFloat("RPM", 12.0f);
+			Store.GetParameters().AddProperty("Bank", EPropertyBagPropertyType::Struct, FSoundContainer::StaticStruct());
+			ASSERT_THAT(IsTrue(Store.GetParameters().SetValueStruct("Bank", FConstStructView::Make(Bank)) == EPropertyBagResult::Success));
+
+			// The action binds its shared pitch to RPM, its container to the bank, and its entry's level to an event's Surface,
+			// which the context, the executor's and the collection's levels, does not hold.
+			FSubsonicResolveTestAction Action;
+			Action.Sounds.SoundData = { MakeEntry(Wave) };
+			Action.AddPropertyBinding("RPM", "Sounds.ContainerData.PitchShift");
+			Action.AddPropertyBinding("Bank", "Sounds");
+			Action.AddPropertyBinding("Surface", "Sounds.SoundData[0].EntryData.Volume");
+			Core::FExecutorContext Context;
+			Context.ParameterStores.Add(&Store);
+			Context.ActionScriptStruct = FSubsonicResolveTestAction::StaticStruct();
+
+			// The play resolved its entry's level from its event, -6, and picked a random amount for its shared pitch.
+			FSoundContainerPlay Play{ .ActionId = &Action, .EntryIndex = 0, .bStacksEntryLevels = true };
+			Play.Entry.Volume = -6.0f;
+			Play.Shared.PitchShiftRandomOffset = 2.0f;
+			Play.SharedDeltas.PitchShift = 1.5f;
+
+			// RPM changes: only the shared pitch moves, by its own binding, with no container read and the play's amount kept.
+			int32 NumResolves = 0;
+			const auto ResolveSounds = [&Action, &Context, &NumResolves]()
+			{
+				++NumResolves;
+				return Action.ResolveSounds(Context);
+			};
+			{
+				FPlayLevelUpdater Updater(Action, "Sounds", Context, ResolveSounds);
+				const Core::FObservedBindingChange Change{ .ParameterName = "RPM", .PropertyPath = "Sounds.ContainerData.PitchShift" };
+				Updater.Add(Change, FindBoundLevels("Sounds", Change.PropertyPath));
+				ELevels SharedMoved = ELevels::None;
+				ELevels EntryMoved = ELevels::None;
+				Updater.Update(Play, *Wave, SharedMoved, EntryMoved);
+				ASSERT_THAT(IsTrue(SharedMoved == ELevels::PitchShift && EntryMoved == ELevels::None));
+				ASSERT_THAT(IsNear(12.0f, Play.Shared.PitchShift, UE_KINDA_SMALL_NUMBER));
+				ASSERT_THAT(IsNear(13.5f, ApplyRandomDeltas(Play.Shared, Play.SharedDeltas).PitchShift, UE_KINDA_SMALL_NUMBER));
+				ASSERT_THAT(IsNear(-6.0f, Play.Entry.Volume, UE_KINDA_SMALL_NUMBER));
+				ASSERT_THAT(AreEqual(0, NumResolves));
+			}
+
+			// The bank changes: it supplies each level no nearer binding sets, the entry's pitch, but not the shared pitch RPM
+			// sets, nor the entry's level the event passed.
+			{
+				FPlayLevelUpdater Updater(Action, "Sounds", Context, ResolveSounds);
+				const Core::FObservedBindingChange Change{ .ParameterName = "Bank", .PropertyPath = "Sounds" };
+				const FBoundLevels Bound = FindBoundLevels("Sounds", Change.PropertyPath);
+				ASSERT_THAT(IsTrue(Bound.Holder == EHolder::Container));
+				Updater.Add(Change, Bound);
+				ELevels SharedMoved = ELevels::None;
+				ELevels EntryMoved = ELevels::None;
+				Updater.Update(Play, *Wave, SharedMoved, EntryMoved);
+				ASSERT_THAT(IsNear(12.0f, Play.Shared.PitchShift, UE_KINDA_SMALL_NUMBER));
+				ASSERT_THAT(IsNear(3.0f, Play.Entry.PitchShift, UE_KINDA_SMALL_NUMBER));
+				ASSERT_THAT(IsNear(-6.0f, Play.Entry.Volume, UE_KINDA_SMALL_NUMBER));
+				ASSERT_THAT(IsTrue(EnumHasAnyFlags(EntryMoved, ELevels::PitchShift) && !EnumHasAnyFlags(EntryMoved, ELevels::Volume)));
+				ASSERT_THAT(AreEqual(1, NumResolves));
+
+				// The bank still supplies the shared pitch's random offset, which takes no binding, so the play's amount is
+				// held within the bank's 0.5 around RPM's value.
+				ASSERT_THAT(IsNear(0.5f, Play.Shared.PitchShiftRandomOffset, UE_KINDA_SMALL_NUMBER));
+				ASSERT_THAT(IsTrue(EnumHasAnyFlags(SharedMoved, ELevels::PitchShift)));
+				ASSERT_THAT(IsNear(12.5f, ApplyRandomDeltas(Play.Shared, Play.SharedDeltas).PitchShift, UE_KINDA_SMALL_NUMBER));
+
+				// A play of another wave, as after the bank replaced the entry's wave, keeps its entry's values.
+				FSoundContainerPlay OtherPlay{ .ActionId = &Action, .EntryIndex = 0, .bStacksEntryLevels = true };
+				ELevels OtherEntryMoved = ELevels::None;
+				Updater.Update(OtherPlay, *MakeWave(), SharedMoved, OtherEntryMoved);
+				ASSERT_THAT(IsTrue(OtherEntryMoved == ELevels::None));
+				ASSERT_THAT(AreEqual(1, NumResolves));
+			}
+		}
+
 		TEST_METHOD(BuiltInStoreTakesTheSharedLevelsAndTheEntrysWindow)
 		{
-			FSoundContainerPlaybackMetadata Shared;
+			FSoundContainerPlaybackData Shared;
 			Shared.Volume = -6.0f;
 			Shared.PitchShift = 7.0f;
 			Shared.LowpassCutoff = 8000.0f;
 			Shared.HighpassCutoff = 120.0f;
 
 			// The entry's own level, pitch and cutoffs are the consumer's to stack, so none of them reaches the store.
-			FSoundContainerEntryPlaybackMetadata Entry;
+			FSoundContainerEntryPlaybackData Entry;
 			Entry.Volume = -30.0f;
 			Entry.PitchShift = -12.0f;
 			Entry.LowpassCutoff = 50.0f;
@@ -708,7 +1092,7 @@ namespace UE::Subsonic::Test
 			}
 
 			TArray<FSoftObjectPath> Paths;
-			SoundContainer::GatherWavesToLoadWithCollection(Definition, Paths);
+			SoundContainer::GatherWavesToLoadWithParent(Definition, Paths);
 			ASSERT_THAT(AreEqual(2, Paths.Num()));
 			ASSERT_THAT(IsTrue(Paths.Contains(FirstPath) && Paths.Contains(SecondPath)));
 
@@ -720,17 +1104,17 @@ namespace UE::Subsonic::Test
 				static_cast<FSubsonicEventAction_GeneratorSourcePlay*>(ActionDefinition.GetMutableActionBase())->Context.Sounds.LoadBehavior = ESubsonicSoundContainerLoadBehavior::OnExecution;
 			}
 			Paths.Reset();
-			SoundContainer::GatherWavesToLoadWithCollection(Definition, Paths);
+			SoundContainer::GatherWavesToLoadWithParent(Definition, Paths);
 			ASSERT_THAT(AreEqual(0, Paths.Num()));
 
 			// Nor does one on a disabled action, which never runs.
 			for (Core::FSubsonicEventActionDefinition& ActionDefinition : Event->GetMutableActionCollection())
 			{
-				static_cast<FSubsonicEventAction_GeneratorSourcePlay*>(ActionDefinition.GetMutableActionBase())->Context.Sounds.LoadBehavior = ESubsonicSoundContainerLoadBehavior::WithCollection;
+				static_cast<FSubsonicEventAction_GeneratorSourcePlay*>(ActionDefinition.GetMutableActionBase())->Context.Sounds.LoadBehavior = ESubsonicSoundContainerLoadBehavior::WithParent;
 				ActionDefinition.SetEnabled(false);
 			}
 			Paths.Reset();
-			SoundContainer::GatherWavesToLoadWithCollection(Definition, Paths);
+			SoundContainer::GatherWavesToLoadWithParent(Definition, Paths);
 			ASSERT_THAT(AreEqual(0, Paths.Num()));
 #endif // WITH_EDITOR
 		}
@@ -820,7 +1204,7 @@ namespace UE::Subsonic::Test
 			CA_ASSUME(Sounds);
 			ASSERT_THAT(IsTrue(Sounds->IsMode<FSoundContainerMode_Sound>()));
 			ASSERT_THAT(AreEqual(1, Sounds->SoundData.Num()));
-			ASSERT_THAT(IsNotNull(Sounds->ContainerMetadata.GetPtr<FSoundContainerPlaybackMetadata>()));
+			ASSERT_THAT(IsNotNull(Sounds->ContainerData.GetPtr<FSoundContainerPlaybackData>()));
 			ASSERT_THAT(AreEqual(TArray<FString>{ TEXT("SoundContainer_NoSound") }, ValidateAction(Action)));
 
 			// Alone: a plain wave and a MetaSound play; a bare procedural wave and another kind of wave, a source bus, do not.
@@ -846,6 +1230,169 @@ namespace UE::Subsonic::Test
 			Sounds->SoundData = { FSoundContainerEntry() };
 			Action.GetMutable().AddPropertyBinding("Wave", SoundContainer::MakeWavePropertyPath(Consumer->ContainerPath, 0));
 			ASSERT_THAT(AreEqual(0, ValidateAction(Action).Num()));
+		}
+
+		TEST_METHOD(ABindingOnTheWholeContainerLeavesNothingInsideItToBind)
+		{
+			using namespace SoundContainerTestPrivate;
+
+			const UScriptStruct* PlaySoundStruct = FindPlaySoundStruct();
+			ASSERT_THAT(IsNotNull(PlaySoundStruct));
+			CA_ASSUME(PlaySoundStruct);
+			const FSoundContainerConsumer* Consumer = SoundContainer::FindConsumer(*PlaySoundStruct);
+			ASSERT_THAT(IsTrue(Consumer && Consumer->Rules));
+			CA_ASSUME(Consumer && Consumer->Rules);
+			const FName ContainerPath = Consumer->ContainerPath;
+
+			// A selector of two waves.
+			TInstancedStruct<Core::FSubsonicEventActionBase> Action;
+			Action.InitializeAsScriptStruct(PlaySoundStruct);
+			FSoundContainer* Sounds = FindContainer(Action, *Consumer);
+			ASSERT_THAT(IsNotNull(Sounds));
+			CA_ASSUME(Sounds);
+			Sounds->SoundData = { MakeEntry(MakeWave()), MakeEntry(MakeWave()) };
+			Sounds->SetMode(MakeMode<FSoundContainerMode_Random>(), *Consumer->Rules);
+
+			// Unbound, any value in the container takes a binding.
+			const FName WavePath = SoundContainer::MakeWavePropertyPath(ContainerPath, 1);
+			const FName EntryPitchPath = *FString::Printf(TEXT("%s.SoundData[0].EntryData.PitchShift"), *ContainerPath.ToString());
+			const FName SharedVolumePath = *FString::Printf(TEXT("%s.ContainerData.Volume"), *ContainerPath.ToString());
+			const FName PlaybackModePath = *FString::Printf(TEXT("%s.PlaybackMode"), *ContainerPath.ToString());
+			ASSERT_THAT(IsFalse(SoundContainer::IsContainerBound(Action.Get(), ContainerPath)));
+			ASSERT_THAT(IsTrue(SoundContainer::CanBindInContainer(Action.Get(), ContainerPath, WavePath)));
+			ASSERT_THAT(IsTrue(SoundContainer::CanBindInContainer(Action.Get(), ContainerPath, SharedVolumePath)));
+
+			// Bindings on an entry's wave, on a value inside an entry and on a shared value are all inside the container.
+			Core::FSubsonicEventActionBase& MutableAction = Action.GetMutable();
+			MutableAction.AddPropertyBinding("Wave", WavePath);
+			MutableAction.AddPropertyBinding("Pitch", EntryPitchPath);
+			MutableAction.AddPropertyBinding("Level", SharedVolumePath);
+			ASSERT_THAT(AreEqual(3, SoundContainer::FindBindingsInContainer(Action.Get(), ContainerPath).Num()));
+			ASSERT_THAT(IsFalse(SoundContainer::RemoveBindingsUnderBoundContainer(MutableAction, ContainerPath)));
+			ASSERT_THAT(AreEqual(0, ValidateAction(Action).Num()));
+
+			// Bound, the container's binding supplies everything in it, the shared values included, so only the binding itself
+			// takes a binding, and none inside it applies.
+			MutableAction.AddPropertyBinding("Sounds", ContainerPath);
+			ASSERT_THAT(IsTrue(SoundContainer::IsContainerBound(Action.Get(), ContainerPath)));
+			ASSERT_THAT(IsTrue(SoundContainer::CanBindInContainer(Action.Get(), ContainerPath, ContainerPath)));
+			ASSERT_THAT(IsFalse(SoundContainer::CanBindInContainer(Action.Get(), ContainerPath, SharedVolumePath)));
+			ASSERT_THAT(IsFalse(SoundContainer::CanBindInContainer(Action.Get(), ContainerPath, WavePath)));
+			ASSERT_THAT(IsFalse(SoundContainer::CanBindInContainer(Action.Get(), ContainerPath, EntryPitchPath)));
+			ASSERT_THAT(IsFalse(SoundContainer::CanBindInContainer(Action.Get(), ContainerPath, PlaybackModePath)));
+			ASSERT_THAT(AreEqual(TArray<FString>{ TEXT("SoundContainer_BindingsUnderBoundContainer") }, ValidateAction(Action)));
+
+			// Removing the bindings inside it leaves only the container's.
+			ASSERT_THAT(IsTrue(SoundContainer::RemoveBindingsUnderBoundContainer(MutableAction, ContainerPath)));
+			ASSERT_THAT(AreEqual(0, SoundContainer::FindBindingsInContainer(Action.Get(), ContainerPath).Num()));
+			ASSERT_THAT(AreEqual(FName("Sounds"), Action.Get().GetBoundParameterForProperty(ContainerPath)));
+			ASSERT_THAT(IsTrue(Action.Get().GetBoundParameterForProperty(SharedVolumePath).IsNone()));
+			ASSERT_THAT(AreEqual(0, ValidateAction(Action).Num()));
+		}
+
+		TEST_METHOD(ALoopLeavesOutTheStopAndDecayOfEveryEntry)
+		{
+			using namespace SoundContainerTestPrivate;
+
+			const UScriptStruct* PlaySoundStruct = FindPlaySoundStruct();
+			ASSERT_THAT(IsNotNull(PlaySoundStruct));
+			CA_ASSUME(PlaySoundStruct);
+			const FSoundContainerConsumer* Consumer = SoundContainer::FindConsumer(*PlaySoundStruct);
+			ASSERT_THAT(IsTrue(Consumer && Consumer->Rules));
+			CA_ASSUME(Consumer && Consumer->Rules);
+			const FName ContainerPath = Consumer->ContainerPath;
+
+			// A selector of two waves, playing once, with its second entry's start, stop and decay bound.
+			TInstancedStruct<Core::FSubsonicEventActionBase> Action;
+			Action.InitializeAsScriptStruct(PlaySoundStruct);
+			FSoundContainer* Sounds = FindContainer(Action, *Consumer);
+			ASSERT_THAT(IsNotNull(Sounds));
+			CA_ASSUME(Sounds);
+			Sounds->SoundData = { MakeEntry(MakeWave()), MakeEntry(MakeWave()) };
+			Sounds->SetMode(MakeMode<FSoundContainerMode_Random>(), *Consumer->Rules);
+			Sounds->PlaybackMode = ESubsonicPlaybackMode::OneShot;
+
+			const FName StartPath = *FString::Printf(TEXT("%s.SoundData[1].EntryData.StartTime"), *ContainerPath.ToString());
+			const FName StopPath = *FString::Printf(TEXT("%s.SoundData[1].EntryData.StopTime"), *ContainerPath.ToString());
+			const FName DecayPath = *FString::Printf(TEXT("%s.SoundData[1].EntryData.DecayTime"), *ContainerPath.ToString());
+			Core::FSubsonicEventActionBase& MutableAction = Action.GetMutable();
+			MutableAction.AddPropertyBinding("Begin", StartPath);
+			MutableAction.AddPropertyBinding("End", StopPath);
+			MutableAction.AddPropertyBinding("Fade", DecayPath);
+
+			// Playing once, the stop and decay apply and keep their bindings.
+			ASSERT_THAT(IsFalse(SoundContainer::IsBindingLeftOutByLoop(*Sounds, ContainerPath, StopPath)));
+			ASSERT_THAT(IsFalse(SoundContainer::IsBindingLeftOutByLoop(*Sounds, ContainerPath, DecayPath)));
+			ASSERT_THAT(IsFalse(SoundContainer::RemoveBindingsLeftOutByLoop(MutableAction, *Sounds, ContainerPath)));
+			ASSERT_THAT(AreEqual(FName("End"), Action.Get().GetBoundParameterForProperty(StopPath)));
+			ASSERT_THAT(AreEqual(FName("Fade"), Action.Get().GetBoundParameterForProperty(DecayPath)));
+
+			// Looping, every entry's stop and decay take no binding, and their bindings go; the other values keep theirs.
+			Sounds->PlaybackMode = ESubsonicPlaybackMode::Loop;
+			ASSERT_THAT(IsTrue(SoundContainer::IsBindingLeftOutByLoop(*Sounds, ContainerPath, StopPath)));
+			ASSERT_THAT(IsTrue(SoundContainer::IsBindingLeftOutByLoop(*Sounds, ContainerPath, DecayPath)));
+			ASSERT_THAT(IsTrue(SoundContainer::IsBindingLeftOutByLoop(*Sounds, ContainerPath, *FString::Printf(TEXT("%s.SoundData[0].EntryData.DecayTime"), *ContainerPath.ToString()))));
+			ASSERT_THAT(IsFalse(SoundContainer::IsBindingLeftOutByLoop(*Sounds, ContainerPath, StartPath)));
+			ASSERT_THAT(IsFalse(SoundContainer::IsBindingLeftOutByLoop(*Sounds, ContainerPath, *FString::Printf(TEXT("%s.ContainerData.Volume"), *ContainerPath.ToString()))));
+			ASSERT_THAT(IsTrue(SoundContainer::RemoveBindingsLeftOutByLoop(MutableAction, *Sounds, ContainerPath)));
+			ASSERT_THAT(IsTrue(Action.Get().GetBoundParameterForProperty(StopPath).IsNone()));
+			ASSERT_THAT(IsTrue(Action.Get().GetBoundParameterForProperty(DecayPath).IsNone()));
+			ASSERT_THAT(AreEqual(FName("Begin"), Action.Get().GetBoundParameterForProperty(StartPath)));
+		}
+
+		TEST_METHOD(ABindingOnAWaveHoldsItsEntrysValuesAtTheirDefaults)
+		{
+			using namespace SoundContainerTestPrivate;
+
+			const UScriptStruct* PlaySoundStruct = FindPlaySoundStruct();
+			ASSERT_THAT(IsNotNull(PlaySoundStruct));
+			CA_ASSUME(PlaySoundStruct);
+			const FSoundContainerConsumer* Consumer = SoundContainer::FindConsumer(*PlaySoundStruct);
+			ASSERT_THAT(IsTrue(Consumer && Consumer->Rules));
+			CA_ASSUME(Consumer && Consumer->Rules);
+			const FName ContainerPath = Consumer->ContainerPath;
+
+			// A selector of two waves, each with a window start of its own, and the second's level bound.
+			TInstancedStruct<Core::FSubsonicEventActionBase> Action;
+			Action.InitializeAsScriptStruct(PlaySoundStruct);
+			FSoundContainer* Sounds = FindContainer(Action, *Consumer);
+			ASSERT_THAT(IsNotNull(Sounds));
+			CA_ASSUME(Sounds);
+			Sounds->SoundData = { MakeEntry(MakeWave()), MakeEntry(MakeWave()) };
+			Sounds->SetMode(MakeMode<FSoundContainerMode_Random>(), *Consumer->Rules);
+			Sounds->Conform(*Consumer->Rules);
+			FSoundContainerEntryPlaybackData* First = Sounds->SoundData[0].EntryData.GetMutablePtr<FSoundContainerEntryPlaybackData>();
+			FSoundContainerEntryPlaybackData* Second = Sounds->SoundData[1].EntryData.GetMutablePtr<FSoundContainerEntryPlaybackData>();
+			ASSERT_THAT(IsTrue(First && Second));
+			CA_ASSUME(First && Second);
+			First->StartTime = 0.5f;
+			Second->StartTime = 0.25f;
+			Second->Volume = -6.0f;
+			Core::FSubsonicEventActionBase& MutableAction = Action.GetMutable();
+			const FName SecondVolumePath = *FString::Printf(TEXT("%s.SoundData[1].EntryData.Volume"), *ContainerPath.ToString());
+			MutableAction.AddPropertyBinding("Level", SecondVolumePath);
+
+			// Unbound, the entry keeps its values and their bindings.
+			ASSERT_THAT(AreEqual(TArray<FName>{ SecondVolumePath }, SoundContainer::FindEntryValueBindings(Action.Get(), ContainerPath, 1)));
+			ASSERT_THAT(AreEqual(0, SoundContainer::FindEntryValueBindings(Action.Get(), ContainerPath, 0).Num()));
+			ASSERT_THAT(IsFalse(SoundContainer::ResetValuesOfBoundWaves(MutableAction, *Sounds, ContainerPath)));
+
+			// Bound, the second wave can be any wave: its values go back to their defaults without their bindings, and the first
+			// entry keeps its own.
+			const FName SecondWavePath = SoundContainer::MakeWavePropertyPath(ContainerPath, 1);
+			MutableAction.AddPropertyBinding("Wave", SecondWavePath);
+			ASSERT_THAT(IsTrue(SoundContainer::ResetValuesOfBoundWaves(MutableAction, *Sounds, ContainerPath)));
+			Second = Sounds->SoundData[1].EntryData.GetMutablePtr<FSoundContainerEntryPlaybackData>();
+			First = Sounds->SoundData[0].EntryData.GetMutablePtr<FSoundContainerEntryPlaybackData>();
+			ASSERT_THAT(IsTrue(First && Second));
+			CA_ASSUME(First && Second);
+			ASSERT_THAT(IsTrue(Second->StartTime == 0.0f && Second->Volume == 0.0f));
+			ASSERT_THAT(IsTrue(First->StartTime == 0.5f));
+			ASSERT_THAT(IsTrue(Action.Get().GetBoundParameterForProperty(SecondVolumePath).IsNone()));
+			ASSERT_THAT(AreEqual(FName("Wave"), Action.Get().GetBoundParameterForProperty(SecondWavePath)));
+
+			// Held there, nothing is left to change.
+			ASSERT_THAT(IsFalse(SoundContainer::ResetValuesOfBoundWaves(MutableAction, *Sounds, ContainerPath)));
 		}
 
 		TEST_METHOD(PlaySoundPlaysAPickWithItsStackedValues)
@@ -876,11 +1423,11 @@ namespace UE::Subsonic::Test
 			USubsonicEventCollection* Collection = MakePlaySoundCollection(*PlaySoundStruct, *Consumer, HandleName, *MakeWave(), MakeMode<FSoundContainerMode_Random>(),
 				[](FSoundContainer& Sounds)
 				{
-					FSoundContainerPlaybackMetadata& Shared = Sounds.ContainerMetadata.GetMutable<FSoundContainerPlaybackMetadata>();
+					FSoundContainerPlaybackData& Shared = Sounds.ContainerData.GetMutable<FSoundContainerPlaybackData>();
 					Shared.Volume = -6.0f;
 					Shared.PitchShift = 12.0f;
 					Shared.LowpassCutoff = 8000.0f;
-					if (FSoundContainerEntryPlaybackMetadata* Entry = Sounds.GetMutableEntryMetadata<FSoundContainerEntryPlaybackMetadata>(0))
+					if (FSoundContainerEntryPlaybackData* Entry = Sounds.GetMutableEntryData<FSoundContainerEntryPlaybackData>(0))
 					{
 						Entry->Volume = -6.0f;
 						Entry->PitchShift = -5.0f;
@@ -944,8 +1491,8 @@ namespace UE::Subsonic::Test
 			USubsonicEventCollection* Collection = MakePlaySoundCollection(*PlaySoundStruct, *Consumer, HandleName, *Wave, MakeMode<FSoundContainerMode_Random>(),
 				[](FSoundContainer& Sounds)
 				{
-					Sounds.ContainerMetadata.GetMutable<FSoundContainerPlaybackMetadata>().Volume = -6.0f;
-					if (FSoundContainerEntryPlaybackMetadata* Entry = Sounds.GetMutableEntryMetadata<FSoundContainerEntryPlaybackMetadata>(0))
+					Sounds.ContainerData.GetMutable<FSoundContainerPlaybackData>().Volume = -6.0f;
+					if (FSoundContainerEntryPlaybackData* Entry = Sounds.GetMutableEntryData<FSoundContainerEntryPlaybackData>(0))
 					{
 						Entry->Volume = -6.0f;
 					}
@@ -966,7 +1513,7 @@ namespace UE::Subsonic::Test
 			FSoundContainer* Sounds = FindContainer(Action, *Consumer);
 			ASSERT_THAT(IsNotNull(Sounds));
 			CA_ASSUME(Sounds);
-			Sounds->ContainerMetadata.GetMutable<FSoundContainerPlaybackMetadata>().Volume = -3.0f;
+			Sounds->ContainerData.GetMutable<FSoundContainerPlaybackData>().Volume = -3.0f;
 			Consumer->PushAuditionValues(Host.GetExecutor()->GetExecutor(), Action.Get());
 			ASSERT_THAT(IsNear(::Audio::ConvertToLinear(-9.0f), ReadDeviceSound(Sound->GetAudioComponentID()).VolumeMultiplier, 0.001f));
 
@@ -974,7 +1521,7 @@ namespace UE::Subsonic::Test
 			// picked, here the second, not those of the first entry that holds the wave.
 			const FSoundContainerEntry FirstEntry = Sounds->SoundData[0];
 			Sounds->SoundData.Add(FirstEntry);
-			FSoundContainerEntryPlaybackMetadata* SecondEntry = Sounds->GetMutableEntryMetadata<FSoundContainerEntryPlaybackMetadata>(1);
+			FSoundContainerEntryPlaybackData* SecondEntry = Sounds->GetMutableEntryData<FSoundContainerEntryPlaybackData>(1);
 			ASSERT_THAT(IsNotNull(SecondEntry));
 			CA_ASSUME(SecondEntry);
 			SecondEntry->Volume = -12.0f;
@@ -987,7 +1534,7 @@ namespace UE::Subsonic::Test
 			{
 				Entry.SoundWave = MakeWave();
 			}
-			Sounds->ContainerMetadata.GetMutable<FSoundContainerPlaybackMetadata>().Volume = 0.0f;
+			Sounds->ContainerData.GetMutable<FSoundContainerPlaybackData>().Volume = 0.0f;
 			Consumer->PushAuditionValues(Host.GetExecutor()->GetExecutor(), Action.Get());
 			ASSERT_THAT(IsNear(::Audio::ConvertToLinear(-15.0f), ReadDeviceSound(Sound->GetAudioComponentID()).VolumeMultiplier, 0.001f));
 			Sound->Stop();
@@ -1092,7 +1639,7 @@ namespace UE::Subsonic::Test
 			USubsonicEventCollection* Collection = MakePlaySoundCollection(*PlaySoundStruct, *Consumer, HandleName, *Wave, MakeMode<FSoundContainerMode_Sound>(),
 				[Duration](FSoundContainer& Sounds)
 				{
-					if (FSoundContainerEntryPlaybackMetadata* Entry = Sounds.GetMutableEntryMetadata<FSoundContainerEntryPlaybackMetadata>(0))
+					if (FSoundContainerEntryPlaybackData* Entry = Sounds.GetMutableEntryData<FSoundContainerEntryPlaybackData>(0))
 					{
 						Entry->StartTime = 0.6f * Duration;
 						Entry->StopTime = 0.8f * Duration;
@@ -1153,8 +1700,8 @@ namespace UE::Subsonic::Test
 			LatentCollection.Reset(MakePlaySoundCollection(*PlaySoundStruct, *Consumer, HandleName, *Wave, MakeMode<FSoundContainerMode_Sound>(),
 				[Duration](FSoundContainer& Sounds)
 				{
-					Sounds.ContainerMetadata.GetMutable<FSoundContainerPlaybackMetadata>().PitchShift = -12.0f;
-					if (FSoundContainerEntryPlaybackMetadata* Entry = Sounds.GetMutableEntryMetadata<FSoundContainerEntryPlaybackMetadata>(0))
+					Sounds.ContainerData.GetMutable<FSoundContainerPlaybackData>().PitchShift = -12.0f;
+					if (FSoundContainerEntryPlaybackData* Entry = Sounds.GetMutableEntryData<FSoundContainerEntryPlaybackData>(0))
 					{
 						Entry->StopTime = 0.8f * Duration;
 						Entry->DecayTime = 0.4f * Duration;

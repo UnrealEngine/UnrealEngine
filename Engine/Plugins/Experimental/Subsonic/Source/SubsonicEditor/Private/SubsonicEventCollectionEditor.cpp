@@ -28,6 +28,7 @@
 #include "SSubsonicEventCard.h"
 #include "SSubsonicEventCollectionViewport.h"
 #include "SSubsonicEventPickerMenu.h"
+#include "SSubsonicPlayActionCard.h"
 #include "SSubsonicSelectActionMenu.h"
 #include "SSubsonicSubmixAnalyzer.h"
 #include "ScopedTransaction.h"
@@ -96,6 +97,31 @@ namespace UE::Subsonic::Editor
 		{
 			Collection.PropagateChangeToLoadedDescendants();
 		}
+	}
+
+	FName FindEditedParameterName(const FEditPropertyChain& PropertyChain)
+	{
+		for (const FEditPropertyChain::TDoubleLinkedListNode* Node = PropertyChain.GetHead(); Node; Node = Node->GetNextNode())
+		{
+			const FStructProperty* ChainStructProperty = CastField<FStructProperty>(Node->GetValue());
+			if (!ChainStructProperty || ChainStructProperty->Struct != FInstancedPropertyBag::StaticStruct())
+			{
+				continue;
+			}
+
+			// If a property past the bag belongs to the bag's own struct, then it is the parameter, since the bag's Value node
+			// and anything inside a parameter belong to other structs.
+			for (const FEditPropertyChain::TDoubleLinkedListNode* ParameterNode = Node->GetNextNode(); ParameterNode; ParameterNode = ParameterNode->GetNextNode())
+			{
+				const FProperty* ParameterProperty = ParameterNode->GetValue();
+				if (ParameterProperty && Cast<UPropertyBag>(ParameterProperty->GetOwnerStruct()))
+				{
+					return ParameterProperty->GetFName();
+				}
+			}
+			break;
+		}
+		return NAME_None;
 	}
 
 	namespace EventCollectionEditorPrivate
@@ -611,6 +637,17 @@ namespace UE::Subsonic::Editor
 
 		FText RowDisplayName = FText::FromName(NAME_None);
 		constexpr float RowIndent = 5.f;
+
+		// The header line this builds, whose hover shows what the line shows only on hover, such as the container's bind
+		// button: the card below it is the row's too, but not the header's. Set once the line exists.
+		const TSharedRef<TWeakPtr<SWidget>> HeaderLine = MakeShared<TWeakPtr<SWidget>>();
+		auto IsHeaderLineHovered = [HeaderLine]()
+		{
+			// The cursor too, as a line can stay marked hovered after a menu one of its buttons opened takes the mouse and
+			// closes. The cursor is in desktop space, as is only the tick space geometry, so the check holds in any window.
+			const TSharedPtr<SWidget> Header = HeaderLine->Pin();
+			return Header.IsValid() && Header->IsHovered() && Header->GetTickSpaceGeometry().IsUnderLocation(FSlateApplication::Get().GetCursorPos());
+		};
 		if (HandleVariant->IsAction())
 		{
 			if (const FSubsonicEventActionDefinition* Action = FindEffectiveAction(*Collection, HandleVariant->GetAction()))
@@ -822,6 +859,20 @@ namespace UE::Subsonic::Editor
 						Customization->BuildRowExtension(Context)
 					]
 				];
+
+				// If the action plays from a sound container, then its sentence ends with the button that binds the whole
+				// container, in either view, shown as a knob's is: while the header line is hovered, and always while the
+				// container is bound.
+				if (CurrentActionStruct && SoundContainer::FindConsumer(*CurrentActionStruct))
+				{
+					ActionNameBox->AddSlot()
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					.Padding(0.f, 0.f, 5.0f, 0.f)
+					[
+						SSubsonicPlayActionCard::MakeContainerBindButton(Context, IsHeaderLineHovered)
+					];
+				}
 
 				ActionNameBox->AddSlot()
 				.VAlign(VAlign_Center)
@@ -1251,8 +1302,10 @@ namespace UE::Subsonic::Editor
 			];
 		}
 
+		// It takes the mouse, which it hands on, so the line is hovered across its gaps too.
 		TSharedRef<SWidget> RowContent =
 			SNew(SBox)
+			.Visibility(EVisibility::Visible)
 			.HAlign(HAlign_Fill)
 			.VAlign(VAlign_Fill)
 			.Padding(RowIndent, 5.0f, 5.0f, 5.0f)
@@ -1263,6 +1316,7 @@ namespace UE::Subsonic::Editor
 				.VAlign(VAlign_Fill)
 				[ NameBox ]
 			];
+		*HeaderLine = RowContent;
 
 		// Trailing slot: a delete (trash) button on local rows, replaced by a lock (override) / unlock
 		// (revert) toggle on rows backed by an ancestor. Inherited action rows keep the trash glyph but
@@ -4863,6 +4917,29 @@ namespace UE::Subsonic::Editor
 				}
 				return false;
 			});
+		}
+
+		// If a collection parameter's value changed, then what the audition plays follows it, through each binding on it,
+		// Private parameters included, as their seeded values are what a play reads (see
+		// FSubsonicExecutor::NotifyCollectionParametersEdited). The collection's PostEditChangeChainProperty has seeded the
+		// new value into the properties bound to it by now. If the chain names no one parameter, as for a paste over the
+		// whole bag, then the edit can have changed any of them.
+		if (bIsParametersChange && PreviewExecutor.IsValid() && PropertyThatChanged)
+		{
+			TArray<FName> EditedNames;
+			if (const FName EditedName = FindEditedParameterName(*PropertyThatChanged); !EditedName.IsNone())
+			{
+				EditedNames.Add(EditedName);
+			}
+			else if (const USubsonicEventCollection* Collection = GetEventCollection())
+			{
+				Collection->GetDefinition().GetParameters().ForEachParameter([&EditedNames](const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess /*Access*/)
+				{
+					EditedNames.Add(Desc.Name);
+				});
+			}
+
+			PreviewExecutor->GetExecutor().NotifyCollectionParametersEdited(EditedNames);
 		}
 
 		// Inspector -> card. An edit that changes what an inspected card's rows are built from (an array

@@ -2,6 +2,8 @@
 
 #include "SubsonicParameterStore.h"
 
+#include "Algo/AllOf.h"
+
 
 namespace UE::Subsonic
 {
@@ -77,6 +79,18 @@ namespace UE::Subsonic
 
 			return EPropertyBagResult::TypeMismatch;
 		}
+
+		// Whether two descriptions hold the same type: the containers, the value and key types, and the class, struct or enum
+		// each names. CompatibleType compares classes for objects alone, so a soft object or a class naming another class
+		// passes it both ways.
+		bool HasSameType(const FPropertyBagPropertyDesc& Desc, const FPropertyBagPropertyDesc& OtherDesc)
+		{
+			return Desc.ContainerTypes == OtherDesc.ContainerTypes
+				&& Desc.ValueType == OtherDesc.ValueType
+				&& Desc.ValueTypeObject == OtherDesc.ValueTypeObject
+				&& Desc.KeyType == OtherDesc.KeyType
+				&& Desc.KeyTypeObject == OtherDesc.KeyTypeObject;
+		}
 	} // namespace ParameterStorePrivate
 
 	bool FSubsonicParameterStore::HasParameter(FName SanitizedBagName) const
@@ -119,8 +133,18 @@ namespace UE::Subsonic
 			return;
 		}
 
-		// Ensure all properties from Other exist in this bag, then overwrite the values.
-		Parameters.AddProperties(OtherDescs);
+		// Ensure all properties from Other exist in this bag, then overwrite the values. If each one is here already with its
+		// exact type, then only the values copy, since growing the bag looks its layout up again and moves its values, which a
+		// store script writes each frame would otherwise pay for on every write.
+		const bool bHasEveryProperty = Algo::AllOf(OtherDescs, [this](const FPropertyBagPropertyDesc& OtherDesc)
+		{
+			const FPropertyBagPropertyDesc* Desc = FindPropertyDescByName(OtherDesc.Name);
+			return Desc && ParameterStorePrivate::HasSameType(*Desc, OtherDesc);
+		});
+		if (!bHasEveryProperty)
+		{
+			Parameters.AddProperties(OtherDescs);
+		}
 		Parameters.CopyMatchingValuesByName(Other);
 	}
 
@@ -162,6 +186,64 @@ namespace UE::Subsonic
 	{
 		const ESubsonicMemberAccess* FoundAccess = ParameterAccess.Find(SanitizedBagName);
 		return FoundAccess != nullptr ? *FoundAccess : ESubsonicMemberAccess::Private;
+	}
+
+	void FSubsonicParameterStore::RememberParameterNames() const
+	{
+		RememberedNames.Reset();
+		if (const UPropertyBag* Bag = Parameters.GetPropertyBagStruct())
+		{
+			for (const FPropertyBagPropertyDesc& Desc : Bag->GetPropertyDescs())
+			{
+				RememberedNames.Add(Desc.ID, Desc.Name);
+			}
+		}
+	}
+
+	FName FSubsonicParameterStore::FindRenamedParameter(const FName OldName) const
+	{
+		const FGuid* ID = RememberedNames.FindKey(OldName);
+		const UPropertyBag* Bag = ID ? Parameters.GetPropertyBagStruct() : nullptr;
+		const FPropertyBagPropertyDesc* Desc = Bag ? Bag->FindPropertyDescByID(*ID) : nullptr;
+		return Desc && Desc->Name != OldName ? Desc->Name : NAME_None;
+	}
+
+	void FSubsonicParameterStore::MoveAccessToRenamedParameters()
+	{
+		const UPropertyBag* Bag = Parameters.GetPropertyBagStruct();
+		if (!Bag || ParameterAccess.IsEmpty())
+		{
+			return;
+		}
+
+		// Each name a parameter left, with the name it holds now.
+		TMap<FName, FName> NewNames;
+		for (const TPair<FGuid, FName>& Remembered : RememberedNames)
+		{
+			const FPropertyBagPropertyDesc* Desc = Bag->FindPropertyDescByID(Remembered.Key);
+			if (Desc && Desc->Name != Remembered.Value)
+			{
+				NewNames.Add(Remembered.Value, Desc->Name);
+			}
+		}
+
+		// If a parameter was renamed, then the level under its old name moves to its new one, and a level already under the
+		// new name goes, since no other parameter holds that name. Every level moves at once, so two parameters that swapped
+		// names each keep their own.
+		TMap<FName, ESubsonicMemberAccess> MovedAccess;
+		for (const TPair<FName, FName>& Rename : NewNames)
+		{
+			if (const ESubsonicMemberAccess* Access = ParameterAccess.Find(Rename.Key))
+			{
+				MovedAccess.Add(Rename.Value, *Access);
+			}
+		}
+		for (const TPair<FName, FName>& Rename : NewNames)
+		{
+			ParameterAccess.Remove(Rename.Key);
+			ParameterAccess.Remove(Rename.Value);
+		}
+		ParameterAccess.Append(MoveTemp(MovedAccess));
 	}
 
 	void FSubsonicParameterStore::SetMemberAccess(FName SanitizedBagName, ESubsonicMemberAccess Access)

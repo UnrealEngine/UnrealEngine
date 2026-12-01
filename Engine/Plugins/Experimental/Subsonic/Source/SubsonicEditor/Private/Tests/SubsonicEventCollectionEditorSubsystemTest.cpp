@@ -405,20 +405,20 @@ namespace UE::Subsonic::Editor::Test
 			Subsystem->AddAction(Collection, PlayEventName, FSubsonicEventAction_GeneratorSourcePlay::StaticStruct());
 
 			Subsystem->SetActionProperty(Collection, PlayEventName, 0, "MaxCount", TEXT("8"));
-			Subsystem->SetActionProperty(Collection, PlayEventName, 0, "Context.Sounds.SoundData[0].Metadata.Volume", TEXT("-6.0"));
+			Subsystem->SetActionProperty(Collection, PlayEventName, 0, "Context.Sounds.SoundData[0].EntryData.Volume", TEXT("-6.0"));
 
 			const FInstancedStruct Action = Subsystem->GetAction(Collection, PlayEventName, 0);
 			const FSubsonicEventAction_GeneratorSourcePlay* PlayAction = Action.GetPtr<FSubsonicEventAction_GeneratorSourcePlay>();
 			ASSERT_THAT(IsNotNull(PlayAction));
 			ASSERT_THAT(AreEqual(8, PlayAction->MaxCount));
 			ASSERT_THAT(AreEqual(1, PlayAction->Context.Sounds.SoundData.Num()));
-			const FSoundContainerEntryPlaybackMetadata* EntryPlayback = PlayAction->Context.Sounds.SoundData[0].Metadata.GetPtr<FSoundContainerEntryPlaybackMetadata>();
+			const FSoundContainerEntryPlaybackData* EntryPlayback = PlayAction->Context.Sounds.SoundData[0].EntryData.GetPtr<FSoundContainerEntryPlaybackData>();
 			ASSERT_THAT(IsNotNull(EntryPlayback));
 			ASSERT_THAT(IsNear(-6.0f, EntryPlayback->Volume, UE_KINDA_SMALL_NUMBER));
 
 			const FString Error = CaptureError(*TestRunner, TEXT("must be at least 0"), [this, Collection]()
 			{
-				Subsystem->SetActionProperty(Collection, PlayEventName, 0, "Context.Sounds.SoundData[0].Metadata.AttackTime", TEXT("-1"));
+				Subsystem->SetActionProperty(Collection, PlayEventName, 0, "Context.Sounds.SoundData[0].EntryData.AttackTime", TEXT("-1"));
 			});
 			ASSERT_THAT(IsTrue(Error.Contains(TEXT("AttackTime' must be at least 0"))));
 		}
@@ -499,6 +499,27 @@ namespace UE::Subsonic::Editor::Test
 				Subsystem->SetActionProperty(Collection, PlayEventName, 0, "Context.SourceParameters.Volume", TEXT("0.5"));
 			});
 			ASSERT_THAT(IsTrue(Error.Contains(TEXT("(at 'Context.SourceParameters')"))));
+		}
+
+		TEST_METHOD(SetActionPropertyRefusesAnEntryValueWhileItsWaveIsBound)
+		{
+			using namespace EventCollectionEditorSubsystemTestPrivate;
+
+			USubsonicEventCollection* Collection = MakeCollection();
+			Subsystem->AddEvent(Collection, PlayEventName);
+			Subsystem->AddAction(Collection, PlayEventName, FSubsonicEventAction_GeneratorSourcePlay::StaticStruct());
+
+			// A binding supplies the first entry's wave, which holds the entry's values at their defaults.
+			const Core::FActionHandle ActionHandle { .Event = { .Collection = Collection->GetHandle(), .EventName = PlayEventName }, .Index = 0 };
+			Core::FSubsonicEventActionDefinition* ActionDefinition = Collection->GetMutableDefinition().FindMutableAction(ActionHandle);
+			ASSERT_THAT(IsNotNull(ActionDefinition));
+			ActionDefinition->GetMutableActionBase()->AddPropertyBinding("Wave", "Context.Sounds.SoundData[0].SoundWave");
+
+			const FString Error = CaptureError(*TestRunner, TEXT("stays at its default while the entry's wave is bound to parameter 'Wave'"), [this, Collection]()
+			{
+				Subsystem->SetActionProperty(Collection, PlayEventName, 0, "Context.Sounds.SoundData[0].EntryData.Volume", TEXT("-6.0"));
+			});
+			ASSERT_THAT(IsTrue(Error.Contains(TEXT("(at 'Context.Sounds.SoundData[0].SoundWave')"))));
 		}
 
 		TEST_METHOD(SetActionReplacesTheActionWithAnotherType)
@@ -627,27 +648,27 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsTrue(Handle->Tags == TArray<FName>{ LoudTag }));
 
 			// A path spelling an index another way can't reach a bound value under it.
-			const FString Error = CaptureError(*TestRunner, TEXT("'Context.Sounds.SoundData[ 0 ].Metadata' must index arrays with plain numbers"), [this, Collection]()
+			const FString Error = CaptureError(*TestRunner, TEXT("'Context.Sounds.SoundData[ 0 ].EntryData' must index arrays with plain numbers"), [this, Collection]()
 			{
-				Subsystem->SetActionProperty(Collection, PlayEventName, 0, "Context.Sounds.SoundData[ 0 ].Metadata", TEXT("()"));
+				Subsystem->SetActionProperty(Collection, PlayEventName, 0, "Context.Sounds.SoundData[ 0 ].EntryData", TEXT("()"));
 			});
 			ASSERT_THAT(IsTrue(Error.Contains(TEXT("plain numbers"))));
 
-			const FString SuffixError = CaptureError(*TestRunner, TEXT("'Context.Sounds.SoundData[0]x.Metadata' must index arrays with plain numbers"), [this, Collection]()
+			const FString SuffixError = CaptureError(*TestRunner, TEXT("'Context.Sounds.SoundData[0]x.EntryData' must index arrays with plain numbers"), [this, Collection]()
 			{
-				Subsystem->SetActionProperty(Collection, PlayEventName, 0, "Context.Sounds.SoundData[0]x.Metadata", TEXT("()"));
+				Subsystem->SetActionProperty(Collection, PlayEventName, 0, "Context.Sounds.SoundData[0]x.EntryData", TEXT("()"));
 			});
 			ASSERT_THAT(IsTrue(SuffixError.Contains(TEXT("plain numbers"))));
 
-			const FString RepeatedError = CaptureError(*TestRunner, TEXT("'Context.Sounds.SoundData[0][1].Metadata' must index arrays with plain numbers"), [this, Collection]()
+			const FString RepeatedError = CaptureError(*TestRunner, TEXT("'Context.Sounds.SoundData[0][1].EntryData' must index arrays with plain numbers"), [this, Collection]()
 			{
-				Subsystem->SetActionProperty(Collection, PlayEventName, 0, "Context.Sounds.SoundData[0][1].Metadata", TEXT("()"));
+				Subsystem->SetActionProperty(Collection, PlayEventName, 0, "Context.Sounds.SoundData[0][1].EntryData", TEXT("()"));
 			});
 			ASSERT_THAT(IsTrue(RepeatedError.Contains(TEXT("plain numbers"))));
 
-			const FString NestedError = CaptureError(*TestRunner, TEXT("'Context.Sounds.SoundData[[0].Metadata' must index arrays with plain numbers"), [this, Collection]()
+			const FString NestedError = CaptureError(*TestRunner, TEXT("'Context.Sounds.SoundData[[0].EntryData' must index arrays with plain numbers"), [this, Collection]()
 			{
-				Subsystem->SetActionProperty(Collection, PlayEventName, 0, "Context.Sounds.SoundData[[0].Metadata", TEXT("()"));
+				Subsystem->SetActionProperty(Collection, PlayEventName, 0, "Context.Sounds.SoundData[[0].EntryData", TEXT("()"));
 			});
 			ASSERT_THAT(IsTrue(NestedError.Contains(TEXT("plain numbers"))));
 		}

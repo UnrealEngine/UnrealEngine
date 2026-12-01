@@ -157,13 +157,23 @@ namespace UE::Subsonic
 		return CollectionDefinition;
 	}
 
+	bool USubsonicEventCollection::Modify(bool bAlwaysMarkDirty)
+	{
+		Core::FSubsonicExecutor::MarkCollectionsEdited();
+		return Super::Modify(bAlwaysMarkDirty);
+	}
+
 	void USubsonicEventCollection::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
 	{
+		// A details panel writes the collection after its Modify, so what its actions observe can change again.
+		Core::FSubsonicExecutor::MarkCollectionsEdited();
 		Super::PostEditChangeChainProperty(PropertyChangedEvent);
 
 		// The FInstancedPropertyBag UPROPERTY inside FSubsonicParameterStore is the schema/value
 		// boundary: a chain ending at this node indicates a structural edit (parameter add / remove /
 		// rename / type change); a chain extending past it indicates a value-only edit on a bag entry.
+		// The store holding the bag is also named Parameters, so a chain into the bag, such as the Variables
+		// tab's rename, reaches the store's node first, and the test steps on to the bag's node.
 		// Bindings can only be invalidated by structural edits, so only those run the prompt. The
 		// CollectionReferences node identifies an inheritance-reference edit (its chain root is the
 		// embedded CollectionDefinition, so the node is matched by name anywhere in the chain).
@@ -194,8 +204,19 @@ namespace UE::Subsonic
 
 			if (PropName == BagPropName)
 			{
+				// If this node is a store and the bag comes next, then the bag's node is the one tested, since a chain
+				// ending at the bag runs on one node past its store. A chain ending at the store itself is structural
+				// too, and one into the store's ParameterAccess is not.
+				const auto* BagNode = Node;
+				const FStructProperty* StoreProperty = CastField<FStructProperty>(Node->GetValue());
+				const auto* NextNode = Node->GetNextNode();
+				if (StoreProperty && StoreProperty->Struct == FSubsonicParameterStore::StaticStruct() && NextNode && NextNode->GetValue()->GetFName() == BagPropName)
+				{
+					BagNode = NextNode;
+				}
+
 				bIsParameterChange = true;
-				bIsStructuralChange = (Node->GetNextNode() == nullptr);
+				bIsStructuralChange = (BagNode->GetNextNode() == nullptr);
 				break;
 			}
 		}
@@ -246,6 +267,11 @@ namespace UE::Subsonic
 	void USubsonicEventCollection::PostEditUndo()
 	{
 		Super::PostEditUndo();
+
+		// If an undo or redo changed a parameter's name, then it restored the parameter's access level with it, so the stores
+		// take the names as they stand, since RemoveStaleBindings would otherwise read the change as a rename and move the
+		// level, leaving a Public parameter Private.
+		CollectionDefinition.RememberParameterNames();
 
 		// Undo / redo may have restored a reference set; re-run the cycle guard defensively.
 		RejectCyclicReferences();

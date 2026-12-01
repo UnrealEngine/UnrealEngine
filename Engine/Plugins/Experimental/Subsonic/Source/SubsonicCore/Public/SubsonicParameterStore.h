@@ -106,6 +106,21 @@ namespace UE::Subsonic
 
 		// A copy holding only the Public parameters, the store a cooking save serializes.
 		UE_INTERNAL UE_API FSubsonicParameterStore MakeCookedCopy() const;
+
+		// Remembers each parameter's name under its ID (FPropertyBagPropertyDesc::ID), which a rename in place keeps, so
+		// FindRenamedParameter can later tell which parameter a name became. Run once the bindings name the parameters as
+		// they stand (see FSubsonicEventCollectionDefinition::RemoveStaleBindings). A cache, so const, and never serialized
+		// or transacted.
+		UE_INTERNAL UE_API void RememberParameterNames() const;
+
+		// The name now of the parameter RememberParameterNames last saw as OldName, while the bag holds it under another
+		// name; None otherwise.
+		UE_INTERNAL UE_API FName FindRenamedParameter(FName OldName) const;
+
+		// Moves the access level of each parameter renamed since RememberParameterNames last ran from its old name to its new
+		// one, since a rename in place keeps the parameter's ID but leaves its level under the old name, which would make a
+		// renamed Public parameter Private. Run before RememberParameterNames takes the new names.
+		UE_INTERNAL UE_API void MoveAccessToRenamedParameters();
 #endif // WITH_EDITORONLY_DATA
 
 		// Overlay: each property in Other is added to this store, overriding any
@@ -148,6 +163,9 @@ namespace UE::Subsonic
 		// from `Parameters` at cook time by Serialize.
 		UPROPERTY(EditAnywhere, Category = "Parameters")
 		TMap<FName, ESubsonicMemberAccess> ParameterAccess;
+
+		// Each parameter's name under its ID, as RememberParameterNames last saw them.
+		mutable TMap<FGuid, FName> RememberedNames;
 #endif // WITH_EDITORONLY_DATA
 	};
 } // namespace UE::Subsonic

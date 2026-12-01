@@ -51,6 +51,18 @@ namespace UE::Subsonic
 			return Sound && Sound->GetClass() == USoundWave::StaticClass();
 		}
 
+		// Action-relative binding path of the store of a MetaSound's inputs, "Context.SourceParameters".
+		FName MakeSourceParametersPath()
+		{
+			static const FName Path = Core::BindingUtils::MakePathName(
+			{
+				GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, Context),
+				GET_MEMBER_NAME_CHECKED(FGeneratorSourcePlayContext, SourceParameters)
+			});
+			return Path;
+		}
+
+
 #if WITH_EDITOR
 		// Sound mode's wave if it is loaded, without loading it, for a check made every frame.
 		const USoundWave* GetResidentSound(const FGeneratorSourcePlayContext& Context)
@@ -88,9 +100,12 @@ namespace UE::Subsonic
 			FGeneratorSourceParameterStore SourceParameters;
 			if (bIsSelector || IsPlainWave(Sound))
 			{
-				const FSoundContainerPlaybackMetadata* Shared = Sounds.ContainerMetadata.GetPtr<FSoundContainerPlaybackMetadata>();
-				const FSoundContainerEntryPlaybackMetadata* Entry = bPlaysSound ? Sounds.GetEntryMetadata<FSoundContainerEntryPlaybackMetadata>(0) : nullptr;
-				SourceParameters = SoundContainer::MakeBuiltInParameterStore(Shared ? *Shared : FSoundContainerPlaybackMetadata(), Entry ? *Entry : FSoundContainerEntryPlaybackMetadata());
+				// The source keeps the random amounts its play picked, so an edit moves its values without a new pick.
+				const FSoundContainerPlaybackData* Shared = Sounds.ContainerData.GetPtr<FSoundContainerPlaybackData>();
+				const FSoundContainerEntryPlaybackData* Entry = bPlaysSound ? Sounds.GetEntryData<FSoundContainerEntryPlaybackData>(0) : nullptr;
+				const FSoundContainerPlay* Play = DataStore->FindContainerPlay(ScopeKey, SourceName);
+				const FSoundContainerPlaybackData PlayedShared = SoundContainer::ApplyRandomDeltas(Shared ? *Shared : FSoundContainerPlaybackData(), Play ? Play->SharedDeltas : FSoundContainerRandomDeltas());
+				SourceParameters = SoundContainer::MakeBuiltInParameterStore(PlayedShared, Entry ? *Entry : FSoundContainerEntryPlaybackData());
 				if (!bPlaysSound)
 				{
 					const FName EntryParameterNames[] =
@@ -169,8 +184,8 @@ namespace UE::Subsonic
 			{
 				return GeneratorSourceActionPrivate::IsPlainWave(&Wave);
 			},
-			.ContainerMetadataType = FSoundContainerPlaybackMetadata::StaticStruct(),
-			.EntryMetadataType = FSoundContainerEntryPlaybackMetadata::StaticStruct()
+			.ContainerDataType = FSoundContainerPlaybackData::StaticStruct(),
+			.EntryDataType = FSoundContainerEntryPlaybackData::StaticStruct()
 		};
 		return Rules;
 	}
@@ -263,18 +278,22 @@ namespace UE::Subsonic
 		};
 
 		// A selector plays only plain waves, so under Limit a name that already has Max Count sounds playing refuses any
-		// pick, and finding that before a pick loads spares a load the play would waste. Steal refuses none. The count first
+		// pick, after stopping the sounds past it, and finding that before a pick loads spares a load the play would waste. Steal
+		// refuses none. The count first
 		// frees the mixer sources of the name's sounds that finished, as a play's does, so the plays after a refusal can
 		// have them. Sound mode's pick can be a MetaSound, which has no such limit, so there the sound decides once it is
 		// loaded. The mode is the resolved container's, the one that picks.
 		const bool bIsSelector = Sounds.IsMode<FSoundContainerMode_Selector>();
 		if (bIsSelector)
 		{
+			const FGeneratorSourceTrigger SelectorTrigger = FGeneratorSourceTrigger::MakeForPlainWave(TriggerMode, Sounds.PlaybackMode, MaxCount);
 			const int32 NumPlaying = GeneratorSourceDataStore->ReleaseFinishedAndCountPlaying(ScopeKey, HandleName);
-			if (!FGeneratorSourceTrigger::MakeForPlainWave(TriggerMode, PlaybackMode, MaxCount).CanPlay(NumPlaying))
+			if (!SelectorTrigger.CanPlay(NumPlaying))
 			{
+				// Limit first brings the name within its Max Count, as a play does.
+				GeneratorSourceDataStore->StopOldestSounds(ScopeKey, HandleName, NumPlaying - SelectorTrigger.MaxCount);
 				UE_LOGF(LogSubsonic, Warning, "Ignoring play on GeneratorSource '%ls': %d of its sounds are playing, which is its Max Count.",
-					*HandleName.ToString(), NumPlaying);
+					*HandleName.ToString(), FMath::Min(NumPlaying, SelectorTrigger.MaxCount));
 				return;
 			}
 		}
@@ -306,28 +325,41 @@ namespace UE::Subsonic
 			return;
 		}
 
+		// The sound remembers what its play resolved, so a bound value that changes while it plays reaches it, and a value its
+		// event passed stays as passed (see OnBoundValuesChanged).
+		FSoundContainerPlay ContainerPlay
+		{
+			.ActionId = this,
+			.EntryIndex = SoundIndex
+		};
 		FGeneratorSourceParameterStore SourceParameters;
-		TOptional<FSoundContainerEntryPlaybackMetadata> StackedValues;
+		TOptional<FSoundContainerEntryPlaybackData> StackedValues;
 		if (IsPlainWave(Sound))
 		{
-			const FSoundContainerPlaybackMetadata* Shared = Sounds.ContainerMetadata.GetPtr<FSoundContainerPlaybackMetadata>();
-			const FSoundContainerEntryPlaybackMetadata* Entry = Sounds.GetEntryMetadata<FSoundContainerEntryPlaybackMetadata>(SoundIndex);
-			SourceParameters = SoundContainer::MakeBuiltInParameterStore(Shared ? *Shared : FSoundContainerPlaybackMetadata(), Entry ? *Entry : FSoundContainerEntryPlaybackMetadata());
+			const FSoundContainerPlaybackData* Shared = Sounds.ContainerData.GetPtr<FSoundContainerPlaybackData>();
+			const FSoundContainerEntryPlaybackData* Entry = Sounds.GetEntryData<FSoundContainerEntryPlaybackData>(SoundIndex);
 
-			// Only a selector's waves carry level, pitch and filters of their own; Sound mode's one wave plays the shared ones.
-			if (Entry && bIsSelector)
+			// Each play picks its own shared and entry values within the offsets of those that randomize, and the sound keeps
+			// the amounts picked for its level, pitch and filters.
+			ContainerPlay.Shared = Shared ? *Shared : FSoundContainerPlaybackData();
+			ContainerPlay.Entry = Entry ? *Entry : FSoundContainerEntryPlaybackData();
+			const FSoundContainerPlaybackData PlayedShared = SoundContainer::RandomizeSharedValues(ContainerPlay.Shared, &ContainerPlay.SharedDeltas);
+			const FSoundContainerEntryPlaybackData PlayedEntry = SoundContainer::RandomizeEntryValues(ContainerPlay.Entry, Sound->Duration, Sounds.PlaybackMode, &ContainerPlay.EntryDeltas);
+			SourceParameters = SoundContainer::MakeBuiltInParameterStore(PlayedShared, PlayedEntry);
+
+			// Only a selector's waves carry level, pitch and filters of their own; Sound mode's one wave plays the shared ones. If
+			// the entry holds no playback data, then it stacks the defaults, which change nothing, so values a binding supplies
+			// for the entry later still reach the play, as they do for Play Sound.
+			if (bIsSelector)
 			{
-				StackedValues = *Entry;
+				StackedValues = PlayedEntry;
+				ContainerPlay.bStacksEntryLevels = true;
 			}
 		}
 		else if (Sounds.IsMode<FSoundContainerMode_Sound>() && Cast<UMetaSoundSource>(Sound))
 		{
-			static const FName SourceParamsName = BindingUtils::MakePathName(
-			{
-				GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, Context),
-				GET_MEMBER_NAME_CHECKED(FGeneratorSourcePlayContext, SourceParameters)
-			});
-			SourceParameters = ResolveParameter<FGeneratorSourceParameterStore>(InContext, SourceParamsName);
+			SourceParameters = ResolveParameter<FGeneratorSourceParameterStore>(InContext, MakeSourceParametersPath());
+			ContainerPlay.bPlaysInputs = true;
 		}
 		else
 		{
@@ -337,8 +369,8 @@ namespace UE::Subsonic
 
 		// A pick that starts stays loaded with the executor and moves the shuffle on; one the source refuses, as at its
 		// MaxCount, is neither kept nor counted as played.
-		const FGeneratorSourceTrigger Trigger = FGeneratorSourceTrigger::Make(*Sound, TriggerMode, PlaybackMode, MaxCount);
-		if (GeneratorSourceDataStore->PlaySound(ScopeKey, HandleName, *Sound, SourceParameters, Trigger, StackedValues.GetPtrOrNull()))
+		const FGeneratorSourceTrigger Trigger = FGeneratorSourceTrigger::Make(*Sound, TriggerMode, Sounds.PlaybackMode, MaxCount);
+		if (GeneratorSourceDataStore->PlaySound(ScopeKey, HandleName, *Sound, SourceParameters, Trigger, StackedValues.GetPtrOrNull(), &ContainerPlay))
 		{
 			SoundContainerDataStore->KeepWave(ScopeKey, *Sound);
 			if (PickShuffle.IsSet())
@@ -346,6 +378,106 @@ namespace UE::Subsonic
 				SoundContainerDataStore->FindOrAddShuffle(ScopeKey, InHandle) = MoveTemp(PickShuffle.GetValue());
 			}
 		}
+	}
+
+	bool FSubsonicEventAction_GeneratorSourcePlay::ObservesBoundValue(const FName PropertyPath, uint32& OutKey) const
+	{
+		using FLiveValueKey = SoundContainer::FLiveValueKey;
+
+		static const FName SoundsPath = MakeSoundsPropertyPath();
+		FLiveValueKey Key;
+		Key.Levels = SoundContainer::FindBoundLevels(SoundsPath, PropertyPath);
+		if (Key.Levels.Holder != SoundContainer::FBoundLevels::EHolder::None)
+		{
+			Key.Value = FLiveValueKey::EValue::Levels;
+		}
+		else if (SoundContainer::IsInParameterStore(GeneratorSourceActionPrivate::MakeSourceParametersPath(), PropertyPath))
+		{
+			Key.Value = FLiveValueKey::EValue::SourceParameters;
+		}
+		else
+		{
+			return false;
+		}
+
+		OutKey = Key.Pack();
+		return true;
+	}
+
+	void FSubsonicEventAction_GeneratorSourcePlay::OnBoundValuesChanged(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& /*InHandle*/, const Core::FExecutorContext& InContext, TConstArrayView<Core::FObservedBindingChange> Changes) const
+	{
+		using namespace GeneratorSourceActionPrivate;
+		using SoundContainer::ELevels;
+		using FLiveValueKey = SoundContainer::FLiveValueKey;
+
+		static const FName HandlePath = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, Handle);
+		const FName HandleName = GetAudioHandleName(HandlePath);
+		const Core::FExecutorScopeKey ScopeKey(InExecutor);
+		USubsonicGeneratorSourceDataStore* DataStore = HandleName.IsNone() ? nullptr : FindDeviceSubsystem<USubsonicGeneratorSourceDataStore>(ScopeKey);
+		if (!DataStore)
+		{
+			return;
+		}
+
+		// What the changed bindings set, by the keys ObservesBoundValue gave them.
+		static const FName SoundsPath = MakeSoundsPropertyPath();
+		SoundContainer::FPlayLevelUpdater LevelUpdater(*this, SoundsPath, InContext, [this, &InContext]()
+		{
+			return ResolveParameter<FSoundContainer>(InContext, SoundsPath);
+		});
+		TArray<Core::FObservedBindingChange, TInlineAllocator<4>> InputChanges;
+		for (const Core::FObservedBindingChange& Change : Changes)
+		{
+			const FLiveValueKey Key = FLiveValueKey::Unpack(Change.Key);
+			if (Key.Value == FLiveValueKey::EValue::Levels)
+			{
+				LevelUpdater.Add(Change, Key.Levels);
+			}
+			else if (Key.Value == FLiveValueKey::EValue::SourceParameters)
+			{
+				InputChanges.Add(Change);
+			}
+		}
+
+		if (LevelUpdater.IsEmpty() && InputChanges.IsEmpty())
+		{
+			return;
+		}
+
+		// Each read once, when the first sound needs it, and only if one does.
+		TOptional<FGeneratorSourceParameterStore> SourceParameters;
+		DataStore->UpdatePlayedSounds(ScopeKey, HandleName, this, [&](FSoundContainerPlay& Play, const USoundBase& Sound, const bool bIsAddressable, FGeneratorSourceSoundUpdate& OutUpdate)
+		{
+			// A MetaSound in Sound mode plays with the inputs set on it, as Execute starts it, which only the addressable sound
+			// can take. Only the inputs whose bindings changed are sent, so one an execution set from its event keeps that value.
+			if (Play.bPlaysInputs)
+			{
+				if (bIsAddressable && !InputChanges.IsEmpty())
+				{
+					if (!SourceParameters.IsSet())
+					{
+						SourceParameters = ResolveParameter<FGeneratorSourceParameterStore>(InContext, MakeSourceParametersPath());
+						SoundContainer::KeepChangedParameters(*this, SourceParameters.GetValue(), MakeSourceParametersPath(), InputChanges);
+					}
+					OutUpdate.Inputs = SourceParameters.GetValue();
+				}
+				return;
+			}
+
+			// A wave plays the container's levels, a selector wave's own stacked on them, moved by the random amounts its play
+			// picked. Only the levels that moved are sent.
+			if (!LevelUpdater.IsEmpty())
+			{
+				ELevels SharedMoved = ELevels::None;
+				ELevels EntryMoved = ELevels::None;
+				LevelUpdater.Update(Play, Sound, SharedMoved, EntryMoved);
+				const SoundContainer::FGeneratorLevels Levels = SoundContainer::FGeneratorLevels::Make(Play, SharedMoved, EntryMoved);
+				if (Levels.SharedLevels != ELevels::None || Levels.EntryLevels != ELevels::None)
+				{
+					OutUpdate.Levels = Levels;
+				}
+			}
+		});
 	}
 
 	FName FSubsonicEventAction_GeneratorSourcePlay::MakeSoundsPropertyPath()
@@ -379,22 +511,7 @@ namespace UE::Subsonic
 			{
 				return static_cast<FSubsonicEventAction_GeneratorSourcePlay&>(Action).Context.RemoveStaleParameters();
 			},
-			.PushAuditionValues = &GeneratorSourceActionPrivate::PushAuditionValues,
-
-			// A loop plays the whole wave, as Play Sound's does, so it has no window end, or fade out to it.
-			.AppliesEntryValue = [](const Core::FSubsonicEventActionBase& Action, const FName ValueName)
-			{
-				return static_cast<const FSubsonicEventAction_GeneratorSourcePlay&>(Action).PlaybackMode != ESubsonicPlaybackMode::Loop
-					|| (ValueName != GET_MEMBER_NAME_CHECKED(FSoundContainerEntryPlaybackMetadata, StopTime)
-						&& ValueName != GET_MEMBER_NAME_CHECKED(FSoundContainerEntryPlaybackMetadata, DecayTime));
-			},
-
-			// Its later passes play the wave from its top.
-			.PlaysBeforeStart = [](const Core::FSubsonicEventActionBase& Action)
-			{
-				return static_cast<const FSubsonicEventAction_GeneratorSourcePlay&>(Action).PlaybackMode == ESubsonicPlaybackMode::Loop;
-			},
-			.PlaybackModePath = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, PlaybackMode)
+			.PushAuditionValues = &GeneratorSourceActionPrivate::PushAuditionValues
 #endif // WITH_EDITOR
 		};
 		return Consumer;
@@ -422,10 +539,11 @@ namespace UE::Subsonic
 			return SoundContainer::IsEntryWaveBound(*this, SoundsPath, EntryIndex);
 		};
 		Context.Sounds.IsDataValid(FGeneratorSourcePlayContext::GetSoundRules(), IsWaveBound, OutValidationContext);
+		SoundContainer::ValidateContainerBindings(*this, MakeSoundsPropertyPath(), OutValidationContext);
 
 		// The wave player loops only a wave it can seek back to the loop's start; any other plays once.
 		bool bLoopsUnseekableWave = false;
-		if (PlaybackMode == ESubsonicPlaybackMode::Loop)
+		if (Context.Sounds.PlaybackMode == ESubsonicPlaybackMode::Loop)
 		{
 			for (const FSoundContainerEntry& Entry : Context.Sounds.SoundData)
 			{
@@ -454,18 +572,22 @@ namespace UE::Subsonic
 	{
 		const bool bIsTriggerMode = PropertyName == GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, TriggerMode);
 		const bool bIsMaxCount = PropertyName == GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, MaxCount);
-		const bool bIsPlaybackMode = PropertyName == GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, PlaybackMode);
-		if (bIsTriggerMode || bIsMaxCount || bIsPlaybackMode)
+		if (bIsTriggerMode || bIsMaxCount)
 		{
-			const USoundWave* Sound = GeneratorSourceActionPrivate::GetResidentSound(Context);
-			const bool bIsMetaSound = Sound && Sound->IsA<UMetaSoundSource>();
-			if (bIsPlaybackMode)
+			// If a binding supplies the sound, then both show, since a play can get a sound, and a playback mode, other than
+			// the binding's default.
+			const FName SoundsPath = MakeSoundsPropertyPath();
+			if (SoundContainer::IsContainerBound(*this, SoundsPath)
+				|| (Context.Sounds.IsMode<FSoundContainerMode_Sound>() && SoundContainer::IsEntryWaveBound(*this, SoundsPath, 0)))
 			{
-				return !bIsMetaSound;
+				return true;
 			}
 
+			const USoundWave* Sound = GeneratorSourceActionPrivate::GetResidentSound(Context);
+			const bool bIsMetaSound = Sound && Sound->IsA<UMetaSoundSource>();
+
 			// Neither mode applies to a sound that plays until stopped, which the next play stops.
-			const bool bPlaysUntilStopped = bIsMetaSound ? !Sound->IsOneShot() : PlaybackMode == ESubsonicPlaybackMode::Loop;
+			const bool bPlaysUntilStopped = bIsMetaSound ? !Sound->IsOneShot() : Context.Sounds.PlaybackMode == ESubsonicPlaybackMode::Loop;
 			return !bPlaysUntilStopped;
 		}
 
@@ -479,7 +601,12 @@ namespace UE::Subsonic
 			return false;
 		}
 
-		return SoundContainer::RemoveBindingsPastEntries(*this, MakeSoundsPropertyPath(), Context.Sounds.SoundData.Num());
+		const FName SoundsPath = MakeSoundsPropertyPath();
+		const bool bRemovedPastEntries = SoundContainer::RemoveBindingsPastEntries(*this, SoundsPath, Context.Sounds.SoundData.Num());
+		const bool bRemovedUnderContainer = SoundContainer::RemoveBindingsUnderBoundContainer(*this, SoundsPath);
+		const bool bResetBoundWaveValues = SoundContainer::ResetValuesOfBoundWaves(*this, Context.Sounds, SoundsPath);
+		const bool bRemovedLeftOutByLoop = SoundContainer::RemoveBindingsLeftOutByLoop(*this, Context.Sounds, SoundsPath);
+		return bRemovedPastEntries || bRemovedUnderContainer || bResetBoundWaveValues || bRemovedLeftOutByLoop;
 	}
 
 	void FSubsonicEventAction_GeneratorSourcePlay::OnPostLoad()

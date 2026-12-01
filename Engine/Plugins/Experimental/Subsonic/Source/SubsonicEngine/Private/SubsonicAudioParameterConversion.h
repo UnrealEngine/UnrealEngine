@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Containers/Set.h"
 #include "UObject/NameTypes.h"
 
 
 // Forward Declarations
+class USoundBase;
 struct FAudioParameter;
 struct FInstancedPropertyBag;
 struct FPropertyBagPropertyDesc;
@@ -18,4 +20,10 @@ namespace UE::Subsonic
 	// entries (float/int/bool/string/object element types). Returns false when the descriptor's
 	// value type has no FAudioParameter representation.
 	bool BagEntryToAudioParameter(const FInstancedPropertyBag& Bag, const FPropertyBagPropertyDesc& Desc, FName UnsanitizedName, FAudioParameter& OutParam);
+
+	// The names of the float parameters Sound consumes while it plays, unsanitized as FSourceParameterInfo::ParameterName holds
+	// them: the MetaSound inputs its parameter transmitter sets, which are transmittable and read by reference, of a type
+	// that parses a float; none for any other sound. They come from the asset, so they hold before a MetaSound's graph is
+	// built. A MetaSound reports its inputs only once its runtime resources are, so this builds those first.
+	TSet<FName> GetConsumedFloatInputNames(USoundBase* Sound);
 } // namespace UE::Subsonic
