@@ -1331,17 +1331,6 @@ EStartPipelineErrorType UMetaHumanPerformance::StartPipeline(bool bInIsScriptedP
 
 	// End of calculating frame ranges
 
-	if (InputType == EDataInputType::MonoFootage && bBodyTracking && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
-	{
-		const IMetaHumanBodyTrackerInterface& BodyTracker = IModularFeatures::Get().GetModularFeature<IMetaHumanBodyTrackerInterface>(IMetaHumanBodyTrackerInterface::GetModularFeatureName());
-		FText Error;
-		if (!BodyTracker.CheckArtifactsReady(Error))
-		{
-			UE_LOGF(LogMetaHumanPerformance, Error, "Cannot process '%ls': required artifacts are not ready. %ls", *GetPathName(), *Error.ToString());
-			return EStartPipelineErrorType::ArtifactsNotReady;
-		}
-	}
-
 	// Note obtaining the solver data will cause a LoadObject which is only valid in the game thread
 	// and while asset saving and garbage collection is not running. Doing it once here
 	// prevents problems.

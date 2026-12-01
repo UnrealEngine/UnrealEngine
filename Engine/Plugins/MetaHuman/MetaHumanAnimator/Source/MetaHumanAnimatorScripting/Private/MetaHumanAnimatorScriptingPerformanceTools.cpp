@@ -764,19 +764,10 @@ UMetaHumanPerformanceProcessingAsyncResult* UMetaHumanAnimatorScriptingSubsystem
 	{
 		Result->ResetNotifier();
 
-		if (StartError == EStartPipelineErrorType::ArtifactsNotReady)
-		{
-			Result->Fail(EMetaHumanPerformanceErrorCode::PipelineStartFailed,
-				TEXT("Required artifacts are not ready."),
-				TEXT("See the Output Log for details."));
-		}
-		else
-		{
-			const EMetaHumanPerformanceErrorCode ErrorCode = StartError == EStartPipelineErrorType::SuspiciousFrameRate ? EMetaHumanPerformanceErrorCode::InvalidInput : EMetaHumanPerformanceErrorCode::PipelineStartFailed;
-			Result->Fail(ErrorCode,
-				FString::Printf(TEXT("Performance pipeline could not start. StartPipeline returned %d."), static_cast<int32>(StartError)),
-				TEXT("Check the source footage frame rate and Params for the reported condition, then retry."));
-		}
+		const EMetaHumanPerformanceErrorCode ErrorCode = StartError == EStartPipelineErrorType::SuspiciousFrameRate ? EMetaHumanPerformanceErrorCode::InvalidInput : EMetaHumanPerformanceErrorCode::PipelineStartFailed;
+		Result->Fail(ErrorCode,
+					 FString::Printf(TEXT("Performance pipeline could not start. StartPipeline returned %d."), static_cast<int32>(StartError)),
+					 TEXT("Check the source footage frame rate and Params for the reported condition, then retry."));
 
 		if (bCreatedPerformanceThisCall)
 		{
@@ -1318,18 +1309,9 @@ UMetaHumanPerformanceProcessingAsyncResult* UMetaHumanAnimatorScriptingSubsystem
 	{
 		Result->ResetNotifier();
 
-		if (StartError == EStartPipelineErrorType::ArtifactsNotReady)
-		{
-			Result->Fail(EMetaHumanPerformanceErrorCode::PipelineStartFailed,
-				TEXT("Required artifacts are not ready."),
-				TEXT("See the Output Log for details."));
-		}
-		else
-		{
-			Result->Fail(EMetaHumanPerformanceErrorCode::PipelineStartFailed,
-				FString::Printf(TEXT("Performance pipeline could not start. StartPipeline returned %d."), static_cast<int32>(StartError)),
-				TEXT("Check Params for the reported condition, then retry."));
-		}
+        Result->Fail(EMetaHumanPerformanceErrorCode::PipelineStartFailed,
+            FString::Printf(TEXT("Performance pipeline could not start. StartPipeline returned %d."), static_cast<int32>(StartError)),
+            TEXT("Check Params for the reported condition, then retry."));
     }
     return Result;
 }

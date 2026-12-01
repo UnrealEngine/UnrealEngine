@@ -10,7 +10,6 @@
 
 #if WITH_EDITOR
 #include "DetailLayoutBuilder.h"
-#include "Templates/Function.h"
 #endif
 
 #include "MetaHumanBodyTrackerInterface.generated.h"
@@ -90,40 +89,6 @@ public:
 	{
 		return OnPreProcess;
 	}
-
-#if WITH_EDITOR
-	enum class EArtifactPreparationResult : uint8
-	{
-		Ready,
-		Cancelled,
-		Failed
-	};
-
-	/** The error text is set on failure only. */
-	using FOnArtifactsPrepared = TUniqueFunction<void(EArtifactPreparationResult, const FText&)>;
-	using FCancelArtifactPreparation = TUniqueFunction<void()>;
-
-	/** Checks on the game thread whether the required artifacts are ready, without downloading or prompting. */
-	virtual bool CheckArtifactsReady(FText& OutError) const
-	{
-		OutError = FText::GetEmpty();
-		return true;
-	}
-
-	/**
-	 * Begins preparing the required artifacts on the game thread without waiting for downloads.
-	 * Completion runs once on the game thread and may run before this call returns. If work is still pending,
-	 * the returned function cancels it on the game thread and suppresses completion.
-	 */
-	virtual FCancelArtifactPreparation PrepareArtifacts(FOnArtifactsPrepared OnComplete)
-	{
-		if (OnComplete)
-		{
-			OnComplete(EArtifactPreparationResult::Ready, FText::GetEmpty());
-		}
-		return {};
-	}
-#endif
 
 	struct FBodyTrackerInputParams
 	{

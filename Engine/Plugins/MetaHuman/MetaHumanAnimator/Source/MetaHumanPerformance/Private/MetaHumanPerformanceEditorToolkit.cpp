@@ -64,7 +64,6 @@
 #include "EditorViewportCommands.h"
 #include "ScopedTransaction.h"
 #include "EngineAnalytics.h"
-#include "Features/IModularFeatures.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -164,12 +163,6 @@ FMetaHumanPerformanceEditorToolkit::FMetaHumanPerformanceEditorToolkit(UAssetEdi
 
 FMetaHumanPerformanceEditorToolkit::~FMetaHumanPerformanceEditorToolkit()
 {
-	bArtifactPreparationPending = false;
-	if (CancelArtifactPreparation)
-	{
-		CancelArtifactPreparation();
-	}
-
 	DetailsView.Reset();
 
 	if (Performance)
@@ -2300,7 +2293,7 @@ void FMetaHumanPerformanceEditorToolkit::SetControlsEnabled(bool bIsEnabled)
 
 bool FMetaHumanPerformanceEditorToolkit::CanProcess() const
 {
-	return !bArtifactPreparationPending && Performance && Performance->CanProcess();
+	return Performance && Performance->CanProcess();
 }
 
 bool FMetaHumanPerformanceEditorToolkit::CanCancel() const
@@ -2320,7 +2313,7 @@ bool FMetaHumanPerformanceEditorToolkit::CanExportLevelSequence() const
 
 void FMetaHumanPerformanceEditorToolkit::HandleProcessButtonClicked()
 {
-	if (CanProcess())
+	if (!Performance->IsProcessing())
 	{
 		bool bShouldStartProcessing = true;
 
@@ -2352,93 +2345,43 @@ void FMetaHumanPerformanceEditorToolkit::HandleProcessButtonClicked()
 
 		if (bShouldStartProcessing)
 		{
-			const FName BodyTrackerFeatureName = IMetaHumanBodyTrackerInterface::GetModularFeatureName();
-			IModularFeatures& ModularFeatures = IModularFeatures::Get();
-			if (Performance->InputType == EDataInputType::MonoFootage && Performance->bBodyTracking && ModularFeatures.IsModularFeatureAvailable(BodyTrackerFeatureName))
+			const bool bIsScriptedProcessing = false;
+			ActiveNotifier = FMetaHumanPerformanceNotifier::Attach(Performance);
+
+			ResetLiveBodyKeying();
+
+			EStartPipelineErrorType StartPipelineError = Performance->StartPipeline(bIsScriptedProcessing);
+
+			if (StartPipelineError == EStartPipelineErrorType::None)
 			{
-				IMetaHumanBodyTrackerInterface& BodyTracker = ModularFeatures.GetModularFeature<IMetaHumanBodyTrackerInterface>(BodyTrackerFeatureName);
-				const TWeakPtr<FMetaHumanPerformanceEditorToolkit> WeakToolkit = SharedThis(this);
-				bArtifactPreparationPending = true;
-				IMetaHumanBodyTrackerInterface::FCancelArtifactPreparation CancelPreparation = BodyTracker.PrepareArtifacts(
-					[WeakToolkit](IMetaHumanBodyTrackerInterface::EArtifactPreparationResult Result, const FText& Error)
-					{
-						const TSharedPtr<FMetaHumanPerformanceEditorToolkit> Toolkit = WeakToolkit.Pin();
-						if (!Toolkit || !Toolkit->bArtifactPreparationPending)
-						{
-							return;
-						}
-						Toolkit->bArtifactPreparationPending = false;
-						Toolkit->CancelArtifactPreparation.Reset();
-						if (Result == IMetaHumanBodyTrackerInterface::EArtifactPreparationResult::Ready)
-						{
-							Toolkit->StartProcessing();
-						}
-						else if (Result == IMetaHumanBodyTrackerInterface::EArtifactPreparationResult::Failed)
-						{
-							FSlateNotificationManager::Get().QueueNotification(new FNotificationInfo(Error));
-						}
-					});
-
-				// Preparation may complete inline, before there is a cancellation function to store.
-				if (CancelPreparation)
+				if (Performance->IsProcessing())
 				{
-					if (const TSharedPtr<FMetaHumanPerformanceEditorToolkit> Toolkit = WeakToolkit.Pin(); Toolkit && Toolkit->bArtifactPreparationPending)
-					{
-						Toolkit->CancelArtifactPreparation = MoveTemp(CancelPreparation);
-					}
-					else
-					{
-						CancelPreparation();
-					}
+					ActiveNotifier->StartShowing();
+
+					DeleteSequencerKeysInProcessingRange();
+
+					SetControlsEnabled(false);
+
+					bShowFramesAsTheyAreProcessed = Performance->bShowFramesAsTheyAreProcessed;
 				}
-				return;
+				else
+				{
+					// The pipeline failed to set up synchronously inside StartPipeline (eg the body tracker pre-process
+					// was cancelled). HandleProcessingFinished has already reported the error and re-enabled the controls,
+					// so there is nothing running to show progress for.
+					ActiveNotifier.Reset();
+				}
 			}
-			StartProcessing();
-		}
-	}
-}
-
-void FMetaHumanPerformanceEditorToolkit::StartProcessing()
-{
-	const bool bIsScriptedProcessing = false;
-	ActiveNotifier = FMetaHumanPerformanceNotifier::Attach(Performance);
-
-	ResetLiveBodyKeying();
-
-	const EStartPipelineErrorType StartPipelineError = Performance->StartPipeline(bIsScriptedProcessing);
-
-	if (StartPipelineError == EStartPipelineErrorType::None)
-	{
-		if (Performance->IsProcessing())
-		{
-			ActiveNotifier->StartShowing();
-
-			DeleteSequencerKeysInProcessingRange();
-
-			SetControlsEnabled(false);
-
-			bShowFramesAsTheyAreProcessed = Performance->bShowFramesAsTheyAreProcessed;
-		}
-		else
-		{
-			// Setup stopped synchronously and HandleProcessingFinished has already handled the outcome.
-			ActiveNotifier.Reset();
-		}
-	}
-	else
-	{
-		ActiveNotifier.Reset();
-		if (StartPipelineError == EStartPipelineErrorType::NoFrames)
-		{
-			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("PipelineNoFramesError", "No frames for processing have been selected"));
-		}
-		else if (StartPipelineError == EStartPipelineErrorType::ArtifactsNotReady)
-		{
-			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("PipelineArtifactsNotReady", "The required files are not ready. Click Process to retry. See the Output Log for details."));
-		}
-		else
-		{
-			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("PipelineUnknownError", "Unknown error starting processing pipeline"));
+			else if (StartPipelineError == EStartPipelineErrorType::NoFrames)
+			{
+				ActiveNotifier.Reset();
+				FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("PipelineNoFramesError", "No frames for processing have been selected"));
+			}
+			else
+			{
+				ActiveNotifier.Reset();
+				FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("PipelineUnknownError", "Unknown error starting processing pipeline"));
+			}
 		}
 	}
 }
@@ -2864,10 +2807,6 @@ FText FMetaHumanPerformanceEditorToolkit::GetStartProcessingShotButtonTooltipTex
 {
 	const FMetaHumanPerformanceCommands& Commands = FMetaHumanPerformanceCommands::Get();
 	FText Tooltip = Commands.StartProcessingShot->GetDescription();
-	if (bArtifactPreparationPending)
-	{
-		return FText::Format(LOCTEXT("StartProcessingShotPreparingFilesTooltip", "{0}\nPreparing required files before processing."), Tooltip);
-	}
 	if (Performance && !Performance->IsProcessing())
 	{
 		if (CanProcess())
