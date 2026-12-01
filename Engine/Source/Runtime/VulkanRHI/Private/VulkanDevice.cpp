@@ -2074,7 +2074,20 @@ bool FVulkanDevice::SampleCalibratedTimestamps(uint64& OutCPUTimestamp, uint64& 
 		OutMaxDeviationNs = MaxDeviations[0];  // the API writes a single max deviation for the call
 		OutCPUTimestamp = bHasHostTimeDomain ? FVulkanPlatform::CalibratedTimestampToCycles64(Timestamps[1]) : FPlatformTime::Cycles64();
 
-		checkf(OutCPUTimestamp <= FPlatformTime::Cycles64(), TEXT("New calibration timestamp (%llu) ahead of current time (%llu)."), OutCPUTimestamp, FPlatformTime::Cycles64());
+		// The host timestamp is only guaranteed to be within the reported max deviation of the sample point, so it can land slightly
+		// after a host clock read made once the call returns (Mesa ANV on the Linux xe kernel driver does this regularly). Anchors must
+		// not be in the future, so clamp to now; the error is bounded by the overshoot.
+		const uint64 NowCycles = FPlatformTime::Cycles64();
+		if (OutCPUTimestamp > NowCycles)
+		{
+			static std::atomic<bool> bLoggedHostTimestampAhead = false;
+			if (!bLoggedHostTimestampAhead.exchange(true))
+			{
+				UE_LOGF(LogVulkanRHI, Log, "Calibrated host timestamp (%llu) is ahead of current time (%llu) by %llu cycles, clamping (max deviation %llu ns). Further occurrences are not logged.",
+					OutCPUTimestamp, NowCycles, OutCPUTimestamp - NowCycles, OutMaxDeviationNs);
+			}
+			OutCPUTimestamp = NowCycles;
+		}
 		return true;
 	}
 	else
