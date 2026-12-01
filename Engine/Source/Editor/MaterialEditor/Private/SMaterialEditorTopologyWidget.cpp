@@ -180,6 +180,7 @@ static const TSharedRef<SWidget> InternalProcessOperatorAsThumbnails(
 	switch (Op.OperatorType)
 	{
 		case SUBSTRATE_OPERATOR_WEIGHT:
+		case SUBSTRATE_OPERATOR_METALLICCORRECTION:
 		{
 			const EStyleColor Color = bIsCurrent ? EStyleColor::AccentGreen : OverrideColor;
 			return InternalProcessOperatorAsThumbnails(CompilationOutput, CompilationOutput.Operators[Op.LeftIndex], InGuid, LayersFunctions, Color);

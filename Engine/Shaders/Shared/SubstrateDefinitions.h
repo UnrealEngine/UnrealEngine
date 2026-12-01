@@ -66,6 +66,7 @@
 #define SUBSTRATE_OPERATOR_SELECT						4
 #define SUBSTRATE_OPERATOR_BSDF							5
 #define SUBSTRATE_OPERATOR_BSDF_LEGACY					6
+#define SUBSTRATE_OPERATOR_METALLICCORRECTION			7
 
 // Sometimes, Unlit or Weight operators are used to transport data for other meaning (e.g. Light Function or ConvertToDecal)
 #define SUBSTRATE_OPERATOR_SUBUSAGE_NONE				0

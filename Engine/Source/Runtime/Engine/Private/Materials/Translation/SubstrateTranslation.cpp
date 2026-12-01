@@ -329,7 +329,7 @@ struct FSubstratePlacedBSDFExtern
 // arguments. Its arguments are:
 //   Horizontal: Background, Foreground, Mix          Vertical: Top, Base, Thickness
 //   Weight:     A, Weight                            Add:      A, B
-//   Select:     A, B, whether A is selected
+//   Select:     A, B, whether A is selected          MetallicCorrection: A, Metallic
 struct FSubstrateOperatorExtern
 {
 	// The expression that emitted the operator, for the editor to map tree operators to graph nodes.
@@ -390,6 +390,9 @@ struct FSubstratePlacedOperatorExtern
 	int32 OperatorIndex = INDEX_NONE;
 	int32 MaxDistanceFromLeaves = 0;
 
+	// Metallic correction without parameter blending only: the BSDF it forces the metallic of.
+	int32 MetallicCorrectionBSDFIndex = INDEX_NONE;
+
 	MIR::FExternInfo GetInfo() const
 	{
 		return
@@ -404,8 +407,15 @@ struct FSubstratePlacedOperatorExtern
 	{
 		if (!bParameterBlending)
 		{
-			// Operators of the tree all take the materials and parameters, then the operator index and distance from leaves.
 			PrintSubstrateTree(Printer, Context);
+			if (OperatorType == SUBSTRATE_OPERATOR_METALLICCORRECTION)
+			{
+				// Not an operator of the Substrate tree: Metallic is applied to the found BSDF directly and A is returned for the tree nodes above it.
+				Printer << TEXT(".SubstrateMetallicCorrection($0, $1, ") << MetallicCorrectionBSDFIndex << TEXT(')');
+				return;
+			}
+
+			// Operators of the tree all take the materials and parameters, then the operator index and distance from leaves.
 			switch (OperatorType)
 			{
 				case SUBSTRATE_OPERATOR_HORIZONTAL: Printer << TEXT(".SubstrateHorizontalMixing($0, $1, $2, "); break;
@@ -452,6 +462,10 @@ struct FSubstratePlacedOperatorExtern
 				// A, Weight
 				Printer << TEXT("SubstrateWeightParameterBlending($0, $1)");
 				break;
+			case SUBSTRATE_OPERATOR_METALLICCORRECTION:
+				// A, Metallic
+				Printer << TEXT("SubstrateMetallicCorrectionParameterBlending($0, $1)");
+				break;
 			default:
 				UE_MIR_UNREACHABLE();
 		}
@@ -470,6 +484,7 @@ struct FSubstratePlacedOperatorExtern
 		Other.BasisIndex = BasisIndex;
 		Other.OperatorIndex = OperatorIndex;
 		Other.MaxDistanceFromLeaves = MaxDistanceFromLeaves;
+		Other.MetallicCorrectionBSDFIndex = MetallicCorrectionBSDFIndex;
 	}
 };
 
@@ -1516,6 +1531,12 @@ void UMaterialExpressionSubstrateVolumetric6AxisBSDF::Build(FMaterialEmitter& Em
 /*                                                Substrate operators                                               */
 /*------------------------------------------------------------------------------------------------------------------*/
 
+// Whether the operator combines a single Substrate material, its first argument, instead of two.
+static bool IsSingleInputSubstrateOperator(uint8 OperatorType)
+{
+	return OperatorType == SUBSTRATE_OPERATOR_WEIGHT || OperatorType == SUBSTRATE_OPERATOR_METALLICCORRECTION;
+}
+
 // Outputs the operator the expression being built stands for, combining the materials A and B. Arguments are those of
 // the unplaced operator, see FSubstrateOperatorExtern.
 template <typename... TArguments>
@@ -1572,6 +1593,12 @@ void UMaterialExpressionSubstrateConvertToDecal::Build(FMaterialEmitter& Em)
 	// A decal is the weight operator giving its coverage to the single BSDF its material blends into.
 	OutputSubstrateOperator(Em, SUBSTRATE_OPERATOR_WEIGHT, true, SUBSTRATE_OPERATOR_SUBUSAGE_DECAL,
 		Em.Input(&DecalMaterial), CompileSubstrateWeight(Em, Coverage));
+}
+
+void UMaterialExpressionSubstrateMetallicCorrection::Build(FMaterialEmitter& Em)
+{
+	OutputSubstrateOperator(Em, SUBSTRATE_OPERATOR_METALLICCORRECTION, false, SUBSTRATE_OPERATOR_SUBUSAGE_NONE,
+		Em.Input(&A), CompileWithDefaultFloat1(Em, Metallic, 1.0f));
 }
 
 void UMaterialExpressionSubstrateSelect::Build(FMaterialEmitter& Em)
@@ -1747,7 +1774,7 @@ static FSubstrateOperator* RegisterSubstrateNode(FMaterialEmitter& Em, FSubstrat
 
 	const TConstArrayView<MIR::FValue*> Arguments = Node->As<MIR::FExtern>()->GetArguments();
 	FSubstrateOperator* Left = RegisterSubstrateNode(Em, Translation, Arguments[0], Operator.Index, OutError);
-	FSubstrateOperator* Right = OperatorNode->OperatorType != SUBSTRATE_OPERATOR_WEIGHT ? RegisterSubstrateNode(Em, Translation, Arguments[1], Operator.Index, OutError) : nullptr;
+	FSubstrateOperator* Right = !IsSingleInputSubstrateOperator(OperatorNode->OperatorType) ? RegisterSubstrateNode(Em, Translation, Arguments[1], Operator.Index, OutError) : nullptr;
 	Operator.LeftIndex = Left ? Left->Index : INDEX_NONE;
 	Operator.RightIndex = Right ? Right->Index : INDEX_NONE;
 
@@ -1904,7 +1931,7 @@ static FSubstratePlacedNode PlaceSubstrateOperator(const FSubstratePlacer& Place
 
 	// The top layer of a vertical layering has the thickness of the operator, every other material that of its parent.
 	const FSubstratePlacedNode A = PlaceSubstrateNode(Placer, Operator.LeftIndex, OperatorType == SUBSTRATE_OPERATOR_VERTICAL ? FValueRef(Arguments[2]) : Thickness);
-	const FSubstratePlacedNode B = OperatorType != SUBSTRATE_OPERATOR_WEIGHT ? PlaceSubstrateNode(Placer, Operator.RightIndex, Thickness) : FSubstratePlacedNode();
+	const FSubstratePlacedNode B = !IsSingleInputSubstrateOperator(OperatorType) ? PlaceSubstrateNode(Placer, Operator.RightIndex, Thickness) : FSubstratePlacedNode();
 
 	if (OperatorNode.SubUsage == SUBSTRATE_OPERATOR_SUBUSAGE_DECAL && !Operator.bRootOfParameterBlendingSubTree)
 	{
@@ -1922,14 +1949,24 @@ static FSubstratePlacedNode PlaceSubstrateOperator(const FSubstratePlacer& Place
 				return { Em.Extern<FSubstratePlacedOperatorExtern>(Placement, A.Value, B.Value) };
 			case SUBSTRATE_OPERATOR_WEIGHT:
 				return { Em.Extern<FSubstratePlacedOperatorExtern>(Placement, A.Value, FValueRef(Arguments[1])) };
+			case SUBSTRATE_OPERATOR_METALLICCORRECTION:
+			{
+				const TArray<FSubstrateOperator>& Operators = Placer.Context.SubstrateMaterialExpressionRegisteredOperators;
+				Placement.MetallicCorrectionBSDFIndex = Substrate::GetMetallicCorrectionBSDFIndex([&Operators](int32 Index) -> const FSubstrateOperator* { return Operators.IsValidIndex(Index) ? &Operators[Index] : nullptr; }, Operator);
+				if (Placement.MetallicCorrectionBSDFIndex == INDEX_NONE)
+				{
+					return { Em.ErrorAt(Node, TEXTVIEW("Substrate Metallic Correction could not find the single BSDF it applies to.")) };
+				}
+				return { Em.Extern<FSubstratePlacedOperatorExtern>(Placement, A.Value, FValueRef(Arguments[1])) };
+			}
 			default:
 				return { Em.ErrorAt(Node, TEXTVIEW("The Select node can only use parameter blending to only select between one of two BSDF.")) };
 		}
 	}
 
 	// From here on the operator blends the parameters of its materials into one BSDF, which has one shared local basis.
-	// A weight keeps the basis of its material.
-	if (OperatorType == SUBSTRATE_OPERATOR_WEIGHT)
+	// A weight or a metallic correction keeps the basis of its material.
+	if (IsSingleInputSubstrateOperator(OperatorType))
 	{
 		Operator.BSDFRegisteredSharedLocalBasis = Placer.Context.SubstrateMaterialExpressionRegisteredOperators[Operator.LeftIndex].BSDFRegisteredSharedLocalBasis;
 		return { Em.Extern<FSubstratePlacedOperatorExtern>(Placement, A.Value, FValueRef(Arguments[1])), A.Normal, A.Tangent };

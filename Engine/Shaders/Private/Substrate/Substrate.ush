@@ -146,6 +146,13 @@
 
 #define SUBSTRATE_INLINE_SINGLELAYERWATER (SUBSTRATE_ENABLED && MATERIAL_IS_SUBSTRATE && SUBSTRATE_INLINE_SHADING && MATERIAL_SHADINGMODEL_SINGLELAYERWATER)
 
+// This metallic correction path is used by the legacy blendable GBuffer (format 0), where the base pass and decals export through SubstrateMaterialExportOut
+// and convert using SubstrateGetBSDFMetallic and such, so that the correct data is recovered when corrected.
+// It is also used by decals with the adaptive GBuffer (format 1): they always convert to a metalness representation when writing the DBuffer (see SubstrateConvertToDBuffer).
+// Otherwise with format 1, Diffuse/F0 are stored as-is so nothing needs correcting, and the special node passes through.
+#define SUBSTRATE_METALLICCORRECTION_SUPPORTED (SUBSTRATE_INLINE_SHADING && (SUBSTRATE_GBUFFER_FORMAT == 0 || MATERIALDOMAIN_DEFERREDDECAL))
+#define SUBSTRATE_METALLICCORRECTION_SKIPVALUE -1.0f
+
 #ifndef SUBSTRATE_OPAQUE_MATERIAL
 #define SUBSTRATE_OPAQUE_MATERIAL 0
 #endif
@@ -270,6 +277,12 @@ struct FSubstrateBSDF
 	float3				TmpMFP;			// TmpMFP is used to store user specified MFP while we do not know if this Substrate BSDF is going to be using simple volume lighting. So we always store the MFP on the side to not override SSSPROFILE radius scale sharing the same register.
 
 	float				TopLayerDataWeight;// The weight this BSDF contributes to the top layer (normal and roughness for SSR and SSAO for instance)
+
+#if SUBSTRATE_METALLICCORRECTION_SUPPORTED
+	float				MetallicCorrection;	// Metallic value forced onto this BSDF by a MetallicCorrection operator (value==SUBSTRATE_METALLICCORRECTION_SKIPVALUE means no correction). If not corrected, metallic is derived from F0.
+	float3				MetallicCorrectionBaseColor;	// Exact legacy BaseColor matching MetallicCorrection, only valid when MetallicCorrection is not SUBSTRATE_METALLICCORRECTION_SKIPVALUE. See SubstrateSetMetallicCorrection.
+	float				MetallicCorrectionSpecular;		// Exact legacy Specular matching MetallicCorrection, only valid when MetallicCorrection is not SUBSTRATE_METALLICCORRECTION_SKIPVALUE. See SubstrateSetMetallicCorrection.
+#endif
 #endif
 
 	// Water has too many parameters to be stores in the extra VGPRs below. So we extend this structure for the case where it is evaluated inline only.
@@ -322,6 +335,18 @@ struct FSubstrateBSDF
 
 	void SubstrateBakeHazinessToSingleRoughness();
 };
+
+FSubstrateBSDF GetInitialisedSubstrateBSDF()
+{
+	FSubstrateBSDF Out = (FSubstrateBSDF) 0;
+	
+#if SUBSTRATE_METALLICCORRECTION_SUPPORTED
+	// 0 is a valid metallic correction, so always initialise to SUBSTRATE_METALLICCORRECTION_SKIPVALUE.
+	Out.MetallicCorrection = SUBSTRATE_METALLICCORRECTION_SKIPVALUE;
+#endif
+	
+	return Out;
+}
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // Storage layouts
@@ -778,6 +803,10 @@ bool   IsSubstrateSlabCompatible_SimplePath(in FSubstrateBSDF BSDF);
 bool   IsSubstrateSlabCompatible_SinglePath(in FSubstrateBSDF BSDF);
 bool   IsSubstrateSlabCompatible_ComplexPath(in FSubstrateBSDF BSDF);
 bool   IsSubstrateSlabCompatible_ComplexSpecialPath(in FSubstrateBSDF BSDF);
+
+float3 SubstrateGetBSDFBaseColor(in FSubstrateBSDF BSDF);
+float  SubstrateGetBSDFSpecular(in FSubstrateBSDF BSDF);
+float  SubstrateGetBSDFMetallic(in FSubstrateBSDF BSDF);
 
 ///////////////////////////////////////////////////////////////////////////////
 // Helpers
@@ -1341,6 +1370,7 @@ struct FSubstrateTree
 
 	FSubstrateData SubstrateAdd(FSubstrateData A, FSubstrateData B, int OperatorIndex, uint MaxDistanceFromLeaves);
 	FSubstrateData SubstrateWeight(FSubstrateData A, float Weight, int OperatorIndex, uint MaxDistanceFromLeaves);
+	FSubstrateData SubstrateMetallicCorrection(FSubstrateData A, float Metallic, int BSDFIndex);
 	FSubstrateData SubstrateHorizontalMixing(FSubstrateData Background, FSubstrateData Foreground, float Mix, int OperatorIndex, uint MaxDistanceFromLeaves);
 	FSubstrateData SubstrateVerticalLayering(FSubstrateData Top, FSubstrateData Base, int OperatorIndex, uint MaxDistanceFromLeaves);
 	FSubstrateData PromoteParameterBlendedBSDFToOperator(FSubstrateData SubstrateData, int OperatorIndex, int BSDFIndex, int LayerDepth, int bIsBottom);
@@ -1353,7 +1383,7 @@ FSubstrateTree GetInitialisedSubstrateTree()
 	Out.BSDFCount = 0;
 	Out.OperatorCount = 0;
 	// Also set first BSDF and operator to make sure unlit still works and all data is isnitialised with empty graph.
-	Out.BSDFs[0] = (FSubstrateBSDF)0;
+	Out.BSDFs[0] = GetInitialisedSubstrateBSDF();
 	Out.Operators[0] = (FSubstrateOperator)0;
 	return Out;
 #else
@@ -1480,7 +1510,7 @@ FSubstrateBSDF SubstrateUnpackInSubstrateTreeBSDF(
 	int OutCoord = BSDFIndex * (SUBSTRATE_INLINE_SHADING ? 40 : 31);		// Skip BSDFs
 	int OutCoordY= 1;
 
-	FSubstrateBSDF BSDF = (FSubstrateBSDF)0;
+	FSubstrateBSDF BSDF = GetInitialisedSubstrateBSDF();
 
 	READ_UINT(BSDF.State);
 	READ_INT(BSDF.OperatorIndex);
@@ -1772,6 +1802,9 @@ FSubstrateData InternalGetSubstrateSlabBSDF(
 
 	SubstrateData.InlinedBSDF.Coverage = 1.0f;
 #endif
+#if SUBSTRATE_METALLICCORRECTION_SUPPORTED
+	SubstrateData.InlinedBSDF.MetallicCorrection = SUBSTRATE_METALLICCORRECTION_SKIPVALUE;
+#endif
 
 #if USE_DEVELOPMENT_SHADERS
 	SubstrateData.PreviewColor = lerp(DiffuseAlbedo, F0, F0RGBToMetallic(F0));
@@ -1886,6 +1919,9 @@ FSubstrateData GetSubstrateVolumeFogCloudBSDF(float3 Albedo, float3 Extinction, 
 #if SUBSTRATE_INLINE_SHADING
 	SubstrateData.InlinedBSDF.Coverage = 1.0f;
 #endif
+#if SUBSTRATE_METALLICCORRECTION_SUPPORTED
+	SubstrateData.InlinedBSDF.MetallicCorrection = SUBSTRATE_METALLICCORRECTION_SKIPVALUE;
+#endif
 
 #if USE_DEVELOPMENT_SHADERS
 	SubstrateData.PreviewColor			= Albedo;
@@ -1905,6 +1941,9 @@ FSubstrateData GetSubstrateUnlitBSDF(float3 Emissive, float3 TransmittanceColor,
 
 #if SUBSTRATE_INLINE_SHADING
 	SubstrateData.InlinedBSDF.Coverage = 1.0f;
+#endif
+#if SUBSTRATE_METALLICCORRECTION_SUPPORTED
+	SubstrateData.InlinedBSDF.MetallicCorrection = SUBSTRATE_METALLICCORRECTION_SKIPVALUE;
 #endif
 
 #if USE_DEVELOPMENT_SHADERS
@@ -1940,6 +1979,9 @@ FSubstrateData GetSubstrateHairBSDF(float3 BaseColor, float Scatter, float Specu
 #if SUBSTRATE_INLINE_SHADING
 	SubstrateData.InlinedBSDF.Coverage = 1.0f;
 #endif
+#if SUBSTRATE_METALLICCORRECTION_SUPPORTED
+	SubstrateData.InlinedBSDF.MetallicCorrection = SUBSTRATE_METALLICCORRECTION_SKIPVALUE;
+#endif
 
 #if USE_DEVELOPMENT_SHADERS
 	SubstrateData.PreviewColor			= BaseColor;
@@ -1969,6 +2011,9 @@ FSubstrateData GetSubstrateEyeBSDF(float3 DiffuseAlbedo, float3 F0, float Roughn
 	BSDF_SETSSSTYPE(SubstrateData.InlinedBSDF, bHasSSS ? SSS_TYPE_DIFFUSION_PROFILE : SSS_TYPE_NONE);
 #if SUBSTRATE_INLINE_SHADING
 	SubstrateData.InlinedBSDF.Coverage = 1.0f;
+#endif
+#if SUBSTRATE_METALLICCORRECTION_SUPPORTED
+	SubstrateData.InlinedBSDF.MetallicCorrection = SUBSTRATE_METALLICCORRECTION_SKIPVALUE;
 #endif
 
 #if USE_DEVELOPMENT_SHADERS
@@ -2006,6 +2051,9 @@ FSubstrateData GetSubstrateSingleLayerWaterBSDF(
 
 #if SUBSTRATE_INLINE_SHADING
 	SubstrateData.InlinedBSDF.Coverage = 1.0f;
+#endif
+#if SUBSTRATE_METALLICCORRECTION_SUPPORTED
+	SubstrateData.InlinedBSDF.MetallicCorrection = SUBSTRATE_METALLICCORRECTION_SKIPVALUE;
 #endif
 
 #if USE_DEVELOPMENT_SHADERS
@@ -2056,6 +2104,9 @@ FSubstrateData GetSubstrateToonBSDF(
 #if SUBSTRATE_INLINE_SHADING
 	SubstrateData.InlinedBSDF.Coverage	= 1.0f;
 #endif
+#if SUBSTRATE_METALLICCORRECTION_SUPPORTED
+	SubstrateData.InlinedBSDF.MetallicCorrection = SUBSTRATE_METALLICCORRECTION_SKIPVALUE;
+#endif
 
 #if USE_DEVELOPMENT_SHADERS
 	SubstrateData.PreviewColor			= BaseColor;
@@ -2102,6 +2153,9 @@ FSubstrateData GetSubstrateVolumetric6AxisBSDF(
 
 #if SUBSTRATE_INLINE_SHADING
 	SubstrateData.InlinedBSDF.Coverage = 1.0f;
+#endif
+#if SUBSTRATE_METALLICCORRECTION_SUPPORTED
+	SubstrateData.InlinedBSDF.MetallicCorrection = SUBSTRATE_METALLICCORRECTION_SKIPVALUE;
 #endif
 
 #endif // MATERIAL_SHADINGMODEL_VOLUMETRIC6AXIS
@@ -2647,13 +2701,10 @@ FSubstrateDBuffer FSubstratePixelHeader::SubstrateConvertToDBuffer(
 
 	#if SUBSTRATE_INLINE_SHADING
 
-	const float3 DiffuseColor = SLAB_DIFFUSEALBEDO(InBSDF);
-	const float3 F0 = SLAB_F0(InBSDF);
-
 	Out.Roughness = SLAB_ROUGHNESS(InBSDF);
-	Out.Metallic = F0RGBToMetallic(F0);
-	Out.Specular = F0RGBToDielectricSpecular(F0);
-	Out.BaseColor = lerp(DiffuseColor, F0, Out.Metallic);
+	Out.Metallic = SubstrateGetBSDFMetallic(InBSDF);
+	Out.Specular = SubstrateGetBSDFSpecular(InBSDF);
+	Out.BaseColor = SubstrateGetBSDFBaseColor(InBSDF);
 	Out.Emissive = BSDF_GETEMISSIVE(InBSDF);
 	Out.WorldNormal = this.SharedLocalBases.Normals[BSDF_GETSHAREDLOCALBASISID(InBSDF)];
 	Out.Coverage = InBSDF.Coverage;
@@ -2842,6 +2893,46 @@ FSubstrateData FSubstrateTree::SubstrateWeight(FSubstrateData A, float Weight, i
 	#else
 	return GetInitialisedSubstrateData();
 	#endif
+}
+
+#if SUBSTRATE_METALLICCORRECTION_SUPPORTED
+// Sets the metallic correction of a slab and computes the matching exact legacy BaseColor and Specular, stored on the BSDF so that it is only evaluated once.
+// The legacy conversion is DiffuseAlbedo = BaseColor * (1 - Metallic) and F0 = lerp(0.08 * Specular, BaseColor, Metallic) (see ComputeDiffuseAlbedo and ComputeF0).
+// So:
+//   BaseColor = DiffuseAlbedo / (1 - Metallic)
+//   Specular  = (F0 - Metallic * BaseColor) / (0.08 * (1 - Metallic))
+// Both are exact for any Metallic < 1 with a singularity when Metallic == 1, where BaseColor == F0 and Specular has no effect, so we switch to that representation just before.
+// Because we rely on the legacy conversion, a SubstrateShadingModel single node or a Slab + SubstrateMetalnessToDiffuseAlbedoF0 node combo must be used.
+void SubstrateSetMetallicCorrection(inout FSubstrateBSDF BSDF, float Metallic)
+{
+	const float3 DiffuseAlbedo		= SLAB_DIFFUSEALBEDO(BSDF);
+	const float3 F0					= SLAB_F0(BSDF);
+	const float CorrectedMetallic	= saturate(Metallic);
+	const float OneMinusMetallic	= 1.0f - CorrectedMetallic;
+
+	// With such a tiny threshold for value in [0,1], the step should not be perceptible unless we use incredibly high exposure.
+	const bool  bAwayFromSingularity	= OneMinusMetallic > 1e-4f;
+	const float SafeOneMinusMetallic	= bAwayFromSingularity ? OneMinusMetallic : 1.0f;
+
+	// Saturate: when the metallic fed to the operator differs from the one the slab was created with, the division can exceed 1.
+	const float3 BaseColor	= bAwayFromSingularity ? saturate(DiffuseAlbedo / SafeOneMinusMetallic) : F0;
+	const float  Specular	= bAwayFromSingularity ? saturate(F0RGBToF0(F0 - CorrectedMetallic * BaseColor) / (0.08f * SafeOneMinusMetallic)) : F0RGBToDielectricSpecular(F0);
+
+	BSDF.MetallicCorrection				= CorrectedMetallic;
+	BSDF.MetallicCorrectionBaseColor	= BaseColor;
+	BSDF.MetallicCorrectionSpecular		= Specular;
+}
+#endif
+
+// A metallic correction is not an operator of the tree: it forces the metallic exported to the legacy GBuffer for the single BSDF it applies to,
+// whose index is given by the translator. Writing it when the tree is built makes it available when DBuffer decals are applied, before the tree update in base pass pixel shader.
+// A is returned as is to the operator above in the Substrate tree.
+FSubstrateData FSubstrateTree::SubstrateMetallicCorrection(FSubstrateData A, float Metallic, int BSDFIndex)
+{
+	#if ALLOW_SUBSTRATE_TREE && SUBSTRATE_METALLICCORRECTION_SUPPORTED
+	SubstrateSetMetallicCorrection(BSDFs[BSDFIndex], Metallic);
+	#endif
+	return A;
 }
 
 FSubstrateData FSubstrateTree::SubstrateHorizontalMixing(FSubstrateData Background, FSubstrateData Foreground, float Mix, int OperatorIndex, uint MaxDistanceFromLeaves)
@@ -3066,6 +3157,10 @@ FSubstrateData SubstrateHorizontalMixingParameterBlending(FSubstrateData Backgro
 	ResultBSDF.Coverage =				lerp(BackgroundBSDF.Coverage,					ForegroundBSDF.Coverage,					HorizontalMixValue);
 #endif
 
+#if SUBSTRATE_METALLICCORRECTION_SUPPORTED
+	ResultBSDF.MetallicCorrection = SUBSTRATE_METALLICCORRECTION_SKIPVALUE;
+#endif
+
 #if USE_DEVELOPMENT_SHADERS
 	Result.PreviewColor = lerp(Background.PreviewColor, Foreground.PreviewColor, HorizontalMixValue);
 #endif
@@ -3175,6 +3270,10 @@ FSubstrateData SubstrateAddParameterBlending(FSubstrateData A, FSubstrateData B,
 	// When it comes to adding the visual contribution, we chose to add the coverage without clamping as currently done in the SubstrateAdd function.
 	// Operations using Coverage are currently making sure they are in a safe range.
 	ResultBSDF.Coverage =				saturate(BBSDF.Coverage + ABSDF.Coverage);
+#endif
+
+#if SUBSTRATE_METALLICCORRECTION_SUPPORTED
+	ResultBSDF.MetallicCorrection = SUBSTRATE_METALLICCORRECTION_SKIPVALUE;
 #endif
 
 #if USE_DEVELOPMENT_SHADERS
@@ -3364,6 +3463,10 @@ FSubstrateData SubstrateVerticalLayeringParameterBlending(in FSubstrateData Top,
 
 #endif
 
+#if SUBSTRATE_METALLICCORRECTION_SUPPORTED
+	ResultBSDF.MetallicCorrection = SUBSTRATE_METALLICCORRECTION_SKIPVALUE;
+#endif
+
 #endif
 
 #if USE_DEVELOPMENT_SHADERS
@@ -3385,6 +3488,8 @@ FSubstrateData SubstrateWeightParameterBlending(FSubstrateData A, float Weight)
 	const float SafeWeight = saturate(Weight);
 	FSubstrateData SubstrateData = A;
 
+	// The copy above forwards the MetallicCorrection value.
+
 	// Apply the weight to coverage
 #if SUBSTRATE_INLINE_SHADING
 	SubstrateData.InlinedBSDF.Coverage *= SafeWeight;
@@ -3398,6 +3503,26 @@ FSubstrateData SubstrateWeightParameterBlending(FSubstrateData A, float Weight)
 	#else
 	return GetInitialisedSubstrateData();
 	#endif
+}
+
+FSubstrateData SubstrateMetallicCorrectionParameterBlending(FSubstrateData A, float Metallic)
+{
+	#if ALLOW_SUBSTRATE_TREE
+	FSubstrateData Result = A;
+#define ResultBSDF		Result.InlinedBSDF
+
+#if SUBSTRATE_METALLICCORRECTION_SUPPORTED
+	// Back and forth conversion of Diffuse/F0 to respect a metallic value simply do not work or always have issues in some cases with non linear interpolations.
+	// So we simply set MetallicCorrection to account for it when converting later, for instance for decals enforcing parameter blending.
+	SubstrateSetMetallicCorrection(ResultBSDF, Metallic);
+#endif
+
+	return Result;
+	#else
+	return GetInitialisedSubstrateData();
+	#endif
+
+#undef ResultBSDF
 }
 
 float SelectParameterBlendingToNormal(float SelectValue)
@@ -3894,11 +4019,41 @@ uint SubstrateGetBSDFType(in FSubstrateBSDF BSDF)
 	return BSDF_GETTYPE(BSDF);
 }
 
+// Recovers the legacy BaseColor, Specular and Metallic of a slab.
+// Without metallic correction, they are recovered from F0, which is not accurate and only used for legacy conversion purpose (e.g., legacy GBuffer export, PostProcessMaterial texture access).
+// With a metallic correction, the exact values computed by SubstrateSetMetallicCorrection are returned.
+void SubstrateGetSlabLegacyMetalness(in FSubstrateBSDF BSDF, out float3 BaseColor, out float Specular, out float Metallic)
+{
+	const float3 DiffuseAlbedo	= SLAB_DIFFUSEALBEDO(BSDF);
+	const float3 F0				= SLAB_F0(BSDF);
+
+	Metallic	= F0RGBToMetallic(F0);
+	Specular	= F0RGBToDielectricSpecular(F0);
+	BaseColor	= lerp(DiffuseAlbedo, F0, Metallic);
+
+#if SUBSTRATE_METALLICCORRECTION_SUPPORTED
+	FLATTEN
+	if (BSDF.MetallicCorrection >= 0.0f)
+	{
+		Metallic	= BSDF.MetallicCorrection;
+		BaseColor	= BSDF.MetallicCorrectionBaseColor;
+		Specular	= BSDF.MetallicCorrectionSpecular;
+	}
+#endif
+}
+
 float3 SubstrateGetBSDFBaseColor(in FSubstrateBSDF BSDF)
 {
 	switch (BSDF_GETTYPE(BSDF))
 	{
-	case SUBSTRATE_BSDF_TYPE_SLAB: 				return lerp(SLAB_DIFFUSEALBEDO(BSDF), SLAB_F0(BSDF), F0RGBToMetallic(SLAB_F0(BSDF)));  // This BaseColor recovery based on Metallic recovers is not accurate, and only used for legacy conversion purpose (e.g., PostProcessMaterial texture access)
+	case SUBSTRATE_BSDF_TYPE_SLAB:
+	{
+		float3 BaseColor;
+		float Specular;
+		float Metallic;
+		SubstrateGetSlabLegacyMetalness(BSDF, BaseColor, Specular, Metallic);
+		return BaseColor;
+	}
 	case SUBSTRATE_BSDF_TYPE_HAIR: 				return HAIR_BASECOLOR(BSDF);
 	case SUBSTRATE_BSDF_TYPE_EYE: 				return EYE_DIFFUSEALBEDO(BSDF);
 	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:	return SLW_BASECOLOR(BSDF);
@@ -4030,7 +4185,14 @@ float SubstrateGetBSDFSpecular(in FSubstrateBSDF BSDF)
 {
 	switch (BSDF_GETTYPE(BSDF))
 	{
-	case SUBSTRATE_BSDF_TYPE_SLAB: 				return F0RGBToDielectricSpecular(SLAB_F0(BSDF));
+	case SUBSTRATE_BSDF_TYPE_SLAB:
+	{
+		float3 BaseColor;
+		float Specular;
+		float Metallic;
+		SubstrateGetSlabLegacyMetalness(BSDF, BaseColor, Specular, Metallic);
+		return Specular;
+	}
 	case SUBSTRATE_BSDF_TYPE_HAIR: 				return HAIR_SPECULAR(BSDF);
 	case SUBSTRATE_BSDF_TYPE_EYE: 				return F0ToDielectricSpecular(EYE_F0(BSDF).x);
 	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:	return SLW_SPECULAR(BSDF);
@@ -4044,7 +4206,14 @@ float SubstrateGetBSDFMetallic(in FSubstrateBSDF BSDF)
 {
 	switch (BSDF_GETTYPE(BSDF))
 	{
-	case SUBSTRATE_BSDF_TYPE_SLAB: 				return F0RGBToMetallic(SLAB_F0(BSDF)); // Metallic recovers is not accurate, and only used for legacy conversion purpose (e.g., PostProcessMaterial texture access)
+	case SUBSTRATE_BSDF_TYPE_SLAB:
+	{
+		float3 BaseColor;
+		float Specular;
+		float Metallic;
+		SubstrateGetSlabLegacyMetalness(BSDF, BaseColor, Specular, Metallic);
+		return Metallic;
+	}
 	case SUBSTRATE_BSDF_TYPE_HAIR: 				return 0;
 	case SUBSTRATE_BSDF_TYPE_EYE: 				return 0;
 	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:	return 0;
@@ -4713,7 +4882,7 @@ void FSubstrateBSDF::UnpackSingleOrComplexPathSlabBSDF(uint Data1, uint Data2)
 
 FSubstrateBSDF UnpackFastPathSubstrateBSDFIn(uint Data0, uint Data1)
 {
-	FSubstrateBSDF OutBSDF = (FSubstrateBSDF)0;
+	FSubstrateBSDF OutBSDF = GetInitialisedSubstrateBSDF();
 
 #if SUBSTRATE_DEFERRED_SHADING
 	OutBSDF.State = 0;
@@ -4767,7 +4936,7 @@ FSubstrateBSDF UnpackFastPathSubstrateBSDFIn(FSubstrateMaterialContainer Substra
 
 FSubstrateBSDF UnpackFastWaterPathSubstrateBSDFIn(uint Data0, uint Data1)
 {
-	FSubstrateBSDF OutBSDF = (FSubstrateBSDF)0;
+	FSubstrateBSDF OutBSDF = GetInitialisedSubstrateBSDF();
 
 #if SUBSTRATE_DEFERRED_SHADING
 	OutBSDF.State = 0;
@@ -4844,7 +5013,7 @@ FSubstrateBSDF UnpackSubstrateBSDFIn(FSubstrateMaterialContainer SubstrateBuffer
 		return UnpackFastWaterPathSubstrateBSDFIn(Data0, Data1);
 	}
 
-	FSubstrateBSDF OutBSDF = (FSubstrateBSDF)0;
+	FSubstrateBSDF OutBSDF = GetInitialisedSubstrateBSDF();
 	OutBSDF.CoverageAboveAlongN = 0.0f;
 	OutBSDF.TransmittanceAboveAlongN = 1.0f;
 

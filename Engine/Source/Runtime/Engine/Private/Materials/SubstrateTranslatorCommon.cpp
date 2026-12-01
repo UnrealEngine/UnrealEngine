@@ -89,9 +89,25 @@ const TCHAR* GetSubstrateOperatorStr(int32 OperatorType)
 	{
 		return TEXT("BSDFLEGACY");
 	}
+	case SUBSTRATE_OPERATOR_METALLICCORRECTION:
+	{
+		return TEXT("METALCORR ");
+	}
 	}
 	return TEXT("UNKNOWN   ");
 };
+
+int32 GetMetallicCorrectionBSDFIndex(TFunctionRef<const FSubstrateOperator*(int32)> GetOperator, const FSubstrateOperator& MetallicCorrection)
+{
+	// The tree validation ensures a single BSDF flows into a metallic correction, so only Weight operators can be found on the way down to it.
+	// A parameter blending sub tree root has been turned into a BSDF operator by then.
+	const FSubstrateOperator* Operator = GetOperator(MetallicCorrection.LeftIndex);
+	while (Operator && Operator->OperatorType == SUBSTRATE_OPERATOR_WEIGHT)
+	{
+		Operator = GetOperator(Operator->LeftIndex);
+	}
+	return Operator && Operator->OperatorType == SUBSTRATE_OPERATOR_BSDF ? Operator->BSDFIndex : INDEX_NONE;
+}
 
 
 
@@ -311,6 +327,7 @@ bool FSubstrateCompilationContext::SubstrateGenerateDerivedMaterialOperatorData(
 
 		// Operators with a single child
 		case SUBSTRATE_OPERATOR_WEIGHT:
+		case SUBSTRATE_OPERATOR_METALLICCORRECTION:
 		{
 			bMustHaveLeftChild = true;
 		}
@@ -364,11 +381,35 @@ bool FSubstrateCompilationContext::SubstrateGenerateDerivedMaterialOperatorData(
 		MTV_HorizoOp_AllowedList = MTV_BSDF_Slab,
 		MTV_VerticOp_AllowedList = MTV_BSDF_Slab,
 		MTV_DecalOp_AllowedList = MTV_BSDF_Slab,
-		MTV_AddOp_AllowedList = MTV_BSDF_Slab
+		MTV_AddOp_AllowedList = MTV_BSDF_Slab,
+		MTV_MetallicCorrectionOp_AllowedList = MTV_BSDF_Slab													// Only Slab BSDFs recover metallic from F0 when exported to the legacy GBuffer.
+	};
+	// Operators encountered in a sub tree. Used to validate which operators another operator is allowed to flow through.
+	enum EOperatorTypeValidation : uint32
+	{
+		OTV_None = 0x00,
+		OTV_Weight = 0x01,
+		OTV_Vertical = 0x02,
+		OTV_Horizontal = 0x04,
+		OTV_Add = 0x08,
+		OTV_Select = 0x10,
+		OTV_MetallicCorrection = 0x20,
+
+		OTV_AllOps = (OTV_Weight | OTV_Vertical | OTV_Horizontal | OTV_Add | OTV_Select | OTV_MetallicCorrection),
+
+		// Operators allowed to flow through each operator.
+		OTV_WeightOp_AllowedList = OTV_AllOps,
+		OTV_SelectOp_AllowedList = OTV_AllOps,
+		OTV_HorizoOp_AllowedList = (OTV_AllOps & ~OTV_MetallicCorrection),							// The metallic correction targets a single BSDF: it cannot survive operators blending several BSDFs together.
+		OTV_VerticOp_AllowedList = (OTV_AllOps & ~OTV_MetallicCorrection),
+		OTV_AddOp_AllowedList = (OTV_AllOps & ~OTV_MetallicCorrection),
+		OTV_MetallicCorrectionOp_AllowedList = (OTV_AllOps & ~OTV_MetallicCorrection)					// Nesting metallic corrections is pointless, the outer one would win.
 	};
 	struct FSubstrateTreeValidation
 	{
 		uint32 MaterialType = MTV_BSDF_None;
+		uint32 OperatorTypes = OTV_None;	// Operators encountered in the sub tree, excluding the current one.
+		uint32 BSDFCount = 0;				// Number of BSDF leaves in the sub tree, regardless of parameter blending.
 		bool bValid = true;
 	};
 	FSubstrateTreeValidation SubstrateTreeValidation;
@@ -378,6 +419,8 @@ bool FSubstrateCompilationContext::SubstrateGenerateDerivedMaterialOperatorData(
 		{
 			FSubstrateTreeValidation Result;
 			Result.MaterialType = A.MaterialType | B.MaterialType;
+			Result.OperatorTypes = A.OperatorTypes | B.OperatorTypes;
+			Result.BSDFCount = A.BSDFCount + B.BSDFCount;
 			Result.bValid = A.bValid && B.bValid;
 			return Result;
 		};
@@ -385,8 +428,102 @@ bool FSubstrateCompilationContext::SubstrateGenerateDerivedMaterialOperatorData(
 		{
 			FSubstrateTreeValidation Result;
 			Result.MaterialType = A.MaterialType | B.MaterialType;
+			Result.OperatorTypes = A.OperatorTypes | B.OperatorTypes;
+			Result.BSDFCount = A.BSDFCount + B.BSDFCount;
 			Result.bValid = A.bValid && B.bValid;
 			return Result;
+		};
+
+		auto GetOperatorTypeValidationFlag = [](int32 OperatorType) -> uint32
+		{
+			switch (OperatorType)
+			{
+			case SUBSTRATE_OPERATOR_WEIGHT:				return OTV_Weight;
+			case SUBSTRATE_OPERATOR_VERTICAL:			return OTV_Vertical;
+			case SUBSTRATE_OPERATOR_HORIZONTAL:			return OTV_Horizontal;
+			case SUBSTRATE_OPERATOR_ADD:				return OTV_Add;
+			case SUBSTRATE_OPERATOR_SELECT:				return OTV_Select;
+			case SUBSTRATE_OPERATOR_METALLICCORRECTION:	return OTV_MetallicCorrection;
+			}
+			return OTV_None;
+		};
+
+		// Validate that the operators encountered in the sub tree are allowed to flow through the current operator.
+		auto ValidateOperatorFlow = [&](const FSubstrateOperator& CurrentOperator, const FSubstrateTreeValidation& SubTreeValidation)
+		{
+			if (CurrentOperator.OperatorType == SUBSTRATE_OPERATOR_BSDF)
+			{
+				return true;
+			}
+
+			FString OperatorName;
+			uint32 AllowedListMask = 0;
+			switch (CurrentOperator.OperatorType)
+			{
+			case SUBSTRATE_OPERATOR_WEIGHT:
+				OperatorName = CurrentOperator.SubUsage == SUBSTRATE_OPERATOR_SUBUSAGE_DECAL ? TEXT("ConvertToDecal") : TEXT("Weight");
+				AllowedListMask = OTV_WeightOp_AllowedList;
+				break;
+			case SUBSTRATE_OPERATOR_SELECT:
+				OperatorName = TEXT("Select");
+				AllowedListMask = OTV_SelectOp_AllowedList;
+				break;
+			case SUBSTRATE_OPERATOR_HORIZONTAL:
+				OperatorName = TEXT("Horizontal");
+				AllowedListMask = OTV_HorizoOp_AllowedList;
+				break;
+			case SUBSTRATE_OPERATOR_VERTICAL:
+				OperatorName = TEXT("Vertical");
+				AllowedListMask = OTV_VerticOp_AllowedList;
+				break;
+			case SUBSTRATE_OPERATOR_ADD:
+				OperatorName = TEXT("Add");
+				AllowedListMask = OTV_AddOp_AllowedList;
+				break;
+			case SUBSTRATE_OPERATOR_METALLICCORRECTION:
+				OperatorName = TEXT("MetallicCorrection");
+				AllowedListMask = OTV_MetallicCorrectionOp_AllowedList;
+				break;
+			default:
+				SubstrateTranslatorData.Errorf(FString::Printf(TEXT("Substrate error: unhandled operator type from ValidateOperatorFlow. (asset: %s).\r\n"), *SubstrateTranslatorData.GetAssetName()));
+				return false;
+			}
+
+			const uint32 FoundNotAllowedOperatorMask = SubTreeValidation.OperatorTypes & (~AllowedListMask);
+			if (FoundNotAllowedOperatorMask != 0)
+			{
+				FString NotAllowedOperatorNames;
+				NotAllowedOperatorNames += "{";
+				if (!!(FoundNotAllowedOperatorMask & OTV_Weight))
+				{
+					NotAllowedOperatorNames += TEXT("Weight ");
+				}
+				if (!!(FoundNotAllowedOperatorMask & OTV_Vertical))
+				{
+					NotAllowedOperatorNames += TEXT("Vertical ");
+				}
+				if (!!(FoundNotAllowedOperatorMask & OTV_Horizontal))
+				{
+					NotAllowedOperatorNames += TEXT("Horizontal ");
+				}
+				if (!!(FoundNotAllowedOperatorMask & OTV_Add))
+				{
+					NotAllowedOperatorNames += TEXT("Add ");
+				}
+				if (!!(FoundNotAllowedOperatorMask & OTV_Select))
+				{
+					NotAllowedOperatorNames += TEXT("Select ");
+				}
+				if (!!(FoundNotAllowedOperatorMask & OTV_MetallicCorrection))
+				{
+					NotAllowedOperatorNames += TEXT("MetallicCorrection ");
+				}
+				NotAllowedOperatorNames += "}";
+
+				SubstrateTranslatorData.Errorf(FString::Printf(TEXT("Substrate error: Operator %s cannot be used with the following operators flowing through %s. (asset: %s).\r\n"), *OperatorName, *NotAllowedOperatorNames, *SubstrateTranslatorData.GetAssetName()));
+				return false;
+			}
+			return true;
 		};
 
 		auto ValidateAllowedList = [&](FSubstrateOperator& CurrentOperator, FSubstrateTreeValidation SubstrateTreeValidation)
@@ -407,6 +544,11 @@ bool FSubstrateCompilationContext::SubstrateGenerateDerivedMaterialOperatorData(
 			{
 				OperatorName = TEXT("Weight");
 				AllowedListMask = MTV_WeightOp_AllowedList;
+			}
+			else if (CurrentOperator.OperatorType == SUBSTRATE_OPERATOR_METALLICCORRECTION)
+			{
+				OperatorName = TEXT("MetallicCorrection");
+				AllowedListMask = MTV_MetallicCorrectionOp_AllowedList;
 			}
 			else if (CurrentOperator.OperatorType == SUBSTRATE_OPERATOR_HORIZONTAL)
 			{
@@ -529,8 +671,20 @@ bool FSubstrateCompilationContext::SubstrateGenerateDerivedMaterialOperatorData(
 				Out = WalkOperators(SubstrateMaterialExpressionRegisteredOperators[CurrentOperator.LeftIndex]);
 				break;
 			}
+			case SUBSTRATE_OPERATOR_METALLICCORRECTION:
+			{
+				Out = WalkOperators(SubstrateMaterialExpressionRegisteredOperators[CurrentOperator.LeftIndex]);
+				if (Out.BSDFCount != 1)
+				{
+					// The metallic correction only has a meaning for the single BSDF it was authored for: blending several BSDFs then correcting the result cannot recover a correct BaseColor.
+					SubstrateTranslatorData.Errorf(FString::Printf(TEXT("Substrate error: the MetallicCorrection node must be fed a single BSDF, but %u BSDFs are flowing through it. (asset: %s).\r\n"), Out.BSDFCount, *SubstrateTranslatorData.GetAssetName()));
+					Out.bValid = false;
+				}
+				break;
+			}
 			case SUBSTRATE_OPERATOR_BSDF:
 			{
+				Out.BSDFCount = 1;
 				if (CurrentOperator.BSDFType == SUBSTRATE_BSDF_TYPE_UNLIT)
 				{
 					if (CurrentOperator.SubUsage == SUBSTRATE_OPERATOR_SUBUSAGE_NONE)
@@ -589,7 +743,11 @@ bool FSubstrateCompilationContext::SubstrateGenerateDerivedMaterialOperatorData(
 				break;
 			}
 			}
-			Out.bValid = ValidateAllowedList(CurrentOperator, Out);
+			Out.bValid = Out.bValid && ValidateAllowedList(CurrentOperator, Out);
+			Out.bValid = Out.bValid && ValidateOperatorFlow(CurrentOperator, Out);
+
+			// Now that the sub tree has been validated against the current operator, record the current operator for its parents.
+			Out.OperatorTypes |= GetOperatorTypeValidationFlag(CurrentOperator.OperatorType);
 			return Out;
 		};
 
@@ -634,6 +792,7 @@ bool FSubstrateCompilationContext::SubstrateGenerateDerivedMaterialOperatorData(
 				break;
 			}
 			case SUBSTRATE_OPERATOR_WEIGHT:
+			case SUBSTRATE_OPERATOR_METALLICCORRECTION:
 			{
 				WalkOperatorsForSimplification(SubstrateMaterialExpressionRegisteredOperators[CurrentOperator.LeftIndex]);
 				break;
@@ -762,6 +921,7 @@ bool FSubstrateCompilationContext::SubstrateGenerateDerivedMaterialOperatorData(
 					break;
 				}
 				case SUBSTRATE_OPERATOR_WEIGHT:
+				case SUBSTRATE_OPERATOR_METALLICCORRECTION:
 				{
 					WalkOperators(SubstrateMaterialExpressionRegisteredOperators[CurrentOperator.LeftIndex], bUseParameterBlending);
 					break;
@@ -846,6 +1006,7 @@ bool FSubstrateCompilationContext::SubstrateGenerateDerivedMaterialOperatorData(
 
 			// Operators with a single child
 			case SUBSTRATE_OPERATOR_WEIGHT:
+			case SUBSTRATE_OPERATOR_METALLICCORRECTION:
 			{
 				check(It.LeftIndex != INDEX_NONE);
 			}
@@ -862,6 +1023,7 @@ bool FSubstrateCompilationContext::SubstrateGenerateDerivedMaterialOperatorData(
 				switch (CurrentOperator.OperatorType)
 				{
 				case SUBSTRATE_OPERATOR_WEIGHT:
+				case SUBSTRATE_OPERATOR_METALLICCORRECTION:
 				{
 					CurrentOperator.MaxDistanceFromLeaves = SubstrateMaterialExpressionRegisteredOperators[CurrentOperator.LeftIndex].MaxDistanceFromLeaves + 1;
 					break;
@@ -926,6 +1088,7 @@ bool FSubstrateCompilationContext::SubstrateGenerateDerivedMaterialOperatorData(
 					break;
 				}
 				case SUBSTRATE_OPERATOR_WEIGHT:
+				case SUBSTRATE_OPERATOR_METALLICCORRECTION:
 				{
 					PopulateParameterBlendedSubtree(SubstrateMaterialExpressionRegisteredOperators[CurrentOperator.LeftIndex], RootOperator);
 					break;
@@ -963,6 +1126,7 @@ bool FSubstrateCompilationContext::SubstrateGenerateDerivedMaterialOperatorData(
 					break;
 				}
 				case SUBSTRATE_OPERATOR_WEIGHT:
+				case SUBSTRATE_OPERATOR_METALLICCORRECTION:
 				{
 					WalkOperators(SubstrateMaterialExpressionRegisteredOperators[CurrentOperator.LeftIndex]);
 					break;
@@ -1953,6 +2117,7 @@ bool FSubstrateTranslatorData::GenerateSubstrateTreeHLSLCode(bool bSubstrateFron
 											switch (CurrentOperator.OperatorType)
 											{
 											case SUBSTRATE_OPERATOR_WEIGHT:
+											case SUBSTRATE_OPERATOR_METALLICCORRECTION:
 											{
 												break; // NOP
 											}
@@ -2029,7 +2194,8 @@ bool FSubstrateTranslatorData::GenerateSubstrateTreeHLSLCode(bool bSubstrateFron
 							SubstrateTreeHLSL += FString::Printf(TEXT("\t// MaxDistanceFromLeaves = %d \n"), DistanceToLeaves);
 							for (auto& It : SubstrateCtx.SubstrateMaterialExpressionRegisteredOperators)
 							{
-								if (!It.IsDiscarded() && It.MaxDistanceFromLeaves == DistanceToLeaves)
+								// A metallic correction is not an operator of the shader tree, see FSubstrateTree::SubstrateMetallicCorrection.
+								if (!It.IsDiscarded() && It.MaxDistanceFromLeaves == DistanceToLeaves && It.OperatorType != SUBSTRATE_OPERATOR_METALLICCORRECTION)
 								{
 									SubstrateTreeHLSL += FString::Printf(TEXT("\t SubstrateTree.UpdateSingleOperatorCoverageTransmittance(%d /*operator index*/);\n"), It.Index);
 								}
@@ -2061,6 +2227,10 @@ bool FSubstrateTranslatorData::GenerateSubstrateTreeHLSLCode(bool bSubstrateFron
 											{
 												SubstrateTreeHLSL += FString::Printf(TEXT("\t SubstrateTree.UpdateAllBSDFWithBottomUpOperatorVisit_Weight(%d /*BSDFIndex*/, %d /*Op index*/, %d /*PreviousIsInputA*/);\n"), ClosureIndex, CurrentOperator.Index, 1);
 												break;
+											}
+											case SUBSTRATE_OPERATOR_METALLICCORRECTION:
+											{
+												break; // NOP: not an operator of the shader tree, the metallic correction is written onto its BSDF when the tree is built (see FSubstrateTree::SubstrateMetallicCorrection).
 											}
 											case SUBSTRATE_OPERATOR_HORIZONTAL:
 											{

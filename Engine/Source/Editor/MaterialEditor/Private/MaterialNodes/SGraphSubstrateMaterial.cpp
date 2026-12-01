@@ -93,6 +93,7 @@ static const TSharedRef<SWidget> InternalProcessOperator(
 	switch (Op.OperatorType)
 	{
 		case SUBSTRATE_OPERATOR_WEIGHT:
+		case SUBSTRATE_OPERATOR_METALLICCORRECTION:
 		{
 			const EStyleColor Color = bIsCurrent ? EStyleColor::AccentGreen : OverrideColor;
 			return InternalProcessOperator(CompilationOutput, CompilationOutput.Operators[Op.LeftIndex], OutputType, InGuid, Color, OutFeatureWidget);

@@ -1418,7 +1418,7 @@ class UMaterialExpressionSubstrateSelect : public UMaterialExpressionSubstrateBS
 	FExpressionInput B;
 
 	/**
-	 * If <= Threshold, A is selected, otherwise B is selected. (Default: 0))
+	 * If <= Threshold, A is selected, otherwise B is selected. (Default: 0)
 	 */
 	UPROPERTY()
 	FExpressionInput SelectValue;
@@ -1434,6 +1434,48 @@ class UMaterialExpressionSubstrateSelect : public UMaterialExpressionSubstrateBS
 	 * As of today, parameter blending must be used since a single Substrate Tree cannot be used with hair or slabs for instance.
 	 */
 	const bool bUseParameterBlending = true;
+
+	//~ Begin UMaterialExpression Interface
+#if WITH_EDITOR
+	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
+	virtual void Build(FMaterialEmitter& Emitter) override;
+	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
+	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
+	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
+	virtual bool IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard) override;
+	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
+	virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex) override;
+#endif
+	//~ End UMaterialExpression Interface
+};
+
+UCLASS(MinimalAPI, collapsecategories, hidecategories = Object, DisplayName = "Substrate Metallic Correction")
+class UMaterialExpressionSubstrateMetallicCorrection : public UMaterialExpressionSubstrateBSDF
+{
+	GENERATED_UCLASS_BODY()
+
+	/**
+	 * Substrate BSDF to apply the metallic correction to. See the metallic pin tool tip for more details.
+	 */
+	UPROPERTY()
+	FExpressionInput A;
+
+	/**
+	 * This node is accounted for when using GBufferFormat=0 (legacy blendable GBuffer), and for decals with any GBuffer format since they always convert to metalness when writing the DBuffer. Otherwise in adaptive mode it is a passthrough.
+	 * 
+	 * This node effectively enforces the single BSDF input to comply with the specified metallic value. This node can only take exactly one BSDF.
+	 * The same metallic value used to create the BSDF must be used as input here for the metallic conversion to be valid.
+	 * To this aim, the SubstrateShadingModel node must be used, or for a slab the SubstrateMetalnessToDiffuseAlbedoF0 node must be used as input.
+	 * This is useful to work around the Substrate automatic conversion to metal from F0 when exporting to the legacy GBuffer. 
+	 * When F0 is high (>0.4), Substrate derives a conductor, when F0 is low (<0.08) Substrate derives a dielectric.
+	 * With this node, it is possible to force a conductor look even when F0 is lower than 0.08, i.e. in the dielectric range.
+	 * This node is only needed when using the Legacy Blendable GBuffer with substrate for opaque surfaces or decals, and for decals with the Substrate Adaptive GBuffer.
+	 * It will be a pass through on opaque surfaces writing to the Substrate Adaptive GBuffer since, on those cases, everything works as expected.
+	 * Only the conversion of opaque surfaces to the Legacy Blendable GBuffer, and of decals to metalness, needs to be corrected.
+	 * (Default: 1, i.e. correcting to a conductor)
+	 */
+	UPROPERTY()
+	FExpressionInput Metallic;
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR

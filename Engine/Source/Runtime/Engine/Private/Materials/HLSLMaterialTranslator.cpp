@@ -14356,6 +14356,51 @@ int32 FHLSLMaterialTranslator::SubstrateWeightParameterBlending(int32 A, int32 W
 	);
 }
 
+int32 FHLSLMaterialTranslator::SubstrateMetallicCorrection(int32 A, int32 Metallic, int32 BSDFIndex)
+{
+	if (A == INDEX_NONE || Metallic == INDEX_NONE)
+	{
+		return INDEX_NONE;
+	}
+	return AddCodeChunk(
+		MCT_Substrate, TEXT("Parameters.%s.SubstrateMetallicCorrection(%s, %s, %d)"),
+		*Substrate::GetParametersSubstrateTreeName(SubstrateTranslatorData.CurrentSubstrateCompilationContext),
+		*GetParameterCode(A),
+		*GetParameterCode(Metallic),
+		BSDFIndex
+	);
+}
+
+int32 FHLSLMaterialTranslator::SubstrateMetallicCorrectionParameterBlending(int32 A, int32 Metallic, FSubstrateOperator* PromoteToOperator)
+{
+	if (A == INDEX_NONE || Metallic == INDEX_NONE)
+	{
+		return INDEX_NONE;
+	}
+
+	if (PromoteToOperator)
+	{
+		check(PromoteToOperator->Index != INDEX_NONE);
+		check(PromoteToOperator->BSDFIndex != INDEX_NONE);
+		return AddCodeChunk(
+			MCT_Substrate, TEXT("Parameters.%s.PromoteParameterBlendedBSDFToOperator(SubstrateMetallicCorrectionParameterBlending(%s, %s), %u, %u, %u, %u)"),
+			*Substrate::GetParametersSubstrateTreeName(SubstrateTranslatorData.CurrentSubstrateCompilationContext),
+			*GetParameterCode(A),
+			*GetParameterCode(Metallic),
+			PromoteToOperator->Index,
+			PromoteToOperator->BSDFIndex,
+			PromoteToOperator->LayerDepth,
+			PromoteToOperator->bIsBottom ? 1 : 0
+		);
+	}
+
+	return AddCodeChunk(
+		MCT_Substrate, TEXT("SubstrateMetallicCorrectionParameterBlending(%s, %s)"),
+		*GetParameterCode(A),
+		*GetParameterCode(Metallic)
+	);
+}
+
 int32 FHLSLMaterialTranslator::SubstrateSelectParameterBlending(int32 A, int32 B, int32 SelectValue, const FString& SharedLocalBasisIndexMacro, FSubstrateOperator* PromoteToOperator)
 {
 	if (A == INDEX_NONE || B == INDEX_NONE || SelectValue == INDEX_NONE)

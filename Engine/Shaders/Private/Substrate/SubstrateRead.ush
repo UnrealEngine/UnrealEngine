@@ -25,7 +25,7 @@ FSubstrateGBufferBSDF SubstrateReadGBufferBSDF(in FScreenSpaceData ScreenSpaceDa
 {
 	const FGBufferData GBuffer = ScreenSpaceData.GBuffer;
 
-	FSubstrateBSDF BSDF = (FSubstrateBSDF)0;
+	FSubstrateBSDF BSDF = GetInitialisedSubstrateBSDF();
 	float3x3 BSDFTangentBasis = (float3x3)0;
 	float BSDFAO = 0.0f;
 

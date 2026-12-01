@@ -205,6 +205,15 @@ void ApplyDBufferData(in FSubstrateDBuffer SubstrateDBufferData, inout FSubstrat
 					// We use MIN on F0 to nor remove too much energy when metallic is lowered and have smoother metallic gradient with low F0.
 					float SlabMetallic = F0ToMetallic(min(SLAB_F0(BSDF).r, min(SLAB_F0(BSDF).g, SLAB_F0(BSDF).b)));
 
+				#if SUBSTRATE_METALLICCORRECTION_SUPPORTED
+					// With a MetallicCorrection, the legacy BaseColor/Specular/Metallic of the slab are known exactly (see SubstrateSetMetallicCorrection).
+					// The decal is blended onto them in metalness space at the end, as the legacy GBuffer does.
+					const bool bHasMetallicCorrection = BSDF.MetallicCorrection >= 0.0f;
+					float3 CorrectedBaseColor	= BSDF.MetallicCorrectionBaseColor;
+					float  CorrectedSpecular	= BSDF.MetallicCorrectionSpecular;
+					float  CorrectedMetallic	= BSDF.MetallicCorrection;
+				#endif
+
 				#if SUBSTRATE_DBUFFER_RESPONSE_BASECOLOR || SUBSTRATE_DBUFFER_RESPONSE_ROUGHNESS
 					float3 DecalDiffuse;
 					float3 DecalF0;
@@ -272,6 +281,33 @@ void ApplyDBufferData(in FSubstrateDBuffer SubstrateDBufferData, inout FSubstrat
 						}
 					
 						SLAB_ANISOTROPY(BSDF) *= SubstrateDBufferData.OneMinusCoverage_Roughness;
+					}
+				#endif
+
+				#if SUBSTRATE_METALLICCORRECTION_SUPPORTED
+					// Replace the approximate DiffuseAlbedo/F0 blend above by the exact legacy blend in metalness space (see the legacy ApplyDBufferData below),
+					// and keep the metallic correction in sync with the blended metallic so that the export to the legacy GBuffer recovers the decal parameters.
+					FLATTEN
+					if (bHasMetallicCorrection)
+					{
+					#if SUBSTRATE_DBUFFER_RESPONSE_BASECOLOR
+						if (bAffectDiffuse)
+						{
+							CorrectedBaseColor = CorrectedBaseColor * SubstrateDBufferData.OneMinusCoverage_BaseColor + SubstrateDBufferData.BaseColor;
+						}
+					#endif
+					#if SUBSTRATE_DBUFFER_RESPONSE_ROUGHNESS
+						if (bAffectF0Rough)
+						{
+							CorrectedMetallic = CorrectedMetallic * SubstrateDBufferData.OneMinusCoverage_Roughness + SubstrateDBufferData.Metallic;
+							CorrectedSpecular = CorrectedSpecular * SubstrateDBufferData.OneMinusCoverage_Roughness + SubstrateDBufferData.Specular;
+						}
+					#endif
+						CorrectedMetallic = saturate(CorrectedMetallic);
+						ConvertFromMetalness(CorrectedBaseColor, CorrectedSpecular, CorrectedMetallic, SLAB_DIFFUSEALBEDO(BSDF), SLAB_F0(BSDF));
+						BSDF.MetallicCorrection				= CorrectedMetallic;
+						BSDF.MetallicCorrectionBaseColor	= CorrectedBaseColor;
+						BSDF.MetallicCorrectionSpecular		= CorrectedSpecular;
 					}
 				#endif
 				}

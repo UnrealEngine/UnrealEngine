@@ -57,6 +57,54 @@ namespace UE::MaterialSubstrateTreeTests
 		return Slab;
 	}
 
+	// Adds a metallic correction of Input forcing the given metallic.
+	static UMaterialExpressionSubstrateMetallicCorrection* AddMetallicCorrection(UMaterial& Material, UMaterialExpression* Input, float MetallicValue)
+	{
+		UMaterialExpressionConstant* Metallic = AddExpression<UMaterialExpressionConstant>(Material);
+		Metallic->R = MetallicValue;
+
+		UMaterialExpressionSubstrateMetallicCorrection* Correction = AddExpression<UMaterialExpressionSubstrateMetallicCorrection>(Material);
+		Correction->A.Connect(0, Input);
+		Correction->Metallic.Connect(0, Metallic);
+		return Correction;
+	}
+
+	// Returns the last argument of the first call to Function in HLSL, Function ending with the opening parenthesis of the
+	// call, or an empty string if there is no such call.
+	static FString GetLastCallArgument(const FString& HLSL, const TCHAR* Function)
+	{
+		const int32 Start = HLSL.Find(Function, ESearchCase::CaseSensitive);
+		if (Start == INDEX_NONE)
+		{
+			return FString();
+		}
+
+		const int32 ArgumentsStart = Start + FCString::Strlen(Function);
+		int32 LastArgumentStart = ArgumentsStart;
+		int32 Depth = 0;
+		for (int32 Index = ArgumentsStart; Index < HLSL.Len(); ++Index)
+		{
+			const TCHAR Character = HLSL[Index];
+			if (Character == TEXT('('))
+			{
+				++Depth;
+			}
+			else if (Character == TEXT(')'))
+			{
+				if (Depth == 0)
+				{
+					return HLSL.Mid(LastArgumentStart, Index - LastArgumentStart).TrimStartAndEnd();
+				}
+				--Depth;
+			}
+			else if (Character == TEXT(',') && Depth == 0)
+			{
+				LastArgumentStart = Index + 1;
+			}
+		}
+		return FString();
+	}
+
 	struct FFrontMaterialTranslation
 	{
 		// The HLSL evaluating the material in the pixel stage, empty when the translation failed.
@@ -223,6 +271,123 @@ bool FMaterialSubstrateTreeVerticalThicknessTest::RunTest(const FString& Paramet
 		UTEST_EQUAL(TEXT("Slabs with the default thickness"), CountOccurrences(HLSL, TEXT("/*Thickness*/ 0.0099999998f")), 2);
 		// The slabs of a blended tree all are the bottom layer the blend makes, otherwise only the base slab is.
 		UTEST_EQUAL(TEXT("Slabs at the bottom"), CountOccurrences(HLSL, TEXT("/*IsAtBottom*/ true")), bDefaultTreeIsBlended ? 4 : 3);
+	}
+	return true;
+}
+
+// Front material = metallic correction of a slab, directly or through a weight. Without parameter blending, the correction is
+// not an operator of the tree: it forces the metallic of the closure it applies to, whose index the translator finds
+// through the weight. The fully simplified tree blends it into its closure instead.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialSubstrateTreeMetallicCorrectionTest,
+	"System.Engine.Materials.Substrate.Tree.MetallicCorrection",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialSubstrateTreeMetallicCorrectionTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::MaterialSubstrateTreeTests;
+
+	if (!Substrate::IsSubstrateEnabled())
+	{
+		AddInfo(TEXT("Skipped: Substrate is disabled (r.Substrate=0)."));
+		return true;
+	}
+
+	for (EMaterialTranslatorProfile Profile : GProfiles)
+	{
+		for (const bool bThroughWeight : { false, true })
+		{
+			const TStrongObjectPtr<UMaterial> Material = NewTestMaterial(Profile);
+
+			UMaterialExpression* Corrected = AddSlab(*Material, FLinearColor::Red);
+			if (bThroughWeight)
+			{
+				UMaterialExpressionSubstrateWeight* Weight = AddExpression<UMaterialExpressionSubstrateWeight>(*Material);
+				Weight->A.Connect(0, Corrected);
+				Corrected = Weight;
+			}
+
+			const FFrontMaterialTranslation Translation = TranslateFrontMaterial(*this, *Material, AddMetallicCorrection(*Material, Corrected, 0.25f));
+			const FString& HLSL = Translation.HLSL;
+			const FString Case = FString::Printf(TEXT("[profile %d, through weight %d]"), (int32)Profile, bThroughWeight ? 1 : 0);
+
+			UTEST_EQUAL(Case + TEXT(" Closures of the default tree"), CountOccurrences(HLSL, TEXT("Parameters.SubstrateTree.PromoteParameterBlendedBSDFToOperator(")), 1);
+			UTEST_EQUAL(Case + TEXT(" Weights of the default tree"), CountOccurrences(HLSL, TEXT("Parameters.SubstrateTree.SubstrateWeight(")), bThroughWeight ? 1 : 0);
+			UTEST_EQUAL(Case + TEXT(" Corrections of the default tree"), CountOccurrences(HLSL, TEXT("Parameters.SubstrateTree.SubstrateMetallicCorrection(")), 1);
+			UTEST_EQUAL(Case + TEXT(" The correction applies to the only closure"), GetLastCallArgument(HLSL, TEXT("Parameters.SubstrateTree.SubstrateMetallicCorrection(")), FString(TEXT("0")));
+			UTEST_EQUAL(Case + TEXT(" Corrections of the fully simplified tree"), CountOccurrences(HLSL, TEXT("Parameters.SubstrateTreeFullySimplified.SubstrateMetallicCorrection(")), 0);
+			UTEST_EQUAL(Case + TEXT(" Parameter blended corrections"), CountOccurrences(HLSL, TEXT("SubstrateMetallicCorrectionParameterBlending(")), 1);
+		}
+	}
+	return true;
+}
+
+// Front material = parameter blended select between two metallic corrections of a slab. Each correction blends into the BSDF
+// the select makes, in both compilation contexts.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialSubstrateTreeMetallicCorrectionParameterBlendingTest,
+	"System.Engine.Materials.Substrate.Tree.MetallicCorrectionParameterBlending",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialSubstrateTreeMetallicCorrectionParameterBlendingTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::MaterialSubstrateTreeTests;
+
+	if (!Substrate::IsSubstrateEnabled())
+	{
+		AddInfo(TEXT("Skipped: Substrate is disabled (r.Substrate=0)."));
+		return true;
+	}
+
+	for (EMaterialTranslatorProfile Profile : GProfiles)
+	{
+		const TStrongObjectPtr<UMaterial> Material = NewTestMaterial(Profile);
+
+		UMaterialExpressionSubstrateSelect* Select = AddExpression<UMaterialExpressionSubstrateSelect>(*Material);
+		Select->A.Connect(0, AddMetallicCorrection(*Material, AddSlab(*Material, FLinearColor::Red), 0.25f));
+		Select->B.Connect(0, AddMetallicCorrection(*Material, AddSlab(*Material, FLinearColor::Green), 1.0f));
+
+		const FFrontMaterialTranslation Translation = TranslateFrontMaterial(*this, *Material, Select);
+		const FString& HLSL = Translation.HLSL;
+		const FString Case = FString::Printf(TEXT("[profile %d]"), (int32)Profile);
+
+		UTEST_EQUAL(Case + TEXT(" Closures of the default tree"), CountOccurrences(HLSL, TEXT("Parameters.SubstrateTree.PromoteParameterBlendedBSDFToOperator(")), 1);
+		UTEST_EQUAL(Case + TEXT(" Corrections of the default tree"), CountOccurrences(HLSL, TEXT("Parameters.SubstrateTree.SubstrateMetallicCorrection(")), 0);
+		UTEST_EQUAL(Case + TEXT(" Corrections of the fully simplified tree"), CountOccurrences(HLSL, TEXT("Parameters.SubstrateTreeFullySimplified.SubstrateMetallicCorrection(")), 0);
+		UTEST_EQUAL(Case + TEXT(" Parameter blended corrections, two per compilation context"), CountOccurrences(HLSL, TEXT("SubstrateMetallicCorrectionParameterBlending(")), 4);
+	}
+	return true;
+}
+
+// Front material = metallic correction of two slabs added together. The correction only has a meaning for a single BSDF,
+// so the translation fails.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialSubstrateTreeMetallicCorrectionTwoBSDFsTest,
+	"System.Engine.Materials.Substrate.Tree.MetallicCorrectionTwoBSDFs",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialSubstrateTreeMetallicCorrectionTwoBSDFsTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::MaterialSubstrateTreeTests;
+
+	if (!Substrate::IsSubstrateEnabled())
+	{
+		AddInfo(TEXT("Skipped: Substrate is disabled (r.Substrate=0)."));
+		return true;
+	}
+
+	for (EMaterialTranslatorProfile Profile : GProfiles)
+	{
+		const TStrongObjectPtr<UMaterial> Material = NewTestMaterial(Profile);
+
+		UMaterialExpressionSubstrateAdd* Add = AddExpression<UMaterialExpressionSubstrateAdd>(*Material);
+		Add->A.Connect(0, AddSlab(*Material, FLinearColor::Red));
+		Add->B.Connect(0, AddSlab(*Material, FLinearColor::Green));
+
+		Material->GetEditorOnlyData()->FrontMaterial.Connect(0, AddMetallicCorrection(*Material, Add, 1.0f));
+		Material->UpdateCachedExpressionData();
+		Material->RebuildShadingModelField();
+
+		FTranslation Translation;
+		const bool bTranslated = Translation.Translate(*Material);
+		const FString Case = FString::Printf(TEXT("[profile %d]"), (int32)Profile);
+
+		UTEST_FALSE(Case + TEXT(" The translation fails"), bTranslated);
+		UTEST_TRUE(Case + TEXT(" The error tells the correction must be fed a single BSDF"), Translation.HasError(TEXT("must be fed a single BSDF")));
 	}
 	return true;
 }

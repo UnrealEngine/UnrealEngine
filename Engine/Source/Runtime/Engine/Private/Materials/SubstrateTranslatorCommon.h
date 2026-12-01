@@ -42,6 +42,9 @@ FString GetParametersSubstrateTreeName(ESubstrateCompilationContext CompilationC
 FString GetSubstrateSharedLocalBasisIndexMacroInner(const FSubstrateRegisteredSharedLocalBasis& SharedLocalBasis, uint32 Mode);
 const TCHAR* GetSubstrateOperatorStr(int32 OperatorType);
 
+// Returns the index of the BSDF a metallic correction applies to in the Substrate tree, or INDEX_NONE if it cannot be found.
+int32 GetMetallicCorrectionBSDFIndex(TFunctionRef<const FSubstrateOperator*(int32)> GetOperator, const FSubstrateOperator& MetallicCorrection);
+
 
 /** Describe the simplification status.Once the material has been compiled, it can be used to understand if and how it has been simplified. */
 struct FSubstrateSimplificationStatus

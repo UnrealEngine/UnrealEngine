@@ -2029,7 +2029,7 @@ FSubstrateOperator* UMaterialExpressionSubstrateConvertToDecal::SubstrateGenerat
 	SubstrateOperator.SubUsage = SUBSTRATE_OPERATOR_SUBUSAGE_DECAL;
 	if (SubstrateTranslatorData.GetSubstrateTreeOutOfStackDepthOccurred())
 	{
-		return &SubstrateOperator; // Out ot stack space, return now to fail the compilation
+		return &SubstrateOperator; // Out of stack space, return now to fail the compilation
 	}
 
 	FExpressionInput TracedInput = DecalMaterial.GetTracedInput();
@@ -3074,7 +3074,7 @@ FSubstrateOperator* UMaterialExpressionSubstrateHorizontalMixing::SubstrateGener
 	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_HORIZONTAL, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), this->MaterialExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId(), bUseParameterBlending);
 	if (SubstrateTranslatorData.GetSubstrateTreeOutOfStackDepthOccurred())
 	{
-		return &SubstrateOperator; // Out ot stack space, return now to fail the compilation
+		return &SubstrateOperator; // Out of stack space, return now to fail the compilation
 	}
 
 	FExpressionInput TracedInputA = Background.GetTracedInput();
@@ -3275,7 +3275,7 @@ FSubstrateOperator* UMaterialExpressionSubstrateVerticalLayering::SubstrateGener
 	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_VERTICAL, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), this->MaterialExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId(), bUseParameterBlending);
 	if (SubstrateTranslatorData.GetSubstrateTreeOutOfStackDepthOccurred())
 	{
-		return &SubstrateOperator; // Out ot stack space, return now to fail the compilation
+		return &SubstrateOperator; // Out of stack space, return now to fail the compilation
 	}
 
 	FExpressionInput TracedInputTop = Top.GetTracedInput();
@@ -3455,7 +3455,7 @@ FSubstrateOperator* UMaterialExpressionSubstrateAdd::SubstrateGenerateMaterialTo
 	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_ADD, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), this->MaterialExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId(), bUseParameterBlending);
 	if (SubstrateTranslatorData.GetSubstrateTreeOutOfStackDepthOccurred())
 	{
-		return &SubstrateOperator; // Out ot stack space, return now to fail the compilation
+		return &SubstrateOperator; // Out of stack space, return now to fail the compilation
 	}
 
 	FExpressionInput TracedInputA = A.GetTracedInput();
@@ -3599,7 +3599,7 @@ FSubstrateOperator* UMaterialExpressionSubstrateWeight::SubstrateGenerateMateria
 	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_WEIGHT, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), this->MaterialExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId());
 	if (SubstrateTranslatorData.GetSubstrateTreeOutOfStackDepthOccurred())
 	{
-		return &SubstrateOperator; // Out ot stack space, return now to fail the compilation
+		return &SubstrateOperator; // Out of stack space, return now to fail the compilation
 	}
 
 	FExpressionInput TracedInputA = A.GetTracedInput();
@@ -3778,7 +3778,7 @@ FSubstrateOperator* UMaterialExpressionSubstrateSelect::SubstrateGenerateMateria
 	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_SELECT, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), this->MaterialExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId(), bUseParameterBlending);
 	if (SubstrateTranslatorData.GetSubstrateTreeOutOfStackDepthOccurred())
 	{
-		return &SubstrateOperator; // Out ot stack space, return now to fail the compilation
+		return &SubstrateOperator; // Out of stack space, return now to fail the compilation
 	}
 
 	FExpressionInput TracedInputA = A.GetTracedInput();
@@ -3804,6 +3804,141 @@ FSubstrateOperator* UMaterialExpressionSubstrateSelect::SubstrateGenerateMateria
 
 	// Since A or B can be used, we need to combine all their flag to support the most expenssive use case selected.
 	CombineFlagForParameterBlending(SubstrateOperator, OpA, OpB);
+
+	return &SubstrateOperator;
+}
+#endif // WITH_EDITOR
+
+
+
+UMaterialExpressionSubstrateMetallicCorrection::UMaterialExpressionSubstrateMetallicCorrection(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	struct FConstructorStatics
+	{
+		FText NAME_Substrate;
+		FConstructorStatics() : NAME_Substrate(LOCTEXT("Substrate Ops", "Substrate Operators")) {}
+	};
+	static FConstructorStatics ConstructorStatics;
+#if WITH_EDITORONLY_DATA
+	MenuCategories.Add(ConstructorStatics.NAME_Substrate);
+#endif
+}
+
+#if WITH_EDITOR
+int32 UMaterialExpressionSubstrateMetallicCorrection::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+{
+	if (!A.GetTracedInput().Expression)
+	{
+		return Compiler->Errorf(TEXT("Missing A input"));
+	}
+
+	Compiler->SubstrateTreeStackPush(this, 0);
+	int32 ACodeChunk = A.Compile(Compiler);
+	Compiler->SubstrateTreeStackPop();
+	int32 MetallicCodeChunk = Metallic.GetTracedInput().Expression ? Metallic.Compile(Compiler) : Compiler->Constant(1.0f);
+
+	int32 OutputCodeChunk = INDEX_NONE;
+	FSubstrateOperator& SubstrateOperator = Compiler->SubstrateCompilationGetOperator(Compiler->SubstrateTreeStackGetPathUniqueId());
+	if (SubstrateOperator.bUseParameterBlending)
+	{
+		// Propagate the parameter blended normal
+		FSubstrateOperator* Operator = Compiler->SubstrateCompilationGetOperatorFromIndex(SubstrateOperator.LeftIndex);
+		if (!Operator)
+		{
+			return Compiler->Errorf(TEXT("Missing input on metallic correction node."));
+		}
+		if (ACodeChunk == INDEX_NONE)
+		{
+			return Compiler->Errorf(TEXT("A input graph could not be evaluated for parameter blending."));
+		}
+		if (MetallicCodeChunk == INDEX_NONE)
+		{
+			return Compiler->Errorf(TEXT("Metallic input graph could not be evaluated for parameter blending."));
+		}
+
+		OutputCodeChunk = Compiler->SubstrateMetallicCorrectionParameterBlending(
+			ACodeChunk, MetallicCodeChunk,
+			SubstrateOperator.bRootOfParameterBlendingSubTree ? &SubstrateOperator : nullptr);
+
+		// Propagate the parameter blended normal
+		SubstrateOperator.BSDFRegisteredSharedLocalBasis = Operator->BSDFRegisteredSharedLocalBasis;
+	}
+	else
+	{
+		// Not an operator of the shader tree: it forces the metallic of the single BSDF it applies to, see FSubstrateTree::SubstrateMetallicCorrection.
+		const int32 BSDFIndex = Substrate::GetMetallicCorrectionBSDFIndex([Compiler](int32 Index) -> const FSubstrateOperator* { return Compiler->SubstrateCompilationGetOperatorFromIndex(Index); }, SubstrateOperator);
+		if (BSDFIndex == INDEX_NONE)
+		{
+			return Compiler->Errorf(TEXT("Substrate Metallic Correction could not find the single BSDF it applies to."));
+		}
+		OutputCodeChunk = Compiler->SubstrateMetallicCorrection(ACodeChunk, MetallicCodeChunk, BSDFIndex);
+	}
+
+	return OutputCodeChunk;
+}
+
+void UMaterialExpressionSubstrateMetallicCorrection::GetCaption(TArray<FString>& OutCaptions) const
+{
+	OutCaptions.Add(TEXT("Substrate Metallic Correction"));
+}
+
+EMaterialValueType UMaterialExpressionSubstrateMetallicCorrection::GetOutputValueType(int32 OutputIndex)
+{
+	return MCT_Substrate;
+}
+
+EMaterialValueType UMaterialExpressionSubstrateMetallicCorrection::GetInputValueType(int32 InputIndex)
+{
+	if (InputIndex == 0)
+	{
+		return MCT_Substrate;
+	}
+	return MCT_Float1;
+}
+
+bool UMaterialExpressionSubstrateMetallicCorrection::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
+{
+	return true;
+}
+
+void UMaterialExpressionSubstrateMetallicCorrection::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
+{
+	if (!SubstrateMaterialInfo.PushSubstrateTreeStack())
+	{
+		return;
+	}
+
+	FExpressionInput TracedInputA = A.GetTracedInput();
+	if (TracedInputA.Expression)
+	{
+		TracedInputA.Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, TracedInputA.OutputIndex);
+	}
+	SubstrateMaterialInfo.AddGuid(MaterialExpressionGuid);
+
+	SubstrateMaterialInfo.PopSubstrateTreeStack();
+}
+
+FSubstrateOperator* UMaterialExpressionSubstrateMetallicCorrection::SubstrateGenerateMaterialTopologyTree(
+	struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
+{
+	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_METALLICCORRECTION, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), this->MaterialExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId());
+	if (SubstrateTranslatorData.GetSubstrateTreeOutOfStackDepthOccurred())
+	{
+		return &SubstrateOperator; // Out of stack space, return now to fail the compilation
+	}
+
+	FExpressionInput TracedInputA = A.GetTracedInput();
+	UMaterialExpression* ChildAExpression = TracedInputA.Expression;
+	FSubstrateOperator* OpA = nullptr;
+	if (ChildAExpression)
+	{
+		SubstrateTranslatorData.SubstrateTreeStackPush(this, 0);
+		OpA = ChildAExpression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, this, TracedInputA.OutputIndex);
+		SubstrateTranslatorData.SubstrateTreeStackPop();
+		AssignOperatorIndexIfNotNull(SubstrateOperator.LeftIndex, OpA);
+	}
+	CombineFlagForParameterBlending(SubstrateOperator, OpA);
 
 	return &SubstrateOperator;
 }

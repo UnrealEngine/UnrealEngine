@@ -1123,8 +1123,8 @@ FExportResult SubstrateMaterialExportOut(
 			BSDF_SETHASSPECPROFILE(CurrentBSDF, 0);
 		#endif
 
-			Out.BaseColorPostCoverage	= SubstrateGetBSDFBaseColor(CurrentBSDF)	* CurrentBSDF.LuminanceWeightV;
 			Out.BaseColor				= SubstrateGetBSDFBaseColor(CurrentBSDF);
+			Out.BaseColorPostCoverage	= Out.BaseColor								* CurrentBSDF.LuminanceWeightV;
 			Out.WorldNormal				= N;
 			Out.EmissiveLuminance		= BSDF_GETEMISSIVE(CurrentBSDF)				* CurrentBSDF.LuminanceWeightV;
 			Out.Specular				= SubstrateGetBSDFSpecular(CurrentBSDF);
