@@ -1,6 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 "use strict"
 
+// A path on this server to go to after sign-in, or '/': the rules of sanitizeRedirect (okta-oauth.ts)
+function safeRedirect(value) {
+	if (!value || !value.startsWith('/') || value.startsWith('//') || value.startsWith('/\\') || /[\x00-\x1f]/.test(value)) {
+		return '/'
+	}
+	return value
+}
+
 $(async () => {
 
 	const $ldapForm = $('.login-form .ldap-form');
@@ -70,7 +78,7 @@ $(async () => {
 			var urlParams = new URLSearchParams(window.location.search);
 			var redirectString = "/"
 			if (urlParams.has("redirect")) {
-				redirectString = decodeURIComponent(urlParams.get("redirect"))
+				redirectString = safeRedirect(decodeURIComponent(urlParams.get("redirect")))
 			}
 
 			// Retrieve preserved hash from sessionStorage
