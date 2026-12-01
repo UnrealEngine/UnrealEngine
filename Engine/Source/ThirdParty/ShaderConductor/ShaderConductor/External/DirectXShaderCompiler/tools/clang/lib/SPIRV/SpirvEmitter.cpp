@@ -16959,14 +16959,6 @@ bool SpirvEmitter::spirvToolsOptimize(std::vector<uint32_t> *mod,
     // Add propagation of volatile semantics passes.
     optimizer.RegisterPass(spvtools::CreateSpreadVolatileSemanticsPass());
 
-    // UE Change Begin: Sort globals into a canonical order
-    // Constants are defined in the order the code that uses them is met, even
-    // if that code is optimized away.  Sort the types, constants and global
-    // variables by what they are, so that the compact ID pass below gives the
-    // same ids to modules that have the same code.
-    optimizer.RegisterPass(spvtools::CreateSortGlobalsPass());
-    // UE Change End: Sort globals into a canonical order
-
     // Add compact ID pass.
     optimizer.RegisterPass(spvtools::CreateCompactIdsPass());
   } else {
@@ -17048,10 +17040,6 @@ bool SpirvEmitter::spirvToolsLegalize(std::vector<uint32_t> *mod,
     optimizer.RegisterPass(
         spvtools::CreateAggressiveDCEPass(spirvOptions.preserveInterface));
   }
-  // UE Change Begin: Sort globals into a canonical order
-  // See spirvToolsOptimize: this covers the modules that are not optimized.
-  optimizer.RegisterPass(spvtools::CreateSortGlobalsPass());
-  // UE Change End: Sort globals into a canonical order
   optimizer.RegisterPass(spvtools::CreateCompactIdsPass());
   optimizer.RegisterPass(spvtools::CreateSpreadVolatileSemanticsPass());
   if (spirvOptions.fixFuncCallArguments) {
