@@ -2268,6 +2268,97 @@ namespace UnrealGameSync.Tests
 		}
 
 		[Fact]
+		public void AStreamMirroredInARepositoryOfItsOwnGetsItsOwnMirror()
+		{
+			// As //Game/Main's UnrealGameSync.ini, which every Game stream gets a copy of
+			ConfigFile project = new ConfigFile();
+			project.Parse(new[]
+			{
+				"[Lore]",
+				"Remote=lore.example.com/Game",
+				"+StreamRemote=(Stream=\"//Game/Dev-Secure\", Remote=\"lore.example.com/secure/dev-secure\")",
+				"+StreamRemote=(Stream=\"//Game/Dev-Empty\", Remote=\"\")",
+				"+StreamRemote=(Remote=\"lore.example.com/NoStream\")",
+			});
+
+			Assert.Equal("lore.example.com/secure/dev-secure", LoreWorkspace.GetConfiguredRemote("//Game/Dev-Secure", project, null));
+			Assert.Equal("lore.example.com/secure/dev-secure", LoreWorkspace.GetConfiguredRemote("//game/dev-secure/", project, null));
+			Assert.Equal("lore.example.com/Game", LoreWorkspace.GetConfiguredRemote("//Game/Main", project, null));
+			Assert.Equal("lore.example.com/Game", LoreWorkspace.GetConfiguredRemote("//Game/Dev-Secure-Staging", project, null));
+			Assert.Equal("lore.example.com/Game", LoreWorkspace.GetConfiguredRemote("//Game/Dev-Empty", project, null));
+
+			// The Lore branch is still the stream's name
+			Assert.Equal("Dev-Secure", LoreWorkspace.GetMirrorBranch("//Game/Dev-Secure"));
+
+			// The project's mirror for the stream wins over the user's for the depot (eg. one left over from an earlier setup)...
+			LoreMirrorSettings[] depotMirror = { new LoreMirrorSettings { Depot = "Game", Remote = "lore.example.com/UserGame" } };
+			Assert.Equal("lore.example.com/secure/dev-secure", LoreWorkspace.GetConfiguredRemote("//Game/Dev-Secure", project, depotMirror));
+			Assert.Equal("lore.example.com/UserGame", LoreWorkspace.GetConfiguredRemote("//Game/Main", project, depotMirror));
+
+			// ...and the user's for the stream wins over both; a stream entry doesn't match other streams or count as a depot entry
+			LoreMirrorSettings[] streamMirrors =
+			{
+				new LoreMirrorSettings { Depot = "//Game/Dev-Secure", Remote = " lore.example.com/MySecure " },
+				new LoreMirrorSettings { Depot = "//Lyra/Dev-Thing", Remote = "lore.example.com/LyraThing" },
+				new LoreMirrorSettings { Depot = "//Game/Dev-Blank", Remote = " " },
+				new LoreMirrorSettings { Depot = "Game", Remote = "lore.example.com/UserGame" },
+			};
+			Assert.Equal("lore.example.com/MySecure", LoreWorkspace.GetConfiguredRemote("//Game/Dev-Secure", project, streamMirrors));
+			Assert.Equal("lore.example.com/UserGame", LoreWorkspace.GetConfiguredRemote("//Game/Dev-Blank", project, streamMirrors));
+			Assert.Equal("lore.example.com/LyraThing", LoreWorkspace.GetConfiguredRemote("//Lyra/Dev-Thing", null, streamMirrors));
+			Assert.Null(LoreWorkspace.GetConfiguredRemote("//Lyra/Main", null, streamMirrors));
+			Assert.False(LoreWorkspace.IsLoreAvailable("//Lyra/Main", null, streamMirrors));
+
+			// A workspace switched to Lore mode keeps the mirror it was switched with (eg. one passed as -Remote=), over every configured one
+			UserWorkspaceSettings switched = new UserWorkspaceSettings { Lore = new LoreWorkspaceSettings { Remote = "lore.example.com/switched-with" } };
+			Assert.Equal("lore.example.com/switched-with", LoreWorkspace.GetRemote(switched, "//Game/Dev-Secure", project, depotMirror));
+			Assert.Equal("lore.example.com/switched-with", LoreWorkspace.GetRemote(switched, "//Game/Main", project, streamMirrors));
+		}
+
+		[Fact]
+		public void ALoreStreamSwitchIsRefusedOnlyIntoOrOutOfAStreamWithAMirrorOfItsOwn()
+		{
+			ConfigFile project = new ConfigFile();
+			project.Parse(new[]
+			{
+				"[Lore]",
+				"Remote=lore.example.com/Game",
+				"+StreamRemote=(Stream=\"//Game/Dev-Secure\", Remote=\"lore.example.com/secure/dev-secure\")",
+			});
+			const string game = "https://lore.example.com/Game/";
+			const string secure = "lore.example.com/secure/dev-secure";
+
+			// Out of and into the stream with a mirror of its own: refused, naming the stream's mirror
+			string? outOf = LoreWorkspace.GetStreamSwitchMirrorConflict("//Game/Dev-Secure", "//Game/Main", secure, project, null);
+			Assert.NotNull(outOf);
+			Assert.Contains("lore.example.com/Game", outOf, StringComparison.Ordinal);
+			string? into = LoreWorkspace.GetStreamSwitchMirrorConflict("//Game/Main", "//Game/Dev-Secure", game, project, null);
+			Assert.NotNull(into);
+			Assert.Contains(secure, into, StringComparison.Ordinal);
+
+			// Between the depot's other streams: as before, even with a mirror URL that doesn't match the configured one (eg. passed as -Remote=)
+			Assert.Null(LoreWorkspace.GetStreamSwitchMirrorConflict("//Game/Main", "//Game/Release-1.0", game, project, null));
+			Assert.Null(LoreWorkspace.GetStreamSwitchMirrorConflict("//Game/Main", "//Game/Release-1.0", "lore-alias.example.com/Game", project, null));
+
+			// The user's mirror for a stream counts as one of its own too
+			LoreMirrorSettings[] mirrors = { new LoreMirrorSettings { Depot = "//Game/Dev-Mine", Remote = "lore.example.com/mine" } };
+			Assert.NotNull(LoreWorkspace.GetStreamSwitchMirrorConflict("//Game/Main", "//Game/Dev-Mine", game, project, mirrors));
+			Assert.Null(LoreWorkspace.GetStreamSwitchMirrorConflict("//Game/Main", "//Game/Dev-Mine", "lore.example.com/mine", project, mirrors));
+		}
+
+		[Fact]
+		public void MirrorUrlsMatchIgnoringCaseSchemeAndTrailingSlash()
+		{
+			Assert.True(LoreWorkspace.IsSameRemote("lore.example.com/Game", "https://LORE.example.com/game/"));
+			Assert.True(LoreWorkspace.IsSameRemote(" lore.example.com/Game ", "lore.example.com/Game"));
+			Assert.False(LoreWorkspace.IsSameRemote("lore.example.com/Game", "lore.example.com/secure/dev-secure"));
+
+			// Unknown on either side doesn't block (eg. a stream with no mirror configured), as before
+			Assert.True(LoreWorkspace.IsSameRemote(null, "lore.example.com/Game"));
+			Assert.True(LoreWorkspace.IsSameRemote("lore.example.com/Game", ""));
+		}
+
+		[Fact]
 		public void LoreSettingsDroppedWhileTheGuiHasTheWorkspaceOpenStay()
 		{
 			EpicGames.Core.DirectoryReference root = CreateLoreModeWorkspace(781768);

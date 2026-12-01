@@ -1520,7 +1520,7 @@ namespace UnrealGameSync
 			bool hasMirror = _settings != null && ProjectInfo != null && LoreWorkspace.GetRemote(_workspaceSettings, ProjectInfo.StreamName, _perforceMonitor?.LatestProjectConfigFile, _settings.Global.LoreMirrors) != null;
 			return new ToolStripItem[]
 			{
-				new ToolStripMenuItem("Switch to Lore Mode...", null, (s, e) => SwitchToLoreMode()) { Enabled = idle && !loreMode && hasMirror, ToolTipText = hasMirror ? "Sync this workspace from the Lore mirror of the stream instead of Perforce ('ugs backend lore')" : "No Lore mirror is configured for this stream ([Lore] Remote= in the project's UnrealGameSync.ini)" },
+				new ToolStripMenuItem("Switch to Lore Mode...", null, (s, e) => SwitchToLoreMode()) { Enabled = idle && !loreMode && hasMirror, ToolTipText = hasMirror ? "Sync this workspace from the Lore mirror of the stream instead of Perforce ('ugs backend lore')" : "No Lore mirror is configured for this stream ([Lore] Remote=, or +StreamRemote= for this stream, in the project's UnrealGameSync.ini)" },
 				new ToolStripMenuItem("Switch Back to Perforce Mode...", null, (s, e) => SwitchToPerforceMode()) { Enabled = idle && loreMode, ToolTipText = "Sync this workspace through Perforce again ('ugs backend perforce')" },
 				new ToolStripSeparator(),
 				new ToolStripMenuItem("Check Workspace Files...", null, (s, e) => CheckLoreWorkspace()) { Enabled = idle && loreMode, ToolTipText = "Find files Perforce changed outside UGS, eg. P4V's Get Latest ('ugs lore-check')" },
@@ -1774,7 +1774,7 @@ namespace UnrealGameSync
 			string? remote = LoreWorkspace.GetRemote(_workspaceSettings, ProjectInfo.StreamName, _perforceMonitor?.LatestProjectConfigFile, _settings.Global.LoreMirrors);
 			if (remote == null)
 			{
-				MessageBox.Show(ParentForm, $"No Lore mirror is configured for {ProjectInfo.StreamName} ([Lore] Remote= in the project's UnrealGameSync.ini).", "Lore Login", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+				MessageBox.Show(ParentForm, $"No Lore mirror is configured for {ProjectInfo.StreamName} ([Lore] Remote=, or +StreamRemote= for this stream, in the project's UnrealGameSync.ini).", "Lore Login", MessageBoxButtons.OK, MessageBoxIcon.Warning);
 				return;
 			}
 			LoreAccessResult? access = null;

@@ -414,6 +414,13 @@ namespace UnrealGameSync.Lore
 				throw new LoreCommandException($"The workspace's Lore mirror ({current.Remote}) only has {LoreWorkspace.GetDepotName(currentStream)} streams; switch the workspace to Perforce mode to use {streamName}.");
 			}
 
+			// A stream in the same depot can still be mirrored in another repository
+			string? mirrorConflict = LoreWorkspace.GetStreamSwitchMirrorConflict(currentStream, streamName, current.Remote, context.ProjectConfig, context.GlobalSettings.Global.LoreMirrors);
+			if (mirrorConflict != null)
+			{
+				throw new LoreCommandException(mirrorConflict);
+			}
+
 			string clientStream = current.ClientStream ?? currentStream ?? streamName;
 
 			// Prototype (LoreSyncedRecords): a workspace that records synced files switches like Perforce mode: the client moves now, and the next

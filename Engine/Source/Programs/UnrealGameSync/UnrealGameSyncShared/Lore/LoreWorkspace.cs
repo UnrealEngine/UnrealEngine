@@ -1270,23 +1270,114 @@ namespace UnrealGameSync.Lore
 		}
 
 		/// <summary>
-		/// The Lore mirror configured for a workspace's stream, or null (then Lore mode isn't offered). The user's settings (mirrors by depot,
-		/// Options > Application Settings) come first, then the project's UGS configuration ([Lore] Remote=, eg. in Build/UnrealGameSync.ini).
+		/// The Lore mirror configured for a workspace's stream, or null (then Lore mode isn't offered). The most specific setting wins:
+		/// <list type="number">
+		/// <item>the user's mirror for the stream (a LoreMirrors entry whose Depot is a stream path, eg. //Depot/Dev-Secure)</item>
+		/// <item>the project's mirror for the stream ([Lore] +StreamRemote=(Stream="//Depot/Dev-Secure", Remote="..."), eg. in
+		/// Build/UnrealGameSync.ini), for a stream mirrored in a repository of its own</item>
+		/// <item>the user's mirror for the stream's depot (a LoreMirrors entry whose Depot is a depot name, eg. Depot)</item>
+		/// <item>the project's mirror ([Lore] Remote=)</item>
+		/// </list>
 		/// </summary>
 		public static string? GetConfiguredRemote(string? streamName, ConfigFile? projectConfig, IEnumerable<LoreMirrorSettings>? userMirrors)
 		{
-			if (streamName != null && userMirrors != null)
+			if (streamName != null)
 			{
 				string depot = GetDepotName(streamName);
-				LoreMirrorSettings? mirror = userMirrors.FirstOrDefault(x => x.Depot.Trim().TrimStart('/').Equals(depot, StringComparison.OrdinalIgnoreCase) && !String.IsNullOrWhiteSpace(x.Remote));
-				if (mirror != null)
+
+				string? streamRemote = GetStreamSpecificRemote(streamName, projectConfig, userMirrors);
+				if (streamRemote != null)
 				{
-					return mirror.Remote.Trim();
+					return streamRemote;
+				}
+
+				LoreMirrorSettings? userDepotMirror = userMirrors?.FirstOrDefault(x => !IsStreamPath(x.Depot) && x.Depot.Trim().TrimStart('/').Equals(depot, StringComparison.OrdinalIgnoreCase) && !String.IsNullOrWhiteSpace(x.Remote));
+				if (userDepotMirror != null)
+				{
+					return userDepotMirror.Remote.Trim();
 				}
 			}
 			string? remote = projectConfig?.GetValue("Lore.Remote", null);
 			return String.IsNullOrWhiteSpace(remote) ? null : remote.Trim();
 		}
+
+		// The mirror set for this one stream (the user's entry for it, then the project's [Lore] +StreamRemote=), or null
+		static string? GetStreamSpecificRemote(string streamName, ConfigFile? projectConfig, IEnumerable<LoreMirrorSettings>? userMirrors)
+		{
+			string stream = NormalizeStreamName(streamName);
+			LoreMirrorSettings? userStreamMirror = userMirrors?.FirstOrDefault(x => IsStreamPath(x.Depot) && NormalizeStreamName(x.Depot).Equals(stream, StringComparison.OrdinalIgnoreCase) && !String.IsNullOrWhiteSpace(x.Remote));
+			return (userStreamMirror != null) ? userStreamMirror.Remote.Trim() : GetProjectStreamRemote(stream, projectConfig);
+		}
+
+		/// <summary>
+		/// Why a workspace in Lore mode, syncing from <paramref name="currentRemote"/>, can't switch from <paramref name="currentStream"/> to
+		/// <paramref name="targetStream"/> of the same depot, or null if it can. Only a stream with a mirror of its own (eg. //Depot/Dev-Secure
+		/// in its own repository), on either side, is checked; between the depot's other streams, switching works as before whatever the
+		/// workspace's mirror URL looks like.
+		/// </summary>
+		public static string? GetStreamSwitchMirrorConflict(string? currentStream, string targetStream, string? currentRemote, ConfigFile? projectConfig, IEnumerable<LoreMirrorSettings>? userMirrors)
+		{
+			bool hasOwnMirror = GetStreamSpecificRemote(targetStream, projectConfig, userMirrors) != null || (currentStream != null && GetStreamSpecificRemote(currentStream, projectConfig, userMirrors) != null);
+			if (!hasOwnMirror)
+			{
+				return null;
+			}
+			string? targetRemote = GetConfiguredRemote(targetStream, projectConfig, userMirrors);
+			if (IsSameRemote(targetRemote, currentRemote))
+			{
+				return null;
+			}
+			return $"{targetStream} is mirrored in {targetRemote}, not in the workspace's Lore mirror ({currentRemote}); switch the workspace to Perforce mode to use it.";
+		}
+
+		// The project's [Lore] +StreamRemote= entry for a stream (normalized), or null
+		static string? GetProjectStreamRemote(string stream, ConfigFile? projectConfig)
+		{
+			string[]? entries = projectConfig?.GetValues("Lore.StreamRemote", null);
+			if (entries != null)
+			{
+				foreach (string entry in entries)
+				{
+					ConfigObject obj = new ConfigObject(entry);
+					string? entryStream = obj.GetValue("Stream", null);
+					string? entryRemote = obj.GetValue("Remote", null);
+					if (!String.IsNullOrWhiteSpace(entryStream) && !String.IsNullOrWhiteSpace(entryRemote) && NormalizeStreamName(entryStream).Equals(stream, StringComparison.OrdinalIgnoreCase))
+					{
+						return entryRemote.Trim();
+					}
+				}
+			}
+			return null;
+		}
+
+		/// <summary>
+		/// Whether two mirror URLs name the same repository (ignoring case, the scheme and a trailing slash); a missing one matches any
+		/// </summary>
+		public static bool IsSameRemote(string? remote, string? otherRemote)
+		{
+			if (String.IsNullOrWhiteSpace(remote) || String.IsNullOrWhiteSpace(otherRemote))
+			{
+				return true;
+			}
+			return NormalizeRemote(remote).Equals(NormalizeRemote(otherRemote), StringComparison.OrdinalIgnoreCase);
+		}
+
+		static string NormalizeRemote(string remote)
+		{
+			string normalized = remote.Trim();
+			int scheme = normalized.IndexOf("://", StringComparison.Ordinal);
+			if (scheme >= 0)
+			{
+				normalized = normalized.Substring(scheme + 3);
+			}
+			return normalized.TrimEnd('/');
+		}
+
+		// Whether a mirror setting's Depot names a stream (//Depot/Stream) rather than a depot (Depot, //Depot)
+		static bool IsStreamPath(string depotOrStream) => depotOrStream.Trim().Trim('/').Contains('/', StringComparison.Ordinal);
+
+		// A stream path as //Depot/Stream, for comparisons
+		static string NormalizeStreamName(string streamName) => "//" + streamName.Trim().Trim('/');
 
 		/// <summary>
 		/// Whether a workspace on this stream can switch to Lore mode: a mirror is configured for it

@@ -73,10 +73,11 @@ namespace UnrealGameSync
 	}
 
 	/// <summary>
-	/// The Lore mirror of a depot's streams (see UnrealGameSync.Lore.LoreWorkspace.GetConfiguredRemote)
+	/// The Lore mirror of a depot's streams, or of one stream (see UnrealGameSync.Lore.LoreWorkspace.GetConfiguredRemote)
 	/// </summary>
 	public class LoreMirrorSettings
 	{
+		// A depot name (Depot) for all its streams, or a stream path (//Depot/Dev-Secure) for one stream, which wins over its depot's
 		public string Depot { get; set; } = "";
 		public string Remote { get; set; } = "";
 	}
@@ -99,7 +100,8 @@ namespace UnrealGameSync
 		// Lore mode (UnrealGameSync.Lore) is offered only when enabled; workspaces already in Lore mode keep working either way
 		public bool EnableLoreMode { get; set; } = false;
 
-		// Lore mirrors by depot; they take precedence over a project's [Lore] Remote=
+		// Lore mirrors by depot or stream; a stream's wins, then a project's [Lore] +StreamRemote= for the stream, then a depot's, then a
+		// project's [Lore] Remote=
 		public List<LoreMirrorSettings> LoreMirrors { get; init; } = new List<LoreMirrorSettings>();
 
 		// After each Lore sync, record the files Lore wrote at the sync's changelist in Perforce's have table, so checkouts get the right
