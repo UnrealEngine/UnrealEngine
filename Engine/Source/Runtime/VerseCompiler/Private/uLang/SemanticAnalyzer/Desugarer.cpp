@@ -1719,7 +1719,7 @@ private:
                         }
                         else
                         {
-                            uLang::TSRef<uLang::CExprString> StringLiteralAst = uLang::TSRef<uLang::CExprString>::New(Char.AsString());
+                            uLang::TSRef<uLang::CExprString> StringLiteralAst = AddMapping(*Interpolant, uLang::TSRef<uLang::CExprString>::New(Char.AsString()));
                             TailString = StringLiteralAst;
                             DesugaredChildren.Add(uLang::Move(StringLiteralAst));
                         }
