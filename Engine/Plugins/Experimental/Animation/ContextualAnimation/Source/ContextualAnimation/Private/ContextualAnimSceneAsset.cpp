@@ -2,6 +2,7 @@
 
 #include "ContextualAnimSceneAsset.h"
 #include "Animation/AnimMontage.h"
+#include "Animation/AnimSequence.h"
 #include "BonePose.h"
 #include "ContextualAnimUtilities.h"
 #include "ContextualAnimSelectionCriterion.h"
@@ -483,6 +484,40 @@ void UContextualAnimSceneAsset::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	PrecomputeData();
 }
 
+#if WITH_EDITORONLY_DATA
+void UContextualAnimSceneAsset::AppendToClassSchema(FAppendToClassSchemaContext& Context)
+{
+	Super::AppendToClassSchema(Context);
+
+	// Change this guid when PrecomputeData changes the data it saves, so cooked scene assets are rebuilt.
+	static const FGuid PrecomputeDataVersion(0x6C1E2A94, 0x3B7D4F08, 0x9D5AE2B4, 0x7C0F9A31);
+	Context.Update(&PrecomputeDataVersion, sizeof(PrecomputeDataVersion));
+}
+#endif
+
+#if WITH_EDITOR
+// Pose extraction falls back to raw data until a sequence's compressed data is cached, so the precomputed tracks
+// would otherwise follow the compression timing instead of sampling the compressed data the game plays.
+static void CacheCompressedAnimationData(UAnimSequenceBase* Animation)
+{
+	if (Animation == nullptr)
+	{
+		return;
+	}
+
+	TArray<UAnimationAsset*> AnimationAssets;
+	AnimationAssets.Add(Animation);
+	Animation->GetAllAnimationSequencesReferred(AnimationAssets, true /* bRecursive */);
+	for (UAnimationAsset* AnimationAsset : AnimationAssets)
+	{
+		if (UAnimSequence* Sequence = Cast<UAnimSequence>(AnimationAsset))
+		{
+			Sequence->CacheDerivedDataForCurrentPlatform();
+		}
+	}
+}
+#endif // WITH_EDITOR
+
 void UContextualAnimSceneAsset::PrecomputeData()
 {
 	if(!HasValidData())
@@ -507,6 +542,9 @@ void UContextualAnimSceneAsset::PrecomputeData()
 				AnimTrack.SectionIdx = SectionIdx;
 				AnimTrack.AnimSetIdx = SetIdx;
 				AnimTrack.AnimTrackIdx = TrackIdx;
+#if WITH_EDITOR
+				CacheCompressedAnimationData(AnimTrack.GetAnimation_Ensured());
+#endif
 			}
 		}
 

@@ -315,6 +315,10 @@ public:
 
 	UE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 
+#if WITH_EDITORONLY_DATA
+	UE_API static void AppendToClassSchema(FAppendToClassSchemaContext& Context);
+#endif
+
 	UE_API void PrecomputeData();
 	
 	UE_API void ForEachAnimTrack(FForEachAnimTrackFunction Function) const;
