@@ -18,3 +18,27 @@ struct FRigVMRegistryTestStruct
 	UPROPERTY()
 	float Value = 0.0f;
 };
+
+/** The parent of the test class root, so its Blueprint children are not covered by the root */
+UCLASS(Blueprintable, HideDropdown)
+class URigVMRegistryTestParentObject : public UObject
+{
+	GENERATED_BODY()
+};
+
+/**
+ * Registered with ClassAndChildrenIncludingNonNative by the non-native class tests alone, so Blueprint children of it become types
+ * without touching a class any other system registers.
+ */
+UCLASS(Blueprintable, HideDropdown)
+class URigVMRegistryTestRootObject : public URigVMRegistryTestParentObject
+{
+	GENERATED_BODY()
+};
+
+/** A native child of the test class root */
+UCLASS(HideDropdown)
+class URigVMRegistryTestNativeChildObject : public URigVMRegistryTestRootObject
+{
+	GENERATED_BODY()
+};

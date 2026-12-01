@@ -41,6 +41,7 @@
 #include "UAF/Attributes/UAFAttributeSchemaRegistry.h"
 #include "UAF/ValueRuntime/ValueRuntimeRegistry.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Engine/DataAsset.h"
 #include "Module/UAFSystemAssetData.h"
 #include "UAF/UAFAssetFactory.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
@@ -85,6 +86,7 @@ namespace UE::UAF
 			{ UUAFBlendMask::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
 			{ UUAFBlendProfile::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
 			{ UCharacterMovementComponent::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
+			{ UPrimaryDataAsset::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::ClassAndChildrenIncludingNonNative },
 		};
 
 		RigVMRegistry.RegisterObjectTypes(AllowedObjectTypes);

@@ -305,6 +305,12 @@ bool URigVMSchema::SupportsExternalVariable_NoLock(URigVMController* InControlle
 	if(InExternalVariable)
 	{
 		TRigVMTypeIndex Type = InRegistry->GetTypeIndex_NoLock(InExternalVariable->GetExtendedCPPType(), const_cast<UObject*>(InExternalVariable->GetCPPTypeObject()));
+		if (Type == INDEX_NONE && InExternalVariable->GetCPPTypeObject())
+		{
+			// A Blueprint class becomes a type only when something asks for it
+			const FRigVMTemplateArgumentType ArgumentType(InExternalVariable->GetExtendedCPPType(), const_cast<UObject*>(InExternalVariable->GetCPPTypeObject()));
+			Type = InRegistry->FindOrAddType_NoLock(ArgumentType);
+		}
 		if(Type == INDEX_NONE)
 		{
 			return false;
