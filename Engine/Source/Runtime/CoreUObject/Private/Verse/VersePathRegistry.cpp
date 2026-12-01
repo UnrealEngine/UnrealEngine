@@ -27,29 +27,6 @@
 DEFINE_LOG_CATEGORY(LogVersePathRegistry);
 LLM_DEFINE_STATIC_TAG(VersePathRegistry);
 
-struct FVersePathRegistrySerializationVersion
-{
-	enum Type
-	{
-		Empty = 0,
-		Initial,
-		StrippableData, // Allows data to be stripped during serialization (e.g. editor vs client/server)
-
-		// -----<new versions can be added above this line>-------------------------------------------------
-		VersionPlusOne,
-		LatestVersion = VersionPlusOne - 1
-	};
-
-	static const FGuid GUID;
-
-	FVersePathRegistrySerializationVersion() = delete;
-};
-const FGuid FVersePathRegistrySerializationVersion::GUID(0x7B3E1A42, 0x9C5D4F18, 0xA6E20B7C, 0x4D8F3E90);
-static FCustomVersionRegistration GRegisterVersePathRegistryVersion(
-	FVersePathRegistrySerializationVersion::GUID,
-	FVersePathRegistrySerializationVersion::LatestVersion,
-	TEXT("VersePathRegistrySerializationVersion"));
-
 FAutoConsoleCommand StaticVersePathRegistryDump(
 	TEXT("VersePathRegistry.Dump"), 
 	TEXT("Dumps paths in the Verse Path Registry.\n")
@@ -173,6 +150,12 @@ static TAutoConsoleVariable<bool> CVarVersePathRegistryReportStaleReferences(
 
 namespace UE::VersePathRegistry
 {
+const FGuid FVersePathRegistrySerializationVersion::GUID(0x7B3E1A42, 0x9C5D4F18, 0xA6E20B7C, 0x4D8F3E90);
+static FCustomVersionRegistration GRegisterVersePathRegistryVersion(
+	FVersePathRegistrySerializationVersion::GUID,
+	FVersePathRegistrySerializationVersion::LatestVersion,
+	TEXT("VersePathRegistrySerializationVersion"));
+	
 const FPathHandle FPathHandle::Null = { 0, 0 };
 
 const TCHAR* LexToString(EPathKind Kind)
@@ -193,7 +176,7 @@ const TCHAR* LexToString(EPathKind Kind)
 
 const TCHAR* LexToString(EFlags Flags)
 {
-	static_assert((int32)EFlags::Count == 7, "Missing handling of an EFlags value");
+	static_assert((int32)EFlags::Count == 8, "Missing handling of an EFlags value");
 	switch (Flags)
 	{
 		case EFlags::None: return TEXT("None");
@@ -203,6 +186,7 @@ const TCHAR* LexToString(EFlags Flags)
 		case EFlags::EpicInternalScope: return TEXT("EpicInternalScope");
 		case EFlags::IgnoreAccessSpecifiers: return TEXT("IgnoreAccessSpecifiers");
 		case EFlags::IgnoreConstructorAccessSpecifier: return TEXT("IgnoreConstructorAccessSpecifier");
+		case EFlags::Preserve: return TEXT("Preserve");
 	}
 	return TEXT("<Invalid>");
 }
@@ -3132,7 +3116,7 @@ FArchive& FRegistryBuilder::Serialize(FArchive& Ar, ESerializeStripMode StripMod
 			PathDescsToWrite.Reserve(OrderedDescs.Num());
 			for (int32 Index = 0; Index < OrderedDescs.Num(); ++Index)
 			{
-				if (OrderedDescs[Index]->Kind != EPathKind::Data)
+				if (!OrderedDescs[Index]->IsStrippable())
 				{
 					PresentIndices[Index] = true;
 					PathDescsToWrite.Add(OrderedDescs[Index]);
@@ -3210,7 +3194,7 @@ void UVersePathRegistryEditorOnlyData::InitFromBuilder(const FRegistryBuilder& S
 	StrippedDataPaths.Reset();
 	for (const FRegistryBuilder::FPathDesc* Desc : SourceBuilder.GetPathDescsInRegistrationOrder())
 	{
-		if (Desc->Kind == EPathKind::Data)
+		if (Desc->IsStrippable())
 		{
 			StrippedDataPaths.Add(Desc->Path.ToWeak());
 			StrippedDataDescs.Add(*Desc);
@@ -3292,9 +3276,10 @@ void UVersePathRegistryPayload::Serialize(FArchive& Ar)
 
 	if (Ar.IsSaving())
 	{
-		// Any cook strips Kind::Data from the runtime payload so its resident FWeakVersePaths and path strings are dropped and
-		// a cooked editor recovers them from the editor-optional sidecar. In-editor saves, duplication, and transactions are
-		// not cooking, so they keep the full registry inline (there is no sidecar to recover from). Published indices are
+		// Any cook strips Kind::Data paths not flagged EFlags::Preserve from the runtime payload so their resident FWeakVersePaths
+		// and path strings are dropped and a cooked editor recovers them from the editor-optional sidecar. In-editor saves,
+		// duplication, and transactions are not cooking, so they keep the full registry inline (there is no sidecar to recover
+		// from). Published indices are
 		// unchanged either way. The payload is never itself an optional object, so !IsSavingOptionalObject() is defensive.
 		// For builtins, the payload is never stripped so it has no sidecar to wait for and registers while it serializes before
 		// any payload that depends on it.

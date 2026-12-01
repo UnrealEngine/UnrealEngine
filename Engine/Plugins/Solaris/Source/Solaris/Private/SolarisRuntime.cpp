@@ -439,6 +439,8 @@ const uLang::FSolFingerprint& FSolarisRuntime::GetLastBuildFingerprint(FName Ver
 #if WITH_EDITORONLY_DATA
 static void SetPackageSavedHashFromFingerprint(FName VersePackageName, const uLang::FSolFingerprint& Fingerprint, const uLang::SBuildParams& BuildParams)
 {
+	using namespace UE::VersePathRegistry;
+	
 	AutoRTFM::UnreachableIfClosed();
 
 	// GetUPackagePath requires a null-terminated view.
@@ -459,8 +461,13 @@ static void SetPackageSavedHashFromFingerprint(FName VersePackageName, const uLa
 		Package->SetSavedHash(FIoHash());
 		return;
 	}
+	
 	FBlake3 Hasher;
+	// Input set for verse package compilation
 	Hasher.Update(Fingerprint.Bytes, sizeof(Fingerprint.Bytes));
+	// Serialized alongside verse packages
+	Hasher.Update(&FVersePathRegistrySerializationVersion::GUID, sizeof(FVersePathRegistrySerializationVersion::GUID));
+	
 	Package->SetSavedHash(FIoHash(Hasher.Finalize()));
 }
 #endif

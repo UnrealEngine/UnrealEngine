@@ -42,6 +42,25 @@ UE_OPS_NAMESPACE_VISIBLE()
 class FRegistryBuilder;
 class UVersePathRegistryEditorOnlyData;
 
+struct FVersePathRegistrySerializationVersion
+{
+	enum Type
+	{
+		Empty = 0,
+		Initial,
+		StrippableData, // Allows data to be stripped during serialization (e.g. editor vs client/server)
+		AddPreserve, 	// Prevents leaf paths from being stripped during serialization
+
+		// -----<new versions can be added above this line>-------------------------------------------------
+		VersionPlusOne,
+		LatestVersion = VersionPlusOne - 1
+	};
+
+	static COREUOBJECT_API const FGuid GUID;
+
+	FVersePathRegistrySerializationVersion() = delete;
+};
+
 enum class EPathKind : uint8
 {
 	Unknown = 0,
@@ -75,8 +94,12 @@ enum class EFlags : uint8
 	// class chain, and data validation does not treat the members the factory fills as the author's own edits. Kept in cooked
 	// payloads like IgnoreAccessSpecifiers.
 	IgnoreConstructorAccessSpecifier = 1 << 5,
+	// Keeps a Data path in cooked client/server payloads, which otherwise strip every Data path (see FPathDesc::IsStrippable).
+	// Set on fields the runtime must resolve, such as prefab entity and component fields. No other kind is stripped, so the flag
+	// has no effect on them.
+	Preserve = 1 << 6,
 
-	Count = 7
+	Count = 8
 };
 ENUM_CLASS_FLAGS(EFlags);
 COREUOBJECT_API const TCHAR* LexToString(EFlags Flags);
@@ -157,6 +180,7 @@ struct FPathData
 	[[nodiscard]] bool IsEpicInternalScope() const;
 	[[nodiscard]] bool IsIgnoreAccessSpecifiers() const;
 	[[nodiscard]] bool IsIgnoreConstructorAccessSpecifier() const;
+	[[nodiscard]] bool IsPreserve() const;
 };
 
 struct FRegistryEvents
@@ -179,7 +203,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnVersePathRegistryUpdated, const FRegistry
 enum class ESerializeStripMode : uint8
 {
 	None,      // Keep every registered path
-	StripData, // Drop EPathKind::Data paths
+	StripData, // Drop EPathKind::Data paths not flagged EFlags::Preserve
 };
 
 /**
@@ -206,6 +230,12 @@ public:
 		UE::Core::FStrongVersePath TypeAliasTarget;
 		TArray<UE::Core::FStrongVersePath> Interfaces;
 		EFlags Flags = EFlags::None;
+
+		/**
+		* Returns true if ESerializeStripMode::StripData drops this path from the runtime payload. The editor-optional sidecar
+		* carries exactly these paths, in registration order, so both must use this to agree on the stripped index ranks.
+		*/
+		[[nodiscard]] bool IsStrippable() const;
 	};
 
 	COREUOBJECT_API explicit FRegistryBuilder(const FName InPackageName);
@@ -964,7 +994,10 @@ public:
 	COREUOBJECT_API virtual void Serialize(FArchive& Ar) override;
 
 #if WITH_EDITORONLY_DATA
-	/** Snapshots the Kind::Data descriptors from a full builder at save time, in registration (== clear-bit) order. */
+	/**
+	* Snapshots the strippable descriptors (see FPathDesc::IsStrippable) from a full builder at save time, in registration
+	* (== clear-bit) order.
+	*/
 	void InitFromBuilder(const FRegistryBuilder& SourceBuilder);
 #endif
 
@@ -1091,6 +1124,11 @@ inline bool FPathData::IsIgnoreConstructorAccessSpecifier() const
 	return EnumHasAnyFlags(Flags, EFlags::IgnoreConstructorAccessSpecifier);
 }
 
+inline bool FPathData::IsPreserve() const
+{
+	return EnumHasAnyFlags(Flags, EFlags::Preserve);
+}
+
 inline FOnVersePathRegistryUpdated& FVersePathRegistry::OnRegistryUpdated()
 {
 	return OnRegistryUpdatedEvent;
@@ -1191,6 +1229,11 @@ inline bool FVersePathRegistry::IsValidHandle(FPathHandle Handle) const
 inline const TMap<UE::Core::FWeakVersePath, TSet<FName>>& FVersePathRegistry::GetModuleToReferencingPackages() 
 { 
 	return ModuleToReferencingPackages; 
+}
+
+inline bool FRegistryBuilder::FPathDesc::IsStrippable() const
+{
+	return Kind == EPathKind::Data && !EnumHasAnyFlags(Flags, EFlags::Preserve);
 }
 
 inline bool FRegistryBuilder::Find(const UE::Core::FWeakVersePath VersePath, FPathDesc& OutPathDesc) const

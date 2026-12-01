@@ -873,7 +873,8 @@ bool FVersePathInjection::PopulatePrefabRegistry(UE::VersePathRegistry::FRegistr
 				EntityFieldDesc.Parent = UE::Core::FStrongVersePath(ClassScopePath);
 				EntityFieldDesc.Kind = EPathKind::Data;
 				GetSubobjectMemberAccess(Entity, EntityFieldDesc.ReadAccess, EntityFieldDesc.ReadScopeAccessPaths);
-				EntityFieldDesc.Flags = EFlags::None;
+				// We do not allow prefab fields to be stripped
+				EntityFieldDesc.Flags = EFlags::Preserve;
 				OutPrefabRegistryBuilder.RegisterPath(EntityFieldDesc);
 			}
 		}
@@ -900,7 +901,8 @@ bool FVersePathInjection::PopulatePrefabRegistry(UE::VersePathRegistry::FRegistr
 				ComponentFieldDesc.Parent = UE::Core::FStrongVersePath(ClassScopePath);
 				ComponentFieldDesc.Kind = EPathKind::Data;
 				GetSubobjectMemberAccess(Component, ComponentFieldDesc.ReadAccess, ComponentFieldDesc.ReadScopeAccessPaths);
-				ComponentFieldDesc.Flags = EFlags::None;
+				// We do not allow prefab fields to be stripped
+				ComponentFieldDesc.Flags = EFlags::Preserve;
 				OutPrefabRegistryBuilder.RegisterPath(ComponentFieldDesc);
 			}
 		}

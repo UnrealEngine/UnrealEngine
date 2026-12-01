@@ -184,6 +184,9 @@ public:
 	void RunStrippedIndexRankTests();
 	void RunEditorOptionalDeltaResolutionTests();
 	void RunEditorOptionalRegistrationTests();
+	void RunIsStrippableTests();
+	void RunSerializedPathStripPreservedDataTests();
+	void RunEditorOptionalPreservedDataTests();
 
 	// Re-registration events and handle stability.
 	void RunRegisterUnregisterTests();
@@ -236,6 +239,10 @@ private:
 	// Shared fixture for the editor-optional delta tests.
 	// Full order: [0]=Module(sv) [1]=Class(sv) [2]=Data_A(stripped) [3]=Fn(sv) [4]=Data_B(stripped)
 	static UE::VersePathRegistry::FRegistryBuilder MakeFullFixture();
+	// Shared fixture for the EFlags::Preserve strip tests: prefab-style preserved fields interleaved with strippable Data.
+	// Full order: [0]=Module(sv) [1]=Class(sv) [2]=Data_A(stripped) [3]=Entity(preserved) [4]=Fn(sv) [5]=Data_B(stripped)
+	// [6]=Component(preserved) [7]=ForeignModule(sv)
+	static UE::VersePathRegistry::FRegistryBuilder MakePreservedDataFixture();
 	// Round-trips a builder through a memory archive using the given strip mode (mirrors the cook -> load path). Needs
 	// friend access to FRegistryBuilder's private default constructor, so it lives here rather than as a free function.
 	static UE::VersePathRegistry::FRegistryBuilder RoundTripBuilder(UE::VersePathRegistry::FRegistryBuilder& In, UE::VersePathRegistry::ESerializeStripMode StripMode);
@@ -2774,6 +2781,28 @@ UE::VersePathRegistry::FRegistryBuilder FVersePathRegistryTestsBase::MakeFullFix
 	return Full;
 }
 
+UE::VersePathRegistry::FRegistryBuilder FVersePathRegistryTestsBase::MakePreservedDataFixture()
+{
+	using namespace UE::VersePathRegistry;
+	using namespace UE::Core;
+
+	// Entity and Component mirror the prefab fields FVersePathInjection::PopulatePrefabRegistry registers: Data paths under the
+	// prefab class, flagged Preserve, with the read access of the subobject's owning field.
+	FRegistryBuilder Full(TEXT("me@fortnite.com-PkgA"));
+	Full.RegisterPath({ .Path { FStrongVersePath("/me@fortnite.com") }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+	Full.RegisterPath({ .Path { FStrongVersePath("/me@fortnite.com/P") }, .Parent { FStrongVersePath("/me@fortnite.com") }, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public });
+	Full.RegisterPath({ .Path { FStrongVersePath("/me@fortnite.com/P/A") }, .Parent { FStrongVersePath("/me@fortnite.com/P") }, .Kind = EPathKind::Data, .ReadAccess = EAccess::Public });
+	Full.RegisterPath({ .Path { FStrongVersePath("/me@fortnite.com/P/Entity") }, .Parent { FStrongVersePath("/me@fortnite.com/P") }, .Kind = EPathKind::Data,
+		.ReadAccess = EAccess::Scoped, .ReadScopeAccessPaths { FStrongVersePath("/me@fortnite.com") }, .Flags = EFlags::Preserve });
+	Full.RegisterPath({ .Path { FStrongVersePath("/me@fortnite.com/P/Fn") }, .Parent { FStrongVersePath("/me@fortnite.com/P") }, .Kind = EPathKind::Function, .ReadAccess = EAccess::Public });
+	Full.RegisterPath({ .Path { FStrongVersePath("/me@fortnite.com/P/B") }, .Parent { FStrongVersePath("/me@fortnite.com/P") }, .Kind = EPathKind::Data, .ReadAccess = EAccess::Public });
+	Full.RegisterPath({ .Path { FStrongVersePath("/me@fortnite.com/P/Component") }, .Parent { FStrongVersePath("/me@fortnite.com/P") }, .Kind = EPathKind::Data,
+		.ReadAccess = EAccess::Internal, .Flags = EFlags::Preserve });
+	Full.RegisterPath({ .Path { FStrongVersePath("/other@fortnite.com") }, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+	Full.BuildSerializedPaths();
+	return Full;
+}
+
 UE::VersePathRegistry::FRegistryBuilder FVersePathRegistryTestsBase::RoundTripBuilder(UE::VersePathRegistry::FRegistryBuilder& In, UE::VersePathRegistry::ESerializeStripMode StripMode)
 {
 	using namespace UE::VersePathRegistry;
@@ -3029,6 +3058,173 @@ void FVersePathRegistryTestsBase::RunEditorOptionalRegistrationTests()
 	// ParentDesc.Kind == EPathKind::Module). A Data-only builder's roots are the Data paths (their class parent is absent),
 	// so a second RegisterPackagePaths for the same package would not merely wipe the survivors -- it would assert. The
 	// single-registration contract in UVersePathRegistryPayload::Serialize is therefore required, not just preferred.
+}
+
+// Only Data paths are strippable, and EFlags::Preserve opts one out whatever its other flags.
+void FVersePathRegistryTestsBase::RunIsStrippableTests()
+{
+	using namespace UE::VersePathRegistry;
+
+	const auto IsStrippable = [](const EPathKind Kind, const EFlags Flags)
+	{
+		return FRegistryBuilder::FPathDesc{ .Kind = Kind, .Flags = Flags }.IsStrippable();
+	};
+
+	TestTrue(TEXT("Data path is strippable"), IsStrippable(EPathKind::Data, EFlags::None));
+	TestTrue(TEXT("Var Data path is strippable"), IsStrippable(EPathKind::Data, EFlags::Var));
+	TestFalse(TEXT("Preserve Data path is not strippable"), IsStrippable(EPathKind::Data, EFlags::Preserve));
+	TestFalse(TEXT("Preserve Var Data path is not strippable"), IsStrippable(EPathKind::Data, EFlags::Var | EFlags::Preserve));
+
+	for (const EPathKind Kind : { EPathKind::Module, EPathKind::Interface, EPathKind::Class, EPathKind::Function, EPathKind::Alias })
+	{
+		TestFalse(TEXT("Non-Data path is not strippable"), IsStrippable(Kind, EFlags::None));
+		TestFalse(TEXT("Non-Data path with Preserve is not strippable"), IsStrippable(Kind, EFlags::Preserve));
+	}
+
+	TestEqual(TEXT("Preserve has a name in registry dumps"), LexToString(EFlags::Preserve), TEXT("Preserve"));
+}
+
+// A cooked client or server must still resolve and access check prefab fields, so a stripped serialize keeps the Data paths
+// flagged Preserve alongside the non-Data survivors and drops only the unflagged Data paths.
+void FVersePathRegistryTestsBase::RunSerializedPathStripPreservedDataTests()
+{
+	using namespace UE::VersePathRegistry;
+	using namespace UE::Core;
+
+	const FStrongVersePath Module("/me@fortnite.com");
+	const FStrongVersePath ForeignModule("/other@fortnite.com");
+	const FStrongVersePath FunctionPath("/me@fortnite.com/P/Fn");
+	const FStrongVersePath StrippedDataA("/me@fortnite.com/P/A");
+	const FStrongVersePath StrippedDataB("/me@fortnite.com/P/B");
+	const FStrongVersePath EntityField("/me@fortnite.com/P/Entity");
+	const FStrongVersePath ComponentField("/me@fortnite.com/P/Component");
+
+	FRegistryBuilder Full = MakePreservedDataFixture();
+
+	{
+		FRegistryBuilder Loaded = RoundTripBuilder(Full, ESerializeStripMode::None);
+		TestEqual(TEXT("Full load keeps every path"), Loaded.Num(), Full.Num());
+		TestTrue(TEXT("Full load keeps the Preserve flag"), Loaded.Contains(EntityField) && EnumHasAnyFlags(Loaded.FindChecked(EntityField).Flags, EFlags::Preserve));
+	}
+
+	FRegistryBuilder Stripped = RoundTripBuilder(Full, ESerializeStripMode::StripData);
+	TestEqual(TEXT("Stripped load drops only the two unflagged Data paths"), Stripped.Num(), Full.Num() - 2);
+	TestFalse(TEXT("Unflagged Data_A is stripped"), Stripped.Contains(StrippedDataA));
+	TestFalse(TEXT("Unflagged Data_B is stripped"), Stripped.Contains(StrippedDataB));
+	TestTrue(TEXT("Preserved component field survives the strip"), Stripped.Contains(ComponentField));
+	if (TestTrue(TEXT("Preserved entity field survives the strip"), Stripped.Contains(EntityField)))
+	{
+		const FRegistryBuilder::FPathDesc& EntityDesc = Stripped.FindChecked(EntityField);
+		TestTrue(TEXT("Preserved field keeps its Preserve flag"), EnumHasAnyFlags(EntityDesc.Flags, EFlags::Preserve));
+		TestTrue(TEXT("Preserved field keeps its scoped read access"), EntityDesc.ReadAccess == EAccess::Scoped);
+		if (TestEqual(TEXT("Preserved field keeps its read scope"), EntityDesc.ReadScopeAccessPaths.Num(), 1))
+		{
+			TestEqual(TEXT("Preserved field's read scope is its module"), EntityDesc.ReadScopeAccessPaths[0].ToWeak(), Module.ToWeak());
+		}
+	}
+
+	// Published indices are not renumbered: each survivor, preserved Data included, resolves at its pre-strip index.
+	for (const FRegistryBuilder::FPathDesc* Desc : Full.GetPathDescsInRegistrationOrder())
+	{
+		const FWeakVersePath Expected = Desc->Path.ToWeak();
+		const FWeakVersePath Resolved = Stripped.GetCommittedPath(Full.GetSerializedPathIndex(Expected));
+		if (Desc->IsStrippable())
+		{
+			TestFalse(TEXT("Client: a stripped Data index resolves to an invalid handle"), Resolved.IsValidHandle());
+		}
+		else
+		{
+			TestEqual(TEXT("Client: a survivor index resolves to its own path"), Resolved, Expected);
+		}
+	}
+
+	// A client registers the stripped payload alone.
+	FVersePathRegistry Registry;
+	Registry.RegisterPackagePaths(Stripped);
+
+	FPathData EntityData;
+	if (TestTrue(TEXT("Client registers the preserved entity field"), Registry.TryGetPathData(EntityField, EntityData)))
+	{
+		TestTrue(TEXT("Registered entity field reports IsPreserve"), EntityData.IsPreserve());
+		TestFalse(TEXT("Registered entity field has its class parent"), EntityData.Parent.IsNull());
+	}
+	FPathData StrippedData;
+	TestFalse(TEXT("Client does not register the stripped Data_A"), Registry.TryGetPathData(StrippedDataA, StrippedData));
+
+	TestTrue(TEXT("Scoped entity field readable from inside its scope"), Registry.CanRead(FunctionPath, EntityField));
+	TestFalse(TEXT("Scoped entity field unreadable from a foreign module"), Registry.CanRead(ForeignModule, EntityField));
+	TestTrue(TEXT("Internal component field readable from its own module"), Registry.CanRead(FunctionPath, ComponentField));
+	TestFalse(TEXT("Internal component field unreadable from a foreign module"), Registry.CanRead(ForeignModule, ComponentField));
+}
+
+// A cooked editor resolves a stripped index through the sidecar by its clear-rank, so the sidecar must hold exactly the paths
+// the runtime payload dropped. A preserved Data path stays in the runtime payload, so it must neither take a rank nor appear in
+// the sidecar, or every stripped path after it resolves to the wrong sidecar entry.
+void FVersePathRegistryTestsBase::RunEditorOptionalPreservedDataTests()
+{
+	using namespace UE::VersePathRegistry;
+	using namespace UE::Core;
+
+	const FStrongVersePath StrippedDataA("/me@fortnite.com/P/A");
+	const FStrongVersePath StrippedDataB("/me@fortnite.com/P/B");
+	const FStrongVersePath EntityField("/me@fortnite.com/P/Entity");
+	const FStrongVersePath ComponentField("/me@fortnite.com/P/Component");
+
+	FRegistryBuilder Full = MakePreservedDataFixture();
+	FRegistryBuilder Stripped = RoundTripBuilder(Full, ESerializeStripMode::StripData);
+
+	TestEqual(TEXT("Data_A clear-rank"), Stripped.GetStrippedIndexRank(Full.GetSerializedPathIndex(StrippedDataA)), 0);
+	TestEqual(TEXT("Data_B clear-rank skips the preserved entity field before it"), Stripped.GetStrippedIndexRank(Full.GetSerializedPathIndex(StrippedDataB)), 1);
+	TestEqual(TEXT("Preserved entity field has no stripped rank"), Stripped.GetStrippedIndexRank(Full.GetSerializedPathIndex(EntityField)), (int32)INDEX_NONE);
+	TestEqual(TEXT("Preserved component field has no stripped rank"), Stripped.GetStrippedIndexRank(Full.GetSerializedPathIndex(ComponentField)), (int32)INDEX_NONE);
+
+	// Mirrors UVersePathRegistryEditorOnlyData::InitFromBuilder, which snapshots the strippable descriptors in registration order.
+	TArray<FRegistryBuilder::FPathDesc> SidecarDescs;
+	for (const FRegistryBuilder::FPathDesc* Desc : Full.GetPathDescsInRegistrationOrder())
+	{
+		if (Desc->IsStrippable())
+		{
+			SidecarDescs.Add(*Desc);
+		}
+	}
+	if (TestEqual(TEXT("Sidecar holds only the unflagged Data paths"), SidecarDescs.Num(), 2))
+	{
+		TestEqual(TEXT("Sidecar rank 0 is Data_A"), SidecarDescs[0].Path.ToWeak(), StrippedDataA.ToWeak());
+		TestEqual(TEXT("Sidecar rank 1 is Data_B"), SidecarDescs[1].Path.ToWeak(), StrippedDataB.ToWeak());
+	}
+
+	// Same lookup as UVersePathRegistryPayload::GetCommittedPath with a loaded sidecar.
+	const auto ResolveEditor = [&Stripped, &SidecarDescs](const int32 Index) -> FWeakVersePath
+	{
+		const int32 ClearRank = Stripped.GetStrippedIndexRank(Index);
+		if (ClearRank == INDEX_NONE)
+		{
+			return Stripped.GetCommittedPath(Index);
+		}
+		return SidecarDescs.IsValidIndex(ClearRank) ? SidecarDescs[ClearRank].Path.ToWeak() : InvalidVersePathHandle;
+	};
+	for (const FRegistryBuilder::FPathDesc* Desc : Full.GetPathDescsInRegistrationOrder())
+	{
+		const FWeakVersePath Expected = Desc->Path.ToWeak();
+		TestEqual(TEXT("Editor resolves every pre-strip index to its own path"), ResolveEditor(Full.GetSerializedPathIndex(Expected)), Expected);
+	}
+
+	// The cooked editor appends the sidecar to the stripped payload and registers once, which must give back the full path set.
+	for (const FRegistryBuilder::FPathDesc& Desc : SidecarDescs)
+	{
+		Stripped.RegisterPath(Desc);
+	}
+	TestEqual(TEXT("Stripped payload plus sidecar holds every path once"), Stripped.Num(), Full.Num());
+
+	FVersePathRegistry Registry;
+	Registry.RegisterPackagePaths(Stripped);
+	for (const FRegistryBuilder::FPathDesc* Desc : Full.GetPathDescsInRegistrationOrder())
+	{
+		FPathData PathData;
+		TestTrue(TEXT("Cooked editor registers every pre-strip path"), Registry.TryGetPathData(Desc->Path, PathData));
+	}
+	FPathData EntityData;
+	TestTrue(TEXT("Cooked editor keeps the Preserve flag on the entity field"), Registry.TryGetPathData(EntityField, EntityData) && EntityData.IsPreserve());
 }
 
 // =====================================================================================================
@@ -5351,6 +5547,21 @@ TEST_CASE("VersePathRegistry::EditorOptionalRegistration", "[VersePathRegistry]"
 {
 	FVersePathRegistryTestsBase Tests;
 	Tests.RunEditorOptionalRegistrationTests();
+}
+TEST_CASE("VersePathRegistry::IsStrippable", "[VersePathRegistry]")
+{
+	FVersePathRegistryTestsBase Tests;
+	Tests.RunIsStrippableTests();
+}
+TEST_CASE("VersePathRegistry::SerializedPathStripPreservedData", "[VersePathRegistry]")
+{
+	FVersePathRegistryTestsBase Tests;
+	Tests.RunSerializedPathStripPreservedDataTests();
+}
+TEST_CASE("VersePathRegistry::EditorOptionalPreservedData", "[VersePathRegistry]")
+{
+	FVersePathRegistryTestsBase Tests;
+	Tests.RunEditorOptionalPreservedDataTests();
 }
 
 // Re-registration events and handle stability
