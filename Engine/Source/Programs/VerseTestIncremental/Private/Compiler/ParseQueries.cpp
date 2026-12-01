@@ -23,6 +23,18 @@ bool FParsedSnippet::HasErrors() const
 	});
 }
 
+const Verse::Vst::Node* SVstNodeRef::Get() const
+{
+	if (IsNull())
+	{
+		return nullptr;
+	}
+
+	const FParsedSnippet* Parsed = _Snippet.Get();
+	check(Parsed != nullptr);
+	return Parsed->Vst._Nodes[static_cast<int32>(_Index)];
+}
+
 void ParseSnippetQuery(IQueryContext& Context, TOutputHandle<FParsedSnippet> OutHandle, uLang::CUTF8String Path, FParseSettings Settings)
 {
 	const TQueryHandleUntyped Contents = Context.ReadFile(Path);
@@ -62,7 +74,7 @@ void ParseSnippetQuery(IQueryContext& Context, TOutputHandle<FParsedSnippet> Out
 	Parser.ProcessSnippet(Snippet, Text, BuildContext, Settings.VerseVersion, Settings.UploadedAtFNVersion);
 
 	FParsedSnippet Parsed;
-	Parsed.Vst = Snippet;
+	Parsed.Vst = SVstSnippet(Snippet);
 	for (const uLang::TSRef<uLang::SGlitch>& Glitch : BuildContext._Diagnostics->GetGlitches())
 	{
 		Parsed.Glitches.Add(MakeGlitchRecord(*Glitch));

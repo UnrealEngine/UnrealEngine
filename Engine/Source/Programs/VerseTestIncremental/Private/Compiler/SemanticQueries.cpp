@@ -59,7 +59,7 @@ static void SetSnippetVsts(IQueryContext& Context, const uLang::CSourceProject& 
 				}
 
 				// The toolchain clones it, so the one in the handle is not changed
-				SourceSnippet->SetVst(Snippet->Vst.AsRef());
+				SourceSnippet->SetVst(Snippet->Vst._Root.AsRef());
 			}
 			return true;
 		});

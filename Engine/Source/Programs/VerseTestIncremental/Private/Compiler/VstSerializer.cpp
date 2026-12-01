@@ -41,6 +41,9 @@ class FVstWriter
 public:
 	TArray64<uint8> Bytes;
 
+	// If set, gets every node in the order it is written
+	TArray<const Node*>* WrittenNodes = nullptr;
+
 	void WriteU8(uint8 Value)
 	{
 		Bytes.Add(Value);
@@ -86,6 +89,11 @@ public:
 	void WriteNode(const Node& InNode)
 	{
 		const Verse::SLocus& Whence = InNode.Whence();
+
+		if (WrittenNodes != nullptr)
+		{
+			WrittenNodes->Add(&InNode);
+		}
 
 		WriteU8(static_cast<uint8>(InNode.GetElementType()));
 		WriteU8(InNode.GetTag<uint8>());
@@ -241,6 +249,9 @@ public:
 	{
 	}
 
+	// Every node read, in the order it was written
+	TArray<const Node*> Nodes;
+
 	bool HasFailed() const { return bFailed; }
 	bool IsAtEnd() const { return Cursor == End; }
 
@@ -340,12 +351,16 @@ public:
 			return nullptr;
 		}
 
+		// The node comes before the nodes in the fields of its type.
+		const int32 NodeIndex = Nodes.Add(nullptr);
+
 		TNodePtr<Node> Result = ReadTypedNode(static_cast<NodeType>(TypeValue));
 		if (bFailed || !Result.IsValid())
 		{
 			bFailed = true;
 			return nullptr;
 		}
+		Nodes[NodeIndex] = Result.Get();
 
 		// Set afterwards, as the constructors refuse an invalid locus and some set a tag.
 		Result->SetTag(Tag);
@@ -527,37 +542,49 @@ private:
 };
 } // namespace VstSerializerPrivate
 
-TArray64<uint8> SaveVstSnippet(const Verse::Vst::Snippet& Snippet)
+SVstSnippet::SVstSnippet(const Verse::Vst::TNodeRef<Verse::Vst::Snippet>& Root)
+	: _Root(Root)
+{
+	// The order nodes are written in is the numbering, so the writer does it.
+	SaveVstSnippet(*Root, &_Nodes);
+}
+
+TArray64<uint8> SaveVstSnippet(const Verse::Vst::Snippet& Snippet, TArray<const Verse::Vst::Node*>* OutNodes)
 {
 	VstSerializerPrivate::FVstWriter Writer;
+	Writer.WrittenNodes = OutNodes;
 	Writer.WriteU32(VstSerializerPrivate::Magic);
 	Writer.WriteU32(VstSerializerPrivate::FormatVersion);
 	Writer.WriteNode(Snippet);
 	return MoveTemp(Writer.Bytes);
 }
 
-Verse::Vst::TNodePtr<Verse::Vst::Snippet> LoadVstSnippet(FMemoryView Blob)
+SVstSnippet LoadVstSnippet(FMemoryView Blob)
 {
 	using namespace Verse::Vst;
 
 	VstSerializerPrivate::FVstReader Reader(Blob);
 	if (Reader.ReadU32() != VstSerializerPrivate::Magic || Reader.ReadU32() != VstSerializerPrivate::FormatVersion)
 	{
-		return nullptr;
+		return SVstSnippet();
 	}
 
 	const TNodePtr<Node> Root = Reader.ReadNode();
 	if (Reader.HasFailed() || !Root.IsValid() || !Reader.IsAtEnd() || !Root->IsA<Snippet>())
 	{
-		return nullptr;
+		return SVstSnippet();
 	}
-	return Root.As<Snippet>();
+
+	SVstSnippet Result;
+	Result._Root = Root.As<Snippet>();
+	Result._Nodes = MoveTemp(Reader.Nodes);
+	return Result;
 }
 
-// Verse::Vst::TNodePtr<Snippet>: one member, a range of the bytes SaveVstSnippet writes. No bytes for a null pointer.
+// SVstSnippet: one member, a range of the bytes SaveVstSnippet writes. No bytes if there is no root.
 struct FVstSnippetNessBinding : Ness::ICustomBinding
 {
-	using Type = Verse::Vst::TNodePtr<Verse::Vst::Snippet>;
+	using Type = SVstSnippet;
 	const Ness::FMemberId MemberIds[1];
 
 	template <class Ids>
@@ -569,7 +596,7 @@ struct FVstSnippetNessBinding : Ness::ICustomBinding
 
 	void Save(Ness::FMemberBuilder& Dst, const Type& Src, const Type* Default, const Ness::FSaveContext& Context) const
 	{
-		const TArray64<uint8> Blob = Src.IsValid() ? SaveVstSnippet(*Src) : TArray64<uint8>();
+		const TArray64<uint8> Blob = Src._Root.IsValid() ? SaveVstSnippet(*Src._Root) : TArray64<uint8>();
 		Dst.AddRange(MemberIds[0], Ness::BuildLeafRange(Context.Scratch, Ness::ESizeType::S32, Blob.GetData(), static_cast<uint64>(Blob.Num())));
 	}
 
@@ -579,6 +606,6 @@ struct FVstSnippetNessBinding : Ness::ICustomBinding
 		Dst = Bytes.Num() == 0 ? Type() : LoadVstSnippet(FMemoryView(Bytes.begin(), static_cast<uint64>(Bytes.Num())));
 	}
 
-	static bool Diff(const Type& A, const Type& B, const Ness::FBindContext&) { return A != B; }
+	static bool Diff(const Type& A, const Type& B, const Ness::FBindContext&) { return A._Root != B._Root; }
 };
 NESS_BLOB_BIND_CUSTOM_STRUCT(FVstSnippetNessBinding);

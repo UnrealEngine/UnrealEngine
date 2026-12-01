@@ -24,12 +24,24 @@ NESS_REFLECT_STRUCT(, FParseSettings, void, VerseVersion, UploadedAtFNVersion);
 // A snippet and what was reported while producing it. After a failed parse Vst is a snippet with no children.
 struct FParsedSnippet
 {
-	Verse::Vst::TNodePtr<Verse::Vst::Snippet> Vst;
+	SVstSnippet Vst;
 	TArray<FGlitchRecord> Glitches;
 
 	bool HasErrors() const;
 };
 NESS_REFLECT_STRUCT(, FParsedSnippet, void, Vst, Glitches);
+
+// A node of a parsed snippet. Null if _Snippet is null.
+struct SVstNodeRef
+{
+	TQueryHandle<FParsedSnippet> _Snippet;
+	uint32 _Index = 0;
+
+	bool IsNull() const { return _Snippet.Identity.IsZero(); }
+
+	// Opens _Snippet. Null for a null ref.
+	const Verse::Vst::Node* Get() const;
+};
 
 // The file's text, parsed. Empty if the file cannot be read or is UTF-16.
 // Parser only: no toolchain injections or Vst filters run.

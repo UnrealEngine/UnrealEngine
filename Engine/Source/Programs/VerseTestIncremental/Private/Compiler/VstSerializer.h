@@ -10,18 +10,33 @@
 
 #include "uLang/Syntax/VstNode.h"
 
+// A snippet with its nodes numbered in the order they are saved. The snippet is node 0.
+struct SVstSnippet
+{
+	SVstSnippet() = default;
+
+	// Numbers the nodes of Root, which must not change afterwards.
+	explicit SVstSnippet(const Verse::Vst::TNodeRef<Verse::Vst::Snippet>& Root);
+
+	Verse::Vst::TNodePtr<Verse::Vst::Snippet> _Root;
+
+	// The nodes under _Root by index. Not saved: a node's index is its position in the saved bytes.
+	TArray<const Verse::Vst::Node*> _Nodes;
+};
+
 /**
  * Binary form of a parsed snippet. Equal trees save to equal bytes.
  * Parent links and mapped AST nodes are not saved. Project, Package, Module and ParseError nodes are not supported.
+ * If OutNodes is given, it gets the nodes in the order they are written.
  */
-TArray64<uint8> SaveVstSnippet(const Verse::Vst::Snippet& Snippet);
+TArray64<uint8> SaveVstSnippet(const Verse::Vst::Snippet& Snippet, TArray<const Verse::Vst::Node*>* OutNodes = nullptr);
 
-/** Null if the blob is not one that SaveVstSnippet wrote. */
-Verse::Vst::TNodePtr<Verse::Vst::Snippet> LoadVstSnippet(FMemoryView Blob);
+/** No root if the blob is not one that SaveVstSnippet wrote. */
+SVstSnippet LoadVstSnippet(FMemoryView Blob);
 
-// A snippet pointer is saved by Ness as the bytes SaveVstSnippet writes. The binding is in VstSerializer.cpp.
+// A snippet is saved by Ness as the bytes SaveVstSnippet writes. The binding is in VstSerializer.cpp.
 namespace Ness
 {
-template <> struct TTypename<Verse::Vst::TNodePtr<Verse::Vst::Snippet>> { inline static constexpr std::string_view DeclName = "VstSnippet"; };
-template <> struct TOccupancyOf<Verse::Vst::TNodePtr<Verse::Vst::Snippet>> : FRequireAll {};
+template <> struct TTypename<SVstSnippet> { inline static constexpr std::string_view DeclName = "VstSnippet"; };
+template <> struct TOccupancyOf<SVstSnippet> : FRequireAll {};
 } // namespace Ness

@@ -30,10 +30,9 @@ void FilterSnippetQuery(IQueryContext& Context, TOutputHandle<FParsedSnippet> Ou
 	}
 
 	// The parsed snippet belongs to its handle, so the output is a copy.
-	const Verse::Vst::TNodeRef<Verse::Vst::Snippet> Snippet = ParsedSnippet->Vst->CloneNode().As<Verse::Vst::Snippet>();
+	const Verse::Vst::TNodeRef<Verse::Vst::Snippet> Snippet = ParsedSnippet->Vst._Root->CloneNode().As<Verse::Vst::Snippet>();
 
 	FParsedSnippet Filtered;
-	Filtered.Vst = Snippet;
 	Filtered.Glitches = ParsedSnippet->Glitches;
 
 	uLang::SBuildContext BuildContext(uLang::TSRef<uLang::CDiagnostics>::New());
@@ -42,6 +41,9 @@ void FilterSnippetQuery(IQueryContext& Context, TOutputHandle<FParsedSnippet> Ou
 	BuildContext._Params._bQualifyIdentifiers = Settings.bQualifyIdentifiers;
 
 	uLang::HackVerseVMFilter(Snippet, BuildContext);
+
+	// Numbered after the filter, which changes the tree.
+	Filtered.Vst = SVstSnippet(Snippet);
 
 	for (const uLang::TSRef<uLang::SGlitch>& Glitch : BuildContext._Diagnostics->GetGlitches())
 	{
