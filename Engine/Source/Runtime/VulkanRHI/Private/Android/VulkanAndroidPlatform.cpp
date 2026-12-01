@@ -31,7 +31,6 @@
 #include "Android/AndroidJNI.h"
 #include "Android/AndroidApplication.h"
 #include "swappy/swappyVk.h"
-#include "EngineGlobals.h"
 
 namespace AndroidVulkan
 {

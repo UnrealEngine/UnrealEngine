@@ -7,7 +7,6 @@
 #include "VulkanRHIPrivate.h"
 #include "VulkanPendingState.h"
 #include "VulkanContext.h"
-#include "EngineGlobals.h"
 #include "VulkanLLM.h"
 #include "RenderUtils.h"
 #include "GlobalRenderResources.h"

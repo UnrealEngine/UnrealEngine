@@ -9,7 +9,9 @@
 #include "VulkanPendingState.h"
 #include "VulkanContext.h"
 #include "VulkanMemory.h"
+#if WITH_ENGINE
 #include "Engine/GameEngine.h"
+#endif
 #include "Misc/App.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "RHIValidationContext.h"
@@ -691,11 +693,13 @@ void FVulkanDynamicRHI::TerminateOnGPUCrash(const TCHAR* Message)
 	UE::RHICore::Nvidia::Aftermath::OnGPUCrash(AftermathResults);
 #endif
 
+#if WITH_ENGINE
 	UGameEngine* GameEngine = Cast<UGameEngine>(GEngine);
 	if (GameEngine)
 	{
 		GameEngine->OnGPUCrash();
 	}
+#endif
 
 	// hard break here when the debugger is attached
 	if (FPlatformMisc::IsDebuggerPresent())

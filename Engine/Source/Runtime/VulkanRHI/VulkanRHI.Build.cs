@@ -35,16 +35,20 @@ public class VulkanRHI : ModuleRules
 				"Core", 
 				"CoreUObject",
 				"ApplicationCore",
-				"Engine", 
 				"RHI",
 				"RHICore",
 				"RenderCore", 
-				"HeadMountedDisplay",
-				"PreLoadScreen",
 				"BuildSettings",
 				"TraceLog",
 			}
 		);
+
+		PrivateIncludePathModuleNames.Add("Shaders");
+
+		if (Target.bCompileAgainstEngine)
+		{
+			PrivateDependencyModuleNames.AddRange(["Engine", "HeadMountedDisplay", "PreLoadScreen"]);
+		}
 
 		if (Target.Platform == UnrealTargetPlatform.Android)
 		{

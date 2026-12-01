@@ -79,9 +79,9 @@ public class Launch : ModuleRules
 		}
 
 		// A game without Engine gets its window, RHI and shaders from MainLoopRenderSteps.inl and
-		// MainLoopShaderSteps.inl. Windows only until the other platforms' RHI drivers build without Engine.
+		// MainLoopShaderSteps.inl. Windows and Linux only until the other platforms' RHI drivers build without Engine.
 		bool bWithRenderSteps = !bWithEngine && Target.Type != TargetType.Program && Target.Type != TargetType.Server
-			&& Target.Platform.IsInGroup(UnrealPlatformGroup.Windows);
+			&& (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) || Target.IsInPlatformGroup(UnrealPlatformGroup.Linux));
 		if (bWithRenderSteps)
 		{
 			PrivateDefinitions.Add("UE_LAUNCH_RENDER_STEPS=1");

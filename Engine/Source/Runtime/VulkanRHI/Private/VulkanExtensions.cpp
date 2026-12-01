@@ -5,8 +5,10 @@
 #include "VulkanRHIPrivate.h"
 #include "RHIUtilities.h"
 
+#if WITH_ENGINE
 #include "IHeadMountedDisplayModule.h"
 #include "IHeadMountedDisplayVulkanExtensions.h"
+#endif
 #include "Misc/CommandLine.h"
 
 #include "RHICore.h"
@@ -3770,6 +3772,7 @@ FVulkanDeviceExtensionArray FVulkanDeviceExtension::GetUESupportedDeviceExtensio
 	// Release the external extensions array, the device extensions are holding the references now
 	FVulkanDeviceExtension::ExternalExtensions.Empty();
 
+#if WITH_ENGINE
 	// Add HMD requested extensions
 	{
 		if (IHeadMountedDisplayModule::IsAvailable())
@@ -3796,6 +3799,7 @@ FVulkanDeviceExtensionArray FVulkanDeviceExtension::GetUESupportedDeviceExtensio
 			}
 		}
 	}
+#endif
 
 	// Now that all the extensions are listed, update their support flags
 	FlagExtensionSupport(GetDriverSupportedDeviceExtensions(InDevice->GetPhysicalHandle()), OutUEDeviceExtensions, ApiVersion, "device");
@@ -3921,6 +3925,7 @@ FVulkanInstanceExtensionArray FVulkanInstanceExtension::GetUESupportedInstanceEx
 	};
 
 
+#if WITH_ENGINE
 	// Add HMD requested extensions
 	{
 		if (IHeadMountedDisplayModule::IsAvailable())
@@ -3934,6 +3939,7 @@ FVulkanInstanceExtensionArray FVulkanInstanceExtension::GetUESupportedInstanceEx
 			ActivateExternalExtensions(HMDExtensions, "HMD");
 		}
 	}
+#endif
 
 	// Add extensions added outside the RHI (eg plugins)
 	ActivateExternalExtensions(ExternalExtensions, "Externally");

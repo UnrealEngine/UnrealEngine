@@ -6,7 +6,6 @@
 
 #include "VulkanRHIPrivate.h"
 #include "BuildSettings.h"
-#include "HardwareInfo.h"
 #include "VulkanShaderResources.h"
 #include "VulkanResources.h"
 #include "VulkanPendingState.h"
@@ -27,7 +26,6 @@
 #include "RHIValidation.h"
 #include "RHIUtilities.h"
 #include "ShaderDiagnostics.h"
-#include "IHeadMountedDisplayModule.h"
 #include "VulkanRenderpass.h"
 #include "VulkanTransientResourceAllocator.h"
 #include "VulkanExtensions.h"
@@ -59,7 +57,8 @@ TAtomic<uint64> GVulkanImageViewHandleIdCounter{ 0 };
 TAtomic<uint64> GVulkanSamplerHandleIdCounter{ 0 };
 TAtomic<uint64> GVulkanDSetLayoutHandleIdCounter{ 0 };
 
-#if VULKAN_ENABLE_DESKTOP_HMD_SUPPORT
+#if WITH_ENGINE
+#include "HardwareInfo.h"
 #include "IHeadMountedDisplayModule.h"
 #endif
 
@@ -214,7 +213,7 @@ static VkPhysicalDevice SelectPhysicalDevice(VkInstance InInstance)
 	}
 
 	// Allow HMD to override which graphics adapter is chosen, so we pick the adapter where the HMD is connected
-#if VULKAN_ENABLE_DESKTOP_HMD_SUPPORT
+#if VULKAN_ENABLE_DESKTOP_HMD_SUPPORT && WITH_ENGINE
 	if (IHeadMountedDisplayModule::IsAvailable())
 	{
 		static_assert(sizeof(uint64) == VK_LUID_SIZE);
@@ -544,11 +543,14 @@ void FVulkanDynamicRHI::Init()
 {
 	InitInstance();
 
+#if WITH_ENGINE
 	bIsStandaloneStereoDevice = IHeadMountedDisplayModule::IsAvailable() && IHeadMountedDisplayModule::Get().IsStandaloneStereoOnlyDevice();
+#endif
 
+	// Engine registers r.Streaming.PoolSize; a game without Engine has no streaming pool.
 	static const auto CVarStreamingTexturePoolSize = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Streaming.PoolSize"));
-	int32 StreamingPoolSizeValue = CVarStreamingTexturePoolSize->GetValueOnAnyThread();
-			
+	const int32 StreamingPoolSizeValue = CVarStreamingTexturePoolSize ? CVarStreamingTexturePoolSize->GetValueOnAnyThread() : 0;
+
 	if (GPoolSizeVRAMPercentage > 0)
 	{
 		const uint64 TotalGPUMemory = Device->GetDeviceMemoryManager().GetTotalMemory(true);
@@ -1204,7 +1206,9 @@ void FVulkanDynamicRHI::InitInstance()
 			UE_LOGF(LogVulkanRHI, Display, "Wave Operations have been DISABLED (missing stages=0x%x operations=0x%x).", MissingStageFlags, MissingOperationFlags);
 		}
 
+#if WITH_ENGINE
 		FHardwareInfo::RegisterHardwareInfo(NAME_RHI, TEXT("Vulkan"));
+#endif
 
 		SavePipelineCacheCmd = IConsoleManager::Get().RegisterConsoleCommand(
 			TEXT("r.Vulkan.SavePipelineCache"),

@@ -10,12 +10,13 @@
 #include "VulkanPlatform.h"
 #include "VulkanRHIPrivate.h"
 #include "VulkanSubmission.h"
-#include "Engine/RendererSettings.h"
 #include "HAL/PlatformFramePacer.h"
-#include "IHeadMountedDisplayModule.h"
-#include "IHeadMountedDisplayVulkanExtensions.h"
 #include "Misc/CommandLine.h"
 #include "RHIUtilities.h"
+#if WITH_ENGINE
+#include "IHeadMountedDisplayModule.h"
+#include "IHeadMountedDisplayVulkanExtensions.h"
+#endif
 
 #if PLATFORM_ANDROID
 // this path crashes within libvulkan during vkDestroySwapchainKHR on some versions of Android. See FORT-250079
@@ -162,10 +163,15 @@ static TSet<EPixelFormat> GPixelFormatNotSupportedWarning;
 
 static bool IsVulkanPreTransformEnabled(const FStaticShaderPlatform Platform)
 {
+#if WITH_ENGINE
 	return	IsAndroidPlatform(Platform)
 			// Request an intermediate image as the BackBuffer
 			&& GVulkanDelayAcquireImage == EDelayAcquireImageType::DelayAcquire
 			&& CVarVulkanPreTransform.GetValueOnAnyThread() > 0;
+#else
+	// Pre-transform copies through FScreenPS, which lives in Engine.
+	return false;
+#endif
 }
 
 FVulkanSwapChain* FVulkanSwapChain::Create(
@@ -500,7 +506,11 @@ FVulkanSwapChain* FVulkanSwapChain::Create(
 		if (RequestedPresentMode == -1)
 		{
 			// Until FVulkanViewport::Present honors SyncInterval, we need to disable vsync for the spectator window if using an HMD.
+#if WITH_ENGINE
 			const bool bDisableVsyncForHMD = (FVulkanDynamicRHI::HMDVulkanExtensions.IsValid()) ? FVulkanDynamicRHI::HMDVulkanExtensions->ShouldDisableVulkanVSync() : false;
+#else
+			const bool bDisableVsyncForHMD = false;
+#endif
 
 			if (bFoundPresentModeImmediate && (bDisableVsyncForHMD || !LockToVsync))
 			{

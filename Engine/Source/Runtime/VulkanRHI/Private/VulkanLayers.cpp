@@ -7,16 +7,10 @@
 #include "VulkanRHIPrivate.h"
 #include "VulkanDevice.h"
 #include "VulkanExtensions.h"
-#include "IHeadMountedDisplayModule.h"
-#include "IHeadMountedDisplayVulkanExtensions.h"
 #include "Misc/CommandLine.h"
 
 #if VULKAN_HAS_DEBUGGING_ENABLED
 bool GRenderDocFound = false;
-#endif
-
-#if VULKAN_ENABLE_DESKTOP_HMD_SUPPORT
-#include "IHeadMountedDisplayModule.h"
 #endif
 
 #if VULKAN_HAS_DEBUGGING_ENABLED

@@ -34,7 +34,7 @@ public class RHI : ModuleRules
 
 		PublicDefinitions.AddDefinition("WITH_MGPU", Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && Target.Platform.IsInGroup(UnrealPlatformGroup.Desktop));
 
-		// A game without Engine gets NullDrv and D3D12. The other drivers depend on Engine.
+		// A game without Engine gets NullDrv, D3D12 and Vulkan. The other drivers depend on Engine.
 		bool bWithEngine = Target.bCompileAgainstEngine;
 		if (bWithEngine || Target.Type != TargetRules.TargetType.Program)
 		{
@@ -58,7 +58,7 @@ public class RHI : ModuleRules
 				}
 
 				// UEBuildAndroid.cs adds VulkanRHI for Android builds if it is enabled
-				if (bWithEngine && (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) || Target.IsInPlatformGroup(UnrealPlatformGroup.Unix)))
+				if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) || Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
 				{
 					DynamicallyLoadedModuleNames.Add("VulkanRHI");
 				}

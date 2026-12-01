@@ -10,7 +10,6 @@
 #include "VulkanContext.h"
 #include "VulkanCommandBuffer.h"
 #include "VulkanQuery.h"
-#include "EngineGlobals.h"
 #include "RenderCore.h"
 
 #if VULKAN_QUERY_CALLSTACK

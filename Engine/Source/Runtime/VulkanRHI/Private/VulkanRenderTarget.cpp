@@ -5,11 +5,9 @@
 =============================================================================*/
 
 #include "VulkanRHIPrivate.h"
-#include "ScreenRendering.h"
 #include "VulkanPendingState.h"
 #include "VulkanContext.h"
 #include "VulkanSwapChain.h"
-#include "SceneUtils.h"
 #include "RHISurfaceDataConversion.h"
 #include "VulkanRenderpass.h"
 

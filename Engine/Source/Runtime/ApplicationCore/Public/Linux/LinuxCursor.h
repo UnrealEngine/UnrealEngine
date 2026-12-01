@@ -63,16 +63,16 @@ public:
 
 private:
 
-	EMouseCursor::Type CurrentType;
+	EMouseCursor::Type CurrentType = EMouseCursor::None;
 	bool bHidden;
 
 	/** Cursors */
-	SDL_HCursor CursorHandles[ EMouseCursor::TotalCursorCount ];
+	SDL_HCursor CursorHandles[ EMouseCursor::TotalCursorCount ] = {};
 
 	/** Override Cursors */
-	SDL_HCursor CursorOverrideHandles[ EMouseCursor::TotalCursorCount ];
+	SDL_HCursor CursorOverrideHandles[ EMouseCursor::TotalCursorCount ] = {};
 
-	SDL_Rect CursorClipRect;
+	SDL_Rect CursorClipRect = {};
 
 	/** Cached global X position */
 	mutable float CachedGlobalXPosition;
