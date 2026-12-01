@@ -9,9 +9,7 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/InputThreadPollPolicy.h"
 #include "HAL/PlatformProcess.h"
-#include "HAL/PlatformTLS.h"
 #include "HAL/PlatformTime.h"
-#include "HAL/ThreadManager.h"
 #include "IInputDevice.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeLock.h"
@@ -80,7 +78,7 @@ namespace UE::InputThreadPollPauseTest::Private
 			{
 				GameThreadPolls.fetch_add(1);
 			}
-			else if (FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId()) == TEXT("InputThread"))
+			else if (FInputThread::IsInInputThread())
 			{
 				// Other threads can poll too (the physics step's pre-drain poll); only the input thread's own count here.
 				InputThreadPolls.fetch_add(1);
@@ -300,6 +298,8 @@ bool FInputThreadPollPauseStopsThreadPollsTest::RunTest(const FString& /*Paramet
 	INPUT_THREAD_TEST_REQUIRE_DEVICE(Device);
 	FScopedNoFrameRatePause NoFrameRatePause;
 	FScopedConsoleVariable WatchdogOff(TEXT("input.Thread.HitchWatchdog"), TEXT("0"));
+
+	TestFalse(TEXT("The game thread is not the input thread"), FInputThread::IsInInputThread());
 
 	const bool bPausedBefore = FInputThread::IsPollingPaused();
 	if (!bPausedBefore)

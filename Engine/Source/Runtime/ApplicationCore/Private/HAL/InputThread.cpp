@@ -14,6 +14,7 @@
 #include "HAL/PlatformAffinity.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
+#include "HAL/PlatformTLS.h"
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
 #include "HAL/UnrealMemory.h"
@@ -23,6 +24,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/OutputDevice.h"
 #include "Misc/Parse.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/StringBuilder.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -104,6 +106,9 @@ namespace UE::InputThread::PauseReasons
 
 namespace UE::InputThread::Private
 {
+	/** The running input thread's FPlatformTLS id; 0 while it is not running. */
+	static std::atomic<uint32> GInputThreadId { 0 };
+
 	// Written by the game thread's polls, read by the paused input thread's hitch watchdog.
 	static std::atomic<double> GLastGameThreadPollSeconds { 0.0 };
 	static std::atomic<double> GGameThreadFrameSeconds { 0.0 };
@@ -329,6 +334,14 @@ namespace UE::InputThread::Private
 
 		virtual uint32 Run() override
 		{
+			// Cleared before the thread exits, so a stopped thread's id can never be reused by another thread
+			// that then passes IsInInputThread.
+			GInputThreadId.store(FPlatformTLS::GetCurrentThreadId(), std::memory_order_release);
+			ON_SCOPE_EXIT
+			{
+				GInputThreadId.store(0, std::memory_order_release);
+			};
+
 			RateWindowStartSeconds = FPlatformTime::Seconds();
 
 			while (!bStopRequested.load(std::memory_order_acquire))
@@ -816,6 +829,12 @@ void FInputThread::Shutdown()
 bool FInputThread::IsRunning()
 {
 	return UE::InputThread::Private::GInputThreadRunning.load(std::memory_order_acquire);
+}
+
+bool FInputThread::IsInInputThread()
+{
+	const uint32 InputThreadId = UE::InputThread::Private::GInputThreadId.load(std::memory_order_acquire);
+	return InputThreadId != 0 && InputThreadId == FPlatformTLS::GetCurrentThreadId();
 }
 
 void FInputThread::AddPollPauseRequest(FName Reason)

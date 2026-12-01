@@ -20,6 +20,7 @@
 #include "GenericPlatform/ModifierKeysState.h"
 
 class FGameThreadInputEventConsumer;
+struct FAsyncInputDrainStamp;
 class FGenericAccessibleMessageHandler;
 class FMultiThreadedInputMessageHandler;
 class FSlateApplication;
@@ -228,6 +229,14 @@ public:
 	 */
 	APPLICATIONCORE_API void DiscardGameInputEvents();
 
+	/**
+	 * Stamp of the Game-channel consumer's most recent drain or discard (see FAsyncInputDrainStamp). Zero
+	 * before InitializeInputProcessing, after ShutdownInputProcessing, and until the first drain.
+	 * Callable from any thread. To pair the stamp with game-thread state, read it on the game thread after
+	 * the drain returns: a stamp read on another thread can be ahead of that state.
+	 */
+	APPLICATIONCORE_API FAsyncInputDrainStamp GetGameInputDrainStamp() const;
+
 #if WITH_ACCESSIBILITY
 	APPLICATIONCORE_API virtual void SetAccessibleMessageHandler(const TSharedRef<FGenericAccessibleMessageHandler>& InAccessibleMessageHandler);
 	APPLICATIONCORE_API TSharedRef<FGenericAccessibleMessageHandler> GetAccessibleMessageHandler() const;
@@ -387,6 +396,9 @@ protected:
 	 * Drained inside the PollGameDeviceState guard. Coalesces oversampled analog axes.
 	 */
 	TSharedPtr<FGameThreadInputEventConsumer> GameThreadInputEventConsumer;
+
+	/** Guards assigning and resetting GameThreadInputEventConsumer against GetGameInputDrainStamp on other threads. */
+	mutable FCriticalSection GameThreadInputEventConsumerLock;
 
 	/**
 	 * Game-thread consumer for the PLATFORM channel (keyboard/mouse and IInputDevice platform input)

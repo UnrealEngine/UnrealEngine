@@ -136,6 +136,9 @@ public:
 	 */
 	APPLICATIONCORE_API static bool IsRunning();
 
+	/** True on the input thread while it runs. False on every other thread, and everywhere while it is stopped. */
+	APPLICATIONCORE_API static bool IsInInputThread();
+
 	/**
 	 * Pauses the input thread's own device polling while any request is held, for when other polls already cover the
 	 * devices: a consumer that polls them itself right before it drains (the physics step's pre-drain poll), or a game

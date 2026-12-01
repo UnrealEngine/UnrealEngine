@@ -488,7 +488,10 @@ void GenericApplication::InitializeInputProcessing()
 	//  - Game channel: gamepad/controller, drained inside the PollGameDeviceState guard; coalesces axes.
 	//  - Platform channel: keyboard/mouse + IInputDevice platform input, drained unguarded so it survives
 	//    modal windows; no analog coalescing.
-	GameThreadInputEventConsumer = MakeShared<FGameThreadInputEventConsumer>(RealHandler, /*bCoalesceAnalogAxis*/ true);
+	{
+		FScopeLock Lock(&GameThreadInputEventConsumerLock);
+		GameThreadInputEventConsumer = MakeShared<FGameThreadInputEventConsumer>(RealHandler, /*bCoalesceAnalogAxis*/ true);
+	}
 	FGenericPlatformInputPump::Get().RegisterConsumer(GameThreadInputEventConsumer.ToSharedRef(), EInputEventChannel::Game);
 
 	PlatformInputEventConsumer = MakeShared<FGameThreadInputEventConsumer>(RealHandler, /*bCoalesceAnalogAxis*/ false);
@@ -553,6 +556,7 @@ void GenericApplication::ShutdownInputProcessing()
 	if (GameThreadInputEventConsumer.IsValid())
 	{
 		FGenericPlatformInputPump::Get().UnregisterConsumer(GameThreadInputEventConsumer.ToSharedRef());
+		FScopeLock Lock(&GameThreadInputEventConsumerLock);
 		GameThreadInputEventConsumer.Reset();
 	}
 
@@ -587,6 +591,13 @@ void GenericApplication::DiscardGameInputEvents()
 	{
 		GameThreadInputEventConsumer->DiscardQueuedEvents();
 	}
+}
+
+FAsyncInputDrainStamp GenericApplication::GetGameInputDrainStamp() const
+{
+	// The lock guards the pointer against ShutdownInputProcessing. The stamp read itself is lock-free.
+	FScopeLock Lock(&GameThreadInputEventConsumerLock);
+	return GameThreadInputEventConsumer.IsValid() ? GameThreadInputEventConsumer->GetLastDrainStamp() : FAsyncInputDrainStamp();
 }
 
 #if WITH_ACCESSIBILITY
