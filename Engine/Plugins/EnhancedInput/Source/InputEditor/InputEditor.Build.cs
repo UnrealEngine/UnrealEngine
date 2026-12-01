@@ -36,6 +36,7 @@ namespace UnrealBuildTool.Rules
 					"SourceControl",
 					"GameplayTags",
 					"EngineAssetDefinitions",
+					"EditorFramework",
 				}
             );
 

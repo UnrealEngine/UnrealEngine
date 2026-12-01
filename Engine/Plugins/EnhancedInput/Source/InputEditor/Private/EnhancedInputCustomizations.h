@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "EditorUndoClient.h"
 #include "IDetailCustomization.h"
 #include "IPropertyTypeCustomization.h"
 
@@ -11,7 +12,7 @@ class IDetailPropertyRow;
 class IDetailLayoutBuilder;
 
 
-class FEnhancedActionMappingCustomization : public IPropertyTypeCustomization
+class FEnhancedActionMappingCustomization : public IPropertyTypeCustomization, public FSelfRegisteringEditorUndoClient
 {
 public:
 	static TSharedRef<IPropertyTypeCustomization> MakeInstance()
@@ -23,6 +24,11 @@ public:
 	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
 	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
 
+	//~ Begin FEditorUndoClient interface
+	virtual void PostUndo(bool bSuccess) override;
+	virtual void PostRedo(bool bSuccess) override;
+	//~ End FEditorUndoClient interface
+
 	/** Searches the trigger array of an input action - returns true if any combo input triggers are present */
 	UE_DEPRECATED(5.8, "The combo trigger is now deprecated")
 	bool DoesTriggerArrayContainCombo() const;
@@ -33,6 +39,19 @@ private:
 	void AddInputActionProperties(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder);
 	void OnInputActionTriggersChanged() const;
 	void OnInputActionModifiersChanged() const;
+
+	/** Copies this control binding (the whole FEnhancedActionKeyMapping) to the clipboard, in the default property copy format */
+	void OnCopyMapping() const;
+
+	/**
+	 * Pastes a control binding onto this mapping but keeps the Action of this mapping. The default paste also copies the
+	 * Action, which moves the binding to the Action Mapping it was copied from.
+	 */
+	void OnPasteMapping() const;
+	bool CanPasteMapping() const;
+
+	/** Enables the key selector only if this mapping has no combo trigger, and sets the default key of the selector to match */
+	void UpdateKeySelectorFromTriggers() const;
 
 	TSharedPtr<IPropertyTypeCustomization> KeyStructInstance;
 	TSharedPtr<IPropertyHandle> MappingPropertyHandle;
