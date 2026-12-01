@@ -25,5 +25,7 @@ FNiagaraEventScriptProperties FCascadeConvEventHandlerAddAction::GetEventScriptP
 	EventScriptProperties.SourceEventName = SourceEventName;
 	EventScriptProperties.bRandomSpawnNumber = bRandomSpawnNumber;
 	EventScriptProperties.MinSpawnNumber = MinSpawnNumber;
+	// The handler runs after the update script, so recapturing would make Particles.Initial.* include this frame's scales.
+	EventScriptProperties.UpdateAttributeInitialValues = false;
 	return EventScriptProperties;
 }
