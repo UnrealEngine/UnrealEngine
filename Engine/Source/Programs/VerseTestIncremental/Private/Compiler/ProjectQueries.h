@@ -11,13 +11,13 @@
 #include "Containers/Array.h"
 
 #include "uLang/Common/Text/UTF8String.h"
-#include "uLang/SourceProject/SourceProjectWriter.h"
+#include "Compiler/Legacy/SourceProject/SourceProjectWriter.h"
 
 // One package of a project: what it is made of, without its source text.
 struct FPackageLayout
 {
 	// _DirPath is absolute, and _FilePaths is set: the files a package can be made of.
-	uLang::SPackageDesc Desc;
+	VerseLegacy::SPackageDesc Desc;
 
 	bool bReadOnly = false;
 };
@@ -38,4 +38,4 @@ void ProjectLayoutQuery(IQueryContext& Context, TOutputHandle<FProjectLayout> Ou
 
 // Desc with its file paths filled in from its directory, unless it has them already. Desc._DirPath is absolute.
 // The output is empty if the directory cannot be enumerated.
-void PackageLayoutQuery(IQueryContext& Context, TOutputHandle<FPackageLayout> OutHandle, uLang::SPackageDesc Desc, bool bReadOnly);
+void PackageLayoutQuery(IQueryContext& Context, TOutputHandle<FPackageLayout> OutHandle, VerseLegacy::SPackageDesc Desc, bool bReadOnly);

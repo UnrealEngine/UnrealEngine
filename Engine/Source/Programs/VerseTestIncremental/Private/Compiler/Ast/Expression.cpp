@@ -4,18 +4,18 @@
 
 #include "uLang/Common/Containers/SharedPointer.h"
 #include "uLang/Common/Containers/SharedPointerArray.h"
-#include "uLang/Semantics/ModuleAlias.h"
-#include "uLang/Semantics/ScopedAccessLevelType.h"
-#include "uLang/Semantics/SemanticEnumeration.h"
-#include "uLang/Semantics/SemanticFunction.h"
-#include "uLang/Semantics/SemanticUnion.h"
-#include "uLang/Semantics/SemanticProgram.h"
-#include "uLang/Semantics/SemanticTypes.h"
-#include "uLang/Semantics/TypeAlias.h"
-#include "uLang/Semantics/TypeVariable.h"
-#include "uLang/Semantics/UnknownType.h"
-#include "uLang/SourceProject/PackageRole.h"
-#include "uLang/Syntax/VstNode.h"
+#include "Compiler/Legacy/Semantics/ModuleAlias.h"
+#include "Compiler/Legacy/Semantics/ScopedAccessLevelType.h"
+#include "Compiler/Legacy/Semantics/SemanticEnumeration.h"
+#include "Compiler/Legacy/Semantics/SemanticFunction.h"
+#include "Compiler/Legacy/Semantics/SemanticUnion.h"
+#include "Compiler/Legacy/Semantics/SemanticProgram.h"
+#include "Compiler/Legacy/Semantics/SemanticTypes.h"
+#include "Compiler/Legacy/Semantics/TypeAlias.h"
+#include "Compiler/Legacy/Semantics/TypeVariable.h"
+#include "Compiler/Legacy/Semantics/UnknownType.h"
+#include "Compiler/Legacy/SourceProject/PackageRole.h"
+#include "Compiler/Legacy/Syntax/VstNode.h"
 
 // A line commented out with [no semantic link] tells a semantic object (a module, class, function, ...) which node it came from.
 // The semantic types are still the mainline compiler's and only take its nodes, so the lines are off until the analyzer is copied too.
@@ -511,7 +511,7 @@ bool IsConstructorInvocation(const CExpressionBase& Expression)
 
 bool CExprTupleElement::CanFail(const CAstPackage* Package) const
 {
-    if (!VerseFN::UploadedAtFNVersion::EnforceTupleElementExprFallibility(Package->_UploadedAtFNVersion))
+    if (!VerseLegacy::VerseFN::UploadedAtFNVersion::EnforceTupleElementExprFallibility(Package->_UploadedAtFNVersion))
     {
         return false;
     }
@@ -543,12 +543,12 @@ const char* CExprComparison::OpAsCode(EOp Op)
 {
     switch(Op)
     {
-    case Verse::Vst::BinaryOpCompare::op::eq:    return "=";
-    case Verse::Vst::BinaryOpCompare::op::gt:    return ">";
-    case Verse::Vst::BinaryOpCompare::op::gteq:  return ">=";
-    case Verse::Vst::BinaryOpCompare::op::lt:    return "<";
-    case Verse::Vst::BinaryOpCompare::op::lteq:  return "<=";
-    case Verse::Vst::BinaryOpCompare::op::noteq: return "<>";
+    case VerseLegacy::Verse::Vst::BinaryOpCompare::op::eq:    return "=";
+    case VerseLegacy::Verse::Vst::BinaryOpCompare::op::gt:    return ">";
+    case VerseLegacy::Verse::Vst::BinaryOpCompare::op::gteq:  return ">=";
+    case VerseLegacy::Verse::Vst::BinaryOpCompare::op::lt:    return "<";
+    case VerseLegacy::Verse::Vst::BinaryOpCompare::op::lteq:  return "<=";
+    case VerseLegacy::Verse::Vst::BinaryOpCompare::op::noteq: return "<>";
     default:
         ULANG_UNREACHABLE();
     }
@@ -797,7 +797,7 @@ const CExpressionBase* CExprIteration::FindFirstAsyncSubExpr(const CSemanticProg
 bool CExprFirst::CanFail(const CAstPackage* Package) const
 {
     // first fails when its domain turns out to be empty, no matter what its clauses do.
-    if (!VerseFN::UploadedAtFNVersion::FirstIsAlwaysFallible(Package->_UploadedAtFNVersion))
+    if (!VerseLegacy::VerseFN::UploadedAtFNVersion::FirstIsAlwaysFallible(Package->_UploadedAtFNVersion))
     {
         return !_Filters || _Filters->CanFail(Package) || (_Body && _Body->CanFail(Package));
     }
@@ -924,7 +924,7 @@ const CTypeBase* CExprBreak::GetResultType(const CSemanticProgram& Program) cons
 //=======================================================================================
 
 //---------------------------------------------------------------------------------------
-const uLang::CTypeBase* CExprSnippet::GetResultType(const CSemanticProgram& Program) const
+const VerseLegacy::CTypeBase* CExprSnippet::GetResultType(const CSemanticProgram& Program) const
 {
     return &Program._trueType;
 }

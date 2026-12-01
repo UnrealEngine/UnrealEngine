@@ -15,7 +15,7 @@
 
 #include "uLang/Common/Text/UTF8String.h"
 #include "uLang/Common/Text/UTF8StringView.h"
-#include "uLang/Syntax/VstNode.h"
+#include "Compiler/Legacy/Syntax/VstNode.h"
 
 // Blob layout, all integers little-endian:
 //   Magic, FormatVersion, then the snippet node.
@@ -44,7 +44,7 @@ constexpr uint8 MappingAst = 0;
 constexpr uint8 MappingAstNonReciprocal = 1;
 constexpr uint8 MappingIr = 2;
 
-using EClauseForm = Verse::Vst::Clause::EForm;
+using EClauseForm = VerseLegacy::Verse::Vst::Clause::EForm;
 
 class CAstWriter
 {

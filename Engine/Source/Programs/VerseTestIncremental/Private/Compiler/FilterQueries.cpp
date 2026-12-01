@@ -4,9 +4,9 @@
 
 #include "QueryEngine/QueryRegistry.h"
 
-#include "uLang/CompilerPasses/CompilerTypes.h"
-#include "uLang/Diagnostics/Diagnostics.h"
-#include "uLang/Toolchain/Toolchain.h"
+#include "Compiler/Legacy/CompilerPasses/CompilerTypes.h"
+#include "Compiler/Legacy/Diagnostics/Diagnostics.h"
+#include "Compiler/Legacy/Toolchain/Toolchain.h"
 
 // 1 - initial version
 // 2 - outputs FParsedSnippet: forwards the parse glitches, adds its own, and does not filter a snippet with errors
@@ -30,22 +30,22 @@ void FilterSnippetQuery(IQueryContext& Context, TOutputHandle<FParsedSnippet> Ou
 	}
 
 	// The parsed snippet belongs to its handle, so the output is a copy.
-	const Verse::Vst::TNodeRef<Verse::Vst::Snippet> Snippet = ParsedSnippet->Vst._Root->CloneNode().As<Verse::Vst::Snippet>();
+	const VerseLegacy::Verse::Vst::TNodeRef<VerseLegacy::Verse::Vst::Snippet> Snippet = ParsedSnippet->Vst._Root->CloneNode().As<VerseLegacy::Verse::Vst::Snippet>();
 
 	FParsedSnippet Filtered;
 	Filtered.Glitches = ParsedSnippet->Glitches;
 
-	uLang::SBuildContext BuildContext(uLang::TSRef<uLang::CDiagnostics>::New());
-	BuildContext._Params._TargetVM = Settings.bTargetVerseVM ? uLang::SBuildParams::EWhichVM::VerseVM : uLang::SBuildParams::EWhichVM::BPVM;
+	VerseLegacy::SBuildContext BuildContext(uLang::TSRef<VerseLegacy::CDiagnostics>::New());
+	BuildContext._Params._TargetVM = Settings.bTargetVerseVM ? VerseLegacy::SBuildParams::EWhichVM::VerseVM : VerseLegacy::SBuildParams::EWhichVM::BPVM;
 	BuildContext._Params._bUObjectLeniency = Settings.bUObjectLeniency;
 	BuildContext._Params._bQualifyIdentifiers = Settings.bQualifyIdentifiers;
 
-	uLang::HackVerseVMFilter(Snippet, BuildContext);
+	VerseLegacy::HackVerseVMFilter(Snippet, BuildContext);
 
 	// Numbered after the filter, which changes the tree.
 	Filtered.Vst = SVstSnippet(Snippet);
 
-	for (const uLang::TSRef<uLang::SGlitch>& Glitch : BuildContext._Diagnostics->GetGlitches())
+	for (const uLang::TSRef<VerseLegacy::SGlitch>& Glitch : BuildContext._Diagnostics->GetGlitches())
 	{
 		Filtered.Glitches.Add(MakeGlitchRecord(*Glitch));
 	}

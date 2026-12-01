@@ -11,11 +11,11 @@
 
 #include "uLang/Common/Containers/SharedPointer.h"
 #include "uLang/Common/Text/UTF8String.h"
-#include "uLang/Diagnostics/Diagnostics.h"
-#include "uLang/SourceProject/IFileSystem.h"
-#include "uLang/SourceProject/SourceFileProject.h"
-#include "uLang/SourceProject/UploadedAtFNVersion.h"
-#include "uLang/Toolchain/ProgramBuildManager.h"
+#include "Compiler/Legacy/Diagnostics/Diagnostics.h"
+#include "Compiler/Legacy/SourceProject/IFileSystem.h"
+#include "Compiler/Legacy/SourceProject/SourceFileProject.h"
+#include "Compiler/Legacy/SourceProject/UploadedAtFNVersion.h"
+#include "Compiler/Legacy/Toolchain/ProgramBuildManager.h"
 
 struct FBuildRecord
 {
@@ -36,7 +36,7 @@ struct FBuildSettings
 	bool bTargetVerseVM = true;
 	bool bUObjectLeniency = false;
 	bool bQualifyIdentifiers = false;
-	uint32 UploadedAtFNVersion = VerseFN::UploadedAtFNVersion::Latest;
+	uint32 UploadedAtFNVersion = VerseLegacy::VerseFN::UploadedAtFNVersion::Latest;
 };
 NESS_REFLECT_STRUCT(, FBuildSettings, void, bTargetVerseVM, bUObjectLeniency, bQualifyIdentifiers, UploadedAtFNVersion);
 
@@ -44,12 +44,12 @@ NESS_REFLECT_STRUCT(, FBuildSettings, void, bTargetVerseVM, bUObjectLeniency, bQ
 struct FBuildHost
 {
 	// What the toolchain reads files through
-	uLang::TSRef<uLang::IFileSystem> FileSystem;
+	uLang::TSRef<VerseLegacy::IFileSystem> FileSystem;
 
-	uLang::TSRef<uLang::CProgramBuildManager> BuildManager;
+	uLang::TSRef<VerseLegacy::CProgramBuildManager> BuildManager;
 
 	// The source project of the last build, null if it had none
-	uLang::TSPtr<uLang::CSourceFileProject> LastProject;
+	uLang::TSPtr<VerseLegacy::CSourceFileProject> LastProject;
 };
 
 // Reached through a global, as a pointer cannot be part of a query's identity.
@@ -59,4 +59,4 @@ extern FBuildHost* GCurrentBuildHost;
 void BuildQuery(IQueryContext& Context, TOutputHandle<FBuildRecord> OutHandle, uLang::CUTF8String ProjectPath, FBuildSettings Settings);
 
 /** The source project of the project layout query's packages, or null if the project file could not be used */
-uLang::TSPtr<uLang::CSourceFileProject> MakeProject(IQueryContext& Context, const uLang::CUTF8String& ProjectPath, uLang::CDiagnostics& Diagnostics);
+uLang::TSPtr<VerseLegacy::CSourceFileProject> MakeProject(IQueryContext& Context, const uLang::CUTF8String& ProjectPath, VerseLegacy::CDiagnostics& Diagnostics);

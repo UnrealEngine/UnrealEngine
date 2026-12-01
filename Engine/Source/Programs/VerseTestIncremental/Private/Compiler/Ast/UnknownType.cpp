@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Compiler/Ast/UnknownType.h"
-#include "uLang/Semantics/SemanticProgram.h"
+#include "Compiler/Legacy/Semantics/SemanticProgram.h"
 
 namespace VerseInc
 {

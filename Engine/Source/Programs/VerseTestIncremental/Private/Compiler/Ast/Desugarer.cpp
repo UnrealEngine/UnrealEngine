@@ -4,25 +4,25 @@
 
 #include "uLang/Common/Containers/SharedPointer.h"
 #include "uLang/Common/Containers/UniquePointer.h"
-#include "uLang/Diagnostics/Glitch.h"
-#include "uLang/Parser/ParserPass.h"
+#include "Compiler/Legacy/Diagnostics/Glitch.h"
+#include "Compiler/Legacy/Parser/ParserPass.h"
 #include "Compiler/Ast/Expression.h"
-#include "uLang/Semantics/SemanticClass.h"
+#include "Compiler/Legacy/Semantics/SemanticClass.h"
 #include "Compiler/Ast/UnknownType.h"
-#include "uLang/SourceProject/UploadedAtFNVersion.h"
-#include "uLang/SourceProject/VerseVersion.h"
-#include "uLang/Syntax/VstNode.h"
-#include "uLang/Syntax/vsyntax_types.h"
+#include "Compiler/Legacy/SourceProject/UploadedAtFNVersion.h"
+#include "Compiler/Legacy/SourceProject/VerseVersion.h"
+#include "Compiler/Legacy/Syntax/VstNode.h"
+#include "Compiler/Legacy/Syntax/vsyntax_types.h"
 
 namespace
 {
-namespace Vst = Verse::Vst;
+namespace Vst = VerseLegacy::Verse::Vst;
 
 class CDesugarerImpl
 {
 public:
 
-    CDesugarerImpl(const SVstSnippet& Vst, TQueryHandle<FParsedSnippet> VstHandle, VerseInc::CAstNameList& NameList, TQueryHandle<VerseInc::CAstNameList> NameListHandle, uLang::CDiagnostics& Diagnostics, uint32_t EffectiveVerseVersion, uint32_t UploadedAtFNVersion)
+    CDesugarerImpl(const SVstSnippet& Vst, TQueryHandle<FParsedSnippet> VstHandle, VerseInc::CAstNameList& NameList, TQueryHandle<VerseInc::CAstNameList> NameListHandle, VerseLegacy::CDiagnostics& Diagnostics, uint32_t EffectiveVerseVersion, uint32_t UploadedAtFNVersion)
         : _Vst(Vst), _VstHandle(VstHandle), _NameList(NameList), _NameListHandle(NameListHandle), _Diagnostics(Diagnostics), _EffectiveVerseVersion(EffectiveVerseVersion), _UploadedAtFNVersion(UploadedAtFNVersion)
     {
         for (int32 Index = 0; Index < _Vst._Nodes.Num(); ++Index)
@@ -68,7 +68,7 @@ private:
         const Vst::Node::NodeArray& Children = VstSnippet.GetChildren();
         if (Children.IsEmpty() || !Children[0]->IsA<Vst::Clause>())
         {
-            AppendGlitch(&VstSnippet, uLang::EDiagnostic::ErrSemantic_Internal, "A script snippet must start with its parameter clause.");
+            AppendGlitch(&VstSnippet, VerseLegacy::EDiagnostic::ErrSemantic_Internal, "A script snippet must start with its parameter clause.");
             return AstSnippet;
         }
 
@@ -155,14 +155,14 @@ private:
 
     uLang::TSRef<VerseInc::CExpressionBase> DesugarClauseAsExpression(const Vst::Node& MaybeClauseVst)
     {
-        if (MaybeClauseVst.GetElementType() != Verse::Vst::NodeType::Clause)
+        if (MaybeClauseVst.GetElementType() != VerseLegacy::Verse::Vst::NodeType::Clause)
         {
             // If the expression isn't a clause, just desugar it directly.
             return DesugarExpressionVst(MaybeClauseVst);
         }
         else
         {
-            const Verse::Vst::Clause& ClauseVst = MaybeClauseVst.As<Verse::Vst::Clause>();
+            const VerseLegacy::Verse::Vst::Clause& ClauseVst = MaybeClauseVst.As<VerseLegacy::Verse::Vst::Clause>();
 
             // Determine if the clause has a single non-comment child expression.
             const Vst::Node* NonCommentChild = nullptr;
@@ -344,7 +344,7 @@ private:
             MapIdentifier->SetNonReciprocalMappedVstNode(RefTo(&DefinitionVst));
             uLang::TSRef<VerseInc::CExprMacroCall> MapMacroExpr = uLang::TSRef<VerseInc::CExprMacroCall>::New(MapIdentifier);
             MapMacroExpr->SetNonReciprocalMappedVstNode(RefTo(&DefinitionVst));
-            MapMacroExpr->AppendClause(VerseInc::CExprMacroCall::CClause(VerseInc::EMacroClauseTag::None, Verse::Vst::Clause::EForm::Synthetic, uLang::Move(MapClauseExprs)));
+            MapMacroExpr->AppendClause(VerseInc::CExprMacroCall::CClause(VerseInc::EMacroClauseTag::None, VerseLegacy::Verse::Vst::Clause::EForm::Synthetic, uLang::Move(MapClauseExprs)));
 
             ArgumentExprs.Add(uLang::Move(MapMacroExpr));
         }
@@ -522,7 +522,7 @@ private:
             MapIdentifier->SetNonReciprocalMappedVstNode(RefTo(&DefinitionVst));
             uLang::TSRef<VerseInc::CExprMacroCall> MapMacroExpr = uLang::TSRef<VerseInc::CExprMacroCall>::New(MapIdentifier);
             MapMacroExpr->SetNonReciprocalMappedVstNode(RefTo(&DefinitionVst));
-            MapMacroExpr->AppendClause(VerseInc::CExprMacroCall::CClause(VerseInc::EMacroClauseTag::None, Verse::Vst::Clause::EForm::Synthetic, uLang::Move(MapClauseExprs)));
+            MapMacroExpr->AppendClause(VerseInc::CExprMacroCall::CClause(VerseInc::EMacroClauseTag::None, VerseLegacy::Verse::Vst::Clause::EForm::Synthetic, uLang::Move(MapClauseExprs)));
 
             ArgumentExprs.Add(uLang::Move(MapMacroExpr));
         }
@@ -583,7 +583,7 @@ private:
     {
         Vst::TNodeRef<Vst::Node> LhsVst = DefinitionVst.GetOperandLeft();
 
-        bool bEnableNamedParametersForLocalize = VerseFN::UploadedAtFNVersion::EnableNamedParametersForLocalize(_UploadedAtFNVersion);
+        bool bEnableNamedParametersForLocalize = VerseLegacy::VerseFN::UploadedAtFNVersion::EnableNamedParametersForLocalize(_UploadedAtFNVersion);
 
         //
         // there are several valid forms for localized definitions
@@ -687,7 +687,7 @@ private:
                 // first ensure that they've specified a type (we don't currently support omitting the type)
                 if (MaybeLocalizedType == nullptr)
                 {
-                    AppendGlitch(&DefinitionVst, uLang::EDiagnostic::ErrSemantic_LocalizesMustSpecifyType);
+                    AppendGlitch(&DefinitionVst, VerseLegacy::EDiagnostic::ErrSemantic_LocalizesMustSpecifyType);
                     return AddMapping(DefinitionVst, uLang::TSRef<VerseInc::CExprError>::New());
                 }
 
@@ -742,7 +742,7 @@ private:
                         {
                             auto AppendInvalidInterpolantError = [&]()
                             {
-                                AppendGlitch(RhsChildNode, uLang::EDiagnostic::ErrSemantic_LocalizesEscape, "Localized message strings may only contain string and character literals, and interpolated arguments.");
+                                AppendGlitch(RhsChildNode, VerseLegacy::EDiagnostic::ErrSemantic_LocalizesEscape, "Localized message strings may only contain string and character literals, and interpolated arguments.");
                             };
 
                             if (Vst::StringLiteral* StringLiteral = RhsChildNode->AsNullable<Vst::StringLiteral>())
@@ -770,7 +770,7 @@ private:
                                         DecodedString.Append('{');
                                         if (Identifier->Qualifier() || Identifier->Context())
                                         {
-                                            AppendGlitch(InterpolantArg->GetMappedVstNode().Get(), uLang::EDiagnostic::ErrSemantic_LocalizesEscape, "Localized message string interpolated arguments must not be qualified.");
+                                            AppendGlitch(InterpolantArg->GetMappedVstNode().Get(), VerseLegacy::EDiagnostic::ErrSemantic_LocalizesEscape, "Localized message string interpolated arguments must not be qualified.");
                                         }
                                         // Note: this does not verify that the identifier is an argument to the <localizes> function.
                                         DecodedString.Append(GetNameText(Identifier->_Symbol));
@@ -835,7 +835,7 @@ private:
                 }
                 else
                 {
-                    AppendGlitch(&DefinitionVst, uLang::EDiagnostic::ErrSemantic_LocalizesRhsMustBeString);
+                    AppendGlitch(&DefinitionVst, VerseLegacy::EDiagnostic::ErrSemantic_LocalizesRhsMustBeString);
                     return AddMapping(DefinitionVst, uLang::TSRef<VerseInc::CExprError>::New());
                 }
             }
@@ -907,7 +907,7 @@ private:
         const int32_t NumChildren = VstNode.GetChildCount();
         if (NumChildren == 0)
         {
-            AppendGlitch(&VstNode, uLang::EDiagnostic::ErrSemantic_BinaryOpNoOperands);
+            AppendGlitch(&VstNode, VerseLegacy::EDiagnostic::ErrSemantic_BinaryOpNoOperands);
             return AddMapping(VstNode, uLang::TSRef<VerseInc::CExprError>::New(/*bCanFail=*/true));
         }
 
@@ -947,7 +947,7 @@ private:
     {
         if (PrefixOpLogicalNotNode.GetChildCount() == 0)
         {
-            AppendGlitch(&PrefixOpLogicalNotNode, uLang::EDiagnostic::ErrSemantic_PrefixOpNoOperand);
+            AppendGlitch(&PrefixOpLogicalNotNode, VerseLegacy::EDiagnostic::ErrSemantic_PrefixOpNoOperand);
             return AddMapping(PrefixOpLogicalNotNode, uLang::TSRef<VerseInc::CExprError>::New(/*bCanFail=*/true));
         }
         else
@@ -963,7 +963,7 @@ private:
         const int32_t NumChildren = BinaryOpCompareNode.GetChildCount();
         if (NumChildren != 2)
         {
-            AppendGlitch(&BinaryOpCompareNode, uLang::EDiagnostic::ErrSemantic_BinaryOpExpectedTwoOperands);
+            AppendGlitch(&BinaryOpCompareNode, VerseLegacy::EDiagnostic::ErrSemantic_BinaryOpExpectedTwoOperands);
             return AddMapping(BinaryOpCompareNode, uLang::TSRef<VerseInc::CExprError>::New(/*bCanFail=*/true));
         }
         else
@@ -991,7 +991,7 @@ private:
         const int32_t NumChildren = BinaryOpNode.GetChildCount();
         if (NumChildren == 0)
         {
-            AppendGlitch(&BinaryOpNode, uLang::EDiagnostic::ErrSemantic_BinaryOpNoOperands);
+            AppendGlitch(&BinaryOpNode, VerseLegacy::EDiagnostic::ErrSemantic_BinaryOpNoOperands);
             return AddMapping(BinaryOpNode, uLang::TSRef<VerseInc::CExprError>::New());
         }
 
@@ -1128,7 +1128,7 @@ private:
                 {
                     AppendGlitch(
                         Identifier.GetQualification(),
-                        uLang::EDiagnostic::ErrSemantic_Unsupported,
+                        VerseLegacy::EDiagnostic::ErrSemantic_Unsupported,
                         "Qualifiers are not yet supported on named parameters.");
                 }
 
@@ -1287,7 +1287,7 @@ private:
                 {
                     AppendGlitch(
                         PpcChildNode.Get(),
-                        uLang::EDiagnostic::ErrSemantic_Unsupported,
+                        VerseLegacy::EDiagnostic::ErrSemantic_Unsupported,
                         uLang::CUTF8String("Non-unique pointers are not supported yet"));
                     
                     Rhs = AddMapping(*PpcChildNode, uLang::TSRef<VerseInc::CExprError>::New());
@@ -1323,7 +1323,7 @@ private:
                 {
                     AppendGlitch(
                         PpcChildNode.Get(),
-                        uLang::EDiagnostic::ErrSemantic_Unsupported,
+                        VerseLegacy::EDiagnostic::ErrSemantic_Unsupported,
                         uLang::CUTF8String("Unsupported: prefix'()' not supported yet"));
                     
                     Rhs = AddMapping(*PpcChildNode, uLang::TSRef<VerseInc::CExprError>::New());
@@ -1343,7 +1343,7 @@ private:
         {
             if (IdentifierNode.GetChildCount() > 1)
             {
-                AppendGlitch(IdentifierNode.GetChildren()[0], uLang::EDiagnostic::ErrSemantic_ExpectedSingleExpression, "Only one qualifying expression is allowed.");
+                AppendGlitch(IdentifierNode.GetChildren()[0], VerseLegacy::EDiagnostic::ErrSemantic_ExpectedSingleExpression, "Only one qualifying expression is allowed.");
                 return AddMapping(*IdentifierNode.GetChildren()[0], uLang::TSRef<VerseInc::CExprError>::New());
             }
 
@@ -1395,7 +1395,7 @@ private:
                 ULANG_ASSERTF(Index > 1, "Clause of FlowIf node is unexpectedly a then clause");
                 if (Clauses[Index-1]->GetTag<Vst::FlowIf::ClauseTag>() != Vst::FlowIf::ClauseTag::condition)
                 {
-                    AppendGlitch(Clauses[Index-1], uLang::EDiagnostic::ErrSemantic_MalformedConditional, "Expected condition.");
+                    AppendGlitch(Clauses[Index-1], VerseLegacy::EDiagnostic::ErrSemantic_MalformedConditional, "Expected condition.");
                     uLang::TSRef<VerseInc::CExprError> ErrorNode = uLang::TSRef<VerseInc::CExprError>::New();
                     ErrorNode->AppendChild(uLang::Move(Result));
                     Result = uLang::Move(ErrorNode);
@@ -1431,7 +1431,7 @@ private:
             {
                 AppendGlitch(
                     Clauses[Index],
-                    uLang::EDiagnostic::ErrSemantic_MalformedConditional,
+                    VerseLegacy::EDiagnostic::ErrSemantic_MalformedConditional,
                     "Expected then clause or condition while parsing `if`.");
                 uLang::TSRef<VerseInc::CExprError> ErrorNode = uLang::TSRef<VerseInc::CExprError>::New();
                 ErrorNode->AppendChild(uLang::Move(Result));
@@ -1547,7 +1547,7 @@ private:
             }
             else
             {
-                AppendGlitch(ChildNode, uLang::EDiagnostic::ErrSemantic_Internal, uLang::CUTF8String("Unexpected InterpolatedString child node %s", Vst::GetNodeTypeName(ChildNode->GetElementType())));
+                AppendGlitch(ChildNode, VerseLegacy::EDiagnostic::ErrSemantic_Internal, uLang::CUTF8String("Unexpected InterpolatedString child node %s", Vst::GetNodeTypeName(ChildNode->GetElementType())));
             }
         }
 
@@ -1594,7 +1594,7 @@ private:
                 {
                     AppendGlitch(
                         &ControlNode,
-                        uLang::EDiagnostic::ErrSemantic_UnexpectedNumberOfArguments,
+                        VerseLegacy::EDiagnostic::ErrSemantic_UnexpectedNumberOfArguments,
                         "`return` may only have a single sub-expression when returning a result.");
                     return AddMapping(ControlNode, uLang::TSRef<VerseInc::CExprError>::New());
                 }
@@ -1607,17 +1607,17 @@ private:
                 {
                     AppendGlitch(
                         &ControlNode,
-                        uLang::EDiagnostic::ErrSemantic_UnexpectedNumberOfArguments,
+                        VerseLegacy::EDiagnostic::ErrSemantic_UnexpectedNumberOfArguments,
                         "`break` may not have any sub-expressions - it does not return a result.");
                     return AddMapping(ControlNode, uLang::TSRef<VerseInc::CExprError>::New());
                 }
                 return AddMapping(ControlNode, uLang::TSRef<VerseInc::CExprBreak>::New());
             }
         case Vst::Control::EKeyword::Yield:
-            AppendGlitch(&ControlNode, uLang::EDiagnostic::ErrSemantic_Unimplemented);
+            AppendGlitch(&ControlNode, VerseLegacy::EDiagnostic::ErrSemantic_Unimplemented);
             return AddMapping(ControlNode, uLang::TSRef<VerseInc::CExprError>::New());
         case Vst::Control::EKeyword::Continue:
-            AppendGlitch(&ControlNode, uLang::EDiagnostic::ErrSemantic_Unimplemented);
+            AppendGlitch(&ControlNode, VerseLegacy::EDiagnostic::ErrSemantic_Unimplemented);
             return AddMapping(ControlNode, uLang::TSRef<VerseInc::CExprError>::New());
         default: 
             return AddMapping(ControlNode, uLang::TSRef<VerseInc::CExprError>::New());
@@ -1637,7 +1637,7 @@ private:
             Vst::Node& ThisMacroChild = *MacroVst.GetChildren()[i];
             if (!ThisMacroChild.IsA<Vst::Clause>())
             {
-                AppendGlitch(MacroVst.GetChildren()[i].Get(), uLang::EDiagnostic::ErrSemantic_MalformedMacro,
+                AppendGlitch(MacroVst.GetChildren()[i].Get(), VerseLegacy::EDiagnostic::ErrSemantic_MalformedMacro,
                     "Malformed macro: expected a macro clause");
             }
             else
@@ -1649,11 +1649,11 @@ private:
                 // Don't allow attributes on macro clauses, since they'll otherwise be thrown away at this point.
                 if (ThisClause.HasAttributes())
                 {
-                    AppendGlitch(ThisClause.GetAux()->GetChildren()[0].Get(), uLang::EDiagnostic::ErrSemantic_AttributeNotAllowed);
+                    AppendGlitch(ThisClause.GetAux()->GetChildren()[0].Get(), VerseLegacy::EDiagnostic::ErrSemantic_AttributeNotAllowed);
                 }
 
                 const VerseInc::EMacroClauseTag ClauseTag = [&ThisClause, this]() {
-                    using res_t = vsyntax::res_t;
+                    using res_t = VerseLegacy::vsyntax::res_t;
                     switch (ThisClause.GetTag<res_t>())
                     {
                     case res_t::res_none:
@@ -1677,12 +1677,12 @@ private:
                     case res_t::res_and:
                     case res_t::res_or:
                     case res_t::res_not:
-                        AppendGlitch(&ThisClause, uLang::EDiagnostic::ErrSemantic_MalformedMacro,
+                        AppendGlitch(&ThisClause, VerseLegacy::EDiagnostic::ErrSemantic_MalformedMacro,
                             "Malformed macro: reserved word invalid in macro clause");
                         return VerseInc::EMacroClauseTag::None;
                     case res_t::res_max:
                     default:
-                        AppendGlitch(&ThisClause, uLang::EDiagnostic::ErrSemantic_MalformedMacro,
+                        AppendGlitch(&ThisClause, VerseLegacy::EDiagnostic::ErrSemantic_MalformedMacro,
                             "Malformed macro: Unknown keyword");
                         return VerseInc::EMacroClauseTag::None;
                     }
@@ -1802,8 +1802,8 @@ private:
         // NOTE: (yiliang.siew) This preserves the mistake we shipped in `28.20` where mixed use of separators in
         // archetype instantiations wrapped the sub-expressions into an implicit `block`, but in other places, it
         // did not.
-        if (_EffectiveVerseVersion >= Verse::Version::DontMixCommaAndSemicolonInBlocks
-            || VerseFN::UploadedAtFNVersion::EnforceDontMixCommaAndSemicolonInBlocks(_UploadedAtFNVersion))
+        if (_EffectiveVerseVersion >= VerseLegacy::Verse::Version::DontMixCommaAndSemicolonInBlocks
+            || VerseLegacy::VerseFN::UploadedAtFNVersion::EnforceDontMixCommaAndSemicolonInBlocks(_UploadedAtFNVersion))
         {
             return Tuple;
         }
@@ -1813,7 +1813,7 @@ private:
             // code block/tuple/returning a single expression directly.
             // This has implications on scoping (since blocks create their own scope and tuples do not) and how
             // definitions that might previously not have conflicted would conflict if we were not to do this.
-            AppendGlitch(&Commas, uLang::EDiagnostic::WarnSemantic_StricterErrorCheck,
+            AppendGlitch(&Commas, VerseLegacy::EDiagnostic::WarnSemantic_StricterErrorCheck,
                 "Mixing commas with semicolons/newlines in a clause wraps the comma-separated subexpressions in a 'block{...}' "
                 "in the version of Verse you are targeting, but this behavior will change in a future version of Verse. You "
                 "can preserve the current behavior in future versions of Verse by wrapping the comma-separated subexpressions "
@@ -1838,7 +1838,7 @@ private:
 
     uLang::TSRef<VerseInc::CExpressionBase> DesugarEscape(const Vst::Escape& EscapeNode)
     {
-        AppendGlitch(&EscapeNode, uLang::EDiagnostic::ErrSemantic_Unsupported, "Escaped syntax is not yet supported.");
+        AppendGlitch(&EscapeNode, VerseLegacy::EDiagnostic::ErrSemantic_Unsupported, "Escaped syntax is not yet supported.");
         return AddMapping(EscapeNode, uLang::TSRef<VerseInc::CExprError>::New());
     }
 
@@ -1877,7 +1877,7 @@ private:
     {
         if (Text.ByteLen() > static_cast<int32_t>(uLang::CSymbolTable::MaxSymbolLength))
         {
-            AppendGlitch(VstNode, uLang::EDiagnostic::ErrSemantic_TooLongIdentifier);
+            AppendGlitch(VstNode, VerseLegacy::EDiagnostic::ErrSemantic_TooLongIdentifier);
             return AddName(Text.SubViewBegin(uLang::CSymbolTable::MaxSymbolLength-1));
         }
         return AddName(Text);
@@ -1886,7 +1886,7 @@ private:
     template<typename... ResultArgsType>
     void AppendGlitch(const Vst::Node* VstNode, ResultArgsType&&... ResultArgs)
     {
-        _Diagnostics.AppendGlitch(uLang::SGlitchResult(uLang::ForwardArg<ResultArgsType>(ResultArgs)...), uLang::SGlitchLocus(VstNode));
+        _Diagnostics.AppendGlitch(VerseLegacy::SGlitchResult(uLang::ForwardArg<ResultArgsType>(ResultArgs)...), VerseLegacy::SGlitchLocus(VstNode));
     }
     
     template<typename ExpressionType>
@@ -2014,7 +2014,7 @@ private:
         }
         else
         {
-            AppendGlitch(&VstNode, uLang::EDiagnostic::ErrSyntax_ExpectedExpression);
+            AppendGlitch(&VstNode, VerseLegacy::EDiagnostic::ErrSyntax_ExpectedExpression);
             uLang::TSRef<VerseInc::CExprError> ErrorExpr = uLang::TSRef<VerseInc::CExprError>::New();
             ErrorExpr->AppendChild(uLang::Move(AstNode));
             return AddMapping(VstNode, uLang::Move(ErrorExpr));
@@ -2027,7 +2027,7 @@ private:
 
     VerseInc::CAstNameList& _NameList;
     const TQueryHandle<VerseInc::CAstNameList> _NameListHandle;
-    uLang::CDiagnostics& _Diagnostics;
+    VerseLegacy::CDiagnostics& _Diagnostics;
 
     // Of the snippet's package
     const uint32_t _EffectiveVerseVersion;
@@ -2037,7 +2037,7 @@ private:
 
 namespace VerseInc
 {
-uLang::TSRef<CExprSnippet> DesugarSnippet(const SVstSnippet& Vst, TQueryHandle<FParsedSnippet> VstHandle, CAstNameList& NameList, TQueryHandle<CAstNameList> NameListHandle, uLang::CDiagnostics& Diagnostics, uint32_t EffectiveVerseVersion, uint32_t UploadedAtFNVersion)
+uLang::TSRef<CExprSnippet> DesugarSnippet(const SVstSnippet& Vst, TQueryHandle<FParsedSnippet> VstHandle, CAstNameList& NameList, TQueryHandle<CAstNameList> NameListHandle, VerseLegacy::CDiagnostics& Diagnostics, uint32_t EffectiveVerseVersion, uint32_t UploadedAtFNVersion)
 {
     CDesugarerImpl DesugarerImpl(Vst, VstHandle, NameList, NameListHandle, Diagnostics, EffectiveVerseVersion, UploadedAtFNVersion);
     return DesugarerImpl.DesugarSnippet();

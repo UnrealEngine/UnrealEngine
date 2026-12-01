@@ -12,7 +12,7 @@
 #include "uLang/Common/Containers/SharedPointer.h"
 #include "uLang/Common/Text/FilePathUtils.h"
 #include "uLang/Common/Text/UTF8String.h"
-#include "uLang/SourceProject/IFileSystem.h"
+#include "Compiler/Legacy/SourceProject/IFileSystem.h"
 
 #include <atomic>
 
@@ -33,10 +33,10 @@ struct FFileSystemCounters
 	}
 };
 
-class FQueryFileSystem final : public uLang::IFileSystem, public IQueryFileSystem
+class FQueryFileSystem final : public VerseLegacy::IFileSystem, public IQueryFileSystem
 {
 public:
-	explicit FQueryFileSystem(const uLang::TSRef<uLang::IFileSystem>& InInner)
+	explicit FQueryFileSystem(const uLang::TSRef<VerseLegacy::IFileSystem>& InInner)
 		: Inner(InInner)
 	{
 	}
@@ -172,7 +172,7 @@ private:
 		return Inner->DoesFileExist(Candidate.AsCString()) ? Candidate : uLang::CUTF8String();
 	}
 
-	uLang::TSRef<uLang::IFileSystem> Inner;
+	uLang::TSRef<VerseLegacy::IFileSystem> Inner;
 
 	// Both end with a slash, or both are empty.
 	uLang::CUTF8String OverlayBase;

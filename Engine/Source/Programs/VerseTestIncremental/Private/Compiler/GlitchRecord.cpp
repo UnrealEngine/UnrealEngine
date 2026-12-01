@@ -4,7 +4,7 @@
 
 #include "uLang/Common/Text/TextRange.h"
 
-FGlitchRecord MakeGlitchRecord(const uLang::SGlitch& Glitch)
+FGlitchRecord MakeGlitchRecord(const VerseLegacy::SGlitch& Glitch)
 {
 	FGlitchRecord Record;
 	Record.Id = static_cast<uint16>(Glitch._Result._Id);
@@ -17,9 +17,9 @@ FGlitchRecord MakeGlitchRecord(const uLang::SGlitch& Glitch)
 	return Record;
 }
 
-uLang::TSRef<uLang::SGlitch> MakeGlitch(const FGlitchRecord& Record)
+uLang::TSRef<VerseLegacy::SGlitch> MakeGlitch(const FGlitchRecord& Record)
 {
-	return uLang::TSRef<uLang::SGlitch>::New(
-		uLang::SGlitchResult(static_cast<uLang::EDiagnostic>(Record.Id), uLang::CUTF8String(Record.Message)),
-		uLang::SGlitchLocus(Record.SnippetPath, uLang::STextRange(Record.BeginRow, Record.BeginColumn, Record.EndRow, Record.EndColumn)));
+	return uLang::TSRef<VerseLegacy::SGlitch>::New(
+		VerseLegacy::SGlitchResult(static_cast<VerseLegacy::EDiagnostic>(Record.Id), uLang::CUTF8String(Record.Message)),
+		VerseLegacy::SGlitchLocus(Record.SnippetPath, uLang::STextRange(Record.BeginRow, Record.BeginColumn, Record.EndRow, Record.EndColumn)));
 }

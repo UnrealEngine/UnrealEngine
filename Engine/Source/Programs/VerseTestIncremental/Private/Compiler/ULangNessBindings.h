@@ -13,11 +13,11 @@
 
 #include "uLang/Common/Containers/Array.h"
 #include "uLang/Common/Misc/Optional.h"
-#include "uLang/CompilerPasses/VerseDialect.h"
-#include "uLang/SourceProject/PackageRole.h"
-#include "uLang/SourceProject/SourceProject.h"
-#include "uLang/SourceProject/SourceProjectWriter.h"
-#include "uLang/SourceProject/VerseScope.h"
+#include "Compiler/Legacy/CompilerPasses/VerseDialect.h"
+#include "Compiler/Legacy/SourceProject/PackageRole.h"
+#include "Compiler/Legacy/SourceProject/SourceProject.h"
+#include "Compiler/Legacy/SourceProject/SourceProjectWriter.h"
+#include "Compiler/Legacy/SourceProject/VerseScope.h"
 
 #include <string_view>
 
@@ -95,17 +95,17 @@ struct TBindNessMember<uLang::TOptional<TValue>>
 };
 
 // Ness finds a type's reflection in the type's namespace.
-namespace uLang
+namespace VerseLegacy
 {
-NESS_REFLECT_ENUM(uLang, EVerseScope, PublicAPI, InternalAPI, PublicUser, InternalUser);
-NESS_REFLECT_ENUM(uLang, EVerseDialect, Standard, BPVerse);
-NESS_REFLECT_ENUM(uLang, EPackageRole, Source, External, GeneralCompatConstraint, PersistenceCompatConstraint, PersistenceSoftCompatConstraint);
-NESS_REFLECT_ENUM(uLang, EAssetAccessSpecifier, Private, EpicInternal);
+NESS_REFLECT_ENUM(VerseLegacy, EVerseScope, PublicAPI, InternalAPI, PublicUser, InternalUser);
+NESS_REFLECT_ENUM(VerseLegacy, EVerseDialect, Standard, BPVerse);
+NESS_REFLECT_ENUM(VerseLegacy, EPackageRole, Source, External, GeneralCompatConstraint, PersistenceCompatConstraint, PersistenceSoftCompatConstraint);
+NESS_REFLECT_ENUM(VerseLegacy, EAssetAccessSpecifier, Private, EpicInternal);
 
 // The reflection macro needs an unqualified name.
 // A member added to the settings has to be added to the list below, or it is not saved.
 using SPackageSettings = CSourcePackage::SSettings;
-NESS_REFLECT_STRUCT(uLang, SPackageSettings, void,
+NESS_REFLECT_STRUCT(VerseLegacy, SPackageSettings, void,
 	_VersePath,
 	_VerseScope,
 	_Dialect,
@@ -126,5 +126,5 @@ NESS_REFLECT_STRUCT(uLang, SPackageSettings, void,
 	_bEnableVNI,
 	_RootModuleScopes);
 
-NESS_REFLECT_STRUCT(uLang, SPackageDesc, void, _Name, _PublicName, _DirPath, _FilePaths, _Settings);
-} // namespace uLang
+NESS_REFLECT_STRUCT(VerseLegacy, SPackageDesc, void, _Name, _PublicName, _DirPath, _FilePaths, _Settings);
+} // namespace VerseLegacy

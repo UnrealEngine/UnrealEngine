@@ -10,36 +10,36 @@
 
 #include "Templates/UnrealTemplate.h"
 
-#include "uLang/CompilerPasses/CompilerTypes.h"
-#include "uLang/SourceProject/PackageRole.h"
-#include "uLang/SourceProject/SourceProject.h"
-#include "uLang/SourceProject/VerseScope.h"
-#include "uLang/SourceProject/VerseVersion.h"
+#include "Compiler/Legacy/CompilerPasses/CompilerTypes.h"
+#include "Compiler/Legacy/SourceProject/PackageRole.h"
+#include "Compiler/Legacy/SourceProject/SourceProject.h"
+#include "Compiler/Legacy/SourceProject/VerseScope.h"
+#include "Compiler/Legacy/SourceProject/VerseVersion.h"
 
 static const FQueryRegistration GSemanticBuildQueryRegistration(&SemanticBuildQuery, "SemanticBuildQuery", 1);
 
 /** Gives every source snippet its Vst from the parse and filter queries, and reports their glitches */
-static void SetSnippetVsts(IQueryContext& Context, const uLang::CSourceProject& Project, const FBuildSettings& Settings, uLang::CDiagnostics& Diagnostics)
+static void SetSnippetVsts(IQueryContext& Context, const VerseLegacy::CSourceProject& Project, const FBuildSettings& Settings, VerseLegacy::CDiagnostics& Diagnostics)
 {
 	const FVstFilterSettings FilterSettings{Settings.bTargetVerseVM, Settings.bUObjectLeniency, Settings.bQualifyIdentifiers};
 
-	for (const uLang::CSourceProject::SPackage& Package : Project._Packages)
+	for (const VerseLegacy::CSourceProject::SPackage& Package : Project._Packages)
 	{
-		const uLang::CSourcePackage::SSettings& PackageSettings = Package._Package->GetSettings();
-		if (PackageSettings._Role == uLang::ExternalPackageRole && Package._Package->_Digest.IsSet())
+		const VerseLegacy::CSourcePackage::SSettings& PackageSettings = Package._Package->GetSettings();
+		if (PackageSettings._Role == VerseLegacy::ExternalPackageRole && Package._Package->_Digest.IsSet())
 		{
 			continue;
 		}
 
 		// As CToolchain::FillInVst works them out
 		const FParseSettings ParseSettings{
-			PackageSettings._VerseVersion.Get(Verse::Version::Default),
+			PackageSettings._VerseVersion.Get(VerseLegacy::Verse::Version::Default),
 			PackageSettings.GetUploadedAtFNVersion(Settings.UploadedAtFNVersion)};
-		const bool bFilter = PackageSettings._VerseScope != uLang::EVerseScope::PublicUser;
+		const bool bFilter = PackageSettings._VerseScope != VerseLegacy::EVerseScope::PublicUser;
 
-		Package._Package->_RootModule->VisitAll([&Context, &ParseSettings, &FilterSettings, &Diagnostics, bFilter](const uLang::CSourceModule& Module)
+		Package._Package->_RootModule->VisitAll([&Context, &ParseSettings, &FilterSettings, &Diagnostics, bFilter](const VerseLegacy::CSourceModule& Module)
 		{
-			for (const uLang::TSRef<uLang::ISourceSnippet>& SourceSnippet : Module._SourceSnippets)
+			for (const uLang::TSRef<VerseLegacy::ISourceSnippet>& SourceSnippet : Module._SourceSnippets)
 			{
 				TQueryHandle<FParsedSnippet> Parsed = Context.Execute(ParseSnippetQuery, SourceSnippet->GetPath(), ParseSettings);
 				if (bFilter)
@@ -73,8 +73,8 @@ void SemanticBuildQuery(IQueryContext& Context, TOutputHandle<FSemanticRecord> O
 	FSemanticRecord Record;
 
 	// Stop-gap until we reference VST queries directly
-	const uLang::TSRef<uLang::CDiagnostics> ProjectDiagnostics = uLang::TSRef<uLang::CDiagnostics>::New();
-	const uLang::TSPtr<uLang::CSourceFileProject> Project = MakeProject(Context, ProjectPath, *ProjectDiagnostics);
+	const uLang::TSRef<VerseLegacy::CDiagnostics> ProjectDiagnostics = uLang::TSRef<VerseLegacy::CDiagnostics>::New();
+	const uLang::TSPtr<VerseLegacy::CSourceFileProject> Project = MakeProject(Context, ProjectPath, *ProjectDiagnostics);
 	if (!Project || ProjectDiagnostics->HasErrors())
 	{
 		OutHandle.Finalize(MoveTemp(Record));
@@ -82,13 +82,13 @@ void SemanticBuildQuery(IQueryContext& Context, TOutputHandle<FSemanticRecord> O
 	}
 
 	// Vsts from the parse and filter queries
-	const uLang::TSRef<uLang::CDiagnostics> Diagnostics = uLang::TSRef<uLang::CDiagnostics>::New();
+	const uLang::TSRef<VerseLegacy::CDiagnostics> Diagnostics = uLang::TSRef<VerseLegacy::CDiagnostics>::New();
 	SetSnippetVsts(Context, *Project, Settings, *Diagnostics);
 
 	// As CToolchain::BuildProject, nothing is compiled if a snippet has a syntax error
 	if (Diagnostics->HasErrors())
 	{
-		for (const uLang::TSRef<uLang::SGlitch>& Glitch : Diagnostics->GetGlitches())
+		for (const uLang::TSRef<VerseLegacy::SGlitch>& Glitch : Diagnostics->GetGlitches())
 		{
 			Record.Glitches.Add(MakeGlitchRecord(*Glitch));
 		}
@@ -96,28 +96,28 @@ void SemanticBuildQuery(IQueryContext& Context, TOutputHandle<FSemanticRecord> O
 		return;
 	}
 
-	uLang::SBuildParams Params;
+	VerseLegacy::SBuildParams Params;
 	Params._bSemanticAnalysisOnly = true;
 	Params._bGenerateDigests = false;
 	Params._bGenerateCode = false;
-	Params._LinkType = uLang::SBuildParams::ELinkParam::Skip;
-	Params._TargetVM = Settings.bTargetVerseVM ? uLang::SBuildParams::EWhichVM::VerseVM : uLang::SBuildParams::EWhichVM::BPVM;
+	Params._LinkType = VerseLegacy::SBuildParams::ELinkParam::Skip;
+	Params._TargetVM = Settings.bTargetVerseVM ? VerseLegacy::SBuildParams::EWhichVM::VerseVM : VerseLegacy::SBuildParams::EWhichVM::BPVM;
 	Params._bUObjectLeniency = Settings.bUObjectLeniency;
 	Params._bQualifyIdentifiers = Settings.bQualifyIdentifiers;
 	Params._UploadedAtFNVersion = Settings.UploadedAtFNVersion;
 
 	// CProgramBuildManager::Build, with the toolchain told to use the Vsts set above
-	uLang::SBuildContext BuildContext(Diagnostics);
+	VerseLegacy::SBuildContext BuildContext(Diagnostics);
 	BuildContext._Params = Params;
 	BuildContext.bCloneValidSnippetVsts = true;
 
-	uLang::CProgramBuildManager& BuildManager = *GCurrentBuildHost->BuildManager;
+	VerseLegacy::CProgramBuildManager& BuildManager = *GCurrentBuildHost->BuildManager;
 	BuildManager.SetSourceProject(Project.AsRef());
 	BuildManager.ResetSemanticProgram();
-	const uLang::SBuildResults Results = BuildManager.BuildProject(*Project, BuildContext);
+	const VerseLegacy::SBuildResults Results = BuildManager.BuildProject(*Project, BuildContext);
 
 	Record.bSucceeded = !Results.HasFailure();
-	for (const uLang::TSRef<uLang::SGlitch>& Glitch : Diagnostics->GetGlitches())
+	for (const uLang::TSRef<VerseLegacy::SGlitch>& Glitch : Diagnostics->GetGlitches())
 	{
 		Record.Glitches.Add(MakeGlitchRecord(*Glitch));
 	}

@@ -10,9 +10,9 @@
 #include "Templates/UnrealTemplate.h"
 
 #include "uLang/Common/Text/FilePathUtils.h"
-#include "uLang/CompilerPasses/CompilerTypes.h"
-#include "uLang/Diagnostics/Diagnostics.h"
-#include "uLang/SourceProject/SourceProject.h"
+#include "Compiler/Legacy/CompilerPasses/CompilerTypes.h"
+#include "Compiler/Legacy/Diagnostics/Diagnostics.h"
+#include "Compiler/Legacy/SourceProject/SourceProject.h"
 
 // 1 - initial version
 // 2 - takes FBuildSettings, and gives the toolchain Vsts from the parse and filter queries
@@ -25,7 +25,7 @@ FBuildHost* GCurrentBuildHost = nullptr;
 
 // The source project of the project layout query's packages, which name their files, so nothing is scanned.
 // Null if the project file could not be used.
-uLang::TSPtr<uLang::CSourceFileProject> MakeProject(IQueryContext& Context, const uLang::CUTF8String& ProjectPath, uLang::CDiagnostics& Diagnostics)
+uLang::TSPtr<VerseLegacy::CSourceFileProject> MakeProject(IQueryContext& Context, const uLang::CUTF8String& ProjectPath, VerseLegacy::CDiagnostics& Diagnostics)
 {
 	const FProjectLayout* Layout = Context.Execute(ProjectLayoutQuery, ProjectPath).Get();
 	for (const FGlitchRecord& Glitch : Layout->Glitches)
@@ -37,7 +37,7 @@ uLang::TSPtr<uLang::CSourceFileProject> MakeProject(IQueryContext& Context, cons
 		return nullptr;
 	}
 
-	uLang::TArray<uLang::SPackageDesc> PackageDescs;
+	uLang::TArray<VerseLegacy::SPackageDesc> PackageDescs;
 	TArray<bool> PackagesReadOnly;
 	for (const TQueryHandle<FPackageLayout>& PackageHandle : Layout->Packages)
 	{
@@ -48,10 +48,10 @@ uLang::TSPtr<uLang::CSourceFileProject> MakeProject(IQueryContext& Context, cons
 		}
 	}
 
-	const uLang::TSRef<uLang::CDiagnostics> ProjectDiagnostics = uLang::TSRef<uLang::CDiagnostics>::New();
-	const uLang::TSRef<uLang::CSourceFileProject> Project = uLang::TSRef<uLang::CSourceFileProject>::New(
+	const uLang::TSRef<VerseLegacy::CDiagnostics> ProjectDiagnostics = uLang::TSRef<VerseLegacy::CDiagnostics>::New();
+	const uLang::TSRef<VerseLegacy::CSourceFileProject> Project = uLang::TSRef<VerseLegacy::CSourceFileProject>::New(
 		uLang::FilePathUtils::GetNameFromFileOrDir(ProjectPath), GCurrentBuildHost->FileSystem, PackageDescs, ProjectDiagnostics, /*bValkyrieSource =*/false);
-	for (const uLang::TSRef<uLang::SGlitch>& Glitch : ProjectDiagnostics->GetGlitches())
+	for (const uLang::TSRef<VerseLegacy::SGlitch>& Glitch : ProjectDiagnostics->GetGlitches())
 	{
 		Diagnostics.AppendGlitch(Glitch);
 	}
@@ -68,9 +68,9 @@ void BuildQuery(IQueryContext& Context, TOutputHandle<FBuildRecord> OutHandle, u
 	check(GCurrentBuildHost != nullptr);
 
 	FBuildRecord Record;
-	uLang::TSRef<uLang::CDiagnostics> Diagnostics = uLang::TSRef<uLang::CDiagnostics>::New();
+	uLang::TSRef<VerseLegacy::CDiagnostics> Diagnostics = uLang::TSRef<VerseLegacy::CDiagnostics>::New();
 
-	const uLang::TSPtr<uLang::CSourceFileProject> Project = MakeProject(Context, ProjectPath, *Diagnostics);
+	const uLang::TSPtr<VerseLegacy::CSourceFileProject> Project = MakeProject(Context, ProjectPath, *Diagnostics);
 	if (Project)
 	{
 		Record.NumPackages = Project->_Packages.Num();
@@ -94,7 +94,7 @@ void BuildQuery(IQueryContext& Context, TOutputHandle<FBuildRecord> OutHandle, u
 	Record.NumErrors = Diagnostics->GetErrorNum();
 	Record.NumWarnings = Diagnostics->GetWarningNum();
 	Record.bSucceeded = bCompiled && Record.NumErrors == 0;
-	for (const uLang::TSRef<uLang::SGlitch>& Glitch : Diagnostics->GetGlitches())
+	for (const uLang::TSRef<VerseLegacy::SGlitch>& Glitch : Diagnostics->GetGlitches())
 	{
 		Record.Glitches.Add(MakeGlitchRecord(*Glitch));
 	}

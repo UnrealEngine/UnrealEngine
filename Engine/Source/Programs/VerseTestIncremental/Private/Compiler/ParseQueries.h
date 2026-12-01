@@ -11,7 +11,7 @@
 #include "HAL/Platform.h"
 
 #include "uLang/Common/Text/UTF8String.h"
-#include "uLang/Syntax/VstNode.h"
+#include "Compiler/Legacy/Syntax/VstNode.h"
 
 // What the parser reads besides the text. Both come from the snippet's package.
 struct FParseSettings
@@ -40,7 +40,7 @@ struct SVstNodeRef
 	bool IsNull() const { return _Snippet.Identity.IsZero(); }
 
 	// Opens _Snippet. Null for a null ref.
-	const Verse::Vst::Node* Get() const;
+	const VerseLegacy::Verse::Vst::Node* Get() const;
 };
 
 // The file's text, parsed. Empty if the file cannot be read or is UTF-16.

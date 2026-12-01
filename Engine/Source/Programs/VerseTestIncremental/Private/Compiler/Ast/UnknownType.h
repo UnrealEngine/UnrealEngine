@@ -5,7 +5,7 @@
 
 #include "uLang/Common/Containers/SharedPointer.h"
 #include "uLang/Common/Containers/SharedPointerArray.h"
-#include "uLang/Semantics/SemanticClass.h"
+#include "Compiler/Legacy/Semantics/SemanticClass.h"
 #include "Compiler/Ast/Expression.h"
 
 #define UE_API

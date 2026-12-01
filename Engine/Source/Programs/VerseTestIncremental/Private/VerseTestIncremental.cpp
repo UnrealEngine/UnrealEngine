@@ -34,12 +34,12 @@
 #include "uLang/Common/Text/UTF8String.h"
 #include "uLang/HostServices/CmdLineUtils.h"
 #include "uLang/HostServices/CoreHelpers.h" // for DefaultAssertHandler()
-#include "uLang/HostServices/FileSystem.h"
-#include "uLang/Parser/ParserPass.h"
-#include "uLang/SemanticAnalyzer/SemanticAnalyzerPass.h"
-#include "uLang/SourceProject/SourceFileProject.h"
-#include "uLang/Toolchain/CommandLine.h"
-#include "uLang/Toolchain/ProgramBuildManager.h"
+#include "Compiler/Legacy/HostServices/FileSystem.h"
+#include "Compiler/Legacy/Parser/ParserPass.h"
+#include "Compiler/Legacy/SemanticAnalyzer/SemanticAnalyzerPass.h"
+#include "Compiler/Legacy/SourceProject/SourceFileProject.h"
+#include "Compiler/Legacy/Toolchain/CommandLine.h"
+#include "Compiler/Legacy/Toolchain/ProgramBuildManager.h"
 
 #include <stdio.h>
 
@@ -103,7 +103,7 @@ class FSession
 {
 public:
 	FSession()
-		: FileSystem(uLang::TSRef<FQueryFileSystem>::New(uLang::TSRef<uLang::CFileSystem>::New()))
+		: FileSystem(uLang::TSRef<FQueryFileSystem>::New(uLang::TSRef<VerseLegacy::CFileSystem>::New()))
 		, QuerySession(*FileSystem)
 		, BuildHost{FileSystem, MakeBuildManager(), nullptr}
 	{
@@ -195,7 +195,7 @@ public:
 			return false;
 		}
 
-		// uLang::CSourceFileProject assumes an absolute path.
+		// VerseLegacy::CSourceFileProject assumes an absolute path.
 		TArray<FString> Candidates;
 		const auto AddCandidatesFor = [&Candidates](const FString& FullPath)
 		{
@@ -296,14 +296,14 @@ private:
 		}
 	}
 
-	static uLang::TSRef<uLang::CProgramBuildManager> MakeBuildManager()
+	static uLang::TSRef<VerseLegacy::CProgramBuildManager> MakeBuildManager()
 	{
 		// Front end only: a parser and a semantic analyzer, and no assembler.
-		const uLang::SBuildManagerParams Params = {
+		const VerseLegacy::SBuildManagerParams Params = {
 			._ToolchainOverrides{
-				.Parser = uLang::TSPtr<uLang::IParserPass>(uLang::TSPtr<uLang::CParserPass>::New()),
-				.SemanticAnalyzer = uLang::TSPtr<uLang::ISemanticAnalyzerPass>(uLang::TSPtr<uLang::CSemanticAnalyzerPass>::New())}};
-		return uLang::TSRef<uLang::CProgramBuildManager>::New(Params);
+				.Parser = uLang::TSPtr<VerseLegacy::IParserPass>(uLang::TSPtr<VerseLegacy::CParserPass>::New()),
+				.SemanticAnalyzer = uLang::TSPtr<VerseLegacy::ISemanticAnalyzerPass>(uLang::TSPtr<VerseLegacy::CSemanticAnalyzerPass>::New())}};
+		return uLang::TSRef<VerseLegacy::CProgramBuildManager>::New(Params);
 	}
 
 	void Build()
@@ -451,7 +451,7 @@ private:
 	{
 		for (const FGlitchRecord& GlitchRecord : Record.Glitches)
 		{
-			const uLang::TSRef<uLang::SGlitch> Glitch = MakeGlitch(GlitchRecord);
+			const uLang::TSRef<VerseLegacy::SGlitch> Glitch = MakeGlitch(GlitchRecord);
 			const uLang::CUTF8String Message = Glitch->AsFormattedString();
 			if (Glitch->_Result.IsError())
 			{
@@ -487,15 +487,15 @@ private:
 			return;
 		}
 
-		for (const uLang::CSourceProject::SPackage& Package : BuildHost.LastProject->_Packages)
+		for (const VerseLegacy::CSourceProject::SPackage& Package : BuildHost.LastProject->_Packages)
 		{
 			UE_LOGF(LogVerseTestIncremental, Display, "%s  (%s, %d source files)",
 				Package._Package->GetName().AsCString(),
 				Package._Package->GetSettings()._VersePath.AsCString(),
 				Package._Package->GetNumSnippets());
-			Package._Package->_RootModule->VisitAll([](const uLang::CSourceModule& Module)
+			Package._Package->_RootModule->VisitAll([](const VerseLegacy::CSourceModule& Module)
 			{
-				for (const uLang::TSRef<uLang::ISourceSnippet>& Snippet : Module._SourceSnippets)
+				for (const uLang::TSRef<VerseLegacy::ISourceSnippet>& Snippet : Module._SourceSnippets)
 				{
 					UE_LOGF(LogVerseTestIncremental, Display, "  %s", Snippet->GetPath().AsCString());
 				}
@@ -591,11 +591,11 @@ AUTORTFM_DISABLE int main(int ArgC, char* ArgV[])
 	uLang::SSystemParams SystemParams = {ULANG_API_VERSION, &malloc, &realloc, &free, &uLang::DefaultAssertHandler, &uLang::DefaultLogMessage};
 	uLang::Initialize(SystemParams);
 
-	uLang::CommandLine::Init(ArgC, ArgV);
+	VerseLegacy::CommandLine::Init(ArgC, ArgV);
 
 	bool bHasRunSwitch = false;
 	FString Script;
-	for (const uLang::CUTF8String& Switch : uLang::CommandLine::Get()._Switches)
+	for (const uLang::CUTF8String& Switch : VerseLegacy::CommandLine::Get()._Switches)
 	{
 		uLang::CUTF8StringView Value;
 		if (Switch == "help" || Switch == "?")
@@ -614,9 +614,9 @@ AUTORTFM_DISABLE int main(int ArgC, char* ArgV[])
 
 	FSession Session;
 
-	if (uLang::CommandLine::Get()._Tokens.Num() > 0)
+	if (VerseLegacy::CommandLine::Get()._Tokens.Num() > 0)
 	{
-		if (!Session.Open(ToFString(uLang::CommandLine::Get()._Tokens[0])))
+		if (!Session.Open(ToFString(VerseLegacy::CommandLine::Get()._Tokens[0])))
 		{
 			return 1;
 		}
