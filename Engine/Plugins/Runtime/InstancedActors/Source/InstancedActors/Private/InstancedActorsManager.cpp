@@ -2,6 +2,7 @@
 
 #include "InstancedActorsManager.h"
 #include "InstancedActorsData.h"
+#include "InstancedActorsDebug.h"
 #include "InstancedActorsComponent.h"
 #include "InstancedActorsCustomVersion.h"
 #include "InstancedActorsIteration.h"
@@ -17,6 +18,7 @@
 #include "Dom/JsonObject.h"
 #include "Engine/StaticMesh.h"
 #include "EngineUtils.h"
+#include "HAL/PlatformTime.h"
 #include "JsonDomBuilder.h"
 #include "MassActorSubsystem.h"
 #include "MassCommonFragments.h"
@@ -27,7 +29,16 @@
 #include "Mass/ExecutionContext.h"
 #include "MassRepresentationFragments.h"
 #include "MassRepresentationSubsystem.h"
+#include "MassSpawnerSubsystem.h"
 #include "Math/NumericLimits.h"
+#include "Templates/UnrealTemplate.h"
+#include "UObject/UObjectGlobals.h"
+
+#include <atomic>
+
+#if WITH_EDITOR
+#include "UObject/ObjectSaveContext.h"
+#endif
 
 #include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
 
@@ -42,6 +53,13 @@ namespace UE::InstancedActors
 {
 	namespace CVars
 	{
+		bool bEnableExperimentalInstanceInjection = false;
+		FAutoConsoleVariableRef CVarEnableExperimentalInstanceInjection(
+			TEXT("IA.EnableExperimentalInstanceInjection"),
+			bEnableExperimentalInstanceInjection,
+			TEXT("Enable experimental server authored instance injection with replication, without persistence"),
+			ECVF_Cheat);
+
 		bool bDeferSpawnEntities = true;
 		FAutoConsoleVariableRef CVarDeferSpawnEntities(
 			TEXT("IA.DeferSpawnEntities"),
@@ -277,6 +295,579 @@ void AInstancedActorsManager::BeginPlay()
 	TryRegisterWithSubsystem();
 }
 
+bool AInstancedActorsManager::CanCreateInjectedInstanceData() const
+{
+	const bool bIsSourceReady = HasActorBegunPlay() && bHasSetupLoadedInstances;
+	const bool bIsEndingPlay = IsActorBeingDestroyed() || ActivationState == EInstanceActivationState::Stopped;
+	return HasAuthority() && bIsSourceReady && !bIsEndingPlay && !bIsIteratingInstanceData;
+}
+
+bool AInstancedActorsManager::OwnsInjectedInstanceData(const UInstancedActorsData& InstanceData) const
+{
+	return IsValid(&InstanceData) && InstanceData.IsInjectedInstanceData() && InstanceData.GetOuter() == this && PerActorClassInstanceData.Contains(&InstanceData);
+}
+
+bool AInstancedActorsManager::HasReadyInjectedInstanceTemplate(const UInstancedActorsData& InstanceData, const UMassSpawnerSubsystem& Spawner) const
+{
+	return InstanceData.ExemplarActorData.IsValid() && InstanceData.EntityTemplateID.IsValid()
+		&& Spawner.GetMassEntityTemplate(InstanceData.EntityTemplateID) != nullptr;
+}
+
+bool AInstancedActorsManager::CanExecuteInjectedInstanceWork(const UInstancedActorsData& InstanceData) const
+{
+	const bool bIsManagerActive = HasActorBegunPlay() && bHasSetupLoadedInstances && !IsActorBeingDestroyed() && ActivationState == EInstanceActivationState::Started;
+	const bool bHasActiveRegistration = ManagerHandle.IsValid() && IsValid(InstancedActorSubsystem) && InstancedActorSubsystem->IsInitialized();
+	if (!bIsManagerActive || !bHasActiveRegistration || !MassEntityManager.IsValid() || bIsIteratingInstanceData)
+	{
+		return false;
+	}
+
+	return !MassEntityManager->RequiresDeferredCommands() && !MassEntityManager->GetObserverManager().IsLocked() && OwnsInjectedInstanceData(InstanceData);
+}
+
+FBox AInstancedActorsManager::GetManagerCellBoundsInWorldSpace() const
+{
+	const FTransform& ManagerTransform = GetActorTransform();
+	if (!ManagerCellBounds.IsValid || !ManagerToCellTransform.IsValid() || !ManagerTransform.IsValid()
+		|| ManagerToCellTransform.GetScale3D().GetAbsMin() <= UE_SMALL_NUMBER
+		|| ManagerTransform.GetScale3D().GetAbsMin() <= UE_SMALL_NUMBER)
+	{
+		return FBox(ForceInit);
+	}
+
+	return ManagerCellBounds.TransformBy(ManagerToCellTransform.ToInverseMatrixWithScale() * ManagerTransform.ToMatrixWithScale());
+}
+
+bool AInstancedActorsManager::IsInsideManagerCell(const FVector& ManagerLocalPosition) const
+{
+	const FVector CellPosition = ManagerToCellTransform.TransformPosition(ManagerLocalPosition);
+
+	// The upper boundary belongs to the next cell
+	return ManagerCellBounds.IsValid
+		&& CellPosition.X >= ManagerCellBounds.Min.X && CellPosition.X < ManagerCellBounds.Max.X
+		&& CellPosition.Y >= ManagerCellBounds.Min.Y && CellPosition.Y < ManagerCellBounds.Max.Y
+		&& CellPosition.Z >= ManagerCellBounds.Min.Z && CellPosition.Z < ManagerCellBounds.Max.Z;
+}
+
+FInstancedActorsInstanceHandle AInstancedActorsManager::InjectActorInstance(TSubclassOf<AActor> SourceActorClass, FTransform InstanceTransform, bool bWorldSpace, const FInstancedActorsTagSet& AdditionalInstanceTags)
+{
+	return InjectActorInstanceRange(SourceActorClass, MakeArrayView(&InstanceTransform, 1), bWorldSpace, AdditionalInstanceTags);
+}
+
+TArray<FInstancedActorsInstanceHandle> AInstancedActorsManager::InjectActorInstances(TSubclassOf<AActor> SourceActorClass, TConstArrayView<FTransform> InstanceTransforms, bool bWorldSpace, const FInstancedActorsTagSet& AdditionalInstanceTags)
+{
+	TArray<FInstancedActorsInstanceHandle> InstanceHandles;
+	InstanceHandles.SetNum(InstanceTransforms.Num());
+	const FInstancedActorsInstanceHandle FirstInstance = InjectActorInstanceRange(SourceActorClass, InstanceTransforms, bWorldSpace, AdditionalInstanceTags);
+	if (FirstInstance.IsValid())
+	{
+		UInstancedActorsData& InstanceData = FirstInstance.GetInstanceActorDataChecked();
+		for (int32 Index = 0; Index < InstanceHandles.Num(); ++Index)
+		{
+			InstanceHandles[Index] = FInstancedActorsInstanceHandle(InstanceData, FInstancedActorsInstanceIndex(FirstInstance.GetIndex() + Index));
+		}
+	}
+	return InstanceHandles;
+}
+
+FInstancedActorsInstanceHandle AInstancedActorsManager::InjectActorInstanceRange(TSubclassOf<AActor> SourceActorClass, TConstArrayView<FTransform> InstanceTransforms, bool bWorldSpace, const FInstancedActorsTagSet& AdditionalInstanceTags)
+{
+	check(IsInGameThread());
+	if (!UE::InstancedActors::CVars::bEnableExperimentalInstanceInjection)
+	{
+		return FInstancedActorsInstanceHandle();
+	}
+	if (!CanCreateInjectedInstanceData() || ActivationState == EInstanceActivationState::Initializing)
+	{
+		const double Now = FPlatformTime::Seconds();
+		if (Now >= NextInjectionRejectionLogTime)
+		{
+			NextInjectionRejectionLogTime = Now + 5.0;
+			UE_LOGF(LogInstancedActors, Warning, "%ls rejected injection of %d instances of %ls: manager cannot accept requests (authority=%d, begunPlay=%d, loadedData=%d, endingPlay=%d, iterating=%d, initializing=%d)",
+				*GetPathName(), InstanceTransforms.Num(), *GetNameSafe(SourceActorClass.Get()), HasAuthority(), HasActorBegunPlay(), bHasSetupLoadedInstances,
+				IsActorBeingDestroyed() || ActivationState == EInstanceActivationState::Stopped, bIsIteratingInstanceData, ActivationState == EInstanceActivationState::Initializing);
+		}
+		return FInstancedActorsInstanceHandle();
+	}
+	const bool bIsUsableSourceClass = IsValid(SourceActorClass.Get()) && !SourceActorClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists);
+	if (!GetWorld()->IsGameWorld() || !bIsUsableSourceClass)
+	{
+		return FInstancedActorsInstanceHandle();
+	}
+	constexpr int32 MaxInjectedInstances = int32(FInstancedActorsInstanceIndex::INSTANCED_INDEX_MAX) + 1;
+	if (InstanceTransforms.IsEmpty() || InstanceTransforms.Num() > MaxInjectedInstances)
+	{
+		// One source cannot index more records than this, so the batch can never be accepted
+		if (!InstanceTransforms.IsEmpty())
+		{
+			UE_LOGF(LogInstancedActors, Warning, "%ls rejected injection of %d instances of %ls: one source holds at most %d records", *GetPathName(), InstanceTransforms.Num(), *GetNameSafe(SourceActorClass.Get()), MaxInjectedInstances);
+		}
+		return FInstancedActorsInstanceHandle();
+	}
+	const FTransform ManagerTransform = GetActorTransform();
+	if (bWorldSpace && (!ManagerTransform.IsValid() || ManagerTransform.GetScale3D().GetAbsMin() <= UE_SMALL_NUMBER))
+	{
+		return FInstancedActorsInstanceHandle();
+	}
+	if (!ManagerCellBounds.IsValid)
+	{
+		UE_LOGF(LogInstancedActors, Warning, "%ls has no saved manager cell bounds", *GetPathName());
+		return FInstancedActorsInstanceHandle();
+	}
+
+	// Own the input before construction can change the caller's storage
+	TArray<FTransform> LocalTransforms;
+	LocalTransforms.Append(InstanceTransforms.GetData(), InstanceTransforms.Num());
+	for (int32 Index = 0; Index < LocalTransforms.Num(); ++Index)
+	{
+		FTransform& InstanceTransform = LocalTransforms[Index];
+		if (!InstanceTransform.IsValid() || !UE::InstancedActors::Utils::IsValidInstanceTransform(InstanceTransform))
+		{
+			return FInstancedActorsInstanceHandle();
+		}
+		if (bWorldSpace)
+		{
+			InstanceTransform = InstanceTransform.GetRelativeTransform(ManagerTransform);
+			if (!InstanceTransform.IsValid() || !UE::InstancedActors::Utils::IsValidInstanceTransform(InstanceTransform))
+			{
+				return FInstancedActorsInstanceHandle();
+			}
+		}
+		if (!IsInsideManagerCell(InstanceTransform.GetLocation()))
+		{
+			UE_LOGF(LogInstancedActors, Warning, "%ls rejected injection of %ls: input %d at manager local position %ls is outside its saved ownership cell",
+				*GetPathName(), *GetNameSafe(SourceActorClass.Get()), Index, *InstanceTransform.GetLocation().ToString());
+			return FInstancedActorsInstanceHandle();
+		}
+	}
+	UInstancedActorsData* InstanceData = GetOrCreateInjectedInstanceData(SourceActorClass, AdditionalInstanceTags);
+	if (!InstanceData)
+	{
+		return FInstancedActorsInstanceHandle();
+	}
+	const TWeakObjectPtr<UInstancedActorsData> WeakInstanceData = InstanceData;
+	FlushNetDormancy();
+	InstanceData = WeakInstanceData.Get();
+	if (!InstanceData || !CanCreateInjectedInstanceData() || ActivationState == EInstanceActivationState::Initializing || !OwnsInjectedInstanceData(*InstanceData))
+	{
+		return FInstancedActorsInstanceHandle();
+	}
+	const FInstancedActorsInstanceIndex InstanceIndex = InstanceData->AppendInjectedLocalTransforms(MoveTemp(LocalTransforms));
+	if (!InstanceIndex.IsValid() || !RequestSpawnPendingInjectedInstances(*InstanceData))
+	{
+		return FInstancedActorsInstanceHandle();
+	}
+	return FInstancedActorsInstanceHandle(*InstanceData, InstanceIndex);
+}
+
+bool AInstancedActorsManager::RequestSpawnPendingInjectedInstances(UInstancedActorsData& InstanceData)
+{
+	check(IsInGameThread());
+	const bool bCanRequest = HasAuthority() && !IsActorBeingDestroyed() && ActivationState != EInstanceActivationState::Stopped;
+	if (!bCanRequest || !OwnsInjectedInstanceData(InstanceData))
+	{
+		return false;
+	}
+
+	const int32 RequestedEnd = InstanceData.InjectedLocalTransforms.Num();
+	if (RequestedEnd > InstanceData.NumInstances)
+	{
+		PendingInjectedInstanceSpawns.FindOrAdd(&InstanceData) = RequestedEnd;
+		if (IsValid(InstancedActorSubsystem))
+		{
+			InstancedActorSubsystem->RequestDeferredInjectedInstanceWork(*this);
+		}
+	}
+	return true;
+}
+
+bool AInstancedActorsManager::RequestMaterializeReplicatedInjectedInstanceData(UInstancedActorsData& InstanceData)
+{
+	check(IsInGameThread());
+	const bool bCanRequest = !HasAuthority() && !InstanceData.bDetachedFromReplication && !IsActorBeingDestroyed() && ActivationState != EInstanceActivationState::Stopped;
+	const bool bIsInjectedDataForThisManager = IsValid(&InstanceData) && InstanceData.IsInjectedInstanceData() && InstanceData.GetOuter() == this;
+	if (!bCanRequest || !bIsInjectedDataForThisManager)
+	{
+		return false;
+	}
+	const FInstancedActorsInjectedSource& Source = InstanceData.GetInjectedSource();
+	if (!Source.SourceActorClass || Source.InstanceDataSlot < 0 || Source.InstanceDataSlot > MAX_uint16)
+	{
+		return false;
+	}
+	if (PerActorClassInstanceData.IsValidIndex(Source.InstanceDataSlot) && PerActorClassInstanceData[Source.InstanceDataSlot] && PerActorClassInstanceData[Source.InstanceDataSlot] != &InstanceData)
+	{
+		UE_LOGF(LogInstancedActors, Warning, "%ls rejected replicated IAD %ls at slot %d, already occupied by %ls",
+			*GetPathName(), *InstanceData.GetPathName(), Source.InstanceDataSlot, *GetPathNameSafe(PerActorClassInstanceData[Source.InstanceDataSlot].Get()));
+		return false;
+	}
+	if (const TObjectPtr<UInstancedActorsData>* Pending = PendingReplicatedInjectedInstanceDataBySlot.Find(Source.InstanceDataSlot); Pending && Pending->Get() != &InstanceData)
+	{
+		UE_LOGF(LogInstancedActors, Warning, "%ls rejected replicated IAD %ls at slot %d, already requested by %ls",
+			*GetPathName(), *InstanceData.GetPathName(), Source.InstanceDataSlot, *GetPathNameSafe(Pending->Get()));
+		return false;
+	}
+	// Use the server slot so actor handles resolve to the same IAD on both peers
+	PendingReplicatedInjectedInstanceDataBySlot.FindOrAdd(Source.InstanceDataSlot) = &InstanceData;
+	if (IsValid(InstancedActorSubsystem))
+	{
+		InstancedActorSubsystem->RequestDeferredInjectedInstanceWork(*this);
+	}
+	return true;
+}
+
+void AInstancedActorsManager::CancelMaterializeReplicatedInjectedInstanceData(UInstancedActorsData& InstanceData)
+{
+	check(IsInGameThread());
+	const int32 Slot = InstanceData.GetInjectedSource().InstanceDataSlot;
+	if (const TObjectPtr<UInstancedActorsData>* Pending = PendingReplicatedInjectedInstanceDataBySlot.Find(Slot); Pending && Pending->Get() == &InstanceData)
+	{
+		PendingReplicatedInjectedInstanceDataBySlot.Remove(Slot);
+	}
+}
+
+void AInstancedActorsManager::UnregisterReplicatedInjectedInstanceData(UInstancedActorsData& InstanceData)
+{
+	CancelMaterializeReplicatedInjectedInstanceData(InstanceData);
+	const int32 Slot = InstanceData.GetInjectedSource().InstanceDataSlot;
+	if (PerActorClassInstanceData.IsValidIndex(Slot) && PerActorClassInstanceData[Slot] == &InstanceData)
+	{
+		PerActorClassInstanceData[Slot] = nullptr;
+		for (auto It = ISMComponentToInstanceDataMap.CreateIterator(); It; ++It)
+		{
+			if (It.Value() == Slot)
+			{
+				It.RemoveCurrent();
+			}
+		}
+
+		// Shrink the indexed bounds to the remaining sources
+		// With none left the invalid box is indexed at the origin cell, where registration already puts empty managers,
+		// so this manager stays a grid candidate there
+		const FBox PreviousBounds = InstanceBounds;
+		InstanceBounds = CalculateLocalInstanceBounds().TransformBy(GetActorTransform());
+		if (ManagerHandle.IsValid() && IsValid(InstancedActorSubsystem))
+		{
+			InstancedActorSubsystem->UpdateManagerSpatialIndex(*this, PreviousBounds);
+		}
+	}
+}
+
+void AInstancedActorsManager::MaterializePendingReplicatedInjectedInstanceData()
+{
+	const bool bCanProcessRequests = !HasAuthority() && bHasSetupLoadedInstances && ActivationState == EInstanceActivationState::Started && !IsActorBeingDestroyed();
+	const bool bCanRunMassCallbacks = MassEntityManager.IsValid() && !MassEntityManager->RequiresDeferredCommands() && !MassEntityManager->GetObserverManager().IsLocked();
+	if (!bCanProcessRequests || !bCanRunMassCallbacks || bIsIteratingInstanceData)
+	{
+		return;
+	}
+
+	// Callbacks can add or cancel requests, iterate a copy of the slot keys
+	TArray<int32> Slots;
+	PendingReplicatedInjectedInstanceDataBySlot.GetKeys(Slots);
+	Slots.Sort();
+	for (int32 Slot : Slots)
+	{
+		if (ActivationState != EInstanceActivationState::Started || MassEntityManager->RequiresDeferredCommands() || MassEntityManager->GetObserverManager().IsLocked())
+		{
+			break;
+		}
+		const TObjectPtr<UInstancedActorsData>* Pending = PendingReplicatedInjectedInstanceDataBySlot.Find(Slot);
+		if (!Pending)
+		{
+			continue;
+		}
+		UInstancedActorsData* InstanceData = Pending->Get();
+		if (!IsValid(InstanceData))
+		{
+			PendingReplicatedInjectedInstanceDataBySlot.Remove(Slot);
+			continue;
+		}
+		if (PerActorClassInstanceData.IsValidIndex(Slot) && PerActorClassInstanceData[Slot] && PerActorClassInstanceData[Slot] != InstanceData)
+		{
+			UE_LOGF(LogInstancedActors, Warning, "%ls discarded pending replicated IAD %ls at slot %d, already occupied by %ls",
+				*GetPathName(), *InstanceData->GetPathName(), Slot, *GetPathNameSafe(PerActorClassInstanceData[Slot].Get()));
+			PendingReplicatedInjectedInstanceDataBySlot.Remove(Slot);
+			continue;
+		}
+		// Keep server slots stable even when other injected sources are absent
+		if (!PerActorClassInstanceData.IsValidIndex(Slot))
+		{
+			PerActorClassInstanceData.SetNum(Slot + 1);
+		}
+		PerActorClassInstanceData[Slot] = InstanceData;
+		// Reconciliation can destroy entities, use the same callback boundary as spawning
+		ActivationState = EInstanceActivationState::Initializing;
+		InstanceData->ImportReplicatedInjectedTransforms();
+		if (ActivationState == EInstanceActivationState::Initializing)
+		{
+			ActivationState = bHasSpawnedEntities ? EInstanceActivationState::Started : EInstanceActivationState::Requested;
+		}
+		if (!IsValid(InstanceData) || InstanceData->bReplicatedInjectedTransformsNeedImport)
+		{
+			continue;
+		}
+		auto IsCurrentRequest = [this, Slot, InstanceData]()
+		{
+			const TObjectPtr<UInstancedActorsData>* Current = PendingReplicatedInjectedInstanceDataBySlot.Find(Slot);
+			return Current && *Current == InstanceData;
+		};
+		const bool bHasPendingInstances = InstanceData->NumInstances < InstanceData->InjectedLocalTransforms.Num() || InstanceData->PendingReplicatedInjectedSpawns.Contains(true);
+		if (bHasPendingInstances && IsCurrentRequest() && InitializeInjectedInstanceData(*InstanceData) && IsCurrentRequest())
+		{
+			// Initialization callbacks can receive newer state
+			if (InstanceData->bReplicatedInjectedTransformsNeedImport)
+			{
+				continue;
+			}
+			SpawnPendingInjectedInstances(*InstanceData, InstanceData->InjectedLocalTransforms.Num() - InstanceData->NumInstances);
+		}
+		// Callbacks may receive more records, remove the request only after those are consumed too
+		if (IsValid(InstanceData) && IsCurrentRequest() && InstanceData->NumInstances == InstanceData->InjectedLocalTransforms.Num() && InstanceData->AreAllReplicatedInjectedTransformsImported())
+		{
+			PendingReplicatedInjectedInstanceDataBySlot.Remove(Slot);
+		}
+	}
+}
+
+void AInstancedActorsManager::ExecutePendingInjectedInstanceWork(UInstancedActorsSubsystem& Subsystem)
+{
+	check(IsInGameThread());
+	if (ActivationState != EInstanceActivationState::Started || InstancedActorSubsystem != &Subsystem || !Subsystem.IsInitialized() || bIsIteratingInstanceData)
+	{
+		return;
+	}
+	if (!MassEntityManager.IsValid() || MassEntityManager->RequiresDeferredCommands() || MassEntityManager->GetObserverManager().IsLocked())
+	{
+		return;
+	}
+	MaterializePendingReplicatedInjectedInstanceData();
+	// Visit a snapshot once so callbacks can request other sources
+	const auto RequestsSnapshot = PendingInjectedInstanceSpawns;
+	for (const auto& Request : RequestsSnapshot)
+	{
+		if (ActivationState != EInstanceActivationState::Started || InstancedActorSubsystem != &Subsystem || !Subsystem.IsInitialized())
+		{
+			break;
+		}
+		UInstancedActorsData* InstanceData = Request.Key.Get();
+		if (!InstanceData)
+		{
+			PendingInjectedInstanceSpawns.Remove(Request.Key);
+			continue;
+		}
+		if (Request.Value > InstanceData->NumInstances && TryInitializeInjectedInstanceData(*InstanceData))
+		{
+			TrySpawnPendingInjectedInstances(*InstanceData, Request.Value - InstanceData->NumInstances);
+		}
+		// Callbacks may extend the requested count, check it again before removing the request
+		if (const int32* RequestedEnd = PendingInjectedInstanceSpawns.Find(Request.Key); RequestedEnd && *RequestedEnd <= InstanceData->NumInstances)
+		{
+			PendingInjectedInstanceSpawns.Remove(Request.Key);
+		}
+	}
+}
+
+bool AInstancedActorsManager::TrySpawnPendingInjectedInstances(UInstancedActorsData& InstanceData, int32 NumInstanceSlots)
+{
+	return HasAuthority() && SpawnPendingInjectedInstances(InstanceData, NumInstanceSlots);
+}
+
+bool AInstancedActorsManager::SpawnPendingInjectedInstances(UInstancedActorsData& InstanceData, int32 NumInstanceSlots)
+{
+	check(IsInGameThread());
+	if (!CanExecuteInjectedInstanceWork(InstanceData))
+	{
+		return false;
+	}
+
+	UMassSpawnerSubsystem* Spawner = GetWorld()->GetSubsystem<UMassSpawnerSubsystem>();
+	if (!Spawner || !HasReadyInjectedInstanceTemplate(InstanceData, *Spawner))
+	{
+		return false;
+	}
+	if (NumInstanceSlots < 0 || NumInstanceSlots > InstanceData.InjectedLocalTransforms.Num() - InstanceData.NumInstances)
+	{
+		return false;
+	}
+	TArray<int32> InstanceIndices;
+	if (HasAuthority())
+	{
+		for (int32 Index = InstanceData.NumInstances; Index < InstanceData.NumInstances + NumInstanceSlots; ++Index)
+		{
+			if (InstanceData.IsInjectedInstanceLive(FInstancedActorsInstanceIndex(Index)))
+			{
+				InstanceIndices.Add(Index);
+			}
+		}
+	}
+	else
+	{
+		// A later chunk can arrive before an earlier range, so the suffix cursor is not sufficient
+		for (TConstSetBitIterator<> It(InstanceData.PendingReplicatedInjectedSpawns); It; ++It)
+		{
+			InstanceIndices.Add(It.GetIndex());
+		}
+	}
+	const bool bHasPendingWork = NumInstanceSlots > 0 || !InstanceIndices.IsEmpty();
+	const bool bCanAppendEntitySlots = InstanceData.InstanceTransforms.IsEmpty() && (InstanceData.Entities.IsEmpty() || InstanceData.Entities.Num() == InstanceData.NumInstances);
+	if (!bHasPendingWork || !bCanAppendEntitySlots)
+	{
+		return false;
+	}
+
+	// Keep source storage stable through spawn callbacks
+	ActivationState = EInstanceActivationState::Initializing;
+	const FBox PreviousBounds = InstanceBounds;
+	for (int32 Index : InstanceIndices)
+	{
+		InstanceData.Bounds += InstanceData.CalculateBoundsForTransforms(MakeArrayView(InstanceData.InjectedLocalTransforms).Slice(Index, 1));
+	}
+	InstanceBounds = CalculateLocalInstanceBounds().TransformBy(GetActorTransform());
+	// Creation callbacks must see this batch in spatial queries
+	InstancedActorSubsystem->UpdateManagerSpatialIndex(*this, PreviousBounds);
+	InstanceData.SpawnInjectedInstanceBatch(*Spawner, NumInstanceSlots, InstanceIndices);
+	if (!HasAuthority() && ActivationState == EInstanceActivationState::Initializing && bHasSpawnedEntities)
+	{
+		InstanceData.ApplyReplicatedStateAfterBatchSpawn(InstanceIndices);
+	}
+	if (ActivationState == EInstanceActivationState::Initializing)
+	{
+		ActivationState = bHasSpawnedEntities ? EInstanceActivationState::Started : EInstanceActivationState::Requested;
+	}
+	return true;
+}
+
+bool AInstancedActorsManager::TryInitializeInjectedInstanceData(UInstancedActorsData& InstanceData)
+{
+	return HasAuthority() && InitializeInjectedInstanceData(InstanceData);
+}
+
+bool AInstancedActorsManager::InitializeInjectedInstanceData(UInstancedActorsData& InstanceData)
+{
+	check(IsInGameThread());
+	if (!CanExecuteInjectedInstanceWork(InstanceData))
+	{
+		return false;
+	}
+
+	UMassSpawnerSubsystem* Spawner = GetWorld()->GetSubsystem<UMassSpawnerSubsystem>();
+	if (!Spawner)
+	{
+		return false;
+	}
+	if (InstanceData.ExemplarActorData.IsValid())
+	{
+		return HasReadyInjectedInstanceTemplate(InstanceData, *Spawner);
+	}
+
+	// The Initializing state blocks recursive initialization and subsystem migration
+	ActivationState = EInstanceActivationState::Initializing;
+	InstanceData.Initialize();
+	if (ActivationState == EInstanceActivationState::Initializing)
+	{
+		ActivationState = bHasSpawnedEntities ? EInstanceActivationState::Started : EInstanceActivationState::Requested;
+	}
+	return ActivationState == EInstanceActivationState::Started && IsValid(&InstanceData) && HasReadyInjectedInstanceTemplate(InstanceData, *Spawner);
+}
+
+UInstancedActorsData* AInstancedActorsManager::GetOrCreateInjectedInstanceData(TSubclassOf<AActor> SourceActorClass, const FInstancedActorsTagSet& AdditionalInstanceTags)
+{
+	check(IsInGameThread());
+	if (!SourceActorClass || !CanCreateInjectedInstanceData() || ActivationState == EInstanceActivationState::Initializing)
+	{
+		return nullptr;
+	}
+
+	const FInstancedActorsTagSet SourceTags = AdditionalInstanceTags;
+	auto FindInjectedData = [this, SourceActorClass, &SourceTags]()->UInstancedActorsData *
+	{
+		for (UInstancedActorsData* InstanceData : PerActorClassInstanceData)
+		{
+			if (!InstanceData)
+			{
+				continue;
+			}
+			check(IsValid(InstanceData));
+			if (InstanceData->IsInjectedInstanceData() && InstanceData->GetInjectedSourceActorClass() == SourceActorClass && InstanceData->GetAdditionalTags() == SourceTags)
+			{
+				return InstanceData;
+			}
+		}
+		return nullptr;
+	};
+	if (UInstancedActorsData* ExistingData = FindInjectedData())
+	{
+		return ExistingData;
+	}
+
+	TStrongObjectPtr<UInstancedActorsData> NewInstanceData = CreateInjectedInstanceData(SourceActorClass, SourceTags);
+	if (!NewInstanceData || !CanCreateInjectedInstanceData() || ActivationState == EInstanceActivationState::Initializing)
+	{
+		return nullptr;
+	}
+	FlushNetDormancy();
+	if (!IsValid(NewInstanceData.Get()) || !CanCreateInjectedInstanceData() || ActivationState == EInstanceActivationState::Initializing)
+	{
+		return nullptr;
+	}
+	// Construction and dormancy callbacks may have added matching data
+	if (UInstancedActorsData* ExistingData = FindInjectedData())
+	{
+		return ExistingData;
+	}
+
+	uint32 NewID = NextInstanceDataID;
+	for (const UInstancedActorsData* InstanceData : PerActorClassInstanceData)
+	{
+		if (!InstanceData)
+		{
+			continue;
+		}
+		NewID = FMath::Max(NewID, uint32(InstanceData->GetInstanceDataID()) + 1);
+	}
+	if (NewID > MAX_uint16 || PerActorClassInstanceData.Num() > MAX_uint16)
+	{
+		// Source IDs replicate as uint16 and slots pack into 16 bits in composite instance handles, neither is reused
+		UE_LOGF(LogInstancedActors, Warning, "%ls cannot create an injected source for %ls: next source ID %u or slot %d is past the uint16 limit", *GetPathName(), *GetNameSafe(SourceActorClass.Get()), NewID, PerActorClassInstanceData.Num());
+		return nullptr;
+	}
+
+	// No callbacks between ID assignment and insertion into PerActorClassInstanceData
+	NewInstanceData->ID = uint16(NewID);
+	NewInstanceData->InjectedSource.AdditionalTags = NewInstanceData->AdditionalTags;
+	NewInstanceData->InjectedSource.InstanceDataID = NewInstanceData->ID;
+	NewInstanceData->InjectedSource.InstanceDataSlot = PerActorClassInstanceData.Add(NewInstanceData.Get());
+	AddReplicatedSubObject(NewInstanceData.Get());
+	return NewInstanceData.Get();
+}
+
+TStrongObjectPtr<UInstancedActorsData> AInstancedActorsManager::CreateInjectedInstanceData(TSubclassOf<AActor> SourceActorClass, const FInstancedActorsTagSet& AdditionalInstanceTags)
+{
+	check(IsInGameThread());
+	const TSubclassOf<UInstancedActorsData> DataClass = InstancedActorsDataClass;
+	const bool bCanConstructData = SourceActorClass && DataClass && !DataClass->HasAnyClassFlags(CLASS_Abstract);
+	if (!bCanConstructData || !CanCreateInjectedInstanceData())
+	{
+		return nullptr;
+	}
+
+	// Own inputs before subclass construction can reenter
+	const FInstancedActorsTagSet SourceTags = AdditionalInstanceTags;
+	TStrongObjectPtr<UInstancedActorsData> InstanceData(NewObject<UInstancedActorsData>(this, DataClass, NAME_None, RF_Transient));
+	if (!IsValid(InstanceData.Get()) || !CanCreateInjectedInstanceData())
+	{
+		return nullptr;
+	}
+
+	InstanceData->bInjectedInstanceData = true;
+	InstanceData->InjectedSource.SourceActorClass = SourceActorClass;
+	InstanceData->ActorClass = SourceActorClass;
+	InstanceData->AdditionalTags = SourceTags;
+	InstanceData->InstanceDeltas.Initialize(*InstanceData);
+	return InstanceData;
+}
+
 void AInstancedActorsManager::RequestRegistration()
 {
 	check(IsInGameThread());
@@ -331,7 +922,8 @@ void AInstancedActorsManager::RefreshInstanceBoundsForRegistration()
 
 bool AInstancedActorsManager::CanRegisterWithSubsystem(const UInstancedActorsSubsystem& TargetSubsystem) const
 {
-	if (!TargetSubsystem.IsInitialized() || !HasRegistrationRequest() || ActivationState == EInstanceActivationState::Initializing || !MassEntityManager.IsValid() || IsActorBeingDestroyed())
+	const bool bCanChangeRegistration = HasRegistrationRequest() && ActivationState != EInstanceActivationState::Initializing && !IsActorBeingDestroyed();
+	if (!TargetSubsystem.IsInitialized() || !bCanChangeRegistration || !MassEntityManager.IsValid())
 	{
 		return false;
 	}
@@ -344,11 +936,14 @@ bool AInstancedActorsManager::CanRegisterWithSubsystem(const UInstancedActorsSub
 
 bool AInstancedActorsManager::CanInitializeInstances() const
 {
-	return ActivationState == EInstanceActivationState::Requested && ManagerHandle.IsValid() && IsValid(InstancedActorSubsystem) && InstancedActorSubsystem->IsInitialized() && MassEntityManager.IsValid() && !IsActorBeingDestroyed();
+	const bool bHasActiveRegistration = ManagerHandle.IsValid() && IsValid(InstancedActorSubsystem) && InstancedActorSubsystem->IsInitialized();
+	return ActivationState == EInstanceActivationState::Requested && bHasActiveRegistration && MassEntityManager.IsValid() && !IsActorBeingDestroyed();
 }
 
 void AInstancedActorsManager::OnAddedToSubsystem(UInstancedActorsSubsystem& InInstancedActorSubsystem, FInstancedActorsManagerHandle InManagerHandle)
 {
+	TGuardValue<bool> IterationGuard(bIsIteratingInstanceData, true);
+
 	if (IsValid(InstancedActorSubsystem) && (InstancedActorSubsystem != &InInstancedActorSubsystem))
 	{
 		// we need to unregister from the previous subsystem first
@@ -360,7 +955,10 @@ void AInstancedActorsManager::OnAddedToSubsystem(UInstancedActorsSubsystem& InIn
 		// exemplar actors, since they were spawned under that old world
 		for (TObjectPtr<UInstancedActorsData>& InstanceData : PerActorClassInstanceData)
 		{
-			check(InstanceData);
+			if (!InstanceData)
+			{
+				continue;
+			}
 			InstanceData->ExemplarActorData.Reset();
 		}
 
@@ -375,6 +973,22 @@ void AInstancedActorsManager::OnAddedToSubsystem(UInstancedActorsSubsystem& InIn
 
 	InstancedActorSubsystem = &InInstancedActorSubsystem;
 	ManagerHandle = InManagerHandle;
+	if (!HasAuthority())
+	{
+		// Received state survives local teardown, restart processing without waiting for another network update
+		for (UInstancedActorsData* InstanceData : PerActorClassInstanceData)
+		{
+			if (!InstanceData)
+			{
+				continue;
+			}
+			if (InstanceData->IsInjectedInstanceData())
+			{
+				RequestMaterializeReplicatedInjectedInstanceData(*InstanceData);
+			}
+		}
+	}
+	InInstancedActorSubsystem.RequestDeferredInjectedInstanceWork(*this);
 
 	// Find overlapping modifiers that have already been registered with InstancedActorSubsystem. Modifier volumes that register after this
 	// will latently add their modifiers to overlapping managers in their UInstancedActorsModifierVolumeComponent::OnAddedToSubsystem
@@ -396,6 +1010,8 @@ void AInstancedActorsManager::OnAddedToSubsystem(UInstancedActorsSubsystem& InIn
 
 void AInstancedActorsManager::OnSubsystemDeinitializing(UInstancedActorsSubsystem& Subsystem)
 {
+	TGuardValue<bool> IterationGuard(bIsIteratingInstanceData, true);
+
 	check(IsInGameThread());
 	if (InstancedActorSubsystem != &Subsystem)
 	{
@@ -409,6 +1025,10 @@ void AInstancedActorsManager::OnSubsystemDeinitializing(UInstancedActorsSubsyste
 	RemoveAllModifierVolumes();
 	for (TObjectPtr<UInstancedActorsData>& InstanceData : PerActorClassInstanceData)
 	{
+		if (!InstanceData)
+		{
+			continue;
+		}
 		InstanceData->ExemplarActorData.Reset();
 	}
 	Subsystem.RemoveManager(ManagerHandle);
@@ -454,7 +1074,10 @@ void AInstancedActorsManager::InitializeModifyAndSpawnEntities()
 	// - Create entity template
 	for (TObjectPtr<UInstancedActorsData>& InstanceData : PerActorClassInstanceData)
 	{
-		check(InstanceData);
+		if (!InstanceData)
+		{
+			continue;
+		}
 		InstanceData->Initialize();
 	}
 
@@ -464,7 +1087,10 @@ void AInstancedActorsManager::InitializeModifyAndSpawnEntities()
 	// SpawnEntities for all PerActorClassInstanceData
 	for (TObjectPtr<UInstancedActorsData>& InstanceData : PerActorClassInstanceData)
 	{
-		check(InstanceData);
+		if (!InstanceData)
+		{
+			continue;
+		}
 		InstanceData->SpawnEntities();
 	}
 	bHasSpawnedEntities = true;
@@ -476,7 +1102,10 @@ void AInstancedActorsManager::InitializeModifyAndSpawnEntities()
 	// any here, now that we've spawned entities to apply them to.
 	for (TObjectPtr<UInstancedActorsData>& InstanceData : PerActorClassInstanceData)
 	{
-		check(InstanceData);
+		if (!InstanceData)
+		{
+			continue;
+		}
 		InstanceData->ApplyInstanceDeltas();
 	}
 
@@ -499,7 +1128,10 @@ void AInstancedActorsManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	{
 		for (TObjectPtr<UInstancedActorsData>& InstanceData : PerActorClassInstanceData)
 		{
-			check(InstanceData);
+			if (!InstanceData)
+			{
+				continue;
+			}
 			InstanceData->Deinitialize();
 		}
 	}
@@ -545,6 +1177,14 @@ void AInstancedActorsManager::PostLoad()
 	Super::PostLoad();
 
 	SetupLoadedInstances();
+
+	if (UE::InstancedActors::CVars::bEnableExperimentalInstanceInjection && !ManagerCellBounds.IsValid)
+	{
+		if (const UWorld* World = GetWorld(); World && World->IsGameWorld())
+		{
+			UE_LOGF(LogInstancedActors, Warning, "%ls has no saved manager cell bounds and cannot receive injected instances. Resave this manager in its source map and recook packaged content.", *GetPathName());
+		}
+	}
 }
 
 void AInstancedActorsManager::SetupLoadedInstances()
@@ -560,6 +1200,10 @@ void AInstancedActorsManager::SetupLoadedInstances()
 
 	for (UInstancedActorsData* InstanceData : PerActorClassInstanceData)
 	{
+		if (!InstanceData)
+		{
+			continue;
+		}
 		REDIRECT_OBJECT_TO_VLOG(InstanceData, this);
 		// This should be added on client and server, this needs to be added on the client to allow replays to work.
 		AddReplicatedSubObject(InstanceData);
@@ -568,6 +1212,8 @@ void AInstancedActorsManager::SetupLoadedInstances()
 
 void AInstancedActorsManager::Serialize(FStructuredArchive::FRecord Record)
 {
+	TGuardValue<bool> IterationGuard(bIsIteratingInstanceData, true);
+
 	TRACE_CPUPROFILER_EVENT_SCOPE(AInstancedActorsManager::Serialize);
 
 	FArchive& UnderlyingArchive = Record.GetUnderlyingArchive();
@@ -612,8 +1258,24 @@ void AInstancedActorsManager::Serialize(FStructuredArchive::FRecord Record)
 			TimeDelta = 0;
 		}
 
-		// Seialize each IAD
-		int32 NumInstanceDatas = PerActorClassInstanceData.Num();
+		// Injected source identities are not stable across sessions
+		TArray<UInstancedActorsData*> PersistentInstanceDatas;
+		if (!UnderlyingArchive.IsLoading())
+		{
+			for (UInstancedActorsData* InstanceData : PerActorClassInstanceData)
+			{
+				if (!InstanceData)
+				{
+					continue;
+				}
+				if (!InstanceData->IsInjectedInstanceData())
+				{
+					PersistentInstanceDatas.Add(InstanceData);
+				}
+			}
+		}
+
+		int32 NumInstanceDatas = PersistentInstanceDatas.Num();
 		FStructuredArchiveArray InstanceDataArray = Record.EnterArray(TEXT("InstanceData"), NumInstanceDatas);
 
 		for (int32 InstanceDataIndex = 0; InstanceDataIndex < NumInstanceDatas; ++InstanceDataIndex)
@@ -627,6 +1289,10 @@ void AInstancedActorsManager::Serialize(FStructuredArchive::FRecord Record)
 				uint16 InstanceDataID;
 				InstanceDataRecord << SA_VALUE(TEXT("ID"), InstanceDataID);
 				InstanceData = FindInstanceDataByID(InstanceDataID);
+				if (InstanceData && InstanceData->IsInjectedInstanceData())
+				{
+					InstanceData = nullptr;
+				}
 
 				if (InstanceData == nullptr)
 				{
@@ -636,8 +1302,8 @@ void AInstancedActorsManager::Serialize(FStructuredArchive::FRecord Record)
 			else
 			{
 				// Save ID for later matchup
-				check(PerActorClassInstanceData.IsValidIndex(InstanceDataIndex));
-				InstanceData = PerActorClassInstanceData[InstanceDataIndex];
+				check(PersistentInstanceDatas.IsValidIndex(InstanceDataIndex));
+				InstanceData = PersistentInstanceDatas[InstanceDataIndex];
 				check(IsValid(InstanceData));
 				InstanceDataRecord << SA_VALUE(TEXT("ID"), InstanceData->ID);
 			}
@@ -654,6 +1320,13 @@ void AInstancedActorsManager::Serialize(FStructuredArchive::FRecord Record)
 	}
 	else
 	{
+#if WITH_EDITOR
+		// Capture editor bounds even when WP duplicates through an actor container
+		if (UnderlyingArchive.IsSaving() && UnderlyingArchive.HasAnyPortFlags(PPF_DuplicateForPIE) && GetWorld() && !GetWorld()->IsGameWorld())
+		{
+			UpdateManagerCellBounds();
+		}
+#endif
 		Super::Serialize(Record);
 	}
 }
@@ -687,7 +1360,7 @@ void AInstancedActorsManager::SerializeInstancePersistenceData(FStructuredArchiv
 		for (int32 ArrayIndex = 0; ArrayIndex < NumDestroyedInstances; ++ArrayIndex)
 		{
 			const int32 NumInstances = InstanceData ? InstanceData->GetNumInstances() : 0;
-			if (!ensureMsgf(InstanceData && ArrayIndex < NumInstances,
+			if (InstanceData && !ensureMsgf(ArrayIndex < NumInstances,
 				TEXT("Attempting to destroy more instances (%d) than actually exist (%d). Aborting corrupted persistence archive read. Persistence data may be lost as a result."),
 				NumDestroyedInstances, NumInstances))
 			{
@@ -703,7 +1376,11 @@ void AInstancedActorsManager::SerializeInstancePersistenceData(FStructuredArchiv
 				return;
 			}
 
-			InstanceData->InstanceDeltas.SetInstanceDestroyed(DestroyedInstanceIndex);
+			if (InstanceData)
+			{
+				const bool bNewlyDestroyed = InstanceData->InstanceDeltas.SetInstanceDestroyed(DestroyedInstanceIndex);
+				ensure(bNewlyDestroyed);
+			}
 		}
 	}
 	else
@@ -843,6 +1520,31 @@ void AInstancedActorsManager::SerializeInstancePersistenceData(FStructuredArchiv
 }
 
 #if WITH_EDITOR
+void AInstancedActorsManager::UpdateManagerCellBounds()
+{
+	ManagerCellBounds.Init();
+	ManagerRuntimeGrid = GetRuntimeGrid();
+	bHasSavedManagerRuntimeGrid = true;
+	ManagerToCellTransform = GetActorTransform();
+	if (!ManagerToCellTransform.IsValid() || ManagerToCellTransform.GetScale3D().GetAbsMin() <= UE_SMALL_NUMBER)
+	{
+		return;
+	}
+
+	FBox EditorBounds;
+	GetStreamingBounds(ManagerCellBounds, EditorBounds);
+}
+
+void AInstancedActorsManager::PreSave(FObjectPreSaveContext SaveContext)
+{
+	// Cook relocates actors into cell worlds without the source world's partition
+	if (!SaveContext.IsCooking() && GetWorld() && !GetWorld()->IsGameWorld())
+	{
+		UpdateManagerCellBounds();
+	}
+	Super::PreSave(SaveContext);
+}
+
 void AInstancedActorsManager::GetStreamingBounds(FBox& OutRuntimeBounds, FBox& OutEditorBounds) const
 {
 	UWorld* World = GetWorld();
@@ -887,7 +1589,7 @@ UInstancedActorsData* AInstancedActorsManager::CreateNextInstanceActorData(TSubc
 	NewInstanceData->AdditionalTags = AdditionalInstanceTags;
 	check(Algo::NoneOf(PerActorClassInstanceData, [NewInstanceData](UInstancedActorsData* InstanceData)
 		{
-			return InstanceData->ID == NewInstanceData->ID;
+			return InstanceData && InstanceData->ID == NewInstanceData->ID;
 		}));
 
 	return NewInstanceData;
@@ -899,7 +1601,7 @@ UInstancedActorsData& AInstancedActorsManager::GetOrCreateActorInstanceData(TSub
 
 	TObjectPtr<UInstancedActorsData>* InstanceData = PerActorClassInstanceData.FindByPredicate([ActorClass, AdditionalInstanceTags](TObjectPtr<UInstancedActorsData> InstanceData)
 		{ 
-			return InstanceData->ActorClass == ActorClass && InstanceData->AdditionalTags == AdditionalInstanceTags; 
+			return InstanceData && InstanceData->ActorClass == ActorClass && InstanceData->AdditionalTags == AdditionalInstanceTags;
 		});
 
 	if (InstanceData != nullptr)
@@ -958,6 +1660,10 @@ void AInstancedActorsManager::PreRegisterAllComponents()
 
 	for (UInstancedActorsData* InstanceData : PerActorClassInstanceData)
 	{
+		if (!InstanceData)
+		{
+			continue;
+		}
 		// Modify the ISMCs here since the components might have been serialized before this change.
 		for (TObjectPtr<UInstancedStaticMeshComponent> ISMComponent : InstanceData->EditorPreviewISMComponents)
 		{
@@ -998,7 +1704,7 @@ bool AInstancedActorsManager::RemoveActorInstance(const FInstancedActorsInstance
 UInstancedActorsData* AInstancedActorsManager::FindInstanceDataByID(uint16 InstanceDataID) const
 {
 	// Shortcut for the usual case where no IAD's have been deleted
-	if (PerActorClassInstanceData.IsValidIndex(InstanceDataID))
+	if (PerActorClassInstanceData.IsValidIndex(InstanceDataID) && PerActorClassInstanceData[InstanceDataID])
 	{
 		UInstancedActorsData* InstanceData = PerActorClassInstanceData[InstanceDataID];
 		check(IsValid(InstanceData));
@@ -1012,6 +1718,10 @@ UInstancedActorsData* AInstancedActorsManager::FindInstanceDataByID(uint16 Insta
 	// An IAD must have been removed, affecting the array ordering, brute force search instead
 	for (UInstancedActorsData* InstanceData : PerActorClassInstanceData)
 	{
+		if (!InstanceData)
+		{
+			continue;
+		}
 		check(IsValid(InstanceData));
 
 		if (InstanceData->ID == InstanceDataID)
@@ -1025,19 +1735,31 @@ UInstancedActorsData* AInstancedActorsManager::FindInstanceDataByID(uint16 Insta
 
 void AInstancedActorsManager::RuntimeRemoveAllInstances()
 {
+	TGuardValue<bool> IterationGuard(bIsIteratingInstanceData, true);
+
 	for (TObjectPtr<UInstancedActorsData> InstanceData : PerActorClassInstanceData)
 	{
+		if (!InstanceData)
+		{
+			continue;
+		}
 		InstanceData->RuntimeRemoveAllInstances();
 	}
 }
 
 void AInstancedActorsManager::DespawnAllEntities()
 {
+	TGuardValue<bool> IterationGuard(bIsIteratingInstanceData, true);
+
 	if (HasSpawnedEntities())
 	{
 		// DespawnEntities for all PerActorClassInstanceData
 		for (TObjectPtr<UInstancedActorsData> InstanceData : PerActorClassInstanceData)
 		{
+			if (!InstanceData)
+			{
+				continue;
+			}
 			InstanceData->DespawnEntities();
 		}
 		bHasSpawnedEntities = false;
@@ -1054,6 +1776,25 @@ void AInstancedActorsManager::DespawnAllEntities(bool /*bIsSwitchingSubsystems*/
 	DespawnAllEntities();
 }
 
+bool AInstancedActorsManager::ForEachInstanceData(TFunctionRef<bool(UInstancedActorsData&)> Operation) const
+{
+	check(IsInGameThread());
+	TGuardValue<bool> IterationGuard(bIsIteratingInstanceData, true);
+	for (UInstancedActorsData* InstanceData : PerActorClassInstanceData)
+	{
+		if (!InstanceData)
+		{
+			continue;
+		}
+		check(IsValid(InstanceData));
+		if (!Operation(*InstanceData))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 bool AInstancedActorsManager::ForEachInstance(FInstanceOperationFunc Operation) const
 {
 	FScopedInstancedActorsIterationContext IterationContext;
@@ -1063,6 +1804,9 @@ bool AInstancedActorsManager::ForEachInstance(FInstanceOperationFunc Operation) 
 
 bool AInstancedActorsManager::ForEachInstance(FInstanceOperationFunc Operation, FInstancedActorsIterationContext& IterationContext, TOptional<FInstancedActorDataPredicateFunc> InstancedActorDataPredicate) const
 {
+	check(IsInGameThread());
+	TGuardValue<bool> IterationGuard(bIsIteratingInstanceData, true);
+
 	FInstancedActorsInstanceHandle InstanceHandle;
 
 	bool bContinue = true;
@@ -1074,6 +1818,10 @@ bool AInstancedActorsManager::ForEachInstance(FInstanceOperationFunc Operation, 
 
 		for (TObjectPtr<UInstancedActorsData> InstanceData : PerActorClassInstanceData)
 		{
+			if (!InstanceData)
+			{
+				continue;
+			}
 			// InstancedActorDataPredicate filter PerActorClassInstanceData
 			check(IsValid(InstanceData));
 			if (InstancedActorDataPredicate.IsSet())
@@ -1131,6 +1879,10 @@ bool AInstancedActorsManager::ForEachInstance(FInstanceOperationFunc Operation, 
 
 		for (TObjectPtr<UInstancedActorsData> InstanceData : PerActorClassInstanceData)
 		{
+			if (!InstanceData)
+			{
+				continue;
+			}
 			// InstancedActorDataPredicate filter PerActorClassInstanceData
 			check(IsValid(InstanceData));
 			if (InstancedActorDataPredicate.IsSet())
@@ -1250,6 +2002,8 @@ UE::InstancedActors::EInsideBoundsTestResult AInstancedActorsManager::IsInstance
 bool AInstancedActorsManager::HasInstancesOfClass(const FBox& InQueryBounds, TSubclassOf<AActor> ActorClass
 	, const bool bTestActorsIfSpawned, const EInstancedActorsBulkLODMask AllowedLODs) const
 {
+	check(IsInGameThread());
+
 	using UE::InstancedActors::EInsideBoundsTestResult;
 
 	ensure(ActorClass);
@@ -1258,11 +2012,14 @@ bool AInstancedActorsManager::HasInstancesOfClass(const FBox& InQueryBounds, TSu
 	FScopedInstancedActorsIterationContext IterationContext;
 	bool bHasInstance = false;
 
-	auto InstancedActorDataMask = TOptional<AInstancedActorsManager::FInstancedActorDataPredicateFunc>([=](const UInstancedActorsData& InstancedActorData)
+	// The predicate is a function reference, so the lambda must outlive the iteration below
+	const auto InstancedActorDataMaskBody = [AllowedLODs, ActorClass](const UInstancedActorsData& InstancedActorData)
 		{
 			return ((int(AllowedLODs) & (1 << int(InstancedActorData.GetBulkLOD()))) != 0)
 				&& InstancedActorData.ActorClass->IsChildOf(ActorClass);
-		});
+		};
+	TOptional<AInstancedActorsManager::FInstancedActorDataPredicateFunc> InstancedActorDataMask;
+	InstancedActorDataMask.Emplace(InstancedActorDataMaskBody);
 
 	struct FQueryBounds
 	{
@@ -1379,6 +2136,10 @@ void AInstancedActorsManager::AuditInstances(FOutputDevice& Ar, bool bDebugDraw,
 	const bool bApplyManagerTranslationOnly = (GetActorQuat().IsIdentity() && GetActorScale().Equals(FVector::OneVector));
 	for (UInstancedActorsData* InstanceData : PerActorClassInstanceData)
 	{
+		if (!InstanceData)
+		{
+			continue;
+		}
 		Ar.Logf(TEXT("\t%s"), *InstanceData->GetDebugName(/*bCompact*/ true));
 		if (bInGameWorld)
 		{
@@ -1439,10 +2200,20 @@ void AInstancedActorsManager::AuditInstances(FOutputDevice& Ar, bool bDebugDraw,
 
 void AInstancedActorsManager::CompactInstances(FOutputDevice& Ar)
 {
+	if (const UWorld* World = GetWorld(); World && World->IsGameWorld())
+	{
+		Ar.Logf(ELogVerbosity::Warning, TEXT("Instance compaction is not supported in game worlds"));
+		return;
+	}
+
 	Modify();
 
 	for (UInstancedActorsData* InstanceData : PerActorClassInstanceData)
 	{
+		if (!InstanceData)
+		{
+			continue;
+		}
 		const int32 NumFreeInstances = InstanceData->GetNumFreeInstances();
 		if (NumFreeInstances > 0)
 		{
@@ -1477,6 +2248,10 @@ int32 AInstancedActorsManager::GetNumValidInstances() const
 	int32 InstanceCountTotal = 0;
 	for (UInstancedActorsData* InstanceData : PerActorClassInstanceData)
 	{
+		if (!InstanceData)
+		{
+			continue;
+		}
 		InstanceCountTotal += InstanceData->NumValidInstances;
 	}
 
@@ -1487,6 +2262,10 @@ bool AInstancedActorsManager::HasAnyValidInstances() const
 {
 	for (UInstancedActorsData* InstanceData : PerActorClassInstanceData)
 	{
+		if (!InstanceData)
+		{
+			continue;
+		}
 		if (InstanceData->NumValidInstances > 0)
 		{
 			return true;
@@ -1557,6 +2336,8 @@ void AInstancedActorsManager::RemoveAllModifierVolumes()
 
 void AInstancedActorsManager::TryRunPendingModifiers()
 {
+	TGuardValue<bool> IterationGuard(bIsIteratingInstanceData, true);
+
 	for (TBitArray<>::FIterator PendingModifierVolumeIt(PendingModifierVolumes); PendingModifierVolumeIt; ++PendingModifierVolumeIt)
 	{
 		if (PendingModifierVolumeIt.GetValue())
@@ -1637,6 +2418,8 @@ void AInstancedActorsManager::RequestPersistentDataSave()
 
 void AInstancedActorsManager::OnPersistentDataRestored()
 {
+	TGuardValue<bool> IterationGuard(bIsIteratingInstanceData, true);
+
 	if (!UE::InstancedActors::CVars::bEnablePersistence)
 	{
 		return;
@@ -1646,7 +2429,10 @@ void AInstancedActorsManager::OnPersistentDataRestored()
 
 	for (TObjectPtr<UInstancedActorsData> InstanceData : PerActorClassInstanceData)
 	{
-		check(InstanceData);
+		if (!InstanceData)
+		{
+			continue;
+		}
 
 		InstanceData->OnPersistentDataRestored();
 	}
@@ -1657,6 +2443,10 @@ FBox AInstancedActorsManager::CalculateLocalInstanceBounds() const
 	FBox Bounds(ForceInit);
 	for (TObjectPtr<UInstancedActorsData> InstanceData : PerActorClassInstanceData)
 	{
+		if (!InstanceData)
+		{
+			continue;
+		}
 		Bounds += InstanceData->Bounds;
 	}
 	return Bounds;
@@ -1664,15 +2454,21 @@ FBox AInstancedActorsManager::CalculateLocalInstanceBounds() const
 
 void AInstancedActorsManager::RegisterInstanceDatasComponents(const UInstancedActorsData& InstanceData, TConstArrayView<TObjectPtr<UInstancedStaticMeshComponent>> Components)
 {
+	const int32 InstanceDataIndex = PerActorClassInstanceData.IndexOfByKey(&InstanceData);
+	if (!ensureMsgf(InstanceDataIndex != INDEX_NONE, TEXT("%s: cannot register components for %s not stored in this manager"), *GetPathName(), *InstanceData.GetPathName()))
+	{
+		return;
+	}
 	for (TObjectPtr<UInstancedStaticMeshComponent> Component : Components)
 	{
-		ISMComponentToInstanceDataMap.Add(Component, InstanceData.GetInstanceDataID());
+		ISMComponentToInstanceDataMap.Add(Component, InstanceDataIndex);
 	}
 }
 
 void AInstancedActorsManager::UnregisterInstanceDatasComponent(UInstancedStaticMeshComponent& Component)
 {
-	ensureMsgf(ISMComponentToInstanceDataMap.Remove(&Component) > 0, TEXT("Trying to unregister %s but it's cannot be found in ISMComponentToInstanceDataMap"), *Component.GetPathName());
+	// Replication detach may already have retired the component routing
+	ISMComponentToInstanceDataMap.Remove(&Component);
 }
 
 void AInstancedActorsManager::CreateISMComponents(const FInstancedActorsVisualizationDesc& VisualizationDesc, FConstSharedStruct SharedSettings
@@ -1785,6 +2581,23 @@ int32 AInstancedActorsManager::ConvertCollisionIndexToInstanceIndex(int32 InInde
 {
 	QUICK_SCOPE_CYCLE_COUNTER(IA_ConvertCollisionIndexToInstanceIndex);
 
+	// Plain CVar and index reads, safe before the thread gate so disabled hydration never warns
+	if (UE::InstancedActors::CVars::bInstantHydrationViaPhysicsQueriesEnabled == false || InIndex == INDEX_NONE)
+	{
+		return INDEX_NONE;
+	}
+
+	if (!IsInGameThread() && !IsInParallelGameThread())
+	{
+		static std::atomic<bool> bLoggedOffThreadResolve{false};
+		if (!bLoggedOffThreadResolve.exchange(true, std::memory_order_relaxed))
+		{
+			// Do not inspect UObjects on the rejected worker thread
+			UE_LOGF(LogInstancedActors, Warning, "Rejected off-thread InstancedActors collision resolve (manager=%p, component=%p, index=%d), callers must run on the game thread or a tagged parallel game thread", this, RelevantComponent, InIndex);
+		}
+		return INDEX_NONE;
+	}
+
 #if WITH_EDITOR
 	const UWorld* World = GetWorld();
 	if (World != nullptr && !World->IsGameWorld())
@@ -1795,10 +2608,6 @@ int32 AInstancedActorsManager::ConvertCollisionIndexToInstanceIndex(int32 InInde
 	}
 #endif // WITH_EDITOR
 
-	if (UE::InstancedActors::CVars::bInstantHydrationViaPhysicsQueriesEnabled == false || InIndex == INDEX_NONE)
-	{
-		return INDEX_NONE;
-	}
 	checkf(RelevantComponent, TEXT("RelevantComponent is required to not be null for Instanced Actors"));
 
 	const UInstancedStaticMeshComponent* AsISMComponent = Cast<UInstancedStaticMeshComponent>(RelevantComponent);
@@ -1807,13 +2616,16 @@ int32 AInstancedActorsManager::ConvertCollisionIndexToInstanceIndex(int32 InInde
 		return INDEX_NONE;
 	}
 
-	if (const int32* InstanceDataID = ISMComponentToInstanceDataMap.Find(AsISMComponent))
+	if (const int32* InstanceDataIndex = ISMComponentToInstanceDataMap.Find(AsISMComponent))
 	{
-		check(PerActorClassInstanceData.IsValidIndex(*InstanceDataID));
-		check(PerActorClassInstanceData[*InstanceDataID]);
-		const int32 EntityIndex = PerActorClassInstanceData[*InstanceDataID]->GetEntityIndexFromCollisionIndex(*AsISMComponent, InIndex);
+		check(PerActorClassInstanceData.IsValidIndex(*InstanceDataIndex));
+		if (!PerActorClassInstanceData[*InstanceDataIndex])
+		{
+			return INDEX_NONE;
+		}
+		const int32 EntityIndex = PerActorClassInstanceData[*InstanceDataIndex]->GetEntityIndexFromCollisionIndex(*AsISMComponent, InIndex);
 		return EntityIndex != INDEX_NONE
-			? FInstancedActorsInstanceIndex::BuildCompositeIndex(*InstanceDataID, EntityIndex)
+			? FInstancedActorsInstanceIndex::BuildCompositeIndex(*InstanceDataIndex, EntityIndex)
 			: INDEX_NONE;
 	}
 
@@ -1853,7 +2665,7 @@ AActor* AInstancedActorsManager::FindActorInternal(const FActorInstanceHandle& H
 	const int32 InstancedActorDataIndex = FInstancedActorsInstanceIndex::ExtractInstanceDataID(CompositeIndex);
 	const FInstancedActorsInstanceIndex InternalInstanceIndex = FInstancedActorsInstanceIndex(FInstancedActorsInstanceIndex::ExtractInternalInstanceIndex(CompositeIndex));
 
-	if (PerActorClassInstanceData.IsValidIndex(InstancedActorDataIndex))
+	if (PerActorClassInstanceData.IsValidIndex(InstancedActorDataIndex) && PerActorClassInstanceData[InstancedActorDataIndex])
 	{
 		const UInstancedActorsData* InstanceData = PerActorClassInstanceData[InstancedActorDataIndex];
 		check(IsValid(InstanceData));
@@ -1974,7 +2786,7 @@ UClass* AInstancedActorsManager::GetRepresentedClass(const int32 InstanceIndex) 
 	}
 
 	const int32 InstanceDataID = FInstancedActorsInstanceIndex::ExtractInstanceDataID(InstanceIndex);
-	return ensure(PerActorClassInstanceData.IsValidIndex(InstanceDataID))
+	return ensure(PerActorClassInstanceData.IsValidIndex(InstanceDataID)) && PerActorClassInstanceData[InstanceDataID]
 		? PerActorClassInstanceData[InstanceDataID]->ActorClass
 		: nullptr;
 }
@@ -2188,9 +3000,9 @@ bool AInstancedActorsManager::DuplicateSMInstances(TArrayView<const FSMInstanceI
 
 FInstancedActorsInstanceHandle AInstancedActorsManager::ActorInstanceHandleFromFSMInstanceId(const FSMInstanceId& InstanceId) const
 {
-	if (const int32* InstanceDataID = ISMComponentToInstanceDataMap.Find(InstanceId.ISMComponent))
+	if (const int32* InstanceDataIndex = ISMComponentToInstanceDataMap.Find(InstanceId.ISMComponent))
 	{
-		UInstancedActorsData* const InstanceData = FindInstanceDataByID(*InstanceDataID);
+		UInstancedActorsData* const InstanceData = PerActorClassInstanceData.IsValidIndex(*InstanceDataIndex) ? PerActorClassInstanceData[*InstanceDataIndex].Get() : nullptr;
 		if (ensure(InstanceData != nullptr) && ensure(InstanceId.InstanceIndex != INDEX_NONE))
 		{
 			return FInstancedActorsInstanceHandle(*InstanceData, FInstancedActorsInstanceIndex(InstanceId.InstanceIndex));

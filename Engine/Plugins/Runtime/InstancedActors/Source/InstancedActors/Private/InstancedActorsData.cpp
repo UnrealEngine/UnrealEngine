@@ -13,8 +13,11 @@
 #include "InstancedActorsSettings.h"
 #include "InstancedActorsCommands.h"
 #include "UObject/ObjectSaveContext.h"
+#include "UObject/GCObject.h"
 #include "Algo/Count.h"
+#include "Algo/BinarySearch.h"
 #include "Algo/NoneOf.h"
+#include "Containers/BitArray.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StaticMesh.h"
@@ -25,6 +28,9 @@
 #include "MassEntityConfigAsset.h"
 #include "MassEntityTemplate.h"
 #include "Mass/EntityView.h"
+#include "Mass/Commands.h"
+#include "Mass/DebuggerBreakpoints.h"
+#include "Mass/ExecutionContext.h"
 #include "MassLODFragments.h"
 #include "MassLODTrait.h"
 #include "MassRepresentationProcessor.h"
@@ -33,6 +39,8 @@
 #include "MassRepresentationTypes.h"
 #include "Net/UnrealNetwork.h"
 #include "Misc/Crc.h"
+#include "Misc/ScopeLock.h"
+#include "CoreGlobals.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InstancedActorsData)
 
@@ -213,7 +221,138 @@ namespace UE::InstancedActors
 			ExemplarActor->Destroy();
 		}
 	}
-} // namespace InstancedActors
+
+	// Keep deferred resources visible to GC without relying on a live IAD
+	struct FDeferredDespawnResources : FGCObject
+	{
+		enum class ETemplateReleasePolicy : uint8
+		{
+			None,
+			BaseAndFinalized
+		};
+
+		struct FOwnerlessEntityConfig : FMassEntityConfig
+		{
+			FOwnerlessEntityConfig() = default;
+			explicit FOwnerlessEntityConfig(const FMassEntityConfig& Config) : FMassEntityConfig(Config) { ConfigOwner = nullptr; }
+		};
+
+		virtual void AddReferencedObjects(FReferenceCollector& Collector) override
+		{
+			Collector.AddPropertyReferences(FMassEntityConfig::StaticStruct(), &EntityConfig);
+			for (FInstancedActorsVisualizationInfo& Visualization : Visualizations)
+			{
+				Collector.AddPropertyReferences(FInstancedActorsVisualizationInfo::StaticStruct(), &Visualization);
+			}
+		}
+
+		virtual FString GetReferencerName() const override { return TEXT("InstancedActors.DeferredDespawnResources"); }
+
+		void Destroy(FMassEntityManager& EntityManager)
+		{
+			// DespawnEntities checked destroy breakpoints when it pushed this batch, as queued removals do
+			TArray<FMassArchetypeEntityCollection> EntityCollectionsToDestroy;
+			UE::Mass::Utils::CreateEntityCollections(EntityManager, Entities, FMassArchetypeEntityCollection::FoldDuplicates, EntityCollectionsToDestroy);
+			EntityManager.BatchDestroyEntityChunks(EntityCollectionsToDestroy);
+			OnEntityBatchDestroyed();
+		}
+
+		void OnEntityBatchDestroyed()
+		{
+			check(NumPendingEntityBatches > 0);
+			if (--NumPendingEntityBatches != 0)
+			{
+				return;
+			}
+			UWorld* World = WeakWorld.Get();
+			if (!World)
+			{
+				return;
+			}
+			if (UInstancedActorsRepresentationSubsystem* RepresentationSubsystem = World->GetSubsystem<UInstancedActorsRepresentationSubsystem>())
+			{
+				for (FInstancedActorsVisualizationInfo& Visualization : Visualizations)
+				{
+					if (Visualization.MassStaticMeshDescHandle.IsValid())
+					{
+						RepresentationSubsystem->RemoveVisualDesc(Visualization.MassStaticMeshDescHandle);
+					}
+					for (UInstancedStaticMeshComponent* Component : Visualization.ISMComponents)
+					{
+						if (IsValid(Component))
+						{
+							if (AInstancedActorsManager* Manager = WeakManager.Get(); Manager)
+							{
+								Manager->UnregisterInstanceDatasComponent(*Component);
+							}
+							Component->DestroyComponent();
+							DEC_DWORD_STAT(STAT_RegisteredISMs);
+						}
+					}
+				}
+			}
+			if (TemplateReleasePolicy != ETemplateReleasePolicy::None && FinalizedTemplateID.IsValid())
+			{
+				if (UMassSpawnerSubsystem* Spawner = World->GetSubsystem<UMassSpawnerSubsystem>())
+				{
+					EntityConfig.DestroyEntityTemplate(*World);
+					Spawner->GetMutableTemplateRegistryInstance().DestroyTemplate(FinalizedTemplateID);
+				}
+			}
+		}
+
+		int32 NumPendingEntityBatches = 0;
+		TArray<FMassEntityHandle> Entities;
+		TArray<FInstancedActorsVisualizationInfo> Visualizations;
+		FOwnerlessEntityConfig EntityConfig;
+		FMassEntityTemplateID FinalizedTemplateID;
+		TWeakObjectPtr<UWorld> WeakWorld;
+		TWeakObjectPtr<AInstancedActorsManager> WeakManager;
+		ETemplateReleasePolicy TemplateReleasePolicy = ETemplateReleasePolicy::None;
+	};
+
+	struct FDeferredRemoveEntitiesCommand : FMassCommandDestroyEntities
+	{
+		using Super = FMassCommandDestroyEntities;
+
+		void Add(TArray<FMassEntityHandle>&& Entities, const TSharedPtr<FDeferredDespawnResources>& Resources)
+		{
+			Super::Add(MoveTemp(Entities));
+			PendingResources.Add(Resources);
+		}
+
+#if WITH_MASSENTITY_DEBUG
+		// PushCommand passes both Add arguments, so the inherited single argument check would never match
+		static bool CheckBreakpoints(TConstArrayView<FMassEntityHandle> Entities, const TSharedPtr<FDeferredDespawnResources>&)
+		{
+			return UE::Mass::Debug::FBreakpoint::CheckDestroyEntityBreakpoints(Entities);
+		}
+#endif // WITH_MASSENTITY_DEBUG
+
+		virtual void Run(FMassEntityManager& EntityManager) override
+		{
+			Super::Run(EntityManager);
+			// Keep every batch pending until destruction and its removal observers return
+			for (const TSharedPtr<FDeferredDespawnResources>& Resources : PendingResources)
+			{
+				Resources->OnEntityBatchDestroyed();
+			}
+		}
+
+		virtual void Reset() override
+		{
+			PendingResources.Reset();
+			Super::Reset();
+		}
+
+		virtual SIZE_T GetAllocatedSize() const override
+		{
+			return Super::GetAllocatedSize() + PendingResources.GetAllocatedSize();
+		}
+
+		TArray<TSharedPtr<FDeferredDespawnResources>> PendingResources;
+	};
+}
 
 //-----------------------------------------------------------------------------
 // UInstancedActorsData
@@ -222,23 +361,34 @@ void UInstancedActorsData::Initialize()
 {
 	AInstancedActorsManager& Manager = GetManagerChecked();
 
+	// Restore the requested class before reapplying settings
+	if (bInjectedInstanceData)
+	{
+		ActorClass = GetInjectedSourceActorClass();
+	}
+
 	// Get the settings setup nice and early.
 	UInstancedActorsSubsystem& InstancedActorSubsystem = Manager.GetInstancedActorSubsystemChecked();
 	SharedSettings = InstancedActorSubsystem.GetOrCompileSettingsForActorClass(ActorClass);
 	const FInstancedActorsSettings* Settings = GetSettingsPtr<const FInstancedActorsSettings>();
 
 	// Allow settings to override the actor class.
-	if (Settings && Settings->bOverride_ActorClass && Settings->ActorClass)
+	const bool bOverrideActorClass = Settings && Settings->bOverride_ActorClass && Settings->ActorClass;
+	if (bOverrideActorClass)
 	{
 		ActorClass = Settings->ActorClass;
+	}
+	if (bInjectedInstanceData || bOverrideActorClass)
+	{
+		// Injected data has no cooked class bounds
 		CachedLocalBounds = AInstancedActorsManager::CalculateBounds(ActorClass);
 		ensure(CachedLocalBounds.IsValid);
 	}
 
-	// Allow settings to scale NumValidInstances, effectively scaling the number of spawned entities
+	// Density scaling applies to cooked populations, not explicit injected additions
 	// Note: This must only ever be performed if !bHasEverBegunPlay to ensure we don't double scale
 	// NumValidInstances in BeginPlay + EndPlay + BeginPlay scenarios
-	if (Settings && Settings->bOverride_ScaleEntityCount && !bHasEverInitialized)
+	if (!bInjectedInstanceData && Settings && Settings->bOverride_ScaleEntityCount && !bHasEverInitialized)
 	{
 		/**
 		 * The "Missing Chance" section below is to make sure we end up with roughly the right
@@ -295,47 +445,49 @@ void UInstancedActorsData::Initialize()
 	CreateEntityTemplate(*ExemplarActor);
 
 	bHasEverInitialized = true;
+	LifecycleState = ELifecycleState::Initialized;
 
 	OnInitialize();
 }
 
 void UInstancedActorsData::Deinitialize()
 {
-	// Nullify the shared fragment now that this IAD is truly going away. This is intentionally not done in
-	// DespawnEntities() so that on subsystem switch (where Deinitialize is not called), the fragment remains
-	// intact and can be reused by the immediately following respawn.
-	FMassEntityManager& MassEntityManager = GetMassEntityManagerChecked();
-	FInstancedActorsDataSharedFragment ManagerFragment;
-	ManagerFragment.InstanceData = this;
-	FSharedStruct SharedFragmentInstance = MassEntityManager.GetOrCreateSharedFragment(ManagerFragment);
-	if (FInstancedActorsDataSharedFragment* AsSharedManagerFragment = SharedFragmentInstance.GetPtr<FInstancedActorsDataSharedFragment>())
+	if (bInjectedInstanceData && !GetManagerChecked().HasAuthority() && LifecycleState == ELifecycleState::Uninitialized)
 	{
-		if (ensure(AsSharedManagerFragment->InstanceData == this))
+		return;
+	}
+	LifecycleState = ELifecycleState::Uninitialized;
+	if (FInstancedActorsDataSharedFragment* SharedFragment = SharedInstancedActorDataStruct.GetPtr<FInstancedActorsDataSharedFragment>())
+	{
+		const UInstancedActorsData* FragmentOwner = SharedFragment->InstanceData.Get();
+		if (ensureMsgf(!FragmentOwner || FragmentOwner == this, TEXT("%s: shared fragment belongs to %s during deinitialization"), *GetPathName(), *GetPathNameSafe(FragmentOwner)))
 		{
 			if (UE::InstancedActors::CVars::bFlagSharedFragmentInsteadOfNullify)
 			{
-				AsSharedManagerFragment->bInstancedActorsDataDespawnedEntities = true;
+				SharedFragment->bInstancedActorsDataDespawnedEntities = true;
 			}
 			else
 			{
-				AsSharedManagerFragment->InstanceData = nullptr;
+				SharedFragment->InstanceData = nullptr;
 			}
 		}
 	}
 
 	if (bHasEverInitialized && UE::InstancedActors::CVars::bEnableReleasingEntityTemplatesAndExemplarActors)
 	{
-		// Only release when still valid: the deferred despawn path captured it for release by the command and cleared the ID. 
-		// This also avoids freeing a template slot still referenced by entities that command hasn't destroyed yet.
+		// Deferred despawn has already detached this IAD's template
 		if (EntityTemplateID.IsValid())
 		{
-		ReleaseEntityTemplate();
+			ReleaseEntityTemplate();
 		}
 
 		ExemplarActorData.Reset();
 	}
 
-	CachedSetReplicatedActorRequests.Empty();
+	if (!bInjectedInstanceData || GetManagerChecked().HasAuthority())
+	{
+		CachedSetReplicatedActorRequests.Empty();
+	}
 
 	OnDeinitialize();
 }
@@ -358,6 +510,7 @@ FSharedStruct UInstancedActorsData::RefreshSharedFragmentForCurrentLife(FMassEnt
 		AsShared->bInstancedActorsDataDespawnedEntities = false;
 		// Reset bulk LOD: the shared fragment can outlive the original InstanceData while preserving the "runtime" value, which would otherwise mess up newly spawned entities.
 		AsShared->BulkLOD = EInstancedActorsBulkLOD::MAX;
+		AsShared->NumEntitySlotsCoveredByBulkLOD = 0;
 	}
 
 	return SubsystemFragment;
@@ -381,7 +534,9 @@ void UInstancedActorsData::CreateEntityTemplate(const AActor& ExemplarActor)
 
 	FMassEntityManager& MassEntityManager = GetMassEntityManagerChecked();
 
-	EntityConfig = FMassEntityConfig(*this);
+	// Received sources can restart before a previous life's Mass destruction command runs
+	EntityConfig = bInjectedInstanceData && !GetManagerChecked().HasAuthority() ? FMassEntityConfig() : FMassEntityConfig(*this);
+	EntityConfig.SetOwner(*this);
 
 	UMassDistanceLODCollectorTrait* LODCollectorTrait = NewObject<UMassDistanceLODCollectorTrait>(this);
 	EntityConfig.AddTrait(*LODCollectorTrait);
@@ -404,9 +559,12 @@ void UInstancedActorsData::CreateEntityTemplate(const AActor& ExemplarActor)
 
 	FMassEntityTemplateData ModifiedTemplate(BaseEntityTemplate);
 
-	// The deferred-despawn path retains the base template across lives (see DespawnEntities), so GetOrCreateEntityTemplate reused it above and the usual per-life init in BuildTemplate was skipped
-	// Re-run it here via the shared helpers, before the extension hooks below so those can still override. Gated by the same CVar as the deferral so the two toggle together.
-	if (UE::InstancedActors::CVars::bDeferDespawnEntityDestructionWhenLocked)
+	// Cooked and authority sources can reuse a retained base template after deferred despawn
+	// Refresh its per life state before extension hooks can override it
+	// Pending removal batches defer despawn even with the CVar off, and leave the shared fragment flagged
+	const FInstancedActorsDataSharedFragment* CachedSharedFragment = SharedInstancedActorDataStruct.GetPtr<FInstancedActorsDataSharedFragment>();
+	const bool bHasDespawnedSharedFragment = CachedSharedFragment && CachedSharedFragment->bInstancedActorsDataDespawnedEntities;
+	if (UE::InstancedActors::CVars::bDeferDespawnEntityDestructionWhenLocked || bHasDespawnedSharedFragment)
 	{
 		SetSharedInstancedActorDataStruct(RefreshSharedFragmentForCurrentLife(MassEntityManager));
 
@@ -456,6 +614,10 @@ void UInstancedActorsData::ModifyEntityTemplate(FMassEntityTemplateData& Modifie
 
 void UInstancedActorsData::ReleaseEntityTemplate()
 {
+	if (!EntityTemplateID.IsValid())
+	{
+		return;
+	}
 	UWorld* World = GetWorld();
 	check(World);
 
@@ -464,10 +626,16 @@ void UInstancedActorsData::ReleaseEntityTemplate()
 	UMassSpawnerSubsystem* MassSpawnerSubsystem = UWorld::GetSubsystem<UMassSpawnerSubsystem>(World);
 	FMassEntityTemplateRegistry& TemplateRegistry = MassSpawnerSubsystem->GetMutableTemplateRegistryInstance();
 	TemplateRegistry.DestroyTemplate(EntityTemplateID);
+	EntityTemplateID = FMassEntityTemplateID();
 }
 
 void UInstancedActorsData::SpawnEntities()
 {
+	LifecycleState = ELifecycleState::SpawnStarted;
+	if (bInjectedInstanceData)
+	{
+		INC_DWORD_STAT_BY(STAT_TotalInstanceCount, NumInstances);
+	}
 	if (NumValidInstances <= 0)
 	{
 		// Removal modifiers or offline instance removal may have simply invalidated all InstanceTransforms
@@ -488,16 +656,13 @@ void UInstancedActorsData::SpawnEntities()
 	UMassSpawnerSubsystem* MassSpawnerSubsystem = World->GetSubsystem<UMassSpawnerSubsystem>();
 	check(MassSpawnerSubsystem);
 
-	// Prepare slots for UInstancedActorsInitializerProcessor to place corresponding entity handles in.
-	// Note: We can't simply use SpawnEntities returned array directly, as we only spawn entities
-	//       to for `valid` InstanceTransforms. By letting UInstancedActorsInitializerProcessor store handles for
-	//       spawned entities into Entities as it uses valid transforms from InstanceTransforms, we end up with an
-	//       identically indexed Entities array, for things like DestroyedInstances to look up matching entities.
 	Entities.Reset();
-	Entities.AddDefaulted(InstanceTransforms.Num());
+	Entities.SetNum(InstanceTransforms.Num());
 
 	FInstancedActorsMassSpawnData SpawnData;
 	SpawnData.InstanceData = this;
+	SpawnData.InstanceTransforms = InstanceTransforms;
+	SpawnData.NumEntities = NumValidInstances;
 
 	// Spawn entities
 	UE_LOGF(LogInstancedActors, Verbose, "\t%ls spawning %u entities", *GetDebugName(/*bCompact*/ true), NumValidInstances);
@@ -523,35 +688,94 @@ void UInstancedActorsData::SpawnEntities()
 	// Now we've seeded Mass entity locations, we can free up now-superfluous InstanceTransforms
 	InstanceTransforms.Empty();
 
-	if (UE::InstancedActors::CVars::bUpdateNextTickTimeFragments)
-	{
-		FInstancedActorsDataSharedFragment* AsShared = SharedInstancedActorDataStruct.GetPtr<FInstancedActorsDataSharedFragment>();
-		// our shared fragment was being ticked in the past, so it's possible it's scheduled to tick in quite some time
-		// while we need the update ASAP. We're letting the UInstancedActorsSubsystem know to reschedule it.
-		if (ensure(AsShared) && AsShared->LastTickTime > 0.0)
-		{
-			UInstancedActorsSubsystem* InstancedActorSubsystem = UE::InstancedActors::Utils::GetInstancedActorsSubsystem(*World);
-			check(InstancedActorSubsystem);
-			InstancedActorSubsystem->UpdateAndResetTickTime(SharedInstancedActorDataStruct);
-		}
-	}
+	RequestImmediateInstanceDataTick();
 
-	// only once we spawned entities we can apply the "SetReplicatedActor" that came in before this InstancedActorData was ready to receive them.
-	for (const FSetReplicatedActorRequests& Request : CachedSetReplicatedActorRequests)
-	{
-		if (AActor* Actor = Request.Actor.Get())
-		{
-			SetReplicatedActor(Request.InstanceIndex, *Actor);
-		}
-	}
-	// we can afford to release the memory, since this array is only ever expected to be used at IAD's boot up
-	CachedSetReplicatedActorRequests.Empty();
+	ApplyCachedReplicatedActors();
 
 	OnSpawnEntities();
 }
 
+void UInstancedActorsData::SpawnInjectedInstanceBatch(UMassSpawnerSubsystem& Spawner, int32 NumInstanceSlots, TConstArrayView<int32> InstanceIndices)
+{
+	LifecycleState = ELifecycleState::SpawnStarted;
+	const int32 PreviousNumInstances = NumInstances;
+	NumInstances += NumInstanceSlots;
+	NumValidInstances += InstanceIndices.Num();
+	if (!InstanceIndices.IsEmpty())
+	{
+		FInstancedActorsDataSharedFragment& Shared = SharedInstancedActorDataStruct.Get();
+		// A late replicated range can fill holes already passed by bulk LOD work
+		Shared.NumEntitySlotsCoveredByBulkLOD = FMath::Min(Shared.NumEntitySlotsCoveredByBulkLOD, InstanceIndices[0]);
+	}
+	for (int32 InstanceIndex : InstanceIndices)
+	{
+		if (PendingReplicatedInjectedSpawns.IsValidIndex(InstanceIndex))
+		{
+			// Consume before creation callbacks, which can remove or despawn this batch
+			PendingReplicatedInjectedSpawns[InstanceIndex] = false;
+		}
+	}
+	GetManagerChecked().UpdateInstanceStats(NumInstanceSlots, GetBulkLOD(), /*Increment=*/true);
+	INC_DWORD_STAT_BY(STAT_TotalInstanceCount, NumInstanceSlots);
+	RequestImmediateInstanceDataTick();
+
+	FInstancedActorsMassSpawnData SpawnData;
+	SpawnData.InstanceData = this;
+	SpawnData.InstanceTransforms = MakeArrayView(InjectedLocalTransforms).Left(NumInstances);
+	SpawnData.FirstInstanceIndex = InstanceIndices.IsEmpty() ? PreviousNumInstances : InstanceIndices[0];
+	SpawnData.NumEntities = InstanceIndices.Num();
+	SpawnData.InstanceIndices = InstanceIndices;
+	SpawnEntityRange(Spawner, SpawnData);
+
+	// Creation callbacks can despawn this source, which has then already notified OnDespawnEntities
+	if (LifecycleState == ELifecycleState::SpawnStarted)
+	{
+		OnInjectedInstanceBatchSpawned();
+	}
+}
+
+void UInstancedActorsData::SpawnEntityRange(UMassSpawnerSubsystem& Spawner, const FInstancedActorsMassSpawnData& SpawnData)
+{
+	// Preserve absolute instance indices and leave holes for unspawned slots
+	Entities.SetNum(SpawnData.InstanceTransforms.Num());
+
+	TArray<FMassEntityHandle> SpawnedEntities;
+	if (SpawnData.NumEntities > 0)
+	{
+		Spawner.SpawnEntities(EntityTemplateID, SpawnData.NumEntities, FConstStructView::Make(SpawnData), UInstancedActorsInitializerProcessor::StaticClass(), SpawnedEntities);
+	}
+	// SpawnPendingInjectedInstances checked HasReadyInjectedInstanceTemplate just before and nothing since can release the template,
+	// so a short batch means entity storage ran out of capacity, as in SpawnEntities
+	checkf(SpawnedEntities.Num() == SpawnData.NumEntities, TEXT("%s: expected %d spawned entities, got %d")
+		, *GetDebugName(), SpawnData.NumEntities, SpawnedEntities.Num());
+}
+
+void UInstancedActorsData::RequestImmediateInstanceDataTick()
+{
+	if (UE::InstancedActors::CVars::bUpdateNextTickTimeFragments)
+	{
+		FInstancedActorsDataSharedFragment* AsShared = SharedInstancedActorDataStruct.GetPtr<FInstancedActorsDataSharedFragment>();
+		// New entities need an update even if this source was scheduled later
+		if (ensure(AsShared) && AsShared->LastTickTime > 0.0)
+		{
+			UInstancedActorsSubsystem* InstancedActorSubsystem = UE::InstancedActors::Utils::GetInstancedActorsSubsystem(*GetWorld());
+			check(InstancedActorSubsystem);
+			InstancedActorSubsystem->UpdateAndResetTickTime(SharedInstancedActorDataStruct);
+		}
+	}
+}
+
 void UInstancedActorsData::DespawnEntities()
 {
+	if (LifecycleState != ELifecycleState::SpawnStarted && InstanceVisualizations.IsEmpty())
+	{
+		return;
+	}
+	const bool bHadStartedSpawning = LifecycleState == ELifecycleState::SpawnStarted;
+	if (bHadStartedSpawning)
+	{
+		LifecycleState = ELifecycleState::Initialized;
+	}
 	UWorld* World = GetWorld();
 	check(World);
 
@@ -565,18 +789,11 @@ void UInstancedActorsData::DespawnEntities()
 	const FTransform ManagerTransform = Manager.GetActorTransform();
 	const bool bApplyManagerTranslationOnly = (Manager.GetActorQuat().IsIdentity() && Manager.GetActorScale().Equals(FVector::OneVector));
 
-	// Reconstruct InstanceTransforms from Mass entity locations, just in case BeginPlay gets
-	// called again for this manager, which can happen with actor streaming.
-	//
-	// Note: Destroyed instances will not restore their transforms here but the initial array size and indexing will
-	//       be preserved so that once we re-spawn, destroyed entities will simply be skipped.
-	//       If RemoveDestroyedInstanceEntities is called again, it will see the entities have already been removed
-	//       and simply skip them.
-	//
-	// A non-empty InstanceTransforms means SpawnEntities never consumed it (its template did not resolve): the
-	// transforms are still the authoritative local-space source, so both the reconstruction and the back-to-local
-	// conversion below must be skipped, or the manager location would be subtracted twice.
-	const bool bReconstructInstanceTransforms = InstanceTransforms.IsEmpty();
+	// Save current entity transforms for a possible respawn, keeping destroyed slots empty
+	// Injected replication still holds the original transforms, movement support would need to update those too
+	// Unconsumed transforms are already local, so skip reconstruction and conversion when spawning failed
+	// Detached sources never respawn, OnDestroyedFromReplication has already zeroed their NumValidInstances
+	const bool bReconstructInstanceTransforms = InstanceTransforms.IsEmpty() && !bDetachedFromReplication;
 	if (bReconstructInstanceTransforms)
 	{
 		checkf(NumInstances >= Entities.Num(), TEXT("%s has somehow gained more entities that it's source InstanceTransforms"), *GetDebugName());
@@ -591,9 +808,9 @@ void UInstancedActorsData::DespawnEntities()
 	TArray<FMassArchetypeEntityCollection> EntityCollectionsToDestroy;
 	UE::Mass::Utils::CreateEntityCollections(MassEntityManager, Entities, FMassArchetypeEntityCollection::NoDuplicates, EntityCollectionsToDestroy);
 
-	// Ask Mass whether synchronous mutation, including destruction under the current observer regime, is permitted
-	// Gated by a CVar (default on) so the deferral - and the coupled per-life re-init in CreateEntityTemplate - can be disabled together if the deferred teardown ever proves unsafe.
-	const bool bDeferDestruction = UE::InstancedActors::CVars::bDeferDespawnEntityDestructionWhenLocked && !MassEntityManager.CanMutateSynchronously();
+	// Use Mass mutation permission rather than assuming observer locks permit immediate destruction
+	const bool bHasPendingEntityBatches = DeferredDespawnResources && DeferredDespawnResources->NumPendingEntityBatches > 0;
+	const bool bDeferDestruction = bHasPendingEntityBatches || (UE::InstancedActors::CVars::bDeferDespawnEntityDestructionWhenLocked && !MassEntityManager.CanMutateSynchronously());
 	FMassExecutionContext ExecutionContext(MassEntityManager);
 	if (bReconstructInstanceTransforms)
 	{
@@ -619,93 +836,90 @@ void UInstancedActorsData::DespawnEntities()
 		}
 	}
 
+	// Include queued removals before releasing their visualization resources
+	// The subsystem's dirty list does not keep this IAD alive
+	TArray<FMassEntityHandle> EntitiesToDestroy = MoveTemp(Entities);
+	// Entries past this point are queued removals whose actors must stay unlinked
+	const int32 NumLiveEntities = EntitiesToDestroy.Num();
+	PopAllEntitiesPendingDestruction(EntitiesToDestroy);
+	if (bInjectedInstanceData && !Manager.HasAuthority())
+	{
+		UMassActorSubsystem* ActorSubsystem = World->GetSubsystem<UMassActorSubsystem>();
+		for (int32 EntityIdx = 0; EntityIdx < EntitiesToDestroy.Num(); ++EntityIdx)
+		{
+			const FMassEntityHandle Entity = EntitiesToDestroy[EntityIdx];
+			FMassEntityView View = FMassEntityView::TryMakeView(MassEntityManager, Entity);
+			FMassActorFragment* ActorFragment = View.IsValid() ? View.GetFragmentDataPtr<FMassActorFragment>() : nullptr;
+			if (ActorFragment && !ActorFragment->IsOwnedByMass())
+			{
+				AActor* ReplicatedActor = ActorFragment->GetMutable();
+				const FInstancedActorsFragment* InstancedActorFragment = View.GetFragmentDataPtr<FInstancedActorsFragment>();
+				if (ReplicatedActor && InstancedActorFragment && EntityIdx < NumLiveEntities)
+				{
+					// OnRep_InstanceHandle won't fire again, so relink once this instance respawns
+					CacheSetReplicatedActorRequest(InstancedActorFragment->InstanceIndex, *ReplicatedActor);
+				}
+				if (ReplicatedActor && ActorSubsystem && ActorSubsystem->GetEntityHandleFromActor(ReplicatedActor) == Entity)
+				{
+					ActorSubsystem->RemoveHandleForActor(ReplicatedActor);
+				}
+				ActorFragment->ResetNoHandleMapUpdate();
+			}
+		}
+	}
 	if (bDeferDestruction)
 	{
-		// Mass requires deferral. Move the teardown payload by value into a deferred command and clear this IAD now
-		// The command destroys the entities first, then releases the representation/template resources. Live entities resolve visuals via subsystem slots, not these IAD arrays, so releasing only after destroy avoids freeing a slot still in
-		// use ("Template actor type N"). Clearing now also lets the same instance be re-Initialized immediately
-
-		// Cancel in-flight async viz loads first: their delegates are weak-bound to this IAD and would corrupt the next life's arrays if they completed after reuse
-		for (FInstancedActorsVisualizationInfo& Visualization : InstanceVisualizations)
+		TSharedRef<UE::InstancedActors::FDeferredDespawnResources> Resources = DeferredDespawnResources ? DeferredDespawnResources.ToSharedRef() : MakeShared<UE::InstancedActors::FDeferredDespawnResources>();
+		DeferredDespawnResources.Reset();
+		Resources->EntityConfig = UE::InstancedActors::FDeferredDespawnResources::FOwnerlessEntityConfig(EntityConfig);
+		// Cleanup waits for this batch and removals already owned by other command buffers
+		++Resources->NumPendingEntityBatches;
+		Resources->Entities = MoveTemp(EntitiesToDestroy);
+		Resources->Visualizations = MoveTemp(InstanceVisualizations);
+		Resources->FinalizedTemplateID = EntityTemplateID;
+		Resources->WeakWorld = World;
+		Resources->WeakManager = &Manager;
+		const bool bReceivedInjectedSource = bInjectedInstanceData && !Manager.HasAuthority();
+		// Cooked and authority sources can reuse their deterministic base template before this cleanup runs
+		// Received sources use a fresh template identity for each life
+		if (UE::InstancedActors::CVars::bEnableReleasingEntityTemplatesAndExemplarActors || UE::InstancedActors::CVars::bReleaseEntityTemplateWhenRemovingVisualization)
+		{
+			if (bReceivedInjectedSource)
+			{
+				Resources->TemplateReleasePolicy = UE::InstancedActors::FDeferredDespawnResources::ETemplateReleasePolicy::BaseAndFinalized;
+			}
+			else
+			{
+				// Invalidate cached defaults before the deterministic ID can be reused
+				// Existing entities own their fragment values and retain their visualizations above
+				World->GetSubsystem<UMassSpawnerSubsystem>()->GetMutableTemplateRegistryInstance().DestroyTemplate(EntityTemplateID);
+				Resources->FinalizedTemplateID = FMassEntityTemplateID();
+			}
+		}
+		for (FInstancedActorsVisualizationInfo& Visualization : Resources->Visualizations)
 		{
 			if (Visualization.AssetLoadHandle.IsValid())
 			{
+				// Prevent an old completion from updating a restarted life's visualizations
 				Visualization.AssetLoadHandle->CancelHandle();
 				Visualization.AssetLoadHandle.Reset();
 			}
 		}
-
-		// Only the per-life finalized template is released (below); the base template never is (see step 3)
-		const bool bReleaseFinalizedTemplate = bHasEverInitialized
-			&& UE::InstancedActors::CVars::bEnableReleasingEntityTemplatesAndExemplarActors;
-
-		// The by-value TObjectPtr captures aren't visible to the GC, so this relies on the command flushing before any GC (true for the locked-observer case). `mutable` is needed for the non-const range-for over the captured arrays
-		MassEntityManager.Defer().PushCommand<FMassDeferredDestroyCommand>(
-			[DeferredEntities = MoveTemp(Entities)
-			, CapturedVisualizations = MoveTemp(InstanceVisualizations)
-			, CapturedTemplateID = EntityTemplateID
-			, WeakManager = TWeakObjectPtr<AInstancedActorsManager>(&Manager)
-			, WeakWorld = TWeakObjectPtr<UWorld>(World)
-			, bReleaseFinalizedTemplate](FMassEntityManager& EntityManager) mutable
-			{
-				// 1: Destroy the captured entities first (the lock is released for the Destroy command group)
-				TArray<FMassArchetypeEntityCollection> DeferredCollections;
-				UE::Mass::Utils::CreateEntityCollections(EntityManager, DeferredEntities, FMassArchetypeEntityCollection::NoDuplicates, DeferredCollections);
-				EntityManager.BatchDestroyEntityChunks(DeferredCollections);
-
-				// 2: Release the representation payload against the world subsystems. If the world is gone (full teardown)
-				// skip it - those subsystems are reclaimed by teardown anyway.
-				UWorld* ResolvedWorld = WeakWorld.Get();
-				if (!ResolvedWorld)
-				{
-					return;
-				}
-
-				if (UInstancedActorsRepresentationSubsystem* RepresentationSubsystem = ResolvedWorld->GetSubsystem<UInstancedActorsRepresentationSubsystem>())
-				{
-					AInstancedActorsManager* ResolvedManager = WeakManager.Get();
-					for (FInstancedActorsVisualizationInfo& Visualization : CapturedVisualizations)
-					{
-						if (Visualization.MassStaticMeshDescHandle.IsValid())
-						{
-							RepresentationSubsystem->RemoveVisualDesc(Visualization.MassStaticMeshDescHandle);
-						}
-						for (UInstancedStaticMeshComponent* ISMComponent : Visualization.ISMComponents)
-						{
-							if (IsValid(ISMComponent))
-							{
-								if (ResolvedManager)
-								{
-									ResolvedManager->UnregisterInstanceDatasComponent(*ISMComponent);
-								}
-								ISMComponent->DestroyComponent();
-								DEC_DWORD_STAT(STAT_RegisteredISMs);
-							}
-						}
-					}
-				}
-
-				// 3: Release only the per-life finalized template, not the base template (deterministic owner-path GUID): a synchronous respawn reuses it before this flushes, so releasing it and the representation slots it
-				// frees would pull them from under the new life ("Template actor type N is not referring a valid type"). The base template persists and is reclaimed at world teardown, like UInstancedActorsRuntimeRemovalProcessor
-				if (bReleaseFinalizedTemplate && CapturedTemplateID.IsValid())
-				{
-					if (UMassSpawnerSubsystem* MassSpawnerSubsystem = UWorld::GetSubsystem<UMassSpawnerSubsystem>(ResolvedWorld))
-					{
-						MassSpawnerSubsystem->GetMutableTemplateRegistryInstance().DestroyTemplate(CapturedTemplateID);
-					}
-				}
-			});
-
-		// Detach this IAD's bookkeeping so the same instance can be re-Initialized immediately (the arrays were moved into the command above; clearing EntityTemplateID also makes Deinitialize() skip its synchronous release).
 		InstanceVisualizations.Reset();
 		InstanceVisualizationAllocationFlags.Reset();
 		EntityConfig = FMassEntityConfig(*this);
 		EntityTemplateID = FMassEntityTemplateID();
+		// Break when the batch is pushed, as queued removals do, so the stack shows who despawned
+		MASS_BREAKPOINT(UE::Mass::Debug::FBreakpoint::CheckDestroyEntityBreakpoints(Resources->Entities));
+		MassEntityManager.Defer().PushCommand<FMassDeferredDestroyCommand>([Resources](FMassEntityManager& EntityManager)
+			{
+				Resources->Destroy(EntityManager);
+			});
 	}
 	else
 	{
-		// Safe to destroy synchronously now. RemoveAllVisualizations() runs here rather than at the tail (its old spot), the shared steps that follow don't read visualization state, so the order doesn't matter.
-		MassEntityManager.BatchDestroyEntityChunks(EntityCollectionsToDestroy);
+		DeferredDespawnResources.Reset();
+		MassEntityManager.BatchDestroyEntities(EntitiesToDestroy);
 		RemoveAllVisualizations();
 	}
 
@@ -714,6 +928,7 @@ void UInstancedActorsData::DespawnEntities()
 	// Skipped together with the reconstruction: the checkSlow is a post-reconstruction invariant (on the skip path
 	// NumValidInstances keeps the pre-spawn value, which a sub-1 ScaleEntityCount on first init legitimately holds
 	// below the valid-transform count), and unconsumed transforms are already local.
+	// Detached sources skip it too, with NumValidInstances zeroed and no transforms to convert
 	if (bReconstructInstanceTransforms)
 	{
 		checkSlow(NumValidInstances == Algo::CountIf(InstanceTransforms, [](const FTransform& InstanceTransform)
@@ -742,8 +957,7 @@ void UInstancedActorsData::DespawnEntities()
 		}
 	}
 
-	// Reset the related shared fragments. Not removing it fully since the system doesn't support it yet and we are
-	// going to reuse it anyway the next time this IA Manager gets loaded
+	// Retire the bookkeeping in shared fragment storage retained by Mass
 
 	FInstancedActorsDataSharedFragment ManagerFragment;
 	ManagerFragment.InstanceData = this;
@@ -753,23 +967,35 @@ void UInstancedActorsData::DespawnEntities()
 	if (ensure(AsSharedManagerFragment) && AsSharedManagerFragment->InstanceData == this)
 	{
 		// Decrement the stats before resetting
-		Manager.UpdateInstanceStats(NumInstances, AsSharedManagerFragment->BulkLOD, /*Increment=*/false);
+		if (bHadStartedSpawning)
+		{
+			Manager.UpdateInstanceStats(NumInstances, AsSharedManagerFragment->BulkLOD, /*Increment=*/false);
+		}
 		AsSharedManagerFragment->BulkLOD = EInstancedActorsBulkLOD::MAX;
+		AsSharedManagerFragment->NumEntitySlotsCoveredByBulkLOD = 0;
 
 		if (bDeferDestruction)
 		{
-			// Entities live until the deferred command flushes, but the bookkeeping is already cleared mark the fragment despawned so IA processors skip this IAD meanwhile. CreateEntityTemplate clears the flag on the next spawn.
+			// IA processors must skip retired entities until the command flushes
 			AsSharedManagerFragment->bInstancedActorsDataDespawnedEntities = true;
 		}
 	}
 
-	DEC_DWORD_STAT_BY(STAT_TotalInstanceCount, NumInstances);
+	if (bHadStartedSpawning)
+	{
+		DEC_DWORD_STAT_BY(STAT_TotalInstanceCount, NumInstances);
+	}
 
-	// Reset delta list, if this actor gets recycled on the server we'll get another persistence update restoring the deltas,
-	// if its recycled on the client, the network shadow state is the CDO state so we'll get this replicated again from fresh.
-	InstanceDeltas.Reset(/*bMarkDirty*/ false);
+	// Injected membership and pending spawns survive a local restart
+	if (!bInjectedInstanceData)
+	{
+		InstanceDeltas.Reset(/*bMarkDirty*/ false);
+	}
 
-	OnDespawnEntities();
+	if (bHadStartedSpawning)
+	{
+		OnDespawnEntities();
+	}
 }
 
 void UInstancedActorsData::DespawnEntities(bool /*bIsSwitchingSubsystems*/)
@@ -814,8 +1040,7 @@ bool UInstancedActorsData::HasSpawnedEntities() const
 }
 int32 UInstancedActorsData::GetNumInstances() const
 {
-	// InstanceTransforms is the authoritative cooked instance data until entities are spawned, whereupon
-	// we free up the now-superfluous InstanceTransfoms list and replace it with mass entities in Entities
+	// Count entity slots after spawning or working transforms before spawning, not pending injected records
 	// @see SpawnEntities
 	return HasSpawnedEntities() ? Entities.Num() : InstanceTransforms.Num();
 }
@@ -1094,12 +1319,42 @@ FString UInstancedActorsData::GetDebugName(bool bCompact) const
 {
 	if (bCompact)
 	{
-		return FString::Printf(TEXT("%u %s (%p)"), ID, *ActorClass->GetName(), this);
+		return FString::Printf(TEXT("%u %s (%p)"), ID, *GetNameSafe(ActorClass.Get()), this);
 	}
 	else
 	{
-		return FString::Printf(TEXT("%s : %u (%s)"), *GetManagerChecked().GetPathName(), ID, *ActorClass->GetName());
+		return FString::Printf(TEXT("%s : %u (%s)"), *GetManagerChecked().GetPathName(), ID, *GetNameSafe(ActorClass.Get()));
 	}
+}
+
+void UInstancedActorsData::DeferEntitiesPendingDestruction(FMassExecutionContext& Context)
+{
+	check(IsInGameThread());
+	TArray<FMassEntityHandle> PendingEntities;
+	PopAllEntitiesPendingDestruction(PendingEntities);
+	if (PendingEntities.IsEmpty())
+	{
+		return;
+	}
+
+	FMassEntityManager& EntityManager = Context.GetEntityManagerChecked();
+	for (const FMassEntityHandle Entity : PendingEntities)
+	{
+		if (EntityManager.IsEntityValid(Entity))
+		{
+			if (FMassRepresentationFragment* Representation = EntityManager.GetFragmentDataPtr<FMassRepresentationFragment>(Entity))
+			{
+				Representation->bIsPendingDestruction = true;
+			}
+		}
+	}
+
+	if (!DeferredDespawnResources)
+	{
+		DeferredDespawnResources = MakeShared<UE::InstancedActors::FDeferredDespawnResources>();
+	}
+	++DeferredDespawnResources->NumPendingEntityBatches;
+	Context.Defer().PushCommand<UE::InstancedActors::FDeferredRemoveEntitiesCommand>(MoveTemp(PendingEntities), DeferredDespawnResources);
 }
 
 void UInstancedActorsData::PopAllEntitiesPendingDestruction(TArray<FMassEntityHandle>& InOutEntities)
@@ -1325,6 +1580,240 @@ FMassEntityManager& UInstancedActorsData::GetMassEntityManagerChecked() const
 	return GetManagerChecked().GetMassEntityManagerChecked();
 }
 
+void UInstancedActorsData::OnCreatedFromReplication()
+{
+	bInjectedInstanceData = true;
+	SetFlags(RF_Transient);
+	InstanceDeltas.Initialize(*this);
+	GetManagerChecked().AddReplicatedSubObject(this);
+}
+
+void UInstancedActorsData::OnDestroyedFromReplication()
+{
+	// Iris can detach injected sources while keeping their startup manager
+	if (bDetachedFromReplication)
+	{
+		return;
+	}
+	bDetachedFromReplication = true;
+	AInstancedActorsManager& Manager = GetManagerChecked();
+	Manager.RemoveReplicatedSubObject(this);
+	Manager.UnregisterReplicatedInjectedInstanceData(*this);
+	// DespawnEntities skips the rebuild that would recount live instances, and none remain
+	NumValidInstances = 0;
+	DespawnEntities();
+	Deinitialize();
+	if (!CachedSetReplicatedActorRequests.IsEmpty())
+	{
+		const UWorld* World = Manager.GetWorld();
+		const bool bManagerTearingDown = Manager.IsActorBeingDestroyed() || !Manager.HasActorBegunPlay() || (World && World->bIsTearingDown);
+		if (!bManagerTearingDown)
+		{
+			const int32 NumLiveActorLinks = Algo::CountIf(CachedSetReplicatedActorRequests, [](const FSetReplicatedActorRequests& Request)
+			{
+				const AActor* Actor = Request.Actor.Get();
+				return Actor && !Actor->IsActorBeingDestroyed();
+			});
+			if (NumLiveActorLinks > 0)
+			{
+				static bool bLoggedDroppedActorLinks = false;
+				if (!bLoggedDroppedActorLinks)
+				{
+					bLoggedDroppedActorLinks = true;
+					UE_LOGF(LogInstancedActors, Warning, "%ls detached from replication while dropping %d live replicated actor link(s) on active manager %ls; hydrated actors will not relink if this source is recreated under Iris",
+						*GetPathName(), NumLiveActorLinks, *Manager.GetPathName());
+				}
+			}
+		}
+	}
+	CachedSetReplicatedActorRequests.Reset();
+}
+
+void UInstancedActorsData::OnRep_InjectedSource()
+{
+	if (!bInjectedInstanceData || GetManagerChecked().HasAuthority() || !InjectedSource.SourceActorClass)
+	{
+		return;
+	}
+
+	if (!ActorClass)
+	{
+		ActorClass = InjectedSource.SourceActorClass;
+	}
+	ID = InjectedSource.InstanceDataID;
+	AdditionalTags = InjectedSource.AdditionalTags;
+	AdditionalTags.CalcHash();
+	// Both notifications queue manager insertion, record import and entity spawning
+	GetManagerChecked().RequestMaterializeReplicatedInjectedInstanceData(*this);
+}
+
+void UInstancedActorsData::OnRep_ReplicatedInjectedTransforms()
+{
+	bReplicatedInjectedTransformsNeedImport = true;
+	bLoggedInvalidReplicatedInjectedTransforms = false;
+	if (bInjectedInstanceData && InjectedSource.SourceActorClass)
+	{
+		GetManagerChecked().RequestMaterializeReplicatedInjectedInstanceData(*this);
+	}
+}
+
+FInstancedActorsInstanceIndex UInstancedActorsData::AppendInjectedLocalTransforms(TArray<FTransform>&& LocalTransforms)
+{
+	AInstancedActorsManager& Manager = GetManagerChecked();
+	constexpr int32 MaxInjectedInstances = int32(FInstancedActorsInstanceIndex::INSTANCED_INDEX_MAX) + 1;
+	if (LocalTransforms.Num() > MaxInjectedInstances - InjectedLocalTransforms.Num())
+	{
+		UE_LOGF(LogInstancedActors, Warning, "%ls cannot append %d injected instances to %ls, it already retains %d of the maximum %d records", *Manager.GetPathName(), LocalTransforms.Num(), *GetPathName(), InjectedLocalTransforms.Num(), MaxInjectedInstances);
+		return FInstancedActorsInstanceIndex();
+	}
+
+	const int32 FirstInstanceIndex = InjectedLocalTransforms.Num();
+	ReplicatedInjectedTransforms.Append(FirstInstanceIndex, LocalTransforms);
+	InjectedLocalTransforms.Append(MoveTemp(LocalTransforms));
+	return FInstancedActorsInstanceIndex(FirstInstanceIndex);
+}
+
+bool UInstancedActorsData::IsInjectedInstanceLive(FInstancedActorsInstanceIndex InstanceIndex) const
+{
+	return bInjectedInstanceData && InjectedLocalTransforms.IsValidIndex(InstanceIndex.GetIndex()) && UE::InstancedActors::Utils::IsValidInstanceTransform(InjectedLocalTransforms[InstanceIndex.GetIndex()]);
+}
+
+void UInstancedActorsData::ImportReplicatedInjectedTransforms()
+{
+	if (!bReplicatedInjectedTransformsNeedImport)
+	{
+		return;
+	}
+	const auto LogInvalidChunk = [this](int32 First, const TCHAR* Reason)
+	{
+		if (!bLoggedInvalidReplicatedInjectedTransforms)
+		{
+			bLoggedInvalidReplicatedInjectedTransforms = true;
+			UE_LOGF(LogInstancedActors, Warning, "%ls cannot import injected transforms at index %d: %ls, import remains pending", *GetPathName(), First, Reason);
+		}
+	};
+	constexpr int32 ChunkSize = FInstancedActorsInjectedTransformList::MaxTransformsPerChunk;
+	constexpr int32 MaxInstances = int32(FInstancedActorsInstanceIndex::INSTANCED_INDEX_MAX) + 1;
+	TArray<const FInstancedActorsInjectedTransformChunk*> ChunksByRange;
+	ChunksByRange.SetNumZeroed(ImportedInjectedLiveMasks.Num());
+	for (const FInstancedActorsInjectedTransformChunk& Chunk : ReplicatedInjectedTransforms.GetChunks())
+	{
+		const int32 First = Chunk.FirstInstanceIndex.GetIndex();
+		if (!ensure(First < MaxInstances && First % ChunkSize == 0 && Chunk.LiveMask != 0 && FMath::CountBits(Chunk.LiveMask) == Chunk.LocalTransforms.Num()))
+		{
+			LogInvalidChunk(First, TEXT("invalid chunk range, live mask or transform count"));
+			return;
+		}
+		const int32 End = First + FMath::FloorLog2(Chunk.LiveMask) + 1;
+		if (!ensure(End <= MaxInstances && End <= First + ChunkSize))
+		{
+			LogInvalidChunk(First, TEXT("live mask exceeds the chunk range or instance index limit"));
+			return;
+		}
+		const int32 Range = First / ChunkSize;
+		if (Range >= ChunksByRange.Num())
+		{
+			ChunksByRange.SetNumZeroed(Range + 1);
+		}
+		if (!ensure(ChunksByRange[Range] == nullptr))
+		{
+			LogInvalidChunk(First, TEXT("duplicate chunk range"));
+			return;
+		}
+		ChunksByRange[Range] = &Chunk;
+	}
+	ImportedInjectedLiveMasks.SetNumZeroed(ChunksByRange.Num());
+	TArray<FInstancedActorsInstanceIndex> RemovedInstances;
+	for (int32 Range = 0; Range < ChunksByRange.Num(); ++Range)
+	{
+		const FInstancedActorsInjectedTransformChunk* Chunk = ChunksByRange[Range];
+		const uint32 LiveMask = Chunk ? Chunk->LiveMask : 0;
+		const uint32 PreviousMask = ImportedInjectedLiveMasks[Range];
+		if (LiveMask == PreviousMask)
+		{
+			continue;
+		}
+		const int32 First = Range * ChunkSize;
+		if (LiveMask != 0)
+		{
+			const int32 End = First + FMath::FloorLog2(LiveMask) + 1;
+			const int32 PreviousNum = InjectedLocalTransforms.Num();
+			if (End > PreviousNum)
+			{
+				InjectedLocalTransforms.SetNum(End);
+				PendingReplicatedInjectedSpawns.SetNum(End, false);
+				for (int32 Index = PreviousNum; Index < End; ++Index)
+				{
+					UE::InstancedActors::Utils::InvalidateInstanceTransform(InjectedLocalTransforms[Index]);
+				}
+			}
+		}
+		int32 TransformIndex = 0;
+		for (int32 BitIndex = 0; BitIndex < ChunkSize; ++BitIndex)
+		{
+			const uint32 Bit = uint32(1) << BitIndex;
+			const int32 Index = First + BitIndex;
+			if (LiveMask & Bit)
+			{
+				if (!(PreviousMask & Bit))
+				{
+					InjectedLocalTransforms[Index] = Chunk->LocalTransforms[TransformIndex].ToTransform();
+					PendingReplicatedInjectedSpawns[Index] = true;
+				}
+				++TransformIndex;
+			}
+			else if (PreviousMask & Bit)
+			{
+				UE::InstancedActors::Utils::InvalidateInstanceTransform(InjectedLocalTransforms[Index]);
+				PendingReplicatedInjectedSpawns[Index] = false;
+				RemovedInstances.Emplace(Index);
+			}
+		}
+		ImportedInjectedLiveMasks[Range] = LiveMask;
+	}
+	CachedSetReplicatedActorRequests.RemoveAll([&RemovedInstances](const FSetReplicatedActorRequests& Request)
+	{
+		return Algo::BinarySearchBy(RemovedInstances, Request.InstanceIndex.GetIndex(), [](FInstancedActorsInstanceIndex Index) { return Index.GetIndex(); }) != INDEX_NONE;
+	});
+	RemovedInstances.RemoveAll([this](FInstancedActorsInstanceIndex Index) { return Index.GetIndex() >= NumInstances; });
+	// All receive bookkeeping is committed before destruction callbacks can reenter
+	bReplicatedInjectedTransformsNeedImport = false;
+	RuntimeRemoveInstances(RemovedInstances);
+}
+
+bool UInstancedActorsData::AreAllReplicatedInjectedTransformsImported() const
+{
+	return !bReplicatedInjectedTransformsNeedImport && !PendingReplicatedInjectedSpawns.Contains(true);
+}
+
+void UInstancedActorsData::ApplyCachedReplicatedActors()
+{
+	const TArray<FSetReplicatedActorRequests> Requests = MoveTemp(CachedSetReplicatedActorRequests);
+	for (const FSetReplicatedActorRequests& Request : Requests)
+	{
+		if (AActor* Actor = Request.Actor.Get())
+		{
+			SetReplicatedActor(Request.InstanceIndex, *Actor);
+		}
+	}
+}
+
+void UInstancedActorsData::ApplyReplicatedStateAfterBatchSpawn(TConstArrayView<int32> InstanceIndices)
+{
+	TArray<int32> DeltaIndices;
+	const TArray<FInstancedActorsDelta>& Deltas = InstanceDeltas.GetInstanceDeltas();
+	for (int32 Index = 0; Index < Deltas.Num(); ++Index)
+	{
+		const int32 InstanceIndex = Deltas[Index].GetInstanceIndex().GetIndex();
+		if (Algo::BinarySearch(InstanceIndices, InstanceIndex) != INDEX_NONE)
+		{
+			DeltaIndices.Add(Index);
+		}
+	}
+	ApplyInstanceDeltas(DeltaIndices);
+	ApplyCachedReplicatedActors();
+}
+
 void UInstancedActorsData::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
@@ -1333,6 +1822,10 @@ void UInstancedActorsData::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>&
 	RepParams.bIsPushBased = true;
 
 	DOREPLIFETIME_WITH_PARAMS_FAST(UInstancedActorsData, InstanceDeltas, RepParams);
+	DOREPLIFETIME_WITH_PARAMS_FAST(UInstancedActorsData, ReplicatedInjectedTransforms, RepParams);
+
+	RepParams.Condition = COND_InitialOnly;
+	DOREPLIFETIME_WITH_PARAMS_FAST(UInstancedActorsData, InjectedSource, RepParams);
 }
 
 void UInstancedActorsData::RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Context, UE::Net::EFragmentRegistrationFlags RegistrationFlags)
@@ -1420,7 +1913,10 @@ void UInstancedActorsData::ApplyInstanceDeltas()
 
 	for (const FInstancedActorsDelta& Delta : Deltas)
 	{
-		ApplyInstanceDelta(EntityManager, Delta, EntitiesToRemove);
+		if (!bInjectedInstanceData || Entities.IsValidIndex(Delta.GetInstanceIndex().GetIndex()))
+		{
+			ApplyInstanceDelta(EntityManager, Delta, EntitiesToRemove);
+		}
 	}
 
 	RuntimeRemoveInstances(MakeArrayView(EntitiesToRemove));
@@ -1454,7 +1950,10 @@ void UInstancedActorsData::ApplyInstanceDeltas(TConstArrayView<int32> InstanceDe
         }
 
         const FInstancedActorsDelta& Delta = Deltas[InstanceDeltaIndex];
-        ApplyInstanceDelta(EntityManager, Delta, EntitiesToRemove);
+        if (!bInjectedInstanceData || Entities.IsValidIndex(Delta.GetInstanceIndex().GetIndex()))
+        {
+        	ApplyInstanceDelta(EntityManager, Delta, EntitiesToRemove);
+        }
     }
 
     RuntimeRemoveInstances(MakeArrayView(EntitiesToRemove));
@@ -1479,7 +1978,10 @@ void UInstancedActorsData::RollbackInstanceDeltas(TConstArrayView<int32> Instanc
 	{
 		const FInstancedActorsDelta& Delta = Deltas[InstanceDeltaIndex];
 
-		RollbackInstanceDelta(EntityManager, Delta);
+		if (!bInjectedInstanceData || Entities.IsValidIndex(Delta.GetInstanceIndex().GetIndex()))
+		{
+			RollbackInstanceDelta(EntityManager, Delta);
+		}
 	}
 }
 
@@ -1487,9 +1989,7 @@ void UInstancedActorsData::ApplyInstanceDelta(FMassEntityManager& EntityManager,
 {
 	const int32 InstanceIndex = InstanceDelta.GetInstanceIndex().GetIndex();
 
-	// Unless NumValidInstances == 0 and we never attempted to spawn entities, which we've checked for already in
-	// ApplyInstanceDeltas, Entities should be fully sized to InstanceTransforms.Num. So, if InstanceIndex is an
-	// invalid index, it's for an instance outside the cooked data range
+	// Callers defer deltas for pending injected records until their entity slots exist
 	if (!ensureMsgf(Entities.IsValidIndex(InstanceIndex), TEXT("Unexpected delta for unknown instance index %d. Have instances been removed and compacted since shipping?"), InstanceIndex))
 	{
 		return;
@@ -1526,12 +2026,53 @@ void UInstancedActorsData::RollbackInstanceDelta(FMassEntityManager& EntityManag
 
 void UInstancedActorsData::RuntimeRemoveInstances(TConstArrayView<FInstancedActorsInstanceIndex> InstancesToRemove)
 {
-	if (InstancesToRemove.IsEmpty())
+	// A stale component handle can still reach a detached source, which has nothing left to remove
+	if (InstancesToRemove.IsEmpty() || bDetachedFromReplication)
 	{
 		return;
 	}
 
-	checkSlow(GetManagerChecked().GetWorld()->IsGameWorld());
+	if (!CachedSetReplicatedActorRequests.IsEmpty())
+	{
+		TArray<FInstancedActorsInstanceIndex, TInlineAllocator<16>> SortedInstancesToRemove(InstancesToRemove);
+		SortedInstancesToRemove.Sort([](FInstancedActorsInstanceIndex LHS, FInstancedActorsInstanceIndex RHS) { return LHS.GetIndex() < RHS.GetIndex(); });
+		CachedSetReplicatedActorRequests.RemoveAll([&SortedInstancesToRemove](const FSetReplicatedActorRequests& Request)
+		{
+			return Algo::BinarySearchBy(SortedInstancesToRemove, Request.InstanceIndex.GetIndex(), [](FInstancedActorsInstanceIndex Index) { return Index.GetIndex(); }) != INDEX_NONE;
+		});
+	}
+
+	AInstancedActorsManager& Manager = GetManagerChecked();
+	checkSlow(Manager.GetWorld()->IsGameWorld());
+
+	TArray<FInstancedActorsInstanceIndex> LocalInstancesToRemove;
+	if (bInjectedInstanceData && Manager.HasAuthority())
+	{
+		LocalInstancesToRemove.Append(InstancesToRemove.GetData(), InstancesToRemove.Num());
+		Manager.FlushNetDormancy();
+
+		// Remove accepted live state before callbacks, including records whose spawning is deferred
+		ReplicatedInjectedTransforms.Remove(LocalInstancesToRemove);
+		for (FInstancedActorsInstanceIndex InstanceToRemove : LocalInstancesToRemove)
+		{
+			if (InjectedLocalTransforms.IsValidIndex(InstanceToRemove.GetIndex()))
+			{
+				UE::InstancedActors::Utils::InvalidateInstanceTransform(InjectedLocalTransforms[InstanceToRemove.GetIndex()]);
+				InstanceDeltas.RemoveInstanceDeltas(InstanceToRemove);
+			}
+		}
+
+		// Pending instances will be skipped when their batch spawns
+		LocalInstancesToRemove.RemoveAll([this](FInstancedActorsInstanceIndex InstanceToRemove)
+		{
+			return !InjectedLocalTransforms.IsValidIndex(InstanceToRemove.GetIndex()) || InstanceToRemove.GetIndex() >= NumInstances;
+		});
+		InstancesToRemove = MakeArrayView(LocalInstancesToRemove);
+		if (InstancesToRemove.IsEmpty())
+		{
+			return;
+		}
+	}
 
 	FMassEntityManager& MassEntityManager = GetMassEntityManagerChecked();
 
@@ -1553,27 +2094,14 @@ void UInstancedActorsData::RuntimeRemoveInstances(TConstArrayView<FInstancedActo
 				{
 					EntitiesToDestroy.Add(EntityToRemove);
 					EntityToRemove.Reset();
+					--NumValidInstances;
 				}
 			}
 		}
 
 		// Destroy entities. This will also trigger actor destruction for any spawned actors
 		// for these entities.
-		if (UE::InstancedActors::CVars::bDeferRuntimeRemoveInstancesEntityDestruction)
-		{
-			QueueEntitiesForDestruction(MoveTemp(EntitiesToDestroy));
-			if (UInstancedActorsSubsystem* IASubsystem = GetManagerChecked().GetInstancedActorSubsystem())
-			{
-				IASubsystem->MarkIADDirtyWithEntitiesPendingDestruction(*this);
-			}
-		}
-		else
-		{
-			TArray<FMassArchetypeEntityCollection> EntityCollectionsToDestroy;
-			UE::Mass::Utils::CreateEntityCollections(MassEntityManager, EntitiesToDestroy, FMassArchetypeEntityCollection::NoDuplicates, EntityCollectionsToDestroy);
-
-			MassEntityManager.BatchDestroyEntityChunks(EntityCollectionsToDestroy);
-		}
+		DestroyInstanceEntities(MassEntityManager, MoveTemp(EntitiesToDestroy));
 	}
 	// Pre-empt entity spawning and simply invalidate InstanceTransform entries, preventing them from spawning later
 	else
@@ -1583,8 +2111,12 @@ void UInstancedActorsData::RuntimeRemoveInstances(TConstArrayView<FInstancedActo
 		{
 			if (ensure(InstanceTransforms.IsValidIndex(InstanceToRemove.GetIndex())))
 			{
-				UE::InstancedActors::Utils::InvalidateInstanceTransform(InstanceTransforms[InstanceToRemove.GetIndex()]);
-				++InstancedRemoved;
+				FTransform& InstanceTransform = InstanceTransforms[InstanceToRemove.GetIndex()];
+				if (UE::InstancedActors::Utils::IsValidInstanceTransform(InstanceTransform))
+				{
+					UE::InstancedActors::Utils::InvalidateInstanceTransform(InstanceTransform);
+					++InstancedRemoved;
+				}
 			}
 		}
 		
@@ -1596,7 +2128,29 @@ void UInstancedActorsData::RuntimeRemoveInstances(TConstArrayView<FInstancedActo
 
 void UInstancedActorsData::RuntimeRemoveAllInstances()
 {
-	checkSlow(GetManagerChecked().GetWorld()->IsGameWorld());
+	CachedSetReplicatedActorRequests.Reset();
+
+	AInstancedActorsManager& Manager = GetManagerChecked();
+	checkSlow(Manager.GetWorld()->IsGameWorld());
+
+	if (bInjectedInstanceData && Manager.HasAuthority())
+	{
+		Manager.FlushNetDormancy();
+		ReplicatedInjectedTransforms.RemoveAll();
+		if (!InstanceDeltas.GetInstanceDeltas().IsEmpty())
+		{
+			InstanceDeltas.Reset();
+		}
+		// Keep the lifetime slot count so old handles can never refer to a later injection
+		for (FTransform& Transform : InjectedLocalTransforms)
+		{
+			UE::InstancedActors::Utils::InvalidateInstanceTransform(Transform);
+		}
+		if (NumInstances == 0)
+		{
+			return;
+		}
+	}
 
 	FMassEntityManager& MassEntityManager = GetMassEntityManagerChecked();
 
@@ -1606,26 +2160,11 @@ void UInstancedActorsData::RuntimeRemoveAllInstances()
 	// Destroy spawned entities if we've spawned them already
 	if (HasSpawnedEntities())
 	{
-		if (UE::InstancedActors::CVars::bDeferRuntimeRemoveInstancesEntityDestruction)
-		{
-			QueueEntitiesForDestruction(MoveTemp(Entities));
-			if (UInstancedActorsSubsystem* IASubsystem = GetManagerChecked().GetInstancedActorSubsystem())
-			{
-				IASubsystem->MarkIADDirtyWithEntitiesPendingDestruction(*this);
-			}
-		}
-		else
-		{
-			TArray<FMassArchetypeEntityCollection> EntityCollectionsToDestroy;
-			UE::Mass::Utils::CreateEntityCollections(MassEntityManager, Entities, FMassArchetypeEntityCollection::NoDuplicates, EntityCollectionsToDestroy);
+		TArray<FMassEntityHandle> EntitiesToDestroy = MoveTemp(Entities);
+		Entities.SetNum(NumInstances);
+		NumValidInstances = 0;
 
-			// Destroy entities. This will also trigger actor destruction for any spawned actors
-			// for these entities.
-			MassEntityManager.BatchDestroyEntityChunks(EntityCollectionsToDestroy);
-
-			// Zero out all entity handles to 'reset' them
-			FMemory::Memzero(Entities.GetData(), Entities.GetTypeSize() * Entities.Num());
-		}
+		DestroyInstanceEntities(MassEntityManager, MoveTemp(EntitiesToDestroy));
 	}
 	// Pre-empt entity spawning and simply invalidate InstanceTransform entries, preventing them from spawning later
 	else
@@ -1657,14 +2196,19 @@ void UInstancedActorsData::EjectInstanceActor(FInstancedActorsInstanceIndex Inst
 	DestroyInstance(InstanceToEject);
 }
 
+void UInstancedActorsData::CacheSetReplicatedActorRequest(FInstancedActorsInstanceIndex Instance, AActor& ReplicatedActor)
+{
+	CachedSetReplicatedActorRequests.RemoveAll([Instance](const FSetReplicatedActorRequests& Request) { return Request.InstanceIndex == Instance; });
+	CachedSetReplicatedActorRequests.Emplace(Instance, &ReplicatedActor);
+}
+
 void UInstancedActorsData::SetReplicatedActor(FInstancedActorsInstanceIndex Instance, AActor& ReplicatedActor)
 {
 	checkf(!ReplicatedActor.HasAuthority(), TEXT("SetReplicatedActor must only be called on clients where we explictly connect actor to entities via UInstancedActorsComponent::OnRep_InstanceHandle"));
 
-	if (HasSpawnedEntities() == false)
-	{	
-		// we need to cache the request to apply it once we have spawned the entities
-		CachedSetReplicatedActorRequests.Emplace(Instance, &ReplicatedActor);
+	if (!HasSpawnedEntities() || (bInjectedInstanceData && (!Entities.IsValidIndex(Instance.GetIndex()) || !Entities[Instance.GetIndex()].IsSet())))
+	{
+		CacheSetReplicatedActorRequest(Instance, ReplicatedActor);
 		return;
 	}
 
@@ -1674,7 +2218,7 @@ void UInstancedActorsData::SetReplicatedActor(FInstancedActorsInstanceIndex Inst
 	}
 
 	const FMassEntityHandle& EntityHandle = Entities[Instance.GetIndex()];
-	if (!ensure(EntityHandle.IsValid()))
+	if (!EntityHandle.IsValid())
 	{
 		return;
 	}
@@ -1719,6 +2263,8 @@ void UInstancedActorsData::SetReplicatedActor(FInstancedActorsInstanceIndex Inst
 void UInstancedActorsData::ClearReplicatedActor(FInstancedActorsInstanceIndex Instance, AActor& ExpectedActor)
 {
 	checkf(!GetManagerChecked().HasAuthority(), TEXT("ClearReplicatedActor must only be called on clients where we explictly disconnect actors from entities via UInstancedActorsComponent::EndPlay"));
+
+	CachedSetReplicatedActorRequests.RemoveAll([Instance, &ExpectedActor](const FSetReplicatedActorRequests& Request) { return Request.InstanceIndex == Instance && Request.Actor.Get() == &ExpectedActor; });
 
 	// Don't perform entity ensures here to allow for replicated actor destruction to occur after entity destruction
 	if (!Entities.IsValidIndex(Instance.GetIndex()))
@@ -1883,17 +2429,25 @@ void UInstancedActorsData::InitializeVisualization(uint8 AllocatedVisualizationI
 	}
 }
 
-void UInstancedActorsData::QueueEntitiesForDestruction(TArray<FMassEntityHandle>&& EntitiesToDestroy)
+void UInstancedActorsData::DestroyInstanceEntities(FMassEntityManager& EntityManager, TArray<FMassEntityHandle>&& EntitiesToDestroy)
 {
-	if (EntitiesToDestroy.IsEmpty())
+	if (UE::InstancedActors::CVars::bDeferRuntimeRemoveInstancesEntityDestruction)
 	{
-		return;
+		if (!EntitiesToDestroy.IsEmpty() && HasSpawnedEntities())
+		{
+			FScopeLock Lock(&PendingDestructionCS);
+			EntitiesPendingDestruction.Append(MoveTemp(EntitiesToDestroy));
+		}
+		if (UInstancedActorsSubsystem* IASubsystem = GetManagerChecked().GetInstancedActorSubsystem())
+		{
+			IASubsystem->MarkIADDirtyWithEntitiesPendingDestruction(*this);
+		}
 	}
-
-	if (HasSpawnedEntities())
+	else
 	{
-		FScopeLock Lock(&PendingDestructionCS);
-		EntitiesPendingDestruction.Append(MoveTemp(EntitiesToDestroy));
+		TArray<FMassArchetypeEntityCollection> EntityCollectionsToDestroy;
+		UE::Mass::Utils::CreateEntityCollections(EntityManager, EntitiesToDestroy, FMassArchetypeEntityCollection::NoDuplicates, EntityCollectionsToDestroy);
+		EntityManager.BatchDestroyEntityChunks(EntityCollectionsToDestroy);
 	}
 }
 
@@ -2065,15 +2619,10 @@ void UInstancedActorsData::RemoveVisualization(uint8 VisualizationIndex)
 	check(InstanceVisualizationAllocationFlags.IsValidIndex(VisualizationIndex));
 	InstanceVisualizationAllocationFlags[VisualizationIndex] = false;	
 
-	// Destroying visualizations can leave the FMassRepresentationFragment::StaticMeshDescHandle pointing to stale data. So we need to rebuild the UInstancedActorsVisualizationTrait
-	// This is a workaround fix - we are relying on the fact that RemoveVisualization() is only being called when DespawnEntities() is called. This means that either:
-	// (1) The parent AInstancedActorsManager::EndPlay() is being called
-	// (2) The parent AInstancedActorsManager::OnAddedToSubsystem() is being called with a request to change subsystems -
-	//     so we despawn all entities, remove all visualizations, then respawn all entities
-	// In that second case, removing the visualizations means it invalidates the template's FMassRepresentationFragment::StaticMeshDescHandle.
-	// If we don't force the template to be rebuilt, when this IAD respawns the entities and calls CreateEntityTemplate(), it would just fallback to the previously created template
-	// The issue is that the entity template/UInstancedActorsVisualizationTrait treats the FMassRepresentationFragment::StaticMeshDescHandle as invariant
-	// A better long-term solve would be to set FMassRepresentationFragment::StaticMeshDescHandle post-entity creation. And possibly error-checking the context of visualizations being removed
+	// Templates cache StaticMeshDescHandle, so removing a visualization can leave stale defaults
+	// Releasing the template remains a workaround to rebuild those defaults on the next spawn
+	// This does not repair live entities that still reference the removed visualization
+	// @todo Initialize visualization handles after entity creation instead of caching them in templates
 	if (UE::InstancedActors::CVars::bReleaseEntityTemplateWhenRemovingVisualization)
 	{
 		ReleaseEntityTemplate();
@@ -2095,16 +2644,21 @@ void UInstancedActorsData::RemoveAllVisualizations()
 void UInstancedActorsData::DestroyInstance(FInstancedActorsInstanceIndex InstanceToDestroy)
 {
 	AInstancedActorsManager& Manager = GetManagerChecked();
+	if (bInjectedInstanceData && Manager.HasAuthority())
+	{
+		RuntimeRemoveInstances(MakeArrayView(&InstanceToDestroy, 1));
+		return;
+	}
+
 	if (Manager.HasAuthority())
 	{
 		Manager.FlushNetDormancy();
 
 		// Replicate instance destruction to client via InstanceDeltas
-		InstanceDeltas.SetInstanceDestroyed(InstanceToDestroy);
+		const bool bNewlyDestroyed = InstanceDeltas.SetInstanceDestroyed(InstanceToDestroy);
+		ensure(bNewlyDestroyed);
 
-		// Remove instance locally on authority
 		RuntimeRemoveInstances(MakeArrayView(&InstanceToDestroy, 1));
-
 		Manager.RequestPersistentDataSave();
 	}
 	else
@@ -2139,8 +2693,7 @@ void UInstancedActorsData::OnInstancedActorDestroyed(AActor& DestroyedActor, con
 		// If we got this far, destruction must have been caused by player, mark the instance for destruction.
 		// Note: This happens on both client & server.
 		//
-		// On server the instance will be added to the persisted
-		// DestroyedInstances list, removed locally and replicated to clients.
+		// The server removes the instance and replicates its destruction, persisting it only for cooked data
 		//
 		// On clients, we immediately remove the instance locally to 'predict' the replicated destruction from server.
 		// Local destruction of the Mass entity ensures we don't revert to ISMC representation after the actor completes
@@ -2185,6 +2738,11 @@ bool UInstancedActorsData::OnInstancedActorMoved(AActor& MovedActor, const FMass
 
 void UInstancedActorsData::OnPersistentDataRestored()
 {
+	if (bInjectedInstanceData)
+	{
+		return;
+	}
+
 	// AInstancedActorsManager::SerializeInstancePersistenceData will have restored the InstanceDeltas list and replicated that
 	// for application on clients in OnRep_InstanceDeltas, here we then apply the restored delta changes on the server.
 	ApplyInstanceDeltas();
@@ -2202,6 +2760,11 @@ void UInstancedActorsData::OnRep_PreRemoveInstanceDeltas(TConstArrayView<int32> 
 
 int32 UInstancedActorsData::GetEntityIndexFromCollisionIndex(const UInstancedStaticMeshComponent& ISMComponent, const int32 CollisionIndex) const
 {
+	if (!IsInGameThread() && !IsInParallelGameThread())
+	{
+		return INDEX_NONE;
+	}
+
 	const UInstancedActorsRepresentationSubsystem* RepresentationSubsystem = UWorld::GetSubsystem<UInstancedActorsRepresentationSubsystem>(GetWorld());
 	if (!ensure(RepresentationSubsystem))
 	{
@@ -2212,7 +2775,6 @@ int32 UInstancedActorsData::GetEntityIndexFromCollisionIndex(const UInstancedSta
 	FScopeLock CacheLock(&CollisionIndexCacheCS);
 
 #if DO_COLLISION_INDEX_DEBUG
-	const FMassEntityManager& EntityManager = UWorld::GetSubsystem<UMassEntitySubsystem>(GetWorld())->GetEntityManager();
 	VLOG_COLLISIONINDEX(this, LogInstancedActors, Verbose, TEXT("%s collision index to entity, looking for %d"), *GetNameSafe(ActorClass), CollisionIndex);
 #endif // DO_COLLISION_INDEX_DEBUG
 
@@ -2237,7 +2799,6 @@ int32 UInstancedActorsData::GetEntityIndexFromCollisionIndex(const UInstancedSta
 
 #if DO_COLLISION_INDEX_DEBUG
 				VLOG_COLLISIONINDEX(this, LogInstancedActors, Verbose, TEXT("\tRecaching map. Stored touch %d, current %d"), IAVisualization.CachedTouchCounter, RelevantISMCData->GetComponentInstanceIdTouchCounter());
-				VLOG_COLLISIONINDEX(this, LogInstancedActors, Verbose, TEXT("\t\t(initial) Valid entities: %d; ISM collision map size: %d"), NumValidInstances, IdMap.Num());
 				CVLOG_COLLISIONINDEX(ISMComponent.GetNumInstances() != IdMap.Num(), this, LogInstancedActors, Error, TEXT("\t\tMismatch with num ISM instances: %d"), ISMComponent.GetNumInstances());
 
 				VLOG_COLLISIONINDEX(this, LogInstancedActors, Verbose, TEXT("\t\tISM map:"));
@@ -2247,68 +2808,56 @@ int32 UInstancedActorsData::GetEntityIndexFromCollisionIndex(const UInstancedSta
 				}
 #endif // DO_COLLISION_INDEX_DEBUG
 
-				IAVisualization.CollisionIndexToEntityIndexMap.Reset();
-				int32 MaxIndex = INDEX_NONE;
-
-				IAVisualization.CollisionIndexToEntityIndexMap.Init(INDEX_NONE, ISMComponent.GetNumInstances());
-
-				VLOG_COLLISIONINDEX(this, LogInstancedActors, Verbose, TEXT("\t\tResulting mapping:"));
-				for (int32 EntityIndex = 0; EntityIndex < Entities.Num(); ++EntityIndex)
 				{
-					if (Entities[EntityIndex].IsValid() == false)
-					{
-						VLOG_COLLISIONINDEX(this, LogInstancedActors, Verbose, TEXT("\t\t\t%d: --- "), EntityIndex);
-						continue;
-					}
-					const FMassEntityHandle EntityHandle = Entities[EntityIndex];
+					IAVisualization.CollisionIndexToEntityIndexMap.Reset();
+					int32 MaxIndex = INDEX_NONE;
 
-					if (const FPrimitiveInstanceId* PrimitiveInstanceId = IdMap.Find(EntityHandle))
-					{
-						VLOG_COLLISIONINDEX(this, LogInstancedActors, Verbose, TEXT("\t\t\t%d: %s collision index: %d"), EntityIndex, *EntityHandle.DebugGetDescription(), ISMComponent.GetInstanceIndexForId(*PrimitiveInstanceId));
+					IAVisualization.CollisionIndexToEntityIndexMap.Init(INDEX_NONE, ISMComponent.GetNumInstances());
 
-						const int32 InstanceIndex = ISMComponent.GetInstanceIndexForId(*PrimitiveInstanceId);
-						check(InstanceIndex >= 0);
-						MaxIndex = FMath::Max(MaxIndex, InstanceIndex);
-						if (IAVisualization.CollisionIndexToEntityIndexMap.Num() <= InstanceIndex)
-						{
-							const int32 FirstNewIndex = IAVisualization.CollisionIndexToEntityIndexMap.Num();
-							IAVisualization.CollisionIndexToEntityIndexMap.AddUninitialized(InstanceIndex - IAVisualization.CollisionIndexToEntityIndexMap.Num() + 1);
-							// skipping the last one since we're going to set it in a moment anyway
-							for (int32 NewElementIndex = FirstNewIndex; NewElementIndex < IAVisualization.CollisionIndexToEntityIndexMap.Num() - 1; ++NewElementIndex)
-							{
-								IAVisualization.CollisionIndexToEntityIndexMap[NewElementIndex] = INDEX_NONE;
-							}
-						}
-						IAVisualization.CollisionIndexToEntityIndexMap[InstanceIndex] = EntityIndex;
-					}
-#if DO_COLLISION_INDEX_DEBUG
-					else
+					for (int32 EntityIndex = 0; EntityIndex < Entities.Num(); ++EntityIndex)
 					{
-						if (const bool bIsValidEntity = EntityManager.IsEntityValid(EntityHandle))
+						if (Entities[EntityIndex].IsValid() == false)
 						{
-							const FMassActorFragment* ActorInfo = EntityManager.GetFragmentDataPtr<FMassActorFragment>(EntityHandle);
-							if (const bool bIsActor = ActorInfo && (ActorInfo->Get() != nullptr))
-							{
-								VLOG_COLLISIONINDEX(this, LogInstancedActors, VeryVerbose, TEXT("\t\t\t%d: %s collision index: none, is an ACTOR"), EntityIndex, *EntityHandle.DebugGetDescription());
-							}
-							else
-							{
-								VLOG_COLLISIONINDEX(this, LogInstancedActors, Error, TEXT("\t\t\t%d: %s collision index: NOT FOUND!"), EntityIndex, *EntityHandle.DebugGetDescription());
-							}
+							continue;
 						}
-						else
+						const FMassEntityHandle EntityHandle = Entities[EntityIndex];
+
+						if (const FPrimitiveInstanceId* PrimitiveInstanceId = IdMap.Find(EntityHandle))
 						{
-							VLOG_COLLISIONINDEX(this, LogInstancedActors, Warning, TEXT("\t\t\t%d: %s NO collision index - STALE handle"), EntityIndex, *EntityHandle.DebugGetDescription());
+							const int32 InstanceIndex = ISMComponent.GetInstanceIndexForId(*PrimitiveInstanceId);
+							check(InstanceIndex >= 0);
+							MaxIndex = FMath::Max(MaxIndex, InstanceIndex);
+							if (IAVisualization.CollisionIndexToEntityIndexMap.Num() <= InstanceIndex)
+							{
+								const int32 FirstNewIndex = IAVisualization.CollisionIndexToEntityIndexMap.Num();
+								IAVisualization.CollisionIndexToEntityIndexMap.AddUninitialized(InstanceIndex - IAVisualization.CollisionIndexToEntityIndexMap.Num() + 1);
+								// skipping the last one since we're going to set it in a moment anyway
+								for (int32 NewElementIndex = FirstNewIndex; NewElementIndex < IAVisualization.CollisionIndexToEntityIndexMap.Num() - 1; ++NewElementIndex)
+								{
+									IAVisualization.CollisionIndexToEntityIndexMap[NewElementIndex] = INDEX_NONE;
+								}
+							}
+							IAVisualization.CollisionIndexToEntityIndexMap[InstanceIndex] = EntityIndex;
 						}
 					}
-#endif // DO_COLLISION_INDEX_DEBUG
+
+					// we're pruning the array since with time there might be a big discrepancy between the original and
+					// current number of instances (1000s vs 10s) and the memory wasted to always keep the large arrays
+					// can quickly sum up to megabytes.
+					IAVisualization.CollisionIndexToEntityIndexMap.SetNum(MaxIndex + 1);
+					IAVisualization.CachedTouchCounter = RelevantISMCData->GetComponentInstanceIdTouchCounter();
 				}
 
-				// we're pruning the array since with time there might be a big discrepancy between the original and
-				// current number of instances (1000s vs 10s) and the memory wasted to always keep the large arrays
-				// can quickly sum up to megabytes.
-				IAVisualization.CollisionIndexToEntityIndexMap.SetNum(MaxIndex + 1);
-				IAVisualization.CachedTouchCounter = RelevantISMCData->GetComponentInstanceIdTouchCounter();
+#if DO_COLLISION_INDEX_DEBUG
+				if (FVisualLogger::IsRecording())
+				{
+					VLOG_COLLISIONINDEX(this, LogInstancedActors, Verbose, TEXT("\t\tResulting mapping:"));
+					for (int32 InstanceIndex = 0; InstanceIndex < IAVisualization.CollisionIndexToEntityIndexMap.Num(); ++InstanceIndex)
+					{
+						VLOG_COLLISIONINDEX(this, LogInstancedActors, Verbose, TEXT("\t\t\tcollision index: %d -> entity index: %d"), InstanceIndex, IAVisualization.CollisionIndexToEntityIndexMap[InstanceIndex]);
+					}
+				}
+#endif // DO_COLLISION_INDEX_DEBUG
 			}
 
 			RelevantIdMap = &IAVisualization.CollisionIndexToEntityIndexMap;

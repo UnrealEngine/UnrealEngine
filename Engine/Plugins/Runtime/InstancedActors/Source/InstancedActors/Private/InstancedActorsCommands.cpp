@@ -55,8 +55,11 @@ namespace UE::InstancedActors
 			UInstancedActorsData* IAData = Pair.Get<0>().Get();
 			const EInstancedActorsBulkLOD LOD = Pair.Get<1>();
 
-			// notify the data that it's LOD has changed
-			IAData->OnBulkLODChanged(LOD);
+			// Deferred notifications can outlive their IAD
+			if (IAData)
+			{
+				IAData->OnBulkLODChanged(LOD);
+			}
 		}
 	}
 

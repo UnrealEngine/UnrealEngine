@@ -18,12 +18,12 @@
 #include "DataRegistrySubsystem.h"
 #include "Engine/Engine.h"
 #include "Engine/Level.h"
+#include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Mass/ArchetypeCompositionTypes.h"
 #include "Mass/EntityManager.h"
 #include "Mass/ObserverManager.h"
 #include "MassEntitySubsystem.h"
-#include "Misc/ArchiveMD5.h"
 #include "Misc/ReverseIterate.h"
 #include "VisualLogger/VisualLogger.h"
 #include "Templates/UnrealTemplate.h"
@@ -32,6 +32,7 @@
 #if WITH_EDITOR
 #include "Editor.h"
 #include "Logging/MessageLog.h"
+#include "Misc/ArchiveMD5.h"
 #include "Misc/UObjectToken.h"
 #include "UObject/UObjectIterator.h"
 #endif // WITH_EDITOR
@@ -45,8 +46,8 @@ namespace InstancedActorsCVars
 	FAutoConsoleVariableRef CVarMaxDeferSpawnEntitiesTimePerTick(
 		TEXT("IA.DeferSpawnEntities.MaxTimePerTick"),
 		MaxDeferSpawnEntitiesTimePerTick,
-		TEXT("When IA.DeferSpawnEntities is enabled, the max time in seconds to spend per frame executing deferred entity spawning.")
-		TEXT("After this time, remaining requests will be left for subsequent frames. Infinity = Unbounded deferred spawning."),
+		TEXT("Time budget in seconds per tick, applied separately to deferred entity spawning and scheduled injected instance work. ")
+		TEXT("Checked after each manager, so one manager can exceed the budget. Remaining requests continue next tick. Infinity = Unbounded."),
 		ECVF_Default);
 
 	float ManagerHashGridSize = 500.0f;
@@ -95,6 +96,18 @@ namespace InstancedActorsCVars
 	);
 #endif
 }
+
+#if WITH_EDITOR
+namespace UE::InstancedActors
+{
+	static FGuid MakeManagerGridGuid(FName ManagerGrid)
+	{
+		FArchiveMD5 ArMD5;
+		ArMD5 << ManagerGrid;
+		return ArMD5.GetGuidFromHash();
+	}
+}
+#endif
 
 //-----------------------------------------------------------------------------
 // UInstancedActorsSubsystem
@@ -163,6 +176,9 @@ void UInstancedActorsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	check(IsValid(ProjectSettings));
 
 	ManagersHashGrid = FManagersHashGridType(InstancedActorsCVars::ManagerHashGridSize);
+	// Avoid rounding into a coarser grid level
+	const uint32 ManagerCellGridSize = FMath::RoundUpToPowerOfTwo(uint32(FMath::Max(1, ProjectSettings->GridSize)));
+	ManagerCellsHashGrid = FManagersHashGridType(float(ManagerCellGridSize));
 	ModifierVolumesHashGrid = FModifierVolumesHashGridType(InstancedActorsCVars::ModifierVolumeHashGridSize);
 
 #if WITH_EDITOR
@@ -244,8 +260,11 @@ void UInstancedActorsSubsystem::Deinitialize()
 		}
 	}
 	Managers.Empty();
+	ManagerCellsHashGrid.Reset();
+	ManagerCellLocations.Reset();
 	PendingManagersToSpawnEntities.Reset();
 	PendingSpawnIndices.Reset();
+	ManagersWithPendingInjectedInstanceWork.Reset();
 	PendingSpawnHead = 0;
 	BlockedSpawnDrainCount = 0;
 
@@ -262,6 +281,56 @@ void UInstancedActorsSubsystem::Tick(float DeltaTime)
 {
 	// Spawn entities for pending managers added in RequestDeferredSpawnEntities
 	ExecutePendingDeferredSpawnEntitiesRequests(/*StopAfterSeconds*/InstancedActorsCVars::MaxDeferSpawnEntitiesTimePerTick);
+	ExecutePendingDeferredInjectedInstanceWork();
+}
+
+bool UInstancedActorsSubsystem::RequestDeferredInjectedInstanceWork(AInstancedActorsManager& Manager)
+{
+	check(IsInGameThread());
+	if (!IsInitialized() || !IsValid(&Manager))
+	{
+		return false;
+	}
+	const FInstancedActorsManagerHandle ManagerHandle = Manager.GetManagerHandle();
+	const bool bIsRegisteredHere = Manager.GetInstancedActorSubsystem() == this && Managers.IsValidIndex(ManagerHandle.GetManagerID()) && Managers[ManagerHandle.GetManagerID()].Get() == &Manager;
+	if (!bIsRegisteredHere || !Manager.HasPendingInjectedInstanceWork())
+	{
+		return false;
+	}
+	ManagersWithPendingInjectedInstanceWork.Add(&Manager);
+	return true;
+}
+
+void UInstancedActorsSubsystem::ExecutePendingDeferredInjectedInstanceWork()
+{
+	check(IsInGameThread());
+	// Use a separate allowance of the same duration as deferred spawning, checked between managers
+	const double StopAfterSeconds = InstancedActorsCVars::MaxDeferSpawnEntitiesTimePerTick;
+	const double TimeAllowedEnd = FMath::IsFinite(StopAfterSeconds) ? FPlatformTime::Seconds() + StopAfterSeconds : std::numeric_limits<double>::infinity();
+	const auto PendingManagers = ManagersWithPendingInjectedInstanceWork.Array();
+	for (const TWeakObjectPtr<AInstancedActorsManager>& WeakManager : PendingManagers)
+	{
+		if (!IsInitialized())
+		{
+			break;
+		}
+		AInstancedActorsManager* Manager = WeakManager.Get();
+		const bool bIsRegisteredHere = Manager && Manager->GetManagerHandle().IsValid() && Manager->GetInstancedActorSubsystem() == this;
+		if (!bIsRegisteredHere)
+		{
+			ManagersWithPendingInjectedInstanceWork.Remove(WeakManager);
+			continue;
+		}
+		Manager->ExecutePendingInjectedInstanceWork(*this);
+		if (!Manager->HasPendingInjectedInstanceWork())
+		{
+			ManagersWithPendingInjectedInstanceWork.Remove(WeakManager);
+		}
+		if (FPlatformTime::Seconds() >= TimeAllowedEnd)
+		{
+			break;
+		}
+	}
 }
 
 TStatId UInstancedActorsSubsystem::GetStatId() const
@@ -281,6 +350,12 @@ FInstancedActorsManagerHandle UInstancedActorsSubsystem::AddManager(AInstancedAc
 	const FInstancedActorsManagerHandle ManagerHandle = Managers.Add(&Manager);
 	ManagersHashGrid.Add(ManagerHandle, Manager.GetInstanceBounds());
 
+	const FBox CellBounds = Manager.GetManagerCellBoundsInWorldSpace();
+	if (CellBounds.IsValid)
+	{
+		ManagerCellLocations.Add(ManagerHandle.GetManagerID(), ManagerCellsHashGrid.Add(ManagerHandle, CellBounds));
+	}
+
 #if WITH_INSTANCEDACTORS_DEBUG
 	DebugManagerBounds.Add(&Manager, Manager.GetInstanceBounds());
 #endif
@@ -289,12 +364,30 @@ FInstancedActorsManagerHandle UInstancedActorsSubsystem::AddManager(AInstancedAc
 	return ManagerHandle;
 }
 
+void UInstancedActorsSubsystem::UpdateManagerSpatialIndex(const AInstancedActorsManager& Manager, const FBox& PreviousBounds)
+{
+	check(IsInGameThread());
+	const FInstancedActorsManagerHandle ManagerHandle = Manager.GetManagerHandle();
+	check(Managers.IsValidIndex(ManagerHandle.GetManagerID()) && Managers[ManagerHandle.GetManagerID()].Get() == &Manager);
+	ManagersHashGrid.Move(ManagerHandle, PreviousBounds, Manager.GetInstanceBounds());
+#if WITH_INSTANCEDACTORS_DEBUG
+	DebugManagerBounds.Add(&Manager, Manager.GetInstanceBounds());
+#endif
+}
+
 void UInstancedActorsSubsystem::RemoveManager(const FInstancedActorsManagerHandle ManagerHandle)
 {
 	if (ensureMsgf(Managers.IsValidIndex(ManagerHandle.GetManagerID()), TEXT("Attempting to remove unknown manager (%d)"), ManagerHandle.GetManagerID()))
 	{
 		CancelDeferredSpawnEntitiesRequest(ManagerHandle);
 
+		FManagersHashGridType::FCellLocation CellLocation;
+		if (ManagerCellLocations.RemoveAndCopyValue(ManagerHandle.GetManagerID(), CellLocation))
+		{
+			ManagerCellsHashGrid.Remove(ManagerHandle, CellLocation);
+		}
+
+		ManagersWithPendingInjectedInstanceWork.Remove(Managers[ManagerHandle.GetManagerID()]);
 		AInstancedActorsManager* Manager = Managers[ManagerHandle.GetManagerID()].Get();
 		if (ensureMsgf(Manager != nullptr, TEXT("Attempting to remove invalid manager")))
 		{
@@ -306,11 +399,10 @@ void UInstancedActorsSubsystem::RemoveManager(const FInstancedActorsManagerHandl
 			ManagersHashGrid.Remove(ManagerHandle.GetManagerID(), ManagerBounds);
 
 #if WITH_INSTANCEDACTORS_DEBUG
-			// Compare to initial bounds to make sure it wasn't changed, as that would mean ManagersHashGrid.Remove above using latest
-			// bounds, wouldn't have removed the manager from the grid.
+			// Removal must use the last indexed bounds
 			FBox OldManagerBounds;
 			DebugManagerBounds.RemoveAndCopyValue(Manager, OldManagerBounds);
-			ensureMsgf(ManagerBounds.Equals(OldManagerBounds), TEXT("Instanced Actor Manager (%s) has unexpectedly changed bounds (now: %s) since initial registration (was: %s). Movable managers are not supported"), *Manager->GetPathName(), *ManagerBounds.ToString(), *OldManagerBounds.ToString());
+			ensureMsgf(ManagerBounds.Equals(OldManagerBounds), TEXT("Instanced Actor Manager (%s) has unexpectedly changed bounds (now: %s) since spatial indexing (was: %s). Movable managers are not supported"), *Manager->GetPathName(), *ManagerBounds.ToString(), *OldManagerBounds.ToString());
 #endif
 		}
 	}
@@ -588,9 +680,7 @@ FInstancedActorsInstanceHandle UInstancedActorsSubsystem::InstanceActor(TSubclas
 
 	// We generate a guid (don't ask) so that WP can differentiate between PartitionActors in different world partition grids
 	// but we only need to use that when this is a WP world.
-	FArchiveMD5 ArMD5;
-	ArMD5 << ManagerGrid;
-	const FGuid ManagerGuid = bIsPartitionedWorld ? ArMD5.GetGuidFromHash() : FGuid();
+	const FGuid ManagerGuid = bIsPartitionedWorld ? UE::InstancedActors::MakeManagerGridGuid(ManagerGrid) : FGuid();
 
 	if (ensure(ActorPartitionSubsystem))
 	{
@@ -638,6 +728,277 @@ bool UInstancedActorsSubsystem::RemoveActorInstance(const FInstancedActorsInstan
 	return false;
 }
 #endif // WITH_EDITOR
+
+FInstancedActorsInstanceHandle UInstancedActorsSubsystem::InjectActorInstance(TSubclassOf<AActor> SourceActorClass, FTransform WorldTransform,
+	const FInstancedActorsTagSet& AdditionalInstanceTags, AInstancedActorsManager* TargetManager)
+{
+	check(IsInGameThread());
+	UWorld* World = GetWorld();
+
+	if (TargetManager)
+	{
+		if (!IsValid(TargetManager) || !World || TargetManager->GetWorld() != World)
+		{
+			return FInstancedActorsInstanceHandle();
+		}
+		UInstancedActorsSubsystem* TargetSubsystem = TargetManager->GetInstancedActorSubsystem();
+		if (TargetSubsystem && TargetSubsystem != this)
+		{
+			return FInstancedActorsInstanceHandle();
+		}
+		return TargetManager->InjectActorInstance(SourceActorClass, WorldTransform, true, AdditionalInstanceTags);
+	}
+
+	if (!UE::InstancedActors::CVars::bEnableExperimentalInstanceInjection || !IsInitialized()
+		|| !World || !World->IsGameWorld() || World->GetNetMode() == NM_Client || !InstancedActorsManagerClass)
+	{
+		return FInstancedActorsInstanceHandle();
+	}
+	if (!IsValid(SourceActorClass.Get()) || SourceActorClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
+	{
+		return FInstancedActorsInstanceHandle();
+	}
+	if (!WorldTransform.IsValid() || !UE::InstancedActors::Utils::IsValidInstanceTransform(WorldTransform))
+	{
+		return FInstancedActorsInstanceHandle();
+	}
+
+	const FSharedStruct SharedSettings = GetOrCompileSettingsForActorClass(SourceActorClass);
+	const FInstancedActorsSettings& Settings = SharedSettings.Get<FInstancedActorsSettings>();
+	const FName RequestedManagerGrid = Settings.bOverride_OverrideWorldPartitionGrid ? Settings.OverrideWorldPartitionGrid : NAME_None;
+
+	const FVector Position = WorldTransform.GetLocation();
+	TArray<FInstancedActorsManagerHandle, TInlineAllocator<8>> CandidateManagers;
+	ManagerCellsHashGrid.QuerySmall(FBox(Position, Position), CandidateManagers);
+
+	AInstancedActorsManager* SelectedManager = FindInjectionManager(SourceActorClass, Position, RequestedManagerGrid, CandidateManagers);
+	return SelectedManager
+		? SelectedManager->InjectActorInstance(SourceActorClass, WorldTransform, true, AdditionalInstanceTags)
+		: FInstancedActorsInstanceHandle();
+}
+
+TArray<FInstancedActorsInstanceHandle> UInstancedActorsSubsystem::InjectActorInstances(TSubclassOf<AActor> SourceActorClass, TConstArrayView<FTransform> WorldTransforms,
+	const FInstancedActorsTagSet& AdditionalInstanceTags, AInstancedActorsManager* TargetManager)
+{
+	check(IsInGameThread());
+	TArray<FInstancedActorsInstanceHandle> Results;
+	Results.SetNum(WorldTransforms.Num());
+	if (WorldTransforms.IsEmpty())
+	{
+		return Results;
+	}
+
+	UWorld* World = GetWorld();
+	if (TargetManager)
+	{
+		if (!IsValid(TargetManager) || !World || TargetManager->GetWorld() != World)
+		{
+			return Results;
+		}
+		UInstancedActorsSubsystem* TargetSubsystem = TargetManager->GetInstancedActorSubsystem();
+		if (TargetSubsystem && TargetSubsystem != this)
+		{
+			return Results;
+		}
+		return TargetManager->InjectActorInstances(SourceActorClass, WorldTransforms, true, AdditionalInstanceTags);
+	}
+
+	if (!UE::InstancedActors::CVars::bEnableExperimentalInstanceInjection || !IsInitialized()
+		|| !World || !World->IsGameWorld() || World->GetNetMode() == NM_Client || !InstancedActorsManagerClass)
+	{
+		return Results;
+	}
+	if (!IsValid(SourceActorClass.Get()) || SourceActorClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
+	{
+		return Results;
+	}
+	for (const FTransform& Transform : WorldTransforms)
+	{
+		if (!Transform.IsValid() || !UE::InstancedActors::Utils::IsValidInstanceTransform(Transform))
+		{
+			return Results;
+		}
+	}
+
+	// Own inputs before settings or construction callbacks can change them
+	TArray<FTransform> Transforms(WorldTransforms);
+	const FInstancedActorsTagSet SourceTags = AdditionalInstanceTags;
+	const FSharedStruct SharedSettings = GetOrCompileSettingsForActorClass(SourceActorClass);
+	const FInstancedActorsSettings& Settings = SharedSettings.Get<FInstancedActorsSettings>();
+	const FName RequestedManagerGrid = Settings.bOverride_OverrideWorldPartitionGrid ? Settings.OverrideWorldPartitionGrid : NAME_None;
+
+	struct FInjectionBucket
+	{
+		FBox Bounds = FBox(ForceInit);
+		TArray<int32> InputIndices;
+	};
+	TMap<FIntPoint, FInjectionBucket> Buckets;
+	for (int32 Index = 0; Index < Transforms.Num(); ++Index)
+	{
+		const FVector Position = Transforms[Index].GetLocation();
+		const FManagersHashGridType::FCellLocation Cell = ManagerCellsHashGrid.CalcCellLocation(FBox(Position, Position));
+		FInjectionBucket& Bucket = Buckets.FindOrAdd(FIntPoint(Cell.X, Cell.Y));
+		Bucket.Bounds += Position;
+		Bucket.InputIndices.Add(Index);
+	}
+
+	TArray<TWeakObjectPtr<AInstancedActorsManager>> Owners;
+	Owners.SetNum(Transforms.Num());
+	TArray<FInstancedActorsManagerHandle, TInlineAllocator<8>> CandidateManagers;
+	for (const auto& Pair : Buckets)
+	{
+		CandidateManagers.Reset();
+		// Cover every point in the bucket rather than caching its first point query
+		ManagerCellsHashGrid.QuerySmall(Pair.Value.Bounds, CandidateManagers);
+		for (const int32 Index : Pair.Value.InputIndices)
+		{
+			Owners[Index] = FindInjectionManager(SourceActorClass, Transforms[Index].GetLocation(), RequestedManagerGrid, CandidateManagers, /*bLogFailure*/false);
+		}
+	}
+
+	struct FOwnerBatch
+	{
+		TWeakObjectPtr<AInstancedActorsManager> Manager;
+		TArray<FTransform> Transforms;
+		TArray<int32> InputIndices;
+	};
+	TArray<FOwnerBatch> Batches;
+	TMap<TWeakObjectPtr<AInstancedActorsManager>, int32> BatchIndices;
+	int32 NumRoutingFailures = 0;
+	int32 FirstRoutingFailure = INDEX_NONE;
+	// Commit owners in first input order, independent of hash iteration order
+	for (int32 Index = 0; Index < Transforms.Num(); ++Index)
+	{
+		if (!Owners[Index].IsValid())
+		{
+			if (FirstRoutingFailure == INDEX_NONE)
+			{
+				FirstRoutingFailure = Index;
+			}
+			++NumRoutingFailures;
+			continue;
+		}
+		int32& BatchIndex = BatchIndices.FindOrAdd(Owners[Index], INDEX_NONE);
+		if (BatchIndex == INDEX_NONE)
+		{
+			BatchIndex = Batches.AddDefaulted();
+			Batches[BatchIndex].Manager = Owners[Index];
+		}
+		Batches[BatchIndex].Transforms.Add(Transforms[Index]);
+		Batches[BatchIndex].InputIndices.Add(Index);
+	}
+
+	if (NumRoutingFailures > 0)
+	{
+		UE_LOGF(LogInstancedActors, Warning, "%ls could not route %d of %d injected instances of %ls in grid %ls: no unique eligible registered owner (missing or ambiguous), first failed input %d at %ls",
+			*GetPathName(), NumRoutingFailures, Transforms.Num(), *GetNameSafe(SourceActorClass.Get()), *RequestedManagerGrid.ToString(), FirstRoutingFailure, *Transforms[FirstRoutingFailure].GetLocation().ToString());
+	}
+
+	for (const FOwnerBatch& Batch : Batches)
+	{
+		AInstancedActorsManager* Manager = Batch.Manager.Get();
+		if (!IsInitialized() || !Manager || Manager->GetWorld() != World || Manager->GetInstancedActorSubsystem() != this)
+		{
+			continue;
+		}
+		const int32 ManagerID = Manager->GetManagerHandle().GetManagerID();
+		if (!Managers.IsValidIndex(ManagerID) || Managers[ManagerID].Get() != Manager)
+		{
+			continue;
+		}
+		const TArray<FInstancedActorsInstanceHandle> Handles = Manager->InjectActorInstances(SourceActorClass, Batch.Transforms, true, SourceTags);
+		check(Handles.Num() == Batch.InputIndices.Num());
+		for (int32 Index = 0; Index < Handles.Num(); ++Index)
+		{
+			Results[Batch.InputIndices[Index]] = Handles[Index];
+		}
+	}
+	return Results;
+}
+
+AInstancedActorsManager* UInstancedActorsSubsystem::FindInjectionManager(TSubclassOf<AActor> SourceActorClass, const FVector& Position, FName RequestedManagerGrid,
+	TConstArrayView<FInstancedActorsManagerHandle> CandidateManagers, bool bLogFailure) const
+{
+	const UWorld* World = GetWorld();
+	AInstancedActorsManager* SelectedManager = nullptr;
+	AInstancedActorsManager* AmbiguousManager = nullptr;
+	int32 SelectedOwnerPriority = INDEX_NONE;
+	for (const FInstancedActorsManagerHandle ManagerHandle : CandidateManagers)
+	{
+		if (!Managers.IsValidIndex(ManagerHandle.GetManagerID()))
+		{
+			continue;
+		}
+		AInstancedActorsManager* Manager = Managers[ManagerHandle.GetManagerID()].Get();
+		if (!Manager || Manager->GetInstancedActorSubsystem() != this || Manager->GetWorld() != World)
+		{
+			continue;
+		}
+		if (Manager->GetClass() != InstancedActorsManagerClass.Get())
+		{
+			continue;
+		}
+
+		const bool bHasGridGuid = Manager->GetManagerGridGuid().IsValid();
+		if (bHasGridGuid)
+		{
+			if (!Manager->HasSavedManagerRuntimeGrid() || Manager->GetManagerRuntimeGrid() != RequestedManagerGrid)
+			{
+				continue;
+			}
+		}
+		else if (Manager->GetLevel() != World->PersistentLevel)
+		{
+			// Non-WP sublevels require an explicit target
+			continue;
+		}
+
+		const FTransform ManagerTransform = Manager->GetActorTransform();
+		if (!ManagerTransform.IsValid() || ManagerTransform.GetScale3D().GetAbsMin() <= UE_SMALL_NUMBER)
+		{
+			continue;
+		}
+		if (!Manager->IsInsideManagerCell(ManagerTransform.InverseTransformPosition(Position)))
+		{
+			continue;
+		}
+
+		int32 OwnerPriority = 0;
+		if (bHasGridGuid)
+		{
+			const bool bHasStreamingContext = Manager->HasDataLayers() || Manager->HasContentBundle();
+			OwnerPriority = bHasStreamingContext ? 1 : 2;
+		}
+
+		if (OwnerPriority > SelectedOwnerPriority)
+		{
+			SelectedManager = Manager;
+			SelectedOwnerPriority = OwnerPriority;
+			AmbiguousManager = nullptr;
+		}
+		else if (OwnerPriority == SelectedOwnerPriority && Manager != SelectedManager)
+		{
+			AmbiguousManager = Manager;
+		}
+	}
+
+	if (AmbiguousManager)
+	{
+		if (bLogFailure)
+		{
+			UE_LOGF(LogInstancedActors, Warning, "Ambiguous injection at %ls for %ls between %ls and %ls",
+				*Position.ToString(), *GetNameSafe(SourceActorClass.Get()), *SelectedManager->GetPathName(), *AmbiguousManager->GetPathName());
+		}
+		return nullptr;
+	}
+	if (!SelectedManager && bLogFailure)
+	{
+		UE_LOGF(LogInstancedActors, Warning, "%ls found no eligible registered injection owner at %ls for %ls in grid %ls",
+			*GetPathName(), *Position.ToString(), *GetNameSafe(SourceActorClass.Get()), *RequestedManagerGrid.ToString());
+	}
+
+	return SelectedManager;
+}
 
 void UInstancedActorsSubsystem::ForEachManager(const FBox& QueryBounds, TFunctionRef<bool(AInstancedActorsManager&)>InOperation, TSubclassOf<AInstancedActorsManager> ManagerClass) const
 {
@@ -691,6 +1052,8 @@ void UInstancedActorsSubsystem::ForEachModifierVolume(const FBox& QueryBounds, T
 
 void UInstancedActorsSubsystem::ForEachInstance(const FBox& QueryBounds, TFunctionRef<bool(const FInstancedActorsInstanceHandle&, const FTransform&, FInstancedActorsIterationContext&)> InOperation) const
 {
+	check(IsInGameThread());
+
 	ForEachManager(QueryBounds, [&QueryBounds, &InOperation](AInstancedActorsManager& Manager)
 	{
 		bool bContinue = Manager.ForEachInstance(QueryBounds, InOperation);
@@ -701,6 +1064,8 @@ void UInstancedActorsSubsystem::ForEachInstance(const FBox& QueryBounds, TFuncti
 bool UInstancedActorsSubsystem::HasInstancesOfClass(const FBox& QueryBounds, TSubclassOf<AActor> ActorClass
 	, const bool bTestActorsIfSpawned, const EInstancedActorsBulkLODMask AllowedLODs) const
 {
+	check(IsInGameThread());
+
 	TRACE_CPUPROFILER_EVENT_SCOPE(UInstancedActorsSubsystem::HasInstancesOfClass);
 	
 	UE_VLOG_BOX(this, LogInstancedActors, Log, QueryBounds, FColor::Orange, TEXT(""));

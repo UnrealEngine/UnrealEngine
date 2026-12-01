@@ -8,7 +8,10 @@
 #include "Mass/EntityQuery.h"
 #include "ActorPartition/PartitionActor.h"
 #include "Containers/BitArray.h"
+#include "Containers/Map.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/StrongObjectPtr.h"
 
 #include "Engine/ActorInstanceManagerInterface.h"
 #include "Elements/SMInstance/SMInstanceManager.h"
@@ -23,6 +26,7 @@ class UInstancedActorsSubsystem;
 struct FInstancedActorsSettings;
 struct FMassEntityManager;
 class UInstancedActorsData;
+class UMassSpawnerSubsystem;
 class UInstancedStaticMeshComponent;
 
 namespace UE::InstancedActors
@@ -45,6 +49,7 @@ namespace UE::InstancedActors
 	namespace CVars
 	{
 		extern INSTANCEDACTORS_API bool bEnablePersistence;
+		extern INSTANCEDACTORS_API bool bEnableExperimentalInstanceInjection;
 	}
 
 	template <typename TBoundsType>
@@ -61,10 +66,20 @@ DECLARE_STATS_GROUP(TEXT("InstanceActor Rendering"), STATGROUP_InstancedActorsRe
  * Regional manager of 'instanced actors'.
  *
  * Uses Mass to provide lightweight and efficient instancing of items in the distance, with server-authoritative actor
- * spawning around players. AInstancedActorsManager's also provide replication and persistence for their managed instances.
+ * spawning around players
  *
- * Spawned and populated *offline* by UInstancedActorsSubsystem::InstanceActor. Offline population ensures client & server
- * both load the same stable instance data and can commonly refer to instances by index as such.
+ * UInstancedActorsSubsystem::InstanceActor creates and populates managers offline so clients and servers load the same
+ * instance data and refer to instances by stable indices
+ *
+ * Injected instances are added at game time rather than loaded from level data
+ * Each source class and tags combination uses a separate injected IAD, appended after the loaded IADs
+ * The server adds these instances and replicates their source, initial transforms and state changes to clients
+ * Automatic routing selects partitioned managers by their saved grid identity and cell bounds
+ * Callers can explicitly target other managers with saved ownership bounds
+ * Managers must complete loaded data setup and BeginPlay before accepting injection, entity spawning may happen later
+ * Injected records survive level hiding while the same manager remains in memory
+ * They are not saved by the plugin's persistence path
+ * @see UInstancedActorsSubsystem::InjectActorInstance
  */
 UCLASS(MinimalAPI, Config = Mass)
 class AInstancedActorsManager : public APartitionActor, public ISMInstanceManager, public IActorInstanceManagerInterface
@@ -111,6 +126,37 @@ public:
 	/** Registration eligibility for AddManager, does not create a registration request */
 	UE_API bool CanRegisterWithSubsystem(const UInstancedActorsSubsystem& TargetSubsystem) const;
 
+	/**
+	 * Insert received injected sources, import their records and spawn pending instances
+	 * Also processes authority spawn requests through their requested record counts
+	 * Game thread only, execution requires startup and the registered subsystem
+	 * Unavailable work stays pending, callbacks may add requests or stop the manager
+	 */
+	UE_API void ExecutePendingInjectedInstanceWork(UInstancedActorsSubsystem& Subsystem);
+
+	/** True while received sources or authority spawn requests still need processing */
+	bool HasPendingInjectedInstanceWork() const { return !PendingInjectedInstanceSpawns.IsEmpty() || !PendingReplicatedInjectedInstanceDataBySlot.IsEmpty(); }
+
+	/**
+	 * Queue a received injected IAD for insertion at its server slot, record import and entity spawning
+	 * Game thread and client only, rejects detached sources, foreign data and slots owned or requested by another IAD
+	 * Source IDs and slots must match authority assignments, repeated notifications coalesce
+	 * True means accepted pending work, not completed spawning, false means rejected
+	 * Processing waits for eligible subsystem ticks after manager registration
+	 * @see ExecutePendingInjectedInstanceWork
+	 */
+	UE_API bool RequestMaterializeReplicatedInjectedInstanceData(UInstancedActorsData& InstanceData);
+
+	/** Cancel only the matching source's pending receive request, leaving its slot and resources intact */
+	UE_API void CancelMaterializeReplicatedInjectedInstanceData(UInstancedActorsData& InstanceData);
+
+	/** Unregister a received injected source owned by this manager
+	 * Game thread only, removes its matching pending request, slot and component routing without renumbering slots
+	 * Recomputes InstanceBounds from the remaining sources and updates this manager's spatial index entry
+	 * Does not make the source terminal or destroy its resources, the caller owns lifecycle teardown
+	 */
+	UE_API void UnregisterReplicatedInjectedInstanceData(UInstancedActorsData& InstanceData);
+
 	/** Lifecycle eligibility for initialization, Mass mutation safety is checked separately */
 	UE_API bool CanInitializeInstances() const;
 
@@ -138,6 +184,59 @@ public:
 	/** @return true if InstanceTransforms have been consumed to spawn Mass entities in InitializeModifyAndSpawnEntities */
 	bool HasSpawnedEntities() const;
 
+	/**
+	 * Experimental authority instance injection, disabled unless IA.EnableExperimentalInstanceInjection is enabled
+	 * Requires game thread, authority, a game world, BeginPlay and completed loaded data setup
+	 * World transforms use the current manager transform, which must have invertible scale
+	 * Requires finite transforms, normalized rotations and a nonzero scale vector
+	 * Injected instances ignore density scaling overrides
+	 * Requires saved manager cell bounds and rejects instance origins outside them
+	 * Nonpartitioned managers use their source world's bounds and the caller chooses their streaming lifetime
+	 * Rejects calls during manager initialization or data iteration, including ForEachInstance callbacks
+	 * Returns a handle after storing the initial transform and queuing spawning
+	 * The handle passes IsValid immediately, but UInstancedActorsData::IsValidInstance is false while its first spawn is pending
+	 * Records are retained for replication, not saved by the plugin's persistence path
+	 * Each manager accepts at most 65535 records per class and tags combination
+	 * Pending and destroyed records count toward this limit, further additions return an invalid handle
+	 * Replicates the starting transform only, later movement is not replicated by this API
+	 * Clients receive quantized local position and rotation with exact scale
+	 * Manager scale magnifies position error in world space
+	 * An invalid handle means no record was stored for this call, successful nested calls are kept
+	 * Accepted requests survive subsystem migration and level hiding while the same manager remains in memory
+	 * Injection does not request registration
+	 * Queues earlier pending records for the same source too, disabling the CVar does not cancel accepted work
+	 * Construction may reenter, initialization and spawning wait for subsystem ticks after registration
+	 * @see UInstancedActorsSubsystem::InjectActorInstance, GetOrCreateInjectedInstanceData, RequestSpawnPendingInjectedInstances
+	 */
+	UE_API FInstancedActorsInstanceHandle InjectActorInstance(TSubclassOf<AActor> SourceActorClass, FTransform InstanceTransform, bool bWorldSpace = true, const FInstancedActorsTagSet& AdditionalInstanceTags = FInstancedActorsTagSet());
+
+	/**
+	 * Inject a batch with the same authority, lifecycle and ownership rules as InjectActorInstance
+	 * Validates the entire batch before storing records and queues spawning once
+	 * Returns one handle per input in order, all invalid if the batch is rejected
+	 * Invalid transforms, cell rejection or insufficient capacity reject the entire batch
+	 * Empty input returns no handles, successful nested calls are kept
+	 * @see InjectActorInstance, UInstancedActorsSubsystem::InjectActorInstances
+	 */
+	UE_API TArray<FInstancedActorsInstanceHandle> InjectActorInstances(TSubclassOf<AActor> SourceActorClass, TConstArrayView<FTransform> InstanceTransforms, bool bWorldSpace = true, const FInstancedActorsTagSet& AdditionalInstanceTags = FInstancedActorsTagSet());
+
+	/** Saved partition grid identity, invalid for managers created without a partition grid */
+	FGuid GetManagerGridGuid() const { return ManagerGridGuid; }
+
+	/** Saved runtime grid name for injection routing, NAME_None selects the default World Partition grid */
+	FName GetManagerRuntimeGrid() const { return ManagerRuntimeGrid; }
+
+	/** True when ManagerRuntimeGrid was saved alongside ManagerCellBounds */
+	bool HasSavedManagerRuntimeGrid() const { return bHasSavedManagerRuntimeGrid; }
+
+	/** Conservative world bounds of the ownership cell, invalid if unavailable
+	 * Transform and ownership metadata must stay fixed while registered
+	 */
+	UE_API FBox GetManagerCellBoundsInWorldSpace() const;
+
+	/** Tests a manager local position against the saved ownership cell */
+	UE_API bool IsInsideManagerCell(const FVector& ManagerLocalPosition) const;
+
 #if WITH_EDITOR
 	/** Adds an instance of ActorClass at InstanceTransform location to instance data */
 	UE_API FInstancedActorsInstanceHandle AddActorInstance(TSubclassOf<AActor> ActorClass, FTransform InstanceTransform, bool bWorldSpace = true, const FInstancedActorsTagSet& AdditionalInstanceTags = FInstancedActorsTagSet());
@@ -159,16 +258,25 @@ public:
 	/** Searches PerActorClassInstanceData, returning the IAD with matching UInstancedActorsData::ID, if any(nullptr otherwise) */
 	UE_API UInstancedActorsData* FindInstanceDataByID(uint16 InstanceDataID) const;
 
-	/** @return the full set of instance data for this manager */
+	/** Borrowed slot view, absent received sources leave null entries
+	 * Num includes empty slots, received sources retain their server indices
+	 * Do not insert sources while iterating it
+	 * @see ForEachInstanceData
+	 */
 	TConstArrayView<TObjectPtr<UInstancedActorsData>> GetAllInstanceData() const;
 
+	/** Visits non null IADs in slot order on the game thread, including sources not yet initialized
+	 * Callbacks must not add, remove or reorder source slots
+	 * @return false if Operation stops iteration, true if every non-null IAD was visited
+	 * @see GetAllInstanceData
+	 */
+	UE_API bool ForEachInstanceData(TFunctionRef<bool(UInstancedActorsData&)> Operation) const;
+
 	/**
-	 * Removes all instances as if they were never present i.e: these removals are not persisted as
-	 * if made by a player.
-	 * Prior to entity spawning this simply invalidates InstanceTransforms entries, post entity spawning this
-	 * destroys spawned entities.
-	 *
-	 * Note: Any RuntimeRemoveInstances that have already been removed are safely skipped.
+	 * Removes all current instances without saving player destruction state
+	 * On authority, also marks pending injected records destroyed and replicates their removal
+	 * Repeated removals are safely skipped
+	 * @see UInstancedActorsData::RuntimeRemoveAllInstances
 	 */
 	UE_API void RuntimeRemoveAllInstances();
 
@@ -203,6 +311,7 @@ public:
 	/**
 	 * Call InOperation for each valid instance in this manager. Prior to entity spawning in BeginPlay, this iterates valid UInstancedActorsData::InstanceTransforms.
 	 * Once entities have been spawned, UInstancedActorsData::Entities are iterated.
+	 * Game thread only, including read-only callbacks
 	 * @param Operation Function to call for each instance found within QueryBounds
 	 * @return false if InOperation ever returned false to break iteration, true otherwise.
 	 */
@@ -212,6 +321,7 @@ public:
 	/**
 	 * Call InOperation for each valid instance in this manager whose location falls within QueryBounds. Prior to entity spawning in BeginPlay, this iterates valid
 	 * UInstancedActorsData::InstanceTransforms. Once entities have been spawned, UInstancedActorsData::Entities are iterated.
+	 * Game thread only, including read-only callbacks
 	 * @param QueryBounds A world space FBox or FSphere to test instance locations against using QueryBounds.IsInside(InstanceLocation)
 	 * @param InOperation Function to call for each instance found within QueryBounds
 	 * @return false if InOperation ever returned false to break iteration, true otherwise.
@@ -224,6 +334,7 @@ public:
 
 	/**
 	 * Checks whether there are any instanced actors within this manager, representing ActorClass or its subclasses inside QueryBounds.
+	 * Game thread only
 	 * The check doesn't differentiate between hydrated and dehydrated actors (i.e. whether there's an actor instance
 	 * associated with the instance or not).
 	 * @param bTestActorsIfSpawned if true then when an instance is found to overlap given bounds, and it has an actor 
@@ -243,7 +354,9 @@ public:
 	/** Outputs instance metrics to Ar */
 	UE_API void AuditInstances(FOutputDevice& Ar, bool bDebugDraw = false, float DebugDrawDuration = 10.0f) const;
 
-	/** Called by IA.CompactInstances console command to fully remove FreeList instances */
+	/** Removes empty instance slots in the editor outside play sessions, reordering indices and invalidating existing handles
+	 * @see IA.CompactInstances
+	 */
 	UE_API void CompactInstances(FOutputDevice& Ar);
 
 	UE_API void AddModifierVolume(UInstancedActorsModifierVolumeComponent& ModifierVolume);
@@ -275,13 +388,14 @@ public:
 	static UE_API void UpdateInstanceStats(int32 InstanceCount, EInstancedActorsBulkLOD LODMode, bool Increment);
 
 	/**
-	 * Registers Components as related to InstanceData for IActorInstanceManagerInterface-related purposes.
+	 * Register component routing for instance data stored in this manager
+	 * Routes by manager array slot, not persistent IAD ID
 	 */
 	UE_API void RegisterInstanceDatasComponents(const UInstancedActorsData& InstanceData, TConstArrayView<TObjectPtr<UInstancedStaticMeshComponent>> Components);
 
 	/**
-	 * Unregisters Component from IActorInstanceManagerInterface-related tracking. Note that the function will assert
-	 * whether the Component has been registered in the first place
+	 * Remove Component from instance handle routing
+	 * An already absent route is allowed since replication detach can unregister it before resource cleanup
 	 */
 	UE_API void UnregisterInstanceDatasComponent(UInstancedStaticMeshComponent& Component);
 
@@ -293,6 +407,68 @@ public:
 	//~ End UObject Overrides
 
 protected:
+	/**
+	 * Queue initialization and spawning through this source's current record count
+	 * Game thread and authority only, rejects foreign or cooked data and stopped managers
+	 * True means the request was accepted, no initialization or spawning occurs during this call
+	 * Succeeds without queuing work when no records remain to spawn
+	 * Repeated requests merge, later appends need a new request
+	 * Subsystem ticks retry registered managers, this call does not request registration
+	 * Requests survive migration and same object restart, execution stops at EndPlay
+	 * Requests that cannot execute stay pending until execution is allowed
+	 * @see TryInitializeInjectedInstanceData, TrySpawnPendingInjectedInstances
+	 */
+	UE_API bool RequestSpawnPendingInjectedInstances(UInstancedActorsData& InstanceData);
+
+	/**
+	 * Consume the next NumInstanceSlots pending records in this manager's injected data
+	 * Requires authority, a ready template and a started manager outside Mass processing and observer locks
+	 * Returns false without spawning for unavailable execution or invalid counts
+	 * Does not initialize or schedule retries, never respawns consumed slots, including removed ones
+	 * True means the batch was consumed, callbacks may already have removed entities or stopped the manager
+	 * Grows population bounds and reindexes locally before creation callbacks
+	 * Bounds stay conservative after removal, entity movement is not tracked
+	 * Does not rerun whole population hooks or modifiers, bounds updates only affect local spatial queries
+	 * Notifies UInstancedActorsData::OnInjectedInstanceBatchSpawned once the batch has spawned
+	 * Must run outside manager data iteration
+	 * @see TryInitializeInjectedInstanceData
+	 */
+	UE_API bool TrySpawnPendingInjectedInstances(UInstancedActorsData& InstanceData, int32 NumInstanceSlots);
+
+	/**
+	 * Initialize settings, visualization and the entity template for this manager's stored injected data
+	 * Game thread and authority only, after initial population setup
+	 * Returns true for a ready template, repeated calls reuse it
+	 * Returns false if unavailable or OnInitialize stops the manager
+	 * No records consumed or retries queued, caller must retry when allowed
+	 * No spawning or bounds updates, must run outside manager data iteration
+	 * @see UInstancedActorsData::Initialize
+	 */
+	UE_API bool TryInitializeInjectedInstanceData(UInstancedActorsData& InstanceData);
+
+	/**
+	 * Find injected data by requested class and tags, or create and add it to this manager, never reuse cooked data
+	 * Requires game thread, authority, BeginPlay and loaded source data
+	 * Returns a manager owned IAD, or null for invalid input, unavailable manager or exhausted IDs/slots
+	 * No calls during manager initialization or data array iteration
+	 * Adding new data assigns its ID and array slot and registers it for replication
+	 * Failed or discarded construction consumes no ID or slot
+	 * Does not initialize settings or the Mass template
+	 * @see CreateInjectedInstanceData
+	 */
+	UE_API UInstancedActorsData* GetOrCreateInjectedInstanceData(TSubclassOf<AActor> SourceActorClass, const FInstancedActorsTagSet& AdditionalInstanceTags);
+
+	/**
+	 * Create an injected IAD of the configured subclass without adding it to the manager array
+	 * Requires game thread, authority, BeginPlay and loaded source data
+	 * Returns null for invalid input or unavailable authority, including teardown during construction
+	 * The returned strong pointer keeps the IAD alive, the manager Outer alone does not prevent GC
+	 * Sets the requested class, tags and delta owner, but does not initialize settings or entities
+	 * Does not assign an ID or register the IAD for replication
+	 * @see GetOrCreateInjectedInstanceData
+	 */
+	UE_API TStrongObjectPtr<UInstancedActorsData> CreateInjectedInstanceData(TSubclassOf<AActor> SourceActorClass, const FInstancedActorsTagSet& AdditionalInstanceTags);
+
 	/**
 	 * Consulted inside base BeginPlay; use state established before calling that base implementation
 	 * Constructor, PostLoad, PreFinishSpawning, or derived BeginPlay before Super are valid setup points
@@ -314,11 +490,16 @@ protected:
 	UE_API virtual void PostLoad() override;
 #if WITH_EDITOR
 	virtual bool IsUserManaged() const override { return true; }
+	UE_API virtual void PreSave(FObjectPreSaveContext SaveContext) override;
 	UE_API virtual void GetStreamingBounds(FBox& OutRuntimeBounds, FBox& OutEditorBounds) const override;
 #endif
 	//~ End AActor Overrides
 
 	//~ Begin IActorInstanceManagerInterface Overrides
+	/**
+	 * Resolves collision indices on the game thread or a parallel game thread, returns INDEX_NONE on other threads
+	 * Parallel callers must use a joined read phase with no instance or representation mutations
+	 */
 	UE_API virtual int32 ConvertCollisionIndexToInstanceIndex(int32 InIndex, const UPrimitiveComponent* RelevantComponent) const override;
 	UE_API virtual AActor* FindActor(const FActorInstanceHandle& Handle) override;
 	UE_API virtual AActor* FindOrCreateActor(const FActorInstanceHandle& Handle) override;
@@ -424,6 +605,7 @@ protected:
 	 */
 	TArray<TBitArray<>> PendingModifierVolumeModifiers;
 
+	// Component routing uses manager array slots, not persistent IAD IDs
 	UPROPERTY(Transient)
 	TMap<TObjectPtr<UInstancedStaticMeshComponent>, int32> ISMComponentToInstanceDataMap;
 
@@ -434,6 +616,50 @@ protected:
 	mutable FMassEntityQuery InstancedActorLocationQuery;
 
 private:
+	/** Fixed ownership bounds captured on save and PIE duplication, separate from growing instance bounds */
+	UPROPERTY()
+	FBox ManagerCellBounds = FBox(ForceInit);
+
+	/** Maps manager local positions to the saved source world frame so level instance transforms preserve cell ownership */
+	UPROPERTY()
+	FTransform ManagerToCellTransform = FTransform::Identity;
+
+	/** Saved World Partition runtime grid name so cooked routing compares FNames case insensitively */
+	UPROPERTY()
+	FName ManagerRuntimeGrid = NAME_None;
+
+	/** Distinguishes saved NAME_None from an older manager asset that has not captured ManagerRuntimeGrid */
+	UPROPERTY()
+	bool bHasSavedManagerRuntimeGrid = false;
+
+#if WITH_EDITOR
+	void UpdateManagerCellBounds();
+#endif
+
+	// Game thread reentrancy guard, nested scopes preserve the outer restriction
+	mutable bool bIsIteratingInstanceData = false;
+
+	// Limit repeated rejection warnings per manager
+	double NextInjectionRejectionLogTime = 0.0;
+
+	// Requested record counts, each IAD's NumInstances tracks how many slots have been consumed
+	TMap<TWeakObjectPtr<UInstancedActorsData>, int32> PendingInjectedInstanceSpawns;
+
+	// Retain received IADs while array insertion, record import or instance spawning is pending
+	// Key is the slot supplied by the server
+	UPROPERTY(Transient)
+	TMap<int32, TObjectPtr<UInstancedActorsData>> PendingReplicatedInjectedInstanceDataBySlot;
+
+	void MaterializePendingReplicatedInjectedInstanceData();
+	bool InitializeInjectedInstanceData(UInstancedActorsData& InstanceData);
+	bool SpawnPendingInjectedInstances(UInstancedActorsData& InstanceData, int32 NumInstanceSlots);
+
+	FInstancedActorsInstanceHandle InjectActorInstanceRange(TSubclassOf<AActor> SourceActorClass, TConstArrayView<FTransform> InstanceTransforms, bool bWorldSpace, const FInstancedActorsTagSet& AdditionalInstanceTags);
+	bool OwnsInjectedInstanceData(const UInstancedActorsData& InstanceData) const;
+	bool HasReadyInjectedInstanceTemplate(const UInstancedActorsData& InstanceData, const UMassSpawnerSubsystem& Spawner) const;
+	bool CanCreateInjectedInstanceData() const;
+	bool CanExecuteInjectedInstanceWork(const UInstancedActorsData& InstanceData) const;
+
 	enum class EInstanceActivationState : uint8 
 	{ 
 		// Activation has not been requested, startup may still be pending
@@ -449,10 +675,10 @@ private:
 	};
 	EInstanceActivationState ActivationState = EInstanceActivationState::NotRequested;
 
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	FGuid ManagerGridGuid;
 
+#if WITH_EDITORONLY_DATA
 	/** Set this to false to be able to move the instances contained by this IAM.The property is not saved and will reset. */
 	UPROPERTY(EditAnywhere, Transient, meta = (DisplayPriority = 1), Category = InstancedActors)
 	bool bLockInstanceLocation = true;

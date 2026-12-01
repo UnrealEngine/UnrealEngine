@@ -6,6 +6,7 @@
 #include "InstancedActorsManager.h"
 #include "InstancedActorsData.h"
 
+#include "Algo/Count.h"
 #include "MassCommonFragments.h"
 #include "Mass/ExecutionContext.h"
 #include "Mass/EntityQuery.h"
@@ -37,8 +38,8 @@ void UInstancedActorsInitializerProcessor::ConfigureQueries(const TSharedRef<FMa
 * is initialized.
 */
 template<bool bApplyManagerTranslationOnly, bool bFilterInstanceTransforms>
-void InitInstanceFragments(UInstancedActorsData* InstanceData, const int32 InstanceDataId, int32& NextInstanceIndex, const FVector& ManagerLocation
-	, const FTransform& ManagerTransform, FMassExecutionContext& Context, TArray<FMassEntityHandle>& InOutEntitiesToSignal)
+void InitInstanceFragments(UInstancedActorsData* InstanceData, const int32 InstanceDataSlot, int32& NextInstanceIndex, const FVector& ManagerLocation
+	, const FTransform& ManagerTransform, TConstArrayView<FTransform> InstanceTransforms, TConstArrayView<int32> InstanceIndices, FMassExecutionContext& Context, TArray<FMassEntityHandle>& InOutEntitiesToSignal)
 {
 	const int32 NumEntities = Context.GetNumEntities();
 	InOutEntitiesToSignal.Reserve(InOutEntitiesToSignal.Num() + NumEntities);
@@ -51,9 +52,9 @@ void InitInstanceFragments(UInstancedActorsData* InstanceData, const int32 Insta
 	// Block copy instance transforms if we don't need to filter for invalidated transforms
 	if constexpr (!bFilterInstanceTransforms)
 	{
-		check(NextInstanceIndex + NumEntities <= InstanceData->InstanceTransforms.Num());
-		check(TransformFragments.GetTypeSize() == InstanceData->InstanceTransforms.GetTypeSize());
-		FMemory::Memcpy(TransformFragments.GetData(), &InstanceData->InstanceTransforms[NextInstanceIndex], NumEntities * TransformFragments.GetTypeSize());
+		check(NextInstanceIndex + NumEntities <= InstanceTransforms.Num());
+		check(TransformFragments.GetTypeSize() == sizeof(FTransform));
+		FMemory::Memcpy(TransformFragments.GetData(), &InstanceTransforms[NextInstanceIndex], NumEntities * TransformFragments.GetTypeSize());
 	}
 
 	AInstancedActorsManager& Manager = InstanceData->GetManagerChecked();
@@ -65,30 +66,39 @@ void InitInstanceFragments(UInstancedActorsData* InstanceData, const int32 Insta
 		const FMassEntityHandle EntityHandle(Context.GetEntity(EntityIt));
 		InOutEntitiesToSignal.Add(EntityHandle);
 
+		int32 InstanceIndex = NextInstanceIndex;
 		if constexpr (bFilterInstanceTransforms)
 		{
-			// Skip invalidated (scale 0) instance transforms
-			while (InstanceData->InstanceTransforms[NextInstanceIndex].GetScale3D().IsZero())
+			if (!InstanceIndices.IsEmpty())
 			{
-				++NextInstanceIndex;
-				check(InstanceData->InstanceTransforms.IsValidIndex(NextInstanceIndex));
+				InstanceIndex = InstanceIndices[NextInstanceIndex];
 			}
+			else
+			{
+				// Skip invalidated (scale 0) instance transforms
+				while (InstanceTransforms[NextInstanceIndex].GetScale3D().IsZero())
+				{
+					++NextInstanceIndex;
+					check(InstanceTransforms.IsValidIndex(NextInstanceIndex));
+				}
 
+				InstanceIndex = NextInstanceIndex;
+			}
 			// Copy local space transform
-			TransformFragment.GetMutableTransform() = InstanceData->InstanceTransforms[NextInstanceIndex];
+			TransformFragment.GetMutableTransform() = InstanceTransforms[InstanceIndex];
 		}
 
-		InstancedActorFragment.InstanceIndex = FInstancedActorsInstanceIndex(NextInstanceIndex);
-		InstanceData->Entities[NextInstanceIndex] = EntityHandle;
+		InstancedActorFragment.InstanceIndex = FInstancedActorsInstanceIndex(InstanceIndex);
+		InstanceData->Entities[InstanceIndex] = EntityHandle;
 
-		check(InstanceDataId != INDEX_NONE);
+		check(InstanceDataSlot != INDEX_NONE);
 		MassActorInstanceFragment.Handle = FActorInstanceHandle::MakeDehydratedActorHandle(Manager
-			, FInstancedActorsInstanceIndex::BuildCompositeIndex(InstanceDataId, NextInstanceIndex));
+			, FInstancedActorsInstanceIndex::BuildCompositeIndex(InstanceDataSlot, InstanceIndex));
 
 		// @todo make GuidFragments required if we decide to go with deterministic entity naming/guid-ing
 		if (GuidFragments.Num())
 		{
-			GuidFragments[EntityIt].Guid.D = NextInstanceIndex;
+			GuidFragments[EntityIt].Guid.D = InstanceIndex;
 		}
 
 		// Convert to world space
@@ -116,45 +126,83 @@ void UInstancedActorsInitializerProcessor::Execute(FMassEntityManager& EntityMan
 	UInstancedActorsData* InstanceData = AuxData.InstanceData.Get();
 	check(InstanceData);
 
+	const TConstArrayView<int32> InstanceIndices = AuxData.InstanceIndices;
+	const TConstArrayView<FTransform> InstanceTransforms = AuxData.InstanceTransforms;
+	const int32 FirstInstanceIndex = AuxData.FirstInstanceIndex;
+	const int32 ExpectedNumEntities = AuxData.NumEntities;
+	check(FirstInstanceIndex >= 0 && FirstInstanceIndex < InstanceTransforms.Num());
+	check(ExpectedNumEntities > 0 && ExpectedNumEntities <= InstanceTransforms.Num() - FirstInstanceIndex);
+	check(InstanceIndices.IsEmpty() || InstanceIndices.Num() == ExpectedNumEntities);
+	check(InstanceIndices.IsEmpty() || (InstanceIndices[0] >= FirstInstanceIndex && InstanceIndices.Last() < InstanceTransforms.Num()));
+	check(InstanceTransforms.Num() <= InstanceData->Entities.Num());
+	if (InstanceIndices.IsEmpty())
+	{
+		for (int32 Index = FirstInstanceIndex; Index < InstanceTransforms.Num(); ++Index)
+		{
+			checkSlow(!InstanceData->Entities[Index].IsValid());
+		}
+	}
+	else
+	{
+		for (int32 Index : InstanceIndices)
+		{
+			checkSlow(!InstanceData->Entities[Index].IsValid());
+		}
+	}
+
 	const AInstancedActorsManager& Manager = InstanceData->GetManagerChecked();
-	const int32 InstanceDataId = Manager.GetAllInstanceData().Find(InstanceData);
+	const int32 InstanceDataSlot = Manager.GetAllInstanceData().Find(InstanceData);
 	const FVector ManagerLocation = Manager.GetActorLocation();
 	const FTransform& ManagerTransform = Manager.GetActorTransform();
 	const bool bApplyManagerTranslationOnly = (Manager.GetActorQuat().IsIdentity() && Manager.GetActorScale().Equals(FVector::OneVector));
-	const bool bFilterInstanceTransforms = InstanceData->GetNumFreeInstances() > 0;
+	const bool bFilterInstanceTransforms = !InstanceIndices.IsEmpty() || ExpectedNumEntities < InstanceTransforms.Num() - FirstInstanceIndex;
 	
 	int32 NumInitializedEntities = 0;
-	int32 NextInstanceIndex = 0;
+	int32 NextInstanceIndex = InstanceIndices.IsEmpty() ? FirstInstanceIndex : 0;
 
 	TArray<FMassEntityHandle> EntitiesToSignal;
 
-	EntityQuery.ForEachEntityChunk(Context, [InstanceData, InstanceDataId, &NumInitializedEntities, &NextInstanceIndex, &ManagerLocation, &ManagerTransform, bApplyManagerTranslationOnly, bFilterInstanceTransforms, &EntitiesToSignal](FMassExecutionContext& Context)
+	EntityQuery.ForEachEntityChunk(Context, [InstanceData, InstanceDataSlot, &NumInitializedEntities, &NextInstanceIndex, &ManagerLocation, &ManagerTransform, InstanceTransforms, InstanceIndices, bApplyManagerTranslationOnly, bFilterInstanceTransforms, &EntitiesToSignal](FMassExecutionContext& Context)
 	{
 		if (bApplyManagerTranslationOnly)
 		{
 			if (bFilterInstanceTransforms)
 			{
-				InitInstanceFragments<true, true>(InstanceData, InstanceDataId, NextInstanceIndex, ManagerLocation, ManagerTransform, Context, EntitiesToSignal);
+				InitInstanceFragments<true, true>(InstanceData, InstanceDataSlot, NextInstanceIndex, ManagerLocation, ManagerTransform, InstanceTransforms, InstanceIndices, Context, EntitiesToSignal);
 			}
 			else
 			{
-				InitInstanceFragments<true, false>(InstanceData, InstanceDataId, NextInstanceIndex, ManagerLocation, ManagerTransform, Context, EntitiesToSignal);
+				InitInstanceFragments<true, false>(InstanceData, InstanceDataSlot, NextInstanceIndex, ManagerLocation, ManagerTransform, InstanceTransforms, InstanceIndices, Context, EntitiesToSignal);
 			}
 		}
 		else
 		{
 			if (bFilterInstanceTransforms)
 			{
-				InitInstanceFragments<false, true>(InstanceData, InstanceDataId, NextInstanceIndex, ManagerLocation, ManagerTransform, Context, EntitiesToSignal);
+				InitInstanceFragments<false, true>(InstanceData, InstanceDataSlot, NextInstanceIndex, ManagerLocation, ManagerTransform, InstanceTransforms, InstanceIndices, Context, EntitiesToSignal);
 			}
 			else
 			{
-				InitInstanceFragments<false, false>(InstanceData, InstanceDataId, NextInstanceIndex, ManagerLocation, ManagerTransform, Context, EntitiesToSignal);
+				InitInstanceFragments<false, false>(InstanceData, InstanceDataSlot, NextInstanceIndex, ManagerLocation, ManagerTransform, InstanceTransforms, InstanceIndices, Context, EntitiesToSignal);
 			}
 		}
 
 		NumInitializedEntities += Context.GetNumEntities();
 	});
+
+	checkf(NumInitializedEntities == ExpectedNumEntities
+		, TEXT("UInstancedActorsInitializerProcessor expects to initialize the requested number of entities"));
+
+	// Check the batch mappings before callbacks can remove instances
+	if (InstanceIndices.IsEmpty())
+	{
+		checkSlow(Algo::CountIf(MakeArrayView(InstanceData->Entities).Slice(FirstInstanceIndex, InstanceTransforms.Num() - FirstInstanceIndex),
+			[](const FMassEntityHandle& EntityHandle) { return EntityHandle.IsValid(); }) == ExpectedNumEntities);
+	}
+	else
+	{
+		checkSlow(Algo::CountIf(InstanceIndices, [InstanceData](int32 Index) { return InstanceData->Entities[Index].IsValid(); }) == ExpectedNumEntities);
+	}
 
 	// Signal all entities inside the consolidated list
 	if (EntitiesToSignal.Num())
@@ -162,9 +210,4 @@ void UInstancedActorsInitializerProcessor::Execute(FMassEntityManager& EntityMan
 		UMassSignalSubsystem& SignalSubsystem = Context.GetMutableSubsystemChecked<UMassSignalSubsystem>();
 		SignalSubsystem.SignalEntities(UE::Mass::Signals::ActorInstanceHandleChanged, EntitiesToSignal);
 	}
-
-#if DO_CHECK
-	checkf(NumInitializedEntities == InstanceData->NumValidInstances
-		, TEXT("UInstancedActorsInitializerProcessor expects to initialize all spawned entities at once and to have the same number of valid transforms to assign"));
-#endif // DO_CHECK
 }

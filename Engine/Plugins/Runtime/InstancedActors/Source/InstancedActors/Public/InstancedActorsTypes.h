@@ -344,6 +344,11 @@ struct FInstancedActorsDataSharedFragment : public FMassSharedFragment
 
 	EInstancedActorsBulkLOD BulkLOD = EInstancedActorsBulkLOD::MAX;
 
+	// Injected slot prefix included in bulk LOD work, including destroyed holes
+	// The prefix rewinds when replication fills an earlier hole
+	// Deferred tag work may still be pending so this does not imply representation readiness
+	int32 NumEntitySlotsCoveredByBulkLOD = 0;
+
 	// Set to true when the IAD has despawned its entities
 	bool bInstancedActorsDataDespawnedEntities = false;
 

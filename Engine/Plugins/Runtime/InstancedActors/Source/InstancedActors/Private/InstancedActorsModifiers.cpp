@@ -51,15 +51,14 @@ void URemoveInstancedActorsModifier::ModifyAllInstances(AInstancedActorsManager&
 	}
 	else
 	{
-		for (const TObjectPtr<UInstancedActorsData>& InstanceData : Manager.GetAllInstanceData())
+		Manager.ForEachInstanceData([this, &IterationContext](UInstancedActorsData& InstanceData)
 		{
-			check(IsValid(InstanceData));
-
-			if (InstanceData->GetCombinedTags().MatchesQuery(InstanceTagsQuery))
+			if (InstanceData.GetCombinedTags().MatchesQuery(InstanceTagsQuery))
 			{
-				IterationContext.RemoveAllInstancesDeferred(*InstanceData);
+				IterationContext.RemoveAllInstancesDeferred(InstanceData);
 			}
-		}
+			return true;
+		});
 	}
 }
 

@@ -4,7 +4,6 @@
 #include "InstancedActorsData.h"
 #include "InstancedActorsStationaryLODBatchProcessor.h"
 #include "InstancedActorsSubsystem.h"
-#include "Mass/EntityView.h"
 #include "Mass/ExecutionContext.h"
 #include "MassRepresentationFragments.h"
 #include "MassStationaryISMSwitcherProcessor.h"
@@ -17,6 +16,7 @@ UInstancedActorsRuntimeRemovalProcessor::UInstancedActorsRuntimeRemovalProcessor
 {
 	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::Representation;
 	bAutoRegisterWithProcessingPhases = true;
+	bRequiresGameThreadExecution = true;
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllNetModes);
 
 	ExecutionOrder.ExecuteBefore.Add(UInstancedActorsStationaryLODBatchProcessor::StaticClass()->GetFName());
@@ -62,29 +62,13 @@ void UInstancedActorsRuntimeRemovalProcessor::Execute(FMassEntityManager& Entity
 	}
 
 	TArray<TWeakObjectPtr<UInstancedActorsData>> DirtyIADs;
-	TArray<FMassEntityHandle> EntitiesPendingDestruction;
 	InstancedActorsSubsystem->PopAllDirtyIADWithEntitiesPendingDestruction(DirtyIADs);
 
 	for (const TWeakObjectPtr<UInstancedActorsData>& DirtyIAD : DirtyIADs)
 	{
 		if (UInstancedActorsData* InstanceData = DirtyIAD.Get())
 		{
-			InstanceData->PopAllEntitiesPendingDestruction(EntitiesPendingDestruction);
-			if (EntitiesPendingDestruction.Num() > 0)
-			{
-				for (const FMassEntityHandle& EntityToDestroy : EntitiesPendingDestruction)
-				{
-					if (EntityManager.IsEntityValid(EntityToDestroy))
-					{
-						if (FMassRepresentationFragment* Representation = EntityManager.GetFragmentDataPtr<FMassRepresentationFragment>(EntityToDestroy))
-						{
-							Representation->bIsPendingDestruction = true;
-						}
-					}
-				}
-
-				Context.Defer().DestroyEntities(MoveTemp(EntitiesPendingDestruction));
-			}
+			InstanceData->DeferEntitiesPendingDestruction(Context);
 		}
 	}
 }

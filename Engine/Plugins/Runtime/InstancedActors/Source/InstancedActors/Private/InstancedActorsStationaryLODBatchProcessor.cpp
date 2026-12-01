@@ -299,7 +299,8 @@ void UInstancedActorsStationaryLODBatchProcessor::Execute(FMassEntityManager& En
 					// Updates the time at which the FInstancedActorsDataSharedFragment will tick depending on its bulk LOD value
 					NextTickTime = CurrentTime + (DelayPerBulkLOD[(int)NewBulkLOD] * 0.95 + FMath::FRand() * 0.1);
 
-					if (const bool bHasBulkLODChanged = (ManagerSharedFragment.BulkLOD != NewBulkLOD))
+					const bool bHasBulkLODChanged = ManagerSharedFragment.BulkLOD != NewBulkLOD;
+					if (bHasBulkLODChanged)
 					{
 						// Decrements stats with current state, and then increments stats with the new one
 						{
@@ -352,51 +353,95 @@ void UInstancedActorsStationaryLODBatchProcessor::Execute(FMassEntityManager& En
 								});
 							}
 						}
-						// Toggles MassProcessors on/off depending on the bulk LOD, by pushing or removing tags that are used by those processor's queries.
-						// NOTE: Forcibly updates the mass LOD to off or low when bulk LOD is smaller than Detailed
-						if (ManagerSharedFragment.BulkLOD == EInstancedActorsBulkLOD::Detailed && InstanceData->CanHydrate())
+					}
+
+					// Component callbacks may have torn down this population
+					if (ManagerSharedFragment.BulkLOD != NewBulkLOD)
+					{
+						return NextTickTime;
+					}
+
+					const bool bInjectedInstanceData = InstanceData->IsInjectedInstanceData();
+					if (!bHasBulkLODChanged && !bInjectedInstanceData)
+					{
+						return NextTickTime;
+					}
+
+					const int32 FirstSlotToUpdate = bHasBulkLODChanged ? 0 : ManagerSharedFragment.NumEntitySlotsCoveredByBulkLOD;
+					const int32 NumEntitySlots = InstanceData->Entities.Num();
+					check(FirstSlotToUpdate <= NumEntitySlots);
+					if (!bHasBulkLODChanged && FirstSlotToUpdate == NumEntitySlots)
+					{
+						return NextTickTime;
+					}
+
+					// Appended entities need the current LOD even when the source LOD has not changed
+					const TConstArrayView<FMassEntityHandle> EntitiesToUpdate = MakeArrayView(InstanceData->Entities).RightChop(FirstSlotToUpdate);
+					if (bInjectedInstanceData)
+					{
+						ManagerSharedFragment.NumEntitySlotsCoveredByBulkLOD = NumEntitySlots;
+					}
+					// Toggles MassProcessors on/off depending on the bulk LOD, by pushing or removing tags that are used by those processor's queries.
+					// NOTE: Forcibly updates the mass LOD to off or low when bulk LOD is smaller than Detailed
+					if (ManagerSharedFragment.BulkLOD == EInstancedActorsBulkLOD::Detailed && InstanceData->CanHydrate())
+					{
+						if (bHasBulkLODChanged)
 						{
-							EntityManager.Defer().PushCommand<UE::InstancedActors::FEnableDetailedLODCommand>(InstanceData, EInstancedActorsBulkLOD::Detailed);
+							EntityManager.Defer().PushCommand<UE::InstancedActors::FEnableDetailedLODCommand>(InstanceData, NewBulkLOD);
 						}
 						else
 						{
-							// Force given LOD for all the hosted entities 
-							EMassLOD::Type NewLOD = EMassLOD::Off;
-							switch (ManagerSharedFragment.BulkLOD)
+							EntityManager.Defer().PushCommand<UE::InstancedActors::FEnableDetailedLODCommand>(EntitiesToUpdate);
+						}
+					}
+					else
+					{
+						// Apply the forced LOD to the selected entities
+						EMassLOD::Type NewLOD = EMassLOD::Off;
+						switch (ManagerSharedFragment.BulkLOD)
+						{
+						case EInstancedActorsBulkLOD::Detailed:
+							ensureMsgf(InstanceData->CanHydrate() == false, TEXT("This case is only valid for non-hydrating instance, broken for %s"), *GetNameSafe(InstanceData->ActorClass));
+							NewLOD = EMassLOD::Low;
+							break;
+						case EInstancedActorsBulkLOD::Medium: // right now falling through since we don't have a medium-level visualization
+						case EInstancedActorsBulkLOD::Low:
+							NewLOD = EMassLOD::Low;
+							break;
+						default:
+							NewLOD = EMassLOD::Off;
+							break;
+						}
+
+						// Grabs entity collections from the entities stored by the fragment we're processing, so that we can process them as chunks
+						TArray<FMassArchetypeEntityCollection> EntityCollections;
+						UE::Mass::Utils::CreateEntityCollections(EntityManager, EntitiesToUpdate, FMassArchetypeEntityCollection::NoDuplicates, EntityCollections);
+
+						// Keep the original handles if representation callbacks change the array
+						TArray<FMassEntityHandle> BatchLODEntities(EntitiesToUpdate);
+						const TWeakObjectPtr<UInstancedActorsData> InstanceDataToNotify = InstanceData;
+
+						LODChangingEntityQuery->ForEachEntityChunkInCollections(EntityCollections, Context, [NewLOD](FMassExecutionContext& Context)
 							{
-							case EInstancedActorsBulkLOD::Detailed:
-								ensureMsgf(InstanceData->CanHydrate() == false, TEXT("This case is only valid for non-hydrating instance, broken for %s"), *GetNameSafe(InstanceData->ActorClass));
-								NewLOD = EMassLOD::Low;
-								break;
-							case EInstancedActorsBulkLOD::Medium: // right now falling through since we don't have a medium-level visualization
-							case EInstancedActorsBulkLOD::Low:
-								NewLOD = EMassLOD::Low;
-								break;
-							default:
-								NewLOD = EMassLOD::Off;
-								break;
-							}
-
-							// Grabs entity collections from the entities stored by the fragment we're processing, so that we can process them as chunks
-							TArray<FMassArchetypeEntityCollection> EntityCollections;
-							UE::Mass::Utils::CreateEntityCollections(EntityManager, InstanceData->Entities, FMassArchetypeEntityCollection::NoDuplicates, EntityCollections);
-
-							LODChangingEntityQuery->ForEachEntityChunkInCollections(EntityCollections, Context, [NewLOD](FMassExecutionContext& Context)
+								const TArrayView<FMassRepresentationLODFragment> RepresentationLODFragments = Context.GetMutableFragmentView<FMassRepresentationLODFragment>();
+								for (FMassRepresentationLODFragment& LODFragment : RepresentationLODFragments)
 								{
-									const TArrayView<FMassRepresentationLODFragment> RepresentationLODFragments = Context.GetMutableFragmentView<FMassRepresentationLODFragment>();
-									for (FMassRepresentationLODFragment& LODFragment : RepresentationLODFragments)
-									{
-										LODFragment.LOD = NewLOD;
-									}
+									LODFragment.LOD = NewLOD;
+								}
 
-									FMassRepresentationUpdateParams Params;
-									Params.bTestCollisionAvailibilityForActorVisualization = false;
-									UMassRepresentationProcessor::UpdateRepresentation(Context, Params);
-									UMassStationaryISMSwitcherProcessor::ProcessContext(Context);
-								});
+								FMassRepresentationUpdateParams Params;
+								Params.bTestCollisionAvailibilityForActorVisualization = false;
+								UMassRepresentationProcessor::UpdateRepresentation(Context, Params);
+								UMassStationaryISMSwitcherProcessor::ProcessContext(Context);
+							});
 
-							// Removes a bunch of tags from all mass entities that belong to an InstancedActorsData, so that we don't spend MassProcessor time on them
-							EntityManager.Defer().PushCommand<UE::InstancedActors::FEnableBatchLODCommand>(InstanceData, ManagerSharedFragment.BulkLOD);
+						if (bHasBulkLODChanged)
+						{
+							EntityManager.Defer().PushCommand<UE::InstancedActors::FEnableBatchLODCommand>(MoveTemp(BatchLODEntities), InstanceDataToNotify, NewBulkLOD);
+						}
+						else
+						{
+							EntityManager.Defer().PushCommand<UE::InstancedActors::FEnableBatchLODCommand>(MoveTemp(BatchLODEntities));
 						}
 					}
 				}

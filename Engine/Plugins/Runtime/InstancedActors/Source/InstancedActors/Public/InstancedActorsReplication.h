@@ -3,6 +3,10 @@
 #pragma once
 
 #include "InstancedActorsIndex.h"
+#include "Iris/ReplicationState/IrisFastArraySerializer.h"
+#include "Engine/NetSerialization.h"
+#include "Math/Transform.h"
+#include "Misc/Optional.h"
 #include "Net/Serialization/FastArraySerializer.h"
 #include "InstancedActorsReplication.generated.h"
 
@@ -12,7 +16,7 @@
 struct FInstancedActorsDeltaList;
 class UInstancedActorsData;
 
-/** Per-instance delta's against the cooked instance data, for persistence and replication */
+/** Instance state changes replicated to clients and persisted for cooked data */
 USTRUCT() 
 struct FInstancedActorsDelta : public FFastArraySerializerItem
 {
@@ -81,7 +85,7 @@ private:
 };
 
 USTRUCT()
-struct FInstancedActorsDeltaList : public FFastArraySerializer
+struct FInstancedActorsDeltaList : public FIrisFastArraySerializer
 {
 	GENERATED_BODY()
 
@@ -93,17 +97,23 @@ struct FInstancedActorsDeltaList : public FFastArraySerializer
 	// @param bMarkDirty If true, marks InstanceDeltas dirty for fast array replication
 	UE_API void Reset(bool bMarkDirty = true);
 
-	// Adds or modifies a FInstancedActorsDelta for InstanceIndex, marking the instance as destroyed and marks the 
-	// delta as dirty for replication and application on clients.
-	// This delta will also be persisted @see AInstancedActorsManager::SerializeInstancePersistenceData
-	// Note: This does not request a persistence re-save
-	UE_API void SetInstanceDestroyed(FInstancedActorsInstanceIndex InstanceIndex);
+	// Cooked data only, marks destruction dirty and returns false if already destroyed or rejected
+	// Injected callers must use UInstancedActorsData::RuntimeRemoveInstances instead
+	// The plugin persists these deltas only for cooked data, this call does not request a persistence save
+	// @see AInstancedActorsManager::SerializeInstancePersistenceData
+	UE_API bool SetInstanceDestroyed(FInstancedActorsInstanceIndex InstanceIndex);
 
 	UE_API void RemoveDestroyedInstanceDelta(FInstancedActorsInstanceIndex InstanceIndex);
+
+	// Authority only, discard deltas for an instance already removed from the injected live set
+	// Marks removal for replication without destroying the instance, no effect if no delta exists
+	// @see UInstancedActorsData::RuntimeRemoveInstances
+	UE_API void RemoveInstanceDeltas(FInstancedActorsInstanceIndex InstanceIndex);
 
 	// Adds or modifies a FInstancedActorsDelta for InstanceIndex, specifying a new lifecycle phase to switch the instance
 	// to, and marks the delta as dirty for replication and application on clients
 	// Note: This does not request a persistence re-save
+	// Injected authority ignores writes for records no longer in the accepted live set
 	UE_API void SetCurrentLifecyclePhaseIndex(FInstancedActorsInstanceIndex InstanceIndex, uint8 InCurrentLifecyclePhaseIndex);
 
 	UE_API void RemoveLifecyclePhaseDelta(FInstancedActorsInstanceIndex InstanceIndex);
@@ -112,6 +122,7 @@ struct FInstancedActorsDeltaList : public FFastArraySerializer
 	// Adds or modifies a FInstancedActorsDelta for InstanceIndex, specifying a new elapse time for the current lifecycle phase.
 	// Note: This is a server-only delta and is NOT replicated to clients. It's simply stored in the delta list alongside the lifecycle 
 	//		 phase index so they can be restored together from persistence and applied on the server in OnPersistentDataRestored -> ApplyInstanceDeltas
+	// Injected authority ignores writes for records no longer in the accepted live set
 	UE_API void SetCurrentLifecyclePhaseTimeElapsed(FInstancedActorsInstanceIndex InstanceIndex, FFloat16 InCurrentLifecyclePhaseTimeElapsed);
 
 	UE_API void RemoveLifecyclePhaseTimeElapsedDelta(FInstancedActorsInstanceIndex InstanceIndex);
@@ -157,6 +168,102 @@ struct TStructOpsTypeTraits< FInstancedActorsDeltaList > : public TStructOpsType
 	{
 		WithNetDeltaSerializer = true,
 	};
+};
+
+/** Initial transform sent to clients, the server retains the original transform */
+USTRUCT()
+struct FInstancedActorsCompactInjectedTransform
+{
+	GENERATED_BODY()
+
+	FInstancedActorsCompactInjectedTransform() = default;
+
+	explicit FInstancedActorsCompactInjectedTransform(const FTransform& Transform)
+		: Location(Transform.GetLocation()), Rotation(Transform.Rotator())
+	{
+		if (Transform.GetScale3D() != FVector::OneVector)
+		{
+			Scale = Transform.GetScale3D();
+		}
+	}
+
+	FTransform ToTransform() const
+	{
+		return FTransform(Rotation, Location, Scale.Get(FVector::OneVector));
+	}
+
+	// Manager local position, normally quantized to 1/8 cm with Iris or 1/10 cm with legacy replication
+	UPROPERTY()
+	FVector_NetQuantize10 Location = FVector::ZeroVector;
+
+	// Rotation uses 16 bits per axis
+	UPROPERTY()
+	FRotator Rotation = FRotator::ZeroRotator;
+
+	// Unset means unit scale, otherwise all three components are sent without quantization
+	UPROPERTY()
+	TOptional<FVector> Scale;
+};
+
+/** Live transforms packed in increasing bit order within a fixed range of stable instance indices */
+USTRUCT()
+struct FInstancedActorsInjectedTransformChunk : public FFastArraySerializerItem
+{
+	GENERATED_BODY()
+
+	FInstancedActorsInjectedTransformChunk() = default;
+	explicit FInstancedActorsInjectedTransformChunk(FInstancedActorsInstanceIndex InFirstInstanceIndex) : FirstInstanceIndex(InFirstInstanceIndex) {}
+
+	UPROPERTY()
+	FInstancedActorsInstanceIndex FirstInstanceIndex;
+
+	// Bit N identifies FirstInstanceIndex + N, cleared bits carry no transform
+	UPROPERTY()
+	uint32 LiveMask = 0;
+
+	UPROPERTY()
+	TArray<FInstancedActorsCompactInjectedTransform> LocalTransforms;
+};
+
+/** Replicates the current injected live set without retaining empty chunks or destroyed transforms */
+USTRUCT()
+struct FInstancedActorsInjectedTransformList : public FIrisFastArraySerializer
+{
+	GENERATED_BODY()
+
+	// Group transforms to reduce fast array item count, not total transport payload
+	// A membership change dirties the chunk and may resend its surviving transforms
+	static constexpr int32 MaxTransformsPerChunk = 32;
+	static_assert(MaxTransformsPerChunk > 0 && MaxTransformsPerChunk <= sizeof(uint32) * 8);
+
+	/** Append validated transforms at the caller's next lifetime index and dirty the changed chunks
+	 * Caller must be authority, this method does not check network role or invoke UObject callbacks
+	 */
+	UE_API void Append(int32 FirstInstanceIndex, TConstArrayView<FTransform> LocalTransforms);
+
+	// Authority only, removing entries never changes the caller's lifetime index allocation
+	UE_API void Remove(TConstArrayView<FInstancedActorsInstanceIndex> InstanceIndices);
+	UE_API void RemoveAll();
+
+	/** Chunks may arrive out of order, use FirstInstanceIndex and LiveMask to locate their records */
+	TConstArrayView<FInstancedActorsInjectedTransformChunk> GetChunks() const { return Chunks; }
+
+	UE_API bool NetDeltaSerialize(FNetDeltaSerializeInfo& DeltaParams);
+
+private:
+	void RemoveSingle(FInstancedActorsInstanceIndex InstanceIndex);
+
+	// Authority cache, only the newest logical range can receive appends
+	int32 AppendChunkIndex = INDEX_NONE;
+
+	UPROPERTY(Transient)
+	TArray<FInstancedActorsInjectedTransformChunk> Chunks;
+};
+
+template<>
+struct TStructOpsTypeTraits<FInstancedActorsInjectedTransformList> : public TStructOpsTypeTraitsBase2<FInstancedActorsInjectedTransformList>
+{
+	enum { WithNetDeltaSerializer = true };
 };
 
 #undef UE_API

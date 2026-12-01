@@ -21,7 +21,13 @@ namespace UE::InstancedActors
 	{
 		using FMassCommandChangeTags::FMassCommandChangeTags;
 		using Super = FMassCommandChangeTags;
+		using Super::Add;
 		void Add(TNotNull<UInstancedActorsData*> InstanceData, EInstancedActorsBulkLOD NewLOD);
+		void Add(TArray<FMassEntityHandle>&& Entities, TWeakObjectPtr<UInstancedActorsData> InstanceData, EInstancedActorsBulkLOD NewLOD)
+		{
+			Super::Add(MoveTemp(Entities));
+			IADataToNotify.Emplace(InstanceData, NewLOD);
+		}
 
 	protected:
 		virtual void Run(FMassEntityManager& EntityManager) override;

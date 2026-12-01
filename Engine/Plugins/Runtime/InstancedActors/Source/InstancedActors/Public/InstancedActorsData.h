@@ -7,17 +7,23 @@
 #include "MassEntityConfigAsset.h"
 #include "MassEntityTemplate.h"
 #include "HAL/CriticalSection.h"
+#include "Containers/BitArray.h"
+#include "Interfaces/Interface_ActorSubobject.h"
 
 #include "InstancedActorsData.generated.h"
 
 #define UE_API INSTANCEDACTORS_API
 
 class AInstancedActorsManager;
+class UMassSpawnerSubsystem;
+struct FInstancedActorsMassSpawnData;
 struct FInstancedActorsSettings;
 struct FMassRepresentationFragment;
+struct FMassExecutionContext;
 
 namespace UE::InstancedActors
 {
+	struct FDeferredDespawnResources;
 	namespace CVars
 	{
 		extern bool bFlagSharedFragmentInsteadOfNullify;
@@ -44,44 +50,98 @@ private:
 };
 } // UE::InstancedActors
 
+/** Requested class, tags, ID and manager array slot replicated for an injected IAD */
+USTRUCT()
+struct FInstancedActorsInjectedSource
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TSubclassOf<AActor> SourceActorClass;
+
+	UPROPERTY()
+	FInstancedActorsTagSet AdditionalTags;
+
+	UPROPERTY()
+	uint16 InstanceDataID = 0;
+
+	// Composite actor instance handles use the server array slot, not InstanceDataID
+	UPROPERTY()
+	int32 InstanceDataSlot = INDEX_NONE;
+};
+
 // @todo there's a lot of public variables in this class, and properties are mixed with functions. A refactor is coming soon.
 
 /**
- * Instance data for all instances of a given AActor class.
- * Provides 'stable' referral to instances by index via offline population of InstanceTransforms which is then
- * consistently loaded on both client and server.
+ * Instances of one actor class, addressed by stable indices within this data
+ * Cooked instances load from InstanceTransforms, injected instances are appended on authority and replicated to clients
  * @see AInstancedActorsManager
  */
 UCLASS(MinimalAPI, DefaultToInstanced)
-class UInstancedActorsData : public UObject
+class UInstancedActorsData : public UObject, public IInterface_ActorSubobject
 {
 	GENERATED_BODY()
 
 public:
 	friend AInstancedActorsManager;
 
-	// Called early in AInstancedActorsManager::InitializeModifyAndSpawnEntities to intitalize Settings, default visualization & Mass entity template
+	// Initialize settings, default visualization and the Mass template for initial startup or a new injected source
+	// Source or manager teardown during template construction callbacks is not supported
 	UE_API void Initialize();
 
 	// Called in AInstancedActorsManager::InitializeModifyAndSpawnEntities to spawn Mass entities for each instance
+	// Requires Initialize for the current life, a spawn attempt may create no entities
 	UE_API void SpawnEntities();
-	// Called early in AInstancedActorsManager::EndPlay to reconstruct cooked data state from runtime Mass entities as best we can,
-	// then despawn all Mass entities and reset any other runtime instance data.
-	// Note: does NOT nullify the shared fragment, that is done in Deinitialize(), which is only called on true teardown
-	// and not on subsystem switch, allowing the fragment to be reused by an immediate respawn.
+	// Retire this life's entities and visualizations, rebuilding working transforms for a possible local respawn
+	// Sources detached from replication never respawn, so they skip the rebuild and keep no valid instances
+	// Received injected sources re-cache their {InstanceIndex, Actor} links in CachedSetReplicatedActorRequests for the next spawn
+	// Does not update replicated injected transforms or end the received source's lifetime
+	// When deferred destruction is enabled and Mass disallows synchronous mutation, a command owns resource cleanup
+	// Lifecycle callbacks are synchronous and do not signal completion of deferred destruction
+	// Deinitialize retires shared state and releases resources still owned by this IAD
 	UE_API void DespawnEntities();
 
 	UE_DEPRECATED(5.8, "Using DespawnEntities with a parameter is deprecated.")
 	UE_API void DespawnEntities(bool bIsSwitchingSubsystems);
 
-	// Called from the parent's AInstancedActorsManager::EndPlay. Nullifies the shared fragment and can release
-	// the entity template and exemplar Actor from memory.
+	// Call after DespawnEntities to retire shared state and release remaining resources under the release policy
+	// Resources already transferred to a Mass command remain owned by that command
+	// Received injected sources notify OnDeinitialize at most once per initialized life
 	UE_API void Deinitialize();
 
 	UFUNCTION(BlueprintPure, Category = InstancedActors)
 	UE_API AInstancedActorsManager* GetManager() const;
 
 	UE_API AInstancedActorsManager& GetManagerChecked() const;
+
+	/** True for injected additions rather than populations loaded from cooked content */
+	bool IsInjectedInstanceData() const { return bInjectedInstanceData; }
+
+	/** Requested class before IA settings replace ActorClass, null for cooked data */
+	TSubclassOf<AActor> GetInjectedSourceActorClass() const { return bInjectedInstanceData ? InjectedSource.SourceActorClass : TSubclassOf<AActor>(); }
+
+	/** 
+	 * Source identity sent when this IAD starts replicating
+	 * The server assigns InstanceDataSlot when adding this IAD to its array, clients use the same slot
+	 * Client array insertion and entity spawning wait for subsystem ticks
+	 */
+	const FInstancedActorsInjectedSource& GetInjectedSource() const { return InjectedSource; }
+
+	/**
+	 * Stored injected transforms in manager local space, appends invalidate the view
+	 * Authority retains live originals, clients store decoded live transforms
+	 * Removed or not yet received slots have zero scale, indices are never compacted or reused
+	 * Client storage need not include the server's trailing removed slots
+	 * Entity movement does not update these records
+	 * @see AInstancedActorsManager::InjectActorInstance
+	 */
+	TConstArrayView<FTransform> GetInjectedLocalTransforms() const { return InjectedLocalTransforms; }
+
+	// Accepted membership on authority or last imported membership on clients, not local prediction
+	UE_API bool IsInjectedInstanceLive(FInstancedActorsInstanceIndex InstanceIndex) const;
+
+	/** Replicated live transforms grouped by stable index range, not one UObject per instance */
+	TConstArrayView<FInstancedActorsInjectedTransformChunk> GetReplicatedInjectedTransformChunks() const { return ReplicatedInjectedTransforms.GetChunks(); }
 
 	// Returns the 'owning' UInstancedActorsData for EntityHandle by checking it's FInstancedActorsFragment (if any)
 	// returning nullptr for unknown entities.
@@ -119,6 +179,7 @@ public:
 
 	// Identifying integer, unique within outer IAM, used for identifying matching persistence records
 	// Incrementally assigned in GetOrCreateActorInstanceData
+	// Injected IDs are assigned when added to the server manager, clients copy the replicated ID
 	UPROPERTY(VisibleAnywhere, Category=InstancedActors)
 	uint16 ID;
 
@@ -163,6 +224,16 @@ protected:
 	{
 	}
 
+	// Called after each injected batch spawns, once Bounds include it, so possibly several times per life
+	// OnSpawnEntities stays a whole population hook and does not run for these batches
+	// On clients this fires before ApplyReplicatedStateAfterBatchSpawn runs, so the batch's replicated deltas
+	// and cached actor links are not applied yet and the manager is still Initializing
+	// Skipped when a creation callback already despawned this source
+	// @todo an injected source's first life only runs batches, so it gets OnDespawnEntities without OnSpawnEntities
+	virtual void OnInjectedInstanceBatchSpawned()
+	{
+	}
+
 	virtual void OnDespawnEntities()
 	{
 	}
@@ -204,30 +275,28 @@ protected:
 	*/
 
 public:
-	// Per-instance transforms. This essentially forms the 'instance list' until Entities are spawned from this.
-	// Note: This list can contain invalid 'removed' entries with 0'd values which will be skipped by
-	//       UInstancedActorsInitializerProcessor
+	// Working transforms in manager local space, loaded for cooked data or rebuilt when entities despawn
+	// Cleared after spawning, zero scale entries represent removed instances
+	// Pending injected additions use InjectedLocalTransforms instead
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category=InstancedActors)
 	TArray<FTransform> InstanceTransforms;
 
-	// InstanceTransforms.Num() - number of invalid transforms
-	// Note: This is only valid prior to Entity spawning when InstanceTransforms is also valid, after which, spawned
-	// entities may be later removed / culled at runtime, invalidating this number.
-	// @todo Bundle this and InstanceTransforms, Bounds etc into a `SourceData` to separate them from runtime entity data
+	// Number of instances to spawn, or remaining tracked entities after spawning
+	// Pending injected records are not included
 	// @see InstanceTransforms
 	UPROPERTY()
 	uint16 NumValidInstances = 0;
 
-	// Cumulative mesh bounds for all of InstanceTransfroms
+	// Combined mesh bounds in manager local space, injected batches expand these without shrinking on removal
 	UPROPERTY()
 	FBox Bounds = FBox(ForceInit);
 
-	// InstanceTransforms.Num() cached in PostLoad so we can restore InstanceTransforms to this
-	// size in ResetInstanceData
+	// Number of consumed instance slots, including removed instances
+	// Injected records beyond this count are pending, clients can also have pending holes below it
 	UPROPERTY(Transient)
 	uint16 NumInstances = 0;
 
-	// Runtime spawned mass instances
+	// Entity slots for consumed instances, removed instances retain invalid handles at their original indices
 	// @see AInstancedActorsManager::InitializeModifyAndSpawnEntities
 	UPROPERTY(Transient)
 	TArray<FMassEntityHandle> Entities;
@@ -242,20 +311,21 @@ public:
 	// Distance from where the lowest LOD will be rendered - auto computed from bounding box and screen size data stored in the StaticMesh or can be set via the settings
 	float LowLODDrawDistance = FLT_MAX;
 
-	// Returns true if InstanceTransforms has been consumed to spawn Mass entities
+	// True when entity slots exist, even if every handle has been invalidated by removal
 	UE_API bool HasSpawnedEntities() const;
 
 	bool CanHydrate() const;
 
 	// Returns the total instance count, including both valid & invalid instances e.g: GetNumFreeInstances() + NumValidInstances
+	// Excludes pending injected records
 	// Useful for iterating by FInstancedActorsInstanceIndex or allocating same-sized instance data arrays
 	UE_API int32 GetNumInstances() const;
 
 	// Returns the current invalid instance count, if any (i.e: GetNumInstances() - NumValidInstances)
 	UE_API int32 GetNumFreeInstances() const;
 
-	// Returns true if InstanceHandle refers to this instance data and we have current information for an
-	// instance at InstanceHandle.InstanceIndex
+	// True for a matching handle with a valid entity or working transform
+	// False for injected records whose first spawn is still pending
 	UE_API bool IsValidInstance(const FInstancedActorsInstanceHandle& InstanceHandle) const;
 	
 	// Performs setup after all Instances have been loaded. Canonically called from PostLoad(), but may need to be called manually
@@ -293,27 +363,20 @@ public:
 	UE_API void ForEachEditorPreviewISMC(TFunctionRef<bool(UInstancedStaticMeshComponent& /*ISMComponent*/)> InFunction) const;
 #endif
 
-	// Removes RuntimeRemoveInstances as if they were never present i.e: these removals are not persisted as
-	// if made by a player.
-	// Prior to entity spawning this simply invalidates InstanceTransforms entries, post entity spawning this
-	// destroys spawned entities.
-	//
-	// Note: Any RuntimeRemoveInstances that have already been removed are safely skipped.
+	// Removes instances without saving player destruction state, repeated removals are safely skipped
+	// Invalidates working transforms before spawning or removes existing entities
+	// For injected IADs, authority removes live replication entries and cancels pending records
 	UE_API void RuntimeRemoveInstances(TConstArrayView<FInstancedActorsInstanceIndex> RuntimeRemoveInstances);
 
-	// Removes all instances as if they were never present i.e: these removals are not persisted as
-	// if made by a player.
-	// Prior to entity spawning this simply invalidates InstanceTransforms entries, post entity spawning this
-	// destroys spawned entities.
-	//
-	// Note: Any RuntimeRemoveInstances that have already been removed are safely skipped.
+	// Removes all current instances, including pending injected records on the server, and preserves slot indices
+	// Uses the same replication and persistence rules as RuntimeRemoveInstances
+	// @see RuntimeRemoveInstances
 	UE_API void RuntimeRemoveAllInstances();
 
-	// Authority: Permanently destroy InstanceToDestroy by adding it to the persistent DestroyedInstances list
-	// and deleting it's Mass entity (deleting any Mass-spawned actors in turn).
-	// DestroyedInstances modifications are then replicated to clients.
-	// Non-authority: 'Predict' replicated destruction by removing the instance to prevent ISMC instance addition
-	// once actor destruction completes.
+	// Authority removes the entity and its Mass spawned actor
+	// Cooked data records destruction deltas for replication and persistence
+	// Injected data removes accepted live records without retaining destruction deltas
+	// Clients remove the instance locally to predict replicated destruction
 	UE_API void DestroyInstance(FInstancedActorsInstanceIndex InstanceToDestroy);
 
 	// Authority: `Eject` an instance by unlinking it's Actor from Mass, setting the actor to persist itself and
@@ -473,16 +536,20 @@ public:
 
 	UE_API FMassEntityManager& GetMassEntityManagerChecked() const;
 
+	/**
+	 * Resolves collision indices on the game thread or a parallel game thread, returns INDEX_NONE on other threads
+	 * Parallel callers must use a joined read phase with no instance or representation mutations
+	 */
 	UE_API int32 GetEntityIndexFromCollisionIndex(const UInstancedStaticMeshComponent& ISMComponent, const int32 CollisionIndex) const;
 
 	const FGameplayTagContainer& GetCombinedTags() const { return CombinedTags; }
 
 	/**
-	 * Moves the current list of entities pending destruction (added via QueueEntitiesForDestruction) to InOutEntities
-	 * This 'consumes' these pending entities with the assumption they will get destroyed by next command flush.
+	 * Schedule queued removals on the game thread and mark their representations pending destruction
+	 * Teardown retains their resources until the command and its removal observers finish
 	 * @see UInstancedActorsRuntimeRemovalProcessor, RuntimeRemoveInstances
 	 */
-	void PopAllEntitiesPendingDestruction(TArray<FMassEntityHandle>& InOutEntities);
+	void DeferEntitiesPendingDestruction(FMassExecutionContext& Context);
 	
 protected:
 	FMassEntityHandle GetEntityHandleForIndex(const int32 Index) const
@@ -490,19 +557,26 @@ protected:
 		return Entities.IsValidIndex(Index) ? Entities[Index] : FMassEntityHandle();
 	}
 
+	// Initialize delta ownership before replicated properties are applied
+	UE_API virtual void OnCreatedFromReplication() override;
+	UE_API virtual void OnDestroyedFromReplication() override;
+
 	//~ Begin UObject Overrides
 	UE_API virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
 	UE_API virtual void PostLoad() override;
 	UE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	UE_API virtual void RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Context, UE::Net::EFragmentRegistrationFlags RegistrationFlags) override;
-	virtual bool IsNameStableForNetworking() const override { return true; }
+	virtual bool IsNameStableForNetworking() const override { return !bInjectedInstanceData; }
+	virtual bool IsSupportedForNetworking() const override { return bInjectedInstanceData || Super::IsSupportedForNetworking(); }
 	//~ End UObject Overrides
 
 	// Called on BeginPlay to create default entity template
 	UE_API void CreateEntityTemplate(const AActor& ExemplarActor);
+	// Customize the template without tearing down this source or its manager during construction
 	UE_API virtual void ModifyEntityTemplate(FMassEntityTemplateData& ModifiedTemplate, const AActor& ExemplarActor);
 
-	// Called from Deinitialize to destroy the owned FMassEntityTemplate  
+	// Release the owned base and finalized templates, dependent entities must already be destroyed
+	// Does nothing after template ownership has been cleared or transferred to deferred cleanup
 	UE_API void ReleaseEntityTemplate();
 
 	// Helper function used in ApplyInstanceDeltas to apply a single delta
@@ -528,6 +602,17 @@ protected:
 	
 	// True if Initialize has ever been called
 	bool bHasEverInitialized : 1 = false;
+	enum class ELifecycleState : uint8
+	{
+		Uninitialized,
+		Initialized,
+		// Spawning has started, even if no entities were created
+		SpawnStarted
+	};
+	ELifecycleState LifecycleState = ELifecycleState::Uninitialized;
+
+	// Terminal receive state, unlike local despawn during subsystem migration
+	bool bDetachedFromReplication : 1 = false;
 
 	// True during RuntimeRemoveInstances to prevent recursion via OnInstancedActorDestroyed
 	bool bRemovingInstances : 1 = false;
@@ -571,12 +656,61 @@ protected:
 	FBox CachedLocalBounds = FBox(ForceInit);
 
 private:
+	// Requires validated owned input and manager ownership checked after flushing dormancy
+	// Stores initial local transforms without requesting spawning
+	// Returns the first index, or an invalid index if the entire batch cannot fit
+	FInstancedActorsInstanceIndex AppendInjectedLocalTransforms(TArray<FTransform>&& LocalTransforms);
+
+	// The manager checks Mass mutation safety and blocks source appends during spawning
+	void SpawnInjectedInstanceBatch(UMassSpawnerSubsystem& Spawner, int32 NumInstanceSlots, TConstArrayView<int32> InstanceIndices);
+	void SpawnEntityRange(UMassSpawnerSubsystem& Spawner, const FInstancedActorsMassSpawnData& SpawnData);
+	void RequestImmediateInstanceDataTick();
+	void ImportReplicatedInjectedTransforms();
+	bool AreAllReplicatedInjectedTransformsImported() const;
+	void ApplyReplicatedStateAfterBatchSpawn(TConstArrayView<int32> InstanceIndices);
+	void ApplyCachedReplicatedActors();
+
+	UFUNCTION()
+	void OnRep_ReplicatedInjectedTransforms();
+
+	// Set by CreateInjectedInstanceData on authority and OnCreatedFromReplication on clients
+	UPROPERTY(Transient)
+	bool bInjectedInstanceData = false;
+
+	UPROPERTY(Transient)
+	TArray<FTransform> InjectedLocalTransforms;
+
+	// Client receive history distinguishes newly live records from local predicted destruction
+	TArray<uint32> ImportedInjectedLiveMasks;
+
+	// Retained until spawning can execute, including records arriving below NumInstances
+	TBitArray<> PendingReplicatedInjectedSpawns;
+
+	// RepNotify sets this even before the source arrives, reconciliation clears it before callbacks
+	bool bReplicatedInjectedTransformsNeedImport = true;
+
+	// Warn once per received snapshot while retaining work for a corrected update
+	bool bLoggedInvalidReplicatedInjectedTransforms = false;
+
+	// Current live membership, decoded only in the manager's deferred work path
+	UPROPERTY(Transient, ReplicatedUsing=OnRep_ReplicatedInjectedTransforms)
+	FInstancedActorsInjectedTransformList ReplicatedInjectedTransforms;
+
+	// Preserve the requested source class even when settings replace ActorClass
+	UPROPERTY(Transient, ReplicatedUsing=OnRep_InjectedSource)
+	FInstancedActorsInjectedSource InjectedSource;
+
+	UFUNCTION()
+	void OnRep_InjectedSource();
+
 	void LogDeferredInstanceDeltas();
 
 	/** Recompute bounds from InstanceTransforms without updating the manager's spatial index */
 	void RecalculateBounds() { Bounds = CalculateBoundsForTransforms(InstanceTransforms); }
 
-	void QueueEntitiesForDestruction(TArray<FMassEntityHandle>&& EntitiesToDestroy);
+	// Callers clear instance slots and update counts before destruction callbacks
+	void DestroyInstanceEntities(FMassEntityManager& EntityManager, TArray<FMassEntityHandle>&& EntitiesToDestroy);
+	void PopAllEntitiesPendingDestruction(TArray<FMassEntityHandle>& InOutEntities);
 
 	mutable FCriticalSection PendingDestructionCS;
 
@@ -584,15 +718,18 @@ private:
 	// touched concurrently when FActorInstanceHandles are resolved from physics-query worker threads
 	mutable FCriticalSection CollisionIndexCacheCS;
 
-	// These will get destroyed next time commands are flushed.
-	// @see QueueEntitiesForDestruction, PopAllEntitiesPendingDestruction
+	// Removals awaiting the runtime removal processor or teardown
+	// @see DestroyInstanceEntities, DeferEntitiesPendingDestruction
 	TArray<FMassEntityHandle> EntitiesPendingDestruction;
+
+	// Shared with commands from this life and detached when teardown takes its resources
+	TSharedPtr<UE::InstancedActors::FDeferredDespawnResources> DeferredDespawnResources;
 
 	// Represents the shared fragment registered with MassEntityManager, that points back to this UInstancedActorsData instance
 	TStructView<FInstancedActorsDataSharedFragment> SharedInstancedActorDataStruct;
 
-	// List of FInstancedActorsDelta's to apply to instances, replicated via fast array replication to clients.
-	// Formed at runtime via player actions and persisted / restored by game's persistence system
+	// Instance state changes replicated to clients, including destruction of pending injected records
+	// The plugin's persistence path saves and restores deltas only for cooked data
 	// @see Serialize
 	UPROPERTY(Replicated, SaveGame, Transient)
 	FInstancedActorsDeltaList InstanceDeltas;
@@ -619,6 +756,9 @@ private:
 		TWeakObjectPtr<AActor> Actor;
 	};
 	TArray<FSetReplicatedActorRequests> CachedSetReplicatedActorRequests;
+
+	// Keeps only the latest actor per instance while it waits for its entity
+	void CacheSetReplicatedActorRequest(FInstancedActorsInstanceIndex Instance, AActor& ReplicatedActor);
 };
 
 //-----------------------------------------------------------------------------

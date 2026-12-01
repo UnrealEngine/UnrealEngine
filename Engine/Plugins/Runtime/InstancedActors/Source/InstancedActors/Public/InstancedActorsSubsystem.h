@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/Set.h"
 #include "InstancedActorsDebug.h"
 #include "InstancedActorsManager.h"
 #include "GameplayTagContainer.h"
@@ -29,8 +30,8 @@ struct FExemplarActorData;
 } // UE::InstancedActors
 
 /**
- * Instanced Actor subsystem used to spawn AInstancedActorsManager's and populate their instance data.
- * It also keeps track of all InstancedActorDatas and can be queried for them
+ * Creates and populates managers in the editor, tracks registered managers and supports spatial queries at game time
+ * Routes injected instances to existing managers without loading cells or creating managers
  * @see AInstancedActorsManager
  */
 UCLASS(MinimalAPI, BlueprintType)
@@ -44,6 +45,31 @@ public:
 	INSTANCEDACTORS_API static UInstancedActorsSubsystem* Get(UObject* WorldContextObject);
 
 	INSTANCEDACTORS_API static UInstancedActorsSubsystem& GetChecked(UObject* WorldContextObject);
+
+	/**
+	 * Adds a server authored instance using a world space transform
+	 * Without TargetManager, selects a registered owner matching the configured class and saved cell
+	 * Prefers matching WP grid managers without data layers or content bundles, then those with either
+	 * Non-WP managers are considered last and only in the persistent level
+	 * Use TargetManager for non-WP managers in streamed sublevels
+	 * Missing or ambiguous owners return an invalid handle without loading or creating a manager
+	 * TargetManager selects an exact manager in this world, without fallback or a registration requirement
+	 * Rejects an explicit target registered with another subsystem
+	 * Both paths use the manager's normal injection validation and saved ownership bounds
+	 * @see AInstancedActorsManager::InjectActorInstance
+	 */
+	INSTANCEDACTORS_API FInstancedActorsInstanceHandle InjectActorInstance(TSubclassOf<AActor> SourceActorClass, FTransform WorldTransform,
+		const FInstancedActorsTagSet& AdditionalInstanceTags = FInstancedActorsTagSet(), AInstancedActorsManager* TargetManager = nullptr);
+
+	/**
+	 * Batch variant with one result per transform in input order, empty input does nothing
+	 * Invalid transforms reject the whole call, missing or ambiguous owners leave invalid handles
+	 * Selects owners before appending and accepts or rejects each owner's group independently
+	 * Owners removed or migrated by earlier callbacks are skipped without rerouting or rollback
+	 * @see InjectActorInstance, AInstancedActorsManager::InjectActorInstances
+	 */
+	INSTANCEDACTORS_API TArray<FInstancedActorsInstanceHandle> InjectActorInstances(TSubclassOf<AActor> SourceActorClass, TConstArrayView<FTransform> WorldTransforms,
+		const FInstancedActorsTagSet& AdditionalInstanceTags = FInstancedActorsTagSet(), AInstancedActorsManager* TargetManager = nullptr);
 
 #if WITH_EDITOR
 	/** 
@@ -81,11 +107,13 @@ public:
 	INSTANCEDACTORS_API void ForEachManager(const FBox& QueryBounds, TFunctionRef<bool(AInstancedActorsManager&)> InOperation
 		, TSubclassOf<AInstancedActorsManager> ManagerClass = AInstancedActorsManager::StaticClass()) const;
 	INSTANCEDACTORS_API void ForEachModifierVolume(const FBox& QueryBounds, TFunctionRef<bool(UInstancedActorsModifierVolumeComponent&)> InOperation) const;
+	// Game thread only, including read-only callbacks
 	INSTANCEDACTORS_API void ForEachInstance(const FBox& QueryBounds, TFunctionRef<bool(const FInstancedActorsInstanceHandle&
 		, const FTransform&, FInstancedActorsIterationContext&)> InOperation) const;
 
 	/** 
 	 * Checks whether there are any instanced actors representing ActorClass or its subclasses inside QueryBounds.
+	 * Game thread only
 	 * The check doesn't differentiate between hydrated and dehydrated actors (i.e. whether there's an actor instance 
 	 * associated with the instance or not).
 	 * @param bTestActorsIfSpawned if true then when an instance is found to overlap given bounds, and it has an actor
@@ -104,6 +132,19 @@ public:
 	 */
 	INSTANCEDACTORS_API FInstancedActorsManagerHandle AddManager(AInstancedActorsManager& Manager);
 	void RemoveManager(FInstancedActorsManagerHandle ManagerHandle);
+
+	/**
+	 * Schedule this manager's pending injection requests for Tick, without executing them
+	 * Game thread only, returns false if inactive, the manager is not registered here or has no pending requests
+	 */
+	INSTANCEDACTORS_API bool RequestDeferredInjectedInstanceWork(AInstancedActorsManager& Manager);
+
+	/**
+	 * Reindex this registered manager immediately after updating InstanceBounds, with no intervening callbacks
+	 * PreviousBounds must match the last indexed bounds, preserves registration and pending work
+	 * Game thread only, not a movement or streaming ownership update
+	 */
+	INSTANCEDACTORS_API void UpdateManagerSpatialIndex(const AInstancedActorsManager& Manager, const FBox& PreviousBounds);
 
 	FInstancedActorsModifierVolumeHandle AddModifierVolume(UInstancedActorsModifierVolumeComponent& ModifierVolume);
 	void RemoveModifierVolume(FInstancedActorsModifierVolumeHandle ModifierVolumeHandle);
@@ -267,6 +308,11 @@ protected:
 	using FManagersHashGridType = THierarchicalHashGrid2D</*Levels*/3, /*LevelRatio*/4, /*ItemIDType*/FInstancedActorsManagerHandle>;
 	FManagersHashGridType ManagersHashGrid;
 
+	// Fixed ownership cells for injection routing
+	FManagersHashGridType ManagerCellsHashGrid;
+	// Remove from the original bucket
+	TMap<int32, FManagersHashGridType::FCellLocation> ManagerCellLocations;
+
 	// Spatially indexed modifier volumes. TSparseArray used for stable indices which can be spatially indexed by THierarchicalHashGrid2D
 	TSparseArray<TWeakObjectPtr<UInstancedActorsModifierVolumeComponent>> ModifierVolumes;
 	using FModifierVolumesHashGridType = THierarchicalHashGrid2D</*Levels*/3, /*LevelRatio*/4, /*ItemIDType*/FInstancedActorsModifierVolumeHandle>;
@@ -315,4 +361,13 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<const UScriptStruct> SettingsType;
+
+private:
+	AInstancedActorsManager* FindInjectionManager(TSubclassOf<AActor> SourceActorClass, const FVector& Position, FName RequestedManagerGrid,
+		TConstArrayView<FInstancedActorsManagerHandle> CandidateManagers, bool bLogFailure = true) const;
+
+	// Managers own requests across registrations, this set only schedules them
+	TSet<TWeakObjectPtr<AInstancedActorsManager>> ManagersWithPendingInjectedInstanceWork;
+	void ExecutePendingDeferredInjectedInstanceWork();
+
 };

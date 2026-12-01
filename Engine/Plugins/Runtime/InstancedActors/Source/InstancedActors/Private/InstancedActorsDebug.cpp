@@ -160,11 +160,11 @@ void LogInstanceCountsOnScreen(const int32& DebugDrawMode, const AInstancedActor
 	if (ShouldDebugDraw(DebugDrawMode))
 	{
 		GEngine->AddOnScreenDebugMessage(INDEX_NONE, TimeToDisplay, Color, FString::Printf(TEXT("%s:"), *Manager.GetPathName()));
-		for (UInstancedActorsData* InstanceData : Manager.GetAllInstanceData())
+		Manager.ForEachInstanceData([TimeToDisplay, Color](UInstancedActorsData& InstanceData)
 		{
-			check(IsValid(InstanceData));
-			GEngine->AddOnScreenDebugMessage(INDEX_NONE, TimeToDisplay, Color, FString::Printf(TEXT("\t%d %s"), InstanceData->GetNumInstances(), *InstanceData->ActorClass->GetName()));
-		}
+			GEngine->AddOnScreenDebugMessage(INDEX_NONE, TimeToDisplay, Color, FString::Printf(TEXT("\t%d %s"), InstanceData.GetNumInstances(), *InstanceData.ActorClass->GetName()));
+			return true;
+		});
 	}
 }
 

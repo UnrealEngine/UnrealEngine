@@ -46,7 +46,7 @@ namespace UnrealBuildTool.Rules
 			}
 
 			SetupGameplayDebuggerSupport(Target);
-			SetupIrisSupport(Target);
+			SetupIrisSupport(Target, bAddAsPublicDependency: true);
 		}
 	}
 }
