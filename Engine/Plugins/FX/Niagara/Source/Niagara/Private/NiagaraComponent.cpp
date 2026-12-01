@@ -2110,9 +2110,24 @@ void UNiagaraComponent::GatherDebugHudStats(int32& ActiveEmitters, int32& TotalE
 void UNiagaraComponent::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 {
 	Super::GetResourceSizeEx(CumulativeResourceSize);
-	if (SystemInstanceController)
+
+	const FNiagaraSystemInstance* SystemInstance = SystemInstanceController.IsValid() ? SystemInstanceController->GetSystemInstance_Unsafe() : nullptr;
+	if (SystemInstance == nullptr)
 	{
-		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(SystemInstanceController->GetTotalBytesUsed());
+		return;
+	}
+
+	for (const FNiagaraEmitterInstanceRef& EmitterInstance : SystemInstance->GetEmitters())
+	{
+		const int64 EmitterBytes = EmitterInstance->GetTotalBytesUsed();
+		if (EmitterInstance->GetSimTarget() == ENiagaraSimTarget::GPUComputeSim)
+		{
+			CumulativeResourceSize.AddDedicatedVideoMemoryBytes(EmitterBytes);
+		}
+		else
+		{
+			CumulativeResourceSize.AddDedicatedSystemMemoryBytes(EmitterBytes);
+		}
 	}
 }
 
