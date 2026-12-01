@@ -4932,6 +4932,7 @@ bool MovieSceneToolHelpers::ExportToAnimSequence(UAnimSequence* AnimSequence, UA
 			RecordingSettings.bCheckDeltaTimeAtBeginning = false;
 			RecordingSettings.bSetRetargetSourceAsset = ExportOptions->bSetRetargetSourceAsset;
 			RecordingSettings.bRecordTransforms = ExportOptions->bExportTransforms;
+			RecordingSettings.bRecordVirtualBones = ExportOptions->bExportVirtualBones;
 			RecordingSettings.bRecordMorphTargets = ExportOptions->bExportMorphTargets;
 			RecordingSettings.bRecordAttributeCurves = ExportOptions->bExportAttributeCurves;
 			RecordingSettings.bRecordMaterialCurves = ExportOptions->bExportMaterialCurves;

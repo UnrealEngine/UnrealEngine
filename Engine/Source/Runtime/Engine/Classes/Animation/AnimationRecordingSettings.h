@@ -36,6 +36,7 @@ struct FAnimationRecordingSettings
 		, bCheckDeltaTimeAtBeginning(true)
 		, bSetRetargetSourceAsset(false)
 		, bRecordTransforms(true)
+		, bRecordVirtualBones(false)
 		, bRecordMorphTargets(true)
 		, bRecordAttributeCurves(true)
 		, bRecordMaterialCurves(true)
@@ -87,6 +88,10 @@ struct FAnimationRecordingSettings
 	/** Whether or not to record transforms */
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	bool bRecordTransforms;
+
+	/** Whether or not to record tracks for the skeleton's virtual bones. Virtual bones are computed procedurally, so they are not recorded by default */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	bool bRecordVirtualBones;
 
 	/** Whether or not to record morph targets */
 	UPROPERTY(EditAnywhere, Category = "Settings")

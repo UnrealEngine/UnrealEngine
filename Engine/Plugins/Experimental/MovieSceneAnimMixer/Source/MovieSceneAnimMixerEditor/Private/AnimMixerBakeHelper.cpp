@@ -178,12 +178,15 @@ bool ExportMixerToAnimSequence(
 	// -- Bone tracks --
 	if (ExportOptions->bExportTransforms)
 	{
-		for (int32 BoneIdx = 0; BoneIdx < NumSkeletonBones; ++BoneIdx)
+		// Only add tracks for virtual bones when explicitly requested
+		const int32 NumExportedBones = ExportOptions->bExportVirtualBones ? NumSkeletonBones : RefSkeleton.GetRawBoneNum();
+
+		for (int32 BoneIdx = 0; BoneIdx < NumExportedBones; ++BoneIdx)
 		{
 			Controller.AddBoneCurve(RefSkeleton.GetBoneName(BoneIdx), bTransact);
 		}
 
-		for (int32 BoneIdx = 0; BoneIdx < NumSkeletonBones; ++BoneIdx)
+		for (int32 BoneIdx = 0; BoneIdx < NumExportedBones; ++BoneIdx)
 		{
 			const FName BoneName = RefSkeleton.GetBoneName(BoneIdx);
 			const int32 LODIdx = SkeletonToLODMap[BoneIdx];

@@ -18,6 +18,7 @@ UAnimSeqExportOption::UAnimSeqExportOption(const FObjectInitializer& ObjectIniti
 void UAnimSeqExportOption::ResetToDefault()
 {
 	bExportTransforms = true;
+	bExportVirtualBones = false;
 	bExportMorphTargets = true;
 	bExportAttributeCurves = true;
 	bExportMaterialCurves = true;

@@ -157,6 +157,8 @@ public:
 	uint8 bSetRetargetSourceAsset : 1;
 	/** Whether or not to record transforms*/
 	uint8 bRecordTransforms : 1;
+	/** Whether or not to record tracks for virtual bones (they are computed procedurally, so off by default)*/
+	uint8 bRecordVirtualBones : 1;
 	/** Whether or not to record morph targets*/
 	uint8 bRecordMorphTargets : 1;
 	/** Whether or not to record attribute curves*/

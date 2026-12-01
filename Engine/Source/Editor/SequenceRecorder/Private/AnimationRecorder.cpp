@@ -53,6 +53,7 @@ FAnimationRecorder::FAnimationRecorder()
 	, InterpMode(ERichCurveInterpMode::RCIM_Linear)
 	, TangentMode(ERichCurveTangentMode::RCTM_Auto)
 	, AnimationSerializer(nullptr)
+	, bRecordVirtualBones(false)
 {
 	SetSampleRateAndLength(FAnimationRecordingSettings::DefaultSampleFrameRate, FAnimationRecordingSettings::DefaultMaximumLength);
 }
@@ -302,6 +303,8 @@ void FAnimationRecorder::StartRecord(USkeletalMeshComponent* Component, UAnimSeq
 	RecordedTimes.Empty();
 	
 	USkeleton* AnimSkeleton = AnimationObject->GetSkeleton();
+	// Only add tracks for virtual bones when explicitly requested
+	const int32 NumRecordedSkeletonBones = bRecordVirtualBones ? AnimSkeleton->GetReferenceSkeleton().GetNum() : AnimSkeleton->GetReferenceSkeleton().GetRawBoneNum();
 	// add all frames
 	for (int32 BoneIndex=0; BoneIndex <PreviousSpacesBases.Num(); ++BoneIndex)
 	{
@@ -310,7 +313,7 @@ void FAnimationRecorder::StartRecord(USkeletalMeshComponent* Component, UAnimSeq
 			Component->LeaderPoseComponent != nullptr ?
 			Component->LeaderPoseComponent->GetSkinnedAsset() :
 			Component->GetSkinnedAsset(), BoneIndex);
-		if (BoneTreeIndex != INDEX_NONE)
+		if (BoneTreeIndex != INDEX_NONE && BoneTreeIndex < NumRecordedSkeletonBones)
 		{
 			// add tracks for the bone existing
 			const FName BoneTreeName = AnimSkeleton->GetReferenceSkeleton().GetBoneName(BoneTreeIndex);
@@ -1267,6 +1270,7 @@ void FAnimRecorderInstance::InitInternal(USkeletalMeshComponent* InComponent, co
 	Recorder->bCheckDeltaTimeAtBeginning = Settings.bCheckDeltaTimeAtBeginning;
 	Recorder->AnimationSerializer = InAnimationSerializer;
 	Recorder->bRecordTransforms = Settings.bRecordTransforms;
+	Recorder->bRecordVirtualBones = Settings.bRecordVirtualBones;
 	Recorder->bRecordMorphTargets = Settings.bRecordMorphTargets;
 	Recorder->bRecordAttributeCurves = Settings.bRecordAttributeCurves;
 	Recorder->bRecordMaterialCurves = Settings.bRecordMaterialCurves;

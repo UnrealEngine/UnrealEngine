@@ -21,6 +21,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = Export)
 	bool bExportTransforms = true;
 
+	/** If enabled, export tracks for the skeleton's virtual bones. Virtual bones are computed procedurally, so they are not exported by default */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = Export)
+	bool bExportVirtualBones = false;
+
 	/** If enabled, export the morph targets from the animation */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = Export)
 	bool bExportMorphTargets = true;
