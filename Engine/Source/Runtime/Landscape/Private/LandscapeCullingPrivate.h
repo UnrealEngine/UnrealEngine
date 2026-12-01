@@ -16,6 +16,8 @@ constexpr static uint32 MIN_SECTION_SIZE_QUADS = 31u;
 constexpr static uint32 INDIRECT_ARGS_NUM_WORDS = 5u;
 constexpr static uint32 TILE_DATA_ENTRY_NUM_BYTES = 4u;
 constexpr static uint32 LANDSCAPE_TILE_NUM_INDICES = LANDSCAPE_TILE_QUADS * LANDSCAPE_TILE_QUADS * 6u;
+// Tile data entry of an item culled at setup, it has no range in the tile data
+constexpr static uint32 CPU_CULLING_NO_TILES = MAX_uint32;
 
 // Section data used by the CPU culling
 struct FCpuCullingSection
@@ -42,7 +44,7 @@ struct FPrelaunchedShadowSpan
 	FRHIBuffer* IndirectArgsBufferRHI;
 	FRHIBuffer* TileDataBufferRHI;
 	uint32 FirstItem;
-	uint32 FirstTileEntry;
+	uint32 FirstBatchItem;
 };
 
 // Copy of a job of a batched launch read by the culling task and the uploads, its sections and views are in the scratch of the launch (landscape.EnableGPUCullingShadows 2)
@@ -53,7 +55,6 @@ struct FCpuCullingTaskJob
 	uint32 NumSections;
 	uint32 NumViews;
 	uint32 FirstItem;
-	uint32 FirstTileEntry;
 	uint32 NumTilesSectionRow;
 	uint32 SubsectionSizeTiles;
 	uint32 NumTilesSection;
@@ -61,15 +62,18 @@ struct FCpuCullingTaskJob
 
 // Memory of a batched launch, reused frame to frame instead of graph allocations (landscape.EnableGPUCullingShadows 2).
 // Shared by the culling task, the uploads and the post execute callback: the task keeps it alive until it ends even if the graph is released without being executed.
-// The visible tiles of the items are packed, the upload copies them to the fixed range of each item.
+// The visible tiles of the items are packed, the upload copies them to the range of each item.
 struct FCpuCullingScratch
 {
 	TArray<FCpuCullingTaskJob> Jobs;
 	TArray<FCpuCullingSection> Sections;
 	TArray<FCpuCullingViewData> Views;
+	// First tile data entry of each item, CPU_CULLING_NO_TILES when culled at setup
+	TArray<uint32> ItemTileEntries;
 	TArray<uint32> TileData;
 	TArray<uint32> ItemFirstTile;
 	TArray<uint32> ItemNumVisibleTiles;
+	uint32 NumSmallLaunches = 0;
 };
 
 using FCpuCullingScratchRef = TSharedRef<FCpuCullingScratch, ESPMode::ThreadSafe>;
@@ -171,6 +175,8 @@ struct FCullingSystem
 	int32 ShadowCullingMode = 0;
 	// Buffers of the batched launches, kept alive until the next view family (landscape.EnableGPUCullingShadows 2)
 	TArray<FDispatchIntermediates> BatchDispatchIntermediates;
+	// ItemTileEntries of the batched launches of the view family, read when the arguments are registered
+	TArray<uint32> BatchItemTileEntries;
 	// Scratch memory of the culling tasks not in use, given back by the graph once executed (landscape.EnableGPUCullingShadows 2)
 	TArray<FCpuCullingScratchRef> FreeCpuCullingScratches;
 };
@@ -189,14 +195,14 @@ void ResetBatchedCpuCullingFrameData();
 void DispatchCullingBatched(FRDGBuilder& GraphBuilder, TConstArrayView<const FSceneView*> CullingViews, TConstArrayView<const FViewMatrices*> CullingViewMatrices, bool bMainViews);
 
 // Fills the arguments maps for the views culled for one landscape of a ViewState, implemented in LandscapeCullingCpu.cpp.
-// The items are view major from FirstItem, the tile data of an item is a fixed range of the section tiles from FirstTileEntry.
+// The items are view major from FirstItem, the tile data of an item starts at its ItemTileEntries entry, or without them at a fixed range of the section tiles.
 void RegisterViewArguments(
 	FCullingEntry& CullingEntry,
 	const FSceneView* View,
 	TConstArrayView<const FSceneView*> FilteredViews,
 	TConstArrayView<FIntPoint> SectionRenderCoords,
 	uint32 FirstItem,
-	uint32 FirstTileEntry,
+	TConstArrayView<uint32> ItemTileEntries,
 	FRHIBuffer* IndirectArgsBufferRHI,
 	FRHIBuffer* TileDataBufferRHI);
 

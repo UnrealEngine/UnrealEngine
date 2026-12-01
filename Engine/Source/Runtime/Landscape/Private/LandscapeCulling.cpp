@@ -744,7 +744,7 @@ static void DispatchCulling(FRDGBuilder& GraphBuilder, TConstArrayView<const FSc
 			DispatchIntermediates.IndirectArgsBuffer = ConvertToExternalAccessBuffer(GraphBuilder, IndirectArgsRDG, ERHIAccess::IndirectArgs);
 			DispatchIntermediates.TileDataBuffer = ConvertToExternalAccessBuffer(GraphBuilder, TileDataRDG, ERHIAccess::VertexOrIndexBuffer);
 
-			RegisterViewArguments(CullingEntry, View, FilteredViews, ViewStateIntermediates.SectionRenderCoords, 0u, 0u,
+			RegisterViewArguments(CullingEntry, View, FilteredViews, ViewStateIntermediates.SectionRenderCoords, 0u, {},
 				DispatchIntermediates.IndirectArgsBuffer->GetRHI(), DispatchIntermediates.TileDataBuffer->GetRHI());
 		}
 	}

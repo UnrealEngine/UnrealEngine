@@ -35,6 +35,7 @@ void ResetBatchedCpuCullingFrameData()
 		CullingEntry.PrelaunchedShadowSpans.Reset();
 	}
 	GCullingSystem.BatchDispatchIntermediates.Reset();
+	GCullingSystem.BatchItemTileEntries.Reset();
 }
 
 // Appends all the tiles of a range, used when the range is fully inside the frustum
@@ -65,16 +66,13 @@ static uint32 GetCpuCullingBufferItems(uint32 NumCullingItems)
 	return Align(NumCullingItems, 64u);
 }
 
-// Buffers only written by the CPU (landscape.EnableGPUCullingShadows 2): dynamic instead of static and no UAV.
-// RDG uploads lock them for write, on NVN a write lock of a static buffer allocates new memory every time
-// while a dynamic buffer recycles the memory it orphaned in the previous frames.
-// The batch buffers are kept until the next view family (BatchDispatchIntermediates), which is safe on NVN: the memory a dynamic buffer points to stays valid until its next lock
-// or its release, the allocation it orphans goes back to the free list of the buffer after the GPU fence of the frame. A kept buffer is out of the RDG pool,
-// so it is never locked again while the frame draws it. The buffers aren't transient either, RDG excludes the uploaded and non UAV buffers.
+// Buffers only written by the CPU (landscape.EnableGPUCullingShadows 2): static and no UAV.
+// On NVN a dynamic buffer would keep the memory each upload lock orphans in its own free list, a static buffer frees it after the GPU fence of the frame.
+// The batch buffers are kept until the next view family (BatchDispatchIntermediates): a kept buffer is out of the RDG pool, so it is never locked again
+// while the frame draws it. The buffers aren't transient either, RDG excludes the uploaded and non UAV buffers.
 static void MakeCpuCullingBufferDesc(FRDGBufferDesc& Desc)
 {
-	EnumRemoveFlags(Desc.Usage, EBufferUsageFlags::Static | EBufferUsageFlags::UnorderedAccess);
-	EnumAddFlags(Desc.Usage, EBufferUsageFlags::Dynamic);
+	EnumRemoveFlags(Desc.Usage, EBufferUsageFlags::UnorderedAccess);
 }
 
 // Writes the draw arguments of the items culled on the CPU
@@ -95,9 +93,9 @@ struct FCpuCullingBatchJob
 	// Views to register, can be empty when the caller registers the items itself
 	TArray<const FSceneView*, TInlineAllocator<8>> Views;
 	TArray<const FViewMatrices*, TInlineAllocator<8>> ViewMatrices;
-	// Set by LaunchCpuCullingBatch: first item and first tile data entry of the job in the batch buffers
+	// Set by LaunchCpuCullingBatch: first item of the job in the batch buffers and in GCullingSystem.BatchItemTileEntries
 	uint32 FirstItem = 0;
-	uint32 FirstTileEntry = 0;
+	uint32 FirstBatchItem = 0;
 	// Buffers of the job items
 	FRHIBuffer* IndirectArgsBufferRHI = nullptr;
 	FRHIBuffer* TileDataBufferRHI = nullptr;
@@ -112,6 +110,22 @@ static void MakeCpuCullingViewData(const FViewMatrices& ViewMatrices, FCpuCullin
 
 // The row ranges are solved in double and the divisions round: the range is widened by a fraction of a tile before taking the integer tiles
 constexpr static double CPU_CULLING_ROW_MARGIN = 1.0 / 64.0;
+
+// Frustum planes of a clip matrix, scaled to a largest linear element of 1: GetViewFrustumBounds skips the planes with a normal shorter than UE_DELTA,
+// a plane is only skipped when its normal is degenerate, not because the projection has small values (large ortho shadow views).
+// The normals come from the first three rows, the translation row only sets the plane distances.
+static void GetCpuCullingFrustum(FConvexVolume& Frustum, const FMatrix& ToClip, bool bNearClip)
+{
+	double MaxElement = 0.0;
+	for (int32 Row = 0; Row < 3; ++Row)
+	{
+		for (int32 Column = 0; Column < 4; ++Column)
+		{
+			MaxElement = FMath::Max(MaxElement, FMath::Abs(ToClip.M[Row][Column]));
+		}
+	}
+	GetViewFrustumBounds(Frustum, MaxElement > 0.0 ? ToClip * (1.0 / MaxElement) : ToClip, bNearClip, true);
+}
 
 // Culls one item of a batched launch with the frustum planes in section local space (FConvexVolume), like the renderer culls its primitives.
 // Conservative like the clip space tests of BuildLandscapeTileDataCS: a tile touching the frustum is always kept.
@@ -130,22 +144,7 @@ static uint32 CullBatchedItemCpu(
 	// The near plane is only tested with near clipping (main views). The far plane of an infinite projection has no normal and is skipped by the extraction.
 	// All the projections are reversed Z (FShadowProjectionMatrix included): GetViewFrustumBounds skips the near plane (z = 1, light side) for the shadow views,
 	// their casters are clamped to it by the depth vertex shader (pancaking), and the far plane (z = 0) is tested like BoxCullFrustumOrtho does.
-	// The extraction skips the planes with a normal shorter than UE_DELTA. The clip tests are homogeneous, so the matrix is scaled to a largest element of 1:
-	// a plane is only skipped when its normal is degenerate, not because the section local projection has small values (far ortho shadow views).
-	FMatrix LocalToClip = Section.LocalToWorld.ConcatTranslation(ViewData.PreViewTranslation) * ViewData.TranslatedWorldToClip;
-	double MaxElement = 0.0;
-	for (int32 Row = 0; Row < 4; ++Row)
-	{
-		for (int32 Column = 0; Column < 4; ++Column)
-		{
-			MaxElement = FMath::Max(MaxElement, FMath::Abs(LocalToClip.M[Row][Column]));
-		}
-	}
-	if (MaxElement > 0.0)
-	{
-		LocalToClip = LocalToClip * (1.0 / MaxElement);
-	}
-	GetViewFrustumBounds(Frustum, LocalToClip, bNearClip, true);
+	GetCpuCullingFrustum(Frustum, Section.LocalToWorld.ConcatTranslation(ViewData.PreViewTranslation) * ViewData.TranslatedWorldToClip, bNearClip);
 
 	// Boxes of the section and of a tile, padded in X and Y by the neighbor LOD extent like in BuildLandscapeTileDataCS.
 	// Like BuildLandscapeTileDataCS, the height is the section bounds: a world position offset of the landscape material is not covered.
@@ -223,7 +222,8 @@ static uint32 CullBatchedItemCpu(
 }
 
 // One task and one pair of buffers for all the jobs, the items of the jobs follow each other in the buffers (landscape.EnableGPUCullingShadows 2).
-// The task writes the visible tiles packed in a scratch reused frame to frame, the upload copies them to the fixed range of each item.
+// The task writes the visible tiles packed in a scratch reused frame to frame, the upload copies them to the range of each item.
+// The range of an item is all the tiles of its section, the items whose section box is outside the view get none.
 // The task, the uploads and the post execute callback share the scratch: no graph allocation is read by the task, so it stays valid if the graph is released
 // without being executed, and no setup task is needed. The callback gives the scratch back once the graph is executed.
 static void LaunchCpuCullingBatch(FRDGBuilder& GraphBuilder, TArrayView<FCpuCullingBatchJob> Jobs, bool bNearClip)
@@ -236,6 +236,7 @@ static void LaunchCpuCullingBatch(FRDGBuilder& GraphBuilder, TArrayView<FCpuCull
 	Scratch->Jobs.Reset();
 	Scratch->Sections.Reset();
 	Scratch->Views.Reset();
+	Scratch->ItemTileEntries.Reset();
 
 	uint32 NumCullingItems = 0;
 	uint32 NumTileEntries = 0;
@@ -255,7 +256,6 @@ static void LaunchCpuCullingBatch(FRDGBuilder& GraphBuilder, TArrayView<FCpuCull
 		TaskJob.NumSections = NumCullingSections;
 		TaskJob.NumViews = NumCullingViews;
 		TaskJob.FirstItem = NumCullingItems;
-		TaskJob.FirstTileEntry = NumTileEntries;
 
 		// The sections belong to the frame intermediates and the views to the caller, the task reads copies
 		TaskJob.FirstSection = Scratch->Sections.Num();
@@ -267,24 +267,47 @@ static void LaunchCpuCullingBatch(FRDGBuilder& GraphBuilder, TArrayView<FCpuCull
 		}
 
 		Job.FirstItem = TaskJob.FirstItem;
-		Job.FirstTileEntry = TaskJob.FirstTileEntry;
+		Job.FirstBatchItem = GCullingSystem.BatchItemTileEntries.Num() + TaskJob.FirstItem;
 		NumCullingItems += NumCullingSections * NumCullingViews;
-		NumTileEntries += TaskJob.NumTilesSection * NumCullingSections * NumCullingViews;
 		MaxNumTilesSection = FMath::Max(MaxNumTilesSection, TaskJob.NumTilesSection);
-	}
 
-	// The tile data is sized by the task, packed tiles never go past the fixed ranges of the items
+		// Section box of CullBatchedItemCpu in translated world space: a section the task would keep is kept
+		const double SectionHalfSize = TaskJob.NumTilesSectionRow * LANDSCAPE_TILE_QUADS * 0.5;
+		FConvexVolume Frustum;
+		for (const FCpuCullingViewData& ViewData : MakeArrayView(Scratch->Views.GetData() + TaskJob.FirstView, NumCullingViews))
+		{
+			GetCpuCullingFrustum(Frustum, ViewData.TranslatedWorldToClip, bNearClip);
+			for (const FCpuCullingSection& Section : ViewStateIntermediates.CpuSections)
+			{
+				const FVector Center(SectionHalfSize, SectionHalfSize, Section.LocalZ);
+				const FVector Extent(SectionHalfSize + Section.NeighborLODExtent, SectionHalfSize + Section.NeighborLODExtent, Section.HalfHeight);
+				const FBox Box = FBox(Center - Extent, Center + Extent).TransformBy(Section.LocalToWorld).ShiftBy(ViewData.PreViewTranslation);
+				if (Frustum.IntersectBox(Box.GetCenter(), Box.GetExtent()))
+				{
+					Scratch->ItemTileEntries.Add(NumTileEntries);
+					NumTileEntries += TaskJob.NumTilesSection;
+				}
+				else
+				{
+					Scratch->ItemTileEntries.Add(CPU_CULLING_NO_TILES);
+				}
+			}
+		}
+	}
+	GCullingSystem.BatchItemTileEntries.Append(Scratch->ItemTileEntries);
+
+	// The tile data is sized by the task, packed tiles never go past the ranges of the items
 	Scratch->ItemFirstTile.SetNumUninitialized(NumCullingItems, EAllowShrinking::No);
 	Scratch->ItemNumVisibleTiles.SetNumUninitialized(NumCullingItems, EAllowShrinking::No);
 
 	UE::Tasks::FTask CullingTask = UE::Tasks::Launch(TEXT("LandscapeCulling.CullOnCpuBatch"),
-		[Scratch, NumTileEntries, bNearClip]()
+		[Scratch, bNearClip]()
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_LandscapeCulling_CullBatchedTask);
 
-			// The memory is kept for the next frames
+			// Grows with the visible tiles, the memory is kept for the next frames
 			TArray<uint32>& TileData = Scratch->TileData;
-			TileData.SetNumUninitialized(NumTileEntries, EAllowShrinking::No);
+			TileData.Reset();
 			FConvexVolume Frustum;
 			uint32 NumWrittenTiles = 0;
 			for (const FCpuCullingTaskJob& Job : Scratch->Jobs)
@@ -292,20 +315,42 @@ static void LaunchCpuCullingBatch(FRDGBuilder& GraphBuilder, TArrayView<FCpuCull
 				const uint32 NumJobItems = Job.NumSections * Job.NumViews;
 				for (uint32 JobItemIdx = 0; JobItemIdx < NumJobItems; ++JobItemIdx)
 				{
+					const uint32 ItemIdx = Job.FirstItem + JobItemIdx;
+					Scratch->ItemFirstTile[ItemIdx] = NumWrittenTiles;
+					Scratch->ItemNumVisibleTiles[ItemIdx] = 0;
+					if (Scratch->ItemTileEntries[ItemIdx] == CPU_CULLING_NO_TILES)
+					{
+						continue;
+					}
+
 					const FCpuCullingSection& Section = Scratch->Sections[Job.FirstSection + JobItemIdx % Job.NumSections];
 					const FCpuCullingViewData& ViewData = Scratch->Views[Job.FirstView + JobItemIdx / Job.NumSections];
+					if ((uint32)TileData.Num() < NumWrittenTiles + Job.NumTilesSection)
+					{
+						TileData.SetNumUninitialized(NumWrittenTiles + Job.NumTilesSection, EAllowShrinking::No);
+					}
 					const uint32 NumVisibleTiles = CullBatchedItemCpu(Section, ViewData, Frustum, TileData.GetData() + NumWrittenTiles,
 						Job.NumTilesSectionRow, Job.SubsectionSizeTiles, bNearClip);
 
-					const uint32 ItemIdx = Job.FirstItem + JobItemIdx;
-					Scratch->ItemFirstTile[ItemIdx] = NumWrittenTiles;
 					Scratch->ItemNumVisibleTiles[ItemIdx] = NumVisibleTiles;
 					NumWrittenTiles += NumVisibleTiles;
 				}
 			}
+
+			// Gives back the memory of a peak after 30 launches in a row below a quarter of it (64 KB minimum): the scratches are shared by launches of different sizes
+			if ((uint32)TileData.Max() <= FMath::Max(4u * NumWrittenTiles, 16384u))
+			{
+				Scratch->NumSmallLaunches = 0;
+			}
+			else if (++Scratch->NumSmallLaunches >= 30)
+			{
+				Scratch->NumSmallLaunches = 0;
+				TileData.SetNumUninitialized(NumWrittenTiles, EAllowShrinking::No);
+				TileData.Shrink();
+			}
 		}, UE::Tasks::ETaskPriority::High);
 
-	// Rounded number of items and dynamic buffers
+	// Rounded number of items
 	const uint32 NumBufferItems = GetCpuCullingBufferItems(NumCullingItems);
 	const uint32 NumBufferTileEntries = GetCpuCullingBufferItems(FMath::DivideAndRoundUp(NumTileEntries, MaxNumTilesSection)) * MaxNumTilesSection;
 	FRDGBufferDesc IndirectArgsDesc = FRDGBufferDesc::CreateIndirectDesc(INDIRECT_ARGS_NUM_WORDS * NumBufferItems);
@@ -322,20 +367,18 @@ static void LaunchCpuCullingBatch(FRDGBuilder& GraphBuilder, TArrayView<FCpuCull
 		check(InDataSize >= NumCullingItems * sizeof(FRHIDrawIndexedIndirectParameters));
 		WriteCpuCullingIndirectArgs(InData, Scratch->ItemNumVisibleTiles.GetData(), NumCullingItems);
 	});
-	GraphBuilder.QueueBufferUpload(TileDataRDG, [CullingTask, Scratch, NumTileEntries](void* InData, uint32 InDataSize)
+	GraphBuilder.QueueBufferUpload(TileDataRDG, [CullingTask, Scratch, NumCullingItems, NumTileEntries](void* InData, uint32 InDataSize)
 	{
 		CullingTask.Wait();
 		check(InDataSize >= NumTileEntries * TILE_DATA_ENTRY_NUM_BYTES);
 		// Only the visible tiles of each item range are written, the rest of the range is never read by the draws
 		uint32* TileData = static_cast<uint32*>(InData);
 		const uint32* PackedTileData = Scratch->TileData.GetData();
-		for (const FCpuCullingTaskJob& Job : Scratch->Jobs)
+		for (uint32 ItemIdx = 0; ItemIdx < NumCullingItems; ++ItemIdx)
 		{
-			const uint32 NumJobItems = Job.NumSections * Job.NumViews;
-			for (uint32 JobItemIdx = 0; JobItemIdx < NumJobItems; ++JobItemIdx)
+			if (Scratch->ItemNumVisibleTiles[ItemIdx] > 0)
 			{
-				const uint32 ItemIdx = Job.FirstItem + JobItemIdx;
-				FMemory::Memcpy(TileData + Job.FirstTileEntry + Job.NumTilesSection * JobItemIdx, PackedTileData + Scratch->ItemFirstTile[ItemIdx],
+				FMemory::Memcpy(TileData + Scratch->ItemTileEntries[ItemIdx], PackedTileData + Scratch->ItemFirstTile[ItemIdx],
 					Scratch->ItemNumVisibleTiles[ItemIdx] * sizeof(uint32));
 			}
 		}
@@ -376,13 +419,14 @@ void RegisterViewArguments(
 	TConstArrayView<const FSceneView*> FilteredViews,
 	TConstArrayView<FIntPoint> SectionRenderCoords,
 	uint32 FirstItem,
-	uint32 FirstTileEntry,
+	TConstArrayView<uint32> ItemTileEntries,
 	FRHIBuffer* IndirectArgsBufferRHI,
 	FRHIBuffer* TileDataBufferRHI)
 {
 	const uint32 ViewStateKey = View->GetViewKey();
 	const uint32 NumCullingSections = SectionRenderCoords.Num();
 	const uint32 NumTilesSection = CullingEntry.GetNumTilesSection();
+	check(ItemTileEntries.IsEmpty() || ItemTileEntries.Num() >= FilteredViews.Num() * (int32)NumCullingSections);
 
 	// Create a map for each view+section combo to its draw args
 	for (int32 ViewIdx = 0; ViewIdx < FilteredViews.Num(); ++ViewIdx)
@@ -401,7 +445,9 @@ void RegisterViewArguments(
 			Args.TileDataVertexBuffer = TileDataBufferRHI;
 			// offsets are in bytes
 			Args.IndirectArgsOffset = (4u * INDIRECT_ARGS_NUM_WORDS) * (FirstItem + ItemIdx);
-			Args.TileDataOffset = TILE_DATA_ENTRY_NUM_BYTES * (FirstTileEntry + NumTilesSection * ItemIdx);
+			// A culled item draws no instance, its offset is never read
+			const uint32 TileEntry = ItemTileEntries.IsEmpty() ? NumTilesSection * ItemIdx : ItemTileEntries[ItemIdx];
+			Args.TileDataOffset = TILE_DATA_ENTRY_NUM_BYTES * (TileEntry == CPU_CULLING_NO_TILES ? 0u : TileEntry);
 		}
 	}
 }
@@ -434,7 +480,7 @@ static void ClaimPrelaunchedShadowSpans(
 		// One view per span, its items are the sections of the view
 		Span->bClaimed = true;
 		RegisterViewArguments(CullingEntry, View, FilteredViews.Slice(ViewIdx, 1), CullingEntry.IntermediateData[ViewStateIdx].SectionRenderCoords,
-			Span->FirstItem, Span->FirstTileEntry, Span->IndirectArgsBufferRHI, Span->TileDataBufferRHI);
+			Span->FirstItem, MakeArrayView(GCullingSystem.BatchItemTileEntries).Mid(Span->FirstBatchItem), Span->IndirectArgsBufferRHI, Span->TileDataBufferRHI);
 	}
 }
 
@@ -502,7 +548,7 @@ void DispatchCullingBatched(
 	for (const FCpuCullingBatchJob& Job : Jobs)
 	{
 		RegisterViewArguments(*Job.CullingEntry, GCullingSystem.Views[Job.ViewStateIdx], Job.Views, Job.CullingEntry->IntermediateData[Job.ViewStateIdx].SectionRenderCoords,
-			Job.FirstItem, Job.FirstTileEntry, Job.IndirectArgsBufferRHI, Job.TileDataBufferRHI);
+			Job.FirstItem, MakeArrayView(GCullingSystem.BatchItemTileEntries).Mid(Job.FirstBatchItem), Job.IndirectArgsBufferRHI, Job.TileDataBufferRHI);
 	}
 }
 
@@ -563,7 +609,7 @@ void PreLaunchShadowViews(FRDGBuilder& GraphBuilder, TConstArrayView<const FScen
 		Span.IndirectArgsBufferRHI = Job.IndirectArgsBufferRHI;
 		Span.TileDataBufferRHI = Job.TileDataBufferRHI;
 		Span.FirstItem = Job.FirstItem;
-		Span.FirstTileEntry = Job.FirstTileEntry;
+		Span.FirstBatchItem = Job.FirstBatchItem;
 	}
 }
 
