@@ -234,7 +234,8 @@ groupshared float3	GroupSkinnedPosition[NANITE_MAX_CLUSTER_VERTICES];
 	#define RECOMPUTE_ACCUM_SKINNED_OFFSET	3u
 #endif
 groupshared int		GroupAccum[NANITE_MAX_CLUSTER_VERTICES * RECOMPUTE_ACCUM_COMPONENTS];
-groupshared uint	GroupFanKey[NANITE_MAX_CLUSTER_VERTICES];		// Sum of out-edge neighbor hashes minus sum of in-edge neighbor hashes
+groupshared uint	GroupFanKeyOut[NANITE_MAX_CLUSTER_VERTICES];	// Sum of out-edge neighbor hashes
+groupshared uint	GroupFanKeyIn[NANITE_MAX_CLUSTER_VERTICES];		// Sum of in-edge neighbor hashes
 groupshared uint	GroupEligibleMask[RECOMPUTE_ELIGIBLE_WORDS];		// Vertex used by a recompute material triangle
 
 void StoreRecomputedNormal(uint NormalOffset, uint VertIndex, uint2 Value)
@@ -283,12 +284,13 @@ void AccumulateFace(float3 P0, float3 P1, float3 P2, uint3 Indices, uint Compone
 	}
 }
 
-// A fan is closed when the multiset of out-edge neighbors equals the multiset of in-edge neighbors,
-// tested as (sum of out-edge hashes - sum of in-edge hashes) == 0 in a single accumulator
+// A fan is closed when the multiset of out-edge neighbors equals the multiset of in-edge neighbors, tested as
+// sum of out-edge hashes == sum of in-edge hashes. The two sums are kept in separate accumulators: a single accumulator with a
+// negated (0 - hash) atomic operand makes some GPU drivers fail to create the pipeline (E_OUTOFMEMORY).
 void AddDirectedEdge(uint From, uint To)
 {
-	InterlockedAdd(GroupFanKey[From], RecomputeTangentsHash(To + 1u));
-	InterlockedAdd(GroupFanKey[To], 0u - RecomputeTangentsHash(From + 1u));
+	InterlockedAdd(GroupFanKeyOut[From], RecomputeTangentsHash(To + 1u));
+	InterlockedAdd(GroupFanKeyIn[To], RecomputeTangentsHash(From + 1u));
 }
 
 void MarkVertexEligible(uint VertIndex)
@@ -475,7 +477,8 @@ void Recompute(uint GroupId : SV_GroupID, uint GroupThreadId : SV_GroupThreadID)
 			{
 				GroupAccum[VertIndex * RECOMPUTE_ACCUM_COMPONENTS + Component] = 0;
 			}
-			GroupFanKey[VertIndex] = 0u;
+			GroupFanKeyOut[VertIndex] = 0u;
+			GroupFanKeyIn[VertIndex] = 0u;
 		}
 	}
 	if (GroupThreadId < RECOMPUTE_ELIGIBLE_WORDS)
@@ -540,7 +543,7 @@ void Recompute(uint GroupId : SV_GroupID, uint GroupThreadId : SV_GroupThreadID)
 		const int3 SkinnedSum = int3(GroupAccum[SkinnedBase + 0u], GroupAccum[SkinnedBase + 1u], GroupAccum[SkinnedBase + 2u]);
 		const float3 ImportedNormal = ThreadImportedNormal[VertSlot];
 
-		const bool bClosedFan = GroupFanKey[VertIndex] == 0u;
+		const bool bClosedFan = GroupFanKeyOut[VertIndex] == GroupFanKeyIn[VertIndex];
 		if (!bClosedFan)
 		{
 			AddStat(STATE_STAT_OPEN_FANS);
