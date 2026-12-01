@@ -3543,9 +3543,19 @@ int32 UMetaHumanPerformance::GetTotalPipelineStage() const
 
 USkeletalMesh* UMetaHumanPerformance::GetHeadMesh() const
 {
-	if (VisualizationObject && OnGetHeadMeshDelegate.IsBound())
+	if (VisualizationObject)
 	{
-		return OnGetHeadMeshDelegate.Execute(); // JGC Will this work in scripting if no editor is present???
+		if (OnGetHeadMeshDelegate.IsBound())
+		{
+			return OnGetHeadMeshDelegate.Execute();
+		}
+
+		// The delegate is only bound while a Performance editor is open. Scripted or batch exports have no editor,
+		// so a Skeletal Mesh visualization object is used directly, which is the mesh the editor would return.
+		if (USkeletalMesh* VisualizationSkeletalMesh = Cast<USkeletalMesh>(VisualizationObject))
+		{
+			return VisualizationSkeletalMesh;
+		}
 	}
 
 	if (Identity != nullptr)
