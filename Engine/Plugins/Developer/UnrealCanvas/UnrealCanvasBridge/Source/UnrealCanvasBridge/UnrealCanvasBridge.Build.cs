@@ -7,6 +7,9 @@ public class UnrealCanvasBridge : ModuleRules
 {
 	public UnrealCanvasBridge(ReadOnlyTargetRules Target) : base(Target)
 	{
+		// UE_PYTHON_DIR: the engine's Python folder for this build (include path only: Python isn't linked)
+		PrivateIncludePathModuleNames.Add("Python3");
+
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
 		PublicDependencyModuleNames.AddRange(new string[]

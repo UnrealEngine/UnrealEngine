@@ -102,6 +102,8 @@ namespace UE::PythonScriptPlugin::Tests::Interfaces
 		Test.AddExpectedError(TEXT("Traceback"), EAutomationExpectedErrorFlags::Contains, 0);
 		Test.AddExpectedError(TEXT("File \""), EAutomationExpectedErrorFlags::Contains, 0);
 		Test.AddExpectedError(TEXT("generate_class"), EAutomationExpectedErrorFlags::Contains, 0);
+		// Python 3.13+ tracebacks can add a marker line (e.g. "    ~~~~^^^^") under a frame's source line; older versions never print it
+		Test.AddExpectedMessage(TEXT("\\s*[~^]+\\s*"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Exact, -1, true);
 	}
 
 	static const TCHAR* ImplementerSource = TEXT(

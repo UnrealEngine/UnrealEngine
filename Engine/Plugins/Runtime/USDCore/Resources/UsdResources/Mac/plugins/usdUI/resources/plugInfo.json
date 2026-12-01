@@ -62,7 +62,7 @@
                     }
                 }
             }, 
-            "LibraryPath": "../../../../../../../Plugins/Runtime/USDCore/Source/ThirdParty/USD/Mac/lib/libusd_usdUI.dylib", 
+            "LibraryPath": "../../../../../../../Plugins/Runtime/USDCore/Source/ThirdParty/USD/3.13/Mac/lib/libusd_usdUI.dylib", 
             "Name": "usdUI", 
             "ResourcePath": "resources", 
             "Root": "..", 

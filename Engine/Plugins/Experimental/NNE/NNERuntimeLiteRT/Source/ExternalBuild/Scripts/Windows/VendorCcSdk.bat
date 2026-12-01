@@ -43,7 +43,8 @@ IF /I "%CXX_VERSION:~0,1%"=="v" SET "CXX_VERSION=%CXX_VERSION:~1%"
 SET "CMAKELISTS=%CXX_ROOT%\%CXX_VERSION%\CMakeLists.txt"
 
 REM Prefer the engine's bundled Python; fall back to PATH.
-SET "PYTHON=%ENGINE_ROOT%\Binaries\ThirdParty\Python3\Win64\python.exe"
+CALL "%ENGINE_ROOT%\Source\ThirdParty\Python3\PythonVersions.bat" Win64 >NUL 2>&1
+SET "PYTHON=%PYTHON_EXE%"
 IF NOT EXIST "%PYTHON%" SET "PYTHON=python"
 
 ECHO.

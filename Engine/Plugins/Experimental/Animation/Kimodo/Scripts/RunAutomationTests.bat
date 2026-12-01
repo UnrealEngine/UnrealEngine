@@ -12,14 +12,17 @@ if not exist "%RUNNER%" (
 
 set "SEARCH_DIR=%~dp0"
 :find_engine
-if exist "%SEARCH_DIR%Engine\Binaries\ThirdParty\Python3\Win64\python.exe" goto found_engine
+if exist "%SEARCH_DIR%Engine\Source\ThirdParty\Python3\PythonVersions.bat" goto found_engine
 for %%I in ("%SEARCH_DIR%..") do set "PARENT_DIR=%%~fI\"
 if /I "%PARENT_DIR%"=="%SEARCH_DIR%" goto no_engine
 set "SEARCH_DIR=%PARENT_DIR%"
 goto find_engine
 
 :found_engine
-set "PYTHON=%SEARCH_DIR%Engine\Binaries\ThirdParty\Python3\Win64\python.exe"
+rem The engine's Python at the version PythonVersions.txt selects
+call "%SEARCH_DIR%Engine\Source\ThirdParty\Python3\PythonVersions.bat" Win64 >nul
+if errorlevel 1 exit /b 2
+set "PYTHON=%PYTHON_EXE%"
 
 rem A first argument that is empty or an option means no filter was given, so the Kimodo tests run.
 set "FIRST_ARG=%~1"

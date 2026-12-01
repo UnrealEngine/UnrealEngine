@@ -84,7 +84,8 @@ FOR %%I IN ("%SCRIPT_DIR%..\..\..\..")             DO SET "PLUGIN_ROOT=%%~fI"
 FOR %%I IN ("%SCRIPT_DIR%..\..\..\..\..\..\..\..") DO SET "ENGINE_ROOT=%%~fI"
 SET "PY=%SCRIPT_DIR%verify_artifacts.py"
 
-SET "PYTHON=%ENGINE_ROOT%\Binaries\ThirdParty\Python3\Win64\python.exe"
+CALL "%ENGINE_ROOT%\Source\ThirdParty\Python3\PythonVersions.bat" Win64 >NUL 2>&1
+SET "PYTHON=%PYTHON_EXE%"
 IF NOT EXIST "%PYTHON%" SET "PYTHON=python"
 
 SET "LITERT_VERSION=%M_LiteRT_GitTag%"

@@ -11,7 +11,7 @@
                     "SdrParserPlugin": {}
                 }
             },
-            "LibraryPath": "../../../../../../../Plugins/Runtime/USDCore/Source/ThirdParty/USD/Mac/lib/libusd_sdr.dylib", 
+            "LibraryPath": "../../../../../../../Plugins/Runtime/USDCore/Source/ThirdParty/USD/3.13/Mac/lib/libusd_sdr.dylib", 
             "Name": "sdr", 
             "ResourcePath": "resources", 
             "Root": "..", 

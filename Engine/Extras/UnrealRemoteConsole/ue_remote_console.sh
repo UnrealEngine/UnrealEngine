@@ -30,11 +30,15 @@ fi
 # Find a bootstrap interpreter. Prefer the UE-bundled Python (this script lives
 # at Engine/Extras/UnrealRemoteConsole), then fall back to the system.
 find_python() {
-    local ue_py="$SCRIPT_DIR/../../Binaries/ThirdParty/Python3/Mac/bin/python3"
-    if [ ! -x "$ue_py" ]; then
-        ue_py="$SCRIPT_DIR/../../Binaries/ThirdParty/Python3/Linux/bin/python3"
+    local ue_py=""
+    local versions="$SCRIPT_DIR/../../Source/ThirdParty/Python3/python_versions.sh"
+    if [ -f "$versions" ]; then
+        local plat=Linux
+        [ "$(uname)" = "Darwin" ] && plat=Mac
+        . "$versions"
+        python_versions $plat >/dev/null 2>&1 && ue_py="$PYTHON_EXE"
     fi
-    if [ -x "$ue_py" ]; then echo "$ue_py"; return 0; fi
+    if [ -n "$ue_py" ] && [ -x "$ue_py" ]; then echo "$ue_py"; return 0; fi
     if command -v python3 >/dev/null 2>&1; then command -v python3; return 0; fi
     if command -v python  >/dev/null 2>&1; then command -v python;  return 0; fi
     return 1

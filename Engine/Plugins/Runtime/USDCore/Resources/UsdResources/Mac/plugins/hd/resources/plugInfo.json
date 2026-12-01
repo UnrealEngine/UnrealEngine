@@ -2,7 +2,7 @@
     "Plugins": [
         {
             "Info": {},
-            "LibraryPath": "../../../../../../../Plugins/Runtime/USDCore/Source/ThirdParty/USD/Mac/lib/libusd_hd.dylib",
+            "LibraryPath": "../../../../../../../Plugins/Runtime/USDCore/Source/ThirdParty/USD/3.13/Mac/lib/libusd_hd.dylib",
             "Name": "hd",
             "ResourcePath": "resources",
             "Root": "..",

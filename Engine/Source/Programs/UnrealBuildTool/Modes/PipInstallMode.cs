@@ -185,7 +185,7 @@ namespace UnrealBuildTool.Modes
 	{
 		// Don't bother to re-install pip install tools if this version is already installed
 		// NOTE: This version must also be changed in PipInstall.cpp in order to support editor startup process
-		private const string PipInstallUtilsVer = "0.1.5";
+		private const string PipInstallUtilsVer = "0.1.6";
 
 		// Generated from enabled plugins list
 		private const string PluginsListingFilename = "pyreqs_plugins.list";
@@ -641,7 +641,7 @@ namespace UnrealBuildTool.Modes
 		public bool CheckPipInstallUtils()
 		{
 			// Verify that correct version of pip install utils is already available
-			string args = $"-c \"import pkg_resources;dist=pkg_resources.working_set.find(pkg_resources.Requirement.parse('ue-pipinstall-utils'));exit(dist.version!='{PipInstallUtilsVer}' if dist is not None else 1)\"";
+			string args = $"-c \"import importlib.metadata as m;exit(next((d.version for d in m.distributions(name='ue-pipinstall-utils')),None)!='{PipInstallUtilsVer}')\"";
 			using IBaseCmdProgressLogger cmdLogger = new PythonCmdLogger(_logger);
 			return (RunPythonVenv(args, cmdLogger) == 0);
 		}
@@ -709,7 +709,7 @@ namespace UnrealBuildTool.Modes
 			}
 
 			DirectoryReference engineDir = Unreal.EngineDirectory;
-			DirectoryReference pythonSDKRoot = DirectoryReference.Combine(engineDir, "Binaries", "ThirdParty", "Python3", _targetPlatform.ToString());
+			DirectoryReference pythonSDKRoot = GetEnginePythonDirectory(_targetPlatform.ToString());
 
 			FileReference pythonSDKFile = FileReference.Combine(pythonSDKRoot, "PythonSDKRoot.txt");
 			if (FileReference.Exists(pythonSDKFile))
@@ -723,6 +723,19 @@ namespace UnrealBuildTool.Modes
 			}
 
 			return GetBaseInterpreter(pythonSDKRoot, _targetPlatform);
+		}
+
+		/// <summary>
+		/// The engine's checked-in Python runtime folder for platformDir, from PythonVersions.txt
+		/// </summary>
+		static DirectoryReference GetEnginePythonDirectory(string platformDir)
+		{
+			DirectoryReference? dir = EnginePythonLocation.GetBinaryDirectory(platformDir);
+			if (dir == null)
+			{
+				throw new BuildException("PipInstall: can't find the engine's Python for {0} in {1}", platformDir, EnginePythonLocation.DataFile);
+			}
+			return dir;
 		}
 
 		private static FileReference? GetPythonScriptPlugin()

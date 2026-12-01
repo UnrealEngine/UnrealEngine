@@ -5,7 +5,7 @@
                 "Types": {
                 }
             },
-            "LibraryPath": "../../../../../../../Plugins/Runtime/USDCore/Source/ThirdParty/USD/Mac/lib/libusd_esfUsd.dylib",
+            "LibraryPath": "../../../../../../../Plugins/Runtime/USDCore/Source/ThirdParty/USD/3.13/Mac/lib/libusd_esfUsd.dylib",
             "Name": "esfUsd",
             "ResourcePath": "resources",
             "Root": "..",

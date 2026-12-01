@@ -38,7 +38,8 @@ SET "CLONE=%PLUGIN_ROOT%\Intermediate\LiteRTExternalBuild\litert-org"
 SET "PY=%~dp0generate_qualcomm_soc_table.py"
 
 REM Prefer the engine's bundled Python; fall back to PATH.
-SET "PYTHON=%ENGINE_ROOT%\Binaries\ThirdParty\Python3\Win64\python.exe"
+CALL "%ENGINE_ROOT%\Source\ThirdParty\Python3\PythonVersions.bat" Win64 >NUL 2>&1
+SET "PYTHON=%PYTHON_EXE%"
 IF NOT EXIST "%PYTHON%" SET "PYTHON=python"
 
 REM The clone is usable only at the pinned commit: generate mode fails closed on a stale clone or an

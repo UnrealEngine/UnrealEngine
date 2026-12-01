@@ -70,7 +70,7 @@
                     }
                 }
             }, 
-            "LibraryPath": "../../../../../../../Plugins/Runtime/USDCore/Source/ThirdParty/USD/Mac/lib/libusd_usdRender.dylib", 
+            "LibraryPath": "../../../../../../../Plugins/Runtime/USDCore/Source/ThirdParty/USD/3.13/Mac/lib/libusd_usdRender.dylib", 
             "Name": "usdRender", 
             "ResourcePath": "resources", 
             "Root": "..", 

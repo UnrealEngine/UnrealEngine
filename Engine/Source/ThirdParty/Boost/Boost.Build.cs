@@ -11,6 +11,7 @@ public class Boost : ModuleRules
 		Type = ModuleType.External;
 
 		string DeploymentDirectory = Path.Combine(ModuleDirectory, "Deploy", "boost-1.88.0");
+		string BoostPythonLibrary = null;
 
 		PublicSystemIncludePaths.Add(Path.Combine(DeploymentDirectory, "include"));
 
@@ -33,7 +34,11 @@ public class Boost : ModuleRules
 			// We have universal binaries for Python on Mac, but currently only x64
 			// builds of Python for Windows and Linux, so we restrict boost::python
 			// to those platforms/architectures.
-			BoostLibraries.Add("python311");
+			// boost::python is built for one Python version (boost_python<tag>). It's only linked when a build exists
+			// for the version PythonVersions.txt selects, so changing Python doesn't need a Boost rebuild first.
+			BoostPythonLibrary = "python" + Python3Versions.Select(Target).Tag;
+			BoostLibraries.Add(BoostPythonLibrary);
+			ExternalDependencies.Add(Python3Versions.GetDataFile(Target));
 		}
 
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
@@ -53,6 +58,10 @@ public class Boost : ModuleRules
 			foreach (string BoostLibrary in BoostLibraries)
 			{
 				string BoostLibName = "boost_" + BoostLibrary + "-mt-" + LibArchPostfix;
+				if (BoostLibrary == BoostPythonLibrary && !File.Exists(Path.Combine(LibDirectory, BoostLibName + ".lib")))
+				{
+					continue;
+				}
 				PublicAdditionalLibraries.Add(
 					Path.Combine(LibDirectory, BoostLibName + ".lib"));	
 				RuntimeDependencies.Add(
@@ -74,6 +83,10 @@ public class Boost : ModuleRules
 				// Note that these file names identify the universal binaries
 				// that support both x86_64 and arm64.
 				string BoostLibName = "libboost_" + BoostLibrary + "-mt-a64";
+				if (BoostLibrary == BoostPythonLibrary && !File.Exists(Path.Combine(LibDirectory, BoostLibName + ".a")))
+				{
+					continue;
+				}
 				PublicAdditionalLibraries.Add(
 					Path.Combine(LibDirectory, BoostLibName + ".a"));
 				RuntimeDependencies.Add(
@@ -98,6 +111,10 @@ public class Boost : ModuleRules
 			foreach (string BoostLibrary in BoostLibraries)
 			{
 				string BoostLibName = "libboost_" + BoostLibrary + "-mt-" + LibArchPostfix;
+				if (BoostLibrary == BoostPythonLibrary && !File.Exists(Path.Combine(LibDirectory, BoostLibName + ".a")))
+				{
+					continue;
+				}
 				PublicAdditionalLibraries.Add(
 					Path.Combine(LibDirectory, BoostLibName + ".a"));
 

@@ -330,7 +330,7 @@
                     }
                 }
             },
-            "LibraryPath": "../../../../../../../Plugins/Runtime/USDCore/Source/ThirdParty/USD/Mac/lib/libusd_usdImaging.dylib",
+            "LibraryPath": "../../../../../../../Plugins/Runtime/USDCore/Source/ThirdParty/USD/3.13/Mac/lib/libusd_usdImaging.dylib",
             "Name": "usdImaging",
             "ResourcePath": "resources",
             "Root": "..",

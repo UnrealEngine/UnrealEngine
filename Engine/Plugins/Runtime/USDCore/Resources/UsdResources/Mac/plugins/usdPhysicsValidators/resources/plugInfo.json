@@ -44,7 +44,7 @@
                     ]
                 }
             }, 
-            "LibraryPath": "../../../../../../../Plugins/Runtime/USDCore/Source/ThirdParty/USD/Mac/lib/libusd_usdPhysicsValidators.dylib", 
+            "LibraryPath": "../../../../../../../Plugins/Runtime/USDCore/Source/ThirdParty/USD/3.13/Mac/lib/libusd_usdPhysicsValidators.dylib", 
             "Name": "usdPhysicsValidators", 
             "ResourcePath": "resources", 
             "Root": "..", 

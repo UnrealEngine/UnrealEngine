@@ -12,7 +12,7 @@
                     }
                 }
             },
-            "LibraryPath": "../../../../../../../Plugins/Runtime/USDCore/Source/ThirdParty/USD/Mac/lib/hdStorm.dylib",
+            "LibraryPath": "../../../../../../../Plugins/Runtime/USDCore/Source/ThirdParty/USD/3.13/Mac/lib/hdStorm.dylib",
             "Name": "hdStorm",
             "ResourcePath": "resources",
             "Root": "..",

@@ -144,7 +144,7 @@ var (
 		NinjaBin:               "${ProjectRoot}/Engine/Extras/ThirdPartyNotUE/ninja-build",
 		UbaBin:                 "${ProjectRoot}/Engine/Binaries/Win64/UnrealBuildAccelerator/x64",
 		NSISBin:                "C:/Program Files (x86)/NSIS/Bin",
-		PythonBin:              "${ProjectRoot}/Engine/Binaries/ThirdParty/Python3/Win64",
+		PythonBin:              "", // set from PythonVersions.txt by enginePythonBin
 		// LinuxDeployDir and WindowsDeployDir are filled in from uepaths once the
 		// project root is known; see run.
 	}
@@ -552,6 +552,13 @@ flags:
 	if err := expandAllFields(&rootPaths); err != nil {
 		return fmt.Errorf("failed to expand root paths: %v", err)
 	}
+
+	// The engine's Python, at the version PythonVersions.txt selects for Win64
+	pythonBin, err := enginePythonBin(projectRoot, "Win64")
+	if err != nil {
+		return err
+	}
+	rootPaths.PythonBin = pythonBin
 
 	// The deploy roots come from uepaths so that this script and the tools that
 	// read the deployed toolchain back share one definition of the layout.
@@ -3835,4 +3842,39 @@ func (c *ConcurrentWriter) Write(p []byte) (n int, err error) {
 	c.m.Lock()
 	defer c.m.Unlock()
 	return c.w.Write(p)
+}
+
+// enginePythonBin returns the engine's Python folder for platform, at the version
+// Engine/Source/ThirdParty/Python3/PythonVersions.txt selects (DEFAULT_<platform>,
+// else DEFAULT; a DIR_ of "." is the unversioned folder). Never build a Python3
+// path by hand: CheckPythonVersions.py fails a consumer that does.
+func enginePythonBin(projectRoot, platform string) (string, error) {
+	versionsFile := path.Join(projectRoot, "Engine/Source/ThirdParty/Python3/PythonVersions.txt")
+	data, err := os.ReadFile(versionsFile)
+	if err != nil {
+		return "", fmt.Errorf("failed to read %s: %v", versionsFile, err)
+	}
+	values := map[string]string{}
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if key, value, found := strings.Cut(line, "="); found {
+			values[key] = value
+		}
+	}
+	version := values["DEFAULT_"+platform]
+	if version == "" {
+		version = values["DEFAULT"]
+	}
+	dir, ok := values["DIR_"+version]
+	if !ok {
+		return "", fmt.Errorf("%s doesn't list a folder for Python %q", versionsFile, version)
+	}
+	pythonRoot := path.Join(projectRoot, "Engine/Binaries/ThirdParty/Python3")
+	if dir == "." {
+		return path.Join(pythonRoot, platform), nil
+	}
+	return path.Join(pythonRoot, dir, platform), nil
 }

@@ -1285,7 +1285,8 @@ public:
 				IPluginManager::Get().FindPlugin(TEXT("USDCore"))->GetBaseDir(),
 				TEXT("Source"),
 				TEXT("ThirdParty"),
-				TEXT("USD")
+				TEXT("USD"),
+				TEXT(UE_USD_SDK_SUBDIR)	   // The OpenUSD build for the Python version in use, e.g. "3.13"; empty for the unversioned build
 			);
 #if PLATFORM_LINUX
 #if PLATFORM_CPU_ARM_FAMILY

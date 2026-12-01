@@ -14,7 +14,7 @@
                     }
                 }
             }, 
-            "LibraryPath": "../../../../../../../Plugins/Runtime/USDCore/Source/ThirdParty/USD/Mac/lib/libusd_hdGp.dylib", 
+            "LibraryPath": "../../../../../../../Plugins/Runtime/USDCore/Source/ThirdParty/USD/3.13/Mac/lib/libusd_hdGp.dylib", 
             "Name": "hdGp", 
             "ResourcePath": "resources", 
             "Root": "..", 

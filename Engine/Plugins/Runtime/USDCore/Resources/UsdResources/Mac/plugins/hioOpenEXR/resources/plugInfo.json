@@ -10,7 +10,7 @@
                     }
                 }
             },
-            "LibraryPath": "../../../../../../../Plugins/Runtime/USDCore/Source/ThirdParty/USD/Mac/lib/hioOpenEXR.dylib",
+            "LibraryPath": "../../../../../../../Plugins/Runtime/USDCore/Source/ThirdParty/USD/3.13/Mac/lib/hioOpenEXR.dylib",
             "Name": "hioOpenEXR",
             "ResourcePath": "resources",
             "Root": "..",

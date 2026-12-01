@@ -5,7 +5,7 @@
                 "Types": {
                 }
             },
-            "LibraryPath": "../../../../../../../Plugins/Runtime/USDCore/Source/ThirdParty/USD/Mac/lib/libusd_execUsd.dylib",
+            "LibraryPath": "../../../../../../../Plugins/Runtime/USDCore/Source/ThirdParty/USD/3.13/Mac/lib/libusd_execUsd.dylib",
             "Name": "execUsd",
             "ResourcePath": "resources",
             "Root": "..",

@@ -82,16 +82,10 @@ public class DatasmithFacadeCSharpTarget : TargetRules
 		// Generate facade with swig
 		PreBuildSteps.Add(SwigCommand);
 
-		// Add copyright headers after generating the new files from swig.
-		string PythonDir = Path.Combine("$(EngineDir)", "Binaries", "ThirdParty", "Python3");
-		if (TargetPlatform == UnrealTargetPlatform.Mac)
-		{
-			PreBuildSteps.Add(string.Format("\"{0}\" \"{1}\"", Path.Combine(PythonDir, "Mac", "bin", "python"), Path.Combine(ProjectPath, "FacadeHeaderHelper.py")));
-		}
-		else
-		{
-			PreBuildSteps.Add(string.Format("\"{0}\" \"{1}\"", Path.Combine(PythonDir, "Win64", "python.exe"), Path.Combine(ProjectPath, "FacadeHeaderHelper.py")));
-		}
+		// Add copyright headers after generating the new files from swig, with the engine's Python (the version PythonVersions.txt selects)
+		Python3Versions.Selection Python = Python3Versions.Select(new ReadOnlyTargetRules(this));
+		string PythonExe = (TargetPlatform == UnrealTargetPlatform.Mac) ? Path.Combine(Python.BinaryDir, "bin", Python.UnixExecutableName) : Path.Combine(Python.BinaryDir, "python.exe");
+		PreBuildSteps.Add(string.Format("\"{0}\" \"{1}\"", PythonExe, Path.Combine(ProjectPath, "FacadeHeaderHelper.py")));
 	}
 
 	protected void AddPostBuildSteps(UnrealTargetPlatform TargetPlatform)

@@ -38,6 +38,10 @@ case "$(uname -s)" in
     *) echo "Unsupported platform: $(uname -s)" >&2; exit 1 ;;
 esac
 
+# The Python runtime's version and location come from Python3/python_versions.sh.
+. "$ENGINEROOT/Source/ThirdParty/Python3/python_versions.sh"
+python_versions "$PLATFORM" || exit 1
+
 if [[ $# -ge 2 ]]; then
     FUEL_BIN="$2"
 else
@@ -71,7 +75,7 @@ MAC_SEARCH_DIRS=(
     "Binaries/ThirdParty/FreeImage/Mac"
     "Binaries/ThirdParty/FBX/2020.2/Mac"
     "Binaries/ThirdParty/Apple/MetalShaderConverter/Mac"
-    "Binaries/ThirdParty/Python3/Mac/lib"
+    "$PYTHON_BIN_REL/lib"
 )
 
 # Extra Mac runtime libs to stage in addition to the otool transitive closure.
@@ -163,7 +167,7 @@ LINUX_SEARCH_DIRS=(
     "Binaries/ThirdParty/FBX/2020.2/Linux/x86_64-unknown-linux-gnu"
     "Binaries/ThirdParty/Intel/TBB/Linux"
     "Binaries/ThirdParty/Intel/Embree/Embree3122/Linux/x86_64-unknown-linux-gnu"
-    "Binaries/ThirdParty/Python3/Linux/lib"
+    "$PYTHON_BIN_REL/lib"
 )
 
 # Extra Linux runtime libs to stage in addition to the readelf transitive
@@ -318,10 +322,10 @@ esac
 # and lib-dynload conventions match. Source tree libpython filename differs
 # (.so vs .dylib) but neither is touched here.
 # -----------------------------------------------------------------------------
-PY_VER_NUMERIC="3.11"      # matches libpython3.11.{so,dylib}
-PY_VER_FLAT="311"          # zip naming convention: python311.zip
-PY_SRC_LIB="$ENGINEROOT/Binaries/ThirdParty/Python3/$PLATFORM/lib"
-PY_DST_LIB="$OUTDIR/Engine/Binaries/ThirdParty/Python3/$PLATFORM/lib"
+PY_VER_NUMERIC="$PYTHON_VERSION"  # matches libpython<ver>.{so,dylib}
+PY_VER_FLAT="$PYTHON_TAG"         # zip naming convention: python<tag>.zip
+PY_SRC_LIB="$PYTHON_BIN_DIR/lib"
+PY_DST_LIB="$OUTDIR/Engine/$PYTHON_BIN_REL/lib"
 
 if [[ ! -d "$PY_SRC_LIB/python$PY_VER_NUMERIC" ]]; then
     echo "ERROR: Python stdlib source not found: $PY_SRC_LIB/python$PY_VER_NUMERIC" >&2

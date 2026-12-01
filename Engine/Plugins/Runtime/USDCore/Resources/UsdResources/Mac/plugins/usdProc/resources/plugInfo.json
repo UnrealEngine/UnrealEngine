@@ -19,7 +19,7 @@
                     }
                 }
             }, 
-            "LibraryPath": "../../../../../../../Plugins/Runtime/USDCore/Source/ThirdParty/USD/Mac/lib/libusd_usdProc.dylib", 
+            "LibraryPath": "../../../../../../../Plugins/Runtime/USDCore/Source/ThirdParty/USD/3.13/Mac/lib/libusd_usdProc.dylib", 
             "Name": "usdProc", 
             "ResourcePath": "resources", 
             "Root": "..", 

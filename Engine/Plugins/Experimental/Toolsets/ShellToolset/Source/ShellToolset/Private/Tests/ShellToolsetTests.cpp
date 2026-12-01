@@ -266,7 +266,15 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FShellToolsetRunProcessArgumentsTest, "AIAssist
 bool FShellToolsetRunProcessArgumentsTest::RunTest(const FString& Parameters)
 {
 	const FString Expected(TEXT("a\" b's"));
-	const FString PythonExecutable = FPaths::Combine(FPaths::EngineDir(), TEXT("Binaries"), TEXT("ThirdParty"), TEXT("Python3"), TEXT("Win64"), TEXT("python.exe"));
+#if defined(UE_PYTHON_DIR)
+	// The engine's Python at the version this build uses (UE_PYTHON_DIR, from the Python3 module)
+	FString PythonDir = UTF8_TO_TCHAR(UE_PYTHON_DIR);
+	PythonDir.ReplaceInline(TEXT("{ENGINE_DIR}"), *FPaths::EngineDir(), ESearchCase::CaseSensitive);
+	const FString PythonExecutable = FPaths::Combine(PythonDir, TEXT("python.exe"));
+#else
+	AddWarning(TEXT("This build has no engine Python (UE_PYTHON_DIR isn't defined)"));
+	return true;
+#endif
 	UToolCallAsyncResultShellExecution* Result = UE::ShellToolset::Tests::RunProcessForTest(PythonExecutable, {TEXT("-c"), TEXT("import sys; sys.stdout.write(sys.argv[1])"), Expected});
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitForRunProcessResult({TStrongObjectPtr<UToolCallAsyncResultShellExecution>(Result), this, FPlatformTime::Seconds(), [Expected](FAutomationTestBase& Test, const FShellExecutionResult& Value)
 	{

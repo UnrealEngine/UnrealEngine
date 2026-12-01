@@ -73,10 +73,26 @@ void FreeUnreferencedRetiredPythonGeneratedClassDefs()
 		}
 
 		// The class is still alive, so Python still holds it
+#if PY_VERSION_HEX >= 0x030D0000
+		// PyWeakref_GetObject is deprecated in 3.13; PyWeakref_GetRef returns a strong reference (or fails)
+		PyObject* OwnerPyType = nullptr;
+		const int WeakRefResult = PyWeakref_GetRef(InRetiredPropertyDef.OwnerPyTypeWeakRef, &OwnerPyType);
+		if (WeakRefResult != 0)
+		{
+			// Alive, or not a weak reference (as before, keep it to be safe)
+			Py_XDECREF(OwnerPyType);
+			if (WeakRefResult < 0)
+			{
+				PyErr_Clear();
+			}
+			return false;
+		}
+#else
 		if (PyWeakref_GetObject(InRetiredPropertyDef.OwnerPyTypeWeakRef) != Py_None)
 		{
 			return false;
 		}
+#endif
 
 		Py_DECREF(InRetiredPropertyDef.OwnerPyTypeWeakRef);
 		InRetiredPropertyDef.OwnerPyTypeWeakRef = nullptr;

@@ -44,7 +44,7 @@
                     ]
                 }
             }, 
-            "LibraryPath": "../../../../../../../../Plugins/Runtime/USDCore/Source/ThirdParty/USD/Unix/x86_64-unknown-linux-gnu/lib/libusd_usdPhysicsValidators.so", 
+            "LibraryPath": "../../../../../../../../Plugins/Runtime/USDCore/Source/ThirdParty/USD/3.13/Unix/x86_64-unknown-linux-gnu/lib/libusd_usdPhysicsValidators.so", 
             "Name": "usdPhysicsValidators", 
             "ResourcePath": "resources", 
             "Root": "..", 

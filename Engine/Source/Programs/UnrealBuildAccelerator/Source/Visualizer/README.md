@@ -245,7 +245,7 @@ $v2 = 'Source/Visualizer'
 $outDir = "$PWD/Saved/Visualizer"
 $engine = (Resolve-Path ../../..).Path   # "$env:UBA_ENGINE_ROOT/Engine"
 $bin = "$engine/Binaries"                # "$PWD/Binaries"
-$python = "$engine/Binaries/ThirdParty/Python3/Win64/python.exe"
+$python = "$engine/Binaries/ThirdParty/Python3/3.13/Win64/python.exe"
 & $python "$v2/Tests/UbaTestVisualizerGenerateTrace.py" "$outDir/fleet.uba"
 & "$v2/Tests/UbaTestVisualizerSmoke.ps1" -Exe "$bin/Win64/UnrealBuildAccelerator/x64/UbaVisualizer.exe" -Trace "$outDir/fleet.uba" -Config "$v2/Tests/UbaTestVisualizerConfigOverview.toml" -Output "$outDir/overview.png" -Frames 240
 ```

@@ -74,7 +74,7 @@
                     }
                 }
             },
-            "LibraryPath": "../../../../../../../../Plugins/Runtime/USDCore/Source/ThirdParty/USD/Unix/x86_64-unknown-linux-gnu/lib/libusd_sdf.so",
+            "LibraryPath": "../../../../../../../../Plugins/Runtime/USDCore/Source/ThirdParty/USD/3.13/Unix/x86_64-unknown-linux-gnu/lib/libusd_sdf.so",
             "Name": "sdf",
             "ResourcePath": "resources",
             "Root": "..",

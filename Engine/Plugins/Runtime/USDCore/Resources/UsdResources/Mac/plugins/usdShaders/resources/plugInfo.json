@@ -10,7 +10,7 @@
                 },
                 "ShaderResources": "shaders"
             },
-            "LibraryPath": "../../../../../../../Plugins/Runtime/USDCore/Source/ThirdParty/USD/Mac/lib/usdShaders.dylib",
+            "LibraryPath": "../../../../../../../Plugins/Runtime/USDCore/Source/ThirdParty/USD/3.13/Mac/lib/usdShaders.dylib",
             "Name": "usdShaders",
             "ResourcePath": "resources",
             "Root": "..",

@@ -10,7 +10,7 @@
           }
         }
       },
-      "LibraryPath": "../../../../../../../Plugins/Runtime/USDCore/Source/ThirdParty/USD/Mac/lib/hioImageIO.dylib",
+      "LibraryPath": "../../../../../../../Plugins/Runtime/USDCore/Source/ThirdParty/USD/3.13/Mac/lib/hioImageIO.dylib",
       "Name": "hioImageIO",
       "ResourcePath": "resources",
       "Root": "..",
