@@ -105,6 +105,12 @@ bool UWebSocketNetDriver::InitListen(FNetworkNotify* InNotify, FURL& LocalURL, b
 	WebSocketServer->Tick();
 	LocalURL.Port = WebSocketPort;
 	LocalAddr = GetSocketSubsystem()->GetLocalBindAddr(*GLog);
+	// Report the IPv4 any address when the bind address is IPv6. The WebSocket server listens on IPv4.
+	if (LocalAddr->GetProtocolType() == FNetworkProtocolTypes::IPv6)
+	{
+		LocalAddr = GetSocketSubsystem()->CreateInternetAddr(FNetworkProtocolTypes::IPv4);
+		LocalAddr->SetAnyAddress();
+	}
 	LocalAddr->SetPort(WebSocketPort);
 	UE_LOGF(LogWebSocketNetworking, Log, "%ls WebSocketNetDriver listening on port %i", *GetDescription(), LocalURL.Port);
 
