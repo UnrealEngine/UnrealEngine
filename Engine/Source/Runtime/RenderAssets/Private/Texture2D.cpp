@@ -903,7 +903,7 @@ void UTexture2D::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 	}
 	else
 	{
-		if (CumulativeResourceSize.GetResourceSizeMode() == EResourceSizeMode::Exclusive)
+		if (CumulativeResourceSize.GetResourceSizeMode() != EResourceSizeMode::EstimatedTotal)
 		{
 			// Use only loaded mips
 			CumulativeResourceSize.AddDedicatedVideoMemoryBytes(CalcTextureMemorySize(GetNumResidentMips()));
