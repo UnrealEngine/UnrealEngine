@@ -330,6 +330,8 @@ namespace Metasound
 			};
 			FOperatorBuilder Builder(InInitParams.BuilderSettings);
 
+			METASOUND_DEBUG_SET_ACTIVE_ASSET_SCOPE(InInitParams.AssetPath.GetAssetName(), InInitParams.ClassName, InInitParams.AssetPath.GetPackageName());
+
 			OpAndInputs.Operator = Builder.BuildDynamicGraphOperator(BuildParams, OutBuildResults);
 
 			return OpAndInputs;

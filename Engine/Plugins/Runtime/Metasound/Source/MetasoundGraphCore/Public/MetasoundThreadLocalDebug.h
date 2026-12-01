@@ -85,6 +85,21 @@ namespace Metasound
 			const INode* PriorNode = nullptr;
 			FDebugInfo* DebugInfo = nullptr;
 		};
+
+		struct FScopeDebugActiveAsset final
+		{
+			METASOUNDGRAPHCORE_API FScopeDebugActiveAsset(FName InClass, FName InName, FName InPath);
+
+			METASOUNDGRAPHCORE_API ~FScopeDebugActiveAsset();
+
+			FScopeDebugActiveAsset(const FScopeDebugActiveAsset&) = delete;
+			FScopeDebugActiveAsset(FScopeDebugActiveAsset&&) = delete;
+			FScopeDebugActiveAsset& operator=(const FScopeDebugActiveAsset&) = delete;
+			FScopeDebugActiveAsset& operator=(FScopeDebugActiveAsset&&) = delete;
+
+		private:
+			FAssetMetaData PriorAssetMetaData;
+		};
 	}
 }
 
@@ -98,8 +113,8 @@ namespace Metasound
 #define METASOUND_DEBUG_SET_ACTIVE_NODE_SCOPE(InNodePtr)\
 	::Metasound::ThreadLocalDebug::FScopeDebugActiveNode __MetaSoundDebugScope_ActiveNode(METASOUND_DEBUG_SCOPE_NAME, InNodePtr);\
 	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(\
-		__MetaSoundDebugScope_ActiveNode.GetAssetMetaData().ClassName,\
 		__MetaSoundDebugScope_ActiveNode.GetAssetMetaData().AssetName,\
+		__MetaSoundDebugScope_ActiveNode.GetAssetMetaData().ClassName,\
 		__MetaSoundDebugScope_ActiveNode.GetAssetMetaData().AssetPath);\
 
 #define METASOUND_DEBUG_ACTIVE_ASSET_SCOPE (__MetaSoundDebugScope_ActiveNode.GetAssetMetaData())
@@ -108,7 +123,7 @@ namespace Metasound
 
 #define METASOUND_DEBUG_SET_ACTIVE_ASSET_SCOPE(AssetName, AssetClass, AssetPath)\
 	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(AssetName, AssetClass, AssetPath);\
-	::Metasound::ThreadLocalDebug::SetAssetScopeForThisThread(AssetName, AssetClass, AssetPath);\
+	::Metasound::ThreadLocalDebug::FScopeDebugActiveAsset __MetaSoundDebugScope_ActiveAsset(AssetClass, AssetName, AssetPath);\
 
 #else // if UE_METASOUND_DEBUG_ENABLED
 

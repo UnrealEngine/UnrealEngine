@@ -86,17 +86,13 @@ namespace Metasound
 		{
 			if (nullptr == ActiveNode) 
 			{
-				return {
-					.ClassName = AssetMetaData.ClassName,
-					.AssetName = AssetMetaData.AssetName,
-					.AssetPath = AssetMetaData.AssetName
-				};
+				return AssetMetaData;
 			}
 				
 			return {
-				.ClassName = AssetMetaData.ClassName,
+				.ClassName = FName(AssetMetaData.ClassName.ToString() + '/' + ActiveNode->GetMetadata().ClassName.ToString()),
 				.AssetName = AssetMetaData.AssetName,
-				.AssetPath = FName(AssetMetaData.AssetName.ToString() + '/' + ActiveNode->GetMetadata().ClassName.ToString())
+				.AssetPath = AssetMetaData.AssetPath
 			};
 		}
 
@@ -132,6 +128,17 @@ namespace Metasound
 			{
 				DebugInfo->SetActiveNode(PriorNode);
 			}
+		}
+
+		FScopeDebugActiveAsset::FScopeDebugActiveAsset(FName InClass, FName InName, FName InPath)
+		: PriorAssetMetaData(ThreadLocalDebugPrivate::DebugInfoOnThisThread.GetCurrentAsset())
+		{
+			ThreadLocalDebugPrivate::DebugInfoOnThisThread.SetCurrentAsset(InClass, InName, InPath);
+		}
+
+		FScopeDebugActiveAsset::~FScopeDebugActiveAsset()
+		{
+			ThreadLocalDebugPrivate::DebugInfoOnThisThread.SetCurrentAsset(PriorAssetMetaData.ClassName, PriorAssetMetaData.AssetName, PriorAssetMetaData.AssetPath);
 		}
 
 		void FScopeDebugActiveNode::UpdateAssetMetaData()

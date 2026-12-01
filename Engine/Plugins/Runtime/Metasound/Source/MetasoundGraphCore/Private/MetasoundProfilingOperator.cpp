@@ -174,7 +174,7 @@ namespace Metasound
 
 #if UE_METASOUND_DEBUG_ENABLED
 		const ThreadLocalDebug::FAssetMetaData& AssetMetaData = DerivedOperator->AssetMetaData;
-		UE_TRACE_METADATA_SCOPE_ASSET_FNAME(AssetMetaData.ClassName, AssetMetaData.AssetName, AssetMetaData.AssetPath);
+		UE_TRACE_METADATA_SCOPE_ASSET_FNAME(AssetMetaData.AssetName, AssetMetaData.ClassName, AssetMetaData.AssetPath);
 
 		// When au.Metasound.Profiling.RelativeRenderCost is set, accumulate this node's Execute time and its
 		// per-block declared cost over the operator's lifetime; the summary is emitted once at end-of-life
