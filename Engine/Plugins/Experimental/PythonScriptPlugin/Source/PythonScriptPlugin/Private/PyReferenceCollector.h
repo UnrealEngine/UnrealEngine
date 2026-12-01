@@ -116,8 +116,8 @@ public:
 	static void AddReferencedObjectsFromProperty(FReferenceCollector& InCollector, const FProperty* InProp, void* InBaseAddr, const EPyReferenceCollectorFlags InFlags = EPyReferenceCollectorFlags::IncludeAll);
 
 	/**
-	 * Test whether the given property (or any property nested within it) references a struct that the given collector is purging, by running a local reference to each struct through the collector.
-	 * This must be called before the property itself is passed to the collector, as a purging collector will null the struct on the property.
+	 * Test whether the given property (or any property nested within it) references a struct or delegate signature that the given collector is purging, by running a local reference to each one through the collector.
+	 * This must be called before the property itself is passed to the collector, as a purging collector will null the struct or signature on the property.
 	 */
 	static bool DoesPropertyReferencePurgedStruct(FReferenceCollector& InCollector, const FProperty* InProp);
 

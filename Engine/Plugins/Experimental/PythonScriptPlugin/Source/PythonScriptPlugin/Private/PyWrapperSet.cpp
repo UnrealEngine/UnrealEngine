@@ -332,18 +332,19 @@ int FPyWrapperSet::Init(FPyWrapperSet* InSelf, const PyUtil::FPropertyDef& InEle
 		SetProp->LinkWithoutChangingOffset(Ar);
 	}
 
+	// Checked before the wrapper takes the set, so a failed init leaves it empty
+	if (!SetProp->ElementProp->HasAnyPropertyFlags(CPF_HasGetValueTypeHash))
+	{
+		PyUtil::SetPythonError(PyExc_Exception, Py_TYPE(InSelf), *FString::Printf(TEXT("Set element type must be hashable: %s (%s)"), *SetProp->ElementProp->GetName(), *SetProp->ElementProp->GetClass()->GetName()));
+		return -1;
+	}
+
 	void* SetValue = FMemory::Malloc(SetProp->GetSize(), SetProp->GetMinAlignment());
 	SetProp->InitializeValue(SetValue);
 
 	InSelf->SetProp = MoveTemp(SetProp);
 	InSelf->SetInstance = SetValue;
 	InSelf->bOwnsSetInstance = true;
-
-	if (!InSelf->SetProp->ElementProp->HasAnyPropertyFlags(CPF_HasGetValueTypeHash))
-	{
-		PyUtil::SetPythonError(PyExc_Exception, Py_TYPE(InSelf), *FString::Printf(TEXT("Set element type must be hashable: %s (%s)"), *InSelf->SetProp->ElementProp->GetName(), *InSelf->SetProp->ElementProp->GetClass()->GetName()));
-		return -1;
-	}
 
 	FPyWrapperSetFactory::Get().MapInstance(InSelf->SetInstance, InSelf);
 	return 0;

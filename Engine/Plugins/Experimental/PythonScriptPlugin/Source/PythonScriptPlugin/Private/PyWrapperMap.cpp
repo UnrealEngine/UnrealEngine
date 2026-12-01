@@ -711,6 +711,13 @@ int FPyWrapperMap::Init(FPyWrapperMap* InSelf, const PyUtil::FPropertyDef& InKey
 		MapProp->LinkWithoutChangingOffset(Ar);
 	}
 
+	// Checked before the wrapper takes the map, so a failed init leaves it empty
+	if (!MapProp->KeyProp->HasAnyPropertyFlags(CPF_HasGetValueTypeHash))
+	{
+		PyUtil::SetPythonError(PyExc_Exception, Py_TYPE(InSelf), *FString::Printf(TEXT("Map key type must be hashable: %s (%s)"), *MapProp->KeyProp->GetName(), *MapProp->KeyProp->GetClass()->GetName()));
+		return -1;
+	}
+
 	void* MapValue = FMemory::Malloc(MapProp->GetSize(), MapProp->GetMinAlignment());
 	MapProp->InitializeValue(MapValue);
 

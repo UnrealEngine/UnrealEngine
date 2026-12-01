@@ -39,6 +39,7 @@
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Subsystems/EngineSubsystem.h"
 #include "Templates/Casts.h"
+#include "UObject/Class.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/Package.h"
 #include "UObject/PropertyOptional.h"
@@ -927,6 +928,11 @@ bool CalculatePropertyDef(PyTypeObject* InPyType, FPropertyDef& OutPropertyDef)
 
 	if (PyType_IsSubtype(InPyType, &PyWrapperDelegateType))
 	{
+		if (!FPyWrapperDelegateMetaData::GetDelegateSignature(InPyType).Func)
+		{
+			return false;
+		}
+
 		OutPropertyDef.PropertyClass = FDelegateProperty::StaticClass();
 		OutPropertyDef.PropertySubType = ConstCast(FPyWrapperDelegateMetaData::GetDelegateSignature(InPyType).Func);
 		return true;
@@ -934,8 +940,16 @@ bool CalculatePropertyDef(PyTypeObject* InPyType, FPropertyDef& OutPropertyDef)
 
 	if (PyType_IsSubtype(InPyType, &PyWrapperMulticastDelegateType))
 	{
-		OutPropertyDef.PropertyClass = FMulticastDelegateProperty::StaticClass();
-		OutPropertyDef.PropertySubType = ConstCast(FPyWrapperMulticastDelegateMetaData::GetDelegateSignature(InPyType).Func);
+		UFunction* DelegateSignature = ConstCast(FPyWrapperMulticastDelegateMetaData::GetDelegateSignature(InPyType).Func);
+		
+		// The base types have no signature, and sparse delegates only exist on their owning class
+		if (!DelegateSignature || DelegateSignature->IsA<USparseDelegateFunction>())
+		{
+			return false;
+		}
+
+		OutPropertyDef.PropertyClass = FMulticastInlineDelegateProperty::StaticClass();
+		OutPropertyDef.PropertySubType = DelegateSignature;
 		return true;
 	}
 
@@ -1008,9 +1022,14 @@ bool CalculatePropertyDef(PyObject* InPyObj, FPropertyDef& OutPropertyDef)
 		return CalculatePropertyDef(PropType, OutPropertyDef);
 	}
 
+	// A container left empty by a failed init has no property to describe
 	if (PyObject_TypeCheck(InPyObj, &PyWrapperArrayType))
 	{
 		FPyWrapperArray* PyArray = (FPyWrapperArray*)InPyObj;
+		if (!PyArray->ArrayProp)
+		{
+			return false;
+		}
 		OutPropertyDef.PropertyClass = PyArray->ArrayProp->GetClass();
 		OutPropertyDef.ValueDef = MakeShared<FPropertyDef>(PyArray->ArrayProp->Inner);
 		return true;
@@ -1019,6 +1038,10 @@ bool CalculatePropertyDef(PyObject* InPyObj, FPropertyDef& OutPropertyDef)
 	if (PyObject_TypeCheck(InPyObj, &PyWrapperSetType))
 	{
 		FPyWrapperSet* PySet = (FPyWrapperSet*)InPyObj;
+		if (!PySet->SetProp)
+		{
+			return false;
+		}
 		OutPropertyDef.PropertyClass = PySet->SetProp->GetClass();
 		OutPropertyDef.ValueDef = MakeShared<FPropertyDef>(PySet->SetProp->ElementProp);
 		return true;
@@ -1027,6 +1050,10 @@ bool CalculatePropertyDef(PyObject* InPyObj, FPropertyDef& OutPropertyDef)
 	if (PyObject_TypeCheck(InPyObj, &PyWrapperMapType))
 	{
 		FPyWrapperMap* PyMap = (FPyWrapperMap*)InPyObj;
+		if (!PyMap->MapProp)
+		{
+			return false;
+		}
 		OutPropertyDef.PropertyClass = PyMap->MapProp->GetClass();
 		OutPropertyDef.KeyDef = MakeShared<FPropertyDef>(PyMap->MapProp->KeyProp);
 		OutPropertyDef.ValueDef = MakeShared<FPropertyDef>(PyMap->MapProp->ValueProp);

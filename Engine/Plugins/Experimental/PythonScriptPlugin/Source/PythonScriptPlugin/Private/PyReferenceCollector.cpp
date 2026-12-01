@@ -517,6 +517,22 @@ bool FPyReferenceCollector::DoesPropertyReferencePurgedStruct(FReferenceCollecto
 		return StructObject != Struct;
 	}
 
+	// A delegate property references its signature the same way, and a purged signature cannot be converted
+	const FDelegateProperty* DelegateProp = CastField<FDelegateProperty>(InProp);
+	const FMulticastDelegateProperty* MulticastDelegateProp = CastField<FMulticastDelegateProperty>(InProp);
+	if (DelegateProp || MulticastDelegateProp)
+	{
+		UFunction* Signature = DelegateProp ? DelegateProp->SignatureFunction.Get() : MulticastDelegateProp->SignatureFunction.Get();
+		if (!Signature)
+		{
+			return true;
+		}
+
+		TObjectPtr<UObject> SignatureObject = Signature;
+		InCollector.AddReferencedObject(SignatureObject);
+		return SignatureObject != Signature;
+	}
+
 	if (const FArrayProperty* ArrayProp = CastField<FArrayProperty>(InProp))
 	{
 		return DoesPropertyReferencePurgedStruct(InCollector, ArrayProp->Inner);
