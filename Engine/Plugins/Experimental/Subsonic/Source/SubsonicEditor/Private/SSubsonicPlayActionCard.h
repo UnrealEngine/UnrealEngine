@@ -50,28 +50,29 @@ namespace UE::Subsonic::Editor
 	 * shared level, pitch and filters. A row opens, one at a time, to show the wave's lane beside a knob for each of its
 	 * own values: its window, fades and release, and level, pitch and filters that stack on the shared ones.
 	 *
-	 * The knob banks and the lanes are the ones a sound container's details share (see SSubsonicSoundContainerKnobBank and
-	 * SSubsonicSoundContainerLane), over a source that edits the action and offers its bindings. Every knob and lane box
-	 * offers a binding button on hover, which opens the binding menu for its value (see BindingMenu::MakeMenu), drawn alike
-	 * on both (see FWaveformLaneStyle::BindButtonBrush): grey, or blue while the value is bound, which keeps the button in
-	 * view. A bound knob's tooltip names the parameter and whether the Event or the Collection defines it; a bound box reads
-	 * the parameter's name.
+	 * The knob banks and the lanes are the ones a sound container's details share (see SSubsonicSoundContainerKnobBank
+	 * and SSubsonicSoundContainerLane), over a source that edits the action and offers its bindings. Every knob and
+	 * lane box offers a binding button on hover, which opens the binding menu for its value (see
+	 * BindingMenu::MakeMenu), drawn alike on both (see FWaveformLaneStyle::BindButtonBrush): a broken chain on grey, or
+	 * a linked chain on blue while the value is bound, which keeps the button in view. A bound knob's tooltip names the
+	 * parameter and whether the Event or the Collection defines it; a bound box reads the parameter's name.
 	 *
 	 * The Loop toggle sets the container's playback mode: in Sound mode at the lane's top right, and in Selector mode at
 	 * the top right of the shared knobs, as every wave shares it. While the action loops, an entry's stop and decay have
 	 * no bind button, and turning the loop on removes their bindings (see SoundContainer::IsBindingLeftOutByLoop).
 	 *
-	 * A full lane's bind button, before its browse-to-wave button and, in Sound mode, its Loop toggle, binds the entry's
-	 * wave, and the one that ends the action row's sentence binds the whole container (see MakeContainerBindButton), after
-	 * asking, with Bind and Cancel, when it would remove the bindings inside it. As a knob's, each shows while its lane or
-	 * row is hovered, and always while it holds a binding of its own. A lane draws a wave a binding supplies, and its
-	 * envelope, in a desaturated binding blue, as values it inherits, its header ends with "(Bound to '<Parameter>')", and
-	 * an entry the binding's default leaves empty opens to an empty lane with the same buttons. A binding on a wave alone
-	 * holds its entry's values at their defaults, so its lane draws no envelope, bars or boxes, and its knobs take no edit
-	 * or binding (see PlayActionCardModel::IsKnobHeldAtDefault). While the whole container is bound, the card shows the
-	 * parameter's default, and every control is disabled, the shared knobs' bindings included, as the parameter supplies
-	 * all of it (see PlayActionCardModel::IsContainerBound). A drag of sounds onto what a binding supplies is refused,
-	 * saying so on the drag. The card rebuilds itself in place once a binding gives its entries other waves.
+	 * A full lane's bind button, before its Play button, its browse-to-wave button and, in Sound mode, its Loop toggle,
+	 * binds the entry's wave, and the one that ends the action row's sentence binds the whole container (see
+	 * MakeContainerBindButton), after asking, with Bind and Cancel, when it would remove the bindings inside it. As a
+	 * knob's, each shows while its lane or row is hovered, and always while it holds a binding of its own. A lane draws
+	 * a wave a binding supplies, and its envelope, in a desaturated binding blue, as values it inherits, its header
+	 * ends with "(Bound to '<Parameter>')", and an entry the binding's default leaves empty opens to an empty lane with
+	 * the same buttons. A binding on a wave alone holds its entry's values at their defaults, so its lane draws no
+	 * envelope, bars or boxes, and its knobs take no edit or binding (see PlayActionCardModel::IsKnobHeldAtDefault).
+	 * While the whole container is bound, the card shows the parameter's default, and every control is disabled, the
+	 * shared knobs' bindings included, as the parameter supplies all of it (see PlayActionCardModel::IsContainerBound).
+	 * A drag of sounds onto what a binding supplies is refused, saying so on the drag. The card rebuilds itself in
+	 * place once a binding gives its entries other waves.
 	 *
 	 * Empty while the action has no card (see PlayActionCardModel::HasCard). Built over the action as it stood at
 	 * construction, and rebuilt by the Structural refresh that follows a change of mode or sounds; the lanes and knobs

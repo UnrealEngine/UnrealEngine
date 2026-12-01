@@ -615,20 +615,14 @@ namespace UE::Subsonic::Editor
 				MakeLane(Wave, InArgs._Height, true, MakeLaneEnvelopeAttribute(LaneSource, EntryIndex), HandleEditing, MakeWaveBoundAttribute(LaneSource, EntryIndex), bShowEnvelope)
 			];
 
-		const TSharedRef<SHorizontalBox> Buttons = SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.Padding(0.0f, 0.0f, 2.0f, 0.0f)
-			[
-				MakePreviewButton()
-			];
-
-		// The whole lane is its bind button's hover space, as a knob is its own button's.
-		if (const TSharedPtr<SWidget> WaveBindButton = Source->MakeWaveBindButton(EntryIndex, [WeakLane = Lane.ToWeakPtr()]()
+		// The whole lane is the hover space of its bind button and its Play button, as a knob is its own bind button's.
+		const TFunction<bool()> IsLaneHovered = [WeakLane = Lane.ToWeakPtr()]()
 		{
 			return IsUnderCursor(WeakLane.Pin());
-		}))
+		};
+
+		const TSharedRef<SHorizontalBox> Buttons = SNew(SHorizontalBox);
+		if (const TSharedPtr<SWidget> WaveBindButton = Source->MakeWaveBindButton(EntryIndex, IsLaneHovered))
 		{
 			Buttons->AddSlot()
 			.AutoWidth()
@@ -637,6 +631,13 @@ namespace UE::Subsonic::Editor
 				WaveBindButton.ToSharedRef()
 			];
 		}
+		Buttons->AddSlot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(0.0f, 0.0f, 2.0f, 0.0f)
+		[
+			MakePreviewButton(IsLaneHovered)
+		];
 		Buttons->AddSlot()
 		.AutoWidth()
 		.Padding(0.0f, 0.0f, 2.0f, 0.0f)
@@ -718,14 +719,21 @@ namespace UE::Subsonic::Editor
 		}
 	}
 
-	TSharedRef<SWidget> SSubsonicSoundContainerLane::MakePreviewButton()
+	TSharedRef<SWidget> SSubsonicSoundContainerLane::MakePreviewButton(TFunction<bool()> IsLaneHovered)
 	{
-		// The Content Browser's play and stop icons, flat as the corner's other buttons are.
+		// The event row's play icon, and a stop square of its size, flat as the corner's other buttons are.
 		return SNew(SButton)
 			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
 			.ContentPadding(FMargin(3.0f))
 			// A click leaves the keyboard focus where it was, so the space bar still auditions.
 			.IsFocusable(false)
+			// If the wave plays, then the button shows Stop whether or not the lane is hovered, since nothing else on the lane
+			// stops the wave. Else the button shows Play only while the lane is hovered. It is hidden rather than collapsed, so the
+			// buttons beside it keep their places.
+			.Visibility(TAttribute<EVisibility>::CreateSPLambda(this, [this, IsLaneHovered = MoveTemp(IsLaneHovered)]()
+			{
+				return IsPreviewPlaying() || IsLaneHovered() ? EVisibility::Visible : EVisibility::Hidden;
+			}))
 			.ToolTipText(TAttribute<FText>::CreateSP(this, &SSubsonicSoundContainerLane::GetPreviewButtonToolTip))
 			.OnClicked(this, &SSubsonicSoundContainerLane::OnPreviewButtonClicked)
 			[
@@ -738,7 +746,7 @@ namespace UE::Subsonic::Editor
 
 	const FSlateBrush* SSubsonicSoundContainerLane::GetPreviewButtonImage() const
 	{
-		return FAppStyle::Get().GetBrush(IsPreviewPlaying() ? "ContentBrowser.AssetAction.StopIcon" : "ContentBrowser.AssetAction.PlayIcon");
+		return SoundContainerWidgetsPrivate::GetBrush(IsPreviewPlaying() ? "SubsonicEditor.Stop.Action" : "SubsonicEditor.Play.Small");
 	}
 
 	FText SSubsonicSoundContainerLane::GetPreviewButtonToolTip() const

@@ -109,6 +109,11 @@ namespace UE::Subsonic::Editor
 		OutBrushes.Add(&HandleLabelBrush);
 	}
 
+	const FSlateBrush* GetBindButtonIcon(bool bIsBound)
+	{
+		return FAppStyle::Get().GetBrush(bIsBound ? "Icons.Link" : "Icons.Unlink");
+	}
+
 	SWaveformLane::~SWaveformLane()
 	{
 		// Slate does not report lost capture to a widget that is already gone, and the owner may rebuild this row
@@ -178,7 +183,6 @@ namespace UE::Subsonic::Editor
 
 		// A hovered or bound box's button and label sit above every box.
 		const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-		const FSlateBrush* LinkBrush = FAppStyle::Get().GetBrush("Icons.Link");
 		for (const EWaveformLaneHandle Handle : BoxHandles)
 		{
 			const bool bBound = IsBoxBound(Handle);
@@ -206,7 +210,7 @@ namespace UE::Subsonic::Editor
 					OutDrawElements,
 					LayerId + 4,
 					WaveGeometry.ToPaintGeometry(FVector2f(BindIconSize, BindIconSize), FSlateLayoutTransform(ButtonTopLeft + FVector2f(IconInset))),
-					LinkBrush,
+					GetBindButtonIcon(bBound),
 					ESlateDrawEffect::None,
 					bBound ? Style.BoundIconColor : Style.BindIconColor * ButtonOpacity);
 			}

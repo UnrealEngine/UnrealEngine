@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
-#include "IPropertyAccessEditor.h"
+#include "Misc/Attribute.h"
 #include "StructUtils/PropertyBag.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
@@ -21,27 +21,8 @@ namespace UE::Subsonic::Core
 
 namespace UE::Subsonic::Editor
 {
-	// Extends FBindingContextStruct to accept a const UPropertyBag* and track
-	// whether the binding originates from an event-level parameter bag.
-	// The const_cast in the constructor is required because FBindingContextStruct::Struct
-	// is a non-const UStruct* -- the underlying property-access API is not const-correct.
-	struct FSubsonicBindingContextStruct : public FBindingContextStruct
-	{
-		bool bIsEventBinding = false;
-
-		FSubsonicBindingContextStruct(
-			const UPropertyBag* InBag,
-			const FSlateBrush* InIcon = nullptr,
-			const FText& InDisplayText = FText::GetEmpty(),
-			const FText& InTooltipText = FText::GetEmpty(),
-			const FText& InSection = FText::GetEmpty())
-			: FBindingContextStruct(const_cast<UPropertyBag*>(InBag), InIcon, InDisplayText, InTooltipText, InSection)
-		{
-		}
-	};
-
 	/**
-	 * The menu that binds one action property to a parameter, shared by the Inspector's binding widget (see
+	 * The menu that binds one action property to a parameter, shared by the Inspector's binding button (see
 	 * FSubsonicPropertyBindingExtension) and the binding buttons on action cards. It lists each parameter name the action's
 	 * event can see that a binding on the property can read: the event's own, the collection's or an ancestor's, as a
 	 * cooked build reads them (see BindingUtils::FindBindingSource). Each entry is tinted by its type and says where it is
@@ -74,12 +55,6 @@ namespace UE::Subsonic::Editor
 			TFunction<void(FName)> OnNavigate;
 		};
 
-		// The binding contexts for the parameters visible to EventName, in ascending precedence: the inherited ancestor
-		// collection bags (rightmost first, so the leftmost ancestor wins a later name-dedup), then the local collection
-		// bag, then the event bag, flagged bIsEventBinding. Mirrors the resolution order of FindStaleBindings and
-		// FindEffectiveCollectionParameterDesc.
-		void BuildBindingContexts(const Core::FSubsonicEventCollectionDefinition& CollectionDef, FName EventName, TArray<FSubsonicBindingContextStruct>& OutContexts);
-
 		// Whether the menu would offer a parameter for TargetProperty: one visible to EventName that can drive it, as the
 		// runtime reads it.
 		bool HasCompatibleParameter(const Core::FSubsonicEventCollectionDefinition& CollectionDef, FName EventName, const FProperty& TargetProperty);
@@ -101,6 +76,13 @@ namespace UE::Subsonic::Editor
 		EParameterLevel FindParameterLevel(const Core::FSubsonicEventCollectionDefinition& CollectionDef, FName EventName, FName ParameterName, const FProperty* TargetProperty = nullptr);
 
 		TSharedRef<SWidget> MakeMenu(const FMenuArgs& Args);
+
+		// The face of a binding button that opens the menu: the face of a lane's wave binding button, the action row's container
+		// binding button and an Inspector row's binding button. It is the chain icon (see GetBindButtonIcon), 16 units across,
+		// on the lanes' binding button shape (see FWaveformLaneStyle::BindButtonBrush). If IsBound returns true, then the face
+		// is the linked chain in BoundIconColor on BoundColor, else the broken chain in the text color on a clear background,
+		// since the buttons beside it have no background either.
+		TSharedRef<SWidget> MakeButtonFace(TAttribute<bool> IsBound);
 
 		// Copies into each value Action, an ActionStruct of the event EventName, binds the value of the parameter its
 		// binding reads, outermost first (see BindingUtils::SeedBindings), as BindAllParameters does for the collection, so

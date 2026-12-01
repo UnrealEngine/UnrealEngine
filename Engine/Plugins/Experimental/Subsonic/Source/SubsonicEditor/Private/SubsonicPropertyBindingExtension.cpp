@@ -3,13 +3,17 @@
 #include "SubsonicPropertyBindingExtension.h"
 
 #include "Algo/AnyOf.h"
-#include "Features/IModularFeatures.h"
+#include "DetailLayoutBuilder.h"
+#include "DetailWidgetRow.h"
 #include "PropertyHandle.h"
+#include "Styling/AppStyle.h"
 #include "SubsonicBindingUtils.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicEventCollectionViews.h"
 #include "SubsonicSoundContainer.h"
+#include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/SBoxPanel.h"
 #include "Widgets/SToolTip.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -128,6 +132,25 @@ namespace UE::Subsonic::Editor
 			return &Event->GetActionCollection()[DetailsView->ActionIndex];
 		}
 
+		// The parameter bound to PropertyPath on the action the Inspector views, or None.
+		FName GetBoundParameter(const TWeakObjectPtr<USubsonicEventCollection>& WeakCollection, const TWeakObjectPtr<USubsonicEventTreeDetailsView>& WeakView, FName PropertyPath)
+		{
+			const Core::FSubsonicEventActionDefinition* ActionDef = FindViewedActionDefinition(WeakCollection, WeakView);
+			const Core::FSubsonicEventActionBase* ActionBase = ActionDef ? ActionDef->GetAction().GetPtr() : nullptr;
+			return ActionBase ? ActionBase->GetBoundParameterForProperty(PropertyPath) : FName();
+		}
+
+		// The level, Event or Collection, that a binding on TargetProperty reads ParameterName from, on the event the Inspector
+		// views (see BindingMenu::FindParameterLevel).
+		BindingMenu::EParameterLevel FindBoundParameterLevel(const TWeakObjectPtr<USubsonicEventCollection>& WeakCollection, const TWeakObjectPtr<USubsonicEventTreeDetailsView>& WeakView, FName ParameterName, const FProperty* TargetProperty)
+		{
+			const USubsonicEventCollection* Collection = WeakCollection.Get();
+			const USubsonicEventTreeDetailsView* DetailsView = WeakView.Get();
+			return Collection && DetailsView
+				? BindingMenu::FindParameterLevel(Collection->GetDefinition(), DetailsView->Event, ParameterName, TargetProperty)
+				: BindingMenu::EParameterLevel::None;
+		}
+
 		// The path of the sound container an action of the type ActionStruct plays from, or None.
 		FName FindContainerPath(const UScriptStruct* ActionStruct)
 		{
@@ -203,44 +226,20 @@ namespace UE::Subsonic::Editor
 		return true;
 	}
 
-	FPropertyBindingWidgetArgs FSubsonicPropertyBindingExtension::InitWidgetRow(
+	void FSubsonicPropertyBindingExtension::InitWidgetRow(
 		USubsonicEventCollection& Collection,
 		USubsonicEventTreeDetailsView& View,
-		const FProperty* TargetProperty,
 		FName PropertyPath,
 		const TArray<FName>& AncestorPaths,
-		FDetailWidgetRow& WidgetRow,
-		const FNavigateToPropertyOwnerFunc& Navigate,
-		const FConfirmBindingEditFunc& ConfirmEdit)
+		FDetailWidgetRow& WidgetRow)
 	{
-		using namespace UE::Subsonic::Core;
-
-		check(TargetProperty);
-
 		TWeakObjectPtr<USubsonicEventCollection> WeakCollection(&Collection);
 		TWeakObjectPtr<USubsonicEventTreeDetailsView> WeakView(&View);
 
 		// Returns which parameter name (if any) is currently bound to PropertyPath.
 		auto GetCurrentBindingParam = [WeakCollection, WeakView, PropertyPath]()
 		{
-			const USubsonicEventCollection* Collection = WeakCollection.Get();
-			const USubsonicEventTreeDetailsView* DetailsView = WeakView.Get();
-			if (Collection && DetailsView)
-			{
-				if (const FSubsonicEvent* Event = Collection->GetDefinition().FindEffectiveEvent(DetailsView->Event))
-				{
-					const int32 Index = DetailsView->ActionIndex;
-					const TArray<FSubsonicEventActionDefinition>& ActionCollection = Event->GetActionCollection();
-					if (ActionCollection.IsValidIndex(Index))
-					{
-						if (const FSubsonicEventActionBase* ActionBase = ActionCollection[Index].GetAction().GetPtr())
-						{
-							return ActionBase->GetBoundParameterForProperty(PropertyPath);
-						}
-					}
-				}
-			}
-			return FName();
+			return BindingExtensionPrivate::GetBoundParameter(WeakCollection, WeakView, PropertyPath);
 		};
 
 		// True when a strict ancestor of this row is bound (the row sits inside a bound container, e.g. an
@@ -278,44 +277,71 @@ namespace UE::Subsonic::Editor
 				ValueWidget
 			]
 		];
+	}
 
-		FPropertyBindingWidgetArgs Args;
-		// FPropertyBindingWidgetArgs::Property is not const-correct; the binding widget only reads the property.
-		Args.Property = const_cast<FProperty*>(TargetProperty);
-		Args.bAllowNewBindings = false;
-		Args.bAllowFunctionBindings = false;
-		Args.bAllowUObjectFunctions = false;
-		Args.bAllowStructMemberBindings = false;
-		Args.BindButtonStyle = &FAppStyle::Get().GetWidgetStyle<FButtonStyle>("HoverHintOnly");
+	TSharedRef<SWidget> FSubsonicPropertyBindingExtension::MakeBindButton(
+		USubsonicEventCollection& Collection,
+		USubsonicEventTreeDetailsView& View,
+		const FProperty* TargetProperty,
+		FName PropertyPath,
+		const FNavigateToPropertyOwnerFunc& Navigate,
+		const FConfirmBindingEditFunc& ConfirmEdit)
+	{
+		check(TargetProperty);
 
-		Args.OnGenerateMenu = FOnGetContent::CreateLambda(
-			[TargetProperty, PropertyPath, GetCurrentBindingParam, WeakCollection, WeakView, Navigate, ConfirmEdit]()
+		TWeakObjectPtr<USubsonicEventCollection> WeakCollection(&Collection);
+		TWeakObjectPtr<USubsonicEventTreeDetailsView> WeakView(&View);
+		auto GetCurrentBindingParam = [WeakCollection, WeakView, PropertyPath]()
+		{
+			return BindingExtensionPrivate::GetBoundParameter(WeakCollection, WeakView, PropertyPath);
+		};
+
+		return SNew(SComboButton)
+			.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButton"))
+			// No padding or hover background of the button's own, as on the action cards' binding buttons, since one would
+			// draw a ring around the face's fill.
+			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("NoBorder"))
+			.HasDownArrow(false)
+			.ContentPadding(FMargin(0.0f))
+			.ToolTipText_Lambda([GetCurrentBindingParam, WeakCollection, WeakView, TargetProperty]()
+			{
+				return GetBindingToolTip(TargetProperty, GetCurrentBindingParam, WeakCollection, WeakView);
+			})
+			.OnGetMenuContent_Lambda([TargetProperty, PropertyPath, GetCurrentBindingParam, WeakCollection, WeakView, Navigate, ConfirmEdit]()
 			{
 				return GenerateBindingMenu(TargetProperty, PropertyPath, GetCurrentBindingParam, WeakCollection, WeakView, Navigate, ConfirmEdit);
-			});
-
-		Args.OnRemoveBinding = FOnRemoveBinding::CreateLambda(
-			[WeakCollection, WeakView, PropertyPath, ConfirmEdit](FName /*InPropertyName*/)
-			{
-				RemoveBinding(WeakCollection, WeakView, PropertyPath, ConfirmEdit);
-			});
-
-		Args.OnCanRemoveBinding = FOnCanRemoveBinding::CreateLambda([GetCurrentBindingParam](FName)
-		{
-			return !GetCurrentBindingParam().IsNone();
-		});
-
-		Args.OnHasAnyBindings = FOnHasAnyBindings::CreateLambda([GetCurrentBindingParam]()
-		{
-			return !GetCurrentBindingParam().IsNone();
-		});
-
-		Args.CurrentBindingText = TAttribute<FText>::Create([GetCurrentBindingParam, WeakCollection, WeakView]()
-		{
-			return GetBindingText(GetCurrentBindingParam, WeakCollection, WeakView);
-		});
-
-		return Args;
+			})
+			.ButtonContent()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					BindingMenu::MakeButtonFace(TAttribute<bool>::CreateLambda([GetCurrentBindingParam]()
+					{
+						return !GetCurrentBindingParam().IsNone();
+					}))
+				]
+				// If the row is bound, then the parameter's level and name follow the face, since the row shows no other sign of
+				// which parameter drives it.
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+				[
+					SNew(STextBlock)
+					.Font(IDetailLayoutBuilder::GetDetailFont())
+					.Text_Lambda([GetCurrentBindingParam, WeakCollection, WeakView, TargetProperty]()
+					{
+						return GetBindingText(TargetProperty, GetCurrentBindingParam, WeakCollection, WeakView);
+					})
+					.Visibility_Lambda([GetCurrentBindingParam]()
+					{
+						return GetCurrentBindingParam().IsNone() ? EVisibility::Collapsed : EVisibility::Visible;
+					})
+				]
+			];
 	}
 
 	TSharedRef<SWidget> FSubsonicPropertyBindingExtension::GenerateBindingMenu(
@@ -348,45 +374,55 @@ namespace UE::Subsonic::Editor
 	}
 
 	FText FSubsonicPropertyBindingExtension::GetBindingText(
+		const FProperty* TargetProperty,
 		TFunction<FName()> GetCurrentBindingParam,
 		TWeakObjectPtr<USubsonicEventCollection> WeakCollection,
 		TWeakObjectPtr<USubsonicEventTreeDetailsView> WeakView)
 	{
-		using namespace UE::Subsonic::Core;
-
 		const FName BoundParam = GetCurrentBindingParam();
 		if (BoundParam.IsNone())
 		{
 			return FText();
 		}
 
-		// Resolve from live data to avoid stale bag pointers. Check Event first
-		// since event-level parameters take precedence over collection-level.
-		const USubsonicEventCollection* Collection = WeakCollection.Get();
-		const USubsonicEventTreeDetailsView* DetailsView = WeakView.Get();
-		if (Collection && DetailsView)
+		switch (BindingExtensionPrivate::FindBoundParameterLevel(WeakCollection, WeakView, BoundParam, TargetProperty))
 		{
-			const FSubsonicEventCollectionDefinition& Def = Collection->GetDefinition();
-			if (const FSubsonicEvent* Event = Def.FindEffectiveEvent(DetailsView->Event))
-			{
-				if (const UPropertyBag* EventBag = Event->GetParameters().GetConstParameters().GetPropertyBagStruct())
-				{
-					if (EventBag->FindPropertyByName(BoundParam))
-					{
-						return FText::Format(LOCTEXT("BoundParameter_DescFormat", "{0} > {1}"),
-							LOCTEXT("BindingContext_EventDescription", "Event"), FText::FromName(BoundParam));
-					}
-				}
-			}
-			// Collection level, including inherited ancestor parameters.
-			const FSubsonicParameterStore* SourceStore = nullptr;
-			if (Def.FindEffectiveCollectionParameterDesc(BoundParam, SourceStore))
-			{
+			case BindingMenu::EParameterLevel::Event:
+				return FText::Format(LOCTEXT("BoundParameter_DescFormat", "{0} > {1}"),
+					LOCTEXT("BindingContext_EventDescription", "Event"), FText::FromName(BoundParam));
+
+			case BindingMenu::EParameterLevel::Collection:
 				return FText::Format(LOCTEXT("BoundParameter_DescFormat", "{0} > {1}"),
 					LOCTEXT("BindingContext_CollectionDescription", "Collection"), FText::FromName(BoundParam));
-			}
+
+			default:
+				return FText::FromName(BoundParam);
 		}
-		return FText::FromName(BoundParam);
+	}
+
+	FText FSubsonicPropertyBindingExtension::GetBindingToolTip(
+		const FProperty* TargetProperty,
+		TFunction<FName()> GetCurrentBindingParam,
+		TWeakObjectPtr<USubsonicEventCollection> WeakCollection,
+		TWeakObjectPtr<USubsonicEventTreeDetailsView> WeakView)
+	{
+		const FName BoundParam = GetCurrentBindingParam();
+		if (BoundParam.IsNone())
+		{
+			return LOCTEXT("BindPropertyTooltip", "Bind this value to a parameter.");
+		}
+
+		switch (BindingExtensionPrivate::FindBoundParameterLevel(WeakCollection, WeakView, BoundParam, TargetProperty))
+		{
+			case BindingMenu::EParameterLevel::Event:
+				return FText::Format(LOCTEXT("BoundToEventParameterTooltip", "Bound to the Event parameter '{0}'. Click to change or remove the binding."), FText::FromName(BoundParam));
+
+			case BindingMenu::EParameterLevel::Collection:
+				return FText::Format(LOCTEXT("BoundToCollectionParameterTooltip", "Bound to the Collection parameter '{0}'. Click to change or remove the binding."), FText::FromName(BoundParam));
+
+			default:
+				return FText::Format(LOCTEXT("BoundToMissingParameterTooltip", "Bound to '{0}', which neither the Event nor the Collection defines. Click to change or remove the binding."), FText::FromName(BoundParam));
+		}
 	}
 
 	void FSubsonicPropertyBindingExtension::RemoveBinding(
@@ -425,11 +461,6 @@ namespace UE::Subsonic::Editor
 
 	void FSubsonicPropertyBindingExtension::ExtendWidgetRow(FDetailWidgetRow& WidgetRow, const IDetailLayoutBuilder& InDetailBuilder, const UClass* InObjectClass, TSharedPtr<IPropertyHandle> InPropertyHandle)
 	{
-		if (!IModularFeatures::Get().IsModularFeatureAvailable("PropertyAccessEditor"))
-		{
-			return;
-		}
-
 		// Resolve the inspector view so we know which event / action is selected.
 		TArray<TWeakObjectPtr<UObject>> Objects;
 		InDetailBuilder.GetObjectsBeingCustomized(Objects);
@@ -461,8 +492,7 @@ namespace UE::Subsonic::Editor
 	{
 		using namespace UE::Subsonic::Core;
 
-		if (!InPropertyHandle.IsValid() || View.ActionIndex < 0
-			|| !IModularFeatures::Get().IsModularFeatureAvailable("PropertyAccessEditor"))
+		if (!InPropertyHandle.IsValid() || View.ActionIndex < 0)
 		{
 			return;
 		}
@@ -499,7 +529,7 @@ namespace UE::Subsonic::Editor
 
 		// Collect the action-relative paths of this row's strict ancestors. When one is bound, the row is
 		// a descendant of a bound property (an element of a bound array, or a field of a bound struct):
-		// the binding drives it in full, so it is shown read-only and offers no binding widget of its own.
+		// the binding drives it in full, so it is shown read-only and offers no binding button of its own.
 		TArray<FName> AncestorPaths;
 		for (TSharedPtr<IPropertyHandle> ParentHandle = InPropertyHandle->GetParentHandle(); ParentHandle.IsValid(); ParentHandle = ParentHandle->GetParentHandle())
 		{
@@ -513,12 +543,9 @@ namespace UE::Subsonic::Editor
 		// Make the value read-only whenever the row's own path or an ancestor path is bound. This runs
 		// regardless of whether a compatible parameter exists for the row itself, so entries of a bound
 		// array are read-only even when their element type is not independently bindable.
-		FPropertyBindingWidgetArgs Args = InitWidgetRow(Collection, View, TargetProperty, PropertyPath, AncestorPaths, WidgetRow, NavigateToPropertyOwner, ConfirmBindingEdit);
+		InitWidgetRow(Collection, View, PropertyPath, AncestorPaths, WidgetRow);
 
-		TArray<FSubsonicBindingContextStruct> BindingContextStructs;
-		BindingMenu::BuildBindingContexts(CollectionDef, View.Event, BindingContextStructs);
-
-		// Only offer the binding dropdown when the menu would offer a parameter (local, event, or inherited), or the row is
+		// Only offer the binding button when the menu would offer a parameter (local, event, or inherited), or the row is
 		// bound already, so a binding no parameter can drive any longer can still be removed.
 		const bool bIsBound = ViewedAction && !ViewedAction->GetBoundParameterForProperty(PropertyPath).IsNone();
 		if (!bIsBound && !BindingMenu::HasCompatibleParameter(CollectionDef, View.Event, *TargetProperty))
@@ -526,29 +553,12 @@ namespace UE::Subsonic::Editor
 			return;
 		}
 
-		// Pass the contexts to the binding widget deduplicated by struct: ancestors / local stores with
-		// identical schemas can share an interned UPropertyBag*, and the widget does not expect duplicate
-		// context structs. Our own menu / value resolution key off parameter name, so the dropped
-		// duplicates carry no unique information.
-		TArray<FBindingContextStruct> WidgetContexts;
-		TSet<const UStruct*> SeenStructs;
-		for (const FSubsonicBindingContextStruct& Context : BindingContextStructs)
-		{
-			bool bAlreadySeen = false;
-			SeenStructs.Add(Context.Struct, &bAlreadySeen);
-			if (!bAlreadySeen)
-			{
-				WidgetContexts.Add(Context);
-			}
-		}
-
-		// Hide this row's binding widget while an ancestor is bound so a bound array's entries cannot be
+		// Hide this row's binding button while an ancestor is bound so a bound array's entries cannot be
 		// bound individually, a whole sound container's values included, as its binding supplies all of them, and while a
 		// loop leaves the row out, as it does an entry's stop and decay.
 		TWeakObjectPtr<USubsonicEventCollection> WeakCollection(&Collection);
 		TWeakObjectPtr<USubsonicEventTreeDetailsView> WeakView(&View);
 		const FName ContainerPath = BindingExtensionPrivate::FindContainerPath(ActionStruct);
-		IPropertyAccessEditor& PropertyAccessEditor = IModularFeatures::Get().GetModularFeature<IPropertyAccessEditor>("PropertyAccessEditor");
 		WidgetRow.ExtensionContent()
 		[
 			SNew(SBox)
@@ -560,7 +570,7 @@ namespace UE::Subsonic::Editor
 					: EVisibility::Visible;
 			})
 			[
-				PropertyAccessEditor.MakePropertyBindingWidget(WidgetContexts, Args)
+				MakeBindButton(Collection, View, TargetProperty, PropertyPath, NavigateToPropertyOwner, ConfirmBindingEdit)
 			]
 		];
 	}

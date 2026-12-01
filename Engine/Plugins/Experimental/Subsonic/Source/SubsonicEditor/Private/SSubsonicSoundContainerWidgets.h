@@ -10,6 +10,7 @@
 #include "Misc/Attribute.h"
 #include "SubsonicPlayActionEventViewCustomization.h"
 #include "SWaveformLane.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "Types/WidgetActiveTimerDelegate.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
@@ -108,14 +109,14 @@ namespace UE::Subsonic::Editor
 	/**
 	 * The full lane of one entry's wave, which the action card and the sound container's lane dialog share. It draws the wave
 	 * and the entry's window, fades and level, whose bars and boxes drag as the knobs turn (see SWaveformLane), and in its top
-	 * right a Play button, the source's bind button for the wave, a Browse To button and the Loop toggle where it belongs (see
+	 * right the source's bind button for the wave, a Play button, a Browse To button and the Loop toggle where it belongs (see
 	 * SoundContainerWidgets::MakeLoopToggle). A bar or a box of a value the container leaves out neither drags nor binds. A
 	 * binding of the wave's own holds the entry's values at their defaults, so the lane then draws no envelope, bars or boxes.
 	 *
-	 * The Play button, with the Content Browser's play and stop icons, plays the wave as Play Sound plays it, with the
-	 * container's values and the wave's own, through the editor's sound container preview (see
-	 * USubsonicEditorSubsystem::PlaySoundContainerPreview), and shows Stop while it plays. Edits reach the playing wave, and
-	 * the lane stops it if it goes first.
+	 * The Play button plays the wave as Play Sound plays it, with the container's values and the wave's own, through the
+	 * editor's sound container preview (see USubsonicEditorSubsystem::PlaySoundContainerPreview). It shows only while the lane
+	 * is hovered, with the event row's play icon at the event row's size, and stays in view with a stop square of that size
+	 * while the wave plays. Edits reach the playing wave, and the lane stops it if it goes first.
 	 */
 	class SSubsonicSoundContainerLane : public SCompoundWidget
 	{
@@ -150,7 +151,8 @@ namespace UE::Subsonic::Editor
 		void OnHandleDragEnded();
 		void OnHandleDragged(EWaveformLaneHandle Handle, float Value);
 
-		TSharedRef<SWidget> MakePreviewButton();
+		// The Play button, which shows Play while IsLaneHovered returns true, and Stop while the wave plays.
+		TSharedRef<SWidget> MakePreviewButton(TFunction<bool()> IsLaneHovered);
 		const FSlateBrush* GetPreviewButtonImage() const;
 		FText GetPreviewButtonToolTip() const;
 		FReply OnPreviewButtonClicked();

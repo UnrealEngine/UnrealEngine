@@ -33,8 +33,8 @@ namespace UE::Subsonic::Editor
 		float BarWidth;
 
 		// The binding button beside a box while the box is hovered, which the Play Source card's knobs show too: its shape,
-		// filled with BindButtonColor and its link icon tinted BindIconColor, or BoundColor and BoundIconColor while the
-		// value is bound.
+		// filled with BindButtonColor and its chain icon (see GetBindButtonIcon) tinted BindIconColor, or BoundColor and
+		// BoundIconColor while the value is bound.
 		FSlateRoundedBoxBrush BindButtonBrush;
 		FLinearColor BindButtonColor;
 		FLinearColor BindIconColor;
@@ -65,6 +65,11 @@ namespace UE::Subsonic::Editor
 		FLinearColor WindowLineColor;
 		float WindowLineThickness;
 	};
+
+	// The chain icon on every binding button in the collection editor: a lane box's, a knob's, a lane's wave's, the action
+	// row's and an Inspector row's. If bIsBound is true, then the icon is the linked chain ("Icons.Link"), else the broken
+	// chain ("Icons.Unlink").
+	const FSlateBrush* GetBindButtonIcon(bool bIsBound);
 
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FIsWaveformLaneHandleEditable, EWaveformLaneHandle /* Handle */);
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FIsWaveformLaneHandleBindable, EWaveformLaneHandle /* Handle */);

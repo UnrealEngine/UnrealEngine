@@ -9,12 +9,16 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Styling/AppStyle.h"
 #include "Styling/CoreStyle.h"
+#include "Styling/SlateStyleRegistry.h"
 #include "SubsonicBindingUtils.h"
 #include "SubsonicEventCollection.h"
+#include "SWaveformLane.h"
 #include "Textures/SlateIcon.h"
 #include "UObject/UnrealType.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SHyperlink.h"
+#include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SToolTip.h"
 #include "Widgets/Text/STextBlock.h"
@@ -118,38 +122,6 @@ namespace UE::Subsonic::Editor::BindingMenu
 			return Candidates;
 		}
 	} // namespace BindingMenuPrivate
-
-	void BuildBindingContexts(const Core::FSubsonicEventCollectionDefinition& CollectionDef, FName EventName, TArray<FSubsonicBindingContextStruct>& OutContexts)
-	{
-		using namespace UE::Subsonic::Core;
-
-		constexpr FSlateBrush* NullIconBrush = nullptr;
-		const FText CollectionDesc = LOCTEXT("BindingContext_CollectionDescription", "Collection");
-
-		const TArray<const FSubsonicEventCollectionDefinition*> Ancestors = CollectionDef.GetEffectiveAncestors();
-		for (int32 Index = Ancestors.Num() - 1; Index >= 0; --Index)
-		{
-			if (const UPropertyBag* AncestorBag = Ancestors[Index]->GetParameters().GetConstParameters().GetPropertyBagStruct())
-			{
-				OutContexts.Add(FSubsonicBindingContextStruct(AncestorBag, NullIconBrush, CollectionDesc));
-			}
-		}
-
-		if (const UPropertyBag* CollectionBag = CollectionDef.GetParameters().GetConstParameters().GetPropertyBagStruct())
-		{
-			OutContexts.Add(FSubsonicBindingContextStruct(CollectionBag, NullIconBrush, CollectionDesc));
-		}
-
-		if (const FSubsonicEvent* Event = CollectionDef.FindEvent(EventName))
-		{
-			if (const UPropertyBag* EventBag = Event->GetParameters().GetConstParameters().GetPropertyBagStruct())
-			{
-				FSubsonicBindingContextStruct Context(EventBag, NullIconBrush, LOCTEXT("BindingContext_EventDescription", "Event"));
-				Context.bIsEventBinding = true;
-				OutContexts.Add(MoveTemp(Context));
-			}
-		}
-	}
 
 	bool HasCompatibleParameter(const Core::FSubsonicEventCollectionDefinition& CollectionDef, FName EventName, const FProperty& TargetProperty)
 	{
@@ -270,6 +242,33 @@ namespace UE::Subsonic::Editor::BindingMenu
 		EParameterLevel Level = EParameterLevel::None;
 		BindingMenuPrivate::FindParameterSource(CollectionDef, EventName, ParameterName, TargetProperty, Level);
 		return Level;
+	}
+
+	TSharedRef<SWidget> MakeButtonFace(TAttribute<bool> IsBound)
+	{
+		constexpr float IconSize = 16.0f;
+		const ISlateStyle* SubsonicStyle = FSlateStyleRegistry::FindSlateStyle("SubsonicStyle");
+		const FWaveformLaneStyle* LaneStyle = SubsonicStyle ? &SubsonicStyle->GetWidgetStyle<FWaveformLaneStyle>("SubsonicEditor.WaveformLane") : &FWaveformLaneStyle::GetDefault();
+
+		return SNew(SBorder)
+			.BorderImage(&LaneStyle->BindButtonBrush)
+			.BorderBackgroundColor_Lambda([IsBound, LaneStyle]()
+			{
+				return FSlateColor(IsBound.Get() ? LaneStyle->BoundColor : FLinearColor::Transparent);
+			})
+			.Padding(3.0f)
+			[
+				SNew(SImage)
+				.Image_Lambda([IsBound]()
+				{
+					return GetBindButtonIcon(IsBound.Get());
+				})
+				.DesiredSizeOverride(FVector2D(IconSize, IconSize))
+				.ColorAndOpacity_Lambda([IsBound, LaneStyle]()
+				{
+					return IsBound.Get() ? FSlateColor(LaneStyle->BoundIconColor) : FSlateColor::UseForeground();
+				})
+			];
 	}
 
 	void SeedBoundValues(const Core::FSubsonicEventCollectionDefinition& CollectionDef, FName EventName, Core::FSubsonicEventActionBase& Action, const UScriptStruct& ActionStruct)

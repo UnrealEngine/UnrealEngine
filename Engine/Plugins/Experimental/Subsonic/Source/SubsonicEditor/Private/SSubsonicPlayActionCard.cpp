@@ -767,9 +767,9 @@ namespace UE::Subsonic::Editor
 			return BindingMenu::MakeMenu(Args);
 		}
 
-		// The chain-link button over a knob's top right, drawn as a lane box's, for the value at BindingPath, which
-		// TargetProperty holds: shown while IsHoverSpaceHovered says the knob's column is hovered, while its menu is open, and
-		// always while the value has a binding of its own, when it turns blue. Not shown where CanBindValue refuses, as an
+		// The chain button over a knob's top right, drawn as a lane box's, for the value at BindingPath, which TargetProperty
+		// holds: shown while IsHoverSpaceHovered says the knob's column is hovered, while its menu is open, and always while the
+		// value has a binding of its own, when it turns blue and its chain links. Not shown where CanBindValue refuses, as an
 		// inherited row shows only a binding and a knob a binding on its entry or container drives offers none, and disabled,
 		// saying why, while no parameter could drive the value.
 		TSharedRef<SWidget> MakeKnobBindButton(const FActionEventViewContext& Context, FName BindingPath, const FProperty* TargetProperty, TFunction<TSharedRef<SWidget>()> MakeMenu, TFunction<bool()> IsHoverSpaceHovered)
@@ -813,7 +813,10 @@ namespace UE::Subsonic::Editor
 					.Padding(0.5f * (BindButtonSize - BindIconSize))
 					[
 						SNew(SImage)
-						.Image(FAppStyle::Get().GetBrush("Icons.Link"))
+						.Image_Lambda([Context, BindingPath]()
+						{
+							return GetBindButtonIcon(!GetBoundParameter(Context, BindingPath).IsNone());
+						})
 						.DesiredSizeOverride(FVector2D(BindIconSize, BindIconSize))
 						.ColorAndOpacity_Lambda([Context, BindingPath]()
 						{
@@ -845,15 +848,14 @@ namespace UE::Subsonic::Editor
 			return Button;
 		}
 
-		// A chain-link bind button for the value at the path GetPath returns, as a knob's, sized to sit beside a lane's
-		// browse-to button and Loop toggle: BindButtonColor while the path has no binding of its own, and BoundColor while it
-		// has. As a knob's, it shows while IsHoverSpaceHovered says its lane or row is hovered or its menu is open, and always
-		// while the path has a binding of its own. Hidden, and disabled, where CanBindValue refuses, as under a binding on the
-		// whole container. It never takes the keyboard focus, so the space bar still auditions after a click. Its background
-		// is clear while unbound, as the lane's other buttons and the header's words have none.
+		// A chain bind button for the value at the path GetPath returns, sized to sit beside a lane's Play button, browse-to
+		// button and Loop toggle, with the face BindingMenu::MakeButtonFace draws: the linked chain on BoundColor while the
+		// path has a binding of its own, else the broken chain on a clear background. As a knob's, it shows while
+		// IsHoverSpaceHovered says its lane or row is hovered or its menu is open, and always while the path has a binding of
+		// its own. Hidden, and disabled, where CanBindValue refuses, as under a binding on the whole container. It never takes
+		// the keyboard focus, so the space bar still auditions after a click.
 		TSharedRef<SWidget> MakeBindButton(const FActionEventViewContext& Context, TFunction<FName()> GetPath, TFunction<TSharedRef<SWidget>()> MakeMenu, TFunction<FText()> GetToolTip, TFunction<bool()> IsHoverSpaceHovered)
 		{
-			constexpr float IconSize = 16.0f;
 			const TSharedRef<SComboButton> Button = SNew(SComboButton)
 				.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButton"))
 				// No padding or hover background of the button's own, which drew a ring around the fill below.
@@ -892,22 +894,10 @@ namespace UE::Subsonic::Editor
 				})
 				.ButtonContent()
 				[
-					SNew(SBorder)
-					.BorderImage(&GetLaneStyle().BindButtonBrush)
-					.BorderBackgroundColor_Lambda([Context, GetPath]()
+					BindingMenu::MakeButtonFace(TAttribute<bool>::CreateLambda([Context, GetPath]()
 					{
-						return FSlateColor(GetBoundParameter(Context, GetPath()).IsNone() ? FLinearColor::Transparent : GetLaneStyle().BoundColor);
-					})
-					.Padding(3.0f)
-					[
-						SNew(SImage)
-						.Image(FAppStyle::Get().GetBrush("Icons.Link"))
-						.DesiredSizeOverride(FVector2D(IconSize, IconSize))
-						.ColorAndOpacity_Lambda([Context, GetPath]()
-						{
-							return GetBoundParameter(Context, GetPath()).IsNone() ? FSlateColor::UseForeground() : FSlateColor(GetLaneStyle().BoundIconColor);
-						})
-					]
+						return !GetBoundParameter(Context, GetPath()).IsNone();
+					}))
 				];
 
 			// Hidden rather than collapsed, so what sits beside it holds its place as it shows and hides.
@@ -926,9 +916,9 @@ namespace UE::Subsonic::Editor
 			return Button;
 		}
 
-		// The bind button of the wave of the entry at EntryIndex, before a lane's browse-to button and Sound mode's Loop
-		// toggle. It shows while IsLaneHovered says anywhere on the lane is hovered, and always while the wave has a binding of
-		// its own.
+		// The bind button of the wave of the entry at EntryIndex, before a lane's Play button, browse-to button and Sound
+		// mode's Loop toggle. It shows while IsLaneHovered says anywhere on the lane is hovered, and always while the wave has
+		// a binding of its own.
 		TSharedRef<SWidget> MakeWaveBindButton(const FActionEventViewContext& Context, int32 EntryIndex, TFunction<bool()> IsLaneHovered)
 		{
 			return MakeBindButton(Context,
