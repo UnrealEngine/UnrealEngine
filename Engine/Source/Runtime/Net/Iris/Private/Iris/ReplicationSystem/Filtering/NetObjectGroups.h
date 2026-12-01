@@ -14,6 +14,8 @@
 
 IRISCORE_API DECLARE_LOG_CATEGORY_EXTERN(LogIrisGroup, Log, All);
 
+class UReplicationSystem;
+
 namespace UE::Net
 {
 	typedef uint32 FInternalNetRefIndex;
@@ -22,6 +24,11 @@ namespace UE::Net
 	{
 		class FNetRefHandleManager;
 	}
+}
+
+namespace UE::Net::Private::ObjectBridgeDebugging
+{
+	void PrintFilterGroups(UReplicationSystem* ReplicationSystem);
 }
 
 namespace UE::Net::Private
@@ -151,6 +158,7 @@ private:
 	const FNetObjectGroupHandle::FGroupIndexType GetIndexFromGroup(const FNetObjectGroup* InGroup) const;
 
 private:
+	friend void ObjectBridgeDebugging::PrintFilterGroups(UReplicationSystem* ReplicationSystem);
 
 	FNetRefHandleManager* NetRefHandleManager = nullptr;
 

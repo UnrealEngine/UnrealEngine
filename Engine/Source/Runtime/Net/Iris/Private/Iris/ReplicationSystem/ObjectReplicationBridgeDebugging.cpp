@@ -931,6 +931,7 @@ void UObjectReplicationBridge::PrintRelevantObjects(uint32 ArgTraits, TConstArra
 FAutoConsoleCommand ObjectBridgePrintAlwaysRelevantObjects(
 	TEXT("Net.Iris.PrintAlwaysRelevantObjects"),
 	TEXT("Prints the objects that bypass filtering: those with no owner filter, dynamic filter or filter group, plus those assigned an AlwaysRelevantNetObjectFilter.")
+	TEXT(" For group membership, including actors' level groups, see Net.Iris.PrintFilterGroups.")
 	TEXT(" OptionalParams: RepSystemId=X WithSubObjects (adds each root object's subobjects) SortByClass|SortByNetRefHandle")
 	TEXT(" FindByName=<name substring> FindByClass=<class path substring, includes super classes> FindById=<NetRefHandle ids> (only root objects that match any of them or own a matching subobject)"),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray< FString >& Args)
@@ -1001,6 +1002,68 @@ void UObjectReplicationBridge::PrintAlwaysRelevantObjects(uint32 ArgTraits, TCon
 	UE_LOGF(LogIris, Display, "Printed %u root objects and %u subobjects", LogContext.NumRootObjects, LogContext.NumSubObjects);
 	UE_LOGF(LogIris, Display, "################ Stop Printing Always Relevant Objects ################");
 }
+
+//-----------------------------------------------
+namespace UE::Net::Private::ObjectBridgeDebugging
+{
+
+FString PrintGroupInfo(const FNetObjectGroups& Groups, const FReplicationFiltering& Filtering, FNetObjectGroupHandle GroupHandle)
+{
+	const TCHAR* FilterType = TEXT("NoFilter");
+	if (Filtering.IsExclusionFilterGroup(GroupHandle))
+	{
+		FilterType = TEXT("ExclusionFilter");
+	}
+	else if (Filtering.IsInclusionFilterGroup(GroupHandle))
+	{
+		FilterType = TEXT("InclusionFilter");
+	}
+	else if (Filtering.IsSubObjectFilterGroup(GroupHandle))
+	{
+		FilterType = TEXT("SubObjectFilter");
+	}
+
+	return FString::Printf(TEXT("%s (GroupIndex: %u) | %s"), *Groups.GetGroupNameString(GroupHandle), GroupHandle.GetGroupIndex(), FilterType);
+}
+
+void PrintFilterGroups(UReplicationSystem* ReplicationSystem)
+{
+	FReplicationSystemInternal* ReplicationSystemInternal = ReplicationSystem->GetReplicationSystemInternal();
+	const FNetObjectGroups& NetObjectGroups = ReplicationSystemInternal->GetGroups();
+	const FReplicationFiltering& Filtering = ReplicationSystemInternal->GetFiltering();
+	FNetRefHandleManager* NetRefHandleManager = &ReplicationSystemInternal->GetNetRefHandleManager();
+
+	UE_LOGF(LogIris, Display, "################ Start Printing Filter Groups ################");
+	for (TSparseArray<FNetObjectGroup>::TConstIterator It = NetObjectGroups.Groups.CreateConstIterator(); It; ++It)
+	{
+		const FNetObjectGroupHandle::FGroupIndexType GroupIndex = static_cast<FNetObjectGroupHandle::FGroupIndexType>(It.GetIndex());
+		if (GroupIndex == FNetObjectGroupHandle::InvalidNetObjectGroupIndex)
+		{
+			continue;
+		}
+
+		UE_LOGF(LogIris, Display, "Group: %ls | Members: %d", *PrintGroupInfo(NetObjectGroups, Filtering, NetObjectGroups.GetHandleFromIndex(GroupIndex)), It->Members.Num());
+		for (const FInternalNetRefIndex MemberIndex : It->Members)
+		{
+			UE_LOGF(LogIris, Display, "\t%ls", *PrintNetObject(NetRefHandleManager, MemberIndex));
+		}
+	}
+	UE_LOGF(LogIris, Display, "################ Stop Printing Filter Groups ################");
+}
+
+} // end namespace UE::Net::Private::ObjectBridgeDebugging
+
+FAutoConsoleCommand ObjectBridgePrintFilterGroups(
+	TEXT("Net.Iris.PrintFilterGroups"),
+	TEXT("Prints each NetObjectGroup with its filter type, member count and members.")
+	TEXT(" OptionalParams: RepSystemId=X"),
+	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray< FString >& Args)
+{
+	if (UReplicationSystem* RepSystem = UE::Net::Private::ObjectBridgeDebugging::FindReplicationSystemFromArg(Args))
+	{
+		UE::Net::Private::ObjectBridgeDebugging::PrintFilterGroups(RepSystem);
+	}
+}));
 
 //-----------------------------------------------
 FAutoConsoleCommand ObjectBridgePrintRelevantObjectsToConnection(
@@ -2057,6 +2120,28 @@ void UObjectReplicationBridge::PrintDebugInfoForNetRefHandle(const FNetRefHandle
 
 		// Filter Info
 		UE_LOGF(LogIris, Display, "\tFilterInfo: %ls", *Filtering.PrintFilterObjectInfo(ObjectIndex, ConnectionId));
+
+		// Filter groups; a subobject's parents and root are listed too since their groups can affect it
+		{
+			const FNetObjectGroups& NetObjectGroups = ReplicationSystemInternal->GetGroups();
+			for (FInternalNetRefIndex GroupObjectIndex = ObjectIndex; GroupObjectIndex != InvalidInternalNetRefIndex; GroupObjectIndex = NetRefHandleManager->GetReplicatedObjectDataNoCheck(GroupObjectIndex).SubObjectParentIndex)
+			{
+				const TArrayView<const FNetObjectGroupHandle::FGroupIndexType> GroupIndexes = NetObjectGroups.GetGroupIndexesOfNetObject(GroupObjectIndex);
+				if (GroupObjectIndex == ObjectIndex)
+				{
+					UE_LOGF(LogIris, Display, "\tFilterGroups: %d groups", GroupIndexes.Num());
+				}
+				else if (!GroupIndexes.IsEmpty())
+				{
+					UE_LOGF(LogIris, Display, "\tFilterGroups of parent %ls: %d groups", *NetRefHandleManager->PrintObjectFromIndex(GroupObjectIndex), GroupIndexes.Num());
+				}
+
+				for (int32 GroupIt = 0; GroupIt < GroupIndexes.Num(); ++GroupIt)
+				{
+					UE_LOGF(LogIris, Display, "\t\t[%i] %ls", GroupIt, *PrintGroupInfo(NetObjectGroups, Filtering, NetObjectGroups.GetHandleFromIndex(GroupIndexes[GroupIt])));
+				}
+			}
+		}
 
 		// Child Dependents
 		{
