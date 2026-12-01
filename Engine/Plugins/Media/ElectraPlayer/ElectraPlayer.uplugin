@@ -90,6 +90,10 @@
       "Enabled": true
     },
     {
+      "Name": "AudioUpmixer",
+      "Enabled": true
+    },
+    {
       "Name": "MP4Utilities",
       "Enabled": true
     },

@@ -171,6 +171,7 @@ private:
 	EDecodingState															NextDecodingStateAfterDrain = EDecodingState::NormalDecoding;
 	bool																	bIsDecoderClean = true;
 	bool																	bDrainAfterDecode = false;
+	bool																	bSignaledEODToOutputHandler = false;
 
 	TSharedPtrTS<FAccessUnit::FCodecData>									CurrentCodecData;
 	FCurrentOutputFormat													CurrentOutputFormat;
@@ -1068,6 +1069,7 @@ bool FAudioDecoderImpl::CheckForFlush()
 		CurrentOutputFormat.Reset();
 		bIsDecoderClean = true;
 		bInDummyDecodeMode = false;
+		bSignaledEODToOutputHandler = false;
 		CurrentDecodingState = EDecodingState::NormalDecoding;
 
 		FlushDecoderSignal.Reset();
@@ -1116,6 +1118,7 @@ void FAudioDecoderImpl::WorkerThread()
 	bIsAdaptiveDecoder = false;
 	bDrainAfterDecode = false;
 	bIsDecoderClean = true;
+	bSignaledEODToOutputHandler = false;
 	CurrentDecodingState = EDecodingState::NormalDecoding;
 
 	CreateDecoderOutputPool();
@@ -1239,9 +1242,21 @@ void FAudioDecoderImpl::WorkerThread()
 					}
 					else
 					{
+						// All decoded output has been delivered. Let the output handler emit the audio
+						// its processors are still holding back.
+						if (!bSignaledEODToOutputHandler && OutputHandler)
+						{
+							bSignaledEODToOutputHandler = true;
+							OutputHandler->SignalEndOfData();
+						}
 						NotifyReadyBufferListener(true);
 						FMediaRunnable::SleepMilliseconds(10);
 					}
+				}
+				else
+				{
+					// Not (or no longer) at EOD. Arm the end-of-data signal for the next time.
+					bSignaledEODToOutputHandler = false;
 				}
 			}
 		}

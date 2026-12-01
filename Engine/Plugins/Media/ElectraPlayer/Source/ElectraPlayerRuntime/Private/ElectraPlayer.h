@@ -84,6 +84,7 @@ public:
 	FVariant GetMediaInfo(FName InInfoName) const override;
 	TSharedPtr<TMap<FString, TArray<TUniquePtr<IMediaMetadataItem>>>, ESPMode::ThreadSafe> GetMediaMetadata() const override;
 	void SetGuid(const FGuid& InGuid) override;
+	void SetNumberOfAudioOutputChannels(int32 InNumChannels) override;
 	void TickInput(FTimespan InDeltaTime, FTimespan InTimecode) override;
 	bool FlushOnSeekStarted() const override;
 	bool FlushOnSeekCompleted() const override;
@@ -737,6 +738,9 @@ private:
 	FGuid PlayerGuid;
 	uint32 PlayerUniqueID = 0;
 	static std::atomic<uint32> NextPlayerUniqueID;
+
+	/** Number of audio channels the consumer renders, as set by the facade (0 = unknown). */
+	std::atomic<int32> NumberOfAudioOutputChannels { 0 };
 
 	/** Analytics */
 	TQueue<TSharedPtr<FAnalyticsEvent>> QueuedAnalyticEvents;

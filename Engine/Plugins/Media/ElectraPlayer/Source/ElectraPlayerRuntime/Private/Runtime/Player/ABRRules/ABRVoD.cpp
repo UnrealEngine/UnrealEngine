@@ -1503,10 +1503,6 @@ IAdaptiveStreamSelector::EHandlingAction FABROnDemand::PeriodicHandle()
 
 void FABROnDemand::SetRenderRateScale(double InNewRate)
 {
-	if (IsAudioOnly())
-	{
-		return;
-	}
 	FTimeRange pr = Info->ABRGetSupportedRenderRateScale();
 	if (pr.IsValid())
 	{

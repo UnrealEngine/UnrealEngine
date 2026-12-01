@@ -72,8 +72,7 @@ namespace ElectraMediaOptions
 	static const FName ElectraGetPlaylistData(TEXT("ElectraGetPlaylistData"));
 	static const FName ElectraGetLicenseKeyData(TEXT("ElectraGetLicenseKeyData"));
 	static const FName ElectraGetPlaystartPosFromSeekPositions(TEXT("ElectraGetPlaystartPosFromSeekPositions"));
-
-
+	static const FName ElectraAudioOnly(TEXT("ElectraAudioOnly"));
 
 	enum class EOptionType
 	{
@@ -486,6 +485,14 @@ bool FElectraPlayer::OpenInternal(const FString& InUrl, const IMediaOptions* InO
 	{
 		PlayerOptions.Set(Electra::OptionKeyCodecPriorities, Electra::FVariantValue(CodecPriorities));
 	}
+	// Check if the media source is audio only, in which case we are not to do any audio processing to keep it clean.
+	bool bIsAudioSourceOnly = InOptions->GetMediaOption(ElectraMediaOptions::ElectraAudioOnly, (bool)false);
+	if (bIsAudioSourceOnly)
+	{
+		PlayerOptions.Set(Electra::OptionKeyNoAudioProcessing, Electra::FVariantValue(bIsAudioSourceOnly));
+		UE_LOGF(LogElectraPlayer, Verbose, "[%u] IMediaPlayer::Open: Disable audio processing for audio-only source", PlayerUniqueID);
+	}
+
 	// Required playlist properties?
 	FString PlaylistProperties = InOptions->GetMediaOption(ElectraMediaOptions::PlaylistProperties, FString());
 	if (PlaylistProperties.Len())
@@ -635,6 +642,8 @@ bool FElectraPlayer::OpenInternal(const FString& InUrl, const IMediaOptions* InO
 
     // Set the player member variable to the new player so we can use our internal configuration methods on the new player.
     CurrentPlayer = MoveTemp(NewPlayer);
+	// Pass on the number of audio output channels the facade may already have given us before Open().
+	CurrentPlayer->AdaptivePlayer->SetNumberOfAudioOutputChannels(NumberOfAudioOutputChannels.load());
 	if (bEnableLooping.IsSet())
 	{
 		SetLooping(bEnableLooping.GetValue());
@@ -2938,6 +2947,20 @@ TSharedPtr<TMap<FString, TArray<TUniquePtr<IMediaMetadataItem>>>, ESPMode::Threa
 void FElectraPlayer::SetGuid(const FGuid& InGuid)
 {
 	PlayerGuid = InGuid;
+}
+
+void FElectraPlayer::SetNumberOfAudioOutputChannels(int32 InNumChannels)
+{
+	const int32 Previous = NumberOfAudioOutputChannels.exchange(InNumChannels);
+	if (Previous != InNumChannels)
+	{
+		UE_LOGF(LogElectraPlayer, Verbose, "[%u] IMediaPlayer::SetNumberOfAudioOutputChannels(%d)", PlayerUniqueID, InNumChannels);
+		TSharedPtr<FInternalPlayerImpl, ESPMode::ThreadSafe> Player = CurrentPlayer;
+		if (Player.IsValid() && Player->AdaptivePlayer.IsValid())
+		{
+			Player->AdaptivePlayer->SetNumberOfAudioOutputChannels(InNumChannels);
+		}
+	}
 }
 
 void FElectraPlayer::TickInput(FTimespan InDeltaTime, FTimespan InTimecode)

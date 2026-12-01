@@ -27,6 +27,7 @@ namespace Electra
 {
 
 static TAutoConsoleVariable<FString> CVarElectraOverrideCodecPriorities(TEXT("Electra.OverrideCodecPriorities"), FString(), TEXT("Overrides codec priorites."));
+static TAutoConsoleVariable<int32> CVarElectraOverrideUpmix(TEXT("Electra.OverrideUpmix"), -1, TEXT("Upmixing mode (-1=default, 0=force off, 1=5.0, 2=5.1, 3=7.0, 4=7.1"), ECVF_Default);
 
 
 FAdaptiveStreamingPlayer *FAdaptiveStreamingPlayer::PointerToLatestPlayer;
@@ -589,6 +590,46 @@ void FAdaptiveStreamingPlayer::StopWorkerThread()
 void FAdaptiveStreamingPlayer::EnableFrameAccurateSeeking(bool bEnabled)
 {
 	PlayerOptions.Set(OptionKeyFrameAccurateSeek, FVariantValue(bEnabled));
+}
+
+
+//-----------------------------------------------------------------------------
+/**
+ * Tells the player how many audio channels the output being listened to has.
+ */
+void FAdaptiveStreamingPlayer::SetNumberOfAudioOutputChannels(int32 InNumChannels)
+{
+	// By default we upmix without LFE and let the AV receiver hardware handle bass management.
+	FOutputHandlerAudio::EChannelUpmixTo Upmix = InNumChannels >= 8 ? FOutputHandlerAudio::EChannelUpmixTo::ChnLayout_7_0 :
+												 InNumChannels >= 6 ? FOutputHandlerAudio::EChannelUpmixTo::ChnLayout_5_0 :
+																	  FOutputHandlerAudio::EChannelUpmixTo::NoUpmix;
+	AudioOutput.IntendedUpmix.store(Upmix);
+}
+
+
+//-----------------------------------------------------------------------------
+/**
+ * Applies the wanted upmix layout to the audio output handler if it changed.
+ * Called on the worker thread.
+ */
+void FAdaptiveStreamingPlayer::FAudioOutput::UpdateUpmix(bool bForce)
+{
+	// No upmix without processing permission. Else the CVar wins, unless -1.
+	// IntendedUpmix is set on another thread: read it once.
+	FOutputHandlerAudio::EChannelUpmixTo Wanted = FOutputHandlerAudio::EChannelUpmixTo::NoUpmix;
+	if (bAudioProcessingPermitted)
+	{
+		const int32 Override = CVarElectraOverrideUpmix.GetValueOnAnyThread();
+		Wanted = Override >= 0 && Override <= 4 ? static_cast<FOutputHandlerAudio::EChannelUpmixTo>(Override) : IntendedUpmix.load();
+	}
+	if (bForce || CurrentUpmix != Wanted)
+	{
+		if (OutputHandler.IsValid())
+		{
+			OutputHandler->SetUpmixFromStereo(Wanted);
+		}
+		CurrentUpmix = Wanted;
+	}
 }
 
 
@@ -1213,10 +1254,13 @@ int32 FAdaptiveStreamingPlayer::CreateRenderers()
 	}
 	if (AudioOutput.OutputHandler)
 	{
+		// Check if audio may be processed or if it needs to stay as it is.
+		AudioOutput.bAudioProcessingPermitted = PlayerOptions.GetValue(OptionKeyNoAudioProcessing).SafeGetBool(false) == false;
+		// Apply the upmix layout. If processing is not permitted this disables upmixing in case it was enabled before.
+		AudioOutput.UpdateUpmix(true);
 		AudioOutput.OutputHandler->SetClock(RenderClock);
 		AudioOutput.OutputHandler->SetPlaybackRate(CurrentRate, IntendedRate, bCurrentlyPaused);
 	}
-
 	return 0;
 }
 
@@ -1892,6 +1936,7 @@ void FAdaptiveStreamingPlayer::HandlePlayStateChanges()
 	if (AudioOutput.OutputHandler)
 	{
 		AudioOutput.OutputHandler->SetPlaybackRate(CurrentRate, IntendedRate, bCurrentlyPaused);
+		AudioOutput.UpdateUpmix(false);
 	}
 
 	// Protection changes?
@@ -5124,10 +5169,13 @@ void FAdaptiveStreamingPlayer::ABRGetStreamBufferStats(IPlayerABRLiveControl::FA
 }
 void FAdaptiveStreamingPlayer::ABRSetRenderRateScale(double InRenderRateScale)
 {
-	RenderRateScale = InRenderRateScale;
-	if (AudioOutput.OutputHandler.IsValid())
+	if (AudioOutput.bAudioProcessingPermitted)
 	{
-		AudioOutput.OutputHandler->SetPlayRateScale(InRenderRateScale);
+		RenderRateScale = InRenderRateScale;
+		if (AudioOutput.OutputHandler.IsValid())
+		{
+			AudioOutput.OutputHandler->SetPlayRateScale(InRenderRateScale);
+		}
 	}
 }
 FTimeRange FAdaptiveStreamingPlayer::ABRGetSupportedRenderRateScale()

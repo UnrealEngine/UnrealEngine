@@ -296,6 +296,16 @@ namespace Electra
 
 		void PeriodicHandle() override;
 
+		enum class EChannelUpmixTo
+		{
+			NoUpmix,
+			ChnLayout_5_0,
+			ChnLayout_5_1,
+			ChnLayout_7_0,
+			ChnLayout_7_1
+		};
+		void SetUpmixFromStereo(EChannelUpmixTo InUpmixLayout);
+
 		void SetProtectionLevel(EProtectionLevel InProtectionLevel) override;
 
 		FTimespan GetEnqueuedSampleDuration() override;
@@ -312,6 +322,8 @@ namespace Electra
 
 		void ReturnOutputSample(FElectraAudioSamplePtr InTextureSampleToReturn, EReturnSampleType InSendToOutputQueueType);
 
+		void SignalEndOfData();
+
 		void SetPlaybackRate(double InCurrentPlaybackRate, double InIntendedPlaybackRate, bool bInCurrentlyPaused);
 		FTimeRange GetSupportedRenderRateScale();
 		void SetPlayRateScale(double InNewScale);
@@ -326,6 +338,7 @@ namespace Electra
 		const double MaxResampleSpeed = 1.02;
 
 		void ProcessSampleBlock(TArray<FElectraAudioSamplePtr>& OutProcessedSampleBlocks, FElectraAudioSamplePtr InSampleBlock, double InRate);
+		void EnqueueProcessedBlocks(TArray<FElectraAudioSamplePtr>& InProcessedSampleBlocks, bool bInIsDummy);
 		void ReleaseSampleToPool(FElectraAudioSample* InTextureSampleToReturn, uint64 InSampleID);
 		void SendPendingSamples();
 		void TrackNextLoopSample(FElectraAudioSamplePtr InNextSample);

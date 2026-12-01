@@ -39,6 +39,8 @@
 #include "Misc/Base64.h"
 #include "MediaSamples.h"
 
+#include <atomic>
+
 
 
 #define INTERR_ALL_STREAMS_HAVE_FAILED			1
@@ -1149,6 +1151,7 @@ public:
 
 	void SetInitialStreamAttributes(EStreamType StreamType, FStreamSelectionAttributes InitialSelection) override;
 	void EnableFrameAccurateSeeking(bool bEnabled) override;
+	void SetNumberOfAudioOutputChannels(int32 InNumChannels) override;
 	TSharedPtr<FMediaSamples, ESPMode::ThreadSafe> GetMediaSamples() override;
 	void LoadManifest(const FString& manifestURL) override;
 
@@ -1393,9 +1396,13 @@ private:
 				OutputHandler->Flush();
 			}
 		}
+		void UpdateUpmix(bool bForce);
 		TSharedPtr<FOutputHandlerAudio, ESPMode::ThreadSafe> OutputHandler;
 		EProtectionLevel ProtectionLevel = EProtectionLevel::Off;
 		EProtectionLevel CurrentProtectionLevel = EProtectionLevel::Off;
+		bool bAudioProcessingPermitted = true;
+		FOutputHandlerAudio::EChannelUpmixTo CurrentUpmix = FOutputHandlerAudio::EChannelUpmixTo::NoUpmix;
+		std::atomic<FOutputHandlerAudio::EChannelUpmixTo> IntendedUpmix { FOutputHandlerAudio::EChannelUpmixTo::NoUpmix };
 	};
 
 	struct FVideoDecoder : public IAccessUnitBufferListener, public IDecoderOutputBufferListener

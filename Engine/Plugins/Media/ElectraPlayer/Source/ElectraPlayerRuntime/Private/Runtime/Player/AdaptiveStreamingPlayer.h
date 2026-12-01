@@ -105,6 +105,14 @@ public:
 	virtual void EnableFrameAccurateSeeking(bool bEnabled) = 0;
 
 
+	/**
+	 * Tells the player how many audio channels the output being listened to has,
+	 * which can be used to optimize internal audio processing (if any).
+	 * This call may be made at any time when a change in audio device is detected.
+	 */
+	virtual void SetNumberOfAudioOutputChannels(int32 InNumChannels) = 0;
+
+
 	//-------------------------------------------------------------------------
 	// Interfacing functions
 	//

@@ -38,7 +38,7 @@ namespace UnrealBuildTool.Rules
 					"MP4Utilities",
 					"MP4Boxes",
 					"XmlParser",
-					"SoundTouchZ",
+					"AudioUpmixer",
 					"HTTP"
 				});
 			if (Target.bCompileAgainstEngine)
@@ -101,10 +101,15 @@ namespace UnrealBuildTool.Rules
 				});
 
 				PublicIncludePaths.Add("$(ModuleDir)/Public/Apple");
+        		if (Target.Platform == UnrealTargetPlatform.IOS)
+                {
+    			    PrivateDefinitions.Add("ELECTRA_DISABLE_AUDIO_CHANNEL_UPMIXER=1");
+                }
 			}
 			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Android) )
 			{
 				PublicIncludePaths.Add("$(ModuleDir)/Public/Android");
+			    PrivateDefinitions.Add("ELECTRA_DISABLE_AUDIO_CHANNEL_UPMIXER=1");
 			}
 			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix) )
 			{

@@ -6,7 +6,6 @@
 #include "Player/AdaptivePlayerOptionKeynames.h"
 
 #include "Player/Manifest.h"
-#include "Player/AdaptivePlayerOptionKeynames.h"
 #include "Utilities/Utilities.h"
 #include "Utilities/URLParser.h"
 
@@ -1104,15 +1103,12 @@ IAdaptiveStreamSelector::EHandlingAction FABROnDemandPlus::PeriodicHandle()
 
 void FABROnDemandPlus::SetRenderRateScale(double InNewRate)
 {
-	if (!IsAudioOnly())
+	FTimeRange pr = Info->ABRGetSupportedRenderRateScale();
+	if (pr.IsValid())
 	{
-		FTimeRange pr = Info->ABRGetSupportedRenderRateScale();
-		if (pr.IsValid())
-		{
-			double MinAllowed = pr.Start.GetAsSeconds(1.0);
-			double MaxAllowed = pr.End.GetAsSeconds(1.0);
-			Info->ABRSetRenderRateScale(Utils::Min(Utils::Max(MinAllowed, InNewRate), MaxAllowed));
-		}
+		double MinAllowed = pr.Start.GetAsSeconds(1.0);
+		double MaxAllowed = pr.End.GetAsSeconds(1.0);
+		Info->ABRSetRenderRateScale(Utils::Min(Utils::Max(MinAllowed, InNewRate), MaxAllowed));
 	}
 }
 

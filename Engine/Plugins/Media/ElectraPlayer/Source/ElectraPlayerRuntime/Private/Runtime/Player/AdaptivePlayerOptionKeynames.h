@@ -63,6 +63,8 @@ namespace Electra
 
 	const FName OptionKeyFrameStatInterval(TEXT("framestat_interval"));
 
+	const FName OptionKeyNoAudioProcessing(TEXT("no_audio_processing"));
+
 	namespace CustomOptions
 	{
 		const TCHAR* const Custom_EpicStaticStart = TEXT("EpicStaticStart");
