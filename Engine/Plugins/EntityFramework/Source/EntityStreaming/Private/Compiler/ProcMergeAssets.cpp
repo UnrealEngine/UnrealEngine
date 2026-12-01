@@ -9,77 +9,82 @@ bool FProcMergeAssets::Execute(const FGraphCompiler& InCompiler, FGraphCompiler:
 {
 	FGraphCompiler::FIGTParserProfile IGTParserProfile(InOutIGT);
 
+	const TArray<int32> RootNodeIndices = FGraphCompiler::GetRootNodeIndices(InOutIGT);
+
 	for (int32 Pass = 0; Pass < 2; Pass++)
 	{
-		UE::FTreeParser::ParseDirectedAcyclic(
-			0,
-			IGTParserProfile,
-			[&InOutIGT, Pass](int32 NodeIndex)
-			{
-				if (Pass)
+		for (const int32 RootNodeIndex : RootNodeIndices)
+		{
+			UE::FTreeParser::ParseDirectedAcyclic(
+				RootNodeIndex,
+				IGTParserProfile,
+				[&InOutIGT, Pass](int32 NodeIndex)
 				{
-					FGraphCompiler::FCellNode& CellNode = InOutIGT[NodeIndex];
-
-					for (int32 DependentIndex : CellNode.Dependents)
+					if (Pass)
 					{
-						FGraphCompiler::FCellNode& DependentCellNode = InOutIGT[DependentIndex];
+						FGraphCompiler::FCellNode& CellNode = InOutIGT[NodeIndex];
 
-						for (const FTopLevelAssetPath& Asset : CellNode.Assets)
+						for (int32 DependentIndex : CellNode.Dependents)
 						{
-							DependentCellNode.Assets.Remove(Asset);
-						}
-					}
-				}
+							FGraphCompiler::FCellNode& DependentCellNode = InOutIGT[DependentIndex];
 
-				return UE::FTreeParser::EParseAction::Continue;
-			},
-			[&InOutIGT, Pass](int32 NodeIndex)
-			{
-				if (!Pass)
-				{
-					TMap<FTopLevelAssetPath, int32> DependentAssets;
-
-					FGraphCompiler::FCellNode& CellNode = InOutIGT[NodeIndex];
-					// An asset moved here loads with this cell, so it is only taken from dependents with the same streaming
-					// filters: taking it from a cell with other filters would load it while that cell is filtered out.
-					// It still has to be in every dependent, as without filters: a dependent with other filters stops the merge.
-					bool bCanMerge = true;
-					for (int32 DependentIndex : CellNode.Dependents)
-					{
-						FGraphCompiler::FCellNode& DependentCellNode = InOutIGT[DependentIndex];
-						if (DependentCellNode.Filters != CellNode.Filters)
-						{
-							bCanMerge = false;
-							break;
-						}
-
-						// A dependent counts once for an asset, however many times it lists it
-						TSet<FTopLevelAssetPath> CountedAssets;
-						for (const FTopLevelAssetPath& DependentAsset : DependentCellNode.Assets)
-						{
-							bool bAlreadyCounted = false;
-							CountedAssets.Add(DependentAsset, &bAlreadyCounted);
-							if (!bAlreadyCounted)
+							for (const FTopLevelAssetPath& Asset : CellNode.Assets)
 							{
-								DependentAssets.FindOrAdd(DependentAsset)++;
+								DependentCellNode.Assets.Remove(Asset);
 							}
 						}
 					}
 
-					if (bCanMerge)
+					return UE::FTreeParser::EParseAction::Continue;
+				},
+				[&InOutIGT, Pass](int32 NodeIndex)
+				{
+					if (!Pass)
 					{
-						for (TPair<FTopLevelAssetPath, int32> DependentAssetPair : DependentAssets)
+						TMap<FTopLevelAssetPath, int32> DependentAssets;
+
+						FGraphCompiler::FCellNode& CellNode = InOutIGT[NodeIndex];
+						// An asset moved here loads with this cell, so it is only taken from dependents with the same streaming
+						// filters: taking it from a cell with other filters would load it while that cell is filtered out.
+						// It still has to be in every dependent, as without filters: a dependent with other filters stops the merge.
+						bool bCanMerge = true;
+						for (int32 DependentIndex : CellNode.Dependents)
 						{
-							if (DependentAssetPair.Value == CellNode.Dependents.Num())
+							FGraphCompiler::FCellNode& DependentCellNode = InOutIGT[DependentIndex];
+							if (DependentCellNode.Filters != CellNode.Filters)
 							{
-								CellNode.Assets.AddUnique(DependentAssetPair.Key);
+								bCanMerge = false;
+								break;
+							}
+
+							// A dependent counts once for an asset, however many times it lists it
+							TSet<FTopLevelAssetPath> CountedAssets;
+							for (const FTopLevelAssetPath& DependentAsset : DependentCellNode.Assets)
+							{
+								bool bAlreadyCounted = false;
+								CountedAssets.Add(DependentAsset, &bAlreadyCounted);
+								if (!bAlreadyCounted)
+								{
+									DependentAssets.FindOrAdd(DependentAsset)++;
+								}
+							}
+						}
+
+						if (bCanMerge)
+						{
+							for (TPair<FTopLevelAssetPath, int32> DependentAssetPair : DependentAssets)
+							{
+								if (DependentAssetPair.Value == CellNode.Dependents.Num())
+								{
+									CellNode.Assets.AddUnique(DependentAssetPair.Key);
+								}
 							}
 						}
 					}
-				}
 
-				return UE::FTreeParser::EParseAction::Continue;
-			});
+					return UE::FTreeParser::EParseAction::Continue;
+				});
+		}
 	}
 
 	return true;

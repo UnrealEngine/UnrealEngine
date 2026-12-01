@@ -154,12 +154,23 @@ public:
 	TUniquePtr<FArchive> CreateLogFileArchive(const FString& LogName, const FString& LogExtension) const;
 
 	/**
+	 * Returns the indices of the nodes without prerequisites. There is one per entity container, each one the root of
+	 * an independent subtree. Processors must visit the graph from all of them, not only from node 0.
+	 */
+	static TArray<int32> GetRootNodeIndices(const FIntermediateGraphTree& InIGT);
+
+	/**
 	 * Adds the group of filters an entity lists to the groups it got from the entities above it, and keeps them in
 	 * canonical form: no empty group, no group made redundant by another one, groups and filters sorted by class path.
 	 */
 	ENTITYSTREAMING_API static void AddFilterGroup(TArray<FEntityStreamingFilterGroup>& InOutGroups, TConstArrayView<UClass*> InFilters);
 
 private:
+	friend struct FGraphCompilerTestAccess;
+
+	/** Runs the processors on the IGT produced by the front end, then validates the result. */
+	bool ProcessIntermediateGraphTree();
+
 	struct FEntityDesc
 	{
 		FName EntityPackage;
@@ -194,12 +205,18 @@ private:
 	public:
 		bool ParseGraph(FTopLevelAssetPath InWorld, const FParams& InParams);
 
+		/**
+		 * Builds the IGT from already gathered entity descriptors instead of loaded entities. Descriptors with no parent
+		 * are entity containers. Child and parent indices refer to positions in the passed array.
+		 */
+		void ParseEntityDescs(TArray<FEntityDesc>&& InEntityDescs);
+
 		FIntermediateGraphTree GetIntermediateGraphTree();
 
 	private:
 		int32 ParseEntity(verse::entity* InEntity, int32 InParentDescIndex);
 	
-		void GenerateNodes(UWorld* InWorld);
+		void GenerateNodes();
 		void GenerateNodesInternal(const FNodeState& InParentState);
 
 		TArray<int32> EntityContainerDescs;

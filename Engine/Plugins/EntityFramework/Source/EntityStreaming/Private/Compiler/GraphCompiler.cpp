@@ -46,6 +46,24 @@ bool FGraphCompiler::Compile()
 		IGT = FrontEnd.GetIntermediateGraphTree();
 	}
 
+	return ProcessIntermediateGraphTree();
+}
+
+TArray<int32> FGraphCompiler::GetRootNodeIndices(const FIntermediateGraphTree& InIGT)
+{
+	TArray<int32> RootNodeIndices;
+	for (int32 NodeIndex = 0; NodeIndex < InIGT.Num(); NodeIndex++)
+	{
+		if (InIGT[NodeIndex].Prerequisites.IsEmpty())
+		{
+			RootNodeIndices.Add(NodeIndex);
+		}
+	}
+	return RootNodeIndices;
+}
+
+bool FGraphCompiler::ProcessIntermediateGraphTree()
+{
 	if (IGT.IsEmpty())
 	{
 		return true;
@@ -77,9 +95,9 @@ bool FGraphCompiler::Compile()
 				check(CellDependentNode.bIsSpatial || !CellNode.bIsSpatial);
 			}
 
-			if (!NodeIndex)
+			// Every entity container is a root node
+			if (CellNode.Prerequisites.IsEmpty())
 			{
-				check(CellNode.Prerequisites.IsEmpty());
 				check(CellNode.Entities.Num() == 1);
 				check(CellNode.InnerEntities.IsEmpty());
 			}
@@ -104,32 +122,35 @@ bool FGraphCompiler::Compile()
 		// Detect cycles in the graph
 		FGraphCompiler::FIGTParserProfile IGTParserProfile(IGT);
 
-		TArray<int32> ParentStack;
-		TSet<TPair<int32, int32>> VertexEdgeVisit;
-		UE::FTreeParser::ParseRooted(
-			0,
-			IGTParserProfile,
-			[&VertexEdgeVisit, &ParentStack](int32 NodeIndex)
-			{
-				if (ParentStack.Num())
+		for (int32 RootNodeIndex : GetRootNodeIndices(IGT))
+		{
+			TArray<int32> ParentStack;
+			TSet<TPair<int32, int32>> VertexEdgeVisit;
+			UE::FTreeParser::ParseRooted(
+				RootNodeIndex,
+				IGTParserProfile,
+				[&VertexEdgeVisit, &ParentStack](int32 NodeIndex)
 				{
-					bool bWasAlreadyInSet;
-					VertexEdgeVisit.Add({ ParentStack.Top(), NodeIndex }, &bWasAlreadyInSet);
-					check(!bWasAlreadyInSet);
-				}
+					if (ParentStack.Num())
+					{
+						bool bWasAlreadyInSet;
+						VertexEdgeVisit.Add({ ParentStack.Top(), NodeIndex }, &bWasAlreadyInSet);
+						check(!bWasAlreadyInSet);
+					}
 
-				ParentStack.Push(NodeIndex);
-				return UE::FTreeParser::EParseAction::Continue;
-			},
-			[&VertexEdgeVisit, &ParentStack](int32 NodeIndex)
-			{
-				verify(ParentStack.Pop() == NodeIndex);
-				if (ParentStack.Num())
+					ParentStack.Push(NodeIndex);
+					return UE::FTreeParser::EParseAction::Continue;
+				},
+				[&VertexEdgeVisit, &ParentStack](int32 NodeIndex)
 				{
-					verify(VertexEdgeVisit.Remove({ ParentStack.Top(), NodeIndex }));
-				}
-				return UE::FTreeParser::EParseAction::Continue;
-			});
+					verify(ParentStack.Pop() == NodeIndex);
+					if (ParentStack.Num())
+					{
+						verify(VertexEdgeVisit.Remove({ ParentStack.Top(), NodeIndex }));
+					}
+					return UE::FTreeParser::EParseAction::Continue;
+				});
+		}
 	}
 
 	return true;
@@ -183,7 +204,7 @@ bool FGraphCompiler::FFrontEnd::ParseGraph(FTopLevelAssetPath InWorld, const FPa
 	}
 
 	// Generate the intermediate graph tree representation
-	GenerateNodes(WorldAsset);
+	GenerateNodes();
 
 	// Cleanup
 	for (TObjectIterator<UObjectRedirector> RedirectorIt; RedirectorIt; ++RedirectorIt)
@@ -195,6 +216,24 @@ bool FGraphCompiler::FFrontEnd::ParseGraph(FTopLevelAssetPath InWorld, const FPa
 	}
 
 	return true;
+}
+
+void FGraphCompiler::FFrontEnd::ParseEntityDescs(TArray<FEntityDesc>&& InEntityDescs)
+{
+	check(!EntityDescs.Num());
+
+	for (FEntityDesc& InEntityDesc : InEntityDescs)
+	{
+		const int32 EntityDescIndex = EntityDescs.Add();
+		EntityDescs[EntityDescIndex] = MoveTemp(InEntityDesc);
+
+		if (EntityDescs[EntityDescIndex].ParentDescIndex == INDEX_NONE)
+		{
+			EntityContainerDescs.Add(EntityDescIndex);
+		}
+	}
+
+	GenerateNodes();
 }
 
 FGraphCompiler::FIntermediateGraphTree FGraphCompiler::FFrontEnd::GetIntermediateGraphTree()
@@ -387,7 +426,7 @@ int32 FGraphCompiler::FFrontEnd::ParseEntity(verse::entity* InEntity, int32 InPa
 	return EntityDescIndex;
 }
 
-void FGraphCompiler::FFrontEnd::GenerateNodes(UWorld* InWorld)
+void FGraphCompiler::FFrontEnd::GenerateNodes()
 {
 	// Register the top-level entity container desc nodes
 	for (int32 EntityContainerDescIndex : EntityContainerDescs)
