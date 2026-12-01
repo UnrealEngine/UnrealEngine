@@ -293,9 +293,20 @@ private:
 	// Reevaluate the filter status of an object based on creation dependencies. This may only be called from within the creation dependency update.
 	void RefreshCreationDependencyFilterStatus(uint32 ObjectIndex, FPerConnectionInfo& ConnectionInfo, const FNetBitArrayView ObjectsWithCreationDependents) const;
 
+	// What the per connection creation dependency update has to visit. The same for every connection, so it is found once per update.
+	struct FCreationDependencyUpdateList
+	{
+		// Objects with dirty creation dependencies, in index order.
+		TArray<FInternalNetRefIndex> ObjectsWithDirtyCreationDependencies;
+		// Words of the object bit arrays that hold an object with creation dependents, in order.
+		TArray<uint32> WordsWithCreationDependents;
+	};
+
 	// Optimized per-connection creation dependency update: reevaluates explicitly dirtied objects, then diffs the previous and new in-scope sets to filter creation dependents in/out.
 	// A new connection has no previous scope, so every object it can't see counts as newly filtered out.
-	void UpdateConnectionCreationDependencies(FPerConnectionInfo& ConnectionInfo, bool bIsNewConnection, const FNetBitArrayView ObjectsWithDirtyCreationDependencies, const FNetBitArrayView ObjectsWithCreationDependents, const uint32* ObjectsWithCreationDependentsData) const;
+	void UpdateConnectionCreationDependencies(FPerConnectionInfo& ConnectionInfo, bool bIsNewConnection, const FNetBitArrayView ObjectsWithCreationDependents, const uint32* ObjectsWithCreationDependentsData, const FCreationDependencyUpdateList& UpdateList) const;
+
+	void BuildCreationDependencyUpdateList(const FNetBitArrayView ObjectsWithDirtyCreationDependencies, const uint32* ObjectsWithCreationDependentsData);
 
 	// Helper to update and reset group exclusion filter effects if objects are removed from a filter or after a filter status change, returns true if the group filter was changed
 	bool ClearGroupExclusionFilterEffectsForObject(uint32 ObjectIndex, uint32 ConnectionId);
@@ -440,6 +451,9 @@ private:
 	TArray<FInternalNetRefIndex> DependentScopeUpdateOrder;
 	// Scratch stack used to build DependentScopeUpdateOrder.
 	TArray<FInternalNetRefIndex> DependentScopeUpdateStack;
+
+	// Scratch lists for the creation dependency update, rebuilt each update.
+	FCreationDependencyUpdateList CreationDependencyUpdateList;
 
 	// Filter specifics
 	FNetBitArray ObjectsWithDirtyOwnerFilter;

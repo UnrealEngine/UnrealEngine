@@ -346,11 +346,13 @@ void FReplicationFiltering::UpdateObjectsInScopeAndCreationDependencies()
 	const FNetBitArrayView ObjectsWithCreationDependents = NetRefHandleManager->GetObjectsWithCreationDependents();
 	const uint32* ObjectsWithCreationDependentsData = ObjectsWithCreationDependents.GetDataChecked(WordCountForObjectBitArrays);
 
-	ValidConnections.ForAllSetBits([this, &ObjectsWithDirtyCreationDependencies, &ObjectsWithCreationDependents, ObjectsWithCreationDependentsData](uint32 ConnectionId)
+	BuildCreationDependencyUpdateList(ObjectsWithDirtyCreationDependencies, ObjectsWithCreationDependentsData);
+
+	ValidConnections.ForAllSetBits([this, &ObjectsWithCreationDependents, ObjectsWithCreationDependentsData](uint32 ConnectionId)
 	{
 		FPerConnectionInfo& ConnectionInfo = ConnectionInfos[ConnectionId];
 
-		UpdateConnectionCreationDependencies(ConnectionInfo, NewConnections.GetBit(ConnectionId), ObjectsWithDirtyCreationDependencies, ObjectsWithCreationDependents, ObjectsWithCreationDependentsData);
+		UpdateConnectionCreationDependencies(ConnectionInfo, NewConnections.GetBit(ConnectionId), ObjectsWithCreationDependents, ObjectsWithCreationDependentsData, CreationDependencyUpdateList);
 
 		// Write the final ObjectsInScope. No hysteresis mask (no dynamic filters).
 		const uint32* ObjectsInScopeBeforeDynamicFilteringData = ConnectionInfo.ObjectsInScopeBeforeDynamicFiltering.GetDataChecked(WordCountForObjectBitArrays);
@@ -1611,15 +1613,15 @@ void FReplicationFiltering::RefreshCreationDependencyFilterStatus(uint32 ObjectI
 	}
 }
 
-void FReplicationFiltering::UpdateConnectionCreationDependencies(FPerConnectionInfo& ConnectionInfo, bool bIsNewConnection, const FNetBitArrayView ObjectsWithDirtyCreationDependencies, const FNetBitArrayView ObjectsWithCreationDependents, const uint32* ObjectsWithCreationDependentsData) const
+void FReplicationFiltering::UpdateConnectionCreationDependencies(FPerConnectionInfo& ConnectionInfo, bool bIsNewConnection, const FNetBitArrayView ObjectsWithCreationDependents, const uint32* ObjectsWithCreationDependentsData, const FCreationDependencyUpdateList& UpdateList) const
 {
 	IRIS_PROFILER_SCOPE(FReplicationFiltering_UpdateCreationDependencies);
 
 	// Reevaluate filter status for any objects explicitly dirtied.
-	ObjectsWithDirtyCreationDependencies.ForAllSetBits([this, &ConnectionInfo, &ObjectsWithCreationDependents](uint32 ObjectIndex)
+	for (const FInternalNetRefIndex ObjectIndex : UpdateList.ObjectsWithDirtyCreationDependencies)
 	{
-		this->RefreshCreationDependencyFilterStatus(ObjectIndex, ConnectionInfo, ObjectsWithCreationDependents);
-	});
+		RefreshCreationDependencyFilterStatus(ObjectIndex, ConnectionInfo, ObjectsWithCreationDependents);
+	}
 
 	// Update filter status for any object with creation dependents that became relevant/filtered this frame.
 	// DynamicFilteredOutObjectsHysteresisAdjusted stays all-zeros in the no-dynamic-filter path so the mask is a no-op there.
@@ -1627,7 +1629,8 @@ void FReplicationFiltering::UpdateConnectionCreationDependencies(FPerConnectionI
 	const uint32* ObjectsInScopeBeforeDynamicFilteringData = ConnectionInfo.ObjectsInScopeBeforeDynamicFiltering.GetDataChecked(WordCountForObjectBitArrays);
 	const uint32* DynamicFilteredOutObjectsHysteresisAdjustedData = ConnectionInfo.DynamicFilteredOutObjectsHysteresisAdjusted.GetDataChecked(WordCountForObjectBitArrays);
 	const uint32* FilteredOutCreationDependentsData = ConnectionInfo.FilteredOutCreationDependents.GetDataChecked(WordCountForObjectBitArrays);
-	for (uint32 WordIt = 0, WordEndIt = WordCountForObjectBitArrays; WordIt != WordEndIt; ++WordIt)
+	// Both results of the update are masked by the objects with creation dependents, so only their words are visited.
+	for (const uint32 WordIt : UpdateList.WordsWithCreationDependents)
 	{
 		const uint32 BitOffset = WordIt * 32U;
 
@@ -1654,6 +1657,26 @@ void FReplicationFiltering::UpdateConnectionCreationDependencies(FPerConnectionI
 
 			const uint32 ObjectIndex = BitOffset + FPlatformMath::CountTrailingZeros(LeastSignificantBit);
 			FilterInCreationDependents(ObjectIndex, ConnectionInfo, ObjectsWithCreationDependents);
+		}
+	}
+}
+
+void FReplicationFiltering::BuildCreationDependencyUpdateList(const FNetBitArrayView ObjectsWithDirtyCreationDependencies, const uint32* ObjectsWithCreationDependentsData)
+{
+	FCreationDependencyUpdateList& UpdateList = CreationDependencyUpdateList;
+	UpdateList.ObjectsWithDirtyCreationDependencies.Reset();
+	UpdateList.WordsWithCreationDependents.Reset();
+
+	ObjectsWithDirtyCreationDependencies.ForAllSetBits([&UpdateList](uint32 ObjectIndex)
+	{
+		UpdateList.ObjectsWithDirtyCreationDependencies.Add(ObjectIndex);
+	});
+
+	for (uint32 WordIt = 0, WordEndIt = WordCountForObjectBitArrays; WordIt != WordEndIt; ++WordIt)
+	{
+		if (ObjectsWithCreationDependentsData[WordIt] != 0U)
+		{
+			UpdateList.WordsWithCreationDependents.Add(WordIt);
 		}
 	}
 }
@@ -1865,7 +1888,9 @@ void FReplicationFiltering::UpdateDynamicFiltering()
 	const FNetBitArrayView ObjectsWithCreationDependencies = NetRefHandleManager->GetObjectsWithCreationDependencies();
 	const uint32* ObjectsWithCreationDependenciesData = ObjectsWithCreationDependencies.GetDataChecked(WordCountForObjectBitArrays);
 
-	uint32* ConnectionIds = static_cast<uint32*>(FMemory_Alloca(ValidConnections.GetNumBits() * sizeof(uint32)));
+	BuildCreationDependencyUpdateList(ObjectsWithDirtyCreationDependencies, ObjectsWithCreationDependentsData);
+
+uint32* ConnectionIds = static_cast<uint32*>(FMemory_Alloca(ValidConnections.GetNumBits() * sizeof(uint32)));
 	uint32 ConnectionCount = 0;
 	ValidConnections.ForAllSetBits([ConnectionIds, &ConnectionCount](uint32 Bit) { ConnectionIds[ConnectionCount++] = Bit; });
 
@@ -2111,7 +2136,7 @@ void FReplicationFiltering::UpdateDynamicFiltering()
 
 		ensure(!bCVarRepFilterValidateNoSubObjectInScopeWithFilteredOutRootObject || !HasSubObjectInScopeWithFilteredOutRootObject(DynamicFilteredOutObjectsHysteresisAdjusted));
 
-		UpdateConnectionCreationDependencies(ConnectionInfo, NewConnections.GetBit(ConnId), ObjectsWithDirtyCreationDependencies, ObjectsWithCreationDependents, ObjectsWithCreationDependentsData);
+		UpdateConnectionCreationDependencies(ConnectionInfo, NewConnections.GetBit(ConnId), ObjectsWithCreationDependents, ObjectsWithCreationDependentsData, CreationDependencyUpdateList);
 
 		// Update the entire scope for the connection.
 		{

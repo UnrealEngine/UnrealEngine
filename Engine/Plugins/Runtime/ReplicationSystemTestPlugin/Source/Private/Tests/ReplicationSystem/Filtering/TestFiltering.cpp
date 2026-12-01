@@ -3125,6 +3125,93 @@ protected:
 		UE_NET_ASSERT_TRUE(LateClient->IsResolvableNetRefHandle(ChildSubObject->NetRefHandle));
 		UE_NET_ASSERT_TRUE(LateClient->IsResolvableNetRefHandle(GrandChild->NetRefHandle));
 	}
+
+	void TestCreationDependentsInSeparateWordsAreFilteredForLateJoiningConnection()
+	{
+		FReplicationSystemTestServer* Server = this->Server;
+		UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+		const FReplicationFiltering& Filtering = Server->ReplicationSystem->GetReplicationSystemInternal()->GetFiltering();
+		const FNetRefHandleManager& NetRefHandleManager = Server->ReplicationSystem->GetReplicationSystemInternal()->GetNetRefHandleManager();
+
+		FReplicationSystemTestClient* EarlyClient = this->CreateClient();
+
+		// Fillers have no creation dependents. They place the two parents in separate words of the object bit arrays, with empty words around them.
+		constexpr int32 LeadingFillerCount = 200;
+		constexpr int32 SeparatingFillerCount = 96;
+		constexpr int32 TotalObjectCount = LeadingFillerCount + SeparatingFillerCount + 4;
+
+		for (int32 FillerIt = 0; FillerIt < LeadingFillerCount; ++FillerIt)
+		{
+			Server->CreateObject();
+		}
+
+		UReplicatedTestObject* AllowedParent = Server->CreateObject();
+		UReplicatedTestObject* AllowedChild = Server->CreateObject();
+		Bridge->AddCreationDependencyLink(AllowedParent->NetRefHandle, AllowedChild->NetRefHandle);
+
+		for (int32 FillerIt = 0; FillerIt < SeparatingFillerCount; ++FillerIt)
+		{
+			Server->CreateObject();
+		}
+
+		UReplicatedTestObject* ExcludedParent = Server->CreateObject();
+		UReplicatedTestObject* ExcludedChild = Server->CreateObject();
+		Bridge->AddCreationDependencyLink(ExcludedParent->NetRefHandle, ExcludedChild->NetRefHandle);
+
+		const uint32 AllowedParentWord = NetRefHandleManager.GetInternalIndex(AllowedParent->NetRefHandle) / 32U;
+		const uint32 ExcludedParentWord = NetRefHandleManager.GetInternalIndex(ExcludedParent->NetRefHandle) / 32U;
+		UE_NET_ASSERT_GE(AllowedParentWord, 2U);
+		UE_NET_ASSERT_GE(ExcludedParentWord, AllowedParentWord + 2U);
+		const FNetBitArrayView ObjectsWithCreationDependents = NetRefHandleManager.GetObjectsWithCreationDependents();
+		for (uint32 ObjectIndex = (AllowedParentWord + 1U) * 32U, EndIndex = ExcludedParentWord * 32U; ObjectIndex < EndIndex; ++ObjectIndex)
+		{
+			UE_NET_ASSERT_FALSE(ObjectsWithCreationDependents.GetBit(ObjectIndex));
+		}
+
+		FNetObjectGroupHandle GroupHandle = Server->ReplicationSystem->CreateGroup(NAME_None);
+		Server->ReplicationSystem->AddToGroup(GroupHandle, ExcludedParent->NetRefHandle);
+		Server->ReplicationSystem->AddExclusionFilterGroup(GroupHandle);
+		Server->ReplicationSystem->SetGroupFilterStatus(GroupHandle, EarlyClient->ConnectionIdOnServer, ENetFilterStatus::Allow);
+
+		for (unsigned FrameIt = 0; FrameIt < 3U; ++FrameIt)
+		{
+			Server->UpdateAndSend({EarlyClient});
+		}
+
+		FReplicationSystemTestClient* LateClient = this->CreateClient();
+
+		auto IsInLateClientScope = [&](const UReplicatedTestObject* Object)
+		{
+			return Filtering.GetRelevantObjectsInScope(LateClient->ConnectionIdOnServer).GetBit(NetRefHandleManager.GetInternalIndex(Object->NetRefHandle));
+		};
+
+		Server->UpdateAndSend({EarlyClient, LateClient});
+		UE_NET_ASSERT_TRUE(IsInLateClientScope(AllowedParent));
+		UE_NET_ASSERT_TRUE(IsInLateClientScope(AllowedChild));
+		UE_NET_ASSERT_FALSE(IsInLateClientScope(ExcludedParent));
+		UE_NET_ASSERT_FALSE(IsInLateClientScope(ExcludedChild));
+
+		Server->ReplicationSystem->SetGroupFilterStatus(GroupHandle, LateClient->ConnectionIdOnServer, ENetFilterStatus::Allow);
+		Server->UpdateAndSend({EarlyClient, LateClient});
+		UE_NET_ASSERT_TRUE(IsInLateClientScope(ExcludedParent));
+		UE_NET_ASSERT_TRUE(IsInLateClientScope(ExcludedChild));
+
+		// The late client receives every object, which takes more than one packet.
+		for (int32 FrameIt = 0; FrameIt < TotalObjectCount && !LateClient->IsResolvableNetRefHandle(ExcludedChild->NetRefHandle); ++FrameIt)
+		{
+			Server->UpdateAndSend({EarlyClient, LateClient});
+		}
+		UE_NET_ASSERT_TRUE(LateClient->IsResolvableNetRefHandle(AllowedChild->NetRefHandle));
+		UE_NET_ASSERT_TRUE(LateClient->IsResolvableNetRefHandle(ExcludedParent->NetRefHandle));
+		UE_NET_ASSERT_TRUE(LateClient->IsResolvableNetRefHandle(ExcludedChild->NetRefHandle));
+
+		Server->ReplicationSystem->SetGroupFilterStatus(GroupHandle, LateClient->ConnectionIdOnServer, ENetFilterStatus::Disallow);
+		Server->UpdateAndSend({EarlyClient, LateClient});
+		UE_NET_ASSERT_TRUE(IsInLateClientScope(AllowedParent));
+		UE_NET_ASSERT_TRUE(IsInLateClientScope(AllowedChild));
+		UE_NET_ASSERT_FALSE(IsInLateClientScope(ExcludedParent));
+		UE_NET_ASSERT_FALSE(IsInLateClientScope(ExcludedChild));
+	}
 };
 
 class FTestNoDynamicFiltersFixture : public FReplicationSystemServerClientTestFixture
@@ -3172,6 +3259,16 @@ UE_NET_TEST_FIXTURE(FTestLateJoiningConnectionWithDynamicFiltersFixture, Creatio
 UE_NET_TEST_FIXTURE(FTestLateJoiningConnectionWithoutDynamicFiltersFixture, CreationDependentsOfExcludedObjectAreFilteredOutForLateJoiningConnection)
 {
 	TestCreationDependentsOfExcludedObjectAreFilteredOutForLateJoiningConnection();
+}
+
+UE_NET_TEST_FIXTURE(FTestLateJoiningConnectionWithDynamicFiltersFixture, CreationDependentsInSeparateWordsAreFilteredForLateJoiningConnection)
+{
+	TestCreationDependentsInSeparateWordsAreFilteredForLateJoiningConnection();
+}
+
+UE_NET_TEST_FIXTURE(FTestLateJoiningConnectionWithoutDynamicFiltersFixture, CreationDependentsInSeparateWordsAreFilteredForLateJoiningConnection)
+{
+	TestCreationDependentsInSeparateWordsAreFilteredForLateJoiningConnection();
 }
 
 class FTestRandomCreationDependencyFixture : public FTestFilteringFixture
