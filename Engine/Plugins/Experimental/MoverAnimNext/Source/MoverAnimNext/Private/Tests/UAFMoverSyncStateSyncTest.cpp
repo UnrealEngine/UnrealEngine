@@ -2,6 +2,7 @@
 
 #include "KinematicActorSimulation.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
 #include "MoverComponent.h"
 #include "MoverDataModelTypes.h"
 #include "MoverSimulationExtension.h"
@@ -229,8 +230,20 @@ bool FUAFMoverPredictWithMoverComponentTest::RunTest(const FString& Parameters)
 	TStrongObjectPtr<UUAFMoverTestMoverComponent> MoverComp(NewObject<UUAFMoverTestMoverComponent>(GetTransientPackage()));
 	TStrongObjectPtr<UKinematicActorSimulation> Simulation(NewObject<UKinematicActorSimulation>(MoverComp.Get()));
 	MoverComp->SetSimulation(*Simulation);
-	MoverComp->MovementModes.Add(ModeName, NewObject<UUAFMoverTestTurningMode>(MoverComp.Get()));
+	UUAFMoverTestTurningMode* TurningMode = NewObject<UUAFMoverTestTurningMode>(MoverComp.Get());
+	MoverComp->MovementModes.Add(ModeName, TurningMode);
 	MoverComp->SetCurrentModeName(ModeName);
+
+	// Prediction runs the instance the simulation has registered, so register the mode as the component would
+	UKinematicActorSimulation::FInitParams InitParams;
+	InitParams.ModesToRegister.Add(ModeName, TurningMode);
+	InitParams.StartingMovementMode = ModeName;
+	InitParams.MoverComp = MoverComp.Get();
+	Simulation->Init(InitParams);
+	ON_SCOPE_EXIT
+	{
+		Simulation->Uninit();
+	};
 
 	// At (100, 0, 0) facing +Y
 	FMoverTickStartData StartState;

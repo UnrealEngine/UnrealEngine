@@ -76,7 +76,10 @@ void UMovementModeStateMachine::RegisterMovementMode(FName ModeName, TObjectPtr<
 	// JAH TODO: add validation and warnings for overwriting modes
 	// JAH TODO: add validation of Mode
 
-	Modes.Add(ModeName, Mode);
+	{
+		UE::TRWScopeLock Lock(ModesLock, SLT_Write);
+		Modes.Add(ModeName, Mode);
+	}
 
 	if (bIsDefaultMode)
 	{
@@ -100,8 +103,14 @@ void UMovementModeStateMachine::RegisterMovementMode(FName ModeName, TSubclassOf
 void UMovementModeStateMachine::UnregisterMovementMode(FName ModeName)
 {
 	TObjectPtr<UBaseMovementMode> ModeToUnregister;
+	bool bWasRemoved = false;
 
-	if (Modes.RemoveAndCopyValue(ModeName, ModeToUnregister) && ModeToUnregister)
+	{
+		UE::TRWScopeLock Lock(ModesLock, SLT_Write);
+		bWasRemoved = Modes.RemoveAndCopyValue(ModeName, ModeToUnregister);
+	}
+
+	if (bWasRemoved && ModeToUnregister)
 	{
 		ModeToUnregister->OnUnregistered(GetSimContext());
 	}
@@ -145,7 +154,10 @@ void UMovementModeStateMachine::ClearAllMovementModes(bool bUninitializing)
 		}
 	}
 
-	Modes.Empty();
+	{
+		UE::TRWScopeLock Lock(ModesLock, SLT_Write);
+		Modes.Empty();
+	}
 	
 	if (!bUninitializing)
 	{
@@ -840,12 +852,13 @@ FName UMovementModeStateMachine::GetQueuedModeName() const
 
 const UBaseMovementMode* UMovementModeStateMachine::FindMovementMode(FName ModeName) const
 {
-	if (ModeName != NAME_None && Modes.Contains(ModeName))
+	if (ModeName == NAME_None)
 	{
-		return Modes[ModeName];
+		return nullptr;
 	}
 
-	return nullptr;
+	UE::TRWScopeLock Lock(ModesLock, SLT_ReadOnly);
+	return Modes.FindRef(ModeName);
 }
 
 void UMovementModeStateMachine::QueueInstantMovementEffect(const FScheduledInstantMovementEffect& ScheduledInstantMovementEffect)

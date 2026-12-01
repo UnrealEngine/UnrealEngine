@@ -132,6 +132,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Mover, meta = (BlueprintThreadSafe))
 	virtual void UnregisterMovementMode(FModeRegistrationParams ModeRegisterParams) {}
 
+	// Returns the mode instance this simulation has registered under Name, or null if there isn't one
+	virtual TWeakObjectPtr<const UBaseMovementMode> FindMovementModeByName(const FName& Name) const { return nullptr; }
+
 	// Modifier management functions
 	virtual const FMovementModifierBase* FindQueuedModifier(FMovementModifierHandle ModifierHandle) const { return nullptr; }
 	virtual const FMovementModifierBase* FindQueuedModifierByType(const UScriptStruct* ModifierType) const { return nullptr; }

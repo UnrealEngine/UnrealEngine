@@ -9,6 +9,7 @@
 #include "Templates/SubclassOf.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
 #include "MovementModifierLogic.h"
+#include "Misc/TransactionallySafeRWLock.h"
 
 class UChaosMoverSimulation;
 class ULayeredMoveLogic;
@@ -108,6 +109,12 @@ namespace UE::ChaosMover
 
 
 		TMap<FName, TWeakObjectPtr<UBaseMovementMode>> Modes;
+
+		// Guards Modes against FindMovementMode calls from other threads (e.g. trajectory prediction on the game or an animation
+		// worker thread) while modes are registered or unregistered. Only mutations and FindMovementMode take it; other reads
+		// happen on the thread that mutates Modes.
+		mutable FTransactionallySafeRWLock ModesLock;
+
 		TArray<TWeakObjectPtr<UBaseMovementModeTransition>> GlobalTransitions;
 
 		TWeakObjectPtr<UImmediateMovementModeTransition> QueuedModeTransitionWeakPtr;

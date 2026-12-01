@@ -35,6 +35,7 @@
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/UObjectIterator.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "MotionWarpingComponent.h"
 #include "ChaosVisualDebugger/MoverCVDRuntimeTrace.h"
@@ -2953,7 +2954,17 @@ TArray<FTrajectorySampleInfo> UMoverComponent::GetPredictedTrajectory(FMoverPred
 			FutureTimeStep.ServerFrame   = FMath::Max(0, CachedLastSimTickTimeStep.ServerFrame);
 		}
 
-		if (const UBaseMovementMode* CurrentMovementMode = GetMovementMode())
+		// Predict with the simulation's registered instance, not MovementModes: modes rely on state set up in OnRegistered, and
+		// MovementModes can hold an instance the simulation never registered (e.g. one replaced by an edit during PIE) or one it
+		// already unregistered. Pinned because teardown can unregister the mode while an animation worker thread predicts.
+		//
+		// TODO: This isn't fully thread-safe. PoseSearch's predictor is BlueprintThreadSafe, so this can run on an animation worker
+		// thread while the game thread or the simulation changes the state it reads, without synchronization:
+		// - A mode can be found while OnRegistered or OnUnregistered is still setting up or clearing the state GenerateMove uses.
+		// - An async simulation can run GenerateMove on the same mode instance at the same time.
+		// - Component and simulation state (e.g. LastMoverDefaultSyncState, the simulation's state machine) can change mid-read.
+		const TStrongObjectPtr<const UBaseMovementMode> CurrentMovementMode = Simulation->FindMovementModeByName(GetMovementModeName()).Pin();
+		if (CurrentMovementMode)
 		{
 			if (FMoverDefaultSyncState* StepSyncState = StepState.SyncState.SyncStateCollection.FindMutableDataByType<FMoverDefaultSyncState>())
 			{

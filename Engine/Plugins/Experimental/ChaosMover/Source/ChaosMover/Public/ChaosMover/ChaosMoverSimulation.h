@@ -59,7 +59,7 @@ public:
 
 	CHAOSMOVER_API TWeakObjectPtr<const UBaseMovementMode> GetCurrentMovementMode() const;
 	CHAOSMOVER_API TWeakObjectPtr<UBaseMovementMode> GetCurrentMovementMode_Mutable();
-	CHAOSMOVER_API TWeakObjectPtr<const UBaseMovementMode> FindMovementModeByName(const FName& Name) const;
+	CHAOSMOVER_API virtual TWeakObjectPtr<const UBaseMovementMode> FindMovementModeByName(const FName& Name) const override;
 	CHAOSMOVER_API TWeakObjectPtr<UBaseMovementMode> FindMovementModeByName_Mutable(const FName& Name);
 	CHAOSMOVER_API bool HasMovementMode(const FName& Name) const;
 	CHAOSMOVER_API void QueueNextMovementMode(FName ModeName);

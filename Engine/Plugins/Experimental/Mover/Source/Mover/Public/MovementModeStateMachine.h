@@ -161,6 +161,10 @@ private:
 	mutable FTransactionallySafeRWLock ModifierCancelQueueLock;
 	mutable FTransactionallySafeRWLock TagCancellationRequestsLock;
 
+	// Guards Modes against FindMovementMode calls from other threads (e.g. trajectory prediction) while modes are registered
+	// or unregistered. Only mutations and FindMovementMode take it; other reads happen on the thread that mutates Modes.
+	mutable FTransactionallySafeRWLock ModesLock;
+
 	void ConstructDefaultModes();
 	void AdvanceToNextMode();
 	void FlushQueuedMovesToGroup(const FMoverTimeStep& TimeStep, FLayeredMoveGroup& Group);

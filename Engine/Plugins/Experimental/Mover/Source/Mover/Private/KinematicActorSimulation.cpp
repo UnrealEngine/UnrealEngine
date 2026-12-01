@@ -231,6 +231,14 @@ void UKinematicActorSimulation::UnregisterMovementMode(FModeRegistrationParams M
 	ModeFSM->UnregisterMovementMode(ModeNameToRemove);
 }
 
+TWeakObjectPtr<const UBaseMovementMode> UKinematicActorSimulation::FindMovementModeByName(const FName& Name) const
+{
+	// Read ModeFSM once. Uninit clears it, and trajectory prediction may query from an animation worker thread.
+	const UMovementModeStateMachine* StateMachine = ModeFSM;
+
+	return StateMachine ? StateMachine->FindMovementMode(Name) : nullptr;
+}
+
 const FMovementModifierBase* UKinematicActorSimulation::FindQueuedModifier(FMovementModifierHandle ModifierHandle) const
 {
 	return ModeFSM->FindQueuedModifier(ModifierHandle);

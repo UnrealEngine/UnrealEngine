@@ -14,6 +14,7 @@
 #include "MoveLibrary/RollbackBlackboardWrappers.h"
 #include "MovementModeTransition.h"
 #include "MoverComponent.h"
+#include "Misc/ScopeRWLock.h"
 #include "MoverDeveloperSettings.h"
 #include "MoverSimulationTypes.h"
 #include "DefaultMovementSet/LayeredMoves/AnimRootMotionWarpingTypes.h"
@@ -63,7 +64,10 @@ namespace UE::ChaosMover
 		// JAH TODO: add validation and warnings for overwriting modes
 		// JAH TODO: add validation of Mode
 
-		Modes.Add(ModeName, Mode);
+		{
+			UE::TRWScopeLock Lock(ModesLock, SLT_Write);
+			Modes.Add(ModeName, Mode);
+		}
 
 		if (bIsDefaultMode)
 		{
@@ -76,7 +80,11 @@ namespace UE::ChaosMover
 
 	void FMoverStateMachine::UnregisterMovementMode(FName ModeName)
 	{
-		TWeakObjectPtr<UBaseMovementMode> ModeToUnregisterWeakPtr = Modes.FindAndRemoveChecked(ModeName);
+		TWeakObjectPtr<UBaseMovementMode> ModeToUnregisterWeakPtr;
+		{
+			UE::TRWScopeLock Lock(ModesLock, SLT_Write);
+			ModeToUnregisterWeakPtr = Modes.FindAndRemoveChecked(ModeName);
+		}
 		TStrongObjectPtr<UBaseMovementMode> ModeToUnregister = ModeToUnregisterWeakPtr.Pin();
 
 		if (ModeToUnregister)
@@ -96,7 +104,11 @@ namespace UE::ChaosMover
 				Mode->OnUnregistered(GetSimContext());
 			}
 		}
-		Modes.Empty();
+
+		{
+			UE::TRWScopeLock Lock(ModesLock, SLT_Write);
+			Modes.Empty();
+		}
 
 		ConstructDefaultModes();	// Note that we're resetting to our defaults so we keep the null movement mode
 	}
@@ -1360,22 +1372,24 @@ namespace UE::ChaosMover
 
 	const TWeakObjectPtr<UBaseMovementMode> FMoverStateMachine::FindMovementMode(FName ModeName) const
 	{
-		if (ModeName != NAME_None && Modes.Contains(ModeName))
+		if (ModeName == NAME_None)
 		{
-			return Modes[ModeName];
+			return nullptr;
 		}
 
-		return nullptr;
+		UE::TRWScopeLock Lock(ModesLock, SLT_ReadOnly);
+		return Modes.FindRef(ModeName);
 	}
 
 	TWeakObjectPtr<UBaseMovementMode> FMoverStateMachine::FindMovementMode_Mutable(FName ModeName)
 	{
-		if (ModeName != NAME_None && Modes.Contains(ModeName))
+		if (ModeName == NAME_None)
 		{
-			return Modes[ModeName];
+			return nullptr;
 		}
 
-		return nullptr;
+		UE::TRWScopeLock Lock(ModesLock, SLT_ReadOnly);
+		return Modes.FindRef(ModeName);
 	}
 
 	void FMoverStateMachine::QueueLayeredMove(const FChaosScheduledLayeredMove& ScheduledMove)

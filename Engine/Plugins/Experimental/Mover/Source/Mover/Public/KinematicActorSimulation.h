@@ -54,6 +54,7 @@ public:
 
 	UE_API virtual void RegisterMovementMode(FModeRegistrationParams ModeRegisterParams) override;
 	UE_API virtual void UnregisterMovementMode(FModeRegistrationParams ModeRegisterParams) override;
+	UE_API virtual TWeakObjectPtr<const UBaseMovementMode> FindMovementModeByName(const FName& Name) const override;
 
 	UE_API virtual const FMovementModifierBase* FindQueuedModifier(FMovementModifierHandle ModifierHandle) const override;
 	UE_API virtual const FMovementModifierBase* FindQueuedModifierByType(const UScriptStruct* ModifierType) const override;
