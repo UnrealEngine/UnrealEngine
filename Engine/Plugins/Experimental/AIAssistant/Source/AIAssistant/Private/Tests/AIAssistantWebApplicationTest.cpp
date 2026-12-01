@@ -555,6 +555,25 @@ namespace UE::AIAssistant
 
 	const TCHAR* FirstProjectId = TEXT("2b0a5f1c-3d4e-4a6b-8c9d-0e1f2a3b4c5d");
 	const TCHAR* SecondProjectId = TEXT("7f6e5d4c-3b2a-4190-8877-665544332211");
+	const TCHAR* TestAnalyticsAppId = TEXT("UEEditor.Test.Release");
+	const TCHAR* TestAnalyticsSessionId = TEXT("{4A1B2C3D-0000-1111-2222-333344445555}");
+	const TCHAR* TestAnalyticsProjectId = TEXT("0123456789ABCDEF0123456789ABCDEF");
+
+	FWebHostAnalyticsContext MakeTestAnalyticsContext()
+	{
+		FWebHostAnalyticsContext AnalyticsContext;
+		AnalyticsContext.AppId = TestAnalyticsAppId;
+		AnalyticsContext.SessionId = TestAnalyticsSessionId;
+		AnalyticsContext.ProjectId = TestAnalyticsProjectId;
+		return AnalyticsContext;
+	}
+
+	FWebHostServices MakeHostServicesWithAnalytics(const FWebHostAnalyticsContext& AnalyticsContext)
+	{
+		FWebHostServices HostServices;
+		HostServices.GetAnalyticsContext = [AnalyticsContext]() { return AnalyticsContext; };
+		return HostServices;
+	}
 
 	BEGIN_DEFINE_SPEC(
 		FAIAssistantWebApplicationTestGetAgentEnvironment,
@@ -738,11 +757,126 @@ namespace UE::AIAssistant
 
 				FWebApplicationWithTracker WebApplicationWithTracker(*this);
 				const TUniquePtr<FAgentEnvironment> AgentEnvironment =
-					WebApplicationWithTracker.WebApplication->GetAgentEnvironmentForTest(false);
+					WebApplicationWithTracker.WebApplication->GetAgentEnvironmentForTest(true);
 
 				TestTrue(
 					TEXT("ProjectIdEmpty"),
 					AgentEnvironment->Descriptor.ProjectId.IsEmpty());
+			});
+
+		It(TEXT("sends the analytics app id and session id the host reports in either UEFN mode"),
+			[this]
+			{
+				FWebApplicationWithTracker WebApplicationWithTracker(
+					*this, FString(), MakeHostServicesWithAnalytics(MakeTestAnalyticsContext()));
+				for (const bool bUseUefnMode : {false, true})
+				{
+					FSpyWebApplication& WebApplication = *WebApplicationWithTracker.WebApplication;
+					const TUniquePtr<FAgentEnvironment> AgentEnvironment =
+						WebApplication.GetAgentEnvironmentForTest(bUseUefnMode);
+					const FString ModeLabel = bUseUefnMode ? TEXT("UEFN") : TEXT("UE");
+					TestEqual(
+						*FString::Printf(TEXT("AppId in %s mode"), *ModeLabel),
+						AgentEnvironment->Descriptor.AppId, FString(TestAnalyticsAppId));
+					TestEqual(
+						*FString::Printf(TEXT("SessionId in %s mode"), *ModeLabel),
+						AgentEnvironment->Descriptor.SessionId, FString(TestAnalyticsSessionId));
+				}
+			});
+
+		It(TEXT("sends an empty app id and session id when the host reports no analytics context"),
+			[this]
+			{
+				FWebApplicationWithTracker WebApplicationWithTracker(*this);
+				const TUniquePtr<FAgentEnvironment> AgentEnvironment =
+					WebApplicationWithTracker.WebApplication->GetAgentEnvironmentForTest(false);
+
+				TestTrue(TEXT("AppIdEmpty"), AgentEnvironment->Descriptor.AppId.IsEmpty());
+				TestTrue(TEXT("SessionIdEmpty"), AgentEnvironment->Descriptor.SessionId.IsEmpty());
+			});
+
+		It(TEXT("sends the host's own project id outside UEFN mode"), [this]
+			{
+				IConsoleVariable* ProjectIdConsoleVariable = FindProjectIdConsoleVariable();
+				if (!TestNotNull(TEXT("ProjectIdConsoleVariable"), ProjectIdConsoleVariable) ||
+					!ProjectIdConsoleVariable)
+				{
+					return;
+				}
+				ScopedProjectIdConsoleVariableRestorer Restorer;
+				ProjectIdConsoleVariable->Set(FirstProjectId);
+
+				FWebApplicationWithTracker WebApplicationWithTracker(
+					*this, FString(), MakeHostServicesWithAnalytics(MakeTestAnalyticsContext()));
+				const TUniquePtr<FAgentEnvironment> AgentEnvironment =
+					WebApplicationWithTracker.WebApplication->GetAgentEnvironmentForTest(false);
+
+				TestEqual(
+					TEXT("ProjectId"),
+					AgentEnvironment->Descriptor.ProjectId, FString(TestAnalyticsProjectId));
+			});
+
+		It(TEXT("ignores the host's own project id in UEFN mode"), [this]
+			{
+				IConsoleVariable* ProjectIdConsoleVariable = FindProjectIdConsoleVariable();
+				if (!TestNotNull(TEXT("ProjectIdConsoleVariable"), ProjectIdConsoleVariable) ||
+					!ProjectIdConsoleVariable)
+				{
+					return;
+				}
+				ScopedProjectIdConsoleVariableRestorer Restorer;
+				ProjectIdConsoleVariable->Set(TEXT(""));
+
+				FWebApplicationWithTracker WebApplicationWithTracker(
+					*this, FString(), MakeHostServicesWithAnalytics(MakeTestAnalyticsContext()));
+				const TUniquePtr<FAgentEnvironment> AgentEnvironment =
+					WebApplicationWithTracker.WebApplication->GetAgentEnvironmentForTest(true);
+
+				TestTrue(TEXT("ProjectIdEmpty"), AgentEnvironment->Descriptor.ProjectId.IsEmpty());
+			});
+
+		It(TEXT("rebuilds the environment when the host's analytics context changes"), [this]
+			{
+				TSharedRef<FWebHostAnalyticsContext> AnalyticsContext =
+					MakeShared<FWebHostAnalyticsContext>(MakeTestAnalyticsContext());
+				TSharedRef<TFunction<void()>> NotifyAnalyticsContextChanged =
+					MakeShared<TFunction<void()>>();
+				FWebHostServices HostServices;
+				HostServices.GetAnalyticsContext = [AnalyticsContext]() -> FWebHostAnalyticsContext
+				{
+					return *AnalyticsContext;
+				};
+				HostServices.SubscribeToAnalyticsContextChanges =
+					[NotifyAnalyticsContextChanged](TFunction<void()> OnChanged)
+						-> TArray<UE::ToolsetRegistry::FDelegateHandleRaii>
+					{
+						*NotifyAnalyticsContextChanged = MoveTemp(OnChanged);
+						return {};
+					};
+				FWebApplicationWithTracker WebApplicationWithTracker(
+					*this, FString(), MoveTemp(HostServices));
+				if (!WebApplicationWithTracker.EnsureInitialized())
+				{
+					return;
+				}
+				const bool bSubscribed = static_cast<bool>(*NotifyAnalyticsContextChanged);
+				if (!TestTrue(TEXT("SubscribedToAnalyticsContextChanges"), bSubscribed))
+				{
+					return;
+				}
+
+				AnalyticsContext->SessionId = TEXT("{9F8E7D6C-5B4A-3928-1706-F5E4D3C2B1A0}");
+				(*NotifyAnalyticsContextChanged)();
+				FTSTicker::GetCoreTicker().Tick(10.0f);
+
+				const TUniquePtr<FAgentEnvironmentHandle> AgentEnvironment =
+					WebApplicationWithTracker.TestExpectAddAgentEnvironment();
+				if (!TestTrue(TEXT("RebuiltEnvironment"), AgentEnvironment.IsValid())
+					|| !AgentEnvironment)
+				{
+					return;
+				}
+				WebApplicationWithTracker.TestExpectSetAgentEnvironment(AgentEnvironment->Id);
 			});
 	}
 

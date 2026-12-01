@@ -26,6 +26,8 @@ public class AIAssistantEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"Analytics",
+				"AnalyticsET",
 				"ApplicationCore",
 				"AssetRegistry",
 				"AsyncFunctionResultEditor",
@@ -37,6 +39,7 @@ public class AIAssistantEditor : ModuleRules
 				"EditorScriptingUtilities",
 				"EditorSubsystem",
 				"Engine",
+				"EngineSettings",
 				"FileSandboxCore",
 				"GraphEditor",
 				"HTTP",

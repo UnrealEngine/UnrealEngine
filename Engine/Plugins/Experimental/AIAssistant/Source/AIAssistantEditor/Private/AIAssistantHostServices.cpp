@@ -10,10 +10,13 @@
 #include "DragAndDrop/AssetDragDropOp.h"
 #include "EditorScriptingHelpers.h"
 #include "EditorShowObject.h"
+#include "EngineAnalytics.h"
 #include "Framework/Notifications/NotificationManager.h"
+#include "GeneralProjectSettings.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
+#include "IAnalyticsProviderET.h"
 #include "IContentBrowserSingleton.h"
 #include "ImageUtils.h"
 #include "IModelContextProtocolModule.h"
@@ -45,6 +48,7 @@
 #include "UObject/Class.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/StructOnScope.h"
+#include "UObject/UObjectGlobals.h"
 #include "UObject/UnrealType.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
@@ -54,6 +58,7 @@
 #include "AIAssistantLog.h"
 #include "AIAssistantSandboxManager.h"
 #include "AIAssistantToolset.h"
+#include "ToolsetRegistry/DelegateHandle.h"
 
 namespace UE::AIAssistant
 {
@@ -443,6 +448,50 @@ namespace UE::AIAssistant
 		};
 		HostServices.OpenSettings = OpenSettings;
 		HostServices.OpenInCodeEditor = OpenInCodeEditor;
+		// Reads the same app id, session id and project id the editor's own analytics events
+		// carry, so the backend can join the assistant's turns to them.
+		HostServices.GetAnalyticsContext = []() -> FWebHostAnalyticsContext
+		{
+			FWebHostAnalyticsContext AnalyticsContext;
+			if (FEngineAnalytics::IsAvailable())
+			{
+				const IAnalyticsProviderET& AnalyticsProvider = FEngineAnalytics::GetProvider();
+				AnalyticsContext.AppId = AnalyticsProvider.GetAppID();
+				AnalyticsContext.SessionId = AnalyticsProvider.GetSessionID();
+			}
+			const UGeneralProjectSettings* ProjectSettings = GetDefault<UGeneralProjectSettings>();
+			AnalyticsContext.ProjectId = ProjectSettings->ProjectID.ToString();
+			return AnalyticsContext;
+		};
+		// Turning usage data off or on shuts engine analytics down or starts a new session.
+		HostServices.SubscribeToAnalyticsContextChanges =
+			[](TFunction<void()> OnChanged) -> TArray<UE::ToolsetRegistry::FDelegateHandleRaii>
+		{
+			TArray<UE::ToolsetRegistry::FDelegateHandleRaii> AnalyticsSubscriptions;
+			AnalyticsSubscriptions.Add(UE::ToolsetRegistry::FDelegateHandleRaii::Create(
+				FEngineAnalytics::OnInitializeEngineAnalytics,
+				FEngineAnalytics::OnInitializeEngineAnalytics.AddLambda(
+					[OnChanged]() -> void { OnChanged(); })));
+			AnalyticsSubscriptions.Add(UE::ToolsetRegistry::FDelegateHandleRaii::Create(
+				FEngineAnalytics::OnShutdownEngineAnalytics,
+				FEngineAnalytics::OnShutdownEngineAnalytics.AddLambda(
+					[OnChanged]() -> void { OnChanged(); })));
+			AnalyticsSubscriptions.Add(UE::ToolsetRegistry::FDelegateHandleRaii::Create(
+				FCoreUObjectDelegates::OnObjectPropertyChanged,
+				FCoreUObjectDelegates::OnObjectPropertyChanged.AddLambda(
+					[OnChanged](UObject* ChangedObject, FPropertyChangedEvent& PropertyChangedEvent)
+						-> void
+					{
+						const FName ProjectIdName =
+							GET_MEMBER_NAME_CHECKED(UGeneralProjectSettings, ProjectID);
+						if (ChangedObject == GetDefault<UGeneralProjectSettings>()
+							&& PropertyChangedEvent.GetMemberPropertyName() == ProjectIdName)
+						{
+							OnChanged();
+						}
+					})));
+			return AnalyticsSubscriptions;
+		};
 		return HostServices;
 	}
 

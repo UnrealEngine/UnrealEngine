@@ -790,7 +790,7 @@ namespace UE::AIAssistant
 		}
 	}
 
-	void FWebApplication::ScheduleAgentEnvironmentUpdate()
+	void FWebApplication::ScheduleAgentEnvironmentUpdate(const TCHAR* Reason)
 	{
 		UE::TUniqueLock StateLock(StateMutex);
 		// Defer serialization until the next tick to combine registrations in the same frame.
@@ -801,7 +801,7 @@ namespace UE::AIAssistant
 		{
 			return;
 		}
-		UE_LOGF(LogAIAssistant, Display, "New toolset detected, reloading environment");
+		UE_LOGF(LogAIAssistant, Display, "%ls, reloading environment", Reason);
 		AgentEnvironmentUpdateTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
 			[WeakThis = SharedThis(this).ToWeakPtr()](float) -> bool
 			{
@@ -1726,6 +1726,22 @@ namespace UE::AIAssistant
 				}));
 		}
 
+		// The rebuild waits for the next tick because a host can announce a change before the new
+		// values are readable.
+		if (!AnalyticsContextSubscriptions.IsSet()
+			&& HostServices.SubscribeToAnalyticsContextChanges)
+		{
+			AnalyticsContextSubscriptions = HostServices.SubscribeToAnalyticsContextChanges(
+				[WeakThis = SharedThis(this).ToWeakPtr()]() -> void
+				{
+					if (const TSharedPtr<FWebApplication> This = WeakThis.Pin())
+					{
+						This->ScheduleAgentEnvironmentUpdate(
+							TEXT("Host analytics context changed"));
+					}
+				});
+		}
+
 		// Ask the host to create its staging backend from the dev options.
 		if (!StagingBackend.IsValid() && HostServices.CreateStagingBackend)
 		{
@@ -1756,7 +1772,7 @@ namespace UE::AIAssistant
 				{
 					if (const TSharedPtr<FWebApplication> This = WeakThis.Pin())
 					{
-						This->ScheduleAgentEnvironmentUpdate();
+						This->ScheduleAgentEnvironmentUpdate(TEXT("New toolset detected"));
 					}
 				}));
 		}
@@ -2490,7 +2506,14 @@ namespace UE::AIAssistant
 		}
 		Descriptor.EnvironmentVersion = FEngineVersion::Current().ToString();
 		Descriptor.DevOptionsRawJson = DevOptionsRawJson.IsEmpty() ? TEXT("{}") : DevOptionsRawJson;
-		Descriptor.ProjectId = GetHostProjectId();
+		const FWebHostAnalyticsContext AnalyticsContext = HostServices.GetAnalyticsContext
+			? HostServices.GetAnalyticsContext()
+			: FWebHostAnalyticsContext();
+		// In UEFN the host's own project is Fortnite's, the same for every creator, so the island
+		// the host published is the only id that names the creator's project.
+		Descriptor.ProjectId = bUseUefnMode ? GetHostProjectId() : AnalyticsContext.ProjectId;
+		Descriptor.AppId = AnalyticsContext.AppId;
+		Descriptor.SessionId = AnalyticsContext.SessionId;
 		Descriptor.UserPreferences.ToolAccessMode = HostServices.GetDefaultToolAccessPreference ? HostServices.GetDefaultToolAccessPreference() : EAIAssistantToolAccessPreference::None;
 		// Logged because without it, "a tool ran without asking" leaves nothing in the log
 		// to say what mode the assistant was handed to begin with.

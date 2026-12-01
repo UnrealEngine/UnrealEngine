@@ -8,7 +8,10 @@
 #include "Editor.h"
 #include "Dom/JsonObject.h"
 #include "Engine/World.h"
+#include "EngineAnalytics.h"
+#include "GeneralProjectSettings.h"
 #include "HAL/FileManager.h"
+#include "IAnalyticsProviderET.h"
 #include "IAssetTools.h"
 #include "ImageCore.h"
 #include "ImageUtils.h"
@@ -35,6 +38,7 @@
 
 #include "AIAssistantStagingBackend.h"
 #include "AIAssistantTestFlags.h"
+#include "ToolsetRegistry/DelegateHandle.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -166,6 +170,54 @@ void FAIAssistantHostServicesTest::Define()
 		if (TestTrue(TEXT("StagingBackendCreated"), Backend.IsValid()))
 		{
 			TestEqual(TEXT("BackendName"), Backend->GetBackendName(), FName(TEXT("AgentUndo")));
+		}
+	});
+
+	It(TEXT("reports the editor's analytics app id, session id and project id"), [this]
+	{
+		FWebHostServices HostServices = CreateEditorWebApplicationHostServices();
+		const bool bHasAnalyticsContext = static_cast<bool>(HostServices.GetAnalyticsContext);
+		if (!TestTrue(TEXT("GetAnalyticsContextSet"), bHasAnalyticsContext))
+		{
+			return;
+		}
+		const FWebHostAnalyticsContext AnalyticsContext = HostServices.GetAnalyticsContext();
+
+		FString ExpectedAppId;
+		FString ExpectedSessionId;
+		if (FEngineAnalytics::IsAvailable())
+		{
+			const IAnalyticsProviderET& AnalyticsProvider = FEngineAnalytics::GetProvider();
+			ExpectedAppId = AnalyticsProvider.GetAppID();
+			ExpectedSessionId = AnalyticsProvider.GetSessionID();
+		}
+		else
+		{
+			AddInfo(TEXT("Engine analytics is unavailable, so both ids must be empty."));
+		}
+		TestEqual(TEXT("AppId"), AnalyticsContext.AppId, ExpectedAppId);
+		TestEqual(TEXT("SessionId"), AnalyticsContext.SessionId, ExpectedSessionId);
+		TestEqual(
+			TEXT("ProjectId"), AnalyticsContext.ProjectId,
+			GetDefault<UGeneralProjectSettings>()->ProjectID.ToString());
+	});
+
+	It(TEXT("subscribes to engine analytics and project id changes"), [this]
+	{
+		FWebHostServices HostServices = CreateEditorWebApplicationHostServices();
+		const bool bCanSubscribe =
+			static_cast<bool>(HostServices.SubscribeToAnalyticsContextChanges);
+		if (!TestTrue(TEXT("SubscribeToAnalyticsContextChangesSet"), bCanSubscribe))
+		{
+			return;
+		}
+		const TArray<UE::ToolsetRegistry::FDelegateHandleRaii> AnalyticsSubscriptions =
+			HostServices.SubscribeToAnalyticsContextChanges([]() -> void {});
+		TestEqual(TEXT("SubscriptionCount"), AnalyticsSubscriptions.Num(), 3);
+		for (const UE::ToolsetRegistry::FDelegateHandleRaii& AnalyticsSubscription :
+			AnalyticsSubscriptions)
+		{
+			TestTrue(TEXT("SubscriptionValid"), AnalyticsSubscription.IsValid());
 		}
 	});
 

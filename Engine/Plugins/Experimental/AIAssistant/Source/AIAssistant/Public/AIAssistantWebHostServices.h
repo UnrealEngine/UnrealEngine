@@ -11,6 +11,7 @@
 #include "Templates/UniquePtr.h"
 #include "Templates/ValueOrError.h"
 
+#include "ToolsetRegistry/DelegateHandle.h"
 #include "ToolsetRegistry/ToolCallContext.h"
 
 #include "AIAssistantAgentSelection.h"
@@ -33,6 +34,19 @@ namespace UE::AIAssistant
 {
 	class FAgentProcessHost;
 	class IHostSignIn;
+
+	// The host's own analytics identity, sent on the agent environment so the assistant's usage
+	// events can be joined with the host's. Leave a field empty when the host has no value for it.
+	struct FWebHostAnalyticsContext
+	{
+		// The host's analytics app id, such as the editor's DataRouter app id.
+		FString AppId;
+		// The host's analytics session id.
+		FString SessionId;
+		// Identifier of the host's own project. The agent environment sends it only outside UEFN
+		// mode.
+		FString ProjectId;
+	};
 
 	struct FWebHostServices
 	{
@@ -76,5 +90,14 @@ namespace UE::AIAssistant
 		FString AgentEnvironmentName;
 		// The host's own sign-in. When unset, the frontend always runs its own sign-in.
 		TSharedPtr<IHostSignIn> HostSignIn;
+		// Reads the host's analytics identity each time the agent environment is built. An unset
+		// function sends an empty app id, session id and, outside UEFN mode, project id.
+		TFunction<FWebHostAnalyticsContext()> GetAnalyticsContext;
+		// Registers OnChanged to run when what GetAnalyticsContext reports may have changed,
+		// such as when the user turns usage data off or on. Each returned handle keeps one
+		// registration alive. An unset function leaves the context read only when the
+		// environment is rebuilt for another reason.
+		TFunction<TArray<UE::ToolsetRegistry::FDelegateHandleRaii>(TFunction<void()> OnChanged)>
+			SubscribeToAnalyticsContextChanges;
 	};
 }

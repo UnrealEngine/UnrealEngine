@@ -7,6 +7,7 @@
 #include "Async/Future.h"
 #include "Async/Mutex.h"
 #include "Async/RecursiveMutex.h"
+#include "Containers/Array.h"
 #include "Containers/Set.h"
 #include "Containers/Ticker.h"
 #include "Containers/UnrealString.h"
@@ -270,7 +271,7 @@ namespace UE::AIAssistant
 		FWebApplication(TFunction<TSharedPtr<FWebApi>()>&& WebApiFactory, const FString& DevOptionsRawJson, FWebHostServices HostServices);
 		static TSharedPtr<FWebApplication> Create(TFunction<TSharedPtr<FWebApi>()>&& WebApiFactory, const FString& DevOptionsRawJson, FWebHostServices HostServices);
 		TUniquePtr<FAgentEnvironment> GetAgentEnvironment(bool bUseUefnMode);
-		void ScheduleAgentEnvironmentUpdate();
+		void ScheduleAgentEnvironmentUpdate(const TCHAR* Reason);
 		static TFunction<TSharedPtr<FWebApi>()> CreateWebApiFactory(IWebJavaScriptExecutor& JavaScriptExecutor, IWebJavaScriptDelegateBinder& JavaScriptDelegateBinder, FSimpleMulticastDelegate& UnbindDelegate);
 		// Create a factory for agent process hosts, starting real child processes. Every host attaches to the browser
 		// window's one page object, which AgentProcessDelegateOwner binds when the first host is made.
@@ -490,6 +491,9 @@ namespace UE::AIAssistant
 		TUniquePtr<FProjectIdSubscription> ProjectIdSubscription;
 		// Reference to the host's sign-in change notification delegate.
 		UE::ToolsetRegistry::FDelegateHandleRaii HostSignInChangedHandle;
+		// Registrations that rebuild the environment when the host's analytics context
+		// changes. Unset until EnsureInitialized subscribes.
+		TOptional<TArray<UE::ToolsetRegistry::FDelegateHandleRaii>> AnalyticsContextSubscriptions;
 		// Reference to a culture change notification delegate.
 		UE::ToolsetRegistry::FDelegateHandleRaii CultureChangeDelegateHandle;
 
