@@ -308,6 +308,34 @@ private:
 	FOnClicked OnBack;
 };
 
+/** Hands the characters typed in its content, and left unhandled there, to a delegate */
+class SLoreKeyCharHandler : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SLoreKeyCharHandler) {}
+		SLATE_DEFAULT_SLOT(FArguments, Content)
+		SLATE_EVENT(FOnKeyChar, OnKeyChar)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs)
+	{
+		OnKeyCharHandler = InArgs._OnKeyChar;
+
+		ChildSlot
+		[
+			InArgs._Content.Widget
+		];
+	}
+
+	virtual FReply OnKeyChar(const FGeometry& MyGeometry, const FCharacterEvent& InCharacterEvent) override
+	{
+		return OnKeyCharHandler.IsBound() ? OnKeyCharHandler.Execute(MyGeometry, InCharacterEvent) : FReply::Unhandled();
+	}
+
+private:
+	FOnKeyChar OnKeyCharHandler;
+};
+
 /** CreateBranchDialog */
 class FLoreBranchExplorerCreateBranchDialog : public TSharedFromThis<FLoreBranchExplorerCreateBranchDialog>
 {
@@ -1547,15 +1575,56 @@ private:
 			.Placement(MenuPlacement_ComboBox)
 			.OnMenuOpenChanged(this, &SLoreSourceControlBranchExplorerWidget::OnBranchSelectorOpenChanged)
 			.MenuContent(
-				SAssignNew(BranchSelectorPopup, SBorder)
-				.BorderImage(&ComboButtonStyle.MenuBorderBrush)
-				.Padding(0.f, 8.f)
+				SNew(SLoreKeyCharHandler)
+				.OnKeyChar(this, &SLoreSourceControlBranchExplorerWidget::OnBranchSelectorKeyChar)
 				[
-					SNew(SBox)
-					.WidthOverride(280.f)
-					.MaxDesiredHeight(448.f)
+					SAssignNew(BranchSelectorPopup, SBorder)
+					.BorderImage(&ComboButtonStyle.MenuBorderBrush)
+					.Padding(0.f, 8.f)
 					[
-						MakeBranchTree()
+						SNew(SBox)
+						.WidthOverride(280.f)
+						.MaxDesiredHeight(448.f)
+						[
+							SNew(SVerticalBox)
+							+ SVerticalBox::Slot()
+							.AutoHeight()
+							.Padding(8.f, 0.f)
+							[
+								SAssignNew(BranchSelectorSearchBox, SSearchBox)
+								.HintText(LOCTEXT("BranchSelector_SearchHint", "Start typing to search"))
+								// Typing on a row hands its character over, which a selection would have the next one replace
+								.SelectAllTextWhenFocused(false)
+								.DelayChangeNotificationsWhileTyping(false)
+								.OnTextChanged(this, &SLoreSourceControlBranchExplorerWidget::OnBranchSearchTextChanged)
+								.OnTextCommitted(this, &SLoreSourceControlBranchExplorerWidget::OnBranchSearchTextCommittedInSelector)
+								.OnKeyDownHandler(this, &SLoreSourceControlBranchExplorerWidget::OnBranchSearchKeyDown)
+							]
+							+ SVerticalBox::Slot()
+							.AutoHeight()
+							.Padding(12.f)
+							[
+								SNew(SSeparator)
+								.SeparatorImage(FAppStyle::Get().GetBrush("Brushes.Hover"))
+								.Thickness(1.f)
+								.Orientation(EOrientation::Orient_Horizontal)
+							]
+							+ SVerticalBox::Slot()
+							.FillHeight(1.f)
+							[
+								MakeBranchTree()
+							]
+							+ SVerticalBox::Slot()
+							.AutoHeight()
+							.Padding(12.f, 16.f)
+							[
+								SNew(STextBlock)
+								.Text(LOCTEXT("BranchSelector_NoBranches", "No branches found"))
+								.Justification(ETextJustify::Center)
+								.ColorAndOpacity(FStyleColors::Foreground)
+								.Visibility_Lambda([this]() { return ParentBranchListItems.IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed; })
+							]
+						]
 					]
 				])
 			[
@@ -1685,7 +1754,85 @@ private:
 			return;
 		}
 
+		// Each opening starts without a search
+		BranchSelectorSearchBox->SetText(FText::GetEmpty());
+		OnBranchSearchTextChanged(FText::GetEmpty());
+
 		FSlateApplication::Get().SetKeyboardFocus(BranchSelectorButton, EFocusCause::SetDirectly);
+	}
+
+	bool IsSearchingBranches() const
+	{
+		return !BranchSearchText.IsEmpty();
+	}
+
+	FText GetBranchSearchHighlightText() const
+	{
+		return FText::FromString(BranchSearchText);
+	}
+
+	void OnBranchSearchTextChanged(const FText& InText)
+	{
+		const FString SearchText = InText.ToString().TrimStartAndEnd();
+		if (SearchText == BranchSearchText)
+		{
+			return;
+		}
+
+		BranchSearchText = SearchText;
+		CloseBranchActions();
+		RefreshBranchTree();
+	}
+
+	/** While only local branches are listed, Enter switches to the typed branch, reaching ones the list doesn't hold */
+	void OnBranchSearchTextCommittedInSelector(const FText& InText, ETextCommit::Type InCommitType)
+	{
+		if (InCommitType != ETextCommit::OnEnter || !IsBranchListLocalOnly() || !IsSearchingBranches())
+		{
+			return;
+		}
+
+		// Closing the popup clears the search, so the name is taken first
+		const FString TypedBranch = BranchSearchText;
+		BranchSelector->SetIsOpen(false);
+		SwitchToTypedBranch(TypedBranch);
+	}
+
+	FReply OnBranchSearchKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+	{
+		const FKey Key = InKeyEvent.GetKey();
+
+		// Handled before the menu stack's own Escape, which would drop the focus the closing popup returns to the field
+		if (Key == EKeys::Escape)
+		{
+			BranchSelector->SetIsOpen(false);
+			return FReply::Handled();
+		}
+
+		if (Key == EKeys::Down && !ParentBranchListItems.IsEmpty())
+		{
+			BranchTreeView->SetSelection(ParentBranchListItems[0], ESelectInfo::OnNavigation);
+			return FReply::Handled().SetUserFocus(BranchTreeView.ToSharedRef(), EFocusCause::SetDirectly);
+		}
+
+		return FReply::Unhandled();
+	}
+
+	/** Typing on a row starts a new search with that character */
+	FReply OnBranchSelectorKeyChar(const FGeometry& InGeometry, const FCharacterEvent& InCharacterEvent)
+	{
+		const TCHAR Character = InCharacterEvent.GetCharacter();
+		// Chevrons ignore typing, and a search can't start with whitespace or a control character, the same ones the search box rejects
+		if (!BranchTreeView->HasKeyboardFocus() || InCharacterEvent.IsControlDown() || InCharacterEvent.IsAltDown() || InCharacterEvent.IsCommandDown()
+			|| Character < 0x20 || FChar::IsWhitespace(Character))
+		{
+			return FReply::Unhandled();
+		}
+
+		const FText SearchText = FText::FromString(FString::Chr(Character));
+		BranchSelectorSearchBox->SetText(SearchText);
+		OnBranchSearchTextChanged(SearchText);
+		return FReply::Handled().SetUserFocus(BranchSelectorSearchBox.ToSharedRef(), EFocusCause::SetDirectly);
 	}
 
 	TSharedRef<SWidget> MakeBreadcrumbs()
@@ -2546,6 +2693,7 @@ private:
 						.Text(bIsArchived
 							? FText::Format(LOCTEXT("ArchivedBranchRowLabel", "{0} [Archived]"), GetBranchDisplayName(BranchData))
 							: GetBranchDisplayName(BranchData))
+						.HighlightText(this, &SLoreSourceControlBranchExplorerWidget::GetBranchSearchHighlightText)
 						.ColorAndOpacity_Lambda([this, BranchData, bIsArchived, WeakRow]()
 							{
 								if (!bIsArchived)
@@ -2756,7 +2904,33 @@ private:
 			return;
 		}
 
+		if (IsSearchingBranches())
+		{
+			BranchChildren = FoundChildren->FilterByPredicate([this](const TSharedPtr<FLoreBranchExplorerBranchData>& Child) { return BranchSearchShownIds.Contains(Child->Id); });
+			return;
+		}
+
 		BranchChildren = *FoundChildren;
+	}
+
+	/** Adds the branch to the search's shown branches when it or a branch under it matches, returning whether it did */
+	bool CollectBranchSearchMatches(const TSharedPtr<FLoreBranchExplorerBranchData>& InBranch)
+	{
+		// Personal branches are labeled by owner, so their real name is matched too
+		bool bIsShown = GetBranchDisplayName(InBranch).ToString().Contains(BranchSearchText) || InBranch->Name.Contains(BranchSearchText);
+		if (const TArray<TSharedPtr<FLoreBranchExplorerBranchData>>* Children = BranchParentToChildrenMap.Find(InBranch->Id))
+		{
+			for (const TSharedPtr<FLoreBranchExplorerBranchData>& Child : *Children)
+			{
+				bIsShown |= CollectBranchSearchMatches(Child);
+			}
+		}
+
+		if (bIsShown)
+		{
+			BranchSearchShownIds.Add(InBranch->Id);
+		}
+		return bIsShown;
 	}
 
 	void SortChildItems(TArray<TSharedPtr<FLoreBranchExplorerBranchData>>& UnorderedChildren)
@@ -2906,10 +3080,25 @@ private:
 			return FReply::Handled();
 		}
 
+		if (Key == EKeys::Up && !ParentBranchListItems.IsEmpty() && SelectedBranch == ParentBranchListItems[0])
+		{
+			return FReply::Handled().SetUserFocus(BranchSelectorSearchBox.ToSharedRef(), EFocusCause::SetDirectly);
+		}
+
 		// Right expands a collapsed row first, then opens its actions
 		if (Key == EKeys::Right && SelectedBranch.IsValid() && (!HasChildBranches(SelectedBranch) || BranchTreeView->IsItemExpanded(SelectedBranch)))
 		{
 			return FocusFirstBranchAction(OpenBranchActions(SelectedBranch));
+		}
+
+		// Rather than collapse a search's rows, Left goes to the parent
+		if (Key == EKeys::Left && SelectedBranch.IsValid() && IsSearchingBranches())
+		{
+			if (const TSharedPtr<FLoreBranchExplorerBranchData> ParentBranch = Controller->GetBranchData(SelectedBranch->ParentId))
+			{
+				BranchTreeView->SetSelection(ParentBranch, ESelectInfo::OnNavigation);
+			}
+			return FReply::Handled();
 		}
 
 		return FReply::Unhandled();
@@ -3165,25 +3354,30 @@ private:
 			return;
 		}
 
-		const FString TypedBranch = BranchSearchBox->GetText().ToString();
-
-		// Requests the branch info when it isn't cached yet, and takes it back out of the list if the switch doesn't happen
-		switch (Controller->SwitchBranchByName(TypedBranch))
+		switch (SwitchToTypedBranch(BranchSearchBox->GetText().ToString()))
 		{
-		case ELoreSwitchBranchByNameResult::NotFound:
-		{
-			FNotificationInfo NotificationInfo(FText::Format(LOCTEXT("SwitchToBranchByName_NotFound", "Could not find branch '{0}'."), FText::FromString(TypedBranch)));
-			NotificationInfo.ExpireDuration = 10.0f;
-			FSlateNotificationManager::Get().AddNotification(NotificationInfo)->SetCompletionState(SNotificationItem::CS_Fail);
-			break;
-		}
 		case ELoreSwitchBranchByNameResult::Switched:
 			BranchSearchBox->SetText(FText::GetEmpty());
 			break;
+		case ELoreSwitchBranchByNameResult::NotFound:
 		case ELoreSwitchBranchByNameResult::Failed:
 			// The switch shows its own error, or the user cancelled the backup; the typed name stays so they can retry
 			break;
 		}
+	}
+
+	/** Switches to the branch with this id or name, telling the user when there is none */
+	ELoreSwitchBranchByNameResult SwitchToTypedBranch(const FString& InTypedBranch)
+	{
+		// Requests the branch info when it isn't cached yet, and takes it back out of the list if the switch doesn't happen
+		const ELoreSwitchBranchByNameResult Result = Controller->SwitchBranchByName(InTypedBranch);
+		if (Result == ELoreSwitchBranchByNameResult::NotFound)
+		{
+			FNotificationInfo NotificationInfo(FText::Format(LOCTEXT("SwitchToBranchByName_NotFound", "Could not find branch '{0}'."), FText::FromString(InTypedBranch)));
+			NotificationInfo.ExpireDuration = 10.0f;
+			FSlateNotificationManager::Get().AddNotification(NotificationInfo)->SetCompletionState(SNotificationItem::CS_Fail);
+		}
+		return Result;
 	}
 
 	FReply OnSwitchToBranchByNameClicked()
@@ -3259,6 +3453,17 @@ private:
 		for (TPair<FString, TArray<TSharedPtr<FLoreBranchExplorerBranchData>>>& Pair : BranchParentToChildrenMap)
 		{
 			SortChildItems(Pair.Value);
+		}
+
+		// The map stays whole, as the rows' backup dots look at every child
+		BranchSearchShownIds.Reset();
+		if (IsSearchingBranches())
+		{
+			for (const TSharedPtr<FLoreBranchExplorerBranchData>& ParentBranch : ParentBranchListItems)
+			{
+				CollectBranchSearchMatches(ParentBranch);
+			}
+			ParentBranchListItems.RemoveAll([this](const TSharedPtr<FLoreBranchExplorerBranchData>& ParentBranch) { return !BranchSearchShownIds.Contains(ParentBranch->Id); });
 		}
 
 		// Refresh breadcrumbs pointing to current branch
@@ -3375,6 +3580,12 @@ private:
 
 	void SaveExpandedBranches()
 	{
+		// A search expands everything it shows, which is not the user's choice
+		if (IsSearchingBranches())
+		{
+			return;
+		}
+
 		const TArray<FString> ExpandedBranchIds = GetExpandedBranchIds();
 		Controller->SetPersistentExpandedBranchIds(ExpandedBranchIds);
 	}
@@ -3382,6 +3593,12 @@ private:
 	void RestoreExpandedBranches()
 	{
 		CollapseAllBranches();
+
+		if (IsSearchingBranches())
+		{
+			ExpandBranches(BranchSearchShownIds.Array());
+			return;
+		}
 
 		TArray<FString> BranchIds;
 		if (Controller->GetPersistentExpandedBranchIds(BranchIds))
@@ -3916,6 +4133,11 @@ private:
 	TSharedPtr<SButton> BranchSelectorButton;
 	/** The Branch Selector's popup, beside which a row's actions open */
 	TSharedPtr<SBorder> BranchSelectorPopup;
+	TSharedPtr<SSearchBox> BranchSelectorSearchBox;
+	/** Trimmed, empty when not searching */
+	FString BranchSearchText;
+	/** Branches whose name holds the search, and their ancestors */
+	TSet<FString> BranchSearchShownIds;
 	/** The open row actions, and the branch they act on */
 	TWeakPtr<IMenu> BranchActionsMenu;
 	TWeakPtr<SLoreBranchActionsMenu> BranchActionsMenuContent;
