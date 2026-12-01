@@ -80,6 +80,8 @@ namespace GLTF
 		template <typename SetupFunc>
 		bool SetupObjects(uint32 ObjectCount, const TCHAR* FieldName, SetupFunc Func) const;
 		void SetupUsedSkins() const;
+		// Removes the child links that close a cycle in the node hierarchy, so code walking Children always ends
+		void RemoveNodeHierarchyCycles() const;
 		void SetupNodesType() const;
 
 		void GenerateInverseBindPosesPerSkinIndices() const; //Per node

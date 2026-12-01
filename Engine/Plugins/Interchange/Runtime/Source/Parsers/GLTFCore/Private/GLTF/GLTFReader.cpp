@@ -1430,6 +1430,7 @@ namespace GLTF
 		if (!SetupObjects(MeshCount, TEXT("meshes"), [this, &bMeshQuantized](const FJsonObject& Object) { SetupMesh(Object, bMeshQuantized); })) { return; }
 		if (!SetupObjects(NodeCount, TEXT("nodes"), [this](const FJsonObject& Object) { SetupNode(Object); })) { return; }
 		if (!SetupObjects(SceneCount, TEXT("scenes"), [this](const FJsonObject& Object) { SetupScene(Object); })) { return; }
+		RemoveNodeHierarchyCycles();
 		if (!SetupObjects(CameraCount, TEXT("cameras"), [this](const FJsonObject& Object) { SetupCamera(Object); })) { return; }
 		if (!SetupObjects(SkinCount, TEXT("skins"), [this](const FJsonObject& Object) { SetupSkin(Object); })) { return; }
 
@@ -1544,6 +1545,106 @@ namespace GLTF
 		if (UnUsedIndicesString.Len() > 0)
 		{
 			Messages.Emplace(EMessageSeverity::Warning, FText::Format(LOCTEXT("UnusedSkinObjects","Skin objects unused. At indices: {0}."), FText::FromString(UnUsedIndicesString)));
+		}
+	}
+
+	void FFileReader::RemoveNodeHierarchyCycles() const
+	{
+		// Depth-first search from every node: a child that is still on the current path closes a cycle, so drop that link.
+		enum class EVisitState : uint8 { NotVisited, OnPath, Done };
+
+		TArray<FNode>& Nodes = Asset->Nodes;
+		TArray<EVisitState> VisitStates;
+		VisitStates.Init(EVisitState::NotVisited, Nodes.Num());
+
+		// Dropped links are marked INDEX_NONE and compacted once per node, as removing each one would shift the rest every time
+		TBitArray<> HasDroppedChildren(false, Nodes.Num());
+
+		// Each entry is a node on the current path and the position of the next child to look at
+		TArray<TPair<int32, int32>> Path;
+
+		// Scene roots, then parentless nodes, first, so the dropped links point back toward a root instead of cutting a root off from its descendants
+		TArray<int32> StartIndices;
+		for (const FScene& Scene : Asset->Scenes)
+		{
+			StartIndices.Append(Scene.Nodes);
+		}
+		// Not FAsset::GetRootNodes, which ensures every child has a single parent
+		TBitArray<> HasParent(false, Nodes.Num());
+		for (const FNode& Node : Nodes)
+		{
+			for (const int32 ChildIndex : Node.Children)
+			{
+				if (Nodes.IsValidIndex(ChildIndex))
+				{
+					HasParent[ChildIndex] = true;
+				}
+			}
+		}
+		for (int32 NodeIndex = 0; NodeIndex < Nodes.Num(); ++NodeIndex)
+		{
+			if (!HasParent[NodeIndex])
+			{
+				StartIndices.Add(NodeIndex);
+			}
+		}
+		for (int32 NodeIndex = 0; NodeIndex < Nodes.Num(); ++NodeIndex)
+		{
+			StartIndices.Add(NodeIndex);
+		}
+
+		for (const int32 StartIndex : StartIndices)
+		{
+			if (!Nodes.IsValidIndex(StartIndex) || VisitStates[StartIndex] != EVisitState::NotVisited)
+			{
+				continue;
+			}
+
+			VisitStates[StartIndex] = EVisitState::OnPath;
+			Path.Emplace(StartIndex, 0);
+
+			while (!Path.IsEmpty())
+			{
+				const int32 NodeIndex = Path.Last().Key;
+				int32& ChildPosition = Path.Last().Value;
+				TArray<int32>& Children = Nodes[NodeIndex].Children;
+
+				if (!Children.IsValidIndex(ChildPosition))
+				{
+					if (HasDroppedChildren[NodeIndex])
+					{
+						Children.Remove(INDEX_NONE);
+					}
+					VisitStates[NodeIndex] = EVisitState::Done;
+					Path.Pop(EAllowShrinking::No);
+					continue;
+				}
+
+				const int32 ChildIndex = Children[ChildPosition];
+				if (!Nodes.IsValidIndex(ChildIndex))
+				{
+					++ChildPosition;
+					continue;
+				}
+
+				if (VisitStates[ChildIndex] == EVisitState::OnPath)
+				{
+					// Names are cut to 64 characters, so long names repeated over many dropped links can't blow up the messages
+					Messages.Emplace(EMessageSeverity::Warning, FText::Format(
+						LOCTEXT("NodeHierarchyCycle", "Node[{0}] ('{1}') lists Node[{2}] ('{3}'), itself or one of its ancestors, as a child, and that child is ignored."),
+						NodeIndex, FText::FromString(Nodes[NodeIndex].Name.Left(64)), ChildIndex, FText::FromString(Nodes[ChildIndex].Name.Left(64))));
+					Children[ChildPosition++] = INDEX_NONE;
+					HasDroppedChildren[NodeIndex] = true;
+					continue;
+				}
+
+				++ChildPosition;
+				if (VisitStates[ChildIndex] == EVisitState::NotVisited)
+				{
+					VisitStates[ChildIndex] = EVisitState::OnPath;
+					Path.Emplace(ChildIndex, 0);
+				}
+			}
 		}
 	}
 
