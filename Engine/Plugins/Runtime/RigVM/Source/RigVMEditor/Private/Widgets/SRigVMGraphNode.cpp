@@ -1754,7 +1754,14 @@ void SRigVMGraphNode::HandleNodeBeginRemoval()
 	OutputPins.Reset();
 	PinInfos.Reset();
 	PinsToKeep.Reset();
-	
+
+	// The graph panel only drops this widget on a deferred timer, and Slate can still query last frame's
+	// hit test grid before that (for example for the tooltip of a hovered value box). Destroy the pin
+	// widgets now so nothing can reach their default value widgets with the pin objects cleared.
+	LeftNodeBox.Reset();
+	RightNodeBox.Reset();
+	RemoveSlot(ENodeZone::Center);
+
 	InvalidateGraphData();
 }
 
