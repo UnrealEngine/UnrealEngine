@@ -5,9 +5,19 @@
 #include "Containers/Map.h"
 #include "HAL/PlatformTLS.h"
 #include "HAL/PlatformTime.h"
+#include "Math/UnrealMathUtility.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/TVariant.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+
+namespace UE::AsyncInputConsumer::Private
+{
+	// Markers are created per consumer, each with its own timestamp. Device input is shared by all consumers.
+	static bool IsInBandMarker(const FGenericPlatformInputEvent& Event)
+	{
+		return Event.Payload.IsType<FInputEventDeviceMappingChange>() || Event.Payload.IsType<FInputEventFlush>();
+	}
+}
 
 FAsyncInputConsumer::FAsyncInputConsumer() = default;
 FAsyncInputConsumer::~FAsyncInputConsumer() = default;
@@ -49,14 +59,59 @@ void FAsyncInputConsumer::DiscardQueuedEvents()
 
 	ClaimConsumerThread();
 
+	uint64 NewestEventCycles = 0;
+
 	// Empty the queue without dispatching. Each dequeued event is destroyed here (releasing any window
 	// TSharedPtrs it holds) on this consumer's thread. Device mapping-change records still apply.
 	FGenericPlatformInputEvent Event;
 	while (EventQueue.Dequeue(Event))
 	{
+		if (!UE::AsyncInputConsumer::Private::IsInBandMarker(Event))
+		{
+			NewestEventCycles = FMath::Max(NewestEventCycles, Event.EventTimestamp);
+		}
 		if (Event.Payload.IsType<FInputEventDeviceMappingChange>())
 		{
 			ApplyDeviceMappingChange(Event.Payload.Get<FInputEventDeviceMappingChange>());
+		}
+	}
+
+	PublishDrainStamp(FPlatformTime::Cycles64(), NewestEventCycles);
+}
+
+void FAsyncInputConsumer::PublishDrainStamp(uint64 DrainCycles, uint64 NewestEventCycles)
+{
+	// Drains never overlap (see ClaimConsumerThread), so relaxed loads of the previous drain's stores are exact.
+	const uint64 Sequence = PublishedDrainSequence.load(std::memory_order_relaxed);
+	const FDrainStampSlot& Current = DrainStampSlots[Sequence & 1];
+	FDrainStampSlot& Next = DrainStampSlots[(Sequence + 1) & 1];
+
+	// Monotonic: a late-enqueued older event must not move the cutoff back.
+	const uint64 NextNewestEventCycles = FMath::Max(Current.NewestEventCycles.load(std::memory_order_relaxed), NewestEventCycles);
+
+	// Pairs with the acquire fence in GetLastDrainStamp: a reader that is still copying this slot fails its
+	// sequence check.
+	std::atomic_thread_fence(std::memory_order_release);
+	Next.DrainCycles.store(DrainCycles, std::memory_order_relaxed);
+	Next.NewestEventCycles.store(NextNewestEventCycles, std::memory_order_relaxed);
+	PublishedDrainSequence.store(Sequence + 1, std::memory_order_release);
+}
+
+FAsyncInputDrainStamp FAsyncInputConsumer::GetLastDrainStamp() const
+{
+	// Never waits for a publish. Retries only when a publish finished during the copy.
+	for (;;)
+	{
+		const uint64 Sequence = PublishedDrainSequence.load(std::memory_order_acquire);
+		const FDrainStampSlot& Slot = DrainStampSlots[Sequence & 1];
+		FAsyncInputDrainStamp Stamp;
+		Stamp.DrainSequence = Sequence;
+		Stamp.DrainCycles = Slot.DrainCycles.load(std::memory_order_relaxed);
+		Stamp.NewestEventCycles = Slot.NewestEventCycles.load(std::memory_order_relaxed);
+		std::atomic_thread_fence(std::memory_order_acquire);
+		if (Sequence == PublishedDrainSequence.load(std::memory_order_relaxed))
+		{
+			return Stamp;
 		}
 	}
 }
@@ -109,10 +164,26 @@ void FAsyncInputConsumer::ProcessQueuedEvents()
 			Events.Add(MoveTemp(Event));
 		}
 	}
+	// Taken after the snapshot, so everything this drain delivers was enqueued before it.
+	const uint64 DrainCycles = FPlatformTime::Cycles64();
 	Events.StableSort([](const FGenericPlatformInputEvent& A, const FGenericPlatformInputEvent& B)
 	{
 		return A.EventTimestamp < B.EventTimestamp;
 	});
+
+	// Newest device input event. Markers do not count (see IsInBandMarker).
+	uint64 NewestEventCycles = 0;
+	for (int32 Index = Events.Num() - 1; Index >= 0; --Index)
+	{
+		if (!UE::AsyncInputConsumer::Private::IsInBandMarker(Events[Index]))
+		{
+			NewestEventCycles = Events[Index].EventTimestamp;
+			break;
+		}
+	}
+
+	// Published before dispatch, so a handler that re-enters the drain publishes after this one.
+	PublishDrainStamp(DrainCycles, NewestEventCycles);
 
 	if (!bCoalesceAnalogAxisInput)
 	{

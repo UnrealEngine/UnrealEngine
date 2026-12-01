@@ -3,12 +3,16 @@
 #include "GenericPlatform/AsyncInputConsumer.h"
 #include "GenericPlatform/GenericPlatformInputEvent.h"
 
+#include "Async/Async.h"
 #include "Containers/Array.h"
+#include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "Math/Vector.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Optional.h"
 #include "UObject/NameTypes.h"
+
+#include <atomic>
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -89,6 +93,14 @@ namespace UE::AsyncInputConsumerTest::Private
 		FGenericPlatformInputEvent Event;
 		Event.EventTimestamp = Timestamp;
 		Event.Payload.Emplace<FInputEventControllerAnalog>(FInputEventControllerAnalog{ KeyName, FPlatformUserId(), Device, Value });
+		Consumer.EnqueueEvent(MoveTemp(Event));
+	}
+
+	void EnqueueFlush(FAsyncInputConsumer& Consumer, uint64 Timestamp)
+	{
+		FGenericPlatformInputEvent Event;
+		Event.EventTimestamp = Timestamp;
+		Event.Payload.Emplace<FInputEventFlush>(FInputEventFlush{ EInputFlushReason::Requested });
 		Consumer.EnqueueEvent(MoveTemp(Event));
 	}
 
@@ -586,6 +598,144 @@ bool FAsyncInputConsumerNestedDrainTest::RunTest(const FString& /*Parameters*/)
 		TestTrue(FString::Printf(TEXT("Outer and nested drains each dispatch their events exactly once with coalescing %s (got: %s)"),
 			bCoalesceAnalog ? TEXT("on") : TEXT("off"), *Actual), Consumer.KeyDowns == Expected);
 	}
+	return true;
+}
+
+// The stamp counts every drain, carries the newest event covered, and keeps it across an empty drain.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAsyncInputConsumerDrainStampTest,
+	"System.Runtime.ApplicationCore.AsyncInputConsumer.DrainStamp",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+
+bool FAsyncInputConsumerDrainStampTest::RunTest(const FString& /*Parameters*/)
+{
+	FRecordingConsumer Consumer(/*bInCoalesceAnalog*/ true);
+	const FInputDeviceId Device = MakeDevice(1);
+	const FName Axis(TEXT("Gamepad_RightX"));
+
+	const FAsyncInputDrainStamp Initial = Consumer.GetLastDrainStamp();
+	TestEqual(TEXT("No drain yet"), Initial.DrainSequence, uint64(0));
+
+	EnqueueAnalog(Consumer, Axis, Device, 0.5f, /*Timestamp*/ 30);
+	EnqueueAnalog(Consumer, Axis, Device, 1.0f, /*Timestamp*/ 20);
+	const uint64 BeforeDrain = FPlatformTime::Cycles64();
+	Consumer.ProcessQueuedEvents();
+	const uint64 AfterDrain = FPlatformTime::Cycles64();
+
+	const FAsyncInputDrainStamp First = Consumer.GetLastDrainStamp();
+	TestEqual(TEXT("First drain counted"), First.DrainSequence, uint64(1));
+	TestEqual(TEXT("Newest event of the drain, by timestamp rather than enqueue order"), First.NewestEventCycles, uint64(30));
+	TestTrue(TEXT("Drain time is when the drain ran"), First.DrainCycles >= BeforeDrain && First.DrainCycles <= AfterDrain);
+
+	Consumer.ProcessQueuedEvents();
+	const FAsyncInputDrainStamp Empty = Consumer.GetLastDrainStamp();
+	TestEqual(TEXT("An empty drain still counts"), Empty.DrainSequence, uint64(2));
+	TestEqual(TEXT("An empty drain keeps the previous newest event"), Empty.NewestEventCycles, uint64(30));
+	TestTrue(TEXT("An empty drain advances the drain time"), Empty.DrainCycles >= First.DrainCycles);
+
+	EnqueueAnalog(Consumer, Axis, Device, 0.0f, /*Timestamp*/ 40);
+	Consumer.DiscardQueuedEvents();
+	const FAsyncInputDrainStamp Discarded = Consumer.GetLastDrainStamp();
+	TestEqual(TEXT("A discard counts as a drain"), Discarded.DrainSequence, uint64(3));
+	TestEqual(TEXT("A discard covers its events"), Discarded.NewestEventCycles, uint64(40));
+
+	EnqueueAnalog(Consumer, Axis, Device, 0.25f, /*Timestamp*/ 35);
+	Consumer.ProcessQueuedEvents();
+	const FAsyncInputDrainStamp Late = Consumer.GetLastDrainStamp();
+	TestEqual(TEXT("A late-enqueued older event counts as a drain"), Late.DrainSequence, uint64(4));
+	TestEqual(TEXT("A late-enqueued older event does not move the newest event back"), Late.NewestEventCycles, uint64(40));
+
+	// Markers carry real-clock timestamps and must not move the cutoff.
+	Consumer.NotifyDeviceMappingChanged(Device, PLATFORMUSERID_NONE, FPlatformUserId(), EInputDeviceConnectionState::Disconnected);
+	EnqueueFlush(Consumer, FPlatformTime::Cycles64());
+	Consumer.ProcessQueuedEvents();
+	const FAsyncInputDrainStamp Markers = Consumer.GetLastDrainStamp();
+	TestEqual(TEXT("A drain of markers counts as a drain"), Markers.DrainSequence, uint64(5));
+	TestEqual(TEXT("Dispatched markers do not move the newest event"), Markers.NewestEventCycles, uint64(40));
+
+	// A new consumer, so no earlier drain left a value behind.
+	FRecordingConsumer DiscardConsumer(/*bInCoalesceAnalog*/ true);
+	DiscardConsumer.NotifyDeviceMappingChanged(Device, FPlatformUserId(), PLATFORMUSERID_NONE, EInputDeviceConnectionState::Connected);
+	EnqueueFlush(DiscardConsumer, FPlatformTime::Cycles64());
+	DiscardConsumer.DiscardQueuedEvents();
+	const FAsyncInputDrainStamp DiscardedMarkers = DiscardConsumer.GetLastDrainStamp();
+	TestEqual(TEXT("A discard of markers counts as a drain"), DiscardedMarkers.DrainSequence, uint64(1));
+	TestEqual(TEXT("Discarded markers do not move the newest event"), DiscardedMarkers.NewestEventCycles, uint64(0));
+	return true;
+}
+
+// Reads the stamp from another thread while the owner drains. Each drain covers one event whose timestamp
+// equals the drain's sequence, so a stamp that mixes two drains shows as NewestEventCycles != DrainSequence.
+// A smoke test: it cannot prove that no interleaving tears a read.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAsyncInputConsumerDrainStampConcurrentReadTest,
+	"System.Runtime.ApplicationCore.AsyncInputConsumer.DrainStampConcurrentRead",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+
+bool FAsyncInputConsumerDrainStampConcurrentReadTest::RunTest(const FString& /*Parameters*/)
+{
+	FAsyncInputConsumer Consumer;
+	const FInputDeviceId Device = MakeDevice(1);
+	const FName Axis(TEXT("Gamepad_RightX"));
+	constexpr uint64 MinDrainCount = 20000;
+	constexpr uint64 MinObservedDrainCount = 1000;
+	constexpr double TimeoutSeconds = 30.0;
+
+	// Without threads, Async runs the reader inline and it would never see the stop flag.
+	if (!FPlatformProcess::SupportsMultithreading())
+	{
+		return true;
+	}
+
+	struct FReaderResult
+	{
+		uint64 MixedStampCount = 0;
+		uint64 BackwardStampCount = 0;
+	};
+
+	// Reads that returned a newer drain than the previous read.
+	std::atomic<uint64> ObservedDrainCount { 0 };
+	std::atomic<bool> bStopReader { false };
+
+	TFuture<FReaderResult> Reader = Async(EAsyncExecution::Thread, [&Consumer, &ObservedDrainCount, &bStopReader]()
+	{
+		FReaderResult Result;
+		FAsyncInputDrainStamp Previous;
+		while (!bStopReader.load(std::memory_order_relaxed))
+		{
+			const FAsyncInputDrainStamp Stamp = Consumer.GetLastDrainStamp();
+			if (Stamp.NewestEventCycles != Stamp.DrainSequence)
+			{
+				++Result.MixedStampCount;
+			}
+			if (Stamp.DrainSequence < Previous.DrainSequence || Stamp.DrainCycles < Previous.DrainCycles)
+			{
+				++Result.BackwardStampCount;
+			}
+			if (Stamp.DrainSequence > Previous.DrainSequence)
+			{
+				ObservedDrainCount.fetch_add(1, std::memory_order_relaxed);
+			}
+			Previous = Stamp;
+		}
+		return Result;
+	});
+
+	// Drain until the reader has seen enough drains. Bounded so a stuck reader fails instead of hanging.
+	uint64 DrainCount = 0;
+	const double Deadline = FPlatformTime::Seconds() + TimeoutSeconds;
+	while ((DrainCount < MinDrainCount || ObservedDrainCount.load(std::memory_order_relaxed) < MinObservedDrainCount) && FPlatformTime::Seconds() < Deadline)
+	{
+		++DrainCount;
+		EnqueueAnalog(Consumer, Axis, Device, 0.0f, /*Timestamp*/ DrainCount);
+		Consumer.ProcessQueuedEvents();
+	}
+	bStopReader.store(true, std::memory_order_relaxed);
+	const FReaderResult Result = Reader.Get();
+
+	TestTrue(TEXT("The owner drained enough times"), DrainCount >= MinDrainCount);
+	TestTrue(TEXT("The reader saw enough different drains while the owner drained"), ObservedDrainCount.load(std::memory_order_relaxed) >= MinObservedDrainCount);
+	TestEqual(TEXT("Stamps that mix the fields of two drains"), Result.MixedStampCount, uint64(0));
+	TestEqual(TEXT("Stamps older than one the reader already saw"), Result.BackwardStampCount, uint64(0));
+	TestEqual(TEXT("The last stamp is the last drain"), Consumer.GetLastDrainStamp().DrainSequence, DrainCount);
 	return true;
 }
 

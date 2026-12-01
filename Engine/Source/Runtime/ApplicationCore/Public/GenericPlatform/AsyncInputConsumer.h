@@ -11,6 +11,28 @@
 #include <atomic>
 
 /**
+ * What an FAsyncInputConsumer's most recent drain covered. Lets another thread tell which input the
+ * consumer's owner has already seen.
+ *
+ * - Published when the drain has taken its snapshot, before dispatch. To pair a stamp with state derived
+ *   from input, read it on the owner's thread after the drain returns, not inside an event handler.
+ * - NewestEventCycles is a timestamp cutoff, not an exact set: an event with a timestamp at or before it
+ *   can still arrive in the next drain.
+ * - The cutoff counts device input only. Flush and device mapping markers are stamped per consumer.
+ */
+struct FAsyncInputDrainStamp
+{
+	/** Number of drains so far (ProcessQueuedEvents and DiscardQueuedEvents). 0 = never drained. */
+	uint64 DrainSequence = 0;
+
+	/** FPlatformTime::Cycles64 when the drain took its snapshot. */
+	uint64 DrainCycles = 0;
+
+	/** EventTimestamp of the newest device input event covered by any drain so far. Never decreases. */
+	uint64 NewestEventCycles = 0;
+};
+
+/**
  * Base class for any subsystem that wants to receive input events on its own thread.
  *
  * Threading:
@@ -53,6 +75,9 @@ public:
 
 	/** Called by FMultiThreadedInputMessageHandler when fanning an event. Thread-safe. */
 	APPLICATIONCORE_API void EnqueueEvent(FGenericPlatformInputEvent&& InEvent);
+
+	/** The stamp of the most recent drain. Callable from any thread. Lock-free. */
+	APPLICATIONCORE_API FAsyncInputDrainStamp GetLastDrainStamp() const;
 
 	/**
 	 * Tell this consumer a device's platform-user mapping changed (connection, disconnection, or
@@ -153,7 +178,22 @@ private:
 	// so a record that reaches the drain late can never regress a newer one.
 	void ApplyDeviceMappingChange(const FInputEventDeviceMappingChange& Change);
 
+	// Draining thread only.
+	void PublishDrainStamp(uint64 DrainCycles, uint64 NewestEventCycles);
+
 	TQueue<FGenericPlatformInputEvent, EQueueMode::Mpsc> EventQueue;
+
+	// The last drain's stamp, double-buffered: DrainStampSlots[PublishedDrainSequence & 1] is the complete one.
+	// The draining thread fills the other slot, then increments the sequence. A reader retries if the
+	// sequence changed during its copy.
+	struct FDrainStampSlot
+	{
+		std::atomic<uint64> DrainCycles { 0 };
+		std::atomic<uint64> NewestEventCycles { 0 };
+	};
+	static_assert(std::atomic<uint64>::is_always_lock_free, "GetLastDrainStamp must not take a lock");
+	FDrainStampSlot     DrainStampSlots[2];
+	std::atomic<uint64> PublishedDrainSequence { 0 };
 
 	// A device's mapping as this drain currently sees it, plus the ConsumerSequence of the change
 	// that established it (recency is judged by stamp, not by queue position).
