@@ -357,8 +357,8 @@ function log(message) {
 // A dashboard link's row is scrolled to and highlighted once per page load
 let dashboardLinkShown = false
 
-// The node row, or edge row, a dashboard link names in a bot's tab, expanding the node's edges
-// for an edge row; the node row when the edge is gone. Null if the tab has no such node.
+// The node row, or edge row, a dashboard link names in a bot's tab, with the node's edges expanded;
+// the node row when the edge is gone. Null if the tab has no such node.
 // Names match the row ids case-insensitively.
 function revealDashboardRow(botLink, link) {
 	const botName = botLink.id.substring('link-'.length)
@@ -368,15 +368,15 @@ function revealDashboardRow(botLink, link) {
 	}
 	const matching = (elems, id) => Array.from(elems).find(elem => elem.id.toUpperCase() === id.toUpperCase()) || null
 	const nodeRow = matching(pane.querySelectorAll('.nrow'), getNodeRowId(botName, link.node))
-	if (!nodeRow || !link.edge) {
-		return nodeRow
+	if (!nodeRow) {
+		return null
 	}
 	const edges = document.getElementById(`${nodeRow.id}-Edges`)
-	const edgeRow = edges && matching(edges.querySelectorAll('.erow'), getEdgeRowId(botName, link.node, link.edge))
-	if (edgeRow && !$(edges).hasClass('show')) {
+	if (edges && !$(edges).hasClass('show')) {
 		$(edges).addClass('show')
 		$(nodeRow).find('a[data-toggle="collapse"]>i.fa-caret-right').removeClass('fa-caret-right').addClass('fa-caret-down')
 	}
+	const edgeRow = link.edge && edges && matching(edges.querySelectorAll('.erow'), getEdgeRowId(botName, link.node, link.edge))
 	return edgeRow || nodeRow
 }
 
