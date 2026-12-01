@@ -5,6 +5,7 @@
 #include "Misc/ScopeLock.h"
 #include "IcmpPrivate.h"
 #include "Icmp.h"
+#include "SocketTypes.h"
 
 #if PLATFORM_USES_POSIX_ICMP
 
@@ -85,8 +86,9 @@ FIcmpEchoResult IcmpEchoImpl(ISocketSubsystem* SocketSub, const FString& TargetA
 	}
 
 	FString ResolvedAddress;
-	if (!ResolveIp(SocketSub, TargetAddress, ResolvedAddress))
+	if (!ResolveIp(SocketSub, TargetAddress, ResolvedAddress, FNetworkProtocolTypes::IPv4))
 	{
+		close(IcmpSocket);
 		Result.Status = EIcmpResponseStatus::Unresolvable;
 		return Result;
 	}
@@ -96,6 +98,7 @@ FIcmpEchoResult IcmpEchoImpl(ISocketSubsystem* SocketSub, const FString& TargetA
 	DestAddress.sin_family = AF_INET;
 	if ( 1 != inet_pton(AF_INET, TCHAR_TO_UTF8(*ResolvedAddress), &DestAddress.sin_addr) )
 	{
+		close(IcmpSocket);
 		Result.Status = EIcmpResponseStatus::InternalError;
 		return Result;
 	}

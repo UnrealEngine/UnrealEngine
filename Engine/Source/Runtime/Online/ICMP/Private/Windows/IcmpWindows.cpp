@@ -64,7 +64,7 @@ FIcmpEchoResult IcmpEchoImpl(ISocketSubsystem* SocketSub, const FString& TargetA
 	FIcmpEchoResult Result;
 
 	FString ResolvedAddress;
-	if (!ResolveIp(SocketSub, TargetAddress, ResolvedAddress))
+	if (!ResolveIp(SocketSub, TargetAddress, ResolvedAddress, FNetworkProtocolTypes::IPv4))
 	{
 		Result.Status = EIcmpResponseStatus::Unresolvable;
 		return Result;

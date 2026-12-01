@@ -64,7 +64,8 @@ int CalculateChecksum(uint8* Address, int Length);
  *
  * @param HostName the name of the host to look up
  * @param OutIp [out] the string to copy the IP address to
+ * @param ProtocolType the address family to look up, or NAME_None for any family the host can use
  *
  * @return true if conversion was successful, false otherwise
  */
-bool ResolveIp(ISocketSubsystem* SocketSub, const FString& HostName, FString& OutIp);
+bool ResolveIp(ISocketSubsystem* SocketSub, const FString& HostName, FString& OutIp, const FName ProtocolType = NAME_None);

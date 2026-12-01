@@ -47,13 +47,13 @@ int CalculateChecksum(uint8* Address, int Length)
 	return ~Sum;
 }
 
-bool ResolveIp(ISocketSubsystem* SocketSub, const FString& HostName, FString& OutIp)
+bool ResolveIp(ISocketSubsystem* SocketSub, const FString& HostName, FString& OutIp, const FName ProtocolType)
 {
 	//ISocketSubsystem* SocketSub = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
 	if (SocketSub)
 	{
 		// Only address families this host is configured for, so a target it cannot reach fails here rather than at the ping timeout.
-		const FAddressInfoResult Result = SocketSub->GetAddressInfo(*HostName, nullptr, EAddressInfoFlags::OnlyUsableAddresses, NAME_None, ESocketType::SOCKTYPE_Datagram);
+		const FAddressInfoResult Result = SocketSub->GetAddressInfo(*HostName, nullptr, EAddressInfoFlags::OnlyUsableAddresses, ProtocolType, ESocketType::SOCKTYPE_Datagram);
 		if (Result.ReturnCode == SE_NO_ERROR && Result.Results.Num() > 0)
 		{
 			OutIp = Result.Results[0].Address->ToString(false);
