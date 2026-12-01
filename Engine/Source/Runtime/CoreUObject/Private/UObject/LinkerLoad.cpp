@@ -163,6 +163,7 @@ void TrackPackageAssetClass(UPackage* Package, FLinkerLoad& LinkerLoad, const TA
 	}
 	if (MostImportant)
 	{
+		TracePackage(PackageName.ToUnstableInt(), PackageNameStr);
 		TracePackageAssetClass(PackageName.ToUnstableInt(), LinkerLoad.Imp(MostImportant->ClassIndex).ObjectName.ToString());
 	}
 #endif
