@@ -79,9 +79,14 @@ namespace CascadeConvPaths
 	extern const TCHAR* const Script_ApplyVectorField;
 	extern const TCHAR* const Script_BeamEmitterSetup;
 	extern const TCHAR* const Script_CameraOffset;
+	extern const TCHAR* const Script_CascadeBoneSocketLocation;
+	extern const TCHAR* const Script_CascadeBoneSocketLocationUpdate;
 	extern const TCHAR* const Script_CascadeEventReceive;
 	extern const TCHAR* const Script_CascadeEventWrite;
 	extern const TCHAR* const Script_CascadeEventWriteSpawn;
+	extern const TCHAR* const Script_CascadeSkelMeshRequireMesh;
+	extern const TCHAR* const Script_CascadeSkelSurfaceCentroid;
+	extern const TCHAR* const Script_CascadeSkelSurfaceCentroidUpdate;
 	extern const TCHAR* const Script_Collision;
 	extern const TCHAR* const Script_Color;
 	extern const TCHAR* const Script_Drag;
@@ -154,6 +159,7 @@ namespace CascadeConvPaths
 	extern const TCHAR* const Enum_ScaleSpriteSize;
 	extern const TCHAR* const Enum_ShapePrimitive;
 	extern const TCHAR* const Enum_SizeScaleMode;
+	extern const TCHAR* const Enum_SkelMeshPositionSamplingMode;
 	extern const TCHAR* const Enum_SkelSamplingModeFull;
 	extern const TCHAR* const Enum_SocketSamplingMode;
 	extern const TCHAR* const Enum_SpriteRotationMode;

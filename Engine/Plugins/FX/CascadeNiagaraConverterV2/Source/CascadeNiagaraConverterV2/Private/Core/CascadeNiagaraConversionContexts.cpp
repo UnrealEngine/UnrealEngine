@@ -78,7 +78,7 @@ namespace CascadeNiagaraConversionContextsPrivate
 }
 
 
-void UCascadeConvSystemContext::RegisterUserParameter(const FString& UserName, const FNiagaraTypeDefinition& Type, TConstArrayView<uint8> DefaultData)
+bool UCascadeConvSystemContext::RegisterUserParameter(const FString& UserName, const FNiagaraTypeDefinition& Type, TConstArrayView<uint8> DefaultData)
 {
 	const FName Key(*UserName);
 	if (FCascadeConvUserParam* Existing = CollectedUserParams.Find(Key))
@@ -86,13 +86,15 @@ void UCascadeConvSystemContext::RegisterUserParameter(const FString& UserName, c
 		if (Existing->Type != Type)
 		{
 			UE_LOGF(LogFXConverterV2, Warning, "User parameter \"%ls\" requested as both %ls and %ls; keeping the first.", *UserName, *Existing->Type.GetName(), *Type.GetName());
+			return false;
 		}
-		return;
+		return true;
 	}
 
 	FCascadeConvUserParam& Param = CollectedUserParams.Add(Key);
 	Param.Type = Type;
 	Param.DefaultData = DefaultData;
+	return true;
 }
 
 void UCascadeConvSystemContext::LogRandomParameterUsage(UCascadeConvEmitterContext& EmitterContext)
@@ -787,7 +789,7 @@ void UCascadeConvEmitterContext::InternalFinalizeStackEntryAddActions()
 	//   immediately after it; SolveForcesAndVelocity then integrates that into the final velocity/position; SolveOrbit layers a
 	//   render-space orbit offset onto the solved (un-orbited) position; UpdateMeshOrientation orients from the final velocity;
 	//   MeshCameraFacingOptionToNiagara then writes the camera-facing orientation the mesh renderer binds to; SourceMovement is
-	//   Cascade's FinalUpdate and must run last. CascadeEventWriteSpawn follows CascadeEventReceive so spawn events carry the final
+	//   Cascade's FinalUpdate and must run last; GenerateLocationEvent sends the position after it. CascadeEventWriteSpawn follows CascadeEventReceive so spawn events carry the final
 	//   spawn position. Names must match the FindOrAddModuleScript names exactly.
 	static const TArray<FName> DeferredModuleOrder = {
 		FName(TEXT("Collision")),
@@ -796,11 +798,30 @@ void UCascadeConvEmitterContext::InternalFinalizeStackEntryAddActions()
 		FName(TEXT("UpdateMeshOrientation")),
 		FName(TEXT("MeshCameraFacingOptionToNiagara")),
 		FName(TEXT("SourceMovement")),
+		FName(TEXT("GenerateLocationEvent")),
 		FName(TEXT("GenerateDeathEvent")),
 		FName(TEXT("CascadeEventWrite")),
 		FName(TEXT("CascadeEventReceive")),
 		FName(TEXT("CascadeEventWriteSpawn")),
 	};
+
+	// Cascade seeds a received event's position before any spawn module runs, so a module that sets the position outright
+	// replaces it. The receive adds the event offset, so it goes above the first such module rather than at the bottom.
+	static const TArray<FName> SpawnPositionSetters = {
+		FName(TEXT("EmitterInitialLocation")),
+		FName(TEXT("CascadeBoneSocketLocation")),
+		FName(TEXT("SkeletalMeshLocation")),
+	};
+	const FName EventReceiveName(TEXT("CascadeEventReceive"));
+	const FCascadeConvStackEntryAddAction* EventReceiveAction = StackEntryAddActions.FindByPredicate([&EventReceiveName](const FCascadeConvStackEntryAddAction& AddAction)
+	{
+		return AddAction.Mode == ECascadeConvStackEntryAddActionMode::Module && AddAction.ModuleName == EventReceiveName;
+	});
+	const bool bPlaceEventReceiveEarly = EventReceiveAction != nullptr && StackEntryAddActions.ContainsByPredicate([EventReceiveAction](const FCascadeConvStackEntryAddAction& AddAction)
+	{
+		return AddAction.Mode == ECascadeConvStackEntryAddActionMode::Module && AddAction.StackEntryID.ScriptExecutionCategory == EventReceiveAction->StackEntryID.ScriptExecutionCategory && SpawnPositionSetters.Contains(AddAction.ModuleName);
+	});
+	bool bEventReceivePlaced = false;
 
 	TArray<FCascadeConvStackEntryAddAction*> DeferredModuleActions;
 	for (FCascadeConvStackEntryAddAction& AddAction : StackEntryAddActions)
@@ -811,6 +832,20 @@ void UCascadeConvEmitterContext::InternalFinalizeStackEntryAddActions()
 		}
 		else if (AddAction.Mode == ECascadeConvStackEntryAddActionMode::Module)
 		{
+			if (bPlaceEventReceiveEarly && (&AddAction == EventReceiveAction || (AddAction.StackEntryID.ScriptExecutionCategory == EventReceiveAction->StackEntryID.ScriptExecutionCategory && SpawnPositionSetters.Contains(AddAction.ModuleName))))
+			{
+				if (!bEventReceivePlaced)
+				{
+					EventReceiveAction->ScriptConversionContext->SetPreserveStackOrder(true);
+					AddModuleToBatch(*EventReceiveAction);
+					bEventReceivePlaced = true;
+				}
+				if (&AddAction == EventReceiveAction)
+				{
+					continue;
+				}
+			}
+
 			if (DeferredModuleOrder.Contains(AddAction.ModuleName))
 			{
 				DeferredModuleActions.Add(&AddAction);

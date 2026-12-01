@@ -149,7 +149,7 @@ public:
 	UCascadeConvScriptContext* FindModuleScript(FString ScriptNameString);
 
 	// Per-emitter instance counter (0 on first call per key) for chaining stacked same-type Cascade modules.
-	int32 NextModuleInstanceIndex(FString Key) { return ModuleInstanceCounts.FindOrAdd(Key)++; }
+	[[nodiscard]] int32 NextModuleInstanceIndex(FString Key) { return ModuleInstanceCounts.FindOrAdd(Key)++; }
 
 	void AddModuleScript(FString ScriptNameString, UCascadeConvScriptContext* ScriptConversionContext, ECascadeConvScriptExecutionCategory ModuleScriptExecutionCategory);
 
@@ -254,8 +254,9 @@ public:
 	}
 
 	/** Record a User.* parameter (a Cascade parameter distribution) to expose on the system during Finalize. First
-	 *  registration for a name wins; a later one with a mismatched type is ignored with a verbose warning. */
-	void RegisterUserParameter(const FString& UserName, const FNiagaraTypeDefinition& Type, TConstArrayView<uint8> DefaultData);
+	 *  registration for a name wins; a later one with a mismatched type is ignored with a verbose warning. Returns
+	 *  whether the name is now registered with Type. */
+	bool RegisterUserParameter(const FString& UserName, const FNiagaraTypeDefinition& Type, TConstArrayView<uint8> DefaultData);
 
 	/** Record a parameter distribution's User.<Name> for the emitter being converted. */
 	void AddRandomParameterUserName(const FString& UserName) { RandomParameterUserNames.AddUnique(UserName); }
@@ -290,10 +291,6 @@ public:
 
 	void SetWarmupTime(float InWarmupTime);
 	void SetWarmupTickDelta(float InWarmupTickDelta);
-
-	/** Whether Cascade actor parameters selecting a runtime source object are exposed as Object user parameters. */
-	void SetBindActorParametersToUserParameters(bool bInBind) { bBindActorParametersToUserParameters = bInBind; }
-	bool ShouldBindActorParametersToUserParameters() const { return bBindActorParametersToUserParameters; }
 
 	void SetRandomParameterMode(ECascadeConvRandomParameterMode InMode) { RandomParameterMode = InMode; }
 	ECascadeConvRandomParameterMode GetRandomParameterMode() const { return RandomParameterMode; }
@@ -334,9 +331,6 @@ private:
 	TMap<TObjectKey<UParticleEmitter>, TArray<FName>> CascadeSpawnEventGenerators;
 
 	ECascadeConvRandomParameterMode RandomParameterMode = ECascadeConvRandomParameterMode::IgnoreAndWarn;
-
-	// When true, Cascade actor parameters selecting a runtime source object become Object user parameters (see setter).
-	bool bBindActorParametersToUserParameters = false;
 
 	// Deferred system-state completion reaction (from Cascade bKillOnDeactivate); applied in Finalize.
 	bool bSetInactiveResponseToKill = false;

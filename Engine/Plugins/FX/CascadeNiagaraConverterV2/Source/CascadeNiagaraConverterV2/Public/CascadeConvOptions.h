@@ -57,10 +57,6 @@ struct FCascadeConvOptions
 	UPROPERTY(EditAnywhere, Category = "Materials", meta = (DisplayName = "Material Usage"))
 	ECascadeConvMaterialUsagePolicy MaterialUsagePolicy = ECascadeConvMaterialUsagePolicy::CreateCopies;
 
-	/** Expose actor parameters as Niagara user parameters. When a Cascade module selects its source object from a named actor parameter (e.g. the bone/socket source mesh), create a matching Object user parameter and bind the data interface to it. When disabled, the parameter is skipped and noted in the conversion log. */
-	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (DisplayName = "Expose Actor Parameters"))
-	bool bBindActorParametersToUserParameters = false;
-
 	/** How Cascade parameter distributions handle Blueprints that pass Scalar Rand or Vector Rand instance parameters. Hover each choice for details. */
 	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (DisplayName = "Random Parameters"))
 	ECascadeConvRandomParameterMode RandomParameterMode = ECascadeConvRandomParameterMode::IgnoreAndWarn;

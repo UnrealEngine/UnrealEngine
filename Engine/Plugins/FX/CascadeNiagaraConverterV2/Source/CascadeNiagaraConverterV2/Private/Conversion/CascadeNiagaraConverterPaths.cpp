@@ -72,9 +72,14 @@ namespace CascadeConvPaths
 	const TCHAR* const Script_ApplyVectorField = TEXT("/Niagara/VectorFields/ApplyVectorField.ApplyVectorField");
 	const TCHAR* const Script_BeamEmitterSetup = TEXT("/Niagara/Modules/Beams/BeamEmitterSetup.BeamEmitterSetup");
 	const TCHAR* const Script_CameraOffset = TEXT("/Niagara/Modules/Update/Camera/CameraOffset.CameraOffset");
+	const TCHAR* const Script_CascadeBoneSocketLocation = TEXT("/CascadeNiagaraConverterV2/Modules/CascadeBoneSocketLocation.CascadeBoneSocketLocation");
+	const TCHAR* const Script_CascadeBoneSocketLocationUpdate = TEXT("/CascadeNiagaraConverterV2/Modules/CascadeBoneSocketLocationUpdate.CascadeBoneSocketLocationUpdate");
 	const TCHAR* const Script_CascadeEventReceive = TEXT("/CascadeNiagaraConverterV2/Modules/CascadeEventReceive.CascadeEventReceive");
 	const TCHAR* const Script_CascadeEventWrite = TEXT("/CascadeNiagaraConverterV2/Modules/CascadeEventWrite.CascadeEventWrite");
 	const TCHAR* const Script_CascadeEventWriteSpawn = TEXT("/CascadeNiagaraConverterV2/Modules/CascadeEventWriteSpawn.CascadeEventWriteSpawn");
+	const TCHAR* const Script_CascadeSkelMeshRequireMesh = TEXT("/CascadeNiagaraConverterV2/Modules/CascadeSkelMeshRequireMesh.CascadeSkelMeshRequireMesh");
+	const TCHAR* const Script_CascadeSkelSurfaceCentroid = TEXT("/CascadeNiagaraConverterV2/Modules/CascadeSkelSurfaceCentroid.CascadeSkelSurfaceCentroid");
+	const TCHAR* const Script_CascadeSkelSurfaceCentroidUpdate = TEXT("/CascadeNiagaraConverterV2/Modules/CascadeSkelSurfaceCentroidUpdate.CascadeSkelSurfaceCentroidUpdate");
 	const TCHAR* const Script_Collision = TEXT("/Niagara/Modules/Collision/Collision.Collision");
 	const TCHAR* const Script_Color = TEXT("/Niagara/Modules/Update/Color/Color.Color");
 	const TCHAR* const Script_Drag = TEXT("/Niagara/Modules/Update/Forces/Drag.Drag");
@@ -147,7 +152,8 @@ namespace CascadeConvPaths
 	const TCHAR* const Enum_ScaleSpriteSize = TEXT("/Niagara/Enums/SpriteRenderer/ENiagara_ScaleSpriteSize.ENiagara_ScaleSpriteSize");
 	const TCHAR* const Enum_ShapePrimitive = TEXT("/Niagara/Enums/Location/ENiagara_LocationShapes.ENiagara_LocationShapes");
 	const TCHAR* const Enum_SizeScaleMode = TEXT("/Niagara/Enums/ENiagara_SizeScaleMode.ENiagara_SizeScaleMode");
-	const TCHAR* const Enum_SkelSamplingModeFull = TEXT("/Niagara/Enums/ENiagaraSkelSamplingModeFull.ENiagaraSkelSamplingModeFull");
+	const TCHAR* const Enum_SkelMeshPositionSamplingMode = TEXT("/Niagara/Enums/ENiagaraSkelMeshPositionSamplingMode.ENiagaraSkelMeshPositionSamplingMode");
+	const TCHAR* const Enum_SkelSamplingModeFull =TEXT("/Niagara/Enums/ENiagaraSkelSamplingModeFull.ENiagaraSkelSamplingModeFull");
 	const TCHAR* const Enum_SocketSamplingMode = TEXT("/Niagara/Enums/ENiagaraSocketSamplingMode.ENiagaraSocketSamplingMode");
 	const TCHAR* const Enum_SpriteRotationMode = TEXT("/Niagara/Enums/ENiagara_SpriteRotationMode.ENiagara_SpriteRotationMode");
 	const TCHAR* const Enum_SubUVLookupModeV2 = TEXT("/Niagara/Enums/ENiagara_SubUVLookupModeV2.ENiagara_SubUVLookupModeV2");
