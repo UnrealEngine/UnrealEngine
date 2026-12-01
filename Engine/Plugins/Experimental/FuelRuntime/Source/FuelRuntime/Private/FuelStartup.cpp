@@ -574,12 +574,11 @@ void FFuel::Startup(const FString& InCmdLine, UE::Fuel::EFuelBootMode Mode)
 	FModuleManager::Get().LoadModule(TEXT("UnrealEd"));
 	LOG_TIME("unrealed");
 
-	UE::Fuel::InstallMockDefaultMaterial();
-	LOG_TIME("mock material");
-
 	FModuleManager::Get().LoadModule(TEXT("Sockets"));
 	FModuleManager::Get().LoadModule(TEXT("Networking"));
 	FModuleManager::Get().LoadModule(TEXT("Engine"));
+	// The material cook-time code an editor's Engine depends on; started with Engine, before any material is made
+	FModuleManager::Get().LoadModule(TEXT("RenderCooker"));
 	FModuleManager::Get().LoadModule(TEXT("AnimationDataController"));
 	FModuleManager::Get().LoadModule(TEXT("PropertyAccessEditor"));
 	// AudioEditor registers the SoundCue graph editor (USoundCue::SetSoundCueAudioEditor). Without it,
@@ -640,6 +639,10 @@ void FFuel::Startup(const FString& InCmdLine, UE::Fuel::EFuelBootMode Mode)
 
 	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::PreObjectSystemReady);
 	ProcessNewlyLoadedUObjects();
+	// After the compiled-in classes are registered, so the material is made with the partials modules add to its classes;
+	// made before that, it would have none constructed, yet have them destructed on exit. Before ObjectSystemReady,
+	// whose registrants could otherwise be first to make a material and resolve the real default materials.
+	UE::Fuel::InstallMockDefaultMaterial();
 	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::ObjectSystemReady);
 	LOG_TIME("uobject register");
 
