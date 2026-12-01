@@ -111,6 +111,7 @@ public:
 
 	// beats
 	UE_API float BeatToMs(float Beat) const; // Beat is zero indexed, includes count-in.
+	UE_API float BeatToTick(float Beat) const; // Beat is zero indexed, includes count-in.
 	UE_API float GetMsPerBeatAtMs(float Ms) const;
 	UE_API float GetMsPerBeatAtTick(int32 Tick) const;
 	UE_API float MsToBeat(float Ms) const; // Beat is zero indexed, includes count-in.
@@ -122,10 +123,10 @@ public:
 	UE_API const FBeatMapPoint* GetBeatPointInfoAtMs(float Ms, int32* PointIndex = nullptr) const;
 	UE_API const FBeatMapPoint* GetBeatPointInfoAtTick(int32 Tick, int32* PointIndex = nullptr) const;
 
-	UE_API float GetBeatInPulseBarAtMs(float Ms) const; // One indexed fractional beat in the bar, or 0 without a beat map.
-	UE_API float GetBeatInPulseBarAtTick(float Tick) const; // One indexed fractional beat in the bar, or 0 without a beat map.
-	UE_API int32 GetNumBeatsInPulseBarAtMs(float Ms) const;
-	UE_API int32 GetNumBeatsInPulseBarAtTick(int32 Tick) const;
+	UE_API float GetBeatInBarAtMs(float Ms) const; // One indexed fractional beat in the bar, or 0 without a beat map or bar map.
+	UE_API float GetBeatInBarAtTick(float Tick) const; // One indexed fractional beat in the bar, or 0 without a beat map or bar map.
+	UE_API int32 GetNumBeatsInBarAtMs(float Ms) const; // Beats in the bar, or 0 without a beat map or bar map.
+	UE_API int32 GetNumBeatsInBarAtTick(int32 Tick) const; // Beats in the bar, or 0 without a beat map or bar map.
 	UE_API bool BeatMapIsEmpty() const;
 
 	// bars
@@ -147,7 +148,6 @@ public:
 	UE_API int32 BarIncludingCountInToTick(int32 BarIndex, int32* OutBeatsPerBar = nullptr, int32* OutTicksPerBeat = nullptr) const;
 	UE_API int32 BarBeatTickIncludingCountInToTick(int32 BarIndex, int32 BeatInBar, int32 TickInBeat) const;
 	UE_API float FractionalBarIncludingCountInToTick(float BarIncludingCountIn) const;
-	UE_API float FractionalBeatIncludingCountInToTick(float BeatIncludingCountIn) const;
 	UE_API int32 GetBarIndexIncludingCountInAtTick(int32 Tick) const;
 	UE_API float TickToFractionalBarIncludingCountIn(float Tick) const;
 	UE_API void TickToBarBeatTickIncludingCountIn(int32 RawTick, int32& OutBarIndex, int32& OutBeatInBar, int32& OutTickIndexInBeat, int32* OutBeatsPerBar = nullptr, int32* OutTicksPerBeat = nullptr) const;

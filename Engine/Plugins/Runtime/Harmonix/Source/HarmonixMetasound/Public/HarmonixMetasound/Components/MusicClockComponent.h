@@ -181,10 +181,11 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Beat")
 	UE_API float GetMsPerBeatAtMs(float Ms) const;
 
+	/* Beats in the bar */
 	UFUNCTION(BlueprintPure, Category = "Beat")
 	UE_API float GetNumBeatsInBarAtMs(float Ms) const;
 
-	/* One indexed fractional beat in the bar, or 0 without a beat map */
+	/* One indexed fractional beat in the bar */
 	UFUNCTION(BlueprintPure, Category = "Beat")
 	UE_API float GetBeatInBarAtMs(float Ms) const;
 	

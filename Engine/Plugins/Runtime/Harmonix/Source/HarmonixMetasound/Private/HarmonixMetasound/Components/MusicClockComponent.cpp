@@ -872,12 +872,12 @@ float UMusicClockComponent::GetMsPerBeatAtMs(float Ms) const
 
 float UMusicClockComponent::GetNumBeatsInBarAtMs(float Ms) const
 {
-	return GetSongMaps().GetNumBeatsInPulseBarAtMs(Ms);
+	return GetSongMaps().GetNumBeatsInBarAtMs(Ms);
 }
 
 float UMusicClockComponent::GetBeatInBarAtMs(float Ms) const
 {
-	return GetSongMaps().GetBeatInPulseBarAtMs(Ms);
+	return GetSongMaps().GetBeatInBarAtMs(Ms);
 }
 
 float UMusicClockComponent::BarToMs(float Bar) const

@@ -8,36 +8,6 @@ namespace Harmonix
 	namespace
 	{
 		/**
-		 * The beat, counted from the start of the midi data, that Tick falls on.
-		 *
-		 * ISongMapEvaluator exposes FractionalBeatIncludingCountInToTick but not its inverse, which
-		 * lives on FBarMap. Beat indices accumulate across time signature points, so subtracting two
-		 * of these counts beats correctly even when the signature changes in between.
-		 */
-		float FractionalBeatIncludingCountInAtTick(const ISongMapEvaluator& Maps, float Tick)
-		{
-			const int32 TicksPerQuarterNote = Maps.GetTicksPerQuarterNote();
-
-			const FTimeSignaturePoint* Point = Maps.GetTimeSignaturePointAtTick(FMath::FloorToInt32(Tick));
-			if (!Point)
-			{
-				// No bar map, so assume 4/4 and a quarter note beat.
-				return Tick / TicksPerQuarterNote;
-			}
-
-			const int32 Denominator = Point->TimeSignature.Denominator;
-			int32 TicksPerBeat = Denominator > 0 ? (TicksPerQuarterNote * 4) / Denominator : 0;
-			if (TicksPerBeat <= 0)
-			{
-				// No denominator, or one finer than the tick grid can express - the quotient
-				// truncates to zero ticks per beat. Fall back to the quarter note rather than
-				// dividing by it and handing back an infinity.
-				TicksPerBeat = TicksPerQuarterNote;
-			}
-			return Point->BeatIndex + (Tick - Point->StartTick) / TicksPerBeat;
-		}
-
-		/**
 		 * The tick a span of Length units ends on, starting from StartTick.
 		 *
 		 * Bars and Beats are the only units whose size depends on where you are in the song, so they
@@ -56,8 +26,7 @@ namespace Harmonix
 			}
 			case EMusicTimeSpanLengthUnits::Beats:
 			{
-				const float StartBeat = FractionalBeatIncludingCountInAtTick(Maps, StartTick);
-				return Maps.FractionalBeatIncludingCountInToTick(StartBeat + Length);
+				return Maps.BeatToTick(Maps.TickToBeat(StartTick) + Length);
 			}
 			default:
 				return StartTick + Length * MusicalTimeSpan::CalculateMusicalSpanLengthTicks(LengthUnits, Maps, FMath::FloorToInt32(StartTick));
@@ -137,15 +106,7 @@ namespace Harmonix
 
 	float FMusicTimeRange::GetLengthBeats(const ISongMapEvaluator& Maps) const
 	{
-		if (End.Bar == Start.Bar)
-		{
-			return End.Beat - Start.Beat;
-		}
-		
-		const float StartBeat = FractionalBeatIncludingCountInAtTick(Maps, Maps.MusicTimestampToTick(Start));
-		const float EndBeat = FractionalBeatIncludingCountInAtTick(Maps, Maps.MusicTimestampToTick(End));
-
-		return EndBeat - StartBeat;
+		return Maps.TickToBeat(Maps.MusicTimestampToTick(End)) - Maps.TickToBeat(Maps.MusicTimestampToTick(Start));
 	}
 
 	bool FMusicTimeRange::IsBarAligned() const

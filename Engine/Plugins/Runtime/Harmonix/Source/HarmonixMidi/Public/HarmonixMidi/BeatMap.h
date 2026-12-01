@@ -131,9 +131,9 @@ public:
 
 	UE_API EMusicalBeatType GetBeatTypeAtTick(int32 Tick) const;
 
-	UE_API float GetBeatInPulseBarAtTick(float Tick) const; // Which beat in the current bar, one indexed.
+	UE_API float GetBeatInBarAtTick(float Tick) const; // Which beat in the current bar, one indexed.
 
-	UE_API int32 GetNumBeatsInPulseBarAt(int32 Tick) const;
+	UE_API int32 GetNumBeatsInBarAtTick(int32 Tick) const;
 
 	/** Is the specified "from count in" beat the first beat in its bar? */
 	UE_API bool IsDownbeat(float Beat) const;

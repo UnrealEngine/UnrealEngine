@@ -30,7 +30,7 @@ public:
 	FORCEINLINE int32 EndTick() const { return StartTick + LengthTicks; };
 	FORCEINLINE bool ContainsTick(float Tick) const { return Tick >= StartTick && Tick < StartTick + LengthTicks; }
 	FORCEINLINE float TickInPoint(float Tick) const { return FMath::Clamp(Tick - StartTick, 0, LengthTicks - 1); }
-	FORCEINLINE float Progress(float Tick) const { return LengthTicks < 2 ? 1.0f : TickInPoint(Tick) / (LengthTicks - 1); }
+	FORCEINLINE float Progress(float Tick) const { return LengthTicks > 0 ? FMath::Clamp((Tick - StartTick) / LengthTicks, 0.0f, 1.0f) : 0.0f; }
 	// friend FArchive& operator<<(FArchive& Archive, FMusicMapTimespanBase& Info);
 	struct LessThan
 	{

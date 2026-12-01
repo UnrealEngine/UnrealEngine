@@ -114,7 +114,7 @@ EMusicalBeatType FBeatMap::GetBeatTypeAtTick(int32 Tick) const
 	return Point->Type;
 }
 
-float FBeatMap::GetBeatInPulseBarAtTick(float Tick) const
+float FBeatMap::GetBeatInBarAtTick(float Tick) const
 {
 	int32 PointIndex = FMusicMapUtl::GetPointIndexForTick(Points, FMath::FloorToInt(Tick));
 	if (PointIndex == -1)
@@ -133,7 +133,7 @@ float FBeatMap::GetBeatInPulseBarAtTick(float Tick) const
 	return BeatInBar + ProgressInBeat + 1.0f; // +1 because beats relative to a bar are always 1 based.
 }
 
-int32 FBeatMap::GetNumBeatsInPulseBarAt(int32 Tick) const
+int32 FBeatMap::GetNumBeatsInBarAtTick(int32 Tick) const
 {
 	if (Bars.IsEmpty())
 	{
