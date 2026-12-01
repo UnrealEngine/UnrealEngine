@@ -22,7 +22,8 @@ public:
 
 	virtual void FinalizeHandle(const FIoHash& Identity, void* Object, const FDataItemType* Type) override;
 	virtual void FinalizeHandleBytes(const FIoHash& Identity, TArray64<uint8>&& Bytes) override;
-	virtual void FinalizeEmptyHandle(const FIoHash& Identity) override;
+	virtual void FinalizeHandleEmpty(const FIoHash& Identity) override;
+	virtual void FinalizeHandleForward(const FIoHash& Identity, const FIoHash& Target) override;
 
 	virtual void Suspend(const TCompileHandleUntyped& WaitingOnHandle) override;
 
@@ -32,7 +33,7 @@ public:
 	// Types the query read handles as, each once
 	TArray<const FDataItemType*> OpenedTypes;
 
-	// Handles finalized since the fiber was last resumed
+	// Handles finalized or forwarded since the fiber was last resumed
 	TArray<FIoHash> FilledIdentities;
 
 	// Handle the query suspended on, zero if none

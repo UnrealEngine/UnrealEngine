@@ -10,7 +10,8 @@
 
 // 1 - initial version
 // 2 - outputs FParsedSnippet: forwards the parse glitches, adds its own, and does not filter a snippet with errors
-static const FQueryRegistration GFilterSnippetQueryRegistration(&FilterSnippetQuery, "FilterSnippetQuery", 2);
+// 3 - forwards to the parse output when the snippet has errors
+static const FQueryRegistration GFilterSnippetQueryRegistration(&FilterSnippetQuery, "FilterSnippetQuery", 3);
 
 void FilterSnippetQuery(ICompileContext& Context, TOutputHandle<FParsedSnippet> OutHandle, TCompileHandle<FParsedSnippet> Parsed, FVstFilterSettings Settings)
 {
@@ -21,19 +22,19 @@ void FilterSnippetQuery(ICompileContext& Context, TOutputHandle<FParsedSnippet> 
 		return;
 	}
 
+	// As CToolchain::ParseSnippet, the filter does not run on a snippet that has errors.
+	if (ParsedSnippet->HasErrors())
+	{
+		OutHandle.FinalizeForward(Parsed);
+		return;
+	}
+
 	// The parsed snippet belongs to its handle, so the output is a copy.
 	const Verse::Vst::TNodeRef<Verse::Vst::Snippet> Snippet = ParsedSnippet->Vst->CloneNode().As<Verse::Vst::Snippet>();
 
 	FParsedSnippet Filtered;
 	Filtered.Vst = Snippet;
 	Filtered.Glitches = ParsedSnippet->Glitches;
-
-	// As CToolchain::ParseSnippet, the filter does not run on a snippet that has errors.
-	if (ParsedSnippet->HasErrors())
-	{
-		OutHandle.Finalize(MoveTemp(Filtered));
-		return;
-	}
 
 	uLang::SBuildContext BuildContext(uLang::TSRef<uLang::CDiagnostics>::New());
 	BuildContext._Params._TargetVM = Settings.bTargetVerseVM ? uLang::SBuildParams::EWhichVM::VerseVM : uLang::SBuildParams::EWhichVM::BPVM;

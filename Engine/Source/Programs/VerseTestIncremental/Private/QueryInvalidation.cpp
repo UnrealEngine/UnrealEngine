@@ -18,6 +18,7 @@ static void ClearHandles(const FExecutionRecord& Record, TMap<FIoHash, FHandleEn
 		check(Handle.Object == nullptr);
 		Handle.State = EDataItemState::Pending;
 		Handle.ContentHash = FIoHash();
+		Handle.ForwardedTo = FIoHash();
 	}
 }
 

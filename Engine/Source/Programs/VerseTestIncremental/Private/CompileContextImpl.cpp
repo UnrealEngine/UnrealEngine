@@ -54,10 +54,17 @@ void FCompileContext::FinalizeHandleBytes(const FIoHash& Identity, TArray64<uint
 	FilledIdentities.Add(Identity);
 }
 
-void FCompileContext::FinalizeEmptyHandle(const FIoHash& Identity)
+void FCompileContext::FinalizeHandleEmpty(const FIoHash& Identity)
 {
 	CheckProducesHandle(Identity);
 	Session.FinalizeEmptyDataItem(Identity);
+	FilledIdentities.Add(Identity);
+}
+
+void FCompileContext::FinalizeHandleForward(const FIoHash& Identity, const FIoHash& Target)
+{
+	CheckProducesHandle(Identity);
+	Session.ForwardDataItem(Identity, Target);
 	FilledIdentities.Add(Identity);
 }
 
@@ -75,7 +82,7 @@ void FCompileContext::CheckProducesHandle(const FIoHash& Identity) const
 	if (!bProduces)
 	{
 		// Logged first: a failed check prints nothing in this host.
-		UE_LOGF(LogVerseCompileContext, Error, "Handle %ls was finalized by a query that does not produce it.", *LexToString(Identity));
+		UE_LOGF(LogVerseCompileContext, Error, "Handle %ls was finalized or forwarded by a query that does not produce it.", *LexToString(Identity));
 	}
 	check(bProduces);
 }

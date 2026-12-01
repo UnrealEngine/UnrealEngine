@@ -59,7 +59,8 @@ struct FOpenedSchema
 struct FQueryResult
 {
 	uint32 NumHandles = 0;
-	TArray<FIoHash> HandleContentHashes; // Of each handle the query produced, by index
+	TArray<FIoHash> HandleContentHashes; // Of each handle the query produced, by index. Zero for a forwarded one.
+	TArray<FIoHash> HandleForwards; // Handle each was forwarded to, by index. Zero if it was finalized.
 	TArray<FOpenedHandle> OpenedHandles;
 	TArray<FOpenedSchema> OpenedSchemas;
 };
@@ -178,6 +179,15 @@ public:
 
 	/** Pending to finalized, with no value. */
 	virtual void FinalizeEmptyDataItem(const FIoHash& Identity) = 0;
+
+	/**
+	 * Unbound to forwarded: the slot gets no value, and reads of it go to Target. Target may be pending or forwarded itself.
+	 * The accessors below, except the producing query, read the slot at the end of the forwarding chain.
+	 */
+	virtual void ForwardDataItem(const FIoHash& Identity, const FIoHash& Target) = 0;
+
+	/** The slot this one was forwarded to, zero if it was not forwarded. */
+	virtual FIoHash GetDataItemForward(const FIoHash& Identity) = 0;
 
 	virtual EDataItemState GetDataItemState(const FIoHash& Identity) = 0;
 

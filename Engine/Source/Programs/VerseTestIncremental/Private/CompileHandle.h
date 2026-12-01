@@ -104,6 +104,9 @@ public:
 	/** Publishes the handle with no value. */
 	void FinalizeEmpty() const;
 
+	/** Instead of finalizing: readers of this handle read Target. Target does not need to be finalized. */
+	void FinalizeForward(const TCompileHandleUntyped& Target) const;
+
 protected:
 	/** The session takes ownership of Object, which must be allocated with FMemory::Malloc. */
 	void FinalizeUntyped(void* Object, const FDataItemType* Type) const;
@@ -137,6 +140,8 @@ public:
 	 */
 	void Finalize(T Value) const;
 
+	void FinalizeForward(const TCompileHandle<T>& Target) const;
+
 	void FinalizeBytes(TArray64<uint8>&& Bytes) const = delete;
 };
 
@@ -162,6 +167,12 @@ template <typename T>
 const T* TCompileHandle<T>::Get() const
 {
 	return static_cast<const T*>(GetUntyped(&TDataItemType<T>));
+}
+
+template <typename T>
+void TOutputHandle<T>::FinalizeForward(const TCompileHandle<T>& Target) const
+{
+	FOutputHandleUntyped::FinalizeForward(Target);
 }
 
 template <typename T>

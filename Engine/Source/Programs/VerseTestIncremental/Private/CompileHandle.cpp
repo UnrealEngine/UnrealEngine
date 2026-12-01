@@ -18,22 +18,38 @@ FIoHash MakeHandleIdentity(const FIoHash& QueryIdentity, uint32 Index)
 	return Builder.Finalize();
 }
 
-// Suspends the calling query until the handle is finalized.
+// The handle at the end of the forwarding chain, which is the one that gets the value.
+static TCompileHandleUntyped FollowForwards(const TCompileHandleUntyped& Handle)
+{
+	TCompileHandleUntyped End = Handle;
+	for (FIoHash Next = GCurrentCompileSession->GetDataItemForward(End.Identity); !Next.IsZero(); Next = GCurrentCompileSession->GetDataItemForward(End.Identity))
+	{
+		End.Identity = Next;
+	}
+	return End;
+}
+
+// Suspends the calling query until the handle is finalized, through any forwards.
 static void WaitUntilFinalized(const TCompileHandleUntyped& Handle, const FDataItemType* ReaderType = nullptr)
 {
 	check(!Handle.Identity.IsZero());
 	check(GCurrentCompileSession != nullptr);
 
-	if (GCurrentCompileSession->GetDataItemState(Handle.Identity) != EDataItemState::Finalized)
+	// The chain can grow while the query is suspended, so it is followed again each time.
+	while (GCurrentCompileSession->GetDataItemState(Handle.Identity) != EDataItemState::Finalized)
 	{
 		// The context is only null for the host, which cannot suspend.
 		checkf(GCurrentCompileContext != nullptr, TEXT("Handle %ls was read by the host before it was finalized."), *LexToString(Handle.Identity));
-		GCurrentCompileContext->Suspend(Handle);
+		GCurrentCompileContext->Suspend(FollowForwards(Handle));
 	}
 
 	if (GCurrentCompileContext != nullptr)
 	{
-		GCurrentCompileContext->NotifyHandleOpened(Handle.Identity, ReaderType);
+		// Every handle in the chain is a dependency: a change to any of them changes what was read.
+		for (FIoHash Link = Handle.Identity; !Link.IsZero(); Link = GCurrentCompileSession->GetDataItemForward(Link))
+		{
+			GCurrentCompileContext->NotifyHandleOpened(Link, ReaderType);
+		}
 	}
 }
 
@@ -77,7 +93,14 @@ void FOutputHandleUntyped::FinalizeEmpty() const
 {
 	check(!Identity.IsZero());
 	check(GCurrentCompileContext != nullptr);
-	GCurrentCompileContext->FinalizeEmptyHandle(Identity);
+	GCurrentCompileContext->FinalizeHandleEmpty(Identity);
+}
+
+void FOutputHandleUntyped::FinalizeForward(const TCompileHandleUntyped& Target) const
+{
+	check(!Identity.IsZero() && !Target.Identity.IsZero());
+	check(GCurrentCompileContext != nullptr);
+	GCurrentCompileContext->FinalizeHandleForward(Identity, Target.Identity);
 }
 
 void FOutputHandleUntyped::FinalizeUntyped(void* Object, const FDataItemType* Type) const

@@ -18,6 +18,7 @@ struct FHandleEntry
 	EDataItemState State = EDataItemState::Pending;
 
 	FIoHash ProducingQuery;
+	FIoHash ForwardedTo; // Handle that has the value instead of this one. Zero if not forwarded.
 	FIoHash ContentHash; // zero until finalized
 
 	const FDataItemType* Type = nullptr;
@@ -79,6 +80,9 @@ public:
 	virtual void FinalizeDataItemBytes(const FIoHash& Identity, TArray64<uint8>&& Bytes) override;
 	virtual void FinalizeEmptyDataItem(const FIoHash& Identity) override;
 
+	virtual void ForwardDataItem(const FIoHash& Identity, const FIoHash& Target) override;
+	virtual FIoHash GetDataItemForward(const FIoHash& Identity) override;
+
 	virtual EDataItemState GetDataItemState(const FIoHash& Identity) override;
 	virtual FIoHash GetDataItemProducingQuery(const FIoHash& Identity) override;
 	virtual void* GetDataItem(const FIoHash& Identity) override;
@@ -91,7 +95,7 @@ protected:
 	virtual void RequeueQuery(const FIoHash& QueryIdentity) override;
 
 private:
-	// Requeues the query that produces the handle if it is stale or suspect
+	// Requeues the query that produces the handle if it is stale or suspect, and the same for each handle it forwards to
 	void RequestHandle(const FIoHash& HandleIdentity);
 
 	// Queues the query to run, and requests its input handles: nothing else asks for them when a query runs again.
@@ -115,6 +119,14 @@ private:
 
 	void CreateHandle(const FIoHash& Identity, const FIoHash& ProducingQuery);
 	FHandleEntry& GetHandleEntry(const FIoHash& Identity);
+
+	// Asserts that the handle is neither finalized nor forwarded
+	FHandleEntry& GetUnboundHandleEntry(const FIoHash& Identity);
+
+	// The entry at the end of the forwarding chain
+	FHandleEntry& GetForwardedHandleEntry(const FIoHash& Identity);
+
+	// As GetForwardedHandleEntry, and asserts that it is finalized
 	FHandleEntry& GetFinalizedHandleEntry(const FIoHash& Identity);
 
 	// Pending to finalized. Bytes go to Contents unless their hash is already there.
