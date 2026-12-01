@@ -19,14 +19,16 @@
 #include "RayTracingGeometry.h"
 #endif
 
-UE::SkinningCache::FLODSourceKey UE::SkinningCache::MakeLODSourceKey(const FSkeletalMeshLODRenderData& LODData, const FSkinWeightVertexBufferInfo& SkinWeights)
+UE::SkinningCache::FLODSourceKey UE::SkinningCache::MakeLODSourceKey(const FSkeletalMeshLODRenderData& LODData, const FSkinWeightVertexBufferInfo& SkinWeights, const FColorVertexBuffer& Colors)
 {
 	const FRHIShaderResourceView* WeightView = SkinWeights.InputWeightStreamSRV.GetReference();
+	const FRHIShaderResourceView* ColorView = Colors.GetColorComponentsSRV();
 
 	return
 	{
 		  .LODRenderData = &LODData
 		, .SkinWeights = WeightView ? WeightView->GetBuffer() : nullptr
+		, .Colors = ColorView ? ColorView->GetBuffer() : nullptr
 	};
 }
 
@@ -78,13 +80,14 @@ void UE::SkinningCache::FLODSources::Release(int32 Handle)
 	Entries.RemoveAt(Handle);
 }
 
-FSkinningCache::FSkinningCache(TSharedRef<FStorage> InStorage, TSharedRef<FSkinningDynamicMeshBounds> InDynamicMeshBounds, bool bUsesVertexStreams)
+FSkinningCache::FSkinningCache(TSharedRef<FStorage> InStorage, TSharedRef<FSkinningDynamicMeshBounds> InDynamicMeshBounds, bool bUsesVertexStreams, bool bInIsRecomputeTangentsAvailable)
 	: Storage(MoveTemp(InStorage))
 	, DynamicMeshBounds(MoveTemp(InDynamicMeshBounds))
 	, VertexStreams(bUsesVertexStreams ? MakeUnique<UE::SkinningCache::FVertexStreamBinder>() : nullptr)
 #if RHI_RAYTRACING
 	, RayTracingUpdates(Storage)
 #endif
+	, bIsRecomputeTangentsAvailable(bInIsRecomputeTangentsAvailable)
 {
 	UE::SkinningCache::AddCacheOnScreenMessage();
 }
@@ -191,10 +194,12 @@ void FSkinningCache::UpdatePrimitive(int32 PrimitiveIndex, const FPrimitiveDesc&
 		HandOffStreamSlots.Reset();
 
 		const bool bHasVertexStreams = HasVertexStreams(*Candidate);
+		const RecomputeTangents::EMode RecomputeMode = GetRecomputeMode();
 		for (const FPrimitiveLOD& LOD : EnumerateLODs(*Candidate))
 		{
 			const FSkeletalMeshLODRenderData& LODData = Candidate->RenderData->LODRenderData[LOD.LODIndex];
-			const FLODSourceKey SourceKey = MakeLODSourceKey(LODData, Desc.MeshObject->GetSkinWeightVertexBuffer_RenderThread(LOD.LODIndex));
+			const FColorVertexBuffer& Colors = RecomputeTangents::SelectColors(RecomputeMode, LODData, Desc.MeshObject->GetColorVertexBuffer_RenderThread(LOD.LODIndex));
+			const FLODSourceKey SourceKey = MakeLODSourceKey(LODData, Desc.MeshObject->GetSkinWeightVertexBuffer_RenderThread(LOD.LODIndex), Colors);
 
 			if (LODSources.GetKey(LOD.SourceHandle) != SourceKey)
 			{

@@ -486,6 +486,7 @@ public:
 	bool IsExternalMorphSetActive(int32 MorphSetID, const FExternalMorphSet& MorphSet) const;
 
 	FSkinWeightVertexBufferInfo GetSkinWeightVertexBuffer_RenderThread(int32 LODIndex) const override;
+	const FColorVertexBuffer& GetColorVertexBuffer_RenderThread(int32 LODIndex) const override;
 
 	/** 
 	 * Get the skin vertex factory for direct skinning. 

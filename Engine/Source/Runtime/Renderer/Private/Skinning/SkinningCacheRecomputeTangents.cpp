@@ -167,6 +167,16 @@ UE::SkinningCache::RecomputeTangents::FConfig UE::SkinningCache::RecomputeTangen
 	return Config;
 }
 
+UE::SkinningCache::RecomputeTangents::EMode UE::SkinningCache::RecomputeTangents::SelectMode(EMode ConfiguredMode, bool bIsRecomputeTangentsAvailable)
+{
+	return bIsRecomputeTangentsAvailable ? ConfiguredMode : EMode::Off;
+}
+
+static bool BlendsWithColor(ESkinVertexColorChannel Channel)
+{
+	return Channel <= ESkinVertexColorChannel::Blue;
+}
+
 bool UE::SkinningCache::RecomputeTangents::IsSectionRecomputed(EMode Mode, const FSection& Section)
 {
 	if (Mode == EMode::Off || Section.NumTriangles == 0)
@@ -177,17 +187,41 @@ bool UE::SkinningCache::RecomputeTangents::IsSectionRecomputed(EMode Mode, const
 	return (Mode == EMode::AllSections) || Section.bIsFlagged;
 }
 
-UE::SkinningCache::RecomputeTangents::FSource UE::SkinningCache::RecomputeTangents::MakeSource(const FSkeletalMeshLODRenderData& LODData)
+const FColorVertexBuffer& UE::SkinningCache::RecomputeTangents::SelectColors(EMode Mode, const FSkeletalMeshLODRenderData& LODData, const FColorVertexBuffer& DrawColors)
+{
+	const FColorVertexBuffer& LODColors = LODData.StaticVertexBuffers.ColorVertexBuffer;
+	if (&DrawColors == &LODColors)
+	{
+		return LODColors;
+	}
+
+	for (const FSkelMeshRenderSection& RenderSection : LODData.RenderSections)
+	{
+		const FSection Section =
+		{
+			  .NumTriangles = RenderSection.bDisabled ? 0 : RenderSection.NumTriangles
+			, .bIsFlagged = RenderSection.bRecomputeTangent
+		};
+
+		if (IsSectionRecomputed(Mode, Section) && BlendsWithColor(RenderSection.RecomputeTangentsVertexMaskChannel))
+		{
+			return DrawColors;
+		}
+	}
+
+	return LODColors;
+}
+
+UE::SkinningCache::RecomputeTangents::FSource UE::SkinningCache::RecomputeTangents::MakeSource(const FSkeletalMeshLODRenderData& LODData, const FColorVertexBuffer& Colors)
 {
 	const FRawStaticIndexBuffer16or32Interface* IndexBuffer = LODData.MultiSizeIndexContainer.GetIndexBuffer();
 	const FStaticMeshVertexBuffer& StaticMeshVertexBuffer = LODData.StaticVertexBuffers.StaticMeshVertexBuffer;
-	const FColorVertexBuffer& ColorVertexBuffer = LODData.StaticVertexBuffers.ColorVertexBuffer;
 
 	FSource Source;
 	Source.Indices = IndexBuffer ? IndexBuffer->GetSRV() : nullptr;
 	Source.TexCoords = StaticMeshVertexBuffer.GetTexCoordsSRV();
 	Source.NumVertices = LODData.GetNumVertices();
-	Source.Colors = (ColorVertexBuffer.GetNumVertices() == Source.NumVertices) ? ColorVertexBuffer.GetColorComponentsSRV() : nullptr;
+	Source.Colors = (Colors.GetNumVertices() == Source.NumVertices) ? Colors.GetColorComponentsSRV() : nullptr;
 	Source.NumTriangles = IndexBuffer ? uint32(IndexBuffer->Num()) / 3 : 0;
 	Source.NumTexCoords = StaticMeshVertexBuffer.GetNumTexCoords();
 
@@ -263,7 +297,7 @@ void UE::SkinningCache::RecomputeTangents::AddGatherPass(
 
 			FRHIShaderResourceView* DuplicatedVertices = GatherDispatch.bIsMergingDuplicates ? Section.DuplicatedVertices : AdjacencyView;
 			FRHIShaderResourceView* DuplicatedVertexRanges = GatherDispatch.bIsMergingDuplicates ? Section.DuplicatedVertexRanges : AdjacencyView;
-			const bool bBlendsWithColor = GatherDispatch.Colors && Section.ColorMaskChannel <= uint8(ESkinVertexColorChannel::Blue);
+			const bool bBlendsWithColor = GatherDispatch.Colors && BlendsWithColor(ESkinVertexColorChannel(Section.ColorMaskChannel));
 
 			Parameters.SourceTangents = GatherDispatch.SourceTangents;
 			Parameters.Indices = GatherDispatch.Indices;

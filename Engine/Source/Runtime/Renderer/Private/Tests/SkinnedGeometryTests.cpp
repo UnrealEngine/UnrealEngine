@@ -291,7 +291,8 @@ bool FSkinnedGeometryReadbacksRemovedTest::RunTest(const FString& Parameters)
 
 		{
 			const bool bUsesVertexStreams = false;
-			FSkinningCache Cache(MakeShared<UE::SkinningCache::FStorage>(SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES, 1 << 20), MakeShared<FSkinningDynamicMeshBounds>(), bUsesVertexStreams);
+			const bool bIsRecomputeTangentsAvailable = false;
+			FSkinningCache Cache(MakeShared<UE::SkinningCache::FStorage>(SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES, 1 << 20), MakeShared<FSkinningDynamicMeshBounds>(), bUsesVertexStreams, bIsRecomputeTangentsAvailable);
 			Cache.RequestPoseReadback(RemovedMeshObject, 0, UE::SkinningCache::EUse::Raster, [&NumPoseReadbacks, &bIsPoseEmpty](UE::SkinningCache::FPoseReadback&& Readback)
 			{
 				++NumPoseReadbacks;

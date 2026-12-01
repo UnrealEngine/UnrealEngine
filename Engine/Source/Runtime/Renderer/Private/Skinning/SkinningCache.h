@@ -30,6 +30,7 @@ DECLARE_STATS_GROUP(TEXT("SkinningCache"), STATGROUP_SkinningCache, STATCAT_Adva
 CSV_DECLARE_CATEGORY_EXTERN(SkinningRasterCache);
 CSV_DECLARE_CATEGORY_EXTERN(SkinningCache);
 
+class FColorVertexBuffer;
 class FInstanceSceneDataBuffers;
 class FSkinningDeformationInputs;
 class FRDGBuilder;
@@ -55,16 +56,17 @@ namespace UE::SkinningCache
 	{
 		const FSkeletalMeshLODRenderData* LODRenderData = nullptr;
 		const FRHIBuffer* SkinWeights = nullptr;
+		const FRHIBuffer* Colors = nullptr;
 
 		bool operator==(const FLODSourceKey& Other) const = default;
 	};
 
 	inline uint32 GetTypeHash(const FLODSourceKey& Key)
 	{
-		return HashCombineFast(PointerHash(Key.LODRenderData), PointerHash(Key.SkinWeights));
+		return HashCombineFast(HashCombineFast(PointerHash(Key.LODRenderData), PointerHash(Key.SkinWeights)), PointerHash(Key.Colors));
 	}
 
-	FLODSourceKey MakeLODSourceKey(const FSkeletalMeshLODRenderData& LODData, const FSkinWeightVertexBufferInfo& SkinWeights);
+	FLODSourceKey MakeLODSourceKey(const FSkeletalMeshLODRenderData& LODData, const FSkinWeightVertexBufferInfo& SkinWeights, const FColorVertexBuffer& Colors);
 
 	class FLODSources
 	{
@@ -426,7 +428,7 @@ class FSkinningCache final
 #endif
 
 public:
-	RENDERER_API FSkinningCache(TSharedRef<FStorage> InStorage, TSharedRef<FSkinningDynamicMeshBounds> InDynamicMeshBounds, bool bUsesVertexStreams);
+	RENDERER_API FSkinningCache(TSharedRef<FStorage> InStorage, TSharedRef<FSkinningDynamicMeshBounds> InDynamicMeshBounds, bool bUsesVertexStreams, bool bInIsRecomputeTangentsAvailable);
 	RENDERER_API ~FSkinningCache();
 
 	// Registration (any scene update, render thread)
@@ -617,6 +619,7 @@ private:
 	void RemoveLOD(int32 LODHandle);
 	int32 AddLOD(FRHICommandListBase& RHICmdList, const FPrimitive& Primitive, int32 LODIndex);
 	bool HasVertexStreams(const FPrimitive& Primitive) const;
+	UE::SkinningCache::RecomputeTangents::EMode GetRecomputeMode() const;
 	void AddVertexStreams(int32 LODHandle, FSkinnedGeometryVertexFactory::FStreamSlots&& StreamSlots, const FSkeletalMeshLODRenderData& LODData);
 	void UpdateStorageBindings(FRHICommandList& RHICmdList, FUpdatePacket& Packet, FRHIBuffer* StorageBuffer);
 
@@ -715,5 +718,6 @@ private:
 #endif
 
 	int32 NumHandOffs = 0;
+	const bool bIsRecomputeTangentsAvailable;
 	bool bHasReportedAllocationFailure = false;
 };

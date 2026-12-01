@@ -8,6 +8,7 @@
 #include "RHIResources.h"
 #include "SceneRenderingAllocator.h"
 
+class FColorVertexBuffer;
 class FSkeletalMeshLODRenderData;
 
 namespace UE::SkinningCache::RecomputeTangents
@@ -29,6 +30,9 @@ namespace UE::SkinningCache::RecomputeTangents
 
 	/** r.Skinning.Cache.RecomputeTangents and r.Skinning.Cache.RecomputeTangents.UseDuplicatedVertices. */
 	FConfig ReadConfig();
+
+	/** The mode recompute runs in: Off when the platform can't recompute tangents, whatever the configured mode. */
+	EMode SelectMode(EMode ConfiguredMode, bool bIsRecomputeTangentsAvailable);
 
 	struct FSection
 	{
@@ -57,14 +61,23 @@ namespace UE::SkinningCache::RecomputeTangents
 
 		FRHIShaderResourceView* Indices = nullptr;
 		FRHIShaderResourceView* TexCoords = nullptr;
-		FRHIShaderResourceView* Colors = nullptr;
+
+		/** Held, unlike the views the LOD render data owns: a component's override can be released while the source lives. */
+		FShaderResourceViewRHIRef Colors;
 
 		uint32 NumVertices = 0;
 		uint32 NumTriangles = 0;
 		uint32 NumTexCoords = 0;
 	};
 
-	FSource MakeSource(const FSkeletalMeshLODRenderData& LODData);
+	/**
+	 * Returns the vertex colors recompute reads for a LOD whose draws read DrawColors: DrawColors when Mode recomputes a section that blends with a color channel,
+	 * else the LOD's own, so meshes that differ only in colors recompute never reads share one source.
+	 */
+	const FColorVertexBuffer& SelectColors(EMode Mode, const FSkeletalMeshLODRenderData& LODData, const FColorVertexBuffer& DrawColors);
+
+	/** Colors is the vertex color buffer from SelectColors. */
+	FSource MakeSource(const FSkeletalMeshLODRenderData& LODData, const FColorVertexBuffer& Colors);
 
 	/** A LOD's adjacency. Buffer and View are set once its build passes are added. */
 	struct FAdjacency : public FRefCountedObject

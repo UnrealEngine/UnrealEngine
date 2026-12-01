@@ -155,7 +155,8 @@ void UE::SkinningCache::RecomputeTangents::FAdjacencyRegistry::Update()
 		{
 			const int32 LODIndex = int32(FMath::CountTrailingZeros(Build));
 			const FLODBits LODBit = FLODBits(1) << LODIndex;
-			const FSource Source = MakeSource(Asset.RenderData->LODRenderData[LODIndex]);
+			const FSkeletalMeshLODRenderData& LODData = Asset.RenderData->LODRenderData[LODIndex];
+			const FSource Source = MakeSource(LODData, LODData.StaticVertexBuffers.ColorVertexBuffer);
 			if (!IsWithinTypedViewLimit(Source.NumVertices, Source.NumTriangles, Source.NumTexCoords))
 			{
 				Changes.Build &= ~LODBit;
@@ -242,7 +243,8 @@ TArray<FRDGBufferRef, SceneRenderingAllocator> UE::SkinningCache::RecomputeTange
 			continue;
 		}
 
-		const FSource Source = MakeSource(Asset.RenderData->LODRenderData[Pending.LODIndex]);
+		const FSkeletalMeshLODRenderData& LODData = Asset.RenderData->LODRenderData[Pending.LODIndex];
+		const FSource Source = MakeSource(LODData, LODData.StaticVertexBuffers.ColorVertexBuffer);
 		check(Source.Indices && Source.NumVertices > 0 && Source.NumTriangles > 0);
 
 		FRDGBufferRef Buffer = AddBuildAdjacencyPasses(GraphBuilder, Source.Indices, Source.NumVertices, Source.NumTriangles);

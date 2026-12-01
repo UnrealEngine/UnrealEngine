@@ -36,7 +36,8 @@ namespace UE::SkinningCacheScheduler::Private
 		const bool bUsesVertexStreams = FSkinnedGeometryVertexFactory::GetSkinningCacheVertexFetch(ShaderPlatform) != FSkinnedGeometryVertexFactory::EVertexFetch::ShaderResource;
 		const EBufferUsageFlags StorageUsage = bUsesVertexStreams ? EBufferUsageFlags::VertexBuffer : EBufferUsageFlags::None;
 		TSharedRef<UE::SkinningCache::FStorage> Storage = MakeShared<UE::SkinningCache::FStorage>(UE::SkinningCache::GetEntryAlignmentBytes(), UE::SkinningCache::FStorage::DefaultReservedBytes, TEXT("SkinningCache.Vertices"), StorageUsage);
-		return MakeShared<FSkinningCache>(MoveTemp(Storage), MoveTemp(DynamicMeshBounds), bUsesVertexStreams);
+		const bool bIsRecomputeTangentsAvailable = UE::SkinningCache::IsRecomputeTangentsAvailable(ShaderPlatform);
+		return MakeShared<FSkinningCache>(MoveTemp(Storage), MoveTemp(DynamicMeshBounds), bUsesVertexStreams, bIsRecomputeTangentsAvailable);
 	}
 
 	static UE::SkinningCache::FUpdatePacket* FindPacket(FRDGBuilder& GraphBuilder)
@@ -234,8 +235,8 @@ void FSkinningCacheScheduler::LaunchPlan(
 
 				Adjacencies.Update();
 
-				const bool bRecomputesTangents = (Adjacencies.GetConfig().Mode != UE::SkinningCache::RecomputeTangents::EMode::Off)
-					&& bIsRecomputeTangentsAvailable;
+				const UE::SkinningCache::RecomputeTangents::EMode RecomputeMode = UE::SkinningCache::RecomputeTangents::SelectMode(Adjacencies.GetConfig().Mode, bIsRecomputeTangentsAvailable);
+				const bool bRecomputesTangents = RecomputeMode != UE::SkinningCache::RecomputeTangents::EMode::Off;
 				Packet.Adjacencies = bRecomputesTangents ? &Adjacencies : nullptr;
 			}
 

@@ -2199,6 +2199,13 @@ FSkinWeightVertexBufferInfo FSkeletalMeshObjectGPUSkin::GetSkinWeightVertexBuffe
 	return LODs[LODIndex].MeshObjectWeightBuffer_RenderThread;
 }
 
+const FColorVertexBuffer& FSkeletalMeshObjectGPUSkin::GetColorVertexBuffer_RenderThread(int32 LODIndex) const
+{
+	check(LODs.IsValidIndex(LODIndex) && LODs[LODIndex].MeshObjectColorBuffer);
+
+	return *LODs[LODIndex].MeshObjectColorBuffer;
+}
+
 FSkinningSceneExtensionProxy* FSkeletalMeshObjectGPUSkin::CreateSceneExtensionProxy(const USkinnedAsset* InSkinnedAsset, bool bAllowScaling) const
 {
 	if (BoneTransformAllocationMode == EBoneTransformAllocationMode::Scene)

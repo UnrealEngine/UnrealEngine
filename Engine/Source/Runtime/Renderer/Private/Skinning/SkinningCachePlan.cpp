@@ -452,7 +452,7 @@ namespace UE::SkinningCache
 					  .Adjacency = Adjacency
 					, .Indices = RecomputeSource.Indices
 					, .TexCoords = RecomputeSource.TexCoords
-					, .Colors = RecomputeSource.Colors
+					, .Colors = RecomputeSource.Colors.GetReference()
 					, .SourceTangents = Source.Tangents
 					, .Section = Section
 					, .FirstSlotWrite = Group.FirstSlotWrite
@@ -1071,7 +1071,8 @@ int32 FSkinningCache::AddLOD(FRHICommandListBase& RHICmdList, const FPrimitive& 
 	check(!Primitive.bHasWPO || (StreamSlots.IsSet() && StreamSlots->LooseParametersUniformBuffer));
 
 	const FSkinWeightVertexBufferInfo SkinWeights = MeshObject.GetSkinWeightVertexBuffer_RenderThread(LODIndex);
-	const UE::SkinningCache::FLODSourceKey SourceKey = UE::SkinningCache::MakeLODSourceKey(LODData, SkinWeights);
+	const FColorVertexBuffer& Colors = UE::SkinningCache::RecomputeTangents::SelectColors(GetRecomputeMode(), LODData, MeshObject.GetColorVertexBuffer_RenderThread(LODIndex));
+	const UE::SkinningCache::FLODSourceKey SourceKey = UE::SkinningCache::MakeLODSourceKey(LODData, SkinWeights, Colors);
 	int32 SourceHandle = LODSources.AddReference(SourceKey);
 
 	if (SourceHandle == INDEX_NONE)
@@ -1085,7 +1086,7 @@ int32 FSkinningCache::AddLOD(FRHICommandListBase& RHICmdList, const FPrimitive& 
 		}
 
 		const uint32 MaxSpanVertices = UE::SkinningCache::GetMaxDispatchThreads(UE::SkinningCache::SkinThreadGroupSize);
-		SourceHandle = LODSources.Add(SourceKey, MoveTemp(Source), UE::SkinningCache::MakeBoneLayout(LODData.RenderSections, RenderData.GetUnifiedBoneMap(), uint32(LODData.GetNumVertices()), MaxSpanVertices), UE::SkinningCache::RecomputeTangents::MakeSource(LODData));
+		SourceHandle = LODSources.Add(SourceKey, MoveTemp(Source), UE::SkinningCache::MakeBoneLayout(LODData.RenderSections, RenderData.GetUnifiedBoneMap(), uint32(LODData.GetNumVertices()), MaxSpanVertices), UE::SkinningCache::RecomputeTangents::MakeSource(LODData, Colors));
 	}
 
 	TUniquePtr<FPrimitiveLOD> NewLOD = MakeUnique<FPrimitiveLOD>(LODSources[SourceHandle].NumPoseBytes);
@@ -1112,6 +1113,11 @@ int32 FSkinningCache::AddLOD(FRHICommandListBase& RHICmdList, const FPrimitive& 
 bool FSkinningCache::HasVertexStreams(const FPrimitive& Primitive) const
 {
 	return VertexStreams && UE::SkinningCache::HasVertexStreams(Primitive.MeshKind, Primitive.Use, Primitive.bHasWPO);
+}
+
+UE::SkinningCache::RecomputeTangents::EMode FSkinningCache::GetRecomputeMode() const
+{
+	return UE::SkinningCache::RecomputeTangents::SelectMode(UE::SkinningCache::RecomputeTangents::ReadConfig().Mode, bIsRecomputeTangentsAvailable);
 }
 
 void FSkinningCache::AddVertexStreams(int32 LODHandle, FSkinnedGeometryVertexFactory::FStreamSlots&& StreamSlots, const FSkeletalMeshLODRenderData& LODData)

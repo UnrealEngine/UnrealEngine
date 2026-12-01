@@ -577,6 +577,12 @@ public:
 		return FSkinWeightVertexBufferInfo();
 	}
 
+	/** The color buffer the mesh's skinned draws read for a LOD with vertices. Defaults to the asset's; GPU skinned mesh objects return the component override. */
+	virtual const FColorVertexBuffer& GetColorVertexBuffer_RenderThread(int32 LODIndex) const
+	{
+		return GetSkeletalMeshRenderData().LODRenderData[LODIndex].StaticVertexBuffers.ColorVertexBuffer;
+	}
+
 	/** Get the offset in the dynamic mesh bounds buffer for the current LOD. Only needed for GPU skin cache. */
 	virtual int32 GetDynamicBoundsStartOffset(int32 LODIndex) const { return -1; }
 

@@ -907,15 +907,21 @@ bool FSkinningCacheLODSourcesTest::RunTest(const FString& Parameters)
 	int32 LODData = 0;
 	int32 AssetWeights = 0;
 	int32 OverrideWeights = 0;
+	int32 AssetColors = 0;
+	int32 OverrideColors = 0;
 
 	const FLODSourceKey AssetKey
 	{
 		  .LODRenderData = reinterpret_cast<const FSkeletalMeshLODRenderData*>(&LODData)
 		, .SkinWeights = reinterpret_cast<const FRHIBuffer*>(&AssetWeights)
+		, .Colors = reinterpret_cast<const FRHIBuffer*>(&AssetColors)
 	};
 
 	FLODSourceKey OverrideKey = AssetKey;
 	OverrideKey.SkinWeights = reinterpret_cast<const FRHIBuffer*>(&OverrideWeights);
+
+	FLODSourceKey ColorOverrideKey = AssetKey;
+	ColorOverrideKey.Colors = reinterpret_cast<const FRHIBuffer*>(&OverrideColors);
 
 	FLODSources Sources;
 	TestEqual(TEXT("Unknown key has no source"), Sources.AddReference(AssetKey), int32(INDEX_NONE));
@@ -923,6 +929,7 @@ bool FSkinningCacheLODSourcesTest::RunTest(const FString& Parameters)
 	const int32 AssetHandle = Sources.Add(AssetKey, FLODSource(), FBoneLayout(), UE::SkinningCache::RecomputeTangents::FSource());
 	TestEqual(TEXT("Same mesh and weights share the source"), Sources.AddReference(AssetKey), AssetHandle);
 	TestEqual(TEXT("Other weights have their own source"), Sources.AddReference(OverrideKey), int32(INDEX_NONE));
+	TestEqual(TEXT("Other vertex colors have their own source"), Sources.AddReference(ColorOverrideKey), int32(INDEX_NONE));
 
 	const int32 OverrideHandle = Sources.Add(OverrideKey, FLODSource(), FBoneLayout(), UE::SkinningCache::RecomputeTangents::FSource());
 	TestTrue(TEXT("Two keys, two sources"), Sources.Num() == 2 && OverrideHandle != AssetHandle && Sources.GetKey(OverrideHandle) == OverrideKey);
@@ -937,6 +944,49 @@ bool FSkinningCacheLODSourcesTest::RunTest(const FString& Parameters)
 
 	const int32 ReaddedHandle = Sources.Add(AssetKey, FLODSource(), FBoneLayout(), UE::SkinningCache::RecomputeTangents::FSource());
 	TestTrue(TEXT("A freed key can be added again"), Sources.GetKey(ReaddedHandle) == AssetKey && Sources.Num() == 2);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningCacheRecomputeColorsTest,
+	"System.Renderer.SkinningCache.RecomputeColors",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FSkinningCacheRecomputeColorsTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::SkinningCache;
+
+	const bool bAddRef = false;
+	FSkeletalMeshLODRenderData LODData(bAddRef);
+	FColorVertexBuffer OverrideColors;
+	const FColorVertexBuffer& LODColors = LODData.StaticVertexBuffers.ColorVertexBuffer;
+
+	LODData.RenderSections.SetNum(2);
+	for (FSkelMeshRenderSection& Section : LODData.RenderSections)
+	{
+		Section.RecomputeTangentsVertexMaskChannel = ESkinVertexColorChannel::None;
+		Section.bRecomputeTangent = false;
+		Section.NumTriangles = 1;
+	}
+
+	const RecomputeTangents::EMode Flagged = RecomputeTangents::EMode::FlaggedSections;
+	TestTrue(TEXT("The LOD's own colors are read as they are"), &RecomputeTangents::SelectColors(Flagged, LODData, LODColors) == &LODColors);
+	TestTrue(TEXT("An override no section blends with reads the LOD's colors"), &RecomputeTangents::SelectColors(Flagged, LODData, OverrideColors) == &LODColors);
+
+	LODData.RenderSections[1].RecomputeTangentsVertexMaskChannel = ESkinVertexColorChannel::Blue;
+	TestTrue(TEXT("An override an unrecomputed section blends with reads the LOD's colors"), &RecomputeTangents::SelectColors(Flagged, LODData, OverrideColors) == &LODColors);
+	TestTrue(TEXT("Recomputing every section reads the override"), &RecomputeTangents::SelectColors(RecomputeTangents::EMode::AllSections, LODData, OverrideColors) == &OverrideColors);
+
+	LODData.RenderSections[1].bRecomputeTangent = true;
+	TestTrue(TEXT("An override a recomputed section blends with is read"), &RecomputeTangents::SelectColors(Flagged, LODData, OverrideColors) == &OverrideColors);
+	TestTrue(TEXT("Without recompute the LOD's colors are read"), &RecomputeTangents::SelectColors(RecomputeTangents::EMode::Off, LODData, OverrideColors) == &LODColors);
+
+	const bool bIsRecomputeTangentsAvailable = false;
+	const RecomputeTangents::EMode UnavailableMode = RecomputeTangents::SelectMode(RecomputeTangents::EMode::AllSections, bIsRecomputeTangentsAvailable);
+	TestTrue(TEXT("A platform that can't recompute reads the LOD's colors"), &RecomputeTangents::SelectColors(UnavailableMode, LODData, OverrideColors) == &LODColors);
+
+	LODData.RenderSections[1].bDisabled = true;
+	TestTrue(TEXT("An override only a disabled section blends with reads the LOD's colors"), &RecomputeTangents::SelectColors(Flagged, LODData, OverrideColors) == &LODColors);
 
 	return true;
 }
