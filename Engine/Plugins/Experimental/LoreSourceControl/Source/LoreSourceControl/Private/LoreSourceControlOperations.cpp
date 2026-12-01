@@ -242,7 +242,7 @@ static void UpdateAssetRegistry(const TArray<FLoreSourceControlState>& InStates)
 		FScopedSlowTask SlowTask(1.f, LOCTEXT("UpdateAssetRegistry", "Updating Asset Registry..."));
 		SlowTask.ForceRefresh();
 
-	#if URCV2_ANALYTICS
+	#if LORE_ANALYTICS
 		const double TimeStarted = FPlatformTime::Seconds();
 	#endif
 
@@ -286,11 +286,11 @@ static void UpdateAssetRegistry(const TArray<FLoreSourceControlState>& InStates)
 			}
 		}
 
-	#if URCV2_ANALYTICS
+	#if LORE_ANALYTICS
 		const double TimeTaken = FPlatformTime::Seconds() - TimeStarted;
 	#endif
 
-	#if URCV2_ANALYTICS
+	#if LORE_ANALYTICS
 		UE_CLOGF(TimeTaken > 1.f, LogSourceControl, Log, "UpdateAssetRegistry on %d file(s) took %.2fs.", InStates.Num(), TimeTaken);
 	#endif
 	}
@@ -1177,7 +1177,7 @@ bool IsRevisionSyncable(
 
 FCriticalSection OpLock;
 
-#if URCV2_ANALYTICS
+#if LORE_ANALYTICS
 const FString ID_Label_Error = TEXT("Error");
 const FString ID_Label_Repositories = TEXT("Repositories");
 const FString ID_Label_Files_Input = TEXT("Files.Input");
@@ -1189,7 +1189,7 @@ const FString ID_Label_All = TEXT("Label.All");
 template <typename TOutput>
 void FLoreTimedWorker<TOutput>::PreExecute(FLoreSourceControlCommand& InCommand)
 {
-#if URCV2_ANALYTICS
+#if LORE_ANALYTICS
 	const FDateTime Start = FDateTime::UtcNow();
 #endif
 
@@ -1203,7 +1203,7 @@ void FLoreTimedWorker<TOutput>::PreExecute(FLoreSourceControlCommand& InCommand)
 		PreExecuteRepository(Input, Output);
 	}
 
-#if URCV2_ANALYTICS
+#if LORE_ANALYTICS
 	const FTimespan Taken = FDateTime::UtcNow() - Start;
 	DurationPreExecute = Taken;
 #endif
@@ -1226,7 +1226,7 @@ bool FLoreTimedWorker<TOutput>::Execute(FLoreSourceControlCommand& InCommand)
 
 	UE_LOGF(LogSourceControl, Verbose, "[%ls] ==============", *GetName().ToString());
 
-#if URCV2_ANALYTICS
+#if LORE_ANALYTICS
 	const FDateTime Start = FDateTime::UtcNow();
 #endif
 
@@ -1299,12 +1299,12 @@ bool FLoreTimedWorker<TOutput>::Execute(FLoreSourceControlCommand& InCommand)
 		}
 	}
 
-#if URCV2_ANALYTICS
+#if LORE_ANALYTICS
 	const FTimespan Taken = FDateTime::UtcNow() - Start;
 	DurationExecute = Taken;
 #endif
 
-#if URCV2_ANALYTICS
+#if LORE_ANALYTICS
 	if (NumRepositories > 0)
 	{
 		Labels.Emplace(ID_Label_Repositories, NumRepositories);
@@ -1331,7 +1331,7 @@ bool FLoreTimedWorker<TOutput>::Execute(FLoreSourceControlCommand& InCommand)
 		bCommandSuccessful = true;
 	}
 
-#if URCV2_ANALYTICS
+#if LORE_ANALYTICS
 	UE_LOGF(LogSourceControl, Verbose, "[%ls] >>>>>>>>>>>>>> took %ls %ls", *GetName().ToString(), *Taken.ToString(TEXT("%m.%s:%f")), bCommandSuccessful ? TEXT("") : TEXT("(FAILED)"));
 #endif
 
@@ -1341,7 +1341,7 @@ bool FLoreTimedWorker<TOutput>::Execute(FLoreSourceControlCommand& InCommand)
 template <typename TOutput>
 bool FLoreTimedWorker<TOutput>::PostExecute(FLoreSourceControlCommand& InCommand)
 {
-#if URCV2_ANALYTICS
+#if LORE_ANALYTICS
 	const FDateTime Start = FDateTime::UtcNow();
 #endif
 
@@ -1358,12 +1358,12 @@ bool FLoreTimedWorker<TOutput>::PostExecute(FLoreSourceControlCommand& InCommand
 	MergeToCommand(InCommand);
 	MergeToOperation(InCommand, RepositoryContexts);
 
-#if URCV2_ANALYTICS
+#if LORE_ANALYTICS
 	const FTimespan Taken = FDateTime::UtcNow() - Start;
 	DurationPostExecute = Taken;
 #endif
 
-#if URCV2_ANALYTICS
+#if LORE_ANALYTICS
 	const bool bDebuggerPresent = FPlatformMisc::IsDebuggerPresent();
 	if (FEngineAnalytics::IsAvailable() && !bDebuggerPresent)
 	{
@@ -1593,7 +1593,7 @@ void FLoreTimedWorker<TOutput>::MergeToWorker(class FLoreSourceControlCommand& I
 	{
 		const FRepositoryOutputContext& Output = Entry.Value;
 
-	#if URCV2_ANALYTICS
+	#if LORE_ANALYTICS
 		Labels.Append(Output.Labels);
 	#endif
 	}
@@ -1678,7 +1678,7 @@ bool FLoreConnectWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 
 	if (InContext.RepositoryRoot.IsEmpty())
 	{
-	#if URCV2_ANALYTICS
+	#if LORE_ANALYTICS
 		OutContext.Labels.Emplace(FAnalyticsEventAttribute(ID_Label_Error, TEXT("NotEnabled")));
 	#endif
 
@@ -1690,7 +1690,7 @@ bool FLoreConnectWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 	// Check for the existence of the project directory.
 	if (!FPaths::DirectoryExists(*InContext.RepositoryRoot))
 	{
-	#if URCV2_ANALYTICS
+	#if LORE_ANALYTICS
 		OutContext.Labels.Emplace(FAnalyticsEventAttribute(ID_Label_Error, TEXT("DirectoryNotFound")));
 	#endif
 
@@ -1708,7 +1708,7 @@ bool FLoreConnectWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 	const FString RepositoryRemote = LoreSourceControlHelpers::GetRepositoryRemote(InContext.RepositoryRoot, BackendOverride);
 	if (RepositoryRemote.IsEmpty())
 	{
-	#if URCV2_ANALYTICS
+	#if LORE_ANALYTICS
 		OutContext.Labels.Emplace(FAnalyticsEventAttribute(ID_Label_Error, TEXT("NoDefaultServer")));
 	#endif
 
@@ -1723,7 +1723,7 @@ bool FLoreConnectWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 		// Use the supplied EOS AccessToken.
 		if (AccessToken == TEXT("INVALID_ACCESS_TOKEN"))
 		{
-		#if URCV2_ANALYTICS
+		#if LORE_ANALYTICS
 			OutContext.Labels.Emplace(FAnalyticsEventAttribute(ID_Label_Error, TEXT("NoAccessToken")));
 		#endif
 
@@ -1735,7 +1735,7 @@ bool FLoreConnectWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 		// Login using the provided EOS token
 		if (!LoreSourceControlAPI::RunAuthLoginToken(InContext.RepositoryRoot, RepositoryRemote, AccessToken, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages))
 		{
-		#if URCV2_ANALYTICS
+		#if LORE_ANALYTICS
 			OutContext.Labels.Emplace(FAnalyticsEventAttribute(ID_Label_Error, TEXT("NoValidToken")));
 		#endif
 
@@ -1749,7 +1749,7 @@ bool FLoreConnectWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 		// Login using interactive login
 		if (!LoreSourceControlAPI::RunAuthLoginInteractive(InContext.RepositoryRoot, RepositoryRemote, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages))
 		{
-		#if URCV2_ANALYTICS
+		#if LORE_ANALYTICS
 			OutContext.Labels.Emplace(FAnalyticsEventAttribute(ID_Label_Error, TEXT("InteractiveAuthFailed")));
 		#endif
 
@@ -1762,7 +1762,7 @@ bool FLoreConnectWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 	// Auth may succeed without providing a user (e.g. server without auth), in which case an 'identity' is required.
 	if (LoreSourceControlCached::GetUserId().IsEmpty() || LoreSourceControlCached::GetUserName().IsEmpty())
 	{
-	#if URCV2_ANALYTICS
+	#if LORE_ANALYTICS
 		OutContext.Labels.Emplace(FAnalyticsEventAttribute(ID_Label_Error, TEXT("IdentityMissing")));
 	#endif
 
@@ -1788,7 +1788,7 @@ bool FLoreConnectWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 		const bool bIsMigrationCompleted = Migrate(InContext, OutContext, Error);
 		if (!bIsMigrationCompleted)
 		{
-		#if URCV2_ANALYTICS
+		#if LORE_ANALYTICS
 			OutContext.Labels.Emplace(FAnalyticsEventAttribute(ID_Label_Error, TEXT("MigrationAborted")));
 		#endif
 
@@ -1832,7 +1832,7 @@ bool FLoreConnectWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 			const FString ProjectDescription = FPaths::GetBaseFilename(InContext.RepositoryRoot);
 			if (!LoreSourceControlAPI::RunRepositoryCreate(InContext.RepositoryRoot, ProjectUrl, ProjectId, ProjectDescription, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages))
 			{
-			#if URCV2_ANALYTICS
+			#if LORE_ANALYTICS
 				OutContext.Labels.Emplace(FAnalyticsEventAttribute(ID_Label_Error, TEXT("ProjectNotInitialized")));
 			#endif
 
@@ -1854,7 +1854,7 @@ bool FLoreConnectWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 	// This also caches the default branch id and default branch name.
 	if (!LoreSourceControlAPI::RunRepositoryInfo(InContext.RepositoryRoot, FString(), TArray<FString>(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages))
 	{
-	#if URCV2_ANALYTICS
+	#if LORE_ANALYTICS
 		OutContext.Labels.Emplace(FAnalyticsEventAttribute(ID_Label_Error, TEXT("ProjectInfoError")));
 	#endif
 
@@ -1867,7 +1867,7 @@ bool FLoreConnectWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 	TSet<FString> StagedFiles;
 	if (!LoreSourceControlAPI::RunRepositoryStatusStaged(InContext.RepositoryRoot, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, StagedFiles))
 	{
-	#if URCV2_ANALYTICS
+	#if LORE_ANALYTICS
 		OutContext.Labels.Emplace(FAnalyticsEventAttribute(ID_Label_Error, TEXT("ProjectIdError")));
 	#endif
 
@@ -1897,7 +1897,7 @@ bool FLoreConnectWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 	{
 		if (!LoreSourceControlPersonalBranch::Verify(InContext.RepositoryRoot, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages))
 		{
-		#if URCV2_ANALYTICS
+		#if LORE_ANALYTICS
 			OutContext.Labels.Emplace(FAnalyticsEventAttribute(ID_Label_Error, TEXT("ProjectVerifyFailed")));
 		#endif
 
@@ -1912,7 +1912,7 @@ bool FLoreConnectWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 	bool bRemoteAuthorized = false;
 	if (!LoreSourceControlAPI::RunRepositoryStatusRemote(InContext.RepositoryRoot, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, bRemoteAvailable, bRemoteAuthorized))
 	{
-	#if URCV2_ANALYTICS
+	#if LORE_ANALYTICS
 		OutContext.Labels.Emplace(FAnalyticsEventAttribute(ID_Label_Error, TEXT("ProjectRemoteNotKnown")));
 	#endif
 
@@ -1922,7 +1922,7 @@ bool FLoreConnectWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 	}
 	else if (!bRemoteAvailable)
 	{
-#if URCV2_ANALYTICS
+#if LORE_ANALYTICS
 		OutContext.Labels.Emplace(FAnalyticsEventAttribute(ID_Label_Error, TEXT("ProjectRemoteNotAvailable")));
 #endif
 
@@ -1932,7 +1932,7 @@ bool FLoreConnectWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 	}
 	else if (!bRemoteAuthorized)
 	{
-	#if URCV2_ANALYTICS
+	#if LORE_ANALYTICS
 		OutContext.Labels.Emplace(FAnalyticsEventAttribute(ID_Label_Error, TEXT("ProjectRemoteNotAuthorized")));
 	#endif
 
@@ -1961,7 +1961,7 @@ bool FLoreConnectWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 					{
 						if (!LoreSourceControlAPI::RunFileUnstage(InContext.RepositoryRoot, TArray<FString>(), TArray<FString>{ TEXT(".") }, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.AffectedFiles))
 						{
-						#if URCV2_ANALYTICS
+						#if LORE_ANALYTICS
 							OutContext.Labels.Emplace(FAnalyticsEventAttribute(ID_Label_Error, TEXT("ProjectUnstageFailed")));
 						#endif
 
@@ -1973,7 +1973,7 @@ bool FLoreConnectWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 				}
 				else
 				{
-				#if URCV2_ANALYTICS
+				#if LORE_ANALYTICS
 					OutContext.Labels.Emplace(FAnalyticsEventAttribute(ID_Label_Error, TEXT("ProjectNotMerged")));
 				#endif
 
@@ -2000,7 +2000,7 @@ bool FLoreConnectWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 
 				if (!LoreSourceControlAPI::RunBranchPush(InContext.RepositoryRoot, BranchId, TArray<FString>(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages))
 				{
-				#if URCV2_ANALYTICS
+				#if LORE_ANALYTICS
 					OutContext.Labels.Emplace(FAnalyticsEventAttribute(ID_Label_Error, TEXT("ProjectDivergentPushFailed")));
 				#endif
 
@@ -2275,7 +2275,7 @@ private:
 	EBakAction BakAction = EBakAction::NOTHING;
 };
 
-/** Read values directly from the URCv1 sqlite database */
+/** Read values directly from the Skein sqlite database */
 class FDatabaseReader
 {
 public:
@@ -2341,9 +2341,9 @@ bool FLoreConnectWorker::Migrate(const FRepositoryInputContext& InContext, FRepo
 
 	UE_LOGF(LogSourceControl, Display, "URC Upgrade: Locked project folder.");
 
-	// - The project directory will be searched for URCv1 revision control data.
+	// - The project directory will be searched for Skein revision control data.
 	// 
-	// Read the Id and Sequence Number directly from the URCv1 database.
+	// Read the Id and Sequence Number directly from the Skein database.
 	FString DatabaseProjectId;
 	int64 DatabaseSnapshotSequence;
 	{
@@ -2374,10 +2374,10 @@ bool FLoreConnectWorker::Migrate(const FRepositoryInputContext& InContext, FRepo
 
 	// - The ProjectId from the database should match the ProjectId from the ContentService.
 	// 
-	// If they differ, the URCv1 data doesn't belong to the project anymore and can be deleted.
+	// If they differ, the Skein data doesn't belong to the project anymore and can be deleted.
 	if (ProjectId == DatabaseProjectId)
 	{
-		// - The project directory will be searched for URCv2 revision control data.
+		// - The project directory will be searched for Lore revision control data.
 		//
 		// This no longer applies now that a separate `.bak` directory is used.
 		// If the editor crashes or is forcefully shutdown, it will leave the project directory in the following state:
@@ -2387,9 +2387,9 @@ bool FLoreConnectWorker::Migrate(const FRepositoryInputContext& InContext, FRepo
 		// To attempt another migration, the lock file should be deleted, the /.urc (v2) directory should be deleted
 		// and the /.urc.bak (v1) directory should be renamed to /.urc again.
 
-		// - The URCv2 project will be initialized locally.
+		// - The Lore project will be initialized locally.
 		//
-		// Initialize the URCv2 project to the required revision number.
+		// Initialize the Lore project to the required revision number.
 		// Perform a "bare" sync which just gets the revision state (Merkle trees), not any file data.
 		const FString Revision = FString::Printf(TEXT("@%llu"), DatabaseSnapshotSequence);
 		if (!LoreSourceControlAPI::RunRepositoryClone(ProjectRoot, ProjectUrl, Revision, FString(), TArray<FString>{ TEXT("--bare") }, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.AffectedFiles))
@@ -2426,9 +2426,9 @@ bool FLoreConnectWorker::Migrate(const FRepositoryInputContext& InContext, FRepo
 
 		UE_LOGF(LogSourceControl, Display, "URC Upgrade: Repository cloned.");
 
-		// - The URCv1 conflict state will be partially preserved.
+		// - The Skein conflict state will be partially preserved.
 		//
-		// The following URCv1 files will be copied to the project directory if they exist:	/.urc/conflicts/mine/**/*.
+		// The following Skein files will be copied to the project directory if they exist:	/.urc/conflicts/mine/**/*.
 		const FString ConflictRoot = FPaths::Combine(LockMigration->LoreDirectoryBak, TEXT("conflicts"), TEXT("mine"), TEXT(""));
 
 		TArray<FString> ConflictFiles;
@@ -2494,9 +2494,9 @@ bool FLoreConnectWorker::Migrate(const FRepositoryInputContext& InContext, FRepo
 
 	UE_LOGF(LogSourceControl, Display, "URC Upgrade: Unlocking and archiving.");
 
-	// - The URCv1 legacy data will be backed up and then deleted.
+	// - The Skein legacy data will be backed up and then deleted.
 	// 
-	// Backup the URCv1 legacy data and then delete.
+	// Backup the Skein legacy data and then delete.
 	// Dispose of the lock file used to avoid simultaneous migrations on the same machine.
 	LockMigration->Unlock();
 	LockMigration.Reset();
@@ -3270,7 +3270,7 @@ bool FLoreRevertWorker::ExecuteRepository(const FRepositoryInputContext& InConte
 	check(InContext.Operation->GetName() == GetName());
 	TSharedRef<const FRevert, ESPMode::ThreadSafe> Operation = StaticCastSharedRef<const FRevert>(InContext.Operation);
 
-#if URCV2_ANALYTICS
+#if LORE_ANALYTICS
 	OutContext.Labels.Emplace(FAnalyticsEventAttribute(ID_Label_All, Operation->IsRevertAll()));
 #endif
 
@@ -4075,7 +4075,7 @@ bool FLoreUpdateStatusWorker::ExecuteRepository(const FRepositoryInputContext& I
 	check(InContext.Operation->GetName() == GetName());
 	TSharedRef<const FUpdateStatus, ESPMode::ThreadSafe> Operation = StaticCastSharedRef<const FUpdateStatus>(InContext.Operation);
 
-#if URCV2_ANALYTICS
+#if LORE_ANALYTICS
 	OutContext.Labels.Emplace(FAnalyticsEventAttribute(ID_Label_All, Operation->ShouldCheckAllFiles()));
 	OutContext.Labels.Emplace(FAnalyticsEventAttribute(ID_Label_History, Operation->ShouldUpdateHistory()));
 #endif
@@ -4457,8 +4457,8 @@ bool FLoreGetSubmittedChangelistsWorker::ExecuteRepository(const FRepositoryInpu
 
 	if (Revisions.Num() > 0)
 	{
-		// The `PromotedFromSequence` field is used by URCv1 and by URCv2 snapshots created using the MigrationCLI.
-		// The `PromotedFromId` field is used by URCv2.
+		// The `PromotedFromSequence` field is used by Skein and by Lore snapshots created using the MigrationCLI.
+		// The `PromotedFromId` field is used by Lore.
 		// The editor expects `PromotedFromSequence` for now, so resolve the ids to revision numbers.
 
 		for (FLoreSourceControlSnapshotRef& Revision : Revisions)
@@ -4472,8 +4472,8 @@ bool FLoreGetSubmittedChangelistsWorker::ExecuteRepository(const FRepositoryInpu
 
 	if (Revisions.Num() > 0)
 	{
-		// The `bIsSkipped` field was set by the server on URCv1 whenever a revision got restored.
-		// However, this is not possible in URCv2 since revision data is immutable. Determine the flag value dynamically instead. 
+		// The `bIsSkipped` field was set by the server on Skein whenever a revision got restored.
+		// However, this is not possible in Lore since revision data is immutable. Determine the flag value dynamically instead. 
 	
 		int64 PromotedFrom = 0;
 

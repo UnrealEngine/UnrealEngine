@@ -378,7 +378,7 @@ FLoreResult LoreCore::LoreAuthClear(
 	const FLoreAuthClearArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_auth_clear_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -389,7 +389,7 @@ FLoreResult LoreCore::LoreAuthClear(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreAuthClearAsync(
@@ -398,7 +398,7 @@ TFuture<FLoreResult> LoreCore::LoreAuthClearAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_auth_clear_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -410,7 +410,7 @@ TFuture<FLoreResult> LoreCore::LoreAuthClearAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreAuthList(
@@ -418,7 +418,7 @@ FLoreResult LoreCore::LoreAuthList(
 	const FLoreAuthListArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_auth_list_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -429,7 +429,7 @@ FLoreResult LoreCore::LoreAuthList(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreAuthListAsync(
@@ -438,7 +438,7 @@ TFuture<FLoreResult> LoreCore::LoreAuthListAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_auth_list_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -450,7 +450,7 @@ TFuture<FLoreResult> LoreCore::LoreAuthListAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreAuthLocalUserInfo(
@@ -458,7 +458,7 @@ FLoreResult LoreCore::LoreAuthLocalUserInfo(
 	const FLoreAuthLocalUserInfoArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_auth_local_user_info_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -469,7 +469,7 @@ FLoreResult LoreCore::LoreAuthLocalUserInfo(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreAuthLocalUserInfoAsync(
@@ -478,7 +478,7 @@ TFuture<FLoreResult> LoreCore::LoreAuthLocalUserInfoAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_auth_local_user_info_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -490,7 +490,7 @@ TFuture<FLoreResult> LoreCore::LoreAuthLocalUserInfoAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreAuthLoginInteractive(
@@ -498,7 +498,7 @@ FLoreResult LoreCore::LoreAuthLoginInteractive(
 	const FLoreAuthLoginInteractiveArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_auth_login_interactive_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -509,7 +509,7 @@ FLoreResult LoreCore::LoreAuthLoginInteractive(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreAuthLoginInteractiveAsync(
@@ -518,7 +518,7 @@ TFuture<FLoreResult> LoreCore::LoreAuthLoginInteractiveAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_auth_login_interactive_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -530,7 +530,7 @@ TFuture<FLoreResult> LoreCore::LoreAuthLoginInteractiveAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreAuthLoginWithToken(
@@ -538,7 +538,7 @@ FLoreResult LoreCore::LoreAuthLoginWithToken(
 	const FLoreAuthLoginWithTokenArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_auth_login_with_token_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -549,7 +549,7 @@ FLoreResult LoreCore::LoreAuthLoginWithToken(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreAuthLoginWithTokenAsync(
@@ -558,7 +558,7 @@ TFuture<FLoreResult> LoreCore::LoreAuthLoginWithTokenAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_auth_login_with_token_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -570,7 +570,7 @@ TFuture<FLoreResult> LoreCore::LoreAuthLoginWithTokenAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreAuthLogout(
@@ -578,7 +578,7 @@ FLoreResult LoreCore::LoreAuthLogout(
 	const FLoreAuthLogoutArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_auth_logout_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -589,7 +589,7 @@ FLoreResult LoreCore::LoreAuthLogout(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreAuthLogoutAsync(
@@ -598,7 +598,7 @@ TFuture<FLoreResult> LoreCore::LoreAuthLogoutAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_auth_logout_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -610,7 +610,7 @@ TFuture<FLoreResult> LoreCore::LoreAuthLogoutAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreAuthUserInfo(
@@ -618,7 +618,7 @@ FLoreResult LoreCore::LoreAuthUserInfo(
 	const FLoreAuthUserInfoArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_auth_user_info_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -629,7 +629,7 @@ FLoreResult LoreCore::LoreAuthUserInfo(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreAuthUserInfoAsync(
@@ -638,7 +638,7 @@ TFuture<FLoreResult> LoreCore::LoreAuthUserInfoAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_auth_user_info_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -650,7 +650,7 @@ TFuture<FLoreResult> LoreCore::LoreAuthUserInfoAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreBranchArchive(
@@ -658,7 +658,7 @@ FLoreResult LoreCore::LoreBranchArchive(
 	const FLoreBranchArchiveArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_archive_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -669,7 +669,7 @@ FLoreResult LoreCore::LoreBranchArchive(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreBranchArchiveAsync(
@@ -678,7 +678,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchArchiveAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_archive_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -690,7 +690,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchArchiveAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreBranchCreate(
@@ -698,7 +698,7 @@ FLoreResult LoreCore::LoreBranchCreate(
 	const FLoreBranchCreateArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_create_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -709,7 +709,7 @@ FLoreResult LoreCore::LoreBranchCreate(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreBranchCreateAsync(
@@ -718,7 +718,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchCreateAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_create_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -730,7 +730,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchCreateAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreBranchDiff(
@@ -738,7 +738,7 @@ FLoreResult LoreCore::LoreBranchDiff(
 	const FLoreBranchDiffArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_diff_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -749,7 +749,7 @@ FLoreResult LoreCore::LoreBranchDiff(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreBranchDiffAsync(
@@ -758,7 +758,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchDiffAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_diff_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -770,7 +770,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchDiffAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreBranchInfo(
@@ -778,7 +778,7 @@ FLoreResult LoreCore::LoreBranchInfo(
 	const FLoreBranchInfoArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_info_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -789,7 +789,7 @@ FLoreResult LoreCore::LoreBranchInfo(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreBranchInfoAsync(
@@ -798,7 +798,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchInfoAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_info_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -810,7 +810,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchInfoAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreBranchLatestList(
@@ -818,7 +818,7 @@ FLoreResult LoreCore::LoreBranchLatestList(
 	const FLoreBranchLatestListArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_latest_list_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -829,7 +829,7 @@ FLoreResult LoreCore::LoreBranchLatestList(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreBranchLatestListAsync(
@@ -838,7 +838,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchLatestListAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_latest_list_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -850,7 +850,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchLatestListAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreBranchList(
@@ -858,7 +858,7 @@ FLoreResult LoreCore::LoreBranchList(
 	const FLoreBranchListArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_list_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -869,7 +869,7 @@ FLoreResult LoreCore::LoreBranchList(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreBranchListAsync(
@@ -878,7 +878,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchListAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_list_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -890,7 +890,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchListAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreBranchMergeAbort(
@@ -898,7 +898,7 @@ FLoreResult LoreCore::LoreBranchMergeAbort(
 	const FLoreBranchMergeAbortArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_merge_abort_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -909,9 +909,9 @@ FLoreResult LoreCore::LoreBranchMergeAbort(
 		Callback);
 #else
 	FLoreResult Result;
-	Result.Errors.Add(TEXT("Lore library is not available on this platform (WITH_URC2=0)."));
+	Result.Errors.Add(TEXT("Lore library is not available on this platform (WITH_LORE=0)."));
 	return Result;
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreBranchMergeAbortAsync(
@@ -920,7 +920,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchMergeAbortAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_merge_abort_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -932,7 +932,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchMergeAbortAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreBranchMergeConflictsList(
@@ -940,7 +940,7 @@ FLoreResult LoreCore::LoreBranchMergeConflictsList(
 	const FLoreBranchMergeConflictsListArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_merge_conflicts_list_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -951,7 +951,7 @@ FLoreResult LoreCore::LoreBranchMergeConflictsList(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreBranchMergeConflictsListAsync(
@@ -960,7 +960,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchMergeConflictsListAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_merge_conflicts_list_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -972,7 +972,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchMergeConflictsListAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreBranchMergeInto(
@@ -980,7 +980,7 @@ FLoreResult LoreCore::LoreBranchMergeInto(
 	const FLoreBranchMergeIntoArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_merge_into_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -991,9 +991,9 @@ FLoreResult LoreCore::LoreBranchMergeInto(
 		Callback);
 #else
 	FLoreResult Result;
-	Result.Errors.Add(TEXT("Lore library is not available on this platform (WITH_URC2=0)."));
+	Result.Errors.Add(TEXT("Lore library is not available on this platform (WITH_LORE=0)."));
 	return Result;
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreBranchMergeIntoAsync(
@@ -1002,7 +1002,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchMergeIntoAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_merge_into_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -1014,7 +1014,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchMergeIntoAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreBranchMergeResolve(
@@ -1022,7 +1022,7 @@ FLoreResult LoreCore::LoreBranchMergeResolve(
 	const FLoreBranchMergeResolveArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_merge_resolve_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -1033,9 +1033,9 @@ FLoreResult LoreCore::LoreBranchMergeResolve(
 		Callback);
 #else
 	FLoreResult Result;
-	Result.Errors.Add(TEXT("Lore library is not available on this platform (WITH_URC2=0)."));
+	Result.Errors.Add(TEXT("Lore library is not available on this platform (WITH_LORE=0)."));
 	return Result;
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreBranchMergeResolveAsync(
@@ -1044,7 +1044,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchMergeResolveAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_merge_resolve_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -1056,7 +1056,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchMergeResolveAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreBranchMergeResolveMine(
@@ -1064,7 +1064,7 @@ FLoreResult LoreCore::LoreBranchMergeResolveMine(
 	const FLoreBranchMergeResolveMineArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_merge_resolve_mine_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -1075,9 +1075,9 @@ FLoreResult LoreCore::LoreBranchMergeResolveMine(
 		Callback);
 #else
 	FLoreResult Result;
-	Result.Errors.Add(TEXT("Lore library is not available on this platform (WITH_URC2=0)."));
+	Result.Errors.Add(TEXT("Lore library is not available on this platform (WITH_LORE=0)."));
 	return Result;
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreBranchMergeResolveMineAsync(
@@ -1086,7 +1086,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchMergeResolveMineAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_merge_resolve_mine_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -1098,7 +1098,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchMergeResolveMineAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreBranchMergeResolveTheirs(
@@ -1106,7 +1106,7 @@ FLoreResult LoreCore::LoreBranchMergeResolveTheirs(
 	const FLoreBranchMergeResolveTheirsArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_merge_resolve_theirs_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -1117,9 +1117,9 @@ FLoreResult LoreCore::LoreBranchMergeResolveTheirs(
 		Callback);
 #else
 	FLoreResult Result;
-	Result.Errors.Add(TEXT("Lore library is not available on this platform (WITH_URC2=0)."));
+	Result.Errors.Add(TEXT("Lore library is not available on this platform (WITH_LORE=0)."));
 	return Result;
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreBranchMergeResolveTheirsAsync(
@@ -1128,7 +1128,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchMergeResolveTheirsAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_merge_resolve_theirs_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -1140,7 +1140,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchMergeResolveTheirsAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreBranchMergeRestart(
@@ -1148,7 +1148,7 @@ FLoreResult LoreCore::LoreBranchMergeRestart(
 	const FLoreBranchMergeRestartArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_merge_restart_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -1159,9 +1159,9 @@ FLoreResult LoreCore::LoreBranchMergeRestart(
 		Callback);
 #else
 	FLoreResult Result;
-	Result.Errors.Add(TEXT("Lore library is not available on this platform (WITH_URC2=0)."));
+	Result.Errors.Add(TEXT("Lore library is not available on this platform (WITH_LORE=0)."));
 	return Result;
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreBranchMergeRestartAsync(
@@ -1170,7 +1170,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchMergeRestartAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_merge_restart_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -1182,7 +1182,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchMergeRestartAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreBranchMergeStart(
@@ -1190,7 +1190,7 @@ FLoreResult LoreCore::LoreBranchMergeStart(
 	const FLoreBranchMergeStartArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_merge_start_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -1201,9 +1201,9 @@ FLoreResult LoreCore::LoreBranchMergeStart(
 		Callback);
 #else
 	FLoreResult Result;
-	Result.Errors.Add(TEXT("Lore library is not available on this platform (WITH_URC2=0)."));
+	Result.Errors.Add(TEXT("Lore library is not available on this platform (WITH_LORE=0)."));
 	return Result;
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreBranchMergeStartAsync(
@@ -1212,7 +1212,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchMergeStartAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_merge_start_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -1224,7 +1224,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchMergeStartAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreBranchMergeUnresolve(
@@ -1232,7 +1232,7 @@ FLoreResult LoreCore::LoreBranchMergeUnresolve(
 	const FLoreBranchMergeUnresolveArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_merge_unresolve_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -1243,9 +1243,9 @@ FLoreResult LoreCore::LoreBranchMergeUnresolve(
 		Callback);
 #else
 	FLoreResult Result;
-	Result.Errors.Add(TEXT("Lore library is not available on this platform (WITH_URC2=0)."));
+	Result.Errors.Add(TEXT("Lore library is not available on this platform (WITH_LORE=0)."));
 	return Result;
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreBranchMergeUnresolveAsync(
@@ -1254,7 +1254,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchMergeUnresolveAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_merge_unresolve_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -1266,7 +1266,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchMergeUnresolveAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreBranchMetadataClear(
@@ -1274,7 +1274,7 @@ FLoreResult LoreCore::LoreBranchMetadataClear(
 	const FLoreBranchMetadataClearArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_metadata_clear_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -1285,7 +1285,7 @@ FLoreResult LoreCore::LoreBranchMetadataClear(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreBranchMetadataClearAsync(
@@ -1294,7 +1294,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchMetadataClearAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_metadata_clear_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -1306,7 +1306,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchMetadataClearAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreBranchMetadataGet(
@@ -1314,7 +1314,7 @@ FLoreResult LoreCore::LoreBranchMetadataGet(
 	const FLoreBranchMetadataGetArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_metadata_get_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -1325,7 +1325,7 @@ FLoreResult LoreCore::LoreBranchMetadataGet(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreBranchMetadataGetAsync(
@@ -1334,7 +1334,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchMetadataGetAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_metadata_get_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -1346,7 +1346,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchMetadataGetAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreBranchMetadataSet(
@@ -1354,7 +1354,7 @@ FLoreResult LoreCore::LoreBranchMetadataSet(
 	const FLoreBranchMetadataSetArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_metadata_set_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -1365,7 +1365,7 @@ FLoreResult LoreCore::LoreBranchMetadataSet(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreBranchMetadataSetAsync(
@@ -1374,7 +1374,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchMetadataSetAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_metadata_set_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -1386,7 +1386,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchMetadataSetAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreBranchProtect(
@@ -1394,7 +1394,7 @@ FLoreResult LoreCore::LoreBranchProtect(
 	const FLoreBranchProtectArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_protect_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -1405,7 +1405,7 @@ FLoreResult LoreCore::LoreBranchProtect(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreBranchProtectAsync(
@@ -1414,7 +1414,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchProtectAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_protect_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -1426,7 +1426,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchProtectAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreBranchPush(
@@ -1434,7 +1434,7 @@ FLoreResult LoreCore::LoreBranchPush(
 	const FLoreBranchPushArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_push_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -1445,7 +1445,7 @@ FLoreResult LoreCore::LoreBranchPush(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreBranchPushAsync(
@@ -1454,7 +1454,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchPushAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_push_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -1466,7 +1466,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchPushAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreBranchReset(
@@ -1474,7 +1474,7 @@ FLoreResult LoreCore::LoreBranchReset(
 	const FLoreBranchResetArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_reset_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -1485,7 +1485,7 @@ FLoreResult LoreCore::LoreBranchReset(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreBranchResetAsync(
@@ -1494,7 +1494,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchResetAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_reset_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -1506,7 +1506,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchResetAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreBranchSwitch(
@@ -1514,7 +1514,7 @@ FLoreResult LoreCore::LoreBranchSwitch(
 	const FLoreBranchSwitchArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_switch_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -1525,7 +1525,7 @@ FLoreResult LoreCore::LoreBranchSwitch(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreBranchSwitchAsync(
@@ -1534,7 +1534,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchSwitchAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_switch_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -1546,7 +1546,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchSwitchAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreBranchUnprotect(
@@ -1554,7 +1554,7 @@ FLoreResult LoreCore::LoreBranchUnprotect(
 	const FLoreBranchUnprotectArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_unprotect_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -1565,7 +1565,7 @@ FLoreResult LoreCore::LoreBranchUnprotect(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreBranchUnprotectAsync(
@@ -1574,7 +1574,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchUnprotectAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_branch_unprotect_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -1586,7 +1586,7 @@ TFuture<FLoreResult> LoreCore::LoreBranchUnprotectAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreFileAudit(
@@ -1594,7 +1594,7 @@ FLoreResult LoreCore::LoreFileAudit(
 	const FLoreFileAuditArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_audit_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -1605,7 +1605,7 @@ FLoreResult LoreCore::LoreFileAudit(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreFileAuditAsync(
@@ -1614,7 +1614,7 @@ TFuture<FLoreResult> LoreCore::LoreFileAuditAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_audit_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -1626,7 +1626,7 @@ TFuture<FLoreResult> LoreCore::LoreFileAuditAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreFileDependencyAdd(
@@ -1634,7 +1634,7 @@ FLoreResult LoreCore::LoreFileDependencyAdd(
 	const FLoreFileDependencyAddArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_dependency_add_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -1645,7 +1645,7 @@ FLoreResult LoreCore::LoreFileDependencyAdd(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreFileDependencyAddAsync(
@@ -1654,7 +1654,7 @@ TFuture<FLoreResult> LoreCore::LoreFileDependencyAddAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_dependency_add_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -1666,7 +1666,7 @@ TFuture<FLoreResult> LoreCore::LoreFileDependencyAddAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreFileDependencyList(
@@ -1674,7 +1674,7 @@ FLoreResult LoreCore::LoreFileDependencyList(
 	const FLoreFileDependencyListArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_dependency_list_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -1685,7 +1685,7 @@ FLoreResult LoreCore::LoreFileDependencyList(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreFileDependencyListAsync(
@@ -1694,7 +1694,7 @@ TFuture<FLoreResult> LoreCore::LoreFileDependencyListAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_dependency_list_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -1706,7 +1706,7 @@ TFuture<FLoreResult> LoreCore::LoreFileDependencyListAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreFileDependencyRemove(
@@ -1714,7 +1714,7 @@ FLoreResult LoreCore::LoreFileDependencyRemove(
 	const FLoreFileDependencyRemoveArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_dependency_remove_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -1725,7 +1725,7 @@ FLoreResult LoreCore::LoreFileDependencyRemove(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreFileDependencyRemoveAsync(
@@ -1734,7 +1734,7 @@ TFuture<FLoreResult> LoreCore::LoreFileDependencyRemoveAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_dependency_remove_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -1746,7 +1746,7 @@ TFuture<FLoreResult> LoreCore::LoreFileDependencyRemoveAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreFileDiff(
@@ -1754,7 +1754,7 @@ FLoreResult LoreCore::LoreFileDiff(
 	const FLoreFileDiffArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_diff_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -1765,7 +1765,7 @@ FLoreResult LoreCore::LoreFileDiff(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreFileDiffAsync(
@@ -1774,7 +1774,7 @@ TFuture<FLoreResult> LoreCore::LoreFileDiffAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_diff_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -1786,7 +1786,7 @@ TFuture<FLoreResult> LoreCore::LoreFileDiffAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreFileDirty(
@@ -1794,7 +1794,7 @@ FLoreResult LoreCore::LoreFileDirty(
 	const FLoreFileDirtyArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_dirty_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -1805,7 +1805,7 @@ FLoreResult LoreCore::LoreFileDirty(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreFileDirtyAsync(
@@ -1814,7 +1814,7 @@ TFuture<FLoreResult> LoreCore::LoreFileDirtyAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_dirty_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -1826,7 +1826,7 @@ TFuture<FLoreResult> LoreCore::LoreFileDirtyAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreFileDirtyCopy(
@@ -1834,7 +1834,7 @@ FLoreResult LoreCore::LoreFileDirtyCopy(
 	const FLoreFileDirtyCopyArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_dirty_copy_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -1845,7 +1845,7 @@ FLoreResult LoreCore::LoreFileDirtyCopy(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreFileDirtyCopyAsync(
@@ -1854,7 +1854,7 @@ TFuture<FLoreResult> LoreCore::LoreFileDirtyCopyAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_dirty_copy_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -1866,7 +1866,7 @@ TFuture<FLoreResult> LoreCore::LoreFileDirtyCopyAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreFileDirtyMove(
@@ -1874,7 +1874,7 @@ FLoreResult LoreCore::LoreFileDirtyMove(
 	const FLoreFileDirtyMoveArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_dirty_move_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -1885,7 +1885,7 @@ FLoreResult LoreCore::LoreFileDirtyMove(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreFileDirtyMoveAsync(
@@ -1894,7 +1894,7 @@ TFuture<FLoreResult> LoreCore::LoreFileDirtyMoveAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_dirty_move_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -1906,7 +1906,7 @@ TFuture<FLoreResult> LoreCore::LoreFileDirtyMoveAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreFileDump(
@@ -1914,7 +1914,7 @@ FLoreResult LoreCore::LoreFileDump(
 	const FLoreFileDumpArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_dump_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -1925,7 +1925,7 @@ FLoreResult LoreCore::LoreFileDump(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreFileDumpAsync(
@@ -1934,7 +1934,7 @@ TFuture<FLoreResult> LoreCore::LoreFileDumpAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_dump_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -1946,7 +1946,7 @@ TFuture<FLoreResult> LoreCore::LoreFileDumpAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreFileHash(
@@ -1954,7 +1954,7 @@ FLoreResult LoreCore::LoreFileHash(
 	const FLoreFileHashArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_hash_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -1965,7 +1965,7 @@ FLoreResult LoreCore::LoreFileHash(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreFileHashAsync(
@@ -1974,7 +1974,7 @@ TFuture<FLoreResult> LoreCore::LoreFileHashAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_hash_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -1986,7 +1986,7 @@ TFuture<FLoreResult> LoreCore::LoreFileHashAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreFileHistory(
@@ -1994,7 +1994,7 @@ FLoreResult LoreCore::LoreFileHistory(
 	const FLoreFileHistoryArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_history_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -2005,7 +2005,7 @@ FLoreResult LoreCore::LoreFileHistory(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreFileHistoryAsync(
@@ -2014,7 +2014,7 @@ TFuture<FLoreResult> LoreCore::LoreFileHistoryAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_history_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -2026,7 +2026,7 @@ TFuture<FLoreResult> LoreCore::LoreFileHistoryAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreFileInfo(
@@ -2034,7 +2034,7 @@ FLoreResult LoreCore::LoreFileInfo(
 	const FLoreFileInfoArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_info_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -2045,7 +2045,7 @@ FLoreResult LoreCore::LoreFileInfo(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreFileInfoAsync(
@@ -2054,7 +2054,7 @@ TFuture<FLoreResult> LoreCore::LoreFileInfoAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_info_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -2066,7 +2066,7 @@ TFuture<FLoreResult> LoreCore::LoreFileInfoAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreFileMetadataClear(
@@ -2074,7 +2074,7 @@ FLoreResult LoreCore::LoreFileMetadataClear(
 	const FLoreFileMetadataClearArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_metadata_clear_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -2085,7 +2085,7 @@ FLoreResult LoreCore::LoreFileMetadataClear(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreFileMetadataClearAsync(
@@ -2094,7 +2094,7 @@ TFuture<FLoreResult> LoreCore::LoreFileMetadataClearAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_metadata_clear_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -2106,7 +2106,7 @@ TFuture<FLoreResult> LoreCore::LoreFileMetadataClearAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreFileMetadataGet(
@@ -2114,7 +2114,7 @@ FLoreResult LoreCore::LoreFileMetadataGet(
 	const FLoreFileMetadataGetArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_metadata_get_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -2125,7 +2125,7 @@ FLoreResult LoreCore::LoreFileMetadataGet(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreFileMetadataGetAsync(
@@ -2134,7 +2134,7 @@ TFuture<FLoreResult> LoreCore::LoreFileMetadataGetAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_metadata_get_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -2146,7 +2146,7 @@ TFuture<FLoreResult> LoreCore::LoreFileMetadataGetAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreFileMetadataList(
@@ -2154,7 +2154,7 @@ FLoreResult LoreCore::LoreFileMetadataList(
 	const FLoreFileMetadataListArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_metadata_list_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -2165,7 +2165,7 @@ FLoreResult LoreCore::LoreFileMetadataList(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreFileMetadataListAsync(
@@ -2174,7 +2174,7 @@ TFuture<FLoreResult> LoreCore::LoreFileMetadataListAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_metadata_list_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -2186,7 +2186,7 @@ TFuture<FLoreResult> LoreCore::LoreFileMetadataListAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreFileMetadataSet(
@@ -2194,7 +2194,7 @@ FLoreResult LoreCore::LoreFileMetadataSet(
 	const FLoreFileMetadataSetArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_metadata_set_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -2205,7 +2205,7 @@ FLoreResult LoreCore::LoreFileMetadataSet(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreFileMetadataSetAsync(
@@ -2214,7 +2214,7 @@ TFuture<FLoreResult> LoreCore::LoreFileMetadataSetAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_metadata_set_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -2226,7 +2226,7 @@ TFuture<FLoreResult> LoreCore::LoreFileMetadataSetAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreFileObliterate(
@@ -2234,7 +2234,7 @@ FLoreResult LoreCore::LoreFileObliterate(
 	const FLoreFileObliterateArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_obliterate_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -2245,7 +2245,7 @@ FLoreResult LoreCore::LoreFileObliterate(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreFileObliterateAsync(
@@ -2254,7 +2254,7 @@ TFuture<FLoreResult> LoreCore::LoreFileObliterateAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_obliterate_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -2266,7 +2266,7 @@ TFuture<FLoreResult> LoreCore::LoreFileObliterateAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreFileReset(
@@ -2274,7 +2274,7 @@ FLoreResult LoreCore::LoreFileReset(
 	const FLoreFileResetArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_reset_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -2285,7 +2285,7 @@ FLoreResult LoreCore::LoreFileReset(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreFileResetAsync(
@@ -2294,7 +2294,7 @@ TFuture<FLoreResult> LoreCore::LoreFileResetAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_reset_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -2306,7 +2306,7 @@ TFuture<FLoreResult> LoreCore::LoreFileResetAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreFileResetToLastMerged(
@@ -2314,7 +2314,7 @@ FLoreResult LoreCore::LoreFileResetToLastMerged(
 	const FLoreFileResetToLastMergedArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_reset_to_last_merged_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -2325,7 +2325,7 @@ FLoreResult LoreCore::LoreFileResetToLastMerged(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreFileResetToLastMergedAsync(
@@ -2334,7 +2334,7 @@ TFuture<FLoreResult> LoreCore::LoreFileResetToLastMergedAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_reset_to_last_merged_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -2346,7 +2346,7 @@ TFuture<FLoreResult> LoreCore::LoreFileResetToLastMergedAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreFileStage(
@@ -2354,7 +2354,7 @@ FLoreResult LoreCore::LoreFileStage(
 	const FLoreFileStageArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_stage_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -2365,7 +2365,7 @@ FLoreResult LoreCore::LoreFileStage(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreFileStageAsync(
@@ -2374,7 +2374,7 @@ TFuture<FLoreResult> LoreCore::LoreFileStageAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_stage_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -2386,7 +2386,7 @@ TFuture<FLoreResult> LoreCore::LoreFileStageAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreFileStageMerge(
@@ -2394,7 +2394,7 @@ FLoreResult LoreCore::LoreFileStageMerge(
 	const FLoreFileStageMergeArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_stage_merge_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -2405,7 +2405,7 @@ FLoreResult LoreCore::LoreFileStageMerge(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreFileStageMergeAsync(
@@ -2414,7 +2414,7 @@ TFuture<FLoreResult> LoreCore::LoreFileStageMergeAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_stage_merge_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -2426,7 +2426,7 @@ TFuture<FLoreResult> LoreCore::LoreFileStageMergeAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreFileStageMove(
@@ -2434,7 +2434,7 @@ FLoreResult LoreCore::LoreFileStageMove(
 	const FLoreFileStageMoveArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_stage_move_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -2445,7 +2445,7 @@ FLoreResult LoreCore::LoreFileStageMove(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreFileStageMoveAsync(
@@ -2454,7 +2454,7 @@ TFuture<FLoreResult> LoreCore::LoreFileStageMoveAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_stage_move_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -2466,7 +2466,7 @@ TFuture<FLoreResult> LoreCore::LoreFileStageMoveAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreFileUnstage(
@@ -2474,7 +2474,7 @@ FLoreResult LoreCore::LoreFileUnstage(
 	const FLoreFileUnstageArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_unstage_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -2485,7 +2485,7 @@ FLoreResult LoreCore::LoreFileUnstage(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreFileUnstageAsync(
@@ -2494,7 +2494,7 @@ TFuture<FLoreResult> LoreCore::LoreFileUnstageAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_unstage_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -2506,7 +2506,7 @@ TFuture<FLoreResult> LoreCore::LoreFileUnstageAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreFileWrite(
@@ -2514,7 +2514,7 @@ FLoreResult LoreCore::LoreFileWrite(
 	const FLoreFileWriteArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_write_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -2525,7 +2525,7 @@ FLoreResult LoreCore::LoreFileWrite(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreFileWriteAsync(
@@ -2534,7 +2534,7 @@ TFuture<FLoreResult> LoreCore::LoreFileWriteAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_file_write_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -2546,7 +2546,7 @@ TFuture<FLoreResult> LoreCore::LoreFileWriteAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreLayerAdd(
@@ -2554,7 +2554,7 @@ FLoreResult LoreCore::LoreLayerAdd(
 	const FLoreLayerAddArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_layer_add_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -2565,7 +2565,7 @@ FLoreResult LoreCore::LoreLayerAdd(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreLayerAddAsync(
@@ -2574,7 +2574,7 @@ TFuture<FLoreResult> LoreCore::LoreLayerAddAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_layer_add_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -2586,7 +2586,7 @@ TFuture<FLoreResult> LoreCore::LoreLayerAddAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreLayerList(
@@ -2594,7 +2594,7 @@ FLoreResult LoreCore::LoreLayerList(
 	const FLoreLayerListArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_layer_list_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -2605,7 +2605,7 @@ FLoreResult LoreCore::LoreLayerList(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreLayerListAsync(
@@ -2614,7 +2614,7 @@ TFuture<FLoreResult> LoreCore::LoreLayerListAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_layer_list_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -2626,7 +2626,7 @@ TFuture<FLoreResult> LoreCore::LoreLayerListAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreLayerRemove(
@@ -2634,7 +2634,7 @@ FLoreResult LoreCore::LoreLayerRemove(
 	const FLoreLayerRemoveArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_layer_remove_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -2645,7 +2645,7 @@ FLoreResult LoreCore::LoreLayerRemove(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreLayerRemoveAsync(
@@ -2654,7 +2654,7 @@ TFuture<FLoreResult> LoreCore::LoreLayerRemoveAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_layer_remove_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -2666,7 +2666,7 @@ TFuture<FLoreResult> LoreCore::LoreLayerRemoveAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreLinkAdd(
@@ -2674,7 +2674,7 @@ FLoreResult LoreCore::LoreLinkAdd(
 	const FLoreLinkAddArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_link_add_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -2685,7 +2685,7 @@ FLoreResult LoreCore::LoreLinkAdd(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreLinkAddAsync(
@@ -2694,7 +2694,7 @@ TFuture<FLoreResult> LoreCore::LoreLinkAddAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_link_add_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -2706,7 +2706,7 @@ TFuture<FLoreResult> LoreCore::LoreLinkAddAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreLinkInfo(
@@ -2714,7 +2714,7 @@ FLoreResult LoreCore::LoreLinkInfo(
 	const FLoreLinkInfoArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_link_info_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -2725,7 +2725,7 @@ FLoreResult LoreCore::LoreLinkInfo(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreLinkInfoAsync(
@@ -2734,7 +2734,7 @@ TFuture<FLoreResult> LoreCore::LoreLinkInfoAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_link_info_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -2746,7 +2746,7 @@ TFuture<FLoreResult> LoreCore::LoreLinkInfoAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreLinkList(
@@ -2754,7 +2754,7 @@ FLoreResult LoreCore::LoreLinkList(
 	const FLoreLinkListArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_link_list_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -2765,7 +2765,7 @@ FLoreResult LoreCore::LoreLinkList(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreLinkListAsync(
@@ -2774,7 +2774,7 @@ TFuture<FLoreResult> LoreCore::LoreLinkListAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_link_list_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -2786,7 +2786,7 @@ TFuture<FLoreResult> LoreCore::LoreLinkListAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreLinkListStaged(
@@ -2794,7 +2794,7 @@ FLoreResult LoreCore::LoreLinkListStaged(
 	const FLoreLinkListStagedArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_link_list_staged_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -2805,7 +2805,7 @@ FLoreResult LoreCore::LoreLinkListStaged(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreLinkListStagedAsync(
@@ -2814,7 +2814,7 @@ TFuture<FLoreResult> LoreCore::LoreLinkListStagedAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_link_list_staged_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -2826,7 +2826,7 @@ TFuture<FLoreResult> LoreCore::LoreLinkListStagedAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreLinkRemove(
@@ -2834,7 +2834,7 @@ FLoreResult LoreCore::LoreLinkRemove(
 	const FLoreLinkRemoveArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_link_remove_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -2845,7 +2845,7 @@ FLoreResult LoreCore::LoreLinkRemove(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreLinkRemoveAsync(
@@ -2854,7 +2854,7 @@ TFuture<FLoreResult> LoreCore::LoreLinkRemoveAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_link_remove_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -2866,7 +2866,7 @@ TFuture<FLoreResult> LoreCore::LoreLinkRemoveAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreLinkUpdate(
@@ -2874,7 +2874,7 @@ FLoreResult LoreCore::LoreLinkUpdate(
 	const FLoreLinkUpdateArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_link_update_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -2885,7 +2885,7 @@ FLoreResult LoreCore::LoreLinkUpdate(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreLinkUpdateAsync(
@@ -2894,7 +2894,7 @@ TFuture<FLoreResult> LoreCore::LoreLinkUpdateAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_link_update_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -2906,7 +2906,7 @@ TFuture<FLoreResult> LoreCore::LoreLinkUpdateAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreLockFileAcquire(
@@ -2914,7 +2914,7 @@ FLoreResult LoreCore::LoreLockFileAcquire(
 	const FLoreLockFileAcquireArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_lock_file_acquire_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -2925,7 +2925,7 @@ FLoreResult LoreCore::LoreLockFileAcquire(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreLockFileAcquireAsync(
@@ -2934,7 +2934,7 @@ TFuture<FLoreResult> LoreCore::LoreLockFileAcquireAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_lock_file_acquire_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -2946,7 +2946,7 @@ TFuture<FLoreResult> LoreCore::LoreLockFileAcquireAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreLockFileQuery(
@@ -2954,7 +2954,7 @@ FLoreResult LoreCore::LoreLockFileQuery(
 	const FLoreLockFileQueryArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_lock_file_query_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -2965,7 +2965,7 @@ FLoreResult LoreCore::LoreLockFileQuery(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreLockFileQueryAsync(
@@ -2974,7 +2974,7 @@ TFuture<FLoreResult> LoreCore::LoreLockFileQueryAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_lock_file_query_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -2986,7 +2986,7 @@ TFuture<FLoreResult> LoreCore::LoreLockFileQueryAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreLockFileRelease(
@@ -2994,7 +2994,7 @@ FLoreResult LoreCore::LoreLockFileRelease(
 	const FLoreLockFileReleaseArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_lock_file_release_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -3005,7 +3005,7 @@ FLoreResult LoreCore::LoreLockFileRelease(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreLockFileReleaseAsync(
@@ -3014,7 +3014,7 @@ TFuture<FLoreResult> LoreCore::LoreLockFileReleaseAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_lock_file_release_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -3026,7 +3026,7 @@ TFuture<FLoreResult> LoreCore::LoreLockFileReleaseAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreLockFileStatus(
@@ -3034,7 +3034,7 @@ FLoreResult LoreCore::LoreLockFileStatus(
 	const FLoreLockFileStatusArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_lock_file_status_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -3045,7 +3045,7 @@ FLoreResult LoreCore::LoreLockFileStatus(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreLockFileStatusAsync(
@@ -3054,7 +3054,7 @@ TFuture<FLoreResult> LoreCore::LoreLockFileStatusAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_lock_file_status_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -3066,7 +3066,7 @@ TFuture<FLoreResult> LoreCore::LoreLockFileStatusAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreNotificationSubscribe(
@@ -3074,7 +3074,7 @@ FLoreResult LoreCore::LoreNotificationSubscribe(
 	const FLoreNotificationSubscribeArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_notification_subscribe_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -3085,7 +3085,7 @@ FLoreResult LoreCore::LoreNotificationSubscribe(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreNotificationSubscribeAsync(
@@ -3094,7 +3094,7 @@ TFuture<FLoreResult> LoreCore::LoreNotificationSubscribeAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_notification_subscribe_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -3106,7 +3106,7 @@ TFuture<FLoreResult> LoreCore::LoreNotificationSubscribeAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreNotificationUnsubscribe(
@@ -3114,7 +3114,7 @@ FLoreResult LoreCore::LoreNotificationUnsubscribe(
 	const FLoreNotificationUnsubscribeArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_notification_unsubscribe_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -3125,7 +3125,7 @@ FLoreResult LoreCore::LoreNotificationUnsubscribe(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreNotificationUnsubscribeAsync(
@@ -3134,7 +3134,7 @@ TFuture<FLoreResult> LoreCore::LoreNotificationUnsubscribeAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_notification_unsubscribe_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -3146,7 +3146,7 @@ TFuture<FLoreResult> LoreCore::LoreNotificationUnsubscribeAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRepositoryClone(
@@ -3154,7 +3154,7 @@ FLoreResult LoreCore::LoreRepositoryClone(
 	const FLoreRepositoryCloneArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_clone_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -3165,7 +3165,7 @@ FLoreResult LoreCore::LoreRepositoryClone(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRepositoryCloneAsync(
@@ -3174,7 +3174,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryCloneAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_clone_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -3186,7 +3186,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryCloneAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRepositoryConfigGet(
@@ -3194,7 +3194,7 @@ FLoreResult LoreCore::LoreRepositoryConfigGet(
 	const FLoreRepositoryConfigGetArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_config_get_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -3205,7 +3205,7 @@ FLoreResult LoreCore::LoreRepositoryConfigGet(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRepositoryConfigGetAsync(
@@ -3214,7 +3214,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryConfigGetAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_config_get_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -3226,7 +3226,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryConfigGetAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRepositoryCreate(
@@ -3234,7 +3234,7 @@ FLoreResult LoreCore::LoreRepositoryCreate(
 	const FLoreRepositoryCreateArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_create_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -3245,7 +3245,7 @@ FLoreResult LoreCore::LoreRepositoryCreate(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRepositoryCreateAsync(
@@ -3254,7 +3254,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryCreateAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_create_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -3266,7 +3266,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryCreateAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRepositoryDelete(
@@ -3274,7 +3274,7 @@ FLoreResult LoreCore::LoreRepositoryDelete(
 	const FLoreRepositoryDeleteArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_delete_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -3285,7 +3285,7 @@ FLoreResult LoreCore::LoreRepositoryDelete(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRepositoryDeleteAsync(
@@ -3294,7 +3294,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryDeleteAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_delete_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -3306,7 +3306,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryDeleteAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRepositoryDump(
@@ -3314,7 +3314,7 @@ FLoreResult LoreCore::LoreRepositoryDump(
 	const FLoreRepositoryDumpArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_dump_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -3325,7 +3325,7 @@ FLoreResult LoreCore::LoreRepositoryDump(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRepositoryDumpAsync(
@@ -3334,7 +3334,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryDumpAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_dump_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -3346,7 +3346,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryDumpAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRepositoryFlush(
@@ -3354,7 +3354,7 @@ FLoreResult LoreCore::LoreRepositoryFlush(
 	const FLoreRepositoryFlushArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_flush_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -3365,7 +3365,7 @@ FLoreResult LoreCore::LoreRepositoryFlush(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRepositoryFlushAsync(
@@ -3374,7 +3374,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryFlushAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_flush_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -3386,7 +3386,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryFlushAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRepositoryGc(
@@ -3394,7 +3394,7 @@ FLoreResult LoreCore::LoreRepositoryGc(
 	const FLoreRepositoryGcArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_gc_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -3405,7 +3405,7 @@ FLoreResult LoreCore::LoreRepositoryGc(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRepositoryGcAsync(
@@ -3414,7 +3414,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryGcAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_gc_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -3426,7 +3426,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryGcAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRepositoryInfo(
@@ -3434,7 +3434,7 @@ FLoreResult LoreCore::LoreRepositoryInfo(
 	const FLoreRepositoryInfoArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_info_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -3445,7 +3445,7 @@ FLoreResult LoreCore::LoreRepositoryInfo(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRepositoryInfoAsync(
@@ -3454,7 +3454,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryInfoAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_info_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -3466,7 +3466,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryInfoAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRepositoryInstanceClone(
@@ -3474,7 +3474,7 @@ FLoreResult LoreCore::LoreRepositoryInstanceClone(
 	const FLoreRepositoryInstanceCloneArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_instance_clone_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -3485,7 +3485,7 @@ FLoreResult LoreCore::LoreRepositoryInstanceClone(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRepositoryInstanceCloneAsync(
@@ -3494,7 +3494,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryInstanceCloneAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_instance_clone_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -3506,7 +3506,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryInstanceCloneAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRepositoryInstanceDelete(
@@ -3514,7 +3514,7 @@ FLoreResult LoreCore::LoreRepositoryInstanceDelete(
 	const FLoreRepositoryInstanceDeleteArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_instance_delete_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -3525,7 +3525,7 @@ FLoreResult LoreCore::LoreRepositoryInstanceDelete(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRepositoryInstanceDeleteAsync(
@@ -3534,7 +3534,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryInstanceDeleteAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_instance_delete_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -3546,7 +3546,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryInstanceDeleteAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRepositoryInstanceList(
@@ -3554,7 +3554,7 @@ FLoreResult LoreCore::LoreRepositoryInstanceList(
 	const FLoreRepositoryInstanceListArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_instance_list_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -3565,7 +3565,7 @@ FLoreResult LoreCore::LoreRepositoryInstanceList(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRepositoryInstanceListAsync(
@@ -3574,7 +3574,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryInstanceListAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_instance_list_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -3586,7 +3586,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryInstanceListAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRepositoryInstanceMove(
@@ -3594,7 +3594,7 @@ FLoreResult LoreCore::LoreRepositoryInstanceMove(
 	const FLoreRepositoryInstanceMoveArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_instance_move_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -3605,7 +3605,7 @@ FLoreResult LoreCore::LoreRepositoryInstanceMove(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRepositoryInstanceMoveAsync(
@@ -3614,7 +3614,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryInstanceMoveAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_instance_move_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -3626,7 +3626,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryInstanceMoveAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRepositoryInstancePrune(
@@ -3634,7 +3634,7 @@ FLoreResult LoreCore::LoreRepositoryInstancePrune(
 	const FLoreRepositoryInstancePruneArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_instance_prune_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -3645,7 +3645,7 @@ FLoreResult LoreCore::LoreRepositoryInstancePrune(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRepositoryInstancePruneAsync(
@@ -3654,7 +3654,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryInstancePruneAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_instance_prune_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -3666,7 +3666,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryInstancePruneAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRepositoryList(
@@ -3674,7 +3674,7 @@ FLoreResult LoreCore::LoreRepositoryList(
 	const FLoreRepositoryListArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_list_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -3685,7 +3685,7 @@ FLoreResult LoreCore::LoreRepositoryList(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRepositoryListAsync(
@@ -3694,7 +3694,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryListAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_list_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -3706,7 +3706,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryListAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRepositoryMetadataClear(
@@ -3714,7 +3714,7 @@ FLoreResult LoreCore::LoreRepositoryMetadataClear(
 	const FLoreRepositoryMetadataClearArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_metadata_clear_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -3725,7 +3725,7 @@ FLoreResult LoreCore::LoreRepositoryMetadataClear(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRepositoryMetadataClearAsync(
@@ -3734,7 +3734,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryMetadataClearAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_metadata_clear_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -3746,7 +3746,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryMetadataClearAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRepositoryMetadataGet(
@@ -3754,7 +3754,7 @@ FLoreResult LoreCore::LoreRepositoryMetadataGet(
 	const FLoreRepositoryMetadataGetArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_metadata_get_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -3765,7 +3765,7 @@ FLoreResult LoreCore::LoreRepositoryMetadataGet(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRepositoryMetadataGetAsync(
@@ -3774,7 +3774,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryMetadataGetAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_metadata_get_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -3786,7 +3786,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryMetadataGetAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRepositoryMetadataSet(
@@ -3794,7 +3794,7 @@ FLoreResult LoreCore::LoreRepositoryMetadataSet(
 	const FLoreRepositoryMetadataSetArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_metadata_set_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -3805,7 +3805,7 @@ FLoreResult LoreCore::LoreRepositoryMetadataSet(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRepositoryMetadataSetAsync(
@@ -3814,7 +3814,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryMetadataSetAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_metadata_set_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -3826,7 +3826,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryMetadataSetAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRepositoryRelease(
@@ -3834,7 +3834,7 @@ FLoreResult LoreCore::LoreRepositoryRelease(
 	const FLoreRepositoryReleaseArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_release_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -3845,7 +3845,7 @@ FLoreResult LoreCore::LoreRepositoryRelease(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRepositoryReleaseAsync(
@@ -3854,7 +3854,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryReleaseAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_release_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -3866,7 +3866,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryReleaseAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRepositoryStatus(
@@ -3874,7 +3874,7 @@ FLoreResult LoreCore::LoreRepositoryStatus(
 	const FLoreRepositoryStatusArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_status_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -3885,7 +3885,7 @@ FLoreResult LoreCore::LoreRepositoryStatus(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRepositoryStatusAsync(
@@ -3894,7 +3894,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryStatusAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_status_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -3906,7 +3906,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryStatusAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRepositoryStoreImmutableQuery(
@@ -3914,7 +3914,7 @@ FLoreResult LoreCore::LoreRepositoryStoreImmutableQuery(
 	const FLoreRepositoryStoreImmutableQueryArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_store_immutable_query_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -3925,7 +3925,7 @@ FLoreResult LoreCore::LoreRepositoryStoreImmutableQuery(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRepositoryStoreImmutableQueryAsync(
@@ -3934,7 +3934,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryStoreImmutableQueryAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_store_immutable_query_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -3946,7 +3946,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryStoreImmutableQueryAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRepositoryUpdatePath(
@@ -3954,7 +3954,7 @@ FLoreResult LoreCore::LoreRepositoryUpdatePath(
 	const FLoreRepositoryUpdatePathArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_update_path_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -3965,7 +3965,7 @@ FLoreResult LoreCore::LoreRepositoryUpdatePath(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRepositoryUpdatePathAsync(
@@ -3974,7 +3974,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryUpdatePathAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_update_path_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -3986,7 +3986,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryUpdatePathAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRepositoryVerifyState(
@@ -3994,7 +3994,7 @@ FLoreResult LoreCore::LoreRepositoryVerifyState(
 	const FLoreRepositoryVerifyStateArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_verify_state_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -4005,7 +4005,7 @@ FLoreResult LoreCore::LoreRepositoryVerifyState(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRepositoryVerifyStateAsync(
@@ -4014,7 +4014,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryVerifyStateAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_repository_verify_state_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -4026,7 +4026,7 @@ TFuture<FLoreResult> LoreCore::LoreRepositoryVerifyStateAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionAmend(
@@ -4034,7 +4034,7 @@ FLoreResult LoreCore::LoreRevisionAmend(
 	const FLoreRevisionAmendArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_amend_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -4045,7 +4045,7 @@ FLoreResult LoreCore::LoreRevisionAmend(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionAmendAsync(
@@ -4054,7 +4054,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionAmendAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_amend_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -4066,7 +4066,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionAmendAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionBisect(
@@ -4074,7 +4074,7 @@ FLoreResult LoreCore::LoreRevisionBisect(
 	const FLoreRevisionBisectArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_bisect_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -4085,7 +4085,7 @@ FLoreResult LoreCore::LoreRevisionBisect(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionBisectAsync(
@@ -4094,7 +4094,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionBisectAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_bisect_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -4106,7 +4106,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionBisectAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionCherryPick(
@@ -4114,7 +4114,7 @@ FLoreResult LoreCore::LoreRevisionCherryPick(
 	const FLoreRevisionCherryPickArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_cherry_pick_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -4125,7 +4125,7 @@ FLoreResult LoreCore::LoreRevisionCherryPick(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionCherryPickAsync(
@@ -4134,7 +4134,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionCherryPickAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_cherry_pick_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -4146,7 +4146,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionCherryPickAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionCommit(
@@ -4154,7 +4154,7 @@ FLoreResult LoreCore::LoreRevisionCommit(
 	const FLoreRevisionCommitArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_commit_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -4165,7 +4165,7 @@ FLoreResult LoreCore::LoreRevisionCommit(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionCommitAsync(
@@ -4174,7 +4174,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionCommitAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_commit_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -4186,7 +4186,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionCommitAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionDiff(
@@ -4194,7 +4194,7 @@ FLoreResult LoreCore::LoreRevisionDiff(
 	const FLoreRevisionDiffArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_diff_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -4205,7 +4205,7 @@ FLoreResult LoreCore::LoreRevisionDiff(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionDiffAsync(
@@ -4214,7 +4214,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionDiffAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_diff_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -4226,7 +4226,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionDiffAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionFind(
@@ -4234,7 +4234,7 @@ FLoreResult LoreCore::LoreRevisionFind(
 	const FLoreRevisionFindArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_find_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -4245,7 +4245,7 @@ FLoreResult LoreCore::LoreRevisionFind(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionFindAsync(
@@ -4254,7 +4254,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionFindAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_find_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -4266,7 +4266,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionFindAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionGraphBranchArchive(
@@ -4274,7 +4274,7 @@ FLoreResult LoreCore::LoreRevisionGraphBranchArchive(
 	const FLoreRevisionGraphBranchArchiveArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_graph_branch_archive_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -4285,7 +4285,7 @@ FLoreResult LoreCore::LoreRevisionGraphBranchArchive(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchArchiveAsync(
@@ -4294,7 +4294,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchArchiveAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_graph_branch_archive_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -4306,7 +4306,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchArchiveAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionGraphBranchCreate(
@@ -4314,7 +4314,7 @@ FLoreResult LoreCore::LoreRevisionGraphBranchCreate(
 	const FLoreRevisionGraphBranchCreateArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_graph_branch_create_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -4325,7 +4325,7 @@ FLoreResult LoreCore::LoreRevisionGraphBranchCreate(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchCreateAsync(
@@ -4334,7 +4334,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchCreateAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_graph_branch_create_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -4346,7 +4346,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchCreateAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionGraphBranchList(
@@ -4354,7 +4354,7 @@ FLoreResult LoreCore::LoreRevisionGraphBranchList(
 	const FLoreRevisionGraphBranchListArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_graph_branch_list_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -4365,7 +4365,7 @@ FLoreResult LoreCore::LoreRevisionGraphBranchList(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchListAsync(
@@ -4374,7 +4374,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchListAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_graph_branch_list_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -4386,7 +4386,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchListAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionGraphBranchMetadataGet(
@@ -4394,7 +4394,7 @@ FLoreResult LoreCore::LoreRevisionGraphBranchMetadataGet(
 	const FLoreRevisionGraphBranchMetadataGetArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_graph_branch_metadata_get_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -4405,7 +4405,7 @@ FLoreResult LoreCore::LoreRevisionGraphBranchMetadataGet(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchMetadataGetAsync(
@@ -4414,7 +4414,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchMetadataGetAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_graph_branch_metadata_get_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -4426,7 +4426,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchMetadataGetAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionGraphBranchMetadataSet(
@@ -4434,7 +4434,7 @@ FLoreResult LoreCore::LoreRevisionGraphBranchMetadataSet(
 	const FLoreRevisionGraphBranchMetadataSetArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_graph_branch_metadata_set_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -4445,7 +4445,7 @@ FLoreResult LoreCore::LoreRevisionGraphBranchMetadataSet(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchMetadataSetAsync(
@@ -4454,7 +4454,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchMetadataSetAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_graph_branch_metadata_set_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -4466,7 +4466,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchMetadataSetAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionGraphBranchPush(
@@ -4474,7 +4474,7 @@ FLoreResult LoreCore::LoreRevisionGraphBranchPush(
 	const FLoreRevisionGraphBranchPushArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_graph_branch_push_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -4485,7 +4485,7 @@ FLoreResult LoreCore::LoreRevisionGraphBranchPush(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchPushAsync(
@@ -4494,7 +4494,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchPushAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_graph_branch_push_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -4506,7 +4506,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchPushAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionGraphBranchResolve(
@@ -4514,7 +4514,7 @@ FLoreResult LoreCore::LoreRevisionGraphBranchResolve(
 	const FLoreRevisionGraphBranchResolveArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_graph_branch_resolve_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -4525,7 +4525,7 @@ FLoreResult LoreCore::LoreRevisionGraphBranchResolve(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchResolveAsync(
@@ -4534,7 +4534,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchResolveAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_graph_branch_resolve_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -4546,7 +4546,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchResolveAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionGraphBranchSync(
@@ -4554,7 +4554,7 @@ FLoreResult LoreCore::LoreRevisionGraphBranchSync(
 	const FLoreRevisionGraphBranchSyncArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_graph_branch_sync_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -4565,7 +4565,7 @@ FLoreResult LoreCore::LoreRevisionGraphBranchSync(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchSyncAsync(
@@ -4574,7 +4574,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchSyncAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_graph_branch_sync_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -4586,7 +4586,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchSyncAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionGraphRevisionResolve(
@@ -4594,7 +4594,7 @@ FLoreResult LoreCore::LoreRevisionGraphRevisionResolve(
 	const FLoreRevisionGraphRevisionResolveArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_graph_revision_resolve_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -4605,7 +4605,7 @@ FLoreResult LoreCore::LoreRevisionGraphRevisionResolve(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionGraphRevisionResolveAsync(
@@ -4614,7 +4614,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionGraphRevisionResolveAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_graph_revision_resolve_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -4626,7 +4626,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionGraphRevisionResolveAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionHistory(
@@ -4634,7 +4634,7 @@ FLoreResult LoreCore::LoreRevisionHistory(
 	const FLoreRevisionHistoryArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_history_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -4645,7 +4645,7 @@ FLoreResult LoreCore::LoreRevisionHistory(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionHistoryAsync(
@@ -4654,7 +4654,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionHistoryAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_history_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -4666,7 +4666,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionHistoryAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionInfo(
@@ -4674,7 +4674,7 @@ FLoreResult LoreCore::LoreRevisionInfo(
 	const FLoreRevisionInfoArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_info_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -4685,7 +4685,7 @@ FLoreResult LoreCore::LoreRevisionInfo(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionInfoAsync(
@@ -4694,7 +4694,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionInfoAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_info_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -4706,7 +4706,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionInfoAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionMetadataClear(
@@ -4714,7 +4714,7 @@ FLoreResult LoreCore::LoreRevisionMetadataClear(
 	const FLoreRevisionMetadataClearArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_metadata_clear_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -4725,7 +4725,7 @@ FLoreResult LoreCore::LoreRevisionMetadataClear(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionMetadataClearAsync(
@@ -4734,7 +4734,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionMetadataClearAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_metadata_clear_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -4746,7 +4746,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionMetadataClearAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionMetadataGet(
@@ -4754,7 +4754,7 @@ FLoreResult LoreCore::LoreRevisionMetadataGet(
 	const FLoreRevisionMetadataGetArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_metadata_get_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -4765,7 +4765,7 @@ FLoreResult LoreCore::LoreRevisionMetadataGet(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionMetadataGetAsync(
@@ -4774,7 +4774,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionMetadataGetAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_metadata_get_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -4786,7 +4786,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionMetadataGetAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionMetadataList(
@@ -4794,7 +4794,7 @@ FLoreResult LoreCore::LoreRevisionMetadataList(
 	const FLoreRevisionMetadataListArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_metadata_list_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -4805,7 +4805,7 @@ FLoreResult LoreCore::LoreRevisionMetadataList(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionMetadataListAsync(
@@ -4814,7 +4814,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionMetadataListAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_metadata_list_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -4826,7 +4826,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionMetadataListAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionMetadataSet(
@@ -4834,7 +4834,7 @@ FLoreResult LoreCore::LoreRevisionMetadataSet(
 	const FLoreRevisionMetadataSetArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_metadata_set_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -4845,7 +4845,7 @@ FLoreResult LoreCore::LoreRevisionMetadataSet(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionMetadataSetAsync(
@@ -4854,7 +4854,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionMetadataSetAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_metadata_set_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -4866,7 +4866,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionMetadataSetAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionRestore(
@@ -4874,7 +4874,7 @@ FLoreResult LoreCore::LoreRevisionRestore(
 	const FLoreRevisionRestoreArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_restore_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -4885,7 +4885,7 @@ FLoreResult LoreCore::LoreRevisionRestore(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionRestoreAsync(
@@ -4894,7 +4894,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionRestoreAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_restore_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -4906,7 +4906,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionRestoreAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionRevert(
@@ -4914,7 +4914,7 @@ FLoreResult LoreCore::LoreRevisionRevert(
 	const FLoreRevisionRevertArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_revert_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -4925,7 +4925,7 @@ FLoreResult LoreCore::LoreRevisionRevert(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionRevertAsync(
@@ -4934,7 +4934,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionRevertAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_revert_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -4946,7 +4946,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionRevertAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionRevertAbort(
@@ -4954,7 +4954,7 @@ FLoreResult LoreCore::LoreRevisionRevertAbort(
 	const FLoreRevisionRevertAbortArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_revert_abort_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -4965,7 +4965,7 @@ FLoreResult LoreCore::LoreRevisionRevertAbort(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionRevertAbortAsync(
@@ -4974,7 +4974,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionRevertAbortAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_revert_abort_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -4986,7 +4986,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionRevertAbortAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionRevertResolve(
@@ -4994,7 +4994,7 @@ FLoreResult LoreCore::LoreRevisionRevertResolve(
 	const FLoreRevisionRevertResolveArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_revert_resolve_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -5005,7 +5005,7 @@ FLoreResult LoreCore::LoreRevisionRevertResolve(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionRevertResolveAsync(
@@ -5014,7 +5014,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionRevertResolveAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_revert_resolve_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -5026,7 +5026,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionRevertResolveAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionRevertResolveMine(
@@ -5034,7 +5034,7 @@ FLoreResult LoreCore::LoreRevisionRevertResolveMine(
 	const FLoreRevisionRevertResolveMineArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_revert_resolve_mine_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -5045,7 +5045,7 @@ FLoreResult LoreCore::LoreRevisionRevertResolveMine(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionRevertResolveMineAsync(
@@ -5054,7 +5054,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionRevertResolveMineAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_revert_resolve_mine_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -5066,7 +5066,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionRevertResolveMineAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionRevertResolveTheirs(
@@ -5074,7 +5074,7 @@ FLoreResult LoreCore::LoreRevisionRevertResolveTheirs(
 	const FLoreRevisionRevertResolveTheirsArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_revert_resolve_theirs_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -5085,7 +5085,7 @@ FLoreResult LoreCore::LoreRevisionRevertResolveTheirs(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionRevertResolveTheirsAsync(
@@ -5094,7 +5094,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionRevertResolveTheirsAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_revert_resolve_theirs_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -5106,7 +5106,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionRevertResolveTheirsAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionRevertRestart(
@@ -5114,7 +5114,7 @@ FLoreResult LoreCore::LoreRevisionRevertRestart(
 	const FLoreRevisionRevertRestartArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_revert_restart_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -5125,7 +5125,7 @@ FLoreResult LoreCore::LoreRevisionRevertRestart(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionRevertRestartAsync(
@@ -5134,7 +5134,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionRevertRestartAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_revert_restart_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -5146,7 +5146,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionRevertRestartAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionRevertUnresolve(
@@ -5154,7 +5154,7 @@ FLoreResult LoreCore::LoreRevisionRevertUnresolve(
 	const FLoreRevisionRevertUnresolveArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_revert_unresolve_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -5165,7 +5165,7 @@ FLoreResult LoreCore::LoreRevisionRevertUnresolve(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionRevertUnresolveAsync(
@@ -5174,7 +5174,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionRevertUnresolveAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_revert_unresolve_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -5186,7 +5186,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionRevertUnresolveAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionSync(
@@ -5194,7 +5194,7 @@ FLoreResult LoreCore::LoreRevisionSync(
 	const FLoreRevisionSyncArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_sync_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -5205,7 +5205,7 @@ FLoreResult LoreCore::LoreRevisionSync(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionSyncAsync(
@@ -5214,7 +5214,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionSyncAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_sync_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -5226,7 +5226,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionSyncAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionTreeAdd(
@@ -5234,7 +5234,7 @@ FLoreResult LoreCore::LoreRevisionTreeAdd(
 	const FLoreRevisionTreeAddArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_tree_add_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -5245,7 +5245,7 @@ FLoreResult LoreCore::LoreRevisionTreeAdd(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionTreeAddAsync(
@@ -5254,7 +5254,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionTreeAddAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_tree_add_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -5266,7 +5266,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionTreeAddAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionTreeClose(
@@ -5274,7 +5274,7 @@ FLoreResult LoreCore::LoreRevisionTreeClose(
 	const FLoreRevisionTreeCloseArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_tree_close_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -5285,7 +5285,7 @@ FLoreResult LoreCore::LoreRevisionTreeClose(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionTreeCloseAsync(
@@ -5294,7 +5294,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionTreeCloseAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_tree_close_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -5306,7 +5306,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionTreeCloseAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionTreeCommit(
@@ -5314,7 +5314,7 @@ FLoreResult LoreCore::LoreRevisionTreeCommit(
 	const FLoreRevisionTreeCommitArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_tree_commit_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -5325,7 +5325,7 @@ FLoreResult LoreCore::LoreRevisionTreeCommit(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionTreeCommitAsync(
@@ -5334,7 +5334,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionTreeCommitAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_tree_commit_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -5346,7 +5346,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionTreeCommitAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionTreeDelete(
@@ -5354,7 +5354,7 @@ FLoreResult LoreCore::LoreRevisionTreeDelete(
 	const FLoreRevisionTreeDeleteArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_tree_delete_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -5365,7 +5365,7 @@ FLoreResult LoreCore::LoreRevisionTreeDelete(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionTreeDeleteAsync(
@@ -5374,7 +5374,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionTreeDeleteAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_tree_delete_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -5386,7 +5386,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionTreeDeleteAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionTreeInfo(
@@ -5394,7 +5394,7 @@ FLoreResult LoreCore::LoreRevisionTreeInfo(
 	const FLoreRevisionTreeInfoArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_tree_info_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -5405,7 +5405,7 @@ FLoreResult LoreCore::LoreRevisionTreeInfo(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionTreeInfoAsync(
@@ -5414,7 +5414,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionTreeInfoAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_tree_info_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -5426,7 +5426,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionTreeInfoAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionTreeListChildren(
@@ -5434,7 +5434,7 @@ FLoreResult LoreCore::LoreRevisionTreeListChildren(
 	const FLoreRevisionTreeListChildrenArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_tree_list_children_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -5445,7 +5445,7 @@ FLoreResult LoreCore::LoreRevisionTreeListChildren(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionTreeListChildrenAsync(
@@ -5454,7 +5454,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionTreeListChildrenAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_tree_list_children_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -5466,7 +5466,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionTreeListChildrenAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionTreeLoad(
@@ -5474,7 +5474,7 @@ FLoreResult LoreCore::LoreRevisionTreeLoad(
 	const FLoreRevisionTreeLoadArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_tree_load_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -5485,7 +5485,7 @@ FLoreResult LoreCore::LoreRevisionTreeLoad(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionTreeLoadAsync(
@@ -5494,7 +5494,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionTreeLoadAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_tree_load_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -5506,7 +5506,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionTreeLoadAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionTreeMetadataClear(
@@ -5514,7 +5514,7 @@ FLoreResult LoreCore::LoreRevisionTreeMetadataClear(
 	const FLoreRevisionTreeMetadataClearArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_tree_metadata_clear_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -5525,7 +5525,7 @@ FLoreResult LoreCore::LoreRevisionTreeMetadataClear(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionTreeMetadataClearAsync(
@@ -5534,7 +5534,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionTreeMetadataClearAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_tree_metadata_clear_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -5546,7 +5546,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionTreeMetadataClearAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionTreeMetadataGet(
@@ -5554,7 +5554,7 @@ FLoreResult LoreCore::LoreRevisionTreeMetadataGet(
 	const FLoreRevisionTreeMetadataGetArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_tree_metadata_get_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -5565,7 +5565,7 @@ FLoreResult LoreCore::LoreRevisionTreeMetadataGet(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionTreeMetadataGetAsync(
@@ -5574,7 +5574,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionTreeMetadataGetAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_tree_metadata_get_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -5586,7 +5586,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionTreeMetadataGetAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionTreeMetadataSet(
@@ -5594,7 +5594,7 @@ FLoreResult LoreCore::LoreRevisionTreeMetadataSet(
 	const FLoreRevisionTreeMetadataSetArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_tree_metadata_set_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -5605,7 +5605,7 @@ FLoreResult LoreCore::LoreRevisionTreeMetadataSet(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionTreeMetadataSetAsync(
@@ -5614,7 +5614,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionTreeMetadataSetAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_tree_metadata_set_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -5626,7 +5626,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionTreeMetadataSetAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionTreeModify(
@@ -5634,7 +5634,7 @@ FLoreResult LoreCore::LoreRevisionTreeModify(
 	const FLoreRevisionTreeModifyArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_tree_modify_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -5645,7 +5645,7 @@ FLoreResult LoreCore::LoreRevisionTreeModify(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionTreeModifyAsync(
@@ -5654,7 +5654,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionTreeModifyAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_tree_modify_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -5666,7 +5666,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionTreeModifyAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionTreeMove(
@@ -5674,7 +5674,7 @@ FLoreResult LoreCore::LoreRevisionTreeMove(
 	const FLoreRevisionTreeMoveArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_tree_move_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -5685,7 +5685,7 @@ FLoreResult LoreCore::LoreRevisionTreeMove(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionTreeMoveAsync(
@@ -5694,7 +5694,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionTreeMoveAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_tree_move_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -5706,7 +5706,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionTreeMoveAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionTreeNodeInfo(
@@ -5714,7 +5714,7 @@ FLoreResult LoreCore::LoreRevisionTreeNodeInfo(
 	const FLoreRevisionTreeNodeInfoArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_tree_node_info_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -5725,7 +5725,7 @@ FLoreResult LoreCore::LoreRevisionTreeNodeInfo(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionTreeNodeInfoAsync(
@@ -5734,7 +5734,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionTreeNodeInfoAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_tree_node_info_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -5746,7 +5746,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionTreeNodeInfoAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionTreeNodePath(
@@ -5754,7 +5754,7 @@ FLoreResult LoreCore::LoreRevisionTreeNodePath(
 	const FLoreRevisionTreeNodePathArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_tree_node_path_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -5765,7 +5765,7 @@ FLoreResult LoreCore::LoreRevisionTreeNodePath(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionTreeNodePathAsync(
@@ -5774,7 +5774,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionTreeNodePathAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_tree_node_path_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -5786,7 +5786,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionTreeNodePathAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreRevisionTreeResolvePath(
@@ -5794,7 +5794,7 @@ FLoreResult LoreCore::LoreRevisionTreeResolvePath(
 	const FLoreRevisionTreeResolvePathArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_tree_resolve_path_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -5805,7 +5805,7 @@ FLoreResult LoreCore::LoreRevisionTreeResolvePath(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreRevisionTreeResolvePathAsync(
@@ -5814,7 +5814,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionTreeResolvePathAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_revision_tree_resolve_path_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -5826,7 +5826,7 @@ TFuture<FLoreResult> LoreCore::LoreRevisionTreeResolvePathAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreServiceSetExecutable(
@@ -5834,7 +5834,7 @@ FLoreResult LoreCore::LoreServiceSetExecutable(
 	const FLoreServiceSetExecutableArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_service_set_executable_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -5845,7 +5845,7 @@ FLoreResult LoreCore::LoreServiceSetExecutable(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreServiceSetExecutableAsync(
@@ -5854,7 +5854,7 @@ TFuture<FLoreResult> LoreCore::LoreServiceSetExecutableAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_service_set_executable_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -5866,7 +5866,7 @@ TFuture<FLoreResult> LoreCore::LoreServiceSetExecutableAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreServiceSetExternalDirectory(
@@ -5874,7 +5874,7 @@ FLoreResult LoreCore::LoreServiceSetExternalDirectory(
 	const FLoreServiceSetExternalDirectoryArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_service_set_external_directory_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -5885,7 +5885,7 @@ FLoreResult LoreCore::LoreServiceSetExternalDirectory(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreServiceSetExternalDirectoryAsync(
@@ -5894,7 +5894,7 @@ TFuture<FLoreResult> LoreCore::LoreServiceSetExternalDirectoryAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_service_set_external_directory_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -5906,7 +5906,7 @@ TFuture<FLoreResult> LoreCore::LoreServiceSetExternalDirectoryAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreServiceSetUseAutomatically(
@@ -5914,7 +5914,7 @@ FLoreResult LoreCore::LoreServiceSetUseAutomatically(
 	const FLoreServiceSetUseAutomaticallyArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_service_set_use_automatically_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -5925,7 +5925,7 @@ FLoreResult LoreCore::LoreServiceSetUseAutomatically(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreServiceSetUseAutomaticallyAsync(
@@ -5934,7 +5934,7 @@ TFuture<FLoreResult> LoreCore::LoreServiceSetUseAutomaticallyAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_service_set_use_automatically_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -5946,7 +5946,7 @@ TFuture<FLoreResult> LoreCore::LoreServiceSetUseAutomaticallyAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreServiceStart(
@@ -5954,7 +5954,7 @@ FLoreResult LoreCore::LoreServiceStart(
 	const FLoreServiceStartArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_service_start_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -5965,7 +5965,7 @@ FLoreResult LoreCore::LoreServiceStart(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreServiceStartAsync(
@@ -5974,7 +5974,7 @@ TFuture<FLoreResult> LoreCore::LoreServiceStartAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_service_start_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -5986,7 +5986,7 @@ TFuture<FLoreResult> LoreCore::LoreServiceStartAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreServiceStatus(
@@ -5994,7 +5994,7 @@ FLoreResult LoreCore::LoreServiceStatus(
 	const FLoreServiceStatusArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_service_status_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -6005,7 +6005,7 @@ FLoreResult LoreCore::LoreServiceStatus(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreServiceStatusAsync(
@@ -6014,7 +6014,7 @@ TFuture<FLoreResult> LoreCore::LoreServiceStatusAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_service_status_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -6026,7 +6026,7 @@ TFuture<FLoreResult> LoreCore::LoreServiceStatusAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreServiceStop(
@@ -6034,7 +6034,7 @@ FLoreResult LoreCore::LoreServiceStop(
 	const FLoreServiceStopArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_service_stop_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -6045,7 +6045,7 @@ FLoreResult LoreCore::LoreServiceStop(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreServiceStopAsync(
@@ -6054,7 +6054,7 @@ TFuture<FLoreResult> LoreCore::LoreServiceStopAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_service_stop_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -6066,7 +6066,7 @@ TFuture<FLoreResult> LoreCore::LoreServiceStopAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreSharedStoreCreate(
@@ -6074,7 +6074,7 @@ FLoreResult LoreCore::LoreSharedStoreCreate(
 	const FLoreSharedStoreCreateArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_shared_store_create_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -6085,7 +6085,7 @@ FLoreResult LoreCore::LoreSharedStoreCreate(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreSharedStoreCreateAsync(
@@ -6094,7 +6094,7 @@ TFuture<FLoreResult> LoreCore::LoreSharedStoreCreateAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_shared_store_create_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -6106,7 +6106,7 @@ TFuture<FLoreResult> LoreCore::LoreSharedStoreCreateAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreSharedStoreInfo(
@@ -6114,7 +6114,7 @@ FLoreResult LoreCore::LoreSharedStoreInfo(
 	const FLoreSharedStoreInfoArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_shared_store_info_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -6125,7 +6125,7 @@ FLoreResult LoreCore::LoreSharedStoreInfo(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreSharedStoreInfoAsync(
@@ -6134,7 +6134,7 @@ TFuture<FLoreResult> LoreCore::LoreSharedStoreInfoAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_shared_store_info_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -6146,7 +6146,7 @@ TFuture<FLoreResult> LoreCore::LoreSharedStoreInfoAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreSharedStoreList(
@@ -6154,7 +6154,7 @@ FLoreResult LoreCore::LoreSharedStoreList(
 	const FLoreSharedStoreListArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_shared_store_list_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -6165,7 +6165,7 @@ FLoreResult LoreCore::LoreSharedStoreList(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreSharedStoreListAsync(
@@ -6174,7 +6174,7 @@ TFuture<FLoreResult> LoreCore::LoreSharedStoreListAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_shared_store_list_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -6186,7 +6186,7 @@ TFuture<FLoreResult> LoreCore::LoreSharedStoreListAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreSharedStoreSetUseAutomatically(
@@ -6194,7 +6194,7 @@ FLoreResult LoreCore::LoreSharedStoreSetUseAutomatically(
 	const FLoreSharedStoreSetUseAutomaticallyArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_shared_store_set_use_automatically_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -6205,7 +6205,7 @@ FLoreResult LoreCore::LoreSharedStoreSetUseAutomatically(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreSharedStoreSetUseAutomaticallyAsync(
@@ -6214,7 +6214,7 @@ TFuture<FLoreResult> LoreCore::LoreSharedStoreSetUseAutomaticallyAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_shared_store_set_use_automatically_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -6226,7 +6226,7 @@ TFuture<FLoreResult> LoreCore::LoreSharedStoreSetUseAutomaticallyAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreStorageClose(
@@ -6234,7 +6234,7 @@ FLoreResult LoreCore::LoreStorageClose(
 	const FLoreStorageCloseArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_storage_close_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -6245,7 +6245,7 @@ FLoreResult LoreCore::LoreStorageClose(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreStorageCloseAsync(
@@ -6254,7 +6254,7 @@ TFuture<FLoreResult> LoreCore::LoreStorageCloseAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_storage_close_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -6266,7 +6266,7 @@ TFuture<FLoreResult> LoreCore::LoreStorageCloseAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreStorageCopy(
@@ -6274,7 +6274,7 @@ FLoreResult LoreCore::LoreStorageCopy(
 	const FLoreStorageCopyArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_storage_copy_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -6285,7 +6285,7 @@ FLoreResult LoreCore::LoreStorageCopy(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreStorageCopyAsync(
@@ -6294,7 +6294,7 @@ TFuture<FLoreResult> LoreCore::LoreStorageCopyAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_storage_copy_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -6306,7 +6306,7 @@ TFuture<FLoreResult> LoreCore::LoreStorageCopyAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreStorageFlush(
@@ -6314,7 +6314,7 @@ FLoreResult LoreCore::LoreStorageFlush(
 	const FLoreStorageFlushArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_storage_flush_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -6325,7 +6325,7 @@ FLoreResult LoreCore::LoreStorageFlush(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreStorageFlushAsync(
@@ -6334,7 +6334,7 @@ TFuture<FLoreResult> LoreCore::LoreStorageFlushAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_storage_flush_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -6346,7 +6346,7 @@ TFuture<FLoreResult> LoreCore::LoreStorageFlushAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreStorageGet(
@@ -6354,7 +6354,7 @@ FLoreResult LoreCore::LoreStorageGet(
 	const FLoreStorageGetArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_storage_get_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -6365,7 +6365,7 @@ FLoreResult LoreCore::LoreStorageGet(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreStorageGetAsync(
@@ -6374,7 +6374,7 @@ TFuture<FLoreResult> LoreCore::LoreStorageGetAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_storage_get_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -6386,7 +6386,7 @@ TFuture<FLoreResult> LoreCore::LoreStorageGetAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreStorageGetFile(
@@ -6394,7 +6394,7 @@ FLoreResult LoreCore::LoreStorageGetFile(
 	const FLoreStorageGetFileArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_storage_get_file_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -6405,7 +6405,7 @@ FLoreResult LoreCore::LoreStorageGetFile(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreStorageGetFileAsync(
@@ -6414,7 +6414,7 @@ TFuture<FLoreResult> LoreCore::LoreStorageGetFileAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_storage_get_file_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -6426,7 +6426,7 @@ TFuture<FLoreResult> LoreCore::LoreStorageGetFileAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreStorageGetFileResolved(
@@ -6434,7 +6434,7 @@ FLoreResult LoreCore::LoreStorageGetFileResolved(
 	const FLoreStorageGetFileResolvedArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_storage_get_file_resolved_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -6445,7 +6445,7 @@ FLoreResult LoreCore::LoreStorageGetFileResolved(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreStorageGetFileResolvedAsync(
@@ -6454,7 +6454,7 @@ TFuture<FLoreResult> LoreCore::LoreStorageGetFileResolvedAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_storage_get_file_resolved_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -6466,7 +6466,7 @@ TFuture<FLoreResult> LoreCore::LoreStorageGetFileResolvedAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreStorageGetMetadata(
@@ -6474,7 +6474,7 @@ FLoreResult LoreCore::LoreStorageGetMetadata(
 	const FLoreStorageGetMetadataArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_storage_get_metadata_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -6485,7 +6485,7 @@ FLoreResult LoreCore::LoreStorageGetMetadata(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreStorageGetMetadataAsync(
@@ -6494,7 +6494,7 @@ TFuture<FLoreResult> LoreCore::LoreStorageGetMetadataAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_storage_get_metadata_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -6506,7 +6506,7 @@ TFuture<FLoreResult> LoreCore::LoreStorageGetMetadataAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreStorageGetResolved(
@@ -6514,7 +6514,7 @@ FLoreResult LoreCore::LoreStorageGetResolved(
 	const FLoreStorageGetResolvedArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_storage_get_resolved_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -6525,7 +6525,7 @@ FLoreResult LoreCore::LoreStorageGetResolved(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreStorageGetResolvedAsync(
@@ -6534,7 +6534,7 @@ TFuture<FLoreResult> LoreCore::LoreStorageGetResolvedAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_storage_get_resolved_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -6546,7 +6546,7 @@ TFuture<FLoreResult> LoreCore::LoreStorageGetResolvedAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreStorageMutableCompareAndSwap(
@@ -6554,7 +6554,7 @@ FLoreResult LoreCore::LoreStorageMutableCompareAndSwap(
 	const FLoreStorageMutableCompareAndSwapArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_storage_mutable_compare_and_swap_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -6565,7 +6565,7 @@ FLoreResult LoreCore::LoreStorageMutableCompareAndSwap(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreStorageMutableCompareAndSwapAsync(
@@ -6574,7 +6574,7 @@ TFuture<FLoreResult> LoreCore::LoreStorageMutableCompareAndSwapAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_storage_mutable_compare_and_swap_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -6586,7 +6586,7 @@ TFuture<FLoreResult> LoreCore::LoreStorageMutableCompareAndSwapAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreStorageMutableList(
@@ -6594,7 +6594,7 @@ FLoreResult LoreCore::LoreStorageMutableList(
 	const FLoreStorageMutableListArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_storage_mutable_list_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -6605,7 +6605,7 @@ FLoreResult LoreCore::LoreStorageMutableList(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreStorageMutableListAsync(
@@ -6614,7 +6614,7 @@ TFuture<FLoreResult> LoreCore::LoreStorageMutableListAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_storage_mutable_list_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -6626,7 +6626,7 @@ TFuture<FLoreResult> LoreCore::LoreStorageMutableListAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreStorageMutableLoad(
@@ -6634,7 +6634,7 @@ FLoreResult LoreCore::LoreStorageMutableLoad(
 	const FLoreStorageMutableLoadArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_storage_mutable_load_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -6645,7 +6645,7 @@ FLoreResult LoreCore::LoreStorageMutableLoad(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreStorageMutableLoadAsync(
@@ -6654,7 +6654,7 @@ TFuture<FLoreResult> LoreCore::LoreStorageMutableLoadAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_storage_mutable_load_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -6666,7 +6666,7 @@ TFuture<FLoreResult> LoreCore::LoreStorageMutableLoadAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreStorageMutableStore(
@@ -6674,7 +6674,7 @@ FLoreResult LoreCore::LoreStorageMutableStore(
 	const FLoreStorageMutableStoreArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_storage_mutable_store_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -6685,7 +6685,7 @@ FLoreResult LoreCore::LoreStorageMutableStore(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreStorageMutableStoreAsync(
@@ -6694,7 +6694,7 @@ TFuture<FLoreResult> LoreCore::LoreStorageMutableStoreAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_storage_mutable_store_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -6706,7 +6706,7 @@ TFuture<FLoreResult> LoreCore::LoreStorageMutableStoreAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreStorageObliterate(
@@ -6714,7 +6714,7 @@ FLoreResult LoreCore::LoreStorageObliterate(
 	const FLoreStorageObliterateArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_storage_obliterate_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -6725,7 +6725,7 @@ FLoreResult LoreCore::LoreStorageObliterate(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreStorageObliterateAsync(
@@ -6734,7 +6734,7 @@ TFuture<FLoreResult> LoreCore::LoreStorageObliterateAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_storage_obliterate_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -6746,7 +6746,7 @@ TFuture<FLoreResult> LoreCore::LoreStorageObliterateAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreStorageOpen(
@@ -6754,7 +6754,7 @@ FLoreResult LoreCore::LoreStorageOpen(
 	const FLoreStorageOpenArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_storage_open_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -6765,7 +6765,7 @@ FLoreResult LoreCore::LoreStorageOpen(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreStorageOpenAsync(
@@ -6774,7 +6774,7 @@ TFuture<FLoreResult> LoreCore::LoreStorageOpenAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_storage_open_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -6786,7 +6786,7 @@ TFuture<FLoreResult> LoreCore::LoreStorageOpenAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreStoragePut(
@@ -6794,7 +6794,7 @@ FLoreResult LoreCore::LoreStoragePut(
 	const FLoreStoragePutArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_storage_put_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -6805,7 +6805,7 @@ FLoreResult LoreCore::LoreStoragePut(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreStoragePutAsync(
@@ -6814,7 +6814,7 @@ TFuture<FLoreResult> LoreCore::LoreStoragePutAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_storage_put_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -6826,7 +6826,7 @@ TFuture<FLoreResult> LoreCore::LoreStoragePutAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreStoragePutFile(
@@ -6834,7 +6834,7 @@ FLoreResult LoreCore::LoreStoragePutFile(
 	const FLoreStoragePutFileArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_storage_put_file_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -6845,7 +6845,7 @@ FLoreResult LoreCore::LoreStoragePutFile(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreStoragePutFileAsync(
@@ -6854,7 +6854,7 @@ TFuture<FLoreResult> LoreCore::LoreStoragePutFileAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_storage_put_file_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -6866,7 +6866,7 @@ TFuture<FLoreResult> LoreCore::LoreStoragePutFileAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreStoragePutFileResolved(
@@ -6874,7 +6874,7 @@ FLoreResult LoreCore::LoreStoragePutFileResolved(
 	const FLoreStoragePutFileResolvedArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_storage_put_file_resolved_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -6885,7 +6885,7 @@ FLoreResult LoreCore::LoreStoragePutFileResolved(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreStoragePutFileResolvedAsync(
@@ -6894,7 +6894,7 @@ TFuture<FLoreResult> LoreCore::LoreStoragePutFileResolvedAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_storage_put_file_resolved_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -6906,7 +6906,7 @@ TFuture<FLoreResult> LoreCore::LoreStoragePutFileResolvedAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreStoragePutResolved(
@@ -6914,7 +6914,7 @@ FLoreResult LoreCore::LoreStoragePutResolved(
 	const FLoreStoragePutResolvedArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_storage_put_resolved_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -6925,7 +6925,7 @@ FLoreResult LoreCore::LoreStoragePutResolved(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreStoragePutResolvedAsync(
@@ -6934,7 +6934,7 @@ TFuture<FLoreResult> LoreCore::LoreStoragePutResolvedAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_storage_put_resolved_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -6946,7 +6946,7 @@ TFuture<FLoreResult> LoreCore::LoreStoragePutResolvedAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FLoreResult LoreCore::LoreStorageUpload(
@@ -6954,7 +6954,7 @@ FLoreResult LoreCore::LoreStorageUpload(
 	const FLoreStorageUploadArgs& Args,
 	const FLoreEventCallbackConfig& Callback)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_storage_upload_args_t NativeArgs = Args;
 
 	return Private::RunSync(Globals,
@@ -6965,7 +6965,7 @@ FLoreResult LoreCore::LoreStorageUpload(
 		Callback);
 #else
 	return Private::FailSync(Private::LibraryUnavailableError);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 TFuture<FLoreResult> LoreCore::LoreStorageUploadAsync(
@@ -6974,7 +6974,7 @@ TFuture<FLoreResult> LoreCore::LoreStorageUploadAsync(
 	FLoreEventCallbackConfig Callback,
 	ELoreCompletionThread CompletionThread)
 {
-#if WITH_URC2
+#if WITH_LORE
 	const lore_storage_upload_args_t NativeArgs = Args;
 
 	return Private::RunAsync(Globals,
@@ -6986,32 +6986,32 @@ TFuture<FLoreResult> LoreCore::LoreStorageUploadAsync(
 		CompletionThread);
 #else
 	return Private::FailAsync(Private::LibraryUnavailableError, CompletionThread);
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 int32 LoreCore::LoreSetCompressionLevel(int32 Level)
 {
-#if WITH_URC2
+#if WITH_LORE
 	return lore_set_compression_level(Level);
 #else
 	return MAX_int32;
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 int32 LoreCore::LoreSetCompressionMode(lore_compression_mode_t Mode)
 {
-#if WITH_URC2
+#if WITH_LORE
 	return lore_set_compression_mode(StaticCast<uint32>(Mode));
 #else
 	return MAX_int32;
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FString LoreCore::LoreUserDirectory()
 {
-#if WITH_URC2
+#if WITH_LORE
 	return FString(UTF8_TO_TCHAR(lore_user_directory()));
 #else
 	return FString();
-#endif // WITH_URC2
+#endif // WITH_LORE
 }

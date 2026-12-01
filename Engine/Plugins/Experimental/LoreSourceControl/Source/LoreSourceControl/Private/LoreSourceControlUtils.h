@@ -172,7 +172,7 @@ FString GetConflictMetadataPathMine(const FString& InPath);
 FString GetConflictMetadataPathTheirs(const FString& InPath);
 
 /**
- * Finds out if the given directory is part of a URCv1/URCv2 repository
+ * Finds out if the given directory is part of a Skein/Lore repository
  *
  * @param	InPath				The directory to check
  * @param	bUseCache			The cache can be used

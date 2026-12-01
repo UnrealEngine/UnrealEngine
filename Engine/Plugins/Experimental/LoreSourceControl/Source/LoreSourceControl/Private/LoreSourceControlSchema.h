@@ -63,20 +63,20 @@ struct FSnapshot : public FJsonSerializable
 	int64 PromotedFromSequence;
 	bool bIsSkipped;
 
-	FString BranchId;				// Unused by URCv1 so not part of the Json schema.
+	FString BranchId;				// Unused by Skein so not part of the Json schema.
 
-	FString ParentIdSelf;			// Unused by URCv1 so not part of the Json schema.
-	FString ParentIdMerge;			// Unused by URCv1 so not part of the Json schema.
+	FString ParentIdSelf;			// Unused by Skein so not part of the Json schema.
+	FString ParentIdMerge;			// Unused by Skein so not part of the Json schema.
 
-	FString CommittedBy;			// Unused by URCv1 so not part of the Json schema.
-	FString CommittedById;			// Unused by URCv1 so not part of the Json schema.
+	FString CommittedBy;			// Unused by Skein so not part of the Json schema.
+	FString CommittedById;			// Unused by Skein so not part of the Json schema.
 
-	FString MergedBy;				// Unused by URCv1 so not part of the Json schema.
-	FString MergedById;				// Unused by URCv1 so not part of the Json schema.
+	FString MergedBy;				// Unused by Skein so not part of the Json schema.
+	FString MergedById;				// Unused by Skein so not part of the Json schema.
 
-	FString PromotedFromId;			// Unused by URCv1 so not part of the Json schema.
+	FString PromotedFromId;			// Unused by Skein so not part of the Json schema.
 
-	FString CompatibilityVersion;	// Unusued by URCv1 so not part of the Json schema.
+	FString CompatibilityVersion;	// Unusued by Skein so not part of the Json schema.
 };
 
 struct FAsset : public FJsonSerializable

@@ -10,19 +10,19 @@
 
 #define WITH_LORE_LLM 0
 
-#if WITH_URC2
+#if WITH_LORE
 extern "C" {
 #include "lore.h"
 }
-#endif // WITH_URC2
+#endif // WITH_LORE
 
 IMPLEMENT_MODULE(FLoreCore, LoreCore)
 
-#if WITH_URC2
+#if WITH_LORE
 static const FString LogFileName = TEXT("Lore");
-#endif // WITH_URC2
+#endif // WITH_LORE
 
-#if WITH_URC2
+#if WITH_LORE
 static void BackupLogFiles(const FString& LogDirectory)
 {
 	const FString LogWildcard = FString::Printf(TEXT("%s/%s*"), *LogDirectory, *LogFileName);
@@ -43,9 +43,9 @@ static void BackupLogFiles(const FString& LogDirectory)
 		}
 	}
 }
-#endif // WITH_URC2
+#endif // WITH_LORE
 
-#if WITH_URC2
+#if WITH_LORE
 namespace LoreAlloc
 {
 
@@ -89,7 +89,7 @@ static void Dealloc(void* Pointer)
 }
 
 }
-#endif // WITH_URC2
+#endif // WITH_LORE
 
 void FLoreCore::StartupModule()
 {
@@ -103,7 +103,7 @@ void FLoreCore::ShutdownModule()
 
 void FLoreCore::StaticInitializeLore()
 {
-#if WITH_URC2
+#if WITH_LORE
 	if (LoreDllHandle == nullptr)
 	{
 		const FString LogDirectory = IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(
@@ -162,12 +162,12 @@ void FLoreCore::StaticInitializeLore()
 			UE_LOGF(LogLore, Display, "Successfully initialized Lore SDK (%ls)", *BinaryVersion);
 		}
 	}
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 void FLoreCore::StaticShutdownLore()
 {
-#if WITH_URC2
+#if WITH_LORE
 	if (LoreDllHandle != nullptr)
 	{
 		lore_shutdown();
@@ -175,9 +175,9 @@ void FLoreCore::StaticShutdownLore()
 		FPlatformProcess::FreeDllHandle(LoreDllHandle);
 		LoreDllHandle = nullptr;
 	}
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
-#if WITH_URC2
+#if WITH_LORE
 void* FLoreCore::LoreDllHandle = nullptr;
-#endif // WITH_URC2
+#endif // WITH_LORE

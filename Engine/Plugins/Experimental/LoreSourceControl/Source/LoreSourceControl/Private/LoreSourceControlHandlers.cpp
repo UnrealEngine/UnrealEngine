@@ -224,13 +224,13 @@ static bool SwitchBranchImpl(const FString& InRepositoryRoot, const FString& InT
 
 bool LoreSourceControlHandlers::SwitchBranch(const FString& InRepositoryRoot, const FString& InTargetBranch, const FString& InTargetRevisionId)
 {
-#if URCV2_ANALYTICS
+#if LORE_ANALYTICS
 	const FDateTime Start = FDateTime::UtcNow();
 #endif
 
 	const bool bResult = SwitchBranchImpl(InRepositoryRoot, InTargetBranch, InTargetRevisionId);
 
-#if URCV2_ANALYTICS
+#if LORE_ANALYTICS
 	const FTimespan Taken = FDateTime::UtcNow() - Start;
 
 	const bool bDebuggerPresent = FPlatformMisc::IsDebuggerPresent();
@@ -467,13 +467,13 @@ static bool MergeBranchImpl(const FString& InRepositoryRoot, const FString& InMe
 
 bool LoreSourceControlHandlers::MergeBranch(const FString& InRepositoryRoot, const FString& InMergingBranch)
 {
-#if URCV2_ANALYTICS
+#if LORE_ANALYTICS
 	const FDateTime Start = FDateTime::UtcNow();
 #endif
 
 	const bool bResult = MergeBranchImpl(InRepositoryRoot, InMergingBranch);
 
-#if URCV2_ANALYTICS
+#if LORE_ANALYTICS
 	const FTimespan Taken = FDateTime::UtcNow() - Start;
 
 	const bool bDebuggerPresent = FPlatformMisc::IsDebuggerPresent();
@@ -592,13 +592,13 @@ static bool CreateBranchImpl(const FString& InRepositoryRoot, const FString& InB
 
 bool LoreSourceControlHandlers::CreateBranch(const FString& InRepositoryRoot, const FString& InBranchName, const FString& InParentBranchId)
 {
-#if URCV2_ANALYTICS
+#if LORE_ANALYTICS
 	const FDateTime Start = FDateTime::UtcNow();
 #endif
 
 	const bool bResult = CreateBranchImpl(InRepositoryRoot, InBranchName, InParentBranchId);
 
-#if URCV2_ANALYTICS
+#if LORE_ANALYTICS
 	const FTimespan Taken = FDateTime::UtcNow() - Start;
 
 	const bool bDebuggerPresent = FPlatformMisc::IsDebuggerPresent();
@@ -771,13 +771,13 @@ static bool ArchiveBranchImpl(const FString& InRepositoryRoot, const FString& In
 
 bool LoreSourceControlHandlers::ArchiveBranch(const FString& InRepositoryRoot, const FString& InTargetBranchId)
 {
-#if URCV2_ANALYTICS
+#if LORE_ANALYTICS
 	const FDateTime Start = FDateTime::UtcNow();
 #endif
 
 	const bool bResult = ArchiveBranchImpl(InRepositoryRoot, InTargetBranchId);
 
-#if URCV2_ANALYTICS
+#if LORE_ANALYTICS
 	const FTimespan Taken = FDateTime::UtcNow() - Start;
 
 	const bool bDebuggerPresent = FPlatformMisc::IsDebuggerPresent();
@@ -859,13 +859,13 @@ static bool UnarchiveBranchImpl(const FString& InRepositoryRoot, const FString& 
 
 bool LoreSourceControlHandlers::UnarchiveBranch(const FString& InRepositoryRoot, const FString& InTargetBranchId)
 {
-#if URCV2_ANALYTICS
+#if LORE_ANALYTICS
 	const FDateTime Start = FDateTime::UtcNow();
 #endif
 
 	const bool bResult = UnarchiveBranchImpl(InRepositoryRoot, InTargetBranchId);
 
-#if URCV2_ANALYTICS
+#if LORE_ANALYTICS
 	const FTimespan Taken = FDateTime::UtcNow() - Start;
 
 	const bool bDebuggerPresent = FPlatformMisc::IsDebuggerPresent();

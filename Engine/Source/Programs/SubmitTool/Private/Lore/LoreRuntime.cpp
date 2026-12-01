@@ -11,11 +11,11 @@
 #include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
 
-#if WITH_URC2
+#if WITH_LORE
 extern "C" {
 #include "lore.h"
 }
-#endif // WITH_URC2
+#endif // WITH_LORE
 
 namespace LoreRuntimePrivate
 {
@@ -27,7 +27,7 @@ namespace LoreRuntimePrivate
 	FString InitError;
 	void* DllHandle = nullptr;
 
-#if WITH_URC2
+#if WITH_LORE
 	// Lore and UE take alignment and size in opposite order.
 	void* Allocate(size_t Alignment, size_t Size)
 	{
@@ -122,7 +122,7 @@ namespace LoreRuntimePrivate
 		UE_LOGF(LogSubmitToolDebug, Display, "Lore: initialized the Lore SDK %ls from %ls.", *BinaryVersion, *LibraryName);
 		return true;
 	}
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 bool FLoreRuntime::Initialize(FString& OutError)
@@ -132,11 +132,11 @@ bool FLoreRuntime::Initialize(FString& OutError)
 	if (!bAttempted)
 	{
 		bAttempted = true;
-#if WITH_URC2
+#if WITH_LORE
 		bInitialized = InitializeLocked(InitError);
 #else
 		InitError = TEXT("this build has no Lore support (the Lore SDK was not compiled in)");
-#endif // WITH_URC2
+#endif // WITH_LORE
 		if (!bInitialized)
 		{
 			UE_LOGF(LogSubmitTool, Error, "Lore: %ls", *InitError);
@@ -156,7 +156,7 @@ void FLoreRuntime::Shutdown()
 {
 	using namespace LoreRuntimePrivate;
 	FScopeLock Lock(&Mutex);
-#if WITH_URC2
+#if WITH_LORE
 	if (bInitialized && (bAbandonedOperation || RunningOperations > 0))
 	{
 		UE_LOGF(LogSubmitToolDebug, Warning, "Lore: an operation is still running; the Lore SDK is not shut down.");
@@ -166,7 +166,7 @@ void FLoreRuntime::Shutdown()
 		lore_shutdown();
 		UE_LOGF(LogSubmitToolDebug, Log, "Lore: shut down the Lore SDK.");
 	}
-#endif // WITH_URC2
+#endif // WITH_LORE
 	bInitialized = false;
 	// The library stays mapped: LoreCore objects destroyed later may still reference it.
 }
@@ -196,16 +196,16 @@ void FLoreRuntime::EndOperation()
 
 bool FLoreRuntime::IsCompiledIn()
 {
-	return WITH_URC2 != 0;
+	return WITH_LORE != 0;
 }
 
 FString FLoreRuntime::GetLibraryName()
 {
-#if WITH_URC2
+#if WITH_LORE
 	return TEXT(LORE_LIBRARY_NAME);
 #else
 	return FString();
-#endif // WITH_URC2
+#endif // WITH_LORE
 }
 
 FString FLoreRuntime::EvaluateVersion(const FString& InBinaryVersion, const FString& InHeaderVersion)

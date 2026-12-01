@@ -18,8 +18,8 @@ public:
 	static void StaticShutdownLore();
 
 private:
-#if WITH_URC2
+#if WITH_LORE
 	/** The Lore DLL handle */
 	static void* LoreDllHandle;
-#endif // WITH_URC2
+#endif // WITH_LORE
 };

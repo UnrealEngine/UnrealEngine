@@ -738,7 +738,7 @@ bool FLoreService::IsAvailable(FString& OutReason)
 		OutReason = LoreShuttingDownError;
 		return false;
 	}
-#if WITH_URC2
+#if WITH_LORE
 	// GetModule rather than IsModuleLoaded: it is the query that may be made off the game thread, where a connect job runs.
 	// The backend loads LoreCore in Initialize. Without it Lore is not initialised, so no call may be made.
 	if (FModuleManager::Get().GetModule(TEXT("LoreCore")) == nullptr)

@@ -8,7 +8,7 @@
 namespace LoreSourceControlCVars
 {
 
-// Is the URCv2 binary compatibility check enabled?
+// Is the Lore binary compatibility check enabled?
 extern TAutoConsoleVariable<bool> CVarLoreRevisionControlCompatibilityCheckV2;
 
 // The interval for the async save timer.

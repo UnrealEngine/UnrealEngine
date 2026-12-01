@@ -10,7 +10,7 @@
 #include "Memory/SharedBuffer.h"
 #include "SourceControlOperations.h"
 
-#define URCV2_ANALYTICS 1
+#define LORE_ANALYTICS 1
 
 struct FRepositoryInputContext
 {
@@ -59,7 +59,7 @@ struct FRepositoryOutputContextDefault
 	/** Additional arbitrary information attached to the command */
 	TArray<FString> Tags;
 
-#if URCV2_ANALYTICS
+#if LORE_ANALYTICS
 	/** Additional analytics labels */
 	TArray<FAnalyticsEventAttribute> Labels;
 #endif
@@ -204,7 +204,7 @@ protected:
 	bool bUpdateBranchHistory = false;
 
 private:
-#if URCV2_ANALYTICS
+#if LORE_ANALYTICS
 	/** Analytics labels */
 	TArray<FAnalyticsEventAttribute> Labels;
 
@@ -212,7 +212,7 @@ private:
 	FTimespan DurationPreExecute;
 	FTimespan DurationExecute;
 	FTimespan DurationPostExecute;
-#endif // URCV2_ANALYTICS
+#endif // LORE_ANALYTICS
 
 private:
 	/** The input / output of the operation per-repository */

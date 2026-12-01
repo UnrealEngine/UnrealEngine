@@ -16,7 +16,7 @@ FLoreScopedSourceControlProgress::FLoreScopedSourceControlProgress(const FLoreSo
 {
 	if (!GIsSlowTask)
 	{
-		// The URCv2 API calls don't report progress from 0% to 100%.
+		// The Lore API calls don't report progress from 0% to 100%.
 		// Instead, there could be multiple sub operations that each report progress from 0% to 100%.
 		// To avoid a separate progress dialog from popping up for each sub operation, create a root one.
 	

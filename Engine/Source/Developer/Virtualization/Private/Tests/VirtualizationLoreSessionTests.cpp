@@ -471,7 +471,7 @@ struct FOfflineStore
 	/** False, with an info line, in a build without the Lore library. */
 	bool Open(FAutomationTestBase& Test)
 	{
-#if WITH_URC2
+#if WITH_LORE
 		FModuleManager::Get().LoadModule(TEXT("LoreCore"));
 		Globals.SetOffline(true);
 		FLoreStorageOpenArgs OpenArgs;

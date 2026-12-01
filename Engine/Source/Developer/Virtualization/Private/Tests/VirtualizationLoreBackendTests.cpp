@@ -785,8 +785,8 @@ bool FLoreBackendDefaultServiceTest::RunTest(const FString& Parameters)
 	// Initialize loads LoreCore, so Lore can be called wherever the build has it.
 	TestTrue(TEXT("Initialize loaded the LoreCore module"), FModuleManager::Get().IsModuleLoaded(TEXT("LoreCore")));
 	FString Reason;
-	TestEqual(TEXT("Lore is available where the build has it"), Production.IsAvailable(Reason), WITH_URC2 != 0);
-	TestEqual(TEXT("A reason exactly when it is not"), Reason.IsEmpty(), WITH_URC2 != 0);
+	TestEqual(TEXT("Lore is available where the build has it"), Production.IsAvailable(Reason), WITH_LORE != 0);
+	TestEqual(TEXT("A reason exactly when it is not"), Reason.IsEmpty(), WITH_LORE != 0);
 	return true;
 }
 

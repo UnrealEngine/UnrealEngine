@@ -81,11 +81,11 @@ public class Lore : ModuleRules
 			}
 
 			PublicDefinitions.Add($"LORE_LIBRARY_NAME=\"{DllStagedName}\"");
-			PublicDefinitions.Add("WITH_URC2=1");
+			PublicDefinitions.Add("WITH_LORE=1");
 		}
 		else
 		{
-			PublicDefinitions.Add("WITH_URC2=0");
+			PublicDefinitions.Add("WITH_LORE=0");
 		}
 		
 		// Allow the header to be included even if Lore is not used.
