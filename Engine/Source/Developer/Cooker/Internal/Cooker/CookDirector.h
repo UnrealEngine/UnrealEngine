@@ -267,6 +267,8 @@ private:
 	void RecreateWorkers();
 	/** Reduce memory settings, cpusettings, and anything else that needs to be shared with CookWorkers. */
 	void ActivateMachineResourceReduction();
+	/** Reduce this process's task threads to its share of the machine, if ActivateMachineResourceReduction has been called. */
+	void ReduceTaskThreads();
 	/** Number of physical cores each cook process is allowed; passed to CookWorkers as -PhysicalCoreLimit. */
 	int32 CalculateCoreLimit() const;
 	/** Construct the CookWorkerServers for RequestedCookWorkerCount workers. Called inside CommunicationLock. */
@@ -368,6 +370,7 @@ private:
 	int32 FinalIdleHeartbeatFence = -1;
 	bool bWorkersInitialized = false;
 	bool bHasReducedMachineResources = false;
+	bool bHasReducedTaskThreads = false;
 	bool bIsFirstAssignment = true;
 	bool bCookCompleteSent = false;
 	bool bWorkersStalled = false;

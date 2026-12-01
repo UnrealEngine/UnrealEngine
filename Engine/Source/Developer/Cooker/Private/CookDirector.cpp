@@ -498,6 +498,8 @@ void FCookDirector::AssignRequests(TArrayView<FPackageData*> Requests, TArray<FW
 		FScopeLock CommunicationScopeLock(&CommunicationLock);
 		TryInitializeWorkers(EStartCookByTheBookCheckPoint::PostComplete);
 	}
+	// The CookWorkers are idle until this first assignment, so the director had the machine's task threads until now.
+	ReduceTaskThreads();
 	LocalRemoteWorkers = CopyRemoteWorkers();;
 
 	WorkerIds.Reserve(LocalRemoteWorkers.Num() + 1);
@@ -1730,14 +1732,6 @@ void FCookDirector::ActivateMachineResourceReduction()
 	SavedResources.HyperThreadCount = HyperThreadCount;
 
 	int32 CoreIncludingHyperthreadsLimit = CoreLimit * NumberOfHyperThreadsPerCore;
-	int32 NumberOfWorkers = FMath::Max(CoreLimit - 1, 1) * NumberOfHyperThreadsPerCore;
-
-	// Update the number of Cores and WorkerThreads for this process
-	check(IsInGameThread());
-	int32 NumForegroundWorkers = FMath::Min<uint32>(GNumForegroundWorkers, NumberOfWorkers);
-	int32 NumBackgroundWorkers = FMath::Max(1, NumberOfWorkers - NumForegroundWorkers);
-	NumForegroundWorkers = FMath::Max(1, NumberOfWorkers - NumBackgroundWorkers);
-	LowLevelTasks::FScheduler::Get().RestartWorkers(NumForegroundWorkers, NumBackgroundWorkers);
 
 	// Update the number of ShaderCompilerWorkers that can be launched
 	COTFS.OnMachineResourcesChanged(CoreLimit, CoreIncludingHyperthreadsLimit);
@@ -1746,6 +1740,25 @@ void FCookDirector::ActivateMachineResourceReduction()
 		NumberOfCores, CoreLimit);
 	UE_LOGF(LogCook, Display, "CookMultiprocess changed number of hyperthreads from %d to %d.",
 		HyperThreadCount, CoreIncludingHyperthreadsLimit);
+}
+
+void FCookDirector::ReduceTaskThreads()
+{
+	if (!bHasReducedMachineResources || bHasReducedTaskThreads)
+	{
+		return;
+	}
+	bHasReducedTaskThreads = true;
+
+	check(IsInGameThread());
+	int32 NumberOfHyperThreadsPerCore = FPlatformMisc::NumberOfCoresIncludingHyperthreads() / FPlatformMisc::NumberOfCores();
+	int32 NumberOfWorkers = FMath::Max(CoreLimit - 1, 1) * NumberOfHyperThreadsPerCore;
+	int32 NumForegroundWorkers = FMath::Min<uint32>(GNumForegroundWorkers, NumberOfWorkers);
+	int32 NumBackgroundWorkers = FMath::Max(1, NumberOfWorkers - NumForegroundWorkers);
+	NumForegroundWorkers = FMath::Max(1, NumberOfWorkers - NumBackgroundWorkers);
+	LowLevelTasks::FScheduler::Get().RestartWorkers(NumForegroundWorkers, NumBackgroundWorkers);
+
+	UE_LOGF(LogCook, Display, "CookMultiprocess changed number of task threads to %d.", NumberOfWorkers);
 }
 
 int32 FCookDirector::CalculateCoreLimit() const
@@ -1782,10 +1795,14 @@ void FCookDirector::DeactivateMachineResourceReduction()
 	UE_LOGF(LogCook, Display, "CookMultiprocess restored CookSettings for Memory:%ls",
 		*COTFS.GetCookSettingsForMemoryLogText());
 
-	check(IsInGameThread());
-	// Calling RestartWorkers with no arguments calculates NumForegroundWorkers and NumBackgroundWorkers based on the
-	// number of cores reported by FPlatformMisc; this is what we want for the restored-to-single-process worker state.
-	LowLevelTasks::FScheduler::Get().RestartWorkers();
+	if (bHasReducedTaskThreads)
+	{
+		bHasReducedTaskThreads = false;
+		check(IsInGameThread());
+		// Calling RestartWorkers with no arguments calculates NumForegroundWorkers and NumBackgroundWorkers based on the
+		// number of cores reported by FPlatformMisc; this is what we want for the restored-to-single-process worker state.
+		LowLevelTasks::FScheduler::Get().RestartWorkers();
+	}
 
 	COTFS.OnMachineResourcesChanged(SavedResources.NumberOfCores, SavedResources.HyperThreadCount);
 
