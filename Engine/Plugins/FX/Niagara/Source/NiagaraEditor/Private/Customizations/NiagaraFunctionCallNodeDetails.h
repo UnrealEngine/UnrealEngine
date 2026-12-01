@@ -7,6 +7,8 @@
 #include "NiagaraTypes.h"
 #include "NiagaraGraph.h"
 
+class UNiagaraNodeFunctionCall;
+
 /** This customization sets up a custom details panel for the function call node in the niagara module graph. */
 class FNiagaraFunctionCallNodeDetails : public IDetailCustomization
 {
@@ -17,7 +19,10 @@ public:
 	
 	/** IDetailCustomization interface */
 	virtual void CustomizeDetails( IDetailLayoutBuilder& DetailBuilder ) override;
-	
+
+	/** The node's selected script version as "Major.Minor", or a missing-version label when the script no longer has it. */
+	static FText GetSelectedVersionText(const UNiagaraNodeFunctionCall& FunctionCallNode);
+
 private:
 	TWeakObjectPtr<class UNiagaraNodeFunctionCall> Node;
 

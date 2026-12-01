@@ -3,9 +3,14 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "CQTest.h"
+#include "Customizations/NiagaraFunctionCallNodeDetails.h"
 #include "Editor.h"
+#include "IDetailsView.h"
+#include "Modules/ModuleManager.h"
+#include "PropertyEditorModule.h"
 #include "NiagaraEditorTestUtilities.h"
 #include "NiagaraGraph.h"
+#include "NiagaraNodeFunctionCall.h"
 #include "NiagaraScript.h"
 #include "NiagaraScriptSource.h"
 #include "NiagaraVersionMetaData.h"
@@ -62,6 +67,40 @@ TEST_CLASS_WITH_FLAGS(NiagaraScriptVersioningTests, "Niagara.Editor.Scripts.Vers
 		ASSERT_THAT(IsNotNull(UndoneVersion));
 		ASSERT_THAT(IsTrue(UndoneVersion->bIsVisibleInVersionSelector, TEXT("Undo should restore the version's visibility.")));
 		ASSERT_THAT(IsFalse(FNiagaraScriptToolkit::HasUnappliedChanges(*OriginalScript, *EditedScript), TEXT("Undo should leave no unapplied changes.")));
+	}
+
+	// UE-354333
+	TEST_METHOD(FunctionCallDetails_SelectedVersionRemoved_ShowsMissingVersion)
+	{
+		FNiagaraEditorTestUtilities::FScopedTestTransactionBuffer Transactions;
+
+		TStrongObjectPtr<UNiagaraScript> CalledScript(NewObject<UNiagaraScript>(GetTransientPackage(), NAME_None, RF_Transactional));
+		CalledScript->Usage = ENiagaraScriptUsage::Module;
+		UNiagaraScriptSource* ScriptSource = NewObject<UNiagaraScriptSource>(CalledScript.Get(), NAME_None, RF_Transactional);
+		ScriptSource->NodeGraph = NewObject<UNiagaraGraph>(ScriptSource, NAME_None, RF_Transactional);
+		CalledScript->SetSource(ScriptSource, FGuid());
+		CalledScript->EnableVersioning();
+		const FGuid SelectedVersion = CalledScript->AddNewVersion(2, 3);
+
+		UNiagaraGraph* CallingGraph = NewObject<UNiagaraGraph>(GetTransientPackage(), NAME_None, RF_Transient);
+		UNiagaraNodeFunctionCall* FunctionCallNode = NewObject<UNiagaraNodeFunctionCall>(CallingGraph, NAME_None, RF_Transient);
+		FunctionCallNode->FunctionScript = CalledScript.Get();
+		FunctionCallNode->SelectedScriptVersion = SelectedVersion;
+		ASSERT_THAT(AreEqual(FString(TEXT("2.3")), FNiagaraFunctionCallNodeDetails::GetSelectedVersionText(*FunctionCallNode).ToString()));
+
+		// As when the script is reloaded without the version the node was saved with
+		CalledScript->DeleteVersion(SelectedVersion);
+		ASSERT_THAT(IsNull(FunctionCallNode->GetScriptData()));
+		const FText MissingVersion = NSLOCTEXT("NiagaraFunctionCallNodeDetails", "NiagaraFunctionMissingVersion", "Missing version");
+		ASSERT_THAT(AreEqual(MissingVersion.ToString(), FNiagaraFunctionCallNodeDetails::GetSelectedVersionText(*FunctionCallNode).ToString()));
+
+		// Customizing the node's details in this state used to crash or ensure
+		FDetailsViewArgs DetailsViewArgs;
+		DetailsViewArgs.bAllowSearch = false;
+		DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
+		TSharedRef<IDetailsView> DetailsView = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor").CreateDetailView(DetailsViewArgs);
+		DetailsView->SetObject(FunctionCallNode, true);
+		DetailsView->SetObject(nullptr);
 	}
 };
 

@@ -54,13 +54,8 @@ void FNiagaraFunctionCallNodeDetails::CustomizeDetails(IDetailLayoutBuilder& Det
 		DetailBuilder.EditCategory(SwitchCategoryName).SetCategoryVisibility(false);
 	}
 
-	UNiagaraGraph* CalledGraph = Node->GetCalledGraph();
-	if (!CalledGraph)
-	{
-		return;
-	}
-
-	if (Node->FunctionScript->IsVersioningEnabled())
+	// Before the called graph check, which fails for a node selecting a missing version that needs this row to pick a valid one
+	if (Node->FunctionScript != nullptr && Node->FunctionScript->IsVersioningEnabled())
 	{
 		IDetailCategoryBuilder& CategoryBuilder = DetailBuilder.EditCategory(VersionCategoryName);
 		FDetailWidgetRow& Row = CategoryBuilder.AddCustomRow(LOCTEXT("NiagaraFunctionVersionCategoryFilterText", "Version Details"));
@@ -85,11 +80,17 @@ void FNiagaraFunctionCallNodeDetails::CustomizeDetails(IDetailLayoutBuilder& Det
 	            .Font(IDetailLayoutBuilder::GetDetailFont())
 	            .Text_Lambda([this]()
 	            {
-		            FVersionedNiagaraScriptData* ScriptData = Node->GetScriptData();
-		            return FText::Format(FText::FromString("{0}.{1}"), ScriptData->Version.MajorVersion, ScriptData->Version.MinorVersion);
+		            return Node.IsValid() ? GetSelectedVersionText(*Node) : FText();
 	            })
 			]
 		];
+	}
+
+	// Asking for the called graph of a missing version ensures
+	UNiagaraGraph* CalledGraph = Node->GetScriptData() != nullptr ? Node->GetCalledGraph() : nullptr;
+	if (!CalledGraph)
+	{
+		return;
 	}
 
 	// For each static switch value inside the function graph we add a checkbox row to allow the user to propagate it up in the call hierarchy.
@@ -213,6 +214,10 @@ TSharedRef<SWidget> FNiagaraFunctionCallNodeDetails::OnGetVersionMenuContent()
 {
 	const bool bShouldCloseWindowAfterMenuSelection = true;
 	FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, nullptr);
+	if (!Node.IsValid() || Node->FunctionScript == nullptr)
+	{
+		return MenuBuilder.MakeWidget();
+	}
 
 	TArray<FNiagaraAssetVersion> AssetVersions = Node->FunctionScript->GetAllAvailableVersions();
 	for (FNiagaraAssetVersion& Version : AssetVersions)
@@ -224,7 +229,7 @@ TSharedRef<SWidget> FNiagaraFunctionCallNodeDetails::OnGetVersionMenuContent()
 		FVersionedNiagaraScriptData* ScriptData = Node->FunctionScript->GetScriptData(Version.VersionGuid);
 		
 		FText Tooltip = LOCTEXT("NiagaraFunctionCallNodeSelectVersion", "Select this script version to use by the function call node");
-		if (!ScriptData->VersionChangeDescription.IsEmpty())
+		if (ScriptData != nullptr && !ScriptData->VersionChangeDescription.IsEmpty())
 		{
 			Tooltip = FText::Format(LOCTEXT("NiagaraSelectVersionChangelist_Tooltip", "Select this script version to use by the function call node. Change description for this version:\n{0}"), ScriptData->VersionChangeDescription);
 		}
@@ -259,12 +264,27 @@ void FNiagaraFunctionCallNodeDetails::SwitchToVersion(FNiagaraAssetVersion Versi
 
 bool FNiagaraFunctionCallNodeDetails::IsVersionSelected(FNiagaraAssetVersion Version) const
 {
+	if (!Node.IsValid() || Node->FunctionScript == nullptr)
+	{
+		return false;
+	}
 	return Node->SelectedScriptVersion == Version.VersionGuid || (!Node->SelectedScriptVersion.IsValid() && Version == Node->FunctionScript->GetExposedVersion());
+}
+
+FText FNiagaraFunctionCallNodeDetails::GetSelectedVersionText(const UNiagaraNodeFunctionCall& FunctionCallNode)
+{
+	// A reloaded script may no longer have the version this node was saved with
+	const FVersionedNiagaraScriptData* ScriptData = FunctionCallNode.GetScriptData();
+	if (ScriptData == nullptr)
+	{
+		return LOCTEXT("NiagaraFunctionMissingVersion", "Missing version");
+	}
+	return FText::Format(FText::FromString("{0}.{1}"), ScriptData->Version.MajorVersion, ScriptData->Version.MinorVersion);
 }
 
 FText FNiagaraFunctionCallNodeDetails::GetVersionMenuLabel(FNiagaraAssetVersion Version) const
 {
-	bool bIsExposed = Version == Node->FunctionScript->GetExposedVersion();
+	const bool bIsExposed = Node.IsValid() && Node->FunctionScript != nullptr && Version == Node->FunctionScript->GetExposedVersion();
 	return FText::Format(FText::FromString("{0}.{1} {2}"), Version.MajorVersion, Version.MinorVersion, bIsExposed ? LOCTEXT("NiagaraExposedVersionHint", "(exposed)") : FText());
 }
 
