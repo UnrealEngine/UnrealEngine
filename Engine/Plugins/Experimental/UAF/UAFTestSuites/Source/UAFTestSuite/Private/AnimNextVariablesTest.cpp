@@ -866,6 +866,11 @@ bool FFunctions_UndoRedoFunctionOpenInWorkspace::RunTest(const FString& InParame
 		FirstFocus != nullptr && FirstFocus == EditorData->GetEditorObjectForRigVMGraph(Function->GetContainedGraph()));
 
 	UE_RETURN_ON_ERROR(GEditor->UndoTransaction(), "FFunctions_UndoRedoFunctionOpenInWorkspace -> Undo failed");
+	// Fills the lazy model cache like UI queries do while undone; Serialize must drop it on redo.
+	if (const URigVMEdGraph* UndoneEdGraph = Cast<URigVMEdGraph>(FirstFocus))
+	{
+		UndoneEdGraph->GetModel();
+	}
 	UE_RETURN_ON_ERROR(GEditor->RedoTransaction(), "FFunctions_UndoRedoFunctionOpenInWorkspace -> Redo failed");
 
 	URigVMLibraryNode* RestoredFunction = EditorData->GetRigVMClient()->GetFunctionLibrary()->FindFunction(TEXT("NewFunction"));

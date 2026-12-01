@@ -168,6 +168,11 @@ void URigVMEdGraph::Serialize(FArchive& Ar)
 		{
 			Schema = URigVMEdGraphSchema::StaticClass();
 		}
+
+#if WITH_EDITOR
+		// Undo/redo can restore a different model path, so the cached model may be stale.
+		CachedModelGraph.Reset();
+#endif
 	}
 }
 #endif
