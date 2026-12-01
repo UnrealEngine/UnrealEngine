@@ -88,17 +88,18 @@ void FCompileSession::Execute(const TCompileHandleUntyped& Target)
 			{
 				const FIoHash OwnIdentity = MakeHandleIdentity(Executing->Record.Request.Identity, Index);
 
-				// A forwarded handle may not have a value yet.
-				const FIoHash ForwardedTo = GetDataItemForward(OwnIdentity);
-				const bool bBound = !ForwardedTo.IsZero() || GetDataItemState(OwnIdentity) == EDataItemState::Finalized;
-				if (!bBound)
+				// The handle's own state: one that was forwarded may not have a value yet.
+				const FHandleEntry& OwnHandle = GetHandleEntry(OwnIdentity);
+				const FIoHash ForwardedTo = OwnHandle.ForwardedTo;
+				const bool bFinalized = OwnHandle.State == EDataItemState::Finalized;
+				if (!bFinalized)
 				{
 					// Logged first: a failed check prints nothing in this host.
 					const FQueryRegistration* Registration = FindQueryRegistrationByBaseIdentity(Executing->Record.Request.BaseIdentity);
-					UE_LOGF(LogVerseCompileSession, Error, "Query %hs returned without finalizing or forwarding its handle %u, %ls.",
+					UE_LOGF(LogVerseCompileSession, Error, "Query %hs returned without finalizing its handle %u, %ls.",
 						Registration != nullptr ? Registration->Name : "<unregistered>", Index, *LexToString(OwnIdentity));
 				}
-				check(bBound);
+				check(bFinalized);
 
 				Result.HandleForwards.Add(ForwardedTo);
 				Result.HandleContentHashes.Add(ForwardedTo.IsZero() ? GetDataItemContentHash(OwnIdentity) : FIoHash());
@@ -226,7 +227,7 @@ void FCompileSession::FinalizeDataItem(const FIoHash& Identity, void* Object, co
 {
 	check(Object != nullptr && Type != nullptr);
 
-	FHandleEntry& Handle = GetUnboundHandleEntry(Identity);
+	FHandleEntry& Handle = GetPendingHandleEntry(Identity);
 
 	Handle.Type = Type;
 	Handle.SchemaHash = Type->GetSchemaHash();
@@ -254,7 +255,7 @@ void FCompileSession::FinalizeDataItem(const FIoHash& Identity, void* Object, co
 
 void FCompileSession::FinalizeDataItemBytes(const FIoHash& Identity, TArray64<uint8>&& Bytes)
 {
-	FHandleEntry& Handle = GetUnboundHandleEntry(Identity);
+	FHandleEntry& Handle = GetPendingHandleEntry(Identity);
 
 	FinalizeWithContent(Handle, MoveTemp(Bytes));
 }
@@ -272,14 +273,14 @@ void FCompileSession::FinalizeWithContent(FHandleEntry& Handle, TArray64<uint8>&
 
 void FCompileSession::FinalizeEmptyDataItem(const FIoHash& Identity)
 {
-	FHandleEntry& Handle = GetUnboundHandleEntry(Identity);
+	FHandleEntry& Handle = GetPendingHandleEntry(Identity);
 
 	Handle.State = EDataItemState::Finalized;
 }
 
 void FCompileSession::ForwardDataItem(const FIoHash& Identity, const FIoHash& Target)
 {
-	FHandleEntry& Handle = GetUnboundHandleEntry(Identity);
+	FHandleEntry& Handle = GetPendingHandleEntry(Identity);
 
 	for (FIoHash Link = Target; !Link.IsZero(); Link = GetHandleEntry(Link).ForwardedTo)
 	{
@@ -287,6 +288,7 @@ void FCompileSession::ForwardDataItem(const FIoHash& Identity, const FIoHash& Ta
 	}
 
 	Handle.ForwardedTo = Target;
+	Handle.State = EDataItemState::Finalized;
 }
 
 FIoHash FCompileSession::GetDataItemForward(const FIoHash& Identity)
@@ -363,10 +365,10 @@ FHandleEntry& FCompileSession::GetHandleEntry(const FIoHash& Identity)
 	return *Handle;
 }
 
-FHandleEntry& FCompileSession::GetUnboundHandleEntry(const FIoHash& Identity)
+FHandleEntry& FCompileSession::GetPendingHandleEntry(const FIoHash& Identity)
 {
 	FHandleEntry& Handle = GetHandleEntry(Identity);
-	checkf(Handle.State == EDataItemState::Pending && Handle.ForwardedTo.IsZero(), TEXT("Handle %ls was finalized or forwarded twice."), *LexToString(Identity));
+	checkf(Handle.State == EDataItemState::Pending, TEXT("Handle %ls was finalized twice."), *LexToString(Identity));
 	return Handle;
 }
 
@@ -501,17 +503,11 @@ void FCompileSession::AdvanceSuspectChecks()
 			{
 				const FIoHash Identity = MakeHandleIdentity(Record.Request.Identity, HandleIndex);
 				FHandleEntry& Handle = GetHandleEntry(Identity);
-				check(Handle.State == EDataItemState::Pending && Handle.ForwardedTo.IsZero());
+				check(Handle.State == EDataItemState::Pending);
 
-				if (Result.HandleForwards[HandleIndex].IsZero())
-				{
-					Handle.ContentHash = Result.HandleContentHashes[HandleIndex];
-					Handle.State = EDataItemState::Finalized;
-				}
-				else
-				{
-					Handle.ForwardedTo = Result.HandleForwards[HandleIndex];
-				}
+				Handle.ContentHash = Result.HandleContentHashes[HandleIndex];
+				Handle.ForwardedTo = Result.HandleForwards[HandleIndex];
+				Handle.State = EDataItemState::Finalized;
 				BoundIdentities.Add(Identity);
 			}
 

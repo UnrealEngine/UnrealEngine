@@ -15,6 +15,8 @@ class ICompileFileSystem;
 
 struct FHandleEntry
 {
+	// Finalized once the handle is bound: to a value, to nothing, or to a forward.
+	// Whether it can be read is the state at the end of the forwarding chain, see GetDataItemState.
 	EDataItemState State = EDataItemState::Pending;
 
 	FIoHash ProducingQuery;
@@ -120,8 +122,8 @@ private:
 	void CreateHandle(const FIoHash& Identity, const FIoHash& ProducingQuery);
 	FHandleEntry& GetHandleEntry(const FIoHash& Identity);
 
-	// Asserts that the handle is neither finalized nor forwarded
-	FHandleEntry& GetUnboundHandleEntry(const FIoHash& Identity);
+	// Asserts that the handle is not finalized
+	FHandleEntry& GetPendingHandleEntry(const FIoHash& Identity);
 
 	// The entry at the end of the forwarding chain
 	FHandleEntry& GetForwardedHandleEntry(const FIoHash& Identity);

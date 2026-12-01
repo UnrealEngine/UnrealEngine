@@ -181,7 +181,7 @@ public:
 	virtual void FinalizeEmptyDataItem(const FIoHash& Identity) = 0;
 
 	/**
-	 * Unbound to forwarded: the slot gets no value, and reads of it go to Target. Target may be pending or forwarded itself.
+	 * Pending to finalized, with a forward: the slot gets no value, and reads of it go to Target. Target may be pending or forwarded itself.
 	 * The accessors below, except the producing query, read the slot at the end of the forwarding chain.
 	 */
 	virtual void ForwardDataItem(const FIoHash& Identity, const FIoHash& Target) = 0;
