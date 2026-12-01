@@ -1153,6 +1153,8 @@ void FEngineLoop::Exit()
 #if WITH_ENGINE	
 	// Reset any in progress PSO compile requests, reduces pipelinestatecache task wait time.
 	ClearMaterialPSORequests();
+	// A collection task can release precached PSOs after PipelineStateCache::Shutdown; WaitForAllTasks only waits for compiles.
+	WaitForPendingMaterialPSOCollectionTasks();
 #endif
 
 	// Wait for any pending tasks to complete.
