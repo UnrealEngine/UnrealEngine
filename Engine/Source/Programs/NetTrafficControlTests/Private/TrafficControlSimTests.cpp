@@ -20,7 +20,8 @@
  */
 namespace
 {
-	using UE::Net::FCongestionController;
+	// The controller with the connection's round-trip tracker.
+	using FCongestionController = UE::Net::FTestCongestionController;
 	using UE::Net::FPacketId;
 	using Util = UE::Net::FCongestionControllerTestUtil;
 

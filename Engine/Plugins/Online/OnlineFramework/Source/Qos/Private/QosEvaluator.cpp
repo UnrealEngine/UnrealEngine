@@ -188,6 +188,8 @@ void UQosEvaluator::OnEchoManyCompleted(FIcmpEchoManyCompleteResult FinalResult,
 				++FamilyStats.NumResponses;
 				FamilyStats.TotalPingMs += PingInMs;
 				FamilyStats.MinPingMs = FMath::Min(FamilyStats.MinPingMs, PingInMs);
+				int32& AddressMinPingMs = FamilyStats.MinPingMsByAddress.FindOrAdd(Result.ResolvedAddress, UNREACHABLE_PING);
+				AddressMinPingMs = FMath::Min(AddressMinPingMs, PingInMs);
 			}
 
 			if (QosStats.IsValid())

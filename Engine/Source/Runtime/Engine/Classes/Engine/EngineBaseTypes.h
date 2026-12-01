@@ -13,6 +13,7 @@
 #include "UObject/Class.h"
 #include "UObject/WeakObjectPtr.h"
 #include "Misc/CoreMisc.h"
+#include "HostPort.h"
 #include "Net/Core/Connection/NetEnums.h"
 #include <atomic>
 
@@ -845,7 +846,8 @@ struct FURL
 	UPROPERTY()
 	FString Protocol;
 
-	// Optional hostname, i.e. "204.157.115.40" or "unreal.epicgames.com", blank if local.
+	// Optional hostname, i.e. "204.157.115.40" or "unreal.epicgames.com", blank if local. May be a comma-separated list of endpoints: see HasHostList
+	// and GetHostEntries.
 	UPROPERTY()
 	FString Host;
 
@@ -959,6 +961,12 @@ struct FURL
 	 * Prepares the Host and Port values into a standards compliant string
 	 */
 	ENGINE_API FString GetHostPortString() const;
+
+	/** Whether Host is a comma-separated list of endpoints rather than one host. */
+	[[nodiscard]] ENGINE_API bool HasHostList() const;
+
+	/** The endpoints named by Host, one per comma-separated entry (brackets stripped); an entry without a port takes Port. */
+	[[nodiscard]] ENGINE_API TArray<UE::Net::FHostPort> GetHostEntries() const;
 
 	/**
 	 * Serializes a FURL to or from an archive.

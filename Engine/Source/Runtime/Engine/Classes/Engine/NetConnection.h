@@ -59,6 +59,7 @@ enum class EEngineNetworkRuntimeFeatures : uint16;
 namespace UE::Net
 {
 	class FCongestionController;
+	class FRoundTripTime;
 	class FNetPing;
 	class FNetConnectionFaultRecovery;
 	struct FStatelessHandshakeFailureInfo;
@@ -701,6 +702,9 @@ public:
 	{
 		return ConnectionHandle;
 	}
+
+	/** Round-trip estimates from this connection's acknowledgements, sampled whether or not congestion control is enabled. */
+	[[nodiscard]] ENGINE_API const UE::Net::FRoundTripTime& GetRoundTripTime() const;
 
 	UE_DEPRECATED(5.6, "Use GetConnectionHandle() instead")
 	uint32 GetConnectionId() const
@@ -2088,6 +2092,7 @@ private:
 	 */
 	void TryClosePendingGracefulClose();
 
+	TUniquePtr<UE::Net::FRoundTripTime> RoundTripTime;
 	TUniquePtr<UE::Net::FCongestionController> CongestionController;
 
 protected:

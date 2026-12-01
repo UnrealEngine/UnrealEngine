@@ -10,6 +10,53 @@ void FInternetAddr::DumpAddrData() const
 	UE_LOGF(LogSockets, Log, "Dumping Addr Data : Addr = %ls Protocol = %ls Port = %i PlatformPort = %i", *ToString(true), *GetProtocolType().ToString(), GetPort(), GetPlatformPort());
 }
 
+bool FInternetAddr::IsIPv4Mapped(const TConstArrayView<uint8> RawAddress)
+{
+	if (RawAddress.Num() != 16 || RawAddress[10] != 0xff || RawAddress[11] != 0xff)
+	{
+		return false;
+	}
+	for (int32 Index = 0; Index < 10; ++Index)
+	{
+		if (RawAddress[Index] != 0)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+FString FInternetAddr::ToStringWithZone() const
+{
+	const uint32 ScopeId = GetScopeId();
+	return ScopeId == 0 ? ToString(false) : FString::Printf(TEXT("%s%%%u"), *ToString(false), ScopeId);
+}
+
+bool FInternetAddr::IsLinkLocal() const
+{
+	// An implementation without bytes to view describes them through GetRawIp.
+	TArray<uint8> Copied;
+	TConstArrayView<uint8> Raw = ViewRawAddress();
+	if (Raw.IsEmpty())
+	{
+		Copied = GetRawIp();
+		Raw = Copied;
+	}
+	if (Raw.Num() == 4)
+	{
+		return Raw[0] == 169 && Raw[1] == 254;
+	}
+	if (Raw.Num() == 16)
+	{
+		if (IsIPv4Mapped(Raw))
+		{
+			return Raw[12] == 169 && Raw[13] == 254;
+		}
+		return Raw[0] == 0xfe && (Raw[1] & 0xc0) == 0x80;
+	}
+	return false;
+}
+
 /**
  * Sets the address to return to the caller
  *

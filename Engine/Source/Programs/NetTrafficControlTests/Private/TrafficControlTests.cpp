@@ -12,7 +12,8 @@
 
 namespace
 {
-	using UE::Net::FCongestionController;
+	// The controller with the connection's round-trip tracker.
+	using FCongestionController = UE::Net::FTestCongestionController;
 	using UE::Net::FPacketId;
 	using UE::Net::FRoundTripTime;
 	using Util = UE::Net::FCongestionControllerTestUtil;
@@ -598,7 +599,7 @@ TEST_CASE("Net::TrafficControl::WindowBound", "[Net][TrafficControl]")
 		// On wall time a quiet period would expire the measurement taken before it.
 		FCongestionController Controller = Util::Make();
 		Util::Window(Controller) = 10 * SegmentBytes;
-		Util::IsAppLimited(Controller) = true;
+		Util::SetAppLimited(Controller, true);
 		Util::AppLimitedSince(Controller) = StartSeconds;
 		Util::TotalAppLimited(Controller) = 0.0;
 
@@ -689,7 +690,7 @@ TEST_CASE("Net::TrafficControl::WindowBound", "[Net][TrafficControl]")
 		FCongestionController Controller = Util::Make();
 		Util::Window(Controller) = 20 * SegmentBytes;
 		Util::IsCwndBound(Controller) = true;
-		Util::IsAppLimited(Controller) = false;
+		Util::SetAppLimited(Controller, false);
 
 		Util::BytesInFlight(Controller) = 4 * SegmentBytes;
 		Util::UpdateBoundedness(Controller, StartSeconds + 1.0, /*bIsSendOpportunity*/ false);
@@ -710,7 +711,7 @@ TEST_CASE("Net::TrafficControl::WindowBound", "[Net][TrafficControl]")
 	{
 		FCongestionController Controller = Util::Make();
 		Util::Window(Controller) = 20 * SegmentBytes;
-		Util::IsAppLimited(Controller) = false;
+		Util::SetAppLimited(Controller, false);
 		Util::TotalAppLimited(Controller) = 0.0;
 
 		// Acks at the start of the frame, the flush at the end of it.
@@ -810,7 +811,7 @@ TEST_CASE("Net::TrafficControl::PipeAckRetention", "[Net][TrafficControl]")
 		// The hold works through the bound state: a flow delivering far below what it proved is application limited in effect.
 		FCongestionController Controller = MakeProvenFlow(4);
 		Util::BytesInFlight(Controller) = 64 * SegmentBytes;
-		Util::IsAppLimited(Controller) = false;
+		Util::SetAppLimited(Controller, false);
 
 		Util::UpdatePipeACKRetention(Controller, StartSeconds + 0.2);
 		Util::UpdateBoundedness(Controller, StartSeconds + 0.2, /*bIsSendOpportunity*/ false);
@@ -825,7 +826,7 @@ TEST_CASE("Net::TrafficControl::PipeAckRetention", "[Net][TrafficControl]")
 	{
 		// Otherwise one full flush during a quiet stretch restarts the clock.
 		FCongestionController Controller = MakeProvenFlow(4);
-		Util::IsAppLimited(Controller) = true;
+		Util::SetAppLimited(Controller, true);
 		Util::AppLimitedSince(Controller) = StartSeconds;
 
 		Util::UpdatePipeACKRetention(Controller, StartSeconds + 0.2);
@@ -1024,25 +1025,26 @@ TEST_CASE("Net::TrafficControl::BDPCap", "[Net][TrafficControl]")
 
 	SECTION("A round-trip sample taken while pushing on a limit counts only if it lowers MinRTT")
 	{
-		// Covers the flag ConsiderPacketRTT passes; the MinRTT sections call AddSample directly.
+		// Covers the app-limited state read when the pending sample commits; the MinRTT sections call AddSample directly.
 		FCongestionController Controller = Util::Make();
 		Util::Window(Controller) = 40 * SegmentBytes;
 
 		Controller.OnSend(FPacketId(1), SegmentBytes, /*bContainsData*/ true, StartSeconds);
-		Util::IsAppLimited(Controller) = true;
+		Util::SetAppLimited(Controller, true);
 		Controller.OnAck(FPacketId(1), StartSeconds + 0.2);
-		REQUIRE(Util::RTT(Controller).GetMinRTT() > FTimespan::FromMilliseconds(150));
 
-		// Slower, under load: not a measurement, so the age keeps counting from the first sample.
+		// Slower, under load: not a measurement, so the age keeps counting from the first sample. The first sample commits with this send.
 		Controller.OnSend(FPacketId(2), SegmentBytes, /*bContainsData*/ true, StartSeconds + 0.3);
-		Util::IsAppLimited(Controller) = false;
+		REQUIRE(FMath::IsNearlyEqual(Util::RTT(Controller).GetMinRTT().GetTotalMilliseconds(), 200.0, 1.0));
+		Util::SetAppLimited(Controller, false);
 		Controller.OnAck(FPacketId(2), StartSeconds + 0.55);
 		Controller.OnFlushEnd(StartSeconds + 0.55);
 		CHECK(FMath::IsNearlyEqual(Util::RTT(Controller).GetMinRTTAge(StartSeconds + 0.55).GetTotalSeconds(), 0.35, 1e-3));
 
 		// Faster, under load: taken.
 		Controller.OnSend(FPacketId(3), SegmentBytes, /*bContainsData*/ true, StartSeconds + 0.6);
-		Util::IsAppLimited(Controller) = false; // the send re-latches the flag
+		// The send re-latches the flag.
+		Util::SetAppLimited(Controller, false);
 		Controller.OnAck(FPacketId(3), StartSeconds + 0.65);
 		Controller.OnFlushEnd(StartSeconds + 0.65); // the tick's sample is committed once its acknowledgements are in
 		CHECK(Util::RTT(Controller).GetMinRTT() < FTimespan::FromMilliseconds(100));
@@ -3199,7 +3201,7 @@ TEST_CASE("Net::TrafficControl::RateCruise", "[Net][TrafficControl]")
 		REQUIRE(Util::ProbeSentLastInterval(Controller));
 
 		Rate.AddBytes(35000);
-		Util::IsAppLimited(Controller) = true;
+		Util::SetAppLimited(Controller, true);
 		Util::EndPipeACKSamplePeriod(Controller, StartSeconds + 0.6);
 		CHECK_FALSE(Util::ProbingBandwidth(Controller));
 	}
@@ -3222,7 +3224,7 @@ TEST_CASE("Net::TrafficControl::RateCruise", "[Net][TrafficControl]")
 		CHECK_FALSE(Util::ProbingBandwidth(Controller));
 
 		// The same flow pushing on a limit probes at once.
-		Util::IsAppLimited(Controller) = false;
+		Util::SetAppLimited(Controller, false);
 		Util::EndPipeACKSamplePeriod(Controller, StartSeconds + 0.2);
 		CHECK(Util::ProbingBandwidth(Controller));
 	}
@@ -3381,14 +3383,14 @@ TEST_CASE("Net::TrafficControl::RateCruise", "[Net][TrafficControl]")
 		MakeStartup(Controller, Now);
 		StartupInterval(Controller, Now, 25000);
 
-		Util::IsAppLimited(Controller) = true;
+		Util::SetAppLimited(Controller, true);
 		for (int32 Index = 0; Index < 5; ++Index)
 		{
 			StartupInterval(Controller, Now, 25000); // measuring demand, not the path
 		}
 		CHECK(Util::InStartup(Controller));
 
-		Util::IsAppLimited(Controller) = false;
+		Util::SetAppLimited(Controller, false);
 		for (int32 Index = 0; Index < 3; ++Index)
 		{
 			StartupInterval(Controller, Now, 25000);

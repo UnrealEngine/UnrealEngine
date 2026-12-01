@@ -202,6 +202,15 @@ FAddressInfoResult FSocketSubsystemBSD::GetAddressInfo(const TCHAR* HostName, co
 			}
 		}
 		freeaddrinfo(AddrInfoHead);
+		if (ProtocolTypeName == NAME_None)
+		{
+			// The default socket family first, for callers that take the first result into a socket of that family.
+			const FName FirstFamily = GetDefaultSocketProtocolFamily();
+			AddrQueryResult.Results.StableSort([FirstFamily](const FAddressInfoResultData& A, const FAddressInfoResultData& B)
+			{
+				return A.AddressProtocolName == FirstFamily && B.AddressProtocolName != FirstFamily;
+			});
+		}
 	}
 	else
 	{
@@ -215,6 +224,29 @@ FAddressInfoResult FSocketSubsystemBSD::GetAddressInfo(const TCHAR* HostName, co
 
 TSharedPtr<FInternetAddr> FSocketSubsystemBSD::GetAddressFromString(const FString& InAddress)
 {
+#if PLATFORM_HAS_BSD_IPV6_SOCKETS
+	// A zone identifier ("fe80::1%eth0", RFC 4007) needs GetAddressInfo rather than inet_pton: getaddrinfo maps it to the interface index
+	// (RFC 9844 § 5).
+	if (InAddress.Contains(TEXT("%")))
+	{
+		const FAddressInfoResult Result = GetAddressInfo(*InAddress, nullptr, EAddressInfoFlags::NoResolveHost | EAddressInfoFlags::NoResolveService, NAME_None);
+		if (Result.ReturnCode == SE_NO_ERROR && !Result.Results.IsEmpty())
+		{
+			return Result.Results[0].Address;
+		}
+		if (Result.ReturnCode == SE_NO_ERROR)
+		{
+			// A zone that names no interface is an error from getaddrinfo; success with nothing left means IPv6 addresses were filtered out.
+			UE_LOGF(LogSockets, Warning, "Could not serialize %ls: IPv6 is disabled", *InAddress);
+		}
+		else
+		{
+			UE_LOGF(LogSockets, Warning, "Could not serialize %ls, got error code %ls [%d]", *InAddress, GetSocketError(Result.ReturnCode), Result.ReturnCode);
+		}
+		return nullptr;
+	}
+#endif
+
 	sockaddr_storage NetworkBuffer;
 	FMemory::Memzero(NetworkBuffer);
 
@@ -260,8 +292,8 @@ bool FSocketSubsystemBSD::GetMultihomeAddress(TSharedRef<FInternetAddr>& Addr)
 	// are able to use that function to pull something like the adapter interface from all code paths.
 	if (ISocketSubsystem::GetMultihomeAddress(Addr))
 	{
-		// Only IPv6 protocols need to handle the scope id.
-		if (Addr->GetProtocolType() == FNetworkProtocolTypes::IPv6)
+		// Only IPv6 protocols need to handle the scope id; a zone in the text ("fe80::1%eth0") has set it already.
+		if (Addr->GetProtocolType() == FNetworkProtocolTypes::IPv6 && Addr->GetScopeId() == 0)
 		{
 			TArray<TSharedPtr<FInternetAddr>> AdapterAddresses;
 			if (GetLocalAdapterAddresses(AdapterAddresses))

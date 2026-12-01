@@ -20,6 +20,7 @@ Notes:
 
 #include "Net/Core/Misc/PacketAudit.h"
 #include "NetAddressResolution.h"
+#include "Net/RoundTripTime.h"
 #include "PacketHandler.h"
 
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
@@ -48,7 +49,7 @@ TAutoConsoleVariable<int32> CVarNetIpConnectionDisableResolution(
 	TEXT("net.IpConnectionDisableResolution"),
 	0,
 	TEXT("If enabled, any future ip connections will not use resolution methods."),
-	ECVF_Default | ECVF_Cheat);
+	ECVF_Default);
 
 
 namespace UE::Net::Private
@@ -204,23 +205,15 @@ void UIpConnection::Tick(float DeltaSeconds)
 	}
 
 
-	if (!TryConsumeAddressResolution())
+	// A closed connection must not take a winner and answer its challenge on its way out.
+	if (GetConnectionState() != USOCK_Closed)
 	{
-		// TryConsumeAddressResolution only advances the state machine from TryNextAddress
-		// (via HasPendingAddressResults guard), never from Connected/Error (safe to call again).
-		ECheckAddressResolutionResult CheckResult = Resolver->CheckAddressResolution();
-		if (CheckResult == ECheckAddressResolutionResult::Connected)
+		if (TOptional<TArray<uint8>> WinnerChallenge = Resolver->TickRace(this, UE::Net::Private::RaceClockNow()))
 		{
-			UIpNetDriver* IpDriver = Cast<UIpNetDriver>(Driver);
-
-			// Set the right object now that we have a connection
-			IpDriver->SetSocketAndLocalAddress(Resolver->GetResolutionSocket());
-		}
-		else if (CheckResult == ECheckAddressResolutionResult::Error)
-		{
-			// Host name resolution just now failed.
-			SetConnectionState(USOCK_Closed);
-			Close(ENetCloseResult::AddressResolutionFailed);
+			// The winner's socket becomes the connection's and the driver's, so a receive thread reads it from here on; then the challenge
+			// runs through the handshake, which answers from this socket to this address.
+			AdoptResolutionSocket();
+			ReceivedRawPacket(WinnerChallenge->GetData(), WinnerChallenge->Num());
 		}
 	}
 
@@ -235,6 +228,13 @@ void UIpConnection::Tick(float DeltaSeconds)
 	}
 
 	Super::Tick(DeltaSeconds);
+
+	// Once per stat period on a client, so later connections to this server can pick a family from measured RTT.
+	if (Driver != nullptr && Driver->ServerConnection == this && Driver->GetElapsedTime() - LastMinRttPushTime >= StatPeriod)
+	{
+		LastMinRttPushTime = Driver->GetElapsedTime();
+		PushMinRttToTable(FPlatformTime::Seconds());
+	}
 
 #if !UE_BUILD_SHIPPING
 	if (!!GNetDebugInitialConnect && InTotalPackets == 0 && Driver != nullptr && Driver->ServerConnection != nullptr)
@@ -280,9 +280,23 @@ void UIpConnection::Tick(float DeltaSeconds)
 	}
 }
 
+void UIpConnection::PushMinRttToTable(const double Now)
+{
+	const bool bClientToServer = Driver != nullptr && !Driver->IsServer() && !IsInternalAck();
+	const UE::Net::FRoundTripTime& Rtt = GetRoundTripTime();
+	if (bClientToServer && RemoteAddr.IsValid() && RemoteAddr->IsValid() && Rtt.HasFirstSample())
+	{
+		// Dated by when the tracker last lowered or refreshed its minimum, so a minimum from before a network change is not pushed back.
+		UE::Net::AddressSelection::FAddressRttTable::Get().PushMinRtt(*RemoteAddr, Rtt.GetMinRTT().GetTotalSeconds(), Rtt.GetMinRTTObservedSeconds(), Now);
+	}
+}
+
 void UIpConnection::CleanUp()
 {
 	using namespace UE::Net::Private;
+
+	PushMinRttToTable(FPlatformTime::Seconds());
+	Resolver->AbandonRace(this);
 
 	Super::CleanUp();
 
@@ -297,51 +311,18 @@ void UIpConnection::CleanUp()
 	SocketPrivate.Reset();
 }
 
-bool UIpConnection::TryConsumeAddressResolution(const TCHAR* LogSuffix)
+void UIpConnection::AdoptResolutionSocket()
 {
-	using namespace UE::Net::Private;
-
-	// Only call CheckAddressResolution() when we know there are pending results (TryNextAddress state).
-	// It returns the current ResolutionState and transitions to the next, so calling it here would
-	// consume Error/Connected before the caller can observe and handle them via their own call.
-	if (!Resolver->HasPendingAddressResults())
-	{
-		return false;
-	}
-
-	ECheckAddressResolutionResult CheckResult = Resolver->CheckAddressResolution();
-
-	if (CheckResult == ECheckAddressResolutionResult::TryFirstAddress || CheckResult == ECheckAddressResolutionResult::TryNextAddress)
-	{
-		SetSocket_Local(Resolver->GetResolutionSocket());
-		RemoteAddr = Resolver->GetRemoteAddr();
-
-		UE_LOGF(LogNet, Log, "Address resolution complete, connection socket assigned (resolved address: %ls)%ls",
-			*LowLevelGetRemoteAddress(true), LogSuffix);
-
-		// Reset any timers
-		LastReceiveTime = Driver->GetElapsedTime();
-		LastReceiveRealtime = FPlatformTime::Seconds();
-		LastGoodPacketRealtime = FPlatformTime::Seconds();
-
-		// Reinit the buffer
-		InitSendBuffer();
-
-		// Resend initial packets again (only need to do this if this connection does not have packethandlers)
-		// Otherwise most packethandlers will do retry (the stateless handshake being one example)
-		if (CheckResult == ECheckAddressResolutionResult::TryNextAddress && !Handler.IsValid())
-		{
-			FWorldContext* WorldContext = GEngine->GetWorldContextFromPendingNetGameNetDriver(Driver);
-			if (WorldContext != nullptr && WorldContext->PendingNetGame != nullptr)
-			{
-				WorldContext->PendingNetGame->SendInitialJoin();
-			}
-		}
-
-		return true;
-	}
-
-	return false;
+	SetSocket_Local(Resolver->GetResolutionSocket());
+	CastChecked<UIpNetDriver>(Driver)->SetSocketAndLocalAddress(Resolver->GetResolutionSocket());
+	Resolver->OnSocketAdopted();
+	RemoteAddr = Resolver->GetRemoteAddr();
+	LastReceiveTime = Driver->GetElapsedTime();
+	LastReceiveRealtime = FPlatformTime::Seconds();
+	LastGoodPacketRealtime = FPlatformTime::Seconds();
+	// The losers' deferred cleanup counts its second from here, not from the connection's first tick.
+	DeferredCleanupTimeCheck = LastReceiveRealtime;
+	InitSendBuffer();
 }
 
 void UIpConnection::SetSocket_Local(const TSharedPtr<FSocket>& InSocket)
@@ -391,20 +372,10 @@ void UIpConnection::SafeDeferredSocketCleanup(const TSharedPtr<FSocket>& InSocke
 	}
 }
 
-void UIpConnection::HandleConnectionTimeout(const FString& ErrorStr)
+bool UIpConnection::IsAddressResolutionComplete() const
 {
-	using namespace UE::Net::Private;
-
-	const EEAddressResolutionHandleResult HandleResult = Resolver->NotifyTimeout();
-
-	if (HandleResult == EEAddressResolutionHandleResult::CallerShouldHandle)
-	{
-		Super::HandleConnectionTimeout(ErrorStr);
-	}
-	else
-	{
-		bPendingDestroy = false;
-	}
+	// With resolution disabled the address given at creation is the final one.
+	return !Resolver->IsAddressResolutionEnabled() || Resolver->IsAddressResolutionComplete();
 }
 
 void UIpConnection::WaitForSendTasks()
@@ -426,12 +397,6 @@ void UIpConnection::LowLevelSend(void* Data, int32 CountBits, FOutPacketTraits& 
 
 	uint8* DataToSend = static_cast<uint8*>(Data);
 
-	// If the remote addr hasn't been set, we need to wait for it.
-	if (!RemoteAddr.IsValid() || !RemoteAddr->IsValid())
-	{
-		return;
-	}
-
 #if !UE_BUILD_SHIPPING
 	if (GNetBlockSend)
 	{
@@ -439,9 +404,21 @@ void UIpConnection::LowLevelSend(void* Data, int32 CountBits, FOutPacketTraits& 
 	}
 #endif
 
-	if (Resolver->ShouldBlockSend())
+	// While racing, the handshake's initial packet goes to every candidate on the race's schedule rather than to one address. Handshake
+	// packets are built from the connection's tick, outside any AutoRTFM transaction, so the deferral below does not apply to them.
+	if (Resolver->IsRacing() && Handler.IsValid() && Handler->GetRawSend())
 	{
-		UE_LOGF(LogNet, Verbose, "Skipping send task as we are waiting on the next resolution step");
+		// A closed connection's handshake keeps resending until CleanUp; the race sends nothing for it.
+		if (GetConnectionState() != USOCK_Closed)
+		{
+			Resolver->OnHandshakePacketBuilt(this, DataToSend, CountBits, RaceClockNow());
+		}
+		return;
+	}
+
+	// If the remote addr hasn't been set, we need to wait for it.
+	if (!RemoteAddr.IsValid() || !RemoteAddr->IsValid())
+	{
 		return;
 	}
 
@@ -648,13 +625,6 @@ void UIpConnection::ReceivedRawPacket(void* Data, int32 Count)
 	// We received data successfully, reset our error counters.
 	SocketError_RecvDelayStartTime = 0.0;
 
-	// Set that we've gotten packet from the server, this begins destruction of the other elements.
-	if (Resolver->IsAddressResolutionEnabled() && !Resolver->IsAddressResolutionComplete())
-	{
-		// We only want to write this once, because we don't want to waste cycles trying to clean up nothing.
-		Resolver->NotifyAddressResolutionConnected();
-	}
-
 	Super::ReceivedRawPacket(Data, Count);
 }
 
@@ -669,7 +639,8 @@ float UIpConnection::GetTimeoutValue()
 	}
 #endif
 
-	if (Resolver->IsAddressResolutionConnecting())
+	// The resolution timeout, where one is configured, applies while the race has no answer yet.
+	if (Resolver->IsRacing())
 	{
 		UIpNetDriver* IpDriver = Cast<UIpNetDriver>(Driver);
 
@@ -686,8 +657,6 @@ float UIpConnection::GetTimeoutValue()
 
 void UIpConnection::HandleSocketSendResult(const FSocketSendResult& Result, ISocketSubsystem* SocketSubsystem)
 {
-	using namespace UE::Net::Private;
-
 	if (Result.Error == SE_NO_ERROR)
 	{
 		UE_CLOGF(SocketError_SendDelayStartTime > 0.f, LogNet, Log, "UIpConnection::HandleSocketSendResult: Recovered from socket errors. %ls Connection", *Describe());
@@ -723,33 +692,22 @@ void UIpConnection::HandleSocketSendResult(const FSocketSendResult& Result, ISoc
 		// Broadcast the error only on the first occurrence
 		if (!GetPendingCloseDueToSocketSendFailure())
 		{
-			const EEAddressResolutionHandleResult HandleResult = Resolver->NotifySendError();
-
-			// Request the connection to be disconnected during next tick() since we got a critical socket failure, the actual disconnect is postponed 		
+			// Request the connection to be disconnected during next tick() since we got a critical socket failure, the actual disconnect is postponed
 			// to avoid issues with the call Close() causing issues with reentrant code paths in DataChannel::SendBunch() and FlushNet()
 			SetPendingCloseDueToSocketSendFailure();
 
-			if (HandleResult == EEAddressResolutionHandleResult::CallerShouldHandle)
-			{
-				FString ErrorString = FString::Printf(TEXT("UIpNetConnection::HandleSocketSendResult: Socket->SendTo failed with error %i (%s). ")
-														TEXT("%s Connection will be closed during next Tick()!"),
-														static_cast<int32>(Result.Error), ToCStr(SocketSubsystem->GetSocketError(Result.Error)),
-														ToCStr(Describe()));
+			FString ErrorString = FString::Printf(TEXT("UIpNetConnection::HandleSocketSendResult: Socket->SendTo failed with error %i (%s). ")
+													TEXT("%s Connection will be closed during next Tick()!"),
+													static_cast<int32>(Result.Error), ToCStr(SocketSubsystem->GetSocketError(Result.Error)),
+													ToCStr(Describe()));
 
-				GEngine->BroadcastNetworkFailure(Driver->GetWorld(), Driver, ENetworkFailure::ConnectionLost, ErrorString);
-			}
-			else
-			{
-				SocketError_SendDelayStartTime = 0.f;
-			}
+			GEngine->BroadcastNetworkFailure(Driver->GetWorld(), Driver, ENetworkFailure::ConnectionLost, ErrorString);
 		}
 	}
 }
 
 void UIpConnection::HandleSocketRecvError(class UNetDriver* NetDriver, const FString& ErrorString)
 {
-	using namespace UE::Net::Private;
-
 	check(NetDriver);
 
 	if (SocketErrorDisconnectDelay > 0.f)
@@ -771,20 +729,10 @@ void UIpConnection::HandleSocketRecvError(class UNetDriver* NetDriver, const FSt
 		}
 	}
 
-
-	const EEAddressResolutionHandleResult HandleResult = Resolver->NotifyReceiveError();
-
-	if (HandleResult == EEAddressResolutionHandleResult::CallerShouldHandle)
-	{
-		// For now, this is only called on clients when the ServerConnection fails.
-		// Because of that, on failure we'll shut down the NetDriver.
-		GEngine->BroadcastNetworkFailure(NetDriver->GetWorld(), NetDriver, ENetworkFailure::ConnectionLost, ErrorString);
-		NetDriver->Shutdown();
-	}
-	else
-	{
-		SocketErrorDisconnectDelay = 0.0f;
-	}
+	// For now, this is only called on clients when the ServerConnection fails.
+	// Because of that, on failure we'll shut down the NetDriver.
+	GEngine->BroadcastNetworkFailure(NetDriver->GetWorld(), NetDriver, ENetworkFailure::ConnectionLost, ErrorString);
+	NetDriver->Shutdown();
 }
 
 void UIpConnection::DisableAddressResolution()

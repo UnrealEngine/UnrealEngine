@@ -2,9 +2,13 @@
 
 #pragma once
 
+#include <atomic>
+#include "Async/Future.h"
 #include "Containers/Queue.h"
+#include "HAL/PlatformTime.h"
 #include "SocketSubsystem.h"
 #include "Sockets.h"
+#include "Templates/Function.h"
 #include "Tests/OnlineBeaconUnitTestUtils.h"
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
@@ -32,10 +36,20 @@ public:
 	virtual void SetLoopbackAddress() override;
 	virtual FString ToString(bool bAppendPort) const override;
 	virtual bool operator==(const FInternetAddr& Other) const override;
+	virtual bool CompareEndpoints(const FInternetAddr& Other) const override;
 	virtual uint32 GetTypeHash() const override;
 	virtual bool IsValid() const override;
 	virtual TSharedRef<FInternetAddr> Clone() const override;
+	virtual FName GetProtocolType() const override
+	{
+		return Protocol;
+	}
 	//~ End FInternetAddr Interface
+
+	void SetProtocolType(const FName& InProtocol)
+	{
+		Protocol = InProtocol;
+	}
 
 	bool operator==(const FInternetAddrBeaconUnitTest& Other) const
 	{
@@ -54,6 +68,8 @@ public:
 private:
 	static constexpr int32 InvalidPort = 0;
 	int32 Port = InvalidPort;
+	// Routing and equality are by port only; the family tells endpoints apart for address resolution tests.
+	FName Protocol;
 };
 
 struct FUnitTestNetworkPacket
@@ -116,10 +132,16 @@ public:
 	/** Our local address; session/port will be invalid when not bound */
 	FInternetAddrBeaconUnitTest LocalAddress;
 
+	/** Whether a datagram has left this socket: ClientRecvErrorByProtocol answers a send, as an ICMP error does. */
+	bool bHasSent = false;
+
 	BeaconUnitTest::ESocketFlags UnitTestFlags = BeaconUnitTest::ESocketFlags::Default;
 
 	TQueue<FUnitTestNetworkPacket> SendBuffer;
 	TQueue<FUnitTestNetworkPacket> ReceiveBuffer;
+
+	/** Shutdown sets it to end a Wait in progress on another thread. */
+	std::atomic<bool> bReadShutdown = false;
 };
 
 class FOnlineBeaconUnitTestSocketSubsystem : public ISocketSubsystem, public TSharedFromThis<FOnlineBeaconUnitTestSocketSubsystem>
@@ -140,11 +162,15 @@ public:
 		const FName ProtocolTypeName = NAME_None,
 		ESocketType SocketType = ESocketType::SOCKTYPE_Unknown) override;
 	virtual TSharedPtr<FInternetAddr> GetAddressFromString(const FString& IPAddress) override;
+	virtual void GetAddressInfoAsync(FAsyncGetAddressInfoCallback Callback, const TCHAR* HostName, const TCHAR* ServiceName = nullptr,
+		EAddressInfoFlags QueryFlags = EAddressInfoFlags::Default, const FName ProtocolTypeName = NAME_None,
+		ESocketType SocketType = ESocketType::SOCKTYPE_Unknown) override;
 	virtual class FResolveInfo* GetHostByName(const ANSICHAR* HostName) override;
 	virtual bool RequiresChatDataBeSeparate() override;
 	virtual bool RequiresEncryptedPackets() override;
 	virtual bool GetHostName(FString& HostName) override;
 	virtual TSharedRef<FInternetAddr> CreateInternetAddr() override;
+	virtual TSharedRef<FInternetAddr> CreateInternetAddr(const FName ProtocolType) override;
 	virtual bool HasNetworkDevice() override;
 	virtual const TCHAR* GetSocketAPIName() const override;
 	virtual ESocketErrors GetLastErrorCode() override;
@@ -167,6 +193,49 @@ public:
 	 */
 	FInternetAddrBeaconUnitTest BindSocket(FSocketBeaconUnitTest* Socket, const FInternetAddrBeaconUnitTest& RequestedAddress);
 
+	/** Test connections keep address resolution instead of synthesizing one address, and bind one socket per family. */
+	bool bAddressResolution = false;
+
+	/** One-way delivery delay for packets to addresses of this family; unlisted families deliver on the flush that sends them. */
+	TMap<FName, double> DeliveryDelaySecondsByProtocol;
+
+	/** Drops this many packets to addresses of this family before delivering as usual: lost datagrams. */
+	TMap<FName, int32> DropPacketsByProtocol;
+
+	/** The clock the delivery delays run on; a test installs the clock its ticks advance so the delays count ticks, not wall time. */
+	TFunction<double()> Now = []() { return FPlatformTime::Seconds(); };
+
+	/** The family a hostname resolves to; when unset, a hostname resolves to one address per family, like a dual-stack host. */
+	TOptional<FName> HostnameFamily;
+
+	/** The one family address resolution binds a socket for (net.DisableIPv6=1 binds IPv4 alone); when unset, it binds one per family. */
+	TOptional<FName> BindFamily;
+
+	/** Whether sockets support Wait (IsSocketWaitSupported), which a net driver's receive thread needs; clearing it ends any Wait in progress. */
+	std::atomic<bool> bSocketWait = false;
+
+	/** Answers GetAddressInfoAsync from a thread pool task, as a platform's lookup does; when false, the caller's thread answers within the call. */
+	bool bAsyncLookupOffThread = false;
+
+	/**
+	 * RecvFrom on a client socket of this family fails with the error once the socket has sent, as an ICMP unreachable surfaces on a connected
+	 * datagram socket; client sockets are the ones bound to an ephemeral port. Unlisted families receive as usual.
+	 */
+	TMap<FName, ESocketErrors> ClientRecvErrorByProtocol;
+
+	int32 NumDelayedPackets() const { return DelayedPackets.Num(); }
+	/** Counts the delayed packets addressed to this family. */
+	int32 NumDelayedPackets(FName Protocol) const;
+
+	/** Counts the sockets bound to an ephemeral port that still exist: the harness's client sockets, which a driver releases when it is destroyed. */
+	int32 NumEphemeralPortSockets() const;
+
+	/** Returns the ephemeral ports that sockets of this family hold: a client driver's bind socket and a race's own sockets. */
+	TArray<int32> GetEphemeralPorts(FName Protocol) const;
+
+	/** Whether the port is one AllocateEphemeralPort hands out to a socket bound without one, as the harness's clients are. */
+	static bool IsEphemeralPort(const int32 Port) { return Port >= EphemeralPortStart; }
+
 private:
 
 	struct FSocketInfo
@@ -176,9 +245,16 @@ private:
 		bool bDestroyPendingFlush = false;
 	};
 
+	struct FDelayedPacket
+	{
+		double DeliverTime = 0.0;
+		FUnitTestNetworkPacket Packet;
+	};
+
 	int32 AllocateEphemeralPort();
 	void DestroySocket(class FSocket* Socket, bool bFlushTransmit);
 	void UnbindSocket(FSocketInfo& SocketInfo);
+	void DeliverTestPacket(FUnitTestNetworkPacket&& Packet);
 
 	FSocketInfo* FindUnitTestSocketInfo(const FSocket* Socket);
 	const FSocketInfo* FindUnitTestSocketInfo(const FSocket* Socket) const;
@@ -186,8 +262,10 @@ private:
 	const FSocketInfo* FindUnitTestSocketInfo(const FInternetAddrBeaconUnitTest& Address) const;
 
 	static FOnlineBeaconUnitTestSocketSubsystem* Singleton;
-	ESocketErrors LastSocketError;
 	TArray<FSocketInfo> Sockets;
+	TArray<FDelayedPacket> DelayedPackets;
+	/** The off-thread lookup in flight, if any; Shutdown waits for it. */
+	TFuture<void> PendingLookup;
 
 	// Start assignment outside of normal port range.
 	static constexpr int32 EphemeralPortStart = 65536;

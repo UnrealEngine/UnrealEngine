@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
@@ -34,7 +35,7 @@ public:
 	 * Compares FInternetAddrs together, comparing the logical net addresses (endpoints)
 	 * of the data stored, rather than doing a memory comparison like the equality operator does.
 	 * If it is not explicitly implemented, this falls back to just doing the same behavior of the
-	 * comparison operator.
+	 * comparison operator. Implementations such as FInternetAddrBSD treat an IPv4-mapped IPv6 address and its native IPv4 form as one endpoint.
 	 *
 	 * @Param InAddr The address to compare with.
 	 *
@@ -121,6 +122,12 @@ public:
 	 */
 	virtual TArray<uint8> GetRawIp() const = 0;
 
+	/**
+	 * Views the address bytes in place, in network byte order: 4 for IPv4, 16 for IPv6. Empty when the implementation has no bytes to view;
+	 * GetRawIp describes those.
+	 */
+	[[nodiscard]] virtual TConstArrayView<uint8> ViewRawAddress() const UE_LIFETIMEBOUND { return {}; }
+
 	/** Sets the address to be any address */
 	virtual void SetAnyAddress() = 0;
 
@@ -138,15 +145,24 @@ public:
 	virtual FString ToString(bool bAppendPort) const = 0;
 
 	/**
-	 * Compares two internet ip addresses for equality
+	 * Compares two internet IP addresses for equality; implementations such as FInternetAddrBSD compare family, address bytes and port. A mapped IPv4
+	 * address (::ffff:a.b.c.d) differs from its native form, as a socket speaks one of them; CompareEndpoints unifies them.
 	 *
 	 * @param Other the address to compare against
 	 */
 	virtual bool operator==(const FInternetAddr& Other) const
 	{
-		TArray<uint8> ThisIP = GetRawIp();
-		TArray<uint8> OtherIP = Other.GetRawIp();
-		return ThisIP == OtherIP && GetPort() == Other.GetPort();
+		if (GetPort() != Other.GetPort())
+		{
+			return false;
+		}
+		const TConstArrayView<uint8> ThisBytes = ViewRawAddress();
+		const TConstArrayView<uint8> OtherBytes = Other.ViewRawAddress();
+		if (!ThisBytes.IsEmpty() && !OtherBytes.IsEmpty())
+		{
+			return ThisBytes.Num() == OtherBytes.Num() && FMemory::Memcmp(ThisBytes.GetData(), OtherBytes.GetData(), ThisBytes.Num()) == 0;
+		}
+		return GetRawIp() == Other.GetRawIp();
 	}
 
 	/**
@@ -162,6 +178,25 @@ public:
 	 * @return true if a valid IP, false otherwise
 	 */
 	virtual bool IsValid() const = 0;
+
+	/** Whether the address is link-local (fe80::/10 or 169.254.0.0/16, an IPv4-mapped one by its IPv4 address). */
+	SOCKETS_API virtual bool IsLinkLocal() const;
+
+	/** Whether 16 raw address bytes are an IPv4-mapped IPv6 address (::ffff:a.b.c.d), an IPv4 peer of a dual-stack socket. */
+	[[nodiscard]] static SOCKETS_API bool IsIPv4Mapped(TConstArrayView<uint8> RawAddress);
+
+	/**
+	 * The address without its port, plus "%zone" for a scoped one (RFC 4007). Parses back through ISocketSubsystem::GetAddressFromString; an
+	 * IPv4-mapped address prints, and parses back, as the IPv4 address.
+	 */
+	[[nodiscard]] SOCKETS_API FString ToStringWithZone() const;
+
+	/**
+	 * The IPv6 zone index (RFC 4007; sin6_scope_id), host byte order: the interface a link-local address is reached through. 0 when unset or not
+	 * IPv6.
+	 */
+	virtual uint32 GetScopeId() const { return 0; }
+	virtual void SetScopeId(uint32 NewScopeId) {}
 	
 	/**
 	 * Creates a new structure with the same data as this structure

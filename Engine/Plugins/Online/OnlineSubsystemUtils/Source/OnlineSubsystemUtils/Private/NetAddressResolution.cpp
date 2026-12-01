@@ -3,7 +3,11 @@
 // Includes
 #include "NetAddressResolution.h"
 #include "IpConnection.h"
+#include "IpNetDriver.h"
+#include "Net/NetworkMetricsDatabase.h"
 #include "Sockets.h"
+#include "Async/Async.h"
+#include "Misc/StringBuilder.h"
 #include "String/Numeric.h"
 #include "Trace/Trace.inl"
 
@@ -12,27 +16,124 @@ DECLARE_CYCLE_STAT(TEXT("IpConnection Address Synthesis"), STAT_IpConnection_Add
 
 
 // CVars
-#if !UE_BUILD_SHIPPING
-TAutoConsoleVariable<FString> CVarNetDebugAddResolverAddress(
-	TEXT("net.DebugAppendResolverAddress"),
-	TEXT(""),
-	TEXT("If this is set, all IP address resolution methods will add the value of this CVAR to the list of results.")
-		TEXT("This allows for testing resolution functionality across all multiple addresses with the end goal of having a successful result")
-		TEXT("(being the value of this CVAR)"),
-	ECVF_Default | ECVF_Cheat);
-#endif
-
 static bool GNumericIPSyncResolve = true;
 
 static FAutoConsoleVariableRef CVarNetNumericIPSyncResolve(
 	TEXT("net.NumericIPSyncResolve"),
 	GNumericIPSyncResolve,
-	TEXT("When true (default), numeric IPv4 addresses are resolved synchronously in InitConnect, ")
+	TEXT("When true (default), InitConnect resolves address literals synchronously, ")
 	TEXT("avoiding the 1-frame async delay that can compound with frame hitches. ")
-	TEXT("When false, all addresses go through the async GetAddressInfoAsync path."));
+	TEXT("When false, lone literals resolve through GetAddressInfoAsync; host lists always resolve synchronously."));
+
+static float GAddressSelectionCADSeconds = 0.010f;
+static FAutoConsoleVariableRef CVarAddressSelectionCAD(
+	TEXT("net.AddressSelection.ConnectionAttemptDelay"),
+	GAddressSelectionCADSeconds,
+	TEXT("At least this long between starting handshake attempts to successive server addresses, in seconds; attempts start one per ")
+	TEXT("connection tick, so a longer frame sets the stagger. Clamped to [0.01, 2]; 10 ms is RFC 8305's floor, safe for a few small handshake ")
+	TEXT("datagrams."));
+
+static float GAddressSelectionTableCADSeconds = 0.250f;
+static FAutoConsoleVariableRef CVarAddressSelectionTableCAD(
+	TEXT("net.AddressSelection.TableConnectionAttemptDelay"),
+	GAddressSelectionTableCADSeconds,
+	TEXT("ConnectionAttemptDelay for a race whose candidates the RTT table all knows, measured or demoted (Table mode), in seconds; RFC 8305's ")
+	TEXT("recommended 250 ms. A lead whose round-trip time is under this answers before the second attempt is due, so the server sees one ")
+	TEXT("handshake per connect and the connection loses no time; a dead lead costs this long. Clamped to [0.01, 2]."));
+
+static float GAddressSelectionCADMultiplier = 2.0f;
+static FAutoConsoleVariableRef CVarAddressSelectionCADMultiplier(
+	TEXT("net.AddressSelection.ConnectionAttemptDelayMultiplier"),
+	GAddressSelectionCADMultiplier,
+	TEXT("Multiplies ConnectionAttemptDelay for each attempt in flight beyond the first, so later addresses wait longer while earlier ones are unanswered; 1 keeps a constant stagger. Clamped to [1, 8]."));
+
+static float GAddressSelectionGraceSeconds = 0.200f;
+static FAutoConsoleVariableRef CVarAddressSelectionGrace(
+	TEXT("net.AddressSelection.GracePeriod"),
+	GAddressSelectionGraceSeconds,
+	TEXT("Seconds the losing candidates stay open after the win so late answers can be timed; a silent leading-family candidate is sent to once more and gets a second period. Clamped to [ConnectionAttemptDelay + 0.035, 5]."));
+
+static int32 GAddressSelectionMaxAddressesPerFamily = 4;
+static FAutoConsoleVariableRef CVarAddressSelectionMaxAddressesPerFamily(
+	TEXT("net.AddressSelection.MaxAddressesPerFamily"),
+	GAddressSelectionMaxAddressesPerFamily,
+	TEXT("How many of a server's advertised addresses of each family join the race, in advertised order."));
 
 namespace UE::Net::Private
 {
+
+static bool IsNumericIPv4Address(const FString& Host);
+
+#if WITH_DEV_AUTOMATION_TESTS
+double (*GRaceClock)() = nullptr;
+
+void SetRaceClock(double (*InNow)())
+{
+	GRaceClock = InNow;
+}
+#endif
+
+/**
+ * Adds Address unless the list has its endpoint already: the native form of an IPv4 address replaces its mapped form; of the two loopbacks, or the
+ * two any-addresses, the first added stays.
+ */
+static void AddUniqueEndpoint(TArray<TSharedRef<FInternetAddr>>& Addresses, const TSharedRef<FInternetAddr>& Address)
+{
+	// The same link-local address on two interfaces is two endpoints.
+	TSharedRef<FInternetAddr>* Known = Addresses.FindByPredicate([&Address](const TSharedRef<FInternetAddr>& K)
+	{
+		return K->CompareEndpoints(*Address) && K->GetScopeId() == Address->GetScopeId();
+	});
+	if (Known == nullptr)
+	{
+		Addresses.Add(Address);
+	}
+	else if (Address->GetProtocolType() == FNetworkProtocolTypes::IPv4 && FInternetAddr::IsIPv4Mapped((*Known)->ViewRawAddress()))
+	{
+		*Known = Address;
+	}
+}
+
+/** Resolves the URL's host entries, in order, keeping each entry's port. */
+static TArray<TSharedRef<FInternetAddr>> ResolveHostEntries(ISocketSubsystem& SocketSubsystem, const FURL& ConnectURL)
+{
+	TArray<TSharedRef<FInternetAddr>> Addresses;
+	const TArray<UE::Net::FHostPort> Entries = ConnectURL.GetHostEntries();
+	for (const UE::Net::FHostPort& Entry : Entries)
+	{
+		// GetAddressFromString parses IPv6 literals, zones kept: the lookup below (getaddrinfo with AI_ADDRCONFIG) drops a link-local literal on a
+		// host with no other IPv6 address. IPv4 literals go through the lookup: on an IPv6-only network with NAT64, the resolver synthesizes the IPv6
+		// addresses that reach them (NAT64 address synthesis, RFC 8305 § 7.1). Hostnames cost a blocking lookup.
+		TArray<TSharedRef<FInternetAddr>> Resolved;
+		const TSharedPtr<FInternetAddr> Literal = Entry.Host.Contains(TEXT(":")) ? SocketSubsystem.GetAddressFromString(Entry.Host) : nullptr;
+		if (Literal.IsValid())
+		{
+			Resolved.Add(Literal.ToSharedRef());
+		}
+		else
+		{
+			UE_CLOGF(Entries.Num() > 1 && !IsNumericIPv4Address(Entry.Host), LogNet, Warning, "AddressResolution: host list entry '%ls' is not an address literal; resolving it synchronously on the game thread", *Entry.Host);
+			const FAddressInfoResult Result = SocketSubsystem.GetAddressInfo(*Entry.Host, *WriteToString<8>(Entry.Port),
+				EAddressInfoFlags::AllResultsWithMapping | EAddressInfoFlags::OnlyUsableAddresses, NAME_None, ESocketType::SOCKTYPE_Datagram);
+			if (Result.ReturnCode != SE_NO_ERROR)
+			{
+				UE_LOGF(LogNet, Verbose, "AddressResolution: could not resolve '%ls': %ls", *Entry.Host, SocketSubsystem.GetSocketError(Result.ReturnCode));
+				continue;
+			}
+			for (const FAddressInfoResultData& Data : Result.Results)
+			{
+				Resolved.Add(Data.Address->Clone());
+			}
+		}
+		for (const TSharedRef<FInternetAddr>& Address : Resolved)
+		{
+			Address->SetPort(Entry.Port);
+			// A hostname entry can resolve to an address another entry already named.
+			AddUniqueEndpoint(Addresses, Address);
+		}
+	}
+	return Addresses;
+}
 
 /** Lightweight check for standard dotted-decimal IPv4 addresses (e.g., "10.0.0.1").
  *  Only matches the canonical 4-octet form. Shorthand forms like "127.1" are
@@ -67,9 +168,11 @@ static bool IsNumericIPv4Address(const FString& Host)
  * FNetDriverAddressResolution
  */
 
-bool FNetDriverAddressResolution::InitBindSockets(FCreateAndBindSocketFunc CreateAndBindSocketFunc, EInitBindSocketsFlags Flags,
+bool FNetDriverAddressResolution::InitBindSockets(FCreateAndBindSocketFunc InCreateAndBindSocketFunc, EInitBindSocketsFlags Flags,
 													ISocketSubsystem* SocketSubsystem, FString& Error)
 {
+	CreateAndBindSocketFunc = MoveTemp(InCreateAndBindSocketFunc);
+	bFixedPort = EnumHasAnyFlags(Flags, EInitBindSocketsFlags::FixedPort);
 	TArray<TSharedRef<FInternetAddr>> BindAddresses = SocketSubsystem->GetLocalBindAddresses();
 
 	// Handle potentially empty arrays
@@ -121,79 +224,12 @@ bool FNetDriverAddressResolution::InitBindSockets(FCreateAndBindSocketFunc Creat
 }
 
 bool FNetDriverAddressResolution::InitConnect(UNetConnection* ServerConnection, ISocketSubsystem* SocketSubsystem, const FSocket* ActiveSocket,
-												const FURL& ConnectURL)
+												const FURL& ConnectURL, const bool bInDriverReadsBindSockets)
 {
 	UIpConnection* IPConnection = CastChecked<UIpConnection>(ServerConnection);
-	int32 DestinationPort = ConnectURL.Port;
+	bDriverReadsBindSockets = bInDriverReadsBindSockets;
 
-	if (IPConnection->Resolver->IsAddressResolutionEnabled())
-	{
-		IPConnection->Resolver->BindSockets = MoveTemp(BoundSockets);
-
-		// Create a weakobj so that we can pass the Connection safely to the lambda for later
-		TWeakObjectPtr<UIpConnection> SafeConnectionPtr(IPConnection);
-
-		auto AsyncResolverHandler = [SafeConnectionPtr, ConnectURL](FAddressInfoResult Results)
-		{
-			FGCScopeGuard Guard;
-
-			// Check if we still have a valid pointer
-			if (!SafeConnectionPtr.IsValid())
-			{
-				// If we got in here, we are already in some sort of exiting state typically.
-				// We shouldn't have to do any more other than not do any sort of operations on the connection
-				UE_LOGF(LogNet, Warning, "GAI Resolver Lambda: The NetConnection class has become invalid after results for %ls were grabbed.", *Results.QueryHostName);
-				return;
-			}
-
-			UIpConnection* Connection = SafeConnectionPtr.Get();
-
-			Connection->Resolver->ApplyResolutionResults(Results, Connection, ConnectURL);
-		};
-
-		const bool bIsNumericIPv4 = IsNumericIPv4Address(ConnectURL.Host);
-		const bool bLooksLikeIPv6 = ConnectURL.Host.Contains(TEXT(":"));
-		const TCHAR* AddressType = bIsNumericIPv4 ? TEXT("IPv4") : (bLooksLikeIPv6 ? TEXT("IPv6") : TEXT("Hostname"));
-
-		UE_LOGF(LogNet, Log, "AddressResolution: Begin [Host=%ls] [Port=%d] [Type=%ls]",
-			*ConnectURL.Host, DestinationPort, AddressType);
-
-		if (bIsNumericIPv4 && GNumericIPSyncResolve)
-		{
-			// getaddrinfo() is instant for dotted-decimal IPs (no DNS lookup).
-			// Resolving synchronously avoids the 1-frame async delay that can compound
-			// with frame hitches (GC, asset loading) on the DeferredRetry frame.
-			UE_LOGF(LogNet, Log, "AddressResolution: Numeric IPv4 detected, resolving synchronously [Host=%ls]", *ConnectURL.Host);
-			FAddressInfoResult SyncResult = SocketSubsystem->GetAddressInfo(
-				*ConnectURL.Host, *FString::Printf(TEXT("%d"), DestinationPort),
-				EAddressInfoFlags::AllResultsWithMapping | EAddressInfoFlags::OnlyUsableAddresses,
-				NAME_None, ESocketType::SOCKTYPE_Datagram);
-
-			if (!IPConnection->Resolver->ApplyResolutionResults(SyncResult, IPConnection, ConnectURL, TEXT(" [Sync]")))
-			{
-				// Connection is already closed by ApplyResolutionResults.
-				return false;
-			}
-
-			// Immediately consume: assign socket and RemoteAddr so BeginHandshaking()
-			// (called later in the same call stack) finds a ready connection.
-			if (!IPConnection->TryConsumeAddressResolution(TEXT(" [Sync]")))
-			{
-				// Socket protocol mismatch or exhausted results.
-				// Close the connection to satisfy the documented postcondition
-				// (mirrors what Tick() does when CheckAddressResolution returns Error).
-				IPConnection->Close(ENetCloseResult::AddressResolutionFailed);
-				return false;
-			}
-		}
-		else
-		{
-			// Async path for hostnames and IPv6
-			SocketSubsystem->GetAddressInfoAsync(AsyncResolverHandler, *ConnectURL.Host, *FString::Printf(TEXT("%d"), DestinationPort),
-				EAddressInfoFlags::AllResultsWithMapping | EAddressInfoFlags::OnlyUsableAddresses, NAME_None, ESocketType::SOCKTYPE_Datagram);
-		}
-	}
-	else
+	if (!IPConnection->Resolver->IsAddressResolutionEnabled())
 	{
 		// Clean up any potential multiple sockets we have created when resolution was disabled.
 		// InitBase could have created multiple sockets and if so, we'll want to clean them up.
@@ -204,16 +240,65 @@ bool FNetDriverAddressResolution::InitConnect(UNetConnection* ServerConnection, 
 				BoundSockets.RemoveAt(SockIdx);
 			}
 		}
+		return true;
 	}
+
+	IPConnection->Resolver->BindSockets = MoveTemp(BoundSockets);
+
+	const bool bLiteral = IsNumericIPv4Address(ConnectURL.Host) || ConnectURL.Host.Contains(TEXT(":"));
+	const TCHAR* AddressType = ConnectURL.HasHostList() ? TEXT("HostList") : bLiteral ? TEXT("Literal") : TEXT("Hostname");
+	UE_LOGF(LogNet, Log, "AddressResolution: Begin [Host=%ls] [Port=%d] [Type=%ls]", *ConnectURL.Host, ConnectURL.Port, AddressType);
+
+	// Literals and host lists resolve synchronously (ResolveHostEntries): a frame's delay here compounds with frame hitches (GC, asset loading) on
+	// the DeferredRetry frame.
+	if (ConnectURL.HasHostList() || (bLiteral && GNumericIPSyncResolve))
+	{
+		return IPConnection->Resolver->StartRace(IPConnection, ResolveHostEntries(*SocketSubsystem, ConnectURL), ConnectURL.Host, CreateAndBindSocketFunc,
+			bRetrieveTimestamp, bDriverReadsBindSockets, bFixedPort, RaceClockNow());
+	}
+
+	// Hostname lookups run on a worker thread. The race starts on the game thread on a later tick, where the connection is not mid-tick; a connection
+	// closed meanwhile races nothing. The driver owns this resolver, so the driver check covers the capture of this.
+	auto OnResolved = [this, SafeConnectionPtr = TWeakObjectPtr<UIpConnection>(IPConnection), SafeDriverPtr = TWeakObjectPtr<UNetDriver>(IPConnection->Driver),
+		Host = ConnectURL.Host](const FAddressInfoResult& Results)
+	{
+		UIpConnection* Connection = SafeConnectionPtr.Get();
+		if (Connection == nullptr || !SafeDriverPtr.IsValid() || Connection->Driver == nullptr || Connection->GetConnectionState() == USOCK_Closed)
+		{
+			UE_LOGF(LogNet, Log, "AddressResolution: the connection to %ls is gone, dropping the lookup results", *Host);
+			return;
+		}
+		// Some platforms return SE_NO_ERROR with zero results.
+		if (Results.ReturnCode != SE_NO_ERROR || Results.Results.IsEmpty())
+		{
+			UE_LOGF(LogNet, Warning, "AddressResolution: Result [Host=%ls] [FAILED] [Error=%d]", *Results.QueryHostName, static_cast<int32>(Results.ReturnCode));
+			Connection->Resolver->ResolutionState = EAddressResolutionState::Error;
+			Connection->Close(ENetCloseResult::AddressResolutionFailed);
+			return;
+		}
+		TArray<TSharedRef<FInternetAddr>> Addresses;
+		for (const FAddressInfoResultData& Result : Results.Results)
+		{
+			AddUniqueEndpoint(Addresses, Result.Address);
+		}
+		Connection->Resolver->StartRace(Connection, MoveTemp(Addresses), Host, CreateAndBindSocketFunc, bRetrieveTimestamp, bDriverReadsBindSockets, bFixedPort,
+			RaceClockNow());
+	};
+	SocketSubsystem->GetAddressInfoAsync([OnResolved = MoveTemp(OnResolved)](FAddressInfoResult Results)
+	{
+		AsyncTask(ENamedThreads::GameThread, [OnResolved, Results = MoveTemp(Results)]() { OnResolved(Results); });
+	}, *ConnectURL.Host, *WriteToString<8>(ConnectURL.Port), EAddressInfoFlags::AllResultsWithMapping | EAddressInfoFlags::OnlyUsableAddresses, NAME_None,
+		ESocketType::SOCKTYPE_Datagram);
 
 	return true;
 }
 
-void FNetDriverAddressResolution::SetRetrieveTimestamp(bool bRetrieveTimestamp)
+void FNetDriverAddressResolution::SetRetrieveTimestamp(bool bInRetrieveTimestamp)
 {
+	bRetrieveTimestamp = bInRetrieveTimestamp;
 	for (TSharedPtr<FSocket>& CurSocket : BoundSockets)
 	{
-		CurSocket->SetRetrieveTimestamp(bRetrieveTimestamp);
+		CurSocket->SetRetrieveTimestamp(bInRetrieveTimestamp);
 	}
 }
 
@@ -227,56 +312,6 @@ FNetConnectionAddressResolution* FNetDriverAddressResolution::GetConnectionResol
  * FNetConnectionAddressResolution
  */
 
-bool FNetConnectionAddressResolution::ApplyResolutionResults(const FAddressInfoResult& Results, UIpConnection* Connection, const FURL& ConnectURL, const TCHAR* LogSuffix)
-{
-	// Fail-fast: some platforms return SE_NO_ERROR with zero results.
-	// Catch it here rather than deferring to CheckAddressResolution() with an empty array.
-	if (Results.ReturnCode == SE_NO_ERROR && Results.Results.Num() > 0)
-	{
-		TArray<TSharedRef<FInternetAddr>> AddressResults;
-		for (const FAddressInfoResultData& Result : Results.Results)
-		{
-			AddressResults.Add(Result.Address);
-		}
-
-#if !UE_BUILD_SHIPPING
-		// Inject debug address if configured
-		{
-			const FString DebugAddressAddition = CVarNetDebugAddResolverAddress.GetValueOnAnyThread();
-			if (!DebugAddressAddition.IsEmpty())
-			{
-				ISocketSubsystem* SocketSubsystem = Connection->Driver ? Connection->Driver->GetSocketSubsystem() : nullptr;
-				if (SocketSubsystem)
-				{
-					TSharedPtr<FInternetAddr> SpecialResultAddr = SocketSubsystem->GetAddressFromString(DebugAddressAddition);
-					if (SpecialResultAddr.IsValid())
-					{
-						SpecialResultAddr->SetPort(ConnectURL.Port);
-						AddressResults.Add(SpecialResultAddr.ToSharedRef());
-						UE_LOGF(LogNet, Log, "Added additional result address %ls to resolver list", *SpecialResultAddr->ToString(false));
-					}
-				}
-			}
-		}
-#endif // !UE_BUILD_SHIPPING
-
-		ResolverResults = MoveTemp(AddressResults);
-		ResolutionState = EAddressResolutionState::TryNextAddress;
-
-		return true;
-	}
-	else
-	{
-		UE_LOGF(LogNet, Warning, "AddressResolution: Result [Host=%ls] [FAILED] [Error=%d]%ls",
-			*Results.QueryHostName, static_cast<int32>(Results.ReturnCode), LogSuffix);
-
-		ResolutionState = EAddressResolutionState::Error;
-		Connection->Close(ENetCloseResult::AddressResolutionFailed);
-
-		return false;
-	}
-}
-
 bool FNetConnectionAddressResolution::InitLocalConnection(ISocketSubsystem* SocketSubsystem, FSocket* InSocket, const FURL& InURL)
 {
 	bool bValidInit = true;
@@ -287,9 +322,20 @@ bool FNetConnectionAddressResolution::InitLocalConnection(ISocketSubsystem* Sock
 		// Figure out IP address from the host URL
 		bValidInit = false;
 
+		// Without resolution there is no race: the first entry without a colon (an IPv4 literal or a hostname) stands for the URL's entries,
+		// else the first entry.
+		const TArray<UE::Net::FHostPort> Entries = InURL.GetHostEntries();
+		const UE::Net::FHostPort* Entry = Entries.FindByPredicate([](const UE::Net::FHostPort& Candidate) { return !Candidate.Host.Contains(TEXT(":")); });
+		if (Entry == nullptr && !Entries.IsEmpty())
+		{
+			Entry = &Entries[0];
+		}
+		const FString Host = Entry ? Entry->Host : InURL.Host;
+		const int32 Port = Entry ? Entry->Port : InURL.Port;
+
 		// Get numerical address directly.
 		RemoteAddr = SocketSubsystem->CreateInternetAddr();
-		RemoteAddr->SetIp(*InURL.Host, bValidInit);
+		RemoteAddr->SetIp(*Host, bValidInit);
 
 		// If the protocols do not match, attempt to synthesize the address so they do.
 		FName SocketProtocol = InSocket->GetProtocol();
@@ -299,7 +345,7 @@ bool FNetConnectionAddressResolution::InitLocalConnection(ISocketSubsystem* Sock
 			SCOPE_CYCLE_COUNTER(STAT_IpConnection_AddressSynthesis);
 
 			// We want to use GAI to create the address with the correct protocol.
-			const FAddressInfoResult MapRequest = SocketSubsystem->GetAddressInfo(*InURL.Host, nullptr,
+			const FAddressInfoResult MapRequest = SocketSubsystem->GetAddressInfo(*Host, nullptr,
 				EAddressInfoFlags::AllResultsWithMapping | EAddressInfoFlags::OnlyUsableAddresses, SocketProtocol);
 
 			// Set the remote addr provided we have information.
@@ -314,158 +360,546 @@ bool FNetConnectionAddressResolution::InitLocalConnection(ISocketSubsystem* Sock
 					"similar address, this will likely lead to issues!");
 			}
 		}
-		if (RemoteAddr->IsPortValid(InURL.Port))
+		if (RemoteAddr->IsPortValid(Port))
 		{
-			RemoteAddr->SetPort(InURL.Port);
+			RemoteAddr->SetPort(Port);
 		}
 
 		if (!bValidInit)
 		{
-			UE_LOGF(LogNet, Verbose, "IpConnection::InitConnection: Unable to resolve %ls", ToCStr(InURL.Host));
+			UE_LOGF(LogNet, Verbose, "IpConnection::InitConnection: Unable to resolve %ls", ToCStr(Host));
 		}
-	}
-	else
-	{
-		ResolutionState = EAddressResolutionState::WaitingForResolves;
 	}
 
 	return bValidInit;
 }
 
-EEAddressResolutionHandleResult FNetConnectionAddressResolution::NotifyTimeout()
-{
-	EEAddressResolutionHandleResult Result = EEAddressResolutionHandleResult::CallerShouldHandle;
-
-	if (CanContinueResolution())
-	{
-		ResolutionState = EAddressResolutionState::TryNextAddress;
-		Result = EEAddressResolutionHandleResult::HandledInternally;
-	}
-
-	return Result;
-}
-
-EEAddressResolutionHandleResult FNetConnectionAddressResolution::NotifyReceiveError()
-{
-	EEAddressResolutionHandleResult Result = EEAddressResolutionHandleResult::CallerShouldHandle;
-
-	if (CanContinueResolution())
-	{
-		ResolutionState = EAddressResolutionState::TryNextAddress;
-		Result = EEAddressResolutionHandleResult::HandledInternally;
-	}
-	else
-	{
-		ResolutionState = EAddressResolutionState::Error;
-	}
-
-	return Result;
-}
-
-EEAddressResolutionHandleResult FNetConnectionAddressResolution::NotifySendError()
-{
-	EEAddressResolutionHandleResult Result = EEAddressResolutionHandleResult::CallerShouldHandle;
-
-	if (CanContinueResolution())
-	{
-		ResolutionState = EAddressResolutionState::TryNextAddress;
-		Result = EEAddressResolutionHandleResult::HandledInternally;
-	}
-	else
-	{
-		ResolutionState = EAddressResolutionState::Error;
-	}
-
-	return Result;
-}
-
-ECheckAddressResolutionResult FNetConnectionAddressResolution::CheckAddressResolution()
-{
-	ECheckAddressResolutionResult Result = ECheckAddressResolutionResult::None;
-
-	if (ResolutionState == EAddressResolutionState::TryNextAddress)
-	{
-		if (CurrentAddressIndex >= ResolverResults.Num())
-		{
-			UE_LOGF(LogNet, Warning, "Exhausted the number of resolver results, closing the connection now.");
-			ResolutionState = EAddressResolutionState::Error;
-			return ECheckAddressResolutionResult::None;
-		}
-
-		RemoteAddr = ResolverResults[CurrentAddressIndex];
-
-		ResolutionSocket.Reset();
-
-		for (const TSharedPtr<FSocket>& BindSocket : BindSockets)
-		{
-			if (BindSocket->GetProtocol() == RemoteAddr->GetProtocolType())
-			{
-				ResolutionSocket = BindSocket;
-				break;
-			}
-		}
-
-		if (ResolutionSocket.IsValid())
-		{
-			ResolutionState = EAddressResolutionState::Connecting;
-
-			if (CurrentAddressIndex == 0)
-			{
-				Result = ECheckAddressResolutionResult::TryFirstAddress;
-			}
-			else
-			{
-				Result = ECheckAddressResolutionResult::TryNextAddress;
-			}
-
-			++CurrentAddressIndex;
-		}
-		else
-		{
-			UE_LOGF(LogNet, Error, "Unable to find a binding socket for the resolve address result %ls", ToCStr(RemoteAddr->ToString(true)));
-
-			ResolutionState = EAddressResolutionState::Error;
-			Result = ECheckAddressResolutionResult::FindSocketError;
-		}
-	}
-	else if (ResolutionState == EAddressResolutionState::Connected)
-	{
-		ResolutionState = EAddressResolutionState::Done;
-		Result = ECheckAddressResolutionResult::Connected;
-
-		CleanupResolutionSockets(ECleanupResolutionSocketsFlags::CleanInactive);
-	}
-	else if (ResolutionState == EAddressResolutionState::Error)
-	{
-		UE_LOGF(LogNet, Warning, "Encountered an error, cleaning up this connection now");
-
-		ResolutionState = EAddressResolutionState::Done;
-		Result = ECheckAddressResolutionResult::Error;
-	}
-
-	return Result;
-}
-
-void FNetConnectionAddressResolution::NotifyAddressResolutionConnected()
-{
-	if (ResolutionState == EAddressResolutionState::Connecting)
-	{
-		ResolutionState = EAddressResolutionState::Connected;
-	}
-}
-
-void FNetConnectionAddressResolution::CleanupResolutionSockets(ECleanupResolutionSocketsFlags CleanupFlags
-																/*=ECleanupResolutionSocketsFlags::CleanAll*/)
+void FNetConnectionAddressResolution::CleanupResolutionSockets()
 {
 	if (IsAddressResolutionEnabled())
 	{
-		if (EnumHasAnyFlags(CleanupFlags, ECleanupResolutionSocketsFlags::CleanAll))
-		{
-			ResolutionSocket.Reset();
-		}
-	
+		ResolutionSocket.Reset();
 		BindSockets.Reset();
-		ResolverResults.Empty();
+	}
+}
+
+void FNetConnectionAddressResolution::ShutdownBindSocketReads()
+{
+	for (const TSharedPtr<FSocket>& Socket : BindSockets)
+	{
+		if (Socket.IsValid() && Socket != ResolutionSocket)
+		{
+			Socket->Shutdown(ESocketShutdownMode::Read);
+		}
+	}
+}
+
+TSharedPtr<FSocket> FNetConnectionAddressResolution::FindBindSocket(const FName Protocol) const
+{
+	const TSharedPtr<FSocket>* Found = BindSockets.FindByPredicate([Protocol](const TSharedPtr<FSocket>& S) { return S->GetProtocol() == Protocol; });
+	return Found != nullptr ? *Found : nullptr;
+}
+
+TArray<TSharedRef<FInternetAddr>> FNetConnectionAddressResolution::SelectRaceAddresses(ISocketSubsystem& SocketSubsystem,
+	const TArray<TSharedRef<FInternetAddr>>& InAddresses) const
+{
+	// Skip addresses of a family without a local socket (net.DisableIPv6=1) and cap each family. A link-local address is expanded to its
+	// per-interface copies after the cap: they are one server, not several.
+	TArray<TSharedRef<FInternetAddr>> Addresses;
+	int32 NumPerFamily[2] = { 0, 0 };
+	for (const TSharedRef<FInternetAddr>& Address : InAddresses)
+	{
+		int32& Count = NumPerFamily[Address->GetProtocolType() == FNetworkProtocolTypes::IPv6 ? 1 : 0];
+		if (!FindBindSocket(Address->GetProtocolType()).IsValid())
+		{
+			continue;
+		}
+		if (Count >= FMath::Max(1, GAddressSelectionMaxAddressesPerFamily))
+		{
+			UE_LOGF(LogNet, Verbose, "AddressSelection: %ls is beyond net.AddressSelection.MaxAddressesPerFamily, not raced",
+				*Address->ToString(true));
+			continue;
+		}
+		++Count;
+		Addresses.Add(Address);
+	}
+	UE::Net::AddressSelection::ExpandLinkLocalScopes(SocketSubsystem, Addresses);
+	// Bounds the sockets a race opens, whatever the list and the expansion produced.
+	if (Addresses.Num() > UE::Net::MaxHostListEntries)
+	{
+		Addresses.RemoveAt(UE::Net::MaxHostListEntries, Addresses.Num() - UE::Net::MaxHostListEntries);
+	}
+	return Addresses;
+}
+
+bool FNetConnectionAddressResolution::StartRace(UIpConnection* Connection, TArray<TSharedRef<FInternetAddr>> InAddresses, const FString& HostLabel,
+	const FCreateAndBindSocketFunc& CreateAndBindSocket, const bool bRetrieveTimestamp, const bool bInDriverReadsBindSockets, const bool bFixedPort,
+	const double Now)
+{
+	using namespace UE::Net::AddressSelection;
+
+	RaceSocketSubsystem = Connection->Driver->GetSocketSubsystem();
+	bDriverReadsBindSockets = bInDriverReadsBindSockets;
+	TArray<FRaceCandidate> Candidates;
+	RaceCandidates.Reset();
+
+	TArray<TSharedRef<FInternetAddr>> Addresses = SelectRaceAddresses(*RaceSocketSubsystem, InAddresses);
+	if (Addresses.IsEmpty())
+	{
+		UE_LOGF(LogNet, Warning, "AddressSelection: no usable address for %ls", *HostLabel);
+		ResolutionState = EAddressResolutionState::Error;
+		Connection->Close(ENetCloseResult::AddressResolutionFailed);
+		return false;
+	}
+	if (!Connection->StatelessConnectComponent.IsValid())
+	{
+		return ConnectWithoutHandshake(Connection, Addresses, HostLabel);
+	}
+	if (bFixedPort && bDriverReadsBindSockets)
+	{
+		// A receive thread reads the driver's sockets, so a race needs sockets of its own, which a fixed port does not offer.
+		UE_LOGF(LogNet, Log, "AddressSelection: fixed client port with a receive thread, not racing %ls", *HostLabel);
+		return ConnectWithoutHandshake(Connection, Addresses, HostLabel);
+	}
+
+	for (const TSharedRef<FInternetAddr>& Address : Addresses)
+	{
+		const FName Protocol = Address->GetProtocolType();
+
+		// A family's first candidate uses the driver's bind socket, so a lone candidate keeps the port the driver bound. When a receive thread reads
+		// that socket, and for later candidates of the family, the race binds its own socket at the bind socket's address in the client port range,
+		// so only the race reads the answers. At a fixed port the family's candidates share its bind socket; ReceiveFromCandidates tells their
+		// answers apart by source.
+		TSharedPtr<FSocket> Socket = FindBindSocket(Protocol);
+		const bool bFirstOfFamily = !RaceCandidates.ContainsByPredicate([Protocol](const FRaceCandidateIo& Io) { return Io.Address->GetProtocolType() == Protocol; });
+		if (!bFixedPort && (bDriverReadsBindSockets || !bFirstOfFamily))
+		{
+			TSharedRef<FInternetAddr> BindAddr = RaceSocketSubsystem->CreateInternetAddr(Protocol);
+			Socket->GetAddress(*BindAddr);
+			FString Error;
+			FUniqueSocket NewSocket = CreateAndBindSocket(BindAddr, Error);
+			if (!NewSocket.IsValid())
+			{
+				UE_LOGF(LogNet, Warning, "AddressSelection: no socket for %ls (%ls), candidate skipped", *Address->ToString(true), *Error);
+				continue;
+			}
+			NewSocket->SetRetrieveTimestamp(bRetrieveTimestamp);
+			Socket = TSharedPtr<FSocket>(NewSocket.Release(), FSocketDeleter(NewSocket.GetDeleter()));
+		}
+
+		FRaceCandidate& Candidate = Candidates.AddDefaulted_GetRef();
+		Candidate.Id = RaceCandidates.Num();
+		Candidate.Family = FamilyOf(*Address);
+		RaceCandidates.Add(FRaceCandidateIo{ Address, Socket });
+	}
+
+	if (Candidates.IsEmpty())
+	{
+		UE_LOGF(LogNet, Warning, "AddressSelection: no socket for any address of %ls", *HostLabel);
+		ResolutionState = EAddressResolutionState::Error;
+		Connection->Close(ENetCloseResult::AddressResolutionFailed);
+		return false;
+	}
+
+	FRaceConfig Config;
+	Config.ConnectionAttemptDelaySeconds = GAddressSelectionCADSeconds;
+	Config.TableConnectionAttemptDelaySeconds = GAddressSelectionTableCADSeconds;
+	Config.ConnectionAttemptDelayMultiplier = GAddressSelectionCADMultiplier;
+	Config.GracePeriodSeconds = GAddressSelectionGraceSeconds;
+
+	// Measured addresses (by probes or earlier connections) go first, the lowest leading and the families alternating; the unmeasured follow,
+	// led by the family of the lowest measurement so far, else the table's preferred family, else IPv6.
+	const FAddressRttTable& Table = FAddressRttTable::Get();
+	bool bAnyMeasured = false;
+	bool bFamilyPresent[2] = { false, false };
+	for (int32 Id = 0; Id < RaceCandidates.Num(); ++Id)
+	{
+		const FInternetAddr& Address = *RaceCandidates[Id].Address;
+		Candidates[Id].TableMinRttSeconds = Table.GetMinRtt(Address, Now);
+		Candidates[Id].bDemoted = Table.IsDemoted(Address, Now);
+		bAnyMeasured |= Candidates[Id].TableMinRttSeconds.IsSet() && !Candidates[Id].bDemoted;
+		bFamilyPresent[Candidates[Id].Family == EAddressFamily::IPv6] = true;
+	}
+	// The race consults the table's preferred family, and credits it with the outcome, only when there is a family to choose and no
+	// measurement to choose by.
+	FamilyHint = !bAnyMeasured && bFamilyPresent[0] && bFamilyPresent[1] ? Table.GetPreferredFamily(Now) : TOptional<EAddressFamily>();
+	const EAddressFamily Preferred = ChoosePreferredFamily(Candidates, FamilyHint);
+
+	Race = MakeUnique<FAddressRace>(MoveTemp(Candidates), Preferred, Config);
+	ResolutionState = EAddressResolutionState::Racing;
+	// Log the first send's family, which can differ from the preferred family: a demoted candidate of the lead family goes last.
+	UE_LOGF(LogNet, Log, "AddressSelection: racing %d candidate(s) for %ls, %ls mode%ls, %ls first", RaceCandidates.Num(), *HostLabel,
+		LexToString(Race->GetMode()), FamilyHint.IsSet() ? TEXT(" (hinted)") : TEXT(""),
+		LexToString(FamilyOf(*RaceCandidates[Race->GetSendOrder()[0]].Address)));
+	return true;
+}
+
+bool FNetConnectionAddressResolution::ConnectWithoutHandshake(UIpConnection* Connection, const TArray<TSharedRef<FInternetAddr>>& Addresses, const FString& HostLabel)
+{
+	// Without a handshake (-NoPacketHandler, non-shipping builds) the race has nothing to fan out, so the connection takes the first
+	// address as it is.
+	RemoteAddr = Addresses[0];
+	ResolutionSocket = FindBindSocket(RemoteAddr->GetProtocolType());
+	ResolutionState = EAddressResolutionState::Done;
+	UE_LOGF(LogNet, Log, "AddressSelection: no stateless handshake to race, connecting to %ls for %ls", *RemoteAddr->ToString(true), *HostLabel);
+	// AdoptResolutionSocket ends reads on the bind sockets left over, which a receive thread may still wait on, and releases them.
+	Connection->AdoptResolutionSocket();
+	return true;
+}
+
+void FNetConnectionAddressResolution::ApplyRaceEvents(UIpConnection* Connection, const UE::Net::AddressSelection::FRaceEvents& Events, const double Now)
+{
+	using namespace UE::Net::AddressSelection;
+	FAddressRttTable& Table = FAddressRttTable::Get();
+	for (const int32 Id : Events.Demote)
+	{
+		Table.Demote(*RaceCandidates[Id].Address, FirstSendAt.Get(Now), Now);
+		IncrementMetric(Connection, EMetric::Demotions);
+	}
+}
+
+void FNetConnectionAddressResolution::OnHandshakePacketBuilt(UIpConnection* Connection, const uint8* Data, const int32 CountBits, const double Now)
+{
+	const int32 CountBytes = FMath::DivideAndRoundUp(CountBits, 8);
+	const bool bIsResend = !InitialPacketBytes.IsEmpty();
+	InitialPacketBytes.SetNumUninitialized(CountBytes);
+	FMemory::Memcpy(InitialPacketBytes.GetData(), Data, CountBytes);
+
+	if (bIsResend)
+	{
+		for (const int32 Id : Race->OnResend())
+		{
+			SendInitialPacketTo(Id);
+		}
+		return;
+	}
+
+	// The first build starts the race.
+	const UE::Net::AddressSelection::FRaceEvents Events = Race->Tick(Now);
+	ApplyRaceEvents(Connection, Events, Now);
+	FirstSendAt = Race->GetFirstSendTime();
+	for (const int32 Id : Events.SendInitialPacketTo)
+	{
+		SendInitialPacketTo(Id);
+	}
+}
+
+void FNetConnectionAddressResolution::SendInitialPacketTo(const int32 CandidateId)
+{
+	FRaceCandidateIo& Io = RaceCandidates[CandidateId];
+	if (Race->HasFailed(CandidateId) || !Io.Socket.IsValid())
+	{
+		return;
+	}
+	int32 BytesSent = 0;
+	if (!Io.Socket->SendTo(InitialPacketBytes.GetData(), InitialPacketBytes.Num(), BytesSent, *Io.Address))
+	{
+		const ESocketErrors Error = RaceSocketSubsystem->GetLastErrorCode();
+		if (Error != SE_EWOULDBLOCK)
+		{
+			UE_LOGF(LogNet, Log, "AddressSelection: send to %ls failed (%ls), candidate dropped", *Io.Address->ToString(true), RaceSocketSubsystem->GetSocketError(Error));
+			Race->OnHardFailure(CandidateId);
+		}
+	}
+}
+
+void FNetConnectionAddressResolution::ReceiveFromCandidates(const double Now)
+{
+	uint8 Buffer[MAX_PACKET_SIZE];
+	TArray<int32, TInlineAllocator<4>> Answered;
+	TSharedRef<FInternetAddr> From = RaceSocketSubsystem->CreateInternetAddr();
+
+	const TSharedPtr<FSocket> WinnerSocket = Race->GetWinner().IsSet() ? RaceCandidates[Race->GetWinner().GetValue()].Socket : nullptr;
+	TArray<const FSocket*, TInlineAllocator<4>> ReadSockets;
+	for (int32 Id = 0; Id < RaceCandidates.Num(); ++Id)
+	{
+		FRaceCandidateIo& Io = RaceCandidates[Id];
+		// The winner's socket is the connection's now and the driver reads it; a socket candidates share is read once.
+		if (Race->HasFailed(Id) || !Io.Socket.IsValid() || Io.Socket == WinnerSocket || ReadSockets.Contains(Io.Socket.Get()))
+		{
+			continue;
+		}
+		ReadSockets.Add(Io.Socket.Get());
+		const bool bSharedSocket = RaceCandidates.ContainsByPredicate([&Io](const FRaceCandidateIo& Other) { return &Other != &Io && Other.Socket == Io.Socket; });
+
+		// RecvFrom rather than HasPendingData: a pending ICMP error reports no readable bytes, and only the read surfaces it. The sockets are
+		// non-blocking.
+		// Bounded per tick so a flood at a candidate's port cannot hold the game thread.
+		constexpr int32 MaxReadsPerTick = 32;
+		ESocketErrors Unreachable = SE_NO_ERROR;
+		for (int32 Reads = 0; Reads < MaxReadsPerTick; ++Reads)
+		{
+			int32 BytesRead = 0;
+			if (!Io.Socket->RecvFrom(Buffer, sizeof(Buffer), BytesRead, *From))
+			{
+				const ESocketErrors Error = RaceSocketSubsystem->GetLastErrorCode();
+				if (Error == SE_ECONNRESET || Error == SE_ECONNREFUSED || Error == SE_UDP_ERR_PORT_UNREACH || Error == SE_EHOSTUNREACH || Error == SE_ENETUNREACH)
+				{
+					// Read on: an answer queued with the error (a send reached the port before the server bound it, the resend after) proves the
+					// address reachable.
+					Unreachable = Error;
+					continue;
+				}
+				// Nothing more to read, or an error the race's timers will absorb.
+				break;
+			}
+			// The datagram belongs to whichever candidate of this socket it came from.
+			// The same link-local address on two interfaces is two candidates.
+			const int32 AnsweredId = RaceCandidates.IndexOfByPredicate([&Io, &From](const FRaceCandidateIo& Other)
+			{
+				const uint32 ScopeId = Other.Address->GetScopeId();
+				return Other.Socket == Io.Socket && From->CompareEndpoints(*Other.Address) && (ScopeId == 0 || ScopeId == From->GetScopeId());
+			});
+			if (BytesRead > 0 && AnsweredId != INDEX_NONE && !Race->HasFailed(AnsweredId))
+			{
+				Answered.AddUnique(AnsweredId);
+				RaceCandidates[AnsweredId].LatestDatagram.SetNumUninitialized(BytesRead);
+				FMemory::Memcpy(RaceCandidates[AnsweredId].LatestDatagram.GetData(), Buffer, BytesRead);
+			}
+		}
+		// An ICMP error on a shared socket names no candidate; the timers absorb it.
+		if (Unreachable != SE_NO_ERROR && !bSharedSocket && !Answered.Contains(Id))
+		{
+			// An ICMP error is a datagram anyone who knows the ports can send, so the race drops the candidate without demoting it, which would
+			// send its family last for DemotionSeconds. Connections to a server with a dead address of one family therefore race in Handshake
+			// mode each time, at the cost of that candidate's send.
+			UE_LOGF(LogNet, Log, "AddressSelection: %ls unreachable (%ls), candidate dropped", *Io.Address->ToString(true), RaceSocketSubsystem->GetSocketError(Unreachable));
+			Race->OnHardFailure(Id);
+		}
+	}
+
+	// Report answers read in the same tick in attempt order: they are indistinguishable in time, and attempt order takes the tie.
+	for (const int32 Id : Race->GetSendOrder())
+	{
+		if (Answered.Contains(Id))
+		{
+			Race->OnAnswer(Id, Now);
+		}
+	}
+}
+
+void FNetConnectionAddressResolution::AbandonRace(UIpConnection* Connection)
+{
+	if (!Race.IsValid())
+	{
+		return;
+	}
+	if (Race->GetWinner().IsSet())
+	{
+		// The winner is known: record it, even though the grace period was cut short.
+		FinishRace(Connection, /*bAbandoned*/ true);
+	}
+	else if (!InitialPacketBytes.IsEmpty())
+	{
+		// The connection closed, by its timeout or by the game, while candidates were unanswered: record a race without a winner.
+		ResolutionState = EAddressResolutionState::Error;
+		FinishRace(Connection, /*bAbandoned*/ true);
+	}
+	else
+	{
+		// The connection closed before the race sent anything: nothing to record.
+		ResetRace();
+		ResolutionState = EAddressResolutionState::Error;
+	}
+}
+
+TOptional<TArray<uint8>> FNetConnectionAddressResolution::TickRace(UIpConnection* Connection, const double Now)
+{
+	using namespace UE::Net::AddressSelection;
+	TOptional<TArray<uint8>> WinnerChallenge;
+	if (!Race.IsValid() || InitialPacketBytes.IsEmpty())
+	{
+		// The race starts when the handshake component builds its packet, which the game may defer.
+		return WinnerChallenge;
+	}
+
+	ReceiveFromCandidates(Now);
+	const FRaceEvents Events = Race->Tick(Now);
+	ApplyRaceEvents(Connection, Events, Now);
+	for (const int32 Id : Events.SendInitialPacketTo)
+	{
+		SendInitialPacketTo(Id);
+	}
+
+	if (Events.Winner.IsSet())
+	{
+		WonAt = Race->GetWinTime();
+		FRaceCandidateIo& WinnerIo = RaceCandidates[Events.Winner.GetValue()];
+		RemoteAddr = WinnerIo.Address;
+		ResolutionSocket = WinnerIo.Socket;
+		ResolutionState = EAddressResolutionState::Done;
+		WinnerChallenge = MoveTemp(WinnerIo.LatestDatagram);
+	}
+	else if (Race->HasAllCandidatesFailed())
+	{
+		ResolutionState = EAddressResolutionState::Error;
+		FinishRace(Connection, /*bAbandoned*/ false);
+		Connection->Close(ENetCloseResult::AddressResolutionFailed);
+		return WinnerChallenge;
+	}
+	// The grace period ends on the winning tick when no other attempt is in flight.
+	if (Events.bGracePeriodOver)
+	{
+		FinishRace(Connection, /*bAbandoned*/ false);
+	}
+
+	return WinnerChallenge;
+}
+
+void FNetConnectionAddressResolution::FinishRace(UIpConnection* Connection, const bool bAbandoned)
+{
+	using namespace UE::Net::AddressSelection;
+
+	FAddressSelectionResult& Result = Connection->AddressSelectionResult;
+	Result = FAddressSelectionResult();
+	Result.bRaced = true;
+	Result.Mode = Race->GetMode();
+	Result.FamilyHint = FamilyHint;
+	for (const int32 Id : Race->GetSendOrder())
+	{
+		TSharedPtr<FInternetAddr>& Slot = (FamilyOf(*RaceCandidates[Id].Address) == EAddressFamily::IPv6) ? Result.IPv6Address : Result.IPv4Address;
+		if (!Slot.IsValid())
+		{
+			Slot = RaceCandidates[Id].Address;
+		}
+	}
+	const double Now = RaceClockNow();
+	const int32 WinnerId = Race->GetWinner().Get(INDEX_NONE);
+	if (WinnerId != INDEX_NONE)
+	{
+		Result.WinnerFamily = FamilyOf(*RaceCandidates[WinnerId].Address);
+		Result.WinnerHandshakeRttSeconds = Race->GetHandshakeRttSeconds(WinnerId);
+
+		// The winner's copies on other interfaces (a link-local address expanded per interface) are the same server, unreachable that way:
+		// demoted, however the race ended, so the next race to this server runs in table mode instead of waiting on them again.
+		const FInternetAddr& Winner = *RaceCandidates[WinnerId].Address;
+		for (int32 Id = 0; Id < RaceCandidates.Num(); ++Id)
+		{
+			if (Id != WinnerId && !Race->HasAnswered(Id) && RaceCandidates[Id].Address->CompareEndpoints(Winner))
+			{
+				FAddressRttTable::Get().Demote(*RaceCandidates[Id].Address, FirstSendAt.Get(Now), Now);
+				IncrementMetric(Connection, EMetric::Demotions);
+			}
+		}
+	}
+	for (int32 Id = 0; Id < RaceCandidates.Num(); ++Id)
+	{
+		// An answer proves the address reachable and restores it; its timing, quantized by the server's tick, stays out of the table.
+		if (Race->HasAnswered(Id))
+		{
+			FAddressRttTable::Get().Restore(*RaceCandidates[Id].Address);
+		}
+		const TOptional<double> Rtt = Race->GetHandshakeRttSeconds(Id);
+		if (Id == WinnerId)
+		{
+			continue;
+		}
+		if (Race->HasFailed(Id))
+		{
+			++Result.HardFailures;
+		}
+		if (Rtt.IsSet() && Result.WinnerFamily.IsSet() && FamilyOf(*RaceCandidates[Id].Address) != Result.WinnerFamily.GetValue()
+			&& (!Result.LosingFamilyHandshakeRttSeconds.IsSet() || Rtt.GetValue() < Result.LosingFamilyHandshakeRttSeconds.GetValue()))
+		{
+			Result.LosingFamilyHandshakeRttSeconds = Rtt;
+		}
+	}
+
+	auto Ms = [](const TOptional<double>& Seconds) { return Seconds.IsSet() ? FString::Printf(TEXT("%.1f ms"), Seconds.GetValue() * 1000.0) : FString(TEXT("n/a")); };
+	if (Result.WinnerFamily.IsSet())
+	{
+		TOptional<double> ToWinnerSeconds;
+		if (FirstSendAt.IsSet() && WonAt.IsSet())
+		{
+			ToWinnerSeconds = WonAt.GetValue() - FirstSendAt.GetValue();
+		}
+		UE_LOGF(LogNet, Log, "AddressSelection: %ls over %ls, %ls mode%ls, winner handshake RTT %ls, best other-family answer %ls, hard failures %d, "
+			"winner %ls after the first send",
+			*RemoteAddr->ToString(true), LexToString(Result.WinnerFamily.GetValue()), LexToString(Result.Mode),
+			Result.FamilyHint.IsSet() ? TEXT(" (hinted)") : TEXT(""), *Ms(Result.WinnerHandshakeRttSeconds),
+			*Ms(Result.LosingFamilyHandshakeRttSeconds), Result.HardFailures, *Ms(ToWinnerSeconds));
+	}
+	else if (bAbandoned)
+	{
+		UE_LOGF(LogNet, Log, "AddressSelection: no candidate answered before the connection closed (%d hard failures of %d), %ls mode",
+			Result.HardFailures, RaceCandidates.Num(), LexToString(Result.Mode));
+	}
+	else
+	{
+		UE_LOGF(LogNet, Warning, "AddressSelection: every candidate failed (%d hard failures of %d), %ls mode", Result.HardFailures, RaceCandidates.Num(), LexToString(Result.Mode));
+	}
+	RecordMetrics(Connection, Result, bAbandoned);
+
+	// The losers' sockets stay open a while so the server's late answers to them do not come back as ICMP errors; a connection going away gets no
+	// later tick to close them on, so they close with the race's state.
+	if (!bAbandoned)
+	{
+		for (int32 Id = 0; Id < RaceCandidates.Num(); ++Id)
+		{
+			if (Id != WinnerId && RaceCandidates[Id].Socket.IsValid())
+			{
+				Connection->SafeDeferredSocketCleanup(RaceCandidates[Id].Socket);
+			}
+		}
+	}
+	ResetRace();
+	// With a winner, the connection releases the bind sockets when it adopts the winner's socket (OnSocketAdopted), after the driver has queued
+	// the swap for a receive thread that still waits on one of them; the adoption follows this tick's win when the grace period ended on
+	// the same tick. Without a winner nothing adopts, so they go here.
+	if (WinnerId == INDEX_NONE)
+	{
+		BindSockets.Reset();
+	}
+}
+
+void FNetConnectionAddressResolution::ResetRace()
+{
+	RaceCandidates.Reset();
+	Race.Reset();
+	InitialPacketBytes.Reset();
+	FamilyHint.Reset();
+	FirstSendAt.Reset();
+	WonAt.Reset();
+}
+
+void FNetConnectionAddressResolution::IncrementMetric(UIpConnection* Connection, const UE::Net::AddressSelection::EMetric Metric, const int64 Amount)
+{
+	UNetworkMetricsDatabase* Metrics = Connection->Driver ? Connection->Driver->GetMetrics().Get() : nullptr;
+	// A driver that has shut down has emptied its database; a race ended at its teardown records nothing.
+	if (Metrics != nullptr && Metrics->Contains(UE::Net::AddressSelection::GetMetricName(Metric)))
+	{
+		Metrics->IncrementInt(UE::Net::AddressSelection::GetMetricName(Metric), Amount);
+	}
+}
+
+void FNetConnectionAddressResolution::RecordMetrics(UIpConnection* Connection, const UE::Net::AddressSelection::FAddressSelectionResult& Result, const bool bAbandoned) const
+{
+	using namespace UE::Net::AddressSelection;
+
+	auto Count = [Connection](const EMetric Metric, const int64 Amount = 1) { IncrementMetric(Connection, Metric, Amount); };
+
+	if (Result.WinnerFamily.IsSet())
+	{
+		Count(Result.WinnerFamily.GetValue() == EAddressFamily::IPv6 ? EMetric::IPv6Wins : EMetric::IPv4Wins);
+	}
+	else if (!bAbandoned)
+	{
+		// A connection closed by the game or its timeout says nothing about the candidates.
+		Count(EMetric::AllFailed);
+	}
+	Count(Result.Mode == ERaceMode::Handshake ? EMetric::HandshakeMode : EMetric::TableMode);
+	// A race the game cut short says nothing about either family.
+	if (Result.IPv6Address.IsValid() && Result.IPv4Address.IsValid() && (Result.WinnerFamily.IsSet() || !bAbandoned))
+	{
+		Count(EMetric::DualStackRaces);
+	}
+	if (Result.HardFailures > 0)
+	{
+		Count(EMetric::HardFailures, Result.HardFailures);
+	}
+	if (Result.WinnerHandshakeRttSeconds.IsSet())
+	{
+		Count(WinnerRttBandMetric(Result.WinnerHandshakeRttSeconds.GetValue()));
 	}
 }
 

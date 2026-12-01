@@ -1,124 +1,302 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Online/LANBeacon.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
+#include "Misc/App.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/Crc.h"
 #include "Misc/FeedbackContext.h"
 #include "UObject/CoreNet.h"
 #include "SocketSubsystem.h"
 #include "Sockets.h"
 #include "Online/NboSerializer.h"
 
-/** Sets the broadcast address for this object */
-FLanBeacon::FLanBeacon(void) 
-	: ListenSocket(NULL),
-	  SockAddr(ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->CreateInternetAddr())
+DEFINE_LOG_CATEGORY_STATIC(LogLanBeacon, Log, All);
+
+namespace
+{
+	// Bounds on FLANSession's duplicate filters.
+	constexpr double AnswerSuppressSeconds = 0.5;
+	constexpr int32 MaxRecentNonces = 256;
+	constexpr int32 MaxResponsesSeen = 1024;
+}
+
+FLanBeacon::FLanBeacon()
+	: SockAddr(ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->CreateInternetAddr())
 {
 }
 
-/** Frees the broadcast socket */
-FLanBeacon::~FLanBeacon(void)
+FLanBeacon::~FLanBeacon()
 {
 	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
-	SocketSubsystem->DestroySocket(ListenSocket);
+	SocketSubsystem->DestroySocket(SocketIPv4);
+	SocketSubsystem->DestroySocket(SocketIPv6);
 }
 
-/** Return true if there is a valid ListenSocket */
 bool FLanBeacon::IsListenSocketValid() const
 {
-	return (ListenSocket ? true : false);
+	return SocketIPv4 != nullptr || SocketIPv6 != nullptr;
 }
 
-/**
- * Initializes the socket
- *
- * @param Port the port to listen on
- *
- * @return true if both socket was created successfully, false otherwise
- */
-bool FLanBeacon::Init(int32 Port)
+namespace
+{
+	/** Opens a non-blocking datagram socket on the family's any address at Port; returns null when it cannot be created or bound. */
+	FSocket* CreateBeaconSocket(ISocketSubsystem& SocketSubsystem, const FName Protocol, const int32 Port)
+	{
+		FSocket* Socket = SocketSubsystem.CreateSocket(NAME_DGram, TEXT("LAN beacon"), Protocol);
+		if (Socket == nullptr)
+		{
+			return nullptr;
+		}
+		Socket->SetReuseAddr();
+		Socket->SetNonBlocking();
+		Socket->SetRecvErr();
+		TSharedRef<FInternetAddr> BindAddr = SocketSubsystem.CreateInternetAddr(Protocol);
+		BindAddr->SetAnyAddress();
+		BindAddr->SetPort(Port);
+		if (!Socket->Bind(*BindAddr))
+		{
+			UE_LOGF(LogLanBeacon, Error, "Failed to bind listen socket to addr (%ls) for LAN beacon", *BindAddr->ToString(true));
+			SocketSubsystem.DestroySocket(Socket);
+			return nullptr;
+		}
+		return Socket;
+	}
+}
+
+bool FLanBeacon::Init(const int32 Port)
+{
+	return Init(Port, FSettings());
+}
+
+bool FLanBeacon::Init(const int32 Port, const FSettings& Settings)
 {
 	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
-	bool bSuccess = false;
-	// Now the listen address
-	ListenAddr = SocketSubsystem->GetLocalBindAddr(*GWarn);
-	ListenAddr->SetPort(Port);
-	// Set our broadcast address
-	BroadcastAddr = SocketSubsystem->CreateInternetAddr(ListenAddr->GetProtocolType());
-	BroadcastAddr->SetBroadcastAddress();
-	BroadcastAddr->SetPort(Port);
-	// A temporary "received from" address
+	SocketSubsystem->DestroySocket(SocketIPv4);
+	SocketSubsystem->DestroySocket(SocketIPv6);
+	SocketIPv4 = nullptr;
+	SocketIPv6 = nullptr;
 	SockAddr = SocketSubsystem->CreateInternetAddr();
-
-	// Now create and set up our sockets (no VDP)
-	ListenSocket = SocketSubsystem->CreateSocket(NAME_DGram, TEXT("LAN beacon"), ListenAddr->GetProtocolType());
-	if (ListenSocket != NULL)
+	SendTargets.Reset();
+	Memberships.Reset();
+	RejoinSeconds = Settings.RejoinSeconds;
+	LastJoinTime = FPlatformTime::Seconds();
+	TArray<TSharedPtr<FInternetAddr>> Adapters;
+	SocketSubsystem->GetLocalAdapterAddresses(Adapters);
+	// -MULTIHOME names the one interface to use: only its family gets a socket, and only it joins the group and is sent to. The socket still
+	// binds the any address, as a socket bound to a unicast address receives no multicast or broadcast on Linux and BSD. An address that is not
+	// an enumerated adapter (loopback, say) cannot be filtered on and leaves every interface of its family in use.
+	TSharedRef<FInternetAddr> Multihome = SocketSubsystem->CreateInternetAddr();
+	const bool bMultihome = SocketSubsystem->GetMultihomeAddress(Multihome);
+	if (bMultihome)
 	{
-		ListenSocket->SetReuseAddr();
-		ListenSocket->SetNonBlocking();
-		ListenSocket->SetRecvErr();
-		// Bind to our listen port
-		if (ListenSocket->Bind(*ListenAddr))
+		// With the zone: the same link-local address on two interfaces is two adapters.
+		const FString MultihomeText = Multihome->ToStringWithZone();
+		TArray<TSharedPtr<FInternetAddr>> OnMultihome = Adapters.FilterByPredicate([&MultihomeText](const TSharedPtr<FInternetAddr>& Adapter) { return Adapter->ToStringWithZone() == MultihomeText; });
+		if (!OnMultihome.IsEmpty())
 		{
-			// Set it to broadcast mode, so we can send on it
-			// NOTE: You must set this to broadcast mode on Xbox 360 or the
-			// secure layer will eat any packets sent
-			bSuccess = ListenSocket->SetBroadcast();
+			Adapters = MoveTemp(OnMultihome);
 		}
 		else
 		{
-			UE_LOGF(LogTemp, Error, "Failed to bind listen socket to addr (%ls) for LAN beacon",
-				*ListenAddr->ToString(true));
+			UE_LOGF(LogLanBeacon, Log, "LAN beacon: multihome address %ls is not a local adapter address, discovery uses every interface", *MultihomeText);
 		}
 	}
-	else
+	const bool bMultihomeIPv6 = bMultihome && Multihome->GetProtocolType() == FNetworkProtocolTypes::IPv6;
+
+	SocketIPv4 = bMultihomeIPv6 ? nullptr : CreateBeaconSocket(*SocketSubsystem, FNetworkProtocolTypes::IPv4, Port);
+	if (SocketIPv4 != nullptr)
 	{
-		UE_LOGF(LogTemp, Error, "Failed to create listen socket for LAN beacon");
+		// Join the group on every interface and send through each; with no interface taking the join, the socket's default.
+		bool bGroupValid = false;
+		TSharedRef<FInternetAddr> Group = SocketSubsystem->CreateInternetAddr(FNetworkProtocolTypes::IPv4);
+		Group->SetIp(*Settings.MulticastGroupIPv4, bGroupValid);
+		Group->SetPort(Port);
+		int32 NumJoined = 0;
+		if (bGroupValid)
+		{
+			SocketIPv4->SetMulticastLoopback(true);
+			SocketIPv4->SetMulticastTtl(1);
+			for (const TSharedPtr<FInternetAddr>& Adapter : Adapters)
+			{
+				if (Adapter->GetProtocolType() == FNetworkProtocolTypes::IPv4 && SocketIPv4->JoinMulticastGroup(*Group, *Adapter))
+				{
+					SendTargets.Add(FSendTarget{ Group, Adapter });
+					Memberships.Add(FMembership{ SocketIPv4, Group, Adapter });
+					++NumJoined;
+				}
+			}
+			if (NumJoined == 0 && SocketIPv4->JoinMulticastGroup(*Group))
+			{
+				SendTargets.Add(FSendTarget{ Group, nullptr });
+				Memberships.Add(FMembership{ SocketIPv4, Group, nullptr });
+				++NumJoined;
+			}
+		}
+		// Send to the limited broadcast when asked, or when no group could be joined.
+		if ((Settings.bBroadcastIPv4 || NumJoined == 0) && SocketIPv4->SetBroadcast())
+		{
+			TSharedRef<FInternetAddr> Broadcast = SocketSubsystem->CreateInternetAddr(FNetworkProtocolTypes::IPv4);
+			Broadcast->SetBroadcastAddress();
+			Broadcast->SetPort(Port);
+			SendTargets.Add(FSendTarget{ Broadcast, nullptr });
+		}
+		else if (NumJoined == 0)
+		{
+			SocketSubsystem->DestroySocket(SocketIPv4);
+			SocketIPv4 = nullptr;
+		}
 	}
-	return bSuccess && ListenSocket;
+
+#if PLATFORM_HAS_BSD_IPV6_SOCKETS
+	if (ISocketSubsystem::IsIPv6Enabled() && (!bMultihome || bMultihomeIPv6))
+	{
+		SocketIPv6 = CreateBeaconSocket(*SocketSubsystem, FNetworkProtocolTypes::IPv6, Port);
+	}
+	if (SocketIPv6 != nullptr)
+	{
+		// Name the interface by its zone, in the join and in the destination of each send: the group is link-local in scope.
+		bool bGroupValid = false;
+		TSharedRef<FInternetAddr> Group = SocketSubsystem->CreateInternetAddr(FNetworkProtocolTypes::IPv6);
+		Group->SetIp(*Settings.MulticastGroupIPv6, bGroupValid);
+		Group->SetPort(Port);
+		TSet<uint32> JoinedZones;
+		if (bGroupValid)
+		{
+			SocketIPv6->SetMulticastLoopback(true);
+			for (const TSharedPtr<FInternetAddr>& Adapter : Adapters)
+			{
+				if (Adapter->GetProtocolType() == FNetworkProtocolTypes::IPv6 && Adapter->GetScopeId() != 0 && !JoinedZones.Contains(Adapter->GetScopeId())
+					&& SocketIPv6->JoinMulticastGroup(*Group, *Adapter))
+				{
+					Memberships.Add(FMembership{ SocketIPv6, Group, Adapter });
+					TSharedRef<FInternetAddr> Destination = Group->Clone();
+					Destination->SetScopeId(Adapter->GetScopeId());
+					SendTargets.Add(FSendTarget{ Destination, nullptr });
+					JoinedZones.Add(Adapter->GetScopeId());
+				}
+			}
+		}
+		if (JoinedZones.IsEmpty())
+		{
+			SocketSubsystem->DestroySocket(SocketIPv6);
+			SocketIPv6 = nullptr;
+		}
+	}
+#endif
+
+	if (SocketIPv4 == nullptr && SocketIPv6 == nullptr)
+	{
+		UE_LOGF(LogLanBeacon, Error, "Failed to create listen socket for LAN beacon");
+		return false;
+	}
+	return true;
 }
 
-/**
- * Called to poll the socket for pending data. Any data received is placed
- * in the specified packet buffer
- *
- * @param PacketData the buffer to get the socket's packet data
- * @param BufferSize the size of the packet buffer
- *
- * @return the number of bytes read (<= 0 if none or an error)
- */
+int32 FLanBeacon::RefreshMemberships(const double Now)
+{
+	if (RejoinSeconds <= 0.0 || Memberships.IsEmpty() || Now < LastJoinTime + RejoinSeconds)
+	{
+		return INDEX_NONE;
+	}
+	LastJoinTime = Now;
+	int32 NumRejoined = 0;
+	ISocketSubsystem* const SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	for (FMembership& Membership : Memberships)
+	{
+		// Leave before joining, as a second join on an interface the host is already a member of sends no report.
+		const bool bLeft = Membership.Interface.IsValid() ? Membership.Socket->LeaveMulticastGroup(*Membership.Group, *Membership.Interface)
+			: Membership.Socket->LeaveMulticastGroup(*Membership.Group);
+		const FString LeaveError = bLeft ? FString() : FString(SocketSubsystem->GetSocketError());
+		const bool bJoined = Membership.Interface.IsValid() ? Membership.Socket->JoinMulticastGroup(*Membership.Group, *Membership.Interface)
+			: Membership.Socket->JoinMulticastGroup(*Membership.Group);
+		if (bLeft && bJoined)
+		{
+			++NumRejoined;
+			Membership.bRejoinFailed = false;
+		}
+		else
+		{
+			// An interface that went away since Init fails both calls on every refresh until the next Init records the live ones.
+			const TCHAR* const Error = bLeft ? SocketSubsystem->GetSocketError() : *LeaveError;
+			const FString Where = Membership.Interface.IsValid() ? Membership.Interface->ToString(false) : FString(TEXT("the default interface"));
+			UE_CLOGF(!Membership.bRejoinFailed, LogLanBeacon, Warning, "LAN beacon: re-join of %ls on %ls failed (leave %d, join %d): %ls",
+				*Membership.Group->ToString(false), *Where, bLeft ? 1 : 0, bJoined ? 1 : 0, Error);
+			UE_CLOGF(Membership.bRejoinFailed, LogLanBeacon, Verbose, "LAN beacon: re-join of %ls on %ls failed again (leave %d, join %d): %ls",
+				*Membership.Group->ToString(false), *Where, bLeft ? 1 : 0, bJoined ? 1 : 0, Error);
+			Membership.bRejoinFailed = true;
+		}
+	}
+	UE_LOGF(LogLanBeacon, Verbose, "LAN beacon: re-joined %d of %d group memberships", NumRejoined, Memberships.Num());
+	return NumRejoined;
+}
+
 int32 FLanBeacon::ReceivePacket(uint8* PacketData, int32 BufferSize)
 {
 	check(PacketData && BufferSize);
-	// Default to no data being read
-	int32 BytesRead = 0;
-	if (ListenSocket != NULL)
+	// The first socket read alternates: the caller drains until nothing is returned, so a steady stream on one family must not starve the other.
+	bReadIPv6First = !bReadIPv6First;
+	for (FSocket* Socket : { bReadIPv6First ? SocketIPv6 : SocketIPv4, bReadIPv6First ? SocketIPv4 : SocketIPv6 })
 	{
-		// Read from the socket
-		ListenSocket->RecvFrom(PacketData, BufferSize, BytesRead, *SockAddr);
-		if (BytesRead > 0)
+		int32 BytesRead = 0;
+		while (Socket != nullptr && Socket->RecvFrom(PacketData, BufferSize, BytesRead, *SockAddr) && BytesRead > 0)
 		{
-			UE_LOGF(LogTemp, Verbose, "Received %d bytes from %ls", BytesRead, *SockAddr->ToString(true));
+			// A dual-stack IPv6 socket (net.ipv6.BindV6Only=0) receives the IPv4 multicast and broadcast datagrams too, from mapped source addresses;
+			// the IPv4 socket reads those, when there is one.
+			if (Socket == SocketIPv6 && SocketIPv4 != nullptr && FInternetAddr::IsIPv4Mapped(SockAddr->ViewRawAddress()))
+			{
+				continue;
+			}
+			UE_LOGF(LogLanBeacon, Verbose, "Received %d bytes from %ls", BytesRead, *SockAddr->ToString(true));
+			return BytesRead;
 		}
 	}
-
-	return BytesRead;
+	return 0;
 }
 
-/**
- * Uses the cached broadcast address to send packet to a subnet
- *
- * @param Packet the packet to send
- * @param Length the size of the packet to send
- */
 bool FLanBeacon::BroadcastPacket(uint8* Packet, int32 Length)
 {
-	int32 BytesSent = 0;
-	UE_LOGF(LogTemp, Verbose, "Sending %d bytes to %ls", Length, *BroadcastAddr->ToString(true));
-	return ListenSocket->SendTo(Packet, Length, BytesSent, *BroadcastAddr) && (BytesSent == Length);
+	bool bAnySent = false;
+	for (const FSendTarget& Target : SendTargets)
+	{
+		FSocket* Socket = Target.Destination->GetProtocolType() == FNetworkProtocolTypes::IPv6 ? SocketIPv6 : SocketIPv4;
+		if (Socket == nullptr)
+		{
+			continue;
+		}
+		if (Target.Interface.IsValid())
+		{
+			Socket->SetMulticastInterface(*Target.Interface);
+		}
+		int32 BytesSent = 0;
+		UE_LOGF(LogLanBeacon, Verbose, "Sending %d bytes to %ls", Length, *Target.Destination->ToString(true));
+		bAnySent |= Socket->SendTo(Packet, Length, BytesSent, *Target.Destination) && BytesSent == Length;
+	}
+	return bAnySent;
 }
 
 /**
 * Creates the LAN beacon for queries/advertising servers
 */
+int32 FLANSession::ReadLanGameUniqueId()
+{
+	FString GameUniqueId;
+	if (GConfig->GetString(TEXT("LANSession"), TEXT("LanGameUniqueId"), GameUniqueId, GEngineIni) && !GameUniqueId.IsEmpty())
+	{
+		// Decimal or 0x hex, the whole text; anything else leaves the project-name default.
+		const bool bHex = GameUniqueId.StartsWith(TEXT("0x"));
+		const TCHAR* Digits = *GameUniqueId + (bHex ? 2 : 0);
+		TCHAR* End = nullptr;
+		const int64 Parsed = FCString::Strtoi64(Digits, &End, bHex ? 16 : 10);
+		if (End != nullptr && End != Digits && *End == 0 && Parsed >= static_cast<int64>(MIN_int32) && Parsed <= static_cast<int64>(MAX_uint32))
+		{
+			return static_cast<int32>(static_cast<uint32>(Parsed));
+		}
+	}
+	return static_cast<int32>(FCrc::StrCrc32(FApp::GetProjectName()));
+}
+
 bool FLANSession::Host(FOnValidQueryPacketDelegate& QueryDelegate)
 {
 	bool bSuccess = false;
@@ -131,17 +309,17 @@ bool FLANSession::Host(FOnValidQueryPacketDelegate& QueryDelegate)
 
 	// Bind a socket for LAN beacon activity
 	LanBeacon = new FLanBeacon();
-	if (LanBeacon->Init(LanAnnouncePort))
+	if (LanBeacon->Init(LanAnnouncePort, LanBeaconSettings))
 	{
 		OnValidQueryPacketDelegates.Add(QueryDelegate);
 		// We successfully created everything so mark the socket as needing polling
 		LanBeaconState = ELanBeaconState::Hosting;
 		bSuccess = true;
-		UE_LOGF(LogTemp, Verbose, "Listening for LAN beacon requests on %d",	LanAnnouncePort);
+		UE_LOGF(LogLanBeacon, Verbose, "Listening for LAN beacon requests on %d", LanAnnouncePort);
 	}
 	else
 	{
-		UE_LOGF(LogTemp, Warning, "Failed to init to LAN beacon %ls",	ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetSocketError());
+		UE_LOGF(LogLanBeacon, Warning, "Failed to init to LAN beacon %ls", ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetSocketError());
 	}
 	
 	return bSuccess;
@@ -164,10 +342,11 @@ bool FLANSession::Search(FNboSerializeToBuffer& Packet, FOnValidResponsePacketDe
 	LanBeaconGuid = FGuid::NewGuid();
 
 	// Bind a socket for LAN beacon activity
+	ResponsesSeen.Reset();
 	LanBeacon = new FLanBeacon();
-	if (LanBeacon->Init(LanAnnouncePort) == false)
+	if (LanBeacon->Init(LanAnnouncePort, LanBeaconSettings) == false)
 	{
-		UE_LOGF(LogTemp, Warning, "Failed to create socket for lan announce port %ls", ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetSocketError());
+		UE_LOGF(LogLanBeacon, Warning, "Failed to create socket for lan announce port %ls", ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetSocketError());
 		bSuccess = false;
 	}
 
@@ -177,7 +356,7 @@ bool FLANSession::Search(FNboSerializeToBuffer& Packet, FOnValidResponsePacketDe
 		// Now kick off our broadcast which hosts will respond to
 		if (LanBeacon->BroadcastPacket(Packet, Packet.GetByteCount()))
 		{
-			UE_LOGF(LogTemp, Verbose, "Sent query packet...");
+			UE_LOGF(LogLanBeacon, Verbose, "Sent query packet...");
 			// We need to poll for the return packets
 			LanBeaconState = ELanBeaconState::Searching;
 			// Set the timestamp for timing out a search
@@ -193,7 +372,7 @@ bool FLANSession::Search(FNboSerializeToBuffer& Packet, FOnValidResponsePacketDe
 		}
 		else
 		{
-			UE_LOGF(LogTemp, Warning, "Failed to send discovery broadcast %ls", ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetSocketError());
+			UE_LOGF(LogLanBeacon, Warning, "Failed to send discovery broadcast %ls", ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetSocketError());
 			bSuccess = false;
 		}
 	}
@@ -229,6 +408,8 @@ void FLANSession::Tick(float DeltaTime)
 		return;
 	}
 
+	LanBeacon->RefreshMemberships(FPlatformTime::Seconds());
+
 	uint8 PacketData[LAN_BEACON_MAX_PACKET_SIZE];
 	bool bShouldRead = true;
 	// Read each pending packet and pass it out for processing
@@ -241,8 +422,9 @@ void FLANSession::Tick(float DeltaTime)
 			if (LanBeaconState == ELanBeaconState::Hosting)
 			{
 				uint64 ClientNonce;
-				// We can only accept Server Query packets
-				if (IsValidLanQueryPacket(PacketData, NumRead, ClientNonce))
+				// We can only accept Server Query packets; a query arrives once per family and interface, and the beacon answers each nonce and
+				// source once per half second.
+				if (IsValidLanQueryPacket(PacketData, NumRead, ClientNonce) && !WasAnsweredRecently(ClientNonce, LanBeacon->GetLastSender()))
 				{
 					// Strip off the header
 					OnValidQueryPacketDelegates.Broadcast(&PacketData[LAN_BEACON_PACKET_HEADER_SIZE], NumRead - LAN_BEACON_PACKET_HEADER_SIZE, ClientNonce);
@@ -251,12 +433,22 @@ void FLANSession::Tick(float DeltaTime)
 			else if (LanBeaconState == ELanBeaconState::Searching)
 			{
 				FGuid ResponseGuid;
-
-				// We can only accept Server Response packets
+				// We can only accept Server Response packets; a response arrives once per family and interface, and is listed once (a host sends one
+				// per session).
 				if (IsValidLanResponsePacket(PacketData, NumRead, ResponseGuid))
 				{
-					// Strip off the header
-					OnValidResponsePacketDelegates.Broadcast(&PacketData[LAN_BEACON_PACKET_HEADER_SIZE], NumRead - LAN_BEACON_PACKET_HEADER_SIZE);
+					const TPair<FGuid, uint32> ResponseKey(ResponseGuid, FCrc::MemCrc32(&PacketData[LAN_BEACON_PACKET_HEADER_SIZE], NumRead - LAN_BEACON_PACKET_HEADER_SIZE));
+					if (!ResponsesSeen.Contains(ResponseKey))
+					{
+						// Bounded: past this many distinct responses, duplicates may be listed again.
+						if (ResponsesSeen.Num() >= MaxResponsesSeen)
+						{
+							ResponsesSeen.Reset();
+						}
+						ResponsesSeen.Add(ResponseKey);
+						// Strip off the header
+						OnValidResponsePacketDelegates.Broadcast(&PacketData[LAN_BEACON_PACKET_HEADER_SIZE], NumRead - LAN_BEACON_PACKET_HEADER_SIZE);
+					}
 				}
 			}
 		}
@@ -270,11 +462,11 @@ void FLANSession::Tick(float DeltaTime)
 				{
 					if (LanBeacon->BroadcastPacket(RetryData.GetData(), RetryData.Num()))
 					{
-						UE_LOGF(LogTemp, Verbose, "Sent retry query packet...");
+						UE_LOGF(LogLanBeacon, Verbose, "Sent retry query packet...");
 					}
 					else
 					{
-						UE_LOGF(LogTemp, Warning, "Failed to send retry discovery broadcast %ls", ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetSocketError());
+						UE_LOGF(LogLanBeacon, Warning, "Failed to send retry discovery broadcast %ls", ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetSocketError());
 					}
 
 					LanQueryRetryTimeLeft = LanQueryRetryTime;
@@ -339,7 +531,7 @@ bool FLANSession::BroadcastPacket(uint8* Packet, int32 Length)
 		bSuccess = LanBeacon->BroadcastPacket(Packet, Length);
 		if (!bSuccess)
 		{
-			UE_LOGF(LogTemp, Warning, "Failed to send broadcast packet %d", (int32)ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetLastErrorCode());
+			UE_LOGF(LogLanBeacon, Warning, "Failed to send broadcast packet %d", (int32)ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetLastErrorCode());
 		}
 	}
 
@@ -456,4 +648,32 @@ bool FLANSession::IsValidLanResponsePacket(const uint8* Packet, uint32 Length, F
 		}
 	}
 	return bIsValid;
+}
+
+bool FLANSession::WasAnsweredRecently(const uint64 ClientNonce, const FInternetAddr& Source)
+{
+	// The key includes the source, so answering a query replayed from another host does not suppress the answer to the client's own retry.
+	const uint64 Key = ClientNonce ^ (static_cast<uint64>(Source.GetTypeHash()) << 32);
+	const double Now = FPlatformTime::Seconds();
+	if (const double* LastAnswered = RecentQueryNonces.Find(Key); LastAnswered != nullptr && Now - *LastAnswered < AnswerSuppressSeconds)
+	{
+		return true;
+	}
+	if (RecentQueryNonces.Num() >= MaxRecentNonces)
+	{
+		for (TMap<uint64, double>::TIterator It(RecentQueryNonces); It; ++It)
+		{
+			if (Now - It.Value() >= 1.0)
+			{
+				It.RemoveCurrent();
+			}
+		}
+		// Bounded: a flood of distinct nonces within the second only costs it duplicate answers.
+		if (RecentQueryNonces.Num() >= MaxRecentNonces)
+		{
+			RecentQueryNonces.Reset();
+		}
+	}
+	RecentQueryNonces.Add(Key, Now);
+	return false;
 }

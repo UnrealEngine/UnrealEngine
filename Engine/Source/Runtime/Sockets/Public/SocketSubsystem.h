@@ -176,8 +176,8 @@ public:
 	 * @param QueryFlags What flags are used in making the getaddrinfo call. Several flags can be used at once by
 	 *                   bitwise OR-ing the flags together.
 	 *                   Platforms are required to translate this value into a the correct flag representation.
-	 * @param ProtocolType Used to limit results from the call. Specifying None will search all valid protocols.
-	 *					   Callers will find they rarely have to specify this flag.
+	 * @param ProtocolType Used to limit results from the call. Specifying None will search all valid protocols; the IP subsystems list the
+	 *					   default socket family's results first, for callers that take the first result into a socket of that family.
 	 * @param SocketType What socket type should the results be formatted for. This typically does not change any
 	 *                   formatting results and can be safely left to the default value.
 	 *
@@ -395,6 +395,13 @@ public:
 	SOCKETS_API virtual bool GetLocalAdapterAddresses(TArray<TSharedPtr<FInternetAddr>>& OutAddresses);
 
 	/**
+	 * The adapter addresses a server may advertise to clients, at most Max of them: the address that routes out first (GetLocalHostAddr), for a
+	 * client that takes one entry; link-local ones only when there is nothing else, as an IPv6 one needs a zone index (RFC 4007) only the client
+	 * can supply. Multihome is not considered.
+	 */
+	[[nodiscard]] SOCKETS_API TArray<TSharedRef<FInternetAddr>> GetAdvertisableAdapterAddresses(int32 Max);
+
+	/**
 	 * Get a local IP to bind to.
 	 *
 	 * Typically, it is better to use GetLocalBindAddresses as it better supports hybrid network functionality
@@ -403,11 +410,11 @@ public:
 	SOCKETS_API virtual TSharedRef<FInternetAddr> GetLocalBindAddr(FOutputDevice& Out);
 
 	/**
-	 * Get bindable addresses that this machine can use as reported by GetAddressInfo with the BindableAddress flag.
-	 * This will return the various any address for usage. If multihome has been specified, only the multihome address
-	 * will be returned in the array.
+	 * Get bindable addresses that this machine can use: the multihome address alone when one is specified; otherwise, with IPv6 enabled
+	 * (net.DisableIPv6=0, net.ipv6.BindV6Only=0) on a host with an IPv6 interface, :: then 0.0.0.0, so a server that binds only the
+	 * first gets one dual-stack socket; otherwise the any addresses GetAddressInfo reports with the BindableAddress flag.
 	 *
-	 * @return If GetAddressInfo succeeded or multihome is specified, an array of addresses that can be binded on. Failure returns an empty array.
+	 * @return An array of addresses that can be bound on, in order of preference. Failure returns an empty array.
 	 */
 	SOCKETS_API virtual TArray<TSharedRef<FInternetAddr>> GetLocalBindAddresses();
 

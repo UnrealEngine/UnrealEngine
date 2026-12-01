@@ -2,9 +2,11 @@
 
 #include "OnlineBeaconUnitTestSocketSubsystem.h"
 
+#include "Algo/Count.h"
 #include "Algo/Find.h"
 #include "Algo/ForEach.h"
 #include "Algo/RemoveIf.h"
+#include "Async/Async.h"
 #include "EngineLogs.h"
 #include "Modules/ModuleManager.h"
 #include "SocketSubsystemModule.h"
@@ -12,6 +14,9 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 DEFINE_LOG_CATEGORY_STATIC(LogUnitTestSocketSubsystem, Log, All);
+
+// Per thread, as the platforms' socket error codes are, so a receive thread reads the errors of its own calls.
+static thread_local ESocketErrors GLastSocketError = SE_NO_ERROR;
 
 void FInternetAddrBeaconUnitTest::SetIp(uint32 InAddr)
 {
@@ -61,12 +66,18 @@ void FInternetAddrBeaconUnitTest::SetLoopbackAddress()
 
 FString FInternetAddrBeaconUnitTest::ToString(bool bAppendPort) const
 {
-	return FString::Printf(TEXT("OnlineBeaconUnitTestINetAddr:%d"), GetPort());
+	return FString::Printf(TEXT("OnlineBeaconUnitTestINetAddr%ls:%d"),
+		Protocol == FNetworkProtocolTypes::IPv6 ? TEXT("6") : Protocol == FNetworkProtocolTypes::IPv4 ? TEXT("4") : TEXT(""), GetPort());
 }
 
 bool FInternetAddrBeaconUnitTest::operator==(const FInternetAddr& Other) const
 {
 	return Other.GetPort() == GetPort();
+}
+
+bool FInternetAddrBeaconUnitTest::CompareEndpoints(const FInternetAddr& Other) const
+{
+	return Other.GetPort() == GetPort() && Other.GetProtocolType() == GetProtocolType();
 }
 
 uint32 FInternetAddrBeaconUnitTest::GetTypeHash() const
@@ -81,9 +92,7 @@ bool FInternetAddrBeaconUnitTest::IsValid() const
 
 TSharedRef<FInternetAddr> FInternetAddrBeaconUnitTest::Clone() const
 {
-	TSharedRef<FInternetAddr> OutClone = MakeShared<FInternetAddrBeaconUnitTest>();
-	OutClone->SetPort(GetPort());
-	return OutClone;
+	return MakeShared<FInternetAddrBeaconUnitTest>(*this);
 }
 
 FSocketBeaconUnitTest::FSocketBeaconUnitTest(ESocketType InSocketType, const FString& InSocketDescription, const FName& InSocketProtocol, const TSharedRef<FOnlineBeaconUnitTestSocketSubsystem>& InSubsystem)
@@ -98,11 +107,11 @@ FSocketBeaconUnitTest::~FSocketBeaconUnitTest()
 
 bool FSocketBeaconUnitTest::Shutdown(ESocketShutdownMode Mode)
 {
-	if (TSharedPtr<FOnlineBeaconUnitTestSocketSubsystem> SocketSubsystem = WeakSocketSubsystem.Pin())
+	if (Mode != ESocketShutdownMode::Write)
 	{
-		SocketSubsystem->SetLastSocketError(ESocketErrors::SE_EOPNOTSUPP);
+		bReadShutdown = true;
 	}
-	return false;
+	return true;
 }
 
 bool FSocketBeaconUnitTest::Close()
@@ -213,6 +222,8 @@ bool FSocketBeaconUnitTest::SendTo(const uint8* Data, int32 Count, int32& OutByt
 	const FInternetAddrBeaconUnitTest& DestAddress = static_cast<const FInternetAddrBeaconUnitTest&>(Destination);
 	FUnitTestNetworkPacket SendPacket;
 	SendPacket.FromAddr = LocalAddress;
+	// A reply leaves in the family it was addressed in.
+	SendPacket.FromAddr.SetProtocolType(DestAddress.GetProtocolType());
 	SendPacket.ToAddr = DestAddress;
 	SendPacket.Data.SetNum(Count);
 	FMemory::Memcpy(SendPacket.Data.GetData(), Data, Count);
@@ -221,6 +232,7 @@ bool FSocketBeaconUnitTest::SendTo(const uint8* Data, int32 Count, int32& OutByt
 	UE_LOGF(LogUnitTestSocketSubsystem, VeryVerbose, "[%s] Outbound message queued. Socket: %p, FromPort: %d, ToPort: %d", __FUNCTION__, this, LocalAddress.GetPort(), Destination.GetPort());
 
 	SendBuffer.Enqueue(MoveTemp(SendPacket));
+	bHasSent = true;
 	return true;
 }
 
@@ -261,6 +273,13 @@ bool FSocketBeaconUnitTest::RecvFrom(uint8* Data, int32 BufferSize, int32& Bytes
 		return false;
 	}
 
+	if (const ESocketErrors* ClientError = SocketSubsystem->ClientRecvErrorByProtocol.Find(GetProtocol());
+		ClientError != nullptr && bHasSent && FOnlineBeaconUnitTestSocketSubsystem::IsEphemeralPort(LocalAddress.GetPort()))
+	{
+		SocketSubsystem->SetLastSocketError(*ClientError);
+		return false;
+	}
+
 	const FUnitTestNetworkPacket* ReceivePacket = ReceiveBuffer.Peek();
 	if (ReceivePacket == nullptr)
 	{
@@ -297,10 +316,41 @@ bool FSocketBeaconUnitTest::Recv(uint8* Data, int32 BufferSize, int32& BytesRead
 
 bool FSocketBeaconUnitTest::Wait(ESocketWaitConditions::Type Condition, FTimespan WaitTime)
 {
-	if (TSharedPtr<FOnlineBeaconUnitTestSocketSubsystem> SocketSubsystem = WeakSocketSubsystem.Pin())
+	TSharedPtr<FOnlineBeaconUnitTestSocketSubsystem> SocketSubsystem = WeakSocketSubsystem.Pin();
+	if (!SocketSubsystem.IsValid())
+	{
+		return false;
+	}
+	if (!SocketSubsystem->bSocketWait || Condition == ESocketWaitConditions::WaitForWrite)
 	{
 		SocketSubsystem->SetLastSocketError(ESocketErrors::SE_EOPNOTSUPP);
+		return false;
 	}
+
+	// Polls the queue another thread fills; a negative WaitTime waits until data arrives or Shutdown ends reads. Data a disabled socket cannot read
+	// does not end the wait, as RecvFrom would not return it.
+	// The cap turns a receive thread nothing wakes into a failed case; an unbounded wait would hang the driver's teardown on that thread.
+	constexpr double UnboundedWaitCapSeconds = 30.0;
+	const bool bUnbounded = WaitTime < FTimespan::Zero();
+	const double Deadline = FPlatformTime::Seconds() + (bUnbounded ? UnboundedWaitCapSeconds : WaitTime.GetTotalSeconds());
+	while (SocketSubsystem->bSocketWait && !bReadShutdown)
+	{
+		if (!ReceiveBuffer.IsEmpty() && EnumHasAnyFlags(UnitTestFlags, BeaconUnitTest::ESocketFlags::RecvEnabled))
+		{
+			return true;
+		}
+		if (FPlatformTime::Seconds() >= Deadline)
+		{
+			if (bUnbounded)
+			{
+				UE_LOGF(LogUnitTestSocketSubsystem, Error, "[%s] Unbounded wait on port %d expired after %.0f s", __FUNCTION__, LocalAddress.GetPort(),
+					UnboundedWaitCapSeconds);
+			}
+			break;
+		}
+		FPlatformProcess::SleepNoStats(0.001f);
+	}
+	SocketSubsystem->SetLastSocketError(ESocketErrors::SE_EWOULDBLOCK);
 	return false;
 }
 
@@ -311,7 +361,8 @@ ESocketConnectionState FSocketBeaconUnitTest::GetConnectionState()
 
 void FSocketBeaconUnitTest::GetAddress(FInternetAddr& OutAddr)
 {
-	OutAddr = LocalAddress;
+	// Copies the family with the port, so a socket bound from this address keeps it.
+	static_cast<FInternetAddrBeaconUnitTest&>(OutAddr) = LocalAddress;
 }
 
 bool FSocketBeaconUnitTest::GetPeerAddress(FInternetAddr& OutAddr)
@@ -459,7 +510,6 @@ void FSocketBeaconUnitTest::FlushSendBuffer()
 FOnlineBeaconUnitTestSocketSubsystem* FOnlineBeaconUnitTestSocketSubsystem::Singleton = nullptr;
 
 FOnlineBeaconUnitTestSocketSubsystem::FOnlineBeaconUnitTestSocketSubsystem()
-	: LastSocketError(SE_NO_ERROR)
 {
 }
 
@@ -485,6 +535,10 @@ bool FOnlineBeaconUnitTestSocketSubsystem::Init(FString& Error)
 
 void FOnlineBeaconUnitTestSocketSubsystem::Shutdown()
 {
+	if (PendingLookup.IsValid())
+	{
+		PendingLookup.Wait();
+	}
 	Singleton = nullptr;
 
 	if (FSocketSubsystemModule* SocketSubsystem = FModuleManager::GetModulePtr<FSocketSubsystemModule>("Sockets"))
@@ -521,14 +575,63 @@ FAddressInfoResult FOnlineBeaconUnitTestSocketSubsystem::GetAddressInfo(const TC
 	const int32 PortValue = (AddrData.QueryServiceName.IsNumeric()) ? FCString::Atoi(ServiceName) : -1;
 	TSharedRef<FInternetAddrBeaconUnitTest> NewAddress = MakeShared<FInternetAddrBeaconUnitTest>();
 	NewAddress->SetPort(PortValue);
-	AddrData.Results.Add(FAddressInfoResultData(NewAddress, 0, NAME_None, SocketType));
+
+	// Literals carry their family so address resolution can pair them with a bind socket. A hostname resolves to one address per family, like
+	// a dual-stack host, or to HostnameFamily alone.
+	if (AddrData.QueryHostName.Contains(TEXT(":")))
+	{
+		NewAddress->SetProtocolType(FNetworkProtocolTypes::IPv6);
+	}
+	else if (AddrData.QueryHostName.Contains(TEXT(".")))
+	{
+		NewAddress->SetProtocolType(FNetworkProtocolTypes::IPv4);
+	}
+	else if (HostnameFamily.IsSet())
+	{
+		NewAddress->SetProtocolType(HostnameFamily.GetValue());
+	}
+	else
+	{
+		TSharedRef<FInternetAddr> IPv6Address = CreateInternetAddr(FNetworkProtocolTypes::IPv6);
+		IPv6Address->SetPort(PortValue);
+		AddrData.Results.Add(FAddressInfoResultData(IPv6Address, 0, FNetworkProtocolTypes::IPv6, SocketType));
+		NewAddress->SetProtocolType(FNetworkProtocolTypes::IPv4);
+	}
+	AddrData.Results.Add(FAddressInfoResultData(NewAddress, 0, NewAddress->GetProtocolType(), SocketType));
 
 	return AddrData;
 }
 
+void FOnlineBeaconUnitTestSocketSubsystem::GetAddressInfoAsync(FAsyncGetAddressInfoCallback Callback, const TCHAR* HostName, const TCHAR* ServiceName,
+	EAddressInfoFlags QueryFlags, const FName ProtocolTypeName, ESocketType SocketType)
+{
+	if (!bAsyncLookupOffThread)
+	{
+		// Answers on the calling thread: a test ends when its function returns, and a lookup thread would outlive this subsystem.
+		Callback(GetAddressInfo(HostName, ServiceName, QueryFlags, ProtocolTypeName, SocketType));
+		return;
+	}
+	// Answers from the thread pool, as a platform's lookup does; Shutdown waits for the task so it cannot outlive this subsystem. One task at a
+	// time, so that wait covers every lookup.
+	if (PendingLookup.IsValid())
+	{
+		PendingLookup.Wait();
+	}
+	PendingLookup = Async(EAsyncExecution::ThreadPool,
+		[this, Callback = MoveTemp(Callback), Host = FString(HostName), Service = FString(ServiceName), QueryFlags, ProtocolTypeName, SocketType]()
+		{
+			Callback(GetAddressInfo(*Host, *Service, QueryFlags, ProtocolTypeName, SocketType));
+		});
+}
+
 TSharedPtr<FInternetAddr> FOnlineBeaconUnitTestSocketSubsystem::GetAddressFromString(const FString& IPAddress)
 {
-	return nullptr;
+	// Literals carry their family, as in GetAddressInfo; anything else is a hostname.
+	if (!IPAddress.Contains(TEXT(":")) && !IPAddress.Contains(TEXT(".")))
+	{
+		return nullptr;
+	}
+	return CreateInternetAddr(IPAddress.Contains(TEXT(":")) ? FNetworkProtocolTypes::IPv6 : FNetworkProtocolTypes::IPv4);
 }
 
 class FResolveInfo* FOnlineBeaconUnitTestSocketSubsystem::GetHostByName(const ANSICHAR* HostName)
@@ -556,6 +659,13 @@ TSharedRef<FInternetAddr> FOnlineBeaconUnitTestSocketSubsystem::CreateInternetAd
 	return MakeShared<FInternetAddrBeaconUnitTest>();
 }
 
+TSharedRef<FInternetAddr> FOnlineBeaconUnitTestSocketSubsystem::CreateInternetAddr(const FName ProtocolType)
+{
+	TSharedRef<FInternetAddrBeaconUnitTest> Address = MakeShared<FInternetAddrBeaconUnitTest>();
+	Address->SetProtocolType(ProtocolType);
+	return Address;
+}
+
 bool FOnlineBeaconUnitTestSocketSubsystem::HasNetworkDevice()
 {
 	return true;
@@ -568,7 +678,7 @@ const TCHAR* FOnlineBeaconUnitTestSocketSubsystem::GetSocketAPIName() const
 
 ESocketErrors FOnlineBeaconUnitTestSocketSubsystem::GetLastErrorCode()
 {
-	return TranslateErrorCode(LastSocketError);
+	return TranslateErrorCode(GLastSocketError);
 }
 
 ESocketErrors FOnlineBeaconUnitTestSocketSubsystem::TranslateErrorCode(int32 Code)
@@ -584,20 +694,47 @@ bool FOnlineBeaconUnitTestSocketSubsystem::GetLocalAdapterAddresses(TArray<TShar
 
 TArray<TSharedRef<FInternetAddr>> FOnlineBeaconUnitTestSocketSubsystem::GetLocalBindAddresses()
 {
+	if (bAddressResolution)
+	{
+		if (BindFamily.IsSet())
+		{
+			return TArray<TSharedRef<FInternetAddr>>({ CreateInternetAddr(BindFamily.GetValue()) });
+		}
+		// Dual-stack host: the net driver binds one socket per address, which the resolver matches to results by family.
+		return TArray<TSharedRef<FInternetAddr>>({ CreateInternetAddr(FNetworkProtocolTypes::IPv6), CreateInternetAddr(FNetworkProtocolTypes::IPv4) });
+	}
+
 	return TArray<TSharedRef<FInternetAddr>>({MakeShared<FInternetAddrBeaconUnitTest>()});
 }
 
 bool FOnlineBeaconUnitTestSocketSubsystem::IsSocketWaitSupported() const
 {
-	return false;
+	return bSocketWait;
 }
 
 void FOnlineBeaconUnitTestSocketSubsystem::SetLastSocketError(const ESocketErrors NewSocketError)
 {
-	LastSocketError = NewSocketError;
+	GLastSocketError = NewSocketError;
 }
 
 void FOnlineBeaconUnitTestSocketSubsystem::DispatchTestPacket(FUnitTestNetworkPacket&& Packet)
+{
+	if (int32* Drops = DropPacketsByProtocol.Find(Packet.ToAddr.GetProtocolType()); Drops != nullptr && *Drops > 0)
+	{
+		--*Drops;
+		return;
+	}
+	const double* Delay = DeliveryDelaySecondsByProtocol.Find(Packet.ToAddr.GetProtocolType());
+	if (Delay != nullptr && *Delay > 0.0)
+	{
+		DelayedPackets.Add(FDelayedPacket{Now() + *Delay, MoveTemp(Packet)});
+		return;
+	}
+
+	DeliverTestPacket(MoveTemp(Packet));
+}
+
+void FOnlineBeaconUnitTestSocketSubsystem::DeliverTestPacket(FUnitTestNetworkPacket&& Packet)
 {
 	if (FSocketInfo* SocketInfo = FindUnitTestSocketInfo(Packet.ToAddr))
 	{
@@ -613,6 +750,21 @@ void FOnlineBeaconUnitTestSocketSubsystem::DispatchTestPacket(FUnitTestNetworkPa
 void FOnlineBeaconUnitTestSocketSubsystem::FlushSendBuffers()
 {
 	TArray<FSocketInfo> SocketsReadyForDestroy;
+
+	// Routed on delivery, so a packet to a since-destroyed socket is dropped.
+	const double CurrentTime = Now();
+	for (int32 Index = 0; Index < DelayedPackets.Num();)
+	{
+		if (DelayedPackets[Index].DeliverTime <= CurrentTime)
+		{
+			DeliverTestPacket(MoveTemp(DelayedPackets[Index].Packet));
+			DelayedPackets.RemoveAt(Index);
+		}
+		else
+		{
+			++Index;
+		}
+	}
 
 	for (FSocketInfo& SocketInfo : Sockets)
 	{
@@ -698,6 +850,29 @@ void FOnlineBeaconUnitTestSocketSubsystem::DestroySocket(class FSocket* Socket, 
 			return SocketInfo.Socket.Get() == Socket;
 		}));
 	}
+}
+
+int32 FOnlineBeaconUnitTestSocketSubsystem::NumEphemeralPortSockets() const
+{
+	return static_cast<int32>(Algo::CountIf(Sockets, [](const FSocketInfo& SocketInfo) { return IsEphemeralPort(SocketInfo.BoundAddress.GetPort()); }));
+}
+
+int32 FOnlineBeaconUnitTestSocketSubsystem::NumDelayedPackets(const FName Protocol) const
+{
+	return static_cast<int32>(Algo::CountIf(DelayedPackets, [Protocol](const FDelayedPacket& Delayed) { return Delayed.Packet.ToAddr.GetProtocolType() == Protocol; }));
+}
+
+TArray<int32> FOnlineBeaconUnitTestSocketSubsystem::GetEphemeralPorts(const FName Protocol) const
+{
+	TArray<int32> Ports;
+	for (const FSocketInfo& SocketInfo : Sockets)
+	{
+		if (SocketInfo.Socket->GetProtocol() == Protocol && IsEphemeralPort(SocketInfo.BoundAddress.GetPort()))
+		{
+			Ports.Add(SocketInfo.BoundAddress.GetPort());
+		}
+	}
+	return Ports;
 }
 
 void FOnlineBeaconUnitTestSocketSubsystem::UnbindSocket(FSocketInfo& SocketInfo)

@@ -7,6 +7,7 @@
 #pragma once
 
 #include "Engine/NetConnection.h"
+#include "Net/AddressSelectionTypes.h"
 #include "IpConnection.generated.h"
 
 #define UE_API ONLINESUBSYSTEMUTILS_API
@@ -29,6 +30,7 @@ class UIpConnection : public UNetConnection
 
 	friend FIpConnectionHelper;
 	friend UE::Net::Private::FNetDriverAddressResolution;
+	friend UE::Net::Private::FNetConnectionAddressResolution;
 
 public:
 	//~ Begin NetConnection Interface
@@ -49,6 +51,15 @@ public:
 	 * Since these tasks need to access the socket, this is called before the net driver closes the socket.
 	 */
 	UE_API void WaitForSendTasks();
+
+	/** What the address race decided for this connection; bRaced is false until the race has finished. */
+	const UE::Net::AddressSelection::FAddressSelectionResult& GetAddressSelectionResult() const
+	{
+		return AddressSelectionResult;
+	}
+
+	/** Whether the remote address is final: resolved, and chosen by the race when one ran. */
+	UE_API bool IsAddressResolutionComplete() const;
 
 	/**
 	 * Gets the cached socket for this connection.
@@ -123,6 +134,9 @@ private:
 	/** Sets the local socket pointer, and safely cleans up any references to old sockets */
 	UE_API void SetSocket_Local(const TSharedPtr<FSocket>& InSocket);
 
+	/** Takes the resolver's current socket and remote address as this connection's and the driver's, with fresh timers and send buffer. */
+	UE_API void AdoptResolutionSocket();
+
 	/** Safe/non-blocking cleanup of a shared socket, which may be in use by async sends, or may be at risk of triggering ICMP unreachable errors */
 	UE_API void SafeDeferredSocketCleanup(const TSharedPtr<FSocket>& InSocket);
 
@@ -132,24 +146,22 @@ private:
 	/** Notifies us that we've encountered an error while receiving a packet. */
 	UE_API void HandleSocketRecvError(class UNetDriver* NetDriver, const FString& ErrorString);
 
-	/** NetDriver level early address resolution (may pass work on to NetConnection level address resolution) */
+	/** The connection's address resolution: the race over the server's addresses, and the sockets it runs on. */
 	TPimplPtr<UE::Net::Private::FNetConnectionAddressResolution> Resolver;
 
-	/** If address resolution has results ready, assigns the resolved socket and RemoteAddr. Returns true if socket was assigned. */
-	UE_API bool TryConsumeAddressResolution(const TCHAR* LogSuffix = TEXT(""));
+	/** Filled in by the resolver when its race finishes. */
+	UE::Net::AddressSelection::FAddressSelectionResult AddressSelectionResult;
+
+	/** Records this connection's MinRTT against the server address in the process-wide table that later address races read. */
+	void PushMinRttToTable(double Now);
+	/** Driver elapsed time of the last push. */
+	double LastMinRttPushTime = 0.0;
 
 protected:
 	/**
 	 * Disables address resolution by pushing the disabled flag into the status field.
 	 */
 	UE_API void DisableAddressResolution();
-
-	/**
-	 * Handles a NetConnection timeout. Overridden in order to handle parsing multiple GAI results during resolution.
-	 * 
-	 * @param ErrorStr A string containing the current error message for either usage or writing into.
-	 */
-	UE_API virtual void HandleConnectionTimeout(const FString& ErrorStr) override;
 };
 
 #undef UE_API

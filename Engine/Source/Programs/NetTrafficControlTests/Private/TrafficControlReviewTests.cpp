@@ -16,7 +16,8 @@
 namespace UE::Net::TrafficControlReviewTests
 {
 
-using UE::Net::FCongestionController;
+// The controller with the connection's round-trip tracker.
+using FCongestionController = UE::Net::FTestCongestionController;
 using UE::Net::FPacketId;
 using Util = UE::Net::FCongestionControllerTestUtil;
 
@@ -530,7 +531,7 @@ TEST_CASE("Net::TrafficControl::Review::RefillBurst", "[Net][TrafficControl]")
 		Util::Window(Controller) = 20 * SegmentBytes;
 		Util::BytesInFlight(Controller) = 10 * SegmentBytes; // the tick's acks drained half the window
 		Util::IsCwndBound(Controller) = true;
-		Util::IsAppLimited(Controller) = false;
+		Util::SetAppLimited(Controller, false);
 		Util::TotalUnbound(Controller) = 0.0;
 		Util::TotalAppLimited(Controller) = 0.0;
 

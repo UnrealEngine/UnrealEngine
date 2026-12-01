@@ -2,6 +2,7 @@
 
 #include "OnlineBeaconUnitTestNetConnection.h"
 
+#include "OnlineBeaconUnitTestSocketSubsystem.h"
 #include "Tests/OnlineBeaconUnitTestUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OnlineBeaconUnitTestNetConnection)
@@ -15,7 +16,11 @@ UOnlineBeaconUnitTestNetConnection::UOnlineBeaconUnitTestNetConnection(const FOb
 
 void UOnlineBeaconUnitTestNetConnection::InitBase(UNetDriver* InDriver, class FSocket* InSocket, const FURL& InURL, EConnectionState InState, int32 InMaxPacket, int32 InPacketOverhead)
 {
-	DisableAddressResolution();
+	const FOnlineBeaconUnitTestSocketSubsystem* SocketSubsystem = FOnlineBeaconUnitTestSocketSubsystem::Get();
+	if (SocketSubsystem == nullptr || !SocketSubsystem->bAddressResolution)
+	{
+		DisableAddressResolution();
+	}
 
 	Super::InitBase(InDriver, InSocket, InURL, InState, InMaxPacket, InPacketOverhead);
 }
@@ -26,6 +31,11 @@ float UOnlineBeaconUnitTestNetConnection::GetTimeoutValue()
 	if (Driver->bNoTimeouts)
 	{
 		return UE_MAX_FLT;
+	}
+	// The address race has a timeout of its own (UIpNetDriver::ResolutionConnectionTimeout).
+	if (!IsAddressResolutionComplete())
+	{
+		return Super::GetTimeoutValue();
 	}
 
 	const bool bUseShortTimeout = (GetConnectionState() != USOCK_Pending) && (bPendingDestroy || (OwningActor && OwningActor->UseShortConnectTimeout()));

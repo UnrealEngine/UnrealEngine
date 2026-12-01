@@ -212,56 +212,6 @@ namespace UE::Net
 		}
 	}
 
-	/* static */ const FTimespan FRoundTripTime::MinRTTResetPeriod = FTimespan::FromSeconds(10); // Default inspired by draft-ietf-ccwg-bbr.
-
-	FRoundTripTime::FRoundTripTime(const double Now)
-		: LastMinRTTSampleTime(Now)
-		, NextMinRTTResetTime(Now + MinRTTResetPeriod.GetTotalSeconds())
-	{
-	}
-
-	void FRoundTripTime::AddSample(const FTimespan RTTSample, const bool bIsCleanSample, const double NowSeconds)
-	{
-		const float RTTMS = RTTSample.GetTotalMilliseconds();
-
-		if (HasFirstSample()) [[likely]]
-		{
-			// Variance first, from the previous SRTT: RFC 6298 § 2, and RFC 9002 § 5.3 as erratum 7539 corrects it.
-			VarianceMS = (1 - Beta) * VarianceMS + Beta * FMath::Abs<float>(SmoothedMS - RTTMS);
-			SmoothedMS = (1 - Alpha) * SmoothedMS + Alpha * RTTMS;
-
-			if (bIsCleanSample || RTTSample < CurrentMinRTT) // Queueing only adds delay, so a lower sample is admitted whatever the flow was doing.
-			{
-				CurrentMinRTT = FMath::Min(CurrentMinRTT, RTTSample);
-				NextMinRTT = FMath::Min(NextMinRTT, RTTSample);
-				LastMinRTTSampleTime = NowSeconds;
-
-				if (NextMinRTTResetTime <= NowSeconds) [[unlikely]]
-				{
-					NextMinRTTResetTime = NowSeconds + MinRTTResetPeriod.GetTotalSeconds();
-					// Limit MinRTT growth during brief excursions.
-					CurrentMinRTT = FMath::Min(NextMinRTT, CurrentMinRTT * MaxMinRTTGrowthFactor);
-					NextMinRTT = RTTSample;
-				}
-			}
-		}
-		else
-		{
-			SmoothedMS = RTTMS;
-			VarianceMS = SmoothedMS / 2.0f;
-			CurrentMinRTT = RTTSample;
-			NextMinRTT = RTTSample;
-			LastMinRTTSampleTime = NowSeconds;
-			NextMinRTTResetTime = NowSeconds + MinRTTResetPeriod.GetTotalSeconds();
-			bHasFirstSample = true;
-		}
-	}
-
-	FTimespan FRoundTripTime::GetMinRTTAge(const double NowSeconds) const
-	{
-		return FTimespan::FromSeconds(NowSeconds) - FTimespan::FromSeconds(LastMinRTTSampleTime);
-	}
-
 	static TAutoConsoleVariable<float> CVarCruiseGain(
 		TEXT("net.CongestionControl.CruiseGain"),
 		1.2f,
@@ -382,8 +332,9 @@ namespace UE::Net
 		const FName InConnectionName,
 		const FConnectionHandle InConnectionHandle,
 		const uint32 InNetTraceId,
+		FRoundTripTime& InRoundTripTime,
 		const double Now)
-		: RTTTracker(Now)
+		: RoundTripTime(&InRoundTripTime)
 		, DeliveryRateTracker(Now)
 		, Unbound{0.0, Now}
 		, AppLimited{0.0, Now}
@@ -462,7 +413,7 @@ namespace UE::Net
 		// A rate does not depend on the round trip it was measured over, so this is the BDP at MinRTT, without the queue a larger window built.
 		// Floored at the initial window, which may be sent with no measurement at all: a cap below it would subtract throughput without adding
 		// information, while a path whose product is that small still gets a bound.
-		const double RateTimesMinRTT = RateBytesPerSecond.GetValue() * RTTTracker.GetMinRTT().GetTotalSeconds();
+		const double RateTimesMinRTT = RateBytesPerSecond.GetValue() * RoundTripTime->GetMinRTT().GetTotalSeconds();
 		const double Gain = bInStartup ? StartupGain : (bProbingBandwidth ? CruiseGain * GetProbeGain() : CruiseGain);
 		return static_cast<uint32>(FMath::Clamp<double>(
 			Gain * RateTimesMinRTT + ExtraAckedFilter.Get().Get(0u),
@@ -495,7 +446,7 @@ namespace UE::Net
 		// standing (without one the sender fell short of its own cap). Acknowledgements answer sends a round trip old, so the interval judged is the
 		// one before.
 		const bool bQueueStanding =
-			RTTTracker.GetSmoothedRoundTripTime().GetTotalSeconds() - RTTTracker.GetMinRTT().GetTotalSeconds() > MaxAckDelaySeconds;
+			RoundTripTime->GetSmoothedRoundTripTime().GetTotalSeconds() - RoundTripTime->GetMinRTT().GetTotalSeconds() > MaxAckDelaySeconds;
 		const bool bMayRetire = bSendingMeasuredPathLastInterval && bQueueStanding && !bReceiverPausedThisInterval;
 		const double BoundNow = GetBoundClockSeconds(Now);
 		DeliveryRateTracker.OnSamplePeriodEnd(GetPipeACKSamplingPeriod(), BoundNow, bMayRetire, /*WallNowSeconds*/ Now);
@@ -616,7 +567,6 @@ namespace UE::Net
 		}
 
 		// The tick's acknowledgements are all in by the time it sends.
-		CommitPendingRTTSample(Now);
 		bExtraAckedSkipBatch = false;
 		if (bDeliveryIntervalCloseDue)
 		{
@@ -631,7 +581,7 @@ namespace UE::Net
 		// Tracked and timed, but not in flight. RFC 9002 § B.2.
 		const uint32 FlightBytes = bContainsData ? NumBytes : 0;
 		const int32 MapSize = Packets.Num();
-		Packets.Emplace(PacketId, FSentPacket{FlightBytes, Now, LocalOverrunExcessTotalSeconds, DataPacketsRetired});
+		Packets.Emplace(PacketId, FSentPacket{FlightBytes, Now, DataPacketsRetired});
 		ensure(Packets.Num() == MapSize + 1);
 		const bool bHadBytesInFlight = BytesInFlight > 0;
 		BytesInFlight += FlightBytes;
@@ -675,7 +625,6 @@ namespace UE::Net
 
 	void FCongestionController::OnFlushEnd(const double Now)
 	{
-		CommitPendingRTTSample(Now);
 		bExtraAckedSkipBatch = false;
 		// An idle longer than the window retires the allowance, since it brings no acknowledgement to do so; a silence within the window, a hitch, keeps
 		// it, as the draft's round-counted filter would.
@@ -688,11 +637,6 @@ namespace UE::Net
 			CloseDeliveryInterval(Now);
 		}
 		UpdateBoundedness(/*bIsSendOpportunity*/ true, Now);
-	}
-
-	void FCongestionController::OnLocalFrameOverran(const double Now, const double ExcessSeconds)
-	{
-		LocalOverrunExcessTotalSeconds += FMath::Max(0.0, ExcessSeconds);
 	}
 
 	void FCongestionController::OnAck(const FPacketId PacketId, double Now)
@@ -714,8 +658,8 @@ namespace UE::Net
 		if (IsPersistentCongestion(NumBytes > 0 ? Packet.SendTimeSeconds : Now, Now)) // A keep-alive's silence is not data unacknowledged.
 		{
 			// A stalled receiver leaves the path healthy: reduce as for the receiver's own drops rather than collapse.
-			const bool bPeerStall = !bLossAcrossGap || (HasRecentPeerProcessingCongestion(Now) && IsPathQueueingLow());
-			bDiscardPendingRTTSample = true; // The stall is not path delay.
+			const bool bPeerStall = !bLossAcrossGap || (RoundTripTime->HasRecentPeerProcessingCongestion(Now) && IsPathQueueingLow());
+			RoundTripTime->DiscardPendingRTTSample(); // The stall is not path delay.
 
 			LOG_CONGESTION_CONTROL(Verbose, "Detected Persistent Congestion; PeerStall=%c", bPeerStall ? 'Y' : 'n');
 
@@ -743,7 +687,7 @@ namespace UE::Net
 		UpdateExtraAcked(NumBytes, Now); // Before the excess below is brought up to date: it tells a batch the sender's own frame made.
 
 		LastAckReceivedTimeSeconds = Now;
-		LocalOverrunExcessAtLastAckSeconds = LocalOverrunExcessTotalSeconds;
+		LocalOverrunExcessAtLastAckSeconds = RoundTripTime->GetLocalFrameExcessSeconds();
 
 		DeliveryRateTracker.AddBytes(NumBytes, Packet.SendTimeSeconds);
 
@@ -760,7 +704,6 @@ namespace UE::Net
 			DeliveryIntervalEndPacketId.Reset();
 		}
 
-		ConsiderPacketRTT(PacketId, Packet, Now);
 		UpdateProbeTimeout(/*bIsSending*/ false, Now); // RFC 9002 § 6.2.1.
 
 		if (ensure(NumBytes <= BytesInFlight))
@@ -834,10 +777,10 @@ namespace UE::Net
 		{
 			const FSendAllowance Allowance = GetSendAllowance(Now);
 
-			const FTimespan SRTT = RTTTracker.GetSmoothedRoundTripTime();
-			const FTimespan RTTVar = RTTTracker.GetVariance();
-			const FTimespan MinRTT = RTTTracker.GetMinRTT();
-			const FTimespan MinRTTAge = RTTTracker.GetMinRTTAge(Now);
+			const FTimespan SRTT = RoundTripTime->GetSmoothedRoundTripTime();
+			const FTimespan RTTVar = RoundTripTime->GetVariance();
+			const FTimespan MinRTT = RoundTripTime->GetMinRTT();
+			const FTimespan MinRTTAge = RoundTripTime->GetMinRTTAge(Now);
 			const FTimespan QueueTime = SRTT - MinRTT; // Can go negative, since the two are sampled differently.
 
 			LOG_CONGESTION_CONTROL(
@@ -905,8 +848,8 @@ namespace UE::Net
 
 		const uint16 TraceConnectionId = static_cast<uint16>(ConnectionHandle.GetParentConnectionId());
 		const FSendAllowance Allowance = GetSendAllowance(Now);
-		const FTimespan SRTT = RTTTracker.GetSmoothedRoundTripTime();
-		const FTimespan MinRTT = RTTTracker.GetMinRTT();
+		const FTimespan SRTT = RoundTripTime->GetSmoothedRoundTripTime();
+		const FTimespan MinRTT = RoundTripTime->GetMinRTT();
 		const double QueueMS = FMath::Max(0.0, (SRTT - MinRTT).GetTotalMilliseconds());
 
 		UE_NET_TRACE_PACKET_STATSCOUNTER(NetTraceId, TraceConnectionId, CongestionControl.WindowBytes,
@@ -945,7 +888,7 @@ namespace UE::Net
 		// The target is the window one RTT ahead, clamped to at most half the window again. RFC 9438 § 4.2.
 		const uint32 MaxTargetBytes = MaxWindowAfterRoundTripBytes(WindowBytes);
 		uint32 TargetBytes = FMath::Clamp<uint32>(
-			CalculateWindowBytes(Now + RTTTracker.GetSmoothedRoundTripTime().GetTotalSeconds(), Now),
+			CalculateWindowBytes(Now + RoundTripTime->GetSmoothedRoundTripTime().GetTotalSeconds(), Now),
 			WindowBytes,
 			MaxTargetBytes);
 
@@ -1075,13 +1018,6 @@ namespace UE::Net
 		UpdateBoundedness(/*bIsSendOpportunity*/ false, Now);
 	}
 
-	void FCongestionController::OnCongestionNotification(const double Now)
-	{
-		// Latched for the NAKs that follow in the same header, which open the recovery from a flight that still holds the dropped packets. A report
-		// alone, perhaps about keep-alives, reduces nothing.
-		PeerProcessingCongestionSeconds = Now;
-	}
-
 	void FCongestionController::CloseLossRoundIfPassed(const FPacketId PacketId)
 	{
 		// A packet sent after the round opened was acknowledged or lost: a round trip has passed. draft-ietf-ccwg-bbr § 5.5.10.3's loss_round_start.
@@ -1109,7 +1045,7 @@ namespace UE::Net
 		++LossRoundLostPackets;
 
 		const float ThresholdPercent = GetLossThresholdPercent();
-		if (ThresholdPercent <= 0.0f || (RTTTracker.HasFirstSample() && !IsPathQueueingLow()))
+		if (ThresholdPercent <= 0.0f || (RoundTripTime->HasFirstSample() && !IsPathQueueingLow()))
 		{
 			return true;
 		}
@@ -1121,7 +1057,7 @@ namespace UE::Net
 	{
 		// draft-ietf-ccwg-bbr § 5.5.9's UpdateACKAggregation. An episode begins whenever acknowledgements fall behind the rate; what arrives beyond the
 		// rate's prediction from then on is batching. A receiver's catch-up batch rides in one inbound packet, so it reads as a step at zero interval.
-		if (LocalOverrunExcessTotalSeconds > LocalOverrunExcessAtLastAckSeconds)
+		if (RoundTripTime->GetLocalFrameExcessSeconds() > LocalOverrunExcessAtLastAckSeconds)
 		{
 			bExtraAckedSkipBatch = true; // The tick's acknowledgements, over however many inbound packets, piled up during the sender's own long frame.
 		}
@@ -1155,7 +1091,7 @@ namespace UE::Net
 
 	double FCongestionController::GetExtraAckedWindowSeconds() const
 	{
-		const double RoundSeconds = RTTTracker.GetSmoothedRoundTripTime().GetTotalSeconds();
+		const double RoundSeconds = RoundTripTime->GetSmoothedRoundTripTime().GetTotalSeconds();
 		return bInStartup
 			? FMath::Max(RoundSeconds, 0.1)
 			: FMath::Max(ExtraAckedFilterRounds * RoundSeconds, PipeACKSamplingPeriodFloor.GetTotalSeconds()); // Spans pauses recurring within seconds at any round trip.
@@ -1175,7 +1111,7 @@ namespace UE::Net
 		}
 		const bool bSilence = Now - LastAckReceivedTimeSeconds.GetValue() > ReceiverPauseGapSeconds;
 		const bool bJump = Now - SendTimeSeconds > CalculateBaseProbeTimeout().GetTotalSeconds();
-		const bool bOwnFrame = LocalOverrunExcessTotalSeconds > LocalOverrunExcessAtLastAckSeconds;
+		const bool bOwnFrame = RoundTripTime->GetLocalFrameExcessSeconds() > LocalOverrunExcessAtLastAckSeconds;
 		return bSilence && bJump && !bOwnFrame;
 	}
 
@@ -1234,7 +1170,7 @@ namespace UE::Net
 
 	FTimespan FCongestionController::GetPipeACKSamplingPeriod() const
 	{
-		return FMath::Max(3 * RTTTracker.GetSmoothedRoundTripTime(), PipeACKSamplingPeriodFloor);
+		return FMath::Max(3 * RoundTripTime->GetSmoothedRoundTripTime(), PipeACKSamplingPeriodFloor);
 	}
 
 	void FCongestionController::StartRecoveryPeriod(const double Now, const char* Trigger, const bool bAttributedToPeer)
@@ -1252,7 +1188,7 @@ namespace UE::Net
 		PipeACKRetainedSinceSeconds.Reset();
 
 		// RFC 8511 § 3: a loss the peer attributes to its own processing, on a path measured as uncongested, is evidence about the receiver.
-		const bool bNonCongestive = bAttributedToPeer || (HasRecentPeerProcessingCongestion(Now) && IsPathQueueingLow());
+		const bool bNonCongestive = bAttributedToPeer || (RoundTripTime->HasRecentPeerProcessingCongestion(Now) && IsPathQueueingLow());
 		const float Reduction = bNonCongestive ? NonCongestiveBeta : Beta;
 
 		// Fast convergence, RFC 9438 § 4.7, with βcubic whatever the reduction above: W_max shapes the curve and is not part of the reduction.
@@ -1421,63 +1357,6 @@ namespace UE::Net
 		return IsInRecoveryPeriod() && ProportionalRateReduction.IsArmed();
 	}
 
-	void FCongestionController::ConsiderPacketRTT(const FPacketId PacketId, const FSentPacket& Packet, const double Now)
-	{
-		// The tick's acknowledgements are read together, so the largest packet among them, the most recently sent, carries the least of the tick's
-		// quantization. RFC 9002 § 5.1 samples the largest newly acknowledged packet for the same reason.
-		if (PendingRTTSample.IsSet() && PacketId < PendingRTTSamplePacketId)
-		{
-			return;
-		}
-
-		PendingRTTSample = FTimespan::FromSeconds(Now - Packet.SendTimeSeconds);
-		PendingRTTSamplePacketId = PacketId;
-		PendingRTTSampleExcessAtSendSeconds = Packet.LocalOverrunExcessAtSendSeconds;
-		PendingRTTSampleSeconds = Now;
-	}
-
-	void FCongestionController::CommitPendingRTTSample(const double Now)
-	{
-		if (!PendingRTTSample.IsSet())
-		{
-			return;
-		}
-		FTimespan Sample = PendingRTTSample.GetValue();
-		const bool bDiscard = bDiscardPendingRTTSample;
-		PendingRTTSample.Reset();
-		bDiscardPendingRTTSample = false;
-
-		// Frames of this end's own that overran between the send and the read delayed the acknowledgement here, not on the path: their excess is
-		// subtracted, never below MinRTT, as RFC 9002 § 5.3 subtracts a reported acknowledgement delay.
-		const FTimespan Excess = FTimespan::FromSeconds(LocalOverrunExcessTotalSeconds - PendingRTTSampleExcessAtSendSeconds);
-		if (Excess > FTimespan::Zero() && Sample > RTTTracker.GetMinRTT())
-		{
-			Sample = FMath::Max(Sample - Excess, RTTTracker.GetMinRTT());
-		}
-
-		// RFC 9002 § 5.3 subtracts a reported acknowledgement delay, up to the peer's declared maximum; beyond that the delay counts as the path's.
-		// This bit carries no duration, so a sample above SRTT is barred instead, and the excuse is bounded in time: one sample a second is admitted
-		// however often the peer reports.
-		const bool bReceiverDelayed = HasRecentPeerProcessingCongestion(PendingRTTSampleSeconds) && Sample > RTTTracker.GetSmoothedRoundTripTime()
-			&& LastAdmittedRTTSampleSeconds.IsSet() && PendingRTTSampleSeconds - LastAdmittedRTTSampleSeconds.GetValue() < 1.0;
-
-		// Strictly positive: a zero MinRTT could never grow, since growth is multiplicative.
-		if (Sample > FTimespan::Zero() && !bDiscard && !bReceiverDelayed)
-		{
-			RTTTracker.AddSample(Sample, bIsAppLimited, PendingRTTSampleSeconds);
-			LastAdmittedRTTSampleSeconds = PendingRTTSampleSeconds;
-		}
-
-		LOG_CONGESTION_CONTROL(
-			VeryVerbose,
-			"RTT update: Smoothed=%3.0f ms, LatestSample=%3.0f ms, MinRTT=%3.0f ms, Stall=%c, ReceiverDelayed=%c",
-			RTTTracker.GetSmoothedRoundTripTime().GetTotalMilliseconds(),
-			Sample.GetTotalMilliseconds(),
-			RTTTracker.GetMinRTT().GetTotalMilliseconds(),
-			bDiscard ? 'Y' : 'n',
-			bReceiverDelayed ? 'Y' : 'n');
-	}
-
 	bool FCongestionController::IsPushingOnLimit(const uint32 LimitBytes) const
 	{
 		return static_cast<uint64>(BytesInFlight) + SegmentSizeBytes > LimitBytes;
@@ -1515,11 +1394,13 @@ namespace UE::Net
 		if (bIsAppLimited && !bIsRetainingPipeACK && IsPushingOnLimit(LimitBytes))
 		{
 			bIsAppLimited = false;
+			RoundTripTime->SetAppLimited(bIsAppLimited);
 			AppLimited.Close(Now);
 		}
 		else if (!bIsAppLimited && (bIsRetainingPipeACK || (bIsSendOpportunity && HasDrainedBelowLimit(LimitBytes))))
 		{
 			bIsAppLimited = true;
+			RoundTripTime->SetAppLimited(bIsAppLimited);
 			AppLimited.Open(Now);
 		}
 	}
@@ -1556,7 +1437,7 @@ namespace UE::Net
 		{
 			return false;
 		}
-		const double OwnStallSeconds = LocalOverrunExcessTotalSeconds - LocalOverrunExcessAtLastAckSeconds; // Not the peer's silence.
+		const double OwnStallSeconds = RoundTripTime->GetLocalFrameExcessSeconds() - LocalOverrunExcessAtLastAckSeconds; // Not the peer's silence.
 
 		// RFC 9002 § 7.6 spans the period with packets that went unacknowledged throughout, so it runs from the oldest data sent since the last
 		// acknowledgement: silence from a peer this end was not talking to is not congestion. Rarely reached, so the scan is affordable.
@@ -1573,19 +1454,19 @@ namespace UE::Net
 
 	bool FCongestionController::IsPathQueueingLow() const
 	{
-		if (!RTTTracker.HasFirstSample())
+		if (!RoundTripTime->HasFirstSample())
 		{
 			return false; // No baseline, no basis for presuming the path healthy.
 		}
 
-		const double MinRTTSeconds = RTTTracker.GetMinRTT().GetTotalSeconds();
+		const double MinRTTSeconds = RoundTripTime->GetMinRTT().GetTotalSeconds();
 		if (MinRTTSeconds <= 0.0)
 		{
 			return false;
 		}
 
 		const double QueueingSeconds =
-			FMath::Max(0.0, RTTTracker.GetSmoothedRoundTripTime().GetTotalSeconds() - MinRTTSeconds);
+			FMath::Max(0.0, RoundTripTime->GetSmoothedRoundTripTime().GetTotalSeconds() - MinRTTSeconds);
 
 		// The cap at gain G permits (G - 1) * MinRTT of standing queue; beyond that is queue this flow did not ask for. One MinRTT at a gain of 1 or less.
 		const float CapGain = GetCruiseGain();
@@ -1624,18 +1505,6 @@ namespace UE::Net
 			StartupBestRateBytesPerSecond = 0.0;
 			StartupIntervalsWithoutGrowth = 0;
 		}
-	}
-
-	bool FCongestionController::HasRecentPeerProcessingCongestion(const double Now) const
-	{
-		if (!PeerProcessingCongestionSeconds.IsSet())
-		{
-			return false;
-		}
-
-		// One round trip bridges a NAK and the congestion-experienced bit for the same drop without excusing a later one.
-		const double ValiditySeconds = RTTTracker.GetSmoothedRoundTripTime().GetTotalSeconds();
-		return (Now - PeerProcessingCongestionSeconds.GetValue()) <= ValiditySeconds;
 	}
 
 	bool FCongestionController::IsWindowValidated() const
@@ -1743,8 +1612,8 @@ namespace UE::Net
 		static const FTimespan MaxAckDelay = FTimespan::FromSeconds(MaxAckDelaySeconds);
 		static const FTimespan Granularity = FTimespan::FromMilliseconds(1); // RFC 9002 § 6.1.2.
 		static constexpr int K = 4; // RFC 6298, also 4 in RFC 9002 without being named.
-		const FTimespan SmoothedRTT = RTTTracker.GetSmoothedRoundTripTime();
-		const FTimespan Variance = RTTTracker.GetVariance();
+		const FTimespan SmoothedRTT = RoundTripTime->GetSmoothedRoundTripTime();
+		const FTimespan Variance = RoundTripTime->GetVariance();
 
 		return (SmoothedRTT + FMath::Max(Variance * K, Granularity) + MaxAckDelay);
 	}

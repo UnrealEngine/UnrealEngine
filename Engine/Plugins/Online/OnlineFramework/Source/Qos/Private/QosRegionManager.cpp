@@ -11,6 +11,7 @@
 #include "Engine/World.h"
 #include "QosEvaluator.h"
 #include "QosModule.h"
+#include "Net/AddressSelection.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(QosRegionManager)
 
@@ -482,6 +483,37 @@ bool UQosRegionManager::IsQosEvaluationInProgress() const
 	return Evaluator != nullptr;
 }
 
+namespace
+{
+	/**
+	 * Pushes each address's lowest ping at the region's best datacenter into the engine's RTT table, so a connection to a server with no measurement
+	 * of its own leads with the family that answered faster here.
+	 */
+	void FeedAddressRttTable(const TArray<FRegionQosInstance>& Regions, const FString& RegionId)
+	{
+		using namespace UE::Net::AddressSelection;
+		const FRegionQosInstance* Region = Regions.FindByPredicate([&RegionId](const FRegionQosInstance& Candidate) { return Candidate.Definition.RegionId == RegionId; });
+		if (Region == nullptr || Region->DatacenterOptions.IsEmpty())
+		{
+			return;
+		}
+		// Sorted, so the first is the one the region's figure comes from.
+		const FDatacenterQosInstance& Datacenter = Region->DatacenterOptions[0];
+		const double Now = FPlatformTime::Seconds();
+		for (const FQosFamilyPingStats* Stats : { &Datacenter.IPv4Stats, &Datacenter.IPv6Stats })
+		{
+			for (const TPair<FString, int32>& Address : Stats->MinPingMsByAddress)
+			{
+				FAddressRttTable::Get().PushMinRtt(Address.Key, Address.Value / 1000.0, Now);
+			}
+		}
+		UE_LOGF(LogQos, Verbose,
+			"[FeedAddressRttTable] region '%ls', datacenter '%ls': IPv4 min %d ms over %d responses, IPv6 min %d ms over %d responses",
+			*RegionId, *Datacenter.Definition.Id, Datacenter.IPv4Stats.MinPingMs, Datacenter.IPv4Stats.NumResponses, Datacenter.IPv6Stats.MinPingMs,
+			Datacenter.IPv6Stats.NumResponses);
+	}
+}
+
 void UQosRegionManager::OnQosEvaluationComplete(EQosCompletionResult Result, const TArray<FDatacenterQosInstance>& DatacenterInstances, FString* OutSelectedRegion, FString* OutSelectedSubRegion)
 {
 	// toss the evaluator
@@ -605,6 +637,11 @@ void UQosRegionManager::OnQosEvaluationComplete(EQosCompletionResult Result, con
 		bPendingQosReevaluation = true;
 	}
 	bEvalStartedForPendingReevaluation = false;
+
+	if (QosEvalResult == EQosCompletionResult::Success)
+	{
+		FeedAddressRttTable(RegionOptions, GetRegionId());
+	}
 
 	OnQosEvalCompleteDelegate.Broadcast();
 	OnQosEvalCompleteDelegate.Clear();
@@ -843,6 +880,7 @@ bool UQosRegionManager::SetSelectedRegion(const FString& InRegionId, bool bForce
 						*OldRegionId, *SelectedRegionId, *LexToString(bForce));
 
 					OnQosRegionIdChanged().Broadcast(OldRegionId, SelectedRegionId);
+					FeedAddressRttTable(LocalRegionOptions, SelectedRegionId);
 					return true;
 				}
 				else

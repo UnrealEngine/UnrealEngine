@@ -7,11 +7,15 @@
 #include "Async/Future.h"
 #include "Async/Async.h"
 #include "IcmpPrivate.h"
+#include "HostPort.h"
+#include "Containers/Queue.h"
 #include "Icmp.h"
 #include "SocketSubsystem.h"
 #include "IPAddress.h"
 
 #include "Sockets.h"
+
+#include <atomic>
 
 DEFINE_LOG_CATEGORY_STATIC(LogPing, Log, All)
 
@@ -81,6 +85,15 @@ namespace
 
 	static constexpr uint32 PingDataHigh = 0xaaaaaaaa;
 	static constexpr uint32 PingDataLow = 0xbbbbbbbb;
+	// In place of PingDataLow in a reply from a game server's echo responder, which puts its delay where PingDataHigh was; an echo service
+	// sends the request back unchanged.
+	static constexpr uint32 PingReplyLow = 0x45504943;
+
+	// Subtracts the responder's delay, its frame rather than the path; a delay the trip cannot contain is ignored.
+	static double SubtractServerDelay(const double DurationSeconds, const double ServerDelaySeconds)
+	{
+		return (ServerDelaySeconds > 0.0 && ServerDelaySeconds < DurationSeconds) ? DurationSeconds - ServerDelaySeconds : DurationSeconds;
+	}
 
 	FSocket* CreateDatagramSocket(ISocketSubsystem& SocketSub, const FName& ProtocolType, bool blocking);
 
@@ -181,6 +194,12 @@ private:
 
 	int CheckAwaitReplies();
 
+	// Returns the receive wait on Socket: to the earliest reply deadline once every ping is out and Socket alone awaits replies, else RecvWaitTime,
+	// so sends and the other socket get their turn.
+	FTimespan ReplyWaitTime(bool bMoreToSend, const FSocket& Socket) const;
+	// Waits for Socket to become readable, in slices, so Stop() ends a wait to a deadline; false on cancel or when WaitTime runs out.
+	bool WaitForReply(FSocket& Socket, FTimespan WaitTime) const;
+
 	ESendStatus SendPing(ISocketSubsystem& SocketSub, uint8* SendBuf, const uint32 BufSize, FProgress& Progress);
 
 	static ESendStatus SendPing(FSocket& Socket, uint8* SendBuf, const uint32 BufSize,
@@ -193,7 +212,7 @@ private:
 	static FProgress* ProcessReply(const FInternetAddr& FromAddr, uint8* const RecvBuf, const uint32 RecvSize,
 		const uint64 RecvTimeCode, TMap<FProgressKey, FProgress>& ProgressTable);
 
-	static bool CalculateTripTime(const uint64 ReplyTimeCode, const uint64 CurrentTimeCode, const double TimeoutSecs,
+	static bool CalculateTripTime(const uint64 ReplyTimeCode, const uint64 CurrentTimeCode, const double ServerDelaySeconds, const double TimeoutSecs,
 		float& OutTime, EIcmpResponseStatus& OutStatus);
 
 	static void ResetSequenceNum();
@@ -217,7 +236,8 @@ private:
 	FGotResultDelegate GotResultDelegate;
 	FStatusDelegate CompletionDelegate;
 
-	static int SequenceNum;
+	// Shared by every worker thread.
+	static std::atomic<int> SequenceNum;
 
 	static const SIZE_T SendDataSize;
 	static const SIZE_T RecvDataSize;
@@ -236,24 +256,34 @@ class FUdpPingManyAsync
 	: public FTSTickerObjectBase
 {
 public:
-	FUdpPingManyAsync(ISocketSubsystem* const InSocketSub, const FIcmpEchoManyCompleteDelegate& InCompletionDelegate);
+	FUdpPingManyAsync(ISocketSubsystem* const InSocketSub, const FIcmpEchoManyResultDelegate& InResultDelegate, const FIcmpEchoManyCompleteDelegate& InCompletionDelegate);
 
 	virtual ~FUdpPingManyAsync();
 
-	void Start(const TArray<FIcmpTarget>& Targets, float Timeout, uint32 StackSize);
+	// Runs the worker on its own thread with StackSize (0 for the default), or on the thread pool, which suits a lone target.
+	void Start(const TArray<FIcmpTarget>& Targets, float Timeout, uint32 StackSize, bool bOwnThread);
 
 protected:
 	virtual bool Tick(float DeltaTime) override;
 
 private:
-	static FIcmpEchoManyCompleteResult RunWorker(ISocketSubsystem* const SocketSub, const TArray<FIcmpTarget>& Targets, float Timeout);
+	FIcmpEchoManyCompleteResult RunWorker(const TArray<FIcmpTarget>& Targets, float Timeout);
+	void DeliverPendingResults();
 
 private:
 	ISocketSubsystem* SocketSub;
 
+	FIcmpEchoManyResultDelegate ResultDelegate;
 	FIcmpEchoManyCompleteDelegate CompletionDelegate;
+	// IsBound() is evaluated at construction, on the game thread; the worker reads only this bool.
+	bool bReportEachResult;
 
 	FThreadSafeBool bThreadCompleted;
+	// The completion status when no worker ran.
+	EIcmpEchoManyStatus NoRunStatus = EIcmpEchoManyStatus::Invalid;
+
+	// Results the worker thread has produced and the game thread has not yet reported; empty unless ResultDelegate is bound.
+	TQueue<FIcmpEchoManyResult, EQueueMode::Spsc> PendingResults;
 
 	TFuture<FIcmpEchoManyCompleteResult> FutureResult;
 
@@ -272,7 +302,7 @@ const FTimespan FUdpPingWorker::SendWaitTime = FTimespan::FromMilliseconds(0.25)
 const double FUdpPingWorker::MaxTripTimeSecs = 60.0 * 1000.0; // 1000 minutes
 const double FUdpPingWorker::MaxInactivityWaitTimeSecs = 60.0 * 10.0; // 10 minutes
 
-int FUdpPingWorker::SequenceNum = 0;
+std::atomic<int> FUdpPingWorker::SequenceNum = 0;
 
 FUdpPingWorker::FUdpPingWorker(ISocketSubsystem *const InSocketSub, const TArray<FIcmpTarget>& InTargets, float InTimeout,
 	const FGotResultDelegate& InGotResultDelegate, const FStatusDelegate& InCompletionDelegate)
@@ -375,6 +405,17 @@ bool FUdpPingWorker::IsCanceled() const
 	return bCancelOperation;
 }
 
+/**
+ * Parses an IPv6 literal, zone included, while IPv6 is on (net.DisableIPv6=0); null for anything else, which the caller resolves. The resolver's
+ * lookup (AI_ADDRCONFIG) can drop a link-local literal on a host with no other IPv6 address, and the resolved text would lose the zone the send
+ * needs; while IPv6 is off the resolver rejects IPv6 literals with every other IPv6 result.
+ */
+static TSharedPtr<FInternetAddr> ParseIPv6Literal(ISocketSubsystem* SocketSubsystem, const FString& Text)
+{
+	TSharedPtr<FInternetAddr> Literal = SocketSubsystem != nullptr && Text.Contains(TEXT(":")) && ISocketSubsystem::IsIPv6Enabled() ? SocketSubsystem->GetAddressFromString(Text) : nullptr;
+	return Literal.IsValid() && Literal->IsValid() ? Literal : nullptr;
+}
+
 bool FUdpPingWorker::InitProgressTable(const TArray<FIcmpTarget>& PingTargets)
 {
 	if (!SocketSubsystem)
@@ -396,11 +437,18 @@ bool FUdpPingWorker::InitProgressTable(const TArray<FIcmpTarget>& PingTargets)
 		Progress.TimeoutDuration = Timeout;
 		Progress.EchoId = static_cast<uint16>(EchoId);
 
+		TSharedPtr<FInternetAddr> Literal = ParseIPv6Literal(SocketSubsystem, Target.Address);
 		FString ResolvedAddress;
-		const bool bResolveOk = ResolveIp(SocketSubsystem, Target.Address, ResolvedAddress);
+		const bool bResolveOk = Literal.IsValid() || ResolveIp(SocketSubsystem, Target.Address, ResolvedAddress);
 
 		if (bResolveOk)
 		{
+			if (Literal.IsValid())
+			{
+				ResolvedAddress = Literal->ToString(false);
+				Literal->SetPort(Target.Port);
+				Progress.ToAddr = MoveTemp(Literal);
+			}
 			Progress.Result.ResolvedAddress = ResolvedAddress;
 
 			// Add an entry to table, ready to hold reply result.
@@ -492,6 +540,8 @@ bool FUdpPingWorker::SendPings(ISocketSubsystem& SocketSub)
 
 	while (!bDone && !IsCanceled())
 	{
+		const bool bMoreToSend = (bool)ItSend;
+
 		// Receiving Stage
 
 		// Iterate over each socket created (sockets are shared based on protocol type)
@@ -509,7 +559,7 @@ bool FUdpPingWorker::SendPings(ISocketSubsystem& SocketSub)
 				continue;
 			}
 
-			if (SocketPtr->Wait(ESocketWaitConditions::WaitForRead, RecvWaitTime) && !IsCanceled())
+			if (WaitForReply(*SocketPtr, ReplyWaitTime(bMoreToSend, *SocketPtr)))
 			{
 				// Deal with any pending incoming data on the socket.
 				// Inner loop deals with possibility that there are multiple incoming replies on socket.
@@ -552,8 +602,6 @@ bool FUdpPingWorker::SendPings(ISocketSubsystem& SocketSub)
 
 		if (!IsCanceled())
 		{
-			const bool bMoreToSend = (bool)ItSend;
-
 			// Check if we are waiting on any more replies, and timeout any that have expired.
 			NumAwaitingReplies = CheckAwaitReplies();
 			bDone = !bMoreToSend && (NumAwaitingReplies == 0);
@@ -707,6 +755,53 @@ int FUdpPingWorker::CheckAwaitReplies()
 	}
 
 	return NumAwaitingReply;
+}
+
+FTimespan FUdpPingWorker::ReplyWaitTime(const bool bMoreToSend, const FSocket& Socket) const
+{
+	if (bMoreToSend)
+	{
+		return RecvWaitTime;
+	}
+
+	// RecvReplyFrom stamps the receive time at the read, so a long wait on one socket would inflate the round-trip times read from the other: only a
+	// socket that alone awaits replies waits to their deadline.
+	double EarliestDeadline = TNumericLimits<double>::Max();
+	bool bOthersAwait = false;
+	for (const TPair<FProgressKey, FProgress>& Row : ProgressTable)
+	{
+		const FProgress& Progress = Row.Value;
+		if (Progress.Result.Status == EIcmpResponseStatus::InternalError && Progress.StartTime > 0)
+		{
+			EarliestDeadline = FMath::Min(EarliestDeadline, Progress.StartTime + Progress.TimeoutDuration);
+			bOthersAwait |= Progress.SocketPtr != &Socket;
+		}
+	}
+
+	if (bOthersAwait || EarliestDeadline == TNumericLimits<double>::Max())
+	{
+		return RecvWaitTime;
+	}
+	return FTimespan::FromSeconds(FMath::Max(EarliestDeadline - FPlatformTime::Seconds(), RecvWaitTime.GetTotalSeconds()));
+}
+
+bool FUdpPingWorker::WaitForReply(FSocket& Socket, FTimespan WaitTime) const
+{
+	static const FTimespan MaxSlice = FTimespan::FromMilliseconds(250);
+	while (!IsCanceled())
+	{
+		const FTimespan Slice = FMath::Min<FTimespan>(WaitTime, MaxSlice);
+		if (Socket.Wait(ESocketWaitConditions::WaitForRead, Slice))
+		{
+			return !IsCanceled();
+		}
+		WaitTime -= Slice;
+		if (WaitTime <= FTimespan::Zero())
+		{
+			return false;
+		}
+	}
+	return false;
 }
 
 FUdpPingWorker::ESendStatus FUdpPingWorker::SendPing(ISocketSubsystem& SocketSub,
@@ -908,8 +1003,14 @@ FUdpPingWorker::FProgress* FUdpPingWorker::ProcessReply(const FInternetAddr& Fro
 
 	const double TimeoutSecs = Progress.TimeoutDuration;
 
+	// A game server's reply carries the server's delay; a plain echo carries nothing.
+	const double ServerDelaySeconds = RecvPacket.Body.Data[1] == PingReplyLow ? RecvPacket.Body.Data[0] / 1000000.0 : 0.0;
+	// A reply whose time code gives no trip time is no reply: the target stays awaiting and times out, so it reports once.
+	if (!CalculateTripTime(RecvPacket.Body.TimeCode, RecvTimeCode, ServerDelaySeconds, TimeoutSecs, Result.Time, Result.Status))
+	{
+		return nullptr;
+	}
 	Result.ReplyFrom = LookupKey.Address;
-	CalculateTripTime(RecvPacket.Body.TimeCode, RecvTimeCode, TimeoutSecs, Result.Time, Result.Status);
 
 	UE_LOGF(LogPing, VeryVerbose, "ProcessReply; ok: %ls:%u (%ls)  id=%u (%#06x)  seq=%#06x  ping=%.4f s  status=%d",
 				 *Progress.Address, Progress.Port, *Result.ResolvedAddress, Progress.EchoId, Progress.EchoId,
@@ -918,10 +1019,10 @@ FUdpPingWorker::FProgress* FUdpPingWorker::ProcessReply(const FInternetAddr& Fro
 	return FoundProgress;
 }
 
-bool FUdpPingWorker::CalculateTripTime(const uint64 ReplyTimeCode, const uint64 CurrentTimeCode, const double TimeoutSecs,
+bool FUdpPingWorker::CalculateTripTime(const uint64 ReplyTimeCode, const uint64 CurrentTimeCode, const double ServerDelaySeconds, const double TimeoutSecs,
 	float& OutTime, EIcmpResponseStatus& OutStatus)
 {
-	const double DurationSecs = FPlatformTime::ToSeconds64(CurrentTimeCode - ReplyTimeCode);
+	const double DurationSecs = SubtractServerDelay(FPlatformTime::ToSeconds64(CurrentTimeCode - ReplyTimeCode), ServerDelaySeconds);
 	const bool bIsValid = (DurationSecs > 0.0) && (DurationSecs < MaxTripTimeSecs);
 
 	if (bIsValid)
@@ -935,7 +1036,7 @@ bool FUdpPingWorker::CalculateTripTime(const uint64 ReplyTimeCode, const uint64 
 		OutStatus = EIcmpResponseStatus::InternalError;
 	}
 
-	UE_LOGF(LogPing, VeryVerbose, "CalculateTripTime; time=%.4f s  status=%d", DurationSecs, int(OutStatus));
+	UE_LOGF(LogPing, VeryVerbose, "CalculateTripTime; time=%.4f s  server_delay=%.4f s  status=%d", DurationSecs, ServerDelaySeconds, int(OutStatus));
 
 	return bIsValid;
 }
@@ -947,8 +1048,7 @@ void FUdpPingWorker::ResetSequenceNum()
 
 int FUdpPingWorker::NextSequenceNum()
 {
-	const int Seq = SequenceNum;
-	++SequenceNum;
+	const int Seq = SequenceNum++;
 	return Seq;
 }
 
@@ -984,10 +1084,12 @@ uint32 FUdpPingWorker::FProgressKey::CalcHash() const
 
 // ----------------------------------------------------------------------------
 
-FUdpPingManyAsync::FUdpPingManyAsync(ISocketSubsystem* const InSocketSub, const FIcmpEchoManyCompleteDelegate& InCompletionDelegate)
+FUdpPingManyAsync::FUdpPingManyAsync(ISocketSubsystem* const InSocketSub, const FIcmpEchoManyResultDelegate& InResultDelegate, const FIcmpEchoManyCompleteDelegate& InCompletionDelegate)
 	: FTSTickerObjectBase(0)
 	, SocketSub(InSocketSub)
+	, ResultDelegate(InResultDelegate)
 	, CompletionDelegate(InCompletionDelegate)
+	, bReportEachResult(InResultDelegate.IsBound())
 	, bThreadCompleted(false)
 {}
 
@@ -1001,10 +1103,12 @@ FUdpPingManyAsync::~FUdpPingManyAsync()
 	}
 }
 
-void FUdpPingManyAsync::Start(const TArray<FIcmpTarget>& Targets, float Timeout, uint32 StackSize)
+void FUdpPingManyAsync::Start(const TArray<FIcmpTarget>& Targets, float Timeout, uint32 StackSize, bool bOwnThread)
 {
-	if (!SocketSub)
+	if (!SocketSub || Targets.IsEmpty())
 	{
+		// Without a worker the completion reports on the next tick with no results, a failure when there was nothing to send.
+		NoRunStatus = Targets.IsEmpty() ? EIcmpEchoManyStatus::Failure : EIcmpEchoManyStatus::Invalid;
 		bThreadCompleted = true;
 		return;
 	}
@@ -1012,26 +1116,31 @@ void FUdpPingManyAsync::Start(const TArray<FIcmpTarget>& Targets, float Timeout,
 	bThreadCompleted = false;
 	TFunction<FIcmpEchoManyCompleteResult()> WorkerTask = [this, Targets, Timeout]()
 	{
-		auto Result = FUdpPingManyAsync::RunWorker(SocketSub, Targets, Timeout);
+		auto Result = RunWorker(Targets, Timeout);
 		bThreadCompleted = true;
 		return Result;
 	};
 
-	FutureResult = AsyncThread(WorkerTask, StackSize);
+	FutureResult = bOwnThread ? AsyncThread(WorkerTask, StackSize) : Async(EAsyncExecution::ThreadPool, WorkerTask);
 }
 
 bool FUdpPingManyAsync::Tick(float DeltaTime)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_UDPPing_Tick);
 
+	DeliverPendingResults();
+
 	if (bThreadCompleted)
 	{
 		FIcmpEchoManyCompleteResult Result;
+		Result.Status = NoRunStatus;
 		if (FutureResult.IsValid())
 		{
 			Result = FutureResult.Get();
 		}
 
+		// The worker has stopped, so this is the last of them.
+		DeliverPendingResults();
 		CompletionDelegate.ExecuteIfBound(Result);
 
 		delete this;
@@ -1041,15 +1150,28 @@ bool FUdpPingManyAsync::Tick(float DeltaTime)
 	return true;
 }
 
-FIcmpEchoManyCompleteResult FUdpPingManyAsync::RunWorker(ISocketSubsystem* const SocketSub, const TArray<FIcmpTarget>& Targets, float Timeout)
+void FUdpPingManyAsync::DeliverPendingResults()
+{
+	FIcmpEchoManyResult Result;
+	while (PendingResults.Dequeue(Result))
+	{
+		ResultDelegate.ExecuteIfBound(MoveTemp(Result));
+	}
+}
+
+FIcmpEchoManyCompleteResult FUdpPingManyAsync::RunWorker(const TArray<FIcmpTarget>& Targets, float Timeout)
 {
 	FIcmpEchoManyCompleteResult EndResult;
 
 	FGotResultDelegate OnGotResult;
-	OnGotResult.BindLambda([&EndResult](FIcmpEchoManyResult Result)
+	OnGotResult.BindLambda([this, &EndResult](FIcmpEchoManyResult Result)
 	{
 		// Push result into total.
 		EndResult.AllResults.Add(Result);
+		if (bReportEachResult)
+		{
+			PendingResults.Enqueue(MoveTemp(Result));
+		}
 	});
 
 	FStatusDelegate OnCompleted;
@@ -1111,8 +1233,9 @@ namespace UDPPing
 	bool FUdpPingPacket::Validate(uint16 ExpectedId, uint16 ExpectedSequenceNum) const
 	{
 		// Assumes that the packet is in host byte order.
-		return (Header.Id == ExpectedId) && (Header.Sequence == ExpectedSequenceNum) &&
-			(Body.Data[0] == PingDataHigh) && (Body.Data[1] == PingDataLow) && (Body.TimeCode != 0u);
+		// A game server's reply carries the server's delay in place of the first magic word.
+		return (Header.Id == ExpectedId) && (Header.Sequence == ExpectedSequenceNum) && (Body.TimeCode != 0u) &&
+			((Body.Data[0] == PingDataHigh && Body.Data[1] == PingDataLow) || Body.Data[1] == PingReplyLow);
 	}
 
 	FUdpPingPacket FUdpPingPacket::Create(uint16 Id, uint16 SequenceNum)
@@ -1254,6 +1377,16 @@ namespace
 
 		return StackSize;
 	}
+
+	void StartEchoMany(const TArray<FIcmpTarget>& Targets, float Timeout, const FIcmpEchoManyResultDelegate& ResultDelegate,
+		const FIcmpEchoManyCompleteDelegate& CompletionDelegate, bool bOwnThread)
+	{
+		ISocketSubsystem* const SocketSub = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+
+		// Deletes itself from its tick once the worker has finished.
+		FUdpPingManyAsync* const PingMany = new FUdpPingManyAsync(SocketSub, ResultDelegate, CompletionDelegate);
+		PingMany->Start(Targets, Timeout, CalcStackSize(), bOwnThread);
+	}
 } // namespace (anonymous)
 
 // ----------------------------------------------------------------------------
@@ -1270,16 +1403,43 @@ void FUDPPing::UDPEchoMany(const TArray<FIcmpTarget>& Targets, float Timeout,
 void FUDPPing::UDPEchoMany(const TArray<FIcmpTarget>& Targets, float Timeout,
 	FIcmpEchoManyCompleteDelegate CompletionDelegate)
 {
-	const int32 StackSize = CalcStackSize();
+	UDPEchoMany(Targets, Timeout, FIcmpEchoManyResultDelegate(), CompletionDelegate);
+}
 
-	ISocketSubsystem *const SocketSub = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
-
-	FUdpPingManyAsync *const PingMany = new FUdpPingManyAsync(SocketSub, CompletionDelegate);
-	check(PingMany);
-	if (PingMany)
+bool FUDPPing::IsEchoRequest(const uint8* Data, const int32 NumBytes)
+{
+	static_assert(static_cast<SIZE_T>(EchoPacketSize) == UDPPing::SizePacked);
+	if (Data == nullptr || NumBytes != EchoPacketSize)
 	{
-		PingMany->Start(Targets, Timeout, StackSize);
+		return false;
 	}
+	// The magic words end the packet, in network byte order; copied out as the body is not aligned after the 6-byte header.
+	uint32 Words[2];
+	FMemory::Memcpy(Words, Data + EchoPacketSize - sizeof(Words), sizeof(Words));
+	return NtoHL(Words[0]) == PingDataHigh && NtoHL(Words[1]) == PingDataLow;
+}
+
+bool FUDPPing::MakeEchoReply(const uint8* Request, const int32 NumBytes, const uint32 ServerDelayMicroseconds, uint8 (&OutReply)[EchoPacketSize])
+{
+	if (!IsEchoRequest(Request, NumBytes))
+	{
+		return false;
+	}
+	// Copied out: unaligned.
+	UDPPing::FUdpPingBody Body;
+	FMemory::Memcpy(&Body, Request + UDPPing::HeaderSize, sizeof(Body));
+	Body.Data[0] = HtoNL(ServerDelayMicroseconds);
+	Body.Data[1] = HtoNL(PingReplyLow);
+	FMemory::Memcpy(OutReply, Request, UDPPing::HeaderSize);
+	FMemory::Memcpy(OutReply + UDPPing::HeaderSize, &Body, sizeof(Body));
+	return UDPPing::UpdatePacketChecksum(OutReply, EchoPacketSize, true);
+}
+
+void FUDPPing::UDPEchoMany(const TArray<FIcmpTarget>& Targets, float Timeout,
+	FIcmpEchoManyResultDelegate ResultDelegate, FIcmpEchoManyCompleteDelegate CompletionDelegate)
+{
+	UE_CLOGF(Targets.IsEmpty(), LogPing, Warning, "UDPEchoMany; no ping targets");
+	StartEchoMany(Targets, Timeout, ResultDelegate, CompletionDelegate, /*bOwnThread*/ true);
 }
 
 
@@ -1287,280 +1447,36 @@ void FUDPPing::UDPEchoMany(const TArray<FIcmpTarget>& Targets, float Timeout,
 // UDPEcho (single)
 // ----------------------------------------------------------------------------
 
-namespace UDPPing
+void FUDPPing::UDPEcho(const FString& TargetAddress, float Timeout, FIcmpEchoResultCallback HandleResult)
 {
-	// 2 uint32 magic numbers + 64bit timecode
-	const SIZE_T PayloadSize = 4 * sizeof(uint32);
-}
-
-FIcmpEchoResult UDPEchoImpl(ISocketSubsystem* SocketSub, const FString& TargetAddress, float Timeout)
-{
-	struct FUDPPingHeader
+	// "host:port", "[v6]:port", or an address alone. Text that names no host starts no worker; UDPEcho logs it and reports Unresolvable.
+	TArray<FIcmpTarget> Targets;
+	const TOptional<UE::Net::FHostPort> Target = UE::Net::ParseHostPort(TargetAddress, 0);
+	if (Target.IsSet() && !Target->Host.IsEmpty())
 	{
-		uint16 Id;
-		uint16 Sequence;
-		uint16 Checksum;
-	};
-
-	// Size of the udp header sent/received
-	static const SIZE_T UDPPingHeaderSize = sizeof(FUDPPingHeader);
-
-	// The packet we send is just the header plus our payload
-	static const SIZE_T PacketSize = UDPPingHeaderSize + UDPPing::PayloadSize;
-
-	// The result read back is just the header plus our payload;
-	static const SIZE_T ResultPacketSize = PacketSize;
-
-	// Location of the timecode in the buffer
-	static const SIZE_T TimeCodeOffset = UDPPingHeaderSize;
-
-	// Location of the payload in the buffer
-	static const SIZE_T MagicNumberOffset = TimeCodeOffset + sizeof(uint64);
-
-	static int PingSequence = 0;
-
-	FIcmpEchoResult Result;
-	Result.Status = EIcmpResponseStatus::InternalError;
-
-	FString PortStr;
-
-	TArray<FString> IpParts;
-	int32 NumTokens = TargetAddress.ParseIntoArray(IpParts, TEXT(":"));
-
-	FString Address = TargetAddress;
-	if (NumTokens == 2)
-	{
-		Address = IpParts[0];
-		PortStr = IpParts[1];
+		Targets.Emplace(Target->Host, Target->Port);
 	}
-
-	FString ResolvedAddress;
-	if (!ResolveIp(SocketSub, Address, ResolvedAddress))
+	else
 	{
-		Result.Status = EIcmpResponseStatus::Unresolvable;
-		return Result;
+		UE_LOGF(LogPing, Log, "UDPEcho; '%ls' names no host", *TargetAddress);
 	}
+	const EIcmpResponseStatus NoResultStatus = Targets.IsEmpty() ? EIcmpResponseStatus::Unresolvable : EIcmpResponseStatus::InternalError;
 
-	int32 Port = 0;
-	LexFromString(Port, *PortStr);
-
-	//ISocketSubsystem* SocketSub = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
-	if (SocketSub)
+	// One worker per call, done once its target has reported. A completion without a result is a run that could not start, lacking a
+	// socket subsystem or a target.
+	FIcmpEchoManyCompleteDelegate OnComplete;
+	OnComplete.BindLambda([HandleResult = MoveTemp(HandleResult), NoResultStatus](FIcmpEchoManyCompleteResult Complete)
 	{
-		TSharedRef<FInternetAddr> ToAddr = SocketSub->CreateInternetAddr();
-
-		bool bIsValid = false;
-		ToAddr->SetIp(*ResolvedAddress, bIsValid);
-		ToAddr->SetPort(Port);
-
-		if (bIsValid)
+		FIcmpEchoResult Result;
+		if (Complete.AllResults.Num() > 0)
 		{
-			uint8 SendBuffer[PacketSize];
-			// Clear packet buffer
-			FMemory::Memset(SendBuffer, 0, PacketSize);
-			Result.ResolvedAddress = ResolvedAddress;
-
-			FSocket* Socket = SocketSub->CreateSocket(NAME_DGram, TEXT("UDPPing"), ToAddr->GetProtocolType());
-			if (Socket)
-			{
-				uint16 SentId = (uint16)FPlatformProcess::GetCurrentProcessId();
-				uint16 SentSeq = PingSequence++;
-
-				FUDPPingHeader* PacketHeader = reinterpret_cast<FUDPPingHeader*>(SendBuffer);
-				PacketHeader->Id = HtoNS(SentId);
-				PacketHeader->Sequence = HtoNS(SentSeq);
-				PacketHeader->Checksum = 0;
-
-				// Put some data into the packet payload
-				uint32* PayloadStart = (uint32*)(SendBuffer + MagicNumberOffset);
-				PayloadStart[0] = HtoNL(PingDataHigh);
-				PayloadStart[1] = HtoNL(PingDataLow);
-
-				// Calculate the time packet is to be sent
-				uint64* TimeCodeStart = (uint64*)(SendBuffer + TimeCodeOffset);
-				uint64 TimeCode = FPlatformTime::Cycles64();
-				TimeCodeStart[0] = TimeCode;
-
-				// Calculate the packet checksum
-				PacketHeader->Checksum = CalculateChecksum(SendBuffer, PacketSize);
-
-				uint8 ResultBuffer[ResultPacketSize];
-
-				double TimeLeft = Timeout;
-				double StartTime = FPlatformTime::Seconds();
-
-				int32 BytesSent = 0;
-				if (Socket->SendTo(SendBuffer, PacketSize, BytesSent, *ToAddr))
-				{
-					bool bDone = false;
-					while (!bDone)
-					{
-						if (Socket->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromSeconds(TimeLeft)))
-						{
-							double EndTime = FPlatformTime::Seconds();
-							TimeLeft = FPlatformMath::Max(0.0, (double)Timeout - (EndTime - StartTime));
-
-							int32 BytesRead = 0;
-							TSharedRef<FInternetAddr> RecvAddr = SocketSub->CreateInternetAddr();
-							if (Socket->RecvFrom(ResultBuffer, ResultPacketSize, BytesRead, *RecvAddr))
-							{
-								if (BytesRead == ResultPacketSize)
-								{
-									uint64 NowTime = FPlatformTime::Cycles64();
-
-									Result.ReplyFrom = RecvAddr->ToString(false);
-									FUDPPingHeader* RecvHeader = reinterpret_cast<FUDPPingHeader*>(ResultBuffer);
-
-									// Validate the packet checksum
-									const uint16 RecvChecksum = RecvHeader->Checksum;
-									RecvHeader->Checksum = 0;
-									const uint16 LocalChecksum = (uint16)CalculateChecksum((uint8*)RecvHeader, PacketSize);
-
-									if (RecvChecksum == LocalChecksum)
-									{
-										// Convert values back from network byte order
-										RecvHeader->Id = NtoHS(RecvHeader->Id);
-										RecvHeader->Sequence = NtoHS(RecvHeader->Sequence);
-
-										uint32* MagicNumberPtr = (uint32*)(ResultBuffer + MagicNumberOffset);
-										if (MagicNumberPtr[0] == PingDataHigh && MagicNumberPtr[1] == PingDataLow)
-										{
-											// Estimate elapsed time
-											uint64* TimeCodePtr = (uint64*)(ResultBuffer + TimeCodeOffset);
-											uint64 PrevTime = *TimeCodePtr;
-											double DeltaTime = (NowTime - PrevTime) * FPlatformTime::GetSecondsPerCycle64();
-
-											if (Result.ReplyFrom == Result.ResolvedAddress &&
-												RecvHeader->Id == SentId && RecvHeader->Sequence == SentSeq &&
-												DeltaTime >= 0.0 && DeltaTime < (60.0 * 1000.0))
-											{
-												Result.Time = DeltaTime;
-												Result.Status = EIcmpResponseStatus::Success;
-											}
-										}
-									}
-
-									bDone = true;
-								}
-							}
-							else
-							{
-								// error reading from socket
-								bDone = true;
-							}
-						}
-						else
-						{
-							// timeout
-							Result.Status = EIcmpResponseStatus::Timeout;
-							Result.ReplyFrom.Empty();
-							Result.Time = Timeout;
-
-							bDone = true;
-						}
-					}
-				}
-			}
-
-			SocketSub->DestroySocket(Socket);
-		}
-	}
-
-	return Result;
-}
-
-class FUDPPingAsyncResult
-	: public FTSTickerObjectBase
-{
-public:
-
-	FUDPPingAsyncResult(ISocketSubsystem* InSocketSub, const FString& TargetAddress, float Timeout, uint32 StackSize, FIcmpEchoResultCallback InCallback)
-		: FTSTickerObjectBase(0)
-		, SocketSub(InSocketSub)
-		, Callback(InCallback)
-		, bThreadCompleted(false)
-	{
-		if (SocketSub)
-		{
-			bThreadCompleted = false;
-			TFunction<FIcmpEchoResult()> Task = [this, TargetAddress, Timeout]()
-			{
-				auto Result = UDPEchoImpl(SocketSub, TargetAddress, Timeout);
-				bThreadCompleted = true;
-				return Result;
-			};
-
-			// if we don't need a special stack size, use the task graph
-			if (StackSize == 0)
-			{
-				FutureResult = Async(EAsyncExecution::ThreadPool, Task);
-			}
-			else
-			{
-				FutureResult = AsyncThread(Task, StackSize);
-			}
+			Result = MoveTemp(Complete.AllResults[0].EchoResult);
 		}
 		else
 		{
-			bThreadCompleted = true;
+			Result.Status = NoResultStatus;
 		}
-	}
-
-	virtual ~FUDPPingAsyncResult()
-	{
-		check(IsInGameThread());
-
-		if (FutureResult.IsValid())
-		{
-			FutureResult.Wait();
-		}
-	}
-
-private:
-	virtual bool Tick(float DeltaTime) override
-	{
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_UDPPing_Tick);
-
-		if (bThreadCompleted)
-		{
-			FIcmpEchoResult Result;
-			if (FutureResult.IsValid())
-			{
-				Result = FutureResult.Get();
-			}
-
-			Callback(Result);
-
-			delete this;
-			return false;
-		}
-		return true;
-	}
-
-	/** Reference to the socket subsystem */
-	ISocketSubsystem* SocketSub;
-	/** Callback when the ping result returns */
-	FIcmpEchoResultCallback Callback;
-	/** Thread task complete */
-	FThreadSafeBool bThreadCompleted;
-	/** Async result future */
-	TFuture<FIcmpEchoResult> FutureResult;
-};
-
-void FUDPPing::UDPEcho(const FString& TargetAddress, float Timeout, FIcmpEchoResultCallback HandleResult)
-{
-	int32 StackSize = 0;
-
-#if PING_ALLOWS_CUSTOM_THREAD_SIZE
-	GConfig->GetInt(TEXT("Ping"), TEXT("StackSize"), StackSize, GEngineIni);
-
-	// Sanity clamp
-	if (StackSize != 0)
-	{
-		StackSize = FMath::Max<int32>(FMath::Min<int32>(StackSize, 2 * 1024 * 1024), 32 * 1024);
-	}
-#endif
-
-	ISocketSubsystem* SocketSub = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
-	new FUDPPingAsyncResult(SocketSub, TargetAddress, Timeout, StackSize, HandleResult);
+		HandleResult(MoveTemp(Result));
+	});
+	StartEchoMany(Targets, Timeout, FIcmpEchoManyResultDelegate(), OnComplete, /*bOwnThread*/ false);
 }

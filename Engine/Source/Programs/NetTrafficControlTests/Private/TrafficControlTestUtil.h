@@ -3,12 +3,15 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Net/RoundTripTime.h"
 #include "Net/TrafficControl.h"
 
 #include <limits>
 
 namespace UE::Net
 {
+
+class FTestCongestionController;
 
 // Grants the tests access to the controller's internals, most of which the public surface does not expose.
 struct FCongestionControllerTestUtil
@@ -36,17 +39,23 @@ struct FCongestionControllerTestUtil
 	static uint8 StartupFlatIntervals(const FCongestionController& C) { return C.StartupIntervalsWithoutGrowth; }
 	static void ClearExtraAcked(FCongestionController& C, const double Now) { C.ExtraAckedFilter.Empty(Now); }
 	static bool& IsCwndBound(FCongestionController& C) { return C.bIsCwndBound; }
-	static bool& IsAppLimited(FCongestionController& C) { return C.bIsAppLimited; }
+	static bool IsAppLimited(const FCongestionController& C) { return C.bIsAppLimited; }
+	// The controller's flag and the tracker's copy of it, which the controller keeps in step.
+	static void SetAppLimited(FCongestionController& C, const bool bAppLimited)
+	{
+		C.bIsAppLimited = bAppLimited;
+		C.RoundTripTime->SetAppLimited(bAppLimited);
+	}
 	static double& TotalAppLimited(FCongestionController& C) { return C.AppLimited.ClosedDuration; }
 	static double& AppLimitedSince(FCongestionController& C) { return C.AppLimited.OpenedAt; }
 	static TOptional<FPacketId>& IntervalEndPacket(FCongestionController& C) { return C.DeliveryIntervalEndPacketId; }
-	static FRoundTripTime& RTT(FCongestionController& C) { return C.RTTTracker; }
+	static FRoundTripTime& RTT(FCongestionController& C) { return *C.RoundTripTime; }
 	static FDeliveryRate& DeliveryRate(FCongestionController& C) { return C.DeliveryRateTracker; }
 
 	// A delivery sample of Bytes over one MinRTT ending at Now, so the cap reads at least the gain in force times Bytes.
 	static void SeedDelivery(FCongestionController& C, const uint32 Bytes, const double Now = StartTime)
 	{
-		C.DeliveryRateTracker.BeginSamplePeriod(Now - C.RTTTracker.GetMinRTT().GetTotalSeconds());
+		C.DeliveryRateTracker.BeginSamplePeriod(Now - C.RoundTripTime->GetMinRTT().GetTotalSeconds());
 		C.DeliveryRateTracker.AddBytes(Bytes);
 		C.DeliveryRateTracker.OnSamplePeriodEnd(FTimespan::FromSeconds(3.0), C.GetBoundClockSeconds(Now), /*bMayRetire*/ true, Now);
 	}
@@ -78,7 +87,7 @@ struct FCongestionControllerTestUtil
 	static double NonValidatedLimitSeconds() { return FCongestionController::NonValidatedPhaseLimit.GetTotalSeconds(); }
 	static void UpdateWindow(FCongestionController& C, uint32 AckedBytes, double Now) { C.UpdateWindow(AckedBytes, Now); }
 
-	static TOptional<double>& PeerProcessingCongestion(FCongestionController& C) { return C.PeerProcessingCongestionSeconds; }
+	static TOptional<double>& PeerProcessingCongestion(FCongestionController& C) { return C.RoundTripTime->PeerProcessingCongestionSeconds; }
 	static bool IsPathQueueingLow(const FCongestionController& C) { return C.IsPathQueueingLow(); }
 	static bool& IsRetainingPipeACK(FCongestionController& C) { return C.bIsRetainingPipeACK; }
 	static TOptional<double>& PipeACKRetainedSince(FCongestionController& C) { return C.PipeACKRetainedSinceSeconds; }
@@ -86,7 +95,7 @@ struct FCongestionControllerTestUtil
 	static void EndPipeACKSamplePeriod(FCongestionController& C, double Now) { C.EndPipeACKSamplePeriod(Now); }
 	static bool HasRecentPeerProcessingCongestion(const FCongestionController& C, double Now)
 	{
-		return C.HasRecentPeerProcessingCongestion(Now);
+		return C.RoundTripTime->HasRecentPeerProcessingCongestion(Now);
 	}
 	static FProportionalRateReduction& ProportionalRateReduction(FCongestionController& C) { return C.ProportionalRateReduction; }
 	static FRateLimitedIncrease& RateLimitedIncrease(FCongestionController& C) { return C.RateLimitedIncrease; }
@@ -110,6 +119,14 @@ struct FCongestionControllerTestUtil
 	static double& NextBandwidthProbe(FCongestionController& C) { return C.NextBandwidthProbeBoundSeconds; }
 	static void StartSlowStart(FCongestionController& C, double Now) { C.StartSlowStartPeriod(Now); }
 
+	// For FTestCongestionController, which stands in for the connection.
+	static void BindRoundTripTime(FCongestionController& C, FRoundTripTime& RoundTripTime) { C.RoundTripTime = &RoundTripTime; }
+	static const double* FindSendTime(const FCongestionController& C, const FPacketId PacketId)
+	{
+		const FCongestionController::FSentPacket* Packet = C.Packets.Find(PacketId);
+		return Packet ? &Packet->SendTimeSeconds : nullptr;
+	}
+
 	static constexpr float Beta = FCongestionController::Beta;
 	static constexpr float NonCongestiveBeta = FCongestionController::NonCongestiveBeta;
 
@@ -117,31 +134,105 @@ struct FCongestionControllerTestUtil
 
 	static constexpr double StartTime = 1000.0; // non-zero, so an unset timestamp stands out
 
-	static FCongestionController Make()
-	{
-		return FCongestionController(FName("TestNetDriver"), FName("TestConnection"), FConnectionHandle(1), /*NetTraceId*/ 0, StartTime);
-	}
+	static FTestCongestionController Make();
 
 	// A flow in congestion avoidance, for tests about reductions. Size the window well clear of the two-segment floor, where a reduction cannot be
 	// told from a reset; stage every limit far enough apart that the answer names which one bound it.
-	static FCongestionController MakeFlowInCongestionAvoidance(
+	static FTestCongestionController MakeFlowInCongestionAvoidance(
 		const uint32 WindowSegments,
 		const TOptional<uint32> FlightSegments = {},
-		const FTimespan MinRTT = FTimespan::FromMilliseconds(200))
-	{
-		FCongestionController Controller = Make();
-		State(Controller) = EState::CongestionAvoidance;
-		Window(Controller) = WindowSegments * SegmentSize;
-		WindowMax(Controller) = WindowSegments * SegmentSize;
-		// The epoch StartCongestionAvoidancePeriod() would have opened.
-		WindowAtEpoch(Controller) = WindowSegments * SegmentSize;
-		RenoWindowEstimate(Controller) = WindowSegments * SegmentSize;
-		TimeEpoch(Controller) = StartTime;
-		BytesInFlight(Controller) = FlightSegments.Get(WindowSegments) * SegmentSize;
-		RTT(Controller).AddSample(MinRTT, /*bIsCleanSample*/ true, StartTime);
-		Controller.UpdateBoundedness(/*bIsSendOpportunity*/ true, StartTime); // so the bound and application-limited flags match the flight
-		return Controller;
-	}
+		const FTimespan MinRTT = FTimespan::FromMilliseconds(200));
 };
+
+/**
+ * The controller together with the round-trip tracker UNetConnection owns, fed as the connection feeds it: each acknowledgement is considered for
+ * the tick's sample, which is committed at the tick's first send and at its flush end. Converts to the controller for FCongestionControllerTestUtil.
+ */
+class FTestCongestionController
+{
+public:
+	using EState = FCongestionController::EState;
+	using ELimiter = FCongestionController::ELimiter;
+	using FSendAllowance = FCongestionController::FSendAllowance;
+
+	explicit FTestCongestionController(
+		const FName DriverName, const FName ConnectionName, const FConnectionHandle ConnectionHandle, const uint32 NetTraceId, const double Now)
+		: RoundTripTime(Now)
+		, Controller(DriverName, ConnectionName, ConnectionHandle, NetTraceId, RoundTripTime, Now)
+	{
+	}
+
+	FTestCongestionController(FTestCongestionController&& Other)
+		: RoundTripTime(MoveTemp(Other.RoundTripTime))
+		, Controller(MoveTemp(Other.Controller))
+	{
+		FCongestionControllerTestUtil::BindRoundTripTime(Controller, RoundTripTime);
+	}
+
+	FTestCongestionController(const FTestCongestionController&) = delete;
+	FTestCongestionController& operator=(const FTestCongestionController&) = delete;
+	FTestCongestionController& operator=(FTestCongestionController&&) = delete;
+
+	operator FCongestionController&() { return Controller; }
+	operator const FCongestionController&() const { return Controller; }
+
+	FSendAllowance GetSendAllowance(const double Now) const { return Controller.GetSendAllowance(Now); }
+	uint32 BytesAvailable(const double Now) const { return Controller.BytesAvailable(Now); }
+
+	void OnSend(const FPacketId PacketId, const uint32 NumBytes, const bool bContainsData, const double Now)
+	{
+		RoundTripTime.CommitPendingRTTSample(Now);
+		Controller.OnSend(PacketId, NumBytes, bContainsData, Now);
+	}
+
+	void OnAck(const FPacketId PacketId, const double Now)
+	{
+		// As UNetConnection reads the send time from its OutLagTime ring, for a packet it still has an entry for.
+		if (const double* SendTimeSeconds = FCongestionControllerTestUtil::FindSendTime(Controller, PacketId))
+		{
+			RoundTripTime.ConsiderPacketRTT(static_cast<int32>(static_cast<uint64>(PacketId)), *SendTimeSeconds, Now);
+		}
+		Controller.OnAck(PacketId, Now);
+	}
+
+	void OnNak(const FPacketId PacketId, const double Now) { Controller.OnNak(PacketId, Now); }
+	void OnCongestionNotification(const double Now) { RoundTripTime.OnPeerProcessingCongestion(Now); }
+	void OnLocalFrameOverran(const double Now, const double ExcessSeconds) { RoundTripTime.OnLocalFrameOverran(Now, ExcessSeconds); }
+
+	void OnFlushEnd(const double Now)
+	{
+		RoundTripTime.CommitPendingRTTSample(Now);
+		Controller.OnFlushEnd(Now);
+	}
+
+private:
+	FRoundTripTime RoundTripTime;
+	FCongestionController Controller;
+};
+
+inline FTestCongestionController FCongestionControllerTestUtil::Make()
+{
+	return FTestCongestionController(FName("TestNetDriver"), FName("TestConnection"), FConnectionHandle(1), /*NetTraceId*/ 0, StartTime);
+}
+
+inline FTestCongestionController FCongestionControllerTestUtil::MakeFlowInCongestionAvoidance(
+	const uint32 WindowSegments,
+	const TOptional<uint32> FlightSegments,
+	const FTimespan MinRTT)
+{
+	FTestCongestionController Controller = Make();
+	State(Controller) = EState::CongestionAvoidance;
+	Window(Controller) = WindowSegments * SegmentSize;
+	WindowMax(Controller) = WindowSegments * SegmentSize;
+	// The epoch StartCongestionAvoidancePeriod() would have opened.
+	WindowAtEpoch(Controller) = WindowSegments * SegmentSize;
+	RenoWindowEstimate(Controller) = WindowSegments * SegmentSize;
+	TimeEpoch(Controller) = StartTime;
+	BytesInFlight(Controller) = FlightSegments.Get(WindowSegments) * SegmentSize;
+	RTT(Controller).AddSample(MinRTT, /*bIsCleanSample*/ true, StartTime);
+	// So the bound and application-limited flags match the flight.
+	UpdateBoundedness(Controller, StartTime);
+	return Controller;
+}
 
 } // namespace UE::Net

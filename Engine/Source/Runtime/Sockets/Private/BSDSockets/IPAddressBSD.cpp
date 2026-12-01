@@ -5,6 +5,8 @@
 #include "Math/NumericLimits.h"
 #include "SocketSubsystemBSD.h"
 #include "AutoRTFM.h"
+#include "Hash/SipHash.h"
+#include "HostPort.h"
 
 #if PLATFORM_HAS_BSD_SOCKETS || PLATFORM_HAS_BSD_IPV6_SOCKETS
 
@@ -123,6 +125,8 @@ uint32 FInternetAddrBSD::GetScopeId() const
 #if PLATFORM_HAS_BSD_IPV6_SOCKETS
 	if (Addr.ss_family == AF_INET6)
 	{
+		// Host byte order on every platform, unlike the port and address fields: RFC 3493 leaves the field's mapping to the implementation,
+		// and Windows (SCOPE_ID in ws2ipdef.h) and Linux (ipv6(7)) both hold the interface index as is.
 		return ((sockaddr_in6*)&Addr)->sin6_scope_id;
 	}
 #endif
@@ -163,41 +167,24 @@ void FInternetAddrBSD::SetIp(const sockaddr_storage& IpAddr)
 void FInternetAddrBSD::SetIp(const TCHAR* InAddr, bool& bIsValid)
 {
 	bIsValid = false;
-	FString AddressString(InAddr);
-	FString Port;
-
-	// Find some colons to try to determine the input given to us.
-	const int32 FirstColonIndex = AddressString.Find(":", ESearchCase::IgnoreCase, ESearchDir::FromStart);
-	const int32 LastColonIndex = AddressString.Find(":", ESearchCase::IgnoreCase, ESearchDir::FromEnd);
-
-	// Either this is an IPv6 address as we will have a "]:" when ports are involved
-	// or this is an IPv4 address as there's one colon and it exists in the string
-	if (AddressString.Contains("]:") || (FirstColonIndex == LastColonIndex && LastColonIndex != INDEX_NONE))
-	{
-		Port = AddressString.RightChop(LastColonIndex + 1);
-		AddressString.LeftInline(LastColonIndex, EAllowShrinking::No);
-	}
-
-	// Strip these for backwards compatibility.
-	AddressString.RemoveFromStart("[");
-	AddressString.RemoveFromEnd("]");
-	
-	if (SocketSubsystem != nullptr)
-	{
-		TSharedPtr<FInternetAddr> NewAddr = SocketSubsystem->GetAddressFromString(AddressString);
-		if (NewAddr.IsValid())
-		{
-			bIsValid = true;
-			SetRawIp(NewAddr->GetRawIp());
-			if (!Port.IsEmpty())
-			{
-				SetPort(FCString::Atoi(*Port));
-			}
-		}
-	}
-	else
+	if (SocketSubsystem == nullptr)
 	{
 		UE_LOGF(LogSockets, Verbose, "SocketSubsystem pointer is null, cannot resolve the stringed address");
+		return;
+	}
+	// "host", "host:port", "[v6]:port" or a bare IPv6 literal; without a port in the text the port is left as it was.
+	const TOptional<UE::Net::FHostPort> Parsed = UE::Net::ParseHostPort(InAddr, INDEX_NONE);
+	const TSharedPtr<FInternetAddr> NewAddr = Parsed.IsSet() ? SocketSubsystem->GetAddressFromString(Parsed->Host) : nullptr;
+	if (NewAddr.IsValid())
+	{
+		bIsValid = true;
+		SetRawIp(NewAddr->GetRawIp());
+		// The raw bytes carry no zone; a "%zone" in the text (RFC 4007) would otherwise be lost here.
+		SetScopeId(NewAddr->GetScopeId());
+		if (Parsed->Port != INDEX_NONE)
+		{
+			SetPort(Parsed->Port);
+		}
 	}
 }
 
@@ -265,6 +252,21 @@ TArray<uint8> FInternetAddrBSD::GetRawIp() const
 	return RawAddressArray;
 }
 
+TConstArrayView<uint8> FInternetAddrBSD::ViewRawAddress() const
+{
+	if (Addr.ss_family == AF_INET)
+	{
+		return MakeArrayView(reinterpret_cast<const uint8*>(&reinterpret_cast<const sockaddr_in*>(&Addr)->sin_addr), 4);
+	}
+#if PLATFORM_HAS_BSD_IPV6_SOCKETS
+	if (Addr.ss_family == AF_INET6)
+	{
+		return MakeArrayView(reinterpret_cast<const uint8*>(reinterpret_cast<const sockaddr_in6*>(&Addr)->sin6_addr.s6_addr), 16);
+	}
+#endif
+	return {};
+}
+
 void FInternetAddrBSD::SetRawIp(const TArray<uint8>& RawAddr)
 {
 	if (RawAddr.Num() == 4) // This is IPv4
@@ -316,15 +318,22 @@ void FInternetAddrBSD::GetIp(uint32& OutAddr) const
 
 void FInternetAddrBSD::SetPort(int32 InPort)
 {
+	// Ports arrive from URLs, session records and LAN packets. Keep the current port when the new one does not fit.
+	if (!FInternetAddrBSD::IsPortValid(InPort))
+	{
+		UE_LOGF(LogSockets, Warning, "SetPort: ignoring port %d for %ls, outside 0..65535", InPort, *ToString(false));
+		return;
+	}
+
 #if PLATFORM_HAS_BSD_IPV6_SOCKETS
 	if (GetProtocolType() == FNetworkProtocolTypes::IPv6)
 	{
-		((sockaddr_in6*)&Addr)->sin6_port = htons(IntCastChecked<uint16>(InPort));
+		((sockaddr_in6*)&Addr)->sin6_port = htons(static_cast<uint16>(InPort));
 		return;
 	}
 #endif
 
-	((sockaddr_in*)&Addr)->sin_port = htons(IntCastChecked<uint16>(InPort));
+	((sockaddr_in*)&Addr)->sin_port = htons(static_cast<uint16>(InPort));
 }
 
 /** Report whether the port is in a valid range for SetPort. */
@@ -463,6 +472,20 @@ FString FInternetAddrBSD::ToString(bool bAppendPort) const
 		FString ReturnVal;
 #if PLATFORM_HAS_BSD_SOCKET_FEATURE_GETNAMEINFO
 		char IPStr[NI_MAXHOST];
+#if PLATFORM_HAS_BSD_IPV6_SOCKETS
+		if (GetProtocolType() == FNetworkProtocolTypes::IPv6 && IN6_IS_ADDR_V4MAPPED(&((const sockaddr_in6*)&Addr)->sin6_addr))
+		{
+			// An IPv4-mapped address (::ffff:a.b.c.d) is an IPv4 peer of a dual-stack socket. ToString unwraps the text only, without getnameinfo;
+			// the address stays mapped, as its socket sends it.
+			const uint8* Bytes = ((const sockaddr_in6*)&Addr)->sin6_addr.s6_addr;
+			ReturnVal = FString::Printf(TEXT("%u.%u.%u.%u"), static_cast<uint32>(Bytes[12]), static_cast<uint32>(Bytes[13]), static_cast<uint32>(Bytes[14]), static_cast<uint32>(Bytes[15]));
+			if (bAppendPort)
+			{
+				ReturnVal += FString::Printf(TEXT(":%d"), GetPort());
+			}
+		}
+		else
+#endif
 		if (getnameinfo((const sockaddr*)&Addr, GetStorageSize(), IPStr, NI_MAXHOST, nullptr, 0, NI_NUMERICHOST) == 0)
 		{
 			if (GetProtocolType() == FNetworkProtocolTypes::IPv6)
@@ -591,18 +614,34 @@ SOCKLEN FInternetAddrBSD::GetStorageSize() const
 
 uint32 FInternetAddrBSD::GetTypeHash() const
 {
-	FName CurrentFamily = GetProtocolType();
+	// A peer chooses its source addresses; a keyed hash keeps attacker-chosen sets from colliding in the maps keyed by address.
+	static const UE::FSipHashKey Key = UE::FSipHashKey::MakeRandom();
 
+	// Hashes the address bytes and the port, the fields operator== compares; the scope is not part of equality.
+	uint8 Bytes[16 + sizeof(int32)];
+	uint64 AddressSize;
+	const FName CurrentFamily = GetProtocolType();
 	if (CurrentFamily == FNetworkProtocolTypes::IPv4)
 	{
-		return ntohl(((sockaddr_in*)&Addr)->sin_addr.s_addr) + (GetPort() * 23);
+		AddressSize = sizeof(in_addr);
+		FMemory::Memcpy(Bytes, &reinterpret_cast<const sockaddr_in*>(&Addr)->sin_addr, AddressSize);
 	}
+#if PLATFORM_HAS_BSD_IPV6_SOCKETS
 	else if (CurrentFamily == FNetworkProtocolTypes::IPv6)
 	{
-		return FCrc::Strihash_DEPRECATED(*ToString(true));
+		AddressSize = sizeof(in6_addr);
+		FMemory::Memcpy(Bytes, &reinterpret_cast<const sockaddr_in6*>(&Addr)->sin6_addr, AddressSize);
 	}
+#endif
+	else
+	{
+		return 0;
+	}
+	const int32 Port = GetPort();
+	FMemory::Memcpy(Bytes + AddressSize, &Port, sizeof(Port));
 
-	return 0;
+	const uint64 Hash = UE::SipHash13(Key, Bytes, AddressSize + sizeof(Port));
+	return static_cast<uint32>(Hash) ^ static_cast<uint32>(Hash >> 32);
 }
 
 #endif

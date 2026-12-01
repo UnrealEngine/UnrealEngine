@@ -112,60 +112,94 @@ namespace ELanBeaconState
 }
 
 /**
- * Class responsible for sending/receiving UDP broadcasts for LAN match
- * discovery
+ * Sends and receives LAN discovery datagrams over one socket per family, joined to a multicast group on every interface; IPv4 limited
+ * broadcast is optional; memberships are re-joined on a timer (RejoinSeconds).
  */
 class FLanBeacon
 {
-	/** Builds the broadcast address and caches it */
-	TSharedPtr<class FInternetAddr> BroadcastAddr;
-	/** The socket to listen for requests on */
-	class FSocket* ListenSocket;
-	/** The address in bound requests come in on */
-	TSharedPtr<class FInternetAddr> ListenAddr;
-	/** Temporary address when receiving packets*/
-	TSharedRef<class FInternetAddr> SockAddr;
-
 public:
-	/** Sets the broadcast address for this object */
-	UE_API FLanBeacon();
+	struct FSettings
+	{
+		/**
+		 * An IPv4 group in the local scope (RFC 2365, 239.255.0.0/16) and an IPv6 group in the transient link-local scope (RFC 4291 § 2.7,
+		 * ff12::/16) with a Private Use group id (RFC 10028, 0xFD000000-0xFDFFFFFF).
+		 */
+		FString MulticastGroupIPv4 = TEXT("239.255.16.96");
+		FString MulticastGroupIPv6 = TEXT("ff12::fd7d:8327");
+		/** Send to the IPv4 limited broadcast address as well. */
+		bool bBroadcastIPv4 = false;
+		/**
+		 * Seconds between re-joins of the multicast discovery groups; a snooping switch forgets a membership after about 260 s without a report
+		 * (RFC 3376 §§ 8.1-8.4). 0 disables.
+		 */
+		double RejoinSeconds = 60.0;
+	};
 
-	/** Frees the broadcast socket */
+	UE_API FLanBeacon();
 	UE_API ~FLanBeacon();
 
-	/** Return true if there is a valid ListenSocket */
+	/** Whether a socket is open. */
 	UE_API bool IsListenSocketValid() const;
 
-	/**
-	 * Initializes the socket
-	 *
-	 * @param Port the port to listen on
-	 *
-	 * @return true if both socket was created successfully, false otherwise
-	 */
+	/** Opens the sockets on Port and joins the groups; false when no socket could be opened. */
+	UE_API bool Init(int32 Port, const FSettings& Settings);
 	UE_API bool Init(int32 Port);
 
-	/**
-	 * Called to poll the socket for pending data. Any data received is placed
-	 * in the specified packet buffer
-	 *
-	 * @param PacketData the buffer to get the socket's packet data
-	 * @param BufferSize the size of the packet buffer
-	 *
-	 * @return the number of bytes read (0 if none or an error)
-	 */
+	/** Reads one pending datagram from either socket; the number of bytes read, or 0. */
 	UE_API int32 ReceivePacket(uint8* PacketData, int32 BufferSize);
 
 	/**
-	 * Uses the cached broadcast address to send packet to a subnet
-	 *
-	 * @param Packet the packet to send
-	 * @param Length the size of the packet to send
+	 * Leaves and re-joins every group once RejoinSeconds have passed since the last join. Returns the number of memberships re-joined, or
+	 * INDEX_NONE when the interval has not passed, the re-join is off or there is no membership.
 	 */
+	UE_API int32 RefreshMemberships(double Now);
+
+	/** The number of group memberships Init made. */
+	int32 NumMemberships() const
+	{
+		return Memberships.Num();
+	}
+
+	/** The source of the datagram ReceivePacket last returned. */
+	const FInternetAddr& GetLastSender() const
+	{
+		return *SockAddr;
+	}
+
+	/** Sends to the group on every interface, and to the broadcast address when that is on; true when any send went out. */
 	UE_API bool BroadcastPacket(uint8* Packet, int32 Length);
+
+private:
+	struct FSendTarget
+	{
+		TSharedRef<class FInternetAddr> Destination;
+		/** The interface an IPv4 group send leaves by; an IPv6 send carries its interface in the destination's zone. */
+		TSharedPtr<class FInternetAddr> Interface;
+	};
+
+	struct FMembership
+	{
+		class FSocket* Socket;
+		TSharedRef<class FInternetAddr> Group;
+		/** The interface joined on; none for the socket's default interface. */
+		TSharedPtr<class FInternetAddr> Interface;
+		/** Whether the last re-join failed; the beacon warns on the first failure and logs the ones after it at Verbose. */
+		bool bRejoinFailed = false;
+	};
+
+	class FSocket* SocketIPv4 = nullptr;
+	class FSocket* SocketIPv6 = nullptr;
+	bool bReadIPv6First = false;
+	TArray<FSendTarget> SendTargets;
+	TArray<FMembership> Memberships;
+	double RejoinSeconds = 0.0;
+	double LastJoinTime = 0.0;
+	/** Temporary address when receiving packets */
+	TSharedRef<class FInternetAddr> SockAddr;
 };
 
 #define LAN_ANNOUNCE_PORT 14001
+// The default id before [LANSession] LanGameUniqueId; kept for code that names it.
 #define LAN_UNIQUE_ID 9999
 #define LAN_QUERY_TIMEOUT 5
 #define LAN_QUERY_RETRY_TIME 1
@@ -197,14 +231,22 @@ protected:
 	 * @return true if the header is valid, false otherwise
 	 */
 	UE_API bool IsValidLanResponsePacket(const uint8* Packet, uint32 Length, FGuid& ResponseGuid);
+	/** Whether the beacon answered this query, by nonce and source address, within the last half second; records it otherwise. */
+	UE_API bool WasAnsweredRecently(uint64 ClientNonce, const FInternetAddr& Source);
 
 public:
 
 	/** Port to listen on for LAN queries/responses */
 	int32 LanAnnouncePort;
 
-	/** Unique id to keep UE games from seeing each others' LAN packets */
+	/**
+	 * Unique id to keep UE games from seeing each others' LAN packets: [LANSession] LanGameUniqueId, decimal or 0x hex, else a CRC of the
+	 * project name.
+	 */
 	int32 LanGameUniqueId;
+
+	/** [LANSession] LanMulticastGroupIPv4, LanMulticastGroupIPv6, bLanBroadcastIPv4, LanRejoinSeconds */
+	FLanBeacon::FSettings LanBeaconSettings;
 
 	/** Mask containing which platforms can cross communicate */
 	int32 LanPacketPlatformMask;
@@ -236,9 +278,17 @@ public:
 	/** Unique identifier for this hosting/searching LAN session */
 	FGuid LanBeaconGuid;
 
+	/**
+	 * Responses this search has listed, by beacon guid and payload; a response arrives once per family and interface, and a host sends one
+	 * per session.
+	 */
+	TSet<TPair<FGuid, uint32>> ResponsesSeen;
+	/** When each client nonce was last answered; a query arrives once per family and interface. */
+	TMap<uint64, double> RecentQueryNonces;
+
 	FLANSession() :
 		LanAnnouncePort(LAN_ANNOUNCE_PORT),
-		LanGameUniqueId(LAN_UNIQUE_ID),
+		LanGameUniqueId(ReadLanGameUniqueId()),
 		LanPacketPlatformMask(LAN_PLATFORMMASK),
 		LanQueryTimeout(LAN_QUERY_TIMEOUT),
 		LanQueryRetryTime(LAN_QUERY_RETRY_TIME),
@@ -252,10 +302,10 @@ public:
 		{
 			LanAnnouncePort = LAN_ANNOUNCE_PORT;
 		}
-		if (!GConfig->GetInt(TEXT("LANSession"), TEXT("LanGameUniqueId"), LanGameUniqueId, GEngineIni))
-		{
-			LanGameUniqueId = LAN_UNIQUE_ID;
-		}
+		GConfig->GetString(TEXT("LANSession"), TEXT("LanMulticastGroupIPv4"), LanBeaconSettings.MulticastGroupIPv4, GEngineIni);
+		GConfig->GetString(TEXT("LANSession"), TEXT("LanMulticastGroupIPv6"), LanBeaconSettings.MulticastGroupIPv6, GEngineIni);
+		GConfig->GetBool(TEXT("LANSession"), TEXT("bLanBroadcastIPv4"), LanBeaconSettings.bBroadcastIPv4, GEngineIni);
+		GConfig->GetDouble(TEXT("LANSession"), TEXT("LanRejoinSeconds"), LanBeaconSettings.RejoinSeconds, GEngineIni);
 	}
 
 	virtual ~FLANSession()
@@ -269,6 +319,9 @@ public:
 	 * @param QueryDelegate delegate to fire when a client query is received
 	 */
 	UE_API bool Host(FOnValidQueryPacketDelegate& QueryDelegate);
+
+	/** Reads [LANSession] LanGameUniqueId, decimal or 0x hex; returns a CRC of the project name when it is unset or unparsable. */
+	static UE_API int32 ReadLanGameUniqueId();
 
 	/**
 	 * Creates the LAN beacon for queries/advertising servers

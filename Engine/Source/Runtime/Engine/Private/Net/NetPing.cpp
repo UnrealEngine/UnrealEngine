@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Net/NetPing.h"
+#include "HostPort.h"
+#include "Net/AddressSelection.h"
 #include "Stats/Stats.h"
 #include "Icmp.h"
 #include "Net/DataChannel.h"
@@ -865,16 +867,19 @@ FString FNetPing::GetICMPAddr()
 FString FNetPing::GetUDPQoSAddr()
 {
 	TStringBuilder<256> PingIPStr;
+	const TCHAR* Host = OverridePingUDPQoSAddress.Len() > 0 ? *OverridePingUDPQoSAddress : GetRemoteAddr();
 
-	if (OverridePingUDPQoSAddress.Len() > 0)
+	// Bracketed, so the port can be told from an IPv6 address when the target is split again.
+	if (FCString::Strchr(Host, TEXT(':')) != nullptr)
 	{
-		PingIPStr.Append(ToCStr(OverridePingUDPQoSAddress));
+		PingIPStr.AppendChar(TEXT('['));
+		PingIPStr.Append(Host);
+		PingIPStr.AppendChar(TEXT(']'));
 	}
 	else
 	{
-		PingIPStr.Append(ToCStr(GetRemoteAddr()));
+		PingIPStr.Append(Host);
 	}
-
 
 	PingIPStr.AppendChar(TEXT(':'));
 	PingIPStr.Appendf(TEXT("%i"), (OverridePingUDPQosPort != INDEX_NONE ? OverridePingUDPQosPort : GNetPingUDPPort));
@@ -893,7 +898,8 @@ void FNetPing::UpdateRemoteAddr(double CurTimeSeconds)
 		if (WeakRemoteAddr != CurRemoteAddr)
 		{
 			WeakRemoteAddr = CurRemoteAddr;
-			CachedRemoteAddr = ServerConn->LowLevelGetRemoteAddress();
+			// With the zone, which the plain text drops: a link-local server is pinged through the interface the connection uses.
+			CachedRemoteAddr = CurRemoteAddr.IsValid() ? CurRemoteAddr->ToStringWithZone() : ServerConn->LowLevelGetRemoteAddress();
 		}
 	}
 }
@@ -936,8 +942,8 @@ void FNetPing::HandleNetPingControlMessage(UNetConnection* Connection, ENetPingC
 				{
 					for (const TCHAR CurChar : InAddr)
 					{
-						// Valid characters
-						if ((CurChar >= TEXT('0') && CurChar <= TEXT('9')) || CurChar == TEXT(':') || CurChar == TEXT('.'))
+						// Valid characters: an IPv4 or IPv6 address, bracketed or not, with a zone and a port.
+						if (FChar::IsHexDigit(CurChar) || CurChar == TEXT(':') || CurChar == TEXT('.') || CurChar == TEXT('[') || CurChar == TEXT(']') || CurChar == TEXT('%'))
 						{
 							continue;
 						}
@@ -1063,34 +1069,25 @@ void FNetPing::ServerSetPingAddress(EPingType PingType, FString PingAddress, ENe
 		{
 			if (PingAddress.Len() > 0)
 			{
-				TArray<FString> IPPort;
 				bool bUseAlternateAddress = (TargetEndpoint == ENetPingTargetEndpoint::AlternateEndpoint);
 
 				FString & OverridePingAddress = bUseAlternateAddress ? AlternatePingUDPQoSAddress : OverridePingUDPQoSAddress;
 				int32 & OverridePingPort = bUseAlternateAddress ? AlternatePingUDPQoSPort : OverridePingUDPQosPort;
 
-				if (PingAddress.ParseIntoArray(IPPort, TEXT(":")) <= 2)
+				// "host:port", "[v6]:port", an address alone or ":port"; what the text leaves out stays as it is.
+				if (const TOptional<UE::Net::FHostPort> Parsed = UE::Net::ParseHostPort(PingAddress, OverridePingPort))
 				{
-					if (IPPort[0].Len() > 0)
+					if (!Parsed->Host.IsEmpty())
 					{
-						OverridePingAddress = IPPort[0];
+						OverridePingAddress = Parsed->Host;
 					}
-
-					if (IPPort.Num() == 2 && IPPort[1].IsNumeric())
-					{
-						OverridePingPort = FCString::Atoi(ToCStr(IPPort[1]));
-					}
-
-					UE_LOGF(LogNet, Log, "ServerSetPingAddress: EPingType::UDPQoS PingAddress: %ls, PingPort: %i",
-							ToCStr(OverridePingAddress), OverridePingPort);
-
-					ResetPingValues(EPingType::UDPQoS);
+					OverridePingPort = Parsed->Port;
 				}
-				else
-				{
-					UE_LOGF(LogNet, Warning, "ServerSetPingAddress: EPingType::UDPQoS PingAddress split into too many components: %ls",
-							ToCStr(PingAddress));
-				}
+
+				UE_LOGF(LogNet, Log, "ServerSetPingAddress: EPingType::UDPQoS PingAddress: %ls, PingPort: %i",
+						ToCStr(OverridePingAddress), OverridePingPort);
+
+				ResetPingValues(EPingType::UDPQoS);
 			}
 		}
 	}

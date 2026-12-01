@@ -5,6 +5,10 @@
 
 // Includes
 #include "SocketSubsystem.h"
+#include "HAL/PlatformTime.h"
+#include "Net/AddressSelection.h"
+#include "Misc/Optional.h"
+#include "Templates/UniquePtr.h"
 
 class UIpConnection;
 struct FURL;
@@ -37,10 +41,30 @@ using FCreateAndBindSocketFunc = TUniqueFunction<FUniqueSocket(TSharedRef<FInter
 enum class EInitBindSocketsFlags : uint16
 {
 	Client		= 0x0001,
-	Server		= 0x0002
+	Server		= 0x0002,
+	FixedPort	= 0x0004	// the driver's port is fixed: a race binds no extra sockets and a family's candidates share its bind socket
 };
 
 ENUM_CLASS_FLAGS(EInitBindSocketsFlags);
+
+
+#if WITH_DEV_AUTOMATION_TESTS
+/** Installs the clock RaceClockNow reads, so a test's race and its fake sockets share one timeline; nullptr restores the platform clock. */
+void SetRaceClock(double (*InNow)());
+extern double (*GRaceClock)();
+#endif
+
+/** Returns the clock a race's timers read: the platform clock, unless a test installed its own (SetRaceClock). */
+[[nodiscard]] inline double RaceClockNow()
+{
+#if WITH_DEV_AUTOMATION_TESTS
+	if (GRaceClock != nullptr)
+	{
+		return GRaceClock();
+	}
+#endif
+	return FPlatformTime::Seconds();
+}
 
 
 /**
@@ -64,15 +88,17 @@ private:
 							FString& Error);
 
 	/**
-	 * Kicks off NetDriver level address resolution for clients connecting to servers (with resolution passing on to FNetConnectionAddressResolution).
+	 * Resolves the connect URL into the server's addresses and starts the connection's race over them (FNetConnectionAddressResolution::StartRace):
+	 * literals and host lists synchronously, hostnames through an asynchronous lookup.
 	 *
 	 * @param ServerConnection		The connection to the server
 	 * @param SocketSubsystem		The NetDriver socket subsystem
 	 * @param ActiveSocket			Read-only pointer to the active NetDriver socket - in case it is not controlled by address resolution
 	 * @param ConnectURL			The URL used to connect to the server
-	 * @return						False if synchronous resolution failed immediately (connection is already closed); true otherwise
+	 * @param bInDriverReadsBindSockets	Whether a receive thread reads the driver's socket, so the race may not use the bind sockets itself
+	 * @return						False if synchronous resolution failed, which closed the connection; true otherwise
 	 */
-	bool InitConnect(UNetConnection* ServerConnection, ISocketSubsystem* SocketSubsystem, const FSocket* ActiveSocket, const FURL& ConnectURL);
+	bool InitConnect(UNetConnection* ServerConnection, ISocketSubsystem* SocketSubsystem, const FSocket* ActiveSocket, const FURL& ConnectURL, bool bInDriverReadsBindSockets);
 
 
 	/** Clears all references to sockets held by this resolver. */
@@ -96,7 +122,7 @@ private:
 	 *
 	 * @param bRetrieveTimestamp	Whether or not timestamps should be retrieved with received packets
 	 */
-	void SetRetrieveTimestamp(bool bRetrieveTimestamp);
+	void SetRetrieveTimestamp(bool bInRetrieveTimestamp);
 
 	/**
 	 * Gets the NetConnection specific address resolver, for a connection
@@ -112,6 +138,12 @@ private:
 	 * This array empties after connections have been spun up.
 	 */
 	TArray<TSharedPtr<FSocket>> BoundSockets;
+	bool bRetrieveTimestamp = false;
+	bool bDriverReadsBindSockets = false;
+	bool bFixedPort = false;
+
+	/** The driver callback InitBindSockets was given; a race binds its extra sockets through it. */
+	FCreateAndBindSocketFunc CreateAndBindSocketFunc;
 };
 
 
@@ -120,50 +152,15 @@ enum class EAddressResolutionState : uint8
 {
 	None,					// Undefined
 	Disabled,				// Address resolution is explicitly disabled
-	WaitingForResolves,		// Address resolution is underway and we're awaiting results
-	Connecting,				// Address resolution for a single address is complete and we're attempting to connect (not complete yet)
-	TryNextAddress,			// Address resolution for the current address failed, and we're trying the next address on the list
-	Connected,				// We have successfully connected to the current address - awaiting completion on next state check
-	Done,					// Address resolution has completed
-	Error					// There was an error during address resolution
+	Racing,					// The server's addresses have handshake attempts in flight; see FAddressRace
+	Done,					// The connection has its address: the race's winner, or the first address when there is no handshake to race
+	Error					// The lookup or the address selection failed, or no candidate answered
 };
-
-/**
- * Result for CheckAddressResolution - partially mirrors EAddressResolutionState
- */
-enum class ECheckAddressResolutionResult : uint8
-{
-	None,				// No action needed
-	TryFirstAddress,	// Trying the first address for address resolution
-	TryNextAddress,		// Trying a subsequent address for address resolution
-	Connected,			// Address resolution was just marked as connected to the current address
-	Error,				// There was an error during address resolution
-	FindSocketError		// Unable to find a socket that can be used with the current resolve address
-};
-
-/**
- * Specifies whether an Address Resolution 'Handle*' function handled the event internally, or whether it should be handled by the caller instead
- */
-enum class EEAddressResolutionHandleResult : uint8
-{
-	HandledInternally,		// The event was handled within the internal address resolution code, and needs no handling by the caller
-	CallerShouldHandle		// The event was unhandled, the caller of the 'Handle*' function should handle the event
-};
-
-/**
- * CleanupResolutionSockets parameter flags (implemented as flags for extensibility/multiple flags)
- */
-enum class ECleanupResolutionSocketsFlags : uint8
-{
-	CleanAll		= 0x01,	// Clean all sockets, including the active one
-	CleanInactive	= 0x02	// Clean only inactive sockets
-};
-
-ENUM_CLASS_FLAGS(ECleanupResolutionSocketsFlags);
 
 
 /**
- * NetConnection level Address Resolution
+ * NetConnection level Address Resolution: the URL's addresses race their handshakes and the first to answer becomes the connection's address
+ * (FAddressRace).
  *
  * NOTE: Private interface is accessible to the NetConnection, the public interface is only for the NetDriver
  */
@@ -194,33 +191,24 @@ public:
 	}
 
 	/**
-	 * Whether or not address resolution has failed
-	 *
-	 * @return	Returns whether or not address resolution has failed
+	 * Ends a race in flight for a connection that is going away: records the winner when one is known, else a race without one, and closes the
+	 * candidates' sockets at once.
 	 */
-	bool HasAddressResolutionFailed() const
+	void AbandonRace(UIpConnection* Connection);
+
+	/** Whether the candidate addresses currently have handshake attempts in flight. */
+	bool IsRacing() const
 	{
-		return ResolutionState == EAddressResolutionState::Error;
+		return ResolutionState == EAddressResolutionState::Racing;
 	}
 
-	/**
-	 * Whether or not address resolution has pending results ready to be attempted
-	 * (i.e., the state machine is in TryNextAddress). CheckAddressResolution() may still
-	 * fail to yield an address (e.g., FindSocketError if no socket matches the protocol).
-	 *
-	 * @return		Whether or not there are pending address results to attempt
-	 */
-	bool HasPendingAddressResults() const
-	{
-		return ResolutionState == EAddressResolutionState::TryNextAddress;
-	}
+	/** Releases the bind sockets and the resolution socket. This can get called numerous times. */
+	void CleanupResolutionSockets();
 
-	/**
-	 * Cleans up the socket information in use with resolution. This can get called numerous times.
-	 *
-	 * @param CleanupFlags		Flags specifying what should be cleaned up
-	 */
-	void CleanupResolutionSockets(ECleanupResolutionSocketsFlags CleanupFlags=ECleanupResolutionSocketsFlags::CleanAll);
+	/** Ends reads on the bind sockets, which wakes a receive thread waiting on one; nothing reads them once the race has a winner. */
+	void ShutdownBindSocketReads();
+	/** Releases the bind sockets once the connection has adopted the winner's socket, with a receive thread's swap already queued. */
+	void OnSocketAdopted() { BindSockets.Reset(); }
 
 private:
 	/**
@@ -234,61 +222,6 @@ private:
 	bool InitLocalConnection(ISocketSubsystem* SocketSubsystem, FSocket* InSocket, const FURL& InURL);
 
 	/**
-	 * Gives address resolution a chance to override a NetConnection timeout.
-	 *
-	 * @return		Whether or not the timeout was handled internally by address resolution, or whether it should be handled by the NetConnection
-	 */
-	EEAddressResolutionHandleResult NotifyTimeout();
-
-	/**
-	 * Gives address resolution a chance to override NetConnection handling of packet/socket receive errors.
-	 *
-	 * @return		Whether or not the error was handled internally by address resolution, or whether it should be handled by the NetConnection
-	 */
-	EEAddressResolutionHandleResult NotifyReceiveError();
-
-	/**
-	 * Gives address resolution a chance to override NetConnection handling of socket send errors.
-	 *
-	 * @return		Whether or not the error was handled internally by address resolution, or whether it should be handled by the NetConnection
-	 */
-	EEAddressResolutionHandleResult NotifySendError();
-
-	/**
-	 * Checks the state of address resolution, and kicks off next stage if applicable - returning the result/action taken or current status update.
-	 *
-	 * @return		Returns the result/action or the current status update.
-	 */
-	ECheckAddressResolutionResult CheckAddressResolution();
-
-	/**
-	 * Notification from the NetConnection that address resolution has connected (that a packet was sucessfully received)
-	 */
-	void NotifyAddressResolutionConnected();
-
-	/**
-	 * Determines if we can continue processing resolution results or not based on flags and current flow.
-	 *
-	 * @return if resolution is allowed to continue processing.
-	 */
-	bool CanContinueResolution() const {
-		return CurrentAddressIndex < ResolverResults.Num() && IsAddressResolutionEnabled() &&
-			ResolutionState != EAddressResolutionState::Error && ResolutionState != EAddressResolutionState::Done;
-	}
-
-	/**
-	 * Applies resolved addresses to the connection's resolver. On failure, closes the connection.
-	 * In non-shipping builds, also injects any debug address from net.DebugAppendResolverAddress.
-	 *
-	 * @param Results		The address info result from GetAddressInfo/GetAddressInfoAsync
-	 * @param Connection	The owning connection (used for logging, error handling, and socket subsystem access)
-	 * @param ConnectURL	The original connection URL
-	 * @param LogSuffix		Optional suffix for log lines (e.g., " [Sync]")
-	 * @return				True if results were applied successfully, false on error
-	 */
-	bool ApplyResolutionResults(const FAddressInfoResult& Results, UIpConnection* Connection, const FURL& ConnectURL, const TCHAR* LogSuffix = TEXT(""));
-
-	/**
 	 * Disables address resolution by pushing the disabled flag into the status field.
 	 */
 	void DisableAddressResolution()
@@ -297,25 +230,24 @@ private:
 	}
 
 	/**
-	 * Whether or not address resolution is in the process of attempting to connect to the server using the current address
-	 *
-	 * @return		Whether or not a connection attempt is underway
+	 * Starts a handshake race across the addresses, each on a socket of its own; the race sends when the handshake component builds its initial
+	 * packet. HostLabel names the server in the log. Closes the connection and returns false when no address is usable.
 	 */
-	bool IsAddressResolutionConnecting() const
-	{
-		return ResolutionState == EAddressResolutionState::Connecting;
-	}
+	bool StartRace(UIpConnection* Connection, TArray<TSharedRef<FInternetAddr>> Addresses, const FString& HostLabel, const FCreateAndBindSocketFunc& CreateAndBindSocket,
+		bool bRetrieveTimestamp, bool bInDriverReadsBindSockets, bool bFixedPort, double Now);
+
+	/** The handshake component built (or rebuilt) its initial packet; while racing it is fanned out to the candidates instead of being sent. */
+	void OnHandshakePacketBuilt(UIpConnection* Connection, const uint8* Data, int32 CountBits, double Now);
+
+	/** Drops the race's candidates and hint; the bind sockets are the caller's to keep or close. */
+	void ResetRace();
 
 	/**
-	 * Whether or not address resolution is requesting that packet sends should be blocked.
-	 *
-	 * @return		Whether or not to block packet sends
+	 * Drives the race once per tick, from the first send to the end of the losers' grace period: sends due attempts, reads candidate sockets,
+	 * takes the first answer as the winner, and records the outcome. Returns the winner's challenge datagram on the tick it won; the caller feeds it
+	 * into the connection. Closes the connection once every candidate has failed.
 	 */
-	bool ShouldBlockSend() const
-	{
-		return IsAddressResolutionEnabled() &&
-			(ResolutionState == EAddressResolutionState::WaitingForResolves || ResolutionState == EAddressResolutionState::TryNextAddress);
-	}
+	TOptional<TArray<uint8>> TickRace(UIpConnection* Connection, double Now);
 
 	/**
 	 * Gets the currently resolved socket (used as the primary NetConnection socket).
@@ -348,16 +280,53 @@ private:
 	/** Stores the remote address from socket resolution */
 	TSharedPtr<FInternetAddr> RemoteAddr;
 
-	/** An array containing the address results GAI returns for the current host value. Given to us from the netdriver. */
-	TArray<TSharedRef<FInternetAddr>> ResolverResults;
-
-	/** The index into the ResolverResults that we're currently attempting */
-	int32 CurrentAddressIndex = 0;
-
-	/** 
+	/**
 	 *  The connection's current status of where it is in the resolution state machine.
 	 *  If a platform should not use resolution, call DisableAddressResolution() in your constructor
 	 */
 	EAddressResolutionState ResolutionState = EAddressResolutionState::None;
+
+	/** Socket-level state of one race candidate. */
+	struct FRaceCandidateIo
+	{
+		TSharedRef<FInternetAddr> Address;
+		TSharedPtr<FSocket> Socket;
+		TArray<uint8> LatestDatagram;
+	};
+
+	/** Returns the bind socket of Protocol's family, or null when the driver bound none. */
+	TSharedPtr<FSocket> FindBindSocket(FName Protocol) const;
+	/**
+	 * Returns the addresses a race runs on: those of a family with a bind socket, at most net.AddressSelection.MaxAddressesPerFamily of each,
+	 * link-local ones expanded to their per-interface copies, at most MaxHostListEntries in all.
+	 */
+	TArray<TSharedRef<FInternetAddr>> SelectRaceAddresses(ISocketSubsystem& SocketSubsystem, const TArray<TSharedRef<FInternetAddr>>& InAddresses) const;
+	/** Takes the first address on the driver's bind socket of its family when there is no stateless handshake to race (-NoPacketHandler). */
+	bool ConnectWithoutHandshake(UIpConnection* Connection, const TArray<TSharedRef<FInternetAddr>>& Addresses, const FString& HostLabel);
+	void SendInitialPacketTo(int32 CandidateId);
+	void ReceiveFromCandidates(double Now);
+	/** Writes the race's demotions to the RTT table and the driver's counters. */
+	void ApplyRaceEvents(UIpConnection* Connection, const UE::Net::AddressSelection::FRaceEvents& Events, double Now);
+	static void IncrementMetric(UIpConnection* Connection, UE::Net::AddressSelection::EMetric Metric, int64 Amount = 1);
+	/**
+	 * Records the outcome on the connection and releases the losing sockets, deferred while the connection lives and at once when it is going away
+	 * (bAbandoned); an abandoned race counts no AllFailed.
+	 */
+	void FinishRace(UIpConnection* Connection, bool bAbandoned);
+	void RecordMetrics(UIpConnection* Connection, const UE::Net::AddressSelection::FAddressSelectionResult& Result, bool bAbandoned) const;
+
+	TUniquePtr<UE::Net::AddressSelection::FAddressRace> Race;
+	/** Indexed by FRaceCandidate::Id. */
+	TArray<FRaceCandidateIo> RaceCandidates;
+	/** The handshake initial packet as built; resent verbatim. */
+	TArray<uint8> InitialPacketBytes;
+	ISocketSubsystem* RaceSocketSubsystem = nullptr;
+	/** The table's preferred family when the race started, if it applied. */
+	TOptional<UE::Net::AddressSelection::EAddressFamily> FamilyHint;
+	/** When the first attempt went out and when the winner answered, on the race clock; FinishRace reports the time to the winner from them. */
+	TOptional<double> FirstSendAt;
+	TOptional<double> WonAt;
+	/** Whether a receive thread reads the bind sockets; then the race runs on sockets of its own. */
+	bool bDriverReadsBindSockets = false;
 };
 }

@@ -86,6 +86,8 @@ public:
 	 */
 	virtual TArray<uint8> GetRawIp() const override;
 
+	[[nodiscard]] virtual TConstArrayView<uint8> ViewRawAddress() const UE_LIFETIMEBOUND override;
+
 	/**
 	 * Sets the ip address from a host byte order uint32.
 	 * Will attempt to determine platform compatibility for best way to store address
@@ -283,7 +285,7 @@ public:
 	 *
 	 * @param NewScopeId the new scope interface id to set this address to
 	 */
-	virtual void SetScopeId(uint32 NewScopeId);
+	virtual void SetScopeId(uint32 NewScopeId) override;
 
 	/**
 	 * Returns the IPv6 scope interface id of the currently held address
@@ -291,7 +293,7 @@ public:
 	 *
 	 * @return the scope interface id
 	 */
-	virtual uint32 GetScopeId() const;
+	virtual uint32 GetScopeId() const override;
 	
 	virtual uint32 GetTypeHash() const override;
 

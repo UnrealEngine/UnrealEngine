@@ -4,6 +4,7 @@
 	URL.cpp: Various file-management functions.
 =============================================================================*/
 
+#include "HostPort.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Modules/ModuleManager.h"
 #include "Misc/PackageName.h"
@@ -338,6 +339,15 @@ FURL::FURL( FURL* Base, const TCHAR* TextURL, ETravelType Type )
 				return ReturnVal;
 			};
 
+			// A comma ahead of any map path is a host list; its entries need no dot or bracket of their own, and the first may be a dotless
+			// hostname with a port ("localhost:7777,...").
+			auto IsHostListAhead = [&FindCharIdx](const FString& Str) -> bool
+			{
+				const int32 CommaIdx = FindCharIdx(Str, ',');
+				const int32 SlashIdx = FindCharIdx(Str, '/');
+				return CommaIdx != INDEX_NONE && (SlashIdx == INDEX_NONE || CommaIdx < SlashIdx);
+			};
+
 			{
 				int32 SquareBracketIdx;
 				int32 FirstColonIdx = FindCharIdx(URLStr, ':');
@@ -350,9 +360,11 @@ FURL::FURL( FURL* Base, const TCHAR* TextURL, ETravelType Type )
 				int32 SecondColonIdx = URLStr.Find(TEXT(":"), ESearchCase::CaseSensitive, ESearchDir::FromStart, FirstColonIdx + 1);
 				bMultipleColons = FirstColonIdx != INDEX_NONE && LastColonIdx != INDEX_NONE && FirstColonIdx != LastColonIdx && SecondColonIdx != LastColonIdx;
 
+				const bool bHostListAhead = IsHostListAhead(URLStr);
+
 				// Parse protocol. Don't consider colons that occur after the opening square brace,
 				// because they are valid characters in an IPv6 address.
-				if (!bParsedProtocol && FirstColonIdx != INDEX_NONE && FirstColonIdx > 1 &&
+				if (!bParsedProtocol && !bHostListAhead && FirstColonIdx != INDEX_NONE && FirstColonIdx > 1 &&
 					((SquareBracketIdx == INDEX_NONE && !bMultipleColons) || (FirstColonIdx < SquareBracketIdx) || (bMultipleColons && URLStr[FirstColonIdx+1] == '/')) &&
 					(DotIdx == INDEX_NONE || FirstColonIdx < DotIdx))
 				{
@@ -393,10 +405,11 @@ FURL::FURL( FURL* Base, const TCHAR* TextURL, ETravelType Type )
 				((DotIdx + 1) != SaveExtIdx || IsAlnumChecked(URLStr, DotIdx+SaveExtLen+1)) &&
 				((DotIdx + 1) != DemoExtIdx || IsAlnumChecked(URLStr, DotIdx+4+1));
 
+			const bool bIsHostList = IsHostListAhead(URLStr);
 
 			// Square bracket indicates an IPv6 address, but IPv6 addresses can contain dots also
 			// They also typically have multiple colons in them as well.
-			if (bIsHostnameWithDot || bPotentialIPv6Address || (ColonIdx != INDEX_NONE && ColonIdx == LastColonIdx) || bMultipleColons)
+			if (bIsHostnameWithDot || bPotentialIPv6Address || (ColonIdx != INDEX_NONE && ColonIdx == LastColonIdx) || bMultipleColons || bIsHostList)
 			{
 				int32 MapIdx = FindCharIdx(URLStr, '/');
 				FString HostAndPort = (MapIdx != INDEX_NONE ? URLStr.Left(MapIdx) : URLStr);
@@ -407,30 +420,31 @@ FURL::FURL( FURL* Base, const TCHAR* TextURL, ETravelType Type )
 				// Don't override the Base Host:Port, for relative travel (not rigorously enforced in this function, selective regression fix)
 				if (Type != TRAVEL_Relative || Host.IsEmpty())
 				{
-					// Skip past all the ':' characters in the IPv6 address to get to the port.
-					int32 ClosingBracketIdx = FindCharIdx(HostAndPort, ']');
-					int32 PortSearchIdx = HostAndPort.Find(":", ESearchCase::CaseSensitive, ESearchDir::FromStart, FMath::Max(ClosingBracketIdx, 0));
-					int32 NextColonIdx = HostAndPort.Find(":", ESearchCase::CaseSensitive, ESearchDir::FromStart, PortSearchIdx + 1);
-
-					// If we don't have a square bracket, check for another colon. This will tell us if we're dealing with an IPv6 address
-					// if there isn't one, then we're dealing with a port.
-					if (PortSearchIdx != INDEX_NONE && (ClosingBracketIdx != INDEX_NONE || NextColonIdx == INDEX_NONE))
+					if (HostAndPort.Contains(TEXT(",")))
 					{
-						Port = FCString::Atoi(*HostAndPort.Mid(PortSearchIdx+1));
-						HostAndPort = HostAndPort.Left(PortSearchIdx);
-					}
-
-					int32 OpeningBracketIdx = FindCharIdx(HostAndPort, '[');
-
-					// If the input was an IPv6 address with a port, we need to remove the brackets then.
-					if (OpeningBracketIdx != INDEX_NONE && ClosingBracketIdx != INDEX_NONE)
-					{
-						Host = HostAndPort.Mid(OpeningBracketIdx + 1, (ClosingBracketIdx - OpeningBracketIdx) - 1);
-					}
-					else
-					{
-						// Otherwise, leave the address as is.
+						// A host list is kept verbatim; entries carry their own brackets and ports, the first one's port is the URL's. See
+						// GetHostEntries.
 						Host = HostAndPort;
+						const TArray<UE::Net::FHostPort> Entries = UE::Net::ParseHostList(HostAndPort, Port);
+						if (Entries.IsEmpty())
+						{
+							// A list with no parsable entry ("[::1]junk,") names no host.
+							Valid = 0;
+						}
+						else
+						{
+							Port = Entries[0].Port;
+						}
+					}
+					else if (TOptional<UE::Net::FHostPort> Parsed = UE::Net::ParseHostPort(HostAndPort, Port))
+					{
+						Host = MoveTemp(Parsed->Host);
+						Port = Parsed->Port;
+					}
+					else if (!HostAndPort.TrimStartAndEnd().IsEmpty())
+					{
+						// Text in the host position that is no host ("[::1]junk"); an empty one is the local host.
+						Valid = 0;
 					}
 				}
 
@@ -600,15 +614,29 @@ FString FURL::ToString(bool FullyQualified) const
 //
 FString FURL::GetHostPortString() const
 {
+	if (HasHostList())
+	{
+		if (Port == UrlConfig.DefaultPort)
+		{
+			// Entries carry their own brackets and ports, and one without a port reads back at the default.
+			return Host;
+		}
+		// An entry without a port took Port, which its text alone would not read back.
+		TArray<FString> Entries;
+		for (const UE::Net::FHostPort& Entry : GetHostEntries())
+		{
+			Entries.Add(Entry.ToString());
+		}
+		return FString::Join(Entries, TEXT(","));
+	}
+
 	FString Result;
 	int32 FirstColonIndex, LastColonIndex;
 	bool bNotUsingDefaultPort = (Port != UrlConfig.DefaultPort);
 
-	// If this is an IPv6 address (determined if there's more than one colon) 
-	// and we're going to be adding the port, we need to put in the brackets
-	// This is done because there's no sane way to serialize the address otherwise
+	// An IPv6 address (more than one colon) is bracketed with or without a port: the one form that reads back unambiguously, listed or alone.
 	if (Host.FindChar(':', FirstColonIndex) && Host.FindLastChar(':', LastColonIndex)
-		&& FirstColonIndex != LastColonIndex && bNotUsingDefaultPort)
+		&& FirstColonIndex != LastColonIndex)
 	{
 		Result += FString::Printf(TEXT("[%s]"), *Host);
 	}
@@ -626,6 +654,25 @@ FString FURL::GetHostPortString() const
 	}
 
 	return Result;
+}
+
+bool FURL::HasHostList() const
+{
+	return Host.Contains(TEXT(","));
+}
+
+TArray<UE::Net::FHostPort> FURL::GetHostEntries() const
+{
+	TArray<UE::Net::FHostPort> Entries;
+	if (!HasHostList())
+	{
+		UE::Net::FHostPort& Entry = Entries.AddDefaulted_GetRef();
+		Entry.Host = Host;
+		Entry.Port = Port;
+		return Entries;
+	}
+
+	return UE::Net::ParseHostList(Host, Port);
 }
 
 /*-----------------------------------------------------------------------------

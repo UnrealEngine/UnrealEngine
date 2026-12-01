@@ -27,9 +27,15 @@ class FNetworkNotify;
 class FSocket;
 struct FRecvMulti;
 
+namespace UE::Net::EchoResponder
+{
+	class FReplyRateLimit;
+}
+
 namespace UE::Net::Private
 {
 	class FNetDriverAddressResolution;
+	class FNetConnectionAddressResolution;
 }
 
 
@@ -45,7 +51,7 @@ namespace UE::Net
 	enum class ERecreateSocketResult : uint8
 	{
 		NoAction,			// No action taken - this is either a replay, called on the server, or the NetDriver doesn't support socket recreation
-		NotReady,			// Net Address Resolution is in the middle of resolving, so no socket recreation can take place
+		NotReady,			// No socket recreation while the server connection's address is not final yet
 		AlreadyInProgress,	// Socket recreation is already in progress
 		BeganRecreate,		// Socket recreation was successfully kicked off
 		Error				// There was an error
@@ -121,10 +127,7 @@ public:
 	UE_API virtual FString LowLevelGetNetworkNumber() override;
 	UE_API virtual void LowLevelDestroy() override;
 	UE_API virtual class ISocketSubsystem* GetSocketSubsystem() override;
-	virtual bool IsNetResourceValid(void) override
-	{
-		return GetSocket() != nullptr;
-	}
+	UE_API virtual bool IsNetResourceValid(void) override;
 	//~ End UNetDriver Interface
 
 private:
@@ -310,7 +313,6 @@ private:
 	enum class ESocketState : uint8
 	{
 		None,
-		Resolving,		// Net Address Resolution is in the middle of resolving a working socket
 		Recreating,		// Socket Recreation is in the middle of creating a new socket
 		Ready,			// The current socket is fully ready to use
 		Error			// The current socket is in an error state
@@ -367,7 +369,7 @@ private:
 	UPROPERTY(Config)
 	int32 NbPacketsBetweenReceiveTimeTest = 0;
 
-	/** The amount of time to wait in seconds until we consider a connection to a resolution result as timed out */
+	/** The server connection's timeout in seconds while its address race has no answer yet; 0 leaves InitialConnectTimeout in force */
 	UPROPERTY(Config)
 	float ResolutionConnectionTimeout;
 
@@ -378,6 +380,7 @@ private:
 		FReceiveThreadRunnable(UIpNetDriver* InOwningNetDriver);
 
 		virtual uint32 Run() override;
+		virtual void Stop() override { bIsRunning = false; }
 
 		/**
 		 * Execute commands in OwnerEventQueue on the Game Thread
@@ -501,6 +504,20 @@ private:
 
 	/** NetConnection specific address resolution */
 	TPimplPtr<UE::Net::Private::FNetDriverAddressResolution> Resolver;
+
+	/**
+	 * Answers a client's address probe (Net/EchoResponder.h) with the datagram marked as a reply and its delay here, within the frame's budget
+	 * and the source's rate, and not while DDoS detection is escalated; returns whether the datagram was a probe, answered (bOutAnswered) or
+	 * not, so the caller does not treat it as a handshake. Game servers only.
+	 */
+	bool TryAnswerEchoProbe(const uint8* Data, int32 NumBytes, const FInternetAddr& From, TFunctionRef<double()> GetServerDelaySeconds, bool& bOutAnswered);
+	TPimplPtr<UE::Net::EchoResponder::FReplyRateLimit> EchoReplyRateLimit;
+	// TryAnswerEchoProbe counts per probe; TickDispatch records the totals as metrics once per frame.
+	int32 EchoRepliesThisFrame = 0;
+	int32 EchoDropsRateThisFrame = 0;
+	int32 EchoDropsFrameThisFrame = 0;
+	int32 EchoDropsDDoSThisFrame = 0;
+	int32 EchoDropsOtherThisFrame = 0;
 
 	/**
 	 * Per-connection packet processing durations.

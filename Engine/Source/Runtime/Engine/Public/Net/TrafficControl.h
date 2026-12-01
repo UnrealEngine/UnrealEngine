@@ -8,6 +8,7 @@
 #include "Misc/Timespan.h"
 #include "Net/Core/Connection/ConnectionHandle.h"
 #include "Net/Core/Misc/ResizableCircularQueue.h"
+#include "Net/RoundTripTime.h"
 #include "Net/Util/SequenceNumber.h"
 #include "EngineLogs.h"
 #include "UObject/CoreNet.h"
@@ -148,43 +149,6 @@ namespace UE::Net
 
 	private:
 		uint64 Id = 0;
-	};
-
-	/**
-	 * Smoothed round-trip time per RFC 9002 § 5.3 and RFC 6298 § 2, and min_rtt after draft-ietf-ccwg-bbr § 2.9: the minimum over a trailing window.
-	 * Departing from BBR, a sample taken while pushing on a send limit refreshes the window only if it lowers the minimum, and min_rtt rises by at
-	 * most MaxMinRTTGrowthFactor per window, so sustained congestion cannot walk the baseline up and mute the delay signal.
-	 */
-	class FRoundTripTime final
-	{
-	public:
-		explicit FRoundTripTime(const double Now);
-
-		[[nodiscard]] inline FTimespan GetSmoothedRoundTripTime() const { return FTimespan::FromMilliseconds(SmoothedMS); }
-		[[nodiscard]] inline FTimespan GetVariance() const { return FTimespan::FromMilliseconds(VarianceMS); }
-		[[nodiscard]] inline FTimespan GetMinRTT() const { return CurrentMinRTT; }
-
-		// bIsCleanSample: taken while not pushing on a send limit, so free of self-inflicted queueing.
-		void AddSample(const FTimespan RTTSample, const bool bIsCleanSample, const double NowSeconds);
-
-		[[nodiscard]] inline bool HasFirstSample() const { return bHasFirstSample; }
-
-		// Time since a clean or lowering sample last refreshed MinRTT; a saturated flow can leave this growing.
-		[[nodiscard]] FTimespan GetMinRTTAge(const double NowSeconds) const;
-
-	private:
-		static constexpr float Alpha = 1.0f / 8.0f;
-		static constexpr float Beta = 1.0f / 4.0f;
-		static const FTimespan MinRTTResetPeriod;
-		static constexpr float MaxMinRTTGrowthFactor = 1.25f; // Most min_rtt may rise per MinRTTResetPeriod.
-
-		float SmoothedMS = 333.0f; // SRTT in RFC 6298; initial value RFC 9002 § 6.2.2.
-		float VarianceMS = 166.5f; // RTTVAR in RFC 6298; initial value RFC 9002 § 5.3.
-		FTimespan CurrentMinRTT = FTimespan::FromMilliseconds(SmoothedMS);
-		FTimespan NextMinRTT = CurrentMinRTT;
-		double LastMinRTTSampleTime;
-		double NextMinRTTResetTime;
-		bool bHasFirstSample = false;
 	};
 
 	/**
@@ -572,6 +536,7 @@ namespace UE::Net
 			const FName InConnectionName,
 			const FConnectionHandle InConnectionHandle,
 			const uint32 InNetTraceId,
+			FRoundTripTime& InRoundTripTime,
 			const double Now);
 
 		[[nodiscard]] FSendAllowance GetSendAllowance(const double Now) const;
@@ -581,14 +546,8 @@ namespace UE::Net
 		void OnAck(const FPacketId PacketId, const double Now);
 		void OnNak(const FPacketId PacketId, const double Now);
 
-		// The peer reported congestion it experienced, in the packet header. Read before the header's NAKs, which open the recovery.
-		void OnCongestionNotification(const double Now);
-
-		// This end's frame overran: ExcessSeconds is what it exceeded this end's typical frame by, delay added here rather than on the path.
-		void OnLocalFrameOverran(const double Now, const double ExcessSeconds);
-
-		// Call once per tick after the tick's sends: closes the round-trip sample and the delivery interval the tick's acknowledgements completed, and
-		// judges whether the sends left the window unfilled.
+		// Call once per tick after the tick's sends: closes the delivery interval the tick's acknowledgements completed, and judges whether the sends
+		// left the window unfilled.
 		void OnFlushEnd(const double Now);
 
 		// Emits Network Insights per-connection counters. Call immediately before tracing an outgoing packet, which the counters attach to.
@@ -634,13 +593,8 @@ namespace UE::Net
 		{
 			uint32 FlightBytes = 0; // Zero for ACK-only packets.
 			double SendTimeSeconds = 0.0;
-			double LocalOverrunExcessAtSendSeconds = 0.0; // LocalOverrunExcessTotalSeconds when sent.
-			uint32 DataPacketsRetiredAtSend = 0;          // DataPacketsRetired when sent.
+			uint32 DataPacketsRetiredAtSend = 0; // DataPacketsRetired when sent.
 		};
-
-		// One round-trip sample per tick, from the largest packet the tick acknowledged. RFC 9002 § 5.1.
-		void ConsiderPacketRTT(const FPacketId PacketId, const FSentPacket& Packet, const double Now);
-		void CommitPendingRTTSample(const double Now);
 
 		// Call after any change to BytesInFlight or WindowBytes. Only the end of a flush may find the flow unbound.
 		void UpdateBoundedness(const bool bIsSendOpportunity, const double Now);
@@ -694,8 +648,6 @@ namespace UE::Net
 		// Whether queueing delay is within what the BDP cap itself permits, floored at MaxAckDelaySeconds.
 		[[nodiscard]] bool IsPathQueueingLow() const;
 
-		[[nodiscard]] bool HasRecentPeerProcessingCongestion(const double Now) const;
-
 		// No acknowledgement for 3 probe timeouts of data sent since the last one, with no stall of this end's own. RFC 9002 § 7.6. AckedSendTimeSeconds
 		// is when the packet being acknowledged was sent.
 		[[nodiscard]] bool IsPersistentCongestion(const double AckedSendTimeSeconds, const double Now) const;
@@ -716,7 +668,8 @@ namespace UE::Net
 
 		static const FTimespan NonValidatedPhaseLimit; // RFC 7661 § 4.4: "The NVP SHOULD NOT exceed five minutes."
 
-		FRoundTripTime RTTTracker;
+		// The connection's, which outlives this controller.
+		FRoundTripTime* RoundTripTime;
 		FDeliveryRate DeliveryRateTracker; // pipeACK. RFC 7661 § 4.2.
 
 		TMap<FPacketId, FSentPacket> Packets; // Outstanding packets.
@@ -741,8 +694,6 @@ namespace UE::Net
 		TOpenEndedTotal<double> AppLimited;
 
 		TOptional<double> NonValidatedSinceSeconds; // Unset while the window is validated. RFC 7661 § 4.4.
-
-		TOptional<double> PeerProcessingCongestionSeconds; // When the peer last reported dropping our packets.
 
 		TOptional<double> PipeACKRetainedSinceSeconds; // Bounds how long an un-refreshed estimate may be held.
 
@@ -808,21 +759,10 @@ namespace UE::Net
 		TOptional<FPacketId> DeliveryIntervalEndPacketId;
 		bool bDeliveryIntervalCloseDue = false;
 
-		// The tick's round-trip sample, committed by the tick's first send or its flush end, once its acknowledgements are all in. Discarded if the
-		// tick found persistent congestion.
-		TOptional<FTimespan> PendingRTTSample;
-		FPacketId PendingRTTSamplePacketId;
-		double PendingRTTSampleExcessAtSendSeconds = 0.0;
-		double PendingRTTSampleSeconds = 0.0;
-		bool bDiscardPendingRTTSample = false;
-		TOptional<double> LastAdmittedRTTSampleSeconds;
-
 		TOptional<double> LastAckReceivedTimeSeconds; // Unset until the first ACK, so the gap is never measured from construction.
 
-		// Delay this end's own overrunning frames have added over the connection's life. What accrued since a packet
-		// was sent comes off its round-trip sample, and what accrued since the last acknowledgement comes off the silence persistent congestion is
+		// FRoundTripTime's local frame excess as of the last acknowledgement: what accrued since comes off the silence persistent congestion is
 		// judged by, as RFC 9002 § 5.3 subtracts a reported acknowledgement delay.
-		double LocalOverrunExcessTotalSeconds = 0.0;
 		double LocalOverrunExcessAtLastAckSeconds = 0.0;
 
 		// Data acknowledged beyond what the rate predicts since acknowledgements last fell behind it: the receiver's batching, here its tick and its

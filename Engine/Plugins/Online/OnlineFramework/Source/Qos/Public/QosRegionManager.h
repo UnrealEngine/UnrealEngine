@@ -272,6 +272,8 @@ struct FQosFamilyPingStats
 	int32 AvgPingMs = UNREACHABLE_PING;
 	/** Sum of the answered pings, for the average */
 	int32 TotalPingMs = 0;
+	/** Lowest ping answered by each address of this family, keyed by the address the ping resolved to */
+	TMap<FString, int32> MinPingMsByAddress;
 
 	void Reset()
 	{

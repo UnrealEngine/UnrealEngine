@@ -175,10 +175,11 @@ int32 FPlayFabPartyInternetAddr::GetPort() const
 
 void FPlayFabPartyInternetAddr::SetRawIp(const TArray<uint8>& RawAddr)
 {
-	const auto ConvertedString = StringCast<TCHAR>(reinterpret_cast<const ANSICHAR*>(RawAddr.GetData()));
+	// GetRawIp returns unterminated text.
+	const FString Text = FString::ConstructFromPtrSize(reinterpret_cast<const ANSICHAR*>(RawAddr.GetData()), RawAddr.Num());
 
 	bool bUnused = true;
-	SetIp(ConvertedString.Get(), bUnused);
+	SetIp(*Text, bUnused);
 }
 
 TArray<uint8> FPlayFabPartyInternetAddr::GetRawIp() const

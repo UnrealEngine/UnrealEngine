@@ -24,6 +24,9 @@ Notes:
 #include "Sockets.h"
 #include "Serialization/ArchiveCountMem.h"
 #include "NetAddressResolution.h"
+#include "Net/AddressSelection.h"
+#include "Net/EchoResponder.h"
+#include "Net/NetworkMetricsDatabase.h"
 #include <atomic>
 #include <inttypes.h>
 #include <limits>
@@ -88,6 +91,34 @@ TAutoConsoleVariable<bool> CVarNetIpNetDriverProcessingDeadlineDropsPackets(
 	TEXT("At the per-peer processing deadline, drop the rest of the tick's packets and report receiver congestion (true), or stop reading and leave "
 		"them queued for the next tick (false). Servers and RecvMulti always drop."));
 
+static int32 GEchoResponderEnabled = 1;
+static FAutoConsoleVariableRef CVarEchoResponderEnabled(
+	TEXT("net.EchoResponder.Enabled"),
+	GEchoResponderEnabled,
+	TEXT("Servers answer clients' address probes (the QoS UDP ping datagram, Net/EchoResponder.h) on the game port, with a reply the size of ")
+	TEXT("the request, within a per-frame budget and a per-source rate, and not at all while DDoS detection is escalated. Off is a panic switch: ")
+	TEXT("clients then race their handshakes instead of measuring."));
+
+static float GEchoResponderRepliesPerSecond = 50.0f;
+static FAutoConsoleVariableRef CVarEchoResponderRepliesPerSecond(
+	TEXT("net.EchoResponder.RepliesPerSecond"),
+	GEchoResponderRepliesPerSecond,
+	TEXT("Echo replies per second to any one source (an address, or an IPv6 /64), refilling a burst of net.EchoResponder.Burst."));
+
+static float GEchoResponderBurst = 1000.0f;
+static FAutoConsoleVariableRef CVarEchoResponderBurst(
+	TEXT("net.EchoResponder.Burst"),
+	GEchoResponderBurst,
+	TEXT("Echo replies a source (an address, or an IPv6 /64) may draw at once before its rate applies; a venue's players share one source. ")
+	TEXT("The default covers 100 clients probing net.AddressProbe.Rounds times over three addresses. Exhausting it degrades to the handshake race."));
+
+static int32 GEchoResponderRepliesPerFrame = 256;
+static FAutoConsoleVariableRef CVarEchoResponderRepliesPerFrame(
+	TEXT("net.EchoResponder.RepliesPerFrame"),
+	GEchoResponderRepliesPerFrame,
+	TEXT("Echo replies per frame from this server to all sources together; the default covers 100 clients probing two addresses in one frame. ")
+	TEXT("A reply goes to whatever source a probe claims, so this bounds what a flood of forged probes can make the server send in a frame."));
+
 TAutoConsoleVariable<int32> CVarNetIpNetDriverUseReceiveThread(
 	TEXT("net.IpNetDriverUseReceiveThread"),
 	0,
@@ -119,7 +150,8 @@ TAutoConsoleVariable<int32> CVarNetUseRecvTimestamps(
 	TEXT("net.UseRecvTimestamps"),
 	0,
 	TEXT("If true and if net.UseRecvMulti is also true, on a Unix/Linux platform, ")
-		TEXT("the kernel timestamp will be retrieved for each packet received, providing more accurate ping calculations."));
+		TEXT("the kernel timestamp will be retrieved for each packet received, providing more accurate ping calculations. ")
+		TEXT("A server with net.EchoResponder.Enabled=1 retrieves them regardless."));
 
 TAutoConsoleVariable<float> CVarRcvThreadSleepTimeForWaitableErrorsInSeconds(
 	TEXT("net.RcvThreadSleepTimeForWaitableErrorsInSeconds"),
@@ -428,6 +460,24 @@ private:
 		{
 			ForConnection->SetPacketOSReceiveTime(CurrentTimestamp, bIsLocalTimestamp);
 		}
+	}
+
+	/**
+	 * Seconds the current packet has waited since the OS received it: from its kernel timestamp (RecvMulti) or the receive thread's clock; 0 when
+	 * neither is known.
+	 */
+	double GetCurrentPacketDelaySeconds() const
+	{
+		FPacketTimestamp Timestamp;
+		if (bUseRecvMulti && SocketSubsystem != nullptr && RMState->GetPacketTimestamp(RecvMultiIdx, Timestamp))
+		{
+			return SocketSubsystem->TranslatePacketTimestamp(Timestamp, ETimestampTranslation::TimeDelta);
+		}
+		if (CurrentPacket.PacketTimestamp != 0.0)
+		{
+			return FPlatformTime::Seconds() - CurrentPacket.PacketTimestamp;
+		}
+		return 0.0;
 	}
 
 	/**
@@ -936,8 +986,18 @@ FUniqueSocket UIpNetDriver::CreateAndBindSocket(TSharedRef<FInternetAddr> BindAd
 
 void UIpNetDriver::SetSocketAndLocalAddress(const TSharedPtr<FSocket>& SharedSocket)
 {
+	using namespace UE::Net::Private;
+
 	// Must be called even if the current socket is already SharedSocket (for when Net Address Resolution resolves the current socket)
 	SetSocket_Internal(SharedSocket);
+
+	// The receive thread takes the new socket once its wait on the bind socket returns, so SetSocket_Internal queues the swap first; ending reads on
+	// the bind sockets returns the wait now, which a wait with no poll time (net.IpNetDriverReceiveThreadPollTimeMS=-1) would otherwise never do.
+	FNetConnectionAddressResolution* ConnResolver = FNetDriverAddressResolution::GetConnectionResolver(GetServerConnection());
+	if (SocketReceiveThreadRunnable.IsValid() && ConnResolver != nullptr)
+	{
+		ConnResolver->ShutdownBindSocketReads();
+	}
 
 	if (SocketPrivate.IsValid())
 	{
@@ -978,7 +1038,9 @@ bool UIpNetDriver::InitBase( bool bInitAsClient, FNetworkNotify* InNotify, const
 	// and thus we rely on the OS socket to buffer a lot of data.
 	const int32 DesiredRecvSize = bInitAsClient ? ClientDesiredSocketReceiveBufferBytes : ServerDesiredSocketReceiveBufferBytes;
 	const int32 DesiredSendSize = bInitAsClient ? ClientDesiredSocketSendBufferBytes : ServerDesiredSocketSendBufferBytes;
-	const EInitBindSocketsFlags InitBindFlags = bInitAsClient ? EInitBindSocketsFlags::Client : EInitBindSocketsFlags::Server;
+	// A fixed client port leaves a race no port range for extra sockets.
+	const EInitBindSocketsFlags InitBindFlags = (bInitAsClient ? EInitBindSocketsFlags::Client : EInitBindSocketsFlags::Server)
+		| (bInitAsClient && BindPort != 0 ? EInitBindSocketsFlags::FixedPort : EInitBindSocketsFlags(0));
 	FCreateAndBindSocketFunc CreateAndBindSocketsFunc = [this, BindPort, bReuseAddressAndPort, DesiredRecvSize, DesiredSendSize]
 									(TSharedRef<FInternetAddr> BindAddr, FString& Error) -> FUniqueSocket
 		{
@@ -1013,7 +1075,8 @@ bool UIpNetDriver::InitBase( bool bInitAsClient, FNetworkNotify* InNotify, const
 
 		if (bSupportsRecvMulti)
 		{
-			bool bRetrieveTimestamps = CVarNetUseRecvTimestamps.GetValueOnAnyThread() != 0;
+			// A server with the echo responder on retrieves them regardless: the time a probe waited in the socket is what its reply reports.
+			bool bRetrieveTimestamps = CVarNetUseRecvTimestamps.GetValueOnAnyThread() != 0 || (!bInitAsClient && GEchoResponderEnabled != 0);
 
 			if (bRetrieveTimestamps)
 			{
@@ -1070,22 +1133,12 @@ bool UIpNetDriver::InitConnect( FNetworkNotify* InNotify, const FURL& ConnectURL
 
 	ServerConnection->InitLocalConnection(this, SocketPrivate.Get(), ConnectURL, USOCK_Pending);
 
-	if (!Resolver->InitConnect(ServerConnection, SocketSubsystem, GetSocket(), ConnectURL))
+	if (!Resolver->InitConnect(ServerConnection, SocketSubsystem, GetSocket(), ConnectURL, SocketReceiveThread.IsValid()))
 	{
 		Error = TEXT("Address resolution failed during InitConnect");
 		return false;
 	}
 
-	UIpConnection* IpServerConnection = Cast<UIpConnection>(ServerConnection);
-
-	if (FNetConnectionAddressResolution* ConnResolver = FNetDriverAddressResolution::GetConnectionResolver(IpServerConnection))
-	{
-		if (ConnResolver->IsAddressResolutionEnabled() && !ConnResolver->IsAddressResolutionComplete())
-		{
-			SocketState = ESocketState::Resolving;
-		}
-	}
-	
 	UE_LOGF(LogNet, Log, "Game client on port %i, rate %i", ConnectURL.Port, ServerConnection->CurrentNetSpeed );
 	CreateInitialClientChannels();
 
@@ -1180,6 +1233,20 @@ void UIpNetDriver::TickDispatch(float DeltaTime)
 	{
 		DDoS.PreFrameReceive(DeltaTime);
 		bPeerReachedProcessingDeadlineThisFrame = false;
+
+		auto FlushEchoCount = [this](const FName& Metric, int32& Count)
+		{
+			if (Count > 0)
+			{
+				GetMetrics()->IncrementInt(Metric, Count);
+				Count = 0;
+			}
+		};
+		FlushEchoCount(UE::Net::EchoResponder::RepliesMetric, EchoRepliesThisFrame);
+		FlushEchoCount(UE::Net::EchoResponder::DroppedRateMetric, EchoDropsRateThisFrame);
+		FlushEchoCount(UE::Net::EchoResponder::DroppedFrameMetric, EchoDropsFrameThisFrame);
+		FlushEchoCount(UE::Net::EchoResponder::DroppedDDoSMetric, EchoDropsDDoSThisFrame);
+		FlushEchoCount(UE::Net::EchoResponder::DroppedOtherMetric, EchoDropsOtherThisFrame);
 	}
 
 	ISocketSubsystem* SocketSubsystem = GetSocketSubsystem();
@@ -1285,7 +1352,8 @@ void UIpNetDriver::TickDispatch(float DeltaTime)
 
 					if (MyServerConnection)
 					{
-						if (MyServerConnection->RemoteAddr->CompareEndpoints(*FromAddr))
+						// A racing connection has no address yet; a receive thread reads the bind socket all the while.
+						if (MyServerConnection->RemoteAddr.IsValid() && MyServerConnection->RemoteAddr->CompareEndpoints(*FromAddr))
 						{
 							Connection = MyServerConnection;
 						}
@@ -1342,7 +1410,7 @@ void UIpNetDriver::TickDispatch(float DeltaTime)
 		// Figure out which socket the received data came from.
 		if (MyServerConnection)
 		{
-			if (MyServerConnection->RemoteAddr->CompareEndpoints(*FromAddr))
+			if (MyServerConnection->RemoteAddr.IsValid() && MyServerConnection->RemoteAddr->CompareEndpoints(*FromAddr))
 			{
 				Connection = MyServerConnection;
 			}
@@ -1420,19 +1488,27 @@ void UIpNetDriver::TickDispatch(float DeltaTime)
 			// If we didn't find a client connection, maybe create a new one.
 			if (Connection == nullptr)
 			{
-				if (DDoS.IsDDoSDetectionEnabled())
+				if (DDoS.IsDDoSDetectionEnabled() && DDoS.ShouldBlockNonConnPackets())
 				{
 					// If packet limits were reached, stop processing
-					if (DDoS.ShouldBlockNonConnPackets())
-					{
-						DDoS.IncDroppedPacketCounter();
-						continue;
-					}
+					DDoS.IncDroppedPacketCounter();
+					continue;
+				}
 
-
+				// A client about to connect measures each of this server's addresses with an echo probe. An answered probe is within the responder's
+				// own budget and counts toward no DDoS quota, so a venue's players joining at once do not escalate the detection; a dropped probe
+				// counts as the non-connection packet it is.
+				bool bProbeAnswered = false;
+				const bool bProbe = TryAnswerEchoProbe(ReceivedPacket.DataView.GetData(), ReceivedPacket.DataView.NumBytes(), *FromAddr,
+					[&It] { return It.GetCurrentPacketDelaySeconds(); }, bProbeAnswered);
+				if (DDoS.IsDDoSDetectionEnabled() && !bProbeAnswered)
+				{
 					ReceivedTraits.bFromRecentlyDisconnected ? DDoS.IncDisconnPacketCounter() : DDoS.IncNonConnPacketCounter();
-
 					DDoS.CondCheckNonConnQuotasAndLimits();
+				}
+				if (bProbe)
+				{
+					continue;
 				}
 
 				// Determine if allowing for client/server connections
@@ -1574,6 +1650,20 @@ void UIpNetDriver::TickDispatch(float DeltaTime)
 	}
 }
 
+bool UIpNetDriver::IsNetResourceValid()
+{
+	using namespace UE::Net::Private;
+
+	if (GetSocket() != nullptr)
+	{
+		return true;
+	}
+
+	// While racing, the handshake has no single socket yet; its sends are fanned out by the resolver.
+	UIpConnection* IpServerConnection = Cast<UIpConnection>(ServerConnection);
+	return IpServerConnection != nullptr && FNetDriverAddressResolution::GetConnectionResolver(IpServerConnection)->IsRacing();
+}
+
 FSocket* UIpNetDriver::GetSocket()
 {
 	using namespace UE::Net::Private;
@@ -1634,16 +1724,17 @@ UNetConnection* UIpNetDriver::ProcessConnectionlessPacket(FReceivedPacketView& P
 						TSharedRef<FInternetAddr> RemoteAddrRef = FoundConn->RemoteAddr.ToSharedRef();
 
 						// @todo: There needs to be a proper/standardized copy API for this. Also in IpConnection.cpp
-						bool bIsValid = false;
-
 						RemoveFromNewIPTracking(RemoteAddrRef.Get());
-						
+
 						// Remove the old address mapping
 						MappedClientConnections.Remove(RemoteAddrRef);
 
 						const FString OldAddress = RemoteAddrRef->ToString(true);
 
-						RemoteAddrRef->SetIp(*Address->ToString(false), bIsValid);
+						// Bytes, not text: an IPv4 peer of a dual-stack socket prints as IPv4 but must stay the mapped IPv6 address the socket
+						// speaks.
+						RemoteAddrRef->SetRawIp(Address->GetRawIp());
+						RemoteAddrRef->SetScopeId(Address->GetScopeId());
 						if (RemoteAddrRef->IsPortValid(Address->GetPort()))
 						{
 							RemoteAddrRef->SetPort(Address->GetPort());
@@ -1769,6 +1860,78 @@ UNetConnection* UIpNetDriver::ProcessConnectionlessPacket(FReceivedPacketView& P
 	return ReturnVal;
 }
 
+bool UIpNetDriver::TryAnswerEchoProbe(const uint8* Data, const int32 NumBytes, const FInternetAddr& From, const TFunctionRef<double()> GetServerDelaySeconds,
+	bool& bOutAnswered)
+{
+	using namespace UE::Net::EchoResponder;
+	bOutAnswered = false;
+	// Only the world's game net driver answers: one budget per server.
+	if (!IsServer() || GetWorld() == nullptr || GetWorld()->GetNetDriver() != this || !IsProbe(Data, NumBytes))
+	{
+		return false;
+	}
+	if (!EchoReplyRateLimit.IsValid())
+	{
+		EchoReplyRateLimit = MakePimpl<FReplyRateLimit>();
+	}
+	// The responder answers within the frame's budget and, within it, each source's rate. While DDoS detection is escalated it answers no
+	// probe: a reply goes to whatever source a probe claims. With net.EchoResponder.Enabled=0 it drops every probe; the caller still does not
+	// try one as a handshake.
+	const TCHAR* DropReason = nullptr;
+	if (GEchoResponderEnabled == 0)
+	{
+		DropReason = TEXT("off");
+	}
+	else if (DDoS.IsDDoSDetectionEnabled() && DDoS.IsEscalated())
+	{
+		++EchoDropsDDoSThisFrame;
+		DropReason = TEXT("ddos");
+	}
+	else if (EchoRepliesThisFrame >= FMath::Max(0, GEchoResponderRepliesPerFrame))
+	{
+		++EchoDropsFrameThisFrame;
+		DropReason = TEXT("frame");
+	}
+	else if (!IsUnicastSource(From))
+	{
+		++EchoDropsOtherThisFrame;
+		DropReason = TEXT("source");
+	}
+	else if (!EchoReplyRateLimit->Allow(From, GEchoResponderRepliesPerSecond, GEchoResponderBurst, FPlatformTime::Seconds()))
+	{
+		++EchoDropsRateThisFrame;
+		DropReason = TEXT("rate");
+	}
+	else if (Notify == nullptr || Notify->NotifyAcceptingConnection() != EAcceptConnection::Accept)
+	{
+		// A server that would refuse the connection answers no probe either; the refusal counts as a drop, so the limits above bound it.
+		// NotifyAcceptingConnection logs each refusal, so the cheaper limits run first and bound those lines.
+		++EchoDropsOtherThisFrame;
+		DropReason = TEXT("refused");
+	}
+
+	if (DropReason == nullptr)
+	{
+		bOutAnswered = true;
+		++EchoRepliesThisFrame;
+		// The request goes back marked as a reply, which no responder answers, with its delay here; the client matches it by id and sequence and
+		// times it by the time code it carries.
+		const double ServerDelaySeconds = GetServerDelaySeconds();
+		uint8 Reply[ProbeSizeBytes];
+		int32 BytesSent = 0;
+		if (MakeReply(Data, NumBytes, ServerDelaySeconds, Reply))
+		{
+			GetSocket()->SendTo(Reply, ProbeSizeBytes, BytesSent, From);
+		}
+		UE_LOGF(LogNet, VeryVerbose, "EchoResponder: answered %ls (server delay %.1f ms)", *From.ToString(true), ServerDelaySeconds * 1000.0);
+	}
+	else
+	{
+		UE_LOGF(LogNet, VeryVerbose, "EchoResponder: dropped a probe from %ls (%ls)", *From.ToString(true), DropReason);
+	}
+	return true;
+}
+
 void UIpNetDriver::LowLevelSend(TSharedPtr<const FInternetAddr> Address, void* Data, int32 CountBits, FOutPacketTraits& Traits)
 {
 	if (Address.IsValid() && Address->IsValid())
@@ -1806,10 +1969,11 @@ void UIpNetDriver::LowLevelSend(TSharedPtr<const FInternetAddr> Address, void* D
 
 		int32 BytesSent = 0;
 
-		if (CountBits > 0)
+		// A client has no socket of its own while its connection races; the race sends through its candidates' sockets.
+		if (FSocket* Socket = CountBits > 0 ? GetSocket() : nullptr)
 		{
 			CLOCK_CYCLES(SendCycles);
-			GetSocket()->SendTo(DataToSend, FMath::DivideAndRoundUp(CountBits, 8), BytesSent, *Address);
+			Socket->SendTo(DataToSend, FMath::DivideAndRoundUp(CountBits, 8), BytesSent, *Address);
 			UNCLOCK_CYCLES(SendCycles);
 		}
 
@@ -1838,54 +2002,62 @@ void UIpNetDriver::LowLevelDestroy()
 
 	Super::LowLevelDestroy();
 
-	// Close the socket.
-	FSocket* CurrentSocket = GetSocket();
-	if(CurrentSocket != nullptr && !HasAnyFlags(RF_ClassDefaultObject))
+	if (HasAnyFlags(RF_ClassDefaultObject))
 	{
-		// Wait for send tasks if needed before closing the socket,
-		// since at this point CleanUp() may not have been called on the server connection.
-		UIpConnection* const IpServerConnection = GetServerConnection();
-		if (IpServerConnection)
-		{
-			IpServerConnection->WaitForSendTasks();
-		}
-
-		ISocketSubsystem* SocketSubsystem = GetSocketSubsystem();
-
-		// If using a receive thread, shut down the socket, which will signal the thread to exit gracefully, then wait on the thread.
-		if (SocketReceiveThread.IsValid() && SocketReceiveThreadRunnable.IsValid())
-		{
-			UE_LOGF(LogNet, Log, "Shutting down and waiting for socket receive thread for %ls", *GetDescription());
-
-			SocketReceiveThreadRunnable->bIsRunning = false;
-			
-			if (!CurrentSocket->Shutdown(ESocketShutdownMode::Read))
-			{
-				const ESocketErrors ShutdownError = SocketSubsystem->GetLastErrorCode();
-				UE_LOGF(LogNet, Log, "UIpNetDriver::LowLevelDestroy Socket->Shutdown returned error %ls (%d) for %ls", SocketSubsystem->GetSocketError(ShutdownError), static_cast<int>(ShutdownError), *GetDescription());
-			}
-
-			SCOPE_CYCLE_COUNTER(STAT_IpNetDriver_Destroy_WaitForReceiveThread);
-			SocketReceiveThread->WaitForCompletion();
-		}
-
-		if(!CurrentSocket->Close())
-		{
-			UE_LOGF(LogExit, Log, "closesocket error (%i)", (int32)SocketSubsystem->GetLastErrorCode() );
-		}
-
-		FNetConnectionAddressResolution* ConnResolver = FNetDriverAddressResolution::GetConnectionResolver(IpServerConnection);
-
-		if (ConnResolver != nullptr && ConnResolver->IsAddressResolutionEnabled())
-		{
-			ConnResolver->CleanupResolutionSockets();
-		}
-
-		ClearSockets();
-
-		UE_LOGF(LogExit, Log, "%ls shut down",*GetDescription() );
+		return;
 	}
 
+	// Wait for send tasks if needed before closing the socket,
+	// since at this point CleanUp() may not have been called on the server connection.
+	UIpConnection* const IpServerConnection = GetServerConnection();
+	if (IpServerConnection)
+	{
+		IpServerConnection->WaitForSendTasks();
+	}
+
+	ISocketSubsystem* SocketSubsystem = GetSocketSubsystem();
+	FNetConnectionAddressResolution* ConnResolver = FNetDriverAddressResolution::GetConnectionResolver(IpServerConnection);
+
+	// The receive thread reads the driver's socket (the bind socket until the race has a winner); shutting it down for reading wakes the
+	// wait, and this waits for the thread once.
+	if (SocketReceiveThread.IsValid() && SocketReceiveThreadRunnable.IsValid() && SocketReceiveThreadRunnable->bIsRunning)
+	{
+		UE_LOGF(LogNet, Log, "Shutting down and waiting for socket receive thread for %ls", *GetDescription());
+
+		SocketReceiveThreadRunnable->bIsRunning = false;
+
+		if (SocketPrivate.IsValid() && !SocketPrivate->Shutdown(ESocketShutdownMode::Read))
+		{
+			const ESocketErrors ShutdownError = SocketSubsystem->GetLastErrorCode();
+			UE_LOGF(LogNet, Log, "UIpNetDriver::LowLevelDestroy Socket->Shutdown returned error %ls (%d) for %ls", SocketSubsystem->GetSocketError(ShutdownError), static_cast<int>(ShutdownError), *GetDescription());
+		}
+
+		SCOPE_CYCLE_COUNTER(STAT_IpNetDriver_Destroy_WaitForReceiveThread);
+		SocketReceiveThread->WaitForCompletion();
+	}
+
+	// Close the socket. A connection still racing has none of its own yet: AbandonRace closes its candidates' sockets, and the bind socket the
+	// driver itself reads closes below.
+	FSocket* CurrentSocket = GetSocket();
+	if (CurrentSocket != nullptr && !CurrentSocket->Close())
+	{
+		UE_LOGF(LogExit, Log, "closesocket error (%i)", (int32)SocketSubsystem->GetLastErrorCode() );
+	}
+
+	if (ConnResolver != nullptr && ConnResolver->IsAddressResolutionEnabled())
+	{
+		ConnResolver->AbandonRace(IpServerConnection);
+		ConnResolver->CleanupResolutionSockets();
+	}
+	const bool bHadSocket = CurrentSocket != nullptr || SocketPrivate.IsValid();
+	if (CurrentSocket == nullptr && SocketPrivate.IsValid() && !SocketPrivate->Close())
+	{
+		UE_LOGF(LogExit, Log, "closesocket error (%i)", (int32)SocketSubsystem->GetLastErrorCode() );
+	}
+
+	ClearSockets();
+
+	UE_CLOGF(bHadSocket, LogExit, Log, "%ls shut down",*GetDescription() );
 }
 
 
@@ -2166,8 +2338,14 @@ UE::Net::ERecreateSocketResult UIpNetDriver::RecreateSocket(int32 OverridePort)
 	if (bSupportsRecreateSocket && ServerConnection != nullptr && !ServerConnection->IsReplay())
 	{
 		const ESocketState CurState = GetSocketState();
+		const UIpConnection* IpServerConnection = GetServerConnection();
 
-		if (CurState == ESocketState::Ready)
+		if (IpServerConnection != nullptr && !IpServerConnection->IsAddressResolutionComplete())
+		{
+			// No recreation while the server connection's address is not final yet: the race's winner replaces the driver's socket anyway.
+			Result = ERecreateSocketResult::NotReady;
+		}
+		else if (CurState == ESocketState::Ready)
 		{
 			const int32 BindPort = OverridePort != INDEX_NONE ? OverridePort : GetClientPort();
 
@@ -2200,10 +2378,6 @@ UE::Net::ERecreateSocketResult UIpNetDriver::RecreateSocket(int32 OverridePort)
 
 				Result = ERecreateSocketResult::Error;
 			}
-		}
-		else if (CurState == ESocketState::Resolving)
-		{
-			Result = ERecreateSocketResult::NotReady;
 		}
 		else if (CurState == ESocketState::Recreating)
 		{
@@ -2291,8 +2465,6 @@ bool UIpNetDriver::FReceiveThreadRunnable::DispatchPacket(FReceivedPacket&& Inco
 
 uint32 UIpNetDriver::FReceiveThreadRunnable::Run()
 {
-	using namespace UE::Net::Private;
-
 	const int32 PollTimeMS = CVarNetIpNetDriverReceiveThreadPollTimeMS.GetValueOnAnyThread();
 	const FTimespan Timeout = FTimespan::FromMilliseconds(PollTimeMS);
 	const float SleepTimeForWaitableErrorsInSec = CVarRcvThreadSleepTimeForWaitableErrorsInSeconds.GetValueOnAnyThread();
@@ -2313,17 +2485,6 @@ uint32 UIpNetDriver::FReceiveThreadRunnable::Run()
 
 	while (bIsRunning && Socket.IsValid())
 	{
-		// If we've encountered any errors during address resolution (this flag will not have the error state on it if resolution is disabled)
-		// Then stop running this thread. This stomps out any potential infinite loops caused by undefined behavior.
-		UIpConnection* ServerConn = OwningNetDriver->GetServerConnection();
-
-		if (ServerConn != nullptr && FNetDriverAddressResolution::GetConnectionResolver(ServerConn)->HasAddressResolutionFailed())
-		{
-			ClearSocket();
-
-			break;
-		}
-
 		FReceivedPacket IncomingPacket;
 
 		bool bReceiveQueueFull = false;

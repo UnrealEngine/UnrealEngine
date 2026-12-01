@@ -5,6 +5,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/CoreMisc.h"
+#include "Misc/OutputDeviceRedirector.h"
 #include "SocketSubsystemModule.h"
 #include "Modules/ModuleManager.h"
 #include "SocketTypes.h"
@@ -176,6 +177,27 @@ TArray<TSharedRef<FInternetAddr>> ISocketSubsystem::GetLocalBindAddresses()
 		return BindingAddresses;
 	}
 
+	// With IPv6 on, :: comes first: one dual-stack socket serves both families, so a server binding only the first address still takes IPv4.
+	// getaddrinfo's bindable list would omit :: on a host with only link-local IPv6 addresses, or before a global address is assigned, and
+	// both have to work for LAN play. IPv4 leads only with IPv6 disabled or net.ipv6.BindV6Only set, when :: would not be dual-stack.
+	const IConsoleVariable* BindV6Only = IConsoleManager::Get().FindConsoleVariable(TEXT("net.ipv6.BindV6Only"));
+	const auto HasIPv6Adapter = [this]()
+	{
+		TArray<TSharedPtr<FInternetAddr>> AdapterAddresses;
+		GetLocalAdapterAddresses(AdapterAddresses);
+		return AdapterAddresses.ContainsByPredicate([](const TSharedPtr<FInternetAddr>& Address) { return Address->GetProtocolType() == FNetworkProtocolTypes::IPv6; });
+	};
+	if (IsIPv6Enabled() && BindV6Only != nullptr && BindV6Only->GetInt() == 0 && HasIPv6Adapter())
+	{
+		TSharedRef<FInternetAddr> AnyIPv6 = CreateInternetAddr(FNetworkProtocolTypes::IPv6);
+		AnyIPv6->SetAnyAddress();
+		BindingAddresses.Add(AnyIPv6);
+		TSharedRef<FInternetAddr> AnyIPv4 = CreateInternetAddr(FNetworkProtocolTypes::IPv4);
+		AnyIPv4->SetAnyAddress();
+		BindingAddresses.Add(AnyIPv4);
+		return BindingAddresses;
+	}
+
 	// Next, we want to grab the bindable addresses, which we ask GAI for.
 	// Because of how GAI works, we need to push in a service flag otherwise the query will fail.
 	//
@@ -198,6 +220,46 @@ TArray<TSharedRef<FInternetAddr>> ISocketSubsystem::GetLocalBindAddresses()
 	}
 
 	return BindingAddresses;
+}
+
+TArray<TSharedRef<FInternetAddr>> ISocketSubsystem::GetAdvertisableAdapterAddresses(const int32 Max)
+{
+	TArray<TSharedPtr<FInternetAddr>> AdapterAddresses;
+	GetLocalAdapterAddresses(AdapterAddresses);
+	TArray<TSharedRef<FInternetAddr>> Addresses;
+	for (const TSharedPtr<FInternetAddr>& Address : AdapterAddresses)
+	{
+		// Skips the any address, which a platform's GetLocalAdapterAddresses may return when it finds no adapter.
+		if (Address.IsValid() && Address->IsValid())
+		{
+			Addresses.Add(Address.ToSharedRef());
+		}
+	}
+	TArray<TSharedRef<FInternetAddr>> Routable = Addresses.FilterByPredicate([](const TSharedRef<FInternetAddr>& Address) { return !Address->IsLinkLocal(); });
+	if (!Routable.IsEmpty())
+	{
+		Addresses = MoveTemp(Routable);
+	}
+	bool bCanBindAll = false;
+	const TSharedRef<FInternetAddr> RoutedAddress = GetLocalHostAddr(*GLog, bCanBindAll);
+	const FString Routed = RoutedAddress->ToString(false);
+	const int32 RoutedIndex = Addresses.IndexOfByPredicate([&Routed](const TSharedRef<FInternetAddr>& Address) { return Address->ToString(false) == Routed; });
+	if (RoutedIndex > 0)
+	{
+		Addresses.RemoveAt(RoutedIndex);
+	}
+	// The enumeration may leave out the routed address, as the Windows one does for a tunnel adapter; clients reach this host through it
+	// all the same. A link-local one leads only a list that is link-local itself.
+	const bool bRoutedFitsList = !RoutedAddress->IsLinkLocal() || Addresses.IsEmpty() || Addresses[0]->IsLinkLocal();
+	if (RoutedIndex != 0 && RoutedAddress->IsValid() && bRoutedFitsList)
+	{
+		Addresses.Insert(RoutedAddress, 0);
+	}
+	if (Addresses.Num() > Max)
+	{
+		Addresses.RemoveAt(FMath::Max(Max, 0), Addresses.Num() - FMath::Max(Max, 0));
+	}
+	return Addresses;
 }
 
 bool ISocketSubsystem::GetLocalAdapterAddresses(TArray<TSharedPtr<FInternetAddr>>& OutAddresses)
@@ -620,7 +682,7 @@ static bool SocketSubsystemCommandHandler(UWorld* InWorld, const TCHAR* Cmd, FOu
 					UE_LOGF(LogSockets, Log, "Got Local Adapter Addresses:");
 					for (const auto& AdapterAddress : AdapterAddresses)
 					{
-						UE_LOGF(LogSockets, Log, "# Adapter Address: %ls", *AdapterAddress->ToString(false));
+						UE_LOGF(LogSockets, Log, "# Adapter Address: %ls", *AdapterAddress->ToStringWithZone());
 					}
 				}
 				else

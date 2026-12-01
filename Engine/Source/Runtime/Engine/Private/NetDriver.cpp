@@ -24,6 +24,8 @@
 #include "Stats/StatsTrace.h"
 #include "UnrealEngine.h"
 #include "EngineUtils.h"
+#include "Net/AddressSelection.h"
+#include "Net/EchoResponder.h"
 #include "Net/NetworkProfiler.h"
 #include "Engine/PackageMapClient.h"
 #include "Net/NetIDVariant.h"
@@ -1886,6 +1888,19 @@ void UNetDriver::SetupNetworkMetrics()
 
 	// The total number of connections added since the driver was started.
 	GetMetrics()->CreateInt(UE::Net::Metric::AddedConnections, 0);
+
+	// Address selection outcomes (Net/AddressSelection.h); counted by client UIpNetDrivers, created everywhere so configured listeners find them.
+	for (uint8 Index = 0; Index < static_cast<uint8>(UE::Net::AddressSelection::EMetric::Count); ++Index)
+	{
+		GetMetrics()->CreateInt(UE::Net::AddressSelection::GetMetricName(static_cast<UE::Net::AddressSelection::EMetric>(Index)), 0);
+	}
+
+	// Echo responder counters (Net/EchoResponder.h); counted by server UIpNetDrivers.
+	GetMetrics()->CreateInt(UE::Net::EchoResponder::RepliesMetric, 0);
+	GetMetrics()->CreateInt(UE::Net::EchoResponder::DroppedRateMetric, 0);
+	GetMetrics()->CreateInt(UE::Net::EchoResponder::DroppedFrameMetric, 0);
+	GetMetrics()->CreateInt(UE::Net::EchoResponder::DroppedDDoSMetric, 0);
+	GetMetrics()->CreateInt(UE::Net::EchoResponder::DroppedOtherMetric, 0);
 
 	// The total number of connections that were closed because of a reliable buffer overflow since the driver was started.
 	GetMetrics()->CreateInt(UE::Net::Metric::ClosedConnectionsDueToReliableBufferOverflow, 0);

@@ -41,6 +41,7 @@
 #include "SocketSubsystem.h"
 #include "HAL/LowLevelMemStats.h"
 #include "Net/NetPing.h"
+#include "Net/RoundTripTime.h"
 #include "LevelUtils.h"
 #include "Net/Core/Connection/RPCDoSDetection.h"
 #include "Net/RPCDoSDetectionAnalyticsImpl.h"
@@ -445,11 +446,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 	NetworkCustomVersions = FNetworkVersion::GetNetworkCustomVersions();
 	OutLagPacketLost.Init(UE_ARRAY_COUNT(OutLagPacketId));
+	RoundTripTime = MakeUnique<UE::Net::FRoundTripTime>(FPlatformTime::Seconds());
+}
+
+const UE::Net::FRoundTripTime& UNetConnection::GetRoundTripTime() const
+{
+	return *RoundTripTime;
 }
 
 UNetConnection::UNetConnection(FVTableHelper& Helper)
 	: Super(Helper)
 {
+	RoundTripTime = MakeUnique<UE::Net::FRoundTripTime>(FPlatformTime::Seconds());
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -536,7 +544,7 @@ void UNetConnection::InitBase(UNetDriver* InDriver,class FSocket* InSocket, cons
 
 		const FName DriverName = InDriver->NetDriverName;
 		const FName ConnectionName = GetFName();
-		CongestionController = MakeUnique<UE::Net::FCongestionController>(DriverName, ConnectionName, GetConnectionHandle(), InDriver->GetNetTraceId(), FPlatformTime::Seconds());
+		CongestionController = MakeUnique<UE::Net::FCongestionController>(DriverName, ConnectionName, GetConnectionHandle(), InDriver->GetNetTraceId(), *RoundTripTime, FPlatformTime::Seconds());
 	}
 
 	const double DriverElapsedTime = Driver->GetElapsedTime();
@@ -2212,9 +2220,9 @@ static TAutoConsoleVariable<bool> CVarReportReceiverCongestion(
 void UNetConnection::SetPrecedingFrameOverran(bool bOverran, double OverrunExcessSeconds)
 {
 	bPrecedingFrameOverran = bOverran;
-	if (bOverran && CongestionController)
+	if (bOverran)
 	{
-		CongestionController->OnLocalFrameOverran(FPlatformTime::Seconds(), OverrunExcessSeconds);
+		RoundTripTime->OnLocalFrameOverran(FPlatformTime::Seconds(), OverrunExcessSeconds);
 	}
 }
 
@@ -2736,9 +2744,13 @@ void UNetConnection::FlushNet(bool bIgnoreSimulation)
 
 		const int32 PacketBytes = SendBuffer.GetNumBytes() + PacketOverhead;
 
-		if (CongestionController && !IsInternalAck())
+		if (!IsInternalAck())
 		{
-			CongestionController->OnSend(UE::Net::FPacketId(OutPacketId), uint32(PacketBytes), Traits.NumBunchBits > 0, PacketSentTimeInS);
+			RoundTripTime->CommitPendingRTTSample(PacketSentTimeInS);
+			if (CongestionController)
+			{
+				CongestionController->OnSend(UE::Net::FPacketId(OutPacketId), uint32(PacketBytes), Traits.NumBunchBits > 0, PacketSentTimeInS);
+			}
 		}
 
 		if (NetworkCongestionControl)
@@ -3004,6 +3016,15 @@ void UNetConnection::ReceivedAck(int32 AckPacketId, FChannelsToClose& OutChannel
 	LastRecvAckTimestamp = Driver->GetElapsedTime();
 
 	PacketAnalytics.TrackAck(AckPacketId);
+
+	if (!IsInternalAck())
+	{
+		const int32 LagIndex = AckPacketId & (UE_ARRAY_COUNT(OutLagPacketId) - 1);
+		if (OutLagPacketId[LagIndex] == AckPacketId)
+		{
+			RoundTripTime->ConsiderPacketRTT(AckPacketId, OutLagTime[LagIndex], ReceiveTimeInS);
+		}
+	}
 
 	if (CongestionController)
 	{
@@ -3709,10 +3730,8 @@ void UNetConnection::ReceivedPacket( FBitReader& Reader, bool bIsReinjectedPacke
 
 			if (bCongestionExperienced)
 			{
-				if (CongestionController)
-				{
-					CongestionController->OnCongestionNotification(CurrentReceiveTimeInS);
-				}
+				// Before the header's NAKs, which the controller judges by it.
+				RoundTripTime->OnPeerProcessingCongestion(CurrentReceiveTimeInS);
 
 				PacketAnalytics.TrackCongestionExperienced();
 				++Driver->TotalCongestionExperiencedEvents;
@@ -5508,9 +5527,12 @@ void UNetConnection::Tick(float DeltaSeconds)
 
 	bFlushedNetThisFrame = false;
 
+	// After this tick's sends, which postdate CurrentRealtimeSeconds.
+	const double FlushEndSeconds = FPlatformTime::Seconds();
+	RoundTripTime->CommitPendingRTTSample(FlushEndSeconds);
 	if (CongestionController)
 	{
-		CongestionController->OnFlushEnd(FPlatformTime::Seconds()); // After this tick's sends, which postdate CurrentRealtimeSeconds.
+		CongestionController->OnFlushEnd(FlushEndSeconds);
 	}
 
 	if (NetPing.IsValid())

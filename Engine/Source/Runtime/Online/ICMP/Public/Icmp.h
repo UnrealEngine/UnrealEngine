@@ -109,6 +109,9 @@ struct FIcmpEchoManyCompleteResult
 
 typedef TFunction<void(FIcmpEchoManyCompleteResult)> FIcmpEchoManyCompleteCallback;
 DECLARE_DELEGATE_OneParam(FIcmpEchoManyCompleteDelegate, FIcmpEchoManyCompleteResult);
+// One target's result, as soon as it is known; every target reports exactly once before the completion delegate (none when nothing
+// could be sent, see UDPEchoMany).
+DECLARE_DELEGATE_OneParam(FIcmpEchoManyResultDelegate, FIcmpEchoManyResult);
 
 
 // Simple ping interface that sends an ICMP packet to the given address and returns timing info for the reply if reachable
@@ -221,6 +224,25 @@ public:
 	 * @param CompletionDelegate delegate that is invoked when the final results are ready
 	 */
 	static ICMP_API void UDPEchoMany(const TArray<FIcmpTarget>& Targets, float Timeout, FIcmpEchoManyCompleteDelegate CompletionDelegate);
+
+	/**
+	 * UDPEchoMany(Targets, Timeout, CompletionDelegate) with ResultDelegate called on the game thread for each target as its reply arrives, times
+	 * out or fails, ahead of the completion.
+	 * Without a socket subsystem nothing is sent: only the completion runs, with EIcmpEchoManyStatus::Invalid.
+	 */
+	static ICMP_API void UDPEchoMany(const TArray<FIcmpTarget>& Targets, float Timeout, FIcmpEchoManyResultDelegate ResultDelegate, FIcmpEchoManyCompleteDelegate CompletionDelegate);
+
+	static constexpr int32 EchoPacketSize = 22;
+
+	/**
+	 * Writes the reply an echo responder sends for a request, the same size as the request: the second magic word swapped, the first replaced
+	 * by the responder's delay between receiving the request and replying, in microseconds (zero when unknown), which the pings here take off
+	 * the round trip, and the checksum redone. The pings accept a plain echo too. False unless the bytes are a request.
+	 */
+	static ICMP_API bool MakeEchoReply(const uint8* Request, int32 NumBytes, uint32 ServerDelayMicroseconds, uint8 (&OutReply)[EchoPacketSize]);
+
+	/** Whether the bytes are one echo request: the size and both magic words. A marked reply is not one; the checksum is not checked. */
+	static ICMP_API bool IsEchoRequest(const uint8* Data, int32 NumBytes);
 };
 
 

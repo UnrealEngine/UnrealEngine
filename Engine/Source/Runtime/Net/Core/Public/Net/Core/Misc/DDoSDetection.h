@@ -272,6 +272,8 @@ public:
 	bool IsDDoSAnalyticsEnabled() const		{ return bDDoSAnalytics; }
 	bool ShouldBlockNonConnPackets() const	{ return bHitFrameNonConnLimit; }
 	bool ShouldBlockNetConnPackets() const	{ return bHitFrameNetConnLimit; }
+	/** Whether a quota has escalated the active severity above the first */
+	bool IsEscalated() const				{ return ActiveState > 0; }
 
 	void IncNonConnPacketCounter()			{ ++NonConnPacketCounter; }
 	int32 GetNonConnPacketCounter() const	{ return NonConnPacketCounter; }

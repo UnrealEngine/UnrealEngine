@@ -623,9 +623,10 @@ public:
 		uint32 AddressSize = 0;
 		Ar >> AddressSize;
 		Ar.ReadBinaryArray(RawAddressBytes, AddressSize);
-		Addr.SetRawIp(RawAddressBytes);
 		int32 InPort = 0;
 		Ar >> InPort;
+		// SetPort owns the port's range: a platform's address may pack more than a port into the value.
+		Addr.SetRawIp(RawAddressBytes);
 		Addr.SetPort(InPort);
 		return Ar;
 	}
@@ -660,9 +661,10 @@ public:
 	 */
 	void ReadBinaryArray(TArray<uint8>& OutArray, uint32 NumToRead)
 	{
-		OutArray.Reserve(NumToRead);
-		if (!HasOverflow() && CurrentOffset + (int32)NumToRead <= NumBytes)
+		// The length comes from the packet; it has to fit in what is left before any memory is asked for it.
+		if (!HasOverflow() && CurrentOffset <= NumBytes && NumToRead <= (uint32)(NumBytes - CurrentOffset))
 		{
+			OutArray.Reserve(NumToRead);
 			for (uint32 i = 0; i < NumToRead; ++i)
 			{
 				OutArray.Add(Data[CurrentOffset + i]);

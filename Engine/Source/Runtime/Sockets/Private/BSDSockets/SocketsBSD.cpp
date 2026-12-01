@@ -490,6 +490,10 @@ bool FSocketBSD::JoinMulticastGroup(const FInternetAddr& GroupAddress, const FIn
 {
 	const FInternetAddrBSD& BSDAddr = static_cast<const FInternetAddrBSD&>(GroupAddress);
 	const FInternetAddrBSD& BSDIFAddr = static_cast<const FInternetAddrBSD&>(InterfaceAddress);
+	if (BSDAddr.GetProtocolType() != BSDIFAddr.GetProtocolType())
+	{
+		return false;
+	}
 
 #if PLATFORM_HAS_BSD_IPV6_SOCKETS
 	if (BSDAddr.GetProtocolType() == FNetworkProtocolTypes::IPv6)
@@ -531,6 +535,10 @@ bool FSocketBSD::LeaveMulticastGroup(const FInternetAddr& GroupAddress, const FI
 {
 	const FInternetAddrBSD& BSDAddr = static_cast<const FInternetAddrBSD&>(GroupAddress);
 	const FInternetAddrBSD& BSDIFAddr = static_cast<const FInternetAddrBSD&>(InterfaceAddress);
+	if (BSDAddr.GetProtocolType() != BSDIFAddr.GetProtocolType())
+	{
+		return false;
+	}
 
 #if PLATFORM_HAS_BSD_IPV6_SOCKETS
 	if (BSDAddr.GetProtocolType() == FNetworkProtocolTypes::IPv6)
@@ -554,7 +562,7 @@ bool FSocketBSD::SetMulticastLoopback(bool bLoopback)
 	if (SocketProtocol == FNetworkProtocolTypes::IPv6)
 	{
 		uint32 ShouldLoopback = bLoopback ? 1 : 0;
-		return (setsockopt(Socket, IPPROTO_IPV6, IP_MULTICAST_LOOP, (char*)&ShouldLoopback, sizeof(ShouldLoopback)) == 0);
+		return (setsockopt(Socket, IPPROTO_IPV6, IPV6_MULTICAST_LOOP, (char*)&ShouldLoopback, sizeof(ShouldLoopback)) == 0);
 	}
 #endif
 

@@ -21,6 +21,7 @@
 #include "IEOSSDKManager.h"
 #include "NetDriverEOS.h"
 #include "EOSVoiceChatUser.h"
+#include "HostPort.h"
 
 #include "eos_sessions.h"
 #include "eos_metrics.h"
@@ -1528,7 +1529,17 @@ TSharedPtr<class FInternetAddr> GetHostAddress(const FString& EosHostAddress, co
 	}
 	else
 	{
-		Result = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetAddressFromString(EosHostAddress);
+		// A server advertises every address it has as a comma-separated list; a session info carries one, the first that parses.
+		TArray<FString> Addresses;
+		EosHostAddress.ParseIntoArray(Addresses, TEXT(","));
+		for (const FString& Address : Addresses)
+		{
+			Result = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetAddressFromString(Address.TrimStartAndEnd());
+			if (Result)
+			{
+				break;
+			}
+		}
 		if (Result)
 		{
 			// Read port from settings, or fall back on DefaultPort.
@@ -1623,15 +1634,42 @@ uint32 FOnlineSessionEOS::CreateEOSSession(int32 HostingPlayerNum, FNamedOnlineS
 	}
 	else
 	{
+		// With -UseLocalIPs, a comma-separated list of the local IP addresses of all address families; otherwise HostAddr stays blank,
+		// SetHostAddress is skipped, and EOS fills in the server's public IP.
+		ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
 		const bool bUseLocalIPs = FParse::Param(FCommandLine::Get(), TEXT("UseLocalIPs"));
-		if (bUseLocalIPs)
+		if (bUseLocalIPs && SocketSubsystem)
 		{
-			bool bCanBindAll;
-			HostAddr = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetLocalHostAddr(*GLog, bCanBindAll)->ToString(false);
-		}
-		else
-		{
-			// Leave HostAddr blank, we will skip calling SetHostAddress, and EOS will set it to our public IP.
+			// -MULTIHOME names the one address the server is bound to.
+			TSharedRef<FInternetAddr> MultihomeAddress = SocketSubsystem->CreateInternetAddr();
+			if (SocketSubsystem->GetMultihomeAddress(MultihomeAddress))
+			{
+				HostAddr = MultihomeAddress->ToString(false);
+			}
+			if (HostAddr.IsEmpty())
+			{
+				// As many whole addresses as the attribute's buffer holds; a host with more advertises the first ones.
+				constexpr int32 MaxHostAddrLen = EOS_OSS_STRING_BUFFER_LENGTH - 1;
+				for (const TSharedRef<FInternetAddr>& Address : SocketSubsystem->GetAdvertisableAdapterAddresses(UE::Net::MaxHostListEntries))
+				{
+					const FString AddressString = Address->ToString(false);
+					if (!HostAddr.IsEmpty() && HostAddr.Len() + 1 + AddressString.Len() > MaxHostAddrLen)
+					{
+						break;
+					}
+					if (!HostAddr.IsEmpty())
+					{
+						HostAddr += TEXT(",");
+					}
+					HostAddr += AddressString;
+				}
+			}
+			if (HostAddr.IsEmpty())
+			{
+				// Without an adapter list, use the address that routes out.
+				bool bCanBindAll = false;
+				HostAddr = SocketSubsystem->GetLocalHostAddr(*GLog, bCanBindAll)->ToString(false);
+			}
 		}
 
 		// We're using IP so need to share which port.
@@ -1647,7 +1685,6 @@ uint32 FOnlineSessionEOS::CreateEOSSession(int32 HostingPlayerNum, FNamedOnlineS
 		EOS_SessionModification_SetHostAddressOptions HostOptions = { };
 		HostOptions.ApiVersion = 1;
 		UE_EOS_CHECK_API_MISMATCH(EOS_SESSIONMODIFICATION_SETHOSTADDRESS_API_LATEST, 1);
-		// Expect URLs to look like "EOS:PUID:SocketName:Channel" and channel can be optional
 		HostOptions.HostAddress = HostAddrAnsi;
 		EOS_EResult HostResult = EOS_SessionModification_SetHostAddress(SessionModHandle, &HostOptions);
 		UE_LOG_ONLINE_SESSION(Verbose, TEXT("%hs EOS_SessionModification_SetHostAddress(%s) returned (%s)"), __FUNCTION__, *HostAddr, *LexToString(HostResult));
