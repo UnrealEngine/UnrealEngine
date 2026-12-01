@@ -898,6 +898,10 @@ void FTextLayoutJustify::TestExpansionsAreProportionalToWhitespace(const FString
 		}
 
 		const int32 NumChars = CountWhitespace(Paragraph, LineView.Blocks[BlockIndex]->GetTextRange());
+		if (!TestTrue(FString::Printf(TEXT("Stretched block %d holds whitespace"), BlockIndex), NumChars > 0))
+		{
+			continue;
+		}
 		TotalExpansion += Expansion;
 		MaxExpansion = FMath::Max(MaxExpansion, Expansion);
 		MaxCharsInBlock = FMath::Max(MaxCharsInBlock, NumChars);
