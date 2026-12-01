@@ -152,6 +152,7 @@ void FNetRefHandleManager::Init(const FInitParams& InitParams)
 
 	DependentObjectLists.Init(CurrentMaxInternalNetRefIndex);
 	SubObjectLists.Init(CurrentMaxInternalNetRefIndex);
+	SubObjects.Init(CurrentMaxInternalNetRefIndex);
 
 	// Mark the invalid index as used
 	AssignedInternalIndices.SetBit(0);
@@ -219,6 +220,7 @@ void FNetRefHandleManager::MaxInternalNetRefIndexIncreased(FInternalNetRefIndex 
 
 	DependentObjectLists.OnMaxInternalNetRefIndexIncreased(NewMaxInternalNetRefIndex);
 	SubObjectLists.OnMaxInternalNetRefIndexIncreased(NewMaxInternalNetRefIndex);
+	SubObjects.OnMaxInternalNetRefIndexIncreased(NewMaxInternalNetRefIndex);
 
 	// Tell other systems to increase their lists too
 	OnMaxInternalNetRefIndexIncreased.Broadcast(NewMaxInternalNetRefIndex);

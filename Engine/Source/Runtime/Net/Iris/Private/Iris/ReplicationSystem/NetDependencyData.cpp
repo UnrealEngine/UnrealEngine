@@ -25,6 +25,11 @@ void FNetDependencyData::FreeStoredDependencyDataForObject(FInternalNetRefIndex 
 			}
 		}
 
+		if (Entry->ArrayIndices[ChildSubObjects] != FDependencyInfo::InvalidCacheIndex)
+		{
+			ObjectsWithChildSubObjectsArray.ClearBit(InternalIndex);
+		}
+
 		if (Entry->SubObjectConditionalArrayIndex != FDependencyInfo::InvalidCacheIndex)
 		{
 			SubObjectConditionalsStorage.RemoveAt(Entry->SubObjectConditionalArrayIndex);
@@ -55,6 +60,16 @@ FNetDependencyData::FDependencyInfo& FNetDependencyData::GetOrCreateCacheEntry(F
 	}
 
 	return *Entry;
+}
+
+void FNetDependencyData::Init(FInternalNetRefIndex MaxInternalIndex)
+{
+	ObjectsWithChildSubObjectsArray.Init(MaxInternalIndex);
+}
+
+void FNetDependencyData::OnMaxInternalNetRefIndexIncreased(FInternalNetRefIndex NewMaxInternalIndex)
+{
+	ObjectsWithChildSubObjectsArray.SetNumBits(NewMaxInternalIndex);
 }
 
 FNetDependencyData::FSubObjectConditionalsArray& FNetDependencyData::GetOrCreateSubObjectConditionalsArray(FInternalNetRefIndex OwnerIndex)
@@ -90,6 +105,7 @@ FNetDependencyData::FInternalNetIndexArray& FNetDependencyData::GetOrCreateInter
 		// Allocate storage for subobjects / atomic dependencies
 		FSparseArrayAllocationInfo AllocInfo = DependentObjectsStorage.AddUninitialized();
 		Entry.ArrayIndices[ChildSubObjects] = AllocInfo.Index;
+		ObjectsWithChildSubObjectsArray.SetBit(OwnerIndex);
 
 		FInternalNetIndexArray* InternalIndexArray = new (AllocInfo.Pointer) FInternalNetIndexArray();
 		OutSubObjectConditionals = nullptr;
@@ -172,6 +188,10 @@ FNetDependencyData::FInternalNetIndexArray& FNetDependencyData::GetOrCreateInter
 		// Allocate storage for subobjects / atomic dependencies
 		FSparseArrayAllocationInfo AllocInfo = DependentObjectsStorage.AddUninitialized();
 		Entry.ArrayIndices[ArrayType] = AllocInfo.Index;
+		if (ArrayType == ChildSubObjects)
+		{
+			ObjectsWithChildSubObjectsArray.SetBit(OwnerIndex);
+		}
 
 		FInternalNetIndexArray* InternalIndexArray = new (AllocInfo.Pointer) FInternalNetIndexArray();
 

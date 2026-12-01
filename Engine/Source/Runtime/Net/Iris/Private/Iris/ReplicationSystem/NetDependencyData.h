@@ -8,6 +8,7 @@
 #include "Containers/SparseArray.h"
 #include "Iris/ReplicationSystem/FlatInternalIndexLists.h"
 #include "Iris/ReplicationSystem/ReplicationSystemTypes.h"
+#include "Net/Core/NetBitArray.h"
 
 namespace UE::Net
 {
@@ -42,6 +43,9 @@ class FNetDependencyData
 {
 public:
 	FNetDependencyData();
+
+	void Init(FInternalNetRefIndex MaxInternalIndex);
+	void OnMaxInternalNetRefIndexIncreased(FInternalNetRefIndex NewMaxInternalIndex);
 
 	typedef TArray<FInternalNetRefIndex, TInlineAllocator<8>> FInternalNetIndexArray;
 	typedef TArray<FLifeTimeConditionStorage, TInlineAllocator<8>> FSubObjectConditionalsArray;
@@ -84,6 +88,11 @@ public:
 
 	bool GetChildSubObjects(FInternalNetRefIndex InternalIndex, FChildSubObjectsInfo& OutInfo) const
 	{
+		if (!ObjectsWithChildSubObjectsArray.GetBit(InternalIndex))
+		{
+			return false;
+		}
+
 		const FDependencyInfo* Entry = DependencyInfos.Find(InternalIndex);
 		const uint32 ArrayIndex = Entry ? Entry->ArrayIndices[ChildSubObjects] : FDependencyInfo::InvalidCacheIndex;
 		if (ArrayIndex == FDependencyInfo::InvalidCacheIndex)
@@ -185,6 +194,9 @@ private:
 	
 	// Map to track the replicated objects with subObjects or dependencies
 	TMap<FInternalNetRefIndex, FDependencyInfo> DependencyInfos;
+
+	// Objects with a child subobject array. Most objects have none, which this answers without a map lookup.
+	FNetBitArray ObjectsWithChildSubObjectsArray;
 
 	// Storage for child subobjects and dependent parent objects
 	TSparseArray<FInternalNetIndexArray> DependentObjectsStorage;
