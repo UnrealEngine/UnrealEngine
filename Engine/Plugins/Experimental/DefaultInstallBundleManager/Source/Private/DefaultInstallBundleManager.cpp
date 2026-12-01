@@ -177,6 +177,15 @@ static FAutoConsoleVariableRef CVarOrderIndependentContentStateMerge(TEXT("Insta
 	bOrderIndependentContentStateMerge,
 	TEXT("When true, GetContentState reports the least installed state across bundle sources for each bundle. When false, uses the legacy merge, which can report NeedsUpdate for a bundle that one source reports as NotInstalled, depending on the order sources answer in."));
 
+/**
+ * Returns true if an on-demand mount was deferred rather than failed. The container stays registered with
+ * IoStoreOnDemand and mounts once the dependency becomes available.
+ */
+static bool IsPending(EIoErrorCode ErrorCode)
+{
+	return ErrorCode == EIoErrorCode::PendingEncryptionKey || ErrorCode == EIoErrorCode::PendingHostGroup;
+}
+
 FDefaultInstallBundleManager::EBundleState FDefaultInstallBundleManager::GetBundleStatus(const FBundleInfo& BundleInfo) const
 {
 	return BundleInfo.GetBundleStatus(*this);
@@ -1481,15 +1490,19 @@ void FDefaultInstallBundleManager::UpdateBundleSourceComplete(TSharedRef<IInstal
 		return A.Key > B.Key;
 	});
 
-	if (BundleInfo.bContainsIoStoreOnDemandTocs)
+	// OnDemandMountArgs are only gathered while the request is succeeding, so a failed or canceled request has none
+	if (Request->Result == EInstallBundleResult::OK)
 	{
-		ensureMsgf(!Request->OnDemandMountArgs.IsEmpty(),
-			TEXT("Expected OnDemandMountArgs for bundle %s, check that your bundles sources are configured to match the data being installed. This could also be caused by improper ini settings or CVars."), *Request->BundleName.ToString());
-	}
-	else
-	{
-		ensureMsgf(Request->OnDemandMountArgs.IsEmpty(),
-			TEXT("Unexpected OnDemandMountArgs for bundle %s, check that your bundles sources are configured to match the data being installed. This could also be caused by improper ini settings or CVars."), *Request->BundleName.ToString());
+		if (BundleInfo.bContainsIoStoreOnDemandTocs)
+		{
+			ensureMsgf(!Request->OnDemandMountArgs.IsEmpty(),
+				TEXT("Expected OnDemandMountArgs for bundle %s, check that your bundles sources are configured to match the data being installed. This could also be caused by improper ini settings or CVars."), *Request->BundleName.ToString());
+		}
+		else
+		{
+			ensureMsgf(Request->OnDemandMountArgs.IsEmpty(),
+				TEXT("Unexpected OnDemandMountArgs for bundle %s, check that your bundles sources are configured to match the data being installed. This could also be caused by improper ini settings or CVars."), *Request->BundleName.ToString());
+		}
 	}
 
 	// If there are no content paths, its likely this is a chunk that doesn't exist on the current platfrom, so set bContainsChunks true.
@@ -1905,7 +1918,8 @@ void FDefaultInstallBundleManager::MountPaks(FContentRequestRef Request)
 
 				for (const UE::IoStore::FOnDemandMountResult& MountResult : Results)
 				{
-					if (!MountResult.Status.IsOk() && MountResult.Status.GetErrorCode() != EIoErrorCode::PendingEncryptionKey)
+					// A dependency that never becomes available still fails the install in GetContainersForInstall
+					if (!MountResult.Status.IsOk() && !IsPending(MountResult.Status.GetErrorCode()))
 					{
 						FString StatusString = MountResult.Status.ToString();
 

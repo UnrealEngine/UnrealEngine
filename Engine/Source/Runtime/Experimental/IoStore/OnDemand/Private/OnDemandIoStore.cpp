@@ -2290,6 +2290,9 @@ void FOnDemandIoStore::OnEncryptionKeyAdded(const FGuid& Id, const FAES::FAESKey
 void FOnDemandIoStore::OnHostGroupRegistered(const FName& HostGroup)
 {
 	TUniqueLock Lock(ContainerMutex);
+
+	bool bMountedContainers = false;
+
 	for (FSharedOnDemandContainer& Container : Containers)
 	{
 		if (!EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::PendingHostGroup) || Container->HostGroupName != HostGroup)
@@ -2300,6 +2303,13 @@ void FOnDemandIoStore::OnHostGroupRegistered(const FName& HostGroup)
 		Private::LogMounted(Container);
 		EnumRemoveFlags(Container->Flags, EOnDemandContainerFlags::PendingHostGroup);
 		EnumAddFlags(Container->Flags, EOnDemandContainerFlags::Mounted);
+		bMountedContainers = true;
+	}
+
+	// The package store only picks up newly mounted containers when told to update
+	if (bMountedContainers && bInstallCacheDisabled == false && ensureMsgf(PackageStoreBackend, TEXT("PackageStoreBackend is null, is this a prefork server?")))
+	{
+		PackageStoreBackend->NeedsUpdate();
 	}
 }
 
