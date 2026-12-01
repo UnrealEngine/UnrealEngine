@@ -30,7 +30,6 @@ FSlateTextLayout::FSlateTextLayout(SWidget* InOwner, FTextBlockStyle InDefaultTe
 	, Children(InOwner, false)
 	, bIsPassword(false)
 	, FontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy::DoNotPaint)
-	, bReportCulledContent(false)
 {
 
 }
@@ -180,7 +179,7 @@ int32 FSlateTextLayout::OnPaint( const FPaintArgs& Args, const FGeometry& Allott
 		const TConstArrayView<FLineView> CandidateLineViews(LineViews.GetData(), LineToDisplayNum);
 		FirstLineIndexToDisplay = Algo::LowerBoundBy(CandidateLineViews, ContentSpaceViewTop, &FLineView::GetBottomOffset);
 		const int32 VisibleLineToDisplayNum = Algo::UpperBoundBy(CandidateLineViews, ContentSpaceViewBottom, &FLineView::OffsetY);
-		if (bReportCulledContent && (FirstLineIndexToDisplay > 0 || VisibleLineToDisplayNum < LineToDisplayNum))
+		if (FirstLineIndexToDisplay > 0 || VisibleLineToDisplayNum < LineToDisplayNum)
 		{
 			OutDrawElements.NotifyContentCulledInOnPaint();
 		}
@@ -197,10 +196,7 @@ int32 FSlateTextLayout::OnPaint( const FPaintArgs& Args, const FGeometry& Allott
 		if (!IsAtLeastPartiallyVisible(LineDisplayOffset + FVector2f(0.f, LineView.OffsetY), LineView.Size))
 		{
 			// Let the render transform fast path know this text left content out, it can't be restored by moving cached drawing.
-			if (bReportCulledContent)
-			{
-				OutDrawElements.NotifyContentCulledInOnPaint();
-			}
+			OutDrawElements.NotifyContentCulledInOnPaint();
 			continue;
 		}
 		const FGeometry LineAdjustedGeometry = AllottedGeometry.MakeChild(AllottedGeometry.GetLocalSize() - LineDisplayOffset,
@@ -303,10 +299,7 @@ int32 FSlateTextLayout::OnPaint( const FPaintArgs& Args, const FGeometry& Allott
 			const TSharedRef< ILayoutBlock >& Block = LineView.Blocks[BlockIndex];
 			if (!IsBlockAtLeastPartiallyVisible(BlockIndex))
 			{
-				if (bReportCulledContent)
-				{
-					OutDrawElements.NotifyContentCulledInOnPaint();
-				}
+				OutDrawElements.NotifyContentCulledInOnPaint();
 				continue;
 			}
 
@@ -574,9 +567,4 @@ EFontFacesLoadingPaintPolicy FSlateTextLayout::GetFontFacesLoadingPaintPolicy() 
 void FSlateTextLayout::SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy)
 {
 	FontFacesLoadingPaintPolicy = InFontFacesLoadingPaintPolicy;
-}
-
-void FSlateTextLayout::SetReportCulledContent(bool bInReportCulledContent)
-{
-	bReportCulledContent = bInReportCulledContent;
 }
