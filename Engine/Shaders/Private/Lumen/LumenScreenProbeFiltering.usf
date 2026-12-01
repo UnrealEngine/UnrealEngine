@@ -89,7 +89,7 @@ void ScreenProbeCompositeTracesWithScatterCS(
 				#define DITHER_TRACE_DIRECTIONS 1
 				#if DITHER_TRACE_DIRECTIONS
 					{
-						uint2 ScreenProbeScreenPosition = GetScreenProbeScreenPosition(ScreenProbeIndex);
+						uint2 ScreenProbeScreenPosition = GetScreenProbeScreenPosition(ScreenProbeAtlasCoord, ScreenProbeIndex);
 						uint2 ScreenTileCoord = GetScreenTileCoord(ScreenProbeScreenPosition);
 						float2 ProbeTexelCenter = GetProbeTexelCenter(ScreenTileCoord);
 
@@ -203,11 +203,11 @@ void ScreenProbeTemporallyAccumulateTraceRadianceCS(
 	uint3 DispatchThreadId : SV_DispatchThreadID,
 	uint3 GroupThreadId : SV_GroupThreadID)
 {
-	uint2 ScreenProbeAtlasCoord = DispatchThreadId.xy / ScreenProbeGatherOctahedronResolution;
+	uint2 ScreenProbeAtlasCoord = DispatchThreadId.xy >> ScreenProbeGatherOctahedronResolutionShift;
 	uint2 ProbeTexelCoord = DispatchThreadId.xy - ScreenProbeAtlasCoord * ScreenProbeGatherOctahedronResolution;
 	uint ScreenProbeIndex = ScreenProbeAtlasCoord.y * ScreenProbeAtlasViewSize.x + ScreenProbeAtlasCoord.x;
 
-	uint2 ScreenProbeScreenPosition = GetScreenProbeScreenPosition(ScreenProbeIndex);
+	uint2 ScreenProbeScreenPosition = GetScreenProbeScreenPosition(ScreenProbeAtlasCoord, ScreenProbeIndex);
 
 	if (ScreenProbeIndex < GetNumScreenProbes() && ScreenProbeAtlasCoord.x < ScreenProbeAtlasViewSize.x)
 	{
@@ -233,8 +233,7 @@ void ScreenProbeTemporallyAccumulateTraceRadianceCS(
 			}
 			else
 			{
-				uint HistoryTemporalIndex = (FixedJitterIndex < 0 ? (View.StateFrameIndexMod8 + 7) % 8 : FixedJitterIndex);
-				float2 UnclampedHistoryScreenProbeCoord = GetScreenTileCoordFromScreenUV(HistoryScreenUV, HistoryTemporalIndex /*SCREEN_TEMPORAL_INDEX*/);
+				float2 UnclampedHistoryScreenProbeCoord = GetScreenTileCoordFromScreenUV(HistoryScreenUV, ScreenProbeHistoryTileJitter);
 
 				for (float Y = 0; Y < 2; Y++)
 				{
@@ -323,11 +322,8 @@ void GatherNeighborRadiance(
 			for (uint AdaptiveProbeListIndex = 0; AdaptiveProbeListIndex < NumAdaptiveProbes; AdaptiveProbeListIndex++)
 			{
 				uint2 AdaptiveProbeCoord = GetAdaptiveProbeCoord(NeighborScreenTileCoord, AdaptiveProbeListIndex);
-				uint AdaptiveProbeIndex = ScreenTileAdaptiveProbeIndices[AdaptiveProbeCoord];
-				uint ScreenProbeIndex = AdaptiveProbeIndex + NumUniformScreenProbes;
-
-				uint2 NewNeighborScreenProbeScreenPosition = GetScreenProbeScreenPosition(ScreenProbeIndex);
-				uint2 NewNeighborScreenProbeAtlasCoord = uint2(ScreenProbeIndex % ScreenProbeAtlasViewSize.x, ScreenProbeIndex / ScreenProbeAtlasViewSize.x);
+				uint2 NewNeighborScreenProbeAtlasCoord = ScreenTileAdaptiveProbeAtlasCoords[AdaptiveProbeCoord];
+				uint2 NewNeighborScreenProbeScreenPosition = DecodeScreenProbeData(AdaptiveScreenProbeData[GetAdaptiveProbeIndex(NewNeighborScreenProbeAtlasCoord)]);
 				float NewNeighborSceneDepth = GetScreenProbeDepth(NewNeighborScreenProbeAtlasCoord);
 				float NewPositionWeight = GetFilterPositionWeight(NewNeighborSceneDepth, SceneDepth);
 
@@ -389,11 +385,11 @@ void ScreenProbeFilterGatherTracesCS(
 	uint3 DispatchThreadId : SV_DispatchThreadID,
 	uint3 GroupThreadId : SV_GroupThreadID)
 {
-	uint2 ScreenProbeAtlasCoord = DispatchThreadId.xy / ScreenProbeGatherOctahedronResolution;
+	uint2 ScreenProbeAtlasCoord = DispatchThreadId.xy >> ScreenProbeGatherOctahedronResolutionShift;
 	uint2 ProbeTexelCoord = DispatchThreadId.xy - ScreenProbeAtlasCoord * ScreenProbeGatherOctahedronResolution;
 	uint ScreenProbeIndex = ScreenProbeAtlasCoord.y * ScreenProbeAtlasViewSize.x + ScreenProbeAtlasCoord.x;
 
-	uint2 ScreenProbeScreenPosition = GetScreenProbeScreenPosition(ScreenProbeIndex);
+	uint2 ScreenProbeScreenPosition = GetScreenProbeScreenPosition(ScreenProbeAtlasCoord, ScreenProbeIndex);
 	uint2 ScreenTileCoord = GetScreenTileCoord(ScreenProbeScreenPosition);
 
 	if (ScreenProbeIndex < GetNumScreenProbes() && ScreenProbeAtlasCoord.x < ScreenProbeAtlasViewSize.x)

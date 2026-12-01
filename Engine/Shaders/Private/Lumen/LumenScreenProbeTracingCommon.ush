@@ -172,7 +172,7 @@ FProbeRayDistance ReadTraceHit(uint2 TraceBufferCoord)
 	return DecodeProbeRayDistance(TraceHit[TraceBufferCoord].x);
 }
 
-void ReadTraceTexel(uint DispatchThreadId, out uint ScreenProbeIndex, out uint2 TraceTexelCoord)
+void ReadTraceTexel(uint DispatchThreadId, out uint2 ScreenProbeAtlasCoord, out uint2 TraceTexelCoord)
 {
-	DecodeScreenProbeTraceTexel(CompactedTraceTexelData[DispatchThreadId], ScreenProbeIndex, TraceTexelCoord);
+	DecodeScreenProbeTraceTexel(CompactedTraceTexelData[DispatchThreadId], ScreenProbeAtlasCoord, TraceTexelCoord);
 }

@@ -71,16 +71,13 @@ void ScreenProbeGatherDebugCS(
 			for (uint AdaptiveProbeListIndex = 0; AdaptiveProbeListIndex < NumAdaptiveProbes; AdaptiveProbeListIndex++)
 			{
 				uint2 AdaptiveProbeCoord = GetAdaptiveProbeCoord(ScreenTileCoord, AdaptiveProbeListIndex);
-				uint AdaptiveProbeIndex = ScreenTileAdaptiveProbeIndices[AdaptiveProbeCoord];
-				uint ScreenProbeIndex = AdaptiveProbeIndex + NumUniformScreenProbes;
-
-				uint2 ScreenProbeScreenPosition = GetScreenProbeScreenPosition(ScreenProbeIndex);
+				uint2 ScreenProbeAtlasCoord = ScreenTileAdaptiveProbeAtlasCoords[AdaptiveProbeCoord];
+				uint2 ScreenProbeScreenPosition = DecodeScreenProbeData(AdaptiveScreenProbeData[GetAdaptiveProbeIndex(ScreenProbeAtlasCoord)]);
 
 				if (all(ScreenProbeScreenPosition == ScreenCoord) && bVisualizeAdaptive)
 				{
 					if (bVisualizeNormals)
 					{
-						uint2 ScreenProbeAtlasCoord = uint2(ScreenProbeIndex % ScreenProbeAtlasViewSize.x, ScreenProbeIndex / ScreenProbeAtlasViewSize.x);
 						float2 ProbeScreenUV = GetScreenUVFromScreenProbePosition(ScreenProbeScreenPosition);
 						float ProbeSceneDepth = GetScreenProbeDepth(ScreenProbeAtlasCoord);
 						float3 ProbeWorldNormal = GetScreenProbeNormal(ScreenProbeAtlasCoord);
