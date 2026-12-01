@@ -42,7 +42,7 @@ FUnixRecvMulti::FUnixRecvMulti(ISocketSubsystem* SocketSubsystem, int32 InMaxNum
 		FInternetAddrBSD* CurBSDAddr = (FInternetAddrBSD*)CurPacket.Source.Get();
 
 		CurInnerHeader.msg_name = CurBSDAddr->GetRawAddr();
-		CurInnerHeader.msg_namelen = CurBSDAddr->GetStorageSize();
+		CurInnerHeader.msg_namelen = sizeof(sockaddr_storage);
 		CurInnerHeader.msg_iov = &CurBufferMap;
 		CurInnerHeader.msg_iovlen = 1;
 		CurInnerHeader.msg_control = (bRetrieveTimestamps ? &RawTimestampData[i * TimestampControlMsgSize] : nullptr);;
@@ -128,6 +128,12 @@ bool FSocketUnix::RecvMulti(FRecvMulti& MultiData, ESocketReceiveFlags::Type Fla
 	FUnixRecvMulti& UnixMultiData = (FUnixRecvMulti&)MultiData;
 	mmsghdr* Headers = UnixMultiData.Headers.Get();
 	const int TranslatedFlags = TranslateFlags(Flags);
+	// recvmmsg writes the received length back to msg_namelen; a shorter one would truncate the next address. Only the entries the last call
+	// filled have changed.
+	for (int32 Index = 0; Index < UnixMultiData.NumPackets; ++Index)
+	{
+		Headers[Index].msg_hdr.msg_namelen = sizeof(sockaddr_storage);
+	}
 	int NumPacketsRead = recvmmsg(Socket, Headers, UnixMultiData.MaxNumPackets, TranslatedFlags, nullptr);
 
 	bSuccess = NumPacketsRead > 0;
