@@ -23,8 +23,9 @@ struct FWERecordedInput
 	int32 MouseButtonUpCount = 0;
 	int32 MouseDoubleClickCount = 0;
 	FModifierKeysState LastMouseButtonDownModifiers;
+	FModifierKeysState LastMouseButtonUpModifiers;
 
-	/** Slate's global modifier state during the last button down, which widgets not reading their event rely on. */
+	/** What Slate reported as the modifier keys during the last button down, which widgets not reading their event rely on. */
 	FModifierKeysState LastMouseButtonDownGlobalModifiers;
 	int32 MouseMoveCount = 0;
 	FVector2D LastMouseMovePosition = FVector2D::ZeroVector;
@@ -73,6 +74,9 @@ struct FWERecordedInput
 	int32 TouchEndCount = 0;
 	int32 LastTouchPointerIndex = INDEX_NONE;
 	FVector2D LastTouchPosition = FVector2D::ZeroVector;
+
+	/** What Slate reported as the modifier keys during the last touch start. */
+	FModifierKeysState LastTouchStartGlobalModifiers;
 };
 
 /** What a recorder with bStartsDragDrop set carries, and the only thing recorders accept as a drop. */
@@ -101,6 +105,11 @@ public:
 
 	/** Called from OnAnalogValueChanged, for tests that act while an analog event is being handled. */
 	TFunction<void()> OnAnalog;
+
+	/** Called from OnMouseButtonDown, OnMouseButtonUp and an OnMouseMove with a button held, for tests that act while one is being handled. */
+	TFunction<void()> OnButtonDown;
+	TFunction<void()> OnButtonUp;
+	TFunction<void()> OnPressedMove;
 
 	//~ SWidget
 	virtual bool SupportsKeyboardFocus() const override;

@@ -25,10 +25,9 @@ enum class EWidgetExecutorMouseButton : uint8
 };
 
 /**
- * Modifier keys held during an action. They travel in the events sent, so a widget reading them from its event sees
- * them. A widget asking Slate for the global modifier state instead (FSlateApplication::GetModifierKeys) does not,
- * and acts as on a plain action while the result still reads Handled, eg: the Shift+click secondary sort of a list
- * header, or the selection modifiers of a graph node.
+ * Modifier keys held during an action, on top of the ones KeyDown holds. They travel in the events sent, and Slate
+ * reports them (FSlateApplication::GetModifierKeys) while each event is handled, for the widgets that ask it rather
+ * than their event, eg: the Shift+click secondary sort of a list header, or the selection modifiers of a graph node.
  */
 USTRUCT(meta = (PythonType))
 struct FWidgetExecutorModifierKeys
@@ -74,6 +73,37 @@ struct FWidgetExecutorNormalizedPoint
 	/** Optional. Default 0.5. 0 = top edge, 0.5 = center, 1 = bottom edge. */
 	UPROPERTY(meta = (PythonReadWrite))
 	float Y = 0.5f;
+};
+
+/**
+ * Where a pointer tool acts: a point in a widget, or a point on the screen when no widget is named. A target with
+ * no Ref and ScreenPosition left at (0, 0) is unset, which is refused where a target is required, and means none
+ * where it is optional (eg: the End of a Drag).
+ */
+USTRUCT(meta = (PythonType))
+struct FWidgetExecutorPointerTarget
+{
+	GENERATED_BODY()
+
+	/** Optional. Default None, which targets ScreenPosition instead. Widget to act on, from a Widget Finder query result. */
+	UPROPERTY(meta = (PythonReadWrite))
+	FName Ref;
+
+	/** Optional. Default the center. Where in Ref to act. Ignored when Ref is None. */
+	UPROPERTY(meta = (PythonReadWrite))
+	FWidgetExecutorNormalizedPoint Position;
+
+	/**
+	 * Optional. Default (0, 0). Desktop-space point in screen pixels, used when Ref is None. It must be on a window,
+	 * and whatever widget is there receives the input.
+	 */
+	UPROPERTY(meta = (PythonReadWrite))
+	FVector2D ScreenPosition = FVector2D::ZeroVector;
+
+	bool IsSet() const
+	{
+		return !Ref.IsNone() || !ScreenPosition.IsZero();
+	}
 };
 
 /** Whether a call that sends no input ran and, when it did not, why, so an agent can self-correct. */
@@ -215,9 +245,9 @@ struct FWidgetExecutorClickRequest
 {
 	GENERATED_BODY()
 
-	/** Required. Widget to click, from a Widget Finder query result. */
+	/** Required. What to click. */
 	UPROPERTY(meta = (PythonReadWrite))
-	FName Ref;
+	FWidgetExecutorPointerTarget Target;
 
 	/** Optional. Default Left. */
 	UPROPERTY(meta = (PythonReadWrite))
@@ -230,10 +260,6 @@ struct FWidgetExecutorClickRequest
 	/** Optional. Default none. Held during the click. */
 	UPROPERTY(meta = (PythonReadWrite))
 	FWidgetExecutorModifierKeys Modifiers;
-
-	/** Optional. Default the center. Where in the widget to click. */
-	UPROPERTY(meta = (PythonReadWrite))
-	FWidgetExecutorNormalizedPoint Position;
 
 	/** Optional. Default false. Tap with a finger instead, for touch-only widgets. Button, bDoubleClick and Modifiers are then ignored. */
 	UPROPERTY(meta = (PythonReadWrite))
@@ -253,13 +279,10 @@ struct FWidgetExecutorHoverRequest
 {
 	GENERATED_BODY()
 
-	/** Required. Widget to hover. */
+	/** Required. What to hover. */
 	UPROPERTY(meta = (PythonReadWrite))
-	FName Ref;
+	FWidgetExecutorPointerTarget Target;
 
-	/** Optional. Default the center. Where in the widget to hover. */
-	UPROPERTY(meta = (PythonReadWrite))
-	FWidgetExecutorNormalizedPoint Position;
 };
 
 /** Inputs to Scroll. */
@@ -268,9 +291,9 @@ struct FWidgetExecutorScrollRequest
 {
 	GENERATED_BODY()
 
-	/** Required. Widget to scroll over. */
+	/** Required. What to scroll over. */
 	UPROPERTY(meta = (PythonReadWrite))
-	FName Ref;
+	FWidgetExecutorPointerTarget Target;
 
 	/**
 	 * Optional. Default -3. Wheel notches: positive scrolls up or zooms in, negative down or out, clamped to 100 either
@@ -291,9 +314,6 @@ struct FWidgetExecutorScrollRequest
 	UPROPERTY(meta = (PythonReadWrite))
 	FWidgetExecutorModifierKeys Modifiers;
 
-	/** Optional. Default the center. Where in the widget to scroll. */
-	UPROPERTY(meta = (PythonReadWrite))
-	FWidgetExecutorNormalizedPoint Position;
 };
 
 /** Inputs to Drag. */
@@ -302,13 +322,16 @@ struct FWidgetExecutorDragRequest
 {
 	GENERATED_BODY()
 
-	/** Required. Widget to press on. */
+	/** Required. Where to press. */
 	UPROPERTY(meta = (PythonReadWrite))
-	FName StartRef;
+	FWidgetExecutorPointerTarget Start;
 
-	/** Optional. Default None, which drags StartRef itself by MoveBy and Waypoints (eg: a splitter or slider). Widget to drop on. */
+	/**
+	 * Optional. Default unset, which drags Start itself by MoveBy and Waypoints (eg: a splitter or slider). Where to
+	 * drop, eg: Position.Y = 0.1 against the top edge of a widget.
+	 */
 	UPROPERTY(meta = (PythonReadWrite))
-	FName EndRef;
+	FWidgetExecutorPointerTarget End;
 
 	/** Optional. Default Left. Held for the whole drag. Right or Middle pans many graph panels. */
 	UPROPERTY(meta = (PythonReadWrite))
@@ -318,21 +341,13 @@ struct FWidgetExecutorDragRequest
 	UPROPERTY(meta = (PythonReadWrite))
 	FWidgetExecutorModifierKeys Modifiers;
 
-	/** Optional. Default the center. Where in the source widget to press. */
-	UPROPERTY(meta = (PythonReadWrite))
-	FWidgetExecutorNormalizedPoint StartPosition;
-
-	/** Optional. Default the center. Where in the target widget to drop (eg: Y = 0.1 against its top edge). Ignored when EndRef is None. */
-	UPROPERTY(meta = (PythonReadWrite))
-	FWidgetExecutorNormalizedPoint EndPosition;
-
 	/** Optional. Default (0, 0). Screen pixels added to the drop point, positive X = right, positive Y = down. */
 	UPROPERTY(meta = (PythonReadWrite))
 	FVector2D MoveBy = FVector2D::ZeroVector;
 
 	/**
 	 * Optional. Default empty, at most 64. Screen-pixel offsets from the press point, visited in order before the drop
-	 * point, for paths a straight line would not take (eg: around an obstacle). With EndRef None and no MoveBy, the
+	 * point, for paths a straight line would not take (eg: around an obstacle). With End unset and no MoveBy, the
 	 * drag releases at the last one.
 	 */
 	UPROPERTY(meta = (PythonReadWrite))
@@ -351,7 +366,8 @@ struct FWidgetExecutorDragRequest
 
 	/**
 	 * Optional. Default 0, at most 60. Seconds the pointer takes from the press point to the drop point, through the
-	 * waypoints. 0 moves one step of about 16 pixels per frame, so the time taken depends on the distance and the frame rate.
+	 * waypoints. 0 moves one step per frame, so the time taken depends on the path and the frame rate. A step is about
+	 * 16 pixels, and longer on a leg over 384 pixels, since a leg takes at most 24 steps.
 	 */
 	UPROPERTY(meta = (PythonReadWrite))
 	double TravelDurationSeconds = 0.0;
@@ -438,7 +454,10 @@ struct FWidgetExecutorKeyRequest
 {
 	GENERATED_BODY()
 
-	/** Required. Key name with optional modifier prefixes, as for PressKey. KeyUp must name a key KeyDown pressed, and is refused otherwise. */
+	/**
+	 * Required. Key name with optional modifier prefixes, as for PressKey. KeyUp must name a key that is held, by
+	 * KeyDown or by a PressKey still running, and is refused otherwise.
+	 */
 	UPROPERTY(meta = (PythonReadWrite))
 	FString Key;
 
@@ -487,17 +506,9 @@ struct FWidgetExecutorMouseMoveRequest
 {
 	GENERATED_BODY()
 
-	/** Optional. Default None, which moves to ScreenPosition instead. Widget to move over. */
+	/** Required. Where to move the pointer. */
 	UPROPERTY(meta = (PythonReadWrite))
-	FName Ref;
-
-	/** Optional. Default the center. Where in Ref to move to. Ignored when Ref is None. */
-	UPROPERTY(meta = (PythonReadWrite))
-	FWidgetExecutorNormalizedPoint Position;
-
-	/** Optional. Default (0, 0). Desktop-space point in screen pixels, used when Ref is None. */
-	UPROPERTY(meta = (PythonReadWrite))
-	FVector2D ScreenPosition = FVector2D::ZeroVector;
+	FWidgetExecutorPointerTarget Target;
 
 	/** Optional. Default none. Held during the move. */
 	UPROPERTY(meta = (PythonReadWrite))
@@ -510,9 +521,9 @@ struct FWidgetExecutorMouseDownRequest
 {
 	GENERATED_BODY()
 
-	/** Optional. Default None, which presses at ScreenPosition instead, on whatever widget is there. Widget to press on. */
+	/** Required. What to press on. */
 	UPROPERTY(meta = (PythonReadWrite))
-	FName Ref;
+	FWidgetExecutorPointerTarget Target;
 
 	/** Optional. Default Left. */
 	UPROPERTY(meta = (PythonReadWrite))
@@ -522,13 +533,6 @@ struct FWidgetExecutorMouseDownRequest
 	UPROPERTY(meta = (PythonReadWrite))
 	FWidgetExecutorModifierKeys Modifiers;
 
-	/** Optional. Default the center. Where in Ref to press. Ignored when Ref is None. */
-	UPROPERTY(meta = (PythonReadWrite))
-	FWidgetExecutorNormalizedPoint Position;
-
-	/** Optional. Default (0, 0). Desktop-space point in screen pixels, used when Ref is None. It must be on a window. */
-	UPROPERTY(meta = (PythonReadWrite))
-	FVector2D ScreenPosition = FVector2D::ZeroVector;
 };
 
 /** Inputs to MouseUp. */
@@ -552,17 +556,9 @@ struct FWidgetExecutorTouchRequest
 {
 	GENERATED_BODY()
 
-	/** Optional. Default None, which touches ScreenPosition instead. Widget to touch. */
+	/** Required. What to touch. */
 	UPROPERTY(meta = (PythonReadWrite))
-	FName Ref;
-
-	/** Optional. Default the center. Where in Ref to touch. Ignored when Ref is None. */
-	UPROPERTY(meta = (PythonReadWrite))
-	FWidgetExecutorNormalizedPoint Position;
-
-	/** Optional. Default (0, 0). Desktop-space point in screen pixels, used when Ref is None. */
-	UPROPERTY(meta = (PythonReadWrite))
-	FVector2D ScreenPosition = FVector2D::ZeroVector;
+	FWidgetExecutorPointerTarget Target;
 
 	/** Optional. Default 0. Finger 0..9. Several fingers can be down at once on different indices. */
 	UPROPERTY(meta = (PythonReadWrite))

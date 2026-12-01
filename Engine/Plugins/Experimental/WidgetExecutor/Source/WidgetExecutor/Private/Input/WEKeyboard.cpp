@@ -140,7 +140,7 @@ namespace UE::WidgetExecutor::Private
 			Key.SlateUserIndex);
 		if (!bDown)
 		{
-			FScopedInputCapture Capture(EInputStep::KeyUp);
+			FScopedInputCapture Capture(EInputStep::KeyUp, Key.Modifiers);
 			const bool bReleaseHandled = SlateApp.ProcessKeyUpEvent(KeyEvent);
 			Capture.SetProcessResult(bReleaseHandled);
 			return bReleaseHandled;
@@ -148,7 +148,7 @@ namespace UE::WidgetExecutor::Private
 
 		bool bHandled = false;
 		{
-			FScopedInputCapture Capture(EInputStep::Key);
+			FScopedInputCapture Capture(EInputStep::Key, Key.Modifiers);
 			bHandled = SlateApp.ProcessKeyDownEvent(KeyEvent);
 			Capture.SetProcessResult(bHandled);
 		}
@@ -168,7 +168,7 @@ namespace UE::WidgetExecutor::Private
 
 			if (const TCHAR* Character = KeyToCharacter.Find(Key.Key))
 			{
-				FScopedInputCapture Capture(EInputStep::Char);
+				FScopedInputCapture Capture(EInputStep::Char, Key.Modifiers);
 				const bool bCharHandled = SlateApp.ProcessKeyCharEvent(FCharacterEvent(*Character, Key.Modifiers, Key.SlateUserIndex, bRepeat));
 				Capture.SetProcessResult(bCharHandled);
 				bHandled |= bCharHandled;
@@ -275,16 +275,20 @@ namespace UE::WidgetExecutor::Private
 		FInputCaptureLog Log;
 		bool bPressed = false;
 
+		/** The hold this call has on the key while it is down. A later hold of the same key has another id. */
+		uint32 HoldId = 0;
+
 		/**
 		 * Sends the release, unless something already did: the key is tracked as held while it is down, so
-		 * ReleaseHeldInput, KeyUp, the watchdog and the end of PIE release it too.
+		 * ReleaseHeldInput, KeyUp, the watchdog and the end of PIE release it too. A hold something started on the
+		 * same key since then is not this call's to end.
 		 */
 		void Release()
 		{
 			const TSharedPtr<FHeldInput> Held = HeldInput.Pin();
 			const bool bSendRelease = bPressed && Held.IsValid() && FSlateApplication::IsInitialized();
 			bPressed = false;
-			if (bSendRelease && Held->ForgetKey(Key))
+			if (bSendRelease && Held->IsKeyHeldBy(Key, HoldId) && Held->ForgetKey(Key))
 			{
 				FScopedInputCaptureLog LogScope(Log);
 				SendKey(Held->WithHeldModifiers(Key), /*bDown*/ false);
@@ -400,7 +404,7 @@ int32 UWidgetExecutorSubsystem::StartType(const FWidgetExecutorTypeRequest& Requ
 				{
 					break;
 				}
-				FScopedInputCapture Capture(EInputStep::Char);
+				FScopedInputCapture Capture(EInputStep::Char, NoModifiers);
 				Capture.SetProcessResult(Application.ProcessKeyCharEvent(FCharacterEvent(Character, NoModifiers, Request.UserIndex,
 					/*bIsRepeat*/ false)));
 				++SentCount;
@@ -411,11 +415,11 @@ int32 UWidgetExecutorSubsystem::StartType(const FWidgetExecutorTypeRequest& Requ
 			if (Request.bSubmit && SentCount == Request.Text.Len() && !bSubmitSkipped)
 			{
 				{
-					FScopedInputCapture Capture(EInputStep::Key);
+					FScopedInputCapture Capture(EInputStep::Key, NoModifiers);
 					Capture.SetProcessResult(Application.ProcessKeyDownEvent(FKeyEvent(EKeys::Enter, NoModifiers, Request.UserIndex,
 						/*bIsRepeat*/ false, 0, 0)));
 				}
-				FScopedInputCapture Capture(EInputStep::KeyUp);
+				FScopedInputCapture Capture(EInputStep::KeyUp, NoModifiers);
 				Capture.SetProcessResult(Application.ProcessKeyUpEvent(FKeyEvent(EKeys::Enter, NoModifiers, Request.UserIndex, /*bIsRepeat*/ false, 0,
 					0)));
 			}
@@ -529,10 +533,7 @@ int32 UWidgetExecutorSubsystem::StartPressKey(const FWidgetExecutorPressKeyReque
 			 * Modifier keys KeyDown holds for the user are down for the press, as with "Ctrl+" prefixes. The key
 			 * itself is recorded as held before routing, as KeyDown does, so a modifier's own press reports it down.
 			 */
-			if (FHeldInput::FindKey(Held->Keys, Press->Key) == INDEX_NONE)
-			{
-				Held->Keys.Add(Press->Key);
-			}
+			Press->HoldId = Held->HoldKey(Press->Key);
 			Press->Pressed = Held->WithHeldModifiers(Press->Key);
 			Press->ReleaseTime = FPlatformTime::Seconds() + Press->DurationSeconds;
 			Press->bPressed = true;
@@ -548,7 +549,7 @@ int32 UWidgetExecutorSubsystem::StartPressKey(const FWidgetExecutorPressKeyReque
 		}
 
 		// Ends early once something else released the key, eg: ReleaseHeldInput.
-		const bool bStillHeld = FHeldInput::FindKey(Held->Keys, Press->Key) != INDEX_NONE;
+		const bool bStillHeld = Held->IsKeyHeldBy(Press->Key, Press->HoldId);
 		if (bStillHeld && FPlatformTime::Seconds() < Press->ReleaseTime)
 		{
 			return false;

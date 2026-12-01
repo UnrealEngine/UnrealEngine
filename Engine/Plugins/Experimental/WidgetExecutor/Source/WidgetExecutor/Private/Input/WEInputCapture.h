@@ -5,6 +5,8 @@
 #include "Containers/Array.h"
 #include "CoreTypes.h"
 #include "Delegates/IDelegateInstance.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Input/Events.h"
 #include "Misc/Optional.h"
 #include "Misc/CoreMiscDefines.h"
 #include "Templates/SharedPointer.h"
@@ -95,6 +97,11 @@ namespace UE::WidgetExecutor::Private
 	 * (eg: gamepad), and a CommonUI button may only take focus from a click. Slate also clears the hover of whatever
 	 * is under the pointer on its next tick, since it only looks under the cursor of an active application, and a
 	 * button that is no longer hovered does not click when its press is released.
+	 *
+	 * A preprocessor may turn the setting off while it handles the input, as Fortnite does on every input method
+	 * change, which the plugin's own press triggers from gamepad mode. Slate would then refuse the capture a button
+	 * asks for, so a preprocessor registered after every other one turns it back on before Slate routes each event.
+	 * A setting turned off at any point stays off once the last instance ends, since the game chose it.
 	 */
 	class FScopedInactiveAppInput
 	{
@@ -117,11 +124,15 @@ namespace UE::WidgetExecutor::Private
 	 * handler sent while handling ours, and are dropped.
 	 *
 	 * Also counts the event while the application is not the foreground one. See FScopedInactiveAppInput.
+	 *
+	 * And makes Slate report the modifier keys the event carries, since many widgets ask the application for them
+	 * rather than their event (eg: the Shift+click secondary sort of a list header).
 	 */
 	class FScopedInputCapture
 	{
 	public:
-		explicit FScopedInputCapture(EInputStep InStep);
+		/** Modifiers are the ones the event sent inside the scope carries. */
+		FScopedInputCapture(EInputStep InStep, const FModifierKeysState& Modifiers);
 		~FScopedInputCapture();
 
 		UE_NONCOPYABLE(FScopedInputCapture)
@@ -145,5 +156,6 @@ namespace UE::WidgetExecutor::Private
 		FScopedInactiveAppInput InactiveAppInput;
 		TArray<FPendingRoute> Pending;
 		FDelegateHandle Handle;
+		FSlateApplication::FScopedModifierKeysOverride ModifierKeysOverride;
 	};
 }

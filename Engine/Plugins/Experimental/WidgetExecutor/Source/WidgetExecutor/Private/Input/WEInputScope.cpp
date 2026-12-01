@@ -3,6 +3,8 @@
 #include "Input/WEInputScope.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SlateUser.h"
+#include "GenericPlatform/GenericApplication.h"
+#include "Input/Reply.h"
 #include "Layout/WidgetPath.h"
 #include "Misc/Optional.h"
 #include "Widgets/SWidget.h"
@@ -34,32 +36,45 @@ namespace UE::WidgetExecutor::Private
 	{
 		TWeakPtr<SWidget> Captor;
 		bool bCursorVisible = true;
+		bool bHighPrecision = false;
 	};
 
 	/** Capture a scope could not restore because its press was still held, handed to RestoreDeferredCapture. */
 	static TOptional<FDeferredCapture> GDeferredCapture;
 
-	static void RestoreSavedCapture(const TWeakPtr<SWidget>& SavedCaptor, bool bSavedCursorVisible)
+	static void RestoreSavedCapture(const FDeferredCapture& Saved)
 	{
-		const TSharedPtr<FSlateUser> CursorUser = FSlateApplication::Get().GetCursorUser();
+		FSlateApplication& SlateApp = FSlateApplication::Get();
+		const TSharedPtr<FSlateUser> CursorUser = SlateApp.GetCursorUser();
 		if (!CursorUser.IsValid() || CursorUser->HasCursorCapture())
 		{
 			return;
 		}
 
-		if (const TSharedPtr<SWidget> Captor = SavedCaptor.Pin())
+		if (const TSharedPtr<SWidget> Captor = Saved.Captor.Pin())
 		{
 			FWidgetPath CaptorPath;
-			if (FSlateApplication::Get().FindPathToWidget(Captor.ToSharedRef(), CaptorPath))
+			if (SlateApp.FindPathToWidget(Captor.ToSharedRef(), CaptorPath))
 			{
-				CursorUser->SetCursorCaptor(Captor.ToSharedRef(), CaptorPath);
+				if (Saved.bHighPrecision)
+				{
+					// Through a reply, as the captor first asked for it: Slate then turns raw mouse input back on with
+					// the capture. Setting the captor alone would leave a game viewport captured without mouse-look.
+					SlateApp.ProcessExternalReply(CaptorPath, FReply::Handled().UseHighPrecisionMouseMovement(Captor.ToSharedRef()),
+						CursorUser->GetUserIndex());
+				}
+				else
+				{
+					CursorUser->SetCursorCaptor(Captor.ToSharedRef(), CaptorPath);
+				}
 			}
 		}
 
-		CursorUser->SetCursorVisibility(bSavedCursorVisible);
+		CursorUser->SetCursorVisibility(Saved.bCursorVisible);
 	}
 
-	FScopedSlateInputRedirect::FScopedSlateInputRedirect(const TSharedRef<SWidget>& TargetWidget)
+	FScopedSlateInputRedirect::FScopedSlateInputRedirect(const TSharedRef<SWidget>& TargetWidget, ECaptureRestore InRestore)
+		: Restore(InRestore)
 	{
 		if (!FSlateApplication::IsInitialized() || !FSlateApplication::Get().GetPressedMouseButtons().IsEmpty())
 		{
@@ -84,8 +99,19 @@ namespace UE::WidgetExecutor::Private
 
 		SavedCaptor = Captor;
 		bSavedCursorVisible = CursorUser->IsCursorVisible();
+		bSavedHighPrecision = FSlateApplication::Get().GetPlatformApplication()->IsUsingHighPrecisionMouseMode();
 
-		CursorUser->ReleaseCursorCapture();
+		// A captor using raw mouse input lets go through a reply, so Slate turns that mode off with the capture, as
+		// for the captor's own release. Left on without capture, Slate would turn it off on its next tick with a warning.
+		FWidgetPath CaptorPath;
+		if (bSavedHighPrecision && FSlateApplication::Get().FindPathToWidget(Captor.ToSharedRef(), CaptorPath))
+		{
+			FSlateApplication::Get().ProcessExternalReply(CaptorPath, FReply::Handled().ReleaseMouseCapture(), CursorUser->GetUserIndex());
+		}
+		if (CursorUser->HasCursorCapture())
+		{
+			CursorUser->ReleaseCursorCapture();
+		}
 		bReleasedCapture = true;
 	}
 
@@ -96,14 +122,16 @@ namespace UE::WidgetExecutor::Private
 			return;
 		}
 
+		const bool bRestoreHighPrecision = bSavedHighPrecision && Restore == ECaptureRestore::CaptorAndMouseMode;
+
 		// Hardware never hands capture back mid-press. Doing so would route the rest of the gesture to the old captor.
 		if (!FSlateApplication::Get().GetPressedMouseButtons().IsEmpty())
 		{
-			GDeferredCapture = FDeferredCapture{ SavedCaptor, bSavedCursorVisible };
+			GDeferredCapture = FDeferredCapture{ SavedCaptor, bSavedCursorVisible, bRestoreHighPrecision };
 			return;
 		}
 
-		RestoreSavedCapture(SavedCaptor, bSavedCursorVisible);
+		RestoreSavedCapture(FDeferredCapture{ SavedCaptor, bSavedCursorVisible, bRestoreHighPrecision });
 	}
 
 	void FScopedSlateInputRedirect::RestoreDeferredCapture()
@@ -115,7 +143,7 @@ namespace UE::WidgetExecutor::Private
 
 		const FDeferredCapture Deferred = MoveTemp(GDeferredCapture.GetValue());
 		GDeferredCapture.Reset();
-		RestoreSavedCapture(Deferred.Captor, Deferred.bCursorVisible);
+		RestoreSavedCapture(Deferred);
 	}
 
 	FScopedSlateDetachedCursor::FScopedSlateDetachedCursor()

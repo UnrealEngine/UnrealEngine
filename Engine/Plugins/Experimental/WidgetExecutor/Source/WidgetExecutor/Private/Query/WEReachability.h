@@ -6,6 +6,7 @@
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "Math/Vector2D.h"
+#include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
 
 class SWidget;
@@ -37,9 +38,16 @@ namespace UE::WidgetExecutor::Private
 	bool IsPointOnAnyWindow(const FVector2D& Point);
 
 	/**
+	 * Why input at Point would go to the wrong window, or unset when it would not. Linux and Mac hit-test the window
+	 * the OS reports under the real cursor before any other, for a lookup as for the routing of an event. So with the
+	 * cursor elsewhere, over another window than the one Point is on, both answer for that other window.
+	 */
+	TOptional<FString> CheckCursorWindowForPoint(const FVector2D& Point);
+
+	/**
 	 * True when both coordinates are in [0, 1].
 	 *
-	 * @param Name  Parameter name for the reason, eg: "Position" or "StartPosition".
+	 * @param Name  Parameter name for the reason, eg: "Position" or "Start.Position".
 	 */
 	bool IsNormalizedPoint(const FWidgetExecutorNormalizedPoint& Point, const TCHAR* Name, FString& OutReason);
 

@@ -12,6 +12,7 @@
 #include "Input/WEKeyboard.h"
 #include "InputCoreTypes.h"
 #include "Math/Vector2D.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 
@@ -39,6 +40,18 @@ namespace UE::WidgetExecutor::Private
 	struct FTimedAxisHold;
 
 	/**
+	 * The button or finger a Click or Drag call keeps down across frames. Tracked so ReleaseHeldInput, the end of a
+	 * game world and the teardown of the subsystem let go of it early. The call's own step then finds it released
+	 * and resolves.
+	 */
+	struct FCallPointerHold
+	{
+		/** Lets go of the button or finger where the pointer is. */
+		TUniqueFunction<void()> Release;
+		bool bReleased = false;
+	};
+
+	/**
 	 * Input the split tools (MouseDown, TouchStart, KeyDown, a held AnalogInput) left held between tool calls. Tracked
 	 * apart from Slate's own pressed state, so releasing never lifts a button the user is physically holding.
 	 *
@@ -64,8 +77,9 @@ namespace UE::WidgetExecutor::Private
 		TMap<int32, FHeldTouch> Touches;
 
 		/**
-		 * Keys KeyDown pressed, each with the user it went to, in press order. The modifier keys among them are down
-		 * for every later key event of that user, as a keyboard reports them.
+		 * Keys KeyDown or a running PressKey pressed, each with the user it went to, in press order. The modifier keys
+		 * among them are down for every later key event of that user, as a keyboard reports them. Read only: HoldKey
+		 * and ForgetKey change it.
 		 */
 		TArray<FResolvedKey> Keys;
 
@@ -75,11 +89,29 @@ namespace UE::WidgetExecutor::Private
 		/** Timed AnalogInput holds still running. Each ends by itself, so the watchdog does not count them. */
 		TArray<TWeakPtr<FTimedAxisHold>> TimedAxes;
 
+		/**
+		 * Starts tracking what a Click or Drag call holds down. It ends by itself too, so the watchdog does not count
+		 * it, and waits for it to end before releasing what else is held.
+		 */
+		void TrackCallPointerHold(const TSharedRef<FCallPointerHold>& Hold);
+
+		/**
+		 * Starts holding Key for its user, or finds the hold already there. Returns the id of that hold, which is a
+		 * new one each time the key is held again after a release.
+		 */
+		uint32 HoldKey(const FResolvedKey& Key);
+
+		/** True while the hold HoldId names is still there, ie: nothing has released the key since HoldKey returned it. */
+		bool IsKeyHeldBy(const FResolvedKey& Key, uint32 HoldId) const;
+
 		/** Index of the entry in Items for the same key and Slate user as Key, or INDEX_NONE. */
 		static int32 FindKey(const TArray<FResolvedKey>& Items, const FResolvedKey& Key);
 
 		/** Key with the modifier keys KeyDown holds for its user added to its own, as its events should carry them. */
 		FResolvedKey WithHeldModifiers(const FResolvedKey& Key) const;
+
+		/** Own with the modifier keys KeyDown holds for the Slate user added. */
+		FModifierKeysState WithHeldModifiers(const FModifierKeysState& Own, int32 SlateUserIndex) const;
 
 		/** Ends the hold KeyDown has on Key for its user, as releasing a held key on a keyboard does. True when there was one. */
 		bool ForgetKey(const FResolvedKey& Key);
@@ -94,6 +126,15 @@ namespace UE::WidgetExecutor::Private
 
 		bool TickWatchdog(float DeltaTime);
 
+		/** True while a Click, a Drag or a timed AnalogInput is still running. */
+		bool IsCallRunning() const;
+
+		/** The hold id of each entry of Keys, by index. */
+		TArray<uint32> KeyHoldIds;
+		uint32 NextKeyHoldId = 1;
+
+		TArray<TWeakPtr<FCallPointerHold>> CallPointerHolds;
+
 		double LastActivityTime = 0.0;
 
 		/** Alive while a button or finger is held, so the pressed widget stays hovered between tool calls with the application in the background. */
@@ -101,4 +142,10 @@ namespace UE::WidgetExecutor::Private
 
 		FTSTicker::FDelegateHandle WatchdogHandle;
 	};
+
+	/**
+	 * Modifiers with the modifier keys KeyDown holds for the keyboard's user added, as a mouse reports them while
+	 * the person at the keyboard holds Shift. Modifiers unchanged when HeldInput is null.
+	 */
+	FModifierKeysState WithHeldKeyboardModifiers(const TSharedPtr<FHeldInput>& HeldInput, const FModifierKeysState& Modifiers);
 }

@@ -77,7 +77,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorActions, "Editor.WidgetExecutor.Actions", Wi
 	static FWidgetExecutorClickRequest ClickOn(const TSharedPtr<SWidget>& Widget)
 	{
 		FWidgetExecutorClickRequest Request;
-		Request.Ref = RefOf(Widget);
+		Request.Target.Ref = RefOf(Widget);
 		return Request;
 	}
 
@@ -88,7 +88,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorActions, "Editor.WidgetExecutor.Actions", Wi
 	static bool PointerReaches(const TSharedPtr<SWidget>& Widget)
 	{
 		FWidgetExecutorHoverRequest Request;
-		Request.Ref = RefOf(Widget);
+		Request.Target.Ref = RefOf(Widget);
 		return !Executor().Hover(Request).WasRefused();
 	}
 
@@ -129,9 +129,15 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorActions, "Editor.WidgetExecutor.Actions", Wi
 		{
 			bSawPress = true;
 			bHandleInputWhenNotActiveDuringPress = SlateApp.GetHandleDeviceInputWhenApplicationNotActive();
+			if (bTurnSettingOffDuringPress)
+			{
+				SlateApp.SetHandleDeviceInputWhenApplicationNotActive(false);
+			}
 			return false;
 		}
 
+		/** When set, the press turns the setting off, as a game following the input method does. */
+		bool bTurnSettingOffDuringPress = false;
 		bool bSawPress = false;
 		bool bHandleInputWhenNotActiveDuringPress = false;
 	};
@@ -292,7 +298,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorActions, "Editor.WidgetExecutor.Actions", Wi
 	TEST_METHOD(Click_InvalidRefRefused)
 	{
 		FWidgetExecutorClickRequest Request;
-		Request.Ref = "nonexistent_ref";
+		Request.Target.Ref = "nonexistent_ref";
 		const FWidgetExecutorPointerResponse Response = ClickNow(Request);
 		ASSERT_THAT(IsTrue(Response.WasRefused()));
 		ASSERT_THAT(IsTrue(Response.ErrorMessage.ToString().Contains(TEXT("could not resolve ref"))));
@@ -305,7 +311,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorActions, "Editor.WidgetExecutor.Actions", Wi
 			.Then([this]()
 			{
 				FWidgetExecutorClickRequest Request = ClickOn(TestPanel->Button);
-				Request.Position.X = 1.5f;
+				Request.Target.Position.X = 1.5f;
 				const FWidgetExecutorPointerResponse Response = ClickNow(Request);
 				ASSERT_THAT(IsTrue(Response.WasRefused()));
 				ASSERT_THAT(IsTrue(Response.ErrorMessage.ToString().Contains(TEXT("Position"))));
@@ -386,6 +392,47 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorActions, "Editor.WidgetExecutor.Actions", Wi
 				ASSERT_THAT(IsTrue(Processor->bHandleInputWhenNotActiveDuringPress));
 				// Only for the plugin's own events: the application's setting is back as it was.
 				ASSERT_THAT(AreEqual(bSettingBefore, SlateApp.GetHandleDeviceInputWhenApplicationNotActive()));
+			});
+	}
+
+	TEST_METHOD(Click_HoldsInactiveInputThroughPressThenKeepsItTurnedOff)
+	{
+		if (SkipWithoutPainting(*TestRunner))
+		{
+			return;
+		}
+
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				FSlateApplication& SlateApp = FSlateApplication::Get();
+				const bool bSettingBefore = SlateApp.GetHandleDeviceInputWhenApplicationNotActive();
+				ON_SCOPE_EXIT { SlateApp.SetHandleDeviceInputWhenApplicationNotActive(bSettingBefore); };
+				SlateApp.SetHandleDeviceInputWhenApplicationNotActive(true);
+
+				const TSharedRef<FRecordInactiveInputProcessor> Processor = MakeShared<FRecordInactiveInputProcessor>();
+				Processor->bTurnSettingOffDuringPress = true;
+				ASSERT_THAT(IsTrue(SlateApp.RegisterInputPreProcessor(Processor, 0)));
+				ON_SCOPE_EXIT { SlateApp.UnregisterInputPreProcessor(Processor); };
+
+				// Slate applies the button's capture request with the value in place while the button handles the input.
+				bool bClicked = false;
+				bool bSettingDuringClick = false;
+				TestPanel->Button->SetOnClicked(FOnClicked::CreateLambda([&bClicked, &bSettingDuringClick]()
+				{
+					bClicked = true;
+					bSettingDuringClick = FSlateApplication::Get().GetHandleDeviceInputWhenApplicationNotActive();
+					return FReply::Handled();
+				}));
+				ON_SCOPE_EXIT { TestPanel->Button->SetOnClicked(FOnClicked()); };
+
+				ASSERT_THAT(IsTrue(!ClickNow(ClickOn(TestPanel->Button)).WasRefused()));
+				ASSERT_THAT(IsTrue(Processor->bSawPress));
+				ASSERT_THAT(IsTrue(bClicked));
+				ASSERT_THAT(IsTrue(bSettingDuringClick));
+				// The value written during the press wins over the one saved before it.
+				ASSERT_THAT(IsFalse(SlateApp.GetHandleDeviceInputWhenApplicationNotActive()));
 			});
 	}
 
@@ -552,7 +599,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorActions, "Editor.WidgetExecutor.Actions", Wi
 			.Then([this]()
 			{
 				FWidgetExecutorHoverRequest Request;
-				Request.Ref = RefOf(TestPanel->Button);
+				Request.Target.Ref = RefOf(TestPanel->Button);
 				ASSERT_THAT(IsTrue(!Executor().Hover(Request).WasRefused()));
 				ASSERT_THAT(IsTrue(TestPanel->Button->IsHovered()));
 			});
@@ -561,7 +608,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorActions, "Editor.WidgetExecutor.Actions", Wi
 	TEST_METHOD(Scroll_ZeroTicksRefused)
 	{
 		FWidgetExecutorScrollRequest Request;
-		Request.Ref = RefOf(TestPanel->Button);
+		Request.Target.Ref = RefOf(TestPanel->Button);
 		Request.Ticks = 0;
 		const FWidgetExecutorPointerResponse Response = Executor().Scroll(Request);
 		ASSERT_THAT(IsTrue(Response.WasRefused()));
@@ -571,7 +618,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorActions, "Editor.WidgetExecutor.Actions", Wi
 	TEST_METHOD(Drag_BySelfWithoutMoveRefusedBeforeReturning)
 	{
 		FWidgetExecutorDragRequest Request;
-		Request.StartRef = RefOf(TestPanel->Button);
+		Request.Start.Ref = RefOf(TestPanel->Button);
 		const TSharedRef<TOptional<FWidgetExecutorPointerResponse>> Result = MakeShared<TOptional<FWidgetExecutorPointerResponse>>();
 		ASSERT_THAT(AreEqual(INDEX_NONE, StartDrag(Request, Result)));
 		ASSERT_THAT(IsTrue(Result->IsSet()));
@@ -593,8 +640,8 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorActions, "Editor.WidgetExecutor.Actions", Wi
 			.Then([this, Result]()
 			{
 				FWidgetExecutorDragRequest Request;
-				Request.StartRef = RefOf(TestPanel->Button);
-				Request.EndRef = RefOf(TestPanel->SecondButton);
+				Request.Start.Ref = RefOf(TestPanel->Button);
+				Request.End.Ref = RefOf(TestPanel->SecondButton);
 				Request.Modifiers.bShift = true;
 				StartDrag(Request, Result);
 				ASSERT_THAT(IsTrue(!Result->IsSet()));
@@ -618,8 +665,8 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorActions, "Editor.WidgetExecutor.Actions", Wi
 				ASSERT_THAT(IsTrue(TestPanel->SliderValue == 0.0f));
 
 				FWidgetExecutorDragRequest Request;
-				Request.StartRef = RefOf(TestPanel->Slider);
-				Request.StartPosition.X = 0.0f;
+				Request.Start.Ref = RefOf(TestPanel->Slider);
+				Request.Start.Position.X = 0.0f;
 				Request.MoveBy.X = 150.0;
 				StartDrag(Request, Result);
 			})
@@ -644,8 +691,8 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorActions, "Editor.WidgetExecutor.Actions", Wi
 			.Then([this, Result]()
 			{
 				FWidgetExecutorDragRequest Request;
-				Request.StartRef = RefOf(TestPanel->Slider);
-				Request.StartPosition.X = 0.0f;
+				Request.Start.Ref = RefOf(TestPanel->Slider);
+				Request.Start.Position.X = 0.0f;
 				Request.MoveBy.X = 150.0;
 				const int32 DragId = StartDrag(Request, Result);
 				ASSERT_THAT(IsTrue(DragId != INDEX_NONE));
@@ -665,8 +712,8 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorActions, "Editor.WidgetExecutor.Actions", Wi
 	TEST_METHOD(Drag_InvalidStartRefRefused)
 	{
 		FWidgetExecutorDragRequest Request;
-		Request.StartRef = "nonexistent";
-		Request.EndRef = "nonexistent2";
+		Request.Start.Ref = "nonexistent";
+		Request.End.Ref = "nonexistent2";
 		const TSharedRef<TOptional<FWidgetExecutorPointerResponse>> Result = MakeShared<TOptional<FWidgetExecutorPointerResponse>>();
 		ASSERT_THAT(AreEqual(INDEX_NONE, StartDrag(Request, Result)));
 		ASSERT_THAT(IsTrue(Result->IsSet()));
@@ -917,7 +964,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorActions, "Editor.WidgetExecutor.Actions", Wi
 	TEST_METHOD(Drag_ToolFormCompletesAtOnceWhenRefused)
 	{
 		FWidgetExecutorDragRequest Request;
-		Request.StartRef = "nonexistent";
+		Request.Start.Ref = "nonexistent";
 		PointerAsyncResult.Reset(Executor().Drag(Request));
 		ASSERT_THAT(IsTrue(PointerAsyncResult.IsValid() && PointerAsyncResult->bIsComplete));
 

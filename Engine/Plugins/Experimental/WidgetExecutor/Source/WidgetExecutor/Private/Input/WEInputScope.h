@@ -21,12 +21,28 @@ namespace UE::WidgetExecutor::Private
 	 * a mouse button is down, since that captor owns an in-flight press or drag. A scope that ends while its own
 	 * press is still held (MouseDown, TouchStart) parks the captor instead, because handing capture back mid-press
 	 * would steer the rest of the gesture away. RestoreDeferredCapture completes it once the last button is up.
-	 * Saved cursor visibility is restored even when the captor is gone.
+	 * Saved cursor visibility is restored even when the captor is gone. A captor using high-precision mouse movement,
+	 * as a game viewport in mouse-look, gets that mode back with its capture.
 	 */
+	class FScopedSlateInputRedirect;
+
+	/** What an FScopedSlateInputRedirect puts back when it ends. */
+	enum class ECaptureRestore : uint8
+	{
+		/**
+		 * The captor with the high-precision mouse mode it was using. Slate then tells the widgets under the pointer
+		 * that it left, as whenever a widget captures with that mode.
+		 */
+		CaptorAndMouseMode,
+
+		/** The captor alone, for the actions meant to leave a widget hovered. Raw mouse input stays off until the captor asks again. */
+		CaptorOnly,
+	};
+
 	class FScopedSlateInputRedirect
 	{
 	public:
-		explicit FScopedSlateInputRedirect(const TSharedRef<SWidget>& TargetWidget);
+		explicit FScopedSlateInputRedirect(const TSharedRef<SWidget>& TargetWidget, ECaptureRestore InRestore = ECaptureRestore::CaptorAndMouseMode);
 		~FScopedSlateInputRedirect();
 
 		/** Hands back capture a scope parked because its press was still held. Call once no mouse button is down. */
@@ -43,6 +59,11 @@ namespace UE::WidgetExecutor::Private
 		bool bReleasedCapture = false;
 
 		bool bSavedCursorVisible = true;
+
+		/** The platform was sending raw mouse input to the captor, which Slate turns off when capture is released. */
+		bool bSavedHighPrecision = false;
+
+		ECaptureRestore Restore = ECaptureRestore::CaptorAndMouseMode;
 	};
 
 	/**

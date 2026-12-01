@@ -2,6 +2,7 @@
 
 #include "Input/WEInputCapture.h"
 #include "Debugging/SlateDebugging.h"
+#include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/AssertionMacros.h"
@@ -154,9 +155,90 @@ namespace UE::WidgetExecutor::Private
 		GCurrentInputCaptureLog = PreviousLog;
 	}
 
-	/** How many FScopedInactiveAppInput are alive, and Slate's setting before the first. Game thread only. */
+	/**
+	 * Turns HandleDeviceInputWhenApplicationNotActive back on when a preprocessor before it turned it off, and remembers
+	 * that it did. Never consumes the event.
+	 */
+	class FInactiveAppInputHolder : public IInputProcessor
+	{
+	public:
+		virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) override
+		{
+		}
+
+		virtual bool HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent) override
+		{
+			return Hold(SlateApp);
+		}
+
+		virtual bool HandleKeyUpEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent) override
+		{
+			return Hold(SlateApp);
+		}
+
+		virtual bool HandleAnalogInputEvent(FSlateApplication& SlateApp, const FAnalogInputEvent& InAnalogInputEvent) override
+		{
+			return Hold(SlateApp);
+		}
+
+		virtual bool HandleMouseMoveEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override
+		{
+			return Hold(SlateApp);
+		}
+
+		virtual bool HandleMouseButtonDownEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override
+		{
+			return Hold(SlateApp);
+		}
+
+		virtual bool HandleMouseButtonUpEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override
+		{
+			return Hold(SlateApp);
+		}
+
+		virtual bool HandleMouseButtonDoubleClickEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override
+		{
+			return Hold(SlateApp);
+		}
+
+		virtual bool HandleMouseWheelOrGestureEvent(FSlateApplication& SlateApp, const FPointerEvent& InWheelEvent,
+			const FPointerEvent* InGestureEvent) override
+		{
+			return Hold(SlateApp);
+		}
+
+		virtual bool HandleMotionDetectedEvent(FSlateApplication& SlateApp, const FMotionEvent& MotionEvent) override
+		{
+			return Hold(SlateApp);
+		}
+
+		virtual const TCHAR* GetDebugName() const override
+		{
+			return TEXT("WidgetExecutorInactiveAppInput");
+		}
+
+		bool bTurnedOff = false;
+
+	private:
+		bool Hold(FSlateApplication& SlateApp)
+		{
+			if (!SlateApp.GetHandleDeviceInputWhenApplicationNotActive())
+			{
+				bTurnedOff = true;
+				SlateApp.SetHandleDeviceInputWhenApplicationNotActive(true);
+			}
+			return false;
+		}
+	};
+
+	/**
+	 * How many FScopedInactiveAppInput are alive, Slate's setting before the first, and the holder registered while any
+	 * is. Kept globally rather than by the outermost instance, since a held button's instance can outlive the call's.
+	 * Game thread only.
+	 */
 	static int32 GInactiveAppInputCount = 0;
 	static bool GSavedHandleInputWhenNotActive = false;
+	static TSharedPtr<FInactiveAppInputHolder> GInactiveAppInputHolder;
 
 	FScopedInactiveAppInput::FScopedInactiveAppInput()
 	{
@@ -171,20 +253,38 @@ namespace UE::WidgetExecutor::Private
 			FSlateApplication& SlateApp = FSlateApplication::Get();
 			GSavedHandleInputWhenNotActive = SlateApp.GetHandleDeviceInputWhenApplicationNotActive();
 			SlateApp.SetHandleDeviceInputWhenApplicationNotActive(true);
+
+			// The Game bucket runs last and this goes at its end, so after CommonInput's preprocessor.
+			GInactiveAppInputHolder = MakeShared<FInactiveAppInputHolder>();
+			SlateApp.RegisterInputPreProcessor(GInactiveAppInputHolder, EInputPreProcessorType::Game);
 		}
 	}
 
 	FScopedInactiveAppInput::~FScopedInactiveAppInput()
 	{
-		if (bCounted && --GInactiveAppInputCount == 0 && FSlateApplication::IsInitialized())
+		if (!bCounted || --GInactiveAppInputCount > 0)
 		{
-			FSlateApplication::Get().SetHandleDeviceInputWhenApplicationNotActive(GSavedHandleInputWhenNotActive);
+			return;
 		}
+
+		const TSharedPtr<FInactiveAppInputHolder> Holder = MoveTemp(GInactiveAppInputHolder);
+		if (!Holder.IsValid() || !FSlateApplication::IsInitialized())
+		{
+			return;
+		}
+
+		FSlateApplication& SlateApp = FSlateApplication::Get();
+		SlateApp.UnregisterInputPreProcessor(Holder);
+
+		// Off, now or at any event, means a handler changed the setting meanwhile, so off is the value to leave.
+		const bool bTurnedOff = Holder->bTurnedOff || !SlateApp.GetHandleDeviceInputWhenApplicationNotActive();
+		SlateApp.SetHandleDeviceInputWhenApplicationNotActive(bTurnedOff ? false : GSavedHandleInputWhenNotActive);
 	}
 
-	FScopedInputCapture::FScopedInputCapture(EInputStep InStep)
+	FScopedInputCapture::FScopedInputCapture(EInputStep InStep, const FModifierKeysState& Modifiers)
 		: Log(GCurrentInputCaptureLog)
 		, Step(InStep)
+		, ModifierKeysOverride(Modifiers)
 	{
 		if (!FSlateApplication::IsInitialized())
 		{

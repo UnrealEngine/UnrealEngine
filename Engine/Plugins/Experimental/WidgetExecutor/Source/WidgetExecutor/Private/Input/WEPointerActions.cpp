@@ -4,6 +4,7 @@
 #include "Containers/Array.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformTime.h"
+#include "Input/WEHeldInput.h"
 #include "Input/WEInputCapture.h"
 #include "Input/WEInputScope.h"
 #include "Input/WEPointer.h"
@@ -33,8 +34,17 @@ namespace UE::WidgetExecutor::Private
 		{
 			return MakeError(Aim.StealError());
 		}
+		return Press(Aim.GetValue(), Options);
+	}
 
-		TValueOrError<TUniquePtr<FPointerSession>, FString> Session = FPointerSession::Begin(Aim.GetValue(), Options.Modifiers,
+	TValueOrError<TUniquePtr<FHeldClick>, FString> FHeldClick::Press(const FPointerAim& Aim, const FHeldClickOptions& Options)
+	{
+		if (TOptional<FString> HeldReason = CheckMouseButtonFree(Options.Button))
+		{
+			return MakeError(MoveTemp(HeldReason.GetValue()));
+		}
+
+		TValueOrError<TUniquePtr<FPointerSession>, FString> Session = FPointerSession::Begin(Aim, Options.Modifiers,
 			EPointerCursorMode::Detached, Options.Device);
 		if (Session.HasError())
 		{
@@ -50,7 +60,7 @@ namespace UE::WidgetExecutor::Private
 		 * updates hover tracking and the cached widget path, as a real pointer would.
 		 */
 		FScopedInputCaptureLog LogScope(Click->Log);
-		Click->Pointer->MoveTo(Aim.GetValue().ScreenPoint);
+		Click->Pointer->MoveTo(Aim.ScreenPoint);
 		Click->Pointer->Press(Click->Button);
 		Click->bDown = true;
 		return MakeValue(MoveTemp(Click));
@@ -59,8 +69,8 @@ namespace UE::WidgetExecutor::Private
 	void FHeldClick::Lift()
 	{
 		FScopedInputCaptureLog LogScope(Log);
-		Pointer->Release(Button);
 		bDown = false;
+		Pointer->Release(Button);
 	}
 
 	void FHeldClick::PressAgain()
@@ -97,6 +107,12 @@ namespace UE::WidgetExecutor::Private
 
 		/** A double-click still owes its second press, which is the one sent as a double-click and the one held. */
 		bool bSecondPressPending = false;
+
+		/** Lets ReleaseHeldInput and the end of a game world let go of the button before the call ends. */
+		TSharedRef<FCallPointerHold> Hold = MakeShared<FCallPointerHold>();
+
+		/** What the click did, when the hold's release could end its session at once. */
+		TOptional<FWidgetExecutorPointerResponse> ReleasedEarly;
 	};
 
 	struct FDragState
@@ -116,8 +132,32 @@ namespace UE::WidgetExecutor::Private
 		double TravelStartTime = 0.0;
 		double ArrivalTime = 0.0;
 		bool bTravelStarted = false;
+
+		/** Set once Slate has routed the press. A release asked for before that waits for the call's first step. */
+		bool bPressRouted = false;
+
 		/** What the drag's input did, collected over the frames it spans. */
 		FInputCaptureLog Log;
+
+		/** Lets ReleaseHeldInput and the end of a game world let go of the button before the call ends. */
+		TSharedRef<FCallPointerHold> Hold = MakeShared<FCallPointerHold>();
+
+		/** Ends the session and returns what the drag did, once its button was let go before the call ended. */
+		FWidgetExecutorPointerResponse EndReleasedEarly()
+		{
+			FWidgetExecutorPointerResponse Released;
+			FillPointer(Released, Pointer->GetPosition(), Log, EInputStep::Press);
+			if (NextStep < Steps.Num())
+			{
+				Released.ErrorMessage = FText::AsCultureInvariant(
+					TEXT("The button was released before reaching its drop point, by ReleaseHeldInput or the end of a game world."));
+			}
+			Pointer.Reset();
+			return Released;
+		}
+
+		/** What the drag did, when the hold's release could end its session at once. */
+		TOptional<FWidgetExecutorPointerResponse> ReleasedEarly;
 	};
 }
 
@@ -129,15 +169,20 @@ int32 UWidgetExecutorSubsystem::StartClick(const FWidgetExecutorClickRequest& Re
 	OnResolved = CountElapsedFrames<FOnPointerResolved, FWidgetExecutorPointerResponse>(MoveTemp(OnResolved), PostSlateTickRunner);
 	auto RefuseNow = [&Request, &OnResolved](const FString& Reason)
 	{
-		OnResolved.ExecuteIfBound(Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Ref, Reason));
+		OnResolved.ExecuteIfBound(Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref, Reason));
 		return INDEX_NONE;
 	};
 
 	FString Reason;
-	const TSharedPtr<SWidget> Widget = IsSlateRunning(Reason) ? ResolveRef(Request.Ref, Reason) : nullptr;
-	if (!Widget.IsValid())
+	if (!IsSlateRunning(Reason))
 	{
 		return RefuseNow(Reason);
+	}
+
+	const TValueOrError<FPointerAim, FString> Aim = AimAtTarget(Request.Target, TEXT("Target"));
+	if (Aim.HasError())
+	{
+		return RefuseNow(Aim.GetError());
 	}
 	if (!PostSlateTickRunner.IsValid())
 	{
@@ -152,21 +197,47 @@ int32 UWidgetExecutorSubsystem::StartClick(const FWidgetExecutorClickRequest& Re
 	// A finger presses as the left button, and lifting it would end a held MouseDown behind the caller's back.
 	FHeldClickOptions Options;
 	Options.Button = Request.bTouch ? EKeys::LeftMouseButton : ToKey(Request.Button);
-	Options.Modifiers = Request.bTouch ? FModifierKeysState() : Request.Modifiers.ToModifierKeysState();
-	Options.Position = Request.Position;
+	Options.Modifiers = Request.bTouch ? FModifierKeysState() : WithHeldKeyboardModifiers(HeldInput, Request.Modifiers.ToModifierKeysState());
 	Options.Device = Request.bTouch ? EPointerDevice::Touch : EPointerDevice::Mouse;
 
 	/**
 	 * The press goes out with the call. The release waits for the next frame, as on hardware: the pressed state
 	 * shows, and whatever polls the button once a frame sees it down.
 	 */
-	TValueOrError<TUniquePtr<FHeldClick>, FString> Press = FHeldClick::Press(Widget.ToSharedRef(), Options);
+	const TSharedRef<FClickState> State = MakeShared<FClickState>();
+	State->Hold->Release = [WeakState = State.ToWeakPtr()]
+	{
+		const TSharedPtr<FClickState> Pinned = WeakState.Pin();
+		// No session: the click is ending, and a handler of what its teardown sends, eg: a mouse leave, asked for the release.
+		if (!Pinned.IsValid() || !Pinned->Click.IsValid() || !Pinned->Click->HasSession())
+		{
+			return;
+		}
+
+		// The session ends with the release, so a pointer call started before this one's next step finds the cursor and
+		// the captor as this one left them. Not from a handler of this click's own input, which the session is still routing.
+		if (!Pinned->Click->IsRoutingInput())
+		{
+			Pinned->ReleasedEarly = Pinned->Click->Release();
+		}
+		else if (Pinned->Click->IsDown())
+		{
+			Pinned->Click->Lift();
+		}
+	};
+
+	// Tracked before the press: a release asked for while the press is handled then lifts the button on the call's first step.
+	if (HeldInput.IsValid())
+	{
+		HeldInput->TrackCallPointerHold(State->Hold);
+	}
+
+	TValueOrError<TUniquePtr<FHeldClick>, FString> Press = FHeldClick::Press(Aim.GetValue(), Options);
 	if (Press.HasError())
 	{
 		return RefuseNow(Press.GetError());
 	}
 
-	const TSharedRef<FClickState> State = MakeShared<FClickState>();
 	State->Click = Press.StealValue();
 	State->DurationSeconds = Request.DurationSeconds;
 	State->bSecondPressPending = Request.bDoubleClick && !Request.bTouch;
@@ -181,6 +252,20 @@ int32 UWidgetExecutorSubsystem::StartClick(const FWidgetExecutorClickRequest& Re
 			Interrupted.Result = EWidgetExecutorInputResult::Unhandled;
 			Interrupted.ErrorMessage = FText::AsCultureInvariant(TEXT("Slate shut down during the click"));
 			OnResolved.ExecuteIfBound(Interrupted);
+			return true;
+		}
+
+		// ReleaseHeldInput or the end of a game world let go of the button, so the click ends there.
+		if (State->Hold->bReleased)
+		{
+			FWidgetExecutorPointerResponse Released = State->ReleasedEarly.IsSet() ? State->ReleasedEarly.GetValue() : State->Click->Release();
+			if (State->bSecondPressPending)
+			{
+				Released.ErrorMessage = FText::AsCultureInvariant(
+					TEXT("The second press of the double-click was not sent: the button was released by ReleaseHeldInput or the end of a ")
+						TEXT("game world."));
+			}
+			OnResolved.ExecuteIfBound(Released);
 			return true;
 		}
 
@@ -216,23 +301,22 @@ FWidgetExecutorPointerResponse UWidgetExecutorSubsystem::Hover(const FWidgetExec
 
 	constexpr const TCHAR* Tool = TEXT("Hover");
 	FString Reason;
-	const TSharedPtr<SWidget> Widget = IsSlateRunning(Reason) ? ResolveRef(Request.Ref, Reason) : nullptr;
-	if (!Widget.IsValid())
+	if (!IsSlateRunning(Reason))
 	{
-		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Ref, Reason);
+		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref, Reason);
 	}
 
-	TValueOrError<FPointerAim, FString> Aim = AimAt(Widget.ToSharedRef(), Request.Position, TEXT("Position"));
+	TValueOrError<FPointerAim, FString> Aim = AimAtTarget(Request.Target, TEXT("Target"));
 	if (Aim.HasError())
 	{
-		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Ref, Aim.GetError());
+		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref, Aim.GetError());
 	}
 
 	TValueOrError<TUniquePtr<FPointerSession>, FString> Session = FPointerSession::Begin(Aim.GetValue(), FModifierKeysState(),
 		EPointerCursorMode::MoveOS);
 	if (Session.HasError())
 	{
-		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Ref, Session.GetError());
+		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref, Session.GetError());
 	}
 
 	// SetCursorPos alone does not update hover tracking. The move gives the widget OnMouseEnter.
@@ -252,34 +336,33 @@ FWidgetExecutorPointerResponse UWidgetExecutorSubsystem::Scroll(const FWidgetExe
 
 	constexpr const TCHAR* Tool = TEXT("Scroll");
 	FString Reason;
-	const TSharedPtr<SWidget> Widget = IsSlateRunning(Reason) ? ResolveRef(Request.Ref, Reason) : nullptr;
-	if (!Widget.IsValid())
+	if (!IsSlateRunning(Reason))
 	{
-		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Ref, Reason);
+		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref, Reason);
 	}
 
 	const FVector2D GestureDelta = Request.GestureDelta;
 	if (!FMath::IsFinite(GestureDelta.X) || !FMath::IsFinite(GestureDelta.Y))
 	{
-		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Ref, TEXT("GestureDelta must be finite numbers"));
+		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref, TEXT("GestureDelta must be finite numbers"));
 	}
 	if (Request.Ticks == 0 && GestureDelta.IsZero())
 	{
-		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Ref,
+		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref,
 			TEXT("Ticks and the gesture deltas are all 0, so there is nothing to scroll"));
 	}
 
-	TValueOrError<FPointerAim, FString> Aim = AimAt(Widget.ToSharedRef(), Request.Position, TEXT("Position"));
+	TValueOrError<FPointerAim, FString> Aim = AimAtTarget(Request.Target, TEXT("Target"));
 	if (Aim.HasError())
 	{
-		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Ref, Aim.GetError());
+		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref, Aim.GetError());
 	}
 
 	TValueOrError<TUniquePtr<FPointerSession>, FString> Session = FPointerSession::Begin(
-		Aim.GetValue(), Request.Modifiers.ToModifierKeysState(), EPointerCursorMode::Detached);
+		Aim.GetValue(), WithHeldKeyboardModifiers(HeldInput, Request.Modifiers.ToModifierKeysState()), EPointerCursorMode::Detached);
 	if (Session.HasError())
 	{
-		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Ref, Session.GetError());
+		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref, Session.GetError());
 	}
 
 	// The move updates the widget path under the pointer before the wheel is routed.
@@ -320,29 +403,28 @@ int32 UWidgetExecutorSubsystem::StartDrag(const FWidgetExecutorDragRequest& Requ
 	};
 
 	FString Reason;
-	const TSharedPtr<SWidget> StartWidget = IsSlateRunning(Reason) ? ResolveRef(Request.StartRef, Reason) : nullptr;
-	if (!StartWidget.IsValid())
+	if (!IsSlateRunning(Reason))
 	{
-		return RefuseNow(Request.StartRef, Reason);
+		return RefuseNow(Request.Start.Ref, Reason);
 	}
 
 	if (!PostSlateTickRunner.IsValid())
 	{
-		return RefuseNow(Request.StartRef, TEXT("the Widget Executor subsystem is not running"));
+		return RefuseNow(Request.Start.Ref, TEXT("the Widget Executor subsystem is not running"));
 	}
 
 	// A finger presses as the left button, so a swipe needs it free too.
 	const FKey Button = Request.bTouch ? EKeys::LeftMouseButton : ToKey(Request.Button);
 	if (const TOptional<FString> HeldReason = CheckMouseButtonFree(Button))
 	{
-		return RefuseNow(Request.StartRef, HeldReason.GetValue());
+		return RefuseNow(Request.Start.Ref, HeldReason.GetValue());
 	}
 
 	// Each leg takes up to a few dozen frames, so a runaway list would hold the button for minutes.
 	constexpr int32 MaxWaypoints = 64;
 	if (Request.Waypoints.Num() > MaxWaypoints)
 	{
-		return RefuseNow(Request.StartRef, FString::Printf(TEXT("%d waypoints is more than the %d allowed"), Request.Waypoints.Num(), MaxWaypoints));
+		return RefuseNow(Request.Start.Ref, FString::Printf(TEXT("%d waypoints is more than the %d allowed"), Request.Waypoints.Num(), MaxWaypoints));
 	}
 
 	TOptional<FString> DurationReason = CheckSecondsInRange(TEXT("PressDurationSeconds"), Request.PressDurationSeconds);
@@ -356,10 +438,10 @@ int32 UWidgetExecutorSubsystem::StartDrag(const FWidgetExecutorDragRequest& Requ
 	}
 	if (DurationReason.IsSet())
 	{
-		return RefuseNow(Request.StartRef, DurationReason.GetValue());
+		return RefuseNow(Request.Start.Ref, DurationReason.GetValue());
 	}
 
-	const bool bDragBySelf = Request.EndRef.IsNone();
+	const bool bDragBySelf = !Request.End.IsSet();
 	const FVector2D MoveBy = Request.MoveBy;
 	const bool bWaypointsAreFinite = !Request.Waypoints.ContainsByPredicate([](const FVector2D& Waypoint)
 	{
@@ -368,30 +450,25 @@ int32 UWidgetExecutorSubsystem::StartDrag(const FWidgetExecutorDragRequest& Requ
 	const bool bOffsetsAreFinite = FMath::IsFinite(MoveBy.X) && FMath::IsFinite(MoveBy.Y) && bWaypointsAreFinite;
 	if (!bOffsetsAreFinite)
 	{
-		return RefuseNow(Request.StartRef, TEXT("MoveBy and every waypoint must be finite numbers"));
+		return RefuseNow(Request.Start.Ref, TEXT("MoveBy and every waypoint must be finite numbers"));
 	}
 
-	TValueOrError<FPointerAim, FString> StartAim = AimAt(StartWidget.ToSharedRef(), Request.StartPosition, TEXT("StartPosition"));
+	TValueOrError<FPointerAim, FString> StartAim = AimAtTarget(Request.Start, TEXT("Start"));
 	if (StartAim.HasError())
 	{
-		return RefuseNow(Request.StartRef, StartAim.GetError());
+		return RefuseNow(Request.Start.Ref, StartAim.GetError());
 	}
 
 	TSharedPtr<SWidget> EndWidget;
 	FVector2D EndPoint = StartAim.GetValue().ScreenPoint + MoveBy;
 	if (!bDragBySelf)
 	{
-		EndWidget = ResolveRef(Request.EndRef, Reason);
-		if (!EndWidget.IsValid())
-		{
-			return RefuseNow(Request.EndRef, Reason);
-		}
-
-		TValueOrError<FPointerAim, FString> EndAim = AimAt(EndWidget.ToSharedRef(), Request.EndPosition, TEXT("EndPosition"));
+		TValueOrError<FPointerAim, FString> EndAim = AimAtTarget(Request.End, TEXT("End"));
 		if (EndAim.HasError())
 		{
-			return RefuseNow(Request.EndRef, EndAim.GetError());
+			return RefuseNow(Request.End.Ref, EndAim.GetError());
 		}
+		EndWidget = EndAim.GetValue().Widget;
 		EndPoint = EndAim.GetValue().ScreenPoint + MoveBy;
 	}
 
@@ -414,8 +491,8 @@ int32 UWidgetExecutorSubsystem::StartDrag(const FWidgetExecutorDragRequest& Requ
 
 	if (!PathPoints.ContainsByPredicate([&StartPoint](const FVector2D& Point) { return Point != StartPoint; }))
 	{
-		return RefuseNow(Request.StartRef,
-			TEXT("the drag never leaves its start point, which would be a click; pass EndRef, a non-zero MoveBy, or a waypoint away from it"));
+		return RefuseNow(Request.Start.Ref,
+			TEXT("the drag never leaves its start point, which would be a click; pass End, a non-zero MoveBy, or a waypoint away from it"));
 	}
 
 	/**
@@ -428,21 +505,22 @@ int32 UWidgetExecutorSubsystem::StartDrag(const FWidgetExecutorDragRequest& Requ
 		MovePlatformCursorForPointerInput(EndPoint);
 		if (!PointReachesWidget(EndWidget.ToSharedRef(), EndPoint, Reason))
 		{
-			return RefuseNow(Request.EndRef, FString::Printf(TEXT("target unreachable: %s"), *Reason));
+			return RefuseNow(Request.End.Ref, FString::Printf(TEXT("target unreachable: %s"), *Reason));
 		}
 	}
 	else if (!IsPointOnAnyWindow(EndPoint))
 	{
-		return RefuseNow(Request.StartRef, FString::Printf(
+		return RefuseNow(Request.Start.Ref, FString::Printf(
 			TEXT("destination (%g, %g) is not on any window; the waypoints or MoveBy took the pointer off-screen"), EndPoint.X, EndPoint.Y));
 	}
 
 	// The source is checked before pressing, so nothing is picked up from the wrong widget.
-	TValueOrError<TUniquePtr<FPointerSession>, FString> Session = FPointerSession::Begin(StartAim.GetValue(), Request.Modifiers.ToModifierKeysState(),
-		EPointerCursorMode::Detached, Request.bTouch ? EPointerDevice::Touch : EPointerDevice::Mouse);
+	TValueOrError<TUniquePtr<FPointerSession>, FString> Session = FPointerSession::Begin(StartAim.GetValue(),
+		WithHeldKeyboardModifiers(HeldInput, Request.Modifiers.ToModifierKeysState()), EPointerCursorMode::Detached,
+		Request.bTouch ? EPointerDevice::Touch : EPointerDevice::Mouse);
 	if (Session.HasError())
 	{
-		return RefuseNow(Request.StartRef, FString::Printf(TEXT("source unreachable: %s"), *Session.GetError()));
+		return RefuseNow(Request.Start.Ref, FString::Printf(TEXT("source unreachable: %s"), *Session.GetError()));
 	}
 
 	/**
@@ -472,11 +550,38 @@ int32 UWidgetExecutorSubsystem::StartDrag(const FWidgetExecutorDragRequest& Requ
 		LegStart = LegEnd;
 	}
 
+	State->Hold->Release = [WeakState = State.ToWeakPtr()]
+	{
+		const TSharedPtr<FDragState> Pinned = WeakState.Pin();
+		if (!Pinned.IsValid() || !Pinned->Pointer.IsValid() || !Pinned->bPressRouted)
+		{
+			return;
+		}
+
+		// As for Click: the session ends with the release, unless it is routing the input whose handler asked for it.
+		const bool bEndSession = !Pinned->Pointer->IsRoutingInput();
+		{
+			FScopedInputCaptureLog LogScope(Pinned->Log);
+			Pinned->Pointer->Release(Pinned->Button);
+		}
+		if (bEndSession)
+		{
+			Pinned->ReleasedEarly = Pinned->EndReleasedEarly();
+		}
+	};
+
+	// Tracked before the press: a release asked for while the press is handled then ends the drag on the call's first step.
+	if (HeldInput.IsValid())
+	{
+		HeldInput->TrackCallPointerHold(State->Hold);
+	}
+
 	{
 		FScopedInputCaptureLog LogScope(State->Log);
 		State->Pointer->MoveTo(StartPoint);
 		State->Pointer->Press(State->Button);
 	}
+	State->bPressRouted = true;
 	State->PressTime = FPlatformTime::Seconds();
 
 	// Destroying State, on cancel or shutdown, releases the button through the session.
@@ -489,6 +594,13 @@ int32 UWidgetExecutorSubsystem::StartDrag(const FWidgetExecutorDragRequest& Requ
 			Interrupted.Result = EWidgetExecutorInputResult::Unhandled;
 			Interrupted.ErrorMessage = FText::AsCultureInvariant(TEXT("Slate shut down during the drag"));
 			OnResolved.ExecuteIfBound(Interrupted);
+			return true;
+		}
+
+		// ReleaseHeldInput or the end of a game world let go of the button, so the drag ends where the pointer is.
+		if (State->Hold->bReleased)
+		{
+			OnResolved.ExecuteIfBound(State->ReleasedEarly.IsSet() ? State->ReleasedEarly.GetValue() : State->EndReleasedEarly());
 			return true;
 		}
 
@@ -513,20 +625,18 @@ int32 UWidgetExecutorSubsystem::StartDrag(const FWidgetExecutorDragRequest& Requ
 			}
 			else
 			{
-				/**
-				 * Timed travel moves by the clock rather than one step per frame. Every step the clock passed is
-				 * still sent, so each waypoint is visited whatever the frame rate, then the point reached between
-				 * two steps.
-				 */
+				// Timed travel moves by the clock rather than one step per frame. Every step the clock passed is
+				// still sent, so each waypoint is visited whatever the frame rate, then the point reached between
+				// two steps. A handler of a move may release the drag, which then stays where it was released.
 				const double Progress = FMath::Min((Now - State->TravelStartTime) / State->TravelDurationSeconds, 1.0) * NumSteps;
 				const int32 ReachedStep = FMath::Min(FMath::FloorToInt32(Progress), NumSteps);
-				while (State->NextStep < ReachedStep)
+				while (State->NextStep < ReachedStep && !State->Hold->bReleased)
 				{
 					State->Pointer->MoveTo(State->Steps[State->NextStep++]);
 				}
 
 				const double PartOfNextStep = Progress - ReachedStep;
-				if (State->NextStep < NumSteps && PartOfNextStep > 0.0)
+				if (State->NextStep < NumSteps && PartOfNextStep > 0.0 && !State->Hold->bReleased)
 				{
 					const FVector2D From = State->NextStep == 0 ? State->StartPoint : State->Steps[State->NextStep - 1];
 					State->Pointer->MoveTo(FMath::Lerp(From, State->Steps[State->NextStep], PartOfNextStep));

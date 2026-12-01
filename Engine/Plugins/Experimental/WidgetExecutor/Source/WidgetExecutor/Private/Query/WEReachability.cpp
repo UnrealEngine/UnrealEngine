@@ -4,6 +4,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "GenericPlatform/GenericApplication.h"
 #include "GenericPlatform/GenericWindow.h"
+#include "GenericPlatform/ICursor.h"
 #include "Layout/Clipping.h"
 #include "Layout/Geometry.h"
 #include "Layout/WidgetPath.h"
@@ -173,6 +174,60 @@ namespace UE::WidgetExecutor::Private
 		}
 		AppendCursorWindowHint(*Widget, OutReason);
 		return false;
+	}
+
+	/**
+	 * The window Point is on by window order alone, as Slate finds it where the platform reports no window under the
+	 * cursor. Null when it is on none.
+	 */
+	static TSharedPtr<SWindow> FindWindowByWindowOrder(const FVector2D& Point, const TArray<TSharedRef<SWindow>>& Windows)
+	{
+		for (int32 WindowIndex = Windows.Num() - 1; WindowIndex >= 0; --WindowIndex)
+		{
+			const TSharedRef<SWindow>& Window = Windows[WindowIndex];
+			if (!Window->IsVisible() || Window->IsWindowMinimized())
+			{
+				continue;
+			}
+
+			if (const TSharedPtr<SWindow> ChildWindow = FindWindowByWindowOrder(Point, Window->GetChildWindows()))
+			{
+				return ChildWindow;
+			}
+			if (Window->AcceptsInput() && Window->IsScreenspaceMouseWithin(FVector2f(Point)))
+			{
+				return Window;
+			}
+		}
+		return nullptr;
+	}
+
+	TOptional<FString> CheckCursorWindowForPoint(const FVector2D& Point)
+	{
+		FSlateApplication& SlateApp = FSlateApplication::Get();
+		const TSharedPtr<GenericApplication> PlatformApplication = SlateApp.GetPlatformApplication();
+		const TSharedPtr<FGenericWindow> WindowUnderCursor = PlatformApplication.IsValid() ? PlatformApplication->GetWindowUnderCursor() : nullptr;
+		if (!WindowUnderCursor.IsValid() || !PlatformApplication->Cursor.IsValid())
+		{
+			return {};
+		}
+
+		// With the real cursor on the point, the platform answers for that point, and knows the order of the windows better than Slate.
+		if (PlatformApplication->Cursor->GetPosition().Equals(Point, 1.0))
+		{
+			return {};
+		}
+
+		const TSharedPtr<SWindow> WindowByWindowOrder = FindWindowByWindowOrder(Point, SlateApp.GetInteractiveTopLevelWindows());
+		if (!WindowByWindowOrder.IsValid() || WindowByWindowOrder->GetNativeWindow() == WindowUnderCursor)
+		{
+			return {};
+		}
+
+		return FString::Printf(
+			TEXT("(%g, %g) is on window '%s', but the real cursor is over another window, which this platform hit-tests first, so the input ")
+				TEXT("would go there: MouseMove to that screen point, which moves the cursor without a hit test, then retry"),
+			Point.X, Point.Y, *WindowByWindowOrder->GetTitle().ToString());
 	}
 
 	bool IsPointOnAnyWindow(const FVector2D& Point)

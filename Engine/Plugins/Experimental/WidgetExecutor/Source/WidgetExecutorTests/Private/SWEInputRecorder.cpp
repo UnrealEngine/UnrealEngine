@@ -28,6 +28,10 @@ FReply SWEInputRecorder::OnMouseButtonDown(const FGeometry& MyGeometry, const FP
 	Recorded.LastMouseButtonDownGlobalModifiers = FSlateApplication::Get().GetModifierKeys();
 	++Recorded.MouseButtonDownCount;
 	DetectDragButton = MouseEvent.GetEffectingButton();
+	if (OnButtonDown)
+	{
+		OnButtonDown();
+	}
 	return FReply::Handled()
 		.DetectDrag(SharedThis(this), MouseEvent.GetEffectingButton())
 		.CaptureMouse(SharedThis(this));
@@ -36,7 +40,12 @@ FReply SWEInputRecorder::OnMouseButtonDown(const FGeometry& MyGeometry, const FP
 FReply SWEInputRecorder::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
 	Recorded.LastMouseButtonUp = MouseEvent.GetEffectingButton();
+	Recorded.LastMouseButtonUpModifiers = MouseEvent.GetModifierKeys();
 	++Recorded.MouseButtonUpCount;
+	if (OnButtonUp)
+	{
+		OnButtonUp();
+	}
 	return FReply::Handled().ReleaseMouseCapture();
 }
 
@@ -54,6 +63,10 @@ FReply SWEInputRecorder::OnMouseMove(const FGeometry& MyGeometry, const FPointer
 	if (!MouseEvent.GetPressedButtons().IsEmpty())
 	{
 		Recorded.PressedMovePositions.Add(FVector2D(MouseEvent.GetScreenSpacePosition()));
+		if (OnPressedMove)
+		{
+			OnPressedMove();
+		}
 	}
 	return FReply::Handled();
 }
@@ -168,6 +181,7 @@ FReply SWEInputRecorder::OnTouchStarted(const FGeometry& MyGeometry, const FPoin
 {
 	Recorded.LastTouchPointerIndex = InTouchEvent.GetPointerIndex();
 	Recorded.LastTouchPosition = FVector2D(InTouchEvent.GetScreenSpacePosition());
+	Recorded.LastTouchStartGlobalModifiers = FSlateApplication::Get().GetModifierKeys();
 	++Recorded.TouchStartCount;
 	return FReply::Handled();
 }

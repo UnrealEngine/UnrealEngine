@@ -3,11 +3,14 @@
 #include "CQTest.h"
 #include "Components/CQTestSlateComponent.h"
 #include "Engine/World.h"
+#include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SlateUser.h"
+#include "GenericPlatform/GenericApplication.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
+#include "Input/Reply.h"
 #include "InputCoreTypes.h"
 #include "Layout/WidgetPath.h"
 #include "Misc/App.h"
@@ -174,7 +177,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 		EWidgetExecutorMouseButton Button = EWidgetExecutorMouseButton::Left)
 	{
 		FWidgetExecutorMouseDownRequest Request;
-		Request.Ref = RefOf(Widget);
+		Request.Target.Ref = RefOf(Widget);
 		Request.Button = Button;
 		return Request;
 	}
@@ -189,28 +192,28 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 	static FWidgetExecutorMouseMoveRequest MouseMoveTo(const TSharedPtr<SWidget>& Widget)
 	{
 		FWidgetExecutorMouseMoveRequest Request;
-		Request.Ref = RefOf(Widget);
+		Request.Target.Ref = RefOf(Widget);
 		return Request;
 	}
 
 	static FWidgetExecutorMouseDownRequest MouseDownAt(const FVector2D& ScreenPoint)
 	{
 		FWidgetExecutorMouseDownRequest Request;
-		Request.ScreenPosition = ScreenPoint;
+		Request.Target.ScreenPosition = ScreenPoint;
 		return Request;
 	}
 
 	static FWidgetExecutorMouseMoveRequest MouseMoveTo(const FVector2D& ScreenPoint)
 	{
 		FWidgetExecutorMouseMoveRequest Request;
-		Request.ScreenPosition = ScreenPoint;
+		Request.Target.ScreenPosition = ScreenPoint;
 		return Request;
 	}
 
 	static FWidgetExecutorTouchRequest TouchOn(const TSharedPtr<SWidget>& Widget, int32 TouchIndex = 0)
 	{
 		FWidgetExecutorTouchRequest Request;
-		Request.Ref = RefOf(Widget);
+		Request.Target.Ref = RefOf(Widget);
 		Request.TouchIndex = TouchIndex;
 		return Request;
 	}
@@ -218,7 +221,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 	static FWidgetExecutorTouchRequest TouchAt(const FVector2D& ScreenPoint, int32 TouchIndex = 0)
 	{
 		FWidgetExecutorTouchRequest Request;
-		Request.ScreenPosition = ScreenPoint;
+		Request.Target.ScreenPosition = ScreenPoint;
 		Request.TouchIndex = TouchIndex;
 		return Request;
 	}
@@ -296,7 +299,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 			.Then([this]()
 			{
 				FWidgetExecutorMouseMoveRequest Request = MouseMoveTo(TestPanel->InputRecorder);
-				Request.Position.X = 0.25f;
+				Request.Target.Position.X = 0.25f;
 				const FWidgetExecutorPointerResponse Response = Executor().MouseMove(Request);
 				ASSERT_THAT(IsTrue(!Response.WasRefused()));
 
@@ -309,7 +312,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 	TEST_METHOD(MouseMove_InvalidRefRefused)
 	{
 		FWidgetExecutorMouseMoveRequest Request;
-		Request.Ref = "nonexistent_ref";
+		Request.Target.Ref = "nonexistent_ref";
 		ASSERT_THAT(IsTrue(Executor().MouseMove(Request).WasRefused()));
 	}
 
@@ -384,7 +387,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 			});
 	}
 
-	TEST_METHOD(MouseDown_ModifiersTravelInTheEventNotInSlatesGlobalState)
+	TEST_METHOD(MouseDown_ModifiersReachWidgetsReadingThemFromSlate)
 	{
 		if (SkipWithoutPainting(*TestRunner))
 		{
@@ -400,11 +403,41 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 				ASSERT_THAT(IsTrue(!Executor().MouseDown(Request).WasRefused()));
 				ASSERT_THAT(IsTrue(Recorded().LastMouseButtonDownModifiers.IsShiftDown()));
 
-				/**
-				 * A known limit, documented on FWidgetExecutorModifierKeys: Slate's global state comes from the
-				 * platform, which no tool overrides. This fails once one does, and the documentation then goes.
-				 */
-				ASSERT_THAT(IsTrue(!Recorded().LastMouseButtonDownGlobalModifiers.IsShiftDown()));
+				// Many widgets ask Slate rather than their event, eg: a list header for its Shift+click secondary sort.
+				ASSERT_THAT(IsTrue(Recorded().LastMouseButtonDownGlobalModifiers.IsShiftDown()));
+				ASSERT_THAT(IsTrue(!Recorded().LastMouseButtonDownGlobalModifiers.IsControlDown()));
+				ASSERT_THAT(IsTrue(!Executor().MouseUp(MouseUp()).WasRefused()));
+			});
+	}
+
+	TEST_METHOD(KeyDown_HeldModifierIsDownForMouseInput)
+	{
+		if (SkipWithoutPainting(*TestRunner))
+		{
+			return;
+		}
+
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				ON_SCOPE_EXIT
+				{
+					Executor().ReleaseHeldInput();
+				};
+
+				// As holding Ctrl on the keyboard and clicking: the press carries it and Slate reports it.
+				ASSERT_THAT(IsTrue(!Executor().KeyDown(KeySpec(TEXT("LeftControl"))).WasRefused()));
+				ASSERT_THAT(IsTrue(!Executor().MouseDown(MouseDownOn(TestPanel->InputRecorder)).WasRefused()));
+				ASSERT_THAT(IsTrue(Recorded().LastMouseButtonDownModifiers.IsLeftControlDown()));
+				ASSERT_THAT(IsTrue(Recorded().LastMouseButtonDownGlobalModifiers.IsLeftControlDown()));
+				ASSERT_THAT(IsTrue(!Executor().MouseUp(MouseUp()).WasRefused()));
+
+				// Once the key is up, the next press is a plain one.
+				ASSERT_THAT(IsTrue(!Executor().KeyUp(KeySpec(TEXT("LeftControl"))).WasRefused()));
+				ASSERT_THAT(IsTrue(!Executor().MouseDown(MouseDownOn(TestPanel->InputRecorder)).WasRefused()));
+				ASSERT_THAT(IsTrue(!Recorded().LastMouseButtonDownModifiers.IsControlDown()));
+				ASSERT_THAT(IsTrue(!Recorded().LastMouseButtonDownGlobalModifiers.IsControlDown()));
 				ASSERT_THAT(IsTrue(!Executor().MouseUp(MouseUp()).WasRefused()));
 			});
 	}
@@ -534,7 +567,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 				ASSERT_THAT(IsTrue(!Executor().MouseDown(MouseDownOn(TestPanel->InputRecorder)).WasRefused()));
 
 				FWidgetExecutorClickRequest Request;
-				Request.Ref = RefOf(TestPanel->Button);
+				Request.Target.Ref = RefOf(TestPanel->Button);
 				const FWidgetExecutorPointerResponse Response = ClickNow(Request);
 				ASSERT_THAT(IsTrue(Response.WasRefused()));
 				ASSERT_THAT(IsTrue(Response.ErrorMessage.ToString().Contains(TEXT("MouseUp"))));
@@ -576,6 +609,28 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 				ASSERT_THAT(IsTrue(Recorded().LastAnalogValue == 0.0f));
 
 				ASSERT_THAT(AreEqual(0, Executor().ReleaseHeldInput().ReleasedCount));
+			});
+	}
+
+	TEST_METHOD(ReleaseHeldInput_ReleasesAButtonWithTheModifierKeysStillHeld)
+	{
+		if (SkipWithoutPainting(*TestRunner))
+		{
+			return;
+		}
+
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				// The button goes first, while the key is still down, so its release reads as its press did.
+				ASSERT_THAT(IsTrue(!Executor().KeyDown(KeySpec(TEXT("LeftShift"))).WasRefused()));
+				ASSERT_THAT(IsTrue(!Executor().MouseDown(MouseDownOn(TestPanel->InputRecorder)).WasRefused()));
+				ASSERT_THAT(IsTrue(Recorded().LastMouseButtonDownModifiers.IsLeftShiftDown()));
+
+				ASSERT_THAT(AreEqual(2, Executor().ReleaseHeldInput().ReleasedCount));
+				ASSERT_THAT(AreEqual(1, Recorded().MouseButtonUpCount));
+				ASSERT_THAT(IsTrue(Recorded().LastMouseButtonUpModifiers.IsLeftShiftDown()));
 			});
 	}
 
@@ -726,7 +781,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 			.Then([this, Result]()
 			{
 				FWidgetExecutorDragRequest Request;
-				Request.StartRef = RefOf(TestPanel->InputRecorder);
+				Request.Start.Ref = RefOf(TestPanel->InputRecorder);
 				Request.Button = EWidgetExecutorMouseButton::Right;
 				Request.MoveBy.X = 30.0;
 				StartDrag(Request, Result);
@@ -759,7 +814,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 				*Center = ScreenPointIn(TestPanel->InputRecorder);
 
 				FWidgetExecutorDragRequest Request;
-				Request.StartRef = RefOf(TestPanel->InputRecorder);
+				Request.Start.Ref = RefOf(TestPanel->InputRecorder);
 				Request.Waypoints = { FirstOffset, SecondOffset };
 				StartDrag(Request, Result);
 			})
@@ -796,7 +851,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 			.Then([this, Result]()
 			{
 				FWidgetExecutorDragRequest Request;
-				Request.StartRef = RefOf(TestPanel->InputRecorder);
+				Request.Start.Ref = RefOf(TestPanel->InputRecorder);
 				Request.MoveBy.X = 20.0;
 				Request.bTouch = true;
 				StartDrag(Request, Result);
@@ -815,7 +870,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 	TEST_METHOD(Drag_TooManyWaypointsRefused)
 	{
 		FWidgetExecutorDragRequest Request;
-		Request.StartRef = RefOf(TestPanel->InputRecorder);
+		Request.Start.Ref = RefOf(TestPanel->InputRecorder);
 		Request.Waypoints.Init(FVector2D(10.0, 0.0), 65);
 		const TSharedRef<TOptional<FWidgetExecutorPointerResponse>> Result = MakeShared<TOptional<FWidgetExecutorPointerResponse>>();
 		ASSERT_THAT(AreEqual(INDEX_NONE, StartDrag(Request, Result)));
@@ -840,7 +895,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 
 				// The row ignores the wheel, so it bubbles to the scroll box.
 				FWidgetExecutorScrollRequest Request;
-				Request.Ref = RefOf(TestPanel->FirstRow);
+				Request.Target.Ref = RefOf(TestPanel->FirstRow);
 				Request.Ticks = -3;
 				ASSERT_THAT(IsTrue(!Executor().Scroll(Request).WasRefused()));
 				ASSERT_THAT(IsTrue(TestPanel->ScrollBox->GetScrollOffset() > 0.0f));
@@ -859,7 +914,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 			.Then([this]()
 			{
 				FWidgetExecutorScrollRequest Request;
-				Request.Ref = RefOf(TestPanel->InputRecorder);
+				Request.Target.Ref = RefOf(TestPanel->InputRecorder);
 				Request.Ticks = -1;
 				Request.Modifiers.bShift = true;
 				ASSERT_THAT(IsTrue(Executor().Scroll(Request).Result == EWidgetExecutorInputResult::Handled));
@@ -882,7 +937,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 			.Then([this]()
 			{
 				FWidgetExecutorScrollRequest Request;
-				Request.Ref = RefOf(TestPanel->InputRecorder);
+				Request.Target.Ref = RefOf(TestPanel->InputRecorder);
 				Request.Ticks = 0;
 				Request.GestureDelta.X = 12.0;
 				ASSERT_THAT(IsTrue(!Executor().Scroll(Request).WasRefused()));
@@ -907,7 +962,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 			.Then([this]()
 			{
 				FWidgetExecutorClickRequest Request;
-				Request.Ref = RefOf(TestPanel->Button);
+				Request.Target.Ref = RefOf(TestPanel->Button);
 				Request.bTouch = true;
 				ASSERT_THAT(IsTrue(!ClickNow(Request).WasRefused()));
 				ASSERT_THAT(AreEqual(1, TestPanel->ButtonClickCount));
@@ -951,6 +1006,39 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 				ASSERT_THAT(IsTrue(!Executor().KeyUp(KeySpec(TEXT("A"))).WasRefused()));
 				ASSERT_THAT(IsTrue(Executor().KeyUp(KeySpec(TEXT("A"))).WasRefused()));
 				ASSERT_THAT(AreEqual(1, Recorded().KeyUpCount));
+			});
+	}
+
+	TEST_METHOD(PressKey_EndingDoesNotReleaseALaterHoldOfTheSameKey)
+	{
+		const TSharedRef<TOptional<FWidgetExecutorInputResponse>> Result = MakeShared<TOptional<FWidgetExecutorInputResponse>>();
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this, Result]()
+			{
+				ASSERT_THAT(IsTrue(FocusRecorder()));
+				FWidgetExecutorPressKeyRequest Press = PressKeySpec(TEXT("A"));
+				Press.DurationSeconds = 30.0;
+				const int32 PressId = StartPressKey(Press, Result);
+				ON_SCOPE_EXIT
+				{
+					Executor().CancelPressKey(PressId);
+					Executor().ReleaseHeldInput();
+				};
+				ASSERT_THAT(IsTrue(PressId != INDEX_NONE));
+				FSlateApplication::Get().Tick();
+				ASSERT_THAT(AreEqual(1, Recorded().KeyDownCount));
+
+				// The press is released behind the call's back, then the same key is held again before the call notices.
+				ASSERT_THAT(AreEqual(1, Executor().ReleaseHeldInput().ReleasedCount));
+				ASSERT_THAT(AreEqual(1, Recorded().KeyUpCount));
+				ASSERT_THAT(IsTrue(!Executor().KeyDown(KeySpec(TEXT("A"))).WasRefused()));
+
+				// The call ends without taking the new hold for its own.
+				TickUntilResolved(Result);
+				ASSERT_THAT(IsTrue(Result->IsSet()));
+				ASSERT_THAT(AreEqual(1, Recorded().KeyUpCount));
+				ASSERT_THAT(AreEqual(1, Executor().ReleaseHeldInput().ReleasedCount));
 			});
 	}
 
@@ -1560,7 +1648,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 			.Then([this]()
 			{
 				FWidgetExecutorClickRequest Request;
-				Request.Ref = RefOf(TestPanel->InputRecorder);
+				Request.Target.Ref = RefOf(TestPanel->InputRecorder);
 				Request.bDoubleClick = true;
 				ASSERT_THAT(IsTrue(ClickNow(Request).Result == EWidgetExecutorInputResult::Handled));
 				// As on hardware: a first press and release, then the double-click standing in for the second press.
@@ -1582,7 +1670,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 			.Then([this]()
 			{
 				FWidgetExecutorClickRequest Request;
-				Request.Ref = RefOf(TestPanel->InputRecorder);
+				Request.Target.Ref = RefOf(TestPanel->InputRecorder);
 				Request.Button = EWidgetExecutorMouseButton::Right;
 				Request.Modifiers.bCtrl = true;
 				Request.Modifiers.bShift = true;
@@ -1608,7 +1696,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 			.Then([this]()
 			{
 				FWidgetExecutorClickRequest Request;
-				Request.Ref = RefOf(TestPanel->InputRecorder);
+				Request.Target.Ref = RefOf(TestPanel->InputRecorder);
 				Request.bTouch = true;
 				ASSERT_THAT(IsTrue(!ClickNow(Request).WasRefused()));
 				ASSERT_THAT(AreEqual(1, Recorded().TouchStartCount));
@@ -1632,14 +1720,14 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 				ASSERT_THAT(IsTrue(!Executor().MouseDown(MouseDownOn(TestPanel->InputRecorder)).WasRefused()));
 
 				FWidgetExecutorClickRequest Tap;
-				Tap.Ref = RefOf(TestPanel->Button);
+				Tap.Target.Ref = RefOf(TestPanel->Button);
 				Tap.bTouch = true;
 				const FWidgetExecutorPointerResponse TapResponse = ClickNow(Tap);
 				ASSERT_THAT(IsTrue(TapResponse.WasRefused()));
 				ASSERT_THAT(IsTrue(TapResponse.ErrorMessage.ToString().Contains(TEXT("is already held"))));
 
 				FWidgetExecutorDragRequest Swipe;
-				Swipe.StartRef = RefOf(TestPanel->Button);
+				Swipe.Start.Ref = RefOf(TestPanel->Button);
 				Swipe.MoveBy.X = 20.0;
 				Swipe.bTouch = true;
 				const TSharedRef<TOptional<FWidgetExecutorPointerResponse>> SwipeResult = MakeShared<TOptional<FWidgetExecutorPointerResponse>>();
@@ -1668,8 +1756,8 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 				TestPanel->InputRecorder->bStartsDragDrop = true;
 
 				FWidgetExecutorDragRequest Request;
-				Request.StartRef = RefOf(TestPanel->InputRecorder);
-				Request.EndRef = RefOf(TestPanel->DropRecorder);
+				Request.Start.Ref = RefOf(TestPanel->InputRecorder);
+				Request.End.Ref = RefOf(TestPanel->DropRecorder);
 				ASSERT_THAT(IsTrue(StartDrag(Request, Result) != INDEX_NONE));
 			})
 			.Until([Result]() { return Result->IsSet(); })
@@ -1703,8 +1791,8 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 				TestPanel->InputRecorder->bStartsDragDrop = true;
 
 				FWidgetExecutorDragRequest Request;
-				Request.StartRef = RefOf(TestPanel->InputRecorder);
-				Request.EndRef = RefOf(TestPanel->DropRecorder);
+				Request.Start.Ref = RefOf(TestPanel->InputRecorder);
+				Request.End.Ref = RefOf(TestPanel->DropRecorder);
 				Request.PressDurationSeconds = 0.15;
 				Request.TravelDurationSeconds = 0.2;
 				Request.ReleaseDurationSeconds = 0.15;
@@ -1732,10 +1820,148 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 			});
 	}
 
+	TEST_METHOD(Drag_InFlightIsEndedByReleaseHeldInput)
+	{
+		if (SkipWithoutPainting(*TestRunner))
+		{
+			return;
+		}
+
+		const TSharedRef<TOptional<FWidgetExecutorPointerResponse>> Result = MakeShared<TOptional<FWidgetExecutorPointerResponse>>();
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this, Result]()
+			{
+				FWidgetExecutorDragRequest Request;
+				Request.Start.Ref = RefOf(TestPanel->InputRecorder);
+				Request.MoveBy.X = 40.0;
+				Request.PressDurationSeconds = 30.0;
+				const int32 DragId = StartDrag(Request, Result);
+				ON_SCOPE_EXIT
+				{
+					Executor().CancelDrag(DragId);
+				};
+				ASSERT_THAT(IsTrue(DragId != INDEX_NONE));
+				FSlateApplication::Get().Tick();
+				ASSERT_THAT(IsTrue(FSlateApplication::Get().GetPressedMouseButtons().Contains(EKeys::LeftMouseButton)));
+
+				ASSERT_THAT(AreEqual(1, Executor().ReleaseHeldInput().ReleasedCount));
+				ASSERT_THAT(IsTrue(FSlateApplication::Get().GetPressedMouseButtons().IsEmpty()));
+
+				// The call resolves at once, and says the drag never reached its drop point.
+				TickUntilResolved(Result);
+				ASSERT_THAT(IsTrue(Result->IsSet() && !Result->GetValue().WasRefused()));
+				ASSERT_THAT(IsTrue(Result->GetValue().ErrorMessage.ToString().Contains(TEXT("before reaching its drop point"))));
+				ASSERT_THAT(AreEqual(1, Recorded().MouseButtonUpCount));
+			});
+	}
+
+	TEST_METHOD(Drag_TimedReleasedFromOneOfItsMovesStopsThere)
+	{
+		if (SkipWithoutPainting(*TestRunner))
+		{
+			return;
+		}
+
+		const TSharedRef<TOptional<FWidgetExecutorPointerResponse>> Result = MakeShared<TOptional<FWidgetExecutorPointerResponse>>();
+		const TSharedRef<int32> ReleaseCount = MakeShared<int32>(0);
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this, Result, ReleaseCount]()
+			{
+				TestPanel->InputRecorder->OnPressedMove = [ReleaseCount]()
+				{
+					++*ReleaseCount;
+					Executor().ReleaseHeldInput();
+				};
+
+				// Travel short enough for one frame to owe every step, which a released drag must not go on sending.
+				FWidgetExecutorDragRequest Request;
+				Request.Start.Ref = RefOf(TestPanel->InputRecorder);
+				Request.MoveBy.X = 40.0;
+				Request.TravelDurationSeconds = 0.000001;
+				ASSERT_THAT(IsTrue(StartDrag(Request, Result) != INDEX_NONE));
+			})
+			.Until([Result]() { return Result->IsSet(); })
+			.Then([this, Result, ReleaseCount]()
+			{
+				TestPanel->InputRecorder->OnPressedMove = nullptr;
+				ASSERT_THAT(IsTrue(!Result->GetValue().WasRefused()));
+				ASSERT_THAT(AreEqual(1, *ReleaseCount));
+				ASSERT_THAT(IsTrue(Result->GetValue().ErrorMessage.ToString().Contains(TEXT("before reaching its drop point"))));
+				ASSERT_THAT(IsTrue(Result->GetValue().ScreenPosition.X < ScreenPointIn(TestPanel->InputRecorder).X + 39.0));
+			});
+	}
+
+	TEST_METHOD(Drag_RunningIsNotCutShortByTheHeldInputWatchdog)
+	{
+		if (SkipWithoutPainting(*TestRunner))
+		{
+			return;
+		}
+
+		const TSharedRef<TOptional<FWidgetExecutorPointerResponse>> Result = MakeShared<TOptional<FWidgetExecutorPointerResponse>>();
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this, Result]()
+			{
+				ASSERT_THAT(IsTrue(FocusRecorder()));
+				GetHeldInputTimeoutVariable()->Set(0.01f, ECVF_SetByCode);
+				ASSERT_THAT(IsTrue(!Executor().KeyDown(KeySpec(TEXT("LeftControl"))).WasRefused()));
+
+				FWidgetExecutorDragRequest Request;
+				Request.Start.Ref = RefOf(TestPanel->InputRecorder);
+				Request.MoveBy.X = 40.0;
+				Request.PressDurationSeconds = 0.2;
+				ASSERT_THAT(IsTrue(StartDrag(Request, Result) != INDEX_NONE));
+			})
+			.Until([Result]() { return Result->IsSet(); })
+			.Then([this, Result]()
+			{
+				// The key's timeout passed during the drag, which the watchdog waited for.
+				ASSERT_THAT(IsTrue(!Result->GetValue().WasRefused()));
+				ASSERT_THAT(IsTrue(!Result->GetValue().ErrorMessage.ToString().Contains(TEXT("before reaching its drop point"))));
+			})
+			.Until([this]() { return Recorded().KeyUpCount == 1; })
+			.Then([this]()
+			{
+				ASSERT_THAT(IsTrue(Recorded().LastKeyUp == EKeys::LeftControl));
+			});
+	}
+
+	TEST_METHOD(Drag_TouchReportsNoModifierKeys)
+	{
+		if (SkipWithoutPainting(*TestRunner))
+		{
+			return;
+		}
+
+		const TSharedRef<TOptional<FWidgetExecutorPointerResponse>> Result = MakeShared<TOptional<FWidgetExecutorPointerResponse>>();
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this, Result]()
+			{
+				// A finger carries no modifier keys, so Slate must report none while its events are handled either.
+				FWidgetExecutorDragRequest Request;
+				Request.Start.Ref = RefOf(TestPanel->InputRecorder);
+				Request.MoveBy.X = 20.0;
+				Request.bTouch = true;
+				Request.Modifiers.bShift = true;
+				ASSERT_THAT(IsTrue(StartDrag(Request, Result) != INDEX_NONE));
+			})
+			.Until([Result]() { return Result->IsSet(); })
+			.Then([this, Result]()
+			{
+				ASSERT_THAT(IsTrue(!Result->GetValue().WasRefused()));
+				ASSERT_THAT(AreEqual(1, Recorded().TouchStartCount));
+				ASSERT_THAT(IsTrue(!Recorded().LastTouchStartGlobalModifiers.IsShiftDown()));
+			});
+	}
+
 	TEST_METHOD(Drag_DurationOutOfRangeRefused)
 	{
 		FWidgetExecutorDragRequest Request;
-		Request.StartRef = RefOf(TestPanel->InputRecorder);
+		Request.Start.Ref = RefOf(TestPanel->InputRecorder);
 		Request.MoveBy.X = 40.0;
 		const TSharedRef<TOptional<FWidgetExecutorPointerResponse>> Result = MakeShared<TOptional<FWidgetExecutorPointerResponse>>();
 
@@ -1769,13 +1995,13 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 			.Then([this]()
 			{
 				FWidgetExecutorClickRequest Request;
-				Request.Ref = RefOf(TestPanel->LastRow);
+				Request.Target.Ref = RefOf(TestPanel->LastRow);
 				const FWidgetExecutorPointerResponse Response = ClickNow(Request);
 				ASSERT_THAT(IsTrue(Response.WasRefused()));
 				ASSERT_THAT(IsTrue(Response.ErrorMessage.ToString().Contains(TEXT("scrolled out of view"))));
 
 				// The first row is in view, so the refusal is about the row and not the scroll box.
-				Request.Ref = RefOf(TestPanel->FirstRow);
+				Request.Target.Ref = RefOf(TestPanel->FirstRow);
 				ASSERT_THAT(IsTrue(!ClickNow(Request).WasRefused()));
 			});
 	}
@@ -1795,7 +2021,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 				ASSERT_THAT(IsTrue(!Executor().MouseDown(MouseDownOn(TestPanel->InputRecorder, EWidgetExecutorMouseButton::Right)).WasRefused()));
 
 				FWidgetExecutorClickRequest Request;
-				Request.Ref = RefOf(TestPanel->Button);
+				Request.Target.Ref = RefOf(TestPanel->Button);
 				const FWidgetExecutorPointerResponse Response = ClickNow(Request);
 				ASSERT_THAT(IsTrue(Response.WasRefused()));
 				ASSERT_THAT(IsTrue(Response.ErrorMessage.ToString().Contains(TEXT("holds the pointer while a mouse button is down"))));
@@ -1821,12 +2047,12 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 			{
 				// The cursor rests on the button, as after any earlier action there.
 				FWidgetExecutorHoverRequest Hover;
-				Hover.Ref = RefOf(TestPanel->Button);
+				Hover.Target.Ref = RefOf(TestPanel->Button);
 				ASSERT_THAT(IsTrue(!Executor().Hover(Hover).WasRefused()));
 
 				// A finger lifting from the button clears its hovered flag, though the cursor never left.
 				FWidgetExecutorClickRequest Tap;
-				Tap.Ref = RefOf(TestPanel->Button);
+				Tap.Target.Ref = RefOf(TestPanel->Button);
 				Tap.bTouch = true;
 				ASSERT_THAT(IsTrue(!ClickNow(Tap).WasRefused()));
 				ASSERT_THAT(AreEqual(1, TestPanel->ButtonClickCount));
@@ -1839,7 +2065,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 
 				ASSERT_THAT(IsTrue(!ClickNow(Tap).WasRefused()));
 				FWidgetExecutorClickRequest Click;
-				Click.Ref = RefOf(TestPanel->Button);
+				Click.Target.Ref = RefOf(TestPanel->Button);
 				ASSERT_THAT(IsTrue(ClickNow(Click).Result == EWidgetExecutorInputResult::Handled));
 				ASSERT_THAT(AreEqual(4, TestPanel->ButtonClickCount));
 			});
@@ -1989,7 +2215,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 			.Then([this]()
 			{
 				FWidgetExecutorClickRequest Request;
-				Request.Ref = RefOf(TestPanel->ButtonInDisabledBox);
+				Request.Target.Ref = RefOf(TestPanel->ButtonInDisabledBox);
 				const FWidgetExecutorPointerResponse Response = ClickNow(Request);
 				ASSERT_THAT(IsTrue(Response.WasRefused()));
 				ASSERT_THAT(IsTrue(Response.ErrorMessage.ToString().Contains(TEXT("is disabled, so nothing inside it can receive input"))));
@@ -2017,13 +2243,13 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 				ASSERT_THAT(IsTrue(Lattice.MissReason.ToString().Contains(TEXT("belongs to SButton"))));
 
 				FWidgetExecutorClickRequest Click;
-				Click.Ref = HitTest.Ref;
-				Click.Position.X = 0.75f;
+				Click.Target.Ref = HitTest.Ref;
+				Click.Target.Position.X = 0.75f;
 				const FWidgetExecutorPointerResponse Covered = ClickNow(Click);
 				ASSERT_THAT(IsTrue(Covered.WasRefused()));
 				ASSERT_THAT(IsTrue(Covered.ErrorMessage.ToString().Contains(TEXT("belongs to SButton"))));
 
-				Click.Position.X = 0.25f;
+				Click.Target.Position.X = 0.25f;
 				ASSERT_THAT(IsTrue(ClickNow(Click).Result == EWidgetExecutorInputResult::Handled));
 			});
 	}
@@ -2046,11 +2272,89 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 		ASSERT_THAT(IsTrue(Executor().HitTest(Request).ErrorMessage.ToString().Contains(TEXT("could not resolve ref"))));
 	}
 
+	TEST_METHOD(ClickScrollAndDrag_AtScreenPointsActOnTheWidgetsThere)
+	{
+		if (SkipWithoutPainting(*TestRunner))
+		{
+			return;
+		}
+
+		const TSharedRef<TOptional<FWidgetExecutorPointerResponse>> Result = MakeShared<TOptional<FWidgetExecutorPointerResponse>>();
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this, Result]()
+			{
+				// A target with no ref is a point on the screen, and whatever widget is there receives the input.
+				FWidgetExecutorClickRequest Click;
+				Click.Target.ScreenPosition = ScreenPointIn(TestPanel->Button);
+				const FWidgetExecutorPointerResponse Clicked = ClickNow(Click);
+				ASSERT_THAT(IsTrue(Clicked.Result == EWidgetExecutorInputResult::Handled));
+				ASSERT_THAT(AreEqual(1, TestPanel->ButtonClickCount));
+
+				FWidgetExecutorScrollRequest Scroll;
+				Scroll.Target.ScreenPosition = ScreenPointIn(TestPanel->InputRecorder);
+				Scroll.Ticks = -1;
+				ASSERT_THAT(IsTrue(Executor().Scroll(Scroll).Result == EWidgetExecutorInputResult::Handled));
+				ASSERT_THAT(AreEqual(1, Recorded().MouseWheelCount));
+
+				TestPanel->InputRecorder->bStartsDragDrop = true;
+				FWidgetExecutorDragRequest Drag;
+				Drag.Start.ScreenPosition = ScreenPointIn(TestPanel->InputRecorder);
+				Drag.End.ScreenPosition = ScreenPointIn(TestPanel->DropRecorder);
+				ASSERT_THAT(IsTrue(StartDrag(Drag, Result) != INDEX_NONE));
+			})
+			.Until([Result]() { return Result->IsSet(); })
+			.Then([this, Result]()
+			{
+				ASSERT_THAT(IsTrue(Result->GetValue().Result == EWidgetExecutorInputResult::Handled));
+				ASSERT_THAT(AreEqual(1, TestPanel->DropRecorder->GetRecorded().DropCount));
+			});
+	}
+
+	TEST_METHOD(PointerTools_UnsetOrOffWindowTargetRefusedSendNothing)
+	{
+		if (SkipWithoutPainting(*TestRunner))
+		{
+			return;
+		}
+
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				// Neither a ref nor a screen position: refused rather than acting on the corner of the screen.
+				const FWidgetExecutorPointerResponse Clicked = ClickNow(FWidgetExecutorClickRequest());
+				ASSERT_THAT(IsTrue(Clicked.WasRefused()));
+				ASSERT_THAT(IsTrue(Clicked.ErrorMessage.ToString().Contains(TEXT("Target is required: pass target.ref"))));
+				ASSERT_THAT(IsTrue(Executor().Hover(FWidgetExecutorHoverRequest()).WasRefused()));
+				ASSERT_THAT(IsTrue(Executor().Scroll(FWidgetExecutorScrollRequest()).WasRefused()));
+				ASSERT_THAT(IsTrue(Executor().MouseMove(FWidgetExecutorMouseMoveRequest()).WasRefused()));
+				ASSERT_THAT(IsTrue(Executor().MouseDown(FWidgetExecutorMouseDownRequest()).WasRefused()));
+				ASSERT_THAT(IsTrue(Executor().TouchStart(FWidgetExecutorTouchRequest()).WasRefused()));
+
+				const TSharedRef<TOptional<FWidgetExecutorPointerResponse>> Dragged = MakeShared<TOptional<FWidgetExecutorPointerResponse>>();
+				ASSERT_THAT(AreEqual(INDEX_NONE, StartDrag(FWidgetExecutorDragRequest(), Dragged)));
+				ASSERT_THAT(IsTrue(Dragged->IsSet()));
+				ASSERT_THAT(IsTrue(Dragged->GetValue().ErrorMessage.ToString().Contains(TEXT("Start is required: pass start.ref"))));
+
+				// A screen point on no window has no widget to receive anything.
+				FWidgetExecutorClickRequest OffScreen;
+				OffScreen.Target.ScreenPosition = FVector2D(-20000.0, -20000.0);
+				const FWidgetExecutorPointerResponse Missed = ClickNow(OffScreen);
+				ASSERT_THAT(IsTrue(Missed.WasRefused()));
+				ASSERT_THAT(IsTrue(Missed.ErrorMessage.ToString().Contains(TEXT("is not on any window"))));
+
+				ASSERT_THAT(AreEqual(0, Recorded().MouseButtonDownCount));
+				ASSERT_THAT(AreEqual(0, Recorded().TouchStartCount));
+				ASSERT_THAT(IsTrue(FSlateApplication::Get().GetPressedMouseButtons().IsEmpty()));
+			});
+	}
+
 	TEST_METHOD(Click_NotANumberPositionRefused)
 	{
 		FWidgetExecutorClickRequest Request;
-		Request.Ref = RefOf(TestPanel->Button);
-		Request.Position.Y = std::numeric_limits<float>::quiet_NaN();
+		Request.Target.Ref = RefOf(TestPanel->Button);
+		Request.Target.Position.Y = std::numeric_limits<float>::quiet_NaN();
 		const FWidgetExecutorPointerResponse Response = ClickNow(Request);
 		ASSERT_THAT(IsTrue(Response.WasRefused()));
 		ASSERT_THAT(IsTrue(Response.ErrorMessage.ToString().Contains(TEXT("must be in [0, 1]"))));
@@ -2069,14 +2373,14 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 			.Then([this]()
 			{
 				FWidgetExecutorClickRequest Click;
-				Click.Ref = RefOf(TestPanel->Button);
+				Click.Target.Ref = RefOf(TestPanel->Button);
 				const FWidgetExecutorPointerResponse Response = ClickNow(Click);
 				ASSERT_THAT(IsTrue(Response.WasRefused()));
 				ASSERT_THAT(IsTrue(Response.ErrorMessage.ToString().Contains(TEXT("has no arranged size"))));
 				ASSERT_THAT(AreEqual(0, TestPanel->ButtonClickCount));
 
 				FWidgetExecutorHitTestRequest HitTest;
-				HitTest.Ref = Click.Ref;
+				HitTest.Ref = Click.Target.Ref;
 				const FWidgetExecutorHitTestResponse Miss = Executor().HitTest(HitTest);
 				ASSERT_THAT(IsTrue(Miss.bSuccess && !Miss.bReached));
 				ASSERT_THAT(IsTrue(Miss.MissReason.ToString().Contains(TEXT("has no arranged size"))));
@@ -2107,11 +2411,105 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 				};
 
 				FWidgetExecutorClickRequest Request;
-				Request.Ref = RefOf(TestPanel->Button);
+				Request.Target.Ref = RefOf(TestPanel->Button);
 				ASSERT_THAT(IsTrue(ClickNow(Request).Result == EWidgetExecutorInputResult::Handled));
 				ASSERT_THAT(AreEqual(1, TestPanel->ButtonClickCount));
 				ASSERT_THAT(AreEqual(0, Recorded().MouseButtonDownCount));
 				ASSERT_THAT(IsTrue(CursorUser->GetCursorCaptor() == TestPanel->InputRecorder));
+			});
+	}
+
+	TEST_METHOD(Click_StartedRightAfterReleaseHeldInputGivesTheCaptorItsCaptureBack)
+	{
+		if (SkipWithoutPainting(*TestRunner))
+		{
+			return;
+		}
+
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				FSlateApplication& SlateApp = FSlateApplication::Get();
+				const TSharedPtr<FSlateUser> CursorUser = SlateApp.GetCursorUser();
+				ASSERT_THAT(IsTrue(CursorUser.IsValid()));
+				FWidgetPath RecorderPath;
+				ASSERT_THAT(IsTrue(SlateApp.FindPathToWidget(TestPanel->InputRecorder.ToSharedRef(), RecorderPath)));
+				ASSERT_THAT(IsTrue(CursorUser->SetCursorCaptor(TestPanel->InputRecorder.ToSharedRef(), RecorderPath)));
+				ON_SCOPE_EXIT
+				{
+					CursorUser->ReleaseCursorCapture();
+				};
+
+				const TSharedRef<TOptional<FWidgetExecutorPointerResponse>> First = MakeShared<TOptional<FWidgetExecutorPointerResponse>>();
+				FWidgetExecutorClickRequest Request;
+				Request.Target.Ref = RefOf(TestPanel->Button);
+				Request.DurationSeconds = 30.0;
+				const int32 FirstId = StartClick(Request, First);
+				ON_SCOPE_EXIT
+				{
+					Executor().CancelClick(FirstId);
+				};
+				ASSERT_THAT(IsTrue(FirstId != INDEX_NONE));
+				ASSERT_THAT(AreEqual(1, Executor().ReleaseHeldInput().ReleasedCount));
+
+				// Started before the first call's next step: the two must not end out of order and leave the captor parked.
+				const TSharedRef<TOptional<FWidgetExecutorPointerResponse>> Second = MakeShared<TOptional<FWidgetExecutorPointerResponse>>();
+				Request.DurationSeconds = 0.0;
+				const int32 SecondId = StartClick(Request, Second);
+				ON_SCOPE_EXIT
+				{
+					Executor().CancelClick(SecondId);
+				};
+				ASSERT_THAT(IsTrue(SecondId != INDEX_NONE));
+
+				TickUntilResolved(First);
+				TickUntilResolved(Second);
+				ASSERT_THAT(IsTrue(First->IsSet() && Second->IsSet() && !Second->GetValue().WasRefused()));
+				ASSERT_THAT(AreEqual(2, TestPanel->ButtonClickCount));
+				ASSERT_THAT(IsTrue(CursorUser->GetCursorCaptor() == TestPanel->InputRecorder));
+			});
+	}
+
+	TEST_METHOD(Click_RestoresHighPrecisionMouseModeWithTheCaptor)
+	{
+		if (SkipWithoutPainting(*TestRunner))
+		{
+			return;
+		}
+
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				// As a game viewport in mouse-look does: it holds capture with raw mouse input turned on.
+				FSlateApplication& SlateApp = FSlateApplication::Get();
+				const TSharedPtr<FSlateUser> CursorUser = SlateApp.GetCursorUser();
+				ASSERT_THAT(IsTrue(CursorUser.IsValid()));
+				const TSharedRef<SWidget> Recorder = TestPanel->InputRecorder.ToSharedRef();
+				FWidgetPath RecorderPath;
+				ASSERT_THAT(IsTrue(SlateApp.FindPathToWidget(Recorder, RecorderPath)));
+				const int32 UserIndex = CursorUser->GetUserIndex();
+				SlateApp.ProcessExternalReply(RecorderPath, FReply::Handled().UseHighPrecisionMouseMovement(Recorder), UserIndex);
+				ON_SCOPE_EXIT
+				{
+					SlateApp.ProcessExternalReply(RecorderPath, FReply::Handled().ReleaseMouseCapture(), UserIndex);
+				};
+				ASSERT_THAT(IsTrue(CursorUser->GetCursorCaptor() == Recorder));
+
+				// The null platform application, as under -RenderOffScreen, has no raw mouse input to check.
+				const bool bPlatformHasHighPrecision = SlateApp.GetPlatformApplication()->IsUsingHighPrecisionMouseMode();
+				if (!bPlatformHasHighPrecision)
+				{
+					TestRunner->AddInfo(TEXT("This platform application reports no high-precision mouse mode, so only the captor is checked."));
+				}
+
+				// The button takes capture on its press and lets go of it on its release, which turns raw mouse input off.
+				FWidgetExecutorClickRequest Request;
+				Request.Target.Ref = RefOf(TestPanel->Button);
+				ASSERT_THAT(IsTrue(ClickNow(Request).Result == EWidgetExecutorInputResult::Handled));
+				ASSERT_THAT(IsTrue(CursorUser->GetCursorCaptor() == Recorder));
+				ASSERT_THAT(IsTrue(SlateApp.GetPlatformApplication()->IsUsingHighPrecisionMouseMode() == bPlatformHasHighPrecision));
 			});
 	}
 
@@ -2139,14 +2537,14 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 
 				// The captor is told when capture is taken from it, even when it is handed back at once.
 				FWidgetExecutorClickRequest Reachable;
-				Reachable.Ref = RefOf(TestPanel->Button);
+				Reachable.Target.Ref = RefOf(TestPanel->Button);
 				ASSERT_THAT(IsTrue(!ClickNow(Reachable).WasRefused()));
 				ASSERT_THAT(AreEqual(1, Recorded().MouseCaptureLostCount));
 				ASSERT_THAT(IsTrue(CursorUser->GetCursorCaptor() == TestPanel->InputRecorder));
 
 				// A refused click takes nothing from it.
 				FWidgetExecutorClickRequest Unreachable;
-				Unreachable.Ref = RefOf(TestPanel->ButtonInDisabledBox);
+				Unreachable.Target.Ref = RefOf(TestPanel->ButtonInDisabledBox);
 				ASSERT_THAT(IsTrue(ClickNow(Unreachable).WasRefused()));
 				ASSERT_THAT(AreEqual(1, Recorded().MouseCaptureLostCount));
 
@@ -2154,8 +2552,8 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 				TestPanel->DropRecorder->SetVisibility(EVisibility::Hidden);
 				SlateApp.Tick();
 				FWidgetExecutorDragRequest Drag;
-				Drag.StartRef = RefOf(TestPanel->Button);
-				Drag.EndRef = RefOf(TestPanel->DropRecorder);
+				Drag.Start.Ref = RefOf(TestPanel->Button);
+				Drag.End.Ref = RefOf(TestPanel->DropRecorder);
 				const TSharedRef<TOptional<FWidgetExecutorPointerResponse>> Result = MakeShared<TOptional<FWidgetExecutorPointerResponse>>();
 				ASSERT_THAT(AreEqual(INDEX_NONE, StartDrag(Drag, Result)));
 				ASSERT_THAT(IsTrue(Result->IsSet() && Result->GetValue().WasRefused()));
@@ -2179,7 +2577,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 			.Then([this, Result]()
 			{
 				FWidgetExecutorClickRequest Request;
-				Request.Ref = RefOf(TestPanel->InputRecorder);
+				Request.Target.Ref = RefOf(TestPanel->InputRecorder);
 				ASSERT_THAT(IsTrue(StartClick(Request, Result) != INDEX_NONE));
 
 				// The press goes out with the call, and the button is down until the next frame.
@@ -2217,7 +2615,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 			.Then([this, Result, StartTime]()
 			{
 				FWidgetExecutorClickRequest Request;
-				Request.Ref = RefOf(TestPanel->InputRecorder);
+				Request.Target.Ref = RefOf(TestPanel->InputRecorder);
 				Request.DurationSeconds = 0.2;
 				*StartTime = FPlatformTime::Seconds();
 				ASSERT_THAT(IsTrue(StartClick(Request, Result) != INDEX_NONE));
@@ -2245,7 +2643,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 			.Then([this, Result]()
 			{
 				FWidgetExecutorClickRequest Request;
-				Request.Ref = RefOf(TestPanel->InputRecorder);
+				Request.Target.Ref = RefOf(TestPanel->InputRecorder);
 				Request.DurationSeconds = 30.0;
 				const int32 ClickId = StartClick(Request, Result);
 				ASSERT_THAT(IsTrue(ClickId != INDEX_NONE));
@@ -2259,10 +2657,208 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 			});
 	}
 
+	TEST_METHOD(Click_HeldIsEndedByReleaseHeldInput)
+	{
+		if (SkipWithoutPainting(*TestRunner))
+		{
+			return;
+		}
+
+		const TSharedRef<TOptional<FWidgetExecutorPointerResponse>> Result = MakeShared<TOptional<FWidgetExecutorPointerResponse>>();
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this, Result]()
+			{
+				FWidgetExecutorClickRequest Request;
+				Request.Target.Ref = RefOf(TestPanel->InputRecorder);
+				Request.DurationSeconds = 30.0;
+				const int32 ClickId = StartClick(Request, Result);
+				ON_SCOPE_EXIT
+				{
+					Executor().CancelClick(ClickId);
+				};
+				ASSERT_THAT(IsTrue(ClickId != INDEX_NONE));
+				FSlateApplication::Get().Tick();
+				ASSERT_THAT(AreEqual(0, Recorded().MouseButtonUpCount));
+
+				// As the end of a game world does, so a click in flight never leaves its button down.
+				ASSERT_THAT(AreEqual(1, Executor().ReleaseHeldInput().ReleasedCount));
+				ASSERT_THAT(AreEqual(1, Recorded().MouseButtonUpCount));
+				ASSERT_THAT(IsTrue(FSlateApplication::Get().GetPressedMouseButtons().IsEmpty()));
+
+				// The call then resolves instead of waiting out its duration, and releases nothing twice.
+				TickUntilResolved(Result);
+				ASSERT_THAT(IsTrue(Result->IsSet() && !Result->GetValue().WasRefused()));
+				ASSERT_THAT(AreEqual(1, Recorded().MouseButtonUpCount));
+			});
+	}
+
+	TEST_METHOD(Click_KeepsInactiveInputOnWhileItsPressIsRouted)
+	{
+		if (SkipWithoutPainting(*TestRunner))
+		{
+			return;
+		}
+
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				/** Turns the setting off on a press before Slate routes it, as a game following the input method does. */
+				class FTurnOffOnPressProcessor : public IInputProcessor
+				{
+				public:
+					virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) override
+					{
+					}
+
+					virtual bool HandleMouseButtonDownEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override
+					{
+						SlateApp.SetHandleDeviceInputWhenApplicationNotActive(false);
+						return false;
+					}
+				};
+
+				FSlateApplication& SlateApp = FSlateApplication::Get();
+				const bool bSettingBefore = SlateApp.GetHandleDeviceInputWhenApplicationNotActive();
+				ON_SCOPE_EXIT { SlateApp.SetHandleDeviceInputWhenApplicationNotActive(bSettingBefore); };
+
+				const TSharedRef<FTurnOffOnPressProcessor> Processor = MakeShared<FTurnOffOnPressProcessor>();
+				ASSERT_THAT(IsTrue(SlateApp.RegisterInputPreProcessor(Processor, 0)));
+				ON_SCOPE_EXIT { SlateApp.UnregisterInputPreProcessor(Processor); };
+
+				// Read while the press is handled: Slate applies the capture the widget asks for with the value in place then.
+				bool bSettingDuringPress = false;
+				TestPanel->InputRecorder->OnButtonDown = [&bSettingDuringPress]()
+				{
+					bSettingDuringPress = FSlateApplication::Get().GetHandleDeviceInputWhenApplicationNotActive();
+				};
+				ON_SCOPE_EXIT { TestPanel->InputRecorder->OnButtonDown = nullptr; };
+
+				FWidgetExecutorClickRequest Request;
+				Request.Target.Ref = RefOf(TestPanel->InputRecorder);
+				ASSERT_THAT(IsTrue(!ClickNow(Request).WasRefused()));
+				ASSERT_THAT(AreEqual(1, Recorded().MouseButtonDownCount));
+				ASSERT_THAT(IsTrue(bSettingDuringPress));
+			});
+	}
+
+	TEST_METHOD(ClickAndDrag_ReleaseAskedDuringThePressEndsThemOnTheNextFrame)
+	{
+		if (SkipWithoutPainting(*TestRunner))
+		{
+			return;
+		}
+
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				// As a press that ends a game world, which releases what is held while the press is still being handled.
+				TestPanel->InputRecorder->OnButtonDown = []() { Executor().ReleaseHeldInput(); };
+				ON_SCOPE_EXIT { TestPanel->InputRecorder->OnButtonDown = nullptr; };
+
+				const TSharedRef<TOptional<FWidgetExecutorPointerResponse>> ClickResult = MakeShared<TOptional<FWidgetExecutorPointerResponse>>();
+				FWidgetExecutorClickRequest Click;
+				Click.Target.Ref = RefOf(TestPanel->InputRecorder);
+				Click.DurationSeconds = 30.0;
+				const int32 ClickId = StartClick(Click, ClickResult);
+				ON_SCOPE_EXIT { Executor().CancelClick(ClickId); };
+				ASSERT_THAT(IsTrue(ClickId != INDEX_NONE));
+
+				// Nothing is released inside the press, whose reply Slate has yet to apply.
+				ASSERT_THAT(AreEqual(0, Recorded().MouseButtonUpCount));
+				TickUntilResolved(ClickResult);
+				ASSERT_THAT(IsTrue(ClickResult->IsSet() && !ClickResult->GetValue().WasRefused()));
+				ASSERT_THAT(AreEqual(1, Recorded().MouseButtonUpCount));
+
+				const TSharedRef<TOptional<FWidgetExecutorPointerResponse>> DragResult = MakeShared<TOptional<FWidgetExecutorPointerResponse>>();
+				FWidgetExecutorDragRequest Drag;
+				Drag.Start.Ref = RefOf(TestPanel->InputRecorder);
+				Drag.MoveBy.X = 40.0;
+				Drag.PressDurationSeconds = 30.0;
+				const int32 DragId = StartDrag(Drag, DragResult);
+				ON_SCOPE_EXIT { Executor().CancelDrag(DragId); };
+				ASSERT_THAT(IsTrue(DragId != INDEX_NONE));
+
+				ASSERT_THAT(AreEqual(1, Recorded().MouseButtonUpCount));
+				TickUntilResolved(DragResult);
+				ASSERT_THAT(IsTrue(DragResult->IsSet() && !DragResult->GetValue().WasRefused()));
+				ASSERT_THAT(IsTrue(DragResult->GetValue().ErrorMessage.ToString().Contains(TEXT("before reaching its drop point"))));
+				ASSERT_THAT(AreEqual(2, Recorded().MouseButtonUpCount));
+				ASSERT_THAT(IsTrue(FSlateApplication::Get().GetPressedMouseButtons().IsEmpty()));
+			});
+	}
+
+	TEST_METHOD(ClickAndDrag_ReleaseAskedDuringTheirReleaseSendsOneRelease)
+	{
+		if (SkipWithoutPainting(*TestRunner))
+		{
+			return;
+		}
+
+		const TSharedRef<TOptional<FWidgetExecutorPointerResponse>> Result = MakeShared<TOptional<FWidgetExecutorPointerResponse>>();
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this, Result]()
+			{
+				// The call's hold is still tracked while its own release is handled, and must not lift the button again.
+				TestPanel->InputRecorder->OnButtonUp = []() { Executor().ReleaseHeldInput(); };
+
+				FWidgetExecutorClickRequest Click;
+				Click.Target.Ref = RefOf(TestPanel->InputRecorder);
+				ASSERT_THAT(IsTrue(!ClickNow(Click).WasRefused()));
+				ASSERT_THAT(AreEqual(1, Recorded().MouseButtonUpCount));
+
+				FWidgetExecutorDragRequest Drag;
+				Drag.Start.Ref = RefOf(TestPanel->InputRecorder);
+				Drag.MoveBy.X = 40.0;
+				ASSERT_THAT(IsTrue(StartDrag(Drag, Result) != INDEX_NONE));
+			})
+			.Until([Result]() { return Result->IsSet(); })
+			.Then([this, Result]()
+			{
+				TestPanel->InputRecorder->OnButtonUp = nullptr;
+				ASSERT_THAT(IsTrue(!Result->GetValue().WasRefused()));
+				ASSERT_THAT(AreEqual(2, Recorded().MouseButtonUpCount));
+			});
+	}
+
+	TEST_METHOD(Click_DoubleClickReleasedBeforeItsSecondPressSaysSo)
+	{
+		if (SkipWithoutPainting(*TestRunner))
+		{
+			return;
+		}
+
+		const TSharedRef<TOptional<FWidgetExecutorPointerResponse>> Result = MakeShared<TOptional<FWidgetExecutorPointerResponse>>();
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this, Result]()
+			{
+				FWidgetExecutorClickRequest Request;
+				Request.Target.Ref = RefOf(TestPanel->InputRecorder);
+				Request.bDoubleClick = true;
+				const int32 ClickId = StartClick(Request, Result);
+				ON_SCOPE_EXIT
+				{
+					Executor().CancelClick(ClickId);
+				};
+				ASSERT_THAT(IsTrue(ClickId != INDEX_NONE));
+
+				// Released while the first press is down: the call ends as a single click, and must not read as a double-click.
+				ASSERT_THAT(AreEqual(1, Executor().ReleaseHeldInput().ReleasedCount));
+				TickUntilResolved(Result);
+				ASSERT_THAT(IsTrue(Result->IsSet() && !Result->GetValue().WasRefused()));
+				ASSERT_THAT(AreEqual(0, Recorded().MouseDoubleClickCount));
+				ASSERT_THAT(IsTrue(Result->GetValue().ErrorMessage.ToString().Contains(TEXT("second press of the double-click was not sent"))));
+			});
+	}
+
 	TEST_METHOD(Click_DurationOutOfRangeRefused)
 	{
 		FWidgetExecutorClickRequest Request;
-		Request.Ref = RefOf(TestPanel->InputRecorder);
+		Request.Target.Ref = RefOf(TestPanel->InputRecorder);
 		Request.DurationSeconds = -1.0;
 		ASSERT_THAT(IsTrue(ClickNow(Request).WasRefused()));
 		Request.DurationSeconds = 61.0;
@@ -2286,7 +2882,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 				const FVector2D CursorBefore = FVector2D(SlateApp.GetCursorPos());
 
 				FWidgetExecutorClickRequest Click;
-				Click.Ref = RefOf(TestPanel->Button);
+				Click.Target.Ref = RefOf(TestPanel->Button);
 				ASSERT_THAT(IsTrue(!ClickNow(Click).WasRefused()));
 
 				// Mac hit-tests the window under the real cursor, so a click moves it there too.
@@ -2296,7 +2892,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 				}
 
 				FWidgetExecutorHoverRequest Hover;
-				Hover.Ref = RefOf(TestPanel->InputRecorder);
+				Hover.Target.Ref = RefOf(TestPanel->InputRecorder);
 				ASSERT_THAT(IsTrue(!Executor().Hover(Hover).WasRefused()));
 				ASSERT_THAT(IsTrue(IsNearlyAt(FVector2D(SlateApp.GetCursorPos()), ScreenPointIn(TestPanel->InputRecorder))));
 			});
@@ -2376,17 +2972,17 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 	TEST_METHOD(MouseMoveTouchStartAndMouseDown_NotANumberScreenPointRefused)
 	{
 		FWidgetExecutorMouseMoveRequest Move;
-		Move.ScreenPosition.X = std::numeric_limits<double>::quiet_NaN();
+		Move.Target.ScreenPosition.X = std::numeric_limits<double>::quiet_NaN();
 		const FWidgetExecutorPointerResponse Moved = Executor().MouseMove(Move);
 		ASSERT_THAT(IsTrue(Moved.WasRefused()));
 		ASSERT_THAT(IsTrue(Moved.ErrorMessage.ToString().Contains(TEXT("ScreenPosition must be finite numbers"))));
 
 		FWidgetExecutorTouchRequest Touch;
-		Touch.ScreenPosition.Y = std::numeric_limits<double>::infinity();
+		Touch.Target.ScreenPosition.Y = std::numeric_limits<double>::infinity();
 		ASSERT_THAT(IsTrue(Executor().TouchStart(Touch).WasRefused()));
 
 		FWidgetExecutorMouseDownRequest Press;
-		Press.ScreenPosition.X = std::numeric_limits<double>::quiet_NaN();
+		Press.Target.ScreenPosition.X = std::numeric_limits<double>::quiet_NaN();
 		ASSERT_THAT(IsTrue(Executor().MouseDown(Press).WasRefused()));
 		ASSERT_THAT(IsTrue(FSlateApplication::Get().GetPressedMouseButtons().IsEmpty()));
 	}
@@ -2413,7 +3009,7 @@ TEST_CLASS_WITH_FLAGS(WidgetExecutorInput, "Editor.WidgetExecutor.Input", Widget
 	TEST_METHOD(Drag_NotANumberOffsetRefused)
 	{
 		FWidgetExecutorDragRequest Request;
-		Request.StartRef = RefOf(TestPanel->InputRecorder);
+		Request.Start.Ref = RefOf(TestPanel->InputRecorder);
 		Request.MoveBy.X = std::numeric_limits<double>::quiet_NaN();
 		const TSharedRef<TOptional<FWidgetExecutorPointerResponse>> Result = MakeShared<TOptional<FWidgetExecutorPointerResponse>>();
 		ASSERT_THAT(AreEqual(INDEX_NONE, StartDrag(Request, Result)));

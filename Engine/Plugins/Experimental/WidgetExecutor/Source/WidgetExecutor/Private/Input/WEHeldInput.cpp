@@ -68,7 +68,7 @@ namespace UE::WidgetExecutor::Private
 		{
 			bool bHandled = false;
 			{
-				FScopedInputCapture Capture(EInputStep::Release);
+				FScopedInputCapture Capture(EInputStep::Release, Modifiers);
 				bHandled = SlateApp.ProcessMouseButtonUpEvent(Event);
 				Capture.SetProcessResult(bHandled);
 			}
@@ -81,7 +81,7 @@ namespace UE::WidgetExecutor::Private
 			return bHandled;
 		}
 		// The result is not given to the capture: Slate answers true for a press whether or not a widget took it.
-		FScopedInputCapture Capture(EInputStep::Press);
+		FScopedInputCapture Capture(EInputStep::Press, Modifiers);
 		return SlateApp.ProcessMouseButtonDownEvent(Window.IsValid() ? Window->GetNativeWindow() : nullptr, Event);
 	}
 
@@ -113,7 +113,7 @@ namespace UE::WidgetExecutor::Private
 		{
 			Step = EInputStep::Move;
 		}
-		FScopedInputCapture Capture(Step);
+		FScopedInputCapture Capture(Step, Event.GetModifierKeys());
 		switch (Phase)
 		{
 		case ETouchPhase::Start:
@@ -137,7 +137,7 @@ namespace UE::WidgetExecutor::Private
 
 	bool SendAnalog(const FResolvedKey& Axis, float Value)
 	{
-		FScopedInputCapture Capture(EInputStep::Analog);
+		FScopedInputCapture Capture(EInputStep::Analog, Axis.Modifiers);
 		const bool bHandled = FSlateApplication::Get().ProcessAnalogInputEvent(
 			FAnalogInputEvent(Axis.Key, Axis.Modifiers, Axis.DeviceId, /*bInIsRepeat*/ false, 0, 0, Value, Axis.SlateUserIndex));
 		Capture.SetProcessResult(bHandled);
@@ -233,33 +233,36 @@ namespace UE::WidgetExecutor::Private
 	}
 
 	/**
-	 * The point a held pointer tool aims at: inside Ref at Position, or ScreenPosition when Ref is None. OutWidget
-	 * is the resolved widget, null for a screen point.
+	 * The point a held pointer tool aims at: inside the widget Target names at its Position, or its ScreenPosition
+	 * when it names none. OutWidget is the resolved widget, null for a screen point.
 	 */
-	static TValueOrError<FVector2D, FString> ResolveTargetPoint(FName Ref, const FWidgetExecutorNormalizedPoint& Position,
-		const FVector2D& ScreenPosition, TSharedPtr<SWidget>& OutWidget)
+	static TValueOrError<FVector2D, FString> ResolveTargetPoint(const FWidgetExecutorPointerTarget& Target, TSharedPtr<SWidget>& OutWidget)
 	{
 		OutWidget.Reset();
-		if (Ref.IsNone())
+		if (Target.Ref.IsNone())
 		{
-			if (!FMath::IsFinite(ScreenPosition.X) || !FMath::IsFinite(ScreenPosition.Y))
+			if (!Target.IsSet())
 			{
-				return MakeError(FString(TEXT("ScreenPosition must be finite numbers")));
+				return MakeError(FString(TEXT("Target is required: pass target.ref, or target.screenPosition when no widget is named")));
 			}
-			return MakeValue(ScreenPosition);
+			if (!FMath::IsFinite(Target.ScreenPosition.X) || !FMath::IsFinite(Target.ScreenPosition.Y))
+			{
+				return MakeError(FString(TEXT("Target.ScreenPosition must be finite numbers")));
+			}
+			return MakeValue(Target.ScreenPosition);
 		}
 
 		FString Reason;
-		OutWidget = ResolveRef(Ref, Reason);
+		OutWidget = ResolveRef(Target.Ref, Reason);
 		if (!OutWidget.IsValid())
 		{
 			return MakeError(MoveTemp(Reason));
 		}
-		if (!IsNormalizedPoint(Position, TEXT("Position"), Reason) || !HasArrangedSize(*OutWidget, Reason))
+		if (!IsNormalizedPoint(Target.Position, TEXT("Target.Position"), Reason) || !HasArrangedSize(*OutWidget, Reason))
 		{
 			return MakeError(MoveTemp(Reason));
 		}
-		return MakeValue(WidgetScreenPointAt(*OutWidget, Position));
+		return MakeValue(WidgetScreenPointAt(*OutWidget, Target.Position));
 	}
 
 	/** The widget path under a desktop point. The lookup consults the window under the OS cursor first, so the cursor moves there. */
@@ -329,8 +332,10 @@ namespace UE::WidgetExecutor::Private
 			MouseButtons.Empty();
 			Touches.Empty();
 			Keys.Empty();
+			KeyHoldIds.Empty();
 			Axes.Empty();
 			TimedAxes.Empty();
+			CallPointerHolds.Empty();
 			InactiveAppInput.Reset();
 			return 0;
 		}
@@ -338,19 +343,19 @@ namespace UE::WidgetExecutor::Private
 		FSlateApplication& SlateApp = FSlateApplication::Get();
 		int32 ReleasedCount = 0;
 
-		/**
-		 * Each list is moved out before its releases are sent, and not cleared after: a handler of a release may hold
-		 * something new, which must stay tracked.
-		 *
-		 * Buttons before fingers: a touch end also drops the left button from Slate's pressed set, which would hide a
-		 * held MouseDown from this sweep.
-		 */
+		// Each list is moved out before its releases are sent, and not cleared after: a handler of a release may hold
+		// something new, which must stay tracked.
+		//
+		// Buttons before fingers: a touch end also drops the left button from Slate's pressed set, which would hide a
+		// held MouseDown from this sweep. Buttons before keys too, so their release carries the modifier keys still
+		// held, as their press did.
 		for (const FKey& Button : TSet<FKey>(MoveTemp(MouseButtons)))
 		{
 			// Skipped when the user's hardware already released it, since Slate has then routed the release.
 			if (SlateApp.GetPressedMouseButtons().Contains(Button))
 			{
-				SendMouseButton(nullptr, FVector2D(SlateApp.GetCursorPos()), Button, /*bDown*/ false, FModifierKeysState());
+				SendMouseButton(nullptr, FVector2D(SlateApp.GetCursorPos()), Button, /*bDown*/ false,
+					WithHeldModifiers(FModifierKeysState(), SlateApp.GetUserIndexForKeyboard()));
 				++ReleasedCount;
 			}
 		}
@@ -365,6 +370,7 @@ namespace UE::WidgetExecutor::Private
 		while (!Keys.IsEmpty())
 		{
 			const FResolvedKey Key = Keys.Pop();
+			KeyHoldIds.Pop();
 			SendKey(WithHeldModifiers(Key), /*bDown*/ false);
 			++ReleasedCount;
 		}
@@ -385,7 +391,18 @@ namespace UE::WidgetExecutor::Private
 				++ReleasedCount;
 			}
 		}
-		TimedAxes.Empty();
+
+		// As for a timed axis hold: the call's own step then finds its button released and resolves on the next frame.
+		for (const TWeakPtr<FCallPointerHold>& WeakHold : TArray<TWeakPtr<FCallPointerHold>>(MoveTemp(CallPointerHolds)))
+		{
+			const TSharedPtr<FCallPointerHold> Hold = WeakHold.Pin();
+			if (Hold.IsValid() && !Hold->bReleased)
+			{
+				Hold->bReleased = true;
+				Hold->Release();
+				++ReleasedCount;
+			}
+		}
 
 		// Unconditionally: a press the hardware ended for us leaves parked capture nothing else would restore.
 		FScopedSlateInputRedirect::RestoreDeferredCapture();
@@ -406,17 +423,22 @@ namespace UE::WidgetExecutor::Private
 
 	FResolvedKey FHeldInput::WithHeldModifiers(const FResolvedKey& Key) const
 	{
-		const auto IsHeld = [this, &Key](const FKey& Modifier)
+		FResolvedKey Merged = Key;
+		Merged.Modifiers = WithHeldModifiers(Key.Modifiers, Key.SlateUserIndex);
+		return Merged;
+	}
+
+	FModifierKeysState FHeldInput::WithHeldModifiers(const FModifierKeysState& Own, int32 SlateUserIndex) const
+	{
+		const auto IsHeld = [this, SlateUserIndex](const FKey& Modifier)
 		{
-			return Keys.ContainsByPredicate([&Key, &Modifier](const FResolvedKey& Held)
+			return Keys.ContainsByPredicate([SlateUserIndex, &Modifier](const FResolvedKey& Held)
 			{
-				return Held.Key == Modifier && Held.SlateUserIndex == Key.SlateUserIndex;
+				return Held.Key == Modifier && Held.SlateUserIndex == SlateUserIndex;
 			});
 		};
 
-		const FModifierKeysState& Own = Key.Modifiers;
-		FResolvedKey Merged = Key;
-		Merged.Modifiers = FModifierKeysState(
+		return FModifierKeysState(
 			Own.IsLeftShiftDown() || IsHeld(EKeys::LeftShift),
 			Own.IsRightShiftDown() || IsHeld(EKeys::RightShift),
 			Own.IsLeftControlDown() || IsHeld(EKeys::LeftControl),
@@ -426,7 +448,13 @@ namespace UE::WidgetExecutor::Private
 			Own.IsLeftCommandDown() || IsHeld(EKeys::LeftCommand),
 			Own.IsRightCommandDown() || IsHeld(EKeys::RightCommand),
 			Own.AreCapsLocked());
-		return Merged;
+	}
+
+	FModifierKeysState WithHeldKeyboardModifiers(const TSharedPtr<FHeldInput>& HeldInput, const FModifierKeysState& Modifiers)
+	{
+		return HeldInput.IsValid() && FSlateApplication::IsInitialized()
+			? HeldInput->WithHeldModifiers(Modifiers, FSlateApplication::Get().GetUserIndexForKeyboard())
+			: Modifiers;
 	}
 
 	bool FHeldInput::ForgetKey(const FResolvedKey& Key)
@@ -438,12 +466,51 @@ namespace UE::WidgetExecutor::Private
 			return false;
 		}
 		Keys.RemoveAt(HeldIndex);
+		KeyHoldIds.RemoveAt(HeldIndex);
 		return true;
+	}
+
+	uint32 FHeldInput::HoldKey(const FResolvedKey& Key)
+	{
+		const int32 HeldIndex = FindKey(Keys, Key);
+		if (HeldIndex != INDEX_NONE)
+		{
+			return KeyHoldIds[HeldIndex];
+		}
+
+		Keys.Add(Key);
+		return KeyHoldIds.Add_GetRef(NextKeyHoldId++);
+	}
+
+	bool FHeldInput::IsKeyHeldBy(const FResolvedKey& Key, uint32 HoldId) const
+	{
+		const int32 HeldIndex = FindKey(Keys, Key);
+		return HeldIndex != INDEX_NONE && KeyHoldIds[HeldIndex] == HoldId;
+	}
+
+	void FHeldInput::TrackCallPointerHold(const TSharedRef<FCallPointerHold>& Hold)
+	{
+		CallPointerHolds.RemoveAll([](const TWeakPtr<FCallPointerHold>& Other) { return !Other.IsValid(); });
+		CallPointerHolds.Add(Hold);
 	}
 
 	bool FHeldInput::IsHoldingAnything() const
 	{
 		return !MouseButtons.IsEmpty() || !Touches.IsEmpty() || !Keys.IsEmpty() || !Axes.IsEmpty();
+	}
+
+	bool FHeldInput::IsCallRunning() const
+	{
+		const bool bPointerCallRunning = CallPointerHolds.ContainsByPredicate([](const TWeakPtr<FCallPointerHold>& WeakHold)
+		{
+			const TSharedPtr<FCallPointerHold> Hold = WeakHold.Pin();
+			return Hold.IsValid() && !Hold->bReleased;
+		});
+		return bPointerCallRunning || TimedAxes.ContainsByPredicate([](const TWeakPtr<FTimedAxisHold>& WeakHold)
+		{
+			const TSharedPtr<FTimedAxisHold> Hold = WeakHold.Pin();
+			return Hold.IsValid() && !Hold->bReleased;
+		});
 	}
 
 	double FHeldInput::GetSecondsUntilAutoRelease() const
@@ -468,6 +535,12 @@ namespace UE::WidgetExecutor::Private
 			return true;
 		}
 
+		// Releasing everything would cut short a Click, a Drag or a timed AnalogInput still running, which ends by itself.
+		if (IsCallRunning())
+		{
+			return true;
+		}
+
 		UE_LOGF(LogWidgetExecutor, Display,
 			"%d button(s), %d finger(s), %d key(s) and %d axis(es) held for over %gs without a tool call, releasing them",
 			MouseButtons.Num(), Touches.Num(), Keys.Num(), Axes.Num(), GHeldInputTimeoutSeconds);
@@ -487,14 +560,14 @@ FWidgetExecutorPointerResponse UWidgetExecutorSubsystem::MouseMove(const FWidget
 	FString Reason;
 	if (!IsReady(HeldInput, Reason))
 	{
-		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Ref, Reason);
+		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref, Reason);
 	}
 
 	TSharedPtr<SWidget> Widget;
-	TValueOrError<FVector2D, FString> Point = ResolveTargetPoint(Request.Ref, Request.Position, Request.ScreenPosition, Widget);
+	TValueOrError<FVector2D, FString> Point = ResolveTargetPoint(Request.Target, Widget);
 	if (Point.HasError())
 	{
-		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Ref, Point.GetError());
+		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref, Point.GetError());
 	}
 
 	FSlateApplication& SlateApp = FSlateApplication::Get();
@@ -514,13 +587,13 @@ FWidgetExecutorPointerResponse UWidgetExecutorSubsystem::MouseMove(const FWidget
 	TUniquePtr<FScopedSlateInputRedirect> InputRedirect;
 	if (Widget.IsValid())
 	{
-		InputRedirect = MakeUnique<FScopedSlateInputRedirect>(Widget.ToSharedRef());
+		InputRedirect = MakeUnique<FScopedSlateInputRedirect>(Widget.ToSharedRef(), ECaptureRestore::CaptorOnly);
 	}
 
 	FInputCaptureLog Log;
 	{
 		FScopedInputCaptureLog LogScope(Log);
-		SendMouseMove(Point.GetValue(), LastPosition, Request.Modifiers.ToModifierKeysState());
+		SendMouseMove(Point.GetValue(), LastPosition, WithHeldKeyboardModifiers(HeldInput, Request.Modifiers.ToModifierKeysState()));
 	}
 	HeldInput->NoteActivity();
 
@@ -537,30 +610,35 @@ FWidgetExecutorPointerResponse UWidgetExecutorSubsystem::MouseDown(const FWidget
 	FString Reason;
 	if (!IsReady(HeldInput, Reason))
 	{
-		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Ref, Reason);
+		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref, Reason);
 	}
 
 	FSlateApplication& SlateApp = FSlateApplication::Get();
 	const FKey Button = ToKey(Request.Button);
 
 	// Ref names the widget pressed. Without one it is whatever lies under ScreenPosition, and looking that up moves the cursor.
-	const bool bScreenPoint = Request.Ref.IsNone();
+	const bool bScreenPoint = Request.Target.Ref.IsNone();
+	if (!Request.Target.IsSet())
+	{
+		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref,
+			TEXT("Target is required: pass target.ref, or target.screenPosition when no widget is named"));
+	}
 	const FVector2D CursorBefore = FVector2D(SlateApp.GetCursorPos());
 	TSharedPtr<SWidget> Widget;
 	TSharedPtr<SWindow> Window;
-	FVector2D Point = Request.ScreenPosition;
+	FVector2D Point = Request.Target.ScreenPosition;
 	if (bScreenPoint)
 	{
 		if (!FMath::IsFinite(Point.X) || !FMath::IsFinite(Point.Y))
 		{
-			return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Ref, TEXT("ScreenPosition must be finite numbers"));
+			return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref, TEXT("Target.ScreenPosition must be finite numbers"));
 		}
 
 		const FWidgetPath PathUnderPoint = LocatePathAt(Point);
 		if (!PathUnderPoint.IsValid())
 		{
 			SlateApp.SetCursorPos(FVector2D(CursorBefore));
-			return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Ref, FString::Printf(
+			return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref, FString::Printf(
 				TEXT("(%g, %g) is not on any window"), Point.X, Point.Y));
 		}
 		Widget = PathUnderPoint.GetLastWidget();
@@ -568,10 +646,10 @@ FWidgetExecutorPointerResponse UWidgetExecutorSubsystem::MouseDown(const FWidget
 	}
 	else
 	{
-		Widget = ResolveRef(Request.Ref, Reason);
+		Widget = ResolveRef(Request.Target.Ref, Reason);
 		if (!Widget.IsValid())
 		{
-			return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Ref, Reason);
+			return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref, Reason);
 		}
 	}
 
@@ -582,7 +660,7 @@ FWidgetExecutorPointerResponse UWidgetExecutorSubsystem::MouseDown(const FWidget
 		{
 			SlateApp.SetCursorPos(FVector2D(CursorBefore));
 		}
-		return Refuse<FWidgetExecutorPointerResponse>(TEXT("MouseDown"), Request.Ref, Why);
+		return Refuse<FWidgetExecutorPointerResponse>(TEXT("MouseDown"), Request.Target.Ref, Why);
 	};
 
 	/**
@@ -609,10 +687,10 @@ FWidgetExecutorPointerResponse UWidgetExecutorSubsystem::MouseDown(const FWidget
 	// The widget under a screen point is reached by definition. A named one is aimed at, then hit-tested.
 	if (!bScreenPoint)
 	{
-		TValueOrError<FPointerAim, FString> Aim = AimAt(Widget.ToSharedRef(), Request.Position, TEXT("Position"));
+		TValueOrError<FPointerAim, FString> Aim = AimAt(Widget.ToSharedRef(), Request.Target.Position, TEXT("Target.Position"));
 		if (Aim.HasError())
 		{
-			return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Ref, Aim.GetError());
+			return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref, Aim.GetError());
 		}
 
 		Point = Aim.GetValue().ScreenPoint;
@@ -620,7 +698,7 @@ FWidgetExecutorPointerResponse UWidgetExecutorSubsystem::MouseDown(const FWidget
 		MovePlatformCursorForPointerInput(Point);
 		if (!PointReachesWidget(Widget.ToSharedRef(), Point, Reason))
 		{
-			return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Ref, Reason);
+			return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref, Reason);
 		}
 	}
 
@@ -630,7 +708,7 @@ FWidgetExecutorPointerResponse UWidgetExecutorSubsystem::MouseDown(const FWidget
 	 */
 	FScopedSlateInputRedirect InputRedirect(Widget.ToSharedRef());
 
-	const FModifierKeysState Modifiers = Request.Modifiers.ToModifierKeysState();
+	const FModifierKeysState Modifiers = WithHeldKeyboardModifiers(HeldInput, Request.Modifiers.ToModifierKeysState());
 
 	// Recorded before routing, so a handler calling back into these tools sees the state Slate is about to have.
 	HeldInput->MouseButtons.Add(Button);
@@ -679,7 +757,8 @@ FWidgetExecutorPointerResponse UWidgetExecutorSubsystem::MouseUp(const FWidgetEx
 	FInputCaptureLog Log;
 	{
 		FScopedInputCaptureLog LogScope(Log);
-		SendMouseButton(nullptr, Point, Button, /*bDown*/ false, Request.Modifiers.ToModifierKeysState());
+		SendMouseButton(nullptr, Point, Button, /*bDown*/ false,
+			WithHeldKeyboardModifiers(HeldInput, Request.Modifiers.ToModifierKeysState()));
 	}
 	HeldInput->MouseButtons.Remove(Button);
 	HeldInput->NoteActivity();
@@ -697,18 +776,18 @@ FWidgetExecutorPointerResponse UWidgetExecutorSubsystem::TouchStart(const FWidge
 	FString Reason;
 	if (!IsReady(HeldInput, Reason))
 	{
-		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Ref, Reason);
+		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref, Reason);
 	}
 
 	if (const TOptional<FString> IndexReason = CheckTouchIndex(Request.TouchIndex))
 	{
-		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Ref, IndexReason.GetValue());
+		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref, IndexReason.GetValue());
 	}
 
 	// A finger presses the left button too, so ending it would also lift a held MouseDown.
 	if (HeldInput->MouseButtons.Contains(EKeys::LeftMouseButton))
 	{
-		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Ref,
+		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref,
 			TEXT("MouseDown holds the left button, which a finger shares; call MouseUp first"));
 	}
 
@@ -717,7 +796,7 @@ FWidgetExecutorPointerResponse UWidgetExecutorSubsystem::TouchStart(const FWidge
 	{
 		if (const TOptional<FString> HeldReason = CheckMouseButtonFree(EKeys::LeftMouseButton))
 		{
-			return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Ref, HeldReason.GetValue());
+			return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref, HeldReason.GetValue());
 		}
 	}
 
@@ -729,15 +808,15 @@ FWidgetExecutorPointerResponse UWidgetExecutorSubsystem::TouchStart(const FWidge
 	// Slate logs an error when a finger it tracks starts again.
 	if (HeldInput->Touches.Contains(Request.TouchIndex) || IsFingerInUse(Touch.SlateUserIndex, Request.TouchIndex))
 	{
-		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Ref, FString::Printf(
+		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref, FString::Printf(
 			TEXT("finger %d is already down; call TouchEnd first, or use another TouchIndex"), Request.TouchIndex));
 	}
 
 	TSharedPtr<SWidget> Widget;
-	TValueOrError<FVector2D, FString> Point = ResolveTargetPoint(Request.Ref, Request.Position, Request.ScreenPosition, Widget);
+	TValueOrError<FVector2D, FString> Point = ResolveTargetPoint(Request.Target, Widget);
 	if (Point.HasError())
 	{
-		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Ref, Point.GetError());
+		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref, Point.GetError());
 	}
 	Touch.Position = Point.GetValue();
 
@@ -752,14 +831,14 @@ FWidgetExecutorPointerResponse UWidgetExecutorSubsystem::TouchStart(const FWidge
 		Window = FSlateApplication::Get().FindWidgetWindow(Widget.ToSharedRef());
 		if (!Window.IsValid())
 		{
-			return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Ref,
+			return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref,
 				TEXT("the widget is not in any window, so there is nothing to send the touch to"));
 		}
 
 		MovePlatformCursorForPointerInput(Touch.Position);
 		if (!PointReachesWidget(Widget.ToSharedRef(), Touch.Position, Reason))
 		{
-			return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Ref, Reason);
+			return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref, Reason);
 		}
 		InputRedirect = MakeUnique<FScopedSlateInputRedirect>(Widget.ToSharedRef());
 	}
@@ -771,7 +850,7 @@ FWidgetExecutorPointerResponse UWidgetExecutorSubsystem::TouchStart(const FWidge
 		if (!PathUnderPoint.IsValid())
 		{
 			FSlateApplication::Get().SetCursorPos(FVector2D(CursorBefore));
-			return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Ref, FString::Printf(
+			return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref, FString::Printf(
 				TEXT("(%g, %g) is not on any window"), Touch.Position.X, Touch.Position.Y));
 		}
 		Window = PathUnderPoint.GetWindow();
@@ -799,21 +878,21 @@ FWidgetExecutorPointerResponse UWidgetExecutorSubsystem::TouchMove(const FWidget
 	FString Reason;
 	if (!IsReady(HeldInput, Reason))
 	{
-		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Ref, Reason);
+		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref, Reason);
 	}
 
 	FHeldTouch* Touch = HeldInput->Touches.Find(Request.TouchIndex);
 	if (Touch == nullptr)
 	{
-		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Ref, FString::Printf(
+		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref, FString::Printf(
 			TEXT("finger %d is not down; call TouchStart first"), Request.TouchIndex));
 	}
 
 	TSharedPtr<SWidget> Widget;
-	TValueOrError<FVector2D, FString> Point = ResolveTargetPoint(Request.Ref, Request.Position, Request.ScreenPosition, Widget);
+	TValueOrError<FVector2D, FString> Point = ResolveTargetPoint(Request.Target, Widget);
 	if (Point.HasError())
 	{
-		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Ref, Point.GetError());
+		return Refuse<FWidgetExecutorPointerResponse>(Tool, Request.Target.Ref, Point.GetError());
 	}
 
 	const FVector2D LastPosition = Touch->Position;
@@ -883,10 +962,7 @@ FWidgetExecutorInputResponse UWidgetExecutorSubsystem::KeyDown(const FWidgetExec
 	 * press reports it down, as a keyboard's does.
 	 */
 	const bool bRepeat = FHeldInput::FindKey(HeldInput->Keys, Key.GetValue()) != INDEX_NONE;
-	if (!bRepeat)
-	{
-		HeldInput->Keys.Add(Key.GetValue());
-	}
+	HeldInput->HoldKey(Key.GetValue());
 
 	FInputCaptureLog Log;
 	{

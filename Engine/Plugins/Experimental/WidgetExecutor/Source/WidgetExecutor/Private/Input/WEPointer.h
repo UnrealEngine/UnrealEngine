@@ -39,6 +39,14 @@ namespace UE::WidgetExecutor::Private
 	TValueOrError<FPointerAim, FString> AimAt(const TSharedRef<SWidget>& Widget, const FWidgetExecutorNormalizedPoint& Position,
 		const TCHAR* PositionName);
 
+	/**
+	 * Finds what Target aims at: the widget it names, at its Position, or whatever lies under its ScreenPosition when
+	 * it names none. TargetName is the request field, for the reason given back. No side effects, except for a screen
+	 * point on Mac, where the OS cursor moves there. See MovePlatformCursorForPointerInput. A screen point on another
+	 * window than the one under the real cursor is refused where the platform would send the input to that one, as on Linux.
+	 */
+	TValueOrError<FPointerAim, FString> AimAtTarget(const FWidgetExecutorPointerTarget& Target, const TCHAR* TargetName);
+
 	FKey ToKey(EWidgetExecutorMouseButton Button);
 
 	/**
@@ -141,6 +149,12 @@ namespace UE::WidgetExecutor::Private
 			return Position;
 		}
 
+		/** True while Slate is routing an event this session sent. The session must not be destroyed then. */
+		bool IsRoutingInput() const
+		{
+			return RoutingDepth > 0;
+		}
+
 	private:
 		FPointerSession(const FPointerAim& Aim, const FModifierKeysState& InModifiers, EPointerCursorMode InMode);
 
@@ -159,11 +173,18 @@ namespace UE::WidgetExecutor::Private
 		int32 TouchIndex = INDEX_NONE;
 		FVector2D Position;
 		TSet<FKey> PressedButtons;
-		FScopedSlateInputRedirect InputRedirect;
-		TUniquePtr<FScopedSlateDetachedCursor> DetachedCursor;
+		int32 RoutingDepth = 0;
 
-		/** For the whole gesture, so a drag spanning frames keeps its hover with the application in the background. */
+		/**
+		 * For the whole gesture, so a drag spanning frames keeps its hover with the application in the background.
+		 * Declared before InputRedirect, so it ends after it: Slate only applies the reply that gives the captor its
+		 * capture back while input from an application in the background still counts.
+		 */
 		FScopedInactiveAppInput InactiveAppInput;
+
+		/** Optional so the destructor can end it, then give back capture another session parked. */
+		TOptional<FScopedSlateInputRedirect> InputRedirect;
+		TUniquePtr<FScopedSlateDetachedCursor> DetachedCursor;
 	};
 
 	/** How FHeldClick presses. The defaults are a left mouse click on the center of the widget, with no modifier. */
@@ -188,6 +209,9 @@ namespace UE::WidgetExecutor::Private
 		static TValueOrError<TUniquePtr<FHeldClick>, FString> Press(const TSharedRef<SWidget>& Widget,
 			const FHeldClickOptions& Options = FHeldClickOptions());
 
+		/** Moves to Aim and presses, once the click is known to reach it. Options.Position is not used. */
+		static TValueOrError<TUniquePtr<FHeldClick>, FString> Press(const FPointerAim& Aim, const FHeldClickOptions& Options);
+
 		/** Lets go of the button and keeps the pointer where it is, for the second press of a double-click. */
 		void Lift();
 
@@ -200,6 +224,18 @@ namespace UE::WidgetExecutor::Private
 		bool IsDown() const
 		{
 			return bDown;
+		}
+
+		/** False once Release ended the session, which it does before the session's own teardown has run. */
+		bool HasSession() const
+		{
+			return Pointer.IsValid();
+		}
+
+		/** True while Slate is routing an event of this click, when Release must wait. */
+		bool IsRoutingInput() const
+		{
+			return Pointer.IsValid() && Pointer->IsRoutingInput();
 		}
 
 	private:

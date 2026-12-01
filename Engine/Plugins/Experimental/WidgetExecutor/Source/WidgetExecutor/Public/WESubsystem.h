@@ -92,15 +92,19 @@ public:
 	 * DurationSeconds, at a normalized point inside it, or tap it with a finger (bTouch). The press is sent at once
 	 * and the release on a later frame, as a mouse does, and the call completes once the button is released. Refused
 	 * while that button is already held.
-	 * Eg: {"request": {"ref": "q_12"}} or {"request": {"ref": "q_12", "button": "Right", "modifiers": {"bCtrl": true}}}
+	 * Eg: {"request": {"target": {"ref": "q_12"}}} or
+	 * {"request": {"target": {"ref": "q_12"}, "button": "Right", "modifiers": {"bCtrl": true}}} or
+	 * {"request": {"target": {"screenPosition": {"x": 640, "y": 360}}}}
 	 */
 	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Execute"), Category = "WidgetExecutor")
 	UE_API UWidgetExecutorPointerAsyncResult* Click(const FWidgetExecutorClickRequest& Request);
 
 	/**
 	 * Move the pointer over a widget and leave it there, so tooltips and hover-opened menus can appear. Moves the OS
-	 * cursor. Result is usually Unhandled, since widgets react to hover without consuming the move.
-	 * Eg: {"request": {"ref": "q_12"}}
+	 * cursor. Result is usually Unhandled, since widgets react to hover without consuming the move. Over a game
+	 * viewport in mouse-look, raw mouse input stays off afterwards until the viewport takes the mouse again, since
+	 * turning it back on would end the hover. The same goes for MouseMove.
+	 * Eg: {"request": {"target": {"ref": "q_12"}}}
 	 */
 	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Write"), Category = "WidgetExecutor")
 	UE_API FWidgetExecutorPointerResponse Hover(const FWidgetExecutorHoverRequest& Request);
@@ -109,19 +113,21 @@ public:
 	 * Send mouse wheel notches over a widget. Whatever scrolls or zooms under that point receives them. GestureDelta
 	 * adds a trackpad scroll after the notches, for horizontal scrolling in widgets that handle it: pass ticks 0 to
 	 * send the gesture alone.
-	 * Eg: {"request": {"ref": "q_12", "ticks": -5}} or {"request": {"ref": "q_12", "ticks": 0, "gestureDelta": {"x": 40, "y": 0}}}
+	 * Eg: {"request": {"target": {"ref": "q_12"}, "ticks": -5}} or
+	 * {"request": {"target": {"ref": "q_12"}, "ticks": 0, "gestureDelta": {"x": 40, "y": 0}}}
 	 */
 	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Execute"), Category = "WidgetExecutor")
 	UE_API FWidgetExecutorPointerResponse Scroll(const FWidgetExecutorScrollRequest& Request);
 
 	/**
-	 * Drag from one widget and drop on another, or drag a widget by itself by MoveBy pixels (EndRef None), eg: a
+	 * Drag from one widget and drop on another, or drag a widget by itself by MoveBy pixels (End unset), eg: a
 	 * splitter, slider or graph node. Use Button Right or Middle to pan graph panels, Waypoints to bend the path, and
 	 * bTouch to swipe with a finger. Moves one step per frame and completes after the drop, so targets that appear
 	 * once a drag starts (eg: dock zones) can receive it. PressDurationSeconds, TravelDurationSeconds and
 	 * ReleaseDurationSeconds time the hold before moving, the move and the hold before the drop. Target is the
 	 * pressed widget, Handler usually the drop target.
-	 * Eg: {"request": {"startRef": "q_12", "endRef": "q_20"}} or {"request": {"startRef": "q_12", "moveBy": {"x": 80, "y": 0}}}
+	 * Eg: {"request": {"start": {"ref": "q_12"}, "end": {"ref": "q_20"}}} or
+	 * {"request": {"start": {"ref": "q_12"}, "moveBy": {"x": 80, "y": 0}}}
 	 */
 	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Execute"), Category = "WidgetExecutor")
 	UE_API UWidgetExecutorPointerAsyncResult* Drag(const FWidgetExecutorDragRequest& Request);
@@ -158,30 +164,33 @@ public:
 	/**
 	 * Debugging only: press a key and leave it held until KeyUp, to inspect the state between the two halves (eg:
 	 * focus moving on press). Prefer PressKey. Do not interleave unrelated tools while it is held. A held modifier
-	 * (eg: LeftShift) is carried by the key events sent after it only: the pointer tools take their own Modifiers,
-	 * and a widget reading Slate's global modifier state does not see it.
+	 * (eg: LeftShift) is down for the key and mouse input sent after it, as on a keyboard: KeyDown LeftShift then
+	 * Click is a Shift+click. Touch and typed text do not carry it.
 	 * Eg: {"request": {"key": "LeftShift"}}
 	 */
 	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Execute"), Category = "WidgetExecutor")
 	UE_API FWidgetExecutorInputResponse KeyDown(const FWidgetExecutorKeyRequest& Request);
 
-	/** Release a key held by KeyDown. Refused, with nothing sent, when the key is not held. Eg: {"request": {"key": "LeftShift"}} */
+	/**
+	 * Release a key held by KeyDown, or one a running PressKey holds, which then ends. Refused, with nothing sent, when
+	 * the key is not held. Eg: {"request": {"key": "LeftShift"}}
+	 */
 	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Execute"), Category = "WidgetExecutor")
 	UE_API FWidgetExecutorInputResponse KeyUp(const FWidgetExecutorKeyRequest& Request);
 
 	/**
-	 * Debugging only: press a mouse button on a widget, or at a screen point when Ref is None, and leave it held until
+	 * Debugging only: press a mouse button on a widget, or at a screen point when Target.Ref is None, and leave it held until
 	 * MouseUp, to inspect pressed visuals, capture or drag detection. Prefer Click and Drag. While held, the widget
 	 * keeps mouse capture (in PIE the game viewport receives no pointer input), so send MouseUp in the same sequence.
-	 * Eg: {"request": {"ref": "q_12"}} or {"request": {"screenPosition": {"x": 640, "y": 360}}}
+	 * Eg: {"request": {"target": {"ref": "q_12"}}} or {"request": {"target": {"screenPosition": {"x": 640, "y": 360}}}}
 	 */
 	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Execute"), Category = "WidgetExecutor")
 	UE_API FWidgetExecutorPointerResponse MouseDown(const FWidgetExecutorMouseDownRequest& Request);
 
 	/**
-	 * Move the pointer and the OS cursor to a point in a widget, or a screen point when Ref is None. A button held by
+	 * Move the pointer and the OS cursor to a point in a widget, or a screen point when Target.Ref is None. A button held by
 	 * MouseDown stays held, so MouseDown, MouseMove and MouseUp drag step by step. The point is not hit-tested.
-	 * Eg: {"request": {"ref": "q_12"}} or {"request": {"screenPosition": {"x": 640, "y": 360}}}
+	 * Eg: {"request": {"target": {"ref": "q_12"}}} or {"request": {"target": {"screenPosition": {"x": 640, "y": 360}}}}
 	 */
 	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Write"), Category = "WidgetExecutor")
 	UE_API FWidgetExecutorPointerResponse MouseMove(const FWidgetExecutorMouseMoveRequest& Request);
@@ -195,14 +204,14 @@ public:
 	UE_API FWidgetExecutorPointerResponse MouseUp(const FWidgetExecutorMouseUpRequest& Request);
 
 	/**
-	 * Debugging only: put a finger down on a widget, or a screen point when Ref is None, and leave it until TouchEnd.
+	 * Debugging only: put a finger down on a widget, or a screen point when Target.Ref is None, and leave it until TouchEnd.
 	 * Prefer Click and Drag with bTouch. Several fingers can be down on different TouchIndex values (eg: a pinch).
-	 * Eg: {"request": {"ref": "q_12", "touchIndex": 0}}
+	 * Eg: {"request": {"target": {"ref": "q_12"}, "touchIndex": 0}}
 	 */
 	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Execute"), Category = "WidgetExecutor")
 	UE_API FWidgetExecutorPointerResponse TouchStart(const FWidgetExecutorTouchRequest& Request);
 
-	/** Move a finger TouchStart put down. Eg: {"request": {"screenPosition": {"x": 640, "y": 360}, "touchIndex": 0}} */
+	/** Move a finger TouchStart put down. Eg: {"request": {"target": {"screenPosition": {"x": 640, "y": 360}}, "touchIndex": 0}} */
 	UFUNCTION(meta = (PythonCallable, AIRuntimeCallable, AIAccessMode = "Execute"), Category = "WidgetExecutor")
 	UE_API FWidgetExecutorPointerResponse TouchMove(const FWidgetExecutorTouchRequest& Request);
 
