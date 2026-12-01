@@ -608,7 +608,7 @@ static bool IsStorable(EReflectionResult Result)
 
 namespace Private
 {
-	static bool bUseAssetReflectionCache = false;
+	static bool bUseAssetReflectionCache = true;
 	static FAutoConsoleVariableRef CVarUseAssetReflectionCache(
 		TEXT("Verse.AssetReflection.UseReflectionCache"),
 		bUseAssetReflectionCache,
