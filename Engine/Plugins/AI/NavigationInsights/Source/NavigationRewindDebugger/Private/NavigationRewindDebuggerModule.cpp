@@ -1483,6 +1483,8 @@ public:
 		OwnerTrackCreator = MakeUnique<FNavigationPathfindingOwnerTrackCreator>(Model.ToSharedRef());
 		DetailsTrackCreator = MakeUnique<FNavigationObjectDetailsTrackCreator>(Model.ToSharedRef());
 		Toolbar = MakeUnique<FNavigationRewindToolbar>(Model.ToSharedRef());
+		// Without automatic shutdown this module is destroyed after the systems these objects unregister from.
+		EnginePreExitHandle = FCoreDelegates::OnEnginePreExit.AddRaw(this, &FNavigationRewindDebuggerModule::ReleaseDebugger);
 		IModularFeatures& Features = IModularFeatures::Get();
 		Features.RegisterModularFeature(IRewindDebuggerExtension::ModularFeatureName, Extension.Get());
 		Features.RegisterModularFeature(
@@ -1510,8 +1512,22 @@ public:
 
 	virtual void ShutdownModule() override
 	{
-		GetMutableDefault<UNavigationRewindSettings>()->OnSettingChanged().Remove(SettingsChangedHandle);
 		FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
+		ReleaseDebugger();
+		IModularFeatures& Features = IModularFeatures::Get();
+		Features.UnregisterModularFeature(TraceServices::ModuleFeatureName, TilesTraceModule.Get());
+		TilesTraceModule.Reset();
+	}
+
+	// Everything InitializeDebugger made except the analyzer, which TraceServices may still point at.
+	void ReleaseDebugger()
+	{
+		FCoreDelegates::OnEnginePreExit.Remove(EnginePreExitHandle);
+		if (!Model)
+		{
+			return;
+		}
+		GetMutableDefault<UNavigationRewindSettings>()->OnSettingChanged().Remove(SettingsChangedHandle);
 		FNavigationRewindCallbackScope CallbackScope(
 			FNavigationRewindCallbackScope::ECallback::ModuleShutdown);
 		FNavigationObjectResolver::CancelPendingFocus();
@@ -1520,8 +1536,6 @@ public:
 		UE::Navigation::Rewind::Api::SetHost(nullptr);
 		CallbackCommand.Reset();
 		IModularFeatures& Features = IModularFeatures::Get();
-		Features.UnregisterModularFeature(TraceServices::ModuleFeatureName, TilesTraceModule.Get());
-		TilesTraceModule.Reset();
 		Features.UnregisterModularFeature(
 			RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, TrackCreator.Get());
 		Features.UnregisterModularFeature(
@@ -1540,6 +1554,7 @@ public:
 
 private:
 	FDelegateHandle PostEngineInitHandle;
+	FDelegateHandle EnginePreExitHandle;
 	FDelegateHandle SettingsChangedHandle;
 
 #if WITH_DEV_AUTOMATION_TESTS
