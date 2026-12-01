@@ -113,11 +113,37 @@ public:
 	/** Apply the given joint transforms to the face DNA and return an updated reader. */
 	UE_API TSharedPtr<class IDNAReader> UpdateFaceJoints(const TMap<FName, FTransform>& InJoints, TNotNull<dna::Reader*> InFaceDnaReader) const;
 
+	/**
+	 * Update skin weights for the overlapping joints in the face from the body, keeping the DNA's own normals. Use this for a
+	 * face DNA whose normals are indexed per layout rather than per vertex (e.g. an autorig). Null on failure.
+	 */
+	UE_API TSharedPtr<class IDNAReader> UpdateFaceSkinWeightsFromBody(const TArray<TPair<int32, TArray<FFloatTriplet>>>& InCombinedBodySkinWeights, dna::Reader* InFaceDnaReader) const;
+
+	/**
+	 * For each LOD of the face DNA, the index of the head mesh whose skin weights UpdateFaceSkinWeightsFromBody* writes, or
+	 * INDEX_NONE if that LOD has none. Read and write head weights through these indices so they match the meshes the update
+	 * resolves, including rigs without head_lod<N>_mesh names. Empty on failure.
+	 */
+	UE_API TArray<int32> GetHeadMeshIndicesForSkinWeightUpdate(const dna::Reader* InFaceDnaReader) const;
+
 	/** Update skin weights for the overlapping joints in the face from the body and vertex normals */
 	UE_API TSharedPtr<class IDNAReader> UpdateFaceSkinWeightsFromBodyAndVertexNormals(const TArray<TPair<int32, TArray<FFloatTriplet>>>& InCombinedBodySkinWeights, dna::Reader* InFaceDnaReader, const FMetaHumanCharacterIdentity::FState& InState) const;
 
 	/** Replace per-vertex skin weights in the face DNA with the supplied joint/weight map. */
 	UE_API TSharedPtr<class IDNAReader> UpdateFaceSkinWeights(const TMap<int32, TMap<FName, float>>& InSkinWeights, dna::Reader* InFaceDnaReader) const;
+
+	/** True when this build includes local autorigging, i.e. FState::StateToFullRigDna can be used once LoadAutorigging succeeds. */
+	UE_API static bool IsAutoriggingAvailable();
+
+	/**
+	 * Loads the autorigging database from InAutorigDataPath, which holds uemhc_rig_calibration_data.json,
+	 * autorigging_configuration.json, refinement_template.json and optionally hf_database_description.json. Its model must
+	 * match this identity's. Slow and memory heavy; replaces any loaded database, and is shared by every state of this identity.
+	 */
+	UE_API bool LoadAutorigging(const FString& InAutorigDataPath, bool bInBlendshapes = false);
+
+	/** True when an autorigging database is loaded. */
+	UE_API bool IsAutoriggingLoaded() const;
 
 	//! Number of meshes in the archetype geometry.
 	UE_API int32 GetNumMeshes() const;
@@ -194,6 +220,9 @@ public:
 
 	/** Evaluate the DNA vertices and vertex normals based on the state */
 	UE_API FMetaHumanRigEvaluatedState Evaluate() const;
+
+	/** Orientation captured when this state's identity model was initialized. */
+	UE_API EMetaHumanCharacterOrientation GetModelOrientation() const;
 
 	/** Get vertex in UE coordinate system for a specific dna mesh and dna vertex index */
 	UE_API FVector3f GetVertex(const TArray<FVector3f>& InVertices, int32 InDNAMeshIndex, int32 InDNAVertexIndex) const;
@@ -383,6 +412,27 @@ public:
 
 	UE_DEPRECATED(5.8, "Use StateToDna with reader as argument instead because old DNAAsset stored as asset user data is deprecated")
 	UE_API TSharedRef<class IDNAReader> StateToDna(class UDNAAsset* InFaceDNA) const;
+
+	/** Options for StateToFullRigDna; see MetaHumanCreatorAPI::FullRigOptions. */
+	struct FRigOptions
+	{
+		/** Run expression refinement (lip/eye closure, collision removal). */
+		bool bRefinement = true;
+		/** Generate the rig with the RBF layer. */
+		bool bRbf = false;
+		/** Add the expression deltas of the state's high frequency variant. */
+		bool bApplyHF = false;
+		/** Fit the autorig's own neutral to the state's meshes instead of taking the state's parameters and bind pose. */
+		bool bRefitNeutral = true;
+		/** With bRefitNeutral, the body and neck joints keep the state's bind pose, e.g. joints aligned to a body. */
+		bool bKeepBodyJoints = true;
+	};
+
+	/**
+	 * Generates the full rig (joints, skinning, expressions) for this state's neutral. Requires the identity's LoadAutorigging.
+	 * As with the autorig service, the face skin weights still need updating from the body afterwards. Null on failure.
+	 */
+	UE_API TSharedPtr<class IDNAReader> StateToFullRigDna(const FRigOptions& InOptions) const;
 
 	friend class FMetaHumanCharacterIdentity;
 
