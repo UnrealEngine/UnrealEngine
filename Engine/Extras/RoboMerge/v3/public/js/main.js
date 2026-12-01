@@ -156,10 +156,15 @@ function renderBranchList(data) {
 		// Remove the sugar from the previous element
 		$(event.relatedTarget).parent('.nav-item').removeClass('nav-item-active')
 
-		if (history.pushState) {
-			history.pushState(null, null, event.target.hash)
-		} else {
-			window.location.hash = event.target.hash
+		// a link to a row in this tab stays in the address bar
+		const link = parseDashboardHash(window.location.hash)
+		const tabLink = parseDashboardHash(event.target.hash)
+		if (!link || !tabLink || link.bot.toUpperCase() !== tabLink.bot.toUpperCase()) {
+			if (history.pushState) {
+				history.pushState(null, null, event.target.hash)
+			} else {
+				window.location.hash = event.target.hash
+			}
 		}
 
 		// Redraw table elements

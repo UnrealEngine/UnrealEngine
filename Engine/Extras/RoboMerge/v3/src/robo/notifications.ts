@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { Badge } from '../common/badge';
+import { makeDashboardUrl } from '../common/dashboard-url';
 import { Random, setDefault } from '../common/helper';
 import { ContextualLogger, sanitizeError } from '../common/logger';
 import { ExclusiveFileDetails, PerforceContext } from '../common/perforce';
@@ -984,6 +985,7 @@ export class BotNotifications implements BotEventHandler {
 				'*Please fix the syntax error and re-submit to unblock RoboMerge.*'
 			const dm: SlackMessage = {
 				title: `Syntax error in ${sourceBranch.displayName}`,
+				title_link: this.dashboardUrl(sourceBranch.name),
 				text: dmText,
 				channel: '',
 				mrkdwn: true
@@ -997,6 +999,7 @@ export class BotNotifications implements BotEventHandler {
 		if (blockage.approval) {
 			return {
 				title: 'Approval needed to commit to ' + targetBranch.displayName,
+				title_link: this.dashboardUrl(sourceBranch.name, targetBranch.name),
 				text: `Your change has been shelved in ${makeClLink(blockage.approval.shelfCl, swarmURLForBranch(targetBranch))} and sent to <#${blockage.approval.settings.channelId}> for approval\n\n` +
 						blockage.approval.settings.description,
 				channel: "",
@@ -1009,12 +1012,15 @@ export class BotNotifications implements BotEventHandler {
 			return null
 		}
 
+		const dashboardUrl = this.dashboardUrl(sourceBranch.name, targetBranch.name)
 		const dmText = `Your change (${makeClLink(changeInfo.source_cl, swarmURLForBranch(sourceBranch))}) ` +
 			`hit '${blockage.failure.kind.toLowerCase()}' while merging from *${sourceBranch.displayName}* to *${targetBranch.displayName}*.\n\n` +
 			'`' + changeInfo.description.substring(0, 80) + '`\n\n' +
+			`<${dashboardUrl}|See it on the RoboMerge dashboard>\n\n` +
 			"*_Resolving this blockage is time sensitive._*"
 
-		return this.makeSlackDirectMessage(dmText, changeInfo.cl, changeInfo.cl, targetBranch.displayName, blockageUrls, threadLinks, swarmURLForBranch(sourceBranch))
+		return this.makeSlackDirectMessage(dmText, changeInfo.cl, changeInfo.cl, targetBranch.displayName, blockageUrls,
+			dashboardUrl, threadLinks, swarmURLForBranch(sourceBranch))
 	}
 
 	private _makeActionsBlock(conflictUrls: BlockageNodeOpUrls, targetBranch: string): SlackActionsBlock {
@@ -1303,7 +1309,7 @@ export class BotNotifications implements BotEventHandler {
 					}, {
 						title: 'Changelists', short: true, value: `${makeClLink(details.previousCl, this.swarmURLForBranchName(details.sourceBranchUpperName))} -> ${makeClLink(details.forcedCl, this.swarmURLForBranchName(details.sourceBranchUpperName))}`
 					}],
-					title_link: this.externalRobomergeUrl + '#' + this.botname,
+					title_link: this.dashboardUrl(details.sourceBranchUpperName, details.targetBranchUpperName),
 					mrkdwn: true,
 					channel: slackChannel // Default to the configured channel
 				}) 
@@ -1322,7 +1328,7 @@ export class BotNotifications implements BotEventHandler {
 					fields: [{
 						title: 'By', short: true, value: details.owner
 					}],
-					title_link: this.externalRobomergeUrl + '#' + this.botname,
+					title_link: this.dashboardUrl(details.sourceBranchUpperName, details.targetBranchUpperName),
 					mrkdwn: true,
 					channel: slackChannel // Default to the configured channel
 				}) 
@@ -1341,7 +1347,7 @@ export class BotNotifications implements BotEventHandler {
 					fields: [{
 						title: 'By', short: true, value: details.owner
 					}],
-					title_link: this.externalRobomergeUrl + '#' + this.botname,
+					title_link: this.dashboardUrl(details.sourceBranchUpperName, details.targetBranchUpperName),
 					mrkdwn: true,
 					channel: slackChannel // Default to the configured channel
 				}) 
@@ -1375,7 +1381,7 @@ export class BotNotifications implements BotEventHandler {
 					text: details.reason,
 					style: SlackMessageStyles.WARNING,
 					fields,
-					title_link: this.externalRobomergeUrl + '#' + this.botname,
+					title_link: this.dashboardUrl(details.sourceBranchUpperName, details.targetBranchUpperName),
 					mrkdwn: true,
 					channel: slackChannel
 				})
@@ -1416,7 +1422,7 @@ export class BotNotifications implements BotEventHandler {
 			hasSocketMode
 		)
 
-		const messageOpts = this.makeSlackDirectMessage(text, 0, 1, "TARGETBRANCH", blockageUrls)
+		const messageOpts = this.makeSlackDirectMessage(text, 0, 1, "TARGETBRANCH", blockageUrls, this.dashboardUrl("SOURCE_BRANCH", "TARGET_BRANCH"))
 
 		// Persist the DM so postButtonReply can find it to thread off of.
 		await this.slackMessages.postDM(`${username}@companyname.com`, 0, "TARGETBRANCH", messageOpts, true)
@@ -1448,6 +1454,12 @@ export class BotNotifications implements BotEventHandler {
 		}
 	}
 
+	/** Dashboard link to the node's row, or its edge's row when the target is another branch */
+	private dashboardUrl(sourceBranch: string, targetBranch?: string) {
+		const edge = targetBranch && targetBranch.toUpperCase() !== sourceBranch.toUpperCase() ? targetBranch : undefined
+		return makeDashboardUrl(this.externalRobomergeUrl, this.botname, sourceBranch, edge)
+	}
+
 	private makeSlackChannelMessage(title: string, text: string, style: SlackMessageStyles, clDesc: string, sourceBranch: BranchArg,
 											targetBranch?: BranchArg, author?: string, buttons?: SlackLinkButtonsAttachment[]) {
 		const integrationText = [getDisplayNameFromBranchArg(sourceBranch)]
@@ -1464,7 +1476,7 @@ export class BotNotifications implements BotEventHandler {
 		}
 
 		const opts: SlackMessage = {title, text, style, fields,
-			title_link: this.externalRobomergeUrl + '#' + this.botname,
+			title_link: this.dashboardUrl(resolveBranchArg(sourceBranch), targetBranch && resolveBranchArg(targetBranch)),
 			mrkdwn: true,
 			channel: this.slackChannel // Default to the configured channel
 		}
@@ -1477,7 +1489,8 @@ export class BotNotifications implements BotEventHandler {
 	}
 
 	// This is an extremely opinionated function to send a stylized direct message to the end user.
-	private makeSlackDirectMessage(messageText: string, sourceCl: number, conflictCl: number, targetBranch: string, conflictUrls: BlockageNodeOpUrls, threadLinks?: string[], swarmURL?: string) : SlackMessage {
+	private makeSlackDirectMessage(messageText: string, sourceCl: number, conflictCl: number, targetBranch: string, conflictUrls: BlockageNodeOpUrls,
+			dashboardUrl: string, threadLinks?: string[], swarmURL?: string) : SlackMessage {
 		// Start collecting our attachments
 		let attachCollection : SlackAttachment[] = []
 		
@@ -1564,7 +1577,7 @@ export class BotNotifications implements BotEventHandler {
 			// Fallback: legacy link buttons (no params means no interactive support)
 			attachCollection.push(<SlackLinkButtonsAttachment>{
 				text: `"I will merge ${conflictClLink} to *${targetBranch}* myself."`,
-				fallback: `Please acknowledge blockages at ${this.externalRobomergeUrl}`,
+				fallback: `Please acknowledge blockages at ${dashboardUrl}`,
 				mrkdwn_in: ["text"],
 				actions: [{ type: "button", text: "Acknowledge Conflict", url: conflictUrls.acknowledgeUrl, style: "primary" }]
 			})
@@ -1572,7 +1585,7 @@ export class BotNotifications implements BotEventHandler {
 			if (conflictUrls.createShelfUrl) {
 				attachCollection.push(<SlackLinkButtonsAttachment>{
 					text: `"Please create a shelf with the conflicts encountered while merging ${makeClLink(sourceCl, swarmURL)} into *${targetBranch}*"`,
-					fallback: `You can create a shelf at ${this.externalRobomergeUrl}`,
+					fallback: `You can create a shelf at ${dashboardUrl}`,
 					mrkdwn_in: ["text"],
 					actions: [{ type: "button", text: `Create Shelf in ${targetBranch}`, url: conflictUrls.createShelfUrl, style: "primary" }]
 				})
@@ -1581,7 +1594,7 @@ export class BotNotifications implements BotEventHandler {
 			if (conflictUrls.skipUrl) {
 				attachCollection.push(<SlackLinkButtonsAttachment>{
 					text: `"${makeClLink(sourceCl, swarmURL)} should not be automatically merged to *${targetBranch}*."`,
-					fallback: `You can skip work at ${this.externalRobomergeUrl}`,
+					fallback: `You can skip work at ${dashboardUrl}`,
 					mrkdwn_in: ["text"],
 					actions: [{ type: "button", text: `Skip Merge to ${targetBranch}`, url: conflictUrls.skipUrl, style: "default" }]
 				})
@@ -1590,7 +1603,7 @@ export class BotNotifications implements BotEventHandler {
 			if (conflictUrls.stompUrl) {
 				attachCollection.push(<SlackLinkButtonsAttachment>{
 					text: `"The changes in ${makeClLink(sourceCl, swarmURL)} should stomp the work in *${targetBranch}*."`,
-					fallback: `You can stomp work at ${this.externalRobomergeUrl}`,
+					fallback: `You can stomp work at ${dashboardUrl}`,
 					mrkdwn_in: ["text"],
 					actions: [{ type: "button", text: `Stomp Changes in ${targetBranch}`, url: conflictUrls.stompUrl, style: "danger" }]
 				})
@@ -1934,5 +1947,55 @@ export async function runTests(parentLogger: ContextualLogger) {
 	const total = tests.length + shelfTests.length
 	unitTestLogger.info(`Resolution format: ${passed} out of ${total} correct`)
 	return total - passed + await testUserNotificationRouting(unitTestLogger) + testSilentEvents(unitTestLogger)
-		+ await testBlockageDetailsFile(unitTestLogger)
+		+ await testBlockageDetailsFile(unitTestLogger) + testDashboardUrls(unitTestLogger)
+}
+
+// Dashboard links name the bot, then the node and edge rows, each part escaped
+function testDashboardUrls(unitTestLogger: ContextualLogger) {
+	const notifications = new BotNotifications('BOT', 'chan', 'http://x', {} as any, unitTestLogger, undefined)
+	const pausePosts: SlackMessage[] = []
+	const fakeSlack = { postNonConflictMessage: (msg: SlackMessage) => { pausePosts.push(msg) } } as unknown as SlackMessages
+	const posting = new BotNotifications('BOT', 'chan', 'http://x', {} as any, unitTestLogger, fakeSlack)
+	const pauseLink = (source: string, target: string) => {
+		pausePosts.length = 0
+		posting.onPause({ nodeOrEdgeName: 'n', sourceBranchUpperName: source, targetBranchUpperName: target, owner: 'o' })
+		return pausePosts[0]?.title_link
+	}
+	const channelLink = (source: BranchArg, target?: BranchArg) =>
+		(notifications as any).makeSlackChannelMessage('t', 'x', SlackMessageStyles.DANGER, 'cl', source, target).title_link
+	const branch = (name: string) => ({name, displayName: name}) as Branch
+	const blockageDM = (fields: any) => (notifications as any).makeBlockageDM({change: {cl: 1, source_cl: 1, description: 'd', branch: branch('Main')},
+		failure: {kind: 'Merge conflict', description: 'x'}, ...fields}, {acknowledgeUrl: 'a'}, []) as SlackMessage
+	const mergeDM = blockageDM({action: {branch: branch('Dev')}})
+	const linkInDM = mergeDM.text.includes('<http://x#BOT/Main/Dev|') ? 'linked' : mergeDM.text
+	// a DM's link buttons, with no interactive params, fall back to text naming the edge's row
+	const dmFallbacks = ((notifications as any).makeSlackDirectMessage('t', 1, 2, 'Dev', {acknowledgeUrl: 'a', skipUrl: 's'},
+		'http://x#BOT/Main/Dev') as SlackMessage).attachments!.map(attachment => (attachment as any).fallback).filter(Boolean)
+
+	const cases: [string, string | undefined, string][] = [
+		['bot only', makeDashboardUrl('http://x', 'BOT'), 'http://x#BOT'],
+		['node', makeDashboardUrl('http://x', 'BOT', 'Main'), 'http://x#BOT/Main'],
+		['edge', makeDashboardUrl('http://x', 'BOT', 'Main', 'Dev-Staging'), 'http://x#BOT/Main/Dev-Staging'],
+		['edge without node', makeDashboardUrl('http://x', 'BOT', undefined, 'Dev'), 'http://x#BOT'],
+		['escaping', makeDashboardUrl('http://x', 'BOT', 'Rel/5.0 #1', 'a|b>c&d%'), 'http://x#BOT/Rel%2F5.0%20%231/a%7Cb%3Ec%26d%25'],
+		['node pause', pauseLink('MAIN', 'MAIN'), 'http://x#BOT/MAIN'],
+		['edge pause', pauseLink('MAIN', 'DEV'), 'http://x#BOT/MAIN/DEV'],
+		['blockage on edge', channelLink('Main', 'Dev'), 'http://x#BOT/Main/Dev'],
+		['syntax error on node', channelLink('Main'), 'http://x#BOT/Main'],
+		['merge DM links the edge', linkInDM, 'linked'],
+		['syntax error DM title', blockageDM({}).title_link, 'http://x#BOT/Main'],
+		['approval DM title', blockageDM({action: {branch: branch('Dev')}, approval: {shelfCl: 2, settings: {channelId: 'C', description: ''}}}).title_link,
+			'http://x#BOT/Main/Dev'],
+		['DM fallbacks', dmFallbacks.join(' | '),
+			'Please acknowledge blockages at http://x#BOT/Main/Dev | You can skip work at http://x#BOT/Main/Dev'],
+	]
+	let failed = 0
+	for (const [name, got, want] of cases) {
+		if (got !== want) {
+			++failed
+			unitTestLogger.error(`Dashboard URL '${name}': got ${got}, expected ${want}`)
+		}
+	}
+	unitTestLogger.info(`Dashboard URLs: ${cases.length - failed} out of ${cases.length} correct`)
+	return failed
 }

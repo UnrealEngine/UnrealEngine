@@ -105,6 +105,8 @@
 		<a href="/mocks/admin.html">admin</a>
 		<a href="/mocks/logs.html">logs</a>
 		<a href="/mocks/seasonal.html">seasonal</a>
+		<!-- a dashboard link is read on page load, so reload with the new hash -->
+		<a href="#TEST/MAIN/DEV-BETA" onclick="location.hash = this.getAttribute('href'); location.reload(); return false">deep link</a>
 	</div>
 
 	<div id="branchList"></div>

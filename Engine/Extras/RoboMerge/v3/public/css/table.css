@@ -401,3 +401,12 @@
     transform: scale(1.05);
     transform-origin: bottom;
   }
+
+  /* The row a dashboard link points at fades from highlighted to its usual background */
+  @keyframes deep-link-fade {
+    from { background-color: var(--rm-deep-link-highlight, #ffe58a); }
+  }
+  .nrow.deep-link-highlight,
+  .erow.deep-link-highlight {
+    animation: deep-link-fade 4s ease-in;
+  }

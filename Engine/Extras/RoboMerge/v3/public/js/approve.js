@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 function goHome() {
-    location.href = '/' + location.hash
+    location.href = opPageDashboardUrl()
 }
 
 // Approve & Submit: resolve a blocking-approval conflict by committing the change.

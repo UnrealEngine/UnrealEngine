@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+import { makeDashboardUrl } from './dashboard-url';
 import { ContextualLogger } from './logger';
 import * as request from '../common/request';
 
@@ -89,8 +90,9 @@ export class Badge {
 	// 	}
 	// ]
 
-	static mark(result: string, badge: string, project: string, cl: number, bot: string, externalUrl: string, badgeUrlOverride?: string) {
-		const roboUrl = `${externalUrl}#${bot}`
+	static mark(result: string, badge: string, project: string, cl: number, bot: string, externalUrl: string, badgeUrlOverride?: string,
+					node?: string, edge?: string) {
+		const roboUrl = makeDashboardUrl(externalUrl, bot, node, edge)
 		let data : HordeBadgeData | BuildData
 		if (badgeUrlOverride) {
 			data = {

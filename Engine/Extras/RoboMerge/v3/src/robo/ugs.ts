@@ -2,6 +2,7 @@
 
 import { Blockage } from './branch-interfaces';
 import { Badge } from '../common/badge';
+import { makeDashboardUrl } from '../common/dashboard-url';
 import { ContextualLogger } from '../common/logger';
 
 // need to check whether build health reporting is working
@@ -60,7 +61,7 @@ export class UGS {
 
 		const diagnostic: Diagnostic = {
 			Message: blockage.failure.description,
-			Url: `${externalUrl}#${bot}`
+			Url: makeDashboardUrl(externalUrl, bot, sourceBranch.name, blockage.action?.branch.name)
 		}
 
 		// fire and forget

@@ -26,6 +26,26 @@ function isOktaAuthHash(hash) {
 		|| params.has('error') || params.has('error_description');
 }
 
+// Okta sign-in comes back through the server, which lands on the page without the link's hash:
+// put back the one the login page kept
+function restoreHashAfterOktaSignIn() {
+	try {
+		if (sessionStorage.getItem('robomerge_okta_signin') === null) {
+			return
+		}
+		sessionStorage.removeItem('robomerge_okta_signin')
+		const hash = sessionStorage.getItem('robomerge_auth_hash')
+		sessionStorage.removeItem('robomerge_auth_hash')
+		// only a dashboard link's #BOT[/NODE[/EDGE]]
+		if (hash && !window.location.hash && /^#[^?&=]+$/.test(hash)) {
+			history.replaceState(null, '', window.location.pathname + window.location.search + hash)
+		}
+	} catch (e) {
+		console.warn('Failed to restore hash after sign-in:', e);
+	}
+}
+restoreHashAfterOktaSignIn()
+
 function preserveHashForAuth() {
 	if (window.location.hash && !isOktaAuthHash(window.location.hash)) {
 		try {
@@ -34,6 +54,40 @@ function preserveHashForAuth() {
 			console.warn('Failed to preserve hash in sessionStorage:', e);
 		}
 	}
+}
+
+// Dashboard link to a bot's tab, scrolled to a node's row or one of its edge rows:
+// #BOT, #BOT/NODE or #BOT/NODE/EDGE, each part URI-encoded (as dashboard-url.ts on the server)
+function makeDashboardUrl(bot, node, edge) {
+	let hash = encodeURIComponent(bot)
+	if (node) {
+		hash += '/' + encodeURIComponent(node)
+		if (edge) {
+			hash += '/' + encodeURIComponent(edge)
+		}
+	}
+	return '/#' + hash
+}
+
+// {bot, node, edge} from a dashboard link's hash; node and edge may be null
+function parseDashboardHash(hash) {
+	const parts = (hash || '').replace(/^#/, '').split('/').map(part => {
+		try {
+			return decodeURIComponent(part)
+		}
+		catch (e) {
+			return part
+		}
+	})
+	return parts[0] ? {bot: parts[0], node: parts[1] || null, edge: parts[2] || null} : null
+}
+
+// The dashboard row an op page is about, from its bot, branch and edge or target parameters
+function opPageDashboardUrl() {
+	const params = new URLSearchParams(window.location.search)
+	return params.get('bot')
+		? makeDashboardUrl(params.get('bot'), params.get('branch'), params.get('edge') || params.get('target'))
+		: '/' + window.location.hash
 }
 
 // Global user information map
@@ -300,6 +354,32 @@ function log(message) {
 	)
 }
 
+// A dashboard link's row is scrolled to and highlighted once per page load
+let dashboardLinkShown = false
+
+// The node row, or edge row, a dashboard link names in a bot's tab, expanding the node's edges
+// for an edge row; the node row when the edge is gone. Null if the tab has no such node.
+// Names match the row ids case-insensitively.
+function revealDashboardRow(botLink, link) {
+	const botName = botLink.id.substring('link-'.length)
+	const pane = document.getElementById(botName)
+	if (!pane || !link.node) {
+		return null
+	}
+	const matching = (elems, id) => Array.from(elems).find(elem => elem.id.toUpperCase() === id.toUpperCase()) || null
+	const nodeRow = matching(pane.querySelectorAll('.nrow'), getNodeRowId(botName, link.node))
+	if (!nodeRow || !link.edge) {
+		return nodeRow
+	}
+	const edges = document.getElementById(`${nodeRow.id}-Edges`)
+	const edgeRow = edges && matching(edges.querySelectorAll('.erow'), getEdgeRowId(botName, link.node, link.edge))
+	if (edgeRow && !$(edges).hasClass('show')) {
+		$(edges).addClass('show')
+		$(nodeRow).find('a[data-toggle="collapse"]>i.fa-caret-right').removeClass('fa-caret-right').addClass('fa-caret-down')
+	}
+	return edgeRow || nodeRow
+}
+
 // Reload the branchlist div
 let updateBranchesPending = false;
 function updateBranchList(graphBotName=null) {
@@ -372,24 +452,27 @@ function updateBranchList(graphBotName=null) {
 		// highlight requested link
 		if (graphBotName) {
 			const botlinkhash = `#link-${graphBotName.toUpperCase()}`
-			//debug(`Received request to see ${botlinkhash} on refresh`)
 			$(botlinkhash).click();
 		}
 		// If we found an active bot prior to this refresh, click back to it now
 		else if (currentBotNavLinkId && $('#' + currentBotNavLinkId).length === 1) {
-			//debug('Returning to bot tab with ID ' + currentBotNavLinkId)
 			$('#' + currentBotNavLinkId).click()
 		}
 		// Fallback to window hash if it exists
 		else if (window.location.hash) {
-			const botlinkhash = `#link-${window.location.hash.substring(1).toUpperCase()}`
-			//debug(`Using window.location.hash to click ${botlinkhash}`)
-			let bot = $(botlinkhash)
-			if (bot.length !== 0) {
-				bot.click();
+			const link = parseDashboardHash(window.location.hash)
+			const botLink = link && document.getElementById(`link-${link.bot.toUpperCase()}`)
+			if (botLink) {
+				// expand before showing the tab, so its canvases are drawn expanded
+				const row = dashboardLinkShown ? null : revealDashboardRow(botLink, link)
+				dashboardLinkShown = true
+				$(botLink).click();
+				if (row) {
+					row.scrollIntoView({block: 'center'})
+					$(row).addClass('deep-link-highlight')
+				}
 			}
 			else {
-				//debug(`Couldn't find a graph bot tab link for ${botlinkhash}, defaulting to first bot.`)
 				$('.botlink').first().click();
 			}
 		}

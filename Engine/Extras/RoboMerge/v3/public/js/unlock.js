@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 function goHome() {
-    location.href = '/' + location.hash
+    location.href = opPageDashboardUrl()
 }
 
 function unlockVerify() {

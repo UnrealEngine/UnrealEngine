@@ -66,15 +66,16 @@ class BadgeHandler implements BotEventHandler {
 		}
 	}
 
-	private sendBadge(status: string, stream: string, cl: number, branch?: Branch, label?: string) {
-		Badge.mark(status, label || BADGE_LABEL, stream, cl, this.botname, this.externalUrl, branch && branch.config.badgeUrlOverride)
+	private sendBadge(status: string, stream: string, cl: number, branch?: Branch, label?: string, node?: string, edge?: string) {
+		Badge.mark(status, label || BADGE_LABEL, stream, cl, this.botname, this.externalUrl, branch && branch.config.badgeUrlOverride, node, edge)
 	}
 
 	onBlockage(blockage: Blockage) {
 		const change = blockage.change
 
 		if (!change.userRequest && isChangeUpstreamFromBadgeProject(change)) {
-			this.sendBadge(Badge.FAILURE, change.branch.stream!, change.cl, change.branch)
+			// link to the blocked node, or its blocked edge
+			this.sendBadge(Badge.FAILURE, change.branch.stream!, change.cl, change.branch, undefined, change.branch.name, blockage.action?.branch.name)
 		}
 	}
 
