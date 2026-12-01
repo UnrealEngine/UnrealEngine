@@ -1237,7 +1237,9 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 			// Get information about the pending changelist as a whole
 			const remainingFiles = resolveResult.getConflicts()
-			if (remainingFiles.length > 0) {
+			// a file left out of the merge already says its depot path, and isn't in the workspace to look up
+			const toLookUp = remainingFiles.filter(f => !f.targetDepotFile)
+			if (toLookUp.length > 0) {
 				// Chunks run in parallel so wall-clock scales with
 				// chunk count, not file count. ConflictedResolveNFile.clientFile is
 				// the LOCAL disk path (matches p4 where's `path` field), while p4
@@ -1245,8 +1247,8 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				// regardless of which form the caller's clientFile happens to be in.
 				const chunks: ConflictedResolveNFile[][] = []
 				const batchSize = RoboArgs.stompVerifyBatchSize
-				for (let i = 0; i < remainingFiles.length; i += batchSize) {
-					chunks.push(remainingFiles.slice(i, i + batchSize))
+				for (let i = 0; i < toLookUp.length; i += batchSize) {
+					chunks.push(toLookUp.slice(i, i + batchSize))
 				}
 				// the caller holds the edge's client lock: every call must stop before an error releases it
 				const allWhereResults = await allSettledOrThrow(chunks.map(batch =>
@@ -1260,7 +1262,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 						if (r.clientFile) inputToDepot.set(r.clientFile, r.depotFile)
 					}
 				}
-				for (const f of remainingFiles) {
+				for (const f of toLookUp) {
 					const depotFile = inputToDepot.get(f.clientFile)
 					if (!depotFile) {
 						throw new Error(`Error retrieving depot path for the merge target of ${f.clientFile}`)

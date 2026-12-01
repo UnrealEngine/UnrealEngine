@@ -11,7 +11,7 @@ import { applyBackoutStompRestore, BackoutRestoreParams } from "./backout-restor
 import { recordBackoutRestoreDecision } from "./backout-restore-log";
 import { recordIntegrationCollision } from "./integration-collision-log";
 import { EdgeBotInterface, IPCControls, ReconsiderArgs } from "./bot-interfaces";
-import { AlreadyIntegrated, Branch, ChangeInfo, ConflictingFile, Failure, GetStompVerificationResult, MergeAction, MergeConflictAdditionalInformation, PendingChange, ResolveResultAdditionalInfo } from "./branch-interfaces";
+import { AlreadyIntegrated, Branch, ChangeInfo, ConflictingFile, Failure, GetStompVerificationResult, MergeAction, LeftOutBinaries, MergeConflictAdditionalInformation, PendingChange, ResolveResultAdditionalInfo } from "./branch-interfaces";
 import { BotConfig, CommonOptionFields, EdgeOptions, IntegrationMethod } from "./branchdefs";
 import { PersistentConflict } from "./conflict-interfaces";
 import { BotEventTriggers } from "./events";
@@ -29,7 +29,7 @@ import { checkShelfDescription, checkShelfPending, checkUnshelvedShelf, listPath
 import { rememberOwnWorkspace } from "./own-workspaces";
 import { ScheduledShelf, ScheduledShelfOutcome, ScheduledShelves, scheduledShelfLines } from "./scheduled-shelves";
 import { resolveOwnCl } from "./resolve-own-cl";
-import { cleanBinaryMerges, copiedAsPlanned, copyCandidates, CopyRecord, DigestRecord, digestPaths, PreviewRecord } from "./copy-binaries";
+import { binaryConflicts, cleanBinaryMerges, conflictRecord, copiedAsPlanned, copyCandidates, CopyRecord, describeEntries, DigestRecord, digestPaths, PreviewRecord } from "./copy-binaries";
 
 const FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS = 5 * 60
 const JIRA_REGEX = /^\s*#jira\s+(.*)/i
@@ -955,6 +955,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		// a third or so of merges have nothing to integrate. Whatever fails after the integrate reverts the
 		// default changelist, so nothing is left there.
 		let changenum = 0
+		let pending: PendingChange | null = null
 
 		try {
 			// try to integrate
@@ -981,14 +982,17 @@ class EdgeBotImpl extends PerforceStatefulBot {
 
 			this.currentIntegrationStartTimestamp = Date.now()
 			await this.p4.sync(info.targetWorkspace, this.targetBranch.rootPath + '#0', {edgeServerAddress})
-			const [mode, results] = await this.integrateCopyingBinaries(info, target, source, integTarget, doVirtualMerge, edgeServerAddress)
+			const [mode, results, leftOutBinaries] = await this.integrateCopyingBinaries(info, target, source, integTarget, doVirtualMerge, edgeServerAddress)
 			if (mode === 'integrated') {
 				// exactly what the integrate opened: change -i refuses a file that isn't open
 				const opened = new Set((results as {depotFile?: string}[]).map(r => r.depotFile).filter((f): f is string => !!f))
-				changenum = await this.p4.new_cl(info.targetWorkspace, desc, [...opened], edgeServerAddress)
+				// with binaries left out, nothing else may have opened: the conflicts block without a changelist
+				if (opened.size > 0 || !leftOutBinaries) {
+					changenum = await this.p4.new_cl(info.targetWorkspace, desc, [...opened], edgeServerAddress)
+				}
 			}
 
-			const pending: PendingChange = {change: info, action: target, newCl: changenum}
+			pending = {change: info, action: target, newCl: changenum, leftOutBinaries}
 
 			// note: treating 'integration_already_in_progress' as an error
 			switch (mode) {
@@ -1080,6 +1084,10 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			this.edgeBotLogger.printException(err, sanitizeError(`Integration of CL ${to_integrate} to ${this.targetBranch.name} threw${changenum > 0 ? ` after opening CL ${changenum}` : ''}; reverting so it cannot strand and wedge the edge`))
 			await this.logPendingClDiagnostic(info.targetWorkspace, this.p4, `after integrate threw for CL ${to_integrate} -> ${this.targetBranch.name} (own CL ${changenum || 'not made'})`)
 			await this.cleanupIntegrationCl(info.targetWorkspace, changenum, edgeServerAddress)
+			// a stomp of binaries left out of the merge may have made the changelist since
+			if (pending && pending.newCl > 0 && pending.newCl !== changenum) {
+				await this.cleanupIntegrationCl(info.targetWorkspace, pending.newCl, edgeServerAddress)
+			}
 			await this.p4.revertDefault(info.targetWorkspace, edgeServerAddress).catch(revertErr =>
 				this.edgeBotLogger.printException(revertErr, 'Failed to revert the default changelist after an error'))
 			throw err
@@ -1092,8 +1100,9 @@ class EdgeBotImpl extends PerforceStatefulBot {
 	// Integrates the change into the default changelist, first opening with copy -v the binaries whose digests
 	// show they merge cleanly (see copy-binaries.ts). The rest then integrates as usual: p4 counts the pending
 	// copies as integrated and leaves those files alone. Returns what p4.integrate() would, with the copied files among the results.
+	// If a binary conflicts, no binary is opened: see integrateLeavingOutBinaries.
 	private async integrateCopyingBinaries(info: ChangeInfo, target: MergeAction, source: IntegrationSource, integTarget: IntegrationTarget,
-		virtual: boolean, edgeServerAddress?: string): Promise<[string, any[]]> {
+		virtual: boolean, edgeServerAddress?: string): Promise<[string, any[], LeftOutBinaries?]> {
 		const integrate = async (): Promise<[string, any[]]> => {
 			const [mode, results] = await this.p4.integrate(info.targetWorkspace, source, integTarget, {edgeServerAddress, virtual, nullMerge: target.mergeMode === 'null'})
 			return [mode, results as any[]]
@@ -1129,6 +1138,12 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			return integrate()
 		}
 		const planned = cleanBinaryMerges(candidates, digests)
+		// a backout or a request handed to someone integrates as usual
+		const conflicts = info.isBackout || info.resolverShelf || (info.userRequest && !info.forceStompChanges) ? []
+			: binaryConflicts(candidates, digests)
+		if (conflicts.length > 0) {
+			return this.integrateLeavingOutBinaries(info, source, integTarget, previewed, [...planned, ...conflicts], conflicts, digests, integrate)
+		}
 		if (planned.length === 0) {
 			return integrate()
 		}
@@ -1160,6 +1175,90 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		}
 		// a failure: the caller reverts the default changelist, copies and all
 		return [mode, results]
+	}
+
+	// The merge blocks on the binary conflicts whatever else it holds, so there's no need to send any binary to
+	// RoboMerge's workspace: integrates every previewed file but the binaries to copy or that conflict, which may be
+	// none. The conflicts are listed as resolve -N would list them, and a verified stomp copies the binaries in.
+	// Anything p4 won't integrate this way integrates the whole change as usual.
+	private async integrateLeavingOutBinaries(info: ChangeInfo, source: IntegrationSource, integTarget: IntegrationTarget, previewed: PreviewRecord[],
+		files: PreviewRecord[], conflicts: PreviewRecord[], digests: DigestRecord[], integrate: () => Promise<[string, any[]]>)
+		: Promise<[string, any[], LeftOutBinaries?]> {
+		const entries = describeEntries(files, digests)
+		// a binary opened exclusively elsewhere blocks the merge as an exclusive check-out, as integrating it does
+		const exclusive = entries.filter(entry => /\+\w*l/.test(entry.type)).map(entry => entry.depotFile)
+		try {
+			for (const chunk of p4util.chunkByArgLength(exclusive)) {
+				if ((await this.p4.opened(null, chunk, true)).length > 0) {
+					return integrate()
+				}
+			}
+		}
+		catch (err) {
+			this.edgeBotLogger.info(sanitizeError(`opened of ${exclusive.length} binaries for CL ${info.cl} to ${this.targetBranch.name} failed, integrating the change: ${p4ErrorMessage(err)}`))
+			return integrate()
+		}
+
+		const leftOut = new Set(files.map(rec => rec.depotFile))
+		const rest = [...new Set(previewed.filter(rec => !leftOut.has(rec.depotFile)).map(rec => rec.remappedFrom || rec.depotFile))]
+		let opened: any[] = []
+		if (rest.length > 0) {
+			let failed: string | null = null
+			try {
+				const integrated = await this.p4.integrateFiles(info.targetWorkspace, source, integTarget, rest)
+				opened = integrated.opened
+				if (integrated.failures.length > 0) {
+					failed = `p4 refused ${integrated.failures.length} of them`
+				}
+			}
+			catch (err) {
+				failed = p4ErrorMessage(err)
+			}
+			if (failed) {
+				this.edgeBotLogger.info(sanitizeError(`integrate of ${rest.length} files for CL ${info.cl} to ${this.targetBranch.name} without its binaries failed, integrating the change: ${failed}`))
+				await this.p4.revertDefault(info.targetWorkspace)
+				return integrate()
+			}
+		}
+		return ['integrated', opened, {source, target: integTarget, files, conflicts: conflicts.map(conflictRecord), describeEntries: entries}]
+	}
+
+	// A verified stomp opens the binaries left out of the merge with copy -v, into its changelist or a new one.
+	// Returns why it couldn't, having reverted what it opened.
+	private async copyLeftOutBinaries(pending: PendingChange) {
+		const leftOut = pending.leftOutBinaries!
+		const workspace = pending.change.targetWorkspace!
+		let copied: CopyRecord[] | null = null
+		try {
+			copied = await this.p4.copyVirtual(workspace, leftOut.source, leftOut.target, leftOut.files.map(rec => rec.depotFile), pending.newCl > 0 ? pending.newCl : undefined)
+		}
+		catch (err) {
+			this.edgeBotLogger.info(sanitizeError(`copy -v of ${leftOut.files.length} binaries to stomp CL ${pending.change.cl} to ${this.targetBranch.name} failed: ${p4ErrorMessage(err)}`))
+		}
+		if (pending.newCl <= 0 && copied && copied.length > 0) {
+			pending.newCl = await this.p4.new_cl(workspace, pending.action.description!, copied.map(rec => rec.depotFile))
+		}
+		if (copied && copiedAsPlanned(leftOut.files, copied)) {
+			leftOut.copied = true
+			return null
+		}
+		if (pending.newCl > 0) {
+			await this.cleanupIntegrationCl(workspace, pending.newCl)
+		}
+		await this.p4.revertDefault(workspace)
+		pending.newCl = -1
+		return "Perforce did not copy the binaries to stomp in RoboMerge's workspace (see the RoboMerge log)"
+	}
+
+	// The files of the merge, with any binaries left out of it
+	private async describeMerge(pending: PendingChange): Promise<DescribeResult> {
+		const leftOut = pending.leftOutBinaries && !pending.leftOutBinaries.copied ? pending.leftOutBinaries : undefined
+		const describe: DescribeResult = pending.newCl > 0 ? await this.p4.describe(pending.newCl)
+			: { user: this.p4.username, status: 'pending', description: pending.action.description!, path: this.targetBranch.rootPath, entries: [], date: null }
+		if (leftOut) {
+			describe.entries = [...describe.entries, ...leftOut.describeEntries]
+		}
+		return describe
 	}
 
 	// The first of edge, node and bot that sets it, otherwise undefined
@@ -1387,6 +1486,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 				sourceCl: pending.change.cl,
 				targetWorkspace: pending.change.targetWorkspace!,
 				targetCl: pending.newCl,
+				leftOutFiles: pending.leftOutBinaries && !pending.leftOutBinaries.copied ? pending.leftOutBinaries.files.length : 0,
 				mode: cfg.mode,
 				parameters: cfg.parameters,
 				maxFiles: RoboArgs.maxStompFileCount
@@ -1710,17 +1810,21 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			resolution = await this.mergeScheduledShelfToHead(pending)
 		}
 		else if (!pending.change.resolverShelf) {
-			resolution = await resolveOwnCl(this.p4, this.edgeBotLogger, pending.change.targetWorkspace, pending.newCl,
-				(pending.change.forceStompChanges || pending.action.mergeMode === 'manual') ? 'normal' : pending.action.mergeMode,
-				edgeServerAddress)
+			resolution = pending.newCl <= 0 ? new ResolveResult(null, [], this.edgeBotLogger)
+				: await resolveOwnCl(this.p4, this.edgeBotLogger, pending.change.targetWorkspace, pending.newCl,
+					(pending.change.forceStompChanges || pending.action.mergeMode === 'manual') ? 'normal' : pending.action.mergeMode,
+					edgeServerAddress)
 		}
 		let result = typeof resolution === 'string' ? null : resolution
 		let resolveRefusal = typeof resolution === 'string' ? resolution : null
+		if (result && pending.leftOutBinaries && !pending.leftOutBinaries.copied) {
+			result.addConflicts(pending.leftOutBinaries.conflicts)
+		}
 
 		if (result && pending.change.forceStompChanges && result.hasConflict()) {
 			const additionalInfo: MergeConflictAdditionalInformation = {
 				resolveResult: new ResolveResultAdditionalInfo(result),
-				describeResult: await this.p4.describe(pending.newCl),
+				describeResult: await this.describeMerge(pending),
 				client: pending.change.targetWorkspace
 			}
 			const verifyResult = await this.sourceNode._evaluateConflictForStomp(pending.newCl, this.targetBranch, additionalInfo)
@@ -1731,15 +1835,24 @@ class EdgeBotImpl extends PerforceStatefulBot {
 					description: operationResult.message
 				}
 				// nothing is shelved
+				await this.cleanupIntegrationCl(pending.change.targetWorkspace, pending.newCl, edgeServerAddress)
+				pending.newCl = -1
 				await this.sourceNode.handleMergeFailure(failure, pending)
 				return new EdgeIntegrationDetails('error', `${failure.kind}: ${failure.description}`)
 			}
-			const clobbered = await resolveOwnCl(this.p4, this.edgeBotLogger, pending.change.targetWorkspace, pending.newCl, 'clobber', edgeServerAddress)
-			result = typeof clobbered === 'string' ? null : clobbered
-			resolveRefusal = typeof clobbered === 'string' ? clobbered
-				// not a conflict to stomp again: accepting theirs is what p4 refused
-				: clobbered.hasConflict() && clobbered.getRefusals() ? `Perforce refused to stomp the merge in RoboMerge's workspace:\n${clobbered.getRefusals()}`
-				: null
+			const copyRefusal = pending.leftOutBinaries && !pending.leftOutBinaries.copied ? await this.copyLeftOutBinaries(pending) : null
+			if (copyRefusal) {
+				result = null
+				resolveRefusal = copyRefusal
+			}
+			else {
+				const clobbered = await resolveOwnCl(this.p4, this.edgeBotLogger, pending.change.targetWorkspace, pending.newCl, 'clobber', edgeServerAddress)
+				result = typeof clobbered === 'string' ? null : clobbered
+				resolveRefusal = typeof clobbered === 'string' ? clobbered
+					// not a conflict to stomp again: accepting theirs is what p4 refused
+					: clobbered.hasConflict() && clobbered.getRefusals() ? `Perforce refused to stomp the merge in RoboMerge's workspace:\n${clobbered.getRefusals()}`
+					: null
+			}
 		}
 
 		if (pending.action.mergeMode === 'manual' || pending.change.forceCreateAShelf) {
@@ -1758,7 +1871,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 				kind: 'Merge conflict', description: result.getConflictsText(),
 				additionalInfo: {
 					resolveResult: new ResolveResultAdditionalInfo(result),
-					describeResult: await this.p4.describe(pending.newCl),
+					describeResult: await this.describeMerge(pending),
 					client: pending.change.targetWorkspace
 				}
 			}
@@ -2036,6 +2149,11 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		const edgeServerAddress = pending.change.edgeServerToHostShelf && pending.change.edgeServerToHostShelf.address
 
 		const p4 = targetServerP4 || this.p4
+
+		// only a stomp copies in the binaries left out because they conflict
+		if (pending.leftOutBinaries && !pending.leftOutBinaries.copied) {
+			return new EdgeIntegrationDetails('error', 'Not submitting a merge that leaves out binaries that conflict')
+		}
 
 		// try to submit
 		this._log_action(`Submitting CL ${changenum} by ${info.author}`)

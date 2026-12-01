@@ -106,7 +106,8 @@ import { TestTemporaryGate } from './tests/test-temporary-gate'
 import { TestTemporaryGatePrecedence } from './tests/test-temporary-gate-precedence'
 import { TestTerminal } from './tests/test-terminal'
 import { UnreachableSkip } from './tests/unreachable-skip'
-import { CopyBinariesApproval, CopyBinariesConflictShelf, CopyBinariesConflictStomp, CopyBinariesCredit, CopyBinariesLaterSourceRevision, CopyBinariesMixedChange,
+import { CopyBinariesApproval, CopyBinariesConflictAllOrNothing, CopyBinariesConflictLocked, CopyBinariesConflictLockedOther, CopyBinariesConflictMove, CopyBinariesConflictShelf,
+	CopyBinariesConflictStomp, CopyBinariesConflictStompApproval, CopyBinariesConflictTextConflict, CopyBinariesCredit, CopyBinariesLaterSourceRevision, CopyBinariesMixedChange,
 	CopyBinariesOnlyBinaries, CopyBinariesReverseBranchspec } from './tests/copy-binaries'
 import { SyntaxErrorSkipOwnBranch } from './tests/syntax-error-skip-own-branch'
 import { StompMoveOfTargetDelete } from './tests/stomp-move-of-target-delete'
@@ -140,7 +141,7 @@ function addTest(settings: BranchMapSettings, test: FunctionalTest) {
 // POOL_SIZE must be >= the total test count. run-tests.sh, docker-build.sh and
 // docker-build-horde.sh derive BOTNAME (ft1..ftN) by grepping this constant, so this line is
 // the single source of truth for the bot count -- bump it here and the launch scripts follow.
-const POOL_SIZE = 200
+const POOL_SIZE = 210
 
 async function 	addToRoboMerge(p4: Perforce, tests: FunctionalTest[], targetTests: FunctionalTest[]) {
 	const rootClient = await getRootDataClient(p4, 'RoboMergeData_BranchMaps')
@@ -435,7 +436,13 @@ async function go() {
 		new CopyBinariesLaterSourceRevision(p4),
 		new CopyBinariesReverseBranchspec(p4),
 		new SyntaxErrorSkipOwnBranch(p4),
-		new StompMoveOfTargetDelete(p4)
+		new StompMoveOfTargetDelete(p4),
+		new CopyBinariesConflictMove(p4),
+		new CopyBinariesConflictTextConflict(p4),
+		new CopyBinariesConflictLocked(p4),
+		new CopyBinariesConflictAllOrNothing(p4),
+		new CopyBinariesConflictLockedOther(p4),
+		new CopyBinariesConflictStompApproval(p4)
 	]
 
 	const TARGET_TEST_DEFS: [string[], string | null][] = [

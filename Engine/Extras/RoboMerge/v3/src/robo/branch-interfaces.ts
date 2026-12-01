@@ -1,12 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { BranchSpec, ConflictedResolveNFile, DescribeResult, EdgeServer, ExclusiveFileDetails, ResolveResult } from '../common/perforce';
+import { BranchSpec, ConflictedResolveNFile, DescribeEntry, DescribeResult, EdgeServer, ExclusiveFileDetails, IntegrationSource, IntegrationTarget, ResolveResult } from '../common/perforce';
 // TODO: Remove Circular Dependency on bot-interfaces
 import { NodeBotInterface } from './bot-interfaces';
 import { FailureKind } from './status-types';
 import { BotConfig, BranchBase, ApprovalOptions, EdgeOptions, NodeOptions, IntegrationWindowPane } from './branchdefs';
 import { BlockageNodeOpUrls } from './roboserver';
 import { PersistentConflict } from './conflict-interfaces';
+import { PreviewRecord } from './copy-binaries';
 
 export type BranchArg = Branch | string
 export function resolveBranchArg(branchArg: BranchArg, toUpperCase?: boolean): string {
@@ -271,6 +272,18 @@ export interface PendingChange {
 
 	backoutRestoreApplied?: boolean
 	backoutRestoreFileCount?: number
+
+	// Binaries left out of the merge because some conflict (see copy-binaries.ts), until a stomp copies them in
+	leftOutBinaries?: LeftOutBinaries
+}
+
+export interface LeftOutBinaries {
+	source: IntegrationSource
+	target: IntegrationTarget
+	files: PreviewRecord[]
+	conflicts: ConflictedResolveNFile[]
+	describeEntries: DescribeEntry[]
+	copied?: boolean
 }
 
 export interface Failure {

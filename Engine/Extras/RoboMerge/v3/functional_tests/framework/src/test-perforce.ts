@@ -167,6 +167,12 @@ export class Perforce {
 		return this.execAndParse(['integrated', depotPath]) as Promise<any[]>
 	}
 
+	// Changelists with files shelved under a depot path
+	async shelvedChanges(depotPath: string) {
+		return (await this.execAndParse(['changes', '-s', 'shelved', depotPath + '/...'], undefined, {expected: {change: 'integer'}}))
+			.map(entry => entry.change as number)
+	}
+
 	// Depot paths of the files shelved in a changelist
 	async shelvedFiles(cl: number) {
 		const described = await this.exec(['-ztag', 'describe', '-S', '-s', cl.toString()])

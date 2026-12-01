@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 import { ContextualLogger } from '../common/logger'
-import { cleanBinaryMerges, copiedAsPlanned, copyCandidates, DigestRecord, digestPaths, PreviewRecord } from './copy-binaries'
+import { ResolveResult } from '../common/perforce'
+import { binaryConflicts, cleanBinaryMerges, conflictRecord, copiedAsPlanned, copyCandidates, describeEntries, DigestRecord, digestPaths, PreviewRecord } from './copy-binaries'
 
 export async function runTests(parentLogger: ContextualLogger): Promise<number> {
 	const logger = parentLogger.createChild('CopyBinaries')
@@ -65,6 +66,46 @@ export async function runTests(parentLogger: ContextualLogger): Promise<number> 
 		const retyped = digests('clean', 'B', 'B', 'T')
 		retyped[0].headType = 'binary+l'
 		assert(cleanBinaryMerges([preview('clean')], retyped).length === 0, 'a target filetype the source lacks integrates as usual')
+	}
+
+	// conflicts: both sides changed a binary, differently
+	{
+		const recs = ['clean', 'same', 'conflict', 'keepyours', 'text', 'nodigest', 'retyped'].map(name => preview(name, { clientFile: `/ws/${name}` }))
+		const fstat = [
+			...digests('clean', 'B', 'B', 'T'),
+			...digests('same', 'X', 'B', 'X'),
+			...digests('conflict', 'Y', 'B', 'T'),
+			...digests('keepyours', 'Y', 'B', 'B'),
+			...digests('text', 'Y', 'B', 'T', 'text'),
+			...digests('nodigest', 'Y', '', 'T'),
+			...digests('retyped', 'Y', 'B', 'T'),
+		]
+		fstat[fstat.length - 3].headType = 'binary+l'
+		assert(names(binaryConflicts(recs, fstat)) === 'conflict', `binary conflicts (got ${names(binaryConflicts(recs, fstat))})`)
+
+		const record = conflictRecord(recs[2])
+		assert(record.clientFile === '/ws/conflict' && record.targetDepotFile === '//D/Dev/conflict' && record.fromFile === '//D/Main/conflict'
+			&& record.startFromRev === 1 && record.endFromRev === 2 && record.resolveType === 'content' && record.contentResolveType === '2wayraw',
+			`listed as resolve -N would list it (got ${JSON.stringify(record)})`)
+		assert(conflictRecord(preview('first', { clientFile: '/ws/first', startFromRev: 'none' })).startFromRev === 1, 'no start revision is the first')
+
+		const entries = describeEntries([recs[0], recs[2]], fstat)
+		assert(entries.map(entry => `${entry.depotFile}#${entry.rev} ${entry.action} ${entry.type}`).join(',') ===
+			'//D/Dev/clean#3 integrate binary,//D/Dev/conflict#3 integrate binary', `describe entries (got ${JSON.stringify(entries)})`)
+
+		const result = new ResolveResult(null, [], logger)
+		result.addConflicts([record])
+		assert(result.hasConflict() && result.successfullyParsedConflicts() && result.getConflicts().length === 1
+			&& result.getConflictsText().includes('//D/Main/conflict'), 'conflicts added to an empty resolve')
+		// as p4.resolve returns when every file in the changelist resolved
+		for (const resolved of [new ResolveResult(null, 'success', logger), new ResolveResult(null, ['success'], logger)]) {
+			resolved.addConflicts([record])
+			assert(resolved.hasConflict() && resolved.successfullyParsedConflicts() && !resolved.getConflictsText().includes('success'),
+				`conflicts added to a resolve with nothing left (got ${resolved.getConflictsText()})`)
+		}
+		const refused = new ResolveResult(null, [], logger, 'p4 refused')
+		refused.addConflicts([record])
+		assert(!refused.successfullyParsedConflicts(), 'a refused resolve still has conflicts it could not list')
 	}
 
 	// what copy -v opened must match the plan

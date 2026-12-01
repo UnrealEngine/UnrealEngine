@@ -35,7 +35,7 @@ export class AllOrNothingFilter extends ChangelistFilter {
 			return this.partialResult(ctx.mode, `Source CL too large to verify (> ${ctx.maxFiles} files)`)
 		}
 
-		const targetCount = (await ctx.targetP4.opened(ctx.targetWorkspace, ctx.targetCl)).length
+		const targetCount = (ctx.targetCl > 0 ? (await ctx.targetP4.opened(ctx.targetWorkspace, ctx.targetCl)).length : 0) + (ctx.leftOutFiles || 0)
 
 		if (sourceCount === targetCount) {
 			return { result: 'allow' }

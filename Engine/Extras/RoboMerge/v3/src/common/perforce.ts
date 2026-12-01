@@ -554,6 +554,15 @@ export class ResolveResult {
 		return this.remainingConflicts
 	}
 
+	// Conflicts in files left out of the changelist, listed as resolve -N would list them
+	addConflicts(conflicts: ConflictedResolveNFile[]) {
+		this.dashNOutput = [...this.dashNOutput.filter(entry => entry !== 'success'), ...conflicts]
+		this.remainingConflicts.push(...conflicts)
+		if (!this.parsingError && !this.hasUnknownConflicts) {
+			this.successfullyParsedRemainingConflicts = true
+		}
+	}
+
 	hasDashNResult() {
 		return this.resolveDashNRan
 	}
@@ -1719,17 +1728,44 @@ export class PerforceContext {
 		return !!source.branchspec || (source.depot === target.depot && !!source.stream && !!target.stream)
 	}
 
-	// Opens each target file with copy -v from the source as of the change, into the default changelist.
-	// -F: a stream copies against its flow only by force. A file p4 won't copy is left out of the records.
-	async copyVirtual(roboWorkspace: RoboWorkspace, source: IntegrationSource, target: IntegrationTarget, files: string[]) {
-		const form = source.branchspec
+	// The branchspec or stream arguments naming the source and target of a copy or an integrate of listed files
+	private static listedFilesForm(source: IntegrationSource, target: IntegrationTarget) {
+		return source.branchspec
 			? ['-b', source.branchspec.name, ...(source.branchspec.reverse ? ['-r'] : [])]
 			: ['-S', source.stream!, '-P', target.stream!]
+	}
+
+	// Opens each target file with copy -v from the source as of the change, into the given changelist or the default one.
+	// -F: a stream copies against its flow only by force. A file p4 won't copy is left out of the records.
+	async copyVirtual(roboWorkspace: RoboWorkspace, source: IntegrationSource, target: IntegrationTarget, files: string[], changelist?: number) {
+		const form = PerforceContext.listedFilesForm(source, target)
 		const records: any[] = []
 		for (const chunk of chunkByArgLength(files.map(file => `${file}@${source.changelist}`))) {
-			records.push(...await this.execAndParse(roboWorkspace, ['copy', '-v', '-F', ...form, ...chunk], { numRetries: 0, quiet: !PerforceContext.devMode }, { skipWarnings: true }))
+			records.push(...await this.execAndParse(roboWorkspace, ['copy', '-v', '-F', ...(changelist ? [`-c${changelist}`] : []), ...form, ...chunk],
+				{ numRetries: 0, quiet: !PerforceContext.devMode }, { skipWarnings: true }))
 		}
 		return records
+	}
+
+	// Integrates (-v) the change to each target file listed, into the default changelist, with the arguments
+	// integrate() would use: the branchspec and stream forms only, as for copyVirtual. A move is listed by its
+	// target file before the move. p4's errors for single files are returned or thrown: either way the merge isn't as listed.
+	async integrateFiles(roboWorkspace: RoboWorkspace, source: IntegrationSource, target: IntegrationTarget, files: string[]) {
+		const form = [...(source.branchspec && this.serverVersion >= 2024.1 ? ['-F'] : []), ...PerforceContext.listedFilesForm(source, target)]
+		const opened: any[] = []
+		const failures: string[] = []
+		for (const chunk of chunkByArgLength(files.map(file => `${file}@${source.changelist},${source.changelist}`))) {
+			for (const rec of await this.execAndParse(roboWorkspace, ['integrate', '-Ob', '-Or', '-v', ...form, ...chunk],
+				{ numRetries: 0, quiet: !PerforceContext.devMode })) {
+				if (Array.isArray(rec)) {
+					failures.push(...rec)
+				}
+				else {
+					opened.push(rec)
+				}
+			}
+		}
+		return { opened, failures }
 	}
 
 	async resolveHelper(workspace: Workspace | null, flag: string, changelist: number, edgeServerAddress?: string): Promise<any> {

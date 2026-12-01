@@ -716,7 +716,8 @@ export type SubmitFilterContext = {
 	logger: ContextualLogger
 	sourceCl: number		// the source change being integrated
 	targetWorkspace: string		// client the integration CL is open in
-	targetCl: number		// pending integration CL on the target
+	targetCl: number		// pending integration CL on the target, or 0 if nothing is open
+	leftOutFiles?: number	// binaries the merge includes but left out of the CL, as they conflict
 	mode: string			// changelistFilter.mode
 	parameters: string[]
 	maxFiles: number		// cap for the bounded source describe (populate-CL guard)
