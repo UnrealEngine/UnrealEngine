@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { Caller, CallerScope, makeCaller, runAsRoboMerge, runInScope } from '../common/caller';
-import { callerStats } from '../common/caller-stats';
+import { Caller } from '../common/caller';
 import { ContextualLogger, isNpmLogLevel, NpmLogLevelCompare, NpmLogLevelValues } from '../common/logger';
 import { getRunningPerforceCommands, PerforceContext } from '../common/perforce';
 import { AutoBranchUpdater } from './autobranchupdater';
@@ -18,7 +17,8 @@ import { dispatchSlackInteractivePayload, SlackDispatchContext } from './slack-a
 import { isPrivileged, Session } from './session';
 import { Status } from './status';
 import { BranchStatus } from './status-types';
-import { trackChange } from './trackchange';
+import { trackChangeRequest } from './trackchange';
+import { getCallerStats, handleAsCaller } from './ipc-caller';
 import { BackoutPolicy, BackoutVerification, hasBlockingWarning, performBackout, toClientWarnings, unacknowledgedWarnings, verifyBackout } from './backout';
 import { authorizeBackout } from './backout-policy';
 import { getPreview } from './preview'
@@ -31,7 +31,8 @@ import { ADMIN_TAG, listLogSources, listP4Tasks, planLogQuery, viewerRedactor } 
 import { STATUS_VIEWS, StatusView } from './status-views';
 import { LogEntry } from '../common/log-store';
 import { createPathGate, perforceProtectionSource } from './log-protects';
-import { postMessageToChannel } from './notifications';
+import { postMessageToChannel, postToRobomergeAlerts } from './notifications';
+import { fromQueryProcess, publishQuerySettings, QueryProcessCommand } from './query-ipc';
 import { isSlackUserMention } from './shelf-submit';
 import { submitShelfAsUser } from './shelf-submit-as-user';
 import { parseClList, parseScheduledShelves } from './scheduled-shelves';
@@ -74,41 +75,8 @@ export class IPC {
 	constructor(private robo: RoboMerge) {
 	}
 
-	// Every p4 command the message runs is put down to its caller (see common/caller.ts)
-	async handle(msg: Message): Promise<OperationReturnType> {
-		const caller = msg.caller && IPC.callerFor(msg)
-		if (!caller) {
-			return runAsRoboMerge(() => this.dispatch(msg))
-		}
-		const start = Date.now()
-		const scope = new CallerScope(caller)
-		let result: OperationReturnType | undefined
-		try {
-			result = await runInScope(scope, () => this.dispatch(msg))
-			return result
-		}
-		finally {
-			callerStats.recordRequest(caller, Date.now() - start, !result || result.statusCode >= 400, scope.p4Commands > 0)
-		}
-	}
-
-	// The operations doOperation runs. The operation comes from the request URL, so anything else is counted as 'unknown'.
-	static readonly OPERATIONS: ReadonlySet<string> = new Set(['pause', 'unpause', 'retry', 'skip', 'set_last_cl', 'set_gate_cl',
-		'set_temp_gate', 'remove_temp_gate', 'reconsider', 'acknowledge', 'unacknowledge', 'create_shelf', 'verifystomp',
-		'stompchanges', 'verifyunlock', 'unlockchanges', 'approve', 'submit_shelf', 'approveinfo', 'bypassgatewindow',
-		'schedule_shelves', 'unschedule_shelves'])
-
-	// op is the caller's own when it names one (an MCP tool), else the message's name; a node or edge operation
-	// replaces the message's name or follows the tool's ("node_op.pause"). A Slack action names its user only in its arguments.
-	private static callerFor(msg: Message) {
-		const args = msg.args || []
-		const operation = msg.name === 'doNodeOp' ? args[2] : msg.name === 'doEdgeOp' ? args[3] : undefined
-		const query: Query | undefined = msg.name === 'doNodeOp' ? args[3] : msg.name === 'doEdgeOp' ? args[4] : undefined
-		const known = operation === undefined ? undefined : IPC.OPERATIONS.has(operation) ? operation : 'unknown'
-		const tool = msg.caller!.op
-		const op = tool ? (known ? `${tool}.${known}` : tool) : (known || msg.name)
-		const who = msg.name === 'getWorkspaces' ? args[0] : query && query.who
-		return makeCaller({...msg.caller, op, user: msg.caller!.user || who})
+	handle(msg: Message): Promise<OperationReturnType> {
+		return handleAsCaller(msg, () => this.dispatch(msg))
 	}
 
 	private async dispatch(msg: Message): Promise<OperationReturnType> {
@@ -119,7 +87,8 @@ export class IPC {
 			case 'sendTestDirectMessage': return this.sendTestDirectMessage(msg.args![0] as string)
 			case 'setVerbose': return this.setVerbose(!!msg.args![0])
 			case 'setVerbosity': return this.setVerbosity(msg.args![0] as string)
-			case 'getp4tasks': return this.getP4Tasks(msg.args![0] as (Query | undefined))
+			case 'getp4tasks': return this.getP4Tasks(msg.args![0] as (Query | undefined), msg.args![1] as (QueryProcessCommand[] | undefined))
+			case 'queryProcessExited': return this.queryProcessExited(msg.args![0] as string)
 			case 'getWorkspaces': return this.getWorkspaces(msg.args![0] as string, msg.args![1] as string, msg.args![2] as (string | undefined))
 			case 'getPersistence': return this.getPersistence(msg.args![0] as string,
 				msg.args![1] as (Query | undefined))
@@ -149,7 +118,7 @@ export class IPC {
 			case 'redactLogLines': return this.redactLogLines(msg.args![0] as (Query | undefined), msg.args![1] as LogEntry[])
 			case 'getBackoutRestoreLog': return { ...OPERATION_SUCCESS, data: getBackoutRestoreLog() }
 			case 'getIntegrationCollisionLog': return { ...OPERATION_SUCCESS, data: getIntegrationCollisionLog() }
-			case 'getCallerStats': return this.getCallerStats(msg.args![0] as string | undefined)
+			case 'getCallerStats': return getCallerStats(msg.args![0] as string | undefined)
 			case 'getCallerTimeouts': return this.getCallerTimeouts()
 			case 'setCallerTimeout': return this.setCallerTimeout(msg.args![0] as CallerTimeoutRequest, msg.args![1] as string)
 			case 'liftCallerTimeout': return this.liftCallerTimeout(msg.args![0] as string, msg.args![1] as string, msg.args![2] as string)
@@ -346,20 +315,6 @@ export class IPC {
 		}
 	}
 
-	private static readonly CALLER_STATS_WINDOWS = new Map<string, number | null>([
-		['1h', 60 * 60 * 1000],
-		['24h', 24 * 60 * 60 * 1000],
-		['all', null]
-	])
-
-	private getCallerStats(window?: string): OperationReturnType {
-		const windowMs = IPC.CALLER_STATS_WINDOWS.get(window || '1h')
-		if (windowMs === undefined) {
-			return {statusCode: 400, message: `Unknown window "${window}": use ${[...IPC.CALLER_STATS_WINDOWS.keys()].join(', ')}`}
-		}
-		return {...OPERATION_SUCCESS, data: callerStats.view(windowMs)}
-	}
-
 	private getCallerTimeouts(): OperationReturnType {
 		if (!callerTimeouts.loaded) {
 			return {statusCode: 503, message: 'Timeouts have not loaded yet'}
@@ -474,50 +429,10 @@ export class IPC {
 	}
 
 
-	private async trackChange(queryObj: any, tagsObj: any): Promise<OperationReturnType> {
-
-		const clStr = queryObj.cl
-		if (!clStr) {
-			return {statusCode: 400, message: 'No CL parameter provided.'}
-		}
-
-		const trackedCL = {cl: parseInt(clStr), serverId: queryObj.serverId}
-		if (isNaN(trackedCL.cl)) {
-			return {statusCode: 400, message: `Invalid CL parameter: ${clStr}`}
-		}
-
-		if (trackedCL.serverId && !PerforceContext.getServerConfig(trackedCL.serverId)) {
-			return {statusCode: 400, message: `Invalid server parameter: ${trackedCL.serverId}`}
-		}
-
-		if (!this.robo.graph) {
-			return {statusCode: 503, message: 'Service is not ready to process request'}
-		}
-
-		this.ipcLogger.info(`${queryObj.who} initiated track changes for CL# ${trackedCL.cl}${trackedCL.serverId ? ` on ${trackedCL.serverId}` : ''}`)
-
-		const userTags = new Set<string>()
-		for (const tag in tagsObj) {
-			userTags.add(tag)
-		}
-	
-		var result
-		try {
-			result  = await trackChange(this.robo, this.ipcLogger, trackedCL, userTags, queryObj)
-		}
-		catch (reason) {
-			result = {
-				success: false,
-				message: reason instanceof Error ? reason.message : String(reason)
-			}
-		}
-
-		if (result.success) {
-			return {...OPERATION_SUCCESS, data: result.data }
-		}
-		else {
-			return {statusCode: 400, message: result.message!}
-		}
+	// The watchdog sends these to the query process; only an in-process web server (-noIPC) sends them here
+	private trackChange(queryObj: any, tagsObj: any): Promise<OperationReturnType> {
+		const source = this.robo.graph && {graph: this.robo.graph.graph, branchGraphs: [...this.robo.graphBots.values()].map(graphBot => graphBot.branchGraph)}
+		return trackChangeRequest(source, this.ipcLogger, queryObj, tagsObj)
 	}
 
 	// Resolve the PerforceContext for a backout request, validating the optional
@@ -768,15 +683,24 @@ export class IPC {
 		return { ...OPERATION_SUCCESS, data: await this.logRedactor(bots, tags, query!)(lines) }
 	}
 
-	private async getP4Tasks(query?: Query): Promise<OperationReturnType> {
+	// The watchdog adds the query process's running commands, to list and redact with this process's
+	private async getP4Tasks(query?: Query, queryProcessCommands?: QueryProcessCommand[]): Promise<OperationReturnType> {
 		const noIdentity = IPC.requireIdentity(query)
 		if (noIdentity) {
 			return noIdentity
 		}
 		const tags = IPC.tagsFromQuery(query!)
 		const bots = [...this.robo.graphBots.values()]
+		const commands = [...getRunningPerforceCommands(), ...(queryProcessCommands || []).map(fromQueryProcess)]
 		return { ...OPERATION_SUCCESS,
-			data: await listP4Tasks(getRunningPerforceCommands(), bots, tags, this.logRedactor(bots, tags, query!)) }
+			data: await listP4Tasks(commands, bots, tags, this.logRedactor(bots, tags, query!)) }
+	}
+
+	// The watchdog's report of the query process dying, for the alerts channel
+	private queryProcessExited(alert: string): OperationReturnType {
+		postToRobomergeAlerts(alert)
+			.catch(err => this.ipcLogger.printException(err, 'Could not post the Track Change process alert'))
+		return OPERATION_SUCCESS
 	}
 
 	private logRedactor(bots: GraphBot[], tags: Set<string>, query: Query) {
@@ -852,6 +776,7 @@ export class IPC {
 			(result.overridden ? '' : ' (reset to deployed value)'))
 
 		this.broadcastTweakableChange(who, summary)
+		publishQuerySettings()
 
 		return { ...OPERATION_SUCCESS, data: getTweakableView() }
 	}
@@ -896,6 +821,7 @@ export class IPC {
 		}
 		
 		const previousLevel = ContextualLogger.setLogLevel(level, this.ipcLogger)
+		publishQuerySettings()
 		if (NpmLogLevelCompare(level, "verbose") >= 0) {
 			for (let cmd_rec of getRunningPerforceCommands()) {
 				this.ipcLogger.verbose(`Running: ${cmd_rec.cmd} since ${cmd_rec.start.toLocaleDateString()}`)

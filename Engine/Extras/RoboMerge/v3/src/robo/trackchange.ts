@@ -4,10 +4,17 @@ import { ContextualLogger, sanitizeError } from '../common/logger';
 import { DescribeEntry, DescribeResult, IntegratedRecord, isExecP4Error, PerforceContext } from '../common/perforce';
 import { Graph, Node } from './graph';
 import { NodeBotInterface } from './bot-interfaces';
-import { RoboMerge } from './robo';
+import { BranchGraphInterface } from './branch-interfaces';
 import { backoutDisabledReason } from './backout-policy';
+import { OperationReturnType } from './ipc';
 import { isMergeOf, sourceChainCLs } from './source-tags';
 import { Status } from './status';
+
+// What Track Change reads of the bots: their graph and their branchmaps' settings
+export interface TrackSource {
+    graph: Graph
+    branchGraphs: Iterable<BranchGraphInterface>
+}
 
 const RobomergeMethodStrings = ['initialSubmit','merge_with_conflict','automerge','transfer'] as const;
 type RobomergeMethods = typeof RobomergeMethodStrings[number];
@@ -152,7 +159,55 @@ function buildReconsiderInfo(node: Node, graph: Graph, userTags: Set<string>, bo
     return [...byBot.entries()].map(([bot, info]) => ({bot, node: info.node, targets: info.targets}))
 }
 
-export async function trackChange(robo: RoboMerge, logger: ContextualLogger, initialCL: TrackedCL, userTags: Set<string>, filters: TrackFilters) {
+// A Track Change request from the web page or the MCP tool; no source while the bots' graph isn't built yet
+export async function trackChangeRequest(source: TrackSource | null, logger: ContextualLogger, queryObj: any, tagsObj: any): Promise<OperationReturnType> {
+
+    const clStr = queryObj.cl
+    if (!clStr) {
+        return {statusCode: 400, message: 'No CL parameter provided.'}
+    }
+
+    const trackedCL = {cl: parseInt(clStr), serverId: queryObj.serverId}
+    if (isNaN(trackedCL.cl)) {
+        return {statusCode: 400, message: `Invalid CL parameter: ${clStr}`}
+    }
+
+    // before the server check: until Perforce is set up there are no servers to check against
+    if (!source) {
+        return {statusCode: 503, message: 'Service is not ready to process request'}
+    }
+
+    if (trackedCL.serverId && !PerforceContext.getServerConfig(trackedCL.serverId)) {
+        return {statusCode: 400, message: `Invalid server parameter: ${trackedCL.serverId}`}
+    }
+
+    logger.info(`${queryObj.who} initiated track changes for CL# ${trackedCL.cl}${trackedCL.serverId ? ` on ${trackedCL.serverId}` : ''}`)
+
+    const userTags = new Set<string>()
+    for (const tag in tagsObj) {
+        userTags.add(tag)
+    }
+
+    let result
+    try {
+        result = await trackChange(source, logger, trackedCL, userTags, queryObj)
+    }
+    catch (reason) {
+        result = {
+            success: false,
+            message: reason instanceof Error ? reason.message : String(reason)
+        }
+    }
+
+    if (result.success) {
+        return {statusCode: 200, message: 'OK', data: result.data}
+    }
+    else {
+        return {statusCode: 400, message: result.message!}
+    }
+}
+
+export async function trackChange(source: TrackSource, logger: ContextualLogger, initialCL: TrackedCL, userTags: Set<string>, filters: TrackFilters) {
 
     const streamFilter = (() => {
         return (filters.streams ? filters.streams.toUpperCase().replace('*','.*').split(',').map(s => new RegExp(s)) : [])
@@ -164,8 +219,8 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
         return (filters.depots ? filters.depots.toUpperCase().split(',').map(depot => `//${depot}`) : [])
     })()
 
-    const graph = robo.graph.graph
-    let data: TrackChangeResults = {originalCL: initialCL, swarmURL: PerforceContext.getServerContext(robo.roboMergeLogger).swarmURL, changes: {}}
+    const graph = source.graph
+    let data: TrackChangeResults = {originalCL: initialCL, swarmURL: PerforceContext.getServerContext(logger).swarmURL, changes: {}}
 
     // First error from a parallel considerCL; once set, no new lookups start.
     let traceError: unknown = undefined
@@ -305,7 +360,7 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
             return 'excluded'
         }
 
-        let p4 = PerforceContext.getServerContext(robo.roboMergeLogger, cl.serverId)
+        let p4 = PerforceContext.getServerContext(logger, cl.serverId)
         try {
             let desc = await p4.describe(cl.cl, { maxFiles: 1 })
             if (opts?.initialSubmit && desc.status !== 'submitted') {
@@ -734,7 +789,7 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
             const swarmLink = p4.swarmURL ? `${p4.swarmURL}/changes/${clToConsider.cl}` : undefined
             const reconsiderInfo = changeToConsider.node ? buildReconsiderInfo(changeToConsider.node, graph, userTags, botFilter, logger) : undefined
             const backoutReason = changeToConsider.node?.stream
-                ? backoutDisabledReason(robo.graphBots.values(), changeToConsider.node.mergeRoot)
+                ? backoutDisabledReason(source.branchGraphs, changeToConsider.node.mergeRoot)
                 : null
             data.changes[`${clToConsider.cl}`] = {streamDisplayName, swarmLink, mergeMethod: changeToConsider.mergeMethod, sourceCL: changeToConsider.sourceCL?.cl, ...(reconsiderInfo && {reconsiderInfo}), ...(backoutReason && {backoutDisabledReason: backoutReason})}
         }

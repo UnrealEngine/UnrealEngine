@@ -69,7 +69,7 @@ export class Analytics {
 	// ROBO_HOST_INFO. Prefer it over the machine hostname, which when running in a container
 	// is typically regenerated on every deploy, making series hard to follow over time.
 	// deployment is reported as a separate tag so dashboards can filter on it directly.
-	// proc tells apart the caller lines of the bot and watchdog processes, which both run p4; same names as event=mem
+	// proc tells apart the caller lines of the bot, query and watchdog processes, which all run p4; same names as event=mem
 	constructor(private hostInfo: string, deployment: string, private analyticsLogger?: ContextualLogger, private proc = 'main') {
 		this._linePrefix = `${MEASUREMENT},host=${sanitizeTag(hostInfo)},deployment=${sanitizeTag(deployment)},`;
 

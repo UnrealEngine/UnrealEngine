@@ -227,11 +227,9 @@ export async function runTests(parentLogger: ContextualLogger) {
 	;(() => {
 		testName = 'backoutDisabledReason: bot flag wins, then node flag, else allowed'
 		const mk = (botEnable: any, nodeEnable: any) => [{
-			branchGraph: {
-				botname: 'TestBot',
-				config: { enableBackout: botEnable },
-				branches: [{ stream: '//Test/Main', name: 'Main', config: { enableBackout: nodeEnable } }]
-			}
+			botname: 'TestBot',
+			config: { enableBackout: botEnable },
+			branches: [{ stream: '//Test/Main', name: 'Main', config: { enableBackout: nodeEnable } }]
 		}] as any
 		let r = backoutDisabledReason(mk(false, true), '//Test/Main')
 		assert(!!r && r.indexOf('TestBot') >= 0, 'bot-level disable should win', [String(r)])

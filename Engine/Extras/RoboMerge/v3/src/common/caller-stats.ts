@@ -53,11 +53,13 @@ function newRow(channel: string, user: string, agent: string): CallerRow {
 		opCommands: Object.create(null), lastSeen: 0}
 }
 
+const keyOf = (channel: string, user: string, agent: string) => `${channel}\n${user}\n${agent}`
+
 function rowFor(rows: Rows, caller: Caller | undefined): CallerRow {
 	const channel = caller ? caller.channel : 'core'
 	const user = (caller && caller.user) || ''
 	const agent = (caller && caller.agent) || ''
-	const key = `${channel}\n${user}\n${agent}`
+	const key = keyOf(channel, user, agent)
 	let row = rows.get(key)
 	if (!row) {
 		row = newRow(channel, user, agent)
@@ -98,6 +100,26 @@ function mergeRows(into: Rows, from: Rows) {
 	}
 }
 
+export interface CallerView {
+	since: number
+	now: number
+	rows: CallerRow[]
+}
+
+// Busiest first
+function sortedRows(rows: Rows) {
+	return [...rows.values()].sort((a, b) => b.totals.p4Ms - a.totals.p4Ms || b.totals.requests - a.totals.requests)
+}
+
+// One view of what several processes recorded over the same window
+export function mergeViews(views: CallerView[]): CallerView {
+	const rows: Rows = new Map
+	for (const view of views) {
+		mergeRows(rows, new Map(view.rows.map(row => [keyOf(row.channel, row.user, row.agent), row])))
+	}
+	return {since: Math.min(...views.map(view => view.since)), now: Math.max(...views.map(view => view.now)), rows: sortedRows(rows)}
+}
+
 export class CallerStats {
 	readonly startTime: number
 
@@ -127,7 +149,7 @@ export class CallerStats {
 	}
 
 	// Rows for the last windowMs, widened to whole 5-minute buckets, or since the process started
-	view(windowMs: number | null) {
+	view(windowMs: number | null): CallerView {
 		const now = this.now()
 		let rows: Rows
 		let since = this.startTime

@@ -29,6 +29,7 @@ import { GraphBotState } from "./status-types"
 import { TickJournal } from './tick-journal';
 import { GraphAPI } from './graph';
 import * as p4util from '../common/p4util';
+import { publishBranchmap, PublishedBranchmap } from './query-graph';
 
 // probably get the gist after 2000 characters
 const MAX_ERROR_LENGTH_TO_REPORT = 2000
@@ -37,6 +38,8 @@ export type ReloadListeners = (graphBot: GraphBot, logger: ContextualLogger) => 
 export class GraphBot implements BotEventHandler {
 	static dataDirectory: string
 	branchGraph!: BranchGraph
+	// what branchGraph was built from, for the query process
+	published!: PublishedBranchmap
 	filename!: string
 	reloadAsyncListeners = new Set<ReloadListeners>()
 	autoUpdater: AutoBranchUpdater | null = null
@@ -90,6 +93,7 @@ export class GraphBot implements BotEventHandler {
 		}
 
 		graphBot.branchGraph.config = result.config
+		graphBot.published = publishBranchmap(botname, result.config, result.branchGraphDef)
 
 		let error: string | null = null
 		try {
@@ -100,6 +104,7 @@ export class GraphBot implements BotEventHandler {
 			graphBot.branchGraph = new BranchGraph(botname)
 			graphBot.branchGraph.config = result.config
 			graphBot.branchGraph._initFromBranchDefInternal(null)
+			graphBot.published.definition = null
 			error = String(exc);
 			graphBot.branchmapLoadFailed = true
 		}
@@ -156,7 +161,8 @@ export class GraphBot implements BotEventHandler {
 		const newGraph = new BranchGraph(this.branchGraph.botname)
 		newGraph.config = config
 		try {
-			newGraph._initFromBranchDefInternal(def)
+			// a copy: building changes the definition, and the reload builds and publishes this one
+			newGraph._initFromBranchDefInternal(JSON.parse(JSON.stringify(def)))
 		}
 		catch (err) {
 			// the reload itself reports a branchmap that cannot be built
@@ -863,8 +869,10 @@ export class GraphBot implements BotEventHandler {
 				(branch.bot as NodeBot | undefined)?.pauseState.cancelBlockagePauseTimeout()
 			}
 
+			const published = publishBranchmap(this.branchGraph.botname, config, branchGraphs)
 			this.branchGraph.config = config
 			this.branchGraph._initFromBranchDefInternal(branchGraphs)
+			this.published = published
 			this.branchmapLoadFailed = false
 
 			// inform listeners of reload (allows main.js to init workspaces)
