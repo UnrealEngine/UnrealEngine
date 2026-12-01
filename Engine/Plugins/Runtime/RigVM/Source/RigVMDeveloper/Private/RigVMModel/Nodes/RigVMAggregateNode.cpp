@@ -6,6 +6,60 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMAggregateNode)
 
+namespace UE::RigVM::AggregateNode::Private
+{
+	/** Replaces each occurrence of InFrom in InOutText that is not part of a longer identifier. Returns false if there was none. */
+	static bool ReplaceWholeWord(FString& InOutText, const FString& InFrom, const FString& InTo)
+	{
+		if (InFrom.IsEmpty())
+		{
+			return false;
+		}
+
+		auto IsIdentifierChar = [](TCHAR InChar)
+		{
+			return FChar::IsAlnum(InChar) || InChar == TCHAR('_');
+		};
+
+		FString Result;
+		int32 CopyFrom = 0;
+		int32 SearchFrom = 0;
+		// FString::Find clamps a start position past the end back onto the last character, so stop before that.
+		while (SearchFrom <= InOutText.Len() - InFrom.Len())
+		{
+			const int32 Found = InOutText.Find(InFrom, ESearchCase::CaseSensitive, ESearchDir::FromStart, SearchFrom);
+			if (Found == INDEX_NONE)
+			{
+				break;
+			}
+
+			const int32 End = Found + InFrom.Len();
+			const bool bStartsWord = Found == 0 || !IsIdentifierChar(InOutText[Found - 1]);
+			const bool bEndsWord = End == InOutText.Len() || !IsIdentifierChar(InOutText[End]);
+			if (bStartsWord && bEndsWord)
+			{
+				Result.AppendChars(*InOutText + CopyFrom, Found - CopyFrom);
+				Result.Append(InTo);
+				CopyFrom = End;
+				SearchFrom = End;
+			}
+			else
+			{
+				SearchFrom = Found + 1;
+			}
+		}
+
+		if (CopyFrom == 0)
+		{
+			return false;
+		}
+
+		Result.AppendChars(*InOutText + CopyFrom, InOutText.Len() - CopyFrom);
+		InOutText = MoveTemp(Result);
+		return true;
+	}
+}
+
 URigVMAggregateNode::URigVMAggregateNode()
 	: Super()
 	, FirstInnerNodeCache(nullptr)
@@ -314,12 +368,13 @@ FText URigVMAggregateNode::GetToolTipText() const
 
 FText URigVMAggregateNode::GetToolTipTextForPin(const URigVMPin* InPin) const
 {
+	const URigVMPin* InnerPin = nullptr;
 	if (const URigVMPin* EntryPin = GetContainedGraph()->GetEntryNode()->FindPin(InPin->GetName()))
 	{
 		const TArray<URigVMPin*> Targets = EntryPin->GetLinkedTargetPins();
 		if (Targets.Num() > 0)
 		{
-			return Targets[0]->GetToolTipText();
+			InnerPin = Targets[0];
 		}
 	}
 	else if(const URigVMPin* ReturnPin = GetContainedGraph()->GetReturnNode()->FindPin(InPin->GetName()))
@@ -327,7 +382,24 @@ FText URigVMAggregateNode::GetToolTipTextForPin(const URigVMPin* InPin) const
 		const TArray<URigVMPin*> Sources = ReturnPin->GetLinkedSourcePins();
 		if (Sources.Num() > 0)
 		{
-			return Sources[0]->GetToolTipText();
+			InnerPin = Sources[0];
+		}
+	}
+
+	if (InnerPin)
+	{
+		const FText InnerToolTip = InnerPin->GetToolTipText();
+		if (InnerPin->GetFName() == InPin->GetFName())
+		{
+			return InnerToolTip;
+		}
+
+		// Added aggregate pins are wired to another argument of a chained inner node (pin C to the second node's B,
+		// for example), so the inner tooltip describes a different pin. Rename it, or fall back to this pin's own tooltip.
+		FString ToolTipString = InnerToolTip.ToString();
+		if (UE::RigVM::AggregateNode::Private::ReplaceWholeWord(ToolTipString, InnerPin->GetName(), InPin->GetName()))
+		{
+			return FText::FromString(ToolTipString);
 		}
 	}
 	
