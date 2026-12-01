@@ -25,7 +25,9 @@ namespace NiagaraNeighborQuerySort
 	// Pass 2: Build histogram — count particles per cell
 	NIAGARASHADER_API void Histogram(FRDGBuilder& GraphBuilder, FRDGBufferSRVRef CellIdSRV, FRDGBufferUAVRef CellCountUAV, uint32 NumSlots);
 
-	// Pass 3: Exclusive prefix sum over cell counts
+	// Pass 3: Exclusive prefix sum over cell counts. The cell count and cell offset buffers hold one entry after the
+	// last cell, which sorts like a cell: the data interface lists the particles that have no cell under it, so
+	// NumCells includes that entry.
 	NIAGARASHADER_API void PrefixSum(FRDGBuilder& GraphBuilder, FRDGBufferUAVRef CellCountUAV, FRDGBufferUAVRef CellOffsetUAV, uint32 NumCells);
 
 	// Pass 4: Scatter sorted particle indices (and AcquireTag satellite data)

@@ -10,6 +10,8 @@ NiagaraDataInterfaceNeighborQuery.ush
  */
 
 int				{ParameterName}_MaxCellsPerParticleValue;
+int				{ParameterName}_HasParticleList;
+int				{ParameterName}_HasAcquireTagList;
 
 Buffer<int>		{ParameterName}_CellCount;
 Buffer<int>		{ParameterName}_CellOffset;
@@ -38,10 +40,10 @@ Buffer<int>		{ParameterName}_AcquireTagList;
 //
 //   Bits | CellId bits | Max cells | Max cubic  | Dist levels | Step size
 //   -----+-------------+-----------+------------+-------------+----------
-//     0  |     32      |    ~4G    |  ~1626^3   |      —      |    —      (no dist sort)
+//     0  |     32      |    ~4G    |  ~1626^3   |      —      |    —      (no dist sort, default)
 //     4  |     28      |   ~268M   |  ~644^3    |     14      | ~6.2% cell
 //     5  |     27      |   ~134M   |  ~511^3    |     30      | ~2.9% cell
-//     6  |     26      |    ~67M   |  ~405^3    |     62      | ~1.4% cell  (default)
+//     6  |     26      |    ~67M   |  ~405^3    |     62      | ~1.4% cell
 //     7  |     25      |    ~33M   |  ~322^3    |    126      | ~0.7% cell
 //     8  |     24      |    ~16M   |  ~252^3    |    254      | ~0.3% cell
 //
@@ -94,6 +96,23 @@ void WriteParticleSlot_{ParameterName}(int SlotIndex, int LinearIndex, float3 In
 	{ParameterName}_OutputAcquireTag[SlotIndex] = AcquireTag;
 }
 
+// Lists a particle that has no cell after the last cell's particles: the cell count and cell offset buffers hold
+// one entry after the last cell, and the sort treats it as a cell. Only with one cell per particle, where every
+// particle then has one entry in the sorted list. The neighbor lookups never read that entry.
+void WriteUnassignedSlot_{ParameterName}(int SlotIndex, int ParticleIndex, int AcquireTag)
+{
+	const uint EndEntry = (uint)({ParameterName}_NumCells.x * {ParameterName}_NumCells.y * {ParameterName}_NumCells.z);
+	const uint EndKey = EndEntry << NQ_DIST_BITS;
+
+	// The key has to hold the entry's index, and it must not be the value of an empty slot
+	if ({ParameterName}_MaxCellsPerParticleValue == 1 && (EndKey >> NQ_DIST_BITS) == EndEntry && EndKey != NEIGHBORQUERY_INVALID_CELL)
+	{
+		{ParameterName}_OutputCellId[SlotIndex] = (int)EndKey;
+		{ParameterName}_OutputParticleIdIndex[SlotIndex] = ParticleIndex;
+		{ParameterName}_OutputAcquireTag[SlotIndex] = AcquireTag;
+	}
+}
+
 /* -----------------------------------------------------------------
  * Grid property queries
  * -----------------------------------------------------------------
@@ -113,18 +132,21 @@ void MaxCellsPerParticle_{ParameterName}(out int OutMaxCellsPerParticle)
 void AddParticle_{ParameterName}(bool Enabled, float3 IndexPos, int ParticleIndex, int AcquireTag, out bool Success)
 {
 	Success = false;
-	if (!Enabled) return;
 
+	// Slot is addressed by ExecIndex() (compact, always in [0, NumParticles)).
+	// ParticleIndex (ID.Index) is stored separately for the sort to carry through.
+	int SlotBase = ExecIndex() * {ParameterName}_MaxCellsPerParticleValue;
 	int3 CellCoord = int3(floor(IndexPos));
 
-	if (all(CellCoord >= 0) && all(CellCoord < {ParameterName}_NumCells))
+	if (Enabled && all(CellCoord >= 0) && all(CellCoord < {ParameterName}_NumCells))
 	{
-		// Slot is addressed by ExecIndex() (compact, always in [0, NumParticles)).
-		// ParticleIndex (ID.Index) is stored separately for the sort to carry through.
-		int SlotBase = ExecIndex() * {ParameterName}_MaxCellsPerParticleValue;
 		WriteParticleSlot_{ParameterName}(SlotBase, IndexToLinear_{ParameterName}(CellCoord), IndexPos, CellCoord, ParticleIndex, AcquireTag);
 
 		Success = true;
+	}
+	else
+	{
+		WriteUnassignedSlot_{ParameterName}(SlotBase, ParticleIndex, AcquireTag);
 	}
 }
 
@@ -256,4 +278,33 @@ void GetParticleNeighbor_{ParameterName}(int IndexX, int IndexY, int IndexZ, int
 	int StartOffset = {ParameterName}_CellOffset[LinearIndex] - Count;
 	OutParticleIdx = {ParameterName}_ParticleList[StartOffset + NeighborIdx];
 	OutAcquireTag = {ParameterName}_AcquireTagList[StartOffset + NeighborIdx];
+}
+
+// The entry at a position of the sorted particle list, and how many entries the list holds. The list runs cell by
+// cell in linear cell order (closest to the cell's center first within a cell when the sort key carries the distance),
+// and with one cell per particle it ends with the particles AddParticle gave no cell.
+void GetSortedParticle_{ParameterName}(int SortedIndex, out int OutParticleIdx, out int OutAcquireTag, out int OutNumSorted)
+{
+	// The list is a permutation of the particles only with one cell per particle, and only when it is bound (not Count Only)
+	if ({ParameterName}_MaxCellsPerParticleValue != 1 || {ParameterName}_HasParticleList == 0)
+	{
+		OutNumSorted = 0;
+		OutParticleIdx = -1;
+		OutAcquireTag = -1;
+		return;
+	}
+
+	// The scatter pass leaves each offset at the end of its range, so the entry after the last cell holds the list's length
+	int EndEntry = {ParameterName}_NumCells.x * {ParameterName}_NumCells.y * {ParameterName}_NumCells.z;
+	OutNumSorted = {ParameterName}_CellOffset[EndEntry];
+
+	if (SortedIndex < 0 || SortedIndex >= OutNumSorted)
+	{
+		OutParticleIdx = -1;
+		OutAcquireTag = -1;
+		return;
+	}
+	OutParticleIdx = {ParameterName}_ParticleList[SortedIndex];
+	// Without persistent IDs the acquire-tag list is not bound (a one-element stand-in) and is never written
+	OutAcquireTag = {ParameterName}_HasAcquireTagList != 0 ? {ParameterName}_AcquireTagList[SortedIndex] : -1;
 }

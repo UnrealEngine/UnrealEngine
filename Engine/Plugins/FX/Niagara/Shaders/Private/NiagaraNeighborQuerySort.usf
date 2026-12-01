@@ -8,9 +8,12 @@
 //
 // Buffers:
 //   CellIdBuffer     — [NumSlots] cell assignment per slot (written by user in output stage)
-//   CellCountBuffer  — [NumCells] particles per cell (histogram output)
-//   CellOffsetBuffer — [NumCells] exclusive prefix sum write offset per cell
+//   CellCountBuffer  — [NumCells + 1] particles per cell (histogram output)
+//   CellOffsetBuffer — [NumCells + 1] exclusive prefix sum write offset per cell
 //   ParticleListBuffer — [NumSlots] final sorted particle indices
+//
+// The entry after the last cell sorts like a cell. The data interface's AddParticle gives its key to a particle
+// that has no cell, which lists that particle after the last cell's.
 
 #define NEIGHBORQUERY_INVALID_CELL 0xFFFFFFFF
 

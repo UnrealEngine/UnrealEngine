@@ -29,6 +29,7 @@ namespace NDINeighborQueryLocal
 	static const FName AddParticleToNeighborCellsFunctionName(TEXT("AddParticleToNeighborCells"));
 	static const FName GetParticleNeighborCountFunctionName(TEXT("GetParticleNeighborCount"));
 	static const FName GetParticleNeighborFunctionName(TEXT("GetParticleNeighbor"));
+	static const FName GetSortedParticleFunctionName(TEXT("GetSortedParticle"));
 	static const FName UnitToCellCornerFloatIndexFunctionName(TEXT("UnitToCellCornerFloatIndex"));
 }
 
@@ -102,7 +103,8 @@ void FNDINeighborQueryInstanceData_RT::ResizeBuffers(FRDGBuilder& GraphBuilder)
 
 		CellCountBuffer.Release();
 
-		const uint32 CellBufferSize = FMath::Max<uint32>(NumTotalCells, 1u);
+		// One entry after the last cell: AddParticle lists the particles that have no cell under it
+		const uint32 CellBufferSize = NumTotalCells + 1;
 		CellCountBuffer.Initialize(GraphBuilder, TEXT("NeighborQuery::CellCount"), EPixelFormat::PF_R32_SINT, sizeof(int32), CellBufferSize, BUF_Static);
 
 		if (!bCountOnly)
@@ -292,6 +294,27 @@ void UNiagaraDataInterfaceNeighborQuery::GetFunctionsInternal(TArray<FNiagaraFun
 		OutFunctions.Add(Sig);
 	}
 
+	// GetSortedParticle(SortedIndex) -> (ParticleIdx, AcquireTag, NumSorted)
+	// The entry at a position of the sorted particle list, which runs cell by cell in linear cell order, and the
+	// number of entries the list holds. With one cell per particle, a particle that AddParticle gave no cell (not
+	// enabled, or its cell outside the grid) follows the last cell's particles, so the list holds every particle
+	// that called AddParticle once and a stage can put the particles in its order. Needs the list: not for Count Only.
+	{
+		FNiagaraFunctionSignature Sig;
+		Sig.Name = NDINeighborQueryLocal::GetSortedParticleFunctionName;
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition(GetClass()), TEXT("Grid")));
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("SortedIndex")));
+		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("ParticleIdx")));
+		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("AcquireTag")));
+		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("NumSorted")));
+
+		Sig.bMemberFunction = true;
+		Sig.bRequiresContext = false;
+		Sig.bSupportsCPU = false;
+		Sig.bSupportsGPU = true;
+		OutFunctions.Add(Sig);
+	}
+
 	// UnitToCellCornerFloatIndex(Unit) -> Index
 	// Like UnitToFloatIndex but without the -0.5 center offset, so floor() gives the containing cell.
 	// Not for the Add functions: it shifts their cells by half a cell.
@@ -453,7 +476,8 @@ bool UNiagaraDataInterfaceNeighborQuery::GetFunctionHLSL(const FNiagaraDataInter
 		FunctionInfo.DefinitionName == AddParticleToOverlappedCellsFunctionName ||
 		FunctionInfo.DefinitionName == AddParticleToNeighborCellsFunctionName ||
 		FunctionInfo.DefinitionName == NDINeighborQueryLocal::GetParticleNeighborCountFunctionName ||
-		FunctionInfo.DefinitionName == NDINeighborQueryLocal::GetParticleNeighborFunctionName)
+		FunctionInfo.DefinitionName == NDINeighborQueryLocal::GetParticleNeighborFunctionName ||
+		FunctionInfo.DefinitionName == NDINeighborQueryLocal::GetSortedParticleFunctionName)
 	{
 		return true;
 	}
@@ -484,6 +508,8 @@ void UNiagaraDataInterfaceNeighborQuery::SetShaderParameters(const FNiagaraDataI
 		ShaderParameters->CellSize = FVector3f::ZeroVector;
 		ShaderParameters->WorldBBoxSize = FVector3f::ZeroVector;
 		ShaderParameters->MaxCellsPerParticleValue = ProxyData->MaxCellsPerParticle;
+		ShaderParameters->HasParticleList = (!Context.IsOutputStage() && !ProxyData->bCountOnly) ? 1 : 0;
+		ShaderParameters->HasAcquireTagList = 0;
 
 		if (Context.IsOutputStage())
 		{
@@ -517,6 +543,7 @@ void UNiagaraDataInterfaceNeighborQuery::SetShaderParameters(const FNiagaraDataI
 			{
 				ShaderParameters->CellOffset = ProxyData->CellOffsetBuffer.GetOrCreateSRV(GraphBuilder);
 				ShaderParameters->ParticleList = ProxyData->ParticleListBuffer.GetOrCreateSRV(GraphBuilder);
+				ShaderParameters->HasAcquireTagList = ProxyData->AcquireTagListBuffer.IsValid() ? 1 : 0;
 				ShaderParameters->AcquireTagList = ProxyData->AcquireTagListBuffer.IsValid()
 					? ProxyData->AcquireTagListBuffer.GetOrCreateSRV(GraphBuilder)
 					: Context.GetComputeDispatchInterface().GetEmptyBufferSRV(GraphBuilder, PF_R32_SINT);
@@ -536,6 +563,8 @@ void UNiagaraDataInterfaceNeighborQuery::SetShaderParameters(const FNiagaraDataI
 		ShaderParameters->CellSize = FVector3f::ZeroVector;
 		ShaderParameters->WorldBBoxSize = FVector3f::ZeroVector;
 		ShaderParameters->MaxCellsPerParticleValue = 0;
+		ShaderParameters->HasParticleList = 0;
+		ShaderParameters->HasAcquireTagList = 0;
 
 		ShaderParameters->CellCount = Context.GetComputeDispatchInterface().GetEmptyBufferSRV(GraphBuilder, PF_R32_SINT);
 		ShaderParameters->CellOffset = Context.GetComputeDispatchInterface().GetEmptyBufferSRV(GraphBuilder, PF_R32_SINT);
@@ -854,8 +883,8 @@ void FNiagaraDataInterfaceProxyNeighborQuery::PostStage(const FNDIGpuComputePost
 		FRDGBufferUAVRef CellOffsetUAV = ProxyData.CellOffsetBuffer.GetOrCreateUAV(GraphBuilder);
 		FRDGBufferUAVRef ParticleListUAV = ProxyData.ParticleListBuffer.GetOrCreateUAV(GraphBuilder);
 
-		// Pass 3: Prefix Sum — exclusive scan over cell counts
-		NiagaraNeighborQuerySort::PrefixSum(GraphBuilder, CellCountUAV, CellOffsetUAV, NumTotalCells);
+		// Pass 3: Prefix Sum — exclusive scan over cell counts and the entry after the last cell
+		NiagaraNeighborQuerySort::PrefixSum(GraphBuilder, CellCountUAV, CellOffsetUAV, NumTotalCells + 1);
 
 		// Pass 4: Scatter — write sorted particle ID indices (and AcquireTag) into ParticleListBuffer.
 		// NOTE: Scatter atomically increments CellOffsetBuffer, so after this pass

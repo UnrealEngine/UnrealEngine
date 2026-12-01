@@ -70,6 +70,10 @@ class UNiagaraDataInterfaceNeighborQuery : public UNiagaraDataInterfaceGrid3D
 		SHADER_PARAMETER(FVector3f,			CellSize)
 		SHADER_PARAMETER(FVector3f,			WorldBBoxSize)
 		SHADER_PARAMETER(int32,				MaxCellsPerParticleValue)
+		// 1 when CellOffset and ParticleList are bound (not Count Only), so the sorted list can be read
+		SHADER_PARAMETER(int32,				HasParticleList)
+		// 1 when AcquireTagList is bound (persistent IDs on, not Count Only); otherwise GetSortedParticle returns AcquireTag -1
+		SHADER_PARAMETER(int32,				HasAcquireTagList)
 
 		// Read path
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<int>,	CellCount)
