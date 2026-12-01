@@ -369,6 +369,10 @@ FShaderCompileJobManager::FShaderCompileJobManager() :
 	
 	// override the use of workers, can be helpful for debugging shader compiler code
 	static const IConsoleVariable* CVarAllowCompilingThroughWorkers = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shaders.AllowCompilingThroughWorkers"), false);
+#if !WITH_ENGINE
+	// ShaderCompileWorker is not part of Layer 1; targets without Engine compile shaders in-process.
+	bAllowCompilingThroughWorkers = false;
+#endif
 	if (!FPlatformProcess::SupportsMultithreading() || FParse::Param(FCommandLine::Get(), TEXT("noshaderworker")) || (CVarAllowCompilingThroughWorkers && CVarAllowCompilingThroughWorkers->GetInt() == 0))
 	{
 		bAllowCompilingThroughWorkers = false;

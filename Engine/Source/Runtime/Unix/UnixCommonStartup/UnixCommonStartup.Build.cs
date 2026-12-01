@@ -11,8 +11,6 @@ public class UnixCommonStartup : ModuleRules
 		PrivateDependencyModuleNames.Add("ApplicationCore");
 		PrivateDependencyModuleNames.Add("Projects");
 
-		PrivateDependencyModuleNames.Add("Slate");
-
 		// Only include Engine if necessary
 		if (Target.bCompileAgainstEngine)
 		{
