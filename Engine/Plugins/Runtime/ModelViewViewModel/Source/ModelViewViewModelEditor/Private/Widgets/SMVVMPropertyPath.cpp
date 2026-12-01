@@ -68,7 +68,8 @@ void SPropertyPath::SetPropertyPath(const FMVVMBlueprintPropertyPath& InProperty
 
 
 		bool bHasSource = InPropertyPath.IsValid();
-		if (bShowContext && bHasSource)
+		// Without fields, the context is the only thing to display, so show it even when it is hidden otherwise.
+		if ((bShowContext || !InPropertyPath.HasPaths()) && bHasSource)
 		{
 			FieldBox->AddSlot()
 				.HAlign(HAlign_Left)

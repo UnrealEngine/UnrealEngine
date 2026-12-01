@@ -140,6 +140,14 @@ void FModelViewViewModelEditorModule::ShutdownModule()
 		UMGEditorModule->GetWidgetContextMenuExtensibilityManager()->RemoveExtension(WidgetContextMenuCustomization.ToSharedRef());
 		UMGEditorModule->GetClipboardExtensibilityManager()->RemoveExtension(ClipboardExtension.ToSharedRef());
 		UMGEditorModule->GetPropertyBindingExtensibilityManager()->RemoveExtension(PropertyBindingExtension.ToSharedRef());
+		if (ListViewBaseCustomizationExtender)
+		{
+			UMGEditorModule->RemoveWidgetCustomizationExtender(ListViewBaseCustomizationExtender.ToSharedRef());
+		}
+		if (PanelWidgetCustomizationExtender)
+		{
+			UMGEditorModule->RemoveWidgetCustomizationExtender(PanelWidgetCustomizationExtender.ToSharedRef());
+		}
 
 		if (UObjectInitialized())
 		{

@@ -314,6 +314,9 @@ TArray<UE::MVVM::FMVVMConstFieldVariant> FMVVMBlueprintPropertyPath::GetComplete
 		}
 		break;
 	}
+	case EMVVMBlueprintFieldPathSource::None:
+		// An empty or not yet assigned path (ex: the destination of a new binding) has no root. Callers treat an empty result as an invalid path.
+		return Result;
 	default:
 		check(false);
 		break;
@@ -392,14 +395,21 @@ TArray<UE::MVVM::FMVVMConstFieldVariant> FMVVMBlueprintPropertyPath::GetComponen
 
 				if (UWidgetBlueprintGeneratedClass* OwnerWidgetBlueprintGeneratedClass = Cast<UWidgetBlueprintGeneratedClass>(ObjectProperty->GetOwnerClass()))
 				{
+					// A cooked widget class has no source blueprint.
 					UWidgetBlueprint* OwnerWidgetBlueprint = Cast<UWidgetBlueprint>(OwnerWidgetBlueprintGeneratedClass->ClassGeneratedBy);
-					if (UUIComponentWidgetBlueprintExtension* ComponentWidgetBlueprintExtension = UWidgetBlueprintExtension::GetExtension<UUIComponentWidgetBlueprintExtension>(OwnerWidgetBlueprint))
+					UUIComponentWidgetBlueprintExtension* ComponentWidgetBlueprintExtension = OwnerWidgetBlueprint ? UWidgetBlueprintExtension::GetExtension<UUIComponentWidgetBlueprintExtension>(OwnerWidgetBlueprint) : nullptr;
+					if (ComponentWidgetBlueprintExtension && OwnerWidgetBlueprint->WidgetTree)
 					{
 						if (UWidget* Widget = OwnerWidgetBlueprint->WidgetTree->FindWidget(OwningWidget->GetFName()))
 						{
 							TArray<UUIComponent*> ComponentsList = ComponentWidgetBlueprintExtension->GetComponentsFor(Widget);
 							for (UUIComponent* Component : ComponentsList)
 							{
+								// A component whose class was removed loads as null until the blueprint is recompiled.
+								if (Component == nullptr)
+								{
+									continue;
+								}
 								const FName ComponentPropertyName = UUIComponentContainer::GetPropertyNameForComponent(Component, Widget->GetFName());
 								if (Result.Num() > 0 && ObjectProperty->PropertyClass == Component->GetClass() && ObjectProperty->GetFName() == ComponentPropertyName)
 								{

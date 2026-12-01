@@ -576,7 +576,9 @@ namespace NamedNodes
 				RootGetterCreator.Finalize();
 
 				PreviousDataPin = RootGetterNode->Pins[0];
-				PreviousClass = CastField<FObjectProperty>(RootProperty)->PropertyClass;
+				// The root property is expected to be an object property (widget or viewmodel), but it is found by name and may not be one.
+				const FObjectProperty* RootObjectProperty = CastField<FObjectProperty>(RootProperty);
+				PreviousClass = RootObjectProperty ? RootObjectProperty->PropertyClass : nullptr;
 				PreviousProperty = RootProperty;
 			}
 
@@ -588,6 +590,8 @@ namespace NamedNodes
 		Result.Add(PreviousDataPin);
 
 		TArray<UE::MVVM::FMVVMConstFieldVariant> Fields = PropertyPath.GetFields(BlueprintClass);
+		// Component paths can resolve to fewer fields than there are field paths.
+		NumberOfFieldExcludingThePropertyPathSource = FMath::Min(NumberOfFieldExcludingThePropertyPathSource, Fields.Num());
 
 		// create all the subsequent nodes in the path
 		for (int32 Index = 0; Index < NumberOfFieldExcludingThePropertyPathSource; ++Index)
@@ -679,7 +683,8 @@ namespace NamedNodes
 					return MakeError();
 				}
 
-				if (const UFunction* Function = Field.GetFunction())
+				const UFunction* Function = Field.GetFunction();
+				if (Function)
 				{
 					FGraphNodeCreator<UK2Node_CallFunction> CallFunctionCreator(*FunctionGraph);
 					UK2Node_CallFunction* FunctionNode = CallFunctionCreator.CreateNode();
@@ -730,6 +735,20 @@ namespace NamedNodes
 				if (CanNewConnections(Pin, PreviousDataPin, PreviousClass))
 				{
 					GetDefault<UMVVMConversionFunctionGraphSchema>()->TryCreateConnection(Pin, PreviousDataPin);
+				}
+			}
+
+			// A member function whose self pin found no receiver in the path would silently target the blueprint itself
+			if (const UK2Node_CallFunction* CallFunctionNode = Cast<UK2Node_CallFunction>(NewNode))
+			{
+				const UFunction* CalledFunction = CallFunctionNode->GetTargetFunction();
+				const UEdGraphPin* SelfPin = CallFunctionNode->FindPin(UEdGraphSchema_K2::PN_Self);
+				if (CalledFunction && !CalledFunction->HasAnyFunctionFlags(FUNC_Static) && SelfPin && SelfPin->LinkedTo.Num() == 0)
+				{
+					UE_LOGFMT(LogMVVM, Warning, "BuildPropertyPath: cannot call function '{Function}', no receiver for it in the path in blueprint '{Blueprint}'.",
+						("Function", CalledFunction->GetFName()),
+						("Blueprint", GetNameSafe(Blueprint)));
+					return MakeError();
 				}
 			}
 
@@ -842,7 +861,7 @@ namespace NamedNodes
 			const FMVVMConstFieldVariant& Field = Path[Result.LocalContainerPathIndex];
 			if (bIsForEvent)
 			{
-				if (!BindingHelper::IsValidForEventBinding(LastField))
+				if (!BindingHelper::IsValidForEventBinding(Field))
 				{
 					return MakeError(FText::Format(LOCTEXT("SetterGraph_ContainerSetter", "The path contains a getter of a struct that can't be set. See field {0}."), FText::FromName(Field.GetName())));
 				}

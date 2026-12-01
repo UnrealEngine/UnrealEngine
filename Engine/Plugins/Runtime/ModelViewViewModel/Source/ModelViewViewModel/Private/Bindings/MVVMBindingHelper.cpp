@@ -741,7 +741,12 @@ namespace UE::MVVM::BindingHelper
 			Source.GetObjectVariant().GetUObject()->ProcessEvent(Source.GetFieldVariant().GetFunction(), DataPtr);
 		}
 
-		ConvertImplicitly(GetterType, SetterType, DataPtr);
+		// After an implicit conversion the buffer holds a value of the destination type (e.g. FSoftObjectPtr), so it must be destroyed as that type.
+		const bool bConvertedImplicitly = CanConvertImplicitly(GetterType, SetterType);
+		if (bConvertedImplicitly)
+		{
+			ConvertImplicitly(GetterType, SetterType, DataPtr);
+		}
 
 		if (bIsDestinationBindingIsProperty)
 		{
@@ -754,7 +759,14 @@ namespace UE::MVVM::BindingHelper
 			Destination.GetObjectVariant().GetUObject()->ProcessEvent(Destination.GetFieldVariant().GetFunction(), DataPtr);
 		}
 
-		GetterType->DestroyValue(DataPtr);
+		if (bConvertedImplicitly)
+		{
+			SetterType->DestroyValue(DataPtr);
+		}
+		else
+		{
+			GetterType->DestroyValue(DataPtr);
+		}
 	}
 
 
@@ -872,7 +884,8 @@ namespace UE::MVVM::BindingHelper
 				ConvertImplicitly(GetterType, ArgumentConversionProperty, GetterDataPtr);
 				ArgumentConversionProperty->CopyCompleteValue(ArgumentConversionProperty->ContainerPtrToValuePtr<void>(ConversionFunctionDataPtr), GetterDataPtr);
 
-				GetterType->DestroyValue(GetterDataPtr);
+				// The buffer now holds a value of the argument type, so it must be destroyed as that type.
+				ArgumentConversionProperty->DestroyValue(GetterDataPtr);
 
 			}
 			else

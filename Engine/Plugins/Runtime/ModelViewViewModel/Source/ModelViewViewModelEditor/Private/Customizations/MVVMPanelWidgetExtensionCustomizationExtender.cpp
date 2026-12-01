@@ -251,7 +251,12 @@ FReply FMVVMPanelWidgetExtensionCustomizationExtender::ModifyExtension()
 
 					for (UWidget* Child : WidgetPtr->GetAllChildren())
 					{
-						ChildWidgets.Add(BPEditor->GetReferenceFromPreview(Child).GetTemplate());
+						// A preview child may have no template (e.g. null child, or a child added at design time by PreConstruct).
+						// DeleteWidgets dereferences every entry, so only add valid templates.
+						if (UWidget* ChildTemplate = BPEditor->GetReferenceFromPreview(Child).GetTemplate())
+						{
+							ChildWidgets.Add(ChildTemplate);
+						}
 					}
 
 					FWidgetBlueprintEditorUtils::DeleteWidgets(Blueprint, ChildWidgets, FWidgetBlueprintEditorUtils::EDeleteWidgetWarningType::WarnAndAskUser);

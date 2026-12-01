@@ -398,6 +398,10 @@ namespace UE::MVVM::Private
 		{
 			for (const UMVVMBlueprintViewEvent* OldEvent : Details.OldBlueprintView->GetEvents())
 			{
+				if (OldEvent == nullptr)
+				{
+					continue;
+				}
 				OldEvents.Add(OldEvent->GetFName());
 				OldEventMap.Add(OldEvent->GetFName(), OldEvent);
 			}
@@ -407,6 +411,10 @@ namespace UE::MVVM::Private
 		{
 			for (const UMVVMBlueprintViewEvent* NewEvent : Details.NewBlueprintView->GetEvents())
 			{
+				if (NewEvent == nullptr)
+				{
+					continue;
+				}
 				NewEvents.Add(NewEvent->GetFName());
 				NewEventMap.Add(NewEvent->GetFName(), NewEvent);
 			}
@@ -488,7 +496,7 @@ namespace UE::MVVM::Private
 
 				for (const FMVVMBlueprintPin& Pin : NewEvent->GetPins())
 				{
-					UEdGraphPin* GraphPin = UE::MVVM::ConversionFunctionHelper::FindPin(OldEvent->GetWrapperGraph(), Pin.GetId().GetNames());
+					UEdGraphPin* GraphPin = UE::MVVM::ConversionFunctionHelper::FindPin(NewEvent->GetWrapperGraph(), Pin.GetId().GetNames());
 					NewPins.Add(Pin.GetId().ToString(), MakeTuple(Pin, GraphPin));
 				}
 			}
@@ -510,6 +518,10 @@ namespace UE::MVVM::Private
 		{
 			for (const UMVVMBlueprintViewCondition* OldCondition : Details.OldBlueprintView->GetConditions())
 			{
+				if (OldCondition == nullptr)
+				{
+					continue;
+				}
 				OldConditions.Add(OldCondition->GetFName());
 				OldConditionMap.Add(OldCondition->GetFName(), OldCondition);
 			}
@@ -519,6 +531,10 @@ namespace UE::MVVM::Private
 		{
 			for (const UMVVMBlueprintViewCondition* NewCondition : Details.NewBlueprintView->GetConditions())
 			{
+				if (NewCondition == nullptr)
+				{
+					continue;
+				}
 				NewConditions.Add(NewCondition->GetFName());
 				NewConditionMap.Add(NewCondition->GetFName(), NewCondition);
 			}
@@ -632,7 +648,7 @@ namespace UE::MVVM::Private
 
 				for (const FMVVMBlueprintPin& Pin : NewCondition->GetPins())
 				{
-					UEdGraphPin* GraphPin = UE::MVVM::ConversionFunctionHelper::FindPin(OldCondition->GetWrapperGraph(), Pin.GetId().GetNames());
+					UEdGraphPin* GraphPin = UE::MVVM::ConversionFunctionHelper::FindPin(NewCondition->GetWrapperGraph(), Pin.GetId().GetNames());
 					NewPins.Add(Pin.GetId().ToString(), MakeTuple(Pin, GraphPin));
 				}
 			}

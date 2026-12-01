@@ -146,7 +146,7 @@ TSharedRef<SWidget> SConditionRow::BuildRowWidget()
 				[
 					SNew(SComboBox<FName>)
 						.OptionsSource(Private::GetConditionOperationNames())
-						.InitiallySelectedItem(StaticEnum<EMVVMConditionOperation>()->GetNameByValue((int64)Condition->GetOperation()))
+						.InitiallySelectedItem(Condition ? StaticEnum<EMVVMConditionOperation>()->GetNameByValue((int64)Condition->GetOperation()) : FName())
 						.OnSelectionChanged(this, &SConditionRow::OnConditionOperationSelectionChanged)
 						.OnGenerateWidget(this, &SConditionRow::GenerateConditionOperationWidget)
 						.ToolTipText(this, &SConditionRow::GetCurrentConditionOperationLabel)

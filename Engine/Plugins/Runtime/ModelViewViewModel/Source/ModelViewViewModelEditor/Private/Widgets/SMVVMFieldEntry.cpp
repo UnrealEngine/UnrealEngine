@@ -129,6 +129,7 @@ void SFieldPaths::Construct(const FArguments& InArgs)
 	TextStyle = InArgs._TextStyle;
 
 	HighlightField = InArgs._HighlightField;
+	bShowOnlyLast = InArgs._ShowOnlyLast;
 
 	ChildSlot
 	[

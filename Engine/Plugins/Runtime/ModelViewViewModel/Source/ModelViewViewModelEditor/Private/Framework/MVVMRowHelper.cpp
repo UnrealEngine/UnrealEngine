@@ -92,16 +92,24 @@ bool ExportClipboardData(UMVVMBlueprintView* BlueprintView, const TArray<TShared
 		}
 		case FBindingEntry::ERowType::Event:
 		{
-			FMVVMBindingClipboardData::Type Item;
-			Item.Set<UMVVMBlueprintViewEvent*>(Entry->GetEvent());
-			OutClipboardData.Items.Add(Item);
+			// The entry only holds a weak pointer to the event; skip it if the event no longer exists.
+			if (UMVVMBlueprintViewEvent* Event = Entry->GetEvent())
+			{
+				FMVVMBindingClipboardData::Type Item;
+				Item.Set<UMVVMBlueprintViewEvent*>(Event);
+				OutClipboardData.Items.Add(Item);
+			}
 			break;
 		}
 		case FBindingEntry::ERowType::Condition:
 		{
-			FMVVMBindingClipboardData::Type Item;
-			Item.Set<UMVVMBlueprintViewCondition*>(Entry->GetCondition());
-			OutClipboardData.Items.Add(Item);
+			// The entry only holds a weak pointer to the condition; skip it if the condition no longer exists.
+			if (UMVVMBlueprintViewCondition* Condition = Entry->GetCondition())
+			{
+				FMVVMBindingClipboardData::Type Item;
+				Item.Set<UMVVMBlueprintViewCondition*>(Condition);
+				OutClipboardData.Items.Add(Item);
+			}
 			break;
 		}
 		case FBindingEntry::ERowType::Group:
@@ -199,7 +207,12 @@ bool ImportClipboardData(UMVVMBlueprintView* BlueprintView, FMVVMBindingClipboar
 		const FString StructId = TBaseStructure<FMVVMBlueprintViewBinding>::Get()->GetFName().ToString();
 		if (ItemText.StartsWith(StructId))
 		{
-			check(ItemText.Len() > StructId.Len());
+			// The clipboard content is external data: skip a struct entry that has no payload.
+			if (ItemText.Len() <= StructId.Len())
+			{
+				UE_LOGF(LogMVVM, Warning, "Failed to import binding from clipboard, the data is empty.");
+				continue;
+			}
 			const TCHAR* ItemTextData = &ItemText[StructId.Len()];
 
 			FMVVMBlueprintViewBinding BindingCopied;
@@ -942,6 +955,12 @@ void FRowHelper::PasteEntries(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintV
 			return;
 		}
 
+		if (Entry->GetCondition() == nullptr || ClipboardItem.Get<UMVVMBlueprintViewCondition*>() == nullptr)
+		{
+			UE_LOGF(LogMVVM, Error, "Failed to paste into Condition, condition not found.");
+			return;
+		}
+
 		FScopedTransaction Transaction(LOCTEXT("PasteConditionTransaction", "Paste Condition"));
 		BlueprintView->Modify();
 
@@ -966,6 +985,12 @@ void FRowHelper::PasteEntries(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintV
 		if (Entry->GetRowType() != FBindingEntry::ERowType::Event)
 		{
 			UE_LOGF(LogMVVM, Error, "Failed to paste into Event, mismatched types.");
+			return;
+		}
+
+		if (Entry->GetEvent() == nullptr || ClipboardItem.Get<UMVVMBlueprintViewEvent*>() == nullptr)
+		{
+			UE_LOGF(LogMVVM, Error, "Failed to paste into Event, event not found.");
 			return;
 		}
 
@@ -1399,7 +1424,7 @@ FMenuBuilder FRowHelper::CreateContextMenu(UWidgetBlueprint* WidgetBlueprint, UM
 				NAME_None,
 				EUserInterfaceActionType::Button,
 				NAME_None,
-				LOCTEXT("CRTL+D", "CRTL+D"));
+				LOCTEXT("CRTL+D", "CTRL+D"));
 
 			FUIAction CopyAction;
 			CopyAction.ExecuteAction = FExecuteAction::CreateStatic(&Private::HandleCopyEntries, WidgetBlueprint, View, CopiedEntries);
@@ -1411,7 +1436,7 @@ FMenuBuilder FRowHelper::CreateContextMenu(UWidgetBlueprint* WidgetBlueprint, UM
 				NAME_None,
 				EUserInterfaceActionType::Button,
 				NAME_None,
-				LOCTEXT("CRTL+C", "CRTL+C"));
+				LOCTEXT("CRTL+C", "CTRL+C"));
 
 			FUIAction PasteAction;
 			PasteAction.ExecuteAction = FExecuteAction::CreateStatic(&Private::HandlePasteEntries, WidgetBlueprint, View, CopiedEntries);
@@ -1424,7 +1449,7 @@ FMenuBuilder FRowHelper::CreateContextMenu(UWidgetBlueprint* WidgetBlueprint, UM
 				NAME_None,
 				EUserInterfaceActionType::Button,
 				NAME_None,
-				LOCTEXT("CRTL+V", "CRTL+V"));
+				LOCTEXT("CRTL+V", "CTRL+V"));
 
 		}
 
@@ -1446,7 +1471,7 @@ FMenuBuilder FRowHelper::CreateContextMenu(UWidgetBlueprint* WidgetBlueprint, UM
 				};
 			auto AllFalse = [&]()
 				{
-					return !bCanRecombinePin && !bCanSplitPin && !bCanRecombinePinVisible && bCanResetPin && !bCanResetPinVisible && !bCanResetOrphanedPin;
+					return !bCanRecombinePin && !bCanSplitPin && !bCanRecombinePinVisible && !bCanResetPin && !bCanResetPinVisible && !bCanResetOrphanedPin;
 				};
 
 			for (const TSharedPtr<FBindingEntry>& Entry : Entries)

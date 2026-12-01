@@ -162,7 +162,7 @@ struct FMVVMWidgetBlueprintDiffProvider : public UE::MVVM::FMVVMDiffCustomObject
 		return MakeShared<FMVVMDiffCustomProperty_Condition>(NewCondition, OldCondition);
 	}
 	
-	TSharedPtr<IDiffCustomProperty> CreatePropertyConditionDiff(const UMVVMBlueprintViewEvent* NewEvent, const UMVVMBlueprintViewEvent* OldEvent)
+	TSharedPtr<IDiffCustomProperty> CreatePropertyEventDiff(const UMVVMBlueprintViewEvent* NewEvent, const UMVVMBlueprintViewEvent* OldEvent) override
 	{
 		return MakeShared<FMVVMDiffCustomProperty_Event>(NewEvent, OldEvent);
 	}

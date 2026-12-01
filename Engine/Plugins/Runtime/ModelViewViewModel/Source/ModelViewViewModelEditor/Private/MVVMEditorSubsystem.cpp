@@ -341,6 +341,11 @@ namespace UE::MVVM::Private
 
 UMVVMBlueprintView* UMVVMEditorSubsystem::RequestView(UWidgetBlueprint* WidgetBlueprint) const
 {
+	if (WidgetBlueprint == nullptr)
+	{
+		return nullptr;
+	}
+
 	UMVVMWidgetBlueprintExtension_View* Extension = UMVVMWidgetBlueprintExtension_View::RequestExtension<UMVVMWidgetBlueprintExtension_View>(WidgetBlueprint);
 	Extension->SetFlags(RF_Transactional);
 
@@ -598,6 +603,10 @@ UMVVMBlueprintViewEvent* UMVVMEditorSubsystem::AddEvent(UWidgetBlueprint* Widget
 	if (GetDefault<UMVVMDeveloperProjectSettings>()->bAllowBindingEvent)
 	{
 		UMVVMBlueprintView* View = RequestView(WidgetBlueprint);
+		if (View == nullptr)
+		{
+			return nullptr;
+		}
 
 		FScopedTransaction Transaction(LOCTEXT("MVVMAddEvent", "MVVM Add Event"));
 		View->Modify();
@@ -626,6 +635,10 @@ UMVVMBlueprintViewCondition* UMVVMEditorSubsystem::AddCondition(UWidgetBlueprint
 	}
 
 	UMVVMBlueprintView* View = RequestView(WidgetBlueprint);
+	if (View == nullptr)
+	{
+		return nullptr;
+	}
 
 	FScopedTransaction Transaction(LOCTEXT("MVVMAddCondition", "MVVM Add Condition"));
 	View->Modify();
@@ -720,7 +733,11 @@ void UMVVMEditorSubsystem::SetSourceToDestinationConversionFunction(UWidgetBluep
 				Binding.Conversion.SourceToDestinationConversion->Initialize(WidgetBlueprint, GraphName, NewConversionFunction);
 			}
 
-			GenerateBindToDestinationPathsForBinding(WidgetBlueprint, Binding);
+			// Only a forward binding has an argument to update here: for a backward binding this would write the SourcePath cleared above
+			if (UE::MVVM::IsForwardBinding(Binding.BindingType))
+			{
+				GenerateBindToDestinationPathsForBinding(WidgetBlueprint, Binding);
+			}
 
 			UE::MVVM::Private::OnBindingPostEditChange(View, GET_MEMBER_NAME_CHECKED(FMVVMBlueprintViewBinding, Conversion));
 			FBlueprintEditorUtils::MarkBlueprintAsModified(WidgetBlueprint);
@@ -773,7 +790,7 @@ void UMVVMEditorSubsystem::SetDestinationToSourceConversionFunction(UWidgetBluep
 			if (NewConversionFunction.GetType() != EMVVMBlueprintFunctionReferenceType::None)
 			{
 				Binding.Conversion.DestinationToSourceConversion = NewObject<UMVVMBlueprintViewConversionFunction>(WidgetBlueprint);
-				FName GraphName = UE::MVVM::ConversionFunctionHelper::CreateWrapperName(Binding, true);
+				FName GraphName = UE::MVVM::ConversionFunctionHelper::CreateWrapperName(Binding, false);
 
 				// Set Destination Path in case this is an async conversion function which will handle destination update in graph
 				Binding.Conversion.DestinationToSourceConversion->SetDestinationPath(Binding.DestinationPath);
@@ -926,6 +943,7 @@ void UMVVMEditorSubsystem::SetDestinationPathForBinding(UWidgetBlueprint* Widget
 			if (Event)
 			{
 				Event->SetEventPath(PropertyPath);
+				// Binding is removed from the view's array here and must not be accessed afterward.
 				View->RemoveBinding(&Binding);
 			}
 			else
@@ -936,9 +954,9 @@ void UMVVMEditorSubsystem::SetDestinationPathForBinding(UWidgetBlueprint* Widget
 					Binding.Conversion.DestinationToSourceConversion = nullptr;
 				}
 				Binding.DestinationPath = PropertyPath;
-			}
 
-			GenerateBindToDestinationPathsForBinding(WidgetBlueprint, Binding);
+				GenerateBindToDestinationPathsForBinding(WidgetBlueprint, Binding);
+			}
 
 			UE::MVVM::Private::OnBindingPostEditChange(View, GET_MEMBER_NAME_CHECKED(FMVVMBlueprintViewBinding, DestinationPath));
 			FBlueprintEditorUtils::MarkBlueprintAsModified(WidgetBlueprint);
@@ -1063,14 +1081,16 @@ void UMVVMEditorSubsystem::SetCompileForBinding(UWidgetBlueprint* WidgetBlueprin
 
 void UMVVMEditorSubsystem::GenerateBindToDestinationPathsForBinding(UWidgetBlueprint* WidgetBlueprint, FMVVMBlueprintViewBinding& Binding)
 {
-	if (UMVVMBlueprintViewConversionFunction* ConversionFunction = Binding.Conversion.GetConversionFunction(UE::MVVM::IsForwardBinding(Binding.BindingType)))
+	const bool bIsForwardBinding = UE::MVVM::IsForwardBinding(Binding.BindingType);
+	if (UMVVMBlueprintViewConversionFunction* ConversionFunction = Binding.Conversion.GetConversionFunction(bIsForwardBinding))
 	{
 		FString MVVMBindToDestinationString = UE::MVVM::FConversionHelper::GetBindToDestinationStringFromConversionFunction(WidgetBlueprint,ConversionFunction);
 		if (!MVVMBindToDestinationString.IsEmpty())
 		{
 			auto GetPinId = [&](const FString& InParamName)
 				{
-					for (const FMVVMBlueprintPin& Pin : Binding.Conversion.SourceToDestinationConversion->GetPins())
+					// Use the conversion function found above: for a backward binding, SourceToDestinationConversion can be null.
+					for (const FMVVMBlueprintPin& Pin : ConversionFunction->GetPins())
 					{
 						// A split struct pin is hidden and its sub-pins carry the values: a path can't be linked to it.
 						if (!Pin.IsSplit() && Pin.GetId().GetNames().Contains(InParamName))
@@ -1086,7 +1106,9 @@ void UMVVMEditorSubsystem::GenerateBindToDestinationPathsForBinding(UWidgetBluep
 			if (MVVMBindToDestinationPinId.IsValid())
 			{
 				const UMVVMEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
-				Subsystem->SetPathForConversionFunctionArgument(WidgetBlueprint, Binding, MVVMBindToDestinationPinId, Binding.DestinationPath, true);
+				// The conversion of a backward binding writes to the source path.
+				const FMVVMBlueprintPropertyPath& WritePath = bIsForwardBinding ? Binding.DestinationPath : Binding.SourcePath;
+				Subsystem->SetPathForConversionFunctionArgument(WidgetBlueprint, Binding, MVVMBindToDestinationPinId, WritePath, bIsForwardBinding);
 			}
 		}
 	}
@@ -1158,7 +1180,7 @@ void UMVVMEditorSubsystem::SetEventArgumentPath(UMVVMBlueprintViewEvent* Event, 
 
 void UMVVMEditorSubsystem::SetEnabledForEvent(UMVVMBlueprintViewEvent* Event, bool bEnabled)
 {
-	if (Event->bEnabled != bEnabled)
+	if (Event && Event->bEnabled != bEnabled)
 	{
 		const UMVVMBlueprintView* View = Event ? Event->GetOuterUMVVMBlueprintView() : nullptr;
 		if (View)
@@ -1176,7 +1198,7 @@ void UMVVMEditorSubsystem::SetEnabledForEvent(UMVVMBlueprintViewEvent* Event, bo
 
 void UMVVMEditorSubsystem::SetCompileForEvent(UMVVMBlueprintViewEvent* Event, bool bCompile)
 {
-	if (Event->bCompile != bCompile)
+	if (Event && Event->bCompile != bCompile)
 	{
 		const UMVVMBlueprintView* View = Event ? Event->GetOuterUMVVMBlueprintView() : nullptr;
 		if (View)
@@ -1242,7 +1264,7 @@ void UMVVMEditorSubsystem::SetConditionArgumentPath(UMVVMBlueprintViewCondition*
 
 void UMVVMEditorSubsystem::SetEnabledForCondition(UMVVMBlueprintViewCondition* Condition, bool bEnabled)
 {
-	if (Condition->bEnabled != bEnabled)
+	if (Condition && Condition->bEnabled != bEnabled)
 	{
 		const UMVVMBlueprintView* View = Condition ? Condition->GetOuterUMVVMBlueprintView() : nullptr;
 		if (View)
@@ -1260,7 +1282,7 @@ void UMVVMEditorSubsystem::SetEnabledForCondition(UMVVMBlueprintViewCondition* C
 
 void UMVVMEditorSubsystem::SetCompileForCondition(UMVVMBlueprintViewCondition* Condition, bool bCompile)
 {
-	if (Condition->bCompile != bCompile)
+	if (Condition && Condition->bCompile != bCompile)
 	{
 		const UMVVMBlueprintView* View = Condition ? Condition->GetOuterUMVVMBlueprintView() : nullptr;
 		if (View)
@@ -2099,7 +2121,7 @@ namespace Private
 	
 	void RecombinePin(const UMVVMEditorSubsystem* Subsystem, UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintViewEvent* ViewEvent, FMVVMBlueprintViewBinding* Binding,  const FMVVMBlueprintPinId& ParameterId, bool bSourceToDestination)
 	{
-		DoAction(Subsystem, WidgetBlueprint, ViewEvent, Binding, ParameterId, bSourceToDestination, LOCTEXT("BreakPin", "Split Struct Pin")
+		DoAction(Subsystem, WidgetBlueprint, ViewEvent, Binding, ParameterId, bSourceToDestination, LOCTEXT("RecombinePin", "Recombine Struct Pin")
 			, [](const UEdGraphSchema_K2* K2Schema, UEdGraphPin* GraphPin)->bool
 			{
 				return GraphPin != nullptr && K2Schema->CanRecombineStructPin(*GraphPin);
@@ -2118,7 +2140,7 @@ namespace Private
 	
 	void ResetPinToDefaultValue(const UMVVMEditorSubsystem* Subsystem, UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintViewEvent* ViewEvent, FMVVMBlueprintViewBinding* Binding,  const FMVVMBlueprintPinId& ParameterId, bool bSourceToDestination)
 	{
-		DoAction(Subsystem, WidgetBlueprint, ViewEvent, Binding, ParameterId, bSourceToDestination, LOCTEXT("BreakPin", "Split Struct Pin")
+		DoAction(Subsystem, WidgetBlueprint, ViewEvent, Binding, ParameterId, bSourceToDestination, LOCTEXT("ResetPinToDefaultValue", "Reset Pin to Default Value")
 			, [](const UEdGraphSchema_K2* K2Schema, UEdGraphPin* GraphPin)->bool
 			{
 				return GraphPin != nullptr && !K2Schema->DoesDefaultValueMatchAutogenerated(*GraphPin);
@@ -2137,7 +2159,7 @@ namespace Private
 
 	void ResetOrphanedPin(const UMVVMEditorSubsystem* Subsystem, UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintViewEvent* ViewEvent, FMVVMBlueprintViewBinding* Binding,  const FMVVMBlueprintPinId& ParameterId, bool bSourceToDestination)
 	{
-		DoAction(Subsystem, WidgetBlueprint, ViewEvent, Binding, ParameterId, bSourceToDestination, LOCTEXT("BreakPin", "Split Struct Pin")
+		DoAction(Subsystem, WidgetBlueprint, ViewEvent, Binding, ParameterId, bSourceToDestination, LOCTEXT("ResetOrphanedPin", "Reset Orphaned Pin")
 			, [](const UEdGraphSchema_K2* K2Schema, UEdGraphPin* GraphPin)->bool
 			{
 				return GraphPin == nullptr || GraphPin->bOrphanedPin;
@@ -2543,7 +2565,7 @@ FGuid UMVVMEditorSubsystem::GetFirstBindingThatUsesViewModel(const UWidgetBluepr
 
 			auto TestConversionFunction = [&](bool bForward)
 			{
-				UMVVMBlueprintViewConversionFunction* ConversionFunction = Binding.Conversion.GetConversionFunction(true);
+				UMVVMBlueprintViewConversionFunction* ConversionFunction = Binding.Conversion.GetConversionFunction(bForward);
 				if (ConversionFunction)
 				{
 					for (const FMVVMBlueprintPin& Pin : ConversionFunction->GetPins())
@@ -2560,7 +2582,7 @@ FGuid UMVVMEditorSubsystem::GetFirstBindingThatUsesViewModel(const UWidgetBluepr
 				return FGuid();
 			};
 
-			if (UE::MVVM::IsForwardBinding(Binding.BindingType))
+			// Test both conversions whatever the binding mode: changing the mode keeps the conversion of the other direction.
 			{
 				FGuid Forward = TestConversionFunction(true);
 				if (Forward.IsValid())
@@ -2569,7 +2591,6 @@ FGuid UMVVMEditorSubsystem::GetFirstBindingThatUsesViewModel(const UWidgetBluepr
 				}
 			}
 
-			if (UE::MVVM::IsBackwardBinding(Binding.BindingType))
 			{
 				FGuid Backward = TestConversionFunction(false);
 				if (Backward.IsValid())

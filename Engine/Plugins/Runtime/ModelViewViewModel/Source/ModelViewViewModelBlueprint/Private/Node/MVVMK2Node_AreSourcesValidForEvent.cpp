@@ -103,6 +103,8 @@ void UMVVMK2Node_AreSourcesValidForEvent::ExpandNode(FKismetCompilerContext& Com
 	CompilerContext.MovePinLinksToIntermediate(*GetExecPin(), *BranchNode->GetExecPin());
 	// move this.then to branch.then
 	CompilerContext.MovePinLinksToIntermediate(*GetThenPin(), *BranchNode->GetThenPin());
+	// move this.else to branch.else
+	CompilerContext.MovePinLinksToIntermediate(*GetElsePin(), *BranchNode->GetElsePin());
 
 	BreakAllNodeLinks();
 }

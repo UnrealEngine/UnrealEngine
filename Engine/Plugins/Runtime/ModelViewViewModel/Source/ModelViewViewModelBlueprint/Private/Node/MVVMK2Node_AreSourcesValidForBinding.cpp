@@ -45,7 +45,7 @@ void UMVVMK2Node_AreSourcesValidForBinding::ExpandNode(FKismetCompilerContext& C
 
 	if (!BindingKey.IsValid())
 	{
-		CompilerContext.MessageLog.Error(*LOCTEXT("NoBindingKey", "Node @@ doesn't have a valid event key.").ToString(), this);
+		CompilerContext.MessageLog.Error(*LOCTEXT("NoBindingKey", "Node @@ doesn't have a valid binding key.").ToString(), this);
 		BreakAllNodeLinks();
 		return;
 	}
@@ -103,6 +103,8 @@ void UMVVMK2Node_AreSourcesValidForBinding::ExpandNode(FKismetCompilerContext& C
 	CompilerContext.MovePinLinksToIntermediate(*GetExecPin(), *BranchNode->GetExecPin());
 	// move this.then to branch.then
 	CompilerContext.MovePinLinksToIntermediate(*GetThenPin(), *BranchNode->GetThenPin());
+	// move this.else to branch.else
+	CompilerContext.MovePinLinksToIntermediate(*GetElsePin(), *BranchNode->GetElsePin());
 
 	BreakAllNodeLinks();
 }

@@ -189,7 +189,6 @@ bool SBindingsPanel::IsDetailsViewEditingEnabled() const
 
 void SBindingsPanel::LoadSettings()
 {
-	GConfig->SetInt(TEXT("MVVMViewBindingPanel"), TEXT("LastAddBindingMode"), static_cast<int32>(AddBindingMode), *GEditorPerProjectIni);
 	if (GConfig->DoesSectionExist(TEXT("MVVMViewBindingPanel"), *GEditorPerProjectIni))
 	{
 		int32 AddBindingModeAsInt = static_cast<int32>(EAddBindingMode::Selected);
@@ -536,11 +535,9 @@ TSharedRef<SWidget> SBindingsPanel::HandleAddDefaultBindingContextMenu()
 
 void SBindingsPanel::HandleAddDefaultBindingButtonClick(EAddBindingMode NewMode)
 {
-	if (AddBindingMode != NewMode)
-	{
-		AddBindingMode = NewMode;
-		SaveSettings();
-	}
+	AddBindingMode = NewMode;
+	// Always save: another panel (binding drawer or tab) may have saved a different mode since this one last changed.
+	SaveSettings();
 	AddDefaultBinding();
 }
 
@@ -604,6 +601,10 @@ void SBindingsPanel::HandleExtensionAdded(UBlueprintExtension* NewExtension)
 			WidgetBlueprint->OnExtensionAdded.RemoveAll(this);
 
 			MVVMExtension = MVVMExtensionPtr;
+			if (NotifyHook)
+			{
+				NotifyHook->MVVMExtension = MVVMExtensionPtr;
+			}
 
 			if (!BlueprintViewChangedDelegateHandle.IsValid())
 			{

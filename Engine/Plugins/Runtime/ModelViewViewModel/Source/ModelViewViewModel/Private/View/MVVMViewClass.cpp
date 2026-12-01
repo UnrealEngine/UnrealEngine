@@ -42,7 +42,9 @@ UMVVMViewModelBase* GetGlobalCollectionViewModel(UUserWidget* InUserWidget, cons
 		{
 			if (const UGameInstance* GameInstance = World->GetGameInstance())
 			{
-				Collection = GameInstance->GetSubsystem<UMVVMGameSubsystem>()->GetViewModelCollection();
+				// The subsystem is null before the game instance is initialized and after it has shut down.
+				const UMVVMGameSubsystem* GameSubsystem = GameInstance->GetSubsystem<UMVVMGameSubsystem>();
+				Collection = GameSubsystem ? GameSubsystem->GetViewModelCollection() : nullptr;
 				if (Collection)
 				{
 					FoundViewModelInstance = Collection->FindViewModelInstance(GlobalViewModelInstance);
@@ -329,9 +331,12 @@ FMVVMViewClass_Source::FContextSourceInfo FMVVMViewClass_Source::GetContextSourc
 				const int32 FoundIndex = View->GetViewClass()->GetSources().IndexOfByPredicate(
 					[this](const FMVVMViewClass_Source& Other)
 					{
+						// The source class can be null when the class is not loaded (see GetOrCreateInstance).
+						const UClass* OtherSourceClass = Other.GetSourceClass();
 						return &Other != this
 							&& Other.IsViewModel()
-							&& Other.GetSourceClass()->IsChildOf(ExpectedSourceType)
+							&& OtherSourceClass != nullptr
+							&& OtherSourceClass->IsChildOf(ExpectedSourceType)
 							&& (GetName().IsNone() ? Other.GetName().IsNone() : GetName() == Other.GetName());
 					});
 				if (View->GetSources().IsValidIndex(FoundIndex))

@@ -428,6 +428,12 @@ void FCollection::AddClassFunctions(const UClass* Class)
 
 void FCollection::AddNode(TSubclassOf<UK2Node> Function)
 {
+	// Abstract node classes (reachable when an abstract K2Node base is in the allowed list) cannot be instantiated.
+	if (Function.Get() == nullptr || Function->HasAnyClassFlags(CLASS_Abstract))
+	{
+		return;
+	}
+
 	UK2Node* NewNode = NewObject<UK2Node>(GetTransientPackage(), Function.Get());
 	NewNode->AllocateDefaultPins();
 	NewNode->PostPlacedNewNode();

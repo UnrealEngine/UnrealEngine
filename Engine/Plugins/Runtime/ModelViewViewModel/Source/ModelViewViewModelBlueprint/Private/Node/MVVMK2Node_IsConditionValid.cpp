@@ -101,6 +101,8 @@ void UMVVMK2Node_IsConditionValid::ExpandNode(FKismetCompilerContext& CompilerCo
 	CompilerContext.MovePinLinksToIntermediate(*GetExecPin(), *CallCompareFloatValuesNode->GetExecPin());
 	// move this.then to branch.then
 	CompilerContext.MovePinLinksToIntermediate(*GetThenPin(), *BranchNode->GetThenPin());
+	// move this.else to branch.else
+	CompilerContext.MovePinLinksToIntermediate(*GetElsePin(), *BranchNode->GetElsePin());
 
 	BreakAllNodeLinks();
 }

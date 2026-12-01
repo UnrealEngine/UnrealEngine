@@ -86,7 +86,10 @@ void SGroupRow::SetSelectedWidget(FBindingSource Source)
 	{
 		UMVVMEditorSubsystem* EditorSubsystem = GetEditorSubsystem();
 
-		for (const TSharedPtr<FBindingEntry>& ChildEntry : GetEntry()->GetAllChildren())
+		// Iterate over a copy: changing a path synchronously refreshes the bindings list,
+		// which resets and rebuilds the children of this entry while we iterate.
+		const TArray<TSharedPtr<FBindingEntry>> ChildEntries(GetEntry()->GetAllChildren());
+		for (const TSharedPtr<FBindingEntry>& ChildEntry : ChildEntries)
 		{
 			if (ChildEntry->GetRowType() == FBindingEntry::ERowType::Binding)
 			{
@@ -106,7 +109,8 @@ void SGroupRow::SetSelectedWidget(FBindingSource Source)
 					FMVVMBlueprintPropertyPath CurrentPath = Event->GetEventPath();
 					Source.SetSourceTo(CurrentPath);
 
-					EditorSubsystem->SetEventPath(Event, CurrentPath, true);
+					// Retarget the event (like the bindings above); requesting a binding conversion would replace the event by a binding.
+					EditorSubsystem->SetEventPath(Event, CurrentPath, false);
 				}
 			}
 		}

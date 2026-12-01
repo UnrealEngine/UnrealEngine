@@ -220,7 +220,7 @@ FProperty* UMVVMBlueprintInstancedViewModelBase::CreateProperty(const FProperty*
 
 FProperty* UMVVMBlueprintInstancedViewModelBase::CreateProperty(const FProperty* FromProperty, UStruct* NewOwner, FName NewPropertyName)
 {
-	if (!IsValidFieldName(NewPropertyName))
+	if (!IsValidFieldName(NewPropertyName, NewOwner))
 	{
 		return nullptr;
 	}

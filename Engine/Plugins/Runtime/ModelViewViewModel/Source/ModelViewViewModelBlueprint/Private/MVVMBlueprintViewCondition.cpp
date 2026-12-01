@@ -310,8 +310,9 @@ void UMVVMBlueprintViewCondition::SetPinPathNoGraphGeneration(const FMVVMBluepri
 	if (!ViewPin)
 	{
 		ViewPin = &SavedPins.Emplace_GetRef(PinId);
-		ViewPin->SetPath(Path);
 	}
+	// Like SetPinPath, update the path of an existing pin too (the pin status is recomputed when the graph is generated).
+	ViewPin->SetPath(Path);
 
 	//A property (viewmodel or widget) may not be created yet and the skeletal needs to be recreated.
 	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(GetWidgetBlueprintInternal());

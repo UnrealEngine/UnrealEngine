@@ -222,7 +222,8 @@ namespace Private
 					bool bMatchFound = false;
 
 					//Work on a copy of the array, as following code will modify it and we want a second pass of filtering, that will remove children, not add ones.
- 					TConstArrayView<TSharedPtr<FBindingEntry>> FilteredChildren = ParentEntry->GetFilteredChildren();
+ 					// Must be a real copy: GetFilteredChildren() may view the FilteredChildren array that ResetFilteredChildren() empties below.
+ 					const TArray<TSharedPtr<FBindingEntry>> FilteredChildren(ParentEntry->GetFilteredChildren());
  					ParentEntry->ResetFilteredChildren();
 
  					for (TSharedPtr<FBindingEntry> Entry : FilteredChildren)
@@ -1267,11 +1268,16 @@ void SBindingsList::OnSourceListSelectionChanged(TSharedPtr<FBindingEntry> Entry
 
 				for (const TSharedPtr<FBindingEntry>& SelectedEntry : SelectedEntries)
 				{
-					switch (Entry->GetRowType())
+					if (!SelectedEntry.IsValid())
+					{
+						continue;
+					}
+
+					switch (SelectedEntry->GetRowType())
 					{
 					case FBindingEntry::ERowType::Binding:
 					{
-						if (FMVVMBlueprintViewBinding* SelectedBinding = Entry->GetBinding(View))
+						if (FMVVMBlueprintViewBinding* SelectedBinding = SelectedEntry->GetBinding(View))
 						{
 							FBindingsSelectionVariantType SelectionVariant;
 							SelectionVariant.Set<FMVVMBlueprintViewBinding*>(SelectedBinding);
@@ -1281,7 +1287,7 @@ void SBindingsList::OnSourceListSelectionChanged(TSharedPtr<FBindingEntry> Entry
 					}
 					case FBindingEntry::ERowType::Condition:
 					{
-						if (UMVVMBlueprintViewCondition* SelectedCondition = Entry->GetCondition())
+						if (UMVVMBlueprintViewCondition* SelectedCondition = SelectedEntry->GetCondition())
 						{
 							FBindingsSelectionVariantType SelectionVariant;
 							SelectionVariant.Set<UMVVMBlueprintViewCondition*>(SelectedCondition);
@@ -1291,7 +1297,7 @@ void SBindingsList::OnSourceListSelectionChanged(TSharedPtr<FBindingEntry> Entry
 					}
 					case FBindingEntry::ERowType::Event:
 					{
-						if (UMVVMBlueprintViewEvent* SelectedEvent = Entry->GetEvent())
+						if (UMVVMBlueprintViewEvent* SelectedEvent = SelectedEntry->GetEvent())
 						{
 							FBindingsSelectionVariantType SelectionVariant;
 							SelectionVariant.Set<UMVVMBlueprintViewEvent*>(SelectedEvent);

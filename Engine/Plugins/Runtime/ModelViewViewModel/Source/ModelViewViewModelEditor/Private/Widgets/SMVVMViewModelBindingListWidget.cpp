@@ -518,6 +518,11 @@ TArray<FFieldVariant> FFieldIterator_Bindable::GetFields(const UStruct* Struct, 
 						TArray<UUIComponent*> ComponentsList = ComponentWidgetBlueprintExtension->GetComponentsFor(Widget);
 						for (UUIComponent* Component : ComponentsList)
 						{
+							// A component whose class was removed loads as null until the blueprint is recompiled.
+							if (Component == nullptr)
+							{
+								continue;
+							}
 							const FMVVMAvailableBinding* FoundBinding = ComponentBindings.FindByPredicate(
 								[Component, Widget](const FMVVMAvailableBinding& Binding)
 								{
@@ -905,6 +910,10 @@ void SSourceBindingList::AddSources(TArrayView<const FBindingSource> InSources)
 							TArray<UUIComponent*> ComponentsList = ComponentWidgetBlueprintExtension->GetComponentsFor(Widget);
 							for (UUIComponent* Component : ComponentsList)
 							{
+								if (Component == nullptr)
+								{
+									continue;
+								}
 								SPropertyViewer::FHandle ComponentHandle = PropertyViewer->AddInstance(Component);
 								Sources.Emplace(FBindingSource::CreateForWidgetComponent(WidgetBlueprint.Get(), Widget->GetFName(), Component), ComponentHandle);
 							}
@@ -965,15 +974,20 @@ bool IsPropertyPathComponent(TArrayView<const FFieldVariant> FieldPath, FMVVMBlu
 			}
 			if (UWidgetBlueprintGeneratedClass* OwnerWidgetBlueprintGeneratedClass = Cast<UWidgetBlueprintGeneratedClass>(ObjectProperty->GetOwnerClass()))
 			{
+				// A cooked widget class has no source blueprint.
 				UWidgetBlueprint* OwnerWidgetBlueprint = Cast<UWidgetBlueprint>(OwnerWidgetBlueprintGeneratedClass->ClassGeneratedBy);
-				if (UUIComponentWidgetBlueprintExtension* ComponentWidgetBlueprintExtension = UWidgetBlueprintExtension::GetExtension<UUIComponentWidgetBlueprintExtension>(OwnerWidgetBlueprint))
+				UUIComponentWidgetBlueprintExtension* ComponentWidgetBlueprintExtension = OwnerWidgetBlueprint ? UWidgetBlueprintExtension::GetExtension<UUIComponentWidgetBlueprintExtension>(OwnerWidgetBlueprint) : nullptr;
+				if (ComponentWidgetBlueprintExtension && OwnerWidgetBlueprint->WidgetTree)
 				{
 					if (UWidget* Widget = OwnerWidgetBlueprint->WidgetTree->FindWidget(OwningWidget->GetFName()))
 					{
 						TArray<UUIComponent*> ComponentsList = ComponentWidgetBlueprintExtension->GetComponentsFor(Widget);
 						for (UUIComponent* Component : ComponentsList)
 						{
-							check(Component);
+							if (Component == nullptr)
+							{
+								continue;
+							}
 							FName ComponentPropertyName = UUIComponentContainer::GetPropertyNameForComponent(Component, Widget->GetFName());
 							if (ObjectProperty->PropertyClass == Component->GetClass() && ObjectProperty->GetFName() == ComponentPropertyName)
 							{
@@ -1039,7 +1053,7 @@ FMVVMBlueprintPropertyPath SSourceBindingList::CreateBlueprintPropertyPath(SProp
 			FilterFlags = GetDefault<UMVVMDeveloperProjectSettings>()->FilterSettings.FilterFlags;
 		}
 
-		// Backward, test if the object can be access.
+		// Walk the path forward, testing that each field can be accessed from its container.
 		//The last property can be a struct variable, inside a struct, inside..., inside an object. 
 		bool bPassFilter = false;
 		const UStruct* CurrentContainer = Source->Key.GetClass();
@@ -1104,7 +1118,7 @@ FMVVMBlueprintPropertyPath SSourceBindingList::CreateBlueprintPropertyPath(SProp
 						TArray<UUIComponent*> ComponentsList = ComponentWidgetBlueprintExtension->GetComponentsFor(Widget);
 						for (UUIComponent* Component : ComponentsList)
 						{
-							if (Source->Key.GetClass() == Component->GetClass())
+							if (Component && Source->Key.GetClass() == Component->GetClass())
 							{
 								FName ComponentPropertyName = UUIComponentContainer::GetPropertyNameForComponent(Component, Widget->GetFName());
 								if (FProperty* Property = FindFProperty<FObjectPropertyBase>(Cast<UWidgetBlueprintGeneratedClass>(AccessorClass), ComponentPropertyName))

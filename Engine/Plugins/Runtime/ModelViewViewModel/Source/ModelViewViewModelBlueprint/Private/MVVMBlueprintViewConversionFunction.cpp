@@ -455,6 +455,8 @@ UEdGraph* UMVVMBlueprintViewConversionFunction::GetOrCreateWrapperGraph(UBluepri
 		check(CachedWrapperGraph == *FoundGraph);
 		Blueprint->FunctionGraphs.RemoveSingle(CachedWrapperGraph);
 		CachedWrapperGraph->SetFlags(RF_Transient);
+
+		return CachedWrapperGraph;
 	}
 	else if (IsValid(Blueprint))
 	{

@@ -146,7 +146,9 @@ namespace UE::MVVM::Private
 						{
 							const FMVVMViewClass_Source& ClassSource = View->GetViewClass()->GetSource(ViewSource.ClassKey);
 							
-							if (UClass* SourceClass = ClassSource.GetSourceClass())
+							// Abstract (or outdated) classes can be used by manual, global or resolver based viewmodels but cannot be instantiated.
+							UClass* SourceClass = ClassSource.GetSourceClass();
+							if (SourceClass && !SourceClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
 							{
 								if (UObject* NewSource = NewObject<UObject>(NewWidget, SourceClass, NAME_None, RF_Transient))
 								{

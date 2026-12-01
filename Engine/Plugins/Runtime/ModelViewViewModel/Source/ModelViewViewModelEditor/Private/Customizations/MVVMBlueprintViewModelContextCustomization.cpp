@@ -619,7 +619,13 @@ FText FBlueprintViewModelContextDetailCustomization::GetExecutionTypeValueToolTi
 
 bool FBlueprintViewModelContextDetailCustomization::IsUseAsInterfaceAvailable() const
 {
-	UWidgetBlueprint* WidgetBlueprint = WidgetBlueprintEditor.Pin()->GetWidgetBlueprintObj();
+	// This is polled every frame by the IsEnabled attribute; the editor may already be gone while the details row is torn down.
+	const TSharedPtr<FWidgetBlueprintEditor> SharedWidgetBlueprintEditor = WidgetBlueprintEditor.Pin();
+	if (!SharedWidgetBlueprintEditor)
+	{
+		return false;
+	}
+	UWidgetBlueprint* WidgetBlueprint = SharedWidgetBlueprintEditor->GetWidgetBlueprintObj();
 	FMVVMBlueprintViewModelContext* ContextPtr = Private::GetViewModelContext(ContextHandle.ToSharedRef());
 	if (ContextPtr == nullptr)
 	{

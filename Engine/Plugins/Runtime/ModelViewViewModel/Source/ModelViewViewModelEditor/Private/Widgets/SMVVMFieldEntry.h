@@ -26,7 +26,7 @@ public:
 	{}
 		SLATE_STYLE_ARGUMENT(FTextBlockStyle, TextStyle)
 		SLATE_ARGUMENT(TArrayView<UE::MVVM::FMVVMConstFieldVariant>, FieldPaths)
-		SLATE_ARGUMENT(bool, ShowOnlyLast)
+		SLATE_ARGUMENT_DEFAULT(bool, ShowOnlyLast) = false;
 		SLATE_ARGUMENT(TOptional<FInt32Range>, HighlightField)
 	SLATE_END_ARGS()
 

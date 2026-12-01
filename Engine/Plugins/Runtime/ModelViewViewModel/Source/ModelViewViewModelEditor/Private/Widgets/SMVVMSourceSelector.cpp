@@ -237,6 +237,9 @@ void SBindingContextSelector::Refresh()
 	TSharedPtr<SWidget> SourcePicker;
 	if (bViewModels)
 	{
+		// Refresh can be called more than once: rebuild the list.
+		ViewModelSources.Reset();
+
 		UMVVMEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
 		if (const UMVVMBlueprintView* View = EditorSubsystem->GetView(WidgetBlueprint.Get()))
 		{

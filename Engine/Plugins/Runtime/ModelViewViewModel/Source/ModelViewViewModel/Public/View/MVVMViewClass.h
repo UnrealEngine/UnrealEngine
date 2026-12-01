@@ -92,7 +92,7 @@ public:
 		return FieldId;
 	}
 
-	/** The key to identify a binding in the view class. */
+	/** The key to identify a condition in the view class. */
 	FMVVMViewClass_ConditionKey GetConditionKey() const
 	{
 		return ConditionKey;
@@ -364,7 +364,7 @@ public:
 		return (Flags & (uint16)EFlags::HasEvaluatedBindings) != 0;
 	}
 	
-	/** The source has at least one evaluate binding. */
+	/** The source is fetched from the global viewmodel collection and needs to be updated when the collection changes. */
 	bool RequireGlobalViewModelCollectionUpdate() const
 	{
 		return (Flags & (uint16)EFlags::GlobalViewModelCollectionUpdate) != 0;
@@ -605,8 +605,8 @@ public:
 	}
 
 	/**
-	 * The source, if the multicast parent is a valid source.
-	 * This is used when the source value changes at runtime and we want to bound the event again.
+	 * The view source that owns the condition path (its first path element), if it is a valid view source.
+	 * Recorded by the compiler; the runtime currently does not use it to re-evaluate the condition.
 	 */
 	FMVVMViewClass_SourceKey GetSourceKey() const
 	{
@@ -614,9 +614,9 @@ public:
 	}
 
 	/**
-	 * A view event may require more than one view sources to run the event.
-	 * A event will not execute if any view source is invalid.
-	 * It will not warn if the view source is make as optional.
+	 * Bit field of the view sources read by the condition path.
+	 * Informational only: the condition function is executed when any of its fields notifies,
+	 * and the validity of these sources is not checked before executing it.
 	 */
 	uint64 GetSources() const
 	{

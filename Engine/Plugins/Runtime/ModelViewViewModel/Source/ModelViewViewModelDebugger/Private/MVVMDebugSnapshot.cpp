@@ -99,6 +99,12 @@ TSharedPtr<FDebugSnapshot> FDebugSnapshot::CreateSnapshot()
 		}
 
 		UMVVMView* View = CastChecked<UMVVMView>(*It);
+		// The view class can be null if the view was not constructed yet or if its class was garbage collected (ie. after a recompile).
+		if (View->GetViewClass() == nullptr)
+		{
+			continue;
+		}
+
 		UUserWidget* UserWidget = View->GetOuterUUserWidget();
 
 		TSharedPtr<FMVVMViewDebugEntry> DebugEntry = MakeShared<FMVVMViewDebugEntry>();

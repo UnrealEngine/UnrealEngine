@@ -108,6 +108,11 @@ void UMVVMDeveloperProjectSettings::PostEditChangeChainProperty(FPropertyChanged
 {
 	Super::PostEditChangeChainProperty(PropertyChangedEvent);
 
+	if (PropertyChangedEvent.Property == nullptr)
+	{
+		return;
+	}
+
 	const FName PropertyName = PropertyChangedEvent.Property->GetFName();
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UMVVMDeveloperProjectSettings, ConversionFunctionFilter)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(UMVVMDeveloperProjectSettings, AllowedClassForConversionFunctions)
@@ -130,11 +135,6 @@ bool UMVVMDeveloperProjectSettings::PropertyHasFiltering(const UStruct* ObjectSt
 	{
 		return false;
 	}
-
-	TStringBuilder<512> StringBuilder;
-	Property->GetOwnerClass()->GetPathName(nullptr, StringBuilder);
-	FSoftClassPath StructPath;
-	StructPath.SetPath(StringBuilder);
 
 	if (ObjectStruct)
 	{

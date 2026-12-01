@@ -222,5 +222,23 @@ bool FMVVMFieldPathHelperTestGenerateFieldPathList::RunTest(const FString& Param
 	return true;
 }
 
+/**
+ * GenerateFieldPathList reports an error for a path that goes through a function without return value, and accepts a simple path.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMVVMFieldPathHelperPathThroughVoidFunctionTest, "System.Plugins.MVVM.FieldPathHelper.PathThroughVoidFunction",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMVVMFieldPathHelperPathThroughVoidFunctionTest::RunTest(const FString& Parameters)
+{
+	// UWidget::RemoveFromParent returns nothing, so it can't be a container.
+	TValueOrError<TArray<UE::MVVM::FMVVMConstFieldVariant>, FText> Result =
+		UE::MVVM::FieldPathHelper::GenerateFieldPathList(UUserWidget::StaticClass(), TEXT("RemoveFromParent.Visibility"), true);
+	TestTrue(TEXT("A path through a void function is an error"), Result.HasError());
+
+	TValueOrError<TArray<UE::MVVM::FMVVMConstFieldVariant>, FText> ValidResult =
+		UE::MVVM::FieldPathHelper::GenerateFieldPathList(UUserWidget::StaticClass(), TEXT("Visibility"), true);
+	TestTrue(TEXT("A simple path is valid"), ValidResult.HasValue());
+	return true;
+}
+
 #undef LOCTEXT_NAMESPACE 
 #endif //WITH_AUTOMATION_WORKER

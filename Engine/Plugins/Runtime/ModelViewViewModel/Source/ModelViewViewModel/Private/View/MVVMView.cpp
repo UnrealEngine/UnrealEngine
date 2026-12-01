@@ -53,7 +53,11 @@ UMVVMViewModelCollectionObject* GetGlobalCollection(UUserWidget* UserWidget)
 	{
 		if (const UGameInstance* GameInstance = World->GetGameInstance())
 		{
-			return GameInstance->GetSubsystem<UMVVMGameSubsystem>()->GetViewModelCollection();
+			// The subsystem is null before the game instance is initialized and after it has shut down.
+			if (const UMVVMGameSubsystem* GameSubsystem = GameInstance->GetSubsystem<UMVVMGameSubsystem>())
+			{
+				return GameSubsystem->GetViewModelCollection();
+			}
 		}
 	}
 	return nullptr;
@@ -1011,6 +1015,12 @@ void UMVVMView::ExecuteTickBindings() const
 
 TScriptInterface<INotifyFieldValueChanged> UMVVMView::GetViewModel(FName ViewModelName) const
 {
+	// Same as SetViewModel, the view may not be constructed yet.
+	if (GeneratedViewClass == nullptr)
+	{
+		return TScriptInterface<INotifyFieldValueChanged>();
+	}
+
 	int32 FoundIndex = GeneratedViewClass->GetSources().IndexOfByPredicate([ViewModelName](const FMVVMViewClass_Source& Other)
 	{
 		return Other.GetName() == ViewModelName && Other.IsViewModel();
@@ -1472,16 +1482,15 @@ void UMVVMView::UnbindEvent(int32 Index)
 
 void UMVVMView::ReinitializeEvents(FMVVMViewClass_SourceKey SourceKey, UObject* PreviousValue, UObject* NewValue)
 {
-	if (BoundEvents.Num() > 0 && PreviousValue)
+	// Unbind the events of this source (rebound below): for a long path (ViewModel.ObjectA.Multicast), the bound object is ObjectA, not the source.
+	// Also unbind the events bound on PreviousValue itself: an event path through a nested source records the root source key.
+	const FWeakObjectPtr WeakPreviousValue = PreviousValue;
+	for (int32 Index = BoundEvents.Num() - 1; Index >= 0; --Index)
 	{
-		FWeakObjectPtr WeakPreviousValue = PreviousValue;
-		for (int32 Index = BoundEvents.Num() - 1; Index >= 0; --Index)
+		const FBoundEvent& BoundEvent = BoundEvents[Index];
+		if (GeneratedViewClass->GetEvent(BoundEvent.EventKey).GetSourceKey() == SourceKey || (PreviousValue && BoundEvent.Object == WeakPreviousValue))
 		{
-			const FBoundEvent& BoundEvent = BoundEvents[Index];
-			if (BoundEvent.Object == WeakPreviousValue)
-			{
-				UnbindEvent(Index);
-			}
+			UnbindEvent(Index);
 		}
 	}
 

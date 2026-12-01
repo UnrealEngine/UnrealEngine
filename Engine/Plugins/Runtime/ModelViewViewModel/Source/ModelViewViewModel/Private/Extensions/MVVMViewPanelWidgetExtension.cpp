@@ -66,7 +66,7 @@ void UMVVMPanelWidgetViewExtension::BP_SetItems(const TArray<UObject*>& InItems)
 			{
 				UE::MVVM::FMessageLog Log(OwningUserWidget);
 				Log.Warning(FText::Format(LOCTEXT("SetPanelWidgetItemsViewmodelTypeMismatch", "The item {0} passed as an entry of widget {1} is not a viewmodel of the selected type {2}.")
-					, FText::FromString(Item->GetName()), FText::FromString(PanelWidget->GetName()), FText::FromString(SelectedVMClass->GetName())
+					, FText::FromString(Item->GetName()), FText::FromString(PanelWidget->GetName()), FText::FromString(SelectedVMClass ? SelectedVMClass->GetName() : FString(TEXT("None")))
 				));
 			}
 

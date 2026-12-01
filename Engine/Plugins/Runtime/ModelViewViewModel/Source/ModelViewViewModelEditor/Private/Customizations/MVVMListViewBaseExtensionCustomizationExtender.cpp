@@ -61,7 +61,10 @@ void FMVVMListViewBaseExtensionCustomizationExtender::CustomizeDetails(IDetailLa
 						return false;
 					});
 
-					check(EntryClassPtr);
+					if (!ensureMsgf(EntryClassPtr, TEXT("The EntryWidgetClass property was not found in the ListEntries category of '%s'."), *ListView->GetClass()->GetName()))
+					{
+						return;
+					}
 					EntryClassHandle = *EntryClassPtr;
 					EntryClassHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateSP(this, &FMVVMListViewBaseExtensionCustomizationExtender::HandleEntryClassChanged, false));
 					bIsExtensionAdded = GetListBaseViewExtension() != nullptr;

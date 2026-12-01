@@ -30,6 +30,12 @@ static const FName NAME_BlueprintSetter = "BlueprintSetter";
 
 TValueOrError<UStruct*, FText> FindContainer(const FProperty* Property)
 {
+	// GetReturnProperty returns null for a function without a single valid return value.
+	if (Property == nullptr)
+	{
+		return MakeError(LOCTEXT("InvalidPropertyInSourcePath", "Only object or struct properties can be used as source paths. The property is invalid."));
+	}
+
 	const FObjectPropertyBase* ObjectProperty = CastField<const FObjectPropertyBase>(Property);
 	const FStructProperty* StructProperty = CastField<const FStructProperty>(Property);
 

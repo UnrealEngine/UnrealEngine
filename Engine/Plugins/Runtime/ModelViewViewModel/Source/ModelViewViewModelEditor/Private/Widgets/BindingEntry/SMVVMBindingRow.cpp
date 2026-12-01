@@ -187,7 +187,7 @@ TSharedRef<SWidget> SBindingRow::BuildRowWidget()
 			[
 				SNew(SComboBox<FName>)
 				.OptionsSource(Private::GetBindingModeNames())
-				.InitiallySelectedItem(StaticEnum<EMVVMBindingMode>()->GetNameByValue((int64)ViewBinding->BindingType))
+				.InitiallySelectedItem(ViewBinding ? StaticEnum<EMVVMBindingMode>()->GetNameByValue((int64)ViewBinding->BindingType) : FName())
 				.OnSelectionChanged(this, &SBindingRow::OnBindingModeSelectionChanged)
 				.OnGenerateWidget(this, &SBindingRow::GenerateBindingModeWidget)
 				.ToolTipText(this, &SBindingRow::GetCurrentBindingModeLabel)

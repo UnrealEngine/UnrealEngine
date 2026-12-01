@@ -219,6 +219,10 @@ TValueOrError<FCompiledBindingLibraryCompiler::FFieldIdHandle, FText> FCompiledB
 	Impl->bCompiled = false;
 
 	const UClass* SourceClass = FBlueprintEditorUtils::GetMostUpToDateClass(InSourceClass);
+	if (SourceClass == nullptr)
+	{
+		return MakeError(LOCTEXT("SourceClassInvalid", "The source class is invalid."));
+	}
 
 	if (FieldId.IsNone())
 	{

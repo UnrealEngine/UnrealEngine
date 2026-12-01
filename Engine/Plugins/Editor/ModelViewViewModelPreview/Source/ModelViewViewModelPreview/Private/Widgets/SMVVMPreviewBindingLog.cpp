@@ -419,7 +419,7 @@ void SMVVMPreviewBindingLog::HandleOnFieldValueChanged(UObject* InSourceObject, 
 		}
 		else
 		{
-			SourceValueLog->AddText<FText>(LOCTEXT("SourceValueError_PropValue", "Error Failed to get value for property %s"), FText::FromString(Property->GetName()));
+			SourceValueLog->AddText<FText>(LOCTEXT("SourceValueError_PropValue", "Error Failed to get value for property {0}"), FText::FromString(Property->GetName()));
 			bHasError = true;
 		}
 	}
@@ -431,13 +431,13 @@ void SMVVMPreviewBindingLog::HandleOnFieldValueChanged(UObject* InSourceObject, 
 		}
 		else
 		{
-			SourceValueLog->AddText<FText>(LOCTEXT("SourceValueError_FuncValue", "Error Failed to get value for function %s"), FText::FromString(Function->GetName()));
+			SourceValueLog->AddText<FText>(LOCTEXT("SourceValueError_FuncValue", "Error Failed to get value for function {0}"), FText::FromString(Function->GetName()));
 			bHasError = true;
 		}
 	}
 	else
 	{
-		SourceValueLog->AddText<FText>(LOCTEXT("SourceValueError_FieldValue", "Error Failed to get value for field %s"), FText::FromName(Field.GetFName()));
+		SourceValueLog->AddText<FText>(LOCTEXT("SourceValueError_FieldValue", "Error Failed to get value for field {0}"), FText::FromName(Field.GetFName()));
 		bHasError = true;
 	}
 }
@@ -475,10 +475,12 @@ void SMVVMPreviewBindingLog::HandleOnLibraryBindingExecuted(const FDebugging::FV
 	 * Add binding destination
 	 */
 	TValueOrError<FString, FString> DestinationFieldPathString = ViewClass->GetBindingLibrary().FieldPathToString(Binding.GetDestinationFieldPath(), /* Display name */ true);
+	// Cache the error state before stealing: StealValue/StealError unset the variant, after which HasError() always returns false.
+	const bool bDestinationHasError = DestinationFieldPathString.HasError();
 	FString DestinationString = DestinationFieldPathString.HasValue() ? DestinationFieldPathString.StealValue() : DestinationFieldPathString.StealError();
 
 	TSharedRef<FTokenizedMessage> DestinationLog = MakeLog(
-		(DestinationFieldPathString.HasError() || DestinationString.IsEmpty())
+		(bDestinationHasError || DestinationString.IsEmpty())
 			? EMessageSeverity::Error
 			: EMessageSeverity::Info,
 		LOCTEXT("DestinationLog", "Set:")
@@ -489,7 +491,7 @@ void SMVVMPreviewBindingLog::HandleOnLibraryBindingExecuted(const FDebugging::FV
 	bool bHasError = false;
 	FString DestinationName;
 
-	if (DestinationFieldPathString.HasError())
+	if (bDestinationHasError)
 	{
 		const FText ErrorFormat = LOCTEXT("DestinationErrorFormat", "(Error: {0})");
 		DestinationName += FText::Format(ErrorFormat, FText::FromString(DestinationString)).ToString();
@@ -520,7 +522,7 @@ void SMVVMPreviewBindingLog::HandleOnLibraryBindingExecuted(const FDebugging::FV
 		TValueOrError<UE::MVVM::FFieldContext, void> DestinationFieldContext = ViewClass->GetBindingLibrary().EvaluateFieldPath(UserWidget, Binding.GetDestinationFieldPath());
 
 		TSharedRef<FTokenizedMessage> DestinationValueLog = MakeLog(
-			DestinationFieldPathString.HasError()
+			bDestinationHasError
 				? EMessageSeverity::Error
 				: EMessageSeverity::Info,
 			LOCTEXT("DestinationValueLog", "Target Value: ")
@@ -536,11 +538,12 @@ void SMVVMPreviewBindingLog::HandleOnLibraryBindingExecuted(const FDebugging::FV
 			FText FormattedConversion;
 
 			TValueOrError<FString, FString> ConversionFieldPathString = ViewClass->GetBindingLibrary().FieldPathToString(Binding.GetConversionFunctionFieldPath(), false);
+			const bool bConversionHasError = ConversionFieldPathString.HasError();
 			const FString ConversionString = ConversionFieldPathString.HasValue() ? ConversionFieldPathString.StealValue() : ConversionFieldPathString.StealError();
 
 			if (!ConversionString.IsEmpty())
 			{
-				if (ConversionFieldPathString.HasError())
+				if (bConversionHasError)
 				{
 					const FText ConversionErrorFormat = LOCTEXT("ConversionErrorFormat", "(Error: {0})");
 					FormattedConversion = FText::Format(ConversionErrorFormat, FText::FromString(ConversionString));
