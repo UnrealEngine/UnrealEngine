@@ -219,7 +219,7 @@ const void* FDefaultStructs::Find(FBindId Id)
 	{
 		return Instanced[Id.Idx] ? GetInstance(Instances.FindChecked(Id)) : Zeroes.GetData(); 
 	}
-	static TSet<FBindId> MissingDefaults;
+	static thread_local TSet<FBindId> MissingDefaults;
 	if (!MissingDefaults.Contains(Id))
 	{
 		UE_LOGFMT(LogNessUObject, Display, "'{Struct}' lacks default", *GIds.Debug.Print(Id));
