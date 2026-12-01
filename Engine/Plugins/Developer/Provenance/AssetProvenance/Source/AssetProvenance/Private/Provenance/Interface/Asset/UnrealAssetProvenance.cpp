@@ -12,12 +12,10 @@
 #include "Provenance/Interface/Read/IProvenanceReader.h"
 #include "Provenance/Interface/Read/IUnrealManifestReader.h"
 #include "Provenance/Interface/Write/IManifestBuilder.h"
-#include "Provenance/Sensitive/SensitiveSigningSession.h"
-#include "Provenance/Sensitive/SensitiveSigningSessionUtils.h"
-#include "Provenance/Sensitive/StagedExportFile.h"
 #include "Provenance/Signing/SigningSetupWorkflow.h"
+#include "Provenance/Utils/DataProvenanceSigningUtilsPrivate.h"
 #include "Provenance/Utils/ErrorCodeUtils.h"
-#include "Sensitivity/Data/UnrealAssetStorageArgs.h"
+#include "Sensitivity/Data/SensitiveDataStorageArgs.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "Templates/Function.h"
@@ -60,10 +58,11 @@ static TValueOrError<void, FSignUnrealAssetError> SignForCapture(IUnrealAssetPro
 	return MakeValue();
 }
 
-/** Names the asset in the log and broadcasts InOnUnstorable when InError says its sensitive data has nowhere to be stored. */
-static void ReportIfNotStorable(ESensitiveSigningError InError, const FString& InAssetPath, const FOnUnstorableSensitiveData& InOnUnstorable)
+/** Names the asset in the log and broadcasts InOnUnstorable when InErrorCode says its sensitive data has nowhere to be stored. */
+template<typename FenceErrorCodeType>
+static void ReportIfNotStorable(FenceErrorCodeType InErrorCode, const FString& InAssetPath, const FOnUnstorableSensitiveData& InOnUnstorable)
 {
-	const TOptional<EUnstorableSensitiveDataOutcome> Outcome = ErrorCodeUtils::ToUnstorableSensitiveDataOutcome(InError);
+	const TOptional<EUnstorableSensitiveDataOutcome> Outcome = ErrorCodeUtils::ToUnstorableSensitiveDataOutcome(InErrorCode);
 	if (!Outcome)
 	{
 		return;
@@ -73,16 +72,9 @@ static void ReportIfNotStorable(ESensitiveSigningError InError, const FString& I
 	InOnUnstorable.Broadcast(FUnstorableSensitiveData{ .Asset = FSoftObjectPath(InAssetPath), .Outcome = *Outcome });
 }
 
-/** Names the asset in the log and broadcasts InOnUnstorable when signing left its sensitive data out. Call after signing succeeded. */
-static void ReportIfDropped(
-	const FSensitiveSigningSession& InSensitiveData, const FString& InAssetPath, const FOnUnstorableSensitiveData& InOnUnstorable
-	)
+/** Names the asset in the log and broadcasts InOnUnstorable. Call after signing succeeded and left the sensitive data out. */
+static void ReportDropped(const FString& InAssetPath, const FOnUnstorableSensitiveData& InOnUnstorable)
 {
-	if (!InSensitiveData.HasDroppedData())
-	{
-		return;
-	}
-
 	UE_LOGF(LogAssetProvenance, Warning, "'%ls' was signed without its sensitive provenance data. See the log above.", *InAssetPath);
 	InOnUnstorable.Broadcast(FUnstorableSensitiveData{
 		.Asset = FSoftObjectPath(InAssetPath),
@@ -91,92 +83,31 @@ static void ReportIfDropped(
 }
 
 /**
- * Signs an export into a staged file, commits the sensitive data it references, and only then writes InDestination,
- * so the caller's file never references records that were not committed.
+ * Signs an export through the fence, and reports unstorable or dropped sensitive data for InAssetPath.
  *
- * @param InSignInto Signs the export with the policy it is given into the file it is given.
+ * @param InToErrorCode Maps why the fence failed.
+ * @param InSign Calls the fence, returning what it did with the sensitive data.
  */
-template<typename ErrorType>
-static TValueOrError<void, ErrorType> SignThroughStaging(
-	TFunctionRef<TValueOrError<void, ErrorType>(const FSensitiveDataPolicy&, IFileHandle&)> InSignInto,
-	FSensitiveSigningSession& InSensitiveData,
-	IFileHandle& InDestination
-	)
-{
-	using ErrorCodeType = decltype(ErrorType::ErrorCode);
-
-	const TUniquePtr<FStagedExportFile> Staged = FStagedExportFile::Create();
-	if (!Staged)
-	{
-		return MakeError<ErrorType>(ErrorCodeType::IoError);
-	}
-
-	const TValueOrError<void, ErrorType> Signed = InSignInto(InSensitiveData.GetPolicy(), Staged->GetHandle());
-	if (Signed.HasError())
-	{
-		return MakeError(Signed.GetError());
-	}
-
-	if (!InSensitiveData.Commit())
-	{
-		return MakeError<ErrorType>(ErrorCodeType::SensitiveDataStoreFailed);
-	}
-
-	if (!Staged->CopyTo(InDestination))
-	{
-		return MakeError<ErrorType>(ErrorCodeType::IoError);
-	}
-
-	return MakeValue();
-}
-
-/**
- * Signs an export of InProvenance into InDestination, storing its sensitive data as the project settings say. Stored records
- * are committed before InDestination is written. Unstorable or dropped sensitive data is reported for InAssetPath.
- *
- * @param InSigningSetupWorkflow Sets up signing for InStandardIdentifier, and says whether it works, before anything is stored.
- * @param InToErrorCode Maps why the sensitive data could not be prepared.
- * @param InSignInto Signs the export with the policy it is given into the file it is given.
- */
-template<typename ErrorType>
+template<typename ErrorType, typename FenceErrorType>
 static TValueOrError<void, ErrorType> SignExport(
-	const IDataProvenance& InProvenance,
-	FSigningSetupWorkflow& InSigningSetupWorkflow,
-	FName InStandardIdentifier,
 	const FString& InAssetPath,
 	const FOnUnstorableSensitiveData& InOnUnstorable,
-	decltype(ErrorType::ErrorCode) (*InToErrorCode)(ESensitiveSigningError),
-	TFunctionRef<TValueOrError<void, ErrorType>(const FSensitiveDataPolicy&, IFileHandle&)> InSignInto,
-	IFileHandle& InDestination
+	decltype(ErrorType::ErrorCode) (*InToErrorCode)(decltype(FenceErrorType::ErrorCode)),
+	TFunctionRef<TValueOrError<ESensitiveDataSignOutcome, FenceErrorType>()> InSign
 	)
 {
-	// Checked before the session uploads the sensitive data, so a missing signer costs no upload.
-	if (InProvenance.HasSensitiveInfo() && !InSigningSetupWorkflow.PrepareSigning(InStandardIdentifier))
+	const TValueOrError<ESensitiveDataSignOutcome, FenceErrorType> Signed = InSign();
+	if (Signed.HasError())
 	{
-		return MakeError<ErrorType>(decltype(ErrorType::ErrorCode)::SigningNotConfigured);
+		ReportIfNotStorable(Signed.GetError().ErrorCode, InAssetPath, InOnUnstorable);
+		return MakeError<ErrorType>(InToErrorCode(Signed.GetError().ErrorCode));
 	}
 
-	const Sensitivity::FUnrealAssetStorageArgs StorageArgs{ .Asset = FSoftObjectPath(InAssetPath) };
-	const TValueOrError<TUniquePtr<FSensitiveSigningSession>, ESensitiveSigningError> Session =
-		SensitiveSigningSessionUtils::BeginWithProjectSettings(InProvenance, StorageArgs);
-	if (Session.HasError())
+	if (Signed.GetValue() == ESensitiveDataSignOutcome::Dropped)
 	{
-		ReportIfNotStorable(Session.GetError(), InAssetPath, InOnUnstorable);
-		return MakeError<ErrorType>(InToErrorCode(Session.GetError()));
+		ReportDropped(InAssetPath, InOnUnstorable);
 	}
-
-	FSensitiveSigningSession& SensitiveData = *Session.GetValue();
-	if (SensitiveData.HasStoredData())
-	{
-		return SignThroughStaging<ErrorType>(InSignInto, SensitiveData, InDestination);
-	}
-
-	TValueOrError<void, ErrorType> Signed = InSignInto(SensitiveData.GetPolicy(), InDestination);
-	if (Signed.HasValue())
-	{
-		ReportIfDropped(SensitiveData, InAssetPath, InOnUnstorable);
-	}
-	return Signed;
+	return MakeValue();
 }
 }
 
@@ -290,26 +221,22 @@ TValueOrError<void, FSignAndEmbedUnrealAssetError> FUnrealAssetProvenance::SignA
 {
 	// Reads the provenance data rather than editing it, so this needs no edit scope and leaves nothing to write back.
 	const FSignAndEmbedToOptions Options{ .Flags = ESignManifestFlags::AddConvertedAction };
-	const auto SignInto = [this, &InSourceFile, InFormat, &Options](const FSensitiveDataPolicy& InPolicy, IFileHandle& InDestination)
-		-> TValueOrError<void, FSignAndEmbedUnrealAssetError>
+	const Sensitivity::FSensitiveDataStorageArgs StorageArgs{ .Asset = FSoftObjectPath(OwnerPath) };
+	const auto Sign = [this, &StorageArgs, &InSourceFile, &InDestinationFile, InFormat, &Options]()
+		-> TValueOrError<ESensitiveDataSignOutcome, FSignAndEmbedToWithSettingsError>
 	{
-		const TValueOrError<void, FSignAndEmbedError> Signed = Provenance->SignAndEmbedTo(InSourceFile, InDestination, InFormat, InPolicy, Options);
+		const TValueOrError<FSignAndEmbedToWithSettingsResult, FSignAndEmbedToWithSettingsError> Signed = DataProvenanceSigningUtils::SignAndEmbedTo(
+			*Provenance, StandardIdentifier, StorageArgs, InSourceFile, InDestinationFile, InFormat, Options
+			);
 		if (Signed.HasError())
 		{
-			return MakeError<FSignAndEmbedUnrealAssetError>(ErrorCodeUtils::ToSignAndEmbedUnrealAssetErrorCode(Signed.GetError().ErrorCode));
+			return MakeError(Signed.GetError());
 		}
-		return MakeValue();
+		return MakeValue(Signed.GetValue().SensitiveData);
 	};
 
-	return UAssetProvenanceDetail::SignExport<FSignAndEmbedUnrealAssetError>(
-		*Provenance,
-		*SigningSetupWorkflow,
-		StandardIdentifier,
-		OwnerPath,
-		OnSensitiveDataUnstorableDelegate,
-		&ErrorCodeUtils::ToSignAndEmbedUnrealAssetErrorCode,
-		SignInto,
-		InDestinationFile
+	return UAssetProvenanceDetail::SignExport<FSignAndEmbedUnrealAssetError, FSignAndEmbedToWithSettingsError>(
+		OwnerPath, OnSensitiveDataUnstorableDelegate, &ErrorCodeUtils::ToSignAndEmbedUnrealAssetErrorCode, Sign
 		);
 }
 
@@ -326,26 +253,22 @@ TValueOrError<void, FSignToSidecarUnrealAssetError> FUnrealAssetProvenance::Sign
 	// No RollForward, for the same reason as SignAndEmbedTo.
 	const bool bAddConvertedAction = EnumHasAnyFlags(InOptions.Flags, EUnrealAssetSignToSidecarFlags::AddConvertedAction);
 	const FSignToSidecarOptions Options{ .Flags = bAddConvertedAction ? ESignManifestFlags::AddConvertedAction : ESignManifestFlags::None };
-	const auto SignInto = [this, &InContentFile, InFormat, &Options](const FSensitiveDataPolicy& InPolicy, IFileHandle& InSidecar)
-		-> TValueOrError<void, FSignToSidecarUnrealAssetError>
+	const Sensitivity::FSensitiveDataStorageArgs StorageArgs{ .Asset = FSoftObjectPath(OwnerPath) };
+	const auto Sign = [this, &StorageArgs, &InContentFile, &OutSidecarFile, InFormat, &Options]()
+		-> TValueOrError<ESensitiveDataSignOutcome, FSignToSidecarWithSettingsError>
 	{
-		const TValueOrError<void, FSignToSidecarError> Signed = Provenance->SignToSidecar(InContentFile, InSidecar, InFormat, InPolicy, Options);
+		const TValueOrError<FSignToSidecarWithSettingsResult, FSignToSidecarWithSettingsError> Signed = DataProvenanceSigningUtils::SignToSidecar(
+			*Provenance, StandardIdentifier, StorageArgs, InContentFile, OutSidecarFile, InFormat, Options
+			);
 		if (Signed.HasError())
 		{
-			return MakeError<FSignToSidecarUnrealAssetError>(ErrorCodeUtils::ToSignToSidecarUnrealAssetErrorCode(Signed.GetError().ErrorCode));
+			return MakeError(Signed.GetError());
 		}
-		return MakeValue();
+		return MakeValue(Signed.GetValue().SensitiveData);
 	};
 
-	return UAssetProvenanceDetail::SignExport<FSignToSidecarUnrealAssetError>(
-		*Provenance,
-		*SigningSetupWorkflow,
-		StandardIdentifier,
-		OwnerPath,
-		OnSensitiveDataUnstorableDelegate,
-		&ErrorCodeUtils::ToSignToSidecarUnrealAssetErrorCode,
-		SignInto,
-		OutSidecarFile
+	return UAssetProvenanceDetail::SignExport<FSignToSidecarUnrealAssetError, FSignToSidecarWithSettingsError>(
+		OwnerPath, OnSensitiveDataUnstorableDelegate, &ErrorCodeUtils::ToSignToSidecarUnrealAssetErrorCode, Sign
 		);
 }
 

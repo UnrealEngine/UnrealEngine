@@ -17,6 +17,12 @@ class FAssetProvenanceModule : public IAssetProvenanceModule
 {
 public:
 
+	/** Loads the module on demand, like IAssetProvenanceModule::Get. */
+	static FAssetProvenanceModule& GetChecked();
+
+	/** GetSigningSetupWorkflow as the concrete type, which also offers PrepareSigning. */
+	FSigningSetupWorkflow& GetSigningSetupWorkflowImpl() { return *SigningSetupWorkflow; }
+
 	//~ Begin IModuleInterface Interface
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;

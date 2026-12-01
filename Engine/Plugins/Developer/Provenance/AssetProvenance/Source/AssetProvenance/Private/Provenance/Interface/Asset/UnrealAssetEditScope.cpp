@@ -13,7 +13,7 @@
 #include "Provenance/Storage/UAssetProvenanceStorage.h"
 #include "Provenance/Thumbnail/AssetThumbnailImage.h"
 #include "Provenance/Utils/ErrorCodeUtils.h"
-#include "Sensitivity/Data/UnrealAssetStorageArgs.h"
+#include "Sensitivity/Data/SensitiveDataStorageArgs.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/Object.h"
 
@@ -162,7 +162,7 @@ TValueOrError<FSignAndEmbedReport, FSignUnrealAssetError> FUnrealAssetEditScope:
 		return MakeError<FSignUnrealAssetError>(*LocalError);
 	}
 
-	const Sensitivity::FUnrealAssetStorageArgs StorageArgs{ .Asset = FSoftObjectPath(Asset) };
+	const Sensitivity::FSensitiveDataStorageArgs StorageArgs{ .Asset = FSoftObjectPath(Asset) };
 	const TValueOrError<TUniquePtr<FSensitiveSigningSession>, ESensitiveSigningError> Session =
 		SensitiveSigningSessionUtils::BeginWithProjectSettings(ProvenanceRef, StorageArgs);
 	if (Session.HasError())

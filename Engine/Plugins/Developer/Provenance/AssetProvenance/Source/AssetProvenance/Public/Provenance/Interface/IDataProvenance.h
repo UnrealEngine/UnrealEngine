@@ -7,6 +7,8 @@
 #include "Provenance/Data/Options/SignAndEmbedToOptions.h"
 #include "Provenance/Data/Options/SignToSidecarOptions.h"
 #include "Provenance/Data/Reports/SignAndEmbedReport.h"
+#include "Provenance/Data/Results/SignAndEmbedToResult.h"
+#include "Provenance/Data/Results/SignToSidecarResult.h"
 #include "Provenance/Data/Sensitive/SensitiveDataCollection.h"
 #include "Provenance/Data/Sensitive/SensitiveDataPolicy.h"
 #include "Provenance/Data/Unreal/ICapturedIngredient.h"
@@ -49,6 +51,7 @@ class ISensitivityAnalyzer;
  * Setup only runs on the game thread: off it, they ensure and use the current settings.
  *
  * @see ISigningSetupWorkflow
+ * @see DataProvenanceSigningUtils, preferred for signing: it handles sensitive data as the project settings say.
  */
 class IDataProvenance
 {
@@ -113,8 +116,10 @@ public:
 	 * Hands every sensitive value of the working manifest to InCollector. Signed manifests are not looked at.
 	 * A value is sensitive when it was marked while recording, when the project settings make it so, or when InAnalyzer says so.
 	 * Check IProvenanceStandardSigningSetup::CanSign before storing what it finds, so a signer that cannot be created does not cost an upload.
+	 * @param InCollector Receives each sensitive value.
 	 * @param InAnalyzer Optional. Null adds nothing to the marks and the settings.
 	 * @return Pass to the signing call that follows, inside the FSensitivitySignArgs of its FSensitiveDataPolicy, or to FSensitiveDataPolicy::Drop.
+	 * @see DataProvenanceSigningUtils, which collects and uploads as the project settings say. Prefer it to collecting by hand.
 	 */
 	virtual FSensitiveDataCollection CollectSensitiveInfo(
 		ISensitiveDataCollector& InCollector, const ISensitivityAnalyzer* InAnalyzer = nullptr
@@ -130,15 +135,18 @@ public:
 	 * Whether InSourceFile really holds this asset's exported bytes is not checked; the caller must ensure it does, or the manifest
 	 * will describe content that its hash binding does not match.
 	 *
-	 * With ESignManifestFlags::RollForward, InDestinationFile becomes the parent of the next version and HasUnsignedChanges
-	 * is false afterwards. On failure the asset is unchanged, but InDestinationFile may already be written; delete it.
+	 * With ESignManifestFlags::RollForward, InDestinationFile becomes the parent of the next version once the returned roll forward is applied,
+	 * which happens when it is destroyed. Until then HasUnsignedChanges stays true. On failure the asset is unchanged, but InDestinationFile
+	 * may already be written; delete it.
 	 *
 	 * @param InSourceFile The content to embed into, without provenance data. Read from its current position.
 	 * @param InDestinationFile Receives InSourceFile's content with the signed manifest embedded. Must be readable, writable and seekable.
 	 * @param InFormat MIME type or file extension of the content, e.g. "image/png" or "png".
 	 * @param InSensitiveData What happens to the working manifest's sensitive data.
+	 * @param InOptions Whether to roll forward and to record the conversion. @see ESignManifestFlags
+	 * @see DataProvenanceSigningUtils::SignAndEmbedTo, preferred: it handles sensitive data as the project settings say.
 	 */
-	virtual TValueOrError<void, FSignAndEmbedError> SignAndEmbedTo(
+	virtual TValueOrError<FSignAndEmbedToResult, FSignAndEmbedError> SignAndEmbedTo(
 		IFileHandle& InSourceFile,
 		IFileHandle& InDestinationFile,
 		FStringView InFormat,
@@ -152,15 +160,17 @@ public:
 	 *
 	 * Whether InContentFile really holds this asset's exported bytes is not checked; the caller must ensure it does.
 	 *
-	 * With ESignManifestFlags::RollForward, InContentFile becomes the parent of the next version and HasUnsignedChanges
-	 * is false afterwards. On failure the asset is unchanged.
+	 * With ESignManifestFlags::RollForward, InContentFile becomes the parent of the next version once the returned roll forward is applied,
+	 * which happens when it is destroyed. Until then HasUnsignedChanges stays true. On failure the asset is unchanged.
 	 *
 	 * @param InContentFile The content the manifest binds to. Read in full from the start.
 	 * @param OutSidecarFile Receives the signed manifest. @see IProvenanceStandard::GetSidecarInfo for how to name it.
 	 * @param InFormat MIME type or file extension of the content, e.g. "image/png" or "png".
 	 * @param InSensitiveData What happens to the working manifest's sensitive data.
+	 * @param InOptions Whether to roll forward and to record the conversion. @see ESignManifestFlags
+	 * @see DataProvenanceSigningUtils::SignToSidecar, preferred: it handles sensitive data as the project settings say.
 	 */
-	virtual TValueOrError<void, FSignToSidecarError> SignToSidecar(
+	virtual TValueOrError<FSignToSidecarResult, FSignToSidecarError> SignToSidecar(
 		IFileHandle& InContentFile,
 		IFileHandle& OutSidecarFile,
 		FStringView InFormat,
@@ -184,6 +194,7 @@ public:
 	 * @param InEmbedder Writes into the host file. The host must be the file this asset's provenance data is stored in,
 	 * or the manifest binds to content this asset is not.
 	 * @param InSensitiveData What happens to the working manifest's sensitive data.
+	 * @param InOptions Whether to verify the host after signing and to record the conversion.
 	 * @return What the signature cost, or NothingToSign if there was nothing to say. The sizes are only knowable while
 	 * the signature is being written, which is why they are reported rather than left to be asked for afterwards.
 	 */

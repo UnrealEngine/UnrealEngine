@@ -29,12 +29,11 @@ public:
 	/**
 	 * @param InAssetData The state of the asset being edited. Must outlive this object.
 	 * @param InThumbnailSettings Read on every SetThumbnail, so that turning thumbnails off takes effect straight away.
-	 * @param InCaptureFreshnessFlag The owning FUnrealDataProvenanceC2PA's own flag, invalidated here the moment an
-	 * action is appended. A reference rather than a copy, so that the owner reallocating it after a re-sign is seen
-	 * immediately rather than leaving this class invalidating a flag nothing reads anymore.
+	 * @param InVersionFreshnessFlag The owning FUnrealDataProvenanceC2PA's own flag, invalidated here whenever an action, a thumbnail or the
+	 * all-actions statement is recorded. A reference, so that the owner reallocating it is seen immediately.
 	 */
 	FManifestBuilderC2PA(
-		FAssetDataC2PA& InAssetData, TAttribute<FProvenanceThumbnailSettings> InThumbnailSettings, TSharedPtr<bool>& InCaptureFreshnessFlag
+		FAssetDataC2PA& InAssetData, TAttribute<FProvenanceThumbnailSettings> InThumbnailSettings, TSharedPtr<bool>& InVersionFreshnessFlag
 		);
 
 	//~ Begin IManifestBuilder Interface
@@ -56,6 +55,6 @@ private:
 	TAttribute<FProvenanceThumbnailSettings> ThumbnailSettings;
 
 	/** @see the constructor parameter of the same name. */
-	TSharedPtr<bool>& CaptureFreshnessFlag;
+	TSharedPtr<bool>& VersionFreshnessFlag;
 };
 }

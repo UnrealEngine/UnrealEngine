@@ -8,7 +8,7 @@
 #include "Templates/ValueOrError.h"
 
 namespace UE::AssetProvenance { class IDataProvenance; }
-namespace UE::AssetProvenance::Sensitivity { struct FUnrealAssetStorageArgs; }
+namespace UE::AssetProvenance::Sensitivity { struct FSensitiveDataStorageArgs; }
 
 namespace UE::AssetProvenance::SensitiveSigningSessionUtils
 {
@@ -18,6 +18,6 @@ namespace UE::AssetProvenance::SensitiveSigningSessionUtils
  * @param InStorageArgs Passed to the service when new storage is created.
  */
 TValueOrError<TUniquePtr<FSensitiveSigningSession>, ESensitiveSigningError> BeginWithProjectSettings(
-	const IDataProvenance& InProvenance, const Sensitivity::FUnrealAssetStorageArgs& InStorageArgs
+	const IDataProvenance& InProvenance, const Sensitivity::FSensitiveDataStorageArgs& InStorageArgs
 	);
 }

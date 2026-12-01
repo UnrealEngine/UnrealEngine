@@ -32,16 +32,15 @@
 namespace UE::ProvenanceC2PA::ManifestBuilderDetail
 {
 /**
- * Marks every ICapturedIngredient taken since the last signature as stale, now that an action has been appended past
- * them, and drops the flag: a fresh one is allocated the next time CaptureAsIngredient runs, so captures made before
- * and after this action never share one.
+ * Marks captures and pending roll forwards of the current version stale, and drops the flag so that holders from before and after this change
+ * never share one.
  */
-static void InvalidateCapturesTakenBeforeThisAction(TSharedPtr<bool>& InOutCaptureFreshnessFlag)
+static void InvalidateCurrentVersion(TSharedPtr<bool>& InOutVersionFreshnessFlag)
 {
-	if (InOutCaptureFreshnessFlag.IsValid())
+	if (InOutVersionFreshnessFlag.IsValid())
 	{
-		*InOutCaptureFreshnessFlag = false;
-		InOutCaptureFreshnessFlag.Reset();
+		*InOutVersionFreshnessFlag = false;
+		InOutVersionFreshnessFlag.Reset();
 	}
 }
 
@@ -53,7 +52,7 @@ static void InvalidateCapturesTakenBeforeThisAction(TSharedPtr<bool>& InOutCaptu
  */
 static bool RecordFormatChange(
 	FAssetDataC2PA& InOutAssetData,
-	TSharedPtr<bool>& InOutCaptureFreshnessFlag,
+	TSharedPtr<bool>& InOutVersionFreshnessFlag,
 	ERecordedActionType InType,
 	TFunctionRef<void(AssetProvenance::IActionMetaDataBuilder&)> InBuild
 	)
@@ -69,7 +68,7 @@ static bool RecordFormatChange(
 	}
 
 	HistoryRecordUtils::AppendAction(InOutAssetData.History, InType, Builder.Data, Builder.SensitiveCustomDataIds, FInstancedStruct());
-	InvalidateCapturesTakenBeforeThisAction(InOutCaptureFreshnessFlag);
+	InvalidateCurrentVersion(InOutVersionFreshnessFlag);
 	return true;
 }
 }
@@ -77,11 +76,11 @@ static bool RecordFormatChange(
 namespace UE::ProvenanceC2PA
 {
 FManifestBuilderC2PA::FManifestBuilderC2PA(
-	FAssetDataC2PA& InAssetData, TAttribute<FProvenanceThumbnailSettings> InThumbnailSettings, TSharedPtr<bool>& InCaptureFreshnessFlag
+	FAssetDataC2PA& InAssetData, TAttribute<FProvenanceThumbnailSettings> InThumbnailSettings, TSharedPtr<bool>& InVersionFreshnessFlag
 	)
 	: AssetData(InAssetData)
 	, ThumbnailSettings(MoveTemp(InThumbnailSettings))
-	, CaptureFreshnessFlag(InCaptureFreshnessFlag)
+	, VersionFreshnessFlag(InVersionFreshnessFlag)
 {
 }
 
@@ -129,7 +128,7 @@ bool FManifestBuilderC2PA::AddPlacedAction(
 
 	HistoryRecordUtils::AppendAction(
 		AssetData.History, ERecordedActionType::Placed, Builder.Data, Builder.SensitiveCustomDataIds, FInstancedStruct::Make(Details));
-	ManifestBuilderDetail::InvalidateCapturesTakenBeforeThisAction(CaptureFreshnessFlag);
+	ManifestBuilderDetail::InvalidateCurrentVersion(VersionFreshnessFlag);
 
 	return true;
 #else
@@ -159,7 +158,7 @@ bool FManifestBuilderC2PA::AddEditByHuman(
 
 	HistoryRecordUtils::AppendAction(
 		AssetData.History, ERecordedActionType::EditedByHuman, Builder.Data, Builder.SensitiveCustomDataIds, FInstancedStruct::Make(Details));
-	ManifestBuilderDetail::InvalidateCapturesTakenBeforeThisAction(CaptureFreshnessFlag);
+	ManifestBuilderDetail::InvalidateCurrentVersion(VersionFreshnessFlag);
 
 	return true;
 }
@@ -193,19 +192,19 @@ bool FManifestBuilderC2PA::AddEditByAI(
 	HistoryRecordUtils::AppendAction(
 		AssetData.History, ERecordedActionType::EditedByAI, Builder.Data, Builder.SensitiveCustomDataIds, FInstancedStruct::Make(Details)
 		);
-	ManifestBuilderDetail::InvalidateCapturesTakenBeforeThisAction(CaptureFreshnessFlag);
+	ManifestBuilderDetail::InvalidateCurrentVersion(VersionFreshnessFlag);
 
 	return true;
 }
 
 bool FManifestBuilderC2PA::AddConvertedAction(TFunctionRef<void(AssetProvenance::IActionMetaDataBuilder&)> InBuild)
 {
-	return ManifestBuilderDetail::RecordFormatChange(AssetData, CaptureFreshnessFlag, ERecordedActionType::Converted, InBuild);
+	return ManifestBuilderDetail::RecordFormatChange(AssetData, VersionFreshnessFlag, ERecordedActionType::Converted, InBuild);
 }
 
 bool FManifestBuilderC2PA::AddTranscodedAction(TFunctionRef<void(AssetProvenance::IActionMetaDataBuilder&)> InBuild)
 {
-	return ManifestBuilderDetail::RecordFormatChange(AssetData, CaptureFreshnessFlag, ERecordedActionType::Transcoded, InBuild);
+	return ManifestBuilderDetail::RecordFormatChange(AssetData, VersionFreshnessFlag, ERecordedActionType::Transcoded, InBuild);
 }
 
 AssetProvenance::EUpdateAssetInfoResult FManifestBuilderC2PA::UpdateUnrealAssetInfo(const AssetProvenance::FUnrealAssetInfo& InAssetInfo, AssetProvenance::EUpdateAssetInfoFlags InFlags)
@@ -233,7 +232,7 @@ AssetProvenance::EUpdateAssetInfoResult FManifestBuilderC2PA::UpdateUnrealAssetI
 		const AssetProvenance::FUnrealActionData ActionData;
 		HistoryRecordUtils::AppendAction(
 			AssetData.History, ERecordedActionType::AssetPathChanged, ActionData, {}, FInstancedStruct::Make(Details));
-		ManifestBuilderDetail::InvalidateCapturesTakenBeforeThisAction(CaptureFreshnessFlag);
+		ManifestBuilderDetail::InvalidateCurrentVersion(VersionFreshnessFlag);
 	}
 
 	MetaData.AssetInfo = InAssetInfo;
@@ -278,6 +277,8 @@ bool FManifestBuilderC2PA::SetThumbnail(FMemoryView InImage, FStringView InMimeT
 	AssetData.History.MetaData.Thumbnail = TArray<uint8>(static_cast<const uint8*>(InImage.GetData()), ImageSizeInBytes);
 	AssetData.History.MetaData.ThumbnailMimeType = FString(InMimeType);
 
+	// A roll forward drops the thumbnail, so one pending from before would lose it.
+	ManifestBuilderDetail::InvalidateCurrentVersion(VersionFreshnessFlag);
 	return true;
 }
 
@@ -291,5 +292,8 @@ void FManifestBuilderC2PA::SetAllActionsIncluded(AssetProvenance::EAllActionsInc
 
 	// Latest wins, and later actions leave it alone: the caller is the one who knows what the manifest lists.
 	AssetData.History.MetaData.AllActionsIncluded = InAllIncluded;
+
+	// A roll forward drops this statement, so one pending from before would lose it.
+	ManifestBuilderDetail::InvalidateCurrentVersion(VersionFreshnessFlag);
 }
 }

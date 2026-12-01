@@ -28,8 +28,8 @@ public:
 	virtual bool HasUnsignedChanges() const override;
 	virtual bool HasSensitiveInfo() const override;
 	virtual FSensitiveDataCollection CollectSensitiveInfo(ISensitiveDataCollector& InCollector, const ISensitivityAnalyzer* InAnalyzer) const override;
-	virtual TValueOrError<void, FSignAndEmbedError> SignAndEmbedTo(IFileHandle& InSourceFile, IFileHandle& InDestinationFile, FStringView InFormat, const FSensitiveDataPolicy& InSensitiveData, const FSignAndEmbedToOptions& InOptions) override;
-	virtual TValueOrError<void, FSignToSidecarError> SignToSidecar(IFileHandle& InContentFile, IFileHandle& OutSidecarFile, FStringView InFormat, const FSensitiveDataPolicy& InSensitiveData, const FSignToSidecarOptions& InOptions) override;
+	virtual TValueOrError<FSignAndEmbedToResult, FSignAndEmbedError> SignAndEmbedTo(IFileHandle& InSourceFile, IFileHandle& InDestinationFile, FStringView InFormat, const FSensitiveDataPolicy& InSensitiveData, const FSignAndEmbedToOptions& InOptions) override;
+	virtual TValueOrError<FSignToSidecarResult, FSignToSidecarError> SignToSidecar(IFileHandle& InContentFile, IFileHandle& OutSidecarFile, FStringView InFormat, const FSensitiveDataPolicy& InSensitiveData, const FSignToSidecarOptions& InOptions) override;
 	virtual TValueOrError<FSignAndEmbedReport, FSignAndEmbedError> SignAndEmbedCustom(IProvenanceEmbedder& InEmbedder, const FSensitiveDataPolicy& InSensitiveData, const FSignAndEmbedCustomOptions& InOptions) override;
 	//~ End IDataProvenance Interface
 

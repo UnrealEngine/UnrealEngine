@@ -13,7 +13,7 @@ struct FInstancedStruct;
 
 namespace UE::AssetProvenance::Sensitivity
 {
-struct FUnrealAssetStorageArgs;
+struct FSensitiveDataStorageArgs;
 
 /**
  * A kind of backend, registered with IAssetProvenanceModule under an FName that is written into every manifest.
@@ -24,11 +24,13 @@ class ISensitiveDataStorageService
 {
 public:
 
-	/** Stores an asset's data. Takes where to store from the service's configuration, never from a manifest. */
+	/**
+	 * Stores sensitive data, which may or may not belong to an asset. Takes where to store from the service's configuration, never from
+	 * a manifest.
+	 */
 	virtual TValueOrError<TUniquePtr<ISensitiveDataWriter>, FSensitiveDataStoreError> CreateSensitiveDataWriter(
-		const FUnrealAssetStorageArgs& InArgs
+		const FSensitiveDataStorageArgs& InArgs
 		) = 0;
-	// TODO UE-405150: Create a factory function for sensitive data that is not associated with any FSoftObjectPath / .uassets directly.
 
 	/**
 	 * Reads the records a manifest references.

@@ -54,7 +54,7 @@ FSensitiveDataCollection FProxyDataProvenance::CollectSensitiveInfo(
 	return Inner->CollectSensitiveInfo(InCollector, InAnalyzer);
 }
 
-TValueOrError<void, FSignAndEmbedError> FProxyDataProvenance::SignAndEmbedTo(
+TValueOrError<FSignAndEmbedToResult, FSignAndEmbedError> FProxyDataProvenance::SignAndEmbedTo(
 	IFileHandle& InSourceFile,
 	IFileHandle& InDestinationFile,
 	FStringView InFormat,
@@ -66,7 +66,7 @@ TValueOrError<void, FSignAndEmbedError> FProxyDataProvenance::SignAndEmbedTo(
 	return Inner->SignAndEmbedTo(InSourceFile, InDestinationFile, InFormat, InSensitiveData, InOptions);
 }
 
-TValueOrError<void, FSignToSidecarError> FProxyDataProvenance::SignToSidecar(
+TValueOrError<FSignToSidecarResult, FSignToSidecarError> FProxyDataProvenance::SignToSidecar(
 	IFileHandle& InContentFile,
 	IFileHandle& OutSidecarFile,
 	FStringView InFormat,

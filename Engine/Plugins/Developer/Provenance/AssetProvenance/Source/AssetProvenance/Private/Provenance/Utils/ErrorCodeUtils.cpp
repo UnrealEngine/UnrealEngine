@@ -7,8 +7,10 @@
 #include "Provenance/Errors/CaptureAsIngredientUnrealAssetError.h"
 #include "Provenance/Errors/SensitiveProvenanceRetrievalError.h"
 #include "Provenance/Errors/SignAndEmbedError.h"
+#include "Provenance/Errors/SignAndEmbedToWithSettingsError.h"
 #include "Provenance/Errors/SignAndEmbedUnrealAssetError.h"
 #include "Provenance/Errors/SignToSidecarError.h"
+#include "Provenance/Errors/SignToSidecarWithSettingsError.h"
 #include "Provenance/Errors/SignToSidecarUnrealAssetError.h"
 #include "Provenance/Errors/SignUnrealAssetError.h"
 #include "Provenance/Sensitive/ESensitiveSigningError.h"
@@ -61,28 +63,122 @@ ECaptureAsIngredientUnrealAssetErrorCode ToCaptureAsIngredientUnrealAssetErrorCo
 	}
 }
 
-ESignAndEmbedUnrealAssetErrorCode ToSignAndEmbedUnrealAssetErrorCode(ESignAndEmbedErrorCode InErrorCode)
+ESignAndEmbedToWithSettingsErrorCode ToSignAndEmbedToWithSettingsErrorCode(ESignAndEmbedErrorCode InErrorCode)
 {
 	static_assert(static_cast<int32>(ESignAndEmbedErrorCode::Count) == 9, "ESignAndEmbedErrorCode gained a value; handle it below.");
 	switch (InErrorCode)
 	{
 	case ESignAndEmbedErrorCode::NoProvenance:
-		return ESignAndEmbedUnrealAssetErrorCode::NoProvenance;
-	case ESignAndEmbedErrorCode::NothingToSign:
-		return ESignAndEmbedUnrealAssetErrorCode::NothingToSign;
+		return ESignAndEmbedToWithSettingsErrorCode::NoProvenance;
 	case ESignAndEmbedErrorCode::SigningNotConfigured:
-		return ESignAndEmbedUnrealAssetErrorCode::SigningNotConfigured;
+		return ESignAndEmbedToWithSettingsErrorCode::SigningNotConfigured;
 	case ESignAndEmbedErrorCode::IoError:
-		return ESignAndEmbedUnrealAssetErrorCode::IoError;
-	case ESignAndEmbedErrorCode::SourceControlRefused:
-		return ESignAndEmbedUnrealAssetErrorCode::SourceControlRefused;
+		return ESignAndEmbedToWithSettingsErrorCode::IoError;
 	case ESignAndEmbedErrorCode::SensitiveDataNotStorable:
-		return ESignAndEmbedUnrealAssetErrorCode::SensitiveDataNotStorable;
+		return ESignAndEmbedToWithSettingsErrorCode::SensitiveDataNotStorable;
 	case ESignAndEmbedErrorCode::SensitiveDataStale:
-		return ESignAndEmbedUnrealAssetErrorCode::SensitiveDataStale;
+		return ESignAndEmbedToWithSettingsErrorCode::SensitiveDataStale;
 	case ESignAndEmbedErrorCode::SensitiveDataRecordMissing:
-		return ESignAndEmbedUnrealAssetErrorCode::SensitiveDataRecordMissing;
+		return ESignAndEmbedToWithSettingsErrorCode::SensitiveDataRecordMissing;
+	case ESignAndEmbedErrorCode::NothingToSign:
+		[[fallthrough]];
+	case ESignAndEmbedErrorCode::SourceControlRefused:
+		[[fallthrough]];
 	case ESignAndEmbedErrorCode::GenericError:
+		return ESignAndEmbedToWithSettingsErrorCode::GenericError;
+	default:
+		checkNoEntry();
+		return ESignAndEmbedToWithSettingsErrorCode::GenericError;
+	}
+}
+
+ESignAndEmbedToWithSettingsErrorCode ToSignAndEmbedToWithSettingsErrorCode(ESensitiveSigningError InError)
+{
+	static_assert(static_cast<int32>(ESensitiveSigningError::Count) == 4, "ESensitiveSigningError gained a value; handle it below.");
+	switch (InError)
+	{
+	case ESensitiveSigningError::NotStorable:
+		return ESignAndEmbedToWithSettingsErrorCode::SensitiveDataNotStorable;
+	case ESensitiveSigningError::ServiceNotRegistered:
+		return ESignAndEmbedToWithSettingsErrorCode::SensitiveDataServiceNotRegistered;
+	case ESensitiveSigningError::StoreFailed:
+		return ESignAndEmbedToWithSettingsErrorCode::SensitiveDataStoreFailed;
+	case ESensitiveSigningError::SaltUnavailable:
+		return ESignAndEmbedToWithSettingsErrorCode::GenericError;
+	default:
+		checkNoEntry();
+		return ESignAndEmbedToWithSettingsErrorCode::GenericError;
+	}
+}
+
+ESignToSidecarWithSettingsErrorCode ToSignToSidecarWithSettingsErrorCode(ESignToSidecarErrorCode InErrorCode)
+{
+	static_assert(static_cast<int32>(ESignToSidecarErrorCode::Count) == 7, "ESignToSidecarErrorCode gained a value; handle it below.");
+	switch (InErrorCode)
+	{
+	case ESignToSidecarErrorCode::NoProvenance:
+		return ESignToSidecarWithSettingsErrorCode::NoProvenance;
+	case ESignToSidecarErrorCode::SigningNotConfigured:
+		return ESignToSidecarWithSettingsErrorCode::SigningNotConfigured;
+	case ESignToSidecarErrorCode::IoError:
+		return ESignToSidecarWithSettingsErrorCode::IoError;
+	case ESignToSidecarErrorCode::SensitiveDataNotStorable:
+		return ESignToSidecarWithSettingsErrorCode::SensitiveDataNotStorable;
+	case ESignToSidecarErrorCode::SensitiveDataStale:
+		return ESignToSidecarWithSettingsErrorCode::SensitiveDataStale;
+	case ESignToSidecarErrorCode::SensitiveDataRecordMissing:
+		return ESignToSidecarWithSettingsErrorCode::SensitiveDataRecordMissing;
+	case ESignToSidecarErrorCode::GenericError:
+		return ESignToSidecarWithSettingsErrorCode::GenericError;
+	default:
+		checkNoEntry();
+		return ESignToSidecarWithSettingsErrorCode::GenericError;
+	}
+}
+
+ESignToSidecarWithSettingsErrorCode ToSignToSidecarWithSettingsErrorCode(ESensitiveSigningError InError)
+{
+	static_assert(static_cast<int32>(ESensitiveSigningError::Count) == 4, "ESensitiveSigningError gained a value; handle it below.");
+	switch (InError)
+	{
+	case ESensitiveSigningError::NotStorable:
+		return ESignToSidecarWithSettingsErrorCode::SensitiveDataNotStorable;
+	case ESensitiveSigningError::ServiceNotRegistered:
+		return ESignToSidecarWithSettingsErrorCode::SensitiveDataServiceNotRegistered;
+	case ESensitiveSigningError::StoreFailed:
+		return ESignToSidecarWithSettingsErrorCode::SensitiveDataStoreFailed;
+	case ESensitiveSigningError::SaltUnavailable:
+		return ESignToSidecarWithSettingsErrorCode::GenericError;
+	default:
+		checkNoEntry();
+		return ESignToSidecarWithSettingsErrorCode::GenericError;
+	}
+}
+
+ESignAndEmbedUnrealAssetErrorCode ToSignAndEmbedUnrealAssetErrorCode(ESignAndEmbedToWithSettingsErrorCode InErrorCode)
+{
+	static_assert(static_cast<int32>(ESignAndEmbedToWithSettingsErrorCode::Count) == 9,
+		"ESignAndEmbedToWithSettingsErrorCode gained a value; handle it below."
+		);
+	switch (InErrorCode)
+	{
+	case ESignAndEmbedToWithSettingsErrorCode::NoProvenance:
+		return ESignAndEmbedUnrealAssetErrorCode::NoProvenance;
+	case ESignAndEmbedToWithSettingsErrorCode::SigningNotConfigured:
+		return ESignAndEmbedUnrealAssetErrorCode::SigningNotConfigured;
+	case ESignAndEmbedToWithSettingsErrorCode::IoError:
+		return ESignAndEmbedUnrealAssetErrorCode::IoError;
+	case ESignAndEmbedToWithSettingsErrorCode::SensitiveDataNotStorable:
+		return ESignAndEmbedUnrealAssetErrorCode::SensitiveDataNotStorable;
+	case ESignAndEmbedToWithSettingsErrorCode::SensitiveDataServiceNotRegistered:
+		return ESignAndEmbedUnrealAssetErrorCode::SensitiveDataServiceNotRegistered;
+	case ESignAndEmbedToWithSettingsErrorCode::SensitiveDataStoreFailed:
+		return ESignAndEmbedUnrealAssetErrorCode::SensitiveDataStoreFailed;
+	case ESignAndEmbedToWithSettingsErrorCode::SensitiveDataStale:
+		return ESignAndEmbedUnrealAssetErrorCode::SensitiveDataStale;
+	case ESignAndEmbedToWithSettingsErrorCode::SensitiveDataRecordMissing:
+		return ESignAndEmbedUnrealAssetErrorCode::SensitiveDataRecordMissing;
+	case ESignAndEmbedToWithSettingsErrorCode::GenericError:
 		return ESignAndEmbedUnrealAssetErrorCode::GenericError;
 	default:
 		checkNoEntry();
@@ -90,24 +186,30 @@ ESignAndEmbedUnrealAssetErrorCode ToSignAndEmbedUnrealAssetErrorCode(ESignAndEmb
 	}
 }
 
-ESignToSidecarUnrealAssetErrorCode ToSignToSidecarUnrealAssetErrorCode(ESignToSidecarErrorCode InErrorCode)
+ESignToSidecarUnrealAssetErrorCode ToSignToSidecarUnrealAssetErrorCode(ESignToSidecarWithSettingsErrorCode InErrorCode)
 {
-	static_assert(static_cast<int32>(ESignToSidecarErrorCode::Count) == 7, "ESignToSidecarErrorCode gained a value; handle it below.");
+	static_assert(static_cast<int32>(ESignToSidecarWithSettingsErrorCode::Count) == 9,
+		"ESignToSidecarWithSettingsErrorCode gained a value; handle it below."
+		);
 	switch (InErrorCode)
 	{
-	case ESignToSidecarErrorCode::NoProvenance:
+	case ESignToSidecarWithSettingsErrorCode::NoProvenance:
 		return ESignToSidecarUnrealAssetErrorCode::NoProvenance;
-	case ESignToSidecarErrorCode::SigningNotConfigured:
+	case ESignToSidecarWithSettingsErrorCode::SigningNotConfigured:
 		return ESignToSidecarUnrealAssetErrorCode::SigningNotConfigured;
-	case ESignToSidecarErrorCode::IoError:
+	case ESignToSidecarWithSettingsErrorCode::IoError:
 		return ESignToSidecarUnrealAssetErrorCode::IoError;
-	case ESignToSidecarErrorCode::SensitiveDataNotStorable:
+	case ESignToSidecarWithSettingsErrorCode::SensitiveDataNotStorable:
 		return ESignToSidecarUnrealAssetErrorCode::SensitiveDataNotStorable;
-	case ESignToSidecarErrorCode::SensitiveDataStale:
+	case ESignToSidecarWithSettingsErrorCode::SensitiveDataServiceNotRegistered:
+		return ESignToSidecarUnrealAssetErrorCode::SensitiveDataServiceNotRegistered;
+	case ESignToSidecarWithSettingsErrorCode::SensitiveDataStoreFailed:
+		return ESignToSidecarUnrealAssetErrorCode::SensitiveDataStoreFailed;
+	case ESignToSidecarWithSettingsErrorCode::SensitiveDataStale:
 		return ESignToSidecarUnrealAssetErrorCode::SensitiveDataStale;
-	case ESignToSidecarErrorCode::SensitiveDataRecordMissing:
+	case ESignToSidecarWithSettingsErrorCode::SensitiveDataRecordMissing:
 		return ESignToSidecarUnrealAssetErrorCode::SensitiveDataRecordMissing;
-	case ESignToSidecarErrorCode::GenericError:
+	case ESignToSidecarWithSettingsErrorCode::GenericError:
 		return ESignToSidecarUnrealAssetErrorCode::GenericError;
 	default:
 		checkNoEntry();
@@ -144,44 +246,6 @@ ESignUnrealAssetErrorCode ToSignUnrealAssetErrorCode(ESignAndEmbedErrorCode InEr
 	}
 }
 
-ESignAndEmbedUnrealAssetErrorCode ToSignAndEmbedUnrealAssetErrorCode(ESensitiveSigningError InError)
-{
-	static_assert(static_cast<int32>(ESensitiveSigningError::Count) == 4, "ESensitiveSigningError gained a value; handle it below.");
-	switch (InError)
-	{
-	case ESensitiveSigningError::NotStorable:
-		return ESignAndEmbedUnrealAssetErrorCode::SensitiveDataNotStorable;
-	case ESensitiveSigningError::ServiceNotRegistered:
-		return ESignAndEmbedUnrealAssetErrorCode::SensitiveDataServiceNotRegistered;
-	case ESensitiveSigningError::StoreFailed:
-		return ESignAndEmbedUnrealAssetErrorCode::SensitiveDataStoreFailed;
-	case ESensitiveSigningError::SaltUnavailable:
-		return ESignAndEmbedUnrealAssetErrorCode::GenericError;
-	default:
-		checkNoEntry();
-		return ESignAndEmbedUnrealAssetErrorCode::GenericError;
-	}
-}
-
-ESignToSidecarUnrealAssetErrorCode ToSignToSidecarUnrealAssetErrorCode(ESensitiveSigningError InError)
-{
-	static_assert(static_cast<int32>(ESensitiveSigningError::Count) == 4, "ESensitiveSigningError gained a value; handle it below.");
-	switch (InError)
-	{
-	case ESensitiveSigningError::NotStorable:
-		return ESignToSidecarUnrealAssetErrorCode::SensitiveDataNotStorable;
-	case ESensitiveSigningError::ServiceNotRegistered:
-		return ESignToSidecarUnrealAssetErrorCode::SensitiveDataServiceNotRegistered;
-	case ESensitiveSigningError::StoreFailed:
-		return ESignToSidecarUnrealAssetErrorCode::SensitiveDataStoreFailed;
-	case ESensitiveSigningError::SaltUnavailable:
-		return ESignToSidecarUnrealAssetErrorCode::GenericError;
-	default:
-		checkNoEntry();
-		return ESignToSidecarUnrealAssetErrorCode::GenericError;
-	}
-}
-
 ESignUnrealAssetErrorCode ToSignUnrealAssetErrorCode(ESensitiveSigningError InError)
 {
 	static_assert(static_cast<int32>(ESensitiveSigningError::Count) == 4, "ESensitiveSigningError gained a value; handle it below.");
@@ -213,6 +277,68 @@ TOptional<EUnstorableSensitiveDataOutcome> ToUnstorableSensitiveDataOutcome(ESen
 	case ESensitiveSigningError::StoreFailed:
 		[[fallthrough]];
 	case ESensitiveSigningError::SaltUnavailable:
+		return {};
+	default:
+		checkNoEntry();
+		return {};
+	}
+}
+
+TOptional<EUnstorableSensitiveDataOutcome> ToUnstorableSensitiveDataOutcome(ESignAndEmbedToWithSettingsErrorCode InErrorCode)
+{
+	static_assert(static_cast<int32>(ESignAndEmbedToWithSettingsErrorCode::Count) == 9,
+		"ESignAndEmbedToWithSettingsErrorCode gained a value; handle it below."
+		);
+	switch (InErrorCode)
+	{
+	case ESignAndEmbedToWithSettingsErrorCode::SensitiveDataNotStorable:
+		return EUnstorableSensitiveDataOutcome::NotSigned;
+	case ESignAndEmbedToWithSettingsErrorCode::SensitiveDataServiceNotRegistered:
+		return EUnstorableSensitiveDataOutcome::ServiceNotRegistered;
+	case ESignAndEmbedToWithSettingsErrorCode::NoProvenance:
+		[[fallthrough]];
+	case ESignAndEmbedToWithSettingsErrorCode::SigningNotConfigured:
+		[[fallthrough]];
+	case ESignAndEmbedToWithSettingsErrorCode::IoError:
+		[[fallthrough]];
+	case ESignAndEmbedToWithSettingsErrorCode::SensitiveDataStoreFailed:
+		[[fallthrough]];
+	case ESignAndEmbedToWithSettingsErrorCode::SensitiveDataStale:
+		[[fallthrough]];
+	case ESignAndEmbedToWithSettingsErrorCode::SensitiveDataRecordMissing:
+		[[fallthrough]];
+	case ESignAndEmbedToWithSettingsErrorCode::GenericError:
+		return {};
+	default:
+		checkNoEntry();
+		return {};
+	}
+}
+
+TOptional<EUnstorableSensitiveDataOutcome> ToUnstorableSensitiveDataOutcome(ESignToSidecarWithSettingsErrorCode InErrorCode)
+{
+	static_assert(static_cast<int32>(ESignToSidecarWithSettingsErrorCode::Count) == 9,
+		"ESignToSidecarWithSettingsErrorCode gained a value; handle it below."
+		);
+	switch (InErrorCode)
+	{
+	case ESignToSidecarWithSettingsErrorCode::SensitiveDataNotStorable:
+		return EUnstorableSensitiveDataOutcome::NotSigned;
+	case ESignToSidecarWithSettingsErrorCode::SensitiveDataServiceNotRegistered:
+		return EUnstorableSensitiveDataOutcome::ServiceNotRegistered;
+	case ESignToSidecarWithSettingsErrorCode::NoProvenance:
+		[[fallthrough]];
+	case ESignToSidecarWithSettingsErrorCode::SigningNotConfigured:
+		[[fallthrough]];
+	case ESignToSidecarWithSettingsErrorCode::IoError:
+		[[fallthrough]];
+	case ESignToSidecarWithSettingsErrorCode::SensitiveDataStoreFailed:
+		[[fallthrough]];
+	case ESignToSidecarWithSettingsErrorCode::SensitiveDataStale:
+		[[fallthrough]];
+	case ESignToSidecarWithSettingsErrorCode::SensitiveDataRecordMissing:
+		[[fallthrough]];
+	case ESignToSidecarWithSettingsErrorCode::GenericError:
 		return {};
 	default:
 		checkNoEntry();

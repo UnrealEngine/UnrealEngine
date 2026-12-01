@@ -11,6 +11,11 @@
 
 namespace UE::AssetProvenance
 {
+FAssetProvenanceModule& FAssetProvenanceModule::GetChecked()
+{
+	return static_cast<FAssetProvenanceModule&>(IAssetProvenanceModule::Get());
+}
+
 void FAssetProvenanceModule::StartupModule()
 {
 	ProvenanceAccess = MakeUnique<FUnrealAssetProvenanceManager>(SigningSetupWorkflow);

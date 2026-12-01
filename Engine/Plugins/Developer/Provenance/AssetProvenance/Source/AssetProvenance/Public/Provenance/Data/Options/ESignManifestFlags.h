@@ -14,7 +14,9 @@ enum class ESignManifestFlags : uint8
 
 	/**
 	 * What should happen to the history:
-	 * - RollForward: the history should be rolled forward to the next manifest. After signing, edits are recorded to a new working manifest.
+	 * - RollForward: the history rolls forward to the next manifest when the IPendingRollForward the signing call returns is applied or
+	 *   destroyed. Edits are then recorded to a new working manifest. Signing reads the signed result back to capture it as the next
+	 *   version's parent, which costs about as much again as signing.
 	 * - No RollForward: the history remains in the working manifest. Use when you only want to generate a signed manifest but want to continue
 	 * editing the working manifest after. 
 	 */

@@ -7,6 +7,7 @@
 #include "Provenance/Data/CapturedIngredientC2PA.h"
 #include "Provenance/Data/History/Actions/RecordedAction.h"
 #include "Provenance/Sensitive/SensitiveItemUtilsC2PA.h"
+#include "Provenance/Signing/PendingRollForwardC2PA.h"
 #include "Provenance/Write/EngineIdentityUpdate.h"
 #include "Templates/UnrealTemplate.h"
 
@@ -41,8 +42,8 @@
 namespace UE::ProvenanceC2PA::SignAndEmbedDetail
 {
 /**
- * Templated because the two signing calls no longer agree on what a success carries: an export reports nothing, while
- * signing into the asset reports what it cost. Naming the value type at each call site is what keeps the two apart.
+ * Templated because the two signing calls do not agree on what a success carries: an export returns its pending roll forward, while
+ * signing into the asset reports what it cost.
  */
 template<typename ValueType>
 static TValueOrError<ValueType, AssetProvenance::FSignAndEmbedError> MakeFailure(AssetProvenance::ESignAndEmbedErrorCode ErrorCode)
@@ -53,7 +54,9 @@ static TValueOrError<ValueType, AssetProvenance::FSignAndEmbedError> MakeFailure
 
 namespace UE::ProvenanceC2PA::SignToSidecarDetail
 {
-static TValueOrError<void, AssetProvenance::FSignToSidecarError> MakeFailure(AssetProvenance::ESignToSidecarErrorCode ErrorCode)
+static TValueOrError<AssetProvenance::FSignToSidecarResult, AssetProvenance::FSignToSidecarError> MakeFailure(
+	AssetProvenance::ESignToSidecarErrorCode ErrorCode
+	)
 {
 	return MakeError(AssetProvenance::FSignToSidecarError(ErrorCode));
 }
@@ -265,13 +268,13 @@ static FAssetDataC2PA MakeSuccessor(const FAssetDataC2PA& InAssetData, TArray<ui
  * Every capture taken so far describes the version before the signature, so they all go stale here. An export can roll
  * forward while one is outstanding, because exporting does not require unsigned changes.
  */
-static void CommitSuccessor(FAssetDataC2PA& InOutAssetData, TSharedPtr<bool>& InOutCaptureFreshnessFlag, FAssetDataC2PA&& InSuccessor)
+static void CommitSuccessor(FAssetDataC2PA& InOutAssetData, TSharedPtr<bool>& InOutVersionFreshnessFlag, FAssetDataC2PA&& InSuccessor)
 {
 	InOutAssetData = MoveTemp(InSuccessor);
-	if (InOutCaptureFreshnessFlag.IsValid())
+	if (InOutVersionFreshnessFlag.IsValid())
 	{
-		*InOutCaptureFreshnessFlag = false;
-		InOutCaptureFreshnessFlag.Reset();
+		*InOutVersionFreshnessFlag = false;
+		InOutVersionFreshnessFlag.Reset();
 	}
 }
 
@@ -298,6 +301,31 @@ static bool CaptureExportedParent(IFileHandle& InExportedFile, FStringView InFor
 	ON_SCOPE_EXIT { C2paFFI::c2pa_free(Context); };
 
 	return ParentArchiveUtils::CaptureFromContentFile(*Context, InExportedFile, InFormat, /*InTitle*/ FStringView(), OutArchive);
+}
+
+/**
+ * @return A roll forward of InOutAssetData to the version InSuccessorParent names, applied when it is destroyed.
+ * @param InOutAssetData, InOutVersionFreshnessFlag The owner's members. Must outlive the result, or the owner must clear the flag first.
+ */
+static TUniquePtr<FPendingRollForwardC2PA> MakePendingRollForward(
+	FAssetDataC2PA& InOutAssetData, TSharedPtr<bool>& InOutVersionFreshnessFlag, TArray<uint8>&& InSuccessorParent
+	)
+{
+	if (!InOutVersionFreshnessFlag.IsValid())
+	{
+		InOutVersionFreshnessFlag = MakeShared<bool>(true);
+	}
+
+	// Safe to hold the references: this only runs while the owner's flag pins as true, and the owner clears it when destroyed.
+	FCommitRollForwardC2PA CommitRollForward = [&InOutAssetData, &InOutVersionFreshnessFlag](TArray<uint8>&& InParent)
+	{
+		// Reads the live data, so asset info recorded before the roll forward is kept.
+		FAssetDataC2PA Successor = MakeSuccessor(InOutAssetData, MoveTemp(InParent));
+		CommitSuccessor(InOutAssetData, InOutVersionFreshnessFlag, MoveTemp(Successor));
+	};
+
+	const TWeakPtr<bool> Freshness = InOutVersionFreshnessFlag;
+	return MakeUnique<FPendingRollForwardC2PA>(MoveTemp(InSuccessorParent), Freshness, MoveTemp(CommitRollForward));
 }
 
 /** Everything one signing attempt produced, the verdict on it included. */
@@ -594,7 +622,7 @@ FUnrealDataProvenanceC2PA::FUnrealDataProvenanceC2PA(
 	, ThumbnailSettings(MoveTemp(InThumbnailSettings))
 	, SensitiveDataSettings(MoveTemp(InSensitiveDataSettings))
 	, ManifestReader(AssetData, EngineIdentitySettings, ThumbnailSettings)
-	, UserActionBuilder(AssetData, ThumbnailSettings, CaptureFreshnessFlag)
+	, UserActionBuilder(AssetData, ThumbnailSettings, VersionFreshnessFlag)
 {
 	// Before the caller can reach the builder, so an upgrade is recorded ahead of whatever is recorded next rather than
 	// after it. This is the one place a stored history is loaded into something that can add to it.
@@ -604,9 +632,9 @@ FUnrealDataProvenanceC2PA::FUnrealDataProvenanceC2PA(
 FUnrealDataProvenanceC2PA::~FUnrealDataProvenanceC2PA()
 {
 	// Fail-safe: a capture may outlive this object, and once it does, nothing here can vouch for it staying fresh.
-	if (CaptureFreshnessFlag.IsValid())
+	if (VersionFreshnessFlag.IsValid())
 	{
-		*CaptureFreshnessFlag = false;
+		*VersionFreshnessFlag = false;
 	}
 }
 
@@ -644,13 +672,13 @@ TValueOrError<TSharedRef<AssetProvenance::ICapturedIngredient>, AssetProvenance:
 
 	// Shared with every capture taken before the next action is appended: they all describe this same fixed version, so
 	// they all go stale together.
-	if (!CaptureFreshnessFlag.IsValid())
+	if (!VersionFreshnessFlag.IsValid())
 	{
-		CaptureFreshnessFlag = MakeShared<bool>(true);
+		VersionFreshnessFlag = MakeShared<bool>(true);
 	}
 
 	return MakeValue(
-		MakeShared<FCapturedIngredientC2PA>(AssetData.ParentIngredientArchive, TWeakPtr<bool>(CaptureFreshnessFlag))
+		MakeShared<FCapturedIngredientC2PA>(AssetData.ParentIngredientArchive, TWeakPtr<bool>(VersionFreshnessFlag))
 		);
 }
 
@@ -688,7 +716,7 @@ AssetProvenance::FSensitiveDataCollection FUnrealDataProvenanceC2PA::CollectSens
 	return SensitiveItemUtils::Collect(AssetData.History, SensitiveDataSettings.Get(), InCollector, InAnalyzer);
 }
 
-TValueOrError<void, AssetProvenance::FSignAndEmbedError> FUnrealDataProvenanceC2PA::SignAndEmbedTo(
+TValueOrError<AssetProvenance::FSignAndEmbedToResult, AssetProvenance::FSignAndEmbedError> FUnrealDataProvenanceC2PA::SignAndEmbedTo(
 	IFileHandle& InSourceFile,
 	IFileHandle& InDestinationFile,
 	FStringView InFormat,
@@ -701,7 +729,7 @@ TValueOrError<void, AssetProvenance::FSignAndEmbedError> FUnrealDataProvenanceC2
 	// An asset that has recorded nothing and continues nothing has no provenance to export.
 	if (AssetData.History.Actions.IsEmpty() && AssetData.ParentIngredientArchive.IsEmpty())
 	{
-		return SignAndEmbedDetail::MakeFailure<void>(AssetProvenance::ESignAndEmbedErrorCode::NoProvenance);
+		return SignAndEmbedDetail::MakeFailure<FSignAndEmbedToResult>(AssetProvenance::ESignAndEmbedErrorCode::NoProvenance);
 	}
 
 #if WITH_C2PA
@@ -710,7 +738,7 @@ TValueOrError<void, AssetProvenance::FSignAndEmbedError> FUnrealDataProvenanceC2
 		);
 	if (SensitiveData.HasError())
 	{
-		return SignAndEmbedDetail::MakeFailure<void>(SensitiveData.GetError());
+		return SignAndEmbedDetail::MakeFailure<FSignAndEmbedToResult>(SensitiveData.GetError());
 	}
 
 	// A non-verifying context, because building reads the archives this asset holds, and an archive is bound to an empty
@@ -718,7 +746,7 @@ TValueOrError<void, AssetProvenance::FSignAndEmbedError> FUnrealDataProvenanceC2
 	C2paFFI::C2paContext* const Context = C2paContextUtils::CreateWorkingStoreReadContext();
 	if (!Context)
 	{
-		return SignAndEmbedDetail::MakeFailure<void>(AssetProvenance::ESignAndEmbedErrorCode::GenericError);
+		return SignAndEmbedDetail::MakeFailure<FSignAndEmbedToResult>(AssetProvenance::ESignAndEmbedErrorCode::GenericError);
 	}
 	ON_SCOPE_EXIT { C2paFFI::c2pa_free(Context); };
 
@@ -732,7 +760,7 @@ TValueOrError<void, AssetProvenance::FSignAndEmbedError> FUnrealDataProvenanceC2
 		);
 	if (!Builder)
 	{
-		return SignAndEmbedDetail::MakeFailure<void>(AssetProvenance::ESignAndEmbedErrorCode::GenericError);
+		return SignAndEmbedDetail::MakeFailure<FSignAndEmbedToResult>(AssetProvenance::ESignAndEmbedErrorCode::GenericError);
 	}
 	ON_SCOPE_EXIT { C2paFFI::c2pa_free(Builder); };
 
@@ -742,44 +770,46 @@ TValueOrError<void, AssetProvenance::FSignAndEmbedError> FUnrealDataProvenanceC2
 	const bool bAddConvertedAction = EnumHasAnyFlags(InOptions.Flags, AssetProvenance::ESignManifestFlags::AddConvertedAction);
 	if (bAddConvertedAction && !BuiltInActions::AddExportConversionAction(*Builder))
 	{
-		return SignAndEmbedDetail::MakeFailure<void>(AssetProvenance::ESignAndEmbedErrorCode::GenericError);
+		return SignAndEmbedDetail::MakeFailure<FSignAndEmbedToResult>(AssetProvenance::ESignAndEmbedErrorCode::GenericError);
 	}
 
 	// Built from the settings as they are right now, so that fixing a bad certificate path takes effect on the next export.
 	C2paFFI::FC2paSigner* const Signer = SigningUtils::CreateSigner(SigningSettings.Get());
 	if (!Signer)
 	{
-		return SignAndEmbedDetail::MakeFailure<void>(AssetProvenance::ESignAndEmbedErrorCode::SigningNotConfigured);
+		return SignAndEmbedDetail::MakeFailure<FSignAndEmbedToResult>(AssetProvenance::ESignAndEmbedErrorCode::SigningNotConfigured);
 	}
 	ON_SCOPE_EXIT { C2paFFI::c2pa_free(Signer); };
 
-	// The conversion above went onto the builder alone: the history only changes by rolling forward below.
+	// The conversion above went onto the builder alone: the history only changes when the returned roll forward is applied.
 	if (!SigningUtils::SignAndEmbed(*Builder, *Signer, InFormat, InSourceFile, InDestinationFile))
 	{
-		return SignAndEmbedDetail::MakeFailure<void>(AssetProvenance::ESignAndEmbedErrorCode::GenericError);
+		return SignAndEmbedDetail::MakeFailure<FSignAndEmbedToResult>(AssetProvenance::ESignAndEmbedErrorCode::GenericError);
 	}
 
 	if (!EnumHasAnyFlags(InOptions.Flags, AssetProvenance::ESignManifestFlags::RollForward))
 	{
-		return MakeValue();
+		return MakeValue(FSignAndEmbedToResult{});
 	}
 
+	// While the file handles are valid: the roll forward needs the signed result read back.
 	TArray<uint8> SuccessorParent;
 	if (!SignAndEmbedDetail::CaptureExportedParent(InDestinationFile, InFormat, SuccessorParent))
 	{
-		return SignAndEmbedDetail::MakeFailure<void>(AssetProvenance::ESignAndEmbedErrorCode::GenericError);
+		return SignAndEmbedDetail::MakeFailure<FSignAndEmbedToResult>(AssetProvenance::ESignAndEmbedErrorCode::GenericError);
 	}
 
-	FAssetDataC2PA Successor = SignAndEmbedDetail::MakeSuccessor(AssetData, MoveTemp(SuccessorParent));
-	SignAndEmbedDetail::CommitSuccessor(AssetData, CaptureFreshnessFlag, MoveTemp(Successor));
-	return MakeValue();
+	TUniquePtr<FPendingRollForwardC2PA> Pending = SignAndEmbedDetail::MakePendingRollForward(
+		AssetData, VersionFreshnessFlag, MoveTemp(SuccessorParent)
+		);
+	return MakeValue(FSignAndEmbedToResult{ .PendingRollForward = MoveTemp(Pending) });
 #else
 	// The asset carries provenance, so it was recorded by a build that had the library. This one cannot sign it.
-	return SignAndEmbedDetail::MakeFailure<void>(AssetProvenance::ESignAndEmbedErrorCode::GenericError);
+	return SignAndEmbedDetail::MakeFailure<FSignAndEmbedToResult>(AssetProvenance::ESignAndEmbedErrorCode::GenericError);
 #endif
 }
 
-TValueOrError<void, AssetProvenance::FSignToSidecarError> FUnrealDataProvenanceC2PA::SignToSidecar(
+TValueOrError<AssetProvenance::FSignToSidecarResult, AssetProvenance::FSignToSidecarError> FUnrealDataProvenanceC2PA::SignToSidecar(
 	IFileHandle& InContentFile,
 	IFileHandle& OutSidecarFile,
 	FStringView InFormat,
@@ -858,13 +888,15 @@ TValueOrError<void, AssetProvenance::FSignToSidecarError> FUnrealDataProvenanceC
 		return SignToSidecarDetail::MakeFailure(ESignToSidecarErrorCode::IoError);
 	}
 
-	if (bRollForward)
+	if (!bRollForward)
 	{
-		FAssetDataC2PA Successor = SignAndEmbedDetail::MakeSuccessor(AssetData, MoveTemp(SuccessorParent));
-		SignAndEmbedDetail::CommitSuccessor(AssetData, CaptureFreshnessFlag, MoveTemp(Successor));
+		return MakeValue(FSignToSidecarResult{});
 	}
 
-	return MakeValue();
+	TUniquePtr<FPendingRollForwardC2PA> Pending = SignAndEmbedDetail::MakePendingRollForward(
+		AssetData, VersionFreshnessFlag, MoveTemp(SuccessorParent)
+		);
+	return MakeValue(FSignToSidecarResult{ .PendingRollForward = MoveTemp(Pending) });
 #else
 	// The asset carries provenance, so it was recorded by a build that had the library. This one cannot sign it.
 	return SignToSidecarDetail::MakeFailure(ESignToSidecarErrorCode::GenericError);
@@ -928,7 +960,7 @@ TValueOrError<AssetProvenance::FSignAndEmbedReport, AssetProvenance::FSignAndEmb
 
 	// Committed only now that the host holds a manifest bound to it and the check on that has passed. Everything recorded
 	// is covered by the signature, so the history is spent and what remains is the version it just became.
-	SignAndEmbedDetail::CommitSuccessor(AssetData, CaptureFreshnessFlag, MoveTemp(Attempt.Successor));
+	SignAndEmbedDetail::CommitSuccessor(AssetData, VersionFreshnessFlag, MoveTemp(Attempt.Successor));
 	return MakeValue(Attempt.Report);
 #else
 	return SignAndEmbedDetail::MakeFailure<AssetProvenance::FSignAndEmbedReport>(AssetProvenance::ESignAndEmbedErrorCode::GenericError);

@@ -50,8 +50,8 @@ public:
 	virtual bool HasUnsignedChanges() const override;
 	virtual bool HasSensitiveInfo() const override;
 	virtual AssetProvenance::FSensitiveDataCollection CollectSensitiveInfo(AssetProvenance::ISensitiveDataCollector& InCollector, const AssetProvenance::ISensitivityAnalyzer* InAnalyzer) const override;
-	virtual TValueOrError<void, AssetProvenance::FSignAndEmbedError> SignAndEmbedTo(IFileHandle& InSourceFile, IFileHandle& InDestinationFile, FStringView InFormat, const AssetProvenance::FSensitiveDataPolicy& InSensitiveData, const AssetProvenance::FSignAndEmbedToOptions& InOptions) override;
-	virtual TValueOrError<void, AssetProvenance::FSignToSidecarError> SignToSidecar(IFileHandle& InContentFile, IFileHandle& OutSidecarFile, FStringView InFormat, const AssetProvenance::FSensitiveDataPolicy& InSensitiveData, const AssetProvenance::FSignToSidecarOptions& InOptions) override;
+	virtual TValueOrError<AssetProvenance::FSignAndEmbedToResult, AssetProvenance::FSignAndEmbedError> SignAndEmbedTo(IFileHandle& InSourceFile, IFileHandle& InDestinationFile, FStringView InFormat, const AssetProvenance::FSensitiveDataPolicy& InSensitiveData, const AssetProvenance::FSignAndEmbedToOptions& InOptions) override;
+	virtual TValueOrError<AssetProvenance::FSignToSidecarResult, AssetProvenance::FSignToSidecarError> SignToSidecar(IFileHandle& InContentFile, IFileHandle& OutSidecarFile, FStringView InFormat, const AssetProvenance::FSensitiveDataPolicy& InSensitiveData, const AssetProvenance::FSignToSidecarOptions& InOptions) override;
 	virtual TValueOrError<AssetProvenance::FSignAndEmbedReport, AssetProvenance::FSignAndEmbedError> SignAndEmbedCustom(AssetProvenance::IProvenanceEmbedder& InEmbedder, const AssetProvenance::FSensitiveDataPolicy& InSensitiveData, const AssetProvenance::FSignAndEmbedCustomOptions& InOptions) override;
 	//~ End IDataProvenance Interface
 
@@ -78,12 +78,11 @@ private:
 	TAttribute<AssetProvenance::FSensitiveDataSettings> SensitiveDataSettings;
 
 	/**
-	 * True while at least one live ICapturedIngredient still describes AssetData.ParentIngredientArchive's current
-	 * contents. Null until CaptureAsIngredient allocates it, and reset (after being flipped false) the moment an edit
-	 * or this object's own destruction would make existing captures stale. A fresh one is allocated on the next
-	 * capture, so captures made before and after that point never share a flag.
+	 * True while the current version is still current: captured ingredients and pending roll forwards taken from it are still valid.
+	 * Null until a capture or a pending roll forward needs it. Flipped false and reset by every recorded change, every roll forward, and this
+	 * object's destruction. A fresh one is allocated on the next need, so holders from before and after never share a flag.
 	 */
-	TSharedPtr<bool> CaptureFreshnessFlag;
+	TSharedPtr<bool> VersionFreshnessFlag;
 
 	/** Reads every version of the asset, the work-in-progress manifest included. Also what ReadWorkingManifest goes through. */
 	FWorkingStoreReaderC2PA ManifestReader;

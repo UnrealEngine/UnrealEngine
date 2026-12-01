@@ -8,7 +8,7 @@
 #include "Provenance/Settings/ProvenanceSettings.h"
 #include "Provenance/Settings/SensitiveDataSettingsUtils.h"
 #include "Sensitivity/Data/SensitiveDataServiceRef.h"
-#include "Sensitivity/Data/UnrealAssetStorageArgs.h"
+#include "Sensitivity/Data/SensitiveDataStorageArgs.h"
 #include "Sensitivity/Interface/ISensitiveDataStorageService.h"
 
 namespace UE::AssetProvenance::SensitiveSigningSessionUtilsDetail
@@ -16,7 +16,7 @@ namespace UE::AssetProvenance::SensitiveSigningSessionUtilsDetail
 static TValueOrError<TUniquePtr<FSensitiveSigningSession>, ESensitiveSigningError> BeginStoringWithService(
 	const IDataProvenance& InProvenance,
 	const Sensitivity::FSensitiveDataServiceRef& InService,
-	const Sensitivity::FUnrealAssetStorageArgs& InStorageArgs
+	const Sensitivity::FSensitiveDataStorageArgs& InStorageArgs
 	)
 {
 	const auto MakeWriter = [&InService, &InStorageArgs]()
@@ -100,7 +100,7 @@ static TValueOrError<TUniquePtr<FSensitiveSigningSession>, ESensitiveSigningErro
 namespace UE::AssetProvenance::SensitiveSigningSessionUtils
 {
 TValueOrError<TUniquePtr<FSensitiveSigningSession>, ESensitiveSigningError> BeginWithProjectSettings(
-	const IDataProvenance& InProvenance, const Sensitivity::FUnrealAssetStorageArgs& InStorageArgs
+	const IDataProvenance& InProvenance, const Sensitivity::FSensitiveDataStorageArgs& InStorageArgs
 	)
 {
 	using namespace Sensitivity;
