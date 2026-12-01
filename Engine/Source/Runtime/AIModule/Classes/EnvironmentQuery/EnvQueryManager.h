@@ -16,6 +16,7 @@
 
 class UEnvQuery;
 class UEnvQueryManager;
+class UEnvQueryItemType_ObjectBase;
 class UEnvQueryOption;
 class UEnvQueryTest;
 class UWorld;
@@ -284,6 +285,24 @@ class UEnvQueryManager : public UAISubsystem, public FSelfRegisteringExec
 	AIMODULE_API void UnregisterActiveWrapper(UEnvQueryInstanceBlueprintWrapper& Wrapper);
 
 	static AIMODULE_API void SetAllowTimeSlicing(bool bAllowTimeSlicing);
+
+	/**
+	 * Declares the item type that describes queriers of QuerierBaseClass (and its subclasses).
+	 * Registering a class again replaces its item type. Game thread only.
+	 * ItemType must be a native class; the registry keeps it until UnregisterQuerierItemType, so a module
+	 * that registers an item type must unregister it before it unloads.
+	 * AActor is registered with UEnvQueryItemType_Actor by default.
+	 */
+	static AIMODULE_API void RegisterQuerierItemType(const UClass* QuerierBaseClass, TSubclassOf<UEnvQueryItemType_ObjectBase> ItemType);
+
+	/** Removes the item type registered for exactly QuerierBaseClass. Game thread only. */
+	static AIMODULE_API void UnregisterQuerierItemType(const UClass* QuerierBaseClass);
+
+	/**
+	 * Item type for the querier, from the registration of the most derived class the querier is a child of.
+	 * Returns null when the querier is null or no registered class matches. Game thread only.
+	 */
+	static AIMODULE_API const UEnvQueryItemType_ObjectBase* FindQuerierItemType(const UObject* Querier);
 
 	/** Configure config variables during runtime */
 	AIMODULE_API void Configure(const FEnvQueryManagerConfig& NewConfig);

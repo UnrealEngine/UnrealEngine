@@ -3,8 +3,9 @@
 #include "EnvironmentQuery/Generators/EnvQueryGenerator_OnCircle.h"
 #include "GameFramework/Actor.h"
 #include "EnvironmentQuery/Items/EnvQueryItemType_VectorBase.h"
-#include "EnvironmentQuery/Items/EnvQueryItemType_ActorBase.h"
+#include "EnvironmentQuery/Items/EnvQueryItemType_ObjectBase.h"
 #include "VisualLogger/VisualLogger.h"
+#include "EnvironmentQuery/EnvQueryManager.h"
 #include "EnvironmentQuery/Contexts/EnvQueryContext_Querier.h"
 #include "EnvironmentQuery/Items/EnvQueryItemType_Point.h"
 #include "EnvironmentQuery/EnvQueryTraceHelpers.h"
@@ -62,10 +63,34 @@ FVector UEnvQueryGenerator_OnCircle::CalcDirection(FEnvQueryInstance& QueryInsta
 	{
 		// Try to use the Querier rotation for arc direction if it has one (by default).  If not, we're already
 		// initialized (above) to a stable rotational direction.
-		AActor* QuerierActor = Cast<AActor>(Querier);
-		if (QuerierActor != nullptr)
+		bool bHasQuerierFacing = false;
+		if (const UEnvQueryItemType_ObjectBase* QuerierItemType = UEnvQueryManager::FindQuerierItemType(Querier))
 		{
-			Direction = QuerierActor->GetActorForwardVector();
+			FVector QuerierForward = FVector::ForwardVector;
+			if (QuerierItemType->GetObjectForward(*Querier, QuerierForward))
+			{
+				// Points are placed at Direction * Radius, so a hook that returns a non-unit vector would move them.
+				// A vector that is already normalized is kept as is so actor queriers give the same result as before.
+				if (!QuerierForward.IsNormalized())
+				{
+					QuerierForward = QuerierForward.GetSafeNormal();
+				}
+
+				if (!QuerierForward.IsZero())
+				{
+					Direction = QuerierForward;
+					bHasQuerierFacing = true;
+				}
+			}
+		}
+
+		if (!bHasQuerierFacing)
+		{
+			if (const AActor* QuerierActor = Cast<AActor>(Querier))
+			{
+				Direction = QuerierActor->GetActorForwardVector();
+				bHasQuerierFacing = true;
+			}
 		}
 
 		if (ArcDirection.DirMode == EEnvDirection::TwoPoints)
@@ -81,7 +106,7 @@ FVector UEnvQueryGenerator_OnCircle::CalcDirection(FEnvQueryInstance& QueryInsta
 			}
 			else
 			{
-				if (QuerierActor != NULL)
+				if (bHasQuerierFacing)
 				{
 					UE_VLOG(Querier, LogEQS, Warning,
 						TEXT("UEnvQueryGenerator_OnCircle::CalcDirection failed to calc direction in %s. Using querier facing."),
@@ -106,7 +131,7 @@ FVector UEnvQueryGenerator_OnCircle::CalcDirection(FEnvQueryInstance& QueryInsta
 			}
 			else
 			{
-				if (QuerierActor != NULL)
+				if (bHasQuerierFacing)
 				{
 					UE_VLOG(Querier, LogEQS, Warning, TEXT("UEnvQueryGenerator_OnCircle::CalcDirection failed to calc direction in %s. Using querier facing."), *QueryInstance.QueryName);
 				}
@@ -197,22 +222,21 @@ void UEnvQueryGenerator_OnCircle::GenerateItems(FEnvQueryInstance& QueryInstance
 		UEnvQueryItemType_VectorBase* DefTypeOb = (UEnvQueryItemType_VectorBase*)ContextData.ValueType->GetDefaultObject();
 		const uint16 DefTypeValueSize = DefTypeOb->GetValueSize();
 
-		TArray<AActor*> ContextActorsToIgnoreWhenGeneratingCircle;
+		FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(EnvQueryTrace), TraceData.bTraceComplex);
 		if (bIgnoreAnyContextActorsWhenGeneratingCircle)
 		{
-			UEnvQueryItemType_ActorBase* DefEnvQueryActorBaseItemTypeOb = Cast<UEnvQueryItemType_ActorBase>(ContextData.ValueType->GetDefaultObject());
-			if (DefEnvQueryActorBaseItemTypeOb != nullptr)
+			const UEnvQueryItemType_ObjectBase* DefEnvQueryObjectBaseItemTypeOb = Cast<UEnvQueryItemType_ObjectBase>(ContextData.ValueType->GetDefaultObject());
+			if (DefEnvQueryObjectBaseItemTypeOb != nullptr)
 			{
-				uint8* ActorRawData = ContextData.RawData.GetData();
+				const uint8* ObjectRawData = ContextData.RawData.GetData();
 
 				for (int32 ValueIndex = 0; ValueIndex < ContextData.NumValues; ValueIndex++)
 				{
-					AActor* Actor = DefEnvQueryActorBaseItemTypeOb->GetActor(ActorRawData);
-					if (Actor)
+					if (const UObject* Object = DefEnvQueryObjectBaseItemTypeOb->GetItemObject(ObjectRawData))
 					{
-						ContextActorsToIgnoreWhenGeneratingCircle.Add(Actor);
+						DefEnvQueryObjectBaseItemTypeOb->AddObjectToIgnoreList(*Object, TraceParams);
 					}
-					ActorRawData += DefTypeValueSize;
+					ObjectRawData += DefTypeValueSize;
 				}
 			}
 		}
@@ -223,7 +247,7 @@ void UEnvQueryGenerator_OnCircle::GenerateItems(FEnvQueryInstance& QueryInstance
 		for (int32 ValueIndex = 0; ValueIndex < ContextData.NumValues; ValueIndex++)
 		{
 			const FVector ContextItemLocation = DefTypeOb->GetItemLocation(RawData) + CircleCenterOffset;
-			GenerateItemsForCircle(RawData, DefTypeOb, ContextItemLocation, StartDirection, ContextActorsToIgnoreWhenGeneratingCircle, StepsCount, AngleStep, QueryInstance);
+			GenerateItemsForCircle(RawData, DefTypeOb, ContextItemLocation, StartDirection, TraceParams, StepsCount, AngleStep, QueryInstance);
 
 			RawData += DefTypeValueSize;
 		}
@@ -233,6 +257,17 @@ void UEnvQueryGenerator_OnCircle::GenerateItems(FEnvQueryInstance& QueryInstance
 void UEnvQueryGenerator_OnCircle::GenerateItemsForCircle(uint8* ContextRawData, UEnvQueryItemType* ContextItemType,
 	const FVector& CenterLocation, const FVector& StartDirection, 
 	const TArray<AActor*>& IgnoredActors,
+	int32 StepsCount, float AngleStep, FEnvQueryInstance& OutQueryInstance) const
+{
+	FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(EnvQueryTrace), TraceData.bTraceComplex);
+	TraceParams.AddIgnoredActors(IgnoredActors);
+
+	GenerateItemsForCircle(ContextRawData, ContextItemType, CenterLocation, StartDirection, TraceParams, StepsCount, AngleStep, OutQueryInstance);
+}
+
+void UEnvQueryGenerator_OnCircle::GenerateItemsForCircle(uint8* ContextRawData, UEnvQueryItemType* ContextItemType,
+	const FVector& CenterLocation, const FVector& StartDirection,
+	const FCollisionQueryParams& TraceParams,
 	int32 StepsCount, float AngleStep, FEnvQueryInstance& OutQueryInstance) const
 {
 	TArray<FNavLocation> ItemCandidates;
@@ -259,7 +294,7 @@ void UEnvQueryGenerator_OnCircle::GenerateItemsForCircle(uint8* ContextRawData, 
 		case EEnvQueryTrace::GeometryByChannel:
 		case EEnvQueryTrace::GeometryByProfile:
 		{
-			FEQSHelpers::RunPhysRaycasts(OutQueryInstance.World, TraceData, CenterLocation, ItemCandidates, IgnoredActors);
+			FEQSHelpers::RunPhysRaycasts(OutQueryInstance.World, TraceData, CenterLocation, ItemCandidates, TraceParams);
 			break;
 		}
 
@@ -269,7 +304,7 @@ void UEnvQueryGenerator_OnCircle::GenerateItemsForCircle(uint8* ContextRawData, 
 			const UObject* Querier = OutQueryInstance.Owner.Get();
 			if (NavData && Querier)
 			{
-				FEQSHelpers::RunRaycastsOnNavHitOnlyWalls(*NavData, *Querier, TraceData, CenterLocation, ItemCandidates, IgnoredActors);
+				FEQSHelpers::RunRaycastsOnNavHitOnlyWalls(*NavData, *Querier, TraceData, CenterLocation, ItemCandidates, TraceParams);
 			}
 		}
 			break;

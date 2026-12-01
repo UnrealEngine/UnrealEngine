@@ -22,10 +22,12 @@ class UBlackboardData;
 class UEnvQuery;
 class UEnvQueryGenerator;
 class UEnvQueryItemType_ActorBase;
+class UEnvQueryItemType_ObjectBase;
 class UEnvQueryItemType_VectorBase;
 class UEnvQueryTest;
 class UNavigationQueryFilter;
 class UNavigationSystemV1;
+struct FCollisionQueryParams;
 struct FEnvQueryInstance;
 
 AIMODULE_API DECLARE_LOG_CATEGORY_EXTERN(LogEQS, Display, All);
@@ -537,6 +539,8 @@ public:
 
 	/** item accessors for basic types */
 	AIMODULE_API AActor* GetItemAsActor(int32 Index) const;
+	/** Object stored in the item, for item types derived from UEnvQueryItemType_ObjectBase (actor items included). Null otherwise. */
+	AIMODULE_API UObject* GetItemAsObject(int32 Index) const;
 	AIMODULE_API FVector GetItemAsLocation(int32 Index) const;
 	AIMODULE_API FTransform GetItemAsTransform(int32 Index) const;
 
@@ -552,6 +556,8 @@ public:
 
 	/** note that this function does not strip out the null-actors to not mess up results of GetItemScore(Index) calls*/
 	AIMODULE_API void GetAllAsActors(TArray<AActor*>& OutActors) const;
+	/** Same as GetAllAsActors for item types derived from UEnvQueryItemType_ObjectBase. Null objects are kept. */
+	AIMODULE_API void GetAllAsObjects(TArray<UObject*>& OutObjects) const;
 	AIMODULE_API void GetAllAsLocations(TArray<FVector>& OutLocations) const;
 	AIMODULE_API void GetAllAsTransforms(TArray<FTransform>& OutTransforms) const;
 
@@ -870,6 +876,10 @@ struct FEnvQueryInstance : public FEnvQueryResult
 	UPROPERTY(transient)
 	TObjectPtr<UEnvQueryItemType_ActorBase> ItemTypeActorCDO;
 
+	/** item type's CDO for object tests (actor item types included) */
+	UPROPERTY(transient)
+	TObjectPtr<UEnvQueryItemType_ObjectBase> ItemTypeObjectCDO;
+
 	AIMODULE_API FEnvQueryInstance();
 	AIMODULE_API FEnvQueryInstance(const FEnvQueryInstance& Other);
 	AIMODULE_API ~FEnvQueryInstance();
@@ -886,7 +896,12 @@ struct FEnvQueryInstance : public FEnvQueryResult
 	AIMODULE_API bool PrepareContext(UClass* Context, TArray<FRotator>& Data);
 	/** helpers for reading actor data from context */
 	AIMODULE_API bool PrepareContext(UClass* Context, TArray<AActor*>& Data);
-	
+	/** helpers for reading object data from context (contexts with an UEnvQueryItemType_ObjectBase value type) */
+	AIMODULE_API bool PrepareContext(UClass* Context, TArray<UObject*>& Data);
+
+	/** Adds every object of the context to the ignore list of a scene query, through the context value type. */
+	AIMODULE_API void AddContextToIgnoreList(UClass* Context, FCollisionQueryParams& InOutParams);
+
 	bool IsInSingleItemFinalSearch() const { return !!bPassOnSingleResult; }
 	/** check if current test can batch its calculations */
 	bool CanBatchTest() const { return !IsInSingleItemFinalSearch(); }

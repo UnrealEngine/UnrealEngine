@@ -6,8 +6,10 @@
 #include "NavigationData.h"
 #include "NavigationSystem.h"
 #include "NavFilters/NavigationQueryFilter.h"
+#include "EnvironmentQuery/Items/EnvQueryItemType_ObjectBase.h"
 #include "EnvironmentQuery/Items/EnvQueryItemType_VectorBase.h"
 #include "EnvironmentQuery/Contexts/EnvQueryContext_Querier.h"
+#include "EnvironmentQuery/EnvQueryManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EnvQueryTest_Pathfinding)
 
@@ -234,6 +236,18 @@ float UEnvQueryTest_Pathfinding::FindPathLengthTo(const FVector& ItemPos, const 
 // Deprecated
 ANavigationData* UEnvQueryTest_Pathfinding::FindNavigationData(UNavigationSystemV1& NavSys, UObject* Owner) const
 {
+	if (Owner != nullptr)
+	{
+		if (const UEnvQueryItemType_ObjectBase* QuerierItemType = UEnvQueryManager::FindQuerierItemType(Owner))
+		{
+			// This deprecated function returns a mutable pointer; the item type hook returns a const one.
+			if (const ANavigationData* NavData = QuerierItemType->FindNavigationData(NavSys, *Owner))
+			{
+				return const_cast<ANavigationData*>(NavData);
+			}
+		}
+	}
+
 	INavAgentInterface* NavAgent = Cast<INavAgentInterface>(Owner);
 	if (NavAgent)
 	{

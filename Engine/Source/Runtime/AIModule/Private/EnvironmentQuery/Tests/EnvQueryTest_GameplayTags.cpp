@@ -3,7 +3,7 @@
 #include "EnvironmentQuery/Tests/EnvQueryTest_GameplayTags.h"
 
 #include "GameFramework/Actor.h"
-#include "EnvironmentQuery/Items/EnvQueryItemType_ActorBase.h"
+#include "EnvironmentQuery/Items/EnvQueryItemType_ObjectBase.h"
 #include "BehaviorTree/BTNode.h"
 #include "GameplayTagAssetInterface.h"
 #include "UObject/ObjectSaveContext.h"
@@ -17,9 +17,8 @@ UEnvQueryTest_GameplayTags::UEnvQueryTest_GameplayTags(const FObjectInitializer&
 	SetWorkOnFloatValues(false);
 	bUpdatedToUseQuery = false;
 
-	// To search for GameplayTags, currently we require the item type to be an actor.  Certainly it must at least be a
-	// class of some sort to be able to find the interface required.
-	ValidItemType = UEnvQueryItemType_ActorBase::StaticClass();
+	// Items must hold an object; the item type reads the tags of that object.
+	ValidItemType = UEnvQueryItemType_ObjectBase::StaticClass();
 	
 	bRejectIncompatibleItems = false;
 }
@@ -71,6 +70,7 @@ void UEnvQueryTest_GameplayTags::PostLoad()
 	Super::PostLoad();
 }
 
+// RunTest no longer calls this: it reads the tags through the item type. Kept for derived classes and external callers.
 bool UEnvQueryTest_GameplayTags::SatisfiesTest(const IGameplayTagAssetInterface* ItemGameplayTagAssetInterface) const
 {
 	// Currently we're requiring that the test only be run on items that implement the interface.  In theory, we could
@@ -102,16 +102,14 @@ void UEnvQueryTest_GameplayTags::RunTest(FEnvQueryInstance& QueryInstance) const
 	// loop through all items
 	for (FEnvQueryInstance::ItemIterator It(this, QueryInstance); It; ++It)
 	{
-		const AActor* ItemActor = GetItemActor(QueryInstance, It.GetIndex());
-		const IGameplayTagAssetInterface* GameplayTagAssetInterface = Cast<const IGameplayTagAssetInterface>(ItemActor);
-		if (bSearchComponentsForTags && GameplayTagAssetInterface == nullptr)
+		// A gone item object has no tag source, so it goes to the incompatible branch.
+		const UObject* ItemObject = GetItemObject(QueryInstance, It.GetIndex());
+		FGameplayTagContainer OwnedGameplayTags;
+		if (ItemObject != nullptr
+			&& QueryInstance.ItemTypeObjectCDO
+			&& QueryInstance.ItemTypeObjectCDO->GetObjectGameplayTags(*ItemObject, bSearchComponentsForTags, OwnedGameplayTags))
 		{
-			GameplayTagAssetInterface = ItemActor->FindComponentByInterface<const IGameplayTagAssetInterface>();
-		}
-
-		if (GameplayTagAssetInterface)
-		{
-			bool bSatisfiesTest = SatisfiesTest(GameplayTagAssetInterface);
+			const bool bSatisfiesTest = OwnedGameplayTags.MatchesQuery(TagQueryToMatch);
 
 			// bWantsValid is the basically the opposite of bInverseCondition in BTDecorator.  Possibly we should
 			// rename to make these more consistent.

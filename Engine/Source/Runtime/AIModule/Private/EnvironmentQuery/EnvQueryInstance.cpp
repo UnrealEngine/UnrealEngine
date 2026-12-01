@@ -8,6 +8,7 @@
 #include "EnvironmentQuery/EnvQueryTypes.h"
 #include "EnvironmentQuery/Items/EnvQueryItemType_VectorBase.h"
 #include "EnvironmentQuery/Items/EnvQueryItemType_ActorBase.h"
+#include "EnvironmentQuery/Items/EnvQueryItemType_ObjectBase.h"
 #include "EnvironmentQuery/EnvQueryTest.h"
 #include "EnvironmentQuery/EnvQueryGenerator.h"
 #include "EnvironmentQuery/EnvQueryManager.h"
@@ -287,6 +288,61 @@ bool FEnvQueryInstance::PrepareContext(UClass* Context, TArray<AActor*>& Data)
 	}
 
 	return Data.Num() > 0;
+}
+
+bool FEnvQueryInstance::PrepareContext(UClass* Context, TArray<UObject*>& Data)
+{
+	if (Context == nullptr)
+	{
+		return false;
+	}
+
+	FEnvQueryContextData ContextData;
+	const bool bSuccess = PrepareContext(Context, ContextData);
+
+	if (bSuccess && ContextData.ValueType && ContextData.ValueType->IsChildOf(UEnvQueryItemType_ObjectBase::StaticClass()))
+	{
+		const UEnvQueryItemType_ObjectBase* DefTypeOb = ContextData.ValueType->GetDefaultObject<UEnvQueryItemType_ObjectBase>();
+		const uint16 DefTypeValueSize = DefTypeOb->GetValueSize();
+		const uint8* ContextRawData = ContextData.RawData.GetData();
+
+		Data.Reserve(Data.Num() + ContextData.NumValues);
+		for (int32 ValueIndex = 0; ValueIndex < ContextData.NumValues; ValueIndex++)
+		{
+			if (UObject* Object = DefTypeOb->GetItemObject(ContextRawData))
+			{
+				Data.Add(Object);
+			}
+			ContextRawData += DefTypeValueSize;
+		}
+	}
+
+	return Data.Num() > 0;
+}
+
+void FEnvQueryInstance::AddContextToIgnoreList(UClass* Context, FCollisionQueryParams& InOutParams)
+{
+	if (Context == nullptr)
+	{
+		return;
+	}
+
+	FEnvQueryContextData ContextData;
+	if (PrepareContext(Context, ContextData) && ContextData.ValueType && ContextData.ValueType->IsChildOf(UEnvQueryItemType_ObjectBase::StaticClass()))
+	{
+		const UEnvQueryItemType_ObjectBase* DefTypeOb = ContextData.ValueType->GetDefaultObject<UEnvQueryItemType_ObjectBase>();
+		const uint16 DefTypeValueSize = DefTypeOb->GetValueSize();
+		const uint8* ContextRawData = ContextData.RawData.GetData();
+
+		for (int32 ValueIndex = 0; ValueIndex < ContextData.NumValues; ValueIndex++)
+		{
+			if (const UObject* Object = DefTypeOb->GetItemObject(ContextRawData))
+			{
+				DefTypeOb->AddObjectToIgnoreList(*Object, InOutParams);
+			}
+			ContextRawData += DefTypeValueSize;
+		}
+	}
 }
 
 void FEnvQueryInstance::ExecuteOneStep(double TimeLimit)
@@ -911,6 +967,9 @@ void FEnvQueryInstance::FinalizeGeneration()
 
 	ItemTypeActorCDO = (ItemType && ItemType->IsChildOf(UEnvQueryItemType_ActorBase::StaticClass())) ?
 		ItemType->GetDefaultObject<UEnvQueryItemType_ActorBase>() : NULL;
+
+	ItemTypeObjectCDO = (ItemType && ItemType->IsChildOf(UEnvQueryItemType_ObjectBase::StaticClass())) ?
+		ItemType->GetDefaultObject<UEnvQueryItemType_ObjectBase>() : nullptr;
 }
 
 void FEnvQueryInstance::FinalizeTest()

@@ -3,6 +3,7 @@
 #include "EnvironmentQuery/EnvQueryTest.h"
 #include "EnvironmentQuery/Contexts/EnvQueryContext_Item.h"
 #include "EnvironmentQuery/Items/EnvQueryItemType_ActorBase.h"
+#include "EnvironmentQuery/Items/EnvQueryItemType_ObjectBase.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EnvQueryTest)
 
@@ -189,6 +190,13 @@ AActor* UEnvQueryTest::GetItemActor(FEnvQueryInstance& QueryInstance, int32 Item
 	return QueryInstance.ItemTypeActorCDO ?
 		QueryInstance.ItemTypeActorCDO->GetActor(QueryInstance.RawData.GetData() + QueryInstance.Items[ItemIndex].DataOffset) :
 		NULL;
+}
+
+UObject* UEnvQueryTest::GetItemObject(FEnvQueryInstance& QueryInstance, int32 ItemIndex) const
+{
+	return QueryInstance.ItemTypeObjectCDO ?
+		QueryInstance.ItemTypeObjectCDO->GetItemObject(QueryInstance.RawData.GetData() + QueryInstance.Items[ItemIndex].DataOffset) :
+		nullptr;
 }
 
 void UEnvQueryTest::PostLoad()

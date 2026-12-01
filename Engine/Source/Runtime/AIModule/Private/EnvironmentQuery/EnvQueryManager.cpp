@@ -13,6 +13,8 @@
 #include "EnvironmentQuery/EnvQueryOption.h"
 #include "EnvironmentQuery/EQSTestingPawn.h"
 #include "EnvironmentQuery/EnvQueryDebugHelpers.h"
+#include "EnvironmentQuery/Items/EnvQueryItemType_Actor.h"
+#include "EnvironmentQuery/Items/EnvQueryItemType_ObjectBase.h"
 #include "BehaviorTree/BlackboardComponent.h"
 #include "BehaviorTree/Blackboard/BlackboardKeyType_Float.h"
 #include "BehaviorTree/Blackboard/BlackboardKeyType_Int.h"
@@ -69,6 +71,32 @@ DEFINE_STAT(STAT_AI_EQS_Debug_StoreStats);
 	TMap<FName, FEQSDebugger::FStatsInfo> UEnvQueryManager::DebuggerStats;
 #endif
 
+namespace UE::AI::EQS::Private
+{
+	struct FQuerierItemTypeEntry
+	{
+		TWeakObjectPtr<const UClass> QuerierBaseClass;
+		/** Native class only (checked at registration): native classes are never garbage collected, so a plain pointer stays valid until UnregisterQuerierItemType. */
+		const UClass* ItemTypeClass = nullptr;
+	};
+
+	struct FQuerierItemTypeRegistry
+	{
+		TArray<FQuerierItemTypeEntry> Entries;
+	};
+
+	/** Returns the registry. The engine defaults are added on first use so they do not depend on module or world startup order. */
+	FQuerierItemTypeRegistry& GetQuerierItemTypeRegistry()
+	{
+		static FQuerierItemTypeRegistry Registry = []()
+		{
+			FQuerierItemTypeRegistry DefaultRegistry;
+			DefaultRegistry.Entries.Add({ AActor::StaticClass(), UEnvQueryItemType_Actor::StaticClass() });
+			return DefaultRegistry;
+		}();
+		return Registry;
+	}
+}
 
 //////////////////////////////////////////////////////////////////////////
 // FEnvQueryRequest
@@ -1142,6 +1170,76 @@ void UEnvQueryManager::OnBlueprintCompiled()
 	LocalContextMap.Reset();
 }
 #endif // WITH_EDITOR
+
+void UEnvQueryManager::RegisterQuerierItemType(const UClass* QuerierBaseClass, TSubclassOf<UEnvQueryItemType_ObjectBase> ItemType)
+{
+	check(IsInGameThread());
+	if (QuerierBaseClass == nullptr || ItemType == nullptr)
+	{
+		UE_LOGF(LogEQS, Warning, "RegisterQuerierItemType: ignored a registration with a null querier class or item type.");
+		return;
+	}
+
+	if (!ensureMsgf(ItemType->HasAnyClassFlags(CLASS_Native), TEXT("RegisterQuerierItemType: item type %s is not a native class and is ignored."), *ItemType->GetName()))
+	{
+		return;
+	}
+
+	UE::AI::EQS::Private::FQuerierItemTypeRegistry& Registry = UE::AI::EQS::Private::GetQuerierItemTypeRegistry();
+	UE::AI::EQS::Private::FQuerierItemTypeEntry* ExistingEntry = Registry.Entries.FindByPredicate(
+		[QuerierBaseClass](const UE::AI::EQS::Private::FQuerierItemTypeEntry& Entry)
+		{
+			return Entry.QuerierBaseClass.Get() == QuerierBaseClass;
+		});
+
+	if (ExistingEntry != nullptr)
+	{
+		ExistingEntry->ItemTypeClass = ItemType.Get();
+	}
+	else
+	{
+		Registry.Entries.Add({ QuerierBaseClass, ItemType.Get() });
+	}
+}
+
+void UEnvQueryManager::UnregisterQuerierItemType(const UClass* QuerierBaseClass)
+{
+	check(IsInGameThread());
+	UE::AI::EQS::Private::FQuerierItemTypeRegistry& Registry = UE::AI::EQS::Private::GetQuerierItemTypeRegistry();
+	// Also drops entries whose querier classes were unloaded.
+	Registry.Entries.RemoveAll(
+		[QuerierBaseClass](const UE::AI::EQS::Private::FQuerierItemTypeEntry& Entry)
+		{
+			return !Entry.QuerierBaseClass.IsValid() || Entry.QuerierBaseClass.Get() == QuerierBaseClass;
+		});
+}
+
+const UEnvQueryItemType_ObjectBase* UEnvQueryManager::FindQuerierItemType(const UObject* Querier)
+{
+	check(IsInGameThread());
+	if (Querier == nullptr)
+	{
+		return nullptr;
+	}
+
+	const UClass* QuerierClass = Querier->GetClass();
+	const UClass* BestBaseClass = nullptr;
+	const UClass* BestItemTypeClass = nullptr;
+	for (const UE::AI::EQS::Private::FQuerierItemTypeEntry& Entry : UE::AI::EQS::Private::GetQuerierItemTypeRegistry().Entries)
+	{
+		const UClass* BaseClass = Entry.QuerierBaseClass.Get();
+		const UClass* ItemTypeClass = Entry.ItemTypeClass;
+		if (BaseClass != nullptr && ItemTypeClass != nullptr
+			&& QuerierClass->IsChildOf(BaseClass)
+			&& (BestBaseClass == nullptr || BaseClass->IsChildOf(BestBaseClass)))
+		{
+			BestBaseClass = BaseClass;
+			BestItemTypeClass = ItemTypeClass;
+		}
+	}
+
+	return BestItemTypeClass ? BestItemTypeClass->GetDefaultObject<UEnvQueryItemType_ObjectBase>() : nullptr;
+}
 
 //----------------------------------------------------------------------//
 // Exec functions (i.e. console commands)

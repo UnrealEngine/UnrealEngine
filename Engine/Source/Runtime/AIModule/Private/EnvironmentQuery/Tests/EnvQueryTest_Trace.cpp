@@ -5,6 +5,8 @@
 #include "CollisionQueryParams.h"
 #include "WorldCollision.h"
 #include "Engine/World.h"
+#include "Misc/Optional.h"
+#include "EnvironmentQuery/Items/EnvQueryItemType_ObjectBase.h"
 #include "EnvironmentQuery/Items/EnvQueryItemType_VectorBase.h"
 #include "EnvironmentQuery/Contexts/EnvQueryContext_Querier.h"
 #include "VisualLogger/VisualLogger.h"
@@ -93,14 +95,19 @@ namespace EnvQueryTest_Trace_Helpers
 		for (FEnvQueryInstance::ItemIterator It(&Query, QueryInstance); It; ++It)
 		{
 			const FVector ItemLocation = Query.GetItemLocation(QueryInstance, It.GetIndex()) + FVector(0, 0, ItemZ);
-			AActor* ItemActor = Query.GetItemActor(QueryInstance, It.GetIndex());
-
-			FCollisionQueryParams PerItemTraceParams(TraceParams);
-			PerItemTraceParams.AddIgnoredActor(ItemActor);
+			// The params are copied only for items that add an object to the ignore list.
+			TOptional<FCollisionQueryParams> PerItemTraceParams;
+			const UObject* ItemObject = QueryInstance.ItemTypeObjectCDO ? Query.GetItemObject(QueryInstance, It.GetIndex()) : nullptr;
+			if (ItemObject != nullptr && QueryInstance.ItemTypeObjectCDO)
+			{
+				PerItemTraceParams.Emplace(TraceParams);
+				QueryInstance.ItemTypeObjectCDO->AddObjectToIgnoreList(*ItemObject, PerItemTraceParams.GetValue());
+			}
+			const FCollisionQueryParams& ItemTraceParams = PerItemTraceParams.IsSet() ? PerItemTraceParams.GetValue() : TraceParams;
 
 			for (int32 ContextIndex = 0; ContextIndex < ContextLocations.Num(); ContextIndex++)
 			{
-				const bool bHit = TraceShapeWithDir<bTraceToItem, Shape>(ItemLocation, ContextLocations[ContextIndex], QueryInstance.World, TraceCollisionChannel, PerItemTraceParams, TraceExtent, ResponseParams);
+				const bool bHit = TraceShapeWithDir<bTraceToItem, Shape>(ItemLocation, ContextLocations[ContextIndex], QueryInstance.World, TraceCollisionChannel, ItemTraceParams, TraceExtent, ResponseParams);
 				It.SetScore(TestPurpose, FilterType, bHit, bWantsHit);
 			}
 		}
@@ -138,11 +145,7 @@ void UEnvQueryTest_Trace::RunTest(FEnvQueryInstance& QueryInstance) const
 
 	FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(EnvQueryTrace), TraceData.bTraceComplex);
 
-	TArray<AActor*> IgnoredActors;
-	if (QueryInstance.PrepareContext(Context, IgnoredActors))
-	{
-		TraceParams.AddIgnoredActors(IgnoredActors);
-	}
+	QueryInstance.AddContextToIgnoreList(Context, TraceParams);
 
 	switch (TraceData.TraceShape)
 	{

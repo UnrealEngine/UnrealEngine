@@ -5,6 +5,8 @@
 #include "CollisionQueryParams.h"
 #include "WorldCollision.h"
 #include "Engine/World.h"
+#include "Misc/Optional.h"
+#include "EnvironmentQuery/Items/EnvQueryItemType_ObjectBase.h"
 #include "EnvironmentQuery/Items/EnvQueryItemType_VectorBase.h"
 #include "EnvironmentQuery/Contexts/EnvQueryContext_Querier.h"
 
@@ -53,22 +55,29 @@ void UEnvQueryTest_Overlap::RunTest(FEnvQueryInstance& QueryInstance) const
 	typedef bool(UEnvQueryTest_Overlap::*FRunOverlapSignature)(const FVector&, const FCollisionShape&, const TArray<AActor*>&, UWorld*, enum ECollisionChannel, const FCollisionQueryParams&) const;
 	FRunOverlapSignature OverlapFunc = (OverlapData.bOnlyBlockingHits ? (FRunOverlapSignature)&UEnvQueryTest_Overlap::RunOverlapBlocking : (FRunOverlapSignature)&UEnvQueryTest_Overlap::RunOverlap);
 
-	TArray<AActor*> IgnoredActors;
 	if (OverlapData.bSkipOverlapQuerier)
 	{
-		QueryInstance.PrepareContext(UEnvQueryContext_Querier::StaticClass(), IgnoredActors);
+		QueryInstance.AddContextToIgnoreList(UEnvQueryContext_Querier::StaticClass(), OverlapParams);
 	}
 
+	// Ignored objects go through the item type hooks, so the actor list passed to the overlap functions stays empty.
+	const TArray<AActor*> NoIgnoredActors;
 	for (FEnvQueryInstance::ItemIterator It(this, QueryInstance); It; ++It)
 	{
 		const FVector ItemLocation = GetItemLocation(QueryInstance, It.GetIndex());
-		AActor* ItemActor = GetItemActor(QueryInstance, It.GetIndex());
-		IgnoredActors.Push(ItemActor);
 
-		const bool bHit = (this->*OverlapFunc)(ItemLocation + OverlapData.ShapeOffset, CollisionShape, IgnoredActors, QueryInstance.World, OverlapCollisionChannel, OverlapParams);
+		// The params are copied only for items that add an object to the ignore list.
+		TOptional<FCollisionQueryParams> PerItemOverlapParams;
+		const UObject* ItemObject = QueryInstance.ItemTypeObjectCDO ? GetItemObject(QueryInstance, It.GetIndex()) : nullptr;
+		if (ItemObject != nullptr && QueryInstance.ItemTypeObjectCDO)
+		{
+			PerItemOverlapParams.Emplace(OverlapParams);
+			QueryInstance.ItemTypeObjectCDO->AddObjectToIgnoreList(*ItemObject, PerItemOverlapParams.GetValue());
+		}
+		const FCollisionQueryParams& ItemOverlapParams = PerItemOverlapParams.IsSet() ? PerItemOverlapParams.GetValue() : OverlapParams;
+
+		const bool bHit = (this->*OverlapFunc)(ItemLocation + OverlapData.ShapeOffset, CollisionShape, NoIgnoredActors, QueryInstance.World, OverlapCollisionChannel, ItemOverlapParams);
 		It.SetScore(TestPurpose, FilterType, bHit, bWantsHit);
-		
-		IgnoredActors.Pop(EAllowShrinking::No);
 	}
 }
 

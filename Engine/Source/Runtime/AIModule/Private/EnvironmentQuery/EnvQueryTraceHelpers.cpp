@@ -249,6 +249,14 @@ void FEQSHelpers::FBatchTrace::DoProject<EEnvTraceShape::Capsule>(TArray<FNavLoc
 
 void FEQSHelpers::RunRaycastsOnNavHitOnlyWalls(const ANavigationData& NavData, const UObject& Querier, const FEnvTraceData& TraceData, const FVector& SourcePt, TArray<FNavLocation>& Points, const TArray<AActor*>& IgnoredActors, const ETraceMode TraceMode)
 {
+	FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(EnvQueryTrace), TraceData.bTraceComplex);
+	TraceParams.AddIgnoredActors(IgnoredActors);
+
+	RunRaycastsOnNavHitOnlyWalls(NavData, Querier, TraceData, SourcePt, Points, TraceParams, TraceMode);
+}
+
+void FEQSHelpers::RunRaycastsOnNavHitOnlyWalls(const ANavigationData& NavData, const UObject& Querier, const FEnvTraceData& TraceData, const FVector& SourcePt, TArray<FNavLocation>& Points, const FCollisionQueryParams& TraceParams, const ETraceMode TraceMode)
+{
 	FSharedConstNavQueryFilter NavigationFilter = UNavigationQueryFilter::GetQueryFilter(NavData, &Querier, TraceData.NavigationFilter);
 
 	TArray<FNavigationRaycastWork> RaycastWorkload;
@@ -289,9 +297,6 @@ void FEQSHelpers::RunRaycastsOnNavHitOnlyWalls(const ANavigationData& NavData, c
 		check(NavData.GetWorld());
 
 		FVector TraceExtent(TraceData.ExtentX, TraceData.ExtentY, TraceData.ExtentZ);
-
-		FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(EnvQueryTrace), TraceData.bTraceComplex);
-		TraceParams.AddIgnoredActors(IgnoredActors);
 
 		FBatchTrace TraceHelper(NavData.GetWorld(), TraceData, TraceParams, TraceExtent, TraceMode);
 
@@ -429,10 +434,15 @@ void FEQSHelpers::RunNavProjection(const ANavigationData& NavData, const UObject
 
 void FEQSHelpers::RunPhysRaycasts(UWorld* World, const FEnvTraceData& TraceData, const FVector& SourcePt, TArray<FNavLocation>& Points, const TArray<AActor*>& IgnoredActors, const ETraceMode TraceMode)
 {
-	FVector TraceExtent(TraceData.ExtentX, TraceData.ExtentY, TraceData.ExtentZ);
-
 	FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(EnvQueryTrace), TraceData.bTraceComplex);
 	TraceParams.AddIgnoredActors(IgnoredActors);
+
+	RunPhysRaycasts(World, TraceData, SourcePt, Points, TraceParams, TraceMode);
+}
+
+void FEQSHelpers::RunPhysRaycasts(UWorld* World, const FEnvTraceData& TraceData, const FVector& SourcePt, TArray<FNavLocation>& Points, const FCollisionQueryParams& TraceParams, const ETraceMode TraceMode)
+{
+	FVector TraceExtent(TraceData.ExtentX, TraceData.ExtentY, TraceData.ExtentZ);
 
 	FBatchTrace BatchOb(World, TraceData, TraceParams, TraceExtent, TraceMode);
 

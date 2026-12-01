@@ -11,6 +11,7 @@
 #include "EnvQueryGenerator_OnCircle.generated.h"
 
 class AActor;
+struct FCollisionQueryParams;
 
 enum class UE_DEPRECATED(5.8, "Use EEnvQueryPointSpacingMethod instead") EPointOnCircleSpacingMethod :uint8
 {
@@ -89,6 +90,12 @@ protected:
 	AIMODULE_API void GenerateItemsForCircle(uint8* ContextRawData, UEnvQueryItemType* ContextItemType,
 		const FVector& CenterLocation, const FVector& StartDirection,
 		const TArray<AActor*>& IgnoredActors,
+		int32 StepsCount, float AngleStep, FEnvQueryInstance& OutQueryInstance) const;
+
+	/** Same as above, with caller-built trace params that already hold the objects to ignore. */
+	AIMODULE_API void GenerateItemsForCircle(uint8* ContextRawData, UEnvQueryItemType* ContextItemType,
+		const FVector& CenterLocation, const FVector& StartDirection,
+		const FCollisionQueryParams& TraceParams,
 		int32 StepsCount, float AngleStep, FEnvQueryInstance& OutQueryInstance) const;
 
 	AIMODULE_API virtual void AddItemDataForCircle(uint8* ContextRawData, UEnvQueryItemType* ContextItemType, 

@@ -8,6 +8,7 @@
 #include "NavMesh/RecastNavMesh.h"
 #include "EnvironmentQuery/Items/EnvQueryItemType_VectorBase.h"
 #include "EnvironmentQuery/Items/EnvQueryItemType_ActorBase.h"
+#include "EnvironmentQuery/Items/EnvQueryItemType_ObjectBase.h"
 #include "BehaviorTree/BTNode.h"
 #include "BehaviorTree/Blackboard/BlackboardKeyType_Object.h"
 #include "VisualLogger/VisualLogger.h"
@@ -35,6 +36,20 @@ AActor* FEnvQueryResult::GetItemAsActor(int32 Index) const
 		UEnvQueryItemType_ActorBase* DefTypeOb = ItemType->GetDefaultObject<UEnvQueryItemType_ActorBase>();
 		check(DefTypeOb != nullptr);
 		return DefTypeOb->GetActor(RawData.GetData() + Items[Index].DataOffset);
+	}
+
+	return nullptr;
+}
+
+UObject* FEnvQueryResult::GetItemAsObject(int32 Index) const
+{
+	if (Items.IsValidIndex(Index) &&
+		(ItemType.Get() != nullptr) &&
+		ItemType->IsChildOf(UEnvQueryItemType_ObjectBase::StaticClass()))
+	{
+		const UEnvQueryItemType_ObjectBase* DefTypeOb = ItemType->GetDefaultObject<UEnvQueryItemType_ObjectBase>();
+		check(DefTypeOb != nullptr);
+		return DefTypeOb->GetItemObject(RawData.GetData() + Items[Index].DataOffset);
 	}
 
 	return nullptr;
@@ -84,6 +99,24 @@ void FEnvQueryResult::GetAllAsActors(TArray<AActor*>& OutActors) const
 		for (const FEnvQueryItem& Item : Items)
 		{
 			OutActors.Add(DefTypeOb->GetActor(RawData.GetData() + Item.DataOffset));
+		}
+	}
+}
+
+void FEnvQueryResult::GetAllAsObjects(TArray<UObject*>& OutObjects) const
+{
+	if ((ItemType.Get() != nullptr) &&
+		ItemType->IsChildOf(UEnvQueryItemType_ObjectBase::StaticClass()) &&
+		(Items.Num() > 0))
+	{
+		const UEnvQueryItemType_ObjectBase* DefTypeOb = ItemType->GetDefaultObject<UEnvQueryItemType_ObjectBase>();
+		check(DefTypeOb != nullptr);
+
+		OutObjects.Reserve(OutObjects.Num() + Items.Num());
+
+		for (const FEnvQueryItem& Item : Items)
+		{
+			OutObjects.Add(DefTypeOb->GetItemObject(RawData.GetData() + Item.DataOffset));
 		}
 	}
 }
@@ -371,6 +404,17 @@ namespace FEQSHelpers
 					}
 				}
 			}
+
+			// Queriers that are not nav agents (e.g. non-actor objects) can still provide nav data through their item type.
+			// Asked only after the scan so a navigation data candidate later in the context still wins.
+			const UObject* QueryOwner = QueryInstance.Owner.Get();
+			if (QueryOwner != nullptr && Cast<INavAgentInterface>(QueryOwner) == nullptr)
+			{
+				if (const UEnvQueryItemType_ObjectBase* QuerierItemType = UEnvQueryManager::FindQuerierItemType(QueryOwner))
+				{
+					return QuerierItemType->FindNavigationData(NavSys, *QueryOwner);
+				}
+			}
 		}
 
 		return nullptr;
@@ -378,6 +422,17 @@ namespace FEQSHelpers
 
 	const ANavigationData* FindNavigationDataForObject(const UNavigationSystemV1& NavSys, const UObject* Object)
 	{
+		if (Object != nullptr)
+		{
+			if (const UEnvQueryItemType_ObjectBase* QuerierItemType = UEnvQueryManager::FindQuerierItemType(Object))
+			{
+				if (const ANavigationData* NavData = QuerierItemType->FindNavigationData(NavSys, *Object))
+				{
+					return NavData;
+				}
+			}
+		}
+
 		if (const INavAgentInterface* NavAgent = Cast<INavAgentInterface>(Object))
 		{
 			const FNavAgentProperties& NavAgentProps = NavAgent->GetNavAgentPropertiesRef();
@@ -414,6 +469,7 @@ FEnvQueryInstance::FEnvQueryInstance()
 	, Mode(EEnvQueryRunMode::SingleResult)
 	, ItemTypeVectorCDO(nullptr)
 	, ItemTypeActorCDO(nullptr)
+	, ItemTypeObjectCDO(nullptr)
 {
 	IncStats();
 }

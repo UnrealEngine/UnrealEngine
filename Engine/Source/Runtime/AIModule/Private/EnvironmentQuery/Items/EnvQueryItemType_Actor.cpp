@@ -47,6 +47,11 @@ AActor* UEnvQueryItemType_Actor::GetActor(const uint8* RawData) const
 	return UEnvQueryItemType_Actor::GetValue(RawData);
 }
 
+void UEnvQueryItemType_Actor::SetObjectContext(FEnvQueryContextData& ContextData, const UObject* Object) const
+{
+	SetContextHelper(ContextData, Cast<const AActor>(Object));
+}
+
 void UEnvQueryItemType_Actor::SetContextHelper(FEnvQueryContextData& ContextData, const AActor* SingleActor)
 {
 	ContextData.ValueType = UEnvQueryItemType_Actor::StaticClass();

@@ -204,6 +204,15 @@ public:
 		return GetItemActor(QueryInstance, Iterator.GetIndex());
 	}
 
+	/** helper: get object from item, for item types derived from UEnvQueryItemType_ObjectBase (actor items included) */
+	AIMODULE_API UObject* GetItemObject(FEnvQueryInstance& QueryInstance, int32 ItemIndex) const;
+
+	/** helper: get object from item */
+	inline UObject* GetItemObject(FEnvQueryInstance& QueryInstance, const FEnvQueryInstance::ItemIterator& Iterator) const
+	{
+		return GetItemObject(QueryInstance, Iterator.GetIndex());
+	}
+
 	/** normalize scores in range */
 	AIMODULE_API void NormalizeItemScores(FEnvQueryInstance& QueryInstance);
 

@@ -34,4 +34,7 @@ public:
 	AIMODULE_API virtual FVector GetItemLocation(const uint8* RawData) const override;
 	AIMODULE_API virtual FRotator GetItemRotation(const uint8* RawData) const override;
 	AIMODULE_API virtual AActor* GetActor(const uint8* RawData) const override;
+
+	/** Stores the object as a single actor value. A non-actor object is stored as a null actor. */
+	AIMODULE_API virtual void SetObjectContext(FEnvQueryContextData& ContextData, const UObject* Object) const override;
 };
