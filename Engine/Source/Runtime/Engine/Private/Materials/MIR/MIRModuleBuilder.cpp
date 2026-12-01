@@ -1820,8 +1820,11 @@ struct MIR::Internal::FModuleBuilderImpl
 
 		SubstrateTranslatorData.EnableAnisotropy(CompilationOutput.bUsesAnisotropy);
 
-		// Check if displacement is actually used (disable if it was left at the default, invalid constant value of -1)
-		CompilationOutput.bUsesDisplacement 	 |= DoesPlatformSupportNanite(Module->GetShaderPlatform()) && Params.MaterialInterface->IsTessellationEnabled() && Module->IsMaterialPropertyUsed(MP_Displacement);
+		// Check if displacement is actually used (disable if it was left at the default, out-of-range negative sentinel)
+		const MIR::FValue* DisplacementValue = Module->GetPropertyValue(MP_Displacement);
+		const MIR::FConstant* DisplacementConstant = DisplacementValue ? DisplacementValue->As<MIR::FConstant>() : nullptr;
+		const bool bDisplacementConnected = DisplacementValue && ((DisplacementConstant == nullptr) || (DisplacementConstant->Get<MIR::TFloat>() >= 0.0f));
+		CompilationOutput.bUsesDisplacement 	 |= DoesPlatformSupportNanite(Module->GetShaderPlatform()) && Params.MaterialInterface->IsTessellationEnabled() && bDisplacementConnected;
 		CompilationOutput.bModifiesMeshPosition  |= CompilationOutput.bUsesPixelDepthOffset || CompilationOutput.bUsesWorldPositionOffset || CompilationOutput.bUsesDisplacement;
 
 		// A material is atlas-compatible if it doesn't sample vertex position, scene depth, scene textures, or manipulate UVs, OR if the artist forced compatibility.
