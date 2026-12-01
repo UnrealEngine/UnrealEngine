@@ -40,7 +40,7 @@ bool FTCPTransport::Initialize(const TCHAR* InHostIp)
 	else
 	{
 		Addr->SetIp(*HostIp, bIsValid);
-		Addr->SetPort(DEFAULT_TCP_FILE_SERVING_PORT);
+		Addr->SetPort(Addr->GetPort() == 0 ? DEFAULT_TCP_FILE_SERVING_PORT : Addr->GetPort());
 	}
 
 	if (bIsValid)
