@@ -66,10 +66,28 @@ namespace UnrealBuildTool
 #pragma warning restore IDE0044
 
 		/// <summary>
-		/// Set by AnalyzeDependencyGraph when -CodeCoverage and -SelectModules are both used: path to a
-		/// generated filter list, re-injected into the target's arguments like SelectModules.
+		/// A target whose tests this mode builds, with the settings worked out for it alone
 		/// </summary>
-		string? _codeCoverageFilterFilesListPath = null;
+		/// <param name="descriptor">Descriptor of the target</param>
+		/// <param name="selectModules">Modules of -SelectModules that the target has and supports, as a comma separated string</param>
+		private sealed class TestTarget(TargetDescriptor descriptor, string selectModules)
+		{
+			/// <summary>
+			/// Descriptor of the target
+			/// </summary>
+			public TargetDescriptor Descriptor { get; } = descriptor;
+
+			/// <summary>
+			/// Modules of -SelectModules that the target has and supports, as a comma separated string
+			/// </summary>
+			public string SelectModules { get; set; } = selectModules;
+
+			/// <summary>
+			/// Set by AnalyzeDependencyGraph when -CodeCoverage and -SelectModules are both used: path to a
+			/// generated filter list, re-injected into the target's arguments like SelectModules.
+			/// </summary>
+			public string? CodeCoverageFilterFilesListPath { get; set; }
+		}
 
 		/// <summary>
 		/// Main entry point
@@ -131,28 +149,57 @@ namespace UnrealBuildTool
 				}
 			}
 
-			// Parse all the targets being built
+			// Parse all the targets being built. Each one is set up on its own, then they build together and share the actions they have in common.
 			List<TargetDescriptor> targetDescriptors = TargetDescriptor.ParseCommandLine(arguments, buildConfiguration, logger);
-
-			if (targetDescriptors.Count > 1)
+			foreach (TargetDescriptor targetDescriptor in targetDescriptors)
 			{
-				throw new BuildException($"Only one target must be specified when building in test mode but we got {String.Join(", ", targetDescriptors.Select(t => t.Name))} instead.");
+				PrepareTestTarget(targetDescriptor, buildConfiguration, logger);
 			}
 
-			TargetDescriptor testTargetDescriptor = targetDescriptors.First();
+			string targetNames = String.Join(", ", targetDescriptors.Select(x => x.Name));
+			using (ISourceFileWorkingSet workingSet = SourceFileWorkingSet.Create(Unreal.RootDirectory, new HashSet<DirectoryReference>(), logger))
+			{
+				if (_cleanTests)
+				{
+					logger.LogInformation("Cleaning tests for {Targets}...", targetNames);
+					new CleanMode().Clean(targetDescriptors, buildConfiguration, logger);
+				}
+				else if (_rebuildTests)
+				{
+					logger.LogInformation("Rebuilding tests for {Targets}...", targetNames);
+					new CleanMode().Clean(targetDescriptors, buildConfiguration, logger);
+					await BuildMode.BuildAsync(targetDescriptors, buildConfiguration, workingSet, BuildOptions.None, null, new(), logger);
+				}
+				else
+				{
+					logger.LogInformation("Building tests for {Targets}...", targetNames);
+					await BuildMode.BuildAsync(targetDescriptors, buildConfiguration, workingSet, BuildOptions.None, null, new(), logger);
+				}
+			}
+			return 0;
+		}
 
+		/// <summary>
+		/// Turns the descriptor of a target named on the command line into the descriptor of the test target that builds its tests
+		/// </summary>
+		/// <param name="targetDescriptor">Descriptor of the target, changed in place</param>
+		/// <param name="buildConfiguration">Build configuration</param>
+		/// <param name="logger">Logger for output</param>
+		private void PrepareTestTarget(TargetDescriptor targetDescriptor, BuildConfiguration buildConfiguration, ILogger logger)
+		{
 			// A module name builds the tests of that module, which have no target of their own
-			RulesAssembly targetRulesAssembly = RulesCompiler.CreateTargetRulesAssembly(testTargetDescriptor.ProjectFile, testTargetDescriptor.Name, buildConfiguration.SkipRulesCompile, buildConfiguration.ForceRulesCompile, buildConfiguration.UsePrecompiled, testTargetDescriptor.ForeignPlugin, testTargetDescriptor.BuildPluginAsLocal, logger);
-			_implicit |= targetRulesAssembly.GetTargetFileName(testTargetDescriptor.Name) == null && targetRulesAssembly.GetModuleFileName(testTargetDescriptor.Name) != null;
+			RulesAssembly targetRulesAssembly = RulesCompiler.CreateTargetRulesAssembly(targetDescriptor.ProjectFile, targetDescriptor.Name, buildConfiguration.SkipRulesCompile, buildConfiguration.ForceRulesCompile, buildConfiguration.UsePrecompiled, targetDescriptor.ForeignPlugin, targetDescriptor.BuildPluginAsLocal, logger);
+			bool isImplicit = _implicit || (targetRulesAssembly.GetTargetFileName(targetDescriptor.Name) == null && targetRulesAssembly.GetModuleFileName(targetDescriptor.Name) != null);
 
 			// Analyzing dependency graph before any build commands to automatically set compilation flags.
-			AnalyzeDependencyGraph(testTargetDescriptor, buildConfiguration, logger);
+			TestTarget testTarget = new(targetDescriptor, _selectModules);
+			AnalyzeDependencyGraph(testTarget, buildConfiguration, logger);
 
 			// Reset arguments and add a dummy argument that will invalidate the makefile if a build had been done outside of test mode
-			List<string> additionalArgs = [.. testTargetDescriptor.AdditionalArguments.AsEnumerable(), "-TestMode"];
-			if (!String.IsNullOrWhiteSpace(_selectModules))
+			List<string> additionalArgs = [.. targetDescriptor.AdditionalArguments.AsEnumerable(), "-TestMode"];
+			if (!String.IsNullOrWhiteSpace(testTarget.SelectModules))
 			{
-				additionalArgs.Add($"-SelectModules={_selectModules}");
+				additionalArgs.Add($"-SelectModules={testTarget.SelectModules}");
 			}
 			if (_codeCoverage)
 			{
@@ -160,38 +207,17 @@ namespace UnrealBuildTool
 				// TargetRules still sees it.
 				additionalArgs.Add("-CodeCoverage");
 			}
-			if (!String.IsNullOrWhiteSpace(_codeCoverageFilterFilesListPath))
+			if (!String.IsNullOrWhiteSpace(testTarget.CodeCoverageFilterFilesListPath))
 			{
-				additionalArgs.Add($"-CodeCoverageFilterFiles={_codeCoverageFilterFilesListPath}");
+				additionalArgs.Add($"-CodeCoverageFilterFiles={testTarget.CodeCoverageFilterFilesListPath}");
 			}
-			testTargetDescriptor.AdditionalArguments = new([.. additionalArgs]);
+			targetDescriptor.AdditionalArguments = new([.. additionalArgs]);
 
-			if (_implicit)
+			if (isImplicit)
 			{
-				testTargetDescriptor.Name += "Tests";
-				testTargetDescriptor.IsTestsTarget = true;
+				targetDescriptor.Name += "Tests";
+				targetDescriptor.IsTestsTarget = true;
 			}
-
-			using (ISourceFileWorkingSet workingSet = SourceFileWorkingSet.Create(Unreal.RootDirectory, new HashSet<DirectoryReference>(), logger))
-			{
-				if (_cleanTests)
-				{
-					logger.LogInformation("Cleaning tests for target {Target}...", testTargetDescriptor.Name);
-					new CleanMode().Clean(targetDescriptors, buildConfiguration, logger);
-				}
-				else if (_rebuildTests)
-				{
-					logger.LogInformation("Rebuilding tests for target {Target}...", testTargetDescriptor.Name);
-					new CleanMode().Clean(targetDescriptors, buildConfiguration, logger);
-					await BuildMode.BuildAsync(targetDescriptors, buildConfiguration, workingSet, BuildOptions.None, null, new(), logger);
-				}
-				else
-				{
-					logger.LogInformation("Building tests for target {Target}...", testTargetDescriptor.Name);
-					await BuildMode.BuildAsync(targetDescriptors, buildConfiguration, workingSet, BuildOptions.None, null, new(), logger);
-				}
-			}
-			return 0;
 		}
 
 		private static void GenerateMetadataForTestsInAssembly(RulesAssembly assembly, List<string> moduleNames, ILogger logger)
@@ -351,8 +377,15 @@ namespace UnrealBuildTool
 			return null;
 		}
 
-		private void AnalyzeDependencyGraph(TargetDescriptor targetDescriptor, BuildConfiguration buildConfiguration, ILogger logger)
+		/// <summary>
+		/// Adds the compilation flags the dependency graph of a target calls for to its descriptor, and narrows its module selection to the modules it can build
+		/// </summary>
+		/// <param name="testTarget">The target, changed in place</param>
+		/// <param name="buildConfiguration">Build configuration</param>
+		/// <param name="logger">Logger for output</param>
+		private void AnalyzeDependencyGraph(TestTarget testTarget, BuildConfiguration buildConfiguration, ILogger logger)
 		{
+			TargetDescriptor targetDescriptor = testTarget.Descriptor;
 			UEBuildTarget target = UEBuildTarget.Create(targetDescriptor, buildConfiguration, logger);
 			DirectoryReference.CreateDirectory(target.ReceiptFileName.Directory);
 
@@ -362,9 +395,9 @@ namespace UnrealBuildTool
 			// coverage instrumentation.
 			List<DirectoryReference> selectedModuleDirectories = [];
 
-			if (_selectModules.Length > 0)
+			if (testTarget.SelectModules.Length > 0)
 			{
-				string[] selectModulesArray = _selectModules.Split(',');
+				string[] selectModulesArray = testTarget.SelectModules.Split(',');
 				List<string> selectModulesArrayCopy = [.. selectModulesArray];
 				moduleNames.AddRange(selectModulesArray);
 				foreach (string moduleName in selectModulesArray)
@@ -379,7 +412,7 @@ namespace UnrealBuildTool
 						logger.LogInformation("Module {Module} will not be selected because it could not be found for target {Target}.", moduleName, targetDescriptor.Name);
 						moduleNames.Remove(moduleName);
 						selectModulesArrayCopy.Remove(moduleName);
-						_selectModules = String.Join(",", selectModulesArrayCopy);
+						testTarget.SelectModules = String.Join(",", selectModulesArrayCopy);
 					}
 					if (module != null)
 					{
@@ -403,7 +436,7 @@ namespace UnrealBuildTool
 							}
 							moduleNames.Remove(moduleName);
 							selectModulesArrayCopy.Remove(moduleName);
-							_selectModules = String.Join(",", selectModulesArrayCopy);
+							testTarget.SelectModules = String.Join(",", selectModulesArrayCopy);
 						}
 					}
 				}
@@ -422,7 +455,7 @@ namespace UnrealBuildTool
 				FileReference.WriteAllLines(filterListFile, filterLines);
 				logger.LogInformation("Restricting code coverage instrumentation to {Count} selected module(s); filter list written to {FilterListFile}", selectedModuleDirectories.Count, filterListFile);
 
-				_codeCoverageFilterFilesListPath = filterListFile.FullName;
+				testTarget.CodeCoverageFilterFilesListPath = filterListFile.FullName;
 			}
 			
 			bool updated =
@@ -435,7 +468,7 @@ namespace UnrealBuildTool
 			// If a property changes scan again for additional dependencies
 			if (updated)
 			{
-				AnalyzeDependencyGraph(targetDescriptor, buildConfiguration, logger);
+				AnalyzeDependencyGraph(testTarget, buildConfiguration, logger);
 			}
 
 			bool TryCompileAgainst(string moduleName, bool targetCompilesAgainstModule, string argument)
