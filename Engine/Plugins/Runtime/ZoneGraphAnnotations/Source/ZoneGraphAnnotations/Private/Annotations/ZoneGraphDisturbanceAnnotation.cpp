@@ -709,7 +709,7 @@ void UZoneGraphDisturbanceAnnotation::DebugDraw(FZoneGraphAnnotationSceneProxy* 
 				{
 					continue;
 				}
-				const float DistanceSq = FloatCastChecked<float>(FVector::DistSquared(ViewLocation, EscapeLane.Spans[EscapeLane.SpanCount/2].Position), UE::LWC::DefaultFloatPrecision);
+				const FVector::FReal DistanceSq = FVector::DistSquared(ViewLocation, EscapeLane.Spans[EscapeLane.SpanCount/2].Position);
 				if (DistanceSq > DrawDistanceSq)
 				{
 					continue;
@@ -798,7 +798,7 @@ void UZoneGraphDisturbanceAnnotation::DebugDraw(FZoneGraphAnnotationSceneProxy* 
 
 	for (const FZoneGraphDisturbanceArea& Danger : Dangers)
 	{
-		const float DistanceSq = FloatCastChecked<float>(FVector::DistSquared(ViewLocation, Danger.Position), UE::LWC::DefaultFloatPrecision);
+		const FVector::FReal DistanceSq = FVector::DistSquared(ViewLocation, Danger.Position);
 		if (DistanceSq > DrawDistanceSq)
 		{
 			continue;
@@ -813,7 +813,7 @@ void UZoneGraphDisturbanceAnnotation::DebugDraw(FZoneGraphAnnotationSceneProxy* 
 
 	for (const FZoneGraphObstacleDisturbanceArea& Obstacle : Obstacles)
 	{
-		const float DistanceSq = FloatCastChecked<float>(FVector::DistSquared(ViewLocation, Obstacle.Position), UE::LWC::DefaultFloatPrecision);
+		const FVector::FReal DistanceSq = FVector::DistSquared(ViewLocation, Obstacle.Position);
 		if (DistanceSq > DrawDistanceSq)
 		{
 			continue;
