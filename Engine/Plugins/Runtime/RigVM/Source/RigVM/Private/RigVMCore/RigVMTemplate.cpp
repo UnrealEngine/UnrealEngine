@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigVMCore/RigVMTemplate.h"
+#include "RigVMCore/RigVMExecuteContext.h"
 #include "RigVMCore/RigVMRegistry.h"
 #include "RigVMCore/RigVMStruct.h"
 #include "RigVMCore/RigVMDispatchFactory.h"
@@ -1825,7 +1826,17 @@ const UScriptStruct* FRigVMTemplate::GetExecuteContextStruct_NoLock(const FRigVM
 		return Factory->GetExecuteContextStruct();
 	}
 	check(!Permutations.IsEmpty());
-	return GetPrimaryPermutation_NoLock(InRegistry)->GetExecuteContextStruct_NoLock(InRegistry);
+
+	// Not just the primary permutation: removing a type or unloading a plugin leaves a slot without a function.
+	for (int32 PermutationIndex = 0; PermutationIndex < Permutations.Num(); PermutationIndex++)
+	{
+		const FRigVMFunction* Permutation = GetPermutation_NoLock(PermutationIndex, InRegistry);
+		if (Permutation && Permutation->IsValid())
+		{
+			return Permutation->GetExecuteContextStruct_NoLock(InRegistry);
+		}
+	}
+	return FRigVMExecuteContext::StaticStruct();
 }
 
 bool FRigVMTemplate::SupportsExecuteContextStruct(const UScriptStruct* InExecuteContextStruct) const
