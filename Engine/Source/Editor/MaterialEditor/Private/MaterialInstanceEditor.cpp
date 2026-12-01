@@ -1485,6 +1485,19 @@ void FMaterialInstanceEditor::RefreshOnScreenTextureWarnings()
 								Expression = Cast<UMaterialExpressionTextureSampleParameter>(*MapExpressions);
 							}
 
+							// How the parameter samples its texture: of its expression, or of the metadata of a parameter an
+							// expression holds inside, e.g. a UMSL expression.
+							TOptional<EMaterialSamplerType> ExpectedSamplerType;
+							FMaterialParameterMetadata InnerMeta;
+							if (Expression)
+							{
+								ExpectedSamplerType = Expression->SamplerType;
+							}
+							else if (MapExpressions && *MapExpressions && (*MapExpressions)->GetInnerParameter(TextureParameterValue->ExpressionId, nullptr, &InnerMeta))
+							{
+								ExpectedSamplerType = InnerMeta.SamplerType;
+							}
+
 							FString ErrorMessage;
 							if (Expression && !Expression->TextureIsValid(Texture, ErrorMessage))
 							{
@@ -1496,18 +1509,18 @@ void FMaterialInstanceEditor::RefreshOnScreenTextureWarnings()
 							}
 							else
 							{
-								if (Expression && Expression->SamplerType != SamplerType)
+								if (ExpectedSamplerType.IsSet() && ExpectedSamplerType.GetValue() != SamplerType)
 								{
-									FString SamplerTypeDisplayName = SamplerTypeEnum->GetDisplayNameTextByValue(Expression->SamplerType).ToString();
+									FString SamplerTypeDisplayName = SamplerTypeEnum->GetDisplayNameTextByValue(ExpectedSamplerType.GetValue()).ToString();
 									OnScreenMessages.Emplace(FLinearColor(1, 1, 0),
 										FString::Printf(TEXT("Warning: %s samples %s as %s."),
 										*TextureParameterValue->ParameterInfo.Name.ToString(),
 										*Texture->GetPathName(),
 										*SamplerTypeDisplayName));
 								}
-								if (Expression && ((Expression->SamplerType == (EMaterialSamplerType)TC_Normalmap || Expression->SamplerType == (EMaterialSamplerType)TC_Masks) && Texture->SRGB))
+								if (ExpectedSamplerType.IsSet() && ((ExpectedSamplerType.GetValue() == (EMaterialSamplerType)TC_Normalmap || ExpectedSamplerType.GetValue() == (EMaterialSamplerType)TC_Masks) && Texture->SRGB))
 								{
-									FString SamplerTypeDisplayName = SamplerTypeEnum->GetDisplayNameTextByValue(Expression->SamplerType).ToString();
+									FString SamplerTypeDisplayName = SamplerTypeEnum->GetDisplayNameTextByValue(ExpectedSamplerType.GetValue()).ToString();
 									OnScreenMessages.Emplace(FLinearColor(1, 1, 0),
 										FString::Printf(TEXT("Warning: %s samples texture as '%s'. SRGB should be disabled for '%s'."),
 											*TextureParameterValue->ParameterInfo.Name.ToString(),
@@ -1533,7 +1546,8 @@ void FMaterialInstanceEditor::RefreshOnScreenTextureWarnings()
 								Expression = Cast<UMaterialExpressionRuntimeVirtualTextureSampleParameter>(*MapExpression);
 							}
 
-							if (!Expression)
+							// A parameter an expression holds inside, e.g. of UMSL, is found but has none of the settings checked below.
+							if (!MapExpression)
 							{
 								const FText ExpressionNameText = FText::Format(LOCTEXT("MissingRVTExpression", "Warning: Runtime Virtual Texture Expression {0} not found."), FText::FromName(RuntimeVirtualTextureParameterValue->ParameterInfo.Name));
 								OnScreenMessages.Emplace(FLinearColor(1, 1, 0), ExpressionNameText.ToString());
@@ -1586,7 +1600,7 @@ void FMaterialInstanceEditor::RefreshOnScreenTextureWarnings()
 								Expression = Cast<UMaterialExpressionSparseVolumeTextureSampleParameter>(*MapExpression);
 							}
 
-							if (!Expression)
+							if (!MapExpression)
 							{
 								const FText ExpressionNameText = FText::Format(LOCTEXT("MissingSVTExpression", "Warning: Sparse Volume Texture Expression {0} not found."), FText::FromName(SparseVolumeTextureParameterValue->ParameterInfo.Name));
 								OnScreenMessages.Emplace(FLinearColor(1, 1, 0), ExpressionNameText.ToString());
@@ -1609,7 +1623,7 @@ void FMaterialInstanceEditor::RefreshOnScreenTextureWarnings()
 								Expression = Cast<UMaterialExpressionSubstrateToonProfileParameter>(*MapExpression);
 							}
 
-							if (!Expression)
+							if (!MapExpression)
 							{
 								const FText ExpressionNameText = FText::Format(LOCTEXT("MissingToonProfileExpression", "Warning: Toon Profile Expression {0} not found."), FText::FromName(ToonProfileParameterValue->ParameterInfo.Name));
 								OnScreenMessages.Emplace(FLinearColor(1, 1, 0), ExpressionNameText.ToString());

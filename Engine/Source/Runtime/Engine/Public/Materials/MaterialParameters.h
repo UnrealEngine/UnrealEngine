@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Misc/Guid.h"
+#include "Misc/Optional.h"
 #include "Misc/StringBuilder.h"
 #include "Misc/EnumClassFlags.h"
 #include "Serialization/MemoryLayout.h"
@@ -23,6 +24,7 @@ class USparseVolumeTexture;
 class UMaterialParameterCollection;
 class UToonProfile;
 class UMaterialCacheField;
+enum EMaterialSamplerType : int;
 
 UENUM()
 enum EMaterialParameterAssociation : int
@@ -472,6 +474,13 @@ struct FMaterialParameterMetadata
 #if WITH_EDITORONLY_DATA
 	/** Name of channels, for Vectors/Textures */
 	FParameterChannelNames ChannelNames;
+
+	/** Labels of the values of static switches, empty for the default ones */
+	FString TrueLabel;
+	FString FalseLabel;
+
+	/** How a texture parameter held inside an expression samples its texture (see UMaterialExpression::GetInnerParameters), unset for the others */
+	TOptional<EMaterialSamplerType> SamplerType;
 
 	/** Curve/Atlas used to generate scalar value */
 	TSoftObjectPtr<class UCurveLinearColor> ScalarCurve;

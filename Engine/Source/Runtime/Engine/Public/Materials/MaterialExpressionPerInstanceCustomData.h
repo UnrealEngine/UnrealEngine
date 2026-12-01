@@ -8,7 +8,7 @@
 #include "Materials/MaterialExpressionExternalCodeBase.h"
 #include "MaterialExpressionPerInstanceCustomData.generated.h"
 
-UCLASS(collapsecategories, hidecategories=Object)
+UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
 class UMaterialExpressionPerInstanceCustomData : public UMaterialExpressionExternalCodeBase
 {
 	GENERATED_BODY()

@@ -494,6 +494,21 @@ void FMaterialCachedExpressionData::UpdateForLayerFunctions(const FMaterialCache
 	}
 }
 
+// Gives the function being processed, if any, a chance to override the value of the parameter named Name.
+static void ApplyFunctionParameterOverride(const FMaterialCachedExpressionContext& Context, FName Name, FMaterialParameterMetadata& InOutMeta)
+{
+	FMaterialParameterMetadata OverrideMeta;
+	if (!Context.CurrentFunction || !Context.CurrentFunction->GetParameterOverrideValue(InOutMeta.Value.Type, Name, OverrideMeta))
+	{
+		return;
+	}
+	InOutMeta.Value = OverrideMeta.Value;
+	InOutMeta.ExpressionGuid = OverrideMeta.ExpressionGuid;
+	InOutMeta.bUsedAsAtlasPosition = OverrideMeta.bUsedAsAtlasPosition;
+	InOutMeta.ScalarAtlas = OverrideMeta.ScalarAtlas;
+	InOutMeta.ScalarCurve = OverrideMeta.ScalarCurve;
+}
+
 void FMaterialCachedExpressionData::UpdateForExpressions(const FMaterialCachedExpressionContext& Context, TConstArrayView<TObjectPtr<UMaterialExpression>> Expressions, EMaterialParameterAssociation Association, int32 ParameterIndex)
 {
 	check(EditorOnlyData);
@@ -534,25 +549,16 @@ void FMaterialCachedExpressionData::UpdateForExpressions(const FMaterialCachedEx
 		Expression->GetShaderTags(ShaderTags);
 		EditorOnlyData->ShaderTags.Append(ShaderTags);
 
+		// What the expression uses besides what its class and its inputs tell, e.g. what the code it holds reads and sets.
+		UpdateForExpressions(Context, Expression->GetEquivalentExpressions(), Association, ParameterIndex);
+
 		FMaterialParameterMetadata ParameterMeta;
 		FText ErrorContext;
 		if (Expression->GetParameterValue(ParameterMeta))
 		{
 			const FName ParameterName = Expression->GetParameterName();
 
-			// If we're processing a function, give that a chance to override the parameter value
-			if (Context.CurrentFunction)
-			{
-				FMaterialParameterMetadata OverrideParameterMeta;
-				if (Context.CurrentFunction->GetParameterOverrideValue(ParameterMeta.Value.Type, ParameterName, OverrideParameterMeta))
-				{
-					ParameterMeta.Value = OverrideParameterMeta.Value;
-					ParameterMeta.ExpressionGuid = OverrideParameterMeta.ExpressionGuid;
-					ParameterMeta.bUsedAsAtlasPosition = OverrideParameterMeta.bUsedAsAtlasPosition;
-					ParameterMeta.ScalarAtlas = OverrideParameterMeta.ScalarAtlas;
-					ParameterMeta.ScalarCurve = OverrideParameterMeta.ScalarCurve;
-				}
-			}
+			ApplyFunctionParameterOverride(Context, ParameterName, ParameterMeta);
 
 			const FMaterialParameterInfo ParameterInfo(ParameterName, Association, ParameterIndex);
 
@@ -568,6 +574,40 @@ void FMaterialCachedExpressionData::UpdateForExpressions(const FMaterialCachedEx
 			ParsedExpressions.Add(ExpressionData);
 		}
 
+		TArray<TPair<FName, FMaterialParameterMetadata>> InnerParameters;
+		Expression->GetInnerParameters(InnerParameters);
+		for (TPair<FName, FMaterialParameterMetadata>& InnerParameter : InnerParameters)
+		{
+			FMaterialParameterMetadata& InnerMeta = InnerParameter.Value;
+			ApplyFunctionParameterOverride(Context, InnerParameter.Key, InnerMeta);
+
+			UObject* DeclaredReferencedTexture = nullptr;
+			UTextureCollection* DeclaredReferencedTextureCollection = nullptr;
+			AddParameter(FMaterialParameterInfo(InnerParameter.Key, Association, ParameterIndex), InnerMeta, Expression->GetAssetPathName(), DeclaredReferencedTexture, DeclaredReferencedTextureCollection, Expression);
+
+			// The texture the expression reads, also when a parameter of the same name was added first, e.g. with another
+			// override: the translation resolves it among the referenced textures.
+			if (UObject* InnerTexture = DeclaredReferencedTexture ? DeclaredReferencedTexture : InnerMeta.Value.AsTextureObject())
+			{
+				EditorOnlyData->EditorReferencedDefaultTextures.AddUnique(InnerTexture);
+			}
+
+			// The material reads the texture collection, also when a parameter of the same name was added first, like the
+			// one of a Texture Collection Parameter expression.
+			if (InnerMeta.Value.Type == EMaterialParameterType::TextureCollection && InnerMeta.Value.TextureCollection)
+			{
+				ReferencedTextureCollections.AddUnique(InnerMeta.Value.TextureCollection);
+			}
+
+			// The material reads the parameter collection, like the one of a Collection Parameter expression.
+			if (InnerMeta.Value.Type == EMaterialParameterType::ParameterCollection && InnerMeta.Value.ParameterCollection)
+			{
+				FMaterialParameterCollectionInfo NewInfo;
+				NewInfo.ParameterCollection = InnerMeta.Value.ParameterCollection;
+				NewInfo.StateId = InnerMeta.Value.ParameterCollection->StateId;
+				ParameterCollectionInfos.AddUnique(NewInfo);
+			}
+		}
 
 		if (ReferencedTexture)
 		{
@@ -692,7 +732,7 @@ void FMaterialCachedExpressionData::UpdateForExpressions(const FMaterialCachedEx
 			bSamplesMaterialCache = true;
 
 			// Sample expressions do not output cache data
-			bHasMaterialCacheOutput = !ExpressionCache->IsSample();
+			bHasMaterialCacheOutput |= !ExpressionCache->IsSample();
 
 			if (ExpressionCache->IsSample() && ExpressionCache->BindMode == EMaterialCacheFieldBindMode::Auto)
 			{
@@ -865,9 +905,14 @@ void FMaterialCachedExpressionData::UpdateForExpressions(const FMaterialCachedEx
 
 	if (bHasMaterialCacheOutput)
 	{
+		// With the equivalent expressions, which were analyzed before the cache output may have been found.
+		auto IsNonUVDerived = [this](const UMaterialExpression* MaterialExpression)
+		{
+			return MaterialExpression && MaterialCacheIsExpressionNonUVDerived(MaterialExpression, MaterialCacheUVCoordinatesUsedMask);
+		};
 		for (UMaterialExpression* MaterialExpression : Expressions)
 		{
-			if (MaterialExpression && MaterialCacheIsExpressionNonUVDerived(MaterialExpression, MaterialCacheUVCoordinatesUsedMask))
+			if (IsNonUVDerived(MaterialExpression) || (MaterialExpression && MaterialExpression->GetEquivalentExpressions().ContainsByPredicate(IsNonUVDerived)))
 			{
 				bMaterialCacheHasNonUVDerivedExpression = true;
 				break;

@@ -75,6 +75,14 @@ namespace MaterialFind
 		{
 			SearchString += ParamName.ToString();
 		}
+
+		// The names of the parameters the expression holds inside, e.g. those of a UMSL expression.
+		TArray<TPair<FName, FMaterialParameterMetadata>> InnerParameters;
+		Expression->GetInnerParameters(InnerParameters);
+		for (const TPair<FName, FMaterialParameterMetadata>& InnerParameter : InnerParameters)
+		{
+			SearchString += InnerParameter.Key.ToString();
+		}
 		SearchString += Expression->Desc;
 		SearchString = SearchString.Replace(TEXT(" "), TEXT(""));
 

@@ -8,8 +8,8 @@
 
 class IMaterialEnumerationProvider;
 
-UENUM()
-enum class EMaterialScalarParameterControlType
+UENUM(BlueprintType)
+enum class EMaterialScalarParameterControlType : uint8
 {
 	/** Use the default numeric entry. */
 	Numeric,

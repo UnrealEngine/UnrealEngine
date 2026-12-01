@@ -26,6 +26,7 @@ namespace MIR {
 //
 //   New<T>(Args...)              Construct, owned, NOT registered. Returns the new pointer.
 //   NewArray<T>(Count)           Default construct Count elements, owned, NOT registered. Returns the new array.
+//   NewString(String)            Copy String, NOT registered. Returns a view of the copy.
 //   Set<T>(Name, Value)          Register Value under (Name, T).
 //   SetNew<T>(Name, Args...)     Construct in-place AND register under (Name, T). Returns the new pointer.
 //   GetOrSet<T>(Name, Value)     Return the existing entry, or Set Value. Returns a reference.
@@ -35,8 +36,8 @@ namespace MIR {
 // destroyed when this FUserData dies.
 struct FUserData
 {
-	explicit FUserData(FMemStackBase& InAllocator);
-	~FUserData();
+	UE_API explicit FUserData(FMemStackBase& InAllocator);
+	UE_API ~FUserData();
 
 	UE_NONCOPYABLE(FUserData);
 
@@ -50,6 +51,10 @@ struct FUserData
 	// elements are owned but NOT registered.
 	template <typename T>
 	TArrayView<T> NewArray(int32 Count);
+
+	// Copies String into the allocator, null terminated, and returns a view of the copy, valid as long as the allocator's
+	// memory is. Like New<T>(), the copy is NOT registered.
+	UE_API FStringView NewString(FStringView String);
 
 	// Registers Value under (Name, T). Latest call wins for that key.
 	template <typename T>

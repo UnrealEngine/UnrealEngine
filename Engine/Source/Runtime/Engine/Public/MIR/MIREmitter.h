@@ -6,6 +6,7 @@
 #include "MIR/MIRModule.h"
 #include "MIR/MIRExtern.h"
 #include "MIR/MIRUserData.h"
+#include "Templates/Function.h"
 
 #if WITH_EDITOR
 
@@ -1018,6 +1019,29 @@ public:
 private:
 	FEmitter& Emitter;
 	IFrontend* Previous;
+};
+
+// While in scope, prefixes the errors an emitter emits with the text Context returns, e.g. "Argument 'uv' of 'Sample': ".
+// Context is only called on error. Nested scopes put the outermost context first.
+class FErrorContextScope : public FFrontendOverrideScope
+{
+public:
+	FErrorContextScope(FEmitter& InEmitter, TFunction<FString()> InContext)
+		: FFrontendOverrideScope(InEmitter)
+		, Context(MoveTemp(InContext))
+	{
+	}
+
+	virtual FString FormatError(FStringView Message, TConstArrayView<const void*> Sources) override
+	{
+		FString WithContext = Context();
+		WithContext += Message;
+		return FFrontendOverrideScope::FormatError(WithContext, Sources);
+	}
+
+private:
+	// Owned: the scope usually outlives the lambda it is made with.
+	TFunction<FString()> Context;
 };
 
 //------------------------------------------------------------------------

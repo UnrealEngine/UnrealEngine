@@ -1321,6 +1321,21 @@ namespace MaterialTranslation
 	// The type of the objects of Kind, e.g. FMaterialCacheTag.
 	UE_API MIR::FType GetObjectType(EMaterialObject Kind);
 
+	// The type of the scene textures, FSceneTexture, an object whose HLSL is its id.
+	UE_API MIR::FType GetSceneTextureType();
+
+	// An external code declaration of BaseMaterialExpressions.ini, which FMaterialEmitter::ExternFromMaterialDecl emits: its
+	// name, its number of arguments and the type of the value it returns.
+	struct FExternalCodeDeclarationInfo
+	{
+		FName Name;
+		int32 NumArguments = 0;
+		EMaterialValueType ReturnType = MCT_Unknown;
+	};
+
+	// The external code declarations a material can call, in the order BaseMaterialExpressions.ini lists them.
+	UE_API TArray<FExternalCodeDeclarationInfo> GetExternalCodeDeclarations();
+
 	// The object of Kind Value is, null if it is none.
 	UE_API const FMaterialObject* GetObject(MIR::FValueRef Value, EMaterialObject Kind);
 

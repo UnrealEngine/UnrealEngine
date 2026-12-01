@@ -206,6 +206,19 @@ TArray<FString> UMaterialToolset::ListParameterGroups(UObject* MaterialOrFunctio
 				Groups.Add(Param->Group.ToString());
 			}
 		}
+		else if (Expr)
+		{
+			// The parameters an expression declares besides a single one, e.g. those of a UMSL expression.
+			TArray<TPair<FName, FMaterialParameterMetadata>> InnerParameters;
+			Expr->GetInnerParameters(InnerParameters);
+			for (const TPair<FName, FMaterialParameterMetadata>& InnerParameter : InnerParameters)
+			{
+				if (!InnerParameter.Value.Group.IsNone())
+				{
+					Groups.Add(InnerParameter.Value.Group.ToString());
+				}
+			}
+		}
 	}
 	TArray<FString> Result = Groups.Array();
 	Result.Sort();

@@ -797,7 +797,6 @@ void FMaterialEditor::InitMaterialEditor( const EToolkitMode::Type Mode, const T
 
 	MaterialStatsManager = FMaterialStatsUtils::CreateMaterialStats(this, true, GetDefault<UMaterialEditorSettings>()->bAllowIgnoringCompilationErrors);
 	MaterialStatsManager->SetMaterialsDisplayNames({OriginalMaterial->GetName()});
-	MaterialStatsManager->GetOldStatsListing()->OnMessageTokenClicked().AddSP(this, &FMaterialEditor::OnMessageLogLinkActivated);
 
 	if (!Material->MaterialGraph)
 	{
@@ -1266,26 +1265,39 @@ void FMaterialEditor::UpdateMaterialExpressionGroups()
 	}
 
 	TSet<FParameterGroupData> UpdatedGroups;
+	auto AddGroup = [this, &UpdatedGroups](FName Group)
+	{
+		if (Group.IsNone())
+		{
+			return;
+		}
+
+		const FString GroupName = Group.ToString();
+		if (const FParameterGroupData* GroupData = Material->GetSortingGroup(GroupName))
+		{
+			UpdatedGroups.Add(*GroupData);
+		}
+		else
+		{
+			UpdatedGroups.Add(FParameterGroupData(GroupName, 0));
+		}
+	};
+
+	TArray<TPair<FName, FMaterialParameterMetadata>> InnerParameters;
 	for (const UMaterialExpression* MaterialExpression : ExpressionsToParse)
 	{
 		FMaterialParameterMetadata ParameterMeta;
 		if (MaterialExpression->GetParameterValue(ParameterMeta))
 		{
-			if (ParameterMeta.Group.IsNone())
-			{
-				continue;
-			}
+			AddGroup(ParameterMeta.Group);
+		}
 
-			const FString GroupName = ParameterMeta.Group.ToString();
-
-			if (const FParameterGroupData* GroupData = Material->GetSortingGroup(GroupName))
-			{
-				UpdatedGroups.Add(*GroupData);
-			}
-			else
-			{
-				UpdatedGroups.Add(FParameterGroupData(GroupName, 0));
-			}
+		// The groups of the parameters an expression holds inside, e.g. those of a UMSL expression.
+		InnerParameters.Reset();
+		MaterialExpression->GetInnerParameters(InnerParameters);
+		for (const TPair<FName, FMaterialParameterMetadata>& InnerParameter : InnerParameters)
+		{
+			AddGroup(InnerParameter.Value.Group);
 		}
 	}
 
@@ -3238,6 +3250,16 @@ void FMaterialEditor::OnMessageLogLinkActivated(const class TSharedRef<IMessageT
 						if (EditorExpression->GraphNode)
 						{
 							TargetEditor->JumpToNode(EditorExpression->GraphNode);
+
+							// The error is the message of the Stats panel holding the token.
+							const TSharedRef<FTokenizedMessage>* Message = MaterialStatsManager->GetOldStatsListing()->GetFilteredMessages().FindByPredicate([&Token](const TSharedRef<FTokenizedMessage>& Candidate)
+							{
+								return Candidate->GetMessageLink() == Token || Candidate->GetMessageTokens().Contains(Token);
+							});
+							if (Message)
+							{
+								IMaterialEditorModule::Get().OnExpressionErrorActivated().Broadcast(EditorExpression, (*Message)->ToText().ToString());
+							}
 							break;
 						}
 					}
@@ -3319,15 +3341,8 @@ void FMaterialEditor::UpdateMaterialInfoLog()
 
 			if(FailingExpression.Num() && ensure(FailingExpression.Num() == CompileErrors.Num()) && FailingExpression[ErrorIndex])
 			{
-				const FOnMessageTokenActivated OnTokenActivated = FOnMessageTokenActivated::CreateLambda(
-					[](const TSharedRef<IMessageToken>& Token)
-					{
-						const TSharedRef<FUObjectToken> UObjectToken = StaticCastSharedRef<FUObjectToken>(Token);
-						if (const UObject* Object = UObjectToken->GetObject().Get())
-						{
-							FMaterialEditorUtilities::BringFocusAttentionOnObject(Object);
-						}
-					});
+				// Like a click of the link of the error, which also reports the activation of the error.
+				const FOnMessageTokenActivated OnTokenActivated = FOnMessageTokenActivated::CreateSP(this, &FMaterialEditor::OnMessageLogLinkActivated);
 
 				// Whole row double click
 				TSharedRef<FUObjectToken> Expresionlink = FUObjectToken::Create(FailingExpression[ErrorIndex]);

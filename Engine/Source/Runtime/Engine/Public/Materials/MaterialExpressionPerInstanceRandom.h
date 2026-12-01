@@ -8,7 +8,7 @@
 #include "Materials/MaterialExpressionExternalCodeBase.h"
 #include "MaterialExpressionPerInstanceRandom.generated.h"
 
-UCLASS(collapsecategories, hidecategories=Object)
+UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
 class UMaterialExpressionPerInstanceRandom : public UMaterialExpressionExternalCodeBase
 {
 	GENERATED_BODY()

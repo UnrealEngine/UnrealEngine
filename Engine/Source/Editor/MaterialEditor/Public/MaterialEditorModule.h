@@ -14,6 +14,7 @@ class FMaterial;
 class IMaterialEditor;
 class UMaterial;
 class UMaterialFunction;
+class UMaterialExpression;
 class UMaterialFunctionInstance;
 class UMaterialFunctionInterface;
 class UMaterialInstance;
@@ -85,6 +86,13 @@ public:
 	virtual FMaterialInstanceEditorOpenedEvent& OnMaterialInstanceEditorOpened() { return MaterialInstanceEditorOpenedEvent; };
 
 	/**
+	 * Called when the user activates a compile error of an expression, e.g. in the Stats panel, after the material editor
+	 * focused the node of the expression. The expression is the one the editor edits; the error is the message shown.
+	 */
+	DECLARE_EVENT_TwoParams(IMaterialEditorModule, FExpressionErrorActivatedEvent, UMaterialExpression*, const FString&);
+	virtual FExpressionErrorActivatedEvent& OnExpressionErrorActivated() { return ExpressionErrorActivatedEvent; };
+
+	/**
 	 * Singleton-like access to this module's interface.  This is just for convenience!
 	 * Beware of calling this during the shutdown phase, though.  Your module might have been unloaded already.
 	 *
@@ -104,4 +112,5 @@ private:
 	FMaterialEditorOpenedEvent MaterialEditorOpenedEvent;
 	FMaterialFunctionEditorOpenedEvent MaterialFunctionEditorOpenedEvent;
 	FMaterialInstanceEditorOpenedEvent MaterialInstanceEditorOpenedEvent;
+	FExpressionErrorActivatedEvent ExpressionErrorActivatedEvent;
 };

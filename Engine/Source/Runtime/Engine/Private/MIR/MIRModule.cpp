@@ -67,17 +67,8 @@ FStringView FModule::InternString(FStringView InString)
 		return *ExistingString;
 	}
 
-	// Allocate the buffer to contain the string
-	FStringView::ElementType* String = (FStringView::ElementType*)Allocator.PushBytes(InString.NumBytes() + sizeof(FStringView::ElementType), alignof(FStringView::ElementType));
-
-	// Copy the string over to the interned location
-	FMemory::Memcpy(String, InString.GetData(), InString.NumBytes());
-
-	// Mark the null-character at the end
-	String[InString.Len()] = 0;
-
-	// Make the view
-	FStringView View = { String, InString.Len() };
+	// Copy the string into the module's memory.
+	const FStringView View = MyUserData.NewString(InString);
 
 	// Add the new string into the set of interned strings so future fetches of this string will result in the same unique string
 	InternedStrings.AddByHash(KeyHash, View);

@@ -10,6 +10,7 @@
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
+#include "Cooker/CookDependency.h"
 #include "Misc/App.h"
 #include "Misc/Optional.h"
 #include "Misc/PackageAccessTracking.h"
@@ -482,7 +483,16 @@ namespace MaterialInstance_Private
 			// No reference to the material expression exists, so try to find one in the material expression's array if we are in the editor.
 			if (bTryToFindByName && GIsEditor && !FApp::IsGame())
 			{
-				if (FullTraversalResolver.UpdateParameter(Parameter))
+				// A parameter held inside an expression, e.g. a parameter of a UMSL expression (see
+				// UMaterialExpression::GetInnerParameters), which the cached data lists with its GUID and association. It
+				// is looked up before the traversal, which matches the name only, e.g. of a global parameter for a layer's.
+				const int32 CachedParamIdx = CachedParamInfos.IndexOfByKey(Parameter.ParameterInfo);
+				if (CachedParamIdx != INDEX_NONE && CachedParamGuids[CachedParamIdx].IsValid())
+				{
+					Parameter.ExpressionGUID = CachedParamGuids[CachedParamIdx];
+					bChanged = true;
+				}
+				else if (FullTraversalResolver.UpdateParameter(Parameter))
 				{
 					bChanged = true;
 				}

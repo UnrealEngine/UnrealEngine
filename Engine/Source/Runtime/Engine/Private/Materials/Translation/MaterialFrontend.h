@@ -182,27 +182,6 @@ private:
 	TMap<const MIR::FValue*, const MIR::FValue*> ScalarizedOperators;
 };
 
-// While in scope, prefixes the errors an emitter emits with the text Context returns, e.g. "Argument 'uv' of 'Sample': ".
-// Context is only called on error. Nested scopes put the outermost context first.
-class FErrorContextScope : public MIR::FFrontendOverrideScope
-{
-public:
-	FErrorContextScope(MIR::FEmitter& InEmitter, TFunction<FString()> InContext)
-		: FFrontendOverrideScope(InEmitter)
-		, Context(MoveTemp(InContext))
-	{
-	}
-
-	virtual FString FormatError(FStringView Message, TConstArrayView<const void*> Sources) override
-	{
-		FString WithContext = Context();
-		WithContext += Message;
-		return FFrontendOverrideScope::FormatError(WithContext, Sources);
-	}
-
-private:
-	// Owned: the scope usually outlives the lambda it is made with.
-	TFunction<FString()> Context;
-};
+using MIR::FErrorContextScope;
 
 #endif // WITH_EDITOR

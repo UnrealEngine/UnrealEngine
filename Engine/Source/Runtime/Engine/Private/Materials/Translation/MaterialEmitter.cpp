@@ -1932,6 +1932,22 @@ static MIR::FValueRef TryEmitFeatureOwnedExternFromMaterialDecl(FMaterialEmitter
 	return {};
 }
 
+TArray<MaterialTranslation::FExternalCodeDeclarationInfo> MaterialTranslation::GetExternalCodeDeclarations()
+{
+	TArray<FExternalCodeDeclarationInfo> Declarations;
+	const MaterialExternalCodeRegistry& Registry = MaterialExternalCodeRegistry::Get();
+	for (const FMaterialExternalCodeDeclaration& Listed : GetDefault<UMaterialExternalCodeCollection>()->ExternalCodeDeclarations)
+	{
+		// A declaration taking more arguments than ExternFromMaterialDecl passes can't be called.
+		const FMaterialExternalCodeDeclaration* Declaration = Registry.FindExternalCode(Listed.Name);
+		if (Declaration && Declaration->NumArguments <= FMaterialEmitter::MaxExternFromMaterialDeclArguments)
+		{
+			Declarations.Add({ .Name = Declaration->Name, .NumArguments = Declaration->NumArguments, .ReturnType = Declaration->GetReturnTypeValue() });
+		}
+	}
+	return Declarations;
+}
+
 MIR::FValueRef FMaterialEmitter::ExternFromMaterialDecl(FName ExternName, TConstArrayView<MIR::FValueRef> Arguments)
 {
 	if (Arguments.IsEmpty())

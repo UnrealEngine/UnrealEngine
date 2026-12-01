@@ -14,11 +14,9 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialExpressionConvert.h"
-#include "Materials/MaterialExpressionEvaluate.h"
 #include "Materials/MaterialEditorBridge.h"
 #include "MaterialGraph/MaterialGraphNode.h"
 #include "MaterialEditor/MaterialNodes/SGraphNodeMaterialConvert.h"
-#include "MaterialEditor/MaterialNodes/SGraphNodeMaterialEvaluate.h"
 #include "Settings/EditorExperimentalSettings.h"
 #include "ContentBrowserModule.h"
 #include "Styling/AppStyle.h"
@@ -161,15 +159,6 @@ public:
 				}
 				return nullptr;
 			});
-		UMaterialExpression::RegisterCustomGraphNodeWidgetFactory(UMaterialExpressionEvaluate::StaticClass(),
-			[](UMaterialExpression* Expression) -> TSharedPtr<SGraphNodeMaterialBase>
-			{
-				if (UMaterialGraphNode* MaterialGraphNode = Cast<UMaterialGraphNode>(Expression->GraphNode))
-				{
-					return SNew(SGraphNodeMaterialEvaluate, MaterialGraphNode);
-				}
-				return nullptr;
-			});
 		FMaterialEditorBridge::RebuildMaterialInstanceEditors = [](UMaterial* BaseMaterial)
 			{
 				UMaterialEditingLibrary::RebuildMaterialInstanceEditors(BaseMaterial);
@@ -212,7 +201,6 @@ public:
 		if (UObjectInitialized() && !IsEngineExitRequested())
 		{
 			UMaterialExpression::UnregisterCustomGraphNodeWidgetFactory(UMaterialExpressionConvert::StaticClass());
-			UMaterialExpression::UnregisterCustomGraphNodeWidgetFactory(UMaterialExpressionEvaluate::StaticClass());
 		}
 		FMaterialEditorBridge::InitExpressions = nullptr;
 		FMaterialEditorBridge::RebuildMaterialInstanceEditors = nullptr;

@@ -748,6 +748,16 @@ void FMaterialEditorUtilities::GetVisibleMaterialParametersFromExpression(
 		VisibleExpressions.AddUnique(ParameterInfo);
 	}
 
+	// Expressions declaring several parameters, e.g. UMSL, make all of them visible once reachable.
+	TArray<TPair<FName, FMaterialParameterMetadata>> InnerParameters;
+	MaterialExpressionKey.Expression->GetInnerParameters(InnerParameters);
+	for (const TPair<FName, FMaterialParameterMetadata>& InnerParameter : InnerParameters)
+	{
+		FMaterialParameterInfo InnerParameterInfo = FunctionStack.Top()->StackParameterInfo;
+		InnerParameterInfo.Name = InnerParameter.Key;
+		VisibleExpressions.AddUnique(InnerParameterInfo);
+	}
+
 	// Check if it's a switch expression and branch according to its value
 	UMaterialExpressionStaticSwitchParameter* StaticSwitchParamExpression = Cast<UMaterialExpressionStaticSwitchParameter>(MaterialExpressionKey.Expression);
 	UMaterialExpressionStaticSwitch* StaticSwitchExpression = Cast<UMaterialExpressionStaticSwitch>(MaterialExpressionKey.Expression);

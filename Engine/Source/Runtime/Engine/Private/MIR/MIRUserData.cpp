@@ -36,6 +36,14 @@ void FUserData::Empty()
 	OwnedHead = nullptr;
 }
 
+FStringView FUserData::NewString(FStringView String)
+{
+	TCHAR* const Copy = static_cast<TCHAR*>(Allocator.Alloc(String.NumBytes() + sizeof(TCHAR), alignof(TCHAR)));
+	FMemory::Memcpy(Copy, String.GetData(), String.NumBytes());
+	Copy[String.Len()] = 0;
+	return { Copy, String.Len() };
+}
+
 void FUserData::DeferDestruct(void* InData, void (*InDestructor)(void*))
 {
 	FOwnedNode* Node = (FOwnedNode*)Allocator.Alloc(sizeof(FOwnedNode), alignof(FOwnedNode));

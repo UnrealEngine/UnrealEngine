@@ -835,12 +835,25 @@ void FMaterialPropertyHelpers::SetPropertyRowParameterWidget(IDetailPropertyRow&
 	}
 	else if (UDEditorStaticSwitchParameterValue* SwitchParam = Cast<UDEditorStaticSwitchParameterValue>(Parameter))
 	{
-		const UMaterialExpressionStaticBoolParameter* SourceExpr = nullptr;
+		// The labels of the values come from the static bool parameter expression, or the metadata of the parameter an expression holds, declaring the switch.
+		FString TrueLabel;
+		FString FalseLabel;
 		if (MaterialEditorParameters && SwitchParam->ExpressionId.IsValid())
 		{
 			UMaterialInterface* MI = MaterialEditorParameters->GetMaterialInterface();
 			UMaterial* Material = MI ? MI->GetMaterial() : nullptr;
-			SourceExpr = Material ? Material->FindExpressionByGUID<UMaterialExpressionStaticBoolParameter>(SwitchParam->ExpressionId) : nullptr;
+			const UMaterialExpression* SourceExpr = Material ? Material->FindExpressionByGUID<UMaterialExpression>(SwitchParam->ExpressionId) : nullptr;
+			if (const UMaterialExpressionStaticBoolParameter* SwitchExpr = Cast<UMaterialExpressionStaticBoolParameter>(SourceExpr))
+			{
+				TrueLabel = SwitchExpr->TrueLabel;
+				FalseLabel = SwitchExpr->FalseLabel;
+			}
+			else if (FMaterialParameterMetadata InnerMeta; SourceExpr && SourceExpr->GetInnerParameter(SwitchParam->ExpressionId, nullptr, &InnerMeta))
+			{
+				// A static switch an expression holds, e.g. a parameter of code, has its labels in its metadata.
+				TrueLabel = InnerMeta.TrueLabel;
+				FalseLabel = InnerMeta.FalseLabel;
+			}
 		}
 
 		auto LabelOrDefault = [](const FString& Override, FText Default) -> FText
@@ -848,8 +861,8 @@ void FMaterialPropertyHelpers::SetPropertyRowParameterWidget(IDetailPropertyRow&
 			return Override.IsEmpty() ? Default : FText::FromString(Override);
 		};
 
-		const FText TrueText  = LabelOrDefault(SourceExpr ? SourceExpr->TrueLabel  : FString(), NSLOCTEXT("MaterialEditor", "StaticSwitchTrue",  "True"));
-		const FText FalseText = LabelOrDefault(SourceExpr ? SourceExpr->FalseLabel : FString(), NSLOCTEXT("MaterialEditor", "StaticSwitchFalse", "False"));
+		const FText TrueText  = LabelOrDefault(TrueLabel, NSLOCTEXT("MaterialEditor", "StaticSwitchTrue",  "True"));
+		const FText FalseText = LabelOrDefault(FalseLabel, NSLOCTEXT("MaterialEditor", "StaticSwitchFalse", "False"));
 
 		TSharedPtr<IPropertyHandle> Handle = ParameterValueProperty;
 
@@ -1075,6 +1088,9 @@ void FMaterialPropertyHelpers::SetPropertyRowTextureParameterWidget(IDetailPrope
 {
 	TWeakObjectPtr<UMaterialExpressionTextureSampleParameter> SamplerExpression;
 
+	// The sampler type of a texture parameter an expression holds inside, e.g. a UMSL expression, from its metadata.
+	TOptional<EMaterialSamplerType> InnerSamplerType;
+
 	// Cache the SamplerExpression for asset filtering below
 	UDEditorTextureParameterValue* TextureParam = Cast<UDEditorTextureParameterValue>(Parameter);
 	if (TextureParam)
@@ -1082,10 +1098,12 @@ void FMaterialPropertyHelpers::SetPropertyRowTextureParameterWidget(IDetailPrope
 		UMaterial* Material = Cast<UMaterial>(MaterialEditorParameters->GetMaterialInterface());
 		if (Material != nullptr)
 		{
-			UMaterialExpressionTextureSampleParameter* Expression = Material->FindExpressionByGUID<UMaterialExpressionTextureSampleParameter>(TextureParam->ExpressionId);
-			if (Expression != nullptr)
+			UMaterialExpression* Expression = Material->FindExpressionByGUID<UMaterialExpression>(TextureParam->ExpressionId);
+			SamplerExpression = Cast<UMaterialExpressionTextureSampleParameter>(Expression);
+			FMaterialParameterMetadata InnerMeta;
+			if (!SamplerExpression.IsValid() && Expression && Expression->GetInnerParameter(TextureParam->ExpressionId, nullptr, &InnerMeta))
 			{
-				SamplerExpression = Expression;
+				InnerSamplerType = InnerMeta.SamplerType;
 			}
 		}
 	}
@@ -1095,14 +1113,15 @@ void FMaterialPropertyHelpers::SetPropertyRowTextureParameterWidget(IDetailPrope
 		.PropertyHandle(ParameterValueProperty)
 		.AllowedClass(UTexture::StaticClass())
 		.ThumbnailPool(UThumbnailManager::Get().GetSharedThumbnailPool())
-		.OnShouldFilterAsset_Lambda([SamplerExpression](const FAssetData& AssetData)
+		.OnShouldFilterAsset_Lambda([SamplerExpression, InnerSamplerType](const FAssetData& AssetData)
 			{
-				if (SamplerExpression.Get())
+				const TOptional<EMaterialSamplerType> SamplerType = SamplerExpression.Get() ? TOptional<EMaterialSamplerType>(SamplerExpression->SamplerType) : InnerSamplerType;
+				if (SamplerType.IsSet())
 				{
 					bool VirtualTextured = false;
 					AssetData.GetTagValue<bool>("VirtualTextureStreaming", VirtualTextured);
 
-					bool ExpressionIsVirtualTextured = IsVirtualSamplerType(SamplerExpression->SamplerType);
+					bool ExpressionIsVirtualTextured = IsVirtualSamplerType(SamplerType.GetValue());
 
 					return VirtualTextured != ExpressionIsVirtualTextured;
 				}

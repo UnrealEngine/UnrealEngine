@@ -340,13 +340,14 @@ struct FValue : FValueAnalysisData
 	// Whether this value refers to a uniform.
 	bool IsUniformRef() const;
 
-	TOptional<bool> TryGetConstantBool() const;
+	UE_API TOptional<bool> TryGetConstantBool() const;
 
-	TOptional<TInteger> TryGetConstantInteger() const;
 
-	TOptional<TFloat> TryGetConstantFloat() const;
+	UE_API TOptional<TInteger> TryGetConstantInteger() const;
 
-	TOptional<FStringView> TryGetConstantString() const;
+	UE_API TOptional<TFloat> TryGetConstantFloat() const;
+
+	UE_API TOptional<FStringView> TryGetConstantString() const;
 
 	// Returns whether this value is an integer or float with integral value.
 	bool IsIntegralConstant() const;
@@ -1003,7 +1004,7 @@ bool IsBinaryOperator(EOperator Op);
 bool IsTernaryOperator(EOperator Op);
 
 // Returns the arity of the operator (the number of arguments it take, 1, 2 or 3).
-int GetOperatorArity(EOperator Op);
+UE_API int GetOperatorArity(EOperator Op);
 
 // Returns the string representation of the given operator.
 const TCHAR* LexToString(EOperator Op);

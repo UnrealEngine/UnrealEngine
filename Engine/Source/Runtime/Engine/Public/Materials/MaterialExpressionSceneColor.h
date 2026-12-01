@@ -19,7 +19,7 @@ namespace EMaterialSceneAttributeInputMode
 	};
 }
 
-UCLASS(collapsecategories, hidecategories=Object)
+UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
 class UMaterialExpressionSceneColor : public UMaterialExpression
 {
 	GENERATED_UCLASS_BODY()

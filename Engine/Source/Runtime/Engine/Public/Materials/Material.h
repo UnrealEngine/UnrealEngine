@@ -2197,6 +2197,12 @@ private:
 				check(ExpressionPtr->bIsParameterExpression);
 				return Cast<ExpressionType>(ExpressionPtr);
 			}
+#if WITH_EDITOR
+			else if (ExpressionPtr && ExpressionPtr->GetInnerParameter(InGUID, nullptr, nullptr))
+			{
+				return Cast<ExpressionType>(ExpressionPtr);
+			}
+#endif // WITH_EDITOR
 			else if (UMaterialFunctionInterface* MaterialFunction = GetExpressionFunctionPointer(ExpressionPtr))
 			{
 				if (ExpressionType* Expression = FindExpressionByGUIDRecursive<ExpressionType>(InGUID, MaterialFunction->GetExpressions()))

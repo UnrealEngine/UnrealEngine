@@ -1,0 +1,53 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MaterialUMSLEditorExtensions.h"
+
+#include "MaterialNodes/SGraphNodeMaterialUMSL.h"
+#include "MaterialUMSLCodeTabs.h"
+#include "MaterialExpressionUMSLDetails.h"
+#include "MaterialGraph/MaterialGraphNode.h"
+#include "Materials/MaterialExpressionUMSL.h"
+#include "Modules/ModuleManager.h"
+#include "PropertyEditorModule.h"
+
+namespace UE::MaterialEditor
+{
+
+void RegisterUMSLEditorExtensions()
+{
+	UMaterialExpression::RegisterCustomGraphNodeWidgetFactory(UMaterialExpressionUMSL::StaticClass(),
+		[](UMaterialExpression* Expression) -> TSharedPtr<SGraphNodeMaterialBase>
+		{
+			if (UMaterialGraphNode* MaterialGraphNode = Cast<UMaterialGraphNode>(Expression->GraphNode))
+			{
+				return SNew(SGraphNodeMaterialUMSL, MaterialGraphNode);
+			}
+			return nullptr;
+		});
+
+	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	PropertyModule.RegisterCustomClassLayout(UMaterialExpressionUMSL::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FMaterialExpressionUMSLDetails::MakeInstance));
+
+	UE::MaterialUMSLCodeTabs::RegisterErrorNavigation();
+}
+
+void UnregisterUMSLEditorExtensions()
+{
+	UE::MaterialUMSLCodeTabs::UnregisterErrorNavigation();
+	UE::MaterialUMSLCodeTabs::CloseCodeTabs();
+
+	if (FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
+	{
+		// Refreshes the open details views, which would keep the widgets of the customization.
+		FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		PropertyModule.UnregisterCustomClassLayout(TEXT("MaterialExpressionUMSL"));
+		PropertyModule.NotifyCustomizationModuleChanged();
+	}
+
+	if (UObjectInitialized() && !IsEngineExitRequested())
+	{
+		UMaterialExpression::UnregisterCustomGraphNodeWidgetFactory(UMaterialExpressionUMSL::StaticClass());
+	}
+}
+
+} // namespace UE::MaterialEditor

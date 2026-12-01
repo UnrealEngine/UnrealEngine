@@ -20,9 +20,6 @@ enum ESceneTextureId : int;
 namespace MaterialTranslation
 {
 
-// The type of the scene textures, FSceneTexture, an object whose HLSL is its id.
-MIR::FType GetSceneTextureType();
-
 // The scene texture Id, an object EmitSceneTextureSample and EmitSceneTextureViewSize read.
 MIR::FValueRef EmitSceneTexture(FMaterialEmitter& Em, ESceneTextureId Id);
 

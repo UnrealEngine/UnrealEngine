@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// A USL compiler for Niagara custom code. The lexer and the precedence climbing parser follow the material
-// Evaluate expression (MaterialExpressionEvaluate.cpp), but where that emits MIR this emits hlsl: every construct it
+// A USL compiler for Niagara custom code. The lexer and the precedence climbing parser follow the UMSL
+// compiler of the material UMSL expression, but where that emits MIR this emits hlsl: every construct it
 // accepts is type checked and written back out by this file, so no text the user typed reaches the shader verbatim.
 
 #include "CustomCode/NiagaraCustomCodeCompiler.h"
@@ -341,7 +341,7 @@ static FString GetOperatorString(int32 Token)
 }
 
 // The C and hlsl precedence order, comparisons binding tighter than the bitwise operators, so code reads as it would in
-// hlsl. The material Evaluate table this was ported from binds the bitwise operators tighter.
+// hlsl. The UMSL table this was ported from binds the bitwise operators tighter.
 static int32 GetBinaryPrecedence(int32 Token)
 {
 	switch (Token)

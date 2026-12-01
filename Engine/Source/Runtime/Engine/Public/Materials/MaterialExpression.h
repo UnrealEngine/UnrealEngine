@@ -122,7 +122,7 @@ enum class EMaterialExpressionSetParameterValueFlags : uint32
 };
 ENUM_CLASS_FLAGS(EMaterialExpressionSetParameterValueFlags);
 
-UENUM()
+UENUM(BlueprintType)
 enum class EMaterialExpressionPrecision : uint8
 {
 	Default UMETA(DisplayName = "Default"),
@@ -641,6 +641,28 @@ class UMaterialExpression : public UObject
 	virtual void SetParameterName(const FName& Name) {}
 	virtual bool GetParameterValue(FMaterialParameterMetadata& OutMeta) const { return false; }
 	virtual bool SetParameterValue(const FName& Name, const FMaterialParameterMetadata& Meta, EMaterialExpressionSetParameterValueFlags Flags = EMaterialExpressionSetParameterValueFlags::None) { return false; }
+
+	/**
+	 * Gets the material parameters held inside the expression, e.g. the parameters of a UMSL expression. A parameter
+	 * expression reports its own single parameter with GetParameterName and GetParameterValue instead. The material
+	 * collects these with its other parameters, and changes them with SetParameterValue.
+	 */
+	virtual void GetInnerParameters(TArray<TPair<FName, FMaterialParameterMetadata>>& OutParameters) const {}
+
+	/**
+	 * Gets the parameter held inside the expression whose GUID is Guid (see GetInnerParameters): its name and its
+	 * metadata, each if not null. Returns false if the expression holds none. An expression holding parameters overrides it
+	 * to find one without making the metadata of all, e.g. for GUID lookups.
+	 */
+	ENGINE_API virtual bool GetInnerParameter(const FGuid& Guid, FName* OutName, FMaterialParameterMetadata* OutMeta) const;
+
+	/**
+	 * Gets expressions equivalent to what the expression uses that its material must know before it is translated, besides
+	 * what its class and its connected inputs tell, e.g. a Set Material Attributes expression setting the attributes the
+	 * code it holds sets. The material analyzes them like the expressions of its graph (see FMaterialCachedExpressionData).
+	 * They aren't in the graph and aren't parameter expressions: the expression reports its parameters itself.
+	 */
+	virtual TConstArrayView<TObjectPtr<UMaterialExpression>> GetEquivalentExpressions() const { return {}; }
 
 	virtual void GetLandscapeLayerNames(TArray<FName>& OutLayers) const {}
 	virtual void GetIncludeFilePaths(TSet<FString>& OutIncludeFilePaths) const {}

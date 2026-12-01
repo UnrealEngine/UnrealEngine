@@ -268,7 +268,7 @@ struct FType
 	UE_API static FType MakeTexture3D();
 
 	// Returns the texture external object type.
-	static FType MakeTextureExternal();
+	UE_API static FType MakeTextureExternal();
 
 	// Returns the SparseVolumeTexture object type.
 	UE_API static FType MakeSparseVolumeTexture();

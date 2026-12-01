@@ -7,8 +7,11 @@
 #include "Materials/MaterialInstance.h"
 #include "Materials/Translation/MaterialMIRToHLSL.h"
 #include "Materials/Translation/MaterialTranslator.h"
+#include "Materials/Translation/MaterialModuleData.h"
+#include "Materials/Translation/MaterialUniforms.h"
 #include "Materials/Translation/Tests/MaterialTranslationTestExpressions.h"
 #include "ShaderCore.h"
+#include "MIR/Tests/MIRTestInterpreter.h"
 #include "UObject/Package.h"
 
 namespace UE::MaterialTranslationTests
@@ -25,6 +28,44 @@ namespace UE::MaterialTranslationTests
 	{
 		AddExpression<UMaterialExpressionTranslationTestOutput>(Material)->BuildFunction = MoveTemp(BuildFunction);
 	}
+
+	void SetTestOutput(UMaterial& Material, TFunction<void(FMaterialEmitter&)> BuildFunction)
+	{
+		for (UMaterialExpression* Expression : Material.GetExpressions())
+		{
+			if (UMaterialExpressionTranslationTestOutput* TestOutput = Cast<UMaterialExpressionTranslationTestOutput>(Expression))
+			{
+				TestOutput->BuildFunction = MoveTemp(BuildFunction);
+				return;
+			}
+		}
+		AddTestOutput(Material, MoveTemp(BuildFunction));
+	}
+
+	bool RunEntryPoint(const FTranslation& Translation, int32 EntryPointIndex, const TMap<const MIR::FValue*, TArray<double>>& Overrides,
+		bool bDistinguishTextureReads, TArray<TArray<double>>& OutOutputs, FString& OutError)
+	{
+		const MIR::FModule& Module = Translation.Module;
+		UE::MIRTests::FInterpreter Interpreter{ Module, EntryPointIndex };
+		Interpreter.bDistinguishTextureReads = bDistinguishTextureReads;
+		Interpreter.GetUniformDefault = [&Module](const MIR::FPrimitiveUniformRef* Uniform) -> const MIR::FValue*
+		{
+			const FMaterialUniformSource* Source = FMaterialModuleData::Get(Module).UniformSources.FindSource(Uniform);
+			return Source ? Source->DefaultValue : nullptr;
+		};
+		for (const TPair<const MIR::FValue*, TArray<double>>& Override : Overrides)
+		{
+			Interpreter.Overrides.Add(Override.Key, UE::MIRTests::FComponents(Override.Value));
+		}
+		return Interpreter.RunOutputs(OutOutputs, OutError);
+	}
+
+	FTranslation::FTranslation(EShaderPlatform InShaderPlatform)
+		: ShaderPlatform(InShaderPlatform)
+	{
+	}
+
+	FTranslation::~FTranslation() = default;
 
 	bool FTranslation::Translate(UMaterialInterface& Material)
 	{

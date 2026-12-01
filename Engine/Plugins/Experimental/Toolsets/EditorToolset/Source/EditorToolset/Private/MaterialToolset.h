@@ -129,8 +129,9 @@ public:
 	 * Returns the unique parameter group names defined in a Material or MaterialFunction.
 	 *
 	 * Parameters are organised into groups in the Material Instance editor. This returns the
-	 * distinct set of group names found across all parameter expressions in the graph. The empty
-	 * string represents parameters that have not been assigned to a named group.
+	 * distinct set of group names found across all parameter expressions in the graph, including the
+	 * parameters expressions such as UMSL hold. The empty string represents parameters that have not
+	 * been assigned to a named group.
 	 * @param MaterialOrFunction The Material or MaterialFunction to query.
 	 * @return A sorted list of unique group names.
 	 */
@@ -139,7 +140,7 @@ public:
 
 	/**
 	 * Renames a parameter group across all parameter expressions in a Material or
-	 * MaterialFunction.
+	 * MaterialFunction, including the parameters expressions such as UMSL hold.
 	 *
 	 * All parameters currently in OldName will be moved to NewName. If NewName already exists,
 	 * the parameters are merged into it.
@@ -155,8 +156,8 @@ public:
 	/**
 	 * Removes a parameter group, ungrouping all parameters that belong to it.
 	 *
-	 * The parameter expressions themselves are not deleted - only their group assignment is
-	 * cleared.
+	 * The parameter expressions (or the parameters other expressions hold) themselves are not deleted - only their
+	 * group assignment is cleared.
 	 *
 	 * Note: triggers an internal recompile; no separate call to Recompile is needed.
 	 * @param MaterialOrFunction The Material or MaterialFunction to modify.

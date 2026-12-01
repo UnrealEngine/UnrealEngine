@@ -2512,6 +2512,24 @@ static bool RenameInternal(AssetType* Asset, const FName OldGroupName, const FNa
 			continue;
 		}
 
+		// The parameters an expression declares besides a single one, e.g. those of a UMSL expression, are regrouped
+		// through their metadata.
+		TArray<TPair<FName, FMaterialParameterMetadata>> InnerParameters;
+		Expression->GetInnerParameters(InnerParameters);
+		for (TPair<FName, FMaterialParameterMetadata>& InnerParameter : InnerParameters)
+		{
+			if (InnerParameter.Value.Group != OldGroupName)
+			{
+				continue;
+			}
+			Expression->Modify();
+			InnerParameter.Value.Group = NewGroupName;
+			if (Expression->SetParameterValue(InnerParameter.Key, InnerParameter.Value, EMaterialExpressionSetParameterValueFlags::AssignGroupAndSortPriority))
+			{
+				++NumModified;
+			}
+		}
+
 		// Use the property system to look for the `Group` parameter since many distinct parameter expressions
 		// can have a `Group`.
 		if (FProperty* Prop = Expression->GetClass()->FindPropertyByName(TEXT("Group")))
@@ -2521,6 +2539,7 @@ static bool RenameInternal(AssetType* Asset, const FName OldGroupName, const FNa
 				FName* CurrentGroupName = NameProp->ContainerPtrToValuePtr<FName>(Expression);
 				if (CurrentGroupName && *CurrentGroupName == OldGroupName)
 				{
+					Expression->Modify();
 					*CurrentGroupName = NewGroupName;
 					UE_LOGF(LogMaterialEditingLibrary, Verbose, "Moved %ls to %ls.", *Expression->GetClass()->GetName(), *NewGroupName.ToString());
 					NumModified++;

@@ -2119,6 +2119,26 @@ bool UMaterialExpression::Modify( bool bAlwaysMarkDirty/*=true*/ )
 	return Super::Modify(bAlwaysMarkDirty);
 }
 
+bool UMaterialExpression::GetInnerParameter(const FGuid& Guid, FName* OutName, FMaterialParameterMetadata* OutMeta) const
+{
+	TArray<TPair<FName, FMaterialParameterMetadata>> InnerParameters;
+	GetInnerParameters(InnerParameters);
+	TPair<FName, FMaterialParameterMetadata>* InnerParameter = InnerParameters.FindByPredicate([&Guid](const TPair<FName, FMaterialParameterMetadata>& Candidate) { return Candidate.Value.ExpressionGuid == Guid; });
+	if (!InnerParameter)
+	{
+		return false;
+	}
+	if (OutName)
+	{
+		*OutName = InnerParameter->Key;
+	}
+	if (OutMeta)
+	{
+		*OutMeta = MoveTemp(InnerParameter->Value);
+	}
+	return true;
+}
+
 bool UMaterialExpression::MatchesSearchQuery( const TCHAR* SearchQuery )
 {
 	if (FCString::Stristr(SearchQuery, TEXT("NAME=")) != nullptr)
@@ -15734,6 +15754,19 @@ EDataValidationResult UMaterialFunctionInstance::IsDataValid(FDataValidationCont
 
 void UMaterialFunctionInstance::UpdateParameterSet()
 {
+	// Renames the value of the parameter whose GUID is Guid, if any, to Name.
+	auto RenameValue = [](auto& Values, const FGuid& Guid, FName Name)
+	{
+		for (auto& Value : Values)
+		{
+			if (Value.ExpressionGUID == Guid)
+			{
+				Value.ParameterInfo.Name = Name;
+				break;
+			}
+		}
+	};
+
 	if (UMaterialFunction* BaseFunction = GetBaseFunction())
 	{
 		TArray<UMaterialFunctionInterface*> Functions;
@@ -15747,122 +15780,99 @@ void UMaterialFunctionInstance::UpdateParameterSet()
 			{
 				if (const UMaterialExpressionScalarParameter* ScalarParameter = Cast<const UMaterialExpressionScalarParameter>(FunctionExpression))
 				{
-					for (FScalarParameterValue& ScalarParameterValue : ScalarParameterValues)
-					{
-						if (ScalarParameterValue.ExpressionGUID == ScalarParameter->ExpressionGUID)
-						{
-							ScalarParameterValue.ParameterInfo.Name = ScalarParameter->ParameterName;
-							break;
-						}
-					}
+					RenameValue(ScalarParameterValues, ScalarParameter->ExpressionGUID, ScalarParameter->ParameterName);
 				}
 				else if (const UMaterialExpressionVectorParameter* VectorParameter = Cast<const UMaterialExpressionVectorParameter>(FunctionExpression))
 				{
-					for (FVectorParameterValue& VectorParameterValue : VectorParameterValues)
-					{
-						if (VectorParameterValue.ExpressionGUID == VectorParameter->ExpressionGUID)
-						{
-							VectorParameterValue.ParameterInfo.Name = VectorParameter->ParameterName;
-							break;
-						}
-					}
+					RenameValue(VectorParameterValues, VectorParameter->ExpressionGUID, VectorParameter->ParameterName);
 				}
 				else if (const UMaterialExpressionDoubleVectorParameter* DoubleVectorParameter = Cast<const UMaterialExpressionDoubleVectorParameter>(FunctionExpression))
 				{
-					for (FDoubleVectorParameterValue& DoubleVectorParameterValue : DoubleVectorParameterValues)
-					{
-						if (DoubleVectorParameterValue.ExpressionGUID == DoubleVectorParameter->ExpressionGUID)
-						{
-							DoubleVectorParameterValue.ParameterInfo.Name = DoubleVectorParameter->ParameterName;
-							break;
-						}
-					}
+					RenameValue(DoubleVectorParameterValues, DoubleVectorParameter->ExpressionGUID, DoubleVectorParameter->ParameterName);
 				}
 				else if (const UMaterialExpressionTextureSampleParameter* TextureParameter = Cast<const UMaterialExpressionTextureSampleParameter>(FunctionExpression))
 				{
-					for (FTextureParameterValue& TextureParameterValue : TextureParameterValues)
-					{
-						if (TextureParameterValue.ExpressionGUID == TextureParameter->ExpressionGUID)
-						{
-							TextureParameterValue.ParameterInfo.Name = TextureParameter->ParameterName;
-							break;
-						}
-					}
+					RenameValue(TextureParameterValues, TextureParameter->ExpressionGUID, TextureParameter->ParameterName);
 				}
 				else if (const UMaterialExpressionTextureCollectionParameter* TextureCollectionParameter = Cast<const UMaterialExpressionTextureCollectionParameter>(FunctionExpression))
 				{
-					for (FTextureCollectionParameterValue& TextureCollectionParameterValue : TextureCollectionParameterValues)
-					{
-						if (TextureCollectionParameterValue.ExpressionGUID == TextureCollectionParameter->ExpressionGUID)
-						{
-							TextureCollectionParameterValue.ParameterInfo.Name = TextureCollectionParameter->ParameterName;
-							break;
-						}
-					}
+					RenameValue(TextureCollectionParameterValues, TextureCollectionParameter->ExpressionGUID, TextureCollectionParameter->ParameterName);
 				}
 				else if (const UMaterialExpressionRuntimeVirtualTextureSampleParameter* RuntimeVirtualTextureParameter = Cast<const UMaterialExpressionRuntimeVirtualTextureSampleParameter>(FunctionExpression))
 				{
-					for (FRuntimeVirtualTextureParameterValue& RuntimeVirtualTextureParameterValue : RuntimeVirtualTextureParameterValues)
-					{
-						if (RuntimeVirtualTextureParameterValue.ExpressionGUID == RuntimeVirtualTextureParameter->ExpressionGUID)
-						{
-							RuntimeVirtualTextureParameterValue.ParameterInfo.Name = RuntimeVirtualTextureParameter->ParameterName;
-							break;
-						}
-					}
+					RenameValue(RuntimeVirtualTextureParameterValues, RuntimeVirtualTextureParameter->ExpressionGUID, RuntimeVirtualTextureParameter->ParameterName);
 				}
 				else if (const UMaterialExpressionSparseVolumeTextureSampleParameter* SparseVolumeTextureParameter = Cast<const UMaterialExpressionSparseVolumeTextureSampleParameter>(FunctionExpression))
 				{
-					for (FSparseVolumeTextureParameterValue& SparseVolumeTextureParameterValue : SparseVolumeTextureParameterValues)
-					{
-						if (SparseVolumeTextureParameterValue.ExpressionGUID == SparseVolumeTextureParameter->ExpressionGUID)
-						{
-							SparseVolumeTextureParameterValue.ParameterInfo.Name = SparseVolumeTextureParameter->ParameterName;
-							break;
-						}
-					}
+					RenameValue(SparseVolumeTextureParameterValues, SparseVolumeTextureParameter->ExpressionGUID, SparseVolumeTextureParameter->ParameterName);
 				}
 				else if (const UMaterialExpressionSubstrateToonProfileParameter* ToonBSDFParameter = Cast<const UMaterialExpressionSubstrateToonProfileParameter>(FunctionExpression))
 				{
-					for (FToonProfileParameterValue& SubstrateToonBSDFParameterValue : ToonProfileParameterValues)
-					{
-						if (SubstrateToonBSDFParameterValue.ExpressionGUID == ToonBSDFParameter->ExpressionGUID)
-						{
-							SubstrateToonBSDFParameterValue.ParameterInfo.Name = ToonBSDFParameter->ParameterName;
-							break;
-						}
-					}
+					RenameValue(ToonProfileParameterValues, ToonBSDFParameter->ExpressionGUID, ToonBSDFParameter->ParameterName);
 				}
 				else if (const UMaterialExpressionFontSampleParameter* FontParameter = Cast<const UMaterialExpressionFontSampleParameter>(FunctionExpression))
 				{
-					for (FFontParameterValue& FontParameterValue : FontParameterValues)
-					{
-						if (FontParameterValue.ExpressionGUID == FontParameter->ExpressionGUID)
-						{
-							FontParameterValue.ParameterInfo.Name = FontParameter->ParameterName;
-							break;
-						}
-					}
+					RenameValue(FontParameterValues, FontParameter->ExpressionGUID, FontParameter->ParameterName);
 				}
 				else if (const UMaterialExpressionStaticBoolParameter* StaticSwitchParameter = Cast<const UMaterialExpressionStaticBoolParameter>(FunctionExpression))
 				{
-					for (FStaticSwitchParameter& StaticSwitchParameterValue : StaticSwitchParameterValues)
-					{
-						if (StaticSwitchParameterValue.ExpressionGUID == StaticSwitchParameter->ExpressionGUID)
-						{
-							StaticSwitchParameterValue.ParameterInfo.Name = StaticSwitchParameter->ParameterName;
-							break;
-						}
-					}
+					RenameValue(StaticSwitchParameterValues, StaticSwitchParameter->ExpressionGUID, StaticSwitchParameter->ParameterName);
 				}
 				else if (const UMaterialExpressionStaticComponentMaskParameter* StaticComponentMaskParameter = Cast<const UMaterialExpressionStaticComponentMaskParameter>(FunctionExpression))
 				{
-					for (FStaticComponentMaskParameter& StaticComponentMaskParameterValue : StaticComponentMaskParameterValues)
+					RenameValue(StaticComponentMaskParameterValues, StaticComponentMaskParameter->ExpressionGUID, StaticComponentMaskParameter->ParameterName);
+				}
+				else if (FunctionExpression)
+				{
+					// The parameters an expression declares besides a single one, e.g. those of a UMSL expression.
+					TArray<TPair<FName, FMaterialParameterMetadata>> InnerParameters;
+					FunctionExpression->GetInnerParameters(InnerParameters);
+					for (const TPair<FName, FMaterialParameterMetadata>& Declared : InnerParameters)
 					{
-						if (StaticComponentMaskParameterValue.ExpressionGUID == StaticComponentMaskParameter->ExpressionGUID)
+						const FGuid& Guid = Declared.Value.ExpressionGuid;
+						switch (Declared.Value.Value.Type)
 						{
-							StaticComponentMaskParameterValue.ParameterInfo.Name = StaticComponentMaskParameter->ParameterName;
-							break;
+							case EMaterialParameterType::Scalar:
+								RenameValue(ScalarParameterValues, Guid, Declared.Key);
+								break;
+							case EMaterialParameterType::Vector:
+								RenameValue(VectorParameterValues, Guid, Declared.Key);
+								break;
+							case EMaterialParameterType::DoubleVector:
+								RenameValue(DoubleVectorParameterValues, Guid, Declared.Key);
+								break;
+							case EMaterialParameterType::Texture:
+								RenameValue(TextureParameterValues, Guid, Declared.Key);
+								break;
+							case EMaterialParameterType::TextureCollection:
+								RenameValue(TextureCollectionParameterValues, Guid, Declared.Key);
+								break;
+							case EMaterialParameterType::ParameterCollection:
+								RenameValue(ParameterCollectionParameterValues, Guid, Declared.Key);
+								break;
+							case EMaterialParameterType::Font:
+								RenameValue(FontParameterValues, Guid, Declared.Key);
+								break;
+							case EMaterialParameterType::RuntimeVirtualTexture:
+								RenameValue(RuntimeVirtualTextureParameterValues, Guid, Declared.Key);
+								break;
+							case EMaterialParameterType::SparseVolumeTexture:
+								RenameValue(SparseVolumeTextureParameterValues, Guid, Declared.Key);
+								break;
+							case EMaterialParameterType::ToonProfile:
+								RenameValue(ToonProfileParameterValues, Guid, Declared.Key);
+								break;
+							case EMaterialParameterType::MaterialCacheField:
+								RenameValue(MaterialCacheFieldParameterValues, Guid, Declared.Key);
+								break;
+							case EMaterialParameterType::StaticSwitch:
+								RenameValue(StaticSwitchParameterValues, Guid, Declared.Key);
+								break;
+							case EMaterialParameterType::StaticComponentMask:
+								RenameValue(StaticComponentMaskParameterValues, Guid, Declared.Key);
+								break;
+							default:
+								break;
 						}
 					}
 				}

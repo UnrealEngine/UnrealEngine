@@ -2299,6 +2299,23 @@ void BuildExpressionParametersGuidsMapRecursive(TConstArrayView<TObjectPtr<UMate
 	for (int32 ExpressionIndex = 0; ExpressionIndex < NumExpressions; ++ExpressionIndex)
 	{
 		UMaterialExpression* ExpressionPtr = InMaterialExpression[ExpressionIndex];
+
+	#if WITH_EDITOR
+		// The parameters an expression holds inside, e.g. those of a UMSL expression, map to the expression.
+		TArray<TPair<FName, FMaterialParameterMetadata>> InnerParameters;
+		if (ExpressionPtr)
+		{
+			ExpressionPtr->GetInnerParameters(InnerParameters);
+		}
+		for (const TPair<FName, FMaterialParameterMetadata>& InnerParameter : InnerParameters)
+		{
+			if (!OutExpressionMap.Contains(InnerParameter.Value.ExpressionGuid))
+			{
+				OutExpressionMap.Add(InnerParameter.Value.ExpressionGuid, TObjectPtr<UMaterialExpression>(ExpressionPtr));
+			}
+		}
+#endif // WITH_EDITOR
+
 		if (ExpressionPtr && ExpressionPtr->bIsParameterExpression)
 		{
 			const FGuid ExpressionGuid = ExpressionPtr->GetParameterExpressionId();
@@ -5982,20 +5999,40 @@ void UMaterial::PostEditChangePropertyInternal(FPropertyChangedEvent& PropertyCh
 	}
 } 
 
+// The type of the parameter named Name of Expression: its own, or one it holds inside (see UMaterialExpression::GetInnerParameters).
+static EMaterialParameterType GetExpressionParameterType(const UMaterialExpression& Expression, FName Name)
+{
+	if (Expression.HasAParameterName())
+	{
+		return Expression.GetParameterType();
+	}
+	TArray<TPair<FName, FMaterialParameterMetadata>> InnerParameters;
+	Expression.GetInnerParameters(InnerParameters);
+	const TPair<FName, FMaterialParameterMetadata>* InnerParameter = InnerParameters.FindByPredicate([Name](const TPair<FName, FMaterialParameterMetadata>& Candidate) { return Candidate.Key == Name; });
+	return InnerParameter ? InnerParameter->Value.Value.Type : EMaterialParameterType::None;
+}
+
 bool UMaterial::AddExpressionParameter(UMaterialExpression* Expression, TMap<FName, TArray<UMaterialExpression*> >& ParameterTypeMap)
 {
-	if(Expression && Expression->HasAParameterName())
+	if (!Expression)
 	{
-		const FName ParameterName = Expression->GetParameterName();
-		TArray<UMaterialExpression*>* ExpressionList = ParameterTypeMap.Find(ParameterName);
-		if (!ExpressionList)
-		{
-			ExpressionList = &ParameterTypeMap.Add(ParameterName, TArray<UMaterialExpression*>());
-		}
-		ExpressionList->Add(Expression);
+		return false;
+	}
+
+	if (Expression->HasAParameterName())
+	{
+		ParameterTypeMap.FindOrAdd(Expression->GetParameterName()).Add(Expression);
 		return true;
 	}
-	return false;
+
+	// The expression is listed under each parameter it holds inside, e.g. those of a UMSL expression.
+	TArray<TPair<FName, FMaterialParameterMetadata>> InnerParameters;
+	Expression->GetInnerParameters(InnerParameters);
+	for (const TPair<FName, FMaterialParameterMetadata>& InnerParameter : InnerParameters)
+	{
+		ParameterTypeMap.FindOrAdd(InnerParameter.Key).AddUnique(Expression);
+	}
+	return !InnerParameters.IsEmpty();
 }
 
 bool UMaterial::RemoveExpressionParameter(UMaterialExpression* Expression)
@@ -6008,8 +6045,16 @@ bool UMaterial::RemoveExpressionParameter(UMaterialExpression* Expression)
 		{
 			return ExpressionList->Remove(Expression) > 0;
 		}
+		return false;
 	}
-	return false;
+
+	// Listed under the parameters it held inside, which may have been renamed since.
+	bool bRemoved = false;
+	for (TPair<FName, TArray<UMaterialExpression*>>& ExpressionList : EditorParameters)
+	{
+		bRemoved |= ExpressionList.Value.Remove(Expression) > 0;
+	}
+	return bRemoved;
 }
 
 bool UMaterial::IsParameter(const UMaterialExpression* Expression)
@@ -6047,7 +6092,7 @@ bool UMaterial::HasDuplicateParameters(const UMaterialExpression* Expression)
 			const EMaterialParameterType ParameterType = Expression->GetParameterType();
 			for (UMaterialExpression* CurNode : *ExpressionList)
 			{
-				if(CurNode != Expression && CurNode->GetParameterType() == ParameterType)
+				if(CurNode != Expression && GetExpressionParameterType(*CurNode, ExpressionName) == ParameterType)
 				{
 					return true;
 				}
@@ -6108,11 +6153,17 @@ void UMaterial::PropagateExpressionParameterChanges(const FName& ParameterName, 
 		for (UMaterialExpression* Expression : *ExpressionList)
 		{
 			const EMaterialExpressionSetParameterValueFlags Flags = EMaterialExpressionSetParameterValueFlags::NoUpdateExpressionGuid | EMaterialExpressionSetParameterValueFlags::AssignGroupAndSortPriority;
-			if (Expression->SetParameterValue(ParameterName, Meta, Flags))
+			if (Expression->SetParameterValue(ParameterName, Meta, Flags) && Expression->HasAParameterName())
 			{
+				// The comment of an expression holding several parameters, e.g. a UMSL expression, isn't the description of one.
 				Expression->Modify();
 				Expression->Desc = Meta.Description;
-				Expression->GraphNode->OnUpdateCommentText(Meta.Description);
+
+				// An expression of an asset no editor shows, e.g. one a script edits, has no node.
+				if (Expression->GraphNode)
+				{
+					Expression->GraphNode->OnUpdateCommentText(Meta.Description);
+				}
 			}
 		}
 	}
