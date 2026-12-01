@@ -41,6 +41,13 @@ class UEdGraphNode_Comment;
  * (UBTNode) that holds a node's settings is reached with GetNodeInstance. Edits are refused on a
  * tree the user could not edit in the content browser (hidden or read-only folder).
  *
+ * Properties of an injected decorator (IsInjectedNode) are read-only here, as in the details panel:
+ * its instance is a copy of the subtree's decorator, so edit the decorator in that subtree.
+ * Writing such a property directly (set_editor_property or raw property access) is possible but not supported: it changes only that copy,
+ * which never reaches the running tree and is replaced by a fresh copy once the subtree changes.
+ * A decorator's FlowAbortMode is set with SetFlowAbortMode; writing it directly is possible but not supported either,
+ * as it bypasses the checks and refresh SetFlowAbortMode performs.
+ *
  * The graph GetGraph returns is an ordinary editor graph, so BlueprintToolset's generic graph tools apply to it:
  * GetNodeInfos, GetNodeNote, SetNodeNote, SetNodeNotePinned and DiffGraphs. SetNodePosition changes the position
  * only; the compiled child order follows X at the next rebuild of the asset, so MoveGraphNode is the way to move,
@@ -172,6 +179,30 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "BehaviorTree")
 	static UE_API void SelectGraphNodes(UBehaviorTree* BehaviorTree, const TArray<UEdGraphNode*>& Nodes);
+
+	// ---------------------------------------------------------------- //
+	// Search
+	// ---------------------------------------------------------------- //
+
+	/**
+	 * Finds nodes as the editor's Find in Behavior Tree panel does, over the tree's graph and also the conditions of its
+	 * composite decorators, which the panel searches only while their logic graph is focused, and then by text alone: here a
+	 * condition is also matched by its instance class and, for BlackboardKey and GameplayTag, its properties, as a decorator is.
+	 * No editor needs to be open.
+	 * SearchText is split at spaces; a node matches when every word occurs, ignoring case, in its title, graph node class name
+	 * and comment with spaces removed (for a decorator, service or composite decorator condition also its instance class name,
+	 * or None for a node without an instance, such as a composite decorator),
+	 * or, for BlackboardKey and GameplayTag, in one blackboard key selector or name property, or one gameplay tag property,
+	 * of its node instance, searched through nested structs and arrays.
+	 * A condition's title is its description, as its logic graph shows it, so it can name the key or tag it tests.
+	 * A condition's match returns its composite decorator, so a non-empty result holds nodes of one graph and can be passed
+	 * to SelectGraphNodes as it is.
+	 * Raises for a null tree, a tree with no editor graph or one of another class, and a SearchText with no words.
+	 * @return The matching nodes in the graph's node order; a matching decorator or service follows its owner's place, decorators
+	 *         before services, and does not bring its owner in. A comment box matches by its text. Empty when nothing matches.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "BehaviorTree")
+	static UE_API TArray<UEdGraphNode*> FindGraphNodes(UBehaviorTree* BehaviorTree, EBehaviorTreeSearchType SearchType, const FString& SearchText);
 
 	// ---------------------------------------------------------------- //
 	// Layout
@@ -418,6 +449,10 @@ public:
 	/**
 	 * Sets a decorator's observer abort mode. Raises, listing the valid modes, when the mode is not one of them.
 	 * The compiled tree holds the same decorator instance, so this edit does not recompile the asset.
+	 * This is the supported way to change FlowAbortMode.
+	 * Writing it directly (set_editor_property or raw property access) is possible but not supported:
+	 * it skips the checks, undo transaction, refresh and dirty-marking SetFlowAbortMode performs,
+	 * including the graph's ModCounter bump that makes parent trees re-copy their injected decorators.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "BehaviorTree")
 	static UE_API void SetFlowAbortMode(UBTDecorator* Decorator, TEnumAsByte<EBTFlowAbortMode::Type> Mode);

@@ -8,6 +8,7 @@
 #include "AssetSandbox.h"
 #include "AssetToolsModule.h"
 #include "BehaviorTree/BehaviorTree.h"
+#include "BehaviorTree/BehaviorTreeTypes.h"
 #include "BehaviorTree/BTCompositeNode.h"
 #include "BehaviorTree/BTDecorator.h"
 #include "BehaviorTree/BTNode.h"
@@ -17,11 +18,13 @@
 #include "BehaviorTree/Composites/BTComposite_Sequence.h"
 #include "BehaviorTree/Composites/BTComposite_SimpleParallel.h"
 #include "BehaviorTree/Decorators/BTDecorator_Blackboard.h"
+#include "BehaviorTree/Decorators/BTDecorator_CheckGameplayTagsOnActor.h"
 #include "BehaviorTree/Decorators/BTDecorator_Cooldown.h"
 #include "BehaviorTree/Decorators/BTDecorator_TimeLimit.h"
 #include "BehaviorTree/Services/BTService_DefaultFocus.h"
 #include "BehaviorTree/Tasks/BTTask_BlueprintBase.h"
 #include "BehaviorTree/Tasks/BTTask_RunBehavior.h"
+#include "BehaviorTree/Tasks/BTTask_RunBehaviorDynamic.h"
 #include "BehaviorTree/Tasks/BTTask_Wait.h"
 #include "BehaviorTreeDecoratorGraphNode.h"
 #include "BehaviorTreeDecoratorGraphNode_Decorator.h"
@@ -44,6 +47,7 @@
 #include "Factories/BlueprintFactory.h"
 #include "GameAIToolsTestHelpers.h"
 #include "GameAIToolsTestNodes.h"
+#include "GameplayTagContainer.h"
 #include "IAssetTools.h"
 #include "Misc/ScopeExit.h"
 #include "Modules/ModuleManager.h"
@@ -113,6 +117,40 @@ BEGIN_DEFINE_SPEC(FBehaviorTreeEditingSubsystemSpec, "System.AI.Scripting.Behavi
 		UBehaviorTreeGraph* Graph = UBehaviorTreeEditingSubsystem::GetGraph(Tree);
 		Graph->UpdateInjectedNodes();
 		Graph->UpdateAsset(UBehaviorTreeGraph::ClearDebuggerFlags);
+	}
+
+	/** Edits the struct property Name of Instance in place; fails the test when there is none of type T. */
+	template <typename T>
+	void SetStructProperty(UObject* Instance, const TCHAR* Name, TFunctionRef<void(T&)> Edit)
+	{
+		FStructProperty* Property = Instance ? FindFProperty<FStructProperty>(Instance->GetClass(), Name) : nullptr;
+		if (Property == nullptr)
+		{
+			AddError(FString::Printf(TEXT("%s property not found"), Name));
+			return;
+		}
+		if (TestTrue(FString::Printf(TEXT("%s property"), Name), Property->Struct->IsChildOf(T::StaticStruct())))
+		{
+			Edit(*Property->ContainerPtrToValuePtr<T>(Instance));
+		}
+	}
+
+	/** A tag holding Name without registering it: the search reads only the name, and native tags cannot be defined in an editor module. */
+	static FGameplayTag MakeUnregisteredTag(FName Name)
+	{
+		FGameplayTag Tag;
+		const FNameProperty* TagName = CastFieldChecked<FNameProperty>(FGameplayTag::StaticStruct()->FindPropertyByName(TEXT("TagName")));
+		TagName->SetPropertyValue_InContainer(&Tag, Name);
+		return Tag;
+	}
+
+	/** Points a blackboard-based node's BlackboardKey at KeyName; the sandbox trees have no blackboard to resolve it against. */
+	void SetKeyName(UObject* Instance, FName KeyName)
+	{
+		SetStructProperty<FBlackboardKeySelector>(Instance, TEXT("BlackboardKey"), [KeyName](FBlackboardKeySelector& Key)
+		{
+			Key.SelectedKeyName = KeyName;
+		});
 	}
 
 	/** Runs Call under a script frame and asserts the raised message contains Expected. */
@@ -782,6 +820,182 @@ void FBehaviorTreeEditingSubsystemSpec::Define()
 			ExpectRaise(TEXT("Null tree"), TEXT("null"), []()
 			{
 				FSubsystem::GetSelectedGraphNodes(nullptr);
+			});
+		});
+	});
+
+	Describe(TEXT("Search"), [this]()
+	{
+		using FFound = TArray<UEdGraphNode*>;
+
+		It(TEXT("Finds nodes by title, comment and subnode class, all words ignoring case, and comment boxes by text"), [this]()
+		{
+			if (!MakeTreeWithRootComposite())
+			{
+				return;
+			}
+			UBehaviorTreeGraphNode* Task = FSubsystem::AddTask(RootComposite, UBTTask_Wait::StaticClass());
+			UBehaviorTreeGraphNode* Other = FSubsystem::AddTask(RootComposite, UBTTask_Wait::StaticClass());
+			UBehaviorTreeGraphNode* Service = Other ? FSubsystem::AddService(Other, UBTService_DefaultFocus::StaticClass()) : nullptr;
+			if (!TestNotNull(TEXT("Task"), Task) || !TestNotNull(TEXT("Service"), Service))
+			{
+				return;
+			}
+			Task->NodeComment = TEXT("Guard the gate");
+			UEdGraphNode_Comment* Box = FSubsystem::AddCommentBox(Tree, TEXT("Patrol branch"), { Other });
+
+			TestEqual(TEXT("Comment words in any order and case")
+				, FSubsystem::FindGraphNodes(Tree, EBehaviorTreeSearchType::Node, TEXT("gate  GUARD")), FFound({ Task }));
+			TestEqual(TEXT("Title"), FSubsystem::FindGraphNodes(Tree, EBehaviorTreeSearchType::Node, TEXT("wait")), FFound({ Task, Other }));
+			TestEqual(TEXT("A subnode by its instance class")
+				, FSubsystem::FindGraphNodes(Tree, EBehaviorTreeSearchType::Node, TEXT("BTService_DefaultFocus")), FFound({ Service }));
+			TestEqual(TEXT("A main node not by its instance class, as in the panel"), FSubsystem::FindGraphNodes(Tree, EBehaviorTreeSearchType::Node
+				, TEXT("BTTask_Wait")).Num(), 0);
+			TestEqual(TEXT("Comment box by its text"), FSubsystem::FindGraphNodes(Tree, EBehaviorTreeSearchType::Node, TEXT("patrol"))
+				, FFound({ Box }));
+			TestEqual(TEXT("Every word must match"), FSubsystem::FindGraphNodes(Tree, EBehaviorTreeSearchType::Node, TEXT("guard patrol")).Num(), 0);
+		});
+
+		It(TEXT("Finds blackboard keys on decorators and inside composite decorator conditions, and selects the hits"), [this]()
+		{
+			if (!MakeTreeWithRootComposite())
+			{
+				return;
+			}
+			UBehaviorTreeGraphNode* Task = FSubsystem::AddTask(RootComposite, UBTTask_Wait::StaticClass());
+			UBehaviorTreeGraphNode* Other = FSubsystem::AddTask(RootComposite, UBTTask_Wait::StaticClass());
+			UBehaviorTreeGraphNode* Gate = Task ? FSubsystem::AddDecorator(Task, UBTDecorator_Blackboard::StaticClass()) : nullptr;
+			UBehaviorTreeGraphNode* Composite = Other ? FSubsystem::AddCompositeDecorator(Other) : nullptr;
+			UBehaviorTreeDecoratorGraphNode* Condition = Composite
+				? FSubsystem::AddCompositeDecoratorCondition(Composite, UBTDecorator_Blackboard::StaticClass()) : nullptr;
+			if (!TestNotNull(TEXT("Gate"), Gate) || !TestNotNull(TEXT("Condition"), Condition))
+			{
+				return;
+			}
+			SetKeyName(FSubsystem::GetNodeInstance(Gate), TEXT("TargetActorKey"));
+			SetKeyName(FSubsystem::GetCompositeDecoratorCondition(Condition), TEXT("HomeLocationKey"));
+
+			TestEqual(TEXT("Decorator key"), FSubsystem::FindGraphNodes(Tree, EBehaviorTreeSearchType::BlackboardKey, TEXT("targetactor"))
+				, FFound({ Gate }));
+			TestEqual(TEXT("A decorator's key property is not searched by Node")
+				, FSubsystem::FindGraphNodes(Tree, EBehaviorTreeSearchType::Node, TEXT("TargetActor")).Num(), 0);
+			TestEqual(TEXT("Keys are not searched by GameplayTag"), FSubsystem::FindGraphNodes(Tree, EBehaviorTreeSearchType::GameplayTag
+				, TEXT("TargetActor")).Num(), 0);
+			const FFound InComposite = FSubsystem::FindGraphNodes(Tree, EBehaviorTreeSearchType::BlackboardKey, TEXT("HomeLocation"));
+			TestEqual(TEXT("A condition's key returns its composite decorator"), InComposite, FFound({ Composite }));
+
+			const FScopedAssetEditor OpenEditor(*Tree);
+			if (!TestNotNull(TEXT("Editor open"), OpenEditor.GetInstance()))
+			{
+				return;
+			}
+			const FFound Both = FSubsystem::FindGraphNodes(Tree, EBehaviorTreeSearchType::BlackboardKey, TEXT("key"));
+			TestEqual(TEXT("Both keys, in graph order"), Both, FFound({ Gate, Composite }));
+			FSubsystem::SelectGraphNodes(Tree, Both);
+			TestEqual(TEXT("The result selects as it is"), FSubsystem::GetSelectedGraphNodes(Tree), Both);
+		});
+
+		It(TEXT("Finds gameplay tags, also inside a tag container"), [this]()
+		{
+			if (!MakeTreeWithRootComposite())
+			{
+				return;
+			}
+			UBehaviorTreeGraphNode* Dynamic = FSubsystem::AddTask(RootComposite, UBTTask_RunBehaviorDynamic::StaticClass());
+			UBehaviorTreeGraphNode* Check = Dynamic
+				? FSubsystem::AddDecorator(Dynamic, UBTDecorator_CheckGameplayTagsOnActor::StaticClass()) : nullptr;
+			if (!TestNotNull(TEXT("Check"), Check))
+			{
+				return;
+			}
+			SetStructProperty<FGameplayTag>(FSubsystem::GetNodeInstance(Dynamic), TEXT("InjectionTag"), [](FGameplayTag& Tag)
+			{
+				Tag = MakeUnregisteredTag(TEXT("GameAIToolsTests.Find.Ambush"));
+			});
+			SetStructProperty<FGameplayTagContainer>(FSubsystem::GetNodeInstance(Check), TEXT("GameplayTags"), [](FGameplayTagContainer& Tags)
+			{
+				// AddTag would look the tag up in the tag manager
+				const FArrayProperty* TagArray
+					= CastFieldChecked<FArrayProperty>(FGameplayTagContainer::StaticStruct()->FindPropertyByName(TEXT("GameplayTags")));
+				FScriptArrayHelper Helper(TagArray, TagArray->ContainerPtrToValuePtr<void>(&Tags));
+				*reinterpret_cast<FGameplayTag*>(Helper.GetRawPtr(Helper.AddValue())) = MakeUnregisteredTag(TEXT("GameAIToolsTests.Find.Flank"));
+			});
+
+			TestEqual(TEXT("A tag property"), FSubsystem::FindGraphNodes(Tree, EBehaviorTreeSearchType::GameplayTag, TEXT("find.ambush"))
+				, FFound({ Dynamic }));
+			TestEqual(TEXT("A tag in a container"), FSubsystem::FindGraphNodes(Tree, EBehaviorTreeSearchType::GameplayTag, TEXT("Flank"))
+				, FFound({ Check }));
+			TestEqual(TEXT("Both"), FSubsystem::FindGraphNodes(Tree, EBehaviorTreeSearchType::GameplayTag, TEXT("GameAIToolsTests.Find"))
+				, FFound({ Dynamic, Check }));
+			TestEqual(TEXT("Tags are not searched by BlackboardKey"), FSubsystem::FindGraphNodes(Tree, EBehaviorTreeSearchType::BlackboardKey
+				, TEXT("Ambush")).Num(), 0);
+		});
+
+		It(TEXT("Finds composite decorator conditions by class, and injected decorators, subnodes after their owner"), [this]()
+		{
+			UBehaviorTree* Subtree = Sandbox->CreateTree();
+			const bool bSubtreeBuilt = FSubsystem::AddRootComposite(Subtree, UBTComposite_Sequence::StaticClass())
+				&& FSubsystem::AddRootDecorator(Subtree, UBTDecorator_TimeLimit::StaticClass());
+			if (!TestTrue(TEXT("Subtree with a root decorator"), bSubtreeBuilt) || !MakeTreeWithRootComposite())
+			{
+				return;
+			}
+			UBehaviorTreeGraphNode* Task = FSubsystem::AddTask(RootComposite, UBTTask_Wait::StaticClass());
+			// the service is attached first, so the order checked below is the bucket order, not the attach order
+			UBehaviorTreeGraphNode* Service = Task ? FSubsystem::AddService(Task, UBTService_DefaultFocus::StaticClass()) : nullptr;
+			UBehaviorTreeGraphNode* Composite = Task ? FSubsystem::AddCompositeDecorator(Task) : nullptr;
+			UBehaviorTreeGraphNode* RunNode = FSubsystem::AddTask(RootComposite, UBTTask_RunBehavior::StaticClass());
+			if (!TestNotNull(TEXT("Composite decorator"), Composite) || !TestNotNull(TEXT("Service"), Service)
+				|| !TestNotNull(TEXT("Run node"), RunNode)
+				|| !TestNotNull(TEXT("Condition"), FSubsystem::AddCompositeDecoratorCondition(Composite, UBTDecorator_Cooldown::StaticClass())))
+			{
+				return;
+			}
+			SetSubtreeRaw(RunNode, Subtree);
+			const FNodes Injected = FSubsystem::GetDecoratorGraphNodes(RunNode);
+			if (!TestEqual(TEXT("One injected decorator"), Injected.Num(), 1))
+			{
+				return;
+			}
+
+			TestEqual(TEXT("A condition's instance class returns its composite decorator")
+				, FSubsystem::FindGraphNodes(Tree, EBehaviorTreeSearchType::Node, TEXT("BTDecorator_Cooldown")), FFound({ Composite }));
+			TestEqual(TEXT("Logic graph plumbing is not searched")
+				, FSubsystem::FindGraphNodes(Tree, EBehaviorTreeSearchType::Node, TEXT("BehaviorTreeDecoratorGraphNode_Logic")).Num(), 0);
+			const FFound Subnodes = FSubsystem::FindGraphNodes(Tree, EBehaviorTreeSearchType::Node, TEXT("BehaviorTreeGraphNode_"));
+			TestTrue(TEXT("Composite decorator precedes the service on one owner")
+				, Subnodes.IndexOfByKey(Composite) != INDEX_NONE && Subnodes.IndexOfByKey(Composite) < Subnodes.IndexOfByKey(Service));
+			const FFound InjectedHits = FSubsystem::FindGraphNodes(Tree, EBehaviorTreeSearchType::Node, TEXT("BTDecorator_TimeLimit"));
+			TestEqual(TEXT("The injected copy is found"), InjectedHits, FFound({ Injected[0] }));
+
+			const FScopedAssetEditor OpenEditor(*Tree);
+			if (!TestNotNull(TEXT("Editor open"), OpenEditor.GetInstance()))
+			{
+				return;
+			}
+			FSubsystem::SelectGraphNodes(Tree, InjectedHits);
+			TestEqual(TEXT("The injected hit selects"), FSubsystem::GetSelectedGraphNodes(Tree), InjectedHits);
+		});
+
+		It(TEXT("Raises for a null tree, a tree without a graph and a search with no words"), [this]()
+		{
+			ExpectRaise(TEXT("Null tree"), TEXT("null"), []()
+			{
+				FSubsystem::FindGraphNodes(nullptr, EBehaviorTreeSearchType::Node, TEXT("Wait"));
+			});
+			UBehaviorTree* Bare = Sandbox->CreateTree();
+			ExpectRaise(TEXT("No graph"), TEXT("no editor graph"), [Bare]()
+			{
+				FSubsystem::FindGraphNodes(Bare, EBehaviorTreeSearchType::Node, TEXT("Wait"));
+			});
+			TestNull(TEXT("The read created no graph"), Bare ? Bare->BTGraph.Get() : nullptr);
+			if (!MakeTreeWithRootComposite())
+			{
+				return;
+			}
+			ExpectRaise(TEXT("Only spaces"), TEXT("no words"), [this]()
+			{
+				FSubsystem::FindGraphNodes(Tree, EBehaviorTreeSearchType::Node, TEXT("   "));
 			});
 		});
 	});

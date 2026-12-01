@@ -105,6 +105,18 @@ struct FBehaviorTreeCompositeDecoratorLogic
 	FString Description;
 };
 
+/** What FindGraphNodes matches besides titles, class names and comments: the Find in Behavior Tree panel's search types. */
+UENUM()
+enum class EBehaviorTreeSearchType : uint8
+{
+	/** Titles, class names and comments only. */
+	Node,
+	/** Also blackboard key selectors and name properties of node instances. */
+	BlackboardKey,
+	/** Also gameplay tag properties of node instances. */
+	GameplayTag,
+};
+
 /** A node class the Behavior Tree editor's add menus offer, as its class cache lists it; Blueprint classes may be unloaded. */
 USTRUCT()
 struct FBehaviorTreeNodeClassInfo

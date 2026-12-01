@@ -46,6 +46,7 @@
 #include "ScopedTransaction.h"
 #include "Scripting/BehaviorTreeGraphScriptingUtils.h"
 #include "Scripting/BehaviorTreeGraphScriptingUtilsPrivate.h"
+#include "Scripting/BehaviorTreeGraphSearch.h"
 #include "Scripting/BehaviorTreeScriptingPrivate.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "ToolsetCore/ToolsetPermissionProvider.h"
@@ -1425,6 +1426,93 @@ void UBehaviorTreeEditingSubsystem::SelectGraphNodes(UBehaviorTree* BehaviorTree
 	{
 		Editor->SelectNodes(Nodes);
 	}
+}
+
+// ------------------------------------------------------------------ //
+// Search
+// ------------------------------------------------------------------ //
+
+namespace UE::BehaviorTreeEditing::Private
+{
+	bool SubnodeMatches(const TArray<FString>& Tokens, EBehaviorTreeSearchType SearchType, const UEdGraphNode& Node, const UObject* Instance)
+	{
+		using namespace UE::BehaviorTreeScripting::Private;
+		return StringMatchesSearchTokens(Tokens, GetSubnodeSearchString(Node, Node.GetNodeTitle(ENodeTitleType::ListView).ToString(), Instance))
+			|| InstancePropertyMatchesSearchTokens(Tokens, SearchType, Instance);
+	}
+
+	// a decorator or service as the panel matches it; a composite decorator also through the conditions of its logic graph
+	bool BehaviorTreeSubnodeMatches(const TArray<FString>& Tokens, EBehaviorTreeSearchType SearchType, const UBehaviorTreeGraphNode& Subnode)
+	{
+		if (SubnodeMatches(Tokens, SearchType, Subnode, Subnode.NodeInstance))
+		{
+			return true;
+		}
+		const UBehaviorTreeGraphNode_CompositeDecorator* Composite = Cast<UBehaviorTreeGraphNode_CompositeDecorator>(&Subnode);
+		const UEdGraph* LogicGraph = Composite ? Composite->GetBoundGraph() : nullptr;
+		if (!LogicGraph)
+		{
+			return false;
+		}
+		for (const UEdGraphNode* Inner : LogicGraph->Nodes)
+		{
+			const UBehaviorTreeDecoratorGraphNode_Decorator* Condition = Cast<UBehaviorTreeDecoratorGraphNode_Decorator>(Inner);
+			if (Condition && SubnodeMatches(Tokens, SearchType, *Condition, Condition->NodeInstance))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+} // namespace UE::BehaviorTreeEditing::Private
+
+TArray<UEdGraphNode*> UBehaviorTreeEditingSubsystem::FindGraphNodes(UBehaviorTree* BehaviorTree, EBehaviorTreeSearchType SearchType
+	, const FString& SearchText)
+{
+	using namespace UE::BehaviorTreeEditing::Private;
+	UBehaviorTreeGraph* Graph = FindGraph(BehaviorTree);
+	if (!Graph)
+	{
+		return {};
+	}
+	TArray<FString> Tokens;
+	SearchText.ParseIntoArray(Tokens, TEXT(" "), /*InCullEmpty*/true);
+	if (Tokens.IsEmpty())
+	{
+		Raise(TEXT("SearchText holds no words to search for."));
+		return {};
+	}
+
+	TArray<UEdGraphNode*> Result;
+	for (UEdGraphNode* Node : Graph->Nodes)
+	{
+		if (!Node)
+		{
+			continue;
+		}
+		UBehaviorTreeGraphNode* BTNode = Cast<UBehaviorTreeGraphNode>(Node);
+		if (UE::BehaviorTreeScripting::Private::StringMatchesSearchTokens(Tokens
+				, UE::BehaviorTreeScripting::Private::GetNodeSearchString(*Node, Node->GetNodeTitle(ENodeTitleType::ListView).ToString()))
+			|| (BTNode && UE::BehaviorTreeScripting::Private::InstancePropertyMatchesSearchTokens(Tokens, SearchType, BTNode->NodeInstance)))
+		{
+			Result.Add(Node);
+		}
+		if (!BTNode)
+		{
+			continue;
+		}
+		for (const TArray<TObjectPtr<UBehaviorTreeGraphNode>>* Bucket : { &BTNode->Decorators, &BTNode->Services })
+		{
+			for (UBehaviorTreeGraphNode* Subnode : *Bucket)
+			{
+				if (Subnode && BehaviorTreeSubnodeMatches(Tokens, SearchType, *Subnode))
+				{
+					Result.Add(Subnode);
+				}
+			}
+		}
+	}
+	return Result;
 }
 
 // ------------------------------------------------------------------ //
