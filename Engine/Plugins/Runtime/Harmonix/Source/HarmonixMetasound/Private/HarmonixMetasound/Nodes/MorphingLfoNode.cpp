@@ -254,7 +254,7 @@ namespace HarmonixMetasound::Nodes::MorphingLFO
 			MusicTimingInfo.Tempo = LastTempo;
 			MusicTimingInfo.Speed = LastSpeed;
 			MusicTimingInfo.Timestamp = (*Inputs.MidiClock)->GetMusicTimestampAtBlockOffset(StartSample);
-			const FTimeSignature* TimeSigPtr = (*Inputs.MidiClock)->GetSongMapEvaluator().GetTimeSignatureAtBar(MusicTimingInfo.Timestamp.Bar);
+			const FTimeSignature* TimeSigPtr = (*Inputs.MidiClock)->GetSongMapEvaluator().GetTimeSignatureAtMusicTimestampBar(MusicTimingInfo.Timestamp.Bar);
 			if (!TimeSigPtr)
 			{
 				MusicTimingInfo.TimeSignature = FTimeSignature(4, 4);
@@ -296,7 +296,7 @@ namespace HarmonixMetasound::Nodes::MorphingLFO
 			MusicTimingInfo.Tempo = LastTempo;
 			MusicTimingInfo.Speed = LastSpeed;
 			MusicTimingInfo.Timestamp = (*Inputs.MidiClock)->GetMusicTimestampAtBlockOffset(StartSample);
-			const FTimeSignature* TimeSigPtr = (*Inputs.MidiClock)->GetSongMapEvaluator().GetTimeSignatureAtBar(MusicTimingInfo.Timestamp.Bar);
+			const FTimeSignature* TimeSigPtr = (*Inputs.MidiClock)->GetSongMapEvaluator().GetTimeSignatureAtMusicTimestampBar(MusicTimingInfo.Timestamp.Bar);
 			if (!TimeSigPtr)
 			{
 				MusicTimingInfo.TimeSignature = FTimeSignature(4, 4);

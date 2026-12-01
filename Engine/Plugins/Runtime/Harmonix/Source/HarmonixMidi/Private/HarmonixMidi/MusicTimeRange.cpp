@@ -21,8 +21,8 @@ namespace Harmonix
 			{
 			case EMusicTimeSpanLengthUnits::Bars:
 			{
-				const float StartBar = Maps.TickToFractionalBarIncludingCountIn(StartTick);
-				return Maps.FractionalBarIncludingCountInToTick(StartBar + Length);
+				const float StartBar = Maps.TickToBar(StartTick);
+				return Maps.BarToTick(StartBar + Length);
 			}
 			case EMusicTimeSpanLengthUnits::Beats:
 			{

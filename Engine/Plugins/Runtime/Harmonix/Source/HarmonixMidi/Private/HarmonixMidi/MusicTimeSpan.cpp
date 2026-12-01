@@ -39,7 +39,7 @@ float FMusicalTimeSpan::CalcPositionInSpanWithOffset(const FMidiSongPos& Positio
 	case EMusicTimeSpanOffsetUnits::Bars:
 		{
 			float FractionalBar = Position.BarsIncludingCountIn + Maps.GetStartBar() - Offset;
-			int32 Tick = Maps.FractionalBarIncludingCountInToTick(FractionalBar);
+			int32 Tick = Maps.BarToTick(FractionalBar);
 			OffsetPosition.SetByTick((float)Tick, Maps);
 		}
 		break;

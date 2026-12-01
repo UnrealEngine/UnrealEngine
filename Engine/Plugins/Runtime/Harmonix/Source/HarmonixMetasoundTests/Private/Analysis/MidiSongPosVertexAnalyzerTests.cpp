@@ -54,8 +54,8 @@ namespace HarmonixMetasoundTests::MidiSongPosVertexAnalyzer
 		ClockInput->SetTransportState(0, HarmonixMetasound::EMusicPlayerTransportState::Playing);
 		if (bWithLoop)
 		{
-			int32 Bar1Tick = SongMaps->BarBeatTickIncludingCountInToTick(1, 1, 0);
-			int32 Bar7Tick = SongMaps->BarBeatTickIncludingCountInToTick(7, 1, 0);
+			int32 Bar1Tick = SongMaps->BarBeatTickToTick(1, 1, 0);
+			int32 Bar7Tick = SongMaps->BarBeatTickToTick(7, 1, 0);
 			ClockInput->SetupPersistentLoop(Bar1Tick, Bar7Tick - Bar1Tick);
 		}
 	}

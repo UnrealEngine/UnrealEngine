@@ -686,7 +686,7 @@ namespace HarmonixMetasoundTests::MidiClock
 
 		Describe("Time signature Changes", [this]()
 		{
-			It("BarBeatTickIncludingCountInToTick", [this]()
+			It("BarBeatTickToTick", [this]()
 			{
 				SongMaps = MakeShared<FSongMaps>(123, 4, 4);
 
@@ -695,7 +695,7 @@ namespace HarmonixMetasoundTests::MidiClock
 					int32 ExpectedTick = 10;
 
 					// make sure this method returns the correct value
-					const int32 Tick = SongMaps->BarBeatTickIncludingCountInToTick(0, 1, 10);
+					const int32 Tick = SongMaps->BarBeatTickToTick(0, 1, 10);
 
 								
 					if (!TestEqual("Tick at Bar 1 Beat 1 Tick 10", Tick , ExpectedTick))
@@ -709,7 +709,7 @@ namespace HarmonixMetasoundTests::MidiClock
 					int32 ExpectedTick = 10 + SongMaps->GetTicksPerQuarterNote();
 
 					// make sure this method returns the correct value
-					const int32 Tick = SongMaps->BarBeatTickIncludingCountInToTick(0, 2, 10);
+					const int32 Tick = SongMaps->BarBeatTickToTick(0, 2, 10);
 
 					if (!TestEqual("Tick at Bar 1 Beat 2 Tick 10", Tick , ExpectedTick))
 					{
@@ -722,7 +722,7 @@ namespace HarmonixMetasoundTests::MidiClock
 					int32 ExpectedTick = 10 + 2 * SongMaps->GetTicksPerQuarterNote();
 
 					// make sure this method returns the correct value
-					const int32 Tick = SongMaps->BarBeatTickIncludingCountInToTick(0, 3, 10);
+					const int32 Tick = SongMaps->BarBeatTickToTick(0, 3, 10);
 
 				
 					if (!TestEqual("Tick at Bar 1 Beat 3 Tick 10", Tick , ExpectedTick))
@@ -735,7 +735,7 @@ namespace HarmonixMetasoundTests::MidiClock
 			It("Without driving clock - One Change", [this]()
 			{
 				SongMaps = MakeShared<FSongMaps>(123, 5, 8);
-				const int32 TimeSigChangeTick = SongMaps->BarBeatTickIncludingCountInToTick(2, 1, 0);
+				const int32 TimeSigChangeTick = SongMaps->BarBeatTickToTick(2, 1, 0);
 				const FTimeSignature NewTimeSig{ 3, 4 };
 				SongMaps->AddTimeSigChange(TimeSigChangeTick, NewTimeSig.Numerator, NewTimeSig.Denominator);
 				TestClock->AttachToSongMapEvaluator(SongMaps);
@@ -779,7 +779,7 @@ namespace HarmonixMetasoundTests::MidiClock
 			It("Without driving clock - One Change with tempos", [this]()
 			{
 				SongMaps = MakeShared<FSongMaps>(123, 5, 8);
-				const int32 TimeSigChangeTick = SongMaps->BarBeatTickIncludingCountInToTick(2, 1, 0);
+				const int32 TimeSigChangeTick = SongMaps->BarBeatTickToTick(2, 1, 0);
 				constexpr int32 NumTempoChanges = 3;
 				constexpr int32 TempoChangeTicks[NumTempoChanges] = { 4799, 4800, 4801 };
 				constexpr float TempoChangeTempos[NumTempoChanges] = { 155.0f, 157.2f, 158.4f };

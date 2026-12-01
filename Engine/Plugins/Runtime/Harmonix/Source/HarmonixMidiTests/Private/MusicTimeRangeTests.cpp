@@ -125,7 +125,7 @@ namespace HarmonixMidiTests::MusicTimeRangeTests
 		FTimeRange TimeRange = FMusicTimeRange::FromBars(5, 4).ToTimeRange(Maps);
 
 		// Bars are 1-based: bar 5 is FOUR bars after bar 1, not five. A 0-based conversion
-		// (BarIncludingCountInToTick) would put both of these one bar late. That was UE-384889.
+		// (BarIndexToTick) would put both of these one bar late. That was UE-384889.
 		TestNearlyEqual(TEXT("Bar 5 is four bars after bar 1"), TimeRange.GetStart(), 4.0 * SecondsPerBar, Tolerance);
 		TestNearlyEqual(TEXT("Bars 5-9 end eight bars after bar 1"), TimeRange.GetEnd(), 8.0 * SecondsPerBar, Tolerance);
 		TestNearlyEqual(TEXT("...spanning four bars"), TimeRange.GetLength(), 4.0 * SecondsPerBar, Tolerance);

@@ -801,7 +801,7 @@ void FMidiFileData::PostSerialize(const FArchive& Ar)
 				}
 				else
 				{
-					BarIndex = SongMaps.GetBarIndexIncludingCountInAtTick(Tick);
+					BarIndex = SongMaps.GetBarIndexAtTick(Tick);
 				}
 				SongMaps.AddTimeSignatureAtBarIncludingCountIn(BarIndex, Event.GetMsg().GetTimeSigNumerator(), Event.GetMsg().GetTimeSigDenominator());
 			}
@@ -1018,8 +1018,8 @@ void FMidiFileData::AddTimeSigChange(int32 TrackIdx, int32 Tick, int32 InTimeSig
 
 	// Time signature changes can only happen at the beginning of a bar,
 	// so round up to the next bar boundary...
-	int32 AbsoluteBar = FMath::CeilToInt32(SongMaps.TickToFractionalBarIncludingCountIn(Tick));
-	Tick = SongMaps.BarBeatTickIncludingCountInToTick(AbsoluteBar, 1, 0);
+	int32 AbsoluteBar = FMath::CeilToInt32(SongMaps.TickToBar(Tick));
+	Tick = SongMaps.BarBeatTickToTick(AbsoluteBar, 1, 0);
 	int32 TimeSigNum = FMath::Clamp(InTimeSigNum, 1, 64);
 	int32 TimeSigDenom = FMath::Clamp(InTimeSigDenom, 1, 64);
 	Tracks[TrackIdx].AddEvent(FMidiEvent(Tick, FMidiMsg((uint8)TimeSigNum, (uint8)TimeSigDenom)));
@@ -1050,7 +1050,7 @@ void FMidiFileData::ScanTracksForSongLengthChange()
 	//update length data in song length data if needed 
 	LengthData.LengthTicks = NewLastEventTick + 1;
 	LengthData.LastTick = NewLastEventTick;
-	LengthData.LengthFractionalBars = SongMaps.TickToFractionalBarIncludingCountIn(LengthData.LengthTicks);
+	LengthData.LengthFractionalBars = SongMaps.TickToBar(LengthData.LengthTicks);
 }
 
 

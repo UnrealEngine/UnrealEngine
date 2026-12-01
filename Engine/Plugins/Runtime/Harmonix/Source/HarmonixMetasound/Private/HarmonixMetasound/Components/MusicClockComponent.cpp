@@ -882,12 +882,7 @@ float UMusicClockComponent::GetBeatInBarAtMs(float Ms) const
 
 float UMusicClockComponent::BarToMs(float Bar) const
 {
-	if (const FTimeSignature* TimeSigAtBar = GetSongMaps().GetTimeSignatureAtBar(static_cast<int32>(Bar)))
-	{
-		return BeatToMs(TimeSigAtBar->Numerator * Bar);
-	}
-
-	return 0.0f;
+	return GetSongMaps().BarToMs(Bar);
 }
 
 float UMusicClockComponent::GetMsPerBarAtMs(float Ms) const
@@ -932,7 +927,7 @@ float UMusicClockComponent::GetSongLengthBeats() const
 
 float UMusicClockComponent::GetSongLengthBars() const
 {
-	return GetSongMaps().GetSongLengthFractionalBars();
+	return GetSongMaps().GetSongLengthBars();
 }
 
 float UMusicClockComponent::GetSongRemainingMs(ECalibratedMusicTimebase Timebase) const
@@ -1317,7 +1312,7 @@ FMusicalTime UMusicClockComponent::GetPositionMusicalTime() const
 		return FMusicalTime();
 	}
 
-	return GetSongMaps().FractionalBarIncludingCountInToMusicalTime(SongPos->BarsIncludingCountIn);
+	return GetSongMaps().BarToMusicalTime(SongPos->BarsIncludingCountIn);
 }
 
 int32 UMusicClockComponent::GetPositionAbsoluteTick() const
@@ -1330,7 +1325,7 @@ int32 UMusicClockComponent::GetPositionAbsoluteTick() const
 		return 0;
 	}
 	const ISongMapEvaluator& MapEvaluator = GetSongMaps();
-	float CurrentTick = MapEvaluator.FractionalBarIncludingCountInToTick(SongPos->BarsIncludingCountIn);
+	float CurrentTick = MapEvaluator.BarToTick(SongPos->BarsIncludingCountIn);
 	return FMath::FloorToInt32((CurrentTick / MapEvaluator.GetTicksPerQuarterNote()) * MusicalTime::TicksPerQuarterNote);
 }
 
@@ -1343,9 +1338,9 @@ FMusicalTime UMusicClockComponent::GetPositionMusicalTime(const FMusicalTime& So
 		return FMusicalTime();
 	}
 	const ISongMapEvaluator& MapEvaluator = GetSongMaps();
-	float CurrentTick = MapEvaluator.FractionalBarIncludingCountInToTick(SongPos->BarsIncludingCountIn);
+	float CurrentTick = MapEvaluator.BarToTick(SongPos->BarsIncludingCountIn);
 	
-	float OffsetTick = MapEvaluator.FractionalBarIncludingCountInToTick(static_cast<float>(SourceSpaceOffset.FractionalBar()));
+	float OffsetTick = MapEvaluator.BarToTick(static_cast<float>(SourceSpaceOffset.FractionalBar()));
 	float AdjustedTick = CurrentTick - OffsetTick;
 
 	return MapEvaluator.TickToMusicalTime(AdjustedTick);
@@ -1361,8 +1356,8 @@ int32 UMusicClockComponent::GetPositionAbsoluteTick(const FMusicalTime& SourceSp
 		return 0;
 	}
 	const ISongMapEvaluator& MapEvaluator = GetSongMaps();
-	float CurrentTick = MapEvaluator.FractionalBarIncludingCountInToTick(SongPos->BarsIncludingCountIn);
-	float OffsetTick = MapEvaluator.FractionalBarIncludingCountInToTick(static_cast<float>(SourceSpaceOffset.FractionalBar()));
+	float CurrentTick = MapEvaluator.BarToTick(SongPos->BarsIncludingCountIn);
+	float OffsetTick = MapEvaluator.BarToTick(static_cast<float>(SourceSpaceOffset.FractionalBar()));
 	float AdjustedTick = CurrentTick - OffsetTick;
 	return FMath::FloorToInt32((AdjustedTick / MapEvaluator.GetTicksPerQuarterNote()) * MusicalTime::TicksPerQuarterNote);
 }

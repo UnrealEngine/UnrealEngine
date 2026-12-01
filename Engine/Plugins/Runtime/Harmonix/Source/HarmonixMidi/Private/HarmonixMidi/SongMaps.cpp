@@ -370,7 +370,7 @@ int32 ISongMapEvaluator::GetSongLengthBeats() const
 	return FMath::Floor(TickToBeat(GetSongLengthData().LastTick) - TickToBeat(0));
 }
 
-float ISongMapEvaluator::GetSongLengthFractionalBars() const
+float ISongMapEvaluator::GetSongLengthBars() const
 {
 	const FSongLengthData& LengthData = GetSongLengthData();
 	return LengthData.LengthFractionalBars;
@@ -550,9 +550,9 @@ FMusicalTime ISongMapEvaluator::SecondsToMusicalTime(double Seconds) const
 	return TickToMusicalTime(MsToTick(InMs));
 }
 
-FMusicalTime ISongMapEvaluator::FractionalBarIncludingCountInToMusicalTime(float BarIncludingCountIn) const
+FMusicalTime ISongMapEvaluator::BarToMusicalTime(float Bar) const
 {
-	return TickToMusicalTime(FractionalBarIncludingCountInToTick(BarIncludingCountIn));
+	return TickToMusicalTime(BarToTick(Bar));
 }
 
 FMusicalTime ISongMapEvaluator::TickToMusicalTime(float Tick) const
@@ -563,7 +563,7 @@ FMusicalTime ISongMapEvaluator::TickToMusicalTime(float Tick) const
 	int32 OutTickIndex; // 0 based
 	int32 OutBeatsPerBar;
 	int32 OutTicksPerBeat;
-	TickToBarBeatTickIncludingCountIn(WholeTick, OutBarIndex, OutBeatInBar, OutTickIndex, &OutBeatsPerBar, &OutTicksPerBeat);
+	TickToBarBeatTick(WholeTick, OutBarIndex, OutBeatInBar, OutTickIndex, &OutBeatsPerBar, &OutTicksPerBeat);
 	OutBeatInBar--; // NOW 0 based
 
 	const double TicksIntoBar = (OutBeatInBar * OutTicksPerBeat + OutTickIndex) + (double(Tick) - WholeTick);
@@ -580,12 +580,12 @@ int32 ISongMapEvaluator::MusicalTimeToTick(const FMusicalTime& MusicalTime, EMid
 {
 	if (!MusicalTime.IsValid())
 	{
-		return BarIncludingCountInToTick(0);
+		return BarIndexToTick(0);
 	}
 
 	int32 BeatsPerBar = 0;
 	int32 TicksPerBeat = 0;
-	const int32 BarStartTick = BarIncludingCountInToTick(MusicalTime.Bar, &BeatsPerBar, &TicksPerBeat);
+	const int32 BarStartTick = BarIndexToTick(MusicalTime.Bar, &BeatsPerBar, &TicksPerBeat);
 	const double TicksIntoBar = double(MusicalTime.TickInBar) * BeatsPerBar * TicksPerBeat / MusicalTime.TicksPerBar;
 
 	switch (Rounding)
@@ -921,21 +921,16 @@ int32 ISongMapEvaluator::GetTimeSignaturePointIndexAtTick(int32 Tick) const
 	return BarMap.GetPointIndexForTick(Tick);
 }
 
-const FTimeSignature* ISongMapEvaluator::GetTimeSignatureAtBar(int32 Bar) const
+const FTimeSignature* ISongMapEvaluator::GetTimeSignatureAtMusicTimestampBar(int32 BarNumber) const
 {
 	const FBarMap& BarMap = GetBarMap();
-	if (Bar < 1)
-	{
-		UE_LOGF(LogMIDI, Warning, "Bar < 1 (%d) specified as a musical position! Bars are '1' based in musical positions. Using bar 1!", Bar);
-	}
-
 	if (BarMap.IsEmpty())
 	{
 		UE_LOGF(LogMIDI, Log, "SongMaps does not contain a Bar Map.");
 		// Not the empty bar map's 4/4 default.
 		return nullptr;
 	}
-	return &BarMap.GetTimeSignatureAtBar(Bar);
+	return &BarMap.GetTimeSignatureAtBar(BarNumber);
 }
 
 const FTimeSignaturePoint* ISongMapEvaluator::GetTimeSignaturePointAtTick(int32 Tick) const
@@ -958,15 +953,15 @@ int32 ISongMapEvaluator::GetTimeSignatureChangePointTick(int32 PointIndex)
 	return BarMap.GetTimeSignatureChangePointTick(PointIndex);
 }
 
-float ISongMapEvaluator::MsToBarIncludingCountIn(float Ms) const
+float ISongMapEvaluator::MsToBar(float Ms) const
 {
 	float Tick = MsToTick(Ms);
-	return TickToFractionalBarIncludingCountIn(Tick);
+	return TickToBar(Tick);
 }
 
-float ISongMapEvaluator::FractionalBarIncludingCountInToMs(float BarIncludingCountIn) const
+float ISongMapEvaluator::BarToMs(float Bar) const
 {
-	const float Tick = GetBarMap().FractionalBarIncludingCountInToTick(BarIncludingCountIn);
+	const float Tick = GetBarMap().FractionalBarIncludingCountInToTick(Bar);
 	return TickToMs(Tick);
 }
 
@@ -999,32 +994,32 @@ FMusicTimestamp ISongMapEvaluator::TickToMusicTimestamp(float Tick, int32* OutBe
 	return GetBarMap().TickToMusicTimestamp(Tick, OutBeatsPerBar);
 }
 
-int32 ISongMapEvaluator::BarIncludingCountInToTick(int32 BarIndex, int32* OutBeatsPerBar, int32* OutTicksPerBeat) const
+int32 ISongMapEvaluator::BarIndexToTick(int32 BarIndex, int32* OutBeatsPerBar, int32* OutTicksPerBeat) const
 {
 	return GetBarMap().BarIncludingCountInToTick(BarIndex, OutBeatsPerBar, OutTicksPerBeat);
 }
 
-int32 ISongMapEvaluator::BarBeatTickIncludingCountInToTick(int32 BarIndex, int32 BeatInBar, int32 TickInBeat) const
+int32 ISongMapEvaluator::BarBeatTickToTick(int32 BarIndex, int32 BeatInBar, int32 TickInBeat) const
 {
 	return GetBarMap().BarBeatTickIncludingCountInToTick(BarIndex, BeatInBar, TickInBeat);
 }
 
-float ISongMapEvaluator::FractionalBarIncludingCountInToTick(float BarIncludingCountIn) const
+float ISongMapEvaluator::BarToTick(float Bar) const
 {
-	return GetBarMap().FractionalBarIncludingCountInToTick(BarIncludingCountIn);
+	return GetBarMap().FractionalBarIncludingCountInToTick(Bar);
 }
 
-int32 ISongMapEvaluator::GetBarIndexIncludingCountInAtTick(int32 Tick) const
+int32 ISongMapEvaluator::GetBarIndexAtTick(int32 Tick) const
 {
 	return GetBarMap().TickToBarIncludingCountIn(Tick);
 }
 
-float ISongMapEvaluator::TickToFractionalBarIncludingCountIn(float Tick) const
+float ISongMapEvaluator::TickToBar(float Tick) const
 {
 	return GetBarMap().TickToFractionalBarIncludingCountIn(Tick);
 }
 
-void ISongMapEvaluator::TickToBarBeatTickIncludingCountIn(int32 RawTick, int32& OutBarIndex, int32& OutBeatInBar, int32& OutTickIndexInBeat, int32* OutBeatsPerBar, int32* OutTicksPerBeat) const
+void ISongMapEvaluator::TickToBarBeatTick(int32 RawTick, int32& OutBarIndex, int32& OutBeatInBar, int32& OutTickIndexInBeat, int32* OutBeatsPerBar, int32* OutTicksPerBeat) const
 {
 	GetBarMap().TickToBarBeatTickIncludingCountIn(RawTick, OutBarIndex, OutBeatInBar, OutTickIndexInBeat, OutBeatsPerBar, OutTicksPerBeat);
 }
@@ -1048,8 +1043,8 @@ void FSongMaps::AddTimeSigChange(int32 Tick, int32 InTimeSigNum, int32 InTimeSig
 {
 	// Time signature changes can only happen at the beginning of a bar,
 	// so round up to the next bar boundary...
-	int32 AbsoluteBar = FMath::CeilToInt32(TickToFractionalBarIncludingCountIn(Tick));
-	Tick = BarBeatTickIncludingCountInToTick(AbsoluteBar, 1, 0);
+	int32 AbsoluteBar = FMath::CeilToInt32(TickToBar(Tick));
+	Tick = BarBeatTickToTick(AbsoluteBar, 1, 0);
 	int32 TimeSigNum = FMath::Clamp(InTimeSigNum, 1, 64);
 	int32 TimeSigDenom = FMath::Clamp(InTimeSigDenom, 1, 64);
 	AddTimeSignatureAtBarIncludingCountIn(AbsoluteBar, TimeSigNum, TimeSigDenom);

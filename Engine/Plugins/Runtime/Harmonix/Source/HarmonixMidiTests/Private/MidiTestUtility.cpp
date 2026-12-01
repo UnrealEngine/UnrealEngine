@@ -26,7 +26,7 @@ namespace Harmonix::Testing::Utility::MidiTestUtility
 		TheMidiFile->BuildConductorTrack();
 
 		// now we can calculate the tick length since the midi file now has a conductor track...
-		int32 TickLength = TheMidiFile->GetSongMaps()->FractionalBarIncludingCountInToTick(FileLengthBars);
+		int32 TickLength = TheMidiFile->GetSongMaps()->BarToTick(FileLengthBars);
 		if (TickLength <= 0)
 		{
 			// MIDI Files must be at least one tick long. Even the initial tempo and time signature are specified on tick 0!

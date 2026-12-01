@@ -350,7 +350,7 @@ namespace HarmonixMetasound::Nodes::MetronomeNode
 			TSharedPtr<FSongMaps> SongMapsOut = MakeShared<FSongMaps>(120.0f, CurrentTimeSignature.Numerator, CurrentTimeSignature.Denominator);
 			MidiClockOutPin->AttachToSongMapEvaluator(SongMapsOut, ResetToStart);
 			
-			int32 LoopEndTick = SongMapsOut->BarIncludingCountInToTick(FMath::Max(LoopLengthBarsInPin, 1));
+			int32 LoopEndTick = SongMapsOut->BarIndexToTick(FMath::Max(LoopLengthBarsInPin, 1));
 			// LoopEndTick == Loop Length since we are starting the loop at tick 0...
 			MidiClockOutPin->SetupPersistentLoop(0, LoopEndTick);
 		}
@@ -415,7 +415,7 @@ namespace HarmonixMetasound::Nodes::MetronomeNode
 		CurrentTimeSignature = InTimeSignature;
 		int32 AtTick = GetDrivingMidiClock().GetNextMidiTickToProcess();
 		// round to the next bar boundary, the bar we're actually going to apply the time sig change to
-		int32 AtBar = FMath::CeilToInt32(SongMaps->TickToFractionalBarIncludingCountIn(AtTick));
+		int32 AtBar = FMath::CeilToInt32(SongMaps->TickToBar(AtTick));
 		int32 NumTimeSigPoints = SongMaps->GetNumTimeSignatureChanges();
 
 		// check if there's already a time signature point at the bar we're trying to update

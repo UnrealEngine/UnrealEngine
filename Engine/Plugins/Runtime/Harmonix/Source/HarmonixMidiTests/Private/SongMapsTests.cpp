@@ -19,7 +19,7 @@ namespace HarmonixMidiTests::SongMaps
 		int32 BarIndex = 0;
 		int32 BeatInBar = 0;
 		int32 TickIndexInBeat = 0;
-		Map.TickToBarBeatTickIncludingCountIn(QuantizedTick, BarIndex, BeatInBar, TickIndexInBeat);
+		Map.TickToBarBeatTick(QuantizedTick, BarIndex, BeatInBar, TickIndexInBeat);
 		UE_LOGF(LogSongMapsTest, Log, "Tick -> %d: Quantized %ls to %d, Division = %ls -> %d | %d | %d", OriginalTick, (QuantizedTick < OriginalTick ? TEXT("^") : TEXT("v")), QuantizedTick, *StaticEnum<EQuartzCommandQuantization>()->GetDisplayNameTextByIndex((int32)ResultDivision).ToString(), BarIndex, BeatInBar, TickIndexInBeat);
 	}
 
@@ -393,8 +393,8 @@ namespace HarmonixMidiTests::SongMaps
 					}
 
 					// An interpolated position in the last fraction of a tick must stay in its bar.
-					const float JustBeforeBarTwo = SongMaps.TickToFractionalBarIncludingCountIn(MapTicksPerBar - 0.25f);
-					const FMusicalTime EndOfBar = SongMaps.FractionalBarIncludingCountInToMusicalTime(JustBeforeBarTwo);
+					const float JustBeforeBarTwo = SongMaps.TickToBar(MapTicksPerBar - 0.25f);
+					const FMusicalTime EndOfBar = SongMaps.BarToMusicalTime(JustBeforeBarTwo);
 					UTEST_EQUAL(*FString::Printf(TEXT("TPQN %d, %d/%d, start bar %d, end of bar Bar"), TicksPerQuarterNote, Numerator, Denominator, StartBar), EndOfBar.Bar, 0);
 					UTEST_TRUE(*FString::Printf(TEXT("TPQN %d, %d/%d, start bar %d, end of bar TickInBar < TicksPerBar"), TicksPerQuarterNote, Numerator, Denominator, StartBar), EndOfBar.TickInBar < EndOfBar.TicksPerBar);
 				}
@@ -751,6 +751,116 @@ namespace HarmonixMidiTests::SongMaps
 								AddError(Describe(Meters, bHasBeatMap, bSwung, bHasBarMap, StartBar) + TEXT(", ") + Error);
 								return false;
 							}
+						}
+					}
+				}
+			}
+		}
+		return true;
+	}
+
+	namespace BarRoundTrip
+	{
+		using namespace BeatRoundTrip;
+
+		// Each bar's start tick, then the end of the last bar.
+		TArray<int32> MakeBarTicks(const TArray<FTimeSignature>& Meters)
+		{
+			TArray<int32> BarTicks;
+			int32 Tick = 0;
+			for (const FTimeSignature& Meter : Meters)
+			{
+				BarTicks.Add(Tick);
+				Tick += Meter.Numerator * TicksPerQuarterNote * 4 / Meter.Denominator;
+			}
+			BarTicks.Add(Tick);
+			return BarTicks;
+		}
+
+		// Returns an error, or an empty string when TickToBar and MsToBar(TickToMs) find every bar.
+		FString CheckTickToBar(const FSongMaps& SongMaps, const TArray<int32>& BarTicks)
+		{
+			const int32 FirstBarTicks = BarTicks[1] - BarTicks[0];
+			const int32 LastBarTicks = BarTicks.Last() - BarTicks.Last(1);
+			for (int32 WholeTick = -2 * FirstBarTicks; WholeTick < BarTicks.Last() + 2 * LastBarTicks; WholeTick += 7)
+			{
+				const float Tick = WholeTick + 0.5f;
+				const float Expected = ExpectedBeatAtTick(BarTicks, Tick);
+				const float BarAtTick = SongMaps.TickToBar(Tick);
+				const float BarAtMs = SongMaps.MsToBar(SongMaps.TickToMs(Tick));
+				if (!FMath::IsNearlyEqual(BarAtTick, Expected, 1e-4f) || !FMath::IsNearlyEqual(BarAtMs, Expected, 1e-4f))
+				{
+					return FString::Printf(TEXT("tick %f: TickToBar %f, MsToBar(TickToMs) %f, expected %f"), Tick, BarAtTick, BarAtMs, Expected);
+				}
+			}
+			return FString();
+		}
+
+		// Returns an error, or an empty string when BarToTick and BarToMs find every bar and TickToBar and MsToBar invert them.
+		FString CheckBarToTick(const FSongMaps& SongMaps, const TArray<int32>& BarTicks)
+		{
+			const int32 NumBars = BarTicks.Num() - 1;
+			for (float Bar = -2.0f; Bar < NumBars + 2; Bar += 0.0625f)
+			{
+				const float ExpectedTick = ExpectedTickAtBeat(BarTicks, Bar);
+				const float Tick = SongMaps.BarToTick(Bar);
+				const float TickRoundTrip = SongMaps.TickToBar(Tick);
+				if (!FMath::IsNearlyEqual(Tick, ExpectedTick, 0.01f) || !FMath::IsNearlyEqual(TickRoundTrip, Bar, 1e-4f))
+				{
+					return FString::Printf(TEXT("bar %f: BarToTick %f, expected %f, TickToBar(BarToTick) %f"), Bar, Tick, ExpectedTick, TickRoundTrip);
+				}
+
+				const float Ms = SongMaps.BarToMs(Bar);
+				const float ExpectedMs = SongMaps.TickToMs(ExpectedTick);
+				const float MsRoundTrip = SongMaps.MsToBar(Ms);
+				if (!FMath::IsNearlyEqual(Ms, ExpectedMs, 0.01f) || !FMath::IsNearlyEqual(MsRoundTrip, Bar, 1e-4f))
+				{
+					return FString::Printf(TEXT("bar %f: BarToMs %f, expected %f, MsToBar(BarToMs) %f"), Bar, Ms, ExpectedMs, MsRoundTrip);
+				}
+			}
+			return FString();
+		}
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FTestSongMapsBarRoundTrip,
+		"Harmonix.Midi.SongMaps.BarRoundTrip",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FTestSongMapsBarRoundTrip::RunTest(const FString&)
+	{
+		using namespace BarRoundTrip;
+
+		// Bars are zero indexed from content start, so neither a count-in nor a beat map may move them.
+		const TArray<TArray<FTimeSignature>> MetersPerBar =
+		{
+			{ FTimeSignature{4, 4}, FTimeSignature{4, 4}, FTimeSignature{4, 4}, FTimeSignature{4, 4} },
+			{ FTimeSignature{6, 8}, FTimeSignature{6, 8}, FTimeSignature{6, 8}, FTimeSignature{6, 8} },
+			{ FTimeSignature{4, 4}, FTimeSignature{4, 4}, FTimeSignature{3, 4}, FTimeSignature{3, 4}, FTimeSignature{3, 4} },
+		};
+
+		for (const TArray<FTimeSignature>& Meters : MetersPerBar)
+		{
+			const TArray<int32> BarTicks = MakeBarTicks(Meters);
+			const TArray<int32> GridTicks = MakeBeatTicks(Meters);
+			const TArray<int32> SwungTicks = SwingBeatTicks(GridTicks);
+			for (bool bHasBeatMap : { true, false })
+			{
+				for (bool bSwung : { false, true })
+				{
+					if (bSwung && !bHasBeatMap)
+					{
+						continue;
+					}
+					for (int32 StartBar : { 1, 0, -1 })
+					{
+						FSongMaps SongMaps;
+						MakeSongMaps(SongMaps, Meters, bSwung ? SwungTicks : GridTicks, bHasBeatMap, true, StartBar);
+
+						const FString Error = CheckTickToBar(SongMaps, BarTicks) + CheckBarToTick(SongMaps, BarTicks);
+						if (!Error.IsEmpty())
+						{
+							AddError(Describe(Meters, bHasBeatMap, bSwung, true, StartBar) + TEXT(", ") + Error);
+							return false;
 						}
 					}
 				}

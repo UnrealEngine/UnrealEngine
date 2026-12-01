@@ -189,6 +189,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Beat")
 	UE_API float GetBeatInBarAtMs(float Ms) const;
 	
+	/* Convert zero indexed fractional bar, including count-in, to Ms */
 	UFUNCTION(BlueprintPure, Category = "Bar")
 	UE_API float BarToMs(float Bar) const;
 

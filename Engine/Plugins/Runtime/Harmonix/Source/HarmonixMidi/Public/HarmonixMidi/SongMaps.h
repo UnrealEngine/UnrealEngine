@@ -135,22 +135,22 @@ public:
 	UE_API const FTimeSignature* GetTimeSignatureAtMs(float Ms) const;
 	UE_API const FTimeSignature* GetTimeSignatureAtTick(int32 Tick) const;
 	UE_API int32 GetTimeSignaturePointIndexAtTick(int32 Tick) const;
-	UE_API const FTimeSignature* GetTimeSignatureAtBar(int32 Bar) const;
+	UE_API const FTimeSignature* GetTimeSignatureAtMusicTimestampBar(int32 BarNumber) const; // BarNumber is one indexed, excludes count-in.
 	UE_API const FTimeSignaturePoint* GetTimeSignaturePointAtTick(int32 Tick) const;
 	UE_API const FTimeSignaturePoint* GetTimeSignaturePoint(int32 PointIndex) const;
 	UE_API int32 GetTimeSignatureChangePointTick(int32 PointIndex);
-	UE_API float MsToBarIncludingCountIn(float Ms) const;
-	UE_API float FractionalBarIncludingCountInToMs(float BarIncludingCountIn) const;
+	UE_API float MsToBar(float Ms) const; // Bar is zero indexed, includes count-in.
+	UE_API float BarToMs(float Bar) const; // Bar is zero indexed, includes count-in.
 	UE_API float GetMsPerBarAtMs(float Ms) const;
 	UE_API float GetMsPerBarAtTick(float Tick) const;
 	UE_API bool BarMapIsEmpty() const;
 	UE_API FMusicTimestamp TickToMusicTimestamp(float Tick, int32* OutBeatsPerBar = nullptr) const;
-	UE_API int32 BarIncludingCountInToTick(int32 BarIndex, int32* OutBeatsPerBar = nullptr, int32* OutTicksPerBeat = nullptr) const;
-	UE_API int32 BarBeatTickIncludingCountInToTick(int32 BarIndex, int32 BeatInBar, int32 TickInBeat) const;
-	UE_API float FractionalBarIncludingCountInToTick(float BarIncludingCountIn) const;
-	UE_API int32 GetBarIndexIncludingCountInAtTick(int32 Tick) const;
-	UE_API float TickToFractionalBarIncludingCountIn(float Tick) const;
-	UE_API void TickToBarBeatTickIncludingCountIn(int32 RawTick, int32& OutBarIndex, int32& OutBeatInBar, int32& OutTickIndexInBeat, int32* OutBeatsPerBar = nullptr, int32* OutTicksPerBeat = nullptr) const;
+	UE_API int32 BarIndexToTick(int32 BarIndex, int32* OutBeatsPerBar = nullptr, int32* OutTicksPerBeat = nullptr) const; // BarIndex is zero indexed, includes count-in.
+	UE_API int32 BarBeatTickToTick(int32 BarIndex, int32 BeatInBar, int32 TickInBeat) const; // BarIndex is zero indexed, includes count-in. BeatInBar is one indexed.
+	UE_API float BarToTick(float Bar) const; // Bar is zero indexed, includes count-in.
+	UE_API int32 GetBarIndexAtTick(int32 Tick) const; // Bar index is zero indexed, includes count-in.
+	UE_API float TickToBar(float Tick) const; // Bar is zero indexed, includes count-in.
+	UE_API void TickToBarBeatTick(int32 RawTick, int32& OutBarIndex, int32& OutBeatInBar, int32& OutTickIndexInBeat, int32* OutBeatsPerBar = nullptr, int32* OutTicksPerBeat = nullptr) const; // OutBarIndex is zero indexed, includes count-in. OutBeatInBar is one indexed.
 	UE_API int32 MusicTimestampToQuantizedTick(const FMusicTimestamp& Timestamp, const EMidiClockSubdivisionQuantization Quantize) const;
 	UE_API int32 SubdivisionToMidiTicks(const EMidiClockSubdivisionQuantization Division, const int32 AtTick) const;
 	UE_API float MusicTimestampToTick(const FMusicTimestamp& Timestamp) const;
@@ -185,7 +185,7 @@ public:
 	// length
 	UE_API float GetSongLengthMs() const;
 	UE_API int32 GetSongLengthBeats() const;
-	UE_API float GetSongLengthFractionalBars() const;
+	UE_API float GetSongLengthBars() const;
 	UE_API bool LengthIsAPerfectSubdivision() const;
 	UE_API FString GetSongLengthString() const;
 
@@ -197,7 +197,7 @@ public:
 	
 	// engine level music types
 	UE_API FMusicalTime SecondsToMusicalTime(double Seconds) const;
-	UE_API FMusicalTime FractionalBarIncludingCountInToMusicalTime(float BarIncludingCountIn) const;
+	UE_API FMusicalTime BarToMusicalTime(float Bar) const; // Bar is zero indexed, includes count-in.
 	UE_API FMusicalTime TickToMusicalTime(float Tick) const;
 	UE_API int32 MusicalTimeToTick(const FMusicalTime& MusicalTime, EMidiFileQuantizeDirection Rounding = EMidiFileQuantizeDirection::Nearest) const;
 

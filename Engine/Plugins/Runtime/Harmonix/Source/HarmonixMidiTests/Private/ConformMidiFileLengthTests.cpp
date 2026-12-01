@@ -53,7 +53,7 @@ namespace HarmonixMidiTests::ConformMidiFileLength
 			{
 				for (int32 Bar = 0; Bar < FMath::FloorToInt32(InFileLengthBars); ++Bar)
 				{
-					int32 DestinationTick = SongMaps->BarBeatTickIncludingCountInToTick(Bar, 1, 0);
+					int32 DestinationTick = SongMaps->BarBeatTickToTick(Bar, 1, 0);
 					int32 Duration = SongMaps->SubdivisionToMidiTicks(EMidiClockSubdivisionQuantization::Beat, DestinationTick) - 1;
 					AddNoteOnNoteOffPairToFile(InMidiFile, DefaultNoteNumber, DefaultNoteVelocity, TrackIndex, Channel, DestinationTick, Duration);
 
@@ -80,7 +80,7 @@ namespace HarmonixMidiTests::ConformMidiFileLength
 				// If bar length is a fractional number, add additional midi events after the last integer bar
 				if (InFileLengthBars != (int32)InFileLengthBars)
 				{
-					int32 DestinationTick = SongMaps->FractionalBarIncludingCountInToTick(InFileLengthBars);
+					int32 DestinationTick = SongMaps->BarToTick(InFileLengthBars);
 					int32 Duration = SongMaps->SubdivisionToMidiTicks(EMidiClockSubdivisionQuantization::Beat, DestinationTick) - 1;
 					int32 NoteDestinationTick = DestinationTick - (Duration + 1);
 					DestinationTick--;

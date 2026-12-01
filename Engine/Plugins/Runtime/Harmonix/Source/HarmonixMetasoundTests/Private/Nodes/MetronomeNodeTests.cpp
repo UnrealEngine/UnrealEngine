@@ -122,7 +122,7 @@ namespace HarmonixMetasoundTests::MetronomeNode
 			float TicksPerBlock = TicksPerSec * SecsPerBlock;
 
 			TSharedPtr<FSongMaps> SongMaps = MakeShared<FSongMaps>(Params.Tempo, Params.TimeSigNumerator, Params.TimeSigDenominator);
-			int32 LoopLengthTicks = SongMaps->BarIncludingCountInToTick(Params.LoopLengthBars);
+			int32 LoopLengthTicks = SongMaps->BarIndexToTick(Params.LoopLengthBars);
 			
 			//test for tempo consistency by stopping and restarting the transport (clock output and tempo map)
 			if (TestCaseString.Equals(TempoChangeTestString))

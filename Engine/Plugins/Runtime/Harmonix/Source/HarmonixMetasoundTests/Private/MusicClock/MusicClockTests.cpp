@@ -672,7 +672,7 @@ namespace HarmonixMetasound::MusicClock::Tests
 	// =========================================================================
 	// Bars are 1-BASED. At 120bpm 4/4 a bar is 2 seconds, so a region of 4 bars
 	// starting at bar 5 must reach the time source as 8.0s..16.0s: four whole bars
-	// elapse before bar 5 begins. Resolving through BarIncludingCountInToTick
+	// elapse before bar 5 begins. Resolving through BarIndexToTick
 	// instead — a 0-based index — would push 10.0s, exactly one bar late. That
 	// confusion was UE-384889, and this is the assertion that catches it.
 	// =========================================================================

@@ -59,7 +59,7 @@ namespace HarmonixMetasound::Analysis
 		const FMidiClock& Clock = GetVertexData<FMidiClock>();
 		*Timestamp = Clock.GetMusicTimestampAtBlockEnd();
 		*Tempo = Clock.GetTempoAtEndOfBlock();
-		const FTimeSignature* TimeSigPtr = Clock.GetSongMapEvaluator().GetTimeSignatureAtBar((*Timestamp).Bar);
+		const FTimeSignature* TimeSigPtr = Clock.GetSongMapEvaluator().GetTimeSignatureAtMusicTimestampBar((*Timestamp).Bar);
 		if (TimeSigPtr)
 		{
 			*TimeSignature = *TimeSigPtr;

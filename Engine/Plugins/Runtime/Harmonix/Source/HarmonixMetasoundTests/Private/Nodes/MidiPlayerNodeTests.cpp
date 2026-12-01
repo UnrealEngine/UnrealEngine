@@ -160,7 +160,7 @@ namespace HarmonixMetasoundTests::MidiPlayerNode
 				MetronomeClockOut = Generator->GetOutputReadReference<FMidiClock>(NodeNames::Metronome::ClockOut);
 
 				TSharedPtr<FSongMaps> SongMaps = MakeShared<FSongMaps>(Params.Metronome.Tempo, Params.Metronome.TimeSig.Numerator, Params.Metronome.TimeSig.Denominator);
-				MetronomeLoopLengthTicks = SongMaps->BarIncludingCountInToTick(Params.Metronome.LoopLengthBars);
+				MetronomeLoopLengthTicks = SongMaps->BarIndexToTick(Params.Metronome.LoopLengthBars);
 			}
 
 			if (Params.MidiPlayer.MidiFile.IsValid())

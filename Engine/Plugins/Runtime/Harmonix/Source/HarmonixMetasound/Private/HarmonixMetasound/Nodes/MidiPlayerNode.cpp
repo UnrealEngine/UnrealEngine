@@ -611,16 +611,16 @@ namespace HarmonixMetasound::Nodes::MidiPlayerNode
 
 				// Round the content authored ticks to bar boundaries based on the bar map. 
 				const ISongMapEvaluator& SongMap = CurrentMidiFile->GetMidiFile()->SongMaps;
-				int32 LoopStartBarIndex = FMath::RoundToInt32(SongMap.TickToFractionalBarIncludingCountIn(LoopStartTick));
-				int32 LoopEndBarIndex = FMath::RoundToInt32(SongMap.TickToFractionalBarIncludingCountIn(LoopEndTick));
+				int32 LoopStartBarIndex = FMath::RoundToInt32(SongMap.TickToBar(LoopStartTick));
+				int32 LoopEndBarIndex = FMath::RoundToInt32(SongMap.TickToBar(LoopEndTick));
 
 				// Make sure there's at least 1 bar of looping
 				if (LoopEndBarIndex <= LoopStartBarIndex)
 				{
 					LoopEndBarIndex = LoopStartBarIndex + 1;
 				}
-				LoopStartTick = SongMap.BarIncludingCountInToTick(LoopStartBarIndex);
-				LoopEndTick = SongMap.BarIncludingCountInToTick(LoopEndBarIndex);
+				LoopStartTick = SongMap.BarIndexToTick(LoopStartBarIndex);
+				LoopEndTick = SongMap.BarIndexToTick(LoopEndBarIndex);
 				
 				MidiClockOut->SetupPersistentLoop(LoopStartTick, LoopEndTick - LoopStartTick);
 				
