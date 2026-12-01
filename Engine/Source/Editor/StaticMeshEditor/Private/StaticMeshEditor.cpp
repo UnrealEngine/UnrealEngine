@@ -268,8 +268,14 @@ FStaticMeshEditor::~FStaticMeshEditor()
 #endif
 	FReimportManager::Instance()->OnPostReimport().RemoveAll(this);
 
-	GEditor->UnregisterForUndo( this );
-	GEditor->GetEditorSubsystem<UImportSubsystem>()->OnAssetReimport.RemoveAll(this);
+	if (GEditor)
+	{
+		GEditor->UnregisterForUndo( this );
+		if (UImportSubsystem* ImportSubsystem = GEditor->GetEditorSubsystem<UImportSubsystem>())
+		{
+			ImportSubsystem->OnAssetReimport.RemoveAll(this);
+		}
+	}
 }
 
 void FStaticMeshEditor::InitEditorForStaticMesh(UStaticMesh* ObjectToEdit)

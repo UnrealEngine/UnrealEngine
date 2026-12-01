@@ -196,7 +196,10 @@ FFontEditor::~FFontEditor()
 	if (Editor != NULL)
 	{
 		Editor->UnregisterForUndo(this);
-		Editor->GetEditorSubsystem<UImportSubsystem>()->OnAssetReimport.RemoveAll(this);
+		if (UImportSubsystem* ImportSubsystem = Editor->GetEditorSubsystem<UImportSubsystem>())
+		{
+			ImportSubsystem->OnAssetReimport.RemoveAll(this);
+		}
 	}
 }
 

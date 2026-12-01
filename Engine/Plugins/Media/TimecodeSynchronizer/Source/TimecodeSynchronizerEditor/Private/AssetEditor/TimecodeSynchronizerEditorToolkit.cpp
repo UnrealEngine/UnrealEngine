@@ -122,7 +122,13 @@ void FTimecodeSynchronizerEditorToolkit::InitTimecodeSynchronizerEditor(const ET
 
 FTimecodeSynchronizerEditorToolkit::~FTimecodeSynchronizerEditorToolkit()
 {
-	GEditor->GetEditorSubsystem<UImportSubsystem>()->OnAssetPostImport.RemoveAll(this);
+	if (GEditor)
+	{
+		if (UImportSubsystem* ImportSubsystem = GEditor->GetEditorSubsystem<UImportSubsystem>())
+		{
+			ImportSubsystem->OnAssetPostImport.RemoveAll(this);
+		}
+	}
 	if (UTimecodeSynchronizer* Asset = GetTimecodeSynchronizer())
 	{
 		Asset->OnSynchronizationEvent().RemoveAll(this);

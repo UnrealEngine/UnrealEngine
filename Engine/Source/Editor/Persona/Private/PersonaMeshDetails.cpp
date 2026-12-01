@@ -2301,8 +2301,14 @@ FPersonaMeshDetails::~FPersonaMeshDetails()
 		SkeletalMeshPtr.Get()->OnPostMeshCached().RemoveAll(this);
 	}
 
-	GEditor->GetEditorSubsystem<UImportSubsystem>()->OnAssetPostLODImport.RemoveAll(this);
-	GEditor->GetEditorSubsystem<UImportSubsystem>()->OnAssetReimport.RemoveAll(this);
+	if (GEditor)
+	{
+		if (UImportSubsystem* ImportSubsystem = GEditor->GetEditorSubsystem<UImportSubsystem>())
+		{
+			ImportSubsystem->OnAssetPostLODImport.RemoveAll(this);
+			ImportSubsystem->OnAssetReimport.RemoveAll(this);
+		}
+	}
 }
 
 TSharedRef<IDetailCustomization> FPersonaMeshDetails::MakeInstance(TWeakPtr<class IPersonaToolkit> InPersonaToolkit)

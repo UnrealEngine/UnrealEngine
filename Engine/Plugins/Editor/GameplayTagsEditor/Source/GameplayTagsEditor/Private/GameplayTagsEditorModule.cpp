@@ -146,7 +146,10 @@ public:
 
 		if (GEditor)
 		{
-			GEditor->GetEditorSubsystem<UImportSubsystem>()->OnAssetPostImport.RemoveAll(this);
+			if (UImportSubsystem* ImportSubsystem = GEditor->GetEditorSubsystem<UImportSubsystem>())
+			{
+				ImportSubsystem->OnAssetPostImport.RemoveAll(this);
+			}
 		}
 		FEditorDelegates::OnEditAssetIdentifiers.RemoveAll(this);
 		IGameplayTagsModule::OnTagSettingsChanged.RemoveAll(this);

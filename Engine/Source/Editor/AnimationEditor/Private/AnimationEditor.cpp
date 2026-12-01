@@ -114,7 +114,13 @@ DEFINE_LOG_CATEGORY(LogAnimationEditor);
 
 FAnimationEditor::~FAnimationEditor()
 {
-	GEditor->GetEditorSubsystem<UImportSubsystem>()->OnAssetPostImport.RemoveAll(this);
+	if (GEditor)
+	{
+		if (UImportSubsystem* ImportSubsystem = GEditor->GetEditorSubsystem<UImportSubsystem>())
+		{
+			ImportSubsystem->OnAssetPostImport.RemoveAll(this);
+		}
+	}
 	FReimportManager::Instance()->OnPostReimport().RemoveAll(this);
 	//Make sure all delegate for preview mesh change are removed, by setting it to nullptr
 	if (PersonaToolkit.IsValid())

@@ -121,8 +121,11 @@ void FAnimationModifiersModule::ShutdownModule()
 
 	if (GEditor)
 	{
-		GEditor->GetEditorSubsystem<UImportSubsystem>()->OnAssetPostImport.RemoveAll(this);
-		GEditor->GetEditorSubsystem<UImportSubsystem>()->OnAssetReimport.RemoveAll(this);
+		if (UImportSubsystem* ImportSubsystem = GEditor->GetEditorSubsystem<UImportSubsystem>())
+		{
+			ImportSubsystem->OnAssetPostImport.RemoveAll(this);
+			ImportSubsystem->OnAssetReimport.RemoveAll(this);
+		}
 	}
 }
 

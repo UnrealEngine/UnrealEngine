@@ -324,9 +324,15 @@ FAnimationBlueprintEditor::~FAnimationBlueprintEditor()
 	// they will still be active if we get recreated even though the nodes won't be selected.
 	RemoveAllSelectionPoseWatches();
 
-	GEditor->OnBlueprintPreCompile().RemoveAll(this);
+	if (GEditor)
+	{
+		GEditor->OnBlueprintPreCompile().RemoveAll(this);
 
-	GEditor->GetEditorSubsystem<UImportSubsystem>()->OnAssetPostImport.RemoveAll(this);
+		if (UImportSubsystem* ImportSubsystem = GEditor->GetEditorSubsystem<UImportSubsystem>())
+		{
+			ImportSubsystem->OnAssetPostImport.RemoveAll(this);
+		}
+	}
 	FReimportManager::Instance()->OnPostReimport().RemoveAll(this);
 
 	// NOTE: Any tabs that we still have hanging out when destroyed will be cleaned up by FBaseToolkit's destructor

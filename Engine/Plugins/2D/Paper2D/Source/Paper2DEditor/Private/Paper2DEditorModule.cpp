@@ -252,7 +252,10 @@ public:
 			// Unregister the asset reimport handler
 			if (GEditor)
 			{
-				GEditor->GetEditorSubsystem<UImportSubsystem>()->OnAssetReimport.Remove(OnAssetReimportDelegateHandle);
+				if (UImportSubsystem* ImportSubsystem = GEditor->GetEditorSubsystem<UImportSubsystem>())
+				{
+					ImportSubsystem->OnAssetReimport.Remove(OnAssetReimportDelegateHandle);
+				}
 			}
 		}
 

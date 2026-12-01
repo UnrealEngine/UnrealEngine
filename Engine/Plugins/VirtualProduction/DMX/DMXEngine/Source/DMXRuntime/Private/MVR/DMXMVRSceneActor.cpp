@@ -71,7 +71,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	if (GEditor)
 	{
-		GEditor->GetEditorSubsystem<UImportSubsystem>()->OnAssetPostImport.RemoveAll(this);
+		if (UImportSubsystem* ImportSubsystem = GEditor->GetEditorSubsystem<UImportSubsystem>())
+		{
+			ImportSubsystem->OnAssetPostImport.RemoveAll(this);
+		}
 	}
 #endif // WITH_EDITOR
 }

@@ -21,7 +21,13 @@ FWebAPIDefinitionDetailsCustomization::FWebAPIDefinitionDetailsCustomization()
 
 FWebAPIDefinitionDetailsCustomization::~FWebAPIDefinitionDetailsCustomization()
 {
-	GEditor->GetEditorSubsystem<UImportSubsystem>()->OnAssetReimport.RemoveAll(this);
+	if (GEditor)
+	{
+		if (UImportSubsystem* ImportSubsystem = GEditor->GetEditorSubsystem<UImportSubsystem>())
+		{
+			ImportSubsystem->OnAssetReimport.RemoveAll(this);
+		}
+	}
 }
 
 TSharedRef<IDetailCustomization> FWebAPIDefinitionDetailsCustomization::MakeInstance()

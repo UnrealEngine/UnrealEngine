@@ -4184,7 +4184,13 @@ void FLevelOfDetailSettingsLayout::AddLODLevelCategories( IDetailLayoutBuilder& 
 
 FLevelOfDetailSettingsLayout::~FLevelOfDetailSettingsLayout()
 {
-	GEditor->GetEditorSubsystem<UImportSubsystem>()->OnAssetPostLODImport.Remove(OnAssetPostLODImportDelegateHandle);
+	if (GEditor)
+	{
+		if (UImportSubsystem* ImportSubsystem = GEditor->GetEditorSubsystem<UImportSubsystem>())
+		{
+			ImportSubsystem->OnAssetPostLODImport.Remove(OnAssetPostLODImportDelegateHandle);
+		}
+	}
 }
 
 FString FLevelOfDetailSettingsLayout::GetSourceImportFilename(int32 LODIndex) const
