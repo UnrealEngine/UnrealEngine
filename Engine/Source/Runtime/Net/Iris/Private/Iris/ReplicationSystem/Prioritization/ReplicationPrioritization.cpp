@@ -351,6 +351,7 @@ void FReplicationPrioritization::Deinit()
 	{
 		Info.Prioritizer->Deinit();
 		Info.Prioritizer = nullptr;
+		Info.Config = nullptr;
 	}
 
 	PrioritizerDefinitions = nullptr;
@@ -550,6 +551,12 @@ UNetObjectPrioritizer* FReplicationPrioritization::GetPrioritizer(const FName Pr
 	}
 
 	return nullptr;
+}
+
+const FReplicationPrioritization::FPrioritizerInfo* FReplicationPrioritization::GetObjectPrioritizerInfo(FInternalNetRefIndex ObjectIndex) const
+{
+	const uint8 PrioritizerIndex = ObjectIndexToPrioritizer[ObjectIndex];
+	return PrioritizerIndex == FReplicationPrioritization_InvalidNetObjectPrioritizerIndex ? nullptr : &PrioritizerInfos[PrioritizerIndex];
 }
 
 /**
@@ -964,6 +971,7 @@ void FReplicationPrioritization::InitPrioritizers()
 
 		FPrioritizerInfo& Info = PrioritizerInfos.Emplace_GetRef();
 		Info.Prioritizer = Prioritizer;
+		Info.Config = TStrongObjectPtr<UNetObjectPrioritizerConfig>(InitParams.Config);
 		Info.Name = Definition.PrioritizerName;
 		Info.ObjectCount = 0;
 	}

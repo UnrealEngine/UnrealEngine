@@ -65,6 +65,23 @@ public:
 		return GetPrioritiesForConnection(ConnectionId)[InternalIndex];
 	}
 
+	struct FPrioritizerInfo
+	{
+		TStrongObjectPtr<UNetObjectPrioritizer> Prioritizer;
+		TStrongObjectPtr<UNetObjectPrioritizerConfig> Config;
+		FName Name;
+		uint32 ObjectCount;
+	};
+
+	/** Indexed by FNetObjectPrioritizerHandle. */
+	TConstArrayView<FPrioritizerInfo> GetPrioritizerInfos() const
+	{
+		return PrioritizerInfos;
+	}
+
+	/** Returns nullptr if the object has a static priority. */
+	const FPrioritizerInfo* GetObjectPrioritizerInfo(FInternalNetRefIndex ObjectIndex) const;
+
 private:
 	class FPrioritizerBatchHelper;
 	class FUpdateDirtyObjectsBatchHelper;
@@ -84,13 +101,6 @@ private:
 
 	// For testing
 	TConstArrayView<float> GetPrioritiesForConnection(uint32 ConnectionId) const;
-
-	struct FPrioritizerInfo
-	{
-		TStrongObjectPtr<UNetObjectPrioritizer> Prioritizer;
-		FName Name;
-		uint32 ObjectCount;
-	};
 
 	struct FPerConnectionInfo
 	{

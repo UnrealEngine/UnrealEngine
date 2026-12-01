@@ -409,6 +409,7 @@ public:
 	void PrintNetCullDistances(const TArray<FString>& Args) const;
 	void PrintPushBasedStatuses() const;
 	void PrintClassConfig() const;
+	void PrintPrioritizerConfig() const;
 	[[nodiscard]] FString PrintClassConfigOfObject(UE::Net::FInternalNetRefIndex ObjectIndex) const;
 
 	void PrintDebugInfoForNetRefHandlesAndConnections(const TArray<FNetRefHandle>& NetHandles, const TArray<FString>& Args, EPrintDebugInfoTraits PrintTraits);

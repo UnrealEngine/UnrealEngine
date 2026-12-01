@@ -785,6 +785,31 @@ void UObjectReplicationBridge::PrintDynamicFilterClassConfig(uint32 ArgTraits)
 }
 
 //-----------------------------------------------
+FAutoConsoleCommand ObjectBridgePrintPrioritizerConfig(
+	TEXT("Net.Iris.PrintPrioritizerConfig"),
+	TEXT("Prints the prioritizers with their config values and the class to prioritizer mapping in use. OptionalParams: RepSystemId=X"),
+	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+{
+	using namespace UE::Net::Private::ObjectBridgeDebugging;
+
+	UReplicationSystem* RepSystem = FindReplicationSystemFromArg(Args);
+	if (!RepSystem)
+	{
+		UE_LOGF(LogIris, Error, "Could not find ReplicationSystem.");
+		return;
+	}
+
+	UObjectReplicationBridge* ObjectBridge = RepSystem->GetReplicationBridge();
+	if (!ObjectBridge)
+	{
+		UE_LOGF(LogIris, Error, "Could not find ObjectReplicationBridge.");
+		return;
+	}
+
+	ObjectBridge->PrintPrioritizerConfig();
+}));
+
+//-----------------------------------------------
 FAutoConsoleCommand ObjectBridgePrintReplicatedObjects(
 	TEXT("Net.Iris.PrintReplicatedObjects"), 
 	TEXT("Prints all objects registered for replication, regardless of filtering or relevancy.")
@@ -1709,6 +1734,73 @@ void UObjectReplicationBridge::PrintClassConfig() const
 	UE_LOGF(LogIris, Display, "################ Stop Printing Class Config ################");
 }
 
+void UObjectReplicationBridge::PrintPrioritizerConfig() const
+{
+	using namespace UE::Net;
+	using namespace UE::Net::Private;
+	using namespace UE::Net::Private::ObjectBridgeDebugging;
+
+	const FReplicationPrioritization& Prioritization = ReplicationSystem->GetReplicationSystemInternal()->GetPrioritization();
+	const TConstArrayView<FReplicationPrioritization::FPrioritizerInfo> PrioritizerInfos = Prioritization.GetPrioritizerInfos();
+	const auto IsRegisteredPrioritizer = [&PrioritizerInfos](FNetObjectPrioritizerHandle Handle) { return Handle < static_cast<FNetObjectPrioritizerHandle>(PrioritizerInfos.Num()); };
+
+	UE_LOGF(LogIris, Display, "");
+	UE_LOGF(LogIris, Display, "### Begin Prioritizer Config (ReplicationSystem %u) ###", ReplicationSystem->GetId());
+
+	for (int32 Index = 0; Index < PrioritizerInfos.Num(); ++Index)
+	{
+		const FReplicationPrioritization::FPrioritizerInfo& Info = PrioritizerInfos[Index];
+		const UNetObjectPrioritizerConfig* Config = Info.Config.Get();
+		const bool bIsDefaultSpatial = static_cast<FNetObjectPrioritizerHandle>(Index) == DefaultSpatialNetObjectPrioritizerHandle;
+		UE_LOGF(LogIris, Display, "[%d] %ls%ls Class=%ls Config=%ls Objects=%u", Index, *Info.Name.ToString(), bIsDefaultSpatial ? TEXT(" (default spatial)") : TEXT(""),
+			*Info.Prioritizer->GetClass()->GetPathName(), Config ? *Config->GetClass()->GetPathName() : TEXT("None"), Info.ObjectCount);
+
+		if (Config)
+		{
+			for (TFieldIterator<FProperty> PropertyIt(Config->GetClass()); PropertyIt; ++PropertyIt)
+			{
+				for (int32 ArrayIndex = 0; ArrayIndex < PropertyIt->ArrayDim; ++ArrayIndex)
+				{
+					FString Value;
+					PropertyIt->ExportTextItem_Direct(Value, PropertyIt->ContainerPtrToValuePtr<void>(Config, ArrayIndex), nullptr, nullptr, PPF_None);
+					if (PropertyIt->ArrayDim > 1)
+					{
+						UE_LOGF(LogIris, Display, "\t%ls[%d]=%ls", *PropertyIt->GetName(), ArrayIndex, *Value);
+					}
+					else
+					{
+						UE_LOGF(LogIris, Display, "\t%ls=%ls", *PropertyIt->GetName(), *Value);
+					}
+				}
+			}
+		}
+	}
+
+	const auto FormatClassPrioritizerInfo = [&PrioritizerInfos, &IsRegisteredPrioritizer](const FClassPrioritizerInfo& ClassPrioritizerInfo)
+	{
+		const FString PrioritizerName = IsRegisteredPrioritizer(ClassPrioritizerInfo.PrioritizerHandle) ? PrioritizerInfos[ClassPrioritizerInfo.PrioritizerHandle].Name.ToString() : FString(TEXT("None (not a registered prioritizer)"));
+		return FString::Printf(TEXT("%s ForceEnableOnAllInstances=%s"), *PrioritizerName, ClassPrioritizerInfo.bForceEnable ? TEXT("true") : TEXT("false"));
+	};
+	PrintClassConfigMap(TEXT("PrioritizerConfigs (configured and cached subclasses)"), ClassesWithPrioritizer, FormatClassPrioritizerInfo);
+
+	// The bridge keeps only the handle, so list config entries naming no registered prioritizer with the name as written.
+	bool bPrintedUnknownHeader = false;
+	for (const FObjectReplicationBridgePrioritizerConfig& PrioritizerConfig : UObjectReplicationBridgeConfig::GetConfig()->GetPrioritizerConfigs())
+	{
+		if (!IsRegisteredPrioritizer(Prioritization.GetPrioritizerHandle(PrioritizerConfig.PrioritizerName)))
+		{
+			if (!bPrintedUnknownHeader)
+			{
+				UE_LOGF(LogIris, Display, "PrioritizerConfigs in the current ObjectReplicationBridgeConfig defaults with an unknown PrioritizerName (can differ from the bridge after a config reload):");
+				bPrintedUnknownHeader = true;
+			}
+			UE_LOGF(LogIris, Display, "\t%ls -> %ls", *PrioritizerConfig.ClassName.ToString(), *PrioritizerConfig.PrioritizerName.ToString());
+		}
+	}
+
+	UE_LOGF(LogIris, Display, "### End Prioritizer Config ###");
+}
+
 FString UObjectReplicationBridge::PrintClassConfigOfObject(UE::Net::FInternalNetRefIndex ObjectIndex) const
 {
 	using namespace UE::Net;
@@ -1931,8 +2023,12 @@ void UObjectReplicationBridge::PrintDebugInfoForNetRefHandle(const FNetRefHandle
 				UE_LOGF(LogIris, Display, "\tReplicationWriter: not found ?");
 			}
 
-			// Prioritizer
-			UE_LOGF(LogIris, Display, "\tPrioritizer: Priority: %f", Prioritization.GetObjectPriorityForConnection(ConnectionId, ObjectIndex));
+			// Prioritizer; subobjects are scheduled with their root
+			const FInternalNetRefIndex RootObjectIndex = NetRefHandleManager->GetRootObjectInternalIndexOfAnyObject(ObjectIndex);
+			const FReplicationPrioritization::FPrioritizerInfo* PrioritizerInfo = Prioritization.GetObjectPrioritizerInfo(RootObjectIndex);
+			const FString RootSource = RootObjectIndex != ObjectIndex ? FString::Printf(TEXT(" (from %s)"), *NetRefHandleManager->PrintObjectFromIndex(RootObjectIndex)) : FString();
+			UE_LOGF(LogIris, Display, "\tPrioritizer: %ls Priority: %f%ls", PrioritizerInfo ? *PrioritizerInfo->Name.ToString() : TEXT("None (static priority)"),
+				Prioritization.GetObjectPriorityForConnection(ConnectionId, RootObjectIndex), *RootSource);
 
 			// DeltaCompression info
 			if (DeltaManager.GetDeltaCompressionStatus(ObjectIndex) == ENetObjectDeltaCompressionStatus::Allow)
