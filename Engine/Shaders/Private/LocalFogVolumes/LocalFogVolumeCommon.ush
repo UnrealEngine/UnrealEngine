@@ -156,129 +156,131 @@ struct FFogData
 	float Coverage;
 };
 
-FFogData LocalFogVolumeEvaluateAnalyticalIntegral(FLocalFogVolumeGPUInstanceData FogInstance, float3 RayStartU, float3 RayDirU, float RayLengthU)
+FFogData LocalFogVolumeEvaluateAnalyticalIntegral(FLocalFogVolumeGPUInstanceData FogInstance, float3 RayPosU, float3 RayDirU, float RayTMinU, float RayTMaxU)
 {
-	FFogData FogData;
+	FFogData FogData = (FFogData)0;
 
-	float RadialOpticalDepth = 0.0f;
-	float HeightOpticalDepth = 0.0f;
-
-	if (FogInstance.RadialFogExtinction > 0.0f)
+	// Compute ray and fog volume bounding sphere intersection times. Keep also a coefficient and determinant to reuse later
+	float RayT0;
+	float RayT1;
+	float QuadricCoeffB;
+	float Determinant;
 	{
-		//////////
-		// Radial fog is evaluated according to spatially varying density defined as "Density * (1 - (d*d)/(r*r))" in the unint sphere space, where density is in fact Extinction.
-		// An explanation of it can be found in https://iquilezles.org/articles/spheredensity/
+		QuadricCoeffB = dot(RayDirU, RayPosU);
+		float QuadricCoeffC = dot(RayPosU, RayPosU) - 1.0;
+		Determinant = max(QuadricCoeffB * QuadricCoeffB - QuadricCoeffC, 0.0);
 
-		float3 SphereCenter = 0.0f;
-		float3 VolumeCenterToRayO = (RayStartU - SphereCenter);
+		float DeterminantSqrt = sqrt(Determinant);
+		RayT0 = max(-QuadricCoeffB - DeterminantSqrt, RayTMinU);
+		RayT1 = min(-QuadricCoeffB + DeterminantSqrt, RayTMaxU);
+	}
 
-		float b = dot(RayDirU, VolumeCenterToRayO);
-		float c = dot(VolumeCenterToRayO, VolumeCenterToRayO) - 1.0f;
-		float h = b * b - c;
-
-		if (h >= 0.0)
+	if (RayT1 > RayT0)
+	{
+		float RadialOpticalDepth;
 		{
-			h = sqrt(h);
-			float Length0 = -b - h;
-			float Length1 = -b + h;
-
-			Length0 = max(Length0, 0.0);
-			Length1 = max(Length1, 0.0);
-			Length1 = min(Length1, RayLengthU);
+			//////////
+			// Radial fog is evaluated according to spatially varying density defined as "Density * (1 - (d*d)/(r*r))" in the unint sphere space, where density is in fact Extinction.
+			// An explanation of it can be found in https://iquilezles.org/articles/spheredensity/
 
 			// Integral of a Extinction that descreases according to square distance from the center of the volume.
-			const float Length0Sqr = Length0 * Length0;
-			const float Length1Sqr = Length1 * Length1;
-			float Integral0 = -(c * Length0 + b * Length0Sqr + Length0Sqr * Length0 / 3.0f);
-			float Integral1 = -(c * Length1 + b * Length1Sqr + Length1Sqr * Length1 / 3.0f);
-			RadialOpticalDepth = max(0.0, FogInstance.RadialFogExtinction * (Integral1 - Integral0) * (3.0f / 4.0f));
+			// Original formula is RadialOpticalDepth = Extinction * (I1 - I0) * 0.75 where I = -(c * t + b * t^2 + t^3 / 3.0).
+			// Rearranged to avoid float precision loss caused by the cubic term on large t values
+			float T0 = RayT0 + QuadricCoeffB;
+			float T1 = RayT1 + QuadricCoeffB;
+			RadialOpticalDepth = max(0.0, FogInstance.RadialFogExtinction * (Determinant * (T1 - T0) - (Pow3(T1) - Pow3(T0)) / 3.0) * (3.0f / 4.0f));
 		}
-	}
 
-	if (FogInstance.HeightFogExtinction > 0.0f)
-	{
-		//////////
-		// Height fog is evaluated according to spatially varying density defined as "Density * Exp[-HeightFogFalloff * z]", where density is in fact Extinction.
-		// An explanation of it can be found in https://iquilezles.org/articles/fog/.
+		float HeightOpticalDepth;
+		{
+			//////////
+			// Height fog is evaluated according to spatially varying density defined as "Density * Exp[-HeightFogFalloff * z]", where density is in fact Extinction.
+			// An explanation of it can be found in https://iquilezles.org/articles/fog/.
 
-		float StartHeight = RayStartU.z - FogInstance.HeightFogOffset; // account for the fog offset.
+			float RayStartUz = mul(RayPosU + RayDirU * RayT0, FogInstance.PreTranslatedInvTransform).z * FogInstance.UniformScale;
+			float RayDirUz = mul(RayDirU, FogInstance.PreTranslatedInvTransform).z * FogInstance.UniformScale;
 
-		// We are going to divide by RayDirU.z so we need it to be never be 0.
-		const float SafeDirThreshold = 0.0001;
-		const float SignRayDirUZ = RayDirU.z >= 0.0f ? 1.0f : -1.0f;
-		const float SafeRayDirUZ = (abs(RayDirU.z) < SafeDirThreshold) ? SafeDirThreshold * SignRayDirUZ : RayDirU.z;
+			float StartHeight = RayStartUz - FogInstance.HeightFogOffset; // account for the fog offset.
 
-	#if 0
-		// Original integral, less artefact
-		HeightOpticalDepth = (FogInstance.HeightFogExtinction / FogInstance.HeightFogFalloff) * exp(-StartHeight * FogInstance.HeightFogFalloff) * (1.0 - exp(-SafeRayDirUZ * RayLengthU * FogInstance.HeightFogFalloff)) / SafeRayDirUZ;
-	#elif 1
-		// Reworked to avoid large value as input to exp
-		//OpticalDepth = (FogInstance.HeightFogExtinction / FogInstance.HeightFogFalloff) * (exp(-StartHeight * FogInstance.HeightFogFalloff) - exp(-StartHeight * FogInstance.HeightFogFalloff - RayDir.z * RayLength * FogInstance.HeightFogFalloff)) / RayDir.z;
+			// We are going to divide by RayDirUz so we need it to be never be 0.
+			const float SafeDirThreshold = 0.0001;
+			const float SignRayDirUZ = RayDirUz >= 0.0f ? 1.0f : -1.0f;
+			const float SafeRayDirUZ = max(abs(RayDirUz), SafeDirThreshold) * SignRayDirUZ;
 
-		// But we use an updated formulation to avoid large input to exp leading to inf and nan.
-		float Factor0 = StartHeight * FogInstance.HeightFogFalloff;
-		float Factor1 = SafeRayDirUZ * RayLengthU * FogInstance.HeightFogFalloff;
-		Factor0 = max(-80.0f, Factor0); // Simply clamp Factor0 to a valid range in order to not have exp explode.
+			const float RayLengthU = RayT1 - RayT0;
 
-		HeightOpticalDepth += (FogInstance.HeightFogExtinction / (FogInstance.HeightFogFalloff * SafeRayDirUZ)) * (exp(-Factor0) - exp(-(Factor0 + Factor1)));
+		#if 0
+			// Original integral, less artefact
+			HeightOpticalDepth = (FogInstance.HeightFogExtinction / FogInstance.HeightFogFalloff) * exp(-StartHeight * FogInstance.HeightFogFalloff) * (1.0 - exp(-SafeRayDirUZ * RayLengthU * FogInstance.HeightFogFalloff)) / SafeRayDirUZ;
+		#elif 1
+			// Reworked to avoid large value as input to exp
+			//OpticalDepth = (FogInstance.HeightFogExtinction / FogInstance.HeightFogFalloff) * (exp(-StartHeight * FogInstance.HeightFogFalloff) - exp(-StartHeight * FogInstance.HeightFogFalloff - RayDir.z * RayLength * FogInstance.HeightFogFalloff)) / RayDir.z;
+
+			// But we use an updated formulation to avoid large input to exp leading to inf and nan.
+			float Factor0 = StartHeight * FogInstance.HeightFogFalloff;
+			float Factor1 = SafeRayDirUZ * RayLengthU * FogInstance.HeightFogFalloff;
+			Factor0 = max(-80.0f, Factor0); // Simply clamp Factor0 to a valid range in order to not have exp explode.
+
+			HeightOpticalDepth = (FogInstance.HeightFogExtinction / (FogInstance.HeightFogFalloff * SafeRayDirUZ)) * (exp(-Factor0) - exp(-(Factor0 + Factor1)));
+		#endif
+
+			/*
+			Proof of the height fog integral equations using Mathematica
+			This show that IntegratedLuminanceFactor is really equivalent to coverage in this simple case.
+
+			(*Density of matter according to height Y*)
+			Density [y_] := A * Exp[-B * y]
+
+			(*Ray position*)
+			Ray[t_] := Oz + t * Rz
+
+			(*Integrate Optical Depth for a distance T*)
+			Fog[T_] := Integrate[Density[Ray[t]], {t, 0, T}]
+
+			(*Optical Depth integration equation*)
+			Fog[T]
+
+			(*Transmittance from Optical Depth*)
+			Exp[-Integrate[Density[Ray[t]], {t, 0, T}]]
+
+			(*Transmittance from a position to the origin of tracing*)
+			Trans[T_] := Exp[-Integrate[Density[Ray[t]], {t, 0, T}]]
+
+			(*Integrate emissive and scattering from height fog, assuming density \
+			is extinction and extinction=scattering, thus albedo=1*)
+			Integrate[Density[Ray[t]]*EmSc *Trans[t], {t, 0, T}]
+
+			=> this leads to EmSc - Transmittance * EmSc
+							 EmSc * (1 - Transmittance)
+							 EmSc * Coverage
+			*/
+		}
+
+	#if 1 
+		// => Reference path
+		// We now combine the two optical depth for the "opacity"=1-transmittance to be combined together.
+		// This helps to have soft edges when using height fog. We also account for that when voxelising in the volumetric fog.
+		float TR = exp(-RadialOpticalDepth);
+		float TH = exp(-HeightOpticalDepth);
+		float T = 1 - (1 - TR) * (1 - TH);
+		float OpticalDepth = -log(T);
+
+		// Evaluate transmittance, accounting for the volume scale converted to local unit space meter.
+		float Transmittance = exp(-OpticalDepth * FogInstance.UniformScale * CENTIMETER_TO_METER);
+	#else 
+		// => Optimised path, but does not match due to CommonFactor not being applied at the same place
+		const float CommonFactor = FogInstance.UniformScale * CENTIMETER_TO_METER;
+		float TR = exp(-RadialOpticalDepth);
+		float TH = exp(-HeightOpticalDepth);
+		float Transmittance = 1 - (1 - TR) * (1 - TH);
 	#endif
 
-		/*
-		Proof of the height fog integral equations using Mathematica
-		This show that IntegratedLuminanceFactor is really equivalent to coverage in this simple case.
-
-		(*Density of matter according to height Y*)
-		Density [y_] := A * Exp[-B * y]
-
-		(*Ray position*)
-		Ray[t_] := Oz + t * Rz
-
-		(*Integrate Optical Depth for a distance T*)
-		Fog[T_] := Integrate[Density[Ray[t]], {t, 0, T}]
-
-		(*Optical Depth integration equation*)
-		Fog[T]
-
-		(*Transmittance from Optical Depth*)
-		Exp[-Integrate[Density[Ray[t]], {t, 0, T}]]
-
-		(*Transmittance from a position to the origin of tracing*)
-		Trans[T_] := Exp[-Integrate[Density[Ray[t]], {t, 0, T}]]
-
-		(*Integrate emissive and scattering from height fog, assuming density \
-		is extinction and extinction=scattering, thus albedo=1*)
-		Integrate[Density[Ray[t]]*EmSc *Trans[t], {t, 0, T}]
-
-		=> this leads to EmSc - Transmittance * EmSc
-						 EmSc * (1 - Transmittance)
-						 EmSc * Coverage
-		*/
+		// Assuming extinction is grey scale, we can compute a single coverage value from transmittance
+		FogData.Coverage = (1.0 - Transmittance);
+		// Assuming extinction==scattering, i.e. albedo=1, we can compute the integrale for each point on a ray while accouting for transmittance back to the view.
+		// It turns out that, under these conditions, the luminance and emissive factor is simply coverage. => see Mathematica details at the bottom of this page.
+		FogData.IntegratedLuminanceFactor = FogData.Coverage;
 	}
-
-#if 1 
-	// => Reference path
-	// We now combine the two optical depth for the "opacity"=1-transmittance to be combined together.
-	// This helps to have soft edges when using height fog. We also account for that when voxelising in the volumetric fog.
-	float TR = exp(-RadialOpticalDepth);
-	float TH = exp(-HeightOpticalDepth);
-	float T = 1 - (1 - TR) * (1 - TH);
-	float OpticalDepth = -log(T);
-
-	// Evaluate transmittance, accounting for the volume scale converted to local unit space meter.
-	float Transmittance = exp(-OpticalDepth * FogInstance.UniformScale * CENTIMETER_TO_METER);
-#else 
-	// => Optimised path, but does not match due to CommonFactor not being applied at the same place
-	const float CommonFactor = FogInstance.UniformScale * CENTIMETER_TO_METER;
-	float TR = exp(-RadialOpticalDepth);
-	float TH = exp(-HeightOpticalDepth);
-	float Transmittance = 1 - (1 - TR) * (1 - TH);
-#endif
-
-	// Assuming extinction is grey scale, we can compute a single coverage value from transmittance
-	FogData.Coverage = (1.0 - Transmittance);
-	// Assuming extinction==scattering, i.e. albedo=1, we can compute the integrale for each point on a ray while accouting for transmittance back to the view.
-	// It turns out that, under these conditions, the luminance and emissive factor is simply coverage. => see Mathematica details at the bottom of this page.
-	FogData.IntegratedLuminanceFactor = FogData.Coverage;
 
 	return FogData;
 }
@@ -339,44 +341,33 @@ float4 GetLFVInstanceContribution(
 	float Transmittance = 1.0f;
 
 	// The "U" prefix is for all computation done in the Unit Sphere space.
-	float3 DepthBufferPosU	= mul(DepthBufferTranslatedWorldPos - FogInstance.TranslatedWorlPos,	FogInstance.PreTranslatedInvTransform);
-	float3 RayPosU			= mul(CamRayTranslatedWorldOrigin - FogInstance.TranslatedWorlPos,		FogInstance.PreTranslatedInvTransform);
-	float3 RayDirU			= mul(CamRayTranslatedWorldDir,											FogInstance.PreTranslatedInvTransform);
-	RayDirU.xyz				= normalize(RayDirU);
-
-	float2 TsU = RayIntersectSphere(RayPosU, RayDirU, float4(0.0, 0.0, 0.0, 1.0));
+	float3 DepthBufferPosU	= (DepthBufferTranslatedWorldPos - FogInstance.TranslatedWorlPos) * FogInstance.UniformScaleInv;
+	float3 RayPosU			= (CamRayTranslatedWorldOrigin - FogInstance.TranslatedWorlPos) * FogInstance.UniformScaleInv;
+	float3 RayDirU			= CamRayTranslatedWorldDir;
 
 	//Clamp to make sure we only consider intersection in front of the camera
-	const float LFVStartDistance = max(LFVGlobalStartDistance, FogInstance.StartDistance);
-	TsU = max(LFVStartDistance * FogInstance.UniformScaleInv, TsU);
+	float RayTMinU = max(LFVGlobalStartDistance, FogInstance.StartDistance) * FogInstance.UniformScaleInv;
+
+	// Make the ray start after the volumetric fog far distance
+	if (LFVRenderInVolumetricFog && bPlatformSupportsVolumetricFogOntranslucent)
+	{
+		// Volumetric fog covers up to MaxDistance along ViewZ, exclude analytical fog from this range
+		float CosAngle = dot(CamRayTranslatedWorldDir, View.ViewForward);
+		float InvCosAngle = (CosAngle > 0.0001) ? rcp(CosAngle) : 0;
+		float ExcludeDistance = View.VolumetricFogMaxDistance * InvCosAngle * FogInstance.UniformScaleInv;
+		RayTMinU = max(RayTMinU, ExcludeDistance);
+	}
 
 	// Clamp the traced distance to the depth buffer and compute world length.
 	float3 ViewToDepthVector = DepthBufferPosU - RayPosU;
-	float ViewToDepthVectorSqrLength = dot(ViewToDepthVector, ViewToDepthVector);
-	float LengthDepthBufferU = sqrt(ViewToDepthVectorSqrLength);
-	TsU = min(TsU, LengthDepthBufferU);
+	float RayTMaxU = dot(ViewToDepthVector, RayDirU);
 
-	if (any(TsU > 0.0))
+	FFogData FogData = LocalFogVolumeEvaluateAnalyticalIntegral(FogInstance, RayPosU, RayDirU, RayTMinU, RayTMaxU);
+
+	if (FogData.Coverage > 0.0)
 	{
-		// Make the ray start after the volumetric fog far distance
-		if (LFVRenderInVolumetricFog && bPlatformSupportsVolumetricFogOntranslucent)
-		{
-			// Volumetric fog covers up to MaxDistance along ViewZ, exclude analytical fog from this range
-			float CosAngle = dot(CamRayTranslatedWorldDir, View.ViewForward);
-			float InvCosAngle = (CosAngle > 0.0001) ? rcp(CosAngle) : 0;
-			float ExcludeDistance = View.VolumetricFogMaxDistance * InvCosAngle * FogInstance.UniformScaleInv;
-			TsU = max(TsU, ExcludeDistance);
-		}
-
-		float RayTracedLengthU = max(0.0, abs(TsU.y - TsU.x));
-
-		if (RayTracedLengthU > 0.0)
-		{
-			FFogData FogData = LocalFogVolumeEvaluateAnalyticalIntegral(FogInstance, RayPosU + RayDirU * TsU.x, RayDirU, RayTracedLengthU);
-
-			LuminanceColor = LocalFogVolumeEvaluateInScattering(FogInstance, FogData, CamRayTranslatedWorldDir);
-			Transmittance = 1.0 - FogData.Coverage;
-		}
+		LuminanceColor = LocalFogVolumeEvaluateInScattering(FogInstance, FogData, CamRayTranslatedWorldDir);
+		Transmittance = 1.0 - FogData.Coverage;
 	}
 
 	return float4(LuminanceColor, Transmittance);

@@ -254,8 +254,8 @@ void SetDummyLocalFogVolumeForView(FRDGBuilder& GraphBuilder, FViewInfo& View)
 
 	// This buffer must remain a basic vertex buffer for mobile to be able to read it from vertex shader
 	View.LocalFogVolumeViewData.GPUTileDataBuffer		= CreateVertexBuffer(
-		GraphBuilder, TEXT("LocalFogVolume.GPUTileDataBuffer"), FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 1 * 1 * sizeof(uint32)), nullptr, 0);
-	View.LocalFogVolumeViewData.GPUTileDataBufferSRV	= GraphBuilder.CreateSRV(View.LocalFogVolumeViewData.GPUTileDataBuffer, PF_R32_UINT);
+		GraphBuilder, TEXT("LocalFogVolume.GPUTileDataBuffer"), FRDGBufferDesc::CreateBufferDesc(sizeof(FUintVector2), 1 * 1), nullptr, 0);
+	View.LocalFogVolumeViewData.GPUTileDataBufferSRV	= GraphBuilder.CreateSRV(View.LocalFogVolumeViewData.GPUTileDataBuffer, PF_R32G32_UINT);
 	View.LocalFogVolumeViewData.GPUTileDataBufferUAV	= nullptr;	// Should never be written by culling passes if there are no instances.
 
 	View.LocalFogVolumeViewData.GPUTileDrawIndirectBuffer	= GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDrawIndirectParameters>(), TEXT("LocalFogVolume.DispatchIndirectBuffer"));
@@ -377,14 +377,9 @@ public:
 		SHADER_PARAMETER_STRUCT(FLocalFogVolumeCommonParameters, LFV)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<uint>, LocalFogVolumeTileDataTextureUAV)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float4>, LocalFogVolumeCullingDataBuffer)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, TileDataBufferUAV)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint2>, TileDataBufferUAV)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, TileDrawIndirectBufferUAV)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FHZBParameters, HZBParameters)
-		SHADER_PARAMETER(FVector4f, LeftPlane)
-		SHADER_PARAMETER(FVector4f, RightPlane)
-		SHADER_PARAMETER(FVector4f, TopPlane)
-		SHADER_PARAMETER(FVector4f, BottomPlane)
-		SHADER_PARAMETER(FVector4f, NearPlane)
 		SHADER_PARAMETER(FVector2f, ViewToTileSpaceRatio)
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -409,41 +404,6 @@ static void LocalFogVolumeViewTiledCullingPass(FViewInfo& View, FRDGBuilder& Gra
 	PassParameters->TileDataBufferUAV					= View.LocalFogVolumeViewData.GPUTileDataBufferUAV;
 	PassParameters->TileDrawIndirectBufferUAV			= View.LocalFogVolumeViewData.GPUTileDrawIndirectBufferUAV;
 	PassParameters->HZBParameters 						= GetHZBParameters(GraphBuilder, View, EHZBType::FurthestHZB);
-
-	auto ConvertPlanToVector4f = [&](FVector4f& OutVec4f, auto& Plane, bool bFlipPlane)
-	{
-		OutVec4f.X = Plane.X;
-		OutVec4f.Y = Plane.Y;
-		OutVec4f.Z = Plane.Z;
-		OutVec4f.W = Plane.W;
-		if (bFlipPlane)
-		{
-			// We swap some of the planes normal so that they are lerpable while avoiding potential null normal and precision issue at the middle of the frustum.
-			OutVec4f.X *= -1.0f;
-			OutVec4f.Y *= -1.0f;
-			OutVec4f.Z *= -1.0f;
-			OutVec4f.W *= -1.0f;
-		}
-	};
-	
-	// Using world space plane for now. LFV_TODO: do computation in view space.
-	if (View.ViewFrustum.Planes.Num() >= 4)
-	{
-		// We use the view frustum witch matches the rendering frustum even when in stereo mode (not monoscopic).
-		ConvertPlanToVector4f(PassParameters->LeftPlane,	View.ViewFrustum.Planes[0],	false);
-		ConvertPlanToVector4f(PassParameters->RightPlane,	View.ViewFrustum.Planes[1],	true);
-		ConvertPlanToVector4f(PassParameters->TopPlane,		View.ViewFrustum.Planes[2],	true);
-		ConvertPlanToVector4f(PassParameters->BottomPlane,	View.ViewFrustum.Planes[3],	false);
-	}
-	else
-	{
-		// Disable culling and make each volume visible.
-		PassParameters->LeftPlane	= FVector4f::Zero();
-		PassParameters->RightPlane	= FVector4f::Zero();
-		PassParameters->TopPlane	= FVector4f::Zero();
-		PassParameters->BottomPlane	= FVector4f::Zero();
-	}
-	ConvertPlanToVector4f(PassParameters->NearPlane,	View.NearClippingPlane,			false);
 
 	float TileCoveredResolutionX = View.LocalFogVolumeViewData.UniformParametersStruct.LocalFogVolumeCommon.LocalFogVolumeTilePixelSize * View.LocalFogVolumeViewData.UniformParametersStruct.LocalFogVolumeCommon.LocalFogVolumeTileDataTextureResolution.X;
 	float TileCoveredResolutionY = View.LocalFogVolumeViewData.UniformParametersStruct.LocalFogVolumeCommon.LocalFogVolumeTilePixelSize * View.LocalFogVolumeViewData.UniformParametersStruct.LocalFogVolumeCommon.LocalFogVolumeTileDataTextureResolution.Y;
@@ -579,6 +539,9 @@ void CreateViewLocalFogVolumeBufferSRV(const FScene* Scene, FViewInfo& View, FRD
 		return;
 	}
 
+	const FVector ViewSpaceCorner = View.ViewMatrices.GetClipToView().TransformFVector4(FVector4(1, 1, 1, 1));
+	const float FogDistanceToViewDepthRatio = ViewSpaceCorner.Z / ViewSpaceCorner.Size();
+
 	// 1. Sort all the volumes
 	const FVector ViewOrigin = View.ViewMatrices.GetViewOrigin();
 	float DepthBoundStartDistance = FLT_MAX;
@@ -590,14 +553,21 @@ void CreateViewLocalFogVolumeBufferSRV(const FScene* Scene, FViewInfo& View, FRD
 		const float FogStartDistance = float(FogStartDistanceAndUniformScale.X);
 		const float FogUniformScale = float(FogStartDistanceAndUniformScale.Y);
 
+		// Not using view depth as sort distance because it is unstable under camera rotation
 		const float DistanceToView = float((FogCenterPos - ViewOrigin).Size());
 		SortingData.LocalFogVolumeSortKeys[i].FogVolume.Distance = BitCast<uint32>(DistanceToView);
 
 		// For a volume, if the camera is inside, the start closest start distance is FogStartDistance.
-		// Otherwise it is the distance to the edge of the volume.
-		DepthBoundStartDistance = FMath::Min(DepthBoundStartDistance, FMath::Max(FogStartDistance, DistanceToView - FogUniformScale));
+		// Otherwise it is the nearest view depth of the volume projected onto a frustum side edge.
+		const float CenterViewDepth = View.ViewMatrices.GetWorldToView().TransformPosition(FogCenterPos).Z;
+		const float FogStartViewDepth = FMath::Max(FogStartDistance * FogDistanceToViewDepthRatio, CenterViewDepth - FogUniformScale);
+		DepthBoundStartDistance = FMath::Min(DepthBoundStartDistance, FogStartViewDepth);
 	}
 	SortingData.LocalFogVolumeSortKeys.Sort();
+
+	// Inverse project view space depth to a distance along a view frustum side edge (i.e. from camera to one of the frustum far corners)
+	// because GetDepthBoundSetup and some other places in code assume fog start distance is a distance along that edge
+	DepthBoundStartDistance = FogDistanceToViewDepthRatio > 0.0f ? (DepthBoundStartDistance / FogDistanceToViewDepthRatio) : 0.0f;
 
 	// We limit the instance count to the maximum of instance we can have per tile
 	const bool bInstanceUniformBlock = UseLocalFogVolumeInstanceUniformBlock(View.GetShaderPlatform());
@@ -707,9 +677,9 @@ void CreateViewLocalFogVolumeBufferSRV(const FScene* Scene, FViewInfo& View, FRD
 	// This buffer must remain a basic vertex buffer for mobile to be able to read it from vertex shader
 	View.LocalFogVolumeViewData.GPUTileDataBuffer = CreateVertexBuffer(
 		GraphBuilder, TEXT("LocalFogVolume.GPUTileDataBuffer"),
-		FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), TileDataTextureResolution.X * TileDataTextureResolution.Y * sizeof(uint32)), nullptr, 0);
-	View.LocalFogVolumeViewData.GPUTileDataBufferSRV = GraphBuilder.CreateSRV(View.LocalFogVolumeViewData.GPUTileDataBuffer, PF_R32_UINT);
-	View.LocalFogVolumeViewData.GPUTileDataBufferUAV = GraphBuilder.CreateUAV(View.LocalFogVolumeViewData.GPUTileDataBuffer, PF_R32_UINT);
+		FRDGBufferDesc::CreateBufferDesc(sizeof(FUintVector2), TileDataTextureResolution.X * TileDataTextureResolution.Y), nullptr, 0);
+	View.LocalFogVolumeViewData.GPUTileDataBufferSRV = GraphBuilder.CreateSRV(View.LocalFogVolumeViewData.GPUTileDataBuffer, PF_R32G32_UINT);
+	View.LocalFogVolumeViewData.GPUTileDataBufferUAV = GraphBuilder.CreateUAV(View.LocalFogVolumeViewData.GPUTileDataBuffer, PF_R32G32_UINT);
 
 	View.LocalFogVolumeViewData.GPUTileDrawIndirectBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDrawIndirectParameters>(), TEXT("LocalFogVolume.DispatchIndirectBuffer"));
 	View.LocalFogVolumeViewData.GPUTileDrawIndirectBufferUAV = GraphBuilder.CreateUAV(View.LocalFogVolumeViewData.GPUTileDrawIndirectBuffer, PF_R32_UINT);
@@ -793,7 +763,7 @@ class FLocalFogVolumeTiledRenderVS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLocalFogVolumeUniformParameters, LFV)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, TileDataBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint2>, TileDataBuffer)
 		SHADER_PARAMETER(float, StartDepthZ)
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -1034,7 +1004,7 @@ class FMobileLocalFogVolumeTiledRenderVS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLocalFogVolumeUniformParameters, LFV)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, TileDataBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint2>, TileDataBuffer)
 		RDG_BUFFER_ACCESS(TileDrawIndirectBuffer, ERHIAccess::IndirectArgs)
 		SHADER_PARAMETER(float, StartDepthZ)
 	END_SHADER_PARAMETER_STRUCT()

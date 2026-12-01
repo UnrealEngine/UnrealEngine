@@ -645,7 +645,7 @@ float4 SphereToScreenRectOrtho( float3 Center, float Radius, float4x4 ViewToClip
 	return float4( ExtentX.x, ExtentY.x, ExtentX.y, ExtentY.y );
 }
 
-FFrustumCullData SphereCullFrustum(float3 Center, float Radius, float4x4 ViewToClip, float ZNear, bool bNearClip, bool bSkipFrustumCull)
+FFrustumCullData SphereCullFrustum(float3 Center, float Radius, float4x4 ViewToClip, float ZNear, bool bIsOrtho, bool bNearClip, bool bSkipFrustumCull)
 {
 	FFrustumCullData Cull;
 		
@@ -674,30 +674,49 @@ FFrustumCullData SphereCullFrustum(float3 Center, float Radius, float4x4 ViewToC
 	Cull.bCrossesNearPlane	= ( SphereMinZ < ZNear );
 	Cull.bCrossesFarPlane	= ( SphereMaxZ * ViewToClip[2][2] + ViewToClip[3][2] < 0 );
 
-	float Depth = ViewToClip[2][2] + ViewToClip[3][2] / SphereMinZ;
+	float MaxDeviceZ = ViewToClip[2][2] + ViewToClip[3][2] / SphereMinZ;
+	float MinDeviceZ = ViewToClip[2][2] + ViewToClip[3][2] / SphereMaxZ;
 	
 	float4 Rect;
-	if( ViewToClip[3][3] >= 1 )
+	if( bIsOrtho )
 	{
 		Rect = SphereToScreenRectOrtho( Center, Radius, ViewToClip );
-		Depth = SphereMinZ * ViewToClip[2][2] + ViewToClip[3][2];
+		MaxDeviceZ = SphereMinZ * ViewToClip[2][2] + ViewToClip[3][2];
+		MinDeviceZ = SphereMaxZ * ViewToClip[2][2] + ViewToClip[3][2];
 	}
 	else if( Cull.bCrossesNearPlane )
 	{
+	#if 0
 		Rect = SphereToScreenRectNearClip( Center, Radius, ViewToClip, ZNear );
+	#else
+		// Not computing screen rect when the sphere crosses the near plane because HZB test will either
+		// always pass or always fail regardless of the rect
+		Rect = float4(-1, -1, 1, 1);
+	#endif
+		if (SphereMaxZ >= 0.0)
+		{
+			// Force HZB test to always pass. Otherwise, it will always fail when SphereMinZ is negative
+			// but the camera may be inside the sphere. When SphereMaxZ < ZNear, the sphere will be near
+			// plane culled so HZB test result is not important
+			MaxDeviceZ = 1.0;
+			MinDeviceZ = 0.0;
+		}
 	}
 	else
 	{
 		Rect = SphereToScreenRect( Center, Radius, ViewToClip );
 	}
 
-	Cull.RectMin = float3( Rect.xy, 0 );
-	Cull.RectMax = float3( Rect.zw, Depth );
+	Cull.RectMin = float3( Rect.xy, MinDeviceZ );
+	Cull.RectMax = float3( Rect.zw, MaxDeviceZ );
 
 	// Frustum cull
-	if (Cull.bIsVisible && !bSkipFrustumCull /* for debugging */)
+	Cull.bFrustumSideCulled = false;
+	if (!bSkipFrustumCull /* for debugging */)
 	{
-		Cull.bIsVisible = all(Cull.RectMin.xy < 1) && all(Cull.RectMax.xy > -1);
+		const bool bFrustumCull = any(or(Cull.RectMax.xy < -1.0f, Cull.RectMin.xy > 1.0f));
+		Cull.bFrustumSideCulled = Cull.bIsVisible && bFrustumCull;
+		Cull.bIsVisible = Cull.bIsVisible && !bFrustumCull;
 	}
 
 	return Cull;

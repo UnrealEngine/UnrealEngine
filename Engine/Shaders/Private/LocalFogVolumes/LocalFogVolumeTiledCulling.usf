@@ -6,18 +6,13 @@
 #include "../Nanite/NaniteHZBCull.ush"
 #include "../HZB.ush"
 
-float4 LeftPlane;
-float4 RightPlane;
-float4 TopPlane;
-float4 BottomPlane;
-float4 NearPlane;
 float2 ViewToTileSpaceRatio;
 
 Buffer<float4> LocalFogVolumeCullingDataBuffer;
 
 RWTexture2DArray<uint> LocalFogVolumeTileDataTextureUAV;
 
-RWBuffer<uint> TileDataBufferUAV;
+RWBuffer<uint2> TileDataBufferUAV;
 RWBuffer<uint> TileDrawIndirectBufferUAV;
 
 #ifndef THREADGROUP_SIZE
@@ -52,46 +47,47 @@ void LocalFogVolumeTiledCullingCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	// Still clamp MaxTileLerp to not include not visible volumes to the right and up part of the screen.
 	MaxTileLerp = min(MaxTileLerp, 1.0f.xx);
 
+	// 0: left, 1: right, 2: bottom, 3: top, 4: near
 	float4 TilePlanes[5];
-	TilePlanes[0] = lerp(LeftPlane, RightPlane, MinTileLerp.xxxx);		// Left tile plane
-	TilePlanes[1] = lerp(LeftPlane, RightPlane, MaxTileLerp.xxxx);		// Right tile plane
-	TilePlanes[2] = lerp(-TopPlane, -BottomPlane, MinTileLerp.yyyy);	// Bottom tile plane
-	TilePlanes[3] = lerp(-TopPlane, -BottomPlane, MaxTileLerp.yyyy);	// Top plane
-	TilePlanes[4] = NearPlane;											// Near plane
-	// Swap right and top plane to go from lerpable planes to planes we can use for culling
-	TilePlanes[1] *= -1.0f;
-	TilePlanes[3] *= -1.0f;
-
-#if 0
-	// Optional plane normalise
-	UNROLL
-	for (uint i = 0; i < 5; ++i)
+	float2 MinTileClip;
+	float2 MaxTileClip;
+	float NearPlaneDepth;
 	{
-		float SquareSum = TilePlanes[i].x * TilePlanes[i].x + TilePlanes[i].y * TilePlanes[i].y + TilePlanes[i].z * TilePlanes[i].z;
-		float Scale = 1.0 / sqrt(SquareSum);
-		TilePlanes[i] *= Scale;
+		MinTileClip = float2(MinTileLerp.x, MaxTileLerp.y) * float2(2, -2) + float2(-1, 1);
+		MaxTileClip = float2(MaxTileLerp.x, MinTileLerp.y) * float2(2, -2) + float2(-1, 1);
+
+		float4 MinViewPos = mul(float4(MinTileClip, 1, 1), ResolvedView.ClipToView);
+		float4 MaxViewPos = mul(float4(MaxTileClip, 1, 1), ResolvedView.ClipToView);
+		MinViewPos.xyz /= MinViewPos.w;
+		MaxViewPos.xyz /= MaxViewPos.w;
+
+		NearPlaneDepth = MinViewPos.z;
+
+		float3 ViewCorners[4];
+		ViewCorners[0] = float3(MinViewPos.x, MinViewPos.y, NearPlaneDepth);
+		ViewCorners[1] = float3(MaxViewPos.x, MinViewPos.y, NearPlaneDepth);
+		ViewCorners[2] = float3(MaxViewPos.x, MaxViewPos.y, NearPlaneDepth);
+		ViewCorners[3] = float3(MinViewPos.x, MaxViewPos.y, NearPlaneDepth);
+
+		TilePlanes[0] = float4(normalize(cross(ViewCorners[0], ViewCorners[3])), 0);
+		TilePlanes[1] = float4(normalize(cross(ViewCorners[2], ViewCorners[1])), 0);
+		TilePlanes[2] = float4(normalize(cross(ViewCorners[1], ViewCorners[0])), 0);
+		TilePlanes[3] = float4(normalize(cross(ViewCorners[3], ViewCorners[2])), 0);
+		TilePlanes[4] = float4(0, 0, -1, -NearPlaneDepth);
 	}
-#endif
-#if USE_HZB
-	static float4x4 IdentityLocalToTranslatedWorldMatrix =
-	{
-		{ 1, 0, 0, 0 },
-		{ 0, 1, 0, 0 },
-		{ 0, 0, 1, 0 },
-		{ 0, 0, 0, 1 }
-	};
-#endif
 
+	float TileNearestDeviceZ = FarDepthValue;
 	uint LFVCount = 0;
 	for (int LFVIndex = 0; LFVIndex < LFVInstcount; ++LFVIndex)
 	{
 		float4 Sphere = LocalFogVolumeCullingDataBuffer[LFVIndex];
+		float3 SphereCenterView = mul(Sphere.xyz + LWCToFloat(PrimaryView.PreViewTranslation), (float3x3)ResolvedView.TranslatedWorldToView).xyz;
 
 		bool bCompletelyOutside = false;
 		UNROLL
 		for (uint i = 0; i < 5; ++i)
 		{
-			if (dot(TilePlanes[i].xyz, Sphere.xyz) - TilePlanes[i].w > Sphere.w)
+			if (dot(TilePlanes[i].xyz, SphereCenterView) - TilePlanes[i].w > Sphere.w)
 			{
 				bCompletelyOutside = true;
 				break;
@@ -101,39 +97,36 @@ void LocalFogVolumeTiledCullingCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	#if USE_HZB
 		if (!bCompletelyOutside)
 		{
-		#if 0
+		#if 1
 			// Sphere
-			float4 SphereCenterView = mul(Sphere.xyz + LWCToFloat(PrimaryView.PreViewTranslation), ResolvedView.TranslatedWorldToView);
-			FFrustumCullData Cull = SphereCullFrustum(SphereCenterView, Sphere.w, ResolvedView.ViewToClip, 0.0/*float ZNear*/, false/*bool bNearClip*/ , true/*bool bSkipFrustumCull*/);
+			FFrustumCullData Cull = SphereCullFrustum(SphereCenterView, Sphere.w, ResolvedView.ViewToClip, NearPlaneDepth, false /*bIsOrtho*/, false /*bNearClip*/, true /*bSkipFrustumCull*/);
 		#else
 			FFrustumCullData Cull = BoxCullFrustum(
-				Sphere.xyz + LWCToFloat(PrimaryView.PreViewTranslation),
+				SphereCenterView,
 				Sphere.www,
-				IdentityLocalToTranslatedWorldMatrix,
-				ResolvedView.TranslatedWorldToClip,
+				ResolvedView.ViewToClip,
 				ResolvedView.ViewToClip,
 				false /*bIsOrtho*/, true /* near clip */, true /* skip culling */
 			);
 		#endif
 
-		#if 0 // USE_TILED_HZB // Not working yet...
-			Cull.RectMin.xy = float2(TileCoord.x,			(TileCoord.y))			/ float2(LFVTileDataResolution);
-			Cull.RectMax.xy = float2(TileCoord.x + 1.0f,	(TileCoord.y + 1.0f))	/ float2(LFVTileDataResolution);
+			// Constrain culling rect to tile so HZB culling is more effective
+			Cull.RectMin.xy = max(Cull.RectMin.xy, MinTileClip);
+			Cull.RectMax.xy = min(Cull.RectMax.xy, MaxTileClip);
+			bCompletelyOutside = any(Cull.RectMin.xy > Cull.RectMax.xy);
 
-			Cull.RectMin.x = Cull.RectMin.x * ViewToTileSpaceRatio.x * 2.0 - 1.0;
-			Cull.RectMax.x = Cull.RectMax.x * ViewToTileSpaceRatio.x * 2.0 - 1.0;
+			if (!bCompletelyOutside)
+			{
+				int4 ActualHZBViewRect = int4(0.0.xx, ResolvedView.ViewRectMinAndSize.zw);
+				FScreenRect Rect = GetScreenRect(ActualHZBViewRect, Cull, 4);
 
-			Cull.RectMin.y = 1.0/ViewToTileSpaceRatio.y - Cull.RectMin.y;
-			Cull.RectMax.y = 1.0/ViewToTileSpaceRatio.y - Cull.RectMax.y;
+				bCompletelyOutside = !IsVisibleHZB(Rect, true /*bSample4x4*/);
 
-			Cull.RectMin.y = Cull.RectMin.y * 2 - 1;
-			Cull.RectMax.y = Cull.RectMax.y * 2 - 1;
-		#endif
-
-			int4 ActualHZBViewRect = int4(0.0.xx, ResolvedView.ViewRectMinAndSize.zw);
-			FScreenRect Rect = GetScreenRect(ActualHZBViewRect, Cull, 4);
-
-			bCompletelyOutside = !IsVisibleHZB(Rect, true /*bSample4x4*/);
+				if (!bCompletelyOutside)
+				{
+					TileNearestDeviceZ = max(TileNearestDeviceZ, Rect.Depth);
+				}
+			}
 		}
 	#endif
 
@@ -151,7 +144,7 @@ void LocalFogVolumeTiledCullingCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		uint WriteToIndex;
 		InterlockedAdd(TileDrawIndirectBufferUAV[1], 1, WriteToIndex);
 
-		TileDataBufferUAV[WriteToIndex] = LFVPackTile(TileCoord);
+		TileDataBufferUAV[WriteToIndex] = uint2(LFVPackTile(TileCoord), asuint(TileNearestDeviceZ == FarDepthValue ? NearDepthValue : TileNearestDeviceZ));
 	}
 }
 
