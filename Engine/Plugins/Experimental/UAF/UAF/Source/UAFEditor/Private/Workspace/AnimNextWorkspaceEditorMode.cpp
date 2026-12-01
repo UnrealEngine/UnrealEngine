@@ -340,7 +340,7 @@ void UAnimNextWorkspaceEditorMode::BindCommands()
 
 	ToolkitCommands->MapAction(RigVMCommands.AutoCompile,
 		FExecuteAction::CreateUObject(this, &UAnimNextWorkspaceEditorMode::HandleAutoCompile),
-		FCanExecuteAction::CreateUObject(this, &UAnimNextWorkspaceEditorMode::CanCompile),
+		FCanExecuteAction::CreateUObject(this, &UAnimNextWorkspaceEditorMode::CanAutoCompile),
 		FIsActionChecked::CreateUObject(this, &UAnimNextWorkspaceEditorMode::IsAutoCompileChecked));
 }
 
@@ -424,32 +424,62 @@ void UAnimNextWorkspaceEditorMode::HandleCompile()
 bool UAnimNextWorkspaceEditorMode::CanCompile() const
 {
 	TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = GetWorkspaceEditor();
-	return WorkspaceEditor.IsValid();
+	if (!WorkspaceEditor.IsValid())
+	{
+		return false;
+	}
+
+	if (const UObject* FocusedAsset = WorkspaceEditor->GetFocusedAsset())
+	{
+		const UE::UAF::Editor::FAnimNextEditorModule& AnimNextEditorModule = FModuleManager::LoadModuleChecked<UE::UAF::Editor::FAnimNextEditorModule>("UAFEditor");
+		return AnimNextEditorModule.FindAssetCompilationHandlerFactory(FocusedAsset->GetClass()) != nullptr;
+	}
+
+	return false;
+}
+
+bool UAnimNextWorkspaceEditorMode::CanAutoCompile() const
+{
+	TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = GetWorkspaceEditor();
+	if (!WorkspaceEditor.IsValid())
+	{
+		return false;
+	}
+
+	const UObject* FocusedAsset = WorkspaceEditor->GetFocusedAsset();
+	const TSharedRef<UE::UAF::Editor::IAssetCompilationHandler>* Handler = FocusedAsset ? AssetCompilers.Find(FocusedAsset) : nullptr;
+	return Handler && (*Handler)->SupportsAutoCompile();
 }
 
 void UAnimNextWorkspaceEditorMode::HandleAutoCompile()
 {
 	TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = GetWorkspaceEditor();
-	if (WorkspaceEditor.IsValid())
+	if (!WorkspaceEditor.IsValid())
 	{
-		if (UUAFRigVMAsset* FocusedAsset = Cast<UUAFRigVMAsset>(WorkspaceEditor->GetFocusedAsset()))
-		{
-			UUAFRigVMAssetEditorData* FocusedAssetEditorData = CastChecked<UUAFRigVMAssetEditorData>(FocusedAsset->EditorData);
-			FocusedAssetEditorData->SetAutoVMRecompile(!FocusedAssetEditorData->GetAutoVMRecompile());
-		}
+		return;
+	}
+
+	UObject* FocusedAsset = WorkspaceEditor->GetFocusedAsset();
+	const TSharedRef<UE::UAF::Editor::IAssetCompilationHandler>* Handler = FocusedAsset ? AssetCompilers.Find(FocusedAsset) : nullptr;
+	if (Handler && (*Handler)->SupportsAutoCompile())
+	{
+		(*Handler)->SetAutoCompile(WorkspaceEditor.ToSharedRef(), FocusedAsset, !(*Handler)->GetAutoCompile(WorkspaceEditor.ToSharedRef(), FocusedAsset));
 	}
 }
 
 bool UAnimNextWorkspaceEditorMode::IsAutoCompileChecked() const
 {
 	TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = GetWorkspaceEditor();
-	if (WorkspaceEditor.IsValid())
+	if (!WorkspaceEditor.IsValid())
 	{
-		if (UUAFRigVMAsset* FocusedAsset = Cast<UUAFRigVMAsset>(WorkspaceEditor->GetFocusedAsset()))
-		{
-			UUAFRigVMAssetEditorData* FocusedAssetEditorData = CastChecked<UUAFRigVMAssetEditorData>(FocusedAsset->EditorData);
-			return FocusedAssetEditorData->GetAutoVMRecompile();
-		}
+		return false;
+	}
+
+	const UObject* FocusedAsset = WorkspaceEditor->GetFocusedAsset();
+	const TSharedRef<UE::UAF::Editor::IAssetCompilationHandler>* Handler = FocusedAsset ? AssetCompilers.Find(FocusedAsset) : nullptr;
+	if (Handler && (*Handler)->SupportsAutoCompile())
+	{
+		return (*Handler)->GetAutoCompile(WorkspaceEditor.ToSharedRef(), FocusedAsset);
 	}
 
 	return false;

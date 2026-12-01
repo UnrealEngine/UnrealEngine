@@ -25,6 +25,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "EdGraph/RigVMEdGraph.h"
 #include "Tools/BaseAssetToolkit.h"
+#include "UAFAnimChooser.h"
 #include "Editor.h"
 #include "Entries/AnimNextSharedVariablesEntry.h"
 #include "Entries/AnimNextVariableEntry.h"
@@ -47,7 +48,9 @@
 #include "ScopedTransaction.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "UncookedOnlyUtils.h"
+#include "UObject/AssetRegistryTagsContext.h"
 #include "Variables/AnimNextSharedVariables.h"
+#include "WorkspaceAssetRegistryInfo.h"
 #include "Editor/RigVMEditorTools.h"
 #include "ObjectTools.h"
 #include "Variables/AnimNextSoftVariableReference.h"
@@ -748,6 +751,7 @@ TEST_CLASS(FUAFEditorTests, "Animation.UAF.Coverage.Editor")
 				}
 
 				const TSharedPtr<FUICommandInfo> CompileCommand = FindCommand(TEXT("AnimNextRigVM"), TEXT("Compile"));
+				const TSharedPtr<FUICommandInfo> AutoCompileCommand = FindCommand(TEXT("AnimNextRigVM"), TEXT("AutoCompile"));
 				const TSharedPtr<FUICommandInfo> FindCommandInfo = FindCommand(TEXT("UAFRigVMAssetCommand"), TEXT("FindInAnimNextRigVMAsset"));
 				const TSharedPtr<FUICommandInfo> FindReplaceCommand = FindCommand(TEXT("UAFRigVMAssetCommand"), TEXT("FindAndReplaceInAnimNextRigVMAsset"));
 
@@ -796,6 +800,24 @@ TEST_CLASS(FUAFEditorTests, "Animation.UAF.Coverage.Editor")
 					else if (Asset != nullptr && Asset->IsA<UUAFRigVMAsset>() && !Commands->TryExecuteAction(CompileCommand.ToSharedRef()))
 					{
 						Failures->Add(FString::Printf(TEXT("%s: Compile did not execute"), *Label));
+					}
+
+					// UE-388769: Auto Compile is only available for assets that carry an auto-compile setting (RigVM assets)
+					if (AutoCompileCommand.IsValid() && Commands->IsActionMapped(AutoCompileCommand))
+					{
+						const bool bCanAutoCompile = Commands->CanExecuteAction(AutoCompileCommand.ToSharedRef());
+						if (Asset->IsA<UUAFSystem>() && !bCanAutoCompile)
+						{
+							Failures->Add(FString::Printf(TEXT("%s: Auto Compile is disabled for a RigVM asset"), *Label));
+						}
+						else if (Asset->IsA<UUAFAnimChooserTable>() && bCanAutoCompile)
+						{
+							Failures->Add(FString::Printf(TEXT("%s: Auto Compile is enabled for an asset without an auto-compile setting"), *Label));
+						}
+					}
+					if (Asset->IsA<UUAFSystem>() && CompileCommand.IsValid() && !Commands->CanExecuteAction(CompileCommand.ToSharedRef()))
+					{
+						Failures->Add(FString::Printf(TEXT("%s: Compile is disabled for an asset with a compilation handler"), *Label));
 					}
 
 					// Find / Find and Replace are mapped when a RigVM graph document is made (AnimNextEditorModule.cpp
@@ -907,8 +929,8 @@ TEST_CLASS(FUAFEditorTests, "Animation.UAF.Coverage.Editor")
 			});
 	}
 
-	// CovID: G1-151 - Outliner contents: root plus imported Shared Variables; updates live when an import is added and removed
-	TEST_METHOD(Outliner_ListsImportsAndUpdatesLive)
+	// CovID: G1-151 - Outliner contents: the root only; imported Shared Variables are listed in the Variables tab, not in the Outliner (UE-390066)
+	TEST_METHOD(Outliner_HidesImportedSharedVariables)
 	{
 		TSharedRef<TWeakObjectPtr<UUAFSystem>> System = MakeShared<TWeakObjectPtr<UUAFSystem>>();
 		TSharedRef<TWeakObjectPtr<UUAFSharedVariables>> Shared = MakeShared<TWeakObjectPtr<UUAFSharedVariables>>();
@@ -944,41 +966,38 @@ TEST_CLASS(FUAFEditorTests, "Animation.UAF.Coverage.Editor")
 				// The editor's auto-compile after an edit updates the asset registry tags the outliner refreshes from
 				UUAFRigVMAssetLibrary::RecompileVM(System->Get());
 			})
-			.Until(TEXT("Outliner lists the imported SV"), [this, System, Shared, HierarchyContains]()
+			.Then(TEXT("The workspace exports of the System hold no reference to the imported SV"), [this, System, Shared]()
+			{
+				UUAFSystem* SystemAsset = System->Get();
+				const UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(SystemAsset);
+				ASSERT_THAT(IsNotNull(EditorData));
+
+				// Same root export the asset user data adds before it asks for the asset's workspace exports
+				FWorkspaceOutlinerItemExports Exports;
+				Exports.Exports.Add(FWorkspaceOutlinerItemExport(SystemAsset->GetFName(), SystemAsset));
+				FAssetRegistryTagsContextData ContextData(EditorData, EAssetRegistryTagsCaller::Uncategorized);
+				UE::UAF::UncookedOnly::FUtils::GetAssetWorkspaceExports(EditorData, Exports, FAssetRegistryTagsContext(ContextData));
+
+				const FSoftObjectPath SharedPath(Shared->Get());
+				for (const FWorkspaceOutlinerItemExport& Export : Exports.Exports)
+				{
+					const FWorkspaceOutlinerAssetReferenceItemData* ReferenceData = Export.GetData().GetPtr<FWorkspaceOutlinerAssetReferenceItemData>();
+					ASSERT_THAT(IsFalse(ReferenceData && ReferenceData->ReferredObjectPath == SharedPath, TEXT("The imported SV is exported as an Outliner row")));
+					ASSERT_THAT(IsFalse(Export.GetIdentifier() == FName("SharedVariablesGroup"), TEXT("A Shared Variables group is exported as an Outliner row")));
+				}
+			})
+			.Until(TEXT("Variables tab lists the imported SV variable"), [this, System]()
 			{
 				UE::Workspace::IWorkspaceEditor* Editor = FindWorkspaceEditor(System->Get());
-				return Editor && HierarchyContains(Editor, Shared->Get());
+				return Editor && FindOutlinerItem(GetOutlinerItems(FindVariablesOutliner(Editor)), TEXT("OutlinerVar")).IsValid();
 			}, FTimespan::FromSeconds(10))
-			.Then(TEXT("Log the outliner hierarchy"), [this, System]()
-			{
-				TArray<FAssetData> Assets;
-				FindWorkspaceEditor(System->Get())->GetAssets(Assets, true);
-				TArray<FString> Paths;
-				for (const FAssetData& Data : Assets)
-				{
-					Paths.Add(Data.GetSoftObjectPath().ToString());
-				}
-				UE_LOGF(LogUAFCoverage, Display, "[UAFCov] Outliner hierarchy with the import: %ls", *FString::Join(Paths, TEXT(", ")));
-			})
-			.Then(TEXT("Remove the import"), [this, System]()
-			{
-				UUAFRigVMAssetEntry* SharedEntry = nullptr;
-				for (UUAFRigVMAssetEntry* Entry : UUAFTestBlueprintLibrary::GetEntries(System->Get()))
-				{
-					if (Entry->IsA<UUAFSharedVariablesEntry>())
-					{
-						SharedEntry = Entry;
-					}
-				}
-				ASSERT_THAT(IsNotNull(SharedEntry));
-				ASSERT_THAT(IsTrue(UUAFRigVMAssetLibrary::RemoveEntry(System->Get(), SharedEntry)));
-				UUAFRigVMAssetLibrary::RecompileVM(System->Get());
-			})
-			.Until(TEXT("Outliner drops the SV"), [this, System, Shared, HierarchyContains]()
+			.Then(TEXT("Outliner still lists the root System and not the imported SV"), [this, System, Shared, HierarchyContains]()
 			{
 				UE::Workspace::IWorkspaceEditor* Editor = FindWorkspaceEditor(System->Get());
-				return Editor && !HierarchyContains(Editor, Shared->Get()) && HierarchyContains(Editor, System->Get());
-			}, FTimespan::FromSeconds(10));
+				ASSERT_THAT(IsNotNull(Editor));
+				ASSERT_THAT(IsTrue(HierarchyContains(Editor, System->Get()), TEXT("Root System not listed after the import")));
+				ASSERT_THAT(IsFalse(HierarchyContains(Editor, Shared->Get()), TEXT("Imported SV listed in the Outliner")));
+			});
 	}
 
 	// CovID: G1-154 - Variables tab lists the open asset's variables and every imported Shared Variables asset's, grouped by owner
