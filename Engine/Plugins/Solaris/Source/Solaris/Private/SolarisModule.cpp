@@ -3104,6 +3104,7 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 	const FVerseProjectContainer* PackagesToOverwrite /*= nullptr*/) const
 {
 	using namespace ::Verse::Names;
+
 	VERSE_ITERATION_SCOPE(SolarisModule_CreateProjectSource);
 
 	TSet<FString> PackageNamesToOverwrite;
