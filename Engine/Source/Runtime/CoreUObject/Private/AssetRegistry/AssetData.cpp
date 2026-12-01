@@ -2,10 +2,12 @@
 
 #include "AssetRegistry/AssetData.h"
 
+#include "Algo/Compare.h"
 #include "Algo/IsSorted.h"
 #include "Algo/Sort.h"
 #include "Algo/Unique.h"
 #include "AssetRegistry/ARFilter.h"
+#include "AutoRTFM.h"
 #include "Containers/Set.h"
 #include "Containers/VersePath.h"
 #include "HAL/CriticalSection.h"
@@ -25,6 +27,8 @@
 #include "UObject/PropertyPortFlags.h"
 #include "UObject/UObjectHash.h"
 #include "VerseVM/VVMVerseClass.h"
+
+#include <atomic>
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AssetData)
 
@@ -223,11 +227,27 @@ static TSharedPtr<FAssetBundleData, ESPMode::ThreadSafe> ParseAssetBundles(const
 namespace UE::AssetRegistry
 {
 
+/** Sorted/unique chunk IDs to look up in the registry without creating an entry for them. Hashes like the entry that holds them. */
+struct FChunkArrayRegistryKey
+{
+	FAssetData::FChunkArrayView ChunkIDs;
+
+	friend uint32 GetTypeHash(const FChunkArrayRegistryKey& InKey)
+	{
+		uint32 Hash = 0;
+		for (int32 ChunkID : InKey.ChunkIDs)
+		{
+			Hash = ::HashCombineFast(Hash, ::GetTypeHash(ChunkID));
+		}
+		return Hash;
+	}
+};
+
 class FChunkArrayRegistryEntry
 {
 public:
-	FChunkArrayRegistryEntry(FAssetData::FChunkArray&& InChunkArray)
-		: ChunkArray(MoveTemp(InChunkArray))
+	explicit FChunkArrayRegistryEntry(FAssetData::FChunkArrayView InChunkIDs)
+		: ChunkArray(InChunkIDs)
 	{
 	}
 
@@ -237,6 +257,11 @@ public:
 		return ChunkArray == OtherEntry.ChunkArray;
 	}
 
+	bool operator==(const FChunkArrayRegistryKey& Key) const
+	{
+		return Algo::Compare(ChunkArray, Key.ChunkIDs);
+	}
+
 	FAssetData::FChunkArrayView GetChunkIDs() const
 	{
 		return ChunkArray;
@@ -244,12 +269,7 @@ public:
 
 	friend uint32 GetTypeHash(const FChunkArrayRegistryEntry& InEntry)
 	{
-		uint32 Hash = 0;
-		for (int32 ChunkID : InEntry.ChunkArray)
-		{
-			Hash = ::HashCombineFast(Hash, ::GetTypeHash(ChunkID));
-		}
-		return Hash;
+		return GetTypeHash(FChunkArrayRegistryKey{ InEntry.ChunkArray });
 	}
 
 	SIZE_T GetAllocatedSize() const
@@ -258,13 +278,24 @@ public:
 	}
 
 private:
-	/* Array of chunk IDs that's guaranteed to be unique and sorted in ascending order. */
-	FAssetData::FChunkArray ChunkArray;
+	/*
+	 * Array of chunk IDs that's guaranteed to be unique and sorted in ascending order.
+	 * Heap allocated, so that the address of the IDs does not change when the entry is moved.
+	 */
+	TArray<int32> ChunkArray;
 };
 
 class FChunkArrayRegistry
 {
 public:
+	~FChunkArrayRegistry()
+	{
+		for (std::atomic<FStableBlock*>& Block : StableBlocks)
+		{
+			delete Block.load(std::memory_order_relaxed);
+		}
+	}
+
 	FChunkArrayRegistryHandle FindOrAdd(const FAssetData::FChunkArrayView& InChunkIDs)
 	{
 		// Make a copy so we can sort it inside; these are very small arrays generally
@@ -287,11 +318,11 @@ public:
 		FChunkArrayRegistryHandle Index;
 		if (!InChunkIDs.IsEmpty())
 		{
-			FChunkArrayRegistryEntry Entry(MoveTemp(InChunkIDs));
-			const uint32 Hash = GetTypeHash(Entry);
+			const FChunkArrayRegistryKey Key{ InChunkIDs };
+			const uint32 Hash = GetTypeHash(Key);
 			{
 				const UE::TReadScopeLock _(Lock);
-				Index = ChunkArrays.FindIdByHash(Hash, Entry);
+				Index = ChunkArrays.FindIdByHash(Hash, Key);
 			}
 
 			if (!Index.IsValidId())
@@ -300,10 +331,11 @@ public:
 				// replace the array inserted by the first. We never want this to happen since that would invalidate array views produced
 				// since, so we have to do the look-up again. Insertions should be rare in general, so the cost shouldn't be noticeable.
 				const UE::TWriteScopeLock _(Lock);
-				Index = ChunkArrays.FindIdByHash(Hash, Entry);
+				Index = ChunkArrays.FindIdByHash(Hash, Key);
 				if (!Index.IsValidId())
 				{
-					Index = ChunkArrays.EmplaceByHash(Hash, MoveTemp(Entry));
+					Index = ChunkArrays.EmplaceByHash(Hash, Key.ChunkIDs);
+					AddStableView(Index);
 				}
 			}
 		}
@@ -315,8 +347,20 @@ public:
 		FAssetData::FChunkArrayView ChunkIDs;
 		if (ChunkArrayRegistryHandle.IsValidId())
 		{
-			const UE::TReadScopeLock _(Lock);
-			ChunkIDs = ChunkArrays[ChunkArrayRegistryHandle].GetChunkIDs();
+			const int32 Index = ChunkArrayRegistryHandle.AsInteger();
+			if (Index < MaxStableEntries)
+			{
+				// No lock: the stable view was published before FindOrAddSorted returned or found this handle,
+				// and it is never moved or modified afterwards.
+				const FStableBlock* Block = StableBlocks[Index / StableBlockSize].load(std::memory_order_acquire);
+				checkf(Block, TEXT("Chunk array registry handle %d was not returned by FindOrAdd."), Index);
+				ChunkIDs = Block->ChunkArrays[Index % StableBlockSize];
+			}
+			else
+			{
+				const UE::TReadScopeLock _(Lock);
+				ChunkIDs = ChunkArrays[ChunkArrayRegistryHandle].GetChunkIDs();
+			}
 		}
 		return ChunkIDs;
 	}
@@ -329,12 +373,65 @@ public:
 		{
 			AllocatedSize += Entry.GetAllocatedSize();
 		}
+		for (const std::atomic<FStableBlock*>& BlockSlot : StableBlocks)
+		{
+			if (BlockSlot.load(std::memory_order_relaxed))
+			{
+				AllocatedSize += sizeof(FStableBlock);
+			}
+		}
 		return AllocatedSize;
 	}
 
 private:
-	// We will only ever add elements to this set, so we can return persistent indices
+	static constexpr int32 StableBlockSize = 256;
+	static constexpr int32 MaxStableBlocks = 256;
+	static constexpr int32 MaxStableEntries = StableBlockSize * MaxStableBlocks;
+
+	/** Views of the entries of ChunkArrays at addresses that never change, so GetChunkIDs can read them without a lock. */
+	struct FStableBlock
+	{
+		FAssetData::FChunkArrayView ChunkArrays[StableBlockSize];
+	};
+
+	/** Called within the write lock for an entry that was just added to ChunkArrays. */
+	void AddStableView(FChunkArrayRegistryHandle Handle)
+	{
+		const int32 Index = Handle.AsInteger();
+		if (Index >= MaxStableEntries)
+		{
+			return;
+		}
+		const FAssetData::FChunkArrayView ChunkIDs = ChunkArrays[Handle].GetChunkIDs();
+		// In the open, because an atomic write is not allowed in a transaction. A transaction that aborts leaves
+		// the block and the view behind; no handle refers to the view, and it is replaced when the index is reused.
+		UE_AUTORTFM_OPEN
+		{
+			std::atomic<FStableBlock*>& BlockSlot = StableBlocks[Index / StableBlockSize];
+			FStableBlock* Block = BlockSlot.load(std::memory_order_relaxed);
+			if (!Block)
+			{
+				Block = new FStableBlock();
+			}
+			Block->ChunkArrays[Index % StableBlockSize] = ChunkIDs;
+			// Stored after the view is written, so that a reader of this handle that did not take Lock sees it complete.
+			BlockSlot.store(Block, std::memory_order_release);
+		};
+	}
+
+	/*
+	 * We will only ever add elements to this set, so we can return persistent indices. The address of an entry's
+	 * chunk IDs is persistent too, so keeping a view of them works as well as keeping the index: the IDs are in the
+	 * entry's own heap allocation, and we rely on the set moving its entries when it reallocates, never copying them,
+	 * so that allocation stays with the entry.
+	 */
 	TSet<FChunkArrayRegistryEntry> ChunkArrays;
+	/**
+	 * A view of each of the first MaxStableEntries entries of ChunkArrays, indexed by handle. Blocks are
+	 * allocated and written within the write lock of Lock, and read by GetChunkIDs without it.
+	 */
+	std::atomic<FStableBlock*> StableBlocks[MaxStableBlocks] = {};
+	/** Guards ChunkArrays. */
 	mutable FTransactionallySafeRWLock Lock;
 } GChunkArrayRegistry;
 
@@ -1485,6 +1582,20 @@ bool FAssetDataTests::RunTest(const FString& Parameters)
 	FAssetData EmptyAssetData;
 
 	TestEqual(TEXT("Empty Asset Data: Object path string is empty"), EmptyAssetData.GetObjectPathString(), FString());
+
+	// A view of chunk IDs has to stay valid when chunk arrays added later make the registry reallocate.
+	const int32 FirstChunkIDs[] = { MAX_int32 - 1, MAX_int32 };
+	FAssetData FirstAssetData;
+	FirstAssetData.SetChunkIDs(FAssetData::FChunkArrayView(FirstChunkIDs));
+	const FAssetData::FChunkArrayView FirstView = FirstAssetData.GetChunkIDs();
+	for (int32 Offset = 2; Offset < 1024; ++Offset)
+	{
+		const int32 LaterChunkID = MAX_int32 - Offset;
+		FAssetData LaterAssetData;
+		LaterAssetData.SetChunkIDs(FAssetData::FChunkArrayView(&LaterChunkID, 1));
+	}
+	TestTrue(TEXT("Chunk IDs: view is unchanged after later additions"), Algo::Compare(FirstView, FirstChunkIDs));
+	TestTrue(TEXT("Chunk IDs: address is unchanged after later additions"), FirstAssetData.GetChunkIDs().GetData() == FirstView.GetData());
 
 	return true;
 }
