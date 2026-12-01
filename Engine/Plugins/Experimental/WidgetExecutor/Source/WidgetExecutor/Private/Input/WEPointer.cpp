@@ -75,7 +75,7 @@ namespace UE::WidgetExecutor::Private
 			return MakeError(MoveTemp(CursorWindowReason.GetValue()));
 		}
 
-		const FWidgetPath PathUnderPoint = SlateApp.LocateWindowUnderMouse(Target.ScreenPosition, SlateApp.GetInteractiveTopLevelWindows());
+		const FWidgetPath PathUnderPoint = SlateApp.LocateWindowUnderMouse(FVector2f(Target.ScreenPosition), SlateApp.GetInteractiveTopLevelWindows());
 		if (!PathUnderPoint.IsValid())
 		{
 			return MakeError(FString::Printf(TEXT("(%g, %g) is not on any window"), Target.ScreenPosition.X, Target.ScreenPosition.Y));
