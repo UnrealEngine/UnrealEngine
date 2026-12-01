@@ -3,11 +3,11 @@
 #include "LODHierarchySceneExtension.h"
 
 #include "PrimitiveSceneInfo.h"
+#include "SceneCore.h"
 #include "ScenePrivate.h"
 #include "ScenePrimitiveDataRenderer.h"
 #include "SceneRendering.h"
 #include "SceneVisibilityPrivate.h"
-#include "Shadows/LightPrimitivePairSceneExtension.h"
 #include "StaticMeshes/StaticMeshSceneExtension.h"
 #include "UnrealEngine.h"
 
@@ -468,13 +468,18 @@ void FLODHierarchySceneExtensionRenderer::FlushCachedShadowMaps()
 		return;
 	}
 
-	Scene.GetLightPrimitivePairTask().Wait();
+	// The LPI task mutates the LightList walked below. 
+	Scene.GetCreateLightPrimitiveInteractionsTask().Wait();
 
-	UE::Shadow::FLightPrimitivePairSceneExtension& LightPrimitivePairs = Scene.GetExtension<UE::Shadow::FLightPrimitivePairSceneExtension>();
 	const auto SceneInfos = PrimitiveData.SceneInfos.GetReadView();
 	for (SceneData::FPrimitiveId ScenePrimitiveId : FlushIds)
 	{
-		LightPrimitivePairs.InvalidatePrimitive(*SceneInfos[ScenePrimitiveId]);
+		FLightPrimitiveInteraction* NodeLightList = SceneInfos[ScenePrimitiveId]->LightList;
+		while (NodeLightList)
+		{
+			NodeLightList->FlushCachedShadowMapData();
+			NodeLightList = NodeLightList->GetNextLight();
+		}
 	}
 
 	FlushPrimitivesPerView.Reset();

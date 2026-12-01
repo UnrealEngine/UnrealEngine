@@ -53,7 +53,6 @@ struct FEngineShowFlags;
 struct FRenderTransform;
 struct FRenderBounds;
 struct FRenderCurveResourceData;
-namespace UE::Shadow { class FLightPrimitivePairSceneExtension; }
 
 struct FDesiredLODLevel
 {
@@ -1418,7 +1417,7 @@ private:
 
 	// TODO: Allows access to SetForceHidden, remove when level visibility becomes SceneData-tracked state that downstream systems monitor, instead of the extension poking the proxy.
 	friend class FLevelCommandSceneExtension;
-	friend class UE::Shadow::FLightPrimitivePairSceneExtension;
+	friend class FLightPrimitiveInteraction;
 	friend class FMaterialCacheSceneExtensionUpdater;
 
 protected:

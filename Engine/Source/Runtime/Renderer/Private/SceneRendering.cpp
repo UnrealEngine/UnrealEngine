@@ -216,7 +216,6 @@
 #include "ShaderPrintParameters.h"
 #include "ShadingEnergyConservation.h"
 #include "ShadowRendering.h"
-#include "Shadows/LightPrimitivePairSceneExtension.h"
 #include "Shadows/ShadowSceneRenderer.h"
 #include "ShowFlags.h"
 #include "SingleLayerWaterRendering.h"
@@ -5502,11 +5501,7 @@ static void CleanupViewFamilies_RenderThread(FRHICommandListImmediate& RHICmdLis
 		}
 	}
 	SET_MEMORY_STAT(STAT_ViewStateMemory, ViewStateMemory);
-
-	Scene->GetExtension<UE::Shadow::FLightPrimitivePairSceneExtension>().RecordMemoryStats();
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	UE::Shadow::AuditLightPrimitivePairs(*Scene);
-#endif
+	SET_MEMORY_STAT(STAT_LightInteractionMemory, FLightPrimitiveInteraction::GetMemoryPoolSize());
 
 #if STATS
 	if (FPlatformProperties::SupportsWindowedMode() == false)

@@ -16,6 +16,7 @@
 #include "SceneView.h"
 #include "ScenePrivateBase.h"
 
+class FLightPrimitiveInteraction;
 class FLightSceneInfo;
 class FMobileMovableLocalLightShadowParameters;
 class FPrimitiveSceneInfoCompact;
@@ -186,6 +187,9 @@ struct TUseBitwiseSwap<FSortedLightSceneInfo>
 	enum { Value = false };
 };
 
+/** The type of the octree used by FScene to find lights. */
+typedef TOctree2<FLightSceneInfoCompact,struct FLightOctreeSemantics> FSceneLightOctree;
+
 struct FPersistentShadowStateKey
 {
 	int32 AtlasIndex = -1;
@@ -218,6 +222,16 @@ public:
  */
 class FLightSceneInfo
 {
+	friend class FLightPrimitiveInteraction;
+
+	bool bRecordInteractionShadowPrimitives;
+	TArray<FLightPrimitiveInteraction*> InteractionShadowPrimitives;
+
+	/** The list of dynamic primitives affected by the light. */
+	FLightPrimitiveInteraction* DynamicInteractionOftenMovingPrimitiveList;
+
+	FLightPrimitiveInteraction* DynamicInteractionStaticPrimitiveList;
+
 public:
 	/** The light's scene proxy. */
 	FLightSceneProxy* Proxy;
@@ -226,6 +240,9 @@ public:
 
 	/** If bVisible == true, this is the index of the primitive in Scene->LightSceneData.LightSceneInfoCompact. */
 	SceneData::FLightId Id;
+
+	/** The identifier for the light in Scene->LocalShadowCastingLightOctree. */
+	FOctreeElementId2 OctreeId;
 
 	/** Persistent shadow state used for HZB occlusion culling. */
 	TMap<FPersistentShadowStateKey, FPersistentShadowState> PrevPersistentShadows;
@@ -274,7 +291,7 @@ public:
 	/** Multiplies against scene color to create the bloom color. */
 	FColor BloomTint;
 
-	/** Number of light-primitive pairs with uncached static lighting. */
+	/** Number of dynamic interactions with statically lit primitives. */
 	int32 NumUnbuiltInteractions;
 
 	/** Cached value from the light proxy's virtual function, since it is checked many times during shadow setup. */
@@ -289,8 +306,28 @@ public:
 	/** Adds the light to the scene. */
 	void AddToScene();
 
+	/**
+	 * Returns true if the light affects the primitive
+	 * @param LightSceneInfoCompact Compact representation of the light
+	 * @param PrimitiveSceneInfoCompact Compact representation of the primitive
+	 */
+	bool ShouldCreateLightPrimitiveInteraction(const FLightSceneInfoCompact& LightSceneInfoCompact, const FPrimitiveSceneInfoCompact& PrimitiveSceneInfoCompact);
+
+	/**
+	 * If the light affects the primitive, create an interaction, and process children 
+	 * @param LightSceneInfoCompact Compact representation of the light
+	 * @param PrimitiveSceneInfoCompact Compact representation of the primitive
+	 */
+	void CreateLightPrimitiveInteraction(const FLightSceneInfoCompact& LightSceneInfoCompact, const FPrimitiveSceneInfoCompact& PrimitiveSceneInfoCompact);
+
 	/** Removes the light from the scene. */
 	void RemoveFromScene();
+
+	/** Detaches the light from the primitives it affects. */
+	void Detach();
+
+	/** Octree bounds setup. */
+	FBoxCenterAndExtent GetBoundingBox() const;
 
 	bool ShouldRenderLight(const FViewInfo& View, bool bOffscreen = false) const;
 
@@ -305,6 +342,12 @@ public:
 	void SetDynamicShadowMapChannel(int32 NewChannel);
 
 	int32 GetDynamicShadowMapChannel() const;
+
+	const TArray<FLightPrimitiveInteraction*>* GetInteractionShadowPrimitives() const;
+
+	FLightPrimitiveInteraction* GetDynamicInteractionOftenMovingPrimitiveList() const;
+
+	FLightPrimitiveInteraction* GetDynamicInteractionStaticPrimitiveList() const;
 
 	/** Hash function. */
 	friend uint32 GetTypeHash(const FLightSceneInfo* LightSceneInfo)
@@ -321,6 +364,37 @@ public:
 	// Extra data such as shadow channel masks, light type and flags packed into a uint32.
 	// Unpacked in shader using helper functions defined in LightData.ush
 	uint32 PackExtraData(bool bAllowStaticLighting, bool bLightFunction, bool bMegaLight, bool bClusteredDeferredSupported) const;
+};
+
+/** Defines how the light is stored in the scene's light octree. */
+struct FLightOctreeSemantics
+{
+	enum { MaxElementsPerLeaf = 16 };
+	enum { MinInclusiveElementsPerNode = 7 };
+	enum { MaxNodeDepth = 12 };
+
+	typedef TInlineAllocator<MaxElementsPerLeaf, TAlignedHeapAllocator<alignof(FLightSceneInfoCompact)>> ElementAllocator;
+
+	FORCEINLINE static FBoxCenterAndExtent GetBoundingBox(const FLightSceneInfoCompact& Element)
+	{
+		return Element.LightSceneInfo->GetBoundingBox();
+	}
+
+	FORCEINLINE static bool AreElementsEqual(const FLightSceneInfoCompact& A,const FLightSceneInfoCompact& B)
+	{
+		return A.LightSceneInfo == B.LightSceneInfo;
+	}
+	
+	FORCEINLINE static void SetElementId(const FLightSceneInfoCompact& Element,FOctreeElementId2 Id)
+	{
+		Element.LightSceneInfo->OctreeId = Id;
+	}
+
+	FORCEINLINE static void ApplyOffset(FLightSceneInfoCompact& Element, FVector Offset)
+	{
+		VectorRegister OffsetReg = VectorLoadFloat3_W0(&Offset);
+		Element.BoundingSphereVector = VectorAdd(Element.BoundingSphereVector, OffsetReg);
+	}
 };
 
 /**

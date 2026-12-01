@@ -12,7 +12,6 @@
 #include "RenderCore.h"
 #include "RenderUtils.h"
 #include "SceneCore.h"
-#include "Shadows/LightPrimitivePairSceneExtension.h"
 #include "StateStream/StateStreamRenderInterface.h"
 
 IMPLEMENT_SCENE_EXTENSION(FLightSceneExtension);
@@ -271,14 +270,14 @@ void FLightSceneExtension::TransferStateStream(FRHICommandListBase& RHICmdList, 
 	});
 
 	// A resized light that did not move rebuilds its compact data from its new radius; the dirty walk below re-uploads it. Only a light
-	// with shadow caster pairs also updates its pairs: the others had none built when they were added.
-	const UE::Shadow::FLightPrimitivePairSceneExtension& LightPrimitivePairs = Scene.GetExtension<UE::Shadow::FLightPrimitivePairSceneExtension>();
+	// in the shadow-casting octree also rebuilds its element and primitive interactions: the others had none built when they were added,
+	// as the radius render command this replaces did not build any either.
 	for (const SceneData::FLightId SceneLightId : ResizedLightIds)
 	{
 		if (!LightSceneData.TransformDirty.IsDirty(SceneLightId))
 		{
 			FLightSceneInfo* LightSceneInfo = GetLightSceneInfo(PendingAddedLights, SceneLightId);
-			if (LightPrimitivePairs.HasLight(SceneLightId))
+			if (LightSceneInfo->OctreeId.IsValidId())
 			{
 				Scene.UpdateLightTransform_RenderThread(SceneLightId, LightSceneInfo, LightSceneInfo->Proxy->LightToWorld, LightSceneInfo->Proxy->Position);
 			}

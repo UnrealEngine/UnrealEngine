@@ -89,6 +89,7 @@ class FSceneTextureParameters;
 class FSceneTextureUniformParameters;
 struct FSubstrateSceneData;
 struct FDynamicShadowsTaskData;
+class FLightPrimitiveInteraction;
 class FViewInfo;
 class FSceneViewFamily;
 struct FSceneRenderUpdateInputs;
@@ -371,6 +372,15 @@ private:
 	}
 
 	FSeparateTranslucencyDimensions SeparateTranslucencyDimensions;
+
+	/** Creates a per object projected shadow for the given interaction. */
+	void CreatePerObjectProjectedShadow(
+		FRHICommandListImmediate& RHICmdList,
+		FLightPrimitiveInteraction* Interaction,
+		bool bCreateTranslucentObjectShadow,
+		bool bCreateInsetObjectShadow,
+		const TArray<FProjectedShadowInfo*, SceneRenderingAllocator>& ViewDependentWholeSceneShadows,
+		TArray<FProjectedShadowInfo*, SceneRenderingAllocator>& OutPreShadows);
 
 	struct FInitViewTaskDatas
 	{

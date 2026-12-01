@@ -130,6 +130,9 @@ public:
 	/** Last render time in seconds since level started play. */
 	float LastRenderTime;
 
+	/** The list of lights affecting this primitive. */
+	class FLightPrimitiveInteraction* LightList;
+
 	/** The scene the primitive is in. */
 	FScene* Scene;
 
@@ -142,6 +145,9 @@ public:
 
 	/** Destructor. */
 	~FPrimitiveSceneInfo();
+
+	/** Removes the primitive from the LPI (LightList) */
+	void RemoveFromLightPrimitiveInteractionList();
 
 	/** 
 	 * Request update of static meshes during the next scene update. 

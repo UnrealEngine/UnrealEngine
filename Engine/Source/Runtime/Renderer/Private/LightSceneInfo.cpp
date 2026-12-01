@@ -14,7 +14,6 @@
 #include "Misc/LargeWorldRenderPosition.h"
 #include "LocalLightSceneProxy.h"
 #include "ShadowRendering.h"
-#include "Shadows/LightPrimitivePairSceneExtension.h"
 
 int32 GWholeSceneShadowUnbuiltInteractionThreshold = 500;
 static FAutoConsoleVariableRef CVarWholeSceneShadowUnbuiltInteractionThreshold(
@@ -23,6 +22,13 @@ static FAutoConsoleVariableRef CVarWholeSceneShadowUnbuiltInteractionThreshold(
 	TEXT("How many unbuilt light-primitive interactions there can be for a light before the light switches to whole scene shadows"),
 	ECVF_RenderThreadSafe
 	);
+
+static int32 GRecordInteractionShadowPrimitives = 1;
+FAutoConsoleVariableRef CVarRecordInteractionShadowPrimitives(
+	TEXT("r.Shadow.RecordInteractionShadowPrimitives"),
+	GRecordInteractionShadowPrimitives,
+	TEXT(""),
+	ECVF_RenderThreadSafe);
 
 static int32 GTestMobilityForStaticSceneMembership = 1;
 FAutoConsoleVariableRef CVarTestMobilityForStaticSceneMembership(
@@ -53,7 +59,10 @@ void FLightSceneInfoCompact::Init(FLightSceneInfo* InLightSceneInfo)
 }
 
 FLightSceneInfo::FLightSceneInfo(FLightSceneProxy* InProxy, bool InbVisible)
-	: Proxy(InProxy)
+	: bRecordInteractionShadowPrimitives(!!GRecordInteractionShadowPrimitives && InProxy->GetLightType() != ELightComponentType::LightType_Directional)
+	, DynamicInteractionOftenMovingPrimitiveList(NULL)
+	, DynamicInteractionStaticPrimitiveList(NULL)
+	, Proxy(InProxy)
 	, Type((ELightComponentType)InProxy->GetLightType())
 	, DynamicShadowMapChannel(-1)
 	, bPrecomputedLightingIsValid(InProxy->IsPrecomputedLightingValid())
@@ -71,13 +80,107 @@ FLightSceneInfo::FLightSceneInfo(FLightSceneProxy* InProxy, bool InbVisible)
 
 void FLightSceneInfo::AddToScene()
 {
-	Scene->GetExtension<UE::Shadow::FLightPrimitivePairSceneExtension>().AddLight(*this);
+	const FLightSceneInfoCompact& LightSceneInfoCompact = Scene->LightSceneData.LightSceneInfoCompact[Id];
+
+	bool bIsValidLightTypeMobile = false;
+	if (Scene->GetShadingPath() == EShadingPath::Mobile && ShouldRenderLightViewIndependent())
+	{
+		const uint8 LightType = Proxy->GetLightType();
+		bIsValidLightTypeMobile = LightType == LightType_Rect || LightType == LightType_Point || LightType == LightType_Spot;
+	}
+
+	// Only need to create light interactions for lights that can cast a shadow,
+	// As deferred shading doesn't need to know anything about the primitives that a light affects
+	if (Proxy->CastsDynamicShadow()
+		|| Proxy->CastsStaticShadow()
+		// Lights that should be baked need to check for interactions to track unbuilt state correctly
+		|| Proxy->HasStaticLighting()
+		// Mobile path supports dynamic point/spot lights in the base pass using forward rendering, so we need to know the primitives
+		|| bIsValidLightTypeMobile)
+	{
+		// Directional lights have no finite extent and cannot meaningfully be in the LocalShadowCastingLightOctree
+		if (LightSceneInfoCompact.LightType == LightType_Directional)
+		{
+			// 
+			Scene->DirectionalShadowCastingLightIDs.Add(Id);
+
+			// All primitives may interact with a directional light
+			for (SceneData::FPrimitiveId ScenePrimitiveId : Scene->PrimitiveData.GetIdView())
+			{
+				CreateLightPrimitiveInteraction(LightSceneInfoCompact, FPrimitiveSceneInfoCompact(Scene->PrimitiveData, ScenePrimitiveId));
+			}
+		}
+		else
+		{
+			// Add the light to the scene's light octree.
+			Scene->LocalShadowCastingLightOctree.AddElement(LightSceneInfoCompact);
+
+			Scene->GetExtension<FPrimitiveOctreeExtension>().Octree.GetReadView()->FindElementsWithBoundsTest(GetBoundingBox(), [&LightSceneInfoCompact, this](const FPrimitiveSceneInfoCompact& PrimitiveSceneInfoCompact)
+			{
+				CreateLightPrimitiveInteraction(LightSceneInfoCompact, PrimitiveSceneInfoCompact);
+			});
+		}
+	}
+}
+
+bool FLightSceneInfo::ShouldCreateLightPrimitiveInteraction(const FLightSceneInfoCompact& LightSceneInfoCompact, const FPrimitiveSceneInfoCompact& PrimitiveSceneInfoCompact)
+{
+	if (LightSceneInfoCompact.AffectsPrimitive(FBoxSphereBounds(PrimitiveSceneInfoCompact.Bounds), PrimitiveSceneInfoCompact.Proxy))
+	{
+		// create light interaction and add to light/primitive lists
+		return FLightPrimitiveInteraction::ShouldCreate(this, PrimitiveSceneInfoCompact.PrimitiveSceneInfo).bShouldCreate;
+	}
+	return false;
+}
+
+void FLightSceneInfo::CreateLightPrimitiveInteraction(const FLightSceneInfoCompact& LightSceneInfoCompact, const FPrimitiveSceneInfoCompact& PrimitiveSceneInfoCompact)
+{
+	if (LightSceneInfoCompact.AffectsPrimitive(FBoxSphereBounds(PrimitiveSceneInfoCompact.Bounds), PrimitiveSceneInfoCompact.Proxy))
+	{
+		// create light interaction and add to light/primitive lists
+		FLightPrimitiveInteraction::Create(this,PrimitiveSceneInfoCompact.PrimitiveSceneInfo);
+	}
 }
 
 void FLightSceneInfo::RemoveFromScene()
 {
+	if (OctreeId.IsValidId())
+	{
+		// Remove the light from the octree.
+		Scene->LocalShadowCastingLightOctree.RemoveElement(OctreeId);
+		OctreeId = FOctreeElementId2();
+	}
+	else
+	{
+		Scene->DirectionalShadowCastingLightIDs.RemoveSwap(Id);
+	}
+
+	// Detach the light from the primitives it affects.
+	Detach();
+}
+
+void FLightSceneInfo::Detach()
+{
 	check(IsInRenderingThread());
-	Scene->GetExtension<UE::Shadow::FLightPrimitivePairSceneExtension>().RemoveLight(*this);
+
+	InteractionShadowPrimitives.Empty();
+
+	// implicit linked list. The destruction will update this "head" pointer to the next item in the list.
+	while(DynamicInteractionOftenMovingPrimitiveList)
+	{
+		FLightPrimitiveInteraction::Destroy(DynamicInteractionOftenMovingPrimitiveList);
+	}
+
+	while(DynamicInteractionStaticPrimitiveList)
+	{
+		FLightPrimitiveInteraction::Destroy(DynamicInteractionStaticPrimitiveList);
+	}
+}
+
+FBoxCenterAndExtent FLightSceneInfo::GetBoundingBox() const
+{
+	FSphere BoundingSphere = Proxy->GetBoundingSphere();
+	return FBoxCenterAndExtent(BoundingSphere.Center, FVector(BoundingSphere.W, BoundingSphere.W, BoundingSphere.W));
 }
 
 inline static bool IsInDesiredSceneSubset(const FViewInfo& View, FLightSceneProxy *Proxy)
@@ -191,6 +294,21 @@ int32 FLightSceneInfo::GetDynamicShadowMapChannel() const
 
 	// Movable lights get a channel assigned when they are added to the scene
 	return DynamicShadowMapChannel;
+}
+
+const TArray<FLightPrimitiveInteraction*>* FLightSceneInfo::GetInteractionShadowPrimitives() const
+{
+	return bRecordInteractionShadowPrimitives ? &InteractionShadowPrimitives : nullptr;
+}
+
+FLightPrimitiveInteraction* FLightSceneInfo::GetDynamicInteractionOftenMovingPrimitiveList() const
+{
+	return DynamicInteractionOftenMovingPrimitiveList;
+}
+
+FLightPrimitiveInteraction* FLightSceneInfo::GetDynamicInteractionStaticPrimitiveList() const
+{
+	return DynamicInteractionStaticPrimitiveList;
 }
 
 bool FLightSceneInfo::IsAValidShadowPointLight(const FViewInfo& View, const FVisibleLightInfoArray& VisibleLightInfos, EShaderPlatform ShaderPlatform) const

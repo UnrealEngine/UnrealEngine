@@ -104,7 +104,6 @@
 #include "Shadows/ShadowSceneRenderer.h"
 #include "Shadows/ShadowRasterView.h"
 #include "Shadows/CSMSceneExtension.h"
-#include "Shadows/LightPrimitivePairSceneExtension.h"
 #include "ShowFlags.h"
 #include "SimpleMeshDrawCommandPass.h"
 #include "StaticMeshBatch.h"
@@ -2015,27 +2014,6 @@ inline bool AreAnyViewsStaticSceneOnly(TArrayView<FViewInfo> Views)
 typedef TArray<FAddSubjectPrimitiveOp, SceneRenderingAllocator> FShadowSubjectPrimitives;
 typedef TArray<FAddSubjectPrimitiveStats, SceneRenderingAllocator> FPerShadowGatherStats;
 
-namespace UE::Shadow
-{
-	/** Per-shadow values that decide which casters enter a view-dependent whole-scene shadow; constant while its casters are gathered. */
-	struct FViewDependentShadowCasterFilter
-	{
-		FVector LightDirection;
-		FVector ViewOrigin;
-
-		float MinScreenRadiusSquared = 0.0f;
-		float LODScaleSquared = 0.0f;
-
-		/** Whether casters can enter the shadow at all: movable light, invalid precomputed lighting or CSM for dynamic objects. */
-		bool bAcceptsCasters = false;
-
-		/** Whether casters without static lighting get a per-object shadow from this stationary light instead. */
-		bool bCreatesStationaryObjectShadows = false;
-
-		bool bUseCSMForDynamicObjects = false;
-	};
-}
-
 using FProjectedShadowInfoList = TArray<FProjectedShadowInfo*, SceneRenderingAllocator>;
 
 struct FFilteredShadowArrays
@@ -2154,9 +2132,6 @@ struct FDynamicShadowsTaskData
 	// Graph of the frame and whether a view extension wants the shadow depth view matrices, only used by the serial shadow setup on the render thread
 	FRDGBuilder& GraphBuilder;
 	const bool bViewExtensionsWantShadowDepthViewMatrices;
-	const bool bSeparateDynamicCascades;
-	const FCSMSceneExtension& CSMScene;
-	const FLightingAttachmentGroupSceneExtension& LightingAttachments;
 	float MinScreenBoundsRadiusSquared;			// For screen size culling
 
 	// Whether any light in the scene has a ray traced distance field shadow.
@@ -2176,7 +2151,6 @@ struct FDynamicShadowsTaskData
 	// Written from task
 	TArray<struct FGatherShadowPrimitivesPacket*, SceneRenderingAllocator> Packets;
 	FPerShadowGatherStats GatherStats;
-	TArray<UE::Shadow::FViewDependentShadowCasterFilter, SceneRenderingAllocator> ViewDependentShadowCasterFilters;
 	FFilteredShadowArrays ShadowArrays;
 	UE::Tasks::FTaskEvent BeginGatherAndSortLightsTask{ UE_SOURCE_LOCATION };
 	UE::Tasks::FTaskEvent FilterDynamicShadowsTask{ UE_SOURCE_LOCATION };
@@ -2249,9 +2223,6 @@ struct FDynamicShadowsTaskData
 		, bUseVirtualShadowMaps(UseVirtualShadowMaps(ShaderPlatform, FeatureLevel))
 		, GraphBuilder(InGraphBuilder)
 		, bViewExtensionsWantShadowDepthViewMatrices(AnyViewExtensionWantsShadowDepthViewMatrices(InSceneRenderer->ViewFamily))
-		, bSeparateDynamicCascades(CVarCSMShadowDepthReuseSeparateDynamic.GetValueOnRenderThread() != 0)
-		, CSMScene(Scene->GetExtension<FCSMSceneExtension>())
-		, LightingAttachments(Scene->GetExtension<FLightingAttachmentGroupSceneExtension>())
 	{
 		if (bMultithreadedCreateAndFilterShadows)
 		{
@@ -4117,22 +4088,23 @@ FSceneViewState::FProjectedShadowKey::FProjectedShadowKey(const FProjectedShadow
 
 /** Returns a cached preshadow matching the input criteria if one exists. */
 TRefCountPtr<FProjectedShadowInfo> FSceneRenderer::GetCachedPreshadow(
-	const FLightSceneInfo* LightSceneInfo,
-	const FPrimitiveSceneInfo* PrimitiveSceneInfo,
+	const FLightPrimitiveInteraction* InParentInteraction, 
 	const FProjectedShadowInitializer& Initializer,
 	const FBoxSphereBounds& Bounds,
 	uint32 InResolutionX)
 {
 	if (ShouldUseCachePreshadows() && !Views[0].bIsSceneCapture)
 	{
+		const FPrimitiveSceneInfo* PrimitiveInfo = InParentInteraction->GetPrimitiveSceneInfo();
+		const FLightSceneInfo* LightInfo = InParentInteraction->GetLight();
 		const FSphere QueryBounds(Bounds.Origin, Bounds.SphereRadius);
 
 		for (int32 ShadowIndex = 0; ShadowIndex < Scene->CachedPreshadows.Num(); ShadowIndex++)
 		{
 			TRefCountPtr<FProjectedShadowInfo> CachedShadow = Scene->CachedPreshadows[ShadowIndex];
 			// Only reuse a cached preshadow if it was created for the same primitive and light
-			if (CachedShadow->GetParentSceneInfo() == PrimitiveSceneInfo
-				&& &CachedShadow->GetLightSceneInfo() == LightSceneInfo
+			if (CachedShadow->GetParentSceneInfo() == PrimitiveInfo
+				&& &CachedShadow->GetLightSceneInfo() == LightInfo
 				// Only reuse if it contains the bounds being queried, with some tolerance
 				&& QueryBounds.IsInside(CachedShadow->ShadowBounds, CachedShadow->ShadowBounds.W * .04f)
 				// Only reuse if the resolution matches
@@ -4245,21 +4217,12 @@ void FSceneRenderer::UpdatePreshadowCache()
 	}
 }
 
-namespace UE::Shadow
-{
-	/** Whether the light creates per-object shadows for primitives outside its precomputed shadowing: built static shadowing with a shadow map channel. */
-	static bool ShouldLightCreateObjectShadowsForStationaryLight(const FLightSceneInfo* LightSceneInfo)
-	{
-		return LightSceneInfo->bCreatePerObjectShadowsForDynamicObjects
-			&& LightSceneInfo->IsPrecomputedLightingValid()
-			&& LightSceneInfo->Proxy->GetShadowMapChannel() != INDEX_NONE;
-	}
-}
-
 bool ShouldCreateObjectShadowForStationaryLight(const FLightSceneInfo* LightSceneInfo, const FPrimitiveSceneProxy* PrimitiveSceneProxy, bool bInteractionShadowMapped) 
 {
 	const bool bCreateObjectShadowForStationaryLight = 
-		UE::Shadow::ShouldLightCreateObjectShadowsForStationaryLight(LightSceneInfo)
+		LightSceneInfo->bCreatePerObjectShadowsForDynamicObjects
+		&& LightSceneInfo->IsPrecomputedLightingValid()
+		&& LightSceneInfo->Proxy->GetShadowMapChannel() != INDEX_NONE
 		// Create a per-object shadow if the object does not want static lighting and needs to integrate with the static shadowing of a stationary light
 		// Or if the object wants static lighting but does not have a built shadowmap (Eg has been moved in the editor)
 		&& (!PrimitiveSceneProxy->HasStaticLighting() || !bInteractionShadowMapped);
@@ -4269,10 +4232,8 @@ bool ShouldCreateObjectShadowForStationaryLight(const FLightSceneInfo* LightScen
 
 void FSceneRenderer::SetupInteractionShadows(
 	FDynamicShadowsTaskData& TaskData,
-	FLightSceneInfo* LightSceneInfo,
-	FPrimitiveSceneInfo* PrimitiveSceneInfo,
-	UE::Shadow::FPairDecision PairDecision,
-	FVisibleLightInfo& VisibleLightInfo,
+	FLightPrimitiveInteraction* Interaction, 
+	FVisibleLightInfo& VisibleLightInfo, 
 	bool bStaticSceneOnly,
 	const TArray<FProjectedShadowInfo*,SceneRenderingAllocator>& ViewDependentWholeSceneShadows,
 	TArray<FProjectedShadowInfo*,SceneRenderingAllocator>& PreShadows)
@@ -4282,6 +4243,8 @@ void FSceneRenderer::SetupInteractionShadows(
 	// too high on hit count to leave on
 	// SCOPE_CYCLE_COUNTER(STAT_SetupInteractionShadows);
 
+	FPrimitiveSceneInfo* PrimitiveSceneInfo = Interaction->GetPrimitiveSceneInfo();
+	FLightSceneProxy* LightProxy = Interaction->GetLight()->Proxy;
 	extern bool GUseTranslucencyShadowDepths;
 
 	// Shadowing for primitives with a registered bLightAttachmentsAsGroup parent will be handled by that parent.
@@ -4290,23 +4253,23 @@ void FSceneRenderer::SetupInteractionShadows(
 	// Shadowing for primitives with a shadow parent will be handled by that shadow parent
 	if (!bShadowHandledByParent)
 	{
-		const bool bCreateTranslucentObjectShadow = GUseTranslucencyShadowDepths && EnumHasAnyFlags(PairDecision.ObjectShadows, UE::Shadow::EPairObjectShadows::Translucent);
-		const bool bCreateObjectShadowForStationaryLight = ShouldCreateObjectShadowForStationaryLight(LightSceneInfo, PrimitiveSceneInfo->Proxy, PairDecision.Casting == UE::Shadow::EPairCasting::DynamicWithPrecomputedShadow);
+		const bool bCreateTranslucentObjectShadow = GUseTranslucencyShadowDepths && Interaction->HasTranslucentObjectShadow();
+		const bool bCreateObjectShadowForStationaryLight = ShouldCreateObjectShadowForStationaryLight(Interaction->GetLight(), PrimitiveSceneInfo->Proxy, Interaction->IsShadowMapped());
 
-		bool bCreateOpaqueObjectShadow = EnumHasAnyFlags(PairDecision.ObjectShadows, UE::Shadow::EPairObjectShadows::Inset);
+		bool bCreateOpaqueObjectShadow = Interaction->HasInsetObjectShadow();
 		if (bCreateOpaqueObjectShadow && TaskData.FeatureLevel < ERHIFeatureLevel::SM5)
 		{
-			bCreateOpaqueObjectShadow = CVarMobileInsetShadows.GetValueOnRenderThread()
+			bCreateOpaqueObjectShadow = (CVarMobileInsetShadows.GetValueOnRenderThread() && Interaction->HasInsetObjectShadow())
 				|| (IsCapsuleDirectShadowsEnabled(TaskData.ShaderPlatform) && PrimitiveSceneInfo->Proxy->CastsCapsuleDirectShadow());
 		}
 
-		if (PairDecision.CastsShadow()
+		if (Interaction->HasShadow()
 			// Only render shadows from objects that use static lighting during a reflection capture, since the reflection capture doesn't update at runtime
 			&& (!bStaticSceneOnly || PrimitiveSceneInfo->Proxy->HasStaticLighting())
 			&& (bCreateTranslucentObjectShadow || bCreateOpaqueObjectShadow || bCreateObjectShadowForStationaryLight))
 		{
 			// Create projected shadow infos
-			CreatePerObjectProjectedShadow(TaskData, LightSceneInfo, PrimitiveSceneInfo, PairDecision, bCreateTranslucentObjectShadow, bCreateOpaqueObjectShadow || bCreateObjectShadowForStationaryLight, ViewDependentWholeSceneShadows, PreShadows);
+			CreatePerObjectProjectedShadow(TaskData, Interaction, bCreateTranslucentObjectShadow, bCreateOpaqueObjectShadow || bCreateObjectShadowForStationaryLight, ViewDependentWholeSceneShadows, PreShadows);
 		}
 	}
 }
@@ -4335,17 +4298,17 @@ static float ClampShadowRolution(float UnclampedResolution, float ShadowResoluti
 
 void FSceneRenderer::CreatePerObjectProjectedShadow(
 	FDynamicShadowsTaskData& TaskData,
-	FLightSceneInfo* LightSceneInfo,
-	FPrimitiveSceneInfo* PrimitiveSceneInfo,
-	UE::Shadow::FPairDecision PairDecision,
-	bool bCreateTranslucentObjectShadow,
+	FLightPrimitiveInteraction* Interaction, 
+	bool bCreateTranslucentObjectShadow, 
 	bool bCreateOpaqueObjectShadow,
 	const TArray<FProjectedShadowInfo*,SceneRenderingAllocator>& ViewDependentWholeSceneShadows,
 	TArray<FProjectedShadowInfo*, SceneRenderingAllocator>& OutPreShadows)
 {
 	check(bCreateOpaqueObjectShadow || bCreateTranslucentObjectShadow);
+	FPrimitiveSceneInfo* PrimitiveSceneInfo = Interaction->GetPrimitiveSceneInfo();
 	const SceneData::FPrimitiveId ScenePrimitiveId = PrimitiveSceneInfo->GetSceneDataId();
 
+	FLightSceneInfo* LightSceneInfo = Interaction->GetLight();
 	FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightSceneInfo->Id];
 
 	// Check if the shadow is visible in any of the views.
@@ -4535,7 +4498,7 @@ void FSceneRenderer::CreatePerObjectProjectedShadow(
 		&& bSubjectIsVisible 
 		// Only objects with dynamic lighting should create a preshadow
 		// Unless we're in the editor and need to preview an object without built lighting
-		&& (!PrimitiveSceneInfo->Proxy->HasStaticLighting() || PairDecision.Casting != UE::Shadow::EPairCasting::DynamicWithPrecomputedShadow)
+		&& (!PrimitiveSceneInfo->Proxy->HasStaticLighting() || !Interaction->IsShadowMapped())
 		// Disable preshadows from directional lights for primitives that use single sample shadowing, the shadow factor will be written into the precomputed shadow mask in the GBuffer instead
 		&& !(PrimitiveSceneInfo->Proxy->UseSingleSampleShadowFromStationaryLights() && LightSceneInfo->Proxy->GetLightType() == LightType_Directional)
 		&& Scene->GetFeatureLevel() >= ERHIFeatureLevel::SM5;
@@ -4692,7 +4655,7 @@ void FSceneRenderer::CreatePerObjectProjectedShadow(
 			if (bIsOutsideWholeSceneShadow)
 			{
 				// Try to reuse a preshadow from the cache
-				TRefCountPtr<FProjectedShadowInfo> ProjectedPreShadowInfo = GetCachedPreshadow(LightSceneInfo, PrimitiveSceneInfo, ShadowInitializer, OriginalBounds, PreshadowSizeX);
+				TRefCountPtr<FProjectedShadowInfo> ProjectedPreShadowInfo = GetCachedPreshadow(Interaction, ShadowInitializer, OriginalBounds, PreshadowSizeX);
 
 				bool bOk = true;
 
@@ -5293,58 +5256,46 @@ void FSceneRenderer::CreateWholeSceneProjectedShadow(
 		if (MaxFadeAlpha > 1.0f / 256.0f)
 		{
 			const FShadowRenderingStaticMeshContext StaticMeshContext(*Scene);
-			const UE::Shadow::FLightPrimitivePairSceneExtension& LightPrimitivePairs = Scene->GetExtension<UE::Shadow::FLightPrimitivePairSceneExtension>();
-			const TConstArrayView<UE::Shadow::FLightPrimitivePair> StaticCasters = LightPrimitivePairs.GetPairs(LightSceneInfo->Id, UE::Shadow::EPairSet::StaticCasters);
-			const TConstArrayView<UE::Shadow::FLightPrimitivePair> MovableCasters = LightPrimitivePairs.GetPairs(LightSceneInfo->Id, UE::Shadow::EPairSet::MovableCasters);
 	
 			for (int32 ShadowIndex = 0, ShadowCount = ProjectedShadowInitializers.Num(); ShadowIndex < ShadowCount; ShadowIndex++)
 			{
 				FWholeSceneProjectedShadowInitializer& ProjectedShadowInitializer = ProjectedShadowInitializers[ShadowIndex];
 				
-				auto AddInteractingPrimitives = [bStaticSceneOnly, &Views = this->Views, FeatureLevel = this->FeatureLevel, &TaskData, &StaticMeshContext, Scene = this->Scene]
-				(TConstArrayView<UE::Shadow::FLightPrimitivePair> Pairs,
-					FProjectedShadowInfo* ProjectedShadowInfo,
-					bool& bContainsNaniteSubjectsOut,
+				// Consolidate repeated operation into a single site.
+				auto AddInteractingPrimitives = [bStaticSceneOnly, &Views = this->Views, FeatureLevel = this->FeatureLevel, &TaskData, &StaticMeshContext]
+				(FLightPrimitiveInteraction* InteractionList, 
+					FProjectedShadowInfo* ProjectedShadowInfo, 
+					bool& bContainsNaniteSubjectsOut, 
 					const FLightViewFrustumConvexHulls& LightViewFrustumConvexHulls,
 					const TSharedPtr<FVirtualShadowMapPerLightCacheEntry> &VirtualSmCacheEntry
 				)
 				{
-					for (const UE::Shadow::FLightPrimitivePair& Pair : Pairs)
+					for (FLightPrimitiveInteraction* Interaction = InteractionList; Interaction; Interaction = Interaction->GetNextPrimitive())
 					{
-						// Self-shadow-only and inset-shadowed primitives are not in whole scene shadows.
-						if (Pair.Caster.bSelfShadowOnly || EnumHasAnyFlags(Pair.Decision.ObjectShadows, UE::Shadow::EPairObjectShadows::Inset))
+						if (Interaction->HasShadow()
+							// If the primitive only wants to cast a self shadow don't include it in whole scene shadows.
+							&& !Interaction->CastsSelfShadowOnly()
+							&& (!bStaticSceneOnly || Interaction->GetPrimitiveSceneInfo()->Proxy->HasStaticLighting())
+							&& !Interaction->HasInsetObjectShadow())
 						{
-							continue;
-						}
-
-						if (bStaticSceneOnly && !Pair.Caster.bHasStaticLighting)
-						{
-							continue;
-						}
-
-						if (Pair.Caster.MeshPath == UE::Shadow::ECasterMeshPath::Nanite)
-						{
-							bContainsNaniteSubjectsOut = true;
-							continue;
-						}
-
-						// EShadowMeshSelection::All is intentional: on the legacy mesh path some VFs (e.g., some LODs) may support GPUScene while others don't,
-						// so the final decision is left until the mesh batches are produced.
-						const EShadowMeshSelection MeshSelection = Pair.Caster.MeshPath == UE::Shadow::ECasterMeshPath::GPUScene ? EShadowMeshSelection::VSM : EShadowMeshSelection::All;
-						if (EnumHasAnyFlags(ProjectedShadowInfo->MeshSelectionMask, MeshSelection))
-						{
-							FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene->GetPrimitiveSceneInfo(Pair.Primitive);
-							const FPrimitiveSceneProxy* Proxy = PrimitiveSceneInfo->Proxy;
-							FBoxSphereBounds const& Bounds = Proxy->GetBounds();
-							if (IntersectsConvexHulls(LightViewFrustumConvexHulls, Bounds))
+							if (Interaction->IsNaniteMeshProxy())
 							{
-								const bool bRecordShadowSubjectForMobileShading = false;
-								if (ProjectedShadowInfo->AddSubjectPrimitive(StaticMeshContext, PrimitiveSceneInfo, Views, bRecordShadowSubjectForMobileShading)
-									&& VirtualSmCacheEntry.IsValid())
+								bContainsNaniteSubjectsOut = true;
+							}
+							// EShadowMeshSelection::All is intentional because ProxySupportsGPUScene being false may indicate that some VFs (e.g., some LODs) support GPUScene while others don't
+							// thus we have to leave the final decision until the mesh batches are produced.
+							else if (EnumHasAnyFlags(ProjectedShadowInfo->MeshSelectionMask, Interaction->ProxySupportsGPUScene() ? EShadowMeshSelection::VSM : EShadowMeshSelection::All))
+							{
+								const FPrimitiveSceneInfo* PrimitiveSceneInfo = Interaction->GetPrimitiveSceneInfo();
+								FBoxSphereBounds const& Bounds = PrimitiveSceneInfo->Proxy->GetBounds();
+								if (IntersectsConvexHulls(LightViewFrustumConvexHulls, Bounds))
 								{
-									// Revealed primitives are not tracked for local lights.
-									const bool bPrimitiveRevealed = false;
-									VirtualSmCacheEntry->OnPrimitiveRendered(PrimitiveSceneInfo, bPrimitiveRevealed);
+									if (ProjectedShadowInfo->AddSubjectPrimitive(StaticMeshContext, Interaction->GetPrimitiveSceneInfo(), Views, false)
+										&& VirtualSmCacheEntry.IsValid())
+									{
+										// NOTE: We don't track revealed primitives for local lights
+										VirtualSmCacheEntry->OnPrimitiveRendered(PrimitiveSceneInfo, false);
+									}
 								}
 							}
 						}
@@ -5389,8 +5340,8 @@ void FSceneRenderer::CreateWholeSceneProjectedShadow(
 							// Skip convex hull tests for VSM since this causes artifacts due to caching (potentially check if caching is enabled but may lead to race condition).
 							// The interaction setup has already tested the light bounds (by calling FLightSceneProxy::AffectsBounds)
 							FLightViewFrustumConvexHulls EmptyHull{};
-							AddInteractingPrimitives(MovableCasters, ProjectedShadowInfo, bContainsNaniteSubjects, EmptyHull, VirtualSmPerLightCacheEntry);
-							AddInteractingPrimitives(StaticCasters, ProjectedShadowInfo, bContainsNaniteSubjects, EmptyHull, VirtualSmPerLightCacheEntry);
+							AddInteractingPrimitives(LightSceneInfo->GetDynamicInteractionOftenMovingPrimitiveList(), ProjectedShadowInfo, bContainsNaniteSubjects, EmptyHull, VirtualSmPerLightCacheEntry);
+							AddInteractingPrimitives(LightSceneInfo->GetDynamicInteractionStaticPrimitiveList(), ProjectedShadowInfo, bContainsNaniteSubjects, EmptyHull, VirtualSmPerLightCacheEntry);
 							ProjectedShadowInfo->bContainsNaniteSubjects = bContainsNaniteSubjects;
 						}
 
@@ -5479,12 +5430,12 @@ void FSceneRenderer::CreateWholeSceneProjectedShadow(
 								&& (CacheMode[CacheModeIndex] != SDCM_MovablePrimitivesOnly || bCastCachedShadowFromMovablePrimitives))
 							{
 								// Add all the shadow casting primitives affected by the light to the shadow's subject primitive list.
-								AddInteractingPrimitives(MovableCasters, ProjectedShadowInfo, bContainsNaniteSubjects, LightViewFrustumConvexHulls, nullptr);
+								AddInteractingPrimitives(LightSceneInfo->GetDynamicInteractionOftenMovingPrimitiveList(), ProjectedShadowInfo, bContainsNaniteSubjects, LightViewFrustumConvexHulls, nullptr);
 							}
 						
 							if (CacheMode[CacheModeIndex] != SDCM_MovablePrimitivesOnly)
 							{
-								AddInteractingPrimitives(StaticCasters, ProjectedShadowInfo, bContainsNaniteSubjects, LightViewFrustumConvexHulls, nullptr);
+								AddInteractingPrimitives(LightSceneInfo->GetDynamicInteractionStaticPrimitiveList(), ProjectedShadowInfo, bContainsNaniteSubjects, LightViewFrustumConvexHulls, nullptr);
 							}
 						}
 						ProjectedShadowInfo->bContainsNaniteSubjects = bContainsNaniteSubjects;
@@ -5958,7 +5909,6 @@ struct FGatherShadowPrimitivesPacket : public FSceneRenderingAllocatorObject<FGa
 		const int32 NumVDWSShadows = TaskData.ViewDependentWholeSceneShadows.Num();
 
 		check(TaskData.GatherStats.Num() == NumVDWSShadows);
-		check(TaskData.ViewDependentShadowCasterFilters.Num() == NumVDWSShadows);
 		ViewDependentWholeSceneShadowStats.Empty(NumVDWSShadows);
 		ViewDependentWholeSceneShadowStats.AddDefaulted(NumVDWSShadows);
 
@@ -6031,7 +5981,7 @@ struct FGatherShadowPrimitivesPacket : public FSceneRenderingAllocatorObject<FGa
 		// If light attachment root is valid, we're in a group and need to get the flag from the root.
 		// If not in mobile, it is sufficient to only check inset shadow because Inset Shadow = Inset Shadow || CapsuleDirectShadow
 		const FScene& Scene = *TaskData.Scene;
-		const FLightingAttachmentGroupSceneExtension::FLightingAttachment Attachment = TaskData.LightingAttachments.GetLightingAttachment(PrimitiveSceneInfo->GetSceneDataId());
+		const FLightingAttachmentGroupSceneExtension::FLightingAttachment Attachment = Scene.GetExtension<FLightingAttachmentGroupSceneExtension>().GetLightingAttachment(PrimitiveSceneInfo->GetSceneDataId());
 		if (Attachment.RootId.IsValid())
 		{
 			if (Attachment.ParentId.IsValid())
@@ -6114,30 +6064,15 @@ struct FGatherShadowPrimitivesPacket : public FSceneRenderingAllocatorObject<FGa
 			}
 		}
 
-		// Depends only on the primitive: decided at the first shadow that reaches the test.
-		TOptional<bool> bCachedCastsHigherPriorityShadow;
-		const auto CastsHigherPriorityShadow = [&]()
-		{
-			if (!bCachedCastsHigherPriorityShadow.IsSet())
-			{
-				bCachedCastsHigherPriorityShadow = FilterForHigherPriorityShadow(TaskData, PrimitiveSceneInfo, PrimitiveProxy);
-			}
-
-			return bCachedCastsHigherPriorityShadow.GetValue();
-		};
+		const FCSMSceneExtension& CSMShadowScene = TaskData.Scene->GetExtension<FCSMSceneExtension>();
 
 		for (int32 ShadowIndex = 0, Num = TaskData.ViewDependentWholeSceneShadows.Num();ShadowIndex < Num;ShadowIndex++)
 		{
-			const UE::Shadow::FViewDependentShadowCasterFilter& Filter = TaskData.ViewDependentShadowCasterFilters[ShadowIndex];
-			if (!Filter.bAcceptsCasters)
-			{
-				continue;
-			}
-
 			const FProjectedShadowInfo* RESTRICT ProjectedShadowInfo = TaskData.ViewDependentWholeSceneShadows[ShadowIndex];
 			const FLightSceneInfo& RESTRICT LightSceneInfo = ProjectedShadowInfo->GetLightSceneInfo();
+			const FLightSceneProxy& RESTRICT LightProxy = *LightSceneInfo.Proxy;
 
-			const FVector LightDirection = Filter.LightDirection;
+			const FVector LightDirection = LightProxy.GetDirection();
 			const FVector PrimitiveToShadowCenter = ProjectedShadowInfo->ShadowBounds.Center - PrimitiveBounds.Origin;
 			// Project the primitive's bounds origin onto the light vector
 			const float ProjectedDistanceFromShadowOriginAlongLightDir = PrimitiveToShadowCenter | LightDirection;
@@ -6154,9 +6089,18 @@ struct FGatherShadowPrimitivesPacket : public FSceneRenderingAllocatorObject<FGa
 				// Test against the convex hull containing the extruded shadow bounds
 				&& ProjectedShadowInfo->CascadeSettings.ShadowBoundsAccurate.IntersectBox(PrimitiveBounds.Origin, PrimitiveBounds.BoxExtent))
 			{
-				const float DistanceSquared = (PrimitiveBounds.Origin - Filter.ViewOrigin).SizeSquared();
-				const bool bScreenSpaceSizeCulled = (FMath::Square(PrimitiveBounds.SphereRadius) < Filter.MinScreenRadiusSquared * DistanceSquared * Filter.LODScaleSquared) ||
-					IsScreenSizeCulled(*ProjectedShadowInfo->DependentView, PrimitiveBounds, TaskData.MinScreenBoundsRadiusSquared);
+				// Distance culling for RSMs
+				const float MinScreenRadiusForShadowCaster = GMinScreenRadiusForShadowCaster;
+
+				bool bScreenSpaceSizeCulled = false;
+				check(ProjectedShadowInfo->DependentView);
+
+				{
+					const float DistanceSquared = (PrimitiveBounds.Origin - ProjectedShadowInfo->DependentView->GetShadowViewMatrices().GetViewOrigin()).SizeSquared();
+					const float LODScaleSquared = FMath::Square(ProjectedShadowInfo->DependentView->LODDistanceFactor);
+					bScreenSpaceSizeCulled = (FMath::Square(PrimitiveBounds.SphereRadius) < FMath::Square(MinScreenRadiusForShadowCaster) * DistanceSquared * LODScaleSquared) ||
+						IsScreenSizeCulled(*ProjectedShadowInfo->DependentView, PrimitiveBounds, TaskData.MinScreenBoundsRadiusSquared);
+				}
 
 				bool bShadowRelevance = true;
 
@@ -6171,7 +6115,7 @@ struct FGatherShadowPrimitivesPacket : public FSceneRenderingAllocatorObject<FGa
 				}
 				else if (ProjectedShadowInfo->CacheMode == SDCM_CSMScrolling)
 				{
-					const FCachedShadowMapData& CachedShadowMapData = TaskData.CSMScene.GetCachedShadowMapDataRef(LightSceneInfo.Id, ProjectedShadowInfo->CascadeSettings.ShadowSplitIndex);
+					const FCachedShadowMapData& CachedShadowMapData = CSMShadowScene.GetCachedShadowMapDataRef(LightSceneInfo.Id, ProjectedShadowInfo->CascadeSettings.ShadowSplitIndex);
 
 					// if the mesh is dynamic or a new added mesh, it should cast csm.
 					bShadowRelevance = PrimitiveProxy->IsMeshShapeOftenMoving() || !CachedShadowMapData.StaticShadowSubjectPersistentPrimitiveIdMap[PrimitiveSceneInfo->GetSceneDataId().Index];
@@ -6186,7 +6130,7 @@ struct FGatherShadowPrimitivesPacket : public FSceneRenderingAllocatorObject<FGa
 						}
 					}
 				}
-				else if (TaskData.bSeparateDynamicCascades && ProjectedShadowInfo->bDirectionalLight)
+				else if (CVarCSMShadowDepthReuseSeparateDynamic.GetValueOnRenderThread() != 0 && ProjectedShadowInfo->bDirectionalLight)
 				{
 					// Filter subjects based on mobility when this cascade is split into static/dynamic passes
 					if (ShouldSplitCascadeStaticDynamic(ProjectedShadowInfo->CascadeSettings.ShadowSplitIndex, ProjectedShadowInfo->CascadeSettings.bFarShadowCascade))
@@ -6202,17 +6146,23 @@ struct FGatherShadowPrimitivesPacket : public FSceneRenderingAllocatorObject<FGa
 					}
 				}
 
+				// Filter out when inset or capsule shadows are drawn
+				bool bCastsHigherPriorityShadow = FilterForHigherPriorityShadow(TaskData, PrimitiveSceneInfo, PrimitiveProxy);
+
 				if (!bScreenSpaceSizeCulled
 					&& bShadowRelevance
 					&& ProjectedShadowInfo->GetLightSceneInfoCompact().AffectsPrimitive(PrimitiveBounds, PrimitiveProxy)
+					// Include all primitives for movable lights, but only statically shadowed primitives from a light with static shadowing,
+					// Since lights with static shadowing still create per-object shadows for primitives without static shadowing.
+					&& (!LightProxy.HasStaticLighting() || (!LightSceneInfo.IsPrecomputedLightingValid() || LightProxy.UseCSMForDynamicObjects()))
 					// Exclude primitives that will create their own per-object shadow, except when rendering RSMs
-					&& !CastsHigherPriorityShadow()
+					&& (!bCastsHigherPriorityShadow)
 					// Exclude primitives that will create a per-object shadow from a stationary light
-					&& !(Filter.bCreatesStationaryObjectShadows && !PrimitiveProxy->HasStaticLighting())
+					&& !ShouldCreateObjectShadowForStationaryLight(&LightSceneInfo, PrimitiveProxy, true)
 					// Only render shadows from objects that use static lighting during a reflection capture, since the reflection capture doesn't update at runtime
 					&& (!TaskData.bStaticSceneOnly || PrimitiveProxy->HasStaticLighting())
 					// Render dynamic lit objects if CSMForDynamicObjects is enabled.
-					&& (!Filter.bUseCSMForDynamicObjects || !PrimitiveProxy->HasStaticLighting() || TaskData.bMobileAllowStaticCSM))
+					&& (!LightProxy.UseCSMForDynamicObjects() || !PrimitiveProxy->HasStaticLighting() || TaskData.bMobileAllowStaticCSM))
 				{
 					FAddSubjectPrimitiveResult Result;
 					Result.Qword = ProjectedShadowInfo->AddSubjectPrimitive_AnyThread(
@@ -6407,23 +6357,6 @@ struct FGatherShadowPrimitivesPrepareTask
 
 		TaskData.GatherStats.AddDefaulted(TaskData.ViewDependentWholeSceneShadows.Num());
 
-		TaskData.ViewDependentShadowCasterFilters.Reset(TaskData.ViewDependentWholeSceneShadows.Num());
-		for (const FProjectedShadowInfo* ProjectedShadowInfo : TaskData.ViewDependentWholeSceneShadows)
-		{
-			const FLightSceneInfo& LightSceneInfo = ProjectedShadowInfo->GetLightSceneInfo();
-			const FLightSceneProxy& LightProxy = *LightSceneInfo.Proxy;
-			check(ProjectedShadowInfo->DependentView);
-
-			UE::Shadow::FViewDependentShadowCasterFilter& Filter = TaskData.ViewDependentShadowCasterFilters.AddDefaulted_GetRef();
-			Filter.LightDirection = LightProxy.GetDirection();
-			Filter.ViewOrigin = ProjectedShadowInfo->DependentView->GetShadowViewMatrices().GetViewOrigin();
-			Filter.MinScreenRadiusSquared = FMath::Square(GMinScreenRadiusForShadowCaster);
-			Filter.LODScaleSquared = FMath::Square(ProjectedShadowInfo->DependentView->LODDistanceFactor);
-			Filter.bUseCSMForDynamicObjects = LightProxy.UseCSMForDynamicObjects();
-			Filter.bAcceptsCasters = !LightProxy.HasStaticLighting() || !LightSceneInfo.IsPrecomputedLightingValid() || Filter.bUseCSMForDynamicObjects;
-			Filter.bCreatesStationaryObjectShadows = UE::Shadow::ShouldLightCreateObjectShadowsForStationaryLight(&LightSceneInfo);
-		}
-
 		if (TaskData.bUseOctreeForShadowCulling)
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_ShadowSceneOctreeTraversal);
@@ -6548,7 +6481,7 @@ void FSceneRenderer::BeginGatherShadowPrimitives(FDynamicShadowsTaskData* TaskDa
 		ShadowSetupPrerequisites.AddPrerequisites(ShadowSceneRenderer->GetRendererSetupTask());
 	}
 
-	ShadowSetupPrerequisites.AddPrerequisites(Scene->GetLightPrimitivePairTask());
+	ShadowSetupPrerequisites.AddPrerequisites(Scene->GetCreateLightPrimitiveInteractionsTask());
 	ShadowSetupPrerequisites.AddPrerequisites(Scene->GetCacheMeshDrawCommandsTask());
 
 	// Shadow relevance reads which skinned meshes still draw their cached static meshes.
@@ -7645,8 +7578,6 @@ void FSceneRenderer::CreateDynamicShadows(FDynamicShadowsTaskData& TaskData)
 				return CachedShadowMapsSize;
 			};
 
-			const UE::Shadow::FLightPrimitivePairSceneExtension& LightPrimitivePairs = Scene->GetExtension<UE::Shadow::FLightPrimitivePairSceneExtension>();
-
 			auto LightSceneInfosCompact  = Scene->LightSceneData.LightSceneInfoCompact.GetReadView();
 			for (const FLightSceneInfoCompact& LightSceneInfoCompact : LightSceneInfosCompact )
 			{
@@ -7776,17 +7707,34 @@ void FSceneRenderer::CreateDynamicShadows(FDynamicShadowsTaskData& TaskData)
 							{
 								if (!LightSceneInfo->Proxy->UseVirtualShadowMaps())
 								{
-									// Without stationary-light object shadows, only pairs that request a translucent or inset shadow can create one.
-									const bool bStationaryLightObjectShadows = UE::Shadow::ShouldLightCreateObjectShadowsForStationaryLight(LightSceneInfo);
-									for (const UE::Shadow::FLightPrimitivePair& Pair : LightPrimitivePairs.GetPairs(LightSceneInfo->Id, UE::Shadow::EPairSet::ObjectShadowCasters))
+									const TArray<FLightPrimitiveInteraction*>* InteractionShadowPrimitives = LightSceneInfo->GetInteractionShadowPrimitives();
+
+									if (InteractionShadowPrimitives)
 									{
-										if (!bStationaryLightObjectShadows && Pair.Decision.ObjectShadows == UE::Shadow::EPairObjectShadows::None)
+										const int32 NumPrims = InteractionShadowPrimitives->Num();
+										for (int32 Idx = 0; Idx < NumPrims; ++Idx)
 										{
-											continue;
+											SetupInteractionShadows(TaskData, (*InteractionShadowPrimitives)[Idx], VisibleLightInfo, bStaticSceneOnly, ViewDependentWholeSceneShadows, PreShadows);
+										}
+									}
+									else
+									{
+										// Look for individual primitives with a dynamic shadow.
+										for (FLightPrimitiveInteraction* Interaction = LightSceneInfo->GetDynamicInteractionOftenMovingPrimitiveList();
+											Interaction;
+											Interaction = Interaction->GetNextPrimitive()
+											)
+										{
+											SetupInteractionShadows(TaskData, Interaction, VisibleLightInfo, bStaticSceneOnly, ViewDependentWholeSceneShadows, PreShadows);
 										}
 
-										FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene->GetPrimitiveSceneInfo(Pair.Primitive);
-										SetupInteractionShadows(TaskData, LightSceneInfo, PrimitiveSceneInfo, Pair.Decision, VisibleLightInfo, bStaticSceneOnly, ViewDependentWholeSceneShadows, PreShadows);
+										for (FLightPrimitiveInteraction* Interaction = LightSceneInfo->GetDynamicInteractionStaticPrimitiveList();
+											Interaction;
+											Interaction = Interaction->GetNextPrimitive()
+											)
+										{
+											SetupInteractionShadows(TaskData, Interaction, VisibleLightInfo, bStaticSceneOnly, ViewDependentWholeSceneShadows, PreShadows);
+										}
 									}
 								}
 							}

@@ -126,11 +126,6 @@ namespace UE::Renderer::RDGEndpoints
 	class FResourceEndpointProvider;
 }
 
-namespace UE::Shadow
-{
-	struct FPairDecision;
-}
-
 // Forward declarations.
 class FScene;
 class FSceneViewState;
@@ -2606,29 +2601,24 @@ protected:
 
 	/** Finds a matching cached preshadow, if one exists. */
 	TRefCountPtr<FProjectedShadowInfo> GetCachedPreshadow(
-		const FLightSceneInfo* LightSceneInfo,
-		const FPrimitiveSceneInfo* PrimitiveSceneInfo,
+		const FLightPrimitiveInteraction* InParentInteraction,
 		const FProjectedShadowInitializer& Initializer,
 		const FBoxSphereBounds& Bounds,
 		uint32 InResolutionX);
 
-	/** Creates a per object projected shadow for the given light-primitive pair. */
+	/** Creates a per object projected shadow for the given interaction. */
 	void CreatePerObjectProjectedShadow(
 		FDynamicShadowsTaskData& TaskData,
-		FLightSceneInfo* LightSceneInfo,
-		FPrimitiveSceneInfo* PrimitiveSceneInfo,
-		UE::Shadow::FPairDecision PairDecision,
+		FLightPrimitiveInteraction* Interaction,
 		bool bCreateTranslucentObjectShadow,
 		bool bCreateInsetObjectShadow,
 		const TArray<FProjectedShadowInfo*, SceneRenderingAllocator>& ViewDependentWholeSceneShadows,
 		TArray<FProjectedShadowInfo*, SceneRenderingAllocator>& OutPreShadows);
 
-	/** Creates the per-object shadows of the given light-primitive pair. */
+	/** Creates shadows for the given interaction. */
 	void SetupInteractionShadows(
 		FDynamicShadowsTaskData& TaskData,
-		FLightSceneInfo* LightSceneInfo,
-		FPrimitiveSceneInfo* PrimitiveSceneInfo,
-		UE::Shadow::FPairDecision PairDecision,
+		FLightPrimitiveInteraction* Interaction,
 		FVisibleLightInfo& VisibleLightInfo,
 		bool bStaticSceneOnly,
 		const TArray<FProjectedShadowInfo*, SceneRenderingAllocator>& ViewDependentWholeSceneShadows,

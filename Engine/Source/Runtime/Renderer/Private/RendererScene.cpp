@@ -147,7 +147,6 @@
 
 #include "VirtualShadowMaps/VirtualShadowMapCacheManager.h"
 #include "Shadows/ShadowScene.h"
-#include "Shadows/LightPrimitivePairSceneExtension.h"
 #include "VariableRateShadingImageManager.h"
 #include "StateStream/StateStreamPrimitiveUtils.h"
 #include "StateStream/StateStreamRenderInterface.h"
@@ -581,6 +580,7 @@ SIZE_T FScene::GetSizeBytes() const
 		+ GetExtension<FStaticMeshSceneExtension>().GetAllocatedSize()
 		+ GetExtension<FHeightFogSceneExtension>().GetAllocatedSize()
 		+ GetExtension<FWindSceneExtension>().GetAllocatedSize()
+		+ LocalShadowCastingLightOctree.GetSizeBytes()
 		+ GetExtension<FPrimitiveOctreeExtension>().GetAllocatedSize();
 }
 
@@ -665,6 +665,7 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 ,	GPUScene(*this)
 ,	PreshadowCacheLayout(0, 0, 0, 0, false)
 ,	PrecomputedVisibilityHandler(NULL)
+,	LocalShadowCastingLightOctree(FVector::ZeroVector, UE_OLD_HALF_WORLD_MAX)
 ,	bRequiresHitProxies(bInRequiresHitProxies)
 ,	bIsEditorScene(bInIsEditorScene)
 ,	NumUncachedStaticLightingInteractions(0)
@@ -1834,11 +1835,12 @@ void FScene::UpdateLightTransform_RenderThread(SceneData::FLightId SceneLightId,
 
 	// This is called without a valid ID when the update is fused with an 'add' command (saves redundant scene updates to do the update first)
 	const bool bHasId = SceneLightId.IsValid();
+	// Don't Update Primitive Interactions for directional lights
+	const bool bUpdatePrimitiveInteractions = bHasId && (LightSceneData.LightSceneInfoCompact[SceneLightId].LightType != LightType_Directional);
 
 	// Invalidate the path tracer if the transform actually changed
 	// NOTE: Position is derived from the Matrix, so there is no need to check it separately
-	const bool bTransformChanged = !LightToWorld.Equals(LightSceneInfo->Proxy->LightToWorld, SMALL_NUMBER);
-	if (bTransformChanged)
+	if (!LightToWorld.Equals(LightSceneInfo->Proxy->LightToWorld, SMALL_NUMBER))
 	{
 		InvalidatePathTracedOutput();
 	}
@@ -1855,10 +1857,58 @@ void FScene::UpdateLightTransform_RenderThread(SceneData::FLightId SceneLightId,
 		LightSceneData.LightSceneInfoCompact.GetWriteReference(SceneLightId).Init(LightSceneInfo);
 		LightSceneData.TransformDirty.MarkDirty(SceneLightId);
 
-		// Local light pairs depend on the transform and the radius, which can change with the same transform.
-		if (LightSceneData.LightSceneInfoCompact[SceneLightId].LightType != LightType_Directional)
+		if (bUpdatePrimitiveInteractions && DoesPlatformNeedLocalLightPrimitiveInteraction(GetShaderPlatform()))
 		{
-			GetExtension<UE::Shadow::FLightPrimitivePairSceneExtension>().UpdateLightTransform(*LightSceneInfo, bTransformChanged);
+			using PrimitiveSceneInfoSet = TSet<const FPrimitiveSceneInfo*, DefaultKeyFuncs<const FPrimitiveSceneInfo*>, SceneRenderingSetAllocator>;
+			PrimitiveSceneInfoSet PrevPrimitivesInBounds;
+
+			TMap<FPrimitiveSceneInfo*, FLightPrimitiveInteraction*, SceneRenderingSetAllocator> PrimitivesToInteractions;
+			for (FLightPrimitiveInteraction* Interaction = LightSceneInfo->GetDynamicInteractionOftenMovingPrimitiveList();
+				Interaction;
+				Interaction = Interaction->GetNextPrimitive()
+				)
+			{
+				PrevPrimitivesInBounds.Add(Interaction->GetPrimitiveSceneInfo());
+				PrimitivesToInteractions.Add(Interaction->GetPrimitiveSceneInfo(), Interaction);
+			}
+
+			for (FLightPrimitiveInteraction* Interaction = LightSceneInfo->GetDynamicInteractionStaticPrimitiveList();
+				Interaction;
+				Interaction = Interaction->GetNextPrimitive()
+				)
+			{
+				PrevPrimitivesInBounds.Add(Interaction->GetPrimitiveSceneInfo());
+				PrimitivesToInteractions.Add(Interaction->GetPrimitiveSceneInfo(), Interaction);
+			}
+
+			PrimitiveSceneInfoSet CurrentPrimitivesInBounds;
+			const FLightSceneInfoCompact& LightSceneInfoCompact = LightSceneData.LightSceneInfoCompact[SceneLightId];
+
+			if (LightSceneInfo->OctreeId.IsValidId())
+			{
+				// Re-add the light to the octree after transform update.
+				LocalShadowCastingLightOctree.RemoveElement(LightSceneInfo->OctreeId);
+				LightSceneInfo->OctreeId = FOctreeElementId2();
+				LocalShadowCastingLightOctree.AddElement(LightSceneInfoCompact);
+			}
+
+			GetExtension<FPrimitiveOctreeExtension>().Octree.GetReadView()->FindElementsWithBoundsTest(LightSceneInfo->GetBoundingBox(), [&LightSceneInfoCompact, &CurrentPrimitivesInBounds, this](const FPrimitiveSceneInfoCompact& PrimitiveSceneInfoCompact)
+				{
+					CurrentPrimitivesInBounds.Add(PrimitiveSceneInfoCompact.PrimitiveSceneInfo);
+				});
+
+			PrimitiveSceneInfoSet PrimitivesToBeRemoved = PrevPrimitivesInBounds.Difference(CurrentPrimitivesInBounds);
+			PrimitiveSceneInfoSet PrimitivesToAdd = CurrentPrimitivesInBounds.Difference(PrevPrimitivesInBounds);
+
+			for (const FPrimitiveSceneInfo* PrimitiveToRemove : PrimitivesToBeRemoved)
+			{
+				FLightPrimitiveInteraction::Destroy(PrimitivesToInteractions[PrimitiveToRemove]);
+			}
+
+			for (const FPrimitiveSceneInfo* PrimitiveToAdd : PrimitivesToAdd)
+			{
+				LightSceneInfo->CreateLightPrimitiveInteraction(LightSceneInfoCompact, FPrimitiveSceneInfoCompact(PrimitiveData, PrimitiveToAdd->GetSceneDataId()));
+			}
 		}
 	}
 }
@@ -1966,10 +2016,50 @@ FRHIUniformBuffer* FScene::GetSpeedTreeUniformBuffer(const FVertexFactory* Verte
  */
 void FScene::GetRelevantLights_RenderThread( const FPrimitiveSceneProxy* PrimitiveSceneProxy, TArray<const FLightSceneProxy*> &OutRelevantLights ) const
 {
-	GetExtension<UE::Shadow::FLightPrimitivePairSceneExtension>().ForEachInteractingLight(*PrimitiveSceneProxy->GetPrimitiveSceneInfo(), [&OutRelevantLights](const FLightSceneInfo& Light)
+	if (ShouldSkipNaniteLPIs(GetShaderPlatform()) && PrimitiveSceneProxy->IsNaniteMesh())
 	{
-		OutRelevantLights.Add(Light.Proxy);
-	});
+		if (PrimitiveSceneProxy->GetLightingChannelMask() != 0)
+		{
+			const FBoxSphereBounds& Bounds = PrimitiveSceneProxy->GetBounds();
+			// Legacy build as this path does not neccesarily occur when the scene has set up the primitive data.
+			FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneProxy->PrimitiveSceneInfo;
+			FPrimitiveSceneInfoCompact PrimitiveSceneInfoCompact;
+			PrimitiveSceneInfoCompact.Bounds = FCompactBoxSphereBounds(Bounds);
+			PrimitiveSceneInfoCompact.PrimitiveSceneInfo = PrimitiveSceneInfo;
+			PrimitiveSceneInfoCompact.Proxy = PrimitiveSceneInfo->Proxy;
+			PrimitiveSceneInfoCompact.MinDrawDistance = PrimitiveSceneProxy->GetMinDrawDistance();
+			PrimitiveSceneInfoCompact.MaxDrawDistance = PrimitiveSceneProxy->GetMaxDrawDistance();
+			PrimitiveSceneInfoCompact.PrimitiveFlagsCompact = FPrimitiveFlagsCompact(PrimitiveSceneProxy);
+			PrimitiveSceneInfoCompact.ScenePrimitiveId = PrimitiveSceneInfo->GetSceneDataId();
+
+			auto TestAddLight = [&](const FLightSceneInfoCompact& LightSceneInfoCompact)
+			{
+				if (LightSceneInfoCompact.LightSceneInfo->ShouldCreateLightPrimitiveInteraction(LightSceneInfoCompact, PrimitiveSceneInfoCompact))
+				{
+					OutRelevantLights.Add( LightSceneInfoCompact.LightSceneInfo->Proxy);
+				}
+			};
+
+			if(DoesPlatformNeedLocalLightPrimitiveInteraction(GetShaderPlatform()))
+			{
+				// Find local lights that affect the primitive in the light octree.
+				LocalShadowCastingLightOctree.FindElementsWithBoundsTest(Bounds.GetBox(), TestAddLight);
+			}
+			// Also loop through non-local (directional) shadow-casting lights
+			auto LightSceneInfosCompact = LightSceneData.LightSceneInfoCompact.GetReadView();
+			for (SceneData::FLightId SceneLightId : DirectionalShadowCastingLightIDs)
+			{
+				TestAddLight(LightSceneInfosCompact[SceneLightId]);
+			}
+		}
+	}
+	else
+	{
+		for( const FLightPrimitiveInteraction* Interaction = PrimitiveSceneProxy->GetPrimitiveSceneInfo()->LightList; Interaction; Interaction=Interaction->GetNextLight() )
+		{
+			OutRelevantLights.Add( Interaction->GetLight()->Proxy);
+		}
+	}
 }
 
 /**
@@ -2388,44 +2478,45 @@ void FScene::ComputeEarlyZPassMode(ERHIFeatureLevel::Type InFeatureLevel, EDepth
 
 void FScene::DumpUnbuiltLightInteractions( FOutputDevice& Ar ) const
 {
+	FlushRenderingCommands();
+
 	TSet<FString> LightsWithUnbuiltInteractions;
 	TSet<FString> PrimitivesWithUnbuiltInteractions;
 
-	// The pairs are evaluated on the render thread (proxy relevance), the component names on the game thread.
-	TSet<const UPrimitiveComponent*> PrimitiveComponentsWithUnbuiltInteractions;
-	ENQUEUE_RENDER_COMMAND(DumpUnbuiltLightInteractions)([this, &LightsWithUnbuiltInteractions, &PrimitiveComponentsWithUnbuiltInteractions](FRHICommandListImmediate&)
+	// if want to print out all of the lights
+	auto LightSceneInfosCompact = LightSceneData.LightSceneInfoCompact.GetReadView();
+	for(const FLightSceneInfoCompact& LightCompactInfo : LightSceneInfosCompact)
 	{
-		const UE::Shadow::FLightPrimitivePairSceneExtension& LightPrimitivePairs = GetExtension<UE::Shadow::FLightPrimitivePairSceneExtension>();
-		for (const FLightSceneInfoCompact& LightCompactInfo : LightSceneData.LightSceneInfoCompact.GetReadView())
+		FLightSceneInfo* LightSceneInfo = LightCompactInfo.LightSceneInfo;
+
+		bool bLightHasUnbuiltInteractions = false;
+
+		for(FLightPrimitiveInteraction* Interaction = LightSceneInfo->GetDynamicInteractionOftenMovingPrimitiveList();
+			Interaction;
+			Interaction = Interaction->GetNextPrimitive())
 		{
-			FLightSceneInfo* LightSceneInfo = LightCompactInfo.LightSceneInfo;
-			if (!LightPrimitivePairs.HasLight(LightSceneInfo->Id))
+			if (Interaction->IsUncachedStaticLighting())
 			{
-				continue;
-			}
-
-			bool bLightHasUnbuiltInteractions = false;
-			for (const UE::Shadow::FLightPrimitivePair& Pair : LightPrimitivePairs.GetPairs(LightSceneInfo->Id, UE::Shadow::EPairSet::All))
-			{
-				if (EnumHasAnyFlags(Pair.Decision.Status, UE::Shadow::EPairStatus::UnbuiltShadow))
-				{
-					bLightHasUnbuiltInteractions = true;
-					PrimitiveComponentsWithUnbuiltInteractions.Add(GetPrimitiveSceneInfo(Pair.Primitive)->GetComponentForDebugOnly());
-				}
-			}
-
-			if (bLightHasUnbuiltInteractions)
-			{
-				LightsWithUnbuiltInteractions.Add(LightSceneInfo->Proxy->GetOwnerNameOrLabel());
+				bLightHasUnbuiltInteractions = true;
+				PrimitivesWithUnbuiltInteractions.Add(Interaction->GetPrimitiveSceneInfo()->GetComponentForDebugOnly()->GetFullName());
 			}
 		}
-	});
 
-	FlushRenderingCommands();
+		for(FLightPrimitiveInteraction* Interaction = LightSceneInfo->GetDynamicInteractionStaticPrimitiveList();
+			Interaction;
+			Interaction = Interaction->GetNextPrimitive())
+		{
+			if (Interaction->IsUncachedStaticLighting())
+			{
+				bLightHasUnbuiltInteractions = true;
+				PrimitivesWithUnbuiltInteractions.Add(Interaction->GetPrimitiveSceneInfo()->GetComponentForDebugOnly()->GetFullName());
+			}
+		}
 
-	for (const UPrimitiveComponent* Component : PrimitiveComponentsWithUnbuiltInteractions)
-	{
-		PrimitivesWithUnbuiltInteractions.Add(Component->GetFullName());
+		if (bLightHasUnbuiltInteractions)
+		{
+			LightsWithUnbuiltInteractions.Add(LightSceneInfo->Proxy->GetOwnerNameOrLabel());
+		}
 	}
 
 	Ar.Logf( TEXT( "DumpUnbuiltLightIteractions" ) );
@@ -2545,7 +2636,7 @@ void FScene::ApplyWorldOffset_RenderThread(FRHICommandListBase& RHICmdList, cons
 		Light.LightSceneInfo->Proxy->ApplyWorldOffset(InOffset);
 	}
 
-	GetExtension<UE::Shadow::FLightPrimitivePairSceneExtension>().ApplyWorldOffset(InOffset);
+	LocalShadowCastingLightOctree.ApplyOffset(InOffset, /*bGlobalOctee*/ true);
 
 	// Cached preshadows
 	for (auto It = CachedPreshadows.CreateIterator(); It; ++It)
@@ -2977,6 +3068,8 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 			if (QueueAddToScene(ScenePrimitiveId))
 			{
+				PrimitiveSceneInfo->RemoveFromLightPrimitiveInteractionList();
+
 				if (bUpdateStaticDrawLists)
 				{
 					QueueAddStaticMeshes(PrimitiveSceneInfo);
@@ -3027,7 +3120,10 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				// Re-cache if instance count changed & it is not promising to get instance count from the Scene OR it is Nanite (which does not have MDCs anyway and is GPU-Driven)
 				|| (bInstanceDataAllocationChanged && !PrimitiveSceneProxy->DoesMeshBatchesUseSceneInstanceCount() && !PrimitiveSceneProxy->IsNaniteMesh());
 
-			QueueAddToScene(ScenePrimitiveId);
+			if (QueueAddToScene(ScenePrimitiveId))
+			{
+				PrimitiveSceneInfo->RemoveFromLightPrimitiveInteractionList();
+			}
 
 			// If it was not queued to add the static meshes, do so now (this may happen if e.g., a transform update happened in the same frame)
 			if (bUpdateStaticDrawLists)
@@ -3229,7 +3325,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	}
 
 	{
-		auto LightPrimitivePairTaskParameters = LightSceneData.MakeParameters()
+		auto LPITaskParameters = LightSceneData.MakeParameters()
 			.Read(LightSceneData.LightSceneInfoCompact)
 			.Read(PrimitiveData.SceneInfos)
 			.Read(PrimitiveData.PrimitiveSceneProxies)
@@ -3237,33 +3333,57 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			.Read(PrimitiveData.PrimitiveFlagsCompact)
 			.Read(PrimitiveData.PendingAddToScene);
 
-		UE::Shadow::FLightPrimitivePairSceneExtension& LightPrimitivePairs = GetExtension<UE::Shadow::FLightPrimitivePairSceneExtension>();
-		if (LightPrimitivePairs.ShouldRequestStaticMeshUpdates())
+		if (MobileRequiresStaticMeshUpdateOnLocalLightChange(GetShaderPlatform()))
 		{
-			// A new mobile local light pair requests a static mesh update.
-			LightPrimitivePairTaskParameters.Write(PrimitiveData.PrimitivesNeedingStaticMeshUpdate);
+			// Only on this path can interaction creation reach RequestStaticMeshUpdate.
+			LPITaskParameters.Write(PrimitiveData.PrimitivesNeedingStaticMeshUpdate);
 		}
 
-		LightPrimitivePairTask = SceneData::AddSetupTask(GraphBuilder, LightPrimitivePairTaskParameters, { .bCondition = EnumHasAnyFlags(Parameters.AsyncOps, EUpdateAllPrimitiveSceneInfosAsyncOps::CreateLightPrimitiveInteractions) }, [this, &LightPrimitivePairs]
+		CreateLightPrimitiveInteractionsTask = SceneData::AddSetupTask(GraphBuilder, LPITaskParameters, { .bCondition = EnumHasAnyFlags(Parameters.AsyncOps, EUpdateAllPrimitiveSceneInfosAsyncOps::CreateLightPrimitiveInteractions) }, [this]
 		{
-			SCOPED_NAMED_EVENT(UpdateLightPrimitivePairs, FColor::Emerald);
+			SCOPED_NAMED_EVENT(CreateLightPrimitiveInteractions, FColor::Emerald);
+
+			bool bSkipNaniteLPIs = ShouldSkipNaniteLPIs(GetShaderPlatform());
+			const bool bNeedLocalLightLPIs = DoesPlatformNeedLocalLightPrimitiveInteraction(GetShaderPlatform());
+
+			auto LightSceneInfoCompactView = LightSceneData.LightSceneInfoCompact.GetReadView();
 
 			auto Filter = PrimitiveData.MakeFilter()
 				.Dirty(PrimitiveData.PendingAddToScene);
 
-			// Primitives without a lighting channel are not members. Moved members keep the pairs they still form.
 			for (SceneData::FPrimitiveId Id : PrimitiveData.GetIdView(Filter))
 			{
 				FPrimitiveSceneInfo& PrimitiveSceneInfo = GetPrimitiveSceneInfoChecked(Id);
-				if (LightPrimitivePairs.HasPrimitive(Id))
+				FPrimitiveSceneProxy* Proxy = PrimitiveSceneInfo.Proxy;
+				if (Proxy->GetLightingChannelMask() != 0)
 				{
-					LightPrimitivePairs.UpdatePrimitive(PrimitiveSceneInfo);
-				}
-				else if (PrimitiveSceneInfo.Proxy->GetLightingChannelMask() != 0)
-				{
-					LightPrimitivePairs.AddPrimitive(PrimitiveSceneInfo);
+					// Don't create LPIs for Nanite
+					// TODO: reformulate as part of the Filter
+					if (bSkipNaniteLPIs && Proxy->IsNaniteMesh())
+					{
+						continue;
+					}
+
+					const FBoxSphereBounds& Bounds = Proxy->GetBounds();
+					const FPrimitiveSceneInfoCompact PrimitiveSceneInfoCompact(PrimitiveData, Id);
+
+					if (bNeedLocalLightLPIs)
+					{
+						// Find local lights that affect the primitive in the light octree.
+						LocalShadowCastingLightOctree.FindElementsWithBoundsTest(Bounds.GetBox(), [&PrimitiveSceneInfoCompact](const FLightSceneInfoCompact& LightSceneInfoCompact)
+						{
+							LightSceneInfoCompact.LightSceneInfo->CreateLightPrimitiveInteraction(LightSceneInfoCompact, PrimitiveSceneInfoCompact);
+						});
+					}
+					// Also loop through non-local (directional) shadow-casting lights
+					for (auto LightID : DirectionalShadowCastingLightIDs)
+					{
+						const FLightSceneInfoCompact& LightSceneInfoCompact = LightSceneInfoCompactView[LightID];
+						LightSceneInfoCompact.LightSceneInfo->CreateLightPrimitiveInteraction(LightSceneInfoCompact, PrimitiveSceneInfoCompact);
+					}
 				}
 			}
+
 		});
 	}
 
@@ -3279,7 +3399,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		Nanite::GRayTracingManager.PostSceneUpdate(GraphBuilder);
 	}
 #endif
-	CacheMeshDrawCommandsTask = StaticMeshExtension.LaunchCacheMeshDrawCommandsTask(GraphBuilder, { AddStaticMeshesTask, IsMobilePlatform(GetShaderPlatform()) ? LightPrimitivePairTask : UE::Tasks::FTask() }, bAsyncCacheMeshDrawCommands);
+	CacheMeshDrawCommandsTask = StaticMeshExtension.LaunchCacheMeshDrawCommandsTask(GraphBuilder, { AddStaticMeshesTask, IsMobilePlatform(GetShaderPlatform()) ? CreateLightPrimitiveInteractionsTask : UE::Tasks::FTask() }, bAsyncCacheMeshDrawCommands);
 
 #if RHI_RAYTRACING
 	if (RayTracingSceneExtension != nullptr && IsRayTracingEnabled(GetShaderPlatform()))

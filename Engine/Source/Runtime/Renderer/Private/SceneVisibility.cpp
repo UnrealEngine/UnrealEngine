@@ -5529,7 +5529,7 @@ void FSceneRenderer::PreVisibilityFrameSetup(FRDGBuilder& GraphBuilder)
 		if (EditorSceneData)
 		{
 			check(Scene);
-			Scene->WaitForLightPrimitivePairTask();
+			Scene->WaitForCreateLightPrimitiveInteractionsTask();
 
 			const auto SceneInfos = Scene->PrimitiveData.SceneInfos.GetReadView();
 			const auto SelectedFilter = Scene->PrimitiveData.MakeFilter()
