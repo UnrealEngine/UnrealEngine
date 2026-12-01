@@ -7,6 +7,7 @@
 #include "DNACommon.h"
 
 class IDNAReader;
+struct FMeshDescription;
 class USkeletalMesh;
 class UObject;
 class FDNAToSkelMeshMap;
@@ -239,8 +240,29 @@ namespace UE::MetaHuman
 			TArray<FMatrix44f> BodyJoints;
 			TArray<FVector3f> CombinedVertices;
 		};
-		// Snapshots combined-mesh joints and vertices into value-owned inputs; a missing LOD0 description logs a warning and returns empty arrays.
-		FNeckAdaptInputs SnapshotNeckAdaptInputs(USkeletalMesh* InCombinedHeadBodyMesh, TSharedRef<IDNAReader> InCombinedArchetypeDna);
+		// Reads combined LOD N for face DNA LODs 2*N and 2*N+1, with rows in mesh iteration order
+		// (the head prefix is already in even-face-LOD DNA order) and columns in combined-DNA joint order.
+		// InHeadMeshIndexPerLOD comes from FMetaHumanCharacterIdentity::GetHeadMeshIndicesForSkinWeightUpdate for InFaceDna; a body LOD
+		// whose face LODs have no head mesh gets an empty block. A missing DNA bone, LOD0 head mesh, required source LOD or short head
+		// prefix rejects with empty output; extra mesh-bone influences are dropped.
+		bool BuildCombinedSkinWeightsFromMesh(USkeletalMesh* InCombinedHeadBodyMesh, const IDNAReader& InCombinedArchetypeDna, const IDNAReader& InFaceDna, TConstArrayView<int32> InHeadMeshIndexPerLOD, TArray<TPair<int32, TArray<FFloatTriplet>>>& OutWeights);
+		// Stages head weights and section bone maps for the requested skeletal LOD before applying them. Failure leaves the mesh unchanged.
+		// Call MapJoints on InDnaMap first; the caller synchronizes the MeshDescription and rebuilds afterward.
+		bool TryWriteSkinWeightsFromDna(USkeletalMesh* InSkelMesh, const FDNAToSkelMeshMap& InDnaMap, const IDNAReader& InDna, int32 InDnaMeshIndex, int32 InLODIndex);
+		// Writes the head weights of every skeletal LOD that the DNA map, the DNA and InHeadMeshIndexPerLOD (from
+		// FMetaHumanCharacterIdentity::GetHeadMeshIndicesForSkinWeightUpdate) also have. A LOD without a head mesh keeps its weights,
+		// as the body weight transfer leaves it unchanged in the DNA. Returns false, with the mesh unchanged, only when LOD0 fails; a
+		// failed later LOD is logged and keeps its weights. Same preconditions as TryWriteSkinWeightsFromDna.
+		bool TryWriteHeadSkinWeightsFromDnaForAllLODs(USkeletalMesh* InSkelMesh, const FDNAToSkelMeshMap& InDnaMap, const IDNAReader& InDna, TConstArrayView<int32> InHeadMeshIndexPerLOD);
+		// Blends and snaps fixed-body neck weights into the face, writes the weights of every face LOD, and rebuilds the mesh/map.
+		// Does not replace attached DNA, positions, or bind pose; no delegate is broadcast.
+		bool TransferCombinedBodySkinWeightsToFace(const FIdentityModels& InIdentityModels, TNotNull<USkeletalMesh*> InCombinedHeadBodyMesh, TSharedRef<IDNAReader> InCombinedArchetypeDna, const FFaceState& InFaceState, TNotNull<USkeletalMesh*> InFaceMesh, TSharedRef<FDNAToSkelMeshMap> InFaceDnaMap);
+		// DNA-side counterpart of TransferCombinedBodySkinWeightsToFace for a face DNA with its own skin weights (e.g. an autorig):
+		// blends the combined mesh's neck weights into them and snaps the seam. Returns the updated DNA, or null on failure.
+		TSharedPtr<IDNAReader> UpdateFaceDnaSkinWeightsFromCombinedMesh(const FIdentityModels& InIdentityModels, TNotNull<USkeletalMesh*> InCombinedHeadBodyMesh, TSharedRef<IDNAReader> InCombinedArchetypeDna, const FFaceState& InFaceState, TSharedRef<IDNAReader> InFaceDna);
+		// Snapshots targets in face-model space and mesh vertex order; the combined mesh head prefix must already be
+		// in face-DNA order. Unavailable inputs, a short head prefix or nonfinite positions return empty arrays.
+		FNeckAdaptInputs SnapshotNeckAdaptInputs(USkeletalMesh* InCombinedHeadBodyMesh, TSharedRef<IDNAReader> InCombinedArchetypeDna, EMetaHumanCharacterOrientation InOrientation, const IDNAReader* InFaceDna);
 		// Returns a new face state from the snapshot without mutating the input state, meshes, or delegates.
 		TSharedRef<FFaceState> AdaptNeckState(const FFaceState& InFaceState, const FNeckAdaptInputs& InInputs);
 

@@ -429,6 +429,28 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 			Tool->PostEditUndo();
 			TestEventSequence(TEXT("PostEditUndo fires OnCommitted despite the failed reconcile"), Recorder, { EEvent::Committed });
 		});
+
+		It("Autorig on an uninitialized tool is rejected with a reason", [this]()
+		{
+			UMetaHumanSkeletalMeshEditTool* Tool = NewObject<UMetaHumanSkeletalMeshEditTool>(GetTransientPackage());
+			if (!TestNotNull(TEXT("NewObject creates a tool"), Tool))
+			{
+				return;
+			}
+
+			FRecorder Recorder;
+			Recorder.Observe(Tool);
+
+			FText Reason;
+			TestFalse(TEXT("CanAutorig is false"), Tool->CanAutorig(&Reason));
+			TestFalse(TEXT("CanAutorig gives a reason"), Reason.IsEmpty());
+
+			FText Error;
+			TestFalse(TEXT("Autorig is rejected"), Tool->Autorig({}, &Error));
+			TestFalse(TEXT("Autorig gives an error"), Error.IsEmpty());
+			TestFalse(TEXT("The face is not rigged"), Tool->IsFaceRigged());
+			TestEventSequence(TEXT("A rejected Autorig is silent"), Recorder, {});
+		});
 	});
 
 	Describe("Tool with content", [this]()
@@ -2656,6 +2678,28 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 				Fixture.Tool->OnTargetsInvalidated.Remove(InvalidatedHandle);
 			});
 
+			It("IsFaceRigged follows the committed face DNA", [this]()
+			{
+				if (!SharedModels || !PristineMeshes)
+				{
+					return;
+				}
+
+				FToolFixture Fixture = PrepareToolFixture();
+				if (!Fixture.IsUsable())
+				{
+					return;
+				}
+
+				TestFalse(TEXT("A state-driven face is not rigged"), Fixture.Tool->IsFaceRigged());
+
+				const bool bApplied = Fixture.Tool->ApplyFaceDna(
+					SharedModels->FaceArchetypeDna.ToSharedRef(), ELodUpdateOption::LOD0Only, /*bInUpdateDescendentFaceJoints*/ true);
+				TestTrue(TEXT("The face DNA was applied"), bApplied);
+				TestEqual(TEXT("IsFaceRigged mirrors the committed flag"), Fixture.Tool->IsFaceRigged(), Fixture.Tool->GetCommittedState().bHasFaceDNA);
+				TestTrue(TEXT("A committed face DNA counts as rigged"), Fixture.Tool->IsFaceRigged());
+			});
+
 			It("ApplyBodyDna commits compatible DNA", [this]()
 			{
 				if (!SharedModels || !PristineMeshes)
@@ -2685,6 +2729,153 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 				// exact log cadence would couple this row to that layer's internals.
 				AddExpectedMessage(TEXT("Joint count mismatch"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
 				TestFalse(TEXT("Incompatible body DNA is rejected"), Fixture.Tool->ApplyBodyDna(SharedModels->FaceArchetypeDna.ToSharedRef()));
+			});
+		});
+
+		Describe("Autorig", [this]()
+		{
+			It("Autorig needs a fixed body and leaves a parametric tool untouched", [this]()
+			{
+				if (!SharedModels || !PristineMeshes)
+				{
+					return;
+				}
+
+				FInitializedToolFixture Fixture = PrepareInitializedTool();
+				if (!Fixture.IsUsable())
+				{
+					return;
+				}
+
+				FRecorder Recorder;
+				Recorder.Observe(Fixture.Tool.Get());
+				int32 InvalidationCount = 0;
+				const FDelegateHandle InvalidatedHandle =
+					Fixture.Tool->OnTargetsInvalidated.AddLambda([&InvalidationCount]() { ++InvalidationCount; });
+
+				FText Reason;
+				TestFalse(TEXT("CanAutorig is false without a fixed body"), Fixture.Tool->CanAutorig(&Reason));
+				TestFalse(TEXT("CanAutorig gives a reason"), Reason.IsEmpty());
+				TestFalse(TEXT("Autorig is rejected"), Fixture.Tool->Autorig());
+				TestFalse(TEXT("The face is not rigged"), Fixture.Tool->IsFaceRigged());
+				TestEventSequence(TEXT("A rejected Autorig is silent"), Recorder, {});
+				TestEqual(TEXT("A rejected Autorig does not invalidate targets"), InvalidationCount, 0);
+
+				Fixture.Tool->OnTargetsInvalidated.Remove(InvalidatedHandle);
+			});
+
+			It("Autorig on a fixed body commits the rig and invalidates the face target", [this]()
+			{
+				if (!SharedModels || !PristineMeshes)
+				{
+					return;
+				}
+
+				FInitializedToolFixture Fixture = PrepareInitializedTool(/*bInBodyMeshDrivenByState*/ false);
+				if (!Fixture.IsUsable())
+				{
+					return;
+				}
+
+				// Autorig needs a build with local autorigging and autorig data in the face model, which the test content may lack.
+				FText Reason;
+				if (!Fixture.Tool->CanAutorig(&Reason))
+				{
+					AddInfo(FString::Printf(TEXT("Skipping the Autorig run: %s"), *Reason.ToString()));
+					return;
+				}
+
+				const FSharedBuffer FaceStateBefore = SkelMeshToolTest::SerializeFaceState(*Fixture.Tool->GetFaceState());
+
+				FRecorder Recorder;
+				Recorder.Observe(Fixture.Tool.Get());
+				int32 InvalidationCount = 0;
+				const FDelegateHandle InvalidatedHandle =
+					Fixture.Tool->OnTargetsInvalidated.AddLambda([&InvalidationCount]() { ++InvalidationCount; });
+
+				FText Error;
+				const bool bRigged = Fixture.Tool->Autorig({}, &Error);
+				TestTrue(FString::Printf(TEXT("Autorig succeeds (%s)"), *Error.ToString()), bRigged);
+				TestTrue(TEXT("The face is rigged"), Fixture.Tool->IsFaceRigged());
+				TestFalse(TEXT("The committed face DNA is not empty"), Fixture.Tool->GetCommittedState().FaceDNABuffer.IsEmpty());
+				TestEqual(TEXT("The face target was invalidated once"), InvalidationCount, 1);
+				TestEventSequence(TEXT("A clean tool commits once"), Recorder, { EEvent::Committed });
+				TestTrue(TEXT("The live face state is byte-identical"),
+					SkelMeshToolTest::AreBuffersEqual(FaceStateBefore, SkelMeshToolTest::SerializeFaceState(*Fixture.Tool->GetFaceState())));
+
+				Fixture.Tool->OnTargetsInvalidated.Remove(InvalidatedHandle);
+			});
+
+			It("RemoveFaceRig on an unrigged face is a silent no-op", [this]()
+			{
+				if (!SharedModels || !PristineMeshes)
+				{
+					return;
+				}
+
+				FToolFixture Fixture = PrepareToolFixture();
+				if (!Fixture.IsUsable())
+				{
+					return;
+				}
+
+				FRecorder Recorder;
+				Recorder.Observe(Fixture.Tool.Get());
+				int32 InvalidationCount = 0;
+				const FDelegateHandle InvalidatedHandle =
+					Fixture.Tool->OnTargetsInvalidated.AddLambda([&InvalidationCount]() { ++InvalidationCount; });
+
+				TestFalse(TEXT("RemoveFaceRig is rejected"), Fixture.Tool->RemoveFaceRig());
+				TestEventSequence(TEXT("A rejected RemoveFaceRig is silent"), Recorder, {});
+				TestEqual(TEXT("A rejected RemoveFaceRig does not invalidate targets"), InvalidationCount, 0);
+
+				Fixture.Tool->OnTargetsInvalidated.Remove(InvalidatedHandle);
+			});
+
+			It("A rigged face blocks Autorig until RemoveFaceRig drops the DNA", [this]()
+			{
+				if (!SharedModels || !PristineMeshes)
+				{
+					return;
+				}
+
+				FToolFixture Fixture = PrepareToolFixture();
+				if (!Fixture.IsUsable())
+				{
+					return;
+				}
+
+				TestTrue(TEXT("The face DNA was applied"), Fixture.Tool->ApplyFaceDna(
+					SharedModels->FaceArchetypeDna.ToSharedRef(), ELodUpdateOption::LOD0Only, /*bInUpdateDescendentFaceJoints*/ true));
+				TestTrue(TEXT("The face is rigged"), Fixture.Tool->IsFaceRigged());
+
+				// The rigged check comes before the fixed-body check, so the reason names the rig even on this parametric tool. Build
+				// availability is checked first, so a build without autorigging reports that instead.
+				FText Reason;
+				TestFalse(TEXT("CanAutorig is false while rigged"), Fixture.Tool->CanAutorig(&Reason));
+				if (UMetaHumanSkeletalMeshEditTool::IsAutoriggingAvailable())
+				{
+					TestTrue(TEXT("The reason names the rig"), Reason.ToString().Contains(TEXT("rigged")));
+				}
+
+				FRecorder Recorder;
+				Recorder.Observe(Fixture.Tool.Get());
+				int32 InvalidationCount = 0;
+				const FDelegateHandle InvalidatedHandle =
+					Fixture.Tool->OnTargetsInvalidated.AddLambda([&InvalidationCount]() { ++InvalidationCount; });
+
+				TestTrue(TEXT("RemoveFaceRig succeeds"), Fixture.Tool->RemoveFaceRig());
+				TestFalse(TEXT("The face is not rigged"), Fixture.Tool->IsFaceRigged());
+				TestTrue(TEXT("The committed face DNA is empty"), Fixture.Tool->GetCommittedState().FaceDNABuffer.IsEmpty());
+				TestEqual(TEXT("The face target was invalidated once"), InvalidationCount, 1);
+				TestEventSequence(TEXT("Restoring the body context changes the face state, then a clean tool commits once"), Recorder,
+					{ EEvent::FaceStateChanged, EEvent::Committed });
+
+				Reason = FText::GetEmpty();
+				Fixture.Tool->CanAutorig(&Reason);
+				TestFalse(TEXT("CanAutorig no longer blames the rig"), Reason.ToString().Contains(TEXT("rigged")));
+
+				Fixture.Tool->OnTargetsInvalidated.Remove(InvalidatedHandle);
 			});
 		});
 	});

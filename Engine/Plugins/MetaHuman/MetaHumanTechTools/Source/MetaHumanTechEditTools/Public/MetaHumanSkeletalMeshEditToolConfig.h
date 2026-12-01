@@ -212,6 +212,12 @@ public:
 	/** Returns the filesystem path for a mounted content directory, or empty on invalid input. */
 	FString ResolveDirectory(const FDirectoryPath& InDirectory) const;
 
+	/** Directory FaceIdentityModel is mounted at by the identity model build; empty until a build has mounted it. */
+	const FString& GetMountedFaceIdentityModelDir() const
+	{
+		return MountedFaceModelDir;
+	}
+
 	UE_API virtual void BeginDestroy() override;
 
 #if WITH_EDITOR

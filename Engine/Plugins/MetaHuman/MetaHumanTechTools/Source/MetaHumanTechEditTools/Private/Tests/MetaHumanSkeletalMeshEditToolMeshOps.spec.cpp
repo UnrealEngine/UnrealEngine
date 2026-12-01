@@ -5,6 +5,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "MetaHumanSkeletalMeshEditTool.h"
+#include "MetaHumanSkeletalMeshEditToolConfig.h"
 #include "SkeletalMeshTool/SkeletalMeshToolInternal.h"
 #include "SkeletalMeshEditToolTestUtils.h"
 
@@ -16,8 +17,16 @@
 #include "DNAAssetUserData.h"
 #include "DNAUtils.h"
 #include "SkelMeshDNAUtils.h"
+#include "dna/BinaryStreamWriter.h"
+#include "trio/streams/MemoryStream.h"
+#include "StaticMeshAttributes.h"
+#include "SkeletalMeshAttributes.h"
+#include "ReferenceSkeleton.h"
+#include "BoneWeights.h"
+#include "DNAToSkelMeshMap.h"
 
 #include "Engine/SkeletalMesh.h"
+#include "AnimationRuntime.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "MeshDescription.h"
@@ -60,6 +69,314 @@ BEGIN_DEFINE_SPEC(FMetaHumanSkeletalMeshEditToolMeshOpsSpec,
 	// LODs up to 3. The transient LOD0Only pairing needs only body LOD0 + face LOD1.
 	static constexpr int32 MergeRequiredFaceLods = 8;
 	static constexpr int32 MergeRequiredBodyLods = 4;
+
+	// In-memory DNA fixtures keep skin-weight coverage independent of MetaHuman content/model loading.
+	struct FNeckRemapDnaGeometry
+	{
+		TArray<dna::Position> Positions;
+		TArray<dna::TextureCoordinate> UVs;
+		TArray<dna::VertexLayout> Layouts;
+		TArray<TArray<uint32>> Polygons;
+	};
+
+	// The face geometry is the combined geometry's five-vertex head prefix, in the same vertex order.
+	static FNeckRemapDnaGeometry MakeNeckRemapGeometry(bool bInCombined)
+	{
+		FNeckRemapDnaGeometry Geometry;
+		const FVector2f Coordinates[] = {
+			{0.125f, 0.125f}, {0.375f, 0.125f}, {0.125f, 0.375f},
+			{0.625f, 0.125f}, {0.625f, 0.375f}, {0.75f, 0.75f}, {0.875f, 0.875f}
+		};
+		const int32 VertexCount = bInCombined ? 7 : 5;
+		Geometry.Positions.SetNum(VertexCount);
+		Geometry.UVs.SetNum(VertexCount);
+		Geometry.Layouts.SetNum(VertexCount);
+		for (int32 Index = 0; Index < VertexCount; ++Index)
+		{
+			Geometry.Positions[Index] = {float(Index), float(Index + 10), float(Index + 20)};
+			Geometry.UVs[Index] = {Coordinates[Index].X, Coordinates[Index].Y};
+			Geometry.Layouts[Index] = {uint32(Index), uint32(Index), 0};
+		}
+		Geometry.Polygons = {{0, 1, 2}, {1, 3, 4, 2}};
+		if (bInCombined)
+		{
+			// A body-crossing polygon with an extra head seam UV absent from the standalone face.
+			Geometry.UVs.Add({0.9375f, 0.0625f});
+			Geometry.Layouts.Add({0, 7, 0});
+			Geometry.Polygons.Add({7, 5, 6});
+		}
+		return Geometry;
+	}
+
+	static TSharedPtr<IDNAReader> MakeNeckRemapReader(const FNeckRemapDnaGeometry& InGeometry, const TArray<FString>& InJointNames = TArray<FString>(),
+		const TArray<TArray<float>>& InSkinWeights = TArray<TArray<float>>(),
+		const TArray<TArray<uint16>>& InSkinWeightJointIndices = TArray<TArray<uint16>>(), uint16 InLODCount = 1)
+	{
+		trio::MemoryStream* Stream = trio::MemoryStream::create();
+		dna::BinaryStreamWriter* Writer = dna::BinaryStreamWriter::create(Stream);
+		Writer->setLODCount(InLODCount);
+		Writer->setMeshName(0, "head_lod0_mesh");
+		const uint16 MeshIndex = 0;
+		Writer->setMeshIndices(0, &MeshIndex, 1);
+		Writer->setLODMeshMapping(0, 0);
+		for (uint16 LODIndex = 1; LODIndex < InLODCount; ++LODIndex)
+		{
+			const FString MeshName = FString::Printf(TEXT("head_lod%d_mesh"), LODIndex);
+			Writer->setMeshName(LODIndex, TCHAR_TO_UTF8(*MeshName));
+			Writer->setMeshIndices(LODIndex, &LODIndex, 1);
+			Writer->setLODMeshMapping(LODIndex, LODIndex);
+			Writer->setVertexPositions(LODIndex, InGeometry.Positions.GetData(), FMath::Max(1, InGeometry.Positions.Num() - int32(LODIndex)));
+		}
+		Writer->setVertexPositions(0, InGeometry.Positions.GetData(), InGeometry.Positions.Num());
+		Writer->setVertexTextureCoordinates(0, InGeometry.UVs.GetData(), InGeometry.UVs.Num());
+		const dna::Normal Normal = {0.0f, 0.0f, 1.0f};
+		Writer->setVertexNormals(0, &Normal, 1);
+		Writer->setVertexLayouts(0, InGeometry.Layouts.GetData(), InGeometry.Layouts.Num());
+		for (int32 PolygonIndex = 0; PolygonIndex < InGeometry.Polygons.Num(); ++PolygonIndex)
+		{
+			const TArray<uint32>& Polygon = InGeometry.Polygons[PolygonIndex];
+			Writer->setFaceVertexLayoutIndices(0, PolygonIndex, Polygon.GetData(), Polygon.Num());
+		}
+		for (int32 JointIndex = 0; JointIndex < InJointNames.Num(); ++JointIndex)
+		{
+			Writer->setJointName(JointIndex, TCHAR_TO_UTF8(*InJointNames[JointIndex]));
+		}
+		for (int32 VertexIndex = 0; VertexIndex < InSkinWeights.Num(); ++VertexIndex)
+		{
+			const TArray<float>& Weights = InSkinWeights[VertexIndex];
+			const TArray<uint16>& JointIndices = InSkinWeightJointIndices[VertexIndex];
+			check(Weights.Num() == JointIndices.Num());
+			if (!Weights.IsEmpty())
+			{
+				Writer->setSkinWeightsValues(0, VertexIndex, Weights.GetData(), Weights.Num());
+				Writer->setSkinWeightsJointIndices(0, VertexIndex, JointIndices.GetData(), JointIndices.Num());
+			}
+		}
+		Writer->write();
+		TArray<uint8> Buffer;
+		Buffer.Append(reinterpret_cast<const uint8*>(Stream->mappedData()), int32(Stream->size()));
+		dna::BinaryStreamWriter::destroy(Writer);
+		trio::MemoryStream::destroy(Stream);
+		return LoadDNAFromBuffer(&Buffer, FDNAConfig::Source());
+	}
+
+	static FMeshDescription MakeNeckRemapMesh(const FNeckRemapDnaGeometry& InCombined)
+	{
+		FMeshDescription Mesh;
+		FStaticMeshAttributes Attributes(Mesh);
+		Attributes.Register();
+		TVertexAttributesRef<FVector3f> Positions = Attributes.GetVertexPositions();
+		TVertexInstanceAttributesRef<FVector2f> UVs = Attributes.GetVertexInstanceUVs();
+		UVs.SetNumChannels(1);
+		TArray<FVertexID> Vertices;
+		for (int32 Index = 0; Index < InCombined.Positions.Num(); ++Index)
+		{
+			// Sparse IDs deliberately differ from the iteration ordinals used as skin-weight rows.
+			const FVertexID VertexID(3 + Index * 2);
+			Mesh.CreateVertexWithID(VertexID);
+			Positions[VertexID] = FVector3f(float(Index), float(Index * Index), 0.0f);
+			Vertices.Add(VertexID);
+		}
+		const FPolygonGroupID Group = Mesh.CreatePolygonGroup();
+		auto AddTriangle = [&](uint32 InA, uint32 InB, uint32 InC)
+		{
+			TArray<FVertexInstanceID> Instances;
+			for (uint32 LayoutIndex : {InA, InB, InC})
+			{
+				const dna::VertexLayout& Layout = InCombined.Layouts[LayoutIndex];
+				const FVertexInstanceID Instance = Mesh.CreateVertexInstance(Vertices[Layout.position]);
+				const dna::TextureCoordinate& UV = InCombined.UVs[Layout.textureCoordinate];
+				UVs.Set(Instance, 0, FVector2f(UV.u, 1.0f - UV.v));
+				Instances.Add(Instance);
+			}
+			Mesh.CreateTriangle(Group, Instances);
+		};
+		for (const TArray<uint32>& Polygon : InCombined.Polygons)
+		{
+			for (int32 Index = 1; Index + 1 < Polygon.Num(); ++Index)
+			{
+				AddTriangle(Polygon[0], Polygon[Index], Polygon[Index + 1]);
+			}
+		}
+		return Mesh;
+	}
+
+	struct FLOD0SkinWeightFixture
+	{
+		TStrongObjectPtr<USkeletalMesh> Mesh;
+		TSharedPtr<IDNAReader> Dna;
+		TSharedPtr<FDNAToSkelMeshMap> DnaMap;
+	};
+
+	static FLOD0SkinWeightFixture MakeLOD0SkinWeightFixture(const TArray<TArray<float>>& InSkinWeights,
+		const TArray<TArray<uint16>>& InSkinWeightJointIndices, const TArray<FString>& InJointNames)
+	{
+		FLOD0SkinWeightFixture Fixture;
+		const FNeckRemapDnaGeometry Geometry = MakeNeckRemapGeometry(true);
+		Fixture.Dna = MakeNeckRemapReader(Geometry, InJointNames, InSkinWeights, InSkinWeightJointIndices);
+		if (!Fixture.Dna.IsValid())
+		{
+			return Fixture;
+		}
+
+		Fixture.Mesh.Reset(NewObject<USkeletalMesh>(GetTransientPackage()));
+		{
+			FReferenceSkeletonModifier SkeletonModifier(Fixture.Mesh->GetRefSkeleton(), nullptr);
+			SkeletonModifier.Add(FMeshBoneInfo(FName(TEXT("root")), TEXT("root"), INDEX_NONE), FTransform::Identity);
+			SkeletonModifier.Add(FMeshBoneInfo(FName(TEXT("jointA")), TEXT("jointA"), 0), FTransform::Identity);
+			SkeletonModifier.Add(FMeshBoneInfo(FName(TEXT("jointB")), TEXT("jointB"), 0), FTransform::Identity);
+		}
+
+		FSkeletalMeshModel* ImportedModel = Fixture.Mesh->GetImportedModel();
+		if (!ImportedModel)
+		{
+			return Fixture;
+		}
+		FSkeletalMeshLODModel* LODModel = new FSkeletalMeshLODModel();
+		ImportedModel->LODModels.Add(LODModel);
+		LODModel->NumVertices = 2;
+		LODModel->MeshToImportVertexMap = {0, 1};
+		LODModel->MaxImportVertex = 1;
+		FSkelMeshSection Section;
+		Section.BaseVertexIndex = 0;
+		Section.NumVertices = 2;
+		Section.BoneMap.Add(0); // Both target bones are intentionally missing from the section map.
+		Section.SoftVertices.SetNum(2);
+		for (int32 VertexIndex = 0; VertexIndex < Section.SoftVertices.Num(); ++VertexIndex)
+		{
+			FSoftSkinVertex& Vertex = Section.SoftVertices[VertexIndex];
+			FMemory::Memzero(&Vertex, sizeof(Vertex));
+			Vertex.Position = FVector3f(float(VertexIndex + 1), float(VertexIndex + 2), float(VertexIndex + 3));
+			Vertex.Color = FColor::Black; // Blue zero must not suppress the DNA write.
+			Vertex.InfluenceBones[0] = 0;
+			Vertex.InfluenceWeights[0] = 65535;
+		}
+		LODModel->Sections.Add(MoveTemp(Section));
+
+		Fixture.DnaMap = MakeShared<FDNAToSkelMeshMap>();
+		Fixture.DnaMap->InitBaseMesh(Fixture.Dna.Get(), Fixture.Mesh.Get());
+		Fixture.DnaMap->MapJoints(Fixture.Dna.Get());
+		return Fixture;
+	}
+
+	// Synthetic DNAs list only their head mesh in each LOD, which is what GetHeadMeshIndicesForSkinWeightUpdate resolves for them.
+	static TArray<int32> GetSyntheticHeadMeshIndices(const IDNAReader& InDna)
+	{
+		TArray<int32> HeadMeshIndices;
+		for (uint16 LODIndex = 0; LODIndex < InDna.GetLODCount(); ++LODIndex)
+		{
+			const TArrayView<const uint16> MeshIndices = InDna.GetMeshIndicesForLOD(LODIndex);
+			HeadMeshIndices.Add(MeshIndices.IsEmpty() ? INDEX_NONE : int32(MeshIndices[0]));
+		}
+		return HeadMeshIndices;
+	}
+
+	// A copy of InDna with InLODCount LODs, where every LOD after LOD0 reuses LOD0's mesh list (a custom rig sharing mesh 0).
+	static TSharedPtr<IDNAReader> MakeLODsSharingMesh0Reader(const IDNAReader& InDna, uint16 InLODCount)
+	{
+		trio::MemoryStream* Stream = trio::MemoryStream::create();
+		dna::BinaryStreamWriter* Writer = dna::BinaryStreamWriter::create(Stream);
+		Writer->setFrom(InDna.Unwrap());
+		Writer->setLODCount(InLODCount);
+		for (uint16 LODIndex = 1; LODIndex < InLODCount; ++LODIndex)
+		{
+			Writer->setLODMeshMapping(LODIndex, 0);
+		}
+		Writer->write();
+		TArray<uint8> Buffer;
+		Buffer.Append(reinterpret_cast<const uint8*>(Stream->mappedData()), int32(Stream->size()));
+		dna::BinaryStreamWriter::destroy(Writer);
+		trio::MemoryStream::destroy(Stream);
+		return LoadDNAFromBuffer(&Buffer, FDNAConfig::Source());
+	}
+
+	// Adds a skeletal LOD1 that copies LOD0's sections and vertex mapping.
+	static FSkeletalMeshLODModel* AddLOD1CopyOfLOD0(USkeletalMesh* InMesh, FDNAToSkelMeshMap& InOutDnaMap)
+	{
+		FSkeletalMeshModel* ImportedModel = InMesh->GetImportedModel();
+		FSkeletalMeshLODModel* LOD1 = new FSkeletalMeshLODModel();
+		LOD1->Sections = ImportedModel->LODModels[0].Sections;
+		ImportedModel->LODModels.Add(LOD1);
+		const TArray<int32> MeshMapping = InOutDnaMap.ImportVtxToDNAMeshIndex[0];
+		const TArray<int32> VertexMapping = InOutDnaMap.ImportVtxToDNAVtxIndex[0];
+		InOutDnaMap.ImportVtxToDNAMeshIndex.Add(MeshMapping);
+		InOutDnaMap.ImportVtxToDNAVtxIndex.Add(VertexMapping);
+		return LOD1;
+	}
+
+	static TStrongObjectPtr<USkeletalMesh> MakeCombinedSkinWeightMesh(const FNeckRemapDnaGeometry& InGeometry,
+		const TArray<FName>& InAdditionalBoneNames, bool bInAddExtraInfluence = false)
+	{
+		TStrongObjectPtr<USkeletalMesh> Mesh(NewObject<USkeletalMesh>(GetTransientPackage()));
+		FReferenceSkeletonModifier SkeletonModifier(Mesh->GetRefSkeleton(), nullptr);
+		SkeletonModifier.Add(FMeshBoneInfo(FName(TEXT("root")), TEXT("root"), INDEX_NONE), FTransform::Identity);
+		for (const FName BoneName : InAdditionalBoneNames)
+		{
+			SkeletonModifier.Add(FMeshBoneInfo(BoneName, BoneName.ToString(), 0), FTransform::Identity);
+		}
+
+		FMeshDescription MeshDescription = MakeNeckRemapMesh(InGeometry);
+		FSkeletalMeshAttributes SkeletalAttributes(MeshDescription);
+		SkeletalAttributes.Register();
+		FSkinWeightsVertexAttributesRef SkinWeights = SkeletalAttributes.GetVertexSkinWeights();
+		const int32 JointABone = Mesh->GetRefSkeleton().FindRawBoneIndex(FName(TEXT("jointA")));
+		const int32 JointBBone = Mesh->GetRefSkeleton().FindRawBoneIndex(FName(TEXT("jointB")));
+		const int32 ExtraBone = Mesh->GetRefSkeleton().FindRawBoneIndex(FName(TEXT("extra")));
+		if (JointABone == INDEX_NONE || (bInAddExtraInfluence && ExtraBone == INDEX_NONE))
+		{
+			return TStrongObjectPtr<USkeletalMesh>();
+		}
+
+		UE::AnimationCore::FBoneWeightsSettings WeightSettings;
+		WeightSettings.SetNormalizeType(UE::AnimationCore::EBoneWeightNormalizeType::Always);
+		int32 Ordinal = 0;
+		for (const FVertexID VertexID : MeshDescription.Vertices().GetElementIDs())
+		{
+			const float JointAWeight = 0.2f + 0.01f * Ordinal;
+			TArray<UE::AnimationCore::FBoneWeight> Influences;
+			if (bInAddExtraInfluence && Ordinal == 0)
+			{
+				Influences.Add(UE::AnimationCore::FBoneWeight(JointABone, JointAWeight * 0.8f));
+				Influences.Add(UE::AnimationCore::FBoneWeight(JointBBone, (1.0f - JointAWeight) * 0.8f));
+				Influences.Add(UE::AnimationCore::FBoneWeight(ExtraBone, 0.2f));
+			}
+			else if (JointBBone != INDEX_NONE)
+			{
+				Influences.Add(UE::AnimationCore::FBoneWeight(JointABone, JointAWeight));
+				Influences.Add(UE::AnimationCore::FBoneWeight(JointBBone, 1.0f - JointAWeight));
+			}
+			else
+			{
+				Influences.Add(UE::AnimationCore::FBoneWeight(JointABone, 1.0f));
+			}
+			SkinWeights.Set(VertexID, UE::AnimationCore::FBoneWeights::Create(Influences, WeightSettings));
+			++Ordinal;
+		}
+
+		Mesh->SetNumSourceModels(1);
+		Mesh->CreateMeshDescription(0, MoveTemp(MeshDescription));
+		return Mesh;
+	}
+
+	// Raw LOD0 mesh-order targets. Valid for snapshot coordinate-conversion and purity checks on any mesh with a
+	// complete head prefix; it does not establish that the mesh head is in face-DNA order.
+	bool ReadDirectNeckTargets(USkeletalMesh* InCombined, TArray<FVector3f>& OutTargets)
+	{
+		if (!SharedModels->FaceArchetypeDna.IsValid() || SharedModels->FaceArchetypeDna->GetMeshCount() == 0)
+		{
+			AddError(TEXT("The shared models carry no face archetype DNA mesh 0"));
+			return false;
+		}
+		OutTargets = UE::MetaHuman::SkelMeshToolTest::ReadMeshDescriptionVertices(InCombined, 0);
+		const uint32 HeadCount = SharedModels->FaceArchetypeDna->GetVertexPositionCount(0);
+		if (HeadCount == 0 || HeadCount > uint32(OutTargets.Num()))
+		{
+			AddWarning(FString::Printf(TEXT("SKIPPED: the transient merged fixture has %d vertices, fewer than the %u-vertex face DNA head prefix. Snapshot assertions did not run."),
+				OutTargets.Num(), HeadCount));
+			return false;
+		}
+		return true;
+	}
 
 	/**
 	 * Working face mesh normalized to the archetype state (see the normalization note in the header).
@@ -333,6 +650,641 @@ void FMetaHumanSkeletalMeshEditToolMeshOpsSpec::Define()
 {
 	// Function-scope using directives: unity-build safe. Never put them at file scope.
 	using namespace UE::MetaHuman;
+
+	Describe(TEXT("Combined mesh skin-weight extraction (synthetic DNA and mesh)"), [this]()
+	{
+		It(TEXT("Extracts separate source LODs for paired face LODs and rejects incomplete later LODs"), [this]()
+		{
+			const TSharedPtr<IDNAReader> Combined = MakeNeckRemapReader(MakeNeckRemapGeometry(true), {TEXT("jointA"), TEXT("jointB")});
+			const TSharedPtr<IDNAReader> Face = MakeNeckRemapReader(MakeNeckRemapGeometry(false), {}, {}, {}, 4);
+			const TStrongObjectPtr<USkeletalMesh> MeshOwner = MakeCombinedSkinWeightMesh(MakeNeckRemapGeometry(true), {TEXT("jointB"), TEXT("jointA")});
+			USkeletalMesh* Mesh = MeshOwner.Get();
+			if (!TestValid(TEXT("Combined DNA"), Combined) || !TestValid(TEXT("Four-LOD face DNA"), Face)
+				|| !TestNotNull(TEXT("Combined mesh"), Mesh))
+			{
+				return;
+			}
+
+			TArray<TPair<int32, TArray<FFloatTriplet>>> OutWeights;
+			OutWeights.Emplace(123, TArray<FFloatTriplet>());
+			AddExpectedMessage(TEXT("has no LOD1 mesh description"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+			TestFalse(TEXT("Four face LODs require two source LODs"),
+				MeshOps::BuildCombinedSkinWeightsFromMesh(Mesh, *Combined, *Face, GetSyntheticHeadMeshIndices(*Face), OutWeights));
+			TestTrue(TEXT("Missing later source LOD clears all output"), OutWeights.IsEmpty());
+
+			FMeshDescription LowerLOD = MakeNeckRemapMesh(MakeNeckRemapGeometry(false));
+			FSkeletalMeshAttributes Attributes(LowerLOD);
+			Attributes.Register();
+			FSkinWeightsVertexAttributesRef SkinWeights = Attributes.GetVertexSkinWeights();
+			const FBoneIndexType JointBBone = Mesh->GetRefSkeleton().FindRawBoneIndex(FName(TEXT("jointB")));
+			for (FVertexID VertexID : LowerLOD.Vertices().GetElementIDs())
+			{
+				const UE::AnimationCore::FBoneWeight Influence(JointBBone, 1.0f);
+				SkinWeights.Set(VertexID, UE::AnimationCore::FBoneWeights::Create(MakeArrayView(&Influence, 1)));
+			}
+			Mesh->SetNumSourceModels(2);
+			Mesh->CreateMeshDescription(1, MoveTemp(LowerLOD));
+			TestTrue(TEXT("Both source LODs are extracted"),
+				MeshOps::BuildCombinedSkinWeightsFromMesh(Mesh, *Combined, *Face, GetSyntheticHeadMeshIndices(*Face), OutWeights));
+			if (!TestEqual(TEXT("Four face LODs consume two source blocks, not four"), OutWeights.Num(), 2))
+			{
+				return;
+			}
+			TestEqual(TEXT("LOD0 preserves all head and body rows"), OutWeights[0].Key, 7);
+			TestEqual(TEXT("LOD1 uses its own vertex count"), OutWeights[1].Key, 5);
+			TestEqual(TEXT("LOD1 has one influence per vertex"), OutWeights[1].Value.Num(), 5);
+			for (int32 Row = 0; Row < OutWeights[1].Value.Num(); ++Row)
+			{
+				TestEqual(TEXT("Sparse IDs become contiguous LOD-local rows"), OutWeights[1].Value[Row].Row, Row);
+				TestEqual(TEXT("JointB maps by name into DNA column 1"), OutWeights[1].Value[Row].Col, 1);
+				TestEqual(TEXT("LOD1 uses its own weights"), OutWeights[1].Value[Row].Value, 1.0f);
+			}
+
+			const TSharedPtr<IDNAReader> ThreeLODFace = MakeNeckRemapReader(MakeNeckRemapGeometry(false), {}, {}, {}, 3);
+			if (!TestValid(TEXT("Three-LOD face DNA"), ThreeLODFace))
+			{
+				return;
+			}
+			TestTrue(TEXT("Odd face LOD counts round up to the required source count"),
+				MeshOps::BuildCombinedSkinWeightsFromMesh(Mesh, *Combined, *ThreeLODFace, GetSyntheticHeadMeshIndices(*ThreeLODFace), OutWeights));
+			TestEqual(TEXT("Three face LODs still require two source blocks"), OutWeights.Num(), 2);
+
+			const TSharedPtr<IDNAReader> TwoLODFace = MakeNeckRemapReader(MakeNeckRemapGeometry(false), {}, {}, {}, 2);
+			if (!TestValid(TEXT("Two-LOD face DNA"), TwoLODFace))
+			{
+				return;
+			}
+			TestTrue(TEXT("Extra source LODs do not add matrices Titan does not expect"),
+				MeshOps::BuildCombinedSkinWeightsFromMesh(Mesh, *Combined, *TwoLODFace, GetSyntheticHeadMeshIndices(*TwoLODFace), OutWeights));
+			TestEqual(TEXT("Two face LODs require just one source block"), OutWeights.Num(), 1);
+
+			// Face LOD2 has three head vertices, not the five at face LOD0.
+			FMeshDescription ShortLOD;
+			FSkeletalMeshAttributes ShortAttributes(ShortLOD);
+			ShortAttributes.Register();
+			ShortLOD.CreateVertex();
+			ShortLOD.CreateVertex();
+			Mesh->CreateMeshDescription(1, MoveTemp(ShortLOD));
+			AddExpectedMessage(TEXT("LOD1: the mesh has 2 vertices but must contain the entire nonempty face DNA head prefix"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+			TestFalse(TEXT("A short later head prefix rejects extraction"),
+				MeshOps::BuildCombinedSkinWeightsFromMesh(Mesh, *Combined, *Face, GetSyntheticHeadMeshIndices(*Face), OutWeights));
+			TestTrue(TEXT("Invalid later prefix clears all output"), OutWeights.IsEmpty());
+		});
+
+		It(TEXT("Uses mesh iteration ordinals as rows, maps mesh bones to DNA columns by name, preserves body rows, drops non-DNA head influence, and leaves source unchanged"), [this]()
+		{
+			const FNeckRemapDnaGeometry CombinedGeometry = MakeNeckRemapGeometry(true);
+			const FNeckRemapDnaGeometry FaceGeometry = MakeNeckRemapGeometry(false);
+			const TArray<FString> JointNames = {TEXT("jointA"), TEXT("jointB")};
+			const TSharedPtr<IDNAReader> Combined = MakeNeckRemapReader(CombinedGeometry, JointNames);
+			const TSharedPtr<IDNAReader> Face = MakeNeckRemapReader(FaceGeometry);
+			if (!TestValid(TEXT("Combined DNA with joint names"), Combined) || !TestValid(TEXT("Face DNA"), Face))
+			{
+				return;
+			}
+
+			const TArray<FName> MeshBoneNames = {FName(TEXT("jointB")), FName(TEXT("jointA")), FName(TEXT("extra"))};
+			const TStrongObjectPtr<USkeletalMesh> MeshOwner = MakeCombinedSkinWeightMesh(CombinedGeometry, MeshBoneNames, /*bInAddExtraInfluence*/ true);
+			USkeletalMesh* Mesh = MeshOwner.Get();
+			if (!TestNotNull(TEXT("Synthetic combined skeletal mesh"), Mesh))
+			{
+				return;
+			}
+			const FMeshDescription* MeshDescription = Mesh->GetMeshDescription(0);
+			if (!TestNotNull(TEXT("Synthetic LOD0 mesh description"), MeshDescription))
+			{
+				return;
+			}
+			{
+				// Premise: rows must come from iteration ordinals, so the fixture's vertex IDs must not equal them.
+				int32 IdOrdinal = 0;
+				for (const FVertexID VertexID : MeshDescription->Vertices().GetElementIDs())
+				{
+					TestEqual(TEXT("Fixture vertex IDs are sparse"), VertexID.GetValue(), 3 + IdOrdinal * 2);
+					++IdOrdinal;
+				}
+			}
+
+			const FReferenceSkeleton& RefSkeleton = Mesh->GetRefSkeleton();
+			TestEqual(TEXT("Mesh stores jointB before jointA"), RefSkeleton.FindRawBoneIndex(FName(TEXT("jointB"))), 1);
+			TestEqual(TEXT("Mesh stores jointA after jointB"), RefSkeleton.FindRawBoneIndex(FName(TEXT("jointA"))), 2);
+
+			TArray<TArray<int32>> SourceWeights;
+			TArray<FVector3f> SourcePositions;
+			{
+				FSkeletalMeshConstAttributes Attributes(*MeshDescription);
+				const FSkinWeightsVertexAttributesConstRef Weights = Attributes.GetVertexSkinWeights();
+				const TVertexAttributesConstRef<FVector3f> Positions = Attributes.GetVertexPositions();
+				for (const FVertexID VertexID : MeshDescription->Vertices().GetElementIDs())
+				{
+					SourcePositions.Add(Positions[VertexID]);
+					TArray<int32> PackedWeights;
+					for (const UE::AnimationCore::FBoneWeight Weight : Weights.Get(VertexID))
+					{
+						PackedWeights.Add(Weight.GetBoneIndex());
+						PackedWeights.Add(Weight.GetRawWeight());
+					}
+					SourceWeights.Add(MoveTemp(PackedWeights));
+				}
+			}
+
+			AddExpectedMessage(TEXT("has 1 head influences on bones outside the combined DNA"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+			TArray<TPair<int32, TArray<FFloatTriplet>>> OutWeights;
+			TestTrue(TEXT("Skin weights are extracted in mesh iteration order"),
+				MeshOps::BuildCombinedSkinWeightsFromMesh(Mesh, *Combined, *Face, GetSyntheticHeadMeshIndices(*Face), OutWeights));
+			TestEqual(TEXT("One LOD0 weight block is returned"), OutWeights.Num(), 1);
+			if (OutWeights.Num() != 1)
+			{
+				return;
+			}
+			TestEqual(TEXT("Weight block row count includes all head and body vertices"), OutWeights[0].Key, 7);
+			const TArray<FFloatTriplet>& Triplets = OutWeights[0].Value;
+			TestEqual(TEXT("Both DNA influences remain on each of seven vertices after dropping the extra influence"), Triplets.Num(), 14);
+
+			for (int32 SourceOrdinal = 0; SourceOrdinal < 7; ++SourceOrdinal)
+			{
+				const int32 ExpectedRow = SourceOrdinal;
+				const float JointAWeight = (0.2f + 0.01f * SourceOrdinal) * (SourceOrdinal == 0 ? 0.8f : 1.0f);
+				const float JointBWeight = (0.8f - 0.01f * SourceOrdinal) * (SourceOrdinal == 0 ? 0.8f : 1.0f);
+				bool bFoundJointA = false;
+				bool bFoundJointB = false;
+				for (const FFloatTriplet& Triplet : Triplets)
+				{
+					if (Triplet.Row != ExpectedRow)
+					{
+						continue;
+					}
+					if (Triplet.Col == 0)
+					{
+						bFoundJointA = true;
+						TestTrue(FString::Printf(TEXT("Row %d maps the mesh's jointA column to DNA jointA"), ExpectedRow),
+							FMath::IsNearlyEqual(Triplet.Value, JointAWeight, 0.001f));
+					}
+					else if (Triplet.Col == 1)
+					{
+						bFoundJointB = true;
+						TestTrue(FString::Printf(TEXT("Row %d maps the mesh's jointB column to DNA jointB"), ExpectedRow),
+							FMath::IsNearlyEqual(Triplet.Value, JointBWeight, 0.001f));
+					}
+				}
+				TestTrue(FString::Printf(TEXT("Row %d retains a jointA influence"), ExpectedRow), bFoundJointA);
+				TestTrue(FString::Printf(TEXT("Row %d retains a jointB influence"), ExpectedRow), bFoundJointB);
+			}
+
+			{
+				FSkeletalMeshConstAttributes Attributes(*MeshDescription);
+				const FSkinWeightsVertexAttributesConstRef Weights = Attributes.GetVertexSkinWeights();
+				const TVertexAttributesConstRef<FVector3f> Positions = Attributes.GetVertexPositions();
+				int32 Ordinal = 0;
+				for (const FVertexID VertexID : MeshDescription->Vertices().GetElementIDs())
+				{
+					TestTrue(TEXT("Extraction does not modify source mesh positions"), Positions[VertexID] == SourcePositions[Ordinal]);
+					TArray<int32> PackedWeights;
+					for (const UE::AnimationCore::FBoneWeight Weight : Weights.Get(VertexID))
+					{
+						PackedWeights.Add(Weight.GetBoneIndex());
+						PackedWeights.Add(Weight.GetRawWeight());
+					}
+					TestTrue(TEXT("Extraction does not modify source mesh skin weights"), PackedWeights == SourceWeights[Ordinal]);
+					++Ordinal;
+				}
+			}
+		});
+
+		It(TEXT("Rejects a DNA joint that is absent from the mesh skeleton and clears output"), [this]()
+		{
+			const FNeckRemapDnaGeometry Geometry = MakeNeckRemapGeometry(true);
+			const TArray<FString> JointNames = {TEXT("jointA"), TEXT("jointB")};
+			const TSharedPtr<IDNAReader> Combined = MakeNeckRemapReader(Geometry, JointNames);
+			const TSharedPtr<IDNAReader> Face = MakeNeckRemapReader(MakeNeckRemapGeometry(false));
+			if (!TestValid(TEXT("Combined DNA"), Combined) || !TestValid(TEXT("Face DNA"), Face))
+			{
+				return;
+			}
+			const TStrongObjectPtr<USkeletalMesh> MeshOwner = MakeCombinedSkinWeightMesh(Geometry, {FName(TEXT("jointA"))});
+			USkeletalMesh* Mesh = MeshOwner.Get();
+			if (!TestNotNull(TEXT("Mesh missing jointB"), Mesh))
+			{
+				return;
+			}
+
+			AddExpectedMessage(TEXT("DNA joint 1 \\(jointB\\) has no mesh bone"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+			TArray<TPair<int32, TArray<FFloatTriplet>>> OutWeights;
+			OutWeights.Emplace(123, TArray<FFloatTriplet>());
+			TestFalse(TEXT("Missing DNA joint rejects extraction"),
+				MeshOps::BuildCombinedSkinWeightsFromMesh(Mesh, *Combined, *Face, GetSyntheticHeadMeshIndices(*Face), OutWeights));
+			TestTrue(TEXT("Missing DNA joint clears output"), OutWeights.IsEmpty());
+		});
+
+		It(TEXT("Rejects a face DNA head prefix longer than the mesh and clears output"), [this]()
+		{
+			const FNeckRemapDnaGeometry CombinedGeometry = MakeNeckRemapGeometry(true);
+			// One position more than the seven-vertex mesh; layouts and polygons stay valid.
+			FNeckRemapDnaGeometry LongFaceGeometry = CombinedGeometry;
+			LongFaceGeometry.Positions.Add({7.0f, 17.0f, 27.0f});
+			const TSharedPtr<IDNAReader> Combined = MakeNeckRemapReader(CombinedGeometry, {TEXT("jointA"), TEXT("jointB")});
+			const TSharedPtr<IDNAReader> LongFace = MakeNeckRemapReader(LongFaceGeometry);
+			if (!TestValid(TEXT("Combined DNA"), Combined) || !TestValid(TEXT("Long face DNA"), LongFace))
+			{
+				return;
+			}
+			if (!TestEqual(TEXT("Face DNA head prefix exceeds the mesh vertex count"), LongFace->GetVertexPositionCount(0), uint32(8)))
+			{
+				return;
+			}
+			const TStrongObjectPtr<USkeletalMesh> MeshOwner = MakeCombinedSkinWeightMesh(CombinedGeometry, {FName(TEXT("jointB")), FName(TEXT("jointA"))});
+			USkeletalMesh* Mesh = MeshOwner.Get();
+			if (!TestNotNull(TEXT("Seven-vertex combined mesh"), Mesh))
+			{
+				return;
+			}
+
+			AddExpectedMessage(TEXT("must contain the entire nonempty face DNA head prefix"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+			TArray<TPair<int32, TArray<FFloatTriplet>>> OutWeights;
+			OutWeights.Emplace(123, TArray<FFloatTriplet>());
+			TestFalse(TEXT("Short mesh rejects extraction"),
+				MeshOps::BuildCombinedSkinWeightsFromMesh(Mesh, *Combined, *LongFace, GetSyntheticHeadMeshIndices(*LongFace), OutWeights));
+			TestTrue(TEXT("Short mesh clears output"), OutWeights.IsEmpty());
+		});
+
+		It(TEXT("Rejects a mesh without LOD0 description and clears output"), [this]()
+		{
+			const TStrongObjectPtr<USkeletalMesh> MeshOwner(NewObject<USkeletalMesh>(GetTransientPackage()));
+			USkeletalMesh* Mesh = MeshOwner.Get();
+			const TSharedPtr<IDNAReader> Combined = MakeNeckRemapReader(MakeNeckRemapGeometry(true), {TEXT("jointA"), TEXT("jointB")});
+			const TSharedPtr<IDNAReader> Face = MakeNeckRemapReader(MakeNeckRemapGeometry(false));
+			if (!TestValid(TEXT("Combined DNA"), Combined) || !TestValid(TEXT("Face DNA"), Face))
+			{
+				return;
+			}
+
+			AddExpectedMessage(TEXT("has no LOD0 mesh description"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+			TArray<TPair<int32, TArray<FFloatTriplet>>> OutWeights;
+			OutWeights.Emplace(123, TArray<FFloatTriplet>());
+			TestFalse(TEXT("Missing LOD0 description rejects extraction"),
+				MeshOps::BuildCombinedSkinWeightsFromMesh(Mesh, *Combined, *Face, GetSyntheticHeadMeshIndices(*Face), OutWeights));
+			TestTrue(TEXT("Missing LOD0 description clears output"), OutWeights.IsEmpty());
+		});
+
+		It(TEXT("Gives an empty block for a body LOD whose face LODs have no head mesh, and rejects a missing LOD0 or odd-LOD head mesh"), [this]()
+		{
+			const TSharedPtr<IDNAReader> Combined = MakeNeckRemapReader(MakeNeckRemapGeometry(true), {TEXT("jointA"), TEXT("jointB")});
+			const TSharedPtr<IDNAReader> Face = MakeNeckRemapReader(MakeNeckRemapGeometry(false), {}, {}, {}, 4);
+			const TStrongObjectPtr<USkeletalMesh> MeshOwner = MakeCombinedSkinWeightMesh(MakeNeckRemapGeometry(true), {TEXT("jointB"), TEXT("jointA")});
+			USkeletalMesh* Mesh = MeshOwner.Get();
+			if (!TestValid(TEXT("Combined DNA"), Combined) || !TestValid(TEXT("Four-LOD face DNA"), Face)
+				|| !TestNotNull(TEXT("Combined mesh with LOD0 only"), Mesh))
+			{
+				return;
+			}
+
+			TArray<TPair<int32, TArray<FFloatTriplet>>> OutWeights;
+			AddExpectedMessage(TEXT("no head mesh for LOD2; combined LOD1"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+			TestTrue(TEXT("Face LODs 2 and 3 without a head mesh need no source LOD1"),
+				MeshOps::BuildCombinedSkinWeightsFromMesh(Mesh, *Combined, *Face, TArray<int32>{0, 1, INDEX_NONE, INDEX_NONE}, OutWeights));
+			if (TestEqual(TEXT("Titan still receives one block per body LOD"), OutWeights.Num(), 2))
+			{
+				TestEqual(TEXT("LOD0 keeps its weights"), OutWeights[0].Value.Num(), 14);
+				TestTrue(TEXT("The skipped body LOD gives an empty block"), OutWeights[1].Value.IsEmpty());
+			}
+
+			AddExpectedMessage(TEXT("no head mesh for LOD0"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+			TestFalse(TEXT("A missing LOD0 head mesh rejects extraction"),
+				MeshOps::BuildCombinedSkinWeightsFromMesh(Mesh, *Combined, *Face, TArray<int32>{INDEX_NONE, 1, 2, 3}, OutWeights));
+			TestTrue(TEXT("A missing LOD0 head mesh clears output"), OutWeights.IsEmpty());
+
+			AddExpectedMessage(TEXT("no head mesh for LOD2\\."), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+			TestFalse(TEXT("An odd face LOD with a head mesh needs the even LOD's block"),
+				MeshOps::BuildCombinedSkinWeightsFromMesh(Mesh, *Combined, *Face, TArray<int32>{0, 1, INDEX_NONE, 3}, OutWeights));
+
+			AddExpectedMessage(TEXT("2 head mesh indices for 4 face DNA LODs"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+			TestFalse(TEXT("Indices for a different LOD count reject extraction"),
+				MeshOps::BuildCombinedSkinWeightsFromMesh(Mesh, *Combined, *Face, TArray<int32>{0, 1}, OutWeights));
+		});
+	});
+
+	Describe(TEXT("Guarded DNA skin-weight writer (synthetic DNA and imported model)"), [this]()
+	{
+		It(TEXT("Writes the requested nonzero LOD using its own mapping without changing LOD0"), [this]()
+		{
+			FLOD0SkinWeightFixture Fixture = MakeLOD0SkinWeightFixture({{1.0f}, {1.0f}}, {{0}, {0}}, {TEXT("jointA")});
+			if (!TestNotNull(TEXT("Synthetic DNA reader"), Fixture.Dna.Get())
+				|| !TestNotNull(TEXT("Synthetic imported skeletal mesh"), Fixture.Mesh.Get())
+				|| !TestNotNull(TEXT("Synthetic DNA-to-skeletal-mesh map"), Fixture.DnaMap.Get()))
+			{
+				return;
+			}
+
+			FSkeletalMeshModel* ImportedModel = Fixture.Mesh->GetImportedModel();
+			FSkeletalMeshLODModel& LOD0 = ImportedModel->LODModels[0];
+			const TArray<FBoneIndexType> LOD0BoneMapBefore = LOD0.Sections[0].BoneMap;
+			const TArray<FSoftSkinVertex> LOD0VerticesBefore = LOD0.Sections[0].SoftVertices;
+			FSkeletalMeshLODModel* LOD1 = new FSkeletalMeshLODModel();
+			LOD1->Sections = LOD0.Sections;
+			ImportedModel->LODModels.Add(LOD1);
+			const TArray<int32> MeshMapping = Fixture.DnaMap->ImportVtxToDNAMeshIndex[0];
+			const TArray<int32> VertexMapping = Fixture.DnaMap->ImportVtxToDNAVtxIndex[0];
+			Fixture.DnaMap->ImportVtxToDNAMeshIndex.Add(MeshMapping);
+			Fixture.DnaMap->ImportVtxToDNAVtxIndex.Add(VertexMapping);
+			// LOD0 deliberately has no usable mapping: selecting LOD1 must not read it.
+			Fixture.DnaMap->ImportVtxToDNAMeshIndex[0].Reset();
+			Fixture.DnaMap->ImportVtxToDNAVtxIndex[0].Reset();
+
+			TestTrue(TEXT("The writer accepts LOD1 with its own mapping"),
+				MeshOps::TryWriteSkinWeightsFromDna(Fixture.Mesh.Get(), *Fixture.DnaMap, *Fixture.Dna, 0, 1));
+			const FSkelMeshSection& Section = LOD1->Sections[0];
+			const FSoftSkinVertex& Vertex = Section.SoftVertices[0];
+			TestEqual(TEXT("LOD1 receives jointA"), Section.BoneMap[Vertex.InfluenceBones[0]], FBoneIndexType(1));
+			TestEqual(TEXT("LOD1 receives full weight"), Vertex.InfluenceWeights[0], uint16(65535));
+			TestTrue(TEXT("LOD0 bone map stays unchanged"), LOD0.Sections[0].BoneMap == LOD0BoneMapBefore);
+			TestTrue(TEXT("LOD0 vertices stay byte-for-byte unchanged"),
+				FMemory::Memcmp(LOD0.Sections[0].SoftVertices.GetData(), LOD0VerticesBefore.GetData(),
+					LOD0VerticesBefore.Num() * sizeof(FSoftSkinVertex)) == 0);
+		});
+
+		It(TEXT("The all-LOD writer writes every skeletal LOD whose DNA LOD has a head mesh, including a mesh shared across LODs"), [this]()
+		{
+			FLOD0SkinWeightFixture Fixture = MakeLOD0SkinWeightFixture({{1.0f}, {1.0f}}, {{0}, {0}}, {TEXT("jointA")});
+			if (!TestNotNull(TEXT("Synthetic DNA reader"), Fixture.Dna.Get())
+				|| !TestNotNull(TEXT("Synthetic imported skeletal mesh"), Fixture.Mesh.Get())
+				|| !TestNotNull(TEXT("Synthetic DNA-to-skeletal-mesh map"), Fixture.DnaMap.Get()))
+			{
+				return;
+			}
+			const TSharedPtr<IDNAReader> TwoLODDna = MakeLODsSharingMesh0Reader(*Fixture.Dna, 2);
+			if (!TestNotNull(TEXT("Two-LOD DNA reader"), TwoLODDna.Get()))
+			{
+				return;
+			}
+			TestEqual(TEXT("The DNA has two LODs"), int32(TwoLODDna->GetLODCount()), 2);
+			const FSkeletalMeshLODModel* LOD1 = AddLOD1CopyOfLOD0(Fixture.Mesh.Get(), *Fixture.DnaMap);
+			Fixture.DnaMap->MapJoints(TwoLODDna.Get());
+
+			TestTrue(TEXT("The all-LOD writer succeeds"),
+				MeshOps::TryWriteHeadSkinWeightsFromDnaForAllLODs(Fixture.Mesh.Get(), *Fixture.DnaMap, *TwoLODDna, TArray<int32>{0, 0}));
+			const FSkeletalMeshLODModel& LOD0 = Fixture.Mesh->GetImportedModel()->LODModels[0];
+			for (const FSkeletalMeshLODModel* LODModel : {&LOD0, LOD1})
+			{
+				const FSkelMeshSection& Section = LODModel->Sections[0];
+				const FSoftSkinVertex& Vertex = Section.SoftVertices[0];
+				TestEqual(TEXT("Each LOD receives jointA"), Section.BoneMap[Vertex.InfluenceBones[0]], FBoneIndexType(1));
+				TestEqual(TEXT("Each LOD receives full weight"), Vertex.InfluenceWeights[0], uint16(65535));
+			}
+		});
+
+		It(TEXT("The all-LOD writer leaves skeletal LODs that the DNA does not have unchanged"), [this]()
+		{
+			FLOD0SkinWeightFixture Fixture = MakeLOD0SkinWeightFixture({{1.0f}, {1.0f}}, {{0}, {0}}, {TEXT("jointA")});
+			if (!TestNotNull(TEXT("Synthetic DNA reader"), Fixture.Dna.Get())
+				|| !TestNotNull(TEXT("Synthetic imported skeletal mesh"), Fixture.Mesh.Get())
+				|| !TestNotNull(TEXT("Synthetic DNA-to-skeletal-mesh map"), Fixture.DnaMap.Get()))
+			{
+				return;
+			}
+			const FSkeletalMeshLODModel* LOD1 = AddLOD1CopyOfLOD0(Fixture.Mesh.Get(), *Fixture.DnaMap);
+			const TArray<FBoneIndexType> LOD1BoneMapBefore = LOD1->Sections[0].BoneMap;
+			const TArray<FSoftSkinVertex> LOD1VerticesBefore = LOD1->Sections[0].SoftVertices;
+
+			TestTrue(TEXT("The all-LOD writer succeeds"),
+				MeshOps::TryWriteHeadSkinWeightsFromDnaForAllLODs(Fixture.Mesh.Get(), *Fixture.DnaMap, *Fixture.Dna, TArray<int32>{0}));
+			const FSkelMeshSection& LOD0Section = Fixture.Mesh->GetImportedModel()->LODModels[0].Sections[0];
+			TestEqual(TEXT("LOD0 receives jointA"), LOD0Section.BoneMap[LOD0Section.SoftVertices[0].InfluenceBones[0]], FBoneIndexType(1));
+			TestTrue(TEXT("LOD1 bone map stays unchanged"), LOD1->Sections[0].BoneMap == LOD1BoneMapBefore);
+			TestTrue(TEXT("LOD1 vertices stay byte-for-byte unchanged"),
+				FMemory::Memcmp(LOD1->Sections[0].SoftVertices.GetData(), LOD1VerticesBefore.GetData(),
+					LOD1VerticesBefore.Num() * sizeof(FSoftSkinVertex)) == 0);
+		});
+
+		It(TEXT("The all-LOD writer skips a LOD without a head mesh and rejects a missing LOD0 head mesh"), [this]()
+		{
+			FLOD0SkinWeightFixture Fixture = MakeLOD0SkinWeightFixture({{1.0f}, {1.0f}}, {{0}, {0}}, {TEXT("jointA")});
+			if (!TestNotNull(TEXT("Synthetic DNA reader"), Fixture.Dna.Get())
+				|| !TestNotNull(TEXT("Synthetic imported skeletal mesh"), Fixture.Mesh.Get())
+				|| !TestNotNull(TEXT("Synthetic DNA-to-skeletal-mesh map"), Fixture.DnaMap.Get()))
+			{
+				return;
+			}
+			const TSharedPtr<IDNAReader> TwoLODDna = MakeLODsSharingMesh0Reader(*Fixture.Dna, 2);
+			if (!TestNotNull(TEXT("Two-LOD DNA reader"), TwoLODDna.Get()))
+			{
+				return;
+			}
+			const FSkeletalMeshLODModel* LOD1 = AddLOD1CopyOfLOD0(Fixture.Mesh.Get(), *Fixture.DnaMap);
+			Fixture.DnaMap->MapJoints(TwoLODDna.Get());
+			const TArray<FSoftSkinVertex> LOD0VerticesBefore = Fixture.Mesh->GetImportedModel()->LODModels[0].Sections[0].SoftVertices;
+			const TArray<FSoftSkinVertex> LOD1VerticesBefore = LOD1->Sections[0].SoftVertices;
+
+			AddExpectedMessage(TEXT("the face DNA has no LOD0 head mesh"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+			TestFalse(TEXT("A missing LOD0 head mesh rejects the write"),
+				MeshOps::TryWriteHeadSkinWeightsFromDnaForAllLODs(Fixture.Mesh.Get(), *Fixture.DnaMap, *TwoLODDna, TArray<int32>{INDEX_NONE, 0}));
+			TestTrue(TEXT("The rejected write leaves LOD0 unchanged"),
+				FMemory::Memcmp(Fixture.Mesh->GetImportedModel()->LODModels[0].Sections[0].SoftVertices.GetData(), LOD0VerticesBefore.GetData(),
+					LOD0VerticesBefore.Num() * sizeof(FSoftSkinVertex)) == 0);
+
+			TestTrue(TEXT("The all-LOD writer succeeds"),
+				MeshOps::TryWriteHeadSkinWeightsFromDnaForAllLODs(Fixture.Mesh.Get(), *Fixture.DnaMap, *TwoLODDna, TArray<int32>{0, INDEX_NONE}));
+			const FSkelMeshSection& LOD0Section = Fixture.Mesh->GetImportedModel()->LODModels[0].Sections[0];
+			TestEqual(TEXT("LOD0 receives jointA"), LOD0Section.BoneMap[LOD0Section.SoftVertices[0].InfluenceBones[0]], FBoneIndexType(1));
+			TestTrue(TEXT("LOD1 without a head mesh stays byte-for-byte unchanged"),
+				FMemory::Memcmp(LOD1->Sections[0].SoftVertices.GetData(), LOD1VerticesBefore.GetData(),
+					LOD1VerticesBefore.Num() * sizeof(FSoftSkinVertex)) == 0);
+		});
+
+		It(TEXT("Rejects negative and absent LODs without changing the mesh"), [this]()
+		{
+			FLOD0SkinWeightFixture Fixture = MakeLOD0SkinWeightFixture({{1.0f}, {1.0f}}, {{0}, {0}}, {TEXT("jointA")});
+			if (!TestNotNull(TEXT("Synthetic DNA reader"), Fixture.Dna.Get())
+				|| !TestNotNull(TEXT("Synthetic imported skeletal mesh"), Fixture.Mesh.Get())
+				|| !TestNotNull(TEXT("Synthetic DNA-to-skeletal-mesh map"), Fixture.DnaMap.Get()))
+			{
+				return;
+			}
+
+			const FSkelMeshSection& Section = Fixture.Mesh->GetImportedModel()->LODModels[0].Sections[0];
+			const TArray<FBoneIndexType> BoneMapBefore = Section.BoneMap;
+			const TArray<FSoftSkinVertex> VerticesBefore = Section.SoftVertices;
+			AddExpectedMessage(TEXT("Missing requested LOD model, vertex mapping, or DNA mesh."),
+				ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 2);
+			TestFalse(TEXT("Negative LOD is rejected"),
+				MeshOps::TryWriteSkinWeightsFromDna(Fixture.Mesh.Get(), *Fixture.DnaMap, *Fixture.Dna, 0, -1));
+			TestFalse(TEXT("Absent LOD is rejected"),
+				MeshOps::TryWriteSkinWeightsFromDna(Fixture.Mesh.Get(), *Fixture.DnaMap, *Fixture.Dna, 0, 1));
+			TestTrue(TEXT("Rejected LODs leave section bones unchanged"), Section.BoneMap == BoneMapBefore);
+			TestTrue(TEXT("Rejected LODs leave vertices byte-for-byte unchanged"),
+				FMemory::Memcmp(Section.SoftVertices.GetData(), VerticesBefore.GetData(),
+					VerticesBefore.Num() * sizeof(FSoftSkinVertex)) == 0);
+		});
+
+		It(TEXT("Writes blue-zero vertices, adds missing section bones, skips unmapped joints without shifting later weights, and preserves geometry"), [this]()
+		{
+			const TArray<TArray<float>> Weights = {{0.25f, 0.25f, 0.5f}, {1.0f}};
+			const TArray<TArray<uint16>> JointIndices = {{0, 1, 2}, {0}};
+			FLOD0SkinWeightFixture Fixture = MakeLOD0SkinWeightFixture(Weights, JointIndices,
+				{TEXT("jointA"), TEXT("unmappedJoint"), TEXT("jointB")});
+			if (!TestNotNull(TEXT("Synthetic DNA reader"), Fixture.Dna.Get())
+				|| !TestNotNull(TEXT("Synthetic imported skeletal mesh"), Fixture.Mesh.Get())
+				|| !TestNotNull(TEXT("Synthetic DNA-to-skeletal-mesh map"), Fixture.DnaMap.Get()))
+			{
+				return;
+			}
+			FSkeletalMeshLODModel* LODModel = Fixture.Mesh->GetImportedModel()->LODModels.IsEmpty()
+				? nullptr : &Fixture.Mesh->GetImportedModel()->LODModels[0];
+			if (!TestNotNull(TEXT("Synthetic imported LOD0 model"), LODModel) || LODModel->Sections.Num() != 1)
+			{
+				AddError(TEXT("The synthetic LOD0 model must have exactly one section"));
+				return;
+			}
+			FSkelMeshSection& Section = LODModel->Sections[0];
+			const TArray<FVector3f> PositionsBefore = {Section.SoftVertices[0].Position, Section.SoftVertices[1].Position};
+			const TArray<FTransform> RefPoseBefore = Fixture.Mesh->GetRefSkeleton().GetRawRefBonePose();
+			TestEqual(TEXT("The section starts without jointA"), Section.BoneMap.Find(FBoneIndexType(1)), INDEX_NONE);
+			TestEqual(TEXT("The section starts without jointB"), Section.BoneMap.Find(FBoneIndexType(2)), INDEX_NONE);
+
+			TestTrue(TEXT("The guarded writer accepts valid mapped DNA weights"),
+				MeshOps::TryWriteSkinWeightsFromDna(Fixture.Mesh.Get(), *Fixture.DnaMap, *Fixture.Dna, 0, 0));
+			TestEqual(TEXT("The writer adds jointA to the section bone map"), Section.BoneMap.Find(FBoneIndexType(1)) >= 0, true);
+			TestEqual(TEXT("The writer adds jointB to the section bone map"), Section.BoneMap.Find(FBoneIndexType(2)) >= 0, true);
+
+			const FSoftSkinVertex& FirstVertex = Section.SoftVertices[0];
+			bool bFoundJointA = false;
+			bool bFoundJointB = false;
+			float JointAWeight = 0.0f;
+			float JointBWeight = 0.0f;
+			for (int32 InfluenceIndex = 0; InfluenceIndex < MAX_TOTAL_INFLUENCES; ++InfluenceIndex)
+			{
+				if (FirstVertex.InfluenceWeights[InfluenceIndex] == 0)
+				{
+					continue;
+				}
+				const int32 BoneMapIndex = FirstVertex.InfluenceBones[InfluenceIndex];
+				if (!Section.BoneMap.IsValidIndex(BoneMapIndex))
+				{
+					continue;
+				}
+				const FBoneIndexType BoneIndex = Section.BoneMap[BoneMapIndex];
+				if (BoneIndex == 1)
+				{
+					bFoundJointA = true;
+					JointAWeight = FirstVertex.InfluenceWeights[InfluenceIndex] / 65535.0f;
+				}
+				else if (BoneIndex == 2)
+				{
+					bFoundJointB = true;
+					JointBWeight = FirstVertex.InfluenceWeights[InfluenceIndex] / 65535.0f;
+				}
+			}
+			TestTrue(TEXT("The first row retains mapped jointA after skipping an unmapped middle joint"), bFoundJointA);
+			TestTrue(TEXT("The first row still maps its final weight to jointB, not the skipped joint's position"), bFoundJointB);
+			TestTrue(TEXT("Remaining weights are renormalized without changing their relative 1:2 ratio"),
+				FMath::IsNearlyEqual(JointAWeight / JointBWeight, 0.5f, 0.001f));
+			TestTrue(TEXT("Remaining weights sum to one"), FMath::IsNearlyEqual(JointAWeight + JointBWeight, 1.0f, 0.01f));
+			const FSoftSkinVertex& BlueZeroVertex = Section.SoftVertices[1];
+			TestEqual(TEXT("The second vertex has blue-zero vertex color"), BlueZeroVertex.Color.B, uint8(0));
+			TestEqual(TEXT("Blue-zero vertex is still assigned jointA"), Section.BoneMap[BlueZeroVertex.InfluenceBones[0]], FBoneIndexType(1));
+			TestEqual(TEXT("Blue-zero vertex receives the DNA's full influence"), BlueZeroVertex.InfluenceWeights[0], uint16(65535));
+			TestTrue(TEXT("The writer leaves the LOD0 soft-vertex positions unchanged"),
+				Section.SoftVertices[0].Position == PositionsBefore[0] && Section.SoftVertices[1].Position == PositionsBefore[1]);
+			TestTrue(TEXT("The writer leaves the reference pose unchanged"),
+				UE::MetaHuman::SkelMeshToolTest::RefPosesMatch(RefPoseBefore, Fixture.Mesh->GetRefSkeleton().GetRawRefBonePose(), 0.0f));
+		});
+
+		It(TEXT("Rejects a late invalid mapped vertex without committing earlier weights or bone-map additions"), [this]()
+		{
+			const TArray<TArray<float>> Weights = {{1.0f}, {1.0f}};
+			const TArray<TArray<uint16>> JointIndices = {{0}, {0}};
+			FLOD0SkinWeightFixture Fixture = MakeLOD0SkinWeightFixture(Weights, JointIndices, {TEXT("jointA")});
+			if (!TestNotNull(TEXT("Synthetic DNA reader"), Fixture.Dna.Get())
+				|| !TestNotNull(TEXT("Synthetic imported skeletal mesh"), Fixture.Mesh.Get())
+				|| !TestNotNull(TEXT("Synthetic DNA-to-skeletal-mesh map"), Fixture.DnaMap.Get()))
+			{
+				return;
+			}
+			FSkeletalMeshLODModel& LODModel = Fixture.Mesh->GetImportedModel()->LODModels[0];
+			FSkelMeshSection& Section = LODModel.Sections[0];
+			const TArray<FBoneIndexType> BoneMapBefore = Section.BoneMap;
+			const TArray<FSoftSkinVertex> VerticesBefore = Section.SoftVertices;
+			Fixture.DnaMap->ImportVtxToDNAVtxIndex[0][1] = 99;
+
+			AddExpectedMessage(TEXT("Unable to write face skin weights on"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+			TestFalse(TEXT("An out-of-range later DNA vertex rejects the entire write"),
+				MeshOps::TryWriteSkinWeightsFromDna(Fixture.Mesh.Get(), *Fixture.DnaMap, *Fixture.Dna, 0, 0));
+			TestTrue(TEXT("Failure leaves the section bone map byte-for-byte unchanged"), Section.BoneMap == BoneMapBefore);
+			TestEqual(TEXT("Failure leaves the section soft-vertex count unchanged"), Section.SoftVertices.Num(), VerticesBefore.Num());
+			TestTrue(TEXT("Failure leaves every earlier and later soft vertex byte-for-byte unchanged"),
+				FMemory::Memcmp(Section.SoftVertices.GetData(), VerticesBefore.GetData(), sizeof(FSoftSkinVertex) * VerticesBefore.Num()) == 0);
+		});
+
+		It(TEXT("Rejects inconsistent section vertex counts without asserting or mutating weights"), [this]()
+		{
+			const TArray<TArray<float>> Weights = {{1.0f}, {1.0f}};
+			const TArray<TArray<uint16>> JointIndices = {{0}, {0}};
+			FLOD0SkinWeightFixture Fixture = MakeLOD0SkinWeightFixture(Weights, JointIndices, {TEXT("jointA")});
+			if (!TestNotNull(TEXT("Synthetic DNA reader"), Fixture.Dna.Get())
+				|| !TestNotNull(TEXT("Synthetic imported skeletal mesh"), Fixture.Mesh.Get())
+				|| !TestNotNull(TEXT("Synthetic DNA-to-skeletal-mesh map"), Fixture.DnaMap.Get()))
+			{
+				return;
+			}
+			FSkelMeshSection& Section = Fixture.Mesh->GetImportedModel()->LODModels[0].Sections[0];
+			const TArray<FBoneIndexType> BoneMapBefore = Section.BoneMap;
+			const TArray<FSoftSkinVertex> VerticesBefore = Section.SoftVertices;
+			Section.NumVertices = Section.SoftVertices.Num() + 1;
+
+			AddExpectedMessage(TEXT("Section soft-vertex count does not match its vertex count"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+			TestFalse(TEXT("Inconsistent counts return failure instead of asserting in GetNumVertices"),
+				MeshOps::TryWriteSkinWeightsFromDna(Fixture.Mesh.Get(), *Fixture.DnaMap, *Fixture.Dna, 0, 0));
+			TestTrue(TEXT("Invalid count leaves section bones unchanged"), Section.BoneMap == BoneMapBefore);
+			TestTrue(TEXT("Invalid count leaves section vertices unchanged"),
+				FMemory::Memcmp(Section.SoftVertices.GetData(), VerticesBefore.GetData(), sizeof(FSoftSkinVertex) * VerticesBefore.Num()) == 0);
+			Section.NumVertices = Section.SoftVertices.Num();
+		});
+
+		It(TEXT("Rejects a row with no mapped usable influence without mutating the section"), [this]()
+		{
+			const TArray<TArray<float>> Weights = {{1.0f}, {1.0f}};
+			const TArray<TArray<uint16>> JointIndices = {{1}, {1}};
+			FLOD0SkinWeightFixture Fixture = MakeLOD0SkinWeightFixture(Weights, JointIndices, {TEXT("jointA"), TEXT("unmappedJoint")});
+			if (!TestNotNull(TEXT("Synthetic DNA reader"), Fixture.Dna.Get())
+				|| !TestNotNull(TEXT("Synthetic imported skeletal mesh"), Fixture.Mesh.Get())
+				|| !TestNotNull(TEXT("Synthetic DNA-to-skeletal-mesh map"), Fixture.DnaMap.Get()))
+			{
+				return;
+			}
+			FSkelMeshSection& Section = Fixture.Mesh->GetImportedModel()->LODModels[0].Sections[0];
+			const TArray<FBoneIndexType> BoneMapBefore = Section.BoneMap;
+			const TArray<FSoftSkinVertex> VerticesBefore = Section.SoftVertices;
+
+			AddExpectedMessage(TEXT("Unable to write face skin weights on"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+			TestFalse(TEXT("An all-unmapped head row is rejected"),
+				MeshOps::TryWriteSkinWeightsFromDna(Fixture.Mesh.Get(), *Fixture.DnaMap, *Fixture.Dna, 0, 0));
+			TestTrue(TEXT("No usable influence failure leaves section bones unchanged"), Section.BoneMap == BoneMapBefore);
+			TestTrue(TEXT("No usable influence failure leaves section vertices unchanged"),
+				FMemory::Memcmp(Section.SoftVertices.GetData(), VerticesBefore.GetData(), sizeof(FSoftSkinVertex) * VerticesBefore.Num()) == 0);
+		});
+
+		It(TEXT("Rejects an out-of-range DNA joint index"), [this]()
+		{
+			const TArray<TArray<float>> Weights = {{1.0f}, {1.0f}};
+			const TArray<TArray<uint16>> JointIndices = {{9}, {0}};
+			FLOD0SkinWeightFixture Fixture = MakeLOD0SkinWeightFixture(Weights, JointIndices, {TEXT("jointA")});
+			if (!TestNotNull(TEXT("Synthetic DNA reader"), Fixture.Dna.Get())
+				|| !TestNotNull(TEXT("Synthetic imported skeletal mesh"), Fixture.Mesh.Get())
+				|| !TestNotNull(TEXT("Synthetic DNA-to-skeletal-mesh map"), Fixture.DnaMap.Get()))
+			{
+				return;
+			}
+			FSkelMeshSection& Section = Fixture.Mesh->GetImportedModel()->LODModels[0].Sections[0];
+			const TArray<FBoneIndexType> BoneMapBefore = Section.BoneMap;
+			const TArray<FSoftSkinVertex> VerticesBefore = Section.SoftVertices;
+
+			AddExpectedMessage(TEXT("Unable to write face skin weights on"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+			TestFalse(TEXT("Joint index outside DNA and mapped-joint ranges is rejected"),
+				MeshOps::TryWriteSkinWeightsFromDna(Fixture.Mesh.Get(), *Fixture.DnaMap, *Fixture.Dna, 0, 0));
+			TestTrue(TEXT("Invalid joint index leaves section bones unchanged"), Section.BoneMap == BoneMapBefore);
+			TestTrue(TEXT("Invalid joint index leaves section vertices unchanged"),
+				FMemory::Memcmp(Section.SoftVertices.GetData(), VerticesBefore.GetData(), sizeof(FSoftSkinVertex) * VerticesBefore.Num()) == 0);
+		});
+	});
 
 	Describe("Fixture and data validation", [this]()
 	{
@@ -1194,7 +2146,22 @@ void FMetaHumanSkeletalMeshEditToolMeshOpsSpec::Define()
 					return;
 				}
 
-				const MeshOps::FNeckAdaptInputs Inputs = MeshOps::SnapshotNeckAdaptInputs(Combined, SharedModels->CombinedArchetypeDna.ToSharedRef());
+				TSharedPtr<FFaceState> FaceState = SkelMeshToolTest::RequireArchetypeFaceState(*this);
+				if (!FaceState.IsValid())
+				{
+					return;
+				}
+				TArray<FVector3f> DirectBaseline;
+				if (!ReadDirectNeckTargets(Combined, DirectBaseline))
+				{
+					return;
+				}
+				const MeshOps::FNeckAdaptInputs Inputs = MeshOps::SnapshotNeckAdaptInputs(
+					Combined, SharedModels->CombinedArchetypeDna.ToSharedRef(), FaceState->GetModelOrientation(), SharedModels->FaceArchetypeDna.Get());
+				if (!TestTrue(TEXT("Fixture with a complete head prefix produced nonempty snapshot targets"), !Inputs.CombinedVertices.IsEmpty()))
+				{
+					return;
+				}
 
 				const int32 JointCount = SharedModels->CombinedArchetypeDna->GetJointCount();
 				TestTrue(TEXT("Snapshot produced body joints"), Inputs.BodyJoints.Num() > 0);
@@ -1203,15 +2170,59 @@ void FMetaHumanSkeletalMeshEditToolMeshOpsSpec::Define()
 				TestEqual(TEXT("Combined vertices match the LOD0 mesh description"),
 					Inputs.CombinedVertices.Num(), Combined->GetMeshDescription(0)->Vertices().Num());
 
+				const MeshOps::FNeckAdaptInputs YUpInputs = MeshOps::SnapshotNeckAdaptInputs(
+					Combined, SharedModels->CombinedArchetypeDna.ToSharedRef(), EMetaHumanCharacterOrientation::Y_UP, SharedModels->FaceArchetypeDna.Get());
+				const MeshOps::FNeckAdaptInputs ZUpInputs = MeshOps::SnapshotNeckAdaptInputs(
+					Combined, SharedModels->CombinedArchetypeDna.ToSharedRef(), EMetaHumanCharacterOrientation::Z_UP, SharedModels->FaceArchetypeDna.Get());
+				TestEqual(TEXT("Y-up snapshot vertex count"), YUpInputs.CombinedVertices.Num(), CombinedVertsBefore.Num());
+				TestEqual(TEXT("Z-up snapshot vertex count"), ZUpInputs.CombinedVertices.Num(), CombinedVertsBefore.Num());
+				for (int32 VertexIndex = 0; VertexIndex < CombinedVertsBefore.Num(); ++VertexIndex)
+				{
+					const FVector3f Position = DirectBaseline[VertexIndex];
+					if (YUpInputs.CombinedVertices.IsValidIndex(VertexIndex) && ZUpInputs.CombinedVertices.IsValidIndex(VertexIndex))
+					{
+						TestTrue(TEXT("Y-up vertex maps UE (X,Y,Z) to (X,Z,Y)"),
+							YUpInputs.CombinedVertices[VertexIndex].Equals(FVector3f(Position.X, Position.Z, Position.Y), RestoredTolerance));
+						TestTrue(TEXT("Z-up vertex preserves the existing Y sign flip"),
+							ZUpInputs.CombinedVertices[VertexIndex].Equals(FVector3f(Position.X, -Position.Y, Position.Z), RestoredTolerance));
+					}
+				}
+
+				TArray<FTransform> ComponentTransforms;
+				FAnimationRuntime::FillUpComponentSpaceTransforms(Combined->GetRefSkeleton(),
+					Combined->GetRefSkeleton().GetRawRefBonePose(), ComponentTransforms);
+				int32 SnapshotJointIndex = 0;
+				for (int32 JointIndex = 0; JointIndex < JointCount; ++JointIndex)
+				{
+					const FName JointName(*SharedModels->CombinedArchetypeDna->GetJointName(JointIndex));
+					const int32 BoneIndex = Combined->GetRefSkeleton().FindBoneIndex(JointName);
+					if (!ComponentTransforms.IsValidIndex(BoneIndex))
+					{
+						continue;
+					}
+					if (YUpInputs.BodyJoints.IsValidIndex(SnapshotJointIndex) && ZUpInputs.BodyJoints.IsValidIndex(SnapshotJointIndex))
+					{
+						const FVector Translation = ComponentTransforms[BoneIndex].GetTranslation();
+						TestTrue(TEXT("Y-up joint translation uses the same axes as vertices"),
+							YUpInputs.BodyJoints[SnapshotJointIndex].GetOrigin().Equals(
+								FVector3f(Translation.X, Translation.Z, Translation.Y), RestoredTolerance));
+						FTransform LegacyTransform = ComponentTransforms[BoneIndex];
+						const FQuat LegacyRotation(FRotator(0.0f, 180.0f, 0.0f));
+						LegacyTransform.SetLocation(LegacyRotation.RotateVector(LegacyTransform.GetLocation()));
+						LegacyTransform.ConcatenateRotation(LegacyRotation);
+						LegacyTransform.NormalizeRotation();
+						TestTrue(TEXT("Z-up joint matrix preserves the existing conversion"),
+							ZUpInputs.BodyJoints[SnapshotJointIndex].Equals(FMatrix44f(LegacyTransform.ToMatrixWithScale()), RestoredTolerance));
+					}
+					++SnapshotJointIndex;
+				}
+				TestEqual(TEXT("Y-up snapshot joint count"), YUpInputs.BodyJoints.Num(), SnapshotJointIndex);
+				TestEqual(TEXT("Z-up snapshot joint count"), ZUpInputs.BodyJoints.Num(), SnapshotJointIndex);
+
 				TestTrue(TEXT("Snapshotting left the combined mesh byte-untouched"),
 					SkelMeshToolTest::CompareVertices(CombinedVertsBefore, SkelMeshToolTest::ReadMeshDescriptionVertices(Combined, 0), UntouchedTolerance));
 
 				// AdaptNeckState is pure state math over the snapshot: new state out, input untouched.
-				TSharedPtr<FFaceState> FaceState = SkelMeshToolTest::RequireArchetypeFaceState(*this);
-				if (!FaceState.IsValid())
-				{
-					return;
-				}
 				const FSharedBuffer FaceBefore = SkelMeshToolTest::SerializeFaceState(*FaceState);
 
 				const TSharedRef<FFaceState> Adapted = MeshOps::AdaptNeckState(*FaceState, Inputs);
@@ -1258,10 +2269,19 @@ void FMetaHumanSkeletalMeshEditToolMeshOpsSpec::Define()
 					AddWarning(TEXT("SKIPPED: the transient merged mesh lacks an imported model or LOD0 mesh description, so SnapshotNeckAdaptInputs cannot be fed safely."));
 					return;
 				}
-				const MeshOps::FNeckAdaptInputs Inputs = MeshOps::SnapshotNeckAdaptInputs(Combined, SharedModels->CombinedArchetypeDna.ToSharedRef());
-
 				TSharedPtr<FFaceState> FaceState = SkelMeshToolTest::RequireArchetypeFaceState(*this);
 				if (!FaceState.IsValid())
+				{
+					return;
+				}
+				TArray<FVector3f> DirectBaseline;
+				if (!ReadDirectNeckTargets(Combined, DirectBaseline))
+				{
+					return;
+				}
+				const MeshOps::FNeckAdaptInputs Inputs = MeshOps::SnapshotNeckAdaptInputs(
+					Combined, SharedModels->CombinedArchetypeDna.ToSharedRef(), FaceState->GetModelOrientation(), SharedModels->FaceArchetypeDna.Get());
+				if (!TestTrue(TEXT("Fixture with a complete head prefix produced nonempty snapshot targets"), !Inputs.CombinedVertices.IsEmpty()))
 				{
 					return;
 				}

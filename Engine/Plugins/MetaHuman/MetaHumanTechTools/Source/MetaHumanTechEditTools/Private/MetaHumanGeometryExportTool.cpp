@@ -324,6 +324,22 @@ bool UMetaHumanGeometryExportTool::GenerateGeometry(
 	else if (const TSharedPtr<IDNAReader> ArchetypeDna = USkelMeshDNAUtils::GetDNAReader(GeneratedHead))
 	{
 		SolvedDna = MeshSolver->GetFaceDNAFromState(ArchetypeDna);
+
+		// The solved head carries the fixed body's neck weights, but the state DNA has the archetype's; match the DNA to the mesh.
+		// The config decides the body mode, as in the solver's initialization; the saved state's flag may not be normalized yet.
+		if (SolvedDna && InInput.MeshConfig->BodyMode == EMetaHumanIdentityBodyMode::FixedMeshSet)
+		{
+			if (const TSharedPtr<IDNAReader> WeightedDna = MeshSolver->MakeFixedBodyFaceDna(SolvedDna.ToSharedRef()))
+			{
+				SolvedDna = WeightedDna;
+			}
+			else
+			{
+				UE_LOGF(LogMetaHumanTechEditTools, Warning,
+					"Mesh generation for '%ls': could not apply the fixed body's neck skin weights to the face DNA; it keeps the archetype weights",
+					*InInput.CharacterName);
+			}
+		}
 	}
 	if (!SolvedDna)
 	{

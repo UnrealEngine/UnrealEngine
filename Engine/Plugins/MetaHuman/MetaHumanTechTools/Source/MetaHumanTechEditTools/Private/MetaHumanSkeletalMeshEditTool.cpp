@@ -7,6 +7,8 @@
 #include "MetaHumanTechEditToolsLog.h"
 #include "MetaHumanSkeletalMeshUtils.h"
 #include "MetaHumanCommonDataUtils.h"
+#include "MetaHumanResourceArchive.h"
+#include "MetaHumanResourceArchiveData.h"
 
 #include "Animation/Skeleton.h"
 #include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
@@ -145,10 +147,12 @@ bool UMetaHumanSkeletalMeshEditTool::Initialize(const FInitParams& InParams)
 bool UMetaHumanSkeletalMeshEditTool::InitFromConfig(const FInitParams& InParams, FEditState& InOutEditState)
 {
 	Config = InParams.Config;
+	MissingAutorigDataFiles.Reset();
 	if (!ensure(Config))
 	{
 		return false;
 	}
+	CacheMissingAutorigDataFiles(InParams.ToolName);
 
 	// Keep the config so later fixed-body selections can resolve and validate catalog entries.
 
@@ -360,7 +364,20 @@ bool UMetaHumanSkeletalMeshEditTool::NormalizeIdentityStates(
 	// Adapt only what is not already adapted: a default state (fresh archetype) or a just-migrated v1 state.
 	if (bFaceWasDefault || bIsV1Face)
 	{
-		Face = AdaptFaceStateToBody(Face, *Body);
+		if (NeckAdaptParams.IsSet())
+		{
+			const TOptional<UE::MetaHuman::MeshOps::FNeckAdaptInputs> Inputs = MakeNeckAdaptInputs(FixedBodyCombinedMesh, *Face);
+			if (!Inputs.IsSet())
+			{
+				return false;
+			}
+
+			Face = UE::MetaHuman::MeshOps::AdaptNeckState(*Face, *Inputs);
+		}
+		else
+		{
+			Face = AdaptFaceStateToBody(Face, *Body);
+		}
 
 		// Save the adapted face state as the initial committed state.
 		FSharedBuffer FaceBuffer;
@@ -390,9 +407,8 @@ TSharedRef<UMetaHumanSkeletalMeshEditTool::FFaceState> UMetaHumanSkeletalMeshEdi
 	if (NeckAdaptParams.IsSet())
 	{
 		// Fixed mode: neck-adapt against the fixed-body combined-mesh
-		const UE::MetaHuman::MeshOps::FNeckAdaptInputs Inputs = UE::MetaHuman::MeshOps::SnapshotNeckAdaptInputs(
-			FixedBodyCombinedMesh, NeckAdaptParams->CombinedArchetypeDna.ToSharedRef());
-		return UE::MetaHuman::MeshOps::AdaptNeckState(*InFaceState, Inputs);
+		const TOptional<UE::MetaHuman::MeshOps::FNeckAdaptInputs> Inputs = MakeNeckAdaptInputs(FixedBodyCombinedMesh, *InFaceState);
+		return Inputs.IsSet() ? UE::MetaHuman::MeshOps::AdaptNeckState(*InFaceState, *Inputs) : InFaceState;
 	}
 	if (IsBodyModelValid())
 	{
@@ -415,15 +431,13 @@ bool UMetaHumanSkeletalMeshEditTool::RestoreFaceBodyContext(FFaceState& InOutFac
 		// Resolve the restored selection, never an attached output or the previous selection's cache.
 		const FMetaHumanIdentityBodyMesh* Definition = Config ? Config->FindBodyMesh(InEditState.BodyMeshName) : nullptr;
 		USkeletalMesh* CombinedMesh = Definition ? Definition->CombinedMesh.LoadSynchronous() : nullptr;
-		if (!CombinedMesh || !CombinedMesh->GetMeshDescription(0)
-			|| !NeckAdaptParams.IsSet() || !NeckAdaptParams->CombinedArchetypeDna.IsValid())
+		if (!CombinedMesh || !CombinedMesh->GetMeshDescription(0) || !NeckAdaptParams.IsSet())
 		{
 			return false;
 		}
 
-		const UE::MetaHuman::MeshOps::FNeckAdaptInputs Inputs = UE::MetaHuman::MeshOps::SnapshotNeckAdaptInputs(
-			CombinedMesh, NeckAdaptParams->CombinedArchetypeDna.ToSharedRef());
-		if (Inputs.BodyJoints.IsEmpty() || Inputs.CombinedVertices.IsEmpty())
+		const TOptional<UE::MetaHuman::MeshOps::FNeckAdaptInputs> Inputs = MakeNeckAdaptInputs(CombinedMesh, InOutFace);
+		if (!Inputs.IsSet())
 		{
 			return false;
 		}
@@ -433,7 +447,7 @@ bool UMetaHumanSkeletalMeshEditTool::RestoreFaceBodyContext(FFaceState& InOutFac
 		Settings.LockBodyFaceState(false);
 		InOutFace.SetSettings(Settings);
 		// The snapshot already converts coordinates. Retain the deserialized fixed-body normals.
-		InOutFace.SetBodyJointsAndBodyFaceVertices(Inputs.BodyJoints, Inputs.CombinedVertices);
+		InOutFace.SetBodyJointsAndBodyFaceVertices(Inputs->BodyJoints, Inputs->CombinedVertices);
 	}
 	else if (IsBodyModelValid())
 	{
@@ -749,6 +763,21 @@ UMetaHumanSkeletalMeshEditTool::FGeneratedTarget UMetaHumanSkeletalMeshEditTool:
 				: EMetaHumanCharacterOrientation::Y_UP;
 			FMetaHumanSkeletalMeshUtils::UpdateSkelMeshFromDNA(CommittedFaceDna.ToSharedRef(), Flags, FaceDnaMapRef, FaceDnaOrientation, FaceMesh);
 			*FaceDnaMap = *FaceDnaMapRef;
+
+			// The DNA skin-weight update above skips vertices whose vertex color has no blue and drops bones a section did not
+			// use. A fixed-body face DNA carries the body's neck weights on such bones, so rewrite the head weights in full.
+			if (CommittedEditState.bFixedBodyType)
+			{
+				FaceDnaMap->MapJoints(CommittedFaceDna.Get());
+				if (UE::MetaHuman::MeshOps::TryWriteHeadSkinWeightsFromDnaForAllLODs(FaceMesh, *FaceDnaMap, *CommittedFaceDna,
+					IdentityModels->Face->GetHeadMeshIndicesForSkinWeightUpdate(CommittedFaceDna->Unwrap())))
+				{
+					TSharedRef<FDNAToSkelMeshMap> WeightsDnaMapRef = FaceDnaMap.ToSharedRef();
+					FMetaHumanSkeletalMeshUtils::UpdateSkelMeshFromDNA(CommittedFaceDna.ToSharedRef(), FMetaHumanSkeletalMeshUtils::EUpdateFlags::None,
+						WeightsDnaMapRef, FaceDnaOrientation, FaceMesh);
+					*FaceDnaMap = *WeightsDnaMapRef;
+				}
+			}
 		}
 		else
 		{
@@ -774,6 +803,22 @@ UMetaHumanSkeletalMeshEditTool::FGeneratedTarget UMetaHumanSkeletalMeshEditTool:
 			FMetaHumanSkeletalMeshUtils::UpdateMeshDescriptionFromLODModelVerticesNormalsAndTangents(FaceMesh);
 			USkelMeshDNAUtils::RebuildRenderData(FaceMesh);
 			FMetaHumanSkeletalMeshUtils::UpdateMeshDescriptionFromLODModel(FaceMesh);
+
+			// The archetype copy retains archetype weights; fixed bodies have no face-DNA merge to replace them.
+			if (CommittedEditState.bFixedBodyType && NeckAdaptParams.IsSet()
+				&& NeckAdaptParams->CombinedArchetypeDna.IsValid() && FixedBodyCombinedMesh && IdentityModels.IsValid())
+			{
+				if (!UE::MetaHuman::MeshOps::TransferCombinedBodySkinWeightsToFace(
+					*IdentityModels,
+					FixedBodyCombinedMesh,
+					NeckAdaptParams->CombinedArchetypeDna.ToSharedRef(),
+					MaterializedFace,
+					FaceMesh,
+					FaceDnaMap.ToSharedRef()))
+				{
+					UE_LOGF(LogMetaHumanTechEditTools, Warning, "GenerateFaceTarget: fixed-body neck skin weight transfer failed for '%ls'.", *ToolName.ToString());
+				}
+			}
 		}
 	}
 
@@ -1453,15 +1498,24 @@ bool UMetaHumanSkeletalMeshEditTool::SetFixedBodyMesh(FName InBodyMeshName)
 		return false;
 	}
 
+	// A committed face DNA (e.g. an autorig) was fitted and neck-weighted for the previous body, so it is dropped with the
+	// body change and the face follows the adapted face state again. Undoing the body change restores it.
+	const bool bDropFaceDna = CommittedEditState.bHasFaceDNA;
+	if (bDropFaceDna)
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Display,
+			"SetFixedBodyMesh: removing the committed face DNA because it was made for body '%ls'; autorig again for body '%ls'",
+			*CommittedEditState.BodyMeshName.ToString(), *InBodyMeshName.ToString());
+	}
+
 	// Without neck adaptation data, change only the selected body.
 	const bool bIsFaceAdapted = NeckAdaptParams.IsSet();
 	bool bFaceReproduced = false;
 	if (bIsFaceAdapted)
 	{
 		// Adapt the face against the newly selected combined mesh and serialize it
-		const UE::MetaHuman::MeshOps::FNeckAdaptInputs Inputs = UE::MetaHuman::MeshOps::SnapshotNeckAdaptInputs(
-			NewCombinedMesh, NeckAdaptParams->CombinedArchetypeDna.ToSharedRef());
-		if (Inputs.BodyJoints.IsEmpty() || Inputs.CombinedVertices.IsEmpty())
+		const TOptional<UE::MetaHuman::MeshOps::FNeckAdaptInputs> Inputs = MakeNeckAdaptInputs(NewCombinedMesh, *FaceState);
+		if (!Inputs.IsSet())
 		{
 			UE_LOGF(LogMetaHumanTechEditTools, Warning,
 				"SetFixedBodyMesh rejected: body '%ls' has no body joints or combined vertices for neck adaptation",
@@ -1469,7 +1523,7 @@ bool UMetaHumanSkeletalMeshEditTool::SetFixedBodyMesh(FName InBodyMeshName)
 			return false;
 		}
 
-		TSharedRef<FFaceState> AdaptedFace = UE::MetaHuman::MeshOps::AdaptNeckState(*FaceState, Inputs);
+		TSharedRef<FFaceState> AdaptedFace = UE::MetaHuman::MeshOps::AdaptNeckState(*FaceState, *Inputs);
 		FSharedBuffer AdaptedFaceBuffer;
 		AdaptedFace->Serialize(AdaptedFaceBuffer);
 		
@@ -1477,8 +1531,9 @@ bool UMetaHumanSkeletalMeshEditTool::SetFixedBodyMesh(FName InBodyMeshName)
 		// It is NonTransactional; reconciliation restores it from the committed body name.
 		FixedBodyCombinedMesh = NewCombinedMesh;
 
-		// Update the attached face mesh; do nothing when detached.
-		bFaceReproduced = ReproduceAdaptedFaceIntoTarget(*AdaptedFace);
+		// Update the attached face mesh; do nothing when detached. A face built from the dropped DNA is replaced by the rebuild
+		// below instead, as writing state positions into it would not match its DNA-built vertices.
+		bFaceReproduced = !bDropFaceDna && ReproduceAdaptedFaceIntoTarget(*AdaptedFace);
 
 		// Scoped transaction with neck adapt
 		{
@@ -1493,6 +1548,12 @@ bool UMetaHumanSkeletalMeshEditTool::SetFixedBodyMesh(FName InBodyMeshName)
 			FaceState = AdaptedFace;
 			bFaceDirtySinceCommit = false;
 			BodyTarget.bSyncedToActiveState = false;
+			if (bDropFaceDna)
+			{
+				CommittedEditState.FaceDNABuffer.Empty();
+				CommittedEditState.bHasFaceDNA = false;
+				FaceTarget.bSyncedToActiveState = false;
+			}
 		}
 	}
 	else
@@ -1512,6 +1573,12 @@ bool UMetaHumanSkeletalMeshEditTool::SetFixedBodyMesh(FName InBodyMeshName)
 			LastMaterializedFixedBodyName = CommittedEditState.BodyMeshName;
 			CommittedEditState.FaceEvaluationSettings = FaceEvaluationSettings;
 			BodyTarget.bSyncedToActiveState = false;
+			if (bDropFaceDna)
+			{
+				CommittedEditState.FaceDNABuffer.Empty();
+				CommittedEditState.bHasFaceDNA = false;
+				FaceTarget.bSyncedToActiveState = false;
+			}
 		}
 	}
 
@@ -1788,6 +1855,22 @@ bool UMetaHumanSkeletalMeshEditTool::ReproduceAdaptedFaceIntoTarget(const FFaceS
 		UE::MetaHuman::MeshOps::UpdateBindPose(MakeFaceBindPoseSource(*BodyState), FaceMesh);
 	}
 
+	// A body switch reuses the face target, so its neck weights must follow the new combined mesh.
+	if (CommittedEditState.bFixedBodyType && !CommittedEditState.bHasFaceDNA && NeckAdaptParams.IsSet()
+		&& NeckAdaptParams->CombinedArchetypeDna.IsValid() && FixedBodyCombinedMesh && IdentityModels.IsValid())
+	{
+		if (!UE::MetaHuman::MeshOps::TransferCombinedBodySkinWeightsToFace(
+			*IdentityModels,
+			FixedBodyCombinedMesh,
+			NeckAdaptParams->CombinedArchetypeDna.ToSharedRef(),
+			InAdaptedFaceState,
+			FaceMesh,
+			FaceDnaMap.ToSharedRef()))
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Warning, "ReproduceAdaptedFaceIntoTarget: fixed-body neck skin weight transfer failed for '%ls'.", *ToolName.ToString());
+		}
+	}
+
 	return true;
 }
 
@@ -1854,6 +1937,26 @@ USkeletalMesh* UMetaHumanSkeletalMeshEditTool::ResolveNeckAdaptCombinedMesh() co
 	return CombinedMesh;
 }
 
+TOptional<UE::MetaHuman::MeshOps::FNeckAdaptInputs> UMetaHumanSkeletalMeshEditTool::MakeNeckAdaptInputs(USkeletalMesh* InCombinedMesh, const FFaceState& InFaceState) const
+{
+	check(NeckAdaptParams.IsSet());
+	if (!InCombinedMesh || !NeckAdaptParams->CombinedArchetypeDna.IsValid())
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Error, "Tool '%ls': neck adaptation needs a combined mesh and the combined archetype DNA", *ToolName.ToString());
+		return {};
+	}
+
+	// The snapshot logs why it is empty.
+	UE::MetaHuman::MeshOps::FNeckAdaptInputs Inputs = UE::MetaHuman::MeshOps::SnapshotNeckAdaptInputs(InCombinedMesh,
+		NeckAdaptParams->CombinedArchetypeDna.ToSharedRef(), InFaceState.GetModelOrientation(),
+		IdentityModels.IsValid() ? IdentityModels->FaceArchetypeDna.Get() : nullptr);
+	if (Inputs.BodyJoints.IsEmpty() || Inputs.CombinedVertices.IsEmpty())
+	{
+		return {};
+	}
+	return Inputs;
+}
+
 void UMetaHumanSkeletalMeshEditTool::UpdateFaceFromBody(ELodUpdateOption InLodUpdateOption, bool bInUpdateNeutral)
 {
 	TSharedRef<FFaceState> NewFace = FaceState;
@@ -1867,8 +1970,12 @@ void UMetaHumanSkeletalMeshEditTool::UpdateFaceFromBody(ELodUpdateOption InLodUp
 			// against no body is not.
 			return;
 		}
-		const UE::MetaHuman::MeshOps::FNeckAdaptInputs Inputs = UE::MetaHuman::MeshOps::SnapshotNeckAdaptInputs(CombinedMesh, NeckAdaptParams->CombinedArchetypeDna.ToSharedRef());
-		NewFace = UE::MetaHuman::MeshOps::AdaptNeckState(*FaceState, Inputs);
+		const TOptional<UE::MetaHuman::MeshOps::FNeckAdaptInputs> Inputs = MakeNeckAdaptInputs(CombinedMesh, *FaceState);
+		if (!Inputs.IsSet())
+		{
+			return;
+		}
+		NewFace = UE::MetaHuman::MeshOps::AdaptNeckState(*FaceState, *Inputs);
 		// Neck adaptation updates all LODs, regardless of the requested scope.
 		FaceUpdateOption = ELodUpdateOption::All;
 	}
@@ -2307,14 +2414,18 @@ void UMetaHumanSkeletalMeshEditTool::CommitBodyStateAndAdaptFaceState()
 	{
 		if (USkeletalMesh* CombinedMesh = ResolveNeckAdaptCombinedMesh())
 		{
-			const UE::MetaHuman::MeshOps::FNeckAdaptInputs Inputs = UE::MetaHuman::MeshOps::SnapshotNeckAdaptInputs(
-				CombinedMesh, NeckAdaptParams->CombinedArchetypeDna.ToSharedRef());
-			FaceState = UE::MetaHuman::MeshOps::AdaptNeckState(*FaceState, Inputs);
+			const TOptional<UE::MetaHuman::MeshOps::FNeckAdaptInputs> Inputs = MakeNeckAdaptInputs(CombinedMesh, *FaceState);
+			if (!Inputs.IsSet())
+			{
+				return;
+			}
+			FaceState = UE::MetaHuman::MeshOps::AdaptNeckState(*FaceState, *Inputs);
 		}
 		else
 		{
 			UE_LOGF(LogMetaHumanTechEditTools, Error,
-				"CommitBodyStateAndAdaptFaceState: failed to resove combined body mesh; the face wiil not be adapted.");
+				"CommitBodyStateAndAdaptFaceState: failed to resolve combined body mesh; the committed state is unchanged.");
+			return;
 		}
 	}
 	else if (IsBodyModelValid())
@@ -3408,6 +3519,241 @@ bool UMetaHumanSkeletalMeshEditTool::CommitFaceDna(TSharedRef<IDNAReader> InFace
 	NotifyCommitted();
 
 	return true;
+}
+
+TSharedPtr<IDNAReader> UMetaHumanSkeletalMeshEditTool::MakeFixedBodyFaceDna(TSharedRef<IDNAReader> InFaceDna) const
+{
+	// The neck weights come from the selected body's combined mesh, which only fixed bodies have.
+	if (!CommittedEditState.bFixedBodyType || !NeckAdaptParams.IsSet() || !NeckAdaptParams->CombinedArchetypeDna.IsValid() || !FixedBodyCombinedMesh)
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Warning, "MakeFixedBodyFaceDna: tool '%ls' has no fixed body with a combined mesh", *ToolName.ToString());
+		return nullptr;
+	}
+
+	if (!IdentityModels.IsValid() || !IdentityModels->FaceArchetypeDna.IsValid()
+		|| !FMetaHumanSkeletalMeshUtils::CheckDNACompatibility(IdentityModels->FaceArchetypeDna.Get(), &InFaceDna.Get()))
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Warning, "MakeFixedBodyFaceDna: the face DNA is not compatible with the face archetype of tool '%ls'", *ToolName.ToString());
+		return nullptr;
+	}
+
+	// Joints are not copied from the body: a fixed-body face DNA is expected to carry the body-aligned bind pose already
+	// (an autorig with bKeepBodyJoints), and moving joints here would leave its expressions out of line.
+	return UE::MetaHuman::MeshOps::UpdateFaceDnaSkinWeightsFromCombinedMesh(
+		*IdentityModels, FixedBodyCombinedMesh, NeckAdaptParams->CombinedArchetypeDna.ToSharedRef(), *FaceState, InFaceDna);
+}
+
+bool UMetaHumanSkeletalMeshEditTool::IsAutoriggingAvailable()
+{
+	return FMetaHumanCharacterIdentity::IsAutoriggingAvailable();
+}
+
+void UMetaHumanSkeletalMeshEditTool::CacheMissingAutorigDataFiles(FName InToolName)
+{
+	// Logged once here because these causes do not change while the tool lives; CanAutorig stays silent.
+	if (!IsAutoriggingAvailable())
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Display, "Tool '%ls': this build does not include autorigging; Autorig is unavailable.", *InToolName.ToString());
+		return;
+	}
+
+	// The files MetaHumanCreatorAPI::LoadAutorigging requires; hf_database_description.json is optional.
+	static const TCHAR* const RequiredFiles[] = {
+		TEXT("uemhc_rig_calibration_data.json"),
+		TEXT("autorigging_configuration.json"),
+		TEXT("refinement_template.json"),
+	};
+
+	if (Config->FaceIdentityModel)
+	{
+		const TSharedRef<IMetaHumanResourceArchive> Archive = Config->FaceIdentityModel->CreateArchive();
+		for (const TCHAR* File : RequiredFiles)
+		{
+			if (Archive->GetFileSize(File) < 0)
+			{
+				MissingAutorigDataFiles.Add(File);
+			}
+		}
+	}
+	else
+	{
+		MissingAutorigDataFiles.Append(RequiredFiles);
+	}
+
+	if (!MissingAutorigDataFiles.IsEmpty())
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Warning, "Tool '%ls': the face identity model of config '%ls' is missing autorig data (%ls); Autorig is unavailable.",
+			*InToolName.ToString(), *Config->GetName(), *FString::Join(MissingAutorigDataFiles, TEXT(", ")));
+	}
+}
+
+bool UMetaHumanSkeletalMeshEditTool::CanAutorig(FText* OutReason) const
+{
+	auto Fail = [OutReason](const FText& InReason)
+	{
+		if (OutReason)
+		{
+			*OutReason = InReason;
+		}
+		return false;
+	};
+
+	if (!IsAutoriggingAvailable())
+	{
+		return Fail(LOCTEXT("AutorigNotInBuild", "This build does not include autorigging."));
+	}
+
+	if (!IdentityModels.IsValid() || !IdentityModels->Face.IsValid())
+	{
+		return Fail(LOCTEXT("AutorigNoFaceModel", "The face identity model is not loaded."));
+	}
+
+	if (CommittedEditState.bHasFaceDNA)
+	{
+		return Fail(LOCTEXT("AutorigAlreadyRigged", "The face is already rigged. Remove the rig first."));
+	}
+
+	// The rig's neck weights come from the selected body's combined mesh, which only fixed bodies have.
+	if (!CommittedEditState.bFixedBodyType || !NeckAdaptParams.IsSet() || !NeckAdaptParams->CombinedArchetypeDna.IsValid() || !FixedBodyCombinedMesh)
+	{
+		return Fail(LOCTEXT("AutorigNoFixedBody", "Autorig needs a fixed body with a combined mesh."));
+	}
+
+	if (!MissingAutorigDataFiles.IsEmpty())
+	{
+		// The per-frame CanExecute query passes no OutReason, so skip formatting the message for it.
+		if (!OutReason)
+		{
+			return false;
+		}
+		return Fail(FText::Format(LOCTEXT("AutorigMissingData", "The face identity model is missing autorig data: {0}."), FText::FromString(FString::Join(MissingAutorigDataFiles, TEXT(", ")))));
+	}
+
+	return true;
+}
+
+bool UMetaHumanSkeletalMeshEditTool::Autorig(const FMetaHumanCharacterIdentity::FState::FRigOptions& InOptions, FText* OutError)
+{
+	auto Fail = [OutError](const FText& InError)
+	{
+		if (OutError)
+		{
+			*OutError = InError;
+		}
+		return false;
+	};
+
+	FText Reason;
+	if (!CanAutorig(&Reason))
+	{
+		return Fail(Reason);
+	}
+
+	if (bSuppressCommit)
+	{
+		return Fail(LOCTEXT("AutorigCommitsSuppressed", "Autorig cannot commit while commits are suppressed."));
+	}
+
+	// Generation only reads the live face state, so a failure here leaves the character untouched.
+	const TSharedPtr<IDNAReader> RigDna = GenerateFullRigFaceDna(InOptions);
+	if (!RigDna.IsValid())
+	{
+		return Fail(LOCTEXT("AutorigGenerateFailed", "Generating the face rig failed. See the Output Log for details."));
+	}
+
+	// Weight the rig before committing anything, so a failure here also leaves the character untouched.
+	const TSharedPtr<IDNAReader> WeightedRigDna = MakeFixedBodyFaceDna(RigDna.ToSharedRef());
+	if (!WeightedRigDna.IsValid())
+	{
+		return Fail(LOCTEXT("AutorigWeightFailed", "The face rig was generated but the body's neck skin weights could not be applied. See the Output Log for details."));
+	}
+
+	TArray<uint8> FaceDnaBuffer;
+	SaveDNAToBuffer(WeightedRigDna.Get(), EDNADataLayer::All, FaceDnaBuffer);
+
+	const FText Label = LOCTEXT("AutorigTransaction", "Autorig Face");
+	FScopedTransaction Transaction(Label);
+
+	// The rig was generated from the live face state, so pending edits are committed with it to keep the committed state matching the DNA.
+	Commit(Label);
+
+	Modify();
+	CommittedEditState.FaceDNABuffer = MoveTemp(FaceDnaBuffer);
+	CommittedEditState.bHasFaceDNA = true;
+	FaceTarget.bSyncedToActiveState = false;
+	NotifyCommitted();
+
+	// The committed DNA replaces the solver-driven face, so the host rebuilds the face target from it.
+	OnTargetsInvalidated.Broadcast();
+	return true;
+}
+
+bool UMetaHumanSkeletalMeshEditTool::IsFaceRigged() const
+{
+	return CommittedEditState.bHasFaceDNA;
+}
+
+bool UMetaHumanSkeletalMeshEditTool::RemoveFaceRig()
+{
+	if (!CommittedEditState.bHasFaceDNA)
+	{
+		return false;
+	}
+
+	if (bSuppressCommit)
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Warning, "RemoveFaceRig called when commits are suppressed.");
+		return false;
+	}
+
+	// A rigged face skips its body context when the tool is initialized; the state-driven face needs it again. Restore it first,
+	// so the rig is kept when that fails; the restore changes nothing on failure.
+	FEditState UnriggedEditState = CommittedEditState;
+	UnriggedEditState.bHasFaceDNA = false;
+	if (!RestoreFaceBodyContext(*FaceState, *BodyState, UnriggedEditState))
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Warning, "RemoveFaceRig: failed to restore the face's body context on tool '%ls'; the rig is kept", *ToolName.ToString());
+		return false;
+	}
+	OnFaceStateChanged.Broadcast();
+
+	const FText Label = LOCTEXT("RemoveFaceRigTransaction", "Remove Face Rig");
+	FScopedTransaction Transaction(Label);
+
+	// The face is rebuilt from the live face state, so pending edits are committed with the removal to keep the committed state matching it.
+	Commit(Label);
+
+	Modify();
+	CommittedEditState.FaceDNABuffer.Empty();
+	CommittedEditState.bHasFaceDNA = false;
+	FaceTarget.bSyncedToActiveState = false;
+	NotifyCommitted();
+
+	OnTargetsInvalidated.Broadcast();
+	return true;
+}
+
+TSharedPtr<IDNAReader> UMetaHumanSkeletalMeshEditTool::GenerateFullRigFaceDna(const FMetaHumanCharacterIdentity::FState::FRigOptions& InOptions)
+{
+	if (!IdentityModels.IsValid() || !IdentityModels->Face.IsValid())
+	{
+		UE_LOGF(LogMetaHumanTechEditTools, Error, "GenerateFullRigFaceDna: tool '%ls' has no face model; call Initialize first", *ToolName.ToString());
+		return nullptr;
+	}
+
+	// The database is shared by every character using this config's face model, so it is loaded once and kept.
+	if (!IdentityModels->Face->IsAutoriggingLoaded())
+	{
+		// Initialize mounted the face model, so its directory resolves through the resource loader.
+		const FString AutorigDataDirectory = Config ? Config->GetMountedFaceIdentityModelDir() : FString();
+		UE_LOGF(LogMetaHumanTechEditTools, Display, "Loading autorigging data from '%ls'", *AutorigDataDirectory);
+		if (AutorigDataDirectory.IsEmpty() || !IdentityModels->Face->LoadAutorigging(AutorigDataDirectory))
+		{
+			return nullptr;
+		}
+	}
+
+	return FaceState->StateToFullRigDna(InOptions);
 }
 
 bool UMetaHumanSkeletalMeshEditTool::CommitBodyDna(TSharedRef<IDNAReader> InBodyDna)

@@ -15,6 +15,10 @@
 #include "PhysicsEngine/PhysicsConstraintTemplate.h"
 #include "PhysicsEngine/ConstraintInstance.h"
 #include "AnimationRuntime.h"
+#include "BoneWeights.h"
+#include "GPUSkinPublicDefs.h"
+#include "Rendering/SkeletalMeshLODModel.h"
+#include "Rendering/SkeletalMeshModel.h"
 #include "SkeletalMeshAttributes.h"
 #include "MeshDescription.h"
 #include "StaticMeshAttributes.h"
@@ -308,11 +312,431 @@ namespace UE::MetaHuman::MeshOps
 	// ------------------------------------------------------------------------
 	// Neck adaptation
 	// ------------------------------------------------------------------------
-	FNeckAdaptInputs SnapshotNeckAdaptInputs(USkeletalMesh* InCombinedHeadBodyMesh, TSharedRef<IDNAReader> InCombinedArchetypeDna)
+	bool BuildCombinedSkinWeightsFromMesh(USkeletalMesh* InCombinedHeadBodyMesh, const IDNAReader& InCombinedArchetypeDna,
+		const IDNAReader& InFaceDna, TConstArrayView<int32> InHeadMeshIndexPerLOD, TArray<TPair<int32, TArray<FFloatTriplet>>>& OutWeights)
+	{
+		OutWeights.Reset();
+		check(InCombinedHeadBodyMesh);
+
+		// Titan pairs face LODs 2*N and 2*N+1 with combined-body LOD N. Odd face LODs are
+		// interpolated by Titan; they must not consume another combined-body weight block.
+		const int32 FaceLODCount = int32(InFaceDna.GetLODCount());
+		const int32 SourceLODCount = (FaceLODCount + 1) / 2;
+		if (SourceLODCount == 0 || InFaceDna.GetMeshCount() == 0)
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Unable to read combined skin weights: face DNA has no head LODs.");
+			return false;
+		}
+		if (InHeadMeshIndexPerLOD.Num() != FaceLODCount)
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Unable to read combined skin weights: %d head mesh indices for %d face DNA LODs.",
+				InHeadMeshIndexPerLOD.Num(), FaceLODCount);
+			return false;
+		}
+
+		// A null description marks a body LOD that Titan skips, which gets an empty weight block.
+		TArray<const FMeshDescription*> SourceDescriptions;
+		TArray<int32> HeadCounts;
+		for (int32 SourceLODIndex = 0; SourceLODIndex < SourceLODCount; ++SourceLODIndex)
+		{
+			const FMeshDescription* MeshDescription = InCombinedHeadBodyMesh->IsValidLODIndex(SourceLODIndex)
+				? InCombinedHeadBodyMesh->GetMeshDescription(SourceLODIndex) : nullptr;
+			const int32 FaceLODIndex = SourceLODIndex * 2;
+			const int32 HeadMeshIndex = InHeadMeshIndexPerLOD[FaceLODIndex];
+			if (HeadMeshIndex == INDEX_NONE)
+			{
+				// Titan requires LOD0, and the odd face LOD reads this block through the even LOD's head vertices.
+				const bool bOddLODNeedsBlock = FaceLODIndex + 1 < FaceLODCount && InHeadMeshIndexPerLOD[FaceLODIndex + 1] != INDEX_NONE;
+				if (SourceLODIndex == 0 || bOddLODNeedsBlock)
+				{
+					UE_LOGF(LogMetaHumanTechEditTools, Error,
+						"Unable to read combined skin weights from '%ls': the face DNA has no head mesh for LOD%d.",
+						*InCombinedHeadBodyMesh->GetPathName(), FaceLODIndex);
+					return false;
+				}
+				UE_LOGF(LogMetaHumanTechEditTools, Warning,
+					"The face DNA has no head mesh for LOD%d; combined LOD%d of '%ls' gives no skin weights and those face LODs keep theirs.",
+					FaceLODIndex, SourceLODIndex, *InCombinedHeadBodyMesh->GetPathName());
+				SourceDescriptions.Add(nullptr);
+				HeadCounts.Add(MeshDescription ? MeshDescription->Vertices().Num() : 0);
+				continue;
+			}
+			if (HeadMeshIndex < 0 || HeadMeshIndex >= int32(InFaceDna.GetMeshCount()))
+			{
+				UE_LOGF(LogMetaHumanTechEditTools, Error, "Unable to read combined skin weights: head mesh index %d for face LOD%d is outside the face DNA.",
+					HeadMeshIndex, FaceLODIndex);
+				return false;
+			}
+			if (!MeshDescription)
+			{
+				UE_LOGF(LogMetaHumanTechEditTools, Warning,
+					"Unable to read combined skin weights: combined mesh '%ls' has no LOD%d mesh description.",
+					*InCombinedHeadBodyMesh->GetName(), SourceLODIndex);
+				return false;
+			}
+
+			const int32 VertexCount = MeshDescription->Vertices().Num();
+			const uint32 FaceVertexCount = InFaceDna.GetVertexPositionCount(HeadMeshIndex);
+			if (FaceVertexCount == 0 || FaceVertexCount > uint32(VertexCount))
+			{
+				UE_LOGF(LogMetaHumanTechEditTools, Error,
+					"Unable to read combined skin weights from '%ls' LOD%d: the mesh has %d vertices but must contain the entire nonempty face DNA head prefix (%u vertices).",
+					*InCombinedHeadBodyMesh->GetPathName(), SourceLODIndex, VertexCount, FaceVertexCount);
+				return false;
+			}
+			SourceDescriptions.Add(MeshDescription);
+			HeadCounts.Add(int32(FaceVertexCount));
+		}
+
+		// Columns are combined DNA joints; mesh skin weights index raw reference-skeleton bones.
+		const FReferenceSkeleton& RefSkeleton = InCombinedHeadBodyMesh->GetRefSkeleton();
+		TArray<int32> JointOfBone;
+		JointOfBone.Init(INDEX_NONE, RefSkeleton.GetRawBoneNum());
+		for (uint16 JointIndex = 0; JointIndex < InCombinedArchetypeDna.GetJointCount(); ++JointIndex)
+		{
+			const int32 BoneIndex = RefSkeleton.FindRawBoneIndex(FName(*InCombinedArchetypeDna.GetJointName(JointIndex)));
+			if (BoneIndex == INDEX_NONE)
+			{
+				UE_LOGF(LogMetaHumanTechEditTools, Error, "Unable to read combined skin weights from '%ls': DNA joint %d (%ls) has no mesh bone.",
+					*InCombinedHeadBodyMesh->GetPathName(), JointIndex, *InCombinedArchetypeDna.GetJointName(JointIndex));
+				return false;
+			}
+			JointOfBone[BoneIndex] = JointIndex;
+		}
+
+		for (int32 SourceLODIndex = 0; SourceLODIndex < SourceLODCount; ++SourceLODIndex)
+		{
+			if (!SourceDescriptions[SourceLODIndex])
+			{
+				// Titan never reads the block of a body LOD it skips; only the block count must match.
+				OutWeights.Emplace(HeadCounts[SourceLODIndex], TArray<FFloatTriplet>());
+				continue;
+			}
+			const FMeshDescription& MeshDescription = *SourceDescriptions[SourceLODIndex];
+			const int32 VertexCount = MeshDescription.Vertices().Num();
+			const int32 HeadCount = HeadCounts[SourceLODIndex];
+			FSkeletalMeshConstAttributes Attributes(MeshDescription);
+			FSkinWeightsVertexAttributesConstRef SkinWeights = Attributes.GetVertexSkinWeights();
+			TArray<FFloatTriplet> Triplets;
+			Triplets.Reserve(VertexCount * 4);
+			int32 Ordinal = 0;
+			int32 DroppedHeadInfluences = 0;
+			// Rows use iteration ordinals, not raw, possibly sparse FVertexID values.
+			for (const FVertexID VertexID : MeshDescription.Vertices().GetElementIDs())
+			{
+				const int32 Row = Ordinal++;
+				for (UE::AnimationCore::FBoneWeight BoneWeight : SkinWeights.Get(VertexID))
+				{
+					const int32 Joint = JointOfBone.IsValidIndex(BoneWeight.GetBoneIndex()) ? JointOfBone[BoneWeight.GetBoneIndex()] : INDEX_NONE;
+					if (Joint == INDEX_NONE)
+					{
+						DroppedHeadInfluences += Row < HeadCount ? 1 : 0;
+						continue;
+					}
+					Triplets.Add(FFloatTriplet{Row, Joint, BoneWeight.GetWeight()});
+				}
+			}
+
+			if (DroppedHeadInfluences > 0)
+			{
+				UE_LOGF(LogMetaHumanTechEditTools, Warning,
+					"Combined mesh '%ls' has %d head influences on bones outside the combined DNA at LOD%d; they are not transferred to the face.",
+					*InCombinedHeadBodyMesh->GetPathName(), DroppedHeadInfluences, SourceLODIndex);
+			}
+			OutWeights.Emplace(VertexCount, MoveTemp(Triplets));
+		}
+		return true;
+	}
+
+	// Unlike USkelMeshDNAUtils::UpdateSkinWeights, this writes all mapped head vertices, regardless of
+	// blue vertex color, and adds missing section bones instead of dropping their influences.
+	bool TryWriteSkinWeightsFromDna(USkeletalMesh* InSkelMesh, const FDNAToSkelMeshMap& InDnaMap, const IDNAReader& InDna, int32 InDnaMeshIndex, int32 InLODIndex)
+	{
+		const auto Reject = [InSkelMesh, InLODIndex](const TCHAR* InReason)
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Unable to write face skin weights on '%ls' LOD %d: %ls", *GetNameSafe(InSkelMesh), InLODIndex, InReason);
+			return false;
+		};
+		FSkeletalMeshModel* ImportedModel = InSkelMesh ? InSkelMesh->GetImportedModel() : nullptr;
+		if (!ImportedModel || !ImportedModel->LODModels.IsValidIndex(InLODIndex)
+			|| !InDnaMap.ImportVtxToDNAMeshIndex.IsValidIndex(InLODIndex) || !InDnaMap.ImportVtxToDNAVtxIndex.IsValidIndex(InLODIndex)
+			|| InDnaMeshIndex < 0 || InDnaMeshIndex >= InDna.GetMeshCount())
+		{
+			return Reject(TEXT("Missing requested LOD model, vertex mapping, or DNA mesh."));
+		}
+
+		FSkeletalMeshLODModel& LODModel = ImportedModel->LODModels[InLODIndex];
+		const TArray<int32>& VertexDnaMesh = InDnaMap.ImportVtxToDNAMeshIndex[InLODIndex];
+		const TArray<int32>& VertexDnaIndex = InDnaMap.ImportVtxToDNAVtxIndex[InLODIndex];
+		const uint32 DnaVertexCount = InDna.GetVertexPositionCount(InDnaMeshIndex);
+		const uint32 SkinWeightCount = InDna.GetSkinWeightsCount(InDnaMeshIndex);
+		const int32 BoneCount = InSkelMesh->GetRefSkeleton().GetRawBoneNum();
+		int32 UpdatedVertices = 0;
+		int32 UnmappedInfluences = 0;
+		TSet<FBoneIndexType> AddedBones;
+
+		// Validate and quantize before mutating any section, so a bad later vertex cannot leave a partial update.
+		struct FSectionSkinWeightUpdate
+		{
+			TArray<FBoneIndexType> BoneMap;
+			TArray<TPair<int32, UE::AnimationCore::FBoneWeights>> Vertices;
+		};
+		TArray<FSectionSkinWeightUpdate> Updates;
+		Updates.SetNum(LODModel.Sections.Num());
+		for (int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); ++SectionIndex)
+		{
+			const FSkelMeshSection& Section = LODModel.Sections[SectionIndex];
+			FSectionSkinWeightUpdate& Update = Updates[SectionIndex];
+			Update.BoneMap = Section.BoneMap;
+			if (Section.SoftVertices.Num() != Section.NumVertices)
+			{
+				return Reject(TEXT("Section soft-vertex count does not match its vertex count."));
+			}
+			const int32 FirstVertex = Section.GetVertexBufferIndex();
+			for (int32 VertexIndex = 0; VertexIndex < Section.SoftVertices.Num(); ++VertexIndex)
+			{
+				const int32 ImportVertexIndex = FirstVertex + VertexIndex;
+				if (!VertexDnaMesh.IsValidIndex(ImportVertexIndex) || !VertexDnaIndex.IsValidIndex(ImportVertexIndex))
+				{
+					return Reject(TEXT("Incomplete vertex mapping for the requested LOD."));
+				}
+				if (VertexDnaMesh[ImportVertexIndex] != InDnaMeshIndex)
+				{
+					continue;
+				}
+				const int32 DnaVertexIndex = VertexDnaIndex[ImportVertexIndex];
+				if (DnaVertexIndex < 0 || uint32(DnaVertexIndex) >= DnaVertexCount || uint32(DnaVertexIndex) >= SkinWeightCount)
+				{
+					return Reject(TEXT("Head vertex maps outside DNA positions or skin-weight rows."));
+				}
+				const TArrayView<const float> DnaWeights = InDna.GetSkinWeightsValues(InDnaMeshIndex, DnaVertexIndex);
+				const TArrayView<const uint16> DnaJoints = InDna.GetSkinWeightsJointIndices(InDnaMeshIndex, DnaVertexIndex);
+				if (DnaWeights.Num() != DnaJoints.Num())
+				{
+					return Reject(TEXT("DNA skin weights and joint indices have different lengths."));
+				}
+
+				// Reference-skeleton bones first; they are remapped to section bone-map indices once the strongest influences are known.
+				FBoneIndexType InfluenceBones[MAX_TOTAL_INFLUENCES];
+				float InfluenceWeights[MAX_TOTAL_INFLUENCES];
+				int32 InfluenceCount = 0;
+				for (int32 Index = 0; Index < DnaWeights.Num(); ++Index)
+				{
+					if (!FMath::IsFinite(DnaWeights[Index]) || DnaWeights[Index] < 0.0f
+						|| DnaJoints[Index] >= InDna.GetJointCount() || DnaJoints[Index] >= InDnaMap.GetMappedJointCount())
+					{
+						return Reject(TEXT("DNA contains an invalid skin weight or joint index."));
+					}
+					const int32 BoneIndex = InDnaMap.GetUEBoneIndex(DnaJoints[Index]);
+					if (BoneIndex == INDEX_NONE)
+					{
+						++UnmappedInfluences;
+						continue;
+					}
+					if (BoneIndex < 0 || BoneIndex >= BoneCount)
+					{
+						return Reject(TEXT("DNA joint maps outside the mesh reference skeleton."));
+					}
+					if (DnaWeights[Index] == 0.0f)
+					{
+						continue;
+					}
+					if (InfluenceCount < MAX_TOTAL_INFLUENCES)
+					{
+						InfluenceBones[InfluenceCount] = FBoneIndexType(BoneIndex);
+						InfluenceWeights[InfluenceCount] = DnaWeights[Index];
+						++InfluenceCount;
+						continue;
+					}
+
+					// Over the influence limit: keep the strongest influences rather than the first ones in DNA joint order.
+					int32 WeakestIndex = 0;
+					for (int32 KeptIndex = 1; KeptIndex < InfluenceCount; ++KeptIndex)
+					{
+						if (InfluenceWeights[KeptIndex] < InfluenceWeights[WeakestIndex])
+						{
+							WeakestIndex = KeptIndex;
+						}
+					}
+					if (DnaWeights[Index] > InfluenceWeights[WeakestIndex])
+					{
+						InfluenceBones[WeakestIndex] = FBoneIndexType(BoneIndex);
+						InfluenceWeights[WeakestIndex] = DnaWeights[Index];
+					}
+				}
+				if (InfluenceCount == 0)
+				{
+					return Reject(TEXT("Head vertex has no usable mapped skin influences."));
+				}
+				for (int32 KeptIndex = 0; KeptIndex < InfluenceCount; ++KeptIndex)
+				{
+					const FBoneIndexType SkeletonBoneIndex = InfluenceBones[KeptIndex];
+					int32 BoneMapIndex = Update.BoneMap.Find(SkeletonBoneIndex);
+					if (BoneMapIndex == INDEX_NONE)
+					{
+						BoneMapIndex = Update.BoneMap.Add(SkeletonBoneIndex);
+						AddedBones.Add(SkeletonBoneIndex);
+					}
+					InfluenceBones[KeptIndex] = FBoneIndexType(BoneMapIndex);
+				}
+				UE::AnimationCore::FBoneWeights BoneWeights = UE::AnimationCore::FBoneWeights::Create(InfluenceBones, InfluenceWeights, InfluenceCount);
+				if (BoneWeights.Num() == 0)
+				{
+					return Reject(TEXT("Head vertex has no skin influences after quantization."));
+				}
+				Update.Vertices.Emplace(VertexIndex, MoveTemp(BoneWeights));
+				++UpdatedVertices;
+			}
+		}
+		if (UpdatedVertices == 0)
+		{
+			return Reject(TEXT("No vertices in the requested LOD map to the requested head mesh."));
+		}
+
+		for (int32 SectionIndex = 0; SectionIndex < Updates.Num(); ++SectionIndex)
+		{
+			FSkelMeshSection& Section = LODModel.Sections[SectionIndex];
+			FSectionSkinWeightUpdate& Update = Updates[SectionIndex];
+			Section.BoneMap = MoveTemp(Update.BoneMap);
+			for (const TPair<int32, UE::AnimationCore::FBoneWeights>& VertexUpdate : Update.Vertices)
+			{
+				FSoftSkinVertex& Vertex = Section.SoftVertices[VertexUpdate.Key];
+				FMemory::Memzero(Vertex.InfluenceBones);
+				FMemory::Memzero(Vertex.InfluenceWeights);
+				int32 OutIndex = 0;
+				for (UE::AnimationCore::FBoneWeight BoneWeight : VertexUpdate.Value)
+				{
+					Vertex.InfluenceBones[OutIndex] = BoneWeight.GetBoneIndex();
+					Vertex.InfluenceWeights[OutIndex] = BoneWeight.GetRawWeight();
+					++OutIndex;
+				}
+			}
+		}
+
+		// The rebuild regenerates these from the mesh description, but keep the LOD model consistent until then.
+		for (FBoneIndexType Bone : AddedBones)
+		{
+			LODModel.ActiveBoneIndices.AddUnique(Bone);
+			LODModel.RequiredBones.AddUnique(Bone);
+		}
+		LODModel.ActiveBoneIndices.Sort();
+		LODModel.RequiredBones.Sort();
+		UE_LOGF(LogMetaHumanTechEditTools, Display,
+			"Wrote LOD %d skin weights for %d vertices of DNA mesh %d on '%ls' (%d bones added to sections, %d influences on unmapped joints dropped)",
+			InLODIndex, UpdatedVertices, InDnaMeshIndex, *InSkelMesh->GetName(), AddedBones.Num(), UnmappedInfluences);
+		return true;
+	}
+
+	bool TryWriteHeadSkinWeightsFromDnaForAllLODs(USkeletalMesh* InSkelMesh, const FDNAToSkelMeshMap& InDnaMap, const IDNAReader& InDna, TConstArrayView<int32> InHeadMeshIndexPerLOD)
+	{
+		if (InHeadMeshIndexPerLOD.IsEmpty() || InHeadMeshIndexPerLOD[0] == INDEX_NONE)
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Unable to write face skin weights on '%ls': the face DNA has no LOD0 head mesh.", *GetNameSafe(InSkelMesh));
+			return false;
+		}
+		if (!TryWriteSkinWeightsFromDna(InSkelMesh, InDnaMap, InDna, InHeadMeshIndexPerLOD[0], 0))
+		{
+			return false;
+		}
+
+		const FSkeletalMeshModel* ImportedModel = InSkelMesh->GetImportedModel();
+		const int32 LODCount = FMath::Min(FMath::Min3(ImportedModel->LODModels.Num(), InDnaMap.ImportVtxToDNAMeshIndex.Num(), int32(InDna.GetLODCount())),
+			InHeadMeshIndexPerLOD.Num());
+		for (int32 LODIndex = 1; LODIndex < LODCount; ++LODIndex)
+		{
+			// The body weight transfer leaves a LOD without a head mesh unchanged in the DNA, so the mesh keeps its weights too.
+			const int32 HeadMeshIndex = InHeadMeshIndexPerLOD[LODIndex];
+			if (HeadMeshIndex == INDEX_NONE)
+			{
+				continue;
+			}
+
+			if (!TryWriteSkinWeightsFromDna(InSkelMesh, InDnaMap, InDna, HeadMeshIndex, LODIndex))
+			{
+				UE_LOGF(LogMetaHumanTechEditTools, Warning, "LOD %d of '%ls' keeps its previous head skin weights.", LODIndex, *InSkelMesh->GetName());
+			}
+		}
+		return true;
+	}
+
+	bool TransferCombinedBodySkinWeightsToFace(const FIdentityModels& InIdentityModels, TNotNull<USkeletalMesh*> InCombinedHeadBodyMesh,
+		TSharedRef<IDNAReader> InCombinedArchetypeDna, const FFaceState& InFaceState, TNotNull<USkeletalMesh*> InFaceMesh, TSharedRef<FDNAToSkelMeshMap> InFaceDnaMap)
+	{
+		if (!InIdentityModels.Face.IsValid() || !InIdentityModels.FaceArchetypeDna.IsValid())
+		{
+			return false;
+		}
+
+		// The face state's DNA shares the archetype's mesh layout, so these indices serve both the read and the write.
+		const TArray<int32> HeadMeshIndexPerLOD = InIdentityModels.Face->GetHeadMeshIndicesForSkinWeightUpdate(InIdentityModels.FaceArchetypeDna->Unwrap());
+		TArray<TPair<int32, TArray<FFloatTriplet>>> CombinedWeights;
+		if (!BuildCombinedSkinWeightsFromMesh(InCombinedHeadBodyMesh, InCombinedArchetypeDna.Get(), *InIdentityModels.FaceArchetypeDna,
+			HeadMeshIndexPerLOD, CombinedWeights))
+		{
+			return false;
+		}
+
+		// The transfer blends archetype face weights towards the selected body inside the neck mask.
+		TSharedRef<IDNAReader> FaceDna = InFaceState.StateToDna(InIdentityModels.FaceArchetypeDna->Unwrap());
+		TSharedPtr<IDNAReader> WeightedFaceDna = InIdentityModels.Face->UpdateFaceSkinWeightsFromBodyAndVertexNormals(CombinedWeights, FaceDna->Unwrap(), InFaceState);
+		if (!WeightedFaceDna.IsValid())
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Failed to update face skin weights from combined mesh '%ls'", *InCombinedHeadBodyMesh->GetPathName());
+			return false;
+		}
+
+		// Skin weights only: positions and neck bind pose already come from reproduction and bind-pose sync.
+		InFaceDnaMap->MapJoints(WeightedFaceDna.Get());
+		if (!TryWriteHeadSkinWeightsFromDnaForAllLODs(InFaceMesh, *InFaceDnaMap, *WeightedFaceDna, HeadMeshIndexPerLOD))
+		{
+			return false;
+		}
+
+		// No update flags: sync the edited LOD model to the mesh description and rebuild, without replacing DNA or positions.
+		TSharedRef<FDNAToSkelMeshMap> FaceDnaMapRef = InFaceDnaMap;
+		FMetaHumanSkeletalMeshUtils::UpdateSkelMeshFromDNA(WeightedFaceDna.ToSharedRef(), FMetaHumanSkeletalMeshUtils::EUpdateFlags::None,
+			FaceDnaMapRef, InFaceState.GetModelOrientation(), InFaceMesh);
+		*InFaceDnaMap = *FaceDnaMapRef;
+		return true;
+	}
+
+	TSharedPtr<IDNAReader> UpdateFaceDnaSkinWeightsFromCombinedMesh(const FIdentityModels& InIdentityModels, TNotNull<USkeletalMesh*> InCombinedHeadBodyMesh,
+		TSharedRef<IDNAReader> InCombinedArchetypeDna, const FFaceState& InFaceState, TSharedRef<IDNAReader> InFaceDna)
+	{
+		if (!InIdentityModels.Face.IsValid())
+		{
+			return nullptr;
+		}
+
+		// The face DNA itself sets the head prefix and LOD layout the combined weights are read for.
+		TArray<TPair<int32, TArray<FFloatTriplet>>> CombinedWeights;
+		if (!BuildCombinedSkinWeightsFromMesh(InCombinedHeadBodyMesh, InCombinedArchetypeDna.Get(), InFaceDna.Get(),
+			InIdentityModels.Face->GetHeadMeshIndicesForSkinWeightUpdate(InFaceDna->Unwrap()), CombinedWeights))
+		{
+			return nullptr;
+		}
+
+		// Weights only: the face DNA's normals are indexed per layout, and its neutral need not be the face state's (an autorig
+		// refits it), so the state's per-vertex normals must not replace them.
+		TSharedPtr<IDNAReader> WeightedFaceDna = InIdentityModels.Face->UpdateFaceSkinWeightsFromBody(CombinedWeights, InFaceDna->Unwrap());
+		if (!WeightedFaceDna.IsValid())
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Failed to update face DNA skin weights from combined mesh '%ls'", *InCombinedHeadBodyMesh->GetPathName());
+		}
+		return WeightedFaceDna;
+	}
+
+	FNeckAdaptInputs SnapshotNeckAdaptInputs(USkeletalMesh* InCombinedHeadBodyMesh, TSharedRef<IDNAReader> InCombinedArchetypeDna,
+		EMetaHumanCharacterOrientation InOrientation, const IDNAReader* InFaceDna)
 	{
 		FNeckAdaptInputs Result;
 
 		check(InCombinedHeadBodyMesh);
+		if (!InFaceDna)
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Unable to snapshot neck-adapt inputs: face DNA is required to validate the head target prefix.");
+			return Result;
+		}
 
 		// A merged mesh may lack a LOD0 description. Return empty inputs instead of reading null.
 		
@@ -323,6 +747,45 @@ namespace UE::MetaHuman::MeshOps
 			return Result;
 		}
 
+		// Combined meshes store their head prefix in face-DNA vertex order, so targets are copied in mesh ordinal order.
+		const int32 CombinedVertexCount = MeshDescription->Vertices().Num();
+		const uint32 FaceVertexCount = InFaceDna->GetMeshCount() > 0 ? InFaceDna->GetVertexPositionCount(0) : 0;
+		if (FaceVertexCount == 0 || FaceVertexCount > uint32(CombinedVertexCount))
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Error,
+				"Unable to snapshot neck-adapt inputs for '%ls': the combined mesh has %d vertices but must contain the entire nonempty face DNA head prefix (%u vertices).",
+				*InCombinedHeadBodyMesh->GetPathName(), CombinedVertexCount, FaceVertexCount);
+			return Result;
+		}
+
+		// The snapshot owns its copied vertices, so later mesh mutation cannot change the inputs used by AdaptNeckState.
+		FSkeletalMeshConstAttributes Attributes(*MeshDescription);
+		TVertexAttributesConstRef<FVector3f> VertexPositions = Attributes.GetVertexPositions();
+
+		Result.CombinedVertices.Reserve(VertexPositions.GetNumElements());
+		Algo::Transform(MeshDescription->Vertices().GetElementIDs(),
+			Result.CombinedVertices,
+			[&VertexPositions, InOrientation](const FVertexID& VertexID)
+			{
+				FVector3f V = VertexPositions[VertexID];
+				if (InOrientation == EMetaHumanCharacterOrientation::Y_UP)
+				{
+					return FVector3f(V.X, V.Z, V.Y);
+				}
+				// Flip Y to match the internal titan right-hand Z-up representation.
+				V.Y = -V.Y;
+				return V;
+			});
+
+		for (const FVector3f& Vertex : Result.CombinedVertices)
+		{
+			if (!FMath::IsFinite(Vertex.X) || !FMath::IsFinite(Vertex.Y) || !FMath::IsFinite(Vertex.Z))
+			{
+				UE_LOGF(LogMetaHumanTechEditTools, Error, "Unable to snapshot neck-adapt inputs for '%ls': the combined mesh contains a nonfinite position.",
+					*InCombinedHeadBodyMesh->GetPathName());
+				return FNeckAdaptInputs();
+			}
+		}
 		TArray<FTransform> RawBonePose = InCombinedHeadBodyMesh->GetRefSkeleton().GetRawRefBonePose();
 
 		// TSharedRef::Get returns a reference; the mapping APIs need its address.
@@ -341,38 +804,39 @@ namespace UE::MetaHuman::MeshOps
 			for (int32 JointIndex = 0; JointIndex < InCombinedArchetypeDna->GetJointCount(); ++JointIndex)
 			{
 				const int32 BoneIndex = CombinedBodyDNAMapping.GetUEBoneIndex(JointIndex);
-				if (BoneIndex != INDEX_NONE)
+				if (!ComponentTransforms.IsValidIndex(BoneIndex))
 				{
-					FilteredComponentTransforms.Add(ComponentTransforms[BoneIndex]);
+					// Titan reads its expected joint count from a pointer, so never compact away a missing joint.
+					UE_LOGF(LogMetaHumanTechEditTools, Error,
+						"Unable to snapshot neck-adapt inputs for '%ls': DNA joint %d (%ls) has no valid mesh bone.",
+						*InCombinedHeadBodyMesh->GetPathName(), JointIndex, *InCombinedArchetypeDna->GetJointName(JointIndex));
+					return FNeckAdaptInputs();
 				}
+				FilteredComponentTransforms.Add(ComponentTransforms[BoneIndex]);
 			}
 			Swap(ComponentTransforms, FilteredComponentTransforms);
 		}
 
 		Result.BodyJoints.Reserve(ComponentTransforms.Num());
-		Algo::Transform(ComponentTransforms, Result.BodyJoints, [](FTransform CompTransform)
+		Algo::Transform(ComponentTransforms, Result.BodyJoints, [InOrientation](FTransform CompTransform)
 			{
-				// Convert UE left-hand Z-up to DNA right-hand Z-up (internal titan representation).
+				if (InOrientation == EMetaHumanCharacterOrientation::Y_UP)
+				{
+					// Change basis on both sides for UE row-vector transforms. Translation becomes (X, Z, Y),
+					// matching the inverse of FState::GetVertex; Titan currently consumes only that translation.
+					FMatrix44f SwapYZ = FMatrix44f::Identity;
+					SwapYZ.M[1][1] = 0.0f;
+					SwapYZ.M[2][2] = 0.0f;
+					SwapYZ.M[1][2] = 1.0f;
+					SwapYZ.M[2][1] = 1.0f;
+					return SwapYZ * FMatrix44f(CompTransform.ToMatrixWithScale()) * SwapYZ;
+				}
+				// Preserve the existing Z-up joint conversion.
 				FQuat Rot(FRotator(0.f, 180.f, 0.f));
 				CompTransform.SetLocation(Rot.RotateVector(CompTransform.GetLocation()));
 				CompTransform.ConcatenateRotation(Rot);
 				CompTransform.NormalizeRotation();
 				return FMatrix44f(CompTransform.ToMatrixWithScale());
-			});
-
-		// The snapshot owns its copied vertices, so later mesh mutation cannot change the inputs used by AdaptNeckState.
-		FSkeletalMeshConstAttributes Attributes(*MeshDescription);
-		TVertexAttributesConstRef<FVector3f> VertexPositions = Attributes.GetVertexPositions();
-
-		Result.CombinedVertices.Reserve(VertexPositions.GetNumElements());
-		Algo::Transform(MeshDescription->Vertices().GetElementIDs(),
-			Result.CombinedVertices,
-			[&VertexPositions](const FVertexID& VertexID)
-			{
-				FVector3f V = VertexPositions[VertexID];
-				// Flip Y to match the internal titan right-hand Z-up representation.
-				V.Y = -V.Y;
-				return V;
 			});
 
 		return Result;
@@ -382,6 +846,11 @@ namespace UE::MetaHuman::MeshOps
 	{
 		// Use copied mesh inputs so adaptation changes only the new face state.
 		TSharedRef<FFaceState> AdaptNeckStateRef = MakeShared<FFaceState>(InFaceState);
+		if (InInputs.BodyJoints.IsEmpty() || InInputs.CombinedVertices.IsEmpty())
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Error, "Skipping neck adaptation: the validated mesh/joint snapshot is empty.");
+			return AdaptNeckStateRef;
+		}
 
 		FMetaHumanCharacterIdentity::FSettings AdaptNeckSettings = AdaptNeckStateRef->GetSettings();
 		AdaptNeckSettings.SetCompatibilityEvaluation(true);

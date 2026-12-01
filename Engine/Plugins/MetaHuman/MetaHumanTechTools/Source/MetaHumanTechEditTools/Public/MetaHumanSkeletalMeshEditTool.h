@@ -44,6 +44,8 @@ namespace UE::MetaHuman::MeshOps
 {
 	// Face bind-pose source: fixed catalog combined mesh, parametric state joint transforms, or empty; see SkeletalMeshToolInternal.h.
 	struct FFaceBindPoseSource;
+	// Neck-adapt snapshot of a combined head/body mesh; see SkeletalMeshToolInternal.h.
+	struct FNeckAdaptInputs;
 }
 
 // Delegates
@@ -886,6 +888,37 @@ public:
 	 */
 	bool CommitFaceDna(TSharedRef<IDNAReader> InFaceDna, bool bInUpdateDescendentFaceJoints);
 
+	/** True when this build includes local autorigging; see FMetaHumanCharacterIdentity::IsAutoriggingAvailable. */
+	UE_API static bool IsAutoriggingAvailable();
+
+	/**
+	 * True when Autorig can run: the build includes autorigging, the face is not rigged yet, the tool is initialized with a fixed
+	 * body, and the config's face identity model holds the required autorig data. Otherwise OutReason, when given, says why not.
+	 */
+	UE_API bool CanAutorig(FText* OutReason = nullptr) const;
+
+	/**
+	 * Autorigs the face in one transaction: commits pending face edits, generates the full rig from the face state, blends the
+	 * fixed body's neck weights into it and commits it as the face DNA, then asks the host to rebuild the face target.
+	 * Returns false with OutError, when given, set if CanAutorig fails or a step fails.
+	 */
+	UE_API bool Autorig(const FMetaHumanCharacterIdentity::FState::FRigOptions& InOptions = {}, FText* OutError = nullptr);
+
+	/** True when a face DNA (an autorig or an imported rig) is committed; it is dropped when the fixed body changes. */
+	UE_API bool IsFaceRigged() const;
+
+	/**
+	 * For face DNA on a fixed body: returns a copy with the selected body's combined-mesh neck weights blended in and the seam
+	 * snapped. Changes no state. Null when the body is not fixed, the DNA is incompatible, or the weights cannot be read.
+	 */
+	UE_API TSharedPtr<IDNAReader> MakeFixedBodyFaceDna(TSharedRef<IDNAReader> InFaceDna) const;
+
+	/**
+	 * Removes the committed face DNA in one transaction, together with pending face edits, so the face follows its state again and
+	 * the host rebuilds the face target. Undo restores the rig. Returns false without changing state when the face is not rigged or its body context cannot be restored.
+	 */
+	UE_API bool RemoveFaceRig();
+
 	/** Commits compatible body DNA into the tracked edit state and persists it transactionally. */
 	bool CommitBodyDna(TSharedRef<IDNAReader> InBodyDna);
 
@@ -1009,6 +1042,15 @@ private:
 	 */
 	USkeletalMesh* ResolveNeckAdaptCombinedMesh() const;
 
+	/** Fills MissingAutorigDataFiles from Config, and logs once why Autorig can never run for this tool, if it cannot. */
+	void CacheMissingAutorigDataFiles(FName InToolName);
+
+	/**
+	 * Requires NeckAdaptParams. Snapshots InCombinedMesh for neck adaptation in InFaceState's orientation, or returns unset when
+	 * there is no mesh or combined archetype DNA, or the snapshot is empty. Callers must skip adaptation then.
+	 */
+	TOptional<UE::MetaHuman::MeshOps::FNeckAdaptInputs> MakeNeckAdaptInputs(USkeletalMesh* InCombinedMesh, const FFaceState& InFaceState) const;
+
 	/**
 	 * Undo/revert restores state and fixed-body context, then updates synced targets; changed selections, DNA (including A
 	 * to B), or unsynced targets (including DNA to state) need host replacement.
@@ -1057,6 +1099,12 @@ private:
 	 */
 	bool ShouldUpdateNeutralOnReproduce() const;
 
+	/**
+	 * Generates the full rig DNA from the face state, loading the autorig data from the config's face identity model on first use.
+	 * Null on failure.
+	 */
+	TSharedPtr<IDNAReader> GenerateFullRigFaceDna(const FMetaHumanCharacterIdentity::FState::FRigOptions& InOptions);
+
 private:
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -1104,6 +1152,12 @@ private:
 	/** Identity configuration used to resolve fixed body selections. */
 	UPROPERTY()
 	TObjectPtr<const UMetaHumanSkeletalMeshEditToolConfig> Config;
+
+	/**
+	 * Required autorig data files missing from the config's face identity model (empty when all are present, or when the build
+	 * has no autorigging). Set once in Initialize so the per-frame toolbar query does not rebuild the archive's file table.
+	 */
+	TArray<FString> MissingAutorigDataFiles;
 
 	// Outer for the meshes this tool generates, from Initialize.
 	UPROPERTY()
