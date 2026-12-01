@@ -186,6 +186,48 @@ namespace FEntityNameTests
 						TestEqual(TEXT("Second batch duplicate is Cube3"), Second.ToString(), FString(TEXT("Cube3")));
 					});
 
+				It("Keeps a number the base name spells out when it is free", [this]()
+					{
+						TestEqual(TEXT("A trailing 1 is kept"),
+							UE::EntityNameHelpers::MakeIncrementedEntityName(ParentEntity, TEXT("Thing1")).ToString(), FString(TEXT("Thing1")));
+						TestEqual(TEXT("A trailing 1 after an underscore is kept"),
+							UE::EntityNameHelpers::MakeIncrementedEntityName(ParentEntity, TEXT("Thing_1")).ToString(), FString(TEXT("Thing_1")));
+						TestEqual(TEXT("A trailing 11 is kept"),
+							UE::EntityNameHelpers::MakeIncrementedEntityName(ParentEntity, TEXT("Thing11")).ToString(), FString(TEXT("Thing11")));
+						TestEqual(TEXT("A trailing 0 is kept"),
+							UE::EntityNameHelpers::MakeIncrementedEntityName(ParentEntity, TEXT("Thing0")).ToString(), FString(TEXT("Thing0")));
+						TestEqual(TEXT("Leading zeros are kept"),
+							UE::EntityNameHelpers::MakeIncrementedEntityName(ParentEntity, TEXT("Thing01")).ToString(), FString(TEXT("Thing01")));
+					});
+
+				It("Increments by number past a zero padded name that a sibling already holds", [this]()
+					{
+						ParentEntity->CreateEntityNative(FName(TEXT("Thing01")));
+						const FName Result = UE::EntityNameHelpers::MakeIncrementedEntityName(ParentEntity, TEXT("Thing01"));
+						TestEqual(TEXT("Second Thing01 is Thing2"), Result.ToString(), FString(TEXT("Thing2")));
+					});
+
+				It("Increments past a spelled out 1 that a sibling already holds", [this]()
+					{
+						ParentEntity->CreateEntityNative(FName(TEXT("Cube1")));
+						const FName Result = UE::EntityNameHelpers::MakeIncrementedEntityName(ParentEntity, TEXT("Cube1"));
+						TestEqual(TEXT("Second Cube1 is Cube2"), Result.ToString(), FString(TEXT("Cube2")));
+					});
+
+				It("Counts a sibling without a number as holding 1", [this]()
+					{
+						ParentEntity->CreateEntityNative(FName(TEXT("Cube")));
+						const FName Result = UE::EntityNameHelpers::MakeIncrementedEntityName(ParentEntity, TEXT("Cube1"));
+						TestEqual(TEXT("Cube1 beside Cube is Cube2"), Result.ToString(), FString(TEXT("Cube2")));
+					});
+
+				It("Writes the 1 when incrementing from a spelled out 0", [this]()
+					{
+						ParentEntity->CreateEntityNative(FName(TEXT("Platform0")));
+						const FName Result = UE::EntityNameHelpers::MakeIncrementedEntityName(ParentEntity, TEXT("Platform0"));
+						TestEqual(TEXT("Second Platform0 is Platform1"), Result.ToString(), FString(TEXT("Platform1")));
+					});
+
 				It("Makes a legal Verse identifier from a base name that is not one", [this]()
 					{
 						TestEqual(TEXT("Spaces become underscores"),
@@ -206,7 +248,7 @@ namespace FEntityNameTests
 						// "01" becomes "_01", which FName keeps whole (a leading zero isn't a number), but splitting off the
 						// duplicate number would leave the reserved lone "_".
 						TestEqual(TEXT("A base left as a lone underscore falls back to Entity"),
-							UE::EntityNameHelpers::MakeIncrementedEntityName(ParentEntity, TEXT("01")).ToString(), FString(TEXT("Entity")));
+							UE::EntityNameHelpers::MakeIncrementedEntityName(ParentEntity, TEXT("01")).ToString(), FString(TEXT("Entity1")));
 						TestEqual(TEXT("The duplicate number is kept on the fallback"),
 							UE::EntityNameHelpers::MakeIncrementedEntityName(ParentEntity, TEXT("007")).ToString(), FString(TEXT("Entity7")));
 					});

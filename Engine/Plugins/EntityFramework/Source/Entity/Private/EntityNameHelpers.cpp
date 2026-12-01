@@ -148,21 +148,24 @@ FName MakeIncrementedEntityName(const verse::entity* ParentEntity, const FString
 	const bool bEnforceVerseIdentifierNames = UE::Core::ShouldEnforceVerseIdentifierNames();
 	FString IncrementedEntityName = bEnforceVerseIdentifierNames ? MakeValidEntityNameString(BaseName) : BaseName;
 	int32 Suffix = FirstInstanceNoDuplicateSuffix;
+	const FString RequestedName = IncrementedEntityName;
 	SplitDuplicateSuffixFromEntityBaseName(IncrementedEntityName, Suffix);
 
 	// Splitting off the duplicate number can leave nothing usable: "_01" (made from "01") splits into the reserved lone
 	// "_" and 1. The number is kept and appended to the fallback instead.
-	if (bEnforceVerseIdentifierNames && !UE::Core::IsValidVerseIdentifier(IncrementedEntityName))
+	const bool bUsesFallback = bEnforceVerseIdentifierNames && !UE::Core::IsValidVerseIdentifier(IncrementedEntityName);
+	if (bUsesFallback)
 	{
 		IncrementedEntityName = EntityNameFallback;
 	}
 	const int32 NextUnusedSuffix = FindNextUnusedDuplicateSuffix(ParentEntity, IncrementedEntityName, Suffix, DuplicateSuffixesMap);
 
-	// don't append duplicate suffix if NextUnusedSuffix indicates first instance
-	if (NextUnusedSuffix != FirstInstanceNoDuplicateSuffix)
+	// A name whose number no sibling holds is kept as requested ("Cube01"). A fallback base has no requested name to keep.
+	if (NextUnusedSuffix == Suffix && !bUsesFallback)
 	{
-		IncrementedEntityName.AppendInt(NextUnusedSuffix);
+		return FName(*RequestedName);
 	}
+	IncrementedEntityName.AppendInt(NextUnusedSuffix);
 	return FName(*IncrementedEntityName);
 }
 
