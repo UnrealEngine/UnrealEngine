@@ -138,6 +138,7 @@ namespace UE::AIAssistant
 		// Wired before any span installs the buffer, so the first span's
 		// transaction begins with the store already in place.
 		Capture->Buffer->SetRecordStore(Capture->Store);
+		Capture->Buffer->SetEditorBuffer(FindEditorsOwnBuffer());
 		// The editor resets undo once what came before can no longer be undone, as when a Level Instance edit is entered.
 		Capture->Buffer->SetOnReset([this, ToolCallId]
 		{
@@ -588,6 +589,20 @@ namespace UE::AIAssistant
 			AffectedConversations.AddUnique(Entry->ConversationId);
 		}
 		NotifyEntriesChanged(AffectedConversations);
+	}
+
+	UTransactor* FAgentUndoManager::FindEditorsOwnBuffer() const
+	{
+		if (!GEditor)
+		{
+			return nullptr;
+		}
+		if (const UAIAssistantAgentTransBuffer* InstalledCallBuffer =
+			Cast<UAIAssistantAgentTransBuffer>(GEditor->Trans))
+		{
+			return InstalledCallBuffer->GetEditorBuffer();
+		}
+		return GEditor->Trans;
 	}
 
 	void FAgentUndoManager::DropToolCallRecordsSoFar(const FString& ToolCallId)
