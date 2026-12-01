@@ -19,7 +19,7 @@
 #include "VulkanLLM.h"
 #include "Misc/ScopeRWLock.h"
 #include "VulkanChunkedPipelineCache.h"
-#include "VulkanPipelineBinaryCache.h"
+#include "VulkanGraphicsPipelineLibrary.h"
 #include "VulkanRenderTargetLayout.h"
 #include "VulkanRenderpass.h"
 #include "VulkanBindlessDescriptorManager.h"
@@ -1354,6 +1354,10 @@ static TArray<VkDynamicState> FillDynamicStates(const FVulkanDevice& Device, con
 	const bool bHasEXTExtendedDynamicState3 = Device.GetOptionalExtensions().HasEXTExtendedDynamicState3;
 	const bool bHasEXTVertexInputDynamicState = Device.GetOptionalExtensions().HasEXTVertexInputDynamicState;
 
+	// Pipelines linked from libraries can only get their stencil masks as dynamic states (see CreatePixelShaderLibrary). The regular pipelines
+	// of the same device declare them too: with static masks, binding one would invalidate the masks set for the linked pipelines.
+	const bool bHasDynamicStencilMasks = Device.SupportsGraphicPipelineLibraries();
+
 #if PLATFORM_SUPPORTS_MESH_SHADERS
 #if VULKAN_USE_SHADERKEYS
 	const bool bHasMeshShader = (PipelineDesc.ShaderKeys[ShaderStage::Mesh] != 0);
@@ -1367,6 +1371,7 @@ static TArray<VkDynamicState> FillDynamicStates(const FVulkanDevice& Device, con
 	// Preallocate the array
 	const int32 DynamicStateCount =
 		4 +
+		(bHasDynamicStencilMasks ? 2 : 0) +
 		(bHasEXTExtendedDynamicState1 ? 8 : 0) +
 		(bHasEXTExtendedDynamicState2 ? 1 : 0) +
 		(bHasEXTExtendedDynamicState3 ? 6 : 0) +
@@ -1376,6 +1381,12 @@ static TArray<VkDynamicState> FillDynamicStates(const FVulkanDevice& Device, con
 	// Basic states that are always enabled
 	DynamicStates.Add(VK_DYNAMIC_STATE_STENCIL_REFERENCE);
 	DynamicStates.Add(VK_DYNAMIC_STATE_DEPTH_BOUNDS);
+
+	if (bHasDynamicStencilMasks)
+	{
+		DynamicStates.Add(VK_DYNAMIC_STATE_STENCIL_COMPARE_MASK);
+		DynamicStates.Add(VK_DYNAMIC_STATE_STENCIL_WRITE_MASK);
+	}
 
 	if (bHasEXTExtendedDynamicState1)
 	{
@@ -1488,7 +1499,7 @@ bool FVulkanPipelineStateCacheManager::CreateGfxPipelineFromLibrary(FVulkanGraph
 	TRACE_CPUPROFILER_EVENT_SCOPE(VulkanLibPSOCompileTime);
 #endif
 
-	GraphicsPipelineState.PipelineHandle = Device->GetPipelineBinaryCacheManager()->LinkGraphicsPipeline(GraphicsPipelineState);
+	GraphicsPipelineState.PipelineHandle = Device->GetGraphicsPipelineLibraryManager()->LinkGraphicsPipeline(GraphicsPipelineState);
 	return true;
 }
 
@@ -2851,10 +2862,10 @@ FVulkanComputePipelineState* FVulkanPipelineStateCacheManager::CreateComputePipe
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_VulkanComputePSOCreate);
 
-		// The binary cache builds on the bindless layout, preview platforms without bindless use the regular path
+		// The caches of the pipeline libraries build on the bindless layout, preview platforms without bindless use the regular path
 		if (Device->SupportsGraphicPipelineLibraries() && Shader->UsesBindless())
 		{
-			Pipeline->PipelineHandle = Device->GetPipelineBinaryCacheManager()->LinkComputePipeline(*Pipeline, PipelineInfo);
+			Pipeline->PipelineHandle = Device->GetGraphicsPipelineLibraryManager()->CreateComputePipeline(*Pipeline, PipelineInfo);
 		}
 		else
 		{
@@ -3057,7 +3068,7 @@ void FVulkanPipelineStateCacheManager::TickLRU()
 		FVulkanChunkedPipelineCacheManager::Get().Tick();
 	}
 
-	Device->GetPipelineBinaryCacheManager()->Tick();
+	Device->GetGraphicsPipelineLibraryManager()->Tick();
 	Device->GetShaderObjectManager()->Tick();
 
 	if (!bUseLRU || GVulkanPSOLRUEvictAfterUnusedFrames == 0)

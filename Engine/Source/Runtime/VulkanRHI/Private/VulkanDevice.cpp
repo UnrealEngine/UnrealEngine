@@ -21,7 +21,7 @@
 #include "VulkanRayTracing.h"
 #include "VulkanDescriptorSets.h"
 #include "VulkanChunkedPipelineCache.h"
-#include "VulkanPipelineBinaryCache.h"
+#include "VulkanGraphicsPipelineLibrary.h"
 #include "VulkanBindlessDescriptorManager.h"
 #include "VulkanShaderObjectManager.h"
 #include "VulkanGeneratedCommands.h"
@@ -1709,8 +1709,8 @@ void FVulkanDevice::InitGPU()
 			});
 	}
 
-	PipelineBinaryCacheManager = new FVulkanPipelineBinaryCacheManager(*this);
-	PipelineBinaryCacheManager->InitAndLoad();
+	GraphicsPipelineLibraryManager = new FVulkanGraphicsPipelineLibraryManager(*this);
+	GraphicsPipelineLibraryManager->InitAndLoad();
 
 	PipelineStateCache = new FVulkanPipelineStateCacheManager(this);
 
@@ -1801,8 +1801,8 @@ void FVulkanDevice::Destroy()
 	delete PipelineStateCache;
 	PipelineStateCache = nullptr;
 
-	delete PipelineBinaryCacheManager;
-	PipelineBinaryCacheManager = nullptr;
+	delete GraphicsPipelineLibraryManager;
+	GraphicsPipelineLibraryManager = nullptr;
 
 	StagingManager.Deinit();
 

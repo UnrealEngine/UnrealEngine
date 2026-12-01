@@ -646,8 +646,6 @@ public:
 
 	bool SupportsGraphicPipelineLibraries() const
 	{
-		extern int32 GVulkanPipelineBinaryCacheMode;
-
 		return OptionalDeviceExtensions.HasEXTGraphicsPipelineLibrary &&
 			// Extended dynamic states make it possible to create the pipeline library at shader creation,
 			// and they allow for a single library for vertex_input and fragment_output_state
@@ -659,9 +657,7 @@ public:
 			// dynamic rendering removes need for renderpass at pipeline creation
 			OptionalDeviceExtensions.HasKHRDynamicRendering &&  
 			// in bindless a single pipeline layout is needed
-			SupportsBindless() &&
-			// Pipeline caching for libraries is only implemented using KHRPipelineBinary
-			(!GVulkanPipelineBinaryCacheMode || GetOptionalExtensions().HasKHRPipelineBinary);
+			SupportsBindless();
 	}
 
 	FVulkanShaderObjectManager* GetShaderObjectManager()
@@ -669,9 +665,9 @@ public:
 		return ShaderObjectManager;
 	}
 
-	class FVulkanPipelineBinaryCacheManager* GetPipelineBinaryCacheManager()
+	class FVulkanGraphicsPipelineLibraryManager* GetGraphicsPipelineLibraryManager()
 	{
-		return PipelineBinaryCacheManager;
+		return GraphicsPipelineLibraryManager;
 	}
 
 	bool SupportsShaderObjects() const;
@@ -865,7 +861,7 @@ private:
 	void SetupDrawMarkers();
 
 	class FVulkanPipelineStateCacheManager* PipelineStateCache = nullptr;
-	class FVulkanPipelineBinaryCacheManager* PipelineBinaryCacheManager = nullptr;
+	class FVulkanGraphicsPipelineLibraryManager* GraphicsPipelineLibraryManager = nullptr;
 	friend class FVulkanDynamicRHI;
 	friend class FVulkanGraphicsPipelineState;
 };

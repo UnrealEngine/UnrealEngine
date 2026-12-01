@@ -2,6 +2,7 @@
 
 #include "VulkanExtensions.h"
 #include "VulkanDevice.h"
+#include "VulkanGraphicsPipelineLibrary.h"
 #include "VulkanRHIPrivate.h"
 #include "RHIUtilities.h"
 
@@ -2768,7 +2769,6 @@ public:
 };
 
 // ***** VK_KHR_pipeline_binary
-extern int32 GVulkanPipelineBinaryCacheMode;
 class FVulkanKHRPipelineBinaryExtension : public FVulkanDeviceExtension
 {
 public:
@@ -2776,7 +2776,7 @@ public:
 	FVulkanKHRPipelineBinaryExtension(FVulkanDevice* InDevice)
 		: FVulkanDeviceExtension(InDevice, VK_KHR_PIPELINE_BINARY_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED)
 	{
-		bEnabledInCode = bEnabledInCode && (GVulkanPipelineBinaryCacheMode != 0);
+		bEnabledInCode = bEnabledInCode && (GetVulkanRequestedPipelineCacheMethod() == EVulkanPipelineCacheMethod::PipelineBinary);
 	}
 
 	virtual void PrePhysicalDeviceFeatures(VkPhysicalDeviceFeatures2KHR& PhysicalDeviceFeatures2) override final

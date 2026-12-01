@@ -31,7 +31,7 @@
 #include "VulkanExtensions.h"
 #include "VulkanRayTracing.h"
 #include "VulkanChunkedPipelineCache.h"
-#include "VulkanPipelineBinaryCache.h"
+#include "VulkanGraphicsPipelineLibrary.h"
 #include "VulkanShaderObjectManager.h"
 #include "VulkanBindlessDescriptorManager.h"
 #include "VulkanGeneratedCommands.h"
@@ -1932,7 +1932,7 @@ void FVulkanDynamicRHI::SavePipelineCache()
 
 	GVulkanRHI->Device->PipelineStateCache->Save(CacheFile);
 
-	GVulkanRHI->Device->GetPipelineBinaryCacheManager()->Save();
+	GVulkanRHI->Device->GetGraphicsPipelineLibraryManager()->Save();
 
 	GVulkanRHI->Device->GetShaderObjectManager()->Save();
 }

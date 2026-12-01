@@ -15,7 +15,7 @@
 #include "VulkanBindlessDescriptorManager.h"
 #include "VulkanShaderObjectManager.h"
 #include "VulkanGeneratedCommands.h"
-#include "VulkanPipelineBinaryCache.h"
+#include "VulkanGraphicsPipelineLibrary.h"
 
 
 static int32 GVulkanCompressSPIRV = 0;
@@ -111,15 +111,15 @@ ShaderType* FVulkanShaderFactory::CreateShader(TArrayView<const uint8> Code, FVu
 					{
 						if constexpr (std::is_same_v<ShaderType, FVulkanVertexShader>)
 						{
-							RetShader->PipelineLibrary = Device.GetPipelineBinaryCacheManager()->CreatePreRasterShaderLibrary(RetShader, VK_SHADER_STAGE_VERTEX_BIT);
+							RetShader->PipelineLibrary = Device.GetGraphicsPipelineLibraryManager()->CreatePreRasterShaderLibrary(RetShader, VK_SHADER_STAGE_VERTEX_BIT);
 						}
 						if constexpr (std::is_same_v<ShaderType, FVulkanMeshShader>)
 						{
-							RetShader->PipelineLibrary = Device.GetPipelineBinaryCacheManager()->CreatePreRasterShaderLibrary(RetShader, VK_SHADER_STAGE_MESH_BIT_EXT);
+							RetShader->PipelineLibrary = Device.GetGraphicsPipelineLibraryManager()->CreatePreRasterShaderLibrary(RetShader, VK_SHADER_STAGE_MESH_BIT_EXT);
 						}
 						if constexpr (std::is_same_v<ShaderType, FVulkanPixelShader>)
 						{
-							RetShader->PipelineLibrary = Device.GetPipelineBinaryCacheManager()->CreatePixelShaderLibrary(RetShader);
+							RetShader->PipelineLibrary = Device.GetGraphicsPipelineLibraryManager()->CreatePixelShaderLibrary(RetShader);
 						}
 					}
 				}

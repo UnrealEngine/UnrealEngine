@@ -963,7 +963,9 @@ void FVulkanPendingGfxState::UpdateDynamicStates(FVulkanCommandBuffer& CommandBu
 		}
 	}
 
-	if (bUsesShaderObjects)
+	// Regular pipelines have static stencil masks. The masks are dynamic with shader objects, and on a device that links its pipelines from
+	// libraries: the fragment shader library is created before the depth stencil state is known (see FillDynamicStates).
+	if (bUsesShaderObjects || Device.SupportsGraphicPipelineLibraries())
 	{
 		VULKAN_DYNAMIC_STATE_BLOCK_START(DepthStencil.FrontCompareMask);
 		VulkanRHI::vkCmdSetStencilCompareMask(CommandBuffer.GetHandle(), VK_STENCIL_FACE_FRONT_BIT, NewDynamicState.DepthStencil.FrontCompareMask);
@@ -980,7 +982,10 @@ void FVulkanPendingGfxState::UpdateDynamicStates(FVulkanCommandBuffer& CommandBu
 		VULKAN_DYNAMIC_STATE_BLOCK_START(DepthStencil.BackWriteMask);
 		VulkanRHI::vkCmdSetStencilWriteMask(CommandBuffer.GetHandle(), VK_STENCIL_FACE_BACK_BIT, NewDynamicState.DepthStencil.BackWriteMask);
 		VULKAN_DYNAMIC_STATE_BLOCK_END();
+	}
 
+	if (bUsesShaderObjects)
+	{
 		VULKAN_DYNAMIC_STATE_BLOCK_START(ShadingRate, RenderTargets.bHasFragmentDensityAttachment, Combiner);
 		{
 			if (GRHISupportsPipelineVariableRateShading && (GRHIVariableRateShadingImageDataType == VRSImage_Palette))
