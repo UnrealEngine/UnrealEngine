@@ -539,7 +539,7 @@ namespace UE::Subsonic::Editor::Test
 			Action = FindCardAction(Context);
 			ASSERT_THAT(IsTrue(Action.IsSet()));
 			ASSERT_THAT(IsTrue(ResolveSoundDrop(*Action, { FAssetData(OtherWave) }, false) == ESoundDrop::None));
-			ASSERT_THAT(IsTrue(Action->Action.GetBoundParameterForProperty(GetKnobPropertyPath(SharedVolume)).IsNone()));
+			ASSERT_THAT(IsTrue(Action->Action && Action->Action->GetBoundParameterForProperty(GetKnobPropertyPath(SharedVolume)).IsNone()));
 
 			// An undo puts the second wave's binding and the shared level's back in place of the sounds'.
 			ASSERT_THAT(IsTrue(GEditor->UndoTransaction()));

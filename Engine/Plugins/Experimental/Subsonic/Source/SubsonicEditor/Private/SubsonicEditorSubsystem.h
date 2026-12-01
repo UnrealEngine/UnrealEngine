@@ -9,7 +9,9 @@
 #include "Modules/ModuleManager.h"
 #include "SubsonicAudioHandleTypes.h"
 #include "SubsonicEventCollectionEdits.h"
+#include "SubsonicSoundContainer.h"
 #include "Templates/Function.h"
+#include "Templates/SharedPointer.h"
 #include "UObject/Class.h"
 #include "UObject/NameTypes.h"
 #include "UObject/SoftObjectPath.h"
@@ -23,6 +25,7 @@ class FTransactionObjectEvent;
 namespace UE::Subsonic::Editor
 {
 	class FEventCollectionEditor;
+	class FSoundContainerPreview;
 }
 
 namespace UE::Subsonic
@@ -134,6 +137,32 @@ namespace UE::Subsonic
 		Editor::AudioHandleTypes::FNameRecency& GetNameRecency();
 		const Editor::AudioHandleTypes::FNameRecency& GetNameRecency() const;
 
+		/**
+		 * Plays the wave of the entry at EntryIndex of Sounds as Play Sound plays it, with the container's values and the
+		 * entry's own, on the editor's audio device, so a sound container is heard without a collection asset to play it from.
+		 * A preview already playing stops first, as does the editor's own preview of a sound, such as the Content Browser's.
+		 * Returns the preview's id, or -1 when nothing plays: no such entry, an entry with no sound, a sound that fails to
+		 * load or that Play Sound does not play there, or no audio device.
+		 */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		int32 PlaySoundContainerPreview(const FSoundContainer& Sounds, int32 EntryIndex = 0);
+
+		/** Stops the preview playing, fading it out over its entry's release time. */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		void StopSoundContainerPreview();
+
+		/** Whether PreviewId is the last preview played, and it has not ended or been stopped. */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		bool IsSoundContainerPreviewPlaying(int32 PreviewId) const;
+
+		/**
+		 * Brings the preview PreviewId, while it plays, in line with the same entry of Sounds: its level, pitch and filters,
+		 * and where its window ends. Its start, its fade in, its playback mode and a change of its wave take effect when it
+		 * plays again.
+		 */
+		UFUNCTION(meta = (PythonCallable), Category = "Audio|Subsonic")
+		void UpdateSoundContainerPreview(int32 PreviewId, const FSoundContainer& Sounds);
+
 	private:
 		// Rescans every action struct, the object classes they declare as bindable properties, and the object classes of
 		// all their members (see IsActionObjectClass). A compiled-in struct is resident for as long as its module is
@@ -195,5 +224,8 @@ namespace UE::Subsonic
 		bool bIsFavoritesReconcilePending = false;
 
 		Editor::AudioHandleTypes::FNameRecency NameRecency;
+
+		// Made by the first preview played.
+		TSharedPtr<Editor::FSoundContainerPreview> SoundContainerPreview;
 	};
 } // namespace UE::Subsonic

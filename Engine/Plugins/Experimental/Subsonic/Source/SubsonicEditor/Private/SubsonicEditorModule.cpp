@@ -25,6 +25,8 @@
 #include "SubsonicParameterStoreCustomization.h"
 #include "SubsonicPlayActionEventViewCustomization.h"
 #include "SubsonicSlateStyle.h"
+#include "SubsonicSoundContainer.h"
+#include "SubsonicSoundContainerCustomization.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/UnrealType.h"
 
@@ -111,6 +113,10 @@ namespace UE::Subsonic::Editor
 				FGeneratorSourceParameterStore::StaticStruct()->GetFName(),
 				FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FSubsonicGeneratorSourceParameterStoreCustomization::MakeInstance));
 
+			PropertyModule.RegisterCustomPropertyTypeLayout(
+				FSoundContainer::StaticStruct()->GetFName(),
+				FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FSoundContainerCustomization::MakeInstance));
+
 			RegisterModifierActionCustomizations(PropertyModule);
 			RegisterAudioHandleCustomizations(PropertyModule);
 
@@ -164,6 +170,8 @@ namespace UE::Subsonic::Editor
 					SubsonicEditorModulePrivate::ActiveSoundPlayContextName);
 				PropertyModule.UnregisterCustomPropertyTypeLayout(
 					FGeneratorSourceParameterStore::StaticStruct()->GetFName());
+				PropertyModule.UnregisterCustomPropertyTypeLayout(
+					FSoundContainer::StaticStruct()->GetFName());
 				for (const FName& ModifierActionType : ModifierActionCustomizationTypes)
 				{
 					PropertyModule.UnregisterCustomPropertyTypeLayout(ModifierActionType);
@@ -195,6 +203,14 @@ namespace UE::Subsonic::Editor
 			}
 
 			CollectionViewEntries.Reset();
+
+			// Open details views drop the customizations this module made, now that none is registered, before its code unloads.
+			FPropertyEditorModule* PropertyModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor");
+			if (PropertyModule && UObjectInitialized() && !IsEngineExitRequested())
+			{
+				PropertyModule->NotifyCustomizationModuleChanged();
+			}
+
 			WaveformLaneDataCache.Reset();
 			StyleSet.Reset();
 		}

@@ -126,17 +126,26 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 
 	// What a card shows: an action and its type, the sound container it plays from, and where that container is and what
 	// the action plays from it (see SoundContainer::FindConsumer). A Play Source converts to one, so the model reads it
-	// directly.
+	// directly. A container no action holds, such as a parameter's value or a Blueprint variable, converts to one too: it
+	// has no action, so nothing in it reads as bound, and it plays under GetConsumerWithoutAction's rules.
 	struct FCardAction
 	{
 		FCardAction(const FSubsonicEventAction_GeneratorSourcePlay& InPlay);
 		FCardAction(const Core::FSubsonicEventActionBase& InAction, const UScriptStruct& InActionStruct, const FSoundContainer& InSounds, const FSoundContainerConsumer& InConsumer);
+		explicit FCardAction(const FSoundContainer& InSounds);
 
-		const Core::FSubsonicEventActionBase& Action;
-		const UScriptStruct& ActionStruct;
+		// The action that holds the container, whose bindings drive values in it, and its type. Null for a container no
+		// action holds.
+		const Core::FSubsonicEventActionBase* Action = nullptr;
+		const UScriptStruct* ActionStruct = nullptr;
+
 		const FSoundContainer& Sounds;
 		const FSoundContainerConsumer& Consumer;
 	};
+
+	// The consumer of a container no action holds: Play Source's rules, which take every value a card shows, and no
+	// container path, as nothing binds into the container.
+	const FSoundContainerConsumer& GetConsumerWithoutAction();
 
 	// The card action of Action, of the type ActionStruct, when that type plays from a sound container it holds; unset
 	// otherwise.
@@ -327,6 +336,9 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 	// it. Cheap enough to evaluate per frame.
 	bool IsContainerBound(const FCardAction& Action);
 
+	// Whether a binding names the entry at EntryIndex: its wave, or one of its values.
+	bool IsEntryBound(const FCardAction& Action, int32 EntryIndex);
+
 	// The parameter whose binding supplies what the row's Sound and Selector drop-down would set: the whole container's,
 	// else, in Sound mode, its sound's (see FindBoundParameter). The row then names it in place of the drop-down, which
 	// could set none of it. None while the drop-down sets them. Cheap enough to evaluate per frame.
@@ -402,8 +414,24 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 	// without a sound container.
 	void ApplySound(Core::FSubsonicEventActionBase& Action, const UScriptStruct& ActionStruct, USoundWave* Sound);
 
+	// Makes Sound the one sound of Sounds, a container no action holds, in Sound mode, as the overload above does an
+	// action's: the one entry keeps its playback values, scaled to a new wave's length, under GetConsumerWithoutAction's
+	// rules. Null empties the entry and keeps it.
+	void ApplySound(FSoundContainer& Sounds, USoundWave* Sound);
+
 	// Conforms the sounds of Action, of the type ActionStruct, to their rules and drops parameters its sound no longer offers.
 	void ConformSounds(Core::FSubsonicEventActionBase& Action, const UScriptStruct& ActionStruct);
+
+	// Gives Sounds a new mode of ModeType, conformed under Action's rules, unless it has a mode of that type already, which
+	// keeps that mode's settings and is only conformed. Sound mode's entry, left empty by a clear, goes on the way into a
+	// selector, where it would stay first as a row no play picks, unless a binding names it (see IsEntryBound). Action is
+	// the card action of Sounds, which an edit writes.
+	void SwitchMode(const FCardAction& Action, FSoundContainer& Sounds, const UScriptStruct& ModeType);
+
+	// Puts Wave in place of the wave of the entry at Index. The entry keeps its values, its window, fades and release scaled
+	// to Wave's length from its old wave's, or from the knobs' default span for an entry with none (see
+	// ScaleEntryTimeValues). Action is the card action of Sounds, whose bindings keep the values they drive.
+	void WriteEntryWave(const FCardAction& Action, FSoundContainer& Sounds, int32 Index, USoundWave* Wave);
 
 	// Stores whether the knob's value randomizes, and its random offset, floored at zero, as WriteKnobValue stores the
 	// value, giving the container or the entry its playback data first if it holds none. Stopping randomizing

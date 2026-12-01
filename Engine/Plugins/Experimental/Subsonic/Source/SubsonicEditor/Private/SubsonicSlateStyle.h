@@ -53,6 +53,11 @@ namespace UE::Subsonic::Editor
 				// The engine's loop icon ("Animation.Loop.Enabled"), dimmed and struck through, for a lane's Loop toggle while
 				// the action plays once.
 				Set("SubsonicEditor.Loop.Off", new IMAGE_BRUSH_SVG(TEXT("Icons/loop_off"), Icon20));
+
+				// A wave's bars and an arrow out of them, for the button that opens a sound container wave's lane in a window of its
+				// own (see FSoundContainerCustomization).
+				Set("SubsonicEditor.LaneEditor", new IMAGE_BRUSH_SVG(TEXT("Icons/lane_editor"), Icon16));
+
 				Set("SubsonicEditor.Play.Thumbnail", new IMAGE_BRUSH_SVG(TEXT("Icons/play_thumbnail"), Icon64));
 				Set("SubsonicEditor.Play.Thumbnail.Hovered", new IMAGE_BRUSH_SVG(TEXT("Icons/play_thumbnail_hover"), Icon64));
 

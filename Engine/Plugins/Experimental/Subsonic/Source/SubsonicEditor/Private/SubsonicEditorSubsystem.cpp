@@ -8,7 +8,9 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "Components/AudioComponent.h"
 #include "Containers/Ticker.h"
+#include "Editor.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "Modules/ModuleManager.h"
 #include "SubsonicCollectionTags.h"
@@ -16,6 +18,7 @@
 #include "SubsonicEditorUserSettings.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicEventCollectionObjects.h"
+#include "SubsonicSoundContainerPreview.h"
 #include "StructUtils/InstancedStruct.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectIterator.h"
@@ -239,7 +242,46 @@ namespace UE::Subsonic
 			AssetRegistry->OnFilesLoaded().RemoveAll(this);
 		}
 
+		SoundContainerPreview.Reset();
+
 		Super::Deinitialize();
+	}
+
+	int32 USubsonicEditorSubsystem::PlaySoundContainerPreview(const FSoundContainer& Sounds, int32 EntryIndex)
+	{
+		// One preview plays at a time across the editor, so the editor's own, as the Content Browser plays a sound, stops.
+		UAudioComponent* EditorPreview = GEditor ? GEditor->GetPreviewAudioComponent() : nullptr;
+		if (EditorPreview && EditorPreview->IsPlaying())
+		{
+			EditorPreview->Stop();
+		}
+
+		if (!SoundContainerPreview.IsValid())
+		{
+			SoundContainerPreview = MakeShared<Editor::FSoundContainerPreview>();
+		}
+		return SoundContainerPreview->Play(Sounds, EntryIndex);
+	}
+
+	void USubsonicEditorSubsystem::StopSoundContainerPreview()
+	{
+		if (SoundContainerPreview.IsValid())
+		{
+			SoundContainerPreview->Stop();
+		}
+	}
+
+	bool USubsonicEditorSubsystem::IsSoundContainerPreviewPlaying(int32 PreviewId) const
+	{
+		return SoundContainerPreview.IsValid() && SoundContainerPreview->IsPlaying(PreviewId);
+	}
+
+	void USubsonicEditorSubsystem::UpdateSoundContainerPreview(int32 PreviewId, const FSoundContainer& Sounds)
+	{
+		if (SoundContainerPreview.IsValid())
+		{
+			SoundContainerPreview->Update(PreviewId, Sounds);
+		}
 	}
 
 	void USubsonicEditorSubsystem::ForEachActionStruct(TFunctionRef<void(const UScriptStruct& Struct)> StructIter) const

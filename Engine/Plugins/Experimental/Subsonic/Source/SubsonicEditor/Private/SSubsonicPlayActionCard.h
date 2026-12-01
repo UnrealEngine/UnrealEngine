@@ -10,7 +10,6 @@
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "Containers/Map.h"
-#include "Templates/UniquePtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "Widgets/Layout/SBox.h"
 #include "UObject/NameTypes.h"
@@ -41,7 +40,7 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 
 namespace UE::Subsonic::Editor
 {
-	enum class EWaveformLaneHandle : uint8;
+	class FSoundContainerEditSource;
 
 	/**
 	 * Body of the card of an action that plays from a sound container (see PlayActionCardModel::FCardAction): Play Source's,
@@ -51,26 +50,12 @@ namespace UE::Subsonic::Editor
 	 * shared level, pitch and filters. A row opens, one at a time, to show the wave's lane beside a knob for each of its
 	 * own values: its window, fades and release, and level, pitch and filters that stack on the shared ones.
 	 *
-	 * Each lane draws a box for its fade in, level and fade out, which drag as the knobs turn (see SWaveformLane). Every
-	 * knob and box offers a binding button on hover, which opens the binding menu for its value (see
-	 * BindingMenu::MakeMenu), drawn alike on both (see FWaveformLaneStyle::BindButtonBrush): grey, or blue while the value
-	 * is bound, which keeps the button in view. A bound knob shows the parameter's default, which the binding copies into
-	 * the value, in the desaturated binding blue a lane draws a bound wave in, and its tooltip names the parameter and
-	 * whether the Event or the Collection defines it; a bound box reads the parameter's name. A bound knob takes no edit of
-	 * its value, nor typing into its readout, but still randomizes, its random offset set or bound on its own. A knob's
-	 * binding button sits after its value's readout under the caption, shown while the knob or the readout is hovered,
-	 * the readout centered under the knob while it is not. A value or random offset typed past the knob's bounds clamps
-	 * to them (see PlayActionCardModel::ClampKnobToBounds).
-	 *
-	 * Any knob's right-click menu, a shared value's or a wave's, turns randomizing on (see
-	 * PlayActionCardModel::CanRandomizeKnob): the knob then draws the span a play picks the value within as a band as thick
-	 * as its arc, outside it, and shows the random offset under its readout, typed into as the readout is and with a bind
-	 * button of its own, both in the default text color. An Alt drag of the knob sets only the offset, the band's end
-	 * following the mouse, and a Ctrl+click, as Reset to Default, stops randomizing as it resets the value (see
-	 * ResetKnob).
-	 *
-	 * A value the action does not apply (see PlayActionCardModel::IsKnobApplied), as Play Sound's release, has no knob,
-	 * and its lane bar or box neither drags nor binds.
+	 * The knob banks and the lanes are the ones a sound container's details share (see SSubsonicSoundContainerKnobBank and
+	 * SSubsonicSoundContainerLane), over a source that edits the action and offers its bindings. Every knob and lane box
+	 * offers a binding button on hover, which opens the binding menu for its value (see BindingMenu::MakeMenu), drawn alike
+	 * on both (see FWaveformLaneStyle::BindButtonBrush): grey, or blue while the value is bound, which keeps the button in
+	 * view. A bound knob's tooltip names the parameter and whether the Event or the Collection defines it; a bound box reads
+	 * the parameter's name.
 	 *
 	 * The Loop toggle sets the container's playback mode: in Sound mode at the lane's top right, and in Selector mode at
 	 * the top right of the shared knobs, as every wave shares it. While the action loops, an entry's stop and decay have
@@ -208,19 +193,6 @@ namespace UE::Subsonic::Editor
 		virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 	private:
-		// Which values a bank of knobs shows.
-		enum class EKnobBank : uint8
-		{
-			// Sound mode: the shared level, pitch and filters, and the one entry's window, fades and release.
-			Sound,
-
-			// Selector mode, beside the rows: the shared level, pitch and filters, two by two.
-			Shared,
-
-			// An open selector row: every value of its entry.
-			Entry
-		};
-
 		// Builds the card over the action as it stands, replacing what an earlier build made: at construction, and again in
 		// place once a binding gives the entries other waves or the bindings on them change (see Tick), which the view's
 		// refresh would do only by rebuilding the whole event tree.
@@ -234,12 +206,6 @@ namespace UE::Subsonic::Editor
 		// bind and Browse To buttons, and in Sound mode its Loop toggle.
 		TSharedRef<SWidget> BuildBoundEmptyLane(int32 EntryIndex);
 		TSharedRef<SWidget> MakeBoundEmptyLane(int32 EntryIndex, float Height);
-		// A knob for the value Target names, with its bind button, and while the value randomizes, the band a play picks
-		// within and the random offset under it (BuildKnobRandomOffset): its readout, typed into as the knob's is, and a bind
-		// button of its own. An Alt drag of the knob sets the offset (see ApplyOffsetDrag).
-		TSharedRef<SWidget> BuildKnob(const PlayActionCardModel::FKnobTarget& Target);
-		TSharedRef<SWidget> BuildKnobRandomOffset(const PlayActionCardModel::FKnobTarget& Target, const PlayActionCardModel::FKnobSpec& Spec);
-		TSharedRef<SWidget> BuildKnobBank(EKnobBank Bank, int32 EntryIndex = INDEX_NONE);
 		TSharedRef<SWidget> BuildLane(const USoundWave& Wave);
 		TSharedRef<SWidget> BuildSelector(const PlayActionCardModel::FCardAction& Action);
 
@@ -250,33 +216,16 @@ namespace UE::Subsonic::Editor
 		// the row opens: built for every row, the banks would add nine knobs per wave though one row shows at a time.
 		void FillSelectorRow(int32 Index);
 
-		// The binding menu for the knob's value, which writes through SetKnobBinding and RemoveKnobBinding.
-		TSharedRef<SWidget> MakeBindingMenu(const PlayActionCardModel::FKnobTarget& Target) const;
-
-		// A full lane of the entry at EntryIndex, whose bars and boxes a drag edits as the knobs would.
-		TSharedRef<SWidget> MakeEditableLane(const USoundWave& Wave, float Height, int32 EntryIndex);
-
-		// Writes one step of a knob or lane drag, opening the drag's edit on its first change.
-		void ApplyDragValue(const PlayActionCardModel::FKnobTarget& Target, const PlayActionCardModel::FKnobSpec& Spec, float Value);
-
-		// Writes one step of an Alt drag of a knob (see PendingOffsetDrag): the top of the span a play picks within follows the
-		// drag, setting the random offset, and randomizing turns on, in the drag's one edit.
-		void ApplyOffsetDrag(const PlayActionCardModel::FKnobTarget& Target, const PlayActionCardModel::FKnobSpec& Spec, float ArcPosition);
-
-		void OnKnobArcPositionChanged(const PlayActionCardModel::FKnobTarget& Target, const PlayActionCardModel::FKnobSpec& Spec, float ArcPosition);
 		// The lanes draw the peaks they were built with, so a reimport or edit of a wave they draw rebuilds the row.
 		void OnLaneDataInvalidated(const USoundWave& Wave);
 
-		void OnLaneHandleBindRequested(EWaveformLaneHandle Handle, const FVector2D& ScreenPosition, int32 EntryIndex);
-
-		// Bound by shared pointer: the lane reports a drag's end from its own destructor, which runs after this
-		// card's members are gone.
-		void OnLaneHandleDragEnded();
-		void OnLaneHandleDragged(EWaveformLaneHandle Handle, float Value, int32 EntryIndex);
 		void OnSoundPicked(const FAssetData& Asset);
 		void OnWavePicked(const FAssetData& Asset);
 
 		FActionEventViewContext Context;
+
+		// What the card's knob banks and lanes edit through, which holds the drag in progress.
+		TSharedPtr<FSoundContainerEditSource> Source;
 
 		// The selector row showing its lane; INDEX_NONE while every row is closed.
 		int32 ExpandedWaveIndex = INDEX_NONE;
@@ -289,22 +238,6 @@ namespace UE::Subsonic::Editor
 			bool bIsFilled = false;
 		};
 		TMap<int32, FSelectorRowArea> SelectorRowAreas;
-
-		// The open edit of a knob or lane drag, from its first change to its release, so the drag is one undo
-		// entry. Destroying the card mid-drag closes it.
-		TUniquePtr<FScopedActionEdit> PendingDragEdit;
-
-		// The dragged value as PendingDragEdit opened, which a lane drag of a level above the knob's range falls from.
-		float PendingDragStartValue = 0.0f;
-
-		// A knob drag that sets the random offset, from its first report with Alt held to its release: where the top of the span
-		// and the drag stood as it began, in arc positions.
-		struct FPendingOffsetDrag
-		{
-			float UpperArcAtPress = 0.0f;
-			float DragArcAtPress = 0.0f;
-		};
-		TOptional<FPendingOffsetDrag> PendingOffsetDrag;
 
 		// Resolved on drag enter and cleared on leave or drop, so painting never resolves the action.
 		bool bIsAcceptingSoundDrag = false;
@@ -338,6 +271,10 @@ namespace UE::Subsonic::Editor
 		void BuildContent();
 
 		FActionEventViewContext Context;
+
+		// What the summary's mini lane reads.
+		TSharedPtr<FSoundContainerEditSource> Source;
+
 		TArray<FSoftObjectPath> BuiltWavePaths;
 		const UScriptStruct* BuiltModeType = nullptr;
 	};

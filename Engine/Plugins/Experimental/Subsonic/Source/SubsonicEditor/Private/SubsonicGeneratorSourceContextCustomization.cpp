@@ -525,7 +525,7 @@ namespace UE::Subsonic::Editor
 	{
 		return !GeneratorSourceContextCustomizationPrivate::AnyOwningCardAction(StructPropertyHandle, [](const PlayActionCardModel::FCardAction& CardAction)
 		{
-			return SoundContainer::IsContainerBound(CardAction.Action, CardAction.Consumer.ContainerPath);
+			return PlayActionCardModel::IsContainerBound(CardAction);
 		});
 	}
 
@@ -533,8 +533,8 @@ namespace UE::Subsonic::Editor
 	{
 		return !GeneratorSourceContextCustomizationPrivate::AnyOwningCardAction(StructPropertyHandle, [EntryIndex](const PlayActionCardModel::FCardAction& CardAction)
 		{
-			return SoundContainer::IsContainerBound(CardAction.Action, CardAction.Consumer.ContainerPath)
-				|| !CardAction.Action.GetBoundParameterForProperty(SoundContainer::MakeWavePropertyPath(CardAction.Consumer.ContainerPath, EntryIndex)).IsNone();
+			return PlayActionCardModel::IsContainerBound(CardAction)
+				|| PlayActionCardModel::IsKnobHeldAtDefault(CardAction, PlayActionCardModel::FKnobTarget{ .EntryIndex = EntryIndex });
 		});
 	}
 
