@@ -2419,6 +2419,13 @@ bool UMetaHumanCharacterEditorSubsystem::CanBuildMetaHuman(TNotNull<const UMetaH
 		return false;
 	}
 
+	// The slow tasks of a build tick Slate, so a Slate tick callback can request a build while another one is running
+	if (bIsBuildingMetaHuman)
+	{
+		OutErrorMessage = LOCTEXT("BuildDisabled_BuildInProgress", "Another MetaHuman Character build is in progress.");
+		return false;
+	}
+
 	if (IsRequestingHighResolutionTextures(InCharacter))
 	{
 		OutErrorMessage = LOCTEXT("BuildDisabled_RequestingHighResTextures", "Requesting HighRes texture in progress.");
@@ -2483,6 +2490,8 @@ void UMetaHumanCharacterEditorSubsystem::BuildMetaHuman(UMetaHumanCharacter* InC
 		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "MetaHuman Character '{Character}' not ready for assembly: {Reason}", InCharacter->GetName(), ErrorMessage.ToString());
 		return;
 	}
+
+	TGuardValue<bool> BuildGuard{ bIsBuildingMetaHuman, true };
 
 	FMetaHumanCharacterEditorBuildParameters DefaultBuildParams = InParams;
 
