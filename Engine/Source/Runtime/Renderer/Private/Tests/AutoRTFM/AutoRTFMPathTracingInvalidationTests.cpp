@@ -7,7 +7,6 @@
 #include "AutoRTFM.h"
 #include "Async/TransactionallySafeMutex.h"
 #include "Engine/World.h"
-#include "Misc/ScopeLock.h"
 #include "PathTracing.h"
 #include "PathTracingOutputInvalidateReason.h"
 #include "RHI.h"
@@ -49,15 +48,14 @@ bool FAutoRTFMPathTracingInvalidationTest::RunTest(const FString& Parameters)
 	// FScene's constructor installs itself as the world's scene.
 	TestTrueExpr(World->Scene == Scene);
 
-	// The same read that view visibility performs in SceneVisibility.cpp.
+	FPathTracingSceneExtension& PathTracingExtension = Scene->GetExtension<FPathTracingSceneExtension>();
 	auto ReadCounter = [&] AUTORTFM_ENABLE () -> uint32
 	{
-		UE::TScopeLock Lock(Scene->PathTracingInvalidationMutex);
-		return Scene->PathTracingInvalidationCounter;
+		return PathTracingExtension.GetInvalidationCounter();
 	};
 
 	// The number of increments expected from each invalidation reason (computed in the open).
-	// FScene::InvalidatePathTracedOutput() only increments the counter when RHI_RAYTRACING.
+	// Invalidation only increments the counter when RHI_RAYTRACING.
 #if RHI_RAYTRACING
 	const uint32 UncategorizedDelta = PathTracing::IsOutputInvalidateAllowed(PathTracing::EInvalidateReason::Uncategorized) ? 1 : 0;
 	const uint32 UpdateMaterialParameterDelta = PathTracing::IsOutputInvalidateAllowed(PathTracing::EInvalidateReason::UpdateMaterialParameter) ? 1 : 0;
@@ -77,9 +75,9 @@ bool FAutoRTFMPathTracingInvalidationTest::RunTest(const FString& Parameters)
 		CounterInsideTransaction = ReadCounter();
 	});
 	TestTrueExpr(AutoRTFM::ETransactionResult::Committed == Result);
+	TestFalseExpr(PathTracingExtension.InvalidationMutex.IsLocked());
 	TestTrueExpr((InitialCount + UncategorizedDelta) == CounterInsideTransaction);
 	TestTrueExpr((InitialCount + UncategorizedDelta) == ReadCounter());
-	TestFalseExpr(Scene->PathTracingInvalidationMutex.IsLocked());
 
 	// Invalidating in an aborted transaction must roll the counter back and leave the mutex
 	// unlocked.
@@ -89,8 +87,8 @@ bool FAutoRTFMPathTracingInvalidationTest::RunTest(const FString& Parameters)
 		AutoRTFM::AbortTransaction();
 	});
 	TestTrueExpr(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	TestFalseExpr(PathTracingExtension.InvalidationMutex.IsLocked());
 	TestTrueExpr((InitialCount + UncategorizedDelta) == ReadCounter());
-	TestFalseExpr(Scene->PathTracingInvalidationMutex.IsLocked());
 
 	// UpdateMaterialParameter consults a console variable before invalidating; that read must
 	// also be transactionally safe.
@@ -99,13 +97,13 @@ bool FAutoRTFMPathTracingInvalidationTest::RunTest(const FString& Parameters)
 		World->Scene->InvalidatePathTracedOutput(PathTracing::EInvalidateReason::UpdateMaterialParameter);
 	});
 	TestTrueExpr(AutoRTFM::ETransactionResult::Committed == Result);
+	TestFalseExpr(PathTracingExtension.InvalidationMutex.IsLocked());
 	TestTrueExpr((InitialCount + UncategorizedDelta + UpdateMaterialParameterDelta) == ReadCounter());
-	TestFalseExpr(Scene->PathTracingInvalidationMutex.IsLocked());
 
 	// Invalidating outside a transaction (the common case) must still work as before.
 	World->Scene->InvalidatePathTracedOutput(PathTracing::EInvalidateReason::Uncategorized);
+	TestFalseExpr(PathTracingExtension.InvalidationMutex.IsLocked());
 	TestTrueExpr((InitialCount + 2 * UncategorizedDelta + UpdateMaterialParameterDelta) == ReadCounter());
-	TestFalseExpr(Scene->PathTracingInvalidationMutex.IsLocked());
 
 	// Tear down. UWorld only releases its scene when garbage collected (UWorld::FinishDestroy) or
 	// via the private ReleaseScene(), so do the equivalent explicitly to destroy the scene

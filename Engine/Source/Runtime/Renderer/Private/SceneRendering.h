@@ -1813,6 +1813,9 @@ public:
 		return IsFirstInFamily() || Family->bMultiGPUForkAndJoin ? RequestedLoadAction : ERenderTargetLoadAction::ELoad;
 	}
 
+	/** True when the view rotated more than CameraRotationThreshold degrees or moved more than CameraTranslationThreshold units from the previous view. */
+	bool IsLargeCameraMovement(const FMatrix& PrevViewMatrix, const FVector& PrevViewOrigin, float CameraRotationThreshold, float CameraTranslationThreshold) const;
+
 	/** Instanced stereo and multi-view only need to render the left eye. */
 	bool ShouldRenderView() const 
 	{
@@ -2541,6 +2544,9 @@ protected:
 	/** Size of the family. */
 	FIntPoint FamilySize;
 
+	/** The GPUs that any view renders on. GPU 0 without multi-GPU support. */
+	FRHIGPUMask AllViewsGPUMask;
+
 #if WITH_MGPU
 	/**
 	 * Fences for cross GPU render target transfers.  We defer the wait on cross GPU fences until the last scene renderer,
@@ -2555,7 +2561,6 @@ protected:
 	/** Deferred transfers to be executed in the last scene renderer */
 	TRefCountPtr<class FCrossGPUTransfersDeferred> CrossGPUTransferDeferred;
 
-	FRHIGPUMask AllViewsGPUMask;
 	bool IsShadowCached(FProjectedShadowInfo* ProjectedShadowInfo) const;
 	FRHIGPUMask GetGPUMaskForShadow(FProjectedShadowInfo* ProjectedShadowInfo) const;
 #endif

@@ -4219,9 +4219,10 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			if (ViewFamily.EngineShowFlags.PathTracing 
 				&& FDataDrivenShaderPlatformInfo::GetSupportsPathTracing(Scene->GetShaderPlatform()))
 			{
+				FPathTracingSceneExtension& PathTracingExtension = Scene->GetExtension<FPathTracingSceneExtension>();
 				for (const FViewInfo& View : Views)
 				{
-					RenderPathTracing(GraphBuilder, View, SceneTextures.UniformBuffer, SceneTextures.Color.Target, SceneTextures.Depth.Target,PathTracingResources);
+					PathTracingExtension.Render(GraphBuilder, View, Views, SceneTextures.UniformBuffer, SceneTextures.Color.Target, SceneTextures.Depth.Target, VisibleLightInfos, AllViewsGPUMask, OnGetOnScreenMessages, PathTracingResources);
 				}
 			}
 			else if (ViewFamily.EngineShowFlags.RayTracingDebug)

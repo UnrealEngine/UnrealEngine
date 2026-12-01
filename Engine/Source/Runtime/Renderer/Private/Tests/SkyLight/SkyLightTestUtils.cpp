@@ -25,6 +25,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "PathTracing.h"
 #include "ReflectionEnvironment.h"
 #include "ReflectionEnvironmentSceneExtension.h"
 #include "RenderGraphBuilder.h"
@@ -462,10 +463,7 @@ FSkyLightRenderState FSkyLightTestWorld::ReadState(bool bUpdateScene) const
 
 			State.bCachedShouldRenderSkylightInBasePass = ReflectionExtension.bCachedShouldRenderSkylightInBasePass;
 			State.bCachedSkyLightRealTimeCapture = ReflectionExtension.bCachedSkyLightRealTimeCapture;
-			{
-				UE::TScopeLock Lock(RenderScene->PathTracingInvalidationMutex);
-				State.PathTracingInvalidationCounter = RenderScene->PathTracingInvalidationCounter;
-			}
+			State.PathTracingInvalidationCounter = RenderScene->GetExtension<FPathTracingSceneExtension>().GetInvalidationCounter();
 			if (const FLumenSceneData* LumenSceneData = RenderScene->GetExtension<FLumenSceneExtension>().DefaultLumenSceneData)
 			{
 				State.bLumenSupported = DoesPlatformSupportLumenGI(RenderScene->GetShaderPlatform());

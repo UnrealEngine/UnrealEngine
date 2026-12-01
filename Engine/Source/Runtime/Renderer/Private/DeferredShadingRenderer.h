@@ -92,7 +92,6 @@ class FViewInfo;
 class FSceneViewFamily;
 struct FSceneRenderUpdateInputs;
 class FMaterialRenderProxy;
-struct FPathTracingResources;
 struct FRenderTargetBindingSlots;
 class FProjectedShadowInfo;
 class FRayTracingShaderBindingData;
@@ -616,15 +615,6 @@ private:
 		FRDGTextureUAV* SubPixelRayTracingShadowMaskUAV);
 		
 #if RHI_RAYTRACING
-
-	/** Path tracing functions. */
-	void RenderPathTracing(
-		FRDGBuilder& GraphBuilder,
-		const FViewInfo& View,
-		TRDGUniformBufferRef<FSceneTextureUniformParameters> SceneTexturesUniformBuffer,
-		FRDGTextureRef SceneColorOutputTexture,
-		FRDGTextureRef SceneDepthOutputTexture,
-		struct FPathTracingResources& PathTracingResources);
 
 	void SetupRayTracingRenderingData(FRDGBuilder& GraphBuilder, RayTracing::FGatherInstancesTaskData& RayTracingGatherInstances);
 

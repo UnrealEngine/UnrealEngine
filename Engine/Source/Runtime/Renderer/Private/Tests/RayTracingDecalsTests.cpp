@@ -79,8 +79,7 @@ namespace UE::RayTracingDecalsTests
 
 		uint32 ReadInvalidationCounter() const
 		{
-			UE::TScopeLock Lock(Scene->PathTracingInvalidationMutex);
-			return Scene->PathTracingInvalidationCounter;
+			return Scene->GetExtension<FPathTracingSceneExtension>().GetInvalidationCounter();
 		}
 
 		UDecalComponent* AddDecal(UMaterialInterface* InMaterial, const int32 InSortOrder, FVector const& InLocation)

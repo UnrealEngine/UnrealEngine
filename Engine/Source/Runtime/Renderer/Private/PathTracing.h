@@ -2,9 +2,12 @@
 
 #pragma once
 
+#include "Async/TransactionallySafeMutex.h"
 #include "PathTracingResources.h"
 #include "ShaderParameterMacros.h"
 #include "PathTracingOutputInvalidateReason.h"
+#include "SceneExtensions.h"
+#include "SceneRendering.h"
 
 // this struct holds skylight parameters
 BEGIN_SHADER_PARAMETER_STRUCT(FPathTracingSkylight, )
@@ -64,3 +67,47 @@ namespace PathTracing
 	void SetupDefaultMissShader(FRHICommandList& RHICmdList, const FViewInfo& View);
 #endif
 }
+
+/**
+ * Owns the scene's path tracing invalidation state and renders path traced views.
+ * Invalidate and GetInvalidationCounter are thread safe; the other methods require the render thread.
+ */
+class FPathTracingSceneExtension final : public ISceneExtension
+{
+	DECLARE_SCENE_EXTENSION(, FPathTracingSceneExtension);
+
+public:
+	using ISceneExtension::ISceneExtension;
+
+	/** Increments the invalidation counter unless invalidations for this reason are disabled. No-op without ray tracing support. */
+	void Invalidate(PathTracing::EInvalidateReason InvalidateReason);
+
+	uint32 GetInvalidationCounter();
+
+#if RHI_RAYTRACING
+	/**
+	 * Restarts the accumulation of the view state when its camera, projection or the scene changed since its previous frame.
+	 * ViewState must still hold the previous frame's view info. SceneInvalidationCounter is one GetInvalidationCounter() result shared by all views of the frame.
+	 */
+	void UpdateViewState(const FViewInfo& View, FSceneViewState& ViewState, uint32 SceneInvalidationCounter) const;
+
+	/** Path traces one view into the scene color and depth, and fills the denoiser and post processing inputs. */
+	void Render(
+		FRDGBuilder& GraphBuilder,
+		const FViewInfo& View,
+		TArray<FViewInfo>& Views,
+		TRDGUniformBufferRef<FSceneTextureUniformParameters> SceneTexturesUniformBuffer,
+		FRDGTextureRef SceneColorOutputTexture,
+		FRDGTextureRef SceneDepthOutputTexture,
+		const FVisibleLightInfoArray& VisibleLightInfos,
+		FRHIGPUMask AllViewsGPUMask,
+		FSceneRendererBase::FSceneOnScreenMessagesDelegate& OnGetOnScreenMessages,
+		FPathTracingResources& OutPathTracingResources);
+#endif
+
+private:
+	friend class FAutoRTFMPathTracingInvalidationTest;
+
+	UE::FTransactionallySafeMutex InvalidationMutex;
+	uint32 InvalidationCounter = 0;
+};

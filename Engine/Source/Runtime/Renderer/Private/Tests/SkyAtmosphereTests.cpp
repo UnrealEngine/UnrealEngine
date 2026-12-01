@@ -29,8 +29,8 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopedCVar.h"
 #include "Misc/ScopeExit.h"
-#include "Misc/ScopeLock.h"
 #include "Misc/Timespan.h"
+#include "PathTracing.h"
 #include "ReflectionEnvironmentSceneExtension.h"
 #include "RenderingThread.h"
 #include "SkyAtmosphereSceneProxy.h"
@@ -153,10 +153,7 @@ FAtmosphereState ReadAtmosphere(const FSceneSystemTestWorld& World)
 		State.SceneInfo = Extension.GetSkyAtmosphereSceneInfo();
 		State.CachedLUTsVersion = Extension.GetCachedTransmittanceAndMultiScatteringLUTsVersion();
 		State.NumUncachedStaticLightingInteractions = Scene.NumUncachedStaticLightingInteractions;
-		{
-			UE::TScopeLock Lock(Scene.PathTracingInvalidationMutex);
-			State.PathTracingInvalidations = Scene.PathTracingInvalidationCounter;
-		}
+		State.PathTracingInvalidations = Scene.GetExtension<FPathTracingSceneExtension>().GetInvalidationCounter();
 		for (int32 Index = 0; Index < NUM_ATMOSPHERE_LIGHTS; ++Index)
 		{
 			if (const FLightSceneInfo* Light = Extension.GetAtmosphereLight(Index))

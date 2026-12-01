@@ -12,9 +12,9 @@
 #include "InstanceDataSceneProxy.h"
 #include "Materials/Material.h"
 #include "MaterialDomain.h"
+#include "PathTracing.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeLock.h"
 #include "PrimitiveSceneDesc.h"
 #include "PrimitiveSceneInfo.h"
 #include "PrimitiveSceneInfoData.h"
@@ -334,16 +334,14 @@ bool FDecalGPUInstancedPrimitiveTest::RunTest(const FString& Parameters)
 		bGPUOnly = Proxy->HasGPUOnlyInstances() && Proxy->IsInstanceDataGPUOnly();
 		NumPayloadExtensionFloat4s = Proxy->GetInstanceSceneDataBuffers()->GetNumPayloadExtensionFloat4s();
 		AllocatedPayloadExtensionSize = Scene->PrimitiveData.InstanceDataAllocations[SceneInfo->GetSceneDataId()].InstancePayloadExtensionSize;
-		UE::TScopeLock Lock(Scene->PathTracingInvalidationMutex);
-		InvalidationCounterBeforeWrite = Scene->PathTracingInvalidationCounter;
+		InvalidationCounterBeforeWrite = Scene->GetExtension<FPathTracingSceneExtension>().GetInvalidationCounter();
 	});
 
 	// Some owners rewrite their instances from compute every frame, that must not restart path traced accumulation.
 	Owner->WriteGPUInstances();
 	UpdateSceneAndRead(World, Scene, [&]()
 	{
-		UE::TScopeLock Lock(Scene->PathTracingInvalidationMutex);
-		InvalidationCounterAfterWrite = Scene->PathTracingInvalidationCounter;
+		InvalidationCounterAfterWrite = Scene->GetExtension<FPathTracingSceneExtension>().GetInvalidationCounter();
 	});
 
 	TestEqual(TEXT("One decal primitive added"), NumDecals, NumDecalsBefore + 1);

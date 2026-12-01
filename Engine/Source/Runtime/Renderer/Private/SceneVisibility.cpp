@@ -43,6 +43,7 @@
 #include "DynamicPrimitiveDrawing.h"
 #include "FXSystem.h"
 #include "PostProcess/PostProcessing.h"
+#include "PathTracing.h"
 #include "SceneView.h"
 #include "SkyAtmosphereRendering.h"
 #include "Engine/LODActor.h"
@@ -5426,17 +5427,14 @@ void FVisibilityTaskData::Finish()
 
 ///////////////////////////////////////////////////////////////////////////////
 
-/**
- * Helper for InitViews to detect large camera movement, in both angle and position.
- */
-static bool IsLargeCameraMovement(FSceneView& View, const FMatrix& PrevViewMatrix, const FVector& PrevViewOrigin, float CameraRotationThreshold, float CameraTranslationThreshold)
+bool FViewInfo::IsLargeCameraMovement(const FMatrix& PrevViewMatrix, const FVector& PrevViewOrigin, float CameraRotationThreshold, float CameraTranslationThreshold) const
 {
 	float RotationThreshold = FMath::Cos(FMath::DegreesToRadians(CameraRotationThreshold));
-	float ViewRightAngle = View.ViewMatrices.GetWorldToView().GetColumn(0) | PrevViewMatrix.GetColumn(0);
-	float ViewUpAngle = View.ViewMatrices.GetWorldToView().GetColumn(1) | PrevViewMatrix.GetColumn(1);
-	float ViewDirectionAngle = View.ViewMatrices.GetWorldToView().GetColumn(2) | PrevViewMatrix.GetColumn(2);
+	float ViewRightAngle = ViewMatrices.GetWorldToView().GetColumn(0) | PrevViewMatrix.GetColumn(0);
+	float ViewUpAngle = ViewMatrices.GetWorldToView().GetColumn(1) | PrevViewMatrix.GetColumn(1);
+	float ViewDirectionAngle = ViewMatrices.GetWorldToView().GetColumn(2) | PrevViewMatrix.GetColumn(2);
 
-	FVector Distance = FVector(View.ViewMatrices.GetViewOrigin()) - PrevViewOrigin;
+	FVector Distance = FVector(ViewMatrices.GetViewOrigin()) - PrevViewOrigin;
 	return 
 		ViewRightAngle < RotationThreshold ||
 		ViewUpAngle < RotationThreshold ||
@@ -5919,15 +5917,11 @@ void FSceneRenderer::PrepareViewStateForVisibility(const FSceneTexturesConfig& S
 
 void FSceneRenderer::PrepareViewStatePrevFrameViewInfo()
 {
-	// Load this field once so it has a consistent value for all views (and to avoid the atomic load in the loop).
-	// While the value may not be perfectly in sync when we render other view families, this is ok as this
-	// invalidation mechanism is only used for interactive rendering where we expect to be constantly drawing the scene.
-	// Therefore it is acceptable for some view families to be a frame or so behind others.
-	uint32 CurrentPathTracingInvalidationCounter = 0;
-	{
-		UE::TScopeLock Lock(Scene->PathTracingInvalidationMutex);
-		CurrentPathTracingInvalidationCounter = Scene->PathTracingInvalidationCounter;
-	}
+#if RHI_RAYTRACING
+	// Read once so all views see the same value; other view families may lag a frame behind, which only matters for interactive rendering.
+	FPathTracingSceneExtension& PathTracingExtension = Scene->GetExtension<FPathTracingSceneExtension>();
+	const uint32 PathTracingInvalidationCounter = PathTracingExtension.GetInvalidationCounter();
+#endif
 
 	for (int32 ViewIndex = 0; ViewIndex < AllViews.Num(); ViewIndex++)
 	{
@@ -5956,58 +5950,15 @@ void FSceneRenderer::PrepareViewStatePrevFrameViewInfo()
 			// determine if we are initializing or we should reset the persistent state
 			const float DeltaTime = View.Family->Time.GetRealTimeSeconds() - ViewState->GetLastRenderTime();
 			const bool bFirstFrameOrTimeWasReset = DeltaTime < -0.0001f || ViewState->GetLastRenderTime() < 0.0001f;
-			const bool bIsLargeCameraMovement = IsLargeCameraMovement(
-				View,
+			const bool bIsLargeCameraMovement = View.IsLargeCameraMovement(
 				ViewState->PrevFrameViewInfo.ViewMatrices.GetWorldToView(),
 				ViewState->PrevFrameViewInfo.ViewMatrices.GetViewOrigin(),
 				75.0f, GCameraCutTranslationThreshold);
 			const bool bResetCamera = (bFirstFrameOrTimeWasReset || View.bCameraCut || bIsLargeCameraMovement || View.bForceCameraVisibilityReset);
 			
 #if RHI_RAYTRACING
-			static const auto CVarTemporalDenoiser = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.PathTracing.TemporalDenoiser.mode"));
-			const int TemporalDenoiserMode = CVarTemporalDenoiser ? CVarTemporalDenoiser->GetValueOnAnyThread() : 0;
-
-			if (View.bIsOfflineRender)
-			{
-				// In the offline context, we want precise control over when to restart the path tracer's accumulation to allow for motion blur
-				// So we use the camera cut signal only. In particular - we should not use bForceCameraVisibilityReset since this has
-				// interactions with the motion blur post process effect in tiled rendering (see comment below).
-				if (View.bCameraCut || View.bForcePathTracerReset)
-				{
-					const bool bClearTemporalDenoisingHistory = (TemporalDenoiserMode == 1) ? View.bCameraCut : true;
-					ViewState->PathTracingInvalidate(bClearTemporalDenoisingHistory);
-				}
-			}
-			else
-			{
-				// for interactive usage - any movement or scene change should restart the path tracer
-
-				// Note: 0.18 deg is the minimum angle for avoiding numerical precision issue (which would cause constant invalidation)
-				// The translation tolerance is because camera movement in the engine has a bit of falloff animation which takes a few seconds to fully settle.
-				// Allowing the path tracer to ignore this imperceptible drift helps the path tracer start accumulating frames sooner.
-				const bool bIsCameraMove = IsLargeCameraMovement(
-					View,
-					ViewState->PrevFrameViewInfo.ViewMatrices.GetWorldToView(),
-					ViewState->PrevFrameViewInfo.ViewMatrices.GetViewOrigin(),
-					0.18f /*degree*/, 0.001f /*cm*/);
-				const bool bIsProjMatrixDifferent = View.ViewMatrices.GetViewToClipNoAA() != View.ViewState->PrevFrameViewInfo.ViewMatrices.GetViewToClipNoAA();
-
-				// For each view, we remember what the invalidation counter was set to last time we were here so we can catch all changes
-				const bool bNeedsInvalidation = ViewState->PathTracingInvalidationCounter != CurrentPathTracingInvalidationCounter;
-				ViewState->PathTracingInvalidationCounter = CurrentPathTracingInvalidationCounter;
-				if (bNeedsInvalidation ||
-					bIsProjMatrixDifferent ||
-					bIsCameraMove ||
-					View.bCameraCut ||
-					View.bForceCameraVisibilityReset ||
-					View.bForcePathTracerReset)
-				{
-					const bool bClearTemporalDenoisingHistory = (TemporalDenoiserMode == 2) ? View.bCameraCut : true;
-					ViewState->PathTracingInvalidate(bClearTemporalDenoisingHistory);
-				}
-			}
-
-#endif // RHI_RAYTRACING
+			PathTracingExtension.UpdateViewState(View, *ViewState, PathTracingInvalidationCounter);
+#endif
 
 			if (bResetCamera)
 			{
@@ -6043,8 +5994,7 @@ void FSceneRenderer::PrepareViewStatePrevFrameViewInfo()
 				ViewState->GetLastRenderTime() + GEngine->PrimitiveProbablyVisibleTime < View.Family->Time.GetRealTimeSeconds() ||
 				View.bCameraCut ||
 				View.bForceCameraVisibilityReset ||
-				IsLargeCameraMovement(
-					View, 
+				View.IsLargeCameraMovement(
 				    FMatrix(ViewState->PrevViewMatrixForOcclusionQuery), 
 				    ViewState->PrevViewOriginForOcclusionQuery, 
 				    GEngine->CameraRotationThreshold, GEngine->CameraTranslationThreshold))

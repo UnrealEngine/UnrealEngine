@@ -79,7 +79,6 @@
 #include "PooledRenderTarget.h"
 #include "RHIGPUReadback.h"
 #include <atomic>
-#include "Async/TransactionallySafeMutex.h"
 
 class FRHICommandListBase;
 struct IPooledRenderTarget;
@@ -446,12 +445,6 @@ private:
 public:
 	/** True if a change to SkyLight / Lighting has occurred that requires static draw lists to be updated. */
 	bool bScenesPrimitivesNeedStaticMeshElementUpdate;
-
-	/** A mutex used to guard access to `PathTracingInvalidationCounter`. */
-	UE::FTransactionallySafeMutex PathTracingInvalidationMutex;
-
-	/** This counter will be incremented anytime something about the scene changed that should invalidate the path traced accumulation buffers. Must be accessed under the `PathTracingInvalidationMutex` mutex. */
-	uint32 PathTracingInvalidationCounter;
 
 #if RHI_RAYTRACING
 	/** What mode was the cached RT commands prepared for last? */

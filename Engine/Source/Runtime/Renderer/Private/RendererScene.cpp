@@ -657,7 +657,6 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 ,	PrimitiveData(SceneDataImpl->PrimitiveData)
 ,	LightSceneData(SceneDataImpl->LifetimeDomain)
 ,	bScenesPrimitivesNeedStaticMeshElementUpdate(false)
-,   PathTracingInvalidationCounter(0)
 #if RHI_RAYTRACING
 ,   CachedRayTracingMeshCommandsType(ERayTracingType::RayTracing)
 ,	bCachedRayTracingExcludeDecals(RayTracing::ShouldExcludeDecals())
@@ -1721,13 +1720,7 @@ void FScene::RequestPreloadRuntimeVirtualTexture(class URuntimeVirtualTextureCom
 
 void FScene::InvalidatePathTracedOutput(PathTracing::EInvalidateReason InvalidateReason)
 {
-#if RHI_RAYTRACING
-	if (PathTracing::IsOutputInvalidateAllowed(InvalidateReason))
-	{
-		UE::TScopeLock Lock(PathTracingInvalidationMutex);
-		++PathTracingInvalidationCounter;
-	}
-#endif
+	GetExtension<FPathTracingSceneExtension>().Invalidate(InvalidateReason);
 }
 
 void FScene::InvalidateLumenSurfaceCache_GameThread(UPrimitiveComponent* Component)

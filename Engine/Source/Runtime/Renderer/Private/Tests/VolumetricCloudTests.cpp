@@ -26,6 +26,7 @@
 #include "Misc/ScopedCVar.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/Timespan.h"
+#include "PathTracing.h"
 #include "ReflectionEnvironmentSceneExtension.h"
 #include "RenderingThread.h"
 #include "ScenePrivate.h"
@@ -106,8 +107,7 @@ FCloudState ReadRenderThreadCloud(const FSceneSystemTestWorld& World, const bool
 			State.bShouldRender = ShouldRenderVolumetricCloud(&Scene, FEngineShowFlags(ESFIM_Game));
 		}
 #if RHI_RAYTRACING
-		UE::TScopeLock Lock(Scene.PathTracingInvalidationMutex);
-		State.PathTracingInvalidations = Scene.PathTracingInvalidationCounter;
+		State.PathTracingInvalidations = Scene.GetExtension<FPathTracingSceneExtension>().GetInvalidationCounter();
 #endif
 	});
 	return State;
