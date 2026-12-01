@@ -41,6 +41,9 @@ public:
 	// Called to compile an asset from the editor
 	virtual void Compile(TSharedRef<Workspace::IWorkspaceEditor> InWorkspaceEditor, UObject* InAsset) = 0;
 
+	// Whether the asset has an auto compile mode that SetAutoCompile/GetAutoCompile controls
+	virtual bool SupportsAutoCompile() const { return false; }
+
 	// Called to set the auto compile mode of the asset
 	virtual void SetAutoCompile(TSharedRef<Workspace::IWorkspaceEditor> InWorkspaceEditor, UObject* InAsset, bool bInAutoCompile) {}
 

@@ -68,6 +68,7 @@ private:
 	virtual bool UsesToolkits() const override { return false; }
 	void HandleCompile();
 	bool CanCompile() const;
+	bool CanAutoCompile() const;
 	void HandleAutoCompile();
 
 	// Updates the compile status. Scans all opened assets in the workspace.
