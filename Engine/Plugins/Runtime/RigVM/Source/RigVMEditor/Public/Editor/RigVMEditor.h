@@ -300,6 +300,8 @@ public:
 	virtual bool IsCompilingThroughUI() const override { return bIsCompilingThroughUI; }
 
 	UE_API void DeleteSelectedNodes();
+	/** Deletes the selected nodes and, when a single node is selected, first links its sources to its targets. */
+	UE_API void DeleteAndReconnectSelectedNodes();
 	UE_API bool CanDeleteNodes() const;
 	UE_API void CopySelectedNodes();
 	UE_API bool CanCopyNodes() const;
@@ -647,6 +649,8 @@ protected:
 	friend class SRigVMEditorGraphExplorer;
 
 private:
+	void DeleteSelectedNodesImpl(bool bReconnectPins);
+
 	/** Called when the editor module requests finding nodes */
 	void OnRequestFindNodeReferences(const UE::RigVMEditor::FRigVMEditorFindNodeReferencesParams Params);
 };

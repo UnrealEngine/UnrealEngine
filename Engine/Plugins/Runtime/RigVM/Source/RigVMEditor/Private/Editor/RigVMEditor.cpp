@@ -771,6 +771,16 @@ void FRigVMEditorBase::OnPasteNewLocalVariable(const FBPVariableDescription& Var
 
 void FRigVMEditorBase::DeleteSelectedNodes()
 {
+	DeleteSelectedNodesImpl(FSlateApplication::Get().GetModifierKeys().IsShiftDown());
+}
+
+void FRigVMEditorBase::DeleteAndReconnectSelectedNodes()
+{
+	DeleteSelectedNodesImpl(true);
+}
+
+void FRigVMEditorBase::DeleteSelectedNodesImpl(bool bReconnectPins)
+{
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
 	FRigVMEditorAssetInterfacePtr RigVMBlueprint = GetRigVMAssetInterface();
@@ -794,7 +804,7 @@ void FRigVMEditorBase::DeleteSelectedNodes()
 				AnalyticsTrackNodeEvent(GetRigVMAssetInterface().GetInterface(), Node, true);
 				if (const URigVMEdGraphNode* RigVMEdGraphNode = Cast<URigVMEdGraphNode>(Node))
 				{
-					bRelinkPins = bRelinkPins || FSlateApplication::Get().GetModifierKeys().IsShiftDown();
+					bRelinkPins = bRelinkPins || bReconnectPins;
 
 					if(URigVMNode* ModelNode = GetFocusedController()->GetGraph()->FindNodeByName(*RigVMEdGraphNode->ModelNodePath))
 					{

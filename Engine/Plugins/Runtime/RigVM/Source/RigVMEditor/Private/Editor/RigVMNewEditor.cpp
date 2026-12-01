@@ -1406,6 +1406,11 @@ TSharedRef<SGraphEditor> FRigVMNewEditor::CreateGraphEditorWidget(TSharedRef<FTa
 				FExecuteAction::CreateSP( this, &FRigVMEditorBase::DeleteSelectedNodes ),
 				FCanExecuteAction::CreateSP( this, &FRigVMEditorBase::CanDeleteNodes )
 				);
+
+			GraphEditorCommands->MapAction( FGraphEditorCommands::Get().DeleteAndReconnectNodes,
+				FExecuteAction::CreateSP( this, &FRigVMEditorBase::DeleteAndReconnectSelectedNodes ),
+				FCanExecuteAction::CreateSP( this, &FRigVMEditorBase::CanDeleteNodes )
+				);
 			
 			GraphEditorCommands->MapAction( FGenericCommands::Get().Copy,
 				FExecuteAction::CreateSP( this, &FRigVMEditorBase::CopySelectedNodes ),
