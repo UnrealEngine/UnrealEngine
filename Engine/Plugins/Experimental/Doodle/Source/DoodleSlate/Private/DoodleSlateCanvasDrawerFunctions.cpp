@@ -175,6 +175,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FDoodleGeometryParameters,)
 	SHADER_PARAMETER(float, DisplayGamma)
 	SHADER_PARAMETER(float, PrimitiveDepthStep)
 	SHADER_PARAMETER(uint32, PrimitiveIndexOffset)
+	SHADER_PARAMETER_SRV(Buffer<float4>, PrimitiveColors)
+	SHADER_PARAMETER_SRV(Buffer<int>, PrimitiveFillVertexStarts)
 	SHADER_PARAMETER(uint32, EraseSampleCount)
 	SHADER_PARAMETER(uint32, ErasePrimitiveCount)
 	SHADER_PARAMETER(uint32, EraseSoftEnabled)
@@ -269,8 +271,7 @@ public:
 	{
 		FVertexDeclarationElementList Elements;
 		Elements.Add(FVertexElement(/*StreamIndex*/0, /*Offset*/0, VET_Float2, /*AttributeIndex*/0, sizeof(FVector2f)));
-		Elements.Add(FVertexElement(/*StreamIndex*/1, /*Offset*/0, VET_Float4, /*AttributeIndex*/1, sizeof(FLinearColor)));
-		Elements.Add(FVertexElement(/*StreamIndex*/2, /*Offset*/0, VET_UInt, /*AttributeIndex*/2, sizeof(uint32)));
+		Elements.Add(FVertexElement(/*StreamIndex*/1, /*Offset*/0, VET_UInt, /*AttributeIndex*/1, sizeof(uint32)));
 		VertexDeclarationRHI = PipelineStateCache::GetOrCreateVertexDeclaration(Elements);
 	}
 	virtual void ReleaseRHI() override
@@ -314,7 +315,6 @@ FRHIBufferCreateDesc MakeVertexBufferDesc(const TCHAR* InName, int32 InCount)
 struct FChunkBufferInitializers
 {
 	TRHIBufferInitializer<FVector2f> Positions;
-	TRHIBufferInitializer<FLinearColor> Colors;
 	TRHIBufferInitializer<uint32> PrimitiveIndices;
 	TRHIBufferInitializer<int32> Indices;
 };
@@ -331,7 +331,6 @@ TUniquePtr<FChunkBufferInitializers> MakeChunkBufferInitializers(FRHICommandList
 	return MakeUnique<FChunkBufferInitializers>(FChunkBufferInitializers
 		{
 			.Positions = InRHICmdList.CreateBufferInitializer(MakeVertexBufferDesc<FVector2f>(TEXT("DoodleGeometryPositions"), VertexCount)),
-			.Colors = InRHICmdList.CreateBufferInitializer(MakeVertexBufferDesc<FLinearColor>(TEXT("DoodleGeometryColors"), VertexCount)),
 			.PrimitiveIndices = InRHICmdList.CreateBufferInitializer(MakeVertexBufferDesc<uint32>(TEXT("DoodleGeometryPrimitiveIndices"), VertexCount)),
 			.Indices = InRHICmdList.CreateBufferInitializer(IndicesDesc),
 		});
@@ -341,12 +340,11 @@ TUniquePtr<FChunkBufferInitializers> MakeChunkBufferInitializers(FRHICommandList
 void FillChunkBuffers(FChunkBufferInitializers& InOutInitializers, const FGeometrySceneChunk& InChunk)
 {
 	const TArrayView<FVector2f> Positions = InOutInitializers.Positions.GetWriteView();
-	const TArrayView<FLinearColor> Colors = InOutInitializers.Colors.GetWriteView();
 	const TArrayView<uint32> PrimitiveIndices = InOutInitializers.PrimitiveIndices.GetWriteView();
 	const TArrayView<int32> Indices = InOutInitializers.Indices.GetWriteView();
 
 	const int32 VertexCount = InChunk.Vertices.Num();
-	if (!ensure(Positions.Num() == VertexCount && Colors.Num() == VertexCount && PrimitiveIndices.Num() == VertexCount))
+	if (!ensure(Positions.Num() == VertexCount && PrimitiveIndices.Num() == VertexCount))
 	{
 		return;
 	}
@@ -355,18 +353,14 @@ void FillChunkBuffers(FChunkBufferInitializers& InOutInitializers, const FGeomet
 
 	for (int32 PrimitiveIndex = 0; PrimitiveIndex < InChunk.Num(); ++PrimitiveIndex)
 	{
-		const FVertexColors& VertexColors = InChunk.PrimitiveColors[PrimitiveIndex];
-
 		// Clamped, so that bad vertex starts can't write outside the buffers
 		const int32 VertexStart = FMath::Clamp(InChunk.PrimitiveVertexStarts[PrimitiveIndex], 0, VertexCount);
 		const int32 VertexEnd = InChunk.PrimitiveVertexStarts.IsValidIndex(PrimitiveIndex + 1)
 			? FMath::Clamp(InChunk.PrimitiveVertexStarts[PrimitiveIndex + 1], VertexStart, VertexCount)
 			: VertexCount;
-		const int32 FillVertexStart = InChunk.PrimitiveFillVertexStarts[PrimitiveIndex];
 
 		for (int32 VertexIndex = VertexStart; VertexIndex < VertexEnd; ++VertexIndex)
 		{
-			Colors[VertexIndex] = VertexIndex < FillVertexStart ? VertexColors.Stroke : VertexColors.Fill;
 			PrimitiveIndices[VertexIndex] = static_cast<uint32>(PrimitiveIndex);
 		}
 	}
@@ -378,6 +372,19 @@ void FillChunkBuffers(FChunkBufferInitializers& InOutInitializers, const FGeomet
 		Indices[TriangleIndex * 3 + 1] = Triangle.B;
 		Indices[TriangleIndex * 3 + 2] = Triangle.C;
 	}
+}
+
+/** Uploads the stroke color, then the fill color, of each primitive of the given chunk */
+FShaderResourceViewRHIRef CreatePrimitiveColorsView(FRHICommandListBase& InRHICmdList, const FGeometrySceneChunk& InChunk)
+{
+	TArray<FLinearColor> Colors;
+	Colors.Reserve(InChunk.PrimitiveColors.Num() * 2);
+	for (const FVertexColors& PrimitiveColors : InChunk.PrimitiveColors)
+	{
+		Colors.Add(PrimitiveColors.Stroke);
+		Colors.Add(PrimitiveColors.Fill);
+	}
+	return CreateTypedBufferView(InRHICmdList, TEXT("DoodleGeometryPrimitiveColors"), MakeConstArrayView(Colors), PF_A32B32G32R32F);
 }
 
 /** Creates a depth stencil the size of the target */
@@ -716,8 +723,9 @@ TArray<FGeometryChunkBuffers> CreateGeometryChunkBuffers(FRHICommandListBase& In
 		{
 			FGeometryChunkBuffers& ChunkBuffers = Buffers[ChunkIndex];
 			ChunkBuffers.Positions = ChunkInitializers->Positions.Finalize();
-			ChunkBuffers.Colors = ChunkInitializers->Colors.Finalize();
 			ChunkBuffers.PrimitiveIndices = ChunkInitializers->PrimitiveIndices.Finalize();
+			ChunkBuffers.PrimitiveColors = Private::CreatePrimitiveColorsView(InRHICmdList, *InChunks[ChunkIndex]);
+			ChunkBuffers.PrimitiveFillVertexStarts = Private::CreateTypedBufferView(InRHICmdList, TEXT("DoodleGeometryPrimitiveFillVertexStarts"), MakeConstArrayView(InChunks[ChunkIndex]->PrimitiveFillVertexStarts), PF_R32_SINT);
 			ChunkBuffers.Indices = ChunkInitializers->Indices.Finalize();
 			ChunkBuffers.NumVertices = static_cast<uint32>(InChunks[ChunkIndex]->Vertices.Num());
 		}
@@ -1120,11 +1128,12 @@ void AddGeometryPass_RenderThread(FRDGBuilder& InGraphBuilder
 				{
 					CurrentChunk = Range.Chunk;
 					ChunkParams.PrimitiveIndexOffset = Range.PrimitiveIndexOffset;
+					ChunkParams.PrimitiveColors = Buffers.PrimitiveColors.GetReference();
+					ChunkParams.PrimitiveFillVertexStarts = Buffers.PrimitiveFillVertexStarts.GetReference();
 					SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), ChunkParams);
 
 					RHICmdList.SetStreamSource(/*StreamIndex*/0, Buffers.Positions, /*Offset*/0);
-					RHICmdList.SetStreamSource(/*StreamIndex*/1, Buffers.Colors, /*Offset*/0);
-					RHICmdList.SetStreamSource(/*StreamIndex*/2, Buffers.PrimitiveIndices, /*Offset*/0);
+					RHICmdList.SetStreamSource(/*StreamIndex*/1, Buffers.PrimitiveIndices, /*Offset*/0);
 				}
 
 				RHICmdList.DrawIndexedPrimitive(Buffers.Indices

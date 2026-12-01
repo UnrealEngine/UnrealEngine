@@ -41,22 +41,25 @@ struct FGeometryChunkBuffers
 {
 	bool IsValid() const
 	{
-		return Positions.IsValid() && Colors.IsValid() && PrimitiveIndices.IsValid() && Indices.IsValid();
+		return Positions.IsValid() && PrimitiveIndices.IsValid() && PrimitiveColors.IsValid() && PrimitiveFillVertexStarts.IsValid() && Indices.IsValid();
 	}
 
 	/** Vertex positions of the chunk */
 	FBufferRHIRef Positions;
 
-	/** Vertex colors of the chunk, parallel to the positions */
-	FBufferRHIRef Colors;
-
 	/** Index of each vertex's primitive in the chunk, parallel to the positions */
 	FBufferRHIRef PrimitiveIndices;
+
+	/** Stroke color, then fill color, of each primitive of the chunk */
+	FShaderResourceViewRHIRef PrimitiveColors;
+
+	/** Index in the chunk of each primitive's first fill vertex */
+	FShaderResourceViewRHIRef PrimitiveFillVertexStarts;
 
 	/** Triangle indices of the chunk, addressing the chunk's vertices */
 	FBufferRHIRef Indices;
 
-	/** Number of vertices in the position and color buffers */
+	/** Number of vertices in the position and primitive index buffers */
 	uint32 NumVertices = 0;
 };
 

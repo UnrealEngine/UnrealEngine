@@ -19,6 +19,12 @@ float PrimitiveDepthStep;
 /** Index in the scene of the first primitive of the drawn chunk */
 uint PrimitiveIndexOffset;
 
+/** Stroke color, then fill color, of each primitive of the drawn chunk */
+Buffer<float4> PrimitiveColors;
+
+/** Index in the drawn chunk of each primitive's first fill vertex */
+Buffer<int> PrimitiveFillVertexStarts;
+
 #if DOODLE_ERASE_MASK
 /**
  * Erase mask, the size of the target. Red is the distance to the edge of the fully hidden area. It goes from 0 at 2 pixels inside to 1 at 2 pixels outside.
@@ -50,8 +56,9 @@ uint GetEraseMaskCoverage(float2 InPixelPosition)
 }
 #endif
 
-void MainVS(in float2 InPosition : ATTRIBUTE0, in float4 InColor : ATTRIBUTE1
-	, in uint InChunkPrimitiveIndex : ATTRIBUTE2
+void MainVS(in float2 InPosition : ATTRIBUTE0
+	, in uint InChunkPrimitiveIndex : ATTRIBUTE1
+	, in uint InVertexId : SV_VertexID
 	, out float4 OutColor : TEXCOORD0
 	, out float2 OutLocalPosition : TEXCOORD1
 	, nointerpolation out uint OutPrimitiveIndex : TEXCOORD2
@@ -62,7 +69,9 @@ void MainVS(in float2 InPosition : ATTRIBUTE0, in float4 InColor : ATTRIBUTE1
 
 	OutPosition = mul(float4(Position, 0.0f, 1.0f), CanvasTransform);
 	OutPosition.z = float(PrimitiveIndex + 1) * PrimitiveDepthStep * OutPosition.w;
-	OutColor = InColor;
+
+	const bool bFillVertex = int(InVertexId) >= PrimitiveFillVertexStarts[InChunkPrimitiveIndex];
+	OutColor = PrimitiveColors[InChunkPrimitiveIndex * 2 + (bFillVertex ? 1 : 0)];
 
 	// Erasers are in the primitive's own space, so that they move with it
 	OutLocalPosition = InPosition;
