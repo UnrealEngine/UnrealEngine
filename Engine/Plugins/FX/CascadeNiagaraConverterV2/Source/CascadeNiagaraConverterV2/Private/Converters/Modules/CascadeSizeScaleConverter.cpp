@@ -31,7 +31,7 @@ public:
 
 		// Size Scale and Size By Life share one chain ("SizeChain") of scale module instances that multiply their factors.
 		// Size modules ahead of this one skip themselves, so it always starts the chain; later Size By Life modules follow it.
-		Emitter->NextModuleInstanceIndex(TEXT("SizeChain"));
+		[[maybe_unused]] const int32 SizeChainIndex = Emitter->NextModuleInstanceIndex(TEXT("SizeChain"));
 
 		FDistributionConversionOptions Options;
 		Options.CurveIndex.Set<FName>(CascadeConvPaths::Attr_ParticlesNormalizedAge); // Size Scale is an over-life scale, sampled by particle age
