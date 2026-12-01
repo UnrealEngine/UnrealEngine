@@ -1336,6 +1336,37 @@ double UPlayCheckDriveToolset::MeasureClearRun(const double DirectionX, const do
 	return Clear;
 }
 
+UPlayCheckPlaceAsyncResult* UPlayCheckDriveToolset::PlacePlayer(const FVector Location, const TOptional<FRotator>& Rotation, const int32 MaxFrames,
+	const TOptional<TArray<int32>>& Players)
+{
+	UPlayCheckPlaceAsyncResult* const Result = NewObject<UPlayCheckPlaceAsyncResult>();
+	if (UE::PlayCheckToolset::NamesSeveralPlayers(Players))
+	{
+		Result->SetError(TEXT("PlacePlayer places one player -- call it once per player."));
+		return Result;
+	}
+	FPlayCheckPlayer Player;
+	FString Error;
+	if (!UE::PlayCheckToolset::ResolveOnePlayerForWait(Players, TEXT("PlacePlayer"), Player, Error))
+	{
+		Result->SetError(Error);
+		return Result;
+	}
+	UE::PlayCheck::PlacePlayer(Player, Location, Rotation, MaxFrames,
+		[StrongResult = TStrongObjectPtr<UPlayCheckPlaceAsyncResult>(Result)](const FPlayCheckPlacedPlayer& Placed, const FString& PlaceError)
+		{
+			if (PlaceError.IsEmpty())
+			{
+				StrongResult->SetValue(Placed);
+			}
+			else
+			{
+				StrongResult->SetError(PlaceError);
+			}
+		});
+	return Result;
+}
+
 bool UPlayCheckDriveToolset::FrameActor(const FString& ActorName, const float BlendTime, const TOptional<TArray<int32>>& Players)
 {
 	if (ActorName.IsEmpty())

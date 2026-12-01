@@ -6,6 +6,7 @@
 #include "AsyncFunctionResult/AsyncFunctionResult.h"
 #include "InputActionValue.h"
 #include "PlayCheckDriveManager.h"
+#include "PlayCheckPlacement.h"
 #include "PlayCheckPlayers.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 
@@ -375,11 +376,28 @@ public:
 	int64 Value = 0;
 };
 
+/** What PlacePlayer returns: where the pawn landed, on the server and on its owning client. */
+UCLASS(BlueprintType)
+class UPlayCheckPlaceAsyncResult : public UAsyncFunctionResult
+{
+	GENERATED_BODY()
+
+public:
+	bool SetValue(const FPlayCheckPlacedPlayer& InValue)
+	{
+		return MaybeBroadcastSuccessfulCompletion(FPlayCheckPlacedPlayer(InValue), Value);
+	}
+
+	/** The placement. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	FPlayCheckPlacedPlayer Value;
+};
+
 /**
  * Plays the player in the running game through the project's own input (Enhanced Input actions, keys, legacy mappings)
  * for a budget of frames or world seconds, on one or several players, so a PlayCheck capture shows real gameplay.
- * Also aims the view at a target, walks a character along a route, waits on frames, checks a clear path, plays montages
- * and sets time dilation. Prefer
+ * Also aims the view at a target, walks a character along a route, places a pawn at a spot from the server, waits on
+ * frames, checks a clear path, plays montages and sets time dilation. Prefer
  * it to InputToolset when filming: captures record what it sends. In the editor, read the PlayCheck skill
  * (AgentSkillToolset) first.
  */
@@ -637,6 +655,26 @@ public:
 	 */
 	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read", CPP_Default_Players = ""), Category = "PlayCheck")
 	static double MeasureClearRun(double DirectionX, double DirectionY, double MaxDistance,
+		const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
+
+	/**
+	 * Puts a player's pawn at a spot to stage a test, as the game's own teleport would rather than as a cheat: on the server
+	 * for a network client (its owning client then takes the position, as a move of only the client's copy never sticks),
+	 * with collision on and a character stopped and walking. The engine moves the pawn clear of geometry its collision would
+	 * overlap; a spot where it cannot fit is refused, naming what blocks it. Completes once the pawn has landed on its floor and
+	 * stopped and its owning client's copy is where the server's is, reporting the facing each ended with (a game can turn its character itself); a spot with nothing to
+	 * stand on fails as not landed. Refused for the dedicated server, a player with no pawn or with drives running on it, a
+	 * network client whose server is not in this editor or whose pawn is not a character, and a pawn whose movement trusts
+	 * the client's position (the server would take the old one back). Unlike BugItGo it leaves collision and walking on, so
+	 * movement checks from the spot hold.
+	 * @param Location Where to put the pawn's root, in world units: for a character, its capsule's centre, so put it a capsule's half height above the floor.
+	 * @param Rotation Which way to face, as {"pitch", "yaw", "roll"}: a character turns to the yaw and the player's view to all three. Unset keeps both.
+	 * @param MaxFrames The most frames of the player's world to wait for the pawn to land and its client to take the position, 1..600.
+	 * @param Players One player number (ListPlayers), a client or a listen host; empty is the first client. Several are refused.
+	 * @return The requested and landed locations, how far the engine moved the pawn to fit and how far it fell, the owning client's own location, the pawn's and the view's rotation, the movement mode, whether collision is on, the frames waited, and the world and pawn placed.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write", CPP_Default_Rotation = "", CPP_Default_Players = ""), Category = "PlayCheck")
+	static UPlayCheckPlaceAsyncResult* PlacePlayer(FVector Location, const TOptional<FRotator>& Rotation = TOptional<FRotator>(), int32 MaxFrames = 120,
 		const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
 
 	/**
