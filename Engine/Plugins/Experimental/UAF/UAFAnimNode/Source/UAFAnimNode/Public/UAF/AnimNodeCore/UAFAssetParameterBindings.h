@@ -122,10 +122,17 @@ namespace UE::UAF
 		 * Applies a sub tree input only here, never in Update, and marks the variable's value as supplied by the host.
 		 * Applies nothing when InTarget has no asset or the bag is empty.
 		 * @param	InBindings			The bindings to apply. Must outlive this object.
-		 * @param	InTarget			The instance that receives the values, created from the asset the bindings mirror.
-		 * @param	InSource			The instance that bindings resolve against, the variables owner that encloses InTarget. May be null, in which case each entry applies its constant.
+		 * @param	InTarget			The instance that receives the values.
+		 *								Its asset need not be the one the bindings mirror, because entries match its Parameter variables by name and type.
+		 * @param	InSource			The instance that bindings resolve against, where the bindings were authored.
+		 *								May be null, in which case each entry applies its constant.
+		 * @param	InSkippedVariableIndices	The indices, in the variable layout of InTarget's asset, of the variables that this instance never writes.
+		 *										Another source, such as an Asset Parameter Override, supplies them.
+		 * @param	OutAppliedVariableIndices	If set, receives the index, in the variable layout of InTarget's asset, of each variable that this instance writes.
+		 *										Initialize empties it first.
 		 */
-		UE_API void Initialize(const FUAFAssetParameterBindings& InBindings, FUAFAssetInstance& InTarget, FUAFAssetInstance* InSource);
+		UE_API void Initialize(const FUAFAssetParameterBindings& InBindings, FUAFAssetInstance& InTarget, FUAFAssetInstance* InSource,
+			TConstArrayView<int32> InSkippedVariableIndices = {}, TArray<int32>* OutAppliedVariableIndices = nullptr);
 
 		/**
 		 * Re-evaluates the bound (non-constant) entries into InTarget.

@@ -13,6 +13,7 @@
 #include "ScopedTransaction.h"
 #include "StructUtils/InstancedStruct.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
+#include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFModifierListController.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDescHasAsset.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDescHasParameterBindings.h"
@@ -276,10 +277,18 @@ namespace UE::UAF::AnimNodeEditor
 			{
 				FUAFAnimNodeDescEx* DataList = static_cast<FUAFAnimNodeDescEx*>(RawData);
 
-				// The edit may have changed the asset the base node references.
+				// The edit may have changed the asset the base node references, or the signature of a modifier such as an Asset Parameter Override.
 				if (FUAFAnimNodeDesc* BaseNode = DataList->GetBase().GetMutablePtr<FUAFAnimNodeDesc>())
 				{
 					RefreshParameterBindings(*BaseNode);
+				}
+
+				for (TInstancedStruct<FUAFModifierAnimNodeDesc>& Modifier : DataList->GetModifiers())
+				{
+					if (FUAFModifierAnimNodeDesc* ModifierNode = Modifier.GetMutablePtr<FUAFModifierAnimNodeDesc>())
+					{
+						RefreshParameterBindings(*ModifierNode);
+					}
 				}
 
 				DataList->Refresh();

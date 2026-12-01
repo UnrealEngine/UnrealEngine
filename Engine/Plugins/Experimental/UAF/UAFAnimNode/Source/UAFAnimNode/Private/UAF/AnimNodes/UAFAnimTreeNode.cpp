@@ -38,6 +38,11 @@ void* FUAFAnimTreeNodeDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id, FUAFAni
 }
 
 #if WITH_EDITOR
+const UUAFRigVMAsset* FUAFAnimTreeNodeDesc::GetParameterBindingsAsset() const
+{
+	return AnimTree;
+}
+
 bool FUAFAnimTreeNodeDesc::RefreshParameterBindings(TArray<FName>* OutDroppedBindings)
 {
 	return Parameters.Refresh(AnimTree, OutDroppedBindings);
@@ -126,10 +131,16 @@ FUAFAnimTreeNode::FUAFAnimTreeNode(FUAFAnimGraphUpdateContext& Context, const UU
 
 void FUAFAnimTreeNode::BuildChild(FUAFAnimGraphUpdateContext& Context)
 {
-	// Parameters resolve against the enclosing variables owner, and are in place before the subtree is built.
-	if (ParameterBindings != nullptr)
+	// The subtree reads its parameters while it builds, so they apply first.
+	// A modifier tree plays for its host, and the host supplies no parameters.
+	// So an override above the host does not apply to this tree.
+	if (bIsHostedModifierTree)
 	{
-		ParameterBindingsInstance.Initialize(*ParameterBindings, AssetInstance, Context.GetVariablesOwner());
+		ParameterSource.Reset();
+	}
+	else
+	{
+		ParameterSource.Initialize(Context, ParameterBindings, AssetInstance);
 	}
 
 	// A tree with a Modifier Input node needs a Modifier Tree node to give it a pose.
@@ -151,8 +162,12 @@ void FUAFAnimTreeNode::BuildChild(FUAFAnimGraphUpdateContext& Context)
 	if (bCanPlayTree && Asset && Asset->NodeDesc.IsValid() && Context.CanUseAsset(Asset))
 	{
 		// Build the subtree inside the variable scope of AssetInstance.
+		// The barrier keeps an override above this node from also overriding the trees that this tree nests.
 		Context.PushVariablesOwner(&AssetInstance);
-		AddChild(Asset->NodeDesc.Get()->CreateInstance(Context));
+		{
+			TUAFScopedTypeGuard<FAssetParameterOverrideScope> BarrierGuard(Context, ParameterSource.GetBarrier());
+			AddChild(Asset->NodeDesc.Get()->CreateInstance(Context));
+		}
 		Context.PopVariablesOwner();
 	}
 	else
@@ -187,7 +202,7 @@ void FUAFAnimTreeNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 #endif // WITH_EDITOR
 	{
 		// Bound parameters track their sources every update, and constants were applied once on creation.
-		ParameterBindingsInstance.Update(AssetInstance, Context.GetVariablesOwner());
+		ParameterSource.Update(Context, AssetInstance);
 	}
 	
 	// Trace the asset on the node so asset-based nodes consistently surface their "Asset" row in the rewind
@@ -196,13 +211,15 @@ void FUAFAnimTreeNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	UAF_TRACE_ASSETINFO(Context, GetDebugInstanceId(), Asset, Context.GetTotalWeight(), "Asset");
 
 	Context.PushVariablesOwner(&AssetInstance);
-	
+	Context.PushScoped(ParameterSource.GetBarrier());
+
 	TRACE_UAF_VARIABLES(&AssetInstance, Context.GetHostObject());
 }
 
 void FUAFAnimTreeNode::PostUpdate(FUAFAnimGraphUpdateContext& Context)
 {
 	FUAFAnimNode::PostUpdate(Context);
+	Context.PopScoped(ParameterSource.GetBarrier());
 	Context.PopVariablesOwner();
 }
 

@@ -8,6 +8,7 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 #include "UAF/AnimNodeCore/UAFAssetParameterBindings.h"
+#include "UAF/AnimNodeCore/UAFAssetParameterOverride.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDescHasAsset.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDescHasParameterBindings.h"
 
@@ -86,6 +87,7 @@ namespace UE::UAF::Layering
 		}
 
 #if WITH_EDITOR
+		UE_API virtual const UUAFRigVMAsset* GetParameterBindingsAsset() const override;
 		UE_API virtual bool RefreshParameterBindings(TArray<FName>* OutDroppedBindings = nullptr) override;
 #endif
 	};
@@ -144,8 +146,8 @@ namespace UE::UAF::Layering
 		// rather than against the enclosing module or graph
 		FUAFAssetInstance AssetInstance;
 
-		// Applies the desc's parameter bindings to AssetInstance.
-		FAssetParameterBindingsInstance ParameterBindingsInstance;
+		// Applies the desc's parameter bindings, and the nearest Asset Parameter Override, to AssetInstance.
+		FAssetParameterSource ParameterSource;
 
 		// Pushed while our layers update, see FUAFLayerStackScope
 		FUAFLayerStackScope LayerStackScope;

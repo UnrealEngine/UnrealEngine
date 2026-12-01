@@ -49,6 +49,11 @@ namespace UE::UAF::Layering
 	}
 
 #if WITH_EDITOR
+	const UUAFRigVMAsset* FUAFLayerStackNodeDesc::GetParameterBindingsAsset() const
+	{
+		return LayerStack;
+	}
+
 	bool FUAFLayerStackNodeDesc::RefreshParameterBindings(TArray<FName>* OutDroppedBindings)
 	{
 		return Parameters.Refresh(LayerStack, OutDroppedBindings);
@@ -97,8 +102,8 @@ namespace UE::UAF::Layering
 		// Checked before our own instance becomes the variables owner, so that the check does not find it.
 		const bool bCanUseLayerStack = Context.CanUseAsset(NodeDesc.LayerStack);
 
-		// Parameters resolve against the enclosing variables owner, and are in place before the layers are built.
-		ParameterBindingsInstance.Initialize(NodeDesc.Parameters, AssetInstance, Context.GetVariablesOwner());
+		// The layers read their parameters while they build, so they apply first.
+		ParameterSource.Initialize(Context, &NodeDesc.Parameters, AssetInstance);
 
 		// Construct the layers inside our variable scope
 		Context.PushVariablesOwner(&AssetInstance);
@@ -106,6 +111,9 @@ namespace UE::UAF::Layering
 		{
 			Context.PopVariablesOwner();
 		};
+
+		// An Asset Parameter Override above this node must not override the layers too.
+		TUAFScopedTypeGuard<FAssetParameterOverrideScope> BarrierGuard(Context, ParameterSource.GetBarrier());
 		LayerStackScope.BuildLayerNames(NodeDesc.LayerStack->AnimNodeLayerConfig);
 
 		if (NodeDesc.LayerStack->AnimNodeLayerConfig.BaseNodeDesc.IsValid() && bCanUseLayerStack)
@@ -166,7 +174,7 @@ namespace UE::UAF::Layering
 		{
 			// Bound parameters track their sources every update, and constants were applied once on creation.
 			// Sources resolve against the enclosing variables owner, so this runs before this node pushes its own asset instance.
-			ParameterBindingsInstance.Update(AssetInstance, Context.GetVariablesOwner());
+			ParameterSource.Update(Context, AssetInstance);
 		}
 
 		FUAFAnimNode::PreUpdate(Context);
@@ -178,6 +186,7 @@ namespace UE::UAF::Layering
 		UAF_TRACE_ASSETINFO(Context, GetDebugInstanceId(), NodeDesc.LayerStack, Context.GetTotalWeight(), "Asset");
 		
 		Context.PushVariablesOwner(&AssetInstance);
+		Context.PushScoped(ParameterSource.GetBarrier());
 
 		TRACE_UAF_VARIABLES(&AssetInstance, Context.GetHostObject());
 
@@ -226,6 +235,8 @@ namespace UE::UAF::Layering
 
 	void FUAFLayerStackNode::PostUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
+		// The barrier was pushed after the layer stack scope, and scoped types pop in the reverse order of the pushes.
+		Context.PopScoped(ParameterSource.GetBarrier());
 		Context.PopScoped(&LayerStackScope);
 
 		FUAFAnimNode::PostUpdate(Context);

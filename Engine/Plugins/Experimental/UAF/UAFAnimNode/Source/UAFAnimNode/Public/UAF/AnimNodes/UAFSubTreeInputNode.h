@@ -6,6 +6,7 @@
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
+#include "UAF/AnimNodeCore/UAFAssetParameterOverride.h"
 #include "UAF/AnimNodeCore/UAFSubTreeInput.h"
 
 #include "UAFSubTreeInputNode.generated.h"
@@ -44,8 +45,8 @@ namespace UE::UAF
 
 		static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
 
-		// Pushes PoseScope as the variables owner for the input pose's subtree.
-		// PostUpdate pops PoseScope.
+		// Pushes PoseScope as the variables owner for the input pose's subtree, with ParameterOverrideBarrier.
+		// PostUpdate pops both.
 		virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override;
 
@@ -64,6 +65,11 @@ namespace UE::UAF
 		// When the host supplied the bound parameter, PoseScope is the host of the instance that declares it, i.e. the graph that instances this tree.
 		// Null leaves the enclosing owner in place, as for the asset's own default.
 		FUAFAssetInstance* PoseScope = nullptr;
+
+		// Pushed with PoseScope, because a pose that the host supplied was authored outside this tree.
+		// An Asset Parameter Override inside this tree must not reach that pose.
+		// An override above the host already applied to the tree that the host plays.
+		FAssetParameterOverrideScope ParameterOverrideBarrier;
 	};
 }
 

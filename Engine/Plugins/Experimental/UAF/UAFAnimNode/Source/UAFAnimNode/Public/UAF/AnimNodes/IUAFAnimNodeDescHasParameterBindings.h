@@ -9,6 +9,7 @@
 #include "UObject/NameTypes.h"
 
 class UObject;
+class UUAFRigVMAsset;
 struct FUAFAssetParameterBindings;
 
 namespace UE::UAF
@@ -27,6 +28,12 @@ namespace UE::UAF
 		[[nodiscard]] virtual const FUAFAssetParameterBindings& GetParameterBindings() const = 0;
 
 #if WITH_EDITOR
+		/**
+		 * Returns the asset whose Parameter variables the bindings mirror, or null when the desc references none.
+		 * A compile reads it to keep the bindings of a desc whose asset failed to load.
+		 */
+		[[nodiscard]] virtual const UUAFRigVMAsset* GetParameterBindingsAsset() const = 0;
+
 		/**
 		 * Rebuilds the parameter bindings from the referenced asset's Parameter variables.
 		 * @param	OutDroppedBindings	If set, receives the names of the entries that had a binding and lost it.

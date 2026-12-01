@@ -61,12 +61,14 @@ namespace UE::UAF
 			if (PoseScope != nullptr)
 			{
 				Context.PushVariablesOwner(PoseScope);
+				Context.PushScoped(&ParameterOverrideBarrier);
 			}
 
 			AddChild(InputPose.Get()->CreateInstance(Context));
 
 			if (PoseScope != nullptr)
 			{
+				Context.PopScoped(&ParameterOverrideBarrier);
 				Context.PopVariablesOwner();
 			}
 		}
@@ -88,6 +90,7 @@ namespace UE::UAF
 		if (PoseScope != nullptr)
 		{
 			Context.PushVariablesOwner(PoseScope);
+			Context.PushScoped(&ParameterOverrideBarrier);
 		}
 	}
 
@@ -97,6 +100,7 @@ namespace UE::UAF
 
 		if (PoseScope != nullptr)
 		{
+			Context.PopScoped(&ParameterOverrideBarrier);
 			Context.PopVariablesOwner();
 		}
 	}

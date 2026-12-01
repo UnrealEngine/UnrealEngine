@@ -12,6 +12,7 @@ template<typename BaseStructT> struct TInstancedStruct;
 namespace UE::UAF
 {
 	struct FUAFAnimNodeDesc;
+	struct FAssetParameterOverrideScope;
 	struct FUAFSkipAnimOp;
 	class FUAFModifierInputNode;
 	class FUAFModifierTreeNode;
@@ -70,6 +71,10 @@ namespace UE::UAF
 
 		// The variables owner of the host. Null when the host updates without one.
 		FUAFAssetInstance* HostVariablesOwner = nullptr;
+
+		// The parameter override scope that the host found, or null when there was none.
+		// The input is authored outside the tree, so it reads the override of the host and not the barrier of the tree.
+		FAssetParameterOverrideScope* HostParameterOverride = nullptr;
 
 		// The total weight of the host when it updated.
 		// The Modifier Input node pushes it as the weight of its input.

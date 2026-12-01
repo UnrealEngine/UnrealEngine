@@ -9,6 +9,7 @@
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFAssetParameterBindings.h"
+#include "UAF/AnimNodeCore/UAFAssetParameterOverride.h"
 
 #include "UAFAnimTreeNode.generated.h"
 
@@ -58,6 +59,7 @@ namespace UE::UAF
 		}
 
 #if WITH_EDITOR
+		UE_API virtual const UUAFRigVMAsset* GetParameterBindingsAsset() const override;
 		UE_API virtual bool RefreshParameterBindings(TArray<FName>* OutDroppedBindings = nullptr) override;
 #endif
 	};
@@ -80,6 +82,7 @@ namespace UE::UAF
 		/**
 		 * Plays only a tree that an Anim Tree node can play (see GetAnimTreePlayer), and outputs the empty pose for any other tree.
 		 * @param	InParameterBindings		Values for the tree's Parameter variables, or null. Must outlive the node.
+		 *									The nearest Asset Parameter Override above the node wins over them.
 		 */
 		UE_API FUAFAnimTreeNode(FUAFAnimGraphUpdateContext& Context, const UUAFAnimTree* InAsset, const FUAFAssetParameterBindings* InParameterBindings = nullptr);
 
@@ -114,8 +117,8 @@ namespace UE::UAF
 		// The desc's parameter bindings, or null when the node has none.
 		const FUAFAssetParameterBindings* ParameterBindings = nullptr;
 
-		// Applies ParameterBindings to AssetInstance.
-		FAssetParameterBindingsInstance ParameterBindingsInstance;
+		// Applies ParameterBindings, and the nearest Asset Parameter Override, to AssetInstance.
+		FAssetParameterSource ParameterSource;
 
 	private:
 		FUAFAnimTreeNode(FUAFAnimGraphUpdateContext& Context, const UUAFAnimTree* InAsset, bool bInIsHostedModifierTree, const FUAFAssetParameterBindings* InParameterBindings);

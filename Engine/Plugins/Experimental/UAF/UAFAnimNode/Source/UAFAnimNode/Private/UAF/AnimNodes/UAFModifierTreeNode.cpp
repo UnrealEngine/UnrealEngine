@@ -7,6 +7,7 @@
 #include "EngineLogs.h"
 #include "Logging/StructuredLog.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
+#include "UAF/AnimNodeCore/UAFAssetParameterOverride.h"
 #include "UAF/AnimNodes/UAFAnimTreeNode.h"
 #include "UAF/AnimNodes/UAFNullPoseNode.h"
 #include "UAF/AnimNodes/UAFModifierInputNode.h"
@@ -357,6 +358,7 @@ namespace UE::UAF
 			// Read the outer state before this node pushes its own scope.
 			Scope.Parent = Context.FindScoped<FUAFHostInputScope>();
 			Scope.HostVariablesOwner = Context.GetVariablesOwner();
+			Scope.HostParameterOverride = Context.FindScoped<FAssetParameterOverrideScope>();
 			Scope.ModifierInput = nullptr;
 
 			{
@@ -461,6 +463,7 @@ namespace UE::UAF
 		// Read the outer state before this node pushes its own scope.
 		Scope.Parent = Context.FindScoped<FUAFHostInputScope>();
 		Scope.HostVariablesOwner = Context.GetVariablesOwner();
+		Scope.HostParameterOverride = Context.FindScoped<FAssetParameterOverrideScope>();
 		Scope.HostWeight = Context.GetTotalWeight();
 		Scope.bSkipsTree = OutputMode == EOutputMode::SkipTree;
 		Scope.bNeedsInputCopy = OutputMode == EOutputMode::Blend || OutputMode == EOutputMode::DiscardTree;

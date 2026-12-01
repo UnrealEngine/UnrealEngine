@@ -31,11 +31,8 @@ FUAFStateTreeNode::FUAFStateTreeNode(FUAFAnimGraphUpdateContext& Context, const 
 {
 	InitializeAs<FUAFStateTreeNode>(Context);
 
-	// Parameters resolve against the enclosing variables owner, and are in place before the state tree starts.
-	if (InParameterBindings != nullptr)
-	{
-		ParameterBindingsInstance.Initialize(*InParameterBindings, AssetInstance, Context.GetVariablesOwner());
-	}
+	// The state tree reads its parameters when it starts, so they apply first.
+	ParameterSource.Initialize(Context, InParameterBindings, AssetInstance);
 
 	// A state can reference this state tree, and building it inside itself would recurse without end. Without a state
 	// tree to run, this node outputs a null pose.
@@ -49,6 +46,9 @@ FUAFStateTreeNode::FUAFStateTreeNode(FUAFAnimGraphUpdateContext& Context, const 
 		{
 			Context.PopVariablesOwner();
 		};
+
+		// An Asset Parameter Override above this node must not override the states this tree starts in.
+		TUAFScopedTypeGuard<FAssetParameterOverrideScope> BarrierGuard(Context, ParameterSource.GetBarrier());
 
 		UObject* Owner = GetTransientPackage();
 #if ENABLE_ANIM_DEBUG 
@@ -105,9 +105,10 @@ void FUAFStateTreeNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 
 	// Bound parameters track their sources every update, and constants were applied once on creation.
 	// Sources resolve against the enclosing variables owner, so this runs before this node pushes its own asset instance.
-	ParameterBindingsInstance.Update(AssetInstance, Context.GetVariablesOwner());
+	ParameterSource.Update(Context, AssetInstance);
 
 	Context.PushVariablesOwner(&AssetInstance);
+	Context.PushScoped(ParameterSource.GetBarrier());
 
 	FUAFBlendStackNode::PreUpdate(Context);
 
@@ -167,6 +168,7 @@ void FUAFStateTreeNode::PostUpdate(FUAFAnimGraphUpdateContext& Context)
 {
 	FUAFBlendStackNode::PostUpdate(Context);
 
+	Context.PopScoped(ParameterSource.GetBarrier());
 	Context.PopVariablesOwner();
 }
 
@@ -240,6 +242,11 @@ void* FUAFStateTreeNodeDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id, FUAFAn
 }
 
 #if WITH_EDITOR
+const UUAFRigVMAsset* FUAFStateTreeNodeDesc::GetParameterBindingsAsset() const
+{
+	return StateTree;
+}
+
 bool FUAFStateTreeNodeDesc::RefreshParameterBindings(TArray<FName>* OutDroppedBindings)
 {
 	return Parameters.Refresh(StateTree, OutDroppedBindings);
