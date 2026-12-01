@@ -109,7 +109,7 @@ void UVerseComponentPropertyWidgetFactory::RegisterWidgetConstructors(UE::Editor
 	const RowHandle ValuePickerPurpose = DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("PropertyEditor", "ValuePicker", NAME_None).GeneratePurposeID());
 
 	// Three columns, like the other tagged verse object registrations (see VerseObjectPropertyWidgetBase.h), so these win over the generic verse
-	// class widgets and, for the component base, over the Verse asset widgets.
+	// class widgets and, for asset-backed component types such as mesh_component, over the Verse asset widgets.
 	DataStorageUi.RegisterWidgetFactory<FVerseComponentPropertyWidgetConstructor>(CellPurpose,
 		TColumn<FPropertyNameColumn>() && TColumn<FPropertyVerseClassColumn>() && TColumn<FVerseComponentPropertyTag>());
 	DataStorageUi.RegisterWidgetFactory<FVerseComponentValuePickerConstructor>(ValuePickerPurpose,

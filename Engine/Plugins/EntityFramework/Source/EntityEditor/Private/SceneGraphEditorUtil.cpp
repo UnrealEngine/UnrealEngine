@@ -43,6 +43,7 @@
 #include "MeshEntityComponent.h"
 #include "Misc/PackageName.h"
 #include "Prefabs/EntityPrefabEditorMode.h"
+#include "PropertyEditorUtils.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "UnrealEdGlobals.h" //GUnrealEd
 #include "UObject/Linker.h"
@@ -1144,28 +1145,7 @@ namespace UE::SceneGraphEditorUtilLocals
 
 bool UE::SceneGraphEditorUtil::IsVerseClassConstructible(const UClass* Class)
 {
-	if (Class == nullptr || Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Interface))
-	{
-		return false;
-	}
-
-	const UVerseClass* VerseClass = Cast<UVerseClass>(Class);
-	if (VerseClass && VerseClass->IsConcrete())
-	{
-		return true;
-	}
-
-	// Fields without a default value are flagged as required. The class can still be created if the user can fill those in afterwards,
-	// or if the class or a super class supplies a default with <override>.
-	// Matches the editable class check in FCompiledPackageRegistry::FCompiledPackage::GatherAllEditableClasses.
-	for (TFieldIterator<FProperty> It(Class); It; ++It)
-	{
-		if ((It->PropertyFlags & (CPF_RequiredParm | CPF_Edit)) == CPF_RequiredParm && !(VerseClass && VerseClass->IsPropertyWrittenByInitCDO(*It)))
-		{
-			return false;
-		}
-	}
-	return true;
+	return PropertyEditorUtils::CanConstructObjectOfClass(Class);
 }
 
 UE::Editor::DataStorage::RowHandle UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(

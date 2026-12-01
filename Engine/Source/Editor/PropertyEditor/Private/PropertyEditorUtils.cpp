@@ -9,6 +9,7 @@
 #include "UObject/PropertyOptional.h"
 #include "UObject/PropertyText.h"
 #include "UObject/UnrealType.h"
+#include "VerseVM/VVMVerseClass.h"
 
 namespace PropertyEditorUtils
 {
@@ -266,6 +267,37 @@ namespace PropertyEditorUtils
 			return Object ? FString::Printf(TEXT("(%s)"), *FObjectPropertyBase::GetExportPath(Object)) : FString(TEXT("()"));
 		}
 		return Object ? FObjectPropertyBase::GetExportPath(Object) : FString(TEXT("None"));
+	}
+
+	bool CanConstructObjectOfClass(const UClass* Class)
+	{
+		if (Class == nullptr || Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Interface))
+		{
+			return false;
+		}
+
+		// Only Verse classes have fields without a default value. Use the nearest Verse class, so that a Blueprint subclass of one
+		// (e.g. an entity prefab) is judged by the Verse class it derives from.
+		const UVerseClass* VerseClass = nullptr;
+		for (const UClass* It = Class; It && !VerseClass; It = It->GetSuperClass())
+		{
+			VerseClass = Cast<UVerseClass>(It);
+		}
+		if (!VerseClass || VerseClass->IsConcrete())
+		{
+			return true;
+		}
+
+		// Fields without a default value are flagged as required. The class can still be created if the user can fill those in afterwards,
+		// or if the class or a super class supplies a default with <override>.
+		for (TFieldIterator<FProperty> It(Class); It; ++It)
+		{
+			if ((It->PropertyFlags & (CPF_RequiredParm | CPF_Edit)) == CPF_RequiredParm && !VerseClass->IsPropertyWrittenByInitCDO(*It))
+			{
+				return false;
+			}
+		}
+		return true;
 	}
 
 	const FLazyName ShowObjectRootClassKey(TEXT("ShowObjectRootClass"));

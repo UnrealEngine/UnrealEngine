@@ -1404,9 +1404,11 @@ int32 FPropertyValueImpl::AddChild()
 								Index = ArrayHelper.AddValue();
 								ReturnLogicalIndex = Index;
 
-								// check whether the inner type is flagged as a non-nullable. if so, create it.
+								// check whether the inner type is flagged as a non-nullable. if so, create it, unless the editor can't fill in all of its required
+								// fields (e.g. a Verse component's Entity); then the element stays empty for the user to pick. Sets and map keys always create it,
+								// since an empty element would collide with the next one added.
 								FObjectProperty* InnerObjectProperty = CastField<FObjectProperty>(Array->Inner);
-								if (InnerObjectProperty && InnerObjectProperty->HasAnyPropertyFlags(CPF_NonNullable) && !InnerObjectProperty->PropertyClass->HasAnyClassFlags(CLASS_Abstract))
+								if (InnerObjectProperty && InnerObjectProperty->HasAnyPropertyFlags(CPF_NonNullable) && PropertyEditorUtils::CanConstructObjectOfClass(InnerObjectProperty->PropertyClass))
 								{
 									UObject* NewItem = NewObject<UObject>(NewItemOuter, InnerObjectProperty->PropertyClass, NAME_None, MaskedOuterFlags);
 									InnerObjectProperty->SetObjectPropertyValue(ArrayHelper.GetRawPtr(Index), NewItem);
@@ -1452,7 +1454,7 @@ int32 FPropertyValueImpl::AddChild()
 
 								{
 									FObjectProperty* ValueObjectProperty = CastField<FObjectProperty>(Map->ValueProp);
-									if (ValueObjectProperty && ValueObjectProperty->HasAnyPropertyFlags(CPF_NonNullable) && !ValueObjectProperty->PropertyClass->HasAnyClassFlags(CLASS_Abstract))
+									if (ValueObjectProperty && ValueObjectProperty->HasAnyPropertyFlags(CPF_NonNullable) && PropertyEditorUtils::CanConstructObjectOfClass(ValueObjectProperty->PropertyClass))
 									{
 										UObject* NewItem = NewObject<UObject>(NewItemOuter, ValueObjectProperty->PropertyClass, NAME_None, MaskedOuterFlags);
 										ValueObjectProperty->SetObjectPropertyValue(MapHelper.GetValuePtr(Index), NewItem);

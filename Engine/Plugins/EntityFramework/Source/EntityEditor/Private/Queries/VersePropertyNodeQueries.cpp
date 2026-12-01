@@ -29,9 +29,10 @@ void UVersePropertyNodeQueries::RegisterQueries(UE::Editor::DataStorage::ICorePr
 					FBuilderScope StagedScope = Context.CreateStagedBuilderScope(PropertyRow);
 					Context.ChangeColumns(StagedScope).AddZeroed<FVerseEntityPropertyTag>().Commit();
 				}
-				// The component base always has the Verse asset column, since some component subtypes are backed by assets, so it's tagged here
-				// rather than by the component query below.
-				else if (VerseClass == verse::component::StaticClass())
+				// Component fields only reference existing components, so every component type gets the component reference picker. That includes
+				// asset-backed types such as mesh_component, which also have the Verse asset column: the component widgets match on more columns,
+				// so they win over the Verse asset widgets, which would create a new component with no owning entity.
+				else if (VerseClass && VerseClass->IsChildOf(verse::component::StaticClass()))
 				{
 					FBuilderScope StagedScope = Context.CreateStagedBuilderScope(PropertyRow);
 					Context.ChangeColumns(StagedScope).AddZeroed<FVerseComponentPropertyTag>().Commit();
@@ -44,24 +45,6 @@ void UVersePropertyNodeQueries::RegisterQueries(UE::Editor::DataStorage::ICorePr
 					Context.ChangeColumns(StagedScope).AddZeroed<FVerseInterfacePropertyTag, FVerseOriginPropertyTag>().Commit();
 				}
 			})
-		.Compile());
-
-	// Component subtypes that a Verse asset type derives from keep the Verse asset widgets, which create a new component from the asset.
-	DataStorage.RegisterQuery(
-		Select(
-			TEXT("Tag verse component property rows"),
-			FObserver::OnAdd<FPropertyVerseClassColumn>().SetExecutionMode(EExecutionMode::GameThread),
-			[](IQueryContext& Context, RowHandle PropertyRow, const FPropertyVerseClassColumn& VerseClassColumn)
-			{
-				const UVerseClass* VerseClass = VerseClassColumn.VerseClass.Get();
-				if (VerseClass && VerseClass != verse::component::StaticClass() && VerseClass->IsChildOf(verse::component::StaticClass()))
-				{
-					FBuilderScope StagedScope = Context.CreateStagedBuilderScope(PropertyRow);
-					Context.ChangeColumns(StagedScope).AddZeroed<FVerseComponentPropertyTag>().Commit();
-				}
-			})
-		.Where()
-			.None<FPropertyVerseAssetColumn>()
 		.Compile());
 
 	// Separate from the query above so the asset filter only applies to interfaces.

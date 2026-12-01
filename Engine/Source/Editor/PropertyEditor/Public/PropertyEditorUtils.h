@@ -47,6 +47,11 @@ namespace PropertyEditorUtils
 	 */
 	PROPERTYEDITOR_API FString FormatObjectValue(const IPropertyHandle& PropertyHandle, const UObject* Object);
 
+	/**
+	 * Returns true if an instance of Class can be created without values supplied up front, e.g. by NewObject in the editor.
+	 */
+	PROPERTYEDITOR_API bool CanConstructObjectOfClass(const UClass* Class);
+
 	/** 
 	 * Metadata key for specifying that the property editor's class picker should include the root Object 
 	 * type (/Script/CoreUObject.Object) in the displayed list of classes. By default Object is filtered out.
