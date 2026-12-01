@@ -282,7 +282,9 @@ UMassSetupRenderStateProcessor::UMassSetupRenderStateProcessor(const FObjectInit
 {
 	// The kinds' setups read class default objects and build render-state helpers, both game-thread state.
 	bRequiresGameThreadExecution = true;
-	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllWorldModes);
+	// A dedicated server world presents nothing, so the helpers and derived fragments built there would never be used.
+	// A listen server world carries the Client flag and keeps the pass.
+	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::Standalone | EProcessorExecutionFlags::Client | EProcessorExecutionFlags::EditorWorld);
 	SetProcessingPhaseName(UE::MassEngine::EndOfFrameStageNames::Setup);
 	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::SetupRenderState;
 
