@@ -255,7 +255,8 @@ FORCEINLINE bool IsImmediateMode()
 
 FORCEINLINE bool IsRenderPassMergeEnabled(EShaderPlatform ShaderPlatform)
 {
-	return GRDGMergeRenderPasses != 0 && !IsImmediateMode() && FDataDrivenShaderPlatformInfo::IsValid(ShaderPlatform) && RHIHasTiledGPU(ShaderPlatform) && !GRDGDebugFlushGPU;
+	return GRDGMergeRenderPasses != 0 && !IsImmediateMode() && FDataDrivenShaderPlatformInfo::IsValid(ShaderPlatform)
+		&& (RHIHasTiledGPU(ShaderPlatform) || FDataDrivenShaderPlatformInfo::GetPrefersRenderPassMerging(ShaderPlatform)) && !GRDGDebugFlushGPU;
 }
 
 FORCEINLINE bool IsAsyncComputeSupported(EShaderPlatform ShaderPlatform)

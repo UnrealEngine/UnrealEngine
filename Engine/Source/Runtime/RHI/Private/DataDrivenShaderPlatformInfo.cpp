@@ -332,6 +332,8 @@ void FGenericDataDrivenShaderPlatformInfo::ParseDataDrivenShaderInfo(const FConf
 	GET_SECTION_BOOL_HELPER(bPreferPaddedUniformBufferLayout);
 	// Kept out of ShaderPropertiesHash so it doesn't re-key every shader; shaders that depend on it are keyed via MobileAllowFramebufferFetch (NoFBF).
 	Info.SupportsTileLocalAccess = GetSectionFeatureSupport(Section, "SupportsTileLocalAccess", Info.SupportsTileLocalAccess);
+	// Also outside ShaderPropertiesHash: RDG reads it at run time, and no shader depends on it
+	Info.bPrefersRenderPassMerging = GetSectionBool(Section, "bPrefersRenderPassMerging", Info.bPrefersRenderPassMerging);
 	PARSE_SECTION_PREVIEW_RAY_TRACING_MODE_HELPER();
 #undef GET_SECTION_BOOL_HELPER
 #undef GET_SECTION_INT_HELPER

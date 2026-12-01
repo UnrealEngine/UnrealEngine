@@ -79,6 +79,7 @@ class FGenericDataDrivenShaderPlatformInfo
 	uint32 bRequiresExplicit128bitRT : 1;
 	uint32 bSupportsGen5TemporalAA : 1;
 	uint32 bTargetsTiledGPU : 1;
+	uint32 bPrefersRenderPassMerging : 1; // RDG merges render passes as on a tiled GPU, for a GPU that is not tiled but has costly pass begin and end
 	uint32 bNeedsOfflineCompiler : 1;
 	uint32 bSupportsComputeFramework : 1;
 	uint32 bSupportsAnisotropicMaterials : 1;
@@ -482,6 +483,12 @@ public:
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bTargetsTiledGPU;
+	}
+
+	static inline const bool GetPrefersRenderPassMerging(const FStaticShaderPlatform Platform)
+	{
+		check(IsValid(Platform));
+		return Infos[Platform].bPrefersRenderPassMerging;
 	}
 
 	static inline const bool GetNeedsOfflineCompiler(const FStaticShaderPlatform Platform)
