@@ -753,10 +753,6 @@ namespace Jupiter
 					validationResults.Add(new ValidationResult("JWT Audience must be specified when using JWTBearer implementation"));
 				}
 			}
-			if (Implementation != SchemeImplementations.JWTBearer && (JwtIssuers.Length != 0 || ResourcePermissions))
-			{
-				validationResults.Add(new ValidationResult("JwtIssuers and ResourcePermissions are only supported with the JWTBearer implementation"));
-			}
 			else if (Implementation == SchemeImplementations.Okta)
 			{
 				if (string.IsNullOrEmpty(OktaDomain))
@@ -775,6 +771,11 @@ namespace Jupiter
 			else
 			{
 				throw new NotSupportedException($"Unknown auth implementation {Implementation}");
+			}
+
+			if (Implementation != SchemeImplementations.JWTBearer && (JwtIssuers.Length != 0 || ResourcePermissions))
+			{
+				validationResults.Add(new ValidationResult("JwtIssuers and ResourcePermissions are only supported with the JWTBearer implementation"));
 			}
 
 			return validationResults;
