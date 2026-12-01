@@ -11,6 +11,7 @@
 #include "PropertyNode.h"
 #include "Presentation/PropertyEditor/PropertyEditor.h"
 #include "SDetailSingleItemRow.h"
+#include "UObject/Interface.h"
 
 class FNotifyHook;
 class FObjectPropertyNode;
@@ -230,6 +231,35 @@ namespace PropertyEditorHelpers
 	 * @param bAllowAbstract	True if abstract classes are allowed
 	 */
 	bool IsEditInlineClassAllowed( UClass* CheckClass, bool bAllowAbstract );
+
+	/**
+	 * Returns whether a class property's AllowAbstract metadata is set.
+	 * A bare AllowAbstract counts as set; AllowAbstract="false" does not.
+	 */
+	bool IsAbstractClassAllowed(const FProperty& Property);
+
+	/**
+	 * Returns whether a class satisfies a property's MustImplement interface.
+	 * When abstract classes are allowed, so do the interface itself and interfaces whose super class chain reaches it,
+	 * neither of which ImplementsInterface matches.
+	 *
+	 * @param CheckClass			The class to check: a UClass or an IUnloadedBlueprintData
+	 * @param RequiredInterface		The MustImplement interface, or null if there is none
+	 * @param bAllowAbstract		True if abstract classes are allowed
+	 */
+	template <typename ClassType>
+	bool SatisfiesRequiredInterface(const ClassType& CheckClass, const UClass* RequiredInterface, bool bAllowAbstract)
+	{
+		if (!RequiredInterface || CheckClass.ImplementsInterface(RequiredInterface))
+		{
+			return true;
+		}
+
+		return bAllowAbstract
+			&& RequiredInterface->HasAnyClassFlags(CLASS_Interface)
+			&& RequiredInterface != UInterface::StaticClass()
+			&& CheckClass.IsChildOf(RequiredInterface);
+	}
 
 	/**
 	 * @return The text that represents the specified properties tooltip

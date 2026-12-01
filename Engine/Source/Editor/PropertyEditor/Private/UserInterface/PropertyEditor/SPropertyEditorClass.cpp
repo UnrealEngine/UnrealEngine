@@ -71,7 +71,7 @@ private:
 			(bAllowAbstract || !InClass->HasAnyClassFlags(CLASS_Abstract));
 
 		if (bMatchesFlags && InClass->IsChildOf(ClassPropertyMetaClass)
-			&& (!InterfaceThatMustBeImplemented || InClass->ImplementsInterface(InterfaceThatMustBeImplemented)))
+			&& PropertyEditorHelpers::SatisfiesRequiredInterface(*InClass, InterfaceThatMustBeImplemented, bAllowAbstract))
 		{
 			auto PredicateFn = [InClass](const UClass* Class)
 			{
@@ -110,6 +110,11 @@ bool SPropertyEditorClass::Supports(const TSharedRef< FPropertyEditor >& InPrope
 	return false;
 }
 
+bool SPropertyEditorClass::IsClassAllowed(const UClass* InClass) const
+{
+	return ClassFilter->IsClassAllowed(ClassViewerOptions, InClass, ClassFilterFuncs.ToSharedRef());
+}
+
 /** @return True if the property can be edited */
 bool SPropertyEditorClass::CanEdit() const
 {
@@ -139,8 +144,7 @@ void SPropertyEditorClass::Construct(const FArguments& InArgs, const TSharedPtr<
 			check(false);
 		}
 
-		const FString* AllowAbstractString = Property->GetOwnerProperty()->FindMetaData(TEXT("AllowAbstract"));
-		bAllowAbstract = AllowAbstractString && (AllowAbstractString->IsEmpty() || AllowAbstractString->ToBool());
+		bAllowAbstract = PropertyEditorHelpers::IsAbstractClassAllowed(*Property);
 		
 		bAllowOnlyPlaceable = Property->GetOwnerProperty()->HasMetaData(TEXT("OnlyPlaceable"));
 		bIsBlueprintBaseOnly = Property->GetOwnerProperty()->HasMetaData(TEXT("BlueprintBaseOnly"));
@@ -428,13 +432,13 @@ void SPropertyEditorClass::OnDragEnter(const FGeometry& MyGeometry, const FDragD
 
 		if (const UClass* Class = Cast<UClass>(Object))
 		{
-			bOK = ClassFilter->IsClassAllowed(ClassViewerOptions, Class, ClassFilterFuncs.ToSharedRef());
+			bOK = IsClassAllowed(Class);
 		}
 		else if (const UBlueprint* Blueprint = Cast<UBlueprint>(Object))
 		{
 			if (Blueprint->GeneratedClass)
 			{
-				bOK = ClassFilter->IsClassAllowed(ClassViewerOptions, Blueprint->GeneratedClass, ClassFilterFuncs.ToSharedRef());
+				bOK = IsClassAllowed(Blueprint->GeneratedClass);
 			}
 		}
 		
@@ -501,7 +505,7 @@ FReply SPropertyEditorClass::OnDrop(const FGeometry& MyGeometry, const FDragDrop
 
 		if (const UClass* Class = Cast<UClass>(Object))
 		{
-			if (ClassFilter->IsClassAllowed(ClassViewerOptions, Class, ClassFilterFuncs.ToSharedRef()))
+			if (IsClassAllowed(Class))
 			{
 				// This was pointing to a class directly
 				SendToObjects(Class->GetPathName());
@@ -511,7 +515,7 @@ FReply SPropertyEditorClass::OnDrop(const FGeometry& MyGeometry, const FDragDrop
 		{
 			if (Blueprint->GeneratedClass)
 			{
-				if (ClassFilter->IsClassAllowed(ClassViewerOptions, Blueprint->GeneratedClass, ClassFilterFuncs.ToSharedRef()))
+				if (IsClassAllowed(Blueprint->GeneratedClass))
 				{
 					// This was pointing to a blueprint, get generated class
 					SendToObjects(Blueprint->GeneratedClass->GetPathName());

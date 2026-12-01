@@ -1,0 +1,73 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "Templates/SubclassOf.h"
+#include "UObject/Interface.h"
+#include "UObject/Object.h"
+#include "UObject/SoftObjectPath.h"
+
+#include "PropertyEditorClassTests.generated.h"
+
+UINTERFACE(meta = (CannotImplementInterfaceInBlueprint))
+class UPropertyEditorClassTestInterface : public UInterface
+{
+	GENERATED_BODY()
+};
+
+class IPropertyEditorClassTestInterface
+{
+	GENERATED_BODY()
+};
+
+UINTERFACE(meta = (CannotImplementInterfaceInBlueprint))
+class UPropertyEditorClassTestDerivedInterface : public UPropertyEditorClassTestInterface
+{
+	GENERATED_BODY()
+};
+
+class IPropertyEditorClassTestDerivedInterface : public IPropertyEditorClassTestInterface
+{
+	GENERATED_BODY()
+};
+
+UINTERFACE(meta = (CannotImplementInterfaceInBlueprint))
+class UPropertyEditorClassTestSiblingInterface : public UInterface
+{
+	GENERATED_BODY()
+};
+
+class IPropertyEditorClassTestSiblingInterface
+{
+	GENERATED_BODY()
+};
+
+UCLASS(NotBlueprintable, NotBlueprintType)
+class UPropertyEditorClassTestImplementer : public UObject, public IPropertyEditorClassTestInterface
+{
+	GENERATED_BODY()
+};
+
+UCLASS(NotBlueprintable, NotBlueprintType)
+class UPropertyEditorClassTestUnrelated : public UObject
+{
+	GENERATED_BODY()
+};
+
+UCLASS(NotBlueprintable, NotBlueprintType)
+class UPropertyEditorClassTestOwner : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, Category = "Test", meta = (MustImplement = "/Script/PropertyEditor.PropertyEditorClassTestInterface", AllowAbstract))
+	TSubclassOf<UObject> ClassAllowAbstract;
+
+	UPROPERTY(EditAnywhere, Category = "Test", meta = (MustImplement = "/Script/PropertyEditor.PropertyEditorClassTestInterface", AllowAbstract = "false"))
+	TSubclassOf<UObject> ClassAllowAbstractFalse;
+
+	UPROPERTY(EditAnywhere, Category = "Test", meta = (MustImplement = "/Script/PropertyEditor.PropertyEditorClassTestInterface", AllowAbstract))
+	FSoftClassPath SoftClassAllowAbstract;
+
+	UPROPERTY(EditAnywhere, Category = "Test", meta = (MustImplement = "/Script/PropertyEditor.PropertyEditorClassTestInterface"))
+	FSoftClassPath SoftClassNoAllowAbstract;
+};

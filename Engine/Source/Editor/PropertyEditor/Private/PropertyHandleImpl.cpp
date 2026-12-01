@@ -13,6 +13,7 @@
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/TextProperty.h"
+#include "UObject/VerseClassProperty.h"
 #include "PropertyEditorHelpers.h"
 #include "PropertyEditorUtils.h"
 #include "StructurePropertyNode.h"
@@ -3620,10 +3621,13 @@ void FPropertyHandleBase::GeneratePossibleValues(TArray<FPropertyPossibleValue>&
 
 		OutPossibleValues.Emplace(TEXT("None"));
 
-		const bool bAllowAbstract = Property->GetOwnerProperty()->HasMetaData(TEXT("AllowAbstract"));
+		const bool bAllowAbstract = PropertyEditorHelpers::IsAbstractClassAllowed(*Property);
 		const bool bBlueprintBaseOnly = Property->GetOwnerProperty()->HasMetaData(TEXT("BlueprintBaseOnly"));
 		const bool bAllowOnlyPlaceable = Property->GetOwnerProperty()->HasMetaData(TEXT("OnlyPlaceable"));
 		UClass* InterfaceThatMustBeImplemented = Property->GetOwnerProperty()->GetClassMetaData(TEXT("MustImplement"));
+		const FVerseClassProperty* VerseClassProperty = CastField<FVerseClassProperty>(Property);
+		const bool bRequiresVerseConcrete = VerseClassProperty && VerseClassProperty->bRequiresConcrete;
+		const bool bRequiresVerseCastable = VerseClassProperty && VerseClassProperty->bRequiresCastable;
 
 		if (!bAllowOnlyPlaceable || MetaClass->IsChildOf<AActor>())
 		{
@@ -3632,7 +3636,9 @@ void FPropertyHandleBase::GeneratePossibleValues(TArray<FPropertyPossibleValue>&
 				if (It->IsChildOf(MetaClass)
 					&& PropertyEditorHelpers::IsEditInlineClassAllowed(*It, bAllowAbstract)
 					&& (!bBlueprintBaseOnly || (GetPropertyEditorHooks().CanCreateBlueprintOfClass.IsBound() && GetPropertyEditorHooks().CanCreateBlueprintOfClass.Execute(*It)))
-					&& (!InterfaceThatMustBeImplemented || It->ImplementsInterface(InterfaceThatMustBeImplemented))
+					&& PropertyEditorHelpers::SatisfiesRequiredInterface(**It, InterfaceThatMustBeImplemented, bAllowAbstract)
+					&& (!bRequiresVerseConcrete || FVerseClassProperty::StaticIsClassConcrete(*It))
+					&& (!bRequiresVerseCastable || FVerseClassProperty::StaticIsClassCastable(*It))
 					&& (!bAllowOnlyPlaceable || !It->HasAnyClassFlags(CLASS_Abstract | CLASS_NotPlaceable)))
 				{
 					OutPossibleValues.Emplace(It->GetName());
@@ -4878,7 +4884,9 @@ FPropertyAccess::Result FPropertyHandleObject::SetValueFromFormattedString(const
 			}
 
 			// Check required interface
-			if (InterfaceThatMustBeImplemented && !QualifiedClass->ImplementsInterface(InterfaceThatMustBeImplemented))
+			// Only a class path can hold the interface itself; object and interface properties need an implementing object.
+			const bool bAllowInterfaceClass = PropertyEditorHelpers::IsSoftClassPath(NodeProperty) && PropertyEditorHelpers::IsAbstractClassAllowed(*NodeProperty);
+			if (!PropertyEditorHelpers::SatisfiesRequiredInterface(*QualifiedClass, InterfaceThatMustBeImplemented, bAllowInterfaceClass))
 			{
 				bSupportedObject = false;
 			}
@@ -4937,6 +4945,7 @@ FPropertyAccess::Result FPropertyHandleObject::SetObjectValueFromSelection()
 		FClassProperty* ClassProp = CastField<FClassProperty>(NodeProperty);
 		FSoftClassProperty* SoftClassProperty = CastField<FSoftClassProperty>(NodeProperty);
 		UClass* const InterfaceThatMustBeImplemented = NodeProperty ? NodeProperty->GetOwnerProperty()->GetClassMetaData(TEXT("MustImplement")) : nullptr;
+		const bool bAllowAbstract = NodeProperty && PropertyEditorHelpers::IsAbstractClassAllowed(*NodeProperty);
 
 		if (ClassProp || SoftClassProperty || PropertyEditorHelpers::IsSoftClassPath(NodeProperty))
 		{
@@ -4983,7 +4992,7 @@ FPropertyAccess::Result FPropertyHandleObject::SetObjectValueFromSelection()
 					}
 				}
 				
-				if (!InterfaceThatMustBeImplemented || SelectedClass->ImplementsInterface(InterfaceThatMustBeImplemented))
+				if (PropertyEditorHelpers::SatisfiesRequiredInterface(*SelectedClass, InterfaceThatMustBeImplemented, bAllowAbstract))
 				{
 					FString const ClassPathName = SelectedClass->GetPathName();
 

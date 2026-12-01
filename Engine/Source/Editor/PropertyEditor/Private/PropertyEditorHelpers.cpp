@@ -658,6 +658,12 @@ namespace PropertyEditorHelpers
 			&&	(bAllowAbstract || !CheckClass->HasAnyClassFlags(CLASS_Abstract));
 	}
 
+	bool IsAbstractClassAllowed(const FProperty& Property)
+	{
+		const FString* AllowAbstractString = Property.GetOwnerProperty()->FindMetaData(TEXT("AllowAbstract"));
+		return AllowAbstractString && (AllowAbstractString->IsEmpty() || AllowAbstractString->ToBool());
+	}
+
 	FText GetToolTipText( const FProperty* const Property )
 	{
 		if( Property )

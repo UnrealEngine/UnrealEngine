@@ -86,6 +86,9 @@ public:
 
 	void GetDesiredWidth(float& OutMinDesiredWidth, float& OutMaxDesiredWidth);
 
+	/** @return True if the class picker would offer this class, or accept it when dropped */
+	bool IsClassAllowed(const UClass* InClass) const;
+
 private:
 	void SendToObjects(const FString& NewValue);
 
