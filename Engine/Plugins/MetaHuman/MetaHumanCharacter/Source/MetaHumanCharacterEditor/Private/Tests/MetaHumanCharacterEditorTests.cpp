@@ -722,6 +722,65 @@ bool FMetHumanCharacterOpenAndClose::RunTest(const FString& InParams)
 	return true;
 }
 
+// This test reproduces the crash from UE-402424, where the preview instance of a Character finished an assembly
+// (for example the preview pipeline run that follows an auto-rig) after the Character was removed from editing,
+// and the instance updated callback asserted that the Character was still added for editing.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterInstanceUpdatedAfterRemove, "MetaHumanCreator.Regression.InstanceUpdatedAfterRemove", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FMetaHumanCharacterInstanceUpdatedAfterRemove::RunTest(const FString& InParams)
+{
+	FScopedTestWorld TestWorld;
+	UTEST_NOT_NULL_EXPR(TestWorld.World);
+
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	UTEST_NOT_NULL_EXPR(Subsystem);
+
+	TStrongObjectPtr<UMetaHumanCharacter> Character(NewObject<UMetaHumanCharacter>(GetTransientPackage()));
+	Subsystem->InitializeMetaHumanCharacter(Character.Get());
+	UTEST_TRUE("Character is added for editing", Subsystem->TryAddObjectToEdit(Character.Get()));
+
+	bool bCharacterRemoved = false;
+	ON_SCOPE_EXIT
+	{
+		if (!bCharacterRemoved)
+		{
+			Subsystem->RemoveObjectToEdit(Character.Get());
+		}
+	};
+
+	// Spawning the editor actor binds the subsystem to the preview instance updates
+	TScriptInterface<IMetaHumanCharacterEditorActorInterface> CharacterActor = Subsystem->CreateMetaHumanCharacterEditorActor(Character.Get(), TestWorld.World);
+	UTEST_NOT_NULL_EXPR(CharacterActor.GetObject());
+
+	// Keep the preview instance alive after the Character is removed, as a pending pipeline run does
+	TStrongObjectPtr<UMetaHumanCollection> PreviewCollection(Subsystem->GetPreviewCollection(Character.Get()));
+	UTEST_NOT_NULL_EXPR(PreviewCollection.Get());
+	TStrongObjectPtr<UMetaHumanInstance> PreviewInstance(PreviewCollection->K2_GetDefaultInstance());
+	UTEST_NOT_NULL_EXPR(PreviewInstance.Get());
+
+	// Build and assemble the preview, as the Character editor does when it opens
+	Subsystem->RunCharacterEditorPipelineForPreview(Character.Get());
+	UTEST_TRUE("Preview instance is assembled while the Character is edited", PreviewInstance->IsAssembled());
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UTEST_TRUE("Subsystem is bound to the preview instance updates while the Character is edited", PreviewInstance->OnInstanceUpdatedNative.IsBoundToObject(Subsystem));
+
+	Subsystem->RemoveObjectToEdit(Character.Get());
+	bCharacterRemoved = true;
+	UTEST_FALSE("Character is no longer added for editing", Subsystem->IsObjectAddedForEditing(Character.Get()));
+
+	// Stop here if the subsystem is still bound: the assembly below would hit the assert in OnCharacterInstanceUpdated
+	UTEST_FALSE("Subsystem is unbound from the preview instance updates after the Character is removed", PreviewInstance->OnInstanceUpdatedNative.IsBoundToObject(Subsystem));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	// The assembly completes after the Character was removed and broadcasts the instance update
+	PreviewInstance->ClearAssemblyOutput();
+	PreviewInstance->Assemble();
+	UTEST_TRUE("Preview instance assembled after the Character was removed", PreviewInstance->IsAssembled());
+
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterEditorSkinPropertiesTest, "MetaHumanCreator.Character.SkinProperties", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
 

@@ -1739,6 +1739,15 @@ void UMetaHumanCharacterEditorSubsystem::RemoveObjectToEdit(const UMetaHumanChar
 		DestroyMetaHumanCharacterEditorActor(ActorInterface);
 	}
 
+	// The preview instance can outlive the Character data, for example while a preview pipeline run is pending,
+	// so stop listening to its updates before the data is removed. OnCharacterInstanceUpdated needs the data.
+	if (const UMetaHumanCollection* PreviewCollection = CharacterDataMap[InCharacter]->PreviewCollection)
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		PreviewCollection->GetDefaultInstance()->OnInstanceUpdatedNative.RemoveAll(this);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
 	CharacterDataMap.Remove(InCharacter);
 
 	// This function can has the potential to be called during the call to TryAddObjectToEdit
