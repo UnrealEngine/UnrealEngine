@@ -97,7 +97,7 @@ namespace RuntimeVirtualTexture
 			{
 				const FTransform LandscapeTransform = Landscape->GetTransform();
 				const FVector LandscapePosition = LandscapeTransform.GetTranslation();
-				const FVector LandscapeScale = LandscapeTransform.GetScale3D();
+				const FVector LandscapeScale = LandscapeTransform.GetScale3D().GetAbs();
 
 				// We want to set the virtual texture scale so that the landscape quad size is some power of two multiple of the final virtual texture texel size.
 				ULandscapeInfo const* LandscapeInfo = Landscape->GetLandscapeInfo();
@@ -117,7 +117,7 @@ namespace RuntimeVirtualTexture
 				// We may need to adjust for the case where the calculated VirtualTextureScale wasn't big enough to cover the previously calculated bounds.
 				const int32 AdditionalScaleX = (int32)FMath::CeilToInt(WorldSize.X / VirtualTextureScale.X);
 				const int32 AdditionalScaleY = (int32)FMath::CeilToInt(WorldSize.Y / VirtualTextureScale.Y);
-				const int32 AdditionalScaleAligned = FMath::RoundUpToPowerOfTwo(FMath::Max(AdditionalScaleX, AdditionalScaleY));
+				const int32 AdditionalScaleAligned = FMath::RoundUpToPowerOfTwo(FMath::Max3(1, AdditionalScaleX, AdditionalScaleY));
 				// Need to clamp scale so that virtual texture texel is no bigger than a landscape quad. 
 				// This may prevent us from covering the required bounds. In that case the user fix is to increase the resolution of the runtime virtual texture.
 				const float AdditionalScale = (float)FMath::Min(VirtualTexelsPerLandscapeVertex, AdditionalScaleAligned);
