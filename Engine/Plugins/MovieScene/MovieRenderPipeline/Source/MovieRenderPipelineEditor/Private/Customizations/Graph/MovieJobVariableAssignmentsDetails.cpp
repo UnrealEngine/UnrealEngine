@@ -235,7 +235,7 @@ namespace UE::MovieRenderPipelineEditor::Private
 
 		if (bRenderedValuesDiffer)
 		{
-			return LOCTEXT("UnusedValueMultipleRenderedValues", "This value isn't used. The selected items render with other values instead.");
+			return LOCTEXT("UnusedValueMultipleRenderedValues", "This value isn't used.\nThe selected items render with other values instead.");
 		}
 
 		const FText RenderedValueText = RenderedValue.IsEmpty()
@@ -245,20 +245,20 @@ namespace UE::MovieRenderPipelineEditor::Private
 		// An enabled override is only unused when the shot's own override takes precedence (see IsAssignmentValueUnused())
 		if (bIsOverrideEnabled)
 		{
-			return FText::Format(LOCTEXT("UnusedValueOverridden", "This override isn't used because the shot's override of its own graph takes precedence. Renders with {0}."), RenderedValueText);
+			return FText::Format(LOCTEXT("UnusedValueOverridden", "This override isn't used because the shot's override of its own graph takes precedence.\nRenders with {0}."), RenderedValueText);
 		}
 
 		// Whole sentences per source, so that they can be localized as a whole
 		switch (RenderedValueSource)
 		{
 		case ERenderedValueSource::JobOverride:
-			return FText::Format(LOCTEXT("UnusedValueJobOverride", "This value isn't used while the override is off. Renders with {0} (the job's override)."), RenderedValueText);
+			return FText::Format(LOCTEXT("UnusedValueJobOverride", "This value isn't used while the override is off.\nRenders with {0} (the job's override)."), RenderedValueText);
 		case ERenderedValueSource::ShotPrimaryGraphOverride:
-			return FText::Format(LOCTEXT("UnusedValueShotPrimaryGraphOverride", "This value isn't used while the override is off. Renders with {0} (the shot's override of the primary graph)."), RenderedValueText);
+			return FText::Format(LOCTEXT("UnusedValueShotPrimaryGraphOverride", "This value isn't used while the override is off.\nRenders with {0} (the shot's override of the primary graph)."), RenderedValueText);
 		case ERenderedValueSource::ShotOwnGraphOverride:
-			return FText::Format(LOCTEXT("UnusedValueShotOwnGraphOverride", "This value isn't used while the override is off. Renders with {0} (the shot's override of its own graph, which takes precedence)."), RenderedValueText);
+			return FText::Format(LOCTEXT("UnusedValueShotOwnGraphOverride", "This value isn't used while the override is off.\nRenders with {0} (the shot's override of its own graph, which takes precedence)."), RenderedValueText);
 		default:
-			return FText::Format(LOCTEXT("UnusedValueGraphDefault", "This value isn't used while the override is off. Renders with {0} (the graph's default)."), RenderedValueText);
+			return FText::Format(LOCTEXT("UnusedValueGraphDefault", "This value isn't used while the override is off.\nRenders with {0} (the graph's default)."), RenderedValueText);
 		}
 	}
 

@@ -225,13 +225,13 @@ namespace UE::MovieRenderPipelineEditor::Private::QueueEditor
 		if (NumHiddenVariableNames > 0)
 		{
 			return bIsShot
-				? FText::Format(LOCTEXT("ShotHasEnabledVariableOverridesSomeNames", "This shot has enabled variable overrides: {0}, and {1} more."), VariableNamesText, NumHiddenVariableNames)
-				: FText::Format(LOCTEXT("JobHasEnabledVariableOverridesSomeNames", "This job has enabled variable overrides: {0}, and {1} more."), VariableNamesText, NumHiddenVariableNames);
+				? FText::Format(LOCTEXT("ShotHasEnabledVariableOverridesSomeNames", "This shot has enabled variable overrides:\n{0}, and {1} more."), VariableNamesText, NumHiddenVariableNames)
+				: FText::Format(LOCTEXT("JobHasEnabledVariableOverridesSomeNames", "This job has enabled variable overrides:\n{0}, and {1} more."), VariableNamesText, NumHiddenVariableNames);
 		}
 
 		return bIsShot
-			? FText::Format(LOCTEXT("ShotHasEnabledVariableOverridesNames", "This shot has enabled variable overrides: {0}."), VariableNamesText)
-			: FText::Format(LOCTEXT("JobHasEnabledVariableOverridesNames", "This job has enabled variable overrides: {0}."), VariableNamesText);
+			? FText::Format(LOCTEXT("ShotHasEnabledVariableOverridesNames", "This shot has enabled variable overrides:\n{0}"), VariableNamesText)
+			: FText::Format(LOCTEXT("JobHasEnabledVariableOverridesNames", "This job has enabled variable overrides:\n{0}"), VariableNamesText);
 	}
 }
 
