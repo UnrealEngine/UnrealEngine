@@ -48,6 +48,7 @@ void			SchemaBindPendingDataDefinedTypes();
 uint32			GetSchemaBindGeneration();
 void			NoteSchemaBound();
 void			DispatchDefaultBinds();
+bool			HasPendingDefaultBinds();
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 // Policy queries and configuration

@@ -102,6 +102,7 @@ public:
 
 	void					SchemaBindPendingDataDefinedTypes();
 	void					DispatchDefaultBinds();
+	bool					HasPendingDefaultBinds() const { return NumPendingDefaultBinds.load(std::memory_order_acquire) > 0; }
 	void					OnTypeRegistered(const UField* Field);
 	void					OnTypeUnregistered(const UField* Field);
 
@@ -117,6 +118,7 @@ private:
 	FDelegateHandle			PostCDODelegateHandle;
 	TSet<TWeakObjectPtr<const UField>>	PendingDataDefinedTypes;
 	TSet<FBindId>			PendingDefaultBinds;
+	std::atomic<int32>		NumPendingDefaultBinds{0};
 	TSet<FName>				CompletedCompiledInPackages;
 };
 
@@ -254,6 +256,7 @@ void FNessBindingCapture::QueueDefaultBind(FIndexedStruct Bound)
 	}
 
 	PendingDefaultBinds.Add(Bound.Id);
+	NumPendingDefaultBinds.store(PendingDefaultBinds.Num(), std::memory_order_release);
 }
 
 void FNessBindingCapture::OnNewCompiledInTypes()
@@ -322,7 +325,7 @@ void FNessBindingCapture::BindStaticRegistrations()
 
 void FNessBindingCapture::DispatchDefaultBinds()
 {
-	if (PendingDefaultBinds.IsEmpty())
+	if (NumPendingDefaultBinds.load(std::memory_order_acquire) == 0)
 	{
 		return;
 	}
@@ -353,6 +356,7 @@ void FNessBindingCapture::DispatchDefaultBinds()
 			}
 			Ready.Add(Id);
 		}
+		NumPendingDefaultBinds.store(PendingDefaultBinds.Num(), std::memory_order_release);
 	}
 
 	// Built apart from the runtime globals: constructors are foreign code, some load or create objects (even though they
@@ -615,6 +619,11 @@ void SchemaBindPendingDataDefinedTypes()
 	{
 		BindingScopePtr->SchemaBindPendingDataDefinedTypes();
 	}
+}
+
+bool HasPendingDefaultBinds()
+{
+	return BindingScopePtr && BindingScopePtr->HasPendingDefaultBinds();
 }
 
 void NotifyTypeRegistered(const UField* Field)
