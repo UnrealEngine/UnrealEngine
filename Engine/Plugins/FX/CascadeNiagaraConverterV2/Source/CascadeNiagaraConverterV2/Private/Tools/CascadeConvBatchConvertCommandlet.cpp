@@ -6,7 +6,9 @@
 #include "CascadeToNiagaraConverterV2.h"
 #include "Tools/CascadeConvConversionReport.h"
 #include "Tools/CascadeConvLWEClassifier.h"
+#include "Tools/CascadeConvTestSkeletalMesh.h"
 
+#include "Animation/SkeletalMeshActor.h"
 #include "AssetCompilingManager.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/ARFilter.h"
@@ -14,8 +16,10 @@
 #include "Interfaces/ISlateRHIRendererModule.h"
 #include "CanvasTypes.h"
 #include "Components/DirectionalLightComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/Engine.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "CustomResourcePool.h"
 #include "Engine/World.h"
@@ -49,6 +53,8 @@
 #include "NiagaraSystemImpl.h"
 #include "ParticleEmitterInstances.h"
 #include "ParticleHelper.h"
+#include "Particles/Location/ParticleModuleLocationBoneSocket.h"
+#include "Particles/Location/ParticleModuleLocationSkelVertSurface.h"
 #include "Particles/ParticleEmitter.h"
 #include "Particles/ParticleLODLevel.h"
 #include "Particles/ParticleModule.h"
@@ -310,7 +316,98 @@ namespace
 		bool bValidMaterialUsagePolicy = true;
 		ECascadeConvRandomParameterMode RandomParameterMode = ECascadeConvRandomParameterMode::IgnoreAndWarn;
 		bool bValidRandomParameterMode = true;
+		FString SkelMeshPath; // -SkelMesh=<path>: bind this skeletal mesh to the systems' bone/socket and vert/surface sources
+		bool bGpuAsCpu = false; // -GpuAsCpu: simulate the Cascade side's GPU emitters on the CPU so their attributes can be read
 	};
+
+	// A skeletal mesh actor in the preview scene, handed to Cascade's actor parameters and Niagara's user parameters.
+	struct FBoundSkelMesh
+	{
+		AActor* Actor = nullptr;
+		USkeletalMeshComponent* Component = nullptr;
+		TArray<FName> ParameterNames;
+	};
+
+	// The actor parameters a system's mesh-driven modules read, and the bone and socket names they list.
+	struct FSkelMeshUse
+	{
+		TArray<FName> ParameterNames;
+		TArray<FName> BoneNames;
+		TArray<FName> SocketNames;
+	};
+
+	FSkelMeshUse GatherSkelMeshUse(const UParticleSystem* CascadeSystem)
+	{
+		FSkelMeshUse Use;
+		TArray<FName>& Names = Use.ParameterNames;
+		for (const UParticleEmitter* Emitter : CascadeSystem->Emitters)
+		{
+			if (Emitter == nullptr)
+			{
+				continue;
+			}
+			for (const UParticleLODLevel* Lod : Emitter->LODLevels)
+			{
+				if (Lod == nullptr)
+				{
+					continue;
+				}
+				for (const UParticleModule* Module : Lod->Modules)
+				{
+					if (const UParticleModuleLocationBoneSocket* BoneSocket = Cast<UParticleModuleLocationBoneSocket>(Module))
+					{
+						Names.AddUnique(BoneSocket->SkelMeshActorParamName);
+						TArray<FName>& ListedNames = BoneSocket->SourceType == BONESOCKETSOURCE_Bones ? Use.BoneNames : Use.SocketNames;
+						for (const FLocationBoneSocketInfo& SourceLocation : BoneSocket->SourceLocations)
+						{
+							ListedNames.AddUnique(SourceLocation.BoneSocketName);
+						}
+						// An empty socket list samples every socket on the mesh, so give the generated mesh some.
+						if (BoneSocket->SourceType == BONESOCKETSOURCE_Sockets && BoneSocket->SourceLocations.Num() == 0)
+						{
+							for (int32 SocketIndex = 0; SocketIndex < 3; ++SocketIndex)
+							{
+								Use.SocketNames.AddUnique(FName(*FString::Printf(TEXT("CascadeConvTestSocket%d"), SocketIndex)));
+							}
+						}
+					}
+					else if (const UParticleModuleLocationSkelVertSurface* VertSurface = Cast<UParticleModuleLocationSkelVertSurface>(Module))
+					{
+						Names.AddUnique(VertSurface->SkelMeshActorParamName);
+					}
+				}
+			}
+		}
+		Names.Remove(NAME_None);
+		return Use;
+	}
+
+	FBoundSkelMesh SpawnBoundSkelMesh(FPreviewScene& PreviewScene, const UParticleSystem* CascadeSystem, const FBatchArgs& Args)
+	{
+		FBoundSkelMesh Bound;
+		if (Args.SkelMeshPath.IsEmpty())
+		{
+			return Bound;
+		}
+		FSkelMeshUse Use = GatherSkelMeshUse(CascadeSystem);
+		if (Use.ParameterNames.Num() == 0)
+		{
+			return Bound;
+		}
+		// "Generate" builds a mesh carrying every bone and socket the system lists, so placement can be compared on a valid mesh.
+		USkeletalMesh* Mesh = Args.SkelMeshPath.Equals(TEXT("Generate"), ESearchCase::IgnoreCase) ? CascadeConvTestSkeletalMesh::Create(Use.BoneNames, Use.SocketNames) : LoadObject<USkeletalMesh>(nullptr, *Args.SkelMeshPath);
+		if (Mesh == nullptr)
+		{
+			UE_LOGF(LogFXConverterV2, Error, "-SkelMesh: could not load or generate \"%ls\".", *Args.SkelMeshPath);
+			return Bound;
+		}
+		Bound.ParameterNames = MoveTemp(Use.ParameterNames);
+		ASkeletalMeshActor* MeshActor = PreviewScene.GetWorld()->SpawnActor<ASkeletalMeshActor>();
+		MeshActor->GetSkeletalMeshComponent()->SetSkeletalMeshAsset(Mesh);
+		Bound.Actor = MeshActor;
+		Bound.Component = MeshActor->GetSkeletalMeshComponent();
+		return Bound;
+	}
 
 	FBatchArgs ParseArgs(const FString& Params)
 	{
@@ -374,6 +471,8 @@ namespace
 		Args.bLWEOnly = FParse::Param(*Params, TEXT("LWEOnly"));
 		Args.bLWE = FParse::Param(*Params, TEXT("LWE"));
 		Args.bLWEWorldSpace = FParse::Param(*Params, TEXT("LWEWorldSpace"));
+		FParse::Value(*Params, TEXT("SkelMesh="), Args.SkelMeshPath);
+		Args.bGpuAsCpu = FParse::Param(*Params, TEXT("GpuAsCpu"));
 		FString MaterialUsagePolicy;
 		if (FParse::Value(*Params, TEXT("MaterialUsagePolicy="), MaterialUsagePolicy))
 		{
@@ -821,11 +920,41 @@ namespace
 		FlushRenderingCommands();
 	}
 
+	// A transient copy of the system with its GPU emitters moved to the CPU. GPU-only behavior (the GPU size clamp, ignored
+	// modules) is lost, so differences on those emitters need checking against the GPU path.
+	UParticleSystem* MakeCpuCopy(UParticleSystem* CascadeSystem)
+	{
+		UParticleSystem* Copy = DuplicateObject<UParticleSystem>(CascadeSystem, GetTransientPackage());
+		for (UParticleEmitter* Emitter : Copy->Emitters)
+		{
+			if (Emitter == nullptr)
+			{
+				continue;
+			}
+			for (UParticleLODLevel* Lod : Emitter->LODLevels)
+			{
+				if (Lod != nullptr && Lod->TypeDataModule != nullptr && Lod->TypeDataModule->IsA<UParticleModuleTypeDataGpu>())
+				{
+					Lod->TypeDataModule = nullptr;
+				}
+			}
+		}
+		Copy->UpdateAllModuleLists();
+		return Copy;
+	}
+
 	// Both systems sit at the origin; each capture restricts itself to its own component (ShowOnlyComponent).
-	UParticleSystemComponent* CreateCascadeComponent(FPreviewScene& PreviewScene, UParticleSystem* CascadeSystem, const FBatchArgs& Args)
+	UParticleSystemComponent* CreateCascadeComponent(FPreviewScene& PreviewScene, UParticleSystem* CascadeSystem, const FBatchArgs& Args, const FBoundSkelMesh& BoundMesh)
 	{
 		UParticleSystemComponent* CascadeComp = NewObject<UParticleSystemComponent>();
-		CascadeComp->SetTemplate(CascadeSystem);
+		CascadeComp->SetTemplate(Args.bGpuAsCpu ? MakeCpuCopy(CascadeSystem) : CascadeSystem);
+		for (const FName& ParameterName : BoundMesh.ParameterNames)
+		{
+			if (BoundMesh.Actor != nullptr)
+			{
+				CascadeComp->SetActorParameter(ParameterName, BoundMesh.Actor);
+			}
+		}
 		PreviewScene.AddComponent(CascadeComp, FTransform::Identity);
 		CascadeComp->ActivateSystem(true);
 		CascadeComp->ResetBurstLists(); // fire bursts deterministically from t=0
@@ -846,12 +975,19 @@ namespace
 	}
 
 	// Mirror the sim-cache preview setup so AdvanceSimulation has a valid instance controller in a headless world.
-	UNiagaraComponent* CreateNiagaraComponent(FPreviewScene& PreviewScene, UNiagaraSystem* NiagaraSystem)
+	UNiagaraComponent* CreateNiagaraComponent(FPreviewScene& PreviewScene, UNiagaraSystem* NiagaraSystem, const FBoundSkelMesh& BoundMesh)
 	{
 		UNiagaraComponent* NiagaraComp = NewObject<UNiagaraComponent>();
 		NiagaraComp->SetAllowScalability(false);
 		NiagaraComp->SetAsset(NiagaraSystem);
 		NiagaraComp->SetForceSolo(true);
+		for (const FName& ParameterName : BoundMesh.ParameterNames)
+		{
+			if (BoundMesh.Component != nullptr)
+			{
+				NiagaraComp->SetVariableObject(ParameterName, BoundMesh.Component);
+			}
+		}
 		PreviewScene.AddComponent(NiagaraComp, FTransform::Identity);
 		NiagaraComp->Activate(true);
 		NiagaraComp->SetComponentTickEnabled(false); // driven manually via AdvanceSimulation
@@ -869,8 +1005,9 @@ namespace
 		TSharedPtr<FFXSystemInterface> FXSystem = FFXSystemInterface::Create(Scene->GetFeatureLevel(), Scene);
 		Scene->SetFXSystem(FXSystem.Get());
 
-		UParticleSystemComponent* CascadeComp = CreateCascadeComponent(PreviewScene, CascadeSystem, Args);
-		UNiagaraComponent* NiagaraComp = CreateNiagaraComponent(PreviewScene, NiagaraSystem);
+		const FBoundSkelMesh BoundMesh = SpawnBoundSkelMesh(PreviewScene, CascadeSystem, Args);
+		UParticleSystemComponent* CascadeComp = CreateCascadeComponent(PreviewScene, CascadeSystem, Args, BoundMesh);
+		UNiagaraComponent* NiagaraComp = CreateNiagaraComponent(PreviewScene, NiagaraSystem, BoundMesh);
 
 		UTextureRenderTarget2D* CascadeRT = CreateRenderTarget();
 		UTextureRenderTarget2D* NiagaraRT = CreateRenderTarget();
@@ -932,8 +1069,8 @@ namespace
 		// reset keeps warmup particles alive. Shader priming lives on the materials, so it carries over.
 		PreviewScene.RemoveComponent(CascadeComp);
 		PreviewScene.RemoveComponent(NiagaraComp);
-		CascadeComp = CreateCascadeComponent(PreviewScene, CascadeSystem, Args);
-		NiagaraComp = CreateNiagaraComponent(PreviewScene, NiagaraSystem);
+		CascadeComp = CreateCascadeComponent(PreviewScene, CascadeSystem, Args, BoundMesh);
+		NiagaraComp = CreateNiagaraComponent(PreviewScene, NiagaraSystem, BoundMesh);
 
 		using namespace CascadeConvBatchConvertCommandletPrivate;
 		UNiagaraSimCache* SimCache = nullptr;
@@ -1003,6 +1140,10 @@ namespace
 
 		PreviewScene.RemoveComponent(CascadeComp);
 		PreviewScene.RemoveComponent(NiagaraComp);
+		if (BoundMesh.Actor != nullptr)
+		{
+			BoundMesh.Actor->Destroy();
+		}
 
 		Scene->SetFXSystem(nullptr);
 		FFXSystemInterface::MarkPendingKill(FXSystem.Get());

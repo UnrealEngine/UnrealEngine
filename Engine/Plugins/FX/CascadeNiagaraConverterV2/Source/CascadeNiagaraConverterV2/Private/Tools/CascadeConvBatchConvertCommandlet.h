@@ -28,6 +28,9 @@ class UNiagaraSystem;
  *   -MaterialUsagePolicy=P    CreateCopies (default), UpdateExisting (changes shared assets), or Preserve (report missing usage).
  *                             Preserve and CreateCopies continue reporting subsequent assets after failures.
  *   -RandomParameterMode=M    IgnoreAndWarn (default), LowWithMarkerValue or LowWithBoolGate (Scalar/Vector Rand parameters).
+ *   -SkelMesh=P               Spawn skeletal mesh P and bind it to both sides' bone/socket and vert/surface actor parameters.
+ *                             P = Generate builds a mesh per system carrying every bone and socket the system lists.
+ *   -GpuAsCpu                 Simulate the Cascade side's GPU emitters on the CPU so their attributes can be compared.
  *   -Capture                  Render screenshot pairs (REQUIRES -AllowCommandletRendering, no -nullrhi).
  *   -CaptureInterval=N        Capture every N ticks (default 5).
  *   -CaptureFrames=N          Number of ticks to simulate (default 120); or -CaptureSeconds=T.

@@ -11,11 +11,13 @@ public class CascadeNiagaraConverterV2 : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AnimationCore",
 				"CascadeNiagaraConverterV2Runtime",
 				"CascadeRuntime",
 				"InputCore",
 				"MessageLog",
 				"MaterialEditor",
+				"MeshDescription",
 				"AssetTools",
 				"UnrealEd",
 				"ContentBrowser",
@@ -27,9 +29,11 @@ public class CascadeNiagaraConverterV2 : ModuleRules
 				"PropertyEditor",
 				"RenderCore",
 				"RHI",
+				"SkeletalMeshDescription",
 				"Slate",
 				"SlateCore",
 				"SlateRHIRenderer",
+				"StaticMeshDescription",
 			}
 		);
 
