@@ -179,7 +179,6 @@ FPrimitiveSceneInfo::FPrimitiveSceneInfo(const FPrimitiveSceneInfoAdapter& InAda
 	GpuLodInstanceRadius(0),
 	DefaultDynamicHitProxyId(InAdapter.DefaultHitProxyId),
 	LastRenderTime(-FLT_MAX),
-	LightList(NULL),
 	Scene(InScene),
 	NumMobileDynamicLocalLights(0),
 	ScenePrimitiveId(SceneData::FPrimitiveId{ INDEX_NONE }),
@@ -864,16 +863,6 @@ int32 FPrimitiveSceneInfo::UpdateStaticLightingBuffer()
 	return LCIs.Num();
 }
 
-void FPrimitiveSceneInfo::RemoveFromLightPrimitiveInteractionList()
-{
-	check(IsInRenderingThread());
-
-	// implicit linked list. The destruction will update this "head" pointer to the next item in the list.
-	while (LightList)
-	{
-		FLightPrimitiveInteraction::Destroy(LightList);
-	}
-}
 
 #if RHI_RAYTRACING
 void FPrimitiveSceneInfo::UpdateCachedRayTracingData(FScene* Scene)
