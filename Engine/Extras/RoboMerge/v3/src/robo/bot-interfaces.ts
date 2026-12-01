@@ -90,7 +90,8 @@ export interface NodeBotInterface extends NodeBotIPC {
 
 	getNumConflicts(): number
 	reparseOutstandingSyntaxErrorsForRetry(): Promise<number>
-	applyStatus(status: BranchStatus): Promise<void>
+	// withSlackLinks: look up each conflict's Slack threads
+	applyStatus(status: BranchStatus, withSlackLinks?: boolean): Promise<void>
 
 }
 

@@ -363,6 +363,9 @@ export async function runTests(parentLogger: ContextualLogger) {
 	assert(lastCall!.args[0].cl === '7', 'trackChange query carries the cl')
 	assert(lastCall!.args[1] && lastCall!.args[1].fte === true, 'trackChange receives the tags object')
 
+	await dispatch('track_change', {cl: 7, projection: 'full'}, ctx())
+	assert(lastCall!.args[0].projection === 'full', 'trackChange query carries the projection')
+
 	await dispatch('verify_backout', {cl: 9, serverId: 'p4-main'}, ctx())
 	assert(lastCall!.args[0].serverId === 'p4-main',
 		'verifyBackout must get the same serverId as executeBackout, or verify checks a different server')

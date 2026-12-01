@@ -16,7 +16,7 @@ import { configDirIsDepotPath } from './config-loader';
 import { OperationReturnType } from './ipc';
 import { ADMIN_TAG, answerLogQueriesFrom } from './log-access';
 import { PublishedBranchmap } from './query-graph';
-import { QueryProcessCommand, QuerySettings } from './query-ipc';
+import { BotStatusSnapshot, QueryProcessCommand, QuerySettings } from './query-ipc';
 import { branchesRequests, RoboServer } from './roboserver';
 import { Session } from './session';
 import { Vault } from './vault';
@@ -143,6 +143,8 @@ class Watchdog {
 	// the last the bot process sent, for a query process that starts after it
 	branchmaps: PublishedBranchmap[] | null = null
 	querySettings: QuerySettings | null = null
+	// each bot's latest, by bot name
+	botStatuses = new Map<string, BotStatusSnapshot>()
 	// query process exits the bot process couldn't post yet: how many, and the last one's reason
 	undeliveredExits: {count: number, why: string} | null = null
 
@@ -247,7 +249,7 @@ class Watchdog {
 
 	private send(child: ChildProcess | null, cbMap: Map<number, Function>, name: string, args?: any[], caller?: Caller) {
 		return new Promise<Object | null>((done, _fail) => {
-			if (child) {
+			if (child && child.connected) {
 				let cbid = this.nextCbId++
 				cbMap.set(cbid, done)
 				child.send({cbid, name, args, caller})
@@ -335,6 +337,13 @@ class Watchdog {
 			return
 		}
 		this.child = null
+
+		// the bots' last status can't say they stopped when the whole process went
+		for (const [botname, botStatus] of this.botStatuses) {
+			const stopped = {...botStatus, running: false}
+			this.botStatuses.set(botname, stopped)
+			this.sendToQueryChild({botStatus: stopped})
+		}
 
 		// capture crash logs
 		this.lastCrash = this.watchdogLogger.getLogTail()
@@ -430,17 +439,25 @@ class Watchdog {
 
 			if (msg.branchmaps) {
 				this.branchmaps = msg.branchmaps
-				if (this.queryChild) {
-					this.queryChild.send({branchmaps: msg.branchmaps})
+				// a bot that is gone sends no more
+				const botnames = new Set(msg.branchmaps.map((branchmap: PublishedBranchmap) => branchmap.botname))
+				for (const botname of [...this.botStatuses.keys()]) {
+					if (!botnames.has(botname)) {
+						this.botStatuses.delete(botname)
+					}
 				}
+				this.sendToQueryChild({branchmaps: msg.branchmaps})
 				this.reportUndeliveredExits()
 				return
 			}
 			if (msg.querySettings) {
 				this.querySettings = msg.querySettings
-				if (this.queryChild) {
-					this.queryChild.send({querySettings: msg.querySettings})
-				}
+				this.sendToQueryChild({querySettings: msg.querySettings})
+				return
+			}
+			if (msg.botStatus) {
+				this.botStatuses.set(msg.botStatus.botname, msg.botStatus)
+				this.sendToQueryChild({botStatus: msg.botStatus})
 				return
 			}
 			this.onChildMessage(msg, this.cbMap, ENTRY_POINT)
@@ -521,7 +538,8 @@ class Watchdog {
 			respawnLater(why)
 		}
 		child.once('close', (code, signal) => onExit(code !== null ? `exited with code=${code}` : `exited with signal=${signal}`))
-		child.once('error', err => {
+		// a send to a process that has gone can fail more than once
+		child.on('error', err => {
 			this.watchdogLogger.printException(err, `Error from ${QUERY_ENTRY_POINT}`)
 			onExit('failed')
 		})
@@ -534,10 +552,19 @@ class Watchdog {
 		child.stdout.on('data', chunk => process.stdout.write(chunk))
 
 		if (this.branchmaps) {
-			child.send({branchmaps: this.branchmaps})
+			this.sendToQueryChild({branchmaps: this.branchmaps})
 		}
 		if (this.querySettings) {
-			child.send({querySettings: this.querySettings})
+			this.sendToQueryChild({querySettings: this.querySettings})
+		}
+		for (const botStatus of this.botStatuses.values()) {
+			this.sendToQueryChild({botStatus})
+		}
+	}
+
+	private sendToQueryChild(msg: object) {
+		if (this.queryChild && this.queryChild.connected) {
+			this.queryChild.send(msg)
 		}
 	}
 

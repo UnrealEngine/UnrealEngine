@@ -6,7 +6,6 @@ import { allSettledOrThrow } from '../common/helper';
 import { ContextualLogger, sanitizeError } from "../common/logger";
 import { Change, coercePerforceWorkspace, ConflictedResolveNFile, DescribeResult, EdgeServer, EditChangeOpts, ExclusiveFileDetails, ExclusiveFilesError, EXCLUSIVE_CHECKOUT_REGEX, p4ErrorMessage, ResolveResult } from "../common/perforce";
 import { getRootDirectoryForBranch, IntegrationSource, IntegrationTarget, isExecP4Error, PerforceContext } from "../common/perforce";
-import { VersionReader } from "../common/version";
 import { applyBackoutStompRestore, BackoutRestoreParams } from "./backout-restore";
 import { recordBackoutRestoreDecision } from "./backout-restore-log";
 import { recordIntegrationCollision } from "./integration-collision-log";
@@ -27,13 +26,12 @@ import { BlockagePauseInfo, BlockagePauseInfoMinimal, EdgeStatusFields } from ".
 import { getIntegrationOwner, changelistFilters, ChangelistFilterResult } from "./targets";
 import { checkShelfDescription, checkShelfPending, checkUnshelvedShelf, listPaths, perforceRefusal, refusedFiles, resolvedByName, shelfSubmitUnavailable } from "./shelf-submit";
 import { rememberOwnWorkspace } from "./own-workspaces";
-import { ScheduledShelf, ScheduledShelfOutcome, ScheduledShelves, scheduledShelfLines } from "./scheduled-shelves";
+import { ScheduledShelf, ScheduledShelfOutcome, ScheduledShelves } from "./scheduled-shelves";
+import { buildMergeDescription, mergeDescriptionEdge } from "./merge-description";
 import { resolveOwnCl } from "./resolve-own-cl";
 import { binaryConflicts, cleanBinaryMerges, conflictRecord, copiedAsPlanned, copyCandidates, CopyRecord, describeEntries, DigestRecord, digestPaths, PreviewRecord } from "./copy-binaries";
 
 const FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS = 5 * 60
-const JIRA_REGEX = /^\s*#jira\s+(.*)/i
-const UE_JIRA_REGEX = /(?:^|[^a-z0-9])((?:ue)-\d+)(?=$|[^a-z0-9])/gi
 
 // Keyed by client name rather than edge, so edges whose names collide also queue up
 const clientQueues = new Map<string, Promise<unknown>>()
@@ -402,7 +400,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		if (pending.change.userRequest) {
 			const owner = getIntegrationOwner(pending) || pending.change.author
 			const shelfMsg = (shelfOwner: string) =>
-				`${shelfOwner}, please merge this change by hand.\nMore info at ${this.sourceNode.getBotUrl()}\n\n` + failure.description
+				`${shelfOwner}, please merge this change by hand.\nMore info at ${this.sourceNode.getDashboardUrl(this.branch.name)}\n\n` + failure.description
 			pending.change.additionalDescriptionText = `#ROBOMERGE-CONFLICT from-shelf\n`
 			try {
 				await this.shelveChangelist(pending, {reason: shelfMsg})
@@ -463,154 +461,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			}
 		}
 
-		// build our change description
-		let description = ''
-		if (target.mergeMode === 'null') {
-			description += '[NULL MERGE]\n'
-		}
-
-		// a resolver's shelf brings its own text for the merge (its description), in place of the source change's
-		let sourceDescription = info.resolverShelf && info.resolverShelf.description || info.description
-
-		// lines a scheduled shelf's caller adds, such as a second #okforgithub for the files its fix adds,
-		// with @ made [at] as in the change's own text
-		const addedLines = info.resolverShelf && info.resolverShelf.scheduled && info.resolverShelf.scheduled.descriptionLines
-		if (addedLines) {
-			const added = addedLines.join('\n').replace(/@/g, '[at]')
-			sourceDescription = sourceDescription ? `${sourceDescription.replace(/\n*$/, '')}\n${added}` : added
-		}
-
-		// sanitise description for incognito mode
-		if (this.incognitoMode) {
-			for (const line of sourceDescription.split('\n')) {
-
-				// strip non UE- Jira tags
-				const jiraTagMatch = line.match(JIRA_REGEX)
-
-				if (jiraTagMatch) {
-					const ueJiras = Array.from(jiraTagMatch[1].matchAll(UE_JIRA_REGEX)).map(m => m[1])
-
-					if (ueJiras.length > 0) {
-						description += `#jira ${ueJiras.join(" ")}\n`
-					}
-				}
-				else {
-					description += line + "\n"
-				}
-			}
-		}
-		else {
-			description += sourceDescription
-		}
-		description += '\n\n' // description has been trimmed
-
-		// if the owner is specifically overridden (by a request or a propagated/manual tag); never the resolver
-		let overriddenOwner = info.owner
-
-		if (overriddenOwner) {
-			// Need to avoid swarm notifying same named groups
-			if (overriddenOwner.startsWith('@')) {
-				overriddenOwner = `@ ${overriddenOwner.substring(1)}`
-			}
-			else if (overriddenOwner.startsWith('<')) {
-				// labelled Slack group or user mention; one with no label has no name to write
-				const mentionMatch = overriddenOwner.match(/<(?:!subteam\^|@)\w+\|([^>]+)>/)
-				overriddenOwner = mentionMatch ? `@ ${mentionMatch[1]}` : undefined
-			}
-			if (overriddenOwner) {
-				description += `#ROBOMERGE-OWNER: ${overriddenOwner}\n`
-			}
-		}
-
-		// keep track of author in a tag in case transfering ownership of the changelist fails
-		const authorTag = info.authorTag || info.author
-		if (authorTag !== 'robomerge') {
-			description += `#ROBOMERGE-AUTHOR: ${authorTag}\n`
-		}
-
-		if (this.isTerminal) {
-			description += '#robomerge #ignore\n'
-		}
-
-		if (!this.incognitoMode) {
-			if (info.overriddenCommand) {
-				// probably no need to remove #s, but feels safer
-				description += `#ROBOMERGE-COMMAND: ${info.overriddenCommand.replace(/#/g, '_')}\n`
-			}
-			if (info.macros.length > 0) {
-				description += `#ROBOMERGE-COMMAND: ${info.macros.join(', ')}\n`	
-			}
-		}
-		let source = info.source
-		if (this.incognitoMode) {
-			// e.g. #ROBOMERGE-SOURCE: CL 12740994 in //Depot/Release-1.0/... via CL 12741005 via CL 12741374
-			// to 						CL 12740994 via CL 12741005 via CL 12741374
-			const viaIndex = source.indexOf(' via ')
-			source = 'CL ' + info.source_cl + (viaIndex === -1 ? '' : source.substring(viaIndex))
-		}
-
-		description += `#ROBOMERGE-SOURCE: ${source}\n`
-
-		const srcName = this.sourceNode.branch.config.streamName || this.sourceNode.branch.name
-		const dstName = this.branch.config.streamName || this.branch.name
-
-		// Add Robomerge bot and version information 
-		if (!this.incognitoMode) {
-			description += `#ROBOMERGE-BOT: ${this.graphBotName} (${srcName} -> ${dstName}) (v${VersionReader.getShortVersion()})\n`
-		} else {
-			description += `#ROBOMERGE-BOT: (v${VersionReader.getShortVersion()})\n`
-		}
-
-		if (info.forceStompChanges) {
-			description += `#ROBOMERGE-CONFLICT stomped\n`
-		}
-		else if (info.forceCreateAShelf) {
-			description += `#ROBOMERGE-CONFLICT from-shelf\n`
-		}
-		else if (info.resolverShelf && info.resolverShelf.scheduled) {
-			description += scheduledShelfLines(info.resolverShelf.resolvedBy, info.resolverShelf.scheduled)
-		}
-		else if (info.resolverShelf) {
-			// a Slack mention credits the resolver in Slack; the description gets its plain name
-			description += `#ROBOMERGE-CONFLICT resolved by ${resolvedByName(info.resolverShelf.resolvedBy)}\n`
-		}
-
-		if (target.flags.has('disregardexcludedauthors')) {
-			description += '#ROBOMERGE[ALL]: #DISREGARDEXCLUDEDAUTHORS\n'
-		}
-
-		if (target.flags.has('disregardassetblock')) {
-			description += '#ROBOMERGE[ALL]: #DISREGARDASSETBLOCK\n'
-		}
-
-		let flags = '' // not all flags propagate, build them piecemeal
-
-		const thisBotMergeCommands = target.furtherMerges
-			.filter(target => !target.otherBot)
-			.map(target => (
-				target.mergeMode === 'skip'   ? '-' :
-				target.mergeMode === 'null'   ? '!' :
-				target.mergeMode === 'manual' ? '~' : '') + target.branchName)
-
-		if (flags || thisBotMergeCommands.length !== 0) {
-			const botAliases = this.sourceNode.branchGraph.config.aliases
-			const thisBotname = this.incognitoMode && botAliases.length > 0 ? botAliases[0] :
-				this.graphBotName
-
-			description += `#ROBOMERGE[${thisBotname}]: ${thisBotMergeCommands.join(' ')}${flags}\n`
-		}
-
-		for (const other of target.furtherMerges) {
-			// slight hack here: mergemode is always normal and branchName is all the original commands/flags unaltered
-			if (other.otherBot) {
-				const otherPrefix = other.mergeMode === 'skip'   ? '-' :
-				                    other.mergeMode === 'null'   ? '!' :
-				                    other.mergeMode === 'manual' ? '~' : ''
-				description += `#ROBOMERGE[${other.otherBot}]: ${otherPrefix}${other.branchName}\n`
-			}
-		}
-
-		target.description = description + additionalDescription
+		target.description = buildMergeDescription(info, target, mergeDescriptionEdge(this.sourceBranch, this.branch, this.options), additionalDescription)
 
 		if (info.resolverShelf) {
 			return this.integrateResolverShelf(info, target)

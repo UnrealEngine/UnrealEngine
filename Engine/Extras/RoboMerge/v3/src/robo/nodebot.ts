@@ -4,6 +4,7 @@ import * as Sentry from '@sentry/node';
 import * as p4util from '../common/p4util';
 import { _nextTick, allSettledOrThrow } from '../common/helper';
 import { currentCaller, runAsCoreOp } from '../common/caller';
+import { makeDashboardUrl } from '../common/dashboard-url';
 import { ContextualLogger, sanitizeError } from '../common/logger';
 import { Mailer, MailParams, Recipients } from '../common/mailer';
 import { Change, ConflictedResolveNFile, DescribeResult, EdgeServer, ExclusiveFileDetails, p4ErrorMessage, PerforceContext, RoboWorkspace, coercePerforceWorkspace } from '../common/perforce';
@@ -26,12 +27,13 @@ import { Context } from './settings';
 import { SlackMessage, SlackMessageField, SlackMessageStyles } from './slack';
 import { PauseState } from './state-interfaces';
 import { newTickJournal, TickJournal } from './tick-journal';
-import { changelistFilters, combineMacros, computeTargets, descriptionParsers, filterMembership, FilterContext, ignoreUnknownTargetsFor, Membership, parseDescription, processOtherBotTargets, selfTargetErrors, getIntegrationOwner, getNodeBotFullName, getNodeBotFullNameForLogging } from './targets';
+import { changeAuthor, ChangeTargetsContext, changelistFilters, filterMembership, FilterContext, Membership, parseChangeTargets, getIntegrationOwner, getNodeBotFullName, getNodeBotFullNameForLogging } from './targets';
 import { checkResolvedBy, checkShelfDescription, checkShelfSubmitBlockage, shelfAsMergeDescription, shelfSubmitUnavailable } from './shelf-submit';
 import { ScheduledShelf, ScheduledShelfOutcome, ScheduledShelfRequest, ScheduleShelvesResult } from './scheduled-shelves';
 import { Status } from './status';
 import { GraphAPI } from './graph';
 import { isPopulate } from './trackchange';
+import { implicitCommandsDescription } from './merge-description';
 
 /**********************************
  * Bot monitoring a single stream
@@ -2395,7 +2397,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		return this.edges.size
 	}
 
-	async applyStatus(status: BranchStatus) {
+	async applyStatus(status: BranchStatus, withSlackLinks = true) {
 		status.display_name = this.displayName
 		status.last_cl = this.lastCl
 		status.serverID = this.p4.serverID
@@ -2444,7 +2446,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		}
 
 		status.conflicts = [] as any[]
-		await this.conflicts.applyStatus(status.conflicts, this.slackMessages, targetBranchName => {
+		await this.conflicts.applyStatus(status.conflicts, withSlackLinks ? this.slackMessages : undefined, targetBranchName => {
 			const targetBranch = this._getBranch(targetBranchName)
 			return !!targetBranch && !this.shelfSubmitUnavailable(targetBranch)
 		})
@@ -2507,8 +2509,9 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		return this.conflicts.find(branch, sourceCl)
 	}
 
-	getBotUrl() {
-		return `${this.externalRobomergeUrl}#${this.graphBotName}`
+	/** Dashboard link to this node's row, or to its edge to `edgeBranchName` */
+	getDashboardUrl(edgeBranchName?: string) {
+		return makeDashboardUrl(this.externalRobomergeUrl, this.graphBotName, this.branch.name, edgeBranchName)
 	}
 
 	disallowSkipForBlockage(blockage: Blockage): boolean {
@@ -2796,27 +2799,8 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		await this._sendGenericEmail(recipients, notification.subject, notification.emailIntro, body)
 	}
 
-	private async getChangeAuthor(change: Change) {
-		const descriptionParser = this.branch.changelistParser && descriptionParsers.get(this.branch.changelistParser)
-		if (descriptionParser) {
-			const actualAuthor = await descriptionParser.getAuthor(change, this.nodeBotLogger)
-			if (actualAuthor) {
-				return actualAuthor
-			}
-		}
-
-		// If the user of the CL is robomerge, lookup the actual author from the tag
-		if (change.user === "robomerge") {
-			for (const line of change.desc.split('\n')) {
-				const authorMatch = line.match("#ROBOMERGE-AUTHOR: (.*)")
-				if (authorMatch) {
-					return authorMatch[1]
-				}
-			}
-			this.nodeBotLogger.warn(`Processing change ${change.change} by user robomerge. Now: ${Math.floor(Date.now() / 1000)} Change time: ${change.time}`)
-		}
-
-		return change.user
+	private getChangeAuthor(change: Change) {
+		return changeAuthor(this.branch, change, this.nodeBotLogger)
 	}
 
 	private async _processListOfChanges(availableEdges: Map<string, EdgeBot>, minCL: number, changes: Change[]) {
@@ -3164,7 +3148,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 	private _sendGenericEmail(recipients: Recipients, subject: string, intro: string, message: string) {
 		// intro and message can quote CL descriptions, so they must be escaped
 		const params : MailParams = { intro: { value: intro }, message: { value: message }, botname: this.graphBotName,
-			robomergeRootUrl: { value: this.externalRobomergeUrl, noEscape: true } }
+			dashboardUrl: { value: this.getDashboardUrl(), noEscape: true } }
 		return this.mailer.sendEmail('generic-email-template', recipients, subject, params, this.findEmail)
 	}
 	private _sendBlockageEmail(blockage: Blockage) {
@@ -3179,8 +3163,8 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			emailPreformattedText += `\n\n${blockage.failure.description}`
 		}
 
-		const params : MailParams = { intro, message: emailPreformattedText, botname: this.graphBotName, 
-			robomergeRootUrl: { value: this.externalRobomergeUrl, noEscape: true } }
+		const params : MailParams = { intro, message: emailPreformattedText, botname: this.graphBotName,
+			dashboardUrl: { value: this.getDashboardUrl(blockage.action ? blockage.action.branch.name : undefined), noEscape: true } }
 
 		// The conflict CL lives on this node's own server, so link to that server's Swarm.
 		const conflictSwarmURL = this.p4.swarmURL
@@ -3225,258 +3209,13 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			.catch(err => this.nodeBotLogger.printException(err, 'Error sending nag email'))
 	}
 
-	private async parseChange(change: Change, optTargetBranch?: Branch | null, optRequester?: string): Promise<ChangeInfo> {
+	private parseChange(change: Change, optTargetBranch?: Branch | null, optRequester?: string): Promise<ChangeInfo> {
+		return parseChangeTargets(this.targetsContext(), change, optTargetBranch, optRequester)
+	}
 
-		// parse the description
-		if (change.desc && typeof(change.desc.split) !== 'function') {
-			this.nodeBotLogger.warn(`Unrecognised description type: ${typeof(change.desc)}, CL#${change.change}`)
-			change.desc = '<description not available>'
-		}
-
-		const combinedMacros = combineMacros(this.branch.macros, this.branchGraph.config.macros)
-
-		const parseDescCommonParams = {
-			isDefaultBot: this.branch.isDefaultBot,
-			graphBotName: this.graphBotName,
-			cl: change.change,
-			aliasesUpper: this.branchGraph.config.aliases.map(s => s.toUpperCase()),
-			macros: combinedMacros,
-			logger: this.nodeBotLogger
-		}
-
-		const parsedLines = parseDescription(change.desc, {parser: this.branch.changelistParser, ...parseDescCommonParams})
-
-		// commands on a merge RoboMerge made, or copied into a backout, were written for another branch
-		let selfCheckArguments = parsedLines.source || parsedLines.isBackout ? [] : parsedLines.writtenArguments
-
-		const commandOverride = (change.commandOverride || '').trim()
-		if (commandOverride) {
-
-			// When commandOverride comes from the reconsider box (a user request), the user is
-			// explicitly targeting this bot, so bare #robomerge directives should be accepted
-			// regardless of whether this is the default bot for the source node.
-			const parsedOverride = parseDescription(commandOverride, {lineEnd: '|', ...parseDescCommonParams, isDefaultBot: parseDescCommonParams.isDefaultBot || !!change.isUserRequest})
-			if (change.accumulateCommandOverride) {
-				parsedLines.append(parsedOverride)
-				selfCheckArguments = [...selfCheckArguments, ...parsedOverride.writtenArguments]
-			}
-			else {
-				parsedLines.override(parsedOverride)
-				selfCheckArguments = parsedOverride.writtenArguments
-			}
-		}
-
-		// Author is always CL user
-		const author = (change.user || 'robomerge').toLowerCase()
-
-		let source_cl = change.change
-
-		// make the end description (without any robomerge tags or 'at' references)
-		const description = parsedLines.descFinal.join('\n').replace(/@/g, '[at]').trim()
-
-		// default source to current
-		if (!parsedLines.source) {
-			parsedLines.source = `CL ${change.change} in ${this.branch.rootPath}`
-		}
-		else {
-			let m = parsedLines.source.match(/^CL (\d+)/)
-			let num = m ? (parseInt(m[1]) || 0) : 0
-			source_cl = num > 0 ? num : change.change
-		}
-
-		// By default, we should perform any submit that comes from a change.
-		// If the change is setup to be forcibly shelved, honor it
-		let forceCreateAShelf = !!change.forceCreateAShelf
-		let skipAfterShelf = !!change.skipAfterShelf
-		let sendNoShelfNotification = !!change.sendNoShelfNotification
-
-		let forceStompChanges = !!change.forceStompChanges
-		let forceApproved = !!change.forceApproved
-		let additionalDescriptionText = change.additionalDescriptionText
-
-		const info: ChangeInfo = {
-			branch: this.branch,
-			cl: change.change,
-			source_cl: source_cl,
-			author,
-			source: parsedLines.source,
-			description,
-			propagatingNullMerge: parsedLines.propagatingNullMerge,
-			forceCreateAShelf, skipAfterShelf, sendNoShelfNotification,
-
-			forceStompChanges, forceApproved, additionalDescriptionText,
-			resolverShelf: change.resolverShelf,
-			overriddenCommand: commandOverride,
-			macros: parsedLines.expandedMacros
-		}
-
-		if (change.isUserRequest) {
-			info.userRequest = optTargetBranch ? 'edge-reconsider' : 'node-reconsider'
-			// set before the changelistFilter check below
-			if (optRequester) {
-				info.requester = optRequester.toLowerCase()
-			}
-		}
-
-		if (parsedLines.authorTag) {
-			info.authorTag = parsedLines.authorTag
-		}
-
-		if (parsedLines.owner) {
-			info.owner = parsedLines.owner
-		}
-
-		if (parsedLines.isBackout) {
-			info.isBackout = true
-			if (parsedLines.backoutSourceCl !== null) {
-				info.backoutSourceCl = parsedLines.backoutSourceCl
-			}
-		}
-
-		// For non-default bots on a shared stream: stay strictly behind the default bot
-		if (!this.branch.isDefaultBot && !commandOverride) {
-			const state = this._checkDefaultBotState(change.change)
-			if (state === 'defer') {
-				info.defer = true
-				return info
-			}
-			if (state === 'no-default-bot' && parsedLines.hasDefaultBotDirective) {
-				if (!ignoreUnknownTargetsFor(this.branch)) {
-					info.errors = [`Default bot #ROBOMERGE directive found but this node has no default bot — use #ROBOMERGE[${this.graphBotName}] to target this bot explicitly`]
-					return info
-				}
-				// Slim test mode: the default bot for this stream simply isn't in the loaded
-				// graph. Treat the directive as if it targeted an unknown target and proceed.
-			}
-		}
-
-		const errors = [...parsedLines.errors, ...selfTargetErrors(this.branch, selfCheckArguments)]
-		if (errors.length > 0) {
-			info.errors = errors
-			return info
-		}
-
-		// compute targets if list is not empty
-		const defaultTargets = commandOverride ? [] : this.branch.forceFlowTo
-
-		const args = parsedLines.arguments
-		if (optTargetBranch || (args.length + defaultTargets.length) > 0) {
-			const computeResult = computeTargets(this.branch, this.ubergraph, change.change, info, args, defaultTargets, this.nodeBotLogger, optTargetBranch)
-			if (computeResult) {
-				const [computedMergeActions, flags] = computeResult
-
-				if (computedMergeActions.length > 0) {
-
-					const mergeActions: MergeAction[] = []
-					const filterRefusals: string[] = []
-
-					for (const action of computedMergeActions) {
-						const edgeProperties = this.branch.edgeProperties.get(action.branch.upperName)
-
-						if (edgeProperties) {
-							// let ignore and disregard cancel each other out here, but don't honour ignore here so we can validate it at the bottom of the function
-							const authorIsExcluded = !info.userRequest && edgeProperties.excludeAuthors && edgeProperties.excludeAuthors.indexOf(info.author) >= 0
-
-							if (authorIsExcluded && (!flags.has('disregardexcludedauthors') || flags.has('ignore'))) {
-								// skip this one
-								const skipMessage = `Skipping CL ${info.cl} due to excluded author '${info.author}'`
-								this.nodeBotLogger.info(skipMessage)
-								continue
-							}
-
-							if (edgeProperties.excludeDescriptions && !info.userRequest) {
-								let descriptionIsExcluded = false
-								for (const pattern of edgeProperties.excludeDescriptions) {
-									if (info.description.search(new RegExp(pattern,"s")) >= 0) {
-										//skip this one
-										const skipMessage = `Skipping CL ${info.cl} due to excluded description pattern '${pattern}'`
-										this.nodeBotLogger.info(skipMessage)
-										descriptionIsExcluded = true
-										break
-									}
-								}
-								if (descriptionIsExcluded) { //TODO: consider disregard flag
-									continue
-								}
-							}
-							
-							if (edgeProperties.changelistFilter) {
-								const changelistFilter = changelistFilters.get(edgeProperties.changelistFilter.name)
-								if (changelistFilter && !changelistFilter.submitPhase) {
-									const filterResult = await changelistFilter.shouldFilter(info, action, edgeProperties, this.nodeBotLogger)
-									switch(filterResult.result) {
-										case 'allow':
-											action.flags.add('#filter_approved#')
-											break
-										case 'block':
-											action.flags.add('#filter_blocked#')
-											break
-										case 'skip':
-											if (info.userRequest) {
-												filterRefusals.push(`${action.branch.name}: ${filterResult.message}`)
-											}
-											continue
-										default:
-											// 'approve' is a submit-phase-only outcome; a pre-integration
-											// filter should never return it. Log and treat as no-op.
-											this.nodeBotLogger.warn(`Filter '${edgeProperties.changelistFilter.name}' returned unexpected pre-integration result '${filterResult.result}'`)
-									}
-									if (filterResult.message) {
-										action.flags.add(`#filter_reason_${filterResult.message}`)
-									}
-								}
-							}
-
-							if (info.forceApproved) {
-								action.flags.add('#approval_bypassed#')
-							}
-						}
-						mergeActions.push(action)
-					}
-
-					if (mergeActions.length > 0) {
-						info.targets = mergeActions
-					}
-					if (filterRefusals.length > 0) {
-						info.filterRefusals = filterRefusals
-					}
-
-					if (info.targets && flags.has('ignore')) {
-						if (this.branch.config.disallowDeadend) {
-							info.errors = ['deadend (ignore) disabled for this stream']
-						}
-						else {
-							delete info.targets
-						}
-					}
-				}
-			}
-
-		}
-
-// try doing all of disallowDeadend, exludedAuthor and disregaredExlcuded here
-//	disallowDeadend is by source node, others
-//	only complain about disallowDeadend if any targets remaining 
-// recreate target list, excluding 
-
-	// if (ri.flags.has('ignore')) {
-	// 	return { computeResult: null, errors: allowIgnore ? [] : ['deadend (ignore) disabled for this stream'] }
-	// }
-
-
-
-		if (!info.errors) {
-			const errors: string[] = []
-			const actions = info.targets || []
-			processOtherBotTargets(parsedLines, this.branch, this.ubergraph, actions, errors)
-			if (actions.length > 0) {
-				info.targets = actions
-			}
-			if (errors.length > 0) {
-				info.errors = errors
-			}
-		}
-		return info
+	private targetsContext(): ChangeTargetsContext {
+		return {branch: this.branch, ubergraph: this.ubergraph, logger: this.nodeBotLogger,
+			defaultBotLastCl: defaultBotBranch => defaultBotBranch.bot ? defaultBotBranch.bot.lastCl : undefined}
 	}
 
 	private _getBranch(name: string) {
@@ -3530,10 +3269,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			++this.tickJournal.merges
 		}
 
-		const additionalDescription = 
-		targetEdge.implicitCommands
-			.map(s => s + '\n')
-			.join('')
+		const additionalDescription = implicitCommandsDescription(targetEdge.implicitCommands)
 
 		const integrationResult = await targetEdge.performMerge(info, target, additionalDescription)
 
@@ -3597,37 +3333,6 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		const blockage: Blockage = {change: toShelve.change, failure, owner, ownerEmail,
 										time: new Date, action: toShelve.action}
 		this.eventTriggers.reportBlockage(blockage, true)
-	}
-
-	private _checkDefaultBotState(cl: number): 'defer' | 'no-default-bot' | 'proceed' {
-		// Find default bots monitoring the same stream as this non-default bot.
-		// We cannot rely on 'general'-flagged edges because a default bot with flowsTo:[]
-		// creates no edges at all, so we iterate all known branch graphs instead.
-		const myStream = this.branch.stream
-		const seenGraphs = new Set<BranchGraphInterface>()
-		let foundDefaultBot = false
-
-		for (const branchGraph of this.ubergraph.graph.branchGraphAliases.values()) {
-			if (branchGraph === this.branchGraph) continue     // skip our own bot
-			if (seenGraphs.has(branchGraph)) continue          // aliases may point to same graph
-			seenGraphs.add(branchGraph)
-
-			for (const branch of branchGraph.branches) {
-				if (branch.stream !== myStream || !branch.isDefaultBot) continue
-
-				foundDefaultBot = true
-				const defaultNodeBot = branch.bot
-				if (!defaultNodeBot) continue
-
-				// Default bot hasn't processed this CL yet (including if blocked on a syntax error) — defer
-				if (defaultNodeBot.lastCl < cl) {
-					this.nodeBotLogger.info(`CL ${cl}: deferring — default bot (${branchGraph.botname}) has not yet processed this CL (lastCl=${defaultNodeBot.lastCl})`)
-					return 'defer'
-				}
-			}
-		}
-
-		return foundDefaultBot ? 'proceed' : 'no-default-bot'
 	}
 
 	private async handleSyntaxError(originalCommitMessage: string, change: ChangeInfo) {

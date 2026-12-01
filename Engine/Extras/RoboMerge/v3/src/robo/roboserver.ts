@@ -333,7 +333,7 @@ class RoboWebApp implements AppInterface {
 
 		const params = new URLSearchParams()
 		params.set('cl', cl.toString())
-		for (const key of ['bots', 'depots', 'streams']) {
+		for (const key of ['bots', 'depots', 'streams', 'projection']) {
 			const val = this.request.url.searchParams.get(key)
 			if (val) params.set(key, val)
 		}
@@ -362,7 +362,7 @@ class RoboWebApp implements AppInterface {
 		const params = new URLSearchParams()
 		params.set('cl', cl.toString())
 		params.set('serverId', serverId)
-		for (const key of ['bots', 'depots', 'streams']) {
+		for (const key of ['bots', 'depots', 'streams', 'projection']) {
 			const val = this.request.url.searchParams.get(key)
 			if (val) params.set(key, val)
 		}

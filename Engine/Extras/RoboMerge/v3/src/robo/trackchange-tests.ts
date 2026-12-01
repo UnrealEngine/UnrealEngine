@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 import { ContextualLogger } from '../common/logger'
 import { Node } from './graph'
-import { isPopulate, isSameRootIntegration, isTrackIgnored, isUnderPrefix, mapPathToRoot, nodeMergeRoot } from './trackchange'
+import { isArtBulkMerge, isPopulate, isSameRootIntegration, isTrackIgnored, isUnderPrefix, mapPathToRoot, nodeMergeRoot } from './trackchange'
 
 const colors = require('colors')
 colors.enable()
@@ -146,6 +146,14 @@ export async function runTests(parentLogger: ContextualLogger): Promise<number> 
 		]) {
 			assert(!isPopulate(desc), `not a populate: ${JSON.stringify(desc)}`)
 		}
+	})();
+
+	(() => {
+		testName = 'isArtBulkMerge matches the line ART ends a bulk merge with'
+		assert(isArtBulkMerge('Updating //Depot/Dev-B from //Depot/Dev-A @ CL# 1234 [1 of 1]\n\n\t#robomerge -Dev-A\n\nBulk merge by ART (robomerge-art)\n'),
+			'bulk merge')
+		assert(!isArtBulkMerge('Updating //Depot/Dev-B from //Depot/Dev-A @ CL# 1234\n'), 'a manual merge')
+		assert(!isArtBulkMerge('Fix the bulk merge by ART docs'), 'mid-line')
 	})();
 
 	(() => {

@@ -38,6 +38,7 @@ import { runTests as p4ConnectionPool_runTests } from '../common/p4-connection-p
 import { runTests as resolveOwnCl_runTests } from './resolve-own-cl-tests';
 import { runTests as copyBinaries_runTests } from './copy-binaries-tests';
 import { runTests as queryProcess_runTests } from './query-process-tests';
+import { runTests as projection_runTests } from './projection-tests';
 
 const unitTestsLogger = new ContextualLogger('Unit Tests')
 
@@ -78,7 +79,8 @@ const tests = [
 	p4ConnectionPool_runTests,
 	resolveOwnCl_runTests,
 	copyBinaries_runTests,
-	queryProcess_runTests
+	queryProcess_runTests,
+	projection_runTests
 ]
 
 async function run() {

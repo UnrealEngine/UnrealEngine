@@ -80,6 +80,7 @@ import { ShelveAndSkipDisallowed } from './tests/shelve-and-skip-disallowed'
 import { ResolveAfterSkip } from './tests/resolve-after-skip'
 import { ReconsiderPopulateRefused } from './tests/reconsider-populate-refused'
 import { TrackChangeIgnoreTag } from './tests/track-change-ignore-tag'
+import { TrackChangeProjection } from './tests/track-change-projection'
 import { WaitForOwnerChange } from './tests/wait-for-owner-change'
 import { ShelfOwnerNotAUser } from './tests/shelf-owner-not-a-user'
 import { RespectStreamPath } from './tests/respect-stream-path'
@@ -455,7 +456,8 @@ async function go() {
 		new CopyBinariesConflictLocked(p4),
 		new CopyBinariesConflictAllOrNothing(p4),
 		new CopyBinariesConflictLockedOther(p4),
-		new CopyBinariesConflictStompApproval(p4)
+		new CopyBinariesConflictStompApproval(p4),
+		new TrackChangeProjection(p4)
 	]
 
 	const TARGET_TEST_DEFS: [string[], string | null][] = [

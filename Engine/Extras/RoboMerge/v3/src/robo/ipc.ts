@@ -431,7 +431,9 @@ export class IPC {
 
 	// The watchdog sends these to the query process; only an in-process web server (-noIPC) sends them here
 	private trackChange(queryObj: any, tagsObj: any): Promise<OperationReturnType> {
-		const source = this.robo.graph && {graph: this.robo.graph.graph, branchGraphs: [...this.robo.graphBots.values()].map(graphBot => graphBot.branchGraph)}
+		const graphBots = [...this.robo.graphBots.values()]
+		const source = this.robo.graph && {graph: this.robo.graph.graph, branchGraphs: graphBots.map(graphBot => graphBot.branchGraph),
+			liveStatus: () => Promise.all(graphBots.map(graphBot => graphBot.statusSnapshot()))}
 		return trackChangeRequest(source, this.ipcLogger, queryObj, tagsObj)
 	}
 

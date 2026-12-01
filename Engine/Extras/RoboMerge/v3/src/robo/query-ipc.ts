@@ -5,6 +5,7 @@ import { ContextualLogger } from '../common/logger';
 import { getRunningPerforceCommands } from '../common/perforce';
 import { RunningCommand } from './log-access';
 import { RoboArgs } from './roboargs';
+import { BranchStatus } from './status-types';
 import { applyTweakable } from './tweakables';
 
 // What the bot process and the query process tell each other through the watchdog, besides the bots' graph
@@ -44,6 +45,21 @@ export function publishQuerySettings() {
 		}
 		process.send({querySettings})
 	}
+}
+
+// A bot's branches-page status as of the end of a tick, unredacted, for Track Change to say what a pending merge
+// waits on. The watchdog keeps the latest for each bot, for a query process that restarts.
+export interface BotStatusSnapshot {
+	botname: string
+	branches: BranchStatus[]
+	takenAt: number
+	running: boolean
+	crashed: boolean
+}
+
+// From the bot process, when it has a watchdog to send to (not with -noIPC)
+export function publishBotStatus(botStatus: BotStatusSnapshot) {
+	process.send!({botStatus})
 }
 
 // In the query process: as the admin set them, or back to the deployed values

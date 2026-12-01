@@ -113,10 +113,13 @@ export const MCP_TOOLS: MCPTool[] = [
 	},
 	{
 		name: 'track_change',
-		description: 'Track a specific changelist through the RoboMerge merge graph. Shows where the CL has been integrated, where it is pending, and where it is blocked.',
+		description: 'Track a changelist through the RoboMerge merge graph: changes, the CLs it has been merged as; pending, the merges still to come as the bots would work them out, each with a state and a reason (what it waits on); statusAsOf, how old the bot status behind them is.',
 		inputSchema: {
 			type: 'object',
-			properties: {cl: clArg},
+			properties: {
+				cl: clArg,
+				projection: {type: 'string', enum: ['none', 'next', 'full'], description: 'Optional. next (the default): the merges out of the nodes the change has reached. full: also the merges after those, each with state after. none: no pending.'}
+			},
 			required: ['cl'],
 			additionalProperties: false
 		},

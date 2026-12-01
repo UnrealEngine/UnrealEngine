@@ -11,17 +11,18 @@ import { BOT_PROCESS_ARGS } from './bot-process-args';
 import { Message, OperationReturnType } from './ipc';
 import { getCallerStats, handleAsCaller } from './ipc-caller';
 import { buildQueryGraph, PublishedBranchmap, QueryGraph } from './query-graph';
-import { applyQuerySettings, QuerySettings, runningQueryProcessCommands } from './query-ipc';
+import { applyQuerySettings, BotStatusSnapshot, QuerySettings, runningQueryProcessCommands } from './query-ipc';
 import { setGlobalAnalytics } from './roboanalytics';
 import { RoboArgs } from './roboargs';
 import { trackChangeRequest } from './trackchange';
+import { forgetBranchViews } from './projection';
 
 /*************************
  * RoboMerge query process
  *
  * Answers Track Change, which can run many p4 commands and parse their output, away from the bots: its own
- * thread, heap and p4 connections. The watchdog sends it the requests, and the graph and admin settings the bot
- * process holds.
+ * thread, heap and p4 connections. The watchdog sends it the requests, and the graph, admin settings and per-tick
+ * bot status the bot process holds.
  *************************/
 
 const MEM_USAGE_INTERVAL_SECONDS = 5 * 60
@@ -51,8 +52,18 @@ if (env === 'prod' && args.sentryDsn) {
 
 let perforceReady = false
 let queryGraph: QueryGraph | null = null
+// each bot's status at the end of its latest tick, by bot name
+const botStatuses = new Map<string, BotStatusSnapshot>()
 
 function receiveBranchmaps(branchmaps: PublishedBranchmap[]) {
+	const botnames = new Set(branchmaps.map(branchmap => branchmap.botname))
+	// an edited branchspec is read again
+	forgetBranchViews(botnames)
+	for (const botname of [...botStatuses.keys()]) {
+		if (!botnames.has(botname)) {
+			botStatuses.delete(botname)
+		}
+	}
 	try {
 		queryGraph = buildQueryGraph(branchmaps, queryLogger)
 	}
@@ -66,7 +77,8 @@ async function dispatch(msg: Message): Promise<OperationReturnType> {
 	switch (msg.name) {
 		case 'trackChange': {
 			const graph = queryGraph
-			const source = perforceReady && graph ? {graph: graph.graph, branchGraphs: graph.branchGraphs} : null
+			const source = perforceReady && graph ? {graph: graph.graph, branchGraphs: graph.branchGraphs,
+				liveStatus: async () => [...botStatuses.values()]} : null
 			return trackChangeRequest(source, trackChangeLogger, msg.args![0], msg.args![1])
 		}
 		case 'getCallerStats': return getCallerStats(msg.args![0] as string | undefined)
@@ -80,9 +92,13 @@ async function dispatch(msg: Message): Promise<OperationReturnType> {
 queryLogger.setCallback((message: string) => { process.send!({logmsg: message}) })
 ContextualLogger.setStoreSink(entry => process.send!({logentry: entry}))
 
-process.on('message', async (msg: Message & {branchmaps?: PublishedBranchmap[], querySettings?: QuerySettings}) => {
+process.on('message', async (msg: Message & {branchmaps?: PublishedBranchmap[], querySettings?: QuerySettings, botStatus?: BotStatusSnapshot}) => {
 	if (msg.branchmaps) {
 		receiveBranchmaps(msg.branchmaps)
+		return
+	}
+	if (msg.botStatus) {
+		botStatuses.set(msg.botStatus.botname, msg.botStatus)
 		return
 	}
 	if (msg.querySettings) {

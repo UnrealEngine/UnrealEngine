@@ -30,6 +30,7 @@ import { TickJournal } from './tick-journal';
 import { GraphAPI } from './graph';
 import * as p4util from '../common/p4util';
 import { publishBranchmap, PublishedBranchmap } from './query-graph';
+import { BotStatusSnapshot, publishBotStatus } from './query-ipc';
 
 // probably get the gist after 2000 characters
 const MAX_ERROR_LENGTH_TO_REPORT = 2000
@@ -640,6 +641,8 @@ export class GraphBot implements BotEventHandler {
 			await this.tickUntilStopped()
 		}
 		finally {
+			// stopped or crashed: send the final status before handing off to stop()
+			await this.publishStatus()
 			this.tickLoopRunning = false
 			// stop() was called but the loop ended on a crash: nothing else will call back
 			const shutdownCb = this._shutdownCb
@@ -744,6 +747,8 @@ export class GraphBot implements BotEventHandler {
 					(bot as NodeBot).initTickJournal()
 				}
 			}
+
+			await this.publishStatus()
 
 			const duration = Date.now() - startTime;
 			if (duration < this.waitTime! && !this.tickRequested)
@@ -906,6 +911,35 @@ export class GraphBot implements BotEventHandler {
 		}
 
 		out.reportBotState(this.branchGraph.botname, status)
+	}
+
+	/** This bot's branches as the branches page builds them, before any redaction, less the Slack links */
+	async statusSnapshot(): Promise<BotStatusSnapshot> {
+		const status = new Status(new Date, '', this.botLogger)
+		const branches = await Promise.all(this.branchGraph.branches
+			.filter(branch => branch.isMonitored)
+			.map(branch => status.addBranch(branch, false)))
+		// a blockage's p4 detail (file lists, resolve output) can be large and Track Change reads none of it
+		for (const branch of branches) {
+			for (const holder of [branch, ...Object.values(branch.edges || {})] as {blockage?: {additionalInfo?: unknown}}[]) {
+				if (holder.blockage) {
+					holder.blockage = {...holder.blockage, additionalInfo: undefined}
+				}
+			}
+		}
+		return {botname: this.branchGraph.botname, branches, takenAt: Date.now(), running: this._runningBots, crashed: !!this.lastError}
+	}
+
+	// for Track Change in the query process (-noIPC answers it from the bots themselves)
+	private async publishStatus() {
+		if (process.send) {
+			try {
+				publishBotStatus(await this.statusSnapshot())
+			}
+			catch (err) {
+				this.botLogger.printException(err, 'Could not send status to the query process')
+			}
+		}
 	}
 
 	forceBranchmapUpdate() {

@@ -207,7 +207,7 @@ export async function dispatchTool(
 
 		case 'track_change':
 			return await ctx.sendMessage('trackChange',
-				[withArgs(baseQuery(ctx), args, ['cl']), tagsObject(ctx)])
+				[withArgs(baseQuery(ctx), args, ['cl', 'projection']), tagsObject(ctx)])
 
 		case 'preview':
 			return await ctx.sendMessage('preview', [String(args.cl), args.bot ?? ''])
