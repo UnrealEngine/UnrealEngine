@@ -411,7 +411,7 @@ static bool IsCompositionEnabled()
 }
 
 /** Presents the swap chain checking the return result. */
-bool FD3D11Viewport::PresentChecked(IRHICommandContext& RHICmdContext, int32 SyncInterval)
+bool FD3D11Viewport::PresentChecked(IRHICommandContext& RHICmdContext, int32 SyncInterval, const FRHIPresentArgsWithStats& PresentArgs)
 {
 	HRESULT Result = S_OK;
 	bool bNeedNativePresent = true;
@@ -426,9 +426,9 @@ bool FD3D11Viewport::PresentChecked(IRHICommandContext& RHICmdContext, int32 Syn
 	{
 		if (SwapChain.IsValid())
 		{
-			if (PresentBeginLatencyCallback)
+			if (PresentArgs.PresentBeginLatencyCallback)
 			{
-				PresentBeginLatencyCallback();
+				PresentArgs.PresentBeginLatencyCallback();
 			}
 
 			// Check if the viewport's swap chain has been invalidated by DXGI.
@@ -481,9 +481,9 @@ bool FD3D11Viewport::PresentChecked(IRHICommandContext& RHICmdContext, int32 Syn
 		}
 	}
 
-	if (PresentEndLatencyCallback)
+	if (PresentArgs.PresentEndLatencyCallback)
 	{
-		PresentEndLatencyCallback();
+		PresentArgs.PresentEndLatencyCallback();
 	}
 
 	FThreadHeartBeat::Get().PresentFrame();
@@ -546,7 +546,7 @@ bool FD3D11Viewport::PresentChecked(IRHICommandContext& RHICmdContext, int32 Syn
 }
 
 /** Blocks the CPU to synchronize with vblank by communicating with DWM. */
-void FD3D11Viewport::PresentWithVsyncDWM(IRHICommandContext& RHICmdContext)
+void FD3D11Viewport::PresentWithVsyncDWM(IRHICommandContext& RHICmdContext, const FRHIPresentArgsWithStats& PresentArgs)
 {
 #if D3D11_WITH_DWMAPI
 	LARGE_INTEGER Cycles;
@@ -622,7 +622,7 @@ void FD3D11Viewport::PresentWithVsyncDWM(IRHICommandContext& RHICmdContext)
 	}
 
 	// Present.
-	PresentChecked(RHICmdContext, /*SyncInterval=*/ 0);
+	PresentChecked(RHICmdContext, /*SyncInterval=*/ 0, PresentArgs);
 
 	// If we are forcing <= 30Hz, block the CPU an additional amount of time if needed.
 	// This second block is only needed when RefreshPercentageBeforePresent < 1.0.
@@ -677,7 +677,7 @@ void FD3D11Viewport::PresentWithVsyncDWM(IRHICommandContext& RHICmdContext)
 #endif	//D3D11_WITH_DWMAPI
 }
 
-bool FD3D11Viewport::Present(IRHICommandContext& RHICmdContext, bool bLockToVsync)
+bool FD3D11Viewport::Present(IRHICommandContext& RHICmdContext, const FRHIPresentArgsWithStats& PresentArgs)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FD3D11Viewport::Present);
 
@@ -711,16 +711,16 @@ bool FD3D11Viewport::Present(IRHICommandContext& RHICmdContext, bool bLockToVsyn
 	// When desktop composition is enabled, locking to vsync via the Present
 	// call is unreliable. Instead, communicate with the desktop window manager
 	// directly to enable vsync.
-	const bool bSyncWithDWM = bLockToVsync && !GetDesc().bFullScreen && RHIConsoleVariables::bSyncWithDWM && IsCompositionEnabled();
+	const bool bSyncWithDWM = PresentArgs.bLockToVsync && !GetDesc().bFullScreen && RHIConsoleVariables::bSyncWithDWM && IsCompositionEnabled();
 	if (bSyncWithDWM)
 	{
-		PresentWithVsyncDWM(RHICmdContext);
+		PresentWithVsyncDWM(RHICmdContext, PresentArgs);
 	}
 	else
 #endif	//D3D11_WITH_DWMAPI
 	{
 		// Present the back buffer to the viewport window.
-		bNativelyPresented = PresentChecked(RHICmdContext, bLockToVsync ? RHIGetSyncInterval() : 0);
+		bNativelyPresented = PresentChecked(RHICmdContext, PresentArgs.bLockToVsync ? RHIGetSyncInterval() : 0, PresentArgs);
 	}
 	return bNativelyPresented;
 }
@@ -837,7 +837,7 @@ void FD3D11DynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdLis
 		bool bNativelyPresented = true;
 		if (PresentArgs.bPresent)
 		{
-			bNativelyPresented = Viewport->Present(*this, PresentArgs.bLockToVsync);
+			bNativelyPresented = Viewport->Present(*this, PresentArgs);
 		}
 
 		if (bNativelyPresented)

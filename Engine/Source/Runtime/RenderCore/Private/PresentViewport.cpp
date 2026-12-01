@@ -178,15 +178,11 @@ void UE::RenderCore::PresentViewport_RenderThread(FRHICommandListImmediate& RHIC
 
 	if (Viewport)
 	{
-		RHICmdList.EnqueueLambda([CurrentFrameCounter = GFrameCounterRenderThread, Viewport](FRHICommandListImmediate& InRHICmdList)
-		{
-			Viewport->SetPresentLatencyCallbacks(
-				[CurrentFrameCounter]() { SetPresentLatencyMarkerStart(CurrentFrameCounter); },
-				[CurrentFrameCounter]() { SetPresentLatencyMarkerEnd(CurrentFrameCounter); }
-			);
-		});
+		FRHIPresentArgs PresentArgs(/*.bPresent*/ Request.bPresent, /*.bLockToVsync*/ Request.bLockToVsync);
+		PresentArgs.PresentBeginLatencyCallback = [CurrentFrameCounter = GFrameCounterRenderThread]() { SetPresentLatencyMarkerStart(CurrentFrameCounter); };
+		PresentArgs.PresentEndLatencyCallback   = [CurrentFrameCounter = GFrameCounterRenderThread]() { SetPresentLatencyMarkerEnd  (CurrentFrameCounter); };
 
-		RHICmdList.EndDrawingViewport(Viewport, FRHIPresentArgs(/*.bPresent*/ Request.bPresent, /*.bLockToVsync*/ Request.bLockToVsync));
+		RHICmdList.EndDrawingViewport(Viewport, PresentArgs);
 	}
 
 	uint32 EndTime = FPlatformTime::Cycles();

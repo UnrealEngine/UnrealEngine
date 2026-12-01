@@ -45,7 +45,7 @@ public:
 	/** Presents the swap chain. 
 	 * Returns true if Present was done by Engine.
 	 */
-	D3D11RHI_API bool Present(IRHICommandContext& RHICmdContext, bool bLockToVsync);
+	D3D11RHI_API bool Present(IRHICommandContext& RHICmdContext, const FRHIPresentArgsWithStats& PresentArgs);
 
 	// Accessors.
 	FD3D11Texture* GetBackBuffer() const { return BackBuffer; }
@@ -88,13 +88,13 @@ protected:
 	D3D11RHI_API uint32 GetSwapChainFlags();
 
 	/** Presents the frame synchronizing with DWM. */
-	D3D11RHI_API void PresentWithVsyncDWM(IRHICommandContext& RHICmdContext);
+	D3D11RHI_API void PresentWithVsyncDWM(IRHICommandContext& RHICmdContext, const FRHIPresentArgsWithStats& PresentArgs);
 
 	/**
 	 * Presents the swap chain checking the return result. 
 	 * Returns true if Present was done by Engine.
 	 */
-	D3D11RHI_API bool PresentChecked(IRHICommandContext& RHICmdContext, int32 SyncInterval);
+	D3D11RHI_API bool PresentChecked(IRHICommandContext& RHICmdContext, int32 SyncInterval, const FRHIPresentArgsWithStats& PresentArgs);
 
 	/** Enable HDR meta data transmission and set the necessary color space. Returns true if the HDR color space was set. */
 	bool EnableHDR();

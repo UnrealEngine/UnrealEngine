@@ -1004,9 +1004,9 @@ bool FWindowsD3D12Viewport::EndRendering(FD3D12CommandContextBase& ContextBase, 
 		{
 			static constexpr uint32 MaxPresentFailures = 5;
 
-			if (PresentBeginLatencyCallback)
+			if (InPresentArgs.PresentBeginLatencyCallback)
 			{
-				PresentBeginLatencyCallback();
+				InPresentArgs.PresentBeginLatencyCallback();
 			}
 
 			// Present the back buffer to the viewport window.
@@ -1040,9 +1040,9 @@ bool FWindowsD3D12Viewport::EndRendering(FD3D12CommandContextBase& ContextBase, 
 				);
 			}
 
-			if (PresentEndLatencyCallback)
+			if (InPresentArgs.PresentEndLatencyCallback)
 			{
-				PresentEndLatencyCallback();
+				InPresentArgs.PresentEndLatencyCallback();
 			}
 
 			bNativelyPresented = true;

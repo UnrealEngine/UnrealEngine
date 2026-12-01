@@ -2758,6 +2758,9 @@ struct FRHIPresentArgs
 
 	/** true if the Engine should sync the frame presentation to the display vsync*/
 	uint8 bLockToVsync : 1;
+
+	TFunction<void()> PresentBeginLatencyCallback;
+	TFunction<void()> PresentEndLatencyCallback;
 };
 
 struct FRHIPresentArgsWithStats : public FRHIPresentArgs
@@ -2956,17 +2959,8 @@ public:
 
 	virtual void IssueFrameEvent() { }
 
-	void SetPresentLatencyCallbacks(TFunction<void()>&& InBeginCallback, TFunction<void()>&& InEndCallback)
-	{
-		PresentBeginLatencyCallback = MoveTemp(InBeginCallback);
-		PresentEndLatencyCallback = MoveTemp(InEndCallback);
-	}
-
 protected:
 	RHI_API void UpdateViewportDesc(const FRHIViewportDesc& NewDesc);
-
-	TFunction<void()> PresentBeginLatencyCallback;
-	TFunction<void()> PresentEndLatencyCallback;
 
 private:
 	FRHIViewportDesc ViewportDesc;

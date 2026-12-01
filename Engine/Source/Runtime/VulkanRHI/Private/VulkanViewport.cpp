@@ -779,9 +779,9 @@ bool FVulkanViewport::Present(FVulkanCommandListContext& Context, const FRHIPres
 
 	FPlatformAtomics::AtomicStore(&LockToVsync, InPresentArgs.bLockToVsync ? 1 : 0);
 
-	if (PresentBeginLatencyCallback)
+	if (InPresentArgs.PresentBeginLatencyCallback)
 	{
-		PresentBeginLatencyCallback();
+		InPresentArgs.PresentBeginLatencyCallback();
 	}
 
 	//Transition back buffer to presentable and submit that command
@@ -912,9 +912,9 @@ bool FVulkanViewport::Present(FVulkanCommandListContext& Context, const FRHIPres
 		}
 	}
 
-	if (PresentEndLatencyCallback)
+	if (InPresentArgs.PresentEndLatencyCallback)
 	{
-		PresentEndLatencyCallback();
+		InPresentArgs.PresentEndLatencyCallback();
 	}
 
 	if (FVulkanPlatform::RequiresWaitingForFrameCompletionEvent() && !bHasCustomPresent)
