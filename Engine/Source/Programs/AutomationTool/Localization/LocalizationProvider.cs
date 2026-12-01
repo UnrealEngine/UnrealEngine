@@ -157,8 +157,15 @@ namespace EpicGames.Localization
 			public string RootWorkingDirectory;
 			public string RootLocalizationTargetDirectory;
 			public string RemoteFilenamePrefix;
+			/// <summary>Command whose arguments the provider reads its settings from. Null takes the settings below instead.</summary>
 			public BuildCommand Command;
 			public int PendingChangeList;
+			/// <summary>Suffix to upload under, when there is no <see cref="Command"/>.</summary>
+			public string LocalizationBranch;
+			/// <summary>Whether to upload every culture, when there is no <see cref="Command"/>.</summary>
+			public bool bUploadAllCultures;
+			/// <summary>Whether this is a dry run. With a <see cref="Command"/>, its -DryRun or -Preview makes it one too.</summary>
+			public bool bIsRunningDryRun;
 		};
 
 		public LocalizationProvider(LocalizationProviderArgs InArgs)
@@ -168,9 +175,19 @@ namespace EpicGames.Localization
 			Command = InArgs.Command;
 			PendingChangeList = InArgs.PendingChangeList;
 
-			LocalizationBranchName = Command.ParseParamValue("LocalizationBranch");
-			bUploadAllCultures = Command.ParseParam("UploadAllCultures");
-			bIsRunningDryRun = Command.ParseParam("DryRun") || Command.ParseParam("Preview");
+			if (Command != null)
+			{
+				LocalizationBranchName = Command.ParseParamValue("LocalizationBranch");
+				bUploadAllCultures = Command.ParseParam("UploadAllCultures");
+				// A run that is a dry run is one for its provider too, whatever the command's arguments say
+				bIsRunningDryRun = InArgs.bIsRunningDryRun || Command.ParseParam("DryRun") || Command.ParseParam("Preview");
+			}
+			else
+			{
+				LocalizationBranchName = InArgs.LocalizationBranch;
+				bUploadAllCultures = InArgs.bUploadAllCultures;
+				bIsRunningDryRun = InArgs.bIsRunningDryRun;
+			}
 		}
 
 		public virtual string GetLocalizationProviderId()

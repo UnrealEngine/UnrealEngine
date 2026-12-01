@@ -10,3 +10,6 @@ using System.Runtime.InteropServices;
 [assembly: AssemblyTitle("Localization.Automation")]
 [assembly: AssemblyDescription("")]
 [assembly: AssemblyConfiguration("")]
+
+
+[assembly: InternalsVisibleTo("AutomationTool.Tests")]
