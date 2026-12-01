@@ -3361,6 +3361,9 @@ namespace AutomationScripts
 			// Rather to exclude entirely from paks
 			public bool bExcludeFromPaks;
 
+			// Whether the chunk this rule creates (OverridePaks) makes no pak or container when no file lands in it
+			public bool bSkipIfEmpty;
+
 			// Rather to allow overriding the chunk manifest, if false will only modify loose files
 			public bool bOverrideChunkManifest;
 
@@ -3564,6 +3567,7 @@ namespace AutomationScripts
 				PakRules.Name = SectionName;
 				PakRulesConfig.TryGetValue(SectionName, "bUseExactFilePathMatch", out PakRules.bUseExactFilePathMatch);
 				PakRulesConfig.TryGetValue(SectionName, "bExcludeFromPaks", out PakRules.bExcludeFromPaks);
+				PakRulesConfig.TryGetValue(SectionName, "bSkipIfEmpty", out PakRules.bSkipIfEmpty);
 				PakRulesConfig.TryGetValue(SectionName, "bOverrideChunkManifest", out PakRules.bOverrideChunkManifest);
 				PakRulesConfig.TryGetValue(SectionName, "bDisabled", out PakRules.bDisabled);
 				PakRulesConfig.TryGetValue(SectionName, "bOnDemand", out PakRules.bOnDemand);
@@ -6009,6 +6013,12 @@ namespace AutomationScripts
 			// True when at least one file assigned to this chunk was excluded by a bExcludeFromPaks pak rule.
 			// Used to suppress empty-pak creation for non-oplog chunks whose files were all rule-excluded.
 			public bool bExcludeFromPaks;
+
+			// True when the pak rule that created this chunk asks for no pak or container while it is empty (bSkipIfEmpty).
+			public bool bSkipIfEmpty;
+
+			// The pak rule this chunk definition was made from; null for chunks not made from a rule.
+			public string RuleName;
 		}
 
 		private static void AddChunkDefinition(ConcurrentDictionary<string, ChunkDefinition> ChunkSet, ChunkDefinition OriginalChunk, string ModifiedChunkName)
@@ -6190,11 +6200,12 @@ namespace AutomationScripts
 #nullable disable
 
 		/// <summary>
-		/// True when this chunk produces no pak: an empty non-oplog chunk whose files were all excluded by a bExcludeFromPaks pak rule.
+		/// True when this empty non-oplog chunk produces no pak: its files were all excluded by a bExcludeFromPaks pak rule, or its
+		/// rule sets bSkipIfEmpty and no patch is generated (a patch pak carries the delete records of the released files).
 		/// </summary>
-		private static bool WillBeDiscarded(ChunkDefinition CD)
+		private static bool WillBeDiscarded(ChunkDefinition CD, bool bGeneratingPatch)
 		{
-			return CD.ResponseFile.Count == 0 && !CD.bFromOplog && CD.bExcludeFromPaks;
+			return CD.ResponseFile.Count == 0 && !CD.bFromOplog && (CD.bExcludeFromPaks || (CD.bSkipIfEmpty && !bGeneratingPatch));
 		}
 
 		/// <summary>
@@ -6205,7 +6216,7 @@ namespace AutomationScripts
 		/// Chunks from the chunk assignment op are left alone. IoStore takes their files' encryption flags from the op, so a key given
 		/// here would not encrypt them. The assigner keys them when it writes the op; one without a key fails the check instead.
 		/// </summary>
-		internal static void DefaultChunksToDLCEncryptionKey(IEnumerable<ChunkDefinition> Chunks, string OverrideEncryptionKeyGuid, EncryptionAndSigning.CryptoSettings PakCryptoSettings)
+		internal static void DefaultChunksToDLCEncryptionKey(IEnumerable<ChunkDefinition> Chunks, string OverrideEncryptionKeyGuid, EncryptionAndSigning.CryptoSettings PakCryptoSettings, bool bGeneratingPatch)
 		{
 			if (string.IsNullOrEmpty(OverrideEncryptionKeyGuid))
 			{
@@ -6215,7 +6226,7 @@ namespace AutomationScripts
 			bool bKeyInKeychain = FindSecondaryEncryptionKey(PakCryptoSettings, OverrideEncryptionKeyGuid) != null;
 			foreach (ChunkDefinition CD in Chunks)
 			{
-				if (WillBeDiscarded(CD) || CD.bFromOplog || !string.IsNullOrEmpty(CD.RequestedEncryptionKeyGuid) || !string.IsNullOrEmpty(CD.EncryptionKeyGuid))
+				if (WillBeDiscarded(CD, bGeneratingPatch) || CD.bFromOplog || !string.IsNullOrEmpty(CD.RequestedEncryptionKeyGuid) || !string.IsNullOrEmpty(CD.EncryptionKeyGuid))
 				{
 					continue;
 				}
@@ -6235,7 +6246,7 @@ namespace AutomationScripts
 		/// an override key (base game builds expect missing keys, see the warning in CreatePaksUsingChunkManifests) or when encryption
 		/// is skipped on purpose.
 		/// </summary>
-		internal static void VerifyDLCChunksAreEncrypted(IEnumerable<ChunkDefinition> Chunks, string OverrideEncryptionKeyGuid, bool bSkipEncryption, EncryptionAndSigning.CryptoSettings PakCryptoSettings)
+		internal static void VerifyDLCChunksAreEncrypted(IEnumerable<ChunkDefinition> Chunks, string OverrideEncryptionKeyGuid, bool bSkipEncryption, EncryptionAndSigning.CryptoSettings PakCryptoSettings, bool bGeneratingPatch)
 		{
 			if (string.IsNullOrEmpty(OverrideEncryptionKeyGuid) || bSkipEncryption)
 			{
@@ -6244,7 +6255,7 @@ namespace AutomationScripts
 
 			foreach (ChunkDefinition CD in Chunks)
 			{
-				if (WillBeDiscarded(CD))
+				if (WillBeDiscarded(CD, bGeneratingPatch))
 				{
 					continue;
 				}
@@ -6462,6 +6473,8 @@ namespace AutomationScripts
 						Chunk.EncryptionKeyGuid = bIsEncryptionKeyValid ? Rule.EncryptionKeyGuid : null;
 						Chunk.EncryptionMethod = bIsEncryptionKeyValid ? Rule.EncryptionMethod : null;
 						Chunk.bExcludeFromPaks = Rule.bExcludeFromPaks;
+						Chunk.bSkipIfEmpty = Rule.bSkipIfEmpty;
+						Chunk.RuleName = Rule.Name;
 						ChunkDefinitions.Add(Chunk);
 					}
 				}
@@ -6767,7 +6780,7 @@ namespace AutomationScripts
 			// Chunks from the legacy pakchunk lists, from pak rules and the optional and on-demand splits carry only the keys they asked
 			// for, so give them the module key. Not under -SkipEncryption, which creates the paks without keys, as the assigner does.
 			DefaultChunksToDLCEncryptionKey(ChunkDefinitions,
-				OplogChunkAssigner.GetStagingEncryptionKeyOverride(Params.DLCOverrideEncryptionKeyGuid, Params.SkipEncryption), PakCryptoSettings);
+				OplogChunkAssigner.GetStagingEncryptionKeyOverride(Params.DLCOverrideEncryptionKeyGuid, Params.SkipEncryption), PakCryptoSettings, Params.IsGeneratingPatch);
 
 			// Check for chunks that requested an encryption key that we don't have. This can happen for Epic contractors who don't have access to our keychains. Emit a warning though, just in case
 			// this somehow happens when the keychain is available
@@ -6780,12 +6793,12 @@ namespace AutomationScripts
 			}
 
 			// A DLC build with its own module key must not write a container without a key. Fail instead of shipping it unencrypted.
-			VerifyDLCChunksAreEncrypted(ChunkDefinitions, Params.DLCOverrideEncryptionKeyGuid, Params.SkipEncryption, PakCryptoSettings);
+			VerifyDLCChunksAreEncrypted(ChunkDefinitions, Params.DLCOverrideEncryptionKeyGuid, Params.SkipEncryption, PakCryptoSettings, Params.IsGeneratingPatch);
 
 			// Reconcile each chunk's cipher with the Mode recorded on its key
 			foreach (ChunkDefinition CD in ChunkDefinitions)
 			{
-				if (WillBeDiscarded(CD) || string.IsNullOrEmpty(CD.EncryptionMethod))
+				if (WillBeDiscarded(CD, Params.IsGeneratingPatch) || string.IsNullOrEmpty(CD.EncryptionMethod))
 				{
 					continue;
 				}
@@ -6810,7 +6823,7 @@ namespace AutomationScripts
 
 			foreach (ChunkDefinition CD in ChunkDefinitions)
 			{
-				if (WillBeDiscarded(CD) || !string.IsNullOrEmpty(CD.EncryptionMethod))
+				if (WillBeDiscarded(CD, Params.IsGeneratingPatch) || !string.IsNullOrEmpty(CD.EncryptionMethod))
 				{
 					continue;
 				}
@@ -6827,8 +6840,12 @@ namespace AutomationScripts
 			List<CreatePakParams> PakInputs = new List<CreatePakParams>();
 			foreach (ChunkDefinition Chunk in ChunkDefinitions)
 			{
-				if (WillBeDiscarded(Chunk))
+				if (WillBeDiscarded(Chunk, Params.IsGeneratingPatch))
 				{
+					if (Chunk.bSkipIfEmpty && !Params.IsGeneratingPatch)
+					{
+						Logger.LogInformation("Skipping empty pak chunk '{ChunkName}' (pak rule '{PakRule}' sets bSkipIfEmpty)", Chunk.ChunkName, Chunk.RuleName);
+					}
 					continue;
 				}
 
