@@ -74,6 +74,7 @@
 #include "StaticMeshOperations.h"
 #include "MaterialUtilities.h"
 #include "MaterialShared.h"
+#include "RHIShaderPlatform.h"
 #include "InstancedFoliageActor.h"
 #include "LandscapeProxy.h"
 #include "Landscape.h"
@@ -1391,6 +1392,14 @@ static void ExportMaterialPropertyTexture(const FString& BMPFilename, UMaterialI
 	FIntPoint OutSize{};
 
 	bool bIsValidProperty = FMaterialUtilities::SupportsExport(IsOpaqueBlendMode(*Material), MatProp);
+
+	// FExportMaterialProxy dereferences this resource, which is missing e.g. under -nullrhi
+	if (bIsValidProperty && !Material->GetMaterialResource(GMaxRHIShaderPlatform))
+	{
+		UE_LOGF(LogEditorExporters, Warning, "Cannot bake material %ls because it has no valid resource.", *Material->GetName());
+		bIsValidProperty = false;
+	}
+
 	if (bIsValidProperty)
 	{
 		FMeshData MeshSettings;
