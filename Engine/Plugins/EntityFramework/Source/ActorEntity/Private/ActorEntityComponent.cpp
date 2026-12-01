@@ -13,6 +13,7 @@
 #include "Net/UnrealNetwork.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ReplicationEntityComponent.h"
+#include "SceneGraph.transform_bridge_origin.gen.h"
 #include "TransformEntityComponent.h"
 #include "UObject/CoreNet.h"
 
@@ -299,6 +300,48 @@ void UActorEntityComponent::SetRemoveEntityOnDestruction(bool bInRemoveEntityOnD
 {
 	bRemoveEntityOnDestruction = bInRemoveEntityOnDestruction;
 	MARK_PROPERTY_DIRTY_FROM_NAME(UActorEntityComponent, bRemoveEntityOnDestruction, this);
+}
+
+TOptional<Etransform_bridge_origin> UActorEntityComponent::GetReplicatedDefaultTransformOrigin() const
+{
+	switch (DefaultTransformOrigin)
+	{
+	case EReplicatedTransformBridgeOrigin::Center:
+		return Etransform_bridge_origin::Center;
+	case EReplicatedTransformBridgeOrigin::Ground:
+		return Etransform_bridge_origin::Ground;
+	case EReplicatedTransformBridgeOrigin::Unset:
+	default:
+		return TOptional<Etransform_bridge_origin>();
+	}
+}
+
+void UActorEntityComponent::SetReplicatedDefaultTransformOrigin(Etransform_bridge_origin Origin)
+{
+	EReplicatedTransformBridgeOrigin NewOrigin = EReplicatedTransformBridgeOrigin::Unset;
+	switch (Origin)
+	{
+	case Etransform_bridge_origin::Center:
+		NewOrigin = EReplicatedTransformBridgeOrigin::Center;
+		break;
+	case Etransform_bridge_origin::Ground:
+		NewOrigin = EReplicatedTransformBridgeOrigin::Ground;
+		break;
+	default:
+		ensureMsgf(false, TEXT("Unhandled Etransform_bridge_origin value: %u"), static_cast<uint8>(Origin));
+		return;
+	}
+
+	if (DefaultTransformOrigin != NewOrigin)
+	{
+		DefaultTransformOrigin = NewOrigin;
+		MARK_PROPERTY_DIRTY_FROM_NAME(UActorEntityComponent, DefaultTransformOrigin, this);
+	}
+}
+
+void UActorEntityComponent::OnRep_DefaultTransformOrigin()
+{
+	OnDefaultTransformOriginChanged.Broadcast();
 }
 
 #if WITH_EDITOR
@@ -648,6 +691,7 @@ void UActorEntityComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>
 	SharedParams.bIsPushBased = true;
 
 	DOREPLIFETIME_WITH_PARAMS_FAST(UActorEntityComponent, bIsActorStateAuthoritative, SharedParams);
+	DOREPLIFETIME_WITH_PARAMS_FAST(UActorEntityComponent, DefaultTransformOrigin, SharedParams);
 	DOREPLIFETIME_WITH_PARAMS_FAST(UActorEntityComponent, EntityMappingArray, SharedParams);
 	DOREPLIFETIME_WITH_PARAMS_FAST(UActorEntityComponent, bRemoveEntityOnDestruction, SharedParams);
 }

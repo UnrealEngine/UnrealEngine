@@ -20,6 +20,16 @@ namespace verse
 	class entity;
 }
 
+enum class Etransform_bridge_origin : uint8;
+
+UENUM()
+enum class EReplicatedTransformBridgeOrigin : uint8
+{
+	Unset,
+	Center,
+	Ground,
+};
+
 USTRUCT()
 struct FActorEntityMappingArrayItem : public FFastArraySerializerItem
 {
@@ -110,6 +120,10 @@ public:
 	
 	ACTORENTITY_API void SetRemoveEntityOnDestruction(bool bInRemoveEntityOnDestruction);
 
+	ACTORENTITY_API TOptional<Etransform_bridge_origin> GetReplicatedDefaultTransformOrigin() const;
+	void SetReplicatedDefaultTransformOrigin(Etransform_bridge_origin Origin);
+	FSimpleMulticastDelegate OnDefaultTransformOriginChanged;
+
 	void RemoveBridgesForOwner(const TWeakObjectPtr<const UObject>& Owner);
 	bool IsDestroyingTransformBridges() const
 	{
@@ -137,9 +151,15 @@ private:
 	bool HasAuthority() const;
 	void OnEntityReplicatedAdd(TNotNull<verse::entity*> Entity, TNotNull<UObject*> Object);
 
-	// Declared before EntityMappingArray so clients receive it before the root mapping creates and binds the bridges.
+	UFUNCTION()
+	void OnRep_DefaultTransformOrigin();
+
+	// Declared before EntityMappingArray so clients receive them before the root mapping creates and binds the bridges.
 	UPROPERTY(Replicated)
 	bool bIsActorStateAuthoritative = true;
+
+	UPROPERTY(ReplicatedUsing = OnRep_DefaultTransformOrigin)
+	EReplicatedTransformBridgeOrigin DefaultTransformOrigin = EReplicatedTransformBridgeOrigin::Unset;
 
 	UPROPERTY(Replicated)
 	bool bRemoveEntityOnDestruction = true;

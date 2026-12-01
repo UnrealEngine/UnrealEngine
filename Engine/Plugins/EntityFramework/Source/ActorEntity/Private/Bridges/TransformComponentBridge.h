@@ -46,15 +46,16 @@ private:
 	void OnEntityComponentTransformChanged();
 	void OnActorComponentTransformChanged(USceneComponent* SceneComponent, EUpdateTransformFlags UpdateTransformFlags = EUpdateTransformFlags::None, ETeleportType Teleport = ETeleportType::None);
 	void OnCapsuleSizeChanged(UCapsuleComponent& CapsuleComponent);
+	void RefreshTransformOrigin();
 
-	/** Recomputes how far the entity transform sits from the actor transform, from the origin picked by FindTransformOrigin. */
-	void RefreshTransformOffset();
+	/** Recomputes how far the entity transform sits from the actor transform, from the origin picked by FindTransformOrigin. Returns true if TransformOffset changed. */
+	bool RefreshTransformOffset();
 
 	/**
 	 * Uses the origin selected by the entity through transform_bridge_offset_interface.
-	 * If the entity doesn't select one, uses UActorEntitySubsystem::GetDefaultTransformOrigin.
+	 * If the entity doesn't select one, uses the server's replicated default origin when available, or UActorEntitySubsystem::GetDefaultTransformOrigin.
 	 */
-	Etransform_bridge_origin FindTransformOrigin(const AActor& Actor) const;
+	Etransform_bridge_origin FindTransformOrigin(const AActor& Actor, const USceneComponent& BoundSceneComponent) const;
 
 	// The entity transform was written since the bridge last synced the two sides, and the bound push hasn't applied it yet.
 	bool HasPendingEntityWrite() const;

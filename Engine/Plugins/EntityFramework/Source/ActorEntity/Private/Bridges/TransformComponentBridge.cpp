@@ -34,6 +34,11 @@ static FAutoConsoleVariableRef CVarPreservePendingEntityWrites(TEXT("ActorEntity
 	TEXT("and a push that moves a pawn root driven by its current movement component farther than its velocity and bounds explain lands as a teleport."),
 	ECVF_Default);
 
+static bool CVar_ReplicateDefaultTransformOrigin = true;
+static FAutoConsoleVariableRef CVarReplicateDefaultTransformOrigin(TEXT("ActorEntity.TransformBridge.ReplicateDefaultOrigin"), CVar_ReplicateDefaultTransformOrigin,
+	TEXT("Replicate the authority's resolved default transform bridge origin on UActorEntityComponent so clients do not diverge from the server when local lookup state is not ready yet."),
+	ECVF_Default);
+
 FTransformComponentBridge::~FTransformComponentBridge()
 {
 	UnBind();
@@ -117,6 +122,8 @@ void FTransformComponentBridge::Bind()
 		{
 			CapsuleComponent->OnCapsuleSizeChanged.AddSP(this, &FTransformComponentBridge::OnCapsuleSizeChanged);
 		}
+
+		InteropComponent->OnDefaultTransformOriginChanged.AddSP(this, &FTransformComponentBridge::RefreshTransformOrigin);
 
 		if (CVar_AllowEntityToActorOnClient || (Actor && Actor->HasAuthority()))
 		{
@@ -229,6 +236,11 @@ void FTransformComponentBridge::UnBindInternal()
 		}
 	}
 
+	if (UActorEntityComponent* OwnerComponent = BindingOwner.GetEvenIfUnreachable())
+	{
+		OwnerComponent->OnDefaultTransformOriginChanged.RemoveAll(this);
+	}
+
 	if (UExecutionSubsystem* ExecutionSubSystem = UExecutionSubsystem::Get())
 	{
 		ExecutionSubSystem->GetManager().Unregister(UpdateTransformConnector);
@@ -322,37 +334,43 @@ void FTransformComponentBridge::OnActorComponentTransformChanged(USceneComponent
 
 void FTransformComponentBridge::OnCapsuleSizeChanged(UCapsuleComponent& CapsuleComponent)
 {
-	const uint64 Binding = TransformBridgeBinding;
-	if (IsCurrentBinding(Binding))
-	{
-		RefreshTransformOffset();
-
-		// A resize doesn't move the component, so push the new offset now rather than on the next transform update.
-		if (IsCurrentBinding(Binding))
-		{
-			OnActorComponentTransformChanged(&CapsuleComponent);
-		}
-	}
+	RefreshTransformOrigin();
 }
 
-void FTransformComponentBridge::RefreshTransformOffset()
+void FTransformComponentBridge::RefreshTransformOrigin()
 {
 	const uint64 Binding = TransformBridgeBinding;
 	if (!IsCurrentBinding(Binding))
 	{
 		return;
 	}
+
+	const bool bOffsetChanged = RefreshTransformOffset();
+	if (bOffsetChanged && IsCurrentBinding(Binding))
+	{
+		// Neither a capsule resize nor a replicated origin change moves the scene component, so push the new offset now.
+		OnActorComponentTransformChanged(SceneComponent.Get());
+	}
+}
+
+bool FTransformComponentBridge::RefreshTransformOffset()
+{
+	const uint64 Binding = TransformBridgeBinding;
+	if (!IsCurrentBinding(Binding))
+	{
+		return false;
+	}
 	USceneComponent* LocalSceneComponent = SceneComponent.Get();
 	AActor* Actor = LocalSceneComponent->GetOwner();
 	if (!IsValid(Actor))
 	{
-		return;
+		return false;
 	}
 
-	const Etransform_bridge_origin Origin = FindTransformOrigin(*Actor);
+	const Etransform_bridge_origin Origin = FindTransformOrigin(*Actor, *LocalSceneComponent);
 	if (!IsCurrentBinding(Binding) || !IsValid(Actor))
 	{
-		return;
+		return false;
 	}
 	FVector NewOffset = FVector::ZeroVector;
 	if (Origin == Etransform_bridge_origin::Ground)
@@ -372,10 +390,12 @@ void FTransformComponentBridge::RefreshTransformOffset()
 	}
 
 	// GetTransformOrigin may run Verse code; an old invocation must not overwrite a replacement binding's offset.
-	if (IsCurrentBinding(Binding))
+	if (IsCurrentBinding(Binding) && TransformOffset != NewOffset)
 	{
 		TransformOffset = NewOffset;
+		return true;
 	}
+	return false;
 }
 
 bool FTransformComponentBridge::HasPendingEntityWrite() const
@@ -388,7 +408,7 @@ uint64 FTransformComponentBridge::GetEntitySignalSerial() const
 	return FExecutionManager::Get().GetSignalSerial(TransformComponent->GetTransformChangedConnector());
 }
 
-Etransform_bridge_origin FTransformComponentBridge::FindTransformOrigin(const AActor& Actor) const
+Etransform_bridge_origin FTransformComponentBridge::FindTransformOrigin(const AActor& Actor, const USceneComponent& BoundSceneComponent) const
 {
 	const uint64 Binding = TransformBridgeBinding;
 	verse::transform_component* LocalTransformComponent = TransformComponent.Get();
@@ -413,10 +433,30 @@ Etransform_bridge_origin FTransformComponentBridge::FindTransformOrigin(const AA
 		}
 	}
 
-	if (const UActorEntitySubsystem* ActorEntitySubsystem = UActorEntitySubsystem::Get(&Actor))
+	UActorEntityComponent* InteropComponent = TransformBridgeOwner.Get();
+	const bool bMatchesRootActorComponent = CVar_ReplicateDefaultTransformOrigin
+		&& InteropComponent != nullptr
+		&& InteropComponent->GetOwner() == &Actor
+		&& Actor.GetRootComponent() == &BoundSceneComponent;
+
+	if (bMatchesRootActorComponent && !Actor.HasAuthority())
 	{
-		return ActorEntitySubsystem->GetDefaultTransformOrigin(&Actor);
+		if (const TOptional<Etransform_bridge_origin> ReplicatedOrigin = InteropComponent->GetReplicatedDefaultTransformOrigin())
+		{
+			return *ReplicatedOrigin;
+		}
 	}
 
-	return Etransform_bridge_origin::Center;
+	Etransform_bridge_origin DefaultOrigin = Etransform_bridge_origin::Center;
+	if (const UActorEntitySubsystem* ActorEntitySubsystem = UActorEntitySubsystem::Get(&Actor))
+	{
+		DefaultOrigin = ActorEntitySubsystem->GetDefaultTransformOrigin(&Actor);
+	}
+
+	if (bMatchesRootActorComponent && Actor.HasAuthority() && IsCurrentBinding(Binding))
+	{
+		InteropComponent->SetReplicatedDefaultTransformOrigin(DefaultOrigin);
+	}
+
+	return DefaultOrigin;
 }
