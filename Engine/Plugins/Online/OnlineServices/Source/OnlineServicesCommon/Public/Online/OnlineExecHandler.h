@@ -263,6 +263,19 @@ public:\
 
 inline bool ParseOnlineExecParams(const TCHAR*& Cmd, FString& Value, IOnlineServices* Services)
 {
+	while (FChar::IsWhitespace(*Cmd))
+	{
+		Cmd++;
+	}
+
+	// FParse::Token treats an empty result as failure, so accept an explicitly quoted empty string here
+	if (Cmd[0] == TEXT('"') && Cmd[1] == TEXT('"'))
+	{
+		Cmd += 2;
+		Value.Reset();
+		return true;
+	}
+
 	if (!FParse::Token(Cmd, Value, true))
 	{
 		return false;

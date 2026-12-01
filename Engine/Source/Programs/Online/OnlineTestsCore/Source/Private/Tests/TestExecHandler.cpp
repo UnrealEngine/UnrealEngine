@@ -336,6 +336,33 @@ EH_ERROR_TEST_CASE("Test conplex object parsing")
 
 }
 
+EH_ERROR_TEST_CASE("Confirm empty quoted strings are parsed")
+{
+	const TCHAR* Cmd = TEXT("\"\" 5 [a \"\" b] {7 true \"\"}");
+	FString EmptyString = TEXT("NotEmpty");
+	int32 Number = 0;
+	TArray<FString> StringArr;
+	FTestObjectStruct Object;
+
+	CHECK(UE::Online::Private::ParseOnlineExecParams(Cmd, EmptyString));
+	CHECK(UE::Online::Private::ParseOnlineExecParams(Cmd, Number));
+	CHECK(UE::Online::Private::ParseOnlineExecParams(Cmd, StringArr));
+	CHECK(UE::Online::Private::ParseOnlineExecParams(Cmd, Object));
+
+	CHECK(EmptyString.IsEmpty());
+	CHECK(Number == 5);
+	CHECK(StringArr.Num() == 3);
+	if (StringArr.Num() == 3)
+	{
+		CHECK(StringArr[0].Equals(TEXT("a")));
+		CHECK(StringArr[1].IsEmpty());
+		CHECK(StringArr[2].Equals(TEXT("b")));
+	}
+	CHECK(Object.Number == 7);
+	CHECK(Object.BooleanVal == true);
+	CHECK(Object.StringVal.IsEmpty());
+}
+
 ONLINE_TEST_CASE("Test new account ID support working", EH_ERROR_TAG)
 {
 	FAccountId Id;
