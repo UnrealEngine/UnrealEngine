@@ -3301,29 +3301,8 @@ bool UMoverComponent::MakeAndQueueLayeredMove(const TSubclassOf<ULayeredMoveLogi
 
 	if (FoundMoveLogic)
 	{
-		const UScriptStruct* InstancedDataType = FoundMoveLogic->GetInstancedDataType();
-		if (InstancedDataType && InstancedDataType->IsChildOf(FLayeredMoveInstancedData::StaticStruct()))
-		{
-			TCheckedObjPtr<UScriptStruct> DataStructType = FoundMoveLogic->GetInstancedDataType();
-			FLayeredMoveInstancedData* NewMove = (FLayeredMoveInstancedData*)FMemory::Malloc(DataStructType->GetCppStructOps()->GetSize());
-			DataStructType->InitializeStruct(NewMove);
-
-			struct FAllocatedLayeredMoveDataDeleter
-			{
-				FORCEINLINE void operator()(FLayeredMoveInstancedData* MoveData) const
-				{
-					check(MoveData);
-					UScriptStruct* ScriptStruct = MoveData->GetScriptStruct();
-					check(ScriptStruct);
-					ScriptStruct->DestroyStruct(MoveData);
-					FMemory::Free(MoveData);
-				}
-			};
-				
-			QueuedInstancedData = TSharedRef<FLayeredMoveInstancedData>(NewMove, FAllocatedLayeredMoveDataDeleter());
-			QueuedInstancedData->ActivateFromContext(ActivationParams);
-		}
-		else
+		QueuedInstancedData = FoundMoveLogic->CreateInstancedData(ActivationParams);
+		if (!QueuedInstancedData)
 		{
 			UE_LOGF(LogMover, Warning, "%ls activation was queued on %ls but the move was NOT queued since it did not have valid data. InstancedDataStructType on Move Logic needs to be a FLayeredMoveInstancedData or child struct of.",
 				*MoveLogicClass->GetName(),

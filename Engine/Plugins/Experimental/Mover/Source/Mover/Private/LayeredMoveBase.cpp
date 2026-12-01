@@ -48,6 +48,39 @@ ULayeredMoveLogic::ULayeredMoveLogic()
 {
 }
 
+TSharedPtr<FLayeredMoveInstancedData> ULayeredMoveLogic::CreateInstancedData(const FLayeredMoveActivationParams* ActivationParams) const
+{
+	const UScriptStruct* DataStructType = InstancedDataStructType;
+	if (!DataStructType || !DataStructType->IsChildOf(FLayeredMoveInstancedData::StaticStruct()))
+	{
+		return nullptr;
+	}
+
+	FLayeredMoveInstancedData* NewMoveData = (FLayeredMoveInstancedData*)FMemory::Malloc(DataStructType->GetCppStructOps()->GetSize());
+	DataStructType->InitializeStruct(NewMoveData);
+
+	struct FAllocatedLayeredMoveDataDeleter
+	{
+		FORCEINLINE void operator()(FLayeredMoveInstancedData* MoveData) const
+		{
+			check(MoveData);
+			UScriptStruct* ScriptStruct = MoveData->GetScriptStruct();
+			check(ScriptStruct);
+			ScriptStruct->DestroyStruct(MoveData);
+			FMemory::Free(MoveData);
+		}
+	};
+
+	TSharedPtr<FLayeredMoveInstancedData> InstancedData = TSharedRef<FLayeredMoveInstancedData>(NewMoveData, FAllocatedLayeredMoveDataDeleter());
+
+	// Before ActivateFromContext, so params that carry a duration still override it. Activations queued without params
+	// (e.g. Queue Layered Move Activation) would otherwise keep the data's -1 default and never end.
+	InstancedData->DurationMs = DefaultDurationMs;
+	InstancedData->ActivateFromContext(ActivationParams);
+
+	return InstancedData;
+}
+
 bool ULayeredMoveLogic::IsFinished_Implementation(const FMoverTimeStep& TimeStep, const UMoverBlackboard* SimBlackboard)
 {
 	const FLayeredMoveInstancedData& ExecData = AccessExecutionMoveData();

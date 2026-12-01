@@ -415,9 +415,9 @@ void FLayeredMoveInstanceGroup::FlushMoveArrays(const FMoverTimeStep& TimeStep, 
 }
 
 TArray<TSharedPtr<FLayeredMoveInstance>> FLayeredMoveInstanceGroup::GenerateActiveMoves_Async(
-	const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard)
+	const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, bool bRemoveFinishedMoves)
 {
-	FlushMoveArrays(TimeStep, SimBlackboard, /* bIsAsync = */ true);
+	FlushMoveArrays(TimeStep, SimBlackboard, /* bIsAsync = */ true, bRemoveFinishedMoves);
 	return ActiveMoves.FilterByPredicate([](const TSharedPtr<FLayeredMoveInstance>& Move)
 	{
 		return Move.IsValid() && Move->HasLogicObject() && Move->GetLogicObject()->SupportsAsync();

@@ -569,9 +569,9 @@ namespace UE::ChaosMover
 		const int32 MaxConsecutiveFullRefundedSubsteps = GetDefault<UMoverDeveloperSettings>()->MaxTimesToRefundSubstep;
 		int32 NumConsecutiveFullRefundedSubsteps = 0;
 
-		// A substep whose time was fully refunded (e.g. by a transition) is re-run from the same sim time. Instanced modifiers started
-		// in it, like a zero-duration modifier, would test as finished against their own start time on the re-run, so their removal is
-		// deferred to the next substep that starts later; and their preferred mode, already proposed at this time, isn't proposed again.
+		// A substep whose time was fully refunded (e.g. by a transition) is re-run from the same sim time. Layered moves and instanced
+		// modifiers started in it, like a single-tick launch, would test as finished against their own start time on the re-run, so their
+		// removal is deferred to the next substep that starts later; and their preferred mode, already proposed at this time, isn't proposed again.
 		bool bIsFirstRunOfSubstep = true;
 
 		float TotalUsedMs = 0.0f;
@@ -718,7 +718,7 @@ namespace UE::ChaosMover
 			bool bHasLayeredMoveContributions = false;
 			MovementMixer.ResetMixerState();
 
-			TArray<TSharedPtr<FLayeredMoveBase>> ActiveMoves = CurrentLayeredMoves.GenerateActiveMoves_Async(SubTimeStep, SimBlackboard);
+			TArray<TSharedPtr<FLayeredMoveBase>> ActiveMoves = CurrentLayeredMoves.GenerateActiveMoves_Async(SubTimeStep, SimBlackboard, /* bRemoveFinishedMoves = */ bIsFirstRunOfSubstep);
 
 			// Tick and accumulate all active moves
 			// Gather all proposed moves and distill this into a cumulative movement report. May include separate additive vs override moves.
@@ -730,8 +730,10 @@ namespace UE::ChaosMover
 
 				if (ActiveMove->GenerateMove_Async(WorkingSubstepStartData, SubTimeStep, SimBlackboard, MoveStep))
 				{
-					// If this active move is already past it's first tick we don't need to set the preferred mode again
-					if (ActiveMove->StartSimTimeMs < SubTimeStep.BaseSimTimeMs)
+					// If this active move is already past it's first tick we don't need to set the preferred mode again.
+					// Nor when re-running a fully refunded substep: it was already proposed at this time, and whatever refunded the
+					// substep (e.g. a transition) may have left that mode on purpose.
+					if (ActiveMove->StartSimTimeMs < SubTimeStep.BaseSimTimeMs || !bIsFirstRunOfSubstep)
 					{
 						MoveStep.PreferredMode = NAME_None;
 					}
@@ -751,7 +753,7 @@ namespace UE::ChaosMover
 
 			// Tick and accumulate all active instanced layered moves
 			FLayeredMoveInstanceGroup& CurrentLayeredMoveInstances = OutputState.SyncState.LayeredMoveInstances;
-			TArray<TSharedPtr<FLayeredMoveInstance>> ActiveMoveInstances = CurrentLayeredMoveInstances.GenerateActiveMoves_Async(SubTimeStep, SimBlackboard);
+			TArray<TSharedPtr<FLayeredMoveInstance>> ActiveMoveInstances = CurrentLayeredMoveInstances.GenerateActiveMoves_Async(SubTimeStep, SimBlackboard, /* bRemoveFinishedMoves = */ bIsFirstRunOfSubstep);
 			for (TSharedPtr<FLayeredMoveInstance>& ActiveMoveInstance : ActiveMoveInstances)
 			{
 				FProposedMove MoveStep;
@@ -759,8 +761,8 @@ namespace UE::ChaosMover
 
 				if (ActiveMoveInstance->GenerateMove_Async(WorkingSubstepStartData, SubTimeStep, SimBlackboard, MoveStep))
 				{
-					// If this active move is already past its first tick we don't need to set the preferred mode again
-					if (ActiveMoveInstance->GetStartingTimeMs() < SubTimeStep.BaseSimTimeMs)
+					// As for the legacy moves above, nor when re-running a fully refunded substep
+					if (ActiveMoveInstance->GetStartingTimeMs() < SubTimeStep.BaseSimTimeMs || !bIsFirstRunOfSubstep)
 					{
 						MoveStep.PreferredMode = NAME_None;
 					}

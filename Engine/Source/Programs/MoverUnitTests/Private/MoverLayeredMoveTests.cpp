@@ -6,6 +6,7 @@
 #include "MoverTestBackendLiaison.h"
 #include "MoverTestLayeredMoves.h"
 #include "MoverTestObject.h"
+#include "DefaultMovementSet/LayeredMoves/LaunchMove.h"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -735,3 +736,80 @@ TEST_CASE("Mover::Workflow::LayeredMoveInstanceGroupCopiesAreIndependent", "[Mov
 
 	Logic->MarkAsGarbage();
 }
+
+TEST_CASE("Mover::Workflow::LayeredMoveInstancedDataUsesLogicDefaultDuration", "[Mover][Workflow][LayeredMove]")
+{
+	// Launch logic declares a one-tick default; without params (Queue Layered Move Activation) the data must adopt it.
+	const ULaunchMoveLogic* LaunchLogic = GetDefault<ULaunchMoveLogic>();
+	const TSharedPtr<FLayeredMoveInstancedData> NoParamsData = LaunchLogic->CreateInstancedData(nullptr);
+	CHECK(NoParamsData.IsValid());
+	if (NoParamsData)
+	{
+		CHECK(NoParamsData->GetScriptStruct() == FLaunchMoveData::StaticStruct());
+		CHECK(NoParamsData->DurationMs == 0.0);
+	}
+
+	// Params that carry a duration override the default.
+	FLaunchMoveActivationParams Params;
+	Params.DurationMs = 250.0;
+	Params.LaunchVelocity = FVector(100.0, 0.0, 0.0);
+	const TSharedPtr<FLayeredMoveInstancedData> ParamsData = LaunchLogic->CreateInstancedData(&Params);
+	CHECK(ParamsData.IsValid());
+	if (ParamsData)
+	{
+		CHECK(ParamsData->DurationMs == 250.0);
+		CHECK(static_cast<const FLaunchMoveData&>(*ParamsData).LaunchVelocity.Equals(FVector(100.0, 0.0, 0.0)));
+	}
+
+	// Logic that doesn't declare a default keeps the data's "ended manually" duration.
+	const TSharedPtr<FLayeredMoveInstancedData> UnsetDefaultData = GetDefault<UTestLayeredMoveLogic>()->CreateInstancedData(nullptr);
+	CHECK(UnsetDefaultData.IsValid());
+	if (UnsetDefaultData)
+	{
+		CHECK(UnsetDefaultData->DurationMs < 0.0);
+	}
+
+	// A data type that isn't layered move data is refused.
+	UTestLayeredMoveLogic* BadDataLogic = NewObject<UTestLayeredMoveLogic>();
+	BadDataLogic->SetInstancedDataType(TBaseStructure<FVector>::Get());
+	CHECK(!BadDataLogic->CreateInstancedData(nullptr).IsValid());
+	BadDataLogic->MarkAsGarbage();
+}
+
+TEST_CASE("Mover::Workflow::LaunchMoveQueuedWithoutParamsEnds", "[Mover][Workflow][LayeredMove]")
+{
+	UMoverTestObject* TestObj = NewObject<UMoverTestObject>();
+	REQUIRE(TestObj != nullptr);
+
+	UMoverTestBackendLiaison* Liaison = NewObject<UMoverTestBackendLiaison>();
+	REQUIRE(Liaison != nullptr);
+	Liaison->Initialize(TestObj);
+
+	UMoverSimulation* Sim = TestObj->GetSimulation();
+	CHECK(Sim != nullptr);
+	if (Sim)
+	{
+		ULaunchMoveLogic* Logic = NewObject<ULaunchMoveLogic>(TestObj);
+		Sim->RegisterMoveLogicObject(Logic);
+
+		// Queued the way UMoverComponent::QueueLayeredMoveActivation queues it: data created without activation params.
+		const TSharedPtr<FLayeredMoveInstancedData> MoveData = Logic->CreateInstancedData(nullptr);
+		CHECK(MoveData.IsValid());
+		if (MoveData)
+		{
+			Sim->QueueLayeredMoveInstance(MakeShared<FLayeredMoveInstance>(MoveData.ToSharedRef(), ULaunchMoveLogic::StaticClass()));
+		}
+
+		Liaison->Tick(0.1f);
+		CHECK(TestObj->LastSyncState.LayeredMoveInstances.FindActiveMove<ULaunchMoveLogic>() != nullptr);
+
+		// A zero duration ticks once; a move that never ended would still be active (and overriding velocity) here.
+		Liaison->Tick(0.1f);
+		CHECK(TestObj->LastSyncState.LayeredMoveInstances.FindActiveMove<ULaunchMoveLogic>() == nullptr);
+	}
+
+	Liaison->Uninitialize();
+	Liaison->MarkAsGarbage();
+	TestObj->MarkAsGarbage();
+}
+

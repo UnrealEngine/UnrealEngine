@@ -147,6 +147,13 @@ public:
 	EMoveMixMode GetMixMode() const { return MixMode; }
 	uint8 GetPriority() const { return Priority; }
 
+	/**
+	 * Creates the instanced data for one activation of this logic: data of InstancedDataStructType whose DurationMs starts
+	 * at DefaultDurationMs, then initialized from ActivationParams (which may be null, and may override the duration).
+	 * @return Null if InstancedDataStructType isn't FLayeredMoveInstancedData or a child of it.
+	 */
+	UE_API TSharedPtr<FLayeredMoveInstancedData> CreateInstancedData(const FLayeredMoveActivationParams* ActivationParams) const;
+
 	// Helper function for validating move data when passing data and logic to/from BP
 	static bool ValidateMoveDataGetSet(const UObject* ObjectValidatingData, const ULayeredMoveLogic* MoveLogic, const FStructProperty* MoveDataProperty, const uint8* MoveDataPtr, FFrame& StackFrame);
 

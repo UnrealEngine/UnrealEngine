@@ -177,10 +177,10 @@ TArray<TSharedPtr<FLayeredMoveBase>> FLayeredMoveGroup::GenerateActiveMoves(cons
 	return ActiveLayeredMoves;
 }
 
-TArray<TSharedPtr<FLayeredMoveBase>> FLayeredMoveGroup::GenerateActiveMoves_Async(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard)
+TArray<TSharedPtr<FLayeredMoveBase>> FLayeredMoveGroup::GenerateActiveMoves_Async(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, bool bRemoveFinishedMoves)
 {
 	const FMoverSimContext AsyncSimContext;
-	FlushMoveArrays(AsyncSimContext, SimBlackboard, TimeStep.ToStartTime(), /* bIsAsync = */ true);
+	FlushMoveArrays(AsyncSimContext, SimBlackboard, TimeStep.ToStartTime(), /* bIsAsync = */ true, bRemoveFinishedMoves);
 	return ActiveLayeredMoves;
 }
 

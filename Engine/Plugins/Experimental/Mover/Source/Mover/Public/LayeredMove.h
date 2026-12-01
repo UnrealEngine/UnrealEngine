@@ -238,7 +238,7 @@ struct FLayeredMoveGroup
 	// Pass bRemoveFinishedMoves = false when re-running a substep whose time was fully refunded (e.g. by a mode transition): moves that
 	// expire after this frame's contribution would otherwise be removed before they could contribute to the re-run.
 	UE_API TArray<TSharedPtr<FLayeredMoveBase>> GenerateActiveMoves(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, bool bRemoveFinishedMoves = true);
-	UE_API TArray<TSharedPtr<FLayeredMoveBase>> GenerateActiveMoves_Async(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard);
+	UE_API TArray<TSharedPtr<FLayeredMoveBase>> GenerateActiveMoves_Async(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, bool bRemoveFinishedMoves = true);
 
 	/** Serialize all moves and their states for this group */
 	UE_API void NetSerialize(FArchive& Ar, uint8 MaxNumMovesToSerialize = MAX_uint8);

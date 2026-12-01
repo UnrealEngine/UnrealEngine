@@ -111,7 +111,7 @@ struct FLayeredMoveInstanceGroup
 	UE_API void FlushMoveArrays(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, bool bIsAsync = false, bool bRemoveFinishedMoves = true);
 
 	// Flushes move arrays using async start/end calls, then returns only moves whose logic SupportsAsync()
-	UE_API TArray<TSharedPtr<FLayeredMoveInstance>> GenerateActiveMoves_Async(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard);
+	UE_API TArray<TSharedPtr<FLayeredMoveInstance>> GenerateActiveMoves_Async(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, bool bRemoveFinishedMoves = true);
 	
 protected:
 	// Helper function for gathering any residual velocity settings from layered moves that just ended

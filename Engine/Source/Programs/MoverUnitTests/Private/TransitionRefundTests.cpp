@@ -305,8 +305,8 @@ TEST_CASE("Mover::TransitionRefund::LayeredMove::GroupRemovesFinishedMovesOnlyWh
 {
 	using namespace UE::Mover::Test::TransitionRefund;
 
-	enum class EFlush : int32 { KeepFinished, RemoveFinished, DefaultArgument, Async };
-	const EFlush Flush = GENERATE(EFlush::KeepFinished, EFlush::RemoveFinished, EFlush::DefaultArgument, EFlush::Async);
+	enum class EFlush : int32 { KeepFinished, RemoveFinished, DefaultArgument, Async, AsyncKeepFinished };
+	const EFlush Flush = GENERATE(EFlush::KeepFinished, EFlush::RemoveFinished, EFlush::DefaultArgument, EFlush::Async, EFlush::AsyncKeepFinished);
 	// A single-tick move flushed again at its start time, and a timed move flushed exactly at its end time. Keeping finished moves
 	// only spares the first: one started earlier can only be finished at the re-run time if it was ended or finished itself already.
 	const float DurationMs = GENERATE(0.0f, 100.0f);
@@ -343,9 +343,11 @@ TEST_CASE("Mover::TransitionRefund::LayeredMove::GroupRemovesFinishedMovesOnlyWh
 	case EFlush::RemoveFinished:	Active = Group.GenerateActiveMoves(SimContext, FinishedTimeStep, nullptr, /* bRemoveFinishedMoves = */ true); break;
 	case EFlush::DefaultArgument:	Active = Group.GenerateActiveMoves(SimContext, FinishedTimeStep, nullptr); break;
 	case EFlush::Async:				Active = Group.GenerateActiveMoves_Async(FinishedTimeStep, nullptr); break;
+	case EFlush::AsyncKeepFinished:	Active = Group.GenerateActiveMoves_Async(FinishedTimeStep, nullptr, /* bRemoveFinishedMoves = */ false); break;
 	}
 
-	if (Flush == EFlush::KeepFinished && bStartedAtFlushTime)
+	const bool bKeepFinished = (Flush == EFlush::KeepFinished || Flush == EFlush::AsyncKeepFinished);
+	if (bKeepFinished && bStartedAtFlushTime)
 	{
 		// Kept untouched and still returned for generation: not ended, not restarted, no residual velocity gathered
 		CHECK(Active.Num() == 1);
@@ -374,7 +376,7 @@ TEST_CASE("Mover::TransitionRefund::LayeredMove::GroupRemovesFinishedMovesOnlyWh
 		CHECK(Group.FindActiveMove<FTestContextAwareLayeredMove>() == nullptr);
 		CHECK(Group.bApplyResidualVelocity);
 		CHECK(Group.ResidualVelocity.Equals(FinishVelocity));
-		if (Flush != EFlush::Async)
+		if (Flush != EFlush::Async && Flush != EFlush::AsyncKeepFinished)
 		{
 			CHECK(CallLog->DeactivationCallCount == 1);
 			CHECK(CallLog->LastDeactivationTimeMs == FinishedTimeMs);
@@ -438,11 +440,13 @@ TEST_CASE("Mover::TransitionRefund::LayeredMove::InstanceGroupRemovesFinishedMov
 	using namespace UE::Mover::Test::TransitionRefund;
 
 	const bool bRemoveFinishedMoves = GENERATE(false, true);
+	// Async generation flushes the same way, and is what the ChaosMover state machine uses
+	const bool bAsync = GENERATE(false, true);
 	// A single-tick move flushed again at its start time, and a timed move flushed exactly at its end time. Keeping finished moves
 	// only spares the first, as on the legacy group.
 	const double DurationMs = GENERATE(0.0, 100.0);
 	const bool bKeptFinished = !bRemoveFinishedMoves && DurationMs == 0.0;
-	CAPTURE(bRemoveFinishedMoves, DurationMs);
+	CAPTURE(bRemoveFinishedMoves, bAsync, DurationMs);
 
 	UTestLayeredMoveLogic* Logic = NewObject<UTestLayeredMoveLogic>();
 	REQUIRE(Logic != nullptr);
@@ -466,8 +470,18 @@ TEST_CASE("Mover::TransitionRefund::LayeredMove::InstanceGroupRemovesFinishedMov
 	TSharedPtr<FLayeredMoveInstance> OtherMove = MakeShared<FLayeredMoveInstance>(OtherData, Logic);
 	Group.QueueLayeredMove(OtherMove);
 
-	Group.FlushMoveArrays(MakeTimeStep(FinishedTimeMs), nullptr, /* bIsAsync = */ false, bRemoveFinishedMoves);
-	CHECK(Logic->StartCallCount == 2);
+	if (bAsync)
+	{
+		Group.GenerateActiveMoves_Async(MakeTimeStep(FinishedTimeMs), nullptr, bRemoveFinishedMoves);
+	}
+	else
+	{
+		Group.FlushMoveArrays(MakeTimeStep(FinishedTimeMs), nullptr, /* bIsAsync = */ false, bRemoveFinishedMoves);
+	}
+
+	// Async flushes start queued moves through StartMove_Async, which doesn't call the OnStart this logic counts
+	const int32 ExpectedStartCallCount = bAsync ? 1 : 2;
+	CHECK(Logic->StartCallCount == ExpectedStartCallCount);
 
 	// FindActiveMove returns the first active move of the class: the finished one while it's kept, otherwise the other one
 	CHECK(Group.FindActiveMove<UTestLayeredMoveLogic>() == (bKeptFinished ? Move.Get() : OtherMove.Get()));
@@ -475,7 +489,7 @@ TEST_CASE("Mover::TransitionRefund::LayeredMove::InstanceGroupRemovesFinishedMov
 	// A later regular flush ends it either way, and leaves the other move running
 	Group.FlushMoveArrays(MakeTimeStep(FinishedTimeMs + DeltaTime * 1000.0f), nullptr);
 	CHECK(Group.FindActiveMove<UTestLayeredMoveLogic>() == OtherMove.Get());
-	CHECK(Logic->StartCallCount == 2);
+	CHECK(Logic->StartCallCount == ExpectedStartCallCount);
 
 	Logic->MarkAsGarbage();
 }
