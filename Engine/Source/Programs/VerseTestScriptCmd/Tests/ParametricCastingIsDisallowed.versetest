@@ -55,6 +55,20 @@ assert_semantic_error(3678):
         FooChild.Property = 42
     }
 
+# The cast target is only known to lie between class3 and class1, a range the
+# parametric class2(int) falls within, so the cast is rejected.
+assert_semantic_error(3678):
+    class1 := class {}
+    class2(t:type) := class(class1):
+        Data:t
+    class3 := class(class2(int)) {}
+    Main()<decides>:void =
+        X := class2(int):
+            Data := 1
+        t := if (false?) then class1 else if (false?) then class3 else class2(int)
+        Z := if (Y := t[X]) then 1 else 2
+        Z = 1
+
 Base := class:
     Property:int
 ParametricBase(t:type) := class:
