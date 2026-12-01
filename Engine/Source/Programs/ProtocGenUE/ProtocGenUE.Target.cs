@@ -35,10 +35,5 @@ public class ProtocGenUETarget : TargetRules
 
 		// protoc plugins communicate over stdin/stdout: this is a console application (main()), not WinMain().
 		bIsBuildingConsoleApplication = true;
-
-		// protoc runs this host tool during builds, including on Horde Mac agents running macOS 14.
-		// Mac_SDK.json targets macOS 15, which makes dyld fail on missing symbols (e.g. os_unfair_lock_lock_with_flags).
-		// Lower the target so availability-guarded APIs are weak-linked.
-		MacPlatform.BuildTargetVersionOverride = "14.0";
 	}
 }

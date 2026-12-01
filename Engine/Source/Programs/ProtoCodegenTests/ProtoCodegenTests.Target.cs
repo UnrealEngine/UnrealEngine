@@ -10,9 +10,6 @@ public class ProtoCodegenTestsTarget : TestTargetRules
 		// Validates that protoc-gen-ue produces compilable UE-native code for the synthetic codegentest protos
 		// (messages + service stubs) against ProtoCore + GrpcCore. Pure runtime foundation: no engine,
 		// CoreUObject, ApplicationCore or Slate.
-		// Horde Mac build agents run macOS 14; the engine default minimum is 15.0, so test binaries built
-		// with the default would fail to launch there (os_unfair_lock_lock_with_flags missing).
-		MacPlatform.BuildTargetVersionOverride = "14.0";
 		if (Target.Platform == UnrealTargetPlatform.IOS)
 		{
 			// iOS: the LowLevelTestsRunner no-ApplicationCore stub (Platform/IOS/MissingModuleSymbols.cpp) does not

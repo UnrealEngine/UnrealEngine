@@ -11,9 +11,6 @@ public class GrpcCoreTestsTarget : TestTargetRules
 		// CoreUObject, ApplicationCore or Slate is needed. There is also no socket / TLS /
 		// nghttp2 dependency this phase — every RPC in these tests runs through the in-memory
 		// loopback transport, so the test binary stays self-contained.
-		// Horde Mac build agents run macOS 14; the engine default minimum is 15.0, so test binaries built
-		// with the default would fail to launch there (os_unfair_lock_lock_with_flags missing).
-		MacPlatform.BuildTargetVersionOverride = "14.0";
 		if (Target.Platform == UnrealTargetPlatform.IOS)
 		{
 			// iOS: the LowLevelTestsRunner no-ApplicationCore stub (Platform/IOS/MissingModuleSymbols.cpp) does not

@@ -16,15 +16,15 @@ Run from the workspace root, copy only the executable (no pdb/debug/sym/target),
     (`file` must report `stripped`)
 - Mac: built on a Horde Mac agent by the BuildGraph script `Engine/Restricted/NotForLicensees/Build/ProtocGenUEPrebuilt.xml`
   (`-Target="ProtocGenUE Mac Build and Validate"`). The node runs `RunUBT ProtocGenUE Mac Development`, `strip -x`,
-  checks `lipo -info` and `minos 14.0`, and attaches the binary to the job logs (`ProtocGenUE-Mac/ProtocGenUE`)
+  checks `lipo -info` and logs `minos`, and attaches the binary to the job logs (`ProtocGenUE-Mac/ProtocGenUE`)
   - copy that binary to `Mac/ProtocGenUE` here
 
 The prebuilts here and the Linux protoc binaries (`Engine/Source/ThirdParty/Protobuf/30.0/bin/Unix/...`, also
 stripped with `llvm-objcopy --strip-all`) are type `binary+Sx` (only the head revision is stored).
 
-The Mac binary is universal (arm64 + x86_64) with a macOS 14.0 minimum (`MacPlatform.BuildTargetVersionOverride`
-in ProtocGenUE.Target.cs), because Horde Mac build agents run macOS 14. Check with `otool -l ProtocGenUE | grep -A4 LC_BUILD_VERSION`
-(expect `minos 14.0`). The current Mac binary was built on a Horde macOS 14 agent.
+The Mac binary is universal (arm64 + x86_64) and uses the engine default Mac minimum (macOS 15.0). Check with
+`otool -l ProtocGenUE | grep -A4 LC_BUILD_VERSION`. Binaries built while ProtocGenUE.Target.cs overrode the minimum
+report `minos 14.0`; they also run on macOS 15 and later.
 
 ## UBT lookup order (ProtoExecution.GetUePluginPath)
 

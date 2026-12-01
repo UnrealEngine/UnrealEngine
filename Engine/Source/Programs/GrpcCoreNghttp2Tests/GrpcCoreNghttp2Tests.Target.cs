@@ -13,9 +13,6 @@ public class GrpcCoreNghttp2TestsTarget : TestTargetRules
 		// FSocketByteTransport links them), which is fine for a LowLevelTests binary — the tests
 		// never touch a real socket or TLS: every RPC is driven through the in-memory byte pipe
 		// injected via FNghttp2Transport::SetByteTransportFactory.
-		// Horde Mac build agents run macOS 14; the engine default minimum is 15.0, so test binaries built
-		// with the default would fail to launch there (os_unfair_lock_lock_with_flags missing).
-		MacPlatform.BuildTargetVersionOverride = "14.0";
 
 		// Embed the CA bundle in the SSL module (same as WebTests.Target.cs): LowLevelTests run in a sandbox
 		// where loading cacert.pem from disk can fail. Needed by the hidden [Live] TLS tests on such platforms.
