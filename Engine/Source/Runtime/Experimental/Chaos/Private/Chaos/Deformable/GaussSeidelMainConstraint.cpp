@@ -378,6 +378,7 @@ namespace Chaos::Softs
 	{
 		int32 CurrentSize = AddStaticConstraintResidualAndHessian.Num();
 		AddStaticConstraintResidualAndHessian.AddDefaulted(NumConstraints);
+		AddStaticConstraintBatchResidualAndHessian.SetNum(AddStaticConstraintResidualAndHessian.Num());
 		return CurrentSize;
 	}
 
@@ -648,6 +649,25 @@ namespace Chaos::Softs
 			while (StaticIncidentElements[ParticleIdx][IncidentIdx] >= StaticIncidentElementsOffsets[ConstraintIndex + 1] && ConstraintIndex < StaticIncidentElementsOffsets.Num() - 1)
 			{
 				ConstraintIndex ++;
+			}
+
+			if (AddStaticConstraintBatchResidualAndHessian.IsValidIndex(ConstraintIndex) && AddStaticConstraintBatchResidualAndHessian[ConstraintIndex])
+			{
+				// Entries of one range are contiguous, so hand the whole run to the batch function
+				const TArray<int32>& ParticleIncidentElements = StaticIncidentElements[ParticleIdx];
+				const int32 RangeEnd = StaticIncidentElementsOffsets[ConstraintIndex + 1];
+				int32 RunEnd = IncidentIdx + 1;
+				while (RunEnd < ParticleIncidentElements.Num() && ParticleIncidentElements[RunEnd] < RangeEnd)
+				{
+					++RunEnd;
+				}
+				const int32 RunNum = RunEnd - IncidentIdx;
+				AddStaticConstraintBatchResidualAndHessian[ConstraintIndex](Particles,
+					TConstArrayView<int32>(ParticleIncidentElements.GetData() + IncidentIdx, RunNum),
+					TConstArrayView<int32>(StaticIncidentElementsLocal[ParticleIdx].GetData() + IncidentIdx, RunNum),
+					StaticIncidentElementsOffsets[ConstraintIndex], Dt, ParticleResidual, ParticleHessian);
+				IncidentIdx = RunEnd - 1;
+				continue;
 			}
 
 			AddStaticConstraintResidualAndHessian[ConstraintIndex](Particles, StaticIncidentElements[ParticleIdx][IncidentIdx] - StaticIncidentElementsOffsets[ConstraintIndex], StaticIncidentElementsLocal[ParticleIdx][IncidentIdx], Dt, ParticleResidual, ParticleHessian);

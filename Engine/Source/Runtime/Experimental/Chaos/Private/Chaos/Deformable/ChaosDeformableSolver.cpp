@@ -1760,6 +1760,10 @@ namespace Chaos::Softs
 				{
 					this->GSCorotatedConstraints->AddHyperelasticResidualAndHessian(Particles, ElementIndex, ElementIndexLocal, Dt, ParticleResidual, ParticleHessian);
 				};
+			GSMainConstraint->StaticConstraintBatchResidualAndHessian()[StaticIndex] = [this](const FSolverParticlesRange& Particles, TConstArrayView<int32> ElementIndices, TConstArrayView<int32> ElementIndicesLocal, const int32 ElementOffset, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian)
+				{
+					this->GSCorotatedConstraints->AddHyperelasticResidualAndHessianBatch(Particles, ElementIndices, ElementIndicesLocal, ElementOffset, Dt, ParticleResidual, ParticleHessian);
+				};
 		}
 
 		if (Property.bEnablePositionTargets)

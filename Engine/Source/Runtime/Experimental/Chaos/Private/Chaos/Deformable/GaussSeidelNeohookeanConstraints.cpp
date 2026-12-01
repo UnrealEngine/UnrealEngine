@@ -53,11 +53,11 @@ FGaussSeidelNeohookeanTetrahedralConstraints::FGaussSeidelNeohookeanTetrahedralC
 
 void FGaussSeidelNeohookeanTetrahedralConstraints::InitializeNeohookeanLambdas()
 {
-	ComputeStress = [](const Chaos::PMatrix<FSolverReal, 3, 3>& Fe, const FSolverReal mu, const FSolverReal lambda, Chaos::PMatrix<FSolverReal, 3, 3>& P)
+	SetStressAndHessianFunctions([](const Chaos::PMatrix<FSolverReal, 3, 3>& Fe, const FSolverReal mu, const FSolverReal lambda, Chaos::PMatrix<FSolverReal, 3, 3>& P)
 	{
 		PNeohookeanMM(Fe, mu, lambda, P);
-	};
-	ComputeHessianHelper = [](const Chaos::PMatrix<FSolverReal, 3, 3>& Fe, const Chaos::PMatrix<FSolverReal, 3, 3>& DmInv, const FSolverReal mu, const FSolverReal lambda, const int32 local_index, const FSolverReal Coeff, Chaos::PMatrix<FSolverReal, 3, 3>& final_hessian)
+	},
+	[](const Chaos::PMatrix<FSolverReal, 3, 3>& Fe, const Chaos::PMatrix<FSolverReal, 3, 3>& DmInv, const FSolverReal mu, const FSolverReal lambda, const int32 local_index, const FSolverReal Coeff, Chaos::PMatrix<FSolverReal, 3, 3>& final_hessian)
 	{
 		FSolverReal LambdaHat = mu + lambda;
 		Chaos::PMatrix<FSolverReal, 3, 3> JFinvT((FSolverReal)0.);
@@ -128,7 +128,7 @@ void FGaussSeidelNeohookeanTetrahedralConstraints::InitializeNeohookeanLambdas()
 				final_hessian.SetRow(alpha, final_hessian.GetRow(alpha) + Coeff * LambdaHat * l[alpha] * l);
 			}
 		}
-	};
+	});
 }
 
 }// End namespace Chaos::Softs

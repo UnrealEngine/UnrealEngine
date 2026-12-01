@@ -1,6 +1,35 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Chaos/Deformable/GaussSeidelCorotatedConstraints.h"
+#include "Chaos/Deformable/GaussSeidelCorotatedISPC.h"
+#include "HAL/IConsoleManager.h"
+#include <type_traits>
+
+#if INTEL_ISPC
+#include "GaussSeidelCorotatedConstraints.ispc.generated.h"
+
+static_assert(std::is_same_v<Chaos::Softs::FSolverReal, float>, "The GS corotated ISPC kernel assumes float solver reals");
+static_assert(sizeof(Chaos::Softs::FPAndInvM) == 4 * sizeof(float), "The GS corotated ISPC kernel reads FPAndInvM as 4 floats");
+static_assert(sizeof(Chaos::TVector<int32, 4>) == 4 * sizeof(int32), "The GS corotated ISPC kernel reads elements as 4 int32");
+#endif
+
+#if !defined(CHAOS_GS_COROTATED_ISPC_ENABLED_DEFAULT)
+#define CHAOS_GS_COROTATED_ISPC_ENABLED_DEFAULT 0
+#endif
+
+#if !defined(USE_ISPC_KERNEL_CONSOLE_VARIABLES_IN_SHIPPING)
+#define USE_ISPC_KERNEL_CONSOLE_VARIABLES_IN_SHIPPING 0
+#endif
+
+namespace Chaos::Softs::Private
+{
+#if !INTEL_ISPC || (UE_BUILD_SHIPPING && !USE_ISPC_KERNEL_CONSOLE_VARIABLES_IN_SHIPPING)
+	[[maybe_unused]] static constexpr bool bGSCorotatedISPCEnabled = INTEL_ISPC && CHAOS_GS_COROTATED_ISPC_ENABLED_DEFAULT;
+#else
+	static bool bGSCorotatedISPCEnabled = CHAOS_GS_COROTATED_ISPC_ENABLED_DEFAULT;
+	static FAutoConsoleVariableRef CVarGSCorotatedISPCEnabled(TEXT("p.Chaos.Deformable.GSCorotated.ISPC"), bGSCorotatedISPCEnabled, TEXT("Whether to use ISPC optimizations in the Gauss-Seidel fixed corotated tetrahedral constraints"));
+#endif
+}
 
 namespace Chaos::Softs
 {
@@ -272,6 +301,80 @@ void FGaussSeidelCorotatedTetrahedralConstraints::AddHyperelasticResidualAndHess
 	ComputeHessianHelper(Fe, Base::ElementDmInv(ElementIndex), MuElementArray[ElementIndex], LambdaElementArray[ElementIndex], ElementIndexLocal, Dt * Dt * Measure[ElementIndex], ParticleHessian);
 }
 
+void FGaussSeidelCorotatedTetrahedralConstraints::AddHyperelasticResidualAndHessianBatch(
+	const FSolverParticlesRange& Particles,
+	TConstArrayView<int32> ElementIndices,
+	TConstArrayView<int32> ElementIndicesLocal,
+	const int32 ElementOffset,
+	const FSolverReal Dt,
+	TVec3<FSolverReal>& ParticleResidual,
+	Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian)
+{
+	check(ElementIndices.Num() == ElementIndicesLocal.Num());
+#if INTEL_ISPC
+	if (Private::bGSCorotatedISPCEnabled && bIsFixedCorotatedModel)
+	{
+		float Residual[3] = { 0.f, 0.f, 0.f };
+		float Hessian[9] = { 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f };
+		ispc::GSCorotatedAddResidualAndHessian(
+			(const float*)Particles.GetPAndInvM().GetData(),
+			(const int32*)MeshConstraints.GetData(),
+			DmInverse.GetData(),
+			Measure.GetData(),
+			MuElementArray.GetData(),
+			LambdaElementArray.GetData(),
+			ElementIndices.GetData(),
+			ElementIndicesLocal.GetData(),
+			ElementOffset,
+			ElementIndices.Num(),
+			Dt * Dt,
+			Residual,
+			Hessian);
+
+		for (int32 Row = 0; Row < 3; ++Row)
+		{
+			ParticleResidual[Row] += Residual[Row];
+			for (int32 Col = 0; Col < 3; ++Col)
+			{
+				ParticleHessian.SetAt(Row, Col, ParticleHessian.GetAt(Row, Col) + Hessian[3 * Row + Col]);
+			}
+		}
+		return;
+	}
+#endif
+	for (int32 Index = 0; Index < ElementIndices.Num(); ++Index)
+	{
+		AddHyperelasticResidualAndHessian(Particles, ElementIndices[Index] - ElementOffset, ElementIndicesLocal[Index], Dt, ParticleResidual, ParticleHessian);
+	}
+}
+
+bool ComputeGSCorotatedSVDISPC(
+	TConstArrayView<float> RowMajorFs,
+	TArrayView<float> OutRowMajorU,
+	TArrayView<float> OutSigma,
+	TArrayView<float> OutRowMajorV,
+	TArrayView<float> OutRowMajorRotations)
+{
+	check(RowMajorFs.Num() % 9 == 0);
+	const int32 NumMatrices = RowMajorFs.Num() / 9;
+	check(OutRowMajorU.IsEmpty() || OutRowMajorU.Num() == 9 * NumMatrices);
+	check(OutSigma.IsEmpty() || OutSigma.Num() == 3 * NumMatrices);
+	check(OutRowMajorV.IsEmpty() || OutRowMajorV.Num() == 9 * NumMatrices);
+	check(OutRowMajorRotations.IsEmpty() || OutRowMajorRotations.Num() == 9 * NumMatrices);
+#if INTEL_ISPC
+	ispc::GSCorotatedSVD(
+		RowMajorFs.GetData(),
+		OutRowMajorU.IsEmpty() ? nullptr : OutRowMajorU.GetData(),
+		OutSigma.IsEmpty() ? nullptr : OutSigma.GetData(),
+		OutRowMajorV.IsEmpty() ? nullptr : OutRowMajorV.GetData(),
+		OutRowMajorRotations.IsEmpty() ? nullptr : OutRowMajorRotations.GetData(),
+		NumMatrices);
+	return true;
+#else
+	return false;
+#endif
+}
+
 void FGaussSeidelCorotatedTetrahedralConstraints::InitColor(const FSolverParticlesRange& Particles)
 {
 	ParticlesPerColor = ComputeNodalColoring(MeshConstraints, Particles, ParticleStartIndex, ParticleEndIndex, IncidentElements, IncidentElementsLocal);
@@ -284,6 +387,7 @@ void FGaussSeidelCorotatedTetrahedralConstraints::InitColor(const FSolverParticl
 
 void FGaussSeidelCorotatedTetrahedralConstraints::InitializeCorotatedLambdas()
 {
+	bIsFixedCorotatedModel = true;
 	ComputeStress = [](const Chaos::PMatrix<FSolverReal, 3, 3>& Fe, const FSolverReal InMu, const FSolverReal InLambda, Chaos::PMatrix<FSolverReal, 3, 3>& P)
 	{
 		PCorotated(Fe, InMu, InLambda, P);

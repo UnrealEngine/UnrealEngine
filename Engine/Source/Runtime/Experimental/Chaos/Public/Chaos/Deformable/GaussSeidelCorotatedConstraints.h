@@ -9,6 +9,8 @@
 #include "Chaos/NewtonCorotatedCache.h"
 #include "Chaos/Framework/Parallel.h"
 #include "Chaos/Deformable/GaussSeidelWeakConstraints.h"
+#include "Containers/ArrayView.h"
+#include "Templates/Function.h"
 
 
 namespace Chaos::Softs
@@ -83,7 +85,32 @@ namespace Chaos::Softs
 
 		CHAOS_API void AddHyperelasticResidualAndHessian(const FSolverParticlesRange& Particles, const int32 ElementIndex, const int32 ElementIndexLocal, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian);
 
+		/**
+		 * Same as calling AddHyperelasticResidualAndHessian for each of a particle's incident elements, e.g. all its entries in one
+		 * FGaussSeidelMainConstraints static range (see StaticConstraintBatchResidualAndHessian). ElementOffset is subtracted from each
+		 * element index. Uses ISPC for the fixed corotated model when p.Chaos.Deformable.GSCorotated.ISPC is enabled.
+		 */
+		CHAOS_API void AddHyperelasticResidualAndHessianBatch(
+			const FSolverParticlesRange& Particles,
+			TConstArrayView<int32> ElementIndices,
+			TConstArrayView<int32> ElementIndicesLocal,
+			const int32 ElementOffset,
+			const FSolverReal Dt,
+			TVec3<FSolverReal>& ParticleResidual,
+			Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian);
+
 	protected:
+		using FComputeStressFunction = TFunction<void(const Chaos::PMatrix<FSolverReal, 3, 3>&, const FSolverReal, const FSolverReal, Chaos::PMatrix<FSolverReal, 3, 3>&)>;
+		using FComputeHessianHelperFunction = TFunction<void(const Chaos::PMatrix<FSolverReal, 3, 3>&, const Chaos::PMatrix<FSolverReal, 3, 3>&, const FSolverReal, const FSolverReal, const int32, const FSolverReal, Chaos::PMatrix<FSolverReal, 3, 3>&)>;
+
+		// Installs a non fixed corotated model, which also turns off the fixed corotated ISPC batch path
+		void SetStressAndHessianFunctions(FComputeStressFunction&& InComputeStress, FComputeHessianHelperFunction&& InComputeHessianHelper)
+		{
+			ComputeStress = MoveTemp(InComputeStress);
+			ComputeHessianHelper = MoveTemp(InComputeHessianHelper);
+			bIsFixedCorotatedModel = false;
+		}
+
 		CHAOS_API void InitColor(const FSolverParticlesRange& Particles);
 		CHAOS_API void InitColor(const FSolverParticles& Particles);
 		CHAOS_API void InitializeCorotatedLambdas();
@@ -114,8 +141,13 @@ namespace Chaos::Softs
 		bool bDoSOR = true;
 		FSolverReal OmegaSOR = FSolverReal(1.6);
 		mutable int32 CurrentIt = 0;
-		TFunction<void(const Chaos::PMatrix<FSolverReal, 3, 3>&, const FSolverReal, const FSolverReal, Chaos::PMatrix<FSolverReal, 3, 3>&)> ComputeStress;
-		TFunction<void(const Chaos::PMatrix<FSolverReal, 3, 3>&, const Chaos::PMatrix<FSolverReal, 3, 3>&, const FSolverReal, const FSolverReal, const int32, const FSolverReal, Chaos::PMatrix<FSolverReal, 3, 3>&)> ComputeHessianHelper;
+		// Derived models must replace these through SetStressAndHessianFunctions, since the ISPC batch path hardcodes the fixed corotated model
+		FComputeStressFunction ComputeStress;
+		FComputeHessianHelperFunction ComputeHessianHelper;
+
+	private:
+		// Set only by InitializeCorotatedLambdas, so the ISPC batch path is opt-in per model
+		bool bIsFixedCorotatedModel = false;
 
 	public:
 		TFunction<void(const FSolverParticlesRange&, const int32, const FSolverReal, TVec3<FSolverReal>&)> AddAdditionalRes;

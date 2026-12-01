@@ -12,6 +12,7 @@
 #include "Chaos/Deformable/GaussSeidelCorotatedConstraints.h"
 #include "Chaos/CollectionPropertyFacade.h"
 #include "Chaos/SoftsSolverParticlesRange.h"
+#include "Containers/ArrayView.h"
 
 
 #define PERF_SCOPE(X) SCOPE_CYCLE_COUNTER(X); TRACE_CPUPROFILER_EVENT_SCOPE(X);
@@ -30,6 +31,8 @@ namespace Chaos::Softs
 	using FGSInitialResidualHessianFunc = TFunction<void(const FSolverParticlesRange&, const int32, const FSolverReal, TVec3<FSolverReal>&, Chaos::PMatrix<FSolverReal, 3, 3>&)>;
 	// (Particles, ConstraintIndex, LocalIndex, Dt, OutResidual, OutHessian)
 	using FGSConstraintResidualHessianFunc = TFunction<void(const FSolverParticlesRange&, const int32, const int32, const FSolverReal, TVec3<FSolverReal>&, Chaos::PMatrix<FSolverReal, 3, 3>&)>;
+	// (Particles, ConstraintIndices, LocalIndices, ConstraintIndexOffset, Dt, OutResidual, OutHessian): all entries of one particle in one constraint range
+	using FGSConstraintBatchResidualHessianFunc = TFunction<void(const FSolverParticlesRange&, TConstArrayView<int32>, TConstArrayView<int32>, const int32, const FSolverReal, TVec3<FSolverReal>&, Chaos::PMatrix<FSolverReal, 3, 3>&)>;
 	// (SourceParticles, TargetParticles, ConstraintIndex, LocalIndex, Dt, OutResidual, OutHessian)
 	using FGSCrossBodyResidualHessianFunc = TFunction<void(const FSolverParticlesRange&, const FSolverParticlesRange&, const int32, const int32, const FSolverReal, TVec3<FSolverReal>&, Chaos::PMatrix<FSolverReal, 3, 3>&)>;
 	// (ParticleIdx, Dt, OutHessian)
@@ -69,6 +72,9 @@ namespace Chaos::Softs
 
 		const TArray<FGSConstraintResidualHessianFunc>& StaticConstraintResidualAndHessian() const { return AddStaticConstraintResidualAndHessian; }
 		TArray<FGSConstraintResidualHessianFunc>& StaticConstraintResidualAndHessian() { return AddStaticConstraintResidualAndHessian; }
+		/** Optional batched version of StaticConstraintResidualAndHessian() with the same indexing; when set, it is called once per particle and range instead of once per entry. */
+		const TArray<FGSConstraintBatchResidualHessianFunc>& StaticConstraintBatchResidualAndHessian() const { return AddStaticConstraintBatchResidualAndHessian; }
+		TArray<FGSConstraintBatchResidualHessianFunc>& StaticConstraintBatchResidualAndHessian() { return AddStaticConstraintBatchResidualAndHessian; }
 		const TArray<FGSConstraintResidualHessianFunc>& TransientConstraintResidualAndHessian() const { return AddTransientConstraintResidualAndHessian; }
 		TArray<FGSConstraintResidualHessianFunc>& TransientConstraintResidualAndHessian() { return AddTransientConstraintResidualAndHessian; }
 		const TArray<FGSConstraintResidualHessianFunc>& DynamicConstraintResidualAndHessian() const { return AddDynamicConstraintResidualAndHessian; }
@@ -175,6 +181,7 @@ namespace Chaos::Softs
 		//Lambdas for specifying residual/hessian computations:
 		FGSInitialResidualHessianFunc ComputeInitialResidualAndHessian;
 		TArray<FGSConstraintResidualHessianFunc> AddStaticConstraintResidualAndHessian;
+		TArray<FGSConstraintBatchResidualHessianFunc> AddStaticConstraintBatchResidualAndHessian;
 		TArray<FGSConstraintResidualHessianFunc> AddDynamicConstraintResidualAndHessian;
 		TArray<FGSConstraintResidualHessianFunc> AddTransientConstraintResidualAndHessian;
 		TArray<FGSPerNodeHessianFunc> AddPerNodeHessian;

@@ -119229,6 +119229,7 @@
     <File Name="Engine/Source/ThirdParty/Licenses/Scipy_v1.8.1.LICENSE" Hash="1ca07a1cc0199e7b6602b92fc145a2d7d5abb8c9" />
     <File Name="Engine/Source/ThirdParty/Licenses/Sentry SDK  c_c++Native_v0.6.6.LICENSE" Hash="86a7ec4def3aac82061ec793c69f4b9096291104" />
     <File Name="Engine/Source/ThirdParty/Licenses/Simde__v0.7.7.license" Hash="682f236bcc1c5a8e90ac43766f87667a1224c85e" />
+    <File Name="Engine/Source/ThirdParty/Licenses/Singular_Value_Decomposition_v1.2.license" Hash="1e232f123cb49f8c2052482accac806bffa47fa4" />
     <File Name="Engine/Source/ThirdParty/Licenses/SkinTokens_v273b691d (498a36a8-3aae-4d84-8cf3-9f4db72c574d).license" Hash="03d6724dabab8df1ebff867660d00d9ba3cfea10" />
     <File Name="Engine/Source/ThirdParty/Licenses/Slang_vv2026.22 (commit 4f66408b3dee5a1d7e6200326b48eb4603b306e7), modified by Epic.license" Hash="9ad271c1234778e0e7875f3e83dd8820fe99da38" />
     <File Name="Engine/Source/ThirdParty/Licenses/Sony Bend Screen Space Shadows.LICENSE" Hash="780bb3b82dde380e89a36c0e7cb9fa9092a66890" />
@@ -147092,6 +147093,7 @@
     <Blob Hash="1e20f00fc1e150942eefa23d6c290097b4008d54" Size="48451" PackHash="6b6c6b484d4478e9db1fdf437056e5156f4d8b8e" PackOffset="944731" />
     <Blob Hash="1e210474cc9ed15890d53a6f005549e65e12818f" Size="534" PackHash="2bd2e626b157c4ba8faf2d3e98da0f29bce70fb2" PackOffset="594578" />
     <Blob Hash="1e22c4e6f357687cd3ea5ea01b13afc3656ed220" Size="1580" PackHash="0d1a8db8ecac47de71532ff5913a517c64111ce7" PackOffset="804729" />
+    <Blob Hash="1e232f123cb49f8c2052482accac806bffa47fa4" Size="1480" PackHash="7eea6df823d393d5b705f1d47bc80d1dc6278b14" PackOffset="8" />
     <Blob Hash="1e233281f7d389940a14910b030c59294a50d8b2" Size="1686" PackHash="ee4d8e720d410ce2a7b12dbb11bde18ea8ee0e28" PackOffset="1387713" />
     <Blob Hash="1e2448ae430d1343d522d4520eadc93838150e41" Size="74307" PackHash="be3815573f64c0c12dfb70d3baf413a25046f7a8" PackOffset="1534244" />
     <Blob Hash="1e24912842b3dbe18a184bc1bf055745aecd8b28" Size="17160" PackHash="940d67e9fbc2ebdc0c5575375eeb04f467bc6ee7" PackOffset="8" />
@@ -232478,6 +232480,7 @@
     <Pack Hash="7ed22a7ef1a00c1e207e95b40e3c144e45ba66de" Size="27609184" CompressedSize="8533035" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="7ed2e993f5626dc537c83488fee750c6c64a8bce" Size="753" CompressedSize="455" RemotePath="UnrealEngine-38484300" />
     <Pack Hash="7ee3f4956c9543a0c08d82f1a756d3126228d38b" Size="8312600" CompressedSize="3590508" RemotePath="UnrealEngine-53566873" />
+    <Pack Hash="7eea6df823d393d5b705f1d47bc80d1dc6278b14" Size="1488" CompressedSize="776" RemotePath="UnrealEngine-61205053" />
     <Pack Hash="7eee294a7ba75db45630a0f0af67fbf6082009ab" Size="2093301" CompressedSize="2033177" RemotePath="UnrealEngine-41787542" />
     <Pack Hash="7ef4165d20cb12e5d10e42f4b4869a96c446eaf6" Size="2091729" CompressedSize="2043708" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="7ef7081478d2dcce5d9cadde9ca1fe9c9c00de49" Size="1790813" CompressedSize="1222159" RemotePath="UnrealEngine-33151022" />
