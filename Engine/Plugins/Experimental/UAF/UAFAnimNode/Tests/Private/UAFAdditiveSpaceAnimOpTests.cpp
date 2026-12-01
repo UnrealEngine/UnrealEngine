@@ -200,6 +200,26 @@ namespace UE::UAF::Tests::AdditiveSpace
 		return GetBone(Pose, BoneIndex).GetRotation().Equals(Expected, AdditiveSpaceTolerance);
 	}
 
+	// Local space additive on the named set of the per-value fixture.
+	// It adds Value to the X translation of every bone, to every curve and to the unbound vector.
+	// Applied onto a pose of zeroes, each value then equals the weight it received.
+	FPoseValueBundleStack MakePerValueAdditive(const PerValueBlend::FPerValueEvaluatorFixture& Fixture, float Value)
+	{
+		FPoseValueBundleStack Additive(Fixture.Evaluator->GetActiveNamedSet());
+		Additive.InitPoseWithValueSpace(FValueSpace(EValueSpaceType::Local, true));
+
+		TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = Additive.FindBoneTransforms();
+		REQUIRE(BoneTransforms != nullptr);
+		BoneTransforms->FillWithValue(FBoneTransformAnimationAttribute{ FTransform(FQuat::Identity, FVector(Value, 0.0, 0.0), FVector::ZeroVector) });
+
+		TBoundValueMap<FFloatAnimationAttribute>* Curves = Additive.FindFloatCurves();
+		REQUIRE(Curves != nullptr);
+		Curves->FillWithValue(FFloatAnimationAttribute{ Value });
+
+		REQUIRE(Additive.GetUnboundValueMaps().FindOrAdd<FVectorAnimationAttribute>()->Add(PerValueBlend::UnboundVectorName, FVectorAnimationAttribute{ FVector(Value, 0.0, 0.0) }));
+		return Additive;
+	}
+
 	// Keeps the LogAnimation messages containing the given text out of the log while in scope, expected ones would fail the Horde job.
 	// Every other message still reaches the log.
 	struct FScopedExpectedAnimationLog
@@ -219,6 +239,7 @@ namespace UE::UAF::Tests::AdditiveSpace
 
 using namespace UE::UAF;
 using namespace UE::UAF::Tests::AdditiveSpace;
+namespace PerValueBlend = UE::UAF::Tests::PerValueBlend;
 
 TEST_CASE("FUAFMakeDynamicAdditiveAnimOp.OutputSpaceMatchesAdditiveSpace", "[UAF][UAFAnimNode][unit][MustPass]")
 {
@@ -760,4 +781,50 @@ TEST_CASE("UAFAdditiveSpaceAnimOps.MismatchedAdditiveSpacesReturnEmpty", "[UAF][
 
 		CHECK(Output.Get().IsEmpty());
 	}
+}
+
+// Montages pass bone weights that already include the montage weight, so the uniform weight only applies to values without a bone weight.
+TEST_CASE("FUAFPerBoneBlendAnimOp.BoneWeightsAreNotScaledByTheUniformWeight", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	FMemMark MemMark(FMemStack::Get());
+	PerValueBlend::FPerValueEvaluatorFixture Fixture;
+
+	const float BoneWeights[] = { 0.75f, 0.25f, 0.25f, 0.0f };
+	FUAFPerBoneBlendAnimOp BlendOp;
+	BlendOp.SetSkeleton(Fixture.Skeleton.Get());
+	BlendOp.SetUniformWeight(0.5f);
+	BlendOp.SetBoneWeights(BoneWeights);
+	const FPoseValueBundleCoWRef OutputRef = Fixture.Blend(BlendOp,
+		FPoseValueBundleCoWRef::MakeFrom(Fixture.MakePose(0.0f)), FPoseValueBundleCoWRef::MakeFrom(Fixture.MakePose(1.0f)));
+	const FPoseValueBundle& Output = OutputRef.Get();
+
+	CHECK(PerValueBlend::GetBoneWeightB(Output, PerValueBlend::RootBoneName) == PerValueBlend::ApproxWeight(0.75));
+	CHECK(PerValueBlend::GetBoneWeightB(Output, PerValueBlend::PelvisBoneName) == PerValueBlend::ApproxWeight(0.25));
+	CHECK(PerValueBlend::GetBoneWeightB(Output, PerValueBlend::SpineBoneName) == PerValueBlend::ApproxWeight(0.25));
+	CHECK(PerValueBlend::GetBoneWeightB(Output, PerValueBlend::HeadBoneName) == PerValueBlend::ApproxWeight(0.0));
+	CHECK(PerValueBlend::GetCurveWeightB(Output, PerValueBlend::CurveWithoutEntryName) == PerValueBlend::ApproxWeight(0.5));
+	CHECK(PerValueBlend::GetUnboundVectorWeightB(Output, PerValueBlend::UnboundVectorName) == PerValueBlend::ApproxWeight(0.5));
+}
+
+// Montages pass bone weights that already include the montage weight, so the uniform weight only applies to values without a bone weight.
+TEST_CASE("FUAFPerBoneApplyAdditiveAnimOp.BoneWeightsAreNotScaledByTheUniformWeight", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	FMemMark MemMark(FMemStack::Get());
+	PerValueBlend::FPerValueEvaluatorFixture Fixture;
+
+	const float BoneWeights[] = { 0.75f, 0.25f, 0.25f, 0.0f };
+	FUAFPerBoneApplyAdditiveAnimOp ApplyOp;
+	ApplyOp.SetSkeleton(Fixture.Skeleton.Get());
+	ApplyOp.SetUniformWeight(0.5f);
+	ApplyOp.SetBoneWeights(BoneWeights);
+	const FPoseValueBundleCoWRef OutputRef = Fixture.Blend(ApplyOp,
+		FPoseValueBundleCoWRef::MakeFrom(Fixture.MakePose(0.0f)), FPoseValueBundleCoWRef::MakeFrom(MakePerValueAdditive(Fixture, 1.0f)));
+	const FPoseValueBundle& Output = OutputRef.Get();
+
+	CHECK(PerValueBlend::GetBoneWeightB(Output, PerValueBlend::RootBoneName) == PerValueBlend::ApproxWeight(0.75));
+	CHECK(PerValueBlend::GetBoneWeightB(Output, PerValueBlend::PelvisBoneName) == PerValueBlend::ApproxWeight(0.25));
+	CHECK(PerValueBlend::GetBoneWeightB(Output, PerValueBlend::SpineBoneName) == PerValueBlend::ApproxWeight(0.25));
+	CHECK(PerValueBlend::GetBoneWeightB(Output, PerValueBlend::HeadBoneName) == PerValueBlend::ApproxWeight(0.0));
+	CHECK(PerValueBlend::GetCurveWeightB(Output, PerValueBlend::CurveWithoutEntryName) == PerValueBlend::ApproxWeight(0.5));
+	CHECK(PerValueBlend::GetUnboundVectorWeightB(Output, PerValueBlend::UnboundVectorName) == PerValueBlend::ApproxWeight(0.5));
 }

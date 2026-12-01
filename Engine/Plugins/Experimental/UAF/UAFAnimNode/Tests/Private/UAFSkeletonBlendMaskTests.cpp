@@ -161,3 +161,46 @@ TEST_CASE("UAFSkeletonBlendMask.WeightsFollowTheLayerWeight", "[UAF][UAFAnimNode
 		CHECK(GetUnboundVectorWeightB(Output, UnboundVectorName) == ApproxWeight(0.5));
 	}
 }
+
+TEST_CASE("UAFSkeletonBlendMask.BoneWeightsScaleTheEasedLayerWeight", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	// The mask value scales the eased layer weight, and the easing is not applied to the mask value.
+	FMemMark MemMark(FMemStack::Get());
+	FPerValueEvaluatorFixture Fixture;
+
+	FSkeletonBlendMaskTable Table(Fixture.Skeleton.Get());
+	Table.SetValue(PelvisBoneName, 0.5f);
+	Table.SetValue(HeadBoneName, 0.0f);
+	const TStrongObjectPtr<UUAFSkeletonBlendMask> BlendMask = Table.MakeBlendMask();
+
+	FUAFBlendTwoPerValueAnimOp Op(BlendMask.Get(), EAlphaBlendOption::CircularIn);
+	Op.SetLinearWeightB(0.5f);
+	const FPoseValueBundleCoWRef OutputRef = Fixture.Blend(Op);
+	const FPoseValueBundle& Output = OutputRef.Get();
+
+	const float EasedWeightB = FAlphaBlend::AlphaToBlendOption(0.5f, EAlphaBlendOption::CircularIn);
+	CHECK(GetBoneWeightB(Output, RootBoneName) == ApproxWeight(EasedWeightB));
+	CHECK(GetBoneWeightB(Output, PelvisBoneName) == ApproxWeight(0.5f * EasedWeightB));
+	CHECK(GetBoneWeightB(Output, HeadBoneName) == ApproxWeight(0.0));
+}
+
+TEST_CASE("UAFSkeletonBlendMask.FullLayerWeightUsesTheMaskValues", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	// A full layer weight must not pass the layer through when a mask is set.
+	FMemMark MemMark(FMemStack::Get());
+	FPerValueEvaluatorFixture Fixture;
+
+	FSkeletonBlendMaskTable Table(Fixture.Skeleton.Get());
+	Table.SetValue(PelvisBoneName, 0.5f);
+	Table.SetValue(HeadBoneName, 0.0f);
+	const TStrongObjectPtr<UUAFSkeletonBlendMask> BlendMask = Table.MakeBlendMask();
+
+	FUAFBlendTwoPerValueAnimOp Op(BlendMask.Get(), EAlphaBlendOption::Linear);
+	Op.SetLinearWeightB(1.0f);
+	const FPoseValueBundleCoWRef OutputRef = Fixture.Blend(Op);
+	const FPoseValueBundle& Output = OutputRef.Get();
+
+	CHECK(GetBoneWeightB(Output, RootBoneName) == ApproxWeight(1.0));
+	CHECK(GetBoneWeightB(Output, PelvisBoneName) == ApproxWeight(0.5));
+	CHECK(GetBoneWeightB(Output, HeadBoneName) == ApproxWeight(0.0));
+}
