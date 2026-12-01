@@ -124,5 +124,8 @@ private:
 void StartupParticleSystemKeyState();
 /** Unbinds what the particle system reflector's cache binds to the asset registry. Call at module shutdown. */
 void ShutdownParticleSystemKeyState();
+
+/** The class-body line that marks the particle_system_component generated for NiagaraSystem as looping, empty for a proven one-shot. */
+uLang::CUTF8String GetLoopsOverrideString(const UNiagaraSystem& NiagaraSystem);
 #endif //WITH_VERSE_COMPILER
 } //namespace verse::ParticleReflection

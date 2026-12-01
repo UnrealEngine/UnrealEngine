@@ -738,9 +738,9 @@ void particle_system_component::UpdateTransform(/*const*/ float DeltaTime)
 	}
 }
 
-UNiagaraSystem* particle_system_component::GetNiagaraSystemFromAsset()
+UNiagaraSystem* particle_system_component::GetNiagaraSystemFromAsset() const
 {
-	return ParticleSystem.Get()->Get<UNiagaraSystem>();
+	return ParticleSystem.Get().IsInitialized() ? ParticleSystem.Get()->Get<UNiagaraSystem>() : nullptr;
 }
 
 UNiagaraComponent* particle_system_component::GetProxyNiagaraComponent() const
@@ -1168,9 +1168,28 @@ void particle_system_component::PresentPlayback(const UE::SceneGraphPlayback::EP
 	OnIsEnabledChanged().Broadcast(bStart);
 }
 
+bool particle_system_component::IsPlaybackLooping() const
+{
+	if (LoopsInternal.Get())
+	{
+		return true;
+	}
+	if (GetWorld() != nullptr && GetWorld()->GetNetMode() == NM_DedicatedServer)
+	{
+		return false;
+	}
+	// A published class may lack LoopsInternal even though its loaded Niagara system has no known end.
+	const UNiagaraSystem* System = GetNiagaraSystemFromAsset();
+	return System != nullptr && System->GetPlaybackType() != ENiagaraSystemPlaybackType::OneShot;
+}
+
 double particle_system_component::EstimateOneShotDuration()
 {
 	constexpr double DefaultDurationSeconds = 1.0;
+	if (GetWorld() != nullptr && GetWorld()->GetNetMode() == NM_DedicatedServer)
+	{
+		return DefaultDurationSeconds;
+	}
 	const UNiagaraSystem* System = GetNiagaraSystemFromAsset();
 	if (System == nullptr)
 	{

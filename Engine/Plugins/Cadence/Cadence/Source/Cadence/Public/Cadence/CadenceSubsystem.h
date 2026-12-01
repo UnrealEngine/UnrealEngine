@@ -233,6 +233,12 @@ public:
 	/** Server sim frame for World (local+offset on client, local on server for comparison across machines); the offset is per world. */
 	static CADENCE_API uint64 GetCadenceServerFrameNumber(const UWorld* World);
 
+	/** Synchronized server simulation time in seconds for World when Cadence's cross-machine frame clock is aligned; unset before a client's offset is assigned or when Cadence is not running. */
+	static CADENCE_API TOptional<double> GetServerSimulationTimeSeconds(const UWorld* World);
+
+	/** Converts a Predicts payload ServerFrame stamp into server simulation seconds on the same scale as GetServerSimulationTimeSeconds, without needing the client's tick offset. */
+	static CADENCE_API TOptional<double> DecodeServerFrameTimeSeconds(const UWorld* World, uint64 ServerFrame);
+
 	/** Bounds on dilation; used by server-ack setter and cadence.Debug.ForceDilation override. */
 	static constexpr float MinDilation = 0.05f;
 	static constexpr float MaxDilation = 20.0f;
@@ -577,6 +583,9 @@ private:
 	/** The world delta of the running forward tick, which the forward step's delta derives from; 0 outside the tick. */
 	float ForwardFrameOuterDt = 0.0f;
 
+	uint64 ReadPhysicsStateFrame(double& OutStepSeconds, bool bRequireAssignedOffset) const;
+	static TOptional<double> DecodeVariableFrameStampSeconds(uint64 Stamp, double StepSeconds);
+
 	/** The stock network physics tick offset: 0 on a server, the local controller's once stock netphys assigned it, unset before. */
 	static TOptional<int32> GetNetworkPhysicsOffset(const UWorld* World);
 
@@ -670,6 +679,7 @@ private:
 
 	/** The fixed step this world must run: the server's announced step on a client, cadence.FixedDeltaTime elsewhere. */
 	double GetDesiredFixedDeltaTime() const;
+	double GetFixedStepSeconds() const;
 
 	/** Client: adopt a scheduled server rate change once this client's server frame reaches its effective frame. */
 	void ApplyScheduledServerRate();

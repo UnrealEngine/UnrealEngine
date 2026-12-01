@@ -44,6 +44,8 @@ public:
 	virtual uint64 GetFrame() const override;
 	virtual uint64 GetOldestHistoryFrame() const override;
 	virtual bool MapServerFrameToLocal(uint64 ServerFrame, uint64& OutLocalFrame) const override;
+	virtual TOptional<double> GetServerSimulationTimeSeconds() const override;
+	virtual TOptional<double> DecodeServerFrameTimeSeconds(uint64 ServerFrame) const override;
 	virtual void ReviseCapturedPlaybackState(const UObject& Component, uint64 CallFrame) override;
 	//~ End UE::SceneGraphPlayback::IPlaybackPrediction interface
 

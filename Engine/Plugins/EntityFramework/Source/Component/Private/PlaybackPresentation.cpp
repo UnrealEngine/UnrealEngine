@@ -99,6 +99,18 @@ namespace UE::SceneGraphPlayback
 
 		static TOptional<double> GetServerTime(const UWorld& World)
 		{
+			if (const IPlaybackPrediction* Prediction = FindPrediction(&World))
+			{
+				const TOptional<double> SimulationTime = Prediction->GetServerSimulationTimeSeconds();
+				if (SimulationTime.IsSet())
+				{
+					return SimulationTime;
+				}
+				if (IsClient(World) && Prediction->IsRunning())
+				{
+					return TOptional<double>();
+				}
+			}
 			if (const AGameStateBase* GameState = World.GetGameState())
 			{
 				return GameState->GetServerWorldTimeSeconds();
@@ -169,11 +181,11 @@ namespace UE::SceneGraphPlayback
 		{
 			if (verse::sound_component* Sound = Cast<verse::sound_component>(&Object))
 			{
-				Sound->GetPredictedPlayback().OnFieldsReceived(Fields, ServerFrame);
+				Sound->GetPredictedPlayback().OnFieldsReceived(WorldContext, Fields, ServerFrame);
 			}
 			else if (verse::particle_system_component* ParticleSystem = Cast<verse::particle_system_component>(&Object))
 			{
-				ParticleSystem->GetPredictedPlayback().OnFieldsReceived(Fields, ServerFrame);
+				ParticleSystem->GetPredictedPlayback().OnFieldsReceived(WorldContext, Fields, ServerFrame);
 			}
 		}
 
@@ -342,6 +354,14 @@ namespace UE::SceneGraphPlayback
 			: static_cast<const verse::sound_component*>(Live)->LoopsInternal.Get();
 	}
 
+	bool FPredictedPlayback::PresentsAsLoop() const
+	{
+		const verse::component* Live = Component.Get();
+		return bIsParticle
+			? static_cast<const verse::particle_system_component*>(Live)->IsPlaybackLooping()
+			: static_cast<const verse::sound_component*>(Live)->LoopsInternal.Get();
+	}
+
 	double FPredictedPlayback::GetLastPlayServerTime() const
 	{
 		const verse::component* Live = Component.Get();
@@ -430,6 +450,8 @@ namespace UE::SceneGraphPlayback
 		LastPredictedCallFrame.Reset();
 		bStartOutstanding = false;
 		bAwaitingFirstValues = false;
+		SceneEntryClientTime = -1.0;
+		SceneEntryServerTime.Reset();
 	}
 
 	bool FPredictedPlayback::HasServerCounterpart(const UWorld& World)
@@ -457,7 +479,7 @@ namespace UE::SceneGraphPlayback
 		Private::GetWorlds().FindOrAdd(ListedWorld).Dirty.Add(this);
 	}
 
-	void FPredictedPlayback::OnFieldsReceived(const TConstArrayView<FPredictsReceivedField> Fields, const uint64 ServerFrame)
+	void FPredictedPlayback::OnFieldsReceived(const UObject* WorldContext, const TConstArrayView<FPredictsReceivedField> Fields, const uint64 ServerFrame)
 	{
 		if (!Component.IsValid())
 		{
@@ -496,17 +518,21 @@ namespace UE::SceneGraphPlayback
 		{
 			LastServerState.StartCount = Layout.StartCountProperty->GetPropertyValue(Count);
 		}
+		UWorld* ComponentWorld = GetWorld();
 		if (!bInScene || bAwaitingFirstValues)
 		{
 			// A stop needs no timestamp. A start is dated only by the timestamp staged with that start.
 			FirstServerPlayback.Reset();
 			if (Playing != nullptr && Count != nullptr && (!LastServerState.bPlaying || Time != nullptr))
 			{
-				FirstServerPlayback = FFirstPlaybackRecord{LastServerState, Time ? Layout.LastPlayTimeProperty->GetPropertyValue(Time) : -1.0};
+				const double LastPlayTime = Time ? Layout.LastPlayTimeProperty->GetPropertyValue(Time) : -1.0;
+				// The connection has a world before the component enters the scene, and its frame can arrive before the server's config.
+				const UWorld* ClientWorld = WorldContext ? WorldContext->GetWorld() : ComponentWorld;
+				FirstServerPlayback = FFirstPlaybackTime{LastPlayTime, ServerFrame, ClientWorld ? ClientWorld->GetTimeSeconds() : -1.0};
 			}
 		}
 		bKnownReplicatedOnClient = true;
-		if (UWorld* World = GetWorld())
+		if (UWorld* World = ComponentWorld)
 		{
 			if (bUsingStartCounterFallback)
 			{
@@ -590,6 +616,7 @@ namespace UE::SceneGraphPlayback
 
 		/** What is presented first follows the real state as it stands at entry. A client waits for the server to send it; any other machine holds it already. */
 		bAwaitingFirstValues = true;
+		SceneEntryClientTime = World->GetTimeSeconds();
 		SceneEntryServerTime = Private::GetServerTime(*World);
 		if (Private::IsClient(*World))
 		{
@@ -904,32 +931,66 @@ namespace UE::SceneGraphPlayback
 		EndIfStarted(EPlaybackDecision::Stop);
 	}
 
-	void FPredictedPlayback::DecideFirstSight(UWorld& World, const FFirstPlaybackRecord& Record)
+	TOptional<bool> FPredictedPlayback::ShouldStartAtFirstSight(const UWorld& World, const FFirstPlaybackTime& Time) const
 	{
-		if (Record.Playback.bPlaying && !IsOwnerEnabled())
+		if (PresentsAsLoop())
 		{
-			return;
+			return true;
 		}
-		const bool bLoop = IsOwnerLoop();
-		bool bStart = Record.Playback.bPlaying && bLoop;
-		if (Record.Playback.bPlaying && !bLoop && Record.LastPlayTime >= 0.0)
+		if (Time.LastPlayTime < 0.0)
 		{
-			const TOptional<double> ServerTime = Private::GetServerTime(World);
-			if (!ServerTime.IsSet())
+			return false;
+		}
+
+		const double Duration = bIsParticle
+			? static_cast<verse::particle_system_component*>(Component.Get())->EstimateOneShotDuration()
+			: Private::DefaultFirstSightOneShotSeconds;
+
+		if (Time.ServerFrame != 0 && Time.ClientReceiptTime >= 0.0)
+		{
+			if (const IPlaybackPrediction* Prediction = Private::FindPrediction(&World))
+			{
+				if (const TOptional<double> PacketTime = Prediction->DecodeServerFrameTimeSeconds(Time.ServerFrame))
+				{
+					const double ClientPlayTime = Time.ClientReceiptTime - (PacketTime.GetValue() - Time.LastPlayTime);
+					return ClientPlayTime >= SceneEntryClientTime || World.GetTimeSeconds() - ClientPlayTime < Duration;
+				}
+				if (!Prediction->IsServerRunning())
+				{
+					return {};
+				}
+			}
+		}
+
+		const TOptional<double> ServerTime = Private::GetServerTime(World);
+		if (!ServerTime.IsSet())
+		{
+			return {};
+		}
+		return (SceneEntryServerTime.IsSet() && Time.LastPlayTime >= SceneEntryServerTime.GetValue()) || ServerTime.GetValue() - Time.LastPlayTime < Duration;
+	}
+
+	void FPredictedPlayback::DecideFirstSight(UWorld& World, FPlaybackState State, const FFirstPlaybackTime& Time)
+	{
+		bool bStart = false;
+		if (State.bPlaying)
+		{
+			if (!IsOwnerEnabled())
+			{
+				return;
+			}
+			const TOptional<bool> Start = ShouldStartAtFirstSight(World, Time);
+			if (!Start.IsSet())
 			{
 				MarkDirty();
 				return;
 			}
-			const double Duration = bIsParticle
-				? static_cast<verse::particle_system_component*>(Component.Get())->EstimateOneShotDuration()
-				: Private::DefaultFirstSightOneShotSeconds;
-			bStart = (SceneEntryServerTime.IsSet() && Record.LastPlayTime >= SceneEntryServerTime.GetValue())
-				|| ServerTime.GetValue() - Record.LastPlayTime < Duration;
+			bStart = Start.GetValue();
 		}
 
 		bAwaitingFirstValues = false;
-		bPresentedPlaying = Record.Playback.bPlaying;
-		PresentedStartCount = Record.Playback.StartCount;
+		bPresentedPlaying = State.bPlaying;
+		PresentedStartCount = State.StartCount;
 		FirstServerPlayback.Reset();
 		DifferenceSince.Reset();
 		if (bStart)
@@ -968,7 +1029,7 @@ namespace UE::SceneGraphPlayback
 		}
 
 		// Initial transition to fallback or an Enabled change while cut off: start active loops, keep already-sounding cues, and end unconfirmed or stopped ones.
-		const bool bLoop = IsOwnerLoop();
+		const bool bLoop = PresentsAsLoop();
 		const bool bHadUnconfirmedStart = ConfirmationTimer.IsValid() || bPredictionExpired || ReadPlaying() != LastServerState.bPlaying || ReadStartCount() != LastServerState.StartCount;
 		if (ConfirmationTimer.IsValid())
 		{
@@ -1042,11 +1103,11 @@ namespace UE::SceneGraphPlayback
 		{
 			if (!bClient)
 			{
-				DecideFirstSight(*World, {{ReadPlaying(), ReadStartCount()}, GetLastPlayServerTime()});
+				DecideFirstSight(*World, {ReadPlaying(), ReadStartCount()}, {GetLastPlayServerTime()});
 			}
 			else if (FirstServerPlayback.IsSet())
 			{
-				DecideFirstSight(*World, FirstServerPlayback.GetValue());
+				DecideFirstSight(*World, LastServerState, FirstServerPlayback.GetValue());
 			}
 			return;
 		}
@@ -1062,7 +1123,7 @@ namespace UE::SceneGraphPlayback
 			return;
 		}
 
-		const bool bLoop = IsOwnerLoop();
+		const bool bLoop = PresentsAsLoop();
 		const double Now = World->GetTimeSeconds();
 
 		/** A start the player has not heard is presented at once. */

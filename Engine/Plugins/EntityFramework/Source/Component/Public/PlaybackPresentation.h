@@ -63,6 +63,12 @@ namespace UE::SceneGraphPlayback
 		virtual uint64 GetOldestHistoryFrame() const = 0;
 		virtual bool MapServerFrameToLocal(uint64 ServerFrame, uint64& OutLocalFrame) const = 0;
 
+		/** Synchronized server simulation time in seconds when Cadence's cross-machine frame clock is aligned; unset before offset assignment or when inactive. */
+		virtual TOptional<double> GetServerSimulationTimeSeconds() const = 0;
+
+		/** Converts a Predicts payload ServerFrame stamp into server simulation seconds on the same scale as GetServerSimulationTimeSeconds, without needing the client's tick offset. */
+		virtual TOptional<double> DecodeServerFrameTimeSeconds(uint64 ServerFrame) const = 0;
+
 		/** Revises Component's captured predicted state after CallFrame from its live vars, leaving server-landed captures untouched. */
 		virtual void ReviseCapturedPlaybackState(const UObject& Component, uint64 CallFrame) = 0;
 	};
@@ -118,7 +124,7 @@ namespace UE::SceneGraphPlayback
 			return NumPresentedStarts;
 		}
 
-		void OnFieldsReceived(TConstArrayView<FPredictsReceivedField> Fields, uint64 ServerFrame);
+		void OnFieldsReceived(const UObject* WorldContext, TConstArrayView<FPredictsReceivedField> Fields, uint64 ServerFrame);
 		void Settle();
 
 	private:
@@ -126,6 +132,7 @@ namespace UE::SceneGraphPlayback
 		UWorld* GetWorld() const;
 		bool IsOwnerEnabled() const;
 		bool IsOwnerLoop() const;
+		bool PresentsAsLoop() const;
 		double GetLastPlayServerTime() const;
 		void SetLastPlayServerTime(double ServerTime);
 		void PresentDecision(EPlaybackDecision Decision);
@@ -146,12 +153,14 @@ namespace UE::SceneGraphPlayback
 		void AdvanceServerStartCounter(bool bPlaying);
 		int64 ReadStartCounter() const;
 		void ReconcileStartCounterFallback(UWorld& World, bool bNewStartCounterEpoch);
-		struct FFirstPlaybackRecord
+		struct FFirstPlaybackTime
 		{
-			FPlaybackState Playback;
-			double LastPlayTime;
+			double LastPlayTime = -1.0;
+			uint64 ServerFrame = 0;
+			double ClientReceiptTime = -1.0;
 		};
-		void DecideFirstSight(UWorld& World, const FFirstPlaybackRecord& Record);
+		TOptional<bool> ShouldStartAtFirstSight(const UWorld& World, const FFirstPlaybackTime& Time) const;
+		void DecideFirstSight(UWorld& World, FPlaybackState State, const FFirstPlaybackTime& Time);
 		bool HasServerCounterpart(const UWorld& World);
 		void Emit(EPlaybackDecision Decision);
 		void CancelPendingWork();
@@ -185,8 +194,9 @@ namespace UE::SceneGraphPlayback
 		uint32 NumPresentedStarts = 0;
 
 		bool bAwaitingFirstValues = false;
-		/** Staged server record for first sight, pairing the count with its own timestamp. */
-		TOptional<FFirstPlaybackRecord> FirstServerPlayback;
+		/** Set only when LastServerState came from a complete first-sight record. */
+		TOptional<FFirstPlaybackTime> FirstServerPlayback;
+		double SceneEntryClientTime = -1.0;
 		TOptional<double> SceneEntryServerTime;
 	};
 }

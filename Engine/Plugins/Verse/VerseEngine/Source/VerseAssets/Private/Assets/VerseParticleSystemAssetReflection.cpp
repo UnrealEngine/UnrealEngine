@@ -68,11 +68,11 @@ namespace verse::ParticleReflection
 		TEXT("and an asset with a valid entry is not loaded for asset reflection.")
 	);
 
-	// The class-body line that marks the particle_system_component generated for NiagaraSystem as looping, empty when the system does not
-	// say it loops forever.  A dedicated server never loads the system, so the class carries what it says for the component to read there.
-	static uLang::CUTF8String GetLoopsOverrideString(const UNiagaraSystem& NiagaraSystem)
+	// The class-body line that marks the particle_system_component generated for NiagaraSystem as looping: omitted only when
+	// Niagara proves the system is a finite one-shot, so systems whose completion cannot be proven are not dropped at first sight.
+	uLang::CUTF8String GetLoopsOverrideString(const UNiagaraSystem& NiagaraSystem)
 	{
-		return NiagaraSystem.GetPlaybackType() == ENiagaraSystemPlaybackType::Continuous
+		return NiagaraSystem.GetPlaybackType() != ENiagaraSystemPlaybackType::OneShot
 			? uLang::CUTF8String("LoopsInternal<override>:logic = true")
 			: uLang::CUTF8String();
 	}
@@ -305,7 +305,7 @@ namespace verse::ParticleReflection
 		// Change the GUID when an unchanged Niagara system would reflect different properties: which user parameters are
 		// emitted, their Verse names, types, defaults, categories or setters, or the properties and interfaces from VCE data.
 		static OutputCache::FReflectionCacheController Controller(
-			FGuid(0xEC0FCA8E, 0xA0F94A18, 0xA934AE54, 0xA65F12F4),
+			FGuid(0x3B7D49A2, 0x81C446E0, 0x9521FD68, 0x4E0C7B19),
 			UNiagaraSystem::StaticClass()->GetClassPathName(),
 			/*bRecursiveClasses*/ false,
 			bUseParticleReflectionCache,

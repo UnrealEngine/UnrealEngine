@@ -118,7 +118,7 @@ private:
 	void UpdateTransform(/*const*/ float DeltaTime);
 
 	/** Get niagara system from ParticleSystemAsset */
-	UNiagaraSystem* GetNiagaraSystemFromAsset();
+	UNiagaraSystem* GetNiagaraSystemFromAsset() const;
 
 	/** Gets niagara component from the proxy actor */
 	UNiagaraComponent* GetProxyNiagaraComponent() const;
@@ -161,6 +161,8 @@ private:
 	COMPONENT_API void OnPlayStop();
 
 	void PresentPlayback(UE::SceneGraphPlayback::EPlaybackDecision Decision);
+	/** Whether the Niagara system has no proven finite end: compiled LoopsInternal first, falling back to the loaded client asset for unrecooked classes. */
+	bool IsPlaybackLooping() const;
 	double EstimateOneShotDuration();
 	
 private:

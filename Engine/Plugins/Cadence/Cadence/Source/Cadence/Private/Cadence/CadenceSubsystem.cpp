@@ -1204,14 +1204,11 @@ uint64 UCadenceSubsystem::GetCadenceServerFrameNumber(const UWorld* World)
 	/** Under the variable frame the cross-machine frame is the physics one, which a client can only name once stock netphys assigned its offset. */
 	if (const UCadenceSubsystem* VariableCadence = GetActiveFor(World); VariableCadence != nullptr && VariableCadence->EngagedFrameModel == ECadenceFrameModel::VariableFrame)
 	{
-		if (!GetNetworkPhysicsOffset(World).IsSet())
-		{
-			return 0;
-		}
-
+		double StepSeconds = 0.0;
+		const uint64 Stamp = VariableCadence->ReadPhysicsStateFrame(StepSeconds, /*bRequireAssignedOffset*/ true);
 		int64 Step = 0;
 		double Fraction = 0.0;
-		DecodeStamp(static_cast<int64>(VariableCadence->GetPhysicsStateFrame()), Step, Fraction);
+		DecodeStamp(static_cast<int64>(Stamp), Step, Fraction);
 		return (Step > 0) ? static_cast<uint64>(Step) : 0;
 	}
 
@@ -1227,6 +1224,96 @@ uint64 UCadenceSubsystem::GetCadenceServerFrameNumber(const UWorld* World)
 	/** Offset is int32 and can be negative. */
 	const int64 ServerFrame = static_cast<int64>(LocalFrame) + static_cast<int64>(Offset.GetValue());
 	return (ServerFrame > 0) ? static_cast<uint64>(ServerFrame) : 0;
+}
+
+double UCadenceSubsystem::GetFixedStepSeconds() const
+{
+	return (bRunning && FrameFixedDeltaTime > 0.0) ? FrameFixedDeltaTime : GetDesiredFixedDeltaTime();
+}
+
+TOptional<double> UCadenceSubsystem::DecodeVariableFrameStampSeconds(uint64 Stamp, double StepSeconds)
+{
+	if (Stamp == 0 || StepSeconds <= 0.0)
+	{
+		return TOptional<double>();
+	}
+
+	int64 Step = 0;
+	double Fraction = 0.0;
+	DecodeStamp(static_cast<int64>(Stamp), Step, Fraction);
+	if (Step <= 0)
+	{
+		return TOptional<double>();
+	}
+	return (static_cast<double>(Step) + Fraction) * StepSeconds;
+}
+
+TOptional<double> UCadenceSubsystem::GetServerSimulationTimeSeconds(const UWorld* World)
+{
+	const UCadenceSubsystem* Cadence = GetActiveFor(World);
+	if (Cadence == nullptr)
+	{
+		return TOptional<double>();
+	}
+
+	if (Cadence->EngagedFrameModel == ECadenceFrameModel::VariableFrame)
+	{
+		double StepSeconds = 0.0;
+		const uint64 Stamp = Cadence->ReadPhysicsStateFrame(StepSeconds, /*bRequireAssignedOffset*/ true);
+		return DecodeVariableFrameStampSeconds(Stamp, StepSeconds);
+	}
+
+	const TOptional<int32> Offset = UE::Cadence::GetTickOffset(World);
+	if (!Offset.IsSet())
+	{
+		return TOptional<double>();
+	}
+
+	const double StepSeconds = Cadence->GetFixedStepSeconds();
+	const int64 ServerFrame = static_cast<int64>(Cadence->GetCadenceFrameNumber()) + static_cast<int64>(Offset.GetValue());
+	if (StepSeconds <= 0.0 || ServerFrame < 0)
+	{
+		return TOptional<double>();
+	}
+	return static_cast<double>(ServerFrame) * StepSeconds;
+}
+
+TOptional<double> UCadenceSubsystem::DecodeServerFrameTimeSeconds(const UWorld* World, uint64 ServerFrame)
+{
+	if (World == nullptr || ServerFrame == 0)
+	{
+		return TOptional<double>();
+	}
+
+	const UCadenceSubsystem* Cadence = World->GetSubsystem<UCadenceSubsystem>();
+	if (Cadence == nullptr || !IsServerRunning(World))
+	{
+		return TOptional<double>();
+	}
+
+	const bool bVariableFrame = Cadence->bRunning
+		? (Cadence->EngagedFrameModel == ECadenceFrameModel::VariableFrame)
+		: (Cadence->bServerConfigReceived ? (Cadence->ServerFixedDeltaTime == VariableFrameAnnouncedStep) : (GCadenceFrameModel != 0));
+	if (bVariableFrame)
+	{
+		double StepSeconds = GetPhysicsStepSeconds(World);
+		if (StepSeconds <= 0.0)
+		{
+			if (const UPhysicsSettings* PhysicsSettings = UPhysicsSettings::Get())
+			{
+				StepSeconds = static_cast<double>(PhysicsSettings->AsyncFixedTimeStepSize);
+			}
+		}
+		return DecodeVariableFrameStampSeconds(ServerFrame, StepSeconds);
+	}
+
+	const double StepSeconds = Cadence->GetFixedStepSeconds();
+	if (StepSeconds <= 0.0)
+	{
+		return TOptional<double>();
+	}
+	// Fixed sub-tick payloads stamp GetSimulationFrame() + 1; the state was written inside GetSimulationFrame().
+	return static_cast<double>(ServerFrame - 1) * StepSeconds;
 }
 
 void UCadenceSubsystem::SetCurrentDilation(float InDilation)
@@ -1295,22 +1382,32 @@ TOptional<int32> UCadenceSubsystem::GetNetworkPhysicsOffset(const UWorld* World)
 
 uint64 UCadenceSubsystem::GetPhysicsStateFrame() const
 {
+	double StepSeconds = 0.0;
+	return ReadPhysicsStateFrame(StepSeconds, /*bRequireAssignedOffset*/ false);
+}
+
+uint64 UCadenceSubsystem::ReadPhysicsStateFrame(double& OutStepSeconds, bool bRequireAssignedOffset) const
+{
 	const UWorld* World = GetWorld();
 	int32 DispatchedSteps = 0;
 	double CarrySeconds = 0.0;
-	double StepSeconds = 0.0;
-	if (!ReadPhysicsClock(World, DispatchedSteps, CarrySeconds, StepSeconds))
+	if (!ReadPhysicsClock(World, DispatchedSteps, CarrySeconds, OutStepSeconds))
 	{
 		return 0;
 	}
 
 	/** The state sits at the game-thread instant: the last dispatched step plus the carry into the next, which the stamp keeps as a fraction. */
-	const int64 Step = static_cast<int64>(DispatchedSteps) + static_cast<int64>(GetNetworkPhysicsOffset(World).Get(0));
+	const TOptional<int32> Offset = GetNetworkPhysicsOffset(World);
+	if (bRequireAssignedOffset && !Offset.IsSet())
+	{
+		return 0;
+	}
+	const int64 Step = static_cast<int64>(DispatchedSteps) + Offset.Get(0);
 	if (Step <= 0)
 	{
 		return 0;
 	}
-	return static_cast<uint64>(EncodeStamp(Step, CarrySeconds / StepSeconds));
+	return static_cast<uint64>(EncodeStamp(Step, CarrySeconds / OutStepSeconds));
 }
 
 /** The delta the scene advances by inside the tick: the frame delta as UWorld::Tick dilates and clamps it, under the scene's network time scale; the physics settings' own clamp sits far above a frame under physics prediction. */
@@ -1356,7 +1453,7 @@ bool UCadenceSubsystem::HasForwardFrameDelta() const
 
 int32 UCadenceSubsystem::GetStampFractionBits()
 {
-	return GCadenceStampFractionBits;
+	return GCadenceRunningWorlds > 0 ? GCadenceStampFractionBits : FMath::Clamp(GStampFractionBits, 6, 12);
 }
 
 int64 UCadenceSubsystem::EncodeStamp(int64 Step, double Fraction)
@@ -6938,8 +7035,7 @@ void UCadenceSubsystem::SendServerConfig(ACadenceClientManager* Manager)
 		return;
 	}
 
-	const double FixedDeltaTime = (EngagedFrameModel == ECadenceFrameModel::VariableFrame) ? VariableFrameAnnouncedStep
-		: (FrameFixedDeltaTime > 0.0) ? FrameFixedDeltaTime : GetDesiredFixedDeltaTime();
+	const double FixedDeltaTime = (EngagedFrameModel == ECadenceFrameModel::VariableFrame) ? VariableFrameAnnouncedStep : GetFixedStepSeconds();
 	Manager->ClientCadenceConfig(UE::Cadence::ProtocolVersion, FixedDeltaTime, HistoryBudget.DepthSeconds, static_cast<int32>(CadenceFrameNumber));
 }
 

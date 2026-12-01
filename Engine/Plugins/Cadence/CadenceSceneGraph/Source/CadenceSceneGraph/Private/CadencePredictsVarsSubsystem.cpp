@@ -142,6 +142,16 @@ bool UCadencePredictsVarsSubsystem::MapServerFrameToLocal(const uint64 ServerFra
 	return StateCache != nullptr && StateCache->MapServerFrameToLocal(static_cast<int64>(ServerFrame), OutLocalFrame);
 }
 
+TOptional<double> UCadencePredictsVarsSubsystem::GetServerSimulationTimeSeconds() const
+{
+	return UCadenceSubsystem::GetServerSimulationTimeSeconds(GetWorld());
+}
+
+TOptional<double> UCadencePredictsVarsSubsystem::DecodeServerFrameTimeSeconds(const uint64 ServerFrame) const
+{
+	return UCadenceSubsystem::DecodeServerFrameTimeSeconds(GetWorld(), ServerFrame);
+}
+
 void UCadencePredictsVarsSubsystem::ReviseCapturedPlaybackState(const UObject& Component, uint64 CallFrame)
 {
 	UCadenceStateCacheSubsystem* StateCache = RegisteredWith.Get();
