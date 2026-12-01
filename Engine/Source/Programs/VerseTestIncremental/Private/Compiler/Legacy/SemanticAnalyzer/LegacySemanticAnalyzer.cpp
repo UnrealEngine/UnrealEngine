@@ -84,6 +84,15 @@ bool IsMapRemovalEnabled()
     return CVar != nullptr && CVar->GetBool();
 }
 
+// Defined here so it exists in every process that compiles Verse.
+// It must be set the same way in the editor and the cook, otherwise code that compiles in one fails with 3600 in the other.
+TAutoConsoleVariable<bool> CVarRelaxEditableInstantiationCheck(
+    TEXT("Verse.RelaxEditableInstantiationCheck"),
+    true,
+    TEXT("If true, an @editable field with no initializer no longer requires every member of its type to have a default or be editable. ")
+    TEXT("The editor is then responsible for assigning a valid value. Unset fields still fail validation."),
+    ECVF_Default);
+
 template <typename T, typename U>
 void AssignMin(T& Left, U&& Right)
 {
@@ -644,6 +653,7 @@ public:
         , _Symbol_concrete_subtype(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::ConcreteSubtype)))
         , _Symbol_castable_concrete_subtype(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::CastableConcreteSubtype)))
         , _Symbol_tuple(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Tuple)))
+        , _Symbol_markup(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Markup)))
         , _Symbol_break(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Break)))
         , _Symbol_import(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Import)))
         , _Symbol_first(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::First)))
@@ -21822,16 +21832,21 @@ private:
                             }
                         });
 
-                    EnqueueDeferredTask(Deferred_FinalValidation, [this, DataDefAst]()
-                        {
-                            if (!DataDefAst->_DataMember->HasInitializer())
+                    // When relaxed, @editable only requires that the field itself can be initialized (checked above); whether the members of
+                    // its type can be filled in is up to the editor, which may e.g. assign a reference to an existing object instead.
+                    if (!CVarRelaxEditableInstantiationCheck.GetValueOnAnyThread())
+                    {
+                        EnqueueDeferredTask(Deferred_FinalValidation, [this, DataDefAst]()
                             {
-                                if (const CTypeBase* EditableType = DataDefAst->_DataMember->GetType())
+                                if (!DataDefAst->_DataMember->HasInitializer())
                                 {
-                                    ValidateEditableDataDefinitionCanBeInstantiated(EditableType, DataDefAst);
+                                    if (const CTypeBase* EditableType = DataDefAst->_DataMember->GetType())
+                                    {
+                                        ValidateEditableDataDefinitionCanBeInstantiated(EditableType, DataDefAst);
+                                    }
                                 }
-                            }
-                        });
+                            });
+                    }
                 }
 
                 if (VerseLegacy::VerseFN::UploadedAtFNVersion::StricterEditableOverrideCheck(_Context._Package->_UploadedAtFNVersion))
@@ -22241,7 +22256,15 @@ private:
         }
 
         // Require that the identifier isn't a reserved symbol.
-        RequireNonReservedSymbol(Identifier);
+        // Epic's UI library defines the `markup` base class that markup syntax will build on, so epic-internal code may name a class `markup`.
+        const bool bIsEpicMarkupClass = !ElementAnalysis.bIsLive
+            && _Context._Scope->IsModuleOrSnippet()
+            && _Context._Scope->CanAccessEpicInternal()
+            && IsMarkupClassDefinition(DefinitionAst, Identifier);
+        if (!bIsEpicMarkupClass)
+        {
+            RequireNonReservedSymbol(Identifier);
+        }
 
         // For now, only allow type definitions at module scope.
         if (!_Context._Scope->IsModuleOrSnippet())
@@ -23353,6 +23376,20 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
+    bool IsMarkupClassDefinition(const CExprDefinition& DefinitionAst, const CExprIdentifierUnresolved& Identifier) const
+    {
+        if (Identifier._Symbol != _Symbol_markup
+            || !DefinitionAst.Value()
+            || DefinitionAst.Value()->GetNodeType() != EAstNodeType::MacroCall)
+        {
+            return false;
+        }
+        const CExpressionBase& MacroName = *DefinitionAst.Value().As<CExprMacroCall>()->Name();
+        return MacroName.GetNodeType() == EAstNodeType::Identifier_Unresolved
+            && static_cast<const CExprIdentifierUnresolved&>(MacroName)._Symbol == _InnateMacros._class;
+    }
+
+    //-------------------------------------------------------------------------------------------------
     void RequireNonReservedSymbol(const CExprIdentifierUnresolved& IdentifierAst, const CSymbol DefinitionSymbol)
     {
         const EIsReservedSymbolResult ReservedResult = IsReservedSymbol(DefinitionSymbol);
@@ -24263,6 +24300,7 @@ private:
     const CSymbol _Symbol_concrete_subtype;
     const CSymbol _Symbol_castable_concrete_subtype;
     const CSymbol _Symbol_tuple;
+    const CSymbol _Symbol_markup;
     const CSymbol _Symbol_break;
     const CSymbol _Symbol_import;
     const CSymbol _Symbol_first;
