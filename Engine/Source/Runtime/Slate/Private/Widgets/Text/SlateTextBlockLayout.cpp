@@ -423,11 +423,3 @@ void FSlateTextBlockLayout::SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPain
 		TextLayout->SetFontFacesLoadingPaintPolicy(InFontFacesLoadingPaintPolicy);
 	}
 }
-
-void FSlateTextBlockLayout::SetReportCulledContent(bool bInReportCulledContent)
-{
-	if (TextLayout)
-	{
-		TextLayout->SetReportCulledContent(bInReportCulledContent);
-	}
-}
