@@ -34,5 +34,17 @@ class IPathFollowingAgentInterface
 	virtual bool IsFollowingNavLink() const
 	{
 		return false;
-	} 
+	}
+
+	/**
+	 * Called by a custom nav link the agent is using once the link's own move is done, e.g. after it moved the agent to the link end,
+	 * to give control back to path following. CustomNavLink implements INavLinkCustomInterface, which Engine doesn't know.
+	 */
+	virtual void FinishUsingCustomNavLink(UObject* CustomNavLink) {}
+
+	/** Returns the object this agent moves, e.g. a pawn, for code that only has the agent. Can be nullptr. */
+	virtual UObject* GetMovedObject() const
+	{
+		return nullptr;
+	}
 };

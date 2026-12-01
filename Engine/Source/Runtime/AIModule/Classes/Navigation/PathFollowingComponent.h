@@ -403,6 +403,13 @@ class UPathFollowingComponent : public UActorComponent, public IAIResourceInterf
 	AIMODULE_API virtual void OnStartedFalling() override;
 	virtual void OnLanded() override {}
 	AIMODULE_API virtual bool IsFollowingNavLink() const override;
+	/** Forwards to FinishUsingCustomLink. Subclasses override that one instead, since every way a link finishes goes through it. */
+	AIMODULE_API virtual void FinishUsingCustomNavLink(UObject* CustomNavLink) override;
+	/**
+	 * Returns the pawn of the controller that owns this component, or the owner itself when it isn't a controller,
+	 * whether or not it has a movement component. ANavLinkProxy passes the same object to its smart link reached event.
+	 */
+	AIMODULE_API virtual UObject* GetMovedObject() const override;
 	//~ IPathFollowingAgentInterface end
 
 	/** Check if path following can be activated */

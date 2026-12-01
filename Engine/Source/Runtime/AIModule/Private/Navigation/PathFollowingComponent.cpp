@@ -582,8 +582,15 @@ void UPathFollowingComponent::OnPathFinished(const FPathFollowingResult& Result)
 	INavLinkCustomInterface* CustomNavLink = Cast<INavLinkCustomInterface>(CurrentCustomLinkOb.Get());
 	if (CustomNavLink)
 	{
-		CustomNavLink->OnLinkMoveFinished(this);
+		const FAIRequestID FinishingMoveId = CurrentRequestId;
 		CurrentCustomLinkOb.Reset();
+		CustomNavLink->OnLinkMoveFinished(this);
+
+		// The link can request or abort a move from there, which has already finished this one.
+		if (CurrentRequestId.GetID() != FinishingMoveId.GetID())
+		{
+			return;
+		}
 	}
 	
 	// update meta path if needed
@@ -1455,8 +1462,15 @@ void UPathFollowingComponent::StartUsingCustomLink(INavLinkCustomInterface* Cust
 	{
 		UE_VLOG(GetOwner(), LogPathFollowing, Log, TEXT("Force finish custom move using navlink: %s"), *GetPathNameSafe(CurrentCustomLinkOb.Get()));
 
-		PrevNavLink->OnLinkMoveFinished(this);
+		const FAIRequestID MoveId = CurrentRequestId;
 		CurrentCustomLinkOb.Reset();
+		PrevNavLink->OnLinkMoveFinished(this);
+
+		// The link can request or abort a move from there, after which this move's next link is no longer the one to use.
+		if (CurrentRequestId.GetID() != MoveId.GetID())
+		{
+			return;
+		}
 	}
 
 	UObject* NewNavLinkOb = Cast<UObject>(CustomNavLink);
@@ -1484,8 +1498,9 @@ void UPathFollowingComponent::FinishUsingCustomLink(INavLinkCustomInterface* Cus
 		{
 			UE_VLOG(GetOwner(), LogPathFollowing, Log, TEXT("Finish custom move using navlink: %s"), *GetPathNameSafe(NavLinkOb));
 
-			CustomNavLink->OnLinkMoveFinished(this);
+			// Cleared before the link hears of it, so a link that finishes itself again from OnLinkMoveFinished is ignored.
 			CurrentCustomLinkOb.Reset();
+			CustomNavLink->OnLinkMoveFinished(this);
 		}
 	}
 }
@@ -1913,6 +1928,21 @@ FString UPathFollowingComponent::GetDebugString() const
 bool UPathFollowingComponent::IsFollowingNavLink() const
 {
 	return IsCurrentSegmentNavigationLink();
+}
+
+void UPathFollowingComponent::FinishUsingCustomNavLink(UObject* CustomNavLink)
+{
+	FinishUsingCustomLink(Cast<INavLinkCustomInterface>(CustomNavLink));
+}
+
+UObject* UPathFollowingComponent::GetMovedObject() const
+{
+	AActor* OwnerActor = GetOwner();
+	if (const AController* ControllerOwner = Cast<AController>(OwnerActor))
+	{
+		return ControllerOwner->GetPawn();
+	}
+	return OwnerActor;
 }
 
 bool UPathFollowingComponent::IsPathFollowingAllowed() const
