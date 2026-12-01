@@ -15,6 +15,7 @@
 #include "Variables/AnimNextSharedVariables.h"
 #include "Variables/UniversalObjectLocatorBindingType.h"
 #include "Animation/AnimationAsset.h"
+#include "Animation/AnimBlueprint.h"
 #include "Animation/Skeleton.h"
 #include "Engine/SkeletalMesh.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -292,6 +293,7 @@ namespace Private
 		if (InAsset->IsA<UAnimationAsset>() 
 			|| InAsset->IsA<USkeleton>() 
 			|| InAsset->IsA<USkeletalMesh>()
+			|| InAsset->IsA<UAnimBlueprint>()
 			|| InAsset->GetClass()->GetPackage()->GetName().StartsWith(TEXT("/Script/UAF")))
 		{
 			return true;
