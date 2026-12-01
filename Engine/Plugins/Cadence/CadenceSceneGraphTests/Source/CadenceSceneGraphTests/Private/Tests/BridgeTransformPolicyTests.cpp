@@ -3695,7 +3695,7 @@ void FBridgeTransformPolicyTests::Define()
 
 			TArray<FVector> PartPoses;
 			FString Runs;
-			for (const TPair<uint64, FVector>& Run : ResimPoses)
+			for (const TPair<uint64, FVector>& Run : ResimPoses) //-V1078
 			{
 				Runs += FString::Printf(TEXT(" %llu:%.2f"), static_cast<unsigned long long>(Run.Key), Run.Value.X);
 				if (Run.Key == Slot - 1)
