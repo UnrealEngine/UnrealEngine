@@ -25,6 +25,7 @@
     <ProjectReference Include="..\AutomationTool\AutomationUtils\AutomationUtils.Automation.csproj" />
     <ProjectReference Include="..\AutomationTool\BuildGraph\BuildGraph.Automation.csproj" />
     <ProjectReference Include="..\AutomationTool\Gauntlet\Gauntlet.Automation.csproj" />
+    <ProjectReference Include="..\AutomationTool\LowLevelTests\LowLevelTests.Automation.csproj" />
     <ProjectReference Include="..\AutomationTool\Scripts\AutomationScripts.Automation.csproj" />
     <ProjectReference Include="..\Shared\EpicGames.Core\EpicGames.Core.csproj" />
     <ProjectReference Include="..\Shared\EpicGames.Horde\EpicGames.Horde.csproj" />

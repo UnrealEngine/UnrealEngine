@@ -26,6 +26,24 @@ Key arguments:
 - `-containerized` - run under Docker (used for Linux targets on non-Linux hosts).
 - `-clean` - delete the temp dir after the run.
 
+The command only parses and checks its command line: `LowLevelTestRunner` (`LowLevelTestRunner.cs`) does the run. C# callers, such as C# BuildGraph graphs, call it with typed options instead of building a command line:
+
+```csharp
+LowLevelTestRunResult Result = LowLevelTestRunner.Run(new LowLevelTestRunOptions
+{
+	TestApp = "FoundationTests",
+	Build = DirectoryReference.Combine(Unreal.RootDirectory, "Engine", "Binaries", "Win64", "FoundationTests"),
+	Platform = UnrealTargetPlatform.Win64,
+	HordeTestDataKey = "Foundation Tests - Incremental",
+	ReportType = "console",
+	Tags = "~[Slow]~[Perf]~[.]",
+	Timeout = 5,
+	Telemetry = true,
+});
+```
+
+It runs in the calling process. Gauntlet keeps process-wide state (its global parameters, the device pool, the Horde summaries, written once per process), so make one run per process, as a BuildGraph node does.
+
 ### ListLowLevelTests
 
 Lists tests or modules out of a built test executable, without running them.

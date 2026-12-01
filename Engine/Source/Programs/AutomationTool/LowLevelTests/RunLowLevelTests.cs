@@ -9,153 +9,35 @@ using AutomationTool;
 using UnrealBuildTool;
 using UnrealBuildBase;
 using Gauntlet;
-using AutomationTool.DeviceReservation;
-using Microsoft.Extensions.Logging;
-using LowLevelTests.Coverage.Core;
 
 namespace LowLevelTests
 {
 	using LogLevel = Gauntlet.LogLevel;
 
+	/// <summary>
+	/// Runs a low level tests app through Gauntlet. Parses and checks its command line, then runs LowLevelTestRunner.
+	/// </summary>
 	public class RunLowLevelTests : BuildCommand
 	{
 		public override ExitCode Execute()
 		{
 			Log.Level = LogLevel.VeryVerbose;
 
-			Globals.Params = new Params(Params);
-
-			LowLevelTestExecutorOptions ContextOptions = new LowLevelTestExecutorOptions();
-			AutoParam.ApplyParamsAndDefaults(ContextOptions, Globals.Params.AllArguments);
-
-			if (ContextOptions.TestApp == string.Empty)
+			LowLevelTestExecutorOptions ContextOptions = LowLevelTestRunner.ParseExecutorOptions(Params);
+			if (!LowLevelTestRunner.ValidateExecutorOptions(ContextOptions))
 			{
-				Log.Error("Error: -testapp flag is missing on the command line. Expected test project that extends LowLevelTests module.");
 				return ExitCode.Error_Arguments;
 			}
 
-			if (string.IsNullOrEmpty(ContextOptions.Build))
-			{
-				Log.Error("No build path specified. Set -build= to test executable and resources directory.");
-				return ExitCode.Error_Arguments;
-			}
-
-			if (!Path.IsPathRooted(ContextOptions.Build))
-			{
-				ContextOptions.Build = Path.Combine(Globals.UnrealRootDir, ContextOptions.Build);
-			}
-
-			var Result = RunTests(ContextOptions);
-
-			Gauntlet.Horde.GenerateStepSummary();
-			Gauntlet.Horde.GenerateJobSummary();
-
-			return Result;
+			return LowLevelTestRunner.Run(ContextOptions).ExitCode;
 		}
 
+		/// <summary>
+		/// Runs the tests of validated options. Prefer LowLevelTestRunner.RunTests.
+		/// </summary>
 		public ExitCode RunTests(LowLevelTestExecutorOptions ContextOptions)
 		{
-			UnrealTargetPlatform TestPlatform = ContextOptions.Platform;
-
-			LowLevelTestRoleContext RoleContext = new LowLevelTestRoleContext();
-			RoleContext.Platform = TestPlatform;
-
-			LowLevelTestsBuildSource BuildSource = new LowLevelTestsBuildSource(
-				ContextOptions.TestApp,
-				ContextOptions.Build,
-				ContextOptions.Platform,
-				ContextOptions.Configuration,
-				ContextOptions.SkipStage);
-
-			SetupDevices(TestPlatform, ContextOptions);
-
-			LowLevelTestContext TestContext = new LowLevelTestContext(BuildSource, RoleContext, ContextOptions);
-
-			ITestNode NewTest = Gauntlet.Utils.TestConstructor.ConstructTest<ITestNode, LowLevelTestContext>(ContextOptions.TestApp, TestContext, new string[] { "LowLevelTests" });
-
-			if (!(NewTest is LowLevelTests))
-			{
-				throw new AutomationException("Expected ITestNode type of LowLevelTests");
-			}
-
-			bool TestPassed = ExecuteTest(ContextOptions, NewTest);
-
-			DevicePool.Instance.Dispose();
-
-			DoCleanup(TestPlatform);
-
-			if (ContextOptions.CodeCoverage && TestPassed)
-			{
-				string ExecutablePath = Path.Combine(ContextOptions.Build, ((LowLevelTestsBuild)BuildSource.DiscoveredBuild).ExecutablePath);
-
-				CoverageMerger.BuildInput[] Builds = { new CoverageMerger.BuildInput(ExecutablePath, ContextOptions.Build) };
-				CoverageMerger.MergeAndGenerateReport(Builds, Path.Combine(ContextOptions.Build, "CodeCoverage"), ContextOptions.CoverageReportType, ContextOptions.CodeCoverageMethodOnly, out _);
-			}
-
-			return TestPassed ? ExitCode.Success : ExitCode.Error_TestFailure;
-		}
-
-		void DoCleanup(UnrealTargetPlatform Platform)
-		{
-			// TODO: Platform specific cleanup
-		}
-
-		private bool ExecuteTest(LowLevelTestExecutorOptions Options, ITestNode LowLevelTestNode)
-		{
-			var Executor = new TestExecutor(ToString());
-
-			try
-			{
-				bool Result = Executor.ExecuteTests(Options, new List<ITestNode>() { LowLevelTestNode });
-				return Result;
-			}
-			catch (Exception ex)
-			{
-				Log.Info("");
-				Log.Error("{0}.\r\n\r\n{1}", ex.Message, ex.StackTrace);
-
-				return false;
-			}
-			finally
-			{
-				Executor.Dispose();
-
-				if (!string.IsNullOrEmpty(Options.Device))
-				{
-					(LowLevelTestNode as LowLevelTests)
-						.LowLevelTestsApp?
-						.UnrealDeviceReservation?
-						.ReleaseDevices();
-				}
-
-				DevicePool.Instance.Dispose();
-
-				if (ParseParam("clean"))
-				{
-					Logger.LogInformation("Deleting temp dir {Arg0}", Options.TempDir);
-					DirectoryInfo TempDirInfo = new DirectoryInfo(Options.TempDir);
-					if (TempDirInfo.Exists)
-					{
-						TempDirInfo.Delete(true);
-					}
-				}
-
-				GC.Collect();
-			}
-		}
-
-		protected void SetupDevices(UnrealTargetPlatform TestPlatform, LowLevelTestExecutorOptions Options)
-		{
-			Reservation.ReservationDetails = Options.JobDetails;
-
-			DevicePool.Instance.SetLocalOptions(Options.TempDir, Options.Parallel > 1, Options.DeviceURL);
-			DevicePool.Instance.AddLocalDevices(1);
-			DevicePool.Instance.AddVirtualDevices(2);
-
-			if (!string.IsNullOrEmpty(Options.Device))
-			{
-				DevicePool.Instance.AddDevices(TestPlatform, Options.Device);
-			}
+			return LowLevelTestRunner.RunTests(ContextOptions);
 		}
 	}
 
