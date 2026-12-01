@@ -8,6 +8,7 @@
 #include "Dom/JsonValue.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "HAL/Runnable.h"
@@ -71,17 +72,9 @@ TArray<uint8> UE::ToolsetRegistry::FMCPClientToolset::LoadOrCreateOAuthTokenKey(
 		return Key;
 	}
 
-	// File missing, wrong size, or unreadable; mint a 32-byte key from two FGuid::NewGuid()
-	// calls (16 bytes each). Randomness quality is platform-dependent but in all editor-target
-	// cases yields effective entropy well above the brute-force horizon for AES at rest.
-	Key.Reset();
-	Key.Reserve(OAuthTokenKeySize);
-	for (int32 i = 0; i < 2; ++i)
-	{
-		const FGuid Guid = FGuid::NewGuid();
-		Key.Append(reinterpret_cast<const uint8*>(&Guid), sizeof(FGuid));
-	}
-	check(Key.Num() == OAuthTokenKeySize);
+	// File missing, wrong size, or unreadable; mint a new key.
+	Key.SetNumUninitialized(OAuthTokenKeySize);
+	FPlatformMisc::GetSecureRandomBytes(Key.GetData(), Key.Num());
 
 	IFileManager::Get().MakeDirectory(*FPaths::GetPath(KeyPath), /*Tree=*/true);
 	if (!FFileHelper::SaveArrayToFile(Key, *KeyPath))
@@ -3002,16 +2995,13 @@ void FMCPClientToolset::OnOAuthClientRegistered(
 
 void FMCPClientToolset::LaunchOAuthBrowser()
 {
-	// 1. Generate code_verifier: 43 random chars from [A-Za-z0-9-._~]
-	static const TCHAR Charset[] =
-		TEXT("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~");
-	constexpr int32 CharsetLen = UE_ARRAY_COUNT(Charset) - 1; // exclude null terminator
-
-	OAuthCodeVerifier.Reset();
-	OAuthCodeVerifier.Reserve(43);
-	for (int32 i = 0; i < 43; ++i)
+	// 1. code_verifier = Base64URL(32 random bytes), no padding: 43 chars (RFC 7636 section 4.1)
+	uint8 VerifierBytes[32];
+	FPlatformMisc::GetSecureRandomBytes(VerifierBytes, sizeof(VerifierBytes));
+	OAuthCodeVerifier = FBase64::Encode(VerifierBytes, sizeof(VerifierBytes), EBase64Mode::UrlSafe);
+	while (OAuthCodeVerifier.EndsWith(TEXT("=")))
 	{
-		OAuthCodeVerifier += Charset[FMath::RandRange(0, CharsetLen - 1)];
+		OAuthCodeVerifier.LeftChopInline(1);
 	}
 
 	// 2. SHA-256(UTF-8(code_verifier))
@@ -3033,7 +3023,9 @@ void FMCPClientToolset::LaunchOAuthBrowser()
 	}
 
 	// 4. state = 16 random hex chars (CSRF protection)
-	OAuthCSRFState = FGuid::NewGuid().ToString(EGuidFormats::Digits).Left(16).ToLower();
+	uint8 StateBytes[8];
+	FPlatformMisc::GetSecureRandomBytes(StateBytes, sizeof(StateBytes));
+	OAuthCSRFState = BytesToHexLower(StateBytes, sizeof(StateBytes));
 
 	// 5. Bind GET /callback and start the listener
 	// (OAuthLocalPort and OAuthRouter were set in OnOAuthDiscoveryComplete)
