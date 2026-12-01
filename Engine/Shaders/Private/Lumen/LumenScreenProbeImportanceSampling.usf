@@ -44,7 +44,7 @@ void ScreenProbeComputeLightingProbabilityDensityFunctionCS(
 
 	uint ScreenProbeIndex = ScreenProbeAtlasCoord.y * ScreenProbeAtlasViewSize.x + ScreenProbeAtlasCoord.x;
 
-	uint2 ScreenProbeScreenPosition = GetScreenProbeScreenPosition(ScreenProbeIndex);
+	uint2 ScreenProbeScreenPosition = GetScreenProbeScreenPosition(ScreenProbeAtlasCoord, ScreenProbeIndex);
 	float2 ScreenUV = GetScreenUVFromScreenProbePosition(ScreenProbeScreenPosition);
 	float SceneDepth = GetScreenProbeDepth(ScreenProbeAtlasCoord);
 
@@ -78,11 +78,10 @@ void ScreenProbeComputeLightingProbabilityDensityFunctionCS(
 
 			if (EffectiveHistoryWeight > 0.0f)
 			{
-				uint HistoryTemporalIndex = (FixedJitterIndex < 0 ? (View.StateFrameIndexMod8 + 7) % 8 : FixedJitterIndex);
-				float2 UnclampedHistoryScreenProbeCoord = GetScreenTileCoordFromScreenUV(HistoryScreenUV, HistoryTemporalIndex);
+				float2 UnclampedHistoryScreenProbeCoord = GetScreenTileCoordFromScreenUV(HistoryScreenUV, ScreenProbeHistoryTileJitter);
 
 				// History radiance is stored at the gather octahedron resolution
-				uint2 HistoryProbeTexelCoord = ProbeTexelCoord * ScreenProbeGatherOctahedronResolution / ScreenProbeTracingOctahedronResolution;
+				uint2 HistoryProbeTexelCoord = (ProbeTexelCoord * ScreenProbeGatherOctahedronResolution) >> ScreenProbeTracingOctahedronResolutionShift;
 
 				float3 SceneNormal = GetScreenProbeNormal(ScreenProbeAtlasCoord);
 				float4 TranslatedScenePlane = float4(SceneNormal, dot(TranslatedWorldPosition, SceneNormal));
@@ -312,7 +311,7 @@ void ScreenProbeGenerateRaysCS(
 	uint3 DispatchThreadId : SV_DispatchThreadID,
 	uint3 GroupThreadId : SV_GroupThreadID)
 {
-	uint UniformLevel = firstbithigh(MaxImportanceSamplingOctahedronResolution / ScreenProbeTracingOctahedronResolution);
+	uint UniformLevel = firstbithigh(MaxImportanceSamplingOctahedronResolution >> ScreenProbeTracingOctahedronResolutionShift);
 	uint2 ScreenProbeAtlasCoord = GroupId.xy;
 	uint ScreenProbeIndex = ScreenProbeAtlasCoord.y * ScreenProbeAtlasViewSize.x + ScreenProbeAtlasCoord.x;
 
@@ -490,7 +489,7 @@ void ScreenProbeGenerateRaysCS(
 			float RayPDF;
 			UnpackRaySortInfo(RaysToRefine[SortedOffset + ThreadIndex], RayTexelCoord, RayLevel, RayPDF);
 
-			uint2 RayCoord = uint2(ThreadIndex % ScreenProbeTracingOctahedronResolution, ThreadIndex / ScreenProbeTracingOctahedronResolution);
+			uint2 RayCoord = uint2(ThreadIndex & (ScreenProbeTracingOctahedronResolution - 1), ThreadIndex >> ScreenProbeTracingOctahedronResolutionShift);
 			WriteRay(ScreenProbeAtlasCoord, RayCoord, RayTexelCoord, RayLevel);
 		}
 #endif

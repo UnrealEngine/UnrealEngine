@@ -61,12 +61,12 @@ void ScreenProbeTraceScreenTexturesCS(
 	uint3 GroupThreadId : SV_GroupThreadID)
 {
 	uint ProbeTracingResolution = ScreenProbeTracingOctahedronResolution;
-	uint2 ScreenProbeAtlasCoord = DispatchThreadId.xy / ProbeTracingResolution;
+	uint2 ScreenProbeAtlasCoord = DispatchThreadId.xy >> ScreenProbeTracingOctahedronResolutionShift;
 	uint2 TraceTexelCoord = DispatchThreadId.xy - ScreenProbeAtlasCoord * ProbeTracingResolution;
 
 	uint ScreenProbeIndex = ScreenProbeAtlasCoord.y * ScreenProbeAtlasViewSize.x + ScreenProbeAtlasCoord.x;
 
-	uint2 ScreenProbeScreenPosition = GetScreenProbeScreenPosition(ScreenProbeIndex);
+	uint2 ScreenProbeScreenPosition = GetScreenProbeScreenPosition(ScreenProbeAtlasCoord, ScreenProbeIndex);
 	uint2 ScreenTileCoord = GetScreenTileCoord(ScreenProbeScreenPosition);
 
 	if (ScreenProbeIndex < GetNumScreenProbes() 
@@ -417,7 +417,7 @@ void ScreenProbeCompactTracesCS(
 	bool bTraceValid = false;
 	uint TraceTexelForThisThread = 0;
 
-	uint2 ScreenProbeAtlasCoord = DispatchThreadId.xy / ScreenProbeTracingOctahedronResolution;
+	uint2 ScreenProbeAtlasCoord = DispatchThreadId.xy >> ScreenProbeTracingOctahedronResolutionShift;
 	uint2 TraceTexelCoord = DispatchThreadId.xy - ScreenProbeAtlasCoord * ScreenProbeTracingOctahedronResolution;
 	uint ScreenProbeIndex = ScreenProbeAtlasCoord.y * ScreenProbeAtlasViewSize.x + ScreenProbeAtlasCoord.x;
 
@@ -438,16 +438,18 @@ void ScreenProbeCompactTracesCS(
 			&& (CullByDistanceFromCamera == 0 || SceneDepth < CompactionTracingEndDistanceFromCamera)
 			&& ProbeRayDistance.HitDistance < CompactionMaxTraceDistance)
 		{
+			const uint EncodedTraceTexel = EncodeScreenProbeTraceTexel(ScreenProbeAtlasCoord, TraceTexelCoord);
+
 			#if WAVE_OPS
 			{
 				bTraceValid = true;
-				TraceTexelForThisThread = EncodeScreenProbeTraceTexel(ScreenProbeIndex, TraceTexelCoord);
+				TraceTexelForThisThread = EncodedTraceTexel;
 			}
 			#else
 			{
 				uint SharedTexelOffset;
 				InterlockedAdd(SharedTraceTexelAllocator, 1, SharedTexelOffset);
-				SharedTraceTexels[SharedTexelOffset] = EncodeScreenProbeTraceTexel(ScreenProbeIndex, TraceTexelCoord);
+				SharedTraceTexels[SharedTexelOffset] = EncodedTraceTexel;
 			}
 			#endif
 		}
@@ -554,7 +556,7 @@ void TraceMeshSDFs(
 	uint2 TraceTexelCoord,
 	uint ScreenProbeIndex)
 {
-	uint2 ScreenProbeScreenPosition = GetScreenProbeScreenPosition(ScreenProbeIndex);
+	uint2 ScreenProbeScreenPosition = GetScreenProbeScreenPosition(ScreenProbeAtlasCoord, ScreenProbeIndex);
 	uint2 ScreenTileCoord = GetScreenTileCoord(ScreenProbeScreenPosition);
 	uint ProbeTracingResolution = ScreenProbeTracingOctahedronResolution;
 
@@ -703,11 +705,10 @@ void ScreenProbeTraceMeshSDFsCS(
 {
 	if (DispatchThreadId.x < CompactedTraceTexelAllocator[0])
 	{
-		uint ScreenProbeIndex;
+		uint2 ScreenProbeAtlasCoord;
 		uint2 TraceTexelCoord;
-		ReadTraceTexel(DispatchThreadId.x, ScreenProbeIndex, TraceTexelCoord);
-
-		uint2 ScreenProbeAtlasCoord = uint2(ScreenProbeIndex % ScreenProbeAtlasViewSize.x, ScreenProbeIndex / ScreenProbeAtlasViewSize.x);
+		ReadTraceTexel(DispatchThreadId.x, ScreenProbeAtlasCoord, TraceTexelCoord);
+		uint ScreenProbeIndex = ScreenProbeAtlasCoord.y * ScreenProbeAtlasViewSize.x + ScreenProbeAtlasCoord.x;
 		TraceMeshSDFs(ScreenProbeAtlasCoord, TraceTexelCoord, ScreenProbeIndex);
 	}
 }
@@ -721,7 +722,7 @@ void TraceVoxels(
 	uint2 TraceTexelCoord,
 	uint ScreenProbeIndex)
 {
-	uint2 ScreenProbeScreenPosition = GetScreenProbeScreenPosition(ScreenProbeIndex);
+	uint2 ScreenProbeScreenPosition = GetScreenProbeScreenPosition(ScreenProbeAtlasCoord, ScreenProbeIndex);
 	uint2 ScreenTileCoord = GetScreenTileCoord(ScreenProbeScreenPosition);
 	uint ProbeTracingResolution = ScreenProbeTracingOctahedronResolution;
 	uint2 TraceBufferCoord = GetTraceBufferCoord(ScreenProbeAtlasCoord, TraceTexelCoord);
@@ -888,11 +889,10 @@ void ScreenProbeTraceVoxelsCS(
 {
 	if (DispatchThreadId.x < CompactedTraceTexelAllocator[0])
 	{
-		uint ScreenProbeIndex;
+		uint2 ScreenProbeAtlasCoord;
 		uint2 TraceTexelCoord;
-		ReadTraceTexel(DispatchThreadId.x, ScreenProbeIndex, TraceTexelCoord);
-
-		uint2 ScreenProbeAtlasCoord = uint2(ScreenProbeIndex % ScreenProbeAtlasViewSize.x, ScreenProbeIndex / ScreenProbeAtlasViewSize.x);
+		ReadTraceTexel(DispatchThreadId.x, ScreenProbeAtlasCoord, TraceTexelCoord);
+		uint ScreenProbeIndex = ScreenProbeAtlasCoord.y * ScreenProbeAtlasViewSize.x + ScreenProbeAtlasCoord.x;
 		TraceVoxels(ScreenProbeAtlasCoord, TraceTexelCoord, ScreenProbeIndex);
 	}
 }
@@ -923,16 +923,14 @@ void ScreenProbeSetupVisualizeTraces(
 		for (uint AdaptiveProbeListIndex = 0; AdaptiveProbeListIndex < NumAdaptiveProbes; AdaptiveProbeListIndex++)
 		{
 			uint2 AdaptiveProbeCoord = GetAdaptiveProbeCoord(ScreenTileCoord, AdaptiveProbeListIndex);
-			uint AdaptiveProbeIndex = ScreenTileAdaptiveProbeIndices[AdaptiveProbeCoord];
-			uint ScreenProbeIndex = AdaptiveProbeIndex + NumUniformScreenProbes;
-
-			uint2 AdaptiveProbeScreenPosition = GetScreenProbeScreenPosition(ScreenProbeIndex);
+			uint2 AdaptiveProbeAtlasCoord = ScreenTileAdaptiveProbeAtlasCoords[AdaptiveProbeCoord];
+			uint2 AdaptiveProbeScreenPosition = DecodeScreenProbeData(AdaptiveScreenProbeData[GetAdaptiveProbeIndex(AdaptiveProbeAtlasCoord)]);
 			float AdaptiveProbeDistance = length(float2(QueryProbeScreenPosition) - float2(AdaptiveProbeScreenPosition));
 
 			if (AdaptiveProbeDistance < MinDistance)
 			{
 				MinDistance = AdaptiveProbeDistance;
-				ScreenProbeAtlasCoord = uint2(ScreenProbeIndex % ScreenProbeAtlasViewSize.x, ScreenProbeIndex / ScreenProbeAtlasViewSize.x);
+				ScreenProbeAtlasCoord = AdaptiveProbeAtlasCoord;
 				ScreenProbeScreenPosition = AdaptiveProbeScreenPosition;
 			}
 		}

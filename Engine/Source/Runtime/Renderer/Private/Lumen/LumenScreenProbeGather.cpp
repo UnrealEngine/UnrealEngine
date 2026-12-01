@@ -20,6 +20,7 @@
 #include "../StochasticLighting/StochasticLighting.h"
 #include "Lumen/LumenSceneRenderer.h"
 #include "LogRenderer.h"
+#include "LumenDefinitions.h"
 
 extern FLumenGatherCvarState GLumenGatherCvars;
 
@@ -80,7 +81,7 @@ float GLumenScreenProbeGatherOctahedronResolutionScale = 1.0f;
 FAutoConsoleVariableRef GVarLumenScreenProbeGatherOctahedronResolutionScale(
 	TEXT("r.Lumen.ScreenProbeGather.GatherOctahedronResolutionScale"),
 	GLumenScreenProbeGatherOctahedronResolutionScale,
-	TEXT("Resolution that probe filtering and integration will happen at, as a scale of TracingOctahedronResolution"),
+	TEXT("Resolution that probe filtering and integration will happen at, as a scale of TracingOctahedronResolution. Rounded up to a power of two scale, e.g. 3 -> 4, 0.3 -> 0.5."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -88,7 +89,7 @@ int32 GLumenScreenProbeDownsampleFactor = 16;
 FAutoConsoleVariableRef GVarLumenScreenProbeDownsampleFactor(
 	TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor"),
 	GLumenScreenProbeDownsampleFactor,
-	TEXT("Pixel size of the screen tile that a screen probe will be placed on."),
+	TEXT("Pixel size of the screen tile that a screen probe will be placed on. Rounded up to a power of two."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -469,15 +470,16 @@ namespace LumenScreenProbeGather
 			return 8;
 		}
 
+		// Shaders rely on a power of two in order to replace divides with shifts
 		if (GLumenScreenProbeGatherOctahedronResolutionScale >= 1.0f)
 		{
-			const int32 Multiplier = FMath::RoundToInt(GLumenScreenProbeGatherOctahedronResolutionScale);
-			return TracingOctahedronResolution * Multiplier;
+			const uint32 Multiplier = FMath::RoundUpToPowerOfTwo(FMath::CeilToInt(GLumenScreenProbeGatherOctahedronResolutionScale));
+			return TracingOctahedronResolution * (int32)Multiplier;
 		}
 		else
 		{
-			const int32 Divisor = FMath::RoundToInt(1.0f / FMath::Max(GLumenScreenProbeGatherOctahedronResolutionScale, .1f));
-			return TracingOctahedronResolution / Divisor;
+			const uint32 DivisorLog2 = FMath::FloorLog2(FMath::FloorToInt(1.0f / FMath::Max(GLumenScreenProbeGatherOctahedronResolutionScale, .1f)));
+			return FMath::Max(TracingOctahedronResolution >> DivisorLog2, 1);
 		}
 	}
 	
@@ -511,7 +513,8 @@ namespace LumenScreenProbeGather
 			}
 		}
 
-		return FMath::Clamp(UnclampedDownsampleFactor, MinDownsampleFactor, 64);
+		// Shaders rely on a power of two in order to replace divides with shifts
+		return (int32)FMath::RoundUpToPowerOfTwo(FMath::Clamp(UnclampedDownsampleFactor, MinDownsampleFactor, 64));
 	}
 
 	bool UseProbeSpatialFilter()
@@ -863,7 +866,7 @@ class FScreenProbeAdaptivePlacementSpawnCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWNumAdaptiveScreenProbes)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWAdaptiveScreenProbeData)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWScreenTileAdaptiveProbeHeader)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWScreenTileAdaptiveProbeIndices)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint2>, RWScreenTileAdaptiveProbeAtlasCoords)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, AdaptiveProbePlacementMask)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
@@ -2300,7 +2303,10 @@ FSSDSignalTextures FLumenSceneRenderer::RenderScreenProbeGather(
 	ensureMsgf(ScreenProbeParameters.ScreenProbeTracingOctahedronResolution < (1 << 6) - 1, TEXT("Tracing resolution %u was larger than supported by PackRayInfo()"), ScreenProbeParameters.ScreenProbeTracingOctahedronResolution);
 	ScreenProbeParameters.ScreenProbeGatherOctahedronResolution = LumenScreenProbeGather::GetGatherOctahedronResolution(ScreenProbeParameters.ScreenProbeTracingOctahedronResolution);
 	ScreenProbeParameters.ScreenProbeGatherOctahedronResolutionWithBorder = ScreenProbeParameters.ScreenProbeGatherOctahedronResolution + 2 * (1 << (GLumenScreenProbeGatherNumMips - 1));
+	ScreenProbeParameters.ScreenProbeTracingOctahedronResolutionShift = FMath::FloorLog2(ScreenProbeParameters.ScreenProbeTracingOctahedronResolution);
+	ScreenProbeParameters.ScreenProbeGatherOctahedronResolutionShift = FMath::FloorLog2(ScreenProbeParameters.ScreenProbeGatherOctahedronResolution);
 	ScreenProbeParameters.ScreenProbeDownsampleFactor = LumenScreenProbeGather::GetScreenDownsampleFactor(View, SceneTextures);
+	ScreenProbeParameters.ScreenProbeDownsampleFactorShift = FMath::FloorLog2(ScreenProbeParameters.ScreenProbeDownsampleFactor);
 
 	ScreenProbeParameters.ScreenProbeViewSize = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), (int32)ScreenProbeParameters.ScreenProbeDownsampleFactor);
 	ScreenProbeParameters.ScreenProbeAtlasViewSize = ScreenProbeParameters.ScreenProbeViewSize;
@@ -2323,14 +2329,14 @@ FSSDSignalTextures FLumenSceneRenderer::RenderScreenProbeGather(
 	ScreenProbeParameters.NumUniformScreenProbes = ScreenProbeParameters.ScreenProbeViewSize.X * ScreenProbeParameters.ScreenProbeViewSize.Y;
 	ScreenProbeParameters.MaxNumAdaptiveProbes = FMath::TruncToInt(ScreenProbeParameters.NumUniformScreenProbes * GLumenScreenProbeGatherAdaptiveProbeAllocationFraction);
 	
-	ScreenProbeParameters.FixedJitterIndex = GLumenScreenProbeFixedJitterIndex;
-	if (ScreenProbeParameters.FixedJitterIndex < 0)
+	int32 FixedJitterIndex = GLumenScreenProbeFixedJitterIndex;
+	if (FixedJitterIndex < 0)
 	{
-		ScreenProbeParameters.FixedJitterIndex = CVarLumenScreenProbeFixedStateFrameIndex.GetValueOnRenderThread();
+		FixedJitterIndex = CVarLumenScreenProbeFixedStateFrameIndex.GetValueOnRenderThread();
 
 		if (StochasticLighting::IsStateFrameIndexOverridden())
 		{
-			ScreenProbeParameters.FixedJitterIndex = StochasticLighting::GetStateFrameIndex(View.ViewState);
+			FixedJitterIndex = StochasticLighting::GetStateFrameIndex(View.ViewState);
 		}
 	}
 
@@ -2343,16 +2349,34 @@ FSSDSignalTextures FLumenSceneRenderer::RenderScreenProbeGather(
 
 	extern int32 GLumenScreenProbeGatherVisualizeTraces;
 	// Automatically set a fixed jitter if we are visualizing, but don't override existing fixed jitter
-	if (GLumenScreenProbeGatherVisualizeTraces != 0 && ScreenProbeParameters.FixedJitterIndex < 0)
+	if (GLumenScreenProbeGatherVisualizeTraces != 0 && FixedJitterIndex < 0)
 	{
-		ScreenProbeParameters.FixedJitterIndex = 6;
+		FixedJitterIndex = 6;
 	}
 
 	uint32 StateFrameIndex = View.ViewState ? View.ViewState->GetFrameIndex() : 0;
-	if (ScreenProbeParameters.FixedJitterIndex >= 0)
+	if (FixedJitterIndex >= 0)
 	{
-		StateFrameIndex = ScreenProbeParameters.FixedJitterIndex;
+		StateFrameIndex = FixedJitterIndex;
 	}
+
+	{
+		// Integer version of Hammersley16(TemporalIndex, 8, 0) * ScreenProbeDownsampleFactor, see MonteCarlo.ush
+		const uint32 DownsampleFactor = ScreenProbeParameters.ScreenProbeDownsampleFactor;
+		auto GetScreenTileJitter = [DownsampleFactor](uint32 TemporalIndex)
+		{
+			return FIntPoint((int32)(((TemporalIndex % 8) * DownsampleFactor) / 8), (int32)(((ReverseBits(TemporalIndex) >> 16) * DownsampleFactor) >> 16));
+		};
+
+		const uint32 TemporalIndex = FixedJitterIndex >= 0 ? StateFrameIndex : StateFrameIndex % 8;
+		const uint32 HistoryTemporalIndex = FixedJitterIndex >= 0 ? StateFrameIndex : (StateFrameIndex + 7) % 8;
+
+		ScreenProbeParameters.ScreenProbeTemporalIndex = TemporalIndex;
+		ScreenProbeParameters.ScreenProbeJitterIndex = StateFrameIndex;
+		ScreenProbeParameters.ScreenProbeTileJitter = GetScreenTileJitter(TemporalIndex);
+		ScreenProbeParameters.ScreenProbeHistoryTileJitter = GetScreenTileJitter(HistoryTemporalIndex);
+	}
+
 	ScreenProbeParameters.ScreenProbeRayDirectionFrameIndex = StateFrameIndex % FMath::Max(CVarLumenScreenProbeTemporalMaxRayDirections.GetValueOnRenderThread(), 1);
 	ScreenProbeParameters.bSupportsHairScreenTraces = LumenScreenProbeGather::SupportsHairScreenTraces() ? 1u : 0u;
 	ScreenProbeParameters.TargetFormatQuantizationError = Lumen::GetLightingQuantizationError();
@@ -2402,22 +2426,24 @@ FSSDSignalTextures FLumenSceneRenderer::RenderScreenProbeGather(
 	ScreenProbeParameters.NumAdaptiveScreenProbes = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(NumAdaptiveScreenProbes, PF_R32_UINT));
 	ScreenProbeParameters.AdaptiveScreenProbeData = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(AdaptiveScreenProbeData, PF_R32_UINT));
 
+	int32 NumAdaptiveProbes = FMath::Clamp(CVarLumenScreenProbeGatherNumAdaptiveProbes.GetValueOnRenderThread(), 0, 64);
+
 	const FIntPoint ScreenProbeViewportBufferSize = FIntPoint::DivideAndRoundUp(SceneTextures.Config.Extent, (int32)ScreenProbeParameters.ScreenProbeDownsampleFactor);
 	FRDGTextureDesc ScreenTileAdaptiveProbeHeaderDesc(FRDGTextureDesc::Create2D(ScreenProbeViewportBufferSize, PF_R32_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV | TexCreate_AtomicCompatible));
-	FIntPoint ScreenTileAdaptiveProbeIndicesBufferSize = FIntPoint(ScreenProbeViewportBufferSize.X * ScreenProbeParameters.ScreenProbeDownsampleFactor, ScreenProbeViewportBufferSize.Y * ScreenProbeParameters.ScreenProbeDownsampleFactor);
-	FRDGTextureDesc ScreenTileAdaptiveProbeIndicesDesc(FRDGTextureDesc::Create2D(ScreenTileAdaptiveProbeIndicesBufferSize, PF_R16_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV));
 	ScreenProbeParameters.ScreenTileAdaptiveProbeHeader = GraphBuilder.CreateTexture(ScreenTileAdaptiveProbeHeaderDesc, TEXT("Lumen.ScreenProbeGather.ScreenTileAdaptiveProbeHeader"));
-	ScreenProbeParameters.ScreenTileAdaptiveProbeIndices = GraphBuilder.CreateTexture(ScreenTileAdaptiveProbeIndicesDesc, TEXT("Lumen.ScreenProbeGather.ScreenTileAdaptiveProbeIndices"));
+
+	const FIntPoint NumSamplesPerUniformProbe2D = LumenScreenProbeGather::GetNumSamplesPerUniformProbe2D(NumAdaptiveProbes);
+	const int32 MaxAdaptiveProbesPerTile = NumAdaptiveProbes > 0 ? NumSamplesPerUniformProbe2D.X * NumSamplesPerUniformProbe2D.Y : 1;
+	const FIntPoint ScreenTileAdaptiveProbeAtlasCoordsBufferSize(ScreenProbeViewportBufferSize.X * LUMEN_ADAPTIVE_SCREEN_PROBES_PER_TILE_X, ScreenProbeViewportBufferSize.Y * FMath::DivideAndRoundUp(MaxAdaptiveProbesPerTile, LUMEN_ADAPTIVE_SCREEN_PROBES_PER_TILE_X));
+	FRDGTextureDesc ScreenTileAdaptiveProbeAtlasCoordsDesc(FRDGTextureDesc::Create2D(ScreenTileAdaptiveProbeAtlasCoordsBufferSize, PF_R16G16_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV));
+	ScreenProbeParameters.ScreenTileAdaptiveProbeAtlasCoords = GraphBuilder.CreateTexture(ScreenTileAdaptiveProbeAtlasCoordsDesc, TEXT("Lumen.ScreenProbeGather.ScreenTileAdaptiveProbeAtlasCoords"));
 
 	FUintVector4 ClearValues(0, 0, 0, 0);
 	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ScreenProbeParameters.ScreenTileAdaptiveProbeHeader)), ClearValues, ComputePassFlags);
 	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(NumAdaptiveScreenProbes), 0, ComputePassFlags);
 
-	int32 NumAdaptiveProbes = FMath::Clamp(CVarLumenScreenProbeGatherNumAdaptiveProbes.GetValueOnRenderThread(), 0, 64);
-
 	if (ScreenProbeParameters.MaxNumAdaptiveProbes > 0 && NumAdaptiveProbes > 0)
 	{ 
-		const FIntPoint NumSamplesPerUniformProbe2D = LumenScreenProbeGather::GetNumSamplesPerUniformProbe2D(NumAdaptiveProbes);
 		const uint32 NumSamplesPerUniformProbe = NumSamplesPerUniformProbe2D.X * NumSamplesPerUniformProbe2D.Y;
 
 		const FIntPoint AdaptiveProbePlacementMaskSize = FIntPoint::DivideAndRoundUp(SceneTextures.Config.Extent, (int32)ScreenProbeParameters.ScreenProbeDownsampleFactor);
@@ -2463,7 +2489,7 @@ FSSDSignalTextures FLumenSceneRenderer::RenderScreenProbeGather(
 			PassParameters->RWNumAdaptiveScreenProbes = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(NumAdaptiveScreenProbes, PF_R32_UINT));
 			PassParameters->RWAdaptiveScreenProbeData = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(AdaptiveScreenProbeData, PF_R32_UINT));
 			PassParameters->RWScreenTileAdaptiveProbeHeader = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ScreenProbeParameters.ScreenTileAdaptiveProbeHeader));
-			PassParameters->RWScreenTileAdaptiveProbeIndices = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ScreenProbeParameters.ScreenTileAdaptiveProbeIndices));
+			PassParameters->RWScreenTileAdaptiveProbeAtlasCoords = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ScreenProbeParameters.ScreenTileAdaptiveProbeAtlasCoords));
 			PassParameters->AdaptiveProbePlacementMask = AdaptiveProbePlacementMask;
 			PassParameters->ScreenProbeGatherCommonParameters = ScreenProbeGatherCommonParameters;
 			PassParameters->ScreenProbeParameters = ScreenProbeParameters;
@@ -2488,7 +2514,7 @@ FSSDSignalTextures FLumenSceneRenderer::RenderScreenProbeGather(
 	else
 	{
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(AdaptiveScreenProbeData), 0, ComputePassFlags);
-		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ScreenProbeParameters.ScreenTileAdaptiveProbeIndices)), ClearValues, ComputePassFlags);
+		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ScreenProbeParameters.ScreenTileAdaptiveProbeAtlasCoords)), ClearValues, ComputePassFlags);
 	}
 
 	FRDGBufferRef ScreenProbeIndirectArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>((uint32)EScreenProbeIndirectArgs::Max), TEXT("Lumen.ScreenProbeGather.ScreenProbeIndirectArgs"));

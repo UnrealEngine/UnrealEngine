@@ -6,6 +6,7 @@
 #include "../BlueNoise.ush"
 #include "../SceneTextureParameters.ush"
 #include "LumenPosition.ush"
+#include "/Engine/Shared/LumenDefinitions.h"
 
 //Note: Also have to change format on C++ side
 #define SH_QUANTIZE_DIRECTIONAL_COEFFICIENTS 0
@@ -22,6 +23,8 @@ uint ScreenProbeTracingOctahedronResolution;
 // Screen probe traces are re-sampled to this resolution before filtering / BRDF integration
 uint ScreenProbeGatherOctahedronResolution;
 uint ScreenProbeGatherOctahedronResolutionWithBorder;
+uint ScreenProbeTracingOctahedronResolutionShift;
+uint ScreenProbeGatherOctahedronResolutionShift;
 
 // Size of the downsampled viewport, in probes.  This corresponds to the uniform placement viewport.
 uint2 ScreenProbeViewSize;
@@ -40,12 +43,14 @@ float2 SampleRadianceProbeUVMul;
 float2 SampleRadianceProbeUVAdd;
 float2 SampleRadianceAtlasUVMul;
 
-// Downsample factor from full res to Screen Probe res
 uint ScreenProbeDownsampleFactor;
-// ScreenProbeViewSize.x * ScreenProbeViewSize.y
+uint ScreenProbeDownsampleFactorShift;
 uint NumUniformScreenProbes;
 uint MaxNumAdaptiveProbes;
-int FixedJitterIndex;
+uint ScreenProbeTemporalIndex;
+uint ScreenProbeJitterIndex;
+uint2 ScreenProbeTileJitter;
+uint2 ScreenProbeHistoryTileJitter;
 
 float ExtraAOMaxDistanceWorldSpace; 
 float ExtraAOExponent;
@@ -61,19 +66,9 @@ StructuredBuffer<uint> NumAdaptiveScreenProbes;
 StructuredBuffer<uint> AdaptiveScreenProbeData;
 
 Texture2D<uint> ScreenTileAdaptiveProbeHeader;
-Texture2D<uint> ScreenTileAdaptiveProbeIndices;
+Texture2D<uint2> ScreenTileAdaptiveProbeAtlasCoords;
 
 uint ScreenProbeRayDirectionFrameIndex;
-#define SCREEN_TEMPORAL_INDEX			(FixedJitterIndex < 0 ? View.StateFrameIndexMod8 : FixedJitterIndex)
-#define SCREEN_PROBE_JITTER_INDEX		(FixedJitterIndex < 0 ? View.StateFrameIndex : FixedJitterIndex)
-#define GENERAL_TEMPORAL_INDEX			(FixedJitterIndex < 0 ? View.StateFrameIndexMod8 : FixedJitterIndex)
-
-// Returns the jitter offset in the range [0, ScreenProbeDownsampleFactor - 1]
-uint2 GetScreenTileJitter(uint TemporalIndex)
-{
-	return Hammersley16(TemporalIndex, 8, 0) * ScreenProbeDownsampleFactor;
-	//return R2Sequence(TemporalIndex) * ScreenProbeDownsampleFactor;
-}
 
 // Note: Returns negative depth for invalid probe
 float GetScreenProbeDepth(uint2 ScreenProbeAtlasCoord, Texture2D<uint> ProbeSceneDepthTexture)
@@ -98,9 +93,14 @@ uint GetNumAdaptiveScreenProbes()
 
 uint2 GetAdaptiveProbeCoord(uint2 ScreenTileCoord, uint AdaptiveProbeListIndex)
 {
-	uint2 AdaptiveProbeCoord = uint2(AdaptiveProbeListIndex % ScreenProbeDownsampleFactor, AdaptiveProbeListIndex / ScreenProbeDownsampleFactor);
+	uint2 AdaptiveProbeCoord = uint2(AdaptiveProbeListIndex % LUMEN_ADAPTIVE_SCREEN_PROBES_PER_TILE_X, AdaptiveProbeListIndex / LUMEN_ADAPTIVE_SCREEN_PROBES_PER_TILE_X);
 	//return ScreenTileCoord * ScreenProbeDownsampleFactor + AdaptiveProbeCoord;
 	return AdaptiveProbeCoord * ScreenProbeViewSize + ScreenTileCoord;
+}
+
+uint GetAdaptiveProbeIndex(uint2 ScreenProbeAtlasCoord)
+{
+	return (ScreenProbeAtlasCoord.y - ScreenProbeViewSize.y) * ScreenProbeViewSize.x + ScreenProbeAtlasCoord.x;
 }
 
 uint GetNumScreenProbes()
@@ -118,11 +118,11 @@ uint2 DecodeScreenProbeData(uint EncodedProbeData)
 	return uint2(EncodedProbeData & 0xFFFF, (EncodedProbeData >> 16) & 0xFFFF);
 }
 
+// ScreenProbeIndex must match ScreenProbeAtlasCoord: ScreenProbeAtlasCoord.y * ScreenProbeAtlasViewSize.x + ScreenProbeAtlasCoord.x
 // Note this can return a screen position outside of the valid viewport, since probes can be placed off-screen due to DivideAndRoundUp
-uint2 GetScreenProbeScreenPosition(uint ScreenProbeIndex)
+uint2 GetScreenProbeScreenPosition(uint2 ScreenProbeAtlasCoord, uint ScreenProbeIndex)
 {
-	uint2 ScreenProbeAtlasCoord = uint2(ScreenProbeIndex % ScreenProbeViewSize.x, ScreenProbeIndex / ScreenProbeViewSize.x);
-	uint2 ScreenProbeScreenPosition = ScreenProbeAtlasCoord * ScreenProbeDownsampleFactor + GetScreenTileJitter(SCREEN_TEMPORAL_INDEX) + View.ViewRectMinAndSize.xy;
+	uint2 ScreenProbeScreenPosition = ScreenProbeAtlasCoord * ScreenProbeDownsampleFactor + ScreenProbeTileJitter + View.ViewRectMinAndSize.xy;
 
 	if (ScreenProbeIndex >= NumUniformScreenProbes)
 	{
@@ -134,25 +134,25 @@ uint2 GetScreenProbeScreenPosition(uint ScreenProbeIndex)
 
 uint2 GetScreenTileCoord(uint2 ScreenPosition)
 {
-	const int2 TileOffset = int2(ScreenPosition) - int2(GetScreenTileJitter(SCREEN_TEMPORAL_INDEX)) - int2(View.ViewRectMinAndSize.xy) + int(ScreenProbeDownsampleFactor / 2);
-	return uint2(clamp(TileOffset / int(ScreenProbeDownsampleFactor), 0, int2(ScreenProbeViewSize) - 1));
+	const int2 TileOffset = int2(ScreenPosition) - int2(ScreenProbeTileJitter) - int2(View.ViewRectMinAndSize.xy) + int(ScreenProbeDownsampleFactor / 2);
+	return min(uint2(max(TileOffset, 0)) >> ScreenProbeDownsampleFactorShift, ScreenProbeViewSize - 1);
 }
 
 uint2 GetUniformScreenProbeScreenPosition(uint2 ScreenTileCoord)
 {
-	uint2 ScreenJitter = GetScreenTileJitter(SCREEN_TEMPORAL_INDEX);
+	uint2 ScreenJitter = ScreenProbeTileJitter;
 	uint2 ScreenProbeScreenPosition = min((uint2)(View.ViewRectMinAndSize.xy + ScreenTileCoord * ScreenProbeDownsampleFactor + ScreenJitter), (uint2)(View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw) - 1);
 	return ScreenProbeScreenPosition;
 }
 
-float2 GetScreenTileCoordFromScreenUV(float2 ScreenUV, uint TemporalIndex)
+float2 GetScreenTileCoordFromScreenUV(float2 ScreenUV, uint2 ScreenTileJitter)
 {
-	return (ScreenUV - (View.ViewRectMin.xy + GetScreenTileJitter(TemporalIndex) + 0.5f) * View.BufferSizeAndInvSize.zw) / (ScreenProbeDownsampleFactor * View.BufferSizeAndInvSize.zw);
+	return (ScreenUV - (View.ViewRectMin.xy + ScreenTileJitter + 0.5f) * View.BufferSizeAndInvSize.zw) / (ScreenProbeDownsampleFactor * View.BufferSizeAndInvSize.zw);
 }
 
 float2 GetScreenUVFromScreenTileCoord(uint2 ScreenTileCoord)
 {
-	uint2 ScreenProbeScreenPosition = ScreenTileCoord * ScreenProbeDownsampleFactor + GetScreenTileJitter(SCREEN_TEMPORAL_INDEX) + View.ViewRectMinAndSize.xy;
+	uint2 ScreenProbeScreenPosition = ScreenTileCoord * ScreenProbeDownsampleFactor + ScreenProbeTileJitter + View.ViewRectMinAndSize.xy;
 	return (ScreenProbeScreenPosition + .5f) * View.BufferSizeAndInvSize.zw;
 }
 
@@ -200,16 +200,17 @@ float GetScreenProbeMoving(uint2 ScreenProbeAtlasCoord)
 Buffer<uint> CompactedTraceTexelAllocator;
 Buffer<uint> CompactedTraceTexelData;
 
-uint EncodeScreenProbeTraceTexel(uint ScreenProbeIndex, uint2 TraceTexelCoord)
+uint EncodeScreenProbeTraceTexel(uint2 ScreenProbeAtlasCoord, uint2 TraceTexelCoord)
 {
-	return (ScreenProbeIndex & 0xFFFFF) | ((TraceTexelCoord.x & 0x1F) << 20) | ((TraceTexelCoord.y & 0x1F) << 25);
+	const uint2 TraceAtlasCoord = (ScreenProbeAtlasCoord << ScreenProbeTracingOctahedronResolutionShift) + TraceTexelCoord;
+	return (TraceAtlasCoord.x & 0xFFFF) | ((TraceAtlasCoord.y & 0xFFFF) << 16);
 }
 
-void DecodeScreenProbeTraceTexel(uint TraceTexelData, out uint ScreenProbeIndex, out uint2 TraceTexelCoord)
+void DecodeScreenProbeTraceTexel(uint TraceTexelData, out uint2 ScreenProbeAtlasCoord, out uint2 TraceTexelCoord)
 {
-	ScreenProbeIndex = TraceTexelData & 0xFFFFF;
-	TraceTexelCoord.x = (TraceTexelData >> 20) & 0x1F;
-	TraceTexelCoord.y = (TraceTexelData >> 25) & 0x1F;
+	const uint2 TraceAtlasCoord = uint2(TraceTexelData & 0xFFFF, TraceTexelData >> 16);
+	ScreenProbeAtlasCoord = TraceAtlasCoord >> ScreenProbeTracingOctahedronResolutionShift;
+	TraceTexelCoord = TraceAtlasCoord & (ScreenProbeTracingOctahedronResolution - 1);
 }
 
 Texture2D<uint> LightingChannelsTexture;
