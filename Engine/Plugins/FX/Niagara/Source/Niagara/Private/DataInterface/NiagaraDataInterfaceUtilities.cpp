@@ -225,7 +225,10 @@ void FNiagaraDataInterfaceUtilities::ForEachDataInterface(const FNiagaraSystemIn
 		return;
 	}
 
-	ForEachDataInterface(*SystemInstance->GetOverrideParameters(), Action);
+	if (const FNiagaraParameterStore* OverrideParameters = SystemInstance->GetOverrideParameters())
+	{
+		ForEachDataInterface(*OverrideParameters, Action);
+	}
 
 	ForEachDataInterface(SystemSimulation->GetSpawnExecutionContext()->Parameters, Action);
 	ForEachDataInterface(SystemSimulation->GetUpdateExecutionContext()->Parameters, Action);
@@ -267,7 +270,10 @@ void FNiagaraDataInterfaceUtilities::ForEachDataInterface(const FNiagaraSystemIn
 
 	FDataInterfaceUsageContext UsageContext;
 	UsageContext.OwnerObject = SystemSimulation->GetSystem();
-	ForEachDataInterface(UsageContext, *SystemInstance->GetOverrideParameters(), Action);
+	if (const FNiagaraParameterStore* OverrideParameters = SystemInstance->GetOverrideParameters())
+	{
+		ForEachDataInterface(UsageContext, *OverrideParameters, Action);
+	}
 
 	ForEachDataInterface(UsageContext, SystemSimulation->GetSpawnExecutionContext()->Parameters, Action);
 	ForEachDataInterface(UsageContext, SystemSimulation->GetUpdateExecutionContext()->Parameters, Action);

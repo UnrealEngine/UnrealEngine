@@ -72,12 +72,27 @@ struct FNiagaraSimCacheHelper
 	/////////////////////////////////////////////////////////////////////////////////
 
 	explicit FNiagaraSimCacheHelper(FNiagaraSystemInstance* InSystemInstance)
+		: SystemInstance(InSystemInstance)
 	{
-		SystemInstance = InSystemInstance;
+		if (SystemInstance == nullptr)
+		{
+			return;
+		}
+
+		// From the instance rather than the simulation, so errors still name the system once completion has dropped the simulation
+		NiagaraSystem = SystemInstance->GetSystem();
+		if (NiagaraSystem == nullptr)
+		{
+			return;
+		}
+
 		SystemSimulation = SystemInstance->GetSystemSimulation();
-		check(SystemSimulation);
+		if (SystemSimulation == nullptr)
+		{
+			return;
+		}
+
 		SystemSimulationDataBuffer = SystemSimulation->MainDataSet.GetCurrentData();
-		NiagaraSystem = SystemSimulation->GetSystem();
 	}
 
 	explicit FNiagaraSimCacheHelper(UNiagaraComponent* NiagaraComponent)

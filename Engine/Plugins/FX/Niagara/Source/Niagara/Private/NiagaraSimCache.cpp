@@ -346,6 +346,23 @@ bool UNiagaraSimCache::BeginWrite(FNiagaraSimCacheCreateParameters InCreateParam
 	OnCacheBeginWrite.Broadcast(this);
 
 	FNiagaraSimCacheHelper Helper(NiagaraComponent);
+	return BeginWriteInternal(MoveTemp(InCreateParameters), Helper, FeedbackContext);
+}
+
+bool UNiagaraSimCache::BeginWrite(FNiagaraSimCacheCreateParameters InCreateParameters, FNiagaraSystemInstance& SystemInstance, FNiagaraSimCacheFeedbackContext& FeedbackContext)
+{
+	UE::TWriteScopeLock RWGuard(RWLock);
+
+	check(PendingCommandsInFlight == 0);
+
+	OnCacheBeginWrite.Broadcast(this);
+
+	FNiagaraSimCacheHelper Helper(&SystemInstance);
+	return BeginWriteInternal(MoveTemp(InCreateParameters), Helper, FeedbackContext);
+}
+
+bool UNiagaraSimCache::BeginWriteInternal(FNiagaraSimCacheCreateParameters InCreateParameters, FNiagaraSimCacheHelper& Helper, FNiagaraSimCacheFeedbackContext& FeedbackContext)
+{
 	if (Helper.HasValidSimulation() == false)
 	{
 		FeedbackContext.Errors.Emplace(FString::Printf(TEXT("No valid simulation data for %s"), *GetPathNameSafe(Helper.NiagaraSystem)));
@@ -364,7 +381,7 @@ bool UNiagaraSimCache::BeginWrite(FNiagaraSimCacheCreateParameters InCreateParam
 
 	// Reset to defaults
 	SoftNiagaraSystem = Helper.NiagaraSystem;
-	CreateParameters = InCreateParameters;
+	CreateParameters = MoveTemp(InCreateParameters);
 	StartSeconds = 0.0f;
 	DurationSeconds = 0.0f;
 	CacheLayout = FNiagaraSimCacheLayout();
@@ -642,9 +659,20 @@ bool UNiagaraSimCache::WriteFrame(UNiagaraComponent* NiagaraComponent)
 
 bool UNiagaraSimCache::WriteFrame(UNiagaraComponent* NiagaraComponent, FNiagaraSimCacheFeedbackContext& FeedbackContext)
 {
+	FNiagaraSimCacheHelper Helper(NiagaraComponent);
+	return WriteFrameInternal(Helper, FeedbackContext);
+}
+
+bool UNiagaraSimCache::WriteFrame(FNiagaraSystemInstance& SystemInstance, FNiagaraSimCacheFeedbackContext& FeedbackContext)
+{
+	FNiagaraSimCacheHelper Helper(&SystemInstance);
+	return WriteFrameInternal(Helper, FeedbackContext);
+}
+
+bool UNiagaraSimCache::WriteFrameInternal(FNiagaraSimCacheHelper& Helper, FNiagaraSimCacheFeedbackContext& FeedbackContext)
+{
 	UE::TWriteScopeLock RWGuard(RWLock);
 
-	FNiagaraSimCacheHelper Helper(NiagaraComponent);
 	if (Helper.HasValidSimulationData() == false)
 	{
 		SoftNiagaraSystem.Reset();
@@ -742,7 +770,7 @@ bool UNiagaraSimCache::WriteFrame(UNiagaraComponent* NiagaraComponent, FNiagaraS
 			// First time we encounter a GPU emitter we need to process we also need to flush EOF updates / the compute process to ensure we get latest data
 			if (bNeedsGpuTickFlush)
 			{
-				UWorld* World = NiagaraComponent->GetWorld();
+				UWorld* World = Helper.SystemInstance->GetWorld();
 				if (ensure(World))
 				{
 					World->SendAllEndOfFrameUpdates();

@@ -13,6 +13,8 @@
 class UNiagaraComponent;
 class UNiagaraSimCacheDebugData;
 struct FNiagaraSimCacheDataBuffersLayout;
+struct FNiagaraSimCacheHelper;
+class FNiagaraSystemInstance;
 
 UENUM(BlueprintType)
 enum class ENiagaraSimCacheAttributeCaptureMode : uint8
@@ -444,12 +446,20 @@ public:
 
 	NIAGARA_API bool BeginWrite(FNiagaraSimCacheCreateParameters InCreateParameters, UNiagaraComponent* NiagaraComponent);
 	NIAGARA_API bool BeginWrite(FNiagaraSimCacheCreateParameters InCreateParameters, UNiagaraComponent* NiagaraComponent, FNiagaraSimCacheFeedbackContext& FeedbackContext);
+	/**
+	 * For an instance with no UNiagaraComponent, such as one a componentless host drives; behaves as the component overload
+	 * does for a component running this instance. Call on the game thread once the instance's tick has finalized, for
+	 * example after WaitForConcurrentTickAndFinalize(), as component callers do by writing from tickers or at end of frame.
+	 */
+	NIAGARA_API bool BeginWrite(FNiagaraSimCacheCreateParameters InCreateParameters, FNiagaraSystemInstance& SystemInstance, FNiagaraSimCacheFeedbackContext& FeedbackContext);
 
 	NIAGARA_API bool BeginAppend(FNiagaraSimCacheCreateParameters InCreateParameters, UNiagaraComponent* NiagaraComponent);
 	NIAGARA_API bool BeginAppend(FNiagaraSimCacheCreateParameters InCreateParameters, UNiagaraComponent* NiagaraComponent, FNiagaraSimCacheFeedbackContext& FeedbackContext);
 
 	NIAGARA_API bool WriteFrame(UNiagaraComponent* NiagaraComponent);
 	NIAGARA_API bool WriteFrame(UNiagaraComponent* NiagaraComponent, FNiagaraSimCacheFeedbackContext& FeedbackContext);
+	/** As BeginWrite's instance overload, with the same requirements. */
+	NIAGARA_API bool WriteFrame(FNiagaraSystemInstance& SystemInstance, FNiagaraSimCacheFeedbackContext& FeedbackContext);
 
 	NIAGARA_API bool EndWrite(bool bAllowAnalytics = false);
 
@@ -621,6 +631,10 @@ public:
 	T* ReadDataInterfaceAs(FName AttributeName, int FrameIndex = 0) const { return (T*)ReadDataInterfaceAs(T::StaticClass(), AttributeName, FrameIndex); }
 
 private:
+	/** Call holding RWLock for write, after broadcasting OnCacheBeginWrite. */
+	bool BeginWriteInternal(FNiagaraSimCacheCreateParameters InCreateParameters, FNiagaraSimCacheHelper& Helper, FNiagaraSimCacheFeedbackContext& FeedbackContext);
+	bool WriteFrameInternal(FNiagaraSimCacheHelper& Helper, FNiagaraSimCacheFeedbackContext& FeedbackContext);
+
 	UPROPERTY(VisibleAnywhere, Category=SimCache)
 	FGuid CacheGuid;
 
