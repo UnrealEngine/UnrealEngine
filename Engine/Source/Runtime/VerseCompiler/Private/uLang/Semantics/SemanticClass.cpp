@@ -537,7 +537,8 @@ bool CClass::IsCastable() const
         return false;
     }
     const CClass* AttributeClass = GetProgram()._attributeClass;
-    TSet<const CClass*> Visited;
+    // Superclass chains are short, so the classes visited are kept inline rather than in a set, to avoid allocating.
+    TArrayG<const CClass*, TInlineElementAllocator<16>> Visited;
     for (const CClass* Class = this; Class && !Visited.Contains(Class); Class = Class->_Superclass)
     {
         if (Class == AttributeClass)
@@ -550,7 +551,7 @@ bool CClass::IsCastable() const
         {
             return HasCastableAttribute();
         }
-        Visited.Insert(Class);
+        Visited.Add(Class);
     }
     return true;
 }

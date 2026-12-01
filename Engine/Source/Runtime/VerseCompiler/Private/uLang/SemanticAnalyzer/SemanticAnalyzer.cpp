@@ -22124,15 +22124,19 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
+    // The types that RequireTypeIsNotRecursive is visiting, or has found not to be recursive. Most checks visit only a
+    // few types, so they are kept inline to avoid allocating.
+    using TRecursionCheckTypes = TArrayG<const CTypeBase*, TInlineElementAllocator<16>>;
+
     bool RequireTypeIsNotRecursive(const CTypeBase* Type, const CAstNode* AstNode)
     {
-        TArray<const CTypeBase*> PathStack;
-        TArray<const CTypeBase*> NonRecursiveTypes;
+        TRecursionCheckTypes PathStack;
+        TRecursionCheckTypes NonRecursiveTypes;
         return RequireTypeIsNotRecursive(PathStack, NonRecursiveTypes, Type, AstNode);
     }
     bool RequireTypeIsNotRecursive(
-        TArray<const CTypeBase*>& PathStack,
-        TArray<const CTypeBase*>& NonRecursiveTypes,
+        TRecursionCheckTypes& PathStack,
+        TRecursionCheckTypes& NonRecursiveTypes,
         const CTypeBase* Type,
         const CAstNode* AstNode)
     {
