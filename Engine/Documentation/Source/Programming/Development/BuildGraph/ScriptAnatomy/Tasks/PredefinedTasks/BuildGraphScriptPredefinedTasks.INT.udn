@@ -153,6 +153,7 @@ Runs ASDTool setupcompilejobs then compilepsdbs through AsdToolUtils.
 | PluginDir          | String    | Optional | ASD compiler plugin store directory (holds ASDCompilerPlugins.json). Defaults to the AutoSDK copy under UE_SDKS_ROOT.  |
 | DdcFetchOnly       | Boolean   | Optional | Fetch cached PSOs from DDC but never put compiled ones.                                                                |
 | PsdbDelivery       | String    | Optional | PSDB payload delivery: File or BPT. When empty, ASDTool uses the baseline manifest's delivery, else File.              |
+| PerLibrary         | Boolean   | Optional | Compile one PSDB per SODB (shader library), each with its own manifest under &lt;PSDB dir&gt;/&lt;library&gt;/.        |
 | EnableAsdTrace     | Boolean   | Optional | Write an Insights trace of the compile.                                                                                |
 | TraceFile          | String    | Optional | Insights trace path. Defaults to ASDTool.utrace in the PSDB directory when EnableAsdTrace is set.                      |
 | If                 | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                      |
@@ -429,31 +430,35 @@ Compiles C# project files, and their dependencies.
 
 Generates a new random publication path. Run in a separate node so retries of SODB generation, packaging or publication reuse its saved build product instead of generating another client URL.
 
-|                   |           |          |                                                                                                                                                                                                                                                                                                     |
-| ----------------- | --------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ArtifactId        | String    | Required | Application identity recorded in the SODB metadata.                                                                                                                                                                                                                                                 |
-| BuildVersion      | String    | Required | Build version recorded in the SODB metadata, never used in the public path.                                                                                                                                                                                                                         |
-| UploadRoot        | String    | Required | Fixed S3 prefix beneath which a cryptographically random directory is generated.                                                                                                                                                                                                                    |
-| OutputFile        | String    | Required | Output file outside the SODB directory, which generatesodb cleans.                                                                                                                                                                                                                                  |
-| BuildMetadataFile | String    | Optional | Optional build info metadata file: a JSON object holding ASD.ManifestPath, the CDN-relative manifest path also written to ASD.ini. PostBuild's MetadataJsonFilename attaches it to the posted build so the store can find the PSDBs, since the random upload path cannot be derived from the build. |
-| Tag               | TagList   | Optional | Tag carrying the identity to downstream nodes.                                                                                                                                                                                                                                                      |
-| If                | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                                                                                                                                                                                                   |
+|                       |           |          |                                                                                                                                                                                                                                                                                                            |
+| --------------------- | --------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ArtifactId            | String    | Required | Application identity recorded in the SODB metadata.                                                                                                                                                                                                                                                        |
+| BuildVersion          | String    | Required | Build version recorded in the SODB metadata, never used in the public path.                                                                                                                                                                                                                                |
+| UploadRoot            | String    | Required | Fixed S3 prefix beneath which a cryptographically random directory is generated.                                                                                                                                                                                                                           |
+| OutputFile            | String    | Required | Output file outside the SODB directory, which generatesodb cleans.                                                                                                                                                                                                                                         |
+| BuildMetadataFile     | String    | Optional | Optional build info metadata file: a JSON object holding ASD.ManifestPath or ASD.BasePath, the CDN-relative path also written to ASD.ini. PostBuild's MetadataJsonFilename attaches it to the posted build so the store can find the PSDBs, since the random upload path cannot be derived from the build. |
+| Project               | String    | Optional | Optional .uproject. When set, this task owns the project's ASD.ini: it writes it when WriteClientConfig is set and deletes it otherwise. Lets packaging stage the config before SODB generation.                                                                                                           |
+| DistributionPointsUrl | String    | Optional | HTTPS endpoint returning the ordered CDN roots, written into ASD.ini. Required with WriteClientConfig.                                                                                                                                                                                                     |
+| WriteClientConfig     | Boolean   | Optional | Write ASD.ini (needs Project). Set this on builds that publish PSDBs.                                                                                                                                                                                                                                      |
+| PerLibrary            | Boolean   | Optional | PSDBs are published per shader library: ASD.ini and the build metadata carry the base path holding one folder per library (PSDBBasePath, ASD.BasePath) instead of a manifest path.                                                                                                                         |
+| Tag                   | TagList   | Optional | Tag carrying the identity to downstream nodes.                                                                                                                                                                                                                                                             |
+| If                    | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                                                                                                                                                                                                          |
 
 ### GenerateAsdSodb
 
 Runs ASDTool generatesodb through AsdToolUtils.
 
-|                       |           |          |                                                                                                                                                                                          |
-| --------------------- | --------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Project               | String    | Required | Path to the .uproject. All ASD paths are derived from its directory and name.                                                                                                            |
-| CookPlatform          | String    | Required | Cook platform whose cooked output feeds the SODB, for example Windows or WindowsClient.                                                                                                  |
-| ExeFilename           | String    | Required | Exe filename string baked into the SODB.                                                                                                                                                 |
-| ProjectStore          | String    | Optional | Explicit ue.projectstore marker for a selected Zen shader cook. When omitted, use the recorded shader mode in Saved/Cooked/CookPlatform to select Zen libraries or ordinary archives.    |
-| DistributionPointsUrl | String    | Optional | HTTPS endpoint returning the ordered CDN roots, written into ASD.ini. Required when a manifest path is generated. See DownloadPSDBManifest in ASDPSDBDownload.h for the response format. |
-| RequireManifestPath   | Boolean   | Optional | Write the manifest path recorded in BuildInfoFile into ASD.ini. Set this on builds that publish; otherwise generate only the SODB and its metadata, without client download settings.    |
-| BuildInfoFile         | String    | Required | Publication identity from GenerateAsdBuildInfo, copied into the SODB output as ASDBuild.json. The file must be outside the SODB output directory, which generatesodb cleans.             |
-| Tag                   | TagList   | Optional | Tag to apply to the files produced by this task.                                                                                                                                         |
-| If                    | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                                                                                        |
+|                       |           |          |                                                                                                                                                                                       |
+| --------------------- | --------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Project               | String    | Required | Path to the .uproject. All ASD paths are derived from its directory and name.                                                                                                         |
+| CookPlatform          | String    | Required | Cook platform whose cooked output feeds the SODB, for example Windows or WindowsClient.                                                                                               |
+| ExeFilename           | String    | Required | Exe filename string baked into the SODB.                                                                                                                                              |
+| ProjectStore          | String    | Optional | Explicit ue.projectstore marker for a selected Zen shader cook. When omitted, use the recorded shader mode in Saved/Cooked/CookPlatform to select Zen libraries or ordinary archives. |
+| BuildInfoFile         | String    | Required | Publication identity from GenerateAsdBuildInfo, copied into the SODB output as ASDBuild.json. The file must be outside the SODB output directory, which generatesodb cleans.          |
+| LibraryAssignmentFile | String    | Optional | Shader library assignment the pak (IoStore staging, -WriteShaderLibraryAssignment) writes. When set, writes one SODB per shader library plus Shared instead of a single SODB.         |
+| AllPartial            | Boolean   | Optional | Also write partial programs into the SODB.                                                                                                                                            |
+| Tag                   | TagList   | Optional | Tag to apply to the files produced by this task.                                                                                                                                      |
+| If                    | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                                                                                     |
 
 ### Git
 
@@ -670,15 +675,16 @@ Creates a PAK file from a given set of files.
 
 Runs ASDTool uploadpsdbs through AsdToolUtils.
 
-|                    |           |          |                                                                                                  |
-| ------------------ | --------- | -------- | ------------------------------------------------------------------------------------------------ |
-| Project            | String    | Required | Path to the .uproject. The PSDB directory is derived from its directory.                         |
-| Bucket             | String    | Required | S3 bucket name.                                                                                  |
-| BuildInfoFile      | String    | Required | ASDBuild.json from the source SODB. Publishes to the path embedded in the original client build. |
-| Region             | String    | Required | AWS region.                                                                                      |
-| CredentialsFile    | String    | Required | AWS credentials file.                                                                            |
-| CredentialsProfile | String    | Required | AWS credentials profile.                                                                         |
-| If                 | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                |
+|                    |           |          |                                                                                                          |
+| ------------------ | --------- | -------- | -------------------------------------------------------------------------------------------------------- |
+| Project            | String    | Required | Path to the .uproject. The PSDB directory is derived from its directory.                                 |
+| Bucket             | String    | Required | S3 bucket name.                                                                                          |
+| BuildInfoFile      | String    | Required | ASDBuild.json from the source SODB. Publishes to the path embedded in the original client build.         |
+| Region             | String    | Required | AWS region.                                                                                              |
+| CredentialsFile    | String    | Required | AWS credentials file.                                                                                    |
+| CredentialsProfile | String    | Required | AWS credentials profile.                                                                                 |
+| PerLibrary         | Boolean   | Optional | Upload a per-library compile: every library in its job list goes to &lt;upload path&gt;/&lt;library&gt;. |
+| If                 | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                        |
 
 ### QueryTargets
 
