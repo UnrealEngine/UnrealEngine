@@ -2700,7 +2700,7 @@ namespace Audio
 	
 	void FMixerDevice::FlushAudioRenderingCommands(bool bPumpSynchronously, bool bRenderThreadStopped)
 	{
-		if (IsInitialized() && (FPlatformProcess::SupportsMultithreading() && !AudioMixerPlatform->IsNonRealtime()))
+		if (IsInitialized() && (SourceManager->IsRenderingOnOwnThread() && !AudioMixerPlatform->IsNonRealtime()))
 		{
 			SourceManager->FlushCommandQueue(bPumpSynchronously, bRenderThreadStopped);
 		}

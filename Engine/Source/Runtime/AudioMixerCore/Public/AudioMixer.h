@@ -532,6 +532,10 @@ namespace Audio
 		/** Whether this is an interface for a non-realtime renderer. If true, synch events will behave differently to avoid deadlocks. */
 		virtual bool IsNonRealtime() const { return false; }
 
+		/** Whether mixing runs on its own thread, fed through the threaded command queues. Defaults to the engine being multithreaded.
+		 *  The mixer keeps the answer it reads at its first render, so it must not change after that. */
+		AUDIOMIXERCORE_API virtual bool RendersOnOwnThread() const;
+
 		/** Return any optional device name defined in platform configuratio. */
 		virtual FString GetDefaultDeviceName() = 0;
 

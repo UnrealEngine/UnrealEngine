@@ -494,13 +494,8 @@ namespace Audio
 		, bUsingSpatializationPlugin(false)
 		, bUsingSourceDataOverridePlugin(false)
 	{
-		// Get a manual resetable event
-		const bool bIsManualReset = true;
-		CommandsProcessedEvent = FPlatformProcess::GetSynchEventFromPool(bIsManualReset);
-		check(CommandsProcessedEvent != nullptr);
-
 		// Immediately trigger the command processed in case a flush happens before the audio thread swaps command buffers
-		CommandsProcessedEvent->Trigger();
+		CommandsProcessedEvent.Notify();
 
 		// reserve the first buffer with the initial capacity
 		CommandBuffers[0].SourceCommandQueue.Reserve(GetCommandBufferInitialCapacity());
@@ -512,8 +507,6 @@ namespace Audio
 		FTraceAuxiliary::OnTraceStarted.RemoveAll(this);
 		FTraceAuxiliary::OnTraceStopped.RemoveAll(this);
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
-
-		FPlatformProcess::ReturnSynchEventToPool(CommandsProcessedEvent);
 	}
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
@@ -902,6 +895,18 @@ namespace Audio
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 	}
 
+	static bool PlatformRendersOnOwnThread(const FMixerDevice* MixerDevice)
+	{
+		const IAudioMixerPlatformInterface* Platform = MixerDevice ? MixerDevice->GetAudioMixerPlatform() : nullptr;
+		return Platform ? Platform->RendersOnOwnThread() : FPlatformProcess::SupportsMultithreading();
+	}
+
+	bool FMixerSourceManager::IsRenderingOnOwnThread() const
+	{
+		const int8 AtFirstRender = RendersOnOwnThreadAtFirstRender.load(std::memory_order_acquire);
+		return AtFirstRender >= 0 ? AtFirstRender != 0 : PlatformRendersOnOwnThread(MixerDevice);
+	}
+
 	void FMixerSourceManager::Update(bool bTimedOut)
 	{
 		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
@@ -917,10 +922,13 @@ namespace Audio
 		}
 #endif
 
-		if (FPlatformProcess::SupportsMultithreading())
+		ensureMsgf(RendersOnOwnThreadAtFirstRender.load(std::memory_order_acquire) < 0 || IsRenderingOnOwnThread() == PlatformRendersOnOwnThread(MixerDevice),
+			TEXT("RendersOnOwnThread changed after the first render; the mixer keeps its first answer"));
+
+		if (IsRenderingOnOwnThread())
 		{
 			// If the command was triggered, then we want to do a swap of command buffers
-			if (CommandsProcessedEvent->Wait(0))
+			if (CommandsProcessedEvent.IsNotified())
 			{
 				int32 CurrentGameIndex = !RenderThreadCommandBufferIndex.GetValue();
 
@@ -952,30 +960,13 @@ namespace Audio
 				FScopeLock ScopeLock(&CommandBufferIndexCriticalSection);
 				RenderThreadCommandBufferIndex.Set(CurrentGameIndex);
 
-				CommandsProcessedEvent->Reset();
+				CommandsProcessedEvent.Reset();
 			}
 		}
 		else
 		{
-			int32 CurrentRenderIndex = RenderThreadCommandBufferIndex.GetValue();
-			int32 CurrentGameIndex = !RenderThreadCommandBufferIndex.GetValue();
-			check(CurrentGameIndex == 0 || CurrentGameIndex == 1);
-			check(CurrentRenderIndex == 0 || CurrentRenderIndex == 1);
-
-			// If these values are the same, that means the audio render thread has finished the last buffer queue so is ready for the next block
-			if (CurrentRenderIndex == CurrentGameIndex)
-			{
-				// This flags the audio render thread to be able to pump the next batch of commands
-				// And will allow the audio thread to write to a new command slot
-				const int32 NextIndex = !CurrentGameIndex;
-
-				// Make sure we've actually emptied the command queue from the render thread before writing to it
-				if (CommandBuffers[NextIndex].SourceCommandQueue.Num() != 0)
-				{
-					UE_LOGF(LogAudioMixer, Warning, "Source command queue not empty: %d", CommandBuffers[NextIndex].SourceCommandQueue.Num());
-				}
-				bPumpQueue = true;
-			}
+			// Single-threaded: the next render pumps its buffer and flips the index, so what this thread queued runs at the render after the next Update
+			bPumpQueue = true;
 		}
 
 	}
@@ -4120,7 +4111,12 @@ namespace Audio
 
 		RenderThreadPhase = ESourceManagerRenderThreadPhase::Begin;
 
-		if (FPlatformProcess::SupportsMultithreading())
+		if (RendersOnOwnThreadAtFirstRender.load(std::memory_order_relaxed) < 0)
+		{
+			RendersOnOwnThreadAtFirstRender.store(PlatformRendersOnOwnThread(MixerDevice) ? 1 : 0, std::memory_order_release);
+		}
+
+		if (IsRenderingOnOwnThread())
 		{
 			// Get the this blocks commands before rendering audio
 			PumpCommandQueue();
@@ -4349,9 +4345,9 @@ namespace Audio
 		AudioRenderThreadId = FPlatformTLS::GetCurrentThreadId();
 
 		// If we're already triggered, we need to wait for the audio thread to reset it before pumping
-		if (FPlatformProcess::SupportsMultithreading())
+		if (IsRenderingOnOwnThread())
 		{
-			if (CommandsProcessedEvent->Wait(0))
+			if (CommandsProcessedEvent.IsNotified())
 			{
 				return;
 			}
@@ -4417,10 +4413,9 @@ namespace Audio
 		Commands.SourceCommandQueue = MoveTemp(DelayedCommands);
 		Commands.SourceCommandQueue.Reserve(GetCommandBufferInitialCapacity());
 
-		if (FPlatformProcess::SupportsMultithreading())
+		if (IsRenderingOnOwnThread())
 		{
-			check(CommandsProcessedEvent != nullptr);
-			CommandsProcessedEvent->Trigger();
+			CommandsProcessedEvent.Notify();
 		}
 		else
 		{
@@ -4430,8 +4425,6 @@ namespace Audio
 
 	void FMixerSourceManager::FlushCommandQueue(bool bPumpInCommand, bool bSkipWaitForRenderThread)
 	{
-		check(CommandsProcessedEvent != nullptr);
-
 		// If we have no commands enqueued, exit
 		if (NumCommands.GetValue() == 0)
 		{
@@ -4441,18 +4434,18 @@ namespace Audio
 
 		bool bTimedOut = false;
 
-		if (bSkipWaitForRenderThread)
+		if (bSkipWaitForRenderThread || !IsRenderingOnOwnThread())
 		{
-			// The render thread is known to be stopped (e.g. during device swap).
+			// The render thread is known to be stopped (e.g. during device swap), or there is none (single-threaded non-realtime).
 			// Skip waiting on CommandsProcessedEvent since no thread will signal it.
 			// We'll pump commands inline below.
-			CommandsProcessedEvent->Trigger();
+			CommandsProcessedEvent.Notify();
 			bTimedOut = true;
 		}
 		// Make sure render thread is still executing
-		else if (!CommandsProcessedEvent->Wait(CommandBufferFlushWaitTimeMsCvar))
+		else if (!CommandsProcessedEvent.WaitFor(UE::FMonotonicTimeSpan::FromMilliseconds(CommandBufferFlushWaitTimeMsCvar)))
 		{
-			CommandsProcessedEvent->Trigger();
+			CommandsProcessedEvent.Notify();
 			bTimedOut = true;
 			UE_LOGF(LogAudioMixer, Warning, "Timed out waiting to flush the source manager command queue (1).");
 		}
@@ -4473,12 +4466,12 @@ namespace Audio
 		// block for the full timeout before failing the same way.
 		if (bTimedOut)
 		{
-			CommandsProcessedEvent->Trigger();
+			CommandsProcessedEvent.Notify();
 		}
 		// wait one more time for the double pump
-		else if (!CommandsProcessedEvent->Wait(CommandBufferFlushWaitTimeMsCvar))
+		else if (!CommandsProcessedEvent.WaitFor(UE::FMonotonicTimeSpan::FromMilliseconds(CommandBufferFlushWaitTimeMsCvar)))
 		{
-			CommandsProcessedEvent->Trigger();
+			CommandsProcessedEvent.Notify();
 			UE_LOGF(LogAudioMixer, Warning, "Timed out waiting to flush the source manager command queue (2).");
 		}
 		else

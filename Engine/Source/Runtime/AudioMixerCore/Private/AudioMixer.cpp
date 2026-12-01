@@ -416,6 +416,11 @@ namespace Audio
 		check(AudioStreamInfo.StreamState == EAudioOutputStreamState::Closed);
 	}
 
+	bool IAudioMixerPlatformInterface::RendersOnOwnThread() const
+	{
+		return FPlatformProcess::SupportsMultithreading();
+	}
+
 	FAudioMixerDiagnosticState& IAudioMixerPlatformInterface::GetDiagnosticState()
 	{
 		return *DiagnosticState;

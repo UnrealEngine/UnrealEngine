@@ -19,6 +19,7 @@
 #include "IAudioExtensionPlugin.h"
 #include "IAudioMixerRenderStep.h"
 #include "ISoundfieldFormat.h"
+#include "Async/ManualResetEvent.h"
 #include "Misc/SpinLock.h"
 #include "Sound/SoundModulationDestination.h"
 #include "Sound/QuartzQuantizationUtilities.h"
@@ -333,6 +334,8 @@ namespace Audio
 		void PumpCommandQueue();
 		void UpdatePendingReleaseData(bool bForceWait = false);
 		void FlushCommandQueue(bool bPumpCommandQueue = false, bool bSkipWaitForRenderThread = false);
+		// The platform's RendersOnOwnThread, kept from the first render on so both threads agree for the device's life
+		bool IsRenderingOnOwnThread() const;
 
 		// Pushes a TFUnction command into an MPSC queue from an arbitrary thread to the audio render thread
 		void AudioMixerThreadMPSCCommand(TFunction<void()>&& InCommand, const char* InDebugString=nullptr);
@@ -474,7 +477,10 @@ namespace Audio
 		FThreadSafeCounter RenderThreadCommandBufferIndex;
 		bool bShouldResetHardwareCallback = false;
 
-		FEvent* CommandsProcessedEvent;
+		// Not a pool FEvent: under -nothreading the pool only makes events that never block, and the mixer may still render on its own thread
+		UE::FManualResetEvent CommandsProcessedEvent;
+		// -1 until the first render, then whether it rendered on its own thread
+		std::atomic<int8> RendersOnOwnThreadAtFirstRender = -1;
 		FCriticalSection CommandBufferIndexCriticalSection;
 
 		TArray<int32> DebugSoloSources;
