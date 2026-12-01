@@ -61,6 +61,12 @@ typedef	uint64 ScriptPointerType;
 	#define UE_CONSTINIT_UOBJECT_DECL constinit
 #endif
 
+// Moves FProperty::RepNotifyFunc into a side table to reduce reflection memory. It changes the layout of FProperty,
+// so every module in a target must agree; it is not serialized. Off by default to keep the existing layout.
+#ifndef UE_FPROPERTY_REPNOTIFY_SIDE_TABLE
+	#define UE_FPROPERTY_REPNOTIFY_SIDE_TABLE 0
+#endif
+
 
 /*-----------------------------------------------------------------------------
 	Core enumerations.

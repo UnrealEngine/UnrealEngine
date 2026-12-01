@@ -32,7 +32,7 @@ bool FVerseMaterialPreserveColorAlphaTest::RunTest(const FString& Parameters)
 	const auto PreservesColorAlphaWithRepNotify = [](FName RepNotifyFunc)
 	{
 		FIntProperty Property(FFieldVariant(), FName("VerseColorAlphaTestProperty"));
-		Property.RepNotifyFunc = RepNotifyFunc;
+		Property.SetRepNotifyFunc(RepNotifyFunc);
 		return verse::MaterialReflection::ShouldPreserveColorAlpha(&Property);
 	};
 	TestTrue(TEXT("Newer content, plain var"), PreservesColorAlphaWithRepNotify(GET_FUNCTION_NAME_CHECKED(UVerseAssetPtr, OnRep_GroupedVerseAssetPropertyPreserveColorAlpha)));

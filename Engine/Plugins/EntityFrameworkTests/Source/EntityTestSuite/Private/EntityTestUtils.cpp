@@ -126,8 +126,8 @@ namespace FEntityTestHelpers
 		{
 			return;
 		}
-		UFunction* RepNotify = Object->FindFunction(Property->RepNotifyFunc);
-		if (!Test.TestNotNull(FString::Printf(TEXT("%s names a RepNotify function (%s)"), *VerseFieldName, *Property->RepNotifyFunc.ToString()), RepNotify))
+		UFunction* RepNotify = Object->FindFunction(Property->GetRepNotifyFunc());
+		if (!Test.TestNotNull(FString::Printf(TEXT("%s names a RepNotify function (%s)"), *VerseFieldName, *Property->GetRepNotifyFunc().ToString()), RepNotify))
 		{
 			return;
 		}

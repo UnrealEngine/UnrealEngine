@@ -76,10 +76,10 @@ static bool K2Node_VariableSetImpl::PropertyHasLocalRepNotify(FProperty const* V
 		UBlueprintGeneratedClass* VariableSourceClass = Cast<UBlueprintGeneratedClass>(VariableProperty->GetOwnerClass());
 		bool const bIsBlueprintProperty = (VariableSourceClass != nullptr);
 
-		if (bIsBlueprintProperty && (VariableProperty->RepNotifyFunc != NAME_None))
+		if (bIsBlueprintProperty && (VariableProperty->GetRepNotifyFunc() != NAME_None))
 		{
 			// Find function (ok if its defined in native class)
-			UFunction* Function = VariableSourceClass->FindFunctionByName(VariableProperty->RepNotifyFunc);
+			UFunction* Function = VariableSourceClass->FindFunctionByName(VariableProperty->GetRepNotifyFunc());
 
 			// If valid repnotify func
 			if ((Function != nullptr) && (Function->NumParms == 0) && (Function->GetReturnProperty() == nullptr))
@@ -190,7 +190,7 @@ FText UK2Node_VariableSet::GetPropertyTooltip(FProperty const* VariableProperty)
 		bool const bFieldNotify = VariableProperty->HasMetaData(FBlueprintMetadata::MD_FieldNotify);
 		if (bHasLocalRepNotify)
 		{
-			Args.Add(TEXT("ReplicationNotifyName"), FText::FromName(VariableProperty->RepNotifyFunc));
+			Args.Add(TEXT("ReplicationNotifyName"), FText::FromName(VariableProperty->GetRepNotifyFunc()));
 		}
 		if (!SubTooltip.IsEmpty())
 		{
@@ -375,7 +375,7 @@ FName UK2Node_VariableSet::GetRepNotifyName() const
 {
 	if (FProperty* Property = GetPropertyForVariable())
 	{
-		return Property->RepNotifyFunc;
+		return Property->GetRepNotifyFunc();
 	}
 	return NAME_None;
 }

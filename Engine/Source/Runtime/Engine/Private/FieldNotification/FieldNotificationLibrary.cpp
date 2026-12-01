@@ -65,9 +65,10 @@ bool SetPropertyValueAndBroadcast(void* SourceValuePtr, void* TargetValuePtr, FP
 			}
 
 			// OnRep It will do the BroadcastFieldValueChanged inside the OnRep function because we added it at compile time.
-			if (bHasLocalRepNotify && !TargetProperty->RepNotifyFunc.IsNone())
+			const FName TargetRepNotifyFunc = bHasLocalRepNotify ? TargetProperty->GetRepNotifyFunc() : FName(NAME_None);
+			if (!TargetRepNotifyFunc.IsNone())
 			{
-				if (UFunction* Function = Self->GetClass()->FindFunctionByName(TargetProperty->RepNotifyFunc))
+				if (UFunction* Function = Self->GetClass()->FindFunctionByName(TargetRepNotifyFunc))
 				{
 					if (Function->NumParms == 0 && Function->GetReturnProperty() == nullptr)
 					{

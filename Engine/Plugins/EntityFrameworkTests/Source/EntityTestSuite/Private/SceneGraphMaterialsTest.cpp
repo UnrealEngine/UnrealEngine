@@ -213,14 +213,14 @@ bool FSceneGraphMaterialsPreserveColorAlpha::RunTest(const FString& Parameters)
 	if (TestNotNull(TEXT("PlainColor property exists"), PlainColorProperty))
 	{
 		TestTrue(TEXT("PlainColor is flagged CPF_GroupedRepNotify"), PlainColorProperty->HasAnyPropertyFlags(CPF_GroupedRepNotify));
-		TestEqual(TEXT("PlainColor RepNotify is the preserving grouped asset RepNotify"), PlainColorProperty->RepNotifyFunc, GET_FUNCTION_NAME_CHECKED(UVerseAssetPtr, OnRep_GroupedVerseAssetPropertyPreserveColorAlpha));
+		TestEqual(TEXT("PlainColor RepNotify is the preserving grouped asset RepNotify"), PlainColorProperty->GetRepNotifyFunc(), GET_FUNCTION_NAME_CHECKED(UVerseAssetPtr, OnRep_GroupedVerseAssetPropertyPreserveColorAlpha));
 		TestTrue(TEXT("PlainColor keeps the material's alpha"), verse::MaterialReflection::ShouldPreserveColorAlpha(PlainColorProperty));
 	}
 
 	const FProperty* GeneratedColorProperty = FindColorProperty(MaterialClass, TEXT("GeneratedColor"));
 	if (TestNotNull(TEXT("GeneratedColor property exists"), GeneratedColorProperty))
 	{
-		TestNotNull(TEXT("GeneratedColor RepNotify resolves to its generated OnRep"), MaterialClass->FindFunctionByName(GeneratedColorProperty->RepNotifyFunc));
+		TestNotNull(TEXT("GeneratedColor RepNotify resolves to its generated OnRep"), MaterialClass->FindFunctionByName(GeneratedColorProperty->GetRepNotifyFunc()));
 		TestTrue(TEXT("GeneratedColor keeps the material's alpha"), verse::MaterialReflection::ShouldPreserveColorAlpha(GeneratedColorProperty));
 	}
 
@@ -228,7 +228,7 @@ bool FSceneGraphMaterialsPreserveColorAlpha::RunTest(const FString& Parameters)
 	const FProperty* StorageColorProperty = FindColorProperty(MaterialClass, TEXT("StorageColor"));
 	if (TestNotNull(TEXT("StorageColor property exists"), StorageColorProperty))
 	{
-		TestNotNull(TEXT("StorageColor RepNotify resolves to its generated OnRep"), MaterialClass->FindFunctionByName(StorageColorProperty->RepNotifyFunc));
+		TestNotNull(TEXT("StorageColor RepNotify resolves to its generated OnRep"), MaterialClass->FindFunctionByName(StorageColorProperty->GetRepNotifyFunc()));
 		TestTrue(TEXT("StorageColor keeps the material's alpha"), verse::MaterialReflection::ShouldPreserveColorAlpha(StorageColorProperty));
 	}
 
@@ -449,7 +449,7 @@ void FSceneGraphMaterials::Define()
 			const FProperty* BaseColorProperty = verse::test_grouped_material::StaticClass()->FindPropertyByName(Verse::Names::VersePropToUEFName(FString(TEXT("BaseColor"))));
 			ENTITY_TEST_NOT_NULL(TEXT("BaseColor property exists"), BaseColorProperty);
 			ENTITY_TEST_TRUE(TEXT("BaseColor is flagged CPF_GroupedRepNotify"), BaseColorProperty->HasAnyPropertyFlags(CPF_GroupedRepNotify));
-			ENTITY_TEST_EQUAL(TEXT("BaseColor RepNotify is the grouped asset RepNotify"), BaseColorProperty->RepNotifyFunc, GET_FUNCTION_NAME_CHECKED(UVerseAssetPtr, OnRep_GroupedVerseAssetProperty));
+			ENTITY_TEST_EQUAL(TEXT("BaseColor RepNotify is the grouped asset RepNotify"), BaseColorProperty->GetRepNotifyFunc(), GET_FUNCTION_NAME_CHECKED(UVerseAssetPtr, OnRep_GroupedVerseAssetProperty));
 
 			verse::test_grouped_material_component* ServerComponent = UE::SceneGraphAPI::GetOrCreateTransientComponentByType<verse::test_grouped_material_component>(ServerEntity.Entity);
 			ENTITY_TEST_NOT_NULL(TEXT("Unable to create the grouped material component on the server entity"), ServerComponent);

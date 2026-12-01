@@ -1496,7 +1496,7 @@ namespace MaterialReflection
 		static const FName PreserveColorAlphaGroupedRepNotify = GET_FUNCTION_NAME_CHECKED(UVerseAssetPtr, OnRep_GroupedVerseAssetPropertyPreserveColorAlpha);
 		static const FName GroupedRepNotify = GET_FUNCTION_NAME_CHECKED(UVerseAssetPtr, OnRep_GroupedVerseAssetProperty);
 
-		const FName RepNotifyFunc = Property->RepNotifyFunc;
+		const FName RepNotifyFunc = Property->GetRepNotifyFunc();
 		if (RepNotifyFunc == PreserveColorAlphaGroupedRepNotify)
 		{
 			return true;

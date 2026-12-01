@@ -242,7 +242,7 @@ void UMVVMBlueprintInstancedViewModelBase::InitializeProperty(FProperty* NewProp
 	if (Args.bNetwork)
 	{
 		NewFlags |= EPropertyFlags::CPF_Net;
-		NewFlags |= !NewProperty->RepNotifyFunc.IsNone() ? EPropertyFlags::CPF_RepNotify : EPropertyFlags::CPF_None;
+		NewFlags |= !NewProperty->GetRepNotifyFunc().IsNone() ? EPropertyFlags::CPF_RepNotify : EPropertyFlags::CPF_None;
 		++GeneratedClass->NumReplicatedProperties;
 	}
 	NewFlags |= !Args.bPrivate ? EPropertyFlags::CPF_BlueprintVisible : EPropertyFlags::CPF_None;
@@ -287,7 +287,7 @@ void UMVVMBlueprintInstancedViewModelBase::AddOnRepFunction(FProperty* NewProper
 	Func->Next = GeneratedClass->Children;
 	GeneratedClass->Children = Func;
 
-	NewProperty->RepNotifyFunc = Func->GetFName();
+	NewProperty->SetRepNotifyFunc(Func->GetFName());
 
 	GeneratedClass->AddNativeRepNotifyFunction(Func, NewProperty);
 }

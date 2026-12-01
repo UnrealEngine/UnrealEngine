@@ -48,6 +48,21 @@ Field.h: Declares FField property system fundamentals
 
 #include <type_traits>
 
+// FProperty keeps RepIndex and BlueprintReplicationCondition in the 4 bytes of padding after FField::NamePrivate.
+// That padding exists when FName is 4 or 12 bytes, i.e. when exactly one of UE_FNAME_OUTLINE_NUMBER and
+// WITH_CASE_PRESERVING_NAME is set; with an 8-byte FName there is none and FProperty keeps its existing layout.
+// Derived from the FName configuration, so it cannot be set on its own.
+#ifdef UE_COMPACT_FPROPERTY
+	#error UE_COMPACT_FPROPERTY is derived from the FName configuration and must not be defined elsewhere.
+#endif
+#define UE_COMPACT_FPROPERTY ((UE_FNAME_OUTLINE_NUMBER && !WITH_CASE_PRESERVING_NAME) || (!UE_FNAME_OUTLINE_NUMBER && WITH_CASE_PRESERVING_NAME))
+
+#if UE_COMPACT_FPROPERTY
+#include "Containers/EnumAsByte.h"
+
+enum ELifetimeCondition : int;
+#endif
+
 class FField;
 class FFieldVariant;
 class FProperty;
@@ -715,6 +730,19 @@ public:
 
 	/** Name of this field */
 	FName NamePrivate;
+
+#if UE_COMPACT_FPROPERTY
+protected:
+	// These members belong to FProperty but are declared here to use the 4 bytes of padding after NamePrivate:
+	// MSVC never places derived-class members in a base's tail padding. FProperty restores their access.
+	/** Index of this property in its owner's replication list. Only meaningful on FProperty. */
+	uint16 RepIndex = 0;
+
+	/** Blueprint replication condition. Only meaningful on FProperty; see FProperty::GetBlueprintReplicationCondition. */
+	TEnumAsByte<ELifetimeCondition> BlueprintReplicationCondition = {};
+
+public:
+#endif // UE_COMPACT_FPROPERTY
 
 	// Constructors.
 	COREUOBJECT_API FField(EInternal InInernal, FFieldClass* InClass);

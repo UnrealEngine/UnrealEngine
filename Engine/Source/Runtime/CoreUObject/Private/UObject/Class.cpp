@@ -2205,6 +2205,31 @@ void UStruct::FinishDestroy()
 {
 	InternalUnregisterStruct(this);
 	Script.Empty();
+#if UE_FPROPERTY_REPNOTIFY_SIDE_TABLE && UE_WITH_CONSTINIT_UOBJECT
+	// GC skips the destructor of compiled-in constinit structs, so their properties never run ~FProperty. Clear their
+	// RepNotify names here, before the module that holds them can unload and its addresses be reused. Inner fields are
+	// cleared too, because constinit initialization gives them names as well.
+	if (HasAnyInternalFlags(EInternalObjectFlags::Native))
+	{
+		TArray<FField*> InnerFields;
+		for (FField* Field = ChildProperties; Field; Field = Field->Next)
+		{
+			if (FProperty* Property = CastField<FProperty>(Field))
+			{
+				Property->SetRepNotifyFunc(NAME_None);
+				InnerFields.Reset();
+				Property->GetInnerFields(InnerFields);
+				for (FField* Inner : InnerFields)
+				{
+					if (FProperty* InnerProperty = CastField<FProperty>(Inner))
+					{
+						InnerProperty->SetRepNotifyFunc(NAME_None);
+					}
+				}
+			}
+		}
+	}
+#endif
 	Super::FinishDestroy();
 }
 

@@ -912,7 +912,7 @@ void FProperty::InitializeConstInitProperty(UStruct* InStructOwner)
 	InitializeConstInitField(InStructOwner);
 	if (RepNotifyFuncNameUTF8)
 	{
-		RepNotifyFunc = FName(RepNotifyFuncNameUTF8);
+		SetRepNotifyFunc(FName(RepNotifyFuncNameUTF8));
 		DestructorLinkNext = nullptr;
 	}
 #if WITH_METADATA
@@ -925,7 +925,7 @@ void FProperty::InitializeConstInitProperty(FProperty* InPropertyOwner)
 	InitializeConstInitField(InPropertyOwner);
 	if (RepNotifyFuncNameUTF8)
 	{
-		RepNotifyFunc = FName(RepNotifyFuncNameUTF8);
+		SetRepNotifyFunc(FName(RepNotifyFuncNameUTF8));
 		DestructorLinkNext = nullptr;
 	}
 #if WITH_METADATA

@@ -1281,10 +1281,10 @@ void FKismetCompilerContext::CreateClassVariablesFromBlueprint()
 			NewProperty->SetPropertyFlags((EPropertyFlags)Variable.PropertyFlags);
 			NewProperty->SetMetaData(TEXT("DisplayName"), *Variable.FriendlyName);
 			NewProperty->SetMetaData(TEXT("Category"), *Variable.Category.ToString());
-			NewProperty->RepNotifyFunc = Variable.RepNotifyFunc;
+			NewProperty->SetRepNotifyFunc(Variable.RepNotifyFunc);
 			NewProperty->SetBlueprintReplicationCondition(Variable.ReplicationCondition);
 
-			if (!NewProperty->RepNotifyFunc.IsNone())
+			if (!Variable.RepNotifyFunc.IsNone())
 			{
 				if (TObjectPtr<UEdGraph>* Graph = Blueprint->FunctionGraphs.FindByPredicate([GraphName = Variable.RepNotifyFunc](UEdGraph* Other) { return Other->GetFName() == GraphName; }))
 				{
@@ -1334,7 +1334,7 @@ void FKismetCompilerContext::CreateClassVariablesFromBlueprint()
 				NewClass->FieldNotifies.Add(FFieldNotificationId(NewProperty->GetFName()));
 			}
 
-			if (NewProperty->HasAnyPropertyFlags(CPF_Net) && NewProperty->RepNotifyFunc.IsNone() && bIsValidFieldNotify && NewClass == Blueprint->SkeletonGeneratedClass)
+			if (NewProperty->HasAnyPropertyFlags(CPF_Net) && NewProperty->GetRepNotifyFunc().IsNone() && bIsValidFieldNotify && NewClass == Blueprint->SkeletonGeneratedClass)
 			{
 				MessageLog.Warning(
 					*FText::Format(
@@ -1768,7 +1768,7 @@ FProperty* FKismetCompilerContext::CreateUserDefinedLocalVariableForFunction(con
 		NewProperty->SetPropertyFlags((EPropertyFlags)Variable.PropertyFlags);
 		NewProperty->SetMetaData(TEXT("FriendlyName"), *Variable.FriendlyName);
 		NewProperty->SetMetaData(TEXT("Category"), *Variable.Category.ToString());
-		NewProperty->RepNotifyFunc = Variable.RepNotifyFunc;
+		NewProperty->SetRepNotifyFunc(Variable.RepNotifyFunc);
 		NewProperty->SetPropertyFlags((EPropertyFlags)Variable.PropertyFlags);
 
 		// Set metadata on property (some customizations may expose it)

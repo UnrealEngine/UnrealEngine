@@ -3543,7 +3543,7 @@ void FBlueprintToolsetSpec::Define()
 			const FProperty* Property = FindFProperty<FProperty>(Blueprint->GeneratedClass, TEXT("Health"));
 			if (TestNotNull(TEXT("Health property"), Property))
 			{
-				TestEqual(TEXT("Compiled notify function"), Property->RepNotifyFunc, FName(TEXT("HandleHealth")));
+				TestEqual(TEXT("Compiled notify function"), Property->GetRepNotifyFunc(), FName(TEXT("HandleHealth")));
 				TestEqual(TEXT("Compiled condition"), Property->GetBlueprintReplicationCondition(), COND_OwnerOnly);
 			}
 			FBlueprintVariableFlags NoNotify;

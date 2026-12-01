@@ -2,6 +2,10 @@
 
 #include "UObject/UnrealType.h"
 
+#include "Async/SharedLock.h"
+#include "Async/TransactionallySafeSharedMutex.h"
+#include "Async/UniqueLock.h"
+#include "Containers/Map.h"
 #include "HAL/IConsoleManager.h"
 #include "Hash/Blake3.h"
 #include "Math/Box2D.h"
@@ -24,10 +28,12 @@
 #include "Serialization/ArchiveSerializedPropertyChain.h"
 #include "Serialization/TestUndeclaredScriptStructObjectReferences.h"
 #include "Templates/Casts.h"
+#include "Templates/NoDestroy.h"
 #include "UObject/Class.h"
 #include "UObject/CoreNetTypes.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/InstanceDataObjectUtils.h"
+#include "UObject/NameTypes.h"
 #include "UObject/OverridableManager.h"
 #include "UObject/Package.h"
 #include "UObject/PropertyHelper.h"
@@ -769,11 +775,50 @@ const TCHAR* FPropertyHelpers::ReadTerminatedToken(const TCHAR* Buffer, FStringB
 	FProperty implementation.
 -----------------------------------------------------------------------------*/
 
+#if UE_COMPACT_FPROPERTY
+	// Without a 4-byte gap after FField::NamePrivate, RepIndex starts a new 8-byte slot and every FField grows.
+	static_assert(STRUCT_OFFSET(FProperty, RepIndex) % alignof(FField) != 0, "UE_COMPACT_FPROPERTY expects a 4 or 12 byte FName (see UE_FNAME_OUTLINE_NUMBER and WITH_CASE_PRESERVING_NAME) to place RepIndex and BlueprintReplicationCondition in FField's padding");
+#endif
+
 #if UE_GAME && UE_FNAME_OUTLINE_NUMBER && !WITH_METADATA
+	// Exact sizes, so any change to FProperty's layout is deliberate.
+#if UE_COMPACT_FPROPERTY
+	static_assert(sizeof(FField) == 40, "FField must stay 40 bytes with UE_COMPACT_FPROPERTY 1: RepIndex and BlueprintReplicationCondition use its 4 bytes of tail padding");
+#if UE_FPROPERTY_REPNOTIFY_SIDE_TABLE
+	// The 4 bytes RepNotifyFunc frees become padding ahead of the 8-byte aligned PropertyFlags.
+	static_assert(sizeof(FProperty) == 96, "FProperty layout changed with UE_COMPACT_FPROPERTY 1 and UE_FPROPERTY_REPNOTIFY_SIDE_TABLE 1");
+#else
+	static_assert(sizeof(FProperty) == 96, "FProperty must be exactly 96 bytes with UE_COMPACT_FPROPERTY 1: a 40-byte FField base, ArrayDim, ElementSize, Offset_Internal, RepNotifyFunc, PropertyFlags and four list pointers, with no padding");
+#endif
+#elif UE_FPROPERTY_REPNOTIFY_SIDE_TABLE
+	static_assert(sizeof(FProperty) == 96, "FProperty layout changed with UE_FPROPERTY_REPNOTIFY_SIDE_TABLE 1");
+#else
 	static_assert(sizeof(FProperty) <= 104, "FProperty was optimized to reduce its size so most of the classes that inherent from it will fall within 112 bytes bin of MallocBinned3");
+#endif
 #endif
 
 IMPLEMENT_FIELD(FProperty)
+
+#if UE_FPROPERTY_REPNOTIFY_SIDE_TABLE
+namespace UE::CoreUObject::Private
+{
+	// RepNotify names for the few properties that have one. Erased in ~FProperty so a reused address
+	// cannot see a stale entry. Locked because Serialize can run on the async loading thread; the lock is transactionally
+	// safe because RepNotify names are read from inside AutoRTFM transactions.
+	struct FRepNotifyFuncNameTable
+	{
+		UE::FTransactionallySafeSharedMutex Mutex;
+		TMap<const FProperty*, FName> Names;
+	};
+
+	static FRepNotifyFuncNameTable& GetRepNotifyFuncNameTable()
+	{
+		// Never destroyed: a property destroyed during static destruction still erases its entry.
+		static TNoDestroy<FRepNotifyFuncNameTable> Table;
+		return *Table;
+	}
+}
+#endif // UE_FPROPERTY_REPNOTIFY_SIDE_TABLE
 
 void FProperty::SetElementSize(int32 NewSize)
 {
@@ -782,6 +827,42 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
+#if UE_FPROPERTY_REPNOTIFY_SIDE_TABLE
+FName FProperty::GetRepNotifyFunc() const
+{
+	UE::CoreUObject::Private::FRepNotifyFuncNameTable& Table = UE::CoreUObject::Private::GetRepNotifyFuncNameTable();
+	UE::TSharedLock Lock(Table.Mutex);
+	const FName* Found = Table.Names.Find(this);
+	return Found ? *Found : NAME_None;
+}
+
+void FProperty::SetRepNotifyFunc(FName InRepNotifyFunc)
+{
+	UE::CoreUObject::Private::FRepNotifyFuncNameTable& Table = UE::CoreUObject::Private::GetRepNotifyFuncNameTable();
+	if (InRepNotifyFunc.IsNone())
+	{
+		// Clearing a name that was never set is the common case on load and destruction, so check under the shared lock first.
+		{
+			UE::TSharedLock ReadLock(Table.Mutex);
+			if (!Table.Names.Contains(this))
+			{
+				return;
+			}
+		}
+		UE::TUniqueLock WriteLock(Table.Mutex);
+		Table.Names.Remove(this);
+		return;
+	}
+	UE::TUniqueLock WriteLock(Table.Mutex);
+	Table.Names.Add(this, InRepNotifyFunc);
+}
+
+FProperty::~FProperty()
+{
+	SetRepNotifyFunc(NAME_None);
+}
+#endif // UE_FPROPERTY_REPNOTIFY_SIDE_TABLE
+
 //
 // Constructors.
 //
@@ -789,10 +870,15 @@ FProperty::FProperty(FFieldVariant InOwner, const FName& InName)
 	: Super(InOwner, InName)
 	, ArrayDim(1)
 	, ElementSize(0)
+#if UE_COMPACT_FPROPERTY
+	, Offset_Internal(0)
+#endif
 	, PropertyFlags(CPF_None)
+#if !UE_COMPACT_FPROPERTY
 	, RepIndex(0)
 	, BlueprintReplicationCondition(COND_None)
 	, Offset_Internal(0)
+#endif
 	, PropertyLinkNext(nullptr)
 	, NextRef(nullptr)
 	, DestructorLinkNext(nullptr)
@@ -804,10 +890,15 @@ FProperty::FProperty(FFieldVariant InOwner, const UECodeGen_Private::FPropertyPa
 	: Super(InOwner, UTF8_TO_TCHAR(Prop.NameUTF8))
 	, ArrayDim(1)
 	, ElementSize(0)
+#if UE_COMPACT_FPROPERTY
+	, Offset_Internal(0)
+#endif
 	, PropertyFlags(Prop.PropertyFlags | AdditionalPropertyFlags)
+#if !UE_COMPACT_FPROPERTY
 	, RepIndex(0)
 	, BlueprintReplicationCondition(COND_None)
 	, Offset_Internal(0)
+#endif
 	, PropertyLinkNext(nullptr)
 	, NextRef(nullptr)
 	, DestructorLinkNext(nullptr)
@@ -822,10 +913,15 @@ FProperty::FProperty(FFieldVariant InOwner, const UECodeGen_Private::FPropertyPa
 	: Super(InOwner, UTF8_TO_TCHAR(Prop.NameUTF8))
 	, ArrayDim(1)
 	, ElementSize(0)
+#if UE_COMPACT_FPROPERTY
+	, Offset_Internal(0)
+#endif
 	, PropertyFlags(Prop.PropertyFlags | AdditionalPropertyFlags)
+#if !UE_COMPACT_FPROPERTY
 	, RepIndex(0)
 	, BlueprintReplicationCondition(COND_None)
 	, Offset_Internal(0)
+#endif
 	, PropertyLinkNext(nullptr)
 	, NextRef(nullptr)
 	, DestructorLinkNext(nullptr)
@@ -910,7 +1006,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	decltype(RepIndex) DefaultRepIndex = 0;
 	Ar << DefaultRepIndex; // RepIndex is built lazily on demand. Serialize default value for backwards compat, but discard it.
-	Ar << RepNotifyFunc;
+	FName RepNotifyFuncForSerialization = Ar.IsLoading() ? FName(NAME_None) : GetRepNotifyFunc();
+	Ar << RepNotifyFuncForSerialization;
+	if (Ar.IsLoading())
+	{
+		SetRepNotifyFunc(RepNotifyFuncForSerialization);
+	}
 
 	if (Ar.IsLoading())
 	{
@@ -929,7 +1030,7 @@ void FProperty::PostDuplicate(const FField& InField)
 	PropertyFlags = Source.PropertyFlags;
 	RepIndex = Source.RepIndex;
 	Offset_Internal = Source.Offset_Internal;
-	RepNotifyFunc = Source.RepNotifyFunc;
+	SetRepNotifyFunc(Source.GetRepNotifyFunc());
 	BlueprintReplicationCondition = Source.BlueprintReplicationCondition;
 
 	Super::PostDuplicate(InField);

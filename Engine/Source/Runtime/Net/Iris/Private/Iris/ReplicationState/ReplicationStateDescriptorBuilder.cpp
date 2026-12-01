@@ -2129,9 +2129,10 @@ void FPropertyReplicationStateDescriptorBuilder::GetIrisPropertyTraits(FMemberPr
 		Traits |= GetInitOnlyTrait(Data->Condition);
 		Traits |= (Data->bIsPushBased ? EMemberPropertyTraits::HasPushBasedDirtiness : EMemberPropertyTraits::None);
 		
-		if (Property->RepNotifyFunc.IsNone() == false)
+		const FName PropertyRepNotifyFuncName = Property->GetRepNotifyFunc();
+		if (PropertyRepNotifyFuncName.IsNone() == false)
 		{
-			PropertyRepNotifyFunction = ObjectClass->FindFunctionByName(Property->RepNotifyFunc);
+			PropertyRepNotifyFunction = ObjectClass->FindFunctionByName(PropertyRepNotifyFuncName);
 
 			// We currently DO NOT support the random case where NumParms is more than one (MetaData?)
 			if (PropertyRepNotifyFunction->NumParms < 2)

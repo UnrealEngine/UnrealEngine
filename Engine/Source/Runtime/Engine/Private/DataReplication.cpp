@@ -2739,7 +2739,7 @@ void FObjectReplicator::QueuePropertyRepNotify(
 		// @todo UE - not checking if replicated value is changed from old.  Either fix or document, as may get multiple repnotifies of unacked properties.
 		ReceivingRepState->RepNotifies.AddUnique(Property);
 
-		UFunction* RepNotifyFunc = Object->FindFunctionChecked(Property->RepNotifyFunc);
+		UFunction* RepNotifyFunc = Object->FindFunctionChecked(Property->GetRepNotifyFunc());
 
 		if (RepNotifyFunc->NumParms > 0)
 		{

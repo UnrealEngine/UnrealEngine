@@ -5714,7 +5714,7 @@ bool StaticExec( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar )
 					{
 						if( (It->GetPropertyFlags() & CPF_RepNotify) != 0 )
 						{
-							Ar.Logf(TEXT("   %s <%s>"), *It->GetName(), *It->RepNotifyFunc.ToString());
+							Ar.Logf(TEXT("   %s <%s>"), *It->GetName(), *It->GetRepNotifyFunc().ToString());
 						}
 						else
 						{

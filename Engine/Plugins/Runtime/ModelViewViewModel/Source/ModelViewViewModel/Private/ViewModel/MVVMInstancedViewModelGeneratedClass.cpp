@@ -20,7 +20,7 @@ void UMVVMInstancedViewModelGeneratedClass::PurgeClass(bool bRecompilingOnLoad)
 
 void UMVVMInstancedViewModelGeneratedClass::AddNativeRepNotifyFunction(UFunction* Function, const FProperty* Property)
 {
-	if (Property && Function && Property->RepNotifyFunc == Function->GetFName())
+	if (Property && Function && Property->GetRepNotifyFunc() == Function->GetFName())
 	{
 		OnRepFunctionToLink.Add(Function);
 		OnRepToPropertyMap.Add(Function, Property);
@@ -48,9 +48,10 @@ void UMVVMInstancedViewModelGeneratedClass::Link(FArchive& Ar, bool bRelinkExist
 	OnRepToPropertyMap.Empty();
 	for (TFieldIterator<FProperty> PropertyIter(this, EFieldIteratorFlags::ExcludeSuper); PropertyIter; ++PropertyIter)
 	{
-		if (!PropertyIter->RepNotifyFunc.IsNone())
+		const FName PropertyRepNotifyFunc = PropertyIter->GetRepNotifyFunc();
+		if (!PropertyRepNotifyFunc.IsNone())
 		{
-			TObjectPtr<UFunction>* FoundFunction = OnRepFunctionToLink.FindByPredicate([FunctionName = PropertyIter->RepNotifyFunc](const UFunction* Other){ return Other->GetFName() == FunctionName; });
+			TObjectPtr<UFunction>* FoundFunction = OnRepFunctionToLink.FindByPredicate([FunctionName = PropertyRepNotifyFunc](const UFunction* Other){ return Other->GetFName() == FunctionName; });
 			if (FoundFunction)
 			{
 				OnRepToPropertyMap.Add(FoundFunction->Get(), *PropertyIter);

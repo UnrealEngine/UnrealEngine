@@ -6698,7 +6698,7 @@ namespace UECodeGen_Private
 		NewProp->ArrayDim = PropBase->ArrayDim;
 		if (PropBase->RepNotifyFuncUTF8)
 		{
-			NewProp->RepNotifyFunc = FName(UTF8_TO_TCHAR(PropBase->RepNotifyFuncUTF8));
+			NewProp->SetRepNotifyFunc(FName(UTF8_TO_TCHAR(PropBase->RepNotifyFuncUTF8)));
 		}
 
 		--NumProperties;

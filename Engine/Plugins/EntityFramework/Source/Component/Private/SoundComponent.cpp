@@ -1094,7 +1094,7 @@ namespace verse
 		}
 
 		// Only exposed MetaSound inputs, which carry the property-interface RepNotify, may be set by name.
-		const FString VerseRepNotify = Verse::Names::UEFuncToVerseName(TypedProperty->RepNotifyFunc.ToString());
+		const FString VerseRepNotify = Verse::Names::UEFuncToVerseName(TypedProperty->GetRepNotifyFunc().ToString());
 		const int32 EndOfPath = VerseRepNotify.Find(TEXT(")"));
 		const bool bIsExposedParameter = EndOfPath != INDEX_NONE && VerseRepNotify.RightChop(EndOfPath + 1).StartsWith(TEXT("___PropertyInterface_On_"));
 		if (!ensureMsgf(bIsExposedParameter, TEXT("SetPredicts: property [%s] on [%s] is not an exposed MetaSound input; only generated parameters can be set by name. Call ignored."), *FString(PropertyName), *GetName()))

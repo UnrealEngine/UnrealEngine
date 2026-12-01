@@ -24,7 +24,7 @@ TEST_CASE("CoreUObject::FProperty::Basic", "[CoreUObject]")
 {
     FProperty* StrongObjectProp = UTestObject::StaticClass()->FindPropertyByName("StrongObjectReference");
     REQUIRE(StrongObjectProp != nullptr);
-    CHECK_EQUAL(FName("OnRep_StrongObjectReference"), StrongObjectProp->RepNotifyFunc);
+    CHECK_EQUAL(FName("OnRep_StrongObjectReference"), StrongObjectProp->GetRepNotifyFunc());
 }
 
 TEST_CASE("CoreUObject::Interface::Basic", "[CoreUObject]")

@@ -1098,7 +1098,7 @@ void parameterized_property_interface::BeginDestroy()
 FName parameterized_property_interface::GetSubscribableFunctionName(const FProperty* Property)
 {
 	//TODO: implement a better way to get the verse path than stealing it from the Replication notification function!
-	FString PackageVersePath = Verse::Names::UEFuncToVerseName(Property->RepNotifyFunc.ToString());
+	FString PackageVersePath = Verse::Names::UEFuncToVerseName(Property->GetRepNotifyFunc().ToString());
 	const int32 EndOfPath = PackageVersePath.Find(")");
 	if (EndOfPath == INDEX_NONE || EndOfPath == PackageVersePath.Len())
 	{
@@ -1139,7 +1139,7 @@ FName parameterized_property_interface::GetSubscribableFunctionName(const FPrope
 FUtf8String parameterized_property_interface::GetDecoratedFunctionName(const FProperty* Property)
 {
 	//TODO: implement a better way to get the verse path than stealing it from the Replication notification function!
-	FString PackageVersePath = Verse::Names::UEFuncToVerseName(Property->RepNotifyFunc.ToString());
+	FString PackageVersePath = Verse::Names::UEFuncToVerseName(Property->GetRepNotifyFunc().ToString());
 	const int32 EndOfPath = PackageVersePath.Find(")");
 	if (EndOfPath == INDEX_NONE || EndOfPath == PackageVersePath.Len())
 	{

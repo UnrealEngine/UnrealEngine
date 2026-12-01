@@ -996,7 +996,7 @@ namespace FCoreComponentTest
 				verse::transform_component* Unbound = NewObject<verse::transform_component>(TestContext->TestWorld);
 				for (const TCHAR* VerseName : { TEXT("OriginProxyInternal"), TEXT("LocalTransformInternal") })
 				{
-					UFunction* RepNotify = Unbound->FindFunction(FindTransformProperty(VerseName)->RepNotifyFunc);
+					UFunction* RepNotify = Unbound->FindFunction(FindTransformProperty(VerseName)->GetRepNotifyFunc());
 					ENTITY_TEST_NOT_NULL(TEXT("Expecting a rep notify"), RepNotify);
 					TArray<uint8> Parms;
 					Parms.SetNumZeroed(RepNotify->ParmsSize);

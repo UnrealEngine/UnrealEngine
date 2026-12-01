@@ -40,14 +40,14 @@ void FBlueprintClassFlagUtils::AppendPropertyBasedClassFlags(UClass* Class)
 			// Verify rep notifies are valid, if not, clear them
 			if (Property->HasAnyPropertyFlags(CPF_RepNotify))
 			{
-				UFunction* OnRepFunc = Class->FindFunctionByName(Property->RepNotifyFunc);
+				UFunction* OnRepFunc = Class->FindFunctionByName(Property->GetRepNotifyFunc());
 				if (OnRepFunc != NULL && OnRepFunc->NumParms == 0 && OnRepFunc->GetReturnProperty() == NULL)
 				{
 					// This function is good so just continue
 					continue;
 				}
 				// Invalid function for RepNotify! clear the flag
-				Property->RepNotifyFunc = NAME_None;
+				Property->SetRepNotifyFunc(NAME_None);
 			}
 		}
 		if (Property->HasAnyPropertyFlags(CPF_Config))

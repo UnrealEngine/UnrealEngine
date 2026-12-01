@@ -143,7 +143,7 @@ bool FEpicGamesEngineRestrictedAttribHandler::ProcessAttribute(const CAttributeV
 					Definition.UeProperty->SetPropertyFlags(CPF_GroupedRepNotify);
 				}
 
-				Definition.UeProperty->RepNotifyFunc = RepNotifyFunc->GetFName();
+				Definition.UeProperty->SetRepNotifyFunc(RepNotifyFunc->GetFName());
 			}
 
 			return true;

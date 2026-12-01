@@ -237,7 +237,7 @@ void WriteFField(const FField* Field, FJsonUETypeWriter& Writer)
 		Writer.WriteValue(TEXT("ElementSize"), Property->GetElementSize());
 		Writer.WriteValue(TEXT("PropertyFlags"), FindUsedBits(Property->PropertyFlags));
 		Writer.WriteValue(TEXT("RepIndex"), Property->RepIndex);
-		Writer.WriteValue(TEXT("RepNotifyFunc"), Property->RepNotifyFunc.ToString());
+		Writer.WriteValue(TEXT("RepNotifyFunc"), Property->GetRepNotifyFunc().ToString());
 		Writer.WriteValue(TEXT("Offset_Internal"), Property->GetOffset_ForDebug());
 
 		if (const FBoolProperty* BoolProperty = CastField<const FBoolProperty>(Property))

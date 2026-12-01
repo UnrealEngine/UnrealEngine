@@ -191,12 +191,36 @@ class FProperty : public FField
 	int32			ArrayDim;
 	UE_DEPRECATED(5.5, "Use GetElementSize/SetElementSize instead.")
 	int32			ElementSize;
+#if UE_COMPACT_FPROPERTY
+private:
+	// Kept with the other 4-byte members ahead of PropertyFlags in this layout, so no padding precedes
+	// PropertyFlags; see the declaration below.
+	int32		Offset_Internal;
+
+public:
+#if !UE_FPROPERTY_REPNOTIFY_SIDE_TABLE
+	// Declared before PropertyFlags so that a 4 or 12 byte FName fills the alignment gap ahead of it.
+	// With UE_FPROPERTY_REPNOTIFY_SIDE_TABLE this name is held in a side table instead; see GetRepNotifyFunc.
+	UE_DEPRECATED(6.0, "Use GetRepNotifyFunc/SetRepNotifyFunc instead. The member is removed when UE_FPROPERTY_REPNOTIFY_SIDE_TABLE is enabled.")
+	FName		RepNotifyFunc;
+#endif // !UE_FPROPERTY_REPNOTIFY_SIDE_TABLE
+#endif
 public:
 	EPropertyFlags	PropertyFlags;
+#if UE_COMPACT_FPROPERTY
+	// RepIndex and BlueprintReplicationCondition are declared in FField to use its padding (see Field.h);
+	// these using-declarations give them the same access as without UE_COMPACT_FPROPERTY.
+	using FField::RepIndex;
+#else
 	uint16			RepIndex;
+#endif
 
 private:
+#if UE_COMPACT_FPROPERTY
+	using FField::BlueprintReplicationCondition;
+#else
 	TEnumAsByte<ELifetimeCondition> BlueprintReplicationCondition;
+#endif
 
 #if WITH_EDITORONLY_DATA || WITH_METADATA
 	union
@@ -215,9 +239,11 @@ private:
 	};
 #endif // WITH_EDITORONLY_DATA || WITH_METADATA
 
+#if !UE_COMPACT_FPROPERTY
 	// In memory variables (generated during Link()).
 	// When UE_WITH_CONSTINIT_UOBJECT is set, this is set at compile time for compiled-in objects.
 	int32		Offset_Internal;
+#endif
 
 public:
 	/** In memory only: Linked list of properties from most-derived to base **/
@@ -250,7 +276,11 @@ public:
 	/** In memory only: Linked list of properties requiring post constructor initialization.**/
 	FProperty*	PostConstructLinkNext = nullptr;
 
+#if !UE_COMPACT_FPROPERTY && !UE_FPROPERTY_REPNOTIFY_SIDE_TABLE
+	// With UE_FPROPERTY_REPNOTIFY_SIDE_TABLE this name is held in a side table instead; see GetRepNotifyFunc.
+	UE_DEPRECATED(6.0, "Use GetRepNotifyFunc/SetRepNotifyFunc instead. The member is removed when UE_FPROPERTY_REPNOTIFY_SIDE_TABLE is enabled.")
 	FName		RepNotifyFunc;
+#endif // !UE_COMPACT_FPROPERTY && !UE_FPROPERTY_REPNOTIFY_SIDE_TABLE
 
 public:
 	// Constructors.
@@ -276,13 +306,20 @@ public:
 		: Super(ConstEval, InParams.Owner, InParams.NextProperty, InParams.NameUTF8)
 		, ArrayDim(InParams.ArrayDim)
 		, ElementSize(InParams.ElementSize)
+#if UE_COMPACT_FPROPERTY
+		, Offset_Internal(InParams.Offset)
+#endif
 		, PropertyFlags(InParams.PropertyFlags)
+#if !UE_COMPACT_FPROPERTY
 		, RepIndex(0)
 		, BlueprintReplicationCondition()
+#endif
 #if WITH_METADATA
 		, NumMetaDataParams(InParams.MetaData.Num())
 #endif
+#if !UE_COMPACT_FPROPERTY
 		, Offset_Internal(InParams.Offset)
+#endif
 		, PropertyLinkNext(nullptr)
 #if WITH_METADATA
 		, MetaDataParams(InParams.MetaData.GetData())
@@ -299,6 +336,11 @@ public:
 	COREUOBJECT_API explicit FProperty(UField* InField);
 #endif // WITH_EDITORONLY_DATA
 
+#if UE_FPROPERTY_REPNOTIFY_SIDE_TABLE
+	// Removes this property's RepNotify side-table entry.
+	COREUOBJECT_API virtual ~FProperty();
+#endif
+
 	// ElementSize accessors to facilitate underlying type change
 	COREUOBJECT_API void SetElementSize(int32 NewSize);
 	int32 	GetElementSize() const
@@ -307,6 +349,25 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return ElementSize;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
+
+#if UE_FPROPERTY_REPNOTIFY_SIDE_TABLE
+	/** RepNotify function name, held in a side table. */
+	COREUOBJECT_API FName GetRepNotifyFunc() const;
+	COREUOBJECT_API void SetRepNotifyFunc(FName InRepNotifyFunc);
+#else
+	FName GetRepNotifyFunc() const
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return RepNotifyFunc;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+	void SetRepNotifyFunc(FName InRepNotifyFunc)
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		RepNotifyFunc = InRepNotifyFunc;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+#endif // UE_FPROPERTY_REPNOTIFY_SIDE_TABLE
 
 	// UObject interface
 	COREUOBJECT_API virtual void Serialize( FArchive& Ar ) override;

@@ -174,7 +174,7 @@ namespace UE_RepLayout_Private
 		// @todo UE - not checking if replicated value is changed from old.  Either fix or document, as may get multiple repnotifies of unacked properties.
 		ReceivingRepState->RepNotifies.AddUnique(Property);
 
-		UFunction* RepNotifyFunc = Params.Object->FindFunctionChecked(Property->RepNotifyFunc);
+		UFunction* RepNotifyFunc = Params.Object->FindFunctionChecked(Property->GetRepNotifyFunc());
 
 		if (RepNotifyFunc->NumParms > 0)
 		{
@@ -4688,12 +4688,13 @@ void FRepLayout::CallRepNotifies(FReceivingRepState* RepState, UObject* Object) 
 				continue;
 		}
 
-		UFunction* RepNotifyFunc = Object->FindFunction(RepProperty->RepNotifyFunc);
+		const FName RepNotifyFuncName = RepProperty->GetRepNotifyFunc();
+		UFunction* RepNotifyFunc = Object->FindFunction(RepNotifyFuncName);
 
 		if (RepNotifyFunc == nullptr)
 		{
 			UE_LOGF(LogRep, Warning, "FRepLayout::CallRepNotifies: Can't find RepNotify function %ls for property %ls on object %ls.",
-				*RepProperty->RepNotifyFunc.ToString(), *RepProperty->GetName(), *Object->GetName());
+				*RepNotifyFuncName.ToString(), *RepProperty->GetName(), *Object->GetName());
 			continue;
 		}
 
@@ -6356,7 +6357,7 @@ void FRepLayout::InitFromClass(
 		RepParentCmd.Condition = LifetimeProp.Condition;
 		RepParentCmd.RepNotifyCondition = LifetimeProp.RepNotifyCondition;
 
-		if (UFunction* RepNotifyFunc = InObjectClass->FindFunctionByName(RepParentCmd.Property->RepNotifyFunc))
+		if (UFunction* RepNotifyFunc = InObjectClass->FindFunctionByName(RepParentCmd.Property->GetRepNotifyFunc()))
 		{
 			if (!RepParentCmd.Property->HasAnyPropertyFlags(CPF_GroupedRepNotify))
 			{
