@@ -70,28 +70,26 @@ bool UMetaHumanMassCrowdVisualizationTrait::ValidateTemplate(const FMassEntityTe
 	, FAdditionalTraitRequirements& OutTraitRequirements) const
 {
 	bool bValid = Super::ValidateTemplate(BuildContext, World, OutTraitRequirements);
-	if (BuildContext.IsInspectingData())
+	if (!BuildContext.IsInspectingData())
 	{
-		return bValid;
-	}
-
-	// BuildTemplate resolves the class on every target, while Super reports an unset class only where it builds visualization
-	const bool bSuperSkippedClassCheck = BuildContext.IsTargetNetMode(NM_DedicatedServer) && !bAllowServerSideVisualization;
-	if (!RepresentationSubsystemClass && bSuperSkippedClassCheck)
-	{
-		UE_LOGF(LogMetaHumanMassRepresentation, Error, "%ls: representation subsystem class is unset", *GetName());
-		bValid = false;
-	}
-	else if (RepresentationSubsystemClass && !RepresentationSubsystemClass->IsChildOf<UMetaHumanMassRepresentationSubsystem>())
-	{
-		UE_LOGF(LogMetaHumanMassRepresentation, Error, "%ls: representation subsystem class %ls is not a UMetaHumanMassRepresentationSubsystem"
-			, *GetName(), *RepresentationSubsystemClass->GetName());
-		bValid = false;
-	}
-	if (CharacterInstances.Contains(nullptr))
-	{
-		UE_LOGF(LogMetaHumanMassRepresentation, Error, "%ls: CharacterInstances contains a null entry", *GetName());
-		bValid = false;
+		// BuildTemplate resolves the class on every target, while Super reports an unset class only where it builds visualization
+		const bool bSuperSkippedClassCheck = BuildContext.IsTargetNetMode(NM_DedicatedServer) && !bAllowServerSideVisualization;
+		if (!RepresentationSubsystemClass && bSuperSkippedClassCheck)
+		{
+			UE_LOGF(LogMetaHumanMassRepresentation, Error, "%ls: representation subsystem class is unset", *GetName());
+			bValid = false;
+		}
+		else if (RepresentationSubsystemClass && !RepresentationSubsystemClass->IsChildOf<UMetaHumanMassRepresentationSubsystem>())
+		{
+			UE_LOGF(LogMetaHumanMassRepresentation, Error, "%ls: representation subsystem class %ls is not a UMetaHumanMassRepresentationSubsystem"
+				, *GetName(), *RepresentationSubsystemClass->GetName());
+			bValid = false;
+		}
+		if (CharacterInstances.Contains(nullptr))
+		{
+			UE_LOGF(LogMetaHumanMassRepresentation, Error, "%ls: CharacterInstances contains a null entry", *GetName());
+			bValid = false;
+		}
 	}
 	return bValid;
 }
