@@ -2130,6 +2130,9 @@ private:
 	// True if TryAddObjectToEdit is running
 	bool bIsAddingObjectToEdit = false;
 
+	// True if BuildMetaHuman is running
+	bool bIsBuildingMetaHuman = false;
+
 public:
 	/**
 	* Utility function that invokes a callback for each valid MetaHuman Character Editor Actor registered against the given MetaHuman Character

@@ -22,6 +22,7 @@
 #include "Stats/StatsMisc.h"
 #include "HttpModule.h"
 #include "HttpManager.h"
+#include "ImageCore.h"
 #include "ImageUtils.h"
 #include "SkelMeshDNAUtils.h"
 #include "DNA.h"
@@ -40,6 +41,7 @@
 #include "MetaHumanWardrobeItem.h"
 #include "MetaHumanRigEvaluatedState.h"
 #include "MetaHumanCharacterSkelMeshUtils.h"
+#include "MetaHumanCommonDataUtils.h"
 #include "Cloud/MetaHumanTextureSynthesisServiceRequest.h"
 #include "Cloud/MetaHumanARServiceRequest.h"
 #include "Cloud/MetaHumanTDSUtils.h"
@@ -539,6 +541,112 @@ bool FMetaHumanCharacterReentrantAddFromSlateTick::RunTest(const FString& InPara
 	UTEST_TRUE("Outer add succeeded", bOuterAccepted);
 	UTEST_TRUE("Character is registered after the outer add", CharacterSubsystem->IsObjectAddedForEditing(Character.Get()));
 	UTEST_FALSE("Reopening left no active slow task", GIsSlowTask);
+	return true;
+}
+
+// UE-402423: a Slate tick callback, for example one registered from Python, can call BuildMetaHuman
+// while the slow task of a running build ticks Slate, which starts a nested build of the same character.
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterReentrantBuildFromSlateTick, FReentrantAddAutomationTestBase, "MetaHumanCreator.Regression.ReentrantBuildFromSlateTick",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI);
+
+bool FMetaHumanCharacterReentrantBuildFromSlateTick::RunTest(const FString& InParams)
+{
+	UMetaHumanCharacterEditorSubsystem* CharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	UTEST_NOT_NULL_EXPR(CharacterSubsystem);
+
+	TStrongObjectPtr<UMetaHumanCharacter> Character(NewObject<UMetaHumanCharacter>(GetTransientPackage()));
+	CharacterSubsystem->InitializeMetaHumanCharacter(Character.Get());
+	ON_SCOPE_EXIT
+	{
+		if (CharacterSubsystem->IsObjectAddedForEditing(Character.Get()))
+		{
+			CharacterSubsystem->RemoveObjectToEdit(Character.Get());
+		}
+	};
+	UTEST_TRUE("Character add succeeds", CharacterSubsystem->TryAddObjectToEdit(Character.Get()));
+
+	// Make the character buildable without the cloud services: rig it from the archetype DNA and store blank textures
+	UDNA* ArchetypeDNA = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAsset(EMetaHumanImportDNAType::Face, GetTransientPackage());
+	UTEST_NOT_NULL("Archetype face DNA", ArchetypeDNA);
+	FImportFromDNAParams ImportParams;
+	ImportParams.bImportWholeRig = true;
+	CharacterSubsystem->ImportFromFaceDna(Character.Get(), ArchetypeDNA->GetDNAReader().ToSharedRef(), ImportParams);
+
+	FImage BlankImage;
+	BlankImage.Init(2048, 2048, ERawImageFormat::BGRA8, EGammaSpace::sRGB);
+	for (EFaceTextureType TextureType : TEnumRange<EFaceTextureType>())
+	{
+		Character->StoreSynthesizedFaceTexture(TextureType, BlankImage);
+	}
+	for (EBodyTextureType TextureType : TEnumRange<EBodyTextureType>())
+	{
+		Character->StoreHighResBodyTexture(TextureType, BlankImage);
+	}
+	Character->SetHasHighResolutionTextures(true);
+
+	FText CanBuildMessage;
+	UTEST_TRUE("Character can be built before the build starts", CharacterSubsystem->CanBuildMetaHuman(Character.Get(), CanBuildMessage));
+	UTEST_FALSE("Rigging left no active slow task", GIsSlowTask);
+
+	FMetaHumanCharacterEditorBuildParameters BuildParams;
+	BuildParams.AbsoluteBuildPath = TEXT("/Game/MetaHumanCreatorTests/ReentrantBuild");
+	BuildParams.NameOverride = TEXT("ReentrantBuild");
+
+	bool bOuterBuildRunning = false;
+	bool bInNestedBuild = false;
+	int32 NestedBuildAttempts = 0;
+	bool bCanBuildDuringBuild = true;
+	bool bNestedBuildTickedSlate = false;
+	{
+		FReentrantAddFeedbackContext EditorFeedback(*GWarn);
+		TGuardValue<FFeedbackContext*> RestoreFeedback(GWarn, &EditorFeedback);
+		FSlateApplication& SlateApplication = FSlateApplication::Get();
+		const FDelegateHandle PreTickDelegate = SlateApplication.OnPreTick().AddLambda([&](float InDeltaTime)
+		{
+			if (!bOuterBuildRunning)
+			{
+				return;
+			}
+
+			if (bInNestedBuild)
+			{
+				// Slate ticked from the slow task of a nested build, so the nested build is running
+				bNestedBuildTickedSlate = true;
+				return;
+			}
+
+			// Attempt the nested build only once
+			if (NestedBuildAttempts > 0)
+			{
+				return;
+			}
+			++NestedBuildAttempts;
+
+			FText NestedCanBuildMessage;
+			bCanBuildDuringBuild = CharacterSubsystem->CanBuildMetaHuman(Character.Get(), NestedCanBuildMessage);
+
+			UE_LOG(LogMetaHumanCharacterEditorTests, Display, TEXT("ReentrantBuildFromSlateTick: nested BuildMetaHuman call, CanBuildMetaHuman=%d"), bCanBuildDuringBuild ? 1 : 0);
+			AddExpectedError(TEXT("not ready for assembly: Another MetaHuman Character build is in progress"), EAutomationExpectedErrorFlags::Contains, 1);
+			TGuardValue<bool> NestedBuildGuard(bInNestedBuild, true);
+			CharacterSubsystem->BuildMetaHuman(Character.Get(), BuildParams);
+			UE_LOG(LogMetaHumanCharacterEditorTests, Display, TEXT("ReentrantBuildFromSlateTick: nested BuildMetaHuman returned, nested build ticked Slate=%d"), bNestedBuildTickedSlate ? 1 : 0);
+		});
+		ON_SCOPE_EXIT
+		{
+			SlateApplication.OnPreTick().Remove(PreTickDelegate);
+		};
+
+		UE_LOG(LogMetaHumanCharacterEditorTests, Display, TEXT("ReentrantBuildFromSlateTick: outer BuildMetaHuman call"));
+		TGuardValue<bool> OuterBuildGuard(bOuterBuildRunning, true);
+		CharacterSubsystem->BuildMetaHuman(Character.Get(), BuildParams);
+		UE_LOG(LogMetaHumanCharacterEditorTests, Display, TEXT("ReentrantBuildFromSlateTick: outer BuildMetaHuman returned"));
+	}
+
+	UTEST_EQUAL("Reproduction exercised: a Slate callback ran during the build", NestedBuildAttempts, 1);
+	TestFalse(TEXT("CanBuildMetaHuman is false while a build is in progress"), bCanBuildDuringBuild);
+	TestFalse(TEXT("The nested build did not run"), bNestedBuildTickedSlate);
+	TestTrue(TEXT("Character can be built again after the build"), CharacterSubsystem->CanBuildMetaHuman(Character.Get(), CanBuildMessage));
+	TestFalse(TEXT("The build left no active slow task"), GIsSlowTask);
 	return true;
 }
 
