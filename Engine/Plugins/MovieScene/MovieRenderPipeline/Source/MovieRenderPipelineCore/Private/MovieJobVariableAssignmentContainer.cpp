@@ -6,8 +6,12 @@
 #include "Containers/Set.h"
 #include "Graph/MovieGraphCommon.h"
 #include "Graph/MovieGraphConfig.h"
+#include "Graph/MovieGraphUtils.h"
 #include "Hash/xxhash.h"
+#include "Misc/ITransaction.h"
 #include "Misc/ScopeExit.h"
+#include "MoviePipelineQueue.h"
+#include "MovieRenderPipelineCoreModule.h"
 
 // The prefix for property descriptions that are in charge of variable assignment EditCondition enable/disable state
 
@@ -27,6 +31,26 @@ namespace UE::MovieGraph::Private::VariableAssignmentContainer
 	{
 		static const FGuid OverrideToggleSalt(0x6A1C3E52, 0x9B4D47F0, 0x8E21C7D5, 0x3F90B6A4);
 		return FGuid::Combine(InVariableGuid, OverrideToggleSalt);
+	}
+
+	/** Returns true if InAssignments has an enabled override of InVariable, stored with the variable's current type. */
+	bool HasEnabledOverrideOfCurrentType(UMovieJobVariableAssignmentContainer* InAssignments, const UMovieGraphVariable* InVariable)
+	{
+		bool bIsEnabled = false;
+		return InAssignments && InVariable
+			&& InAssignments->GetVariableAssignmentEnableState(InVariable, bIsEnabled) && bIsEnabled
+			&& (InAssignments->GetValueType(InVariable) == InVariable->GetValueType())
+			&& (InAssignments->GetValueTypeObject(InVariable) == InVariable->GetValueTypeObject())
+			&& (InAssignments->GetValueContainerType(InVariable) == InVariable->GetValueContainerType());
+	}
+
+	/**
+	 * Returns true if InVariable is a variable of InGraph (or if InGraph isn't loaded, so it can't be told). Assignments are looked up by
+	 * variable name, so a variable of another graph that has the same name would otherwise be taken for this graph's variable.
+	 */
+	bool IsVariableOfGraph(const UMovieGraphVariable* InVariable, const UMovieGraphConfig* InGraph)
+	{
+		return !InGraph || (InVariable && (InVariable->GetOwningGraph() == InGraph));
 	}
 
 #if WITH_EDITOR
@@ -390,25 +414,6 @@ void UMovieJobVariableAssignmentContainer::UpdateGraphVariableOverrides(const bo
 {
 	using namespace UE::MovieGraph::Private::VariableAssignmentContainer;
 
-	auto GetVariableGuidFromDesc = [](const FPropertyBagPropertyDesc& Desc) -> FGuid
-	{
-		const FPropertyBagPropertyDescMetaData* Meta = Desc.MetaData.FindByPredicate([](const FPropertyBagPropertyDescMetaData& MetaData)
-		{
-			return MetaData.Key == VariableGuidMetaDataKey;
-		});
-
-		if (Meta)
-		{
-			FGuid VariableGUID;
-			if (FGuid::Parse(Meta->Value, VariableGUID))
-			{
-				return VariableGUID;
-			}
-		}
-
-		return FGuid();
-	};
-
 	UMovieGraphConfig* LoadedPreset = GraphPreset.LoadSynchronous();
 	if (!LoadedPreset)
 	{
@@ -477,6 +482,10 @@ void UMovieJobVariableAssignmentContainer::UpdateGraphVariableOverrides(const bo
 	}
 
 	TSet<FGuid> VariablesWithExistingAssignment;
+
+	// Variables whose type changed since the container was last updated are collected, since their stored values generally can't be
+	// migrated to the new type
+	TArray<UMovieGraphVariable*> RetypedVariables;
 	if (PropertyBag)
 	{
 		// The existing values are carried over to the new bag by desc ID. Containers saved before the IDs were derived from the variable
@@ -488,7 +497,7 @@ void UMovieJobVariableAssignmentContainer::UpdateGraphVariableOverrides(const bo
 		bool bHasRemappedId = false;
 		for (FPropertyBagPropertyDesc& Desc : RemappedDescs)
 		{
-			const FGuid VariableGuid = GetVariableGuidFromDesc(Desc);
+			const FGuid VariableGuid = GetVariableGuidFromPropertyDesc(Desc);
 			if (!TrackedVariablesByGuid.Contains(VariableGuid))
 			{
 				continue;
@@ -498,6 +507,14 @@ void UMovieJobVariableAssignmentContainer::UpdateGraphVariableOverrides(const bo
 			if (!bIsOverrideToggle)
 			{
 				VariablesWithExistingAssignment.Add(VariableGuid);
+
+				UMovieGraphVariable* Variable = TrackedVariablesByGuid.FindChecked(VariableGuid);
+				if ((Desc.ValueType != static_cast<EPropertyBagPropertyType>(Variable->GetValueType()))
+					|| (Desc.ValueTypeObject != Variable->GetValueTypeObject())
+					|| (Desc.ContainerTypes.GetFirstContainerType() != static_cast<EPropertyBagContainerType>(Variable->GetValueContainerType())))
+				{
+					RetypedVariables.AddUnique(Variable);
+				}
 			}
 
 			const FGuid CanonicalId = bIsOverrideToggle ? MakeOverrideToggleDescId(VariableGuid) : MakeValueDescId(VariableGuid);
@@ -530,11 +547,405 @@ void UMovieJobVariableAssignmentContainer::UpdateGraphVariableOverrides(const bo
 			// Not ideal that this is being set by string, but it's the most universal method of setting all variable types and we don't need
 			// to special-case for each variable type
 			UMovieGraphVariable* GraphVariable = TrackedVariable.Value;
-			Value.SetValueSerializedString(FName(GraphVariable->GetMemberName()), GraphVariable->GetValueSerializedString());
+			const FName VariableName(GraphVariable->GetMemberName());
+			Value.SetValueSerializedString(VariableName, GraphVariable->GetValueSerializedString());
+
+			// Record the value as the one last synced, so the assignment counts as not changed by the user (see SyncNonOverriddenValues())
+			const TValueOrError<FString, EPropertyBagResult> SeededValue = Value.GetValueSerializedString(VariableName);
+			if (SeededValue.HasValue())
+			{
+				LastSyncedInheritedValues.Add(GraphVariable->GetGuid(), SeededValue.GetValue());
+			}
+		}
+	}
+
+	// A value that was migrated to a new type is generally meaningless (often the type's zero value), so don't keep using it as an
+	// override; start over from the variable's default instead.
+	for (UMovieGraphVariable* RetypedVariable : RetypedVariables)
+	{
+		bool bWasOverrideEnabled = false;
+		GetVariableAssignmentEnableState(RetypedVariable, bWasOverrideEnabled);
+
+		const FName VariableName = ConvertVariableToInternalName(RetypedVariable);
+		Value.SetValueSerializedString(VariableName, RetypedVariable->GetValueSerializedString());
+		SetVariableAssignmentEnableState(RetypedVariable, false);
+
+		const TValueOrError<FString, EPropertyBagResult> ResetValue = Value.GetValueSerializedString(VariableName);
+		if (ResetValue.HasValue())
+		{
+			LastSyncedInheritedValues.Add(RetypedVariable->GetGuid(), ResetValue.GetValue());
+		}
+
+		if (bWasOverrideEnabled)
+		{
+			UE_LOGF(LogMovieRenderPipeline, Warning, "The override of variable '%ls' (graph '%ls') on '%ls' was disabled because the variable's type changed. Its value was reset to the variable's default.",
+				*RetypedVariable->GetMemberName(), *LoadedPreset->GetName(), *GetPathNameSafe(GetOuter()));
 		}
 	}
 }
+
+void UMovieJobVariableAssignmentContainer::SyncNonOverriddenValues()
+{
+	const UPropertyBag* PropertyBag = Value.GetPropertyBagStruct();
+	if (!PropertyBag || !GraphPreset.Get())
+	{
+		return;
+	}
+
+	// Within a transaction (eg, one that changes a job's override which a shot inherits), undo has to restore the synced values and their
+	// records along with the change that led to them, so this is called before each change. Assignments are also synced outside of
+	// transactions (eg, when the job details are displayed), where Modify() would mark the queue as dirty.
+	bool bIsRecordedForUndo = false;
+	auto RecordForUndo = [this, &bIsRecordedForUndo]()
+	{
+		if (GUndo && !bIsRecordedForUndo)
+		{
+			Modify();
+			bIsRecordedForUndo = true;
+		}
+	};
+
+	TSet<FGuid> TrackedVariableGuids;
+	for (const FPropertyBagPropertyDesc& Desc : PropertyBag->GetPropertyDescs())
+	{
+		if (UE::MovieGraph::Private::VariableAssignmentContainer::IsOverrideToggleDesc(Desc))
+		{
+			continue;
+		}
+
+		const UMovieGraphVariable* Variable = FindGraphVariableByPropertyName(Desc.Name);
+		if (!Variable)
+		{
+			continue;
+		}
+
+		const FGuid& VariableGuid = Variable->GetGuid();
+		TrackedVariableGuids.Add(VariableGuid);
+
+		bool bIsOverrideEnabled = false;
+		if (!GetVariableAssignmentEnableState(Variable, bIsOverrideEnabled))
+		{
+			continue;
+		}
+
+		if (bIsOverrideEnabled)
+		{
+			// An enabled override is never changed. If it has no record (eg, a container saved before records were kept), it gets one, so
+			// that a value that differs from the inherited value counts as changed by the user (and is kept) if the override is disabled later.
+			if (!LastSyncedInheritedValues.Contains(VariableGuid))
+			{
+				RecordForUndo();
+				LastSyncedInheritedValues.Add(VariableGuid, GetInheritedValueSerializedString(Variable));
+			}
+
+			continue;
+		}
+
+		const TValueOrError<FString, EPropertyBagResult> CurrentValue = Value.GetValueSerializedString(Desc.Name);
+		if (!CurrentValue.HasValue())
+		{
+			continue;
+		}
+
+		// Without a record (eg, a container saved before records were kept), the value can't be told apart from a customized one, so it's
+		// synced once.
+		const FString InheritedValue = GetInheritedValueSerializedString(Variable);
+		const FString* LastSyncedValue = LastSyncedInheritedValues.Find(VariableGuid);
+		const bool bIsCustomized = LastSyncedValue && (*LastSyncedValue != CurrentValue.GetValue()) && (InheritedValue != CurrentValue.GetValue());
+		if (bIsCustomized)
+		{
+			continue;
+		}
+
+		if (InheritedValue != CurrentValue.GetValue())
+		{
+			RecordForUndo();
+			Value.SetValueSerializedString(Desc.Name, InheritedValue);
+		}
+
+		const TValueOrError<FString, EPropertyBagResult> SyncedValue = Value.GetValueSerializedString(Desc.Name);
+		const FString& NewLastSyncedValue = SyncedValue.HasValue() ? SyncedValue.GetValue() : InheritedValue;
+		if (!LastSyncedValue || (*LastSyncedValue != NewLastSyncedValue))
+		{
+			RecordForUndo();
+			LastSyncedInheritedValues.Add(VariableGuid, NewLastSyncedValue);
+		}
+	}
+
+	for (TMap<FGuid, FString>::TIterator It = LastSyncedInheritedValues.CreateIterator(); It; ++It)
+	{
+		if (!TrackedVariableGuids.Contains(It.Key()))
+		{
+			RecordForUndo();
+			It.RemoveCurrent();
+		}
+	}
+}
+
+bool UMovieJobVariableAssignmentContainer::HasEnabledVariableAssignment(const bool bExcludeJobOnlyVariables, TArray<FString>* OutVariableNames) const
+{
+	using namespace UE::MovieGraph::Private::VariableAssignmentContainer;
+
+	const UPropertyBag* PropertyBag = Value.GetPropertyBagStruct();
+	if (!PropertyBag)
+	{
+		return false;
+	}
+
+	// This runs every frame for each row of the queue editor, so the override toggles are read directly rather than looked up per variable
+	const UMovieGraphConfig* Graph = GraphPreset.Get();
+	const TArray<UMovieGraphVariable*> GraphVariables = Graph ? Graph->GetVariables() : TArray<UMovieGraphVariable*>();
+
+	bool bHasEnabledAssignment = false;
+	for (const FPropertyBagPropertyDesc& Desc : PropertyBag->GetPropertyDescs())
+	{
+		if (!IsOverrideToggleDesc(Desc))
+		{
+			continue;
+		}
+
+		const TValueOrError<bool, EPropertyBagResult> IsEnabledResult = Value.GetValueBool(Desc.Name);
+		if (!IsEnabledResult.HasValue() || !IsEnabledResult.GetValue())
+		{
+			continue;
+		}
+
+		// Evaluation ignores overrides of variables that were deleted or are no longer exposed (until the assignments are updated and the
+		// overrides removed), so they don't count either
+		const UMovieGraphVariable* Variable = nullptr;
+		if (Graph)
+		{
+			const FGuid VariableGuid = GetVariableGuidFromPropertyDesc(Desc);
+			UMovieGraphVariable* const* FoundVariable = GraphVariables.FindByPredicate([&VariableGuid](const UMovieGraphVariable* InVariable)
+			{
+				return InVariable && (InVariable->GetGuid() == VariableGuid);
+			});
+
+			Variable = FoundVariable ? *FoundVariable : nullptr;
+			if (!Variable || !Variable->IsExposedAsOverride() || (bExcludeJobOnlyVariables && Variable->IsRestrictedToJob()))
+			{
+				continue;
+			}
+		}
+
+		bHasEnabledAssignment = true;
+		if (!OutVariableNames)
+		{
+			return true;
+		}
+
+		if (Variable)
+		{
+			OutVariableNames->AddUnique(Variable->GetMemberName());
+		}
+	}
+
+	return bHasEnabledAssignment;
+}
 #endif
+
+#if WITH_EDITORONLY_DATA
+FGuid UMovieJobVariableAssignmentContainer::GetVariableGuidFromPropertyDesc(const FPropertyBagPropertyDesc& InPropertyDesc)
+{
+	const FPropertyBagPropertyDescMetaData* Meta = InPropertyDesc.MetaData.FindByPredicate([](const FPropertyBagPropertyDescMetaData& MetaData)
+	{
+		return MetaData.Key == VariableGuidMetaDataKey;
+	});
+
+	if (Meta)
+	{
+		FGuid VariableGUID;
+		if (FGuid::Parse(Meta->Value, VariableGUID))
+		{
+			return VariableGUID;
+		}
+	}
+
+	return FGuid();
+}
+#endif
+
+#if WITH_EDITOR
+const UMovieGraphVariable* UMovieJobVariableAssignmentContainer::FindGraphVariableByPropertyName(const FName InPropertyName) const
+{
+	const UMovieGraphConfig* Graph = GraphPreset.Get();
+	const FPropertyBagPropertyDesc* Desc = Value.FindPropertyDescByName(InPropertyName);
+	// No check for override toggle descs is needed (and checking for their name prefix would reject variables given a name that starts
+	// with it): a toggle's name is the prefix followed by its desc ID, so no graph variable's name and GUID both match it below.
+	if (!Graph || !Desc)
+	{
+		return nullptr;
+	}
+
+	const FGuid VariableGuid = GetVariableGuidFromPropertyDesc(*Desc);
+
+	// The variable is looked up by name elsewhere (see ConvertVariableToInternalName()), so the name has to match too. When the GUID is
+	// known, it also has to match, so a different variable that took the name before the assignments were updated isn't returned. The
+	// GUID is checked first since it's cheap (this runs every frame for each row of the details panel), so only the variable with a
+	// matching GUID gets its name converted.
+	const TArray<UMovieGraphVariable*> GraphVariables = Graph->GetVariables();
+	UMovieGraphVariable* const* FoundVariable = GraphVariables.FindByPredicate([Desc, &VariableGuid](const UMovieGraphVariable* Variable)
+	{
+		return Variable
+			&& (!VariableGuid.IsValid() || (Variable->GetGuid() == VariableGuid))
+			&& (FName(Variable->GetMemberName()) == Desc->Name);
+	});
+
+	return FoundVariable ? *FoundVariable : nullptr;
+}
+#endif
+
+FString UMovieJobVariableAssignmentContainer::GetInheritedValueSerializedString(const UMovieGraphVariable* InGraphVariable) const
+{
+	if (!InGraphVariable)
+	{
+		UE::MovieGraph::ReportScriptError(FString::Printf(TEXT("%hs: A graph variable must be provided."), __FUNCTION__));
+		return FString();
+	}
+
+	if (ConvertVariableToInternalName(InGraphVariable).IsNone()
+		|| !UE::MovieGraph::Private::VariableAssignmentContainer::IsVariableOfGraph(InGraphVariable, GraphPreset.Get()))
+	{
+		UE::MovieGraph::ReportScriptError(FString::Printf(
+			TEXT("%hs: There is no assignment for variable '%s' in this container."), __FUNCTION__, *InGraphVariable->GetMemberName()));
+		return FString();
+	}
+
+	if (UMovieJobVariableAssignmentContainer* InheritedAssignments = FindInheritedAssignments(InGraphVariable))
+	{
+		return InheritedAssignments->GetValueSerializedString(InGraphVariable);
+	}
+
+	// GetValueSerializedString() doesn't modify the variable; it just isn't marked const
+	return const_cast<UMovieGraphVariable*>(InGraphVariable)->GetValueSerializedString();
+}
+
+UMovieJobVariableAssignmentContainer* UMovieJobVariableAssignmentContainer::FindInheritedAssignments(const UMovieGraphVariable* InGraphVariable) const
+{
+	if (!InGraphVariable)
+	{
+		return nullptr;
+	}
+
+	// During evaluation, a shot's variable takes the first enabled override from the shot's assignments for its own graph, then the shot's
+	// override of the primary graph, then the job's assignments (see UMovieGraphVariableNode::ContextHasEnabledAssignmentForVariable()).
+	// A disabled override inherits from the containers after it in that order; mirror that here. Job (and other) assignments are last, so
+	// they inherit the graph variable's default.
+	const UMovieGraphConfig* Graph = GraphPreset.Get();
+	const UMoviePipelineExecutorShot* Shot = GetTypedOuter<UMoviePipelineExecutorShot>();
+	const UMoviePipelineExecutorJob* Job = Shot ? Shot->GetTypedOuter<UMoviePipelineExecutorJob>() : nullptr;
+	if (!Graph || !Job)
+	{
+		return nullptr;
+	}
+
+	constexpr bool bIsForPrimaryOverrides = true;
+	UMovieJobVariableAssignmentContainer* ShotPrimaryAssignments = Shot->FindJobVariableAssignmentsForGraph(Graph, bIsForPrimaryOverrides);
+	const bool bIsShotOwnAssignments = (Shot->FindJobVariableAssignmentsForGraph(Graph) == this);
+	if (!bIsShotOwnAssignments && (ShotPrimaryAssignments != this))
+	{
+		return nullptr;
+	}
+
+	using UE::MovieGraph::Private::VariableAssignmentContainer::HasEnabledOverrideOfCurrentType;
+
+	// Evaluation skips the shot's override of the primary graph for variables restricted to the job level
+	if (bIsShotOwnAssignments && !InGraphVariable->IsRestrictedToJob() && HasEnabledOverrideOfCurrentType(ShotPrimaryAssignments, InGraphVariable))
+	{
+		return ShotPrimaryAssignments;
+	}
+
+	UMovieJobVariableAssignmentContainer* JobAssignments = Job->FindJobVariableAssignmentsForGraph(Graph);
+	return HasEnabledOverrideOfCurrentType(JobAssignments, InGraphVariable) ? JobAssignments : nullptr;
+}
+
+#if WITH_EDITOR
+UMovieJobVariableAssignmentContainer* UMovieJobVariableAssignmentContainer::FindOverridingAssignments(const UMovieGraphVariable* InGraphVariable) const
+{
+	if (!InGraphVariable)
+	{
+		return nullptr;
+	}
+
+	// Only a shot's override of the primary graph can be overridden: by the shot's assignments for its own graph, which evaluation checks
+	// first (see UMovieGraphVariableNode::ContextHasEnabledAssignmentForVariable())
+	UMovieGraphConfig* Graph = GraphPreset.Get();
+	const UMoviePipelineExecutorShot* Shot = GetTypedOuter<UMoviePipelineExecutorShot>();
+	constexpr bool bIsForPrimaryOverrides = true;
+	if (!Graph || !Shot || (Shot->FindJobVariableAssignmentsForGraph(Graph, bIsForPrimaryOverrides) != this))
+	{
+		return nullptr;
+	}
+
+	// The details panel calls this every frame for each row, so the cheap check comes first: usually the shot's own assignments don't have an
+	// enabled override of the variable (or don't exist), and the shot's graph hierarchy doesn't need to be walked
+	UMovieJobVariableAssignmentContainer* ShotOwnAssignments = Shot->FindJobVariableAssignmentsForGraph(Graph);
+	if (!UE::MovieGraph::Private::VariableAssignmentContainer::HasEnabledOverrideOfCurrentType(ShotOwnAssignments, InGraphVariable))
+	{
+		return nullptr;
+	}
+
+	// Like evaluation, only consult the shot's own assignments if the graph is part of the shot's own graph (or its subgraphs); there may be
+	// a stale container for another graph until the assignments are updated
+	UMovieGraphConfig* ShotGraph = Shot->GetGraphPreset();
+	if (!ShotGraph)
+	{
+		return nullptr;
+	}
+
+	TSet<UMovieGraphConfig*> ShotGraphHierarchy = { ShotGraph };
+	ShotGraph->GetAllContainedSubgraphs(ShotGraphHierarchy);
+	return ShotGraphHierarchy.Contains(Graph) ? ShotOwnAssignments : nullptr;
+}
+
+UMovieJobVariableAssignmentContainer* UMovieJobVariableAssignmentContainer::FindAssignmentsUsedForEvaluation(const UMovieGraphVariable* InGraphVariable)
+{
+	if (UMovieJobVariableAssignmentContainer* OverridingAssignments = FindOverridingAssignments(InGraphVariable))
+	{
+		return OverridingAssignments;
+	}
+
+	if (UE::MovieGraph::Private::VariableAssignmentContainer::HasEnabledOverrideOfCurrentType(this, InGraphVariable))
+	{
+		return this;
+	}
+
+	return FindInheritedAssignments(InGraphVariable);
+}
+#endif
+
+bool UMovieJobVariableAssignmentContainer::ResetValueToInherited(const UMovieGraphVariable* InGraphVariable)
+{
+	if (!InGraphVariable)
+	{
+		UE::MovieGraph::ReportScriptError(FString::Printf(TEXT("%hs: A graph variable must be provided."), __FUNCTION__));
+		return false;
+	}
+
+	const FName PropertyName = ConvertVariableToInternalName(InGraphVariable);
+	if (PropertyName.IsNone() || !UE::MovieGraph::Private::VariableAssignmentContainer::IsVariableOfGraph(InGraphVariable, GraphPreset.Get()))
+	{
+		UE::MovieGraph::ReportScriptError(FString::Printf(
+			TEXT("%hs: There is no assignment for variable '%s' in this container."), __FUNCTION__, *InGraphVariable->GetMemberName()));
+		return false;
+	}
+
+	if (Value.SetValueSerializedString(PropertyName, GetInheritedValueSerializedString(InGraphVariable)) != EPropertyBagResult::Success)
+	{
+		return false;
+	}
+
+#if WITH_EDITORONLY_DATA
+	// If the override is disabled later, the assignment then counts as not changed by the user and follows its inherited value
+	const TValueOrError<FString, EPropertyBagResult> ResetValue = Value.GetValueSerializedString(PropertyName);
+	if (ResetValue.HasValue())
+	{
+		LastSyncedInheritedValues.Add(InGraphVariable->GetGuid(), ResetValue.GetValue());
+	}
+#endif
+
+	return true;
+}
 
 bool UMovieJobVariableAssignmentContainer::AddVariableAssignment(const UMovieGraphVariable* InGraphVariable)
 {

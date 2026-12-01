@@ -16,12 +16,43 @@ namespace UE::MovieRenderPipelineEditor::Private
 
 	/** Sets the override toggle named InOverrideToggleName to bInIsEnabled in every bag edited through InBagProperty, in one transaction. */
 	void SetOverrideEnabledInAllBags(const TSharedPtr<IPropertyHandle>& InBagProperty, const FName InOverrideToggleName, const bool bInIsEnabled);
+
+	/**
+	 * Returns true if, in any of the UMovieJobVariableAssignmentContainer objects edited through InPropertyHandle (the handle of a
+	 * variable's property in the containers' property bag), the variable's override is enabled and its value differs from the
+	 * inherited value (see UMovieJobVariableAssignmentContainer::GetInheritedValueSerializedString()).
+	 */
+	bool IsVariableAssignmentResetToInheritedVisible(const TSharedPtr<IPropertyHandle>& InPropertyHandle);
+
+	/**
+	 * Returns true if a variable's value isn't used, ie, if, in any of the UMovieJobVariableAssignmentContainer objects edited through
+	 * InPropertyHandle, the variable's value differs from the value that renders (see
+	 * UMovieJobVariableAssignmentContainer::FindAssignmentsUsedForEvaluation()) because its override is disabled, or because the shot's own
+	 * enabled override of the same variable takes precedence over it. An indicator is shown on the variable's row in that case.
+	 */
+	bool IsVariableAssignmentValueUnused(const TSharedPtr<IPropertyHandle>& InPropertyHandle);
+
+	/**
+	 * Gets the tooltip for the indicator shown on a variable's row when its value isn't used (see IsVariableAssignmentValueUnused()),
+	 * which gives the value that renders and where it comes from. Returns empty text if the value is used (or matches the value that
+	 * renders) in every container.
+	 */
+	FText GetUnusedVariableAssignmentValueText(const TSharedPtr<IPropertyHandle>& InPropertyHandle);
+
+	/**
+	 * Resets the variable edited through InPropertyHandle to its inherited value in every container where the variable's override is
+	 * enabled, in one transaction. The overrides stay enabled.
+	 */
+	void ResetVariableAssignmentToInherited(const TSharedPtr<IPropertyHandle>& InPropertyHandle);
 }
 
 /**
  * Builds the rows for the property bag of UMovieJobVariableAssignmentContainer, which may be shown for several containers (eg, the
  * containers of several selected jobs) at once. Each variable's override toggle shows as enabled only if the override is enabled in every
- * container, and changing it sets the same state in all of them.
+ * container, and changing it sets the same state in all of them. Reset to Default on a variable's row resets the value to the value the
+ * variable inherits (eg, the graph variable's default) rather than to the value type's default (false, empty, zero, ...). A dot in front of
+ * a variable's name flags a row whose value isn't the value that renders (eg, a disabled override whose value differs from the inherited
+ * value).
  */
 class FMovieJobVariableAssignmentsInstanceDataDetails : public FPropertyBagInstanceDataDetails
 {

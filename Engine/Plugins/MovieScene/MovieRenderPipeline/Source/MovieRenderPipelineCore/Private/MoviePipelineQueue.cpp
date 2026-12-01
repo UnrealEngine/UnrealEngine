@@ -800,16 +800,33 @@ TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>>& UMoviePipelineExecutor
 
 void UMoviePipelineExecutorShot::RefreshAllVariableAssignments()
 {
-	// The shot's own dedicated graph preset has no job level to defer to, so restricted variables are not excluded.
-	MoviePipeline::RefreshVariableAssignments(GraphPreset.LoadSynchronous(), GraphVariableAssignments, this, /*bExcludeJobOnlyVariables=*/ false);
-
-	// Refresh the associated primary graph variable override assignments as well. This container overrides the
-	// PRIMARY job's graph, so variables restricted to the job level are excluded from it.
-	if (const UMoviePipelineExecutorJob* PrimaryJob = GetTypedOuter<UMoviePipelineExecutorJob>())
+	// Refresh the associated primary graph variable override assignments. This container overrides the PRIMARY job's
+	// graph, so variables restricted to the job level are excluded from it. It's refreshed first: when the shot's own
+	// graph shares variables with the primary graph, the unchecked rows of the shot's own assignments inherit from these
+	// (see UMovieJobVariableAssignmentContainer::GetInheritedValueSerializedString()), so these have to be up to date (eg, after a
+	// variable was renamed) before the shot's own assignments are synced.
+	if (UMoviePipelineExecutorJob* PrimaryJob = GetTypedOuter<UMoviePipelineExecutorJob>())
 	{
+#if WITH_EDITOR
+		// The shot's unchecked rows also inherit from the job's enabled overrides, which are found by variable name, so the job's
+		// assignments have to be up to date as well (the shot can be refreshed without its job, eg, when the shot details are
+		// displayed). Only the job's existing assignments are updated; adding and removing them is left to the job's own refresh.
+		constexpr bool bUpdateAssignments = false;
+		for (const TObjectPtr<UMovieJobVariableAssignmentContainer>& JobVariableAssignments : PrimaryJob->GetGraphVariableAssignments(bUpdateAssignments))
+		{
+			if (JobVariableAssignments)
+			{
+				JobVariableAssignments->UpdateGraphVariableOverrides();
+			}
+		}
+#endif
+
 		UMovieGraphConfig* PrimaryGraph = PrimaryJob->GetGraphPreset();
 		MoviePipeline::RefreshVariableAssignments(PrimaryGraph, PrimaryGraphVariableAssignments, this, /*bExcludeJobOnlyVariables=*/ true);
 	}
+
+	// The shot's own dedicated graph preset has no job level to defer to, so restricted variables are not excluded.
+	MoviePipeline::RefreshVariableAssignments(GraphPreset.LoadSynchronous(), GraphVariableAssignments, this, /*bExcludeJobOnlyVariables=*/ false);
 }
 
 void UMoviePipelineExecutorShot::OnGraphPreSave(UObject* InObject, FObjectPreSaveContext InObjectPreSaveContext)

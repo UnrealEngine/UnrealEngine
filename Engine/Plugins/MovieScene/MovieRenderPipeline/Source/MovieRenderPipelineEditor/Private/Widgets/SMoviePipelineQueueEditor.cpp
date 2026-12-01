@@ -7,6 +7,7 @@
 #include "MovieRenderPipelineDataTypes.h"
 #include "MoviePipelineBasicConfig.h"
 #include "MoviePipelineQueue.h"
+#include "MovieJobVariableAssignmentContainer.h"
 #include "MoviePipelineOutputSetting.h"
 #include "MoviePipelineQueueSubsystem.h"
 #include "MoviePipelinePrimaryConfig.h"
@@ -31,6 +32,7 @@
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Styling/AppStyle.h"
+#include "Styling/StyleColors.h"
 #include "EditorFontGlyphs.h"
 #include "SDropTarget.h"
 #include "SPositiveActionButton.h"
@@ -179,6 +181,60 @@ private:
 	TSharedPtr<SInlineEditableTextBlock> JobNameEditableText;
 };
 
+namespace UE::MovieRenderPipelineEditor::Private::QueueEditor
+{
+	/**
+	 * Returns true if any of InAssignments has an enabled variable override (see UMovieJobVariableAssignmentContainer::HasEnabledVariableAssignment()).
+	 * If OutVariableNames is provided, the names of the variables with an enabled override are added to it.
+	 */
+	bool HasEnabledVariableOverride(const TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>>& InAssignments, const bool bExcludeJobOnlyVariables, TArray<FString>* OutVariableNames)
+	{
+		bool bHasEnabledOverride = false;
+		for (const TObjectPtr<UMovieJobVariableAssignmentContainer>& Assignments : InAssignments)
+		{
+			if (Assignments && Assignments->HasEnabledVariableAssignment(bExcludeJobOnlyVariables, OutVariableNames))
+			{
+				bHasEnabledOverride = true;
+				if (!OutVariableNames)
+				{
+					return true;
+				}
+			}
+		}
+
+		return bHasEnabledOverride;
+	}
+
+	/** Makes the tooltip of the indicator shown on a job's or shot's row when it has enabled variable overrides. */
+	FText MakeEnabledVariableOverrideToolTip(TArray<FString> InVariableNames, const bool bIsShot)
+	{
+		constexpr int32 MaxVariableNamesShown = 10;
+
+		// Whole sentences for each case, so that they can be localized as a whole
+		if (InVariableNames.IsEmpty())
+		{
+			return bIsShot
+				? LOCTEXT("ShotHasEnabledVariableOverrides", "This shot has enabled variable overrides.")
+				: LOCTEXT("JobHasEnabledVariableOverrides", "This job has enabled variable overrides.");
+		}
+
+		InVariableNames.Sort();
+		const int32 NumHiddenVariableNames = FMath::Max(0, InVariableNames.Num() - MaxVariableNamesShown);
+		InVariableNames.SetNum(InVariableNames.Num() - NumHiddenVariableNames);
+		const FText VariableNamesText = FText::FromString(FString::Join(InVariableNames, TEXT(", ")));
+		if (NumHiddenVariableNames > 0)
+		{
+			return bIsShot
+				? FText::Format(LOCTEXT("ShotHasEnabledVariableOverridesSomeNames", "This shot has enabled variable overrides: {0}, and {1} more."), VariableNamesText, NumHiddenVariableNames)
+				: FText::Format(LOCTEXT("JobHasEnabledVariableOverridesSomeNames", "This job has enabled variable overrides: {0}, and {1} more."), VariableNamesText, NumHiddenVariableNames);
+		}
+
+		return bIsShot
+			? FText::Format(LOCTEXT("ShotHasEnabledVariableOverridesNames", "This shot has enabled variable overrides: {0}."), VariableNamesText)
+			: FText::Format(LOCTEXT("JobHasEnabledVariableOverridesNames", "This job has enabled variable overrides: {0}."), VariableNamesText);
+	}
+}
+
 struct FMoviePipelineQueueJobTreeItem : IMoviePipelineQueueTreeItem
 {
 	/** The job that this tree item represents */
@@ -235,6 +291,40 @@ struct FMoviePipelineQueueJobTreeItem : IMoviePipelineQueueTreeItem
 		{
 			WeakJob->SetConsumed(false);
 		}
+	}
+
+	/**
+	 * Returns true if the job has an enabled override of a variable of its graph. If OutVariableNames is provided, the names of the variables
+	 * with an enabled override are added to it.
+	 */
+	bool HasEnabledVariableOverride(TArray<FString>* OutVariableNames = nullptr) const
+	{
+		UMoviePipelineExecutorJob* Job = WeakJob.Get();
+		if (!Job || !Job->IsUsingGraphConfiguration())
+		{
+			return false;
+		}
+
+		// Polled every frame, so the assignments aren't updated here
+		constexpr bool bUpdateAssignments = false;
+		constexpr bool bExcludeJobOnlyVariables = false;
+		return UE::MovieRenderPipelineEditor::Private::QueueEditor::HasEnabledVariableOverride(
+			Job->GetGraphVariableAssignments(bUpdateAssignments), bExcludeJobOnlyVariables, OutVariableNames);
+	}
+
+	EVisibility GetEnabledVariableOverrideIndicatorVisibility() const
+	{
+		// Hidden rather than collapsed, so that the job names stay aligned
+		return HasEnabledVariableOverride() ? EVisibility::Visible : EVisibility::Hidden;
+	}
+
+	FText GetEnabledVariableOverrideIndicatorToolTip() const
+	{
+		TArray<FString> VariableNames;
+		HasEnabledVariableOverride(&VariableNames);
+
+		constexpr bool bIsShot = false;
+		return UE::MovieRenderPipelineEditor::Private::QueueEditor::MakeEnabledVariableOverrideToolTip(MoveTemp(VariableNames), bIsShot);
 	}
 
 public:
@@ -1015,6 +1105,21 @@ TSharedRef<SWidget> SQueueJobListRow::GenerateWidgetForColumn(const FName& Colum
 					.IsEnabled(Item.Get(), &FMoviePipelineQueueJobTreeItem::IsEnabled)
 				]
 
+				// Flags jobs with enabled variable overrides
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(0, 0, 4, 0)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SImage)
+					.Image(FAppStyle::Get().GetBrush("Icons.FilledCircle"))
+					.DesiredSizeOverride(FVector2D(8.f, 8.f))
+					.ColorAndOpacity(FStyleColors::AccentBlue)
+					.Visibility(Item.Get(), &FMoviePipelineQueueJobTreeItem::GetEnabledVariableOverrideIndicatorVisibility)
+					.ToolTipText(Item.Get(), &FMoviePipelineQueueJobTreeItem::GetEnabledVariableOverrideIndicatorToolTip)
+					.IsEnabled(Item.Get(), &FMoviePipelineQueueJobTreeItem::IsEnabled)
+				]
+
 				+SHorizontalBox::Slot()
 				.FillWidth(1.f)
 				.HAlign(HAlign_Left)
@@ -1322,6 +1427,58 @@ struct FMoviePipelineShotItem : IMoviePipelineQueueTreeItem
 	virtual UMoviePipelineExecutorShot* GetOwningShot() override
 	{
 		return WeakShot.Get();
+	}
+
+	/**
+	 * Returns true if the shot has an enabled override of a variable of its own graph, or of the primary (job) graph. If OutVariableNames is
+	 * provided, the names of the variables with an enabled override are added to it.
+	 */
+	bool HasEnabledVariableOverride(TArray<FString>* OutVariableNames = nullptr) const
+	{
+		namespace QueueEditor = UE::MovieRenderPipelineEditor::Private::QueueEditor;
+
+		UMoviePipelineExecutorShot* Shot = WeakShot.Get();
+		if (!Shot)
+		{
+			return false;
+		}
+
+		// Polled every frame, so the assignments aren't updated here
+		constexpr bool bUpdateAssignments = false;
+		bool bHasEnabledOverride = false;
+		if (Shot->GetGraphPreset())
+		{
+			constexpr bool bExcludeJobOnlyVariables = false;
+			bHasEnabledOverride = QueueEditor::HasEnabledVariableOverride(Shot->GetGraphVariableAssignments(bUpdateAssignments), bExcludeJobOnlyVariables, OutVariableNames);
+		}
+
+		// Evaluation skips the shot's override of the primary graph for variables restricted to the job level
+		const UMoviePipelineExecutorJob* Job = WeakJob.Get();
+		if ((!bHasEnabledOverride || OutVariableNames) && Job && Job->IsUsingGraphConfiguration())
+		{
+			constexpr bool bExcludeJobOnlyVariables = true;
+			if (QueueEditor::HasEnabledVariableOverride(Shot->GetPrimaryGraphVariableAssignments(bUpdateAssignments), bExcludeJobOnlyVariables, OutVariableNames))
+			{
+				bHasEnabledOverride = true;
+			}
+		}
+
+		return bHasEnabledOverride;
+	}
+
+	EVisibility GetEnabledVariableOverrideIndicatorVisibility() const
+	{
+		// Hidden rather than collapsed, so that the shot names stay aligned
+		return HasEnabledVariableOverride() ? EVisibility::Visible : EVisibility::Hidden;
+	}
+
+	FText GetEnabledVariableOverrideIndicatorToolTip() const
+	{
+		TArray<FString> VariableNames;
+		HasEnabledVariableOverride(&VariableNames);
+
+		constexpr bool bIsShot = true;
+		return UE::MovieRenderPipelineEditor::Private::QueueEditor::MakeEnabledVariableOverrideToolTip(MoveTemp(VariableNames), bIsShot);
 	}
 
 	virtual TSharedPtr<FMoviePipelineShotItem> AsShot() override
@@ -1741,6 +1898,20 @@ TSharedRef<SWidget> SQueueShotListRow::GenerateWidgetForColumn(const FName& Colu
 				.Image(FAppStyle::Get().GetBrush("Sequencer.Tracks.CinematicShot"))
 				.DesiredSizeOverride(FVector2D(16.f, 16.f))
 				.ColorAndOpacity(FSlateColor::UseForeground())
+			]
+
+			// Flags shots with enabled variable overrides
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(0, 0, 4, 0)
+			.VAlign(VAlign_Center)
+			[
+				SNew(SImage)
+				.Image(FAppStyle::Get().GetBrush("Icons.FilledCircle"))
+				.DesiredSizeOverride(FVector2D(8.f, 8.f))
+				.ColorAndOpacity(FStyleColors::AccentBlue)
+				.Visibility(Item.Get(), &FMoviePipelineShotItem::GetEnabledVariableOverrideIndicatorVisibility)
+				.ToolTipText(Item.Get(), &FMoviePipelineShotItem::GetEnabledVariableOverrideIndicatorToolTip)
 			]
 
 			// Shot Name Label

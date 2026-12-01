@@ -184,6 +184,20 @@ namespace UE
 	}
 }
 
+#if WITH_EDITOR
+namespace UE::MovieGraph::Private
+{
+	/** Gives MoviePipeline::RefreshVariableAssignments() access to the parts of UMovieJobVariableAssignmentContainer that aren't public API. */
+	struct FVariableAssignmentContainerAccess
+	{
+		static void SyncNonOverriddenValues(UMovieJobVariableAssignmentContainer& InContainer)
+		{
+			InContainer.SyncNonOverriddenValues();
+		}
+	};
+}
+#endif
+
 namespace MoviePipeline
 {
 	void GetPassCompositeData(FMoviePipelineMergerOutputFrame* InMergedOutputFrame, TArray<MoviePipeline::FCompositePassInfo>& OutCompositedPasses)
@@ -325,6 +339,16 @@ namespace MoviePipeline
 
 			InVariableAssignments.RemoveAll(IsStale);
 		}
+
+#if WITH_EDITOR
+		// Unchecked assignments show (and start from, when checked) the value they inherit. This is deliberately not done in
+		// GetOrCreateJobVariableAssignmentsForGraph(), which also runs during evaluation; evaluation already uses the inherited value
+		// for assignments that aren't enabled.
+		for (const TObjectPtr<UMovieJobVariableAssignmentContainer>& VariableAssignment : InVariableAssignments)
+		{
+			UE::MovieGraph::Private::FVariableAssignmentContainerAccess::SyncNonOverriddenValues(*VariableAssignment);
+		}
+#endif
 	}
 
 	UMovieGraphConfig* DuplicateConfigRecursive(UMovieGraphConfig* InGraphToDuplicate, TMap<TObjectPtr<UMovieGraphConfig>, TObjectPtr<UMovieGraphConfig>>& OutDuplicatedGraphs)
