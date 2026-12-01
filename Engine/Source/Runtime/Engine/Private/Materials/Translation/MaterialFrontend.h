@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#if WITH_EDITOR
+
 #include "MIR/MIREmitter.h"
 #include "MIR/MIRModule.h"
 #include "Materials/MaterialInsights.h"
 #include "Templates/Function.h"
-
-#if WITH_EDITOR
 
 struct FMaterialSubgraphContext;
 struct FMaterialUniformSources;

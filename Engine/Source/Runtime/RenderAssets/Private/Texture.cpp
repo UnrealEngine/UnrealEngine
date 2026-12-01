@@ -1880,6 +1880,13 @@ bool UTexture::HasHDRSource(int32 LayerIndex) const
 	return false;
 }
 
+#if WITH_EDITOR
+bool UTexture::IsUDIM() const
+{
+	return GTextureBuildHost ? GTextureBuildHost->IsUDIM(*this) : false;
+}
+#endif
+
 void UTexture::SetHost(ITextureHost* Host)
 {
 	GTextureHost = Host;

@@ -43,7 +43,9 @@
 #include "MeshMaterialShader.h"
 #include "Materials/Material.h"
 #include "Materials/Translation/MaterialEmitter.h"
+#if WITH_EDITOR
 #include "MIR/MIRTypes.h"
+#endif
 #include "LandscapeGrassType.h"
 #include "Materials/MaterialExpressionLandscapeGrassOutput.h"
 #include "Engine/TextureRenderTarget2D.h"

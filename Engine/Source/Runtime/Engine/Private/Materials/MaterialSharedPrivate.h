@@ -12,11 +12,7 @@ namespace UE::MaterialInterface::Private
 	EMaterialTranslatorProfile ResolveTranslatorProfile(bool bOverridden, EMaterialTranslatorProfile Profile);
 } //namespace UE::MaterialInterface::Private
 
-enum EMaterialSamplerType : int;
 class UObject;
-
-// Returns true if a texture of the given sampler type opts into mobile relaxed-precision (mediump/fp16) sampling
-bool IsLDRSamplerType(EMaterialSamplerType SamplerType);
 
 // Returns true if the texture's pixel format is HDR/float, so it should stay full precision even when its sampler
 // type is LDR-classified. Handles render targets (format from GetFormat()) and imported textures (via CompressionSettings)

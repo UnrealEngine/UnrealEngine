@@ -2,11 +2,11 @@
 
 #pragma once
 
+#if WITH_EDITOR
+
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "MIR/MIRCommon.h"
-
-#if WITH_EDITOR
 
 class FMaterial;
 class FMaterialCompilationOutput;

@@ -2,9 +2,10 @@
 
 #include "Shader/PreshaderPrivate.h"
 
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
 
 #include "Materials/MaterialUniformExpressions.h"
+#include "Shader/ShaderValueCodegen.h"
 
 namespace UE
 {
@@ -94,7 +95,7 @@ static void EvaluateConstantZero(FPreshaderDebugStack& Stack, FPreshaderDataCont
 		// Display scalar constants without type information, for better readability
 		bool bIsScalar = TempStack.PeekValue().Type.ValueType == EValueType::Float1;
 		TStringBuilder<256> ValueBuffer;
-		Stack.Push(TempStack.PeekValue().AsShaderValue().ToString(bIsScalar ? EValueStringFormat::Description : EValueStringFormat::HLSL, ValueBuffer), EPreshaderDebugStackType::Singular);
+		Stack.Push(ValueToString(TempStack.PeekValue().AsShaderValue(), bIsScalar ? EValueStringFormat::Description : EValueStringFormat::HLSL, ValueBuffer), EPreshaderDebugStackType::Singular);
 	}
 }
 
@@ -110,7 +111,7 @@ static void EvaluateConstant(FPreshaderDebugStack& Stack, FPreshaderDataContext&
 		// Display scalar constants without type information, for better readability
 		bool bIsScalar = TempStack.PeekValue().Type.ValueType == EValueType::Float1;
 		TStringBuilder<256> ValueBuffer;
-		Stack.Push(TempStack.PeekValue().AsShaderValue().ToString(bIsScalar ? EValueStringFormat::Description : EValueStringFormat::HLSL, ValueBuffer), EPreshaderDebugStackType::Singular);
+		Stack.Push(ValueToString(TempStack.PeekValue().AsShaderValue(), bIsScalar ? EValueStringFormat::Description : EValueStringFormat::HLSL, ValueBuffer), EPreshaderDebugStackType::Singular);
 	}
 }
 
@@ -503,4 +504,4 @@ void PreshaderComputeDebugStats(const FUniformExpressionSet& UniformExpressionSe
 } // namespace Shader
 } // namespace UE
 
-#endif // WITH_EDITORONLY_DATA
+#endif // WITH_EDITOR

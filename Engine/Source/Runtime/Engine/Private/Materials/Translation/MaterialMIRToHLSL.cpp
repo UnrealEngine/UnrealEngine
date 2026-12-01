@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Materials/Translation/MaterialMIRToHLSL.h"
+
+#if WITH_EDITOR
+
 #include "Materials/Translation/MaterialModuleData.h"
 
 #include "DataDrivenShaderPlatformInfo.h"
@@ -26,8 +29,6 @@
 #include "RenderUtils.h"
 #include "ShaderCore.h"
 #include "ShaderCompiler.h"
-
-#if WITH_EDITOR
 
 #define TAB "    "
 

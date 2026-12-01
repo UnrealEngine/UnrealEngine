@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#if WITH_EDITOR
+
 #include "MaterialValueType.h"
 #include "MIR/MIREmitter.h"
 #include "Materials/Translation/MaterialEmitter.h"
@@ -12,8 +14,6 @@ class UTexture;
 class UTextureCollection;
 enum class EMaterialCacheAttribute : uint8;
 struct FMaterialCacheTagLayout;
-
-#if WITH_EDITOR
 
 namespace MaterialTranslation
 {

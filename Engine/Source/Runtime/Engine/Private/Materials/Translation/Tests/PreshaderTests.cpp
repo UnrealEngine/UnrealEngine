@@ -24,7 +24,7 @@
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/Translation/MaterialModuleData.h"
-#include "Shader/Preshader2.h"
+#include "Shader/Preshader2Build.h"
 #include "Materials/Translation/MaterialUniforms.h"
 #include "Materials/Translation/Tests/MaterialTranslationTestHarness.h"
 #include "MIR/MIRModule.h"

@@ -9,6 +9,7 @@
 #include "Misc/EnumClassFlags.h"
 #include "Serialization/MemoryLayout.h"
 #include "UObject/SoftObjectPtr.h"
+#include "Engine/TextureDefines.h"
 #include "Shader/ShaderTypes.h"
 #include "MaterialParameters.generated.h"
 

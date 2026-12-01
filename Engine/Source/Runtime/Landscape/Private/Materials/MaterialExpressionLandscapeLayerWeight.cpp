@@ -9,7 +9,9 @@
 #include "Materials/Material.h"
 #include "Materials/Translation/MaterialEmitter.h"
 #include "Materials/Translation/SubstrateTranslation.h"
+#if WITH_EDITOR
 #include "MIR/MIRTypes.h"
+#endif
 #include "LandscapeUtilsPrivate.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 

@@ -15,6 +15,11 @@ public class RenderCooker : ModuleRules
 			"RenderAssets",
 		]);
 
+		if (Target.bBuildWithEditorOnlyData)
+		{
+			PublicDependencyModuleNames.Add("MaterialBuild");
+		}
+
 		PrivateDependencyModuleNames.AddRange([
 			"AssetRegistry",
 			"Cooker",

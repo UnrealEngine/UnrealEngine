@@ -7,7 +7,9 @@
 #include "EngineGlobals.h"
 #include "MaterialCompiler.h"
 #include "Materials/Translation/MaterialEmitter.h"
+#if WITH_EDITOR
 #include "MIR/MIRTypes.h"
+#endif
 #include "PhysicalMaterials/PhysicalMaterial.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionLandscapePhysicalMaterialOutput)

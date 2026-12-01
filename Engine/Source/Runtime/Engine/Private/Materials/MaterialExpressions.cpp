@@ -64,6 +64,9 @@
 #include "Containers/Array.h"
 #include "Logging/StructuredLog.h"
 #include "ShaderPlatformConfig.h"
+#if WITH_EDITOR
+#include "Shader/ShaderValueCodegen.h"
+#endif
 
 #include "Materials/MaterialExpressionAbs.h"
 #include "Materials/MaterialExpressionAbsorptionMediumMaterialOutput.h"
@@ -5100,7 +5103,7 @@ int32 UMaterialExpressionGenericConstant::Compile(class FMaterialCompiler* Compi
 void UMaterialExpressionGenericConstant::GetCaption(TArray<FString>& OutCaptions) const
 {
 	TStringBuilder<1024> String;
-	GetConstantValue().ToString(UE::Shader::EValueStringFormat::Description, String);
+	UE::Shader::ValueToString(GetConstantValue(), UE::Shader::EValueStringFormat::Description, String);
 	OutCaptions.Add(FString(String.ToView()));
 }
 

@@ -41,8 +41,11 @@
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MaterialSourceTemplate.h"
 #include "Materials/SubstrateMaterial.h"
+#if WITH_EDITOR
 #include "Materials/MaterialInsights.h"
-#include "StringTemplate.h"
+#include "Materials/StringTemplate.h"
+#include "Shader/ShaderValueCodegen.h"
+#endif
 #include "ParameterCollection.h"
 #include "RenderUtils.h"
 #include "Serialization/ShaderKeyGenerator.h"
@@ -5334,7 +5337,7 @@ int32 FHLSLMaterialTranslator::GenericConstant(const UE::Shader::FValue& Value)
 {
 	FAddUniformExpressionScope Scope(this);
 	TStringBuilder<1024> String;
-	Value.ToString(UE::Shader::EValueStringFormat::HLSL, String);
+	UE::Shader::ValueToString(Value, UE::Shader::EValueStringFormat::HLSL, String);
 	return AddUniformExpression(Scope, new FMaterialUniformExpressionGenericConstant(Value), GetMaterialValueType(Value.GetType()), String.ToString());
 }
 	

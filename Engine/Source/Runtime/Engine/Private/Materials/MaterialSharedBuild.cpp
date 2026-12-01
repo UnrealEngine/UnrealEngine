@@ -10,7 +10,6 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialExpressionCustom.h"
-#include "Materials/MaterialInsights.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "Materials/MaterialShaderMapLayout.h"
@@ -28,7 +27,6 @@
 #include "Engine/RendererSettings.h"
 #include "HAL/IConsoleManager.h"
 #include "Interfaces/ITargetPlatform.h"
-#include "MIR/MIRModule.h"
 #include "Misc/AsciiSet.h"
 #include "ProfilingDebugging/CookStats.h"
 #include "ProfilingDebugging/ScopedTimers.h"
@@ -42,17 +40,17 @@
 #include "ShaderPlatformQualitySettings.h"
 #include "Stats/StatsMisc.h"
 #include "SubstrateDefinitions.h"
-#if WITH_EDITORONLY_DATA
-#include "Shader/Preshader2.h"
-#include "Shader/PreshaderEvaluate.h"
-#endif
 #if WITH_EDITOR
 #include "MaterialKeyGeneratorContext.h"
+#include "Materials/MaterialInsights.h"
+#include "MIR/MIRModule.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
 #include "RHIShaderFormatDefinitions.inl"
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryWriter.h"
+#include "Shader/Preshader2Build.h"
+#include "Shader/PreshaderEvaluate.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "MaterialShared"
@@ -1201,7 +1199,7 @@ uint64 FMaterial::GetExternalCodeReferencesHash() const
 
 bool FMaterial::GetMaterialExpressionSource(FString& OutSource)
 {
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
 	const ITargetPlatform* TargetPlatform = nullptr;
 
 	FMaterialShaderMapId ShaderMapId;
@@ -1327,7 +1325,7 @@ void FMaterial::GetPreshaderStats(FPreshaderStats& OutStats) const
 {
 	OutStats = FPreshaderStats();
 
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
 	const FMaterialShaderMap* ShaderMap = GetGameThreadShaderMap();
 	if (ShaderMap)
 	{

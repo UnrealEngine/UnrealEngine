@@ -2,11 +2,11 @@
 
 #pragma once
 
-#include "Materials/StringTemplate.h"
 #include "HAL/CriticalSection.h"
 #include "RHI.h"
 
 #if WITH_EDITOR
+#include "Materials/StringTemplate.h"
 
 /** Cache of material templates to be used for material source generation. */
 struct FMaterialSourceTemplate

@@ -12,12 +12,12 @@
 #include "Materials/Translation/MaterialEmitter.h"
 #include "Materials/Translation/SubstrateTranslation.h"
 #include "Materials/MaterialExpressionShadingModel.h"
-#include "MIR/MIRTypes.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/PropertyPortFlags.h"
 
 #if WITH_EDITOR
 #include "Editor/IEditorMaterialGraphProvider.h"
+#include "MIR/MIRTypes.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionLandscapeLayerBlend)

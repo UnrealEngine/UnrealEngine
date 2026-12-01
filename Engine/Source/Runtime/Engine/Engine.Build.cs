@@ -412,6 +412,8 @@ public class Engine : ModuleRules
 		if (Target.bBuildEditor)
 		{
 			PrivateDependencyModuleNames.Add("ClothingSystemEditorInterface");
+			PublicDependencyModuleNames.Add("MaterialBuild");
+			PublicLinkDependencyModuleNames.Add("MaterialBuild");
 			PublicDependencyModuleNames.Add("RenderCooker");
 			PublicLinkDependencyModuleNames.Add("RenderCooker");
 			PrivateIncludePathModuleNames.Add("ClothingSystemEditorInterface");

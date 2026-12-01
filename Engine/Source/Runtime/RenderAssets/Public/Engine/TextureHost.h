@@ -122,6 +122,7 @@ public:
 	virtual bool IsSourceValid(const UTexture& Texture) = 0;
 	virtual int32 GetMaxTextureSize(const UTexture& Texture) = 0;
 	virtual bool HasHDRSource(const UTexture& Texture, int32 LayerIndex) = 0;
+	virtual bool IsUDIM(const UTexture& Texture) = 0;
 	virtual float GetAverageBrightness(UTexture2D& Texture, bool bIgnoreTrueBlack, bool bUseGrayscale) = 0;
 	virtual bool GetSourceArtCRC(UTexture2D& Texture, uint32& OutSourceCRC) = 0;
 	virtual bool HasSameSourceArt(UTexture2D& A, UTexture2D& B) = 0;

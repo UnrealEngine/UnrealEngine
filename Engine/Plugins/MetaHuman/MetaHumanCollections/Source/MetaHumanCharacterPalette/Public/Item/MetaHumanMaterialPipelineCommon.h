@@ -78,6 +78,7 @@ public:
 
 class UMaterialInstanceConstant;
 class UMaterialInstanceDynamic;
+class UMaterialInterface;
 struct FInstancedPropertyBag;
 struct FSkeletalMaterial;
 

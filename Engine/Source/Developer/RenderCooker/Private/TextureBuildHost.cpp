@@ -322,6 +322,11 @@ static struct FTextureBuildHost final : ITextureBuildHost
 		return FTextureSource::IsHDR(Texture.GetPartial<FTextureBuildData>().Source.GetFormat(LayerIndex));
 	}
 
+	virtual bool IsUDIM(const UTexture& Texture) override
+	{
+		return Texture.GetPartial<FTextureBuildData>().Source.GetNumBlocks() > 1;
+	}
+
 	virtual float GetAverageBrightness(UTexture2D& Texture, bool bIgnoreTrueBlack, bool bUseGrayscale) override
 	{
 		float AvgBrightness = -1.0f;

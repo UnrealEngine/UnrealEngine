@@ -109,6 +109,7 @@ static struct FDefaultTextureBuildHost final : ITextureBuildHost
 	virtual bool IsSourceValid(const UTexture&) override { return false; }
 	virtual int32 GetMaxTextureSize(const UTexture&) override { return 0; }
 	virtual bool HasHDRSource(const UTexture&, int32) override { return false; }
+	virtual bool IsUDIM(const UTexture&) override { return false; }
 	virtual float GetAverageBrightness(UTexture2D&, bool, bool) override { return -1.0f; }
 	virtual bool GetSourceArtCRC(UTexture2D&, uint32&) override { return false; }
 	virtual bool HasSameSourceArt(UTexture2D&, UTexture2D&) override { return false; }

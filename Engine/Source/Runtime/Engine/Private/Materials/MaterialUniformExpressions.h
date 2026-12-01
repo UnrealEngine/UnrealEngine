@@ -1901,7 +1901,11 @@ public:
 		case TMTM_TexelSize: Op = UE::Shader::EPreshaderOpcode::TexelSize; break;
 		default: checkNoEntry(); break;
 		}
-		OutData.WriteOpcode(Op).Write(TextureParameter.ParameterInfo).Write((int32)TextureParameter.TextureIndex);
+		OutData.WriteOpcode(Op)
+			.Write(TextureParameter.ParameterInfo.Name)
+			.Write(TextureParameter.ParameterInfo.Index)
+			.Write(TextureParameter.ParameterInfo.Association)
+			.Write((int32)TextureParameter.TextureIndex);
 	}
 	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const override
 	{

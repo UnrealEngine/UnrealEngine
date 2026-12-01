@@ -534,6 +534,84 @@ enum ETextureStreamingMethod : int
 	TSM_VirtualStreamed  // virtual texture (VT)
 };
 
+/** Controls where the sampler for different texture lookups comes from */
+UENUM()
+enum ESamplerSourceMode : int
+{
+	/** Get the sampler from the texture.  Every unique texture will consume a sampler slot, which are limited in number. */
+	SSM_FromTextureAsset UMETA(DisplayName="From texture asset"),
+	/** Shared sampler source that does not consume a sampler slot.  Uses wrap addressing and gets filter mode from the world texture group. */
+	SSM_Wrap_WorldGroupSettings UMETA(DisplayName="Shared: Wrap"),
+	/** Shared sampler source that does not consume a sampler slot.  Uses clamp addressing and gets filter mode from the world texture group. */
+	SSM_Clamp_WorldGroupSettings UMETA(DisplayName="Shared: Clamp"),
+	/** Shared sampler source that does not consume a sampler slot, used to sample the terrain weightmap.  Gets filter mode from the terrain weightmap texture group. */
+	SSM_TerrainWeightmapGroupSettings UMETA(Hidden)
+};
+
+/** Describes how textures are sampled for materials */
+UENUM(BlueprintType)
+enum EMaterialSamplerType : int
+{
+	SAMPLERTYPE_Color UMETA(DisplayName="Color"),
+	SAMPLERTYPE_Grayscale UMETA(DisplayName="Grayscale"),
+	SAMPLERTYPE_Alpha UMETA(DisplayName="Alpha"),
+	SAMPLERTYPE_Normal UMETA(DisplayName="Normal"),
+	SAMPLERTYPE_Masks UMETA(DisplayName="Masks"),
+	SAMPLERTYPE_DistanceFieldFont UMETA(DisplayName="Distance Field Font"),
+	SAMPLERTYPE_LinearColor UMETA(DisplayName = "Linear Color"),
+	SAMPLERTYPE_LinearGrayscale UMETA(DisplayName = "Linear Grayscale"),
+	SAMPLERTYPE_Data UMETA(DisplayName = "Data"),
+	SAMPLERTYPE_External UMETA(DisplayName = "External"),
+
+	SAMPLERTYPE_VirtualColor UMETA(DisplayName = "Virtual Color"),
+	SAMPLERTYPE_VirtualGrayscale UMETA(DisplayName = "Virtual Grayscale"),
+	SAMPLERTYPE_VirtualAlpha UMETA(DisplayName = "Virtual Alpha"),
+	SAMPLERTYPE_VirtualNormal UMETA(DisplayName = "Virtual Normal"),
+	SAMPLERTYPE_VirtualMasks UMETA(DisplayName = "Virtual Mask"),
+	/*No DistanceFiledFont Virtual*/
+	SAMPLERTYPE_VirtualLinearColor UMETA(DisplayName = "Virtual Linear Color"),
+	SAMPLERTYPE_VirtualLinearGrayscale UMETA(DisplayName = "Virtual Linear Grayscale"),
+	/*No External Virtual*/
+
+	SAMPLERTYPE_MAX,
+};
+
+inline bool IsVirtualSamplerType(EMaterialSamplerType Value)
+{
+	return ((int32)Value >= (int32)SAMPLERTYPE_VirtualColor && (int32)Value <= (int32)SAMPLERTYPE_VirtualLinearGrayscale);
+}
+
+inline bool IsLDRSamplerType(EMaterialSamplerType SamplerType)
+{
+	// Note:
+	// - SAMPLERTYPE_Data is intentionally excluded due to textures being able to carry arbitrary data where mediump(fp16) sampling precision might not be enough. Keep Data samplers full precision
+	// - SAMPLERTYPE_DistanceFieldFont is intentionally excluded where mediump can cause issues. Keep it as full precision
+	switch (SamplerType)
+	{
+	case SAMPLERTYPE_Color:
+	case SAMPLERTYPE_Grayscale:
+	case SAMPLERTYPE_Alpha:
+	case SAMPLERTYPE_Masks:
+	case SAMPLERTYPE_LinearColor:
+	case SAMPLERTYPE_LinearGrayscale:
+	case SAMPLERTYPE_VirtualColor:
+	case SAMPLERTYPE_VirtualGrayscale:
+	case SAMPLERTYPE_VirtualAlpha:
+	case SAMPLERTYPE_VirtualMasks:
+	case SAMPLERTYPE_VirtualLinearColor:
+	case SAMPLERTYPE_VirtualLinearGrayscale:
+	case SAMPLERTYPE_Normal:
+	case SAMPLERTYPE_VirtualNormal:
+		return true;
+	case SAMPLERTYPE_DistanceFieldFont:
+	case SAMPLERTYPE_Data:
+	case SAMPLERTYPE_External:
+	case SAMPLERTYPE_MAX:
+	default:
+		return false;
+	}
+}
+
 
 namespace UE
 {
@@ -547,17 +625,11 @@ inline bool IsHDR(ETextureSourceFormat Format)
 
 inline bool IsHDR(TextureCompressionSettings CompressionSettings)
 {
-	switch(CompressionSettings)
-	{
-	case TC_HDR:
-	case TC_HDR_F32:
-	case TC_HDR_Compressed:
-	case TC_HalfFloat:
-	case TC_SingleFloat:
-		return true;
-	default:
-		return false;
-	}
+	return (CompressionSettings == TC_HDR ||
+			CompressionSettings == TC_HDR_F32 ||
+			CompressionSettings == TC_HDR_Compressed ||
+			CompressionSettings == TC_HalfFloat ||
+			CompressionSettings == TC_SingleFloat);
 }
 
 inline bool IsUncompressed(TextureCompressionSettings CompressionSettings)

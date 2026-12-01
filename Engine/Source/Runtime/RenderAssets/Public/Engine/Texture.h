@@ -692,6 +692,17 @@ public:
 	 */
 	UE_API bool HasHDRSource(int32 LayerIndex = 0) const;
 
+	/** Returns true if this texture's pixel format / compression is HDR/float (e.g. float render target or HDR compression settings). */
+	virtual bool IsHDRFormat() const
+	{
+		return UE::TextureDefines::IsHDR(CompressionSettings);
+	}
+
+#if WITH_EDITOR
+	/** Returns true if this texture has multiple source blocks (UDIM), which forces wrap addressing during material translation. */
+	UE_API bool IsUDIM() const;
+#endif
+
 
 	/** @return true if the compression type is a normal map compression type */
 	bool IsNormalMap() const

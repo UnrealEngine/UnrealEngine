@@ -1171,7 +1171,7 @@ void FMaterialUniformExpression::GetNumberValue(const struct FMaterialRenderCont
 	FPreshaderData PreshaderData;
 	WriteNumberOpcodes(PreshaderData);
 	FPreshaderStack Stack;
-	const FPreshaderValue Value = PreshaderData.Evaluate(nullptr, Context, Stack);
+	const FPreshaderValue Value = EvaluatePreshader(PreshaderData, nullptr, Context, Stack);
 	OutValue = Value.AsShaderValue().AsLinearColor();
 }
 
@@ -2722,7 +2722,9 @@ bool FMaterialUniformExpressionRuntimeVirtualTextureUniform::IsIdentical(const F
 void FMaterialUniformExpressionRuntimeVirtualTextureUniform::WriteNumberOpcodes(UE::Shader::FPreshaderData& OutData) const
 {
 	const FHashedMaterialParameterInfo WriteParameterInfo = bParameter ? ParameterInfo : FHashedMaterialParameterInfo();
-	OutData.WriteOpcode(UE::Shader::EPreshaderOpcode::RuntimeVirtualTextureUniform).Write(WriteParameterInfo).Write((int32)TextureIndex).Write((int32)VectorIndex);
+	OutData.WriteOpcode(UE::Shader::EPreshaderOpcode::RuntimeVirtualTextureUniform)
+		.Write(WriteParameterInfo.Name).Write(WriteParameterInfo.Index).Write(WriteParameterInfo.Association)
+		.Write((int32)TextureIndex).Write((int32)VectorIndex);
 }
 
 FMaterialUniformExpressionSparseVolumeTextureUniform::FMaterialUniformExpressionSparseVolumeTextureUniform()
@@ -2761,7 +2763,9 @@ bool FMaterialUniformExpressionSparseVolumeTextureUniform::IsIdentical(const FMa
 void FMaterialUniformExpressionSparseVolumeTextureUniform::WriteNumberOpcodes(UE::Shader::FPreshaderData& OutData) const
 {
 	const FHashedMaterialParameterInfo WriteParameterInfo = bParameter ? ParameterInfo : FHashedMaterialParameterInfo();
-	OutData.WriteOpcode(UE::Shader::EPreshaderOpcode::SparseVolumeTextureUniform).Write(WriteParameterInfo).Write((int32)TextureIndex).Write((int32)VectorIndex);
+	OutData.WriteOpcode(UE::Shader::EPreshaderOpcode::SparseVolumeTextureUniform)
+		.Write(WriteParameterInfo.Name).Write(WriteParameterInfo.Index).Write(WriteParameterInfo.Association)
+		.Write((int32)TextureIndex).Write((int32)VectorIndex);
 }
 
 /**
