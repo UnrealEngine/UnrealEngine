@@ -643,6 +643,7 @@ public:
         , _Symbol_concrete_subtype(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::ConcreteSubtype)))
         , _Symbol_castable_concrete_subtype(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::CastableConcreteSubtype)))
         , _Symbol_tuple(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Tuple)))
+        , _Symbol_markup(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Markup)))
         , _Symbol_break(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Break)))
         , _Symbol_import(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Import)))
         , _Symbol_first(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::First)))
@@ -22319,7 +22320,15 @@ private:
         }
 
         // Require that the identifier isn't a reserved symbol.
-        RequireNonReservedSymbol(Identifier);
+        // Epic's UI library defines the `markup` base class that markup syntax will build on, so epic-internal code may name a class `markup`.
+        const bool bIsEpicMarkupClass = !ElementAnalysis.bIsLive
+            && _Context._Scope->IsModuleOrSnippet()
+            && _Context._Scope->CanAccessEpicInternal()
+            && IsMarkupClassDefinition(DefinitionAst, Identifier);
+        if (!bIsEpicMarkupClass)
+        {
+            RequireNonReservedSymbol(Identifier);
+        }
 
         // For now, only allow type definitions at module scope.
         if (!_Context._Scope->IsModuleOrSnippet())
@@ -23443,6 +23452,20 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
+    bool IsMarkupClassDefinition(const CExprDefinition& DefinitionAst, const CExprIdentifierUnresolved& Identifier) const
+    {
+        if (Identifier._Symbol != _Symbol_markup
+            || !DefinitionAst.Value()
+            || DefinitionAst.Value()->GetNodeType() != EAstNodeType::MacroCall)
+        {
+            return false;
+        }
+        const CExpressionBase& MacroName = *DefinitionAst.Value().As<CExprMacroCall>()->Name();
+        return MacroName.GetNodeType() == EAstNodeType::Identifier_Unresolved
+            && static_cast<const CExprIdentifierUnresolved&>(MacroName)._Symbol == _InnateMacros._class;
+    }
+
+    //-------------------------------------------------------------------------------------------------
     void RequireNonReservedSymbol(const CExprIdentifierUnresolved& IdentifierAst, const CSymbol DefinitionSymbol)
     {
         const EIsReservedSymbolResult ReservedResult = IsReservedSymbol(DefinitionSymbol);
@@ -24353,6 +24376,7 @@ private:
     const CSymbol _Symbol_concrete_subtype;
     const CSymbol _Symbol_castable_concrete_subtype;
     const CSymbol _Symbol_tuple;
+    const CSymbol _Symbol_markup;
     const CSymbol _Symbol_break;
     const CSymbol _Symbol_import;
     const CSymbol _Symbol_first;
