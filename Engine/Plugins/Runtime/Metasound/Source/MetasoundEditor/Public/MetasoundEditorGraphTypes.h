@@ -2,7 +2,11 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "Math/Vector2D.h"
+#include "MetasoundFrontendDocument.h"
+#include "Misc/Guid.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
 
@@ -54,4 +58,126 @@ struct FMetaSoundGraphInputPageDefault
 	/** Page Value is stored on. When resolved, this can differ from the page asked for. */
 	UPROPERTY(meta = (PythonReadOnly))
 	FName PageName;
+};
+
+/** A node on one page of a MetaSound graph. */
+USTRUCT(MinimalAPI, meta = (PythonType))
+struct FMetaSoundNodeInstance
+{
+	GENERATED_BODY()
+
+	/**
+	 * Name to pass as Node to the other node functions. A graph input or output node uses the member name. Other
+	 * nodes use a class or variable prefix and a node ID slice, such as "Sine_3f2a". The slice widens only when two
+	 * refs on the page would collide. Adding or removing a node can change a colliding node's ref, so hold NodeID to
+	 * keep a node across edits.
+	 */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString Ref;
+
+	/**
+	 * Also accepted as Node, as NodeID.ToString(). A page duplicated from another keeps its node IDs, so an ID names a
+	 * node only on one page.
+	 */
+	UPROPERTY(meta = (PythonReadOnly))
+	FGuid NodeID;
+
+	/** Empty when the document has no class for the node. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FMetasoundFrontendClassName ClassName;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	FMetasoundFrontendVersionNumber Version;
+
+	/** Empty for a class with no display name. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString DisplayName;
+
+	/** MetaSound asset the node plays, whose class name is a GUID. Empty for a native class. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString AssetPath;
+
+	/** Graph input, output or variable the node belongs to. None for other nodes. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FName MemberName;
+
+	/** Canvas position. Zero when bHasLocation is false. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FVector2D Location = FVector2D::ZeroVector;
+
+	/** True when the node has a canvas position. PlaceUnplacedNodes gives one to a node without. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bHasLocation = false;
+};
+
+/** A pin on one node. */
+USTRUCT(MinimalAPI, meta = (PythonType))
+struct FMetaSoundNodeInstancePin
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (PythonReadOnly))
+	FName Name;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	FName DataType;
+
+	/** True when the pin is read once at construction rather than every block. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bIsConstructor = false;
+
+	/**
+	 * Value the node stores for this input, in the text UMetaSoundEditorSubsystem::SetNodeInputDefault takes. Empty
+	 * when bHasValue is false.
+	 */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString Value;
+
+	/** True when the node stores Value for this input. Otherwise the class default applies. False on an output. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bHasValue = false;
+
+	/** True when an edge connects this pin. On an input, the edge overrides Value. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bIsConnected = false;
+};
+
+/** The pins the editor draws on a node, each list in drawing order. */
+USTRUCT(MinimalAPI, meta = (PythonType))
+struct FMetaSoundNodeInstancePins
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FMetaSoundNodeInstancePin> Inputs;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FMetaSoundNodeInstancePin> Outputs;
+};
+
+/** An edge on one page, from a node output to a node input. */
+USTRUCT(MinimalAPI, meta = (PythonType))
+struct FMetaSoundGraphEdge
+{
+	GENERATED_BODY()
+
+	/** Node ref, or the node ID when the page has no such node. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString FromNode;
+
+	/** None when the node has no output with the edge's vertex ID. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FName FromPin;
+
+	/** Node ref, or the node ID when the page has no such node. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString ToNode;
+
+	/** None when the node has no input with the edge's vertex ID. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FName ToPin;
+
+	/** Why the edge doesn't resolve to a node and pin at both ends. Empty for a valid edge. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString Problem;
 };

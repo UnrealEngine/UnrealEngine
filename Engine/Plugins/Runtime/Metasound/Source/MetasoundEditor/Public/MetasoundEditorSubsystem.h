@@ -341,6 +341,108 @@ public:
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
 	static UE_API void ArrangeMetaSound(UObject* MetaSound, FName PageName);
 
+	/** Nodes on PageName, sorted by Ref. Raises if the MetaSound has no graph for PageName. */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API TArray<FMetaSoundNodeInstance> GetNodes(UObject* MetaSound, FName PageName);
+
+	/**
+	 * Node's pins, with the values it stores and which pins have edges. Raises if the MetaSound has no graph for
+	 * PageName or Node names no node there.
+	 *
+	 * @param Node A Ref or NodeID from GetNodes, or a graph input or output name.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API FMetaSoundNodeInstancePins GetNodePins(UObject* MetaSound, FName PageName, const FString& Node);
+
+	/**
+	 * Edges on PageName, in document order. An edge whose node or pin is missing is listed with its Problem set.
+	 * Raises if the MetaSound has no graph for PageName.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API TArray<FMetaSoundGraphEdge> GetEdges(UObject* MetaSound, FName PageName);
+
+	/**
+	 * Adds a node of ClassName's highest registered version to PageName. Gives it, and every other node on the page
+	 * without one, a canvas position. Raises if the MetaSound has no graph for PageName, or no class the editor's add
+	 * menu offers has that name. Also raises if the class's MetaSound asset is this
+	 * MetaSound or references it.
+	 *
+	 * @param ClassName As FindNodeClasses lists it.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API FMetaSoundNodeInstance AddNode(UObject* MetaSound, FName PageName, const FMetasoundFrontendClassName& ClassName);
+
+	/**
+	 * Adds a node that reads the value VariableName's Set node wrote earlier in the same block. Gives it, and every
+	 * other node on the page without one, a canvas position. Raises if the MetaSound has no graph for PageName or the
+	 * page has no such variable.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API FMetaSoundNodeInstance AddVariableGetNode(UObject* MetaSound, FName PageName, FName VariableName);
+
+	/**
+	 * Adds a node that reads VariableName's value from the previous block, so it can feed the variable's own Set node.
+	 * Gives it, and every other node on the page without one, a canvas position. Raises if the MetaSound has no graph
+	 * for PageName or the page has no such variable.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API FMetaSoundNodeInstance AddVariableGetDelayedNode(UObject* MetaSound, FName PageName, FName VariableName);
+
+	/**
+	 * Adds the node that writes VariableName. Gives it, and every other node on the page without one, a canvas
+	 * position. Raises if the MetaSound has no graph for PageName or the page has no such variable. Also raises if
+	 * the variable has a Set node already.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API FMetaSoundNodeInstance AddVariableSetNode(UObject* MetaSound, FName PageName, FName VariableName);
+
+	/**
+	 * Removes Node and its edges from PageName. Raises if the MetaSound has no graph for PageName or Node names no
+	 * node there. Also raises on a graph input's, output's or variable's own node, which goes with its member.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void RemoveNode(UObject* MetaSound, FName PageName, const FString& Node);
+
+	/**
+	 * Connects FromNode's output FromPin to ToNode's input ToPin on PageName, replacing the input's existing edge.
+	 * Raises if a node or pin is missing or the pins differ in data type. Also raises if a constructor input would
+	 * read a non-constructor output, or the edge would make a loop.
+	 *
+	 * An open editor draws a graph input's edges from its template nodes only. An edge from the input's own node,
+	 * named by the input's name, appears there after the asset is reopened.
+	 *
+	 * @param FromPin None picks the node's only output.
+	 * @param ToPin None picks the node's only input, as on a graph output node.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void ConnectNodes(UObject* MetaSound, FName PageName, const FString& FromNode, FName FromPin, const FString& ToNode, FName ToPin);
+
+	/**
+	 * Removes the edge into ToNode's input ToPin on PageName. An input has at most one edge. Raises if the node or
+	 * pin is missing, or no edge connects the input.
+	 *
+	 * @param ToPin None picks the node's only input.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void DisconnectNodes(UObject* MetaSound, FName PageName, const FString& ToNode, FName ToPin);
+
+	/**
+	 * Stores Value as Node's input PinName on PageName. An edge into the input overrides it. Raises if the node or
+	 * input is missing, or Value can't be read as the input's data type. Also raises on a data type that takes no
+	 * value, such as Audio. Raises on an enum value the enum doesn't define.
+	 *
+	 * @param Value As FMetaSoundNodeInstancePin::Value reads back. Empty stores an empty string on a String input and raises on others.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void SetNodeInputDefault(UObject* MetaSound, FName PageName, const FString& Node, FName PinName, const FString& Value);
+
+	/**
+	 * Removes the value Node stores for its input PinName on PageName, so the class default applies. Raises if the
+	 * node or input is missing, or the node stores no value for the input.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Asset")
+	static UE_API void RemoveNodeInputDefault(UObject* MetaSound, FName PageName, const FString& Node, FName PinName);
+
 	static UE_API UMetaSoundEditorSubsystem& GetChecked();
 	static UE_API const UMetaSoundEditorSubsystem& GetConstChecked();
 
