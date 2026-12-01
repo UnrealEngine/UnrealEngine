@@ -76,16 +76,45 @@ namespace UE::Editor::DataStorage::QueryStack
 		/** Call this when external inputs into the filter, such as search strings or filtering groups, have been updated. */
 		TEDSQUERYSTACK_API void ForceRefresh();
 
+		/** Whether a filtering pass spread over several updates is under way. */
+		TEDSQUERYSTACK_API bool IsFiltering() const;
+
+		/**
+		 * Spreads the filtering of the parent's rows over several updates.
+		 * Zero, the default, filters every row within a single update. Can't be negative.
+		 */
+		TEDSQUERYSTACK_API void SetMaxFrameDuration(FTimespan InMaxFrameDuration);
+
+		/**
+		 * Sets how often the rows found so far are published while the filtering is spread over several updates.
+		 * Has to be above zero. Defaults to half a second.
+		 */
+		TEDSQUERYSTACK_API void SetPublishInterval(FTimespan InPublishInterval);
+
 	protected:
 		TEDSQUERYSTACK_API virtual void Update(FTimespan AllottedTime) override;
-	
+
 	private:
+		void StartSpreadPass();
+		void FilterNextRows(FTimespan StepDuration, uint64 StepStartCycles);
+		void ResetSpreadPass();
+
 		ICoreProvider* Storage;
 		Queries::TConstQueryFunction<bool> Filter;
 		FRowHandleArray Rows;
+		// Rows accepted so far by a filtering pass that is spread over several updates.
+		FRowHandleArray PendingRows;
+		// The parent's rows as they were when a spread-out filtering pass started.
+		FRowHandleArray ParentRowsSnapshot;
 		TSharedPtr<IRowNode> ParentRowNode;
 		RevisionId CachedParentRevisionID = TNumericLimits<RevisionId>::Max();
 		RevisionId Revision = UninitializedRevisionId;
+		FTimespan MaxFrameDuration = FTimespan::Zero();
+		FTimespan PublishInterval = FTimespan::FromSeconds(0.5);
+		uint64 LastPublishCycles = 0;
+		// The next snapshot row to filter, or INDEX_NONE when no spread-out filtering pass is under way.
+		int32 NextParentRowIndex = INDEX_NONE;
 		ICoreProvider::EFilterOptions Options;
+		bool bHasDeferredFirstPass = false;
 	};
 }
