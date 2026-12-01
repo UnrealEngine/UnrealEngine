@@ -4,7 +4,6 @@
 #include "Containers/Array.h"
 #include "Experimental/UnifiedError/UnifiedError.h"
 #include "IO/IoChunkId.h"
-#include "IO/OnDemandError.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/SoftObjectPath.h"
 
@@ -31,7 +30,7 @@ UE_DECLARE_ERROR_CONTEXT(UE_API, StreamableManager, AdditionalContext, "(Request
 
 /**
  * The requested package's own chunk, not that of a NotInstalled import that blocked it; AsyncLoading2 logs the import's
- * container separately (ImportContainer=). SerializeForLog(FIoChunkId) in OnDemandError.h names the container from
+ * container separately (ImportContainer=). SerializeForLog(FIoChunkId) in IoChunkId.h names the container from
  * container meta, so the container is only present in non-shipping builds.
  */
 UE_DECLARE_ERROR_CONTEXT(UE_API, StreamableManager, RequestedPackageChunkContext, "(RequestedPackageChunk: {RequestedPackageChunkId})", (FIoChunkId, RequestedPackageChunkId));

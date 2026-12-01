@@ -94,6 +94,7 @@ public:
 	friend CORE_API FArchive& operator<<(FArchive& Ar, FIoChunkId& ChunkId);
 	friend CORE_API FCbWriter& operator<<(FCbWriter& Writer, const FIoChunkId& ChunkId);
 	friend CORE_API bool LoadFromCompactBinary(FCbFieldView Field, FIoChunkId& OutChunkId);
+	friend CORE_API void SerializeForLog(FCbWriter& Writer, const FIoChunkId& ChunkId);
 
 	template <typename CharType>
 	friend TStringBuilderBase<CharType>& operator<<(TStringBuilderBase<CharType>& Builder, const FIoChunkId& ChunkId)

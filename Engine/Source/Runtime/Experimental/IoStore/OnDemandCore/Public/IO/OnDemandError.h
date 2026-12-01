@@ -13,7 +13,6 @@
 
 ////////////////////////////////////////////////////////////////////////////////
 
-UE_API void SerializeForLog(FCbWriter& Writer, const FIoChunkId& ChunkId);
 UE_API void SerializeForLog(FCbWriter& Writer, EIoErrorCode ErrorCode);
 UE_API void SerializeForLog(FCbWriter& Writer, const FFileSystemError& Error);
 

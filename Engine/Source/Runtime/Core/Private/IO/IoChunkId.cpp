@@ -4,7 +4,10 @@
 #include "IO/PackageId.h"
 #include "IO/IoContainerId.h"
 #include "Hash/Blake3.h"
+#include "IO/IoDispatcher.h"
+#include "IO/IoDispatcherInternal.h"
 #include "Memory/MemoryView.h"
+#include "Misc/StringBuilder.h"
 #include "Serialization/Archive.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "String/HexToBytes.h"
@@ -85,6 +88,34 @@ bool LoadFromCompactBinary(FCbFieldView Field, FIoChunkId& OutChunkId)
 	FCbObjectId ObjectId = Field.AsObjectId();
 	OutChunkId.Set(ObjectId.GetView());
 	return !Field.HasError();
+}
+
+void SerializeForLog(FCbWriter& Writer, const FIoChunkId& ChunkId)
+{
+	TUtf8StringBuilder<256> Sb;
+	FUtf8StringView ContainerName;
+	FUtf8StringView Filename;
+
+	/** Programs and early startup can log a chunk id before the IoDispatcher exists. */
+	if (FIoDispatcher::IsInitialized())
+	{
+		Filename = FIoDispatcherInternal::GetFilename(ChunkId, Sb, ContainerName);
+	}
+
+	Writer.BeginObject();
+	Writer.AddString(ANSITEXTVIEW("$type"), ANSITEXTVIEW("FIoChunkId"));
+	if (Filename.IsEmpty())
+	{
+		Writer.AddString(ANSITEXTVIEW("$format"), TEXT("{ChunkId}"));
+	}
+	else
+	{
+		Writer.AddString(ANSITEXTVIEW("$format"), TEXT("({Filename}:{ContainerName}:{ChunkId})"));
+		Writer.AddString(ANSITEXTVIEW("Filename"), Filename);
+		Writer.AddString(ANSITEXTVIEW("ContainerName"), ContainerName);
+	}
+	Writer.AddString(ANSITEXTVIEW("ChunkId"), LexToString(ChunkId));
+	Writer.EndObject();
 }
 
 FIoChunkId CreatePackageDataChunkId(const FPackageId& PackageId)

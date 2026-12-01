@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IO/OnDemandError.h"
-#include "IO/IoDispatcherInternal.h"
 
 UE_DEFINE_ERROR_MODULE(UE::IoStore::OnDemand);
 UE_DEFINE_ERROR_CONTEXT(UE::IoStore::OnDemand, InstallCacheErrorContext);
@@ -29,28 +28,6 @@ UE_DEFINE_ERROR(UE::IoStore::OnDemand, InstallCachePruneError_OverQuota);
 // Global-scope SerializeForLog overloads. Placed here so ADL on each argument
 // type resolves them from within UE::CallSerializeForLog (which the macro-
 // generated error-payload serializer invokes for each field).
-
-void SerializeForLog(FCbWriter& Writer, const FIoChunkId& ChunkId)
-{
-	TUtf8StringBuilder<256> Sb;
-	FUtf8StringView ContainerName;
-	FUtf8StringView Filename = FIoDispatcherInternal::GetFilename(ChunkId, Sb, ContainerName);
-
-	Writer.BeginObject();
-	Writer.AddString(ANSITEXTVIEW("$type"), ANSITEXTVIEW("FIoChunkId"));
-	if (Filename.IsEmpty())
-	{
-		Writer.AddString(ANSITEXTVIEW("$format"), TEXT("{ChunkId}"));
-	}
-	else
-	{
-		Writer.AddString(ANSITEXTVIEW("$format"), TEXT("({Filename}:{ContainerName}:{ChunkId})"));
-		Writer.AddString(ANSITEXTVIEW("Filename"), Filename);
-		Writer.AddString(ANSITEXTVIEW("ContainerName"), ContainerName);
-	}
-	Writer.AddString(ANSITEXTVIEW("ChunkId"), LexToString(ChunkId));
-	Writer.EndObject();
-}
 
 void SerializeForLog(FCbWriter& Writer, EIoErrorCode ErrorCode)
 {
