@@ -8,6 +8,7 @@
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetDataToken.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Blueprint/BlueprintSupport.h"
 #include "CoreGlobals.h"
 #include "DataValidationChangelist.h"
@@ -1278,6 +1279,23 @@ void UEditorValidatorSubsystem::ValidateAllSavedPackages()
 		FDirectoryWatcherModule& DirectoryWatcherModule = FModuleManager::Get().LoadModuleChecked<FDirectoryWatcherModule>(DirectoryWatcherName);
 		DirectoryWatcherModule.Get()->Tick(1.f);
 	}
+
+	// Wait until the AssetRegistry has read the file of each saved package, so the validators query the dependencies
+	// in that file. When the DirectoryWatcher reports a saved file as created, the AssetRegistry reads it on a
+	// background thread, after the tick above returns.
+	TArray<FString> SavedPackageNames;
+	SavedPackageNames.Reserve(SavedPackagesToValidate.Num());
+	for (const FName SavedPackageName : SavedPackagesToValidate)
+	{
+		SavedPackageNames.Add(SavedPackageName.ToString());
+	}
+
+	const TArray<FString> NoDirectories;
+	AssetRegistry.ScanSynchronous(
+		NoDirectories,
+		SavedPackageNames,
+		UE::AssetRegistry::EScanFlags::IgnoreInvalidPathWarning);
+
 	// We need to query the in-memory data as the disk cache may not be accurate
 	FARFilter Filter;
 	Filter.PackageNames = SavedPackagesToValidate.Array();
