@@ -289,6 +289,7 @@ void UTedsVerseModuleInstanceFactory::ReconcileModuleInstances(ICoreProvider& St
 	}
 
 	TArray<VerseModuleInstancePrivate::FModuleInstance> Instances;
+	AutoRTFM::UnreachableIfClosed();
 	VerseModuleInstancePrivate::GatherModuleLevelInstances(Instances);
 
 	TSet<RowHandle> LiveRows;
