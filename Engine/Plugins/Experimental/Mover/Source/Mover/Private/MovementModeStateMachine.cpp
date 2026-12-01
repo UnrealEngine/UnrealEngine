@@ -107,23 +107,34 @@ void UMovementModeStateMachine::UnregisterMovementMode(FName ModeName)
 	}
 }
 
-void UMovementModeStateMachine::ClearAllMovementModes(bool bUninitializing)
+void UMovementModeStateMachine::DeactivateCurrentMode(bool bAlsoDeactivateOnGameThread)
 {
-	if (!bUninitializing && Modes.Contains(CurrentModeName))
+	if (const TObjectPtr<UBaseMovementMode>* CurrentModePtr = Modes.Find(CurrentModeName))
 	{
-		if (TObjectPtr<UBaseMovementMode> CurrentMode = Modes[CurrentModeName])
+		UBaseMovementMode* CurrentMode = CurrentModePtr->Get();
+		if (IsValid(CurrentMode))
 		{
-			if (IsValid(CurrentMode))
-			{
-				FMoverEventContext MoverEventContext;
-				MoverEventContext.EventTimeMs = CurrentBaseTimeStep.BaseSimTimeMs;
-				MoverEventContext.ServerFrame = CurrentBaseTimeStep.ServerFrame;
-				MoverEventContext.bIsDuringResimulation = false;
-				MoverEventContext.bIsCausedByRollback = false;
+			FMoverEventContext MoverEventContext;
+			MoverEventContext.EventTimeMs = CurrentBaseTimeStep.BaseSimTimeMs;
+			MoverEventContext.ServerFrame = CurrentBaseTimeStep.ServerFrame;
+			MoverEventContext.bIsDuringResimulation = false;
+			MoverEventContext.bIsCausedByRollback = false;
 
-				CurrentMode->Deactivate(MoverEventContext, NAME_None, GetSimContext());
+			CurrentMode->Deactivate(MoverEventContext, NAME_None, GetSimContext());
+
+			if (bAlsoDeactivateOnGameThread)
+			{
+				CurrentMode->Deactivate_External(MoverEventContext);
 			}
 		}
+	}
+}
+
+void UMovementModeStateMachine::ClearAllMovementModes(bool bUninitializing)
+{
+	if (!bUninitializing)
+	{
+		DeactivateCurrentMode();
 	}
 
 	for (TPair<FName, TObjectPtr<UBaseMovementMode>>& Element : Modes)

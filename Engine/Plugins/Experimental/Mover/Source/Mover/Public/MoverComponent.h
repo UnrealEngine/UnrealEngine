@@ -103,6 +103,7 @@ public:
 	MOVER_API virtual void InitializeComponent() override;
 	MOVER_API virtual void UninitializeComponent() override;
 	MOVER_API virtual void OnRegister() override;
+	MOVER_API virtual void OnUnregister() override;
 	MOVER_API virtual void RegisterComponentTickFunctions(bool bRegister) override;
 	MOVER_API virtual void PostLoad() override;
 	MOVER_API virtual void BeginPlay() override;

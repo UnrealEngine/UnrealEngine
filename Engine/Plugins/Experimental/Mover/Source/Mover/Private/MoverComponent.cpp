@@ -332,6 +332,24 @@ void UMoverComponent::OnRegister()
 	FindAndRegisterDefaults();
 }
 
+void UMoverComponent::OnUnregister()
+{
+#if WITH_EDITOR
+	// Blueprint reinstancing unregisters the old actor's components, copies their current state onto the replacement
+	// actor, then destroys the old actor. The old actor's class is the stale copy flagged CLASS_NewerVersionExists.
+	if (GIsReinstancing && Simulation)
+	{
+		const AActor* Owner = GetOwner();
+		if (Owner && Owner->GetClass()->HasAnyClassFlags(CLASS_NewerVersionExists))
+		{
+			Simulation->OnOwnerReplacedByReinstancing();
+		}
+	}
+#endif // WITH_EDITOR
+
+	Super::OnUnregister();
+}
+
 
 void UMoverComponent::RegisterComponentTickFunctions(bool bRegister)
 {

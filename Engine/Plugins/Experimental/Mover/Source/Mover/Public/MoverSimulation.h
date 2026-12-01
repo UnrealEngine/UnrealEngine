@@ -111,6 +111,13 @@ public:
 	UE_API virtual bool CanReconcile() const;
 
 	/**
+	 * Called on the game thread when Blueprint reinstancing is about to replace the owning actor with a copy of it.
+	 * The copy takes the state of the owner's components but starts its own simulation from scratch, so anything the
+	 * current movement mode changed on those components should be undone here.
+	 */
+	virtual void OnOwnerReplacedByReinstancing() {}
+
+	/**
 	* Advances the simulation by one step. Backends call this rather than DoSimulationTick so that work common to all
 	* simulations can run first. May be called from any thread, depending on the backend.
 	 * The backend sets the time step flags (such as bIsResimulating), because it knows whether it is replaying a frame.

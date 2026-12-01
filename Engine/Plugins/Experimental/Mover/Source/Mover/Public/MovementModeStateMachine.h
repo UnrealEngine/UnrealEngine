@@ -38,6 +38,13 @@ public:
 	UE_API void UnregisterMovementMode(FName ModeName);
 	UE_API void ClearAllMovementModes(bool bUninitializing=false);
 
+	/**
+	 * Deactivates the current mode without changing modes. The mode stays current, so only use this when the simulation won't tick again.
+	 * Set bAlsoDeactivateOnGameThread when calling from the game thread to also run the mode's Deactivate_External, which a
+	 * mode change would otherwise deliver through its event (async-capable modes only get OnDeactivated from there).
+	 */
+	UE_API void DeactivateCurrentMode(bool bAlsoDeactivateOnGameThread = false);
+
 	UE_API void RegisterGlobalTransition(TObjectPtr<UBaseMovementModeTransition> Transition);
 	UE_API void UnregisterGlobalTransition(TObjectPtr<UBaseMovementModeTransition> Transition);
 	UE_API void ClearAllGlobalTransitions();

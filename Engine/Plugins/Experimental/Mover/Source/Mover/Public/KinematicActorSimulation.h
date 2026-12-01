@@ -60,6 +60,8 @@ public:
 	UE_API virtual FMovementModifierHandle QueueMovementModifier(TSharedPtr<FMovementModifierBase> Modifier) override;
 	UE_API virtual void CancelModifierFromHandle(FMovementModifierHandle ModifierHandle) override;
 
+	UE_API virtual void OnOwnerReplacedByReinstancing() override;
+
 	// End UMoverSimulation overrides
 
 protected:

@@ -251,6 +251,17 @@ void UKinematicActorSimulation::CancelModifierFromHandle(FMovementModifierHandle
 	return ModeFSM->CancelModifierFromHandle(ModifierHandle);
 }
 
+void UKinematicActorSimulation::OnOwnerReplacedByReinstancing()
+{
+	// Deactivating restores what the mode changed on the owner's components (e.g. NavWalking's collision responses), so
+	// the replacement doesn't copy those changes while starting in a different mode that would never undo them.
+	if (ModeFSM)
+	{
+		// Reinstancing runs on the game thread, and no mode change event will deliver the game thread half.
+		ModeFSM->DeactivateCurrentMode(/*bAlsoDeactivateOnGameThread*/ true);
+	}
+}
+
 void UKinematicActorSimulation::RegisterMovementModes(const TMap<FName, TWeakObjectPtr<UBaseMovementMode>>& ModeMap, FName StartingModeName)
 {
 
@@ -456,4 +467,4 @@ FString UKinematicActorSimulation::GetContextNameSafe() const
 	}
 
 	return TEXT("None");
-}
+}
