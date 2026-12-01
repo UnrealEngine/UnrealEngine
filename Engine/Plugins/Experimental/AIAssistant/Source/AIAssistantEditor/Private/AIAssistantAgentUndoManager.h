@@ -307,6 +307,21 @@ private:
 	/** Invoke the entries-changed callback for the given conversations. */
 	void NotifyEntriesChanged(const TArray<FString>& ConversationIds);
 
+	/**
+	 * Discard every capturing call and drop every entry that keeps alive an
+	 * object about to be torn down, or anything inside it, keeping their
+	 * changes for good the way DiscardToolCall and DropConversation do. Calls
+	 * and entries holding none of it are left in place. Notifies the
+	 * conversations whose entries were dropped.
+	 *
+	 * @param Outer Object about to be torn down.
+	 * @param Reason Human-readable reason, logged for diagnosis.
+	 */
+	void DropHoldersOfObjectsWithin(const UObject& Outer, const FString& Reason);
+
+	/** Drop what a capturing call recorded and created so far, keeping those changes for good. Its later spans record into the emptied store. */
+	void DropToolCallRecordsSoFar(const FString& ToolCallId);
+
 	void HandleObjectsReinstanced(const TMap<UObject*, UObject*>& OldToNewInstances);
 	void HandlePreBeginPIE(const bool bIsSimulating);
 	void HandlePrepareToCleanse(UObject* Object);

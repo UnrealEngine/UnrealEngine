@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Editor/TransBuffer.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 
 #include "AIAssistantAgentTransBuffer.generated.h"
@@ -44,8 +45,12 @@ public:
 	 */
 	void SetRecordStore(TWeakPtr<UE::AIAssistant::FAgentUndoRecordStore> InRecordStore);
 
+	/** Set what runs after each reset of this buffer. A reset empties the buffer but not the record store. */
+	void SetOnReset(TFunction<void()> InOnReset);
+
 	//~ Begin UTransactor Interface.
 	virtual int32 Begin(const TCHAR* SessionContext, const FText& Description) override;
+	virtual void Reset(const FText& Reason) override;
 	virtual bool Undo(bool bCanRedo = true) override;
 	virtual bool Redo() override;
 	//~ End UTransactor Interface.
@@ -53,4 +58,7 @@ public:
 private:
 	/** Store wired into transactions this buffer begins. */
 	TWeakPtr<UE::AIAssistant::FAgentUndoRecordStore> RecordStore;
+
+	/** Runs after each reset of this buffer. */
+	TFunction<void()> OnReset;
 };
