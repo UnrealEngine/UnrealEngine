@@ -170,6 +170,42 @@ namespace UE::AIAssistant
 		private:
 			const TMap<UObject*, UObject*>& OldToNewInstances;
 		};
+
+		// Watches what a store reports to the garbage collector for an object
+		// that is Outer or lives inside it.
+		class FAgentObjectWithinCollector final : public FReferenceCollector
+		{
+		public:
+			explicit FAgentObjectWithinCollector(const UObject& InOuter)
+				: Outer(InOuter)
+			{
+			}
+
+			virtual bool IsIgnoringArchetypeRef() const override
+			{
+				return false;
+			}
+
+			virtual bool IsIgnoringTransient() const override
+			{
+				return false;
+			}
+
+			virtual void HandleObjectReference(
+				UObject*& Object, const UObject* ReferencingObject,
+				const FProperty* ReferencingProperty) override
+			{
+				if (Object && (Object == &Outer || Object->IsIn(&Outer)))
+				{
+					bFoundObjectWithin = true;
+				}
+			}
+
+			bool bFoundObjectWithin = false;
+
+		private:
+			const UObject& Outer;
+		};
 	}
 
 	uint64 AllocateAgentCaptureSequence()
@@ -585,6 +621,14 @@ namespace UE::AIAssistant
 				ReferencedObject.AddReferencedObjects(Collector);
 			}
 		}
+	}
+
+	bool FAgentUndoRecordStore::HoldsAnyObjectWithin(const UObject& Outer)
+	{
+		check(IsInGameThread());
+		AgentUndoRecords::FAgentObjectWithinCollector Collector(Outer);
+		AddReferencedObjects(Collector);
+		return Collector.bFoundObjectWithin;
 	}
 
 	FString FAgentUndoRecordStore::GetReferencerName() const
