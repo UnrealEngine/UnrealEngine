@@ -191,9 +191,9 @@ FReflectedPropertyPlan FReflectedPropertyPlan::Make(FProperty& Property)
 			Plan.FlushNetDormancy = AActor::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(AActor, FlushNetDormancy));
 		}
 		Plan.MarkPropertyDirty = UNetPushModelHelpers::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UNetPushModelHelpers, MarkPropertyDirty));
-		if (Owner->GetClass()->IsChildOf(UBlueprintGeneratedClass::StaticClass()) && Property.RepNotifyFunc != NAME_None)
+		if (Owner->GetClass()->IsChildOf(UBlueprintGeneratedClass::StaticClass()) && Property.GetRepNotifyFunc() != NAME_None)
 		{
-			UFunction* Candidate = Owner->FindFunctionByName(Property.RepNotifyFunc);
+			UFunction* Candidate = Owner->FindFunctionByName(Property.GetRepNotifyFunc());
 			Plan.RepNotify = Candidate && Candidate->NumParms == 0 ? Candidate : nullptr;
 		}
 	}

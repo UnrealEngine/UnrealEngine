@@ -1920,9 +1920,9 @@ TEST_CASE("Partials Replication", "[CoreUObject][Partials][Replication]")
 		FProperty* NotifiedProp = OwnerClass->FindPropertyByName(FName("PartialNotifiedValue"));
 		REQUIRE(NotifiedProp != nullptr);
 		CHECK(NotifiedProp->HasAnyPropertyFlags(CPF_RepNotify));
-		CHECK(NotifiedProp->RepNotifyFunc == FName("OnRep_PartialNotifiedValue"));
+		CHECK(NotifiedProp->GetRepNotifyFunc() == FName("OnRep_PartialNotifiedValue"));
 
-		UFunction* RepNotifyFunc = OwnerClass->FindFunctionByName(NotifiedProp->RepNotifyFunc);
+		UFunction* RepNotifyFunc = OwnerClass->FindFunctionByName(NotifiedProp->GetRepNotifyFunc());
 		REQUIRE(RepNotifyFunc != nullptr);
 		Obj->ProcessEvent(RepNotifyFunc, nullptr);
 		CHECK(Partial.OnRepCount == 1);
