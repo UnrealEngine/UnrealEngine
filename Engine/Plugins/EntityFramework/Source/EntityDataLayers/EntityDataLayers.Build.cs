@@ -8,7 +8,7 @@ public class EntityDataLayers : ModuleRules
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
-		SetupVerse("/UnrealEngine.com/EntityDataLayers", VerseScope.InternalUser);
+		SetupVerse("/UnrealEngine.com/EntityDataLayers", VerseScope.InternalAPI);
 
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
