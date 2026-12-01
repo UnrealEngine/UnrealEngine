@@ -44,8 +44,6 @@ class Graph {
         this.links = [];
         this.aliases = new Map();
         this.allInfos = [];
-        this.linkOutward = new Set();
-        this.linkInward = new Set();
         this.connectedNodes = new Set();
         this.branchList = [];
         // edge style keys actually emitted on this graph — used by the legend
@@ -153,19 +151,72 @@ class Graph {
                 lines.push('}');
             }
         }
-        for (const link of this.links) {
-            // when there's forced/unforced pair, only the former is a constrait
-            // (this makes flow )
-            const combo = link.dst + '->' + link.src;
-            if (combo && this.linkOutward.has(combo) && this.linkInward.has(combo)) {
-                link.styles.push(['constraint', 'false']);
-            }
-            const styleStrs = link.styles.map(([key, value]) => `${key}=${value}`);
-            const suffix = styleStrs.length === 0 ? '' : ` [${styleStrs.join(', ')}]`;
-            lines.push(`${link.src} -> ${link.dst}${suffix} [tooltip="${link.tooltip}"];`);
-        }
+        lines.push(...this.linkLines());
         lines.push('}');
         return lines;
+    }
+    // Where two branches flow both ways, only one direction sets the ranks: forced over
+    // on-request, otherwise the one heading toward the group's most important node.
+    // Two-way pairs with the same style are drawn as one edge with arrows at both ends.
+    linkLines() {
+        const neighbours = new Map();
+        for (const link of this.links) {
+            setDefault(neighbours, link.src, []).push(link.dst);
+            setDefault(neighbours, link.dst, []).push(link.src);
+        }
+        const importance = new Map(this.allInfos.map(info => [info.id, info.importance]));
+        const roots = [...neighbours.keys()].sort((a, b) => importance.get(b) - importance.get(a));
+        const depth = new Map();
+        for (const root of roots) {
+            if (depth.has(root)) {
+                continue;
+            }
+            depth.set(root, 0);
+            const queue = [root];
+            for (let i = 0; i < queue.length; ++i) {
+                for (const next of neighbours.get(queue[i])) {
+                    if (!depth.has(next)) {
+                        depth.set(next, depth.get(queue[i]) + 1);
+                        queue.push(next);
+                    }
+                }
+            }
+        }
+
+        const byEnds = new Map(this.links.map(link => [link.src + '->' + link.dst, link]));
+        const sameStyle = (a, b) => JSON.stringify(a.styles) === JSON.stringify(b.styles);
+        const done = new Set();
+        const lines = [];
+        for (const link of this.links) {
+            if (done.has(link)) {
+                continue;
+            }
+            done.add(link);
+            const reverse = link.src !== link.dst ? byEnds.get(link.dst + '->' + link.src) : null;
+            if (!reverse || done.has(reverse)) {
+                lines.push(this.linkLine(link.src, link.dst, link.styles, link.tooltip));
+                continue;
+            }
+            done.add(reverse);
+            const towardHub = (l) => depth.get(l.dst) < depth.get(l.src);
+            const leads = link.isForced !== reverse.isForced ? link.isForced : towardHub(link) || !towardHub(reverse);
+            const [ranked, other] = leads ? [link, reverse] : [reverse, link];
+            if (sameStyle(link, reverse)) {
+                const head = ranked.styles.find(([key]) => key === 'arrowhead');
+                const styles = [...ranked.styles, ...(head ? [['arrowtail', head[1]]] : []), ['dir', 'both']];
+                lines.push(this.linkLine(ranked.src, ranked.dst, styles, ranked.tooltip + '\n' + other.tooltip));
+            }
+            else {
+                lines.push(this.linkLine(ranked.src, ranked.dst, ranked.styles, ranked.tooltip));
+                lines.push(this.linkLine(other.src, other.dst, [...other.styles, ['constraint', 'false']], other.tooltip));
+            }
+        }
+        return lines;
+    }
+    linkLine(src, dst, styles, tooltip) {
+        const styleStrs = styles.map(([key, value]) => `${key}=${value}`);
+        const suffix = styleStrs.length === 0 ? '' : ` [${styleStrs.join(', ')}]`;
+        return `${src} -> ${dst}${suffix} [tooltip="${tooltip}"];`;
     }
     addBranch(branchStatus, group = null, title = null) {
         const branch = branchStatus.def;
@@ -225,14 +276,8 @@ class Graph {
             tooltipcontent += `\nlast good CL path:\n${isGated}`
         }
 
-        const link = { src: srcInfo.id, dst: dstInfo.id, styles, tooltip: tooltipcontent };
+        const link = { src: srcInfo.id, dst: dstInfo.id, styles, tooltip: tooltipcontent, isForced };
         this.links.push(link);
-        if (isForced) {
-            this.linkOutward.add(link.src + '->' + link.dst);
-        }
-        else if (edgeStyle === 'blockAssets' || edgeStyle === 'onRequest') {
-            this.linkInward.add(link.dst + '->' + link.src);
-        }
     }
     findSharedNodes() {
         const streamMap = new Map();
